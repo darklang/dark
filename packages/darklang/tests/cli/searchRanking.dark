@@ -9,14 +9,14 @@ module Rank =
   /// not depend on what the store happens to hold.
   let order(query: String, candidates: List<(String * String)>): List<String> =
     candidates
-    |> Stdlib.List.sortBy(fun pair ->
+    |> List.sortBy(fun pair ->
       let (modulePath, name) = pair
       Cli.Packages.Search.sortKey(
         query,
         "Darklang",
-        Stdlib.String.split(modulePath, "."),
+        String.split(modulePath, "."),
         name))
-    |> Stdlib.List.map(fun pair ->
+    |> List.map(fun pair ->
       let (_, name) = pair
       name)
 
@@ -33,104 +33,101 @@ module Rank =
 
 // Plain words find the camelCase name they spell.
 test plainWordsFindCamelCase =
-  Stdlib.Test.all(
+  Test.all(
     [ Rank.order("read file", Rank.fileFns())
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "readFile", "readFileAsString", "overwriteFile", "fromFile" ])
 
       Rank.order(
         "write file",
         [ ("Stdlib.Cli.FileSystem", "overwriteFile")
           ("Stdlib.Cli.FileSystem", "writeFile") ])
-      |> Stdlib.Test.equal([ "writeFile", "overwriteFile" ]) ])
+      |> Test.equal([ "writeFile", "overwriteFile" ]) ])
 
 
 // A section's best rank decides where it prints: a function spelled by the words beats a type that
 // only starts with them.
 test bestRankDecidesSection =
-  Stdlib.Test.all(
-    [ Cli.Packages.Search.nameRank("read file", "readFile")
-      |> Stdlib.Test.equal(0)
+  Test.all(
+    [ Cli.Packages.Search.nameRank("read file", "readFile") |> Test.equal(0)
 
       Cli.Packages.Search.nameRank("read file", "ReadFileParams")
-      |> Stdlib.Test.equal(2) ])
+      |> Test.equal(2) ])
 
 
 // Verb then noun, where the name is the verb: `parse json` names `parse` outright.
 test verbThenNoun =
-  Stdlib.Test.all(
-    [ Cli.Packages.Search.nameRank("parse json", "parse")
-      |> Stdlib.Test.equal(0)
+  Test.all(
+    [ Cli.Packages.Search.nameRank("parse json", "parse") |> Test.equal(0)
 
       Cli.Packages.Search.nameRank("parse json", "executeJsonFor")
-      |> Stdlib.Test.equal(3) ])
+      |> Test.equal(3) ])
 
 
 // Already right, and unchanged: the item token still decides a one-word or dotted query.
 test itemTokenDecides =
-  Stdlib.Test.all(
+  Test.all(
     [ Rank.order(
         "List.map",
         [ ("Stdlib.List", "map2")
           ("Stdlib.List", "map")
           ("Stdlib.List", "filterMap") ])
-      |> Stdlib.Test.equal([ "map", "map2", "filterMap" ])
+      |> Test.equal([ "map", "map2", "filterMap" ])
 
       Rank.order(
         "list map",
         [ ("Stdlib.List", "map2"), ("Stdlib.List", "map") ])
-      |> Stdlib.Test.equal([ "map", "map2" ])
+      |> Test.equal([ "map", "map2" ])
 
       Rank.order("readFile", Rank.fileFns())
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "readFile", "readFileAsString", "overwriteFile", "fromFile" ]) ])
 
 
 // A one-word query joins to itself, so nameRank is matchRank there.
 test oneWordQuery =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Packages.Search.nameRank("map", "map")
-      |> Stdlib.Test.equal(Cli.Packages.Search.matchRank("map", "map"))
+      |> Test.equal(Cli.Packages.Search.matchRank("map", "map"))
 
-      Cli.Packages.Search.nameRank("map", "filterMap")
-      |> Stdlib.Test.equal(3) ])
+      Cli.Packages.Search.nameRank("map", "filterMap") |> Test.equal(3) ])
 
 
 // Any word can be the name, and a word naming the module picks among equal names:
 // `parse int` is `Int64.parse`, not whichever `parse` sorts first.
 test wordNamesModule =
-  Stdlib.Test.all(
+  Test.all(
     [ [ ("Stdlib.AltJson", "parse")
         ("Stdlib.Url", "parse")
         ("Stdlib.Int64", "parse") ]
-      |> Stdlib.List.sortBy(fun((m, n)) ->
+      |> List.sortBy(fun((m, n)) ->
         Cli.Packages.Search.sortKey(
           "parse int",
           "Darklang",
-          Stdlib.String.split(m, "."),
+          String.split(m, "."),
           n))
-      |> Stdlib.List.map(fun((m, _)) -> m)
-      |> Stdlib.Test.equal([ "Stdlib.Int64", "Stdlib.AltJson", "Stdlib.Url" ])
+      |> List.map(fun((m, _)) -> m)
+      |> Test.equal([ "Stdlib.Int64", "Stdlib.AltJson", "Stdlib.Url" ])
 
       [ ("Cli.FlagParser", "parse"), ("Stdlib.Int64", "parse") ]
-      |> Stdlib.List.sortBy(fun((m, n)) ->
+      |> List.sortBy(fun((m, n)) ->
         Cli.Packages.Search.sortKey(
           "parse",
           "Darklang",
-          Stdlib.String.split(m, "."),
+          String.split(m, "."),
           n))
-      |> Stdlib.List.map(fun((m, _)) -> m)
-      |> Stdlib.Test.equal([ "Stdlib.Int64", "Cli.FlagParser" ])
+      |> List.map(fun((m, _)) -> m)
+      |> Test.equal([ "Stdlib.Int64", "Cli.FlagParser" ])
 
       Cli.Packages.Search.nameRank("length of list", "length")
-      |> Stdlib.Test.equal(0) ])
+      |> Test.equal(0) ])
 
 
 // On an equal match Stdlib comes first, then other packages, then Darklang's own
 // tools; within each, the most called first.
 test tiersThenCallers =
   let uses =
-    Stdlib.Dict.fromList(
+    Dict.fromList(
       [ ("Darklang.Stdlib.String.split", 114)
         ("Darklang.Stdlib.Regex.split", 1)
         ("Darklang.Cli.Repl.split", 500) ])
@@ -138,15 +135,11 @@ test tiersThenCallers =
   let order = fun(query, candidates) ->
     let ranker = Cli.Packages.Search.rankerWith(query, [], uses)
     candidates
-    |> Stdlib.List.sortBy(fun((owner, m, n)) ->
-      Cli.Packages.Search.rankKey(
-        ranker,
-        owner,
-        Stdlib.String.split(m, "."),
-        n))
-    |> Stdlib.List.map(fun((owner, m, _)) -> owner + "." + m)
+    |> List.sortBy(fun((owner, m, n)) ->
+      Cli.Packages.Search.rankKey(ranker, owner, String.split(m, "."), n))
+    |> List.map(fun((owner, m, _)) -> owner + "." + m)
 
-  Stdlib.Test.all(
+  Test.all(
     [ order(
         "split",
         [ ("Darklang", "Cli.Repl", "split")
@@ -154,7 +147,7 @@ test tiersThenCallers =
           ("Me", "Text", "split")
           ("Darklang", "Stdlib.String", "split")
           ("Darklang", "Stdlib.Url", "split") ])
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "Darklang.Stdlib.String"
           "Darklang.Stdlib.Regex"
           "Darklang.Stdlib.Url"
@@ -168,66 +161,60 @@ test synonyms =
   let order = fun(query, uses, candidates) ->
     let targets =
       Cli.Packages.Search.synonymQueries(query)
-      |> Stdlib.List.map(fun((_, target)) -> target)
+      |> List.map(fun((_, target)) -> target)
 
     let ranker =
-      Cli.Packages.Search.rankerWith(query, targets, Stdlib.Dict.fromList(uses))
+      Cli.Packages.Search.rankerWith(query, targets, Dict.fromList(uses))
 
     candidates
-    |> Stdlib.List.sortBy(fun((m, n)) ->
-      Cli.Packages.Search.rankKey(
-        ranker,
-        "Darklang",
-        Stdlib.String.split(m, "."),
-        n))
-    |> Stdlib.List.map(fun((m, n)) -> m + "." + n)
+    |> List.sortBy(fun((m, n)) ->
+      Cli.Packages.Search.rankKey(ranker, "Darklang", String.split(m, "."), n))
+    |> List.map(fun((m, n)) -> m + "." + n)
 
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Packages.Search.synonymQueries("size of string")
-      |> Stdlib.Test.equal([ ("length string", "length") ])
+      |> Test.equal([ ("length string", "length") ])
 
       Cli.Packages.Search.synonymQueries("concat strings")
-      |> Stdlib.Test.equal(
-        [ ("join strings", "join"), ("append strings", "append") ])
+      |> Test.equal([ ("join strings", "join"), ("append strings", "append") ])
 
       Cli.Packages.Search.synonymQueries("random number")
-      |> Stdlib.Test.equal([ ("Int64.random", "Int64.random") ])
+      |> Test.equal([ ("Int64.random", "Int64.random") ])
 
       Cli.Packages.Search.synonymQueries("get a value from a dictionary")
-      |> Stdlib.Test.equal([ ("dict.get", "dict.get") ])
+      |> Test.equal([ ("dict.get", "dict.get") ])
 
       Cli.Packages.Search.synonymQueries("remove key from dict")
-      |> Stdlib.Test.equal([ ("dict.remove", "dict.remove") ])
+      |> Test.equal([ ("dict.remove", "dict.remove") ])
 
       Cli.Packages.Search.synonymQueries("find an item in list")
-      |> Stdlib.Test.equal([ ("list.find", "list.find") ])
+      |> Test.equal([ ("list.find", "list.find") ])
 
       Cli.Packages.Search.synonymQueries("encode a value as JSON")
-      |> Stdlib.Test.equal([ ("Json.serialize", "Json.serialize") ])
+      |> Test.equal([ ("Json.serialize", "Json.serialize") ])
 
-      Cli.Packages.Search.synonymQueries("encode utf8") |> Stdlib.Test.equal([])
+      Cli.Packages.Search.synonymQueries("encode utf8") |> Test.equal([])
 
       Cli.Packages.Search.synonymQueries("count items in list")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ ("length items list", "length"), ("list.count", "list.count") ])
 
-      Cli.Packages.Search.synonymQueries("String.size") |> Stdlib.Test.equal([])
+      Cli.Packages.Search.synonymQueries("String.size") |> Test.equal([])
 
-      Cli.Packages.Search.synonymQueries("split") |> Stdlib.Test.equal([])
+      Cli.Packages.Search.synonymQueries("split") |> Test.equal([])
 
       Cli.Packages.Search.synonymQueries("toString")
-      |> Stdlib.Test.equal([ ("display", "display"), ("inspect", "inspect") ])
+      |> Test.equal([ ("display", "display"), ("inspect", "inspect") ])
 
-      Cli.Packages.Search.storeText("toString") |> Stdlib.Test.equal("tostring")
+      Cli.Packages.Search.storeText("toString") |> Test.equal("tostring")
 
-      Cli.Packages.Search.storeText("splitLines")
-      |> Stdlib.Test.equal("splitLines")
+      Cli.Packages.Search.storeText("splitLines") |> Test.equal("splitLines")
 
       Cli.Packages.Search.synonymQueries("getenv")
-      |> Stdlib.Test.equal([ ("Env.get", "Env.get") ])
+      |> Test.equal([ ("Env.get", "Env.get") ])
 
       Cli.Packages.Search.synonymQueries("read file")
-      |> Stdlib.Test.equal([ ("Cli.File.readText", "Cli.File.readText") ])
+      |> Test.equal([ ("Cli.File.readText", "Cli.File.readText") ])
 
       order(
         "size of string",
@@ -235,7 +222,7 @@ test synonyms =
         [ ("Stdlib.Crypto", "digestText")
           ("Stdlib.List", "length")
           ("Stdlib.String", "length") ])
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "Stdlib.String.length"
           "Stdlib.List.length"
           "Stdlib.Crypto.digestText" ])
@@ -245,26 +232,24 @@ test synonyms =
         [ ("Darklang.Stdlib.String.replaceAll", 30)
           ("Darklang.Stdlib.Regex.replace", 1) ],
         [ ("Stdlib.Regex", "replace"), ("Stdlib.String", "replaceAll") ])
-      |> Stdlib.Test.equal(
-        [ "Stdlib.String.replaceAll", "Stdlib.Regex.replace" ])
+      |> Test.equal([ "Stdlib.String.replaceAll", "Stdlib.Regex.replace" ])
 
       order(
         "random number",
         [ ("Darklang.Stdlib.BigInt.random", 8)
           ("Darklang.Stdlib.Int64.random", 4) ],
         [ ("Stdlib.BigInt", "random"), ("Stdlib.Int64", "random") ])
-      |> Stdlib.Test.equal([ "Stdlib.Int64.random", "Stdlib.BigInt.random" ]) ])
+      |> Test.equal([ "Stdlib.Int64.random", "Stdlib.BigInt.random" ]) ])
 
 
 // A search for something Dark does another way says what to use instead.
 test conceptNotes =
   let says = fun(query, text) ->
     match Cli.Packages.Search.conceptNote(query) with
-    | Some(note) ->
-      Stdlib.Test.expect(Stdlib.String.contains(note, text), $"{query}: {note}")
-    | None -> Stdlib.Test.fail($"{query}: no note")
+    | Some(note) -> Test.expect(String.contains(note, text), $"{query}: {note}")
+    | None -> Test.fail($"{query}: no note")
 
-  Stdlib.Test.all(
+  Test.all(
     [ says("in-memory state shared between requests", "in a file")
       says("mutable reference", "no mutable")
       says("tcp", "no raw sockets")
@@ -277,50 +262,47 @@ test conceptNotes =
       says("key value store database", "in a file")
       says("mutable reference cell", "no mutable")
       says("repeat forever loop", "List.fold")
-      Cli.Packages.Search.conceptNote("read a text file")
-      |> Stdlib.Test.equal(None)
-
-      Cli.Packages.Search.conceptNote("state machine")
-      |> Stdlib.Test.equal(None) ])
+      Cli.Packages.Search.conceptNote("read a text file") |> Test.equal(None)
+      Cli.Packages.Search.conceptNote("state machine") |> Test.equal(None) ])
 
 
 // What lives in a `Tests` module is left out unless the search is about tests.
 test testHelpersHidden =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Packages.Search.inTestModule([ "Stdlib", "AltJson", "Tests" ])
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       Cli.Packages.Search.inTestModule([ "Stdlib", "Test", "Process" ])
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       Cli.Packages.Search.showsTestHelpers("parse", [ "Darklang" ])
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       Cli.Packages.Search.showsTestHelpers("AltJson.Tests.parse", [])
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       Cli.Packages.Search.showsTestHelpers(
         "parse",
         [ "Darklang", "Stdlib", "AltJson", "Tests" ])
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 // `bytes to string`, `string -> int` and `String->Int64` search by type; other
 // queries, even with `to` in them, do not.
 test typeQueries =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Packages.Search.typeQuery("bytes to string")
-      |> Stdlib.Test.equal(Some(("bytes", "string")))
+      |> Test.equal(Some(("bytes", "string")))
 
       Cli.Packages.Search.typeQuery("string -> int")
-      |> Stdlib.Test.equal(Some(("string", "int64")))
+      |> Test.equal(Some(("string", "int64")))
 
       Cli.Packages.Search.typeQuery("String->Int64")
-      |> Stdlib.Test.equal(Some(("string", "int64")))
+      |> Test.equal(Some(("string", "int64")))
 
-      Cli.Packages.Search.typeQuery("write to file") |> Stdlib.Test.equal(None)
+      Cli.Packages.Search.typeQuery("write to file") |> Test.equal(None)
 
-      Cli.Packages.Search.typeQuery("parse int") |> Stdlib.Test.equal(None) ])
+      Cli.Packages.Search.typeQuery("parse int") |> Test.equal(None) ])
 
 
 // A function answers a by-type query when it returns the type, bare or wrapped:
@@ -334,24 +316,21 @@ test byTypeMatches =
             Error(LanguageTools.ProgramTypes.NameResolutionError.NotFound) },
       [ LanguageTools.ProgramTypes.TypeReference.TInt64 ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Packages.Search.returnsType(
         "int64",
         LanguageTools.ProgramTypes.TypeReference.TInt64)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
-      Cli.Packages.Search.returnsType("int64", wrapped)
-      |> Stdlib.Test.equal(true)
+      Cli.Packages.Search.returnsType("int64", wrapped) |> Test.equal(true)
 
-      Cli.Packages.Search.returnsType("string", wrapped)
-      |> Stdlib.Test.equal(false)
+      Cli.Packages.Search.returnsType("string", wrapped) |> Test.equal(false)
 
-      Cli.Packages.Search.convertsByName("parse") |> Stdlib.Test.equal(true)
+      Cli.Packages.Search.convertsByName("parse") |> Test.equal(true)
 
-      Cli.Packages.Search.convertsByName("toString") |> Stdlib.Test.equal(true)
+      Cli.Packages.Search.convertsByName("toString") |> Test.equal(true)
 
-      Cli.Packages.Search.convertsByName("length")
-      |> Stdlib.Test.equal(false) ])
+      Cli.Packages.Search.convertsByName("length") |> Test.equal(false) ])
 
 
 // Plain words find what they describe: a plural matches the singular inside a camelCase name,
@@ -361,7 +340,7 @@ test plainWordsFindTheObviousFn = Instance.withInstance(fun i ->
     let (_, out) = Instance.ran(i, [ "search", query, "--fn", "--batch" ])
     out
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         first("split lines"),
         "Darklang.Stdlib.String.splitOnNewline",
@@ -392,42 +371,41 @@ test plainWordsFindTheObviousFn = Instance.withInstance(fun i ->
 // A module named by the query is asking for what is in it: `table` reaches `Table.print`
 // before names that only spell "table" inside a longer word.
 test moduleNamedByTheQuery =
-  Stdlib.Test.all(
+  Test.all(
     [ Rank.order(
         "table",
         [ ("Stdlib.Cli.Sys", "currentExecutablePath")
           ("Stdlib.Cli.UI.Node", "tableRows")
           ("Stdlib.Cli.UI.Table", "print")
           ("Stdlib.Cli.UI.Node", "table") ])
-      |> Stdlib.Test.equal(
-        [ "table", "print", "tableRows", "currentExecutablePath" ])
+      |> Test.equal([ "table", "print", "tableRows", "currentExecutablePath" ])
 
       Rank.order(
         "env var",
         [ ("Stdlib.Cli.Posix", "getenv")
           ("LanguageTools.AtRestTypeChecker.Environment", "runtimeVariables")
           ("Stdlib.Env", "get") ])
-      |> Stdlib.List.head
-      |> Stdlib.Test.equal(Some("get")) ])
+      |> List.head
+      |> Test.equal(Some("get")) ])
 
 
 // What already ranked well stays put: a name the query spells beats the module rule.
 test moduleRuleKeepsNamedHitsFirst =
-  Stdlib.Test.all(
+  Test.all(
     [ Rank.order(
         "json",
         [ ("Stdlib.Json", "serialize")
           ("Stdlib.Json", "parse")
           ("Stdlib.AltJson", "json") ])
-      |> Stdlib.List.head
-      |> Stdlib.Test.equal(Some("json"))
+      |> List.head
+      |> Test.equal(Some("json"))
 
       Rank.order(
         "parse",
         [ ("Stdlib.Cli.FlagParser", "parse")
           ("Stdlib.Int64", "parse")
           ("Stdlib.Int64", "toFloat64") ])
-      |> Stdlib.Test.equal([ "parse", "parse", "toFloat64" ]) ])
+      |> Test.equal([ "parse", "parse", "toFloat64" ]) ])
 
 
 // When no name matches, every hit came from a doc comment, and search says so.
@@ -436,17 +414,17 @@ test docOnlyMatchesAreFlagged =
     LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = modules, name = name }
 
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Packages.Search.onlyDocMatches(
         Cli.Packages.Search.rankerFor("database"),
         [ loc([ "Stdlib", "Cli", "Env" ], "home")
           loc([ "Stdlib", "Cli", "Sys" ], "currentUser") ])
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       Cli.Packages.Search.onlyDocMatches(
         Cli.Packages.Search.rankerFor("table"),
         [ loc([ "Stdlib", "Cli", "UI", "Table" ], "print") ])
-      |> Stdlib.Test.equal(false) ])
+      |> Test.equal(false) ])
 
 
 test searchSuggestsClosestMatchesForAMiss = Instance.withInstance(fun i ->
@@ -458,7 +436,7 @@ test searchSuggestsClosestMatchesForAMiss = Instance.withInstance(fun i ->
   let (_, nonsense) =
     Instance.ran(i, [ "search", "zzzunknown zzmissing zzvoid" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "a miss can suggest alternatives")
       Instance.says(
         out,
@@ -507,21 +485,19 @@ test plainQuestionsFindTheFunctionNeeded = Instance.withInstance(fun i ->
     ("read all of standard input", "Darklang.Stdlib.Cli.Stdin.readAll")
     ("sort list by key", "Darklang.Stdlib.List.sortBy")
     ("bytes to list of uint8", "Darklang.Stdlib.Bytes.toList") ]
-  |> Stdlib.List.map(fun((question, wanted)) ->
+  |> List.map(fun((question, wanted)) ->
     let out =
       Instance.said(
         i,
         [ "search", "--fn", "--brief", "--limit", "3", question ])
 
     let shown =
-      Stdlib.String.split(out, "\n")
-      |> Stdlib.List.filter(fun line ->
-        Stdlib.String.contains(line, "Darklang."))
-      |> Stdlib.List.take(3)
+      String.split(out, "\n")
+      |> List.filter(fun line -> String.contains(line, "Darklang."))
+      |> List.take(3)
 
-    Stdlib.Test.expect(
-      Stdlib.List.any(shown, fun line ->
-        Stdlib.String.contains(line, wanted + " ")
-        || Stdlib.String.endsWith(line, wanted)),
+    Test.expect(
+      List.any(shown, fun line ->
+        String.contains(line, wanted + " ") || String.endsWith(line, wanted)),
       $"`search {question}` should show {wanted} in the first three:\n{out}"))
-  |> Stdlib.Test.all)
+  |> Test.all)

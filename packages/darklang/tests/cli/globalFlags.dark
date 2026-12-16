@@ -13,10 +13,10 @@ test eitherSideOfTheCommand = Instance.withInstance(fun i ->
   let (colorBefore, colorOut, _) =
     Instance.streams(i, [ "--no-color", "status" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(jsonBefore, 0, "--json before the command")
       Instance.says(jsonOut, "{\"branch\":\"main\"", "status answers as JSON")
-      jsonOut |> Stdlib.Test.equal(jsonAfter)
+      jsonOut |> Test.equal(jsonAfter)
       Instance.exitedWith(inputBefore, 0, "--no-input before the command")
       Instance.exitedWith(inputAfter, 0, "--no-input after the command")
       Instance.exitedWith(colorBefore, 0, "--no-color before the command")

@@ -251,9 +251,8 @@ let localBindingsFor(names: List<String>): List<Binding> =
   match names with
   | [] -> []
   | _ ->
-    Bindings.query(
-      Bindings.BindingFilter.ByBareNames(Branch.mainBranchId, Stdlib.List.unique(names)))
-    |> Stdlib.List.map(bindingOf)
+    Bindings.query(Bindings.BindingFilter.ByBareNames(Branch.mainBranchId, List.unique(names)))
+    |> List.map(bindingOf)
 
 
 // reading the BASES (the two sources, one shape)
@@ -268,7 +267,7 @@ let branchBases(branchId: Uuid): List<NameBase> =
 /// A stored row as a `Conflict`. Candidates that don't parse read as none.
 let conflictFromRow(row: ConflictRow): Conflict =
   let candidates =
-    match Stdlib.Json.parse<List<Candidate>>(row.candidates) with
+    match Json.parse<List<Candidate>>(row.candidates) with
     | Ok(cs) -> cs
     | Error(_) -> []
 
@@ -307,9 +306,7 @@ let settleWording(branchId: Uuid, c: Conflict, text: String): Result<Unit, Strin
 /// and its candidates are hashes of text rather than of items. Anything keyed on the live binding
 /// has to ask this first.
 let aboutABinding(kind: String): Bool =
-  Stdlib.List.contains(
-    [ "same-name-different-hash", "independent-creation", "removed-vs-edited" ],
-    kind)
+  List.contains([ "same-name-different-hash", "independent-creation", "removed-vs-edited" ], kind)
 
 
 /// Conflicts awaiting a human ON THIS BRANCH, oldest first.
@@ -318,7 +315,7 @@ let aboutABinding(kind: String): Bool =
 /// branch would write the answer into the branch's layers, which main does not see until merge, and settling a
 /// branch's from main would answer for a projection that hasn't happened yet. Each branch sees its own.
 let pending(): List<Conflict> =
-  let recorded = query(ConflictFilter.Pending(onBranch())) |> Stdlib.List.map(conflictFromRow)
+  let recorded = query(ConflictFilter.Pending(onBranch())) |> List.map(conflictFromRow)
 
   // A conflict whose name has since been bound to something that is NEITHER candidate was settled by
   // events, not by a person: an override's cascade repointed the callers, or a later edit moved on. Left
@@ -329,21 +326,21 @@ let pending(): List<Conflict> =
     PackageOps.liveBindingsFor(
       branchId,
       recorded
-      |> Stdlib.List.filter(fun c -> aboutABinding(c.kind))
-      |> Stdlib.List.map(fun c -> Deps.locationOf(c.owner, c.modules, c.name)))
+      |> List.filter(fun c -> aboutABinding(c.kind))
+      |> List.map(fun c -> Deps.locationOf(c.owner, c.modules, c.name)))
 
   recorded
-  |> Stdlib.List.filter(fun c ->
+  |> List.filter(fun c ->
     // The sweep asks "does the name still hold one of these versions", so it only applies to a
     // conflict that is ABOUT which version a name holds. A `doc-divergence` is about the prose on a
     // piece of content: its candidates are hashes of TEXT, which no binding will ever equal, so
     // sweeping it would supersede it the moment it was noticed, before anyone saw it.
-    if Stdlib.Bool.not(aboutABinding(c.kind)) then
+    if Bool.not(aboutABinding(c.kind)) then
       true
     else
-      match Stdlib.Dict.get(liveByName, bindingKey(c.owner, c.modules, c.name)) with
+      match Dict.get(liveByName, bindingKey(c.owner, c.modules, c.name)) with
       | Some(live) ->
-        let stillACandidate = c.candidates |> Stdlib.List.any(fun cand -> cand.hash == live.hash)
+        let stillACandidate = c.candidates |> List.any(fun cand -> cand.hash == live.hash)
         if stillACandidate then
           true
         else
@@ -358,7 +355,7 @@ let pending(): List<Conflict> =
 /// How many conflicts are waiting -- the number `dark status` and `dark commit` surface. Runs the same
 /// sweep as `pending`, so the count and the list never disagree about a superseded one.
 let pendingCount(): Int64 =
-  Stdlib.List.length(pending())
+  List.length(pending())
 
 
 /// The conflict on THIS branch whose id starts with <param rawPrefix> (ids are short already; a prefix
@@ -369,8 +366,8 @@ let pendingCount(): Int64 =
 let getByIdPrefix(rawPrefix: String): Option<Conflict> =
   // `dark conflicts` prints ids as `#509907c8`, so a copy-paste brings the `#` along. Accept what we print.
   let idPrefix =
-    if Stdlib.String.startsWith(rawPrefix, "#") then
-      Stdlib.String.dropFirst(rawPrefix, 1)
+    if String.startsWith(rawPrefix, "#") then
+      String.dropFirst(rawPrefix, 1)
     else
       rawPrefix
 
@@ -402,14 +399,14 @@ let supersede(id: String, liveHash: String): Result<Unit, String> =
 let shortHash(h: String): String =
   if h == "" then
     "(none)"
-  else if Stdlib.String.length(h) <= 8 then
+  else if String.length(h) <= 8 then
     h
   else
-    Stdlib.String.first(h, 8)
+    String.first(h, 8)
 
 
 let candidateFor(c: Conflict, side: String): Option<Candidate> =
-  Stdlib.List.findFirst(c.candidates, fun cand -> cand.side == side)
+  List.findFirst(c.candidates, fun cand -> cand.side == side)
 
 
 /// One line per conflict: the name, which side the fold kept, and the id to inspect with.
@@ -432,7 +429,7 @@ let detailLines(c: Conflict): List<String> =
   let dotted = fqn(c.owner, c.modules, c.name)
   let candidateLines =
     c.candidates
-    |> Stdlib.List.map(fun cand ->
+    |> List.map(fun cand ->
       let mark = if cand.hash == c.autoResolvedTo then "kept" else "over"
 
       let who = if cand.author == "" then cand.side else $"{cand.side} ({cand.author})"
@@ -461,4 +458,4 @@ let detailLines(c: Conflict): List<String> =
     else
       $"    auto-resolution: by {c.reason}"
 
-  Stdlib.List.prepend(Stdlib.List.append(candidateLines, footer), header)
+  List.prepend(List.append(candidateLines, footer), header)

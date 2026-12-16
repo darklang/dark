@@ -287,14 +287,13 @@ module Registry =
           [ "--types", "--include-deprecated", "--include-internal", "--include-tests", "--all" ]))
 
     let signatures =
-      Docs.Command.Topics.signaturesNames |> Stdlib.List.map(fun name -> (name, signatureArgs))
+      Docs.Command.Topics.signaturesNames |> List.map(fun name -> (name, signatureArgs))
 
-    let stdlib =
-      Docs.Command.Topics.stdlibNames |> Stdlib.List.map(fun name -> (name, Accepts.nothing()))
+    let stdlib = Docs.Command.Topics.stdlibNames |> List.map(fun name -> (name, Accepts.nothing()))
 
     let forAI =
       Docs.Command.Topics.forAINames
-      |> Stdlib.List.map(fun name -> (name, Accepts.freeText(0, [ "--no-pager" ])))
+      |> List.map(fun name -> (name, Accepts.freeText(0, [ "--no-pager" ])))
 
     Accepts.subcommands(
       [ ...signatures, ...stdlib, ("check", Accepts.upTo(1, [])), ...forAI ],
@@ -1062,7 +1061,7 @@ module Registry =
         Workspace.executeTour,
         Workspace.helpTour,
         Workspace.complete) ]
-    |> Stdlib.List.map(fun((name, desc, aliases, accepts, execute, help, complete)) ->
+    |> List.map(fun((name, desc, aliases, accepts, execute, help, complete)) ->
       CommandHandler
         { name = name
           description = desc
@@ -1080,25 +1079,24 @@ module Registry =
     name: String)
     : Result<CommandHandler, List<String>> =
     match commands
-          |> Stdlib.List.findFirst(fun cmd ->
-            cmd.name == name || Stdlib.List.contains(cmd.aliases, name)) with
+          |> List.findFirst(fun cmd -> cmd.name == name || List.contains(cmd.aliases, name)) with
     | Some(handler) -> Ok(handler)
     | None ->
       let names =
         commands
-        |> Stdlib.List.map(fun cmd -> Stdlib.List.prepend(cmd.aliases, cmd.name))
-        |> Stdlib.List.flatten
+        |> List.map(fun cmd -> List.prepend(cmd.aliases, cmd.name))
+        |> List.flatten
 
       // `import` used to be `module`, too far apart for an edit-distance match
       let means = if name == "module" then [ "import" ] else []
       match LanguageTools.Suggest.near(name, names, means) with
       | [] ->
         // commands are few, so a three-letter word one edit off is still worth a guess (`evl`)
-        if Stdlib.String.length(name) >= 3 then
+        if String.length(name) >= 3 then
           Error(
             names
-            |> Stdlib.List.filter(fun n -> LanguageTools.Suggest.distance(name, n) == 1)
-            |> Stdlib.List.take(3))
+            |> List.filter(fun n -> LanguageTools.Suggest.distance(name, n) == 1)
+            |> List.take(3))
         else
           Error([])
       | near -> Error(near)
@@ -1133,20 +1131,18 @@ module Registry =
     //
     // First argument only. The cost is `dark search help`, which shows help rather than searching.
     let firstIsHelp =
-      match Stdlib.List.head(args) with
+      match List.head(args) with
       | Some("help") -> true
       | _ -> false
 
     // The script runner decides whether --help is an option or a script argument.
-    let options = args |> Stdlib.List.takeWhile(fun a -> a != "--")
+    let options = args |> List.takeWhile(fun a -> a != "--")
     let asksForHelp =
       handler.name != "run"
-      && (Stdlib.List.contains(options, "--help")
-          || Stdlib.List.contains(options, "-h")
-          || firstIsHelp)
+      && (List.contains(options, "--help") || List.contains(options, "-h") || firstIsHelp)
 
     // An unknown name has no help to show; `dark frobnicate --help` is refused like `dark frobnicate`.
-    let known = Stdlib.List.any(state.allCommandsCache, fun cmd -> cmd.name == handler.name)
+    let known = List.any(state.allCommandsCache, fun cmd -> cmd.name == handler.name)
     if asksForHelp && known then
       executeCommandHelp(name, state)
     else
@@ -1157,12 +1153,9 @@ module Registry =
         if handler.name == "run" then
           (options, args)
         else
-          let rest = Stdlib.List.drop(args, Stdlib.List.length(options))
-          let kept =
-            options
-            |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(Stdlib.List.contains(Output.flags, a)))
-
-          (kept, Stdlib.List.concat(kept, rest))
+          let rest = List.drop(args, List.length(options))
+          let kept = options |> List.filter(fun a -> Bool.not(List.contains(Output.flags, a)))
+          (kept, List.concat(kept, rest))
 
       // What the command takes is declared beside it (`accepts`), and checked here, once, before it
       // runs: a flag it does not have, a word past the last it takes, or nothing where it needs
@@ -1178,25 +1171,25 @@ module Registry =
         // A `--` with no flag-like word after it changes nothing, so it goes, and commands that
         // match their words by position never see it. One before a word like `-foo` stays, for
         // the command's own parsing to honour.
-        let words = Stdlib.List.drop(args, Stdlib.List.length(options) + 1)
+        let words = List.drop(args, List.length(options) + 1)
         let args =
           if
             handler.name != "run"
-            && Stdlib.List.length(options) < Stdlib.List.length(args)
-            && Stdlib.Bool.not(Stdlib.List.any(words, fun a -> Stdlib.String.startsWith(a, "-")))
+            && List.length(options) < List.length(args)
+            && Bool.not(List.any(words, fun a -> String.startsWith(a, "-")))
           then
-            Stdlib.List.concat(options, words)
+            List.concat(options, words)
           else
             args
 
         // on the session's branch, which a `switch` earlier in it moved
         let ex = handler.execute
-        let state = { state with commandLine = Stdlib.List.prepend(args, name) }
+        let state = { state with commandLine = List.prepend(args, name) }
         SCM.PackageOps.onBranch(state.currentBranchId, fun () -> ex(state, args))
 
 
   let executeCommandHelp(name: String, state: AppState): AppState =
-    Stdlib.printLine(commandHelpText(name, state))
+    printLine(commandHelpText(name, state))
     state
 
 
@@ -1207,7 +1200,7 @@ module Registry =
     let aliasSuffix =
       match handler.aliases with
       | [] -> ""
-      | aliases -> "\n\nAliases: " + Stdlib.String.join(aliases, ", ")
+      | aliases -> "\n\nAliases: " + String.join(aliases, ", ")
 
     let body = helpFn(state)
 
@@ -1216,15 +1209,15 @@ module Registry =
     // this you learn about a group, or about syntax, before purpose. Every command has a registry
     // description, and that is the sentence.
     let firstLine =
-      Stdlib.String.splitOnNewline(body)
-      |> Stdlib.List.head
-      |> Stdlib.Option.withDefault("")
-      |> Stdlib.String.trim
+      String.splitOnNewline(body)
+      |> List.head
+      |> Option.withDefault("")
+      |> String.trim
 
     let alreadySummarised =
       firstLine != ""
-      && Stdlib.Bool.not(Stdlib.String.startsWith(firstLine, "Usage:"))
-      && Stdlib.Bool.not(Stdlib.String.startsWith(firstLine, "dark "))
+      && Bool.not(String.startsWith(firstLine, "Usage:"))
+      && Bool.not(String.startsWith(firstLine, "dark "))
 
     let summarised = if alreadySummarised then body else $"{handler.description}\n{body}"
     summarised + aliasSuffix
@@ -1310,11 +1303,11 @@ module Registry =
   /// One group of `dark help <word>`, with what each command does.
   let groupHelp(key: String): Option<String> =
     groupKeys
-    |> Stdlib.List.findFirst(fun((k, _)) -> k == key)
-    |> Stdlib.Option.andThen(fun((_, title)) ->
+    |> List.findFirst(fun((k, _)) -> k == key)
+    |> Option.andThen(fun((_, title)) ->
       commandGroups()
-      |> Stdlib.List.findFirst(fun((name, _)) -> name == title)
-      |> Stdlib.Option.map(fun((name, names)) -> formatCommandGroup(name, names, allCommands())))
+      |> List.findFirst(fun((name, _)) -> name == title)
+      |> Option.map(fun((name, names)) -> formatCommandGroup(name, names, allCommands())))
 
 
   /// `dark help`: each group on a line with its commands' names, so it fits a screen.
@@ -1323,17 +1316,17 @@ module Registry =
     let column = 14
     let groupLines =
       groupKeys
-      |> Stdlib.List.filterMap(fun((key, title)) ->
+      |> List.filterMap(fun((key, title)) ->
         commandGroups()
-        |> Stdlib.List.findFirst(fun((name, _)) -> name == title)
-        |> Stdlib.Option.map(fun((_, names)) ->
-          let indent = Stdlib.String.padEnd("", ' ', column)
-          match Text.wrap(80, indent, Stdlib.String.join(names, ", ")) with
+        |> List.findFirst(fun((name, _)) -> name == title)
+        |> Option.map(fun((_, names)) ->
+          let indent = String.padEnd("", ' ', column)
+          match Text.wrap(80, indent, String.join(names, ", ")) with
           | [] -> []
           | [first, ...rest] ->
-            let label = Stdlib.String.padEnd("  " + key, ' ', column)
-            Stdlib.List.prepend(rest, label + Stdlib.String.dropFirst(first, column))))
-      |> Stdlib.List.flatten
+            let label = String.padEnd("  " + key, ' ', column)
+            List.prepend(rest, label + String.dropFirst(first, column))))
+      |> List.flatten
 
     let flags =
       Text.wrap(
@@ -1341,8 +1334,8 @@ module Registry =
         "  ",
         "--branch <name>, --json, --no-input, --no-color, --plain, --pretty, --trace, --no-trace, -h, -v")
 
-    Stdlib.String.join(
-      Stdlib.List.flatten(
+    String.join(
+      List.flatten(
         [ [ "Workflow: fn Me.Demo.f <body> → eval 'Me.Demo.f(2)' → status → commit"
             "AI agents: docs for-ai"
             "" ]
@@ -1366,17 +1359,17 @@ module Registry =
     : String =
     let formattedCommands =
       commandNames
-      |> Stdlib.List.filterMap(fun name ->
-        match Stdlib.List.findFirst(commands, fun cmd -> cmd.name == name) with
+      |> List.filterMap(fun name ->
+        match List.findFirst(commands, fun cmd -> cmd.name == name) with
         | Some(cmd) ->
           match cmd.aliases with
           | [] -> Some($"  {cmd.name} - {cmd.description}")
           | aliases ->
-            let aliasText = Stdlib.String.join(aliases, ", ")
+            let aliasText = String.join(aliases, ", ")
             Some($"  {cmd.name} ({aliasText}) - {cmd.description}")
         | None -> None)
 
-    let commandLines = Stdlib.String.join(formattedCommands, "\n")
+    let commandLines = String.join(formattedCommands, "\n")
     $"{groupName}:\n{commandLines}"
 
 
@@ -1386,38 +1379,37 @@ module Registry =
     let groups = commandGroups()
     let formattedGroups =
       groups
-      |> Stdlib.List.map(fun((groupName, cmdNames)) ->
-        formatCommandGroup(groupName, cmdNames, commands))
+      |> List.map(fun((groupName, cmdNames)) -> formatCommandGroup(groupName, cmdNames, commands))
 
     let allGroupedCommands =
       groups
-      |> Stdlib.List.map(fun((_groupName, cmdNames)) -> cmdNames)
-      |> Stdlib.List.flatten
+      |> List.map(fun((_groupName, cmdNames)) -> cmdNames)
+      |> List.flatten
 
     let ungroupedCommands =
       commands
-      |> Stdlib.List.filter(fun cmd ->
-        match Stdlib.List.findFirst(allGroupedCommands, fun name -> name == cmd.name) with
+      |> List.filter(fun cmd ->
+        match List.findFirst(allGroupedCommands, fun name -> name == cmd.name) with
         | Some(_) -> false
         | None -> true)
-      |> Stdlib.List.map(fun cmd ->
+      |> List.map(fun cmd ->
         match cmd.aliases with
         | [] -> $"  {cmd.name} - {cmd.description}"
         | aliases ->
-          let aliasText = Stdlib.String.join(aliases, ", ")
+          let aliasText = String.join(aliases, ", ")
           $"  {cmd.name} ({aliasText}) - {cmd.description}")
 
     let finalGroups =
-      if Stdlib.List.isEmpty(ungroupedCommands) then
+      if List.isEmpty(ungroupedCommands) then
         formattedGroups
       else
         let ungroupedGroup =
-          let ungroupedLines = Stdlib.String.join(ungroupedCommands, "\n")
+          let ungroupedLines = String.join(ungroupedCommands, "\n")
           $"Other:\n{ungroupedLines}"
 
-        Stdlib.List.append(formattedGroups, ungroupedGroup)
+        List.append(formattedGroups, ungroupedGroup)
 
-    let groupsText = Stdlib.String.join(finalGroups, "\n\n")
+    let groupsText = String.join(finalGroups, "\n\n")
 
     // At the TOP, not the bottom. This list is ~100 lines, so a footer is the last thing a new reader
     // gets to and the first thing they needed: what the loop is, and where an agent should go instead of
@@ -1436,7 +1428,7 @@ module Registry =
         "  --trace, --no-trace   record a trace of this run, or don't"
         "  -h, --help            help for dark or any command"
         "  -v, --version         print the version" ]
-      |> Stdlib.String.join("\n")
+      |> String.join("\n")
 
     let footer = "More: `dark docs`. Report a bug: https://github.com/darklang/dark/issues"
     header + "\n\n" + groupsText + "\n\n" + globalFlags + "\n\n" + footer
@@ -1456,12 +1448,12 @@ module Registry =
       "cmd\u0000" + loc
     else
       let completedArgs =
-        match Stdlib.List.last(parsed.args) with
-        | Some(_) -> Stdlib.List.dropLast(parsed.args)
+        match List.last(parsed.args) with
+        | Some(_) -> List.dropLast(parsed.args)
         | None -> []
 
       // \u0000 can't occur in a typed token, so joining is unambiguous.
-      Stdlib.String.join(Stdlib.List.concat([ loc, parsed.commandName ], completedArgs), "\u0000")
+      String.join(List.concat([ loc, parsed.commandName ], completedArgs), "\u0000")
 
 
   /// The half of completion that depends only on the command and its *completed* arguments. For `nav`/`ls`
@@ -1471,12 +1463,12 @@ module Registry =
   let getCompletionsForContext(state: AppState, input: String): List<Completion.CompletionItem> =
     let parsed = Completion.parseInput(input)
     if parsed.isCompletingCommand then
-      state.commandOptionsCache |> Stdlib.List.map(Completion.simple)
+      state.commandOptionsCache |> List.map(Completion.simple)
     else
       let handler = findCommandIn(state.allCommandsCache, parsed.commandName)
       let completedArgs =
-        match Stdlib.List.last(parsed.args) with
-        | Some(_) -> Stdlib.List.dropLast(parsed.args)
+        match List.last(parsed.args) with
+        | Some(_) -> List.dropLast(parsed.args)
         | None -> []
 
       handler.complete(state, completedArgs)
@@ -1489,12 +1481,12 @@ module Registry =
       let partial = Completion.getPartialCompletion(parsed)
       let options = state.commandOptionsCache
       let filtered =
-        if Stdlib.String.isEmpty(partial) then
+        if String.isEmpty(partial) then
           options
         else
-          Stdlib.List.filter(options, fun name -> Stdlib.String.startsWith(name, partial))
+          List.filter(options, fun name -> String.startsWith(name, partial))
 
-      filtered |> Stdlib.List.map(Completion.simple)
+      filtered |> List.map(Completion.simple)
     else
       // Completing command arguments
       let handler = findCommandIn(state.allCommandsCache, parsed.commandName)
@@ -1506,17 +1498,16 @@ module Registry =
       //   "branch sw"      → args=["sw"],        completedArgs=[],         partial="sw"
       //   "branch "        → args=[],             completedArgs=[],         partial=""
       let (completedArgs, partial) =
-        match Stdlib.List.last(parsed.args) with
-        | Some(lastArg) -> (Stdlib.List.dropLast(parsed.args), lastArg)
+        match List.last(parsed.args) with
+        | Some(lastArg) -> (List.dropLast(parsed.args), lastArg)
         | None -> ([], "")
 
       let completions = completeFunc(state, completedArgs)
-      if Stdlib.String.isEmpty(partial) then
+      if String.isEmpty(partial) then
         completions
       else
         let filtered =
-          completions
-          |> Stdlib.List.filter(fun item -> Stdlib.String.startsWith(item.value, partial))
+          completions |> List.filter(fun item -> String.startsWith(item.value, partial))
 
         // If centralized filtering found nothing, try direct call as fallback
         // (supports commands with smart matching like path traversal)
@@ -1531,11 +1522,11 @@ module Registry =
       if parsed.isCompletingCommand then
         parsed.commandName
       else
-        match Stdlib.List.last(parsed.args) with
+        match List.last(parsed.args) with
         | Some(lastArg) -> lastArg
         | None -> ""
 
-    let completionValues = completions |> Stdlib.List.map(fun item -> item.value)
+    let completionValues = completions |> List.map(fun item -> item.value)
     Completion.getHintFromCompletions(partial, completionValues)
 
 
@@ -1561,34 +1552,31 @@ module Registry =
         (Completion.getPartialCompletion(parsed), parsed.commandName)
       else
         let lastArg =
-          match Stdlib.List.last(parsed.args) with
+          match List.last(parsed.args) with
           | Some(lastArg) -> lastArg
           | None -> ""
 
         (lastArg, lastArg)
 
     let hintOf(items: List<Completion.CompletionItem>): String =
-      Completion.getHintFromCompletions(
-        hintPartial,
-        items |> Stdlib.List.map(fun item -> item.value))
+      Completion.getHintFromCompletions(hintPartial, items |> List.map(fun item -> item.value))
 
-    if Stdlib.String.isEmpty(filterPartial) then
+    if String.isEmpty(filterPartial) then
       (hintOf(contextCompletions), "", contextCompletions)
     else
       // Narrow from the previous result only when this partial extends it and it was non-empty. An empty
       // previous result is unusable as a base, and so is a fallback result (see below), which is why the
       // fallback reports "" back to the caller.
       let canNarrow =
-        Stdlib.Bool.not(Stdlib.String.isEmpty(prevPartial))
-        && Stdlib.String.startsWith(filterPartial, prevPartial)
+        Bool.not(String.isEmpty(prevPartial))
+        && String.startsWith(filterPartial, prevPartial)
         && (match prevItems with
             | [_, ...] -> true
             | [] -> false)
 
       let narrowBase = if canNarrow then prevItems else contextCompletions
       let filtered =
-        narrowBase
-        |> Stdlib.List.filter(fun item -> Stdlib.String.startsWith(item.value, filterPartial))
+        narrowBase |> List.filter(fun item -> String.startsWith(item.value, filterPartial))
 
       match filtered with
       | [_, ...] -> (hintOf(filtered), filterPartial, filtered)
@@ -1643,29 +1631,28 @@ module Registry =
   /// Should the workspace run this command line on the real terminal instead of captured?
   /// `-y`/`--yes` is the universal "don't ask", so a line carrying it never needs the handoff.
   let needsTerminal(commands: List<CommandHandler>, cmd: String, args: List<String>): Bool =
-    if Stdlib.List.contains(args, "-y") || Stdlib.List.contains(args, "--yes") then
+    if List.contains(args, "-y") || List.contains(args, "--yes") then
       false
     else
       let canonical = (findCommandIn(commands, cmd)).name
       let withFirst =
-        match Stdlib.List.head(args) with
+        match List.head(args) with
         | Some(first) -> canonical + " " + first
         | None -> canonical
 
-      Stdlib.List.contains(promptsForInput, canonical)
-      || Stdlib.List.contains(promptsForInput, withFirst)
+      List.contains(promptsForInput, canonical) || List.contains(promptsForInput, withFirst)
 
 
   /// Does this command line own the whole screen (a full-screen TUI)?
   let takesScreen(commands: List<CommandHandler>, cmd: String, args: List<String>): Bool =
     let canonical = (findCommandIn(commands, cmd)).name
-    Stdlib.List.contains(screenCommands, canonical)
+    List.contains(screenCommands, canonical)
 
 
 module Commands =
   let parseAndExecute(state: AppState, input: String): AppState =
-    let trimmed = Stdlib.String.trim(input)
-    let parts = Stdlib.String.split(trimmed, " ") |> Stdlib.List.filter(fun s -> s != "")
+    let trimmed = String.trim(input)
+    let parts = String.split(trimmed, " ") |> List.filter(fun s -> s != "")
     match parts with
     | [] -> state
     | [commandName, ...args] -> Registry.executeCommand(commandName, state, args)

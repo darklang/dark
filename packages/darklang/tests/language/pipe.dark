@@ -1,22 +1,22 @@
 module Darklang.Language.Tests.Pipe
 
 test argErrorRaises =
-  [] |> Stdlib.List.prepend(Language.Tests.raiseRuntimeError("err"))
+  [] |> List.prepend(Language.Tests.raiseRuntimeError("err"))
   => raises "Uncaught exception: err"
 
 
 // general
 test general =
-  Stdlib.Test.all(
-    [ (4 |> (fun v -> v - 3)) |> Stdlib.Test.equal(1)
+  Test.all(
+    [ (4 |> (fun v -> v - 3)) |> Test.equal(1)
 
       ([ 5 ]
-       |> Stdlib.List.head
+       |> List.head
        |> Builtin.unwrap
        |> (fun v -> v + 1)
        |> (fun v -> v + 3)
        |> (fun x -> if x + 4 > 1 then x else 1 + x))
-      |> Stdlib.Test.equal(9)
+      |> Test.equal(9)
 
       // lambda in variable
       (let x = fun a -> a + 1
@@ -24,45 +24,45 @@ test general =
        |> x
        |> x
        |> (fun v -> v + 3))
-      |> Stdlib.Test.equal(10) ])
+      |> Test.equal(10) ])
 
 
 // `x |> (op) y` is `x op y`
 test intoOperator =
-  Stdlib.Test.all(
-    [ (5 |> (+) 3) |> Stdlib.Test.equal(8)
+  Test.all(
+    [ (5 |> (+) 3) |> Test.equal(8)
 
-      (5 |> (-) 3) |> Stdlib.Test.equal(2)
+      (5 |> (-) 3) |> Test.equal(2)
 
       (5
        |> (/) 2
        |> (*) 3)
-      |> Stdlib.Test.equal(6)
+      |> Test.equal(6)
 
-      (2 |> (**) 3) |> Stdlib.Test.equal(8)
+      (2 |> (**) 3) |> Test.equal(8)
 
-      ("ab" |> (+) "cd") |> Stdlib.Test.equal("abcd")
+      ("ab" |> (+) "cd") |> Test.equal("abcd")
 
-      (5 |> (<) 7) |> Stdlib.Test.equal(true)
+      (5 |> (<) 7) |> Test.equal(true)
 
-      (5 |> (>=) 7) |> Stdlib.Test.equal(false)
+      (5 |> (>=) 7) |> Test.equal(false)
 
-      ("a" |> (==) "a") |> Stdlib.Test.equal(true)
+      ("a" |> (==) "a") |> Test.equal(true)
 
-      (true |> (&&) false) |> Stdlib.Test.equal(false)
+      (true |> (&&) false) |> Test.equal(false)
 
       ([ 1, 2 ]
-       |> Stdlib.List.length
+       |> List.length
        |> (+) 1)
-      |> Stdlib.Test.equal(3) ])
+      |> Test.equal(3) ])
 
 
 // A lambda that pipes into an outer lambda captures it.
 test pipeIntoCapturedLambda =
   (let f = fun a -> a + 1
    let g = fun x -> x |> f
-   Stdlib.List.map([ 1, 2 ], g))
-  |> Stdlib.Test.equal([ 2, 3 ])
+   List.map([ 1, 2 ], g))
+  |> Test.equal([ 2, 3 ])
 
 
 // A pipe gives a lambda one argument, so a two-parameter lambda stops short.
@@ -96,8 +96,8 @@ type X =
 
 test recordFields =
   (let x = X { y = Y { z = Z { a = [ 1, 2, 3, 4, 5 ] } } }
-   x.y.z.a |> Stdlib.List.length)
-  |> Stdlib.Test.equal(5)
+   x.y.z.a |> List.length)
+  |> Test.equal(5)
 
 
 type MyEnum =
@@ -105,65 +105,64 @@ type MyEnum =
 
 
 test constructorsAndOptions =
-  Stdlib.Test.all(
-    [ (33 |> MyEnum.A(21, 42)) |> Stdlib.Test.equal(MyEnum.A(33, 21, 42))
+  Test.all(
+    [ (33 |> MyEnum.A(21, 42)) |> Test.equal(MyEnum.A(33, 21, 42))
 
-      (3 |> Stdlib.Result.Result.Ok) |> Stdlib.Test.equal(Ok(3))
+      (3 |> Result.Result.Ok) |> Test.equal(Ok(3))
 
       (4
        |> (fun v -> v + 3)
-       |> Stdlib.Option.Option.Some)
-      |> Stdlib.Test.equal(Some(7))
+       |> Option.Option.Some)
+      |> Test.equal(Some(7))
 
-      (None |> Stdlib.Option.Option.Some) |> Stdlib.Test.equal(Some(None))
+      (None |> Option.Option.Some) |> Test.equal(Some(None))
 
       (let x = Some(3)
        x
-       |> Stdlib.Option.map(fun a -> a)
-       |> Stdlib.Option.map(fun a -> a + 1))
-      |> Stdlib.Test.equal(Some(4))
+       |> Option.map(fun a -> a)
+       |> Option.map(fun a -> a + 1))
+      |> Test.equal(Some(4))
 
-      (let x = fun x -> Stdlib.Option.map(x, fun a -> a)
+      (let x = fun x -> Option.map(x, fun a -> a)
        Some(3)
        |> x
-       |> Stdlib.Option.map(fun a -> a + 1))
-      |> Stdlib.Test.equal(Some(4))
+       |> Option.map(fun a -> a + 1))
+      |> Test.equal(Some(4))
 
       (Some(3)
-       |> Stdlib.Option.withDefault(0)
+       |> Option.withDefault(0)
        |> (fun v -> v + 3))
-      |> Stdlib.Test.equal(6)
+      |> Test.equal(6)
 
       (Ok(3)
-       |> Stdlib.Result.withDefault(0)
+       |> Result.withDefault(0)
        |> (fun v -> v + 3))
-      |> Stdlib.Test.equal(6)
+      |> Test.equal(6)
 
       (Error("err")
-       |> Stdlib.Result.withDefault(0)
+       |> Result.withDefault(0)
        |> (fun v -> v + 3))
-      |> Stdlib.Test.equal(3)
+      |> Test.equal(3)
 
-      (let x = fun a -> Stdlib.Result.withDefault(a, 1)
+      (let x = fun a -> Result.withDefault(a, 1)
        Error("err")
        |> x
        |> (fun v -> v + 3))
-      |> Stdlib.Test.equal(4)
+      |> Test.equal(4)
 
-      (let x = fun x -> Stdlib.Option.andThen(Some(x), fun x -> Some(1 + x))
+      (let x = fun x -> Option.andThen(Some(x), fun x -> Some(1 + x))
        3 |> x)
-      |> Stdlib.Test.equal(Some(4))
+      |> Test.equal(Some(4))
 
-      (let x = fun x -> Stdlib.Option.andThen(x, fun x -> Some(1 + x))
+      (let x = fun x -> Option.andThen(x, fun x -> Some(1 + x))
        3
-       |> Stdlib.Option.Option.Some
+       |> Option.Option.Some
        |> x)
-      |> Stdlib.Test.equal(Some(4))
+      |> Test.equal(Some(4))
 
       (3
-       |> Stdlib.Option.Option.Some
-       |> Stdlib.Result.fromOption("test"))
-      |> Stdlib.Test.equal(Ok(3))
+       |> Option.Option.Some
+       |> Result.fromOption("test"))
+      |> Test.equal(Ok(3))
 
-      (None |> Stdlib.Result.fromOption("test"))
-      |> Stdlib.Test.equal(Error("test")) ])
+      (None |> Result.fromOption("test")) |> Test.equal(Error("test")) ])

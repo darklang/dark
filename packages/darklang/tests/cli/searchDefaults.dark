@@ -7,13 +7,12 @@ module Darklang.Cli.Tests.SearchDefaults
 test searchListsNoImplMethodAsAFunction = Instance.withInstance(fun i ->
   let found = Instance.output(i, [ "search", "Int64.display" ])
   if
-    Stdlib.String.contains(found, "impl Display for Int64")
-    && Stdlib.Bool.not(
-      Stdlib.String.contains(found, "ParseError.Display.display"))
+    String.contains(found, "impl Display for Int64")
+    && Bool.not(String.contains(found, "ParseError.Display.display"))
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(found))
+    Test.fail(found))
 
 
 // `docs signatures` leaves out test helpers the same way.
@@ -25,13 +24,13 @@ test signaturesHideTestModules = Instance.withInstance(fun i ->
       [ "docs", "signatures", "Stdlib.DateTime", "--include-tests" ])
 
   if
-    Stdlib.String.contains(plain, "## DateTime.Month")
-    && Stdlib.Bool.not(Stdlib.String.contains(plain, "## DateTime.Tests"))
-    && Stdlib.String.contains(
+    String.contains(plain, "## DateTime.Month")
+    && Bool.not(String.contains(plain, "## DateTime.Tests"))
+    && String.contains(
       plain,
       "test helpers left out; --include-tests shows them")
-    && Stdlib.String.contains(included, "## DateTime.Tests")
+    && String.contains(included, "## DateTime.Tests")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail($"plain={plain}; included={included}"))
+    Test.fail($"plain={plain}; included={included}"))

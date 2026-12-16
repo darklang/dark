@@ -41,7 +41,7 @@ let isMain(branchId: Uuid): Bool =
 let fromTextField(text: Option<String>): Uuid =
   match text with
   | Some(s) ->
-    match Stdlib.Uuid.parse(s) with
+    match Uuid.parse(s) with
     | Ok(id) -> id
     | Error(_) -> mainBranchId
   | None -> mainBranchId
@@ -67,7 +67,7 @@ type Branch =
 let toBranch(row: Branches.BranchRow): Branch =
   Branch
     { id = row.id
-      name = if row.name == "" then Stdlib.display(row.id) else row.name
+      name = if row.name == "" then display(row.id) else row.name
       parentBranchId = if isMain(row.parent) then None else Some(row.parent)
       ops = row.ops
       merged = row.merged }
@@ -76,7 +76,7 @@ let toBranch(row: Branches.BranchRow): Branch =
 /// Every branch a view should offer, oldest first. Excludes archived ones, includes merged: a merged branch
 /// is still readable, which is the whole point of keeping it listed.
 let list(): List<Branch> =
-  Branches.list() |> Stdlib.List.map(toBranch)
+  Branches.list() |> List.map(toBranch)
 
 
 /// One branch by id. None for main, and for an id nothing is registered under.
@@ -84,7 +84,7 @@ let get(branchId: Uuid): Option<Branch> =
   if isMain(branchId) then
     None
   else
-    list() |> Stdlib.List.findFirst(fun b -> b.id == branchId)
+    list() |> List.findFirst(fun b -> b.id == branchId)
 
 
 /// One branch by the name a person typed. Live branches only -- the same rule `switch` follows, since this
@@ -109,7 +109,7 @@ let create(name: String, parentId: Uuid): Option<Branch> =
 /// Refuses to take a name a LIVE branch already holds, so `switch <name>` stays unambiguous. Merged and
 /// archived branches don't block: their names are free again by design.
 let rename(branchId: Uuid, newName: String): Result<Branch, String> =
-  let trimmed = Stdlib.String.trim(newName)
+  let trimmed = String.trim(newName)
   if trimmed == "" then
     Error("a branch needs a name")
   else if trimmed == mainBranchName then

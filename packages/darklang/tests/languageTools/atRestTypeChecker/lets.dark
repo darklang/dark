@@ -29,13 +29,12 @@ module ProvisionalDiagnostics =
 
 
   test warningsStayWarnings =
-    Stdlib.Test.all(
+    Test.all(
       [ displayed("1")
-        |> Stdlib.Test.equal("incomplete:/AmbiguousType,OccursCheckFailed")
+        |> Test.equal("incomplete:/AmbiguousType,OccursCheckFailed")
 
         displayed("\"wrong\"")
-        |> Stdlib.Test.equal(
-          "failed:TypeMismatch/AmbiguousType,OccursCheckFailed") ])
+        |> Test.equal("failed:TypeMismatch/AmbiguousType,OccursCheckFailed") ])
 
 
 module Lets =
@@ -48,7 +47,7 @@ module Lets =
           "  let identity = (fun x -> x)"
           "  (identity(1), identity(\"ok\"))" ]),
       "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // Recognize loop's recursive call and check its two arguments against loop's
@@ -60,7 +59,7 @@ module Lets =
           "  let loop(n: Int64, step: Int64): Int64 = if n == 0 then 0 else loop(n - step, step)"
           "  loop(value, 1)" ]),
       "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // A recursive call to loop must use its declared Int64 parameter; reject the String.
@@ -71,7 +70,7 @@ module Lets =
           "  let loop(n: Int64): Int64 = loop(\"wrong\")"
           "  loop(value)" ]),
       "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   // If f is already in scope, the new lambda's body refers to that existing Int64
@@ -84,7 +83,7 @@ module Lets =
           "  let f = (fun x -> f + x)"
           "  f(value)" ]),
       "g")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // Defer checking record.count until getCount is called with the Counted type.
@@ -99,7 +98,7 @@ module Lets =
           "  let getCount = (fun record -> record.count)"
           "  getCount(value)" ]),
       "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // Check record.value separately for each call to getValue, allowing an Int64 field
@@ -113,7 +112,7 @@ module Lets =
           "  let getValue = (fun record -> record.value)"
           "  (getValue(a), getValue(b))" ]),
       "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // List.map supplies Option<Int64> as get's parameter type. Use it to check the
@@ -125,7 +124,7 @@ module Lets =
           "  let get = (fun o -> match o with | Some(x) -> x | None -> 0)"
           "  Stdlib.List.map(xs, get)" ]),
       "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // g calls the captured x.field, whose Box declaration requires Int64 -> Int64.
@@ -133,7 +132,7 @@ module Lets =
   // after g is defined.
   let boxed(lines: List<String>): String =
     src(
-      Stdlib.List.flatten(
+      List.flatten(
         [ [ "type Box = { field: Int64 -> Int64 }"
             "let requireBox (b: Box) : Unit = ()"
             "let f (u: Unit) : Unit ="
@@ -144,14 +143,14 @@ module Lets =
 
 
   test capturedFieldCall =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           boxed(
             [ "    let g = fun y -> x.field(y)"
               "    let _ = requireBox(x)"
               "    let _ = g(\"wrong\")" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           boxed(
@@ -159,7 +158,7 @@ module Lets =
               "    let g = fun y -> x.field(y)"
               "    let _ = g(\"wrong\")" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           boxed(
@@ -167,13 +166,13 @@ module Lets =
               "    let _ = requireBox(x)"
               "    let _ = g(1)" ]),
           "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // g(1, 2) calls a two-parameter function; invoke's argument decides whether g is one.
   let invoked(callee: String, declarations: List<String>): String =
     src(
-      Stdlib.List.concat(
+      List.concat(
         declarations,
         [ "let f (u: Unit) : Int64 ="
           "  let invoke = fun g -> g(1, 2)"
@@ -181,154 +180,152 @@ module Lets =
 
 
   test twoParamNotCurried =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           invoked("add", [ "let add(a: Int64, b: Int64): Int64 = a + b" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(invoked("(fun(a, b) -> a + b)", []), "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           invoked("add", [ "let add(a: Int64, b: String): Int64 = a" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(invoked("inc", [ "let inc(a: Int64): Int64 = a" ]), "f")
-        |> Stdlib.Test.equal("failed:TooManyArguments")
+        |> Test.equal("failed:TooManyArguments")
 
         check(
           invoked(
             "adder",
             [ "let adder(a: Int64): Int64 -> Int64 = fun b -> a + b" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TooManyArguments") ])
+        |> Test.equal("failed:TooManyArguments") ])
 
 
   // A two-parameter function cannot stand in for a function returning a function.
   // Preserve this distinction inside custom type arguments too.
   test curriedAndTwoParamDiffer =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           src(
             [ "let add(a: Int64, b: Int64): Int64 = a + b"
               "let takes(f: Int64 -> (Int64 -> Int64)): Int64 = 1"
               "let f(u: Unit): Int64 = takes(add)" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           src(
             [ "type Tag<'a> = { value: Unit }"
               "let f(x: Tag<(Int64, Int64) -> Int64>): Tag<Int64 -> (Int64 -> Int64)> = x" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch") ])
+        |> Test.equal("failed:TypeMismatch") ])
 
 
   // Expanding Identity<'a> yields 'a, so comparing x with identity x introduces
   // no recursive type. Expand the alias before deciding whether there is a cycle.
   test selfApplicationCycles =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           src(
             [ "type Identity<'a> = 'a"
               "let identity<'a>(x: 'a): Identity<'a> = x"
               "val f = fun x -> if true then x else identity(x)" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check("val f = fun x -> x(x)", "f")
-        |> Stdlib.Test.equal("failed:OccursCheckFailed") ])
+        |> Test.equal("failed:OccursCheckFailed") ])
 
 
   // In a b and b a, each function's type would contain the other's type, creating
   // a cycle. Independent calls and ordinary function composition have no such cycle.
   test mutualApplicationCycle =
-    Stdlib.Test.all(
+    Test.all(
       [ check("val f = fun(a, b) -> (a(b), b(a))", "f")
-        |> Stdlib.Test.equal("failed:OccursCheckFailed")
+        |> Test.equal("failed:OccursCheckFailed")
 
         check("val f = fun(a, b) -> (a(1), b(2))", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
-        check("val f = fun(a, b) -> a(b(1))", "f")
-        |> Stdlib.Test.equal("checked:") ])
+        check("val f = fun(a, b) -> a(b(1))", "f") |> Test.equal("checked:") ])
 
 
   // The parameter g has one type throughout the lambda, even before its number
   // of parameters is known. Its calls must agree on argument and result types.
   test parameterHasOneType =
-    Stdlib.Test.all(
+    Test.all(
       [ check("val f = fun g -> (g(1), g(true))", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
-        check("val f = fun g -> (g(1), g(2))", "f")
-        |> Stdlib.Test.equal("checked:") ])
+        check("val f = fun g -> (g(1), g(2))", "f") |> Test.equal("checked:") ])
 
 
   // All uses of x must be compatible: it cannot be both a record and a function, and
   // a function cannot be a dictionary key. Detect this in either expression order.
   test incompatibleUses =
-    Stdlib.Test.all(
+    Test.all(
       [ check("val f = fun x -> (x.field, x(1))", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check("val f = fun x -> (x(1), x.field)", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check("val f = fun x -> (x(1), Dict { x: 1 })", "f")
-        |> Stdlib.Test.equal("failed:UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedDictKeyType")
 
         check("val f = fun x -> (Dict { x: 1 }, x(1))", "f")
-        |> Stdlib.Test.equal("failed:UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedDictKeyType")
 
         check("val f = fun g -> (g(1) + 1, if g(2) then 1 else 0)", "f")
-        |> Stdlib.Test.equal("failed:MissingImpl,TypeMismatch") ])
+        |> Test.equal("failed:MissingImpl,TypeMismatch") ])
 
 
   // Repeated uses of a field or payload must agree on its type, even before its
   // record or enum declaration is known. Compare reads, updates, unwraps, and
   // patterns before allowing the helper to be reused at different types.
   test fieldUsesAgree =
-    Stdlib.Test.all(
+    Test.all(
       [ check("val f = fun r -> (r.field + 1, if r.field then 1 else 0)", "f")
-        |> Stdlib.Test.equal("failed:MissingImpl,TypeMismatch")
+        |> Test.equal("failed:MissingImpl,TypeMismatch")
 
         check("val f = fun r -> (r.field + 1, r.field + 2)", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check("val f = fun r -> (r.first + 1, if r.second then 1 else 0)", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "val f = fun r -> ({ r with field = 1 }, { r with field = true })",
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check("val f = fun r -> (r.field + 1, { r with field = true })", "f")
-        |> Stdlib.Test.equal("failed:MissingImpl,TypeMismatch") ])
+        |> Test.equal("failed:MissingImpl,TypeMismatch") ])
 
 
   // When the update comes first, it fixes field's type to Bool. The later addition
   // then reports both the invalid numeric operand and the conflicting field type.
   test updateAndPayloadUses =
-    Stdlib.Test.all(
+    Test.all(
       [ check("val f = fun r -> ({ r with field = true }, r.field + 1)", "f")
-        |> Stdlib.Test.equal("failed:MissingImpl,TypeMismatch")
+        |> Test.equal("failed:MissingImpl,TypeMismatch")
 
         check("val f = fun r -> (r.field + 1, { r with field = 2 })", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "val f = fun x -> (Builtin.unwrap(x) + 1, if Builtin.unwrap(x) then 1 else 0)",
           "f")
-        |> Stdlib.Test.equal("failed:MissingImpl,TypeMismatch")
+        |> Test.equal("failed:MissingImpl,TypeMismatch")
 
         check(
           "val f = fun x -> (Builtin.unwrap(x) + 1, Builtin.unwrap(x) + 2)",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           src(
@@ -337,12 +334,12 @@ module Lets =
               "  let second = match x with | Some(y) -> if y then 1 else 0 | _ -> 0"
               "  (first, second)" ]),
           "f")
-        |> Stdlib.Test.equal("failed:MissingImpl,TypeMismatch")
+        |> Test.equal("failed:MissingImpl,TypeMismatch")
 
         check(
           "val f = fun x -> match x with | C(a) -> 1 | C(a, b) -> 2 | _ -> 0",
           "f")
-        |> Stdlib.Test.equal("failed:EnumFieldCountMismatch") ])
+        |> Test.equal("failed:EnumFieldCountMismatch") ])
 
 
   // The final if requires a and b to have the same type. Revisit their earlier
@@ -356,13 +353,13 @@ module Lets =
           "  let _ = if true then a else b"
           "  (first, second)" ]),
       "f")
-    |> Stdlib.Test.equal("failed:MissingImpl,TypeMismatch")
+    |> Test.equal("failed:MissingImpl,TypeMismatch")
 
 
   // Once get is called with R, report both accesses to its nonexistent missing
   // field. Combining their type requirements must not lose either source location.
   test bothMissingFieldsReported =
-    Stdlib.List.length(
+    List.length(
       issues(
         src(
           [ "type R = { value: Int64 }"
@@ -371,57 +368,56 @@ module Lets =
             "  let _ = get(R { value = 1 })"
             "  ()" ]),
         "f"))
-    |> Stdlib.Test.equal(2)
+    |> Test.equal(2)
 
 
   // A call gives exactly as many arguments as the function takes. A function a call
   // returns is called by a call of its own, so g(1)(2) and g(1, 2) are different
   // shapes and one unknown g cannot be both.
   test callArityIsExact =
-    Stdlib.Test.all(
+    Test.all(
       [ check("val f = fun g -> (g(1), g(1, 2))", "f")
-        |> Stdlib.Test.equal("failed:TooManyArguments")
+        |> Test.equal("failed:TooManyArguments")
 
         check("val f = fun g -> (g(1, 2), g(1))", "f")
-        |> Stdlib.Test.equal("failed:TooFewArguments")
+        |> Test.equal("failed:TooFewArguments")
 
         check("val f = fun g -> (g(1)(2), g(3)(4))", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           src(
             [ "let adder(a: Int64): Int64 -> Int64 = fun b -> a + b"
               "let f(u: Unit): Int64 = adder(1, 2)" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TooManyArguments")
+        |> Test.equal("failed:TooManyArguments")
 
         check(
           src(
             [ "let adder(a: Int64): Int64 -> Int64 = fun b -> a + b"
               "let f(u: Unit): Int64 = adder(1)(2)" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           src(
             [ "let add(a: Int64, b: Int64): Int64 = a + b"
               "let f(u: Unit): Int64 = add(1)" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TooFewArguments")
+        |> Test.equal("failed:TooFewArguments")
 
         // a pipe gives its stage one argument
         check("val f = 1 |> (fun(a, b) -> a)", "f")
-        |> Stdlib.Test.equal("failed:TooFewArguments")
+        |> Test.equal("failed:TooFewArguments")
 
-        check("val f = 1 |> (fun a -> a)", "f")
-        |> Stdlib.Test.equal("checked:") ])
+        check("val f = 1 |> (fun a -> a)", "f") |> Test.equal("checked:") ])
 
 
   // takes establishes that g accepts an Int64 first. Checking that argument in g(1)(a)
   // exposes a cycle with a g. Keep solving after an argument is consumed, even if no
   // new type is inferred and the number of deferred checks stays the same.
   test consumedArgumentCycle =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           src(
             [ "let takes<'a>(g: Int64 -> 'a): Unit = ()"
@@ -431,7 +427,7 @@ module Lets =
               "  let _ = takes(g)"
               "  (first, second)" ]),
           "f")
-        |> Stdlib.Test.equal("failed:OccursCheckFailed")
+        |> Test.equal("failed:OccursCheckFailed")
 
         check(
           src(
@@ -442,7 +438,7 @@ module Lets =
               "  let _ = takes(g)"
               "  (first, second)" ]),
           "f")
-        |> Stdlib.Test.equal("failed:OccursCheckFailed") ])
+        |> Test.equal("failed:OccursCheckFailed") ])
 
 
   // Validate keys in dictionary literals even when the dictionary is only local.
@@ -454,7 +450,7 @@ module Lets =
           "  let bad = Dict { (fun () -> ()): 1 }"
           "  ()" ]),
       "f")
-    |> Stdlib.Test.equal("failed:UnsupportedDictKeyType")
+    |> Test.equal("failed:UnsupportedDictKeyType")
 
 
   let single(key: String): String =
@@ -465,24 +461,23 @@ module Lets =
         "  1" ])
 
 
-  test keyFromHelperCall =
-    check(single("\"a\""), "f") |> Stdlib.Test.equal("checked:")
+  test keyFromHelperCall = check(single("\"a\""), "f") |> Test.equal("checked:")
 
 
   // Knowing that a key is a function is enough to reject it; its parameter type
   // does not need to be known. Apply this rule to literals and helper calls.
   test functionKeysRejected =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           src(
             [ "let f(u: Unit): Unit ="
               "  let bad = Dict { (fun x -> x): 1 }"
               "  ()" ]),
           "f")
-        |> Stdlib.Test.equal("failed:UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedDictKeyType")
 
         check(single("(fun () -> ())"), "f")
-        |> Stdlib.Test.equal("failed:UnsupportedDictKeyType") ])
+        |> Test.equal("failed:UnsupportedDictKeyType") ])
 
 
   // Reject let (x, x) regardless of whether the bound expression is generalized.
@@ -512,7 +507,7 @@ module Lets =
       [],
       bindsTwice(
         LanguageTools.ProgramTypes.Expr.ETuple(85, arg(86), arg(87), [])))
-    |> Stdlib.Test.equal("failed:DuplicatePatternBinding")
+    |> Test.equal("failed:DuplicatePatternBinding")
 
 
   // The checker does not generalize if expressions. This takes the other binding
@@ -527,21 +522,21 @@ module Lets =
           LanguageTools.ProgramTypes.Expr.ETuple(85, arg(86), arg(87), []),
           Some(
             LanguageTools.ProgramTypes.Expr.ETuple(90, arg(91), arg(92), [])))))
-    |> Stdlib.Test.equal("failed:DuplicatePatternBinding")
+    |> Test.equal("failed:DuplicatePatternBinding")
 
 
 module LetAnnotations =
   test annotatedLets =
-    Stdlib.Test.all(
+    Test.all(
       [ check("let f(): UInt8 =\n  let x: UInt8 = 1u8\n  x", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check("let f(): Int64 =\n  let x: String = 1\n  0", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         // the annotation, not the value, is what the body sees
         check("let f(): String =\n  let x: Int64 = 1\n  x", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch") ])
+        |> Test.equal("failed:TypeMismatch") ])
 
 
 /// A number written without a suffix takes the numeric type its slot wants, decided at save.
@@ -554,7 +549,7 @@ module ContextualLiterals =
       let stored =
         ops
         |> LanguageTools.PackageManager.resolveTraitCalls
-        |> Stdlib.Tuple3.first
+        |> Tuple3.first
         |> LanguageTools.PackageManager.stabilizeHashes
 
       match itemNamed(stored, name) with
@@ -564,20 +559,20 @@ module ContextualLiterals =
 
 
   /// <param bare> and <param suffixed> store the same `g`.
-  let sameAs(bare: String, suffixed: String): Stdlib.Test.Result =
+  let sameAs(bare: String, suffixed: String): Test.Result =
     let declarations =
       [ "let f(x: UInt8): UInt8 = x"
         "type Size = { width: UInt16, height: UInt16 }"
         "let h(x: Float32): Float32 = x" ]
 
     let stored(body: String): String =
-      storedHash(src(Stdlib.List.append(declarations, body)), "g")
+      storedHash(src(List.append(declarations, body)), "g")
 
-    stored(bare) |> Stdlib.Test.equal(stored(suffixed))
+    stored(bare) |> Test.equal(stored(suffixed))
 
 
   test storedAsIfSuffixed =
-    Stdlib.Test.all(
+    Test.all(
       [ sameAs("let g(): UInt8 = f(0)", "let g(): UInt8 = f(0u8)")
 
         sameAs(
@@ -633,15 +628,14 @@ module ContextualLiterals =
         let report = LanguageTools.AtRestTypeChecker.checkPackageOps(ops)
         match itemNamed(ops, "g") with
         | Some(target) ->
-          match Stdlib.List.findFirst(report.items, fun i ->
-                  i.item == target) with
+          match List.findFirst(report.items, fun i -> i.item == target) with
           | Some(item) ->
             item.resolutions
-            |> Stdlib.List.filter(fun r ->
+            |> List.filter(fun r ->
               match r with
               | Literal(_, _) -> true
               | _ -> false)
-            |> Stdlib.List.length
+            |> List.length
           | None -> -1
         | None -> -1
 
@@ -649,92 +643,86 @@ module ContextualLiterals =
 
 
   test noContextIsInt64 =
-    Stdlib.Test.all(
-      [ checkedRetyping("let g(): Int64 = 5")
-        |> Stdlib.Test.equal(("checked:", 0))
+    Test.all(
+      [ checkedRetyping("let g(): Int64 = 5") |> Test.equal(("checked:", 0))
 
-        checkedRetyping("let g(): Bool = 1 == 1")
-        |> Stdlib.Test.equal(("checked:", 0))
+        checkedRetyping("let g(): Bool = 1 == 1") |> Test.equal(("checked:", 0))
 
         checkedRetyping(
           "let g(): Int64 = Stdlib.List.length(Stdlib.List.repeat(3, 0))")
-        |> Stdlib.Test.equal(("checked:", 0)) ])
+        |> Test.equal(("checked:", 0)) ])
 
 
   // A suffix keeps its type: `1s64` and `1.5f64` are not bare numbers.
   test suffixesKeepTheirType =
-    Stdlib.Test.all(
+    Test.all(
       [ check("let g(): Int32 = 1s32 + 1s64", "g")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check("let f(x: Int32): Int32 = x\nlet g(): Int32 = f(1s64)", "g")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           "let f(x: Float32): Float32 = x\nlet g(): Float32 = f(1.5f64)",
           "g")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           "let g(c: UInt8): Bool =\n  match c with\n  | 1s64 -> true\n  | _ -> false",
           "g")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           "let g(c: Float32): Bool =\n  match c with\n  | 1.5f64 -> true\n  | _ -> false",
           "g")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         checkedRetyping("let g(): Int64 = 1s64 + 1")
-        |> Stdlib.Test.equal(("checked:", 0)) ])
+        |> Test.equal(("checked:", 0)) ])
 
 
   test outOfRange =
-    Stdlib.Test.all(
+    Test.all(
       [ issues("let f(x: UInt8): UInt8 = x\nlet g(): UInt8 = f(300)", "g")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ "NumberOutOfRange: `300` doesn't fit in UInt8 (0 to 255)" ])
 
         issues("let f(x: UInt8): UInt8 = x\nlet g(): UInt8 = f(-1)", "g")
-        |> Stdlib.Test.equal(
-          [ "NumberOutOfRange: UInt8 can't be negative: `-1`" ])
+        |> Test.equal([ "NumberOutOfRange: UInt8 can't be negative: `-1`" ])
 
         issues("let g(c: Int8): Bool = c == 200", "g")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ "NumberOutOfRange: `200` doesn't fit in Int8 (-128 to 127)" ])
 
         check("let g(): Float32 = 1e39", "g")
-        |> Stdlib.Test.equal("failed:NumberOutOfRange")
+        |> Test.equal("failed:NumberOutOfRange")
 
         // a Float32 keeps every digit written, as `16777217.0f32` must
         issues("let g(): Float32 = 16777217.0", "g")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ "NumberOutOfRange: `16777217.0` would be 16777216.0 as a Float32, losing digits written" ])
 
         check("let g(): Float32 = 1e-50", "g")
-        |> Stdlib.Test.equal("failed:NumberOutOfRange")
+        |> Test.equal("failed:NumberOutOfRange")
 
         check("let g(): Float32 = 0.3000000119209289", "g")
-        |> Stdlib.Test.equal("failed:NumberOutOfRange")
+        |> Test.equal("failed:NumberOutOfRange")
 
         check("let g(): Float32 = 0.30000001192092896", "g")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
-        check("let g(): Float32 = 3.4028235e38", "g")
-        |> Stdlib.Test.equal("checked:")
+        check("let g(): Float32 = 3.4028235e38", "g") |> Test.equal("checked:")
 
-        check("let g(): Float32 = 1.4e-45", "g")
-        |> Stdlib.Test.equal("checked:") ])
+        check("let g(): Float32 = 1.4e-45", "g") |> Test.equal("checked:") ])
 
 
   // An integer never fills a Float64, nor a float a Decimal.
   test noCrossingKinds =
-    Stdlib.Test.all(
-      [ check("let g(): Float64 = 1", "g")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+    Test.all(
+      [ check("let g(): Float64 = 1", "g") |> Test.equal("failed:TypeMismatch")
 
         check("let g(): Decimal = 1.5", "g")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check("let g(): String = 1", "g")
-        |> Stdlib.Test.equal("failed:TypeMismatch") ])
+        |> Test.equal("failed:TypeMismatch") ])

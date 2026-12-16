@@ -9,7 +9,7 @@ test theRootIssueComesFirst = Instance.withInstance(fun i ->
         "Me.RootFirst.topBy"
         "(xs: List<(String * Int64)>): List<(String * Int64)> = xs |> Stdlib.List.sortBy(fun (_, c) -> -c)" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "error: [TypeMismatch]",
@@ -30,8 +30,8 @@ test aMissingMatchCaseShowsOnSave = Instance.withInstance(fun i ->
         "Me.MissingCase.f"
         "(x: Option<Int64>): Int64 =\nmatch x with\n| Some(v) -> v" ])
 
-  Stdlib.Test.all(
-    [ code |> Stdlib.Test.equal(0)
+  Test.all(
+    [ code |> Test.equal(0)
       Instance.says(
         out,
         "warning: [NonExhaustiveMatch] missing match case for `None`",
@@ -46,7 +46,7 @@ test aMissingMatchArmLeavesTheOperatorsResolved = Instance.withInstance(fun i ->
         "Me.Arms.add"
         "(r: Result<Int64, String>, n: Int64): Int64 = match r with | Ok(k) -> k + n" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "[NonExhaustiveMatch]", "the missing arm is reported")
       Instance.doesNotSay(
         out,

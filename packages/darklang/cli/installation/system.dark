@@ -2,18 +2,18 @@
 module Darklang.Cli.Installation.System
 
 /// Where the installed binary lives, or why there is no home to put it in.
-let installedBinaryPath(host: Stdlib.Cli.Host.Host): Result<String, String> =
-  Config.getDarklangHomeDir(host) |> Stdlib.Result.map(fun home -> $"{home}/bin/dark")
+let installedBinaryPath(host: Cli.Host.Host): Result<String, String> =
+  Config.getDarklangHomeDir(host) |> Result.map(fun home -> $"{home}/bin/dark")
 
 
 /// Is the running binary the installed one, at <param installed>?
 let isRunningInstalled(installed: String): Bool =
-  Stdlib.Cli.Sys.currentExecutablePath() == installed
+  Cli.Sys.currentExecutablePath() == installed
 
 
 /// Is there an installed binary at <param installed>?
 let isInstalled(installed: String): Bool =
-  Stdlib.Cli.File.exists(installed)
+  Cli.File.exists(installed)
 
 
 /// Is this binary the latest release?
@@ -21,33 +21,32 @@ let isInstalled(installed: String): Bool =
 /// Compares build hashes, the one identity a binary and a release share. The tag (`v0.0.54`) appears
 /// nowhere in the binary, so comparing the two never matched and every update re-downloaded.
 let isLatestBuild(currentVersion: String): Result<Bool, String> =
-  GitHub.Releases.getLatestReleaseBuildHash()
-  |> Stdlib.Result.map(fun latest -> latest == currentVersion)
+  GitHub.Releases.getLatestReleaseBuildHash() |> Result.map(fun latest -> latest == currentVersion)
 
 
 /// Copy the running binary to `~/.darklang/bin/dark` and put it on the PATH.
-let installFromCurrentBinary(host: Stdlib.Cli.Host.Host): Result<String, String> =
+let installFromCurrentBinary(host: Cli.Host.Host): Result<String, String> =
   match Config.getDarklangHomeDir(host) with
   | Error(e) -> Error(e)
   | Ok(darklangHomeDir) ->
-    let currentBinaryPath = Stdlib.Cli.Sys.currentExecutablePath()
+    let currentBinaryPath = Cli.Sys.currentExecutablePath()
     let globalBinDir = $"{darklangHomeDir}/bin/"
     let globalBinaryPath = $"{darklangHomeDir}/bin/dark"
     let copied =
-      Stdlib.Cli.Dir.createRecursive(globalBinDir)
-      |> Stdlib.Result.andThen(fun _ -> Stdlib.Cli.File.copy(currentBinaryPath, globalBinaryPath))
-      |> Stdlib.Result.andThen(fun _ ->
-        Stdlib.Cli.File.setPermissions(globalBinaryPath, Stdlib.Cli.Posix.Modes.defaultDir))
-      |> Stdlib.Result.mapError(Stdlib.display)
+      Cli.Dir.createRecursive(globalBinDir)
+      |> Result.andThen(fun _ -> Cli.File.copy(currentBinaryPath, globalBinaryPath))
+      |> Result.andThen(fun _ ->
+        Cli.File.setPermissions(globalBinaryPath, Cli.Posix.Modes.defaultDir))
+      |> Result.mapError(display)
 
-    copied |> Stdlib.Result.map(fun _ -> $"Installed dark at {globalBinaryPath}.")
+    copied |> Result.map(fun _ -> $"Installed dark at {globalBinaryPath}.")
 
 
 /// Put `~/.darklang/bin` on the PATH in the shell's config. A PATH we couldn't edit is a warning,
 /// not a failure: the binary is already in place.
-let addBinToPath(host: Stdlib.Cli.Host.Host): Unit =
+let addBinToPath(host: Cli.Host.Host): Unit =
   // Unexpanded, as `install.sh` writes it.
-  match Stdlib.Cli.Unix.addToPath(host.defaultShell, "$HOME/.darklang/bin/") with
+  match Cli.Unix.addToPath(host.defaultShell, "$HOME/.darklang/bin/") with
   | Ok(_) -> ()
   | Error(e) ->
     printWarning(

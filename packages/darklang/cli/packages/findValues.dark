@@ -32,10 +32,10 @@ let execute(state: AppState, args: List<String>): AppState =
       let values =
         LanguageTools.PackageManager.Value.findByType(state.currentBranchId, "", typeHash)
 
-      if Stdlib.List.isEmpty(values) then
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"No values of type {typePath}"))
+      if List.isEmpty(values) then
+        printErrorLine(Cli.UI.Colors.dimText($"No values of type {typePath}"))
       else
-        values |> Stdlib.List.iter(fun discovered -> Stdlib.printLine(discovered.path))
+        values |> List.iter(fun discovered -> printLine(discovered.path))
 
       state
   | [typePath, namespace_] ->
@@ -47,11 +47,10 @@ let execute(state: AppState, args: List<String>): AppState =
       let values =
         LanguageTools.PackageManager.Value.findByType(state.currentBranchId, namespace_, typeHash)
 
-      if Stdlib.List.isEmpty(values) then
-        Stdlib.printErrorLine(
-          Stdlib.Cli.UI.Colors.dimText($"No values of type {typePath} in {namespace_}"))
+      if List.isEmpty(values) then
+        printErrorLine(Cli.UI.Colors.dimText($"No values of type {typePath} in {namespace_}"))
       else
-        values |> Stdlib.List.iter(fun discovered -> Stdlib.printLine(discovered.path))
+        values |> List.iter(fun discovered -> printLine(discovered.path))
 
       state
 
@@ -64,7 +63,7 @@ let help(_state: AppState): String =
     "Examples:"
     "  find-values Darklang.LanguageTools.WrittenTypesToProgramTypes.Context"
     "  find-values Darklang.Stdlib.Cli.UI.Layout.Region Darklang.Cli" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =

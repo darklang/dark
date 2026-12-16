@@ -13,8 +13,8 @@ test severalExactNamesAreEachLookedUp = Instance.withInstance(fun i ->
         "Zzz.nope"
         "--fn" ])
 
-  let out = Stdlib.Cli.Tui.Text.stripSgr(styled)
-  Stdlib.Test.all(
+  let out = Cli.Tui.Text.stripSgr(styled)
+  Test.all(
     [ Instance.exitedWith(code, 0, "three names")
       Instance.says(out, "Darklang.Stdlib.List.head", "the first name is found")
 
@@ -41,8 +41,8 @@ test severalDottedNamesAreEachSearched = Instance.withInstance(fun i ->
       i,
       [ "search", "Int64.toUInt32", "UInt32.fromInt64", "--fn", "--brief" ])
 
-  let out = Stdlib.Cli.Tui.Text.stripSgr(styled)
-  Stdlib.Test.all(
+  let out = Cli.Tui.Text.stripSgr(styled)
+  Test.all(
     [ Instance.exitedWith(code, 0, "two names")
       Instance.says(
         out,

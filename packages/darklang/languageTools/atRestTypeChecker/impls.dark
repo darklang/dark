@@ -10,7 +10,7 @@ let refsOf(
   : List<ProgramTypes.Reference> =
   let methodFns =
     implementation.methods
-    |> Stdlib.List.filterMap(fun((_, nr)) ->
+    |> List.filterMap(fun((_, nr)) ->
       match nr.resolved with
       | Ok(resolved) ->
         match resolved.name with
@@ -19,17 +19,17 @@ let refsOf(
       | Error(_) -> None)
 
   let traitTypes =
-    match traitOf((fun h -> Stdlib.Dict.get(batchTraits, h)), implementation) with
+    match traitOf((fun h -> Dict.get(batchTraits, h)), implementation) with
     | Some(found) ->
       let (_, trait_) = found
       trait_.methods
-      |> Stdlib.List.map(fun m ->
+      |> List.map(fun m ->
         Environment.typeListRefs(
-          Stdlib.List.prepend(Stdlib.List.map(m.parameters, fun p -> p.typ), m.returnType)))
-      |> Stdlib.List.flatten
+          List.prepend(List.map(m.parameters, fun p -> p.typ), m.returnType)))
+      |> List.flatten
     | None -> []
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ methodFns
       Environment.typeRefs(implementation.self)
       Environment.typeListRefs(implementation.traitTypeArgs)
@@ -51,7 +51,7 @@ let traitOf(
         | Some(t) -> Some(t)
         | None -> PackageManager.Trait.get(hash)
 
-      found |> Stdlib.Option.map(fun t -> (hash, t))
+      found |> Option.map(fun t -> (hash, t))
   | Error(_) -> None
 
 
@@ -61,23 +61,22 @@ let variablesIn(typ: ProgramTypes.TypeReference): List<String> =
   | TVariable(name) -> [ name ]
   | TStream(inner) -> variablesIn(inner)
   | TList(inner) -> variablesIn(inner)
-  | TDict(key, value) -> Stdlib.List.concat(variablesIn(key), variablesIn(value))
+  | TDict(key, value) -> List.concat(variablesIn(key), variablesIn(value))
   | TTuple(first, second, rest) ->
-    Stdlib.List.flatten(Stdlib.List.map(Stdlib.List.concat([ first, second ], rest), variablesIn))
-  | TFn(parameters, ret) ->
-    Stdlib.List.flatten(Stdlib.List.map(Stdlib.List.prepend(parameters, ret), variablesIn))
-  | TCustomType(_, args) -> Stdlib.List.flatten(Stdlib.List.map(args, variablesIn))
+    List.flatten(List.map(List.concat([ first, second ], rest), variablesIn))
+  | TFn(parameters, ret) -> List.flatten(List.map(List.prepend(parameters, ret), variablesIn))
+  | TCustomType(_, args) -> List.flatten(List.map(args, variablesIn))
   | _ -> []
 
 
 /// The implementation's params: the ones it declares, and the ones its self type and type args
 /// name without declaring. `impl Zero for Dict<'k, 'v>` declares none and has two.
 let implParamsOf(implementation: ProgramTypes.TraitImpl.TraitImpl): List<String> =
-  Stdlib.List.flatten(
+  List.flatten(
     [ implementation.typeParams
       variablesIn(implementation.self)
-      Stdlib.List.flatten(Stdlib.List.map(implementation.traitTypeArgs, variablesIn)) ])
-  |> Stdlib.List.unique
+      List.flatten(List.map(implementation.traitTypeArgs, variablesIn)) ])
+  |> List.unique
 
 
 /// The trait method's signature at the implementation's type, as one fn type. The method's and
@@ -94,18 +93,13 @@ let expectedType(
     Types.fromReferencesInto(implParams, none, found, implementation.traitTypeArgs)
 
   let mapping =
-    Stdlib.List.fold(
-      Stdlib.List.zip(trait_.typeParams, Stdlib.List.prepend(args, selfTy))
-      |> Stdlib.Result.withDefault([]),
+    List.fold(
+      List.zip(trait_.typeParams, List.prepend(args, selfTy)) |> Result.withDefault([]),
       Types.rigid(method_.typeParams),
-      fun(mapping, (name, t)) -> Stdlib.Dict.set(mapping, name, t))
+      fun(mapping, (name, t)) -> Dict.set(mapping, name, t))
 
   let (parameters, found) =
-    Types.fromReferencesInto(
-      mapping,
-      none,
-      found,
-      Stdlib.List.map(method_.parameters, fun p -> p.typ))
+    Types.fromReferencesInto(mapping, none, found, List.map(method_.parameters, fun p -> p.typ))
 
   let (ret, found) = Types.fromReferenceInto(mapping, none, found, method_.returnType)
   (Model.Ty.TFn(parameters, ret), found)
@@ -122,7 +116,7 @@ let actualType(
     match fnName with
     | Package(hash) ->
       let found =
-        match Stdlib.Dict.get(batchFns, hash) with
+        match Dict.get(batchFns, hash) with
         | Some(fn) -> Some(fn)
         | None -> PackageManager.Function.get(hash)
 
@@ -135,12 +129,10 @@ let actualType(
               { // A method fn can name the implementation's params without declaring them
                 // (`impl Zero for List<'a> = let zero () : List<'a>`), so those count as its own.
                 typeParams =
-                  Stdlib.List.concat(
+                  List.concat(
                     fn.typeParams,
-                    implParams
-                    |> Stdlib.List.filter(fun p ->
-                      Stdlib.Bool.not(Stdlib.List.contains(fn.typeParams, p))))
-                parameters = Stdlib.List.map(fn.parameters, fun p -> p.typ)
+                    implParams |> List.filter(fun p -> Bool.not(List.contains(fn.typeParams, p))))
+                parameters = List.map(fn.parameters, fun p -> p.typ)
                 returnType = fn.returnType
                 needsTypeArgs = false
                 bounds = fn.bounds })
@@ -163,10 +155,10 @@ let actualType(
 let signatureDetail(expected: Model.Ty, actual: Model.Ty): String =
   match expected, actual with
   | TFn(expectedParams, expectedRet), TFn(actualParams, actualRet) ->
-    let e = Stdlib.List.length(expectedParams)
-    let a = Stdlib.List.length(actualParams)
+    let e = List.length(expectedParams)
+    let a = List.length(actualParams)
     if e != a then
-      $"it takes {Stdlib.display(a)} parameter(s), the trait's takes {Stdlib.display(e)}"
+      $"it takes {display(a)} parameter(s), the trait's takes {display(e)}"
     else if expectedRet != actualRet then
       "the return type differs"
     else
@@ -195,14 +187,14 @@ let check(
   | Some(named) ->
     // Not `Some(a, b)`: that pattern never matches an Option holding a pair.
     let (traitHash, trait_) = named
-    let declared = trait_.methods |> Stdlib.List.map(fun m -> m.name)
+    let declared = trait_.methods |> List.map(fun m -> m.name)
 
-    let given = implementation.methods |> Stdlib.List.map(fun((name, _)) -> name)
+    let given = implementation.methods |> List.map(fun((name, _)) -> name)
 
     let missing =
       declared
-      |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(Stdlib.List.contains(given, name)))
-      |> Stdlib.List.map(fun name ->
+      |> List.filter(fun name -> Bool.not(List.contains(given, name)))
+      |> List.map(fun name ->
         Types.definiteError(
           IssueCode.ImplMethodSet,
           none,
@@ -212,8 +204,8 @@ let check(
 
     let extra =
       given
-      |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(Stdlib.List.contains(declared, name)))
-      |> Stdlib.List.map(fun name ->
+      |> List.filter(fun name -> Bool.not(List.contains(declared, name)))
+      |> List.map(fun name ->
         Types.definiteError(
           IssueCode.ImplMethodSet,
           none,
@@ -229,36 +221,31 @@ let check(
         none,
         Context.ImplMethod(traitHash, name, $"not compared: {why}"))
 
-    let (signatures, unreadable) = Stdlib.List.fold(
+    let (signatures, unreadable) = List.fold(
       implementation.methods,
       ([], []),
       fun((found, unreadable), (name, nr)) ->
-        match trait_.methods |> Stdlib.List.findFirst(fun m -> m.name == name) with
+        match trait_.methods |> List.findFirst(fun m -> m.name == name) with
         | None -> (found, unreadable)
         | Some(method_) ->
           match nr.resolved with
-          | Error(_) ->
-            (found, Stdlib.List.prepend(unreadable, couldNot(name, "its fn does not resolve")))
+          | Error(_) -> (found, List.prepend(unreadable, couldNot(name, "its fn does not resolve")))
           | Ok(resolved) ->
             let (expected, problems) = expectedType(implementation, trait_, method_)
             match actualType(s, batchFns, implParamsOf(implementation), resolved.name) with
             | None ->
-              (
-                found,
-                Stdlib.List.prepend(
-                  unreadable,
-                  couldNot(name, "its fn's signature is unavailable")))
+              (found, List.prepend(unreadable, couldNot(name, "its fn's signature is unavailable")))
             | Some(instantiated) ->
               let (actual, s) = instantiated
-              if Stdlib.Bool.not(Stdlib.List.isEmpty(problems)) then
+              if Bool.not(List.isEmpty(problems)) then
                 (
                   found,
-                  Stdlib.List.prepend(
+                  List.prepend(
                     unreadable,
                     couldNot(name, "the trait's signature does not convert at this type")))
               else
                 let after = Solve.unify(s, none, Site.ImplMethodSignatureSite, expected, actual)
-                if after.findings |> Stdlib.List.any(fun f -> f.definite) then
+                if after.findings |> List.any(fun f -> f.definite) then
                   let finding =
                     Types.definiteError(
                       IssueCode.ImplMethodSignature,
@@ -270,7 +257,7 @@ let check(
                         name,
                         signatureDetail(Solve.zonk(after, expected), Solve.zonk(after, actual))))
 
-                  (Stdlib.List.prepend(found, finding), unreadable)
+                  (List.prepend(found, finding), unreadable)
                 else
                   match after.findings with
                   | [] -> (found, unreadable)
@@ -278,25 +265,23 @@ let check(
                     let code = issueCodeToString(first.code)
                     (
                       found,
-                      Stdlib.List.prepend(
-                        unreadable,
-                        couldNot(name, $"the comparison gave {code}"))))
+                      List.prepend(unreadable, couldNot(name, $"the comparison gave {code}"))))
 
-    let findings = Stdlib.List.flatten([ missing, extra, Stdlib.List.reverse(signatures) ])
+    let findings = List.flatten([ missing, extra, List.reverse(signatures) ])
     let verdict =
-      if Stdlib.Bool.not(Stdlib.List.isEmpty(findings)) then
+      if Bool.not(List.isEmpty(findings)) then
         Verdict.Failed
-      else if Stdlib.Bool.not(Stdlib.List.isEmpty(unreadable)) then
+      else if Bool.not(List.isEmpty(unreadable)) then
         Verdict.Incomplete
       else
         Verdict.Checked
 
     Items.Outcome
       { verdict = verdict
-        diagnostics = findings |> Stdlib.List.map(fun f -> Items.toIssue(s, f))
+        diagnostics = findings |> List.map(fun f -> Items.toIssue(s, f))
         warnings =
           unreadable
-          |> Stdlib.List.reverse
-          |> Stdlib.List.map(fun f -> Items.toIssue(s, f))
+          |> List.reverse
+          |> List.map(fun f -> Items.toIssue(s, f))
         scheme = none
         resolutions = [] }

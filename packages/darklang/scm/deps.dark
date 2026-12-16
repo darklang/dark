@@ -44,7 +44,7 @@ let query(q: DepQuery): List<DepEdge> =
 /// The `item_type` column, which only ever holds what `ItemKind.toString` wrote.
 let kindOf(s: String): LanguageTools.ProgramTypes.ItemKind =
   LanguageTools.ProgramTypes.ItemKind.fromString(s)
-  |> Stdlib.Option.withDefault(LanguageTools.ProgramTypes.ItemKind.Fn)
+  |> Option.withDefault(LanguageTools.ProgramTypes.ItemKind.Fn)
 
 
 let locationOf(
@@ -52,7 +52,7 @@ let locationOf(
   modules: String,
   name: String)
   : LanguageTools.ProgramTypes.ItemLocation =
-  let mods = if modules == "" then [] else Stdlib.String.split(modules, ".")
+  let mods = if modules == "" then [] else String.split(modules, ".")
   LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = mods, name = name }
 
 
@@ -61,8 +61,7 @@ let dependenciesOf(
   source: LanguageTools.ProgramTypes.Hash)
   : List<(LanguageTools.ProgramTypes.Hash * String)> =
   query(DepQuery.Of(LanguageTools.ProgramTypes.hashToString(source)))
-  |> Stdlib.List.map(fun e ->
-    (LanguageTools.ProgramTypes.Hash.Hash(e.dependsOnHash), e.dependsOnType))
+  |> List.map(fun e -> (LanguageTools.ProgramTypes.Hash.Hash(e.dependsOnHash), e.dependsOnType))
 
 
 /// Why a name-aware read (`dependents`, `namedReferencesFor`, `review`) could not answer.
@@ -87,7 +86,7 @@ let dependents(
      LanguageTools.ProgramTypes.ItemLocation *
      LanguageTools.ProgramTypes.ItemKind)>,
   String> =
-  Builtin.pmDependents(branch, targets) |> Stdlib.Result.mapError(readErrorToString)
+  Builtin.pmDependents(branch, targets) |> Result.mapError(readErrorToString)
 
 
 /// <fn dependents>, for callers with no way to report a failed read yet.
@@ -104,8 +103,8 @@ let dependentsFor(
 /// The name MAIN gives this hash, if any.
 let mainLocationOf(h: String): Option<LanguageTools.ProgramTypes.ItemLocation> =
   Bindings.query(Bindings.BindingFilter.LocationOf(Branch.mainBranchId, h))
-  |> Stdlib.List.head
-  |> Stdlib.Option.map(fun b -> locationOf(b.owner, b.modules, b.name))
+  |> List.head
+  |> Option.map(fun b -> locationOf(b.owner, b.modules, b.name))
 
 
 /// Resolve hashes to a location on the current branch, for display. A hash can be live at several
@@ -117,11 +116,11 @@ let resolveLocations(
   : List<(LanguageTools.ProgramTypes.Hash * LanguageTools.ProgramTypes.ItemLocation)> =
   let branchId = PackageOps.currentBranch()
   hashes
-  |> Stdlib.List.filterMap(fun hash ->
+  |> List.filterMap(fun hash ->
     let h = LanguageTools.ProgramTypes.hashToString(hash)
     Bindings.query(Bindings.BindingFilter.LocationOf(branchId, h))
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun b -> (hash, locationOf(b.owner, b.modules, b.name))))
+    |> List.head
+    |> Option.map(fun b -> (hash, locationOf(b.owner, b.modules, b.name))))
 
 
 /// A named edge: caller location, caller version, referenced version, referenced name.
@@ -149,11 +148,11 @@ let dependencyEdges(
      LanguageTools.ProgramTypes.ItemLocation)>,
   String> =
   namedReferencesFor(branchId, [ (location, source) ])
-  |> Stdlib.Result.map(fun edges ->
+  |> Result.map(fun edges ->
     edges
-    |> Stdlib.List.map(fun((_, _, target, name)) ->
+    |> List.map(fun((_, _, target, name)) ->
       (
         LanguageTools.ProgramTypes.Reference.hash(target),
         LanguageTools.ProgramTypes.Reference.kind(target),
         name))
-    |> Stdlib.List.unique)
+    |> List.unique)

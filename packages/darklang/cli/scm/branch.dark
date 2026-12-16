@@ -37,9 +37,7 @@ let lookupRef(branchRef: String): Option<Uuid> =
     printHint("`dark branches` lists the branches here.")
     None
   | Ambiguous ->
-    printError(
-      $"\"{branchRef}\" matches more than one branch -- use more of the id, or its name.")
-
+    printError($"\"{branchRef}\" matches more than one branch -- use more of the id, or its name.")
     None
 
 
@@ -69,12 +67,12 @@ let executeCurrent(state: AppState): AppState =
 let branchRows(unit: Unit): List<ScmJson.BranchJson> =
   let current = SCM.PackageOps.currentBranch()
   SCM.Branches.list()
-  |> Stdlib.List.map(fun b ->
+  |> List.map(fun b ->
     ScmJson.BranchJson
       { // Ids are `Uuid` inside and text only where the medium is text. JSON is text.
-        id = Stdlib.display(b.id)
-        name = if b.name == "" then Stdlib.display(b.id) else b.name
-        parent = Stdlib.display(b.parent)
+        id = display(b.id)
+        name = if b.name == "" then display(b.id) else b.name
+        parent = display(b.parent)
         parentName = if SCM.Branch.isMain(b.parent) then "" else SCM.PackageOps.branchName(b.parent)
         ops = b.ops
         current = b.id == current
@@ -98,12 +96,12 @@ let executeList(state: AppState, merged: Merged): AppState =
   let includeMerged = merged == Merged.Show
   let header = $"on {whereLabel(SCM.PackageOps.currentBranch())}."
   let listing = SCM.PackageOps.branchList(includeMerged)
-  if Stdlib.List.isEmpty(SCM.Branches.listLines(includeMerged)) then
+  if List.isEmpty(SCM.Branches.listLines(includeMerged)) then
     Stderr.ok(header)
     Stderr.line(listing)
   else
     printOk(header)
-    Stdlib.printLine(listing)
+    printLine(listing)
 
   state
 
@@ -128,7 +126,7 @@ let executeSwitch(state: AppState, branchRef: String): AppState =
 let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): AppState =
   // Decided BEFORE the switch, which can create a branch and change what the name resolves to.
   let refused =
-    if Stdlib.String.startsWith(branchRef, "-") then
+    if String.startsWith(branchRef, "-") then
       true
     else if branchRef == "" || branchRef == SCM.Branch.mainBranchName then
       false
@@ -146,11 +144,8 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
     match branchRef with
     // A leading dash is a mistyped flag or a sweep's argument, never a branch name. Without this
     // arm `dark switch --help` starts a branch called "--help" and moves the store onto it.
-    | ref when Stdlib.String.startsWith(ref, "-") ->
-      let _ =
-        printError(
-          $"\"{ref}\" starts with a dash, so it's a flag rather than a branch name.")
-
+    | ref when String.startsWith(ref, "-") ->
+      let _ = printError($"\"{ref}\" starts with a dash, so it's a flag rather than a branch name.")
       let _ = printHint("`dark switch <branch>`, and `dark branches` lists them.")
       SCM.PackageOps.currentBranch()
     | ref when ref == "" || ref == SCM.Branch.mainBranchName ->
@@ -192,7 +187,7 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
         let (branchId, created) = pair
         let handle =
           match SCM.PackageOps.branchName(branchId) with
-          | "" -> Stdlib.display(branchId)
+          | "" -> display(branchId)
           | named -> named
 
         // Moves this process and stores the branch, by id, for the next command.
@@ -212,7 +207,7 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
             // silently starting an empty impostor lets you edit a branch you believe holds your work.
             let namesake =
               SCM.Branches.list()
-              |> Stdlib.List.any(fun b -> b.name == handle && b.merged && b.id != branchId)
+              |> List.any(fun b -> b.name == handle && b.merged && b.id != branchId)
 
             if namesake then
               printNote(
@@ -230,13 +225,13 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
 
         branchId
 
-  exitWith({ state with currentBranchId = landedOn }, Stdlib.Bool.not(refused))
+  exitWith({ state with currentBranchId = landedOn }, Bool.not(refused))
 
 
 /// Where merging <branchId> leaves you: its parent, as (id, name). A branch with no row is treated as
 /// parented to main, which is what ops under an id with no registry row look like.
 let parentOf(branchId: Uuid): (Uuid * String) =
-  match SCM.Branches.list() |> Stdlib.List.findFirst(fun b -> b.id == branchId) with
+  match SCM.Branches.list() |> List.findFirst(fun b -> b.id == branchId) with
   | Some(b) -> (b.parent, SCM.PackageOps.branchName(b.parent))
   | None -> (SCM.Branch.mainBranchId, SCM.Branch.mainBranchName)
 
@@ -284,13 +279,12 @@ let executeArchive(state: AppState, branchRef: String, confirm: Confirm): AppSta
   // out from under it: the child's code stops resolving, its listing shows a parent "not in this
   // store", and merging it lands ops whose dependencies are gone. Merge has refused this since it
   // was written; archive is the same act by another route and now refuses it too.
-  | Some(branchId)
-    when Stdlib.Bool.not(Stdlib.List.isEmpty(SCM.Branches.activeChildNames(branchId))) ->
+  | Some(branchId) when Bool.not(List.isEmpty(SCM.Branches.activeChildNames(branchId))) ->
     let kids = SCM.Branches.activeChildNames(branchId)
     printError(
-      $"cannot archive \"{branchRef}\": {Text.plural(Stdlib.List.length(kids), "branch")} still branch off it.")
+      $"cannot archive \"{branchRef}\": {Text.plural(List.length(kids), "branch")} still branch off it.")
 
-    kids |> Stdlib.List.iter(fun k -> printNote($"    - {k}"))
+    kids |> List.iter(fun k -> printNote($"    - {k}"))
     printNote("  merge or archive them first, and this one can go.")
     failed(state)
   | Some(branchId) ->
@@ -302,18 +296,17 @@ let executeArchive(state: AppState, branchRef: String, confirm: Confirm): AppSta
         // Warning-colored like DISCARDING: this listing is what is about to be destroyed, and
         // green reads as "already fine".
         Stderr.line(
-          Stdlib.Cli.UI.Colors.warning(
-            $"  ARCHIVING \"{branchRef}\" discards {Text.plural(Stdlib.List.length(entries), "unmerged name")}:"))
+          Cli.UI.Colors.warning(
+            $"  ARCHIVING \"{branchRef}\" discards {Text.plural(List.length(entries), "unmerged name")}:"))
 
         entries
-        |> Stdlib.List.iter(fun e ->
-          Stderr.line(Stdlib.Cli.UI.Colors.dimText($"    - {e.name}  [{e.kind}]")))
+        |> List.iter(fun e -> Stderr.line(Cli.UI.Colors.dimText($"    - {e.name}  [{e.kind}]")))
 
         printHint("`dark merge` first if you meant to keep them.")
-        Prompt.confirmExplicit(confirm, Stdlib.Cli.UI.Colors.warning("\n  Archive it? [y/N]: "))
+        Prompt.confirmExplicit(confirm, Cli.UI.Colors.warning("\n  Archive it? [y/N]: "))
 
-    if Stdlib.Bool.not(confirmed) then
-      if Stdlib.Cli.UI.Prompt.canAsk() then
+    if Bool.not(confirmed) then
+      if Cli.UI.Prompt.canAsk() then
         Stderr.ok("  kept.")
       else
         Stderr.line(Prompt.refuseWithoutTerminal("Archive", state.commandLine))
@@ -378,7 +371,7 @@ let help(_state: AppState): String =
     "  Conflicts: `dark conflicts branch <name>` previews; `dark"
     "  conflicts` reviews recorded ones."
     "  One-off, without switching: `dark --branch <name> eval <expr>`" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// `dark branch ...`. A word here is always a subcommand, never a branch name, so a typo can't start a
@@ -386,8 +379,8 @@ let help(_state: AppState): String =
 let execute(state: AppState, args: List<String>): AppState =
   // Flags come out before the words are matched, so they work anywhere on the line:
   // `archive -y x` is `archive x -y`. `Accepts` has already refused any a subcommand doesn't take.
-  let (flags, words) = Stdlib.List.partition(args, fun a -> Stdlib.String.startsWith(a, "-"))
-  let has(flag: String): Bool = Stdlib.List.contains(flags, flag)
+  let (flags, words) = List.partition(args, fun a -> String.startsWith(a, "-"))
+  let has(flag: String): Bool = List.contains(flags, flag)
   match words with
   | [] -> executeCurrent(state)
   | ["list"] -> executeBranchesCmd(state, flags)
@@ -397,15 +390,13 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["create", id] -> executeCreate(state, id)
   | ["archive", id] -> executeArchive(state, id, Confirm.assumeIf(has("-y") || has("--yes")))
   | ["rename", id, newName] -> executeRename(state, id, newName)
-  | ["diff", id] -> executeDiffCmd(state, Stdlib.List.prepend(flags, id))
+  | ["diff", id] -> executeDiffCmd(state, List.prepend(flags, id))
   | ["ops", id] -> executeOpsCmd(state, id)
-  | ["merge", id] -> executeMergeCmd(state, Stdlib.List.prepend(flags, id))
+  | ["merge", id] -> executeMergeCmd(state, List.prepend(flags, id))
   | ["rebase", id] -> executeRebase(state, id)
   | ["resolve", id, name, choice] -> executeResolve(state, id, name, choice)
   | [word] ->
-    printError(
-      $"`dark branch` does not take `{word}`.{Accepts.didYouMean(word, knownSubcommands)}")
-
+    printError($"`dark branch` does not take `{word}`.{Accepts.didYouMean(word, knownSubcommands)}")
     if hasActiveBranchNamed(word) then
       printHint($"to switch to the branch `{word}`, run `dark switch {word}`")
     else
@@ -415,10 +406,8 @@ let execute(state: AppState, args: List<String>): AppState =
     failed(state)
   | _ ->
     // Printing help alone reads as though nothing happened, so say what was not understood first.
-    printError(
-      $"`dark branch {Stdlib.String.join(args, " ")}` isn't a form of this command.")
-
-    Stdlib.printErrorLine(help(state))
+    printError($"`dark branch {String.join(args, " ")}` isn't a form of this command.")
+    printErrorLine(help(state))
     failed(state)
 
 
@@ -441,7 +430,7 @@ val knownSubcommands =
 /// Whether <param name> is main or an unmerged branch's name. A merged branch's name is free again.
 let hasActiveBranchNamed(name: String): Bool =
   name == SCM.Branch.mainBranchName
-  || (SCM.Branches.list() |> Stdlib.List.any(fun b -> b.name == name && Stdlib.Bool.not(b.merged)))
+  || (SCM.Branches.list() |> List.any(fun b -> b.name == name && Bool.not(b.merged)))
 
 
 /// `dark branch create <name>`: start a branch off the current one and move onto it. A name a branch
@@ -460,7 +449,7 @@ let executeBranchesCmd(state: AppState, args: List<String>): AppState =
   // A program wants the whole set rather than the readable subset.
   Output.answer(
     state,
-    (fun () -> executeList(state, Merged.showIf(Stdlib.List.contains(args, "--all")))),
+    (fun () -> executeList(state, Merged.showIf(List.contains(args, "--all")))),
     fun () -> branchRows())
 
 
@@ -472,9 +461,9 @@ let startOrRefuse(name: String, parentId: Uuid, ifMissing: IfMissing): Option<(U
   | Refuse ->
     let names =
       SCM.Branches.list()
-      |> Stdlib.List.filter(fun b -> Stdlib.Bool.not(b.merged) && b.name != "")
-      |> Stdlib.List.map(fun b -> b.name)
-      |> Stdlib.List.prepend(SCM.Branch.mainBranchName)
+      |> List.filter(fun b -> Bool.not(b.merged) && b.name != "")
+      |> List.map(fun b -> b.name)
+      |> List.prepend(SCM.Branch.mainBranchName)
 
     printError($"There is no branch named `{name}`.{Accepts.didYouMean(name, names)}")
     printHint($"to start it: dark switch -c {name}")
@@ -493,8 +482,8 @@ let start(name: String, parentId: Uuid): Option<(Uuid * Bool)> =
 /// `dark switch [-c] [<id>]`. No argument reports where you are rather than switching, so a bare
 /// `switch` can't silently move you to main. Only `-c` starts a branch, so a typo can't.
 let executeSwitchCmd(state: AppState, args: List<String>): AppState =
-  let create = Stdlib.List.contains(args, "-c") || Stdlib.List.contains(args, "--create")
-  let words = Stdlib.List.filter(args, fun a -> a != "-c" && a != "--create")
+  let create = List.contains(args, "-c") || List.contains(args, "--create")
+  let words = List.filter(args, fun a -> a != "-c" && a != "--create")
   match words, create with
   | [], false -> executeCurrent(state)
   | [id], false -> executeSwitch(state, id)
@@ -513,24 +502,24 @@ let executeSwitchCmd(state: AppState, args: List<String>): AppState =
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
   let branchTakingSubcommands = [ "switch", "archive", "diff", "ops", "merge", "rebase", "resolve" ]
   let subcommands =
-    Stdlib.List.concat(branchTakingSubcommands, [ "list", "current", "create", "new", "rename" ])
+    List.concat(branchTakingSubcommands, [ "list", "current", "create", "new", "rename" ])
 
   let branchNames =
     SCM.Branches.list()
-    |> Stdlib.List.map(fun b -> b.name)
-    |> Stdlib.List.filter(fun n -> n != "")
+    |> List.map(fun b -> b.name)
+    |> List.filter(fun n -> n != "")
 
   let matching(options: List<String>, partial: String): List<Completion.CompletionItem> =
     options
-    |> Stdlib.List.filter(fun o -> Stdlib.String.startsWith(o, partial))
-    |> Stdlib.List.map(Completion.simple)
+    |> List.filter(fun o -> String.startsWith(o, partial))
+    |> List.map(Completion.simple)
 
   match args with
-  | [] -> matching(Stdlib.List.concat(branchNames, subcommands), "")
-  | [partial] -> matching(Stdlib.List.concat(branchNames, subcommands), partial)
+  | [] -> matching(List.concat(branchNames, subcommands), "")
+  | [partial] -> matching(List.concat(branchNames, subcommands), partial)
   | [sub, partial] ->
-    if Stdlib.List.contains(branchTakingSubcommands, sub) then
-      matching(Stdlib.List.append(branchNames, SCM.Branch.mainBranchName), partial)
+    if List.contains(branchTakingSubcommands, sub) then
+      matching(List.append(branchNames, SCM.Branch.mainBranchName), partial)
     else
       []
   | _ -> []

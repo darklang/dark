@@ -97,13 +97,13 @@ let isGreaterThanOrEqualTo(c1: Char, c2: Char): Bool =
 
 /// `a < b` on Chars: by code point, the rule the four comparisons above use.
 impl Compare for Char =
-  let lessThan = Stdlib.Char.isLessThan
+  let lessThan = Char.isLessThan
 
-  let lessThanOrEqualTo = Stdlib.Char.isLessThanOrEqualTo
+  let lessThanOrEqualTo = Char.isLessThanOrEqualTo
 
-  let greaterThan = Stdlib.Char.isGreaterThan
+  let greaterThan = Char.isGreaterThan
 
-  let greaterThanOrEqualTo = Stdlib.Char.isGreaterThanOrEqualTo
+  let greaterThanOrEqualTo = Char.isGreaterThanOrEqualTo
 
 
 impl Display for Char =

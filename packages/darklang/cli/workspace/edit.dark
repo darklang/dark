@@ -7,21 +7,21 @@ module Darklang.Cli.Workspace
 /// Resolve <param name> to an editable item: a function, type, value, trait, implementation or
 /// test.
 let editableAt(state: State, name: String): Option<Reference> =
-  let path = Stdlib.String.split(name, ".") |> Stdlib.List.filter(fun p -> p != "")
+  let path = String.split(name, ".") |> List.filter(fun p -> p != "")
   match referenceAt(state.branchId, path) with
-  | Some(ref) when Stdlib.List.contains([ "fn", "type", "val", "trait" ], ref.kind) -> Some(ref)
+  | Some(ref) when List.contains([ "fn", "type", "val", "trait" ], ref.kind) -> Some(ref)
   | Some(_) -> None
   | None ->
     // `referenceAt` stops at traits; an implementation or a test is editable too.
-    match Stdlib.List.reverse(path) with
+    match List.reverse(path) with
     | [] -> None
     | [leaf, ...above] ->
-      let modules = Stdlib.List.reverse(above)
+      let modules = List.reverse(above)
       let found = Packages.Query.searchExactMatch(state.branchId, modules, leaf)
       let kind =
-        if Stdlib.Bool.not(Stdlib.List.isEmpty(found.impls)) then
+        if Bool.not(List.isEmpty(found.impls)) then
           "impl"
-        else if Stdlib.Bool.not(Stdlib.List.isEmpty(found.tests)) then
+        else if Bool.not(List.isEmpty(found.tests)) then
           "test"
         else
           ""
@@ -39,48 +39,44 @@ let editSource(state: State, ref: Reference): Option<(String * String)> =
   let printed =
     match ref.kind with
     | "fn" ->
-      Stdlib.List.head(found.fns)
-      |> Stdlib.Option.map(fun i -> ("fn", PrettyPrinter.ProgramTypes.packageFn(ctx, i.entity)))
+      List.head(found.fns)
+      |> Option.map(fun i -> ("fn", PrettyPrinter.ProgramTypes.packageFn(ctx, i.entity)))
     | "type" ->
-      Stdlib.List.head(found.types)
-      |> Stdlib.Option.map(fun i -> ("type", PrettyPrinter.ProgramTypes.packageType(ctx, i.entity)))
+      List.head(found.types)
+      |> Option.map(fun i -> ("type", PrettyPrinter.ProgramTypes.packageType(ctx, i.entity)))
     | "val" ->
-      Stdlib.List.head(found.values)
-      |> Stdlib.Option.map(fun i ->
-        ("value", PrettyPrinter.ProgramTypes.packageValue(ctx, i.entity)))
+      List.head(found.values)
+      |> Option.map(fun i -> ("value", PrettyPrinter.ProgramTypes.packageValue(ctx, i.entity)))
     | "trait" ->
-      Stdlib.List.head(found.traits)
-      |> Stdlib.Option.map(fun i ->
-        ("trait", PrettyPrinter.ProgramTypes.packageTrait(ctx, i.entity)))
+      List.head(found.traits)
+      |> Option.map(fun i -> ("trait", PrettyPrinter.ProgramTypes.packageTrait(ctx, i.entity)))
     | "impl" ->
-      Stdlib.List.head(found.impls)
-      |> Stdlib.Option.map(fun i -> ("impl", PrettyPrinter.ProgramTypes.packageImpl(ctx, i.entity)))
+      List.head(found.impls)
+      |> Option.map(fun i -> ("impl", PrettyPrinter.ProgramTypes.packageImpl(ctx, i.entity)))
     | "test" ->
-      Stdlib.List.head(found.tests)
-      |> Stdlib.Option.map(fun i -> ("test", PrettyPrinter.ProgramTypes.packageTest(ctx, i.entity)))
+      List.head(found.tests)
+      |> Option.map(fun i -> ("test", PrettyPrinter.ProgramTypes.packageTest(ctx, i.entity)))
     | _ -> None
 
-  printed
-  |> Stdlib.Option.map(fun pair ->
-    (Stdlib.Tuple2.first(pair), stripDocComments(Stdlib.Tuple2.second(pair))))
+  printed |> Option.map(fun pair -> (Tuple2.first(pair), stripDocComments(Tuple2.second(pair))))
 
 
 /// Place the cursor at the end of the last nonempty line of <param buf>.
-let editAtEnd(buf: Stdlib.Cli.UI.Editor.Buf): Stdlib.Cli.UI.Editor.Buf =
+let editAtEnd(buf: Cli.UI.Editor.Buf): Cli.UI.Editor.Buf =
   let last =
     buf.lines
-    |> Stdlib.List.indexedMap(fun(i, l) -> (i, l))
-    |> Stdlib.List.filter(fun((_i, l)) -> Stdlib.String.trim(l) != "")
-    |> Stdlib.List.last
+    |> List.indexedMap(fun(i, l) -> (i, l))
+    |> List.filter(fun((_i, l)) -> String.trim(l) != "")
+    |> List.last
 
   match last with
-  | Some((row, line)) -> { buf with row = row, col = Stdlib.String.length(line) }
+  | Some((row, line)) -> { buf with row = row, col = String.length(line) }
   | None -> buf
 
 
 /// Open <param ref> for editing in place of the prompt.
 let editOpened(state: State, ref: Reference): State =
-  let name = Stdlib.String.join(Stdlib.List.append(ref.modules, ref.name), ".")
+  let name = String.join(List.append(ref.modules, ref.name), ".")
   match editSource(state, ref) with
   | Some((kind, source)) ->
     withWorkspace(
@@ -93,7 +89,7 @@ let editOpened(state: State, ref: Reference): State =
                   kind = kind
                   modules = ref.modules
                   original = source
-                  buf = editAtEnd(Stdlib.Cli.UI.Editor.fromText(source))
+                  buf = editAtEnd(Cli.UI.Editor.fromText(source))
                   err = ""
                   scroll = 0
                   leaving = false
@@ -103,34 +99,34 @@ let editOpened(state: State, ref: Reference): State =
   | None ->
     onboardingLogged(
       state,
-      [ Stdlib.Cli.UI.Colors.dimText("There is nothing to edit at " + name + "."), "" ])
+      [ Cli.UI.Colors.dimText("There is nothing to edit at " + name + "."), "" ])
 
 
 /// Editable item in the active panel tab, if any.
 let editableInFront(state: State): Option<Reference> =
   match state.peek with
-  | Some(peek) when panelUp(state) && Stdlib.Bool.not(Stdlib.List.isEmpty(peek.modules)) ->
-    editableAt(state, Stdlib.String.join(Stdlib.List.append(peek.modules, peek.name), "."))
+  | Some(peek) when panelUp(state) && Bool.not(List.isEmpty(peek.modules)) ->
+    editableAt(state, String.join(List.append(peek.modules, peek.name), "."))
   | _ -> None
 
 
 /// Refresh the tree, review and active function after saving. Keep the editor open on error.
 let editSaved(state: State, editing: EditSession): State =
-  let source = Stdlib.Cli.UI.Editor.toText(editing.buf)
+  let source = Cli.UI.Editor.toText(editing.buf)
   let staying(why: String): State =
     withWorkspace(
       state,
       { state.onboarding.workspace with edit = Some({ editing with err = why }) })
 
-  let path = Stdlib.String.split(editing.name, ".")
-  let oldLeaf = Stdlib.List.last(path) |> Stdlib.Option.withDefault("")
+  let path = String.split(editing.name, ".")
+  let oldLeaf = List.last(path) |> Option.withDefault("")
   let newLeaf = leafNameOf(source)
   if source == editing.original then
     withWorkspace(state, { state.onboarding.workspace with edit = None })
   else if newLeaf != "" && newLeaf != oldLeaf then
     // The name changed: rename first, the same as `dark rename`, so callers follow the item. Then
     // save whatever else changed under the new name. Saving first would leave the old name bound.
-    let target = Stdlib.String.join(Stdlib.List.append(Stdlib.List.dropLast(path), newLeaf), ".")
+    let target = String.join(List.append(List.dropLast(path), newLeaf), ".")
     let (renamed, code) = commandAction(state, "rename", [ editing.name, target ])
     if code != 0 then
       withWorkspace(
@@ -143,8 +139,8 @@ let editSaved(state: State, editing: EditSession): State =
         match editableAt(renamed, target) with
         | Some(ref) ->
           editSource(renamed, ref)
-          |> Stdlib.Option.map(fun pair -> Stdlib.Tuple2.second(pair))
-          |> Stdlib.Option.withDefault(editing.original)
+          |> Option.map(fun pair -> Tuple2.second(pair))
+          |> Option.withDefault(editing.original)
         | None -> editing.original
 
       let moved = { editing with name = target, original = original }
@@ -172,10 +168,10 @@ let editSaved(state: State, editing: EditSession): State =
         let logged =
           onboardingLogged(
             closed,
-            [ Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ ")
+            [ Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ ")
               + "Saved "
               + editing.name
-              + Stdlib.Cli.UI.Colors.dimText("   not committed yet · ^r reviews what changed")
+              + Cli.UI.Colors.dimText("   not committed yet · ^r reviews what changed")
 
               "" ])
 
@@ -185,8 +181,8 @@ let editSaved(state: State, editing: EditSession): State =
 
 
 /// Source rows available below the editor heading.
-let editRows(inner: Stdlib.Cli.UI.Layout.Region): Int64 =
-  Stdlib.max(1, inner.rows - 3)
+let editRows(inner: Cli.UI.Layout.Region): Int64 =
+  max(1, inner.rows - 3)
 
 
 /// First visible line that keeps the cursor within <param rows>.
@@ -201,40 +197,40 @@ let editFirstShown(editing: EditSession, rows: Int64): Int64 =
 
 
 /// Span the prompt and side panel with the editor.
-let editRegion(state: State, body: Stdlib.Cli.UI.Layout.Region): Stdlib.Cli.UI.Layout.Region =
+let editRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
   let (_tree, inner) = onboardingPanes(state, body)
-  { inner with cols = Stdlib.max(inner.cols, body.left + body.cols - inner.left - 1) }
+  { inner with cols = max(inner.cols, body.left + body.cols - inner.left - 1) }
 
 
 /// Move the cursor on a source click and dismiss any open search. Leave other clicks for search
 /// or review.
 let handleEditMouse(
   state: State,
-  ev: Stdlib.Cli.Stdin.Mouse.Event,
-  body: Stdlib.Cli.UI.Layout.Region)
+  ev: Cli.Stdin.Mouse.Event,
+  body: Cli.UI.Layout.Region)
   : Option<Step> =
   let workspace = state.onboarding.workspace
   let onSearch =
-    Stdlib.Option.isSome(cellIn(searchBar(state, body), ev))
-    || workspace.searching && Stdlib.Option.isSome(cellIn(hitsRegion(state, body), ev))
+    Option.isSome(cellIn(searchBar(state, body), ev))
+    || workspace.searching && Option.isSome(cellIn(hitsRegion(state, body), ev))
 
   match workspace.edit with
   | Some(editing)
-    when ev.button == Stdlib.Cli.Stdin.Mouse.Button.Left
-         && Stdlib.Bool.not(onSearch)
-         && Stdlib.Option.isNone(workspace.review) ->
+    when ev.button == Cli.Stdin.Mouse.Button.Left
+         && Bool.not(onSearch)
+         && Option.isNone(workspace.review) ->
     let region = editRegion(state, body)
     match cellIn(region, ev) with
     | Some((row, column)) when row >= 2 ->
       let buf = editing.buf
       let line = editFirstShown(editing, editRows(region)) + row - 2
-      let at = Stdlib.max(0, Stdlib.min(Stdlib.List.length(buf.lines) - 1, line))
+      let at = max(0, min(List.length(buf.lines) - 1, line))
       let length =
-        Stdlib.List.getAt(buf.lines, at)
-        |> Stdlib.Option.map(fun l -> Stdlib.String.length(l))
-        |> Stdlib.Option.withDefault(0)
+        List.getAt(buf.lines, at)
+        |> Option.map(fun l -> String.length(l))
+        |> Option.withDefault(0)
 
-      let placed = { buf with row = at, col = Stdlib.max(0, Stdlib.min(length, column)) }
+      let placed = { buf with row = at, col = max(0, min(length, column)) }
       Some(
         Step.Continue(
           withWorkspace(
@@ -259,8 +255,8 @@ let editBracketPair(ch: String): Option<(String * Int64)> =
 
 
 let editCharAt(lines: List<String>, row: Int64, col: Int64): String =
-  match Stdlib.List.getAt(lines, row) with
-  | Some(line) -> Stdlib.String.slice(line, col, col + 1) |> Stdlib.Result.withDefault("")
+  match List.getAt(lines, row) with
+  | Some(line) -> String.slice(line, col, col + 1) |> Result.withDefault("")
   | None -> ""
 
 
@@ -274,41 +270,40 @@ let editMatchFrom(lines: List<String>, row: Int64, col: Int64): Option<(Int64 * 
     // Visit positions in the search direction across line breaks.
     let rowsToSee =
       if way > 0 then
-        Stdlib.List.checkedRange(row, Stdlib.List.length(lines) - 1)
-        |> Stdlib.Result.withDefault([])
+        List.checkedRange(row, List.length(lines) - 1) |> Result.withDefault([])
       else
-        Stdlib.List.checkedRange(0, row)
-        |> Stdlib.Result.withDefault([])
-        |> Stdlib.List.reverse
+        List.checkedRange(0, row)
+        |> Result.withDefault([])
+        |> List.reverse
 
     let positions =
       rowsToSee
       |> listFlatMap(fun r ->
         let len =
-          Stdlib.List.getAt(lines, r)
-          |> Stdlib.Option.map(fun l -> Stdlib.String.length(l))
-          |> Stdlib.Option.withDefault(0)
+          List.getAt(lines, r)
+          |> Option.map(fun l -> String.length(l))
+          |> Option.withDefault(0)
 
         let cols =
           if r == row then
             if way > 0 then
-              Stdlib.List.checkedRange(col + 1, len - 1) |> Stdlib.Result.withDefault([])
+              List.checkedRange(col + 1, len - 1) |> Result.withDefault([])
             else
-              Stdlib.List.checkedRange(0, col - 1)
-              |> Stdlib.Result.withDefault([])
-              |> Stdlib.List.reverse
+              List.checkedRange(0, col - 1)
+              |> Result.withDefault([])
+              |> List.reverse
           else if way > 0 then
-            Stdlib.List.checkedRange(0, len - 1) |> Stdlib.Result.withDefault([])
+            List.checkedRange(0, len - 1) |> Result.withDefault([])
           else
-            Stdlib.List.checkedRange(0, len - 1)
-            |> Stdlib.Result.withDefault([])
-            |> Stdlib.List.reverse
+            List.checkedRange(0, len - 1)
+            |> Result.withDefault([])
+            |> List.reverse
 
-        cols |> Stdlib.List.map(fun c -> (r, c)))
+        cols |> List.map(fun c -> (r, c)))
 
     let (found, _depth) =
       positions
-      |> Stdlib.List.fold((None, 0), fun(acc, pos) ->
+      |> List.fold((None, 0), fun(acc, pos) ->
         let (got, depth) = acc
         match got with
         | Some(_) -> acc
@@ -326,13 +321,13 @@ let editMatchFrom(lines: List<String>, row: Int64, col: Int64): Option<(Int64 * 
 
 
 /// Locate both brackets when the cursor is on or immediately after one.
-let editBracketMarks(buf: Stdlib.Cli.UI.Editor.Buf): List<(Int64 * Int64)> =
+let editBracketMarks(buf: Cli.UI.Editor.Buf): List<(Int64 * Int64)> =
   let tryAt(col: Int64): Option<List<(Int64 * Int64)>> =
-    editMatchFrom(buf.lines, buf.row, col) |> Stdlib.Option.map(fun m -> [ (buf.row, col), m ])
+    editMatchFrom(buf.lines, buf.row, col) |> Option.map(fun m -> [ (buf.row, col), m ])
 
   match tryAt(buf.col) with
   | Some(marks) -> marks
-  | None -> if buf.col > 0 then tryAt(buf.col - 1) |> Stdlib.Option.withDefault([]) else []
+  | None -> if buf.col > 0 then tryAt(buf.col - 1) |> Option.withDefault([]) else []
 
 
 /// Apply <param style> at visible column <param col> and restore the surrounding style
@@ -341,21 +336,21 @@ let editStyledAt(line: String, col: Int64, style: String): String =
   let (before, rest, color) = splitStyled(line, col)
   // Include color changes at the target cell when restoring the style.
   let (cell, after, atCell) = splitStyled(rest, 1)
-  let shown = Stdlib.Cli.Tui.Text.stripSgr(cell)
+  let shown = Cli.Tui.Text.stripSgr(cell)
   let ch = if shown == "" then " " else shown
   let resume = if atCell == "" then color else atCell
-  before + style + ch + Stdlib.Cli.UI.Colors.reset + resume + after
+  before + style + ch + Cli.UI.Colors.reset + resume + after
 
 
 /// Keep the current indentation and add two spaces after an opening line.
 let editIndentAfter(line: String): String =
-  let trimmed = Stdlib.String.trimEnd(line)
-  let indent = Stdlib.String.length(line) - Stdlib.String.length(Stdlib.String.trimStart(line))
+  let trimmed = String.trimEnd(line)
+  let indent = String.length(line) - String.length(String.trimStart(line))
   let opens =
     [ "=", "->", "then", "else", "with", "(", "[", "{" ]
-    |> Stdlib.List.any(fun e -> Stdlib.String.endsWith(trimmed, e))
+    |> List.any(fun e -> String.endsWith(trimmed, e))
 
-  Stdlib.String.repeat(" ", indent + (if opens && trimmed != "" then 2 else 0))
+  String.repeat(" ", indent + (if opens && trimmed != "" then 2 else 0))
 
 
 /// Maximum suggestions visible below the cursor.
@@ -363,92 +358,84 @@ val editSuggestionsShown = 5
 
 
 /// Extract the dotted identifier immediately before the cursor.
-let editWordBefore(buf: Stdlib.Cli.UI.Editor.Buf): String =
-  let line = Stdlib.List.getAt(buf.lines, buf.row) |> Stdlib.Option.withDefault("")
-  let before = Stdlib.String.first(line, buf.col)
-  let chars = Stdlib.String.toList(before) |> Stdlib.List.reverse
+let editWordBefore(buf: Cli.UI.Editor.Buf): String =
+  let line = List.getAt(buf.lines, buf.row) |> Option.withDefault("")
+  let before = String.first(line, buf.col)
+  let chars = String.toList(before) |> List.reverse
   let taken =
     chars
-    |> Stdlib.List.fold(([], true), fun(acc, c) ->
+    |> List.fold(([], true), fun(acc, c) ->
       let (got, going) = acc
-      let ch = Stdlib.String.fromChar(c)
-      if going && (Stdlib.Char.isAlphanumeric(c) || ch == "_" || ch == ".") then
-        (Stdlib.List.prepend(got, ch), true)
+      let ch = String.fromChar(c)
+      if going && (Char.isAlphanumeric(c) || ch == "_" || ch == ".") then
+        (List.prepend(got, ch), true)
       else
         (got, false))
 
-  Stdlib.String.join(Stdlib.Tuple2.first(taken), "")
+  String.join(Tuple2.first(taken), "")
 
 
 /// Suggest package paths for dotted or capitalized names. Return replacement text and a label
 /// for each match.
-let editSuggestionsFor(branchId: Uuid, buf: Stdlib.Cli.UI.Editor.Buf): List<(String * String)> =
+let editSuggestionsFor(branchId: Uuid, buf: Cli.UI.Editor.Buf): List<(String * String)> =
   let word = editWordBefore(buf)
-  let first = Stdlib.String.first(word, 1)
+  let first = String.first(word, 1)
   let pathLike =
-    Stdlib.String.contains(word, ".")
-    || first != ""
-       && first == Stdlib.String.toUppercase(first)
-       && first != Stdlib.String.toLowercase(first)
+    String.contains(word, ".")
+    || first != "" && first == String.toUppercase(first) && first != String.toLowercase(first)
 
-  if Stdlib.String.length(word) < 2 || Stdlib.Bool.not(pathLike) then
+  if String.length(word) < 2 || Bool.not(pathLike) then
     []
   else
-    let typed = Stdlib.String.split(word, ".") |> Stdlib.List.dropLast
+    let typed = String.split(word, ".") |> List.dropLast
     let last =
-      Stdlib.String.split(word, ".")
-      |> Stdlib.List.last
-      |> Stdlib.Option.withDefault("")
+      String.split(word, ".")
+      |> List.last
+      |> Option.withDefault("")
 
     pathCompletions(branchId, word)
-    |> Stdlib.List.map(fun((full, label)) ->
+    |> List.map(fun((full, label)) ->
       let name =
-        Stdlib.String.split(label, labelGap)
-        |> Stdlib.List.head
-        |> Stdlib.Option.withDefault(label)
+        String.split(label, labelGap)
+        |> List.head
+        |> Option.withDefault(label)
 
       // Label modules explicitly.
       let kind =
-        match Stdlib.String.split(label, labelGap) with
+        match String.split(label, labelGap) with
         | [_name, k] -> k
         | _ -> ""
 
-      let tail = if Stdlib.String.endsWith(full, ".") then name + "." else name
-      (
-        Stdlib.String.join(Stdlib.List.append(typed, tail), "."),
-        if kind == "" then name else name + "  " + kind))
+      let tail = if String.endsWith(full, ".") then name + "." else name
+      (String.join(List.append(typed, tail), "."), if kind == "" then name else name + "  " + kind))
     // Skip exact matches that would leave the name unchanged.
-    |> Stdlib.List.filter(fun((text, _label)) ->
-      text != word && last != "" || Stdlib.String.endsWith(word, "."))
-    |> Stdlib.List.take(editSuggestionsShown)
+    |> List.filter(fun((text, _label)) -> text != word && last != "" || String.endsWith(word, "."))
+    |> List.take(editSuggestionsShown)
 
 
 /// Replace the name before the cursor with the first suggestion.
-let editSuggestionTaken(buf: Stdlib.Cli.UI.Editor.Buf, text: String): Stdlib.Cli.UI.Editor.Buf =
+let editSuggestionTaken(buf: Cli.UI.Editor.Buf, text: String): Cli.UI.Editor.Buf =
   let word = editWordBefore(buf)
   let cut =
-    (Stdlib.List.checkedRange(1, Stdlib.String.length(word)) |> Stdlib.Result.withDefault([]))
-    |> Stdlib.List.fold(buf, fun(b, _i) -> Stdlib.Cli.UI.Editor.backspace(b))
+    (List.checkedRange(1, String.length(word)) |> Result.withDefault([]))
+    |> List.fold(buf, fun(b, _i) -> Cli.UI.Editor.backspace(b))
 
-  Stdlib.Cli.UI.Editor.insertChar(cut, text)
+  Cli.UI.Editor.insertChar(cut, text)
 
 
 /// Insert a newline with the computed indentation.
-let editNewline(buf: Stdlib.Cli.UI.Editor.Buf): Stdlib.Cli.UI.Editor.Buf =
-  let line = Stdlib.List.getAt(buf.lines, buf.row) |> Stdlib.Option.withDefault("")
-  let indent = editIndentAfter(Stdlib.String.first(line, buf.col))
-  let broken = Stdlib.Cli.UI.Editor.newline(buf)
-  if indent == "" then broken else Stdlib.Cli.UI.Editor.insertChar(broken, indent)
+let editNewline(buf: Cli.UI.Editor.Buf): Cli.UI.Editor.Buf =
+  let line = List.getAt(buf.lines, buf.row) |> Option.withDefault("")
+  let indent = editIndentAfter(String.first(line, buf.col))
+  let broken = Cli.UI.Editor.newline(buf)
+  if indent == "" then broken else Cli.UI.Editor.insertChar(broken, indent)
 
 
-let renderEdit(
-  editing: EditSession,
-  inner: Stdlib.Cli.UI.Layout.Region)
-  : List<Stdlib.Cli.UI.Layout.Span> =
-  let changed = Stdlib.Cli.UI.Editor.toText(editing.buf) != editing.original
+let renderEdit(editing: EditSession, inner: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let changed = Cli.UI.Editor.toText(editing.buf) != editing.original
   let title =
-    Stdlib.Cli.UI.Colors.boldText("Editing " + editing.name)
-    + Stdlib.Cli.UI.Colors.dimText(
+    Cli.UI.Colors.boldText("Editing " + editing.name)
+    + Cli.UI.Colors.dimText(
       (if changed then "   changed" else "")
       + "   ^s saves · esc leaves, asking first if it changed")
 
@@ -458,58 +445,55 @@ let renderEdit(
 
   // Apply syntax colors before highlighting matching brackets and the cursor.
   let coloured =
-    SyntaxHighlighting.highlightCode(Stdlib.String.join(buf.lines, "\n"))
-    |> Stdlib.String.split("\n")
+    SyntaxHighlighting.highlightCode(String.join(buf.lines, "\n")) |> String.split("\n")
 
   let marks = editBracketMarks(buf)
   let code =
     coloured
-    |> Stdlib.List.indexedMap(fun(i, l) ->
+    |> List.indexedMap(fun(i, l) ->
       let bracketed =
         marks
-        |> Stdlib.List.filter(fun((r, c)) ->
-          r == i && Stdlib.Bool.not(r == buf.row && c == buf.col))
-        |> Stdlib.List.fold(l, fun(line, (_r, c)) ->
-          editStyledAt(line, c, Stdlib.Cli.UI.Colors.bold + Stdlib.Cli.UI.Colors.underline))
+        |> List.filter(fun((r, c)) -> r == i && Bool.not(r == buf.row && c == buf.col))
+        |> List.fold(l, fun(line, (_r, c)) ->
+          editStyledAt(line, c, Cli.UI.Colors.bold + Cli.UI.Colors.underline))
 
       if i == buf.row then
-        editStyledAt(bracketed, buf.col, Stdlib.Cli.UI.Colors.reverse)
+        editStyledAt(bracketed, buf.col, Cli.UI.Colors.reverse)
       else
         bracketed)
-    |> Stdlib.List.drop(first)
-    |> Stdlib.List.take(rows)
+    |> List.drop(first)
+    |> List.take(rows)
 
   let said = if editing.err == "" then "" else traceNote(editing.err)
   // Show suggestions below the current name. Tab accepts the first.
-  let wordCol = buf.col - Stdlib.String.length(editWordBefore(buf))
+  let wordCol = buf.col - String.length(editWordBefore(buf))
   let popupRow = 2 + (buf.row - first) + 1
   let popupCols =
-    Stdlib.min(
-      Stdlib.max(10, inner.cols - wordCol),
+    min(
+      max(10, inner.cols - wordCol),
       4
       + (editing.suggestions
-         |> Stdlib.List.map(fun((_t, label)) -> Stdlib.String.length(label))
-         |> Stdlib.List.fold(0, fun(m, n) -> Stdlib.max(m, n))))
+         |> List.map(fun((_t, label)) -> String.length(label))
+         |> List.fold(0, fun(m, n) -> max(m, n))))
 
   let popup =
     editing.suggestions
-    |> Stdlib.List.indexedMap(fun(i, (_text, label)) ->
+    |> List.indexedMap(fun(i, (_text, label)) ->
       let line =
         if i == 0 then
-          Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "▸ ")
-          + Stdlib.Cli.UI.Colors.boldText(label)
+          Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "▸ ") + Cli.UI.Colors.boldText(label)
         else
-          "  " + Stdlib.Cli.UI.Colors.dimText(label)
+          "  " + Cli.UI.Colors.dimText(label)
 
-      Stdlib.Cli.UI.Layout.at(inner, popupRow + i, wordCol, withShade(panelShade, line, popupCols)))
-    |> Stdlib.List.flatten
+      Cli.UI.Layout.at(inner, popupRow + i, wordCol, withShade(panelShade, line, popupCols)))
+    |> List.flatten
 
-  Stdlib.List.flatten(
-    [ Stdlib.Cli.UI.Layout.clearRegion(inner)
-      Stdlib.List.flatten([ [ title, said ], code ])
-      |> Stdlib.List.indexedMap(fun(i, line) ->
-        Stdlib.Cli.UI.Layout.at(inner, i, 0, Stdlib.Cli.Tui.Text.clipMarked(line, inner.cols)))
-      |> Stdlib.List.flatten
+  List.flatten(
+    [ Cli.UI.Layout.clearRegion(inner)
+      List.flatten([ [ title, said ], code ])
+      |> List.indexedMap(fun(i, line) ->
+        Cli.UI.Layout.at(inner, i, 0, Cli.Tui.Text.clipMarked(line, inner.cols)))
+      |> List.flatten
 
       popup ])
 
@@ -517,26 +501,24 @@ let renderEdit(
 /// Handle source edits and the Ctrl+X shortcut for opening an item.
 let handleEditKey(
   state: State,
-  key: Stdlib.Cli.Stdin.Key.Key,
-  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Option<Step> =
   let workspace = state.onboarding.workspace
   match workspace.edit with
   | None ->
-    if
-      modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.X && Stdlib.Option.isNone(workspace.form)
-    then
+    if modifiers.ctrl && key == Cli.Stdin.Key.Key.X && Option.isNone(workspace.form) then
       match editableInFront(state) with
       | Some(ref) -> Some(Step.Continue(editOpened(state, ref)))
       | None -> None
     else
       None
   // Ctrl+F starts a search. Picking a result inserts its name into the source.
-  | Some(_) when workspace.searching || modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.F -> None
+  | Some(_) when workspace.searching || modifiers.ctrl && key == Cli.Stdin.Key.Key.F -> None
   | Some(editing) ->
     // Refresh suggestions after each edit.
-    let edited(buf: Stdlib.Cli.UI.Editor.Buf): Option<Step> =
+    let edited(buf: Cli.UI.Editor.Buf): Option<Step> =
       Some(
         Step.Continue(
           withWorkspace(
@@ -551,7 +533,7 @@ let handleEditKey(
 
     let quiet = { editing with suggestions = [] }
     let buf = editing.buf
-    let changed = Stdlib.Cli.UI.Editor.toText(buf) != editing.original
+    let changed = Cli.UI.Editor.toText(buf) != editing.original
     if editing.leaving then
       // Only y or Y confirms discarding edits.
       if keyChar == Some("y") || keyChar == Some("Y") then
@@ -562,21 +544,18 @@ let handleEditKey(
             withWorkspace(
               state,
               { workspace with edit = Some({ editing with leaving = false, err = "" }) })))
-    else if
-      key == Stdlib.Cli.Stdin.Key.Key.Escape
-      && Stdlib.Bool.not(Stdlib.List.isEmpty(editing.suggestions))
-    then
+    else if key == Cli.Stdin.Key.Key.Escape && Bool.not(List.isEmpty(editing.suggestions)) then
       // Dismiss suggestions before handling Esc in the editor.
       Some(Step.Continue(withWorkspace(state, { workspace with edit = Some(quiet) })))
     else if
-      key == Stdlib.Cli.Stdin.Key.Key.Tab
-      && Stdlib.Bool.not(modifiers.shift)
-      && Stdlib.Bool.not(Stdlib.List.isEmpty(editing.suggestions))
+      key == Cli.Stdin.Key.Key.Tab
+      && Bool.not(modifiers.shift)
+      && Bool.not(List.isEmpty(editing.suggestions))
     then
-      match Stdlib.List.head(editing.suggestions) with
+      match List.head(editing.suggestions) with
       | Some((text, _label)) -> edited(editSuggestionTaken(buf, text))
       | None -> Some(Step.Continue(state))
-    else if key == Stdlib.Cli.Stdin.Key.Key.Escape && changed then
+    else if key == Cli.Stdin.Key.Key.Escape && changed then
       Some(
         Step.Continue(
           withWorkspace(
@@ -588,41 +567,41 @@ let handleEditKey(
                         leaving = true
                         err =
                           "Throw away your edits?  y throws them away · any other key keeps editing" }) })))
-    else if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.S then
+    else if modifiers.ctrl && key == Cli.Stdin.Key.Key.S then
       Some(Step.Continue(editSaved(state, editing)))
-    else if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.K then
-      edited(Stdlib.Cli.UI.Editor.killToLineEnd(buf))
+    else if modifiers.ctrl && key == Cli.Stdin.Key.Key.K then
+      edited(Cli.UI.Editor.killToLineEnd(buf))
     // Some terminals map Command+Left and Command+Right to Ctrl+A and Ctrl+E.
-    else if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.A then
-      edited(Stdlib.Cli.UI.Editor.moveLineStart(buf))
-    else if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.E then
-      edited(Stdlib.Cli.UI.Editor.moveLineEnd(buf))
+    else if modifiers.ctrl && key == Cli.Stdin.Key.Key.A then
+      edited(Cli.UI.Editor.moveLineStart(buf))
+    else if modifiers.ctrl && key == Cli.Stdin.Key.Key.E then
+      edited(Cli.UI.Editor.moveLineEnd(buf))
     else if modifiers.ctrl then
       Some(Step.Continue(state))
     else
       match key with
       | Escape -> Some(Step.Continue(withWorkspace(state, { workspace with edit = None })))
       | Enter -> edited(editNewline(buf))
-      | Backspace -> edited(Stdlib.Cli.UI.Editor.backspace(buf))
-      | Delete -> edited(Stdlib.Cli.UI.Editor.deleteForward(buf))
-      | UpArrow -> edited(Stdlib.Cli.UI.Editor.moveUp(buf))
-      | DownArrow -> edited(Stdlib.Cli.UI.Editor.moveDown(buf))
-      | LeftArrow -> edited(Stdlib.Cli.UI.Editor.moveLeft(buf))
-      | RightArrow -> edited(Stdlib.Cli.UI.Editor.moveRight(buf))
-      | Home -> edited(Stdlib.Cli.UI.Editor.moveLineStart(buf))
-      | End -> edited(Stdlib.Cli.UI.Editor.moveLineEnd(buf))
-      | Tab -> edited(Stdlib.Cli.UI.Editor.insertChar(buf, "  "))
+      | Backspace -> edited(Cli.UI.Editor.backspace(buf))
+      | Delete -> edited(Cli.UI.Editor.deleteForward(buf))
+      | UpArrow -> edited(Cli.UI.Editor.moveUp(buf))
+      | DownArrow -> edited(Cli.UI.Editor.moveDown(buf))
+      | LeftArrow -> edited(Cli.UI.Editor.moveLeft(buf))
+      | RightArrow -> edited(Cli.UI.Editor.moveRight(buf))
+      | Home -> edited(Cli.UI.Editor.moveLineStart(buf))
+      | End -> edited(Cli.UI.Editor.moveLineEnd(buf))
+      | Tab -> edited(Cli.UI.Editor.insertChar(buf, "  "))
       | PageUp ->
         edited(
-          (Stdlib.List.checkedRange(1, 10) |> Stdlib.Result.withDefault([]))
-          |> Stdlib.List.fold(buf, fun(b, _i) -> Stdlib.Cli.UI.Editor.moveUp(b)))
+          (List.checkedRange(1, 10) |> Result.withDefault([]))
+          |> List.fold(buf, fun(b, _i) -> Cli.UI.Editor.moveUp(b)))
       | PageDown ->
         edited(
-          (Stdlib.List.checkedRange(1, 10) |> Stdlib.Result.withDefault([]))
-          |> Stdlib.List.fold(buf, fun(b, _i) -> Stdlib.Cli.UI.Editor.moveDown(b)))
+          (List.checkedRange(1, 10) |> Result.withDefault([]))
+          |> List.fold(buf, fun(b, _i) -> Cli.UI.Editor.moveDown(b)))
       | _ ->
         match keyChar with
-        | Some(ch) when ch != "" -> edited(Stdlib.Cli.UI.Editor.insertText(buf, ch))
+        | Some(ch) when ch != "" -> edited(Cli.UI.Editor.insertText(buf, ch))
         | _ -> Some(Step.Continue(state))
 
 

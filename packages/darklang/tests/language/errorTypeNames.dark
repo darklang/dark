@@ -162,7 +162,7 @@ module WrittenShort =
 module UnambiguousHash =
   // One location, so there is nothing to choose between and the canonical name
   // is printed however the author spelled it. Type arguments survive either way.
-  let takesOption(o: Stdlib.Option.Option<Int64>): Int64 =
+  let takesOption(o: Option.Option<Int64>): Int64 =
     1
 
 

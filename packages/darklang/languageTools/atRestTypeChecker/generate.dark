@@ -81,7 +81,7 @@ let report(finding: Model.Finding): Model.Constraint =
 
 /// Include several existing findings as an ordered group of requirements.
 let reports(findings: List<Model.Finding>): Model.Constraint =
-  all(Stdlib.List.map(findings, fun f -> report(f)))
+  all(List.map(findings, fun f -> report(f)))
 
 
 /// Require compatible types and record the node and context to report on mismatch.
@@ -101,13 +101,13 @@ let noType(): Option<Model.Ty> =
 
 /// Return each repeated name once, for duplicate-name diagnostics.
 let duplicates(names: List<String>): List<String> =
-  let counts = Stdlib.List.fold(names, Dict {}, fun(counts, name) ->
-    let n = Stdlib.Option.withDefault(Stdlib.Dict.get(counts, name), 0)
-    Stdlib.Dict.set(counts, name, n + 1))
+  let counts = List.fold(names, Dict {}, fun(counts, name) ->
+    let n = Option.withDefault(Dict.get(counts, name), 0)
+    Dict.set(counts, name, n + 1))
 
   names
-  |> Stdlib.List.unique
-  |> Stdlib.List.filter(fun name -> Stdlib.Option.withDefault(Stdlib.Dict.get(counts, name), 0) > 1)
+  |> List.unique
+  |> List.filter(fun name -> Option.withDefault(Dict.get(counts, name), 0) > 1)
 
 
 /// Report names bound more than once by a pattern or parameter list.
@@ -118,11 +118,11 @@ let duplicateBindings(
   : Model.Constraint =
   let names =
     bindings
-    |> Stdlib.List.map(fun((name, _, _)) -> name)
-    |> Stdlib.List.filter(fun name -> name != "_")
+    |> List.map(fun((name, _, _)) -> name)
+    |> List.filter(fun name -> name != "_")
 
   duplicates(names)
-  |> Stdlib.List.map(fun name ->
+  |> List.map(fun name ->
     report(
       Types.error(
         IssueCode.DuplicatePatternBinding,
@@ -141,11 +141,9 @@ let bind(
   reportAt: Option<UInt64>,
   bindings: List<(String * Model.Ty * UInt64)>)
   : (Scope * Model.Constraint) =
-  let locals = Stdlib.List.fold(bindings, scope.locals, fun(locals, (name, t, _)) ->
-    if name == "_" then
-      locals
-    else
-      Stdlib.Dict.set(locals, name, Model.Binder.Mono(t)))
+  let locals =
+    List.fold(bindings, scope.locals, fun(locals, (name, t, _)) ->
+      if name == "_" then locals else Dict.set(locals, name, Model.Binder.Mono(t)))
 
   ({ scope with locals = locals }, duplicateBindings(reportAt, bindings))
 
@@ -158,11 +156,9 @@ let bindGeneralized(
   reportAt: Option<UInt64>,
   bindings: List<(String * Model.Ty * UInt64)>)
   : (Scope * Model.Constraint) =
-  let locals = Stdlib.List.fold(bindings, scope.locals, fun(locals, (name, _, key)) ->
-    if name == "_" then
-      locals
-    else
-      Stdlib.Dict.set(locals, name, Model.Binder.Poly(key)))
+  let locals =
+    List.fold(bindings, scope.locals, fun(locals, (name, _, key)) ->
+      if name == "_" then locals else Dict.set(locals, name, Model.Binder.Poly(key)))
 
   ({ scope with locals = locals }, duplicateBindings(reportAt, bindings))
 
@@ -186,7 +182,7 @@ let builtinName(fn: ProgramTypes.FQFnName.FQFnName): String =
   match fn with
   // Widened rather than compared with a bare `0`: a reload runs this before its numbers are
   // typed, when that `0` is still an Int64.
-  | Builtin(b) -> if Stdlib.Int64.fromInt32(b.version) == 0 then b.name else ""
+  | Builtin(b) -> if Int64.fromInt32(b.version) == 0 then b.name else ""
   | Package(_) -> ""
   // Not a builtin, so it has no builtin name. Callers use this to recognise the operator
   // builtins and a trait method is never one of those.
@@ -223,7 +219,7 @@ let operatorOf(name: String): Option<ProgramTypes.InfixFnName> =
 /// function values, their generic signatures cannot express those restrictions.
 let isOperatorLike(fn: ProgramTypes.FQFnName.FQFnName): Bool =
   let name = builtinName(fn)
-  name == "negate" || name == "bitwiseNot" || Stdlib.Option.isSome(operatorOf(name))
+  name == "negate" || name == "bitwiseNot" || Option.isSome(operatorOf(name))
 
 
 /// Identify operators that return Bool rather than the operand type.
@@ -283,19 +279,17 @@ let isNonExpansive(expr: ProgramTypes.Expr): Bool =
   | ESelf(_) -> true
   | ELambda(_, _, _) -> true
   | EString(_, segments) ->
-    Stdlib.List.all(segments, fun segment ->
+    List.all(segments, fun segment ->
       match segment with
       | StringText(_) -> true
       | StringInterpolation(e) -> isNonExpansive(e))
-  | EList(_, elements) -> Stdlib.List.all(elements, fun e -> isNonExpansive(e))
+  | EList(_, elements) -> List.all(elements, fun e -> isNonExpansive(e))
   | EDict(_, entries) ->
-    Stdlib.List.all(entries, fun((key, value)) -> isNonExpansive(key) && isNonExpansive(value))
+    List.all(entries, fun((key, value)) -> isNonExpansive(key) && isNonExpansive(value))
   | ETuple(_, first, second, rest) ->
-    isNonExpansive(first)
-    && isNonExpansive(second)
-    && Stdlib.List.all(rest, fun e -> isNonExpansive(e))
-  | ERecord(_, _, _, fields) -> Stdlib.List.all(fields, fun((_, v)) -> isNonExpansive(v))
-  | EEnum(_, _, _, _, fields) -> Stdlib.List.all(fields, fun e -> isNonExpansive(e))
+    isNonExpansive(first) && isNonExpansive(second) && List.all(rest, fun e -> isNonExpansive(e))
+  | ERecord(_, _, _, fields) -> List.all(fields, fun((_, v)) -> isNonExpansive(v))
+  | EEnum(_, _, _, _, fields) -> List.all(fields, fun e -> isNonExpansive(e))
   | EIf(_, _, _, _) -> false
   | EPipe(_, _, _) -> false
   | EMatch(_, _, _) -> false
@@ -315,7 +309,7 @@ let isNonExpansive(expr: ProgramTypes.Expr): Bool =
 /// Give each lambda parameter its own unknown, identified by the lambda node
 /// and parameter position. Destructuring patterns add their own component unknowns.
 let lambdaParameters(id: UInt64, patterns: List<ProgramTypes.LetPattern>): List<Model.Ty> =
-  Stdlib.List.indexedMap(patterns, fun(i, _) -> part(id, i))
+  List.indexedMap(patterns, fun(i, _) -> part(id, i))
 
 
 /// Match a let or lambda parameter pattern against expected. Return bindings as
@@ -329,9 +323,9 @@ let letPattern(
   | LPWildcard(_) -> ([], nothing())
   | LPUnit(id) -> ([], equal(id, Site.UnitLetPattern, Model.Ty.TUnit, expected))
   | LPTuple(id, first, second, rest) ->
-    let patterns = Stdlib.List.concat([ first, second ], rest)
-    let parts = Stdlib.List.indexedMap(patterns, fun(i, _) -> part(id, i))
-    let tuple = Model.Ty.TTuple(part(id, 0), part(id, 1), Stdlib.List.drop(parts, 2))
+    let patterns = List.concat([ first, second ], rest)
+    let parts = List.indexedMap(patterns, fun(i, _) -> part(id, i))
+    let tuple = Model.Ty.TTuple(part(id, 0), part(id, 1), List.drop(parts, 2))
     let (bindings, constraints) = letPatterns(parts, patterns)
     (bindings, all([ equal(id, Site.TupleLetPattern, tuple, expected), constraints ]))
 
@@ -342,12 +336,8 @@ let letPatterns(
   types: List<Model.Ty>,
   patterns: List<ProgramTypes.LetPattern>)
   : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
-  let results =
-    Stdlib.List.zipShortest(types, patterns) |> Stdlib.List.map(fun((t, p)) -> letPattern(t, p))
-
-  (
-    Stdlib.List.flatten(Stdlib.List.map(results, fun((b, _)) -> b)),
-    all(Stdlib.List.map(results, fun((_, c)) -> c)))
+  let results = List.zipShortest(types, patterns) |> List.map(fun((t, p)) -> letPattern(t, p))
+  (List.flatten(List.map(results, fun((b, _)) -> b)), all(List.map(results, fun((_, c)) -> c)))
 
 
 /// Check a match pattern against the matched value's type. Return its variable
@@ -393,36 +383,36 @@ let matchPattern(
     let (headBindings, headConstraints) = matchPattern(element, head)
     let (tailBindings, tailConstraints) = matchPattern(Model.Ty.TList(element), tail)
     (
-      Stdlib.List.concat(headBindings, tailBindings),
+      List.concat(headBindings, tailBindings),
       all(
         [ equal(id, Site.ListConsPattern, Model.Ty.TList(element), expected)
           headConstraints
           tailConstraints ]))
   | MPTuple(id, first, second, rest) ->
-    let patterns = Stdlib.List.concat([ first, second ], rest)
-    let parts = Stdlib.List.indexedMap(patterns, fun(i, _) -> part(id, i))
-    let tuple = Model.Ty.TTuple(part(id, 0), part(id, 1), Stdlib.List.drop(parts, 2))
+    let patterns = List.concat([ first, second ], rest)
+    let parts = List.indexedMap(patterns, fun(i, _) -> part(id, i))
+    let tuple = Model.Ty.TTuple(part(id, 0), part(id, 1), List.drop(parts, 2))
     let (bindings, constraints) = matchPatterns(parts, patterns)
     (bindings, all([ equal(id, Site.TupleMatchPattern, tuple, expected), constraints ]))
   | MPEnum(id, caseName, fieldPatterns) ->
-    let fields = Stdlib.List.indexedMap(fieldPatterns, fun(i, _) -> part(id, i))
+    let fields = List.indexedMap(fieldPatterns, fun(i, _) -> part(id, i))
     let (bindings, constraints) = matchPatterns(fields, fieldPatterns)
     (bindings, all([ Model.Constraint.EnumPattern(id, expected, caseName, fields), constraints ]))
   | MPOr(id, alternatives) -> orPattern(id, expected, alternatives)
   | MPAs(id, inner, name) ->
     let (bindings, constraints) = matchPattern(expected, inner)
-    (Stdlib.List.append(bindings, (name, expected, id)), constraints)
+    (List.append(bindings, (name, expected, id)), constraints)
   // Each named field is looked up on the matched type as `x.name` would be, so an
   // unknown field, or a value that is not a record, is reported the same way.
   | MPRecord(id, fields) ->
-    let types = Stdlib.List.indexedMap(fields, fun(i, _) -> part(id, i))
+    let types = List.indexedMap(fields, fun(i, _) -> part(id, i))
 
     let lookups =
-      Stdlib.List.indexedMap(fields, fun(i, (name, _)) ->
+      List.indexedMap(fields, fun(i, (name, _)) ->
         Model.Constraint.GetField(id, expected, name, part(id, i)))
 
-    let (bindings, constraints) = matchPatterns(types, Stdlib.List.map(fields, fun((_, p)) -> p))
-    (bindings, all(Stdlib.List.append(lookups, constraints)))
+    let (bindings, constraints) = matchPatterns(types, List.map(fields, fun((_, p)) -> p))
+    (bindings, all(List.append(lookups, constraints)))
 
 
 /// Check each pattern against its corresponding component type and combine the
@@ -431,12 +421,8 @@ let matchPatterns(
   types: List<Model.Ty>,
   patterns: List<ProgramTypes.MatchPattern>)
   : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
-  let results =
-    Stdlib.List.zipShortest(types, patterns) |> Stdlib.List.map(fun((t, p)) -> matchPattern(t, p))
-
-  (
-    Stdlib.List.flatten(Stdlib.List.map(results, fun((b, _)) -> b)),
-    all(Stdlib.List.map(results, fun((_, c)) -> c)))
+  let results = List.zipShortest(types, patterns) |> List.map(fun((t, p)) -> matchPattern(t, p))
+  (List.flatten(List.map(results, fun((b, _)) -> b)), all(List.map(results, fun((_, c)) -> c)))
 
 
 /// Check every pattern against one shared type, as needed for elements of a list pattern.
@@ -444,7 +430,7 @@ let matchPatternsAgainst(
   expected: Model.Ty,
   patterns: List<ProgramTypes.MatchPattern>)
   : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
-  matchPatterns(Stdlib.List.map(patterns, fun _ -> expected), patterns)
+  matchPatterns(List.map(patterns, fun _ -> expected), patterns)
 
 
 /// Require all or-pattern alternatives to bind the same names with compatible
@@ -455,19 +441,19 @@ let orPattern(
   expected: Model.Ty,
   alternatives: List<ProgramTypes.MatchPattern>)
   : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
-  let results = Stdlib.List.map(alternatives, fun p -> matchPattern(expected, p))
+  let results = List.map(alternatives, fun p -> matchPattern(expected, p))
   let names(bindings: List<(String * Model.Ty * UInt64)>): List<String> =
     bindings
-    |> Stdlib.List.map(fun((name, _, _)) -> name)
-    |> Stdlib.List.filter(fun name -> name != "_")
+    |> List.map(fun((name, _, _)) -> name)
+    |> List.filter(fun name -> name != "_")
 
   // Find duplicates before comparing sets of names, since converting names to a
   // set would hide repeated bindings inside an individual alternative.
   let duplicateProblems =
     results
-    |> Stdlib.List.map(fun((bindings, _)) ->
+    |> List.map(fun((bindings, _)) ->
       duplicates(names(bindings))
-      |> Stdlib.List.map(fun name ->
+      |> List.map(fun name ->
         report(
           Types.error(
             IssueCode.DuplicatePatternBinding,
@@ -475,17 +461,17 @@ let orPattern(
             noType(),
             noType(),
             Context.Duplicate(name, DuplicateSite.InPattern)))))
-    |> Stdlib.List.flatten
+    |> List.flatten
 
   match results with
   | [] -> ([], nothing())
   | [(firstBindings, firstConstraints), ...rest] ->
-    let firstNames = Stdlib.List.sort(Stdlib.List.unique(names(firstBindings)))
+    let firstNames = List.sort(List.unique(names(firstBindings)))
     let agreement =
       rest
-      |> Stdlib.List.map(fun((bindings, _)) ->
+      |> List.map(fun((bindings, _)) ->
         let mismatch =
-          let theseNames = Stdlib.List.sort(Stdlib.List.unique(names(bindings)))
+          let theseNames = List.sort(List.unique(names(bindings)))
           if theseNames == firstNames then
             []
           else
@@ -499,20 +485,16 @@ let orPattern(
 
         let sameTypes =
           bindings
-          |> Stdlib.List.filterMap(fun((name, t, _)) ->
-            Stdlib.List.findFirst(firstBindings, fun((n, _, _)) -> n == name)
-            |> Stdlib.Option.map(fun((_, firstType, _)) ->
-              equal(id, Site.OrPatternBinding, firstType, t)))
+          |> List.filterMap(fun((name, t, _)) ->
+            List.findFirst(firstBindings, fun((n, _, _)) -> n == name)
+            |> Option.map(fun((_, firstType, _)) -> equal(id, Site.OrPatternBinding, firstType, t)))
 
-        Stdlib.List.concat(mismatch, sameTypes))
-      |> Stdlib.List.flatten
+        List.concat(mismatch, sameTypes))
+      |> List.flatten
 
     let constraints =
-      Stdlib.List.flatten(
-        [ [ firstConstraints ]
-          Stdlib.List.map(rest, fun((_, c)) -> c)
-          duplicateProblems
-          agreement ])
+      List.flatten(
+        [ [ firstConstraints ], List.map(rest, fun((_, c)) -> c), duplicateProblems, agreement ])
 
     (firstBindings, all(constraints))
 
@@ -542,23 +524,15 @@ let patternIds(pattern: ProgramTypes.MatchPattern): List<UInt64> =
   | MPChar(id, _) -> [ id ]
   | MPString(id, _) -> [ id ]
   | MPVariable(id, _) -> [ id ]
-  | MPList(id, patterns) ->
-    Stdlib.List.prepend(Stdlib.List.flatten(Stdlib.List.map(patterns, patternIds)), id)
-  | MPListCons(id, head, tail) ->
-    Stdlib.List.prepend(Stdlib.List.concat(patternIds(head), patternIds(tail)), id)
+  | MPList(id, patterns) -> List.prepend(List.flatten(List.map(patterns, patternIds)), id)
+  | MPListCons(id, head, tail) -> List.prepend(List.concat(patternIds(head), patternIds(tail)), id)
   | MPTuple(id, first, second, rest) ->
-    Stdlib.List.prepend(
-      Stdlib.List.flatten(Stdlib.List.map(Stdlib.List.concat([ first, second ], rest), patternIds)),
-      id)
-  | MPEnum(id, _, fields) ->
-    Stdlib.List.prepend(Stdlib.List.flatten(Stdlib.List.map(fields, patternIds)), id)
-  | MPOr(id, alternatives) ->
-    Stdlib.List.prepend(Stdlib.List.flatten(Stdlib.List.map(alternatives, patternIds)), id)
-  | MPAs(id, inner, _) -> Stdlib.List.prepend(patternIds(inner), id)
+    List.prepend(List.flatten(List.map(List.concat([ first, second ], rest), patternIds)), id)
+  | MPEnum(id, _, fields) -> List.prepend(List.flatten(List.map(fields, patternIds)), id)
+  | MPOr(id, alternatives) -> List.prepend(List.flatten(List.map(alternatives, patternIds)), id)
+  | MPAs(id, inner, _) -> List.prepend(patternIds(inner), id)
   | MPRecord(id, fields) ->
-    Stdlib.List.prepend(
-      Stdlib.List.flatten(Stdlib.List.map(fields, fun((_, p)) -> patternIds(p))),
-      id)
+    List.prepend(List.flatten(List.map(fields, fun((_, p)) -> patternIds(p))), id)
 
 
 // --------------------
@@ -676,7 +650,7 @@ let infer(scope: Scope, expr: ProgramTypes.Expr): (Model.Ty * Model.Constraint) 
 /// Look up a local variable. Shared bindings reuse their type; generic bindings
 /// request a fresh use of the saved scheme. Report an error if the name is absent.
 let inferVariable(scope: Scope, id: UInt64, name: String): (Model.Ty * Model.Constraint) =
-  match Stdlib.Dict.get(scope.locals, name) with
+  match Dict.get(scope.locals, name) with
   | Some(binder) ->
     match binder with
     | Mono(t) -> (t, nothing())
@@ -684,9 +658,9 @@ let inferVariable(scope: Scope, id: UInt64, name: String): (Model.Ty * Model.Con
   | None ->
     // the locals spelled closest to it come along, so the message can offer them
     let context =
-      match Suggest.near(name, Stdlib.Dict.keys(scope.locals), []) with
+      match Suggest.near(name, Dict.keys(scope.locals), []) with
       | [] -> Context.Identifier(name)
-      | near -> Context.Identifiers(Stdlib.List.prepend(near, name))
+      | near -> Context.Identifiers(List.prepend(near, name))
 
     (
       Model.Ty.TError,
@@ -696,7 +670,7 @@ let inferVariable(scope: Scope, id: UInt64, name: String): (Model.Ty * Model.Con
 /// Read a package function parameter by its zero-based position. Report an invalid
 /// index when the position is out of range or the current scope has no argument slots.
 let inferArg(scope: Scope, id: UInt64, index: Int64): (Model.Ty * Model.Constraint) =
-  match Stdlib.List.getAt(scope.arguments, index) with
+  match List.getAt(scope.arguments, index) with
   | Some(t) -> (t, nothing())
   | None ->
     (
@@ -728,7 +702,7 @@ let inferApply(
       | EFnName(nameId, name, _, _) -> useFunction(scope, nameId, name, typeArgs, resultOf(nameId))
       | _ ->
         let (t, constraints) = infer(scope, callee)
-        if Stdlib.List.isEmpty(typeArgs) then
+        if List.isEmpty(typeArgs) then
           (t, constraints)
         else
           (
@@ -759,7 +733,7 @@ let inferString(
   scope: Scope,
   segments: List<ProgramTypes.StringSegment>)
   : (Model.Ty * Model.Constraint) =
-  let constraints = Stdlib.List.map(segments, fun segment ->
+  let constraints = List.map(segments, fun segment ->
     match segment with
     | StringText(_) -> nothing()
     | StringInterpolation(e) -> check(scope, Model.Ty.TString, Site.InterpolatedSegment, e))
@@ -802,18 +776,18 @@ let inferLet(
 
   let (bindings, patternConstraints) = letPattern(valueType, pattern)
   if isNonExpansive(value) then
-    let inScope = Stdlib.Dict.values(scope.locals)
+    let inScope = Dict.values(scope.locals)
 
     // The enclosing return type belongs to this function, not to a fresh use of
     // the binding. Keep it in scope so Generalize cannot move related ? checks
     // into the binding's reusable scheme.
     let inScope =
       match scope.returns with
-      | Some(returnType) -> Stdlib.List.prepend(inScope, Model.Binder.Mono(returnType))
+      | Some(returnType) -> List.prepend(inScope, Model.Binder.Mono(returnType))
       | None -> inScope
 
     let generalize =
-      Stdlib.List.map(bindings, fun((name, t, key)) ->
+      List.map(bindings, fun((name, t, key)) ->
         if name == "_" then nothing() else Model.Constraint.Generalize(key, t, inScope))
 
     let (bodyScope, bindProblems) = bindGeneralized(scope, at(id), bindings)
@@ -835,14 +809,14 @@ let inferPipe(
   parts: List<ProgramTypes.PipeExpr>)
   : (Model.Ty * Model.Constraint) =
   let (lhsType, lhsConstraints) = infer(scope, lhs)
-  let (resultType, reversed) = Stdlib.List.fold(
+  let (resultType, reversed) = List.fold(
     parts,
     (lhsType, [ lhsConstraints ]),
     fun((input, acc), p) ->
       let (output, constraints) = inferPipePart(scope, input, p, true)
-      (output, Stdlib.List.prepend(acc, constraints)))
+      (output, List.prepend(acc, constraints)))
 
-  (resultType, all(Stdlib.List.reverse(reversed)))
+  (resultType, all(List.reverse(reversed)))
 
 
 /// Infer the receiver's type and defer field lookup until the solver knows it.
@@ -870,7 +844,7 @@ let inferMatch(
   : (Model.Ty * Model.Constraint) =
   let (argType, argConstraints) = infer(scope, arg)
   let resultType = resultOf(id)
-  let caseConstraints = Stdlib.List.map(cases, fun case ->
+  let caseConstraints = List.map(cases, fun case ->
     let (bindings, patternConstraints) = matchPattern(argType, case.pat)
     let (caseScope, bindProblems) = bind(scope, at(id), bindings)
     let guard =
@@ -884,7 +858,7 @@ let inferMatch(
         guard
         check(caseScope, resultType, Site.Expression, case.rhs) ]))
 
-  let ids = Stdlib.List.flatten(Stdlib.List.map(cases, fun case -> patternIds(case.pat)))
+  let ids = List.flatten(List.map(cases, fun case -> patternIds(case.pat)))
   (
     resultType,
     all([ argConstraints, all(caseConstraints), Model.Constraint.Covers(id, argType, cases, ids) ]))
@@ -900,7 +874,7 @@ let inferList(
   let element = var(id, Model.Role.Element)
   (
     Model.Ty.TList(element),
-    all(Stdlib.List.map(elements, fun e -> check(scope, element, Site.Expression, e))))
+    all(List.map(elements, fun e -> check(scope, element, Site.Expression, e))))
 
 
 /// Require a Bool condition and compatible branch types. Infer the then branch
@@ -944,14 +918,13 @@ let inferEnum(
   fields: List<ProgramTypes.Expr>)
   : (Model.Ty * Model.Constraint) =
   let fieldChecks =
-    Stdlib.List.indexedMap(fields, fun(i, value) ->
-      check(scope, part(id, i), Site.Expression, value))
+    List.indexedMap(fields, fun(i, value) -> check(scope, part(id, i), Site.Expression, value))
 
   match Types.resolvedType(typeName) with
   | None -> (Model.Ty.TError, all([ unresolvedType(id, typeName), all(fieldChecks) ]))
   | Some(hash) ->
     let (typeArgTypes, problems) = Types.fromReferences(scope.typeVariables, at(id), typeArgs)
-    let slots = Stdlib.List.indexedMap(fields, fun(i, _) -> (part(id, i), Site.Expression))
+    let slots = List.indexedMap(fields, fun(i, _) -> (part(id, i), Site.Expression))
     (
       resultOf(id),
       all(
@@ -971,14 +944,13 @@ let inferRecord(
   fields: List<(String * ProgramTypes.Expr)>)
   : (Model.Ty * Model.Constraint) =
   let fieldChecks =
-    Stdlib.List.indexedMap(fields, fun(i, (_, value)) ->
-      check(scope, part(id, i), Site.Expression, value))
+    List.indexedMap(fields, fun(i, (_, value)) -> check(scope, part(id, i), Site.Expression, value))
 
   match Types.resolvedType(typeName) with
   | None -> (Model.Ty.TError, all([ unresolvedType(id, typeName), all(fieldChecks) ]))
   | Some(hash) ->
     let (typeArgTypes, problems) = Types.fromReferences(scope.typeVariables, at(id), typeArgs)
-    let slots = Stdlib.List.indexedMap(fields, fun(i, (name, _)) -> (name, part(id, i)))
+    let slots = List.indexedMap(fields, fun(i, (name, _)) -> (name, part(id, i)))
     (
       resultOf(id),
       all(
@@ -1066,13 +1038,13 @@ let inferTuple(
   : (Model.Ty * Model.Constraint) =
   let (firstType, firstConstraints) = infer(scope, first)
   let (secondType, secondConstraints) = infer(scope, second)
-  let restResults = Stdlib.List.map(rest, fun e -> infer(scope, e))
+  let restResults = List.map(rest, fun e -> infer(scope, e))
   (
-    Model.Ty.TTuple(firstType, secondType, Stdlib.List.map(restResults, fun((t, _)) -> t)),
+    Model.Ty.TTuple(firstType, secondType, List.map(restResults, fun((t, _)) -> t)),
     all(
-      Stdlib.List.concat(
+      List.concat(
         [ firstConstraints, secondConstraints ],
-        Stdlib.List.map(restResults, fun((_, c)) -> c))))
+        List.map(restResults, fun((_, c)) -> c))))
 
 
 /// Require the first expression in a sequence to return Unit. The next expression
@@ -1116,8 +1088,8 @@ let inferRecordUpdate(
   : (Model.Ty * Model.Constraint) =
   let (recordType, recordConstraints) = infer(scope, record)
   let problems =
-    duplicates(Stdlib.List.map(updates, fun((name, _)) -> name))
-    |> Stdlib.List.map(fun name ->
+    duplicates(List.map(updates, fun((name, _)) -> name))
+    |> List.map(fun name ->
       report(
         Types.error(
           IssueCode.DuplicateRecordField,
@@ -1126,10 +1098,10 @@ let inferRecordUpdate(
           Some(recordType),
           Context.Duplicate(name, DuplicateSite.InRecordUpdate))))
 
-  let slots = Stdlib.List.indexedMap(updates, fun(i, (name, _)) -> (name, part(id, i)))
+  let slots = List.indexedMap(updates, fun(i, (name, _)) -> (name, part(id, i)))
 
   let valueChecks =
-    Stdlib.List.indexedMap(updates, fun(i, (_, value)) ->
+    List.indexedMap(updates, fun(i, (_, value)) ->
       check(scope, part(id, i), Site.Expression, value))
 
   (
@@ -1156,41 +1128,41 @@ let inferRecordUpdate(
 let constantDictKey(expr: ProgramTypes.Expr): Option<String> =
   let quote(q: String, text: String): String =
     let escaped =
-      let backslashes = Stdlib.String.replaceAll(text, "\\", "\\\\")
-      Stdlib.String.replaceAll(backslashes, q, "\\" + q)
+      let backslashes = String.replaceAll(text, "\\", "\\\\")
+      String.replaceAll(backslashes, q, "\\" + q)
 
     q + escaped + q
 
   let joined(parts: List<ProgramTypes.Expr>): Option<String> =
-    let keys = Stdlib.List.map(parts, fun part -> constantDictKey(part))
-    if Stdlib.List.all(keys, fun k -> Stdlib.Option.isSome(k)) then
-      Some(Stdlib.String.join(Stdlib.List.filterMap(keys, fun k -> k), ", "))
+    let keys = List.map(parts, fun part -> constantDictKey(part))
+    if List.all(keys, fun k -> Option.isSome(k)) then
+      Some(String.join(List.filterMap(keys, fun k -> k), ", "))
     else
       None
 
   match expr with
   | EUnit(_) -> Some("()")
-  | EBool(_, b) -> Some(Stdlib.display(b))
-  | EInt8(_, n) -> Some(Stdlib.display(n))
-  | EUInt8(_, n) -> Some(Stdlib.display(n))
-  | EInt16(_, n) -> Some(Stdlib.display(n))
-  | EUInt16(_, n) -> Some(Stdlib.display(n))
-  | EInt32(_, n) -> Some(Stdlib.display(n))
-  | EUInt32(_, n) -> Some(Stdlib.display(n))
-  | EInt64(_, n) -> Some(Stdlib.display(n))
-  | EInt64Suffixed(_, n) -> Some(Stdlib.display(n))
-  | EUInt64(_, n) -> Some(Stdlib.display(n))
-  | EInt128(_, n) -> Some(Stdlib.display(n))
-  | EUInt128(_, n) -> Some(Stdlib.display(n))
-  | EBigInt(_, n) -> Some(Stdlib.display(n))
+  | EBool(_, b) -> Some(display(b))
+  | EInt8(_, n) -> Some(display(n))
+  | EUInt8(_, n) -> Some(display(n))
+  | EInt16(_, n) -> Some(display(n))
+  | EUInt16(_, n) -> Some(display(n))
+  | EInt32(_, n) -> Some(display(n))
+  | EUInt32(_, n) -> Some(display(n))
+  | EInt64(_, n) -> Some(display(n))
+  | EInt64Suffixed(_, n) -> Some(display(n))
+  | EUInt64(_, n) -> Some(display(n))
+  | EInt128(_, n) -> Some(display(n))
+  | EUInt128(_, n) -> Some(display(n))
+  | EBigInt(_, n) -> Some(display(n))
   | EFloat64(_, sign, whole, fraction) | EFloat64Suffixed(_, sign, whole, fraction) ->
     let sign =
       match sign with
       | Negative -> "-"
       | Positive -> ""
 
-    match Stdlib.Float64.parse(sign + whole + "." + fraction) with
-    | Ok(f) -> if f == 0.0 then Some("0.0") else Some(Stdlib.display(f))
+    match Float64.parse(sign + whole + "." + fraction) with
+    | Ok(f) -> if f == 0.0 then Some("0.0") else Some(display(f))
     | Error(_) -> None
   | EFloat32(_, sign, whole, fraction) ->
     let sign =
@@ -1198,30 +1170,26 @@ let constantDictKey(expr: ProgramTypes.Expr): Option<String> =
       | Negative -> "-"
       | Positive -> ""
 
-    match Stdlib.Float32.parse(sign + whole + "." + fraction) with
+    match Float32.parse(sign + whole + "." + fraction) with
     // widened, as in `builtinName`
-    | Ok(f) ->
-      if Stdlib.Float32.toFloat64(f) == 0.0 then
-        Some("0.0f32")
-      else
-        Some(Stdlib.display(f) + "f32")
+    | Ok(f) -> if Float32.toFloat64(f) == 0.0 then Some("0.0f32") else Some(display(f) + "f32")
     | Error(_) -> None
   // normalised, so `1.10dec` and `1.1dec` are one key, as they are one value under `==`
-  | EDecimal(_, d) -> Some(Stdlib.display(Stdlib.Decimal.normalize(d)))
+  | EDecimal(_, d) -> Some(display(Decimal.normalize(d)))
   | EChar(_, c) -> Some(quote("'", c))
   | EString(_, segments) ->
-    let texts = Stdlib.List.map(segments, fun segment ->
+    let texts = List.map(segments, fun segment ->
       match segment with
       | StringText(text) -> Some(text)
       | StringInterpolation(_) -> None)
 
-    if Stdlib.List.all(texts, fun t -> Stdlib.Option.isSome(t)) then
-      Some(quote("\"", Stdlib.String.join(Stdlib.List.filterMap(texts, fun t -> t), "")))
+    if List.all(texts, fun t -> Option.isSome(t)) then
+      Some(quote("\"", String.join(List.filterMap(texts, fun t -> t), "")))
     else
       None
   | ETuple(_, first, second, rest) ->
-    joined(Stdlib.List.concat([ first, second ], rest)) |> Stdlib.Option.map(fun k -> "(" + k + ")")
-  | EList(_, items) -> joined(items) |> Stdlib.Option.map(fun k -> "[" + k + "]")
+    joined(List.concat([ first, second ], rest)) |> Option.map(fun k -> "(" + k + ")")
+  | EList(_, items) -> joined(items) |> Option.map(fun k -> "[" + k + "]")
   | _ -> None
 
 
@@ -1240,9 +1208,9 @@ let inferDict(
   // equal key when the dict is built, which is defined and not a mistake.
   let problems =
     entries
-    |> Stdlib.List.filterMap(fun((k, _)) -> constantDictKey(k))
+    |> List.filterMap(fun((k, _)) -> constantDictKey(k))
     |> duplicates
-    |> Stdlib.List.map(fun k ->
+    |> List.map(fun k ->
       report(
         Types.error(
           IssueCode.DuplicateDictKey,
@@ -1255,8 +1223,8 @@ let inferDict(
     Model.Ty.TDict(key, value),
     all(
       [ all(problems)
-        all(Stdlib.List.map(entries, fun((k, _)) -> check(scope, key, Site.Expression, k)))
-        all(Stdlib.List.map(entries, fun((_, v)) -> check(scope, value, Site.Expression, v)))
+        all(List.map(entries, fun((k, _)) -> check(scope, key, Site.Expression, k)))
+        all(List.map(entries, fun((_, v)) -> check(scope, value, Site.Expression, v)))
         Model.Constraint.DictKey(id, key) ]))
 
 
@@ -1290,14 +1258,14 @@ let inferLetValue(
   | LPVariable(_, name) ->
     match value with
     | ELambda(lambdaId, patterns, _) ->
-      if name == "" || name == "_" || Stdlib.Dict.containsKey(scope.locals, name) then
+      if name == "" || name == "_" || Dict.containsKey(scope.locals, name) then
         infer(scope, value)
       else
         let self =
           Model.Ty.TFn(lambdaParameters(lambdaId, patterns), var(lambdaId, Model.Role.Return))
 
         let recursiveScope =
-          { scope with locals = Stdlib.Dict.set(scope.locals, name, Model.Binder.Mono(self)) }
+          { scope with locals = Dict.set(scope.locals, name, Model.Binder.Mono(self)) }
 
         (self, check(recursiveScope, self, Site.Expression, value))
     | _ -> infer(scope, value)
@@ -1319,7 +1287,7 @@ let specialApplication(
   | EFnName(_, name, _, _) ->
     match resolvedFn(name) with
     | Some(fn) ->
-      if Stdlib.List.isEmpty(typeArgs) then
+      if List.isEmpty(typeArgs) then
         let builtin = builtinName(fn)
         match args with
         | [arg] ->
@@ -1408,15 +1376,15 @@ let apply(
   known: List<(Model.Ty * Site)>,
   args: List<ProgramTypes.Expr>)
   : (Model.Ty * Model.Constraint) =
-  let name = Stdlib.Option.map(calleeName, fun parts -> Stdlib.String.join(parts, "."))
+  let name = Option.map(calleeName, fun parts -> String.join(parts, "."))
   // Start new argument slots after the already supplied arguments, so their
   // positions and diagnostic indices match the full call, including any pipeline input.
-  let (slots, argChecks) = argumentSlots(scope, id, name, Stdlib.List.length(known), args, [], [])
+  let (slots, argChecks) = argumentSlots(scope, id, name, List.length(known), args, [], [])
   let result = resultOf(id)
   (
     result,
     all(
-      [ Model.Constraint.Apply(id, callee, name, Stdlib.List.concat(known, slots), result)
+      [ Model.Constraint.Apply(id, callee, name, List.concat(known, slots), result)
         all(argChecks) ]))
 
 
@@ -1434,7 +1402,7 @@ let argumentSlots(
   checks: List<Model.Constraint>)
   : (List<(Model.Ty * Site)> * List<Model.Constraint>) =
   match args with
-  | [] -> (Stdlib.List.reverse(slots), Stdlib.List.reverse(checks))
+  | [] -> (List.reverse(slots), List.reverse(checks))
   | [arg, ...rest] ->
     let slot = part(id, index)
     let site = Site.FunctionArgument(Types.int64(index), calleeName)
@@ -1444,8 +1412,8 @@ let argumentSlots(
       calleeName,
       index + 1,
       rest,
-      Stdlib.List.prepend(slots, (slot, site)),
-      Stdlib.List.prepend(checks, check(scope, slot, site, arg)))
+      List.prepend(slots, (slot, site)),
+      List.prepend(checks, check(scope, slot, site, arg)))
 
 
 /// Generate operand checks for an infix operation. Boolean and string operations
@@ -1597,7 +1565,7 @@ let inferPipePart(
     let special =
       match resolvedFn(name) with
       | Some(fn) ->
-        if Stdlib.List.isEmpty(typeArgs) then
+        if List.isEmpty(typeArgs) then
           let builtin = builtinName(fn)
           match args with
           | [] ->
@@ -1643,7 +1611,7 @@ let inferPipePart(
   | EPipeEnum(id, typeName, caseName, fields) ->
     // Payload position zero belongs to the pipeline input; written fields start at one.
     let fieldChecks =
-      Stdlib.List.indexedMap(fields, fun(i, value) ->
+      List.indexedMap(fields, fun(i, value) ->
         check(scope, part(id, i + 1), Site.Expression, value))
 
     match Types.resolvedType(typeName) with
@@ -1660,8 +1628,8 @@ let inferPipePart(
             all(fieldChecks) ]))
     | Some(hash) ->
       let slots =
-        Stdlib.List.prepend(
-          Stdlib.List.indexedMap(fields, fun(i, _) -> (part(id, i + 1), Site.Expression)),
+        List.prepend(
+          List.indexedMap(fields, fun(i, _) -> (part(id, i + 1), Site.Expression)),
           (input, Site.PipelineEnumInput))
 
       (
@@ -1670,7 +1638,7 @@ let inferPipePart(
           [ Model.Constraint.NewEnum(id, hash, [], caseName, slots, resultOf(id))
             all(fieldChecks) ]))
   | EPipeVariable(id, name, args) ->
-    match Stdlib.Dict.get(scope.locals, name) with
+    match Dict.get(scope.locals, name) with
     | Some(binder) ->
       let (fnType, fnConstraints) =
         match binder with

@@ -8,7 +8,7 @@ type Args =
 
     routerPath: String
 
-    port: Stdlib.Net.Port
+    port: Net.Port
 
     maxBodyBytes: Int64
 
@@ -28,8 +28,8 @@ let defaultArgs(): Args =
   Args
     { address = "127.0.0.1"
       routerPath = ""
-      port = Stdlib.Net.Port.httpAlt
-      maxBodyBytes = Stdlib.HttpServer.Config.defaultMaxBodyBytes
+      port = Net.Port.httpAlt
+      maxBodyBytes = HttpServer.Config.defaultMaxBodyBytes
       live = false
       allowHosts = []
       error = None }
@@ -48,34 +48,34 @@ let parseArgs(rest: List<String>, acc: Args): Args =
     | Some(address) -> parseArgs(tail, { acc with address = address })
     | None -> { acc with error = Some("Invalid --bind: use an IPv4 or IPv6 address, or localhost") }
   | ["--port", value, ...tail] ->
-    match Stdlib.Int64.parse(value) with
+    match Int64.parse(value) with
     | Error(_) -> { acc with error = Some($"Invalid --port: {value}") }
     | Ok(n) ->
-      match Stdlib.Net.Port.fromInt64(n) with
+      match Net.Port.fromInt64(n) with
       | Error(e) -> { acc with error = Some($"Invalid --port: {e}") }
       | Ok(p) -> parseArgs(tail, { acc with port = p })
   | ["--max-body-bytes", value, ...tail] ->
-    match Stdlib.Int64.parse(value) with
+    match Int64.parse(value) with
     | Error(_) -> { acc with error = Some($"Invalid --max-body-bytes: {value}") }
     | Ok(n) -> parseArgs(tail, { acc with maxBodyBytes = n })
   | ["--live", ...tail] -> parseArgs(tail, { acc with live = true })
   | ["--allow-host", value, ...tail] ->
     let names =
       value
-      |> Stdlib.String.split(",")
-      |> Stdlib.List.map(fun n -> Stdlib.String.trim(n))
-      |> Stdlib.List.filter(fun n -> n != "")
+      |> String.split(",")
+      |> List.map(fun n -> String.trim(n))
+      |> List.filter(fun n -> n != "")
 
-    if Stdlib.List.isEmpty(names) then
+    if List.isEmpty(names) then
       { acc with error = Some("Invalid --allow-host: give names, comma-separated") }
     else
-      parseArgs(tail, { acc with allowHosts = Stdlib.List.concat(acc.allowHosts, names) })
+      parseArgs(tail, { acc with allowHosts = List.concat(acc.allowHosts, names) })
   | ["--no-live", ...] ->
     { acc with
         error = Some("--no-live is what happens anyway: a server follows edits only with --live.") }
   | ["--dev", ...] ->
     { acc with error = Some("--dev is --live: it follows edits and reloads an open page.") }
-  | [flag, ...] when Stdlib.String.startsWith(flag, "--") ->
+  | [flag, ...] when String.startsWith(flag, "--") ->
     { acc with error = Some($"Unknown or incomplete flag: {flag}") }
   | [positional, ...tail] ->
     if acc.routerPath == "" then
@@ -120,18 +120,16 @@ let usageLines(): List<String> =
 
 
 /// the server config <param args> asks for
-let configFor(args: Args): Stdlib.HttpServer.Config.Config =
-  let base = Stdlib.HttpServer.Config.defaults(args.port)
+let configFor(args: Args): HttpServer.Config.Config =
+  let base = HttpServer.Config.defaults(args.port)
   { base with
       address = args.address
       maxBodyBytes = args.maxBodyBytes
       middleware =
-        if Stdlib.List.isEmpty(args.allowHosts) then
+        if List.isEmpty(args.allowHosts) then
           base.middleware
         else
-          Stdlib.List.append(
-            base.middleware,
-            Stdlib.HttpServer.Middleware.allowForwardedHost(args.allowHosts)) }
+          List.append(base.middleware, HttpServer.Middleware.allowForwardedHost(args.allowHosts)) }
 
 
 let printUsage(): Unit =
@@ -156,8 +154,8 @@ let execute(state: AppState, args: List<String>): AppState =
         printUsage()
         failed(state)
       else
-        let portStr = Stdlib.display(parsed.port)
-        let maxBytesStr = Stdlib.display(parsed.maxBodyBytes)
+        let portStr = display(parsed.port)
+        let maxBytesStr = display(parsed.maxBodyBytes)
         let config = configFor(parsed)
 
         // Resolve the router to a callable value (eval of its name) and call serve directly.
@@ -181,7 +179,7 @@ let execute(state: AppState, args: List<String>): AppState =
                 $"Max body bytes: {maxBytesStr}"
                 following
                 ""
-                Stdlib.Cli.UI.Colors.success(
+                Cli.UI.Colors.success(
                   $"Listening on http://{LanguageTools.Permissions.urlHost(parsed.address)}:{portStr}") ]
 
             let scope =
@@ -189,20 +187,18 @@ let execute(state: AppState, args: List<String>): AppState =
                 "All IPv4 interfaces."
               else if parsed.address == "::" then
                 "All interfaces, IPv4 and IPv6."
-              else if
-                Stdlib.String.startsWith(parsed.address, "127.") || parsed.address == "::1"
-              then
+              else if String.startsWith(parsed.address, "127.") || parsed.address == "::1" then
                 "Local connections only."
               else
                 $"Connections on {parsed.address} only."
 
-            let tail = [ Stdlib.Cli.UI.Colors.hint("  " + scope), "Press Ctrl+C to stop", "" ]
-            Stdlib.printLines(Stdlib.List.concat(head, tail))
+            let tail = [ Cli.UI.Colors.hint("  " + scope), "Press Ctrl+C to stop", "" ]
+            printLines(List.concat(head, tail))
 
           let served =
             match parsed.live, LanguageTools.Live.locationOfName(parsed.routerPath) with
             | true, Some(location) ->
-              Stdlib.HttpServer.serveLive(
+              HttpServer.serveLive(
                 config,
                 LanguageTools.Live.Router.start(state.currentBranchId, location),
                 LanguageTools.Live.Router.step,
@@ -210,9 +206,9 @@ let execute(state: AppState, args: List<String>): AppState =
                 // `--live` is one flag: following edits and telling an open page to reload are
                 // the same intent, and a page that reloads itself to fetch a pinned version is
                 // nothing.
-                Stdlib.HttpServer.Reload.OnSave,
+                HttpServer.Reload.OnSave,
                 announce)
-            | _ -> Stdlib.HttpServer.serve(config, router, announce)
+            | _ -> HttpServer.serve(config, router, announce)
 
           match served with
           | Ok(_) -> state
@@ -226,8 +222,8 @@ let execute(state: AppState, args: List<String>): AppState =
 
 let help(_state: AppState): String =
   [ "Start an HTTP server backed by a Darklang router.", "" ]
-  |> Stdlib.List.concat(usageLines())
-  |> Stdlib.String.join("\n")
+  |> List.concat(usageLines())
+  |> String.join("\n")
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =

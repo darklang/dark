@@ -20,10 +20,10 @@ Save this as `greet.dark`:
 ```
 match args with
 | [ name ] ->
-  Stdlib.printLine("Hello, " + name)
+  printLine("Hello, " + name)
   0
 | _ ->
-  Stdlib.printErrorLine("Usage: dark run greet.dark <name>")
+  printErrorLine("Usage: dark run greet.dark <name>")
   2
 ```
 
@@ -77,7 +77,7 @@ No function runs unless an expression calls it, and no name is special:
 
 ```
 let greet(name: String): Unit =
-  Stdlib.printLine("Hello, " + name)
+  printLine("Hello, " + name)
 
 greet("Ada")
 greet("Grace")
@@ -111,7 +111,7 @@ A script can hold tests, written as in a package. Save this as `double.dark`:
 ```
 let double(x: Int64): Int64 = x * 2
 
-test doubles = Stdlib.Test.equal(double(4), 8)
+test doubles = Test.equal(double(4), 8)
 ```
 
 Run its tests with `dark test run`:
@@ -163,7 +163,7 @@ So a script that only prints something exits with 0, and one that ends with
 `1` fails:
 
 ```
-Stdlib.printErrorLine("Something went wrong")
+printErrorLine("Something went wrong")
 1
 ```
 
@@ -196,13 +196,13 @@ Pipe data into a script and read it a line at a time with
 
 ```
 let readAll(acc: List<String>): List<String> =
-  match Stdlib.Cli.Stdin.readLineOrEnd() with
+  match Cli.Stdin.readLineOrEnd() with
   | Some(line) -> readAll([ line, ...acc ])
   | None -> acc
 
-Stdlib.List.iter(
-  Stdlib.List.sort(Stdlib.List.unique(readAll([]))),
-  fun line -> Stdlib.printLine(line))
+List.iter(
+  List.sort(List.unique(readAll([]))),
+  fun line -> printLine(line))
 ```
 
 ```bash

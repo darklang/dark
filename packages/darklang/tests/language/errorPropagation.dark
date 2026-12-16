@@ -2,21 +2,20 @@ module Darklang.Language.Tests.ErrorPropagation
 
 module Error =
   test map2WrongArgRaises =
-    Stdlib.Option.map2(Some(10), "not an option", fun((a, b)) -> "1")
+    Option.map2(Some(10), "not an option", fun((a, b)) -> "1")
     => raises "Darklang.Stdlib.Option.map2's 2nd parameter `option2` expects Darklang.Stdlib.Option.Option<_>, but got String (\"not an option\")"
 
 
 // Check we get previous errors before later ones
 test earlierErrorFirst =
-  Stdlib.List.map([ 1, 2, 3, 4, 5 ], fun x ->
-    Language.Tests.raiseRuntimeError("X"))
+  List.map([ 1, 2, 3, 4, 5 ], fun x -> Language.Tests.raiseRuntimeError("X"))
   |> Stdlib.List.fakeFunction
   => raises "Uncaught exception: X"
 
 
 module ErrorPropagation =
   test fnArg =
-    Stdlib.List.head(Language.Tests.raiseRuntimeError("test"))
+    List.head(Language.Tests.raiseRuntimeError("test"))
     => raises "Uncaught exception: test"
 
 
@@ -26,12 +25,12 @@ module ErrorPropagation =
 
 
   test fieldAccessTarget =
-    (Stdlib.List.head(Language.Tests.raiseRuntimeError("test"))).field
+    (List.head(Language.Tests.raiseRuntimeError("test"))).field
     => raises "Uncaught exception: test"
 
 
   test listElementCall =
-    [ 5, 6, Stdlib.List.head(Language.Tests.raiseRuntimeError("test")) ]
+    [ 5, 6, List.head(Language.Tests.raiseRuntimeError("test")) ]
     => raises "Uncaught exception: test"
 
 
@@ -91,7 +90,7 @@ module ErrorPropagation =
     EPRec
       { i = Language.Tests.raiseRuntimeError("1")
         m = 5
-        j = Stdlib.List.head(Language.Tests.raiseRuntimeError("2"))
+        j = List.head(Language.Tests.raiseRuntimeError("2"))
         n = 6 }
     => raises "Uncaught exception: 1"
 

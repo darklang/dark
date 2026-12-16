@@ -43,8 +43,8 @@ let indexReferenceSnapshots(
   snapshots: List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot>)
   : ReferenceNamesBySource =
   snapshots
-  |> Stdlib.List.map(fun snapshot -> ((snapshot.location, snapshot.target), snapshot))
-  |> Stdlib.Dict.fromEntries
+  |> List.map(fun snapshot -> ((snapshot.location, snapshot.target), snapshot))
+  |> Dict.fromEntries
 
 
 /// Use saved names when present and they still match the body's references; otherwise the names
@@ -53,7 +53,7 @@ let withSavedReferenceNames(
   original: LanguageTools.ProgramTypes.ReferenceNamesSnapshot,
   saved: ReferenceNamesBySource)
   : LanguageTools.ProgramTypes.ReferenceNamesSnapshot =
-  match Stdlib.Dict.get(saved, (original.location, original.target)) with
+  match Dict.get(saved, (original.location, original.target)) with
   | None -> original
   | Some(snapshot) ->
     let targets(
@@ -61,7 +61,7 @@ let withSavedReferenceNames(
         List<
           (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>)
       : List<LanguageTools.ProgramTypes.Reference> =
-      names |> Stdlib.List.map(fun((target, _)) -> target)
+      names |> List.map(fun((target, _)) -> target)
 
     if targets(original.names) == targets(snapshot.names) then
       snapshot
@@ -86,18 +86,18 @@ let referenceSnapshotsIn(
   before: Option<String>,
   view: DraftView)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
-  let sources = Stdlib.List.unique(sources)
+  let sources = List.unique(sources)
   let targets =
     sources
-    |> Stdlib.List.map(fun((_, target)) -> target)
-    |> Stdlib.List.unique
+    |> List.map(fun((_, target)) -> target)
+    |> List.unique
 
   let saved = referenceNameOverrides(branch, targets, before, view) |> indexReferenceSnapshots
   let originals = storedReferenceSnapshots(sources) |> indexReferenceSnapshots
   sources
-  |> Stdlib.List.filterMap(fun source ->
-    Stdlib.Dict.get(originals, source)
-    |> Stdlib.Option.map(fun original -> withSavedReferenceNames(original, saved)))
+  |> List.filterMap(fun source ->
+    Dict.get(originals, source)
+    |> Option.map(fun original -> withSavedReferenceNames(original, saved)))
 
 
 /// Prepare one operation that moves the item and updates its callers' reference names.
@@ -110,20 +110,20 @@ let prepareRename(
   let kind = LanguageTools.ProgramTypes.Reference.kind(target)
   let callers = Deps.dependentsFor(branch, [ (oldLocation, kind) ])
   let sources =
-    Stdlib.List.prepend(
+    List.prepend(
       callers
-      |> Stdlib.List.map(fun((hash, location, itemKind)) ->
+      |> List.map(fun((hash, location, itemKind)) ->
         (location, LanguageTools.ProgramTypes.Reference.fromHashAndKind(hash, itemKind))),
       (oldLocation, target))
-    |> Stdlib.List.unique
+    |> List.unique
 
   let stamp = stampOf(OpFilter.NextStamp)
   let snapshots =
     referenceSnapshots(branch, sources)
-    |> Stdlib.List.map(fun snapshot ->
+    |> List.map(fun snapshot ->
       let names =
         snapshot.names
-        |> Stdlib.List.map(fun((reference, name)) ->
+        |> List.map(fun((reference, name)) ->
           (
             reference,
             if

@@ -47,51 +47,51 @@ let at(width: Int64, value: 'a): String =
 
 
 let big(): List<Int64> =
-  Stdlib.List.range(1, 2000) |> Stdlib.List.map(fun i -> i * 37)
+  List.range(1, 2000) |> List.map(fun i -> i * 37)
 
 
 // Scalars
 test scalars =
-  Stdlib.Test.all(
-    [ pp() |> Stdlib.Test.equal("()")
-      pp(true) |> Stdlib.Test.equal("true")
-      pp(false) |> Stdlib.Test.equal("false")
-      pp(42) |> Stdlib.Test.equal("42")
-      pp(-7) |> Stdlib.Test.equal("-7")
-      pp("") |> Stdlib.Test.equal("\"\"")
-      pp("plain") |> Stdlib.Test.equal("\"plain\"")
-      pp('a') |> Stdlib.Test.equal("'a'")
+  Test.all(
+    [ pp() |> Test.equal("()")
+      pp(true) |> Test.equal("true")
+      pp(false) |> Test.equal("false")
+      pp(42) |> Test.equal("42")
+      pp(-7) |> Test.equal("-7")
+      pp("") |> Test.equal("\"\"")
+      pp("plain") |> Test.equal("\"plain\"")
+      pp('a') |> Test.equal("'a'")
       // Floats print every digit the value has, and exponent form when that's
       // shorter.
-      pp(1.5) |> Stdlib.Test.equal("1.5")
-      pp(0.1 + 0.2) |> Stdlib.Test.equal("0.30000000000000004")
-      pp(0.00001) |> Stdlib.Test.equal("1e-5")
+      pp(1.5) |> Test.equal("1.5")
+      pp(0.1 + 0.2) |> Test.equal("0.30000000000000004")
+      pp(0.00001) |> Test.equal("1e-5")
       // A Float32 carries its suffix, so it reads back as itself and not as a
       // Float64. NaN and the infinities have no literal to suffix.
-      pp(1.5f32) |> Stdlib.Test.equal("1.5f32")
-      pp(0.1f32 + 0.2f32) |> Stdlib.Test.equal("0.3f32")
-      pp(1e30f32) |> Stdlib.Test.equal("1e+30f32")
-      pp(1.0f32 / 0.0f32) |> Stdlib.Test.equal("Infinity") ])
+      pp(1.5f32) |> Test.equal("1.5f32")
+      pp(0.1f32 + 0.2f32) |> Test.equal("0.3f32")
+      pp(1e30f32) |> Test.equal("1e+30f32")
+      pp(1.0f32 / 0.0f32) |> Test.equal("Infinity") ])
 
 
 // Every number but an Int64 or a Float64 prints with its suffix, so what is printed
 // pastes back as the same value.
 test numbersPrintWithTheirSuffix =
-  Stdlib.Test.all(
-    [ pp(-5s8) |> Stdlib.Test.equal("-5s8")
-      pp(5u8) |> Stdlib.Test.equal("5u8")
-      pp(5s16) |> Stdlib.Test.equal("5s16")
-      pp(5u16) |> Stdlib.Test.equal("5u16")
-      pp(5s32) |> Stdlib.Test.equal("5s32")
-      pp(5u32) |> Stdlib.Test.equal("5u32")
-      pp(5) |> Stdlib.Test.equal("5")
-      pp(5u64) |> Stdlib.Test.equal("5u64")
-      pp(5s128) |> Stdlib.Test.equal("5s128")
-      pp(5u128) |> Stdlib.Test.equal("5u128")
-      pp(18446744073709551616z) |> Stdlib.Test.equal("18446744073709551616z")
-      pp(1.5) |> Stdlib.Test.equal("1.5")
-      pp(19.90dec) |> Stdlib.Test.equal("19.90dec")
-      pp([ 1s8, 2s8 ]) |> Stdlib.Test.equal("[1s8, 2s8]") ])
+  Test.all(
+    [ pp(-5s8) |> Test.equal("-5s8")
+      pp(5u8) |> Test.equal("5u8")
+      pp(5s16) |> Test.equal("5s16")
+      pp(5u16) |> Test.equal("5u16")
+      pp(5s32) |> Test.equal("5s32")
+      pp(5u32) |> Test.equal("5u32")
+      pp(5) |> Test.equal("5")
+      pp(5u64) |> Test.equal("5u64")
+      pp(5s128) |> Test.equal("5s128")
+      pp(5u128) |> Test.equal("5u128")
+      pp(18446744073709551616z) |> Test.equal("18446744073709551616z")
+      pp(1.5) |> Test.equal("1.5")
+      pp(19.90dec) |> Test.equal("19.90dec")
+      pp([ 1s8, 2s8 ]) |> Test.equal("[1s8, 2s8]") ])
 
 
 // Float64 literals in source
@@ -101,15 +101,15 @@ test numbersPrintWithTheirSuffix =
 // which comes back in exponent form when small enough; `0.00001` must not print
 // as `0.-05`.
 test floatLiterals =
-  Stdlib.Test.all(
-    [ PrettyPrinter.processRemainder("5") |> Stdlib.Test.equal("5")
+  Test.all(
+    [ PrettyPrinter.processRemainder("5") |> Test.equal("5")
 
-      PrettyPrinter.processRemainder("50") |> Stdlib.Test.equal("5")
+      PrettyPrinter.processRemainder("50") |> Test.equal("5")
 
-      PrettyPrinter.processRemainder("00001") |> Stdlib.Test.equal("00001")
+      PrettyPrinter.processRemainder("00001") |> Test.equal("00001")
 
       PrettyPrinter.processRemainder("1234567890123456")
-      |> Stdlib.Test.equal("1234567890123456") ])
+      |> Test.equal("1234567890123456") ])
 
 
 // Escaping
@@ -117,58 +117,56 @@ test floatLiterals =
 // Strings and chars are escaped inside their quotes: a newline must not print as a
 // real line break, and a quote must not close the literal early.
 test escaping =
-  Stdlib.Test.all(
-    [ pp("a\nb") |> Stdlib.Test.equal("\"a\\nb\"")
-      pp("say \"hi\"") |> Stdlib.Test.equal("\"say \\\"hi\\\"\"")
-      pp("tab\there") |> Stdlib.Test.equal("\"tab\\there\"")
-      pp("back\\slash") |> Stdlib.Test.equal("\"back\\\\slash\"")
-      pp("car\rriage") |> Stdlib.Test.equal("\"car\\rriage\"")
-      pp('\n') |> Stdlib.Test.equal("'\\n'")
-      pp('\'') |> Stdlib.Test.equal("'\\''")
-      pp('\\') |> Stdlib.Test.equal("'\\\\'")
+  Test.all(
+    [ pp("a\nb") |> Test.equal("\"a\\nb\"")
+      pp("say \"hi\"") |> Test.equal("\"say \\\"hi\\\"\"")
+      pp("tab\there") |> Test.equal("\"tab\\there\"")
+      pp("back\\slash") |> Test.equal("\"back\\\\slash\"")
+      pp("car\rriage") |> Test.equal("\"car\\rriage\"")
+      pp('\n') |> Test.equal("'\\n'")
+      pp('\'') |> Test.equal("'\\''")
+      pp('\\') |> Test.equal("'\\\\'")
       // Non-ASCII is not a control character and passes through as itself.
-      pp("héllo") |> Stdlib.Test.equal("\"héllo\"")
-      pp("日本") |> Stdlib.Test.equal("\"日本\"")
+      pp("héllo") |> Test.equal("\"héllo\"")
+      pp("日本") |> Test.equal("\"日本\"")
       // Escape special characters inside a grapheme without losing its other
       // characters: the combining accent after a backslash, or the LF in CRLF.
-      pp("a\\́b") |> Stdlib.Test.equal("\"a\\\\\\u0301b\"")
-      pp("a\r\nb") |> Stdlib.Test.equal("\"a\\r\\nb\"")
+      pp("a\\́b") |> Test.equal("\"a\\\\\\u0301b\"")
+      pp("a\r\nb") |> Test.equal("\"a\\r\\nb\"")
       // Escaping happens at every depth, not just the top level.
-      pp([ "a\nb" ]) |> Stdlib.Test.equal("[\"a\\nb\"]") ])
+      pp([ "a\nb" ]) |> Test.equal("[\"a\\nb\"]") ])
 
 
 // Collections
 test collections =
-  Stdlib.Test.all(
+  Test.all(
     [ // `List<_>`, not `List<Int64>`, even though `emptyInts` is annotated: an empty
       // list carries no element type at runtime, so there is nothing for the
       // printer to report. See the note in Records below.
-      pp(emptyInts()) |> Stdlib.Test.equal("List<_> []")
+      pp(emptyInts()) |> Test.equal("List<_> []")
 
-      pp([ 1, 2, 3 ]) |> Stdlib.Test.equal("[1, 2, 3]")
+      pp([ 1, 2, 3 ]) |> Test.equal("[1, 2, 3]")
 
-      pp([ [ 1, 2 ], [ 3 ] ]) |> Stdlib.Test.equal("[[1, 2], [3]]")
+      pp([ [ 1, 2 ], [ 3 ] ]) |> Test.equal("[[1, 2], [3]]")
 
-      pp((1, 2)) |> Stdlib.Test.equal("(1, 2)")
+      pp((1, 2)) |> Test.equal("(1, 2)")
 
-      pp((1, "two", true)) |> Stdlib.Test.equal("(1, \"two\", true)")
+      pp((1, "two", true)) |> Test.equal("(1, \"two\", true)")
 
-      pp(Stdlib.Dict.empty) |> Stdlib.Test.equal("{}")
+      pp(Dict.empty) |> Test.equal("{}")
 
-      pp(Stdlib.Dict.fromEntries([ ("a", 1), ("b", 2) ]))
-      |> Stdlib.Test.equal("{ \"a\": 1, \"b\": 2 }")
+      pp(Dict.fromEntries([ ("a", 1), ("b", 2) ]))
+      |> Test.equal("{ \"a\": 1, \"b\": 2 }")
 
-      pp(Stdlib.Dict.fromEntries([ ("has-hyphen", 1) ]))
-      |> Stdlib.Test.equal("{ \"has-hyphen\": 1 }")
+      pp(Dict.fromEntries([ ("has-hyphen", 1) ]))
+      |> Test.equal("{ \"has-hyphen\": 1 }")
 
-      pp(Stdlib.Dict.fromEntries([ ("type", 1) ]))
-      |> Stdlib.Test.equal("{ \"type\": 1 }")
+      pp(Dict.fromEntries([ ("type", 1) ])) |> Test.equal("{ \"type\": 1 }")
 
       pp(Dict { 1: "one", 2: "two" })
-      |> Stdlib.Test.equal("{ 1: \"one\", 2: \"two\" }")
+      |> Test.equal("{ 1: \"one\", 2: \"two\" }")
 
-      pp(Dict { (1, "a"): true })
-      |> Stdlib.Test.equal("{ (1, \"a\"): true }") ])
+      pp(Dict { (1, "a"): true }) |> Test.equal("{ (1, \"a\"): true }") ])
 
 
 // Records
@@ -177,13 +175,13 @@ test collections =
 // iterates alphabetically, so without the reordering `ItemLocation` came out
 // modules/name/owner.
 test records =
-  Stdlib.Test.all(
+  Test.all(
     [ // Breaks, because the whole line is measured: the type name in front counts
       // toward the fit. The string version measured the joined fields alone, so a
       // 51-character name didn't count and this printed as one 118-column line
       // while reporting that it fitted in 80.
       pp(loc("Darklang", [ "Stdlib", "List" ], "map"))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "Darklang.LanguageTools.ProgramTypes.ItemLocation {\n  owner: \"Darklang\",\n  modules: [\"Stdlib\", \"List\"],\n  name: \"map\"\n}")
 
       // `List<_>`, not `List<String>`: an empty list carries no element type at
@@ -192,7 +190,7 @@ test records =
       // same gap that shows up as `Option<_>.None`, and belongs with the
       // type-args work.
       pp(loc("Darklang", [], "x"))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "Darklang.LanguageTools.ProgramTypes.ItemLocation {\n  owner: \"Darklang\",\n  modules: List<_> [],\n  name: \"x\"\n}") ])
 
 
@@ -203,9 +201,8 @@ test records =
 // of them is noise. Any other enum keeps its type name, because a bare `Red`
 // doesn't tell you it came from `Color`.
 test enums =
-  Stdlib.Test.all(
-    [ pp(Some(1)) |> Stdlib.Test.equal("Some(1)")
-      pp(Ok(1)) |> Stdlib.Test.equal("Ok(1)") ])
+  Test.all(
+    [ pp(Some(1)) |> Test.equal("Some(1)"), pp(Ok(1)) |> Test.equal("Ok(1)") ])
 
 
 // Name shortening
@@ -215,14 +212,14 @@ test enums =
 // spelling that still resolves is the target's path minus its longest common
 // prefix with the current module. These cases are the shapes that matter.
 test shortening =
-  Stdlib.Test.all(
+  Test.all(
     [ // Same module: the leaf name alone.
       short(
         [ "Darklang", "LanguageTools", "ProgramTypes", "PackageFn" ],
         "Darklang",
         [ "LanguageTools", "ProgramTypes", "PackageFn" ],
         "Parameter")
-      |> Stdlib.Test.equal("Parameter")
+      |> Test.equal("Parameter")
 
       // Parent module: still just the leaf, because the resolver walks up.
       short(
@@ -230,7 +227,7 @@ test shortening =
         "Darklang",
         [ "LanguageTools", "ProgramTypes" ],
         "TypeReference")
-      |> Stdlib.Test.equal("TypeReference")
+      |> Test.equal("TypeReference")
 
       // Sibling module: keep the part that differs.
       short(
@@ -238,16 +235,16 @@ test shortening =
         "Darklang",
         [ "Stdlib", "List" ],
         "map")
-      |> Stdlib.Test.equal("List.map")
+      |> Test.equal("List.map")
 
       // No context at all: `Stdlib.` resolves with `Darklang` implied, so the
       // owner comes off.
       short([], "Darklang", [ "Stdlib", "List" ], "map")
-      |> Stdlib.Test.equal("Stdlib.List.map")
+      |> Test.equal("Stdlib.List.map")
 
       // Someone else's package stays fully qualified.
       short([ "Darklang", "Stdlib" ], "Stachu", [ "Parser" ], "map")
-      |> Stdlib.Test.equal("Stachu.Parser.map")
+      |> Test.equal("Stachu.Parser.map")
 
       // Option and Result resolve unqualified from anywhere.
       short(
@@ -255,14 +252,14 @@ test shortening =
         "Darklang",
         [ "Stdlib", "Option" ],
         "Option")
-      |> Stdlib.Test.equal("Option")
+      |> Test.equal("Option")
 
       short(
         [ "Stachu", "Whatever" ],
         "Darklang",
         [ "Stdlib", "Result" ],
         "Result")
-      |> Stdlib.Test.equal("Result")
+      |> Test.equal("Result")
 
       // Prefixes are compared segment-wise. The old rule compared strings, so
       // from `...List` a reference to `...ListView.render` was shortened to
@@ -272,7 +269,7 @@ test shortening =
         "Darklang",
         [ "Stdlib", "ListView" ],
         "render")
-      |> Stdlib.Test.equal("ListView.render")
+      |> Test.equal("ListView.render")
 
       // A partial segment match is not a match.
       short(
@@ -280,7 +277,7 @@ test shortening =
         "Darklang",
         [ "Stdlib", "List" ],
         "map")
-      |> Stdlib.Test.equal("List.map") ])
+      |> Test.equal("List.map") ])
 
 
 // What a reference to a Stdlib item is written as: without `Stdlib.` unless a closer binding has
@@ -300,38 +297,38 @@ let segments(
 
 
 test stdlibReferences =
-  Stdlib.Test.all(
+  Test.all(
     [ segments(
         LanguageTools.ProgramTypes.ItemKind.Fn,
         [ "Darklang", "Cli" ],
         loc("Darklang", [ "Stdlib", "List" ], "map"))
-      |> Stdlib.Test.equal([ "List" ])
+      |> Test.equal([ "List" ])
 
       segments(
         LanguageTools.ProgramTypes.ItemKind.Fn,
         [ "Darklang", "Cli", "Ps" ],
         loc("Darklang", [ "Stdlib" ], "clamp"))
-      |> Stdlib.Test.equal([])
+      |> Test.equal([])
 
       // `Darklang.Cli.Ps.Watch.clamp` is found first from there.
       segments(
         LanguageTools.ProgramTypes.ItemKind.Fn,
         [ "Darklang", "Cli", "Ps", "Watch" ],
         loc("Darklang", [ "Stdlib" ], "clamp"))
-      |> Stdlib.Test.equal([ "Stdlib" ])
+      |> Test.equal([ "Stdlib" ])
 
       // A type path cannot start with a primitive's name; a fn path can.
       segments(
         LanguageTools.ProgramTypes.ItemKind.Type,
         [ "Darklang", "Cli" ],
         loc("Darklang", [ "Stdlib", "BigInt" ], "ParseError"))
-      |> Stdlib.Test.equal([ "Stdlib", "BigInt" ])
+      |> Test.equal([ "Stdlib", "BigInt" ])
 
       segments(
         LanguageTools.ProgramTypes.ItemKind.Fn,
         [ "Darklang", "Cli" ],
         loc("Darklang", [ "Stdlib", "BigInt" ], "parse"))
-      |> Stdlib.Test.equal([ "BigInt" ]) ])
+      |> Test.equal([ "BigInt" ]) ])
 
 
 // Options
@@ -340,17 +337,16 @@ test stdlibReferences =
 // the printers are supposed to have: nothing is read from the environment, so the
 // caller decides and the output follows.
 test widths =
-  Stdlib.Test.all(
+  Test.all(
     [ // Wide enough: one line.
-      at(200, [ 1, 2, 3 ]) |> Stdlib.Test.equal("[1, 2, 3]")
+      at(200, [ 1, 2, 3 ]) |> Test.equal("[1, 2, 3]")
 
       // Narrow enough that the same list has to break.
-      at(8, [ 100, 200, 300 ])
-      |> Stdlib.Test.equal("[\n  100,\n  200,\n  300\n]")
+      at(8, [ 100, 200, 300 ]) |> Test.equal("[\n  100,\n  200,\n  300\n]")
 
       // The default is 80 columns, and `dval` is the default-options wrapper, so
       // the two agree.
-      at(80, [ 1, 2, 3 ]) == pp([ 1, 2, 3 ]) |> Stdlib.Test.equal(true)
+      at(80, [ 1, 2, 3 ]) == pp([ 1, 2, 3 ]) |> Test.equal(true)
 
       // The same record at a width that fits it: one line, so the break above is
       // the width deciding, not a record always breaking.
@@ -359,18 +355,18 @@ test widths =
         PrettyPrinter.DisplayOptions.atWidth(200),
         LanguageTools.RuntimeTypes.reflect(
           loc("Darklang", [ "Stdlib" ], "map")))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "Darklang.LanguageTools.ProgramTypes.ItemLocation { owner: \"Darklang\", modules: [\"Stdlib\"], name: \"map\" }") ])
 
 
 test enumTypeNames =
-  Stdlib.Test.all(
+  Test.all(
     [ // nested wrappers print without their type names
-      pp(Some(Some([ 1, 2, 3 ]))) |> Stdlib.Test.equal("Some(Some([1, 2, 3]))")
+      pp(Some(Some([ 1, 2, 3 ]))) |> Test.equal("Some(Some([1, 2, 3]))")
 
       // A non-wrapper enum keeps its type name.
-      pp(Stdlib.List.chunkBySize([ 1, 2, 3 ], 0))
-      |> Stdlib.Test.equal(
+      pp(List.chunkBySize([ 1, 2, 3 ], 0))
+      |> Test.equal(
         "Error(Stdlib.List.ChunkBySizeError.SizeMustBeGreaterThanZero)")
 
       // Unless the type has several names and nothing says which.
@@ -378,7 +374,7 @@ test enumTypeNames =
       // `Stdlib.Uuid.ParseError` are all `| BadFormat`, so content-addressing
       // makes them one type with three names; naming one is guessing. The case
       // alone is honest.
-      pp(Stdlib.Int64.parse("abc")) |> Stdlib.Test.equal("Error(BadFormat)") ])
+      pp(Int64.parse("abc")) |> Test.equal("Error(BadFormat)") ])
 
 
 // `dvalOneLine` renders only as much as it can show
@@ -390,12 +386,12 @@ test enumTypeNames =
 // printer lays it out INLINE instead of wrapped, and the two differ by the space
 // after the bracket, so the cut has to stay above the width where that flips.
 test oneLineRendersPrefix =
-  Stdlib.Test.all(
+  Test.all(
     [ PrettyPrinter.RuntimeTypes.dvalOneLine(
         SCM.Branch.mainBranchId,
         60,
         LanguageTools.RuntimeTypes.reflect(big()))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "[ 37, 74, 111, 148, 185, 222, 259, 296, 333, 370, 407, 44...")
 
       // A budget small enough that a naive prefix would fit on one line and lose
@@ -404,14 +400,14 @@ test oneLineRendersPrefix =
         SCM.Branch.mainBranchId,
         10,
         LanguageTools.RuntimeTypes.reflect(big()))
-      |> Stdlib.Test.equal("[ 37, 7...")
+      |> Test.equal("[ 37, 7...")
 
       // Short enough to need no cut at all: inline, and untouched.
       PrettyPrinter.RuntimeTypes.dvalOneLine(
         SCM.Branch.mainBranchId,
         60,
         LanguageTools.RuntimeTypes.reflect([ 1, 2, 3 ]))
-      |> Stdlib.Test.equal("[1, 2, 3]") ])
+      |> Test.equal("[1, 2, 3]") ])
 
 
 // The trace JSON's renderer bounds length, not depth
@@ -422,13 +418,13 @@ test oneLineRendersPrefix =
 // agent read would have been hollowed out two levels down. A long list cut short
 // is a visible loss; that is not.
 test compactDvalKeepsDepth =
-  Stdlib.Test.all(
+  Test.all(
     [ // Four levels, which the page elides and this must not.
       Tracing.Format.compactDval(
         SCM.Branch.mainBranchId,
         LanguageTools.RuntimeTypes.reflect(
           [ [ [ [ 1, 2 ], [ 3, 4 ] ], [ [ 5, 6 ] ] ], [ [ [ 7, 8 ] ] ] ]))
-      |> Stdlib.Test.equal("[[[[1, 2], [3, 4]], [[5, 6]]], [[[7, 8]]]]")
+      |> Test.equal("[[[[1, 2], [3, 4]], [[5, 6]]], [[[7, 8]]]]")
 
       // The page, for contrast: same value, elided.
       PrettyPrinter.RuntimeTypes.dvalOneLine(
@@ -436,35 +432,34 @@ test compactDvalKeepsDepth =
         2000,
         LanguageTools.RuntimeTypes.reflect(
           [ [ [ [ 1, 2 ], [ 3, 4 ] ], [ [ 5, 6 ] ] ], [ [ [ 7, 8 ] ] ] ]))
-      |> Stdlib.Test.equal("[[[..., ...], [...]], [[...]]]") ])
+      |> Test.equal("[[[..., ...], [...]], [[...]]]") ])
 
 
 /// A `val` is saved when it is stored, so this one holds saved Bytes.
-val savedBytes = Stdlib.Utf8.encode("saved preview")
+val savedBytes = Utf8.encode("saved preview")
 
 
 // Unsaved Bytes show their first 16 bytes as hex. Saved ones show only their
 // length, because a preview would load them from the store.
 test bytesShowAPreview =
-  let persistent = LanguageTools.RuntimeTypes.Dval.DBytes(Stdlib.Bytes.empty)
-  Stdlib.Test.all(
-    [ pp(Stdlib.Utf8.encode("hello"))
-      |> Stdlib.Test.equal("<Bytes: 5 bytes 68 65 6c 6c 6f>")
+  let persistent = LanguageTools.RuntimeTypes.Dval.DBytes(Bytes.empty)
+  Test.all(
+    [ pp(Utf8.encode("hello")) |> Test.equal("<Bytes: 5 bytes 68 65 6c 6c 6f>")
 
-      pp(Stdlib.Utf8.encode("h")) |> Stdlib.Test.equal("<Bytes: 1 byte 68>")
+      pp(Utf8.encode("h")) |> Test.equal("<Bytes: 1 byte 68>")
 
-      pp(Stdlib.Utf8.encode(Stdlib.String.repeat("*", 20)))
-      |> Stdlib.Test.equal(
+      pp(Utf8.encode(String.repeat("*", 20)))
+      |> Test.equal(
         "<Bytes: 20 bytes 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a ...>")
 
-      pp(Stdlib.Utf8.encode("")) |> Stdlib.Test.equal("<Bytes: 0 bytes>")
+      pp(Utf8.encode("")) |> Test.equal("<Bytes: 0 bytes>")
 
-      pp(Stdlib.Bytes.empty) |> Stdlib.Test.equal("<Bytes: 0 bytes>")
+      pp(Bytes.empty) |> Test.equal("<Bytes: 0 bytes>")
 
-      pp(savedBytes) |> Stdlib.Test.equal("<Bytes: 13 bytes>")
+      pp(savedBytes) |> Test.equal("<Bytes: 13 bytes>")
 
       PrettyPrinter.RuntimeTypes.dval(SCM.Branch.mainBranchId, persistent)
-      |> Stdlib.Test.equal("<Bytes: 0 bytes>") ])
+      |> Test.equal("<Bytes: 0 bytes>") ])
 
 
 // A self-call printed with no fn to name it says so, rather than printing `ESelf` as though it
@@ -473,7 +468,7 @@ test selfCallOutsideAFunction =
   PrettyPrinter.ProgramTypes.expr(
     PrettyPrinter.ProgramTypes.Context.forBranch(SCM.Branch.mainBranchId),
     LanguageTools.ProgramTypes.Expr.ESelf(1))
-  |> Stdlib.Test.equal("<self-call outside a function>")
+  |> Test.equal("<self-call outside a function>")
 
 
 // Only the CLI itself may do these; code it runs is told which command to use, without
@@ -484,29 +479,29 @@ test trustedCommandRefusals =
       SCM.Branch.mainBranchId,
       LanguageTools.RuntimeTypes.RuntimeError.Error.TrustedCommandOnly(action))
 
-  Stdlib.Test.all(
+  Test.all(
     [ say(
         LanguageTools.RuntimeTypes.RuntimeError.TrustedCommands.Action.RunApprovals)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "permission denied: run approvals require the trusted `dark run` command")
 
       say(
         LanguageTools.RuntimeTypes.RuntimeError.TrustedCommands.Action.EvalApprovals)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "permission denied: eval approvals require the trusted `dark eval` command")
 
       say(
         LanguageTools.RuntimeTypes.RuntimeError.TrustedCommands.Action.PolicyChanges)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "permission denied: policy changes require the trusted `dark permissions` command")
 
       say(
         LanguageTools.RuntimeTypes.RuntimeError.TrustedCommands.Action.StoreBackups)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "permission denied: store backups require the trusted `dark backups` command")
 
       say(
         LanguageTools.RuntimeTypes.RuntimeError.TrustedCommands.Action.PersonOnlySetting(
           "http.loopback"))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "permission denied: code cannot change `http.loopback`, which decides what code may reach or what traces record. To change it yourself: `dark config set http.loopback on|off`") ])

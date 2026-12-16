@@ -8,7 +8,7 @@ module Darklang.Language.Tests.RuntimeToProgramTypes
 // factored out here - spelled in full these assertions ran to 500 columns.
 let promote(
   d: LanguageTools.RuntimeTypes.Dval)
-  : Stdlib.Result.Result<LanguageTools.ProgramTypes.Expr, String> =
+  : Result.Result<LanguageTools.ProgramTypes.Expr, String> =
   LanguageTools.RuntimeTypesToProgramTypes.dvalToExpr(
     SCM.Branch.mainBranchId,
     d)
@@ -32,31 +32,31 @@ let fakeType(): LanguageTools.RuntimeTypes.FQTypeName.FQTypeName =
 
 // --- literals ---
 test literals =
-  Stdlib.Test.all(
+  Test.all(
     [ (match promote(LanguageTools.RuntimeTypes.Dval.DUnit) with
        | Ok(EUnit(_)) -> true
        | _ -> false)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (match promote(LanguageTools.RuntimeTypes.Dval.DBool(true)) with
        | Ok(EBool(_, b)) -> b
        | _ -> false)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (match promote(LanguageTools.RuntimeTypes.Dval.DBigInt(42)) with
        | Ok(EBigInt(_, i)) -> i
        | _ -> -1)
-      |> Stdlib.Test.equal(42)
+      |> Test.equal(42)
 
       (match promote(LanguageTools.RuntimeTypes.Dval.DInt64(7)) with
        | Ok(EInt64(_, i)) -> i
        | _ -> -1)
-      |> Stdlib.Test.equal(7)
+      |> Test.equal(7)
 
       (match promote(LanguageTools.RuntimeTypes.Dval.DFloat64(3.14)) with
        | Ok(EFloat64(_, _sign, w, f)) -> w + "." + f
        | _ -> "FAIL")
-      |> Stdlib.Test.equal("3.14")
+      |> Test.equal("3.14")
 
       // Every digit, not twelve of them: the REPL stores a captured value as a
       // binding's source, and a `let x = 0.1 + 0.2` that came back as `0.3` was
@@ -64,66 +64,66 @@ test literals =
       (match promote(LanguageTools.RuntimeTypes.Dval.DFloat64(0.1 + 0.2)) with
        | Ok(EFloat64(_, _sign, w, f)) -> w + "." + f
        | _ -> "FAIL")
-      |> Stdlib.Test.equal("0.30000000000000004")
+      |> Test.equal("0.30000000000000004")
 
       // A Float32's own shortest digits, not the widened Float64's
       // 0.10000000149011612
       (match promote(LanguageTools.RuntimeTypes.Dval.DFloat32(0.1)) with
        | Ok(EFloat32(_, _sign, w, f)) -> w + "." + f
        | _ -> "FAIL")
-      |> Stdlib.Test.equal("0.1")
+      |> Test.equal("0.1")
 
       (match promote(LanguageTools.RuntimeTypes.Dval.DChar('a')) with
        | Ok(EChar(_, c)) -> c
        | _ -> "FAIL")
-      |> Stdlib.Test.equal("a")
+      |> Test.equal("a")
 
       (match promote(LanguageTools.RuntimeTypes.Dval.DString("hi")) with
        | Ok(EString(_, [StringText(s)])) -> s
        | _ -> "FAIL")
-      |> Stdlib.Test.equal("hi") ])
+      |> Test.equal("hi") ])
 
 
 // A float with no plain-decimal form has no literal syntax. This matters beyond
 // looking wrong: the REPL stores a captured value as a binding's source, so
 // `NaN.0` / `Infinity.0` / `1e+30.0` would wedge a session.
 test floatsWithoutLiteralSyntax =
-  Stdlib.Test.all(
+  Test.all(
     [ promote(LanguageTools.RuntimeTypes.Dval.DFloat64(0.0 / 0.0))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "this float has no literal form (NaN, an infinity, or exponent notation)"))
 
       promote(LanguageTools.RuntimeTypes.Dval.DFloat64(1.0 / 0.0))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "this float has no literal form (NaN, an infinity, or exponent notation)"))
 
       promote(LanguageTools.RuntimeTypes.Dval.DFloat64(1e30))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "this float has no literal form (NaN, an infinity, or exponent notation)")) ])
 
 
 // --- collections ---
 test collections =
-  Stdlib.Test.all(
+  Test.all(
     [ (match promote(
                LanguageTools.RuntimeTypes.Dval.DList(
                  unknownType(),
                  [ intValue(1), intValue(2) ])) with
-       | Ok(EList(_, xs)) -> Stdlib.List.length(xs)
+       | Ok(EList(_, xs)) -> List.length(xs)
        | _ -> -1)
-      |> Stdlib.Test.equal(2)
+      |> Test.equal(2)
 
       (match promote(
                LanguageTools.RuntimeTypes.Dval.DTuple(
                  intValue(1),
                  LanguageTools.RuntimeTypes.Dval.DBool(true),
                  [ LanguageTools.RuntimeTypes.Dval.DString("x") ])) with
-       | Ok(ETuple(_, _, _, rest)) -> Stdlib.List.length(rest)
+       | Ok(ETuple(_, _, _, rest)) -> List.length(rest)
        | _ -> -1)
-      |> Stdlib.Test.equal(1)
+      |> Test.equal(1)
 
       // nested list preserves inner literals
       (match promote(
@@ -134,12 +134,12 @@ test collections =
                      [ intValue(5) ]) ])) with
        | Ok(EList(_, [EList(_, [EInt64(_, i)])])) -> i
        | _ -> -1)
-      |> Stdlib.Test.equal(5) ])
+      |> Test.equal(5) ])
 
 
 // --- records and enums carry their type name across (RT -> PT) ---
 test recordsAndEnums =
-  Stdlib.Test.all(
+  Test.all(
     [ (match promote(
                LanguageTools.RuntimeTypes.Dval.DEnum(
                  fakeType(),
@@ -148,23 +148,23 @@ test recordsAndEnums =
                  "Some",
                  [ intValue(1) ])) with
        | Ok(EEnum(_, _, _, caseName, fields)) ->
-         caseName + "/" + Stdlib.display(Stdlib.List.length(fields))
+         caseName + "/" + display(List.length(fields))
        | _ -> "FAIL")
-      |> Stdlib.Test.equal("Some/1")
+      |> Test.equal("Some/1")
 
       (match promote(
                LanguageTools.RuntimeTypes.Dval.DRecord(
                  fakeType(),
                  fakeType(),
                  [],
-                 Stdlib.Dict.fromEntries(
+                 Dict.fromEntries(
                    [ ("a", intValue(1))
                      (
                        "b",
                        LanguageTools.RuntimeTypes.Dval.DBool(true)) ]))) with
-       | Ok(ERecord(_, _, _, fields)) -> Stdlib.List.length(fields)
+       | Ok(ERecord(_, _, _, fields)) -> List.length(fields)
        | _ -> -1)
-      |> Stdlib.Test.equal(2)
+      |> Test.equal(2)
 
       // a field that can't be promoted fails the whole enum, rather than
       // dropping it
@@ -174,8 +174,8 @@ test recordsAndEnums =
           fakeType(),
           [],
           "Some",
-          [ LanguageTools.RuntimeTypes.Dval.DUuid(Stdlib.Uuid.generate()) ]))
-      |> Stdlib.Test.equal(
+          [ LanguageTools.RuntimeTypes.Dval.DUuid(Uuid.generate()) ]))
+      |> Test.equal(
         Error(
           "Uuid has no literal expression (parse one with Stdlib.Uuid.parse)")) ])
 
@@ -183,7 +183,7 @@ test recordsAndEnums =
 // The expression names the source type (the alias, if one was used), not the
 // runtime one it resolved to.
 let sourceHashOf(
-  e: Stdlib.Result.Result<LanguageTools.ProgramTypes.Expr, String>)
+  e: Result.Result<LanguageTools.ProgramTypes.Expr, String>)
   : String =
   let nameHash(
     n:
@@ -207,15 +207,15 @@ test recordsAndEnumsUseTheSourceTypeName =
     LanguageTools.RuntimeTypes.FQTypeName.FQTypeName.Package(
       LanguageTools.RuntimeTypes.Hash.Hash("cafef00d"))
 
-  Stdlib.Test.all(
+  Test.all(
     [ sourceHashOf(
         promote(
           LanguageTools.RuntimeTypes.Dval.DRecord(
             source,
             fakeType(),
             [],
-            Stdlib.Dict.fromEntries([ ("a", intValue(1)) ]))))
-      |> Stdlib.Test.equal("cafef00d")
+            Dict.fromEntries([ ("a", intValue(1)) ]))))
+      |> Test.equal("cafef00d")
 
       sourceHashOf(
         promote(
@@ -225,13 +225,13 @@ test recordsAndEnumsUseTheSourceTypeName =
             [],
             "Some",
             [ intValue(1) ])))
-      |> Stdlib.Test.equal("cafef00d") ])
+      |> Test.equal("cafef00d") ])
 
 
 // --- values with no literal syntax fail (Error), so the caller can fall back ---
 test valuesWithoutLiteralSyntax =
-  Stdlib.Test.all(
-    [ promote(LanguageTools.RuntimeTypes.Dval.DUuid(Stdlib.Uuid.generate()))
-      |> Stdlib.Test.equal(
+  Test.all(
+    [ promote(LanguageTools.RuntimeTypes.Dval.DUuid(Uuid.generate()))
+      |> Test.equal(
         Error(
           "Uuid has no literal expression (parse one with Stdlib.Uuid.parse)")) ])

@@ -79,8 +79,8 @@ let init(): Model = Model { count = 0 }
 
 let update(m: Model, e: Darklang.Cli.LiveView.Host.Event<Msg>): Model = ...
 
-let render(m: Model): Stdlib.Cli.UI.Node.Node<Msg> =
-  Stdlib.Cli.UI.Node.column([ Stdlib.Cli.UI.Node.bold("counter"), ... ])
+let render(m: Model): Cli.UI.Node.Node<Msg> =
+  Cli.UI.Node.column([ Cli.UI.Node.bold("counter"), ... ])
 ```
 
 - `init` makes the first model.

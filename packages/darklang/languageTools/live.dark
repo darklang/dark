@@ -105,16 +105,16 @@ let frontier(): (String * List<String>) =
 /// <param w>: the newest instant among them, and every id seen at it. Taken from what the poll read
 /// rather than read again, so an op that lands in between is still ahead of the watch.
 let advance(w: Watch, fresh: List<(String * String)>): (String * List<String>) =
-  match Stdlib.List.last(fresh) with
+  match List.last(fresh) with
   | None -> (w.since, w.reported)
   | Some((_, newest)) ->
     let atNewest =
       fresh
-      |> Stdlib.List.filter(fun((_, at)) -> at == newest)
-      |> Stdlib.List.map(fun((id, _)) -> id)
+      |> List.filter(fun((_, at)) -> at == newest)
+      |> List.map(fun((id, _)) -> id)
 
     if newest == w.since then
-      (newest, Stdlib.List.concat(w.reported, atNewest))
+      (newest, List.concat(w.reported, atNewest))
     else
       (newest, atNewest)
 
@@ -174,7 +174,7 @@ let unknownChange(): Change =
 /// two things for a host to reload. Keyed on location alone the second one vanishes, and a touched
 /// name that vanishes is a host left running stale code with nothing on screen to say so.
 let dedupeTouched(touched: List<Touched>): List<Touched> =
-  touched |> Stdlib.List.uniqueBy(fun t -> (t.location, t.kind))
+  touched |> List.uniqueBy(fun t -> (t.location, t.kind))
 
 
 /// The name caches are dropped by <fn version> as soon as it sees the store move, so the caller's next
@@ -190,13 +190,13 @@ let poll(w: Watch): (Watch * Option<Change>) =
     // a handful even after a reload.
     let fresh =
       SCM.PackageOps.landedSince(w.branchId, w.since)
-      |> Stdlib.List.filter(fun((id, _)) -> Stdlib.Bool.not(Stdlib.List.contains(w.reported, id)))
+      |> List.filter(fun((id, _)) -> Bool.not(List.contains(w.reported, id)))
 
-    let newIds = fresh |> Stdlib.List.map(fun((id, _)) -> id)
+    let newIds = fresh |> List.map(fun((id, _)) -> id)
 
     // Ids first, then the blobs for the new ones only.
-    let landed = SCM.PackageOps.summariesByIds(Stdlib.List.take(newIds, describeAtMost))
-    if Stdlib.List.isEmpty(landed) then
+    let landed = SCM.PackageOps.summariesByIds(List.take(newIds, describeAtMost))
+    if List.isEmpty(landed) then
       let shownNow = LocalStore.configGet(showKey)
       let next = { w with version = now, shown = shownNow }
 
@@ -208,16 +208,16 @@ let poll(w: Watch): (Watch * Option<Change>) =
         (next, None)
     else
       let change =
-        if Stdlib.List.length(newIds) >= describeAtMost then
+        if List.length(newIds) >= describeAtMost then
           unknownChange()
         else
           let touched =
             landed
-            |> Stdlib.List.map(fun s ->
+            |> List.map(fun s ->
               match s.op with
               | Some(op) -> touchedBy(op)
               | None -> [])
-            |> Stdlib.List.flatten
+            |> List.flatten
             |> dedupeTouched
 
           Change { ops = landed, touched = touched, unknown = false }
@@ -252,7 +252,7 @@ let dependents(touched: List<Touched>): List<ProgramTypes.ItemLocation> =
     frontier: List<Touched>,
     seen: List<ProgramTypes.ItemLocation>)
     : (List<Touched> * List<ProgramTypes.ItemLocation>) =
-    let targets = frontier |> Stdlib.List.map(fun t -> (t.location, t.kind))
+    let targets = frontier |> List.map(fun t -> (t.location, t.kind))
 
     // By name only: following renamed-away names costs a lookup per target,
     // which a walk of up to `walkAtMost` pays thousands of times, and buys a walk nothing. It
@@ -260,31 +260,31 @@ let dependents(touched: List<Touched>): List<ProgramTypes.ItemLocation> =
     // written before a rename recorded.
     let found =
       SCM.Deps.dependentsFor(SCM.PackageOps.currentBranch(), targets)
-      |> Stdlib.List.filterMap(fun d ->
+      |> List.filterMap(fun d ->
         match d with
         | _hash, location, kind ->
-          if Stdlib.List.contains(seen, location) then
+          if List.contains(seen, location) then
             None
           else
             Some(Touched { location = location, kind = kind }))
-      |> Stdlib.List.uniqueBy(fun t -> t.location)
+      |> List.uniqueBy(fun t -> t.location)
 
-    (found, Stdlib.List.concat(seen, found |> Stdlib.List.map(fun t -> t.location)))
+    (found, List.concat(seen, found |> List.map(fun t -> t.location)))
 
   let walk(
     frontier: List<Touched>,
     seen: List<ProgramTypes.ItemLocation>,
     depth: Int64)
     : List<ProgramTypes.ItemLocation> =
-    if Stdlib.List.isEmpty(frontier) then
+    if List.isEmpty(frontier) then
       seen
-    else if depth > 64 || Stdlib.List.length(seen) > walkAtMost then
+    else if depth > 64 || List.length(seen) > walkAtMost then
       seen
     else
       let (next, seen) = step(frontier, seen)
       walk(next, seen, depth + 1)
 
-  walk(touched, touched |> Stdlib.List.map(fun t -> t.location), 0)
+  walk(touched, touched |> List.map(fun t -> t.location), 0)
 
 
 /// Does <param change> reach <param entry>: is `entry` one of the names it touched, or something that
@@ -292,11 +292,11 @@ let dependents(touched: List<Touched>): List<ProgramTypes.ItemLocation> =
 let affects(change: Change, entry: ProgramTypes.ItemLocation): Bool =
   if change.unknown then
     true
-  else if change.touched |> Stdlib.List.any(fun t -> t.location == entry) then
+  else if change.touched |> List.any(fun t -> t.location == entry) then
     true
   else
     let reached = dependents(change.touched)
-    Stdlib.List.contains(reached, entry) || Stdlib.List.length(reached) > walkAtMost
+    List.contains(reached, entry) || List.length(reached) > walkAtMost
 
 
 // --- the last version that passed its checks ---
@@ -318,8 +318,8 @@ let start(entry: ProgramTypes.ItemLocation): LastGood =
 
 
 let entryName(entry: ProgramTypes.ItemLocation): String =
-  let path = Stdlib.List.prepend(Stdlib.List.append(entry.modules, entry.name), entry.owner)
-  Stdlib.String.join(path, ".")
+  let path = List.prepend(List.append(entry.modules, entry.name), entry.owner)
+  String.join(path, ".")
 
 
 /// Never chase callees further than this. A version that calls more than this many things is
@@ -334,12 +334,10 @@ val calleesAtMost = 200
 let calleeDeclarations(hash: ProgramTypes.Hash): List<ProgramTypes.PackageOp> =
   let declarationOf(h: ProgramTypes.Hash, kind: String): Option<ProgramTypes.PackageOp> =
     match kind with
-    | "fn" ->
-      PackageManager.Function.get(h) |> Stdlib.Option.map(fun f -> ProgramTypes.PackageOp.AddFn(f))
+    | "fn" -> PackageManager.Function.get(h) |> Option.map(fun f -> ProgramTypes.PackageOp.AddFn(f))
     | "value" ->
-      PackageManager.Value.get(h) |> Stdlib.Option.map(fun v -> ProgramTypes.PackageOp.AddValue(v))
-    | "type" ->
-      PackageManager.Type.get(h) |> Stdlib.Option.map(fun t -> ProgramTypes.PackageOp.AddType(t))
+      PackageManager.Value.get(h) |> Option.map(fun v -> ProgramTypes.PackageOp.AddValue(v))
+    | "type" -> PackageManager.Type.get(h) |> Option.map(fun t -> ProgramTypes.PackageOp.AddType(t))
     | _ -> None
 
   let walk(
@@ -351,17 +349,17 @@ let calleeDeclarations(hash: ProgramTypes.Hash): List<ProgramTypes.PackageOp> =
     | [] -> found
     | [(h, kind), ...rest] ->
       let hs = ProgramTypes.hashToString(h)
-      if Stdlib.List.contains(seen, hs) || Stdlib.List.length(found) >= calleesAtMost then
+      if List.contains(seen, hs) || List.length(found) >= calleesAtMost then
         walk(rest, seen, found)
       else
         let found =
           match declarationOf(h, kind) with
-          | Some(op) -> Stdlib.List.prepend(found, op)
+          | Some(op) -> List.prepend(found, op)
           | None -> found
 
         // Only a fn's own edges lead further: a value's or a type's are in its declaration.
         let next = if kind == "fn" then SCM.Deps.dependenciesOf(h) else []
-        walk(Stdlib.List.concat(rest, next), Stdlib.List.prepend(seen, hs), found)
+        walk(List.concat(rest, next), List.prepend(seen, hs), found)
 
   walk(SCM.Deps.dependenciesOf(hash), [], [])
 
@@ -382,7 +380,7 @@ let refresh(branchId: Uuid, lg: LastGood): LastGood =
   | None -> { lg with problem = Some($"no function named {entryName(lg.entry)}") }
   | Some(newest) ->
     let moved = lg.hash != Some(newest)
-    if Stdlib.Bool.not(moved) then
+    if Bool.not(moved) then
       { lg with report = None, problem = None }
     else
       match PackageManager.Function.get(newest) with
@@ -390,9 +388,7 @@ let refresh(branchId: Uuid, lg: LastGood): LastGood =
         { lg with
             problem = Some($"{entryName(lg.entry)} points at a version the store does not have") }
       | Some(fn) ->
-        let candidates =
-          Stdlib.List.prepend(calleeDeclarations(newest), ProgramTypes.PackageOp.AddFn(fn))
-
+        let candidates = List.prepend(calleeDeclarations(newest), ProgramTypes.PackageOp.AddFn(fn))
         let report = AtRestTypeChecker.checkPackageOps(candidates)
         match report.verdict with
         | Failed -> { lg with report = Some(report), problem = None }
@@ -422,13 +418,12 @@ let applicable(lg: LastGood): Result<'f, String> =
 let applicableByName(branchId: Uuid, name: String): Result<'a -> 'b, String> =
   let isIdentifier(segment: String): Bool =
     segment != ""
-    && (Stdlib.String.toList(segment)
-        |> Stdlib.List.all(fun c -> Stdlib.Char.isAlphanumeric(c) || c == '_'))
+    && (String.toList(segment) |> List.all(fun c -> Char.isAlphanumeric(c) || c == '_'))
 
   match locationOfName(name) with
   | None -> Error($"Not a package function name: {name}")
   | Some(location) ->
-    if Stdlib.List.all(Stdlib.String.split(name, "."), isIdentifier) then
+    if List.all(String.split(name, "."), isIdentifier) then
       match PackageManager.Function.find(branchId, location) with
       | Some(hash) -> applicableAt(hash, name)
       | None -> Error($"No function named {name}")
@@ -439,10 +434,10 @@ let applicableByName(branchId: Uuid, name: String): Result<'a -> 'b, String> =
 /// A dotted name as a location: `Owner.Module.fn` -> `{ owner, modules, name }`. `None` for a name
 /// with fewer than two segments, which cannot be a package fn.
 let locationOfName(name: String): Option<ProgramTypes.ItemLocation> =
-  let parts = Stdlib.String.split(name, ".")
-  match Stdlib.List.reverse(parts) with
+  let parts = String.split(name, ".")
+  match List.reverse(parts) with
   | [fnName, ...revRest] ->
-    match Stdlib.List.reverse(revRest) with
+    match List.reverse(revRest) with
     | [owner, ...modules] ->
       Some(ProgramTypes.ItemLocation { owner = owner, modules = modules, name = fnName })
     | [] -> None
@@ -489,14 +484,14 @@ let issueText(issue: AtRestTypeChecker.Issue): String =
 
 /// The report's first issue as text, and how many more there are.
 let reportText(report: AtRestTypeChecker.Report): String =
-  let issues = Stdlib.List.concat(report.warnings, report.diagnostics)
-  let count = Stdlib.List.length(issues)
+  let issues = List.concat(report.warnings, report.diagnostics)
+  let count = List.length(issues)
   let first =
     match issues with
     | [issue, ...] -> issueText(issue)
     | [] -> "it failed the type check"
 
-  let more = if count > 1 then $" (and {Stdlib.display(count - 1)} more)" else ""
+  let more = if count > 1 then $" (and {display(count - 1)} more)" else ""
   first + more
 
 
@@ -521,7 +516,7 @@ let transition(before: LastGood, after: LastGood): Option<String> =
   match now with
   | Some(why) -> if now != was then Some(why) else None
   | None ->
-    if after.hash != before.hash || Stdlib.Option.isSome(was) then
+    if after.hash != before.hash || Option.isSome(was) then
       Some($"now on the new version of {entryName(after.entry)}")
     else
       None
@@ -545,7 +540,7 @@ module Router =
   /// One request's worth of following: did the store move, does it reach the router, and if so
   /// which hash is the router now. A newly broken version is said once, on stdout, which is where a
   /// host's log is; the wire keeps getting the last good one.
-  let step(s: State): (State * Result<Stdlib.Http.Request -> Stdlib.Http.Response, String>) =
+  let step(s: State): (State * Result<Http.Request -> Http.Response, String>) =
     let (watch, change) = poll(s.watch)
     match change with
     | None -> ({ s with watch = watch }, applicable(s.lastGood))
@@ -553,7 +548,7 @@ module Router =
       if affects(change, s.lastGood.entry) then
         let lg = refresh(watch.branchId, s.lastGood)
         match transition(s.lastGood, lg) with
-        | Some(line) -> Stdlib.printErrorLine($"[live] {line}")
+        | Some(line) -> printErrorLine($"[live] {line}")
         | None -> ()
 
         (State { watch = watch, lastGood = lg }, applicable(lg))
@@ -565,7 +560,7 @@ module Router =
 
 /// The touched names, dotted. What a log line or a toast shows.
 let touchedNames(change: Change): List<String> =
-  change.touched |> Stdlib.List.map(fun t -> entryName(t.location))
+  change.touched |> List.map(fun t -> entryName(t.location))
 
 
 /// A change that touched exactly one fn, for asking `affects` about a hypothetical edit.
@@ -630,9 +625,9 @@ let versionsNewestFirst(branchId: Uuid, loc: ProgramTypes.ItemLocation): List<Pr
     | Some(h) -> [ ProgramTypes.hashToString(h) ]
     | None -> []
 
-  Stdlib.List.concat(current, Stdlib.List.reverse(SCM.Propagation.authoringOrder(loc)))
-  |> Stdlib.List.unique
-  |> Stdlib.List.map(fun h -> ProgramTypes.Hash.Hash(h))
+  List.concat(current, List.reverse(SCM.Propagation.authoringOrder(loc)))
+  |> List.unique
+  |> List.map(fun h -> ProgramTypes.Hash.Hash(h))
 
 
 /// Whether <param hash> passes its at-rest checks with everything it calls. `None` when it does;
@@ -643,7 +638,7 @@ let atRestFailure(hash: ProgramTypes.Hash): Option<AtRestTypeChecker.Report> =
   | Some(fn) ->
     let report =
       AtRestTypeChecker.checkPackageOps(
-        Stdlib.List.prepend(calleeDeclarations(hash), ProgramTypes.PackageOp.AddFn(fn)))
+        List.prepend(calleeDeclarations(hash), ProgramTypes.PackageOp.AddFn(fn)))
 
     match report.verdict with
     | Failed -> Some(report)
@@ -662,14 +657,14 @@ let observe(branchId: Uuid, view: ProgramTypes.ItemLocation): Observation =
   let _ = version()
   let inView(name: String): ProgramTypes.ItemLocation =
     ProgramTypes.ItemLocation
-      { owner = view.owner, modules = Stdlib.List.append(view.modules, view.name), name = name }
+      { owner = view.owner, modules = List.append(view.modules, view.name), name = name }
 
   // The newest version's at-rest report, if it failed, and the versions that pass, newest first.
   let survey(
     loc: ProgramTypes.ItemLocation)
     : (Option<AtRestTypeChecker.Report> * List<ProgramTypes.Hash>) =
     let versions = versionsNewestFirst(branchId, loc)
-    let checked = versions |> Stdlib.List.map(fun h -> (h, atRestFailure(h)))
+    let checked = versions |> List.map(fun h -> (h, atRestFailure(h)))
     let newestReport =
       match checked with
       | [(_, Some(report)), ...] -> Some(report)
@@ -677,7 +672,7 @@ let observe(branchId: Uuid, view: ProgramTypes.ItemLocation): Observation =
 
     let passing =
       checked
-      |> Stdlib.List.filterMap(fun pair ->
+      |> List.filterMap(fun pair ->
         let (h, failure) = pair
         match failure with
         | None -> Some(h)
@@ -702,7 +697,7 @@ let observe(branchId: Uuid, view: ProgramTypes.ItemLocation): Observation =
     who: String)
     : (Option<'a> * Option<String>) =
     versions
-    |> Stdlib.List.fold((None, None), fun(acc, h) ->
+    |> List.fold((None, None), fun(acc, h) ->
       let (found, firstRte) = acc
       match found with
       | Some(_) -> acc
@@ -732,7 +727,7 @@ let observe(branchId: Uuid, view: ProgramTypes.ItemLocation): Observation =
     let (picture, renderRte) =
       firstThatRuns(
         renderVersions,
-        (fun h -> Stdlib.Result.map(callAt(h, m), fun tree -> Stdlib.Cli.UI.Text.render(tree))),
+        (fun h -> Result.map(callAt(h, m), fun tree -> Cli.UI.Text.render(tree))),
         entryName(inView("render")))
 
     let rte =
@@ -743,7 +738,7 @@ let observe(branchId: Uuid, view: ProgramTypes.ItemLocation): Observation =
         | None, [] -> Some($"{entryName(inView("render"))} has no version that type-checks")
         | _ -> None
 
-    Observation { report = report, render = Stdlib.Option.withDefault(picture, ""), rte = rte }
+    Observation { report = report, render = Option.withDefault(picture, ""), rte = rte }
 
 
 // --- live values: the last recorded call, run again ---
@@ -780,12 +775,12 @@ module Values =
     branchId: Uuid,
     entry: ProgramTypes.ItemLocation)
     : Option<Values> =
-    newestRun(branchId, entry) |> Stdlib.Option.map(fun run -> replayRun(accountID, branchId, run))
+    newestRun(branchId, entry) |> Option.map(fun run -> replayRun(accountID, branchId, run))
 
 
   /// The newest recorded run that went through <param entry>: the one `replay` shows.
   let newestRun(branchId: Uuid, entry: ProgramTypes.ItemLocation): Option<Tracing.Trace> =
-    Stdlib.List.head(Tracing.Store.wentThroughNamed(branchId, entryName(entry), 1))
+    List.head(Tracing.Store.wentThroughNamed(branchId, entryName(entry), 1))
 
 
   /// <param run> replayed, refusing one that ran longer than 75 ms or went through more than
@@ -810,12 +805,12 @@ module Values =
     branchId: Uuid,
     run: Tracing.Trace)
     : Values =
-    let fns = Stdlib.List.length(Tracing.Store.fnsOf(run.id))
+    let fns = List.length(Tracing.Store.fnsOf(run.id))
     if run.durationMs > maxDurationMs || fns > maxFns then
       let why =
-        $"too large to show live values: its last run took {Stdlib.display(run.durationMs)} ms through {Stdlib.display(fns)} fns, and a replay takes many times that (dark traces inspect {Stdlib.String.first(run.id, 8)})"
+        $"too large to show live values: its last run took {display(run.durationMs)} ms through {display(fns)} fns, and a replay takes many times that (dark traces inspect {String.first(run.id, 8)})"
 
-      Values { byExpr = Stdlib.Dict.empty, problem = None, skipped = Some(why) }
+      Values { byExpr = Dict.empty, problem = None, skipped = Some(why) }
     else
       let (collected, stop) = Tracing.Store.viewTrace(accountID, branchId, run.id)
 
@@ -824,7 +819,7 @@ module Values =
       // cause goes FIRST when there is one, because a drift error reads as the reader's bug.
       let problem =
         stop
-        |> Stdlib.Option.map(fun stop ->
+        |> Option.map(fun stop ->
           let (message, why) = Tracing.Format.replayStop(branchId, stop)
           match why with
           | Some(why) -> $"{why}: {message}"
@@ -832,9 +827,9 @@ module Values =
 
       let byExpr =
         collected
-        |> Stdlib.List.map(fun pair ->
+        |> List.map(fun pair ->
           let (id, v) = pair
-          (Stdlib.display(id), v))
-        |> Stdlib.Dict.fromEntries
+          (display(id), v))
+        |> Dict.fromEntries
 
       Values { byExpr = byExpr, problem = problem, skipped = None }

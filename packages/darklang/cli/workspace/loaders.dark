@@ -14,13 +14,13 @@ let valueDesc(
   : String =
   let printed = PrettyPrinter.ProgramTypes.expr(ctx, body)
   let firstLine =
-    Stdlib.String.split(printed, "\n")
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault(printed)
+    String.split(printed, "\n")
+    |> List.head
+    |> Option.withDefault(printed)
 
   let clipped =
-    if Stdlib.String.length(firstLine) > width then
-      Stdlib.String.first(firstLine, width - 1) + "…"
+    if String.length(firstLine) > width then
+      String.first(firstLine, width - 1) + "…"
     else
       firstLine
 
@@ -50,7 +50,7 @@ let moduleRows(
   let results =
     Packages.Query.withoutInternal(Packages.Query.allDirectDescendants(branchId, modulePath))
 
-  let subs = Packages.Query.getDirectSubmodules(results, Stdlib.List.length(modulePath))
+  let subs = Packages.Query.getDirectSubmodules(results, List.length(modulePath))
   // Anchored at the module being listed, so a signature spells its neighbours
   // by their short names.
   let ctx = PrettyPrinter.ProgramTypes.Context.forModule(branchId, modulePath)
@@ -61,14 +61,12 @@ let moduleRows(
     if descriptions == Descriptions.Show then
       let names =
         results.fns
-        |> Stdlib.List.map(fun f ->
+        |> List.map(fun f ->
           PrettyPrinter.ProgramTypes.References.inTypeRefs(
-            Stdlib.List.append(
-              f.entity.parameters |> Stdlib.List.map(fun p -> p.typ),
-              f.entity.returnType)))
-        |> Stdlib.List.flatten
-        |> Stdlib.List.map(fun r -> r.location.name)
-        |> Stdlib.List.unique
+            List.append(f.entity.parameters |> List.map(fun p -> p.typ), f.entity.returnType)))
+        |> List.flatten
+        |> List.map(fun r -> r.location.name)
+        |> List.unique
 
       { ctx with knownBindings = Some(PrettyPrinter.ProgramTypes.knownBindings(branchId, names)) }
     else
@@ -83,26 +81,26 @@ let moduleRows(
   // Every implementation leaves a submodule beside it with its own name, holding its method fns.
   // The implementation is already a row; the folder is not one a reader wants, and `Stdlib.Int64`
   // drew seventeen of each. The same rule every listing uses.
-  let implNames = results.impls |> Stdlib.List.map(fun i -> i.location.name)
+  let implNames = results.impls |> List.map(fun i -> i.location.name)
 
   let moduleItems =
     LanguageTools.PackageManager.Search.readerSubmodules(subs, implNames)
-    |> Stdlib.List.map(fun n -> BodyItem { name = n, kind = "module", isModule = true, desc = "" })
+    |> List.map(fun n -> BodyItem { name = n, kind = "module", isModule = true, desc = "" })
 
   let typeItems =
     results.types
-    |> Stdlib.List.map(fun t ->
+    |> List.map(fun t ->
       let shape(_u: Unit): String =
         match t.entity.declaration.definition with
-        | Record(fields) -> "record · " + Text.plural(Stdlib.List.length(fields), "field")
-        | Enum(cases) -> "enum · " + Text.plural(Stdlib.List.length(cases), "case")
+        | Record(fields) -> "record · " + Text.plural(List.length(fields), "field")
+        | Enum(cases) -> "enum · " + Text.plural(List.length(cases), "case")
         | Alias(tr) -> typeRef(tr)
 
       BodyItem { name = t.location.name, kind = "type", isModule = false, desc = descOf(shape) })
 
   let valItems =
     results.values
-    |> Stdlib.List.map(fun v ->
+    |> List.map(fun v ->
       BodyItem
         { name = v.location.name
           kind = "val"
@@ -111,14 +109,14 @@ let moduleRows(
 
   let fnItems =
     results.fns
-    |> Stdlib.List.map(fun f ->
+    |> List.map(fun f ->
       let signature(_u: Unit): String =
-        let params = f.entity.parameters |> Stdlib.List.map(fun p -> typeRef(p.typ))
+        let params = f.entity.parameters |> List.map(fun p -> typeRef(p.typ))
         // the fn's type, as a type is written: `A -> R`, `(A, B) -> R`
         let args =
           match params with
           | [only] -> only
-          | params -> "(" + Stdlib.String.join(params, ", ") + ")"
+          | params -> "(" + String.join(params, ", ") + ")"
 
         let sig_ = args + " -> " + typeRef(f.entity.returnType)
         let effects =
@@ -131,15 +129,15 @@ let moduleRows(
 
   let traitItems =
     results.traits
-    |> Stdlib.List.map(fun t ->
+    |> List.map(fun t ->
       let shape(_u: Unit): String =
-        "trait · " + Text.plural(Stdlib.List.length(t.entity.methods), "method")
+        "trait · " + Text.plural(List.length(t.entity.methods), "method")
 
       BodyItem { name = t.location.name, kind = "trait", isModule = false, desc = descOf(shape) })
 
   let implItems =
     results.impls
-    |> Stdlib.List.map(fun i ->
+    |> List.map(fun i ->
       let shape(_u: Unit): String = "impl for " + typeRef(i.entity.self)
       BodyItem { name = i.location.name, kind = "impl", isModule = false, desc = descOf(shape) })
 
@@ -147,13 +145,13 @@ let moduleRows(
   // cache `dark test run` writes. Nothing runs here.
   let testOutcomes =
     if descriptions == Descriptions.Show then
-      Packages.Test.lastOutcomes(branchId, results.tests |> Stdlib.List.map(fun t -> t.entity.hash))
+      Packages.Test.lastOutcomes(branchId, results.tests |> List.map(fun t -> t.entity.hash))
     else
-      results.tests |> Stdlib.List.map(fun _ -> None)
+      results.tests |> List.map(fun _ -> None)
 
   let testItems =
-    Stdlib.List.zipShortest(results.tests, testOutcomes)
-    |> Stdlib.List.map(fun((t, outcome)) ->
+    List.zipShortest(results.tests, testOutcomes)
+    |> List.map(fun((t, outcome)) ->
       let status(_u: Unit): String =
         match outcome with
         | Some(Passed) -> "passed"
@@ -163,8 +161,7 @@ let moduleRows(
 
       BodyItem { name = t.location.name, kind = "test", isModule = false, desc = descOf(status) })
 
-  Stdlib.List.flatten(
-    [ moduleItems, typeItems, traitItems, valItems, fnItems, implItems, testItems ])
+  List.flatten([ moduleItems, typeItems, traitItems, valItems, fnItems, implItems, testItems ])
 
 
 /// The glyph a Changes row leads with, by what the row is: a fn, a type, a
@@ -175,33 +172,33 @@ let changeIcon(kind: String): String =
   else if kind == "removed" then
     "✕"
   else
-    Stdlib.String.trim(Glyphs.forKind(kind))
+    String.trim(Glyphs.forKind(kind))
 
 
 /// `+3 -1` for a diff, dim; "" for a diff with no changed lines.
-let diffStat(lines: List<Stdlib.Diff.DiffLine>): String =
+let diffStat(lines: List<Diff.DiffLine>): String =
   let added =
     lines
-    |> Stdlib.List.filter(fun l ->
+    |> List.filter(fun l ->
       match l with
       | Added(_) -> true
       | _ -> false)
-    |> Stdlib.List.length
+    |> List.length
 
   let removed =
     lines
-    |> Stdlib.List.filter(fun l ->
+    |> List.filter(fun l ->
       match l with
       | Removed(_) -> true
       | _ -> false)
-    |> Stdlib.List.length
+    |> List.length
 
   if added == 0 && removed == 0 then
     ""
   else
-    Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.green, "+" + Stdlib.display(added))
+    Cli.UI.Colors.colorize(Cli.UI.Colors.green, "+" + display(added))
     + " "
-    + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.red, "-" + Stdlib.display(removed))
+    + Cli.UI.Colors.colorize(Cli.UI.Colors.red, "-" + display(removed))
 
 
 /// Feeds the Changes view and Matter's Changed lens -- one list, two angles. The
@@ -217,38 +214,36 @@ let diffStat(lines: List<Stdlib.Diff.DiffLine>): String =
 /// The row's `name` stays the bare full path: the detail and the reader look the item up by
 /// it. The icon is drawn by the list from `kind`, and the change is in `desc`, pre-coloured.
 let loadChangedItems(branchId: Uuid): List<BodyItem> =
-  let paint(color: String, s: String): String = Stdlib.Cli.UI.Colors.colorize(color, s)
-  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let paint(color: String, s: String): String = Cli.UI.Colors.colorize(color, s)
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let conflicts = SCM.Conflicts.pending()
-  let conflictNames =
-    conflicts |> Stdlib.List.map(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name))
+  let conflictNames = conflicts |> List.map(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name))
 
   let conflictRows =
     conflicts
-    |> Stdlib.List.map(fun c ->
+    |> List.map(fun c ->
       BodyItem
         { name = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
           kind = "conflict"
           isModule = false
           desc =
-            paint(Stdlib.Cli.UI.Colors.pink, "conflict")
+            paint(Cli.UI.Colors.pink, "conflict")
             + dim(" · " + c.itemType + " · needs a decision") })
 
   // The branch ASKED about, not the process overlay: a caller that just switched hands the new id
   // before the overlay follows, and an ignored parameter here answered for the old branch.
   let changed =
     SCM.PackageOps.draftBindingsFor(branchId)
-    |> Stdlib.List.filter(fun b ->
-      Stdlib.Bool.not(
-        Stdlib.List.contains(conflictNames, SCM.Conflicts.fqn(b.owner, b.modules, b.name))))
+    |> List.filter(fun b ->
+      Bool.not(List.contains(conflictNames, SCM.Conflicts.fqn(b.owner, b.modules, b.name))))
     |> (fun bindings -> Commit.previousHashesOfAll(branchId, bindings))
-    |> Stdlib.List.map(fun((b, previous)) ->
+    |> List.map(fun((b, previous)) ->
       let fqn = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
       let change =
-        if Stdlib.List.isEmpty(previous) then
-          paint(Stdlib.Cli.UI.Colors.green, "added")
+        if List.isEmpty(previous) then
+          paint(Cli.UI.Colors.green, "added")
         else
-          paint(Stdlib.Cli.UI.Colors.yellow, "edited")
+          paint(Cli.UI.Colors.yellow, "edited")
 
       let stat = diffStat(bindingDiff(branchId, b, previous))
       let newEffects =
@@ -256,8 +251,7 @@ let loadChangedItems(branchId: Uuid): List<BodyItem> =
         | [prev, ...] when b.itemType == "fn" ->
           match Effects.added(LanguageTools.ProgramTypes.hashToString(prev), b.hash) with
           | [] -> ""
-          | names ->
-            "  " + Stdlib.Cli.UI.Colors.warning("now also " + Stdlib.String.join(names, ", "))
+          | names -> "  " + Cli.UI.Colors.warning("now also " + String.join(names, ", "))
         | _ -> ""
 
       BodyItem
@@ -268,14 +262,14 @@ let loadChangedItems(branchId: Uuid): List<BodyItem> =
 
   let removed =
     (SCM.PackageOps.onBranch(branchId, fun () -> SCM.Draft.read())).removed
-    |> Stdlib.List.map(fun fqn ->
+    |> List.map(fun fqn ->
       BodyItem
         { name = fqn
           kind = "removed"
           isModule = false
-          desc = paint(Stdlib.Cli.UI.Colors.red, "removed") })
+          desc = paint(Cli.UI.Colors.red, "removed") })
 
-  Stdlib.List.flatten([ conflictRows, changed, removed ])
+  List.flatten([ conflictRows, changed, removed ])
 
 
 let commitSummary(branchId: Uuid, hashStr: String, message: String): String =
@@ -285,17 +279,16 @@ let commitSummary(branchId: Uuid, hashStr: String, message: String): String =
   let shown = SCM.PackageOps.opsInCommitLimited(hashStr, 20)
   let opLines =
     shown
-    |> Stdlib.List.map(fun op ->
-      "  " + PrettyPrinter.ProgramTypes.PackageOp.packageOp(branchId, op))
-    |> Stdlib.String.join("\n")
+    |> List.map(fun op -> "  " + PrettyPrinter.ProgramTypes.PackageOp.packageOp(branchId, op))
+    |> String.join("\n")
 
   let more =
     if opCount > 20 then
-      "\n\n  … and " + Stdlib.display(opCount - 20) + " more ops"
+      "\n\n  … and " + display(opCount - 20) + " more ops"
     else
       ""
 
-  message + "  (" + Stdlib.display(opCount) + " ops)\n\n" + opLines + more
+  message + "  (" + display(opCount) + " ops)\n\n" + opLines + more
 
 
 /// The diff of one draft binding against `previous`, its hashes before the draft (see
@@ -304,22 +297,22 @@ let bindingDiff(
   branchId: Uuid,
   b: SCM.Conflicts.Binding,
   previous: List<LanguageTools.ProgramTypes.Hash>)
-  : List<Stdlib.Diff.DiffLine> =
+  : List<Diff.DiffLine> =
   SourceDiff.ofItem(
     branchId,
     b.itemType,
     SCM.Deps.locationOf(b.owner, b.modules, b.name),
-    Stdlib.List.head(previous) |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString),
+    List.head(previous) |> Option.map(LanguageTools.ProgramTypes.hashToString),
     b.hash)
 
 
-let sourceDiffFor(branchId: Uuid, fqn: String): List<Stdlib.Diff.DiffLine> =
+let sourceDiffFor(branchId: Uuid, fqn: String): List<Diff.DiffLine> =
   let binding =
     SCM.PackageOps.draftBindingsFor(branchId)
-    |> Stdlib.List.findFirst(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name) == fqn)
+    |> List.findFirst(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name) == fqn)
 
   match binding with
-  | None -> [ Stdlib.Diff.DiffLine.Same("(nothing in the draft touches this name)") ]
+  | None -> [ Diff.DiffLine.Same("(nothing in the draft touches this name)") ]
   | Some(b) -> bindingDiff(branchId, b, Commit.previousHashesOf(branchId, b))
 
 
@@ -338,34 +331,34 @@ let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
     Packages.Query.withoutInternal(LanguageTools.PackageManager.Search.search(branchId, query))
 
   let hit(tag: String, location: LanguageTools.ProgramTypes.ItemLocation): SearchHit =
-    let modules = Stdlib.List.prepend(location.modules, location.owner)
-    let full = Stdlib.String.join(Stdlib.List.append(modules, location.name), ".")
+    let modules = List.prepend(location.modules, location.owner)
+    let full = String.join(List.append(modules, location.name), ".")
     SearchHit
       { modules = modules, name = location.name, kind = tag, display = "  " + tag + "  " + full }
 
   // Rank by how well the LEAF NAME matches, because the search also matches descriptions and those hits
   // otherwise interleave alphabetically with the real ones: searching `toUppercase` put
   // `Stdlib.String.toUppercase` sixth, behind `Stdlib.Base16.decode`, which matched on its description.
-  let needle = Stdlib.String.toLowercase(Stdlib.String.trim(queryText))
+  let needle = String.toLowercase(String.trim(queryText))
   let rank(h: SearchHit): Int64 =
-    let name = Stdlib.String.toLowercase(h.name)
+    let name = String.toLowercase(h.name)
     if name == needle then
       0
-    else if Stdlib.String.startsWith(name, needle) then
+    else if String.startsWith(name, needle) then
       1
-    else if Stdlib.String.contains(name, needle) then
+    else if String.contains(name, needle) then
       2
     else
       3
 
-  Stdlib.List.flatten(
-    [ r.types |> Stdlib.List.map(fun i -> hit("type ", i.location))
-      r.values |> Stdlib.List.map(fun i -> hit("val  ", i.location))
-      r.fns |> Stdlib.List.map(fun i -> hit("fn   ", i.location))
-      r.traits |> Stdlib.List.map(fun i -> hit("trait", i.location))
-      r.impls |> Stdlib.List.map(fun i -> hit("impl ", i.location))
-      r.tests |> Stdlib.List.map(fun i -> hit("test ", i.location)) ])
-  |> Stdlib.List.sortBy(rank)
+  List.flatten(
+    [ r.types |> List.map(fun i -> hit("type ", i.location))
+      r.values |> List.map(fun i -> hit("val  ", i.location))
+      r.fns |> List.map(fun i -> hit("fn   ", i.location))
+      r.traits |> List.map(fun i -> hit("trait", i.location))
+      r.impls |> List.map(fun i -> hit("impl ", i.location))
+      r.tests |> List.map(fun i -> hit("test ", i.location)) ])
+  |> List.sortBy(rank)
 
 
 /// How many references a list on the item page shows before pointing at `:deps`.
@@ -382,34 +375,29 @@ let pickedItem(
    LanguageTools.ProgramTypes.ItemKind)> =
   if kind == "fn" then
     results.fns
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun i ->
-      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Fn))
+    |> List.head
+    |> Option.map(fun i -> (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Fn))
   else if kind == "type" then
     results.types
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun i ->
-      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Type))
+    |> List.head
+    |> Option.map(fun i -> (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Type))
   else if kind == "trait" then
     results.traits
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun i ->
-      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Trait))
+    |> List.head
+    |> Option.map(fun i -> (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Trait))
   else if kind == "impl" then
     results.impls
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun i ->
+    |> List.head
+    |> Option.map(fun i ->
       (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.TraitImpl))
   else if kind == "test" then
     results.tests
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun i ->
-      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Test))
+    |> List.head
+    |> Option.map(fun i -> (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Test))
   else
     results.values
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun i ->
-      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Value))
+    |> List.head
+    |> Option.map(fun i -> (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Value))
 
 
 /// What uses the item a lookup found, tests included. The item page reads it once for both
@@ -445,20 +433,20 @@ let referencesFrom(
     // Dependencies - what this item uses.
     let deps = Packages.Query.getDependencies(hash)
     let depLines =
-      if Stdlib.List.isEmpty(deps) then
-        [ Stdlib.Cli.UI.Colors.dimText("  (none)") ]
+      if List.isEmpty(deps) then
+        [ Cli.UI.Colors.dimText("  (none)") ]
       else
         let namesDict =
           Deps.resolveNamesIn(
             page.branchId,
             page.modules,
             deps
-            |> Stdlib.List.map(fun p ->
+            |> List.map(fun p ->
               let (h, _) = p
               h))
 
         deps
-        |> Stdlib.List.map(fun p ->
+        |> List.map(fun p ->
           let (th, _rt) = p
           "  " + Deps.getName(namesDict, th))
 
@@ -469,44 +457,44 @@ let referencesFrom(
     // listing every test twice. The `dark deps` command remains comprehensive.
     let dependents =
       dependents
-      |> Stdlib.List.filter(fun((_hash, _location, dependentKind)) ->
+      |> List.filter(fun((_hash, _location, dependentKind)) ->
         dependentKind != LanguageTools.ProgramTypes.ItemKind.Test)
 
     let dependentLines =
-      if Stdlib.List.isEmpty(dependents) then
-        [ Stdlib.Cli.UI.Colors.dimText("  (none)") ]
+      if List.isEmpty(dependents) then
+        [ Cli.UI.Colors.dimText("  (none)") ]
       else
         // Spelled from where the reader is standing, like everything else on this page.
         let here = page.modules
         // Only the rows `capped` keeps: `List.map` has hundreds, and each costs a render.
-        Stdlib.List.take(dependents, referenceCap)
-        |> Stdlib.List.map(fun t ->
+        List.take(dependents, referenceCap)
+        |> List.map(fun t ->
           let (_h, sLoc, _rt) = t
           "  " + PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn(here, sLoc))
 
     // Capped: `List.map` has hundreds of dependents, and a page is for reading, not scrolling to
     // the end of. The command prints them all.
-    let fqn = Stdlib.String.join(Stdlib.List.append(page.modules, leaf), ".")
+    let fqn = String.join(List.append(page.modules, leaf), ".")
     let capped(n: Int64, lines: List<String>): List<String> =
       if n <= referenceCap then
         lines
       else
-        Stdlib.List.append(
-          Stdlib.List.take(lines, referenceCap),
-          Stdlib.Cli.UI.Colors.dimText(
-            "  + " + Stdlib.display(n - referenceCap) + " more · :deps " + fqn + " lists them all"))
+        List.append(
+          List.take(lines, referenceCap),
+          Cli.UI.Colors.dimText(
+            "  + " + display(n - referenceCap) + " more · :deps " + fqn + " lists them all"))
 
     // No item name here: `inspectPageLines` composes this under a page already headed by that
     // item's source, so including it printed the name twice on one screen.
     let heading(label: String, n: Int64): String =
-      sectionHeading(label) + Stdlib.Cli.UI.Colors.dimText(" · " + Stdlib.display(n))
+      sectionHeading(label) + Cli.UI.Colors.dimText(" · " + display(n))
 
-    Stdlib.String.join(
-      Stdlib.List.flatten(
-        [ [ heading("uses", Stdlib.List.length(deps)) ]
-          capped(Stdlib.List.length(deps), depLines)
-          [ "", heading("used by", Stdlib.List.length(dependents)) ]
-          capped(Stdlib.List.length(dependents), dependentLines) ]),
+    String.join(
+      List.flatten(
+        [ [ heading("uses", List.length(deps)) ]
+          capped(List.length(deps), depLines)
+          [ "", heading("used by", List.length(dependents)) ]
+          capped(List.length(dependents), dependentLines) ]),
       "\n")
 
 
@@ -542,11 +530,9 @@ let forceScmRefresh(state: State): State =
 
 /// In-CLI documentation topics (for the Docs view), opening on `syntax`.
 let loadDocBodyItems(): List<BodyItem> =
-  let (first, rest) =
-    Docs.Command.Topics.allTopics() |> Stdlib.List.partition(fun t -> t.name == "syntax")
-
-  Stdlib.List.concat(first, rest)
-  |> Stdlib.List.map(fun t ->
+  let (first, rest) = Docs.Command.Topics.allTopics() |> List.partition(fun t -> t.name == "syntax")
+  List.concat(first, rest)
+  |> List.map(fun t ->
     BodyItem { name = t.name, kind = "doc", isModule = false, desc = t.description })
 
 
@@ -558,29 +544,29 @@ let loadTraceBodyItems(): List<BodyItem> =
   let runs = Tracing.Store.list(30)
   // The shortest prefix that tells THESE runs apart, as the CLI table does it: the detail pane
   // resolves the name back to a run, and a prefix two runs share resolves to neither.
-  let width = TraceVerbs.idWidth(runs |> Stdlib.List.map(fun t -> t.id))
+  let width = TraceVerbs.idWidth(runs |> List.map(fun t -> t.id))
   runs
-  |> Stdlib.List.map(fun t ->
+  |> List.map(fun t ->
     BodyItem
-      { name = Stdlib.String.first(t.id, width)
+      { name = String.first(t.id, width)
         kind = "trace"
         isModule = false
         desc =
-          let statusPlain = Stdlib.Text.padEndToWidth(TraceVerbs.statusText(t.status), 10)
+          let statusPlain = Text.padEndToWidth(TraceVerbs.statusText(t.status), 10)
           // Make failures stand out among successful runs.
           let status =
             match t.status with
-            | Failed | Lost -> Stdlib.Cli.UI.Colors.error("✗ " + statusPlain)
-            | Done -> Stdlib.Cli.UI.Colors.dimText("✓ " + statusPlain)
-            | Running | Suspended -> Stdlib.Cli.UI.Colors.dimText("… " + statusPlain)
+            | Failed | Lost -> Cli.UI.Colors.error("✗ " + statusPlain)
+            | Done -> Cli.UI.Colors.dimText("✓ " + statusPlain)
+            | Running | Suspended -> Cli.UI.Colors.dimText("… " + statusPlain)
 
-          let ago = Stdlib.Text.padEndToWidth(TraceVerbs.whenText(t.created), 16)
+          let ago = Text.padEndToWidth(TraceVerbs.whenText(t.created), 16)
           // A pin is the one thing about a trace you change from this pane, so the row has to
           // show it: `*` pinned, nothing otherwise, as the CLI table prints it.
           let pin = if t.pinned then "* " else "  "
           let input = Tracing.Format.inputText(t)
           // Preserve the status color when dimming the rest of the row.
-          let rest = Stdlib.Cli.UI.Colors.dimText($"{ago}{t.entry}  {Text.oneLine(input)}")
+          let rest = Cli.UI.Colors.dimText($"{ago}{t.entry}  {Text.oneLine(input)}")
           $"{pin}{status}{rest}" })
 
 
@@ -592,8 +578,8 @@ let loadBuiltinItems(): List<BodyItem> =
       BodyItem { name = prefix, kind = "group", isModule = true, desc = Builtins.groupSummary(fns) }
 
     fns
-    |> Stdlib.List.sortBy(fun fn -> fn.name.name)
-    |> Stdlib.List.map(fun fn ->
+    |> List.sortBy(fun fn -> fn.name.name)
+    |> List.map(fun fn ->
       BodyItem
         { name = fn.name.name
           kind =
@@ -602,20 +588,19 @@ let loadBuiltinItems(): List<BodyItem> =
             | Impure -> "impure"
           isModule = false
           desc = Builtins.signature(SCM.Branch.mainBranchId, fn) })
-    |> Stdlib.List.prepend(group))
+    |> List.prepend(group))
 
 
-val impureMark = Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.orange, "•")
+val impureMark = Cli.UI.Colors.colorize(Cli.UI.Colors.orange, "•")
 
 
 let builtinDetailLines(branchId: Uuid, item: BodyItem): List<String> =
-  match Stdlib.List.findFirst(LanguageTools.allBuiltinFns(), fun fn ->
-          fn.name.name == item.name) with
-  | None -> [ Stdlib.Cli.UI.Colors.dimText("(builtin not found)") ]
+  match List.findFirst(LanguageTools.allBuiltinFns(), fun fn -> fn.name.name == item.name) with
+  | None -> [ Cli.UI.Colors.dimText("(builtin not found)") ]
   | Some(fn) ->
-    [ Stdlib.Cli.UI.Colors.boldText(fn.name.name + Builtins.signature(branchId, fn))
+    [ Cli.UI.Colors.boldText(fn.name.name + Builtins.signature(branchId, fn))
       ""
-      Stdlib.Cli.UI.Colors.dimText("builtin  ·  " + Builtins.purityTag(fn.purity))
+      Cli.UI.Colors.dimText("builtin  ·  " + Builtins.purityTag(fn.purity))
       ""
       fn.description ]
 
@@ -634,18 +619,18 @@ let loadProcessItems(): List<BodyItem> =
   // finished and failed workers pile up fast, so only what is still going is listed
   let going =
     LanguageTools.Exec.list()
-    |> Stdlib.List.filter(fun p ->
+    |> List.filter(fun p ->
       match p.status with
       | Done | Failed(_) -> false
       | _ -> true)
 
   Ps.treeRowsWithIds(SCM.PackageOps.currentBranch(), going)
-  |> Stdlib.List.map(fun((id, cells)) ->
+  |> List.map(fun((id, cells)) ->
     BodyItem
       { name = Text.shortId(id)
         kind = "process"
         isModule = false
-        desc = Stdlib.String.join(cells, "\t") })
+        desc = String.join(cells, "\t") })
 
 
 let processDetailLines(branchId: Uuid, item: BodyItem): List<String> =
@@ -655,6 +640,6 @@ let processDetailLines(branchId: Uuid, item: BodyItem): List<String> =
     match LanguageTools.Exec.inspect(p.id) with
     | None -> [ "gone" ]
     | Some(d) ->
-      Stdlib.List.concat(
+      List.concat(
         [ Ps.statusText(branchId, d.summary.status), "" ],
-        d.frames |> Stdlib.List.map(fun ep -> Ps.executionPointText(branchId, ep)))
+        d.frames |> List.map(fun ep -> Ps.executionPointText(branchId, ep)))

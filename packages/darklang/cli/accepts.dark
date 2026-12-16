@@ -116,9 +116,9 @@ let subcommands(named: List<(String * Accepts)>, otherwise: Accepts): Accepts =
 /// <param accepts>, plus flags that take a value.
 let withValues(valueFlags: List<String>, accepts: Accepts): Accepts =
   match accepts with
-  | Takes(s) -> Accepts.Takes({ s with valueFlags = Stdlib.List.concat(s.valueFlags, valueFlags) })
+  | Takes(s) -> Accepts.Takes({ s with valueFlags = List.concat(s.valueFlags, valueFlags) })
   | Subcommands(named, s) ->
-    Accepts.Subcommands(named, { s with valueFlags = Stdlib.List.concat(s.valueFlags, valueFlags) })
+    Accepts.Subcommands(named, { s with valueFlags = List.concat(s.valueFlags, valueFlags) })
 
 
 /// <param accepts> with these flags accepted everywhere in it, every subcommand included: for a
@@ -126,16 +126,16 @@ let withValues(valueFlags: List<String>, accepts: Accepts): Accepts =
 let everywhere(flags: List<String>, valueFlags: List<String>, accepts: Accepts): Accepts =
   let add(s: Shape): Shape =
     { s with
-        flags = Stdlib.List.concat(s.flags, flags)
-        valueFlags = Stdlib.List.concat(s.valueFlags, valueFlags) }
+        flags = List.concat(s.flags, flags)
+        valueFlags = List.concat(s.valueFlags, valueFlags) }
 
   match accepts with
   | Takes(s) -> Accepts.Takes(add(s))
   | Subcommands(named, s) ->
     Accepts.Subcommands(
       named
-      |> Stdlib.List.map(fun pair ->
-        (Stdlib.Tuple2.first(pair), everywhere(flags, valueFlags, Stdlib.Tuple2.second(pair)))),
+      |> List.map(fun pair ->
+        (Tuple2.first(pair), everywhere(flags, valueFlags, Tuple2.second(pair)))),
       add(s))
 
 
@@ -162,20 +162,19 @@ let nearHint(near: List<String>): String =
 let check(name: String, accepts: Accepts, args: List<String>): Option<String> =
   // A lone "-" is a word: it is how `fn` and `import` say "read standard input".
   let isFlag(s: Shape, a: String): Bool =
-    Stdlib.Bool.not(s.wordsAreNotFlags) && Stdlib.String.startsWith(a, "-") && a != "-"
+    Bool.not(s.wordsAreNotFlags) && String.startsWith(a, "-") && a != "-"
 
   let countRefusal(name: String, s: Shape, words: List<String>): Option<String> =
-    let count = Stdlib.List.length(words)
+    let count = List.length(words)
     if count < s.atLeast then
       if count == 0 && s.atLeast == 1 then
         Some($"`dark {name}` needs an argument.")
       else
-        Some(
-          $"`dark {name}` needs {Stdlib.display(s.atLeast)} arguments, and was given {Stdlib.display(count)}.")
+        Some($"`dark {name}` needs {display(s.atLeast)} arguments, and was given {display(count)}.")
     else
       match s.atMost with
       | Some(atMost) when count > atMost ->
-        let extra = Stdlib.List.drop(words, atMost) |> Stdlib.String.join(" ")
+        let extra = List.drop(words, atMost) |> String.join(" ")
         Some($"`dark {name}` does not take `{extra}`.")
       | _ -> None
 
@@ -187,26 +186,26 @@ let check(name: String, accepts: Accepts, args: List<String>): Option<String> =
     words: List<String>)
     : Result<List<String>, String> =
     match remaining with
-    | [] -> Ok(Stdlib.List.reverse(words))
-    | ["--", ...rest] -> Ok(Stdlib.List.concat(Stdlib.List.reverse(words), rest))
+    | [] -> Ok(List.reverse(words))
+    | ["--", ...rest] -> Ok(List.concat(List.reverse(words), rest))
     | [a, ...rest] ->
-      if Stdlib.Bool.not(isFlag(s, a)) then
-        walk(name, s, rest, Stdlib.List.prepend(words, a))
-      else if Stdlib.String.contains(a, "=") then
+      if Bool.not(isFlag(s, a)) then
+        walk(name, s, rest, List.prepend(words, a))
+      else if String.contains(a, "=") then
         // `--depth=1`: the name is everything before the first `=`.
         let flagName =
-          Stdlib.String.split(a, "=")
-          |> Stdlib.List.head
-          |> Stdlib.Option.withDefault(a)
+          String.split(a, "=")
+          |> List.head
+          |> Option.withDefault(a)
 
-        if Stdlib.List.contains(s.valueFlags, flagName) then
+        if List.contains(s.valueFlags, flagName) then
           walk(name, s, rest, words)
         else
           let hint = didYouMean(flagName, s.valueFlags)
           Error($"`dark {name}` does not take `{flagName}`.{hint}")
-      else if Stdlib.List.contains(s.flags, a) then
+      else if List.contains(s.flags, a) then
         walk(name, s, rest, words)
-      else if Stdlib.List.contains(s.valueFlags, a) then
+      else if List.contains(s.valueFlags, a) then
         match rest with
         | [_value, ...afterValue] -> walk(name, s, afterValue, words)
         | [] -> Error($"`{a}` needs a value.")
@@ -216,7 +215,7 @@ let check(name: String, accepts: Accepts, args: List<String>): Option<String> =
           if a == "--allow" then
             " It runs under your permissions; `dark permissions allow <rule>` adds one."
           else
-            didYouMean(a, Stdlib.List.concat(s.flags, s.valueFlags))
+            didYouMean(a, List.concat(s.flags, s.valueFlags))
 
         Error($"`dark {name}` does not take `{a}`.{hint}")
 
@@ -233,15 +232,14 @@ let check(name: String, accepts: Accepts, args: List<String>): Option<String> =
   | Takes(s) -> checkShape(name, s, args)
   | Subcommands(named, otherwise) ->
     // The subcommand is the first word that is not a flag: `traces --json list` is `list`.
-    let leadingFlags = args |> Stdlib.List.takeWhile(fun a -> a != "--" && isFlag(otherwise, a))
-    let afterFlags = Stdlib.List.drop(args, Stdlib.List.length(leadingFlags))
+    let leadingFlags = args |> List.takeWhile(fun a -> a != "--" && isFlag(otherwise, a))
+    let afterFlags = List.drop(args, List.length(leadingFlags))
     let picked =
       match afterFlags with
       | [first, ...rest] ->
         named
-        |> Stdlib.List.findFirst(fun pair -> Stdlib.Tuple2.first(pair) == first)
-        |> Stdlib.Option.map(fun pair ->
-          (first, Stdlib.Tuple2.second(pair), Stdlib.List.concat(leadingFlags, rest)))
+        |> List.findFirst(fun pair -> Tuple2.first(pair) == first)
+        |> Option.map(fun pair -> (first, Tuple2.second(pair), List.concat(leadingFlags, rest)))
       | [] -> None
 
     match picked with
@@ -252,7 +250,7 @@ let check(name: String, accepts: Accepts, args: List<String>): Option<String> =
         // A refused first word is most often a mistyped subcommand: `traces lsit`.
         let hint =
           match afterFlags with
-          | [first, ...] -> didYouMean(first, named |> Stdlib.List.map(Stdlib.Tuple2.first))
+          | [first, ...] -> didYouMean(first, named |> List.map(Tuple2.first))
           | [] -> ""
 
         Some(why + hint)

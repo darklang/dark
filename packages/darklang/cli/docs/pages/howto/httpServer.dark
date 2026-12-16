@@ -18,25 +18,25 @@ module Notes
 
 type Note = { text: String }
 
-let create(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  let body = Stdlib.Utf8.decodeWithReplacement(req.body)
-  match Stdlib.Json.parse<Note>(body) with
+let create(req: Http.Request): Http.Response =
+  let body = Utf8.decodeWithReplacement(req.body)
+  match Json.parse<Note>(body) with
   | Ok(note) ->
-    Stdlib.Http.responseWithJson(201, Stdlib.Json.serialize<Note>(note))
-  | Error(_) -> Stdlib.Http.badRequest("expected {\"text\": ...}")
+    Http.responseWithJson(201, Json.serialize<Note>(note))
+  | Error(_) -> Http.badRequest("expected {\"text\": ...}")
 
-let show(req: Stdlib.Http.Request): Stdlib.Http.Response =
+let show(req: Http.Request): Http.Response =
   let user =
-    Stdlib.Http.Request.header(req, "x-user")
-    |> Stdlib.Option.withDefault("anon")
-  match Stdlib.HttpServer.getPathParam(req, "/notes/:id", "id") with
-  | Some(id) -> Stdlib.Http.responseWithText(200, $"note {id} for {user}")
-  | None -> Stdlib.Http.notFound()
+    Http.Request.header(req, "x-user")
+    |> Option.withDefault("anon")
+  match HttpServer.getPathParam(req, "/notes/:id", "id") with
+  | Some(id) -> Http.responseWithText(200, $"note {id} for {user}")
+  | None -> Http.notFound()
 
-let router(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.HttpServer.routeRequest(
-    [ Stdlib.HttpServer.post("/notes", create)
-      Stdlib.HttpServer.get("/notes/:id", show) ],
+let router(req: Http.Request): Http.Response =
+  HttpServer.routeRequest(
+    [ HttpServer.post("/notes", create)
+      HttpServer.get("/notes/:id", show) ],
     req)
 ```
 
@@ -63,19 +63,19 @@ answers `GET /hello`:
 ```
 module MyApp
 
-let helloFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.Http.responseWithText(200, "Hello, World!")
+let helloFn(req: Http.Request): Http.Response =
+  Http.responseWithText(200, "Hello, World!")
 
 val hello =
-  Stdlib.HttpServer.Handler
+  HttpServer.Handler
     { route = "/hello"
       method = "GET"
       handler = helloFn }
 
 val handlers = [ hello ]
 
-let router(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.HttpServer.routeRequest(handlers, req)
+let router(req: Http.Request): Http.Response =
+  HttpServer.routeRequest(handlers, req)
 ```
 
 A handler pairs a route and a method with a function.
@@ -90,9 +90,9 @@ do `post`, `put`, `patch`, and `delete`:
 
 ```
 val handlers =
-  [ Stdlib.HttpServer.get("/hello", helloFn)
-    Stdlib.HttpServer.post("/items", createFn)
-    Stdlib.HttpServer.delete("/items/:id", deleteFn) ]
+  [ HttpServer.get("/hello", helloFn)
+    HttpServer.post("/items", createFn)
+    HttpServer.delete("/items/:id", deleteFn) ]
 ```
 
 ## Test a router without starting a server
@@ -131,8 +131,8 @@ directly:
 
 ```
 test hello =
-  let req = Stdlib.Http.Request.make("GET", "/hello", [], Stdlib.Bytes.empty)
-  MyApp.router(req).statusCode |> Stdlib.Test.equal(200)
+  let req = Http.Request.make("GET", "/hello", [], Bytes.empty)
+  MyApp.router(req).statusCode |> Test.equal(200)
 ```
 
 ## Start an HTTP server
@@ -219,10 +219,10 @@ without the query string:
 
 ```dark
 let req =
-  Stdlib.Http.Request.make("GET", "/users/42?page=2", [], Stdlib.Bytes.empty)
+  Http.Request.make("GET", "/users/42?page=2", [], Bytes.empty)
 
 req.method                       // => "GET"
-Stdlib.HttpServer.getPath(req)   // => "/users/42"
+HttpServer.getPath(req)          // => "/users/42"
 ```
 
 ### Read query parameters
@@ -232,14 +232,14 @@ Stdlib.HttpServer.getPath(req)   // => "/users/42"
 
 ```dark
 let req =
-  Stdlib.Http.Request.make(
+  Http.Request.make(
     "GET",
     "/search?q=red%20shoes&page=2",
     [],
-    Stdlib.Bytes.empty)
+    Bytes.empty)
 
-Stdlib.Http.Request.queryParam(req, "q")      // => Some("red shoes")
-Stdlib.Http.Request.queryParam(req, "sort")   // => None
+Http.Request.queryParam(req, "q")             // => Some("red shoes")
+Http.Request.queryParam(req, "sort")          // => None
 ```
 
 A parameter given more than once comes back joined with commas.
@@ -254,14 +254,14 @@ case, as HTTP requires:
 
 ```dark
 let req =
-  Stdlib.Http.Request.make(
+  Http.Request.make(
     "GET",
     "/",
     [ ("Authorization", "Bearer abc") ],
-    Stdlib.Bytes.empty)
+    Bytes.empty)
 
-Stdlib.Http.Request.header(req, "authorization")   // => Some("Bearer abc")
-Stdlib.Http.Request.header(req, "Cookie")          // => None
+Http.Request.header(req, "authorization")          // => Some("Bearer abc")
+Http.Request.header(req, "Cookie")                 // => None
 ```
 
 A header sent more than once returns its first value; every pair is in
@@ -273,13 +273,13 @@ The body is `Bytes`. Decode it to read it as text:
 
 ```dark
 let req =
-  Stdlib.Http.Request.make(
+  Http.Request.make(
     "POST",
     "/notes",
     [],
-    Stdlib.Utf8.encode("hello"))
+    Utf8.encode("hello"))
 
-Stdlib.Utf8.decodeWithReplacement(req.body)
+Utf8.decodeWithReplacement(req.body)
 // => "hello"
 ```
 
@@ -289,19 +289,19 @@ type you expect. Answer 400 when it doesn't parse:
 ```dark
 type Note = { text: String }
 
-let createNote(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  let text = Stdlib.Utf8.decodeWithReplacement(req.body)
-  match Stdlib.Json.parse<Note>(text) with
+let createNote(req: Http.Request): Http.Response =
+  let text = Utf8.decodeWithReplacement(req.body)
+  match Json.parse<Note>(text) with
   | Ok(note) ->
-    Stdlib.Http.responseWithJson(201, Stdlib.Json.serialize<Note>(note))
-  | Error(_) -> Stdlib.Http.badRequest("expected a JSON note")
+    Http.responseWithJson(201, Json.serialize<Note>(note))
+  | Error(_) -> Http.badRequest("expected a JSON note")
 
 let bad =
-  Stdlib.Http.Request.make(
+  Http.Request.make(
     "POST",
     "/notes",
     [],
-    Stdlib.Utf8.encode("{oops"))
+    Utf8.encode("{oops"))
 
 (createNote(bad)).statusCode   // => 400
 ```
@@ -314,14 +314,14 @@ string is. @Stdlib.Http.Request.formParam returns one field, decoded, and
 
 ```dark
 let req =
-  Stdlib.Http.Request.make(
+  Http.Request.make(
     "POST",
     "/notes",
     [],
-    Stdlib.Utf8.encode("title=Shopping+list&body=milk%2C+eggs"))
+    Utf8.encode("title=Shopping+list&body=milk%2C+eggs"))
 
-Stdlib.Http.Request.formParam(req, "title")   // => Some("Shopping list")
-Stdlib.Http.Request.formParam(req, "body")    // => Some("milk, eggs")
+Http.Request.formParam(req, "title")          // => Some("Shopping list")
+Http.Request.formParam(req, "body")           // => Some("milk, eggs")
 ```
 
 After a form post, answer with a redirect, so that reloading the page doesn't
@@ -329,10 +329,10 @@ send the form again. `303` tells the browser to follow it with a `GET`:
 
 ```dark
 let saved =
-  Stdlib.Http.responseWithHeaders(
+  Http.responseWithHeaders(
     303,
     [ ("Location", "/notes") ],
-    Stdlib.Bytes.empty)
+    Bytes.empty)
 
 saved.statusCode   // => 303
 ```
@@ -344,18 +344,18 @@ Set one with a `Set-Cookie` header on the response:
 
 ```dark
 let req =
-  Stdlib.Http.Request.make(
+  Http.Request.make(
     "GET",
     "/",
     [ ("Cookie", "theme=dark; lang=en") ],
-    Stdlib.Bytes.empty)
+    Bytes.empty)
 
-Stdlib.Http.Request.cookie(req, "theme")   // => Some("dark")
+Http.Request.cookie(req, "theme")          // => Some("dark")
 
-Stdlib.Http.responseWithHeaders(
+Http.responseWithHeaders(
   200,
   [ ("Set-Cookie", "theme=light; Path=/; HttpOnly; SameSite=Lax") ],
-  Stdlib.Utf8.encode("saved"))
+  Utf8.encode("saved"))
 ```
 
 ## Use route parameters
@@ -364,19 +364,19 @@ A route can name a part of the path with a colon, such as `:id` in
 `/user/:id`. @Stdlib.HttpServer.getPathParam reads it from the request:
 
 ```dark
-let userFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  match Stdlib.HttpServer.getPathParam(req, "/user/:id", "id") with
-  | Some(id) -> Stdlib.Http.responseWithText(200, $"user {id}")
-  | None -> Stdlib.Http.notFound()
+let userFn(req: Http.Request): Http.Response =
+  match HttpServer.getPathParam(req, "/user/:id", "id") with
+  | Some(id) -> Http.responseWithText(200, $"user {id}")
+  | None -> Http.notFound()
 
-let handlers = [ Stdlib.HttpServer.get("/user/:id", userFn) ]
+let handlers = [ HttpServer.get("/user/:id", userFn) ]
 
 let get = fun path ->
-  Stdlib.HttpServer.routeRequest(
+  HttpServer.routeRequest(
     handlers,
-    Stdlib.Http.Request.make("GET", path, [], Stdlib.Bytes.empty))
+    Http.Request.make("GET", path, [], Bytes.empty))
 
-Stdlib.Utf8.decodeWithReplacement(get("/user/42").body)   // => "user 42"
+Utf8.decodeWithReplacement(get("/user/42").body)          // => "user 42"
 get("/nope").statusCode                                   // => 404
 ```
 
@@ -387,8 +387,8 @@ It returns a record with `matched`, a `Bool`, and `vars`, the named parts and
 their values:
 
 ```dark
-(Stdlib.HttpServer.matchRoute("/user/:id", "/user/42")).matched   // => true
-(Stdlib.HttpServer.matchRoute("/user/:id", "/team/42")).matched   // => false
+(HttpServer.matchRoute("/user/:id", "/user/42")).matched          // => true
+(HttpServer.matchRoute("/user/:id", "/team/42")).matched          // => false
 ```
 
 ## Build an HTTP response
@@ -417,10 +417,10 @@ and a `Bytes` body.
 For example, set a header on a text body by encoding it yourself:
 
 ```
-Stdlib.Http.responseWithHeaders(
+Http.responseWithHeaders(
   200,
   [ ("Cache-Control", "no-store") ],
-  Stdlib.Utf8.encode("Hello"))
+  Utf8.encode("Hello"))
 ```
 
 ### Return JSON
@@ -430,10 +430,10 @@ Stdlib.Http.responseWithHeaders(
 ```
 type Note = { text: String }
 
-let noteFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.Http.responseWithJson(
+let noteFn(req: Http.Request): Http.Response =
+  Http.responseWithJson(
     201,
-    Stdlib.Json.serialize(Note { text = "hi" }))
+    Json.serialize(Note { text = "hi" }))
 ```
 
 ### Use HTTP status codes
@@ -442,8 +442,8 @@ A status is a plain number from 100 to 599. @Stdlib.Http.Status names the
 common ones, and checks that a number is a status:
 
 ```dark
-Stdlib.Http.Status.toInt64(Stdlib.Http.Status.tooManyRequests)   // => 429
-Stdlib.Result.isError(Stdlib.Http.Status.fromInt64(99))          // => true
+Http.Status.toInt64(Http.Status.tooManyRequests)                 // => 429
+Result.isError(Http.Status.fromInt64(99))                        // => true
 ```
 
 ## Serve a folder of files
@@ -455,8 +455,8 @@ missing file gets the folder's `404.html` if it has one. A relative folder is
 under the folder `dark serve` started in.
 
 ```
-let site(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.HttpServer.serveDir("public", req)
+let site(req: Http.Request): Http.Response =
+  HttpServer.serveDir("public", req)
 ```
 
 ```bash
@@ -471,15 +471,15 @@ keeps nothing between requests. To keep data, write it to a file and read it
 back. This handler counts its hits in `hits.txt`:
 
 ```
-let hits(req: Stdlib.Http.Request): Stdlib.Http.Response =
+let hits(req: Http.Request): Http.Response =
   let seen =
-    match Stdlib.Cli.File.readText("hits.txt") with
-    | Ok(text) -> Stdlib.Int64.parse(text) |> Stdlib.Result.withDefault(0)
+    match Cli.File.readText("hits.txt") with
+    | Ok(text) -> Int64.parse(text) |> Result.withDefault(0)
     | Error(_) -> 0
 
-  let _ = Stdlib.Cli.File.writeText("hits.txt", Stdlib.display(seen + 1))
+  let _ = Cli.File.writeText("hits.txt", display(seen + 1))
 
-  Stdlib.Http.responseWithText(200, $"hit {seen + 1}")
+  Http.responseWithText(200, $"hit {seen + 1}")
 ```
 
 A relative path is under the folder the server was started in.
@@ -511,20 +511,20 @@ update is lost. Wrap the whole read and write in @Stdlib.Cli.File.withLock so
 that requests take turns:
 
 ```
-let bump(): Result<Int64, Stdlib.Cli.Posix.Error> =
-  Stdlib.Cli.File.withLock("hits.lock", fun _ ->
+let bump(): Result<Int64, Cli.Posix.Error> =
+  Cli.File.withLock("hits.lock", fun _ ->
     let seen =
-      match Stdlib.Cli.File.readText("hits.txt") with
-      | Ok(text) -> Stdlib.Int64.parse(text) |> Stdlib.Result.withDefault(0)
+      match Cli.File.readText("hits.txt") with
+      | Ok(text) -> Int64.parse(text) |> Result.withDefault(0)
       | Error(_) -> 0
 
-    let _ = Stdlib.Cli.File.writeText("hits.txt", Stdlib.display(seen + 1))
+    let _ = Cli.File.writeText("hits.txt", display(seen + 1))
     seen + 1)
 
-let hits(req: Stdlib.Http.Request): Stdlib.Http.Response =
+let hits(req: Http.Request): Http.Response =
   match bump() with
-  | Ok(count) -> Stdlib.Http.responseWithText(200, $"hit {count}")
-  | Error(e) -> Stdlib.Http.responseWithText(500, Stdlib.display(e))
+  | Ok(count) -> Http.responseWithText(200, $"hit {count}")
+  | Error(e) -> Http.responseWithText(500, display(e))
 ```
 
 Lock a file of its own, such as `hits.lock`, and grant `file write` for it.
@@ -575,22 +575,22 @@ listening:
 
 ```
 let main(): Int64 =
-  match Stdlib.Net.Port.fromInt64(9092) with
+  match Net.Port.fromInt64(9092) with
   | Error(_) -> 2
   | Ok(port) ->
     let config =
-      { Stdlib.HttpServer.Config.defaults(port) with
+      { HttpServer.Config.defaults(port) with
           middleware =
-            [ Stdlib.HttpServer.Middleware.logRequests()
-              Stdlib.HttpServer.Middleware.standardHeaders()
-              Stdlib.HttpServer.Middleware.cors(
+            [ HttpServer.Middleware.logRequests()
+              HttpServer.Middleware.standardHeaders()
+              HttpServer.Middleware.cors(
                 [ "https://app.example.com" ]) ] }
 
-    let ready = fun () -> Stdlib.printLine("listening")
-    match Stdlib.HttpServer.serve(config, MyApp.router, ready) with
+    let ready = fun () -> printLine("listening")
+    match HttpServer.serve(config, MyApp.router, ready) with
     | Ok(_) -> 0
     | Error(e) ->
-      Stdlib.printErrorLine(e)
+      printErrorLine(e)
       1
 
 main()
@@ -619,7 +619,7 @@ pass through the list in order, and responses pass back in reverse.
 pages on any origin with `[ "*" ]`:
 
 ```
-Stdlib.HttpServer.Middleware.cors([ "https://app.example.com" ])
+HttpServer.Middleware.cors([ "https://app.example.com" ])
 ```
 
 For a request from a listed origin, it answers a browser's preflight request
@@ -660,9 +660,9 @@ it, and `Middleware.onResponse(f)` applies `f` to every response. For example,
 add a header to every response:
 
 ```
-Stdlib.HttpServer.Middleware.onResponse(fun r ->
+HttpServer.Middleware.onResponse(fun r ->
   { r with
-      headers = Stdlib.List.append(r.headers, ("X-Frame-Options", "DENY")) })
+      headers = List.append(r.headers, ("X-Frame-Options", "DENY")) })
 ```
 
 ### Answer a request in middleware
@@ -672,19 +672,19 @@ A middleware is a function from the next handler to a new handler. Call
 yourself. This one refuses requests without an API key:
 
 ```dark
-let requireKey(): Stdlib.HttpServer.Middleware =
+let requireKey(): HttpServer.Middleware =
   fun next ->
     fun req ->
-      match Stdlib.Http.Request.header(req, "X-Api-Key") with
+      match Http.Request.header(req, "X-Api-Key") with
       | Some(_) -> next(req)
-      | None -> Stdlib.Http.unauthorized()
+      | None -> Http.unauthorized()
 
-let hello(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.Http.responseWithText(200, "hello")
+let hello(req: Http.Request): Http.Response =
+  Http.responseWithText(200, "hello")
 
-let app = Stdlib.HttpServer.Middleware.wrap([ requireKey() ], hello)
+let app = HttpServer.Middleware.wrap([ requireKey() ], hello)
 
-let req = Stdlib.Http.Request.make("GET", "/", [], Stdlib.Bytes.empty)
+let req = Http.Request.make("GET", "/", [], Bytes.empty)
 app(req).statusCode   // => 401
 ```
 
@@ -697,21 +697,21 @@ carries no API key, so `cors` has to answer it first.
 handler with @Stdlib.HttpServer.Middleware.wrap and call it with a request:
 
 ```dark
-let okFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.Http.responseWithText(200, "ok")
+let okFn(req: Http.Request): Http.Response =
+  Http.responseWithText(200, "ok")
 
 let app =
-  Stdlib.HttpServer.Middleware.wrap(
-    [ Stdlib.HttpServer.Middleware.cors([ "https://app.example.com" ]) ],
+  HttpServer.Middleware.wrap(
+    [ HttpServer.Middleware.cors([ "https://app.example.com" ]) ],
     okFn)
 
 let preflight =
-  Stdlib.Http.Request.make(
+  Http.Request.make(
     "OPTIONS",
     "/",
     [ ("Origin", "https://app.example.com")
       ("Access-Control-Request-Method", "PUT") ],
-    Stdlib.Bytes.empty)
+    Bytes.empty)
 
 app(preflight).statusCode   // => 204
 ```

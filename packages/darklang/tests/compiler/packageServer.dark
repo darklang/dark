@@ -5,10 +5,10 @@ module Darklang.Compiler.PackageServer.Tests
 let get(url: String): (Int64 * String) =
   let response =
     Compiler.PackageServer.router(
-      Stdlib.Http.Request
-        { method = "GET", url = url, headers = [], body = Stdlib.Bytes.empty })
+      Http.Request
+        { method = "GET", url = url, headers = [], body = Bytes.empty })
 
-  (response.statusCode, Stdlib.Utf8.decodeWithReplacement(response.body))
+  (response.statusCode, Utf8.decodeWithReplacement(response.body))
 
 
 let hashOf(name: String): String =
@@ -24,7 +24,7 @@ let hashOf(name: String): String =
   | None -> ""
 
 
-test ping = get("/ping") |> Stdlib.Test.equal((200, "pong"))
+test ping = get("/ping") |> Test.equal((200, "pong"))
 
 
 // A name answers with its hash, in the JSON shape the compiler reads.
@@ -32,25 +32,24 @@ test findFunction =
   let hash = hashOf("Darklang.Stdlib.List.length")
   let expected = "{\"Hash\":[\"" + hash + "\"]}"
   get("/function/find/Darklang.Stdlib.List.length")
-  |> Stdlib.Test.equal((200, expected))
+  |> Test.equal((200, expected))
 
 
 test findMissing =
-  Stdlib.Tuple2.first(get("/function/find/Darklang.NoSuch.fn"))
-  |> Stdlib.Test.equal(404)
+  Tuple2.first(get("/function/find/Darklang.NoSuch.fn")) |> Test.equal(404)
 
 
 // A hash answers with the fn and the name it is listed under.
 test functionWithLocation =
   let hash = hashOf("Darklang.Stdlib.List.length")
   let (status, body) = get("/function/get/with-location/" + hash)
-  Stdlib.Test.all(
-    [ status |> Stdlib.Test.equal(200)
+  Test.all(
+    [ status |> Test.equal(200)
 
-      Stdlib.String.contains(
+      String.contains(
         body,
         "\"location\":{\"owner\":\"Darklang\",\"modules\":[\"Stdlib\",\"List\"],\"name\":\"length\"}")
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 // A module name, as `/:location` or `/search`, lists the module's contents.
@@ -61,54 +60,46 @@ test browseModule =
     get(
       "/search?modules=Darklang.Stdlib.List&searchDepth=direct&entityTypes=module")
 
-  Stdlib.Test.all(
-    [ status |> Stdlib.Test.equal(200)
-
-      Stdlib.String.contains(body, "\"name\":\"length\"")
-      |> Stdlib.Test.equal(true)
-
-      searchStatus |> Stdlib.Test.equal(200)
-
-      searchBody |> Stdlib.Test.equal(body) ])
+  Test.all(
+    [ status |> Test.equal(200)
+      String.contains(body, "\"name\":\"length\"") |> Test.equal(true)
+      searchStatus |> Test.equal(200)
+      searchBody |> Test.equal(body) ])
 
 
 test refusedWithoutTheToken =
   let req =
-    Stdlib.Http.Request
-      { method = "GET", url = "/ping", headers = [], body = Stdlib.Bytes.empty }
+    Http.Request
+      { method = "GET", url = "/ping", headers = [], body = Bytes.empty }
 
   let wrong =
     { req with
         headers =
-          [ (
-              "Authorization",
-              "Basic " + Stdlib.Base64.encodeText("dark:other")) ] }
+          [ ("Authorization", "Basic " + Base64.encodeText("dark:other")) ] }
 
-  Stdlib.Test.all(
+  Test.all(
     [ (Compiler.PackageServer.guardedRouter("secret", req)).statusCode
-      |> Stdlib.Test.equal(401)
+      |> Test.equal(401)
 
       (Compiler.PackageServer.guardedRouter("secret", wrong)).statusCode
-      |> Stdlib.Test.equal(401) ])
+      |> Test.equal(401) ])
 
 
 test servedWithTheToken =
   let req =
-    Stdlib.Http.Request
+    Http.Request
       { method = "GET"
         url = "/ping"
         headers =
-          [ (
-              "authorization",
-              "Basic " + Stdlib.Base64.encodeText("dark:secret")) ]
-        body = Stdlib.Bytes.empty }
+          [ ("authorization", "Basic " + Base64.encodeText("dark:secret")) ]
+        body = Bytes.empty }
 
   (Compiler.PackageServer.guardedRouter("secret", req)).statusCode
-  |> Stdlib.Test.equal(200)
+  |> Test.equal(200)
 
 
 test anAnswerIsTheRoutersStatusAndBodyDigest =
   let url = "/function/find/Darklang.NoSuch.fn"
   Compiler.PackageServer.answer(url)
-  |> Stdlib.String.startsWith($"{url} 404 ")
-  |> Stdlib.Test.equal(true)
+  |> String.startsWith($"{url} 404 ")
+  |> Test.equal(true)

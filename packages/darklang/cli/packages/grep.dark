@@ -10,10 +10,10 @@ let itemsUnder(
   scope: List<String>)
   : List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
   SCM.PackageOps.liveReferenceSources(branchId)
-  |> Stdlib.List.filter(fun((loc, _)) ->
-    let path = Stdlib.List.prepend(loc.modules, loc.owner)
-    Stdlib.List.take(path, Stdlib.List.length(scope)) == scope)
-  |> Stdlib.List.sortBy(fun((loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
+  |> List.filter(fun((loc, _)) ->
+    let path = List.prepend(loc.modules, loc.owner)
+    List.take(path, List.length(scope)) == scope)
+  |> List.sortBy(fun((loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
 
 
 /// The source of the item <param reference> names at <param loc>, as `dark view --raw` prints it.
@@ -37,27 +37,25 @@ let sourceOf(
 /// The lines of <param source> containing <param text>, as (line number, line). All-lowercase
 /// <param text> matches in any case.
 let matchingLines(source: String, text: String): List<(Int64 * String)> =
-  let anyCase = Stdlib.String.toLowercase(text) == text
-  Stdlib.String.split(source, "\n")
-  |> Stdlib.List.indexedMap(fun(i, line) -> (i + 1, line))
-  |> Stdlib.List.filter(fun((_, line)) ->
+  let anyCase = String.toLowercase(text) == text
+  String.split(source, "\n")
+  |> List.indexedMap(fun(i, line) -> (i + 1, line))
+  |> List.filter(fun((_, line)) ->
     if anyCase then
-      Stdlib.String.contains(Stdlib.String.toLowercase(line), text)
+      String.contains(String.toLowercase(line), text)
     else
-      Stdlib.String.contains(line, text))
+      String.contains(line, text))
 
 
 let execute(state: AppState, args: List<String>): AppState =
   // `-i` as in grep; lowercase text already matches any case
-  let anyCase = Stdlib.List.contains(args, "-i")
-  let lookFor = fun text -> if anyCase then Stdlib.String.toLowercase(text) else text
-  match Stdlib.List.filter(args, fun a -> a != "-i") with
+  let anyCase = List.contains(args, "-i")
+  let lookFor = fun text -> if anyCase then String.toLowercase(text) else text
+  match List.filter(args, fun a -> a != "-i") with
   | [text] -> searchOwn(state, lookFor(text))
-  | [text, scope] -> search(state, lookFor(text), Stdlib.String.split(scope, "."))
+  | [text, scope] -> search(state, lookFor(text), String.split(scope, "."))
   | _ ->
-    printError(
-      "`dark grep` takes the text to look for, and optionally the module to look in.")
-
+    printError("`dark grep` takes the text to look for, and optionally the module to look in.")
     Stderr.usage("grep [-i] <text> [<module>]")
     failed(state)
 
@@ -65,10 +63,9 @@ let execute(state: AppState, args: List<String>): AppState =
 /// With no module: every owner but Darklang, since printing everything Darklang ships is slow.
 let searchOwn(state: AppState, text: String): AppState =
   let items =
-    itemsUnder(state.currentBranchId, [])
-    |> Stdlib.List.filter(fun((loc, _)) -> loc.owner != "Darklang")
+    itemsUnder(state.currentBranchId, []) |> List.filter(fun((loc, _)) -> loc.owner != "Darklang")
 
-  if Stdlib.List.isEmpty(items) then
+  if List.isEmpty(items) then
     printError("nothing of your own is live on this branch yet.")
     printHint("`dark grep <text> Darklang` searches what Darklang ships.")
     failed(state)
@@ -85,8 +82,8 @@ let searchOwn(state: AppState, text: String): AppState =
 
 let search(state: AppState, text: String, scope: List<String>): AppState =
   let items = itemsUnder(state.currentBranchId, scope)
-  if Stdlib.List.isEmpty(items) then
-    printError($"nothing live under {Stdlib.String.join(scope, ".")}.")
+  if List.isEmpty(items) then
+    printError($"nothing live under {String.join(scope, ".")}.")
     printHint("`dark ls` lists modules; a module is spelled the way `dark nav` takes it.")
     failed(state)
   else
@@ -94,16 +91,14 @@ let search(state: AppState, text: String, scope: List<String>): AppState =
       ()
     else
       patternHint(text)
-      printHint($"no match under {Stdlib.String.join(scope, ".")}.")
+      printHint($"no match under {String.join(scope, ".")}.")
 
     state
 
 
 /// A miss for text written as a grep pattern (`a\|b`, `x.*y`) is a miss for that exact text.
 let patternHint(text: String): Unit =
-  if
-    [ "\\|", "|", ".*", "\\b", "\\." ] |> Stdlib.List.any(fun p -> Stdlib.String.contains(text, p))
-  then
+  if [ "\\|", "|", ".*", "\\b", "\\." ] |> List.any(fun p -> String.contains(text, p)) then
     printHint("`dark grep` looks for plain text, not a pattern; run it once per word.")
   else
     ()
@@ -118,28 +113,27 @@ let searchItems(
   let branchId = state.currentBranchId
   let results =
     items
-    |> Stdlib.List.map(fun((loc, reference)) ->
+    |> List.map(fun((loc, reference)) ->
       (
         PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc),
         sourceOf(branchId, loc, reference)))
 
   let lines =
     results
-    |> Stdlib.List.map(fun((name, source)) ->
+    |> List.map(fun((name, source)) ->
       match source with
       | Ok(s) ->
         matchingLines(s, text)
-        |> Stdlib.List.map(fun((n, line)) ->
-          $"{name}:{Stdlib.display(n)}: {Stdlib.String.trim(line)}")
+        |> List.map(fun((n, line)) -> $"{name}:{display(n)}: {String.trim(line)}")
       | Error(_) -> [])
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  Stdlib.List.iter(lines, fun line -> Stdlib.printLine(line))
+  List.iter(lines, fun line -> printLine(line))
 
   // an item that could not be printed was not searched, which is not the same as no match
   let unreadable =
     results
-    |> Stdlib.List.filterMap(fun((name, source)) ->
+    |> List.filterMap(fun((name, source)) ->
       match source with
       | Ok(_) -> None
       | Error(_) -> Some(name))
@@ -148,14 +142,14 @@ let searchItems(
   | [] -> ()
   | names ->
     printWarning(
-      $"{Stdlib.display(Stdlib.List.length(names))} item(s) could not be printed, so were not searched:")
+      $"{display(List.length(names))} item(s) could not be printed, so were not searched:")
 
     names
-    |> Stdlib.List.take(5)
-    |> Stdlib.List.map(fun n -> "  " + n)
+    |> List.take(5)
+    |> List.map(fun n -> "  " + n)
     |> Stderr.lines
 
-  Stdlib.Bool.not(Stdlib.List.isEmpty(lines))
+  Bool.not(List.isEmpty(lines))
 
 
 let help(_state: AppState): String =
@@ -171,7 +165,7 @@ let help(_state: AppState): String =
     ""
     "  dark grep parseLine"
     "  dark grep Stdlib.String.split Darklang.Cli" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =

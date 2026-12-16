@@ -29,7 +29,7 @@ module ParseError =
 
 
   impl Display for ParseError =
-    let display = Stdlib.AltJson.ParseError.toString
+    let display = AltJson.ParseError.toString
 
 
 /// Formats <param j> as JSON text, with no whitespace between tokens: {{[1,null]}}
@@ -54,7 +54,7 @@ let formatPretty(j: Json, indent: Int64): String =
 
 
 impl Display for Json =
-  let display = Stdlib.AltJson.format
+  let display = AltJson.format
 
 
 /// Parses <param jsonString> as JSON. `//` and `/* */` comments are skipped

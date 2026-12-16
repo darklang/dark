@@ -22,64 +22,59 @@ let rendered(
   let frame =
     Cli.Workspace.viewAtSize(
       state,
-      Stdlib.Cli.Tui.Size { width = width, height = height })
+      Cli.Tui.Size { width = width, height = height })
 
-  frame.rows |> Stdlib.List.map(Stdlib.Cli.Tui.Text.stripSgr)
+  frame.rows |> List.map(Cli.Tui.Text.stripSgr)
 
 
 test promptSurvivesResizeAndPages =
   let start = opened()
   let page = Cli.Workspace.showKeys(start)
   let console = Cli.Workspace.helpPageFocused(page, Cli.Workspace.Keys.Away)
-  let check(w: Int64, h: Int64): Stdlib.Test.Result =
+  let check(w: Int64, h: Int64): Test.Result =
     let rows = rendered(console, w, h)
-    let prompt = Stdlib.List.getAt(rows, h - 3) |> Stdlib.Option.withDefault("")
-    Stdlib.Test.all(
-      [ Stdlib.List.length(rows) |> Stdlib.Test.equal(h)
+    let prompt = List.getAt(rows, h - 3) |> Option.withDefault("")
+    Test.all(
+      [ List.length(rows) |> Test.equal(h)
+        List.all(rows, fun r -> String.displayWidth(r) <= w) |> Test.equal(true)
+        String.contains(prompt, "Command or expression") |> Test.equal(true) ])
 
-        Stdlib.List.all(rows, fun r -> Stdlib.String.displayWidth(r) <= w)
-        |> Stdlib.Test.equal(true)
-
-        Stdlib.String.contains(prompt, "Command or expression")
-        |> Stdlib.Test.equal(true) ])
-
-  let regular = rendered(start, 80, 24) |> Stdlib.String.join("\n")
-  Stdlib.Test.all(
+  let regular = rendered(start, 80, 24) |> String.join("\n")
+  Test.all(
     [ check(56, 12)
       check(80, 24)
       check(132, 36)
-      Stdlib.String.contains(regular, "branches ^b") |> Stdlib.Test.equal(false)
+      String.contains(regular, "branches ^b") |> Test.equal(false)
 
-      Stdlib.String.contains(regular, "Type a command or expression")
-      |> Stdlib.Test.equal(true) ])
+      String.contains(regular, "Type a command or expression")
+      |> Test.equal(true) ])
 
 
 test quickStartUsesVisibleRows =
   let start = opened()
-  let size = Stdlib.Cli.Tui.Size { width = 80, height = 24 }
+  let size = Cli.Tui.Size { width = 80, height = 24 }
   let row =
     rendered(start, size.width, size.height)
-    |> Stdlib.List.findFirstIndex(fun r ->
-      Stdlib.String.contains(r, "New function"))
-    |> Stdlib.Option.withDefault(0)
+    |> List.findFirstIndex(fun r -> String.contains(r, "New function"))
+    |> Option.withDefault(0)
 
   let click = Workspace.leftClick(row, 15)
   match Cli.Workspace.handleOnboardingMouse(start, click, 1, size) with
   | Continue(next) ->
     next.onboarding.workspace.form
-    |> Stdlib.Option.map(fun f -> f.kind)
-    |> Stdlib.Test.equal(Some(Cli.Workspace.FormKind.NewFn))
-  | _ -> Stdlib.Test.fail("The new function action left the workspace")
+    |> Option.map(fun f -> f.kind)
+    |> Test.equal(Some(Cli.Workspace.FormKind.NewFn))
+  | _ -> Test.fail("The new function action left the workspace")
 
 
 let press(
   state: Cli.Workspace.State,
-  key: Stdlib.Cli.Stdin.Key.Key,
+  key: Cli.Stdin.Key.Key,
   text: Option<String>)
   : Cli.Workspace.State =
   let mods =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = key == Stdlib.Cli.Stdin.Key.Key.H, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers
+      { alt = key == Cli.Stdin.Key.Key.H, ctrl = false, shift = false }
 
   match Cli.Workspace.handleKey(state, key, mods, text) with
   | Continue(next) -> next
@@ -88,69 +83,68 @@ let press(
 
 test historyRecallsWithoutRunning =
   let start = opened()
-  let draft = Stdlib.Cli.UI.TextField.fromText("unfinished")
+  let draft = Cli.UI.TextField.fromText("unfinished")
   let ready =
     Cli.Workspace.withWorkspace(
       { start with onboarding = { start.onboarding with field = draft } },
       { start.onboarding.workspace with
           history = [ "view Me.a", "view Me.b", "status", "view Me.a" ] })
 
-  let picker = press(ready, Stdlib.Cli.Stdin.Key.Key.H, None)
-  let filtered = press(picker, Stdlib.Cli.Stdin.Key.Key.None, Some("ME view"))
-  let second = press(filtered, Stdlib.Cli.Stdin.Key.Key.DownArrow, None)
-  let chosen = press(second, Stdlib.Cli.Stdin.Key.Key.Enter, None)
-  let closed = press(filtered, Stdlib.Cli.Stdin.Key.Key.Escape, None)
-  Stdlib.Test.all(
-    [ Cli.Workspace.historyPalette(picker) |> Stdlib.Test.equal(true)
+  let picker = press(ready, Cli.Stdin.Key.Key.H, None)
+  let filtered = press(picker, Cli.Stdin.Key.Key.None, Some("ME view"))
+  let second = press(filtered, Cli.Stdin.Key.Key.DownArrow, None)
+  let chosen = press(second, Cli.Stdin.Key.Key.Enter, None)
+  let closed = press(filtered, Cli.Stdin.Key.Key.Escape, None)
+  Test.all(
+    [ Cli.Workspace.historyPalette(picker) |> Test.equal(true)
 
       Cli.Workspace.paletteMatches(picker, "ME view")
-      |> Stdlib.List.map(fun r -> r.label)
-      |> Stdlib.Test.equal([ "view Me.a", "view Me.b" ])
+      |> List.map(fun r -> r.label)
+      |> Test.equal([ "view Me.a", "view Me.b" ])
 
-      chosen.onboarding.field.text |> Stdlib.Test.equal("view Me.b")
+      chosen.onboarding.field.text |> Test.equal("view Me.b")
 
-      chosen.onboarding.log |> Stdlib.Test.equal([])
+      chosen.onboarding.log |> Test.equal([])
 
-      closed.onboarding.field |> Stdlib.Test.equal(draft)
+      closed.onboarding.field |> Test.equal(draft)
 
-      Cli.Workspace.historyPalette(closed) |> Stdlib.Test.equal(false) ])
+      Cli.Workspace.historyPalette(closed) |> Test.equal(false) ])
 
 
 test pastedLineUsesTheWorkspaceDispatch =
-  let next = press(opened(), Stdlib.Cli.Stdin.Key.Key.None, Some("keys\n"))
-  Stdlib.Test.all(
-    [ next.onboarding.workspace.history |> Stdlib.Test.equal([ "keys" ])
+  let next = press(opened(), Cli.Stdin.Key.Key.None, Some("keys\n"))
+  Test.all(
+    [ next.onboarding.workspace.history |> Test.equal([ "keys" ])
 
       next.onboarding.workspace.help
-      |> Stdlib.Option.map(fun p -> p.name)
-      |> Stdlib.Test.equal(Some("keys")) ])
+      |> Option.map(fun p -> p.name)
+      |> Test.equal(Some("keys")) ])
 
 
 test switchLayoutsPreservesDraft =
   let start = opened()
-  let draft = Stdlib.Cli.UI.TextField.fromText("1 + ")
+  let draft = Cli.UI.TextField.fromText("1 + ")
   let typed =
     { start with onboarding = { start.onboarding with field = draft } }
 
   let switch(state: Cli.Workspace.State, text: String): Cli.Workspace.State =
     let menu = Cli.Workspace.paletteOpened(state)
-    let filtered = press(menu, Stdlib.Cli.Stdin.Key.Key.None, Some(text))
-    press(filtered, Stdlib.Cli.Stdin.Key.Key.Enter, None)
+    let filtered = press(menu, Cli.Stdin.Key.Key.None, Some(text))
+    press(filtered, Cli.Stdin.Key.Key.Enter, None)
 
   let classic = switch(typed, "back to the usual layout")
   let back = switch(classic, "experiment")
-  Stdlib.Test.all(
-    [ Cli.Workspace.isExperiment(classic) |> Stdlib.Test.equal(false)
-      Cli.Workspace.isExperiment(back) |> Stdlib.Test.equal(true)
-      back.onboarding.field |> Stdlib.Test.equal(draft) ])
+  Test.all(
+    [ Cli.Workspace.isExperiment(classic) |> Test.equal(false)
+      Cli.Workspace.isExperiment(back) |> Test.equal(true)
+      back.onboarding.field |> Test.equal(draft) ])
 
 
 test shortCompletionMenu =
   let start = opened()
-  let field = Stdlib.Cli.UI.TextField.fromText("v")
+  let field = Cli.UI.TextField.fromText("v")
   let choices =
-    Stdlib.List.range(1, 12)
-    |> Stdlib.List.map(fun i -> ($"view Me.f{i}", $"item{i}"))
+    List.range(1, 12) |> List.map(fun i -> ($"view Me.f{i}", $"item{i}"))
 
   let state =
     Cli.Workspace.withWorkspace(
@@ -159,84 +153,74 @@ test shortCompletionMenu =
           completions = choices
           completion = 10 })
 
-  let size = Stdlib.Cli.Tui.Size { width = 56, height = 12 }
+  let size = Cli.Tui.Size { width = 56, height = 12 }
   let rows = rendered(state, size.width, size.height)
   let selected =
     rows
-    |> Stdlib.List.findFirstIndex(fun r -> Stdlib.String.contains(r, "item11"))
-    |> Stdlib.Option.withDefault(0)
+    |> List.findFirstIndex(fun r -> String.contains(r, "item11"))
+    |> Option.withDefault(0)
 
   let click = Workspace.leftClick(selected, 6)
   match Cli.Workspace.handleOnboardingMouse(state, click, 1, size) with
   | Continue(next) ->
-    Stdlib.Test.all(
-      [ selected > 0 |> Stdlib.Test.equal(true)
-        next.onboarding.field.text |> Stdlib.Test.equal("view Me.f11")
-        next.onboarding.log |> Stdlib.Test.equal([]) ])
-  | _ -> Stdlib.Test.fail("Clicking a completion left the workspace")
+    Test.all(
+      [ selected > 0 |> Test.equal(true)
+        next.onboarding.field.text |> Test.equal("view Me.f11")
+        next.onboarding.log |> Test.equal([]) ])
+  | _ -> Test.fail("Clicking a completion left the workspace")
 
 
 test explorerIsOnDemand =
   let start = opened()
   let ctrl =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { ctrl = true, alt = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { ctrl = true, alt = false, shift = false }
 
   let toggle(s: Cli.Workspace.State): Cli.Workspace.State =
-    match Cli.Workspace.handleKey(
-            s,
-            Stdlib.Cli.Stdin.Key.Key.P,
-            ctrl,
-            None) with
+    match Cli.Workspace.handleKey(s, Cli.Stdin.Key.Key.P, ctrl, None) with
     | Continue(next) -> next
     | _ -> s
 
   let tree = toggle(start)
   let closed = toggle(tree)
   let page(s: Cli.Workspace.State): String =
-    rendered(s, 80, 24) |> Stdlib.String.join("\n")
+    rendered(s, 80, 24) |> String.join("\n")
 
-  Stdlib.Test.all(
-    [ Stdlib.String.contains(page(tree), "branches ^b")
-      |> Stdlib.Test.equal(true)
-
-      Stdlib.String.contains(page(tree), "╯") |> Stdlib.Test.equal(true)
-
-      closed.onboarding.tree.focused |> Stdlib.Test.equal(false)
-
-      page(closed) |> Stdlib.Test.equal(page(start)) ])
+  Test.all(
+    [ String.contains(page(tree), "branches ^b") |> Test.equal(true)
+      String.contains(page(tree), "╯") |> Test.equal(true)
+      closed.onboarding.tree.focused |> Test.equal(false)
+      page(closed) |> Test.equal(page(start)) ])
 
 
 test transcriptKeepsTraceTarget =
-  let size = Stdlib.Cli.Tui.Size { width = 80, height = 24 }
+  let size = Cli.Tui.Size { width = 80, height = 24 }
   let start = opened()
   let log = [ "› 20 + 22", "  42", Cli.Workspace.traceNoteLine("abcdef12"), "" ]
   let ran = Cli.Workspace.onboardingLogged(start, log)
   let rows = rendered(ran, size.width, size.height)
-  let page = Stdlib.String.join(rows, "\n")
+  let page = String.join(rows, "\n")
   let trace =
-    Stdlib.List.findFirstIndex(rows, fun r ->
-      Stdlib.String.contains(r, "abcdef12"))
-    |> Stdlib.Option.withDefault(0)
+    List.findFirstIndex(rows, fun r -> String.contains(r, "abcdef12"))
+    |> Option.withDefault(0)
 
   let body = Cli.Workspace.bodyArea(ran, Cli.Workspace.onboardingRegion(size))
-  let cleared = press(ran, Stdlib.Cli.Stdin.Key.Key.None, Some("clear\n"))
-  Stdlib.Test.all(
-    [ Stdlib.String.contains(page, "❯ 20 + 22") |> Stdlib.Test.equal(true)
+  let cleared = press(ran, Cli.Stdin.Key.Key.None, Some("clear\n"))
+  Test.all(
+    [ String.contains(page, "❯ 20 + 22") |> Test.equal(true)
 
-      Stdlib.String.contains(page, "┃   42") |> Stdlib.Test.equal(true)
+      String.contains(page, "┃   42") |> Test.equal(true)
 
       Cli.Workspace.traceClicked(ran, body, Workspace.leftClick(trace, 12))
-      |> Stdlib.Test.equal(Some("abcdef12"))
+      |> Test.equal(Some("abcdef12"))
 
-      ran.onboarding.log |> Stdlib.Test.equal(log)
+      ran.onboarding.log |> Test.equal(log)
 
-      Cli.Workspace.experimentHome(cleared) |> Stdlib.Test.equal(true) ])
+      Cli.Workspace.experimentHome(cleared) |> Test.equal(true) ])
 
 
 test centeredPickerClicks =
   let start = opened()
-  let size = Stdlib.Cli.Tui.Size { width = 100, height = 36 }
+  let size = Cli.Tui.Size { width = 100, height = 36 }
   let picker =
     Cli.Workspace.historyOpened(
       Cli.Workspace.withWorkspace(
@@ -245,21 +229,20 @@ test centeredPickerClicks =
 
   let rows = rendered(picker, size.width, size.height)
   let row =
-    Stdlib.List.findFirstIndex(rows, fun line ->
-      Stdlib.String.contains(line, "1 + 2"))
-    |> Stdlib.Option.withDefault(0)
+    List.findFirstIndex(rows, fun line -> String.contains(line, "1 + 2"))
+    |> Option.withDefault(0)
 
   match Cli.Workspace.handleOnboardingMouse(
           picker,
           Workspace.leftClick(row, 25),
           1,
           size) with
-  | Continue(next) -> next.onboarding.field.text |> Stdlib.Test.equal("1 + 2")
-  | _ -> Stdlib.Test.fail("Picking history should return to the prompt")
+  | Continue(next) -> next.onboarding.field.text |> Test.equal("1 + 2")
+  | _ -> Test.fail("Picking history should return to the prompt")
 
 
 let clickBack(state: Cli.Workspace.State): Cli.Workspace.State =
-  let size = Stdlib.Cli.Tui.Size { width = 56, height = 12 }
+  let size = Cli.Tui.Size { width = 56, height = 12 }
   let ev = Workspace.leftClick(size.height - 1, 4)
   match Cli.Workspace.handleOnboardingMouse(state, ev, 1, size) with
   | Continue(next) -> next
@@ -268,33 +251,28 @@ let clickBack(state: Cli.Workspace.State): Cli.Workspace.State =
 
 test homeNavigationWorksAtMinimumSize =
   let start = opened()
-  let tab = press(start, Stdlib.Cli.Stdin.Key.Key.Tab, None)
-  let down = press(tab, Stdlib.Cli.Stdin.Key.Key.DownArrow, None)
-  let left = press(down, Stdlib.Cli.Stdin.Key.Key.LeftArrow, None)
-  let form = press(left, Stdlib.Cli.Stdin.Key.Key.Enter, None)
+  let tab = press(start, Cli.Stdin.Key.Key.Tab, None)
+  let down = press(tab, Cli.Stdin.Key.Key.DownArrow, None)
+  let left = press(down, Cli.Stdin.Key.Key.LeftArrow, None)
+  let form = press(left, Cli.Stdin.Key.Key.Enter, None)
   let page(state: Cli.Workspace.State): String =
-    rendered(state, 56, 12) |> Stdlib.String.join("\n")
+    rendered(state, 56, 12) |> String.join("\n")
 
-  Stdlib.Test.all(
-    [ Stdlib.String.contains(page(start), "▸ Run example")
-      |> Stdlib.Test.equal(true)
+  Test.all(
+    [ String.contains(page(start), "▸ Run example") |> Test.equal(true)
 
-      Stdlib.String.contains(page(start), "All actions")
-      |> Stdlib.Test.equal(true)
+      String.contains(page(start), "All actions") |> Test.equal(true)
 
-      Stdlib.String.contains(page(tab), "▸ Browse packages")
-      |> Stdlib.Test.equal(true)
+      String.contains(page(tab), "▸ Browse packages") |> Test.equal(true)
 
-      Stdlib.String.contains(page(down), "▸ Find code")
-      |> Stdlib.Test.equal(true)
+      String.contains(page(down), "▸ Find code") |> Test.equal(true)
 
-      Stdlib.String.contains(page(left), "▸ New function")
-      |> Stdlib.Test.equal(true)
+      String.contains(page(left), "▸ New function") |> Test.equal(true)
 
-      Stdlib.String.contains(page(form), "Give your function a name")
-      |> Stdlib.Test.equal(true)
+      String.contains(page(form), "Give your function a name")
+      |> Test.equal(true)
 
-      page(clickBack(form)) |> Stdlib.Test.equal(page(left)) ])
+      page(clickBack(form)) |> Test.equal(page(left)) ])
 
 
 test consoleRoundTripPreservesResults =
@@ -305,158 +283,140 @@ test consoleRoundTripPreservesResults =
       { start.onboarding.workspace with history = [ "1 + 2" ] })
 
   let ran = Cli.Workspace.onboardingLogged(ready, [ "› 1 + 2", "  3", "" ])
-  let home = press(ran, Stdlib.Cli.Stdin.Key.Key.Escape, None)
-  let resumed = press(home, Stdlib.Cli.Stdin.Key.Key.Enter, None)
+  let home = press(ran, Cli.Stdin.Key.Key.Escape, None)
+  let resumed = press(home, Cli.Stdin.Key.Key.Enter, None)
   let again = clickBack(ran)
-  let typed = press(again, Stdlib.Cli.Stdin.Key.Key.None, Some("keys"))
-  let submitted = press(typed, Stdlib.Cli.Stdin.Key.Key.Enter, None)
-  Stdlib.Test.all(
-    [ Cli.Workspace.experimentHome(home) |> Stdlib.Test.equal(true)
-
-      Cli.Workspace.experimentHome(again) |> Stdlib.Test.equal(true)
-
-      Cli.Workspace.experimentHome(resumed) |> Stdlib.Test.equal(false)
-
-      resumed.onboarding.log |> Stdlib.Test.equal(ran.onboarding.log)
-
-      resumed.onboarding.workspace.history |> Stdlib.Test.equal([ "1 + 2" ])
-
-      rendered(clickBack(home), 56, 12)
-      |> Stdlib.Test.equal(rendered(ran, 56, 12))
-
-      typed.onboarding.field.text |> Stdlib.Test.equal("keys")
-
-      submitted.onboarding.workspace.history
-      |> Stdlib.Test.equal([ "1 + 2", "keys" ])
-
-      submitted.onboarding.workspace.homePick |> Stdlib.Test.equal(None) ])
+  let typed = press(again, Cli.Stdin.Key.Key.None, Some("keys"))
+  let submitted = press(typed, Cli.Stdin.Key.Key.Enter, None)
+  Test.all(
+    [ Cli.Workspace.experimentHome(home) |> Test.equal(true)
+      Cli.Workspace.experimentHome(again) |> Test.equal(true)
+      Cli.Workspace.experimentHome(resumed) |> Test.equal(false)
+      resumed.onboarding.log |> Test.equal(ran.onboarding.log)
+      resumed.onboarding.workspace.history |> Test.equal([ "1 + 2" ])
+      rendered(clickBack(home), 56, 12) |> Test.equal(rendered(ran, 56, 12))
+      typed.onboarding.field.text |> Test.equal("keys")
+      submitted.onboarding.workspace.history |> Test.equal([ "1 + 2", "keys" ])
+      submitted.onboarding.workspace.homePick |> Test.equal(None) ])
 
 
 test blankParameterAndCancel =
-  let select = press(opened(), Stdlib.Cli.Stdin.Key.Key.DownArrow, None)
-  let form = press(select, Stdlib.Cli.Stdin.Key.Key.Enter, None)
-  let named = press(form, Stdlib.Cli.Stdin.Key.Key.None, Some("answer"))
-  let param = press(named, Stdlib.Cli.Stdin.Key.Key.Tab, None)
-  let returns = press(param, Stdlib.Cli.Stdin.Key.Key.Tab, None)
+  let select = press(opened(), Cli.Stdin.Key.Key.DownArrow, None)
+  let form = press(select, Cli.Stdin.Key.Key.Enter, None)
+  let named = press(form, Cli.Stdin.Key.Key.None, Some("answer"))
+  let param = press(named, Cli.Stdin.Key.Key.Tab, None)
+  let returns = press(param, Cli.Stdin.Key.Key.Tab, None)
   let confirm = clickBack(returns)
   let kept = clickBack(confirm)
   let field(state: Cli.Workspace.State): Option<Cli.Workspace.FormSlot> =
-    state.onboarding.workspace.form
-    |> Stdlib.Option.map(Cli.Workspace.formSlotAt)
+    state.onboarding.workspace.form |> Option.map(Cli.Workspace.formSlotAt)
 
-  Stdlib.Test.all(
-    [ field(param)
-      |> Stdlib.Test.equal(Some(Cli.Workspace.FormSlot.SlotPairName(0)))
+  Test.all(
+    [ field(param) |> Test.equal(Some(Cli.Workspace.FormSlot.SlotPairName(0)))
 
-      field(returns)
-      |> Stdlib.Test.equal(Some(Cli.Workspace.FormSlot.SlotReturns))
+      field(returns) |> Test.equal(Some(Cli.Workspace.FormSlot.SlotReturns))
 
       confirm.onboarding.workspace.form
-      |> Stdlib.Option.map(fun f -> f.leaving)
-      |> Stdlib.Test.equal(Some(true))
+      |> Option.map(fun f -> f.leaving)
+      |> Test.equal(Some(true))
 
       kept.onboarding.workspace.form
-      |> Stdlib.Test.equal(returns.onboarding.workspace.form) ])
+      |> Test.equal(returns.onboarding.workspace.form) ])
 
 
 test editorIsTheFirstView =
   let start = editor()
-  let check(w: Int64, h: Int64): Stdlib.Test.Result =
+  let check(w: Int64, h: Int64): Test.Result =
     let rows = rendered(start, w, h)
-    let titles = Stdlib.List.getAt(rows, 2) |> Stdlib.Option.withDefault("")
-    Stdlib.Test.all(
-      [ Stdlib.List.length(rows) |> Stdlib.Test.equal(h)
+    let titles = List.getAt(rows, 2) |> Option.withDefault("")
+    Test.all(
+      [ List.length(rows) |> Test.equal(h)
 
-        Stdlib.List.all(rows, fun line -> Stdlib.String.displayWidth(line) <= w)
-        |> Stdlib.Test.equal(true)
+        List.all(rows, fun line -> String.displayWidth(line) <= w)
+        |> Test.equal(true)
 
-        Stdlib.String.contains(titles, "Code") |> Stdlib.Test.equal(true)
+        String.contains(titles, "Code") |> Test.equal(true)
 
-        Stdlib.String.contains(titles, "Results") |> Stdlib.Test.equal(true)
+        String.contains(titles, "Results") |> Test.equal(true)
 
-        Stdlib.String.contains(Stdlib.String.join(rows, "\n"), "Example F5")
-        |> Stdlib.Test.equal(true) ])
+        String.contains(String.join(rows, "\n"), "Example F5")
+        |> Test.equal(true) ])
 
-  Stdlib.Test.all([ check(56, 12), check(80, 24), check(132, 36) ])
+  Test.all([ check(56, 12), check(80, 24), check(132, 36) ])
 
 
 test editorKeepsMultilinePasteAndConsoleDraft =
   let first =
-    press(editor(), Stdlib.Cli.Stdin.Key.Key.None, Some("let x = 1\nlet y = 2"))
+    press(editor(), Cli.Stdin.Key.Key.None, Some("let x = 1\nlet y = 2"))
 
-  let line = press(first, Stdlib.Cli.Stdin.Key.Key.Enter, None)
+  let line = press(first, Cli.Stdin.Key.Key.Enter, None)
 
-  let typed = press(line, Stdlib.Cli.Stdin.Key.Key.None, Some("x + y"))
+  let typed = press(line, Cli.Stdin.Key.Key.None, Some("x + y"))
 
-  let console = press(typed, Stdlib.Cli.Stdin.Key.Key.F3, None)
+  let console = press(typed, Cli.Stdin.Key.Key.F3, None)
 
-  let command = press(console, Stdlib.Cli.Stdin.Key.Key.None, Some("view Me"))
+  let command = press(console, Cli.Stdin.Key.Key.None, Some("view Me"))
 
-  let back = press(command, Stdlib.Cli.Stdin.Key.Key.F2, None)
+  let back = press(command, Cli.Stdin.Key.Key.F2, None)
 
-  let more = press(back, Stdlib.Cli.Stdin.Key.Key.None, Some(" + 3"))
+  let more = press(back, Cli.Stdin.Key.Key.None, Some(" + 3"))
 
-  let again = press(more, Stdlib.Cli.Stdin.Key.Key.Escape, None)
-  Stdlib.Test.all(
+  let again = press(more, Cli.Stdin.Key.Key.Escape, None)
+  Test.all(
     [ typed.onboarding.workspace.scratch.buf.lines
-      |> Stdlib.Test.equal([ "let x = 1", "let y = 2", "x + y" ])
+      |> Test.equal([ "let x = 1", "let y = 2", "x + y" ])
 
-      typed.onboarding.workspace.scratch.last |> Stdlib.Test.equal(None)
+      typed.onboarding.workspace.scratch.last |> Test.equal(None)
 
-      typed.onboarding.log |> Stdlib.Test.equal([])
+      typed.onboarding.log |> Test.equal([])
 
-      Cli.Workspace.experimentEditing(console) |> Stdlib.Test.equal(false)
+      Cli.Workspace.experimentEditing(console) |> Test.equal(false)
 
-      Cli.Workspace.experimentEditing(back) |> Stdlib.Test.equal(true)
+      Cli.Workspace.experimentEditing(back) |> Test.equal(true)
 
-      again.onboarding.field.text |> Stdlib.Test.equal("view Me")
+      again.onboarding.field.text |> Test.equal("view Me")
 
       again.onboarding.workspace.scratch.buf.lines
-      |> Stdlib.Test.equal([ "let x = 1", "let y = 2", "x + y + 3" ]) ])
+      |> Test.equal([ "let x = 1", "let y = 2", "x + y + 3" ]) ])
 
 
 test editorResultSurvivesEditingAndScrolling =
   let source = "let n = 21\nn * 2"
-  let typed = press(editor(), Stdlib.Cli.Stdin.Key.Key.None, Some(source))
-  let lines = Stdlib.List.range(1, 20) |> Stdlib.List.map(fun i -> $"value {i}")
+  let typed = press(editor(), Cli.Stdin.Key.Key.None, Some(source))
+  let lines = List.range(1, 20) |> List.map(fun i -> $"value {i}")
   let ran =
     Cli.Workspace.experimentScratch(
       typed,
       { typed.onboarding.workspace.scratch with
           last = Some((source, Ok(lines))) })
 
-  let size = Stdlib.Cli.Tui.Size { width = 56, height = 12 }
+  let size = Cli.Tui.Size { width = 56, height = 12 }
   let scroll =
     Cli.Workspace.experimentScrollResult(
       ran,
       Cli.Workspace.onboardingRegion(size),
       100)
 
-  let edited = press(scroll, Stdlib.Cli.Stdin.Key.Key.None, Some("0"))
+  let edited = press(scroll, Cli.Stdin.Key.Key.None, Some("0"))
   let page(st: Cli.Workspace.State): String =
-    rendered(st, size.width, size.height) |> Stdlib.String.join("\n")
+    rendered(st, size.width, size.height) |> String.join("\n")
 
-  Stdlib.Test.all(
-    [ Stdlib.String.contains(page(ran), "Results · done")
-      |> Stdlib.Test.equal(true)
+  Test.all(
+    [ String.contains(page(ran), "Results · done") |> Test.equal(true)
 
-      Stdlib.String.contains(page(ran), "value 20") |> Stdlib.Test.equal(false)
+      String.contains(page(ran), "value 20") |> Test.equal(false)
 
-      Stdlib.String.contains(page(scroll), "value 20")
-      |> Stdlib.Test.equal(true)
+      String.contains(page(scroll), "value 20") |> Test.equal(true)
 
-      Stdlib.String.contains(page(edited), "Results · edited")
-      |> Stdlib.Test.equal(true)
+      String.contains(page(edited), "Results · edited") |> Test.equal(true)
 
       edited.onboarding.workspace.scratch.last
-      |> Stdlib.Test.equal(ran.onboarding.workspace.scratch.last) ])
+      |> Test.equal(ran.onboarding.workspace.scratch.last) ])
 
 
 test editorMouseAndSelection =
-  let size = Stdlib.Cli.Tui.Size { width = 80, height = 24 }
-  let typed =
-    press(editor(), Stdlib.Cli.Stdin.Key.Key.None, Some("let n = 21\nn * 2"))
-
+  let size = Cli.Tui.Size { width = 80, height = 24 }
+  let typed = press(editor(), Cli.Stdin.Key.Key.None, Some("let n = 21\nn * 2"))
   let click(
     s: Cli.Workspace.State,
     row: Int64,
@@ -479,16 +439,16 @@ test editorMouseAndSelection =
   let (startResult, _) =
     Cli.Workspace.selectionPane(typed, Workspace.leftClick(3, 57), size)
 
-  Stdlib.Test.all(
-    [ cursor.onboarding.workspace.scratch.buf.row |> Stdlib.Test.equal(0)
+  Test.all(
+    [ cursor.onboarding.workspace.scratch.buf.row |> Test.equal(0)
 
-      cursor.onboarding.workspace.scratch.buf.col |> Stdlib.Test.equal(4)
+      cursor.onboarding.workspace.scratch.buf.col |> Test.equal(4)
 
-      Cli.Workspace.experimentEditing(console) |> Stdlib.Test.equal(false)
+      Cli.Workspace.experimentEditing(console) |> Test.equal(false)
 
-      Cli.Workspace.experimentEditing(back) |> Stdlib.Test.equal(true)
+      Cli.Workspace.experimentEditing(back) |> Test.equal(true)
 
       back.onboarding.workspace.scratch.buf
-      |> Stdlib.Test.equal(cursor.onboarding.workspace.scratch.buf)
+      |> Test.equal(cursor.onboarding.workspace.scratch.buf)
 
-      endCode < startResult |> Stdlib.Test.equal(true) ])
+      endCode < startResult |> Test.equal(true) ])

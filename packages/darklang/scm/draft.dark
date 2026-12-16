@@ -43,10 +43,10 @@ let read(unit: Unit): Picture =
   let bindings = PackageOps.draftChangesIn(branchId, rows)
   let review = PackageOps.dependencyReview(bindings)
   // A review that fails repoints nothing; `pendingConstraints.blocked` says why.
-  let (_, repoints) = review |> Stdlib.Result.withDefault(([], []))
+  let (_, repoints) = review |> Result.withDefault(([], []))
   let pendingConstraints =
     Constraints.pendingWithOutdated(
-      review |> Stdlib.Result.map(fun((stale, _)) -> Constraints.outdatedFindings(stale)))
+      review |> Result.map(fun((stale, _)) -> Constraints.outdatedFindings(stale)))
 
   Picture
     { bindings = bindings
@@ -54,7 +54,7 @@ let read(unit: Unit): Picture =
       propagated = PackageOps.propagatedNames()
       repoints = PackageOps.repointsFromReview(repoints)
       conflicts = Conflicts.pending()
-      constraints = Stdlib.List.length(pendingConstraints.findings)
+      constraints = List.length(pendingConstraints.findings)
       ops = PackageOps.draftOpCount() }
 
 
@@ -89,31 +89,31 @@ let counts(unit: Unit): Counts =
   let bindings = PackageOps.draftChangesIn(branchId, rows)
   let review = PackageOps.dependencyReview(bindings)
   // A review that fails repoints nothing; `pendingConstraints.blocked` says why.
-  let (_, repoints) = review |> Stdlib.Result.withDefault(([], []))
+  let (_, repoints) = review |> Result.withDefault(([], []))
   let pendingConstraints =
     Constraints.pendingWithOutdated(
-      review |> Stdlib.Result.map(fun((stale, _)) -> Constraints.outdatedFindings(stale)))
+      review |> Result.map(fun((stale, _)) -> Constraints.outdatedFindings(stale)))
 
   let propagated = PackageOps.propagatedNames()
-  let draftNames = bindings |> Stdlib.List.map(fun b -> Conflicts.fqn(b.owner, b.modules, b.name))
+  let draftNames = bindings |> List.map(fun b -> Conflicts.fqn(b.owner, b.modules, b.name))
   let fromDraft =
     pendingConstraints.findings
-    |> Stdlib.List.filter(fun f ->
-      Stdlib.List.contains(draftNames, Constraints.fqnOf(f.dependency))
-      || Stdlib.List.contains(draftNames, Constraints.fqnOf(f.usage)))
+    |> List.filter(fun f ->
+      List.contains(draftNames, Constraints.fqnOf(f.dependency))
+      || List.contains(draftNames, Constraints.fqnOf(f.usage)))
 
   Counts
-    { changed = Stdlib.List.length(bindings)
+    { changed = List.length(bindings)
       followed =
         bindings
-        |> Stdlib.List.filter(fun b ->
-          Stdlib.List.contains(propagated, Conflicts.fqn(b.owner, b.modules, b.name)))
-        |> Stdlib.List.length
-      removed = Stdlib.List.length(PackageOps.draftRemovalsIn(rows))
-      repoints = Stdlib.List.length(repoints)
+        |> List.filter(fun b ->
+          List.contains(propagated, Conflicts.fqn(b.owner, b.modules, b.name)))
+        |> List.length
+      removed = List.length(PackageOps.draftRemovalsIn(rows))
+      repoints = List.length(repoints)
       conflicts = Conflicts.pendingCount()
-      constraints = Stdlib.List.length(pendingConstraints.findings)
-      constraintsFromDraft = Stdlib.List.length(fromDraft)
+      constraints = List.length(pendingConstraints.findings)
+      constraintsFromDraft = List.length(fromDraft)
       ops = PackageOps.draftOpCount() }
 
 
@@ -122,25 +122,25 @@ let counts(unit: Unit): Counts =
 /// The split the whole draft view turns on: an entry that followed your edit is otherwise indistinguishable
 /// from one you made.
 let followed(p: Picture, b: Conflicts.Binding): Bool =
-  Stdlib.List.contains(p.propagated, Conflicts.fqn(b.owner, b.modules, b.name))
+  List.contains(p.propagated, Conflicts.fqn(b.owner, b.modules, b.name))
 
 
 /// How many of the changed names followed something rather than being edited by you.
 let followedCount(p: Picture): Int64 =
   p.bindings
-  |> Stdlib.List.filter(fun b -> followed(p, b))
-  |> Stdlib.List.length
+  |> List.filter(fun b -> followed(p, b))
+  |> List.length
 
 
 /// How many you actually authored.
 let authoredCount(p: Picture): Int64 =
-  Stdlib.List.length(p.bindings) - followedCount(p)
+  List.length(p.bindings) - followedCount(p)
 
 
 /// Everything waiting on a person right now: divergences the fold settled and standing findings. One
 /// number, because they're one question ("is anything waiting on me?").
 let needsYouCount(p: Picture): Int64 =
-  Stdlib.List.length(p.conflicts) + p.constraints
+  List.length(p.conflicts) + p.constraints
 
 
 // Rewriting MAIN's draft: dropping ops you authored but have not committed. Each is one action in F#

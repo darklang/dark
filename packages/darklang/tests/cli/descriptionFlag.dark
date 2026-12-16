@@ -39,7 +39,7 @@ test aDocBeforeTheParensIsRefused = Instance.withInstance(fun i ->
       i,
       [ "fn", "/Me.Docs.once", "/// Once.\n(x: Int64): Int64 = x" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "nothing saved")
       Instance.says(out, "--description", "the refusal points to the flag")
 
@@ -91,7 +91,7 @@ test theOtherAuthoringCommandsTakeTheFlag = Instance.withInstance(fun i ->
         "--description"
         "It is 42." ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         Instance.said(i, [ "view", "/Me.Docs.Status", "--raw" ]),
         "/// A switch.\ntype Status",

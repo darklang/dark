@@ -49,7 +49,7 @@ let parseSingleTestFromFile(filename: String, testSource: String): Result<PTTest
 
       let context =
         LanguageTools.WrittenTypesToProgramTypes.Context
-          { currentFnName = None, argMap = Stdlib.Dict.empty, localBindings = [] }
+          { currentFnName = None, argMap = Dict.empty, localBindings = [] }
 
       let (actual, _unres) =
         LanguageTools.WrittenTypesToProgramTypes.Expr.toPT(ctx, context, wtTest.actual)

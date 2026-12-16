@@ -24,7 +24,7 @@ let currentlyBound(
   kind: LanguageTools.ProgramTypes.ItemKind)
   : Option<LanguageTools.ProgramTypes.Hash> =
   PackageOps.liveBindingFor(parent, location)
-  |> Stdlib.Option.andThen(fun b ->
+  |> Option.andThen(fun b ->
     if b.itemType == LanguageTools.ProgramTypes.ItemKind.toString(kind) then
       Some(LanguageTools.ProgramTypes.Hash.Hash(b.hash))
     else
@@ -54,7 +54,7 @@ let recordPrevious(
       PackageOps.branchParentOf(branchId)
 
   ops
-  |> Stdlib.List.map(fun op ->
+  |> List.map(fun op ->
     match op with
     | SetName(location, target, None) ->
       let previous =
@@ -67,7 +67,7 @@ let recordPrevious(
       | Some((_, location)) ->
         let previous =
           PackageOps.liveBindingFor(branchId, location)
-          |> Stdlib.Option.map(fun b -> LanguageTools.ProgramTypes.Hash.Hash(b.hash))
+          |> Option.map(fun b -> LanguageTools.ProgramTypes.Hash.Hash(b.hash))
 
         LanguageTools.ProgramTypes.PackageOp.Unbind(at, previous)
       | None -> op

@@ -18,30 +18,28 @@ let measure(runs: Int64, f: Unit -> 'a): (Timing * 'a) =
 
 
 let timeRuns(n: Int64, f: Unit -> 'a, times: List<Int64>): (List<Int64> * 'a) =
-  let start = Stdlib.DateTime.__monotonicMilliseconds()
+  let start = DateTime.__monotonicMilliseconds()
   let result = f()
-  let times = Stdlib.List.prepend(times, Stdlib.DateTime.__monotonicMilliseconds() - start)
+  let times = List.prepend(times, DateTime.__monotonicMilliseconds() - start)
   if n <= 1 then (times, result) else timeRuns(n - 1, f, times)
 
 
 /// The middle of <param times>, the upper one of the two for an even count; 0 for none.
 let median(times: List<Int64>): Int64 =
-  let middle =
-    Stdlib.Int64.checkedDivide(Stdlib.List.length(times), 2) |> Stdlib.Result.withDefault(0)
-
-  let sorted = Stdlib.List.sortWith(times, fun(a, b) ->
+  let middle = Int64.checkedDivide(List.length(times), 2) |> Result.withDefault(0)
+  let sorted = List.sortWith(times, fun(a, b) ->
     if a < b then
-      Stdlib.Ordering.Less
+      Ordering.Less
     else if a > b then
-      Stdlib.Ordering.Greater
+      Ordering.Greater
     else
-      Stdlib.Ordering.Equal)
+      Ordering.Equal)
 
-  Stdlib.List.getAt(sorted, middle) |> Stdlib.Option.withDefault(0)
+  List.getAt(sorted, middle) |> Option.withDefault(0)
 
 
 let render(m: Timing): String =
   if m.runs == 1 then
-    $"  time            {Stdlib.display(m.ms)} ms"
+    $"  time            {display(m.ms)} ms"
   else
-    $"  time            {Stdlib.display(m.ms)} ms (median of {Stdlib.display(m.runs)} runs)"
+    $"  time            {display(m.ms)} ms (median of {display(m.runs)} runs)"

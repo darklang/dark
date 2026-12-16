@@ -1,21 +1,20 @@
 module Darklang.Cli.Tests.Docs
 
 let opening(text: String): String =
-  (Stdlib.String.splitOnNewline(text) |> Stdlib.List.take(5))
-  |> Stdlib.String.join("\n")
+  (String.splitOnNewline(text) |> List.take(5)) |> String.join("\n")
 
 
 /// The text of a page under `Docs.Pages`, such as `dark docs cli`.
 let pageText(id: String): String =
   Cli.Docs.RenderAndCheckPages.findPage(SCM.PackageOps.currentBranch(), id)
-  |> Stdlib.Option.map(fun page -> page.text)
-  |> Stdlib.Option.withDefault("")
+  |> Option.map(fun page -> page.text)
+  |> Option.withDefault("")
 
 
 // Readers often stop after the first screen, so the syntax comes first.
 test forAIOpensWithSyntax =
-  Stdlib.Test.expect(
-    Stdlib.String.contains(
+  Test.expect(
+    String.contains(
       opening(Cli.Docs.ForAI.content()),
       "## Dark syntax at a glance"),
     "docs for-ai opens with the syntax at a glance")
@@ -23,73 +22,73 @@ test forAIOpensWithSyntax =
 
 // The scripts page points there rather than repeating it, so the page stays a plain literal.
 test scriptsPointsToSyntax =
-  Stdlib.Test.expect(
-    Stdlib.String.contains(
+  Test.expect(
+    String.contains(
       opening(pageText("scripts")),
       "`dark docs for-ai` opens with the syntax"),
     "docs scripts points to the syntax in its opening")
 
 
 test logsAreUnderTheStore =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Docs.ForAI.content(), pageText("errors") ]
-    |> Stdlib.List.map(fun text ->
-      Stdlib.Test.expect(
-        Stdlib.String.contains(text, "~/.darklang/logs/")
-        && Stdlib.Bool.not(Stdlib.String.contains(text, "rundir/logs")),
+    |> List.map(fun text ->
+      Test.expect(
+        String.contains(text, "~/.darklang/logs/")
+        && Bool.not(String.contains(text, "rundir/logs")),
         "the logs are under ~/.darklang/logs")))
 
 
 // cli.log has only the errors that ended a command, so each page names the other logs too.
 test logsNameEveryFile =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Docs.ForAI.content(), pageText("errors") ]
-    |> Stdlib.List.map(fun text ->
-      Stdlib.Test.expect(
-        Stdlib.String.contains(text, "cli.log")
-        && Stdlib.String.contains(text, "host-audit.jsonl")
-        && Stdlib.String.contains(text, "--telemetry"),
+    |> List.map(fun text ->
+      Test.expect(
+        String.contains(text, "cli.log")
+        && String.contains(text, "host-audit.jsonl")
+        && String.contains(text, "--telemetry"),
         "the docs name cli.log, host-audit.jsonl and --telemetry")))
 
 
 // `dark docs` pages fit an 80-column terminal.
 test docsFitIn80Columns =
-  Stdlib.Test.all(
+  Test.all(
     Cli.Tests.DocsExamples.pages()
-    |> Stdlib.List.map(fun((name, text)) ->
+    |> List.map(fun((name, text)) ->
       let wide =
-        Stdlib.String.splitOnNewline(text)
-        |> Stdlib.List.filter(fun line -> Stdlib.String.length(line) > 80)
+        String.splitOnNewline(text)
+        |> List.filter(fun line -> String.length(line) > 80)
 
-      Stdlib.Test.expect(
-        Stdlib.List.isEmpty(wide),
+      Test.expect(
+        List.isEmpty(wide),
         $"""docs {name} has lines over 80 columns:\n{Stdlib.String.join(wide, "\n")}""")))
 
 
 // `dark docs` is read by people with no checkout of the repository.
 test docsNameNoRepoPaths =
-  Stdlib.Test.all(
+  Test.all(
     Cli.Tests.DocsExamples.pages()
-    |> Stdlib.List.map(fun((name, text)) ->
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(Stdlib.String.contains(text, "packages/"))
-        && Stdlib.Bool.not(Stdlib.String.contains(text, "backend/"))
-        && Stdlib.Bool.not(Stdlib.String.contains(text, ".md`")),
+    |> List.map(fun((name, text)) ->
+      Test.expect(
+        Bool.not(String.contains(text, "packages/"))
+        && Bool.not(String.contains(text, "backend/"))
+        && Bool.not(String.contains(text, ".md`")),
         $"docs {name} names no repo paths")))
 
 
 test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
   let (syntaxCode, syntax) = Instance.ran(i, [ "docs", "syntax" ])
   let afterStartWith =
-    Stdlib.String.split(
-      Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "docs" ])),
+    String.split(
+      Cli.Tui.Text.stripSgr(Instance.said(i, [ "docs" ])),
       "Start with:")
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault("")
+    |> List.last
+    |> Option.withDefault("")
 
   let (beforeAgents, afterAgents) =
-    match Stdlib.String.split(
-            Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "docs" ])),
+    match String.split(
+            Cli.Tui.Text.stripSgr(Instance.said(i, [ "docs" ])),
             "For AI agents:") with
     | [before, after] -> (before, after)
     | _ -> ("", "")
@@ -99,7 +98,7 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
       i,
       [ "eval", "Darklang.Cli.Docs.Command.Topics.formatTopicList()" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         Instance.said(i, [ "docs" ]),
         "for-ai",
@@ -107,7 +106,7 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
 
       Instance.exitedWith(listingCode, 0, "listing needs no native permission")
       Instance.says(
-        Stdlib.Cli.Tui.Text.stripSgr(listing),
+        Cli.Tui.Text.stripSgr(listing),
         "cli (commands) - CLI commands",
         "the computed page's title is listed")
 
@@ -136,9 +135,9 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
 
       Instance.doesNotSay(beforeAgents, "for-ai (", "and is listed only there")
       Cli.Workspace.loadDocBodyItems()
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun item -> item.name)
-      |> Stdlib.Test.equal(Some("syntax"))
+      |> List.head
+      |> Option.map(fun item -> item.name)
+      |> Test.equal(Some("syntax"))
 
       Instance.says(
         Instance.said(i, [ "docs", "nosuchtopic" ]),
@@ -160,7 +159,7 @@ test aPageAtATerminalGoesThroughThePager = Instance.withInstance(fun i ->
        i,
        { Instance.command([ "docs", "escapes" ]) with env = pager })).stdout
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         onTerminal([ "docs", "escapes" ]),
         "paged:",

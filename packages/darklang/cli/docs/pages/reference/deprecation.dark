@@ -131,8 +131,8 @@ saved with. Generic and value-first calls still need a usable implementation
 at runtime.
 
 ```
-Stdlib.Display.display(gadget)    // Direct trait call: continues to work
-Stdlib.display(gadget)            // Generic function: fails at runtime
+Display.display(gadget)           // Direct trait call: continues to work
+display(gadget)                   // Generic function: fails at runtime
 gadget.display                    // Value-first call: fails at runtime
 ```
 

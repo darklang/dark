@@ -10,7 +10,7 @@ module DictGeneralization =
   // Use an anonymous lambda so a separate self-reference cannot accidentally
   // preserve the return-type constraint and hide a bug in checking the key.
   test unwrapInDictKey =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           src(
             [ "let f(): Dict<Int64, Int64> ="
@@ -18,7 +18,7 @@ module DictGeneralization =
               "    let entries = Dict { (None?) : 1 }"
               "    entries)()" ]),
           "f")
-        |> Stdlib.Test.equal("failed:InvalidUnwrap")
+        |> Test.equal("failed:InvalidUnwrap")
 
         check(
           src(
@@ -27,7 +27,7 @@ module DictGeneralization =
               "    let entries = Dict { ((Error(\"stop\"))?) : 1 }"
               "    entries)()" ]),
           "f")
-        |> Stdlib.Test.equal("failed:InvalidUnwrap")
+        |> Test.equal("failed:InvalidUnwrap")
 
         check(
           src(
@@ -36,7 +36,7 @@ module DictGeneralization =
               "    let entries = Dict { ((Some(1))?) : 1 }"
               "    Some(entries))()" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           src(
@@ -45,7 +45,7 @@ module DictGeneralization =
               "    let entries = Dict { ((Error(\"stop\"))?) : 1 }"
               "    Ok(entries))()" ]),
           "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // With a literal key, the dictionary's empty-list values can be used as both
@@ -63,11 +63,11 @@ module DictGeneralization =
 
 
   test keyGeneralization =
-    Stdlib.Test.all(
-      [ check(dictionaryUses("1"), "f") |> Stdlib.Test.equal("checked:")
+    Test.all(
+      [ check(dictionaryUses("1"), "f") |> Test.equal("checked:")
 
         check(dictionaryUses("identity(1)"), "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch") ])
+        |> Test.equal("failed:TypeMismatch") ])
 
 
 // ----------------------------------------------------------------------------------
@@ -76,7 +76,7 @@ module DictGeneralization =
 
 module Unresolved =
   test unresolvedNamesAreIncomplete =
-    Stdlib.Test.all(
+    Test.all(
       [ checkFunctionAst(
           [],
           oneArg(
@@ -85,7 +85,7 @@ module Unresolved =
             LanguageTools.ProgramTypes.Expr.EValue(
               1,
               unresolved([ "Missing", "value" ]))))
-        |> Stdlib.Test.equal("incomplete:UnresolvedValueName")
+        |> Test.equal("incomplete:UnresolvedValueName")
 
         checkFunctionAst(
           [],
@@ -97,7 +97,7 @@ module Unresolved =
               unresolved([ "Missing", "fn" ]),
               [],
               [])))
-        |> Stdlib.Test.equal("incomplete:UnresolvedFunctionName")
+        |> Test.equal("incomplete:UnresolvedFunctionName")
 
         checkFunctionAst(
           [],
@@ -107,14 +107,14 @@ module Unresolved =
               []),
             tUnit(),
             unitExpr(1)))
-        |> Stdlib.Test.equal("incomplete:UnresolvedTypeName") ])
+        |> Test.equal("incomplete:UnresolvedTypeName") ])
 
 
   // Without a package value's definition, the checker cannot infer its type.
   // Report MissingValueSignature and return Incomplete.
   test missingValueSignature =
     checkFunctionAst([], oneArg(tUnit(), tInt(), useValue(1, "no-such-value")))
-    |> Stdlib.Test.equal("incomplete:MissingValueSignature")
+    |> Test.equal("incomplete:MissingValueSignature")
 
 
   // When the value being matched has an unresolved name, report that problem
@@ -141,7 +141,7 @@ module Unresolved =
                 whenCondition = None
                 rhs =
                   LanguageTools.ProgramTypes.Expr.EVariable(174, "value") } ])))
-    |> Stdlib.Test.equal("incomplete:UnresolvedValueName")
+    |> Test.equal("incomplete:UnresolvedValueName")
 
 
 // ----------------------------------------------------------------------------------
@@ -150,16 +150,16 @@ module Unresolved =
 
 module Patterns =
   test exhaustiveMatches =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           "let f(value: Bool): String = match value with | true -> \"yes\" | false -> \"no\"",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "let f(value: (Int64 * String)): Int64 = match value with | (_, _) -> 1",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           src(
@@ -169,7 +169,7 @@ module Patterns =
               "  | [ _ ] -> 1"
               "  | [_, _, ...] -> 2" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           src(
@@ -180,12 +180,12 @@ module Patterns =
               "  | ([], [_, ...]) -> 2"
               "  | ([_, ...], [_, ...]) -> 3" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "let f(value: (Bool * Bool)): Int64 = match value with | (true, _) -> 1 | (false, _) -> 0",
           "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   let nested(): String =
@@ -198,8 +198,7 @@ module Patterns =
         "  | Something(SourceFile(_)) -> 1" ])
 
 
-  test nestedEnumPatterns =
-    check(nested(), "f") |> Stdlib.Test.equal("checked:")
+  test nestedEnumPatterns = check(nested(), "f") |> Test.equal("checked:")
 
 
   let restrictive(): String =
@@ -214,25 +213,24 @@ module Patterns =
   // Matching A true leaves A false uncovered. Report Incomplete and include
   // A(false) as an example of the missing input.
   test missingCaseExample =
-    Stdlib.Test.all(
-      [ check(restrictive(), "f")
-        |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")
+    Test.all(
+      [ check(restrictive(), "f") |> Test.equal("incomplete:NonExhaustiveMatch")
 
         issues(restrictive(), "f")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ "NonExhaustiveMatch: missing match case for `A(false)`: add an arm for it, or `| _ -> ...` to catch every other value" ])
 
         check(
           "let f(x: Stdlib.Option.Option<Int64>): Int64 = match x with | Some(y) -> y",
           "f")
-        |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch") ])
+        |> Test.equal("incomplete:NonExhaustiveMatch") ])
 
 
   // Identify missing Tree cases without following Node's recursive field forever.
   // Use an abbreviated example such as Node(…) in the diagnostic.
   let tree(cases: List<String>): String =
     src(
-      Stdlib.List.concat(
+      List.concat(
         [ "type Tree = | Node(Tree) | Leaf"
           "let f (t: Tree) : Int64 ="
           "  match t with" ],
@@ -240,26 +238,26 @@ module Patterns =
 
 
   test recursiveTreeCoverage =
-    Stdlib.Test.all(
+    Test.all(
       [ check(tree([ "  | Leaf -> 0" ]), "f")
-        |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")
+        |> Test.equal("incomplete:NonExhaustiveMatch")
 
         issues(tree([ "  | Leaf -> 0" ]), "f")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ "NonExhaustiveMatch: missing match case for `Node(…)`: add an arm for it, or `| _ -> ...` to catch every other value" ])
 
         check(tree([ "  | Leaf -> 0", "  | Node(Leaf) -> 1" ]), "f")
-        |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")
+        |> Test.equal("incomplete:NonExhaustiveMatch")
 
         check(tree([ "  | Leaf -> 0", "  | Node(_) -> 1" ]), "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // In (_, true), the wildcard covers every Tree. Check the Bool element without
   // repeatedly expanding the recursive Tree type, then check the false cases.
   let treeAndBool(cases: List<String>): String =
     src(
-      Stdlib.List.concat(
+      List.concat(
         [ "type Tree = | Node(Tree) | Leaf"
           "let f (x: (Tree * Bool)) : Int64 ="
           "  match x with" ],
@@ -267,9 +265,9 @@ module Patterns =
 
 
   test wildcardCoversRecursiveType =
-    Stdlib.Test.all(
+    Test.all(
       [ check(treeAndBool([ "  | (_, true) -> 1" ]), "f")
-        |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")
+        |> Test.equal("incomplete:NonExhaustiveMatch")
 
         check(
           treeAndBool(
@@ -277,7 +275,7 @@ module Patterns =
               "  | (Leaf, false) -> 2"
               "  | (Node(_), false) -> 3" ]),
           "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // A when condition may be false. The checker does not evaluate it, so a guarded
@@ -287,39 +285,39 @@ module Patterns =
     check(
       "let f(x: Bool): Int64 = match x with | true -> 1 | false when 1 == 1 -> 0",
       "f")
-    |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")
+    |> Test.equal("incomplete:NonExhaustiveMatch")
 
 
   // `p as x` covers what `p` covers, and x has the matched value's type.
   test asPatterns =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           "let f(x: Bool): Bool = match x with | true as t -> t | false -> false",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check("let f(x: Int64): Int64 = match x with | n as m -> n + m", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "let f(x: Stdlib.Option.Option<Int64>): Int64 = match x with | Some(y) as o -> y | None -> 0",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "let f(x: Stdlib.Option.Option<Int64>): Int64 = match x with | Some(_) as o -> 1",
           "f")
-        |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")
+        |> Test.equal("incomplete:NonExhaustiveMatch")
 
         check("let f(x: Int64): String = match x with | n as m -> m", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch") ])
+        |> Test.equal("failed:TypeMismatch") ])
 
 
   // A record pattern's fields are looked up on the matched type, and each binds
   // that field's type. Fields it leaves out match anything.
   let account(cases: List<String>, returns: String): String =
     src(
-      Stdlib.List.concat(
+      List.concat(
         [ "type Status = | Active | Inactive"
           "type Account = { name: String, age: Int64, status: Status }"
           $"let f (a: Account) : {returns} ="
@@ -328,71 +326,71 @@ module Patterns =
 
 
   test recordPatterns =
-    Stdlib.Test.all(
+    Test.all(
       [ check(account([ "  | { name } -> name" ], "String"), "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           account(
             [ "  | { age = 30, name = n } -> n", "  | { name } -> name" ],
             "String"),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(account([ "  | { age } -> age" ], "String"), "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(account([ "  | { nmae } -> nmae" ], "String"), "f")
-        |> Stdlib.Test.equal("failed:UnknownRecordField")
+        |> Test.equal("failed:UnknownRecordField")
 
         check(account([ "  | { name = 3 } -> 1" ], "Int64"), "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check("let f(x: Int64): Int64 = match x with | { field } -> field", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch") ])
+        |> Test.equal("failed:TypeMismatch") ])
 
 
   // A partial record pattern covers every value of the fields it leaves out.
   test recordPatternCoverage =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           account(
             [ "  | { status = Active } -> 1"
               "  | { status = Inactive, age } -> age" ],
             "Int64"),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(account([ "  | { status = Active } -> 1" ], "Int64"), "f")
-        |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")
+        |> Test.equal("incomplete:NonExhaustiveMatch")
 
         issues(account([ "  | { status = Active } -> 1" ], "Int64"), "f")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ "NonExhaustiveMatch: missing match case for `{ status = Inactive }`: add an arm for it, or `| _ -> ...` to catch every other value" ])
 
         check(account([ "  | { age = 30 } -> 1" ], "Int64"), "f")
-        |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")
+        |> Test.equal("incomplete:NonExhaustiveMatch")
 
         check(account([ "  | { age = 30 } -> 1", "  | _ -> 0" ], "Int64"), "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // A case is unreachable when the unguarded cases above it already match every
   // value it would. Report it as a warning, like a missed case.
   let optionMatch(cases: List<String>): String =
     src(
-      Stdlib.List.concat(
+      List.concat(
         [ "let f(x: Stdlib.Option.Option<Bool>): Int64 =", "  match x with" ],
         cases))
 
 
   test unreachableCases =
-    Stdlib.Test.all(
+    Test.all(
       [ check(optionMatch([ "  | _ -> 0", "  | Some(_) -> 1" ]), "f")
-        |> Stdlib.Test.equal("incomplete:UnreachableMatchCase")
+        |> Test.equal("incomplete:UnreachableMatchCase")
 
         issues(optionMatch([ "  | _ -> 0", "  | Some(_) -> 1" ]), "f")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ "UnreachableMatchCase: This case can never match; earlier cases already match every value it would" ])
 
         check(
@@ -402,48 +400,48 @@ module Patterns =
               "  | None -> 0"
               "  | Some(_) -> 3" ]),
           "f")
-        |> Stdlib.Test.equal("incomplete:UnreachableMatchCase")
+        |> Test.equal("incomplete:UnreachableMatchCase")
 
         check(
           optionMatch(
             [ "  | Some(true) -> 1", "  | Some(_) -> 2", "  | None -> 0" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "let f(x: Bool): Int64 = match x with | true -> 1 | false -> 0 | _ -> 2",
           "f")
-        |> Stdlib.Test.equal("incomplete:UnreachableMatchCase")
+        |> Test.equal("incomplete:UnreachableMatchCase")
 
         check(
           "let f(x: Int64): Int64 = match x with | 1 -> 1 | 2 -> 2 | 1 -> 3 | _ -> 0",
           "f")
-        |> Stdlib.Test.equal("incomplete:UnreachableMatchCase")
+        |> Test.equal("incomplete:UnreachableMatchCase")
 
         check(
           "let f(x: String): Int64 = match x with | \"a\" -> 1 | \"b\" -> 2 | _ -> 0",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "let f(x: List<Int64>): Int64 = match x with | [] -> 0 | [_, ...] -> 1 | [y] -> y",
           "f")
-        |> Stdlib.Test.equal("incomplete:UnreachableMatchCase")
+        |> Test.equal("incomplete:UnreachableMatchCase")
 
         check(
           "let f(x: (Bool * Bool)): Int64 = match x with | (true, _) -> 1 | (_, true) -> 2 | (false, false) -> 3",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "let f(x: (Bool * Bool)): Int64 = match x with | (true, _) -> 1 | (_, true) -> 2 | (false, true) -> 3 | _ -> 4",
           "f")
-        |> Stdlib.Test.equal("incomplete:UnreachableMatchCase")
+        |> Test.equal("incomplete:UnreachableMatchCase")
 
         check(
           tree([ "  | Leaf -> 0", "  | Node(Leaf) -> 1", "  | Node(_) -> 2" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           account(
@@ -452,7 +450,7 @@ module Patterns =
               "  | { age } -> age" ],
             "Int64"),
           "f")
-        |> Stdlib.Test.equal("incomplete:UnreachableMatchCase")
+        |> Test.equal("incomplete:UnreachableMatchCase")
 
         // a case is still unreachable when only an or-pattern covers it
         check(
@@ -464,46 +462,45 @@ module Patterns =
               "  | B -> 2"
               "  | C -> 3" ]),
           "f")
-        |> Stdlib.Test.equal("incomplete:UnreachableMatchCase")
+        |> Test.equal("incomplete:UnreachableMatchCase")
 
         check(restrictive() + "\n  | A(true) -> 3", "f")
-        |> Stdlib.Test.equal(
-          "incomplete:NonExhaustiveMatch,UnreachableMatchCase") ])
+        |> Test.equal("incomplete:NonExhaustiveMatch,UnreachableMatchCase") ])
 
 
   // A guarded case above does not cover what follows it, but a guarded case can
   // itself be unreachable.
   test unreachableCasesAndGuards =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           "let f(x: Bool, y: Bool): Int64 = match x with | true when y -> 1 | true -> 2 | false -> 0",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "let f(x: Bool, y: Bool): Int64 = match x with | _ -> 0 | true when y -> 1",
           "f")
-        |> Stdlib.Test.equal("incomplete:UnreachableMatchCase") ])
+        |> Test.equal("incomplete:UnreachableMatchCase") ])
 
 
   // An Int64 is not a record: reject field access and record updates on it.
   test intIsNotRecord =
-    Stdlib.Test.all(
+    Test.all(
       [ check("let f(x: Int64): Int64 = x.field", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check("let f(x: Int64): Int64 = { x with field = 1 }", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch") ])
+        |> Test.equal("failed:TypeMismatch") ])
 
 
   // An empty list's element type may be unknown, but it is still a list.
   // Record operations and enum patterns on that list are definite errors.
   test emptyListAndIntShapes =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           src([ "let f(u: Unit): Int64 =", "  let xs = []", "  xs.field" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           src(
@@ -512,7 +509,7 @@ module Patterns =
               "  let _ = { xs with field = 1 }"
               "  ()" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           src(
@@ -520,18 +517,18 @@ module Patterns =
               "  let xs = []"
               "  match xs with | Missing -> 1 | _ -> 2" ]),
           "f")
-        |> Stdlib.Test.equal("failed:InvalidPattern")
+        |> Test.equal("failed:InvalidPattern")
 
         check(
           "let f(x: Int64): Int64 = match x with | Some(y) -> y | _ -> 0",
           "f")
-        |> Stdlib.Test.equal("failed:InvalidPattern") ])
+        |> Test.equal("failed:InvalidPattern") ])
 
 
   // f must work for every possible 'a, so it cannot assume that x has a field.
   test genericParamHasNoFields =
     check("let f<'a>(x: 'a): Int64 = x.field", "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   // Reject an enum-case pattern when the matched value is a record.
@@ -541,7 +538,7 @@ module Patterns =
         [ "type R = { a: Int64 }"
           "let f(r: R): Int64 = match r with | Foo -> 1" ]),
       "f")
-    |> Stdlib.Test.equal("failed:InvalidPattern")
+    |> Test.equal("failed:InvalidPattern")
 
 
   // Report the unknown case Missing. Still recognize its binding x, and skip
@@ -552,7 +549,7 @@ module Patterns =
         [ "type Only = | Valid"
           "let f(value: Only): Int64 = match value with | Missing(x) -> x" ]),
       "f")
-    |> Stdlib.Test.equal("failed:UnknownEnumCase")
+    |> Test.equal("failed:UnknownEnumCase")
 
 
   // Reject (x, x) within an or-pattern because it binds x twice. Construct the
@@ -591,7 +588,7 @@ module Patterns =
                         []) ])
                 whenCondition = None
                 rhs = LanguageTools.ProgramTypes.Expr.EVariable(70, "x") } ])))
-    |> Stdlib.Test.equal("failed:DuplicatePatternBinding")
+    |> Test.equal("failed:DuplicatePatternBinding")
 
 
   // Every alternative in an or-pattern must bind the same names. Check that the
@@ -630,7 +627,7 @@ module Patterns =
                         []) ])
                 whenCondition = None
                 rhs = intExpr(70, 1) } ])))
-    |> Stdlib.Test.equal("failed:InvalidPattern")
+    |> Test.equal("failed:InvalidPattern")
 
 
 // ----------------------------------------------------------------------------------
@@ -642,7 +639,7 @@ module Ambiguity =
   // so leaving it unknown must not make the check Incomplete.
   test discardedEmptyListChecks =
     check(src([ "let f(u: Unit): Int64 =", "  let _ = []", "  1" ]), "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // The unknown element type of a discarded list must not hide a wrong return type.
@@ -650,21 +647,21 @@ module Ambiguity =
     check(
       src([ "let f(u: Unit): Int64 =", "  let _ = []", "  \"wrong\"" ]),
       "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   // A list cannot satisfy a Bytes return type, regardless of its unknown element
   // type.
   test listIsNotBytes =
     check("let f(u: Unit): Bytes = []", "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   // Preserve the definite return-type error alongside the warning that the match
   // does not handle false. The overall verdict remains Failed.
   test returnErrorWithMissingCase =
     check("let f(value: Bool): String = match value with | true -> 1", "f")
-    |> Stdlib.Test.equal("failed:NonExhaustiveMatch,TypeMismatch")
+    |> Test.equal("failed:NonExhaustiveMatch,TypeMismatch")
 
 
   // The unused lambda never receives a record type, so the checker cannot verify
@@ -676,7 +673,7 @@ module Ambiguity =
           "  let _ = (fun record -> record.path)"
           "  ()" ]),
       "f")
-    |> Stdlib.Test.equal("incomplete:AmbiguousType")
+    |> Test.equal("incomplete:AmbiguousType")
 
 
   // f reads only the known String field path, so its result can be checked while
@@ -693,11 +690,9 @@ module Ambiguity =
 
 
   test unusedRecordField =
-    Stdlib.Test.all(
-      [ check(found(), "f") |> Stdlib.Test.equal("checked:")
-
-        check(found(), "unfixed")
-        |> Stdlib.Test.equal("incomplete:AmbiguousType") ])
+    Test.all(
+      [ check(found(), "f") |> Test.equal("checked:")
+        check(found(), "unfixed") |> Test.equal("incomplete:AmbiguousType") ])
 
 
   // Passing an empty list through identity and discarding the result does not
@@ -723,7 +718,7 @@ module Ambiguity =
                [ LanguageTools.ProgramTypes.Expr.EList(100, []) ]),
              LanguageTools.ProgramTypes.Expr.EUnit(7))))
      outcomeSummary(outcome))
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // Calling the Unit parameter is an error at the application node (3), not
@@ -740,8 +735,8 @@ module Ambiguity =
              LanguageTools.ProgramTypes.Expr.EVariable(4, "value"),
              [],
              [ LanguageTools.ProgramTypes.Expr.EList(100, []) ])))
-     Stdlib.List.map(outcome.diagnostics, fun i -> i.nodeId))
-    |> Stdlib.Test.equal([ Some(3) ])
+     List.map(outcome.diagnostics, fun i -> i.nodeId))
+    |> Test.equal([ Some(3) ])
 
 
   // y y would require y's function type to contain itself. With the unused local
@@ -751,4 +746,4 @@ module Ambiguity =
     check(
       src([ "let f(u: Unit): Int64 =", "  let g = (fun y -> y(y))", "  1" ]),
       "f")
-    |> Stdlib.Test.equal("incomplete:AmbiguousType,OccursCheckFailed")
+    |> Test.equal("incomplete:AmbiguousType,OccursCheckFailed")

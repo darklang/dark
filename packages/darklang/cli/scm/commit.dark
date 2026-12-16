@@ -32,8 +32,8 @@ let isKnownFlag(a: String): Bool =
   || a == "--yes"
   || a == "-m"
   || a == "--message"
-  || Stdlib.String.startsWith(a, "--json")
-  || Stdlib.String.startsWith(a, "--include=")
+  || String.startsWith(a, "--json")
+  || String.startsWith(a, "--include=")
   || a == "--allow-unresolved"
   || a == "--allow-type-errors"
 
@@ -41,13 +41,13 @@ let isKnownFlag(a: String): Bool =
 /// Repeated, comma-separated `--include=` flags, flattened. `--include=A,B --include=C` is three names.
 let parseInclude(args: List<String>): List<String> =
   args
-  |> Stdlib.List.filter(fun a -> Stdlib.String.startsWith(a, "--include="))
-  |> Stdlib.List.map(fun a -> Stdlib.String.dropFirst(a, Stdlib.String.length("--include=")))
-  |> Stdlib.List.map(fun raw -> Stdlib.String.split(raw, ","))
-  |> Stdlib.List.flatten
-  |> Stdlib.List.map(fun n -> Stdlib.String.trim(n))
-  |> Stdlib.List.filter(fun n -> n != "")
-  |> Stdlib.List.unique
+  |> List.filter(fun a -> String.startsWith(a, "--include="))
+  |> List.map(fun a -> String.dropFirst(a, String.length("--include=")))
+  |> List.map(fun raw -> String.split(raw, ","))
+  |> List.flatten
+  |> List.map(fun n -> String.trim(n))
+  |> List.filter(fun n -> n != "")
+  |> List.unique
 
 
 /// Anything that LOOKS like a flag and isn't one.
@@ -56,9 +56,8 @@ let parseInclude(args: List<String>): List<String> =
 /// message text while the command quietly commits the whole draft.
 let unknownFlags(args: List<String>): List<String> =
   args
-  |> Stdlib.List.takeWhile(fun a -> a != "--")
-  |> Stdlib.List.filter(fun a ->
-    Stdlib.String.startsWith(a, "-") && Stdlib.Bool.not(isKnownFlag(a)))
+  |> List.takeWhile(fun a -> a != "--")
+  |> List.filter(fun a -> String.startsWith(a, "-") && Bool.not(isKnownFlag(a)))
 
 
 /// Report unsupported flags and refuse. True when the caller should stop.
@@ -66,7 +65,7 @@ let refuseUnknownFlags(args: List<String>): Bool =
   match unknownFlags(args) with
   | [] -> false
   | flags ->
-    flags |> Stdlib.List.iter(fun f -> printError($"unknown flag \"{f}\"."))
+    flags |> List.iter(fun f -> printError($"unknown flag \"{f}\"."))
     printHint("`dark commit --help` lists what it takes.")
     true
 
@@ -75,29 +74,29 @@ let parseArgs(args: List<String>): Args =
   // Every word after `--` is message.
   let afterDashes =
     args
-    |> Stdlib.List.dropWhile(fun a -> a != "--")
-    |> Stdlib.List.drop(1)
+    |> List.dropWhile(fun a -> a != "--")
+    |> List.drop(1)
 
-  let args = args |> Stdlib.List.takeWhile(fun a -> a != "--")
-  let autoConfirm = Stdlib.List.contains(args, "-y") || Stdlib.List.contains(args, "--yes")
+  let args = args |> List.takeWhile(fun a -> a != "--")
+  let autoConfirm = List.contains(args, "-y") || List.contains(args, "--yes")
 
   // `-m` is accepted as a no-op marker: the message is positional, but a decade of git muscle
   // memory types `commit -m "msg"`, and refusing it risks the message. The token after `-m` is
   // simply the message.
-  let args = args |> Stdlib.List.filter(fun a -> a != "-m" && a != "--message")
+  let args = args |> List.filter(fun a -> a != "-m" && a != "--message")
 
   // Everything that isn't a flag is the message, so the flags have to come out first or they land in it.
   let words =
     args
-    |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(Stdlib.String.startsWith(a, "-")))
-    |> Stdlib.List.concat(afterDashes)
+    |> List.filter(fun a -> Bool.not(String.startsWith(a, "-")))
+    |> List.concat(afterDashes)
 
   Args
-    { message = Stdlib.String.trim(Stdlib.String.join(words, " "))
+    { message = String.trim(String.join(words, " "))
       autoConfirm = autoConfirm
       include = parseInclude(args)
-      allowUnresolved = Stdlib.List.contains(args, "--allow-unresolved")
-      allowTypeErrors = Stdlib.List.contains(args, "--allow-type-errors") }
+      allowUnresolved = List.contains(args, "--allow-unresolved")
+      allowTypeErrors = List.contains(args, "--allow-type-errors") }
 
 
 let itemKindOf(itemType: String): LanguageTools.ProgramTypes.ItemKind =
@@ -111,7 +110,7 @@ let itemKindOf(itemType: String): LanguageTools.ProgramTypes.ItemKind =
 
 
 let locationOf(b: SCM.Conflicts.Binding): LanguageTools.ProgramTypes.ItemLocation =
-  let modules = if b.modules == "" then [] else Stdlib.String.split(b.modules, ".")
+  let modules = if b.modules == "" then [] else String.split(b.modules, ".")
   LanguageTools.ProgramTypes.ItemLocation { owner = b.owner, modules = modules, name = b.name }
 
 
@@ -138,7 +137,7 @@ let previousHashesOfAll(
   : List<(SCM.Conflicts.Binding * List<LanguageTools.ProgramTypes.Hash>)> =
   let everBound =
     bindings
-    |> Stdlib.List.map(fun b -> (locationOf(b), itemKindOf(b.itemType)))
+    |> List.map(fun b -> (locationOf(b), itemKindOf(b.itemType)))
     |> SCM.Propagation.everBoundHashesFor
 
   let historiesOn(id: Uuid): Dict<String, List<String>> =
@@ -151,20 +150,20 @@ let previousHashesOfAll(
   let current = SCM.PackageOps.currentBranch()
   let ofCurrent = if current == branchId then ofBranchId else historiesOn(current)
   bindings
-  |> Stdlib.List.map(fun b ->
+  |> List.map(fun b ->
     let key = SCM.Conflicts.bindingKey(b.owner, b.modules, b.name)
     let historyIn(histories: Dict<String, List<String>>): List<String> =
-      Stdlib.Dict.get(histories, key) |> Stdlib.Option.withDefault([])
+      Dict.get(histories, key) |> Option.withDefault([])
 
     let onMain =
-      Stdlib.Dict.get(
+      Dict.get(
         everBound,
         SCM.Propagation.everBoundKey(
           b.owner,
           b.modules,
           b.name,
           LanguageTools.ProgramTypes.ItemKind.toString(itemKindOf(b.itemType))))
-      |> Stdlib.Option.withDefault([])
+      |> Option.withDefault([])
 
     // What `Packages.Propagate.getAllPreviousHashes` returns: on a branch, the branch's own versions
     // newest-first in front of main's, since they happened after the history it forked from.
@@ -172,13 +171,13 @@ let previousHashesOfAll(
       (if SCM.Branch.isMain(branchId) then
          onMain
        else
-         Stdlib.List.concat(
+         List.concat(
            historyIn(ofBranchId)
-           |> Stdlib.List.reverse
-           |> Stdlib.List.map(fun h -> LanguageTools.ProgramTypes.Hash.Hash(h))
-           |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.List.contains(onMain, h))),
+           |> List.reverse
+           |> List.map(fun h -> LanguageTools.ProgramTypes.Hash.Hash(h))
+           |> List.filter(fun h -> Bool.not(List.contains(onMain, h))),
            onMain))
-      |> Stdlib.List.map(LanguageTools.ProgramTypes.hashToString)
+      |> List.map(LanguageTools.ProgramTypes.hashToString)
 
     let fromBranch = if SCM.Branch.isMain(current) then [] else historyIn(ofCurrent)
 
@@ -186,10 +185,10 @@ let previousHashesOfAll(
     // edit replaced". `unique` keeps first occurrences, so the head stays the head. `fromMain` is
     // newest-first already; the chain history is oldest-first, hence the reverse.
     let previous =
-      Stdlib.List.concat(fromMain, Stdlib.List.reverse(fromBranch))
-      |> Stdlib.List.unique
-      |> Stdlib.List.filter(fun h -> h != b.hash)
-      |> Stdlib.List.map(fun h -> LanguageTools.ProgramTypes.Hash.Hash(h))
+      List.concat(fromMain, List.reverse(fromBranch))
+      |> List.unique
+      |> List.filter(fun h -> h != b.hash)
+      |> List.map(fun h -> LanguageTools.ProgramTypes.Hash.Hash(h))
 
     (b, previous))
 
@@ -210,7 +209,7 @@ let propagateOne(
             itemKindOf(b.itemType),
             previous,
             LanguageTools.ProgramTypes.Hash.Hash(b.hash)) with
-    | Ok(repoints) -> Stdlib.List.length(repoints)
+    | Ok(repoints) -> List.length(repoints)
     | Error(e) ->
       printError($"propagation failed for {b.name}: {e}")
       0
@@ -219,8 +218,8 @@ let propagateOne(
 /// The widest of a set of names, so the notes beside them line up instead of stair-stepping.
 let widest(names: List<String>): Int64 =
   names
-  |> Stdlib.List.map(fun n -> Stdlib.String.length(n))
-  |> Stdlib.List.fold(0, fun(acc, n) -> if n > acc then n else acc)
+  |> List.map(fun n -> String.length(n))
+  |> List.fold(0, fun(acc, n) -> if n > acc then n else acc)
 
 
 /// Everything the review needs, computed once. Both the pretty view and `--json` read this, so an agent and
@@ -261,7 +260,7 @@ let review(state: AppState): Review =
 /// Show the versions this selection will commit. A rename can need an earlier
 /// caller version while the caller's newest edit stays in the draft.
 let selectedReview(state: AppState, all: Review, names: List<String>): Review =
-  if Stdlib.List.isEmpty(names) then
+  if List.isEmpty(names) then
     all
   else
     match SCM.PartialCommit.plan(names) with
@@ -269,10 +268,10 @@ let selectedReview(state: AppState, all: Review, names: List<String>): Review =
     | Ok((ids, _)) ->
       let rows =
         SCM.PackageOps.draftOpRowsFor(SCM.PackageOps.currentBranch())
-        |> Stdlib.List.filter(fun row -> Stdlib.List.contains(ids, row.id))
+        |> List.filter(fun row -> List.contains(ids, row.id))
 
       let words = SCM.PackageOps.draftEntriesFromOpRows(rows)
-      let bindings = words |> Stdlib.List.filterMap(fun word -> word.binding)
+      let bindings = words |> List.filterMap(fun word -> word.binding)
       let previous = previousHashesOfAll(state.currentBranchId, bindings)
       // Keep all.withPrevious so propagation can still update callers for the whole draft.
       { all with
@@ -280,8 +279,8 @@ let selectedReview(state: AppState, all: Review, names: List<String>): Review =
           items = ScmJson.changedItems(state.currentBranchId, [], previous)
           removed =
             words
-            |> Stdlib.List.filterMap(fun word ->
-              if Stdlib.Option.isNone(word.binding) then
+            |> List.filterMap(fun word ->
+              if Option.isNone(word.binding) then
                 Some(SCM.Conflicts.fqn(word.owner, word.modules, word.name))
               else
                 None) }
@@ -291,15 +290,15 @@ let selectedReview(state: AppState, all: Review, names: List<String>): Review =
 /// captured by a rename. Later fixes left in the draft cannot validate those versions.
 let typeCheckSelection(names: List<String>): LanguageTools.AtRestTypeChecker.Report =
   let branch = SCM.PackageOps.currentBranch()
-  if Stdlib.List.isEmpty(names) then
+  if List.isEmpty(names) then
     SCM.PackageOps.typeCheckDraft(branch)
   else
     match SCM.PartialCommit.plan(names) with
     | Error(_) -> SCM.PackageOps.typeCheckDraft(branch)
     | Ok((ids, _)) ->
       SCM.PackageOps.draftEntriesFor(branch)
-      |> Stdlib.List.filter(fun entry -> Stdlib.List.contains(ids, entry.id))
-      |> Stdlib.List.map(fun entry -> entry.op)
+      |> List.filter(fun entry -> List.contains(ids, entry.id))
+      |> List.map(fun entry -> entry.op)
       |> SCM.PackageOps.typeCheckOps
 
 
@@ -307,10 +306,10 @@ let typeCheckSelection(names: List<String>): LanguageTools.AtRestTypeChecker.Rep
 /// it: a repoint is a consequence of the EDIT, not of which ops you chose to stamp.
 let propagateAll(state: AppState, r: Review): Int64 =
   r.withPrevious
-  |> Stdlib.List.map(fun entry ->
+  |> List.map(fun entry ->
     let (b, previous) = entry
     propagateOne(state.currentBranchId, b, previous))
-  |> Stdlib.List.fold(0, fun(acc, n) -> acc + n)
+  |> List.fold(0, fun(acc, n) -> acc + n)
 
 
 /// Commit only what `--include=` named, plus what it depends on. Two things differ from a whole-draft
@@ -329,7 +328,7 @@ let commitSelected(
   match SCM.PartialCommit.plan(names) with
   | Error(e) -> Error(e)
   | Ok((opIds, pulledIn)) ->
-    if Stdlib.List.isEmpty(opIds) then
+    if List.isEmpty(opIds) then
       Error("that selection has nothing to commit -- `dark status` shows what the draft holds.")
     else
       let moved = propagateAll(state, r)
@@ -353,12 +352,11 @@ let commitSelected(
       | Error(e) -> Error(SCM.Actions.failureMessage(e))
       | Ok(c) ->
         let _ =
-          if Stdlib.List.isEmpty(pulledIn) then
+          if List.isEmpty(pulledIn) then
             ()
           else
             // stderr: `commit --json -y --include` reaches this, and its stdout is the JSON alone.
-            Stderr.ok(
-              $"  also committed (needed by what you named): {Stdlib.String.join(pulledIn, ", ")}")
+            Stderr.ok($"  also committed (needed by what you named): {String.join(pulledIn, ", ")}")
 
         Ok((c.hash, c.stamped, moved))
 
@@ -397,12 +395,11 @@ let executeJson(state: AppState, args: List<String>): AppState =
     if parsed.message == "" && parsed.autoConfirm then
       "no-message"
     else if
-      Stdlib.Bool.not(parsed.allowUnresolved)
-      && Stdlib.Bool.not(
-        Stdlib.List.isEmpty(SCM.PackageOps.unresolvedInDraft(SCM.PackageOps.currentBranch())))
+      Bool.not(parsed.allowUnresolved)
+      && Bool.not(List.isEmpty(SCM.PackageOps.unresolvedInDraft(SCM.PackageOps.currentBranch())))
     then
       "unresolved-names"
-    else if Stdlib.Bool.not(parsed.allowTypeErrors) then
+    else if Bool.not(parsed.allowTypeErrors) then
       let report = typeCheckSelection(parsed.include)
       match report.verdict with
       | Failed -> "type-errors"
@@ -427,7 +424,7 @@ let executeJson(state: AppState, args: List<String>): AppState =
     else if refusal != "" then
       (false, "", 0, 0, "")
     else if parsed.autoConfirm then
-      match if Stdlib.List.isEmpty(parsed.include) then
+      match if List.isEmpty(parsed.include) then
               commit(state, r, parsed.message)
             else
               commitSelected(state, r, parsed.message, parsed.include) with
@@ -474,15 +471,11 @@ let refuseUnresolved(parsed: Args): Bool =
     | broken ->
       printError("cannot commit: these reference names that don't resolve.")
       broken
-      |> Stdlib.List.iter(fun((label, names)) ->
-        Stdlib.printErrorLine($"  {label}")
-        names
-        |> Stdlib.List.iter(fun n ->
-          Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"    - {n}"))))
+      |> List.iter(fun((label, names)) ->
+        printErrorLine($"  {label}")
+        names |> List.iter(fun n -> printErrorLine(Cli.UI.Colors.error($"    - {n}"))))
 
-      printHint(
-        "author what's missing, or `dark commit --allow-unresolved` to record it as-is.")
-
+      printHint("author what's missing, or `dark commit --allow-unresolved` to record it as-is.")
       true
 
 
@@ -512,25 +505,23 @@ let refuseTypeErrors(parsed: Args): Bool =
       // uses (it resolves referenced names and dedupes).
       let branchId = SCM.PackageOps.currentBranch()
       report.items
-      |> Stdlib.List.iter(fun item ->
+      |> List.iter(fun item ->
         match item.verdict with
         | Failed ->
           let label = Packages.Typecheck.itemLabel(branchId, item.item)
-          Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"    {label}:"))
+          printErrorLine(Cli.UI.Colors.error($"    {label}:"))
           Packages.AtRestCheck.itemIssueLines(branchId, item, [])
-          |> Stdlib.List.iter(fun line ->
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"    {line}")))
+          |> List.iter(fun line -> printErrorLine(Cli.UI.Colors.error($"    {line}")))
         | _ -> ())
 
       // The report's own lists are the union of the items' -- printing both doubles every line. They
       // stand alone only when the checker could not produce items at all (an unavailable report).
       let _ =
-        if Stdlib.List.isEmpty(report.items) then
-          Stdlib.List.concat(
+        if List.isEmpty(report.items) then
+          List.concat(
             Packages.AtRestCheck.issueLines(branchId, report.diagnostics),
             Packages.AtRestCheck.issueLines(branchId, report.warnings))
-          |> Stdlib.List.iter(fun line ->
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"    {line}")))
+          |> List.iter(fun line -> printErrorLine(Cli.UI.Colors.error($"    {line}")))
         else
           ()
 
@@ -553,19 +544,17 @@ let executePretty(state: AppState, args: List<String>): AppState =
   // A commit is what other machines pull, and its message is the one sentence they get. An empty
   // one is nearly always a slipped Enter, so it is refused rather than recorded forever. At a
   // terminal without -y, the review comes first and then asks for it.
-  else if
-    parsed.message == "" && (parsed.autoConfirm || Stdlib.Bool.not(Stdlib.Cli.UI.Prompt.canAsk()))
-  then
+  else if parsed.message == "" && (parsed.autoConfirm || Bool.not(Cli.UI.Prompt.canAsk())) then
     printError("a commit needs a message: `dark commit \"what changed\"`.")
     { state with exitCode = 1 }
   // An `--include` naming nothing in the draft is a typo, and the review screen would otherwise show
   // the WHOLE draft over a selection that commits none of it -- the one dishonesty a review screen
   // cannot afford.
   else if
-    Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.include))
-    && Stdlib.Bool.not(Stdlib.List.isEmpty(SCM.PartialCommit.unknownNames(parsed.include)))
+    Bool.not(List.isEmpty(parsed.include))
+    && Bool.not(List.isEmpty(SCM.PartialCommit.unknownNames(parsed.include)))
   then
-    let unknown = Stdlib.String.join(SCM.PartialCommit.unknownNames(parsed.include), ", ")
+    let unknown = String.join(SCM.PartialCommit.unknownNames(parsed.include), ", ")
     printError($"--include names things not in your draft: {unknown}.")
     printHint("names are exact item names; `dark status` lists what the draft holds.")
     failed(state)
@@ -576,42 +565,40 @@ let executePretty(state: AppState, args: List<String>): AppState =
   else
     let withPrevious = r.withPrevious
     let lines = Changes.ofDraft(state.currentBranchId, r.items, r.removed)
-    Changes.render(state.output, lines) |> Stdlib.List.iter(fun l -> Stderr.line(l))
+    Changes.render(state.output, lines) |> List.iter(fun l -> Stderr.line(l))
 
     // PROPAGATES TO -- outcomes, not ops. This is a PREVIEW; nothing is authored until you say yes.
     let repoints = r.propagates
-    if Stdlib.List.isEmpty(repoints) then
+    if List.isEmpty(repoints) then
       ()
     else
       Stderr.line("")
       Stderr.ok(
-        $"  PROPAGATES TO ({Stdlib.display(Stdlib.List.length(repoints))})   (auto, reduced to final versions)")
+        $"  PROPAGATES TO ({display(List.length(repoints))})   (auto, reduced to final versions)")
 
-      let repointWidth = widest(repoints |> Stdlib.List.map(fun rp -> rp.name))
+      let repointWidth = widest(repoints |> List.map(fun rp -> rp.name))
       repoints
-      |> Stdlib.List.iter(fun rp ->
+      |> List.iter(fun rp ->
         let name = ScmJson.pad(rp.name, repointWidth)
         Stderr.line($"    ~ {name}  -> uses {rp.uses}"))
 
     // CONFLICTS -- already auto-resolved; this is the "and you should know" line.
     let conflicts = r.conflicts
-    if Stdlib.List.isEmpty(conflicts) then
+    if List.isEmpty(conflicts) then
       ()
     else
       Stderr.line("")
-      Stderr.ok(
-        $"  CONFLICTS ({Stdlib.display(Stdlib.List.length(conflicts))})   auto-resolved, needs your ok")
-
-      conflicts |> Stdlib.List.iter(fun c -> Stderr.line(SCM.Conflicts.summaryLine(c)))
+      Stderr.ok($"  CONFLICTS ({display(List.length(conflicts))})   auto-resolved, needs your ok")
+      conflicts |> List.iter(fun c -> Stderr.line(SCM.Conflicts.summaryLine(c)))
       printHint("`dark conflicts` to inspect / override")
 
     // Show the requested names before asking for confirmation.
     let _ =
-      if Stdlib.List.isEmpty(parsed.include) then
+      if List.isEmpty(parsed.include) then
         ()
       else
         printNote(
-          $"""  --include: only {Stdlib.String.join(parsed.include, ", ")} (and what they pull in) will commit; the rest stays a draft.""")
+          $"""  --include: only {String.join(parsed.include, ", ")} (and what they pull in) will commit; the rest stays a draft.""")
 
     // `confirmExplicit`, so a piped stdin is a NO: docs promise a review-then-ask, and a script
     // that wants no prompt says `-y`. `confirm` would treat "nobody there" as a yes. `[y/N]`,
@@ -621,20 +608,19 @@ let executePretty(state: AppState, args: List<String>): AppState =
         if
           Prompt.confirmExplicit(
             Confirm.assumeIf(parsed.autoConfirm),
-            Stdlib.Cli.UI.Colors.warning("\n  Commit this change? [y/N]: "))
+            Cli.UI.Colors.warning("\n  Commit this change? [y/N]: "))
         then
           parsed.message
         else
           ""
       else
-        Stdlib.printErrorLine("")
-        Stdlib.Cli.UI.Prompt.ask(
-          Stdlib.Cli.UI.Colors.warning("  Commit message (empty leaves it a draft):"))
-        |> Stdlib.Option.map(fun m -> Stdlib.String.trim(m))
-        |> Stdlib.Option.withDefault("")
+        printErrorLine("")
+        Cli.UI.Prompt.ask(Cli.UI.Colors.warning("  Commit message (empty leaves it a draft):"))
+        |> Option.map(fun m -> String.trim(m))
+        |> Option.withDefault("")
 
     if message == "" then
-      if Stdlib.Cli.UI.Prompt.canAsk() || parsed.autoConfirm then
+      if Cli.UI.Prompt.canAsk() || parsed.autoConfirm then
         Stderr.ok("  left as a draft.")
       else
         Stderr.line(Prompt.refuseWithoutTerminal("Commit", state.commandLine))
@@ -642,7 +628,7 @@ let executePretty(state: AppState, args: List<String>): AppState =
       failed(state)
     else
       let outcome =
-        if Stdlib.List.isEmpty(parsed.include) then
+        if List.isEmpty(parsed.include) then
           commit(state, r, message)
         else
           commitSelected(state, r, message, parsed.include)
@@ -655,18 +641,15 @@ let executePretty(state: AppState, args: List<String>): AppState =
         let moved = if moved == 0 then [] else [ $"{Text.plural(moved, "dependent")} repointed" ]
 
         let held =
-          if Stdlib.List.isEmpty(parsed.include) then
+          if List.isEmpty(parsed.include) then
             []
           else
-            let n = Stdlib.List.length(SCM.PackageOps.draftBindings())
+            let n = List.length(SCM.PackageOps.draftBindings())
             [ $"{Text.plural(n, "item")} still in the draft" ]
 
-        let parts = Stdlib.List.concat(Changes.counts(lines), Stdlib.List.concat(moved, held))
-        Stdlib.printLine(
-          Changes.verdict(
-            state.output,
-            $"committed {Stdlib.String.first(hash, 8)} {message}",
-            parts))
+        let parts = List.concat(Changes.counts(lines), List.concat(moved, held))
+        printLine(
+          Changes.verdict(state.output, $"committed {String.first(hash, 8)} {message}", parts))
 
         state
 
@@ -717,7 +700,7 @@ let help(_state: AppState): String =
     "Propagation runs on the way through, so the repoint ops land in"
     "the same commit."
     "`dark status` is the short version of the same thing." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =

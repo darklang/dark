@@ -73,14 +73,13 @@ let annotate(
   match trace with
   | None ->
     (
-      Stdlib.List.prepend(
+      List.prepend(
         TraceVerbs.whyEmpty("run something that calls it"),
         $"no recorded trace went through {fn} yet"),
       None)
   | Some(r) ->
     match LanguageTools.ProgramTypes.ItemLocation.parse(fn)
-          |> Stdlib.Option.andThen(fun l ->
-            LanguageTools.PackageManager.Function.find(branchId, l)) with
+          |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l)) with
     | None -> ([ $"no function named {fn} on this branch" ], None)
     | Some(hash) ->
       match LanguageTools.PackageManager.Function.get(hash) with
@@ -90,17 +89,17 @@ let annotate(
         let problem = TraceVerbs.problemJson(branchId, r.id, stop)
         let values =
           collected
-          |> Stdlib.List.map(fun pair ->
+          |> List.map(fun pair ->
             let (id, dv) = pair
-            (Stdlib.display(id), PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, dv)))
-          |> Stdlib.Dict.fromEntries
+            (display(id), PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, dv)))
+          |> Dict.fromEntries
 
         let ctx =
           { PrettyPrinter.ProgramTypes.Context.forBranch(branchId) with
               liveValues = values
               breakForValues = true }
 
-        (PrettyPrinter.ProgramTypes.packageFn(ctx, fnDef) |> Stdlib.String.split("\n"), problem)
+        (PrettyPrinter.ProgramTypes.packageFn(ctx, fnDef) |> String.split("\n"), problem)
 
 
 /// Where the cursor lands after a reload, given the ids now on screen, where it was, and the trace
@@ -112,12 +111,12 @@ let annotate(
 let pickCursor(ids: List<String>, cursor: Int64, keep: Option<String>): Int64 =
   let found =
     match keep with
-    | Some(id) -> Stdlib.List.findFirstIndex(ids, fun i -> i == id)
+    | Some(id) -> List.findFirstIndex(ids, fun i -> i == id)
     | None -> None
 
   match found with
   | Some(i) -> i
-  | None -> Stdlib.max(0, Stdlib.min(cursor, Stdlib.List.length(ids) - 1))
+  | None -> max(0, min(cursor, List.length(ids) - 1))
 
 
 /// When a trace ran, without asking what time it is now.
@@ -128,9 +127,9 @@ let pickCursor(ids: List<String>, cursor: Int64, keep: Option<String>): Int64 =
 /// panel is open while traces arrive, so "2 minutes ago" would be wrong within a minute of being
 /// painted unless every tick recomputed it.
 let clockFreeTime(created: String): String =
-  match Stdlib.String.split(created, "T") with
+  match String.split(created, "T") with
   | [_, rest] ->
-    match Stdlib.String.split(rest, ".") with
+    match String.split(rest, ".") with
     | [] -> created
     | [hms] -> hms
     | [hms, ...] -> hms
@@ -149,15 +148,15 @@ let reload(
   // Read first, so a write that lands while this runs moves it past what was read.
   let storeVersion = LanguageTools.Live.version()
   let traces = Tracing.Store.wentThroughNamed(branchId, fn, 25)
-  let cursor = pickCursor(traces |> Stdlib.List.map(fun r -> r.id), cursor, keep)
-  let (source, problem) = annotate(accountID, branchId, fn, Stdlib.List.getAt(traces, cursor))
+  let cursor = pickCursor(traces |> List.map(fun r -> r.id), cursor, keep)
+  let (source, problem) = annotate(accountID, branchId, fn, List.getAt(traces, cursor))
   let traceLines =
     traces
-    |> Stdlib.List.indexedMap(fun(i, r) ->
+    |> List.indexedMap(fun(i, r) ->
       let mark = if i == cursor then "> " else "  "
       let id = Text.shortIdText(r.id)
-      let at = Stdlib.Text.padEndToWidth(clockFreeTime(r.created), 16)
-      let status = Stdlib.Text.padEndToWidth(TraceVerbs.statusText(r.status), 10)
+      let at = Text.padEndToWidth(clockFreeTime(r.created), 16)
+      let status = Text.padEndToWidth(TraceVerbs.statusText(r.status), 10)
       let input = Tracing.Format.inputText(r)
       $"{mark}{id}  {status}{at}{Text.oneLineAt(40, input)}")
 
@@ -178,7 +177,7 @@ let init(): Model =
   let branchId = SCM.PackageOps.currentBranch()
 
   // `traces show <fn> --watch` sets it before opening this view; unset, nothing is followed.
-  let fn = Stdlib.Option.withDefault(LanguageTools.LocalStore.configGet(fnKey), "")
+  let fn = Option.withDefault(LanguageTools.LocalStore.configGet(fnKey), "")
   reload(accountID, branchId, fn, 0, None)
 
 
@@ -192,8 +191,8 @@ let update(m: Model, event: LiveView.Host.Event<Msg>): Model =
     // Stay on the trace being read, not on its position in a list that grows from the top.
     let here =
       m.traces
-      |> Stdlib.List.getAt(m.cursor)
-      |> Stdlib.Option.map(fun r -> r.id)
+      |> List.getAt(m.cursor)
+      |> Option.map(fun r -> r.id)
 
     reload(m.accountID, m.branchId, m.fn, m.cursor, here)
   | Key(k) ->
@@ -203,11 +202,11 @@ let update(m: Model, event: LiveView.Host.Event<Msg>): Model =
     | _ -> m
 
 
-let render(m: Model): Stdlib.Cli.UI.Node.Node<Msg> =
+let render(m: Model): Cli.UI.Node.Node<Msg> =
   let traces =
     match m.traceLines with
-    | [] -> Stdlib.Cli.UI.Node.dim("  (no traces yet)")
-    | _ -> Stdlib.Cli.UI.Node.Node.Rows(m.traceLines)
+    | [] -> Cli.UI.Node.dim("  (no traces yet)")
+    | _ -> Cli.UI.Node.Node.Rows(m.traceLines)
 
   // The same decision the page and `--json` use, printed as a band. Only the medium differs.
   let problem =
@@ -222,23 +221,19 @@ let render(m: Model): Stdlib.Cli.UI.Node.Node<Msg> =
       // dim rows. Joined into the band they would run off the edge mid-sentence, losing exactly
       // the two parts a reader needs: the error and what to do.
       let rest =
-        [ p.why |> Stdlib.Option.map(fun _ -> p.message), p.advice ]
-        |> Stdlib.List.filterMap(fun x -> x)
-        |> Stdlib.List.map(fun line -> Stdlib.Cli.UI.Node.dim($"  {line}"))
+        [ p.why |> Option.map(fun _ -> p.message), p.advice ]
+        |> List.filterMap(fun x -> x)
+        |> List.map(fun line -> Cli.UI.Node.dim($"  {line}"))
 
-      Stdlib.List.prepend(
-        rest,
-        Stdlib.Cli.UI.Node.band(Stdlib.Cli.UI.Node.Severity.Warning, headline))
+      List.prepend(rest, Cli.UI.Node.band(Cli.UI.Node.Severity.Warning, headline))
     | None -> []
 
-  Stdlib.Cli.UI.Node.column(
-    Stdlib.List.flatten(
-      [ [ Stdlib.Cli.UI.Node.bold(m.fn)
-          Stdlib.Cli.UI.Node.dim(
-            $"  {Text.plural(Stdlib.List.length(m.traces), "trace")}, newest first")
-
+  Cli.UI.Node.column(
+    List.flatten(
+      [ [ Cli.UI.Node.bold(m.fn)
+          Cli.UI.Node.dim($"  {Text.plural(List.length(m.traces), "trace")}, newest first")
           traces
-          Stdlib.Cli.UI.Node.text("")
-          Stdlib.Cli.UI.Node.Node.Rows(m.source) ]
+          Cli.UI.Node.text("")
+          Cli.UI.Node.Node.Rows(m.source) ]
 
         problem ]))

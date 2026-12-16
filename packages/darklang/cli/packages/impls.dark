@@ -35,19 +35,13 @@ let resolveTrait(
   // `==` and the Bool operators alias to fn names rather than traits, so they keep the symbol.
   let traitPath =
     match Search.operatorAlias(traitPath) with
-    | Some(name)
-      when Stdlib.String.first(name, 1)
-           != Stdlib.String.toLowercase(Stdlib.String.first(name, 1)) ->
-      name
+    | Some(name) when String.first(name, 1) != String.toLowercase(String.first(name, 1)) -> name
     | _ -> traitPath
 
   match traitHashAt(state.currentBranchId, state.packageData.currentLocation, traitPath) with
   | Ok(h) -> Ok(h)
   | Error(msg) ->
-    if
-      Stdlib.String.startsWith(traitPath, "Stdlib.")
-      || Stdlib.String.startsWith(traitPath, "Darklang.")
-    then
+    if String.startsWith(traitPath, "Stdlib.") || String.startsWith(traitPath, "Darklang.") then
       Error(msg)
     else
       match traitHashAt(
@@ -65,8 +59,7 @@ let resolveTrait(
 /// Empty when the trait is unresolved.
 let methodCalls(branchId: Uuid, i: LanguageTools.ProgramTypes.TraitImpl.TraitImpl): List<String> =
   match traitLocation(i) with
-  | Some(loc) ->
-    i.methods |> Stdlib.List.map(fun((method, _)) -> methodCallName(branchId, loc, method))
+  | Some(loc) -> i.methods |> List.map(fun((method, _)) -> methodCallName(branchId, loc, method))
   | None -> []
 
 
@@ -89,16 +82,16 @@ let methodCallName(
   : String =
   let written =
     match loc.owner, loc.modules with
-    | "Darklang", ["Stdlib", ...rest] -> Stdlib.List.prepend(rest, "Stdlib")
-    | _ -> Stdlib.List.prepend(loc.modules, loc.owner)
+    | "Darklang", ["Stdlib", ...rest] -> List.prepend(rest, "Stdlib")
+    | _ -> List.prepend(loc.modules, loc.owner)
 
   let beside =
     LanguageTools.ProgramTypes.ItemLocation
       { owner = loc.owner, modules = loc.modules, name = method }
 
   match LanguageTools.PackageManager.Function.find(branchId, beside) with
-  | Some(_) -> Stdlib.String.join(Stdlib.List.append(written, method), ".")
-  | None -> Stdlib.String.join(Stdlib.List.flatten([ written, [ loc.name, method ] ]), ".")
+  | Some(_) -> String.join(List.append(written, method), ".")
+  | None -> String.join(List.flatten([ written, [ loc.name, method ] ]), ".")
 
 
 /// The operator a standard-library trait method is written with: `modulo` is `a % b`. None for
@@ -146,31 +139,31 @@ let callExamples(
         match r.name with
         | Package(hash) ->
           LanguageTools.PackageManager.Trait.get(hash)
-          |> Stdlib.Option.map(fun t -> t.methods)
-          |> Stdlib.Option.withDefault([])
+          |> Option.map(fun t -> t.methods)
+          |> Option.withDefault([])
       | Error(_) -> []
 
     i.methods
-    |> Stdlib.List.map(fun((method, _)) ->
+    |> List.map(fun((method, _)) ->
       match operatorSyntax(loc, method) with
       | Some(op) -> op
       | None ->
         let name = methodCallName(branchId, loc, method)
         let parameters =
           declared
-          |> Stdlib.List.findFirst(fun m -> m.name == method)
-          |> Stdlib.Option.map(fun m ->
+          |> List.findFirst(fun m -> m.name == method)
+          |> Option.map(fun m ->
             m.parameters
-            |> Stdlib.List.filter(fun p ->
+            |> List.filter(fun p ->
               match p.typ with
               | TUnit -> false
               | _ -> true)
-            |> Stdlib.List.map(fun p -> p.name))
-          |> Stdlib.Option.withDefault([])
+            |> List.map(fun p -> p.name))
+          |> Option.withDefault([])
 
         match parameters with
         | [] -> $"{name}<{PrettyPrinter.ProgramTypes.typeReference(ctx, i.self)}>()"
-        | names -> $"{name}({Stdlib.String.join(names, ", ")})")
+        | names -> $"{name}({String.join(names, ", ")})")
 
 
 /// The name of the implementation, or its short hash when nothing binds it.
@@ -192,15 +185,15 @@ let statusOf(
   let cHash = LanguageTools.ProgramTypes.hashToString(c.source)
   let rivals =
     candidates
-    |> Stdlib.List.filter(fun d ->
+    |> List.filter(fun d ->
       LanguageTools.ProgramTypes.hashToString(d.source) != cHash
       && describeSelf(branchId, d.self) == selfStr)
 
-  if rivals |> Stdlib.List.any(fun d -> d.stamp == "" && c.stamp == "") then
+  if rivals |> List.any(fun d -> d.stamp == "" && c.stamp == "") then
     "unordered"
   else if
     rivals
-    |> Stdlib.List.any(fun d ->
+    |> List.any(fun d ->
       SCM.Conflicts.beats(
         d.stamp,
         LanguageTools.ProgramTypes.hashToString(d.source),
@@ -224,35 +217,33 @@ let printJson(
     match candidates with
     | [c, ...] ->
       c.methods
-      |> Stdlib.Dict.keys
-      |> Stdlib.List.sort
+      |> Dict.keys
+      |> List.sort
     | [] -> []
 
   let methodsJson =
     methods
-    |> Stdlib.List.map(fun m -> jsonStr(m))
-    |> Stdlib.String.join(",")
+    |> List.map(fun m -> jsonStr(m))
+    |> String.join(",")
 
   let implsJson =
     candidates
-    |> Stdlib.List.sortBy(fun c -> describeSelf(branchId, c.self))
-    |> Stdlib.List.map(fun c ->
+    |> List.sortBy(fun c -> describeSelf(branchId, c.self))
+    |> List.map(fun c ->
       let self = jsonStr(describeSelf(branchId, c.self))
       let name = jsonStr(sourceNameOf(branchId, c.source))
       let hash = jsonStr(LanguageTools.ProgramTypes.hashToString(c.source))
       let status = jsonStr(statusOf(branchId, candidates, c))
       $"{{\"self\":{self},\"name\":{name},\"hash\":{hash},\"status\":{status}}}")
-    |> Stdlib.String.join(",")
+    |> String.join(",")
 
-  Stdlib.printLine(
+  printLine(
     $"{{\"trait\":{jsonStr(traitName)},\"methods\":[{methodsJson}],\"implementations\":[{implsJson}]}}")
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let json = Stdlib.List.contains(args, "--json")
-  let positional =
-    args |> Stdlib.List.filter(fun a -> Stdlib.String.startsWith(a, "-") |> Stdlib.Bool.not)
-
+  let json = List.contains(args, "--json")
+  let positional = args |> List.filter(fun a -> String.startsWith(a, "-") |> Bool.not)
   match positional with
   | [traitPath] ->
     match resolveTrait(state, traitPath) with
@@ -273,9 +264,9 @@ let execute(state: AppState, args: List<String>): AppState =
           | [] -> traitPath
 
         printJson(state.currentBranchId, traitName, candidates)
-      else if Stdlib.List.isEmpty(candidates) then
-        Stdlib.printLine(
-          Stdlib.Cli.UI.Colors.dimText(
+      else if List.isEmpty(candidates) then
+        printLine(
+          Cli.UI.Colors.dimText(
             $"No implementations of {traitPath} on this branch. `dark search {traitPath} --impl` looks on others."))
       else
         // Sorted, because the store returns candidates in whatever order its index does.
@@ -283,23 +274,22 @@ let execute(state: AppState, args: List<String>): AppState =
           match candidates with
           | [c, ...] ->
             c.methods
-            |> Stdlib.Dict.keys
-            |> Stdlib.List.sort
-            |> Stdlib.String.join(", ")
+            |> Dict.keys
+            |> List.sort
+            |> String.join(", ")
           | [] -> ""
 
-        Stdlib.printLine($"{traitPath}  ({methodNames})")
+        printLine($"{traitPath}  ({methodNames})")
 
         // 12 is a floor, so a page of short type names still has a column.
         let selfWidth =
           candidates
-          |> Stdlib.List.map(fun c ->
-            Stdlib.String.displayWidth(describeSelf(state.currentBranchId, c.self)))
-          |> Stdlib.List.fold(12, fun(acc, w) -> if w > acc then w else acc)
+          |> List.map(fun c -> String.displayWidth(describeSelf(state.currentBranchId, c.self)))
+          |> List.fold(12, fun(acc, w) -> if w > acc then w else acc)
 
         candidates
-        |> Stdlib.List.sortBy(fun c -> describeSelf(state.currentBranchId, c.self))
-        |> Stdlib.List.iter(fun c ->
+        |> List.sortBy(fun c -> describeSelf(state.currentBranchId, c.self))
+        |> List.iter(fun c ->
           let selfStr = describeSelf(state.currentBranchId, c.self)
           let sourceName = sourceNameOf(state.currentBranchId, c.source)
 
@@ -307,14 +297,13 @@ let execute(state: AppState, args: List<String>): AppState =
           let note =
             match statusOf(state.currentBranchId, candidates, c) with
             | "unordered" ->
-              Stdlib.Cli.UI.Colors.dimText(
-                "  nothing orders these two, so a call errors; deprecate one")
+              Cli.UI.Colors.dimText("  nothing orders these two, so a call errors; deprecate one")
             | "shadowed" ->
-              Stdlib.Cli.UI.Colors.dimText("  not used; a newer implementation for this type runs")
+              Cli.UI.Colors.dimText("  not used; a newer implementation for this type runs")
             | _ -> ""
 
-          Stdlib.printLine(
-            $"  {Stdlib.Text.padEndToWidth(selfStr, selfWidth)} {Stdlib.Cli.UI.Colors.dimText(sourceName)}{note}"))
+          printLine(
+            $"  {Text.padEndToWidth(selfStr, selfWidth)} {Cli.UI.Colors.dimText(sourceName)}{note}"))
 
       state
   | _ ->
@@ -347,7 +336,7 @@ let help(_state: AppState): String =
     "Related:"
     "  search <name> --trait   find a trait anywhere"
     "  constraints             two implementations of one trait for one type, as a finding" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// The traits in the current module, then the stdlib's, which is where a bare name resolves.
@@ -362,8 +351,8 @@ let complete(state: AppState, args: List<String>): List<Completion.CompletionIte
     let (_, _, _, _, stdlib, _, _) =
       Query.allDirectDescendantNames(state.currentBranchId, [ "Darklang", "Stdlib" ])
 
-    Stdlib.List.flatten([ here, stdlib ])
-    |> Stdlib.List.unique
-    |> Stdlib.List.sort
-    |> Stdlib.List.map(Completion.simple)
+    List.flatten([ here, stdlib ])
+    |> List.unique
+    |> List.sort
+    |> List.map(Completion.simple)
   | _ -> []

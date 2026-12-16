@@ -14,21 +14,21 @@ module DictionarySignatures =
 
 
 test dictionarySignatures =
-  Stdlib.Test.all(
+  Test.all(
     [ DictionarySignatures.same(
         LanguageTools.ProgramTypes.TypeReference.TString,
         LanguageTools.ProgramTypes.TypeReference.TBigInt)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       DictionarySignatures.same(
         LanguageTools.ProgramTypes.TypeReference.TBigInt,
         LanguageTools.ProgramTypes.TypeReference.TBigInt)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       DictionarySignatures.same(
         LanguageTools.ProgramTypes.TypeReference.TString,
         LanguageTools.ProgramTypes.TypeReference.TBool)
-      |> Stdlib.Test.equal(false) ])
+      |> Test.equal(false) ])
 
 
 // `d` and `e` hash the same, but each calls its own callee and follows only its edits.
@@ -38,7 +38,7 @@ test twinCallersSavedTogetherKeepTheirOwnCallee = Instance.withInstance(fun i ->
       "let a2(): Int64 = 7"
       "let d(): Int64 = a() + 3"
       "let e(): Int64 = a2() + 3" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
   let (defined, out) =
     Instance.runWithStdin(i, [ "import", "-", "/Me.Twin" ], source)
@@ -53,10 +53,10 @@ test twinCallersSavedTogetherKeepTheirOwnCallee = Instance.withInstance(fun i ->
 
   let dNow = Instance.said(i, [ "eval", "Me.Twin.d()" ])
   let eNow = Instance.said(i, [ "eval", "Me.Twin.e()" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(defined, 0, out)
       Instance.says(d, "a() + 3", "d calls a")
       Instance.says(e, "a2() + 3", "e calls a2")
       Instance.exitedWith(edited, 0, editOut)
-      Stdlib.String.trim(dNow) |> Stdlib.Test.equal("73")
-      Stdlib.String.trim(eNow) |> Stdlib.Test.equal("10") ]))
+      String.trim(dNow) |> Test.equal("73")
+      String.trim(eNow) |> Test.equal("10") ]))

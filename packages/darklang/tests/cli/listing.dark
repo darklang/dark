@@ -3,12 +3,12 @@ module Darklang.Cli.Tests.Listing
 module GroupedByModule =
   // Modules sorted, leaves in the order they came.
   test groupedByModule =
-    Stdlib.Test.all(
+    Test.all(
       [ Cli.Listing.groupedByModule([ "B.y.f", "A.g", "B.y.e", "A.h", "top" ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ ("", [ "top" ]), ("A", [ "g", "h" ]), ("B.y", [ "f", "e" ]) ])
 
-        Cli.Listing.groupedByModule([]) |> Stdlib.Test.equal([]) ])
+        Cli.Listing.groupedByModule([]) |> Test.equal([]) ])
 
 
 /// "Not found" names the path, once. Naming it at the traversal covers every caller,
@@ -19,10 +19,8 @@ test notFoundNamesThePath = Instance.withInstance(fun i ->
   let missing = "Darklang.Stdlib.NoSuchModule.thing"
   let expected = "Not found: Darklang.Stdlib.NoSuchModule"
   let viewed = Instance.output(i, [ "view", missing ])
-  let twice =
-    Stdlib.List.length(Stdlib.String.split(viewed, "NoSuchModule")) > 2
-
-  Stdlib.Test.all(
+  let twice = List.length(String.split(viewed, "NoSuchModule")) > 2
+  Test.all(
     [ Instance.says(viewed, expected, "view names the path")
 
       Instance.says(
@@ -35,9 +33,7 @@ test notFoundNamesThePath = Instance.withInstance(fun i ->
         expected,
         "nav names it")
 
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(twice),
-        $"view names the path once: {viewed}") ]))
+      Test.expect(Bool.not(twice), $"view names the path once: {viewed}") ]))
 
 
 /// `tree` refuses what it cannot show: an unknown flag must not be dropped with the real ones,
@@ -55,7 +51,7 @@ test treeRefusesWhatItCannotShow = Instance.withInstance(fun i ->
 
   // The header the render prints. Seeing it in a refusal means it showed a tree anyway.
   let header = "Package tree from"
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         badFlag,
         "does not take `--zzbogus`",
@@ -75,14 +71,14 @@ test treeRefusesWhatItCannotShow = Instance.withInstance(fun i ->
 /// The reference listings answer: `builtins` by module, `commands` from the registry.
 test referenceListingsAnswer =
   Instance.withInstance(fun i ->
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.says(
-          Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "builtins" ])),
+          Cli.Tui.Text.stripSgr(Instance.said(i, [ "builtins" ])),
           "Int64:",
           "builtins lists them by module")
 
         Instance.says(
-          Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "commands" ])),
+          Cli.Tui.Text.stripSgr(Instance.said(i, [ "commands" ])),
           "nav",
           "commands lists the registry") ]))
 
@@ -95,26 +91,25 @@ test fullNamesAfterNav =
   let walk = fun(start, path) ->
     Cli.Packages.Traversal.traverse(branch, start, path)
 
-  Stdlib.Test.all(
+  Test.all(
     [ walk(inList, "Stdlib.String.length")
-      |> Stdlib.Test.equal(walk(root, "Stdlib.String.length"))
+      |> Test.equal(walk(root, "Stdlib.String.length"))
 
       walk(inList, "Darklang.Stdlib.String.length")
-      |> Stdlib.Test.equal(walk(root, "Darklang.Stdlib.String.length"))
+      |> Test.equal(walk(root, "Darklang.Stdlib.String.length"))
 
       walk(inList, "Stdlib.String")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Ok(Cli.Packages.moduleAt([ "Darklang", "Stdlib", "String" ])))
 
-      walk(inList, "map")
-      |> Stdlib.Test.equal(walk(root, "Darklang.Stdlib.List.map"))
+      walk(inList, "map") |> Test.equal(walk(root, "Darklang.Stdlib.List.map"))
 
       walk(inList, "Stdlib.String.nope")
-      |> Stdlib.Test.equal(Error("Not found: Stdlib.String.nope"))
+      |> Test.equal(Error("Not found: Stdlib.String.nope"))
 
       // completing a module leaves a trailing dot
       walk(root, "Darklang.Cli.")
-      |> Stdlib.Test.equal(Ok(Cli.Packages.moduleAt([ "Darklang", "Cli" ]))) ])
+      |> Test.equal(Ok(Cli.Packages.moduleAt([ "Darklang", "Cli" ]))) ])
 
 
 /// A name a command creates means the same wherever you stand, as a name it looks up does.
@@ -126,18 +121,17 @@ test createdFullNamesAfterNav =
   let at = fun(start, name) ->
     Cli.Packages.Location.parseFrom(branch, start, name)
 
-  Stdlib.Test.all(
+  Test.all(
     [ at(inList, "Darklang.Stdlib.String.made")
-      |> Stdlib.Test.equal(at(root, "Darklang.Stdlib.String.made"))
+      |> Test.equal(at(root, "Darklang.Stdlib.String.made"))
 
       at(inList, "Stdlib.String.made")
-      |> Stdlib.Test.equal(at(root, "Darklang.Stdlib.String.made"))
+      |> Test.equal(at(root, "Darklang.Stdlib.String.made"))
 
-      at(inList, "made")
-      |> Stdlib.Test.equal(at(root, "Darklang.Stdlib.List.made"))
+      at(inList, "made") |> Test.equal(at(root, "Darklang.Stdlib.List.made"))
 
       at(darklang, "Stdlib.List.made")
-      |> Stdlib.Test.equal(at(root, "Darklang.Stdlib.List.made")) ])
+      |> Test.equal(at(root, "Darklang.Stdlib.List.made")) ])
 
 
 // A path that names nothing gets the same "did you mean" as a name in code.
@@ -145,15 +139,15 @@ test missedPathSuggestsCodeNames =
   let branch = SCM.Branch.mainBranchId
   let root = Cli.Packages.moduleAt([])
   let walk = fun path -> Cli.Packages.Traversal.traverse(branch, root, path)
-  Stdlib.Test.all(
+  Test.all(
     [ walk("Stdlib.List.lenght")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "Not found: Stdlib.List.lenght. Did you mean `Stdlib.List.length`?"))
 
       walk("Stdlib.Int64.toString")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "Not found: Stdlib.Int64.toString. Did you mean `Stdlib.display`?"))
 
-      walk("Zzz.Nope.nope") |> Stdlib.Test.equal(Error("Not found: Zzz")) ])
+      walk("Zzz.Nope.nope") |> Test.equal(Error("Not found: Zzz")) ])

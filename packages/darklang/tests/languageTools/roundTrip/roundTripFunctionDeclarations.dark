@@ -4,7 +4,7 @@ module Darklang.LanguageTools.Parser.RoundTrip.Tests
 // backend/tests/Tests/LibParser.RoundTrip.Tests.fs; helpers are in roundTrip.dark.
 
 test functionDeclarations =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "function doc comment",
         "/// Greets a user\nlet greet(name: String): String = \"Hello \" + name",
@@ -101,7 +101,7 @@ test functionDeclarations =
 // A sized number prints bare where a bare one would be stored the same, and keeps its suffix
 // elsewhere. Each re-parse hashes as the first parse did.
 test suffixesOnlyWhereNeeded =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTripWith(
         "let f(x: UInt8): UInt8 = x",
         "an argument",

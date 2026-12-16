@@ -108,7 +108,7 @@ let canMerge(branchId: Uuid): Result<Unit, MergeRefusal> =
     // "Active" must mean the same here as in the message below, which tells you to merge OR ARCHIVE the
     // children -- counting archived ones as active makes that advice a dead end.
     // A failed read raises rather than answering "no children", so the guard cannot fail open.
-    else if Stdlib.List.isEmpty(query(BranchFilter.ChildrenOf(branchId))) then
+    else if List.isEmpty(query(BranchFilter.ChildrenOf(branchId))) then
       Ok()
     else
       Error(MergeRefusal.HasActiveChildren)
@@ -120,7 +120,7 @@ let canMerge(branchId: Uuid): Result<Unit, MergeRefusal> =
 /// branch with no name goes by its id.
 let activeChildNames(branchId: Uuid): List<String> =
   query(BranchFilter.ChildrenOf(branchId))
-  |> Stdlib.List.map(fun b -> if b.name == "" then b.id else b.name)
+  |> List.map(fun b -> if b.name == "" then b.id else b.name)
 
 
 //  listings
@@ -144,8 +144,8 @@ type BranchRow =
 /// Every active branch, oldest first.
 let list(): List<BranchRow> =
   query(BranchFilter.All)
-  |> Stdlib.List.filterMap(fun b ->
-    match Stdlib.Uuid.parse(b.id) with
+  |> List.filterMap(fun b ->
+    match Uuid.parse(b.id) with
     // A row whose id will not parse is skipped, not fatal: this feeds every listing and the LSP
     // tree, and one bad row taking all of them down is worse than one branch missing from the list.
     | Ok(id) ->
@@ -163,8 +163,8 @@ let list(): List<BranchRow> =
 /// hid, and asking for it separately keeps `listLines` returning only what it will print.
 let mergedCount(): Int64 =
   list()
-  |> Stdlib.List.filter(fun b -> b.merged)
-  |> Stdlib.List.length
+  |> List.filter(fun b -> b.merged)
+  |> List.length
 
 
 /// The branch list, one line each. <param includeMerged> false drops the ones already merged -- the
@@ -179,44 +179,44 @@ let listLines(includeMerged: Bool): List<String> =
     else
       // A parent this store has never registered is a colleague's branch that was not pulled
       // with its child. The id alone reads as corruption; say what it is instead.
-      match Stdlib.List.findFirst(branches, fun p -> p.id == parentId) with
+      match List.findFirst(branches, fun p -> p.id == parentId) with
       | Some(p) when p.name != "" -> p.name
-      | Some(_) -> Stdlib.String.first(Stdlib.display(parentId), 8)
+      | Some(_) -> String.first(display(parentId), 8)
       | None ->
-        let short = Stdlib.String.first(Stdlib.display(parentId), 8)
+        let short = String.first(display(parentId), 8)
         $"{short} (a branch not in this store)"
 
-  let shown = branches |> Stdlib.List.filter(fun b -> includeMerged || Stdlib.Bool.not(b.merged))
-  let labelOf(b: BranchRow): String = if b.name == "" then Stdlib.display(b.id) else b.name
+  let shown = branches |> List.filter(fun b -> includeMerged || Bool.not(b.merged))
+  let labelOf(b: BranchRow): String = if b.name == "" then display(b.id) else b.name
   let width =
     shown
-    |> Stdlib.List.map(fun b -> Stdlib.String.length(labelOf(b)))
-    |> Stdlib.List.fold(0, fun(acc, n) -> Stdlib.max(acc, n))
+    |> List.map(fun b -> String.length(labelOf(b)))
+    |> List.fold(0, fun(acc, n) -> max(acc, n))
 
   shown
-  |> Stdlib.List.map(fun b ->
+  |> List.map(fun b ->
     let status =
       if b.merged then
         "merged"
       else if b.ops == 1 then
         "1 op"
       else
-        $"{Stdlib.display(b.ops)} ops"
+        $"{display(b.ops)} ops"
 
-    let label = Stdlib.String.padEnd(labelOf(b), ' ', width)
+    let label = String.padEnd(labelOf(b), ' ', width)
     $"  {label}  off {parentLabel(b.parent)} · {status}")
 
 
 /// The names a branch has recorded a base for -- i.e. every name it has touched.
 let touchedNames(branchId: Uuid): List<String> =
-  baseRecords(branchId) |> Stdlib.List.map(fun b -> b.name)
+  baseRecords(branchId) |> List.map(fun b -> b.name)
 
 
 /// The bases <param branchId> recorded, one per name it touched.
 let baseRecords(branchId: Uuid): List<Conflicts.NameBase> =
   query(BranchFilter.NameBasesOf(branchId))
-  |> Stdlib.List.map(fun b -> b.nameBases)
-  |> Stdlib.List.flatten
+  |> List.map(fun b -> b.nameBases)
+  |> List.flatten
 
 
 /// The key a name is looked up by. `branch_name_bases` and `locations` both spell a name as
@@ -235,7 +235,7 @@ let fqnOf(owner: String, modules: String, name: String): String =
 /// A branch's recorded bases: the parent's hash per name AT THE FORK, which is what a later comparison is
 /// against. `(owner, modules, name, base_hash)` rows, unformatted.
 let nameBases(branchId: Uuid): List<(String * String * String * String)> =
-  baseRecords(branchId) |> Stdlib.List.map(fun b -> (b.owner, b.modules, b.name, b.baseHash))
+  baseRecords(branchId) |> List.map(fun b -> (b.owner, b.modules, b.name, b.baseHash))
 
 
 /// The parent's CURRENT hash for each name this branch has a base for -- the state a child forks from and
@@ -245,8 +245,8 @@ let nameBases(branchId: Uuid): List<(String * String * String * String)> =
 /// Committed only: rebasing onto a parent's draft would pull its uncommitted work into the branch.
 let parentHashesForBases(_parentId: Uuid, branchId: Uuid): Dict<String, String> =
   Bindings.query(Bindings.BindingFilter.AboveBases(branchId))
-  |> Stdlib.List.map(fun b -> (nameKey(b.owner, b.modules, b.name), b.hash))
-  |> Stdlib.Dict.fromEntries
+  |> List.map(fun b -> (nameKey(b.owner, b.modules, b.name), b.hash))
+  |> Dict.fromEntries
 
 
 /// Names the PARENT has moved since this branch forked, given bases and hashes already read: its current
@@ -259,12 +259,12 @@ let divergedIn(
   parentHashes: Dict<String, String>)
   : List<String> =
   bases
-  |> Stdlib.List.filterMap(fun row ->
+  |> List.filterMap(fun row ->
     let (o, m, n, baseHash) = row
     let current =
       parentHashes
-      |> Stdlib.Dict.get(nameKey(o, m, n))
-      |> Stdlib.Option.withDefault("")
+      |> Dict.get(nameKey(o, m, n))
+      |> Option.withDefault("")
 
     if current == baseHash then None else Some(fqnOf(o, m, n)))
 
@@ -293,7 +293,7 @@ type Rebased =
 /// branch, and merge is unblocked. The union of both halves of <fn rebaseDetailed>, for callers that want one list.
 let rebase(branchId: Uuid): Result<List<String>, String> =
   match rebaseDetailed(branchId) with
-  | Ok(r) -> Ok(Stdlib.List.unique(Stdlib.List.concat(r.diverged, r.repointed)))
+  | Ok(r) -> Ok(List.unique(List.concat(r.diverged, r.repointed)))
   | Error(e) -> Error(e)
 
 
@@ -302,9 +302,9 @@ let rebase(branchId: Uuid): Result<List<String>, String> =
 /// so a caller written on a branch calls what the parent runs once the two meet.
 let outdatedRepoints(branchId: Uuid): Result<List<Actions.Repoint>, String> =
   Constraints.detectOutdatedUsagesOn(branchId)
-  |> Stdlib.Result.map(fun findings ->
+  |> Result.map(fun findings ->
     findings
-    |> Stdlib.List.filterMap(fun f ->
+    |> List.filterMap(fun f ->
       match f.detail with
       | Versions(using, current) ->
         Some(
@@ -337,18 +337,18 @@ let rebaseDetailed(branchId: Uuid): Result<Actions.Reconciled, String> =
 /// "owner.Module.Sub.name" -> (owner, dotted-modules, name). The inverse of <fn fqnOf>, and it has to
 /// stay that way: `dark resolve <name>` is handed back a name a conflict listing printed.
 let parseFqn(fqn: String): Option<(String * String * String)> =
-  match Stdlib.String.split(fqn, ".") with
+  match String.split(fqn, ".") with
   | [] -> None
   | [_single] -> None
   | [owner, ...rest] ->
     // The LAST segment is the name; everything between owner and it is the module path.
-    let n = Stdlib.List.length(rest)
+    let n = List.length(rest)
     let modules =
       rest
-      |> Stdlib.List.take(n - 1)
-      |> (fun ms -> Stdlib.String.join(ms, "."))
+      |> List.take(n - 1)
+      |> (fun ms -> String.join(ms, "."))
 
-    match Stdlib.List.last(rest) with
+    match List.last(rest) with
     | Some(name) -> Some((owner, modules, name))
     | None -> None
 
@@ -359,7 +359,7 @@ let parseFqn(fqn: String): Option<(String * String * String)> =
 /// whatever the query happened to return. Skips an op this build cannot decode rather than raising: a
 /// peer's op on a newer format is stored here on purpose.
 let ownFrontierOps(branchId: Uuid): List<(Uuid * LanguageTools.ProgramTypes.PackageOp)> =
-  ownFrontierOpsWithSource(branchId) |> Stdlib.List.map(fun((id, op, _)) -> (id, op))
+  ownFrontierOpsWithSource(branchId) |> List.map(fun((id, op, _)) -> (id, op))
 
 
 /// <fn ownFrontierOps>, with what put each op on the branch: 'op', 'propagation' or 'resolution' (see
@@ -368,8 +368,8 @@ let ownFrontierOpsWithSource(
   branchId: Uuid)
   : List<(Uuid * LanguageTools.ProgramTypes.PackageOp * String)> =
   ownOpRows(branchId)
-  |> Stdlib.List.filterMap(fun row ->
-    match Stdlib.Uuid.parse(row.id), row.op with
+  |> List.filterMap(fun row ->
+    match Uuid.parse(row.id), row.op with
     | Ok(id), Some(op) -> Some((id, op, row.source))
     | _ -> None)
 
@@ -388,15 +388,15 @@ let opBindsKey(
   : Option<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
   let (owner, modules, name) = key
   let matches(loc: LanguageTools.ProgramTypes.ItemLocation): Bool =
-    loc.owner == owner && Stdlib.String.join(loc.modules, ".") == modules && loc.name == name
+    loc.owner == owner && String.join(loc.modules, ".") == modules && loc.name == name
 
   LanguageTools.ProgramTypes.PackageOp.bindingOps(op)
-  |> Stdlib.List.filterMap(fun effect ->
+  |> List.filterMap(fun effect ->
     match effect with
     | SetName(loc, target, _) -> if matches(loc) then Some((loc, target)) else None
     | Decision(_, loc, _, Override(target)) -> if matches(loc) then Some((loc, target)) else None
     | _ -> None)
-  |> Stdlib.List.last
+  |> List.last
 
 
 /// Which version of a name `resolve` keeps.

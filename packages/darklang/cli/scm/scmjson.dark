@@ -185,7 +185,7 @@ type BranchJson =
 
 
 /// What each `--json` answer below is: the text, or why a value has no JSON form.
-type JsonText = Result<String, Stdlib.Json.SerializeError.SerializeError>
+type JsonText = Result<String, Json.SerializeError.SerializeError>
 
 
 /// One op on a branch, as `dark branch ops <branch> --json` reports it. `seq` is its position, oldest first.
@@ -275,7 +275,7 @@ let changedItem(
       name = name
       hash = b.hash
       change = change
-      followed = Stdlib.List.contains(propagated, name)
+      followed = List.contains(propagated, name)
       newEffects = newEffects }
 
 
@@ -286,40 +286,40 @@ let changedItems(
   propagated: List<String>,
   entries: List<(SCM.Conflicts.Binding * List<LanguageTools.ProgramTypes.Hash>)>)
   : List<ChangedItem> =
-  let locations = entries |> Stdlib.List.map(fun((b, _)) -> (b.owner, b.modules, b.name))
+  let locations = entries |> List.map(fun((b, _)) -> (b.owner, b.modules, b.name))
 
   let committed =
     SCM.PackageOps.committedBindingsOn(branchId, locations)
-    |> Stdlib.List.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+    |> List.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
 
   entries
-  |> Stdlib.List.map(fun((b, previous)) ->
-    let existed = Stdlib.List.contains(committed, SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+  |> List.map(fun((b, previous)) ->
+    let existed = List.contains(committed, SCM.Conflicts.fqn(b.owner, b.modules, b.name))
     changedItem(branchId, propagated, b, existed, previous))
 
 
 /// Right-pad to <param width> so a column of names lines up under each other.
 let pad(s: String, width: Int64): String =
-  let n = Stdlib.String.length(s)
+  let n = String.length(s)
   if n >= width then
     s
   else
-    s + (Stdlib.String.checkedRepeat(" ", width - n) |> Stdlib.Result.withDefault(""))
+    s + (String.checkedRepeat(" ", width - n) |> Result.withDefault(""))
 
 
 let commitJson(c: CommitJson): JsonText =
-  Stdlib.Json.checkedSerialize<CommitJson>(c)
+  Json.checkedSerialize<CommitJson>(c)
 
 
 let conflictActionJson(a: ConflictActionJson): JsonText =
-  Stdlib.Json.checkedSerialize<ConflictActionJson>(a)
+  Json.checkedSerialize<ConflictActionJson>(a)
 
 
 /// `--json` present?
 let wantsJson(args: List<String>): Bool =
-  Stdlib.List.contains(args, "--json")
+  List.contains(args, "--json")
 
 
 /// Strip the flag so the rest of the parsing doesn't have to know about it.
 let stripJson(args: List<String>): List<String> =
-  args |> Stdlib.List.filter(fun a -> a != "--json")
+  args |> List.filter(fun a -> a != "--json")

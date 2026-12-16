@@ -1,11 +1,11 @@
 module Darklang.Language.Tests.Collections
 
 test listLiterals =
-  Stdlib.Test.all(
-    [ [] |> Stdlib.Test.equal([])
-      [ 1 ] |> Stdlib.Test.equal([ 1 ])
-      [ 1, 2 ] |> Stdlib.Test.equal([ 1, 2 ])
-      [ 5, 1 + 5, 0 ] |> Stdlib.Test.equal([ 5, 6, 0 ]) ])
+  Test.all(
+    [ [] |> Test.equal([])
+      [ 1 ] |> Test.equal([ 1 ])
+      [ 1, 2 ] |> Test.equal([ 1, 2 ])
+      [ 5, 1 + 5, 0 ] |> Test.equal([ 5, 6, 0 ]) ])
 
 
 test listRaisesElementError =
@@ -27,16 +27,16 @@ test mixedListRaises =
 
 
 test dictLiterals =
-  Stdlib.Test.all(
-    [ (Dict { "a": 5 } |> Stdlib.Dict.get("a")) |> Stdlib.Test.equal(Some(5))
-      (Dict { "": 5 } |> Stdlib.Dict.get("")) |> Stdlib.Test.equal(Some(5))
-      (Dict { "a": 5 } |> Stdlib.Dict.get("b")) |> Stdlib.Test.equal(None) ])
+  Test.all(
+    [ (Dict { "a": 5 } |> Dict.get("a")) |> Test.equal(Some(5))
+      (Dict { "": 5 } |> Dict.get("")) |> Test.equal(Some(5))
+      (Dict { "a": 5 } |> Dict.get("b")) |> Test.equal(None) ])
 
 
 // A key written twice in a literal keeps its last value.
 test dictLiteralLastDuplicateWins =
   Dict { "t": true, "f": false, "t": false }
-  |> Stdlib.Test.equal(Dict { "f": false, "t": false })
+  |> Test.equal(Dict { "f": false, "t": false })
 
 
 // A list keeps one element type, down to tuple parts and type arguments.
@@ -51,10 +51,10 @@ test mixedTypeArgListRaises =
 
 
 test appendOfAMismatchedTupleRaises =
-  Stdlib.List.append([ (1, "a") ], (1, 2))
+  List.append([ (1, "a") ], (1, 2))
   => raises "Darklang.Stdlib.List.append's 2nd parameter `value` expects (Int64 * String), but got (Int64 * Int64) ((1, 2))"
 
 
 test prependOfAMismatchedTupleRaises =
-  Stdlib.List.prepend([ (1, "a") ], (1, 2))
+  List.prepend([ (1, "a") ], (1, 2))
   => raises "Darklang.Stdlib.List.prepend's 2nd parameter `value` expects (Int64 * String), but got (Int64 * Int64) ((1, 2))"

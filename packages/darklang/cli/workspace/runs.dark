@@ -32,7 +32,7 @@ let runRow(branchId: Uuid, trace: Tracing.Trace): RunRow =
         match trace.result with
         | Some(dv) -> PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 200, dv)
         | None -> ""
-      took = if trace.durationMs > 0 then Stdlib.display(trace.durationMs) + " ms" else "" }
+      took = if trace.durationMs > 0 then display(trace.durationMs) + " ms" else "" }
 
 
 /// Return recent runs through <param entry>, newest first. Reserve the last slot for
@@ -44,12 +44,12 @@ let runsThrough(
   : List<Tracing.Trace> =
   let name = LanguageTools.Live.entryName(entry)
   let newest = Tracing.Store.wentThroughNamed(branchId, name, runsShown)
-  if wanted == "" || Stdlib.List.any(newest, fun t -> t.id == wanted) then
+  if wanted == "" || List.any(newest, fun t -> t.id == wanted) then
     newest
   else
     match Tracing.Store.wentThroughNamed(branchId, name, 200)
-          |> Stdlib.List.findFirst(fun t -> t.id == wanted) with
-    | Some(older) -> Stdlib.List.append(Stdlib.List.take(newest, runsShown - 1), older)
+          |> List.findFirst(fun t -> t.id == wanted) with
+    | Some(older) -> List.append(List.take(newest, runsShown - 1), older)
     | None -> newest
 
 
@@ -62,7 +62,7 @@ type Replayed =
 
 /// Check large runs with `replayRun` before loading the full trace tree.
 let replayOf(state: State, run: Tracing.Trace): Result<Replayed, String> =
-  let fns = Stdlib.List.length(Tracing.Store.fnsOf(run.id))
+  let fns = List.length(Tracing.Store.fnsOf(run.id))
   let tooLong =
     if run.durationMs > 75 || fns > 500 then
       (LanguageTools.Live.Values.replayRun(state.accountId, state.branchId, run)).skipped
@@ -73,7 +73,7 @@ let replayOf(state: State, run: Tracing.Trace): Result<Replayed, String> =
   // Show the size and the command for inspecting the full trace.
   | Some(_) ->
     Error(
-      $"not shown: too large to replay here ({Stdlib.display(run.durationMs)} ms, {Text.plural(fns, "function")}). `dark traces inspect {Text.shortIdText(run.id)}` has them.")
+      $"not shown: too large to replay here ({display(run.durationMs)} ms, {Text.plural(fns, "function")}). `dark traces inspect {Text.shortIdText(run.id)}` has them.")
   | None ->
     let (values, frames, _frameValues, stop) =
       Tracing.Store.viewTraceTree(state.accountId, state.branchId, run.id, [])
@@ -91,33 +91,31 @@ let liveFrom(
   : LiveRun =
   match replayed with
   | Error(why) ->
-    LiveRun
-      { key = key, values = Stdlib.Dict.empty, note = why, calls = 0, args = [], problem = "" }
+    LiveRun { key = key, values = Dict.empty, note = why, calls = 0, args = [], problem = "" }
   | Ok(replayed) ->
     let name = LanguageTools.Live.entryName(entry)
     let hash = Tracing.Store.hashNamed(state.branchId, name)
     let mine =
       replayed.frames
-      |> Stdlib.List.filter(fun f -> f.kind == "function" && f.callee == hash && hash != "")
-      |> Stdlib.List.sortBy(fun f -> f.ord)
+      |> List.filter(fun f -> f.kind == "function" && f.callee == hash && hash != "")
+      |> List.sortBy(fun f -> f.ord)
 
     let parameters =
       match LanguageTools.PackageManager.Function.find(state.branchId, entry) with
       | Some(h) ->
         match LanguageTools.PackageManager.Function.get(h) with
-        | Some(fnDef) -> fnDef.parameters |> Stdlib.List.map(fun p -> p.name)
+        | Some(fnDef) -> fnDef.parameters |> List.map(fun p -> p.name)
         | None -> []
       | None -> []
 
     let args =
-      match Stdlib.List.head(mine) with
+      match List.head(mine) with
       | None -> []
       | Some(first) ->
         first.args
-        |> Stdlib.List.indexedMap(fun(i, dv) ->
+        |> List.indexedMap(fun(i, dv) ->
           (
-            Stdlib.List.getAt(parameters, i)
-            |> Stdlib.Option.withDefault("arg " + Stdlib.display(i + 1)),
+            List.getAt(parameters, i) |> Option.withDefault("arg " + display(i + 1)),
             PrettyPrinter.RuntimeTypes.dvalOneLine(state.branchId, 200, dv)))
 
     LiveRun
@@ -125,13 +123,13 @@ let liveFrom(
         // Format each value on one line and let the pane wrap it under the call.
         values =
           replayed.values
-          |> Stdlib.List.map(fun pair ->
+          |> List.map(fun pair ->
             let (id, dv) = pair
-            (Stdlib.display(id), PrettyPrinter.RuntimeTypes.dvalOneLine(state.branchId, 400, dv)))
-          |> Stdlib.Dict.fromEntries
+            (display(id), PrettyPrinter.RuntimeTypes.dvalOneLine(state.branchId, 400, dv)))
+          |> Dict.fromEntries
         note = ""
         problem = stopText(state.branchId, replayed.stop)
-        calls = Stdlib.List.length(mine)
+        calls = List.length(mine)
         args = args }
 
 
@@ -139,17 +137,17 @@ let liveFrom(
 let entryFromFrames(traceId: String, replayed: Replayed): Option<String> =
   let names = Tracing.Store.fnsWithHashes(traceId)
   replayed.frames
-  |> Stdlib.List.filter(fun f -> f.kind == "function")
-  |> Stdlib.List.sortBy(fun f -> f.ord)
-  |> Stdlib.List.filterMap(fun f ->
+  |> List.filter(fun f -> f.kind == "function")
+  |> List.sortBy(fun f -> f.ord)
+  |> List.filterMap(fun f ->
     names
-    |> Stdlib.List.findFirst(fun pair ->
+    |> List.findFirst(fun pair ->
       let (_name, hash) = pair
       hash == f.callee)
-    |> Stdlib.Option.map(fun pair ->
+    |> Option.map(fun pair ->
       let (name, _hash) = pair
       name))
-  |> Stdlib.List.head
+  |> List.head
 
 
 /// Maximum number of top-level functions to show per trace.
@@ -162,29 +160,29 @@ let topLevelFns(traceId: String, replayed: Replayed): List<String> =
   let names = Tracing.Store.fnsWithHashes(traceId)
   let kindOf =
     replayed.frames
-    |> Stdlib.List.map(fun f -> (f.id, f.kind))
-    |> Stdlib.Dict.fromEntries
+    |> List.map(fun f -> (f.id, f.kind))
+    |> Dict.fromEntries
 
   let direct =
     replayed.frames
-    |> Stdlib.List.filter(fun f ->
+    |> List.filter(fun f ->
       f.kind == "function"
       && // Called from the trace's own source, not from inside another function or a lambda.
-      (Stdlib.Dict.get(kindOf, f.parent) |> Stdlib.Option.withDefault("source")) == "source")
-    |> Stdlib.List.sortBy(fun f -> f.ord)
-    |> Stdlib.List.filterMap(fun f ->
+      (Dict.get(kindOf, f.parent) |> Option.withDefault("source")) == "source")
+    |> List.sortBy(fun f -> f.ord)
+    |> List.filterMap(fun f ->
       names
-      |> Stdlib.List.findFirst(fun pair ->
+      |> List.findFirst(fun pair ->
         let (_name, hash) = pair
         hash == f.callee)
-      |> Stdlib.Option.map(fun pair ->
+      |> Option.map(fun pair ->
         let (name, _hash) = pair
         name))
-    |> Stdlib.List.unique
+    |> List.unique
 
   match direct with
-  | [] -> Stdlib.Option.toList(entryFromFrames(traceId, replayed))
-  | found -> Stdlib.List.take(found, topLevelShown)
+  | [] -> Option.toList(entryFromFrames(traceId, replayed))
+  | found -> List.take(found, topLevelShown)
 
 
 /// Explain a replay error and any changes since recording. Return "" for a completed replay.
@@ -205,23 +203,21 @@ val valueMark = " // = "
 /// Format a value for the trace pane.
 let traceValue(text: String): String =
   // Separate the value from nearby text with padding and a subtle background.
-  Stdlib.Cli.UI.Colors.colorize(
-    Stdlib.Cli.UI.Colors.grayBg + Stdlib.Cli.UI.Colors.brightWhite,
-    " " + text + " ")
+  Cli.UI.Colors.colorize(Cli.UI.Colors.grayBg + Cli.UI.Colors.brightWhite, " " + text + " ")
 
 
 /// Dim the arrow to emphasize the return value.
-val traceArrow = Stdlib.Cli.UI.Colors.dimText("→ ")
+val traceArrow = Cli.UI.Colors.dimText("→ ")
 
 
 /// Wrap a labeled value at <param width> and align continuation lines under the value.
 let factWrapped(label: String, value: String, width: Int64, style: String -> String): List<String> =
-  let room = Stdlib.max(8, width - 15)
-  match Stdlib.Cli.Tui.Text.wrapAtWords(value, room) with
+  let room = max(8, width - 15)
+  match Cli.Tui.Text.wrapAtWords(value, room) with
   | [] -> [ factRow(label, "") ]
   | [first, ...rest] ->
-    Stdlib.List.prepend(
-      rest |> Stdlib.List.map(fun l -> "             " + style(l)),
+    List.prepend(
+      rest |> List.map(fun l -> "             " + style(l)),
       factRow(label, style(first)))
 
 
@@ -235,18 +231,18 @@ let traceFacts(row: RunRow, problem: String, width: Int64): List<String> =
         "failed",
         (if problem == "" then "it raised an error before it could answer" else problem),
         width,
-        fun s -> Stdlib.Cli.UI.Colors.error(s))
+        fun s -> Cli.UI.Colors.error(s))
     else if row.result == "" then
-      [ factRow("answered", Stdlib.Cli.UI.Colors.dimText("nothing yet")) ]
+      [ factRow("answered", Cli.UI.Colors.dimText("nothing yet")) ]
     else
       factWrapped("answered", row.result, width, fun s -> traceValue(s))
 
   let took = if row.took == "" then "" else row.took + " · "
-  Stdlib.List.flatten(
+  List.flatten(
     [ [ sectionHeading("this trace") ]
       factWrapped("ran", row.input, width, plain)
       answered
-      [ factRow("took", Stdlib.Cli.UI.Colors.dimText(took + "id " + Text.shortIdText(row.id))) ] ])
+      [ factRow("took", Cli.UI.Colors.dimText(took + "id " + Text.shortIdText(row.id))) ] ])
 
 
 /// Show the selected function's call count and first arguments.
@@ -256,31 +252,31 @@ let traceCall(name: String, live: LiveRun, width: Int64): List<String> =
     if live.calls <= 1 then
       ""
     else
-      Stdlib.Cli.UI.Colors.dimText($"  · called {Text.plural(live.calls, "time")}, the first shown")
+      Cli.UI.Colors.dimText($"  · called {Text.plural(live.calls, "time")}, the first shown")
 
   let given =
     live.args
-    |> Stdlib.List.map(fun pair ->
+    |> List.map(fun pair ->
       let (parameter, value) = pair
       factWrapped(parameter, value, width, fun s -> traceValue(s)))
-    |> Stdlib.List.flatten
+    |> List.flatten
 
   // Omit the section when no arguments are available.
-  if Stdlib.List.isEmpty(given) then
+  if List.isEmpty(given) then
     []
   else
-    Stdlib.List.prepend(given, sectionHeading(name + " was called with") + often)
+    List.prepend(given, sectionHeading(name + " was called with") + often)
 
 
 /// Style a trace note distinctly from values and errors.
 let traceNote(text: String): String =
-  Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.pink, text)
+  Cli.UI.Colors.colorize(Cli.UI.Colors.pink, text)
 
 
 /// For an oversized trace, explain once why values are unavailable.
 let traceUnreplayed(fns: List<(Reference * LiveRun)>, width: Int64): List<String> =
   match fns
-        |> Stdlib.List.findFirst(fun pair ->
+        |> List.findFirst(fun pair ->
           let (_ref, live) = pair
           live.note != "") with
   | None -> []
@@ -312,24 +308,24 @@ let traceSections(
     // Group sections by function.
     let perFn =
       fns
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (ref, live) = pair
         let source =
           match code with
           | Shown ->
-            Stdlib.List.prepend(
-              traceSteps(state, ref, Stdlib.Dict.empty, width),
+            List.prepend(
+              traceSteps(state, ref, Dict.empty, width),
               sectionHeading(ref.name + "'s code"))
           | BesideIt -> []
 
         // Separate nonempty sections with a blank line.
         [ traceCall(ref.name, live, width), traceCalls(state, ref, live, width), source ]
-        |> Stdlib.List.filter(fun part -> Stdlib.Bool.not(Stdlib.List.isEmpty(part)))
-        |> Stdlib.List.map(fun part -> Stdlib.List.prepend(part, ""))
-        |> Stdlib.List.flatten)
-      |> Stdlib.List.flatten
+        |> List.filter(fun part -> Bool.not(List.isEmpty(part)))
+        |> List.map(fun part -> List.prepend(part, ""))
+        |> List.flatten)
+      |> List.flatten
 
-    Stdlib.List.flatten([ traceFacts(row, problem, width), traceUnreplayed(fns, width), perFn ])
+    List.flatten([ traceFacts(row, problem, width), traceUnreplayed(fns, width), perFn ])
   // Expressions without function calls need only the summary.
   | [] -> traceFacts(row, problem, width)
 
@@ -339,10 +335,10 @@ let nodesInOrder(
   nodes: List<LanguageTools.AtRestTypeChecker.NodeIds.Node>)
   : List<LanguageTools.AtRestTypeChecker.NodeIds.Node> =
   nodes
-  |> Stdlib.List.map(fun node ->
+  |> List.map(fun node ->
     let (_id, under) = LanguageTools.AtRestTypeChecker.NodeIds.children(node)
-    Stdlib.List.prepend(nodesInOrder(under), node))
-  |> Stdlib.List.flatten
+    List.prepend(nodesInOrder(under), node))
+  |> List.flatten
 
 
 /// List calls with recorded values in source order, including nested calls inside arguments and
@@ -352,15 +348,15 @@ let traceCalls(state: State, ref: Reference, live: LiveRun, width: Int64): List<
   let values = live.values
   let entry =
     LanguageTools.ProgramTypes.ItemLocation
-      { owner = Stdlib.List.head(ref.modules) |> Stdlib.Option.withDefault("")
-        modules = Stdlib.List.drop(ref.modules, 1)
+      { owner = List.head(ref.modules) |> Option.withDefault("")
+        modules = List.drop(ref.modules, 1)
         name = ref.name }
 
   let fnDef =
     LanguageTools.PackageManager.Function.find(state.branchId, entry)
-    |> Stdlib.Option.andThen(fun hash -> LanguageTools.PackageManager.Function.get(hash))
+    |> Option.andThen(fun hash -> LanguageTools.PackageManager.Function.get(hash))
 
-  let body = fnDef |> Stdlib.Option.map(fun fnDef -> fnDef.body)
+  let body = fnDef |> Option.map(fun fnDef -> fnDef.body)
 
   // Restore parameter names from positional placeholders. Replace higher indices first to avoid
   // matching earg1 inside earg10.
@@ -368,71 +364,68 @@ let traceCalls(state: State, ref: Reference, live: LiveRun, width: Int64): List<
     match fnDef with
     | Some(fnDef) ->
       fnDef.parameters
-      |> Stdlib.List.indexedMap(fun(i, p) -> ("earg" + Stdlib.display(i), p.name))
-      |> Stdlib.List.reverse
+      |> List.indexedMap(fun(i, p) -> ("earg" + display(i), p.name))
+      |> List.reverse
     | None -> []
 
   let named(text: String): String =
     parameters
-    |> Stdlib.List.fold(text, fun(acc, pair) ->
+    |> List.fold(text, fun(acc, pair) ->
       let (positional, name) = pair
-      Stdlib.String.replaceAll(acc, positional, name))
+      String.replaceAll(acc, positional, name))
 
   // Print each call on one line relative to the function's module.
   let ctx =
     { PrettyPrinter.ProgramTypes.Context.forModule(state.branchId, ref.modules) with width = 1000 }
 
   let oneLine(text: String): String =
-    Stdlib.String.split(text, "\n")
-    |> Stdlib.List.map(fun l -> Stdlib.String.trim(l))
-    |> Stdlib.String.join(" ")
+    String.split(text, "\n")
+    |> List.map(fun l -> String.trim(l))
+    |> String.join(" ")
 
   let calls =
     match body with
     | None -> []
     | Some(body) ->
       nodesInOrder([ LanguageTools.AtRestTypeChecker.NodeIds.Node.Expression(body) ])
-      |> Stdlib.List.filterMap(fun node ->
+      |> List.filterMap(fun node ->
         let written =
           match node with
           | Expression(e) ->
             Some(
               (
                 LanguageTools.ProgramTypes.Expr.toID(e),
-                Stdlib.Pretty.render(1000, PrettyPrinter.ProgramTypes.exprDoc(ctx, e))))
+                Pretty.render(1000, PrettyPrinter.ProgramTypes.exprDoc(ctx, e))))
           | Pipe(p) ->
             Some(
               (
                 PrettyPrinter.ProgramTypes.pipeExprId(p),
-                "|> " + Stdlib.Pretty.render(1000, PrettyPrinter.ProgramTypes.pipeExprDoc(ctx, p))))
+                "|> " + Pretty.render(1000, PrettyPrinter.ProgramTypes.pipeExprDoc(ctx, p))))
           | LetPattern(_) | MatchPattern(_) -> None
 
         written
-        |> Stdlib.Option.andThen(fun pair ->
+        |> Option.andThen(fun pair ->
           let (id, text) = pair
-          Stdlib.Dict.get(values, Stdlib.display(id))
-          |> Stdlib.Option.map(fun value -> (named(oneLine(text)), value))))
+          Dict.get(values, display(id)) |> Option.map(fun value -> (named(oneLine(text)), value))))
 
   let rows =
     calls
-    |> Stdlib.List.map(fun pair ->
+    |> List.map(fun pair ->
       let (text, value) = pair
       let shown =
-        match Stdlib.Cli.Tui.Text.wrapAtWords(value, Stdlib.max(8, width - 8)) with
+        match Cli.Tui.Text.wrapAtWords(value, max(8, width - 8)) with
         | [] -> [ "    " + traceArrow ]
         | [first, ...rest] ->
-          Stdlib.List.prepend(
-            rest |> Stdlib.List.map(fun l -> "      " + traceValue(l)),
+          List.prepend(
+            rest |> List.map(fun l -> "      " + traceValue(l)),
             "    " + traceArrow + traceValue(first))
 
-      Stdlib.List.prepend(
-        shown,
-        "  " + Stdlib.Cli.Tui.Text.clipMarked(text, Stdlib.max(8, width - 2))))
-    |> Stdlib.List.flatten
+      List.prepend(shown, "  " + Cli.Tui.Text.clipMarked(text, max(8, width - 2))))
+    |> List.flatten
 
   let heading = sectionHeading("calls inside " + ref.name + ", and what each returned")
   // Omit the section if no calls have recorded values.
-  if Stdlib.List.isEmpty(rows) then [] else Stdlib.List.prepend(rows, heading)
+  if List.isEmpty(rows) then [] else List.prepend(rows, heading)
 
 
 /// Render source with recorded values beneath annotated lines. Omit documentation and access
@@ -445,72 +438,65 @@ let traceSteps(
   : List<String> =
   // Print short keys first so long values cannot change the code layout. Substitute the values
   // afterward and wrap them under their calls.
-  let keys = values |> Stdlib.Dict.map(fun(id, _value) -> id)
+  let keys = values |> Dict.map(fun(id, _value) -> id)
   // Allow for the pane's indentation.
   let standing = { itemPageFor(state, ref, keys) with width = width + 2 }
   let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
   let found = Packages.Query.searchExactMatch(state.branchId, ref.modules, ref.name)
   let source =
     itemLines(standing, item, found)
-    |> Stdlib.List.takeWhile(fun l -> l != accessHeading)
-    |> Stdlib.List.filter(fun l ->
-      Stdlib.Bool.not(Stdlib.String.startsWith(Stdlib.String.trimStart(l), "///")))
+    |> List.takeWhile(fun l -> l != accessHeading)
+    |> List.filter(fun l -> Bool.not(String.startsWith(String.trimStart(l), "///")))
 
   // Remove trailing blanks left by the access block.
   let trimmed =
     source
-    |> Stdlib.List.reverse
-    |> Stdlib.List.dropWhile(fun l -> Stdlib.String.trim(l) == "")
-    |> Stdlib.List.reverse
+    |> List.reverse
+    |> List.dropWhile(fun l -> String.trim(l) == "")
+    |> List.reverse
 
-  let anyValue = trimmed |> Stdlib.List.any(fun l -> Stdlib.String.contains(l, valueMark))
+  let anyValue = trimmed |> List.any(fun l -> String.contains(l, valueMark))
   let steps =
     trimmed
-    |> Stdlib.List.map(fun line ->
-      match Stdlib.String.indexOf(line, valueMark) with
-      | None -> [ Stdlib.Cli.UI.Colors.dimText("  " + line) ]
+    |> List.map(fun line ->
+      match String.indexOf(line, valueMark) with
+      | None -> [ Cli.UI.Colors.dimText("  " + line) ]
       | Some(at) ->
-        let code = Stdlib.String.first(line, at)
-        let key = Stdlib.String.dropFirst(line, at + Stdlib.String.length(valueMark))
-        let value =
-          Stdlib.Dict.get(values, Stdlib.String.trim(key)) |> Stdlib.Option.withDefault(key)
-
-        let indent =
-          Stdlib.String.length(code) - Stdlib.String.length(Stdlib.String.trimStart(code))
-
-        let pad = Stdlib.String.checkedRepeat(" ", indent + 2) |> Stdlib.Result.withDefault("")
+        let code = String.first(line, at)
+        let key = String.dropFirst(line, at + String.length(valueMark))
+        let value = Dict.get(values, String.trim(key)) |> Option.withDefault(key)
+        let indent = String.length(code) - String.length(String.trimStart(code))
+        let pad = String.checkedRepeat(" ", indent + 2) |> Result.withDefault("")
         let shown =
-          match Stdlib.Cli.Tui.Text.wrapAtWords(value, Stdlib.max(8, width - indent - 6)) with
+          match Cli.Tui.Text.wrapAtWords(value, max(8, width - indent - 6)) with
           | [] -> [ pad + traceArrow ]
           | [first, ...rest] ->
-            Stdlib.List.prepend(
-              rest |> Stdlib.List.map(fun l -> pad + "  " + traceValue(l)),
+            List.prepend(
+              rest |> List.map(fun l -> pad + "  " + traceValue(l)),
               pad + traceArrow + traceValue(first))
 
-        Stdlib.List.prepend(shown, Stdlib.Cli.UI.Colors.dimText(code)))
-    |> Stdlib.List.flatten
+        List.prepend(shown, Cli.UI.Colors.dimText(code)))
+    |> List.flatten
 
   // Explain when no values were recorded here.
-  if anyValue || Stdlib.Dict.isEmpty(values) then
+  if anyValue || Dict.isEmpty(values) then
     steps
   else
-    Stdlib.List.append(
+    List.append(
       steps,
-      "  " + Stdlib.Cli.UI.Colors.dimText("(no call on these lines kept a value in this trace)"))
+      "  " + Cli.UI.Colors.dimText("(no call on these lines kept a value in this trace)"))
 
 
 /// Find the first occurrence of <param fnName> in <param input> and its matched length. Accept
 /// shorter names that still include a module.
 let writtenAt(input: String, fnName: String): Option<(Int64 * Int64)> =
-  let parts = Stdlib.String.split(fnName, ".")
-  (Stdlib.List.checkedRange(0, Stdlib.max(0, Stdlib.List.length(parts) - 2))
-   |> Stdlib.Result.withDefault([]))
-  |> Stdlib.List.filterMap(fun dropped ->
-    let spelling = Stdlib.String.join(Stdlib.List.drop(parts, dropped), ".")
-    Stdlib.String.indexOf(input, spelling)
-    |> Stdlib.Option.map(fun at -> (at, Stdlib.String.length(spelling))))
+  let parts = String.split(fnName, ".")
+  (List.checkedRange(0, max(0, List.length(parts) - 2)) |> Result.withDefault([]))
+  |> List.filterMap(fun dropped ->
+    let spelling = String.join(List.drop(parts, dropped), ".")
+    String.indexOf(input, spelling) |> Option.map(fun at -> (at, String.length(spelling))))
   // Prefer the longest spelling to find the start of a qualified name.
-  |> Stdlib.List.head
+  |> List.head
 
 
 /// Use the handler recorded for a served request. For eval or run, estimate the entry function
@@ -521,12 +507,12 @@ let runEntryFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
   | None ->
     let input = Tracing.Format.inputText(trace)
     Tracing.Store.fnsOf(trace.id)
-    |> Stdlib.List.filterMap(fun fn ->
+    |> List.filterMap(fun fn ->
       writtenAt(input, fn)
-      |> Stdlib.Option.map(fun found ->
+      |> Option.map(fun found ->
         let (at, length) = found
         (fn, at, length)))
-    |> Stdlib.List.fold(None, fun(best, candidate) ->
+    |> List.fold(None, fun(best, candidate) ->
       let (_fn, at, length) = candidate
       match best with
       | None -> Some(candidate)
@@ -535,7 +521,7 @@ let runEntryFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
           Some(candidate)
         else
           best)
-    |> Stdlib.Option.map(fun best ->
+    |> Option.map(fun best ->
       let (fn, _at, _length) = best
       fn)
 
@@ -543,14 +529,14 @@ let runEntryFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
 /// Build the selected trace's detail page from its summary and top-level calls. An expression
 /// with no matching functions gets just the summary.
 let tracePageLines(state: State, item: BodyItem, pageWidth: Int64): List<String> =
-  let width = Stdlib.max(20, pageWidth - 2)
-  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let width = max(20, pageWidth - 2)
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
   match TraceVerbs.find(item.name) with
   | Error(e) -> [ dim(e) ]
   | Ok(trace) ->
     let row = runRow(state.branchId, trace)
     let kept =
-      Stdlib.List.flatten(
+      List.flatten(
         [ if trace.pinned then
             [ factRow("pinned", dim("kept, whatever else is dropped")) ]
           else
@@ -558,9 +544,7 @@ let tracePageLines(state: State, item: BodyItem, pageWidth: Int64): List<String>
 
           match trace.parent with
           | Some((parent, at)) ->
-            [ factRow(
-                "forked",
-                dim($"from {Text.shortIdText(parent)} at position {Stdlib.display(at)}")) ]
+            [ factRow("forked", dim($"from {Text.shortIdText(parent)} at position {display(at)}")) ]
           | None -> [] ])
 
     // Share one replay across all the functions in the trace.
@@ -569,18 +553,16 @@ let tracePageLines(state: State, item: BodyItem, pageWidth: Int64): List<String>
       match replayed with
       | Ok(r) -> topLevelFns(trace.id, r)
       // Fall back to the first matching function in the source when replay is too expensive.
-      | Error(_) -> Stdlib.Option.toList(runEntryFn(state.branchId, trace))
+      | Error(_) -> Option.toList(runEntryFn(state.branchId, trace))
 
     let inFns =
       called
-      |> Stdlib.List.filterMap(fun name ->
+      |> List.filterMap(fun name ->
         LanguageTools.ProgramTypes.ItemLocation.parse(name)
-        |> Stdlib.Option.map(fun entry ->
+        |> Option.map(fun entry ->
           let ref =
             Reference
-              { modules = Stdlib.List.prepend(entry.modules, entry.owner)
-                name = entry.name
-                kind = "fn" }
+              { modules = List.prepend(entry.modules, entry.owner), name = entry.name, kind = "fn" }
 
           (ref, liveFrom(state, trace.id, entry, replayed))))
 
@@ -590,6 +572,5 @@ let tracePageLines(state: State, item: BodyItem, pageWidth: Int64): List<String>
       | Ok(r) -> stopText(state.branchId, r.stop)
       | Error(_) -> ""
 
-    let keeping = if Stdlib.List.isEmpty(kept) then [] else Stdlib.List.prepend(kept, "")
-    Stdlib.List.flatten(
-      [ traceSections(state, row, problem, inFns, TraceCode.Shown, width), keeping ])
+    let keeping = if List.isEmpty(kept) then [] else List.prepend(kept, "")
+    List.flatten([ traceSections(state, row, problem, inFns, TraceCode.Shown, width), keeping ])

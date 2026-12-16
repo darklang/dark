@@ -9,10 +9,9 @@ let withNames(
     List<(LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   let others =
-    snapshots
-    |> Stdlib.List.filter(fun s -> Stdlib.Bool.not(s.location == location && s.target == target))
+    snapshots |> List.filter(fun s -> Bool.not(s.location == location && s.target == target))
 
-  Stdlib.List.concat(
+  List.concat(
     others,
     [ LanguageTools.ProgramTypes.ReferenceNamesSnapshot
         { location = location, target = target, names = names, restating = None } ])
@@ -26,8 +25,8 @@ let namesAt(
   : Option<
   List<(LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>> =
   snapshots
-  |> Stdlib.List.findFirst(fun s -> s.location == location && s.target == target)
-  |> Stdlib.Option.map(fun s -> s.names)
+  |> List.findFirst(fun s -> s.location == location && s.target == target)
+  |> Option.map(fun s -> s.names)
 
 
 /// Apply an operation's reference-name changes using the same rules as branch reads
@@ -37,11 +36,11 @@ let applyReferenceNames(
   snapshots: List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot>,
   op: LanguageTools.ProgramTypes.PackageOp)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
-  let cleared = snapshots |> Stdlib.List.map(fun s -> { s with restating = None })
+  let cleared = snapshots |> List.map(fun s -> { s with restating = None })
   match op with
   | Rename(oldLocation, newLocation, renamed, references, _) ->
     let kind = LanguageTools.ProgramTypes.Reference.kind(renamed)
-    Stdlib.List.fold(references, cleared, fun(state, snapshot) ->
+    List.fold(references, cleared, fun(state, snapshot) ->
       // the declaration brings its names along; the destination may still hold an old item's
       let moving = snapshot.location == newLocation && snapshot.target == renamed
       let source = if moving then oldLocation else snapshot.location
@@ -49,7 +48,7 @@ let applyReferenceNames(
         match namesAt(state, source, snapshot.target) with
         | None -> snapshot.names
         | Some(current) ->
-          Stdlib.List.map2Shortest(current, snapshot.names, fun((reference, now), (_, authored)) ->
+          List.map2Shortest(current, snapshot.names, fun((reference, now), (_, authored)) ->
             if
               LanguageTools.ProgramTypes.Reference.kind(reference) == kind
               && now == Some(oldLocation)
@@ -88,7 +87,7 @@ let revisionTouches(
   | Rename(oldLoc, newLoc, _, snapshots, _) ->
     oldLoc == location
     || newLoc == location
-    || Stdlib.List.any(snapshots, fun snapshot -> snapshot.location == location)
+    || List.any(snapshots, fun snapshot -> snapshot.location == location)
   | _ -> false
 
 
@@ -121,7 +120,7 @@ let readRevisionOps(
   : List<(Uuid * String * LanguageTools.ProgramTypes.PackageOp)> =
   let own =
     historyOps(scope, edits, cutoff)
-    |> Stdlib.List.filter(fun((_, _, op)) -> revisionTouches(location, op))
+    |> List.filter(fun((_, _, op)) -> revisionTouches(location, op))
 
   let parent =
     if Branch.isMain(scope) then
@@ -130,8 +129,8 @@ let readRevisionOps(
       let parentId = branchParentOf(scope)
       let firstEdit =
         own
-        |> Stdlib.List.head
-        |> Stdlib.Option.map(fun((_, ts, _)) -> ts)
+        |> List.head
+        |> Option.map(fun((_, ts, _)) -> ts)
 
       let limit =
         match cutoff, firstEdit with
@@ -141,13 +140,13 @@ let readRevisionOps(
 
       readRevisionOps(parentId, Edits.Inherited, limit, location)
 
-  Stdlib.List.concat(
+  List.concat(
     parent,
     own
-    |> Stdlib.List.filterMap(fun((id, ts, op)) ->
-      Stdlib.Uuid.parse(id)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun uuid -> (uuid, ts, op))))
+    |> List.filterMap(fun((id, ts, op)) ->
+      Uuid.parse(id)
+      |> Result.toOption
+      |> Option.map(fun uuid -> (uuid, ts, op))))
 
 
 /// Read the edits undo can follow for this package location on this branch.
@@ -191,7 +190,7 @@ let recordUndoRevision(
   let append(): UndoHistory =
     { history with
         revisions =
-          Stdlib.Dict.set(
+          Dict.set(
             history.revisions,
             id,
             UndoRevision { previous = history.current, snapshot = snapshot })
@@ -199,14 +198,14 @@ let recordUndoRevision(
 
   match history.current with
   | Some(current) ->
-    match Stdlib.Dict.get(history.revisions, current) with
+    match Dict.get(history.revisions, current) with
     | Some(previous) ->
       if previous.snapshot == snapshot then
         history
       else if revision == Revision.Amend then
         { history with
             revisions =
-              Stdlib.Dict.set(history.revisions, current, { previous with snapshot = snapshot }) }
+              Dict.set(history.revisions, current, { previous with snapshot = snapshot }) }
       else
         append()
     | None -> append()
@@ -222,16 +221,16 @@ let previousRevision(
   let ops = revisionOps(branch, location)
   let sources =
     ops
-    |> Stdlib.List.map(fun((_, _, op)) ->
+    |> List.map(fun((_, _, op)) ->
       LanguageTools.ProgramTypes.PackageOp.bindingOps(op)
-      |> Stdlib.List.filterMap(fun effect ->
+      |> List.filterMap(fun effect ->
         match effect with
         | SetName(loc, target, _) -> if loc == location then Some((location, target)) else None
         | Decision(_, loc, _, Override(target)) ->
           if loc == location then Some((location, target)) else None
         | _ -> None))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.unique
+    |> List.flatten
+    |> List.unique
 
   let originals = storedReferenceSnapshots(sources)
   let namesFor(
@@ -239,11 +238,10 @@ let previousRevision(
     target: LanguageTools.ProgramTypes.Reference)
     : List<
     (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)> =
-    Stdlib.List.concat(history.names, originals)
-    |> Stdlib.List.findFirst(fun snapshot ->
-      snapshot.location == location && snapshot.target == target)
-    |> Stdlib.Option.map(fun snapshot -> snapshot.names)
-    |> Stdlib.Option.withDefault([])
+    List.concat(history.names, originals)
+    |> List.findFirst(fun snapshot -> snapshot.location == location && snapshot.target == target)
+    |> Option.map(fun snapshot -> snapshot.names)
+    |> Option.withDefault([])
 
   let snapshot(
     target: LanguageTools.ProgramTypes.Reference)
@@ -259,18 +257,17 @@ let previousRevision(
     let history = { history with names = applyReferenceNames(history.names, op) }
     let pendingFor(target: LanguageTools.ProgramTypes.Reference): Option<(String * Bool)> =
       let hasNames =
-        Stdlib.List.any(history.names, fun saved ->
-          saved.location == location && saved.target == target)
+        List.any(history.names, fun saved -> saved.location == location && saved.target == target)
 
-      Some((ts, Stdlib.Bool.not(hasNames)))
+      Some((ts, Bool.not(hasNames)))
 
     match op with
     | Decision(_, _, _, Restore(revision, target, names)) ->
       let revisions =
-        if Stdlib.Dict.containsKey(history.revisions, revision) then
+        if Dict.containsKey(history.revisions, revision) then
           history.revisions
         else
-          Stdlib.Dict.set(
+          Dict.set(
             history.revisions,
             revision,
             UndoRevision { previous = None, snapshot = { snapshot(target) with names = names } })
@@ -353,19 +350,18 @@ let previousRevision(
     | _ -> history
 
   let history =
-    Stdlib.List.fold(
+    List.fold(
       ops,
       UndoHistory
         { names = []
-          revisions = Stdlib.Dict.empty
+          revisions = Dict.empty
           current = None
           binding = None
           pendingBinding = None },
       step)
 
   history.current
-  |> Stdlib.Option.andThen(fun id -> Stdlib.Dict.get(history.revisions, id))
-  |> Stdlib.Option.andThen(fun revision -> revision.previous)
-  |> Stdlib.Option.andThen(fun id ->
-    Stdlib.Dict.get(history.revisions, id)
-    |> Stdlib.Option.map(fun revision -> (id, revision.snapshot)))
+  |> Option.andThen(fun id -> Dict.get(history.revisions, id))
+  |> Option.andThen(fun revision -> revision.previous)
+  |> Option.andThen(fun id ->
+    Dict.get(history.revisions, id) |> Option.map(fun revision -> (id, revision.snapshot)))

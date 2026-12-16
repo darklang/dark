@@ -9,12 +9,12 @@ let parse(kind: FileKind, code: String): (Option<WrittenTypes.ParsedFile> * List
 /// The written-types tree for <param code>, or {{None}} if the tokenizer failed outright. Syntax errors
 /// short of that come back as a tree plus `diagnostics`.
 let toWrittenTypes(code: String): Option<WrittenTypes.ParsedFile> =
-  parse(FileKind.Script, code) |> Stdlib.Tuple2.first
+  parse(FileKind.Script, code) |> Tuple2.first
 
 
 /// The parser's syntax diagnostics for <param code>. Empty on a clean parse.
 let diagnostics(code: String): List<Diagnostic> =
-  parse(FileKind.Script, code) |> Stdlib.Tuple2.second
+  parse(FileKind.Script, code) |> Tuple2.second
 
 
 /// Why a parser entry point refused its source.
@@ -34,18 +34,17 @@ module ParseError =
   /// the parser messages and the CLI diagnostics.
   let diagnosticToString(diagnostic: Diagnostic): String =
     let range = diagnostic.range
-    $"Parse error at line {Stdlib.display(range.start.row + 1)}, column {Stdlib.display(range.start.column + 1)}: {diagnostic.message}"
+    $"Parse error at line {display(range.start.row + 1)}, column {display(range.start.column + 1)}: {diagnostic.message}"
 
 
   let toString(err: ParseError): String =
     match err with
     | Syntax(diagnostics) ->
       diagnostics
-      |> Stdlib.List.map(fun d -> diagnosticToString(d))
-      |> Stdlib.String.join("\n")
+      |> List.map(fun d -> diagnosticToString(d))
+      |> String.join("\n")
     | NoTree -> "Couldn't parse the source at all"
-    | NotOneExpression(count) ->
-      $"Expected exactly one expression, but found {Stdlib.display(count)}"
+    | NotOneExpression(count) -> $"Expected exactly one expression, but found {display(count)}"
 
 
 /// Diagnostics as `dark eval` shows them:
@@ -56,17 +55,17 @@ module ParseError =
 module Diagnostic =
   /// `row:column`, counting from 1.
   let position(range: Range): String =
-    $"{Stdlib.display(range.start.row + 1)}:{Stdlib.display(range.start.column + 1)}"
+    $"{display(range.start.row + 1)}:{display(range.start.column + 1)}"
 
 
   /// The source line <param range> starts on, with carets under what it covers.
   let snippet(lines: List<String>, range: Range): List<String> =
-    match Stdlib.List.getAt(lines, range.start.row) with
+    match List.getAt(lines, range.start.row) with
     | None -> []
     | Some(line) ->
-      let line = Stdlib.String.stripSuffix(line, "\r") |> Stdlib.Option.withDefault(line)
-      let lineNo = Stdlib.display(range.start.row + 1)
-      let length = Stdlib.String.length(line)
+      let line = String.stripSuffix(line, "\r") |> Option.withDefault(line)
+      let lineNo = display(range.start.row + 1)
+      let length = String.length(line)
       let caret =
         if range.start.column < 0 then
           0
@@ -86,33 +85,33 @@ module Diagnostic =
 
       [ $"  {lineNo} | {line}"
         "  "
-        + Stdlib.String.padEnd("", ' ', Stdlib.String.length(lineNo))
+        + String.padEnd("", ' ', String.length(lineNo))
         + " | "
-        + Stdlib.String.padEnd("", ' ', caret)
-        + Stdlib.String.padEnd("", '^', width) ]
+        + String.padEnd("", ' ', caret)
+        + String.padEnd("", '^', width) ]
 
 
   /// <param diagnostic> with its code, position, the source under it, what it points at, and
   /// its hint.
   let render(source: String, diagnostic: Diagnostic): String =
-    let lines = Stdlib.String.split(source, "\n")
+    let lines = String.split(source, "\n")
     let related =
       diagnostic.related
-      |> Stdlib.List.map(fun((range, note)) ->
-        Stdlib.List.concat([ $"  note: {note} ({position(range)})" ], snippet(lines, range)))
-      |> Stdlib.List.flatten
+      |> List.map(fun((range, note)) ->
+        List.concat([ $"  note: {note} ({position(range)})" ], snippet(lines, range)))
+      |> List.flatten
 
     let hint =
       match diagnostic.hint with
       | Some(hint) -> [ Message.hintMarker + hint ]
       | None -> []
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ $"error[{diagnostic.code}] at {position(diagnostic.range)}: {diagnostic.message}" ]
         snippet(lines, diagnostic.range)
         related
         hint ])
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
 
   /// One mistake made in several places (`1L` and `2L`): the first in full, then where the
@@ -124,17 +123,17 @@ module Diagnostic =
     | [first, ...rest] ->
       let places =
         rest
-        |> Stdlib.List.take(20)
-        |> Stdlib.List.map(fun d -> position(d.range))
+        |> List.take(20)
+        |> List.map(fun d -> position(d.range))
 
-      let unlisted = Stdlib.List.length(rest) - Stdlib.List.length(places)
+      let unlisted = List.length(rest) - List.length(places)
       let places =
         if unlisted > 0 then
-          Stdlib.List.append(places, $"and {Stdlib.display(unlisted)} more")
+          List.append(places, $"and {display(unlisted)} more")
         else
           places
 
-      render(source, first) + "\n  the same at " + Stdlib.String.join(places, ", ")
+      render(source, first) + "\n  the same at " + String.join(places, ", ")
 
 
   /// Every mistake in <param diagnostics>, in source order, so one run shows all there is to
@@ -143,25 +142,23 @@ module Diagnostic =
   let renderAll(source: String, diagnostics: List<Diagnostic>): String =
     let groups =
       diagnostics
-      |> Stdlib.List.unique
-      |> Stdlib.List.sortBy(fun d -> (d.range.start.row, d.range.start.column))
-      |> Stdlib.List.groupBy(fun d ->
-        (d.code, Stdlib.String.filter(d.message, fun c -> Stdlib.Bool.not(Stdlib.Char.isDigit(c)))))
-      |> Stdlib.List.map(fun((_, group)) -> group)
+      |> List.unique
+      |> List.sortBy(fun d -> (d.range.start.row, d.range.start.column))
+      |> List.groupBy(fun d ->
+        (d.code, String.filter(d.message, fun c -> Bool.not(Char.isDigit(c)))))
+      |> List.map(fun((_, group)) -> group)
 
-    let shown = Stdlib.List.take(groups, 10)
+    let shown = List.take(groups, 10)
     let hidden =
-      Stdlib.List.drop(groups, 10)
-      |> Stdlib.List.fold(0, fun(count, group) -> count + Stdlib.List.length(group))
+      List.drop(groups, 10) |> List.fold(0, fun(count, group) -> count + List.length(group))
 
     let more =
       match hidden with
       | 0 -> []
       | 1 -> [ "1 more error not shown" ]
-      | n -> [ $"{Stdlib.display(n)} more errors not shown" ]
+      | n -> [ $"{display(n)} more errors not shown" ]
 
-    Stdlib.List.concat(Stdlib.List.map(shown, fun group -> renderGroup(source, group)), more)
-    |> Stdlib.String.join("\n")
+    List.concat(List.map(shown, fun group -> renderGroup(source, group)), more) |> String.join("\n")
 
 
 /// The range-complete parser's tree for <param code>, or why not. Every consumer of this fn
@@ -221,13 +218,12 @@ let parsePTExprInContext(
 
     let argMap =
       paramNames
-      |> Stdlib.List.indexedMap(fun(i, name) -> (name, i))
-      |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, (name, idx)) ->
-        Stdlib.Dict.set(acc, name, idx))
+      |> List.indexedMap(fun(i, name) -> (name, i))
+      |> List.fold(Dict.empty, fun(acc, (name, idx)) -> Dict.set(acc, name, idx))
 
     let wtCtx =
       WrittenTypesToProgramTypes.Context
-        { currentFnName = if Stdlib.List.isEmpty(currentFnName) then None else Some(currentFnName)
+        { currentFnName = if List.isEmpty(currentFnName) then None else Some(currentFnName)
           argMap = argMap
           localBindings = [] }
 
@@ -235,7 +231,7 @@ let parsePTExprInContext(
     | [expr] ->
       let (expr, _) = WrittenTypesToProgramTypes.Expr.toPT(ctx, wtCtx, expr)
       expr |> Result.Ok
-    | _ -> ParseError.NotOneExpression(Stdlib.List.length(exprs)) |> Result.Error
+    | _ -> ParseError.NotOneExpression(List.length(exprs)) |> Result.Error
   | Error(e) -> Error(e)
 
 
@@ -305,14 +301,14 @@ let packageSourceToOps(
   : Result<List<ProgramTypes.PackageOp>, String> =
   match packageToWrittenTypes(source) with
   | Error(diagnostics) ->
-    let messages = Stdlib.List.map(diagnostics, fun d -> d.message)
-    Error(Stdlib.String.join(messages, "; "))
+    let messages = List.map(diagnostics, fun d -> d.message)
+    Error(String.join(messages, "; "))
   | Ok(SourceFile(sourceFile)) ->
     let rootModule =
       WrittenTypes.ModuleDeclaration.ModuleDeclaration
         { range = sourceFile.range
           name = (sourceFile.range, "__module__")
-          declarations = Stdlib.List.map(sourceFile.declarations, fun d -> toModuleDeclaration(d))
+          declarations = List.map(sourceFile.declarations, fun d -> toModuleDeclaration(d))
           keywordModule = sourceFile.range }
 
     let context =
@@ -324,12 +320,12 @@ let packageSourceToOps(
           currentModule = modules }
 
     let (ops, unresolvedNames) = moduleToPackageOps(context, rootModule)
-    if Stdlib.List.isEmpty(unresolvedNames) then
+    if List.isEmpty(unresolvedNames) then
       Ok(ops)
     else
       let names =
         unresolvedNames
-        |> Stdlib.List.map(fun((_, parts, _)) -> Stdlib.String.join(parts, "."))
-        |> Stdlib.List.unique
+        |> List.map(fun((_, parts, _)) -> String.join(parts, "."))
+        |> List.unique
 
-      Error("unresolved: " + Stdlib.String.join(names, ", "))
+      Error("unresolved: " + String.join(names, ", "))

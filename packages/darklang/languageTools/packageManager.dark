@@ -50,8 +50,7 @@ let pickLocation(
     match ctx.preferredLocation with
     | Some(p) ->
       locations
-      |> Stdlib.List.findFirst(fun l ->
-        l.owner == p.owner && l.modules == p.modules && l.name == p.name)
+      |> List.findFirst(fun l -> l.owner == p.owner && l.modules == p.modules && l.name == p.name)
     | None -> None
 
   match asked with
@@ -61,14 +60,14 @@ let pickLocation(
     | [] -> None
     | [single] -> Some(single)
     | [first, ...rest] ->
-      let firstPath = Stdlib.List.prepend(first.modules, first.owner)
+      let firstPath = List.prepend(first.modules, first.owner)
       let firstScore = countMatchingPrefix(ctx.currentModule, firstPath)
-      let firstLen = Stdlib.List.length(firstPath)
-      let (_, _, bestLoc) = Stdlib.List.fold(rest, (firstScore, firstLen, first), fun(acc, loc) ->
+      let firstLen = List.length(firstPath)
+      let (_, _, bestLoc) = List.fold(rest, (firstScore, firstLen, first), fun(acc, loc) ->
         let (bestScore, bestLen, bestLoc) = acc
-        let locPath = Stdlib.List.prepend(loc.modules, loc.owner)
+        let locPath = List.prepend(loc.modules, loc.owner)
         let score = countMatchingPrefix(ctx.currentModule, locPath)
-        let len = Stdlib.List.length(locPath)
+        let len = List.length(locPath)
         if score > bestScore then
           (score, len, loc)
         else if score == bestScore && len < bestLen then
@@ -269,7 +268,7 @@ module Value =
   /// Only a name that holds the value now counts: an edited value's old version keeps its
   /// row and the name it once had, and `locations` falls back to that name.
   let findByType(branchId: Uuid, namespace_: String, typeHash: ProgramTypes.Hash): List<Found<'a>> =
-    let prefix = if namespace_ == "" then [] else Stdlib.String.split(namespace_, ".")
+    let prefix = if namespace_ == "" then [] else String.split(namespace_, ".")
     let valueType =
       RuntimeTypes.ValueType.Known(
         RuntimeTypes.KnownType.KTCustomType(
@@ -278,21 +277,18 @@ module Value =
           []))
 
     findByValueType(valueType)
-    |> Stdlib.List.filterMap(fun hash ->
+    |> List.filterMap(fun hash ->
       let current =
         locations(branchId, hash)
-        |> Stdlib.List.filter(fun location -> find(branchId, location) == Some(hash))
+        |> List.filter(fun location -> find(branchId, location) == Some(hash))
 
       match pickLocation(PickContext.empty, current) with
       | Some(location) ->
-        let path = Stdlib.List.prepend(location.modules, location.owner)
-        if Stdlib.List.take(path, Stdlib.List.length(prefix)) == prefix then
+        let path = List.prepend(location.modules, location.owner)
+        if List.take(path, List.length(prefix)) == prefix then
           match evaluate(hash) with
           | Some(value) ->
-            Some(
-              Found
-                { path = Stdlib.String.join(Stdlib.List.append(path, location.name), ".")
-                  value = value })
+            Some(Found { path = String.join(List.append(path, location.name), "."), value = value })
           | None -> None
         else
           None
@@ -455,7 +451,7 @@ module Test =
 
   /// The group the test <param body> puts itself in with `Stdlib.Test.group`, if any.
   let testGroup(body: ProgramTypes.Expr): Option<String> =
-    __group(body) |> Stdlib.Option.map(fun((group, _)) -> group)
+    __group(body) |> Option.map(fun((group, _)) -> group)
 
 
   /// What <param e> evaluates to, past its `let`s and statements.
@@ -484,10 +480,10 @@ module Test =
       | EApply(_, EFnName(_, name, _, _), _, [rows, check]) when __isTestFn(name, "table") ->
         Some((rows, check))
       | EPipe(id, first, steps) ->
-        match Stdlib.List.last(steps) with
+        match List.last(steps) with
         | Some(EPipeFnCall(_, name, _, [check], _)) when __isTestFn(name, "table") ->
           let rows =
-            match Stdlib.List.dropLast(steps) with
+            match List.dropLast(steps) with
             | [] -> first
             | before -> ProgramTypes.Expr.EPipe(id, first, before)
 
@@ -498,14 +494,14 @@ module Test =
 
   /// Whether <param body> is a `Stdlib.Test.table`, in a group or not.
   let isTable(body: ProgramTypes.Expr): Bool =
-    Stdlib.Option.isSome(__table(body))
+    Option.isSome(__table(body))
 
 
   /// How many tests <param body> holds, read from its code: one per row of a
   /// `Stdlib.Test.table` over a list written out in place, else one.
   let testCount(body: ProgramTypes.Expr): Int64 =
     match __table(body) with
-    | Some((EList(_, rows), _)) -> Stdlib.List.length(rows)
+    | Some((EList(_, rows), _)) -> List.length(rows)
     | _ -> 1
 
 
@@ -514,7 +510,7 @@ module Test =
   let rowFailureLines(
     ctx: PrettyPrinter.ProgramTypes.Context,
     body: ProgramTypes.Expr,
-    result: Stdlib.Test.Result)
+    result: Test.Result)
     : List<String> =
     let check =
       match __table(body) with
@@ -524,7 +520,7 @@ module Test =
     match check, result with
     | Some(e), Fail(_) ->
       let printed = PrettyPrinter.ProgramTypes.expr(ctx, e)
-      Stdlib.List.concat(Stdlib.String.split(printed, "\n"), __failureLines(ctx, [], check, result))
+      List.concat(String.split(printed, "\n"), __failureLines(ctx, [], check, result))
     | _ -> __failureLines(ctx, [], check, result)
 
 
@@ -533,7 +529,7 @@ module Test =
   let failureLines(
     ctx: PrettyPrinter.ProgramTypes.Context,
     body: ProgramTypes.Expr,
-    result: Stdlib.Test.Result)
+    result: Test.Result)
     : List<String> =
     let check =
       match __group(body) with
@@ -548,41 +544,40 @@ module Test =
     ctx: PrettyPrinter.ProgramTypes.Context,
     path: List<String>,
     source: Option<ProgramTypes.Expr>,
-    result: Stdlib.Test.Result)
+    result: Test.Result)
     : List<String> =
-    let source = Stdlib.Option.map(source, __resultExpr)
+    let source = Option.map(source, __resultExpr)
     match result with
     | Pass -> []
     | Fail(messages) ->
       let messages =
         match messages with
         | [] -> [ "failed without a message" ]
-        | _ -> Stdlib.List.flatten(Stdlib.List.map(messages, fun m -> Stdlib.String.split(m, "\n")))
+        | _ -> List.flatten(List.map(messages, fun m -> String.split(m, "\n")))
 
       match path with
       | [] -> messages
       | _ ->
-        let at = Stdlib.String.join(path, " > ") + ": "
-        let indent = Stdlib.String.padEnd("", ' ', Stdlib.String.length(at))
+        let at = String.join(path, " > ") + ": "
+        let indent = String.padEnd("", ' ', String.length(at))
         match source with
         | Some(e) ->
-          let width = Stdlib.max(40, ctx.width - Stdlib.String.length(at))
+          let width = max(40, ctx.width - String.length(at))
           let printed = PrettyPrinter.ProgramTypes.expr({ ctx with width = width }, e)
-          let lines = Stdlib.List.concat(Stdlib.String.split(printed, "\n"), messages)
-          Stdlib.List.indexedMap(lines, fun(i, line) -> (if i == 0 then at else indent) + line)
-        | None -> Stdlib.List.map(messages, fun m -> at + m)
+          let lines = List.concat(String.split(printed, "\n"), messages)
+          List.indexedMap(lines, fun(i, line) -> (if i == 0 then at else indent) + line)
+        | None -> List.map(messages, fun m -> at + m)
     | FailedChecks(checks) ->
-      let items = Stdlib.Option.andThen(source, __allItems)
+      let items = Option.andThen(source, __allItems)
       checks
-      |> Stdlib.List.map(fun((position, check)) ->
-        let itemSource = Stdlib.Option.andThen(items, fun i -> Stdlib.List.getAt(i, position - 1))
-        __failureLines(ctx, Stdlib.List.append(path, Stdlib.display(position)), itemSource, check))
-      |> Stdlib.List.flatten
+      |> List.map(fun((position, check)) ->
+        let itemSource = Option.andThen(items, fun i -> List.getAt(i, position - 1))
+        __failureLines(ctx, List.append(path, display(position)), itemSource, check))
+      |> List.flatten
     | Rows(rows) ->
       rows
-      |> Stdlib.List.map(fun((name, row)) ->
-        __failureLines(ctx, Stdlib.List.append(path, name), None, row))
-      |> Stdlib.List.flatten
+      |> List.map(fun((name, row)) -> __failureLines(ctx, List.append(path, name), None, row))
+      |> List.flatten
 
 
   /// Run this test's body with an allow-all test instance policy and ordinary
@@ -600,7 +595,7 @@ module Test =
   /// <param value> as a `Stdlib.Test.Result`, or None if it is anything else. The
   /// enum's type is checked by hash, as <param branchId> sees `Stdlib.Test.Result`,
   /// so a look-alike `Pass`/`Fail` enum from elsewhere is not taken for one.
-  let asTestResult(branchId: Uuid, value: RuntimeTypes.Dval): Option<Stdlib.Test.Result> =
+  let asTestResult(branchId: Uuid, value: RuntimeTypes.Dval): Option<Test.Result> =
     match resultTypeHash(branchId) with
     | Some(Hash(expected)) -> __asResultOfType(expected, value)
     | None -> None
@@ -608,14 +603,11 @@ module Test =
 
   /// Each of <param values> through <param f>, or None if any gives None.
   let __eachOrNone(values: List<'a>, f: 'a -> Option<'b>): Option<List<'b>> =
-    let converted = Stdlib.List.filterMap(values, f)
-    if Stdlib.List.length(converted) == Stdlib.List.length(values) then
-      Some(converted)
-    else
-      None
+    let converted = List.filterMap(values, f)
+    if List.length(converted) == List.length(values) then Some(converted) else None
 
 
-  let __asResultOfType(expected: String, value: RuntimeTypes.Dval): Option<Stdlib.Test.Result> =
+  let __asResultOfType(expected: String, value: RuntimeTypes.Dval): Option<Test.Result> =
     match value with
     | DEnum(Package(Hash(actual)), _, [], caseName, fields) when actual == expected ->
       // `caseName` is matched on its own: a string literal inside a tuple
@@ -623,7 +615,7 @@ module Test =
       match caseName with
       | "Pass" ->
         match fields with
-        | [] -> Some(Stdlib.Test.Result.Pass)
+        | [] -> Some(Test.Result.Pass)
         | _ -> None
       | "Fail" ->
         match fields with
@@ -632,7 +624,7 @@ module Test =
             match m with
             | DString(s) -> Some(s)
             | _ -> None)
-          |> Stdlib.Option.map(fun strings -> Stdlib.Test.Result.Fail(strings))
+          |> Option.map(fun strings -> Test.Result.Fail(strings))
         | _ -> None
       | "FailedChecks" ->
         match fields with
@@ -640,10 +632,9 @@ module Test =
           __eachOrNone(checks, fun check ->
             match check with
             | DTuple(DInt64(position), result, []) ->
-              __asResultOfType(expected, result)
-              |> Stdlib.Option.map(fun result -> (position, result))
+              __asResultOfType(expected, result) |> Option.map(fun result -> (position, result))
             | _ -> None)
-          |> Stdlib.Option.map(fun checks -> Stdlib.Test.Result.FailedChecks(checks))
+          |> Option.map(fun checks -> Test.Result.FailedChecks(checks))
         | _ -> None
       | "Rows" ->
         match fields with
@@ -651,9 +642,9 @@ module Test =
           __eachOrNone(rows, fun row ->
             match row with
             | DTuple(DString(name), result, []) ->
-              __asResultOfType(expected, result) |> Stdlib.Option.map(fun result -> (name, result))
+              __asResultOfType(expected, result) |> Option.map(fun result -> (name, result))
             | _ -> None)
-          |> Stdlib.Option.map(fun rows -> Stdlib.Test.Result.Rows(rows))
+          |> Option.map(fun rows -> Test.Result.Rows(rows))
         | _ -> None
       | _ -> None
     | _ -> None
@@ -669,8 +660,8 @@ module Test =
     run: Run,
     branchId: Uuid,
     hash: ProgramTypes.Hash)
-    : Result<Stdlib.Test.Result, RuntimeTypes.RuntimeError.Error> =
-    let expected = Stdlib.Option.andThen(get(hash), fun test -> test.expectedError)
+    : Result<Test.Result, RuntimeTypes.RuntimeError.Error> =
+    let expected = Option.andThen(get(hash), fun test -> test.expectedError)
     match expected, executeBody(run, branchId, hash) with
     | Some(expected), Ok(value) ->
       let actual = PrettyPrinter.RuntimeTypes.dval(branchId, value)
@@ -678,15 +669,15 @@ module Test =
         match expected with
         | RuntimeError(message) -> $"error `{message}`"
 
-      Ok(Stdlib.Test.fail($"expected the {expectedText}, got the value {actual}"))
+      Ok(Test.fail($"expected the {expectedText}, got the value {actual}"))
     | Some(expected), Error(error) ->
       let actual = PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, error)
       match expected with
       | RuntimeError(message) ->
         if actual == message then
-          Ok(Stdlib.Test.pass())
+          Ok(Test.pass())
         else
-          Ok(Stdlib.Test.fail($"expected the error `{message}`, got `{actual}`"))
+          Ok(Test.fail($"expected the error `{message}`, got `{actual}`"))
     | None, Ok(value) ->
       match asTestResult(branchId, value) with
       | Some(result) -> Ok(result)
@@ -703,7 +694,7 @@ module Test =
     branchId: Uuid,
     seed: Int64,
     hash: ProgramTypes.Hash)
-    : Result<Stdlib.Test.Result, RuntimeTypes.RuntimeError.Error> =
+    : Result<Test.Result, RuntimeTypes.RuntimeError.Error> =
     withStoreSnapshot(branchId, seed, fun run -> executeInRun(run, branchId, hash))
 
 
@@ -740,8 +731,8 @@ let resolveTraitCalls(
 /// bare rename.
 let declaration(previous: ProgramTypes.PackageOp, op: ProgramTypes.PackageOp): Option<String> =
   let named(kind: String, loc: ProgramTypes.ItemLocation): Option<String> =
-    let path = Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
-    let fqn = Stdlib.String.join(path, ".")
+    let path = List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
+    let fqn = String.join(path, ".")
     Some($"{kind} {fqn}")
 
   match previous, op with
@@ -759,16 +750,16 @@ let declaration(previous: ProgramTypes.PackageOp, op: ProgramTypes.PackageOp): O
 /// before `stabilizeHashes`, which keys by name.
 let duplicateDeclarations(ops: List<ProgramTypes.PackageOp>): List<String> =
   let declarations =
-    Stdlib.List.zipShortest(ops, Stdlib.List.drop(ops, 1))
-    |> Stdlib.List.filterMap(fun((previous, op)) -> declaration(previous, op))
+    List.zipShortest(ops, List.drop(ops, 1))
+    |> List.filterMap(fun((previous, op)) -> declaration(previous, op))
 
-  let counts = Stdlib.List.fold(declarations, Dict {}, fun(counts, d) ->
-    let n = Stdlib.Option.withDefault(Stdlib.Dict.get(counts, d), 0)
-    Stdlib.Dict.set(counts, d, n + 1))
+  let counts = List.fold(declarations, Dict {}, fun(counts, d) ->
+    let n = Option.withDefault(Dict.get(counts, d), 0)
+    Dict.set(counts, d, n + 1))
 
   declarations
-  |> Stdlib.List.filter(fun d -> Stdlib.Dict.get(counts, d) != Some(1))
-  |> Stdlib.List.unique
+  |> List.filter(fun d -> Dict.get(counts, d) != Some(1))
+  |> List.unique
 
 
 /// Find any item (type, fn, value, trait or impl) at a location.
@@ -850,8 +841,7 @@ module Search =
   /// counts as a submodule is decided once rather than five times. It lives beside `search`
   /// because it is a fact about search results, and because the editor cannot reach into the CLI.
   let readerSubmodules(submodules: List<String>, implNames: List<String>): List<String> =
-    submodules
-    |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(Stdlib.List.contains(implNames, name)))
+    submodules |> List.filter(fun name -> Bool.not(List.contains(implNames, name)))
 
 
   /// Search returning only names: (direct submodules, types, values, fns, traits, impls,
@@ -870,7 +860,7 @@ module Search =
        List<String> *
        List<String> *
        List<String>) =
-    let names = fun pairs -> Stdlib.List.map(pairs, fun((name, _hash)) -> name)
+    let names = fun pairs -> List.map(pairs, fun((name, _hash)) -> name)
     let (submodules, types, values, fns, traits, impls, tests) =
       searchNamesAndHashes(branchId, query)
 
@@ -894,14 +884,7 @@ module Search =
     let (submodules, types, values, fns, traits, impls, tests) =
       searchWithSubmoduleItems(branchId, query, SubmoduleItems.Skip)
 
-    (
-      Stdlib.List.map(submodules, fun((name, _items)) -> name),
-      types,
-      values,
-      fns,
-      traits,
-      impls,
-      tests)
+    (List.map(submodules, fun((name, _items)) -> name), types, values, fns, traits, impls, tests)
 
 
   /// Whether a search also reads the items directly in each submodule.

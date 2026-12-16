@@ -29,7 +29,7 @@ let nameOf(
     LanguageTools.PackageManager.pickLocation(
       LanguageTools.PackageManager.PickContext.empty,
       locations)
-    |> Stdlib.Option.map(render)
+    |> Option.map(render)
 
   match named(LanguageTools.PackageManager.Type.locations(branchId, hash)) with
   | Some(name) -> Some(name)
@@ -61,15 +61,15 @@ let enumWithCase(
       match LanguageTools.PackageManager.Type.get(hash) with
       | Some(typ) ->
         match typ.declaration.definition with
-        | Enum(cases) -> Stdlib.List.any(cases, fun c -> c.name == caseName)
+        | Enum(cases) -> List.any(cases, fun c -> c.name == caseName)
         | _ -> false
       | None -> false
 
-    match Stdlib.List.findFirst(types, fun((_, hash)) -> hasCase(hash)) with
+    match List.findFirst(types, fun((_, hash)) -> hasCase(hash)) with
     | Some((name, _)) ->
-      let path = Stdlib.String.join(Stdlib.List.append(modules, name), ".")
+      let path = String.join(List.append(modules, name), ".")
       Some((path, name))
-    | None -> enumWithCase(branchId, Stdlib.List.dropLast(modules), caseName)
+    | None -> enumWithCase(branchId, List.dropLast(modules), caseName)
 
 
 /// What a name the checker could not find really is, when the checker's own words would mislead:
@@ -82,19 +82,19 @@ let explainIssue(
   issue: LanguageTools.AtRestTypeChecker.Issue)
   : Option<String> =
   let notParsed = fun name ->
-    if Stdlib.List.contains(unparsed, name) then
+    if List.contains(unparsed, name) then
       Some($"`{name}` was not saved because it did not parse")
     else
       None
 
-  let unnamed = fun hash -> Stdlib.Option.isNone(customTypeName(branchId, hash))
+  let unnamed = fun hash -> Option.isNone(customTypeName(branchId, hash))
   match issue.context with
   | Identifier(name) when issue.code == LanguageTools.AtRestTypeChecker.IssueCode.UnknownVariable ->
     match notParsed(name) with
     | Some(text) -> Some(text)
     | None ->
       enumWithCase(branchId, near, name)
-      |> Stdlib.Option.map(fun((path, typeName)) ->
+      |> Option.map(fun((path, typeName)) ->
         $"`{name}` is a case of {path}; write `{typeName}.{name}`")
   | Unresolved([name]) -> notParsed(name)
   | ValueUnavailable(Package(hash)) when unnamed(hash) ->
@@ -153,7 +153,7 @@ let withDisplayHint(
     match issue.code, issue.context with
     | MissingImpl, TraitNeeded(hash, _) ->
       LanguageTools.PackageManager.Trait.locations(branchId, hash)
-      |> Stdlib.List.any(fun loc ->
+      |> List.any(fun loc ->
         loc.owner == "Darklang" && loc.modules == [ "Stdlib" ] && loc.name == "Display")
     | _ -> false
 
@@ -165,20 +165,18 @@ let withDisplayHint(
 
   let candidates =
     typeLocations
-    |> Stdlib.List.map(fun loc ->
+    |> List.map(fun loc ->
       [ LanguageTools.ProgramTypes.ItemLocation
-          { owner = loc.owner
-            modules = Stdlib.List.append(loc.modules, loc.name)
-            name = "toString" }
+          { owner = loc.owner, modules = List.append(loc.modules, loc.name), name = "toString" }
 
         LanguageTools.ProgramTypes.ItemLocation
           { owner = loc.owner, modules = loc.modules, name = "toString" } ])
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  let stop = if Stdlib.String.endsWith(message, ".") then "" else "."
+  let stop = if String.endsWith(message, ".") then "" else "."
   let withHint =
-    match Stdlib.List.findFirst(candidates, fun loc ->
-            Stdlib.Option.isSome(LanguageTools.PackageManager.Function.find(branchId, loc))) with
+    match List.findFirst(candidates, fun loc ->
+            Option.isSome(LanguageTools.PackageManager.Function.find(branchId, loc))) with
     | Some(loc) -> $"{message}{stop} Try `{render(loc)}`"
     | None ->
       if isDisplay then
@@ -189,7 +187,7 @@ let withDisplayHint(
   match argumentHint(branchId, issue) with
   | "" -> withHint
   | extra ->
-    if Stdlib.String.endsWith(withHint, ".") then
+    if String.endsWith(withHint, ".") then
       withHint + extra
     else
       withHint + "." + extra
@@ -203,26 +201,24 @@ let argumentHint(branchId: Uuid, issue: LanguageTools.AtRestTypeChecker.Issue): 
     let called = calleeFn(branchId, callee)
     let parameter =
       called
-      |> Stdlib.Option.andThen(fun fn -> Stdlib.List.getAt(fn.parameters, position))
-      |> Stdlib.Option.map(fun p -> $" It goes to `{p.name}`.")
-      |> Stdlib.Option.withDefault("")
+      |> Option.andThen(fun fn -> List.getAt(fn.parameters, position))
+      |> Option.map(fun p -> $" It goes to `{p.name}`.")
+      |> Option.withDefault("")
 
     let conversion =
       match typeWord(actual), typeWord(expected) with
       | Some(from), Some(target) when from != target && target != "string" ->
         match Search.byType(branchId, from, target)
-              |> Stdlib.List.filter(fun item -> Search.convertsByName(item.location.name)) with
+              |> List.filter(fun item -> Search.convertsByName(item.location.name)) with
         | [item, ...] ->
-          let name =
-            Stdlib.String.join(Stdlib.List.append(item.location.modules, item.location.name), ".")
-
+          let name = String.join(List.append(item.location.modules, item.location.name), ".")
           $" `{name}` converts it."
         | [] -> ""
       | _ -> ""
 
     // a fn of your own has no docs to look it up in, so its signature comes along
     let own =
-      if Stdlib.String.startsWith(callee, "Stdlib.") then
+      if String.startsWith(callee, "Stdlib.") then
         ""
       else
         signatureNote(branchId, callee, called)
@@ -238,20 +234,15 @@ let calleeFn(
   branchId: Uuid,
   callee: String)
   : Option<LanguageTools.ProgramTypes.PackageFn.PackageFn> =
-  let fullName =
-    if Stdlib.String.startsWith(callee, "Stdlib.") then
-      "Darklang." + callee
-    else
-      callee
-
-  match Stdlib.String.split(fullName, ".") |> Stdlib.List.reverse with
+  let fullName = if String.startsWith(callee, "Stdlib.") then "Darklang." + callee else callee
+  match String.split(fullName, ".") |> List.reverse with
   | [name, ...reversedModules] ->
-    match reversedModules |> Stdlib.List.reverse with
+    match reversedModules |> List.reverse with
     | [owner, ...modules] ->
       LanguageTools.PackageManager.Function.find(
         branchId,
         LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
-      |> Stdlib.Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
+      |> Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
     | [] -> None
   | [] -> None
 
@@ -307,10 +298,8 @@ let deduplicate(
   match issues with
   | [] -> []
   | [issue, ...rest] ->
-    let remaining =
-      rest |> Stdlib.List.filter(fun other -> Stdlib.Bool.not(sameOrMirrored(issue, other)))
-
-    Stdlib.List.prepend(deduplicate(remaining), issue)
+    let remaining = rest |> List.filter(fun other -> Bool.not(sameOrMirrored(issue, other)))
+    List.prepend(deduplicate(remaining), issue)
 
 
 /// Where in the saved source a node starts, as "line:column", when its id carries it
@@ -337,15 +326,15 @@ let unresolvedTraitCallsText(
   callsByItem: List<(String * List<LanguageTools.PackageManager.UnresolvedTraitCall>)>,
   firstLineShift: UInt64)
   : String =
-  if Stdlib.List.isEmpty(callsByItem) then
+  if List.isEmpty(callsByItem) then
     ""
   else
     let which =
       callsByItem
-      |> Stdlib.List.map(fun((name, calls)) ->
+      |> List.map(fun((name, calls)) ->
         let callNames =
           calls
-          |> Stdlib.List.indexedMap(fun(index, call) ->
+          |> List.indexedMap(fun(index, call) ->
             let (nodeId, description) =
               match call with
               | Function(at, name) -> (at, $"`{name}`")
@@ -354,13 +343,13 @@ let unresolvedTraitCallsText(
 
             let at =
               positionShifted(Some(nodeId), firstLineShift)
-              |> Stdlib.Option.withDefault($"call {index + 1}")
+              |> Option.withDefault($"call {index + 1}")
 
             $"{description} ({at})")
-          |> Stdlib.String.join(", ")
+          |> String.join(", ")
 
         $"    {name}: {callNames}")
-      |> Stdlib.String.join("\n")
+      |> String.join("\n")
 
     Message.warningMarker
     + "could not choose implementations for these calls:\n"
@@ -377,7 +366,7 @@ let printUnresolvedTraitCalls(
   firstLineShift: UInt64)
   : Unit =
   let text = unresolvedTraitCallsText(callsByItem, firstLineShift)
-  if text == "" then () else Stdlib.printErrorLine(text)
+  if text == "" then () else printErrorLine(text)
 
 
 let issueLines(branchId: Uuid, issues: List<LanguageTools.AtRestTypeChecker.Issue>): List<String> =
@@ -392,11 +381,11 @@ let itemIssueLines(
   : List<String> =
   let near =
     Typecheck.locationsFor(branchId, item.item)
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun loc -> Stdlib.List.prepend(loc.modules, loc.owner))
-    |> Stdlib.Option.withDefault([])
+    |> List.head
+    |> Option.map(fun loc -> List.prepend(loc.modules, loc.owner))
+    |> Option.withDefault([])
 
-  Stdlib.List.concat(
+  List.concat(
     issueLinesNear(branchId, near, unparsed, item.diagnostics),
     issueLinesNear(branchId, near, unparsed, item.warnings))
 
@@ -409,24 +398,19 @@ let issueLinesNear(
   : List<String> =
   issues
   |> deduplicate
-  |> Stdlib.List.map(fun issue ->
-    (issueLineNear(branchId, near, unparsed, issue), position(issue.nodeId)))
-  |> Stdlib.List.groupBy(fun((line, _)) -> line)
-  |> Stdlib.List.map(fun((line, occurrences)) ->
-    let count = Stdlib.List.length(occurrences)
+  |> List.map(fun issue -> (issueLineNear(branchId, near, unparsed, issue), position(issue.nodeId)))
+  |> List.groupBy(fun((line, _)) -> line)
+  |> List.map(fun((line, occurrences)) ->
+    let count = List.length(occurrences)
     let at =
       occurrences
-      |> Stdlib.List.filterMap(fun((_, pos)) -> pos)
-      |> Stdlib.List.unique
+      |> List.filterMap(fun((_, pos)) -> pos)
+      |> List.unique
 
     match at with
-    | [] ->
-      if count == 1 then
-        line
-      else
-        line + " (" + Stdlib.display(count) + " occurrences)"
+    | [] -> if count == 1 then line else line + " (" + display(count) + " occurrences)"
     | [one] when count == 1 -> line + " (" + one + ")"
-    | many -> line + " (" + Stdlib.String.join(many, "; ") + ")")
+    | many -> line + " (" + String.join(many, "; ") + ")")
 
 
 let summary(report: LanguageTools.AtRestTypeChecker.Report): Option<String> =
@@ -440,8 +424,8 @@ let summary(report: LanguageTools.AtRestTypeChecker.Report): Option<String> =
 /// An unfinished check alone does not mean the code is broken.
 let saveHasErrors(report: LanguageTools.AtRestTypeChecker.Report): Bool =
   report.verdict == LanguageTools.AtRestTypeChecker.Verdict.Failed
-  || (Stdlib.List.concat(report.diagnostics, report.warnings)
-      |> Stdlib.List.any(fun issue ->
+  || (List.concat(report.diagnostics, report.warnings)
+      |> List.any(fun issue ->
         match issue.code with
         | UnresolvedTypeName | UnresolvedFunctionName | UnresolvedValueName | UnresolvedTraitName ->
           true
@@ -459,7 +443,7 @@ let printSaveReport(
   match report.verdict with
   | Checked -> ()
   | Failed ->
-    Stdlib.List.concat(
+    List.concat(
       [ ""
         Message.error(
           "Type check failed. Saved as a draft; "
@@ -467,7 +451,7 @@ let printSaveReport(
       saveReportDetails(branchId, report, unparsed))
     |> Stderr.lines
   | Incomplete ->
-    Stdlib.List.concat(
+    List.concat(
       [ "", Message.warning("Type check was incomplete; saved anyway:") ],
       saveReportDetails(branchId, report, unparsed))
     |> Stderr.lines
@@ -483,20 +467,17 @@ let saveReportDetails(
   : List<String> =
   match report.items with
   | [] ->
-    Stdlib.List.concat(
+    List.concat(
       issueLinesNear(branchId, [], unparsed, report.diagnostics),
       issueLinesNear(branchId, [], unparsed, report.warnings))
   | items ->
     items
-    |> Stdlib.List.filter(fun item ->
-      item.verdict != LanguageTools.AtRestTypeChecker.Verdict.Checked)
-    |> Stdlib.List.map(fun item ->
+    |> List.filter(fun item -> item.verdict != LanguageTools.AtRestTypeChecker.Verdict.Checked)
+    |> List.map(fun item ->
       let label = Typecheck.itemLabel(branchId, item.item)
-      let lines =
-        itemIssueLines(branchId, item, unparsed) |> Stdlib.List.map(fun line -> "  " + line)
-
-      Stdlib.List.prepend(lines, $"  {label}:"))
-    |> Stdlib.List.flatten
+      let lines = itemIssueLines(branchId, item, unparsed) |> List.map(fun line -> "  " + line)
+      List.prepend(lines, $"  {label}:"))
+    |> List.flatten
 
 
 /// Script errors name local declarations without exposing their parser-only owner, and say
@@ -509,8 +490,8 @@ let scriptReport(
   let at(issue: LanguageTools.AtRestTypeChecker.Issue): String =
     match issue.nodeId with
     | Some(nodeId) ->
-      match Stdlib.List.findFirst(positions, fun((id, _, _)) -> id == nodeId) with
-      | Some((_, line, column)) -> $"line {Stdlib.display(line)}, column {Stdlib.display(column)}: "
+      match List.findFirst(positions, fun((id, _, _)) -> id == nodeId) with
+      | Some((_, line, column)) -> $"line {display(line)}, column {display(column)}: "
       | None -> ""
     | None -> ""
 
@@ -518,7 +499,7 @@ let scriptReport(
     LanguageTools.PackageManager.pickLocation(
       LanguageTools.PackageManager.PickContext.empty,
       locations)
-    |> Stdlib.Option.map(fun loc -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn([], loc))
+    |> Option.map(fun loc -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn([], loc))
 
   let typeName(hash: LanguageTools.ProgramTypes.Hash): Option<String> =
     nameOf(
@@ -551,7 +532,7 @@ let scriptReport(
 
       let issues =
         deduplicate(item.diagnostics)
-        |> Stdlib.List.map(fun issue ->
+        |> List.map(fun issue ->
           let code = LanguageTools.AtRestTypeChecker.issueCodeToString(issue.code)
           let message = LanguageTools.AtRestTypeChecker.issueToStringWith(typeName, issue)
           let withHint =
@@ -563,7 +544,7 @@ let scriptReport(
 
           "  - " + at(issue) + "[" + code + "] " + withHint)
 
-      Stdlib.List.prepend(issues, label + ":")
+      List.prepend(issues, label + ":")
 
-  let lines = Stdlib.List.flatten(Stdlib.List.map(report.items, itemLines))
-  Stdlib.String.join(Stdlib.List.prepend(lines, "Static type check failed, so nothing ran:"), "\n")
+  let lines = List.flatten(List.map(report.items, itemLines))
+  String.join(List.prepend(lines, "Static type check failed, so nothing ran:"), "\n")

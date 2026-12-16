@@ -3,7 +3,7 @@ module Darklang.Cli.Packages.Value
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] ->
-    Stdlib.printLine(help(state))
+    printLine(help(state))
     state
   // val SomeModule.myValue = expression
   | [location, ...definitionParts] ->
@@ -12,7 +12,7 @@ let execute(state: AppState, args: List<String>): AppState =
       printError(message)
       failed(state)
     | Ok((inlineDefinition, description)) ->
-      if Stdlib.String.isEmpty(inlineDefinition) then
+      if String.isEmpty(inlineDefinition) then
         [ Message.error("Inline value expression required")
           ""
           "Usage: val <location> <expression>"
@@ -53,7 +53,7 @@ let createValueInline(
       | Value(writtenValue) ->
         let writtenValue =
           { writtenValue with
-              description = Stdlib.Option.withDefault(description, writtenValue.description) }
+              description = Option.withDefault(description, writtenValue.description) }
 
         Some(
           saveAuthored(
@@ -109,7 +109,7 @@ let help(_state: AppState): String =
     "A leading `/` makes a name absolute (`/Me.Demo.answer`); without one it is"
     "relative to the module `nav` put you in."
     "" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =

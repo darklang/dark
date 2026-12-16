@@ -46,8 +46,8 @@ let refresh(previous: State, next: State): State =
 
 let onKey(
   state: State,
-  key: Stdlib.Cli.Stdin.Key.Key,
-  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Component.Step<State> =
   // Clear the selection highlight on the next keypress.
@@ -63,7 +63,7 @@ let onKey(
 /// Handle a mouse event. For wheel events, <param notches> counts the steps.
 let onMouse(
   state: State,
-  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  ev: Cli.Stdin.Mouse.Event,
   notches: Int64)
   : Option<Component.Step<State>> =
   match handleMouse(state, ev, notches) with
@@ -89,7 +89,7 @@ let onStoreChanged(state: State, change: LanguageTools.Live.Change): State =
       if change.unknown then
         "more than 500 ops (everything re-run)"
       else
-        Stdlib.String.join(LanguageTools.Live.touchedNames(change), ", ")
+        String.join(LanguageTools.Live.touchedNames(change), ", ")
 
     treeReloaded(
       forceScmRefresh(
@@ -126,7 +126,7 @@ let component(): Component.Component<State> =
            else if state.ux == Ux.Workspace && state.onboarding.workspace.pending then
              // Wait for a pause in typing before searching the store.
              Some(searchPauseMs)
-           else if state.ux == Ux.Workspace && Stdlib.Option.isSome(frontRef(state)) then
+           else if state.ux == Ux.Workspace && Option.isSome(frontRef(state)) then
              // Watch the visible function for new runs from any process using this store.
              Some(runsWatchMs)
            else if state.onboarding.serving != "" then
@@ -206,13 +206,13 @@ let executeWorkspace(cliState: AppState, args: List<String>): AppState =
 
 /// Open the window on <param startIn>.
 let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLayout): AppState =
-  match Stdlib.Cli.Tui.TerminalSupport.current() with
+  match Cli.Tui.TerminalSupport.current() with
   | Unavailable(reason) ->
     // Don't seize the alternate screen when there's no terminal -- piping `dark` would
     // dump raw escape sequences into the reader. Report and stop rather than falling
     // through to the prompt: the no-args path would print the same message twice, and
     // an explicit `dark tour` would stay silent.
-    Stdlib.printErrorLine(Stdlib.Cli.Tui.TerminalSupport.unavailableMessage(reason))
+    printErrorLine(Cli.Tui.TerminalSupport.unavailableMessage(reason))
 
     // Say where to go next. Without a terminal this is a dead end otherwise, and the callers that land
     // here most often are scripts and agents, which have no way to guess that everything the workspace
@@ -229,7 +229,7 @@ let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLa
       match LanguageTools.LocalStore.configGet("instance.name") with
       | Some(name) when name != "" -> name
       | _ ->
-        match Stdlib.Cli.Sys.hostname() with
+        match Cli.Sys.hostname() with
         | Ok(h) -> h
         | Error(_) -> "this-machine"
 
@@ -239,7 +239,7 @@ let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLa
         branchId,
         cliState.accountID,
         instanceName,
-        (if Stdlib.List.contains(args, "--live") then Updates.Live else Updates.Manual),
+        (if List.contains(args, "--live") then Updates.Live else Updates.Manual),
         draft)
 
     let state = switchUx(withLayout(state, layout), startIn)
@@ -264,7 +264,7 @@ let helpTour(_state: AppState): String =
     "  q⏎    quit dark"
     ""
     "  --live  follow changes other processes make to the store." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =

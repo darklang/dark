@@ -8,13 +8,11 @@ let reasons(hash: String): (Bool * List<(LanguageTools.Permissions.Effect * List
 /// The effects `effects <fn>` finds, by name, and whether every call was followed.
 let namesOf(hash: String): (List<String> * Bool) =
   let (complete, found) = reasons(hash)
-  (
-    found |> Stdlib.List.map(fun((effect, _)) -> LanguageTools.Permissions.effectName(effect)),
-    complete)
+  (found |> List.map(fun((effect, _)) -> LanguageTools.Permissions.effectName(effect)), complete)
 
 
 let without(names: List<String>, others: List<String>): List<String> =
-  names |> Stdlib.List.filter(fun n -> Stdlib.Bool.not(Stdlib.List.contains(others, n)))
+  names |> List.filter(fun n -> Bool.not(List.contains(others, n)))
 
 
 /// What the version <param hash> does that <param previous> did not; empty when nothing.
@@ -34,44 +32,39 @@ let entryNote(e: SCM.PackageOps.BranchDiffEntry): String =
   else
     match added(e.parentHash, e.hash) with
     | [] -> ""
-    | names -> "  now also " + Stdlib.String.join(names, ", ")
+    | names -> "  now also " + String.join(names, ", ")
 
 
 /// The first call on the path through which a fn may raise, as `dark effects` shows it:
 /// `Stdlib.List.range`.
 let raiseVia(found: List<(LanguageTools.Permissions.Effect * List<String>)>): Option<String> =
   found
-  |> Stdlib.List.findFirst(fun((effect, _)) ->
-    LanguageTools.Permissions.effectName(effect) == "raise")
-  |> Stdlib.Option.andThen(fun((_, path)) -> Stdlib.List.head(path))
-  |> Stdlib.Option.map(fun callee ->
-    Stdlib.String.stripPrefix(callee, "Darklang.") |> Stdlib.Option.withDefault(callee))
+  |> List.findFirst(fun((effect, _)) -> LanguageTools.Permissions.effectName(effect) == "raise")
+  |> Option.andThen(fun((_, path)) -> List.head(path))
+  |> Option.map(fun callee -> String.stripPrefix(callee, "Darklang.") |> Option.withDefault(callee))
 
 
 /// What a fn save says about its effects: `none`, `http, raise (via Stdlib.List.range) (was none)`,
 /// `file-read (no longer http)`.
 let saveSummary(previous: Option<String>, hash: String): String =
   let (complete, found) = reasons(hash)
-  let now =
-    found |> Stdlib.List.map(fun((effect, _)) -> LanguageTools.Permissions.effectName(effect))
-
+  let now = found |> List.map(fun((effect, _)) -> LanguageTools.Permissions.effectName(effect))
   let described =
     match raiseVia(found) with
     | Some(callee) ->
-      now |> Stdlib.List.map(fun name -> if name == "raise" then $"raise (via {callee})" else name)
+      now |> List.map(fun name -> if name == "raise" then $"raise (via {callee})" else name)
     | None -> now
 
   let shown =
     match now, complete with
     | [], true -> "none"
-    | _, true -> Stdlib.String.join(described, ", ")
+    | _, true -> String.join(described, ", ")
     | _, false ->
       match Permissions.Command.callbackParams(hash), now with
       | [], [] -> "not fully known"
-      | [], _ -> Stdlib.String.join(described, ", ") + ", possibly more"
+      | [], _ -> String.join(described, ", ") + ", possibly more"
       | params, _ ->
-        Stdlib.List.append(described, "depends on " + Stdlib.String.join(params, ", "))
-        |> Stdlib.String.join(", ")
+        List.append(described, "depends on " + String.join(params, ", ")) |> String.join(", ")
 
   let change =
     match previous with
@@ -79,42 +72,33 @@ let saveSummary(previous: Option<String>, hash: String): String =
       let (before, _) = namesOf(previous)
       let gained = without(now, before)
       let lost = without(before, now)
-      if Stdlib.List.isEmpty(before) && Stdlib.Bool.not(Stdlib.List.isEmpty(now)) then
+      if List.isEmpty(before) && Bool.not(List.isEmpty(now)) then
         " (was none)"
       else
         let parts =
-          Stdlib.List.concat(
-            (if Stdlib.List.isEmpty(gained) then
-               []
-             else
-               [ "now also " + Stdlib.String.join(gained, ", ") ]),
-            if Stdlib.List.isEmpty(lost) then
-              []
-            else
-              [ "no longer " + Stdlib.String.join(lost, ", ") ])
+          List.concat(
+            (if List.isEmpty(gained) then [] else [ "now also " + String.join(gained, ", ") ]),
+            if List.isEmpty(lost) then [] else [ "no longer " + String.join(lost, ", ") ])
 
-        if Stdlib.List.isEmpty(parts) then
-          ""
-        else
-          " (" + Stdlib.String.join(parts, "; ") + ")"
+        if List.isEmpty(parts) then "" else " (" + String.join(parts, "; ") + ")"
     | _ -> ""
 
   shown + change
 
 
 let short(name: String): String =
-  Stdlib.String.stripPrefix(name, "Darklang.") |> Stdlib.Option.withDefault(name)
+  String.stripPrefix(name, "Darklang.") |> Option.withDefault(name)
 
 
 /// Each `match` in the fn <param name> that misses a case, so may raise when it is reached:
 /// `  match misses None (line 3, column 3)`.
 let unmatchedLines(branchId: Uuid, name: String): List<String> =
-  match Stdlib.String.splitLast(name, ".") with
+  match String.splitLast(name, ".") with
   | None -> []
   | Some((path, fnName)) ->
-    let report = Packages.AtRestCheck.checkNamed(branchId, Stdlib.String.split(path, "."), fnName)
+    let report = Packages.AtRestCheck.checkNamed(branchId, String.split(path, "."), fnName)
     report.warnings
-    |> Stdlib.List.filterMap(fun issue ->
+    |> List.filterMap(fun issue ->
       match issue.code, issue.context with
       | NonExhaustiveMatch, UncoveredPattern(witness) ->
         let missing =
@@ -137,53 +121,51 @@ let printRaiseSites(state: AppState, hash: String): Unit =
   let (own, sites) = LanguageTools.Permissions.raiseSites(hash)
   let callLines = fun caller ->
     sites
-    |> Stdlib.List.filter(fun((c, _, _)) -> c == caller)
-    |> Stdlib.List.groupBy(fun((_, callee, _)) -> callee)
-    |> Stdlib.List.sortBy(fun((callee, _)) -> callee)
-    |> Stdlib.List.map(fun((callee, same)) ->
+    |> List.filter(fun((c, _, _)) -> c == caller)
+    |> List.groupBy(fun((_, callee, _)) -> callee)
+    |> List.sortBy(fun((callee, _)) -> callee)
+    |> List.map(fun((callee, same)) ->
       let via =
-        match Stdlib.List.head(same) with
-        | Some((_, _, reasons)) when Stdlib.Bool.not(Stdlib.List.isEmpty(reasons)) ->
-          " (via " + Stdlib.String.join(Stdlib.List.map(reasons, short), ", ") + ")"
+        match List.head(same) with
+        | Some((_, _, reasons)) when Bool.not(List.isEmpty(reasons)) ->
+          " (via " + String.join(List.map(reasons, short), ", ") + ")"
         | _ -> ""
 
       let times =
-        match Stdlib.List.length(same) with
+        match List.length(same) with
         | 1 -> ""
-        | n -> $", {Stdlib.display(n)} calls"
+        | n -> $", {display(n)} calls"
 
       "  " + short(callee) + via + times)
 
   let found =
     own
-    |> Stdlib.List.sortBy(fun fn -> fn)
-    |> Stdlib.List.map(fun fn -> (fn, callLines(fn), unmatchedLines(state.currentBranchId, fn)))
-    |> Stdlib.List.filter(fun((_, calls, matches)) ->
-      Stdlib.Bool.not(Stdlib.List.isEmpty(calls) && Stdlib.List.isEmpty(matches)))
+    |> List.sortBy(fun fn -> fn)
+    |> List.map(fun fn -> (fn, callLines(fn), unmatchedLines(state.currentBranchId, fn)))
+    |> List.filter(fun((_, calls, matches)) ->
+      Bool.not(List.isEmpty(calls) && List.isEmpty(matches)))
 
-  Stdlib.List.iter(found, fun((fn, calls, matches)) ->
-    Stdlib.printLine(short(fn))
-    Stdlib.List.iter(Stdlib.List.concat(calls, matches), Stdlib.printLine))
+  List.iter(found, fun((fn, calls, matches)) ->
+    printLine(short(fn))
+    List.iter(List.concat(calls, matches), printLine))
 
-  let count = fun(n, one, many) -> if n == 1 then $"1 {one}" else $"{Stdlib.display(n)} {many}"
-  let matchCount =
-    Stdlib.List.fold(found, 0, fun(total, (_, _, m)) -> total + Stdlib.List.length(m))
-
+  let count = fun(n, one, many) -> if n == 1 then $"1 {one}" else $"{display(n)} {many}"
+  let matchCount = List.fold(found, 0, fun(total, (_, _, m)) -> total + List.length(m))
   let parts =
-    Stdlib.List.concat(
-      (if Stdlib.List.isEmpty(sites) then
+    List.concat(
+      (if List.isEmpty(sites) then
          []
        else
-         [ count(Stdlib.List.length(sites), "call", "calls") ]),
+         [ count(List.length(sites), "call", "calls") ]),
       if matchCount == 0 then [] else [ count(matchCount, "match", "matches") ])
 
   match parts with
-  | [] -> Stdlib.printLine("nothing it reaches may raise")
+  | [] -> printLine("nothing it reaches may raise")
   | _ ->
-    Stdlib.printLine(
-      Stdlib.String.join(parts, " and ")
+    printLine(
+      String.join(parts, " and ")
       + " in "
-      + count(Stdlib.List.length(found), "function", "functions")
+      + count(List.length(found), "function", "functions")
       + " may raise")
 
 
@@ -207,20 +189,18 @@ let execute(state: AppState, args: List<String>): AppState =
     | Some(hash) ->
       let (complete, reasons) = Effects.reasons(hash)
       let callbacks = if complete then [] else Permissions.Command.callbackParams(hash)
-      if Stdlib.List.isEmpty(reasons) && Stdlib.List.isEmpty(callbacks) then
-        Stdlib.printLine(if complete then "no effects" else "no known effects")
+      if List.isEmpty(reasons) && List.isEmpty(callbacks) then
+        printLine(if complete then "no effects" else "no known effects")
       else
-        Stdlib.List.iter(reasons, fun((effect, path)) ->
-          Stdlib.printLine(LanguageTools.Permissions.effectName(effect))
-          Stdlib.printLine("  via " + Stdlib.String.join(path, " -> ")))
+        List.iter(reasons, fun((effect, path)) ->
+          printLine(LanguageTools.Permissions.effectName(effect))
+          printLine("  via " + String.join(path, " -> ")))
 
       match complete, callbacks with
       | true, _ -> ()
-      | false, [] ->
-        printWarning("some calls could not be resolved, so more effects may occur.")
+      | false, [] -> printWarning("some calls could not be resolved, so more effects may occur.")
       | false, params ->
-        Stdlib.printLine(
-          $"depends on {Stdlib.String.join(params, ", ")}: whatever the function passed in does")
+        printLine($"depends on {String.join(params, ", ")}: whatever the function passed in does")
 
       state
   | _ ->

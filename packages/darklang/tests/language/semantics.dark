@@ -31,35 +31,33 @@ let shapes(): List<Shape> =
 
 
 test areasAndFiltering =
-  let areas = shapes() |> Stdlib.List.map(area)
-  Stdlib.Test.all(
-    [ areas |> Stdlib.Test.equal([ 12.56636, 12.0, 3.0 ])
+  let areas = shapes() |> List.map(area)
+  Test.all(
+    [ areas |> Test.equal([ 12.56636, 12.0, 3.0 ])
 
       areas
-      |> Stdlib.List.fold(0.0, fun(acc, a) -> acc + a)
-      |> Stdlib.Test.equal(27.56636)
+      |> List.fold(0.0, fun(acc, a) -> acc + a)
+      |> Test.equal(27.56636)
 
       areas
-      |> Stdlib.List.filter(fun a -> a > 5.0)
-      |> Stdlib.Test.equal([ 12.56636, 12.0 ]) ])
+      |> List.filter(fun a -> a > 5.0)
+      |> Test.equal([ 12.56636, 12.0 ]) ])
 
 
-test recursion = fib(18) |> Stdlib.Test.equal(2584)
+test recursion = fib(18) |> Test.equal(2584)
 
 
 // Check the serialized JSON text and the whole record after the round trip.
 test recordJsonRoundtrip =
   let acct = Acct { id = 7, name = "ada", tags = [ "x", "y" ] }
-  let json = Stdlib.Json.serialize<Acct>(acct)
-  Stdlib.Test.all(
-    [ json
-      |> Stdlib.Test.equal("{\"id\":7,\"name\":\"ada\",\"tags\":[\"x\",\"y\"]}")
-
-      Stdlib.Json.parse<Acct>(json) |> Stdlib.Test.equal(Ok(acct)) ])
+  let json = Json.serialize<Acct>(acct)
+  Test.all(
+    [ json |> Test.equal("{\"id\":7,\"name\":\"ada\",\"tags\":[\"x\",\"y\"]}")
+      Json.parse<Acct>(json) |> Test.equal(Ok(acct)) ])
 
 
 // Compare the whole parsed list.
 test recursiveEnumJsonRoundtrip =
   let original = shapes()
-  let json = Stdlib.Json.serialize<List<Shape>>(original)
-  Stdlib.Json.parse<List<Shape>>(json) |> Stdlib.Test.equal(Ok(original))
+  let json = Json.serialize<List<Shape>>(original)
+  Json.parse<List<Shape>>(json) |> Test.equal(Ok(original))

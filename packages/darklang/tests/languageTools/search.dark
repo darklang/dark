@@ -17,6 +17,6 @@ test moduleSearchListsEachPathOnce =
        query)).submodules
 
   (
-    Stdlib.List.contains(paths, [ "Darklang", "Stdlib", "Stream" ]),
-    Stdlib.List.length(paths) == Stdlib.List.length(Stdlib.List.unique(paths)))
-  |> Stdlib.Test.equal((true, true))
+    List.contains(paths, [ "Darklang", "Stdlib", "Stream" ]),
+    List.length(paths) == List.length(List.unique(paths)))
+  |> Test.equal((true, true))

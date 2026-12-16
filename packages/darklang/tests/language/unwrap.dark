@@ -1,39 +1,33 @@
 module Darklang.Language.Tests.Unwrap
 
 // `?` extracts Ok or returns Error from the current function.
-let next(
-  value: Stdlib.Result.Result<Int64, String>)
-  : Stdlib.Result.Result<Int64, String> =
+let next(value: Result.Result<Int64, String>): Result.Result<Int64, String> =
   let number = value?
   Ok(number + 1)
 
 
 test resultUnwrap =
-  Stdlib.Test.all(
-    [ next(Ok(4)) |> Stdlib.Test.equal(Ok(5))
-      next(Error("missing")) |> Stdlib.Test.equal(Error("missing")) ])
+  Test.all(
+    [ next(Ok(4)) |> Test.equal(Ok(5))
+      next(Error("missing")) |> Test.equal(Error("missing")) ])
 
 
 // Returning Error or None must allow the function to use a different success
 // type.
 let stringify(
-  value: Stdlib.Result.Result<Int64, String>)
-  : Stdlib.Result.Result<String, String> =
+  value: Result.Result<Int64, String>)
+  : Result.Result<String, String> =
   let number = value?
-  Ok(Stdlib.display(number))
+  Ok(display(number))
 
 
-let optionString(
-  value: Stdlib.Option.Option<Int64>)
-  : Stdlib.Option.Option<String> =
+let optionString(value: Option.Option<Int64>): Option.Option<String> =
   let number = value?
-  Some(Stdlib.display(number))
+  Some(display(number))
 
 
-let fromCall(
-  input: String)
-  : Stdlib.Result.Result<Int64, Stdlib.Int64.ParseError> =
-  let number = (Stdlib.Int64.parse(input))?
+let fromCall(input: String): Result.Result<Int64, Stdlib.Int64.ParseError> =
+  let number = (Int64.parse(input))?
   Ok(number + 1)
 
 
@@ -42,79 +36,74 @@ let bomb(): Int64 =
 
 
 let argumentOrder(
-  first: Stdlib.Result.Result<Int64, String>)
-  : Stdlib.Result.Result<Int64, String> =
+  first: Result.Result<Int64, String>)
+  : Result.Result<Int64, String> =
   Ok((fun(a, b) -> a + b)(first?, bomb()))
 
 
-let listOrder(
-  first: Stdlib.Option.Option<Int64>)
-  : Stdlib.Option.Option<List<Int64>> =
+let listOrder(first: Option.Option<Int64>): Option.Option<List<Int64>> =
   Some([ first?, bomb() ])
 
 
-let inBranch(
-  choose: Bool,
-  value: Stdlib.Option.Option<Int64>)
-  : Stdlib.Option.Option<Int64> =
+let inBranch(choose: Bool, value: Option.Option<Int64>): Option.Option<Int64> =
   let number = if choose then value? else 12
   Some(number)
 
 
-let inGuard(value: Stdlib.Option.Option<Bool>): Stdlib.Option.Option<Int64> =
+let inGuard(value: Option.Option<Bool>): Option.Option<Int64> =
   match 1 with
   | 1 when value? -> Some(1)
   | _ -> Some(2)
 
 
 test differentSuccessType =
-  Stdlib.Test.all(
-    [ stringify(Ok(4)) |> Stdlib.Test.equal(Ok("4"))
+  Test.all(
+    [ stringify(Ok(4)) |> Test.equal(Ok("4"))
 
-      stringify(Error("missing")) |> Stdlib.Test.equal(Error("missing"))
+      stringify(Error("missing")) |> Test.equal(Error("missing"))
 
-      optionString(Some(4)) |> Stdlib.Test.equal(Some("4"))
+      optionString(Some(4)) |> Test.equal(Some("4"))
 
-      optionString(None) |> Stdlib.Test.equal(None)
+      optionString(None) |> Test.equal(None)
 
-      fromCall("4") |> Stdlib.Test.equal(Ok(5))
+      fromCall("4") |> Test.equal(Ok(5))
 
       fromCall("invalid")
-      |> Stdlib.Test.equal(Error(Stdlib.Int64.ParseError.BadFormat)) ])
+      |> Test.equal(Error(Stdlib.Int64.ParseError.BadFormat)) ])
 
 
 test skipsLaterArguments =
-  Stdlib.Test.all(
-    [ argumentOrder(Error("first")) |> Stdlib.Test.equal(Error("first"))
-      listOrder(None) |> Stdlib.Test.equal(None) ])
+  Test.all(
+    [ argumentOrder(Error("first")) |> Test.equal(Error("first"))
+      listOrder(None) |> Test.equal(None) ])
 
 
 test branchesAndGuards =
-  Stdlib.Test.all(
-    [ inBranch(false, None) |> Stdlib.Test.equal(Some(12))
-      inBranch(true, None) |> Stdlib.Test.equal(None)
-      inBranch(true, Some(3)) |> Stdlib.Test.equal(Some(3))
-      inGuard(None) |> Stdlib.Test.equal(None)
-      inGuard(Some(false)) |> Stdlib.Test.equal(Some(2))
-      inGuard(Some(true)) |> Stdlib.Test.equal(Some(1)) ])
+  Test.all(
+    [ inBranch(false, None) |> Test.equal(Some(12))
+      inBranch(true, None) |> Test.equal(None)
+      inBranch(true, Some(3)) |> Test.equal(Some(3))
+      inGuard(None) |> Test.equal(None)
+      inGuard(Some(false)) |> Test.equal(Some(2))
+      inGuard(Some(true)) |> Test.equal(Some(1)) ])
 
 
 // `?` returns None from the lambda; its caller can handle None and continue.
-let lambdaBoundary(value: Stdlib.Option.Option<Int64>): Int64 =
+let lambdaBoundary(value: Option.Option<Int64>): Int64 =
   let inner = fun () -> Some(value? + 1)
   match inner() with
   | None -> 99
   | Some(number) -> number
 
 
-let nestedBoundary(value: Stdlib.Result.Result<Int64, String>): Int64 =
-  let inner(): Stdlib.Result.Result<Int64, String> = Ok(value? + 1)
+let nestedBoundary(value: Result.Result<Int64, String>): Int64 =
+  let inner(): Result.Result<Int64, String> = Ok(value? + 1)
   match inner() with
   | Error(_) -> 99
   | Ok(number) -> number
 
 
-let pipelineBoundary(value: Stdlib.Option.Option<Int64>): Int64 =
+let pipelineBoundary(value: Option.Option<Int64>): Int64 =
   let outcome = value |> (fun x -> Some(x? + 1))
   match outcome with
   | None -> 99
@@ -122,88 +111,83 @@ let pipelineBoundary(value: Stdlib.Option.Option<Int64>): Int64 =
 
 
 let nested(
-  value: Stdlib.Result.Result<Stdlib.Result.Result<Int64, String>, String>)
-  : Stdlib.Result.Result<Int64, String> =
+  value: Result.Result<Result.Result<Int64, String>, String>)
+  : Result.Result<Int64, String> =
   Ok(value?? + 1)
 
 
 type Container =
-  { item: Stdlib.Option.Option<Int64> }
+  { item: Option.Option<Int64> }
 
 
-let fields(
-  value: Stdlib.Option.Option<Container>)
-  : Stdlib.Option.Option<Int64> =
+let fields(value: Option.Option<Container>): Option.Option<Int64> =
   Some(value?.item?)
 
 
 test lambdaBoundaries =
-  Stdlib.Test.all(
-    [ lambdaBoundary(None) |> Stdlib.Test.equal(99)
-      lambdaBoundary(Some(3)) |> Stdlib.Test.equal(4)
-      nestedBoundary(Error("inner")) |> Stdlib.Test.equal(99)
-      nestedBoundary(Ok(3)) |> Stdlib.Test.equal(4)
-      pipelineBoundary(None) |> Stdlib.Test.equal(99)
-      pipelineBoundary(Some(3)) |> Stdlib.Test.equal(4) ])
+  Test.all(
+    [ lambdaBoundary(None) |> Test.equal(99)
+      lambdaBoundary(Some(3)) |> Test.equal(4)
+      nestedBoundary(Error("inner")) |> Test.equal(99)
+      nestedBoundary(Ok(3)) |> Test.equal(4)
+      pipelineBoundary(None) |> Test.equal(99)
+      pipelineBoundary(Some(3)) |> Test.equal(4) ])
 
 
 test nestedAndFields =
-  Stdlib.Test.all(
-    [ nested(Ok(Ok(4))) |> Stdlib.Test.equal(Ok(5))
-      nested(Ok(Error("inside"))) |> Stdlib.Test.equal(Error("inside"))
-      nested(Error("outside")) |> Stdlib.Test.equal(Error("outside"))
-      fields(None) |> Stdlib.Test.equal(None)
-      fields(Some(Container { item = None })) |> Stdlib.Test.equal(None)
-      fields(Some(Container { item = Some(4) }))
-      |> Stdlib.Test.equal(Some(4)) ])
+  Test.all(
+    [ nested(Ok(Ok(4))) |> Test.equal(Ok(5))
+      nested(Ok(Error("inside"))) |> Test.equal(Error("inside"))
+      nested(Error("outside")) |> Test.equal(Error("outside"))
+      fields(None) |> Test.equal(None)
+      fields(Some(Container { item = None })) |> Test.equal(None)
+      fields(Some(Container { item = Some(4) })) |> Test.equal(Some(4)) ])
 
 
 // The caller uses its own `?` to return an Error received from next.
-let chain(
-  value: Stdlib.Result.Result<Int64, String>)
-  : Stdlib.Result.Result<Int64, String> =
+let chain(value: Result.Result<Int64, String>): Result.Result<Int64, String> =
   Ok((next(value))? + 1)
 
 
 test chained =
-  Stdlib.Test.all(
-    [ chain(Ok(4)) |> Stdlib.Test.equal(Ok(6))
-      chain(Error("missing")) |> Stdlib.Test.equal(Error("missing")) ])
+  Test.all(
+    [ chain(Ok(4)) |> Test.equal(Ok(6))
+      chain(Error("missing")) |> Test.equal(Error("missing")) ])
 
 
 // Evaluate the operand once. An error skips later effects without undoing earlier ones.
 module EvaluationCounts =
   let counted(
-    value: Stdlib.Result.Result<Int64, String>)
-    : Stdlib.Result.Result<Int64, String> =
-    let number = (Stdlib.Test.incrementCounter(value))?
-    let _ = Stdlib.Test.incrementCounter()
+    value: Result.Result<Int64, String>)
+    : Result.Result<Int64, String> =
+    let number = (Test.incrementCounter(value))?
+    let _ = Test.incrementCounter()
     Ok(number)
 
 
   test okRunsBothEffects =
     (let outcome = counted(Ok(7))
-     (outcome, Stdlib.Test.counterValue()))
-    |> Stdlib.Test.equal((Ok(7), 2))
+     (outcome, Test.counterValue()))
+    |> Test.equal((Ok(7), 2))
 
 
   test errorSkipsLaterEffect =
     (let outcome = counted(Error("stop"))
-     (outcome, Stdlib.Test.counterValue()))
-    |> Stdlib.Test.equal((Error("stop"), 1))
+     (outcome, Test.counterValue()))
+    |> Test.equal((Error("stop"), 1))
 
 
 // Error skips the rest of the body, so bomb () never runs.
 let skipContinuation(
-  value: Stdlib.Result.Result<Int64, String>)
-  : Stdlib.Result.Result<Int64, String> =
+  value: Result.Result<Int64, String>)
+  : Result.Result<Int64, String> =
   let number = value?
   let _ = bomb()
   Ok(number)
 
 
 test errorSkipsRestOfBody =
-  skipContinuation(Error("stop")) |> Stdlib.Test.equal(Error("stop"))
+  skipContinuation(Error("stop")) |> Test.equal(Error("stop"))
 
 
 // A function extracted by `?` can be called immediately.
@@ -211,75 +195,62 @@ let increment(x: Int64): Int64 =
   x + 1
 
 
-let callable(
-  value: Stdlib.Option.Option<Int64 -> Int64>)
-  : Stdlib.Option.Option<Int64> =
+let callable(value: Option.Option<Int64 -> Int64>): Option.Option<Int64> =
   Some(value?(4))
 
 
 test extractedFunction =
-  Stdlib.Test.all(
-    [ callable(None) |> Stdlib.Test.equal(None)
-      callable(Some(increment)) |> Stdlib.Test.equal(Some(5))
+  Test.all(
+    [ callable(None) |> Test.equal(None)
+      callable(Some(increment)) |> Test.equal(Some(5))
 
       // The extracted function can also be a lambda.
-      callable(Some(fun x -> x + 1)) |> Stdlib.Test.equal(Some(5)) ])
+      callable(Some(fun x -> x + 1)) |> Test.equal(Some(5)) ])
 
 
 // None in the first tuple element skips the second element and returns None.
-let tupleOrder(
-  value: Stdlib.Option.Option<Int64>)
-  : Stdlib.Option.Option<(Int64 * Int64)> =
+let tupleOrder(value: Option.Option<Int64>): Option.Option<(Int64 * Int64)> =
   Some((value?, bomb()))
 
 
-let interpolation(
-  value: Stdlib.Option.Option<String>)
-  : Stdlib.Option.Option<String> =
+let interpolation(value: Option.Option<String>): Option.Option<String> =
   Some($"value: {value?}")
 
 
 test tuplesAndInterpolation =
-  Stdlib.Test.all(
-    [ tupleOrder(None) |> Stdlib.Test.equal(None)
-      interpolation(None) |> Stdlib.Test.equal(None)
-      interpolation(Some("hello")) |> Stdlib.Test.equal(Some("value: hello")) ])
+  Test.all(
+    [ tupleOrder(None) |> Test.equal(None)
+      interpolation(None) |> Test.equal(None)
+      interpolation(Some("hello")) |> Test.equal(Some("value: hello")) ])
 
 
 // Recursive calls propagate None and extract Some, including when calls are
 // cached.
-let recursive(
-  count: Int64,
-  value: Stdlib.Option.Option<Int64>)
-  : Stdlib.Option.Option<Int64> =
+let recursive(count: Int64, value: Option.Option<Int64>): Option.Option<Int64> =
   if count == 0 then Some(value?) else Some((recursive(count - 1, value))? + 1)
 
 
 test recursion =
-  Stdlib.Test.all(
-    [ recursive(5, None) |> Stdlib.Test.equal(None)
-      recursive(5, Some(0)) |> Stdlib.Test.equal(Some(5)) ])
+  Test.all(
+    [ recursive(5, None) |> Test.equal(None)
+      recursive(5, Some(0)) |> Test.equal(Some(5)) ])
 
 
 // After a successful `?`, a library call and its callback still run normally.
-let firstTwo(
-  value: Stdlib.Option.Option<List<Int64>>)
-  : Stdlib.Option.Option<Int64> =
+let firstTwo(value: Option.Option<List<Int64>>): Option.Option<Int64> =
   let items = value?
-  Stdlib.List.findFirstIndex(items, fun x -> x == 2)
+  List.findFirstIndex(items, fun x -> x == 2)
 
 
 test libraryCallAfterUnwrap =
-  Stdlib.Test.all(
-    [ firstTwo(Some([ 1, 2, 3 ])) |> Stdlib.Test.equal(Some(1))
-      firstTwo(None) |> Stdlib.Test.equal(None) ])
+  Test.all(
+    [ firstTwo(Some([ 1, 2, 3 ])) |> Test.equal(Some(1))
+      firstTwo(None) |> Test.equal(None) ])
 
 
 // This function declares an Option return but unwraps a Result.
 // If run without static checking, `?` rejects both Ok and Error at runtime.
-let wrongKind(
-  value: Stdlib.Result.Result<Int64, String>)
-  : Stdlib.Option.Option<Int64> =
+let wrongKind(value: Result.Result<Int64, String>): Option.Option<Int64> =
   Some(value?)
 
 
@@ -296,32 +267,29 @@ test wrongKindErrorRaises =
 // `?` returns from each callback invocation, allowing the list operation to
 // continue.
 test listCallbacks =
-  Stdlib.Test.all(
-    [ Stdlib.List.map([ Some(1), None, Some(3) ], fun x -> Some(x? + 1))
-      |> Stdlib.Test.equal([ Some(2), None, Some(4) ])
+  Test.all(
+    [ List.map([ Some(1), None, Some(3) ], fun x -> Some(x? + 1))
+      |> Test.equal([ Some(2), None, Some(4) ])
 
-      Stdlib.List.filterMap([ Some(1), None, Some(3) ], fun x -> Some(x? * 10))
-      |> Stdlib.Test.equal([ 10, 30 ])
+      List.filterMap([ Some(1), None, Some(3) ], fun x -> Some(x? * 10))
+      |> Test.equal([ 10, 30 ])
 
-      Stdlib.List.fold([ Some(1), Some(2) ], Some(0), fun(acc, x) ->
+      List.fold([ Some(1), Some(2) ], Some(0), fun(acc, x) -> Some(acc? + x?))
+      |> Test.equal(Some(3))
+
+      List.fold([ Some(1), None, Some(2) ], Some(0), fun(acc, x) ->
         Some(acc? + x?))
-      |> Stdlib.Test.equal(Some(3))
-
-      Stdlib.List.fold([ Some(1), None, Some(2) ], Some(0), fun(acc, x) ->
-        Some(acc? + x?))
-      |> Stdlib.Test.equal(None)
+      |> Test.equal(None)
 
       // Error in a match arm returns from the callback.
-      Stdlib.List.map([ Ok(1), Error("e") ], fun r ->
+      List.map([ Ok(1), Error("e") ], fun r ->
         match 1 with
         | 1 -> Ok(r? + 1)
         | _ -> Ok(0))
-      |> Stdlib.Test.equal([ Ok(2), Error("e") ]) ])
+      |> Test.equal([ Ok(2), Error("e") ]) ])
 
 
-let inRecord(
-  v: Stdlib.Option.Option<Int64>)
-  : Stdlib.Option.Option<Dict<String, Int64>> =
+let inRecord(v: Option.Option<Int64>): Option.Option<Dict<String, Int64>> =
   Some(Dict { "a": v? })
 
 
@@ -330,148 +298,139 @@ type R =
     b: Int64 }
 
 
-let inUpdate(r: R, v: Stdlib.Option.Option<Int64>): Stdlib.Option.Option<R> =
+let inUpdate(r: R, v: Option.Option<Int64>): Option.Option<R> =
   Some({ r with b = v? })
 
 
-let neg(v: Stdlib.Option.Option<Int64>): Stdlib.Option.Option<Int64> =
+let neg(v: Option.Option<Int64>): Option.Option<Int64> =
   Some(-v?)
 
 
-let notted(v: Stdlib.Option.Option<Bool>): Stdlib.Option.Option<Bool> =
+let notted(v: Option.Option<Bool>): Option.Option<Bool> =
   Some(!v?)
 
 
-let literals(v: Stdlib.Option.Option<String>): Stdlib.Option.Option<String> =
-  Some(v? + "what?" + Stdlib.display('?'))
+let literals(v: Option.Option<String>): Option.Option<String> =
+  Some(v? + "what?" + display('?'))
 
 
-type AliasR = Stdlib.Result.Result<Int64, String>
+type AliasR = Result.Result<Int64, String>
 
 
-let viaAlias(v: AliasR): Stdlib.Result.Result<Int64, String> =
+let viaAlias(v: AliasR): Result.Result<Int64, String> =
   Ok(v? + 1)
 
 
 test inExpressions =
-  Stdlib.Test.all(
-    [ inRecord(None) |> Stdlib.Test.equal(None)
+  Test.all(
+    [ inRecord(None) |> Test.equal(None)
 
-      inRecord(Some(1)) |> Stdlib.Test.equal(Some(Dict { "a": 1 }))
+      inRecord(Some(1)) |> Test.equal(Some(Dict { "a": 1 }))
 
       inUpdate(R { a = 1, b = 2 }, Some(5))
-      |> Stdlib.Test.equal(Some(R { a = 1, b = 5 }))
+      |> Test.equal(Some(R { a = 1, b = 5 }))
 
-      inUpdate(R { a = 1, b = 2 }, None) |> Stdlib.Test.equal(None)
+      inUpdate(R { a = 1, b = 2 }, None) |> Test.equal(None)
 
-      neg(Some(3)) |> Stdlib.Test.equal(Some(-3))
+      neg(Some(3)) |> Test.equal(Some(-3))
 
-      neg(None) |> Stdlib.Test.equal(None)
+      neg(None) |> Test.equal(None)
 
-      notted(Some(true)) |> Stdlib.Test.equal(Some(false))
+      notted(Some(true)) |> Test.equal(Some(false))
 
-      literals(Some("a")) |> Stdlib.Test.equal(Some("awhat??"))
+      literals(Some("a")) |> Test.equal(Some("awhat??"))
 
-      viaAlias(Ok(1)) |> Stdlib.Test.equal(Ok(2))
+      viaAlias(Ok(1)) |> Test.equal(Ok(2))
 
-      viaAlias(Error("x")) |> Stdlib.Test.equal(Error("x")) ])
+      viaAlias(Error("x")) |> Test.equal(Error("x")) ])
 
 
 // A returned Error works alongside other Results with the function's success
 // type.
-let str(
-  v: Stdlib.Result.Result<Int64, String>)
-  : Stdlib.Result.Result<String, String> =
-  Ok(Stdlib.display(v?))
+let str(v: Result.Result<Int64, String>): Result.Result<String, String> =
+  Ok(display(v?))
 
 
 test returnedErrorWithOtherResults =
-  Stdlib.Test.all(
-    [ [ str(Error("a")), Ok("b") ] |> Stdlib.Test.equal([ Error("a"), Ok("b") ])
-
-      Stdlib.Result.map(str(Error("a")), fun s -> s + "!")
-      |> Stdlib.Test.equal(Error("a"))
-
-      Stdlib.Result.withDefault(str(Error("a")), "d")
-      |> Stdlib.Test.equal("d") ])
+  Test.all(
+    [ [ str(Error("a")), Ok("b") ] |> Test.equal([ Error("a"), Ok("b") ])
+      Result.map(str(Error("a")), fun s -> s + "!") |> Test.equal(Error("a"))
+      Result.withDefault(str(Error("a")), "d") |> Test.equal("d") ])
 
 
 // `?` still works when a lambda supplies the second argument later.
 let two(
-  a: Stdlib.Option.Option<Int64>,
-  b: Stdlib.Option.Option<Int64>)
-  : Stdlib.Option.Option<Int64> =
+  a: Option.Option<Int64>,
+  b: Option.Option<Int64>)
+  : Option.Option<Int64> =
   Some(a? + b?)
 
 
 test laterArgument =
   (let p = fun b -> two(Some(1), b)
    (p(Some(2)), p(None)))
-  |> Stdlib.Test.equal((Some(3), None))
+  |> Test.equal((Some(3), None))
 
 
 // Parentheses around `v?` also allow the extracted function to be called.
-let getFn(
-  v: Stdlib.Option.Option<Int64 -> Int64>)
-  : Stdlib.Option.Option<Int64> =
+let getFn(v: Option.Option<Int64 -> Int64>): Option.Option<Int64> =
   Some(v?(4))
 
 
-test parenthesizedCall =
-  getFn(Some(fun x -> x * 2)) |> Stdlib.Test.equal(Some(8))
+test parenthesizedCall = getFn(Some(fun x -> x * 2)) |> Test.equal(Some(8))
 
 
 // None returns before the match or if can choose a branch.
-let scrut(v: Stdlib.Option.Option<Int64>): Stdlib.Option.Option<String> =
+let scrut(v: Option.Option<Int64>): Option.Option<String> =
   match v? with
   | 1 -> Some("one")
   | _ -> Some("other")
 
 
-let cond(v: Stdlib.Option.Option<Bool>): Stdlib.Option.Option<Int64> =
+let cond(v: Option.Option<Bool>): Option.Option<Int64> =
   if v? then Some(1) else Some(0)
 
 
 test beforeBranch =
-  Stdlib.Test.all(
-    [ scrut(None) |> Stdlib.Test.equal(None)
-      scrut(Some(1)) |> Stdlib.Test.equal(Some("one"))
-      cond(None) |> Stdlib.Test.equal(None) ])
+  Test.all(
+    [ scrut(None) |> Test.equal(None)
+      scrut(Some(1)) |> Test.equal(Some("one"))
+      cond(None) |> Test.equal(None) ])
 
 
 // Some () allows the next statement to run; None returns immediately.
-let stmt(v: Stdlib.Option.Option<Unit>): Stdlib.Option.Option<Int64> =
+let stmt(v: Option.Option<Unit>): Option.Option<Int64> =
   v?
   Some(1)
 
 
-let pipeParen(s: String): Stdlib.Result.Result<Int64, Stdlib.Int64.ParseError> =
-  Ok((s |> Stdlib.Int64.parse)? * 2)
+let pipeParen(s: String): Result.Result<Int64, Stdlib.Int64.ParseError> =
+  Ok((s |> Int64.parse)? * 2)
 
 
 test statements =
-  Stdlib.Test.all(
-    [ stmt(None) |> Stdlib.Test.equal(None)
-      stmt(Some()) |> Stdlib.Test.equal(Some(1))
-      pipeParen("4") |> Stdlib.Test.equal(Ok(8)) ])
+  Test.all(
+    [ stmt(None) |> Test.equal(None)
+      stmt(Some()) |> Test.equal(Some(1))
+      pipeParen("4") |> Test.equal(Ok(8)) ])
 
 
 // The outer function can discard the lambda's None result and return Some 7.
-let innerOnly(v: Stdlib.Option.Option<Int64>): Stdlib.Option.Option<Int64> =
+let innerOnly(v: Option.Option<Int64>): Option.Option<Int64> =
   let f = fun () -> Some(v? + 1)
   let _ = f()
   Some(7)
 
 
-test discardedLambdaResult = innerOnly(None) |> Stdlib.Test.equal(Some(7))
+test discardedLambdaResult = innerOnly(None) |> Test.equal(Some(7))
 
 
 // None from the base case propagates through every recursive call.
-let countdown(n: Int64): Stdlib.Option.Option<Int64> =
+let countdown(n: Int64): Option.Option<Int64> =
   if n == 0 then None else Some((countdown(n - 1))? + 1)
 
 
-test recursiveNone = countdown(3) |> Stdlib.Test.equal(None)
+test recursiveNone = countdown(3) |> Test.equal(None)
 
 
 // `?` rejects an Int64 operand at runtime.
@@ -514,14 +473,14 @@ test innerLambdaResult =
   (fun r ->
      let f = fun w -> Ok(w? + 1)
      Some(f(r)))(Error("e"))
-  |> Stdlib.Test.equal(Some(Error("e")))
+  |> Test.equal(Some(Error("e")))
 
 
 // The compiler does not follow wrap to discover its Option return type.
 // Without static checking, the lambda can therefore return Error from `?`.
-let wrap(x: Int64): Stdlib.Option.Option<Int64> =
+let wrap(x: Int64): Option.Option<Int64> =
   Some(x)
 
 
 test errorThroughUnknownReturn =
-  (fun v -> wrap(v?))(Error("x")) |> Stdlib.Test.equal(Error("x"))
+  (fun v -> wrap(v?))(Error("x")) |> Test.equal(Error("x"))

@@ -327,14 +327,14 @@ test branchCreateStartsABranchAndRefusesATakenName =
 /// The number in `status`'s "N followed", or 0 when it says none.
 let followedCount(dark: Cli.Tests.Instance.T): Int64 =
   let said = Cli.Tests.Instance.said(dark, [ "status" ])
-  match Stdlib.Regex.find(said, "\\d+ followed") with
+  match Regex.find(said, "\\d+ followed") with
   | Ok(Some(found)) ->
     found
-    |> Stdlib.String.split(" ")
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault("")
-    |> Stdlib.Int64.parse
-    |> Stdlib.Result.withDefault(0)
+    |> String.split(" ")
+    |> List.head
+    |> Option.withDefault("")
+    |> Int64.parse
+    |> Result.withDefault(0)
   | _ -> 0
 
 
@@ -368,7 +368,7 @@ test statusOnABranchReportsTheBranchsOwnFollowers = scenario(fun dark ->
 
       switch(dark, "main") ]
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ setup
       [ mainEdit
         same(
@@ -391,7 +391,7 @@ test statusOnABranchReportsTheBranchsOwnFollowers = scenario(fun dark ->
 
 /// Only a name nobody has starts a branch: a full branch id this store does not hold is refused.
 test switchRefusesAnIdThisStoreDoesNotHave = scenario(fun dark ->
-  let foreign = Stdlib.display(Stdlib.Uuid.generate())
+  let foreign = display(Uuid.generate())
   [ says(
       dark,
       [ "switch", foreign ],
@@ -443,7 +443,7 @@ test committingOnABranchLeavesMainsDraftUncollapsed = scenario(fun dark ->
       save(dark, "Tests.CollapseIso.item", "() : Int64 = 2") ]
 
   let before = number(status(dark), "draftOps")
-  Stdlib.List.concat(
+  List.concat(
     setup,
     [ says(
         dark,
@@ -467,7 +467,7 @@ test committingOnABranchLeavesMainsDraftUncollapsed = scenario(fun dark ->
 
 /// A branch verb takes the name `dark branches` prints, not only the id behind it.
 test everyBranchVerbAcceptsTheNameTheListingPrints = scenario(fun dark ->
-  let resolves(args: List<String>, why: String): Stdlib.Test.Result =
+  let resolves(args: List<String>, why: String): Test.Result =
     Cli.Tests.Instance.doesNotSay(
       Cli.Tests.Instance.said(dark, args),
       "no branch",
@@ -531,11 +531,11 @@ test committingOnABranchCommitsThatBranchsOps = scenario(fun dark ->
 
   let ownCommits =
     onBranch
-    |> Stdlib.String.trim
-    |> Stdlib.Int64.parse
-    |> Stdlib.Result.withDefault(0)
+    |> String.trim
+    |> Int64.parse
+    |> Result.withDefault(0)
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ setup
       [ Cli.Tests.Instance.says(
           committed,

@@ -16,10 +16,10 @@ type Approval =
 let exitCode(value: LanguageTools.RuntimeTypes.Dval): Result<Int64, ExecutionError.ExecutionError> =
   match value with
   | DUnit -> Ok(0)
-  | DUInt8(code) -> Ok(Stdlib.Int64.fromUInt8(code))
+  | DUInt8(code) -> Ok(Int64.fromUInt8(code))
   | DInt64(code) -> Ok(code)
   // a `BigInt` past Int64 is no exit code the OS could carry, so it fails like any other
-  | DBigInt(code) -> Ok(Stdlib.BigInt.toInt64(code) |> Stdlib.Option.withDefault(1))
+  | DBigInt(code) -> Ok(BigInt.toInt64(code) |> Option.withDefault(1))
   | _ ->
     Error(
       ExecutionError.ExecutionError.Runtime(
@@ -58,7 +58,7 @@ let parseAndExecute(
       options.allowHarmful,
       options.grants,
       (match approval with
-       | Offer when Stdlib.Cli.UI.Prompt.canAsk() -> Some(askPermission)
+       | Offer when Cli.UI.Prompt.canAsk() -> Some(askPermission)
        | _ -> None),
       Some(traceId),
       (// A resume (`Skip`) records under the trace it resumes, and says so itself.
@@ -86,26 +86,25 @@ let splitArgumentsAfter(
   remaining: List<String>)
   : (List<String> * List<String>) =
   match remaining with
-  | ["--", ...rest] -> (Stdlib.List.reverse(Stdlib.List.prepend(options, "--")), rest)
+  | ["--", ...rest] -> (List.reverse(List.prepend(options, "--")), rest)
   | [flag, value, ...rest] when flag == "--branch" || flag == "--allow" ->
-    splitArgumentsAfter(Stdlib.List.prepend(Stdlib.List.prepend(options, flag), value), rest)
-  | [flag, ...rest] when isFlag(flag) ->
-    splitArgumentsAfter(Stdlib.List.prepend(options, flag), rest)
-  | _ -> (Stdlib.List.reverse(options), remaining)
+    splitArgumentsAfter(List.prepend(List.prepend(options, flag), value), rest)
+  | [flag, ...rest] when isFlag(flag) -> splitArgumentsAfter(List.prepend(options, flag), rest)
+  | _ -> (List.reverse(options), remaining)
 
 
 /// Whether <param arg> starts with a `-`. By its first byte, not its first character, so a `-`
 /// that a combining mark follows still counts, as it does for the host.
 let isFlag(arg: String): Bool =
-  arg != "-" && Stdlib.String.getByteAt(arg, 0) == Some(45)
+  arg != "-" && String.getByteAt(arg, 0) == Some(45)
 
 
 let execute(state: AppState, args: List<String>): AppState =
   let (options, script) = splitArguments(args)
   let asksForHelp =
-    Stdlib.List.contains(options, "--help")
-    || Stdlib.List.contains(options, "-h")
-    || Stdlib.List.head(args) == Some("help")
+    List.contains(options, "--help")
+    || List.contains(options, "-h")
+    || List.head(args) == Some("help")
 
   if asksForHelp then
     Registry.executeCommandHelp("run", state)
@@ -138,20 +137,18 @@ let executeOptions(
     | Error(message) ->
       printError(message)
       failed(state)
-    | Ok(grants) when Stdlib.Bool.not(Stdlib.List.isEmpty(grants.deny)) ->
-      printError(
-        "--allow takes allow rules only; use `permissions deny` for the instance policy")
-
+    | Ok(grants) when Bool.not(List.isEmpty(grants.deny)) ->
+      printError("--allow takes allow rules only; use `permissions deny` for the instance policy")
       failed(state)
     | Ok(grants) ->
       let merged =
         LanguageTools.Permissions.Policy
-          { allow = Stdlib.List.concat(options.grants.allow, grants.allow), deny = [] }
+          { allow = List.concat(options.grants.allow, grants.allow), deny = [] }
 
       executeOptions(state, rest, script, { options with grants = merged }, stats)
   | ["--stats", ...rest] -> executeOptions(state, rest, script, options, true)
   // Taken by `Output.modeOf` already.
-  | [flag, ...rest] when Stdlib.List.contains(Output.flags, flag) ->
+  | [flag, ...rest] when List.contains(Output.flags, flag) ->
     executeOptions(state, rest, script, options, stats)
   | [] | ["--"] ->
     let options = withNamedFiles(script, options)
@@ -159,13 +156,11 @@ let executeOptions(
     | ["-", ...scriptArgs] -> executeStdinScript(state, scriptArgs, options, stats)
     | [scriptPath, ...scriptArgs] -> executeScript(state, scriptPath, scriptArgs, options, stats)
     | [] ->
-      Stdlib.printLine(help(state))
+      printLine(help(state))
       failed(state)
   | [flag, ...] ->
     printError($"Unknown run option: {flag}.")
-    printHint(
-      "put script arguments after the file path; use -- before a path starting with '-'.")
-
+    printHint("put script arguments after the file path; use -- before a path starting with '-'.")
     failed(state)
 
 
@@ -174,47 +169,46 @@ let executeOptions(
 let withNamedFiles(script: List<String>, options: Options): Options =
   let named =
     script
-    |> Stdlib.List.drop(1)
-    |> Stdlib.List.filter(fun arg ->
-      Stdlib.Bool.not(Stdlib.String.startsWith(arg, "-"))
-      && Stdlib.Bool.not(Stdlib.String.contains(arg, "'"))
+    |> List.drop(1)
+    |> List.filter(fun arg ->
+      Bool.not(String.startsWith(arg, "-"))
+      && Bool.not(String.contains(arg, "'"))
       && fitsPathLimits(arg)
-      && Stdlib.Cli.File.exists(arg))
+      && Cli.File.exists(arg))
 
   match named with
   | [] -> options
   | paths ->
     let rules =
       paths
-      |> Stdlib.List.map(fun path -> $"file read '{path}'")
-      |> Stdlib.String.join("; ")
+      |> List.map(fun path -> $"file read '{path}'")
+      |> String.join("; ")
 
     match Permissions.Command.replacePolicy([ rules ]) with
     | Ok(grants) ->
       { options with
           grants =
             LanguageTools.Permissions.Policy
-              { allow = Stdlib.List.concat(options.grants.allow, grants.allow), deny = [] } }
+              { allow = List.concat(options.grants.allow, grants.allow), deny = [] } }
     | Error(_) -> options
 
 
 /// Is <param arg> short enough to be a path? Asking about a longer one fails rather than
 /// answering no.
 let fitsPathLimits(arg: String): Bool =
-  byteLength(arg) < 4096
-  && Stdlib.List.all(Stdlib.String.split(arg, "/"), fun part -> byteLength(part) <= 255)
+  byteLength(arg) < 4096 && List.all(String.split(arg, "/"), fun part -> byteLength(part) <= 255)
 
 
 let byteLength(s: String): Int64 =
-  Stdlib.Bytes.length(Stdlib.Utf8.encode(s))
+  Bytes.length(Utf8.encode(s))
 
 
 // Recognize a dotted package name so `run` can suggest `eval` instead of
 // reporting an unhelpful "script not found" error.
 let looksLikePackageName(path: String): Bool =
-  Stdlib.String.contains(path, ".")
-  && (Stdlib.String.contains(path, "/") |> Stdlib.Bool.not)
-  && (Stdlib.String.endsWith(path, ".dark") |> Stdlib.Bool.not)
+  String.contains(path, ".")
+  && (String.contains(path, "/") |> Bool.not)
+  && (String.endsWith(path, ".dark") |> Bool.not)
 
 
 /// `run -`: the script is standard input.
@@ -224,7 +218,7 @@ let executeStdinScript(
   options: Options,
   stats: Bool)
   : AppState =
-  match Stdlib.Cli.Stdin.readAll() with
+  match Cli.Stdin.readAll() with
   | Error(message) ->
     printError(message)
     failed(state)
@@ -238,11 +232,11 @@ let executeStdinScript(
       Approval.Offer,
       stats,
       ExecutionError.Entry.Script,
-      Stdlib.Uuid.generate())
+      Uuid.generate())
 
 
-let isNotFound(e: Stdlib.Cli.Posix.Error): Bool =
-  Stdlib.Cli.Posix.Error.kind(e) == Stdlib.Cli.Posix.ErrorKind.NotFound
+let isNotFound(e: Cli.Posix.Error): Bool =
+  Cli.Posix.Error.kind(e) == Cli.Posix.ErrorKind.NotFound
 
 
 let executeScript(
@@ -252,20 +246,20 @@ let executeScript(
   options: Options,
   stats: Bool)
   : AppState =
-  match Stdlib.Cli.File.readBytes(scriptPath) with
+  match Cli.File.readBytes(scriptPath) with
   | Error(e) when isNotFound(e) && looksLikePackageName(scriptPath) ->
     executePackageFn(state, scriptPath, args, options, stats)
   | Error(e) ->
-    match Stdlib.Cli.Posix.Error.kind(e) with
+    match Cli.Posix.Error.kind(e) with
     | NotFound | NotADirectory -> printError($"Script not found: {scriptPath}")
     | PermissionDenied -> printError($"Permission denied: {scriptPath}")
-    | _ -> printError($"Could not read script {scriptPath}: {Stdlib.display(e)}")
+    | _ -> printError($"Could not read script {scriptPath}: {display(e)}")
 
     // Every branch above printed a reason the script did not run, so this is a failure. Saying
     // so in the exit code is the only part a script or an agent can read.
     failed(state)
   | Ok(script) ->
-    let scriptSourceCode = Stdlib.Utf8.decodeWithReplacement(script)
+    let scriptSourceCode = Utf8.decodeWithReplacement(script)
     runScriptMeasured(
       state,
       scriptPath,
@@ -275,7 +269,7 @@ let executeScript(
       Approval.Offer,
       stats,
       ExecutionError.Entry.Script,
-      Stdlib.Uuid.generate())
+      Uuid.generate())
 
 
 /// What a package fn takes when `run` or `compile` uses it as a program's entry.
@@ -328,17 +322,17 @@ let entry(branchId: Uuid, name: String): Result<Entry, EntryError> =
                 parameters = parameters
                 returnType = Some(fn.returnType) })
 
-        match fn.parameters |> Stdlib.List.map(fun p -> p.typ) with
+        match fn.parameters |> List.map(fun p -> p.typ) with
         | [] | [TUnit] -> entryOf(EntryParameters.Nothing)
         | [TList(TString)] -> entryOf(EntryParameters.Words)
         | _ ->
-          let modulePath = Stdlib.List.prepend(location.modules, location.owner)
+          let modulePath = List.prepend(location.modules, location.owner)
           let ctx = Packages.Signatures.rootContext(branchId, modulePath)
           let shown =
             fn.parameters
-            |> Stdlib.List.map(fun p ->
+            |> List.map(fun p ->
               $"{p.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ)}")
-            |> Stdlib.String.join(", ")
+            |> String.join(", ")
 
           Error(EntryError.OtherParameters(shown))
 
@@ -356,10 +350,10 @@ let executePackageFn(
   match entry(state.currentBranchId, name) with
   | Error(NoFn) ->
     printError($"No script file or function named {name}")
-    if Stdlib.String.contains(name, "/") || Stdlib.String.endsWith(name, ".dark") then
+    if String.contains(name, "/") || String.endsWith(name, ".dark") then
       ()
     else
-      let near = Packages.Errors.didYouMean(state.currentBranchId, Stdlib.String.split(name, "."))
+      let near = Packages.Errors.didYouMean(state.currentBranchId, String.split(name, "."))
       match LanguageTools.Suggest.sentence(near) with
       | "" -> ()
       | text -> printHint(text)
@@ -373,7 +367,7 @@ let executePackageFn(
     let branchId = state.currentBranchId
     let deprecation =
       LanguageTools.ProgramTypes.ItemLocation.parse(found.name)
-      |> Stdlib.Option.andThen(fun location ->
+      |> Option.andThen(fun location ->
         LanguageTools.PackageManager.currentDeprecation(
           branchId,
           location,
@@ -388,7 +382,7 @@ let executePackageFn(
     | None -> ()
 
     match Permissions.Command.carryApprovalForward(state.accountID, branchId, found.name) with
-    | Some(note) -> Stdlib.printErrorLine(note)
+    | Some(note) -> printErrorLine(note)
     | None -> ()
 
     match found.parameters with
@@ -403,7 +397,7 @@ let executePackageFn(
         Approval.Offer,
         stats,
         ExecutionError.Entry.Call,
-        Stdlib.Uuid.generate())
+        Uuid.generate())
 
 
 /// <fn executePackageFn> for a function that takes nothing.
@@ -426,15 +420,15 @@ let runNullary(
       Approval.Offer,
       stats,
       ExecutionError.Entry.Call,
-      Stdlib.Uuid.generate())
+      Uuid.generate())
   | _ ->
     let got = Tracing.shellWords(args)
     printError($"{name} takes no arguments, but got {got}")
     // everything after the name goes to the fn, so dark's own flags belong before it
-    if Stdlib.List.all(args, fun a -> Stdlib.String.startsWith(a, "-")) then
-      Stdlib.printErrorLine(
+    if List.all(args, fun a -> String.startsWith(a, "-")) then
+      printErrorLine(
         Message.hint(
-          $"`{Tracing.shellWords(Stdlib.List.flatten([ [ "dark", "run" ], args, [ name ] ]))}`: dark's flags go before the name."))
+          $"`{Tracing.shellWords(List.flatten([ [ "dark", "run" ], args, [ name ] ]))}`: dark's flags go before the name."))
     else
       ()
 
@@ -446,27 +440,27 @@ let askPermission(request: (String * List<String>)): Int64 =
   let (name, rules) = request
   // the run can't go on under a policy that changed while it asked, so a yes stops it
   if Permissions.Sets.explain(rules) then
-    Stdlib.printErrorLine("Granted. Run it again.")
+    printErrorLine("Granted. Run it again.")
     0
   else
     askAccess(name, rules)
 
 
 let askAccess(name: String, rules: List<String>): Int64 =
-  Stdlib.printErrorLine($"{name} needs access:")
-  Stdlib.List.iter(rules, fun rule -> Stdlib.printErrorLine("  " + rule))
+  printErrorLine($"{name} needs access:")
+  List.iter(rules, fun rule -> printErrorLine("  " + rule))
   let fileRules =
     rules
-    |> Stdlib.List.filterMap(LanguageTools.Permissions.parseRuleText)
-    |> Stdlib.List.flatten
+    |> List.filterMap(LanguageTools.Permissions.parseRuleText)
+    |> List.flatten
 
-  let coversChildren = Stdlib.List.any(fileRules, fun rule ->
+  let coversChildren = List.any(fileRules, fun rule ->
     match rule with
-    | FileRead(Only(path)) | FileWrite(Only(path)) -> Stdlib.Cli.Dir.exists(path)
+    | FileRead(Only(path)) | FileWrite(Only(path)) -> Cli.Dir.exists(path)
     | FileRead(_) | FileWrite(_) -> true
     | _ -> false)
 
-  let writes = Stdlib.List.any(fileRules, fun rule ->
+  let writes = List.any(fileRules, fun rule ->
     match rule with
     | FileWrite(_) -> true
     | _ -> false)
@@ -474,21 +468,21 @@ let askAccess(name: String, rules: List<String>): Int64 =
   let fileNote =
     [ (coversChildren, "File paths include children.")
       (writes, "Write access includes creating, overwriting and deleting.") ]
-    |> Stdlib.List.filterMap(fun((shown, note)) -> if shown then Some(note) else None)
+    |> List.filterMap(fun((shown, note)) -> if shown then Some(note) else None)
 
-  if Stdlib.List.isEmpty(fileNote) then
+  if List.isEmpty(fileNote) then
     ()
   else
-    Stdlib.printErrorLine(Stdlib.String.join(fileNote, " "))
+    printErrorLine(String.join(fileNote, " "))
 
-  if Stdlib.List.any(rules, fun rule -> Stdlib.String.startsWith(rule, "http ")) then
-    Stdlib.printErrorLine(
+  if List.any(rules, fun rule -> String.startsWith(rule, "http ")) then
+    printErrorLine(
       "HTTP access covers only the exact path shown. Any query is allowed unless one is shown.")
   else
     ()
 
-  if Stdlib.List.any(rules, fun rule -> Stdlib.String.startsWith(rule, "process-exact ")) then
-    Stdlib.printErrorLine(
+  if List.any(rules, fun rule -> String.startsWith(rule, "process-exact ")) then
+    printErrorLine(
       "process-exact permits only the listed arguments; none listed means no arguments.")
   else
     ()
@@ -496,13 +490,13 @@ let askAccess(name: String, rules: List<String>): Int64 =
   let once = "Allow this run"
   let remember = "Remember for this code version"
   let cancel = "Cancel"
-  match Stdlib.Cli.UI.Prompt.select(
+  match Cli.UI.Prompt.select(
           "Choose how long to allow this access:",
           [ once, remember, cancel ]) with
   | Some(choice) when choice == once -> 1
   | Some(choice) when choice == remember -> 2
   | _ ->
-    Stdlib.printErrorLine("Cancelled. No new permissions were saved by this prompt.")
+    printErrorLine("Cancelled. No new permissions were saved by this prompt.")
     0
 
 
@@ -516,7 +510,7 @@ let printScriptError(
   // The prompt already said so.
   | Cancelled -> ()
   | Denied(_) ->
-    Stdlib.printErrorLine(
+    printErrorLine(
       ExecutionError.formatForTerminal(
         state.accountID,
         state.currentBranchId,
@@ -527,9 +521,9 @@ let printScriptError(
       ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, state.commandLine, e)
       + ExecutionError.variableSuggestion(source, e)
 
-    Stdlib.printErrorLine(pretty)
-    Stdlib.List.iter(ExecutionError.whereLines(state.currentBranchId, e, entry), fun line ->
-      Stdlib.printErrorLine(line))
+    printErrorLine(pretty)
+    List.iter(ExecutionError.whereLines(state.currentBranchId, e, entry), fun line ->
+      printErrorLine(line))
 
   failed(state)
 
@@ -601,7 +595,7 @@ let runScriptMeasured(
       if scriptPath == "-" then
         None
       else
-        Some("run " + Tracing.shellWords(Stdlib.List.prepend(args, scriptPath)))
+        Some("run " + Tracing.shellWords(List.prepend(args, scriptPath)))
 
     Tracing.printFailedTrace(traceId, rerun)
   | _ -> ()
@@ -610,9 +604,9 @@ let runScriptMeasured(
   match measurement with
   | Some(m) ->
     // stderr, as `eval --stats` does, so stdout carries only what the script printed.
-    let _ = Stdlib.printErrorLine("")
-    let _ = Stdlib.printErrorLine(LanguageTools.Perf.render(m))
-    let _ = Stdlib.printErrorLine("  (includes parsing the script)")
+    let _ = printErrorLine("")
+    let _ = printErrorLine(LanguageTools.Perf.render(m))
+    let _ = printErrorLine("  (includes parsing the script)")
     newState
   | None -> newState
 
@@ -620,9 +614,7 @@ let runScriptMeasured(
 /// A failed run whose arguments hold `--allow` most likely meant it for `run`: everything after
 /// the name goes to the program, so the access was never granted.
 let noteMisplacedAllow(state: AppState, name: String, args: List<String>): Unit =
-  let misplaced =
-    Stdlib.List.any(args, fun arg -> arg == "--allow" || Stdlib.String.startsWith(arg, "--allow="))
-
+  let misplaced = List.any(args, fun arg -> arg == "--allow" || String.startsWith(arg, "--allow="))
   if state.exitCode != 0 && misplaced then
     printWarning($"`--allow` came after {name}, so the program got it as an argument.")
     printHint($"flags for `run` go before the name: dark run --allow \"<rules>\" {name} …")
@@ -640,12 +632,10 @@ let handleResult(
   match result with
   | Ok(exitCode) when exitCode >= 0 && exitCode <= 255 ->
     // The script chose this code and printed its own reason, as a program in any language does.
-    { state with exitCode = Stdlib.UInt8.fromInt64(exitCode) |> Stdlib.Option.withDefault(1) }
+    { state with exitCode = UInt8.fromInt64(exitCode) |> Option.withDefault(1) }
   | Ok(exitCode) ->
     // the OS keeps only the low 8 bits, so 256 would read as success
-    printError(
-      $"Script returned {Stdlib.display(exitCode)}, but an exit code must be 0-255.")
-
+    printError($"Script returned {display(exitCode)}, but an exit code must be 0-255.")
     { state with exitCode = 1 }
   | Error(e) -> printScriptError(state, e, entry, source)
 
@@ -653,13 +643,12 @@ let handleResult(
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
   | [] ->
-    let files = Stdlib.Cli.Dir.list(".") |> Stdlib.Result.withDefault([])
-    let directories = files |> Stdlib.List.filter(fun name -> Stdlib.Cli.Dir.exists(name))
-    let darkFiles = files |> Stdlib.List.filter(fun name -> Stdlib.String.endsWith(name, ".dark"))
-    let allFiles = Stdlib.List.concat(directories, darkFiles)
-    allFiles |> Stdlib.List.map(Completion.simple)
-  | [partialArg] ->
-    Completion.completeFilesystemPath(partialArg) |> Stdlib.List.map(Completion.simple)
+    let files = Cli.Dir.list(".") |> Result.withDefault([])
+    let directories = files |> List.filter(fun name -> Cli.Dir.exists(name))
+    let darkFiles = files |> List.filter(fun name -> String.endsWith(name, ".dark"))
+    let allFiles = List.concat(directories, darkFiles)
+    allFiles |> List.map(Completion.simple)
+  | [partialArg] -> Completion.completeFilesystemPath(partialArg) |> List.map(Completion.simple)
   | _ -> []
 
 
@@ -695,4 +684,4 @@ let help(_state: AppState): String =
     "                       By default a script runs under your instance policy (see `permissions`)."
     "  --allow-harmful    - Opt out of Harmful-deprecation halting."
     "  --stats            - Also say how long the run took, parsing included, on stderr." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

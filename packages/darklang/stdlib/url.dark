@@ -379,7 +379,7 @@ let toString(url: Url): String =
 
 
 impl Display for Url =
-  let display = Stdlib.Url.toString
+  let display = Url.toString
 
 
 /// RFC 3986 section 5.2.4. <param out> holds the output's segments, each with

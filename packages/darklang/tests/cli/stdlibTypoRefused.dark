@@ -10,7 +10,7 @@ test aMissingStdlibNameRefusesTheSave = Instance.withInstance(fun i ->
         "(xs: List<Int64>): Option<Int64> = Stdlib.Option.bind(Stdlib.List.head(xs), fun x -> Some(x))" ])
 
   let (_, viewed) = Instance.ran(i, [ "view", "Me.Typo.first" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "refused")
       Instance.says(
         out,
@@ -45,6 +45,6 @@ test aMissingNameOfYourOwnIsStillSaved = Instance.withInstance(fun i ->
       i,
       [ "fn", "Me.Later.caller", "(n: Int64): Int64 = Me.Later.notYet(n)" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "Unresolved references", "a warning")
       Instance.says(out, "Created function Me.Later.caller", "and saved") ]))

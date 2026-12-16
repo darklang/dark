@@ -4,7 +4,7 @@ module Darklang.LanguageTools.Parser.RoundTrip.Tests
 // backend/tests/Tests/LibParser.RoundTrip.Tests.fs; helpers are in roundTrip.dark.
 
 test typeReferencesAllBuiltIns =
-  Stdlib.Test.all(
+  Test.all(
     [ // all built-ins
       roundTrip("unit alias", "type MyUnit = Unit", "type MyUnit = Unit")
 
@@ -90,7 +90,7 @@ test typeReferencesAllBuiltIns =
 
 
 test typeReferencesStreamOfGeneric =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "stream of generic alias",
         "type MyStream = Stream<'a>",
@@ -192,7 +192,7 @@ test typeReferencesStreamOfGeneric =
 
 
 test typeReferencesGenericAlias =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "generic alias 2",
         "type MyBox<'a> = Box<'a>",

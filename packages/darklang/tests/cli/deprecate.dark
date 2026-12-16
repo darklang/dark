@@ -5,7 +5,7 @@ module Darklang.Cli.Tests.Deprecate
 test harmfulGate = Instance.withInstance(fun i ->
   let fnName = "Tests.HarmGate.g"
   let onMain(args: List<String>): String =
-    Instance.output(i, Stdlib.List.concat([ "--branch", "main" ], args))
+    Instance.output(i, List.concat([ "--branch", "main" ], args))
 
   let _ = onMain([ "fn", fnName, "(x: Int64) : Int64 = (x + 31)" ])
   let _ =
@@ -14,7 +14,7 @@ test harmfulGate = Instance.withInstance(fun i ->
 
   let halted = onMain([ "eval", $"{fnName}(0)" ])
   let allowed = onMain([ "eval", $"{fnName}(0)", "--allow-harmful" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         halted,
         "blocked from running",
@@ -28,17 +28,16 @@ test harmfulGate = Instance.withInstance(fun i ->
 /// name: the other name stays undeprecated and resolvable.
 test deprecateLeavesATwinAlone = Instance.withInstance(fun i ->
   let said = fun args ->
-    Instance.said(i, Stdlib.List.concat([ "--branch", "main" ], args))
+    Instance.said(i, List.concat([ "--branch", "main" ], args))
 
-  let hashOf = fun name -> Stdlib.String.trim(said([ "hash", name ]))
+  let hashOf = fun name -> String.trim(said([ "hash", name ]))
   let _ = said([ "val", "Tests.Twins.kept", "= 770031" ])
   let _ = said([ "val", "Tests.Twins.probe", "= 770031" ])
   let deprecated = said([ "deprecate", "Tests.Twins.probe", "--yes" ])
   if hashOf("Tests.Twins.kept") != hashOf("Tests.Twins.probe") then
-    Stdlib.Test.fail(
-      "the two names should hold one item, or this tests nothing")
+    Test.fail("the two names should hold one item, or this tests nothing")
   else
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.says(
           deprecated,
           "1 other name shares this code and is unaffected",
@@ -64,7 +63,7 @@ test deprecateLeavesATwinAlone = Instance.withInstance(fun i ->
 /// that code, and undoing it at one name clears it for all of them.
 test harmfulMarksEveryTwin = Instance.withInstance(fun i ->
   let said = fun args ->
-    Instance.said(i, Stdlib.List.concat([ "--branch", "main" ], args))
+    Instance.said(i, List.concat([ "--branch", "main" ], args))
 
   let _ =
     said([ "fn", "Tests.HarmTwins.a", "(x: Int64) : Int64 = (x + 770032)" ])
@@ -78,7 +77,7 @@ test harmfulMarksEveryTwin = Instance.withInstance(fun i ->
 
   let haltedB = said([ "eval", "Tests.HarmTwins.b(0)" ])
   let cleared = said([ "undeprecate", "Tests.HarmTwins.b" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         marked,
         "1 other name shares this code and is also marked harmful: Tests.HarmTwins.b",
@@ -103,13 +102,13 @@ test harmfulMarksEveryTwin = Instance.withInstance(fun i ->
 /// `ls` lists names: after deleting one of two names holding the same code, only the other is listed.
 test lsDropsADeletedTwin = Instance.withInstance(fun i ->
   let said = fun args ->
-    Instance.said(i, Stdlib.List.concat([ "--branch", "main" ], args))
+    Instance.said(i, List.concat([ "--branch", "main" ], args))
 
   let _ = said([ "val", "Tests.LsTwins.kept", "= 770033" ])
   let _ = said([ "val", "Tests.LsTwins.probe", "= 770033" ])
   let _ = said([ "delete", "Tests.LsTwins.probe", "--yes" ])
   let listed = said([ "ls", "Tests.LsTwins" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(listed, "kept", "the twin is still listed")
       Instance.doesNotSay(
         listed,
@@ -140,7 +139,7 @@ test executionBlocksFollowTheSelectedBranch = Instance.withInstance(fun i ->
   let (deleted, deletion) = onChild([ "delete", name, "--yes" ])
   let (deprecatedRun, _) = onChild([ "run", name ])
   let (mainRun, mainOut) = onMain([ "run", name ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(blockedOnMain, 0, "block on main")
       Instance.exitedWith(committed, 0, "commit the block")
       Instance.exitedWith(created, 0, "create a child branch")
@@ -193,7 +192,7 @@ test executionBlockOnChildLeavesMainCallable = Instance.withInstance(fun i ->
     Instance.ran(i, [ "--branch", "local-block", "run", name ])
 
   let (mainRun, _) = Instance.ran(i, [ "--branch", "main", "run", name ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(committed, 0, "commit the callable entry")
 
       Instance.exitedWith(created, 0, "create a child branch")

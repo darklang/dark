@@ -20,7 +20,7 @@ module Removals =
 
 
   let theirs(
-    previous: Stdlib.Option.Option<String>,
+    previous: Option.Option<String>,
     ts: String)
     : SCM.Conflicts.Removal =
     SCM.Conflicts.Removal
@@ -44,8 +44,8 @@ test theyEndedWhatIHold =
   Removals.detect(
     [ Removals.mine("aaa", "2026-01-01T00:00:00.000Z") ],
     [ Removals.theirs(Some("aaa"), "2026-01-02T00:00:00.000Z") ])
-  |> Stdlib.List.length
-  |> Stdlib.Test.equal(0)
+  |> List.length
+  |> Test.equal(0)
 
 
 // They ended a version I have SINCE replaced. That is the divergence.
@@ -53,8 +53,8 @@ test theyEndedReplacedVersion =
   Removals.detect(
     [ Removals.mine("bbb", "2026-01-03T00:00:00.000Z") ],
     [ Removals.theirs(Some("aaa"), "2026-01-02T00:00:00.000Z") ])
-  |> Stdlib.List.map(fun c -> (c.kind, c.autoResolvedTo))
-  |> Stdlib.Test.equal([ ("removed-vs-edited", "bbb") ])
+  |> List.map(fun c -> (c.kind, c.autoResolvedTo))
+  |> Test.equal([ ("removed-vs-edited", "bbb") ])
 
 
 // A removal of a name I don't have is not about me.
@@ -62,8 +62,8 @@ test removalOfUnheldName =
   Removals.detect(
     [],
     [ Removals.theirs(Some("aaa"), "2026-01-02T00:00:00.000Z") ])
-  |> Stdlib.List.length
-  |> Stdlib.Test.equal(0)
+  |> List.length
+  |> Test.equal(0)
 
 
 // The recorded shape: one side is my version, the other is the removal, and the removal carries no hash.
@@ -71,13 +71,11 @@ test recordedShape =
   (Removals.detect(
      [ Removals.mine("bbb", "2026-01-03T00:00:00.000Z") ],
      [ Removals.theirs(Some("aaa"), "2026-01-02T00:00:00.000Z") ])
-   |> Stdlib.List.head
-   |> Stdlib.Option.map(fun c ->
-     let sides =
-       c.candidates |> Stdlib.List.map(fun cand -> (cand.removed, cand.hash))
-
+   |> List.head
+   |> Option.map(fun c ->
+     let sides = c.candidates |> List.map(fun cand -> (cand.removed, cand.hash))
      (c.kind, sides, c.autoResolvedTo)))
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     Some(("removed-vs-edited", [ (false, "bbb"), (true, "") ], "bbb")))
 
 
@@ -86,6 +84,6 @@ test newerRemovalWins =
   (Removals.detect(
      [ Removals.mine("bbb", "2026-01-01T00:00:00.000Z") ],
      [ Removals.theirs(Some("aaa"), "2026-01-05T00:00:00.000Z") ])
-   |> Stdlib.List.head
-   |> Stdlib.Option.map(fun c -> (c.autoResolvedTo, c.reason)))
-  |> Stdlib.Test.equal(Some(("", "removal is newer")))
+   |> List.head
+   |> Option.map(fun c -> (c.autoResolvedTo, c.reason)))
+  |> Test.equal(Some(("", "removal is newer")))

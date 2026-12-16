@@ -4,63 +4,63 @@ module Darklang.Cli.Tests.Telemetry
 test telemetryLogsToTheRunningCLIsLogDir =
   Instance.withInstance(fun i ->
     Instance.output(i, [ "eval", "Darklang.Cli.Telemetry.logFilePath()" ])
-    |> Stdlib.Test.equal($"{i.dir}/logs/telemetry.jsonl"))
+    |> Test.equal($"{i.dir}/logs/telemetry.jsonl"))
 
 
 // Past 64 MB the log moves to telemetry.jsonl.1, replacing the one there, and starts again.
 test telemetryLogRotatesPast64MB = Instance.withInstance(fun i ->
   let log = i.dir + "/logs/telemetry.jsonl"
   let sizeOf(path: String): String =
-    (Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+    (Cli.Unix.executeInDirectoryWithOutput(
        ".",
-       $"wc -c < {Stdlib.Cli.Unix.quote(path)}")).stdout
-    |> Stdlib.String.trim
+       $"wc -c < {Cli.Unix.quote(path)}")).stdout
+    |> String.trim
 
   let prepared =
-    Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+    Cli.Unix.executeInDirectoryWithOutput(
       ".",
-      $"mkdir -p {Stdlib.Cli.Unix.quote(i.dir)}/logs && dd if=/dev/zero of={Stdlib.Cli.Unix.quote(log)} bs=1 count=0 seek=67108865 2>/dev/null && printf old > {Stdlib.Cli.Unix.quote(log + ".1")}")
+      $"mkdir -p {Cli.Unix.quote(i.dir)}/logs && dd if=/dev/zero of={Cli.Unix.quote(log)} bs=1 count=0 seek=67108865 2>/dev/null && printf old > {Stdlib.Cli.Unix.quote(log + ".1")}")
 
   let envArgs =
     Instance.env(i)
-    |> Stdlib.List.map(fun pair ->
+    |> List.map(fun pair ->
       let (k, v) = pair
       $"{k}={v}")
 
   let ran =
-    Stdlib.Cli.Process.runWithTimeout(
+    Cli.Process.runWithTimeout(
       Instance.commandTimeoutMs,
       "/usr/bin/env",
-      Stdlib.List.concat(envArgs, [ i.cli, "--telemetry", "eval", "1" ]))
+      List.concat(envArgs, [ i.cli, "--telemetry", "eval", "1" ]))
 
-  Stdlib.Test.all(
-    [ prepared.exitCode |> Stdlib.Test.equal(0)
+  Test.all(
+    [ prepared.exitCode |> Test.equal(0)
 
       ran
-      |> Stdlib.Result.map(fun o -> o.exitCode)
-      |> Stdlib.Test.equal(Ok(0))
+      |> Result.map(fun o -> o.exitCode)
+      |> Test.equal(Ok(0))
 
-      sizeOf(log + ".1") |> Stdlib.Test.equal("67108865")
+      sizeOf(log + ".1") |> Test.equal("67108865")
 
-      (match Stdlib.Int64.parse(sizeOf(log)) with
+      (match Int64.parse(sizeOf(log)) with
        | Ok(n) -> n > 0 && n < 1048576
        | Error(_) -> false)
-      |> Stdlib.Test.equal(true) ]))
+      |> Test.equal(true) ]))
 
 
 // Under telemetry the run says at exit how much list work spread, as a `spread` event.
 test telemetrySaysWhatSpread = Instance.withInstance(fun i ->
   let envArgs =
     Instance.env(i)
-    |> Stdlib.List.map(fun pair ->
+    |> List.map(fun pair ->
       let (k, v) = pair
       $"{k}={v}")
 
   let ran =
-    Stdlib.Cli.Process.runWithTimeout(
+    Cli.Process.runWithTimeout(
       Instance.commandTimeoutMs,
       "/usr/bin/env",
-      Stdlib.List.concat(
+      List.concat(
         envArgs,
         [ i.cli
           "--telemetry"
@@ -68,14 +68,14 @@ test telemetrySaysWhatSpread = Instance.withInstance(fun i ->
           "Stdlib.List.map([ 1, 2, 3 ], fun x -> x + 1)" ]))
 
   let log =
-    (Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+    (Cli.Unix.executeInDirectoryWithOutput(
        ".",
        $"cat {Stdlib.Cli.Unix.quote(i.dir + "/logs/telemetry.jsonl")}")).stdout
 
-  Stdlib.Test.all(
+  Test.all(
     [ ran
-      |> Stdlib.Result.map(fun o -> o.exitCode)
-      |> Stdlib.Test.equal(Ok(0))
+      |> Result.map(fun o -> o.exitCode)
+      |> Test.equal(Ok(0))
 
       Instance.says(log, "\"spread\"", "a spread event")
       Instance.says(log, "\"fallbacks\"", "with its counts") ]))
@@ -85,12 +85,12 @@ test telemetrySaysWhatSpread = Instance.withInstance(fun i ->
 test noSchedulerRunsTheSame =
   Instance.withInstance(fun i ->
     Instance.output(i, [ "--no-scheduler", "eval", "1 + 2" ])
-    |> Stdlib.Test.equal("3"))
+    |> Test.equal("3"))
 
 
 /// The instance's audit log so far.
 let auditLog(i: Instance.T): String =
-  (Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+  (Cli.Unix.executeInDirectoryWithOutput(
      ".",
      $"cat {Stdlib.Cli.Unix.quote(i.dir + "/logs/host-audit.jsonl")}")).stdout
 
@@ -108,7 +108,7 @@ test hostAuditLogKeepsDenialsOnly = Instance.withInstance(fun i ->
     Instance.ran(i, [ "--no-trace", "eval", deniedRead ])
 
   let log = auditLog(i)
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(okCode, 0, $"the plain eval ({okOut})")
       Instance.exitedWith(deniedCode, 1, $"the denied eval ({deniedOut})")
       Instance.says(log, "\"decision\":\"denied\"", "the denial is logged")
@@ -122,23 +122,23 @@ test hostAuditLogKeepsDenialsOnly = Instance.withInstance(fun i ->
 test hostAuditLogRotatesPast64MB = Instance.withInstance(fun i ->
   let log = i.dir + "/logs/host-audit.jsonl"
   let sizeOf(path: String): String =
-    (Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+    (Cli.Unix.executeInDirectoryWithOutput(
        ".",
-       $"wc -c < {Stdlib.Cli.Unix.quote(path)}")).stdout
-    |> Stdlib.String.trim
+       $"wc -c < {Cli.Unix.quote(path)}")).stdout
+    |> String.trim
 
   let prepared =
-    Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+    Cli.Unix.executeInDirectoryWithOutput(
       ".",
-      $"mkdir -p {Stdlib.Cli.Unix.quote(i.dir)}/logs && dd if=/dev/zero of={Stdlib.Cli.Unix.quote(log)} bs=1 count=0 seek=67108865 2>/dev/null && printf old > {Stdlib.Cli.Unix.quote(log + ".1")}")
+      $"mkdir -p {Cli.Unix.quote(i.dir)}/logs && dd if=/dev/zero of={Cli.Unix.quote(log)} bs=1 count=0 seek=67108865 2>/dev/null && printf old > {Stdlib.Cli.Unix.quote(log + ".1")}")
 
   let (code, out) = Instance.ran(i, [ "--no-trace", "eval", deniedRead ])
-  Stdlib.Test.all(
-    [ prepared.exitCode |> Stdlib.Test.equal(0)
+  Test.all(
+    [ prepared.exitCode |> Test.equal(0)
       Instance.exitedWith(code, 1, $"the denied eval ({out})")
-      sizeOf(log + ".1") |> Stdlib.Test.equal("67108865")
+      sizeOf(log + ".1") |> Test.equal("67108865")
 
-      (match Stdlib.Int64.parse(sizeOf(log)) with
+      (match Int64.parse(sizeOf(log)) with
        | Ok(n) -> n > 0 && n < 1048576
        | Error(_) -> false)
-      |> Stdlib.Test.equal(true) ]))
+      |> Test.equal(true) ]))

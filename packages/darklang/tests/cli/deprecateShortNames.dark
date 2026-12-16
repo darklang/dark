@@ -17,7 +17,7 @@ test deleteTakesTheShortName = Instance.withInstance(fun i ->
         "--dry-run"
         "--ignore-dependents" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(inferredCode, 0, "the kind is inferred")
       Instance.says(
         inferred,
@@ -38,7 +38,7 @@ test deprecateAndUndeprecateTakeTheShortName = Instance.withInstance(fun i ->
   let (restoredCode, restored) =
     Instance.ran(i, [ "undeprecate", "Stdlib.String.trim" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(deprecatedCode, 0, "deprecated")
       Instance.says(
         deprecated,

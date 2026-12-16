@@ -16,25 +16,21 @@ let repointsFromReview(
   pairs: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemLocation)>)
   : List<Repoint> =
   pairs
-  |> Stdlib.List.map(fun((usage, dependency)) ->
+  |> List.map(fun((usage, dependency)) ->
     Repoint
-      { name = Conflicts.fqn(usage.owner, Stdlib.String.join(usage.modules, "."), usage.name)
+      { name = Conflicts.fqn(usage.owner, String.join(usage.modules, "."), usage.name)
         uses =
-          Conflicts.fqn(
-            dependency.owner,
-            Stdlib.String.join(dependency.modules, "."),
-            dependency.name) })
-  |> Stdlib.List.sortBy(fun r -> r.name)
+          Conflicts.fqn(dependency.owner, String.join(dependency.modules, "."), dependency.name) })
+  |> List.sortBy(fun r -> r.name)
 
 
 /// Shared native review for constraints and caller updates.
 let dependencyReview(changed: List<Conflicts.Binding>): Result<Deps.DependencyReview, String> =
-  Deps.review(currentBranch(), changed |> Stdlib.List.map(sourceOfBinding))
+  Deps.review(currentBranch(), changed |> List.map(sourceOfBinding))
 
 
 let draftRepoints(changed: List<Conflicts.Binding>): Result<List<Repoint>, String> =
-  if Stdlib.List.isEmpty(changed) then
+  if List.isEmpty(changed) then
     Ok([])
   else
-    dependencyReview(changed)
-    |> Stdlib.Result.map(fun((_, repoints)) -> repointsFromReview(repoints))
+    dependencyReview(changed) |> Result.map(fun((_, repoints)) -> repointsFromReview(repoints))

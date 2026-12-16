@@ -9,8 +9,8 @@ module Darklang.Cli.Tests.EditCommand
 test editRoundTripsThroughRaw = Instance.withInstance(fun i ->
   let branchName = "cli-edit-test"
   let name = "Tests.CliEdit.tripled"
-  let sourcePath = Stdlib.Cli.File.createTemp() |> Builtin.unwrap
-  let changedPath = Stdlib.Cli.File.createTemp() |> Builtin.unwrap
+  let sourcePath = Cli.File.createTemp() |> Builtin.unwrap
+  let changedPath = Cli.File.createTemp() |> Builtin.unwrap
   let _ = Instance.output(i, [ "branch", "create", branchName ])
 
   let _ =
@@ -28,7 +28,7 @@ test editRoundTripsThroughRaw = Instance.withInstance(fun i ->
   // The hash, not the op count: an apply that changes nothing still records that the
   // name was set, so the log grows either way. What must not change is the item.
   let hashBefore = Instance.output(i, [ "--branch", branchName, "hash", name ])
-  let _ = Stdlib.Cli.File.writeAtomic(sourcePath, before) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(sourcePath, before) |> Builtin.unwrap
   let _ =
     Instance.output(i, [ "--branch", branchName, "edit", name, sourcePath ])
 
@@ -40,9 +40,7 @@ test editRoundTripsThroughRaw = Instance.withInstance(fun i ->
   // And a real change still lands, so the assertion above is not passing because
   // `edit` quietly does nothing.
   let _ =
-    Stdlib.Cli.File.writeAtomic(
-      changedPath,
-      "let tripled(n: Int64): Int64 = (n * 30)")
+    Cli.File.writeAtomic(changedPath, "let tripled(n: Int64): Int64 = (n * 30)")
     |> Builtin.unwrap
 
   let _ =
@@ -54,11 +52,11 @@ test editRoundTripsThroughRaw = Instance.withInstance(fun i ->
   if
     before == after
     && hashBefore == hashAfter
-    && Stdlib.String.contains(evaluated, "60")
+    && String.contains(evaluated, "60")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected a no-op round trip then a landed change; before: {before}, "
       + $"after: {after}, eval: {evaluated}"))
 
@@ -73,8 +71,8 @@ test editRoundTripsTypesAndValues = Instance.withInstance(fun i ->
   let branchName = "cli-edit-kinds"
   let typeName = "Tests.CliEditKinds.Pair"
   let valueName = "Tests.CliEditKinds.answer"
-  let typePath = Stdlib.Cli.File.createTemp() |> Builtin.unwrap
-  let valuePath = Stdlib.Cli.File.createTemp() |> Builtin.unwrap
+  let typePath = Cli.File.createTemp() |> Builtin.unwrap
+  let valuePath = Cli.File.createTemp() |> Builtin.unwrap
   let _ = Instance.output(i, [ "branch", "create", branchName ])
 
   let _ =
@@ -101,8 +99,8 @@ test editRoundTripsTypesAndValues = Instance.withInstance(fun i ->
   let valueHashBefore =
     Instance.output(i, [ "--branch", branchName, "hash", valueName ])
 
-  let _ = Stdlib.Cli.File.writeAtomic(typePath, typeBefore) |> Builtin.unwrap
-  let _ = Stdlib.Cli.File.writeAtomic(valuePath, valueBefore) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(typePath, typeBefore) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(valuePath, valueBefore) |> Builtin.unwrap
   let _ =
     Instance.output(i, [ "--branch", branchName, "edit", typeName, typePath ])
 
@@ -126,12 +124,12 @@ test editRoundTripsTypesAndValues = Instance.withInstance(fun i ->
     && typeHashBefore == typeHashAfter
     && valueBefore == valueAfter
     && valueHashBefore == valueHashAfter
-    && Stdlib.String.contains(typeBefore, "type Pair")
-    && Stdlib.String.contains(valueBefore, "val answer")
+    && String.contains(typeBefore, "type Pair")
+    && String.contains(valueBefore, "val answer")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected types and values to round-trip; type: {typeBefore} -> {typeAfter}, "
       + $"value: {valueBefore} -> {valueAfter}"))
 
@@ -140,7 +138,7 @@ test editRoundTripsTypesAndValues = Instance.withInstance(fun i ->
 test editLeavesTheItemAloneOnABadFile = Instance.withInstance(fun i ->
   let branchName = "cli-edit-bad"
   let name = "Tests.CliEditBad.kept"
-  let badPath = Stdlib.Cli.File.createTemp() |> Builtin.unwrap
+  let badPath = Cli.File.createTemp() |> Builtin.unwrap
   let _ = Instance.output(i, [ "branch", "create", branchName ])
 
   let _ =
@@ -154,7 +152,7 @@ test editLeavesTheItemAloneOnABadFile = Instance.withInstance(fun i ->
 
   let hashBefore = Instance.output(i, [ "--branch", branchName, "hash", name ])
   let _ =
-    Stdlib.Cli.File.writeAtomic(
+    Cli.File.writeAtomic(
       badPath,
       "let kept(n: Int64): Int64 = n + 1\nlet bad(): Int64 = (fun (n: Int64) -> n)(1)\n")
     |> Builtin.unwrap
@@ -182,12 +180,12 @@ test editLeavesTheItemAloneOnABadFile = Instance.withInstance(fun i ->
   if
     hashBefore == hashAfterBad
     && hashBefore == hashAfterMissing
-    && Stdlib.String.contains(refused, "Parse error")
-    && Stdlib.String.contains(missing, "Could not read")
+    && String.contains(refused, "Parse error")
+    && String.contains(missing, "Could not read")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected a rejected file to change nothing; hashes {hashBefore} / "
       + $"{hashAfterBad} / {hashAfterMissing}, said: {refused} | {missing}"))
 
@@ -207,22 +205,22 @@ test editRefusesWhatItCannotEdit = Instance.withInstance(fun i ->
   // `edit` with no file has to refuse. An editor started here would paint into nothing.
   let noTerminal = Instance.output(i, [ "edit", "Stdlib.List.head" ])
   if
-    Stdlib.String.contains(noTerminal, "Cannot open an editor")
-    && Stdlib.String.contains(
+    String.contains(noTerminal, "Cannot open an editor")
+    && String.contains(
       noTerminal,
       "input isn't interactive (piped, or --no-input)")
-    && Stdlib.String.contains(noTerminal, "--raw")
-    && Stdlib.String.contains(bare, "needs an argument")
-    && Stdlib.String.contains(bare, "dark edit --help")
-    && Stdlib.String.contains(tooMany, "does not take `c`")
-    && Stdlib.String.contains(tooMany, "dark edit --help")
-    && Stdlib.String.contains(aModule, "is a module")
-    && Stdlib.String.contains(aModule, "dark import")
-    && Stdlib.String.contains(unknown, "Cannot edit Zz.NoSuch.thing")
+    && String.contains(noTerminal, "--raw")
+    && String.contains(bare, "needs an argument")
+    && String.contains(bare, "dark edit --help")
+    && String.contains(tooMany, "does not take `c`")
+    && String.contains(tooMany, "dark edit --help")
+    && String.contains(aModule, "is a module")
+    && String.contains(aModule, "dark import")
+    && String.contains(unknown, "Cannot edit Zz.NoSuch.thing")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected each refusal to name what to do instead; bare: {bare}, "
       + $"module: {aModule}, unknown: {unknown}, "
       + $"no terminal: {noTerminal}"))

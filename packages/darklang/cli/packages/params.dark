@@ -12,7 +12,7 @@ let spec(
   : Result<
   (LanguageTools.Refactor.Param * LanguageTools.ProgramTypes.PackageFn.Parameter),
   String> =
-  if Stdlib.String.contains(text, ":") then
+  if String.contains(text, ":") then
     // parsed as `let name: Type = value`, which gives all three; parsed again for each call
     let parse = fun _ ->
       LanguageTools.Parser.Parse.parsePTExprInContext(
@@ -38,14 +38,14 @@ let spec(
     | _ -> Error($"`{text}`: a new parameter is written `name: Type = value`")
   else
     match old
-          |> Stdlib.List.indexedMap(fun(i, p) -> (i, p))
-          |> Stdlib.List.findFirst(fun((_, p)) -> p.name == text) with
+          |> List.indexedMap(fun(i, p) -> (i, p))
+          |> List.findFirst(fun((_, p)) -> p.name == text) with
     | Some((i, p)) -> Ok((LanguageTools.Refactor.Param.Kept(i), p))
     | None ->
       let names =
         old
-        |> Stdlib.List.map(fun p -> p.name)
-        |> Stdlib.String.join(", ")
+        |> List.map(fun p -> p.name)
+        |> String.join(", ")
 
       Error(
         $"`{text}` is not one of its parameters ({names}); a new one is written `name: Type = value`")
@@ -59,11 +59,11 @@ let named(
   fn: LanguageTools.ProgramTypes.PackageFn.PackageFn)
   : LanguageTools.ProgramTypes.PackageFn.PackageFn =
   let docs = currentDocs(branchId, loc, LanguageTools.ProgramTypes.ItemKind.Fn, fn.hash)
-  let doc = fun(part, declared) -> docAt(docs, part) |> Stdlib.Option.withDefault(declared)
+  let doc = fun(part, declared) -> docAt(docs, part) |> Option.withDefault(declared)
   { fn with
       parameters =
         fn.parameters
-        |> Stdlib.List.indexedMap(fun(i, p) ->
+        |> List.indexedMap(fun(i, p) ->
           { p with
               name = doc(LanguageTools.ProgramTypes.DocPart.ParameterName(i), p.name)
               description = doc(LanguageTools.ProgramTypes.DocPart.Parameter(i), p.description) }) }
@@ -76,56 +76,55 @@ let execute(state: AppState, args: List<String>): AppState =
     let fnKind = LanguageTools.ProgramTypes.ItemKind.Fn
     let found =
       Location.parseFrom(branchId, state.packageData.currentLocation, name)
-      |> Stdlib.Result.andThen(fun loc ->
+      |> Result.andThen(fun loc ->
         LanguageTools.PackageManager.findItem(branchId, fnKind, loc)
-        |> Stdlib.Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
-        |> Stdlib.Option.map(fun fn -> (loc, named(branchId, loc, fn)))
-        |> Stdlib.Option.toResult($"no function is named {name}"))
+        |> Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
+        |> Option.map(fun fn -> (loc, named(branchId, loc, fn)))
+        |> Option.toResult($"no function is named {name}"))
 
     let planned =
       found
-      |> Stdlib.Result.andThen(fun((loc, fn)) ->
+      |> Result.andThen(fun((loc, fn)) ->
         specs
-        |> Stdlib.List.fold(Ok([]), fun(acc, text) ->
-          Stdlib.Result.andThen(acc, fun done ->
-            spec(branchId, loc, fn.parameters, text)
-            |> Stdlib.Result.map(fun s -> Stdlib.List.append(done, s))))
-        |> Stdlib.Result.andThen(fun planned ->
-          let names = Stdlib.List.map(planned, fun((_, p)) -> p.name)
-          let plan = Stdlib.List.map(planned, fun((p, _)) -> p)
+        |> List.fold(Ok([]), fun(acc, text) ->
+          Result.andThen(acc, fun done ->
+            spec(branchId, loc, fn.parameters, text) |> Result.map(fun s -> List.append(done, s))))
+        |> Result.andThen(fun planned ->
+          let names = List.map(planned, fun((_, p)) -> p.name)
+          let plan = List.map(planned, fun((p, _)) -> p)
           let dropped =
             fn.parameters
-            |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.List.contains(names, p.name)))
-            |> Stdlib.List.map(fun p -> p.name)
+            |> List.filter(fun p -> Bool.not(List.contains(names, p.name)))
+            |> List.map(fun p -> p.name)
 
           let droppedAt =
             fn.parameters
-            |> Stdlib.List.indexedMap(fun(i, p) -> (i, p))
-            |> Stdlib.List.filter(fun((_, p)) -> Stdlib.List.contains(dropped, p.name))
-            |> Stdlib.List.map(fun((i, _)) -> LanguageTools.Refactor.Param.Kept(i))
+            |> List.indexedMap(fun(i, p) -> (i, p))
+            |> List.filter(fun((_, p)) -> List.contains(dropped, p.name))
+            |> List.map(fun((i, _)) -> LanguageTools.Refactor.Param.Kept(i))
 
           // inside a lambda, a parameter is read by name
           let usesDropped =
             LanguageTools.Refactor.renumberArgs(plan, fn.body)
-            != LanguageTools.Refactor.renumberArgs(Stdlib.List.concat(plan, droppedAt), fn.body)
+            != LanguageTools.Refactor.renumberArgs(List.concat(plan, droppedAt), fn.body)
             || LanguageTools.Refactor.usesVariables(dropped, fn.body)
 
-          if Stdlib.List.length(Stdlib.List.unique(names)) != Stdlib.List.length(names) then
+          if List.length(List.unique(names)) != List.length(names) then
             Error("a parameter is named twice")
-          else if Stdlib.List.isEmpty(planned) then
+          else if List.isEmpty(planned) then
             Error("a function takes at least one parameter")
           else if usesDropped then
-            let list = Stdlib.String.join(dropped, ", ")
+            let list = String.join(dropped, ", ")
             Error($"the body still uses what it would drop ({list})")
           else
-            Ok((loc, fn, plan, Stdlib.List.map(planned, fun((_, p)) -> p)))))
+            Ok((loc, fn, plan, List.map(planned, fun((_, p)) -> p)))))
 
     match planned with
     | Error(e) ->
       printError($"can't change the parameters: {e}.")
       { state with exitCode = 1 }
     | Ok((loc, fn, plan, parameters)) ->
-      let oldCount = Stdlib.List.length(fn.parameters)
+      let oldCount = List.length(fn.parameters)
       let body =
         LanguageTools.Refactor.rearrangeCalls(
           fn.hash,
@@ -141,7 +140,7 @@ let execute(state: AppState, args: List<String>): AppState =
       let fnName = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
       let saved =
         Rename.saveAt(branchId, loc, fnKind, newFn)
-        |> Stdlib.Result.andThen(fun repoints ->
+        |> Result.andThen(fun repoints ->
           match SCM.Propagation.hashOn(branchId, loc, fnKind) with
           | None -> Error("the saved function could not be found")
           | Some(newHash) ->
@@ -161,13 +160,12 @@ let execute(state: AppState, args: List<String>): AppState =
       | Ok(followers) ->
         let ctx =
           { PrettyPrinter.ProgramTypes.Context.forBranch(branchId) with
-              currentModule = Stdlib.List.prepend(loc.modules, loc.owner) }
+              currentModule = List.prepend(loc.modules, loc.owner) }
 
         let shown =
           parameters
-          |> Stdlib.List.map(fun p ->
-            $"{p.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ)}")
-          |> Stdlib.String.join(", ")
+          |> List.map(fun p -> $"{p.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ)}")
+          |> String.join(", ")
 
         Rename.reportFollowers(branchId, $"{fnName} now takes ({shown}).", followers)
         state
@@ -188,7 +186,7 @@ let help(_state: AppState): String =
     ""
     "  dark params Shop.price 'currency: String = \"USD\"' cents"
     "  dark params Shop.restock extra line" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =

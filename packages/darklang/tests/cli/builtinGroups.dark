@@ -13,91 +13,87 @@ module Darklang.Cli.Tests.BuiltinGroups
 
 module BuiltinGroups =
   let knownPrefixes(): List<String> =
-    Cli.Builtins.knownGroups |> Stdlib.List.map(fun((p, _)) -> p)
+    Cli.Builtins.knownGroups |> List.map(fun((p, _)) -> p)
 
 
   let livePrefixes(): List<String> =
     LanguageTools.allBuiltinFns()
-    |> Stdlib.List.map(fun f -> Cli.Builtins.extractGroup(f.name.name))
+    |> List.map(fun f -> Cli.Builtins.extractGroup(f.name.name))
 
 
   /// Prefixes carrying at least <param floor> builtins.
   let substantial(floor: Int64): List<String> =
     let live = livePrefixes()
     live
-    |> Stdlib.List.unique
-    |> Stdlib.List.filter(fun p ->
-      Stdlib.List.length(Stdlib.List.filter(live, fun q -> q == p)) >= floor)
+    |> List.unique
+    |> List.filter(fun p ->
+      List.length(List.filter(live, fun q -> q == p)) >= floor)
 
 
 // The floor, so neither test below can pass over an empty builtin set.
 test theBuiltinSetWasActuallyRead =
-  Stdlib.List.length(BuiltinGroups.livePrefixes()) > 300
-  |> Stdlib.Test.equal(true)
+  List.length(BuiltinGroups.livePrefixes()) > 300 |> Test.equal(true)
 
 
 // A new family of builtins lands and nobody names it. The failure names the prefix.
 test everySubstantialPrefixHasADisplayName =
   let known = BuiltinGroups.knownPrefixes()
   BuiltinGroups.substantial(3)
-  |> Stdlib.List.filter(fun p ->
-    Stdlib.Bool.not(Stdlib.List.contains(known, p)))
-  |> Stdlib.List.sort
-  |> Stdlib.Test.equal([])
+  |> List.filter(fun p -> Bool.not(List.contains(known, p)))
+  |> List.sort
+  |> Test.equal([])
 
 
 // A family is renamed or removed and its row is left behind, taking a slot in the display order.
 test noDisplayNameIsStale =
-  let live = Stdlib.List.unique(BuiltinGroups.livePrefixes())
+  let live = List.unique(BuiltinGroups.livePrefixes())
   BuiltinGroups.knownPrefixes()
-  |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.List.contains(live, p)))
-  |> Stdlib.List.sort
-  |> Stdlib.Test.equal([])
+  |> List.filter(fun p -> Bool.not(List.contains(live, p)))
+  |> List.sort
+  |> Test.equal([])
 
 
 // A known prefix of more than one word groups by the whole of it, not by its first word.
 test aMultiWordPrefixGroupsTogether =
   [ "bigIntAdd", "bigIntParse", "int64Add", "httpClientRequest" ]
-  |> Stdlib.List.map(fun n -> Cli.Builtins.extractGroup(n))
-  |> Stdlib.Test.equal([ "bigInt", "bigInt", "int64", "http" ])
+  |> List.map(fun n -> Cli.Builtins.extractGroup(n))
+  |> Test.equal([ "bigInt", "bigInt", "int64", "http" ])
 
 
 test noPrefixIsNamedTwice =
   let known = BuiltinGroups.knownPrefixes()
-  Stdlib.List.length(Stdlib.List.unique(known))
-  |> Stdlib.Test.equal(Stdlib.List.length(known))
+  List.length(List.unique(known)) |> Test.equal(List.length(known))
 
 
 // `dark builtins` lists the builtin values after the fns, filtered by name like them.
 test builtinValuesAreListedAndFiltered =
-  let names(filter: Stdlib.Option.Option<String>): List<String> =
-    Cli.Builtins.matchingValues(filter) |> Stdlib.List.map(fun v -> v.name.name)
+  let names(filter: Option.Option<String>): List<String> =
+    Cli.Builtins.matchingValues(filter) |> List.map(fun v -> v.name.name)
 
-  let has(filter: Stdlib.Option.Option<String>): Bool =
-    Stdlib.List.contains(names(filter), "bytesEmpty")
+  let has(filter: Option.Option<String>): Bool =
+    List.contains(names(filter), "bytesEmpty")
 
   let unfiltered = has(None)
   let matching = has(Some("bytes"))
   let other = has(Some("json"))
-  (unfiltered, matching, other) |> Stdlib.Test.equal((true, true, false))
+  (unfiltered, matching, other) |> Test.equal((true, true, false))
 
 
 // Generic operators share one group, and one-off prefixes fold into "Other" at the end.
 test operatorsAndOddOnesAreGrouped =
   let groups = Cli.Builtins.groups(LanguageTools.allBuiltinFns())
-  let names = groups |> Stdlib.List.map(fun((p, _)) -> p)
+  let names = groups |> List.map(fun((p, _)) -> p)
   let operators =
-    Stdlib.List.findFirst(groups, fun((p, _)) -> p == "operators")
-    |> Stdlib.Option.map(fun((_, fns)) ->
-      Stdlib.List.map(fns, fun f -> f.name.name))
-    |> Stdlib.Option.withDefault([])
+    List.findFirst(groups, fun((p, _)) -> p == "operators")
+    |> Option.map(fun((_, fns)) -> List.map(fns, fun f -> f.name.name))
+    |> Option.withDefault([])
 
   (
-    Stdlib.List.contains(operators, "add"),
-    Stdlib.List.contains(names, "add"),
-    Stdlib.List.last(names),
+    List.contains(operators, "add"),
+    List.contains(names, "add"),
+    List.last(names),
     Cli.Builtins.getDisplayName("other"))
-  |> Stdlib.Test.equal((true, false, Some("other"), "Other"))
+  |> Test.equal((true, false, Some("other"), "Other"))
 
 
 test groupSummaryNotesPurity =
@@ -105,5 +101,5 @@ test groupSummaryNotesPurity =
 
     Cli.Builtins.groupSummary(
       LanguageTools.allBuiltinFns()
-      |> Stdlib.List.filter(fun f -> f.name.name == "add")) ]
-  |> Stdlib.Test.equal([ "0 fns · pure", "1 fn · pure" ])
+      |> List.filter(fun f -> f.name.name == "add")) ]
+  |> Test.equal([ "0 fns · pure", "1 fn · pure" ])

@@ -52,26 +52,21 @@ val tocEntries =
 
 // Display the table of contents
 let displayTableOfContents(): Unit =
-  Stdlib.printLine("")
-
-  Stdlib.printLine(
-    Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.bold, "DARKLANG PACKAGE TABLE OF CONTENTS"))
-
-  Stdlib.printLine(
-    Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.bold, "==================================="))
-
-  Stdlib.printLine("")
+  printLine("")
+  printLine(Cli.UI.Colors.colorize(Cli.UI.Colors.bold, "DARKLANG PACKAGE TABLE OF CONTENTS"))
+  printLine(Cli.UI.Colors.colorize(Cli.UI.Colors.bold, "==================================="))
+  printLine("")
 
   // Group entries by category
   let grouped =
     tocEntries
-    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, entry) ->
+    |> List.fold(Dict.empty, fun(acc, entry) ->
       let existing =
-        match Stdlib.Dict.get(acc, entry.category) with
+        match Dict.get(acc, entry.category) with
         | Some(list) -> list
         | None -> []
 
-      Stdlib.Dict.set(acc, entry.category, Stdlib.List.append(existing, entry)))
+      Dict.set(acc, entry.category, List.append(existing, entry)))
 
   // Display in order (use a list to preserve order)
   let categories =
@@ -82,51 +77,48 @@ let displayTableOfContents(): Unit =
       "TESTING & UTILITIES" ]
 
   categories
-  |> Stdlib.List.iter(fun category ->
-    match Stdlib.Dict.get(grouped, category) with
+  |> List.iter(fun category ->
+    match Dict.get(grouped, category) with
     | Some(entries) ->
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.bold, category))
+      printLine(Cli.UI.Colors.colorize(Cli.UI.Colors.bold, category))
       entries
-      |> Stdlib.List.iter(fun entry ->
-        let pathDisplay = Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, entry.path)
-        let descDisplay = Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.dim, entry.description)
-        Stdlib.printLine($"  {pathDisplay}")
-        Stdlib.printLine($"    {descDisplay}"))
+      |> List.iter(fun entry ->
+        let pathDisplay = Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, entry.path)
+        let descDisplay = Cli.UI.Colors.colorize(Cli.UI.Colors.dim, entry.description)
+        printLine($"  {pathDisplay}")
+        printLine($"    {descDisplay}"))
 
-      Stdlib.printLine("")
+      printLine("")
     | None -> ())
 
-  printHint(
-    "`dark tree <path>` explores one package; `dark tree --depth=N` goes deeper (max 10)")
+  printHint("`dark tree <path>` explores one package; `dark tree --depth=N` goes deeper (max 10)")
 
 
 let execute(state: AppState, args: List<String>): AppState =
   // `--depth 3` is `--depth=3`: the argument check takes a value flag either way, so read both.
   let args =
-    match Stdlib.List.findFirstIndex(args, fun a -> a == "--depth") with
+    match List.findFirstIndex(args, fun a -> a == "--depth") with
     | Some(i) ->
-      match Stdlib.List.getAt(args, i + 1) with
+      match List.getAt(args, i + 1) with
       | Some(value) ->
-        Stdlib.List.concat(
-          Stdlib.List.take(args, i),
-          Stdlib.List.prepend(Stdlib.List.drop(args, i + 2), $"--depth={value}"))
+        List.concat(List.take(args, i), List.prepend(List.drop(args, i + 2), $"--depth={value}"))
       | None -> args
     | None -> args
 
   // Check for --toc flag
-  let showToc = Stdlib.List.any(args, fun arg -> arg == "--toc")
-  let deprecated = Query.Deprecated.showIf(Stdlib.List.contains(args, "--include-deprecated"))
-  let internal = Query.Internal.showIf(Stdlib.List.contains(args, "--include-internal"))
+  let showToc = List.any(args, fun arg -> arg == "--toc")
+  let deprecated = Query.Deprecated.showIf(List.contains(args, "--include-deprecated"))
+  let internal = Query.Internal.showIf(List.contains(args, "--include-internal"))
   if showToc then
     displayTableOfContents()
     state
   else
     // Parse depth option (default is 2 for better initial view)
     let depth =
-      match Stdlib.List.findFirst(args, fun arg -> Stdlib.String.startsWith(arg, "--depth=")) with
+      match List.findFirst(args, fun arg -> String.startsWith(arg, "--depth=")) with
       | Some(depthArg) ->
-        let depthStr = Stdlib.String.dropFirst(depthArg, 8)  // Remove "--depth="
-        match Stdlib.Int64.parse(depthStr) with
+        let depthStr = String.dropFirst(depthArg, 8)  // Remove "--depth="
+        match Int64.parse(depthStr) with
         | Ok(depth) when depth > 0 && depth <= 10 -> Some(depth)
         | _ -> None
       | None -> Some(2)  // Default depth of 2 for concise but useful view
@@ -137,8 +129,7 @@ let execute(state: AppState, args: List<String>): AppState =
       failed(state)
     | Some(maxDepth) ->
       let branchId = state.currentBranchId
-      let pathArgs =
-        args |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(Stdlib.String.startsWith(a, "--")))
+      let pathArgs = args |> List.filter(fun a -> Bool.not(String.startsWith(a, "--")))
 
       // Refused, not ignored: falling back to the current location answers a different
       // question, and says nothing about the path you gave.
@@ -158,21 +149,21 @@ let execute(state: AppState, args: List<String>): AppState =
         let entries = walk(branchId, startLocation, maxDepth, "", depSets, deprecated, internal)
         let pretty = fun () ->
           let locationStr = formatLocation(startLocation)
-          Stdlib.printLine($"Package tree from {locationStr}:")
-          Stdlib.printLine("")
+          printLine($"Package tree from {locationStr}:")
+          printLine("")
           let badges =
             entries
-            |> Stdlib.List.filter(fun e -> e.entityType == EntityType.Function)
-            |> Stdlib.List.map(fun e -> e.hash)
+            |> List.filter(fun e -> e.entityType == EntityType.Function)
+            |> List.map(fun e -> e.hash)
             |> Permissions.Command.requirementBadges
 
-          entries |> Stdlib.List.iter(fun e -> Stdlib.printLine(prettyLine(depSets, badges, e)))
+          entries |> List.iter(fun e -> printLine(prettyLine(depSets, badges, e)))
           state
 
         Output.answerWithRows(
           state,
           pretty,
-          (fun () -> entries |> Stdlib.List.map(fun e -> item(depSets, e))),
+          (fun () -> entries |> List.map(fun e -> item(depSets, e))),
           fun items -> Listing.rows(items))
 
 
@@ -219,54 +210,53 @@ let walk(
     // Combine all entities with their types in proper order: modules, types, values, functions.
     // Modules have no hash, use an empty-string placeholder.
     let allEntities =
-      let implNames = implEntries |> Stdlib.List.map(fun((name, _)) -> name)
+      let implNames = implEntries |> List.map(fun((name, _)) -> name)
       let moduleEntities =
         LanguageTools.PackageManager.Search.readerSubmodules(submoduleNames, implNames)
-        |> Stdlib.List.map(fun name ->
-          (name, EntityType.Module, LanguageTools.ProgramTypes.Hash.Hash("")))
-        |> Stdlib.List.sortBy(fun((name, _, _)) -> name)
+        |> List.map(fun name -> (name, EntityType.Module, LanguageTools.ProgramTypes.Hash.Hash("")))
+        |> List.sortBy(fun((name, _, _)) -> name)
 
       let typeEntities =
         typeEntries
-        |> Stdlib.List.map(fun((name, hash)) -> (name, EntityType.Type, hash))
-        |> Stdlib.List.sortBy(fun((name, _, _)) -> name)
+        |> List.map(fun((name, hash)) -> (name, EntityType.Type, hash))
+        |> List.sortBy(fun((name, _, _)) -> name)
 
       let valueEntities =
         valueEntries
-        |> Stdlib.List.map(fun((name, hash)) -> (name, EntityType.Value, hash))
-        |> Stdlib.List.sortBy(fun((name, _, _)) -> name)
+        |> List.map(fun((name, hash)) -> (name, EntityType.Value, hash))
+        |> List.sortBy(fun((name, _, _)) -> name)
 
       let functionEntities =
         fnEntries
-        |> Stdlib.List.map(fun((name, hash)) -> (name, EntityType.Function, hash))
-        |> Stdlib.List.sortBy(fun((name, _, _)) -> name)
+        |> List.map(fun((name, hash)) -> (name, EntityType.Function, hash))
+        |> List.sortBy(fun((name, _, _)) -> name)
 
       let traitEntities =
         traitEntries
-        |> Stdlib.List.map(fun((name, hash)) -> (name, EntityType.Trait, hash))
-        |> Stdlib.List.sortBy(fun((name, _, _)) -> name)
+        |> List.map(fun((name, hash)) -> (name, EntityType.Trait, hash))
+        |> List.sortBy(fun((name, _, _)) -> name)
 
       let implEntities =
         implEntries
-        |> Stdlib.List.map(fun((name, hash)) -> (name, EntityType.Impl, hash))
-        |> Stdlib.List.sortBy(fun((name, _, _)) -> name)
+        |> List.map(fun((name, hash)) -> (name, EntityType.Impl, hash))
+        |> List.sortBy(fun((name, _, _)) -> name)
 
       let testEntities =
         testEntries
-        |> Stdlib.List.map(fun((name, hash)) -> (name, EntityType.Test, hash))
-        |> Stdlib.List.sortBy(fun((name, _, _)) -> name)
+        |> List.map(fun((name, hash)) -> (name, EntityType.Test, hash))
+        |> List.sortBy(fun((name, _, _)) -> name)
 
       moduleEntities
-      |> Stdlib.List.concat(typeEntities)
-      |> Stdlib.List.concat(traitEntities)
-      |> Stdlib.List.concat(valueEntities)
-      |> Stdlib.List.concat(functionEntities)
-      |> Stdlib.List.concat(implEntities)
-      |> Stdlib.List.concat(testEntities)
+      |> List.concat(typeEntities)
+      |> List.concat(traitEntities)
+      |> List.concat(valueEntities)
+      |> List.concat(functionEntities)
+      |> List.concat(implEntities)
+      |> List.concat(testEntities)
 
-    let entitiesCount = Stdlib.List.length(allEntities)
+    let entitiesCount = List.length(allEntities)
     allEntities
-    |> Stdlib.List.indexedMap(fun(index, entry) ->
+    |> List.indexedMap(fun(index, entry) ->
       let (name, entityType, hash) = entry
       let isLast = index == entitiesCount - 1
       let treeBranch = if isLast then "└── " else "├── "
@@ -283,14 +273,14 @@ let walk(
         (entityType == EntityType.Module || entityType == EntityType.Impl) && remainingDepth > 1
       then
         let newPrefix = prefix + (if isLast then "    " else "│   ")
-        let newModulePath = Stdlib.List.append(modulePath, name)
+        let newModulePath = List.append(modulePath, name)
         let newLocation = moduleAt(newModulePath)
-        Stdlib.List.prepend(
+        List.prepend(
           walk(branchId, newLocation, remainingDepth - 1, newPrefix, depSets, deprecated, internal),
           here)
       else
         [ here ])
-    |> Stdlib.List.flatten
+    |> List.flatten
 
 
 /// <param e> as the pretty tree prints it, marked ⚠ when deprecated, with its badge from
@@ -309,8 +299,8 @@ let prettyLine(
 
   let requirements =
     if e.entityType == EntityType.Function then
-      let badge = Stdlib.Dict.get(badges, e.hash) |> Stdlib.Option.withDefault("")
-      "  " + Stdlib.Cli.UI.Colors.dimText(badge)
+      let badge = Dict.get(badges, e.hash) |> Option.withDefault("")
+      "  " + Cli.UI.Colors.dimText(badge)
     else
       ""
 
@@ -330,9 +320,7 @@ let item(depSets: Query.DeprecationSets, e: Entry): Listing.Item =
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
   // Filter out depth arguments for path completion
-  let pathArgs =
-    Stdlib.List.filter(args, fun arg -> Stdlib.Bool.not(Stdlib.String.startsWith(arg, "--")))
-
+  let pathArgs = List.filter(args, fun arg -> Bool.not(String.startsWith(arg, "--")))
   let branchId = state.currentBranchId
   match pathArgs with
   | [] -> Traversal.completePartialPath(branchId, state.packageData.currentLocation, "")
@@ -365,4 +353,4 @@ let help(_state: AppState): String =
     "  tree --depth=1               - Show only direct children"
     "  tree --depth=5               - Show deeper tree structure"
     "  tree Darklang.Stdlib         - Show Stdlib tree" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

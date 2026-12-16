@@ -34,14 +34,13 @@ type Step<'s> =
 type Component<'s> =
   { /// The complete view at a given terminal size. Must be pure: the renderer may call it to diff frames,
     /// so read the world during `onKey` and stash the result on the state.
-    view: ('s, Stdlib.Cli.Tui.Size) -> Stdlib.Cli.Tui.View
+    view: ('s, Cli.Tui.Size) -> Cli.Tui.View
 
-    onKey: ('s, Stdlib.Cli.Stdin.Key.Key, Stdlib.Cli.Stdin.Modifiers.Modifiers, Option<String>) ->
-    Step<'s>
+    onKey: ('s, Cli.Stdin.Key.Key, Cli.Stdin.Modifiers.Modifiers, Option<String>) -> Step<'s>
 
     /// Handle a mouse event and its wheel count. Return None to use the default behavior, which
     /// maps scrolling to arrow keys and ignores other mouse events.
-    onMouse: ('s, Stdlib.Cli.Stdin.Mouse.Event, Int64) -> Option<Step<'s>>
+    onMouse: ('s, Cli.Stdin.Mouse.Event, Int64) -> Option<Step<'s>>
 
     /// Idle time in milliseconds before `onTick`. None disables the timer.
     tickMs: 's -> Option<Int64>
@@ -72,7 +71,7 @@ let noSave(state: 's): 's =
 
 
 /// Use the default mouse handling for keyboard-driven components.
-let noMouse(_state: 's, _ev: Stdlib.Cli.Stdin.Mouse.Event, _notches: Int64): Option<Step<'s>> =
+let noMouse(_state: 's, _ev: Cli.Stdin.Mouse.Event, _notches: Int64): Option<Step<'s>> =
   None
 
 
@@ -98,10 +97,8 @@ let ignoreStore(state: 's, _change: LanguageTools.Live.Change): 's =
 
 /// A component with something to persist but nothing derived.
 let simple(
-  view: ('s, Stdlib.Cli.Tui.Size) -> Stdlib.Cli.Tui.View,
-  onKey:
-    ('s, Stdlib.Cli.Stdin.Key.Key, Stdlib.Cli.Stdin.Modifiers.Modifiers, Option<String>) ->
-    Step<'s>,
+  view: ('s, Cli.Tui.Size) -> Cli.Tui.View,
+  onKey: ('s, Cli.Stdin.Key.Key, Cli.Stdin.Modifiers.Modifiers, Option<String>) -> Step<'s>,
   save: 's -> 's)
   : Component<'s> =
   Component
@@ -118,16 +115,14 @@ let simple(
 /// One retained session: where the component is, and what the terminal currently shows.
 type Session<'s> =
   { state: 's
-    terminal: Stdlib.Cli.Tui.TerminalSession.State }
+    terminal: Cli.Tui.TerminalSession.State }
 
 
 let present(c: Component<'s>, session: Session<'s>, state: 's): Session<'s> =
   // Every transition funnels through here, which makes it the one place derived reads belong.
   let state = c.refresh(session.state, state)
-  let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
-  let terminal =
-    Stdlib.Cli.Tui.TerminalSession.presentAtSize(session.terminal, size, c.view(state, size))
-
+  let size = Cli.Tui.TerminalSession.currentSize()
+  let terminal = Cli.Tui.TerminalSession.presentAtSize(session.terminal, size, c.view(state, size))
   Session { state = state, terminal = terminal }
 
 
@@ -147,13 +142,8 @@ let applyStep(c: Component<'s>, session: Session<'s>, step: Step<'s>): (SubAppAc
 
 
 /// Send one arrow key at a time and stop if the component leaves the page.
-let wheelAsArrows(
-  c: Component<'s>,
-  state: 's,
-  key: Stdlib.Cli.Stdin.Key.Key,
-  times: Int64)
-  : Step<'s> =
-  let none = Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+let wheelAsArrows(c: Component<'s>, state: 's, key: Cli.Stdin.Key.Key, times: Int64): Step<'s> =
+  let none = Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
   if times <= 1 then
     c.onKey(state, key, none, None)
   else
@@ -180,8 +170,8 @@ let toSubApp(c: Component<'s>, session: Session<'s>): SubApp =
                  wheelAsArrows(
                    c,
                    session.state,
-                   Stdlib.Cli.Stdin.Key.Key.UpArrow,
-                   notches * Stdlib.Cli.Stdin.KeyRead.arrowsPerNotch))
+                   Cli.Stdin.Key.Key.UpArrow,
+                   notches * Cli.Stdin.KeyRead.arrowsPerNotch))
              | WheelDown ->
                applyStep(
                  c,
@@ -189,8 +179,8 @@ let toSubApp(c: Component<'s>, session: Session<'s>): SubApp =
                  wheelAsArrows(
                    c,
                    session.state,
-                   Stdlib.Cli.Stdin.Key.Key.DownArrow,
-                   notches * Stdlib.Cli.Stdin.KeyRead.arrowsPerNotch))
+                   Cli.Stdin.Key.Key.DownArrow,
+                   notches * Cli.Stdin.KeyRead.arrowsPerNotch))
              | Left | Middle | Right | Drag | Release ->
                (SubAppAction.Continue, toSubApp(c, session)))
       tickMs = (fun () -> c.tickMs(session.state))
@@ -205,15 +195,13 @@ let toSubApp(c: Component<'s>, session: Session<'s>): SubApp =
            toSubApp(c, present(c, session, c.save(session.state))))
       onTerminate =
         (fun () ->
-           let _stopped = Stdlib.Cli.Tui.TerminalSession.stop(session.terminal)
+           let _stopped = Cli.Tui.TerminalSession.stop(session.terminal)
            ())
       onResume =
         (fun () ->
            // Whatever ran on top tore the surface down, so the retained view is stale: start over and
            // repaint from scratch rather than diffing against it.
-           let terminal =
-             Stdlib.Cli.Tui.TerminalSession.resumed(fun size -> c.view(session.state, size))
-
+           let terminal = Cli.Tui.TerminalSession.resumed(fun size -> c.view(session.state, size))
            toSubApp(c, Session { state = session.state, terminal = terminal }))
       onStoreChanged =
         (fun change -> toSubApp(c, present(c, session, c.onStoreChanged(session.state, change)))) }
@@ -221,13 +209,13 @@ let toSubApp(c: Component<'s>, session: Session<'s>): SubApp =
 
 /// Launch `c` (starting at `init`) as the CLI's current full-screen page.
 let launch(cliState: AppState, c: Component<'s>, init: 's): AppState =
-  let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
-  match Stdlib.Cli.Tui.TerminalSession.startAtSize(size, c.view(init, size)) with
+  let size = Cli.Tui.TerminalSession.currentSize()
+  match Cli.Tui.TerminalSession.startAtSize(size, c.view(init, size)) with
   | Ok(terminal) ->
     let session = Session { state = init, terminal = terminal }
     { cliState with currentPage = Page.SubApp(toSubApp(c, session)) }
   | Error(message) ->
-    Stdlib.printLine(message)
+    printLine(message)
     cliState
 
 
@@ -236,11 +224,11 @@ let launch(cliState: AppState, c: Component<'s>, init: 's): AppState =
 /// For a component that has no meaningful fallback: dropping to the prompt after failing to start would
 /// leave you somewhere you didn't ask to be.
 let launchOrExit(cliState: AppState, c: Component<'s>, init: 's): AppState =
-  let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
-  match Stdlib.Cli.Tui.TerminalSession.startAtSize(size, c.view(init, size)) with
+  let size = Cli.Tui.TerminalSession.currentSize()
+  match Cli.Tui.TerminalSession.startAtSize(size, c.view(init, size)) with
   | Ok(terminal) ->
     let session = Session { state = init, terminal = terminal }
     { cliState with currentPage = Page.SubApp(toSubApp(c, session)) }
   | Error(message) ->
-    Stdlib.printLine(message)
+    printLine(message)
     { cliState with isExiting = true }

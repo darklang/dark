@@ -8,17 +8,17 @@ module Darklang.Cli.Tests.Authoring
 let darkLiteral(s: String): String =
   let escaped =
     s
-    |> Stdlib.String.replaceAll("\\", "\\\\")
-    |> Stdlib.String.replaceAll("\"", "\\\"")
-    |> Stdlib.String.replaceAll("\n", "\\n")
+    |> String.replaceAll("\\", "\\\\")
+    |> String.replaceAll("\"", "\\\"")
+    |> String.replaceAll("\n", "\\n")
 
   "\"" + escaped + "\""
 
 
 let modulePathLiteral(modules: List<String>): String =
   modules
-  |> Stdlib.List.map(darkLiteral)
-  |> Stdlib.String.join(", ")
+  |> List.map(darkLiteral)
+  |> String.join(", ")
 
 
 /// A the workspace state on main, as code for `dark eval`.
@@ -51,7 +51,7 @@ let editIn(
   find: String,
   replace: String)
   : String =
-  let name = Stdlib.String.join(Stdlib.List.append(modules, item), ".")
+  let name = String.join(List.append(modules, item), ".")
   authorIn(
     i,
     workspaceCode()
@@ -84,7 +84,7 @@ let newIn(
 
 
 /// `dark <args>` in <param i> must succeed.
-let setUp(i: Instance.T, args: List<String>): Stdlib.Test.Result =
+let setUp(i: Instance.T, args: List<String>): Test.Result =
   Instance.expectExit(i, args, 0)
 
 
@@ -104,7 +104,7 @@ test refusalsNameTheProblem = Instance.withInstance(fun i ->
       [ "Tests", "WbRefuse" ],
       "impl WbNoSuchTrait for Int64 =\n  let m(x: Int64): String = \"\"")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(unresolved, "save refused", "an unresolved name refuses")
 
       Instance.says(unresolved, "Nope.wbZzz", "and names the name")
@@ -137,8 +137,8 @@ test refusesAnImplementationOverATraitsName = Instance.withInstance(fun i ->
       [ "Tests", "WbPt" ],
       "impl WbSh for WbPt =\n  let sh(p: WbPt): String = \"p\"")
 
-  Stdlib.Test.all(
-    Stdlib.List.concat(
+  Test.all(
+    List.concat(
       setup,
       [ Instance.says(answer, "save refused", "the save is refused")
 
@@ -162,7 +162,7 @@ test saysUnchangedOrSaved = Instance.withInstance(fun i ->
   let landed =
     newIn(i, "fn", [ "Tests", "WbLand" ], "let landedHere(x: Int64): Int64 = x")
 
-  Stdlib.Test.all(
+  Test.all(
     [ setup
       Instance.says(same, "unchanged", "an edit that changes nothing says so")
 
@@ -186,7 +186,7 @@ test docCommentDocumentsTheItemItSitsOn = Instance.withInstance(fun i ->
       "let docme",
       "/// Adds a number nobody else uses.\nlet docme")
 
-  Stdlib.Test.all(
+  Test.all(
     [ setup
       Instance.says(saved, "saved docme", "the save is of docme")
 
@@ -230,16 +230,15 @@ test implementationEditLeavesExactlyOne = Instance.withInstance(fun i ->
   let impls = Instance.output(i, [ "impls", "Tests.WbImplEdit.WbShout" ])
   let boxRows =
     impls
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.filter(fun l ->
-      Stdlib.String.contains(l, "Tests.WbImplEdit.Box"))
-    |> Stdlib.List.length
+    |> String.split("\n")
+    |> List.filter(fun l -> String.contains(l, "Tests.WbImplEdit.Box"))
+    |> List.length
 
-  Stdlib.Test.all(
-    Stdlib.List.concat(
+  Test.all(
+    List.concat(
       setup,
       [ Instance.says(saved, "footer: saved", "the edit saved")
-        Stdlib.Test.expect(
+        Test.expect(
           boxRows == 1,
           $"one implementation after the edit, not a rival beside it: {impls}")
 
@@ -282,8 +281,8 @@ test traitEditKeepsItsImplementations = Instance.withInstance(fun i ->
       "let shout(v: 'a): String\n  let wave(v: 'a): String")
 
   let box = "Tests.WbTraitEdit.Box { wbTraitEditMark = 1 }"
-  Stdlib.Test.all(
-    Stdlib.List.concat(
+  Test.all(
+    List.concat(
       setup,
       [ Instance.says(saved, "footer: saved", "the edit saved")
 
@@ -322,10 +321,10 @@ test functionEditCarriesItsCallers = Instance.withInstance(fun i ->
           "(x: Int64): Int64 = Tests.WbFnEdit.g(x)" ]) ]
 
   let saved = editIn(i, [ "Tests", "WbFnEdit" ], "g", "x + 1", "x + 5")
-  Stdlib.Test.all(
-    Stdlib.List.concat(
+  Test.all(
+    List.concat(
       setup,
       [ Instance.says(saved, "footer: saved", "the edit saved")
-        Stdlib.Test.equal(
+        Test.equal(
           Instance.output(i, [ "eval", "Tests.WbFnEdit.f(1)" ]),
           "6") ])))

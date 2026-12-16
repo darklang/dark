@@ -36,15 +36,15 @@ let markText(mark: Mark): String =
 
 let colored(mark: Mark): String =
   match mark with
-  | New -> Stdlib.Cli.UI.Colors.greenText("+")
-  | Changed -> Stdlib.Cli.UI.Colors.yellowText("~")
-  | Followed -> Stdlib.Cli.UI.Colors.dimText(">")
-  | Removed -> Stdlib.Cli.UI.Colors.redText("-")
+  | New -> Cli.UI.Colors.greenText("+")
+  | Changed -> Cli.UI.Colors.yellowText("~")
+  | Followed -> Cli.UI.Colors.dimText(">")
+  | Removed -> Cli.UI.Colors.redText("-")
 
 
 /// `val`, never `value`; `fn`, never `function`.
 let kindWord(kind: String): String =
-  match Stdlib.String.toLowercase(kind) with
+  match String.toLowercase(kind) with
   | "value" -> "val"
   | "function" -> "fn"
   | k -> k
@@ -60,23 +60,23 @@ let fromItem(item: ScmJson.ChangedItem): Line =
       Mark.Changed
 
   let signature = if item.change == "signature-changed" then [ "signature changed" ] else []
-  let effects = item.newEffects |> Stdlib.List.map(fun e -> "+effect " + e)
+  let effects = item.newEffects |> List.map(fun e -> "+effect " + e)
   Line
     { mark = mark
       kind = kindWord(item.kind)
       name = item.name
-      notes = Stdlib.List.concat(signature, effects) }
+      notes = List.concat(signature, effects) }
 
 
 let locationOf(fqn: String): (String * String * String) =
-  let parts = Stdlib.String.split(fqn, ".")
-  let owner = Stdlib.List.head(parts) |> Stdlib.Option.withDefault("")
-  let name = Stdlib.List.last(parts) |> Stdlib.Option.withDefault("")
+  let parts = String.split(fqn, ".")
+  let owner = List.head(parts) |> Option.withDefault("")
+  let name = List.last(parts) |> Option.withDefault("")
   let modules =
     parts
-    |> Stdlib.List.drop(1)
-    |> Stdlib.List.dropLast
-    |> (fun ms -> Stdlib.String.join(ms, "."))
+    |> List.drop(1)
+    |> List.dropLast
+    |> (fun ms -> String.join(ms, "."))
 
   (owner, modules, name)
 
@@ -85,40 +85,40 @@ let locationOf(fqn: String): (String * String * String) =
 /// version reappears under a new name is a rename, one `~` line saying what it was.
 let ofDraft(branchId: Uuid, items: List<ScmJson.ChangedItem>, removed: List<String>): List<Line> =
   let gone =
-    SCM.PackageOps.committedBindingsOn(branchId, removed |> Stdlib.List.map(locationOf))
-    |> Stdlib.List.map(fun b -> (SCM.Conflicts.fqn(b.owner, b.modules, b.name), b))
+    SCM.PackageOps.committedBindingsOn(branchId, removed |> List.map(locationOf))
+    |> List.map(fun b -> (SCM.Conflicts.fqn(b.owner, b.modules, b.name), b))
 
   let renamedFrom(item: ScmJson.ChangedItem): Option<String> =
     if item.change == "new" then
       gone
-      |> Stdlib.List.findFirst(fun((_, b)) -> b.hash == item.hash)
-      |> Stdlib.Option.map(fun((name, _)) -> name)
+      |> List.findFirst(fun((_, b)) -> b.hash == item.hash)
+      |> Option.map(fun((name, _)) -> name)
     else
       None
 
   let changed =
     items
-    |> Stdlib.List.map(fun item ->
+    |> List.map(fun item ->
       let line = fromItem(item)
       match renamedFrom(item) with
       | Some(old) ->
-        { line with mark = Mark.Changed, notes = Stdlib.List.prepend(line.notes, "was " + old) }
+        { line with mark = Mark.Changed, notes = List.prepend(line.notes, "was " + old) }
       | None -> line)
 
-  let renamed = items |> Stdlib.List.filterMap(renamedFrom)
+  let renamed = items |> List.filterMap(renamedFrom)
   let removedLines =
     removed
-    |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(Stdlib.List.contains(renamed, name)))
-    |> Stdlib.List.map(fun name ->
+    |> List.filter(fun name -> Bool.not(List.contains(renamed, name)))
+    |> List.map(fun name ->
       let kind =
         gone
-        |> Stdlib.List.findFirst(fun((n, _)) -> n == name)
-        |> Stdlib.Option.map(fun((_, b)) -> kindWord(b.itemType))
-        |> Stdlib.Option.withDefault("")
+        |> List.findFirst(fun((n, _)) -> n == name)
+        |> Option.map(fun((_, b)) -> kindWord(b.itemType))
+        |> Option.withDefault("")
 
       Line { mark = Mark.Removed, kind = kind, name = name, notes = [] })
 
-  sorted(Stdlib.List.concat(changed, removedLines))
+  sorted(List.concat(changed, removedLines))
 
 
 /// By module, then by name in it: a module's own items before its submodules'.
@@ -128,28 +128,28 @@ let sorted(lines: List<Line>): List<Line> =
 
 /// <fn sorted>, for rows that carry a line and something with it.
 let sortedBy(rows: List<'a>, lineOf: 'a -> Line): List<'a> =
-  Stdlib.List.sortBy(rows, fun r ->
+  List.sortBy(rows, fun r ->
     let (owner, modules, name) = locationOf((lineOf(r)).name)
     (owner + "." + modules, name))
 
 
 let pad(s: String, width: Int64): String =
-  Stdlib.String.padEnd(s, ' ', width)
+  String.padEnd(s, ' ', width)
 
 
 /// <param lines> as text: aligned and coloured for a person, tab-separated for a program.
 let render(mode: Output.Mode, lines: List<Line>): List<String> =
   let widest(f: Line -> String): Int64 =
     lines
-    |> Stdlib.List.map(fun l -> Stdlib.String.length(f(l)))
-    |> Stdlib.List.max
-    |> Stdlib.Option.withDefault(0)
+    |> List.map(fun l -> String.length(f(l)))
+    |> List.max
+    |> Option.withDefault(0)
 
   let kindWidth = widest(fun l -> l.kind)
   let nameWidth = widest(fun l -> l.name)
   lines
-  |> Stdlib.List.map(fun l ->
-    let notes = Stdlib.String.join(l.notes, ", ")
+  |> List.map(fun l ->
+    let notes = String.join(l.notes, ", ")
     match mode with
     | Pretty ->
       let line = $"{colored(l.mark)} {pad(l.kind, kindWidth)} "
@@ -159,44 +159,43 @@ let render(mode: Output.Mode, lines: List<Line>): List<String> =
         line + pad(l.name, nameWidth) + $"  ({notes})"
     | _ ->
       [ markText(l.mark), l.kind, l.name, notes ]
-      |> Stdlib.List.filter(fun f -> f != "")
-      |> (fun fields -> Stdlib.String.join(fields, "\t")))
+      |> List.filter(fun f -> f != "")
+      |> (fun fields -> String.join(fields, "\t")))
 
 
 /// <param lines> then <param verdict> as a UI tree: a page or a printout draws the same lines the
 /// terminal prints, with the marks styled by what they mean.
-let node(lines: List<Line>, verdict: String): Stdlib.Cli.UI.Node.Node<'msg> =
-  let style(mark: Mark): Stdlib.Cli.UI.Node.Style =
+let node(lines: List<Line>, verdict: String): Cli.UI.Node.Node<'msg> =
+  let style(mark: Mark): Cli.UI.Node.Style =
     match mark with
-    | New -> Stdlib.Cli.UI.Node.Style.Added
-    | Changed -> Stdlib.Cli.UI.Node.Style.Changed
-    | Followed -> Stdlib.Cli.UI.Node.Style.Followed
-    | Removed -> Stdlib.Cli.UI.Node.Style.Removed
+    | New -> Cli.UI.Node.Style.Added
+    | Changed -> Cli.UI.Node.Style.Changed
+    | Followed -> Cli.UI.Node.Style.Followed
+    | Removed -> Cli.UI.Node.Style.Removed
 
   let widest(f: Line -> String): Int64 =
     lines
-    |> Stdlib.List.map(fun l -> Stdlib.String.length(f(l)))
-    |> Stdlib.List.max
-    |> Stdlib.Option.withDefault(0)
+    |> List.map(fun l -> String.length(f(l)))
+    |> List.max
+    |> Option.withDefault(0)
 
   let kindWidth = widest(fun l -> l.kind)
   let nameWidth = widest(fun l -> l.name)
-  let row(l: Line): Stdlib.Cli.UI.Node.Node<'msg> =
+  let row(l: Line): Cli.UI.Node.Node<'msg> =
     let start =
-      [ Stdlib.Cli.UI.Node.styled(style(l.mark), Stdlib.Cli.UI.Node.text(markText(l.mark)))
-        Stdlib.Cli.UI.Node.text(pad(l.kind, kindWidth)) ]
+      [ Cli.UI.Node.styled(style(l.mark), Cli.UI.Node.text(markText(l.mark)))
+        Cli.UI.Node.text(pad(l.kind, kindWidth)) ]
 
     match l.notes with
-    | [] -> Stdlib.Cli.UI.Node.row(Stdlib.List.append(start, Stdlib.Cli.UI.Node.text(l.name)))
+    | [] -> Cli.UI.Node.row(List.append(start, Cli.UI.Node.text(l.name)))
     | notes ->
-      Stdlib.Cli.UI.Node.row(
-        Stdlib.List.concat(
+      Cli.UI.Node.row(
+        List.concat(
           start,
-          [ Stdlib.Cli.UI.Node.text(pad(l.name, nameWidth + 1))
-            Stdlib.Cli.UI.Node.dim("(" + Stdlib.String.join(notes, ", ") + ")") ]))
+          [ Cli.UI.Node.text(pad(l.name, nameWidth + 1))
+            Cli.UI.Node.dim("(" + String.join(notes, ", ") + ")") ]))
 
-  Stdlib.Cli.UI.Node.column(
-    Stdlib.List.append(Stdlib.List.map(lines, row), Stdlib.Cli.UI.Node.bold(verdict)))
+  Cli.UI.Node.column(List.append(List.map(lines, row), Cli.UI.Node.bold(verdict)))
 
 
 /// `1 new, 2 changed, 2 followed`: the counts that aren't zero, in mark order.
@@ -205,13 +204,13 @@ let counts(lines: List<Line>): List<String> =
     (Mark.Changed, "changed")
     (Mark.Followed, "followed")
     (Mark.Removed, "removed") ]
-  |> Stdlib.List.filterMap(fun((mark, word)) ->
+  |> List.filterMap(fun((mark, word)) ->
     let n =
       lines
-      |> Stdlib.List.filter(fun l -> l.mark == mark)
-      |> Stdlib.List.length
+      |> List.filter(fun l -> l.mark == mark)
+      |> List.length
 
-    if n == 0 then None else Some($"{Stdlib.display(n)} {word}"))
+    if n == 0 then None else Some($"{display(n)} {word}"))
 
 
 /// The last line of a change list: <param subject>, then what's in it.
@@ -219,8 +218,8 @@ let verdict(mode: Output.Mode, subject: String, parts: List<String>): String =
   let text =
     match parts with
     | [] -> subject
-    | parts -> subject + ": " + Stdlib.String.join(parts, ", ")
+    | parts -> subject + ": " + String.join(parts, ", ")
 
   match mode with
-  | Pretty -> Stdlib.Cli.UI.Colors.boldText(text)
+  | Pretty -> Cli.UI.Colors.boldText(text)
   | _ -> text

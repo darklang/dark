@@ -42,7 +42,7 @@ You can also use `+` to concatenate strings.
 
 ```dark
 -7 / 2             // => -3
-Stdlib.Int64.mod(-1, 7)  // => 6
+Int64.mod(-1, 7)         // => 6
 1.0 / 0.0          // => Infinity
 -1.0 / 0.0         // => -Infinity
 0.0 / 0.0          // => NaN
@@ -52,7 +52,7 @@ Stdlib.Int64.mod(-1, 7)  // => 6
 For a Decimal power, use @Stdlib.Decimal.power, which takes an Int64 exponent.
 
 ```dark
-Stdlib.Decimal.power(1.1dec, 2)    // => 1.21dec
+Decimal.power(1.1dec, 2)           // => 1.21dec
 ```
 
 ### Overflow
@@ -138,8 +138,8 @@ or as the left operand of an operator in parentheses.
 You can chain pipes to pass the result of each call to the next.
 
 ```dark
-"hello" |> Stdlib.String.length                // => 5
-[1, 2] |> Stdlib.List.map(fun x -> x * 2)      // => [2, 4]
+"hello" |> String.length                       // => 5
+[1, 2] |> List.map(fun x -> x * 2)             // => [2, 4]
 3 |> (fun x -> x + 1) |> (fun x -> x * 2)      // => 8
 10 |> (-) 3 |> (*) 2                           // => 14
 ```
@@ -161,7 +161,7 @@ unwraps a `Result`, it must return a `Result` with the same error type.
 The unwrapped value and the returned value can have different types.
 
 ```dark
-let addOne = fun s -> Ok(Stdlib.Int64.parse(s)? + 1)
+let addOne = fun s -> Ok(Int64.parse(s)? + 1)
 (addOne("41"), addOne("x"))
 // => (Ok(42), Error(BadFormat))
 ```

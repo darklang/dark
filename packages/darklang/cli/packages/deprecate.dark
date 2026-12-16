@@ -25,8 +25,8 @@ val argSpec =
 let parseArgs(args: List<String>): ParsedArgs =
   let p = FlagParser.parse(argSpec, args)
   ParsedArgs
-    { itemType = Stdlib.List.getAt(p.positionals, 0)
-      target = Stdlib.List.getAt(p.positionals, 1)
+    { itemType = List.getAt(p.positionals, 0)
+      target = List.getAt(p.positionals, 1)
       blockExecution = FlagParser.hasFlag(p, "--block-execution")
       replacement = FlagParser.getOption(p, "--replacement")
       reason = FlagParser.getOptionOr(p, "--reason", "")
@@ -46,9 +46,7 @@ let candidateLocations(
   | Ok(location) ->
     if location.owner == "Stdlib" then
       [ location
-        { location with
-            owner = "Darklang"
-            modules = Stdlib.List.prepend(location.modules, "Stdlib") } ]
+        { location with owner = "Darklang", modules = List.prepend(location.modules, "Stdlib") } ]
     else
       [ location ]
   | Error(_) -> []
@@ -94,10 +92,9 @@ let resolveLocated(
   target: String)
   : Option<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
   candidateLocations(currentLocation, target)
-  |> Stdlib.List.filterMap(fun location ->
-    findAt(branchId, itemKind, location)
-    |> Stdlib.Option.map(fun reference -> (location, reference)))
-  |> Stdlib.List.head
+  |> List.filterMap(fun location ->
+    findAt(branchId, itemKind, location) |> Option.map(fun reference -> (location, reference)))
+  |> List.head
 
 
 /// Build a Reference by resolving a location string (FQN).
@@ -112,7 +109,7 @@ let resolveTarget(
   target: String)
   : Option<LanguageTools.ProgramTypes.Reference> =
   resolveLocated(branchId, currentLocation, itemKind, target)
-  |> Stdlib.Option.map(fun((_, reference)) -> reference)
+  |> Option.map(fun((_, reference)) -> reference)
 
 
 /// What `deprecate` is being pointed at: the kind, its word (for the messages), the name as typed,
@@ -134,7 +131,7 @@ let resolveAt(
   target: String)
   : Option<Target> =
   resolveLocated(branchId, currentLoc, itemKind, target)
-  |> Stdlib.Option.map(fun((location, targetRef)) ->
+  |> Option.map(fun((location, targetRef)) ->
     Target
       { itemKind = itemKind
         itemTypeStr = itemTypeStr
@@ -178,7 +175,7 @@ let resolveKindAndTarget(
   | None, None ->
     let found =
       allItemKinds
-      |> Stdlib.List.filterMap(fun pair ->
+      |> List.filterMap(fun pair ->
         let (k, word) = pair
         resolveAt(branchId, currentLoc, k, word, first))
 
@@ -188,12 +185,12 @@ let resolveKindAndTarget(
     | several ->
       let kinds =
         several
-        |> Stdlib.List.map(fun t -> t.itemTypeStr)
-        |> Stdlib.String.join(", ")
+        |> List.map(fun t -> t.itemTypeStr)
+        |> String.join(", ")
 
       Error(
         $"{first} names more than one kind of item ({kinds}). "
-        + $"Say which: `dark deprecate <{kinds |> Stdlib.String.replaceAll(", ", "|")}> {first}`")
+        + $"Say which: `dark deprecate <{kinds |> String.replaceAll(", ", "|")}> {first}`")
 
 
 /// Select the stored deprecation kind from the requested effect.
@@ -224,13 +221,13 @@ let twinsOf(
     LanguageTools.ProgramTypes.ItemKind.toString(LanguageTools.ProgramTypes.Reference.kind(target))
 
   SCM.Bindings.query(SCM.Bindings.BindingFilter.ByHash(branchId, hash, kind))
-  |> Stdlib.List.map(fun b ->
+  |> List.map(fun b ->
     LanguageTools.ProgramTypes.ItemLocation
       { owner = b.owner
-        modules = if b.modules == "" then [] else Stdlib.String.split(b.modules, ".")
+        modules = if b.modules == "" then [] else String.split(b.modules, ".")
         name = b.name })
-  |> Stdlib.List.unique
-  |> Stdlib.List.filter(fun l -> l != location)
+  |> List.unique
+  |> List.filter(fun l -> l != location)
 
 
 /// The one line that says other names share this code: `what` is what happens to them.
@@ -248,7 +245,7 @@ let sayShared(
   match twins with
   | [] -> ()
   | _ ->
-    let n = Stdlib.List.length(twins)
+    let n = List.length(twins)
     let share = if n == 1 then "shares" else "share"
     let are = if n == 1 then "is" else "are"
     let names =
@@ -256,8 +253,8 @@ let sayShared(
       | ListNames ->
         ": "
         + (twins
-           |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
-           |> Stdlib.String.join(", "))
+           |> List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
+           |> String.join(", "))
       | CountOnly -> ""
 
     printNote($"  {Text.plural(n, "other name")} {share} this code and {are} {what}{names}")
@@ -297,7 +294,7 @@ type DeprecateJson =
 
 /// Print the JSON result shared by item and module deprecations.
 let printReport(state: AppState, report: DeprecateJson): AppState =
-  exitWith(state, printJson(Stdlib.Json.checkedSerialize<DeprecateJson>(report)))
+  exitWith(state, printJson(Json.checkedSerialize<DeprecateJson>(report)))
 
 
 /// A confirmed deletion leaves the item available by name.
@@ -319,12 +316,12 @@ let moduleNamed(
   let branchId = state.currentBranchId
   let path =
     Traversal.traverse(branchId, state.packageData.currentLocation, target)
-    |> Stdlib.Result.map(Traversal.getCurrentModulePath)
-    |> Stdlib.Result.withDefault([])
+    |> Result.map(Traversal.getCurrentModulePath)
+    |> Result.withDefault([])
 
   match LanguageTools.ProgramTypes.ModulePath.ofNamePath(path) with
   | Some(m)
-    when Stdlib.List.contains(
+    when List.contains(
            LanguageTools.PackageManager.resolve(branchId, path),
            LanguageTools.ProgramTypes.PackageLocation.Module(m)) ->
     Ok(m)
@@ -349,12 +346,12 @@ let deprecateModule(state: AppState, parsed: ParsedArgs, target: String): AppSta
         None)
 
     if parsed.dryRun then
-      Stdlib.printLine($"Would deprecate module {path}")
+      printLine($"Would deprecate module {path}")
       state
     else
       match SCM.PackageOps.add(state.currentBranchId, [ op ]) with
       | Ok(_) ->
-        Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Deprecated module {path}"))
+        printLine(Cli.UI.Colors.success($"Deprecated module {path}"))
         state
       | Error(e) ->
         printError($"Deprecate failed: {e}")
@@ -378,7 +375,7 @@ let undeprecateModule(state: AppState, target: String): AppState =
       let op = LanguageTools.ProgramTypes.PackageOp.Undeprecate(at, None, None)
       match SCM.PackageOps.add(branchId, [ op ]) with
       | Ok(_) ->
-        Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Undeprecated module {path}"))
+        printLine(Cli.UI.Colors.success($"Undeprecated module {path}"))
         state
       | Error(e) ->
         printError($"Undeprecate failed: {e}")
@@ -389,14 +386,14 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
   let parsed = parseArgs(args)
   let branchId = state.currentBranchId
   match parsed.itemType with
-  | _ when Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) ->
+  | _ when Bool.not(List.isEmpty(parsed.parseErrors)) ->
     printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
-    Stdlib.printErrorLine(help(state))
+    printErrorLine(help(state))
     failed(state)
   | None ->
-    Stdlib.printLine(help(state))
+    printLine(help(state))
     failed(state)
-  | Some(_) when parsed.blockExecution && Stdlib.Option.isSome(parsed.replacement) ->
+  | Some(_) when parsed.blockExecution && Option.isSome(parsed.replacement) ->
     printError("Use either --replacement or --block-execution.")
     failed(state)
   | Some("module") when verb == "deprecate" ->
@@ -428,10 +425,10 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
             // from an unknown name.
             let otherKind =
               allItemKinds
-              |> Stdlib.List.filter(fun pair ->
+              |> List.filter(fun pair ->
                 let (k, _) = pair
                 k != itemKind && resolveTarget(branchId, currentLoc, k, r) != None)
-              |> Stdlib.List.head
+              |> List.head
 
             match otherKind with
             | Some(found) ->
@@ -471,7 +468,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
             | WithReplacement(_) -> "replacement"
             | Harmful -> "harmful"
 
-          let marked = if harmful then Stdlib.List.prepend(twins, location) else [ location ]
+          let marked = if harmful then List.prepend(twins, location) else [ location ]
           let report = fun dryRun ->
             printReport(
               state,
@@ -481,21 +478,18 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                   kind = kindStr
                   replacement =
                     parsed.replacement
-                    |> Stdlib.Option.map(fullPathOf)
-                    |> Stdlib.Option.withDefault("")
+                    |> Option.map(fullPathOf)
+                    |> Option.withDefault("")
                   message = parsed.reason
-                  names =
-                    marked |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
+                  names = marked |> List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
                   dryRun = dryRun })
 
           // Under --dry-run the preview is the answer, so it goes to stdout. Otherwise it is what the
           // prompt asks about, and goes to stderr with the prompt, so a refusal leaves stdout empty.
-          let preview = fun line ->
-            if parsed.dryRun then Stdlib.printLine(line) else Stdlib.printErrorLine(line)
-
+          let preview = fun line -> if parsed.dryRun then printLine(line) else printErrorLine(line)
           let showPreview =
-            Stdlib.Bool.not(parsed.json)
-            && (verb != "delete" || parsed.dryRun || Stdlib.Bool.not(parsed.autoConfirm))
+            Bool.not(parsed.json)
+            && (verb != "delete" || parsed.dryRun || Bool.not(parsed.autoConfirm))
 
           if showPreview then
             let action = if parsed.dryRun then "Would deprecate" else "Will deprecate"
@@ -512,7 +506,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
           else
             sayShared(twins, "unaffected", SharedNameDetail.CountOnly)
 
-          if parsed.dryRun || parsed.json && Stdlib.Bool.not(parsed.autoConfirm) then
+          if parsed.dryRun || parsed.json && Bool.not(parsed.autoConfirm) then
             if parsed.json then
               report(true)
             else
@@ -522,12 +516,12 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
             let proceed =
               Prompt.confirmExplicit(
                 Confirm.assumeIf(parsed.autoConfirm),
-                Stdlib.Cli.UI.Colors.warning("Proceed? (y/n): "))
+                Cli.UI.Colors.warning("Proceed? (y/n): "))
 
             if proceed then
               let ops =
                 marked
-                |> Stdlib.List.map(fun l ->
+                |> List.map(fun l ->
                   LanguageTools.ProgramTypes.PackageOp.Deprecate(
                     LanguageTools.ProgramTypes.PackageLocation.ofItem(itemKind, l),
                     Some(LanguageTools.ProgramTypes.Reference.hash(targetRef)),
@@ -559,7 +553,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                       else
                         $"Deleted {itemTypeStr} {fullPath}"
 
-                    Stdlib.printLine(Stdlib.Cli.UI.Colors.success(message))
+                    printLine(Cli.UI.Colors.success(message))
                     state
                 | None ->
                   printError(
@@ -570,7 +564,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                 printError($"Deprecation failed: {e}")
                 failed(state)
             else
-              if Stdlib.Cli.UI.Prompt.canAsk() then
+              if Cli.UI.Prompt.canAsk() then
                 Stderr.line("Deprecation cancelled.")
               else
                 let what = if verb == "delete" then "Delete" else "Deprecation"
@@ -592,17 +586,15 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
   // Any dash-led argument, not just `--` ones. `delete <name> -y` is how you get here in the first
   // place, so `restore <name> -y` is what people type to undo it. Nothing to confirm either way:
   // putting something back is not destructive.
-  let positional =
-    args |> Stdlib.List.filter(fun a -> Stdlib.String.startsWith(a, "-") |> Stdlib.Bool.not)
-
+  let positional = args |> List.filter(fun a -> String.startsWith(a, "-") |> Bool.not)
   match positional with
   // Asking for help is not an error, so `help` is plain and only a bare call (which IS a missing
   // argument) shows the usage in red.
   | ["help"] ->
-    Stdlib.printLine("Usage: dark undeprecate <name>   (also `dark restore <name>`)")
+    printLine("Usage: dark undeprecate <name>   (also `dark restore <name>`)")
 
-    Stdlib.printLine(
-      Stdlib.Cli.UI.Colors.hint(
+    printLine(
+      Cli.UI.Colors.hint(
         "  puts a deprecated fn, type, value, trait, impl or test back on the shelf. `dark ls --include-deprecated` finds them."))
 
     state
@@ -621,7 +613,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
     // holding two kinds, so more than one can resolve, and then the name alone is not an answer.
     let resolved =
       allItemKinds
-      |> Stdlib.List.filterMap(fun pair ->
+      |> List.filterMap(fun pair ->
         let (k, word) = pair
         resolveAt(branchId, currentLoc, k, word, target))
 
@@ -653,11 +645,11 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
       // Harmful is about the code: undoing it at one name clears it at every name holding the code.
       let harmfulTwins =
         twinsOf(branchId, location, targetRef)
-        |> Stdlib.List.filter(fun l -> harmfulAt(branchId, l, targetRef))
+        |> List.filter(fun l -> harmfulAt(branchId, l, targetRef))
 
       let cleared =
         match standing() with
-        | Some(_) -> Stdlib.List.prepend(harmfulTwins, location)
+        | Some(_) -> List.prepend(harmfulTwins, location)
         | None -> harmfulTwins
 
       match cleared with
@@ -667,7 +659,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
       | _ ->
         let ops =
           cleared
-          |> Stdlib.List.map(fun l ->
+          |> List.map(fun l ->
             LanguageTools.ProgramTypes.PackageOp.Undeprecate(
               LanguageTools.ProgramTypes.PackageLocation.ofItem(itemKind, l),
               Some(LanguageTools.ProgramTypes.Reference.hash(targetRef)),
@@ -678,7 +670,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
         | Ok(_) ->
           match standing() with
           | None ->
-            Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Undeprecated {target}"))
+            printLine(Cli.UI.Colors.success($"Undeprecated {target}"))
             state
           | Some(_) ->
             printError(
@@ -709,7 +701,7 @@ let undeprecateHelp(_state: AppState): String =
     ""
     "Related:"
     "  deprecate -- mark an item as deprecated" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let help(_state: AppState): String =
@@ -744,12 +736,12 @@ let help(_state: AppState): String =
     "Related:"
     "  delete -- deprecate items with a live-dependents check"
     "  undeprecate <name> -- put a deprecated item back on the shelf" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let completeItemTypes(args: List<String>): List<Completion.CompletionItem> =
   match args with
-  | [] -> allItemKinds |> Stdlib.List.map(fun((_, name)) -> Completion.simple(name))
+  | [] -> allItemKinds |> List.map(fun((_, name)) -> Completion.simple(name))
   | _ -> []
 
 
@@ -758,19 +750,17 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
   let hasTarget =
     match parsed.itemType with
     | Some(first) ->
-      LanguageTools.ProgramTypes.ItemKind.fromString(first) == None
-      || Stdlib.Option.isSome(parsed.target)
+      LanguageTools.ProgramTypes.ItemKind.fromString(first) == None || Option.isSome(parsed.target)
     | None -> false
 
   if hasTarget && parsed.parseErrors == [] then
-    let chooseEffect = Stdlib.Bool.not(parsed.blockExecution) && parsed.replacement == None
+    let chooseEffect = Bool.not(parsed.blockExecution) && parsed.replacement == None
     [ (chooseEffect, "--replacement")
       (chooseEffect, "--block-execution")
       (parsed.reason == "", "--reason")
-      (Stdlib.Bool.not(parsed.autoConfirm), "--yes")
-      (Stdlib.Bool.not(parsed.dryRun), "--dry-run")
-      (Stdlib.Bool.not(parsed.json), "--json") ]
-    |> Stdlib.List.filterMap(fun((show, flag)) ->
-      if show then Some(Completion.simple(flag)) else None)
+      (Bool.not(parsed.autoConfirm), "--yes")
+      (Bool.not(parsed.dryRun), "--dry-run")
+      (Bool.not(parsed.json), "--json") ]
+    |> List.filterMap(fun((show, flag)) -> if show then Some(Completion.simple(flag)) else None)
   else
     completeItemTypes(args)

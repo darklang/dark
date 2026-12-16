@@ -5,13 +5,13 @@ let collectDecls(
   decls: List<LanguageTools.WrittenTypes.ModuleDeclaration.Declaration>)
   : List<(List<String> * LanguageTools.WrittenTypes.ModuleDeclaration.Declaration)> =
   decls
-  |> Stdlib.List.map(fun decl ->
+  |> List.map(fun decl ->
     match decl with
     | SubModule(modul) ->
-      let nestedModules = Stdlib.List.append(modules, Stdlib.Tuple2.second(modul.name))
+      let nestedModules = List.append(modules, Tuple2.second(modul.name))
       collectDecls(nestedModules, modul.declarations)
     | _ -> [ (modules, decl) ])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 let declarationName(
@@ -27,7 +27,7 @@ let declarationName(
     Some(
       $"{LanguageTools.WrittenTypesToProgramTypes.ImplDeclaration.typeReferenceHeadName(i.forType)}.{i.trait_.typ.name}")
   | Test(test) -> Some(test.name.name)
-  | SubModule(modul) -> Some(Stdlib.Tuple2.second(modul.name))
+  | SubModule(modul) -> Some(Tuple2.second(modul.name))
   | Expr(_) -> None
 
 
@@ -39,17 +39,17 @@ let duplicateDeclarationNames(
   : List<String> =
   let (_, duplicates) =
     declarations
-    |> Stdlib.List.fold(([], []), fun((seen, duplicates), (modules, decl)) ->
+    |> List.fold(([], []), fun((seen, duplicates), (modules, decl)) ->
       match declarationName(decl) with
       | None -> (seen, duplicates)
       | Some(name) ->
-        let path = Stdlib.List.append(modules, name) |> Stdlib.String.join(".")
-        if Stdlib.List.contains(seen, path) then
-          (seen, Stdlib.List.prepend(duplicates, path))
+        let path = List.append(modules, name) |> String.join(".")
+        if List.contains(seen, path) then
+          (seen, List.prepend(duplicates, path))
         else
-          (Stdlib.List.prepend(seen, path), duplicates))
+          (List.prepend(seen, path), duplicates))
 
-  Stdlib.List.unique(duplicates)
+  List.unique(duplicates)
 
 
 /// Save doc edits on existing versions and count the items with changed doc comments.
@@ -75,21 +75,21 @@ let landDocEdits(
     | AddTraitImpl(i) -> i.hash == h
     | _ -> false
 
-  Stdlib.List.zipShortest(ops, Stdlib.List.drop(ops, 1))
-  |> Stdlib.List.filterMap(fun pair ->
+  List.zipShortest(ops, List.drop(ops, 1))
+  |> List.filterMap(fun pair ->
     let (add, op) = pair
     match op with
     | SetName(location, reference, _) ->
-      if Stdlib.Bool.not(isAddFor(add, LanguageTools.ProgramTypes.Reference.hash(reference))) then
+      if Bool.not(isAddFor(add, LanguageTools.ProgramTypes.Reference.hash(reference))) then
         None
       else
         match Rename.referenceAt(branchId, location) with
         | Some(bound) ->
           let before =
             updates
-            |> Stdlib.List.findFirst(fun u -> u.location == location)
-            |> Stdlib.Option.map(fun u -> u.previous)
-            |> Stdlib.Option.withDefault([])
+            |> List.findFirst(fun u -> u.location == location)
+            |> Option.map(fun u -> u.previous)
+            |> Option.withDefault([])
 
           let docParts =
             updateDocsThatChanged(
@@ -99,19 +99,19 @@ let landDocEdits(
               LanguageTools.ProgramTypes.Reference.hash(bound),
               before,
               [ add ])
-            |> Stdlib.List.filter(fun part ->
+            |> List.filter(fun part ->
               match part with
               | ParameterName(_) -> false
               | _ -> true)
 
           // a new name's words differing from a shared version's aren't an edit
-          if Stdlib.List.isEmpty(docParts) || Stdlib.List.isEmpty(before) then
+          if List.isEmpty(docParts) || List.isEmpty(before) then
             None
           else
             Some(location.name)
         | None -> None
     | _ -> None)
-  |> Stdlib.List.length
+  |> List.length
 
 
 /// Save rules for module input.
@@ -136,12 +136,12 @@ let leftOver(branchId: Uuid, home: List<String>, defined: List<String>): List<(S
 
   let sets = Query.loadDeprecationSets(branchId)
   [ ("type", types), ("value", values), ("fn", fns), ("trait", traits), ("test", tests) ]
-  |> Stdlib.List.map(fun((kind, items)) ->
+  |> List.map(fun((kind, items)) ->
     Query.filterHiddenPairs(home, items, sets, Query.Deprecated.Hide, Query.Internal.Show)
-    |> Stdlib.List.map(fun((name, _)) -> (kind, name)))
-  |> Stdlib.List.flatten
-  |> Stdlib.List.filter(fun((_, name)) -> Stdlib.Bool.not(Stdlib.List.contains(defined, name)))
-  |> Stdlib.List.unique
+    |> List.map(fun((name, _)) -> (kind, name)))
+  |> List.flatten
+  |> List.filter(fun((_, name)) -> Bool.not(List.contains(defined, name)))
+  |> List.unique
 
 
 /// The declarations in <param source> that a partial save dropped, by name: what a full parse
@@ -151,15 +151,15 @@ let unparsedNames(
   kept: List<(List<String> * LanguageTools.WrittenTypes.ModuleDeclaration.Declaration)>)
   : List<String> =
   let path = fun((modules, decl)) ->
-    declarationName(decl) |> Stdlib.Option.map(fun name -> Stdlib.List.append(modules, name))
+    declarationName(decl) |> Option.map(fun name -> List.append(modules, name))
 
-  let keptPaths = Stdlib.List.filterMap(kept, path)
+  let keptPaths = List.filterMap(kept, path)
   match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, source) with
   | Some(SourceFile(sourceFile)), _ ->
     sourceFile.declarations
-    |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
+    |> List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
     |> (fun decls -> collectDecls([], decls))
-    |> Stdlib.List.filterMap(fun((modules, decl)) ->
+    |> List.filterMap(fun((modules, decl)) ->
       let usable =
         match decl with
         | Type(_) -> true
@@ -168,8 +168,7 @@ let unparsedNames(
         | _ -> false
 
       match path((modules, decl)) with
-      | Some(p) when usable && Stdlib.Bool.not(Stdlib.List.contains(keptPaths, p)) ->
-        Stdlib.List.last(p)
+      | Some(p) when usable && Bool.not(List.contains(keptPaths, p)) -> List.last(p)
       | _ -> None)
   | _ -> []
 
@@ -178,7 +177,7 @@ let unparsedNames(
 let scriptExpressions(source: String): List<LanguageTools.Parser.Range> =
   match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Script, source) with
   | Some(SourceFile(file)), [] ->
-    file.exprsToEval |> Stdlib.List.map(LanguageTools.WrittenTypes.Expr.range)
+    file.exprsToEval |> List.map(LanguageTools.WrittenTypes.Expr.range)
   | _ -> []
 
 
@@ -195,19 +194,19 @@ let printLeftOut(source: String, leftOut: List<LanguageTools.Parser.Range>, mode
   | [] -> ()
   | [range] ->
     let text =
-      Stdlib.String.split(source, "\n")
-      |> Stdlib.List.getAt(range.start.row)
-      |> Stdlib.Option.withDefault("")
-      |> Stdlib.String.dropFirst(range.start.column)
-      |> Stdlib.String.trim
+      String.split(source, "\n")
+      |> List.getAt(range.start.row)
+      |> Option.withDefault("")
+      |> String.dropFirst(range.start.column)
+      |> String.trim
 
-    let line = Stdlib.display(range.start.row + 1)
+    let line = display(range.start.row + 1)
     printHint($"`{Text.oneLineAt(40, text)}` on line {line} was not saved{run}")
   | _ ->
     let lines =
       leftOut
-      |> Stdlib.List.map(fun range -> Stdlib.display(range.start.row + 1))
-      |> Stdlib.String.join(", ")
+      |> List.map(fun range -> display(range.start.row + 1))
+      |> String.join(", ")
 
     printHint($"the expressions on lines {lines} were not saved{run}")
 
@@ -225,15 +224,15 @@ let withoutOwnHeader(
     match path, inside with
     | [], _ -> Some(inside)
     | _, [SubModule(modul)] ->
-      let named = Stdlib.String.split(Stdlib.Tuple2.second(modul.name), ".")
-      if Stdlib.List.take(path, Stdlib.List.length(named)) == named then
-        unwrap(Stdlib.List.drop(path, Stdlib.List.length(named)), modul.declarations)
+      let named = String.split(Tuple2.second(modul.name), ".")
+      if List.take(path, List.length(named)) == named then
+        unwrap(List.drop(path, List.length(named)), modul.declarations)
       else
         None
     | _ -> None
 
-  let path = Stdlib.String.stripPrefix(modulePath, "/") |> Stdlib.Option.withDefault(modulePath)
-  unwrap(Stdlib.String.split(path, "."), decls) |> Stdlib.Option.withDefault(decls)
+  let path = String.stripPrefix(modulePath, "/") |> Option.withDefault(modulePath)
+  unwrap(String.split(path, "."), decls) |> Option.withDefault(decls)
 
 
 let save(state: AppState, modulePath: String, source: String, mode: SaveMode): AppState =
@@ -253,37 +252,36 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
   let scriptLines =
     if moduleCommand then
       scriptExpressions(source)
-      |> Stdlib.List.filter(fun range -> Stdlib.List.any(diagnostics, fun d -> d.range == range))
+      |> List.filter(fun range -> List.any(diagnostics, fun d -> d.range == range))
     else
       []
 
   let diagnostics =
-    diagnostics
-    |> Stdlib.List.filter(fun d -> Stdlib.Bool.not(Stdlib.List.contains(scriptLines, d.range)))
+    diagnostics |> List.filter(fun d -> Bool.not(List.contains(scriptLines, d.range)))
 
   let parseFailed = Errors.reportParseErrors(diagnostics)
   let state = if parseFailed then failed(state) else state
-  let saves = moduleCommand || Stdlib.Bool.not(parseFailed)
+  let saves = moduleCommand || Bool.not(parseFailed)
   match parsed with
   | Some(SourceFile(sourceFile)) when saves ->
     let moduleDecls =
       let written =
-        sourceFile.declarations |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
+        sourceFile.declarations |> List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
 
       if moduleCommand then withoutOwnHeader(modulePath, written) else written
 
     let declarations = collectDecls([], moduleDecls)
     let duplicateNames = duplicateDeclarationNames(declarations)
-    if Stdlib.List.isEmpty(declarations) then
+    if List.isEmpty(declarations) then
       if parseFailed then
         printError("Nothing was saved. No declarations could be recovered.")
       else
         printError("Package source contains no declarations")
 
       failed(state)
-    else if Stdlib.Bool.not(Stdlib.List.isEmpty(duplicateNames)) then
+    else if Bool.not(List.isEmpty(duplicateNames)) then
       printError("Package source contains duplicate declaration names:")
-      duplicateNames |> Stdlib.List.iter(fun name -> Stderr.line($"  - {name}"))
+      duplicateNames |> List.iter(fun name -> Stderr.line($"  - {name}"))
       failed(state)
     else
       match Location.moduleFrom(
@@ -317,7 +315,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
         let refused =
           Errors.reportUnresolvedNames(branchId, home, "nothing was saved", unresolvedNames)
 
-        if bundled && Stdlib.Bool.not(Stdlib.List.isEmpty(unresolvedNames)) then
+        if bundled && Bool.not(List.isEmpty(unresolvedNames)) then
           failed(state)
         else if refused then
           failed(state)
@@ -327,9 +325,9 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
               []
             else
               updates
-              |> Stdlib.List.filterMap(fun item ->
+              |> List.filterMap(fun item ->
                 deprecatedHashBeforeSave(branchId, item.location, item.kind)
-                |> Stdlib.Option.map(fun hash -> (item.location, item.kind, hash)))
+                |> Option.map(fun hash -> (item.location, item.kind, hash)))
 
           // Stabilize and store the module as one mutually recursive batch.
           match SCM.PackageOps.addAuthored(branchId, ops) with
@@ -346,34 +344,29 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
 
             // A reload never leaves an edit's dependents behind, so the build fails over to one
             // when they could not follow.
-            let state =
-              if bundled && Stdlib.Option.isSome(followed.failure) then
-                failed(state)
-              else
-                state
-
+            let state = if bundled && Option.isSome(followed.failure) then failed(state) else state
             let docsUpdated = landDocEdits(branchId, ops, updates)
             let deprecationNotes =
               previouslyDeprecated
-              |> Stdlib.List.filterMap(fun((location, kind, hash)) ->
+              |> List.filterMap(fun((location, kind, hash)) ->
                 deprecationSaveNote(branchId, location, kind, hash))
 
             let unchangedDeprecated =
               deprecationNotes
-              |> Stdlib.List.filter(Stdlib.Tuple2.first)
-              |> Stdlib.List.length
+              |> List.filter(Tuple2.first)
+              |> List.length
 
             // Keep every submitted binding for the missing-declaration and leftover checks.
             let definedNames =
               ops
-              |> Stdlib.List.filterMap(fun op ->
+              |> List.filterMap(fun op ->
                 match op with
                 // Three fields, and a two-field pattern silently matches nothing rather than
                 // failing to compile.
                 | SetName(location, _, _) -> Some(location.name)
                 | _ -> None)
 
-            let count = Stdlib.List.length(definedNames) - unchangedDeprecated
+            let count = List.length(definedNames) - unchangedDeprecated
 
             // "1 declarations" is the sort of thing you stop reading, and `edit`
             // routes through here for a single item, so the singular is a common
@@ -384,12 +377,12 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
             // line, both matching a single-item save in `core.dark`. A tick printed under the
             // reasons a save is broken is read as success by anybody who reads the last line.
             let glyph =
-              if parseFailed || Stdlib.Bool.not(Stdlib.List.isEmpty(followed.broken)) then
-                Stdlib.Cli.UI.Colors.warning("!")
+              if parseFailed || Bool.not(List.isEmpty(followed.broken)) then
+                Cli.UI.Colors.warning("!")
               else
                 match report.verdict with
-                | Checked -> Stdlib.Cli.UI.Colors.success("✓")
-                | Failed | Incomplete -> Stdlib.Cli.UI.Colors.warning("!")
+                | Checked -> Cli.UI.Colors.success("✓")
+                | Failed | Incomplete -> Cli.UI.Colors.warning("!")
 
             let docNote =
               if docsUpdated == 0 then
@@ -402,8 +395,8 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
               match mode, definedNames, updates with
               | Edit, [_], [item] ->
                 let loc = item.location
-                let parts = Stdlib.List.prepend(loc.modules, loc.owner)
-                Some(Stdlib.String.join(Stdlib.List.append(parts, loc.name), "."))
+                let parts = List.prepend(loc.modules, loc.owner)
+                Some(String.join(List.append(parts, loc.name), "."))
               | _ -> None
 
             if count > 0 || unchangedDeprecated == 0 then
@@ -412,23 +405,23 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                 | Some(name) -> $"{glyph} Updated {name}"
                 | None -> $"{glyph} Defined {count} {what} in {modulePath}"
 
-              Stdlib.printLine(if docNote == "" then summary else $"{summary}. {docNote}")
+              printLine(if docNote == "" then summary else $"{summary}. {docNote}")
             else if docNote != "" then
-              Stdlib.printLine($"{glyph} {docNote}")
+              printLine($"{glyph} {docNote}")
 
-            deprecationNotes |> Stdlib.List.iter(fun((_, message)) -> Stdlib.printLine(message))
+            deprecationNotes |> List.iter(fun((_, message)) -> printLine(message))
             let savedFns =
               if bundled then
                 []
               else
                 ops
-                |> Stdlib.List.filterMap(fun op ->
+                |> List.filterMap(fun op ->
                   match op with
                   | SetName(location, PackageFn(_), _) ->
                     let previous =
                       updates
-                      |> Stdlib.List.findFirst(fun u -> u.location == location)
-                      |> Stdlib.Option.andThen(fun u -> Stdlib.List.head(u.previous))
+                      |> List.findFirst(fun u -> u.location == location)
+                      |> Option.andThen(fun u -> List.head(u.previous))
 
                     match LanguageTools.PackageManager.Function.find(branchId, location) with
                     | Some(now) when previous != Some(now) -> Some((location, previous, now))
@@ -437,44 +430,39 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
 
             let effects =
               savedFns
-              |> Stdlib.List.map(fun((location, previous, now)) ->
+              |> List.map(fun((location, previous, now)) ->
                 let summary =
                   Effects.saveSummary(
-                    previous |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString),
+                    previous |> Option.map(LanguageTools.ProgramTypes.hashToString),
                     LanguageTools.ProgramTypes.hashToString(now))
 
                 // named below the module just saved, which the line above names
                 let below =
-                  Stdlib.List.drop(
-                    Stdlib.List.prepend(location.modules, location.owner),
-                    Stdlib.List.length(home))
+                  List.drop(List.prepend(location.modules, location.owner), List.length(home))
 
-                (Stdlib.String.join(Stdlib.List.append(below, location.name), "."), summary))
+                (String.join(List.append(below, location.name), "."), summary))
 
             // effect-free is the usual case, so only effects get a line
             match updatedName, effects with
             | _, [] -> ()
             | Some(_), [(_, summary)] ->
-              if summary == "none" then () else Stdlib.printLine($"  effects: {summary}")
+              if summary == "none" then () else printLine($"  effects: {summary}")
             | _ ->
               // one line per distinct summary: a module of pure helpers is one line, not one each
               effects
-              |> Stdlib.List.filter(fun((_, summary)) -> summary != "none")
-              |> Stdlib.List.groupBy(Stdlib.Tuple2.second)
-              |> Stdlib.List.iter(fun((summary, named)) ->
+              |> List.filter(fun((_, summary)) -> summary != "none")
+              |> List.groupBy(Tuple2.second)
+              |> List.iter(fun((summary, named)) ->
                 let names =
                   named
-                  |> Stdlib.List.map(Stdlib.Tuple2.first)
-                  |> Stdlib.String.join(", ")
+                  |> List.map(Tuple2.first)
+                  |> String.join(", ")
 
-                Stdlib.printLine($"  effects of {names}: {summary}"))
+                printLine($"  effects of {names}: {summary}"))
 
             if parseFailed then
               printNote("  Fix and resend only the declarations that failed to parse.")
-
-              printNote(
-                "  Use `import` for one or more declarations or `fn` for a function.")
-
+              printNote("  Use `import` for one or more declarations or `fn` for a function.")
               printNote("  Use `edit` only if the item already had a saved version.")
             else
               ()
@@ -502,18 +490,18 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
             // trait as the location's name, so compare on the last segment.
             let missing =
               declarations
-              |> Stdlib.List.filterMap(fun d -> declarationName(Stdlib.Tuple2.second(d)))
-              |> Stdlib.List.filter(fun n ->
+              |> List.filterMap(fun d -> declarationName(Tuple2.second(d)))
+              |> List.filter(fun n ->
                 let leaf =
-                  Stdlib.String.split(n, ".")
-                  |> Stdlib.List.last
-                  |> Stdlib.Option.withDefault(n)
+                  String.split(n, ".")
+                  |> List.last
+                  |> Option.withDefault(n)
 
-                Stdlib.Bool.not(Stdlib.List.contains(definedNames, leaf)))
+                Bool.not(List.contains(definedNames, leaf)))
 
-            let shown = Stdlib.String.join(home, ".")
+            let shown = String.join(home, ".")
             let left =
-              if moduleCommand && Stdlib.Bool.not(parseFailed) then
+              if moduleCommand && Bool.not(parseFailed) then
                 leftOver(branchId, home, definedNames)
               else
                 []
@@ -522,26 +510,26 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
             | [] -> ()
             | [(kind, name), ...] ->
               // a file that adds to a module names a few; past that, the count says enough
-              let count = Stdlib.List.length(left)
+              let count = List.length(left)
               let names =
                 if count > 5 then
-                  $"{Stdlib.display(count)} items, `ls {shown}` lists them"
+                  $"{display(count)} items, `ls {shown}` lists them"
                 else
                   left
-                  |> Stdlib.List.map(fun((_, n)) -> n)
-                  |> Stdlib.String.join(", ")
+                  |> List.map(fun((_, n)) -> n)
+                  |> String.join(", ")
 
               printNote(
                 $"  still in {shown} from an earlier save: {names}\n"
                 + $"  `delete {kind} {shown}.{name} --yes` takes one out")
 
-            if Stdlib.List.isEmpty(missing) then
+            if List.isEmpty(missing) then
               if state.exitCode == 0 && bundled then
                 let changed =
                   updates
-                  |> Stdlib.List.filterMap(fun item ->
+                  |> List.filterMap(fun item ->
                     match SCM.Propagation.hashOn(branchId, item.location, item.kind) with
-                    | Some(now) when Stdlib.List.head(item.previous) != Some(now) ->
+                    | Some(now) when List.head(item.previous) != Some(now) ->
                       Some((item.location, now))
                     | _ -> None)
 
@@ -549,7 +537,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
 
               state
             else
-              printError($"""not defined: {Stdlib.String.join(missing, ", ")}""")
+              printError($"""not defined: {String.join(missing, ", ")}""")
               printNote("  the rest of the module was defined; fix these and run it again.")
               failed(state)
   | _ ->
@@ -560,10 +548,10 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
 let readAndSave(state: AppState, modulePath: String, sourcePath: String, mode: SaveMode): AppState =
   let input =
     if sourcePath == "-" then
-      Stdlib.Cli.Stdin.readAll()
+      Cli.Stdin.readAll()
     else
-      Stdlib.Cli.File.readText(sourcePath)
-      |> Stdlib.Result.mapError(fun err -> $"Could not read '{sourcePath}': {Stdlib.display(err)}")
+      Cli.File.readText(sourcePath)
+      |> Result.mapError(fun err -> $"Could not read '{sourcePath}': {display(err)}")
 
   match input with
   | Error(message) ->

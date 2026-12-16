@@ -1,8 +1,7 @@
 /// Regression checks for typed integration-test process isolation.
 module Darklang.Cli.Tests.Isolation
 
-test stdinIsNonInteractive =
-  Stdlib.Cli.Sys.isTerminal(0) |> Stdlib.Test.equal(false)
+test stdinIsNonInteractive = Cli.Sys.isTerminal(0) |> Test.equal(false)
 
 
 let writeConfig(key: String): String =
@@ -14,56 +13,53 @@ let cleanConfig(key: String): Bool =
   LanguageTools.LocalStore.configGet(key) == None
 
 
-let readConfig(key: String): Stdlib.Option.Option<String> =
+let readConfig(key: String): Option.Option<String> =
   LanguageTools.LocalStore.configGet(key)
 
 
 test snapshotScopeKeepsTestCounter =
-  let _ = Stdlib.Test.incrementCounter()
+  let _ = Test.incrementCounter()
   let branch = SCM.PackageOps.currentBranch()
   let _ =
     LanguageTools.PackageManager.Test.withStoreSnapshot(branch, 0, fun _ ->
-      Stdlib.Cli.Posix.sleep(25.0)
-      Stdlib.Test.incrementCounter())
+      Cli.Posix.sleep(25.0)
+      Test.incrementCounter())
 
-  Stdlib.Test.counterValue() |> Stdlib.Test.equal(2)
+  Test.counterValue() |> Test.equal(2)
 
 
 test nestedWorkerSeesCallingTestWrites =
   let key = "test.nested-worker-starting-store"
   let _ = LanguageTools.LocalStore.configSet(key, "written by this test")
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
-          readConfig,
-          key) with
-  | Error(message) -> Stdlib.Test.fail(message)
+  match Test.Process.run(Test.Process.defaults(), readConfig, key) with
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
-    Stdlib.Test.all(
-      [ output.exitCode |> Stdlib.Test.equal(0)
-        output.result |> Stdlib.Test.equal(Ok(Some("written by this test"))) ])
+    Test.all(
+      [ output.exitCode |> Test.equal(0)
+        output.result |> Test.equal(Ok(Some("written by this test"))) ])
 
 
 test stateAndEnvironmentAreIsolated =
   let parentDb = LanguageTools.LocalStore.path()
   let parentBranch = SCM.PackageOps.currentBranch()
-  let key = "test.isolated-" + Stdlib.display(Stdlib.Uuid.generate())
-  let options = Stdlib.Test.Process.defaults()
-  match Stdlib.Test.Process.run(options, writeConfig, key) with
-  | Error(message) -> Stdlib.Test.fail(message)
+  let key = "test.isolated-" + display(Uuid.generate())
+  let options = Test.Process.defaults()
+  match Test.Process.run(options, writeConfig, key) with
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
     match output.result with
-    | Error(message) -> Stdlib.Test.fail(message)
+    | Error(message) -> Test.fail(message)
     | Ok(childDb) ->
-      let clean = Stdlib.Test.Process.run(options, cleanConfig, key)
-      Stdlib.Test.all(
-        [ output.exitCode |> Stdlib.Test.equal(0)
-          childDb |> Stdlib.Test.notEqual(parentDb)
-          Stdlib.Cli.File.exists(childDb) |> Stdlib.Test.equal(false)
-          LanguageTools.LocalStore.configGet(key) |> Stdlib.Test.equal(None)
-          SCM.PackageOps.currentBranch() |> Stdlib.Test.equal(parentBranch)
+      let clean = Test.Process.run(options, cleanConfig, key)
+      Test.all(
+        [ output.exitCode |> Test.equal(0)
+          childDb |> Test.notEqual(parentDb)
+          Cli.File.exists(childDb) |> Test.equal(false)
+          LanguageTools.LocalStore.configGet(key) |> Test.equal(None)
+          SCM.PackageOps.currentBranch() |> Test.equal(parentBranch)
           match clean with
-          | Error(message) -> Stdlib.Test.fail(message)
-          | Ok(checked) -> checked.result |> Stdlib.Test.equal(Ok(true)) ])
+          | Error(message) -> Test.fail(message)
+          | Ok(checked) -> checked.result |> Test.equal(Ok(true)) ])
 
 
 /// Ignore the write error to check that the runner still detects it and retries
@@ -71,54 +67,42 @@ test stateAndEnvironmentAreIsolated =
 test writingTestGetsItsOwnCopy =
   let _ = LanguageTools.LocalStore.configSet("test.isolation-probe", "written")
   LanguageTools.LocalStore.configGet("test.isolation-probe")
-  |> Stdlib.Test.equal(Some("written"))
+  |> Test.equal(Some("written"))
 
 
 let runtimeFailure(): Int64 =
-  Stdlib.printLine(LanguageTools.LocalStore.path())
+  printLine(LanguageTools.LocalStore.path())
   1 / 0
 
 
 test runtimeFailureStillRemovesSnapshot =
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
-          runtimeFailure,
-          ()) with
-  | Error(message) -> Stdlib.Test.fail(message)
+  match Test.Process.run(Test.Process.defaults(), runtimeFailure, ()) with
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
-    let childDb = Stdlib.String.trim(output.stdout)
-    Stdlib.Test.all(
-      [ output.exitCode |> Stdlib.Test.notEqual(0)
-        output.result |> Stdlib.Test.equal(Error("Cannot divide by 0"))
-
-        Stdlib.String.contains(output.stderr, "Cannot divide by 0")
-        |> Stdlib.Test.equal(true)
-
-        Stdlib.String.contains(childDb, "/dark-test-")
-        |> Stdlib.Test.equal(true)
-
-        Stdlib.Cli.File.exists(childDb) |> Stdlib.Test.equal(false) ])
+    let childDb = String.trim(output.stdout)
+    Test.all(
+      [ output.exitCode |> Test.notEqual(0)
+        output.result |> Test.equal(Error("Cannot divide by 0"))
+        String.contains(output.stderr, "Cannot divide by 0") |> Test.equal(true)
+        String.contains(childDb, "/dark-test-") |> Test.equal(true)
+        Cli.File.exists(childDb) |> Test.equal(false) ])
 
 
-let assertionFailure(): Stdlib.Test.Result =
+let assertionFailure(): Test.Result =
   // This looks like a success protocol deliberately; it must remain plain output.
-  Stdlib.printLine("{\"Pass\":[]}")
-  Stdlib.Test.fail("intentional isolation failure")
+  printLine("{\"Pass\":[]}")
+  Test.fail("intentional isolation failure")
 
 
 test assertionFailureIsPreserved =
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
-          assertionFailure,
-          ()) with
-  | Error(message) -> Stdlib.Test.fail(message)
+  match Test.Process.run(Test.Process.defaults(), assertionFailure, ()) with
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
-    Stdlib.Test.all(
+    Test.all(
       [ output.result
-        |> Stdlib.Test.equal(
-          Ok(Stdlib.Test.Result.Fail([ "intentional isolation failure" ])))
+        |> Test.equal(Ok(Test.Result.Fail([ "intentional isolation failure" ])))
 
-        output.exitCode |> Stdlib.Test.equal(0) ])
+        output.exitCode |> Test.equal(0) ])
 
 
 /// Start a branch and move onto it, as `dark branch create` does.
@@ -132,16 +116,13 @@ let createBranch(): Uuid =
 
 test branchChangesStayIsolated =
   let parentBranch = SCM.PackageOps.currentBranch()
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
-          createBranch,
-          ()) with
-  | Error(message) -> Stdlib.Test.fail(message)
+  match Test.Process.run(Test.Process.defaults(), createBranch, ()) with
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
-    Stdlib.Test.all(
-      [ output.exitCode |> Stdlib.Test.equal(0)
-        output.result |> Stdlib.Test.notEqual(Ok(parentBranch))
-        SCM.PackageOps.currentBranch() |> Stdlib.Test.equal(parentBranch) ])
+    Test.all(
+      [ output.exitCode |> Test.equal(0)
+        output.result |> Test.notEqual(Ok(parentBranch))
+        SCM.PackageOps.currentBranch() |> Test.equal(parentBranch) ])
 
 
 let currentBranch(): Uuid =
@@ -150,84 +131,74 @@ let currentBranch(): Uuid =
 
 test runsOnTheCallersBranch =
   let here = currentBranch()
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
-          currentBranch,
-          ()) with
-  | Error(message) -> Stdlib.Test.fail(message)
-  | Ok(output) -> output.result |> Stdlib.Test.equal(Ok(here))
+  match Test.Process.run(Test.Process.defaults(), currentBranch, ()) with
+  | Error(message) -> Test.fail(message)
+  | Ok(output) -> output.result |> Test.equal(Ok(here))
 
 
-let checkInheritedBranch(expected: Uuid): Stdlib.Test.Result =
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
-          currentBranch,
-          ()) with
-  | Error(message) -> Stdlib.Test.fail(message)
-  | Ok(output) -> output.result |> Stdlib.Test.equal(Ok(expected))
+let checkInheritedBranch(expected: Uuid): Test.Result =
+  match Test.Process.run(Test.Process.defaults(), currentBranch, ()) with
+  | Error(message) -> Test.fail(message)
+  | Ok(output) -> output.result |> Test.equal(Ok(expected))
 
 
 // Uses an actual non-main branch, then a nested worker with default options.
 test explicitBranchBecomesTheNestedWorkersDefault =
-  let name = "isolated-selection-" + Stdlib.display(Stdlib.Uuid.generate())
+  let name = "isolated-selection-" + display(Uuid.generate())
   match SCM.Branch.create(name, SCM.PackageOps.currentBranch()) with
-  | None -> Stdlib.Test.fail("Could not create the test branch")
+  | None -> Test.fail("Could not create the test branch")
   | Some(created) ->
     let branch = created.id
-    let defaults = Stdlib.Test.Process.defaults()
+    let defaults = Test.Process.defaults()
     let options = { defaults with branch = Some(branch) }
-    match Stdlib.Test.Process.run(options, checkInheritedBranch, branch) with
-    | Error(message) -> Stdlib.Test.fail(message)
+    match Test.Process.run(options, checkInheritedBranch, branch) with
+    | Error(message) -> Test.fail(message)
     | Ok(output) ->
       match output.result with
-      | Error(message) -> Stdlib.Test.fail(message)
+      | Error(message) -> Test.fail(message)
       | Ok(result) -> result
 
 
 let noisyResult(value: String): String =
-  Stdlib.printLine("ordinary output")
+  printLine("ordinary output")
   value
 
 
 test resultIsSeparateFromOutput =
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
+  match Test.Process.run(
+          Test.Process.defaults(),
           noisyResult,
           "typed value") with
-  | Error(message) -> Stdlib.Test.fail(message)
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
-    Stdlib.Test.all(
-      [ output.result |> Stdlib.Test.equal(Ok("typed value"))
-        output.stdout |> Stdlib.Test.equal("ordinary output\n") ])
+    Test.all(
+      [ output.result |> Test.equal(Ok("typed value"))
+        output.stdout |> Test.equal("ordinary output\n") ])
 
 
 let waitsTooLong(): Unit =
-  Stdlib.Cli.Posix.sleep(10000.0)
+  Cli.Posix.sleep(10000.0)
 
 
 test timeoutIsReported =
-  let defaults = Stdlib.Test.Process.defaults()
-  match Stdlib.Test.Process.run(
+  let defaults = Test.Process.defaults()
+  match Test.Process.run(
           { defaults with timeoutMs = 1000 },
           waitsTooLong,
           ()) with
-  | Ok(_) -> Stdlib.Test.fail("Expected the worker to time out")
-  | Error(message) ->
-    Stdlib.String.contains(message, "timed out") |> Stdlib.Test.equal(true)
+  | Ok(_) -> Test.fail("Expected the worker to time out")
+  | Error(message) -> String.contains(message, "timed out") |> Test.equal(true)
 
 
 let inheritedEnvironment(): Option<String> =
-  Stdlib.Env.get("PATH")
+  Env.get("PATH")
 
 
 test workerInheritsTestPermissions =
   let expected = inheritedEnvironment()
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
-          inheritedEnvironment,
-          ()) with
-  | Error(message) -> Stdlib.Test.fail(message)
+  match Test.Process.run(Test.Process.defaults(), inheritedEnvironment, ()) with
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
-    Stdlib.Test.all(
-      [ output.result |> Stdlib.Test.equal(Ok(expected))
-        output.cleanupErrors |> Stdlib.Test.equal([]) ])
+    Test.all(
+      [ output.result |> Test.equal(Ok(expected))
+        output.cleanupErrors |> Test.equal([]) ])

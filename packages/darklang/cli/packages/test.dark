@@ -22,7 +22,7 @@ type Outcome =
 /// table row, as `name › (args)`, or the test itself.
 let reported(name: String, outcome: Outcome): List<(String * Outcome)> =
   match outcome with
-  | Rows(rows) -> Stdlib.List.map(rows, fun((args, row)) -> ($"{name} › {args}", row))
+  | Rows(rows) -> List.map(rows, fun((args, row)) -> ($"{name} › {args}", row))
   | _ -> [ (name, outcome) ]
 
 
@@ -33,14 +33,14 @@ let summary(outcome: Outcome): Outcome =
   | Rows(rows) ->
     let failing =
       rows
-      |> Stdlib.List.filter(fun((_, row)) -> Stdlib.Bool.not(isPassed(row)))
-      |> Stdlib.List.map(fun((args, row)) ->
+      |> List.filter(fun((_, row)) -> Bool.not(isPassed(row)))
+      |> List.map(fun((args, row)) ->
         match row with
-        | Failed(messages) -> args + ": " + Stdlib.String.join(messages, " ")
+        | Failed(messages) -> args + ": " + String.join(messages, " ")
         | RuntimeFailed(message) -> args + ": " + message
         | _ -> args)
 
-    if Stdlib.List.isEmpty(failing) then Outcome.Passed else Outcome.Failed(failing)
+    if List.isEmpty(failing) then Outcome.Passed else Outcome.Failed(failing)
   | _ -> outcome
 
 
@@ -107,8 +107,8 @@ let fullPath(
   item: LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>)
   : String =
   [ [ item.location.owner ], item.location.modules, [ item.location.name ] ]
-  |> Stdlib.List.flatten
-  |> Stdlib.String.join(".")
+  |> List.flatten
+  |> String.join(".")
 
 
 /// The test's name with its group, for a filter to match: `Module.group.name`.
@@ -118,8 +118,8 @@ let groupedPath(
   match LanguageTools.PackageManager.Test.testGroup(item.entity.body) with
   | Some(group) ->
     [ [ item.location.owner ], item.location.modules, [ group, item.location.name ] ]
-    |> Stdlib.List.flatten
-    |> Stdlib.String.join(".")
+    |> List.flatten
+    |> String.join(".")
   | None -> fullPath(item)
 
 
@@ -130,16 +130,14 @@ let shownName(
   : String =
   match LanguageTools.PackageManager.Test.testGroup(item.entity.body) with
   | Some(group) ->
-    let moduleName =
-      Stdlib.String.join(Stdlib.List.prepend(item.location.modules, item.location.owner), ".")
-
+    let moduleName = String.join(List.prepend(item.location.modules, item.location.owner), ".")
     $"{moduleName} › {group} › {item.location.name}"
   | None -> fullPath(item)
 
 
 /// Whether <param want> appears in <param have> as a contiguous run.
 let segmentsIn(have: List<String>, want: List<String>): Bool =
-  if Stdlib.List.take(have, Stdlib.List.length(want)) == want then
+  if List.take(have, List.length(want)) == want then
     true
   else
     match have with
@@ -159,16 +157,16 @@ let selects(filter: String, path: String): Bool =
 /// <param filter> split at `.` or `›`, as `test run` prints a test in a group.
 let filterSegments(filter: String): List<String> =
   filter
-  |> Stdlib.String.replaceAll("›", ".")
-  |> Stdlib.String.split(".")
-  |> Stdlib.List.map(Stdlib.String.trim)
-  |> Stdlib.List.filter(fun seg -> seg != "")
+  |> String.replaceAll("›", ".")
+  |> String.split(".")
+  |> List.map(String.trim)
+  |> List.filter(fun seg -> seg != "")
 
 
 /// <param filter> up to a table row's arguments: `lengths › ` of `lengths › ("a", 1)`.
 let testPart(filter: String): String =
-  match Stdlib.String.indexOf(filter, "(") with
-  | Some(at) -> Stdlib.String.first(filter, at)
+  match String.indexOf(filter, "(") with
+  | Some(at) -> String.first(filter, at)
   | None -> filter
 
 
@@ -176,11 +174,11 @@ let testPart(filter: String): String =
 /// <param path>: any filter that selects the test, unless it names a table row,
 /// as in `lengths › ("a", 1)` or `lengths("a", 1)`, and <param name> is another one.
 let rowSelected(filters: List<String>, path: String, name: String): Bool =
-  Stdlib.List.isEmpty(filters)
-  || Stdlib.List.any(filters, fun f ->
+  List.isEmpty(filters)
+  || List.any(filters, fun f ->
     let test = testPart(f)
     selects(test, path)
-    && (test == f || name == $"{path} › {Stdlib.String.dropFirst(f, Stdlib.String.length(test))}"))
+    && (test == f || name == $"{path} › {String.dropFirst(f, String.length(test))}"))
 
 
 /// The actual judging function, including its followed dependencies, and the
@@ -193,13 +191,13 @@ let cacheRuntime(): String =
     | DApplicable(AppNamedFn(named)) ->
       match named.name with
       | Package(hash) -> LanguageTools.RuntimeTypes.hashToString(hash)
-      | _ -> Stdlib.display(Stdlib.Uuid.generate())
-    | _ -> Stdlib.display(Stdlib.Uuid.generate())
+      | _ -> display(Uuid.generate())
+    | _ -> display(Uuid.generate())
 
   let runtime =
     match Installation.Helpers.runtimeHash() with
     | Ok(hash) -> hash
-    | Error(_) -> Stdlib.display(Stdlib.Uuid.generate())
+    | Error(_) -> display(Uuid.generate())
 
   runtime + ":" + judge
 
@@ -218,10 +216,10 @@ type CacheContext =
 
 let cacheContext(branchId: Uuid): Option<CacheContext> =
   LanguageTools.PackageManager.Test.resultTypeHash(branchId)
-  |> Stdlib.Option.map(fun resultType ->
+  |> Option.map(fun resultType ->
     CacheContext
       { runtime = cacheRuntime()
-        branch = Stdlib.display(branchId)
+        branch = display(branchId)
         resultType = LanguageTools.ProgramTypes.hashToString(resultType) })
 
 
@@ -238,7 +236,7 @@ let resultKey(
 
 let storedOutcome(cache: CacheContext, testHash: LanguageTools.ProgramTypes.Hash): Option<Outcome> =
   match LanguageTools.PackageManager.Test.storedResult(resultKey(cache, testHash)) with
-  | Some(json) -> Stdlib.Json.parse<Outcome>(json) |> Stdlib.Result.toOption
+  | Some(json) -> Json.parse<Outcome>(json) |> Result.toOption
   | None -> None
 
 
@@ -247,7 +245,7 @@ let storeOutcome(
   testHash: LanguageTools.ProgramTypes.Hash,
   outcome: Outcome)
   : Unit =
-  match Stdlib.Json.checkedSerialize<Outcome>(outcome) with
+  match Json.checkedSerialize<Outcome>(outcome) with
   | Ok(json) -> LanguageTools.PackageManager.Test.storeResult(resultKey(cache, testHash), json)
   // Not cached: the next run runs the test again.
   | Error(_) -> ()
@@ -257,7 +255,7 @@ let storeOutcome(
 /// A failed result is shown in views but is never reused by `dark test run`.
 let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Option<Outcome> =
   match cacheContext(branchId) with
-  | Some(cache) -> storedOutcome(cache, testHash) |> Stdlib.Option.map(summary)
+  | Some(cache) -> storedOutcome(cache, testHash) |> Option.map(summary)
   | None -> None
 
 
@@ -273,13 +271,12 @@ let lastOutcomes(
     match cacheContext(branchId) with
     | Some(cache) ->
       LanguageTools.PackageManager.Test.storedResults(
-        testHashes |> Stdlib.List.map(fun h -> resultKey(cache, h)))
-      |> Stdlib.List.map(fun stored ->
+        testHashes |> List.map(fun h -> resultKey(cache, h)))
+      |> List.map(fun stored ->
         stored
-        |> Stdlib.Option.andThen(fun json ->
-          Stdlib.Json.parse<Outcome>(json) |> Stdlib.Result.toOption)
-        |> Stdlib.Option.map(summary))
-    | None -> testHashes |> Stdlib.List.map(fun _ -> None)
+        |> Option.andThen(fun json -> Json.parse<Outcome>(json) |> Result.toOption)
+        |> Option.map(summary))
+    | None -> testHashes |> List.map(fun _ -> None)
 
 
 /// Run <param test> now, ignoring the cache, and say how it went.
@@ -292,14 +289,14 @@ let runFresh(
   let ctx(_u: Unit): PrettyPrinter.ProgramTypes.Context =
     PrettyPrinter.ProgramTypes.Context.forModule(
       branchId,
-      Stdlib.List.prepend(item.location.modules, item.location.owner))
+      List.prepend(item.location.modules, item.location.owner))
 
   match LanguageTools.PackageManager.Test.executeInRun(run, branchId, test.hash) with
   | Ok(Pass) -> Outcome.Passed
   | Ok(Rows(rows)) ->
     rows
-    |> Stdlib.List.map(fun((args, result)) ->
-      if Stdlib.Test.passed(result) then
+    |> List.map(fun((args, result)) ->
+      if Test.passed(result) then
         (args, Outcome.Passed)
       else
         (
@@ -330,23 +327,21 @@ let isCacheable(test: LanguageTools.ProgramTypes.PackageTest.PackageTest, cacheS
 
 let printOutcome(name: String, outcome: Outcome): Unit =
   match outcome with
-  | Passed -> Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"PASS {name}"))
+  | Passed -> printLine(Cli.UI.Colors.success($"PASS {name}"))
   | Failed(messages) ->
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.error($"FAIL {name}"))
-    messages
-    |> Stdlib.List.iter(fun message ->
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"  {message}")))
+    printLine(Cli.UI.Colors.error($"FAIL {name}"))
+    messages |> List.iter(fun message -> printLine(Cli.UI.Colors.dimText($"  {message}")))
   | RuntimeFailed(message) ->
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.error($"ERROR {name}"))
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"  {message}"))
-  | Rows(_) -> reported(name, outcome) |> Stdlib.List.iter(fun((n, o)) -> printOutcome(n, o))
+    printLine(Cli.UI.Colors.error($"ERROR {name}"))
+    printLine(Cli.UI.Colors.dimText($"  {message}"))
+  | Rows(_) -> reported(name, outcome) |> List.iter(fun((n, o)) -> printOutcome(n, o))
 
 
 let isPassed(outcome: Outcome): Bool =
   match outcome with
   | Passed -> true
   | Failed(_) | RuntimeFailed(_) -> false
-  | Rows(rows) -> Stdlib.List.all(rows, fun((_, row)) -> isPassed(row))
+  | Rows(rows) -> List.all(rows, fun((_, row)) -> isPassed(row))
 
 
 val addUsage = "Usage: test add <location> <body> | <source-file> | - [--description <text>]"
@@ -375,8 +370,8 @@ let addTest(
           locationStr) with
   | Error(msg) -> addFailed(state, $"Invalid location: {msg}")
   | Ok(location) ->
-    let trimmed = Stdlib.String.trim(definition)
-    let isFullDeclaration = Stdlib.String.startsWith(codeAfterComments(definition), "test ")
+    let trimmed = String.trim(definition)
+    let isFullDeclaration = String.startsWith(codeAfterComments(definition), "test ")
     let fullSource =
       if isFullDeclaration then definition else $"test {location.name} = {definition}"
 
@@ -393,8 +388,7 @@ let addTest(
         match sourceFile.declarations with
         | [Test(written)] ->
           let written =
-            { written with
-                description = Stdlib.Option.withDefault(description, written.description) }
+            { written with description = Option.withDefault(description, written.description) }
 
           if written.name.name != location.name then
             addFailed(
@@ -429,26 +423,24 @@ let addTest(
 let routerRequest(branchId: Uuid, trace: Tracing.Trace): Option<Result<(String * String), String>> =
   let short = Text.shortIdText(trace.id)
   match trace.scriptOrEvalInput with
-  | Some(Eval(source, _)) -> Http.Request.calledWith(source) |> Stdlib.Option.map(fun r -> Ok(r))
+  | Some(Eval(source, _)) -> Http.Request.calledWith(source) |> Option.map(fun r -> Ok(r))
   | Some(Script(_, _, _, _)) -> None
   | None ->
     match Tracing.rootFn(branchId, trace), trace.input with
     | Some(router), DRecord(_, _, _, fields) ->
       let headers =
-        match Stdlib.Dict.get(fields, "headers") with
+        match Dict.get(fields, "headers") with
         | Some(DList(_, pairs)) ->
           pairs
-          |> Stdlib.List.filterMap(fun pair ->
+          |> List.filterMap(fun pair ->
             match pair with
             | DTuple(DString(k), DString(v), []) -> Some((k, v))
             | _ -> None)
         | _ -> []
 
-      match Stdlib.Dict.get(fields, "method"), Stdlib.Dict.get(fields, "url"), Stdlib.Dict.get(
-              fields,
-              "body") with
+      match Dict.get(fields, "method"), Dict.get(fields, "url"), Dict.get(fields, "body") with
       | Some(DString(method)), Some(DString(url)), Some(DBytes(body)) ->
-        match Stdlib.Utf8.decode(body) with
+        match Utf8.decode(body) with
         | Ok(text) -> Some(Ok((router, Http.Request.requestExpression(method, url, headers, text))))
         | Error(_) -> Some(Error($"{short} was sent a body that is not text"))
       | _ -> Some(Error($"{short} has no request to send again"))
@@ -478,12 +470,12 @@ let testFromRequest(
 
   match trace.status, trace.result, effects with
   | Done, Some(DRecord(_, _, _, fields)), [] ->
-    match Stdlib.Dict.get(fields, "statusCode"), Stdlib.Dict.get(fields, "body") with
+    match Dict.get(fields, "statusCode"), Dict.get(fields, "body") with
     | Some(DInt64(status)), Some(DBytes(body)) ->
-      match Stdlib.Utf8.decode(body) with
+      match Utf8.decode(body) with
       | Ok(text) ->
         Ok(
-          $"\n  let response = {router}({request})\n  (response.statusCode, Stdlib.Utf8.decodeWithReplacement(response.body))\n  |> Stdlib.Test.equal(({Stdlib.display(status)}, {Http.Request.literal(text)}))")
+          $"\n  let response = {router}({request})\n  (response.statusCode, Stdlib.Utf8.decodeWithReplacement(response.body))\n  |> Stdlib.Test.equal(({display(status)}, {Http.Request.literal(text)}))")
       | Error(_) -> Error($"{short} answered a body that is not text")
     | _ -> Error($"{short} answered something that is not a response")
   | _, _, [first, ...] ->
@@ -501,8 +493,7 @@ let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<String, String> 
   let effects =
     match Tracing.Store.view(trace.id) with
     | Some(data) ->
-      data.functionCalls
-      |> Stdlib.List.filter(fun c -> c.ord >= 0 && c.fnName != TraceVerbs.logBuiltin)
+      data.functionCalls |> List.filter(fun c -> c.ord >= 0 && c.fnName != TraceVerbs.logBuiltin)
     | None -> []
 
   match trace.scriptOrEvalInput, trace.status, trace.result with
@@ -512,7 +503,7 @@ let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<String, String> 
       Error(
         $"{short} made impure calls ({first.fnName} first), so a test of it would make them again")
     | [] ->
-      if Stdlib.String.contains(Stdlib.String.trim(source), "\n") then
+      if String.contains(String.trim(source), "\n") then
         Error($"{short} evaluated more than one line; a test takes one call")
       else
         match LanguageTools.RuntimeTypesToProgramTypes.dvalToExpr(branchId, answer) with
@@ -523,7 +514,7 @@ let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<String, String> 
               PrettyPrinter.ProgramTypes.Context.forBranch(branchId),
               expr)
 
-          Ok($"({Stdlib.String.trim(source)}) |> Stdlib.Test.equal({expected})")
+          Ok($"({String.trim(source)}) |> Stdlib.Test.equal({expected})")
   | Some(Eval(_, _)), Done, None -> Error($"{short} answered nothing to check")
   | Some(Eval(_, _)), status, _ ->
     Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
@@ -536,14 +527,14 @@ let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<String, String> 
 let addFromTrace(state: AppState, ref: String, name: String): AppState =
   let found =
     Location.parseFrom(state.currentBranchId, state.packageData.currentLocation, name)
-    |> Stdlib.Result.mapError(fun msg -> $"Invalid location: {msg}")
-    |> Stdlib.Result.andThen(fun location ->
+    |> Result.mapError(fun msg -> $"Invalid location: {msg}")
+    |> Result.andThen(fun location ->
       match Rename.referenceAt(state.currentBranchId, location) with
       | Some(_) ->
         let shown = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
         Error($"{shown} already names something; pick another name")
       | None -> TraceVerbs.find(ref))
-    |> Stdlib.Result.andThen(fun trace ->
+    |> Result.andThen(fun trace ->
       let made =
         match routerRequest(state.currentBranchId, trace) with
         | Some(Ok((router, request))) ->
@@ -551,7 +542,7 @@ let addFromTrace(state: AppState, ref: String, name: String): AppState =
         | Some(Error(e)) -> Error(e)
         | None -> testFromTrace(state.currentBranchId, trace)
 
-      made |> Stdlib.Result.map(fun t -> (trace, t)))
+      made |> Result.map(fun t -> (trace, t)))
 
   match found with
   | Error(e) ->
@@ -567,7 +558,7 @@ let execute(state: AppState, args: List<String>): AppState =
     match definitionAndDescription(definitionParts) with
     | Error(message) -> addFailed(state, message)
     | Ok((definition, description)) ->
-      if Stdlib.String.isEmpty(Stdlib.String.trim(definition)) then
+      if String.isEmpty(String.trim(definition)) then
         addFailed(state, "test add needs a body after the location")
       else
         addTest(state, location, definition, description)
@@ -591,7 +582,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["run", ...runArgs] -> runTests(state, runArgs)
   | ["count", ...countArgs] -> countTests(state, countArgs)
   | [] ->
-    Stdlib.printLine(help(state))
+    printLine(help(state))
     state
   | runArgs -> runTests(state, runArgs)
 
@@ -605,7 +596,7 @@ let runTests(state: AppState, args: List<String>): AppState =
     printError(message)
     Stderr.usage(usage)
     failed(state)
-  | Ok(options) when Stdlib.List.any(options.filters, isScript) ->
+  | Ok(options) when List.any(options.filters, isScript) ->
     match options.filters with
     | [path] -> runScriptTests(state, options, path)
     | _ ->
@@ -613,7 +604,7 @@ let runTests(state: AppState, args: List<String>): AppState =
       Stderr.usage(usage)
       failed(state)
   | Ok(options) ->
-    let seed = Stdlib.Option.withDefault(options.seed, freshSeed())
+    let seed = Option.withDefault(options.seed, freshSeed())
     LanguageTools.PackageManager.Test.withStoreSnapshot(state.currentBranchId, seed, fun run ->
       runTestsInRun(run, state, options, selectedTests(state.currentBranchId, options.filters)))
 
@@ -627,7 +618,7 @@ let defaultRunOptions(): RunOptions =
   RunOptions
     { force = false
       json = false
-      brief = Stdlib.Bool.not(Stdlib.Cli.Sys.isTerminal(1))
+      brief = Bool.not(Cli.Sys.isTerminal(1))
       jobs = if cores < 16 then cores else 16
       seed = None
       filters = [] }
@@ -635,7 +626,7 @@ let defaultRunOptions(): RunOptions =
 
 /// Whether <param arg> names a script rather than a test: test names never end in `.dark`.
 let isScript(arg: String): Bool =
-  Stdlib.String.endsWith(arg, ".dark")
+  String.endsWith(arg, ".dark")
 
 
 /// The module a script's tests are saved under while they run.
@@ -647,7 +638,7 @@ val scriptModule = "Script"
 /// for the run, which runs them like stored tests (in this process when pure, else in a worker on
 /// the virtual clock) and never from the cache, and those ops are dropped after.
 let runScriptTests(state: AppState, options: RunOptions, path: String): AppState =
-  match Stdlib.Cli.File.readText(path) with
+  match Cli.File.readText(path) with
   | Error(_) ->
     printError($"Can't read {path}")
     failed(state)
@@ -657,7 +648,7 @@ let runScriptTests(state: AppState, options: RunOptions, path: String): AppState
       match LanguageTools.ScriptTests.belowLet(sourceFile) with
       | [] -> runScriptTestsIn(state, options, sourceFile)
       | belowLet ->
-        Stdlib.List.iter(belowLet, fun b -> Stdlib.printErrorLine(belowLetText(b)))
+        List.iter(belowLet, fun b -> printErrorLine(belowLetText(b)))
         failed(state)
     | _, diagnostics ->
       let _ = Errors.reportParseErrors(diagnostics)
@@ -667,16 +658,16 @@ let runScriptTests(state: AppState, options: RunOptions, path: String): AppState
 /// A script test that uses a top-level `let` or calls a function below the first one, as a
 /// diagnostic with a hint.
 let belowLetText(b: LanguageTools.ScriptTests.BelowLet): String =
-  let at = $"{Stdlib.display(b.range.start.row + 1)}:{Stdlib.display(b.range.start.column + 1)}"
-  let letLine = Stdlib.display(b.letLine)
+  let at = $"{display(b.range.start.row + 1)}:{display(b.range.start.column + 1)}"
+  let letLine = display(b.letLine)
   if b.usesLet then
     let calls =
       b.calls
-      |> Stdlib.List.map(fun c -> $"calls `{c}`, which ")
-      |> Stdlib.String.join("")
+      |> List.map(fun c -> $"calls `{c}`, which ")
+      |> String.join("")
 
     let passTo =
-      match Stdlib.List.last(b.calls) with
+      match List.last(b.calls) with
       | Some(fn) -> $", or pass it to `{fn}` as an argument"
       | None -> ""
 
@@ -684,7 +675,7 @@ let belowLetText(b: LanguageTools.ScriptTests.BelowLet): String =
     + Message.hintMarker
     + $"make it a `val` if it's a constant{passTo}"
   else
-    let fn = Stdlib.String.join(b.calls, "")
+    let fn = String.join(b.calls, "")
     $"error[SCRIPT-TEST-BELOW-LET] at {at}: `{b.test}` calls `{fn}`, which is defined below the top-level `let {b.letName}` on line {letLine}.\n"
     + Message.hintMarker
     + $"move `{fn}` above line {letLine}"
@@ -701,7 +692,7 @@ let runScriptTestsIn(
       { range = sourceFile.range
         name = (sourceFile.range, scriptModule)
         declarations =
-          sourceFile.declarations |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
+          sourceFile.declarations |> List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
         keywordModule = sourceFile.range }
 
   let ctx =
@@ -715,17 +706,15 @@ let runScriptTestsIn(
   let (ops, unresolvedNames) = LanguageTools.Parser.Parse.moduleToPackageOps(ctx, rootModule)
   let locations =
     ops
-    |> Stdlib.List.filterMap(fun op ->
+    |> List.filterMap(fun op ->
       match op with
       | SetName(location, _, _) -> Some(location)
       | _ -> None)
 
   let taken =
-    locations
-    |> Stdlib.List.filter(fun location ->
-      Stdlib.Option.isSome(Rename.referenceAt(branchId, location)))
+    locations |> List.filter(fun location -> Option.isSome(Rename.referenceAt(branchId, location)))
 
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(taken)) then
+  if Bool.not(List.isEmpty(taken)) then
     printError(
       $"`{scriptModule}` already holds names on this branch; a script's tests run under it")
 
@@ -735,7 +724,7 @@ let runScriptTestsIn(
   then
     failed(state)
   else
-    let draftBefore = SCM.PackageOps.draftEntriesFor(branchId) |> Stdlib.List.map(fun e -> e.id)
+    let draftBefore = SCM.PackageOps.draftEntriesFor(branchId) |> List.map(fun e -> e.id)
     let result =
       match SCM.PackageOps.addAuthored(branchId, ops) with
       | Error(message) ->
@@ -745,21 +734,21 @@ let runScriptTestsIn(
         let options = { options with force = true, filters = [ scriptModule ] }
         LanguageTools.PackageManager.Test.withStoreSnapshot(
           branchId,
-          Stdlib.Option.withDefault(options.seed, freshSeed()),
+          Option.withDefault(options.seed, freshSeed()),
           fun run ->
             // Look up only tests declared in this file. The general "Script" filter
             // would load every visible test before narrowing the list.
             let selected =
               liveTests(branchId, [ scriptModule ], "")
-              |> Stdlib.List.filter(fun item -> Stdlib.List.contains(locations, item.location))
-              |> Stdlib.List.sortBy(groupedPath)
+              |> List.filter(fun item -> List.contains(locations, item.location))
+              |> List.sortBy(groupedPath)
 
             runTestsInRun(run, state, options, selected))
 
     let added =
       SCM.PackageOps.draftEntriesFor(branchId)
-      |> Stdlib.List.map(fun e -> e.id)
-      |> Stdlib.List.filter(fun id -> Stdlib.Bool.not(Stdlib.List.contains(draftBefore, id)))
+      |> List.map(fun e -> e.id)
+      |> List.filter(fun id -> Bool.not(List.contains(draftBefore, id)))
 
     let _ = SCM.PackageOps.dropBranchOps(branchId, added)
     result
@@ -767,9 +756,9 @@ let runScriptTestsIn(
 
 /// A seed for a run that was not given one.
 let freshSeed(): Int64 =
-  Stdlib.BigInt.random(Stdlib.BigInt.fromInt64(1), Stdlib.BigInt.fromInt64(9999999))
-  |> Stdlib.BigInt.toInt64
-  |> Stdlib.Option.withDefault(1)
+  BigInt.random(BigInt.fromInt64(1), BigInt.fromInt64(9999999))
+  |> BigInt.toInt64
+  |> Option.withDefault(1)
 
 
 type RunOptions =
@@ -797,26 +786,26 @@ let parseRunOptions(options: RunOptions, args: List<String>): Result<RunOptions,
   | ["--brief", ...rest] -> parseRunOptions({ options with brief = true }, rest)
   | ["--verbose", ...rest] -> parseRunOptions({ options with brief = false }, rest)
   | ["--jobs", value, ...rest] ->
-    match Stdlib.Int64.parse(value) with
+    match Int64.parse(value) with
     | Ok(jobs) when jobs > 0 -> parseRunOptions({ options with jobs = jobs }, rest)
     | _ -> Error("--jobs needs a positive whole number")
   | ["--jobs"] -> Error("--jobs needs a positive whole number")
-  | [arg, ...rest] when Stdlib.String.startsWith(arg, "--jobs=") ->
-    let value = Stdlib.String.dropFirst(arg, 7)
-    parseRunOptions(options, Stdlib.List.concat([ "--jobs", value ], rest))
+  | [arg, ...rest] when String.startsWith(arg, "--jobs=") ->
+    let value = String.dropFirst(arg, 7)
+    parseRunOptions(options, List.concat([ "--jobs", value ], rest))
   | ["--seed", value, ...rest] ->
-    match Stdlib.Int64.parse(value) with
+    match Int64.parse(value) with
     | Ok(seed) -> parseRunOptions({ options with seed = Some(seed) }, rest)
     | Error(_) -> Error("--seed needs a whole number")
   | ["--seed"] -> Error("--seed needs a whole number")
-  | [arg, ...rest] when Stdlib.String.startsWith(arg, "--seed=") ->
-    let value = Stdlib.String.dropFirst(arg, 7)
-    parseRunOptions(options, Stdlib.List.concat([ "--seed", value ], rest))
+  | [arg, ...rest] when String.startsWith(arg, "--seed=") ->
+    let value = String.dropFirst(arg, 7)
+    parseRunOptions(options, List.concat([ "--seed", value ], rest))
   | [arg, ...rest] ->
-    if Stdlib.String.startsWith(arg, "-") then
+    if String.startsWith(arg, "-") then
       Error($"Unknown option: {arg}")
     else
-      parseRunOptions({ options with filters = Stdlib.List.prepend(options.filters, arg) }, rest)
+      parseRunOptions({ options with filters = List.prepend(options.filters, arg) }, rest)
 
 
 /// Only the coordinator checks cache safety, writes the cache and prints results.
@@ -839,7 +828,7 @@ let finishTest(
   counts: Counts,
   finished: FinishedTest)
   : Counts =
-  if Stdlib.Bool.not(finished.wasCached) then
+  if Bool.not(finished.wasCached) then
     match cache, finished.outcome with
     | _, RuntimeFailed(_) -> ()
     | Some(context), _ when isCacheable(finished.test, finished.cacheSafe) ->
@@ -848,25 +837,25 @@ let finishTest(
 
   let tests =
     reported(finished.name, finished.outcome)
-    |> Stdlib.List.filter(fun((name, _)) -> rowSelected(options.filters, finished.name, name))
+    |> List.filter(fun((name, _)) -> rowSelected(options.filters, finished.name, name))
 
-  if Stdlib.Bool.not(options.json) then
+  if Bool.not(options.json) then
     tests
-    |> Stdlib.List.iter(fun((name, outcome)) ->
+    |> List.iter(fun((name, outcome)) ->
       if options.brief && isPassed(outcome) then () else printOutcome(name, outcome))
 
   let results =
     if options.json then
-      Stdlib.List.fold(tests, counts.results, fun(acc, (name, outcome)) ->
-        Stdlib.List.prepend(acc, testJson(name, outcome, finished.wasCached)))
+      List.fold(tests, counts.results, fun(acc, (name, outcome)) ->
+        List.prepend(acc, testJson(name, outcome, finished.wasCached)))
     else
       counts.results
 
-  let n = Stdlib.List.length(tests)
+  let n = List.length(tests)
   let passed =
     tests
-    |> Stdlib.List.filter(fun((_, o)) -> isPassed(o))
-    |> Stdlib.List.length
+    |> List.filter(fun((_, o)) -> isPassed(o))
+    |> List.length
 
   Counts
     { passed = counts.passed + passed
@@ -878,7 +867,7 @@ let finishTest(
         if finished.wasCached then
           counts.timings
         else
-          Stdlib.List.prepend(
+          List.prepend(
             counts.timings,
             Timing { name = finished.name, ms = finished.ms, inProcess = finished.inProcess })
       results = results }
@@ -897,11 +886,11 @@ let runSelected(
     List<
       (LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest> *
        Bool)>,
-  running: List<Stdlib.Exec.Handle<FinishedTest>>,
+  running: List<Exec.Handle<FinishedTest>>,
   counts: Counts)
   : Counts =
   match remaining with
-  | [(item, cacheSafe), ...rest] when Stdlib.List.length(running) < options.jobs ->
+  | [(item, cacheSafe), ...rest] when List.length(running) < options.jobs ->
     let cachedResult =
       if options.force then
         None
@@ -936,11 +925,9 @@ let runSelected(
         finishTest(cache, options, counts, finished))
     | None ->
       // Progress, not a result: stderr, so the answer on stdout is the PASS/FAIL lines and the verdict.
-      if Stdlib.Bool.not(options.brief) then
-        Stdlib.printErrorLine($"Running: {shownName(item)}")
-
-      let handle = Stdlib.Exec.spawn(fun () ->
-        let started = Stdlib.DateTime.__monotonicMilliseconds()
+      if Bool.not(options.brief) then printErrorLine($"Running: {shownName(item)}")
+      let handle = Exec.spawn(fun () ->
+        let started = DateTime.__monotonicMilliseconds()
         let outcome = runFresh(run, branchId, item)
         // Asked after the run: a test stopped at an `Impure` call ran again in a worker.
         let placement = LanguageTools.PackageManager.Test.placement(item.entity.hash)
@@ -951,15 +938,15 @@ let runSelected(
             outcome = outcome
             wasCached = false
             inProcess = placement != LanguageTools.PackageManager.Test.Placement.Worker
-            ms = Stdlib.DateTime.__monotonicMilliseconds() - started })
+            ms = DateTime.__monotonicMilliseconds() - started })
 
-      runSelected(run, branchId, options, cache, rest, Stdlib.List.prepend(running, handle), counts)
+      runSelected(run, branchId, options, cache, rest, List.prepend(running, handle), counts)
   | _ ->
-    if Stdlib.List.isEmpty(running) then
+    if List.isEmpty(running) then
       counts
     else
-      let (done, finished) = Stdlib.Exec.select(running)
-      let running = Stdlib.List.filter(running, fun handle -> handle.id != done.id)
+      let (done, finished) = Exec.select(running)
+      let running = List.filter(running, fun handle -> handle.id != done.id)
       runSelected(
         run,
         branchId,
@@ -973,15 +960,15 @@ let runSelected(
 /// The ten slowest tests that ran, slowest first, so a log says where the time
 /// went. Only for runs of a dozen tests or more; a short run shows it already.
 let printSlowest(timings: List<Timing>): Unit =
-  if Stdlib.List.length(timings) >= 12 then
-    Stdlib.printLine("")
-    Stdlib.printLine("Slowest:")
+  if List.length(timings) >= 12 then
+    printLine("")
+    printLine("Slowest:")
     timings
-    |> Stdlib.List.sortBy(fun t -> 0 - t.ms)
-    |> Stdlib.List.take(10)
-    |> Stdlib.List.iter(fun t ->
+    |> List.sortBy(fun t -> 0 - t.ms)
+    |> List.take(10)
+    |> List.iter(fun t ->
       let place = if t.inProcess then "in-process" else "isolated"
-      Stdlib.printLine($"  {Stdlib.display(t.ms)} ms  {t.name} ({place})"))
+      printLine($"  {display(t.ms)} ms  {t.name} ({place})"))
   else
     ()
 
@@ -1009,8 +996,8 @@ let liveTests(
 
   let depSets = Query.loadDeprecationSets(branchId)
   rawResults.tests
-  |> Stdlib.List.filter(fun item ->
-    Stdlib.Bool.not(Query.isDeprecatedAtLocation(depSets, item.location, item.entity.hash)))
+  |> List.filter(fun item ->
+    Bool.not(Query.isDeprecatedAtLocation(depSets, item.location, item.entity.hash)))
 
 
 /// The tests <param filters> select, by name, or every test when there are none.
@@ -1025,25 +1012,23 @@ let selectedTests(
   : List<
   LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>> =
   let narrowable =
-    Stdlib.Bool.not(Stdlib.List.isEmpty(filters))
-    && Stdlib.List.all(filters, fun f -> Stdlib.List.length(filterSegments(testPart(f))) > 1)
+    Bool.not(List.isEmpty(filters))
+    && List.all(filters, fun f -> List.length(filterSegments(testPart(f))) > 1)
 
   let found =
     if narrowable then
       filters
-      |> Stdlib.List.map(fun f ->
-        liveTests(branchId, [], Stdlib.String.join(filterSegments(testPart(f)), ".")))
-      |> Stdlib.List.prepend(groupedTests(branchId))
-      |> Stdlib.List.flatten
-      |> Stdlib.List.uniqueBy(fullPath)
+      |> List.map(fun f -> liveTests(branchId, [], String.join(filterSegments(testPart(f)), ".")))
+      |> List.prepend(groupedTests(branchId))
+      |> List.flatten
+      |> List.uniqueBy(fullPath)
     else
       liveTests(branchId, [], "")
 
   found
-  |> Stdlib.List.filter(fun item ->
-    Stdlib.List.isEmpty(filters)
-    || Stdlib.List.any(filters, fun f -> selects(f, groupedPath(item))))
-  |> Stdlib.List.sortBy(groupedPath)
+  |> List.filter(fun item ->
+    List.isEmpty(filters) || List.any(filters, fun f -> selects(f, groupedPath(item))))
+  |> List.sortBy(groupedPath)
 
 
 /// The tests in the modules of every test that calls `Stdlib.Test.group`: the search
@@ -1057,21 +1042,21 @@ let groupedTests(
       { owner = "Darklang", modules = [ "Stdlib", "Test" ], name = "group" }
 
   SCM.Deps.dependentsFor(branchId, [ (group, LanguageTools.ProgramTypes.ItemKind.Fn) ])
-  |> Stdlib.List.filterMap(fun((_, loc, kind)) ->
+  |> List.filterMap(fun((_, loc, kind)) ->
     if kind == LanguageTools.ProgramTypes.ItemKind.Test then
-      Some(Stdlib.List.prepend(loc.modules, loc.owner))
+      Some(List.prepend(loc.modules, loc.owner))
     else
       None)
-  |> Stdlib.List.unique
-  |> Stdlib.List.map(fun modules -> liveTests(branchId, modules, ""))
-  |> Stdlib.List.flatten
+  |> List.unique
+  |> List.map(fun modules -> liveTests(branchId, modules, ""))
+  |> List.flatten
 
 
 /// The full names, as segments, of the tests under the module path <param prefix>.
 /// The search looks in the module above <param prefix>, whose last segment may name
 /// a test rather than a module.
 let testsUnder(branchId: Uuid, prefix: List<String>): List<List<String>> =
-  testItemsUnder(branchId, prefix) |> Stdlib.List.map(fun((path, _)) -> path)
+  testItemsUnder(branchId, prefix) |> List.map(fun((path, _)) -> path)
 
 
 /// <fn testsUnder>, each with its test.
@@ -1085,13 +1070,13 @@ let testItemsUnder(
     match prefix with
     | [] -> liveTests(branchId, [], "")
     | [owner] -> liveTests(branchId, [ owner ], "")
-    | _ -> liveTests(branchId, Stdlib.List.dropLast(prefix), Stdlib.String.join(prefix, "."))
+    | _ -> liveTests(branchId, List.dropLast(prefix), String.join(prefix, "."))
 
-  let depth = Stdlib.List.length(prefix)
+  let depth = List.length(prefix)
   found
-  |> Stdlib.List.filterMap(fun item ->
-    let path = Stdlib.String.split(groupedPath(item), ".")
-    if Stdlib.List.take(path, depth) == prefix then Some((path, item)) else None)
+  |> List.filterMap(fun item ->
+    let path = String.split(groupedPath(item), ".")
+    if List.take(path, depth) == prefix then Some((path, item)) else None)
 
 
 let runTestsInRun(
@@ -1104,8 +1089,7 @@ let runTestsInRun(
   : AppState =
   // One analysis for the whole run: the tests share most of what they call.
   let proven =
-    LanguageTools.PackageManager.Test.areCacheSafe(
-      Stdlib.List.map(selected, fun item -> item.entity.hash))
+    LanguageTools.PackageManager.Test.areCacheSafe(List.map(selected, fun item -> item.entity.hash))
 
   // Asked again after the run, a test that called an `Impure` builtin answers false.
   let cacheSafe(
@@ -1113,8 +1097,8 @@ let runTestsInRun(
     : List<
     (LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest> *
      Bool)> =
-    Stdlib.List.zipShortest(selected, proven)
-    |> Stdlib.List.map(fun((item, safe)) ->
+    List.zipShortest(selected, proven)
+    |> List.map(fun((item, safe)) ->
       (
         item,
         safe
@@ -1134,40 +1118,38 @@ let runTestsInRun(
       [],
       initial)
 
-  let couldCache =
-    cacheSafe() |> Stdlib.List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
-
+  let couldCache = cacheSafe() |> List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
   let total = counts.passed + counts.failed
   let printed =
     if options.json then
       RunJson
-        { tests = Stdlib.List.reverse(counts.results)
+        { tests = List.reverse(counts.results)
           passed = counts.passed
           failed = counts.failed
           ran = counts.ran
           cached = counts.cached
           seed = run.seed }
-      |> Stdlib.Json.checkedSerialize<RunJson>
+      |> Json.checkedSerialize<RunJson>
       |> printJson
     else if total == 0 then
       printError("No package tests matched.")
       true
     else
-      if Stdlib.Bool.not(options.brief) then
+      if Bool.not(options.brief) then
         printSlowest(counts.timings)
-        Stdlib.printLine("")
+        printLine("")
 
       // the counts go last: a reader that keeps only the tail still sees what failed
       if counts.failed > 0 then
-        let seed = Stdlib.display(run.seed)
-        Stdlib.printLine($"Seed {seed}: rerun with --seed {seed} for the same random values")
+        let seed = display(run.seed)
+        printLine($"Seed {seed}: rerun with --seed {seed} for the same random values")
       else
         ()
 
-      Stdlib.printLine(summaryLine(counts, couldCache))
+      printLine(summaryLine(counts, couldCache))
       true
 
-  if Stdlib.Bool.not(printed) || counts.failed > 0 || total == 0 then
+  if Bool.not(printed) || counts.failed > 0 || total == 0 then
     failed(state)
   else
     state
@@ -1183,36 +1165,32 @@ type CountRow =
 /// level below <param prefix>: a row per submodule, plus a row per test directly in
 /// <param prefix> when it has no submodules, or one row for them all when it has.
 let countRows(prefix: List<String>, tests: List<(List<String> * Int64)>): List<CountRow> =
-  let depth = Stdlib.List.length(prefix)
-  let (direct, nested) =
-    Stdlib.List.partition(tests, fun((path, _)) -> Stdlib.List.length(path) == depth + 1)
-
+  let depth = List.length(prefix)
+  let (direct, nested) = List.partition(tests, fun((path, _)) -> List.length(path) == depth + 1)
   let row(name: String, group: List<(List<String> * Int64)>): CountRow =
     CountRow { name = name, tests = total(group) }
 
   let modules =
     nested
-    |> Stdlib.List.groupBy(fun((path, _)) ->
-      Stdlib.Option.withDefault(Stdlib.List.getAt(path, depth), ""))
-    |> Stdlib.List.map(fun((name, group)) -> row(name, group))
-    |> Stdlib.List.sortBy(fun r -> r.name)
+    |> List.groupBy(fun((path, _)) -> Option.withDefault(List.getAt(path, depth), ""))
+    |> List.map(fun((name, group)) -> row(name, group))
+    |> List.sortBy(fun r -> r.name)
 
   let here =
-    if Stdlib.List.isEmpty(direct) then
+    if List.isEmpty(direct) then
       []
-    else if Stdlib.List.isEmpty(modules) then
+    else if List.isEmpty(modules) then
       direct
-      |> Stdlib.List.map(fun((path, n)) ->
-        row(Stdlib.Option.withDefault(Stdlib.List.last(path), ""), [ (path, n) ]))
-      |> Stdlib.List.sortBy(fun r -> r.name)
+      |> List.map(fun((path, n)) -> row(Option.withDefault(List.last(path), ""), [ (path, n) ]))
+      |> List.sortBy(fun r -> r.name)
     else
       [ row("(tests in this module)", direct) ]
 
-  Stdlib.List.concat(modules, here)
+  List.concat(modules, here)
 
 
 let total(tests: List<(List<String> * Int64)>): Int64 =
-  Stdlib.List.fold(tests, 0, fun(sum, (_, n)) -> sum + n)
+  List.fold(tests, 0, fun(sum, (_, n)) -> sum + n)
 
 
 /// The last line of a run. "cached" only when a test here could have been, and "isolated" only
@@ -1221,39 +1199,31 @@ let summaryLine(counts: Counts, couldCache: Bool): String =
   let total = counts.passed + counts.failed
   let cached =
     if couldCache then
-      $"; {Stdlib.display(counts.ran)} ran, {Stdlib.display(counts.cached)} cached"
+      $"; {display(counts.ran)} ran, {display(counts.cached)} cached"
     else
       ""
 
-  let isolated =
-    if counts.isolated > 0 then
-      $"; {Stdlib.display(counts.isolated)} isolated"
-    else
-      ""
-
-  $"{countLine(total)}: {Stdlib.display(counts.passed)} passed, {Stdlib.display(counts.failed)} failed{cached}{isolated}"
+  let isolated = if counts.isolated > 0 then $"; {display(counts.isolated)} isolated" else ""
+  $"{countLine(total)}: {display(counts.passed)} passed, {display(counts.failed)} failed{cached}{isolated}"
 
 
 let countLine(tests: Int64): String =
   let t = if tests == 1 then "test" else "tests"
-  $"{Stdlib.display(tests)} {t}"
+  $"{display(tests)} {t}"
 
 
 /// <param prefix>, extended while every test in <param tests> sits under the
 /// same submodule, so a module holding only `Tests` shows what is inside it.
 let deepestShared(prefix: List<String>, tests: List<(List<String> * Int64)>): List<String> =
-  let depth = Stdlib.List.length(prefix)
+  let depth = List.length(prefix)
   let next =
     tests
-    |> Stdlib.List.map(fun((path, _)) ->
-      if Stdlib.List.length(path) > depth + 1 then
-        Stdlib.List.getAt(path, depth)
-      else
-        None)
-    |> Stdlib.List.unique
+    |> List.map(fun((path, _)) ->
+      if List.length(path) > depth + 1 then List.getAt(path, depth) else None)
+    |> List.unique
 
   match next with
-  | [Some(segment)] -> deepestShared(Stdlib.List.append(prefix, segment), tests)
+  | [Some(segment)] -> deepestShared(List.append(prefix, segment), tests)
   | _ -> prefix
 
 
@@ -1269,21 +1239,20 @@ let printCounts(
   let shared = deepestShared(prefix, tests)
   let rows =
     countRows(shared, tests)
-    |> Stdlib.List.map(fun r ->
-      if Stdlib.List.contains(groups, Stdlib.List.append(shared, r.name)) then
+    |> List.map(fun r ->
+      if List.contains(groups, List.append(shared, r.name)) then
         { r with name = $"› {r.name}" }
       else
         r)
 
-  let below = if shared == prefix then "" else $" (all in {Stdlib.String.join(shared, ".")})"
-  Stdlib.printLine($"{heading}: {countLine(total(tests))}{below}")
-  let width = Stdlib.List.fold(rows, 0, fun(w, r) ->
-    let n = Stdlib.String.length(r.name)
+  let below = if shared == prefix then "" else $" (all in {String.join(shared, ".")})"
+  printLine($"{heading}: {countLine(total(tests))}{below}")
+  let width = List.fold(rows, 0, fun(w, r) ->
+    let n = String.length(r.name)
     if n > w then n else w)
 
   rows
-  |> Stdlib.List.iter(fun r ->
-    Stdlib.printLine($"  {Stdlib.String.padEnd(r.name, ' ', width)}  {countLine(r.tests)}"))
+  |> List.iter(fun r -> printLine($"  {String.padEnd(r.name, ' ', width)}  {countLine(r.tests)}"))
 
 
 /// The full names of the groups among <param items>: each `Stdlib.Test.group`, and
@@ -1295,17 +1264,17 @@ let countGroups(
        LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>)>)
   : List<List<String>> =
   items
-  |> Stdlib.List.map(fun((path, item)) ->
+  |> List.map(fun((path, item)) ->
     let body = item.entity.body
     let group =
       match LanguageTools.PackageManager.Test.testGroup(body) with
-      | Some(_) -> [ Stdlib.List.dropLast(path) ]
+      | Some(_) -> [ List.dropLast(path) ]
       | None -> []
 
     let table = if LanguageTools.PackageManager.Test.isTable(body) then [ path ] else []
-    Stdlib.List.concat(group, table))
-  |> Stdlib.List.flatten
-  |> Stdlib.List.unique
+    List.concat(group, table))
+  |> List.flatten
+  |> List.unique
 
 
 /// `test count [--for <item>] [module]`: how many tests are in
@@ -1327,26 +1296,25 @@ let countTests(state: AppState, args: List<String>): AppState =
 
   match rest with
   | [_, _, ...] -> badArgs("test count takes at most one module")
-  | [arg, ...] when Stdlib.String.startsWith(arg, "-") -> badArgs($"Unknown option: {arg}")
+  | [arg, ...] when String.startsWith(arg, "-") -> badArgs($"Unknown option: {arg}")
   | _ ->
     let prefix =
       match rest with
-      | [moduleArg] ->
-        Stdlib.String.split(moduleArg, ".") |> Stdlib.List.filter(fun seg -> seg != "")
+      | [moduleArg] -> String.split(moduleArg, ".") |> List.filter(fun seg -> seg != "")
       | _ -> []
 
-    let depth = Stdlib.List.length(prefix)
+    let depth = List.length(prefix)
     let items = testItemsUnder(branchId, prefix)
     let under =
       items
-      |> Stdlib.List.map(fun((path, item)) ->
+      |> List.map(fun((path, item)) ->
         (path, LanguageTools.PackageManager.Test.testCount(item.entity.body)))
 
     let groups = countGroups(items)
-    let place = if depth == 0 then "All tests" else Stdlib.String.join(prefix, ".")
+    let place = if depth == 0 then "All tests" else String.join(prefix, ".")
     match forItem with
     | None ->
-      if Stdlib.List.isEmpty(under) then
+      if List.isEmpty(under) then
         printError($"No package tests under {place}.")
         failed(state)
       else
@@ -1365,16 +1333,15 @@ let countTests(state: AppState, args: List<String>): AppState =
         | Ok(dependents) ->
           let users =
             dependents
-            |> Stdlib.List.filterMap(fun((depLoc, depKind)) ->
+            |> List.filterMap(fun((depLoc, depKind)) ->
               if depKind == LanguageTools.ProgramTypes.ItemKind.Test then
                 Some((Deps.fqnOf(depLoc), true))
               else
                 None)
-            |> Stdlib.Dict.fromList
+            |> Dict.fromList
 
           let using =
-            Stdlib.List.filter(under, fun((path, _)) ->
-              Stdlib.Dict.containsKey(users, Stdlib.String.join(path, ".")))
+            List.filter(under, fun((path, _)) -> Dict.containsKey(users, String.join(path, ".")))
 
           let heading =
             if depth == 0 then
@@ -1465,26 +1432,26 @@ let help(_state: AppState): String =
     "served or sent with `request`, becomes a test sending it the same request and"
     "expecting the same status and body. The name is relative to where you are, like `fn`."
     "`-` reads the trace id from stdin, the first word of its line." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
-  | [] -> [ "run", "count", "add" ] |> Stdlib.List.map(Completion.simple)
+  | [] -> [ "run", "count", "add" ] |> List.map(Completion.simple)
   | ["run", ...runArgs] ->
-    let partial = Stdlib.Option.withDefault(Stdlib.List.last(runArgs), "")
+    let partial = Option.withDefault(List.last(runArgs), "")
     [ "--force", "--brief", "--verbose", "--json", "--jobs" ]
-    |> Stdlib.List.filter(fun flag -> Stdlib.String.startsWith(flag, partial))
-    |> Stdlib.List.map(Completion.simple)
+    |> List.filter(fun flag -> String.startsWith(flag, partial))
+    |> List.map(Completion.simple)
   | ["add", ...] -> []
   | ["count", ...countArgs] ->
-    let partial = Stdlib.Option.withDefault(Stdlib.List.last(countArgs), "")
-    if Stdlib.String.startsWith("--for", partial) && partial != "" then
+    let partial = Option.withDefault(List.last(countArgs), "")
+    if String.startsWith("--for", partial) && partial != "" then
       [ Completion.simple("--for") ]
     else
       []
   | [partial] ->
     [ "run", "count", "add" ]
-    |> Stdlib.List.filter(fun command -> Stdlib.String.startsWith(command, partial))
-    |> Stdlib.List.map(Completion.simple)
+    |> List.filter(fun command -> String.startsWith(command, partial))
+    |> List.map(Completion.simple)
   | _ -> []

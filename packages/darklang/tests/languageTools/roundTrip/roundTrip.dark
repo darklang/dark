@@ -32,7 +32,7 @@ type Parsed =
 
 
 let exprName(i: Int64): String =
-  $"roundTripExpr{Stdlib.display(i)}"
+  $"roundTripExpr{display(i)}"
 
 
 /// Each top-level expression as the body of a value, so it is hashed, and its references to the
@@ -41,7 +41,7 @@ let exprsAsValues(
   exprs: List<LanguageTools.ProgramTypes.Expr>)
   : List<LanguageTools.ProgramTypes.PackageOp> =
   exprs
-  |> Stdlib.List.indexedMap(fun(i, e) ->
+  |> List.indexedMap(fun(i, e) ->
     let placeholder = LanguageTools.ProgramTypes.Hash.Hash(exprName(i))
     let location =
       LanguageTools.ProgramTypes.ItemLocation
@@ -55,13 +55,11 @@ let exprsAsValues(
         location,
         LanguageTools.ProgramTypes.Reference.PackageValue(placeholder),
         None) ])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// The hash an Add op adds.
-let addedHash(
-  op: LanguageTools.ProgramTypes.PackageOp)
-  : Stdlib.Option.Option<String> =
+let addedHash(op: LanguageTools.ProgramTypes.PackageOp): Option.Option<String> =
   match op with
   | AddType(t) -> Some(LanguageTools.ProgramTypes.hashToString(t.hash))
   | AddValue(v) -> Some(LanguageTools.ProgramTypes.hashToString(v.hash))
@@ -79,7 +77,7 @@ let restabilize(
   : LanguageTools.ProgramTypes.SourceFile.Declaration =
   let look = fun op ->
     match addedHash(op) with
-    | Some(h) -> Stdlib.Dict.get(stable, h)
+    | Some(h) -> Dict.get(stable, h)
     | None -> None
 
   match decl with
@@ -116,35 +114,35 @@ let restabilize(
   | Module(defs) ->
     let types =
       defs.types
-      |> Stdlib.List.map(fun t ->
+      |> List.map(fun t ->
         match look(LanguageTools.ProgramTypes.PackageOp.AddType(t)) with
         | Some(AddType(s)) -> s
         | _ -> t)
 
     let values =
       defs.values
-      |> Stdlib.List.map(fun v ->
+      |> List.map(fun v ->
         match look(LanguageTools.ProgramTypes.PackageOp.AddValue(v)) with
         | Some(AddValue(s)) -> s
         | _ -> v)
 
     let fns =
       defs.fns
-      |> Stdlib.List.map(fun f ->
+      |> List.map(fun f ->
         match look(LanguageTools.ProgramTypes.PackageOp.AddFn(f)) with
         | Some(AddFn(s)) -> s
         | _ -> f)
 
     let traits =
       defs.traits
-      |> Stdlib.List.map(fun t ->
+      |> List.map(fun t ->
         match look(LanguageTools.ProgramTypes.PackageOp.AddTrait(t)) with
         | Some(AddTrait(s)) -> s
         | _ -> t)
 
     let impls =
       defs.impls
-      |> Stdlib.List.map(fun i ->
+      |> List.map(fun i ->
         match look(LanguageTools.ProgramTypes.PackageOp.AddTraitImpl(i)) with
         | Some(AddTraitImpl(s)) -> s
         | _ -> i)
@@ -169,25 +167,25 @@ let stabilize(
      List<LanguageTools.ProgramTypes.PackageOp> *
      List<String>) =
   let exprOps = exprsAsValues(tree.exprsToEval)
-  let all = Stdlib.List.flatten([ ops, exprOps ])
+  let all = List.flatten([ ops, exprOps ])
   let stableAll =
     all
     |> LanguageTools.PackageManager.resolveTraitCalls
-    |> Stdlib.Tuple3.first
+    |> Tuple3.first
     |> LanguageTools.PackageManager.stabilizeHashes
 
   let byPlaceholder =
-    Stdlib.List.zipShortest(all, stableAll)
-    |> Stdlib.List.filterMap(fun((before, after)) ->
+    List.zipShortest(all, stableAll)
+    |> List.filterMap(fun((before, after)) ->
       match addedHash(before) with
       | Some(h) -> Some((h, after))
       | None -> None)
-    |> Stdlib.Dict.fromList
+    |> Dict.fromList
 
   let stableExprs =
     tree.exprsToEval
-    |> Stdlib.List.indexedMap(fun(i, e) ->
-      match Stdlib.Dict.get(byPlaceholder, exprName(i)) with
+    |> List.indexedMap(fun(i, e) ->
+      match Dict.get(byPlaceholder, exprName(i)) with
       | Some(AddValue(v)) ->
         (v.body, LanguageTools.ProgramTypes.hashToString(v.hash))
       | _ -> (e, "?"))
@@ -195,20 +193,19 @@ let stabilize(
   let stableTree =
     LanguageTools.ProgramTypes.SourceFile.SourceFile
       { declarations =
-          tree.declarations
-          |> Stdlib.List.map(fun d -> restabilize(byPlaceholder, d))
-        exprsToEval = stableExprs |> Stdlib.List.map(fun((e, _)) -> e) }
+          tree.declarations |> List.map(fun d -> restabilize(byPlaceholder, d))
+        exprsToEval = stableExprs |> List.map(fun((e, _)) -> e) }
 
   (
     stableTree,
-    Stdlib.List.take(stableAll, Stdlib.List.length(ops)),
-    stableExprs |> Stdlib.List.map(fun((_, h)) -> h))
+    List.take(stableAll, List.length(ops)),
+    stableExprs |> List.map(fun((_, h)) -> h))
 
 
 /// A new branch off main holding <param prelude>'s declarations, which the parser puts under the
 /// owner `Tests`, so a case can refer to `Tests.Person` or, from a declaration, `Person`.
 let branchWith(prelude: String): Uuid =
-  let name = "round-trip-" + Stdlib.display(Stdlib.Uuid.generate())
+  let name = "round-trip-" + display(Uuid.generate())
   let (branchId, _) =
     SCM.PackageOps.ensureBranch(name, SCM.Branch.mainBranchId) |> Builtin.unwrap
 
@@ -229,10 +226,7 @@ let branchWith(prelude: String): Uuid =
 
 
 /// `Parse.parsePTSourceFileWithOps`, keeping the unresolved names it drops, with real hashes.
-let parseOn(
-  branchId: Uuid,
-  source: String)
-  : Stdlib.Result.Result<Parsed, String> =
+let parseOn(branchId: Uuid, source: String): Result.Result<Parsed, String> =
   parseOnAs(LanguageTools.Parser.FileKind.Script, branchId, source)
 
 
@@ -241,7 +235,7 @@ let parseOnAs(
   kind: LanguageTools.Parser.FileKind,
   branchId: Uuid,
   source: String)
-  : Stdlib.Result.Result<Parsed, String> =
+  : Result.Result<Parsed, String> =
   match LanguageTools.Parser.Parse.initialParseAs(kind, source) with
   | Error(e) -> Error(LanguageTools.Parser.Parse.ParseError.toString(e))
   | Ok(parsedFile) ->
@@ -257,8 +251,7 @@ let parseOnAs(
           ops = stableOps
           exprHashes = exprHashes
           unresolved =
-            unresolved
-            |> Stdlib.List.map(fun((_, names, error)) -> (names, error)) })
+            unresolved |> List.map(fun((_, names, error)) -> (names, error)) })
 
 
 let printAt(branchId: Uuid, width: Int64, parsed: Parsed): String =
@@ -269,7 +262,7 @@ let printAt(branchId: Uuid, width: Int64, parsed: Parsed): String =
 /// under the same names. Ids, descriptions and source positions are not part of a hash.
 let bindings(ops: List<LanguageTools.ProgramTypes.PackageOp>): List<String> =
   ops
-  |> Stdlib.List.filterMap(fun op ->
+  |> List.filterMap(fun op ->
     match op with
     // `previous` is what makes a rebind different from a fresh bind; a round trip does not care.
     | SetName(loc, target, _) ->
@@ -282,9 +275,7 @@ let bindings(ops: List<LanguageTools.ProgramTypes.PackageOp>): List<String> =
         | PackageTraitImpl(h) -> ("impl", h)
         | PackageTest(h) -> ("test", h)
 
-      let path =
-        Stdlib.String.join(Stdlib.List.prepend(loc.modules, loc.owner), ".")
-
+      let path = String.join(List.prepend(loc.modules, loc.owner), ".")
       Some(
         $"bind {kind} {path}.{loc.name} {LanguageTools.ProgramTypes.hashToString(hash)}")
     | _ ->
@@ -299,7 +290,7 @@ let problemUnless(same: Bool, label: String, what: String): List<String> =
 
 /// The same program: same declarations, bindings, expressions and unresolved names.
 let sameProgram(label: String, actual: Parsed, expected: Parsed): List<String> =
-  Stdlib.List.flatten(
+  List.flatten(
     [ problemUnless(
         bindings(actual.ops) == bindings(expected.ops),
         label,
@@ -322,7 +313,7 @@ let roundTripWith(
   name: String,
   source: String,
   expected: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   roundTripAs(
     LanguageTools.Parser.FileKind.Script,
     prelude,
@@ -338,8 +329,8 @@ let roundTripAs(
   name: String,
   source: String,
   expected: String)
-  : Stdlib.Test.Result =
-  let fail = fun message -> Stdlib.Test.fail($"{name}: {message}")
+  : Test.Result =
+  let fail = fun message -> Test.fail($"{name}: {message}")
   // Every parse happens on a branch that never holds the case's own declarations.
   let parseBranch = branchWith(prelude)
   match parseOnAs(kind, parseBranch, source) with
@@ -359,9 +350,7 @@ let roundTripAs(
         let _ = SCM.PackageOps.add(secondBranch, second.ops)
         let secondPrint = printAt(secondBranch, 80, second)
         let width =
-          match Stdlib.List.getAt(
-                  [ 20, 48, 200 ],
-                  Stdlib.String.length(name) % 3) with
+          match List.getAt([ 20, 48, 200 ], String.length(name) % 3) with
           | Some(w) -> w
           | None -> 80
 
@@ -369,15 +358,15 @@ let roundTripAs(
         let widthProblems =
           match parseOnAs(kind, parseBranch, widthPrint) with
           | Error(e) ->
-            [ $"width {Stdlib.display(width)}: re-parse failed: {e}\n{widthPrint}" ]
+            [ $"width {display(width)}: re-parse failed: {e}\n{widthPrint}" ]
           | Ok(atWidth) ->
             sameProgram(
-              $"printed at width {Stdlib.display(width)}\n{widthPrint}\n",
+              $"printed at width {display(width)}\n{widthPrint}\n",
               atWidth,
               first)
 
         let problems =
-          Stdlib.List.flatten(
+          List.flatten(
             [ if secondPrint == firstPrint then
                 []
               else
@@ -387,17 +376,11 @@ let roundTripAs(
               widthProblems ])
 
         match problems with
-        | [] -> Stdlib.Test.pass()
-        | _ ->
-          Stdlib.Test.Result.Fail(
-            problems |> Stdlib.List.map(fun p -> $"{name}: {p}"))
+        | [] -> Test.pass()
+        | _ -> Test.Result.Fail(problems |> List.map(fun p -> $"{name}: {p}"))
 
 
-let roundTrip(
-  name: String,
-  source: String,
-  expected: String)
-  : Stdlib.Test.Result =
+let roundTrip(name: String, source: String, expected: String): Test.Result =
   roundTripWith("", name, source, expected)
 
 
@@ -406,7 +389,7 @@ let roundTripPackage(
   name: String,
   source: String,
   expected: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   roundTripAs(LanguageTools.Parser.FileKind.Package, "", name, source, expected)
 
 
@@ -428,7 +411,7 @@ let decoded(e: LanguageTools.ProgramTypes.Expr): String =
   match e with
   | EString(_, segments) ->
     segments
-    |> Stdlib.List.map(fun s ->
+    |> List.map(fun s ->
       match s with
       | StringText(t) -> t
       | StringInterpolation(inner) ->
@@ -440,7 +423,7 @@ let decoded(e: LanguageTools.ProgramTypes.Expr): String =
                == [ "Darklang", "Stdlib", "Display", "display" ] ->
           decoded(literal)
         | _ -> decoded(inner))
-    |> Stdlib.String.join("")
+    |> String.join("")
   | EChar(_, c) -> c
   | _ -> "<not a literal>"
 
@@ -449,62 +432,53 @@ let decodesToString(
   name: String,
   source: String,
   expected: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   match LanguageTools.Parser.Parse.parsePTExpr(source) with
   | Ok(e) ->
     match e with
-    | EString(_, _) -> decoded(e) |> Stdlib.Test.equal(expected)
-    | _ -> Stdlib.Test.fail($"{name}: not a string literal")
+    | EString(_, _) -> decoded(e) |> Test.equal(expected)
+    | _ -> Test.fail($"{name}: not a string literal")
   | Error(e) ->
-    Stdlib.Test.fail(
+    Test.fail(
       $"{name}: parse error: {LanguageTools.Parser.Parse.ParseError.toString(e)}")
 
 
-let decodesToChar(
-  name: String,
-  source: String,
-  expected: String)
-  : Stdlib.Test.Result =
+let decodesToChar(name: String, source: String, expected: String): Test.Result =
   match LanguageTools.Parser.Parse.parsePTExpr(source) with
   | Ok(e) ->
     match e with
-    | EChar(_, c) -> c |> Stdlib.Test.equal(expected)
-    | _ -> Stdlib.Test.fail($"{name}: not a char literal")
+    | EChar(_, c) -> c |> Test.equal(expected)
+    | _ -> Test.fail($"{name}: not a char literal")
   | Error(e) ->
-    Stdlib.Test.fail(
+    Test.fail(
       $"{name}: parse error: {LanguageTools.Parser.Parse.ParseError.toString(e)}")
 
 
 /// <param source> as an expression is refused with <param message>. The parser recovers a tree from
 /// most syntax errors, and `parsePTExpr` must not lower that tree, holes and all, into an `Ok`.
-let exprRejected(
-  name: String,
-  source: String,
-  message: String)
-  : Stdlib.Test.Result =
+let exprRejected(name: String, source: String, message: String): Test.Result =
   match LanguageTools.Parser.Parse.parsePTExpr(source) with
   | Error(e) ->
-    LanguageTools.Parser.Parse.ParseError.toString(e)
-    |> Stdlib.Test.equal(message)
-  | Ok(_) -> Stdlib.Test.fail($"{name}: parsed, but should have been rejected")
+    LanguageTools.Parser.Parse.ParseError.toString(e) |> Test.equal(message)
+  | Ok(_) -> Test.fail($"{name}: parsed, but should have been rejected")
 
 
 /// <param source> as a source file is refused with its syntax diagnostics.
-let sourceFileRejected(name: String, source: String): Stdlib.Test.Result =
+let sourceFileRejected(name: String, source: String): Test.Result =
   match LanguageTools.Parser.Parse.parsePTSourceFileWithOps(
           SCM.Branch.mainBranchId,
           source) with
-  | Error(Syntax([_, ...])) -> Stdlib.Test.pass()
+  | Error(Syntax([_, ...])) -> Test.pass()
   | Error(e) ->
-    Stdlib.Test.fail(
+    Test.fail(
       $"{name}: rejected, but not for its syntax: {LanguageTools.Parser.Parse.ParseError.toString(e)}")
-  | Ok(_) -> Stdlib.Test.fail($"{name}: parsed, but should have been rejected")
+  | Ok(_) -> Test.fail($"{name}: parsed, but should have been rejected")
 
 
 /// The CLI's parse path.
 let cliParse(
   source: String)
-  : Stdlib.Result.Result<
+  : Result.Result<
   (LanguageTools.Parser.CliScript.PTCliScriptModule *
    List<LanguageTools.WrittenTypes.UnresolvedName>),
   LanguageTools.Parser.CliScript.ParseError> =
@@ -517,29 +491,21 @@ let cliParse(
 
 
 /// Rejected with exactly <param message>, which starts with the position.
-let rejected(
-  name: String,
-  source: String,
-  message: String)
-  : Stdlib.Test.Result =
+let rejected(name: String, source: String, message: String): Test.Result =
   match cliParse(source) with
-  | Error(Message(m)) -> m |> Stdlib.Test.equal(message)
-  | Ok(_) -> Stdlib.Test.fail($"{name}: parsed, but should have been rejected")
+  | Error(Message(m)) -> m |> Test.equal(message)
+  | Ok(_) -> Test.fail($"{name}: parsed, but should have been rejected")
 
 
 /// Rejected, with a message that contains <param note>. The message starts with the position.
-let rejectedWithNote(
-  name: String,
-  source: String,
-  note: String)
-  : Stdlib.Test.Result =
+let rejectedWithNote(name: String, source: String, note: String): Test.Result =
   match cliParse(source) with
   | Error(Message(message)) ->
-    if Stdlib.String.contains(message, note) then
-      Stdlib.Test.pass()
+    if String.contains(message, note) then
+      Test.pass()
     else
-      Stdlib.Test.fail($"{name}: the error doesn't say \"{note}\": {message}")
-  | Ok(_) -> Stdlib.Test.fail($"{name}: parsed, but should have been rejected")
+      Test.fail($"{name}: the error doesn't say \"{note}\": {message}")
+  | Ok(_) -> Test.fail($"{name}: parsed, but should have been rejected")
 
 
 /// Parses into fns taking <param parameters>, leaving <param unresolved> for the editor to report.
@@ -548,17 +514,16 @@ let parsesOk(
   source: String,
   parameters: List<List<String>>,
   unresolved: List<List<String>>)
-  : Stdlib.Test.Result =
+  : Test.Result =
   match cliParse(source) with
   | Ok((parsed, names)) ->
     let fns =
       parsed.fns
-      |> Stdlib.List.map(fun fn ->
-        fn.parameters |> Stdlib.List.map(fun p -> p.name))
+      |> List.map(fun fn -> fn.parameters |> List.map(fun p -> p.name))
 
-    let names = names |> Stdlib.List.map(fun((_, path, _)) -> path)
-    (fns, names) |> Stdlib.Test.equal((parameters, unresolved))
-  | Error(Message(message)) -> Stdlib.Test.fail($"{name}: {message}")
+    let names = names |> List.map(fun((_, path, _)) -> path)
+    (fns, names) |> Test.equal((parameters, unresolved))
+  | Error(Message(message)) -> Test.fail($"{name}: {message}")
 
 
 let callWith(f: List<Int64> -> List<Int64>, arg: List<Int64>): List<Int64> =
@@ -573,26 +538,26 @@ let runsDeclaredFn(
   source: String,
   arg: List<Int64>,
   expected: List<Int64>)
-  : Stdlib.Test.Result =
+  : Test.Result =
   let branchId = branchWith("")
   match parseOn(branchId, source) with
-  | Error(e) -> Stdlib.Test.fail($"{name}: parse error: {e}")
+  | Error(e) -> Test.fail($"{name}: parse error: {e}")
   | Ok(parsed) ->
     let _ = SCM.PackageOps.add(branchId, parsed.ops)
     let fnNames =
       parsed.ops
-      |> Stdlib.List.filterMap(fun op ->
+      |> List.filterMap(fun op ->
         match op with
         | SetName(loc, PackageFn(_), _) ->
           Some(
-            Stdlib.String.join(
-              Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]),
+            String.join(
+              List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]),
               "."))
         | _ -> None)
 
     match fnNames with
     | [fnName] ->
       match LanguageTools.Live.applicableByName(branchId, fnName) with
-      | Ok(f) -> callWith(f, arg) |> Stdlib.Test.equal(expected)
-      | Error(e) -> Stdlib.Test.fail($"{name}: {e}")
-    | _ -> Stdlib.Test.fail($"{name}: expected exactly one declared fn")
+      | Ok(f) -> callWith(f, arg) |> Test.equal(expected)
+      | Error(e) -> Test.fail($"{name}: {e}")
+    | _ -> Test.fail($"{name}: expected exactly one declared fn")

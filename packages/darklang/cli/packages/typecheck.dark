@@ -45,8 +45,8 @@ let parseArgs(args: List<String>): ParsedArgs =
     { outputFilter =
         OutputFilter
           { showChecked = showAll
-            showFailed = showAll || failedOnly || Stdlib.Bool.not(hasSpecificFilter)
-            showIncomplete = showAll || incompleteOnly || Stdlib.Bool.not(hasSpecificFilter) }
+            showFailed = showAll || failedOnly || Bool.not(hasSpecificFilter)
+            showIncomplete = showAll || incompleteOnly || Bool.not(hasSpecificFilter) }
       parseErrors = parsed.errors
       positionals = parsed.positionals
       asJson = FlagParser.hasFlag(parsed, "--json")
@@ -55,8 +55,8 @@ let parseArgs(args: List<String>): ParsedArgs =
 
 let fullPath(location: LanguageTools.ProgramTypes.ItemLocation): String =
   [ [ location.owner ], location.modules, [ location.name ] ]
-  |> Stdlib.List.flatten
-  |> Stdlib.String.join(".")
+  |> List.flatten
+  |> String.join(".")
 
 
 let locationsFor(
@@ -93,8 +93,8 @@ let inScope(scope: List<String>, path: String): Bool =
   match scope with
   | [] -> true
   | _ ->
-    let prefix = Stdlib.String.join(scope, ".")
-    path == prefix || Stdlib.String.startsWith(path, prefix + ".")
+    let prefix = String.join(scope, ".")
+    path == prefix || String.startsWith(path, prefix + ".")
 
 
 /// The name, or names, the audit lists an item under.
@@ -111,54 +111,50 @@ let itemLabelIn(
   : String =
   let all =
     locationsFor(branchId, reference)
-    |> Stdlib.List.map(fullPath)
-    |> Stdlib.List.unique
-    |> Stdlib.List.sort
+    |> List.map(fullPath)
+    |> List.unique
+    |> List.sort
 
-  let inside = Stdlib.List.filter(all, fun p -> inScope(scope, p))
-  let paths = if Stdlib.List.isEmpty(inside) then all else inside
+  let inside = List.filter(all, fun p -> inScope(scope, p))
+  let paths = if List.isEmpty(inside) then all else inside
   match paths with
   | [] -> fallbackLabel(reference)
   | [path] -> path
-  | _ -> Stdlib.String.join(paths, ", ")
+  | _ -> String.join(paths, ", ")
 
 
 /// Whether <param path> names a fn, type or value, written with or without its owner.
 let namesAnItem(branchId: Uuid, path: List<String>): Bool =
-  match Stdlib.List.last(path) with
+  match List.last(path) with
   | None -> false
   | Some(name) ->
-    let modules = Stdlib.List.dropLast(path)
-    [ modules, Stdlib.List.prepend(modules, "Darklang") ]
-    |> Stdlib.List.any(fun m ->
+    let modules = List.dropLast(path)
+    [ modules, List.prepend(modules, "Darklang") ]
+    |> List.any(fun m ->
       let found = Query.searchExactMatch(branchId, m, name)
-      Stdlib.Bool.not(
-        Stdlib.List.isEmpty(found.fns)
-        && Stdlib.List.isEmpty(found.types)
-        && Stdlib.List.isEmpty(found.values)))
+      Bool.not(List.isEmpty(found.fns) && List.isEmpty(found.types) && List.isEmpty(found.values)))
 
 
 /// The audit of one fn, type or value, named by <param path>, checked on its own.
 let itemReport(branchId: Uuid, path: List<String>): LanguageTools.AtRestTypeChecker.Report =
-  let name = Stdlib.String.join(path, ".")
+  let name = String.join(path, ".")
   let named = fun location ->
     let full = fullPath(location)
-    full == name || Stdlib.String.endsWith(full, "." + name)
+    full == name || String.endsWith(full, "." + name)
 
-  let modules = Stdlib.List.dropLast(path)
-  let last = Stdlib.List.last(path) |> Stdlib.Option.withDefault("")
+  let modules = List.dropLast(path)
+  let last = List.last(path) |> Option.withDefault("")
   let direct = AtRestCheck.checkNamed(branchId, modules, last)
   let report =
-    if Stdlib.List.isEmpty(direct.items) then
-      AtRestCheck.checkNamed(branchId, Stdlib.List.prepend(modules, "Darklang"), last)
+    if List.isEmpty(direct.items) then
+      AtRestCheck.checkNamed(branchId, List.prepend(modules, "Darklang"), last)
     else
       direct
 
   { report with
       items =
         report.items
-        |> Stdlib.List.filter(fun item ->
-          Stdlib.List.any(locationsFor(branchId, item.item), named)) }
+        |> List.filter(fun item -> List.any(locationsFor(branchId, item.item), named)) }
 
 
 /// The item under every name it has on the branch.
@@ -171,12 +167,12 @@ let itemLabel(branchId: Uuid, reference: LanguageTools.ProgramTypes.Reference): 
 /// the item calls something that is not there.
 let namesNothing(item: LanguageTools.AtRestTypeChecker.ItemReport): Bool =
   item.warnings
-  |> Stdlib.List.findFirst(fun w ->
+  |> List.findFirst(fun w ->
     match w.code with
     | UnresolvedFunctionName | UnresolvedValueName | UnresolvedTypeName | UnresolvedTraitName ->
       true
     | _ -> false)
-  |> Stdlib.Option.isSome
+  |> Option.isSome
 
 
 /// The checker's verdict, except that an item it could not prove because it names something
@@ -191,7 +187,7 @@ let auditVerdict(
 
 let counts(items: List<LanguageTools.AtRestTypeChecker.ItemReport>): Counts =
   items
-  |> Stdlib.List.fold(
+  |> List.fold(
     Counts { checkedCount = 0, failedCount = 0, incompleteCount = 0, unresolvedCount = 0 },
     fun(acc, item) ->
       match auditVerdict(item), item.verdict with
@@ -221,9 +217,9 @@ let listed(
   items: List<LanguageTools.AtRestTypeChecker.ItemReport>)
   : List<(String * LanguageTools.AtRestTypeChecker.ItemReport)> =
   items
-  |> Stdlib.List.filter(fun item -> shows(outputFilter, item))
-  |> Stdlib.List.map(fun item -> (itemLabelIn(branchId, scope, item.item), item))
-  |> Stdlib.List.sortBy(fun((label, _)) -> label)
+  |> List.filter(fun item -> shows(outputFilter, item))
+  |> List.map(fun item -> (itemLabelIn(branchId, scope, item.item), item))
+  |> List.sortBy(fun((label, _)) -> label)
 
 
 let printItem(
@@ -235,15 +231,15 @@ let printItem(
   match auditVerdict(item) with
   | Checked ->
     if outputFilter.showChecked then
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"checked: {label}"))
+      printLine(Cli.UI.Colors.success($"checked: {label}"))
   | Failed ->
     if outputFilter.showFailed then
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.error($"failed: {label}"))
-      AtRestCheck.itemIssueLines(branchId, item, []) |> Stdlib.printLines
+      printLine(Cli.UI.Colors.error($"failed: {label}"))
+      AtRestCheck.itemIssueLines(branchId, item, []) |> printLines
   | Incomplete ->
     if outputFilter.showIncomplete then
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.warning($"incomplete: {label}"))
-      AtRestCheck.itemIssueLines(branchId, item, []) |> Stdlib.printLines
+      printLine(Cli.UI.Colors.warning($"incomplete: {label}"))
+      AtRestCheck.itemIssueLines(branchId, item, []) |> printLines
 
 
 // The --json rendering. The same data the human view renders, typed: `docs for-ai` promises every
@@ -265,40 +261,36 @@ let jsonReport(
 
   let items =
     listed(branchId, scope, outputFilter, report.items)
-    |> Stdlib.List.map(fun((label, item)) ->
+    |> List.map(fun((label, item)) ->
       let issues =
-        AtRestCheck.itemIssueLines(branchId, item, [])
-        |> Stdlib.List.map(fun l -> Stdlib.String.trim(l))
+        AtRestCheck.itemIssueLines(branchId, item, []) |> List.map(fun l -> String.trim(l))
 
-      Stdlib.AltJson.Json.Object(
-        [ ("name", Stdlib.AltJson.Json.String(label))
-          ("verdict", Stdlib.AltJson.Json.String(verdictWord(auditVerdict(item))))
-          (
-            "issues",
-            Stdlib.AltJson.Json.Array(
-              issues |> Stdlib.List.map(fun l -> Stdlib.AltJson.Json.String(l)))) ]))
+      AltJson.Json.Object(
+        [ ("name", AltJson.Json.String(label))
+          ("verdict", AltJson.Json.String(verdictWord(auditVerdict(item))))
+          ("issues", AltJson.Json.Array(issues |> List.map(fun l -> AltJson.Json.String(l)))) ]))
 
-  Stdlib.AltJson.format(
-    Stdlib.AltJson.Json.Object(
+  AltJson.format(
+    AltJson.Json.Object(
       [ (
           "verdict",
-          Stdlib.AltJson.Json.String(
+          AltJson.Json.String(
             if totals.failedCount > 0 then "failed" else verdictWord(report.verdict)))
 
-        ("checked", Stdlib.AltJson.Json.Integer(totals.checkedCount))
-        ("failed", Stdlib.AltJson.Json.Integer(totals.failedCount))
-        ("incomplete", Stdlib.AltJson.Json.Integer(totals.incompleteCount))
-        ("total", Stdlib.AltJson.Json.Integer(total))
-        ("items", Stdlib.AltJson.Json.Array(items)) ]))
+        ("checked", AltJson.Json.Integer(totals.checkedCount))
+        ("failed", AltJson.Json.Integer(totals.failedCount))
+        ("incomplete", AltJson.Json.Integer(totals.incompleteCount))
+        ("total", AltJson.Json.Integer(total))
+        ("items", AltJson.Json.Array(items)) ]))
 
 
 let execute(state: AppState, args: List<String>): AppState =
   let parsed = parseArgs(args)
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) then
+  if Bool.not(List.isEmpty(parsed.parseErrors)) then
     printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
     Stderr.usage(usage)
     failed(state)
-  else if Stdlib.List.length(parsed.positionals) > 1 then
+  else if List.length(parsed.positionals) > 1 then
     printError("typecheck takes at most one module or name to scope the audit to")
     Stderr.usage(usage)
     failed(state)
@@ -312,7 +304,7 @@ let execute(state: AppState, args: List<String>): AppState =
     // an answer about one module should not pay for the rest.
     let scope =
       match parsed.positionals with
-      | [one] -> Stdlib.String.split(one, ".")
+      | [one] -> String.split(one, ".")
       | _ -> []
 
     let report =
@@ -320,13 +312,13 @@ let execute(state: AppState, args: List<String>): AppState =
       | [] -> AtRestCheck.checkBranch(state.currentBranchId)
       | _ ->
         let inModule = AtRestCheck.checkModule(state.currentBranchId, scope)
-        if Stdlib.List.isEmpty(inModule.items) && namesAnItem(state.currentBranchId, scope) then
+        if List.isEmpty(inModule.items) && namesAnItem(state.currentBranchId, scope) then
           itemReport(state.currentBranchId, scope)
         else
           inModule
 
     let totals = counts(report.items)
-    let total = Stdlib.List.length(report.items)
+    let total = List.length(report.items)
 
     // An audit that found failures says so in its exit code, so a script or a gate can tell.
     let finished = if totals.failedCount > 0 then failed(state) else state
@@ -335,48 +327,46 @@ let execute(state: AppState, args: List<String>): AppState =
     // nothing in it (that comes back Checked), so it must not report the branch as type-checked.
     if
       report.verdict == LanguageTools.AtRestTypeChecker.Verdict.Incomplete
-      && Stdlib.List.isEmpty(report.items)
+      && List.isEmpty(report.items)
     then
       printError("The type audit could not run, so nothing was checked:")
       Stderr.lines(AtRestCheck.issueLines(state.currentBranchId, report.warnings))
       failed(state)
     // A module with nothing in it is not on this branch: modules exist only through what they hold.
     // Answering "checked 0" about a typo read as a clean audit.
-    else if
-      Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.positionals)) && Stdlib.List.isEmpty(report.items)
-    then
-      let name = Stdlib.String.join(parsed.positionals, "")
+    else if Bool.not(List.isEmpty(parsed.positionals)) && List.isEmpty(report.items) then
+      let name = String.join(parsed.positionals, "")
       printError($"no module named {name} on this branch")
       failed(state)
     else if parsed.asJson then
-      Stdlib.printLine(
+      printLine(
         jsonReport(state.currentBranchId, scope, parsed.outputFilter, report, totals, total))
 
       finished
     else
-      let checkedCount = Stdlib.display(totals.checkedCount)
+      let checkedCount = display(totals.checkedCount)
       let failedCount =
         if totals.unresolvedCount > 0 then
-          $"{Stdlib.display(totals.failedCount)} ({Stdlib.display(totals.unresolvedCount)} name something that does not exist)"
+          $"{display(totals.failedCount)} ({display(totals.unresolvedCount)} name something that does not exist)"
         else
-          Stdlib.display(totals.failedCount)
+          display(totals.failedCount)
 
-      let incompleteCount = Stdlib.display(totals.incompleteCount)
-      let totalCount = Stdlib.display(total)
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.boldText("At-rest package type audit"))
+      let incompleteCount = display(totals.incompleteCount)
+      let totalCount = display(total)
+      printLine(Cli.UI.Colors.boldText("At-rest package type audit"))
 
-      Stdlib.printLine(
+      printLine(
         $"checked {checkedCount}, failed {failedCount}, incomplete {incompleteCount}, total {totalCount}")
 
       listed(state.currentBranchId, scope, parsed.outputFilter, report.items)
-      |> Stdlib.List.iter(fun((label, item)) ->
+      |> List.iter(fun((label, item)) ->
         printItem(state.currentBranchId, parsed.outputFilter, label, item))
 
-      if Stdlib.List.isEmpty(report.items) then
+      if List.isEmpty(report.items) then
         match report.verdict with
         | Incomplete ->
-          Stdlib.printLine(Stdlib.Cli.UI.Colors.warning("The audit could not complete:"))
-          AtRestCheck.issueLines(state.currentBranchId, report.warnings) |> Stdlib.printLines
+          printLine(Cli.UI.Colors.warning("The audit could not complete:"))
+          AtRestCheck.issueLines(state.currentBranchId, report.warnings) |> printLines
         | Checked | Failed -> ()
 
       finished
@@ -400,7 +390,7 @@ let help(_state: AppState): String =
     ""
     "Without a filter, failed and incomplete declarations are listed."
     "--failed and --incomplete may be combined; --all is mutually exclusive." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =

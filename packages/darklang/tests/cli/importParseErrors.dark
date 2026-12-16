@@ -6,7 +6,7 @@ test oneBrokenDeclarationCanBeRetriedOnItsOwn = Instance.withInstance(fun i ->
   let source =
     "let ok(): Int64 = 1\nlet bad(): Int64 = (fun (n: Int64) -> n)(1)\n"
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.Mixed" ])
 
   let (viewCode, _) = Instance.ran(i, [ "view", "Me.Mixed.ok", "--raw" ])
@@ -16,7 +16,7 @@ test oneBrokenDeclarationCanBeRetriedOnItsOwn = Instance.withInstance(fun i ->
   let (retryCode, _) =
     Instance.ran(i, [ "fn", "/Me.Mixed.bad", "(): Int64 = (fun n -> n)(1)" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "the parse error")
       Instance.exitedWith(viewCode, 0, "the valid item was saved")
       Instance.exitedWith(brokenCode, 1, "the broken item was skipped")
@@ -50,9 +50,9 @@ test callerOfUnparsedSiblingSaysSo = Instance.withInstance(fun i ->
   let source =
     "let parseRepo(s: String): String =\n  s + +\nlet count(s: String): Int64 = Stdlib.String.length(parseRepo(s))\n"
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (_, out) = Instance.ran(i, [ "import", path, "/Me.Sibling" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "`parseRepo` was not saved because it did not parse",
@@ -64,11 +64,11 @@ test callerOfUnparsedSiblingSaysSo = Instance.withInstance(fun i ->
 test expressionsAtModuleScopeAreNotSaved = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/stray.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(path, "let ok(): Int64 = 1\n42\nok()\n")
+    Cli.File.writeAtomic(path, "let ok(): Int64 = 1\n42\nok()\n")
     |> Builtin.unwrap
 
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.Stray" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the declaration is saved")
       Instance.says(
         out,
@@ -83,9 +83,9 @@ test missingDelimiterDoesNotRejectTheNextDeclaration =
   Instance.withInstance(fun i ->
     let path = Instance.home(i) + "/boundary.dark"
     let source = "let bad(): Int64 = (1\nlet ok(): Int64 = 2\n"
-    let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+    let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
     let (code, out) = Instance.ran(i, [ "import", path, "/Me.Boundary" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 1, "the parse error")
         Instance.says(
           out,
@@ -99,9 +99,9 @@ test missingDelimiterDoesNotRejectTheNextDeclaration =
 test missingBodyDoesNotConsumeTheNextSibling = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/empty-body.dark"
   let source = "module Inner =\n  let bad(): Int64 =\n  let ok(): Int64 = 2\n"
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.EmptyBody" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "the missing body")
       Instance.says(
         out,
@@ -121,10 +121,10 @@ test damagedDeclarationDoesNotReplaceAnExistingItem =
     let source =
       "#let bad(): Int64 = 1\nlet alsoBad(): Int64 = 1)\nlet ok(): Int64 = 2\n"
 
-    let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+    let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
     let (code, out) = Instance.ran(i, [ "import", path, "/Me.StraySyntax" ])
     let (evalCode, answer) = Instance.ran(i, [ "eval", "Me.StraySyntax.bad()" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(setupCode, 0, "the existing version")
         Instance.exitedWith(code, 1, "the stray syntax")
         Instance.says(
@@ -139,7 +139,7 @@ test damagedDeclarationDoesNotReplaceAnExistingItem =
           0,
           "the existing version is still present")
 
-        Stdlib.Test.equal(Stdlib.String.trim(answer), "7") ]))
+        Test.equal(String.trim(answer), "7") ]))
 
 
 test malformedHeaderDoesNotMoveItsChildrenToTheParent =
@@ -148,9 +148,9 @@ test malformedHeaderDoesNotMoveItsChildrenToTheParent =
     let source =
       "let ok(): Int64 = 1\nmodule .Inner\nlet misplaced(): Int64 = 2\n"
 
-    let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+    let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
     let (code, out) = Instance.ran(i, [ "import", path, "/Me.BadHeader" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 1, "the malformed module header")
         Instance.says(out, "expected a module name", "the broken header")
         Instance.expectExit(i, [ "view", "Me.BadHeader.ok", "--raw" ], 0)
@@ -163,9 +163,9 @@ test trailingHeaderTextDoesNotSaveChildrenUnderAnUncertainName =
     let source =
       "let ok(): Int64 = 1\nmodule Inner Extra\nlet misplaced(): Int64 = 2\n"
 
-    let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+    let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
     let (code, out) = Instance.ran(i, [ "import", path, "/Me.TrailingHeader" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 1, "the malformed module header")
         Instance.says(
           out,
@@ -186,13 +186,13 @@ test nestedDeclarationsAreStillSavedTogether = Instance.withInstance(fun i ->
     "module Nested =\n  let caller(): Int64 = leaf()\n  let bad(): Int64 = 2 #\n"
     + "  let leaf(): Int64 = 3\n"
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.NestedDraft" ])
 
   let (evalCode, answer) =
     Instance.ran(i, [ "eval", "Me.NestedDraft.Nested.caller()" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "the lexical error")
       Instance.says(out, "unexpected character: '#'", "the lexical diagnostic")
 
@@ -207,19 +207,19 @@ test nestedDeclarationsAreStillSavedTogether = Instance.withInstance(fun i ->
         0,
         "a forward reference between saved siblings")
 
-      Stdlib.Test.equal(Stdlib.String.trim(answer), "3") ]))
+      Test.equal(String.trim(answer), "3") ]))
 
 
 test everyParseErrorIsShown = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/two.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(
+    Cli.File.writeAtomic(
       path,
       "let alphabet: String = \"abc\"\nval limit: = 6\n")
     |> Builtin.unwrap
 
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.TwoErrs" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "nothing was saved")
       Instance.says(out, "must use 'val'", "the first error")
       Instance.says(out, "line 2, column 12", "the second error") ]))
@@ -228,13 +228,13 @@ test everyParseErrorIsShown = Instance.withInstance(fun i ->
 test semicolonsSayCommas = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/semis.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(
+    Cli.File.writeAtomic(
       path,
       "type P = { x: Int64; y: Int64 }\nlet f(): List<Int64> = [1; 2]\n")
     |> Builtin.unwrap
 
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.Semis" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "nothing was saved")
       Instance.says(
         out,

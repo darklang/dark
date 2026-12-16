@@ -4,13 +4,13 @@ module Darklang.Cli.Format
 /// The `.dark` files at <param path>: the file itself, or every one under the directory, in
 /// order.
 let darkFiles(path: String): List<String> =
-  if Stdlib.Cli.Dir.exists(path) then
-    Stdlib.Cli.Dir.listFullPaths(path)
-    |> Stdlib.Result.withDefault([])
-    |> Stdlib.List.sort
-    |> Stdlib.List.map(fun p -> darkFiles(p))
-    |> Stdlib.List.flatten
-  else if Stdlib.String.endsWith(path, ".dark") then
+  if Cli.Dir.exists(path) then
+    Cli.Dir.listFullPaths(path)
+    |> Result.withDefault([])
+    |> List.sort
+    |> List.map(fun p -> darkFiles(p))
+    |> List.flatten
+  else if String.endsWith(path, ".dark") then
     [ path ]
   else
     []
@@ -40,9 +40,9 @@ let settle(
     else if check then
       (Outcome.Changed, formatted.asWritten)
     else
-      match Stdlib.Cli.File.writeText(path, formatted.text) with
+      match Cli.File.writeText(path, formatted.text) with
       | Ok(_) -> (Outcome.Changed, formatted.asWritten)
-      | Error(e) -> (Outcome.Failed(Stdlib.display(e)), [])
+      | Error(e) -> (Outcome.Failed(display(e)), [])
 
 
 /// Every file in <param files>, read, formatted and settled. Reading and writing stay in order
@@ -52,35 +52,30 @@ let formatFiles(
   files: List<String>,
   check: Bool)
   : List<(String * (Outcome * List<String>))> =
-  let reads =
-    files
-    |> Stdlib.List.map(fun f ->
-      (f, Stdlib.Cli.File.readText(f) |> Stdlib.Result.mapError(Stdlib.display)))
+  let reads = files |> List.map(fun f -> (f, Cli.File.readText(f) |> Result.mapError(display)))
 
   let formatted =
     reads
-    |> Stdlib.List.map(fun pair ->
-      Stdlib.Tuple2.second(pair)
-      |> Stdlib.Result.andThen(fun text ->
+    |> List.map(fun pair ->
+      Tuple2.second(pair)
+      |> Result.andThen(fun text ->
         LanguageTools.Formatter.source(branchId, PrettyPrinter.ProgramTypes.sourceWidth, text)))
 
-  Stdlib.List.zipShortest(reads, formatted)
-  |> Stdlib.List.map(fun pair ->
+  List.zipShortest(reads, formatted)
+  |> List.map(fun pair ->
     let ((f, read), result) = pair
     (f, settle(f, read, result, check)))
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let check = Stdlib.List.contains(args, "--check")
-  let showAsWritten = Stdlib.List.contains(args, "--as-written")
-  let paths =
-    args |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(Stdlib.String.startsWith(a, "--")))
-
+  let check = List.contains(args, "--check")
+  let showAsWritten = List.contains(args, "--as-written")
+  let paths = args |> List.filter(fun a -> Bool.not(String.startsWith(a, "--")))
   match paths with
   | ["-"] ->
     let result =
-      Stdlib.Cli.Stdin.readAll()
-      |> Stdlib.Result.andThen(fun text ->
+      Cli.Stdin.readAll()
+      |> Result.andThen(fun text ->
         LanguageTools.Formatter.source(
           state.currentBranchId,
           PrettyPrinter.ProgramTypes.sourceWidth,
@@ -88,7 +83,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
     match result with
     | Ok(formatted) ->
-      Stdlib.print(formatted.text)
+      print(formatted.text)
       state
     | Error(e) ->
       printError(e)
@@ -98,7 +93,7 @@ let execute(state: AppState, args: List<String>): AppState =
     Stderr.usage("format [--check] <file-or-directory>...")
     failed(state)
   | paths ->
-    match paths |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.Cli.File.exists(p))) with
+    match paths |> List.filter(fun p -> Bool.not(Cli.File.exists(p))) with
     | [missing, ...] ->
       printError($"Nothing at {missing}.")
       failed(state)
@@ -110,14 +105,14 @@ let execute(state: AppState, args: List<String>): AppState =
 let formatAll(state: AppState, paths: List<String>, check: Bool, showAsWritten: Bool): AppState =
   let files =
     paths
-    |> Stdlib.List.map(fun p -> darkFiles(p))
-    |> Stdlib.List.flatten
+    |> List.map(fun p -> darkFiles(p))
+    |> List.flatten
 
   let results = formatFiles(state.currentBranchId, files, check)
   let count(want: Outcome -> Bool): Int64 =
     results
-    |> Stdlib.List.filter(fun r -> want(Stdlib.Tuple2.first(Stdlib.Tuple2.second(r))))
-    |> Stdlib.List.length
+    |> List.filter(fun r -> want(Tuple2.first(Tuple2.second(r))))
+    |> List.length
 
   let changed = count(fun o ->
     match o with
@@ -129,28 +124,27 @@ let formatAll(state: AppState, paths: List<String>, check: Bool, showAsWritten: 
     | Failed(_) -> true
     | _ -> false)
 
-  let unchanged = Stdlib.List.length(files) - changed - failedCount
+  let unchanged = List.length(files) - changed - failedCount
   results
-  |> Stdlib.List.iter(fun r ->
+  |> List.iter(fun r ->
     let (file, (outcome, asWritten)) = r
     match outcome with
     | Failed(e) -> printError($"{file}: {e}")
-    | Changed -> if check then Stdlib.printLine($"{file}: not formatted") else ()
+    | Changed -> if check then printLine($"{file}: not formatted") else ()
     | Unchanged -> ()
 
     if showAsWritten then
-      asWritten
-      |> Stdlib.List.iter(fun name -> Stdlib.printLine($"{file}: {name} printed as written"))
+      asWritten |> List.iter(fun name -> printLine($"{file}: {name} printed as written"))
     else
       ())
 
   let summary =
     if check then
-      $"{Stdlib.display(changed)} not formatted, {Stdlib.display(unchanged)} formatted"
+      $"{display(changed)} not formatted, {display(unchanged)} formatted"
     else
-      $"{Stdlib.display(changed)} formatted, {Stdlib.display(unchanged)} already were"
+      $"{display(changed)} formatted, {display(unchanged)} already were"
 
-  let failures = if failedCount == 0 then "" else $", {Stdlib.display(failedCount)} failed"
+  let failures = if failedCount == 0 then "" else $", {display(failedCount)} failed"
   printQuiet(summary + failures)
   if failedCount > 0 || check && changed > 0 then failed(state) else state
 
@@ -171,4 +165,4 @@ let help(_state: AppState): String =
     "                 placed"
     ""
     "Formatting never changes what code means: every declaration hashes as it did." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

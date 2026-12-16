@@ -1,10 +1,10 @@
 module Darklang.Language.Tests.Enums
 
 test options =
-  Stdlib.Test.all(
-    [ None |> Stdlib.Test.equal(None)
-      Stdlib.List.head([]) == None |> Stdlib.Test.equal(true)
-      Stdlib.List.head([]) |> Stdlib.Test.equal(None) ])
+  Test.all(
+    [ None |> Test.equal(None)
+      List.head([]) == None |> Test.equal(true)
+      List.head([]) |> Test.equal(None) ])
 
 
 test okPayloadErrorRaises =
@@ -58,20 +58,20 @@ module Errors =
 
 
     test matching =
-      Stdlib.Test.all(
+      Test.all(
         [ (match MyEnum.C("test") with
            | C(v) -> v)
-          |> Stdlib.Test.equal("test")
+          |> Test.equal("test")
 
           (match MyEnum.C("test") with
            | 5 -> "unmatched because it's not an int"
            | C(v) -> v)
-          |> Stdlib.Test.equal("test")
+          |> Test.equal("test")
 
           (match MyEnum.C("test") with
            | D -> "unmatched because case name does not exist"
            | C(_) -> 2)
-          |> Stdlib.Test.equal(2) ])
+          |> Test.equal(2) ])
 
 
     test patternWithoutPayloadRaises =
@@ -92,23 +92,23 @@ module Simple =
 
 
   test equality =
-    Stdlib.Test.all(
+    Test.all(
       [ (let a = AorB.A
          let b = AorB.B
          a == b)
-        |> Stdlib.Test.equal(false)
+        |> Test.equal(false)
 
         (let a1 = AorB.A
          let a2 = AorB.A
          a1 == a2)
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
-        AorB.A == AorB.A |> Stdlib.Test.equal(true)
+        AorB.A == AorB.A |> Test.equal(true)
 
-        AorB.A == AorB.B |> Stdlib.Test.equal(false)
+        AorB.A == AorB.B |> Test.equal(false)
 
-        Stdlib.List.unique([ AorB.A, AorB.B, AorB.A, AorB.A, AorB.B ])
-        |> Stdlib.Test.equal([ AorB.A, AorB.B ]) ])
+        List.unique([ AorB.A, AorB.B, AorB.A, AorB.A, AorB.B ])
+        |> Test.equal([ AorB.A, AorB.B ]) ])
 
 
   module EnumReference =
@@ -118,9 +118,9 @@ module Simple =
 
 
     test payloadEquality =
-      Stdlib.Test.all(
-        [ CorD.C(5) != CorD.D(AorB.B) |> Stdlib.Test.equal(true)
-          CorD.D(AorB.A) == CorD.D(AorB.A) |> Stdlib.Test.equal(true) ])
+      Test.all(
+        [ CorD.C(5) != CorD.D(AorB.B) |> Test.equal(true)
+          CorD.D(AorB.A) == CorD.D(AorB.A) |> Test.equal(true) ])
 
 
 module MixedCases =
@@ -132,11 +132,9 @@ module MixedCases =
 
 
   test equality =
-    Stdlib.Test.all(
-      [ EnumOfMixedCases.W == EnumOfMixedCases.Y(1) |> Stdlib.Test.equal(false)
-
-        EnumOfMixedCases.Y(1) == EnumOfMixedCases.Y(1)
-        |> Stdlib.Test.equal(true) ])
+    Test.all(
+      [ EnumOfMixedCases.W == EnumOfMixedCases.Y(1) |> Test.equal(false)
+        EnumOfMixedCases.Y(1) == EnumOfMixedCases.Y(1) |> Test.equal(true) ])
 
 
   test xWrongTypeRaises =
@@ -163,28 +161,28 @@ module MixedCases =
 
 
   test listsAndMatching =
-    Stdlib.Test.all(
+    Test.all(
       [ (let values =
            [ EnumOfMixedCases.W
              EnumOfMixedCases.X("testX")
              EnumOfMixedCases.Y(5)
              EnumOfMixedCases.Z("testZ", 2) ]
-         match Stdlib.List.getAt(values, 3) with
+         match List.getAt(values, 3) with
          | Some(z) -> Ok(z)
          | None -> Error("Failure"))
-        |> Stdlib.Test.equal(Ok(EnumOfMixedCases.Z("testZ", 2)))
+        |> Test.equal(Ok(EnumOfMixedCases.Z("testZ", 2)))
 
         ([ EnumOfMixedCases.W
            EnumOfMixedCases.X("testX")
            EnumOfMixedCases.Y(5)
            EnumOfMixedCases.Z("testZ", 2) ]
-         |> Stdlib.List.map(fun v ->
+         |> List.map(fun v ->
            match v with
            | X(s) -> "X " + s
            | Z(s, _i) -> "Z " + s
-           | Y(y) -> "Y " + Stdlib.display(y)
+           | Y(y) -> "Y " + display(y)
            | W -> "a simple W"))
-        |> Stdlib.Test.equal([ "a simple W", "X testX", "Y 5", "Z testZ" ]) ])
+        |> Test.equal([ "a simple W", "X testX", "Y 5", "Z testZ" ]) ])
 
 
 module TuplesVsNonTuples =
@@ -194,14 +192,14 @@ module TuplesVsNonTuples =
 
 
   test matching =
-    Stdlib.Test.all(
+    Test.all(
       [ (match Tuples.NotTuple("printer broke", 7) with
          | NotTuple(reason, 7) -> reason)
-        |> Stdlib.Test.equal("printer broke")
+        |> Test.equal("printer broke")
 
         (match Tuples.Tuple(("printer broke", 7)) with
          | Tuple((reason, 7)) -> reason)
-        |> Stdlib.Test.equal("printer broke") ])
+        |> Test.equal("printer broke") ])
 
 
   test tupleForTwoFieldsRaises =
@@ -221,13 +219,13 @@ module Recursive =
 
 
   test trees =
-    Stdlib.Test.all(
+    Test.all(
       [ Tree.Node(Tree.Leaf, Tree.Leaf)
-        |> Stdlib.Test.equal(Tree.Node(Tree.Leaf, Tree.Leaf))
+        |> Test.equal(Tree.Node(Tree.Leaf, Tree.Leaf))
 
         Tree.Node(Tree.Leaf, Tree.Leaf)
         == Tree.Node(Tree.Leaf, Tree.Node(Tree.Leaf, Tree.Leaf))
-        |> Stdlib.Test.equal(false) ])
+        |> Test.equal(false) ])
 
 
 module Polymorphism =
@@ -264,7 +262,7 @@ module Polymorphism =
 
 
   let ofList(values: List<'a>, cmp: ('a, 'a) -> Int64): RBTree<'a> =
-    Stdlib.List.fold(values, RBTree.Empty, fun(tree, value) ->
+    List.fold(values, RBTree.Empty, fun(tree, value) ->
       insert(tree, value, cmp))
 
 
@@ -272,7 +270,7 @@ module Polymorphism =
     match tree with
     | Empty -> acc
     | Node(_, left, value, right) ->
-      toList'(left, Stdlib.List.prepend(toList'(right, acc), value))
+      toList'(left, List.prepend(toList'(right, acc), value))
 
 
   let toList(tree: RBTree<'a>): List<'a> =
@@ -293,7 +291,7 @@ module Polymorphism =
      == ([ 3, 5, -2, 1 ]
          |> ofList(intCmp)
          |> toList))
-    |> Stdlib.Test.equal(true)
+    |> Test.equal(true)
 
 
 // A type argument the first field leaves partial is filled in by a later one.

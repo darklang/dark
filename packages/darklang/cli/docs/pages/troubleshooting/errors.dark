@@ -18,7 +18,7 @@ showing the expected syntax.
 ```
 error[PARSE-UNEXPECTED] at 1:1: arguments go in parentheses, separated by
   commas
-  hint: write `Stdlib.List.map(a, b)` rather than `Stdlib.List.map a b`
+  hint: write `List.map(a, b)` rather than `List.map a b`
 ```
 
 Enclose function arguments in parentheses and separate them with commas:
@@ -101,7 +101,7 @@ Use `\\` for a literal backslash. See `dark docs escapes` for every escape.
 ### Name not found
 
 ```
-error: Stdlib.List.lenght not found. Did you mean `Stdlib.List.length`?
+error: Stdlib.List.lenght not found. Did you mean `List.length`?
 ```
 
 Check spelling and capitalization. Standard library names work with or without
@@ -147,7 +147,7 @@ Saving a package item reports its type errors and keeps it as a draft:
 ```
 ! Created function MyApp.label
   error: [TypeMismatch] In the function's return value: expected String, got
-  Int64 (wrap it in `Stdlib.display`) (line 1, column 22); saved as a draft,
+  Int64 (wrap it in `display`) (line 1, column 22); saved as a draft,
   `dark commit` will refuse it
 ```
 
@@ -157,7 +157,7 @@ Saving a package item reports its type errors and keeps it as a draft:
 error: cannot commit: the at-rest type check found definite errors.
     MyApp.label:
       - [TypeMismatch] In the function's return value: expected String, got
-        Int64 (wrap it in `Stdlib.display`) (line 1, column 32)
+        Int64 (wrap it in `display`) (line 1, column 32)
   hint: fix them, or `dark commit --allow-type-errors` to record them as-is.
 ```
 
@@ -175,7 +175,7 @@ Collection functions generally take the collection first, followed by
 additional arguments.
 
 ```dark
-Stdlib.List.map([1, 2], fun x -> x + 1)
+List.map([1, 2], fun x -> x + 1)
 // => [2, 3]
 ```
 
@@ -186,13 +186,13 @@ signatures.
 
 ```
 error: Darklang.Stdlib.printLine's 1st parameter `str` expects String, but got
-  Int64 (5). Try wrapping it with `Stdlib.display`.
+  Int64 (5). Try wrapping it with `display`.
 ```
 
 Convert the value to a `String` using @Stdlib.display.
 
 ```dark
-Stdlib.display(5)
+display(5)
 // => "5"
 ```
 
@@ -224,7 +224,7 @@ match Some((1, 2)) with
 ```
 error: Cannot perform numeric operation on Int64 and Float64. Both sides must
   be the same type. Write the number with a decimal point, as `5.0`, or
-  convert with `Stdlib.Int64.toFloat64(n)`.
+  convert with `Int64.toFloat64(n)`.
 ```
 
 Convert the operands to the same numeric type before performing the operation.
@@ -238,7 +238,7 @@ Convert the operands to the same numeric type before performing the operation.
 
 ```
 error: Cannot perform numeric operation on String and Int64. To join them,
-  make the Int64 a String with `Stdlib.display`, or interpolate it:
+  make the Int64 a String with `display`, or interpolate it:
   `$"total: {n}"`.
 ```
 
@@ -247,7 +247,7 @@ Use @Stdlib.display or string interpolation.
 ```dark
 let n = 5
 
-"total: " + Stdlib.display(n)    // => "total: 5"
+"total: " + display(n)           // => "total: 5"
 $"total: {n}"                    // => "total: 5"
 ```
 
@@ -291,7 +291,7 @@ When code runs:
 ```
 error: List<Int64> has no implementation of Darklang.Stdlib.Display. Write
   `impl Display for List<Int64> = ...`, or run `dark impls Display` to see
-  which types do. `Stdlib.inspect` shows any value
+  which types do. `inspect` shows any value
 ```
 
 When a package item is saved or type-checked:
@@ -299,7 +299,7 @@ When a package item is saved or type-checked:
 ```
 [MissingImpl] List<Int64> has no implementation of Darklang.Stdlib.Display,
   and this function requires one (`'a: Darklang.Stdlib.Display`).
-  `Stdlib.inspect` shows any value.
+  `inspect` shows any value.
 ```
 
 The type does not implement a required trait. Use `dark impls <Trait>` to see

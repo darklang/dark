@@ -16,8 +16,8 @@ let formatHash(hash: LanguageTools.ProgramTypes.Hash, long: Bool): String =
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let long = Stdlib.List.any(args, fun a -> a == "--long" || a == "--full")
-  let filteredArgs = args |> Stdlib.List.filter(fun a -> a != "--long" && a != "--full")
+  let long = List.any(args, fun a -> a == "--long" || a == "--full")
+  let filteredArgs = args |> List.filter(fun a -> a != "--long" && a != "--full")
   match filteredArgs with
   | [locationStr, ...] ->
     let branchId = state.currentBranchId
@@ -30,33 +30,31 @@ let execute(state: AppState, args: List<String>): AppState =
         match location with
         | Root | At(Module(_)) -> None
         | At(Type(loc)) ->
-          LanguageTools.PackageManager.Type.find(branchId, loc)
-          |> Stdlib.Option.map(fun h -> ("type", h))
+          LanguageTools.PackageManager.Type.find(branchId, loc) |> Option.map(fun h -> ("type", h))
         | At(Fn(loc)) ->
           LanguageTools.PackageManager.Function.find(branchId, loc)
-          |> Stdlib.Option.map(fun h -> ("fn", h))
+          |> Option.map(fun h -> ("fn", h))
         | At(Value(loc)) ->
           LanguageTools.PackageManager.Value.find(branchId, loc)
-          |> Stdlib.Option.map(fun h -> ("value", h))
+          |> Option.map(fun h -> ("value", h))
         | At(Trait(loc)) ->
           LanguageTools.PackageManager.Trait.find(branchId, loc)
-          |> Stdlib.Option.map(fun h -> ("trait", h))
+          |> Option.map(fun h -> ("trait", h))
         | At(TraitImpl(loc)) ->
           LanguageTools.PackageManager.TraitImpl.find(branchId, loc)
-          |> Stdlib.Option.map(fun h -> ("impl", h))
+          |> Option.map(fun h -> ("impl", h))
         | At(Test(loc)) ->
-          LanguageTools.PackageManager.Test.find(branchId, loc)
-          |> Stdlib.Option.map(fun h -> ("test", h))
+          LanguageTools.PackageManager.Test.find(branchId, loc) |> Option.map(fun h -> ("test", h))
 
       match found with
       | Some((kindStr, hash)) ->
-        Stdlib.printLine($"{kindStr} {formatHash(hash, long)}")
+        printLine($"{kindStr} {formatHash(hash, long)}")
         state
       | None ->
         // A module resolves fine and simply has nothing to hash: it is a path, not content.
         match location with
         | At(Module(m)) ->
-          let dotted = Stdlib.String.join(LanguageTools.ProgramTypes.ModulePath.toNamePath(m), ".")
+          let dotted = String.join(LanguageTools.ProgramTypes.ModulePath.toNamePath(m), ".")
           printError($"{dotted} is a module, and a module has no hash.")
           printHint("`dark ls` lists what is in it; each item has its own.")
           { state with exitCode = 1 }
@@ -78,12 +76,12 @@ let help(_state: AppState): String =
     "  hash --long MyType   -- full hash"
     "  hash Module.myFn     -- hash of fn in submodule"
     "  hash /Owner.M.x      -- hash at absolute path" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
   let branchId = state.currentBranchId
-  match Stdlib.List.last(args) with
+  match List.last(args) with
   | Some(lastArg) ->
     Traversal.completePartialPath(branchId, state.packageData.currentLocation, lastArg)
   | None -> Traversal.completePartialPath(branchId, state.packageData.currentLocation, "")

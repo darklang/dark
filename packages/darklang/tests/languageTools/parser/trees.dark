@@ -6,7 +6,7 @@ module Darklang.LanguageTools.Parser.Tests.Trees
 let fileIn(
   kind: LanguageTools.Parser.FileKind,
   source: String)
-  : Stdlib.Option.Option<WrittenTypes.SourceFile.SourceFile> =
+  : Option.Option<WrittenTypes.SourceFile.SourceFile> =
   match LanguageTools.Parser.Parse.parse(kind, source) with
   | Some(SourceFile(file)), _ -> Some(file)
   | _ -> None
@@ -53,7 +53,7 @@ let packageModule(
 /// The type a `type X = <source>` alias declares.
 let typeOf(
   source: String)
-  : Stdlib.Option.Option<WrittenTypes.TypeReference.TypeReference> =
+  : Option.Option<WrittenTypes.TypeReference.TypeReference> =
   match decls($"type X = {source}") with
   | [Type(t)] ->
     match t.definition with
@@ -63,7 +63,7 @@ let typeOf(
 
 
 /// The body of the one fn a source declares.
-let fnBody(source: String): Stdlib.Option.Option<WrittenTypes.Expr> =
+let fnBody(source: String): Option.Option<WrittenTypes.Expr> =
   match decls(source) with
   | [Function(f)] -> Some(f.body)
   | _ -> None
@@ -72,7 +72,7 @@ let fnBody(source: String): Stdlib.Option.Option<WrittenTypes.Expr> =
 /// The type of the one parameter of the one fn a source declares.
 let fnParamType(
   source: String)
-  : Stdlib.Option.Option<WrittenTypes.TypeReference.TypeReference> =
+  : Option.Option<WrittenTypes.TypeReference.TypeReference> =
   match decls(source) with
   | [Function(f)] ->
     match f.parameters with
@@ -85,7 +85,7 @@ let fnParamType(
 let armPatterns(source: String): List<WrittenTypes.MatchPattern> =
   match exprs(source) with
   | [EMatch(_, _, cases, _, _)] ->
-    cases |> Stdlib.List.map(fun c -> Stdlib.Tuple3.second(c.pat))
+    cases |> List.map(fun c -> Tuple3.second(c.pat))
   | _ -> []
 
 
@@ -112,23 +112,23 @@ let quoteColumns(
   [ columns(openQuote), columns(contents), columns(closeQuote) ]
 
 
-let calls(source: String): Stdlib.Option.Option<(String * Int64)> =
+let calls(source: String): Option.Option<(String * Int64)> =
   match exprs(source) with
   | [EApply(_, EFnName(_, name), [], args)] ->
-    Some((name.fn.name, Stdlib.List.length(args)))
+    Some((name.fn.name, List.length(args)))
   | _ -> None
 
 
 let shown(source: String): String =
-  Stdlib.String.replaceAll(source, "\n", "\\n")
+  String.replaceAll(source, "\n", "\\n")
 
 
-let unexpected(source: String): Stdlib.Test.Result =
-  Stdlib.Test.fail($"{shown(source)}: unexpected tree")
+let unexpected(source: String): Test.Result =
+  Test.fail($"{shown(source)}: unexpected tree")
 
 
-let ok(): Stdlib.Test.Result =
-  Stdlib.Test.pass()
+let ok(): Test.Result =
+  Test.pass()
 
 
 // --- ranges ---
@@ -139,17 +139,17 @@ test valueDeclarationRanges =
   | [Value(v)] ->
     match v.body with
     | EInfix(_, (op, InfixFnCall(ArithmeticPlus)), EInt64(_, (_, 1), _), EInt64(_, (_, 2), _)) ->
-      Stdlib.Test.all(
-        [ at(v.keywordVal) |> Stdlib.Test.equal((1, 2))
+      Test.all(
+        [ at(v.keywordVal) |> Test.equal((1, 2))
 
           (v.keywordVal.end_.row, v.keywordVal.end_.column)
-          |> Stdlib.Test.equal((1, 5))
+          |> Test.equal((1, 5))
 
-          at(v.name.range) |> Stdlib.Test.equal((1, 6))
+          at(v.name.range) |> Test.equal((1, 6))
 
-          at(v.symbolEquals) |> Stdlib.Test.equal((1, 8))
+          at(v.symbolEquals) |> Test.equal((1, 8))
 
-          at(op) |> Stdlib.Test.equal((1, 12)) ])
+          at(op) |> Test.equal((1, 12)) ])
     | _ -> unexpected("val body")
   | _ -> unexpected("module M =\n  val x = 1 + 2")
 
@@ -158,104 +158,97 @@ test numericLiteralRangesSplitDigitsFromSuffix =
   let signed =
     match exprs("-1s64") with
     | [EInt64(_, (digits, _), suffix)] ->
-      [ columns(digits), columns(suffix) ]
-      |> Stdlib.Test.equal([ (0, 2), (2, 5) ])
+      [ columns(digits), columns(suffix) ] |> Test.equal([ (0, 2), (2, 5) ])
     | _ -> unexpected("-1s64")
 
   let unsigned =
     match exprs("1u8") with
     | [EUInt8(_, (digits, _), suffix)] ->
-      [ columns(digits), columns(suffix) ]
-      |> Stdlib.Test.equal([ (0, 1), (1, 3) ])
+      [ columns(digits), columns(suffix) ] |> Test.equal([ (0, 1), (1, 3) ])
     | _ -> unexpected("1u8")
 
   let pattern =
     match armPatterns("match x with | 1s8 -> x") with
     | [MPInt8(_, (digits, _), suffix)] ->
-      [ columns(digits), columns(suffix) ]
-      |> Stdlib.Test.equal([ (15, 16), (16, 18) ])
+      [ columns(digits), columns(suffix) ] |> Test.equal([ (15, 16), (16, 18) ])
     | _ -> unexpected("match x with | 1s8 -> x")
 
   // a bare Int64 has an empty suffix, where the digits end
   let bare =
     match exprs("12") with
     | [EInt64(_, (digits, _), suffix)] ->
-      [ columns(digits), columns(suffix) ]
-      |> Stdlib.Test.equal([ (0, 2), (2, 2) ])
+      [ columns(digits), columns(suffix) ] |> Test.equal([ (0, 2), (2, 2) ])
     | _ -> unexpected("12")
 
-  Stdlib.Test.all([ signed, unsigned, pattern, bare ])
+  Test.all([ signed, unsigned, pattern, bare ])
 
 
 test quotedLiteralRangesSplitDelimiters =
   let string =
     match exprs("\"hi\"") with
     | [EString(_, None, [StringText(contents, "hi")], o, c)] ->
-      quoteColumns(o, contents, c)
-      |> Stdlib.Test.equal([ (0, 1), (1, 3), (3, 4) ])
+      quoteColumns(o, contents, c) |> Test.equal([ (0, 1), (1, 3), (3, 4) ])
     | _ -> unexpected("\"hi\"")
 
   let char =
     match exprs("'x'") with
     | [EChar(_, Some((contents, _)), o, c)] ->
-      quoteColumns(o, contents, c)
-      |> Stdlib.Test.equal([ (0, 1), (1, 2), (2, 3) ])
+      quoteColumns(o, contents, c) |> Test.equal([ (0, 1), (1, 2), (2, 3) ])
     | _ -> unexpected("'x'")
 
   let triple =
     match exprs("\"\"\"hi\"\"\"") with
     | [EString(_, _, [StringText(contents, _)], o, c)] ->
-      quoteColumns(o, contents, c)
-      |> Stdlib.Test.equal([ (0, 3), (3, 5), (5, 8) ])
+      quoteColumns(o, contents, c) |> Test.equal([ (0, 3), (3, 5), (5, 8) ])
     | _ -> unexpected("triple-quoted string")
 
   let pattern =
     match armPatterns("match x with | 'y' -> x") with
     | [MPChar(_, Some((contents, _)), o, c)] ->
       quoteColumns(o, contents, c)
-      |> Stdlib.Test.equal([ (15, 16), (16, 17), (17, 18) ])
+      |> Test.equal([ (15, 16), (16, 17), (17, 18) ])
     | _ -> unexpected("char pattern")
 
-  Stdlib.Test.all([ string, char, triple, pattern ])
+  Test.all([ string, char, triple, pattern ])
 
 
 test closingDelimitersEndTheRange =
   let generic =
     match typeOf("Result<Int64, String>") with
-    | Some(QualifiedName(q)) -> q.range.end_.column |> Stdlib.Test.equal(30)
+    | Some(QualifiedName(q)) -> q.range.end_.column |> Test.equal(30)
     | _ -> unexpected("type X = Result<Int64, String>")
 
   let ctor =
     match exprs("Pair(1, 2)") with
-    | [e] -> (WrittenTypes.Expr.range(e)).end_.column |> Stdlib.Test.equal(10)
+    | [e] -> (WrittenTypes.Expr.range(e)).end_.column |> Test.equal(10)
     | _ -> unexpected("Pair(1, 2)")
 
   // an unterminated interpolation keeps its text and gets a zero-width close at EOF
   let unterminated =
     match exprs("$\"abc") with
     | [EString(_, _, [StringText(_, "abc")], _, close)] ->
-      Stdlib.Test.all(
-        [ close.start == close.end_ |> Stdlib.Test.equal(true)
-          close.start.column |> Stdlib.Test.equal(5) ])
+      Test.all(
+        [ close.start == close.end_ |> Test.equal(true)
+          close.start.column |> Test.equal(5) ])
     | _ -> unexpected("$\"abc")
 
   let question =
     match exprs("fun x -> f(x)?") with
     | [ELambda(_, _, EUnwrap(_, EApply(_, _, _, _), q), _, _)] ->
-      columns(q) |> Stdlib.Test.equal((13, 14))
+      columns(q) |> Test.equal((13, 14))
     | _ -> unexpected("fun x -> f(x)?")
 
-  Stdlib.Test.all([ generic, ctor, unterminated, question ])
+  Test.all([ generic, ctor, unterminated, question ])
 
 
 test namedTestRanges =
   let source = "module M =\n  test doubles = Stdlib.Test.equal(8, 8)"
   match packageModule(source) with
   | [Test(t)] ->
-    Stdlib.Test.all(
-      [ t.name.name |> Stdlib.Test.equal("doubles")
-        columns(t.keywordTest) |> Stdlib.Test.equal((2, 6))
-        columns(t.symbolEquals) |> Stdlib.Test.equal((15, 16)) ])
+    Test.all(
+      [ t.name.name |> Test.equal("doubles")
+        columns(t.keywordTest) |> Test.equal((2, 6))
+        columns(t.symbolEquals) |> Test.equal((15, 16)) ])
   | _ -> unexpected(source)
 
 
@@ -290,21 +283,20 @@ test namedTestOutcomes =
     | [ELet(_, _, _, _, _, _, _)] -> ok()
     | _ -> unexpected("let test = 1 in test")
 
-  Stdlib.Test.all([ raises, call, notReserved ])
+  Test.all([ raises, call, notReserved ])
 
 
 // --- expressions ---
 
 test simpleExpressions =
-  Stdlib.Test.all(
+  Test.all(
     [ match exprs("\"hi\"") with
       | [EString(_, None, [StringText(_, "hi")], _, _)] -> ok()
       | _ -> unexpected("\"hi\"")
 
       match exprs("Stdlib.Int64.remainder(1, 2)") with
       | [EApply(_, EFnName(_, q), _, [_, _])] ->
-        (q.fn.name, Stdlib.List.length(q.modules))
-        |> Stdlib.Test.equal(("remainder", 2))
+        (q.fn.name, List.length(q.modules)) |> Test.equal(("remainder", 2))
       | _ -> unexpected("qualified call")
 
       match exprs("if true then 1 else 2") with
@@ -331,7 +323,7 @@ test simpleExpressions =
 
       match exprs("Point { x = 1, y = 2 }") with
       | [ERecord(_, typeName, [(_, (_, "x"), _), (_, (_, "y"), _)], _, _)] ->
-        typeName.typ.name |> Stdlib.Test.equal("Point")
+        typeName.typ.name |> Test.equal("Point")
       | _ -> unexpected("record")
 
       match exprs("$\"hi {name}!\"") with
@@ -354,15 +346,15 @@ test topLevelLetSequences =
 
 
 test enumConstructors =
-  Stdlib.Test.all(
+  Test.all(
     [ match exprs("Some(5)") with
       | [EEnum(_, _, (_, "Some"), [_], _)] -> ok()
       | _ -> unexpected("Some(5)")
 
       match exprs("Stdlib.Result.Result.Ok(5)") with
       | [EEnum(_, typeName, (_, "Ok"), [_], _)] ->
-        (typeName.typ.name, Stdlib.List.length(typeName.modules))
-        |> Stdlib.Test.equal(("Result", 2))
+        (typeName.typ.name, List.length(typeName.modules))
+        |> Test.equal(("Result", 2))
       | _ -> unexpected("qualified Ok")
 
       // one tuple field takes its own parens; a space before the paren is fine
@@ -376,7 +368,7 @@ test enumConstructors =
 
 
 test matchPatterns =
-  Stdlib.Test.all(
+  Test.all(
     [ match armPatterns("match x with | Ok(v) -> v | Error(e) -> e") with
       | [MPEnum(_, (_, "Ok"), [MPVariable(_, "v")]), MPEnum(_, (_, "Error"), _)] ->
         ok()
@@ -431,16 +423,16 @@ test matchPatterns =
 
 
 test operators =
-  Stdlib.Test.all(
+  Test.all(
     [ // unary minus binds looser than application: `-f x` is `-(f x)`
       match exprs("-f x") with
       | [EApply(_, EFnName(_, neg), _, [EApply(_, _, _, [_])])] ->
-        neg.fn.name |> Stdlib.Test.equal("negate")
+        neg.fn.name |> Test.equal("negate")
       | _ -> unexpected("-f x")
 
       match exprs("-x") with
       | [EApply(_, EFnName(_, neg), _, [EVariable(_, "x")])] ->
-        neg.fn.name |> Stdlib.Test.equal("negate")
+        neg.fn.name |> Test.equal("negate")
       | _ -> unexpected("-x")
 
       match exprs("-a + b") with
@@ -469,8 +461,8 @@ test operators =
 
       // spreads in a list literal become concat and flatten
       [ "[...a, ...b]", "[x, ...xs]", "[...xs, x]", "[a, ...b, c]" ]
-      |> Stdlib.List.map(calls)
-      |> Stdlib.Test.equal(
+      |> List.map(calls)
+      |> Test.equal(
         [ Some(("concat", 2))
           Some(("concat", 2))
           Some(("concat", 2))
@@ -483,7 +475,7 @@ test operators =
 
 
 test unwrapBindsTight =
-  Stdlib.Test.all(
+  Test.all(
     [ match exprs("fun x -> f(x?)") with
       | [ELambda(_, _, EApply(_, _, _, [EUnwrap(_, _, _)]), _, _)] -> ok()
       | _ -> unexpected("f(x?)")
@@ -496,10 +488,10 @@ test unwrapBindsTight =
 
 
 test lambdaParameters =
-  Stdlib.Test.all(
-    [ Stdlib.List.length(lambdaPats("fun x -> x")) |> Stdlib.Test.equal(1)
-      Stdlib.List.length(lambdaPats("fun(a, b) -> a")) |> Stdlib.Test.equal(2)
-      Stdlib.List.length(lambdaPats("fun (a, b) -> a")) |> Stdlib.Test.equal(2)
+  Test.all(
+    [ List.length(lambdaPats("fun x -> x")) |> Test.equal(1)
+      List.length(lambdaPats("fun(a, b) -> a")) |> Test.equal(2)
+      List.length(lambdaPats("fun (a, b) -> a")) |> Test.equal(2)
       match lambdaPats("fun((a, b)) -> a") with
       | [LPTuple(_, _, _, _, _, _, _)] -> ok()
       | _ -> unexpected("fun((a, b))")
@@ -516,7 +508,7 @@ test lambdaParameters =
 // --- layout ---
 
 test offside =
-  Stdlib.Test.all(
+  Test.all(
     [ // the tree keeps `a\n b` as a statement; folding it is the lowering's job
       match fnBody("let f(): Unit =\n  foo()\n  bar()") with
       | Some(EStatement(_, EApply(_, _, _, _), EApply(_, _, _, _))) -> ok()
@@ -551,18 +543,17 @@ test offside =
 // --- declarations ---
 
 test declarations =
-  Stdlib.Test.all(
+  Test.all(
     [ match decls("let add(x: Int64, y: Int64): Int64 = x + y") with
       | [Function(f)] ->
         match f.returnType with
         | Builtin(TInt64(_)) ->
-          (f.name.name, Stdlib.List.length(f.parameters))
-          |> Stdlib.Test.equal(("add", 2))
+          (f.name.name, List.length(f.parameters)) |> Test.equal(("add", 2))
         | _ -> unexpected("return type")
       | _ -> unexpected("fn declaration")
 
       match scriptModule("module M =\n  val pi = 3") with
-      | [Value(v)] -> v.name.name |> Stdlib.Test.equal("pi")
+      | [Value(v)] -> v.name.name |> Test.equal("pi")
       | _ -> unexpected("value declaration")
 
       // a file-level module header wraps the file's declarations
@@ -570,8 +561,8 @@ test declarations =
       | [Module(m)] ->
         match m.declarations with
         | [Function(f)] ->
-          (Stdlib.Tuple2.second(m.name), f.name.name)
-          |> Stdlib.Test.equal(("Darklang.Foo", "add"))
+          (Tuple2.second(m.name), f.name.name)
+          |> Test.equal(("Darklang.Foo", "add"))
         | _ -> unexpected("module body")
       | _ -> unexpected("module header")
 
@@ -581,8 +572,8 @@ test declarations =
       | [SubModule(bar), Value(b)] ->
         match bar.declarations with
         | [Value(a)] ->
-          [ Stdlib.Tuple2.second(bar.name), a.name.name, b.name.name ]
-          |> Stdlib.Test.equal([ "Bar", "a", "b" ])
+          [ Tuple2.second(bar.name), a.name.name, b.name.name ]
+          |> Test.equal([ "Bar", "a", "b" ])
         | _ -> unexpected("submodule body")
       | _ -> unexpected("nested module")
 
@@ -597,7 +588,7 @@ test declarations =
 
 
 test typeDeclarations =
-  Stdlib.Test.all(
+  Test.all(
     [ match decls("type Point = { x: Int64, y: Int64 }") with
       | [Type(t)] ->
         match t.definition with
@@ -619,20 +610,19 @@ test typeDeclarations =
 
 // The lexer attaches a `///` to the next token; the parser has to keep it there.
 test docComments =
-  Stdlib.Test.all(
+  Test.all(
     [ match decls("type T =\n  { /// how far along\n    x: Int64 }") with
       | [Type(t)] ->
         match t.definition with
         | Record([(field, _)]) ->
-          field.description |> Stdlib.Test.equal("how far along")
+          field.description |> Test.equal("how far along")
         | _ -> unexpected("record")
       | _ -> unexpected("field doc")
 
       match decls("type T =\n  /// stop here\n  | Halting\n  | Going") with
       | [Type(t)] ->
         match t.definition with
-        | Enum([(_, first), _]) ->
-          first.description |> Stdlib.Test.equal("stop here")
+        | Enum([(_, first), _]) -> first.description |> Test.equal("stop here")
         | _ -> unexpected("enum")
       | _ -> unexpected("case doc")
 
@@ -641,7 +631,7 @@ test docComments =
               "let f(\n  /// who to greet\n  name: String): String = name") with
       | [Function(f)] ->
         match f.parameters with
-        | [Normal(p)] -> p.description |> Stdlib.Test.equal("who to greet")
+        | [Normal(p)] -> p.description |> Test.equal("who to greet")
         | _ -> unexpected("parameter")
       | _ -> unexpected("doc above a parameter")
 
@@ -649,7 +639,7 @@ test docComments =
               "let f(/// who to greet\n       name: String): String = name") with
       | [Function(f)] ->
         match f.parameters with
-        | [Normal(p)] -> p.description |> Stdlib.Test.equal("who to greet")
+        | [Normal(p)] -> p.description |> Test.equal("who to greet")
         | _ -> unexpected("parameter")
       | _ -> unexpected("doc inside the paren") ])
 
@@ -657,7 +647,7 @@ test docComments =
 // --- types ---
 
 test typeReferences =
-  Stdlib.Test.all(
+  Test.all(
     [ match typeOf("Int64"), typeOf("String"), typeOf("Bool"), typeOf(
               "Bytes") with
       | Some(Builtin(TInt64(_))), Some(Builtin(TString(_))), Some(Builtin(TBool(_))), Some(Builtin(TBytes(_))) ->
@@ -710,8 +700,8 @@ test typeReferences =
       | Some(QualifiedName(q)) ->
         match q.typeArgs with
         | [Builtin(TInt64(_))] ->
-          (Stdlib.List.map(q.modules, fun((m, _)) -> m.name), q.typ.name)
-          |> Stdlib.Test.equal(([ "Stdlib", "Option" ], "Option"))
+          (List.map(q.modules, fun((m, _)) -> m.name), q.typ.name)
+          |> Test.equal(([ "Stdlib", "Option" ], "Option"))
         | _ -> unexpected("type args")
       | _ -> unexpected("Stdlib.Option.Option<Int64>")
 
@@ -727,7 +717,7 @@ test typeReferences =
 
 
 test functionTypes =
-  Stdlib.Test.all(
+  Test.all(
     [ match fnParamType("let f(g: Int64 -> String): Int64 = 1") with
       | Some(Builtin(TFn(_, [_], _))) -> ok()
       | _ -> unexpected("Int64 -> String")
@@ -763,15 +753,15 @@ test functionTypes =
 // --- literals ---
 
 test literalValues =
-  Stdlib.Test.all(
+  Test.all(
     [ match exprs("-128s8") with
-      | [EInt8(_, (_, v), _)] -> v |> Stdlib.Test.equal(-128)
+      | [EInt8(_, (_, v), _)] -> v |> Test.equal(-128)
       | _ -> unexpected("-128s8")
 
       // exponent floats lower to plain digits
       match exprs("1e300") with
       | [EFloat64(_, Positive, whole, "0")] ->
-        whole |> Stdlib.Test.equal("1" + Stdlib.String.repeat("0", 300))
+        whole |> Test.equal("1" + String.repeat("0", 300))
       | _ -> unexpected("1e300")
 
       match exprs("1e-7") with
@@ -796,7 +786,7 @@ test recoveryKeepsTheTree =
     + "let broken2 () : Int64 =\n  [1, 2\n\n"
     + "let fine (y: Int64) : Int64 =\n  y * 2\n"
 
-  Stdlib.Test.all(
+  Test.all(
     [ // two independent errors still leave both list elements
       match exprs("[1 + , 2 * ]") with
       | [EList(_, [_, _], _, _)] -> ok()
@@ -813,18 +803,18 @@ test recoveryKeepsTheTree =
         match c.body with
         | EInfix(_, (_, InfixFnCall(ArithmeticMultiply)), _, _) ->
           [ a.name.name, b.name.name, c.name.name ]
-          |> Stdlib.Test.equal([ "broken1", "broken2", "fine" ])
+          |> Test.equal([ "broken1", "broken2", "fine" ])
         | _ -> unexpected("fine's body")
       | _ -> unexpected(resync)
 
       // the fn after a broken impl survives
       decls(
         "impl Show for Point =\n  val x = 1\nlet after (x: Int64) : Int64 = x")
-      |> Stdlib.List.any(fun d ->
+      |> List.any(fun d ->
         match d with
         | Function(f) -> f.name.name == "after"
         | _ -> false)
-      |> Stdlib.Test.expect("the fn after a broken impl survives") ])
+      |> Test.expect("the fn after a broken impl survives") ])
 
 
 // --- traits ---
@@ -832,27 +822,27 @@ test recoveryKeepsTheTree =
 let typeParamNames(
   params: List<(LanguageTools.Parser.Range * String)>)
   : List<String> =
-  Stdlib.List.map(params, Stdlib.Tuple2.second)
+  List.map(params, Tuple2.second)
 
 
 let boundNames(
   bounds: List<WrittenTypes.TypeParamBound>)
   : List<(String * String)> =
-  Stdlib.List.map(bounds, fun b -> (b.param, b.trait_.typ.name))
+  List.map(bounds, fun b -> (b.param, b.trait_.typ.name))
 
 
 let methodNames(
   t: WrittenTypes.TraitDeclaration.TraitDeclaration)
   : List<String> =
-  Stdlib.List.map(t.methods, fun m -> m.name.name)
+  List.map(t.methods, fun m -> m.name.name)
 
 
 test traits =
-  Stdlib.Test.all(
+  Test.all(
     [ match decls("trait Show<'a> =\n  let show(value: 'a): String") with
       | [Trait(t)] ->
         (t.name.name, typeParamNames(t.typeParams), methodNames(t))
-        |> Stdlib.Test.equal(("Show", [ "a" ], [ "show" ]))
+        |> Test.equal(("Show", [ "a" ], [ "show" ]))
       | _ -> unexpected("trait")
 
       // the dedented `let` ends the trait
@@ -861,7 +851,7 @@ test traits =
               + "  let neg(a: 'a): 'a\nlet after(x: Int64): Int64 = x") with
       | [Trait(t), Function(f)] ->
         (methodNames(t), f.name.name)
-        |> Stdlib.Test.equal(([ "add", "zero", "neg" ], "after"))
+        |> Test.equal(([ "add", "zero", "neg" ], "after"))
       | _ -> unexpected("trait then fn")
 
       match decls(
@@ -871,12 +861,12 @@ test traits =
       | [Impl(plain), Impl(cond)] ->
         match plain.forType, cond.forType with
         | QualifiedName(p), Builtin(TList(_, _, _, _, _)) ->
-          Stdlib.Test.all(
+          Test.all(
             [ (plain.trait_.typ.name, p.typ.name, plain.bounds)
-              |> Stdlib.Test.equal(("Show", "Point", []))
+              |> Test.equal(("Show", "Point", []))
 
               (typeParamNames(cond.typeParams), boundNames(cond.bounds))
-              |> Stdlib.Test.equal(([ "a" ], [ ("a", "Show") ])) ])
+              |> Test.equal(([ "a" ], [ ("a", "Show") ])) ])
         | _ -> unexpected("for types")
       | _ -> unexpected("impls")
 
@@ -887,29 +877,28 @@ test traits =
               + "  let d(p: Point): String = \"d\"\n") with
       | [Impl(i)] ->
         i.members
-        |> Stdlib.List.map(fun m ->
+        |> List.map(fun m ->
           match m with
           | Method(f) -> f.name.name
           | Alias(v) -> v.name.name)
-        |> Stdlib.Test.equal([ "a", "b", "c", "d" ])
+        |> Test.equal([ "a", "b", "c", "d" ])
       | _ -> unexpected("interleaved impl")
 
       match decls(
               "let f<'a: Show + Equal, 'b: Compare>(x: 'a, y: 'b): String = \"\"") with
       | [Function(f)] ->
         (typeParamNames(f.typeParams), boundNames(f.bounds))
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           ([ "a", "b" ], [ ("a", "Show"), ("a", "Equal"), ("b", "Compare") ]))
       | _ -> unexpected("bounded fn")
 
       match decls("type Set<'a: Compare> = List<'a>") with
-      | [Type(t)] ->
-        boundNames(t.bounds) |> Stdlib.Test.equal([ ("a", "Compare") ])
+      | [Type(t)] -> boundNames(t.bounds) |> Test.equal([ ("a", "Compare") ])
       | _ -> unexpected("bounded type")
 
       match decls("let f<'a: Convert<Int64>>(x: 'a): Int64 = 1") with
       | [Function(f)] ->
         match f.bounds with
-        | [b] -> Stdlib.List.length(b.trait_.typeArgs) |> Stdlib.Test.equal(1)
+        | [b] -> List.length(b.trait_.typeArgs) |> Test.equal(1)
         | _ -> unexpected("bounds")
       | _ -> unexpected("bound with type args") ])

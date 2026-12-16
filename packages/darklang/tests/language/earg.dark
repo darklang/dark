@@ -56,45 +56,40 @@ let tupleMatchWithArgShadowing(data: (Int64 * String)): String =
   match data with
   | 0, result -> result
   | 1, data -> data + "_modified"  // 'data' shadows the parameter
-  | data, text -> Stdlib.display(data) + "_" + text  // 'data' shadows parameter
+  | data, text -> display(data) + "_" + text  // 'data' shadows parameter
 
 
-test addTwoArguments = addTwo(3, 4) |> Stdlib.Test.equal(7)
+test addTwoArguments = addTwo(3, 4) |> Test.equal(7)
 
 
-test letShadowsArgument = shadowTest(999) |> Stdlib.Test.equal(42)
+test letShadowsArgument = shadowTest(999) |> Test.equal(42)
 
 
-test argumentAndLocalVariable = argAndLocalVar(5) |> Stdlib.Test.equal(15)
+test argumentAndLocalVariable = argAndLocalVar(5) |> Test.equal(15)
 
 
-test nestedLetShadowsArgument = nestedShadowing(1, 2) |> Stdlib.Test.equal(103)
+test nestedLetShadowsArgument = nestedShadowing(1, 2) |> Test.equal(103)
 
 
-test lambdaParameterShadowsArgument = lambdaTest(10) |> Stdlib.Test.equal(21)
+test lambdaParameterShadowsArgument = lambdaTest(10) |> Test.equal(21)
 
 
 test matchPatternShadowsArgument =
-  Stdlib.Test.all(
-    [ matchArgName(0) |> Stdlib.Test.equal(100)
-      matchArgName(5) |> Stdlib.Test.equal(10) ])
+  Test.all(
+    [ matchArgName(0) |> Test.equal(100), matchArgName(5) |> Test.equal(10) ])
 
 
 test nestedMatchShadowing =
-  Stdlib.Test.all(
-    [ matchWithNestedShadowing(0, 42) |> Stdlib.Test.equal(42)
-      matchWithNestedShadowing(2, 99) |> Stdlib.Test.equal(600)
-      matchWithNestedShadowing(3, 99) |> Stdlib.Test.equal(19)
-      matchWithNestedShadowing2(5, 0) |> Stdlib.Test.equal(0)
-      matchWithNestedShadowing2(5, 4) |> Stdlib.Test.equal(12) ])
+  Test.all(
+    [ matchWithNestedShadowing(0, 42) |> Test.equal(42)
+      matchWithNestedShadowing(2, 99) |> Test.equal(600)
+      matchWithNestedShadowing(3, 99) |> Test.equal(19)
+      matchWithNestedShadowing2(5, 0) |> Test.equal(0)
+      matchWithNestedShadowing2(5, 4) |> Test.equal(12) ])
 
 
 test tuplePatternShadowsArgument =
-  Stdlib.Test.all(
-    [ tupleMatchWithArgShadowing((0, "hello")) |> Stdlib.Test.equal("hello")
-
-      tupleMatchWithArgShadowing((1, "test"))
-      |> Stdlib.Test.equal("test_modified")
-
-      tupleMatchWithArgShadowing((5, "world"))
-      |> Stdlib.Test.equal("5_world") ])
+  Test.all(
+    [ tupleMatchWithArgShadowing((0, "hello")) |> Test.equal("hello")
+      tupleMatchWithArgShadowing((1, "test")) |> Test.equal("test_modified")
+      tupleMatchWithArgShadowing((5, "world")) |> Test.equal("5_world") ])

@@ -68,8 +68,7 @@ let reasons(name: String, hash: LanguageTools.ProgramTypes.Hash): List<Reason> =
 
   let (_complete, found) = LanguageTools.Permissions.effectReasons(text)
   found
-  |> Stdlib.List.map(fun((effect, path)) ->
-    Reason { effect = effect, path = Stdlib.List.prepend(path, name) })
+  |> List.map(fun((effect, path)) -> Reason { effect = effect, path = List.prepend(path, name) })
 
 
 /// Built as `dark` itself, these fns get files, env, HTTP and processes without approval, as
@@ -80,27 +79,27 @@ val trustedEntries = [ "Darklang.Cli.executeCliCommand" ]
 /// <param reasons> as the gate weighs them for the entry <param name>: a trusted entry's access
 /// isn't refused or asked for.
 let gated(name: String, reasons: List<Reason>): List<Reason> =
-  if Stdlib.List.contains(trustedEntries, name) then
-    reasons |> Stdlib.List.filter(fun r -> blocker(r.effect) != Some(Blocker.NotEnforced))
+  if List.contains(trustedEntries, name) then
+    reasons |> List.filter(fun r -> blocker(r.effect) != Some(Blocker.NotEnforced))
   else
     reasons
 
 
 let blocking(reasons: List<Reason>, kind: Blocker): List<Reason> =
-  reasons |> Stdlib.List.filter(fun r -> blocker(r.effect) == Some(kind))
+  reasons |> List.filter(fun r -> blocker(r.effect) == Some(kind))
 
 
 /// "reads files", "reads files and starts programs", "a, b and c".
 let describeAll(reasons: List<Reason>): String =
-  let phrases = reasons |> Stdlib.List.map(fun r -> describe(r.effect))
-  match Stdlib.List.reverse(phrases) with
+  let phrases = reasons |> List.map(fun r -> describe(r.effect))
+  match List.reverse(phrases) with
   | [] -> ""
   | [only] -> only
-  | [last, ...rest] -> $"{Stdlib.String.join(Stdlib.List.reverse(rest), ", ")} and {last}"
+  | [last, ...rest] -> $"{String.join(List.reverse(rest), ", ")} and {last}"
 
 
 let pathLine(reason: Reason): String =
-  "  " + Stdlib.String.join(reason.path, " -> ")
+  "  " + String.join(reason.path, " -> ")
 
 
 /// Why the package fn <param name> can't be an executable, or None when nothing it may do
@@ -111,19 +110,19 @@ let refusal(name: String, reasons: List<Reason>): Option<String> =
   let unenforced = if Darkc.enforcesAccess then [] else blocking(reasons, Blocker.NotEnforced)
 
   let lines =
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(instance)) then
-      Stdlib.List.flatten(
+    if Bool.not(List.isEmpty(instance)) then
+      List.flatten(
         [ [ $"{name} can't be an executable: it {describeAll(instance)}, which only a Dark instance has." ]
-          Stdlib.List.map(instance, pathLine)
+          List.map(instance, pathLine)
           [ $"`dark run {name}` runs it here." ] ])
-    else if Stdlib.Bool.not(Stdlib.List.isEmpty(unenforced)) then
-      Stdlib.List.flatten(
+    else if Bool.not(List.isEmpty(unenforced)) then
+      List.flatten(
         [ [ $"{name} can't be an executable yet: it {describeAll(unenforced)}, and compiled code can't limit that access yet." ]
-          Stdlib.List.map(unenforced, pathLine)
+          List.map(unenforced, pathLine)
           [ $"`dark run {name}` runs it here, under your permissions." ] ])
     else
       []
 
   match lines with
   | [] -> None
-  | _ -> Some(Stdlib.String.join(lines, "\n"))
+  | _ -> Some(String.join(lines, "\n"))

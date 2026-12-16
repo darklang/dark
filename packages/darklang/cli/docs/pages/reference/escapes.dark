@@ -13,7 +13,7 @@ Escape sequences represent characters inside string (`"..."`) and char
 or by a hex code point, such as `\x41`.
 
 ```dark
-Stdlib.String.length("name:\tJo\n")
+String.length("name:\tJo\n")
 // => 9
 ```
 
@@ -31,7 +31,7 @@ Stdlib.String.length("name:\tJo\n")
 ```
 
 ```dark
-Stdlib.Utf8.encode("\n\t\r\a\b\v\f\e\0") |> Stdlib.Bytes.toList
+Utf8.encode("\n\t\r\a\b\v\f\e\0") |> Bytes.toList
 // => [10u8, 9u8, 13u8, 7u8, 8u8, 11u8, 12u8, 27u8, 0u8]
 ```
 
@@ -60,8 +60,8 @@ write `"\u2003"` for the character, or use @Stdlib.Bytes.fromList for the bytes.
 A code point past `\x7F` takes more than one byte in UTF-8.
 
 ```dark
-Stdlib.Utf8.encode("\u00ff") |> Stdlib.Bytes.toList      // => [195u8, 191u8]
-Stdlib.Bytes.fromList([ 255u8 ]) |> Stdlib.Bytes.toList  // => [255u8]
+Utf8.encode("\u00ff") |> Bytes.toList                    // => [195u8, 191u8]
+Bytes.fromList([ 255u8 ]) |> Bytes.toList                // => [255u8]
 ```
 
 Dark does not support octal escapes. `\0` followed by a digit is an error, since
@@ -69,7 +69,7 @@ other languages read `"\012"` as a newline or a form feed. For NUL then `"12"`,
 write `"\u000012"`.
 
 ```dark
-Stdlib.Utf8.encode("\u000012") |> Stdlib.Bytes.toList
+Utf8.encode("\u000012") |> Bytes.toList
 // => [0u8, 49u8, 50u8]
 ```
 
@@ -121,7 +121,7 @@ They are useful for regular expressions, Windows paths, and other text full of
 backslashes.
 
 ```dark
-Stdlib.String.length('''a\nb''')
+String.length('''a\nb''')
 // => 4
 ```
 
@@ -137,4 +137,4 @@ $'''{x}\n'''
 
 See `dark docs syntax` for other string literal forms.
 """
-  |> Stdlib.String.replaceAll("'''", "\"\"\"")
+  |> String.replaceAll("'''", "\"\"\"")

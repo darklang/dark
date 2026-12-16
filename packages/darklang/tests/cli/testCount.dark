@@ -7,11 +7,11 @@ let row(name: String, tests: Int64): Cli.Packages.Test.CountRow =
 
 test rowsPerSubmoduleOrPerTest =
   let one = fun path -> (path, 1)
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Packages.Test.countRows(
         [ "A" ],
         [ one([ "A", "y" ]), one([ "A", "x" ]) ])
-      |> Stdlib.Test.equal([ row("x", 1), row("y", 1) ])
+      |> Test.equal([ row("x", 1), row("y", 1) ])
 
       Cli.Packages.Test.countRows(
         [ "A" ],
@@ -19,23 +19,23 @@ test rowsPerSubmoduleOrPerTest =
           one([ "A", "B", "y" ])
           one([ "A", "B", "z" ])
           one([ "A", "C", "D", "w" ]) ])
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ row("B", 2), row("C", 1), row("(tests in this module)", 1) ])
 
       Cli.Packages.Test.countRows(
         [ "A" ],
         [ ([ "A", "B", "t" ], 3), one([ "A", "B", "u" ]) ])
-      |> Stdlib.Test.equal([ row("B", 4) ])
+      |> Test.equal([ row("B", 4) ])
 
       Cli.Packages.Test.deepestShared(
         [ "A" ],
         [ one([ "A", "T", "x" ]), one([ "A", "T", "U", "y" ]) ])
-      |> Stdlib.Test.equal([ "A", "T" ])
+      |> Test.equal([ "A", "T" ])
 
       Cli.Packages.Test.deepestShared(
         [ "A" ],
         [ one([ "A", "x" ]), one([ "A", "T", "y" ]) ])
-      |> Stdlib.Test.equal([ "A" ]) ])
+      |> Test.equal([ "A" ]) ])
 
 
 val outer: String =
@@ -44,21 +44,21 @@ val outer: String =
     "test usesF = f() |> Stdlib.Test.equal(1)"
     ""
     "test plain = 1 |> Stdlib.Test.equal(1)" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 val inner: String =
   [ "test alsoUsesF = Me.Counted.f() |> Stdlib.Test.equal(1)"
     ""
     "test other = 2 |> Stdlib.Test.equal(2)" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let define(i: Instance.T): Unit =
   let outerPath = Instance.home(i) + "/outer.dark"
   let innerPath = Instance.home(i) + "/inner.dark"
-  let _ = Stdlib.Cli.File.writeAtomic(outerPath, outer) |> Builtin.unwrap
-  let _ = Stdlib.Cli.File.writeAtomic(innerPath, inner) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(outerPath, outer) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(innerPath, inner) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", outerPath, "/Me.Counted" ])
   let _ = Instance.ran(i, [ "import", innerPath, "/Me.Counted.Inner" ])
   ()
@@ -67,21 +67,21 @@ let define(i: Instance.T): Unit =
 test countRollsUpOneModuleDown = Instance.withInstance(fun i ->
   let _ = define(i)
   Instance.output(i, [ "test", "count", "Me.Counted" ])
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ "Me.Counted: 4 tests"
       "  Inner                   2 tests"
       "  (tests in this module)  2 tests" ]
-    |> Stdlib.String.join("\n")))
+    |> String.join("\n")))
 
 
 test countForKeepsTheTestsThatUseIt = Instance.withInstance(fun i ->
   let _ = define(i)
   Instance.output(i, [ "test", "count", "--for", "Me.Counted.f", "Me.Counted" ])
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ "Tests in Me.Counted that use Me.Counted.f: 2 tests"
       "  Inner                   1 test"
       "  (tests in this module)  1 test" ]
-    |> Stdlib.String.join("\n")))
+    |> String.join("\n")))
 
 
 test aDeletedTestIsNotCountedOrRun = Instance.withInstance(fun i ->
@@ -93,7 +93,7 @@ test aDeletedTestIsNotCountedOrRun = Instance.withInstance(fun i ->
   let (ran, runOut) =
     Instance.ran(i, [ "test", "run", "--verbose", "Me.Counted" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(deleted, 0, out)
       Instance.says(
         counted,
@@ -112,7 +112,7 @@ test runIsBriefWithoutATerminal = Instance.withInstance(fun i ->
   let (_, verbose) =
     Instance.ran(i, [ "test", "run", "--verbose", "Me.Counted" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, out)
       Instance.doesNotSay(out, "PASS", "no line per passing test")
       Instance.doesNotSay(out, "Running:", "no progress lines")

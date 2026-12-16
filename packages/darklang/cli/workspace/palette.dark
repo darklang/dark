@@ -6,7 +6,7 @@ module Darklang.Cli.Workspace
 /// Action for a palette entry.
 type PaletteDo =
   /// Simulate a shortcut.
-  | Press(Stdlib.Cli.Stdin.Key.Key, Stdlib.Cli.Stdin.Modifiers.Modifiers)
+  | Press(Cli.Stdin.Key.Key, Cli.Stdin.Modifiers.Modifiers)
 
   /// Submit a complete command.
   | Run(String)
@@ -42,10 +42,8 @@ type PaletteRow =
 val paletteShown = 12
 
 
-let paletteCtrl(key: Stdlib.Cli.Stdin.Key.Key): PaletteDo =
-  PaletteDo.Press(
-    key,
-    Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false })
+let paletteCtrl(key: Cli.Stdin.Key.Key): PaletteDo =
+  PaletteDo.Press(key, Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false })
 
 
 /// List the workspace actions before commands.
@@ -58,7 +56,7 @@ let paletteRows(state: State): List<PaletteRow> =
         "review changes",
         "^r",
         "what is uncommitted, its diff and tests; commit",
-        paletteCtrl(Stdlib.Cli.Stdin.Key.Key.R))
+        paletteCtrl(Cli.Stdin.Key.Key.R))
 
       row("history", "", "commit history across branches", PaletteDo.Browse(BrowserSection.History))
       row(
@@ -97,54 +95,44 @@ let paletteRows(state: State): List<PaletteRow> =
         "search packages",
         "^f",
         "find package items and builtins by name",
-        paletteCtrl(Stdlib.Cli.Stdin.Key.Key.F))
+        paletteCtrl(Cli.Stdin.Key.Key.F))
 
       row(
         "go to the packages",
         "^p",
         "the tree on the left, by keyboard",
-        paletteCtrl(Stdlib.Cli.Stdin.Key.Key.P))
+        paletteCtrl(Cli.Stdin.Key.Key.P))
 
       row(
         "branches",
         "^b",
         "switch, create, merge, rebase or archive",
-        paletteCtrl(Stdlib.Cli.Stdin.Key.Key.B))
+        paletteCtrl(Cli.Stdin.Key.Key.B))
 
-      row(
-        "settings",
-        "^g",
-        "permissions, approvals and config",
-        paletteCtrl(Stdlib.Cli.Stdin.Key.Key.G))
-
+      row("settings", "^g", "permissions, approvals and config", paletteCtrl(Cli.Stdin.Key.Key.G))
       row("keys", "?", "show keybindings by screen", PaletteDo.Run("keys"))
       row("help", "", "what you can type", PaletteDo.Run("help"))
-      row(
-        "show traces",
-        "^t",
-        "the last runs of the fn in front",
-        paletteCtrl(Stdlib.Cli.Stdin.Key.Key.T))
-
+      row("show traces", "^t", "the last runs of the fn in front", paletteCtrl(Cli.Stdin.Key.Key.T))
       row(
         "edit the item in front",
         "^x",
         "its source, in place of the line",
-        paletteCtrl(Stdlib.Cli.Stdin.Key.Key.X))
+        paletteCtrl(Cli.Stdin.Key.Key.X))
 
-      row("fold the side panel", "^o", "or open it again", paletteCtrl(Stdlib.Cli.Stdin.Key.Key.O))
-      row("close the side panel's tab", "^w", "", paletteCtrl(Stdlib.Cli.Stdin.Key.Key.W))
+      row("fold the side panel", "^o", "or open it again", paletteCtrl(Cli.Stdin.Key.Key.O))
+      row("close the side panel's tab", "^w", "", paletteCtrl(Cli.Stdin.Key.Key.W))
       row(
         "full-width side panel",
         "^l",
         "widen it to the whole screen, or put it back",
-        paletteCtrl(Stdlib.Cli.Stdin.Key.Key.L))
+        paletteCtrl(Cli.Stdin.Key.Key.L))
 
-      row("next side panel tab", "^n", "", paletteCtrl(Stdlib.Cli.Stdin.Key.Key.N)) ]
+      row("next side panel tab", "^n", "", paletteCtrl(Cli.Stdin.Key.Key.N)) ]
 
   let commands =
     (classicState(state)).allCommandsCache
-    |> Stdlib.List.filter(fun h -> h.name != "experiment")
-    |> Stdlib.List.map(fun h -> row(h.name, "", h.description, PaletteDo.Line(h.name + " ")))
+    |> List.filter(fun h -> h.name != "experiment")
+    |> List.map(fun h -> row(h.name, "", h.description, PaletteDo.Line(h.name + " ")))
 
   let layout =
     if isExperiment(state) then
@@ -161,79 +149,76 @@ let paletteRows(state: State): List<PaletteRow> =
           "try the docked prompt; to be removed",
           PaletteDo.SetLayout(ScreenLayout.Experiment)) ]
 
-  Stdlib.List.flatten([ actions, layout, commands ])
+  List.flatten([ actions, layout, commands ])
 
 
 /// Match every query word against the label or detail. Rank label prefixes first, then other
 /// label matches.
 let paletteMatches(state: State, query: String): List<PaletteRow> =
   if historyPalette(state) then
-    let words = Stdlib.String.split(Stdlib.String.toLowercase(query), " ")
+    let words = String.split(String.toLowercase(query), " ")
     state.onboarding.workspace.history
-    |> Stdlib.List.reverse
-    |> Stdlib.List.unique
-    |> Stdlib.List.filter(fun line ->
-      let lower = Stdlib.String.toLowercase(line)
-      Stdlib.List.all(words, fun w -> Stdlib.String.contains(lower, w)))
-    |> Stdlib.List.map(fun line ->
+    |> List.reverse
+    |> List.unique
+    |> List.filter(fun line ->
+      let lower = String.toLowercase(line)
+      List.all(words, fun w -> String.contains(lower, w)))
+    |> List.map(fun line ->
       PaletteRow { label = line, keys = "", detail = "", action = PaletteDo.Line(line) })
   else
     paletteActions(state, query)
 
 
 let paletteActions(state: State, query: String): List<PaletteRow> =
-  let q = Stdlib.String.trim(Stdlib.String.toLowercase(query))
-  let words = Stdlib.String.split(q, " ") |> Stdlib.List.filter(fun w -> w != "")
+  let q = String.trim(String.toLowercase(query))
+  let words = String.split(q, " ") |> List.filter(fun w -> w != "")
   let all = paletteRows(state)
   // Skip commands already represented by the workspace actions.
   let actionLabels =
     all
-    |> Stdlib.List.filter(fun r ->
+    |> List.filter(fun r ->
       match r.action with
       | Line(_) -> false
       | _ -> true)
-    |> Stdlib.List.map(fun r -> r.label)
+    |> List.map(fun r -> r.label)
 
   let rows =
     all
-    |> Stdlib.List.filter(fun r ->
+    |> List.filter(fun r ->
       match r.action with
-      | Line(_) -> Stdlib.Bool.not(Stdlib.List.contains(actionLabels, r.label))
+      | Line(_) -> Bool.not(List.contains(actionLabels, r.label))
       | _ -> true)
 
   let matching =
     rows
-    |> Stdlib.List.filter(fun r ->
-      let text = Stdlib.String.toLowercase(r.label + " " + r.detail)
-      Stdlib.List.all(words, fun w -> Stdlib.String.contains(text, w)))
+    |> List.filter(fun r ->
+      let text = String.toLowercase(r.label + " " + r.detail)
+      List.all(words, fun w -> String.contains(text, w)))
 
   if q == "" then
     matching
   else
-    let label(r: PaletteRow): String = Stdlib.String.toLowercase(r.label)
+    let label(r: PaletteRow): String = String.toLowercase(r.label)
     // Prefer commit to commits.
     let starts =
       matching
-      |> Stdlib.List.filter(fun r -> Stdlib.String.startsWith(label(r), q))
+      |> List.filter(fun r -> String.startsWith(label(r), q))
       // Prefer actions to commands, then shorter labels.
-      |> Stdlib.List.sortBy(fun r ->
+      |> List.sortBy(fun r ->
         let command =
           match r.action with
           | Line(_) -> 1000
           | _ -> 0
 
-        command + Stdlib.String.length(r.label))
+        command + String.length(r.label))
 
     let inLabel =
       matching
-      |> Stdlib.List.filter(fun r ->
-        Stdlib.Bool.not(Stdlib.String.startsWith(label(r), q))
-        && Stdlib.String.contains(label(r), q))
+      |> List.filter(fun r ->
+        Bool.not(String.startsWith(label(r), q)) && String.contains(label(r), q))
 
-    let rest =
-      matching |> Stdlib.List.filter(fun r -> Stdlib.Bool.not(Stdlib.String.contains(label(r), q)))
-
-    Stdlib.List.flatten([ starts, inLabel, rest ])
+    let rest = matching |> List.filter(fun r -> Bool.not(String.contains(label(r), q)))
+    List.flatten([ starts, inLabel, rest ])
 
 
 let paletteOpened(state: State): State =
@@ -241,9 +226,7 @@ let paletteOpened(state: State): State =
     state,
     { state.onboarding.workspace with
         palette =
-          Some(
-            Palette
-              { mode = PaletteMode.Actions, field = Stdlib.Cli.UI.TextField.empty, at = 0 }) })
+          Some(Palette { mode = PaletteMode.Actions, field = Cli.UI.TextField.empty, at = 0 }) })
 
 
 let historyPalette(state: State): Bool =
@@ -253,9 +236,7 @@ let historyPalette(state: State): Bool =
 
 
 let historyOpened(state: State): State =
-  let picker =
-    Palette { mode = PaletteMode.RecentLines, field = Stdlib.Cli.UI.TextField.empty, at = 0 }
-
+  let picker = Palette { mode = PaletteMode.RecentLines, field = Cli.UI.TextField.empty, at = 0 }
   withWorkspace(state, { state.onboarding.workspace with palette = Some(picker) })
 
 
@@ -296,12 +277,12 @@ let paletteDone(state: State, row: PaletteRow): Option<Step> =
   | Run(line) ->
     let typed =
       { closed with
-          onboarding = { closed.onboarding with field = Stdlib.Cli.UI.TextField.fromText(line) } }
+          onboarding = { closed.onboarding with field = Cli.UI.TextField.fromText(line) } }
 
     handleWorkspaceKeyLayers(
       typed,
-      Stdlib.Cli.Stdin.Key.Key.Enter,
-      Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false },
+      Cli.Stdin.Key.Key.Enter,
+      Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false },
       None)
   | Line(text) when historyPalette(state) ->
     let ready = treeFocused(helpClosed(settingsClosed(closed)), Keys.Away)
@@ -311,28 +292,27 @@ let paletteDone(state: State, row: PaletteRow): Option<Step> =
         { ready with
             onboarding =
               { o with
-                  field = Stdlib.Cli.UI.TextField.fromText(text)
+                  field = Cli.UI.TextField.fromText(text)
                   workspace =
                     { o.workspace with historyAt = 0, completions = [], choosing = false } } }))
   | Line(text) ->
     Some(
       Step.Continue(
         { closed with
-            onboarding =
-              { closed.onboarding with field = Stdlib.Cli.UI.TextField.fromText(text) } }))
+            onboarding = { closed.onboarding with field = Cli.UI.TextField.fromText(text) } }))
 
 
 let handlePaletteKey(
   state: State,
   palette: Palette,
-  key: Stdlib.Cli.Stdin.Key.Key,
-  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Option<Step> =
   let rows = paletteMatches(state, palette.field.text)
-  let last = Stdlib.max(0, Stdlib.List.length(rows) - 1)
+  let last = max(0, List.length(rows) - 1)
   let moved(by: Int64): Option<Step> =
-    let at = Stdlib.max(0, Stdlib.min(last, palette.at + by))
+    let at = max(0, min(last, palette.at + by))
     Some(
       Step.Continue(
         withWorkspace(
@@ -344,7 +324,7 @@ let handlePaletteKey(
   | K when modifiers.ctrl -> Some(Step.Continue(paletteClosed(state)))
   | Escape -> Some(Step.Continue(paletteClosed(state)))
   | Enter ->
-    match Stdlib.List.getAt(rows, palette.at) with
+    match List.getAt(rows, palette.at) with
     | Some(row) -> paletteDone(state, row)
     | None -> Some(Step.Continue(state))
   | UpArrow -> moved(0 - 1)
@@ -355,9 +335,9 @@ let handlePaletteKey(
     if modifiers.ctrl then
       Some(Step.Continue(state))
     else
-      match Stdlib.Cli.UI.TextField.handleTextKey(
+      match Cli.UI.TextField.handleTextKey(
               palette.field,
-              Stdlib.Cli.UI.Widget.press(key, modifiers, keyChar)) with
+              Cli.UI.Widget.press(key, modifiers, keyChar)) with
       | Some(field) ->
         // Select the best match after each query change.
         Some(
@@ -370,12 +350,12 @@ let handlePaletteKey(
 
 
 /// Center the palette at the top of the workspace.
-let paletteRegion(region: Stdlib.Cli.UI.Layout.Region): Stdlib.Cli.UI.Layout.Region =
-  let cols = Stdlib.min(84, Stdlib.max(30, region.cols - 8))
-  Stdlib.Cli.UI.Layout.Region
+let paletteRegion(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let cols = min(84, max(30, region.cols - 8))
+  Cli.UI.Layout.Region
     { top = region.top + 1
       left = region.left + (region.cols - cols) / 2
-      rows = Stdlib.min(paletteShown + 4, Stdlib.max(5, region.rows - 2))
+      rows = min(paletteShown + 4, max(5, region.rows - 2))
       cols = cols }
 
 
@@ -384,17 +364,14 @@ let paletteFirst(palette: Palette, shown: Int64): Int64 =
   if palette.at < shown then 0 else palette.at - shown + 1
 
 
-let renderPalette(
-  state: State,
-  region: Stdlib.Cli.UI.Layout.Region)
-  : List<Stdlib.Cli.UI.Layout.Span> =
+let renderPalette(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   match state.onboarding.workspace.palette with
   | None -> []
   | Some(palette) when isExperiment(state) ->
     renderExperimentPalette(state, paletteArea(state, region), palette)
   | Some(palette) ->
     let box = paletteRegion(region)
-    let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+    let dim(s: String): String = Cli.UI.Colors.dimText(s)
     let rows = paletteMatches(state, palette.field.text)
     let shown = box.rows - 4
     let first = paletteFirst(palette, shown)
@@ -402,54 +379,46 @@ let renderPalette(
     let keyCols = 5
     let lines =
       rows
-      |> Stdlib.List.drop(first)
-      |> Stdlib.List.take(shown)
-      |> Stdlib.List.indexedMap(fun(i, r) ->
+      |> List.drop(first)
+      |> List.take(shown)
+      |> List.indexedMap(fun(i, r) ->
         let picked = first + i == palette.at
-        let mark =
-          if picked then
-            Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, " ▸ ")
-          else
-            "   "
-
+        let mark = if picked then Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ▸ ") else "   "
         let pad(text: String, cols: Int64): String =
-          text + Stdlib.String.repeat(" ", Stdlib.max(1, cols - Stdlib.String.length(text)))
+          text + String.repeat(" ", max(1, cols - String.length(text)))
 
         let label = pad(r.label, labelCols)
         let keys =
           if r.keys == "" then
             pad("", keyCols)
           else
-            Frame.keyChip(r.keys) + pad("", keyCols - Stdlib.String.length(r.keys))
+            Frame.keyChip(r.keys) + pad("", keyCols - String.length(r.keys))
 
-        mark
-        + (if picked then Stdlib.Cli.UI.Colors.boldText(label) else label)
-        + keys
-        + dim(r.detail))
+        mark + (if picked then Cli.UI.Colors.boldText(label) else label) + keys + dim(r.detail))
 
     let field =
-      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, " › ")
-      + Stdlib.Cli.UI.TextField.renderInline(palette.field, Stdlib.max(4, box.cols - 6))
+      Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " › ")
+      + Cli.UI.TextField.renderInline(palette.field, max(4, box.cols - 6))
 
-    let count = Stdlib.List.length(rows)
+    let count = List.length(rows)
     let foot =
       if count == 0 then
         dim("   nothing matches")
       else
         dim(
           "   "
-          + Stdlib.display(count)
+          + display(count)
           + (if count == 1 then " match" else " matches")
           + " · ↑↓ choose · ⏎ do it · esc close")
 
-    shadedBlock(box, panelShade, Stdlib.List.flatten([ [ "", field, "" ], lines, [ foot ] ]))
+    shadedBlock(box, panelShade, List.flatten([ [ "", field, "" ], lines, [ foot ] ]))
 
 
 /// Activate the clicked row or dismiss the palette on an outside click.
 let handlePaletteMouse(
   state: State,
-  ev: Stdlib.Cli.Stdin.Mouse.Event,
-  region: Stdlib.Cli.UI.Layout.Region)
+  ev: Cli.Stdin.Mouse.Event,
+  region: Cli.UI.Layout.Region)
   : Option<Step> =
   match state.onboarding.workspace.palette with
   | None -> None
@@ -461,7 +430,7 @@ let handlePaletteMouse(
       | Some((row, _column)) ->
         let shown = box.rows - 4
         let index = paletteFirst(palette, shown) + row - 3
-        match Stdlib.List.getAt(paletteMatches(state, palette.field.text), index) with
+        match List.getAt(paletteMatches(state, palette.field.text), index) with
         | Some(picked) when row >= 3 -> paletteDone(state, picked)
         | _ -> Some(Step.Continue(state))
       | None -> Some(Step.Continue(paletteClosed(state)))

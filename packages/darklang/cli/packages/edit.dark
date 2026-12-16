@@ -14,18 +14,18 @@ module Darklang.Cli.Packages.Edit
 /// $EDITOR, then $VISUAL, then `vi`. In that order, so a per-invocation `EDITOR=`
 /// beats a shell-wide `VISUAL`.
 let editorCommand(): String =
-  match Stdlib.Env.get("EDITOR") with
+  match Env.get("EDITOR") with
   | Some(e) when e != "" -> e
   | _ ->
-    match Stdlib.Env.get("VISUAL") with
+    match Env.get("VISUAL") with
     | Some(v) when v != "" -> v
     | _ -> "vi"
 
 
 /// The `/Owner.Mod` form `dark import` takes, built from the item's own location.
 let moduleArgFor(loc: LanguageTools.ProgramTypes.ItemLocation): String =
-  let parts = Stdlib.List.prepend(loc.modules, loc.owner)
-  "/" + Stdlib.String.join(parts, ".")
+  let parts = List.prepend(loc.modules, loc.owner)
+  "/" + String.join(parts, ".")
 
 
 /// The PT location inside whatever the traversal resolved, or None for a module.
@@ -59,15 +59,15 @@ let printTraceHint(state: AppState, location: Location): Unit =
 /// literals squeezed to one.
 let squeezeLine(line: String): String =
   let (squeezed, _inString, _escaped, _space) =
-    Stdlib.String.toList(Stdlib.String.trim(line))
-    |> Stdlib.List.fold(("", false, false, false), fun(state, c) ->
+    String.toList(String.trim(line))
+    |> List.fold(("", false, false, false), fun(state, c) ->
       let (out, inString, escaped, space) = state
-      let text = Stdlib.String.fromChar(c)
+      let text = String.fromChar(c)
       if inString then
-        let closes = text == "\"" && Stdlib.Bool.not(escaped)
-        let escapes = text == "\\" && Stdlib.Bool.not(escaped)
-        (out + text, Stdlib.Bool.not(closes), escapes, false)
-      else if Stdlib.Char.isWhitespace(c) then
+        let closes = text == "\"" && Bool.not(escaped)
+        let escapes = text == "\\" && Bool.not(escaped)
+        (out + text, Bool.not(closes), escapes, false)
+      else if Char.isWhitespace(c) then
         (out, false, false, true)
       else
         let gap = if space then " " else ""
@@ -84,15 +84,11 @@ let squeezeLine(line: String): String =
 /// Patch blocks match in order against original lines, never against earlier additions.
 let patchSource(source: String, patch: String): Result<String, String> =
   let splitLines(text: String): List<String> =
-    let textLines = Stdlib.String.split(text, "\n")
-    if Stdlib.String.endsWith(text, "\n") then
-      Stdlib.List.dropLast(textLines)
-    else
-      textLines
+    let textLines = String.split(text, "\n")
+    if String.endsWith(text, "\n") then List.dropLast(textLines) else textLines
 
-  let isBlank(line: String): Bool = Stdlib.String.trim(line) == ""
-  let indentOf(line: String): Int64 =
-    Stdlib.String.length(line) - Stdlib.String.length(Stdlib.String.trimStart(line))
+  let isBlank(line: String): Bool = String.trim(line) == ""
+  let indentOf(line: String): Int64 = String.length(line) - String.length(String.trimStart(line))
 
   // Match `block` loosely at the top of `lines`: how many lines it covers, and what replaces
   // them. Context and blank lines stay as stored; added lines move by `shift` columns.
@@ -106,19 +102,16 @@ let patchSource(source: String, patch: String): Result<String, String> =
     match block with
     | [] -> Some((used, replaced))
     | [patchLine, ...restBlock] ->
-      let text = Stdlib.String.dropFirst(patchLine, 1)
-      if Stdlib.String.startsWith(patchLine, "+") then
+      let text = String.dropFirst(patchLine, 1)
+      if String.startsWith(patchLine, "+") then
         let moved =
           if isBlank(text) then
             text
           else
-            let indent =
-              Stdlib.String.checkedRepeat(" ", indentOf(text) + shift)
-              |> Stdlib.Result.withDefault("")
+            let indent = String.checkedRepeat(" ", indentOf(text) + shift) |> Result.withDefault("")
+            indent + String.trimStart(text)
 
-            indent + Stdlib.String.trimStart(text)
-
-        looseMatch(lines, restBlock, shift, used, Stdlib.List.append(replaced, moved))
+        looseMatch(lines, restBlock, shift, used, List.append(replaced, moved))
       else if isBlank(text) then
         looseMatch(lines, restBlock, shift, used, replaced)
       else
@@ -126,10 +119,10 @@ let patchSource(source: String, patch: String): Result<String, String> =
         | [] -> None
         | [line, ...restLines] ->
           if isBlank(line) && used > 0 then
-            looseMatch(restLines, block, shift, used + 1, Stdlib.List.append(replaced, line))
+            looseMatch(restLines, block, shift, used + 1, List.append(replaced, line))
           else if squeezeLine(line) == squeezeLine(text) then
-            let kept = if Stdlib.String.startsWith(patchLine, " ") then [ line ] else []
-            looseMatch(restLines, restBlock, shift, used + 1, Stdlib.List.concat(replaced, kept))
+            let kept = if String.startsWith(patchLine, " ") then [ line ] else []
+            looseMatch(restLines, restBlock, shift, used + 1, List.concat(replaced, kept))
           else
             None
 
@@ -140,38 +133,35 @@ let patchSource(source: String, patch: String): Result<String, String> =
     : Result<(List<String> * List<String>), String> =
     let textsOf(prefixes: List<String>): List<String> =
       block
-      |> Stdlib.List.filter(fun line ->
-        Stdlib.List.contains(prefixes, Stdlib.String.first(line, 1)))
-      |> Stdlib.List.map(fun line -> Stdlib.String.dropFirst(line, 1))
+      |> List.filter(fun line -> List.contains(prefixes, String.first(line, 1)))
+      |> List.map(fun line -> String.dropFirst(line, 1))
 
     let originalLines = textsOf([ " ", "-" ])
-    if Stdlib.List.isEmpty(originalLines) then
+    if List.isEmpty(originalLines) then
       Error("A patch block needs context or removed lines; insertion without context is ambiguous.")
     else
-      let originalLineCount = Stdlib.List.length(originalLines)
-      let offsets = Stdlib.List.indexedMap(remainingSource, fun(offset, _line) -> offset)
+      let originalLineCount = List.length(originalLines)
+      let offsets = List.indexedMap(remainingSource, fun(offset, _line) -> offset)
       let exactMatches =
         offsets
-        |> Stdlib.List.filter(fun offset ->
-          Stdlib.List.take(Stdlib.List.drop(remainingSource, offset), originalLineCount)
-          == originalLines)
-        |> Stdlib.List.map(fun offset -> (offset, originalLineCount, textsOf([ " ", "+" ])))
+        |> List.filter(fun offset ->
+          List.take(List.drop(remainingSource, offset), originalLineCount) == originalLines)
+        |> List.map(fun offset -> (offset, originalLineCount, textsOf([ " ", "+" ])))
 
       let matches =
-        match exactMatches, Stdlib.List.findFirst(originalLines, fun line ->
-                Stdlib.Bool.not(isBlank(line))) with
+        match exactMatches, List.findFirst(originalLines, fun line -> Bool.not(isBlank(line))) with
         | [], Some(firstLine) ->
           offsets
-          |> Stdlib.List.filterMap(fun offset ->
-            let lines = Stdlib.List.drop(remainingSource, offset)
+          |> List.filterMap(fun offset ->
+            let lines = List.drop(remainingSource, offset)
             let start =
-              Stdlib.List.head(lines)
-              |> Stdlib.Option.map(indentOf)
-              |> Stdlib.Option.withDefault(0)
+              List.head(lines)
+              |> Option.map(indentOf)
+              |> Option.withDefault(0)
 
             let shift = start - indentOf(firstLine)
             looseMatch(lines, block, shift, 0, [])
-            |> Stdlib.Option.map(fun((used, replaced)) -> (offset, used, replaced)))
+            |> Option.map(fun((used, replaced)) -> (offset, used, replaced)))
         | _ -> exactMatches
 
       match matches with
@@ -179,10 +169,10 @@ let patchSource(source: String, patch: String): Result<String, String> =
       | [(offset, length, replacement)] ->
         Ok(
           (
-            Stdlib.List.drop(remainingSource, offset + length),
-            Stdlib.List.concat(
+            List.drop(remainingSource, offset + length),
+            List.concat(
               patchedLines,
-              Stdlib.List.concat(Stdlib.List.take(remainingSource, offset), replacement))))
+              List.concat(List.take(remainingSource, offset), replacement))))
       | _ ->
         Error(
           "Patch context is ambiguous: it matches more than one place in the current declaration. Add context lines so it matches only one.")
@@ -196,26 +186,17 @@ let patchSource(source: String, patch: String): Result<String, String> =
     match patchLines with
     | [] ->
       applyPatchBlock(remainingSource, patchedLines, block)
-      |> Stdlib.Result.map(fun((remainingSource, completedLines)) ->
-        let patchedSource =
-          Stdlib.List.concat(completedLines, remainingSource) |> Stdlib.String.join("\n")
-
-        if Stdlib.String.endsWith(source, "\n") then
-          patchedSource + "\n"
-        else
-          patchedSource)
+      |> Result.map(fun((remainingSource, completedLines)) ->
+        let patchedSource = List.concat(completedLines, remainingSource) |> String.join("\n")
+        if String.endsWith(source, "\n") then patchedSource + "\n" else patchedSource)
     | ["@@", ...remainingPatch] ->
       match applyPatchBlock(remainingSource, patchedLines, block) with
       | Error(message) -> Error(message)
       | Ok((remainingSource, patchedLines)) ->
         applyPatchBlocks(remainingPatch, remainingSource, patchedLines, [])
     | [line, ...remainingPatch] ->
-      if Stdlib.List.contains([ " ", "-", "+" ], Stdlib.String.first(line, 1)) then
-        applyPatchBlocks(
-          remainingPatch,
-          remainingSource,
-          patchedLines,
-          Stdlib.List.append(block, line))
+      if List.contains([ " ", "-", "+" ], String.first(line, 1)) then
+        applyPatchBlocks(remainingPatch, remainingSource, patchedLines, List.append(block, line))
       else
         Error("Expected a context line (space), removal (-), addition (+), or bare @@.")
 
@@ -235,7 +216,7 @@ let reportPatchFailure(
   printNote("  Dark may change names and spacing when it prints saved code.")
   printNote("  Patch not applied. The current declaration is on stdout.")
   printHint($"use the code below to retry, or read it again with `dark view {name} --raw`.")
-  Stdlib.printLine(currentSource)
+  printLine(currentSource)
   failed(state)
 
 
@@ -251,13 +232,12 @@ let applyPatch(
     failed(state)
   | Ok(currentSource) ->
     let name =
-      Stdlib.List.append(
-        Stdlib.List.prepend(declarationLocation.modules, declarationLocation.owner),
+      List.append(
+        List.prepend(declarationLocation.modules, declarationLocation.owner),
         declarationLocation.name)
-      |> Stdlib.String.join(".")
+      |> String.join(".")
 
-    match Stdlib.Cli.Stdin.readAll()
-          |> Stdlib.Result.andThen(fun patch -> patchSource(currentSource, patch)) with
+    match Cli.Stdin.readAll() |> Result.andThen(fun patch -> patchSource(currentSource, patch)) with
     | Error(message) -> reportPatchFailure(state, name, currentSource, message)
     | Ok(updatedSource) ->
       let updatedState =
@@ -265,11 +245,10 @@ let applyPatch(
 
       if updatedState.exitCode != 0 then
         let savedSource =
-          View.rawSource(state.currentBranchId, location)
-          |> Stdlib.Result.withDefault(currentSource)
+          View.rawSource(state.currentBranchId, location) |> Result.withDefault(currentSource)
 
         printNote("  The edit reported errors. The current declaration is on stdout.")
-        Stdlib.printLine(savedSource)
+        printLine(savedSource)
         updatedState
       else
         updatedState
@@ -277,8 +256,8 @@ let applyPatch(
 
 let execute(state: AppState, args: List<String>): AppState =
   let branchId = state.currentBranchId
-  let usePatch = Stdlib.List.contains(args, "--patch")
-  let positionalArgs = Stdlib.List.filter(args, fun argument -> argument != "--patch")
+  let usePatch = List.contains(args, "--patch")
+  let positionalArgs = List.filter(args, fun argument -> argument != "--patch")
   let parsedArguments =
     match usePatch, positionalArgs with
     | false, [name] -> Ok((name, None))
@@ -323,7 +302,7 @@ let execute(state: AppState, args: List<String>): AppState =
           // control sequences into whatever it was piped to and reads keys from nowhere, so
           // ask before spawning rather than after. The file form needs no terminal at all,
           // which is what to point at.
-          match Stdlib.Cli.Tui.TerminalSupport.current() with
+          match Cli.Tui.TerminalSupport.current() with
           | Unavailable(reason) ->
             printError($"Cannot open an editor: {reason}.")
             printHint($"`dark view {name} --raw > f`, change f, then `dark edit {name} f`.")
@@ -334,45 +313,39 @@ let execute(state: AppState, args: List<String>): AppState =
               printError($"Cannot edit {name}: {e}")
               failed(state)
             | Ok(before) ->
-              match Stdlib.Cli.Dir.createTemp() with
+              match Cli.Dir.createTemp() with
               | Error(e) ->
-                printError($"Cannot edit {name}: no temp directory ({Stdlib.display(e)})")
+                printError($"Cannot edit {name}: no temp directory ({display(e)})")
                 failed(state)
               | Ok(dir) ->
                 let path = $"{dir}/{loc.name}.dark"
-                match Stdlib.Cli.File.writeText(path, before) with
+                match Cli.File.writeText(path, before) with
                 | Error(e) ->
-                  printError(
-                    $"Cannot edit {name}: could not write {path} ({Stdlib.display(e)})")
-
+                  printError($"Cannot edit {name}: could not write {path} ({display(e)})")
                   failed(state)
                 | Ok(_) ->
                   let editor = editorCommand()
-                  match Stdlib.Cli.Process.runInteractive(editor, [ path ]) with
+                  match Cli.Process.runInteractive(editor, [ path ]) with
                   | Error(e) ->
-                    printError($"Could not run `{editor}`: {Stdlib.display(e)}")
-                    printHint(
-                      $"set $EDITOR, or edit {path} and run `dark edit {name} {path}`.")
-
+                    printError($"Could not run `{editor}`: {display(e)}")
+                    printHint($"set $EDITOR, or edit {path} and run `dark edit {name} {path}`.")
                     failed(state)
                   | Ok(code) when code != 0 ->
                     // A non-zero editor is how you say "forget it" in most of them. The store
                     // is left alone and so is the file, so a long edit is not thrown away on a
                     // stray exit code.
-                    printError($"`{editor}` exited {Stdlib.display(code)}; nothing applied.")
-                    Stdlib.printErrorLine(
-                      Stdlib.Cli.UI.Colors.dimText($"  Your edit is still at {path}."))
-
+                    printError($"`{editor}` exited {display(code)}; nothing applied.")
+                    printErrorLine(Cli.UI.Colors.dimText($"  Your edit is still at {path}."))
                     state
                   | Ok(_) ->
-                    match Stdlib.Cli.File.readText(path) with
+                    match Cli.File.readText(path) with
                     | Error(e) ->
-                      printError($"Could not read back {path}: {Stdlib.display(e)}")
+                      printError($"Could not read back {path}: {display(e)}")
                       failed(state)
                     | Ok(after) ->
-                      if Stdlib.String.trim(after) == Stdlib.String.trim(before) then
-                        let _ = Stdlib.Cli.Dir.deleteRecursive(dir)
-                        Stdlib.printLine(Stdlib.Cli.UI.Colors.success("no change."))
+                      if String.trim(after) == String.trim(before) then
+                        let _ = Cli.Dir.deleteRecursive(dir)
+                        printLine(Cli.UI.Colors.success("no change."))
                         state
                       else
                         let result = applyFile(state, loc, path)
@@ -388,16 +361,16 @@ let execute(state: AppState, args: List<String>): AppState =
                         // where a real warning goes to hide.
                         let landed =
                           match View.rawSource(branchId, location) with
-                          | Ok(now) -> Stdlib.String.trim(now) != Stdlib.String.trim(before)
+                          | Ok(now) -> String.trim(now) != String.trim(before)
                           | Error(_) -> false
 
                         let _ =
                           if landed then
                             printTraceHint(result, location)
-                            Stdlib.Cli.Dir.deleteRecursive(dir) |> Stdlib.Result.toOption
+                            Cli.Dir.deleteRecursive(dir) |> Result.toOption
                           else
-                            Stdlib.printErrorLine(
-                              Stdlib.Cli.UI.Colors.dimText(
+                            printErrorLine(
+                              Cli.UI.Colors.dimText(
                                 $"  nothing landed; your edit is still at {path}"))
 
                             None
@@ -467,7 +440,7 @@ let help(_state: AppState): String =
     ""
     "  The first form needs a terminal on both ends, since it hands one to your"
     "  editor. Without one, use a file or stdin." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =

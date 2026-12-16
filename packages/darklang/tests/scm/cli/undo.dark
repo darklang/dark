@@ -14,7 +14,7 @@ let callsInRaw(
   name: String,
   call: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   says(dark, rawOf(name), call, why)
 
 
@@ -23,9 +23,9 @@ let callsInRaw(
 let onMainAndABranch(
   dark: Cli.Tests.Instance.T,
   branch: String,
-  steps: String -> List<Stdlib.Test.Result>)
-  : List<Stdlib.Test.Result> =
-  Stdlib.List.flatten(
+  steps: String -> List<Test.Result>)
+  : List<Test.Result> =
+  List.flatten(
     [ [ switch(dark, "main") ]
       steps("Main")
       [ switch(dark, branch) ]
@@ -216,23 +216,23 @@ test undoFollowsBodyAndAliasEditsInOneOrder =
 
     let revisions =
       [ "a()", "b()", "b() + 1", "a() + 1" ]
-      |> Stdlib.List.map(fun body ->
+      |> List.map(fun body ->
         [ save(dark, $"{p}.caller", $"(): Int64 = {p}.{body}")
           commit(dark, "mixed revision") ])
-      |> Stdlib.List.flatten
+      |> List.flatten
 
     let undos =
       [ "b() + 1", "b()", "a()" ]
-      |> Stdlib.List.map(fun body ->
+      |> List.map(fun body ->
         [ run(dark, [ "undo", $"{p}.caller" ])
           callsInRaw(
             dark,
             $"{p}.caller",
             $"{p}.{body}",
             "undo restores the preceding complete revision") ])
-      |> Stdlib.List.flatten
+      |> List.flatten
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ setup
         revisions
         undos

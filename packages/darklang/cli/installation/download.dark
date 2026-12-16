@@ -16,33 +16,29 @@ type ReleaseAsset =
 
 /// The release to install, <param pinned> or else the latest, and its asset for this OS and
 /// architecture.
-let releaseToInstall(
-  host: Stdlib.Cli.Host.Host,
-  pinned: Option<String>)
-  : Result<ReleaseAsset, String> =
+let releaseToInstall(host: Cli.Host.Host, pinned: Option<String>): Result<ReleaseAsset, String> =
   let tag =
     match pinned with
     | Some(tag) -> Ok(tag)
-    | None ->
-      GitHub.Releases.getLatestReleaseTag() |> Stdlib.Result.mapError(GitHub.releaseErrorMessage)
+    | None -> GitHub.Releases.getLatestReleaseTag() |> Result.mapError(GitHub.releaseErrorMessage)
 
   tag
-  |> Stdlib.Result.andThen(fun tag ->
+  |> Result.andThen(fun tag ->
     GitHub.Releases.getDownload(host, tag)
-    |> Stdlib.Result.mapError(GitHub.releaseErrorMessage)
-    |> Stdlib.Result.map(fun download -> ReleaseAsset { tag = tag, download = download }))
+    |> Result.mapError(GitHub.releaseErrorMessage)
+    |> Result.map(fun download -> ReleaseAsset { tag = tag, download = download }))
 
 
 /// The sha256 that <param sums>, a checksums file as `sha256sum` prints it (`<hash>  <name>` per
 /// line), lists for <param fileName>, in lowercase hex.
 let expectedSha256(sums: String, fileName: String): Option<String> =
   sums
-  |> Stdlib.String.splitOnNewline
-  |> Stdlib.List.filterMap(fun line ->
-    match Stdlib.String.split(Stdlib.String.trim(line), "  ") with
-    | [hash, name] -> if name == fileName then Some(Stdlib.String.toLowercase(hash)) else None
+  |> String.splitOnNewline
+  |> List.filterMap(fun line ->
+    match String.split(String.trim(line), "  ") with
+    | [hash, name] -> if name == fileName then Some(String.toLowercase(hash)) else None
     | _ -> None)
-  |> Stdlib.List.head
+  |> List.head
 
 
 val refused =
@@ -56,9 +52,9 @@ let matchesSums(sums: String, fileName: String, bytes: Bytes): Result<Unit, Stri
   | Some(expected) ->
     let actual =
       bytes
-      |> Stdlib.Crypto.sha256
-      |> Stdlib.Base16.encode
-      |> Stdlib.String.toLowercase
+      |> Crypto.sha256
+      |> Base16.encode
+      |> String.toLowercase
 
     if actual == expected then
       Ok()
@@ -71,54 +67,51 @@ let matchesSums(sums: String, fileName: String, bytes: Bytes): Result<Unit, Stri
 let verifyChecksum(download: GitHub.Releases.Download, path: String): Result<Unit, String> =
   let sumsPath = $"{path}.sha256sums.txt"
   let sums =
-    Stdlib.Cli.Curl.downloadFileToPath(download.sumsUrl, sumsPath)
-    |> Stdlib.Result.andThen(fun _ ->
-      Stdlib.Cli.File.readText(sumsPath) |> Stdlib.Result.mapError(Stdlib.display))
+    Cli.Curl.downloadFileToPath(download.sumsUrl, sumsPath)
+    |> Result.andThen(fun _ -> Cli.File.readText(sumsPath) |> Result.mapError(display))
 
-  let _cleaned = Stdlib.Cli.File.delete(sumsPath)
+  let _cleaned = Cli.File.delete(sumsPath)
   match sums with
   | Error(e) ->
-    Error($"Couldn't download the release's checksums file ({Stdlib.String.trim(e)}), {refused}")
+    Error($"Couldn't download the release's checksums file ({String.trim(e)}), {refused}")
   | Ok(sums) ->
-    match Stdlib.Cli.File.readBytes(path) with
-    | Error(e) -> Error($"Couldn't read the download to check it ({Stdlib.display(e)}), {refused}")
+    match Cli.File.readBytes(path) with
+    | Error(e) -> Error($"Couldn't read the download to check it ({display(e)}), {refused}")
     | Ok(bytes) -> matchesSums(sums, download.name, bytes)
 
 
 /// The last line <param binary> prints for `<param args> --json` against the store under <param home>.
-let askJson(binary: String, home: String, args: String): Result<Stdlib.AltJson.Json, String> =
-  let result = Stdlib.Cli.execute($"HOME='{home}' '{binary}' {args} --json </dev/null 2>/dev/null")
+let askJson(binary: String, home: String, args: String): Result<AltJson.Json, String> =
+  let result = Cli.execute($"HOME='{home}' '{binary}' {args} --json </dev/null 2>/dev/null")
   let line =
     result.stdout
-    |> Stdlib.String.trim
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault("")
+    |> String.trim
+    |> String.split("\n")
+    |> List.last
+    |> Option.withDefault("")
 
-  match Stdlib.AltJson.parse(line) with
+  match AltJson.parse(line) with
   | Ok(json) -> Ok(json)
-  | Error(_) ->
-    Error($"`dark {args} --json` gave no answer (exit {Stdlib.display(result.exitCode)})")
+  | Error(_) -> Error($"`dark {args} --json` gave no answer (exit {display(result.exitCode)})")
 
 
-let field(json: Stdlib.AltJson.Json, name: String): Stdlib.AltJson.Json =
+let field(json: AltJson.Json, name: String): AltJson.Json =
   match json with
   | Object(fields) ->
-    Stdlib.AltJson.Helpers.getValue(name, fields)
-    |> Stdlib.Option.withDefault(Stdlib.AltJson.Json.Null)
-  | _ -> Stdlib.AltJson.Json.Null
+    AltJson.Helpers.getValue(name, fields) |> Option.withDefault(AltJson.Json.Null)
+  | _ -> AltJson.Json.Null
 
 
 /// The fields <param names> of the object <param json>, as one line.
-let fieldsOf(json: Stdlib.AltJson.Json, names: List<String>): String =
+let fieldsOf(json: AltJson.Json, names: List<String>): String =
   names
-  |> Stdlib.List.map(fun name -> $"{name}={Stdlib.AltJson.format(field(json, name))}")
-  |> Stdlib.String.join(" ")
+  |> List.map(fun name -> $"{name}={AltJson.format(field(json, name))}")
+  |> String.join(" ")
 
 
-let rowsOf(json: Stdlib.AltJson.Json, names: List<String>): List<String> =
+let rowsOf(json: AltJson.Json, names: List<String>): List<String> =
   match json with
-  | Array(rows) -> rows |> Stdlib.List.map(fun row -> fieldsOf(row, names))
+  | Array(rows) -> rows |> List.map(fun row -> fieldsOf(row, names))
   | _ -> []
 
 
@@ -133,14 +126,14 @@ type StoreView =
 /// stay from one release to the next.
 let storeView(binary: String, home: String): Result<StoreView, String> =
   askJson(binary, home, "status")
-  |> Stdlib.Result.andThen(fun status ->
+  |> Result.andThen(fun status ->
     askJson(binary, home, "branches")
-    |> Stdlib.Result.andThen(fun branches ->
+    |> Result.andThen(fun branches ->
       askJson(binary, home, "commits 1000000")
-      |> Stdlib.Result.map(fun commits ->
+      |> Result.map(fun commits ->
         StoreView
           { draft =
-              Stdlib.List.prepend(
+              List.prepend(
                 rowsOf(field(status, "changed"), [ "name", "hash" ]),
                 fieldsOf(status, [ "branch", "draftOps" ]))
             branches = rowsOf(branches, [ "name", "ops" ])
@@ -149,7 +142,7 @@ let storeView(binary: String, home: String): Result<StoreView, String> =
 
 /// The first of <param lines> that <param others> lacks.
 let firstMissing(lines: List<String>, others: List<String>): Option<String> =
-  lines |> Stdlib.List.findFirst(fun line -> Stdlib.Bool.not(Stdlib.List.contains(others, line)))
+  lines |> List.findFirst(fun line -> Bool.not(List.contains(others, line)))
 
 
 /// Whether <param after> keeps everything <param before> saw: the same draft and branches, and every
@@ -160,15 +153,15 @@ let keeps(before: StoreView, after: StoreView): Result<Unit, String> =
       None
     else
       Some(
-        $"the draft ({firstMissing(before.draft, after.draft) |> Stdlib.Option.withDefault("its order")})")
+        $"the draft ({firstMissing(before.draft, after.draft) |> Option.withDefault("its order")})")
 
   let branches =
-    firstMissing(before.branches, after.branches) |> Stdlib.Option.map(fun b -> $"a branch ({b})")
+    firstMissing(before.branches, after.branches) |> Option.map(fun b -> $"a branch ({b})")
 
   let commits =
-    firstMissing(before.commits, after.commits) |> Stdlib.Option.map(fun c -> $"a commit ({c})")
+    firstMissing(before.commits, after.commits) |> Option.map(fun c -> $"a commit ({c})")
 
-  match [ draft, branches, commits ] |> Stdlib.List.filterMap(fun x -> x) with
+  match [ draft, branches, commits ] |> List.filterMap(fun x -> x) with
   | [] -> Ok()
   | [what, ...] -> Error($"it doesn't see {what} the way this dark does")
 
@@ -176,50 +169,47 @@ let keeps(before: StoreView, after: StoreView): Result<Unit, String> =
 /// The last line of <param out>.
 let lastLine(out: String): String =
   out
-  |> Stdlib.String.trim
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.last
-  |> Stdlib.Option.withDefault("")
-  |> Stdlib.String.trim
+  |> String.trim
+  |> String.split("\n")
+  |> List.last
+  |> Option.withDefault("")
+  |> String.trim
 
 
 /// What to quote when a run failed: the first line saying what went wrong, since the last is often
 /// a stack frame. A line ending in `:` only introduces the next one.
 let errorLine(out: String): String =
   out
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.map(Stdlib.String.trim)
-  |> Stdlib.List.findFirst(fun l ->
-    let lower = Stdlib.String.toLowercase(l)
-    Stdlib.Bool.not(Stdlib.String.endsWith(l, ":"))
-    && Stdlib.Bool.not(Stdlib.String.startsWith(l, "- "))
-    && (Stdlib.String.contains(lower, "error")
-        || Stdlib.String.contains(lower, "exception")
-        || Stdlib.String.contains(lower, "couldn't")
-        || Stdlib.String.contains(lower, "can't")
-        || Stdlib.String.contains(lower, "has not opened")))
-  |> Stdlib.Option.withDefault(lastLine(out))
+  |> String.split("\n")
+  |> List.map(String.trim)
+  |> List.findFirst(fun l ->
+    let lower = String.toLowercase(l)
+    Bool.not(String.endsWith(l, ":"))
+    && Bool.not(String.startsWith(l, "- "))
+    && (String.contains(lower, "error")
+        || String.contains(lower, "exception")
+        || String.contains(lower, "couldn't")
+        || String.contains(lower, "can't")
+        || String.contains(lower, "has not opened")))
+  |> Option.withDefault(lastLine(out))
 
 
 /// Run <param binary> on the store under <param home>: it must evaluate something and run a script.
 /// The first command is where it upgrades the store.
 let runs(binary: String, home: String): Result<Unit, String> =
-  let eval = Stdlib.Cli.execute($"HOME='{home}' '{binary}' eval '1 + 2' </dev/null 2>&1")
+  let eval = Cli.execute($"HOME='{home}' '{binary}' eval '1 + 2' </dev/null 2>&1")
   if eval.exitCode != 0 || lastLine(eval.stdout) != "3" then
-    Error(
-      $"it couldn't evaluate `1 + 2` ({errorLine(eval.stdout)}, exit {Stdlib.display(eval.exitCode)})")
+    Error($"it couldn't evaluate `1 + 2` ({errorLine(eval.stdout)}, exit {display(eval.exitCode)})")
   else
     let script = $"{home}/check.dark"
-    match Stdlib.Cli.File.writeText(script, "Stdlib.printLine(\"ok\")") with
-    | Error(e) -> Error($"couldn't write a script to run ({Stdlib.display(e)})")
+    match Cli.File.writeText(script, "Stdlib.printLine(\"ok\")") with
+    | Error(e) -> Error($"couldn't write a script to run ({display(e)})")
     | Ok(_) ->
       let run =
-        Stdlib.Cli.execute(
-          $"cd '{home}' && HOME='{home}' '{binary}' run check.dark </dev/null 2>&1")
+        Cli.execute($"cd '{home}' && HOME='{home}' '{binary}' run check.dark </dev/null 2>&1")
 
       if run.exitCode != 0 || lastLine(run.stdout) != "ok" then
-        Error(
-          $"it couldn't run a script ({errorLine(run.stdout)}, exit {Stdlib.display(run.exitCode)})")
+        Error($"it couldn't run a script ({errorLine(run.stdout)}, exit {display(run.exitCode)})")
       else
         Ok()
 
@@ -236,30 +226,28 @@ let runs(binary: String, home: String): Result<Unit, String> =
 /// With `HOME` set to a temp directory, each binary's `~/.darklang` is a copy, so neither touches
 /// the live store.
 let tryOnCopy(current: String, fresh: String, which: String): Result<Unit, String> =
-  match Stdlib.Cli.executeWithStdOutOrStdErr("mktemp -d") with
+  match Cli.executeWithStdOutOrStdErr("mktemp -d") with
   | Error(e) -> Error($"Couldn't make a directory to test the new binary in: {e}")
   | Ok(tmp) ->
-    let tmp = Stdlib.String.trim(tmp)
+    let tmp = String.trim(tmp)
     let (before, after) = ($"{tmp}/before", $"{tmp}/after")
 
     // Snapshots rather than file copies, so what is still in the WAL comes too.
     let result =
       LanguageTools.LocalStore.snapshotTo($"{before}/.darklang/data.db")
-      |> Stdlib.Result.andThen(fun _ ->
-        LanguageTools.LocalStore.snapshotTo($"{after}/.darklang/data.db"))
-      |> Stdlib.Result.mapError(fun e ->
-        $"Couldn't copy your store to test the new binary against: {e}")
-      |> Stdlib.Result.andThen(fun _ ->
+      |> Result.andThen(fun _ -> LanguageTools.LocalStore.snapshotTo($"{after}/.darklang/data.db"))
+      |> Result.mapError(fun e -> $"Couldn't copy your store to test the new binary against: {e}")
+      |> Result.andThen(fun _ ->
         storeView(current, before)
-        |> Stdlib.Result.mapError(fun e -> $"This dark couldn't read the copy of your store: {e}")
-        |> Stdlib.Result.andThen(fun seen ->
+        |> Result.mapError(fun e -> $"This dark couldn't read the copy of your store: {e}")
+        |> Result.andThen(fun seen ->
           runs(fresh, after)
-          |> Stdlib.Result.andThen(fun _ -> storeView(fresh, after))
-          |> Stdlib.Result.andThen(fun seenAfter -> keeps(seen, seenAfter))
-          |> Stdlib.Result.mapError(fun e ->
+          |> Result.andThen(fun _ -> storeView(fresh, after))
+          |> Result.andThen(fun seenAfter -> keeps(seen, seenAfter))
+          |> Result.mapError(fun e ->
             $"{which} failed a test run against a copy of your store: {e}. Nothing was changed.")))
 
-    let _cleaned = Stdlib.Cli.execute($"rm -rf '{tmp}'")
+    let _cleaned = Cli.execute($"rm -rf '{tmp}'")
     result
 
 
@@ -269,31 +257,30 @@ let tryOnCopy(current: String, fresh: String, which: String): Result<Unit, Strin
 let replaceBinary(download: GitHub.Releases.Download, target: String): Result<Unit, String> =
   let downloadTo = $"{target}.download.gz"
   let fresh = $"{target}.new"
-  let dir = Stdlib.Cli.Path.parent(target)
+  let dir = Cli.Path.parent(target)
   let steps =
-    Stdlib.Cli.executeWithUnitOrStdErr($"mkdir -p '{dir}'")
-    |> Stdlib.Result.andThen(fun _ -> Stdlib.Cli.Curl.downloadFileToPath(download.url, downloadTo))
-    |> Stdlib.Result.andThen(fun _ -> verifyChecksum(download, downloadTo))
-    |> Stdlib.Result.andThen(fun _ ->
-      Stdlib.Cli.executeWithUnitOrStdErr(
-        $"gunzip -c '{downloadTo}' > '{fresh}' && chmod +x '{fresh}'"))
-    |> Stdlib.Result.andThen(fun _ ->
+    Cli.executeWithUnitOrStdErr($"mkdir -p '{dir}'")
+    |> Result.andThen(fun _ -> Cli.Curl.downloadFileToPath(download.url, downloadTo))
+    |> Result.andThen(fun _ -> verifyChecksum(download, downloadTo))
+    |> Result.andThen(fun _ ->
+      Cli.executeWithUnitOrStdErr($"gunzip -c '{downloadTo}' > '{fresh}' && chmod +x '{fresh}'"))
+    |> Result.andThen(fun _ ->
       tryOnCopy(target, fresh, "The new dark")
-      |> Stdlib.Result.mapError(fun e ->
+      |> Result.mapError(fun e ->
         $"{e} Please report this at https://github.com/darklang/dark/issues"))
     // The one in use stays beside it, for `dark update --revert`. A rename within one directory is
     // atomic, and a running binary keeps its own inode, so the process doing this carries on.
-    |> Stdlib.Result.andThen(fun _ ->
-      Stdlib.Cli.executeWithUnitOrStdErr(
+    |> Result.andThen(fun _ ->
+      Cli.executeWithUnitOrStdErr(
         $"cp -p '{target}' '{target}.previous' && mv -f '{fresh}' '{target}'"))
 
-  let _cleaned = Stdlib.Cli.execute($"rm -f '{downloadTo}' '{fresh}'")
+  let _cleaned = Cli.execute($"rm -f '{downloadTo}' '{fresh}'")
   steps
 
 
 /// Install a release (<param pinned>, or else the latest) to `~/.darklang/bin/dark`, and put it on the
 /// PATH. Returns the tag installed.
-let installRelease(host: Stdlib.Cli.Host.Host, pinned: Option<String>): Result<String, String> =
+let installRelease(host: Cli.Host.Host, pinned: Option<String>): Result<String, String> =
   match Config.getDarklangHomeDir(host) with
   | Error(e) -> Error(e)
   | Ok(darklangHomeDir) ->
@@ -306,7 +293,7 @@ let installRelease(host: Stdlib.Cli.Host.Host, pinned: Option<String>): Result<S
       | Ok(_) ->
         // The binary is in place by now, so a PATH we couldn't edit is worth a line, not a failure.
         // Unexpanded on purpose: the line must match what `install.sh` writes, byte for byte.
-        let pathResult = Stdlib.Cli.Unix.addToPath(host.defaultShell, "$HOME/.darklang/bin/")
+        let pathResult = Cli.Unix.addToPath(host.defaultShell, "$HOME/.darklang/bin/")
         match pathResult with
         | Ok(_) -> ()
         | Error(e) ->
@@ -320,13 +307,13 @@ let installRelease(host: Stdlib.Cli.Host.Host, pinned: Option<String>): Result<S
 /// of the store. The one in use becomes the previous one, so a second revert undoes the first.
 let revert(target: String): Result<Unit, String> =
   let previous = $"{target}.previous"
-  if Stdlib.Bool.not(Stdlib.Cli.File.exists(previous)) then
+  if Bool.not(Cli.File.exists(previous)) then
     Error(
       $"There is no previous dark to go back to ({previous}): `dark update` keeps one when it updates.")
   else
     tryOnCopy(target, previous, "The dark from before")
-    |> Stdlib.Result.mapError(fun e ->
+    |> Result.mapError(fun e ->
       $"{e}\nThe store from before the update is among `dark backups list` (before-upgrade-...).")
-    |> Stdlib.Result.andThen(fun _ ->
-      Stdlib.Cli.executeWithUnitOrStdErr(
+    |> Result.andThen(fun _ ->
+      Cli.executeWithUnitOrStdErr(
         $"cp -p '{target}' '{target}.swap' && mv -f '{previous}' '{target}' && mv -f '{target}.swap' '{previous}'"))

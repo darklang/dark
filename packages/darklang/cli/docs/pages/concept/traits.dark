@@ -114,13 +114,13 @@ If a type lacks a required implementation, the call gets a `MissingImpl`
 type error. For example, `List<Int64>` has no standard `Display` implementation.
 
 ```
-let show(items: List<Int64>): String = Stdlib.display(items)
+let show(items: List<Int64>): String = display(items)
 ```
 
 ```
 [MissingImpl] List<Int64> has no implementation of Darklang.Stdlib.Display,
   and this function requires one (`'a: Darklang.Stdlib.Display`).
-  `Stdlib.inspect` shows any value.
+  `inspect` shows any value.
 ```
 
 ## Generic implementations
@@ -140,7 +140,7 @@ impl Area for Square =
 
 impl<'a: Area> Area for List<'a> =
   let area(shapes: List<'a>): Float64 =
-    Stdlib.sum(0.0, Stdlib.List.map(shapes, fun s -> Area.area(s)))
+    sum(0.0, List.map(shapes, fun s -> Area.area(s)))
 
 Area.area([Square { side = 1.0 }, Square { side = 2.0 }])
 // => 5.0
@@ -156,8 +156,8 @@ Adding a newer implementation can affect existing calls differently.
 
 ```
 Saved call                         After a newer implementation is added
-Stdlib.Display.display(distance)   Keeps the implementation chosen at save
-Stdlib.display(distance)           Keeps the implementation chosen at save
+Display.display(distance)   Keeps the implementation chosen at save
+display(distance)           Keeps the implementation chosen at save
 distance.display                   Uses the newer implementation
 ```
 

@@ -40,23 +40,23 @@ val logoBlock =
 
 
 let combineLogoAndText(logoStr: String, textLines: List<String>, color: String): String =
-  let logoLines = Stdlib.String.split(logoStr, "\n")
+  let logoLines = String.split(logoStr, "\n")
   let maxLogoWidth =
     logoLines
-    |> Stdlib.List.map(Stdlib.String.displayWidth)
-    |> Stdlib.List.fold(0, fun(acc, len) -> if len > acc then len else acc)
+    |> List.map(String.displayWidth)
+    |> List.fold(0, fun(acc, len) -> if len > acc then len else acc)
 
   let paddedLogoLines =
     logoLines
-    |> Stdlib.List.map(fun line ->
-      let paddedLine = Stdlib.Text.padEndToWidth(line, maxLogoWidth)
-      if Stdlib.String.isEmpty(Stdlib.String.trim(line)) then
+    |> List.map(fun line ->
+      let paddedLine = Text.padEndToWidth(line, maxLogoWidth)
+      if String.isEmpty(String.trim(line)) then
         paddedLine
       else
-        color + paddedLine + Stdlib.Cli.UI.Colors.reset)
+        color + paddedLine + Cli.UI.Colors.reset)
 
-  let logoHeight = Stdlib.List.length(paddedLogoLines)
-  let textHeight = Stdlib.List.length(textLines)
+  let logoHeight = List.length(paddedLogoLines)
+  let textHeight = List.length(textLines)
   let targetHeight = if logoHeight > textHeight then logoHeight else textHeight
 
   let finalLogoLines =
@@ -64,16 +64,10 @@ let combineLogoAndText(logoStr: String, textLines: List<String>, color: String):
       let totalPadding = targetHeight - logoHeight
       let paddingTop = totalPadding / 2
       let paddingBottom = totalPadding - paddingTop
-      let emptyLogoLine =
-        Stdlib.String.checkedRepeat(" ", maxLogoWidth) |> Stdlib.Result.withDefault("")
-
-      let topEmpty =
-        Stdlib.List.checkedRepeat(paddingTop, emptyLogoLine) |> Stdlib.Result.withDefault([])
-
-      let bottomEmpty =
-        Stdlib.List.checkedRepeat(paddingBottom, emptyLogoLine) |> Stdlib.Result.withDefault([])
-
-      Stdlib.List.flatten([ topEmpty, paddedLogoLines, bottomEmpty ])
+      let emptyLogoLine = String.checkedRepeat(" ", maxLogoWidth) |> Result.withDefault("")
+      let topEmpty = List.checkedRepeat(paddingTop, emptyLogoLine) |> Result.withDefault([])
+      let bottomEmpty = List.checkedRepeat(paddingBottom, emptyLogoLine) |> Result.withDefault([])
+      List.flatten([ topEmpty, paddedLogoLines, bottomEmpty ])
     else
       paddedLogoLines
 
@@ -82,21 +76,18 @@ let combineLogoAndText(logoStr: String, textLines: List<String>, color: String):
       let totalPadding = targetHeight - textHeight
       let paddingTop = totalPadding / 2
       let paddingBottom = totalPadding - paddingTop
-      let topEmpty = Stdlib.List.checkedRepeat(paddingTop, "") |> Stdlib.Result.withDefault([])
-
-      let bottomEmpty =
-        Stdlib.List.checkedRepeat(paddingBottom, "") |> Stdlib.Result.withDefault([])
-
-      Stdlib.List.flatten([ topEmpty, textLines, bottomEmpty ])
+      let topEmpty = List.checkedRepeat(paddingTop, "") |> Result.withDefault([])
+      let bottomEmpty = List.checkedRepeat(paddingBottom, "") |> Result.withDefault([])
+      List.flatten([ topEmpty, textLines, bottomEmpty ])
     else
       textLines
 
   let spacing = "    "
-  match Stdlib.List.zip(finalLogoLines, finalTextLines) with
+  match List.zip(finalLogoLines, finalTextLines) with
   | Ok(zipped) ->
     zipped
-    |> Stdlib.List.map(fun((logoLine, textLine)) -> logoLine + spacing + textLine)
-    |> Stdlib.String.join("\n")
+    |> List.map(fun((logoLine, textLine)) -> logoLine + spacing + textLine)
+    |> String.join("\n")
   | Error(_) ->
     // This should never happen since we ensured both lists are the same length
     ""

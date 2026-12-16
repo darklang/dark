@@ -19,7 +19,7 @@ let withIcon(entityType: Packages.EntityType, text: String): CompletionItem =
 
 /// Create a completion item with a description shown after the value
 let withDescription(text: String, description: String): CompletionItem =
-  let display = text + "  " + Stdlib.Cli.UI.Colors.dimText(description)
+  let display = text + "  " + Cli.UI.Colors.dimText(description)
   CompletionItem { display = display, value = text }
 
 
@@ -30,12 +30,12 @@ type ParsedInput =
 
 
 let parseInput(input: String): ParsedInput =
-  let trimmed = Stdlib.String.trim(input)
-  let endsWithSpace = Stdlib.String.endsWith(input, " ")
-  if Stdlib.String.isEmpty(trimmed) then
+  let trimmed = String.trim(input)
+  let endsWithSpace = String.endsWith(input, " ")
+  if String.isEmpty(trimmed) then
     ParsedInput { commandName = "", args = [], isCompletingCommand = true }
   else
-    let words = Stdlib.String.split(trimmed, " ") |> Stdlib.List.filter(fun s -> s != "")
+    let words = String.split(trimmed, " ") |> List.filter(fun s -> s != "")
     match words with
     | [] -> ParsedInput { commandName = "", args = [], isCompletingCommand = true }
     | [command] ->
@@ -46,9 +46,7 @@ let parseInput(input: String): ParsedInput =
     | [command, ...rest] ->
       if endsWithSpace then
         ParsedInput
-          { commandName = command
-            args = Stdlib.List.append(rest, "")
-            isCompletingCommand = false }
+          { commandName = command, args = List.append(rest, ""), isCompletingCommand = false }
       else
         ParsedInput { commandName = command, args = rest, isCompletingCommand = false }
 
@@ -57,7 +55,7 @@ let getPartialCompletion(parsed: ParsedInput): String =
   if parsed.isCompletingCommand then
     parsed.commandName
   else
-    match Stdlib.List.last(parsed.args) with
+    match List.last(parsed.args) with
     | Some(lastArg) -> lastArg
     | None -> ""
 
@@ -66,23 +64,23 @@ let buildCompletedCommand(parsed: ParsedInput, completion: String): String =
   if parsed.isCompletingCommand then
     completion
   else
-    let argsWithoutLast = Stdlib.List.dropLast(parsed.args)
-    let newArgs = Stdlib.List.append(argsWithoutLast, completion)
-    let fullCommand = Stdlib.List.prepend(newArgs, parsed.commandName)
-    Stdlib.String.join(fullCommand, " ")
+    let argsWithoutLast = List.dropLast(parsed.args)
+    let newArgs = List.append(argsWithoutLast, completion)
+    let fullCommand = List.prepend(newArgs, parsed.commandName)
+    String.join(fullCommand, " ")
 
 
 /// Get the suffix of the matched segment after the partial text
 /// Used for hints when completion contains (but doesn't start with) the partial
 let getMatchedSegmentSuffix(completion: String, partial: String): String =
-  match Stdlib.String.indexOf(completion, partial) with
+  match String.indexOf(completion, partial) with
   | None -> ""
   | Some(matchStart) ->
-    let afterMatch = matchStart + Stdlib.String.length(partial)
-    let rest = Stdlib.String.dropFirst(completion, afterMatch)
+    let afterMatch = matchStart + String.length(partial)
+    let rest = String.dropFirst(completion, afterMatch)
     // Find end of current segment (next "." or end of string)
-    match Stdlib.String.indexOf(rest, ".") with
-    | Some(dotPos) -> Stdlib.String.first(rest, dotPos)
+    match String.indexOf(rest, ".") with
+    | Some(dotPos) -> String.first(rest, dotPos)
     | None -> rest
 
 
@@ -90,17 +88,17 @@ let getHintFromCompletions(partial: String, completions: List<String>): String =
   match completions with
   | [] -> ""
   | [singleCompletion] ->
-    if Stdlib.String.startsWith(singleCompletion, partial) then
-      Stdlib.String.dropFirst(singleCompletion, Stdlib.String.length(partial))
+    if String.startsWith(singleCompletion, partial) then
+      String.dropFirst(singleCompletion, String.length(partial))
     else
       getMatchedSegmentSuffix(singleCompletion, partial)
   | multiple ->
     let commonPrefix = findCommonPrefix(multiple)
     if
-      Stdlib.String.startsWith(commonPrefix, partial)
-      && Stdlib.String.length(commonPrefix) > Stdlib.String.length(partial)
+      String.startsWith(commonPrefix, partial)
+      && String.length(commonPrefix) > String.length(partial)
     then
-      Stdlib.String.dropFirst(commonPrefix, Stdlib.String.length(partial))
+      String.dropFirst(commonPrefix, String.length(partial))
     else
       getMatchedSegmentSuffix(commonPrefix, partial)
 
@@ -111,11 +109,11 @@ let getHintFromCompletions(partial: String, completions: List<String>): String =
 // completion path, mid-keystroke, and the cache is the same list, built once at startup.
 let commandNamesCompletion(state: AppState, args: List<String>): List<CompletionItem> =
   match args with
-  | [] -> state.commandOptionsCache |> Stdlib.List.map(simple)
+  | [] -> state.commandOptionsCache |> List.map(simple)
   | [partialArg] ->
     state.commandOptionsCache
-    |> Stdlib.List.filter(fun name -> Stdlib.String.startsWith(name, partialArg))
-    |> Stdlib.List.map(simple)
+    |> List.filter(fun name -> String.startsWith(name, partialArg))
+    |> List.map(simple)
   | _ -> []
 
 
@@ -123,8 +121,8 @@ let findCommonLength(str1: String, str2: String, index: Int64, maxLen: Int64): I
   if index >= maxLen then
     index
   else
-    let char1 = Stdlib.String.charAt(str1, index)
-    let char2 = Stdlib.String.charAt(str2, index)
+    let char1 = String.charAt(str1, index)
+    let char2 = String.charAt(str2, index)
     if char1 == char2 then
       findCommonLength(str1, str2, index + 1, maxLen)
     else
@@ -136,10 +134,10 @@ let findCommonPrefix(strings: List<String>): String =
   | [] -> ""
   | [single] -> single
   | [first, ...rest] ->
-    Stdlib.List.fold(rest, first, fun(acc, next) ->
-      let maxLen = Stdlib.min(Stdlib.String.length(acc), Stdlib.String.length(next))
+    List.fold(rest, first, fun(acc, next) ->
+      let maxLen = min(String.length(acc), String.length(next))
       let commonLen = findCommonLength(acc, next, 0, maxLen)
-      Stdlib.String.first(acc, commonLen))
+      String.first(acc, commonLen))
 
 
 /// The prompt text after Tab when several completions share more than was typed,
@@ -148,11 +146,8 @@ let findCommonPrefix(strings: List<String>): String =
 let extendToCommonPrefix(input: String, completions: List<CompletionItem>): Option<String> =
   let parsed = parseInput(input)
   let partial = getPartialCompletion(parsed)
-  let prefix = findCommonPrefix(completions |> Stdlib.List.map(fun c -> c.value))
-  if
-    Stdlib.String.startsWith(prefix, partial)
-    && Stdlib.String.length(prefix) > Stdlib.String.length(partial)
-  then
+  let prefix = findCommonPrefix(completions |> List.map(fun c -> c.value))
+  if String.startsWith(prefix, partial) && String.length(prefix) > String.length(partial) then
     Some(buildCompletedCommand(parsed, prefix))
   else
     None
@@ -163,42 +158,34 @@ let extendToCommonPrefix(input: String, completions: List<CompletionItem>): Opti
 /// Add trailing slashes to directory names in a file list
 let addSlashToDirectories(baseDir: String, files: List<String>): List<String> =
   files
-  |> Stdlib.List.map(fun file ->
-    if Stdlib.Cli.Dir.exists(Stdlib.Cli.Path.join([ baseDir, file ])) then
-      $"{file}/"
-    else
-      file)
+  |> List.map(fun file ->
+    if Cli.Dir.exists(Cli.Path.join([ baseDir, file ])) then $"{file}/" else file)
 
 
 /// Complete filesystem paths, handling . .. and / separators
 let completeFilesystemPath(partialArg: String): List<String> =
   let currentDir = "."
   if partialArg == "." then
-    addSlashToDirectories(currentDir, Stdlib.Cli.Dir.list(".") |> Stdlib.Result.withDefault([]))
+    addSlashToDirectories(currentDir, Cli.Dir.list(".") |> Result.withDefault([]))
   else if partialArg == ".." then
     [ "../" ]
-  else if Stdlib.String.contains(partialArg, "/") then
-    match Stdlib.String.lastIndexOf(partialArg, "/") with
+  else if String.contains(partialArg, "/") then
+    match String.lastIndexOf(partialArg, "/") with
     | Some(idx) ->
-      let dirPart = Stdlib.String.first(partialArg, idx + 1)
-      let filePart = Stdlib.String.dropFirst(partialArg, idx + 1)
-      let fullPath =
-        if Stdlib.String.startsWith(dirPart, "/") then
-          dirPart
-        else
-          $"{currentDir}/{dirPart}"
-
-      (Stdlib.Cli.Dir.list(fullPath) |> Stdlib.Result.withDefault([]))
-      |> Stdlib.List.filter(fun f -> Stdlib.String.startsWith(f, filePart))
-      |> Stdlib.List.map(fun f ->
-        if Stdlib.Cli.Dir.exists(Stdlib.Cli.Path.join([ fullPath, f ])) then
+      let dirPart = String.first(partialArg, idx + 1)
+      let filePart = String.dropFirst(partialArg, idx + 1)
+      let fullPath = if String.startsWith(dirPart, "/") then dirPart else $"{currentDir}/{dirPart}"
+      (Cli.Dir.list(fullPath) |> Result.withDefault([]))
+      |> List.filter(fun f -> String.startsWith(f, filePart))
+      |> List.map(fun f ->
+        if Cli.Dir.exists(Cli.Path.join([ fullPath, f ])) then
           $"{dirPart}{f}/"
         else
           $"{dirPart}{f}")
     | None -> []
   else
     let files =
-      (Stdlib.Cli.Dir.list(".") |> Stdlib.Result.withDefault([]))
-      |> Stdlib.List.filter(fun f -> Stdlib.String.startsWith(f, partialArg))
+      (Cli.Dir.list(".") |> Result.withDefault([]))
+      |> List.filter(fun f -> String.startsWith(f, partialArg))
 
     addSlashToDirectories(currentDir, files)

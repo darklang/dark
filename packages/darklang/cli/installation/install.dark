@@ -2,11 +2,11 @@ module Darklang.Cli.Installation.Install
 
 /// Check if a flag is present in args (supports both --flag and -f forms)
 let hasFlag(args: List<String>, longFlag: String, shortFlag: String): Bool =
-  Stdlib.List.contains(args, longFlag) || Stdlib.List.contains(args, shortFlag)
+  List.contains(args, longFlag) || List.contains(args, shortFlag)
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  match Stdlib.Cli.Host.getRuntimeHost() with
+  match Cli.Host.getRuntimeHost() with
   | Error(e) ->
     printError(e)
     failed(state)
@@ -18,7 +18,7 @@ let execute(state: AppState, args: List<String>): AppState =
       failed(state)
     | Ok(target) ->
       if System.isRunningInstalled(target) then
-        Stdlib.printLine(View.formatSuccess($"Already installed at {target}"))
+        printLine(View.formatSuccess($"Already installed at {target}"))
         state
       else
         let go =
@@ -32,14 +32,14 @@ let execute(state: AppState, args: List<String>): AppState =
         if go then
           match System.installFromCurrentBinary(host) with
           | Ok(message) ->
-            Stdlib.printLine(View.formatSuccess(message))
+            printLine(View.formatSuccess(message))
             System.addBinToPath(host)
             state
           | Error(e) ->
             printError(e)
             failed(state)
         else
-          if Stdlib.Cli.UI.Prompt.canAsk() then
+          if Cli.UI.Prompt.canAsk() then
             printError("Nothing installed.")
           else
             Stderr.line(Prompt.refuseWithoutTerminal("Install", state.commandLine))
@@ -60,4 +60,4 @@ let help(_state: AppState): String =
     ""
     "Flags:"
     "  --yes, -y  Replace an existing install without asking" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

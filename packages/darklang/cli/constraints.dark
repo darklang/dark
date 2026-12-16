@@ -81,11 +81,11 @@ let selectKind(
   findings: List<SCM.Constraints.Finding>,
   args: List<String>)
   : List<SCM.Constraints.Finding> =
-  match Stdlib.List.findFirstIndex(args, fun a -> a == "--kind") with
+  match List.findFirstIndex(args, fun a -> a == "--kind") with
   | Some(i) ->
-    match Stdlib.List.getAt(args, i + 1) with
+    match List.getAt(args, i + 1) with
     | Some(wanted) ->
-      findings |> Stdlib.List.filter(fun f -> SCM.Constraints.kindToString(f.kind) == wanted)
+      findings |> List.filter(fun f -> SCM.Constraints.kindToString(f.kind) == wanted)
     | None -> findings
   | None -> findings
 
@@ -93,10 +93,10 @@ let selectKind(
 /// The `--kind` value, checked: `Error` explains rather than silently filtering to nothing on a typo,
 /// and a bare `--kind` is a missing value, not an unknown flag.
 let kindArgChecked(args: List<String>): Result<Unit, String> =
-  match Stdlib.List.findFirstIndex(args, fun a -> a == "--kind") with
+  match List.findFirstIndex(args, fun a -> a == "--kind") with
   | None -> Ok()
   | Some(i) ->
-    match Stdlib.List.getAt(args, i + 1) with
+    match List.getAt(args, i + 1) with
     | None -> Error("--kind needs a value: stale-usage, kind-changed, or rival-implementations.")
     | Some(wanted) ->
       match SCM.Constraints.kindFromString(wanted) with
@@ -110,13 +110,13 @@ let executeJson(state: AppState, args: List<String>): AppState =
   let findings = selectKind(detected.findings, args)
   let body =
     findings
-    |> Stdlib.List.map(toJson)
-    |> (fun ls -> Stdlib.String.join(ls, ","))
+    |> List.map(toJson)
+    |> (fun ls -> String.join(ls, ","))
 
   // Add-only, normally `[]`. Without it an agent reads "we didn't look" as "nothing to see".
   let answer =
-    Stdlib.Json.checkedSerialize<List<String>>(detected.blocked)
-    |> Stdlib.Result.map(fun blocked -> $"{{\"findings\":[{body}],\"blocked\":{blocked}}}")
+    Json.checkedSerialize<List<String>>(detected.blocked)
+    |> Result.map(fun blocked -> $"{{\"findings\":[{body}],\"blocked\":{blocked}}}")
 
   exitWith(state, printJson(answer))
 
@@ -125,26 +125,21 @@ let executeList(state: AppState, args: List<String>): AppState =
   let detected = SCM.Constraints.pending()
 
   // Before the findings: "no constraints" is a claim about what was checked.
-  let _ =
-    detected.blocked
-    |> Stdlib.List.iter(fun b -> printError($"couldn't check everything: {b}"))
-
+  let _ = detected.blocked |> List.iter(fun b -> printError($"couldn't check everything: {b}"))
   match selectKind(detected.findings, args) with
   | [] ->
     // Says what was CHECKED, not just that nothing turned up, and short enough for a narrow terminal.
-    if Stdlib.List.isEmpty(detected.blocked) then
+    if List.isEmpty(detected.blocked) then
       Stderr.ok("no constraints: nothing has drifted off its current version.")
     else
       Stderr.ok("nothing found by the checks that DID run.")
 
     state
   | findings ->
-    printOk(Text.plural(Stdlib.List.length(findings), "constraint"))
-    findings |> Stdlib.List.iter(fun f -> Stdlib.printLine(line(f)))
-    Stdlib.printErrorLine("")
-    printNote(
-      "  dark ack <id>... [--why ...]   leave for now (`dark ack --all` for every one)")
-
+    printOk(Text.plural(List.length(findings), "constraint"))
+    findings |> List.iter(fun f -> printLine(line(f)))
+    printErrorLine("")
+    printNote("  dark ack <id>... [--why ...]   leave for now (`dark ack --all` for every one)")
     printNote("  dark constraints resolve <id>... [--as <how>]   fix it now, naming the fix")
     state
 
@@ -156,14 +151,14 @@ let executeList(state: AppState, args: List<String>): AppState =
 let selectTargets(ids: List<String>): (List<SCM.Constraints.Finding> * List<String>) =
   // `detectAll` re-runs detection so a prefix can match a finding that has never been listed; `pending`
   // is enough for `--all`, which means "everything currently outstanding".
-  if Stdlib.List.contains(ids, "--all") then
+  if List.contains(ids, "--all") then
     ((SCM.Constraints.pending()).findings, [])
   else
     let all = (SCM.Constraints.detectAll()).findings
 
     // Findings are printed as `#1d8740cd`, so a pasted id arrives with the `#`. Accept what we print.
     let normalize(i: String): String =
-      if Stdlib.String.startsWith(i, "#") then Stdlib.String.dropFirst(i, 1) else i
+      if String.startsWith(i, "#") then String.dropFirst(i, 1) else i
 
     // An EMPTY prefix must not match. `startsWith f.id ""` is true of every finding, so `dark ack ""`
     // would ack the first one: a mutation, chosen arbitrarily, from an argument that says nothing. It is
@@ -172,41 +167,38 @@ let selectTargets(ids: List<String>): (List<SCM.Constraints.Finding> * List<Stri
     // quoted), and `--as` takes the one token after it. Without this, `resolve <id> --as repoint`
     // reports "no constraint matching \"repoint\"".
     let beforeWhy =
-      match Stdlib.List.findFirstIndex(ids, fun a -> a == "--why") with
-      | Some(i) -> Stdlib.List.take(ids, i)
+      match List.findFirstIndex(ids, fun a -> a == "--why") with
+      | Some(i) -> List.take(ids, i)
       | None -> ids
 
     let withoutAsValue =
-      match Stdlib.List.findFirstIndex(beforeWhy, fun a -> a == "--as") with
-      | Some(i) ->
-        Stdlib.List.concat(Stdlib.List.take(beforeWhy, i), Stdlib.List.drop(beforeWhy, i + 2))
+      match List.findFirstIndex(beforeWhy, fun a -> a == "--as") with
+      | Some(i) -> List.concat(List.take(beforeWhy, i), List.drop(beforeWhy, i + 2))
       | None -> beforeWhy
 
     let real =
       withoutAsValue
-      |> Stdlib.List.filter(fun i -> Stdlib.String.startsWith(i, "--") |> Stdlib.Bool.not)
-      |> Stdlib.List.map(normalize)
+      |> List.filter(fun i -> String.startsWith(i, "--") |> Bool.not)
+      |> List.map(normalize)
 
     let matches(idPrefix: String): Option<SCM.Constraints.Finding> =
       if idPrefix == "" then
         None
       else
-        all |> Stdlib.List.findFirst(fun f -> Stdlib.String.startsWith(f.id, idPrefix))
+        all |> List.findFirst(fun f -> String.startsWith(f.id, idPrefix))
 
-    let found = real |> Stdlib.List.filterMap(matches)
-    let missing =
-      real |> Stdlib.List.filter(fun idPrefix -> matches(idPrefix) |> Stdlib.Option.isNone)
-
+    let found = real |> List.filterMap(matches)
+    let missing = real |> List.filter(fun idPrefix -> matches(idPrefix) |> Option.isNone)
     (found, missing)
 
 
 /// `--why <text>`, or everything after `--why` when it wasn't quoted.
 let whyFrom(args: List<String>): String =
-  match Stdlib.List.findFirstIndex(args, fun a -> a == "--why") with
+  match List.findFirstIndex(args, fun a -> a == "--why") with
   | Some(i) ->
     args
-    |> Stdlib.List.drop(i + 1)
-    |> (fun rest -> Stdlib.String.join(rest, " "))
+    |> List.drop(i + 1)
+    |> (fun rest -> String.join(rest, " "))
   | None -> ""
 
 
@@ -218,14 +210,12 @@ let whyFrom(args: List<String>): String =
 /// pin), so they're scoped by `branch_id`. An ack isn't like that -- if the finding is real it's real
 /// everywhere, and one answer is the right number of answers.
 let onBranch(): Bool =
-  Stdlib.Bool.not(SCM.Branch.isMain(SCM.PackageOps.currentBranch()))
+  Bool.not(SCM.Branch.isMain(SCM.PackageOps.currentBranch()))
 
 
 let executeAck(state: AppState, args: List<String>): AppState =
   if onBranch() then
-    printError(
-      "constraints are a property of the store, not of a branch -- switch to main to ack.")
-
+    printError("constraints are a property of the store, not of a branch -- switch to main to ack.")
     printNote(
       "  detection runs over main's bindings, so there's nothing branch-local here to answer.")
 
@@ -233,18 +223,17 @@ let executeAck(state: AppState, args: List<String>): AppState =
   else
     let (targets, missing) = selectTargets(args)
     let why = whyFrom(args)
-    missing
-    |> Stdlib.List.iter(fun m -> printError($"no constraint matching \"{m}\" -- skipped."))
+    missing |> List.iter(fun m -> printError($"no constraint matching \"{m}\" -- skipped."))
 
     // A skipped id fails the command, once the rest of the batch has run.
     match targets with
     | [] ->
-      if Stdlib.List.isEmpty(missing) then Stderr.ok("nothing to ack.") else ()
-      exitWith(state, Stdlib.List.isEmpty(missing))
+      if List.isEmpty(missing) then Stderr.ok("nothing to ack.") else ()
+      exitWith(state, List.isEmpty(missing))
     | _ ->
       let failed =
         targets
-        |> Stdlib.List.filter(fun f ->
+        |> List.filter(fun f ->
           match SCM.Constraints.ack(state.currentBranchId, f, why) with
           | Ok(_) ->
             printOk($"acked #{f.id}  {SCM.Constraints.fqnOf(f.usage)}")
@@ -256,22 +245,22 @@ let executeAck(state: AppState, args: List<String>): AppState =
       // Both lines are about REFERENCES, which is what every finding here describes.
       printNote("  an ack comes back if that item later moves to some other old version.")
       printNote("  Keep the current reference if the older version is deliberate.")
-      exitWith(state, Stdlib.List.isEmpty(missing) && Stdlib.List.isEmpty(failed))
+      exitWith(state, List.isEmpty(missing) && List.isEmpty(failed))
 
 
 /// `--as <choice>`, naming which resolution to apply.
 let chosenResolution(args: List<String>): String =
-  match Stdlib.List.findFirstIndex(args, fun a -> a == "--as") with
-  | Some(i) -> Stdlib.List.getAt(args, i + 1) |> Stdlib.Option.withDefault("")
+  match List.findFirstIndex(args, fun a -> a == "--as") with
+  | Some(i) -> List.getAt(args, i + 1) |> Option.withDefault("")
   | None -> ""
 
 
 /// Every resolution a set of targets could take, deduped, in the order the kinds offer them.
 let resolutionsAcross(targets: List<SCM.Constraints.Finding>): List<String> =
   targets
-  |> Stdlib.List.map(fun f -> SCM.Constraints.resolutionsFor(f.kind))
-  |> Stdlib.List.flatten
-  |> Stdlib.List.unique
+  |> List.map(fun f -> SCM.Constraints.resolutionsFor(f.kind))
+  |> List.flatten
+  |> List.unique
 
 
 /// Can this batch proceed without being told which resolution to apply?
@@ -293,43 +282,39 @@ let resolutionFor(
       // usage with a kind change unions to ["repoint"], and repointing the kind change is not
       // a thing. Every target has to offer it, same as the `--as` arm checks.
       let cannot =
-        targets
-        |> Stdlib.List.filter(fun f ->
-          SCM.Constraints.offersResolution(f.kind, only) |> Stdlib.Bool.not)
+        targets |> List.filter(fun f -> SCM.Constraints.offersResolution(f.kind, only) |> Bool.not)
 
       match cannot with
       | [] -> Ok(only)
       | fs ->
         let ids =
           fs
-          |> Stdlib.List.map(fun f -> $"#{f.id}")
-          |> (fun l -> Stdlib.String.join(l, " "))
+          |> List.map(fun f -> $"#{f.id}")
+          |> (fun l -> String.join(l, " "))
 
         Error($"{ids} can't be resolved as \"{only}\" -- ack those, or resolve them separately.")
     | [] ->
       let noun =
-        if Stdlib.List.length(targets) == 1 then
+        if List.length(targets) == 1 then
           "this finding offers"
         else
           "these findings offer"
 
       Error($"{noun} no resolution.")
     | many ->
-      let list = Stdlib.String.join(many, " | ")
+      let list = String.join(many, " | ")
       Error($"these findings can be resolved more than one way -- say which with `--as <{list}>`.")
   | asked ->
     let unsupported =
-      targets
-      |> Stdlib.List.filter(fun f ->
-        SCM.Constraints.offersResolution(f.kind, asked) |> Stdlib.Bool.not)
+      targets |> List.filter(fun f -> SCM.Constraints.offersResolution(f.kind, asked) |> Bool.not)
 
     match unsupported with
     | [] -> Ok(asked)
     | fs ->
       let ids =
         fs
-        |> Stdlib.List.map(fun f -> $"#{f.id}")
-        |> (fun l -> Stdlib.String.join(l, " "))
+        |> List.map(fun f -> $"#{f.id}")
+        |> (fun l -> String.join(l, " "))
 
       Error($"{ids} can't be resolved as \"{asked}\".")
 
@@ -351,14 +336,13 @@ let executeResolve(state: AppState, args: List<String>): AppState =
     failed(state)
   else
     let (targets, missing) = selectTargets(args)
-    missing
-    |> Stdlib.List.iter(fun m -> printError($"no constraint matching \"{m}\" -- skipped."))
+    missing |> List.iter(fun m -> printError($"no constraint matching \"{m}\" -- skipped."))
 
     // A skipped id fails the command, once the rest of the batch has run.
     match targets with
     | [] ->
-      if Stdlib.List.isEmpty(missing) then Stderr.ok("nothing to resolve.") else ()
-      exitWith(state, Stdlib.List.isEmpty(missing))
+      if List.isEmpty(missing) then Stderr.ok("nothing to resolve.") else ()
+      exitWith(state, List.isEmpty(missing))
     | _ ->
       match resolutionFor(targets, args) with
       | Error(e) ->
@@ -368,7 +352,7 @@ let executeResolve(state: AppState, args: List<String>): AppState =
       | Ok(resolution) ->
         let results =
           targets
-          |> Stdlib.List.map(fun f ->
+          |> List.map(fun f ->
             match f.detail with
             | Versions(using, current) ->
               match SCM.Propagation.repointDependents(
@@ -385,7 +369,7 @@ let executeResolve(state: AppState, args: List<String>): AppState =
                 true
             | Rivals(_, _, _) -> false)
 
-        exitWith(state, Stdlib.List.isEmpty(missing) && Stdlib.List.all(results, fun ok -> ok))
+        exitWith(state, List.isEmpty(missing) && List.all(results, fun ok -> ok))
 
 
 let help(_state: AppState): String =
@@ -418,7 +402,7 @@ let help(_state: AppState): String =
     "  so it asks you to name one with --as when there is a choice."
     ""
     "  Dependency edits automatically update all callers." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// `dark ack` -- the bulk verb at the root, because acking is the boring high-volume case and burying it
@@ -451,11 +435,9 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["resolve", ...rest] -> executeResolve(state, rest)
   | ["ack", ...rest] -> executeAck(state, rest)
   | _ ->
-    if Stdlib.Bool.not(listingUnderstands(args)) then
-      printError($"`dark constraints` doesn't take \"{Stdlib.String.join(args, " ")}\".")
-      printNote(
-        "  dark constraints [--kind <kind>] [--json]   list; `resolve` and `ack` take ids")
-
+    if Bool.not(listingUnderstands(args)) then
+      printError($"`dark constraints` doesn't take \"{String.join(args, " ")}\".")
+      printNote("  dark constraints [--kind <kind>] [--json]   list; `resolve` and `ack` take ids")
       failed(state)
     else
       match kindArgChecked(args) with
@@ -463,7 +445,7 @@ let execute(state: AppState, args: List<String>): AppState =
         printError(why)
         failed(state)
       | Ok(_) ->
-        if Stdlib.List.contains(args, "--json") then
+        if List.contains(args, "--json") then
           executeJson(state, args)
         else
           executeList(state, args)

@@ -6,61 +6,60 @@ module Darklang.Language.Tests.NestedFunctions
 // the `selfRegister` mechanism in ProgramTypesToRuntimeTypes + Interpreter.
 
 test definitionsAndRecursion =
-  Stdlib.Test.all(
+  Test.all(
     [ // non-recursive nested fn with type annotations
       (let double(x: Int64): Int64 = x * 2
        double(5))
-      |> Stdlib.Test.equal(10)
+      |> Test.equal(10)
 
       // self-recursive nested fn
       (let fact(n: Int64): Int64 = if n <= 1 then 1 else n * fact(n - 1)
        fact(5))
-      |> Stdlib.Test.equal(120)
+      |> Test.equal(120)
 
       // the reverse/reverseHelper example, with the helper nested inside
       (let reverseHelper(list: List<Int64>, acc: List<Int64>): List<Int64> =
          match list with
          | [] -> acc
-         | [head, ...tail] ->
-           reverseHelper(tail, Stdlib.List.prepend(acc, head))
+         | [head, ...tail] -> reverseHelper(tail, List.prepend(acc, head))
        reverseHelper([ 1, 2, 3 ], []))
-      |> Stdlib.Test.equal([ 3, 2, 1 ])
+      |> Test.equal([ 3, 2, 1 ])
 
       // generic type params in annotations are accepted (dropped at runtime)
       (let rev(list: List<'a>, acc: List<'a>): List<'a> =
          match list with
          | [] -> acc
-         | [head, ...tail] -> rev(tail, Stdlib.List.prepend(acc, head))
+         | [head, ...tail] -> rev(tail, List.prepend(acc, head))
        rev([ "a", "b", "c" ], []))
-      |> Stdlib.Test.equal([ "c", "b", "a" ]) ])
+      |> Test.equal([ "c", "b", "a" ]) ])
 
 
 test closuresAndShadowing =
-  Stdlib.Test.all(
+  Test.all(
     [ // nested fn closes over an outer let binding AND recurses
       (let limit = 10
        let sumUpTo(i: Int64): Int64 =
          if i > limit then 0 else i + sumUpTo(i + 1)
        sumUpTo(1))
-      |> Stdlib.Test.equal(55)
+      |> Test.equal(55)
 
       // nested fn that closes over an outer binding without recursing
       (let multiplier = 3
        let scale(x: Int64): Int64 = x * multiplier
        scale(4))
-      |> Stdlib.Test.equal(12)
+      |> Test.equal(12)
 
       // rebinding a name to a lambda that references the OUTER binding captures
       // the outer value - it is not self-recursion
       (let f = 1
        let f = fun x -> f + x
        f(5))
-      |> Stdlib.Test.equal(6)
+      |> Test.equal(6)
 
       // a lambda param that shadows the binding name is the param, not recursion
       (let x = fun x -> x * 2
        x(3))
-      |> Stdlib.Test.equal(6) ])
+      |> Test.equal(6) ])
 
 
 // a nested fn whose name collides with a fn in scope is rejected - the
@@ -86,12 +85,12 @@ test mutualRecursionRaises =
 
 
 test earlierAndShadowedNames =
-  Stdlib.Test.all(
+  Test.all(
     [ // but a nested fn CAN call one defined before it (plain closure capture)
       (let double(x: Int64): Int64 = x * 2
        let quadruple(x: Int64): Int64 = double(double(x))
        quadruple(3))
-      |> Stdlib.Test.equal(12)
+      |> Test.equal(12)
 
       // an inner binding that shadows a later nested fn's name is fine - not
       // mutual recursion
@@ -100,4 +99,4 @@ test earlierAndShadowedNames =
          foo + n
        let foo(x: Int64): Int64 = x
        f(1))
-      |> Stdlib.Test.equal(6) ])
+      |> Test.equal(6) ])

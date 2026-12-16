@@ -28,13 +28,13 @@ let getAllPreviousHashes(
       SCM.PackageOps.branchHashHistoryFor(
         branchId,
         location.owner,
-        Stdlib.String.join(location.modules, "."),
+        String.join(location.modules, "."),
         location.name)
-      |> Stdlib.List.reverse
-      |> Stdlib.List.map(fun h -> LanguageTools.ProgramTypes.Hash.Hash(h))
-      |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.List.contains(fromMain, h)))
+      |> List.reverse
+      |> List.map(fun h -> LanguageTools.ProgramTypes.Hash.Hash(h))
+      |> List.filter(fun h -> Bool.not(List.contains(fromMain, h)))
 
-    Stdlib.List.concat(fromBranch, fromMain)
+    List.concat(fromBranch, fromMain)
 
 
 /// Resolve a type hash to its location name for comparison purposes.
@@ -50,9 +50,9 @@ let resolveTypeName(
 
 /// Compare two lists element-wise; returns false if lengths differ.
 let listsEqual(xs: List<'a>, ys: List<'a>, eq: ('a, 'a) -> Bool): Bool =
-  let checks = Stdlib.List.map2(xs, ys, fun(a, b) -> eq(a, b))
-  let results = Stdlib.Result.withDefault(checks, [])
-  Stdlib.List.length(xs) == Stdlib.List.length(ys) && Stdlib.List.all(results, fun x -> x)
+  let checks = List.map2(xs, ys, fun(a, b) -> eq(a, b))
+  let results = Result.withDefault(checks, [])
+  List.length(xs) == List.length(ys) && List.all(results, fun x -> x)
 
 
 /// Structurally compare two TypeReferences, resolving hashes to names.
@@ -185,13 +185,13 @@ let repointNow(
     | Ok(repoints) ->
       let nameOf(r: LanguageTools.ProgramTypes.PropagateRepoint): String =
         let l = r.location
-        let mods = Stdlib.String.join(l.modules, ".")
+        let mods = String.join(l.modules, ".")
         if mods == "" then $"{l.owner}.{l.name}" else $"{l.owner}.{mods}.{l.name}"
 
       let names =
         repoints
-        |> Stdlib.List.map(nameOf)
-        |> Stdlib.List.unique
+        |> List.map(nameOf)
+        |> List.unique
 
       // Check updated callers on this branch, including ones that reuse a stored version.
       let broken =
@@ -202,25 +202,25 @@ let repointNow(
             LanguageTools.AtRestTypeChecker.Run.checkReferences(
               branchId,
               LanguageTools.AtRestTypeChecker.Run.loadCandidate,
-              Stdlib.List.map(repoints, fun r -> r.toRef))
+              List.map(repoints, fun r -> r.toRef))
 
           let issuesByRef =
             report.items
-            |> Stdlib.List.fold(Dict {}, fun(found, ir) ->
+            |> List.fold(Dict {}, fun(found, ir) ->
               match ir.verdict with
               | Failed ->
                 let why =
-                  match Stdlib.List.concat(ir.diagnostics, ir.warnings) with
+                  match List.concat(ir.diagnostics, ir.warnings) with
                   | [issue, ...] -> LanguageTools.Live.issueText(issue)
                   | [] -> "it failed the type check"
 
-                Stdlib.Dict.set(found, ir.item, why)
+                Dict.set(found, ir.item, why)
               | _ -> found)
 
           repoints
-          |> Stdlib.List.filterMap(fun r ->
-            Stdlib.Dict.get(issuesByRef, r.toRef) |> Stdlib.Option.map(fun why -> (nameOf(r), why)))
-          |> Stdlib.List.unique
+          |> List.filterMap(fun r ->
+            Dict.get(issuesByRef, r.toRef) |> Option.map(fun why -> (nameOf(r), why)))
+          |> List.unique
 
       Followed { names = names, broken = broken, failure = None }
     | Error(e) -> Followed { names = [], broken = [], failure = Some(e) }
@@ -239,17 +239,17 @@ let updatedItems(
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
   : List<UpdatedItem> =
   ops
-  |> Stdlib.List.filterMap(fun op ->
+  |> List.filterMap(fun op ->
     match op with
     | SetName(location, reference, _) ->
       let kind = LanguageTools.ProgramTypes.Reference.kind(reference)
       let previous = getAllPreviousHashes(branchId, location, kind)
-      if Stdlib.List.isEmpty(previous) then
+      if List.isEmpty(previous) then
         None
       else
         Some(UpdatedItem { location = location, kind = kind, previous = previous })
     | _ -> None)
-  |> Stdlib.List.uniqueBy(fun item -> item.location)
+  |> List.uniqueBy(fun item -> item.location)
 
 
 /// Every updated binding uses its final stored hash, shared by all authoring paths.
@@ -259,14 +259,14 @@ let repointSaved(
   followerCheck: FollowerCheck)
   : Followed =
   updates
-  |> Stdlib.List.fold(nothingFollowed(), fun(combined, update) ->
+  |> List.fold(nothingFollowed(), fun(combined, update) ->
     let followed =
       match SCM.Propagation.hashOn(branchId, update.location, update.kind) with
       | Some(current) ->
         repointNow(
           branchId,
           update.location,
-          update.previous |> Stdlib.List.filter(fun h -> h != current),
+          update.previous |> List.filter(fun h -> h != current),
           current,
           update.kind,
           followerCheck)
@@ -280,8 +280,8 @@ let repointSaved(
       | None -> followed.failure
 
     Followed
-      { names = Stdlib.List.unique(Stdlib.List.concat(combined.names, followed.names))
-        broken = Stdlib.List.unique(Stdlib.List.concat(combined.broken, followed.broken))
+      { names = List.unique(List.concat(combined.names, followed.names))
+        broken = List.unique(List.concat(combined.broken, followed.broken))
         failure = failure })
 
 
@@ -294,41 +294,41 @@ let printFollowed(followed: Followed): Unit =
     | [] ->
       match followed.names with
       | [] -> ()
-      | [one] -> Stdlib.printLine(Stdlib.Cli.UI.Colors.hint($"  {one} follows"))
+      | [one] -> printLine(Cli.UI.Colors.hint($"  {one} follows"))
       | names ->
-        let count = Stdlib.List.length(names)
+        let count = List.length(names)
         let shown =
           names
-          |> Stdlib.List.take(3)
-          |> Stdlib.String.join(", ")
+          |> List.take(3)
+          |> String.join(", ")
 
-        let rest = if count > 3 then $" and {Stdlib.display(count - 3)} more" else ""
+        let rest = if count > 3 then $" and {display(count - 3)} more" else ""
         Text.printWrapped(
-          Stdlib.Cli.UI.Colors.hint,
+          Cli.UI.Colors.hint,
           "  ",
-          $"{Stdlib.display(count)} dependents follow: {shown}{rest}")
+          $"{display(count)} dependents follow: {shown}{rest}")
     | [(name, why)] ->
       printWarningWrapped("  ", $"{name} no longer type-checks")
-      Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, "    ", why)
+      Text.printWrappedErr(Cli.UI.Colors.warning, "    ", why)
     | broken ->
-      let count = Stdlib.display(Stdlib.List.length(broken))
+      let count = display(List.length(broken))
       printWarningWrapped("  ", $"{count} dependents no longer type-check:")
       broken
-      |> Stdlib.List.iter(fun((name, why)) ->
-        Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, "  ", $"- {name}")
-        Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, "    ", why))
+      |> List.iter(fun((name, why)) ->
+        Text.printWrappedErr(Cli.UI.Colors.warning, "  ", $"- {name}")
+        Text.printWrappedErr(Cli.UI.Colors.warning, "    ", why))
 
 
 /// Report the propagation result for a single declaration edit.
 let printEditPropagation(followed: Followed): Unit =
-  let names = Stdlib.List.sortWith(followed.names, fun(a, b) ->
-    let order = Stdlib.String.compare(a, b)
+  let names = List.sortWith(followed.names, fun(a, b) ->
+    let order = String.compare(a, b)
     if order < 0 then
-      Stdlib.Ordering.Less
+      Ordering.Less
     else if order > 0 then
-      Stdlib.Ordering.Greater
+      Ordering.Greater
     else
-      Stdlib.Ordering.Equal)
+      Ordering.Equal)
 
   match followed.failure, followed.broken, names with
   | None, [], [first, ...rest] ->
@@ -338,10 +338,10 @@ let printEditPropagation(followed: Followed): Unit =
       | [second] -> $"{first} and {second} now use the new version"
       | [second, third] -> $"{first}, {second}, and {third} now use the new version"
       | [second, third, ...others] ->
-        let more = Stdlib.display(Stdlib.List.length(others))
+        let more = display(List.length(others))
         $"{first}, {second}, {third}, and {more} more now use the new version"
 
-    Text.printWrapped(Stdlib.Cli.UI.Colors.hint, "  ", message)
+    Text.printWrapped(Cli.UI.Colors.hint, "  ", message)
   | _ -> printFollowed(followed)
 
 
@@ -356,11 +356,11 @@ let followedNote(followed: Followed): String =
       match followed.names with
       | [] -> ""
       | [one] -> $"; {one} follows"
-      | names -> $"; {Stdlib.display(Stdlib.List.length(names))} dependents follow"
+      | names -> $"; {display(List.length(names))} dependents follow"
     | [(name, why), ...rest] ->
       let more =
         match rest with
         | [] -> ""
-        | _ -> $" (and {Stdlib.display(Stdlib.List.length(rest))} more)"
+        | _ -> $" (and {display(List.length(rest))} more)"
 
       $"; {name} no longer type-checks: {why}{more}"

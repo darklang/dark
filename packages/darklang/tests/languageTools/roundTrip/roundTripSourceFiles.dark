@@ -4,7 +4,7 @@ module Darklang.LanguageTools.Parser.RoundTrip.Tests
 // backend/tests/Tests/LibParser.RoundTrip.Tests.fs; helpers are in roundTrip.dark.
 
 test sourceFiles =
-  Stdlib.Test.all(
+  Test.all(
     [ // Source files pretty-print declarations and trailing expressions together.
       roundTrip(
         "simple script",

@@ -5,11 +5,11 @@ test siblingModuleIsSuggested = Instance.withInstance(fun i ->
   let types = Instance.home(i) + "/types.dark"
   let lexer = Instance.home(i) + "/lexer.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(types, "type TokKind = | Num | Plus\n")
+    Cli.File.writeAtomic(types, "type TokKind = | Num | Plus\n")
     |> Builtin.unwrap
 
   let _ =
-    Stdlib.Cli.File.writeAtomic(lexer, "let first(k: TokKind): Bool = true\n")
+    Cli.File.writeAtomic(lexer, "let first(k: TokKind): Bool = true\n")
     |> Builtin.unwrap
 
   let _ = Instance.ran(i, [ "import", types, "/Me.Tiny.Types" ])

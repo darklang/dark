@@ -30,42 +30,42 @@ let ruleCovers(rule: LanguageTools.Permissions.Rule, effect: Effect): Bool =
 /// The effects in <param effects> that <param policy> allows none of.
 let uncovered(policy: Policy, effects: List<Effect>): List<Effect> =
   effects
-  |> Stdlib.List.filter(fun effect ->
-    Stdlib.Bool.not(Stdlib.List.any(policy.allow, fun rule -> ruleCovers(rule, effect))))
+  |> List.filter(fun effect ->
+    Bool.not(List.any(policy.allow, fun rule -> ruleCovers(rule, effect))))
 
 
 /// The rules saved for <param name> at version <param hash>, by `dark run` or `dark compile`.
 let saved(accountID: Option<Uuid>, name: String, hash: String): Option<Policy> =
   let (_bundled, approvals) = Permissions.Command.packageAccess(accountID, hash)
   approvals
-  |> Stdlib.List.findFirst(fun((approved, _)) -> approved == name)
-  |> Stdlib.Option.map(Stdlib.Tuple2.second)
+  |> List.findFirst(fun((approved, _)) -> approved == name)
+  |> Option.map(Tuple2.second)
 
 
 let rulesText(effects: List<Effect>): String =
   effects
-  |> Stdlib.List.map(LanguageTools.Permissions.effectName)
-  |> Stdlib.String.join("; ")
+  |> List.map(LanguageTools.Permissions.effectName)
+  |> String.join("; ")
 
 
 let withEffects(policy: Policy, effects: List<Effect>): Policy =
   { policy with
       allow =
-        Stdlib.List.concat(
+        List.concat(
           policy.allow,
-          effects |> Stdlib.List.map(fun e -> LanguageTools.Permissions.Rule.Effect(e))) }
+          effects |> List.map(fun e -> LanguageTools.Permissions.Rule.Effect(e))) }
 
 
 /// What to say when there's nobody to ask.
 let unapproved(name: String, missing: List<Effect>): String =
   let names =
     missing
-    |> Stdlib.List.map(LanguageTools.Permissions.effectName)
-    |> Stdlib.String.join(", ")
+    |> List.map(LanguageTools.Permissions.effectName)
+    |> String.join(", ")
 
   [ $"{name} needs access that isn't approved: {names}."
     $"Approve it first: dark permissions approve --for {name} '{rulesText(missing)}' --yes" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let ask(
@@ -79,18 +79,18 @@ let ask(
   : Outcome =
   // taken before the prompt, so a change made meanwhile refuses the save
   let (expected, _) = Permissions.Command.approvalSnapshot(accountID)
-  let shown = reasons |> Stdlib.List.filter(fun r -> Stdlib.List.contains(missing, r.effect))
-  Stdlib.printErrorLine(
+  let shown = reasons |> List.filter(fun r -> List.contains(missing, r.effect))
+  printErrorLine(
     $"{name} {Compiler.Access.describeAll(shown)}. {output} gets only the access you approve now.")
 
-  Stdlib.List.iter(shown, fun r ->
-    Stdlib.printErrorLine(
-      $"  {LanguageTools.Permissions.effectName(r.effect)}  via {Stdlib.String.join(r.path, " -> ")}"))
+  List.iter(shown, fun r ->
+    printErrorLine(
+      $"  {LanguageTools.Permissions.effectName(r.effect)}  via {String.join(r.path, " -> ")}"))
 
   let policy = withEffects(base, missing)
   let once = "Allow this build"
   let remember = "Remember for this code version"
-  match Stdlib.Cli.UI.Prompt.select(
+  match Cli.UI.Prompt.select(
           "Choose how long to allow this access:",
           [ once, remember, "Cancel" ]) with
   | Some(choice) when choice == once -> Outcome.Approved(policy)
@@ -120,16 +120,14 @@ let decide(
   : Outcome =
   let needed =
     Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NotEnforced)
-    |> Stdlib.List.map(fun r -> r.effect)
-    |> Stdlib.List.unique
+    |> List.map(fun r -> r.effect)
+    |> List.unique
 
-  let base =
-    saved(accountID, name, hash) |> Stdlib.Option.withDefault(LanguageTools.Permissions.empty())
-
+  let base = saved(accountID, name, hash) |> Option.withDefault(LanguageTools.Permissions.empty())
   match uncovered(base, needed) with
   | [] -> Outcome.Approved(base)
   | missing ->
-    if Stdlib.Cli.UI.Prompt.canAsk() then
+    if Cli.UI.Prompt.canAsk() then
       ask(accountID, name, hash, output, reasons, base, missing)
     else
       Outcome.Refused(unapproved(name, missing))

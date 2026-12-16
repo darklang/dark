@@ -71,7 +71,7 @@ let getScriptOrEvalInput(traceID: String): Option<ScriptOrEvalInput> =
 
 /// One trace by id, if it is still here.
 let get(traceID: String): Option<Trace> =
-  Stdlib.List.head(read(TraceQuery.ById(traceID)))
+  List.head(read(TraceQuery.ById(traceID)))
 
 
 /// A new trace branched from <param traceID>, keeping its log up to <param at> (a position from
@@ -104,7 +104,7 @@ let recordedLoopPasses(traceID: String): List<(String * Int64)> =
 
 /// Just the names of `fnsWithHashes`.
 let fnsOf(traceID: String): List<String> =
-  fnsWithHashes(traceID) |> Stdlib.List.map(fun pair -> Stdlib.Tuple2.first(pair))
+  fnsWithHashes(traceID) |> List.map(fun pair -> Tuple2.first(pair))
 
 
 /// The traces that went through <param fnName>, newest first. Answers at the shipped recording
@@ -147,11 +147,11 @@ let wentThroughNamed(branchId: Uuid, fnName: String, limit: Int64): List<Trace> 
 /// The hash a person's name for a function resolves to here, or "" when the store has none.
 let hashNamed(branchId: Uuid, fnName: String): String =
   LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
-  |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
-  |> Stdlib.Option.map(fun h ->
+  |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
+  |> Option.map(fun h ->
     match h with
     | Hash(v) -> v)
-  |> Stdlib.Option.withDefault("")
+  |> Option.withDefault("")
 
 
 /// What a function cost in one recorded run.
@@ -173,7 +173,7 @@ type TimeInFn =
 /// What each of the runs `wentThroughNamed` finds spent in that function, in the same order.
 let timeInNamed(branchId: Uuid, fnName: String, limit: Int64): List<TimeInFn> =
   (query(TraceQuery.TimeIn(fnName, hashNamed(branchId, fnName), limit))).totals
-  |> Stdlib.List.map(fun row ->
+  |> List.map(fun row ->
     let (traceId, calls, totalUs, slowestUs) = row
     TimeInFn { traceId = traceId, calls = calls, totalUs = totalUs, slowestUs = slowestUs })
 
@@ -230,7 +230,7 @@ let viewTraceTree(
 
   let frames =
     frames
-    |> Stdlib.List.map(fun row ->
+    |> List.map(fun row ->
       let (id, parent, callSite, kind, callee, ord, args) = row
       ViewFrame
         { id = id
@@ -272,12 +272,12 @@ let resolveID(input: String): Result<String, String> =
   | [] -> Error($"no trace whose id starts with {input} -- `dark traces` lists them")
   | candidates ->
     // Six were asked for, so a sixth means "at least one more", not "one more".
-    let shown = Stdlib.List.take(candidates, 5)
-    let suffix = if Stdlib.List.length(candidates) > 5 then "\n  and more" else ""
+    let shown = List.take(candidates, 5)
+    let suffix = if List.length(candidates) > 5 then "\n  and more" else ""
     let body =
       shown
-      |> Stdlib.List.map(fun id -> $"  {Stdlib.String.first(id, 12)}")
-      |> Stdlib.String.join("\n")
+      |> List.map(fun id -> $"  {String.first(id, 12)}")
+      |> String.join("\n")
 
     Error($"more than one trace starts with {input}; give more of the id:\n{body}{suffix}")
 

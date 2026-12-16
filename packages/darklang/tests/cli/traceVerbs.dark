@@ -15,21 +15,21 @@ val twoUuids =
 
 let lines(s: String): List<String> =
   s
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.map(fun l -> Stdlib.String.trim(l))
+  |> String.split("\n")
+  |> List.map(fun l -> String.trim(l))
 
 
 /// The last line of what a command printed on stdout: the value, after any header.
 let lastLine(i: Instance.T, args: List<String>): String =
   lines(Instance.output(i, args))
-  |> Stdlib.List.last
-  |> Stdlib.Option.withDefault("")
+  |> List.last
+  |> Option.withDefault("")
 
 
 let words(s: String): List<String> =
   s
-  |> Stdlib.String.split(" ")
-  |> Stdlib.List.filter(fun w -> w != "")
+  |> String.split(" ")
+  |> List.filter(fun w -> w != "")
 
 
 /// `dark eval <expr>` exits 0 and prints exactly <param expected> on stdout.
@@ -38,29 +38,29 @@ let evals(
   expr: String,
   expected: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   match Instance.run(i, [ "eval", expr ]) with
-  | Error(e) -> Stdlib.Test.fail($"{why}: could not run: {e}")
+  | Error(e) -> Test.fail($"{why}: could not run: {e}")
   | Ok(out) ->
-    let printed = Stdlib.String.trim(out.stdout)
+    let printed = String.trim(out.stdout)
     if out.exitCode == 0 && printed == expected then
-      Stdlib.Test.Result.Pass
+      Test.Result.Pass
     else
-      Stdlib.Test.fail(
-        $"{why}: `dark eval {expr}` exited {Stdlib.display(out.exitCode)}, printed {Stdlib.inspect(printed)}: {out.stderr}")
+      Test.fail(
+        $"{why}: `dark eval {expr}` exited {display(out.exitCode)}, printed {inspect(printed)}: {out.stderr}")
 
 
 /// A field of the newest trace in `traces list --json`.
-let latestField(i: Instance.T, name: String): Stdlib.AltJson.Json =
-  match Stdlib.List.head(Traces.listed(i, 1)) with
+let latestField(i: Instance.T, name: String): AltJson.Json =
+  match List.head(Traces.listed(i, 1)) with
   | Some(row) -> JsonShapes.field(row, name)
-  | None -> Stdlib.AltJson.Json.Null
+  | None -> AltJson.Json.Null
 
 
 /// The id the tests hand the CLI: longer than the eight characters it prints, to
 /// keep clear of a chance collision.
 let prefix(id: String): String =
-  Stdlib.String.first(id, 12)
+  String.first(id, 12)
 
 
 /// Author, commit and approve one function, so a run of it records and a view of it
@@ -70,8 +70,8 @@ let authored(
   name: String,
   body: String,
   rules: String)
-  : Stdlib.Test.Result =
-  Stdlib.Test.all(
+  : Test.Result =
+  Test.all(
     [ Traces.step(i, [ "fn", name, body ])
       Traces.step(i, [ "commit", name, "-y" ])
       Traces.step(i, [ "permissions", "approve", name, rules, "--yes" ]) ])
@@ -85,7 +85,7 @@ test resumeReplaysEffectsRatherThanRedoingThem = Traces.withTraces(fun i ->
   let id = Traces.latestId(i)
   // The last line is the value; the first says what is being resumed.
   let resumed = lastLine(i, [ "exec", "resume", prefix(id) ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(listed, "done", "the run is listed, done")
       Instance.says(listed, "eval", "with its entry")
       Instance.doesNotSay(
@@ -93,10 +93,8 @@ test resumeReplaysEffectsRatherThanRedoingThem = Traces.withTraces(fun i ->
         "(not source)",
         "the listing shows the source")
 
-      words(resumed) |> Stdlib.Test.equal(words(first))
-
-      latestField(i, "status")
-      |> Stdlib.Test.equal(Stdlib.AltJson.Json.String("done")) ]))
+      words(resumed) |> Test.equal(words(first))
+      latestField(i, "status") |> Test.equal(AltJson.Json.String("done")) ]))
 
 
 test aForkKeepsTheLogUpToItsPosition = Traces.withTraces(fun i ->
@@ -106,25 +104,25 @@ test aForkKeepsTheLogUpToItsPosition = Traces.withTraces(fun i ->
   let forked = Instance.said(i, [ "exec", "fork", prefix(parent), "--at", "1" ])
   let child = Traces.latestId(i)
   let status = latestField(i, "status")
-  let from = Stdlib.AltJson.format(latestField(i, "forkedFrom"))
+  let from = AltJson.format(latestField(i, "forkedFrom"))
   let shown = Instance.said(i, [ "exec", "inspect", prefix(child) ])
   let resumed = lastLine(i, [ "exec", "resume", prefix(child) ])
   let diverged =
     match words(first), words(resumed) with
     | [a1, b1], [a2, b2] ->
-      Stdlib.Test.all(
-        [ Stdlib.Test.expect(
+      Test.all(
+        [ Test.expect(
             a2 == a1,
             $"the first uuid came from the log: {first} / {resumed}")
 
-          Stdlib.Test.expect(
+          Test.expect(
             b2 != b1,
             $"the second was generated afresh: {first} / {resumed}") ])
-    | _ -> Stdlib.Test.fail($"unexpected outputs: {first} / {resumed}")
+    | _ -> Test.fail($"unexpected outputs: {first} / {resumed}")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(forked, "forked", "the fork is announced")
-      status |> Stdlib.Test.equal(Stdlib.AltJson.Json.String("suspended"))
+      status |> Test.equal(AltJson.Json.String("suspended"))
       Instance.says(from, parent, "the fork knows the run it came from")
 
       Instance.says(from, "\"at\":1", "and the position")
@@ -151,23 +149,21 @@ test aResumedRunSpawnsAgainAndTheChildReplays = Traces.withTraces(fun i ->
   // either way.
   let uuidLine = fun out ->
     lines(out)
-    |> Stdlib.List.map(fun l ->
-      Stdlib.String.trim(Stdlib.String.replaceAll(l, "[replayed]", "")))
-    |> Stdlib.List.filter(fun l ->
-      Stdlib.String.contains(l, "-") && Stdlib.String.length(l) > 60)
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault($"no line held two uuids: {out}")
+    |> List.map(fun l -> String.trim(String.replaceAll(l, "[replayed]", "")))
+    |> List.filter(fun l -> String.contains(l, "-") && String.length(l) > 60)
+    |> List.last
+    |> Option.withDefault($"no line held two uuids: {out}")
 
   let first = uuidLine(Instance.output(i, [ "eval", program ]))
   let id = Traces.latestId(i)
   let resumed = uuidLine(Instance.output(i, [ "exec", "resume", prefix(id) ]))
-  resumed |> Stdlib.Test.equal(first))
+  resumed |> Test.equal(first))
 
 
 test aResumeAfterAnEditRunsTheNewCodeOnTheOldEffects =
   Traces.withTraces(fun i ->
     let v1 =
-      Stdlib.Test.all(
+      Test.all(
         [ Traces.step(
             i,
             [ "fn", "Tests.Exec.shape", "(s: String) : String = \"v1:\" + s" ])
@@ -181,7 +177,7 @@ test aResumeAfterAnEditRunsTheNewCodeOnTheOldEffects =
 
     let id = Traces.latestId(i)
     let v2 =
-      Stdlib.Test.all(
+      Test.all(
         [ Traces.step(
             i,
             [ "fn", "Tests.Exec.shape", "(s: String) : String = \"v2:\" + s" ])
@@ -195,25 +191,23 @@ test aResumeAfterAnEditRunsTheNewCodeOnTheOldEffects =
       | Error(e) -> ("", e)
 
     let last =
-      lines(Stdlib.String.trim(stdout))
-      |> Stdlib.List.last
-      |> Stdlib.Option.withDefault("")
+      lines(String.trim(stdout))
+      |> List.last
+      |> Option.withDefault("")
 
-    let uuidOf = fun s ->
-      Stdlib.String.replaceAll(Stdlib.String.dropFirst(s, 3), "\"", "")
-
-    Stdlib.Test.all(
+    let uuidOf = fun s -> String.replaceAll(String.dropFirst(s, 3), "\"", "")
+    Test.all(
       [ v1
-        Stdlib.Test.expect(
-          Stdlib.String.startsWith(first, "v1:"),
+        Test.expect(
+          String.startsWith(first, "v1:"),
           $"the first run went through v1: {first}")
 
         v2
-        Stdlib.Test.expect(
-          Stdlib.String.startsWith(last, "v2:"),
+        Test.expect(
+          String.startsWith(last, "v2:"),
           $"the resume ran the new code: {resumed}")
 
-        uuidOf(last) |> Stdlib.Test.equal(uuidOf(first))
+        uuidOf(last) |> Test.equal(uuidOf(first))
         // The one thing about a resume the run itself cannot notice, so the resume
         // says it.
         Instance.says(
@@ -234,7 +228,7 @@ test aResumeWithoutAnEditSaysNothingAboutEdits = Traces.withTraces(fun i ->
   // A body nothing else has: a hash is structural, so identical bodies share one,
   // and the index would name whichever function the store resolves it to.
   let defined =
-    Stdlib.Test.all(
+    Test.all(
       [ Traces.step(
           i,
           [ "fn"
@@ -248,7 +242,7 @@ test aResumeWithoutAnEditSaysNothingAboutEdits = Traces.withTraces(fun i ->
   let resumed =
     Instance.said(i, [ "exec", "resume", prefix(Traces.latestId(i)) ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       Instance.says(resumed, "steady:x", "the resume ran")
       Instance.doesNotSay(
@@ -268,24 +262,23 @@ test aScriptsArgumentsSurviveViewResumeForkAndRerun = Traces.withTraces(fun i ->
         "(inputs: List<String>): String = Stdlib.String.join(inputs, \"|\")" ])
 
   let args = [ "a b", "", "--help", "é", "a\"b\\c" ]
-  let marker = Stdlib.String.join(args, "|") + "|"
+  let marker = String.join(args, "|") + "|"
   let printed = fun out ->
-    lines(out)
-    |> Stdlib.List.findFirst(fun l -> Stdlib.String.startsWith(l, marker))
+    lines(out) |> List.findFirst(fun l -> String.startsWith(l, marker))
 
   let path = $"{Instance.home(i)}/replay.dark"
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       path,
       "let summary = Tests.ScriptReplay.describe(args)\nlet uuid = Stdlib.Uuid.generate()\nStdlib.printLine(summary + \"|\" + Stdlib.display(uuid))\n7")
 
   let (firstCode, first) =
-    Instance.ran(i, Stdlib.List.flatten([ [ "run", path ], args ]))
+    Instance.ran(i, List.flatten([ [ "run", path ], args ]))
 
   let original = printed(first)
   let recorded = prefix(Traces.latestId(i))
   // Replay must work without the original file.
-  let _ = Stdlib.Cli.File.delete(path)
+  let _ = Cli.File.delete(path)
   let viewed =
     match Instance.run(
             i,
@@ -298,22 +291,21 @@ test aScriptsArgumentsSurviveViewResumeForkAndRerun = Traces.withTraces(fun i ->
     | Error(e) -> e
 
   let finished =
-    match Stdlib.AltJson.parse(Stdlib.String.trim(viewed)) with
+    match AltJson.parse(String.trim(viewed)) with
     | Ok(json) ->
-      JsonShapes.field(json, "problem")
-      |> Stdlib.Test.equal(Stdlib.AltJson.Json.Null)
-    | Error(_) -> Stdlib.Test.fail($"the view did not answer JSON: {viewed}")
+      JsonShapes.field(json, "problem") |> Test.equal(AltJson.Json.Null)
+    | Error(_) -> Test.fail($"the view did not answer JSON: {viewed}")
 
   let forked = Traces.step(i, [ "traces", "fork", recorded ])
   let child = prefix(Traces.latestId(i))
   let resumes =
     [ recorded, child ]
-    |> Stdlib.List.map(fun id ->
+    |> List.map(fun id ->
       let (code, out) = Instance.ran(i, [ "traces", "resume", id ])
       let expected =
-        original |> Stdlib.Option.withDefault("(the original printed nothing)")
+        original |> Option.withDefault("(the original printed nothing)")
 
-      Stdlib.Test.all(
+      Test.all(
         [ Instance.exitedWith(
             code,
             7,
@@ -321,23 +313,20 @@ test aScriptsArgumentsSurviveViewResumeForkAndRerun = Traces.withTraces(fun i ->
 
           Instance.says(out, expected, "the saved arguments and uuid")
           Instance.says(out, "[replayed]", "the print is replayed") ]))
-    |> Stdlib.Test.all
+    |> Test.all
 
   let (rerunCode, reran) = Instance.ran(i, [ "traces", "rerun", recorded ])
   let rerunId = prefix(Traces.latestId(i))
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       Instance.exitedWith(firstCode, 7, "the script's result is its exit code")
-      Stdlib.Test.expect(
-        Stdlib.Option.isSome(original),
+      Test.expect(
+        Option.isSome(original),
         $"the original run prints its arguments: {first}")
 
       finished
       Instance.says(viewed, "--help", "the view reaches the argument values")
-      Stdlib.Test.expect(
-        Stdlib.Option.isNone(printed(viewed)),
-        "the view performs no print")
-
+      Test.expect(Option.isNone(printed(viewed)), "the view performs no print")
       forked
       resumes
       Instance.exitedWith(
@@ -350,17 +339,15 @@ test aScriptsArgumentsSurviveViewResumeForkAndRerun = Traces.withTraces(fun i ->
         $"rerunning {Traces.short(recorded)}: let summary",
         "rerun previews the saved source")
 
-      Stdlib.Test.expect(
-        Stdlib.Option.isSome(printed(reran)),
+      Test.expect(
+        Option.isSome(printed(reran)),
         $"rerun passes the arguments: {reran}")
 
-      Stdlib.Test.expect(
+      Test.expect(
         printed(reran) != original,
         "rerun performs randomness for real")
 
-      Stdlib.Test.expect(
-        rerunId != recorded,
-        "rerun records a separate run") ]))
+      Test.expect(rerunId != recorded, "rerun records a separate run") ]))
 
 
 // ─── looking at a run ───────────────────────────────────────────────────────
@@ -387,7 +374,7 @@ test showReplaysAFunctionWithoutPerforming = Traces.withTraces(fun i ->
   // not recorded at all.
   let listed = Instance.said(i, [ "traces", "calls", "Tests.Prev.greet" ])
   let viewed = Instance.output(i, [ "traces", "show", "Tests.Prev.greet" ])
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       ran
       Instance.says(listed, "eval", "the run that went through it")
@@ -404,8 +391,8 @@ test showReplaysAFunctionWithoutPerforming = Traces.withTraces(fun i ->
 
       // The print is an effect: answered from the log, not performed, and not
       // echoed.
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(Stdlib.List.contains(lines(viewed), "BOB!")),
+      Test.expect(
+        Bool.not(List.contains(lines(viewed), "BOB!")),
         $"the preview did not print: {viewed}") ]))
 
 
@@ -428,7 +415,7 @@ test showFailsWhenTheLogCannotAnswer = Traces.withTraces(fun i ->
   let (jsonCode, json) =
     Instance.ran(i, [ "traces", "show", "Tests.Prev.changed", "--json" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       recorded
       edited
@@ -456,16 +443,15 @@ test showServesASpawnedChildFromTheLog = Traces.withTraces(fun i ->
 
   let recorded =
     lines(Instance.output(i, [ "eval", "Tests.Prev.conc()" ]))
-    |> Stdlib.List.map(fun l -> Stdlib.String.replaceAll(l, "\"", ""))
-    |> Stdlib.List.filter(fun l ->
-      Stdlib.String.length(l) == 36
-      && Stdlib.List.length(Stdlib.String.split(l, "-")) == 5)
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault("(the run produced no uuid)")
+    |> List.map(fun l -> String.replaceAll(l, "\"", ""))
+    |> List.filter(fun l ->
+      String.length(l) == 36 && List.length(String.split(l, "-")) == 5)
+    |> List.last
+    |> Option.withDefault("(the run produced no uuid)")
 
   let viewed = Instance.said(i, [ "traces", "show", "Tests.Prev.conc" ])
   let json = Instance.said(i, [ "traces", "show", "Tests.Prev.conc", "--json" ])
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       Instance.says(viewed, recorded, "the child's value came from the log")
 
@@ -492,29 +478,26 @@ test identicalCallsKeepTheirOwnValues = Traces.withTraces(fun i ->
   // same one.
   let shown =
     lines(viewed)
-    |> Stdlib.List.filter(fun l ->
-      Stdlib.String.contains(l, "Uuid.generate")
-      && Stdlib.String.contains(l, "// ="))
-    |> Stdlib.List.map(fun l ->
-      Stdlib.String.splitFirst(l, "// =")
-      |> Stdlib.Option.map(fun((_, v)) -> v)
-      |> Stdlib.Option.withDefault(""))
+    |> List.filter(fun l ->
+      String.contains(l, "Uuid.generate") && String.contains(l, "// ="))
+    |> List.map(fun l ->
+      String.splitFirst(l, "// =")
+      |> Option.map(fun((_, v)) -> v)
+      |> Option.withDefault(""))
 
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       // The run really did make two different uuids. If it did not, the rest
       // proves nothing.
-      match words(Stdlib.String.replaceAll(ran, "\"", "")) with
+      match words(String.replaceAll(ran, "\"", "")) with
       | [a, b] ->
-        Stdlib.Test.expect(a != b, $"the run made two different uuids: {ran}")
-      | _ -> Stdlib.Test.fail($"the run did not print two uuids: {ran}")
+        Test.expect(a != b, $"the run made two different uuids: {ran}")
+      | _ -> Test.fail($"the run did not print two uuids: {ran}")
 
       match shown with
       | [a, b] ->
-        Stdlib.Test.expect(
-          a != b,
-          $"the two calls show different values: {viewed}")
-      | _ -> Stdlib.Test.fail($"both calls should carry a value: {viewed}") ]))
+        Test.expect(a != b, $"the two calls show different values: {viewed}")
+      | _ -> Test.fail($"both calls should carry a value: {viewed}") ]))
 
 
 /// Replay runs under the approvals the viewer holds.
@@ -527,15 +510,15 @@ test showUsesTheViewersApprovals = Traces.withTraces(fun i ->
       "random")
 
   let recorded =
-    Stdlib.String.replaceAll(
+    String.replaceAll(
       lastLine(i, [ "eval", "Tests.PreviewAccount.value()" ]),
       "\"",
       "")
 
-  Stdlib.Test.all(
+  Test.all(
     [ defined
-      Stdlib.Test.expect(
-        Stdlib.String.length(recorded) == 36,
+      Test.expect(
+        String.length(recorded) == 36,
         $"the approved call produced a uuid: {recorded}")
 
       Instance.says(
@@ -576,7 +559,7 @@ test recursionIsALoopAndEmptyIterationsStaySilent = Traces.withTraces(fun i ->
       i,
       [ "traces", "show", "Tests.Prev.fact", "--iteration", "fact:5" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       ran
       Instance.says(
@@ -634,7 +617,7 @@ test showSaysTheCodeChangedSinceTheRun = Traces.withTraces(fun i ->
       "deny all")
 
   let after = Instance.said(i, [ "traces", "show", "Tests.Prev.greet" ])
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       ran
       edited
@@ -660,14 +643,14 @@ test everyIterationOfALoopIsReachable = Traces.withTraces(fun i ->
   // ends.
   let pages =
     [ (1, "100"), (7, "700"), (15, "1500"), (30, "3000") ]
-    |> Stdlib.List.map(fun((which, expected)) ->
-      let n = Stdlib.display(which)
+    |> List.map(fun((which, expected)) ->
+      let n = display(which)
       let shown =
         Instance.said(
           i,
           [ "traces", "show", "Tests.Prev.scaled", "--iteration", $"map:{n}" ])
 
-      Stdlib.Test.all(
+      Test.all(
         [ Instance.says(
             shown,
             $"// = {expected}",
@@ -677,7 +660,7 @@ test everyIterationOfALoopIsReachable = Traces.withTraces(fun i ->
             shown,
             $"showing iteration {n} of 30",
             "and says which one it is") ]))
-    |> Stdlib.Test.all
+    |> Test.all
 
   let asJson =
     Instance.said(
@@ -689,7 +672,7 @@ test everyIterationOfALoopIsReachable = Traces.withTraces(fun i ->
         "--iteration"
         "map:15" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       ran
       pages
@@ -714,7 +697,7 @@ test fnsNamesWhatRunsWentThrough = Traces.withTraces(fun i ->
   let ran = evals(i, "Tests.Prev.counted([1, 2, 3])", "3", "the run happened")
   let listed = Instance.said(i, [ "traces", "fns" ])
   let all = Instance.said(i, [ "traces", "fns", "--all" ])
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       ran
       Instance.says(
@@ -742,7 +725,7 @@ test fnsNamesWhatRunsWentThrough = Traces.withTraces(fun i ->
 /// nothing under one no run did.
 test viewAndEditPointAtTheRunsThatWentThrough = Traces.withTraces(fun i ->
   let defined =
-    Stdlib.Test.all(
+    Test.all(
       [ authored(
           i,
           "Tests.Prev.doubled",
@@ -760,11 +743,11 @@ test viewAndEditPointAtTheRunsThatWentThrough = Traces.withTraces(fun i ->
   let quiet = Instance.said(i, [ "view", "Tests.Prev.unrun" ])
   let path = Instance.home(i) + "/doubled.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(path, "let doubled(n: Int64): Int64 = n * 20")
+    Cli.File.writeAtomic(path, "let doubled(n: Int64): Int64 = n * 20")
     |> Builtin.unwrap
 
   let edited = Instance.said(i, [ "edit", "Tests.Prev.doubled", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       ran
       Instance.says(
@@ -788,7 +771,7 @@ test viewAndEditPointAtTheRunsThatWentThrough = Traces.withTraces(fun i ->
 test twoNamesForOneFunctionFindTheSameRuns = Traces.withTraces(fun i ->
   let body = "(n: Int64) : Int64 =\n  n * 3"
   let defined =
-    Stdlib.Test.all(
+    Test.all(
       [ Traces.step(i, [ "fn", "Tests.Prev.tripled", body ])
 
         Traces.step(i, [ "fn", "Tests.Other.tripled", body ])
@@ -805,7 +788,7 @@ test twoNamesForOneFunctionFindTheSameRuns = Traces.withTraces(fun i ->
 
   let ran = evals(i, "Tests.Prev.tripled(4)", "12", "one of them ran")
   let other = Instance.said(i, [ "traces", "calls", "Tests.Other.tripled" ])
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       ran
       Instance.says(
@@ -823,16 +806,13 @@ test twoNamesForOneFunctionFindTheSameRuns = Traces.withTraces(fun i ->
 /// `ps` itself. It refuses an unknown id.
 test psFromAShellListsTheMachine = Instance.withInstance(fun i ->
   let out =
-    Stdlib.Regex.replaceAll(
-      Instance.output(i, [ "ps" ]),
-      "\\x1b\\[[0-9;]*m",
-      "")
-    |> Stdlib.Result.withDefault("")
+    Regex.replaceAll(Instance.output(i, [ "ps" ]), "\\x1b\\[[0-9;]*m", "")
+    |> Result.withDefault("")
 
   let missing = Instance.said(i, [ "ps", "show", "nope" ])
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.String.startsWith(out, "Dark processes on this machine"),
+  Test.all(
+    [ Test.expect(
+        String.startsWith(out, "Dark processes on this machine"),
         $"the machine's table is captioned and comes first: {out}")
 
       Instance.doesNotSay(
@@ -867,7 +847,7 @@ test callsSaysHowOftenAndHowLongEachRunWasInTheFunction =
     let asJson =
       Instance.output(i, [ "traces", "calls", "Tests.Prev.fib", "--json" ])
 
-    Stdlib.Test.all(
+    Test.all(
       [ defined
         ran
         Instance.says(listed, "time in it", "the listing has the time column")
@@ -893,7 +873,7 @@ test callsCountsEverySelfTailCall = Traces.withTraces(fun i ->
   let asJson =
     Instance.output(i, [ "traces", "calls", "Tests.Prev.sumTo", "--json" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ defined
       ran
       Instance.says(

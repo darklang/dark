@@ -36,7 +36,7 @@ val readEffects =
 
 
 /// What the root profiles start from: reading, and writing traces.
-val rootEffects = Stdlib.List.append(readEffects, LanguageTools.Permissions.Effect.TraceWrite)
+val rootEffects = List.append(readEffects, LanguageTools.Permissions.Effect.TraceWrite)
 
 
 val httpsGet =
@@ -52,8 +52,7 @@ val httpsGet =
 
 let fromEffects(effects: List<LanguageTools.Permissions.Effect>): LanguageTools.Permissions.Policy =
   LanguageTools.Permissions.Policy
-    { allow = effects |> Stdlib.List.map(fun e -> LanguageTools.Permissions.Rule.Effect(e))
-      deny = [] }
+    { allow = effects |> List.map(fun e -> LanguageTools.Permissions.Rule.Effect(e)), deny = [] }
 
 
 let usage(profile: Profile): String =
@@ -64,22 +63,22 @@ let usage(profile: Profile): String =
 
 
 val listing =
-  Stdlib.List.prepend(
-    all |> Stdlib.List.map(fun profile -> "  " + usage(profile) + "\n    " + profile.description),
+  List.prepend(
+    all |> List.map(fun profile -> "  " + usage(profile) + "\n    " + profile.description),
     "Permission profiles (preview first; --yes applies):")
 
 
 /// Validate the complete command before constructing a policy. The root stays
 /// a single typed field, so quotes, spaces and semicolons cannot inject rules.
 let resolve(name: String, args: List<String>): Result<LanguageTools.Permissions.Policy, String> =
-  let found = all |> Stdlib.List.findFirst(fun profile -> profile.name == name)
+  let found = all |> List.findFirst(fun profile -> profile.name == name)
   match found with
   | None -> Error($"unknown permission profile: {name}")
   | Some(profile) ->
     match profile.needsRoot, args with
-    | false, [] -> Ok(Stdlib.Grants.defaults())
+    | false, [] -> Ok(Grants.defaults())
     | true, [root] ->
-      if Stdlib.Bool.not(LanguageTools.Permissions.isAbsolutePath(root)) then
+      if Bool.not(LanguageTools.Permissions.isAbsolutePath(root)) then
         Error("profile root must be an absolute directory path; ~ and * are not expanded")
       else
         let read =
@@ -105,7 +104,7 @@ let resolve(name: String, args: List<String>): Result<LanguageTools.Permissions.
               LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.PackageWrite)
               LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.Runtime) ]
 
-        Ok({ policy with allow = Stdlib.List.concat(policy.allow, rules) })
+        Ok({ policy with allow = List.concat(policy.allow, rules) })
     | _ ->
       let takes = if profile.needsRoot then "one absolute directory" else "no arguments"
       Error($"profile {name} takes {takes}: dark {usage(profile)}")

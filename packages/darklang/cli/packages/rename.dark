@@ -26,10 +26,10 @@ let referenceAt(
     LanguageTools.ProgramTypes.ItemKind.Trait
     LanguageTools.ProgramTypes.ItemKind.TraitImpl
     LanguageTools.ProgramTypes.ItemKind.Test ]
-  |> Stdlib.List.filterMap(fun kind ->
+  |> List.filterMap(fun kind ->
     LanguageTools.PackageManager.findItem(branchId, kind, location)
-    |> Stdlib.Option.map(fun h -> LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind)))
-  |> Stdlib.List.head
+    |> Option.map(fun h -> LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind)))
+  |> List.head
 
 
 // A record field or an enum case: a new version of its type, and of everything that used the old
@@ -41,13 +41,13 @@ let memberAt(
   here: Location,
   name: String)
   : Option<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Hash * String)> =
-  match Stdlib.List.reverse(Stdlib.String.split(name, ".")) with
+  match List.reverse(String.split(name, ".")) with
   | [member, typeLast, ...rest] ->
-    let typeName = Stdlib.String.join(Stdlib.List.reverse(Stdlib.List.prepend(rest, typeLast)), ".")
+    let typeName = String.join(List.reverse(List.prepend(rest, typeLast)), ".")
     match Location.parseFrom(branchId, here, typeName) with
     | Ok(loc) ->
       LanguageTools.PackageManager.findItem(branchId, LanguageTools.ProgramTypes.ItemKind.Type, loc)
-      |> Stdlib.Option.map(fun h -> (loc, h, member))
+      |> Option.map(fun h -> (loc, h, member))
     | Error(_) -> None
   | _ -> None
 
@@ -79,7 +79,7 @@ let saveAt(
         branchId,
         location,
         kind,
-        Stdlib.List.filter(previous, fun h -> h != current),
+        List.filter(previous, fun h -> h != current),
         current)
 
 
@@ -132,17 +132,17 @@ let renamedBody(
 
   let issues =
     report.items
-    |> Stdlib.List.map(fun ir -> Stdlib.List.concat(ir.diagnostics, ir.warnings))
-    |> Stdlib.List.flatten
+    |> List.map(fun ir -> List.concat(ir.diagnostics, ir.warnings))
+    |> List.flatten
 
   let more =
     LanguageTools.Refactor.oldNameUses(m, issues)
-    |> Stdlib.List.filter(fun id -> Stdlib.Bool.not(Stdlib.List.contains(found, id)))
+    |> List.filter(fun id -> Bool.not(List.contains(found, id)))
 
-  if Stdlib.List.isEmpty(more) || rounds <= 0 then
+  if List.isEmpty(more) || rounds <= 0 then
     renamed
   else
-    renamedBody(branchId, m, location, op, body, Stdlib.List.concat(found, more), rounds - 1)
+    renamedBody(branchId, m, location, op, body, List.concat(found, more), rounds - 1)
 
 
 /// <param rewrite> applied to the body of what <param location> holds now, saved if that changed it.
@@ -159,7 +159,7 @@ let followAt(
   : Result<Unit, String> =
   let current =
     SCM.Propagation.hashOn(branchId, location, kind)
-    |> Stdlib.Option.andThen(fun h ->
+    |> Option.andThen(fun h ->
       LanguageTools.AtRestTypeChecker.Run.loadCandidate(
         LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind)))
 
@@ -174,7 +174,7 @@ let followAt(
         Ok()
       else
         saveAt(branchId, location, kind, withBody(op, rewritten, placeholderFor(location)))
-        |> Stdlib.Result.map(fun _ -> ())
+        |> Result.map(fun _ -> ())
 
 
 /// <fn followAt> over everything a save moved (<param repoints>), one by one, each loaded as it is
@@ -193,13 +193,13 @@ let followAll(
   String> =
   let followers =
     repoints
-    |> Stdlib.List.map(fun r -> (r.location, LanguageTools.ProgramTypes.Reference.kind(r.toRef)))
-    |> Stdlib.List.unique
+    |> List.map(fun r -> (r.location, LanguageTools.ProgramTypes.Reference.kind(r.toRef)))
+    |> List.unique
 
   followers
-  |> Stdlib.List.fold(Ok(), fun(result, (loc, kind)) ->
-    Stdlib.Result.andThen(result, fun _ -> followAt(branchId, loc, kind, rewrite)))
-  |> Stdlib.Result.map(fun _ -> followers)
+  |> List.fold(Ok(), fun(result, (loc, kind)) ->
+    Result.andThen(result, fun _ -> followAt(branchId, loc, kind, rewrite)))
+  |> Result.map(fun _ -> followers)
 
 
 /// Print <param headline>, then who followed and what no longer type-checks.
@@ -210,9 +210,9 @@ let reportFollowers(
   : Unit =
   let current =
     followers
-    |> Stdlib.List.filterMap(fun((loc, kind)) ->
+    |> List.filterMap(fun((loc, kind)) ->
       SCM.Propagation.hashOn(branchId, loc, kind)
-      |> Stdlib.Option.map(fun h ->
+      |> Option.map(fun h ->
         (
           LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind),
           PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))))
@@ -221,28 +221,28 @@ let reportFollowers(
     LanguageTools.AtRestTypeChecker.Run.checkReferences(
       branchId,
       LanguageTools.AtRestTypeChecker.Run.loadCandidate,
-      Stdlib.List.map(current, fun((r, _)) -> r))
+      List.map(current, fun((r, _)) -> r))
 
   let broken =
     report.items
-    |> Stdlib.List.filterMap(fun ir ->
+    |> List.filterMap(fun ir ->
       match ir.verdict with
       | Failed ->
         let why =
-          match Stdlib.List.concat(ir.diagnostics, ir.warnings) with
+          match List.concat(ir.diagnostics, ir.warnings) with
           | [issue, ...] -> LanguageTools.Live.issueText(issue)
           | [] -> "it failed the type check"
 
         current
-        |> Stdlib.List.findFirst(fun((r, _)) -> r == ir.item)
-        |> Stdlib.Option.map(fun((_, name)) -> (name, why))
+        |> List.findFirst(fun((r, _)) -> r == ir.item)
+        |> Option.map(fun((_, name)) -> (name, why))
       | _ -> None)
 
-  let glyph = if Stdlib.List.isEmpty(broken) then "✓" else "!"
+  let glyph = if List.isEmpty(broken) then "✓" else "!"
   printOk($"{glyph} {headline}")
   Propagate.printFollowed(
     Propagate.Followed
-      { names = Stdlib.List.map(current, fun((_, name)) -> name), broken = broken, failure = None })
+      { names = List.map(current, fun((_, name)) -> name), broken = broken, failure = None })
 
 
 let renameMember(
@@ -256,12 +256,12 @@ let renameMember(
   let typeName = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(typeLoc)
   let renamed =
     LanguageTools.PackageManager.Type.get(typeHash)
-    |> Stdlib.Option.toResult("it could not be read")
-    |> Stdlib.Result.andThen(fun t ->
+    |> Option.toResult("it could not be read")
+    |> Result.andThen(fun t ->
       LanguageTools.Refactor.renameInDeclaration(
         t.declaration,
         LanguageTools.Refactor.Member { typeHash = typeHash, old = old, new = new })
-      |> Stdlib.Result.map(fun d -> (t, d)))
+      |> Result.map(fun d -> (t, d)))
 
   match renamed with
   | Error(why) ->
@@ -275,7 +275,7 @@ let renameMember(
 
     let saved =
       saveAt(branchId, typeLoc, typeKind, newType)
-      |> Stdlib.Result.andThen(fun repoints ->
+      |> Result.andThen(fun repoints ->
         match SCM.Propagation.hashOn(branchId, typeLoc, typeKind) with
         | None -> Error("the saved type could not be found")
         | Some(newHash) ->
@@ -306,9 +306,9 @@ let memberNamed(
   let branchId = state.currentBranchId
   let isItem =
     Location.parseFrom(branchId, here, oldName)
-    |> Stdlib.Result.toOption
-    |> Stdlib.Option.andThen(fun loc -> referenceAt(branchId, loc))
-    |> Stdlib.Option.isSome
+    |> Result.toOption
+    |> Option.andThen(fun loc -> referenceAt(branchId, loc))
+    |> Option.isSome
 
   if isItem then None else memberAt(branchId, here, oldName)
 
@@ -321,7 +321,7 @@ let renameMemberNamed(state: AppState, oldName: String, newName: String): AppSta
     let newMember =
       match memberAt(state.currentBranchId, state.packageData.currentLocation, newName) with
       | Some((newTypeLoc, _, newMember)) when newTypeLoc == typeLoc -> Some(newMember)
-      | _ -> if Stdlib.String.contains(newName, ".") then None else Some(newName)
+      | _ -> if String.contains(newName, ".") then None else Some(newName)
 
     match newMember with
     | Some(newMember) -> renameMember(state, typeLoc, typeHash, member, newMember)
@@ -335,7 +335,7 @@ let renameMemberNamed(state: AppState, oldName: String, newName: String): AppSta
 
 let execute(state: AppState, args: List<String>): AppState =
   match args with
-  | [oldName, newName] when Stdlib.Option.isSome(memberNamed(state, oldName)) ->
+  | [oldName, newName] when Option.isSome(memberNamed(state, oldName)) ->
     renameMemberNamed(state, oldName, newName)
   | [oldName, newName] ->
     let here = state.packageData.currentLocation
@@ -409,7 +409,7 @@ let help(_state: AppState): String =
     "  Renames a record field or an enum case, and the code that uses it: record"
     "  literals, reads, updates and patterns. What still uses the old name is"
     "  listed." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =

@@ -30,39 +30,39 @@ module AssetForPlatform =
 
   // arm64 must not be served the 32-bit build, and arm must not be served the 64-bit one.
   test armBuilds =
-    Stdlib.Test.all(
+    Test.all(
       [ GitHub.Releases.assetUrlFor(assets(), "linux-arm64")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some("https://example.com/darklang-alpha-abc1234-linux-arm64.gz"))
 
         GitHub.Releases.assetUrlFor(assets(), "linux-arm")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some("https://example.com/darklang-alpha-abc1234-linux-arm.gz")) ])
 
 
   // Each glibc build and its musl build end alike (`linux-x64`, `linux-musl-x64`), the same trap
   // one letter along.
   test muslSuffix =
-    Stdlib.Test.all(
+    Test.all(
       [ GitHub.Releases.assetUrlFor(assets(), "linux-x64")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some("https://example.com/darklang-alpha-abc1234-linux-x64.gz"))
 
         GitHub.Releases.assetUrlFor(assets(), "linux-musl-x64")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some("https://example.com/darklang-alpha-abc1234-linux-musl-x64.gz"))
 
         GitHub.Releases.assetUrlFor(assets(), "linux-arm64")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some("https://example.com/darklang-alpha-abc1234-linux-arm64.gz"))
 
         GitHub.Releases.assetUrlFor(assets(), "linux-musl-arm64")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             "https://example.com/darklang-alpha-abc1234-linux-musl-arm64.gz"))
 
         GitHub.Releases.assetUrlFor(assets(), "osx-arm64")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some("https://example.com/darklang-alpha-abc1234-osx-arm64.gz")) ])
 
 
@@ -70,72 +70,66 @@ module AssetForPlatform =
   // `osx-x64` is a real runtime we publish, so this is the "a tag is missing one asset" case
   // rather than "we do not build that at all".
   test missingPlatform =
-    GitHub.Releases.assetUrlFor(assets(), "osx-x64") |> Stdlib.Test.equal(None)
+    GitHub.Releases.assetUrlFor(assets(), "osx-x64") |> Test.equal(None)
 
 
   // An empty list, and an asset list that carries something other than a `.gz`.
   test emptyAndNonGzAssets =
-    Stdlib.Test.all(
-      [ GitHub.Releases.assetUrlFor([], "linux-x64") |> Stdlib.Test.equal(None)
+    Test.all(
+      [ GitHub.Releases.assetUrlFor([], "linux-x64") |> Test.equal(None)
 
         GitHub.Releases.assetUrlFor(
           [ asset("darklang-alpha-abc1234-linux-x64.tar") ],
           "linux-x64")
-        |> Stdlib.Test.equal(None) ])
+        |> Test.equal(None) ])
 
 
 // Which runtime id a host maps to. Every id here is one `ALL_RUNTIMES` publishes.
 module PlatformForHost =
   // A function rather than a `val`: a `val` holding a custom type carries the type identity it
   // was built against, and the testfile harness rebuilds the package set underneath it.
-  let host(
-    os: Stdlib.Cli.OS.OS,
-    arch: Stdlib.Cli.Architecture.Architecture)
-    : Stdlib.Cli.Host.Host =
-    Stdlib.Cli.Host.Host
-      { os = os, arch = arch, defaultShell = Stdlib.Cli.Shell.Shell.Bash }
+  let host(os: Cli.OS.OS, arch: Cli.Architecture.Architecture): Cli.Host.Host =
+    Cli.Host.Host { os = os, arch = arch, defaultShell = Cli.Shell.Shell.Bash }
 
 
   let idFor(
-    os: Stdlib.Cli.OS.OS,
-    arch: Stdlib.Cli.Architecture.Architecture)
-    : Stdlib.Result.Result<String, String> =
+    os: Cli.OS.OS,
+    arch: Cli.Architecture.Architecture)
+    : Result.Result<String, String> =
     GitHub.Releases.platformId(PlatformForHost.host(os, arch))
 
 
   test everySupportedHost =
-    Stdlib.Test.all(
+    Test.all(
       [ PlatformForHost.idFor(
-          Stdlib.Cli.OS.OS.Linux,
-          Stdlib.Cli.Architecture.Architecture.Arm)
-        |> Stdlib.Test.equal(Ok("linux-arm"))
+          Cli.OS.OS.Linux,
+          Cli.Architecture.Architecture.Arm)
+        |> Test.equal(Ok("linux-arm"))
 
         PlatformForHost.idFor(
-          Stdlib.Cli.OS.OS.Linux,
-          Stdlib.Cli.Architecture.Architecture.Aarch64)
-        |> Stdlib.Test.equal(Ok("linux-musl-arm64"))
+          Cli.OS.OS.Linux,
+          Cli.Architecture.Architecture.Aarch64)
+        |> Test.equal(Ok("linux-musl-arm64"))
 
         PlatformForHost.idFor(
-          Stdlib.Cli.OS.OS.Linux,
-          Stdlib.Cli.Architecture.Architecture.X86_64)
-        |> Stdlib.Test.equal(Ok("linux-musl-x64"))
+          Cli.OS.OS.Linux,
+          Cli.Architecture.Architecture.X86_64)
+        |> Test.equal(Ok("linux-musl-x64"))
 
         PlatformForHost.idFor(
-          Stdlib.Cli.OS.OS.MacOS,
-          Stdlib.Cli.Architecture.Architecture.Arm64)
-        |> Stdlib.Test.equal(Ok("osx-arm64"))
+          Cli.OS.OS.MacOS,
+          Cli.Architecture.Architecture.Arm64)
+        |> Test.equal(Ok("osx-arm64"))
 
         PlatformForHost.idFor(
-          Stdlib.Cli.OS.OS.MacOS,
-          Stdlib.Cli.Architecture.Architecture.X86_64)
-        |> Stdlib.Test.equal(Ok("osx-x64")) ])
+          Cli.OS.OS.MacOS,
+          Cli.Architecture.Architecture.X86_64)
+        |> Test.equal(Ok("osx-x64")) ])
 
 
   test unsupportedCombination =
-    PlatformForHost.idFor(
-      Stdlib.Cli.OS.OS.MacOS,
-      Stdlib.Cli.Architecture.Architecture.Arm)
-    |> Stdlib.Test.equal(Error("Unsupported OS or Arch"))
+    PlatformForHost.idFor(Cli.OS.OS.MacOS, Cli.Architecture.Architecture.Arm)
+    |> Test.equal(Error("Unsupported OS or Arch"))
 
 
 // Which release a build is. The tag is nowhere in the binary, so `dark version` finds it by the
@@ -157,43 +151,42 @@ module ReleaseForBuild =
   // An asset carries ten characters of the hash and the CLI prints seven.
   test buildFromAssetName =
     GitHub.Releases.buildOf(release("v0.0.104", "e76430be5c"))
-    |> Stdlib.Test.equal(Some("alpha-e76430b"))
+    |> Test.equal(Some("alpha-e76430b"))
 
 
   test tagOfAnOlderRelease =
     GitHub.Releases.tagFor(releases(), "alpha-0ab12cd")
-    |> Stdlib.Test.equal(Some("v0.0.103"))
+    |> Test.equal(Some("v0.0.103"))
 
 
   // A dev build is no release, and a release with no assets names no build.
   test noReleaseForADevBuild =
-    Stdlib.Test.all(
-      [ GitHub.Releases.tagFor(releases(), "alpha-1234567")
-        |> Stdlib.Test.equal(None)
+    Test.all(
+      [ GitHub.Releases.tagFor(releases(), "alpha-1234567") |> Test.equal(None)
 
         GitHub.Releases.buildOf(
           GitHub.Releases.Release { tag_name = "v0.0.1", assets = [] })
-        |> Stdlib.Test.equal(None) ])
+        |> Test.equal(None) ])
 
 
 // What `install.sh` and `dark update` check a download against: the release's checksums file.
 module Checksums =
   test sumsFileIsFoundAndNeverTakenForABinary =
     let assets =
-      Stdlib.List.append(
+      List.append(
         AssetForPlatform.assets(),
         AssetForPlatform.asset("darklang-alpha-abc1234-sha256sums.txt"))
 
-    Stdlib.Test.all(
+    Test.all(
       [ GitHub.Releases.sumsUrlFor(assets)
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some("https://example.com/darklang-alpha-abc1234-sha256sums.txt"))
 
         GitHub.Releases.sumsUrlFor(AssetForPlatform.assets())
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         GitHub.Releases.assetUrlFor(assets, "linux-x64")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some("https://example.com/darklang-alpha-abc1234-linux-x64.gz")) ])
 
 
@@ -203,21 +196,21 @@ module Checksums =
 
 
   test hashForEachFile =
-    Stdlib.Test.all(
+    Test.all(
       [ Cli.Installation.Download.expectedSha256(
           sums,
           "darklang-alpha-abc1234-linux-arm.gz")
-        |> Stdlib.Test.equal(Some("cd34"))
+        |> Test.equal(Some("cd34"))
 
         Cli.Installation.Download.expectedSha256(
           sums,
           "darklang-alpha-abc1234-linux-arm64.gz")
-        |> Stdlib.Test.equal(Some("ab12"))
+        |> Test.equal(Some("ab12"))
 
         Cli.Installation.Download.expectedSha256(
           sums,
           "darklang-alpha-abc1234-osx-x64.gz")
-        |> Stdlib.Test.equal(None) ])
+        |> Test.equal(None) ])
 
 
   val refused =
@@ -233,16 +226,16 @@ module Checksums =
     Cli.Installation.Download.matchesSums(
       abcSums,
       "darklang-alpha-abc1234-linux-x64.gz",
-      Stdlib.Utf8.encode("abc"))
-    |> Stdlib.Test.equal(Ok())
+      Utf8.encode("abc"))
+    |> Test.equal(Ok())
 
 
   test changedDownloadIsRefused =
     Cli.Installation.Download.matchesSums(
       abcSums,
       "darklang-alpha-abc1234-linux-x64.gz",
-      Stdlib.Utf8.encode("abd"))
-    |> Stdlib.Test.equal(
+      Utf8.encode("abd"))
+    |> Test.equal(
       Error(
         $"darklang-alpha-abc1234-linux-x64.gz doesn't match the checksum its release lists for it: it was damaged or changed on the way, {refused}"))
 
@@ -251,8 +244,8 @@ module Checksums =
     Cli.Installation.Download.matchesSums(
       abcSums,
       "darklang-alpha-abc1234-osx-arm64.gz",
-      Stdlib.Utf8.encode("abc"))
-    |> Stdlib.Test.equal(
+      Utf8.encode("abc"))
+    |> Test.equal(
       Error(
         $"The release's checksums file doesn't list darklang-alpha-abc1234-osx-arm64.gz, {refused}"))
 
@@ -260,44 +253,43 @@ module Checksums =
 // Why a release lookup failed, as `update` and `install` say it.
 module ReleaseErrors =
   test notFoundIsItsOwnError =
-    Stdlib.Test.all(
+    Test.all(
       [ GitHub.Releases.statusError("v0.0.1", 404)
-        |> Stdlib.Test.equal(GitHub.ReleaseError.ReleaseNotFound("v0.0.1"))
+        |> Test.equal(GitHub.ReleaseError.ReleaseNotFound("v0.0.1"))
 
         GitHub.Releases.statusError("v0.0.1", 500)
-        |> Stdlib.Test.equal(GitHub.ReleaseError.BadStatus(500))
+        |> Test.equal(GitHub.ReleaseError.BadStatus(500))
 
         GitHub.Releases.statusError("v0.0.1", 403)
-        |> Stdlib.Test.equal(GitHub.ReleaseError.BadStatus(403)) ])
+        |> Test.equal(GitHub.ReleaseError.BadStatus(403)) ])
 
 
   test messages =
-    Stdlib.Test.all(
+    Test.all(
       [ GitHub.releaseErrorMessage(
-          GitHub.ReleaseError.RequestFailed(
-            Stdlib.HttpClient.RequestError.Timeout))
-        |> Stdlib.Test.equal("Couldn't reach the GitHub API: Timeout")
+          GitHub.ReleaseError.RequestFailed(HttpClient.RequestError.Timeout))
+        |> Test.equal("Couldn't reach the GitHub API: Timeout")
 
         GitHub.releaseErrorMessage(GitHub.ReleaseError.BadStatus(500))
-        |> Stdlib.Test.equal("The GitHub API answered with status 500")
+        |> Test.equal("The GitHub API answered with status 500")
 
         GitHub.releaseErrorMessage(GitHub.ReleaseError.UnexpectedResponse)
-        |> Stdlib.Test.equal("Couldn't read the GitHub API's answer")
+        |> Test.equal("Couldn't read the GitHub API's answer")
 
         GitHub.releaseErrorMessage(GitHub.ReleaseError.NoReleases)
-        |> Stdlib.Test.equal("No releases found")
+        |> Test.equal("No releases found")
 
         GitHub.releaseErrorMessage(
           GitHub.ReleaseError.ReleaseNotFound("v0.0.1"))
-        |> Stdlib.Test.equal("No release is tagged v0.0.1")
+        |> Test.equal("No release is tagged v0.0.1")
 
         GitHub.releaseErrorMessage(GitHub.ReleaseError.UnsupportedHost)
-        |> Stdlib.Test.equal("No Darklang build for this OS and architecture")
+        |> Test.equal("No Darklang build for this OS and architecture")
 
         GitHub.releaseErrorMessage(
           GitHub.ReleaseError.NoAssetForPlatform("linux-x64"))
-        |> Stdlib.Test.equal("No asset named `-linux-x64.gz` in this release")
+        |> Test.equal("No asset named `-linux-x64.gz` in this release")
 
         GitHub.releaseErrorMessage(GitHub.ReleaseError.NoChecksums("v0.0.1"))
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           "Release v0.0.1 has no checksums file, so its download can't be checked") ])

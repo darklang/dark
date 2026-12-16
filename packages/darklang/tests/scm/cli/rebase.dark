@@ -86,16 +86,16 @@ test rebaseMovesOntoTheParentsCommitsNotItsDraft =
 let rebaseOnlyRepoints(
   dark: Cli.Tests.Instance.T,
   repointed: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   let (code, _, said) = exec(dark, [ "rebase" ])
   if code != 0 then
-    Stdlib.Test.fail($"`dark rebase` exited {Stdlib.display(code)}: {said}")
-  else if Stdlib.Bool.not(Stdlib.String.contains(said, repointed)) then
-    Stdlib.Test.fail($"the rebase should say '{repointed}'. It said: {said}")
-  else if Stdlib.String.contains(said, "you also touched") then
-    Stdlib.Test.fail($"a repoint is not a divergence. The rebase said: {said}")
+    Test.fail($"`dark rebase` exited {display(code)}: {said}")
+  else if Bool.not(String.contains(said, repointed)) then
+    Test.fail($"the rebase should say '{repointed}'. It said: {said}")
+  else if String.contains(said, "you also touched") then
+    Test.fail($"a repoint is not a divergence. The rebase said: {said}")
   else
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
 
 
 test rebaseRepointsTheBranchsCallersOfANameMainChanged =
@@ -325,11 +325,10 @@ test rebaseKeepsTheBranchsEditOverMainsFollowedCopy =
 // is recorded and not left in the draft.
 test rebaseLeavesNoUnnamedLoserInTheDraft = scenario(fun dark ->
   let path = Cli.Tests.Instance.home(dark) + "/m.dark"
-  let write(source: String): Stdlib.Test.Result =
-    match Stdlib.Cli.File.writeAtomic(path, source) with
-    | Ok(_) -> Stdlib.Test.Result.Pass
-    | Error(e) ->
-      Stdlib.Test.fail($"could not write {path}: {Stdlib.display(e)}")
+  let write(source: String): Test.Result =
+    match Cli.File.writeAtomic(path, source) with
+    | Ok(_) -> Test.Result.Pass
+    | Error(e) -> Test.fail($"could not write {path}: {display(e)}")
 
   [ write(
       "type P = { amt: Int64 }\nlet mk(x: Int64): P = P { amt = x }\nlet pay(x: Int64): Int64 = mk(x).amt")

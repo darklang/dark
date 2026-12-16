@@ -35,39 +35,34 @@ let stdlibTrait(name: String): LanguageTools.ProgramTypes.ItemLocation =
 
 // An operator trait's method is its operator; a call trait's is the fn beside the trait.
 test callsAreWrittenAsPeopleWriteThem =
-  Stdlib.Test.all(
-    [ calls("Modulo") |> Stdlib.Test.equal([ "a % b" ])
-
-      calls("Negate") |> Stdlib.Test.equal([ "-a" ])
-
-      calls("Compare")
-      |> Stdlib.Test.equal([ "a < b", "a <= b", "a > b", "a >= b" ])
-
-      calls("Display") |> Stdlib.Test.equal([ "Stdlib.display(v)" ])
-
-      calls("Zero") |> Stdlib.Test.equal([ "Stdlib.Zero.zero<Int64>()" ]) ])
+  Test.all(
+    [ calls("Modulo") |> Test.equal([ "a % b" ])
+      calls("Negate") |> Test.equal([ "-a" ])
+      calls("Compare") |> Test.equal([ "a < b", "a <= b", "a > b", "a >= b" ])
+      calls("Display") |> Test.equal([ "Stdlib.display(v)" ])
+      calls("Zero") |> Test.equal([ "Stdlib.Zero.zero<Int64>()" ]) ])
 
 
 // Only the standard library's traits have operators: a trait of your own named `add` is a call.
 test operatorsOnlyForStdlibTraits =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Packages.Impls.operatorSyntax(stdlibTrait("Add"), "add")
-      |> Stdlib.Test.equal(Some("a + b"))
+      |> Test.equal(Some("a + b"))
 
       Cli.Packages.Impls.operatorSyntax(
         LanguageTools.ProgramTypes.ItemLocation
           { owner = "Acme", modules = [], name = "Add" },
         "add")
-      |> Stdlib.Test.equal(None)
+      |> Test.equal(None)
 
       Cli.Packages.Impls.operatorSyntax(stdlibTrait("Display"), "toString")
-      |> Stdlib.Test.equal(None) ])
+      |> Test.equal(None) ])
 
 
 // The section lines: the call, padded, then the trait.
 test implLinesNameTheTrait =
   Cli.Packages.Signatures.implLines(
     ctx(),
-    Stdlib.List.concat(int64ImplItems("Display"), int64ImplItems("Modulo")))
-  |> Stdlib.Test.equal(
+    List.concat(int64ImplItems("Display"), int64ImplItems("Modulo")))
+  |> Test.equal(
     [ "Stdlib.display(v)  (Display)", "a % b              (Modulo)" ])

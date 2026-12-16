@@ -4,110 +4,106 @@ module Darklang.Cli.Tests.TestSelection
 
 let everyPath(): List<String> =
   Cli.Packages.Test.liveTests(SCM.Branch.mainBranchId, [], "")
-  |> Stdlib.List.map(Cli.Packages.Test.groupedPath)
+  |> List.map(Cli.Packages.Test.groupedPath)
 
 
 let selectedPaths(filters: List<String>): List<String> =
   Cli.Packages.Test.selectedTests(SCM.Branch.mainBranchId, filters)
-  |> Stdlib.List.map(Cli.Packages.Test.groupedPath)
+  |> List.map(Cli.Packages.Test.groupedPath)
 
 
 let segments(path: String): List<String> =
-  Stdlib.String.split(path, ".")
+  String.split(path, ".")
 
 
 test runSelectsWhatFilteringEveryTestWould =
   let all = everyPath()
   let expected = fun filters ->
     all
-    |> Stdlib.List.filter(fun path ->
-      Stdlib.List.isEmpty(filters)
-      || Stdlib.List.any(filters, fun f -> Cli.Packages.Test.selects(f, path)))
-    |> Stdlib.List.sort
+    |> List.filter(fun path ->
+      List.isEmpty(filters)
+      || List.any(filters, fun f -> Cli.Packages.Test.selects(f, path)))
+    |> List.sort
 
-  Stdlib.Test.all(
+  Test.all(
     [ selectedPaths([ "Darklang.Stdlib.Bool" ])
-      |> Stdlib.List.isEmpty
-      |> Stdlib.Test.equal(false)
+      |> List.isEmpty
+      |> Test.equal(false)
 
       [ "Darklang.Stdlib.Bool" ]
       |> selectedPaths
-      |> Stdlib.Test.equal(expected([ "Darklang.Stdlib.Bool" ]))
+      |> Test.equal(expected([ "Darklang.Stdlib.Bool" ]))
 
       [ "Stdlib.Bool" ]
       |> selectedPaths
-      |> Stdlib.Test.equal(expected([ "Stdlib.Bool" ]))
+      |> Test.equal(expected([ "Stdlib.Bool" ]))
 
       [ "Float64.Tests" ]
       |> selectedPaths
-      |> Stdlib.Test.equal(expected([ "Float64.Tests" ]))
+      |> Test.equal(expected([ "Float64.Tests" ]))
 
       [ "WbTests.R" ]
       |> selectedPaths
-      |> Stdlib.Test.equal(expected([ "WbTests.R" ]))
+      |> Test.equal(expected([ "WbTests.R" ]))
 
       [ "Darklang.Stdlib.Bool", "Stdlib.Float64" ]
       |> selectedPaths
-      |> Stdlib.Test.equal(
-        expected([ "Darklang.Stdlib.Bool", "Stdlib.Float64" ]))
+      |> Test.equal(expected([ "Darklang.Stdlib.Bool", "Stdlib.Float64" ]))
 
       [ "Stdlib.Bool", "Bool" ]
       |> selectedPaths
-      |> Stdlib.Test.equal(expected([ "Stdlib.Bool", "Bool" ]))
+      |> Test.equal(expected([ "Stdlib.Bool", "Bool" ]))
 
       // A filter can name a group, which the search does not know.
       [ "Duration.Tests.errors" ]
       |> selectedPaths
-      |> Stdlib.Test.equal(expected([ "Duration.Tests.errors" ]))
+      |> Test.equal(expected([ "Duration.Tests.errors" ]))
 
       [ "Duration.Tests › units" ]
       |> selectedPaths
-      |> Stdlib.Test.equal(expected([ "Duration.Tests.units" ]))
+      |> Test.equal(expected([ "Duration.Tests.units" ]))
 
       [ "Duration.Tests.errors" ]
       |> selectedPaths
-      |> Stdlib.List.length
-      |> Stdlib.Test.equal(3)
+      |> List.length
+      |> Test.equal(3)
 
       []
       |> selectedPaths
-      |> Stdlib.Test.equal(expected([])) ])
+      |> Test.equal(expected([])) ])
 
 
 test countFindsWhatFilteringEveryTestWould =
-  let all = everyPath() |> Stdlib.List.map(segments)
+  let all = everyPath() |> List.map(segments)
   let under = fun prefix ->
-    Cli.Packages.Test.testsUnder(SCM.Branch.mainBranchId, prefix)
-    |> Stdlib.List.sort
+    Cli.Packages.Test.testsUnder(SCM.Branch.mainBranchId, prefix) |> List.sort
 
   let expected = fun prefix ->
     all
-    |> Stdlib.List.filter(fun path ->
-      Stdlib.List.take(path, Stdlib.List.length(prefix)) == prefix)
-    |> Stdlib.List.sort
+    |> List.filter(fun path -> List.take(path, List.length(prefix)) == prefix)
+    |> List.sort
 
   let oneTest =
     selectedPaths([ "Darklang.Stdlib.Bool" ])
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(segments)
-    |> Stdlib.Option.withDefault([])
+    |> List.head
+    |> Option.map(segments)
+    |> Option.withDefault([])
 
-  Stdlib.Test.all(
+  Test.all(
     [ under([ "Darklang", "Stdlib" ])
-      |> Stdlib.Test.equal(expected([ "Darklang", "Stdlib" ]))
+      |> Test.equal(expected([ "Darklang", "Stdlib" ]))
 
-      under([ "Darklang" ]) |> Stdlib.Test.equal(expected([ "Darklang" ]))
+      under([ "Darklang" ]) |> Test.equal(expected([ "Darklang" ]))
 
-      under(oneTest) |> Stdlib.Test.equal(expected(oneTest))
+      under(oneTest) |> Test.equal(expected(oneTest))
 
       under(oneTest)
-      |> Stdlib.List.length
-      |> Stdlib.Test.equal(1)
+      |> List.length
+      |> Test.equal(1)
 
-      under([ "Stdlib", "Bool" ])
-      |> Stdlib.Test.equal(expected([ "Stdlib", "Bool" ]))
+      under([ "Stdlib", "Bool" ]) |> Test.equal(expected([ "Stdlib", "Bool" ]))
 
-      under([]) |> Stdlib.Test.equal(expected([])) ])
+      under([]) |> Test.equal(expected([])) ])
 
 
 test tableRowsShowAsAGroup =
@@ -118,30 +114,27 @@ test tableRowsShowAsAGroup =
         (
           "(6, 4)",
           Cli.Packages.Test.Outcome.Failed([ "expected 4, got 3" ])) ]))
-  |> Stdlib.List.map(fun((name, _)) -> name)
-  |> Stdlib.Test.equal(
-    [ "Demo.Tests.halves › (4, 2)", "Demo.Tests.halves › (6, 4)" ])
+  |> List.map(fun((name, _)) -> name)
+  |> Test.equal([ "Demo.Tests.halves › (4, 2)", "Demo.Tests.halves › (6, 4)" ])
 
 
 test aFilterWithArgumentsPicksOneRow =
   let path = "Darklang.Demo.Tests.lengths"
   let picks = fun filter ->
     [ path + " › (\"a\", 1)", path + " › (\"b\", 2)" ]
-    |> Stdlib.List.filter(fun name ->
+    |> List.filter(fun name ->
       Cli.Packages.Test.rowSelected([ filter ], path, name))
 
-  Stdlib.Test.all(
+  Test.all(
     [ picks("Demo.Tests.lengths")
-      |> Stdlib.List.length
-      |> Stdlib.Test.equal(2)
+      |> List.length
+      |> Test.equal(2)
 
-      picks("lengths › (\"b\", 2)")
-      |> Stdlib.Test.equal([ path + " › (\"b\", 2)" ])
+      picks("lengths › (\"b\", 2)") |> Test.equal([ path + " › (\"b\", 2)" ])
 
-      picks("lengths(\"b\", 2)")
-      |> Stdlib.Test.equal([ path + " › (\"b\", 2)" ])
+      picks("lengths(\"b\", 2)") |> Test.equal([ path + " › (\"b\", 2)" ])
 
-      picks("lengths › (\"c\", 3)") |> Stdlib.Test.equal([])
+      picks("lengths › (\"c\", 3)") |> Test.equal([])
 
       Cli.Packages.Test.selects("Tests.lengths(\"a.b\", 1)", path)
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])

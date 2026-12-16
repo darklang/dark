@@ -38,7 +38,7 @@ let emptyStateHint(): String =
 
 /// Print the empty-result explanation, dimmed.
 let printEmptyStateHint(): Unit =
-  Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText(emptyStateHint()))
+  printErrorLine(Cli.UI.Colors.dimText(emptyStateHint()))
 
 
 /// Print, after a FILTERED search came back empty, the one thing that would explain it
@@ -74,11 +74,11 @@ val defaultViewOptions =
 /// English ordinal suffix for a non-negative integer. "1st", "2nd",
 /// "3rd", "4th"… honoring the 11/12/13 exception (always "th").
 let ordinalSuffix(n: Int64): String =
-  let mod100 = Stdlib.Int64.checkedMod(n, 100) |> Stdlib.Result.withDefault(0)
+  let mod100 = Int64.checkedMod(n, 100) |> Result.withDefault(0)
   if mod100 >= 11 && mod100 <= 13 then
     "th"
   else
-    match Stdlib.Int64.checkedMod(n, 10) |> Stdlib.Result.withDefault(0) with
+    match Int64.checkedMod(n, 10) |> Result.withDefault(0) with
     | 1 -> "st"
     | 2 -> "nd"
     | 3 -> "rd"
@@ -91,7 +91,7 @@ let ordinalSuffix(n: Int64): String =
 /// not "Invalid limit", since the user clearly didn't intend to
 /// type a number there.
 let parsePositionalErr(input: String, label: String): String =
-  if Stdlib.String.startsWith(input, "-") then
+  if String.startsWith(input, "-") then
     $"unknown flag: {input}"
   else
     $"Invalid {label}: {input}"
@@ -106,12 +106,12 @@ let parsePositionalErr(input: String, label: String): String =
 /// misplaced-flag typos that would otherwise yield the misleading
 /// "Trace not found: --fake-arg".
 let resolveTraceID(input: String): Option<String> =
-  if Stdlib.String.startsWith(input, "-") then
+  if String.startsWith(input, "-") then
     printError($"unknown flag: {input}")
     None
   else
     // Trim accidental whitespace from copy-paste; never part of a UUID.
-    let trimmed = Stdlib.String.trim(input)
+    let trimmed = String.trim(input)
     if trimmed == "" then
       printError("that is an empty id; `dark traces` lists the traces and their ids")
       None
@@ -136,14 +136,14 @@ let parseViewOptions(opts: ViewOptions, args: List<String>): Result<ViewOptions,
       "--no-builtins and --no-stdlib are gone: every logged call is an impure builtin, so "
       + "hiding them hides the log. `--filter` and `--exclude` narrow it by name")
   | ["--filter", pattern, ...rest] ->
-    if Stdlib.String.startsWith(pattern, "-") then
+    if String.startsWith(pattern, "-") then
       Error($"unknown flag: {pattern}")
     else if pattern == "" then
       Error("--filter takes part of a call's name")
     else
       parseViewOptions({ opts with filter = Some(pattern) }, rest)
   | ["--exclude", pattern, ...rest] ->
-    if Stdlib.String.startsWith(pattern, "-") then
+    if String.startsWith(pattern, "-") then
       Error($"unknown flag: {pattern}")
     else if pattern == "" then
       Error("--exclude takes part of a call's name")
@@ -154,7 +154,7 @@ let parseViewOptions(opts: ViewOptions, args: List<String>): Result<ViewOptions,
     // Bare `--slow` defaults to 10ms. For a custom threshold, use --slow-ms.
     parseViewOptions({ opts with slowThresholdMs = Some(10) }, rest)
   | ["--slow-ms", numStr, ...rest] ->
-    match Stdlib.Int64.parse(numStr) with
+    match Int64.parse(numStr) with
     | Ok(n) ->
       if n < 0 then
         Error($"--slow-ms is a number of milliseconds, so it cannot be negative (got {numStr})")
@@ -183,7 +183,7 @@ let confirmDestructive(confirm: Confirm, action: String): Bool =
 /// What a no from <fn confirmDestructive> says, and the exit it hands back. With nobody there to
 /// answer, "Cancelled." alone reads as if someone said no; it names the flag that gets past it.
 let cancelled(state: AppState): AppState =
-  if Stdlib.Cli.UI.Prompt.canAsk() then
+  if Cli.UI.Prompt.canAsk() then
     Stderr.line("Cancelled.")
   else
     Stderr.line(Prompt.refuseWithoutTerminal("Delete", state.commandLine))
@@ -200,13 +200,12 @@ let cancelled(state: AppState): AppState =
 ///
 /// A function name has dots. A trace id is hex and hyphens and nothing else.
 let looksLikeATraceId(arg: String): Bool =
-  if Stdlib.String.contains(arg, ".") then
+  if String.contains(arg, ".") then
     false
   else
     let hex = "0123456789abcdefABCDEF-"
-    Stdlib.String.length(arg) >= 4
-    && (Stdlib.String.toList(arg)
-        |> Stdlib.List.all(fun c -> Stdlib.String.contains(hex, Stdlib.String.fromChar(c))))
+    String.length(arg) >= 4
+    && (String.toList(arg) |> List.all(fun c -> String.contains(hex, String.fromChar(c))))
 
 
 /// `traces show <fn> [run]`: the code with a run's values beside it, as a page or as JSON. One
@@ -257,23 +256,20 @@ let rootFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
   match trace.entryHash with
   | Some(hash) ->
     named
-    |> Stdlib.List.findFirst(fun fn ->
+    |> List.findFirst(fun fn ->
       match LanguageTools.ProgramTypes.ItemLocation.parse(fn)
-            |> Stdlib.Option.andThen(fun l ->
-              LanguageTools.PackageManager.Function.find(branchId, l)) with
+            |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l)) with
       | Some(h) -> LanguageTools.ProgramTypes.hashToString(h) == hash
       | None -> false)
-  | None ->
-    named
-    |> Stdlib.List.findFirst(fun fn -> Stdlib.String.contains(Tracing.Format.inputText(trace), fn))
+  | None -> named |> List.findFirst(fun fn -> String.contains(Tracing.Format.inputText(trace), fn))
 
 
 /// What a recorded `eval` or `run` at a terminal prints once it has gone a second without
 /// finishing: how to follow it. A quick run prints nothing; a pipe or a script gets the id from
 /// a failure, or from `traces list`.
 let slowNotice(traceId: Uuid): Option<String> =
-  if Tracing.Store.enabled() && Stdlib.Cli.Sys.isTerminal(2) then
-    let short = Text.shortIdText(Stdlib.display(traceId))
+  if Tracing.Store.enabled() && Cli.Sys.isTerminal(2) then
+    let short = Text.shortIdText(display(traceId))
     Some(Message.hint($"taking more than 1s; follow with: dark traces follow {short}"))
   else
     None
@@ -283,16 +279,16 @@ let slowNotice(traceId: Uuid): Option<String> =
 /// off there is no trace, so it says how to get one, at most once a day: <param rerun> again
 /// with `--trace`, or every run.
 let printFailedTrace(traceId: Uuid, rerun: Option<String>): Unit =
-  let id = Stdlib.display(traceId)
+  let id = display(traceId)
   match Tracing.Store.get(id) with
   | None ->
-    let today = Stdlib.DateTime.toStringISO8601BasicDate(Stdlib.DateTime.now())
+    let today = DateTime.toStringISO8601BasicDate(DateTime.now())
     if
-      Stdlib.Bool.not(Tracing.Store.enabled())
+      Bool.not(Tracing.Store.enabled())
       && LanguageTools.LocalStore.configGet("trace.offHintShown") != Some(today)
     then
       let _ = LanguageTools.LocalStore.configSet("trace.offHintShown", today)
-      let command = Stdlib.Option.withDefault(rerun, "<command>")
+      let command = Option.withDefault(rerun, "<command>")
       printHint($"rerun with a trace: dark --trace {command}")
       printHint("or record every run: dark traces record on")
   | Some(_) -> printHint($"dark traces show {Text.shortIdText(id)}")
@@ -301,16 +297,15 @@ let printFailedTrace(traceId: Uuid, rerun: Option<String>): Unit =
 /// <param args> as a shell would need them typed: a word with nothing special in it as it is.
 let shellWords(args: List<String>): String =
   args
-  |> Stdlib.List.map(fun a ->
+  |> List.map(fun a ->
     let plain =
       a != ""
-      && (Stdlib.String.toList(a)
-          |> Stdlib.List.all(fun c ->
-            Stdlib.Char.isAlphanumeric(c)
-            || Stdlib.String.contains("._/:=@,+-", Stdlib.String.fromChar(c))))
+      && (String.toList(a)
+          |> List.all(fun c ->
+            Char.isAlphanumeric(c) || String.contains("._/:=@,+-", String.fromChar(c))))
 
-    if plain then a else Stdlib.Cli.Process.shellQuote(a))
-  |> Stdlib.String.join(" ")
+    if plain then a else Cli.Process.shellQuote(a))
+  |> String.join(" ")
 
 
 /// The package fns from <param frame> up to the entry, outermost first, with their frames.
@@ -326,17 +321,17 @@ let callersOf(
       | Some(name) ->
         // as a failed run names it: `Stdlib.Int64.Divide.divide`
         let shown =
-          if Stdlib.String.startsWith(name, "Darklang.Stdlib.") then
-            Stdlib.String.dropFirst(name, 9)
+          if String.startsWith(name, "Darklang.Stdlib.") then
+            String.dropFirst(name, 9)
           else
             name
 
-        Stdlib.List.prepend(acc, (shown, frame))
+        List.prepend(acc, (shown, frame))
       | None -> acc
     else
       acc
 
-  match Stdlib.Dict.get(byId, frame.parent) with
+  match Dict.get(byId, frame.parent) with
   | Some(parent) -> callersOf(byId, nameOf, parent, acc)
   | None -> acc
 
@@ -346,16 +341,16 @@ let pathCall(branchId: Uuid, name: String, frame: Tracing.Store.ViewFrame): Stri
   let names =
     match LanguageTools.PackageManager.Function.get(
             LanguageTools.ProgramTypes.Hash.Hash(frame.callee)) with
-    | Some(fn) -> fn.parameters |> Stdlib.List.map(fun p -> p.name)
+    | Some(fn) -> fn.parameters |> List.map(fun p -> p.name)
     | None -> []
 
-  match Stdlib.List.zip(names, frame.args) with
+  match List.zip(names, frame.args) with
   | Ok(pairs) when pairs != [] ->
     let args =
       pairs
-      |> Stdlib.List.map(fun((n, dv)) ->
+      |> List.map(fun((n, dv)) ->
         $"{n} = {PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 40, dv)}")
-      |> Stdlib.String.join(", ")
+      |> String.join(", ")
 
     $"{name}({args})"
   | _ -> name
@@ -371,29 +366,29 @@ let failingPath(state: AppState, trace: Tracing.Trace): List<(String * Tracing.S
   let names = Tracing.Store.fnsWithHashes(trace.id)
   let nameOf(hash: String): Option<String> =
     names
-    |> Stdlib.List.findFirst(fun((_, h)) -> h == hash)
-    |> Stdlib.Option.map(fun((n, _)) -> n)
+    |> List.findFirst(fun((_, h)) -> h == hash)
+    |> Option.map(fun((n, _)) -> n)
 
   let answered(frame: Tracing.Store.ViewFrame): Bool =
     match LanguageTools.PackageManager.Function.get(
             LanguageTools.ProgramTypes.Hash.Hash(frame.callee)) with
     | Some(fn) ->
       // the replay keys values by the id as text, as the page does
-      let bodyId = Stdlib.display(LanguageTools.ProgramTypes.Expr.toID(fn.body))
-      Stdlib.List.any(frameValues, fun((f, e, _)) -> f == frame.id && Stdlib.display(e) == bodyId)
+      let bodyId = display(LanguageTools.ProgramTypes.Expr.toID(fn.body))
+      List.any(frameValues, fun((f, e, _)) -> f == frame.id && display(e) == bodyId)
     | None -> false
 
   let byId =
     frames
-    |> Stdlib.List.map(fun f -> (f.id, f))
-    |> Stdlib.Dict.fromEntries
+    |> List.map(fun f -> (f.id, f))
+    |> Dict.fromEntries
 
   frames
-  |> Stdlib.List.filter(fun f -> f.kind == "function" && Stdlib.Bool.not(answered(f)))
-  |> Stdlib.List.sortBy(fun f -> 0 - f.ord)
-  |> Stdlib.List.head
-  |> Stdlib.Option.map(fun f -> callersOf(byId, nameOf, f, []))
-  |> Stdlib.Option.withDefault([])
+  |> List.filter(fun f -> f.kind == "function" && Bool.not(answered(f)))
+  |> List.sortBy(fun f -> 0 - f.ord)
+  |> List.head
+  |> Option.map(fun f -> callersOf(byId, nameOf, f, []))
+  |> Option.withDefault([])
 
 
 /// `traces show <trace>`: the same question from the other end.
@@ -446,29 +441,28 @@ let showFromTrace(
     match root, failedTrace with
     // A run that failed below its entry: the path down to where it stopped, then the last two
     // pages of it, the caller and the fn that failed, rather than the entry it went through.
-    | Some(fn), Some(trace) when iteration == None && Stdlib.Bool.not(wantsJson) ->
+    | Some(fn), Some(trace) when iteration == None && Bool.not(wantsJson) ->
       let path = failingPath(state, trace)
       // the pages are of your own code: a Stdlib fn on the path is named, not shown
       let own =
         path
-        |> Stdlib.List.map(fun((name, _)) -> name)
-        |> Stdlib.List.filter(fun name ->
-          Stdlib.Bool.not(Stdlib.String.startsWith(name, "Stdlib.")))
-        |> Stdlib.List.reverse
+        |> List.map(fun((name, _)) -> name)
+        |> List.filter(fun name -> Bool.not(String.startsWith(name, "Stdlib.")))
+        |> List.reverse
 
       match own with
       | [innermost, caller, ...] ->
         path
-        |> Stdlib.List.reverse
-        |> Stdlib.List.indexedMap(fun(i, pair) ->
+        |> List.reverse
+        |> List.indexedMap(fun(i, pair) ->
           let (name, frame) = pair
           let call = pathCall(state.currentBranchId, name, frame)
           if i == 0 then $"failed in {call}" else $"  called from {call}")
-        |> Stdlib.List.iter(fun line -> Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText(line)))
+        |> List.iter(fun line -> printLine(Cli.UI.Colors.dimText(line)))
 
-        Stdlib.printLine("")
+        printLine("")
         let state = show(state, caller)
-        Stdlib.printLine("")
+        printLine("")
         show(state, innermost)
       | _ -> show(state, fn)
     | Some(fn), _ -> show(state, fn)
@@ -479,19 +473,18 @@ let showFromTrace(
         printError(
           $"{Text.shortIdText(id)} went through no package function, so there is no code to show")
 
-        Stdlib.printErrorLine(
-          Stdlib.Cli.UI.Colors.dimText(
+        printErrorLine(
+          Cli.UI.Colors.dimText(
             $"  dark traces inspect {Text.shortIdText(id)}   what it was and what it did"))
 
         failed(state)
       | many ->
         // No code was shown, so this is a refusal, and it must stay off `--json`'s stdout.
-        Stdlib.printErrorLine(
-          $"{Text.shortIdText(id)} went through {Text.plural(Stdlib.List.length(many), "function")}:")
+        printErrorLine(
+          $"{Text.shortIdText(id)} went through {Text.plural(List.length(many), "function")}:")
 
-        Stdlib.List.iter(many, fun fn ->
-          Stdlib.printErrorLine(
-            Stdlib.Cli.UI.Colors.dimText($"  dark traces show {fn} {Text.shortIdText(id)}")))
+        List.iter(many, fun fn ->
+          printErrorLine(Cli.UI.Colors.dimText($"  dark traces show {fn} {Text.shortIdText(id)}")))
 
         failed(state)
 
@@ -504,37 +497,34 @@ let execute(state: AppState, args: List<String>): AppState =
   // Hoist boolean flags out to single bools so each subcommand's arms
   // don't have to enumerate their position. `--yes`/`-y` for destructive
   // confirmations; `--json` for output format; `--log` is find-only.
-  let confirm =
-    Confirm.assumeIf(Stdlib.List.contains(args, "--yes") || Stdlib.List.contains(args, "-y"))
-
-  let wantsJson = Stdlib.List.contains(args, "--json")
+  let confirm = Confirm.assumeIf(List.contains(args, "--yes") || List.contains(args, "-y"))
+  let wantsJson = List.contains(args, "--json")
   // `--full` lifts the per-value cap for `--json`. Refused by name without `--json`, because the
   // page caps a value at sixty characters to fit a line of code, which is a layout limit and not
   // one `--full` should quietly fight.
-  let wantsFull = Stdlib.List.contains(args, "--full")
-  let wantsFindInspect = Stdlib.List.contains(args, "--inspect")
+  let wantsFull = List.contains(args, "--full")
+  let wantsFindInspect = List.contains(args, "--inspect")
   // `--iteration map:2` picks which iteration of a loop the page shows, for `show`. Taken out
   // of `args` here with its value, the same way the boolean flags are, so the positional
   // patterns below do not have to know it can appear.
   let iteration =
     args
-    |> Stdlib.List.findFirstIndex(fun a -> a == "--iteration")
-    |> Stdlib.Option.andThen(fun i -> Stdlib.List.getAt(args, i + 1))
+    |> List.findFirstIndex(fun a -> a == "--iteration")
+    |> Option.andThen(fun i -> List.getAt(args, i + 1))
 
   let args =
     args
-    |> Stdlib.List.filter(fun a ->
+    |> List.filter(fun a ->
       a != "--yes" && a != "-y" && a != "--json" && a != "--inspect" && a != "--full")
 
   // `--full` without `--json` is refused rather than ignored. The page caps a value at sixty
   // characters so it fits beside the code, which is a layout limit; lifting it there would wrap
   // the page rather than show more. Silently accepting a flag that does nothing is the thing
   // this branch has spent its time removing.
-  if wantsFull && Stdlib.Bool.not(wantsJson) then
+  if wantsFull && Bool.not(wantsJson) then
     printError("`--full` is a `--json` flag: the page fits a value to one line of code")
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.dimText(
-        "  dark traces show <fn> --json --full   the whole of every value"))
+    printErrorLine(
+      Cli.UI.Colors.dimText("  dark traces show <fn> --json --full   the whole of every value"))
 
     failed(state)
   else
@@ -542,11 +532,11 @@ let execute(state: AppState, args: List<String>): AppState =
     // positional patterns below read it as a trace id, so `traces show <fn> --iteration` answered
     // "no trace whose id starts with --iteration", which sends someone who mistyped a flag off
     // looking for a trace.
-    let iterationMissingValue = Stdlib.List.contains(args, "--iteration") && iteration == None
+    let iterationMissingValue = List.contains(args, "--iteration") && iteration == None
     let args =
       match iteration with
       | None -> args
-      | Some(v) -> args |> Stdlib.List.filter(fun a -> a != "--iteration" && a != v)
+      | Some(v) -> args |> List.filter(fun a -> a != "--iteration" && a != v)
 
     // `--view`, then `--show`, both of which opened the newest matching run. That is `log` now,
     // and so is the flag. Refused by name rather than as an unknown flag, so a script still
@@ -555,9 +545,9 @@ let execute(state: AppState, args: List<String>): AppState =
       refuse(state, "--iteration needs a loop and a number, like `--iteration map:2`")
     // Refused by name rather than left to the positional patterns below, which would read it as
     // a trace id and answer something unrelated.
-    else if Stdlib.List.contains(args, "--pass") then
+    else if List.contains(args, "--pass") then
       refuse(state, "`--pass` is now `--iteration`: one run of a loop is an iteration")
-    else if Stdlib.List.contains(args, "--view") || Stdlib.List.contains(args, "--show") then
+    else if List.contains(args, "--view") || List.contains(args, "--show") then
       refuse(state, "`traces find --inspect` opens the newest matching run")
     else
       match args with
@@ -574,26 +564,26 @@ let execute(state: AppState, args: List<String>): AppState =
           "`--route` needs a substring.",
           "Usage: traces list --route <substring> [limit] [--json]")
       | ["list", limitStr] ->
-        match Stdlib.Int64.parse(limitStr) with
+        match Int64.parse(limitStr) with
         | Ok(limit) -> executeList(state, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
       | ["list", "--fn", fnName] -> executeListByFn(state, fnName, 20)
       | ["list", "--fn", fnName, limitStr] ->
-        match Stdlib.Int64.parse(limitStr) with
+        match Int64.parse(limitStr) with
         | Ok(limit) -> executeListByFn(state, fnName, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
       | ["list", "--route", route] -> executeListByRoute(state, route, 20)
       | ["list", "--route", route, limitStr] ->
-        match Stdlib.Int64.parse(limitStr) with
+        match Int64.parse(limitStr) with
         | Ok(limit) -> executeListByRoute(state, route, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
       | ["follow"] -> executeFollow(state, None, wantsJson)
-      | ["follow", prefix] when Stdlib.Bool.not(Stdlib.String.startsWith(prefix, "-")) ->
+      | ["follow", prefix] when Bool.not(String.startsWith(prefix, "-")) ->
         executeFollowTrace(state, prefix, wantsJson)
       | ["follow", "--route", route] -> executeFollow(state, Some(route), wantsJson)
       | ["stats"] -> if wantsJson then executeStatsJson(state, 100) else executeStats(state, 100)
       | ["stats", limitStr] ->
-        match Stdlib.Int64.parse(limitStr) with
+        match Int64.parse(limitStr) with
         | Ok(limit) ->
           if wantsJson then executeStatsJson(state, limit) else executeStats(state, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
@@ -606,12 +596,12 @@ let execute(state: AppState, args: List<String>): AppState =
           "`--route` needs a substring.",
           "Usage: traces tail [N] --route <substring>")
       | ["tail", nStr] ->
-        match Stdlib.Int64.parse(nStr) with
+        match Int64.parse(nStr) with
         | Ok(n) -> executeTail(state, None, n)
         | Error(_) -> refuse(state, parsePositionalErr(nStr, "trace number"))
       | ["tail", "--route", route] -> executeTail(state, Some(route), 1)
       | ["tail", "--route", route, nStr] | ["tail", nStr, "--route", route] ->
-        match Stdlib.Int64.parse(nStr) with
+        match Int64.parse(nStr) with
         | Ok(n) -> executeTail(state, Some(route), n)
         | Error(_) -> refuse(state, parsePositionalErr(nStr, "trace number"))
       | ["find", pattern] ->
@@ -620,21 +610,21 @@ let execute(state: AppState, args: List<String>): AppState =
         else
           executeFind(state, pattern, 20)
       | ["find", pattern, limitStr] ->
-        match Stdlib.Int64.parse(limitStr) with
+        match Int64.parse(limitStr) with
         | Ok(limit) -> executeFind(state, pattern, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
       // `--all` is not stripped from `args` the way the other flags are, because `delete --all`
       // needs it, so these arms name it rather than reading it out of the list.
       | ["fns"] | ["fns", "--all"] ->
-        let showAll = Stdlib.List.contains(args, "--all")
+        let showAll = List.contains(args, "--all")
         if wantsJson then
           executeFnCountsJson(state, 100, showAll)
         else
           executeFnCounts(state, 100, showAll)
       | ["fns", limitStr] | ["fns", limitStr, "--all"] ->
-        match Stdlib.Int64.parse(limitStr) with
+        match Int64.parse(limitStr) with
         | Ok(limit) ->
-          let showAll = Stdlib.List.contains(args, "--all")
+          let showAll = List.contains(args, "--all")
           if wantsJson then
             executeFnCountsJson(state, limit, showAll)
           else
@@ -646,7 +636,7 @@ let execute(state: AppState, args: List<String>): AppState =
         else
           executeHotspots(state, 100)
       | ["hotspots", limitStr] ->
-        match Stdlib.Int64.parse(limitStr) with
+        match Int64.parse(limitStr) with
         | Ok(limit) ->
           if wantsJson then
             executeHotspotsJson(state, limit)
@@ -654,18 +644,15 @@ let execute(state: AppState, args: List<String>): AppState =
             executeHotspots(state, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
       // `view` is `show` by another name, and people reach for both. An alias costs one arm.
-      | ["view", ...] -> execute(state, Stdlib.List.prepend(Stdlib.List.drop(rawArgs, 1), "show"))
+      | ["view", ...] -> execute(state, List.prepend(List.drop(rawArgs, 1), "show"))
       // An alias rather than a refusal: people reach for both words, and there is nothing to teach.
-      | ["details", ...] ->
-        execute(state, Stdlib.List.prepend(Stdlib.List.drop(rawArgs, 1), "inspect"))
+      | ["details", ...] -> execute(state, List.prepend(List.drop(rawArgs, 1), "inspect"))
       // Refused BY NAME rather than falling through to "unknown subcommand", because whoever types
       // it read it somewhere we wrote.
       | ["log", ...rest] ->
-        let tail = Stdlib.String.join(rest, " ")
-        printError(
-          "`traces log` is now `traces inspect`: what the trace was, and what it did")
-
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  dark traces inspect {tail}"))
+        let tail = String.join(rest, " ")
+        printError("`traces log` is now `traces inspect`: what the trace was, and what it did")
+        printErrorLine(Cli.UI.Colors.dimText($"  dark traces inspect {tail}"))
         failed(state)
       // Whether traces are recorded at all, and changing it. The setting lives in this instance's
       // store config, so it outlasts the command that set it; `dark config set trace.record on|off`
@@ -686,29 +673,28 @@ let execute(state: AppState, args: List<String>): AppState =
             | Some(false) -> jsonStr("off")
             | None -> "null"
 
-          let onText = Stdlib.display(on)
-          Stdlib.printLine($"{{{recordingKey}: {onText}, {storedKey}: {storedValue}}}")
+          let onText = display(on)
+          printLine($"{{{recordingKey}: {onText}, {storedKey}: {storedValue}}}")
         else
-          Stdlib.printLine($"recording: {text}")
+          printLine($"recording: {text}")
           // Where that answer came from, since three things can decide it and only one of them is
           // visible in the store.
           match stored with
           | Some(s) when s == on -> ()
           | Some(s) ->
-            Stdlib.printLine(
-              Stdlib.Cli.UI.Colors.dimText(
+            printLine(
+              Cli.UI.Colors.dimText(
                 "  for this command only; the stored setting is " + (if s then "on" else "off")))
           | None ->
-            Stdlib.printLine(
-              Stdlib.Cli.UI.Colors.dimText(
+            printLine(
+              Cli.UI.Colors.dimText(
                 "  nothing is stored for this instance, so this is the environment's default"))
 
-          Stdlib.printErrorLine(
-            Stdlib.Cli.UI.Colors.dimText(
-              "  dark traces record on | off   change it, for this instance"))
+          printErrorLine(
+            Cli.UI.Colors.dimText("  dark traces record on | off   change it, for this instance"))
 
-          Stdlib.printErrorLine(
-            Stdlib.Cli.UI.Colors.dimText(
+          printErrorLine(
+            Cli.UI.Colors.dimText(
               "  dark --trace <command>        record one command without changing the setting"))
 
         state
@@ -722,16 +708,16 @@ let execute(state: AppState, args: List<String>): AppState =
           if wasAlready then
             // Nothing moved. Saying what the setting now means, as though it had, is how
             // a command reads as if it did not take.
-            Stdlib.printLine($"recording: {value}, as it already was")
+            printLine($"recording: {value}, as it already was")
           else
-            Stdlib.printLine($"recording: {value}")
+            printLine($"recording: {value}")
             if on then
-              Stdlib.printErrorLine(
-                Stdlib.Cli.UI.Colors.dimText(
+              printErrorLine(
+                Cli.UI.Colors.dimText(
                   "  every trace from here is kept, this session included: `dark traces list`"))
             else
-              Stdlib.printErrorLine(
-                Stdlib.Cli.UI.Colors.dimText(
+              printErrorLine(
+                Cli.UI.Colors.dimText(
                   "  nothing from here on is kept, so `resume`, `fork` and `show` will have "
                   + "nothing to work with"))
 
@@ -751,12 +737,10 @@ let execute(state: AppState, args: List<String>): AppState =
       | ["fork", prefix] -> exitWith(state, TraceVerbs.fork(prefix, None))
       | ["fork", prefix, "--at", at] ->
         let ok =
-          match Stdlib.Int64.parse(at) with
+          match Int64.parse(at) with
           | Ok(n) -> TraceVerbs.fork(prefix, Some(n))
           | Error(_) ->
-            printError(
-              $"--at wants a step number, as `traces inspect` numbers its calls, not {at}")
-
+            printError($"--at wants a step number, as `traces inspect` numbers its calls, not {at}")
             false
 
         exitWith(state, ok)
@@ -770,10 +754,10 @@ let execute(state: AppState, args: List<String>): AppState =
         // name, is a typo, and refused the way `traces show` refuses it.
         if
           (LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
-           |> Stdlib.Option.andThen(fun l ->
+           |> Option.andThen(fun l ->
              LanguageTools.PackageManager.Function.find(state.currentBranchId, l))
-           |> Stdlib.Option.isNone)
-          && Stdlib.List.isEmpty(Tracing.Store.wentThrough(fnName, "", 1))
+           |> Option.isNone)
+          && List.isEmpty(Tracing.Store.wentThrough(fnName, "", 1))
         then
           refuse(state, $"no function named {fnName} on this branch")
         else if wantsJson then
@@ -810,17 +794,15 @@ let execute(state: AppState, args: List<String>): AppState =
         executeShow(state, fnName, Some(run), iteration, wantsJson, wantsFull)
       // Refused by name, like the others: `show` is the verb for the code with its values on it.
       | ["values", ...rest] ->
-        let tail = Stdlib.String.join(rest, " ")
-        printError(
-          "`traces values` is `traces show`: the code, with a trace's values beside it")
-
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  dark traces show {tail}"))
+        let tail = String.join(rest, " ")
+        printError("`traces values` is `traces show`: the code, with a trace's values beside it")
+        printErrorLine(Cli.UI.Colors.dimText($"  dark traces show {tail}"))
         failed(state)
       | ["calls"] | ["show"] ->
-        let verb = Stdlib.Option.withDefault(Stdlib.List.head(args), "")
+        let verb = Option.withDefault(List.head(args), "")
         refuse(state, $"traces {verb} needs a function name, like Darklang.Stdlib.List.map")
       | ["inspect"] | ["resume"] | ["fork"] | ["pin"] | ["unpin"] ->
-        let verb = Stdlib.Option.withDefault(Stdlib.List.head(args), "")
+        let verb = Option.withDefault(List.head(args), "")
         refuse(state, $"traces {verb} needs an id prefix -- `dark traces` lists them")
       | ["rerun", traceID] ->
         match resolveTraceID(traceID) with
@@ -838,12 +820,12 @@ let execute(state: AppState, args: List<String>): AppState =
         else
           cancelled(state)
       | ["delete", "--keep", nStr] ->
-        match Stdlib.Int64.parse(nStr) with
+        match Int64.parse(nStr) with
         | Ok(n) ->
           if
             confirmDestructive(
               confirm,
-              $"Keep the {Stdlib.display(n)} most-recent traces and drop the rest?")
+              $"Keep the {display(n)} most-recent traces and drop the rest?")
           then
             executePruneKeep(state, n)
           else
@@ -958,21 +940,21 @@ let execute(state: AppState, args: List<String>): AppState =
         // called now. Taking it out would send a script that still uses it to the generic help.
         let isKnownHead =
           match args with
-          | [head, ...] -> Stdlib.List.any(knownSubcommands, fun s -> s == head)
+          | [head, ...] -> List.any(knownSubcommands, fun s -> s == head)
           | [] -> true
 
-        if Stdlib.Bool.not(isKnownHead) then
+        if Bool.not(isKnownHead) then
           match args with
           | [head, ...] ->
             printError($"unknown subcommand: {head}")
-            Stdlib.printErrorLine("")
-            Stdlib.printErrorLine(help(state))
+            printErrorLine("")
+            printErrorLine(help(state))
             failed(state)
           | [] ->
-            Stdlib.printLine(help(state))
+            printLine(help(state))
             state
         else
-          Stdlib.printLine(help(state))
+          printLine(help(state))
           state
 
 
@@ -997,11 +979,11 @@ let executeList(state: AppState, limit: Int64): AppState =
 /// per trace, its whole id first, or JSON.
 let answerTraces(state: AppState, traces: List<TraceSummary>, pretty: Unit -> AppState): AppState =
   Output.answer(state, pretty, fun () ->
-    traces |> Stdlib.List.map(fun t -> TraceVerbs.traceJson(state.currentBranchId, t)))
+    traces |> List.map(fun t -> TraceVerbs.traceJson(state.currentBranchId, t)))
 
 
 let executeListByFn(state: AppState, typed: String, limit: Int64): AppState =
-  if Stdlib.String.trim(typed) == "" then
+  if String.trim(typed) == "" then
     refuse(state, "--fn takes a function name, or part of one")
   else if limit < 1 then
     refuse(state, limitTooSmall)
@@ -1018,17 +1000,17 @@ let executeListByFn(state: AppState, typed: String, limit: Int64): AppState =
       // with a flat no.
       match rows with
       | [] ->
-        Stdlib.printErrorLine($"no kept trace made an effectful call matching {fnName}")
+        printErrorLine($"no kept trace made an effectful call matching {fnName}")
         match Tracing.Store.wentThroughNamed(state.currentBranchId, fnName, 1) with
         | [] ->
           TraceVerbs.whyEmpty("run something that calls it")
-          |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText(line)))
+          |> List.iter(fun line -> printErrorLine(Cli.UI.Colors.dimText(line)))
         | _ ->
-          Stdlib.printErrorLine(
-            Stdlib.Cli.UI.Colors.dimText(
+          printErrorLine(
+            Cli.UI.Colors.dimText(
               "  traces DID go through it, and it made no impure calls of its own:"))
 
-          Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  dark traces calls {fnName}"))
+          printErrorLine(Cli.UI.Colors.dimText($"  dark traces calls {fnName}"))
 
         state
       | _ ->
@@ -1041,15 +1023,13 @@ let fnCountRows(all: List<(String * Int64)>, showAll: Bool): List<(String * Int6
   if showAll then
     all
   else
-    all
-    |> Stdlib.List.filter(fun row ->
-      Stdlib.Bool.not(Stdlib.String.startsWith(Stdlib.Tuple2.first(row), "Darklang.")))
+    all |> List.filter(fun row -> Bool.not(String.startsWith(Tuple2.first(row), "Darklang.")))
 
 
 /// A function the store no longer has is indexed under its HASH, because that is all the trace
 /// kept once the code went. A name has dots; a hash does not.
 let isGone(name: String): Bool =
-  Stdlib.Bool.not(Stdlib.String.contains(name, "."))
+  Bool.not(String.contains(name, "."))
 
 
 /// `traces fns [n] [--all]` -- which functions recent runs went through, most first.
@@ -1067,48 +1047,46 @@ let executeFnCounts(state: AppState, traceLimit: Int64, showAll: Bool): AppState
   else
     let all = Tracing.Store.fnCounts(traceLimit)
     let rows = fnCountRows(all, showAll)
-    let hidden = Stdlib.List.length(all) - Stdlib.List.length(rows)
+    let hidden = List.length(all) - List.length(rows)
     let display(name: String): String =
-      if isGone(name) then $"(gone) {Stdlib.String.first(name, 8)}" else name
+      if isGone(name) then $"(gone) {String.first(name, 8)}" else name
 
     match rows with
     | [] ->
-      if Stdlib.List.length(all) > 0 then
-        Stdlib.printErrorLine("every function recent runs went through is from the bundled library")
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText("  dark traces fns --all    show them"))
+      if List.length(all) > 0 then
+        printErrorLine("every function recent runs went through is from the bundled library")
+        printErrorLine(Cli.UI.Colors.dimText("  dark traces fns --all    show them"))
       else
-        Stdlib.printErrorLine("no runs have been kept yet")
+        printErrorLine("no runs have been kept yet")
         TraceVerbs.whyEmpty("run something")
-        |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText(line)))
+        |> List.iter(fun line -> printErrorLine(Cli.UI.Colors.dimText(line)))
 
       state
     | _ ->
       let width =
         rows
-        |> Stdlib.List.map(fun row -> Stdlib.String.length(display(Stdlib.Tuple2.first(row))))
-        |> Stdlib.List.fold(2, fun(acc, n) -> if n > acc then n else acc)
+        |> List.map(fun row -> String.length(display(Tuple2.first(row))))
+        |> List.fold(2, fun(acc, n) -> if n > acc then n else acc)
 
-      Stdlib.printLine(
-        $"functions the last {Stdlib.display(traceLimit)} runs went through, most first:")
-
-      Stdlib.printLine("")
+      printLine($"functions the last {Stdlib.display(traceLimit)} runs went through, most first:")
+      printLine("")
       rows
-      |> Stdlib.List.iter(fun row ->
+      |> List.iter(fun row ->
         let (name, runs) = row
-        let padded = Stdlib.Text.padEndToWidth(display(name), width)
+        let padded = Text.padEndToWidth(display(name), width)
         let n = Stdlib.display(runs)
         let word = if runs == 1 then "run" else "runs"
-        Stdlib.printLine($"  {padded}  {n} {word}"))
+        printLine($"  {padded}  {n} {word}"))
 
-      Stdlib.printErrorLine("")
+      printErrorLine("")
 
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText(
+      printErrorLine(
+        Cli.UI.Colors.dimText(
           "  dark traces show <fn>    the code, with the newest run's values beside it"))
 
       if hidden > 0 then
-        Stdlib.printErrorLine(
-          Stdlib.Cli.UI.Colors.dimText(
+        printErrorLine(
+          Cli.UI.Colors.dimText(
             $"  dark traces fns --all    with the {Stdlib.display(hidden)} from the bundled library"))
 
       state
@@ -1130,11 +1108,11 @@ let executeFnCountsJson(state: AppState, traceLimit: Int64, showAll: Bool): AppS
   else
     let rows =
       fnCountRows(Tracing.Store.fnCounts(traceLimit), showAll)
-      |> Stdlib.List.map(fun row ->
+      |> List.map(fun row ->
         let (name, runs) = row
         FnRunsJson { fn = name, runs = runs, gone = isGone(name) })
 
-    exitWith(state, printJson(Stdlib.Json.checkedSerialize<List<FnRunsJson>>(rows)))
+    exitWith(state, printJson(Json.checkedSerialize<List<FnRunsJson>>(rows)))
 
 
 /// `traces hotspots [limit]`: across the last <limit> traces (default 100), the time spent
@@ -1147,25 +1125,25 @@ let executeHotspots(state: AppState, traceLimit: Int64): AppState =
     let rows = Tracing.Store.hotspots(traceLimit)
     match rows with
     | [] ->
-      Stdlib.printErrorLine($"No fn-call data in the last {Stdlib.display(traceLimit)} traces.")
+      printErrorLine($"No fn-call data in the last {display(traceLimit)} traces.")
       state
     | _ ->
-      let fnCount = Stdlib.List.length(rows)
+      let fnCount = List.length(rows)
       let fnWord = if fnCount == 1 then "fn" else "fns"
-      Stdlib.printLine(
-        $"Hotspots (last {Stdlib.display(traceLimit)} traces, top {Stdlib.display(fnCount)} {fnWord} by total ms):")
+      printLine(
+        $"Hotspots (last {display(traceLimit)} traces, top {display(fnCount)} {fnWord} by total ms):")
 
-      Stdlib.printLine("")
+      printLine("")
 
-      Stdlib.printLine("   total ms    max ms  count  fn")
+      printLine("   total ms    max ms  count  fn")
 
-      Stdlib.printLine("  ---------  --------  -----  -------------------------")
-      Stdlib.List.iter(rows, fun row ->
+      printLine("  ---------  --------  -----  -------------------------")
+      List.iter(rows, fun row ->
         let (name, count, total, max) = row
         let totalStr = padNum(total, 9)
         let maxStr = padNum(max, 8)
         let countStr = padNum(count, 5)
-        Stdlib.printLine($"  {totalStr}  {maxStr}  {countStr}  {name}"))
+        printLine($"  {totalStr}  {maxStr}  {countStr}  {name}"))
 
       state
 
@@ -1195,15 +1173,15 @@ let jsonEscape(s: String): String =
 let printTotalsJson(key: String, rows: List<(String * Int64 * Int64 * Int64)>): Unit =
   let body =
     rows
-    |> Stdlib.List.map(fun row ->
+    |> List.map(fun row ->
       let (name, count, total, max) = row
       $"{{\"{key}\":\"{jsonEscape(name)}\""
-      + $",\"count\":{Stdlib.display(count)}"
-      + $",\"totalMs\":{Stdlib.display(total)}"
-      + $",\"maxMs\":{Stdlib.display(max)}}}")
-    |> Stdlib.String.join(",")
+      + $",\"count\":{display(count)}"
+      + $",\"totalMs\":{display(total)}"
+      + $",\"maxMs\":{display(max)}}}")
+    |> String.join(",")
 
-  Stdlib.printLine($"[{body}]")
+  printLine($"[{body}]")
 
 
 val findTakesPattern = "find takes something to look for: part of an id, or of what was run"
@@ -1251,7 +1229,7 @@ let executeFindInspect(state: AppState, pattern: String): AppState =
 let executeTail(state: AppState, routeFilter: Option<String>, n: Int64): AppState =
   let routeIsEmpty =
     match routeFilter with
-    | Some(r) -> Stdlib.String.trim(r) == ""
+    | Some(r) -> String.trim(r) == ""
     | None -> false
 
   if n < 1 then
@@ -1270,14 +1248,13 @@ let executeTail(state: AppState, routeFilter: Option<String>, n: Int64): AppStat
     let candidates =
       match routeFilter with
       | Some(route) ->
-        let routeUpper = Stdlib.String.toUppercase(route)
+        let routeUpper = String.toUppercase(route)
         allRows
-        |> Stdlib.List.filter(fun row ->
-          Stdlib.String.contains(Stdlib.String.toUppercase(row.entry), routeUpper))
+        |> List.filter(fun row -> String.contains(String.toUppercase(row.entry), routeUpper))
       | None -> allRows
 
     // Drop the first (n-1) — the Nth-most-recent is what's left at head.
-    let after = Stdlib.List.drop(candidates, n - 1)
+    let after = List.drop(candidates, n - 1)
     match after with
     | [] ->
       let suffix =
@@ -1290,7 +1267,7 @@ let executeTail(state: AppState, routeFilter: Option<String>, n: Int64): AppStat
         if n == 1 then
           $"nothing has run yet{suffix}"
         else
-          let nStr = Stdlib.display(n)
+          let nStr = display(n)
           $"there is no {nStr}{ordinalSuffix(n)}-most-recent trace{suffix}"
 
       refuse(state, msg)
@@ -1311,32 +1288,29 @@ let executeStats(state: AppState, limit: Int64): AppState =
       printEmptyStateHint()
       state
     | _ ->
-      Stdlib.printLine($"per entry, over the last {Stdlib.display(limit)} traces:")
-      Stdlib.printLine("")
+      printLine($"per entry, over the last {display(limit)} traces:")
+      printLine("")
       // The same table widget every other listing uses, so the columns line up with them and
       // a wide entry does not push the numbers off the screen.
-      Stdlib.Cli.UI.Table.print(
+      Cli.UI.Table.print(
         [ "entry", "traces", "total ms", "max ms" ],
         rows
-        |> Stdlib.List.map(fun row ->
+        |> List.map(fun row ->
           let (entry, count, total, max) = row
-          [ Text.oneLineAt(40, entry)
-            Stdlib.display(count)
-            Stdlib.display(total)
-            Stdlib.display(max) ]))
+          [ Text.oneLineAt(40, entry), display(count), display(total), display(max) ]))
 
-      Stdlib.printLine("")
+      printLine("")
       // The route hint only makes sense with served requests in the result; an eval-only store
       // gets no help from `--route`. A served entry is `<METHOD> <path>`, so a `/` is the tell.
       let hasHttp =
         rows
-        |> Stdlib.List.any(fun row ->
+        |> List.any(fun row ->
           let (entry, _, _, _) = row
-          Stdlib.String.contains(entry, "/"))
+          String.contains(entry, "/"))
 
       if hasHttp then
-        Stdlib.printErrorLine(
-          Stdlib.Cli.UI.Colors.dimText(
+        printErrorLine(
+          Cli.UI.Colors.dimText(
             "  dark traces list --route <path>   only the requests matching it"))
 
       state
@@ -1365,33 +1339,30 @@ let followLoop(
   jsonMode: Bool)
   : Unit =
   let rows = Tracing.Store.list(50)
-  let candidates = rows |> Stdlib.List.takeWhile(fun row -> row.id != lastSeen)
+  let candidates = rows |> List.takeWhile(fun row -> row.id != lastSeen)
   let filtered =
     match routeFilter with
     | Some(r) ->
-      let rUpper = Stdlib.String.toUppercase(r)
-      candidates
-      |> Stdlib.List.filter(fun row ->
-        Stdlib.String.contains(Stdlib.String.toUppercase(row.entry), rUpper))
+      let rUpper = String.toUppercase(r)
+      candidates |> List.filter(fun row -> String.contains(String.toUppercase(row.entry), rUpper))
     | None -> candidates
 
-  let chronological = filtered |> Stdlib.List.reverse
-  Stdlib.List.iter(chronological, fun row ->
+  let chronological = filtered |> List.reverse
+  List.iter(chronological, fun row ->
     if jsonMode then
       let _ =
-        printJson(
-          Stdlib.Json.checkedSerialize<TraceVerbs.TraceJson>(TraceVerbs.traceJson(branchId, row)))
+        printJson(Json.checkedSerialize<TraceVerbs.TraceJson>(TraceVerbs.traceJson(branchId, row)))
 
       ()
     else
-      Stdlib.printLine($"  {row.created}  {row.id}  {row.entry}"))
+      printLine($"  {row.created}  {row.id}  {row.entry}"))
 
   let newLastSeen =
     match rows with
     | [] -> lastSeen
     | [row, ...] -> row.id
 
-  Stdlib.Cli.Posix.sleep(500.0)
+  Cli.Posix.sleep(500.0)
   followLoop(branchId, routeFilter, newLastSeen, jsonMode)
 
 
@@ -1405,7 +1376,7 @@ let followLoop(
 let executeFollow(state: AppState, routeFilter: Option<String>, jsonMode: Bool): AppState =
   let routeIsEmpty =
     match routeFilter with
-    | Some(r) -> Stdlib.String.trim(r) == ""
+    | Some(r) -> String.trim(r) == ""
     | None -> false
 
   if routeIsEmpty then
@@ -1439,7 +1410,7 @@ let executeFollowTrace(state: AppState, prefix: String, jsonMode: Bool): AppStat
   | Error(e) -> refuse(state, e)
   | Ok(trace) ->
     let branchId = state.currentBranchId
-    if Stdlib.Bool.not(jsonMode) then
+    if Bool.not(jsonMode) then
       Stderr.line($"following {trace.entry} until it ends. Ctrl+C to stop.")
 
     match followTrace(branchId, trace.id, -1, jsonMode) with
@@ -1455,28 +1426,26 @@ let followTrace(branchId: Uuid, traceId: String, after: Int64, jsonMode: Bool): 
     printError($"{Text.shortIdText(traceId)} is gone: it was deleted while this command ran")
     Tracing.Status.Failed
   | Some(data) ->
-    let fresh = data.functionCalls |> Stdlib.List.filter(fun c -> c.ord >= 0 && c.seq > after)
-    Stdlib.List.iter(fresh, fun call ->
+    let fresh = data.functionCalls |> List.filter(fun c -> c.ord >= 0 && c.seq > after)
+    List.iter(fresh, fun call ->
       if jsonMode then
         let _ =
-          printJson(
-            Stdlib.Json.checkedSerialize<TraceVerbs.CallJson>(TraceVerbs.callJson(branchId, call)))
+          printJson(Json.checkedSerialize<TraceVerbs.CallJson>(TraceVerbs.callJson(branchId, call)))
 
         ()
       else
-        Stdlib.printLine(callLine(branchId, "", call)))
+        printLine(callLine(branchId, "", call)))
 
-    let last = fresh |> Stdlib.List.fold(after, fun(acc, c) -> if c.seq > acc then c.seq else acc)
+    let last = fresh |> List.fold(after, fun(acc, c) -> if c.seq > acc then c.seq else acc)
     match data.trace.status with
     | Running ->
-      Stdlib.Cli.Posix.sleep(500.0)
+      Cli.Posix.sleep(500.0)
       followTrace(branchId, traceId, last, jsonMode)
     | _ ->
       let t = data.trace
       if jsonMode then
         let _ =
-          printJson(
-            Stdlib.Json.checkedSerialize<TraceVerbs.TraceJson>(TraceVerbs.traceJson(branchId, t)))
+          printJson(Json.checkedSerialize<TraceVerbs.TraceJson>(TraceVerbs.traceJson(branchId, t)))
 
         ()
       else
@@ -1485,7 +1454,7 @@ let followTrace(branchId: Uuid, traceId: String, after: Int64, jsonMode: Bool): 
           | Some(r) -> $": {PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, r)}"
           | None -> ""
 
-        Stdlib.printLine($"{TraceVerbs.statusText(t.status)}{answer}")
+        printLine($"{TraceVerbs.statusText(t.status)}{answer}")
 
       t.status
 
@@ -1494,7 +1463,7 @@ let followTrace(branchId: Uuid, traceId: String, after: Int64, jsonMode: Bool): 
 /// (which for HTTP traces is `"<METHOD> <path>"` like `"GET /hello"`).
 /// Substring match makes both `"/hello"` and `"GET"` work.
 let executeListByRoute(state: AppState, route: String, limit: Int64): AppState =
-  if Stdlib.String.trim(route) == "" then
+  if String.trim(route) == "" then
     refuse(state, "--route takes part of a path or a method, like /orders or GET")
   else if limit < 1 then
     refuse(state, limitTooSmall)
@@ -1504,12 +1473,11 @@ let executeListByRoute(state: AppState, route: String, limit: Int64): AppState =
     // 500 to bound the fetch.
     let overFetch = if limit < 50 then 500 else limit * 10
     let allRows = Tracing.Store.list(overFetch)
-    let routeUpper = Stdlib.String.toUppercase(route)
+    let routeUpper = String.toUppercase(route)
     let matching =
       allRows
-      |> Stdlib.List.filter(fun row ->
-        Stdlib.String.contains(Stdlib.String.toUppercase(row.entry), routeUpper))
-      |> Stdlib.List.take(limit)
+      |> List.filter(fun row -> String.contains(String.toUppercase(row.entry), routeUpper))
+      |> List.take(limit)
 
     answerTraces(state, matching, fun () ->
       printMatches($"no kept trace served a request matching {route}", matching)
@@ -1524,14 +1492,14 @@ let printMatches(nothing: String, rows: List<TraceSummary>): Unit =
     if nothing == "" then
       printEmptyStateHint()
     else
-      Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText(nothing))
+      printErrorLine(Cli.UI.Colors.dimText(nothing))
       printRecordingOffHint()
   | _ ->
     TraceVerbs.printTable(rows)
-    Stdlib.printErrorLine("")
+    printErrorLine("")
 
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.dimText(
+    printErrorLine(
+      Cli.UI.Colors.dimText(
         "  dark traces inspect <id>   one trace: its input, what it did, where it stands"))
 
 
@@ -1549,10 +1517,10 @@ let isVisible(opts: ViewOptions, call: FnCall): Bool =
     | Some(thr) -> call.durationMs < thr
     | None -> false
 
-  let fnNameUpper = Stdlib.String.toUppercase(call.fnName)
+  let fnNameUpper = String.toUppercase(call.fnName)
   let excluded =
     match opts.exclude with
-    | Some(pat) -> Stdlib.String.contains(fnNameUpper, Stdlib.String.toUppercase(pat))
+    | Some(pat) -> String.contains(fnNameUpper, String.toUppercase(pat))
     | None -> false
 
   if belowSlowThreshold || excluded then
@@ -1560,18 +1528,18 @@ let isVisible(opts: ViewOptions, call: FnCall): Bool =
   else
     match opts.filter with
     | None -> true
-    | Some(pat) -> Stdlib.String.contains(fnNameUpper, Stdlib.String.toUppercase(pat))
+    | Some(pat) -> String.contains(fnNameUpper, String.toUppercase(pat))
 
 
 /// One logged call, as a line of a trace's log. <param who> is the process column, "" for none.
 let callLine(branchId: Uuid, who: String, call: FnCall): String =
-  let pos = Stdlib.Text.padStartToWidth(Stdlib.display(call.seq), 5)
+  let pos = Text.padStartToWidth(display(call.seq), 5)
   let resultRepr = compactDval(branchId, call.result)
-  let took = if call.durationMs > 0 then $"  ({Stdlib.display(call.durationMs)}ms)" else ""
+  let took = if call.durationMs > 0 then $"  ({display(call.durationMs)}ms)" else ""
   let argsRepr =
     call.args
-    |> Stdlib.List.map(fun arg -> compactDval(branchId, arg))
-    |> Stdlib.String.join(", ")
+    |> List.map(fun arg -> compactDval(branchId, arg))
+    |> String.join(", ")
 
   $"  {pos}{who}  {call.fnName}({argsRepr}) -> {resultRepr}{took}"
 
@@ -1589,39 +1557,39 @@ let formatFnCalls(opts: ViewOptions, branchId: Uuid, fnCalls: List<FnCall>): Str
     // each other may be two things that overlapped, not two steps in sequence.
     let processes =
       fnCalls
-      |> Stdlib.List.filterMap(fun call -> call.processId)
-      |> Stdlib.List.map(fun pid -> Stdlib.display(pid))
-      |> Stdlib.List.unique
+      |> List.filterMap(fun call -> call.processId)
+      |> List.map(fun pid -> display(pid))
+      |> List.unique
 
     let letterFor(call: FnCall): String =
-      if Stdlib.List.length(processes) < 2 then
+      if List.length(processes) < 2 then
         ""
       else
         match call.processId with
         | None -> "   "
         | Some(pid) ->
-          match Stdlib.List.findFirstIndex(processes, fun p -> p == Stdlib.display(pid)) with
+          match List.findFirstIndex(processes, fun p -> p == display(pid)) with
           | Some(i) ->
-            let letter = Stdlib.Int64.checkedMod(i, 26) |> Stdlib.Result.withDefault(0)
-            $" {Stdlib.String.slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter, letter + 1) |> Stdlib.Result.withDefault(" ")} "
+            let letter = Int64.checkedMod(i, 26) |> Result.withDefault(0)
+            $" {String.slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter, letter + 1) |> Result.withDefault(" ")} "
           | None -> "   "
 
     let lines =
       fnCalls
-      |> Stdlib.List.filter(fun call -> isVisible(opts, call))
-      |> Stdlib.List.map(fun call -> callLine(branchId, letterFor(call), call))
+      |> List.filter(fun call -> isVisible(opts, call))
+      |> List.map(fun call -> callLine(branchId, letterFor(call), call))
 
-    let count = Stdlib.List.length(lines)
+    let count = List.length(lines)
     match lines with
     | [] -> "  (no logged call matches the active filters)"
     | _ ->
       if opts.all || count <= 40 then
-        Stdlib.String.join(lines, "\n")
+        String.join(lines, "\n")
       else
-        let shown = Stdlib.List.take(lines, 40)
-        let rest = Stdlib.display(count - 40)
-        Stdlib.String.join(
-          Stdlib.List.append(
+        let shown = List.take(lines, 40)
+        let rest = display(count - 40)
+        String.join(
+          List.append(
             shown,
             $"  ... {rest} more (--all for every one, or narrow with --filter / --slow)"),
           "\n")
@@ -1636,46 +1604,42 @@ let executeInspect(state: AppState, prefix: String, opts: ViewOptions): AppState
   | Error(e) -> refuse(state, e)
   | Ok(run) ->
     let branchId = state.currentBranchId
-    Stdlib.printLine(run.id)
-    Stdlib.printLine($"  status    {TraceVerbs.statusText(run.status)}")
-    Stdlib.printLine($"  entry     {run.entry}")
+    printLine(run.id)
+    printLine($"  status    {TraceVerbs.statusText(run.status)}")
+    printLine($"  entry     {run.entry}")
     // All of the input, because this is the one place it can be read: a script's source is
     // several lines, and the table above it has already shown you the first forty characters.
     let input = Tracing.Format.inputText(run)
-    let inputLines = Stdlib.String.split(input, "\n")
-    let inputFitsOnTheLine =
-      Stdlib.List.length(inputLines) == 1 && Stdlib.String.displayWidth(input) <= 60
-
+    let inputLines = String.split(input, "\n")
+    let inputFitsOnTheLine = List.length(inputLines) == 1 && String.displayWidth(input) <= 60
     if inputFitsOnTheLine then
-      Stdlib.printLine($"  input     {input}")
+      printLine($"  input     {input}")
     else
-      Stdlib.printLine("  input")
-      Stdlib.List.iter(inputLines, fun l -> Stdlib.printLine($"    {l}"))
+      printLine("  input")
+      List.iter(inputLines, fun l -> printLine($"    {l}"))
 
     match run.result with
-    | Some(r) ->
-      Stdlib.printLine($"  answered  {PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, r)}")
+    | Some(r) -> printLine($"  answered  {PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, r)}")
     | None -> ()
 
-    Stdlib.printLine($"  started   {TraceVerbs.whenText(run.created)} ({run.created})")
+    printLine($"  started   {TraceVerbs.whenText(run.created)} ({run.created})")
     // Wall clock for the trace itself, which is not the sum of its calls: the gaps between them
     // are its own work. 0 for a trace still going, and for one recorded before this was kept.
     if run.durationMs > 0 then
-      let ms = Stdlib.display(run.durationMs)
-      Stdlib.printLine($"  took      {ms}ms")
+      let ms = display(run.durationMs)
+      printLine($"  took      {ms}ms")
     else
       ()
 
     if run.pinned then
-      Stdlib.printLine("  pinned    kept, whatever else is dropped to make room")
+      printLine("  pinned    kept, whatever else is dropped to make room")
     else
       ()
 
     match run.parent with
     | Some((id, at)) ->
-      let pos = Stdlib.display(at)
-      Stdlib.printLine(
-        $"  forked    from {Text.shortIdText(id)}, keeping its log before position {pos}")
+      let pos = display(at)
+      printLine($"  forked    from {Text.shortIdText(id)}, keeping its log before position {pos}")
     | None -> ()
 
     // WHICH CODE THIS RAN, which is the other half of discovery. `dark traces calls <fn>` goes
@@ -1687,38 +1651,36 @@ let executeInspect(state: AppState, prefix: String, opts: ViewOptions): AppState
     // the way to anything, and listing them buries the two or three functions someone wrote.
     let went =
       Tracing.Store.fnsOf(run.id)
-      |> Stdlib.List.filter(fun n ->
-        Stdlib.Bool.not(Stdlib.String.startsWith(n, "Darklang.Stdlib.")))
-      |> Stdlib.List.unique
+      |> List.filter(fun n -> Bool.not(String.startsWith(n, "Darklang.Stdlib.")))
+      |> List.unique
 
     match went with
     | [] -> ()
     | _ ->
-      let shown = went |> Stdlib.List.take(6)
-      Stdlib.printLine($"  ran       {Stdlib.String.join(shown, ", ")}")
-      if Stdlib.List.length(went) > 6 then
-        let more = Stdlib.display(Stdlib.List.length(went) - 6)
-        Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"            and {more} more"))
+      let shown = went |> List.take(6)
+      printLine($"  ran       {String.join(shown, ", ")}")
+      if List.length(went) > 6 then
+        let more = display(List.length(went) - 6)
+        printLine(Cli.UI.Colors.dimText($"            and {more} more"))
 
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText(
+      printErrorLine(
+        Cli.UI.Colors.dimText(
           "            `dark traces show <fn>` reads any of them through this trace"))
 
     // The log. A trace whose log was dropped to make room, or that ran with recording off, is a
     // different answer from a trace that touched nothing, so the two do not share a line.
     match Tracing.Store.view(run.id) with
-    | None -> Stdlib.printLine("  did       not kept (dropped to make room, or recording was off)")
+    | None -> printLine("  did       not kept (dropped to make room, or recording was off)")
     | Some(data) ->
       // What the program added with `Stdlib.Tracing.log`, as fields rather than as calls.
       TraceVerbs.loggedFields(branchId, data.functionCalls)
-      |> Stdlib.List.indexedMap(fun(i, f) ->
+      |> List.indexedMap(fun(i, f) ->
         let label = if i == 0 then "logged   " else "         "
         $"  {label} {f.field} = {f.value}")
-      |> Stdlib.List.iter(fun line -> Stdlib.printLine(line))
+      |> List.iter(fun line -> printLine(line))
 
       let logged =
-        data.functionCalls
-        |> Stdlib.List.filter(fun c -> c.ord >= 0 && c.fnName != TraceVerbs.logBuiltin)
+        data.functionCalls |> List.filter(fun c -> c.ord >= 0 && c.fnName != TraceVerbs.logBuiltin)
 
       // An empty log is its own answer and gets ONE line. Saying "0 calls with
       // effects" and then "(it touched nothing outside itself)" underneath is the
@@ -1726,37 +1688,35 @@ let executeInspect(state: AppState, prefix: String, opts: ViewOptions): AppState
       // there is nothing here.
       match logged with
       | [] ->
-        Stdlib.printLine("  did       nothing: every call this trace made was pure")
-        Stdlib.printErrorLine(
-          Stdlib.Cli.UI.Colors.dimText(
+        printLine("  did       nothing: every call this trace made was pure")
+        printErrorLine(
+          Cli.UI.Colors.dimText(
             "            so there is nothing to replay; `dark traces show <fn>` still has its "
             + "values, which are recomputed"))
       | _ ->
         let procs =
           logged
-          |> Stdlib.List.filterMap(fun c -> c.processId)
-          |> Stdlib.List.map(fun p -> Stdlib.display(p))
-          |> Stdlib.List.unique
-          |> Stdlib.List.length
+          |> List.filterMap(fun c -> c.processId)
+          |> List.map(fun p -> display(p))
+          |> List.unique
+          |> List.length
 
         let across =
           if procs < 2 then
             ""
           else
-            $", across {Stdlib.display(procs)} processes (the letter column)"
+            $", across {display(procs)} processes (the letter column)"
 
-        Stdlib.printLine(
-          $"  did       {Text.plural(Stdlib.List.length(logged), "call")} with effects{across}")
-
-        Stdlib.printLine(formatFnCalls(opts, branchId, logged))
+        printLine($"  did       {Text.plural(List.length(logged), "call")} with effects{across}")
+        printLine(formatFnCalls(opts, branchId, logged))
 
       // A recorder that hit its own cap leaves a marker row, which is not part of the log and
       // must never be hidden -- by a filter, or by the display cap. So it prints after, always:
       // a trace that reads as complete when it was cut is the one thing a debugging aid must
       // not do.
       data.functionCalls
-      |> Stdlib.List.filter(fun c -> c.ord < 0)
-      |> Stdlib.List.iter(fun c -> Stdlib.printLine($"  {c.fnName}"))
+      |> List.filter(fun c -> c.ord < 0)
+      |> List.iter(fun c -> printLine($"  {c.fnName}"))
 
     state
 
@@ -1797,18 +1757,18 @@ let executeClear(state: AppState): AppState =
     Stderr.line("nothing to clear")
     state
   | _ ->
-    Stdlib.printLine($"cleared {Text.plural(count, "trace")}")
+    printLine($"cleared {Text.plural(count, "trace")}")
     state
 
 
 /// Parse a CLI duration arg. `-`-prefixed inputs are reported as
 /// "unknown flag" rather than "Invalid duration" — same logic as
 /// `parsePositionalErr`. Otherwise delegates to `Stdlib.Duration.parse`.
-let parseDuration(s: String): Result<Stdlib.Duration.Duration, String> =
-  if Stdlib.String.startsWith(s, "-") then
+let parseDuration(s: String): Result<Duration.Duration, String> =
+  if String.startsWith(s, "-") then
     Error($"unknown flag: {s}")
   else
-    match Stdlib.Duration.parse(s) with
+    match Duration.parse(s) with
     | Ok(d) -> Ok(d)
     | Error(MissingUnit) ->
       Error($"Duration '{s}' has no unit; need a number + unit (s/m/h/d), e.g. 5m")
@@ -1825,10 +1785,8 @@ let executeClearBefore(state: AppState, durationStr: String): AppState =
   | Ok(duration) ->
     // A cutoff before the earliest DateTime has no trace older than it.
     let count =
-      match Stdlib.DateTime.checkedSubtractSeconds(
-              Stdlib.DateTime.now(),
-              Stdlib.Duration.toSeconds(duration)) with
-      | Ok(cutoff) -> Tracing.Store.clearBefore(Stdlib.display(cutoff))
+      match DateTime.checkedSubtractSeconds(DateTime.now(), Duration.toSeconds(duration)) with
+      | Ok(cutoff) -> Tracing.Store.clearBefore(display(cutoff))
       | Error(_) -> 0
 
     match count with
@@ -1836,7 +1794,7 @@ let executeClearBefore(state: AppState, durationStr: String): AppState =
       Stderr.line($"no kept trace is older than {durationStr}")
       state
     | _ ->
-      Stdlib.printLine($"deleted {Text.plural(count, "trace")} older than {durationStr}")
+      printLine($"deleted {Text.plural(count, "trace")} older than {durationStr}")
       state
 
 
@@ -1847,7 +1805,7 @@ let executeDelete(state: AppState, traceID: String): AppState =
   match deleted with
   | 0 -> refuse(state, $"no trace whose id starts with {traceID} -- `dark traces` lists them")
   | _ ->
-    Stdlib.printLine($"deleted {Text.shortIdText(traceID)}")
+    printLine($"deleted {Text.shortIdText(traceID)}")
     state
 
 
@@ -1861,7 +1819,7 @@ let executePruneKeep(state: AppState, keepN: Int64): AppState =
     let deleted = Tracing.Store.pruneKeep(keepN)
     match deleted with
     | 0 ->
-      Stderr.line($"already at or below {Stdlib.display(keepN)} traces; nothing to delete")
+      Stderr.line($"already at or below {display(keepN)} traces; nothing to delete")
       state
     | _ ->
       let keptPhrase =
@@ -1870,9 +1828,9 @@ let executePruneKeep(state: AppState, keepN: Int64): AppState =
         else if keepN == 1 then
           "kept the most-recent"
         else
-          $"kept the {Stdlib.display(keepN)} most-recent"
+          $"kept the {display(keepN)} most-recent"
 
-      Stdlib.printLine($"deleted {Text.plural(deleted, "trace")}; {keptPhrase}")
+      printLine($"deleted {Text.plural(deleted, "trace")}; {keptPhrase}")
       state
 
 
@@ -2014,4 +1972,4 @@ let help(_state: AppState): String =
     "    dark traces record on       this instance, until you change it"
     "    dark config set trace.record on     the same setting, by the other door"
     "    dark --trace <command>      one command (`--no-trace` for the opposite)" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

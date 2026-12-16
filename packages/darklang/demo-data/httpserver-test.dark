@@ -2,28 +2,26 @@ module Darklang.DemoData.HttpServerTest
 
 // Test handlers and router for the HTTP server
 
-let helloHandlerFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.Http.responseWithText(200, "Hello, World!")
+let helloHandlerFn(req: Http.Request): Http.Response =
+  Http.responseWithText(200, "Hello, World!")
 
 
-val helloHandler =
-  Stdlib.HttpServer.Handler { route = "/hello", method = "GET", handler = helloHandlerFn }
+val helloHandler = HttpServer.Handler { route = "/hello", method = "GET", handler = helloHandlerFn }
 
 
-let echoHandlerFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  let bodyText = Stdlib.Utf8.decodeWithReplacement(req.body)
-  Stdlib.Http.responseWithText(200, bodyText)
+let echoHandlerFn(req: Http.Request): Http.Response =
+  let bodyText = Utf8.decodeWithReplacement(req.body)
+  Http.responseWithText(200, bodyText)
 
 
-val echoHandler =
-  Stdlib.HttpServer.Handler { route = "/echo", method = "POST", handler = echoHandlerFn }
+val echoHandler = HttpServer.Handler { route = "/echo", method = "POST", handler = echoHandlerFn }
 
 
-let rootHandlerFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.Http.responseWithText(200, "Welcome to Darklang HTTP Server!")
+let rootHandlerFn(req: Http.Request): Http.Response =
+  Http.responseWithText(200, "Welcome to Darklang HTTP Server!")
 
 
-val rootHandler = Stdlib.HttpServer.Handler { route = "/", method = "GET", handler = rootHandlerFn }
+val rootHandler = HttpServer.Handler { route = "/", method = "GET", handler = rootHandlerFn }
 
 
 /// All handlers for the test server
@@ -32,5 +30,5 @@ val handlers = [ helloHandler, echoHandler, rootHandler ]
 
 /// Router function - routes requests through our handlers
 /// This is a named function so it can be passed to the builtin
-let router(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.HttpServer.routeRequest(handlers, req)
+let router(req: Http.Request): Http.Response =
+  HttpServer.routeRequest(handlers, req)

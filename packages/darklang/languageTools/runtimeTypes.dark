@@ -1,7 +1,7 @@
 module Darklang.LanguageTools.RuntimeTypes
 
 // <aliases>
-type Option<'a> = Stdlib.Option.Option<'a>
+type Option<'a> = Option.Option<'a>
 
 
 // </aliases>
@@ -232,10 +232,10 @@ type Instruction =
   | CopyVal(copyTo: Register, copyFrom: Register)
 
   /// One side of `a || b`. The left side's has `skipRhs`, to skip the right side.
-  | Or(createTo: Register, operand: Register, skipRhs: Stdlib.Option.Option<Int32>)
+  | Or(createTo: Register, operand: Register, skipRhs: Option.Option<Int32>)
 
   /// One side of `a && b`, as `Or`.
-  | And(createTo: Register, operand: Register, skipRhs: Stdlib.Option.Option<Int32>)
+  | And(createTo: Register, operand: Register, skipRhs: Option.Option<Int32>)
 
   | CreateString(createTo: Register, segments: List<StringSegment>)
 
@@ -245,10 +245,7 @@ type Instruction =
 
   | JumpBy(instrsToJump: Int32)
 
-  | Unwrap(
-    extractTo: Register,
-    valueReg: Register,
-    returns: Stdlib.Option.Option<FQTypeName.FQTypeName>)
+  | Unwrap(extractTo: Register, valueReg: Register, returns: Option.Option<FQTypeName.FQTypeName>)
 
   | CheckMatchPatternAndExtractVars(valueReg: Register, pat: MatchPattern, failJump: Int32)
 

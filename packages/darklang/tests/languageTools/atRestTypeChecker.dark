@@ -21,26 +21,26 @@ let verdictWord(v: LanguageTools.AtRestTypeChecker.Verdict): String =
 
 let codesOf(issues: List<LanguageTools.AtRestTypeChecker.Issue>): String =
   issues
-  |> Stdlib.List.map(fun i ->
+  |> List.map(fun i ->
     LanguageTools.AtRestTypeChecker.issueCodeToString(i.code))
-  |> Stdlib.List.unique
-  |> Stdlib.List.sort
-  |> Stdlib.String.join(",")
+  |> List.unique
+  |> List.sort
+  |> String.join(",")
 
 
 let summary(report: LanguageTools.AtRestTypeChecker.Report): String =
   verdictWord(report.verdict)
   + ":"
-  + codesOf(Stdlib.List.concat(report.diagnostics, report.warnings))
+  + codesOf(List.concat(report.diagnostics, report.warnings))
 
 
 let src(lines: List<String>): String =
-  Stdlib.String.join(lines, "\n")
+  String.join(lines, "\n")
 
 
 let parsePackageOps(
   source: String)
-  : Stdlib.Result.Result<List<LanguageTools.ProgramTypes.PackageOp>, String> =
+  : Result.Result<List<LanguageTools.ProgramTypes.PackageOp>, String> =
   LanguageTools.Parser.Parse.packageSourceToOps(
     SCM.Branch.mainBranchId,
     "Tests",
@@ -51,28 +51,28 @@ let parsePackageOps(
 let itemNamed(
   ops: List<LanguageTools.ProgramTypes.PackageOp>,
   name: String)
-  : Stdlib.Option.Option<LanguageTools.ProgramTypes.Reference> =
+  : Option.Option<LanguageTools.ProgramTypes.Reference> =
   ops
-  |> Stdlib.List.filterMap(fun op ->
+  |> List.filterMap(fun op ->
     match op with
     | SetName(location, target, _) ->
       if location.name == name then Some(target) else None
     | _ -> None)
-  |> Stdlib.List.head
+  |> List.head
 
 
 let itemSummary(
   report: LanguageTools.AtRestTypeChecker.Report,
-  item: Stdlib.Option.Option<LanguageTools.ProgramTypes.Reference>)
+  item: Option.Option<LanguageTools.ProgramTypes.Reference>)
   : String =
   match item with
   | None -> "no such declaration"
   | Some(target) ->
-    match Stdlib.List.findFirst(report.items, fun i -> i.item == target) with
+    match List.findFirst(report.items, fun i -> i.item == target) with
     | Some(i) ->
       verdictWord(i.verdict)
       + ":"
-      + codesOf(Stdlib.List.concat(i.diagnostics, i.warnings))
+      + codesOf(List.concat(i.diagnostics, i.warnings))
     | None -> "no report for the declaration"
 
 
@@ -95,10 +95,10 @@ let issues(source: String, name: String): List<String> =
     match itemNamed(ops, name) with
     | None -> [ "no such declaration" ]
     | Some(target) ->
-      match Stdlib.List.findFirst(report.items, fun i -> i.item == target) with
+      match List.findFirst(report.items, fun i -> i.item == target) with
       | Some(i) ->
-        Stdlib.List.concat(i.diagnostics, i.warnings)
-        |> Stdlib.List.map(fun issue ->
+        List.concat(i.diagnostics, i.warnings)
+        |> List.map(fun issue ->
           LanguageTools.AtRestTypeChecker.issueCodeToString(issue.code)
           + ": "
           + LanguageTools.AtRestTypeChecker.issueToString(issue))
@@ -151,7 +151,7 @@ let fnNamed(
       body = body
       typeParams = typeParams
       parameters =
-        Stdlib.List.map(parameters, fun((n, t)) ->
+        List.map(parameters, fun((n, t)) ->
           LanguageTools.ProgramTypes.PackageFn.Parameter
             { name = n, typ = t, description = "" })
       returnType = returnType
@@ -198,7 +198,7 @@ let recordOf(
   fields: List<(String * LanguageTools.ProgramTypes.TypeReference)>)
   : LanguageTools.ProgramTypes.TypeDeclaration.Definition =
   LanguageTools.ProgramTypes.TypeDeclaration.Definition.Record(
-    Stdlib.List.map(fields, fun((n, t)) ->
+    List.map(fields, fun((n, t)) ->
       LanguageTools.ProgramTypes.TypeDeclaration.RecordField
         { name = n, typ = t, description = "" }))
 
@@ -207,7 +207,7 @@ let environmentWith(
   types: List<LanguageTools.ProgramTypes.PackageType.PackageType>)
   : LanguageTools.AtRestTypeChecker.Model.Environment =
   let env =
-    Stdlib.List.fold(
+    List.fold(
       types,
       LanguageTools.AtRestTypeChecker.Environment.builtins(
         SCM.Branch.mainBranchId),
@@ -221,7 +221,7 @@ let outcomeSummary(
   : String =
   verdictWord(outcome.verdict)
   + ":"
-  + codesOf(Stdlib.List.concat(outcome.diagnostics, outcome.warnings))
+  + codesOf(List.concat(outcome.diagnostics, outcome.warnings))
 
 
 /// Check `fn` with the supplied type declarations available as dependencies.
@@ -257,11 +257,9 @@ let checkPackageOpsSummary(
   fns: List<LanguageTools.ProgramTypes.PackageFn.PackageFn>)
   : String =
   let ops =
-    Stdlib.List.concat(
-      Stdlib.List.map(types, fun t ->
-        LanguageTools.ProgramTypes.PackageOp.AddType(t)),
-      Stdlib.List.map(fns, fun f ->
-        LanguageTools.ProgramTypes.PackageOp.AddFn(f)))
+    List.concat(
+      List.map(types, fun t -> LanguageTools.ProgramTypes.PackageOp.AddType(t)),
+      List.map(fns, fun f -> LanguageTools.ProgramTypes.PackageOp.AddFn(f)))
 
   summary(LanguageTools.AtRestTypeChecker.checkPackageOps(ops))
 
@@ -276,7 +274,7 @@ let checkValueAsts(
     [],
     values,
     [])
-  |> Stdlib.List.map(fun((_, outcome)) -> outcomeSummary(outcome))
+  |> List.map(fun((_, outcome)) -> outcomeSummary(outcome))
 
 
 let valueNamed(
@@ -321,18 +319,18 @@ let tList(
 
 
 let nestedListType(depth: Int64): LanguageTools.ProgramTypes.TypeReference =
-  Stdlib.List.fold(Stdlib.List.range(1, depth), tInt(), fun(t, _) -> tList(t))
+  List.fold(List.range(1, depth), tInt(), fun(t, _) -> tList(t))
 
 
 /// Build a tuple type with `depth` nested tuples. Checking its elements calls
 /// back through List.map at each level, exercising the native stack limit.
 let nestedTupleType(depth: Int64): LanguageTools.ProgramTypes.TypeReference =
-  Stdlib.List.fold(Stdlib.List.range(1, depth), tInt(), fun(t, _) ->
+  List.fold(List.range(1, depth), tInt(), fun(t, _) ->
     LanguageTools.ProgramTypes.TypeReference.TTuple(tInt(), t, []))
 
 
 let nestedListExpr(depth: Int64): LanguageTools.ProgramTypes.Expr =
-  Stdlib.List.fold(Stdlib.List.range(1, depth), intExpr(1, 0), fun(e, i) ->
+  List.fold(List.range(1, depth), intExpr(1, 0), fun(e, i) ->
     LanguageTools.ProgramTypes.Expr.EList(
-      Stdlib.Option.withDefault(Stdlib.Int64.toUInt64(i + 1), 0),
+      Option.withDefault(Int64.toUInt64(i + 1), 0),
       [ e ]))

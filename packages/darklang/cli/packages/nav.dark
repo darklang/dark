@@ -7,7 +7,7 @@ let navTo(state: AppState, location: Location): AppState =
     state
   else
     let newHistory =
-      Stdlib.List.append(state.packageData.locationHistory, state.packageData.currentLocation)
+      List.append(state.packageData.locationHistory, state.packageData.currentLocation)
 
     { state with
         prompt = Prompt.Editing.clear(state.prompt)
@@ -37,7 +37,7 @@ let execute(state: AppState, args: List<String>): AppState =
       failed(state)
     | Ok(newLocation) ->
       let locationStr = formatLocation(newLocation)
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Changed to: {locationStr}"))
+      printLine(Cli.UI.Colors.success($"Changed to: {locationStr}"))
 
       // Where you are lives in this session, like a shell's cwd: `dark nav X` from a prompt moves
       // for the length of that one command and nothing after it sees the move. Said out loud,
@@ -51,7 +51,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
       navTo(state, newLocation)
   | _ ->
-    Stdlib.printLine(help(state))
+    printLine(help(state))
     state
 
 
@@ -84,4 +84,4 @@ let help(_state: AppState): String =
     "  nav Stdlib/List      - Go to Stdlib.List module"
     "  nav equals           - Go to equals function"
     "  nav Option           - Go to Option type" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

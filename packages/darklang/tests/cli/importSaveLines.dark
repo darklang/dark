@@ -11,11 +11,11 @@ test eachOccurrenceHasItsLine = Instance.withInstance(fun i ->
       ""
       "let add(n: Int64): Int64 ="
       "  n + \"x\"" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (_, out) = Instance.ran(i, [ "import", path, "/Me.Lines" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "(line 3, column 5; line 4, column 5)",
@@ -28,9 +28,9 @@ test eachOccurrenceHasItsLine = Instance.withInstance(fun i ->
 test annotatedValueHasItsLine = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/annotated.dark"
   let source = "val ok: String = \"a\"\nval limit: Int64 = \"six\""
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.Annotated" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "a definite type error")
       Instance.says(out, "(line 2, column 20)", "the value's location") ]))
 
@@ -39,9 +39,9 @@ test annotatedValueHasItsLine = Instance.withInstance(fun i ->
 test calledValueHasNameAndLine = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/called-value.dark"
   let source = "let f(): Bytes = Stdlib.Bytes.empty()"
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (_, out) = Instance.ran(i, [ "import", path, "/Me.CalledValue" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "[NotCallable]", "the diagnostic code")
 
       Instance.says(
@@ -58,17 +58,17 @@ test valOfSiblingTypeIsChecked = Instance.withInstance(fun i ->
   let source =
     [ "type Store = { items: List<String>, n: Int64 }"
       "val empty: Store = Store { items = [], n = 0 }" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (_, out) = Instance.ran(i, [ "import", path, "/Me.Store" ])
   let user = Instance.home(i) + "/user.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(user, "let count(): Int64 = Me.Store.empty.n")
+    Cli.File.writeAtomic(user, "let count(): Int64 = Me.Store.empty.n")
     |> Builtin.unwrap
 
   let (_, userOut) = Instance.ran(i, [ "import", user, "/Me.StoreUser" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.doesNotSay(out, "incomplete", "the value's type is known")
 
       Instance.doesNotSay(
@@ -81,13 +81,13 @@ test valOfSiblingTypeIsChecked = Instance.withInstance(fun i ->
 test valTypeIsADependency = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/names.dark"
   let source = "type Names = List<String>\nval none: Names = []\n"
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Names" ])
 
   let (code, out) =
     Instance.ran(i, [ "delete", "type", "Me.Names.Names", "--dry-run" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "refused")
       Instance.says(out, "1 live dependent", "the val depends on its type")
       Instance.says(out, "  Me.Names.none", "and names it") ]))
@@ -97,7 +97,7 @@ test valTypeIsADependency = Instance.withInstance(fun i ->
 test raiseSaysVia = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/range.dark"
   let source = "let upTo(n: Int64): List<Int64> = Stdlib.List.range(1, n)\n"
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (_, out) = Instance.ran(i, [ "import", path, "/Me.Range" ])
   Instance.says(out, "raise (via Stdlib.List.range)", "names the call"))
 
@@ -110,15 +110,15 @@ test bareEnumCaseNamesItsEnum = Instance.withInstance(fun i ->
       "  | Celsius"
       "  | Fahrenheit"
       "let hot(s: Scale): Bool = s == Fahrenheit" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (_, out) = Instance.ran(i, [ "import", path, "/Me.Units" ])
   let (_, audit) = Instance.ran(i, [ "typecheck", "Me.Units" ])
   let hint =
     "`Fahrenheit` is a case of Me.Units.Scale; write `Scale.Fahrenheit`"
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, hint, "the save")
       Instance.says(audit, hint, "the audit")
       Instance.doesNotSay(out, "Local variable", "not a variable") ]))
@@ -130,12 +130,12 @@ test refusedValueIsNotAHash = Instance.withInstance(fun i ->
   let source =
     [ "val empty: Missing.Thing = Missing.Thing { n = 0 }"
       "let total(xs: List<Int64>): Int64 = Stdlib.List.fold(xs, empty, fun(t, x) -> t)" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Refused" ])
   let (_, audit) = Instance.ran(i, [ "typecheck", "Me.Refused" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         audit,
         "The value used here is not on this branch",
@@ -149,9 +149,9 @@ test typecheckOfOneFnChecksItAlone = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/mixed.dark"
   let source =
     [ "let good(x: Int64): Int64 = x + 1", "let bad(x: Int64): String = x + 1" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Mixed" ])
 
   let (moduleCode, _) = Instance.ran(i, [ "typecheck", "Me.Mixed" ])
@@ -159,7 +159,7 @@ test typecheckOfOneFnChecksItAlone = Instance.withInstance(fun i ->
   let (code, audit) =
     Instance.ran(i, [ "typecheck", "Me.Mixed.good", "--json" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(moduleCode, 1, "the module has a failure")
       Instance.exitedWith(code, 0, "the good fn")
       Instance.says(
@@ -191,10 +191,10 @@ test sharedCodeWithOtherParameterNamesIsNotADocEdit =
         [ "import", "-", "/Me.Shared.B" ],
         "/// Adds a constant.\nlet inc(n: Int64): Int64 = n + 7531")
 
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.says(first, "Defined 1 declaration", "the first name saves")
-        Stdlib.Test.expect(
-          Stdlib.Bool.not(Stdlib.String.contains(second, "doc comment")),
+        Test.expect(
+          Bool.not(String.contains(second, "doc comment")),
           "a recorded parameter name is not called a doc comment")
 
         Instance.says(

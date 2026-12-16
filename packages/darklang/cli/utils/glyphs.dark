@@ -37,7 +37,7 @@ val test = "⊢"
 /// display kinds are "Fn"/"Type"/"Value", and the package listings say "function"/"value"/"submodule".
 let forKind(kind: String): String =
   let glyph =
-    match Stdlib.String.toLowercase(kind) with
+    match String.toLowercase(kind) with
     | "module" -> module_
     | "submodule" -> module_
     | "fn" -> fn
@@ -50,7 +50,7 @@ let forKind(kind: String): String =
     | "test" -> test
     | _ -> value
 
-  Stdlib.Cli.Tui.Text.fitToWidth(glyph, 2)
+  Cli.Tui.Text.fitToWidth(glyph, 2)
 
 
 /// The order a listing shows kinds in: what a module IS, then what it does, then the traits
@@ -63,7 +63,7 @@ val kindOrder = [ "module", "type", "fn", "val", "trait", "impl", "test" ]
 /// A section header for a listing: glyph plus the plural noun.
 let sectionHeader(kind: String): String =
   let label =
-    match Stdlib.String.toLowercase(kind) with
+    match String.toLowercase(kind) with
     | "module" -> "Modules"
     | "submodule" -> "Submodules"
     | "fn" -> "Functions"

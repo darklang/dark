@@ -16,9 +16,9 @@ Mapping over a list spreads the work across idle cores, and reads run at the
 same time. Writes keep the order of your program.
 
 ```
-let pages = Stdlib.List.map(urls, fun u -> Stdlib.HttpClient.get(u, []))
-Stdlib.printLine("fetching")
-let count = Stdlib.List.length(pages)
+let pages = List.map(urls, fun u -> HttpClient.get(u, []))
+printLine("fetching")
+let count = List.length(pages)
 ```
 
 Here all the requests are sent at once. The print is a write, so it runs right
@@ -38,19 +38,19 @@ The functions in `Stdlib.Exec` run writes at the same time, set time limits, and
 run work in the background.
 
 ```dark
-let h = Stdlib.Exec.spawn(fun () -> 1 + 1)
+let h = Exec.spawn(fun () -> 1 + 1)
 
-Stdlib.Exec.await(h)                 // => 2
-Stdlib.Exec.awaitWithin(500, h)      // => Some(2)
+Exec.await(h)                        // => 2
+Exec.awaitWithin(500, h)             // => Some(2)
 ```
 
 ```
-Stdlib.Exec.spawn(f)                 run f in the background; returns a handle
-Stdlib.Exec.await(h)                 wait for it
-Stdlib.Exec.awaitWithin(500, h)      wait up to 500 ms; None if time runs out
-Stdlib.Exec.select([ h1, h2 ])       the first done: its handle and its result
-Stdlib.Exec.cancel(h)                stop it, and the processes it started
-Stdlib.Exec.parallelMap(urls, post)  run writes at once; results in list order
+Exec.spawn(f)                 run f in the background; returns a handle
+Exec.await(h)                 wait for it
+Exec.awaitWithin(500, h)      wait up to 500 ms; None if time runs out
+Exec.select([ h1, h2 ])       the first done: its handle and its result
+Exec.cancel(h)                stop it, and the processes it started
+Exec.parallelMap(urls, post)  run writes at once; results in list order
 ```
 
 A spawned process stops when its parent stops. It runs with the access of the
@@ -97,12 +97,12 @@ dark --trace <command>           for one command (--no-trace for the opposite)
 values from its newest run beside each line:
 
 ```
-$ dark eval 'Stdlib.List.map([1, 2, 3], fun n -> Me.Demo.double(n))'
+$ dark eval 'List.map([1, 2, 3], fun n -> Me.Demo.double(n))'
 [2, 4, 6]
 
 $ dark traces show Me.Demo.double
 trace 82ebcc95  eval  just now
-given  Stdlib.List.map([1, 2, 3], fun n -> Me.Demo.double(n))
+given  List.map([1, 2, 3], fun n -> Me.Demo.double(n))
 let double(x: Int64): Int64 =
   x * 2 // = 6
 

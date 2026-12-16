@@ -38,38 +38,38 @@ val emptyParsed = Parsed { flags = [], options = [], positionals = [], errors = 
 // The canonical name for `token` if it matches an entry's name or an alias.
 let canonicalFor(entries: List<(String * List<String>)>, token: String): Option<String> =
   entries
-  |> Stdlib.List.findFirst(fun entry ->
+  |> List.findFirst(fun entry ->
     let (name, aliases) = entry
-    token == name || Stdlib.List.any(aliases, fun a -> a == token))
-  |> Stdlib.Option.map(fun entry ->
+    token == name || List.any(aliases, fun a -> a == token))
+  |> Option.map(fun entry ->
     let (name, _aliases) = entry
     name)
 
 
 let isFlagLike(token: String): Bool =
-  token != "-" && Stdlib.String.startsWith(token, "-")
+  token != "-" && String.startsWith(token, "-")
 
 
 let addFlag(acc: Parsed, name: String): Parsed =
-  { acc with flags = Stdlib.List.append(acc.flags, name) }
+  { acc with flags = List.append(acc.flags, name) }
 
 
 let addOption(acc: Parsed, name: String, value: String): Parsed =
-  { acc with options = Stdlib.List.append(acc.options, (name, value)) }
+  { acc with options = List.append(acc.options, (name, value)) }
 
 
 let addUnknown(acc: Parsed, token: String): Parsed =
-  { acc with errors = Stdlib.List.append(acc.errors, ParseError.UnknownFlag(token)) }
+  { acc with errors = List.append(acc.errors, ParseError.UnknownFlag(token)) }
 
 
 let addMissingValue(acc: Parsed, token: String): Parsed =
-  { acc with errors = Stdlib.List.append(acc.errors, ParseError.MissingValue(token)) }
+  { acc with errors = List.append(acc.errors, ParseError.MissingValue(token)) }
 
 
 let __parseLoop(spec: Spec, acc: Parsed, remaining: List<String>): Parsed =
   match remaining with
   | [] -> acc
-  | ["--", ...rest] -> { acc with positionals = Stdlib.List.concat(acc.positionals, rest) }
+  | ["--", ...rest] -> { acc with positionals = List.concat(acc.positionals, rest) }
   | [token, ...rest] ->
     match canonicalFor(spec.valueFlags, token) with
     | Some(name) ->
@@ -83,10 +83,7 @@ let __parseLoop(spec: Spec, acc: Parsed, remaining: List<String>): Parsed =
         if isFlagLike(token) then
           __parseLoop(spec, addUnknown(acc, token), rest)
         else
-          __parseLoop(
-            spec,
-            { acc with positionals = Stdlib.List.append(acc.positionals, token) },
-            rest)
+          __parseLoop(spec, { acc with positionals = List.append(acc.positionals, token) }, rest)
 
 
 let parse(spec: Spec, args: List<String>): Parsed =
@@ -94,23 +91,23 @@ let parse(spec: Spec, args: List<String>): Parsed =
 
 
 let hasFlag(p: Parsed, name: String): Bool =
-  Stdlib.List.any(p.flags, fun f -> f == name)
+  List.any(p.flags, fun f -> f == name)
 
 
 // The value for `name`; last occurrence wins.
 let getOption(p: Parsed, name: String): Option<String> =
   p.options
-  |> Stdlib.List.filter(fun pair ->
+  |> List.filter(fun pair ->
     let (k, _v) = pair
     k == name)
-  |> Stdlib.List.last
-  |> Stdlib.Option.map(fun pair ->
+  |> List.last
+  |> Option.map(fun pair ->
     let (_k, v) = pair
     v)
 
 
 let getOptionOr(p: Parsed, name: String, default_: String): String =
-  Stdlib.Option.withDefault(getOption(p, name), default_)
+  Option.withDefault(getOption(p, name), default_)
 
 
 let parseErrorMessage(err: ParseError): String =
@@ -121,5 +118,5 @@ let parseErrorMessage(err: ParseError): String =
 
 let parseErrorsMessage(errors: List<ParseError>): String =
   errors
-  |> Stdlib.List.map(parseErrorMessage)
-  |> Stdlib.String.join("\n")
+  |> List.map(parseErrorMessage)
+  |> String.join("\n")

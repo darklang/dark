@@ -14,14 +14,14 @@ let counts(cached: Int64, isolated: Int64): Cli.Packages.Test.Counts =
 
 test nothingCacheableSaysNothingOfCaching =
   Cli.Packages.Test.summaryLine(counts(0, 0), false)
-  |> Stdlib.Test.equal("12 tests: 12 passed, 0 failed")
+  |> Test.equal("12 tests: 12 passed, 0 failed")
 
 
 test cacheableTestsSayHowManyWereCached =
   Cli.Packages.Test.summaryLine(counts(8, 0), true)
-  |> Stdlib.Test.equal("12 tests: 12 passed, 0 failed; 4 ran, 8 cached")
+  |> Test.equal("12 tests: 12 passed, 0 failed; 4 ran, 8 cached")
 
 
 test isolatedOnlyWhenSomeWere =
   Cli.Packages.Test.summaryLine(counts(0, 3), false)
-  |> Stdlib.Test.equal("12 tests: 12 passed, 0 failed; 3 isolated")
+  |> Test.equal("12 tests: 12 passed, 0 failed; 3 isolated")

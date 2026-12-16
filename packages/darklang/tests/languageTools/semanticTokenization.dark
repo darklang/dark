@@ -10,17 +10,17 @@ let tokenize(
   |> LanguageTools.Parser.Parse.toWrittenTypes
   |> Builtin.unwrap
   |> LanguageTools.SemanticTokens.ParsedFile.tokenize
-  |> Stdlib.List.map(fun token ->
+  |> List.map(fun token ->
     let rangeStart = (token.range.start.row, token.range.start.column)
     let rangeEnd = (token.range.end_.row, token.range.end_.column)
     (token.tokenType, rangeStart, rangeEnd))
 
 
 test tokenizeTypeReference =
-  Stdlib.Test.all(
+  Test.all(
     [ "type MyUnit = Unit"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
           (TokenType.Symbol, (0, 12), (0, 13))
@@ -28,7 +28,7 @@ test tokenizeTypeReference =
 
       "type MyBool = Bool"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
           (TokenType.Symbol, (0, 12), (0, 13))
@@ -36,7 +36,7 @@ test tokenizeTypeReference =
 
       "type MyInt8 = Int8"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
           (TokenType.Symbol, (0, 12), (0, 13))
@@ -44,7 +44,7 @@ test tokenizeTypeReference =
 
       "type MyUInt8 = UInt8"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 12))
           (TokenType.Symbol, (0, 13), (0, 14))
@@ -52,7 +52,7 @@ test tokenizeTypeReference =
 
       "type MyInt16 = Int16"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 12))
           (TokenType.Symbol, (0, 13), (0, 14))
@@ -60,7 +60,7 @@ test tokenizeTypeReference =
 
       "type MyUInt16 = UInt16"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -68,7 +68,7 @@ test tokenizeTypeReference =
 
       "type MyInt32 = Int32"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 12))
           (TokenType.Symbol, (0, 13), (0, 14))
@@ -76,7 +76,7 @@ test tokenizeTypeReference =
 
       "type MyUInt32 = UInt32"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -84,7 +84,7 @@ test tokenizeTypeReference =
 
       "type MyInt64 = Int64"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 12))
           (TokenType.Symbol, (0, 13), (0, 14))
@@ -92,7 +92,7 @@ test tokenizeTypeReference =
 
       "type MyUInt64 = UInt64"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -100,7 +100,7 @@ test tokenizeTypeReference =
 
       "type MyInt128 = Int128"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -108,7 +108,7 @@ test tokenizeTypeReference =
 
       "type MyUInt128 = UInt128"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 14))
           (TokenType.Symbol, (0, 15), (0, 16))
@@ -116,7 +116,7 @@ test tokenizeTypeReference =
 
       "type MyFloat = Float64"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 12))
           (TokenType.Symbol, (0, 13), (0, 14))
@@ -124,7 +124,7 @@ test tokenizeTypeReference =
 
       "type MyChar = Char"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
           (TokenType.Symbol, (0, 12), (0, 13))
@@ -132,7 +132,7 @@ test tokenizeTypeReference =
 
       "type MyString = String"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -140,7 +140,7 @@ test tokenizeTypeReference =
 
       "type MyUUID = UUID"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
           (TokenType.Symbol, (0, 12), (0, 13))
@@ -148,7 +148,7 @@ test tokenizeTypeReference =
 
       "type MyDateTime = DateTime"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 15))
           (TokenType.Symbol, (0, 16), (0, 17))
@@ -156,7 +156,7 @@ test tokenizeTypeReference =
 
       "type MyList = List<String>"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
           (TokenType.Symbol, (0, 12), (0, 13))
@@ -167,7 +167,7 @@ test tokenizeTypeReference =
 
       "type MyDict = Dict<String, Int64>"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
           (TokenType.Symbol, (0, 12), (0, 13))
@@ -180,7 +180,7 @@ test tokenizeTypeReference =
 
       "type MyTuple2 = (String * Int64)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -192,7 +192,7 @@ test tokenizeTypeReference =
 
       "type MyTuple3 = (String * Int64 * Bool)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -206,7 +206,7 @@ test tokenizeTypeReference =
 
       "type MyFn = 'a -> String"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 9))
           (TokenType.Symbol, (0, 10), (0, 11))
@@ -217,7 +217,7 @@ test tokenizeTypeReference =
 
       "type MyBx = Bx<'a>"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 9))
           (TokenType.Symbol, (0, 10), (0, 11))
@@ -227,7 +227,7 @@ test tokenizeTypeReference =
 
       "type MyVar = 'a"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 10))
           (TokenType.Symbol, (0, 11), (0, 12))
@@ -236,7 +236,7 @@ test tokenizeTypeReference =
 
       "type MyFullyQualifiedTypeAlias = Stdlib.Option.Option"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 30))
           (TokenType.Symbol, (0, 31), (0, 32))
@@ -246,10 +246,10 @@ test tokenizeTypeReference =
 
 
 test tokenizeTypeDeclaration =
-  Stdlib.Test.all(
+  Test.all(
     [ "type MyAlias = Int64"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 12))
           (TokenType.Symbol, (0, 13), (0, 14))
@@ -257,7 +257,7 @@ test tokenizeTypeDeclaration =
 
       "type MyType<'a> = List<'a>"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
           (TokenType.TypeParameter, (0, 12), (0, 14))
@@ -270,7 +270,7 @@ test tokenizeTypeDeclaration =
 
       "type MyRecord = { x: Int64, y: String }"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -284,7 +284,7 @@ test tokenizeTypeDeclaration =
 
       "type MyEnum =\n  | A(Int64)\n  | B(y: String)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
           (TokenType.Symbol, (0, 12), (0, 13))
@@ -299,10 +299,10 @@ test tokenizeTypeDeclaration =
 
 
 test tokenizeFunctionDeclaration =
-  Stdlib.Test.all(
+  Test.all(
     [ "let myFn(): Int64 = 1"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.FunctionName, (0, 4), (0, 8))
           (TokenType.Symbol, (0, 8), (0, 10))
@@ -313,7 +313,7 @@ test tokenizeFunctionDeclaration =
 
       "let myFn(a: Int64): Int64 = a"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.FunctionName, (0, 4), (0, 8))
           (TokenType.Symbol, (0, 8), (0, 9))
@@ -328,7 +328,7 @@ test tokenizeFunctionDeclaration =
 
       "let add(a: Int64, b: Int64): Int64 = (a + b)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.FunctionName, (0, 4), (0, 7))
           (TokenType.Symbol, (0, 7), (0, 8))
@@ -349,7 +349,7 @@ test tokenizeFunctionDeclaration =
 
       "let myFn<'a, 'b>(paramOne: 'a, paramTwo: 'b): Unit = ()"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.FunctionName, (0, 4), (0, 8))
           (TokenType.TypeParameter, (0, 9), (0, 11))
@@ -372,10 +372,10 @@ test tokenizeFunctionDeclaration =
 
 
 test tokenizeValueDeclaration =
-  Stdlib.Test.all(
+  Test.all(
     [ "val unitValue = ()"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -383,7 +383,7 @@ test tokenizeValueDeclaration =
 
       "val myIntValue = 1"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 14))
           (TokenType.Symbol, (0, 15), (0, 16))
@@ -391,7 +391,7 @@ test tokenizeValueDeclaration =
 
       "val boolValue = true"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -399,7 +399,7 @@ test tokenizeValueDeclaration =
 
       "val stringValue = \"hello\""
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 15))
           (TokenType.Symbol, (0, 16), (0, 17))
@@ -409,7 +409,7 @@ test tokenizeValueDeclaration =
 
       "val charValue = 'a'"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -419,7 +419,7 @@ test tokenizeValueDeclaration =
 
       "val floatValue = 1.0"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 14))
           (TokenType.Symbol, (0, 15), (0, 16))
@@ -427,7 +427,7 @@ test tokenizeValueDeclaration =
 
       "val listValue = [1, 2, 3]"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -439,7 +439,7 @@ test tokenizeValueDeclaration =
 
       "val tupleValue = (1, 2, 3)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 14))
           (TokenType.Symbol, (0, 15), (0, 16))
@@ -453,7 +453,7 @@ test tokenizeValueDeclaration =
 
       "val dictValue = Dict { \"a\": 1, \"b\": 2 }"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -473,7 +473,7 @@ test tokenizeValueDeclaration =
 
       "val enumValue = Stdlib.Option.Option.Some(1)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -486,7 +486,7 @@ test tokenizeValueDeclaration =
 
       "val enumValue = MyEnum.A(1, 2)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 13))
           (TokenType.Symbol, (0, 14), (0, 15))
@@ -498,119 +498,119 @@ test tokenizeValueDeclaration =
 
 
 test tokenizeExpression =
-  Stdlib.Test.all(
+  Test.all(
     [ "()"
       |> tokenize
-      |> Stdlib.Test.equal([ (TokenType.Symbol, (0, 0), (0, 2)) ])
+      |> Test.equal([ (TokenType.Symbol, (0, 0), (0, 2)) ])
 
       "true"
       |> tokenize
-      |> Stdlib.Test.equal([ (TokenType.Keyword, (0, 0), (0, 4)) ])
+      |> Test.equal([ (TokenType.Keyword, (0, 0), (0, 4)) ])
 
       "1s8"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 3)) ])
 
       "1u8"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 3)) ])
 
       "1s16"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 4)) ])
 
       "1u16"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 4)) ])
 
       "1s32"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 4)) ])
 
       "1u32"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 4)) ])
 
       "1s64"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 4)) ])
 
       "1u64"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 4)) ])
 
       "1s128"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 5)) ])
 
       "1u128"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 5)) ])
 
       "1s"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 2)) ])
 
       "1u"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 2)) ])
 
       // a bare Int64 has no suffix to paint
       "1"
       |> tokenize
-      |> Stdlib.Test.equal([ (TokenType.Number, (0, 0), (0, 1)) ])
+      |> Test.equal([ (TokenType.Number, (0, 0), (0, 1)) ])
 
       // the `z` of a BigInt is part of the number
       "12345678901234567890z"
       |> tokenize
-      |> Stdlib.Test.equal([ (TokenType.Number, (0, 0), (0, 21)) ])
+      |> Test.equal([ (TokenType.Number, (0, 0), (0, 21)) ])
 
       "1.5f32"
       |> tokenize
-      |> Stdlib.Test.equal([ (TokenType.Number, (0, 0), (0, 6)) ])
+      |> Test.equal([ (TokenType.Number, (0, 0), (0, 6)) ])
 
       "19.99dec"
       |> tokenize
-      |> Stdlib.Test.equal([ (TokenType.Number, (0, 0), (0, 8)) ])
+      |> Test.equal([ (TokenType.Number, (0, 0), (0, 8)) ])
 
       "1.0"
       |> tokenize
-      |> Stdlib.Test.equal([ (TokenType.Number, (0, 0), (0, 3)) ])
+      |> Test.equal([ (TokenType.Number, (0, 0), (0, 3)) ])
 
       "\"hello\""
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Symbol, (0, 0), (0, 1))
           (TokenType.String, (0, 1), (0, 6))
           (TokenType.Symbol, (0, 6), (0, 7)) ])
 
       "$\"hello {name}\""
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Symbol, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 2))
           (TokenType.String, (0, 2), (0, 8))
@@ -621,7 +621,7 @@ test tokenizeExpression =
 
       "$\"Name: {name}, Age: {age}\""
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Symbol, (0, 0), (0, 1))
           (TokenType.Symbol, (0, 1), (0, 2))
           (TokenType.String, (0, 2), (0, 8))
@@ -636,7 +636,7 @@ test tokenizeExpression =
 
       "[true, false, true]"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Symbol, (0, 0), (0, 1))
           (TokenType.Keyword, (0, 1), (0, 5))
           (TokenType.Keyword, (0, 7), (0, 12))
@@ -645,7 +645,7 @@ test tokenizeExpression =
 
       "Dict { \"a\": 1, \"b\": 2 }"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.Symbol, (0, 5), (0, 6))
           (TokenType.Symbol, (0, 7), (0, 8))
@@ -662,7 +662,7 @@ test tokenizeExpression =
 
       "(true, false, true)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Symbol, (0, 0), (0, 1))
           (TokenType.Keyword, (0, 1), (0, 5))
           (TokenType.Symbol, (0, 5), (0, 6))
@@ -674,7 +674,7 @@ test tokenizeExpression =
       // record and record-update tokens must not raise on their ranges
       "MyRecord {fieldOne = 1, fieldTwo = 2} "
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.TypeName, (0, 0), (0, 8))
           (TokenType.Symbol, (0, 9), (0, 10))
           (TokenType.Property, (0, 10), (0, 18))
@@ -687,7 +687,7 @@ test tokenizeExpression =
 
       "{ RecordForUpdate { x = true, y = false } with y = true }"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.TypeName, (0, 2), (0, 17))
           (TokenType.Symbol, (0, 18), (0, 19))
           (TokenType.Property, (0, 20), (0, 21))
@@ -704,7 +704,7 @@ test tokenizeExpression =
 
       "MyEnum.A(1)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.TypeName, (0, 0), (0, 6))
           (TokenType.Symbol, (0, 6), (0, 7))
           (TokenType.EnumMember, (0, 7), (0, 8))
@@ -712,7 +712,7 @@ test tokenizeExpression =
 
       "let x = true\n  x"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 7))
@@ -721,25 +721,25 @@ test tokenizeExpression =
 
       "myVar"
       |> tokenize
-      |> Stdlib.Test.equal([ (TokenType.VariableName, (0, 0), (0, 5)) ])
+      |> Test.equal([ (TokenType.VariableName, (0, 0), (0, 5)) ])
 
       "myRecordVar.field"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.VariableName, (0, 0), (0, 11))
           (TokenType.Symbol, (0, 11), (0, 12))
           (TokenType.Property, (0, 12), (0, 17)) ])
 
       "1 + 2"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Operator, (0, 2), (0, 3))
           (TokenType.Number, (0, 4), (0, 5)) ])
 
       "fun x -> x"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 8))
@@ -747,7 +747,7 @@ test tokenizeExpression =
 
       "Stdlib.Bool.and(true, false)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.ModuleName, (0, 0), (0, 6))
           (TokenType.ModuleName, (0, 7), (0, 11))
           (TokenType.FunctionName, (0, 12), (0, 15))
@@ -757,7 +757,7 @@ test tokenizeExpression =
       // call-site type args (`<Bool>`) tokenize between the fn name and the args
       "Builtin.jsonParse<Bool>(\"true\")"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.ModuleName, (0, 0), (0, 7))
           (TokenType.FunctionName, (0, 8), (0, 17))
           (TokenType.TypeName, (0, 18), (0, 22))
@@ -768,7 +768,7 @@ test tokenizeExpression =
       // each postfix `?` is its own symbol, in order with the field access
       "fun x -> x??.a"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 3))
           (TokenType.VariableName, (0, 4), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 8))
@@ -780,7 +780,7 @@ test tokenizeExpression =
 
       "if true then true else false"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 2))
           (TokenType.Keyword, (0, 3), (0, 7))
           (TokenType.Keyword, (0, 8), (0, 12))
@@ -790,7 +790,7 @@ test tokenizeExpression =
 
       "match true with\n| true -> true"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Keyword, (0, 6), (0, 10))
           (TokenType.Keyword, (0, 11), (0, 15))
@@ -801,17 +801,17 @@ test tokenizeExpression =
 
       "Stdlib.List.empty"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.ModuleName, (0, 0), (0, 6))
           (TokenType.ModuleName, (0, 7), (0, 11))
           (TokenType.FunctionName, (0, 12), (0, 17)) ]) ])
 
 
 test tokenizePipeExpression =
-  Stdlib.Test.all(
+  Test.all(
     [ "1 |> (fun x -> x + 1)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Operator, (0, 2), (0, 4))
           (TokenType.Keyword, (0, 6), (0, 9))
@@ -823,7 +823,7 @@ test tokenizePipeExpression =
 
       "1 |> MyEnum.A"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Operator, (0, 2), (0, 4))
           (TokenType.TypeName, (0, 5), (0, 11))
@@ -832,7 +832,7 @@ test tokenizePipeExpression =
 
       "1 |> Stdlib.Result.Result.Ok"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Operator, (0, 2), (0, 4))
           (TokenType.ModuleName, (0, 5), (0, 11))
@@ -843,7 +843,7 @@ test tokenizePipeExpression =
 
       "1 |> Stdlib.List.map(2)"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Operator, (0, 2), (0, 4))
           (TokenType.ModuleName, (0, 5), (0, 11))
@@ -853,7 +853,7 @@ test tokenizePipeExpression =
 
       "\"true\" |> Builtin.jsonParse<Bool>"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Symbol, (0, 0), (0, 1))
           (TokenType.String, (0, 1), (0, 5))
           (TokenType.Symbol, (0, 5), (0, 6))
@@ -864,17 +864,17 @@ test tokenizePipeExpression =
 
       "1 |> x"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Number, (0, 0), (0, 1))
           (TokenType.Operator, (0, 2), (0, 4))
           (TokenType.VariableName, (0, 5), (0, 6)) ]) ])
 
 
 test tokenizeMatchExpression =
-  Stdlib.Test.all(
+  Test.all(
     [ "match () with\n| () -> true"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 8))
           (TokenType.Keyword, (0, 9), (0, 13))
@@ -885,7 +885,7 @@ test tokenizeMatchExpression =
 
       "match x with\n| x -> 1"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.VariableName, (0, 6), (0, 7))
           (TokenType.Keyword, (0, 8), (0, 12))
@@ -897,7 +897,7 @@ test tokenizeMatchExpression =
       // suffixless Int64 in both pattern and rhs: Number tokens with no suffix Symbol
       "match x with\n| 1 -> 2"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.VariableName, (0, 6), (0, 7))
           (TokenType.Keyword, (0, 8), (0, 12))
@@ -908,7 +908,7 @@ test tokenizeMatchExpression =
 
       "match 1 with\n| 1 -> 1"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Number, (0, 6), (0, 7))
           (TokenType.Keyword, (0, 8), (0, 12))
@@ -919,7 +919,7 @@ test tokenizeMatchExpression =
 
       "match 1.0 with\n| 1.0 -> 1.0"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Number, (0, 6), (0, 9))
           (TokenType.Keyword, (0, 10), (0, 14))
@@ -930,7 +930,7 @@ test tokenizeMatchExpression =
 
       "match true with\n| true -> true\n| false -> false"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Keyword, (0, 6), (0, 10))
           (TokenType.Keyword, (0, 11), (0, 15))
@@ -945,7 +945,7 @@ test tokenizeMatchExpression =
 
       "match \"str\" with\n| \"str\" -> true"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 7))
           (TokenType.String, (0, 7), (0, 10))
@@ -960,7 +960,7 @@ test tokenizeMatchExpression =
 
       "match 'a' with\n| 'a' -> true"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 7))
           (TokenType.String, (0, 7), (0, 8))
@@ -975,7 +975,7 @@ test tokenizeMatchExpression =
 
       "match [true, false] with\n| [true, false] -> true"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 7))
           (TokenType.Keyword, (0, 7), (0, 11))
@@ -992,7 +992,7 @@ test tokenizeMatchExpression =
 
       "match [1, 2] with\n| [head, ...tail] -> true"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 7))
           (TokenType.Number, (0, 7), (0, 8))
@@ -1009,7 +1009,7 @@ test tokenizeMatchExpression =
       // a bare `...` is one token, not a `_` on top of it
       "match [1, 2] with\n| [x, ...] -> true"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 7))
           (TokenType.Number, (0, 7), (0, 8))
@@ -1024,7 +1024,7 @@ test tokenizeMatchExpression =
 
       "match (true, false) with\n| (true, false) -> true"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.Symbol, (0, 6), (0, 7))
           (TokenType.Keyword, (0, 7), (0, 11))
@@ -1043,7 +1043,7 @@ test tokenizeMatchExpression =
 
       "match Stdlib.Result.Result.Ok(5) with\n| Ok(5) -> true\n| Error(e) -> false"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.ModuleName, (0, 6), (0, 12))
           (TokenType.ModuleName, (0, 13), (0, 19))
@@ -1065,7 +1065,7 @@ test tokenizeMatchExpression =
 
       "match x with\n| 1 | 2 | 3 -> true \n| _ -> false"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 5))
           (TokenType.VariableName, (0, 6), (0, 7))
           (TokenType.Keyword, (0, 8), (0, 12))
@@ -1082,7 +1082,7 @@ test tokenizeMatchExpression =
 
       "Builtin.printLine(\"hey\")\n0"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.ModuleName, (0, 0), (0, 7))
           (TokenType.FunctionName, (0, 8), (0, 17))
           (TokenType.Symbol, (0, 18), (0, 19))
@@ -1092,10 +1092,10 @@ test tokenizeMatchExpression =
 
 
 test tokenizeModuleDeclaration =
-  Stdlib.Test.all(
+  Test.all(
     [ "module MyModule =\n  type ID = Int64"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 6))
           (TokenType.ModuleName, (0, 7), (0, 15))
           (TokenType.Keyword, (1, 2), (1, 6))
@@ -1105,7 +1105,7 @@ test tokenizeModuleDeclaration =
 
       "module MyModule =\n  type ID = Int64\n  let myFn(i: Int64): Int64 = 1\n  val x = 100\n  1"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 6))
           (TokenType.ModuleName, (0, 7), (0, 15))
           (TokenType.Keyword, (1, 2), (1, 6))
@@ -1131,7 +1131,7 @@ test tokenizeModuleDeclaration =
 
       "module MyModule1 =\n  module MyModule2 =\n    module MyModule3 =\n      1"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 6))
           (TokenType.ModuleName, (0, 7), (0, 16))
           (TokenType.Keyword, (1, 2), (1, 8))
@@ -1142,10 +1142,10 @@ test tokenizeModuleDeclaration =
 
 
 test tokenizeTestDeclaration =
-  Stdlib.Test.all(
+  Test.all(
     [ "test t = 1"
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.VariableName, (0, 5), (0, 6))
           (TokenType.Symbol, (0, 7), (0, 8))
@@ -1155,7 +1155,7 @@ test tokenizeTestDeclaration =
       // the `raises` keyword.
       "test t = 1 => raises \"boom\""
       |> tokenize
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.Keyword, (0, 0), (0, 4))
           (TokenType.VariableName, (0, 5), (0, 6))
           (TokenType.Symbol, (0, 7), (0, 8))
@@ -1174,18 +1174,18 @@ let stringParts(text: String): List<(TokenType * (Int64 * Int64))> =
     |> LanguageTools.SemanticTokens.ParsedFile.tokenize
 
   LanguageTools.SemanticTokens.withEscapes(text, tokens)
-  |> Stdlib.List.filter(fun token ->
+  |> List.filter(fun token ->
     token.tokenType == TokenType.String
     || token.tokenType == TokenType.EscapeSequence)
-  |> Stdlib.List.map(fun token ->
+  |> List.map(fun token ->
     (token.tokenType, (token.range.start.column, token.range.end_.column)))
 
 
 test escapesAreTheirOwnTokens =
-  Stdlib.Test.all(
+  Test.all(
     [ "val s = \"a\\nb\\u00e9\""
       |> stringParts
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.String, (9, 10))
           (TokenType.EscapeSequence, (10, 12))
           (TokenType.String, (12, 13))
@@ -1193,24 +1193,24 @@ test escapesAreTheirOwnTokens =
 
       "val c = '\\x41'"
       |> stringParts
-      |> Stdlib.Test.equal([ (TokenType.EscapeSequence, (9, 13)) ])
+      |> Test.equal([ (TokenType.EscapeSequence, (9, 13)) ])
 
       // a raw string has no escapes
       "val r = \"\"\"a\\nb\"\"\""
       |> stringParts
-      |> Stdlib.Test.equal([ (TokenType.String, (11, 15)) ])
+      |> Test.equal([ (TokenType.String, (11, 15)) ])
 
       // the text after an interpolation is still in the string it started in
       "val i = $\"a{\"\\t\"}\\n\""
       |> stringParts
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.String, (10, 11))
           (TokenType.EscapeSequence, (13, 15))
           (TokenType.EscapeSequence, (17, 19)) ])
 
       "val i = $\"\"\"a{\"\\t\"}\\n\"\"\""
       |> stringParts
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (TokenType.String, (12, 13))
           (TokenType.EscapeSequence, (15, 17))
           (TokenType.String, (19, 21)) ]) ])

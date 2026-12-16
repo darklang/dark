@@ -9,32 +9,32 @@ let workspaceState(): Cli.Workspace.State =
     Cli.Workspace.Updates.Manual)
 
 
-let leftClick(row: Int64, column: Int64): Stdlib.Cli.Stdin.Mouse.Event =
-  Stdlib.Cli.Stdin.Mouse.Event
-    { button = Stdlib.Cli.Stdin.Mouse.Button.Left, row = row, column = column }
+let leftClick(row: Int64, column: Int64): Cli.Stdin.Mouse.Event =
+  Cli.Stdin.Mouse.Event
+    { button = Cli.Stdin.Mouse.Button.Left, row = row, column = column }
 
 
 // Infer an eval entry from the first qualified name in its source. Accept an omitted Darklang
 // prefix but reject bare names such as map.
 test whereARunsSourceNamesAFunction =
   let input = "Stdlib.Option.combine([Some(1)]) |> Stdlib.List.map(fun x -> x)"
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Workspace.writtenAt(input, "Darklang.Stdlib.Option.combine")
-      |> Stdlib.Test.equal(Some((0, 21)))
+      |> Test.equal(Some((0, 21)))
 
       Cli.Workspace.writtenAt(input, "Darklang.Stdlib.List.map")
-      |> Stdlib.Test.equal(Some((36, 15)))
+      |> Test.equal(Some((36, 15)))
 
       Cli.Workspace.writtenAt(
         "Option.combine([])",
         "Darklang.Stdlib.Option.combine")
-      |> Stdlib.Test.equal(Some((0, 14)))
+      |> Test.equal(Some((0, 14)))
 
       Cli.Workspace.writtenAt("combine([])", "Darklang.Stdlib.Option.combine")
-      |> Stdlib.Test.equal(None)
+      |> Test.equal(None)
 
       Cli.Workspace.writtenAt(input, "Darklang.Stdlib.List.fold")
-      |> Stdlib.Test.equal(None) ])
+      |> Test.equal(None) ])
 
 
 // Changed items keep their tree positions. Their ancestors inherit the change category and
@@ -46,26 +46,26 @@ test freshRowsAreMarkedAndListedFirst =
         onThisBranch = [ "Darklang.Stdlib.List.flatMap" ]
         added = [ "Me.Hi.greet" ] }
 
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Workspace.freshnessOf(fresh, [ "Me", "Hi", "greet" ])
-      |> Stdlib.Test.equal(Cli.Workspace.Freshness.Uncommitted)
+      |> Test.equal(Cli.Workspace.Freshness.Uncommitted)
 
       // The change propagates to the module and its owner.
       Cli.Workspace.freshnessOf(fresh, [ "Me", "Hi" ])
-      |> Stdlib.Test.equal(Cli.Workspace.Freshness.Uncommitted)
+      |> Test.equal(Cli.Workspace.Freshness.Uncommitted)
 
       Cli.Workspace.freshnessOf(fresh, [ "Me" ])
-      |> Stdlib.Test.equal(Cli.Workspace.Freshness.Uncommitted)
+      |> Test.equal(Cli.Workspace.Freshness.Uncommitted)
 
       Cli.Workspace.freshnessOf(fresh, [ "Darklang", "Stdlib", "List" ])
-      |> Stdlib.Test.equal(Cli.Workspace.Freshness.OnThisBranch)
+      |> Test.equal(Cli.Workspace.Freshness.OnThisBranch)
 
       Cli.Workspace.freshnessOf(fresh, [ "Darklang", "Stdlib", "Option" ])
-      |> Stdlib.Test.equal(Cli.Workspace.Freshness.Settled)
+      |> Test.equal(Cli.Workspace.Freshness.Settled)
 
       // A shared text prefix does not imply a shared parent module.
       Cli.Workspace.freshnessOf(fresh, [ "Me", "H" ])
-      |> Stdlib.Test.equal(Cli.Workspace.Freshness.Settled)
+      |> Test.equal(Cli.Workspace.Freshness.Settled)
 
       // Preserve store order when the draft is empty.
       (Cli.Workspace.treeRowsUnder(
@@ -75,12 +75,12 @@ test freshRowsAreMarkedAndListedFirst =
          [],
          Cli.Workspace.FreshNames
            { uncommitted = [], onThisBranch = [], added = [] })
-       |> Stdlib.List.map(fun r -> r.name))
+       |> List.map(fun r -> r.name))
       == (Cli.Workspace.loadItems(
             SCM.Branch.mainBranchId,
             Cli.Packages.moduleAt([ "Darklang", "Stdlib", "Option" ]))
-          |> Stdlib.List.map(fun i -> i.name))
-      |> Stdlib.Test.equal(true)
+          |> List.map(fun i -> i.name))
+      |> Test.equal(true)
 
       // Editing map changes its metadata without changing its place in the tree.
       (Cli.Workspace.treeRowsUnder(
@@ -92,18 +92,17 @@ test freshRowsAreMarkedAndListedFirst =
            { uncommitted = [ "Darklang.Stdlib.Option.map" ]
              onThisBranch = []
              added = [] })
-       |> Stdlib.List.filter(fun r ->
-         r.change != Cli.Workspace.Change.Unchanged)
-       |> Stdlib.List.map(fun r -> (r.name, r.change)))
-      |> Stdlib.Test.equal([ ("map", Cli.Workspace.Change.Edited) ])
+       |> List.filter(fun r -> r.change != Cli.Workspace.Change.Unchanged)
+       |> List.map(fun r -> (r.name, r.change)))
+      |> Test.equal([ ("map", Cli.Workspace.Change.Edited) ])
 
       // List full names under the draft count before the package tree.
       (Cli.Workspace.uncommittedRows(
-         Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000000")
-         |> Stdlib.Result.withDefault(Stdlib.Uuid.generate()),
+         Uuid.parse("00000000-0000-0000-0000-000000000000")
+         |> Result.withDefault(Uuid.generate()),
          fresh)
-       |> Stdlib.List.map(fun r -> (r.name, r.kind == "heading")))
-      |> Stdlib.Test.equal(
+       |> List.map(fun r -> (r.name, r.kind == "heading")))
+      |> Test.equal(
         [ ("uncommitted · 1", true)
           ("Me.Hi.greet", false)
           ("", true)
@@ -111,30 +110,30 @@ test freshRowsAreMarkedAndListedFirst =
 
       // An empty draft needs no headings.
       Cli.Workspace.uncommittedRows(
-        Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000000")
-        |> Stdlib.Result.withDefault(Stdlib.Uuid.generate()),
+        Uuid.parse("00000000-0000-0000-0000-000000000000")
+        |> Result.withDefault(Uuid.generate()),
         Cli.Workspace.FreshNames
           { uncommitted = [], onThisBranch = [], added = [] })
-      |> Stdlib.Test.equal([])
+      |> Test.equal([])
 
       // Skip headings without moving past the last selectable row.
       (let rows =
          Cli.Workspace.uncommittedRows(
-           Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000000")
-           |> Stdlib.Result.withDefault(Stdlib.Uuid.generate()),
+           Uuid.parse("00000000-0000-0000-0000-000000000000")
+           |> Result.withDefault(Uuid.generate()),
            fresh)
        (
          Cli.Workspace.treeSelectable(rows, 0, 1),
          Cli.Workspace.treeSelectable(rows, 2, 1),
          Cli.Workspace.treeSelectable(rows, 0, 0 - 1)))
-      |> Stdlib.Test.equal((1, 0 - 1, 0 - 1))
+      |> Test.equal((1, 0 - 1, 0 - 1))
 
       // Use + for additions and ~ for edits.
       ([ Cli.Workspace.Change.Added
          Cli.Workspace.Change.Edited
          Cli.Workspace.Change.Unchanged ]
-       |> Stdlib.List.map(fun change ->
-         Stdlib.Cli.Tui.Text.stripSgr(
+       |> List.map(fun change ->
+         Cli.Tui.Text.stripSgr(
            Cli.Workspace.treeLine(
              Cli.Workspace.TreeRow
                { path = [ "Me", "greet" ]
@@ -146,11 +145,11 @@ test freshRowsAreMarkedAndListedFirst =
                  freshness = Cli.Workspace.Freshness.Uncommitted
                  change = change },
              false,
-             Stdlib.Cli.UI.Focus.Unfocused))))
-      |> Stdlib.Test.equal([ "  + greet", "  ~ greet", "    greet" ])
+             Cli.UI.Focus.Unfocused))))
+      |> Test.equal([ "  + greet", "  ~ greet", "    greet" ])
 
       // One column per level, so deep trees stay readable.
-      Stdlib.Cli.Tui.Text.stripSgr(
+      Cli.Tui.Text.stripSgr(
         Cli.Workspace.treeLine(
           Cli.Workspace.TreeRow
             { path = [ "Me", "A", "B" ]
@@ -162,8 +161,8 @@ test freshRowsAreMarkedAndListedFirst =
               freshness = Cli.Workspace.Freshness.Settled
               change = Cli.Workspace.Change.Unchanged },
           false,
-          Stdlib.Cli.UI.Focus.Unfocused))
-      |> Stdlib.Test.equal("    ▸ B/") ])
+          Cli.UI.Focus.Unfocused))
+      |> Test.equal("    ▸ B/") ])
 
 
 // Show a count on the folded tree only when the draft has changes.
@@ -179,16 +178,16 @@ test packagesTabCountsWhatIsNew =
   let open =
     Cli.Workspace.treeShown(withNew([ "Me.Hi.greet" ]), Cli.Workspace.Pane.Open)
 
-  Stdlib.Test.all(
-    [ Cli.Workspace.treeTabText(withNew([])) |> Stdlib.Test.equal(None)
+  Test.all(
+    [ Cli.Workspace.treeTabText(withNew([])) |> Test.equal(None)
 
       Cli.Workspace.treeTabText(withNew([ "Me.Hi.greet" ]))
-      |> Stdlib.Test.equal(Some(" ‹ packages 1 · ^p opens "))
+      |> Test.equal(Some(" ‹ packages 1 · ^p opens "))
 
       Cli.Workspace.treeTabText(withNew([ "Me.Hi.greet", "Me.Hi.wave" ]))
-      |> Stdlib.Test.equal(Some(" ‹ packages 2 · ^p opens "))
+      |> Test.equal(Some(" ‹ packages 2 · ^p opens "))
 
-      Cli.Workspace.treeTabText(open) |> Stdlib.Test.equal(None) ])
+      Cli.Workspace.treeTabText(open) |> Test.equal(None) ])
 
 
 // Keep a bare commit at the prompt until it has a message. Strip surrounding quotes from a
@@ -203,36 +202,35 @@ test promptCommitAsksForItsMessage =
     | Exit(_) -> None
     | Launch(_, _) -> None
 
-  Stdlib.Test.all(
+  Test.all(
     [ // Keep `commit ` at the prompt until the user adds a message.
-      (after |> Stdlib.Option.map(fun s -> s.onboarding.field.text))
-      |> Stdlib.Test.equal(Some("commit "))
+      (after |> Option.map(fun s -> s.onboarding.field.text))
+      |> Test.equal(Some("commit "))
 
       (after
-       |> Stdlib.Option.map(fun s ->
+       |> Option.map(fun s ->
          s.onboarding.log
-         |> Stdlib.List.any(fun l ->
-           Stdlib.String.contains(l, "A commit needs a message"))))
-      |> Stdlib.Test.equal(Some(true))
+         |> List.any(fun l -> String.contains(l, "A commit needs a message"))))
+      |> Test.equal(Some(true))
 
       Cli.Workspace.commitLine("commit")
-      |> Stdlib.Test.equal(Some(Cli.Workspace.CommitLine.NeedsMessage))
+      |> Test.equal(Some(Cli.Workspace.CommitLine.NeedsMessage))
 
       Cli.Workspace.commitLine("commit -y")
-      |> Stdlib.Test.equal(Some(Cli.Workspace.CommitLine.NeedsMessage))
+      |> Test.equal(Some(Cli.Workspace.CommitLine.NeedsMessage))
 
       Cli.Workspace.commitLine("commit \"my first function\"")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Some(Cli.Workspace.CommitLine.WithMessage("commit my first function")))
 
       Cli.Workspace.commitLine("commit add greet -y")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Some(Cli.Workspace.CommitLine.WithMessage("commit add greet -y")))
 
       // Treat commits as a separate command.
-      Cli.Workspace.commitLine("commits") |> Stdlib.Test.equal(None)
+      Cli.Workspace.commitLine("commits") |> Test.equal(None)
 
-      Cli.Workspace.commitLine("1 + 2") |> Stdlib.Test.equal(None) ])
+      Cli.Workspace.commitLine("1 + 2") |> Test.equal(None) ])
 
 
 // Review and confirm a commit inside the tab. Cancellation preserves the draft.
@@ -253,58 +251,46 @@ test promptCommitStaysAtThePrompt =
         onboarding = { there.onboarding with confirm = "commit add greet -y" } }
 
   let noMods =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let refused =
     stayed(
-      Cli.Workspace.handleKey(
-        asking,
-        Stdlib.Cli.Stdin.Key.Key.N,
-        noMods,
-        Some("n")))
+      Cli.Workspace.handleKey(asking, Cli.Stdin.Key.Key.N, noMods, Some("n")))
 
   let escaped =
     stayed(
-      Cli.Workspace.handleKey(
-        asking,
-        Stdlib.Cli.Stdin.Key.Key.Escape,
-        noMods,
-        None))
+      Cli.Workspace.handleKey(asking, Cli.Stdin.Key.Key.Escape, noMods, None))
 
   let log(s: Option<Cli.Workspace.State>): List<String> =
     match s with
-    | Some(s) ->
-      s.onboarding.log
-      |> Stdlib.List.map(fun l -> Stdlib.Cli.Tui.Text.stripSgr(l))
+    | Some(s) -> s.onboarding.log |> List.map(fun l -> Cli.Tui.Text.stripSgr(l))
     | None -> [ "left the tab" ]
 
-  Stdlib.Test.all(
+  Test.all(
     [ log(empty)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "› commit add greet", "Nothing to commit: your draft is empty.", "" ])
 
-      (empty |> Stdlib.Option.map(fun s -> s.onboarding.confirm))
-      |> Stdlib.Test.equal(Some(""))
+      (empty |> Option.map(fun s -> s.onboarding.confirm))
+      |> Test.equal(Some(""))
 
       // Answering n dismisses the question without running the command.
       (refused
-       |> Stdlib.Option.map(fun s ->
+       |> Option.map(fun s ->
          (s.onboarding.confirm, s.ux, s.onboarding.field.text)))
-      |> Stdlib.Test.equal(Some(("", Cli.Workspace.Ux.Workspace, "")))
+      |> Test.equal(Some(("", Cli.Workspace.Ux.Workspace, "")))
 
-      log(refused) |> Stdlib.Test.equal([ "Left as a draft.", "" ])
+      log(refused) |> Test.equal([ "Left as a draft.", "" ])
 
       // Esc cancels the question without leaving the tab.
-      (escaped |> Stdlib.Option.map(fun s -> (s.onboarding.confirm, s.ux)))
-      |> Stdlib.Test.equal(Some(("", Cli.Workspace.Ux.Workspace))) ])
+      (escaped |> Option.map(fun s -> (s.onboarding.confirm, s.ux)))
+      |> Test.equal(Some(("", Cli.Workspace.Ux.Workspace))) ])
 
 
 // The checklist offers the selected command and advances within its group.
 test tourChecklist =
   let noMods =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let start = workspaceState()
   // Construct the state directly to avoid using this instance's config.
@@ -331,18 +317,13 @@ test tourChecklist =
   // Checklist entries are identified by topic and command.
   let basics =
     Cli.Workspace.tourBasicItems
-    |> Stdlib.List.map(fun pair ->
-      "tour/the basics/" + Stdlib.Tuple2.first(pair))
+    |> List.map(fun pair -> "tour/the basics/" + Tuple2.first(pair))
 
   let ranOne = [ "tour/the basics/1 + 2" ]
-  let seenAll =
-    Cli.Workspace.tourTopics |> Stdlib.List.map(fun t -> "seen/tour/" + t)
-
-  let seenButWeb =
-    seenAll |> Stdlib.List.filter(fun id -> id != "seen/tour/the web")
-
-  let t0 = Stdlib.DateTime.fromSeconds(0)
-  let t1 = Stdlib.DateTime.fromSeconds(60)
+  let seenAll = Cli.Workspace.tourTopics |> List.map(fun t -> "seen/tour/" + t)
+  let seenButWeb = seenAll |> List.filter(fun id -> id != "seen/tour/the web")
+  let t0 = DateTime.fromSeconds(0)
+  let t1 = DateTime.fromSeconds(60)
   let recorded =
     let once = Cli.Workspace.onboardingWith([], "tour/the basics/1 + 2", t0)
 
@@ -351,92 +332,85 @@ test tourChecklist =
 
     Cli.Workspace.onboardingWith(twice, "tour/the basics/1 + 2", t1)
 
-  let plain(s: String): String = Stdlib.Cli.Tui.Text.stripSgr(s)
+  let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
   let down =
-    match Cli.Workspace.handleTourKey(
-            there,
-            Stdlib.Cli.Stdin.Key.Key.DownArrow) with
+    match Cli.Workspace.handleTourKey(there, Cli.Stdin.Key.Key.DownArrow) with
     | Some(Continue(s)) -> s.onboarding.menu.selected
     | _ -> 0 - 1
 
-  Stdlib.Test.all(
+  Test.all(
     [ // The first step explains the tour.
       Cli.Workspace.onboardingSuggestion(there.onboarding)
-      |> Stdlib.Test.equal("help tour")
+      |> Test.equal("help tour")
 
       plain(Cli.Workspace.onboardingGuidance(there.onboarding))
-      |> Stdlib.Test.equal("start here · What this tour is, and how to use it")
+      |> Test.equal("start here · What this tour is, and how to use it")
 
-      down |> Stdlib.Test.equal(1)
+      down |> Test.equal(1)
 
       // Show the selected item with its group and its position in it.
       plain(Cli.Workspace.tourGuidance(menuOf([], 1)))
-      |> Stdlib.Test.equal("the basics 1 of 6 · Run some code")
+      |> Test.equal("the basics 1 of 6 · Run some code")
 
       // Completed items remain available to run again.
-      Cli.Workspace.tourSuggestion(menuOf(ranOne, 1))
-      |> Stdlib.Test.equal("1 + 2")
+      Cli.Workspace.tourSuggestion(menuOf(ranOne, 1)) |> Test.equal("1 + 2")
 
       plain(Cli.Workspace.tourGuidance(menuOf(ranOne, 1)))
-      |> Stdlib.Test.equal(
-        "✓ done · the basics  Run some code    ⏎ runs it again")
+      |> Test.equal("✓ done · the basics  Run some code    ⏎ runs it again")
 
       // Repeating a command leaves the marks unchanged.
       (Cli.Workspace.tourMarked(
          { there.onboarding with menu = menuOf(ranOne, 1) })).menu.done
-      |> Stdlib.Test.equal(ranOne)
+      |> Test.equal(ranOne)
 
       // A completed group waits for the next choice.
       (plain(Cli.Workspace.tourGuidance(menuOf(basics, 1)))
-       |> Stdlib.String.startsWith(
-         "✓ the basics done.  Want to keep exploring?"))
-      |> Stdlib.Test.equal(true)
+       |> String.startsWith("✓ the basics done.  Want to keep exploring?"))
+      |> Test.equal(true)
 
       // Finishing a section is recorded once, and a step it lacks then reads as new.
       Cli.Workspace.tourSectionFinished(menuOf(basics, 1), "the basics")
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       Cli.Workspace.tourSectionFinished(
-        menuOf(Stdlib.List.drop(basics, 1), 1),
+        menuOf(List.drop(basics, 1), 1),
         "the basics")
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       Cli.Workspace.tourSectionFinished(
-        menuOf(Stdlib.List.append(basics, "tour/the basics"), 1),
+        menuOf(List.append(basics, "tour/the basics"), 1),
         "the basics")
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       plain(Cli.Workspace.tourGuidance(menuOf([ "tour/the basics" ], 1)))
-      |> Stdlib.Test.equal("new in the basics · Run some code")
+      |> Test.equal("new in the basics · Run some code")
 
       // Only someone who has opened the tour hears about new items, and only once.
-      Cli.Workspace.tourNewItems([]) |> Stdlib.Test.equal([])
+      Cli.Workspace.tourNewItems([]) |> Test.equal([])
 
-      Cli.Workspace.tourNewItems(seenAll) |> Stdlib.Test.equal([])
+      Cli.Workspace.tourNewItems(seenAll) |> Test.equal([])
 
-      Cli.Workspace.tourNewItems(seenButWeb)
-      |> Stdlib.Test.equal([ "tour/the web" ])
+      Cli.Workspace.tourNewItems(seenButWeb) |> Test.equal([ "tour/the web" ])
 
-      Cli.Workspace.tourNewItems(
-        Stdlib.List.append(seenButWeb, "hint/tour/the web"))
-      |> Stdlib.Test.equal([])
+      Cli.Workspace.tourNewItems(List.append(seenButWeb, "hint/tour/the web"))
+      |> Test.equal([])
 
       Cli.Workspace.tourNewItems(
-        Stdlib.List.concat(
+        List.concat(
           seenAll,
-          Stdlib.List.append(Stdlib.List.drop(basics, 1), "tour/the basics")))
-      |> Stdlib.Test.equal([ "tour/the basics/1 + 2" ])
+          List.append(List.drop(basics, 1), "tour/the basics")))
+      |> Test.equal([ "tour/the basics/1 + 2" ])
 
-      Cli.Workspace.tourNewHint([]) |> Stdlib.Test.equal(None)
+      Cli.Workspace.tourNewHint([]) |> Test.equal(None)
 
       (Cli.Workspace.tourNewHint([ "tour/the web", "tour/the basics/1 + 2" ])
-       |> Stdlib.Option.map(plain))
-      |> Stdlib.Test.equal(
+       |> Option.map(plain))
+      |> Test.equal(
         Some("new in the tour: more in the basics, the web · dark tour"))
 
       // Each item done gets its own record, kept from the first time.
       recorded
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ Cli.Workspace.OnboardingRecord
             { item = "tour/the basics/1 + 2", at = t0 }
 
@@ -444,8 +418,8 @@ test tourChecklist =
             { item = "tour/the web/serve stop", at = t1 } ])
 
       // Each group has a heading, count, items and spacer.
-      (Cli.Workspace.tourRows(menuOf([], 0)) |> Stdlib.List.take(5))
-      |> Stdlib.Test.equal(
+      (Cli.Workspace.tourRows(menuOf([], 0)) |> List.take(5))
+      |> Test.equal(
         [ Cli.Workspace.TourRow.Topic("start here")
           Cli.Workspace.TourRow.Step(0)
           Cli.Workspace.TourRow.Gap
@@ -453,7 +427,7 @@ test tourChecklist =
           Cli.Workspace.TourRow.Step(1) ])
 
       Cli.Workspace.tourTopics
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "start here"
           "the basics"
           "look around"
@@ -465,24 +439,22 @@ test tourChecklist =
       // The prompt accepts q as text. Esc goes to the workspace.
       (match Cli.Workspace.handleKey(
                there,
-               Stdlib.Cli.Stdin.Key.Key.Escape,
+               Cli.Stdin.Key.Key.Escape,
                noMods,
                None) with
        | Continue(s) -> s.ux
        | _ -> Cli.Workspace.Ux.Tour)
-      |> Stdlib.Test.equal(Cli.Workspace.Ux.Workspace) ])
+      |> Test.equal(Cli.Workspace.Ux.Workspace) ])
 
 
 // Submit q, quit or exit as a complete line, or press Ctrl+D at an empty prompt, then y. A
 // single q must be safe even when the left column has focus.
 test promptTabsCanBeQuit =
   let noMods =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let ctrl =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = true, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 
   let there =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
@@ -494,7 +466,7 @@ test promptTabsCanBeQuit =
     | Launch(s, _) -> Some(s)
 
   let press(st: Cli.Workspace.State, ch: String): Cli.Workspace.Step =
-    Cli.Workspace.handleKey(st, Stdlib.Cli.Stdin.Key.Key.Y, noMods, Some(ch))
+    Cli.Workspace.handleKey(st, Cli.Stdin.Key.Key.Y, noMods, Some(ch))
 
   // Quitting asks first; y quits, anything else stays.
   let quitsOnY(step: Cli.Workspace.Step): Bool =
@@ -508,13 +480,12 @@ test promptTabsCanBeQuit =
   let typing(st: Cli.Workspace.State, line: String): Cli.Workspace.State =
     { st with
         onboarding =
-          { st.onboarding with
-              field = Stdlib.Cli.UI.TextField.fromText(line) } }
+          { st.onboarding with field = Cli.UI.TextField.fromText(line) } }
 
   let enterIn(st: Cli.Workspace.State, line: String): Cli.Workspace.Step =
     Cli.Workspace.handleKey(
       typing(st, line),
-      Stdlib.Cli.Stdin.Key.Key.Enter,
+      Cli.Stdin.Key.Key.Enter,
       noMods,
       None)
 
@@ -526,69 +497,59 @@ test promptTabsCanBeQuit =
 
   let tour = Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Tour)
   let fromTour = after(enterIn(tour, "q"))
-  Stdlib.Test.all(
+  Test.all(
     [ // A single q inserts text.
       after(
-        Cli.Workspace.handleKey(
-          there,
-          Stdlib.Cli.Stdin.Key.Key.Q,
-          noMods,
-          Some("q")))
-      |> Stdlib.Option.map(fun s -> s.onboarding.workspace.dialog)
-      |> Stdlib.Test.equal(Some(None))
+        Cli.Workspace.handleKey(there, Cli.Stdin.Key.Key.Q, noMods, Some("q")))
+      |> Option.map(fun s -> s.onboarding.workspace.dialog)
+      |> Test.equal(Some(None))
 
-      enter("q") |> Stdlib.Test.equal(true)
+      enter("q") |> Test.equal(true)
 
-      enter("quit") |> Stdlib.Test.equal(true)
+      enter("quit") |> Test.equal(true)
 
-      enter("exit") |> Stdlib.Test.equal(true)
+      enter("exit") |> Test.equal(true)
 
       // A quit command must match the entire line.
-      enter("quite") |> Stdlib.Test.equal(false)
+      enter("quite") |> Test.equal(false)
 
-      quitsOnY(
-        Cli.Workspace.handleKey(there, Stdlib.Cli.Stdin.Key.Key.D, ctrl, None))
-      |> Stdlib.Test.equal(true)
+      quitsOnY(Cli.Workspace.handleKey(there, Cli.Stdin.Key.Key.D, ctrl, None))
+      |> Test.equal(true)
 
       // Ctrl+D preserves nonempty input.
       quitsOnY(
         Cli.Workspace.handleKey(
           typing(there, "1 +"),
-          Stdlib.Cli.Stdin.Key.Key.D,
+          Cli.Stdin.Key.Key.D,
           ctrl,
           None))
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       // A single q in the left column keeps the session open.
       quitsOnY(
-        Cli.Workspace.handleKey(
-          inMenu,
-          Stdlib.Cli.Stdin.Key.Key.Q,
-          noMods,
-          Some("q")))
-      |> Stdlib.Test.equal(false)
+        Cli.Workspace.handleKey(inMenu, Cli.Stdin.Key.Key.Q, noMods, Some("q")))
+      |> Test.equal(false)
 
       // From the tour, w goes back to the workspace instead.
-      (fromTour
-       |> Stdlib.Option.andThen(fun s -> s.onboarding.workspace.dialog))
-      |> Stdlib.Test.equal(Some(Cli.Workspace.Dialog.Quit("the tour")))
+      (fromTour |> Option.andThen(fun s -> s.onboarding.workspace.dialog))
+      |> Test.equal(Some(Cli.Workspace.Dialog.Quit("the tour")))
 
       (fromTour
-       |> Stdlib.Option.andThen(fun s -> after(press(s, "w")))
-       |> Stdlib.Option.map(fun s -> s.ux))
-      |> Stdlib.Test.equal(Some(Cli.Workspace.Ux.Workspace)) ])
+       |> Option.andThen(fun s -> after(press(s, "w")))
+       |> Option.map(fun s -> s.ux))
+      |> Test.equal(Some(Cli.Workspace.Ux.Workspace)) ])
 
 
 // Read each agent's log into the same commands and replies, and ignore tool output.
 test agentLogIsRead =
   let plain(lines: List<String>): List<String> =
-    lines |> Stdlib.List.map(fun l -> Stdlib.Cli.Tui.Text.stripSgr(l))
+    lines |> List.map(fun l -> Cli.Tui.Text.stripSgr(l))
 
   let sample(file: String): List<String> =
-    Stdlib.Cli.File.readText("backend/testfiles/data/ai-agents/" + file)
-    |> Stdlib.Result.withDefault("")
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.filter(fun l -> l != "")
+    Cli.File.readText("backend/testfiles/data/ai-agents/" + file)
+    |> Result.withDefault("")
+    |> String.split("\n")
+    |> List.filter(fun l -> l != "")
 
   let read(agent: Cli.Workspace.AiAgent, file: String): List<String> =
     sample(file)
@@ -598,12 +559,12 @@ test agentLogIsRead =
   let session(agent: Cli.Workspace.AiAgent, file: String): List<String> =
     sample(file)
     |> Cli.Workspace.listFlatMap(fun l ->
-      Stdlib.Option.toList(Cli.Workspace.aiSession(agent, l)))
+      Option.toList(Cli.Workspace.aiSession(agent, l)))
 
   let ran = "  ▸ dark fn Me.Ai.double '(x: Int64): Int64 = x * 2'"
-  Stdlib.Test.all(
+  Test.all(
     [ read(Cli.Workspace.AiAgent.Claude, "claude.jsonl")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "I will make the branch first."
           ran
           "Made \"double\"."
@@ -612,10 +573,10 @@ test agentLogIsRead =
           "sh: claude: not found" ])
 
       session(Cli.Workspace.AiAgent.Claude, "claude.jsonl")
-      |> Stdlib.Test.equal([ "8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f" ])
+      |> Test.equal([ "8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f" ])
 
       read(Cli.Workspace.AiAgent.Codex, "codex.jsonl")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ ran
           "Made \"double\"."
           "It doubles."
@@ -624,7 +585,7 @@ test agentLogIsRead =
           "sh: codex: not found" ])
 
       session(Cli.Workspace.AiAgent.Codex, "codex.jsonl")
-      |> Stdlib.Test.equal([ "0199a213-81c0-7800-8aa1-bbab2a035a53" ]) ])
+      |> Test.equal([ "0199a213-81c0-7800-8aa1-bbab2a035a53" ]) ])
 
 
 // Each agent's invocation: the request, the limit to `dark` commands, and the session to resume.
@@ -633,67 +594,63 @@ test agentCallIsBuilt =
   let home = Cli.Workspace.aiHome()
   let claude = Cli.Workspace.AiAgent.Claude
   let codex = Cli.Workspace.AiAgent.Codex
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Workspace.aiAgentCall(claude, "/d", "s1")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         $"claude -p \"$(cat '/d/prompt.txt')\" --append-system-prompt \"$(cat '/d/briefing.txt')\" --allowedTools 'Bash({dark}:*)' --output-format stream-json --verbose --resume 's1'")
 
       Cli.Workspace.aiAgentCall(codex, "/d", "")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         $"codex exec --json --skip-git-repo-check --sandbox workspace-write --add-dir '{home}' -c approval_policy=never \"$(cat '/d/prompt.txt')\"")
 
       Cli.Workspace.aiAgentCall(codex, "/d", "s1")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         $"codex exec --json --skip-git-repo-check --sandbox workspace-write --add-dir '{home}' -c approval_policy=never resume 's1' \"$(cat '/d/prompt.txt')\"")
 
       // Codex has no flag for the briefing, so its first request carries it.
       Cli.Workspace.aiPrompt(codex, "hi", "")
-      |> Stdlib.Test.equal(Cli.Workspace.aiBriefing() + "\n\nhi")
+      |> Test.equal(Cli.Workspace.aiBriefing() + "\n\nhi")
 
-      Cli.Workspace.aiPrompt(codex, "hi", "s1") |> Stdlib.Test.equal("hi")
+      Cli.Workspace.aiPrompt(codex, "hi", "s1") |> Test.equal("hi")
 
-      Cli.Workspace.aiPrompt(claude, "hi", "") |> Stdlib.Test.equal("hi")
+      Cli.Workspace.aiPrompt(claude, "hi", "") |> Test.equal("hi")
 
       // Without the program, the tour says which agent to install.
-      Stdlib.String.contains(
+      String.contains(
         Cli.Workspace.aiCommand(codex, "/d", "/d/log", ""),
         "the agent is Codex: install it so `codex` is on your PATH")
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 // Check the workspace's initial layout, prompt completions and focus changes.
 test workspaceTab =
-  let plain(s: String): String = Stdlib.Cli.Tui.Text.stripSgr(s)
+  let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
   let typing(text: String): Cli.Workspace.State =
     { there with
         onboarding =
-          { there.onboarding with
-              field = Stdlib.Cli.UI.TextField.fromText(text) } }
+          { there.onboarding with field = Cli.UI.TextField.fromText(text) } }
 
   let words(text: String): List<String> =
     Cli.Workspace.completionsFor(there, text)
-    |> Stdlib.List.map(fun pair -> Stdlib.Tuple2.first(pair))
+    |> List.map(fun pair -> Tuple2.first(pair))
 
   let key(
     st: Cli.Workspace.State,
-    k: Stdlib.Cli.Stdin.Key.Key,
+    k: Cli.Stdin.Key.Key,
     c: Option<String>)
     : Option<Cli.Workspace.State> =
     let plainKey =
-      Stdlib.Cli.Stdin.Modifiers.Modifiers
-        { alt = false, ctrl = false, shift = false }
+      Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
     match Cli.Workspace.handleWorkspaceKey(st, k, plainKey, c) with
     | Some(Continue(s)) -> Some(s)
     | _ -> None
 
   let completing = Cli.Workspace.withCompletions(there, typing("br"))
-  let completed = key(completing, Stdlib.Cli.Stdin.Key.Key.Tab, None)
-  let region =
-    Stdlib.Cli.UI.Layout.Region { top = 2, left = 1, rows = 30, cols = 100 }
-
+  let completed = key(completing, Cli.Stdin.Key.Key.Tab, None)
+  let region = Cli.UI.Layout.Region { top = 2, left = 1, rows = 30, cols = 100 }
   let withPanel =
     { there with
         peek =
@@ -707,65 +664,64 @@ test workspaceTab =
                 collapsed = false
                 focused = false
                 isRuns = false
-                values = Stdlib.Dict.empty }) }
+                values = Dict.empty }) }
 
-  Stdlib.Test.all(
-    [ there.ux |> Stdlib.Test.equal(Cli.Workspace.Ux.Workspace)
+  Test.all(
+    [ there.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
 
       // The package tree opens with focus on the prompt.
       (there.onboarding.tree.shown, there.onboarding.tree.focused)
-      |> Stdlib.Test.equal((true, false))
+      |> Test.equal((true, false))
 
       // The workspace has no tour suggestion.
-      Cli.Workspace.onboardingSuggestion(there.onboarding)
-      |> Stdlib.Test.equal("")
+      Cli.Workspace.onboardingSuggestion(there.onboarding) |> Test.equal("")
 
       // Restore the other prompt when leaving the workspace for the tour.
       (Cli.Workspace.switchUx(
          there,
          Cli.Workspace.Ux.Tour)).onboarding.workspace.on
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       // Complete command names in the first word and leave expressions alone.
-      words("br") |> Stdlib.Test.equal([ "branch ", "branches " ])
+      words("br") |> Test.equal([ "branch ", "branches " ])
 
-      words("") |> Stdlib.Test.equal([])
+      words("") |> Test.equal([])
 
-      words("1 + ") |> Stdlib.Test.equal([])
+      words("1 + ") |> Test.equal([])
 
       // Tab accepts the selected completion.
       (completing.onboarding.workspace.completions
-       |> Stdlib.List.map(fun pair -> Stdlib.Tuple2.first(pair)))
-      |> Stdlib.Test.equal([ "branch ", "branches " ])
+       |> List.map(fun pair -> Tuple2.first(pair)))
+      |> Test.equal([ "branch ", "branches " ])
 
-      (completed |> Stdlib.Option.map(fun s -> s.onboarding.field.text))
-      |> Stdlib.Test.equal(Some("branch "))
+      (completed |> Option.map(fun s -> s.onboarding.field.text))
+      |> Test.equal(Some("branch "))
 
       // Only the workspace reserves space for the search bar.
-      (Cli.Workspace.bodyArea(there, region)).top |> Stdlib.Test.equal(4)
+      (Cli.Workspace.bodyArea(there, region)).top |> Test.equal(4)
 
       (Cli.Workspace.bodyArea(
          Cli.Workspace.switchUx(there, Cli.Workspace.Ux.Tour),
          region)).top
-      |> Stdlib.Test.equal(2)
+      |> Test.equal(2)
 
       // Esc folds the open panel. With no panel, the workspace handler passes Esc to the prompt.
-      (key(withPanel, Stdlib.Cli.Stdin.Key.Key.Escape, None)
-       |> Stdlib.Option.map(fun s -> s.onboarding.workspace.folded))
-      |> Stdlib.Test.equal(Some(true))
+      (key(withPanel, Cli.Stdin.Key.Key.Escape, None)
+       |> Option.map(fun s -> s.onboarding.workspace.folded))
+      |> Test.equal(Some(true))
 
-      Stdlib.Option.isNone(key(there, Stdlib.Cli.Stdin.Key.Key.Escape, None))
-      |> Stdlib.Test.equal(true)
+      Option.isNone(key(there, Cli.Stdin.Key.Key.Escape, None))
+      |> Test.equal(true)
 
       // Esc leaves search.
       (key(
          Cli.Workspace.withWorkspace(
            there,
            { there.onboarding.workspace with searching = true }),
-         Stdlib.Cli.Stdin.Key.Key.Escape,
+         Cli.Stdin.Key.Key.Escape,
          None)
-       |> Stdlib.Option.map(fun s -> s.onboarding.workspace.searching))
-      |> Stdlib.Test.equal(Some(false)) ])
+       |> Option.map(fun s -> s.onboarding.workspace.searching))
+      |> Test.equal(Some(false)) ])
 
 
 // Switching prompt tabs saves and restores each tab's scrollback.
@@ -780,22 +736,22 @@ test promptTabsKeepTheirOwnScrollback =
   let backInWorkspace =
     Cli.Workspace.switchUx(typed, Cli.Workspace.Ux.Workspace)
 
-  Stdlib.Test.all(
-    [ ran.onboarding.log |> Stdlib.Test.equal([ "› status", "branch main" ])
+  Test.all(
+    [ ran.onboarding.log |> Test.equal([ "› status", "branch main" ])
 
-      inChecklist.onboarding.log |> Stdlib.Test.equal([])
+      inChecklist.onboarding.log |> Test.equal([])
 
       backInWorkspace.onboarding.log
-      |> Stdlib.Test.equal([ "› status", "branch main" ])
+      |> Test.equal([ "› status", "branch main" ])
 
       (Cli.Workspace.switchUx(
          backInWorkspace,
          Cli.Workspace.Ux.Tour)).onboarding.log
-      |> Stdlib.Test.equal([ "› 1 + 2", "3" ])
+      |> Test.equal([ "› 1 + 2", "3" ])
 
       // Selecting the current tab preserves state.
       (Cli.Workspace.switchUx(ran, Cli.Workspace.Ux.Workspace)).onboarding.log
-      |> Stdlib.Test.equal([ "› status", "branch main" ]) ])
+      |> Test.equal([ "› status", "branch main" ]) ])
 
 
 // Up and Down navigate the workspace history. Moving past the newest entry restores the draft.
@@ -807,7 +763,7 @@ test workspacePromptHistory =
       { opened with
           onboarding =
             { opened.onboarding with
-                field = Stdlib.Cli.UI.TextField.fromText("half ty") } },
+                field = Cli.UI.TextField.fromText("half ty") } },
       { opened.onboarding.workspace with history = [ "status", "1 + 2" ] })
 
   let line(st: Cli.Workspace.State): String = st.onboarding.field.text
@@ -819,26 +775,26 @@ test workspacePromptHistory =
 
   let once = up(there)
   let twice = up(once)
-  Stdlib.Test.all(
-    [ line(once) |> Stdlib.Test.equal("1 + 2")
+  Test.all(
+    [ line(once) |> Test.equal("1 + 2")
 
-      line(twice) |> Stdlib.Test.equal("status")
+      line(twice) |> Test.equal("status")
 
       // Stop at the oldest entry.
-      line(up(twice)) |> Stdlib.Test.equal("status")
+      line(up(twice)) |> Test.equal("status")
 
-      line(down(twice)) |> Stdlib.Test.equal("1 + 2")
+      line(down(twice)) |> Test.equal("1 + 2")
 
       // Restore the unfinished line.
-      line(down(once)) |> Stdlib.Test.equal("half ty")
+      line(down(once)) |> Test.equal("half ty")
 
-      line(down(there)) |> Stdlib.Test.equal("half ty")
+      line(down(there)) |> Test.equal("half ty")
 
       // Suppress completions during history navigation.
       (Cli.Workspace.withCompletions(
          there,
          once)).onboarding.workspace.completions
-      |> Stdlib.Test.equal([])
+      |> Test.equal([])
 
       // Editing a recalled line resumes completion.
       (Cli.Workspace.withCompletions(
@@ -847,9 +803,9 @@ test workspacePromptHistory =
              onboarding =
                { once.onboarding with
                    field =
-                     Stdlib.Cli.UI.TextField.fromText(
+                     Cli.UI.TextField.fromText(
                        "1 + 23") } })).onboarding.workspace.historyAt
-      |> Stdlib.Test.equal(0) ])
+      |> Test.equal(0) ])
 
 
 // Delay store searches until typing pauses, narrow cached results locally and load items only
@@ -867,7 +823,7 @@ test workspaceSearchWaitsAndNarrows =
   let workspace(text: String): Cli.Workspace.WorkspaceState =
     { opened.onboarding.workspace with
         searching = true
-        search = Stdlib.Cli.UI.TextField.fromText(text) }
+        search = Cli.UI.TextField.fromText(text) }
 
   let asked = Cli.Workspace.afterTyping(opened, workspace("to"))
   let answered =
@@ -884,42 +840,41 @@ test workspaceSearchWaitsAndNarrows =
     Cli.Workspace.afterTyping(answered, answered.onboarding.workspace)
 
   let names(st: Cli.Workspace.State): List<String> =
-    st.onboarding.workspace.hits |> Stdlib.List.map(fun h -> h.name)
+    st.onboarding.workspace.hits |> List.map(fun h -> h.name)
 
   let tick = (Cli.Workspace.component()).tickMs
-  Stdlib.Test.all(
+  Test.all(
     [ // A new query schedules a search on the next tick.
-      asked.onboarding.workspace.pending |> Stdlib.Test.equal(true)
+      asked.onboarding.workspace.pending |> Test.equal(true)
 
       (tick(opened), tick(asked))
-      |> Stdlib.Test.equal((None, Some(Cli.Workspace.searchPauseMs)))
+      |> Test.equal((None, Some(Cli.Workspace.searchPauseMs)))
 
       // Filter cached results immediately, ranking prefixes first and functions before tests.
-      narrowed.onboarding.workspace.pending |> Stdlib.Test.equal(false)
+      narrowed.onboarding.workspace.pending |> Test.equal(false)
 
-      names(narrowed)
-      |> Stdlib.Test.equal([ "toUppercase", "Tests.toUppercase" ])
+      names(narrowed) |> Test.equal([ "toUppercase", "Tests.toUppercase" ])
 
       // Skip single-character searches.
       (Cli.Workspace.afterTyping(
          answered,
          workspace("t"))).onboarding.workspace.pending
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       // Moving the selection leaves the panel closed.
       (Cli.Workspace.hitMoved(narrowed, 1)).onboarding.workspace.hit
-      |> Stdlib.Test.equal(1)
+      |> Test.equal(1)
 
-      (Cli.Workspace.hitMoved(narrowed, 1)).peek |> Stdlib.Test.equal(None)
+      (Cli.Workspace.hitMoved(narrowed, 1)).peek |> Test.equal(None)
 
       (Cli.Workspace.hitPicked(narrowed)).onboarding.workspace.searching
-      |> Stdlib.Test.equal(false) ])
+      |> Test.equal(false) ])
 
 
 // A declaration keyword opens a form that generates source from its fields.
 test workspaceForms =
-  let field(text: String): Stdlib.Cli.UI.TextField.State =
-    Stdlib.Cli.UI.TextField.fromText(text)
+  let field(text: String): Cli.UI.TextField.State =
+    Cli.UI.TextField.fromText(text)
 
   let blank = Cli.Workspace.formOpened(Cli.Workspace.FormKind.NewFn, "")
   let filled =
@@ -930,7 +885,7 @@ test workspaceForms =
             (field("tax"), field("Int64"))
             Cli.Workspace.emptyPair() ]
         returns = field("Int64")
-        body = Stdlib.Cli.UI.Editor.fromText("let sum = 1\nsum + tax") }
+        body = Cli.UI.Editor.fromText("let sum = 1\nsum + tax") }
 
   let aType =
     { Cli.Workspace.formOpened(Cli.Workspace.FormKind.NewType, "") with
@@ -942,7 +897,7 @@ test workspaceForms =
 
   let aVal =
     { Cli.Workspace.formOpened(Cli.Workspace.FormKind.NewVal, "Me.Shop") with
-        body = Stdlib.Cli.UI.Editor.fromText("42") }
+        body = Cli.UI.Editor.fromText("42") }
 
   // Naming the last pair appends another blank row.
   let grown =
@@ -951,73 +906,72 @@ test workspaceForms =
       Cli.Workspace.FormSlot.SlotPairName(0),
       field("x"))
 
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Workspace.formKindOf("fn")
-      |> Stdlib.Test.equal(Some(Cli.Workspace.FormKind.NewFn))
+      |> Test.equal(Some(Cli.Workspace.FormKind.NewFn))
 
-      Cli.Workspace.formKindOf("fn Me.x") |> Stdlib.Test.equal(None)
+      Cli.Workspace.formKindOf("fn Me.x") |> Test.equal(None)
 
-      Cli.Workspace.formKindOf("status") |> Stdlib.Test.equal(None)
+      Cli.Workspace.formKindOf("status") |> Test.equal(None)
 
       // Check Tab order.
       Cli.Workspace.formSlots(blank)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ Cli.Workspace.FormSlot.SlotName
           Cli.Workspace.FormSlot.SlotPairName(0)
           Cli.Workspace.FormSlot.SlotPairType(0)
           Cli.Workspace.FormSlot.SlotReturns
           Cli.Workspace.FormSlot.SlotBody ])
 
-      Stdlib.List.length(grown.pairs) |> Stdlib.Test.equal(2)
+      List.length(grown.pairs) |> Test.equal(2)
 
       // Bare names use the current module or Me.
       Cli.Workspace.formPlace(filled, "")
-      |> Stdlib.Test.equal(([ "Me", "Shop" ], "total"))
+      |> Test.equal(([ "Me", "Shop" ], "total"))
 
       Cli.Workspace.formPlace({ blank with name = field("total") }, "")
-      |> Stdlib.Test.equal(([ "Me" ], "total"))
+      |> Test.equal(([ "Me" ], "total"))
 
       Cli.Workspace.formPlace({ blank with name = field("total") }, "Me.Shop")
-      |> Stdlib.Test.equal(([ "Me", "Shop" ], "total"))
+      |> Test.equal(([ "Me", "Shop" ], "total"))
 
       // Omit empty pairs and indent the body.
       Cli.Workspace.formSource(filled, "total")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Ok(
           "let total(prices: List<Int64>, tax: Int64): Int64 =\n  let sum = 1\n  sum + tax"))
 
       Cli.Workspace.formSource(aType, "Item")
-      |> Stdlib.Test.equal(
-        Ok("type Item =\n  { name: String\n    price: Int64 }"))
+      |> Test.equal(Ok("type Item =\n  { name: String\n    price: Int64 }"))
 
       Cli.Workspace.formSource(aVal, "answer")
-      |> Stdlib.Test.equal(Ok("val answer =\n  42"))
+      |> Test.equal(Ok("val answer =\n  42"))
 
       // Prefill the current module prefix.
-      aVal.name.text |> Stdlib.Test.equal("Me.Shop.")
+      aVal.name.text |> Test.equal("Me.Shop.")
 
       // Report one missing field at a time.
       Cli.Workspace.formSource(blank, "")
-      |> Stdlib.Test.equal(Error("Give it a name first."))
+      |> Test.equal(Error("Give it a name first."))
 
       Cli.Workspace.formSource({ filled with returns = field("") }, "total")
-      |> Stdlib.Test.equal(Error("Say what it returns."))
+      |> Test.equal(Error("Say what it returns."))
 
       Cli.Workspace.formSource(
         { filled with pairs = [ (field("x"), field("")) ] },
         "total")
-      |> Stdlib.Test.equal(Error("`x` needs a type."))
+      |> Test.equal(Error("`x` needs a type."))
 
       Cli.Workspace.formSource(
-        { filled with body = Stdlib.Cli.UI.Editor.emptyBuf() },
+        { filled with body = Cli.UI.Editor.emptyBuf() },
         "total")
-      |> Stdlib.Test.equal(Error("Its body is empty.")) ])
+      |> Test.equal(Error("Its body is empty.")) ])
 
 
 // Generate record, enum and alias declarations from the selected shape.
 test workspaceTypeShapes =
-  let field(text: String): Stdlib.Cli.UI.TextField.State =
-    Stdlib.Cli.UI.TextField.fromText(text)
+  let field(text: String): Cli.UI.TextField.State =
+    Cli.UI.TextField.fromText(text)
 
   let fresh =
     { Cli.Workspace.formOpened(Cli.Workspace.FormKind.NewType, "") with
@@ -1033,52 +987,52 @@ test workspaceTypeShapes =
   let anAlias =
     { Cli.Workspace.formShaped(fresh, 2) with returns = field("List<Int64>") }
 
-  Stdlib.Test.all(
+  Test.all(
     [ // The shape choice follows the name.
       Cli.Workspace.formSlots(fresh)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ Cli.Workspace.FormSlot.SlotName, Cli.Workspace.FormSlot.SlotShape ])
 
-      (Cli.Workspace.formSource(fresh, "Size") |> Stdlib.Result.isError)
-      |> Stdlib.Test.equal(true)
+      (Cli.Workspace.formSource(fresh, "Size") |> Result.isError)
+      |> Test.equal(true)
 
       (Cli.Workspace.formShaped(fresh, 0)).shape
-      |> Stdlib.Test.equal(Cli.Workspace.TypeShape.Record)
+      |> Test.equal(Cli.Workspace.TypeShape.Record)
 
       // Focus the first field after choosing a shape.
-      (Cli.Workspace.formShaped(fresh, 1)).at |> Stdlib.Test.equal(1)
+      (Cli.Workspace.formShaped(fresh, 1)).at |> Test.equal(1)
 
       // Omit parentheses for cases without a payload.
       Cli.Workspace.formSource(anEnum, "Size")
-      |> Stdlib.Test.equal(Ok("type Size =\n  | Small\n  | Large(Int64)"))
+      |> Test.equal(Ok("type Size =\n  | Small\n  | Large(Int64)"))
 
       Cli.Workspace.formSlots(anAlias)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ Cli.Workspace.FormSlot.SlotName, Cli.Workspace.FormSlot.SlotReturns ])
 
       Cli.Workspace.formSource(anAlias, "Prices")
-      |> Stdlib.Test.equal(Ok("type Prices = List<Int64>")) ])
+      |> Test.equal(Ok("type Prices = List<Int64>")) ])
 
 
 // Arrow keys move between fields without changing the rendered width.
 test workspaceFormMovesThroughTheCode =
-  let field(text: String): Stdlib.Cli.UI.TextField.State =
-    Stdlib.Cli.UI.TextField.fromText(text)
+  let field(text: String): Cli.UI.TextField.State =
+    Cli.UI.TextField.fromText(text)
 
-  let plain(s: String): String = Stdlib.Cli.Tui.Text.stripSgr(s)
+  let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
   let form =
     { Cli.Workspace.formOpened(Cli.Workspace.FormKind.NewFn, "") with
         name = field("total")
         pairs =
           [ (field("prices"), field("List<Int64>")), Cli.Workspace.emptyPair() ]
         returns = field("Int64")
-        body = Stdlib.Cli.UI.Editor.fromText("1") }
+        body = Cli.UI.Editor.fromText("1") }
 
   let row(f: Cli.Workspace.DeclarationForm): String =
     let pieces =
       Cli.Workspace.formRows(f)
-      |> Stdlib.List.head
-      |> Stdlib.Option.withDefault([])
+      |> List.head
+      |> Option.withDefault([])
 
     match Cli.Workspace.formCursor(f) with
     | Some((0, piece, offset)) ->
@@ -1092,30 +1046,30 @@ test workspaceFormMovesThroughTheCode =
 
   // Expect a name, two name and type pairs, a return type and a body.
   let inBody = { form with at = 6 }
-  Stdlib.Test.all(
+  Test.all(
     [ row(inName)
-      |> Stdlib.Test.equal("let total(prices: List<Int64>, ___: ___): Int64 =")
+      |> Test.equal("let total(prices: List<Int64>, ___: ___): Int64 =")
 
       // Moving the cursor changes styling only.
-      row(inParam) |> Stdlib.Test.equal(row(inName))
+      row(inParam) |> Test.equal(row(inName))
 
-      row(inBody) |> Stdlib.Test.equal(row(inName))
+      row(inBody) |> Test.equal(row(inName))
 
       // Enter the field at the nearest end.
       (Cli.Workspace.formField(inParam, Cli.Workspace.FormSlot.SlotPairName(0))
-       |> Stdlib.Option.map(fun f -> f.cursor))
-      |> Stdlib.Test.equal(Some(0))
+       |> Option.map(fun f -> f.cursor))
+      |> Test.equal(Some(0))
 
       (Cli.Workspace.formField(inName, Cli.Workspace.FormSlot.SlotName)
-       |> Stdlib.Option.map(fun f -> f.cursor))
-      |> Stdlib.Test.equal(Some(5))
+       |> Option.map(fun f -> f.cursor))
+      |> Test.equal(Some(5))
 
       // Up from the first body line selects the nearest header field.
-      (Cli.Workspace.formStepRow(inBody, 0 - 1)).at |> Stdlib.Test.equal(0)
+      (Cli.Workspace.formStepRow(inBody, 0 - 1)).at |> Test.equal(0)
 
       // Down from the header reaches the body.
       Cli.Workspace.formSlotAt(Cli.Workspace.formStepRow(inName, 1))
-      |> Stdlib.Test.equal(Cli.Workspace.FormSlot.SlotBody) ])
+      |> Test.equal(Cli.Workspace.FormSlot.SlotBody) ])
 
 
 // The last checklist group routes input to an agent and polls while it works.
@@ -1132,8 +1086,8 @@ test tourAgentGroup =
   let inChecklist = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Tour)
   let aiAt =
     Cli.Workspace.tourIndicesOf(Cli.Workspace.tourAi)
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault(0)
+    |> List.head
+    |> Option.withDefault(0)
 
   let there =
     { inChecklist with
@@ -1148,39 +1102,35 @@ test tourAgentGroup =
               ai = { there.onboarding.ai with running = true } } }
 
   let tick = (Cli.Workspace.component()).tickMs
-  let plain(s: String): String = Stdlib.Cli.Tui.Text.stripSgr(s)
-  Stdlib.Test.all(
-    [ Stdlib.List.contains(Cli.Workspace.tourTopics, "try with ai")
-      |> Stdlib.Test.equal(true)
+  let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
+  Test.all(
+    [ List.contains(Cli.Workspace.tourTopics, "try with ai") |> Test.equal(true)
 
       // Only the agent group treats input as a request.
-      Cli.Workspace.tourOnAi(inChecklist.onboarding.menu)
-      |> Stdlib.Test.equal(false)
+      Cli.Workspace.tourOnAi(inChecklist.onboarding.menu) |> Test.equal(false)
 
-      Cli.Workspace.tourOnAi(there.onboarding.menu) |> Stdlib.Test.equal(true)
+      Cli.Workspace.tourOnAi(there.onboarding.menu) |> Test.equal(true)
 
       (Cli.Workspace.onboardingSuggestion(there.onboarding)
-       |> Stdlib.String.startsWith("create a branch called try-ai"))
-      |> Stdlib.Test.equal(true)
+       |> String.startsWith("create a branch called try-ai"))
+      |> Test.equal(true)
 
       plain(Cli.Workspace.onboardingGuidance(there.onboarding))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "try with ai 1 of 3 · Ask for something in words. Try this, or type your own.")
 
       // All sample requests share one checklist item.
-      Stdlib.List.length(Cli.Workspace.tourIndicesOf("try with ai"))
-      |> Stdlib.Test.equal(1)
+      List.length(Cli.Workspace.tourIndicesOf("try with ai")) |> Test.equal(1)
 
       // A running agent gets a timer and a progress message in place of a suggestion.
-      Cli.Workspace.onboardingSuggestion(working.onboarding)
-      |> Stdlib.Test.equal("")
+      Cli.Workspace.onboardingSuggestion(working.onboarding) |> Test.equal("")
 
       (plain(Cli.Workspace.onboardingGuidance(working.onboarding))
-       |> Stdlib.String.startsWith("working…"))
-      |> Stdlib.Test.equal(true)
+       |> String.startsWith("working…"))
+      |> Test.equal(true)
 
       (tick(there), tick(working))
-      |> Stdlib.Test.equal((None, Some(Cli.Workspace.aiTickMs))) ])
+      |> Test.equal((None, Some(Cli.Workspace.aiTickMs))) ])
 
 
 // Panel tabs preserve scroll positions and reuse already open items.
@@ -1191,10 +1141,10 @@ test workspacePanelTabs =
     Cli.Workspace.showText(st, name, "help", [ "one", "two", "three" ])
 
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> Stdlib.List.map(fun tab -> tab.name)
+    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
 
   let shown(st: Cli.Workspace.State): Option<String> =
-    st.peek |> Stdlib.Option.map(fun p -> p.name)
+    st.peek |> Option.map(fun p -> p.name)
 
   let one = open(there, "help")
   let two = open(one, "help branch")
@@ -1206,39 +1156,37 @@ test workspacePanelTabs =
   let roundAndBack =
     Cli.Workspace.tabStepped(Cli.Workspace.tabStepped(scrolled, 1), 1)
 
-  Stdlib.Test.all(
-    [ names(two) |> Stdlib.Test.equal([ "help", "help branch" ])
+  Test.all(
+    [ names(two) |> Test.equal([ "help", "help branch" ])
 
-      shown(two) |> Stdlib.Test.equal(Some("help branch"))
+      shown(two) |> Test.equal(Some("help branch"))
 
       // Reopening an item keeps the tab count unchanged.
-      names(open(two, "help")) |> Stdlib.Test.equal([ "help", "help branch" ])
+      names(open(two, "help")) |> Test.equal([ "help", "help branch" ])
 
-      shown(open(two, "help")) |> Stdlib.Test.equal(Some("help"))
+      shown(open(two, "help")) |> Test.equal(Some("help"))
 
       // Cycling back restores the scroll position.
-      shown(Cli.Workspace.tabStepped(scrolled, 1))
-      |> Stdlib.Test.equal(Some("help"))
+      shown(Cli.Workspace.tabStepped(scrolled, 1)) |> Test.equal(Some("help"))
 
-      (roundAndBack.peek |> Stdlib.Option.map(fun p -> p.scroll))
-      |> Stdlib.Test.equal(Some(2))
+      (roundAndBack.peek |> Option.map(fun p -> p.scroll))
+      |> Test.equal(Some(2))
 
       // Closing the last tab hides the panel.
-      shown(Cli.Workspace.panelClosed(two)) |> Stdlib.Test.equal(Some("help"))
+      shown(Cli.Workspace.panelClosed(two)) |> Test.equal(Some("help"))
 
       shown(Cli.Workspace.panelClosed(Cli.Workspace.panelClosed(two)))
-      |> Stdlib.Test.equal(None)
+      |> Test.equal(None)
 
-      names(Cli.Workspace.tabClosed(two, 0))
-      |> Stdlib.Test.equal([ "help branch" ])
+      names(Cli.Workspace.tabClosed(two, 0)) |> Test.equal([ "help branch" ])
 
       // Check each tab's start, close button and end columns.
       Cli.Workspace.tabSpots(two)
-      |> Stdlib.Test.equal([ (0, 1, 5, 8), (1, 10, 21, 24) ])
+      |> Test.equal([ (0, 1, 5, 8), (1, 10, 21, 24) ])
 
       // Handle view in the panel and pass ordinary commands through.
-      Stdlib.Option.isNone(Cli.Workspace.runInPanel(there, "status"))
-      |> Stdlib.Test.equal(true) ])
+      Option.isNone(Cli.Workspace.runInPanel(there, "status"))
+      |> Test.equal(true) ])
 
 
 // Folding preserves tabs and exposes a handle for reopening the panel.
@@ -1251,58 +1199,56 @@ test workspacePanelFoldsToAHandle =
   let two = Cli.Workspace.showText(one, "help branch", "help", [ "one" ])
   let folded = Cli.Workspace.panelFolded(two, Cli.Workspace.Pane.PutAway)
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> Stdlib.List.map(fun tab -> tab.name)
+    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
 
   let plainKey =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let afterEsc =
     match Cli.Workspace.handleWorkspaceKey(
             two,
-            Stdlib.Cli.Stdin.Key.Key.Escape,
+            Cli.Stdin.Key.Key.Escape,
             plainKey,
             None) with
     | Some(Continue(s)) -> Some(s)
     | _ -> None
 
-  Stdlib.Test.all(
-    [ Cli.Workspace.panelUp(two) |> Stdlib.Test.equal(true)
+  Test.all(
+    [ Cli.Workspace.panelUp(two) |> Test.equal(true)
 
-      Cli.Workspace.panelUp(folded) |> Stdlib.Test.equal(false)
+      Cli.Workspace.panelUp(folded) |> Test.equal(false)
 
       // The handle names the active tab and counts the others.
-      names(folded) |> Stdlib.Test.equal([ "help", "help branch" ])
+      names(folded) |> Test.equal([ "help", "help branch" ])
 
-      Cli.Workspace.handleText(folded)
-      |> Stdlib.Test.equal(" ‹ help branch +1  ^o ")
+      Cli.Workspace.handleText(folded) |> Test.equal(" ‹ help branch +1  ^o ")
 
       Cli.Workspace.handleText(
         Cli.Workspace.panelFolded(one, Cli.Workspace.Pane.PutAway))
-      |> Stdlib.Test.equal(" ‹ help  ^o ")
+      |> Test.equal(" ‹ help  ^o ")
 
       // Esc folds the panel without dropping tabs.
       (afterEsc
-       |> Stdlib.Option.map(fun s -> (s.onboarding.workspace.folded, names(s))))
-      |> Stdlib.Test.equal(Some((true, [ "help", "help branch" ])))
+       |> Option.map(fun s -> (s.onboarding.workspace.folded, names(s))))
+      |> Test.equal(Some((true, [ "help", "help branch" ])))
 
       // Once folded, the panel leaves Esc to the prompt.
-      Stdlib.Option.isNone(
+      Option.isNone(
         Cli.Workspace.handleWorkspaceKey(
           folded,
-          Stdlib.Cli.Stdin.Key.Key.Escape,
+          Cli.Stdin.Key.Key.Escape,
           plainKey,
           None))
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       // Restoring the panel or opening another item unfolds it.
       Cli.Workspace.panelUp(
         Cli.Workspace.panelFolded(folded, Cli.Workspace.Pane.Open))
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       Cli.Workspace.panelUp(
         Cli.Workspace.showText(folded, "help fn", "help", [ "x" ]))
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 // Tab accepts the highlighted suggestion. Enter accepts it only after explicit navigation.
@@ -1314,7 +1260,7 @@ test workspaceCompletionTakesWhatIsChosen =
       { there with
           onboarding =
             { there.onboarding with
-                field = Stdlib.Cli.UI.TextField.fromText("view Me.") } },
+                field = Cli.UI.TextField.fromText("view Me.") } },
       { there.onboarding.workspace with completions = labels })
 
   let two =
@@ -1322,82 +1268,75 @@ test workspaceCompletionTakesWhatIsChosen =
 
   let many =
     offered(
-      (Stdlib.List.checkedRange(1, 20) |> Stdlib.Result.withDefault([]))
-      |> Stdlib.List.map(fun i ->
+      (List.checkedRange(1, 20) |> Result.withDefault([]))
+      |> List.map(fun i ->
         ("view Me.f" + Stdlib.display(i), "f" + Stdlib.display(i))))
 
   let plainKey =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let key(
     st: Cli.Workspace.State,
-    k: Stdlib.Cli.Stdin.Key.Key)
+    k: Cli.Stdin.Key.Key)
     : Option<Cli.Workspace.State> =
     match Cli.Workspace.handleWorkspaceKey(st, k, plainKey, None) with
     | Some(Continue(s)) -> Some(s)
     | _ -> None
 
   let line(st: Option<Cli.Workspace.State>): Option<String> =
-    st |> Stdlib.Option.map(fun s -> s.onboarding.field.text)
+    st |> Option.map(fun s -> s.onboarding.field.text)
 
-  let down =
-    key(two, Stdlib.Cli.Stdin.Key.Key.DownArrow)
-    |> Stdlib.Option.withDefault(two)
-
+  let down = key(two, Cli.Stdin.Key.Key.DownArrow) |> Option.withDefault(two)
   let windowAt(st: Cli.Workspace.State, at: Int64): Int64 =
-    Stdlib.Tuple2.first(
+    Tuple2.first(
       Cli.Workspace.completionWindow(
         { st.onboarding.workspace with completion = at }))
 
-  Stdlib.Test.all(
+  Test.all(
     [ // Tab keeps the trailing dot so the user can complete a module member.
-      line(key(two, Stdlib.Cli.Stdin.Key.Key.Tab))
-      |> Stdlib.Test.equal(Some("view Me.Shop."))
+      line(key(two, Cli.Stdin.Key.Key.Tab)) |> Test.equal(Some("view Me.Shop."))
 
       // Arrow navigation records an explicit choice.
       (down.onboarding.workspace.completion, down.onboarding.workspace.choosing)
-      |> Stdlib.Test.equal((1, true))
+      |> Test.equal((1, true))
 
-      two.onboarding.workspace.choosing |> Stdlib.Test.equal(false)
+      two.onboarding.workspace.choosing |> Test.equal(false)
 
       // Enter accepts the chosen item without adding a suffix.
-      line(key(down, Stdlib.Cli.Stdin.Key.Key.Enter))
-      |> Stdlib.Test.equal(Some("view Me.total"))
+      line(key(down, Cli.Stdin.Key.Key.Enter))
+      |> Test.equal(Some("view Me.total"))
 
       // Keep the selection visible as the completion window moves.
-      Stdlib.List.length(
-        Stdlib.Tuple2.second(
+      List.length(
+        Tuple2.second(
           Cli.Workspace.completionWindow(many.onboarding.workspace)))
-      |> Stdlib.Test.equal(Cli.Workspace.completionsShown)
+      |> Test.equal(Cli.Workspace.completionsShown)
 
-      windowAt(many, 0) |> Stdlib.Test.equal(0)
+      windowAt(many, 0) |> Test.equal(0)
 
-      windowAt(many, 19) |> Stdlib.Test.equal(12)
+      windowAt(many, 19) |> Test.equal(12)
 
-      windowAt(many, 10) <= 10 |> Stdlib.Test.equal(true) ])
+      windowAt(many, 10) <= 10 |> Test.equal(true) ])
 
 
 // A new trace appears as a link below the result.
 test workspaceTracesAreOffered =
-  let plain(s: String): String = Stdlib.Cli.Tui.Text.stripSgr(s)
+  let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
   let note = Cli.Workspace.traceNoteLine("0123456789abcdef0123456789abcdef")
-  Stdlib.Test.all(
-    [ (plain(note) |> Stdlib.String.startsWith("  ◦ trace "))
-      |> Stdlib.Test.equal(true)
+  Test.all(
+    [ (plain(note) |> String.startsWith("  ◦ trace ")) |> Test.equal(true)
 
-      (plain(note) |> Stdlib.String.endsWith("^t opens it"))
-      |> Stdlib.Test.equal(true)
+      (plain(note) |> String.endsWith("^t opens it")) |> Test.equal(true)
 
       // Only a trace note resolves to a trace ID.
       (Cli.Workspace.traceIn(note)
-       |> Stdlib.Option.map(fun id ->
-         Stdlib.String.startsWith("0123456789abcdef0123456789abcdef", id)))
-      |> Stdlib.Test.equal(Some(true))
+       |> Option.map(fun id ->
+         String.startsWith("0123456789abcdef0123456789abcdef", id)))
+      |> Test.equal(Some(true))
 
-      Cli.Workspace.traceIn("› eval 1 + 2") |> Stdlib.Test.equal(None)
+      Cli.Workspace.traceIn("› eval 1 + 2") |> Test.equal(None)
 
-      Cli.Workspace.traceIn("") |> Stdlib.Test.equal(None) ])
+      Cli.Workspace.traceIn("") |> Test.equal(None) ])
 
 
 // Help opens over existing tabs and closes without changing them.
@@ -1409,18 +1348,17 @@ test workspaceHelpIsItsOwnPage =
 
   let helped = Cli.Workspace.showHelp(withTab, [])
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> Stdlib.List.map(fun tab -> tab.name)
+    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
 
   let helpName(st: Cli.Workspace.State): Option<String> =
-    st.onboarding.workspace.help |> Stdlib.Option.map(fun h -> h.name)
+    st.onboarding.workspace.help |> Option.map(fun h -> h.name)
 
   let plainKey =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let key(
     st: Cli.Workspace.State,
-    k: Stdlib.Cli.Stdin.Key.Key,
+    k: Cli.Stdin.Key.Key,
     c: Option<String>)
     : Option<Cli.Workspace.State> =
     match Cli.Workspace.handleWorkspaceKey(st, k, plainKey, c) with
@@ -1430,48 +1368,45 @@ test workspaceHelpIsItsOwnPage =
   let typing =
     { there with
         onboarding =
-          { there.onboarding with
-              field = Stdlib.Cli.UI.TextField.fromText("1 ") } }
+          { there.onboarding with field = Cli.UI.TextField.fromText("1 ") } }
 
-  Stdlib.Test.all(
-    [ helpName(helped) |> Stdlib.Test.equal(Some("help"))
+  Test.all(
+    [ helpName(helped) |> Test.equal(Some("help"))
 
       // Preserve the panel tabs throughout.
-      names(helped) |> Stdlib.Test.equal([ "Me.Shop" ])
+      names(helped) |> Test.equal([ "Me.Shop" ])
 
       // The first Esc returns focus to the prompt. The second closes help.
-      (key(helped, Stdlib.Cli.Stdin.Key.Key.Escape, None)
-       |> Stdlib.Option.map(fun s -> (helpName(s), names(s))))
-      |> Stdlib.Test.equal(Some((Some("help"), [ "Me.Shop" ])))
+      (key(helped, Cli.Stdin.Key.Key.Escape, None)
+       |> Option.map(fun s -> (helpName(s), names(s))))
+      |> Test.equal(Some((Some("help"), [ "Me.Shop" ])))
 
-      (key(helped, Stdlib.Cli.Stdin.Key.Key.Escape, None)
-       |> Stdlib.Option.andThen(fun s ->
-         key(s, Stdlib.Cli.Stdin.Key.Key.Escape, None))
-       |> Stdlib.Option.map(fun s -> (helpName(s), names(s))))
-      |> Stdlib.Test.equal(Some((None, [ "Me.Shop" ])))
+      (key(helped, Cli.Stdin.Key.Key.Escape, None)
+       |> Option.andThen(fun s -> key(s, Cli.Stdin.Key.Key.Escape, None))
+       |> Option.map(fun s -> (helpName(s), names(s))))
+      |> Test.equal(Some((None, [ "Me.Shop" ])))
 
       // A help command uses the same overlay.
       (Cli.Workspace.runInPanel(withTab, "help branch")
-       |> Stdlib.Option.map(fun s -> (helpName(s), names(s))))
-      |> Stdlib.Test.equal(Some((Some("help branch"), [ "Me.Shop" ])))
+       |> Option.map(fun s -> (helpName(s), names(s))))
+      |> Test.equal(Some((Some("help branch"), [ "Me.Shop" ])))
 
       // A question mark toggles the keys page at an empty prompt and inserts text otherwise.
-      (key(there, Stdlib.Cli.Stdin.Key.Key.Oem1, Some("?"))
-       |> Stdlib.Option.andThen(fun s -> helpName(s)))
-      |> Stdlib.Test.equal(Some("keys"))
+      (key(there, Cli.Stdin.Key.Key.Oem1, Some("?"))
+       |> Option.andThen(fun s -> helpName(s)))
+      |> Test.equal(Some("keys"))
 
-      (key(helped, Stdlib.Cli.Stdin.Key.Key.Oem1, Some("?"))
-       |> Stdlib.Option.map(fun s -> helpName(s)))
-      |> Stdlib.Test.equal(Some(None))
+      (key(helped, Cli.Stdin.Key.Key.Oem1, Some("?"))
+       |> Option.map(fun s -> helpName(s)))
+      |> Test.equal(Some(None))
 
-      Stdlib.Option.isNone(
-        key(typing, Stdlib.Cli.Stdin.Key.Key.Oem1, Some("?")))
-      |> Stdlib.Test.equal(true)
+      Option.isNone(key(typing, Cli.Stdin.Key.Key.Oem1, Some("?")))
+      |> Test.equal(true)
 
       // Stop scrolling at the end of the help page.
       ((Cli.Workspace.helpScrolled(helped, 100000)).onboarding.workspace.help
-       |> Stdlib.Option.map(fun h -> h.scroll < Stdlib.List.length(h.lines)))
-      |> Stdlib.Test.equal(Some(true)) ])
+       |> Option.map(fun h -> h.scroll < List.length(h.lines)))
+      |> Test.equal(Some(true)) ])
 
 
 // Traces share the help overlay. Page keys scroll the prompt unless the overlay has focus.
@@ -1483,45 +1418,43 @@ test workspaceTraceIsItsOwnPage =
 
   let traced = Cli.Workspace.showTrace(withTab, "no-such-trace")
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> Stdlib.List.map(fun tab -> tab.name)
+    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
 
   let plainKey =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let pageUp(st: Cli.Workspace.State): Bool =
-    Stdlib.Option.isNone(
+    Option.isNone(
       Cli.Workspace.handleWorkspaceKey(
         st,
-        Stdlib.Cli.Stdin.Key.Key.PageUp,
+        Cli.Stdin.Key.Key.PageUp,
         plainKey,
         None))
 
-  Stdlib.Test.all(
-    [ names(traced) |> Stdlib.Test.equal([ "Me.Shop" ])
+  Test.all(
+    [ names(traced) |> Test.equal([ "Me.Shop" ])
 
-      (traced.onboarding.workspace.help
-       |> Stdlib.Option.map(fun page -> page.kind))
-      |> Stdlib.Test.equal(Some("trace"))
+      (traced.onboarding.workspace.help |> Option.map(fun page -> page.kind))
+      |> Test.equal(Some("trace"))
 
       // A trace leaves the help icon inactive.
-      Cli.Workspace.helpIsUp(traced) |> Stdlib.Test.equal(false)
+      Cli.Workspace.helpIsUp(traced) |> Test.equal(false)
 
       Cli.Workspace.helpIsUp(Cli.Workspace.showHelp(withTab, []))
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       // Only a focused trace consumes Page Up.
       (pageUp(there), pageUp(withTab), pageUp(traced))
-      |> Stdlib.Test.equal((true, true, false))
+      |> Test.equal((true, true, false))
 
       // Scroll the frontmost page before the tab underneath.
       ((Cli.Workspace.frontScrolled(withTab, 2)).peek
-       |> Stdlib.Option.map(fun p -> p.scroll))
-      |> Stdlib.Test.equal(Some(2))
+       |> Option.map(fun p -> p.scroll))
+      |> Test.equal(Some(2))
 
       ((Cli.Workspace.frontScrolled(traced, 2)).peek
-       |> Stdlib.Option.map(fun p -> p.scroll))
-      |> Stdlib.Test.equal(Some(0)) ])
+       |> Option.map(fun p -> p.scroll))
+      |> Test.equal(Some(0)) ])
 
 
 // Leaving and returning to the workspace preserves history and open tabs.
@@ -1547,23 +1480,21 @@ test workspaceKeepsItsStateAcrossVisits =
       Cli.Workspace.switchUx(used, Cli.Workspace.Ux.Tour),
       Cli.Workspace.Ux.Workspace)
 
-  Stdlib.Test.all(
-    [ back.onboarding.workspace.history
-      |> Stdlib.Test.equal([ "status", "1 + 2" ])
+  Test.all(
+    [ back.onboarding.workspace.history |> Test.equal([ "status", "1 + 2" ])
 
       viaChecklist.onboarding.workspace.history
-      |> Stdlib.Test.equal([ "status", "1 + 2" ])
+      |> Test.equal([ "status", "1 + 2" ])
 
       // Up recalls the newest command.
       (Cli.Workspace.historyRecalled(back, 1)).onboarding.field.text
-      |> Stdlib.Test.equal("1 + 2")
+      |> Test.equal("1 + 2")
 
       // Restore the active tab.
-      (back.peek |> Stdlib.Option.map(fun p -> p.name))
-      |> Stdlib.Test.equal(Some("Me.Shop"))
+      (back.peek |> Option.map(fun p -> p.name)) |> Test.equal(Some("Me.Shop"))
 
-      (Cli.Workspace.panelTabs(back) |> Stdlib.List.map(fun t -> t.name))
-      |> Stdlib.Test.equal([ "Me.Shop" ]) ])
+      (Cli.Workspace.panelTabs(back) |> List.map(fun t -> t.name))
+      |> Test.equal([ "Me.Shop" ]) ])
 
 
 // The workspace lists recent runs above a function's source. A committed item with no runs starts
@@ -1573,8 +1504,7 @@ test workspaceItemPageLeadsWithRuns =
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
   let run =
     "  ✓ "
-    + Stdlib.Cli.UI.Colors.dimText(
-      Cli.Workspace.traceMark + "abcd1234  just now  ")
+    + Cli.UI.Colors.dimText(Cli.Workspace.traceMark + "abcd1234  just now  ")
     + "f(1)  →  2"
 
   let withRuns =
@@ -1585,17 +1515,16 @@ test workspaceItemPageLeadsWithRuns =
       [ "runs · 1", run, "", "let f(x: Int64): Int64 = x + 1" ])
 
   let plainKey =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = true, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 
   let afterCtrlT =
     match Cli.Workspace.handleWorkspaceKey(
             withRuns,
-            Stdlib.Cli.Stdin.Key.Key.T,
+            Cli.Stdin.Key.Key.T,
             plainKey,
             None) with
     | Some(Continue(s)) ->
-      s.onboarding.workspace.help |> Stdlib.Option.map(fun p -> p.name)
+      s.onboarding.workspace.help |> Option.map(fun p -> p.name)
     | _ -> None
 
   let committed =
@@ -1604,19 +1533,19 @@ test workspaceItemPageLeadsWithRuns =
         name = "swap"
         kind = "fn" }
 
-  Stdlib.Test.all(
-    [ Cli.Workspace.frontRun(withRuns) |> Stdlib.Test.equal(Some("abcd1234"))
+  Test.all(
+    [ Cli.Workspace.frontRun(withRuns) |> Test.equal(Some("abcd1234"))
 
-      Cli.Workspace.frontRun(there) |> Stdlib.Test.equal(None)
+      Cli.Workspace.frontRun(there) |> Test.equal(None)
 
-      afterCtrlT |> Stdlib.Test.equal(Some("trace abcd1234"))
+      afterCtrlT |> Test.equal(Some("trace abcd1234"))
 
       // Committed items have no draft diff.
-      Cli.Workspace.draftDiffLines(there, committed) |> Stdlib.Test.equal([])
+      Cli.Workspace.draftDiffLines(there, committed) |> Test.equal([])
 
       // Only functions list runs.
       Cli.Workspace.runLines(there, { committed with kind = "type" })
-      |> Stdlib.Test.equal([]) ])
+      |> Test.equal([]) ])
 
 
 // Poll the active function and leave the page alone when the latest run ID is unchanged.
@@ -1635,25 +1564,25 @@ test workspaceFunctionPageKeepsUp =
           collapsed = false
           focused = false
           isRuns = false
-          values = Stdlib.Dict.empty })
+          values = Dict.empty })
 
   let helpOnly = Cli.Workspace.showText(there, "help", "help", [ "x" ])
   let tick = (Cli.Workspace.component()).tickMs
-  Stdlib.Test.all(
+  Test.all(
     [ (tick(there), tick(helpOnly), tick(fnPage))
-      |> Stdlib.Test.equal((None, None, Some(Cli.Workspace.runsWatchMs)))
+      |> Test.equal((None, None, Some(Cli.Workspace.runsWatchMs)))
 
-      (Cli.Workspace.frontRef(fnPage) |> Stdlib.Option.map(fun r -> r.name))
-      |> Stdlib.Test.equal(Some("swap"))
+      (Cli.Workspace.frontRef(fnPage) |> Option.map(fun r -> r.name))
+      |> Test.equal(Some("swap"))
 
       // Stop polling when the panel folds.
       tick(Cli.Workspace.panelFolded(fnPage, Cli.Workspace.Pane.PutAway))
-      |> Stdlib.Test.equal(None)
+      |> Test.equal(None)
 
       // Preserve scroll position on refresh.
       ((Cli.Workspace.frontRebuilt(fnPage)).peek
-       |> Stdlib.Option.map(fun p -> p.scroll))
-      |> Stdlib.Test.equal(Some(3)) ])
+       |> Option.map(fun p -> p.scroll))
+      |> Test.equal(Some(3)) ])
 
 
 // Ctrl+T cycles from newest to oldest and wraps.
@@ -1671,13 +1600,12 @@ test workspaceCtrlTStepsBack =
       [ "runs · 3", run("aaaa1111"), run("bbbb2222"), run("cccc3333") ])
 
   let ctrl =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = true, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 
   let press(st: Cli.Workspace.State): Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(
             st,
-            Stdlib.Cli.Stdin.Key.Key.T,
+            Cli.Stdin.Key.Key.T,
             ctrl,
             None) with
     | Some(Continue(s)) -> s
@@ -1687,12 +1615,11 @@ test workspaceCtrlTStepsBack =
     Cli.Workspace.traceShown(st)
 
   let plain =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let arrow(
     st: Cli.Workspace.State,
-    k: Stdlib.Cli.Stdin.Key.Key)
+    k: Cli.Stdin.Key.Key)
     : Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(st, k, plain, None) with
     | Some(Continue(s)) -> s
@@ -1713,12 +1640,12 @@ test workspaceCtrlTStepsBack =
                   "› eval 2"
                   Cli.Workspace.traceNoteLine("eeee5555") ] } }
 
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Workspace.traceList(page)
-      |> Stdlib.Test.equal([ "aaaa1111", "bbbb2222", "cccc3333" ])
+      |> Test.equal([ "aaaa1111", "bbbb2222", "cccc3333" ])
 
       (shown(once), shown(twice), shown(thrice), shown(round))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         (
           Some("aaaa1111"),
           Some("bbbb2222"),
@@ -1726,29 +1653,28 @@ test workspaceCtrlTStepsBack =
           Some("aaaa1111")))
 
       Cli.Workspace.tracePlace(twice)
-      |> Stdlib.Test.equal("2 of 3 · ← older  → newer · ")
+      |> Test.equal("2 of 3 · ← older  → newer · ")
 
       // At an empty prompt, Left and Right cycle through older and newer traces.
-      shown(arrow(once, Stdlib.Cli.Stdin.Key.Key.LeftArrow))
-      |> Stdlib.Test.equal(Some("bbbb2222"))
+      shown(arrow(once, Cli.Stdin.Key.Key.LeftArrow))
+      |> Test.equal(Some("bbbb2222"))
 
-      shown(arrow(twice, Stdlib.Cli.Stdin.Key.Key.RightArrow))
-      |> Stdlib.Test.equal(Some("aaaa1111"))
+      shown(arrow(twice, Cli.Stdin.Key.Key.RightArrow))
+      |> Test.equal(Some("aaaa1111"))
 
-      shown(arrow(once, Stdlib.Cli.Stdin.Key.Key.RightArrow))
-      |> Stdlib.Test.equal(Some("cccc3333"))
+      shown(arrow(once, Cli.Stdin.Key.Key.RightArrow))
+      |> Test.equal(Some("cccc3333"))
 
       // Check the same shortcuts with the tree focused.
       shown(
         arrow(
           Cli.Workspace.treeFocused(once, Cli.Workspace.Keys.ToPane),
-          Stdlib.Cli.Stdin.Key.Key.LeftArrow))
-      |> Stdlib.Test.equal(Some("bbbb2222"))
+          Cli.Stdin.Key.Key.LeftArrow))
+      |> Test.equal(Some("bbbb2222"))
 
-      Cli.Workspace.traceList(ran)
-      |> Stdlib.Test.equal([ "eeee5555", "dddd4444" ])
+      Cli.Workspace.traceList(ran) |> Test.equal([ "eeee5555", "dddd4444" ])
 
-      shown(press(press(ran))) |> Stdlib.Test.equal(Some("dddd4444")) ])
+      shown(press(press(ran))) |> Test.equal(Some("dddd4444")) ])
 
 
 // Match package paths case-insensitively and restore the stored capitalization.
@@ -1756,42 +1682,38 @@ test workspacePathCompletionIgnoresCase =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
   let words(t: String): List<String> =
-    Cli.Workspace.completionsFor(there, t)
-    |> Stdlib.List.map(fun p -> Stdlib.Tuple2.first(p))
+    Cli.Workspace.completionsFor(there, t) |> List.map(fun p -> Tuple2.first(p))
 
-  Stdlib.Test.all(
-    [ words("view darklang.st")
-      |> Stdlib.Test.equal([ "view Darklang.Stdlib." ])
+  Test.all(
+    [ words("view darklang.st") |> Test.equal([ "view Darklang.Stdlib." ])
 
       // Expand Stdlib to Darklang.Stdlib regardless of case.
-      words("view stdlib") |> Stdlib.Test.equal([ "view Darklang.Stdlib." ])
+      words("view stdlib") |> Test.equal([ "view Darklang.Stdlib." ])
 
-      Stdlib.List.contains(
+      List.contains(
         words("view stdlib.tuple2.sw"),
         "view Darklang.Stdlib.Tuple2.swap")
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       // Unknown paths have no completions.
-      words("view stdlib.nosuchthing.x") |> Stdlib.Test.equal([])
+      words("view stdlib.nosuchthing.x") |> Test.equal([])
 
       // Preserve correctly capitalized input.
-      words("view Darklang.St")
-      |> Stdlib.Test.equal([ "view Darklang.Stdlib." ]) ])
+      words("view Darklang.St") |> Test.equal([ "view Darklang.Stdlib." ]) ])
 
 
 // Quoted arguments keep their spaces. Strip outer quotes only from quoted flag values.
 test promptLineWords =
   let w(t: String): List<String> = Cli.Workspace.onboardingWords(t)
-  Stdlib.Test.all(
+  Test.all(
     [ w("request Me.Web.router GET /hello")
-      |> Stdlib.Test.equal([ "request", "Me.Web.router", "GET", "/hello" ])
+      |> Test.equal([ "request", "Me.Web.router", "GET", "/hello" ])
 
-      w("commit   add  greet")
-      |> Stdlib.Test.equal([ "commit", "add", "greet" ])
+      w("commit   add  greet") |> Test.equal([ "commit", "add", "greet" ])
 
       // Preserve quotes and spaces in source strings.
       w("fn Me.Hi.greet (n: String): String = \"hi \" + n")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "fn"
           "Me.Hi.greet"
           "(n:"
@@ -1804,67 +1726,65 @@ test promptLineWords =
 
       // Keep nested quotes inside the flag value.
       w("eval --allow \"http GET 'https://example.com:443/'\" 1")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "eval", "--allow", "http GET 'https://example.com:443/'", "1" ])
 
       // Check the web exercises and the registry's terminal requirement for serve. Prompt tabs
       // handle serve separately.
-      Stdlib.List.length(Cli.Workspace.tourIndicesOf("the web"))
-      |> Stdlib.Test.equal(6)
+      List.length(Cli.Workspace.tourIndicesOf("the web")) |> Test.equal(6)
 
       Cli.Registry.needsTerminal(
         (Cli.Workspace.classicState(workspaceState())).allCommandsCache,
         "serve",
         [ "Me.Web.router" ])
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 // Check port selection, log filtering and server state without starting a process.
 test servingBesideTheWorkspace =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
-  let plain(s: String): String = Stdlib.Cli.Tui.Text.stripSgr(s)
+  let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
   let tick = (Cli.Workspace.component()).tickMs
   let serving =
     { there with
         onboarding =
           { there.onboarding with serving = "http://127.0.0.1:9090" } }
 
-  Stdlib.Test.all(
+  Test.all(
     [ // Show requests and errors while skipping startup messages.
       Cli.Workspace.servingWorthShowing("[HttpServer] GET /hello 200 13ms")
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       Cli.Workspace.servingWorthShowing("error: port 9090 is already in use")
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       Cli.Workspace.servingWorthShowing("Max body bytes: 31457280")
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       // Stopping an idle server only adds a message.
       ((Cli.Workspace.servingStopped(
           there,
           Cli.Workspace.Said.Aloud)).onboarding.log
-       |> Stdlib.List.map(plain))
-      |> Stdlib.Test.equal([ "No server is running.", "" ])
+       |> List.map(plain))
+      |> Test.equal([ "No server is running.", "" ])
 
       (Cli.Workspace.servingStopped(
          there,
          Cli.Workspace.Said.Quietly)).onboarding.log
-      |> Stdlib.Test.equal([])
+      |> Test.equal([])
 
       // Reject a second server while one is running.
       ((Cli.Workspace.servingStarted(
           serving,
           [ "Me.Web.router" ])).onboarding.log
-       |> Stdlib.List.map(plain)
-       |> Stdlib.List.any(fun l ->
-         Stdlib.String.contains(l, "already running")))
-      |> Stdlib.Test.equal(true)
+       |> List.map(plain)
+       |> List.any(fun l -> String.contains(l, "already running")))
+      |> Test.equal(true)
 
       // Poll the log while the server runs.
       (tick(there), tick(serving))
-      |> Stdlib.Test.equal((None, Some(Cli.Workspace.servingTickMs))) ])
+      |> Test.equal((None, Some(Cli.Workspace.servingTickMs))) ])
 
 
 // Ctrl+G opens settings. Enter copies the selected command to the prompt.
@@ -1872,17 +1792,15 @@ test workspaceSettingsPage =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
   let ctrl =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = true, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 
   let plain =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let key(
     st: Cli.Workspace.State,
-    k: Stdlib.Cli.Stdin.Key.Key,
-    m: Stdlib.Cli.Stdin.Modifiers.Modifiers)
+    k: Cli.Stdin.Key.Key,
+    m: Cli.Stdin.Modifiers.Modifiers)
     : Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(st, k, m, None) with
     | Some(Continue(s)) -> s
@@ -1891,7 +1809,7 @@ test workspaceSettingsPage =
   // Build the page without permissions and approvals. Reading those requires the trusted
   // permissions command.
   let pageRows =
-    Stdlib.List.concat(
+    List.concat(
       [ ("  ✓ stdin", "permissions remove 'stdin'")
         ("  + allow something more", "permissions allow ") ],
       Cli.Workspace.configRows())
@@ -1907,63 +1825,53 @@ test workspaceSettingsPage =
 
   let page =
     opened.onboarding.workspace.settings
-    |> Stdlib.Option.withDefault(
+    |> Option.withDefault(
       Cli.Workspace.SettingsPage { rows = [], at = 0, scroll = 0 })
 
-  let commands = page.rows |> Stdlib.List.map(fun r -> Stdlib.Tuple2.second(r))
+  let commands = page.rows |> List.map(fun r -> Tuple2.second(r))
   let rows =
     [ ("heading", "")
       ("a", "config set a ")
       ("", "")
       ("b", "config set b 1") ]
 
-  Stdlib.Test.all(
-    [ Stdlib.Option.isSome(opened.onboarding.workspace.settings)
-      |> Stdlib.Test.equal(true)
+  Test.all(
+    [ Option.isSome(opened.onboarding.workspace.settings) |> Test.equal(true)
 
       // Each config key has a corresponding set command.
-      Stdlib.List.contains(commands, "config set trace.keep ")
-      |> Stdlib.Test.equal(true)
+      List.contains(commands, "config set trace.keep ") |> Test.equal(true)
 
-      Stdlib.List.contains(commands, "permissions allow ")
-      |> Stdlib.Test.equal(true)
+      List.contains(commands, "permissions allow ") |> Test.equal(true)
 
       // Start on a selectable row.
-      (Stdlib.List.getAt(commands, page.at)
-       |> Stdlib.Option.map(fun c -> c != ""))
-      |> Stdlib.Test.equal(Some(true))
+      (List.getAt(commands, page.at) |> Option.map(fun c -> c != ""))
+      |> Test.equal(Some(true))
 
       // At an empty prompt, Enter copies the selected command.
-      ((key(
-          opened,
-          Stdlib.Cli.Stdin.Key.Key.Enter,
-          plain)).onboarding.field.text
-       |> Stdlib.String.startsWith("permissions "))
-      |> Stdlib.Test.equal(true)
+      ((key(opened, Cli.Stdin.Key.Key.Enter, plain)).onboarding.field.text
+       |> String.startsWith("permissions "))
+      |> Test.equal(true)
 
       // Skip informational rows and stop at the ends.
-      Cli.Workspace.settingsNext(rows, 0, 1) |> Stdlib.Test.equal(Some(1))
+      Cli.Workspace.settingsNext(rows, 0, 1) |> Test.equal(Some(1))
 
-      Cli.Workspace.settingsNext(rows, 2, 1) |> Stdlib.Test.equal(Some(3))
+      Cli.Workspace.settingsNext(rows, 2, 1) |> Test.equal(Some(3))
 
-      Cli.Workspace.settingsNext(rows, 4, 1) |> Stdlib.Test.equal(None)
+      Cli.Workspace.settingsNext(rows, 4, 1) |> Test.equal(None)
 
-      Cli.Workspace.settingsNext(rows, 2, 0 - 1) |> Stdlib.Test.equal(Some(1))
+      Cli.Workspace.settingsNext(rows, 2, 0 - 1) |> Test.equal(Some(1))
 
       // Ctrl+G or Esc closes settings.
-      Stdlib.Option.isNone(
-        (key(
-           opened,
-           Stdlib.Cli.Stdin.Key.Key.G,
-           ctrl)).onboarding.workspace.settings)
-      |> Stdlib.Test.equal(true)
+      Option.isNone(
+        (key(opened, Cli.Stdin.Key.Key.G, ctrl)).onboarding.workspace.settings)
+      |> Test.equal(true)
 
-      Stdlib.Option.isNone(
+      Option.isNone(
         (key(
            opened,
-           Stdlib.Cli.Stdin.Key.Key.Escape,
+           Cli.Stdin.Key.Key.Escape,
            plain)).onboarding.workspace.settings)
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 // Check restart labels, address permission reminders and the color of the approval status on a
@@ -1971,14 +1879,13 @@ test workspaceSettingsPage =
 test workspaceSettingsKnowsMore =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
-  let plain(s: String): String = Stdlib.Cli.Tui.Text.stripSgr(s)
+  let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
   let rows = Cli.Workspace.configRows()
-  let texts = rows |> Stdlib.List.map(fun r -> plain(Stdlib.Tuple2.first(r)))
+  let texts = rows |> List.map(fun r -> plain(Tuple2.first(r)))
   let row(key: String): String =
     texts
-    |> Stdlib.List.findFirst(fun t ->
-      Stdlib.String.startsWith(Stdlib.String.trim(t), key + " "))
-    |> Stdlib.Option.withDefault("")
+    |> List.findFirst(fun t -> String.startsWith(String.trim(t), key + " "))
+    |> Option.withDefault("")
 
   let item =
     Cli.Workspace.showItem(
@@ -1990,32 +1897,29 @@ test workspaceSettingsKnowsMore =
 
   let pageText =
     item.peek
-    |> Stdlib.Option.map(fun p -> Stdlib.String.join(p.lines, "\n"))
-    |> Stdlib.Option.withDefault("")
+    |> Option.map(fun p -> String.join(p.lines, "\n"))
+    |> Option.withDefault("")
 
-  Stdlib.Test.all(
-    [ Stdlib.String.contains(row("trace.keep"), "on next start")
-      |> Stdlib.Test.equal(true)
+  Test.all(
+    [ String.contains(row("trace.keep"), "on next start") |> Test.equal(true)
 
-      Stdlib.String.contains(row("http.requestTimeoutMs"), "on next start")
-      |> Stdlib.Test.equal(false)
+      String.contains(row("http.requestTimeoutMs"), "on next start")
+      |> Test.equal(false)
 
-      Stdlib.List.any(texts, fun t ->
-        Stdlib.String.contains(t, "a run still needs a grant for the URL"))
-      |> Stdlib.Test.equal(true)
+      List.any(texts, fun t ->
+        String.contains(t, "a run still needs a grant for the URL"))
+      |> Test.equal(true)
 
       // A bundled function needs no approval. Its status uses the workspace's accent color.
-      Stdlib.String.contains(plain(pageText), "none needed")
-      |> Stdlib.Test.equal(true)
+      String.contains(plain(pageText), "none needed") |> Test.equal(true)
 
-      Stdlib.String.contains(pageText, Stdlib.Cli.UI.Colors.green)
-      |> Stdlib.Test.equal(false)
+      String.contains(pageText, Cli.UI.Colors.green) |> Test.equal(false)
 
       // The tab says only "swap"; the page starts with the full name.
       (item.peek
-       |> Stdlib.Option.andThen(fun p -> Stdlib.List.head(p.lines))
-       |> Stdlib.Option.map(plain))
-      |> Stdlib.Test.equal(Some("Darklang.Stdlib.Tuple2.swap")) ])
+       |> Option.andThen(fun p -> List.head(p.lines))
+       |> Option.map(plain))
+      |> Test.equal(Some("Darklang.Stdlib.Tuple2.swap")) ])
 
 
 // Changing the name while editing renames the item: the old name goes, the new one holds the
@@ -2026,7 +1930,7 @@ test workspaceEditRenames =
 
   let modules = [ "Tests", "EditRename" ]
   // Fresh names each run: the store outlives the test.
-  let n = Stdlib.display(Stdlib.Int64.random(100000, 999999))
+  let n = Stdlib.display(Int64.random(100000, 999999))
   let create(state: Cli.Workspace.State, name: String): Cli.Workspace.State =
     let editing =
       Cli.Workspace.EditingState
@@ -2034,7 +1938,7 @@ test workspaceEditRenames =
           nameStr = name
           targetModule = modules
           buf =
-            Stdlib.Cli.UI.Editor.fromText(
+            Cli.UI.Editor.fromText(
               "let " + name + " () : String = \"" + name + " body\"")
           err = "" }
 
@@ -2057,58 +1961,45 @@ test workspaceEditRenames =
     | Some(e) ->
       let edited =
         { e with
-            buf =
-              Stdlib.Cli.UI.Editor.fromText(
-                change(Stdlib.Cli.UI.Editor.toText(e.buf))) }
+            buf = Cli.UI.Editor.fromText(change(Cli.UI.Editor.toText(e.buf))) }
 
       Cli.Workspace.editSaved(opened, edited)
     | None -> opened
 
   let exists(state: Cli.Workspace.State, name: String): Bool =
-    Stdlib.Option.isSome(
-      Cli.Workspace.referenceAt(
-        state.branchId,
-        Stdlib.List.append(modules, name)))
+    Option.isSome(
+      Cli.Workspace.referenceAt(state.branchId, List.append(modules, name)))
 
   let source(state: Cli.Workspace.State, name: String): String =
     Cli.Workspace.editSource(
       state,
       Cli.Workspace.Reference { modules = modules, name = name, kind = "fn" })
-    |> Stdlib.Option.map(fun pair -> Stdlib.Tuple2.second(pair))
-    |> Stdlib.Option.withDefault("")
+    |> Option.map(fun pair -> Tuple2.second(pair))
+    |> Option.withDefault("")
 
   // Distinct bodies: two names on one body would be one item with two names.
   let made = create(create(there, "only" + n), "both" + n)
   // The name alone.
   let one =
     renamed(made, "only" + n, fun src ->
-      Stdlib.String.replaceAll(src, "only" + n, "onlyNew" + n))
+      String.replaceAll(src, "only" + n, "onlyNew" + n))
 
   // The name and the body together.
   let two =
     renamed(one, "both" + n, fun src ->
-      Stdlib.String.replaceAll(
-        Stdlib.String.replaceAll(src, "both" + n + " body", "changed"),
+      String.replaceAll(
+        String.replaceAll(src, "both" + n + " body", "changed"),
         "both" + n,
         "bothNew" + n))
 
-  Stdlib.Test.all(
-    [ exists(one, "only" + n) |> Stdlib.Test.equal(false)
-
-      exists(one, "onlyNew" + n) |> Stdlib.Test.equal(true)
-
-      Stdlib.Option.isNone(one.onboarding.workspace.edit)
-      |> Stdlib.Test.equal(true)
-
-      exists(two, "both" + n) |> Stdlib.Test.equal(false)
-
-      exists(two, "bothNew" + n) |> Stdlib.Test.equal(true)
-
-      Stdlib.String.contains(source(two, "bothNew" + n), "changed")
-      |> Stdlib.Test.equal(true)
-
-      Stdlib.Option.isNone(two.onboarding.workspace.edit)
-      |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ exists(one, "only" + n) |> Test.equal(false)
+      exists(one, "onlyNew" + n) |> Test.equal(true)
+      Option.isNone(one.onboarding.workspace.edit) |> Test.equal(true)
+      exists(two, "both" + n) |> Test.equal(false)
+      exists(two, "bothNew" + n) |> Test.equal(true)
+      String.contains(source(two, "bothNew" + n), "changed") |> Test.equal(true)
+      Option.isNone(two.onboarding.workspace.edit) |> Test.equal(true) ])
 
 
 // Open an item's source in the workspace and return to the prompt without saving.
@@ -2123,12 +2014,11 @@ test workspaceEditsInPlace =
 
   let opened = Cli.Workspace.editOpened(there, swap)
   let plain =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let key(
     st: Cli.Workspace.State,
-    k: Stdlib.Cli.Stdin.Key.Key,
+    k: Cli.Stdin.Key.Key,
     c: Option<String>)
     : Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(st, k, plain, c) with
@@ -2137,57 +2027,52 @@ test workspaceEditsInPlace =
 
   let source =
     opened.onboarding.workspace.edit
-    |> Stdlib.Option.map(fun e -> Stdlib.Cli.UI.Editor.toText(e.buf))
-    |> Stdlib.Option.withDefault("")
+    |> Option.map(fun e -> Cli.UI.Editor.toText(e.buf))
+    |> Option.withDefault("")
 
-  let typed = key(opened, Stdlib.Cli.Stdin.Key.Key.A, Some("x"))
-  Stdlib.Test.all(
+  let typed = key(opened, Cli.Stdin.Key.Key.A, Some("x"))
+  Test.all(
     [ (opened.onboarding.workspace.edit
-       |> Stdlib.Option.map(fun e -> (e.name, e.kind)))
-      |> Stdlib.Test.equal(Some(("Darklang.Stdlib.Tuple2.swap", "fn")))
+       |> Option.map(fun e -> (e.name, e.kind)))
+      |> Test.equal(Some(("Darklang.Stdlib.Tuple2.swap", "fn")))
 
-      Stdlib.String.startsWith(source, "let swap(") |> Stdlib.Test.equal(true)
+      String.startsWith(source, "let swap(") |> Test.equal(true)
 
       // Input goes to the editor at the end of the body.
       (typed.onboarding.workspace.edit
-       |> Stdlib.Option.map(fun e ->
-         Stdlib.Cli.UI.Editor.toText(e.buf)
-         == Stdlib.String.trimEnd(source) + "x"
-         || Stdlib.Cli.UI.Editor.toText(e.buf) == source + "x"))
-      |> Stdlib.Test.equal(Some(true))
+       |> Option.map(fun e ->
+         Cli.UI.Editor.toText(e.buf) == String.trimEnd(source) + "x"
+         || Cli.UI.Editor.toText(e.buf) == source + "x"))
+      |> Test.equal(Some(true))
 
-      typed.onboarding.field.text |> Stdlib.Test.equal("")
+      typed.onboarding.field.text |> Test.equal("")
 
       // Esc asks before discarding edits. Canceling keeps the editor open.
-      (let asked = key(typed, Stdlib.Cli.Stdin.Key.Key.Escape, None)
-       let kept = key(asked, Stdlib.Cli.Stdin.Key.Key.N, Some("n"))
+      (let asked = key(typed, Cli.Stdin.Key.Key.Escape, None)
+       let kept = key(asked, Cli.Stdin.Key.Key.N, Some("n"))
        let gone =
          key(
-           key(kept, Stdlib.Cli.Stdin.Key.Key.Escape, None),
-           Stdlib.Cli.Stdin.Key.Key.Y,
+           key(kept, Cli.Stdin.Key.Key.Escape, None),
+           Cli.Stdin.Key.Key.Y,
            Some("y"))
        (
-         Stdlib.Option.isSome(asked.onboarding.workspace.edit),
-         Stdlib.Option.isSome(kept.onboarding.workspace.edit),
-         Stdlib.Option.isNone(gone.onboarding.workspace.edit)))
-      |> Stdlib.Test.equal((true, true, true))
+         Option.isSome(asked.onboarding.workspace.edit),
+         Option.isSome(kept.onboarding.workspace.edit),
+         Option.isNone(gone.onboarding.workspace.edit)))
+      |> Test.equal((true, true, true))
 
       // Esc closes an unchanged item immediately.
-      Stdlib.Option.isNone(
-        (key(
-           opened,
-           Stdlib.Cli.Stdin.Key.Key.Escape,
-           None)).onboarding.workspace.edit)
-      |> Stdlib.Test.equal(true)
+      Option.isNone(
+        (key(opened, Cli.Stdin.Key.Key.Escape, None)).onboarding.workspace.edit)
+      |> Test.equal(true)
 
       // Only functions, types and values are edited here.
-      Stdlib.Option.isSome(
+      Option.isSome(
         Cli.Workspace.editableAt(there, "Darklang.Stdlib.Tuple2.swap"))
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
-      Stdlib.Option.isNone(
-        Cli.Workspace.editableAt(there, "Darklang.Stdlib.Tuple2"))
-      |> Stdlib.Test.equal(true) ])
+      Option.isNone(Cli.Workspace.editableAt(there, "Darklang.Stdlib.Tuple2"))
+      |> Test.equal(true) ])
 
 
 // Enter marks a change and advances to the next unreviewed item. Once all are marked, Enter
@@ -2222,13 +2107,12 @@ test workspaceReviewMarksAndMovesOn =
       { there.onboarding.workspace with review = Some(mode) })
 
   let noMods =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let enter(state: Cli.Workspace.State): Cli.Workspace.State =
     match Cli.Workspace.handleReviewKey(
             state,
-            Stdlib.Cli.Stdin.Key.Key.Enter,
+            Cli.Stdin.Key.Key.Enter,
             noMods,
             None) with
     | Some(Continue(next)) -> next
@@ -2243,24 +2127,24 @@ test workspaceReviewMarksAndMovesOn =
     | None -> 0 - 1
 
   let edited = change("Me.a", "+1 changed")
-  Stdlib.Test.all(
-    [ at(once) |> Stdlib.Test.equal(1)
+  Test.all(
+    [ at(once) |> Test.equal(1)
 
       twice.onboarding.workspace.reviewed
-      |> Stdlib.List.length
-      |> Stdlib.Test.equal(2)
+      |> List.length
+      |> Test.equal(2)
 
       (match thrice.onboarding.workspace.review with
-       | Some(m) -> Stdlib.Option.isSome(m.message)
+       | Some(m) -> Option.isSome(m.message)
        | None -> false)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
-      Cli.Workspace.reviewIsReviewed(twice, edited) |> Stdlib.Test.equal(false)
+      Cli.Workspace.reviewIsReviewed(twice, edited) |> Test.equal(false)
 
       // A partial review selects only marked names. An empty selection means the entire draft.
-      Cli.Workspace.reviewPicks(once, mode) |> Stdlib.Test.equal([ "Me.a" ])
+      Cli.Workspace.reviewPicks(once, mode) |> Test.equal([ "Me.a" ])
 
-      Cli.Workspace.reviewPicks(opened, mode) |> Stdlib.Test.equal([])
+      Cli.Workspace.reviewPicks(opened, mode) |> Test.equal([])
 
       // Toggle all review marks together.
       (let all = Cli.Workspace.reviewAllMarked(opened, mode)
@@ -2269,7 +2153,7 @@ test workspaceReviewMarksAndMovesOn =
          Cli.Workspace.reviewAllDone(
            Cli.Workspace.reviewAllMarked(all, mode),
            mode)))
-      |> Stdlib.Test.equal((true, false)) ])
+      |> Test.equal((true, false)) ])
 
 
 // Ctrl+K opens and closes the command palette; Alt+P does nothing. The keys page is a palette row.
@@ -2277,17 +2161,15 @@ test workspacePaletteFindsAndCloses =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
   let ctrl =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = true, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 
   let plain =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let step(
     state: Cli.Workspace.State,
-    key: Stdlib.Cli.Stdin.Key.Key,
-    modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers)
+    key: Cli.Stdin.Key.Key,
+    modifiers: Cli.Stdin.Modifiers.Modifiers)
     : Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(state, key, modifiers, None) with
     | Some(Continue(next)) -> next
@@ -2302,14 +2184,14 @@ test workspacePaletteFindsAndCloses =
           name = "swap"
           kind = "fn" })
 
-  let oldRename = step(item, Stdlib.Cli.Stdin.Key.Key.R, alt)
-  let oldKey = step(there, Stdlib.Cli.Stdin.Key.Key.P, alt)
-  let opened = step(there, Stdlib.Cli.Stdin.Key.Key.K, ctrl)
-  let toggled = step(opened, Stdlib.Cli.Stdin.Key.Key.K, ctrl)
+  let oldRename = step(item, Cli.Stdin.Key.Key.R, alt)
+  let oldKey = step(there, Cli.Stdin.Key.Key.P, alt)
+  let opened = step(there, Cli.Stdin.Key.Key.K, ctrl)
+  let toggled = step(opened, Cli.Stdin.Key.Key.K, ctrl)
   let keysRow =
     Cli.Workspace.paletteMatches(there, "keybindings")
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault(
+    |> List.head
+    |> Option.withDefault(
       Cli.Workspace.PaletteRow
         { label = ""
           keys = ""
@@ -2321,85 +2203,73 @@ test workspacePaletteFindsAndCloses =
     | Some(Continue(next)) -> next
     | _ -> opened
 
-  let closed = step(opened, Stdlib.Cli.Stdin.Key.Key.Escape, plain)
+  let closed = step(opened, Cli.Stdin.Key.Key.Escape, plain)
   let first(query: String): String =
     Cli.Workspace.paletteMatches(there, query)
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun r -> r.label)
-    |> Stdlib.Option.withDefault("")
+    |> List.head
+    |> Option.map(fun r -> r.label)
+    |> Option.withDefault("")
 
-  Stdlib.Test.all(
+  Test.all(
     [ // Alt+R no longer renames: renaming is editing the name.
-      Stdlib.Option.isNone(oldRename.onboarding.workspace.dialog)
-      |> Stdlib.Test.equal(true)
+      Option.isNone(oldRename.onboarding.workspace.dialog) |> Test.equal(true)
 
-      (keys.onboarding.workspace.help
-       |> Stdlib.Option.map(fun page -> page.name))
-      |> Stdlib.Test.equal(Some("keys"))
+      (keys.onboarding.workspace.help |> Option.map(fun page -> page.name))
+      |> Test.equal(Some("keys"))
 
-      Stdlib.Option.isNone(keys.onboarding.workspace.palette)
-      |> Stdlib.Test.equal(true)
+      Option.isNone(keys.onboarding.workspace.palette) |> Test.equal(true)
 
-      Stdlib.Option.isNone(oldKey.onboarding.workspace.palette)
-      |> Stdlib.Test.equal(true)
+      Option.isNone(oldKey.onboarding.workspace.palette) |> Test.equal(true)
 
-      Stdlib.Option.isSome(opened.onboarding.workspace.palette)
-      |> Stdlib.Test.equal(true)
+      Option.isSome(opened.onboarding.workspace.palette) |> Test.equal(true)
 
-      Stdlib.Option.isNone(toggled.onboarding.workspace.palette)
-      |> Stdlib.Test.equal(true)
+      Option.isNone(toggled.onboarding.workspace.palette) |> Test.equal(true)
 
-      Stdlib.Option.isNone(closed.onboarding.workspace.palette)
-      |> Stdlib.Test.equal(true)
+      Option.isNone(closed.onboarding.workspace.palette) |> Test.equal(true)
 
-      first("rev") |> Stdlib.Test.equal("review changes")
+      first("rev") |> Test.equal("review changes")
 
-      first("comm") |> Stdlib.Test.equal("commit")
+      first("comm") |> Test.equal("commit")
 
-      first("permissions approvals") |> Stdlib.Test.equal("settings") ])
+      first("permissions approvals") |> Test.equal("settings") ])
 
 
 // Check indentation, bracket matching across lines and completion of the name before the
 // cursor.
 test workspaceEditorHelpers =
-  let buf(
-    lines: List<String>,
-    row: Int64,
-    col: Int64)
-    : Stdlib.Cli.UI.Editor.Buf =
-    Stdlib.Cli.UI.Editor.Buf { lines = lines, row = row, col = col }
+  let buf(lines: List<String>, row: Int64, col: Int64): Cli.UI.Editor.Buf =
+    Cli.UI.Editor.Buf { lines = lines, row = row, col = col }
 
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Workspace.editIndentAfter("let f(x: Int64): Int64 =")
-      |> Stdlib.Test.equal("  ")
+      |> Test.equal("  ")
 
-      Cli.Workspace.editIndentAfter("    x + 1") |> Stdlib.Test.equal("    ")
+      Cli.Workspace.editIndentAfter("    x + 1") |> Test.equal("    ")
 
-      Cli.Workspace.editIndentAfter("  match x with")
-      |> Stdlib.Test.equal("    ")
+      Cli.Workspace.editIndentAfter("  match x with") |> Test.equal("    ")
 
       Cli.Workspace.editMatchFrom([ "f(a, (b)", "  c)" ], 0, 1)
-      |> Stdlib.Test.equal(Some((1, 3)))
+      |> Test.equal(Some((1, 3)))
 
       Cli.Workspace.editMatchFrom([ "f(a, (b)", "  c)" ], 1, 3)
-      |> Stdlib.Test.equal(Some((0, 1)))
+      |> Test.equal(Some((0, 1)))
 
-      Cli.Workspace.editMatchFrom([ "x" ], 0, 0) |> Stdlib.Test.equal(None)
+      Cli.Workspace.editMatchFrom([ "x" ], 0, 0) |> Test.equal(None)
 
       Cli.Workspace.editWordBefore(buf([ "  Stdlib.Li(x" ], 0, 11))
-      |> Stdlib.Test.equal("Stdlib.Li")
+      |> Test.equal("Stdlib.Li")
 
       (Cli.Workspace.editSuggestionTaken(
          buf([ "  Stdlib.Li" ], 0, 11),
          "Stdlib.List.")).lines
-      |> Stdlib.Test.equal([ "  Stdlib.List." ])
+      |> Test.equal([ "  Stdlib.List." ])
 
       // Start at the last nonempty line of the body.
       (let opened =
          Cli.Workspace.editAtEnd(
            buf([ "let f(x: Int64): Int64 =", "  x + 1", "" ], 0, 0))
        (opened.row, opened.col))
-      |> Stdlib.Test.equal((1, 7)) ])
+      |> Test.equal((1, 7)) ])
 
 
 // Copy the dragged text within the starting pane, removing shared padding.
@@ -2420,7 +2290,7 @@ test selectionCopiesThePaneItStartedIn =
       "› hi      │   f(2) + f(3)         │ more" ]
 
   Cli.Workspace.selectionTextIn(sel, rows)
-  |> Stdlib.Test.equal("let f(x) = x + 1\nf(2) + f(")
+  |> Test.equal("let f(x) = x + 1\nf(2) + f(")
 
 
 // Ctrl+L widens the side panel to the whole body and back, opening a folded panel on the way.
@@ -2428,16 +2298,15 @@ test workspacePanelFullWidth =
   let there =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
-  let long = Stdlib.String.repeat("word ", 40)
+  let long = String.repeat("word ", 40)
   let shown = Cli.Workspace.showText(there, "help", "help", [ long ])
   let ctrl =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = true, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 
   let pressL(st: Cli.Workspace.State): Option<Cli.Workspace.State> =
     match Cli.Workspace.handleWorkspaceKey(
             st,
-            Stdlib.Cli.Stdin.Key.Key.L,
+            Cli.Stdin.Key.Key.L,
             ctrl,
             None) with
     | Some(Continue(s)) -> Some(s)
@@ -2447,7 +2316,7 @@ test workspacePanelFullWidth =
     st: Option<Cli.Workspace.State>)
     : Option<(Cli.Workspace.PanelWidth * Bool)> =
     st
-    |> Stdlib.Option.map(fun s ->
+    |> Option.map(fun s ->
       (s.onboarding.workspace.panelWidth, s.onboarding.workspace.folded))
 
   // An item page, as `showItem` opens one: its lines arrive unwrapped.
@@ -2463,57 +2332,53 @@ test workspacePanelFullWidth =
           collapsed = false
           focused = false
           isRuns = false
-          values = Stdlib.Dict.empty })
+          values = Dict.empty })
 
   let wide = pressL(shown)
-  let back = wide |> Stdlib.Option.andThen(fun s -> pressL(s))
+  let back = wide |> Option.andThen(fun s -> pressL(s))
 
   let foldedWide =
     wide
-    |> Stdlib.Option.andThen(fun s ->
+    |> Option.andThen(fun s ->
       pressL(Cli.Workspace.panelFolded(s, Cli.Workspace.Pane.PutAway)))
 
-  let body =
-    Stdlib.Cli.UI.Layout.Region { top = 3, left = 1, rows = 20, cols = 120 }
-
+  let body = Cli.UI.Layout.Region { top = 3, left = 1, rows = 20, cols = 120 }
   let rows(st: Cli.Workspace.State): Int64 =
     match st.peek with
-    | Some(peek) -> Stdlib.List.length(Cli.Workspace.panelPage(st, peek))
+    | Some(peek) -> List.length(Cli.Workspace.panelPage(st, peek))
     | None -> 0
 
-  Stdlib.Test.all(
+  Test.all(
     [ widthOf(Some(shown))
-      |> Stdlib.Test.equal(Some((Cli.Workspace.PanelWidth.Side, false)))
+      |> Test.equal(Some((Cli.Workspace.PanelWidth.Side, false)))
 
-      widthOf(wide)
-      |> Stdlib.Test.equal(Some((Cli.Workspace.PanelWidth.Full, false)))
+      widthOf(wide) |> Test.equal(Some((Cli.Workspace.PanelWidth.Full, false)))
 
-      widthOf(back)
-      |> Stdlib.Test.equal(Some((Cli.Workspace.PanelWidth.Side, false)))
+      widthOf(back) |> Test.equal(Some((Cli.Workspace.PanelWidth.Side, false)))
 
       // On a folded wide panel, Ctrl+L opens it rather than narrowing what nobody can see.
       widthOf(foldedWide)
-      |> Stdlib.Test.equal(Some((Cli.Workspace.PanelWidth.Full, false)))
+      |> Test.equal(Some((Cli.Workspace.PanelWidth.Full, false)))
 
       // With nothing in the panel, Ctrl+L is not the workspace's.
-      Stdlib.Option.isNone(pressL(there)) |> Stdlib.Test.equal(true)
+      Option.isNone(pressL(there)) |> Test.equal(true)
 
       // Side keeps its right-hand share; Full spans the body inside its edges.
-      (Cli.Workspace.panelRegion(shown, body)).cols |> Stdlib.Test.equal(54)
+      (Cli.Workspace.panelRegion(shown, body)).cols |> Test.equal(54)
 
       wide
-      |> Stdlib.Option.map(fun s -> (Cli.Workspace.panelRegion(s, body)).cols)
-      |> Stdlib.Test.equal(Some(118))
+      |> Option.map(fun s -> (Cli.Workspace.panelRegion(s, body)).cols)
+      |> Test.equal(Some(118))
 
       // An item's tab keeps the line whole; it is wrapped as drawn, so a wider panel needs no more
       // rows for it.
-      (item.peek |> Stdlib.Option.map(fun p -> Stdlib.List.length(p.lines)))
-      |> Stdlib.Test.equal(Some(1))
+      (item.peek |> Option.map(fun p -> List.length(p.lines)))
+      |> Test.equal(Some(1))
 
-      rows(item) > 1 |> Stdlib.Test.equal(true)
+      rows(item) > 1 |> Test.equal(true)
 
-      (pressL(item) |> Stdlib.Option.map(fun s -> rows(s) <= rows(item)))
-      |> Stdlib.Test.equal(Some(true)) ])
+      (pressL(item) |> Option.map(fun s -> rows(s) <= rows(item)))
+      |> Test.equal(Some(true)) ])
 
 
 test workspaceBrowserNavigation =
@@ -2521,12 +2386,11 @@ test workspaceBrowserNavigation =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   let plain =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let press(
     s: Cli.Workspace.State,
-    key: Stdlib.Cli.Stdin.Key.Key,
+    key: Cli.Stdin.Key.Key,
     ch: Option<String>)
     : Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(s, key, plain, ch) with
@@ -2534,69 +2398,63 @@ test workspaceBrowserNavigation =
     | _ -> s
 
   let section(s: Cli.Workspace.State): Option<Cli.Workspace.BrowserSection> =
-    s.onboarding.workspace.browser
-    |> Stdlib.Option.map(fun page -> page.section)
+    s.onboarding.workspace.browser |> Option.map(fun page -> page.section)
 
   let docs =
     Cli.Workspace.browserOpened(
       start,
       Cli.Workspace.BrowserSection.Documentation)
 
-  let builtins = press(docs, Stdlib.Cli.Stdin.Key.Key.Tab, None)
-  let query = press(builtins, Stdlib.Cli.Stdin.Key.Key.A, Some("/"))
-  let filtered = press(query, Stdlib.Cli.Stdin.Key.Key.A, Some("a"))
-  let done = press(filtered, Stdlib.Cli.Stdin.Key.Key.Enter, None)
-  let refreshed = press(done, Stdlib.Cli.Stdin.Key.Key.R, Some("R"))
+  let builtins = press(docs, Cli.Stdin.Key.Key.Tab, None)
+  let query = press(builtins, Cli.Stdin.Key.Key.A, Some("/"))
+  let filtered = press(query, Cli.Stdin.Key.Key.A, Some("a"))
+  let done = press(filtered, Cli.Stdin.Key.Key.Enter, None)
+  let refreshed = press(done, Cli.Stdin.Key.Key.R, Some("R"))
   let history =
     Cli.Workspace.browserOpened(start, Cli.Workspace.BrowserSection.History)
 
-  let conflicts = press(history, Stdlib.Cli.Stdin.Key.Key.Tab, None)
-  let review = press(conflicts, Stdlib.Cli.Stdin.Key.Key.Tab, None)
+  let conflicts = press(history, Cli.Stdin.Key.Key.Tab, None)
+  let review = press(conflicts, Cli.Stdin.Key.Key.Tab, None)
   let changed =
-    press(
-      Cli.Workspace.packagesOpened(start),
-      Stdlib.Cli.Stdin.Key.Key.C,
-      Some("C"))
+    press(Cli.Workspace.packagesOpened(start), Cli.Stdin.Key.Key.C, Some("C"))
 
-  let whole = press(changed, Stdlib.Cli.Stdin.Key.Key.C, Some("C"))
-  let stillWhole = press(whole, Stdlib.Cli.Stdin.Key.Key.L, Some("L"))
+  let whole = press(changed, Cli.Stdin.Key.Key.C, Some("C"))
+  let stillWhole = press(whole, Cli.Stdin.Key.Key.L, Some("L"))
   let frame =
     Cli.Workspace.viewAtSize(
       refreshed,
-      Stdlib.Cli.Tui.Size { width = 60, height = 15 })
+      Cli.Tui.Size { width = 60, height = 15 })
 
-  Stdlib.Test.all(
+  Test.all(
     [ section(builtins)
-      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.Builtins))
+      |> Test.equal(Some(Cli.Workspace.BrowserSection.Builtins))
 
       (match refreshed.onboarding.workspace.browser with
        | Some(page) ->
-         Stdlib.List.length(page.matches) < Stdlib.List.length(page.rows)
-         && Stdlib.Bool.not(Stdlib.List.isEmpty(page.matches) || page.filtering)
+         List.length(page.matches) < List.length(page.rows)
+         && Bool.not(List.isEmpty(page.matches) || page.filtering)
        | None -> false)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
-      Stdlib.String.contains(Stdlib.String.join(frame.rows, ""), "Filter: a")
-      |> Stdlib.Test.equal(true)
+      String.contains(String.join(frame.rows, ""), "Filter: a")
+      |> Test.equal(true)
 
-      section(press(done, Stdlib.Cli.Stdin.Key.Key.Escape, None))
-      |> Stdlib.Test.equal(None)
+      section(press(done, Cli.Stdin.Key.Key.Escape, None)) |> Test.equal(None)
 
       section(conflicts)
-      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.Conflicts))
+      |> Test.equal(Some(Cli.Workspace.BrowserSection.Conflicts))
 
-      Stdlib.Option.isSome(review.onboarding.workspace.review)
-      |> Stdlib.Test.equal(true)
+      Option.isSome(review.onboarding.workspace.review) |> Test.equal(true)
 
       changed.onboarding.workspace.lens
-      |> Stdlib.Test.equal(Cli.Workspace.Lens.Changed)
+      |> Test.equal(Cli.Workspace.Lens.Changed)
 
       whole.onboarding.workspace.lens
-      |> Stdlib.Test.equal(Cli.Workspace.Lens.WholeTree)
+      |> Test.equal(Cli.Workspace.Lens.WholeTree)
 
       // L no longer switches the tree to a values-only view.
       stillWhole.onboarding.workspace.lens
-      |> Stdlib.Test.equal(Cli.Workspace.Lens.WholeTree) ])
+      |> Test.equal(Cli.Workspace.Lens.WholeTree) ])
 
 
 // The builtins browser is a tree: groups first, each opening to its fns.
@@ -2605,12 +2463,11 @@ test workspaceBuiltinsTree =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   let plain =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let press(
     s: Cli.Workspace.State,
-    key: Stdlib.Cli.Stdin.Key.Key,
+    key: Cli.Stdin.Key.Key,
     ch: Option<String>)
     : Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(s, key, plain, ch) with
@@ -2618,7 +2475,7 @@ test workspaceBuiltinsTree =
     | _ -> s
 
   let page(s: Cli.Workspace.State): Cli.Workspace.BrowserPage =
-    Stdlib.Option.withDefault(
+    Option.withDefault(
       s.onboarding.workspace.browser,
       Cli.Workspace.BrowserPage
         { section = Cli.Workspace.BrowserSection.History
@@ -2633,60 +2490,57 @@ test workspaceBuiltinsTree =
 
   let at(s: Cli.Workspace.State): Option<String> =
     let p = page(s)
-    Stdlib.List.getAt(p.matches, p.at) |> Stdlib.Option.map(fun row -> row.name)
+    List.getAt(p.matches, p.at) |> Option.map(fun row -> row.name)
 
   let groupsOnly(s: Cli.Workspace.State): Bool =
-    Stdlib.List.all((page(s)).matches, fun row -> row.isModule)
+    List.all((page(s)).matches, fun row -> row.isModule)
 
   let opened =
     Cli.Workspace.browserOpened(start, Cli.Workspace.BrowserSection.Builtins)
 
-  let expanded = press(opened, Stdlib.Cli.Stdin.Key.Key.Enter, None)
-  let intoFn = press(expanded, Stdlib.Cli.Stdin.Key.Key.RightArrow, None)
-  let backUp = press(intoFn, Stdlib.Cli.Stdin.Key.Key.LeftArrow, None)
-  let closed = press(backUp, Stdlib.Cli.Stdin.Key.Key.LeftArrow, None)
-  let typing = press(opened, Stdlib.Cli.Stdin.Key.Key.A, Some("/"))
+  let expanded = press(opened, Cli.Stdin.Key.Key.Enter, None)
+  let intoFn = press(expanded, Cli.Stdin.Key.Key.RightArrow, None)
+  let backUp = press(intoFn, Cli.Stdin.Key.Key.LeftArrow, None)
+  let closed = press(backUp, Cli.Stdin.Key.Key.LeftArrow, None)
+  let typing = press(opened, Cli.Stdin.Key.Key.A, Some("/"))
   let filtered =
     [ "s", "t", "r", "i", "n", "g", "S", "p", "l", "i", "t" ]
-    |> Stdlib.List.fold(typing, fun(s, c) ->
-      press(s, Stdlib.Cli.Stdin.Key.Key.A, Some(c)))
+    |> List.fold(typing, fun(s, c) -> press(s, Cli.Stdin.Key.Key.A, Some(c)))
 
   let view =
     Cli.Workspace.viewAtSize(
       expanded,
-      Stdlib.Cli.Tui.Size { width = 120, height = 30 })
+      Cli.Tui.Size { width = 120, height = 30 })
 
-  let frame = Stdlib.String.join(view.rows, "\n")
-  Stdlib.Test.all(
-    [ groupsOnly(opened) |> Stdlib.Test.equal(true)
+  let frame = String.join(view.rows, "\n")
+  Test.all(
+    [ groupsOnly(opened) |> Test.equal(true)
 
-      Stdlib.List.length((page(expanded)).matches)
-      > Stdlib.List.length((page(opened)).matches)
-      |> Stdlib.Test.equal(true)
+      List.length((page(expanded)).matches)
+      > List.length((page(opened)).matches)
+      |> Test.equal(true)
 
-      at(expanded) |> Stdlib.Test.equal(at(opened))
+      at(expanded) |> Test.equal(at(opened))
 
-      at(intoFn) != at(opened) |> Stdlib.Test.equal(true)
+      at(intoFn) != at(opened) |> Test.equal(true)
 
-      at(backUp) |> Stdlib.Test.equal(at(opened))
+      at(backUp) |> Test.equal(at(opened))
 
-      groupsOnly(closed) |> Stdlib.Test.equal(true)
+      groupsOnly(closed) |> Test.equal(true)
 
-      Stdlib.List.map((page(filtered)).matches, fun row -> row.name)
-      |> Stdlib.Test.equal([ "string", "stringSplit" ])
+      List.map((page(filtered)).matches, fun row -> row.name)
+      |> Test.equal([ "string", "stringSplit" ])
 
-      Stdlib.String.contains(frame, "▾ ") |> Stdlib.Test.equal(true)
+      String.contains(frame, "▾ ") |> Test.equal(true)
 
-      Stdlib.String.contains(frame, " fns · ") |> Stdlib.Test.equal(true) ])
+      String.contains(frame, " fns · ") |> Test.equal(true) ])
 
 
 test workspaceBuiltinSearchAndForms =
   let start =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
-  let field(s: String): Stdlib.Cli.UI.TextField.State =
-    Stdlib.Cli.UI.TextField.fromText(s)
-
+  let field(s: String): Cli.UI.TextField.State = Cli.UI.TextField.fromText(s)
   let query =
     { start.onboarding.workspace with
         searching = true
@@ -2697,32 +2551,32 @@ test workspaceBuiltinSearchAndForms =
   let declaration =
     { Cli.Workspace.formOpened(Cli.Workspace.FormKind.NewTrait, "") with
         returns = field("'a")
-        body = Stdlib.Cli.UI.Editor.fromText("let show(v: 'a): String") }
+        body = Cli.UI.Editor.fromText("let show(v: 'a): String") }
 
   let implementation =
     { Cli.Workspace.formOpened(Cli.Workspace.FormKind.NewImpl, "") with
         returns = field("Int64")
         body =
-          Stdlib.Cli.UI.Editor.fromText(
+          Cli.UI.Editor.fromText(
             "let show(v: Int64): String = Stdlib.display(v)") }
 
-  Stdlib.Test.all(
-    [ (opened.peek |> Stdlib.Option.map(fun p -> p.kind))
-      |> Stdlib.Test.equal(Some("builtin"))
+  Test.all(
+    [ (opened.peek |> Option.map(fun p -> p.kind))
+      |> Test.equal(Some("builtin"))
 
       Cli.Workspace.formSource(declaration, "Show")
-      |> Stdlib.Test.equal(Ok("trait Show<'a> =\n  let show(v: 'a): String"))
+      |> Test.equal(Ok("trait Show<'a> =\n  let show(v: 'a): String"))
 
       Cli.Workspace.formSource(implementation, "Show")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Ok(
           "impl Show for Int64 =\n  let show(v: Int64): String = Stdlib.display(v)"))
 
-      Stdlib.Result.isError(
+      Result.isError(
         Cli.Workspace.formSource(
           { implementation with returns = field("") },
           "Show"))
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 test workspaceDialogsAndCommands =
@@ -2730,13 +2584,12 @@ test workspaceDialogsAndCommands =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   let plain =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let cancel(s: Cli.Workspace.State): Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(
             s,
-            Stdlib.Cli.Stdin.Key.Key.Escape,
+            Cli.Stdin.Key.Key.Escape,
             plain,
             None) with
     | Some(Continue(next)) -> next
@@ -2744,7 +2597,7 @@ test workspaceDialogsAndCommands =
 
   let branch =
     Cli.Workspace.BranchChoice
-      { id = Stdlib.Uuid.generate(), name = "feature", detail = "" }
+      { id = Uuid.generate(), name = "feature", detail = "" }
 
   let archive =
     Cli.Workspace.Dialog.BranchAction(
@@ -2764,41 +2617,37 @@ test workspaceDialogsAndCommands =
 
   let errors = Cli.Workspace.runInPanel(start, "errors")
   let processes = Cli.Workspace.runInPanel(start, "ps")
-  Stdlib.Test.all(
-    [ Stdlib.String.contains(Cli.Workspace.dialogTitle(archive), "feature")
-      |> Stdlib.Test.equal(true)
+  Test.all(
+    [ String.contains(Cli.Workspace.dialogTitle(archive), "feature")
+      |> Test.equal(true)
 
-      Stdlib.Option.isNone(after.onboarding.workspace.dialog)
-      |> Stdlib.Test.equal(true)
+      Option.isNone(after.onboarding.workspace.dialog) |> Test.equal(true)
 
-      after.branchId |> Stdlib.Test.equal(start.branchId)
+      after.branchId |> Test.equal(start.branchId)
 
-      Stdlib.Option.isNone((cancel(trace)).onboarding.workspace.dialog)
-      |> Stdlib.Test.equal(true)
+      Option.isNone((cancel(trace)).onboarding.workspace.dialog)
+      |> Test.equal(true)
 
-      code |> Stdlib.Test.equal(0)
+      code |> Test.equal(0)
 
-      status.messageKind
-      |> Stdlib.Test.equal(Cli.Workspace.MessageKind.Succeeded)
+      status.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
 
-      blocked.messageKind
-      |> Stdlib.Test.equal(Cli.Workspace.MessageKind.Refused)
+      blocked.messageKind |> Test.equal(Cli.Workspace.MessageKind.Refused)
 
       (errors
-       |> Stdlib.Option.andThen(fun s -> s.onboarding.workspace.browser)
-       |> Stdlib.Option.map(fun p -> p.section))
-      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.Traces))
+       |> Option.andThen(fun s -> s.onboarding.workspace.browser)
+       |> Option.map(fun p -> p.section))
+      |> Test.equal(Some(Cli.Workspace.BrowserSection.Traces))
 
       // errors lists the failed runs.
       (errors
-       |> Stdlib.Option.andThen(fun s -> s.onboarding.workspace.browser)
-       |> Stdlib.Option.andThen(fun p -> p.query)
-       |> Stdlib.Option.map(fun f -> f.text))
-      |> Stdlib.Test.equal(Some("✗"))
+       |> Option.andThen(fun s -> s.onboarding.workspace.browser)
+       |> Option.andThen(fun p -> p.query)
+       |> Option.map(fun f -> f.text))
+      |> Test.equal(Some("✗"))
 
-      (processes
-       |> Stdlib.Option.map(fun s -> Cli.Workspace.watchingProcesses(s)))
-      |> Stdlib.Test.equal(Some(true)) ])
+      (processes |> Option.map(fun s -> Cli.Workspace.watchingProcesses(s)))
+      |> Test.equal(Some(true)) ])
 
 
 // The workspace owns the whole screen, so anything a command prints scrolls the alternate screen and
@@ -2806,13 +2655,13 @@ test workspaceDialogsAndCommands =
 // output, so a caller gets the result without letting the print through.
 test workspaceCapturesStrayOutput =
   let (value, out) = Cli.Workspace.captureOutputAnd(fun () ->
-    Stdlib.printLine("this must not reach the terminal")
+    printLine("this must not reach the terminal")
     41 + 1)
 
-  if value == 42 && Stdlib.String.contains(out, "must not reach") then
-    Stdlib.Test.Result.Pass
+  if value == 42 && String.contains(out, "must not reach") then
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected 42 and the captured line, got {Stdlib.display(value)} / '{out}'")
 
 
@@ -2823,24 +2672,23 @@ test pastedLineOpensWhatTypingOpens =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   let plain =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let next =
     match Cli.Workspace.handleKey(
             there,
-            Stdlib.Cli.Stdin.Key.Key.None,
+            Cli.Stdin.Key.Key.None,
             plain,
             Some("keys\n")) with
     | Continue(s) -> s
     | _ -> there
 
-  Stdlib.Test.all(
-    [ next.onboarding.workspace.history |> Stdlib.Test.equal([ "keys" ])
+  Test.all(
+    [ next.onboarding.workspace.history |> Test.equal([ "keys" ])
 
       next.onboarding.workspace.help
-      |> Stdlib.Option.map(fun p -> p.name)
-      |> Stdlib.Test.equal(Some("keys")) ])
+      |> Option.map(fun p -> p.name)
+      |> Test.equal(Some("keys")) ])
 
 
 // The screen lists what `dark review` prints, from one record: the same items, in the same order,
@@ -2899,29 +2747,28 @@ test workspaceReviewListsTheReviewRecord =
     Cli.Workspace.captureOutputAnd(fun () ->
       Cli.Review.printRecord(r, Cli.Output.Mode.Plain))
 
-  Stdlib.Test.all(
+  Test.all(
     [ screen
-      |> Stdlib.List.map(fun c -> (c.name, c.folded))
-      |> Stdlib.Test.equal(
-        Cli.Review.listed(r)
-        |> Stdlib.List.map(fun((i, folded)) -> (i.name, folded)))
+      |> List.map(fun c -> (c.name, c.folded))
+      |> Test.equal(
+        Cli.Review.listed(r) |> List.map(fun((i, folded)) -> (i.name, folded)))
 
       screen
-      |> Stdlib.List.map(fun c -> c.name)
-      |> Stdlib.Test.equal([ "Me.Bill.cents", "Me.Bill.Tests.adds" ])
+      |> List.map(fun c -> c.name)
+      |> Test.equal([ "Me.Bill.cents", "Me.Bill.Tests.adds" ])
 
-      Stdlib.Test.expect(
-        Stdlib.String.contains(text, "~\tfn\tMe.Bill.cents\n"),
+      Test.expect(
+        String.contains(text, "~\tfn\tMe.Bill.cents\n"),
         "the change has its line")
 
-      Stdlib.Test.expect(
-        Stdlib.String.contains(
+      Test.expect(
+        String.contains(
           text,
           ">\t2 followed\tMe.Bill.total, Me.Bill.lineTotal\n"),
         "the same two fold under it")
 
-      Stdlib.Test.expect(
-        Stdlib.String.contains(text, ">\ttest\tMe.Bill.Tests.adds\tfails"),
+      Test.expect(
+        String.contains(text, ">\ttest\tMe.Bill.Tests.adds\tfails"),
         "the failing test keeps its line") ])
 
 
@@ -2933,16 +2780,15 @@ test narrowFrameKeepsTabsAndQuit =
   let rows =
     (Cli.Workspace.viewAtSize(
        there,
-       Stdlib.Cli.Tui.Size { width = 80, height = 24 })).rows
-    |> Stdlib.List.map(fun r -> Stdlib.Cli.Tui.Text.stripSgr(r))
+       Cli.Tui.Size { width = 80, height = 24 })).rows
+    |> List.map(fun r -> Cli.Tui.Text.stripSgr(r))
 
-  Stdlib.Test.all(
-    [ Stdlib.List.any(rows, fun r -> Stdlib.String.contains(r, "branches ^b"))
-      |> Stdlib.Test.equal(true)
+  Test.all(
+    [ List.any(rows, fun r -> String.contains(r, "branches ^b"))
+      |> Test.equal(true)
 
-      (Stdlib.List.last(rows)
-       |> Stdlib.Option.map(fun r -> Stdlib.String.contains(r, "q⏎ quit")))
-      |> Stdlib.Test.equal(Some(true)) ])
+      (List.last(rows) |> Option.map(fun r -> String.contains(r, "q⏎ quit")))
+      |> Test.equal(Some(true)) ])
 
 
 // Every tab the mouse reaches has a key: ^b closes branches again, and h, f and ^r move
@@ -2952,14 +2798,13 @@ test keysReachWhatClicksDo =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   let plain =
-    Stdlib.Cli.Stdin.Modifiers.Modifiers
-      { alt = false, ctrl = false, shift = false }
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
   let ctrl = { plain with ctrl = true }
   let press(
     st: Cli.Workspace.State,
-    key: Stdlib.Cli.Stdin.Key.Key,
-    modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+    key: Cli.Stdin.Key.Key,
+    modifiers: Cli.Stdin.Modifiers.Modifiers,
     ch: Option<String>)
     : Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(st, key, modifiers, ch) with
@@ -2967,38 +2812,35 @@ test keysReachWhatClicksDo =
     | _ -> st
 
   let section(st: Cli.Workspace.State): Option<Cli.Workspace.BrowserSection> =
-    st.onboarding.workspace.browser |> Stdlib.Option.map(fun p -> p.section)
+    st.onboarding.workspace.browser |> Option.map(fun p -> p.section)
 
-  let branches = press(there, Stdlib.Cli.Stdin.Key.Key.B, ctrl, None)
-  let again = press(branches, Stdlib.Cli.Stdin.Key.Key.B, ctrl, None)
+  let branches = press(there, Cli.Stdin.Key.Key.B, ctrl, None)
+  let again = press(branches, Cli.Stdin.Key.Key.B, ctrl, None)
   let history =
     Cli.Workspace.browserOpened(there, Cli.Workspace.BrowserSection.History)
 
-  let conflicts = press(history, Stdlib.Cli.Stdin.Key.Key.F, plain, Some("f"))
-  let back = press(conflicts, Stdlib.Cli.Stdin.Key.Key.H, plain, Some("h"))
-  let review = press(history, Stdlib.Cli.Stdin.Key.Key.R, ctrl, None)
+  let conflicts = press(history, Cli.Stdin.Key.Key.F, plain, Some("f"))
+  let back = press(conflicts, Cli.Stdin.Key.Key.H, plain, Some("h"))
+  let review = press(history, Cli.Stdin.Key.Key.R, ctrl, None)
   let (_label, historyAt, _upTo) =
     Cli.Workspace.reviewTabSpots()
-    |> Stdlib.List.getAt(1)
-    |> Stdlib.Option.withDefault(("", 0, 0))
+    |> List.getAt(1)
+    |> Option.withDefault(("", 0, 0))
 
-  Stdlib.Test.all(
+  Test.all(
     [ (branches.onboarding.workspace.left, branches.onboarding.tree.focused)
-      |> Stdlib.Test.equal((Cli.Workspace.LeftTab.BranchesTab, true))
+      |> Test.equal((Cli.Workspace.LeftTab.BranchesTab, true))
 
       (again.onboarding.workspace.left, again.onboarding.tree.focused)
-      |> Stdlib.Test.equal((Cli.Workspace.LeftTab.PackagesTab, false))
+      |> Test.equal((Cli.Workspace.LeftTab.PackagesTab, false))
 
       section(conflicts)
-      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.Conflicts))
+      |> Test.equal(Some(Cli.Workspace.BrowserSection.Conflicts))
 
-      section(back)
-      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.History))
+      section(back) |> Test.equal(Some(Cli.Workspace.BrowserSection.History))
 
-      (
-        section(review),
-        Stdlib.Option.isSome(review.onboarding.workspace.review))
-      |> Stdlib.Test.equal((None, true))
+      (section(review), Option.isSome(review.onboarding.workspace.review))
+      |> Test.equal((None, true))
 
       section(Cli.Workspace.reviewTabClicked(there, historyAt))
-      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.History)) ])
+      |> Test.equal(Some(Cli.Workspace.BrowserSection.History)) ])

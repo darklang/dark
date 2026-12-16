@@ -69,5 +69,4 @@ let allBuiltinValues(): List<BuiltinValue> =
 
 /// Look up a builtin value's metadata by name and version; None if it does not exist.
 let findBuiltinValue(name: String, version: Int32): Option<BuiltinValue> =
-  allBuiltinValues()
-  |> Stdlib.List.findFirst(fun v -> v.name.name == name && v.name.version == version)
+  allBuiltinValues() |> List.findFirst(fun v -> v.name.name == name && v.name.version == version)

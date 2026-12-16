@@ -3,12 +3,10 @@ module Darklang.Cli.Packages.Location
 /// <param location> as a path from the root: an absolute one (`/Darklang.Foo.bar`) as written, a
 /// relative one (`bar`, `Foo.bar`) after the current module.
 let pathRelativeTo(currentLocation: Location, location: String): List<String> =
-  if Stdlib.String.startsWith(location, "/") then
-    Stdlib.String.split(Stdlib.String.dropFirst(location, 1), ".")
+  if String.startsWith(location, "/") then
+    String.split(String.dropFirst(location, 1), ".")
   else
-    Stdlib.List.concat(
-      Traversal.getCurrentModulePath(currentLocation),
-      Stdlib.String.split(location, "."))
+    List.concat(Traversal.getCurrentModulePath(currentLocation), String.split(location, "."))
 
 
 /// Module segments must be capitalised. A lowercase one is read as the item's NAME, so `Zz.low.f`
@@ -17,10 +15,10 @@ let pathRelativeTo(currentLocation: Location, location: String): List<String> =
 let checkModules(modules: List<String>): Result<Unit, String> =
   let badModule =
     modules
-    |> Stdlib.List.findFirst(fun m ->
-      match Stdlib.String.toList(m) with
+    |> List.findFirst(fun m ->
+      match String.toList(m) with
       | [] -> true
-      | [first, ...] -> Stdlib.Bool.not(Stdlib.Char.isUppercase(first)))
+      | [first, ...] -> Bool.not(Char.isUppercase(first)))
 
   match badModule with
   | Some(bad) ->
@@ -44,7 +42,7 @@ let parseRelativeTo(
   | path ->
     match LanguageTools.ProgramTypes.ItemLocation.ofNamePath(path) with
     | None -> Error("Empty location")
-    | Some(item) -> checkModules(item.modules) |> Stdlib.Result.map(fun _ -> item)
+    | Some(item) -> checkModules(item.modules) |> Result.map(fun _ -> item)
 
 
 /// <fn parseRelativeTo> for a module: the whole path is the module, and a bare owner is one.
@@ -55,7 +53,7 @@ let moduleRelativeTo(
   match LanguageTools.ProgramTypes.ModulePath.ofNamePath(
           pathRelativeTo(currentLocation, location)) with
   | None -> Error("Empty location")
-  | Some(m) -> checkModules(m.modules) |> Stdlib.Result.map(fun _ -> m)
+  | Some(m) -> checkModules(m.modules) |> Result.map(fun _ -> m)
 
 
 /// <param location> as <fn parseRelativeTo> should read it for a name a command creates: one that
@@ -64,19 +62,19 @@ let moduleRelativeTo(
 let anchored(branchId: Uuid, currentLocation: Location, location: String): String =
   let here = Traversal.getCurrentModulePath(currentLocation)
   let first =
-    Stdlib.String.split(location, ".")
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault("")
+    String.split(location, ".")
+    |> List.head
+    |> Option.withDefault("")
 
   let isHere =
     Traversal.applyPath(branchId, moduleAt(here), [ Traversal.PathSegment.Into(first) ])
-    |> Stdlib.Result.isOk
+    |> Result.isOk
 
   if
-    Stdlib.List.isEmpty(here)
-    || Stdlib.String.startsWith(location, "/")
+    List.isEmpty(here)
+    || String.startsWith(location, "/")
     || isHere
-    || Stdlib.Bool.not(Traversal.isOwner(branchId, first))
+    || Bool.not(Traversal.isOwner(branchId, first))
   then
     location
   else if first == "Stdlib" then

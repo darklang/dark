@@ -46,8 +46,8 @@ let addAuthored(
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
   : Result<Authored, String> =
   let duplicates = LanguageTools.PackageManager.duplicateDeclarations(ops)
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(duplicates)) then
-    Error("Declared more than once: " + Stdlib.String.join(duplicates, ", "))
+  if Bool.not(List.isEmpty(duplicates)) then
+    Error("Declared more than once: " + String.join(duplicates, ", "))
   else
     let (resolvedOps, unresolvedCalls, clean) = LanguageTools.PackageManager.resolveTraitCalls(ops)
     let stabilizedOps = resolvedOps |> LanguageTools.PackageManager.stabilizeHashes
@@ -86,8 +86,8 @@ let checkStored(
   : LanguageTools.AtRestTypeChecker.Report =
   let cleanHashes =
     clean
-    |> Stdlib.List.map(fun h -> (LanguageTools.ProgramTypes.hashToString(h), true))
-    |> Stdlib.Dict.fromList
+    |> List.map(fun h -> (LanguageTools.ProgramTypes.hashToString(h), true))
+    |> Dict.fromList
 
   let item(
     op: LanguageTools.ProgramTypes.PackageOp)
@@ -101,17 +101,16 @@ let checkStored(
 
   let passed(op: LanguageTools.ProgramTypes.PackageOp): Bool =
     match item(op) with
-    | Some((h, _)) ->
-      Stdlib.Dict.containsKey(cleanHashes, LanguageTools.ProgramTypes.hashToString(h))
+    | Some((h, _)) -> Dict.containsKey(cleanHashes, LanguageTools.ProgramTypes.hashToString(h))
     | None -> false
 
-  let pairs = Stdlib.List.zipShortest(resolved, stored)
+  let pairs = List.zipShortest(resolved, stored)
   let passedItems =
     pairs
-    |> Stdlib.List.filterMap(fun((before, after)) ->
+    |> List.filterMap(fun((before, after)) ->
       if passed(before) then
         item(after)
-        |> Stdlib.Option.map(fun((_, reference)) ->
+        |> Option.map(fun((_, reference)) ->
           LanguageTools.AtRestTypeChecker.ItemReport
             { item = reference
               verdict = LanguageTools.AtRestTypeChecker.Verdict.Checked
@@ -122,23 +121,22 @@ let checkStored(
         None)
 
   let rest =
-    pairs
-    |> Stdlib.List.filterMap(fun((before, after)) -> if passed(before) then None else Some(after))
+    pairs |> List.filterMap(fun((before, after)) -> if passed(before) then None else Some(after))
 
   let checksSomething(op: LanguageTools.ProgramTypes.PackageOp): Bool =
     match op with
     | AddTraitImpl(_) -> true
-    | _ -> Stdlib.Option.isSome(item(op))
+    | _ -> Option.isSome(item(op))
 
   let report =
-    if Stdlib.List.any(rest, checksSomething) then
+    if List.any(rest, checksSomething) then
       LanguageTools.AtRestTypeChecker.checkPackageOpsOn(branchId, rest)
     else
       LanguageTools.AtRestTypeChecker.emptyReport()
 
   match report.items with
   | [] -> { report with items = passedItems }
-  | items -> LanguageTools.AtRestTypeChecker.Run.reportItems(Stdlib.List.concat(items, passedItems))
+  | items -> LanguageTools.AtRestTypeChecker.Run.reportItems(List.concat(items, passedItems))
 
 
 /// Unbind the values a save could not evaluate, and say what that left. A batch (`dark import`,
@@ -149,11 +147,11 @@ let takeBackFailedValues(
   added: Result<Int64, String>,
   failed: List<(LanguageTools.ProgramTypes.ItemLocation * String)>)
   : String =
-  let failedLocations = failed |> Stdlib.List.map(fun((loc, _)) -> loc)
+  let failedLocations = failed |> List.map(fun((loc, _)) -> loc)
   let names =
     failedLocations
-    |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
-    |> Stdlib.String.join(", ")
+    |> List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
+    |> String.join(", ")
 
   let why =
     match added with
@@ -162,10 +160,10 @@ let takeBackFailedValues(
 
   let kept =
     ops
-    |> Stdlib.List.filterMap(fun op ->
+    |> List.filterMap(fun op ->
       match op with
       | SetName(loc, _, _) ->
-        if Stdlib.List.contains(failedLocations, loc) then
+        if List.contains(failedLocations, loc) then
           None
         else
           Some(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
@@ -175,19 +173,14 @@ let takeBackFailedValues(
     match kept with
     | [] -> ""
     | kept ->
-      let keptList = Stdlib.String.join(kept, ", ")
+      let keptList = String.join(kept, ", ")
       $"\nSaved: {keptList}"
 
   match unbind(branchId, failed) with
   | Ok(_) ->
     // `why` only explains the first value that failed. If more than one failed, add a line
     // that names all of them.
-    let failedLine =
-      if Stdlib.List.length(failed) > 1 then
-        $"\nNone of these were saved: {names}"
-      else
-        ""
-
+    let failedLine = if List.length(failed) > 1 then $"\nNone of these were saved: {names}" else ""
     $"{why}{failedLine}{savedLine}"
   | Error(e) ->
     $"{why}\n{names} is still in your draft, and taking it back out failed: {e}. `dark discard {names}` removes it."
@@ -200,12 +193,12 @@ let unevaluatedValuesBoundBy(
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
   : List<(LanguageTools.ProgramTypes.ItemLocation * String)> =
   ops
-  |> Stdlib.List.filterMap(fun op ->
+  |> List.filterMap(fun op ->
     match op with
     | SetName(loc, PackageValue(_), _) ->
       match liveBindingFor(branchId, loc) with
       | Some(b) ->
-        if b.itemType == "value" && Stdlib.Bool.not(valueEvaluated(b.hash)) then
+        if b.itemType == "value" && Bool.not(valueEvaluated(b.hash)) then
           Some((loc, b.hash))
         else
           None
@@ -217,7 +210,7 @@ let unevaluatedValuesBoundBy(
 /// such value.
 let valueEvaluated(hash: String): Bool =
   LanguageTools.PackageManager.Value.evaluate(LanguageTools.ProgramTypes.Hash.Hash(hash))
-  |> Stdlib.Option.isSome
+  |> Option.isSome
 
 
 /// Drop the bindings to exactly these (name, hash) pairs from the draft, leaving the name on
@@ -229,22 +222,22 @@ let unbind(
   branchId: Uuid,
   bindings: List<(LanguageTools.ProgramTypes.ItemLocation * String)>)
   : Result<Int64, String> =
-  let hashes = bindings |> Stdlib.List.map(fun((_, hash)) -> hash)
+  let hashes = bindings |> List.map(fun((_, hash)) -> hash)
   let isOneOf(op: LanguageTools.ProgramTypes.PackageOp): Bool =
     match op with
     | SetName(loc, target, _) ->
       let hash =
         LanguageTools.ProgramTypes.hashToString(LanguageTools.ProgramTypes.Reference.hash(target))
 
-      Stdlib.List.contains(bindings, (loc, hash))
+      List.contains(bindings, (loc, hash))
     | SetReferenceNames(loc, target, _, _) ->
-      Stdlib.List.contains(
+      List.contains(
         bindings,
         (
           loc,
           LanguageTools.ProgramTypes.hashToString(
             LanguageTools.ProgramTypes.Reference.hash(target))))
-    | AddValue(v) -> Stdlib.List.contains(hashes, LanguageTools.ProgramTypes.hashToString(v.hash))
+    | AddValue(v) -> List.contains(hashes, LanguageTools.ProgramTypes.hashToString(v.hash))
     | _ -> false
 
   // The draft's ops (on a branch, its own) that say one of these bindings, dropped as one action.
@@ -256,7 +249,7 @@ let unbind(
 
   let ids =
     decodeOpRowEntries(rows)
-    |> Stdlib.List.filterMap(fun((id, _, op)) -> if isOneOf(op) then Some(id) else None)
+    |> List.filterMap(fun((id, _, op)) -> if isOneOf(op) then Some(id) else None)
 
   dropBranchOps(branchId, ids)
 
@@ -350,7 +343,7 @@ let rowsOf(filter: OpFilter): List<OpRow> =
 
 /// The ids of every op <param filter> selects, in its order.
 let idsOf(filter: OpFilter): List<String> =
-  rowsOf(filter) |> Stdlib.List.map(fun r -> r.id)
+  rowsOf(filter) |> List.map(fun r -> r.id)
 
 
 /// How many ops <param filter> selects.
@@ -361,9 +354,9 @@ let countOf(filter: OpFilter): Int64 =
 /// The `ts` of a one-row stamp case.
 let stampOf(filter: OpFilter): String =
   rowsOf(filter)
-  |> Stdlib.List.head
-  |> Stdlib.Option.map(fun r -> r.ts)
-  |> Stdlib.Option.withDefault("")
+  |> List.head
+  |> Option.map(fun r -> r.ts)
+  |> Option.withDefault("")
 
 
 /// A lightweight op-log row for display (no op_blob decode): what `dark ops` shows.

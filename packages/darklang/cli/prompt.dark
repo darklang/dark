@@ -7,13 +7,13 @@ let confirmExplicit(confirm: Confirm, question: String): Bool =
   match confirm with
   | Assume -> true
   | Ask ->
-    if Stdlib.Bool.not(Stdlib.Cli.UI.Prompt.canAsk()) then
+    if Bool.not(Cli.UI.Prompt.canAsk()) then
       false
     else
-      Stdlib.printErrorLine(question)
-      match Stdlib.Cli.Stdin.checkedReadLine() with
+      printErrorLine(question)
+      match Cli.Stdin.checkedReadLine() with
       | Ok(Some(typed)) ->
-        let response = Stdlib.String.trim(typed)
+        let response = String.trim(typed)
         response == "y" || response == "Y"
       | _ -> false
 
@@ -22,10 +22,9 @@ let confirmExplicit(confirm: Confirm, question: String): Bool =
 /// that does it without asking, ready to paste, then what didn't happen. One wording for every
 /// prompt.
 let refuseWithoutTerminal(what: String, commandLine: List<String>): String =
-  let command = Stdlib.List.flatten([ [ "dark" ], branchFlag(), commandLine, [ "-y" ] ])
+  let command = List.flatten([ [ "dark" ], branchFlag(), commandLine, [ "-y" ] ])
   let why =
-    Message.error(
-      $"{what} not done: can't ask, input isn't interactive (piped, or --no-input).")
+    Message.error($"{what} not done: can't ask, input isn't interactive (piped, or --no-input).")
 
   $"{why}\n{Message.hint($"`{Tracing.shellWords(command)}` does it without asking.")}"
 
@@ -35,8 +34,8 @@ let branchFlag(): List<String> =
   let here = SCM.PackageOps.currentBranch()
   let stored =
     LanguageTools.LocalStore.configGet("current_branch")
-    |> Stdlib.Option.andThen(fun s -> Stdlib.Uuid.parse(s) |> Stdlib.Result.toOption)
-    |> Stdlib.Option.withDefault(SCM.Branch.mainBranchId)
+    |> Option.andThen(fun s -> Uuid.parse(s) |> Result.toOption)
+    |> Option.withDefault(SCM.Branch.mainBranchId)
 
   if here == stored then [] else [ "--branch", SCM.PackageOps.branchName(here) ]
 
@@ -57,12 +56,12 @@ let initState(): State =
 module Editing =
   /// Insert text at cursor position
   let insertAtCursor(state: State, char: String): State =
-    let beforeCursor = Stdlib.String.first(state.text, state.cursorPosition)
-    let afterCursor = Stdlib.String.dropFirst(state.text, state.cursorPosition)
+    let beforeCursor = String.first(state.text, state.cursorPosition)
+    let afterCursor = String.dropFirst(state.text, state.cursorPosition)
     let newText = beforeCursor + char + afterCursor
     { state with
         text = newText
-        cursorPosition = state.cursorPosition + Stdlib.String.length(char)
+        cursorPosition = state.cursorPosition + String.length(char)
         historyIndex = -1
         savedPrompt = "" }
 
@@ -70,8 +69,8 @@ module Editing =
   /// Delete character before cursor (backspace)
   let deleteBeforeCursor(state: State): State =
     if state.cursorPosition > 0 then
-      let beforeCursor = Stdlib.String.first(state.text, state.cursorPosition - 1)
-      let afterCursor = Stdlib.String.dropFirst(state.text, state.cursorPosition)
+      let beforeCursor = String.first(state.text, state.cursorPosition - 1)
+      let afterCursor = String.dropFirst(state.text, state.cursorPosition)
       let newText = beforeCursor + afterCursor
       { state with text = newText, cursorPosition = state.cursorPosition - 1, historyIndex = -1 }
     else
@@ -80,10 +79,10 @@ module Editing =
 
   /// Delete character at cursor (delete key)
   let deleteAtCursor(state: State): State =
-    let textLength = Stdlib.String.length(state.text)
+    let textLength = String.length(state.text)
     if state.cursorPosition < textLength then
-      let beforeCursor = Stdlib.String.first(state.text, state.cursorPosition)
-      let afterCursor = Stdlib.String.dropFirst(state.text, state.cursorPosition + 1)
+      let beforeCursor = String.first(state.text, state.cursorPosition)
+      let afterCursor = String.dropFirst(state.text, state.cursorPosition + 1)
       let newText = beforeCursor + afterCursor
       { state with text = newText, historyIndex = -1 }
     else
@@ -92,14 +91,14 @@ module Editing =
 
   /// Move cursor left
   let moveCursorLeft(state: State): State =
-    let newCursorPos = Stdlib.max(0, state.cursorPosition - 1)
+    let newCursorPos = max(0, state.cursorPosition - 1)
     { state with cursorPosition = newCursorPos }
 
 
   /// Move cursor right
   let moveCursorRight(state: State): State =
-    let textLength = Stdlib.String.length(state.text)
-    let newCursorPos = Stdlib.min(textLength, state.cursorPosition + 1)
+    let textLength = String.length(state.text)
+    let newCursorPos = min(textLength, state.cursorPosition + 1)
     { state with cursorPosition = newCursorPos }
 
 
@@ -110,7 +109,7 @@ module Editing =
 
   /// Move cursor to end of line
   let moveCursorEnd(state: State): State =
-    let textLength = Stdlib.String.length(state.text)
+    let textLength = String.length(state.text)
     { state with cursorPosition = textLength }
 
 
@@ -121,7 +120,7 @@ module Editing =
 
   /// Set the prompt text and move cursor to end
   let setText(state: State, text: String): State =
-    let textLength = Stdlib.String.length(text)
+    let textLength = String.length(text)
     { state with text = text, cursorPosition = textLength }
 
 
@@ -129,11 +128,8 @@ module History =
   /// Add command to history (avoiding duplicates at the front)
   let addCommand(state: State, command: String): State =
     let updatedHistory =
-      if
-        Stdlib.List.isEmpty(state.commandHistory)
-        || Stdlib.List.head(state.commandHistory) != Some(command)
-      then
-        Stdlib.List.prepend(state.commandHistory, command)
+      if List.isEmpty(state.commandHistory) || List.head(state.commandHistory) != Some(command) then
+        List.prepend(state.commandHistory, command)
       else
         state.commandHistory
 
@@ -142,8 +138,8 @@ module History =
 
   /// Navigate to previous command in history
   let navigatePrevious(state: State): State =
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(state.commandHistory)) then
-      let historyLength = Stdlib.List.length(state.commandHistory)
+    if Bool.not(List.isEmpty(state.commandHistory)) then
+      let historyLength = List.length(state.commandHistory)
       let newIndex =
         if state.historyIndex == -1 then
           0  // Start from the most recent command
@@ -152,9 +148,9 @@ module History =
         else
           state.historyIndex  // Stay at oldest command
 
-      match Stdlib.List.getAt(state.commandHistory, newIndex) with
+      match List.getAt(state.commandHistory, newIndex) with
       | Some(command) ->
-        let commandLength = Stdlib.String.length(command)
+        let commandLength = String.length(command)
         let newSavedPrompt = if state.historyIndex == -1 then state.text else state.savedPrompt
         { state with
             text = command
@@ -168,18 +164,18 @@ module History =
 
   /// Navigate to next command in history
   let navigateNext(state: State): State =
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(state.commandHistory)) && state.historyIndex >= 0 then
+    if Bool.not(List.isEmpty(state.commandHistory)) && state.historyIndex >= 0 then
       let newIndex = if state.historyIndex > 0 then state.historyIndex - 1 else -1  // Go back to empty prompt
       if newIndex == -1 then
-        let restoredPromptLength = Stdlib.String.length(state.savedPrompt)
+        let restoredPromptLength = String.length(state.savedPrompt)
         { state with
             text = state.savedPrompt
             cursorPosition = restoredPromptLength
             historyIndex = newIndex }
       else
-        match Stdlib.List.getAt(state.commandHistory, newIndex) with
+        match List.getAt(state.commandHistory, newIndex) with
         | Some(command) ->
-          let commandLength = Stdlib.String.length(command)
+          let commandLength = String.length(command)
           { state with text = command, cursorPosition = commandLength, historyIndex = newIndex }
         | None -> state
     else
@@ -188,10 +184,10 @@ module History =
 
 module Display =
   let styledPrefix(locationStr: String): String =
-    if Stdlib.String.isEmpty(locationStr) then
+    if String.isEmpty(locationStr) then
       "> "
     else
-      Stdlib.Cli.UI.Colors.dimText($"{locationStr} ") + "> "
+      Cli.UI.Colors.dimText($"{locationStr} ") + "> "
 
 
   /// Build the complete prompt region and Unicode-correct logical cursor.
@@ -201,25 +197,18 @@ module Display =
     state: State,
     locationStr: String,
     hint: String,
-    size: Stdlib.Cli.Tui.Size)
-    : Stdlib.Cli.Tui.View =
-    let width = Stdlib.max(1, size.width)
-    let beforeCursor =
-      styledPrefix(locationStr) + Stdlib.String.first(state.text, state.cursorPosition)
-
-    let rest = Stdlib.String.dropFirst(state.text, state.cursorPosition)
-    let afterCursor =
-      if Stdlib.String.isEmpty(hint) then
-        rest
-      else
-        rest + Stdlib.Cli.UI.Colors.hint(hint)
-
+    size: Cli.Tui.Size)
+    : Cli.Tui.View =
+    let width = max(1, size.width)
+    let beforeCursor = styledPrefix(locationStr) + String.first(state.text, state.cursorPosition)
+    let rest = String.dropFirst(state.text, state.cursorPosition)
+    let afterCursor = if String.isEmpty(hint) then rest else rest + Cli.UI.Colors.hint(hint)
     let (wrapped, cursorRow, cursorColumn) =
-      Stdlib.Cli.Tui.Text.wrapWithCursor(beforeCursor, afterCursor, width)
+      Cli.Tui.Text.wrapWithCursor(beforeCursor, afterCursor, width)
 
-    let requiredHeight = Stdlib.max(Stdlib.List.length(wrapped), cursorRow + 1)
-    let rows = Stdlib.Cli.Tui.Layout.fitRows(requiredHeight, wrapped)
-    Stdlib.Cli.Tui.View
+    let requiredHeight = max(List.length(wrapped), cursorRow + 1)
+    let rows = Cli.Tui.Layout.fitRows(requiredHeight, wrapped)
+    Cli.Tui.View
       { rows = rows
-        cursor = Stdlib.Cli.Tui.Cursor.Visible(cursorRow, cursorColumn)
-        mode = Stdlib.Cli.Tui.ViewMode.Inline }
+        cursor = Cli.Tui.Cursor.Visible(cursorRow, cursorColumn)
+        mode = Cli.Tui.ViewMode.Inline }

@@ -13,7 +13,7 @@ test guessedFormsDoWhatTheyLookLike = Instance.withInstance(fun i ->
     Instance.ran(i, [ "delete", "Me.Zzz.a", "Me.Zzz.b" ])
 
   let (fnCode, fnOut) = Instance.ran(i, [ "typecheck", "Stdlib.Bool.and" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(helpCode, 0, "help test run")
       Instance.says(helpOut, "test from-trace", "help for test")
       Instance.exitedWith(testCode, 1, "test <name>")

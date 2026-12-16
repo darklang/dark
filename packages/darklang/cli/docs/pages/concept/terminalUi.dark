@@ -102,32 +102,32 @@ stop at the end. To redraw on a timer too, read the key in its own process and
 wait for it with a timeout. A timeout keeps the same handle, so no key is lost:
 
 ```
-let readKey(): Stdlib.Exec.Handle<Stdlib.Cli.Stdin.KeyRead.KeyRead> =
-  Stdlib.Exec.spawn(fun () -> Stdlib.Cli.Stdin.readKey())
+let readKey(): Exec.Handle<Cli.Stdin.KeyRead.KeyRead> =
+  Exec.spawn(fun () -> Cli.Stdin.readKey())
 
 let loop(
   count: Int64,
-  session: Stdlib.Cli.Tui.TerminalSession.State,
-  key: Stdlib.Exec.Handle<Stdlib.Cli.Stdin.KeyRead.KeyRead>)
-  : Stdlib.Cli.Tui.TerminalSession.State =
+  session: Cli.Tui.TerminalSession.State,
+  key: Exec.Handle<Cli.Stdin.KeyRead.KeyRead>)
+  : Cli.Tui.TerminalSession.State =
   let show = fun n ->
-    Stdlib.Cli.Tui.TerminalSession.present(session, view(n))
+    Cli.Tui.TerminalSession.present(session, view(n))
 
-  match Stdlib.Exec.awaitWithin(1000, key) with
+  match Exec.awaitWithin(1000, key) with
   | None -> loop(count + 1, show(count + 1), key)   // a second passed
   | Some(k) ->
     if k.keyChar == "q" then
-      Stdlib.Cli.Tui.TerminalSession.stop(session)
+      Cli.Tui.TerminalSession.stop(session)
     else
       loop(count, show(count), readKey())
 
 let main(args: List<String>): Int64 =
-  match Stdlib.Cli.Tui.TerminalSession.start(view(0)) with
+  match Cli.Tui.TerminalSession.start(view(0)) with
   | Ok(session) ->
     let _ = loop(0, session, readKey())
     0
   | Error(e) ->
-    Stdlib.printErrorLine(e)
+    printErrorLine(e)
     1
 ```
 
@@ -187,8 +187,8 @@ counts characters, which is a different number: `界` is one character and two
 columns wide.
 
 ```dark
-Stdlib.String.length("界")          // => 1
-Stdlib.String.displayWidth("界")    // => 2
+String.length("界")                 // => 1
+String.displayWidth("界")           // => 2
 ```
 
 Use `displayWidth` for plain text, and `Tui.Text.styledWidth` for a row that has

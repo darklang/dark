@@ -9,7 +9,7 @@ val servingTickMs = 1000
 
 /// Directory for the server log and process ID.
 let servingDir(): String =
-  (Stdlib.Cli.Env.get("HOME") |> Stdlib.Option.withDefault("/tmp")) + "/.darklang/serve"
+  (Cli.Env.get("HOME") |> Option.withDefault("/tmp")) + "/.darklang/serve"
 
 
 /// Whether to report shutdown in scrollback. Exit silently when closing the workspace.
@@ -20,7 +20,7 @@ type Said =
 
 /// Use the local CLI without wrapper logging when available, otherwise the installed CLI.
 let servingDark(): String =
-  if Stdlib.Cli.File.exists("./scripts/run-cli") then
+  if Cli.File.exists("./scripts/run-cli") then
     "./scripts/run-cli --no-log"
   else
     "dark"
@@ -28,8 +28,8 @@ let servingDark(): String =
 
 /// The port a `serve` command line will listen on.
 let servingPort(args: List<String>): String =
-  match Stdlib.List.findFirstIndex(args, fun a -> a == "--port") with
-  | Some(at) -> Stdlib.List.getAt(args, at + 1) |> Stdlib.Option.withDefault("8080")
+  match List.findFirstIndex(args, fun a -> a == "--port") with
+  | Some(at) -> List.getAt(args, at + 1) |> Option.withDefault("8080")
   | None -> "8080"
 
 
@@ -37,12 +37,8 @@ let servingPort(args: List<String>): String =
 /// group later.
 let servingStarted(state: State, args: List<String>): State =
   let o = state.onboarding
-  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
-  let echo =
-    Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, "› ")
-    + "serve "
-    + Stdlib.String.join(args, " ")
-
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let echo = Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + "serve " + String.join(args, " ")
   if o.serving != "" then
     onboardingLogged(
       state,
@@ -52,7 +48,7 @@ let servingStarted(state: State, args: List<String>): State =
   else
     let dir = servingDir()
     let log = dir + "/serve.log"
-    let q(s: String): String = Stdlib.Cli.Process.shellQuote(s)
+    let q(s: String): String = Cli.Process.shellQuote(s)
     let line =
       "mkdir -p "
       + q(dir)
@@ -66,31 +62,29 @@ let servingStarted(state: State, args: List<String>): State =
         + servingDark()
         + " serve "
         + (args
-           |> Stdlib.List.map(fun a -> q(a))
-           |> Stdlib.String.join(" "))
+           |> List.map(fun a -> q(a))
+           |> String.join(" "))
         + " > "
         + q(log)
         + " 2>&1")
       + " </dev/null >/dev/null 2>&1 &"
 
-    match Stdlib.Cli.Process.run("/bin/sh", [ "-c", line ]) with
+    match Cli.Process.run("/bin/sh", [ "-c", line ]) with
     | Ok(out) when out.exitCode != 0 ->
       onboardingLogged(
         state,
-        Stdlib.List.flatten(
+        List.flatten(
           [ [ echo, dim("  The server could not be started:") ]
-            Stdlib.String.split(Stdlib.String.trimEnd(out.stderr), "\n")
-            |> Stdlib.List.map(fun l -> "  " + l)
-
+            String.split(String.trimEnd(out.stderr), "\n") |> List.map(fun l -> "  " + l)
             [ "" ] ]))
     | Ok(_) ->
       let address = "http://127.0.0.1:" + servingPort(args)
       onboardingLogged(
         { state with onboarding = { o with serving = address, servedSeen = 0 } },
         [ echo
-          Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "▶ ")
+          Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "▶ ")
           + "Serving at "
-          + Stdlib.Cli.UI.Colors.boldText(address)
+          + Cli.UI.Colors.boldText(address)
           + dim(", in the background")
 
           dim(
@@ -106,35 +100,33 @@ let servingStopped(state: State, said: Said): State =
   let o = state.onboarding
   if o.serving == "" then
     if said == Said.Aloud then
-      onboardingLogged(state, [ Stdlib.Cli.UI.Colors.dimText("No server is running."), "" ])
+      onboardingLogged(state, [ Cli.UI.Colors.dimText("No server is running."), "" ])
     else
       state
   else
     // Use SIGTERM because background commands may ignore SIGINT. Omit the double dash before
     // the process group for compatibility with dash's kill builtin.
     let _stopped =
-      Stdlib.Cli.Process.run(
+      Cli.Process.run(
         "/bin/sh",
         [ "-c"
-          "kill -TERM -$(cat "
-          + Stdlib.Cli.Process.shellQuote(servingDir() + "/pid")
-          + ") 2>/dev/null" ])
+          "kill -TERM -$(cat " + Cli.Process.shellQuote(servingDir() + "/pid") + ") 2>/dev/null" ])
 
     let stopped = { state with onboarding = { o with serving = "", servedSeen = 0 } }
     if said == Said.Aloud then
       onboardingLogged(
         stopped,
-        [ Stdlib.Cli.UI.Colors.dimText("Stopped the server at " + o.serving + "."), "" ])
+        [ Cli.UI.Colors.dimText("Stopped the server at " + o.serving + "."), "" ])
     else
       stopped
 
 
 /// Keep request and error lines. The prompt already reports startup.
 let servingWorthShowing(line: String): Bool =
-  let plain = Stdlib.Cli.Tui.Text.stripSgr(line)
-  Stdlib.String.contains(plain, "[HttpServer]")
-  || Stdlib.String.startsWith(Stdlib.String.trimStart(plain), "error")
-  || Stdlib.String.contains(plain, "Exception")
+  let plain = Cli.Tui.Text.stripSgr(line)
+  String.contains(plain, "[HttpServer]")
+  || String.startsWith(String.trimStart(plain), "error")
+  || String.contains(plain, "Exception")
 
 
 /// Append new log entries and clear the server state if it exited on its own.
@@ -143,31 +135,29 @@ let servingTick(state: State): State =
   if o.serving == "" then
     state
   else
-    let content =
-      Stdlib.Cli.File.readText(servingDir() + "/serve.log") |> Stdlib.Result.withDefault("")
-
-    let lines = Stdlib.String.split(content, "\n") |> Stdlib.List.dropLast
+    let content = Cli.File.readText(servingDir() + "/serve.log") |> Result.withDefault("")
+    let lines = String.split(content, "\n") |> List.dropLast
     let fresh =
       lines
-      |> Stdlib.List.drop(o.servedSeen)
-      |> Stdlib.List.filter(servingWorthShowing)
-      |> Stdlib.List.map(fun l -> Stdlib.Cli.UI.Colors.dimText("  ") + l)
+      |> List.drop(o.servedSeen)
+      |> List.filter(servingWorthShowing)
+      |> List.map(fun l -> Cli.UI.Colors.dimText("  ") + l)
 
     let alive =
-      match Stdlib.Cli.Process.run(
+      match Cli.Process.run(
               "/bin/sh",
               [ "-c"
                 "kill -0 -$(cat "
-                + Stdlib.Cli.Process.shellQuote(servingDir() + "/pid")
+                + Cli.Process.shellQuote(servingDir() + "/pid")
                 + ") 2>/dev/null" ]) with
       | Ok(out) -> out.exitCode == 0
       | Error(_) -> false
 
-    let seen = { state with onboarding = { o with servedSeen = Stdlib.List.length(lines) } }
-    let shown = if Stdlib.List.isEmpty(fresh) then seen else onboardingLogged(seen, fresh)
+    let seen = { state with onboarding = { o with servedSeen = List.length(lines) } }
+    let shown = if List.isEmpty(fresh) then seen else onboardingLogged(seen, fresh)
     if alive then
       shown
     else
       onboardingLogged(
         { shown with onboarding = { shown.onboarding with serving = "", servedSeen = 0 } },
-        [ Stdlib.Cli.UI.Colors.dimText("The server at " + o.serving + " has stopped."), "" ])
+        [ Cli.UI.Colors.dimText("The server at " + o.serving + " has stopped."), "" ])

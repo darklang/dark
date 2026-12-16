@@ -7,10 +7,10 @@ val script: String =
 
 test aScriptImportsAndRunsFromTheStore = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/report.dark"
-  let _ = Stdlib.Cli.File.writeAtomic(path, script) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, script) |> Builtin.unwrap
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.Report" ])
   let (runCode, ran) = Instance.ran(i, [ "run", "Me.Report.main" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the script")
       Instance.says(out, "Defined 2 declarations in /Me.Report", "the summary")
 
@@ -29,7 +29,7 @@ test importReadsTheScriptFromStdin = Instance.withInstance(fun i ->
     Instance.runWithStdin(i, [ "import", "-", "/Me.Piped" ], script)
 
   let (runCode, _) = Instance.ran(i, [ "run", "Me.Piped.main" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the script")
       Instance.says(
         out,
@@ -42,12 +42,12 @@ test importReadsTheScriptFromStdin = Instance.withInstance(fun i ->
 test aFileOfOnlyDeclarationsImports = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/lib.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(path, "let double(n: Int64): Int64 = n * 2\n")
+    Cli.File.writeAtomic(path, "let double(n: Int64): Int64 = n * 2\n")
     |> Builtin.unwrap
 
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.Lib" ])
   let (evalCode, value) = Instance.ran(i, [ "eval", "Me.Lib.double(4)" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the declarations")
       Instance.doesNotSay(out, "not saved", "nothing left out")
       Instance.exitedWith(evalCode, 0, "the saved function")
@@ -56,7 +56,7 @@ test aFileOfOnlyDeclarationsImports = Instance.withInstance(fun i ->
 
 test moduleIsUnknownAndSuggestsImport = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "module", "/Me.Lib", "lib.dark" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 2, "an unknown command")
       Instance.says(
         out,

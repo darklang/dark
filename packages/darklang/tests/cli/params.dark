@@ -8,7 +8,7 @@ let source(): String =
     "let tenfold(xs: List<Int64>): List<Int64> = Stdlib.List.map(xs, fun x -> scale(x, 10))"
     "let sumTo(n: Int64, acc: Int64): Int64 = if n == 0 then acc else sumTo(n - 1, acc + n)"
     "test fmtsScaled = fmt(scale(2, 3)) |> Stdlib.Test.equal(\"6c\")" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 test reorderedParametersReachEveryCall = Instance.withInstance(fun i ->
@@ -23,7 +23,7 @@ test reorderedParametersReachEveryCall = Instance.withInstance(fun i ->
 
   let view = fun name -> Instance.said(i, [ "view", name, "--raw" ])
   let eval = fun code -> Instance.said(i, [ "eval", code ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(imported, 0, out)
       Instance.exitedWith(scaled, 0, scaledSaid)
       Instance.says(
@@ -68,7 +68,7 @@ test anAddedParameterGetsItsValueAtEveryCall = Instance.withInstance(fun i ->
     Instance.ran(i, [ "params", "Me.P.fmt", "unit: String = \"c\"", "cents" ])
 
   let view = fun name -> Instance.said(i, [ "view", name, "--raw" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(imported, 0, out)
       Instance.exitedWith(added, 0, said)
       Instance.says(
@@ -102,7 +102,7 @@ test parameterChangesRefuseWhatTheyCannotDo = Instance.withInstance(fun i ->
     Instance.ran(i, [ "params", "Me.P.scale", "x", "y" ])
 
   let (twice, twiceSaid) = Instance.ran(i, [ "params", "Me.P.scale", "x", "x" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(imported, 0, out)
       Instance.exitedWith(dropped, 1, droppedSaid)
       Instance.says(

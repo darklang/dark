@@ -8,24 +8,20 @@
 module Darklang.Cli.Tests.EvalAndRun
 
 /// What a command printed on stdout, trimmed, against what it should have printed.
-let prints(
-  i: Instance.T,
-  args: List<String>,
-  expected: String)
-  : Stdlib.Test.Result =
+let prints(i: Instance.T, args: List<String>, expected: String): Test.Result =
   let out = Instance.output(i, args)
   if out == expected then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    let cmd = Stdlib.String.join(args, " ")
-    Stdlib.Test.fail($"`dark {cmd}` printed '{out}', expected '{expected}'")
+    let cmd = String.join(args, " ")
+    Test.fail($"`dark {cmd}` printed '{out}', expected '{expected}'")
 
 
 /// A script file in the instance's home, written for the test and gone with the
 /// instance.
 let script(i: Instance.T, name: String, source: String): String =
   let path = $"{Instance.home(i)}/{name}"
-  let _ = Stdlib.Cli.File.writeText(path, source)
+  let _ = Cli.File.writeText(path, source)
   path
 
 
@@ -37,7 +33,7 @@ test versionAnswersFromTheBinary = Instance.withInstance(fun i ->
   // A near miss must not silently fall through to the network check, which is the
   // one thing the caller was trying to avoid.
   let typo = Instance.said(i, [ "version", "--locl" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "Darklang CLI", "the banner")
       Instance.says(out, "alpha-", "the version prefix")
       Instance.doesNotSay(
@@ -57,10 +53,9 @@ test versionAnswersFromTheBinary = Instance.withInstance(fun i ->
 /// is for.
 test statusSaysWhereYouAre = Instance.withInstance(fun i ->
   let out = Instance.said(i, [ "status" ])
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.String.contains(out, "clean on")
-        || Stdlib.String.contains(out, "draft on"),
+  Test.all(
+    [ Test.expect(
+        String.contains(out, "clean on") || String.contains(out, "draft on"),
         $"status says whether there is uncommitted work: {out}")
 
       Instance.says(
@@ -71,7 +66,7 @@ test statusSaysWhereYouAre = Instance.withInstance(fun i ->
 
 test evalAnswers =
   Instance.withInstance(fun i ->
-    Stdlib.Test.all(
+    Test.all(
       [ prints(i, [ "eval", "Stdlib.Bool.and(true, false)" ], "false")
         prints(i, [ "eval", "5 + 3" ], "8")
         prints(i, [ "eval", "Stdlib.String.length(\"hello\")" ], "5")
@@ -84,7 +79,7 @@ test evalAnswers =
 /// collapse into one. Right when they really are identical; wrong when they only
 /// look identical because they were hashed before their references resolved.
 test scriptDeclarationsKeepTheirIdentity = Instance.withInstance(fun i ->
-  Stdlib.Test.all(
+  Test.all(
     [ // Byte-identical apart from a parameter type still unresolved when the first pass
       // runs. They must stay two functions.
       prints(
@@ -191,50 +186,47 @@ test scriptArgumentsAndExitCodes = Instance.withInstance(fun i ->
   let path = $"{Instance.home(i)}/contract.dark"
   let contract =
     cases
-    |> Stdlib.List.map(
+    |> List.map(
       fun((label, source, options, inputs, expectedExit, expectedOutput)) ->
-        let _ = Stdlib.Cli.File.writeText(path, source)
+        let _ = Cli.File.writeText(path, source)
         let (code, out) =
           Instance.ran(
             i,
-            Stdlib.List.flatten(
-              [ [ "run-script" ], options, [ path ], inputs ]))
+            List.flatten([ [ "run-script" ], options, [ path ], inputs ]))
 
-        Stdlib.Test.all(
+        Test.all(
           [ Instance.exitedWith(code, expectedExit, label)
             if expectedOutput == "" then
-              Stdlib.Test.Result.Pass
+              Test.Result.Pass
             else
               Instance.says(out, expectedOutput, label) ]))
-    |> Stdlib.Test.all
+    |> Test.all
 
   // The script's own exit code is not reported as a failure of the run.
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       path,
       "Stdlib.printErrorLine(\"usage: contract <n>\")\n2")
 
   let (ownCode, own) = Instance.ran(i, [ "run", path ])
   let (typoCode, typo) = Instance.ran(i, [ "run", "--sandbxo", path ])
-  let _ =
-    Stdlib.Cli.File.writeText(path, "Stdlib.printLine(\"SHOULD_NOT_RUN\")\n9")
-
+  let _ = Cli.File.writeText(path, "Stdlib.printLine(\"SHOULD_NOT_RUN\")\n9")
   let help =
     [ [ "--stats", "-h" ], [ "--branch", "main", "--help" ] ]
-    |> Stdlib.List.map(fun options ->
+    |> List.map(fun options ->
       let (code, out) =
-        Instance.ran(i, Stdlib.List.flatten([ [ "run" ], options, [ path ] ]))
+        Instance.ran(i, List.flatten([ [ "run" ], options, [ path ] ]))
 
-      Stdlib.Test.all(
+      Test.all(
         [ Instance.exitedWith(code, 0, "help before the path succeeds")
           Instance.says(out, "Usage: run ", "runner help")
           Instance.doesNotSay(
             out,
             "SHOULD_NOT_RUN",
             "help does not execute the script") ]))
-    |> Stdlib.Test.all
+    |> Test.all
 
-  Stdlib.Test.all(
+  Test.all(
     [ contract
       Instance.exitedWith(ownCode, 2, "the script's exit code")
       Instance.says(own, "usage: contract <n>", "the script's own message")
@@ -250,38 +242,37 @@ test splitArgumentsLikeTheHost =
   let split(args: List<String>): (List<String> * List<String>) =
     Cli.Run.splitArguments(args)
 
-  Stdlib.Test.all(
-    [ split([]) |> Stdlib.Test.equal(([], []))
+  Test.all(
+    [ split([]) |> Test.equal(([], []))
 
-      split([ "s.dark" ]) |> Stdlib.Test.equal(([], [ "s.dark" ]))
+      split([ "s.dark" ]) |> Test.equal(([], [ "s.dark" ]))
 
       split([ "--stats", "s.dark", "--x", "y" ])
-      |> Stdlib.Test.equal(([ "--stats" ], [ "s.dark", "--x", "y" ]))
+      |> Test.equal(([ "--stats" ], [ "s.dark", "--x", "y" ]))
 
       split([ "--branch", "main", "s.dark" ])
-      |> Stdlib.Test.equal(([ "--branch", "main" ], [ "s.dark" ]))
+      |> Test.equal(([ "--branch", "main" ], [ "s.dark" ]))
 
       split([ "--branch", "-v", "s.dark" ])
-      |> Stdlib.Test.equal(([ "--branch", "-v" ], [ "s.dark" ]))
+      |> Test.equal(([ "--branch", "-v" ], [ "s.dark" ]))
 
-      split([ "--branch" ]) |> Stdlib.Test.equal(([ "--branch" ], []))
+      split([ "--branch" ]) |> Test.equal(([ "--branch" ], []))
 
       split([ "--branch=main", "s.dark" ])
-      |> Stdlib.Test.equal(([ "--branch=main" ], [ "s.dark" ]))
+      |> Test.equal(([ "--branch=main" ], [ "s.dark" ]))
 
       split([ "-v", "--", "--stats" ])
-      |> Stdlib.Test.equal(([ "-v", "--" ], [ "--stats" ]))
+      |> Test.equal(([ "-v", "--" ], [ "--stats" ]))
 
       // a lone `-` is the script, read from stdin
-      split([ "-", "x" ]) |> Stdlib.Test.equal(([], [ "-", "x" ]))
+      split([ "-", "x" ]) |> Test.equal(([], [ "-", "x" ]))
 
-      split([ "", "-v" ]) |> Stdlib.Test.equal(([], [ "", "-v" ]))
+      split([ "", "-v" ]) |> Test.equal(([], [ "", "-v" ]))
 
       // a `-` with a combining mark on it is still a flag; an en dash is not
-      split([ "-́x", "s.dark" ]) |> Stdlib.Test.equal(([ "-́x" ], [ "s.dark" ]))
+      split([ "-́x", "s.dark" ]) |> Test.equal(([ "-́x" ], [ "s.dark" ]))
 
-      split([ "–v", "s.dark" ])
-      |> Stdlib.Test.equal(([], [ "–v", "s.dark" ])) ])
+      split([ "–v", "s.dark" ]) |> Test.equal(([], [ "–v", "s.dark" ])) ])
 
 
 /// `run --stats` and `eval --stats` say how long the run took on stderr, so stdout carries only
@@ -302,13 +293,13 @@ test statsReportTheCostOnStderr = Instance.withInstance(fun i ->
   let (code, out, err) = streams([ "run", "--stats", path ])
   let (evalCode, value, evalErr) = streams([ "eval", "--stats", "1 + 2" ])
   let (afterCode, after, afterErr) = streams([ "run", path, "--stats" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "run --stats succeeds")
       Instance.says(out, "SCRIPT_RAN", "the script still runs")
       Instance.doesNotSay(out, "time ", "stdout is the script's alone")
       Instance.says(err, " ms", "the time")
       Instance.exitedWith(evalCode, 0, "eval --stats succeeds")
-      Stdlib.String.trim(value) |> Stdlib.Test.equal("3")
+      String.trim(value) |> Test.equal("3")
       Instance.says(evalErr, " ms", "eval reports on stderr")
       Instance.exitedWith(
         afterCode,
@@ -335,11 +326,9 @@ test rememberedApprovalContinuesOnceAndStaysWithTheScript =
         "Stdlib.printLine(\"BEFORE_DENIAL\")\nlet _ = Stdlib.DateTime.now()\nStdlib.printLine(\"AFTER_APPROVAL\")\n0")
 
     let stopped = fun(code, out, label) ->
-      Stdlib.Test.all(
+      Test.all(
         [ Instance.exitedWith(code, 1, label)
-          Stdlib.List.length(Stdlib.String.split(out, "BEFORE_DENIAL"))
-          |> Stdlib.Test.equal(2)
-
+          List.length(String.split(out, "BEFORE_DENIAL")) |> Test.equal(2)
           Instance.doesNotSay(
             out,
             "AFTER_APPROVAL",
@@ -347,8 +336,7 @@ test rememberedApprovalContinuesOnceAndStaysWithTheScript =
 
     let policy =
       Instance.exitedWith(
-        Stdlib.Tuple2.first(
-          Instance.ran(i, [ "permissions", "set", "stdout" ])),
+        Tuple2.first(Instance.ran(i, [ "permissions", "set", "stdout" ])),
         0,
         "only stdout is allowed")
 
@@ -370,7 +358,7 @@ test rememberedApprovalContinuesOnceAndStaysWithTheScript =
     let (_approvalCode, approvals) =
       Instance.ran(i, [ "permissions", "show", "script:" + path ])
 
-    Stdlib.Test.all(
+    Test.all(
       [ policy
         stopped(redirectedCode, redirected, "redirected input")
         Instance.doesNotSay(
@@ -379,9 +367,7 @@ test rememberedApprovalContinuesOnceAndStaysWithTheScript =
           "redirected input does not prompt")
 
         Instance.exitedWith(approvedCode, 0, "approval continues this run")
-        Stdlib.List.length(Stdlib.String.split(approved, "BEFORE_DENIAL"))
-        |> Stdlib.Test.equal(2)
-
+        List.length(String.split(approved, "BEFORE_DENIAL")) |> Test.equal(2)
         Instance.says(approved, "AFTER_APPROVAL", "the same run finishes")
         Instance.doesNotSay(
           defaults,
@@ -425,13 +411,13 @@ test runAndEvalRefuseADefiniteTypeErrorBeforeRunning =
         "a wrong argument in the script's own function",
         "let size(s: String): Int64 =\n  Stdlib.List.length(s)\n" + first + "0",
         "line 2, column 22: [TypeMismatch] In `Stdlib.List.length`, argument 1") ]
-    |> Stdlib.List.map(fun((label, source, where)) ->
+    |> List.map(fun((label, source, where)) ->
       let path = script(i, "refused.dark", source)
       [ [ "eval", source ], [ "run", path ] ]
-      |> Stdlib.List.map(fun args ->
+      |> List.map(fun args ->
         let (code, out) = Instance.ran(i, args)
-        let cmd = Stdlib.List.head(args) |> Stdlib.Option.withDefault("")
-        Stdlib.Test.all(
+        let cmd = List.head(args) |> Option.withDefault("")
+        Test.all(
           [ Instance.exitedWith(code, 1, $"{cmd}, {label}: refused")
             Instance.says(
               out,
@@ -443,8 +429,8 @@ test runAndEvalRefuseADefiniteTypeErrorBeforeRunning =
               out,
               "SCRIPT_RAN",
               $"{cmd}, {label}: nothing ran") ]))
-      |> Stdlib.Test.all)
-    |> Stdlib.Test.all)
+      |> Test.all)
+    |> Test.all)
 
 
 /// A missing trait implementation names the trait, not its hash, and points at the type's own
@@ -456,7 +442,7 @@ test runNamesTheTraitAMissingImplementationIsOf = Instance.withInstance(fun i ->
 
   let path = script(i, "missing-impl.dark", source)
   let (code, out) = Instance.ran(i, [ "run", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "refused")
       Instance.says(
         out,
@@ -479,7 +465,7 @@ test runPointsAtInspectForATypeWithoutDisplay = Instance.withInstance(fun i ->
 
   let path = script(i, "no-display.dark", source)
   let (code, out) = Instance.ran(i, [ "run", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "refused")
       Instance.says(
         out,
@@ -497,24 +483,24 @@ test runAndEvalRunWhatTheCheckAccepts = Instance.withInstance(fun i ->
 
   let path = script(i, "accepted.dark", source)
   [ [ "eval", source ], [ "run", path ] ]
-  |> Stdlib.List.map(fun args ->
+  |> List.map(fun args ->
     let (code, out) = Instance.ran(i, args)
-    let cmd = Stdlib.List.head(args) |> Stdlib.Option.withDefault("")
-    Stdlib.Test.all(
+    let cmd = List.head(args) |> Option.withDefault("")
+    Test.all(
       [ Instance.exitedWith(code, 0, $"{cmd}: runs")
         Instance.says(out, "SCRIPT_RAN", $"{cmd}: its effects happen") ]))
-  |> Stdlib.Test.all)
+  |> Test.all)
 
 
 test runtimeChecksUseTheSelectedBranch = Instance.withInstance(fun i ->
   let ok = fun args ->
     Instance.exitedWith(
-      Stdlib.Tuple2.first(Instance.ran(i, args)),
+      Tuple2.first(Instance.ran(i, args)),
       0,
-      Stdlib.String.join(args, " "))
+      String.join(args, " "))
 
   let onMain =
-    Stdlib.Test.all(
+    Test.all(
       [ ok(
           [ "fn"
             "Tests.ScriptChecking.accept"
@@ -537,13 +523,13 @@ test runtimeChecksUseTheSelectedBranch = Instance.withInstance(fun i ->
   let accepted =
     prints(i, [ "eval", "Tests.ScriptChecking.accept(\"branch\")" ], "branch")
 
-  Stdlib.Test.all(
+  Test.all(
     [ onMain
       main
       switched
       // `text`: the branch's body is stored once with `String.Display.display`'s.
       Instance.says(
-        Stdlib.Cli.Tui.Text.stripSgr(rejected),
+        Cli.Tui.Text.stripSgr(rejected),
         "error: ScriptChecking.accept's 1st parameter `text` expects String, but got Int64 (7). Try wrapping it with `Stdlib.display`.",
         "the error, as it was")
 
@@ -557,10 +543,10 @@ test runtimeErrorsDescribePackageArguments = Instance.withInstance(fun i ->
       i,
       [ "--no-trace", "eval", "Stdlib.List.length(\"not a list\")" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "a runtime error exits nonzero")
       Instance.says(
-        Stdlib.Cli.Tui.Text.stripSgr(out),
+        Cli.Tui.Text.stripSgr(out),
         "error: Darklang.Stdlib.List.length's 1st parameter `list` expects List<_>, but got String (\"not a list\")",
         "the error, as it was")
 
@@ -577,7 +563,7 @@ test runtimeErrorsNameScriptTypes = Instance.withInstance(fun i ->
       [ "eval"
         "type Celsius = { degrees: Int64 }\ntype Fahrenheit = { degrees: Float64 }\nlet describe (t: Celsius) : String = \"ok\"\ndescribe (Fahrenheit { degrees = 1.0 })" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "Celsius", "the expected type is named")
       Instance.says(out, "Fahrenheit", "the actual type is named")
       Instance.doesNotSay(out, "Static type check failed", "no static gate")
@@ -592,7 +578,7 @@ test lsViewAndHelpAnswer = Instance.withInstance(fun i ->
   let lsOption = Instance.said(i, [ "ls", "Stdlib.Option" ])
   let helpRun = Instance.said(i, [ "help", "run" ])
   let helpLs = Instance.said(i, [ "help", "ls" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(lsList, "Functions", "ls: the section")
       Instance.says(lsList, "head", "ls: a fn")
       Instance.says(view, "head", "view: the fn's name")
@@ -627,7 +613,7 @@ test internalNamesHiddenUntilAsked = Instance.withInstance(fun i ->
       [ "eval", "Stdlib.DateTime.__ticks(Stdlib.DateTime.__fromTicks(5))" ])
 
   let deps = Instance.said(i, [ "deps", "Stdlib.DateTime.__fromTicks" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(ls, "toString", "ls: a public fn")
       Instance.doesNotSay(ls, "__fromTicks", "ls hides an internal fn")
       Instance.says(lsAll, "__fromTicks", "ls --include-internal shows it")
@@ -657,22 +643,22 @@ test codeCannotChangeTheNetworkGuard = Instance.withInstance(fun i ->
       "Darklang.LanguageTools.LocalStore.configSet(\"http.private\", \"on\")"
       "Darklang.LanguageTools.LocalStore.configSet(\"trace.record\", \"on\")"
       "Darklang.LanguageTools.LocalStore.configUnset(\"trace.record\")" ]
-    |> Stdlib.List.map(fun code -> Instance.ran(i, [ "eval", code ]))
+    |> List.map(fun code -> Instance.ran(i, [ "eval", code ]))
 
   let loopback = Instance.said(i, [ "config", "get", "http.loopback" ])
   let priv = Instance.said(i, [ "config", "get", "http.private" ])
   let byThePerson = Instance.ran(i, [ "config", "set", "http.loopback", "on" ])
   let after = Instance.said(i, [ "config", "get", "http.loopback" ])
-  Stdlib.Test.all(
-    Stdlib.List.flatten(
+  Test.all(
+    List.flatten(
       [ [ Instance.exitedWith(
-            Stdlib.Tuple2.first(allowed),
+            Tuple2.first(allowed),
             0,
             "package-write is granted") ]
 
         tries
-        |> Stdlib.List.map(fun((code, out)) ->
-          Stdlib.Test.all(
+        |> List.map(fun((code, out)) ->
+          Test.all(
             [ Instance.exitedWith(code, 1, $"code is refused: {out}")
               Instance.says(
                 out,
@@ -682,7 +668,7 @@ test codeCannotChangeTheNetworkGuard = Instance.withInstance(fun i ->
         [ Instance.doesNotSay(loopback, "= on", "http.loopback is unchanged")
           Instance.doesNotSay(priv, "= on", "http.private is unchanged")
           Instance.exitedWith(
-            Stdlib.Tuple2.first(byThePerson),
+            Tuple2.first(byThePerson),
             0,
             "`config set` still works")
 
@@ -695,9 +681,9 @@ test codeCannotChangeTheNetworkGuard = Instance.withInstance(fun i ->
 /// The `--allow` note is only for a failed run; a run that succeeds got what it asked for.
 test misplacedAllowNoteOnlyOnFailure = Instance.withInstance(fun i ->
   let path = $"{Instance.home(i)}/ok.dark"
-  let _ = Stdlib.Cli.File.writeText(path, "0\n")
+  let _ = Cli.File.writeText(path, "0\n")
   let (code, out) = Instance.ran(i, [ "run", path, "--allow", "env-read HOME" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "succeeds")
       Instance.doesNotSay(out, "go before the name", "no note") ]))
 
@@ -714,16 +700,16 @@ test processDenialHintsPasteIntoRun = Instance.withInstance(fun i ->
   let authored = Instance.ran(i, [ "import", source, "Tests.ProcHints" ])
   let denied =
     Instance.said(i, [ "eval", "Tests.ProcHints.echo(\"a b\")" ])
-    |> Stdlib.Cli.Tui.Text.stripSgr
+    |> Cli.Tui.Text.stripSgr
 
   // Extract the rule after `label` and let the shell unquote it.
   let pasted = fun label ->
     let hint =
-      Stdlib.String.splitFirst(denied, label)
-      |> Stdlib.Option.andThen(fun((_, rest)) ->
-        Stdlib.String.splitFirst(rest, "dark eval --allow "))
-      |> Stdlib.Option.andThen(fun((_, rest)) ->
-        Stdlib.String.splitFirst(
+      String.splitFirst(denied, label)
+      |> Option.andThen(fun((_, rest)) ->
+        String.splitFirst(rest, "dark eval --allow "))
+      |> Option.andThen(fun((_, rest)) ->
+        String.splitFirst(
           rest,
           " " + Tracing.shellWords([ "Tests.ProcHints.echo(\"a b\")" ])))
 
@@ -731,9 +717,9 @@ test processDenialHintsPasteIntoRun = Instance.withInstance(fun i ->
     | None -> $"no hint after '{label}' in: {denied}"
     | Some((quoted, _)) ->
       let printf = "printf '%s' " + quoted
-      match Stdlib.Cli.Process.run("/bin/sh", [ "-c", printf ]) with
+      match Cli.Process.run("/bin/sh", [ "-c", printf ]) with
       | Ok(out) -> out.stdout
-      | Error(e) -> Stdlib.display(e)
+      | Error(e) -> display(e)
 
   let exact = pasted("For one run:")
   let wider = pasted("this program with any arguments:")
@@ -749,8 +735,8 @@ test processDenialHintsPasteIntoRun = Instance.withInstance(fun i ->
   let (exactCode, exactOut) = runWith(exact, "a b")
   let (otherCode, otherOut) = runWith(exact, "a c")
   let (widerCode, widerOut) = runWith(wider, "a c")
-  Stdlib.Test.all(
-    [ Instance.exitedWith(Stdlib.Tuple2.first(authored), 0, "the module saves")
+  Test.all(
+    [ Instance.exitedWith(Tuple2.first(authored), 0, "the module saves")
 
       Instance.exitedWith(
         exactCode,
@@ -776,7 +762,7 @@ test aCrashShowsTheDarklangFunctionItHappenedIn = Instance.withInstance(fun i ->
 
   let (_, fromScript) = Instance.ran(i, [ "run", path ])
   let (_, fromEval) = Instance.ran(i, [ "eval", "10 / 0" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         fromScript,
         "  in Stdlib.Int64.Divide.divide\n  called from half\n  called from line 2 of the script",
@@ -813,13 +799,11 @@ test aDeepValueRunsOutOfStackWithoutACrash = Instance.withInstance(fun i ->
       runDeep(i, "result.dark", "deep") ]
 
   outcomes
-  |> Stdlib.List.map(fun((code, out)) ->
-    Stdlib.Test.all(
+  |> List.map(fun((code, out)) ->
+    Test.all(
       [ Instance.says(out, "Out of stack", "the error says why")
-        Stdlib.Test.expect(
-          code == 1,
-          $"a script error, not a crash: exit {code}") ]))
-  |> Stdlib.Test.all)
+        Test.expect(code == 1, $"a script error, not a crash: exit {code}") ]))
+  |> Test.all)
 
 
 /// Two nested lambdas in a script stay two lines, each named by the line it starts on.
@@ -828,9 +812,9 @@ test scriptLambdaFramesGiveTheirLines = Instance.withInstance(fun i ->
   let source =
     "let boom(n: Int64): Int64 = Stdlib.List.head([]) |> Builtin.unwrap\nlet xs = [ 1, 2 ]\nlet _ =\n  Stdlib.List.map(xs, fun a ->\n    Stdlib.List.map(xs, fun b -> boom(a + b)))\n0\n"
 
-  let _ = Stdlib.Cli.File.writeText(path, source)
+  let _ = Cli.File.writeText(path, source)
   let (code, out) = Instance.ran(i, [ "run", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "boom fails")
       Instance.says(out, "error: Cannot unwrap None", "the error")
 
@@ -860,7 +844,7 @@ test scriptLambdaFramesGiveTheirLines = Instance.withInstance(fun i ->
 test anEditNeedingNoNewPermissionsKeepsTheApproval =
   Instance.withInstance(fun i ->
     let dir = Instance.home(i)
-    let _ = Stdlib.Cli.File.writeText($"{dir}/note.txt", "hello")
+    let _ = Cli.File.writeText($"{dir}/note.txt", "hello")
     let source =
       "let label(s: String): String = \"note: \" + s\n"
       + "let main(args: List<String>): Int64 =\n"
@@ -899,7 +883,7 @@ test anEditNeedingNoNewPermissionsKeepsTheApproval =
           $"(s: String): String =\n  let _ = Stdlib.Cli.File.writeText(\"{dir}/copy.txt\", s)\n  s" ])
 
     let (widerCode, wider) = Instance.ran(i, [ "run", "Tests.Keep.main" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(firstCode, 0, $"the approved version runs: {first}")
         Instance.says(first, "note: hello", "and prints")
         Instance.exitedWith(
@@ -928,11 +912,11 @@ test anEditNeedingNoNewPermissionsKeepsTheApproval =
 test evalAllowGrantsForOneEvaluation = Instance.withInstance(fun i ->
   let dir = $"{Instance.home(i)}/elsewhere"
   let target = $"{dir}/data.txt"
-  let _ = Stdlib.Cli.Posix.mkdir(dir, Stdlib.Cli.Posix.Modes.defaultDir)
-  let _ = Stdlib.Cli.File.writeText(target, "hello")
+  let _ = Cli.Posix.mkdir(dir, Cli.Posix.Modes.defaultDir)
+  let _ = Cli.File.writeText(target, "hello")
   let source = $"{Instance.home(i)}/reader.dark"
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       source,
       "let size(path: String): Int64 =\n  match Stdlib.Cli.File.readBytes(path) with\n  | Ok(b) -> Stdlib.Bytes.length(b)\n  | Error(_) -> -1\n")
 
@@ -948,7 +932,7 @@ test evalAllowGrantsForOneEvaluation = Instance.withInstance(fun i ->
   let (afterCode, afterOut) =
     Instance.ran(i, [ "eval", call, "--allow", $"file read {dir}" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(deniedCode, 1, "denied without --allow")
       Instance.exitedWith(code, 0, "allowed for this evaluation")
       Instance.says(out, "5", "read the file")
@@ -979,7 +963,7 @@ test explicitTypeArgs = Instance.withInstance(fun i ->
       i,
       [ "eval", "Stdlib.Json.parse<Stdlib.Uuid.ParseError>(\"{}\")" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(scalar, "Ok", "a scalar type arg resolves")
       Instance.says(scalar, "3", "and parses")
       Instance.says(container, "Ok", "a container type arg resolves")
@@ -1003,7 +987,7 @@ test getAtNoneIsStillNone = Instance.withInstance(fun i ->
       [ "eval"
         "Stdlib.Option.withDefault(Stdlib.List.getAt([1,2,3], 99), 0)" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(eq, "true", "out-of-bounds None equals None")
       Instance.says(dflt, "0", "and withDefault sees it as None") ]))
 
@@ -1018,9 +1002,9 @@ test failedRunsNameTheirTrace = Cli.Tests.Traces.withTraces(fun i ->
 
   let (runCode, runOut, runErr) = Instance.streams(i, [ "run", path ])
   let runId = Cli.Tests.Traces.printedId(runErr)
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(evalCode, 1, "the eval failed")
-      Stdlib.Test.expect(
+      Test.expect(
         evalId != "" && evalId != runId,
         "each run left its own trace")
 
@@ -1029,10 +1013,7 @@ test failedRunsNameTheirTrace = Cli.Tests.Traces.withTraces(fun i ->
         $"hint: dark traces show {evalId}",
         "eval names it")
 
-      Stdlib.Test.equal(
-        Stdlib.List.length(Stdlib.String.split(evalErr, evalId)),
-        2)
-
+      Test.equal(List.length(String.split(evalErr, evalId)), 2)
       Instance.doesNotSay(evalOut, "trace ", "stdout keeps only the answer")
       Instance.exitedWith(runCode, 1, "the run failed")
       Instance.says(runErr, $"hint: dark traces show {runId}", "run names it")
@@ -1046,7 +1027,7 @@ test failedRunsNameNoTraceWhenNotRecording = Instance.withInstance(fun i ->
   let (_, _, evalErr) = Instance.streams(i, [ "--no-trace", "eval", "1 / 0" ])
   let path = script(i, "boom.dark", "1 / 0")
   let (_, _, runErr) = Instance.streams(i, [ "--no-trace", "run", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(evalErr, "Cannot divide by 0", "the error is still there")
       Instance.doesNotSay(evalErr, "dark traces show", "eval names no trace")
       Instance.doesNotSay(runErr, "dark traces show", "run names no trace") ]))
@@ -1055,7 +1036,7 @@ test failedRunsNameNoTraceWhenNotRecording = Instance.withInstance(fun i ->
 /// A bare number takes its type from where it is used: in an eval as in a save.
 test bareNumbersTakeTheirSlotsType = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "eval", "Stdlib.UInt8.toFloat64(300)" ])
-  Stdlib.Test.all(
+  Test.all(
     [ prints(i, [ "eval", "Stdlib.UInt8.toFloat64(200)" ], "200.0")
 
       prints(
@@ -1074,7 +1055,7 @@ test bareNumbersTakeTheirSlotsType = Instance.withInstance(fun i ->
 /// `let x: String = 1`.
 test evalChecksLetAnnotations = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "eval", "let x: String = 1 in x" ])
-  Stdlib.Test.all(
+  Test.all(
     [ prints(i, [ "eval", "let x: UInt8 = 5 in x" ], "5u8")
       Instance.exitedWith(
         code,
@@ -1103,7 +1084,7 @@ test scriptBareNumbersTakeCalleesTypes = Instance.withInstance(fun i ->
       "let f(): Float64 = Stdlib.UInt8.toFloat64(300)\nf()")
 
   let (code, out) = Instance.ran(i, [ "run", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "a number that doesn't fit is refused")
       Instance.says(
         out,
@@ -1145,7 +1126,7 @@ test bareNumbersFollowTheirCallee = Instance.withInstance(fun i ->
         "Me.Grow.callee"
         "let callee(x: UInt8): Float64 = Stdlib.UInt8.toFloat64(x)" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ prints(i, [ "eval", "Me.Late.caller()" ], "7.0")
       prints(i, [ "eval", "Me.Grow.caller()" ], "7.0") ]))
 
@@ -1154,7 +1135,7 @@ test bareNumbersFollowTheirCallee = Instance.withInstance(fun i ->
 test aFlagAfterANullaryFnSaysWhereItGoes = Instance.withInstance(fun i ->
   let _ = Instance.said(i, [ "fn", "Tests.Nullary.one", "(): Int64 = 1" ])
   let out = Instance.said(i, [ "run", "Tests.Nullary.one", "--stats" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "takes no arguments, but got --stats",
@@ -1182,7 +1163,7 @@ test runReadsTheFilesItIsGiven = Instance.withInstance(fun i ->
   let (_, _, readsOther) =
     Instance.streams(i, [ "eval", $"Stdlib.Cli.File.readText(\"{other}\")" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(readsNamed, "from the named file", "the named file is read")
       Instance.says(readsOther, "not allowed", "an unnamed one is not") ]))
 
@@ -1193,13 +1174,13 @@ test aMissingVariableOffersTheClosestName = Instance.withInstance(fun i ->
   let path = script(i, "typo.dark", source)
   let (_, evaled) = Instance.ran(i, [ "eval", source ])
   let (_, ran) = Instance.ran(i, [ "run", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
-        Stdlib.Cli.Tui.Text.stripSgr(evaled),
+        Cli.Tui.Text.stripSgr(evaled),
         "There is no variable named `coutn`. Did you mean `count`?",
         evaled)
 
       Instance.says(
-        Stdlib.Cli.Tui.Text.stripSgr(ran),
+        Cli.Tui.Text.stripSgr(ran),
         "There is no variable named `coutn`. Did you mean `count`?",
         ran) ]))

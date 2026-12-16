@@ -13,32 +13,31 @@ let parsePath(pathStr: String): List<PathSegment> =
     [ PathSegment.Root ]
   else
     // Check if path ends with a dot - this means user wants to complete within that location
-    let endsWithDot =
-      Stdlib.String.endsWith(pathStr, ".") && Stdlib.Bool.not(Stdlib.String.endsWith(pathStr, ".."))
+    let endsWithDot = String.endsWith(pathStr, ".") && Bool.not(String.endsWith(pathStr, ".."))
 
     // Split on / first, then handle each part separately
     let parts =
       pathStr
-      |> Stdlib.String.split("/")
-      |> Stdlib.List.map(fun part ->
+      |> String.split("/")
+      |> List.map(fun part ->
         // Don't split ".." on dots - it's a special case
-        if part == ".." then [ part ] else Stdlib.String.split(part, "."))
-      |> Stdlib.List.flatten
-      |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.String.isEmpty(p)))
+        if part == ".." then [ part ] else String.split(part, "."))
+      |> List.flatten
+      |> List.filter(fun p -> Bool.not(String.isEmpty(p)))
 
     // If path ended with dot, add empty string to indicate completion at that level
-    let finalParts = if endsWithDot then Stdlib.List.append(parts, "") else parts
+    let finalParts = if endsWithDot then List.append(parts, "") else parts
     let segments =
       finalParts
-      |> Stdlib.List.map(fun part ->
+      |> List.map(fun part ->
         match part with
         | "." -> PathSegment.Here
         | ".." -> PathSegment.Up
         | name -> PathSegment.Into(name))
 
-    if Stdlib.String.startsWith(pathStr, "/") then
+    if String.startsWith(pathStr, "/") then
       // Absolute path from root
-      Stdlib.List.prepend(segments, PathSegment.Root)
+      List.prepend(segments, PathSegment.Root)
     else
       segments
 
@@ -65,7 +64,7 @@ let applySegment(
     match location with
     | Root -> Error("Already at root - cannot go to parent")
     | At(Module(m)) ->
-      Ok(moduleAt(Stdlib.List.dropLast(LanguageTools.ProgramTypes.ModulePath.toNamePath(m))))
+      Ok(moduleAt(List.dropLast(LanguageTools.ProgramTypes.ModulePath.toNamePath(m))))
     // An item's parent is the module it lives in.
     | item -> Ok(moduleAt(modulePathOf(item)))
   | Into(name) -> resolveEntity(branchId, getCurrentModulePath(location), name)
@@ -73,7 +72,7 @@ let applySegment(
 
 /// What <param name> under <param basePath> names, one place: what `cd` and `view` go to.
 let resolveEntity(branchId: Uuid, basePath: List<String>, name: String): Result<Location, String> =
-  let path = Stdlib.List.append(basePath, name)
+  let path = List.append(basePath, name)
   let found = LanguageTools.PackageManager.resolve(branchId, path)
 
   // An implementation wins over the module of the same name, because that module IS the
@@ -82,16 +81,16 @@ let resolveEntity(branchId: Uuid, basePath: List<String>, name: String): Result<
   // own method fns underneath, the same thing twice. Otherwise the module comes first.
   let implHere =
     found
-    |> Stdlib.List.findFirst(fun l ->
+    |> List.findFirst(fun l ->
       match l with
       | TraitImpl(_) -> true
       | _ -> false)
 
-  match Stdlib.Option.or(implHere, Stdlib.List.head(found)) with
+  match Option.or(implHere, List.head(found)) with
   | Some(l) -> Ok(Location.At(l))
   // The path, not just "Not found": that same sentence otherwise covers a
   // typo, an unauthored name, and a path resolved from somewhere unexpected.
-  | None -> Error($"Not found: {Stdlib.String.join(path, ".")}")
+  | None -> Error($"Not found: {String.join(path, ".")}")
 
 
 let applyPath(
@@ -100,7 +99,7 @@ let applyPath(
   segments: List<PathSegment>)
   : Result<Location, String> =
   segments
-  |> Stdlib.List.fold(Ok(start), fun(acc, segment) ->
+  |> List.fold(Ok(start), fun(acc, segment) ->
     match acc with
     | Error(e) -> Error(e)
     | Ok(loc) -> applySegment(branchId, loc, segment))
@@ -123,22 +122,22 @@ let searchModulesByPrefix(branchId: Uuid, prefixText: String): List<String> =
 
   // For each result, find the first segment starting with prefix and truncate there
   results.submodules
-  |> Stdlib.List.filterMap(fun modulePath ->
+  |> List.filterMap(fun modulePath ->
     // Find index of first segment starting with prefix
-    let indexed = Stdlib.List.indexedMap(modulePath, fun(idx, seg) -> (idx, seg))
-    let found = Stdlib.List.findFirst(indexed, fun pair ->
+    let indexed = List.indexedMap(modulePath, fun(idx, seg) -> (idx, seg))
+    let found = List.findFirst(indexed, fun pair ->
       let (_, seg) = pair
-      Stdlib.String.startsWith(seg, prefixText))
+      String.startsWith(seg, prefixText))
 
     match found with
     | Some(pair) ->
       let (idx, _) = pair
       // Return path up to and including the matching segment
-      Some(Stdlib.List.take(modulePath, idx + 1))
+      Some(List.take(modulePath, idx + 1))
     | None -> None)
-  |> Stdlib.List.unique
-  |> Stdlib.List.sort
-  |> Stdlib.List.map(fun path -> Stdlib.String.join(path, "."))
+  |> List.unique
+  |> List.sort
+  |> List.map(fun path -> String.join(path, "."))
 
 
 // Get all available items at a location for completion
@@ -154,62 +153,53 @@ let getAvailableItems(
     Query.allDirectDescendantNames(branchId, currentPath)
 
   let moduleItems =
-    submoduleNames |> Stdlib.List.map(fun name -> Completion.withIcon(EntityType.Module, name))
+    submoduleNames |> List.map(fun name -> Completion.withIcon(EntityType.Module, name))
 
-  let typeItems =
-    typeNames |> Stdlib.List.map(fun name -> Completion.withIcon(EntityType.Type, name))
+  let typeItems = typeNames |> List.map(fun name -> Completion.withIcon(EntityType.Type, name))
 
-  let fnItems =
-    fnNames |> Stdlib.List.map(fun name -> Completion.withIcon(EntityType.Function, name))
+  let fnItems = fnNames |> List.map(fun name -> Completion.withIcon(EntityType.Function, name))
 
-  let valueItems =
-    valueNames |> Stdlib.List.map(fun name -> Completion.withIcon(EntityType.Value, name))
+  let valueItems = valueNames |> List.map(fun name -> Completion.withIcon(EntityType.Value, name))
 
-  let traitItems =
-    traitNames |> Stdlib.List.map(fun name -> Completion.withIcon(EntityType.Trait, name))
+  let traitItems = traitNames |> List.map(fun name -> Completion.withIcon(EntityType.Trait, name))
 
-  let implItems =
-    implNames |> Stdlib.List.map(fun name -> Completion.withIcon(EntityType.Impl, name))
+  let implItems = implNames |> List.map(fun name -> Completion.withIcon(EntityType.Impl, name))
 
-  let testItems =
-    testNames |> Stdlib.List.map(fun name -> Completion.withIcon(EntityType.Test, name))
-
+  let testItems = testNames |> List.map(fun name -> Completion.withIcon(EntityType.Test, name))
   let flatItems =
-    Stdlib.List.flatten(
-      [ moduleItems, typeItems, fnItems, valueItems, traitItems, implItems, testItems ])
+    List.flatten([ moduleItems, typeItems, fnItems, valueItems, traitItems, implItems, testItems ])
 
   // Internal `__` helpers are offered only once the prefix asks for them.
   let flatItems =
-    if Stdlib.String.startsWith(prefixText, "__") then
+    if String.startsWith(prefixText, "__") then
       flatItems
     else
-      flatItems |> Stdlib.List.filter(fun item -> Stdlib.Bool.not(Query.isInternalName(item.value)))
+      flatItems |> List.filter(fun item -> Bool.not(Query.isInternalName(item.value)))
 
-  let allItems = flatItems |> Stdlib.List.sortBy(fun item -> item.value)
+  let allItems = flatItems |> List.sortBy(fun item -> item.value)
 
   // Primary results: filter by prefix if we have search text
   let primaryResults =
-    if Stdlib.String.isEmpty(prefixText) then
+    if String.isEmpty(prefixText) then
       allItems
     else
-      allItems |> Stdlib.List.filter(fun item -> Stdlib.String.startsWith(item.value, prefixText))
+      allItems |> List.filter(fun item -> String.startsWith(item.value, prefixText))
 
   // At root level: prioritize owners, then add fallback
   match location with
-  | Root when Stdlib.Bool.not(Stdlib.String.isEmpty(prefixText)) ->
+  | Root when Bool.not(String.isEmpty(prefixText)) ->
     let ownerMatches =
-      primaryResults
-      |> Stdlib.List.filter(fun item -> Stdlib.Bool.not(Stdlib.String.contains(item.value, ".")))
+      primaryResults |> List.filter(fun item -> Bool.not(String.contains(item.value, ".")))
 
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(ownerMatches)) then
+    if Bool.not(List.isEmpty(ownerMatches)) then
       ownerMatches
     else
       let fallbackResults =
         searchModulesByPrefix(branchId, prefixText)
-        |> Stdlib.List.map(fun name -> Completion.withIcon(EntityType.Module, name))
+        |> List.map(fun name -> Completion.withIcon(EntityType.Module, name))
 
-      let combined = Stdlib.List.concat(primaryResults, fallbackResults)
-      combined |> Stdlib.List.sortBy(fun item -> item.value)
+      let combined = List.concat(primaryResults, fallbackResults)
+      combined |> List.sortBy(fun item -> item.value)
   | _ -> primaryResults
 
 
@@ -220,13 +210,13 @@ let completePartialPath(
   partialPath: String)
   : List<Completion.CompletionItem> =
   let segments = parsePath(partialPath)
-  match Stdlib.List.reverse(segments) with
+  match List.reverse(segments) with
   | [] ->
     // Empty path - get completions from current location
     getAvailableItems(branchId, start, "")
   | [Into(fuzzyPart), ...exactSegmentsReversed] ->
     // Navigate to exact path, then fuzzy search
-    let exactSegments = Stdlib.List.reverse(exactSegmentsReversed)
+    let exactSegments = List.reverse(exactSegmentsReversed)
     match applyPathFrom(branchId, start, exactSegments) with
     | Error(_) -> []
     | Ok(contextLocation) ->
@@ -234,28 +224,28 @@ let completePartialPath(
 
       // Build prefix for the completions, preserving the separator style
       let prefix =
-        if Stdlib.List.isEmpty(exactSegments) then
+        if List.isEmpty(exactSegments) then
           ""
         else
           // Check if original path uses / separator
-          let usesSlash = Stdlib.String.contains(partialPath, "/")
+          let usesSlash = String.contains(partialPath, "/")
           let separator = if usesSlash then "/" else "."
           let pathStr =
             exactSegments
-            |> Stdlib.List.map(fun segment ->
+            |> List.map(fun segment ->
               match segment with
               | Root -> ""
               | Here -> "."
               | Up -> ".."
               | Into(name) -> name)
-            |> Stdlib.List.filter(fun s -> Stdlib.Bool.not(Stdlib.String.isEmpty(s)))
-            |> Stdlib.String.join(separator)
+            |> List.filter(fun s -> Bool.not(String.isEmpty(s)))
+            |> String.join(separator)
 
           pathStr + separator
 
       // Add prefix to both display and value
       completionItems
-      |> Stdlib.List.map(fun item ->
+      |> List.map(fun item ->
         Completion.CompletionItem { display = item.display, value = prefix + item.value })
   | _ ->
     // Last segment is Root, Here, or Up - no fuzzy completion
@@ -269,7 +259,7 @@ let isOwner(branchId: Uuid, name: String): Bool =
     true
   else
     let (owners, _, _, _, _, _, _) = Query.allDirectDescendantNames(branchId, [])
-    Stdlib.List.contains(owners, name)
+    List.contains(owners, name)
 
 
 /// `applyPath`, except that a path starting with an owner is a full name wherever you are.
@@ -287,7 +277,7 @@ let applyPathFrom(
     // The miss as typed: `Stdlib` is not spelled out.
     let asTyped = fun e ->
       if first == "Stdlib" then
-        Stdlib.String.replaceAll(e, "Not found: Darklang.Stdlib", "Not found: Stdlib")
+        String.replaceAll(e, "Not found: Darklang.Stdlib", "Not found: Stdlib")
       else
         e
 
@@ -308,20 +298,18 @@ let applyPathFrom(
 let traverse(branchId: Uuid, start: Location, path: String): Result<Location, String> =
   // a trailing dot is what completing a module leaves, like a shell's trailing slash
   let path =
-    if Stdlib.String.endsWith(path, ".") && Stdlib.Bool.not(Stdlib.String.endsWith(path, "..")) then
-      Stdlib.String.dropLast(path, 1)
+    if String.endsWith(path, ".") && Bool.not(String.endsWith(path, "..")) then
+      String.dropLast(path, 1)
     else
       path
 
   match applyPathFrom(branchId, start, parsePath(path)) with
   | Ok(loc) -> Ok(loc)
   | Error(e) ->
-    let dotted =
-      Stdlib.Bool.not(Stdlib.String.contains(path, "/") || Stdlib.String.contains(path, ".."))
-
+    let dotted = Bool.not(String.contains(path, "/") || String.contains(path, ".."))
     let hint =
-      if dotted && Stdlib.String.startsWith(e, "Not found") then
-        Accepts.nearHint(Errors.didYouMean(branchId, Stdlib.String.split(path, ".")))
+      if dotted && String.startsWith(e, "Not found") then
+        Accepts.nearHint(Errors.didYouMean(branchId, String.split(path, ".")))
       else
         ""
 
@@ -339,7 +327,7 @@ let preferType(branchId: Uuid, location: Location): Location =
   | At(Module(m)) ->
     let path = LanguageTools.ProgramTypes.ModulePath.toNamePath(m)
     let found = LanguageTools.PackageManager.resolve(branchId, path)
-    match Stdlib.List.findFirst(found, fun l ->
+    match List.findFirst(found, fun l ->
             match l with
             | Type(_) -> true
             | _ -> false) with

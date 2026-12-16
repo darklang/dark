@@ -64,16 +64,15 @@ let scmStatusFrom(branchId: Uuid, p: SCM.Draft.Picture): ScmStatus =
   let recent = SCM.PackageOps.commitsOnBranch(branchId, 1000)
   ScmStatus
     { branchName = SCM.PackageOps.branchName(branchId)
-      wipNames =
-        p.bindings |> Stdlib.List.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
-      changed = Stdlib.List.length(p.bindings)
+      wipNames = p.bindings |> List.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+      changed = List.length(p.bindings)
       authored = SCM.Draft.authoredCount(p)
       followed = SCM.Draft.followedCount(p)
       needsYou = SCM.Draft.needsYouCount(p)
       conflicts = p.conflicts
-      commits = Stdlib.List.length(recent)
+      commits = List.length(recent)
       lastCommit =
-        match Stdlib.List.head(recent) with
+        match List.head(recent) with
         | Some(c) -> c.message
         | None -> ""
       ops = p.ops

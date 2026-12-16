@@ -2,37 +2,36 @@
 module Darklang.Cli.Tests.CommandSweeps
 
 /// A runtime error a command caught and printed, so the run itself looked fine.
-let runtimeFailure(output: String): Stdlib.Option.Option<String> =
-  Stdlib.String.splitOnNewline(output)
-  |> Stdlib.List.findFirst(fun line ->
-    Stdlib.String.contains(line, "Encountered a Runtime Error")
-    || Stdlib.String.contains(line, "No matching case found")
-    || Stdlib.String.contains(line, "couldn't be found")
-    || Stdlib.String.contains(line, "internal error:")
-    || Stdlib.String.contains(line, "expects ")
-       && Stdlib.String.contains(line, " but got"))
+let runtimeFailure(output: String): Option.Option<String> =
+  String.splitOnNewline(output)
+  |> List.findFirst(fun line ->
+    String.contains(line, "Encountered a Runtime Error")
+    || String.contains(line, "No matching case found")
+    || String.contains(line, "couldn't be found")
+    || String.contains(line, "internal error:")
+    || String.contains(line, "expects ") && String.contains(line, " but got"))
 
 
 /// Phrases that mean "you used this wrong", which a request for help must never get. Not "usage:"
 /// or "required": both appear in good help text.
 let soundsLikeMisuse(output: String): Bool =
-  let o = Stdlib.String.toLowercase(output)
+  let o = String.toLowercase(output)
   [ "error:"
     "internal error"
     "is not a valid"
     "unknown topic"
     "unknown command" ]
-  |> Stdlib.List.any(fun phrase -> Stdlib.String.contains(o, phrase))
+  |> List.any(fun phrase -> String.contains(o, phrase))
 
 
 /// What is wrong with <param text> as an answer to a request for help, if anything.
-let helpTextProblem(text: String): Stdlib.Option.Option<String> =
-  let text = Stdlib.String.trim(text)
+let helpTextProblem(text: String): Option.Option<String> =
+  let text = String.trim(text)
   let first =
-    Stdlib.String.splitOnNewline(text)
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault("")
-    |> Stdlib.String.trim
+    String.splitOnNewline(text)
+    |> List.head
+    |> Option.withDefault("")
+    |> String.trim
 
   if text == "" then
     Some("printed nothing")
@@ -44,8 +43,7 @@ let helpTextProblem(text: String): Stdlib.Option.Option<String> =
         Some($"sounds like misuse: {first}")
       // every help opens with what the command is, not with syntax or the name you typed
       else if
-        Stdlib.String.startsWith(first, "Usage:")
-        || Stdlib.String.startsWith(first, "dark ")
+        String.startsWith(first, "Usage:") || String.startsWith(first, "dark ")
       then
         Some($"does not start with a summary: {first}")
       else
@@ -53,21 +51,18 @@ let helpTextProblem(text: String): Stdlib.Option.Option<String> =
 
 
 /// What is wrong with `dark <args>` as an answer to a request for help, if anything.
-let helpProblem(
-  i: Instance.T,
-  args: List<String>)
-  : Stdlib.Option.Option<String> =
-  let cmd = Stdlib.String.join(args, " ")
+let helpProblem(i: Instance.T, args: List<String>): Option.Option<String> =
+  let cmd = String.join(args, " ")
   let problem =
     match Instance.run(i, args) with
     | Error(e) -> Some($"could not run: {e}")
     | Ok(out) ->
       if out.exitCode != 0 then
-        Some($"exited {Stdlib.display(out.exitCode)}")
+        Some($"exited {display(out.exitCode)}")
       else
         helpTextProblem(out.stdout + out.stderr)
 
-  problem |> Stdlib.Option.map(fun why -> $"dark {cmd} -> {why}")
+  problem |> Option.map(fun why -> $"dark {cmd} -> {why}")
 
 
 /// Every registered command, by its name and by each alias, has help. `dark <cmd> --help`,
@@ -78,42 +73,40 @@ test everyCommandHasHelp =
   let commands = Cli.Registry.allCommands()
   let problems =
     commands
-    |> Stdlib.List.map(fun c -> Stdlib.List.prepend(c.aliases, c.name))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.filterMap(fun name ->
+    |> List.map(fun c -> List.prepend(c.aliases, c.name))
+    |> List.flatten
+    |> List.filterMap(fun name ->
       helpTextProblem(Cli.Registry.commandHelpText(name, state))
-      |> Stdlib.Option.map(fun why -> $"{name} -> {why}"))
+      |> Option.map(fun why -> $"{name} -> {why}"))
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.List.length(commands) > 20,
-        $"the registry was read: {Stdlib.display(Stdlib.List.length(commands))} commands")
+  Test.all(
+    [ Test.expect(
+        List.length(commands) > 20,
+        $"the registry was read: {display(List.length(commands))} commands")
 
-      Stdlib.Test.expect(
+      Test.expect(
         problems == [],
-        "commands without help:\n" + Stdlib.String.join(problems, "\n")) ])
+        "commands without help:\n" + String.join(problems, "\n")) ])
 
 
 /// Each way of asking for help reaches the help text, end to end.
 test helpRoutesReachTheHelpText = Instance.withInstance(fun i ->
   let state = Cli.initState()
-  let statusHelp =
-    Stdlib.String.trim(Cli.Registry.commandHelpText("status", state))
-
+  let statusHelp = String.trim(Cli.Registry.commandHelpText("status", state))
   let routes =
     [ [ "status", "--help" ], [ "status", "help" ], [ "help", "status" ] ]
-    |> Stdlib.List.map(fun args ->
-      Stdlib.Test.expect(
+    |> List.map(fun args ->
+      Test.expect(
         Instance.output(i, args) == statusHelp,
         $"dark {Stdlib.String.join(args, " ")} prints the status help"))
 
   let general =
     [ [ "--help" ], [ "help" ] ]
-    |> Stdlib.List.map(fun args ->
+    |> List.map(fun args ->
       let problem = helpProblem(i, args)
-      Stdlib.Test.expect(problem == None, Stdlib.inspect(problem)))
+      Test.expect(problem == None, inspect(problem)))
 
-  Stdlib.Test.all(Stdlib.List.concat(routes, general)))
+  Test.all(List.concat(routes, general)))
 
 
 // ─── the other sweeps ────────────────────────────────────────────────────────
@@ -137,13 +130,12 @@ val notSweepable: List<String> =
 
 
 let registered(): List<String> =
-  Cli.Registry.allCommands() |> Stdlib.List.map(fun c -> c.name)
+  Cli.Registry.allCommands() |> List.map(fun c -> c.name)
 
 
 let swept(): List<String> =
   registered()
-  |> Stdlib.List.filter(fun name ->
-    Stdlib.Bool.not(Stdlib.List.contains(notSweepable, name)))
+  |> List.filter(fun name -> Bool.not(List.contains(notSweepable, name)))
 
 
 /// `dark <args>`: its exit code, everything it printed, and what is wrong with that whatever the
@@ -151,11 +143,11 @@ let swept(): List<String> =
 let sweepRun(
   i: Instance.T,
   args: List<String>)
-  : (UInt8 * String * Stdlib.Option.Option<String>) =
+  : (UInt8 * String * Option.Option<String>) =
   match Instance.run(i, args) with
   | Error(e) -> (127, "", Some($"could not run: {e}"))
   | Ok(out) ->
-    let text = Stdlib.String.trim(out.stdout + out.stderr)
+    let text = String.trim(out.stdout + out.stderr)
     if text == "" then
       (out.exitCode, text, Some("said nothing"))
     else
@@ -166,10 +158,10 @@ let sweepRun(
 
 
 let firstLine(text: String): String =
-  Stdlib.String.splitOnNewline(text)
-  |> Stdlib.List.head
-  |> Stdlib.Option.withDefault("")
-  |> Stdlib.Cli.Tui.Text.stripSgr
+  String.splitOnNewline(text)
+  |> List.head
+  |> Option.withDefault("")
+  |> Cli.Tui.Text.stripSgr
 
 
 /// What is wrong with `dark <args>`, judged as a refusal (non-zero exit) or as an answer (exit 0).
@@ -177,8 +169,8 @@ let didNotExit(
   i: Instance.T,
   refusal: Bool,
   args: List<String>)
-  : Stdlib.Option.Option<String> =
-  let cmd = Stdlib.String.join(args, " ")
+  : Option.Option<String> =
+  let cmd = String.join(args, " ")
   let (code, text, problem) = sweepRun(i, args)
   let refused = code != 0
   let why =
@@ -188,30 +180,24 @@ let didNotExit(
       if refused == refusal then
         None
       else
-        Some($"exited {Stdlib.display(code)}: {firstLine(text)}")
+        Some($"exited {display(code)}: {firstLine(text)}")
 
-  why |> Stdlib.Option.map(fun w -> $"  dark {cmd} -> {w}")
+  why |> Option.map(fun w -> $"  dark {cmd} -> {w}")
 
 
-let noFailures(title: String, failures: List<String>): Stdlib.Test.Result =
-  Stdlib.Test.expect(
-    failures == [],
-    title + ":\n" + Stdlib.String.join(failures, "\n"))
+let noFailures(title: String, failures: List<String>): Test.Result =
+  Test.expect(failures == [], title + ":\n" + String.join(failures, "\n"))
 
 
 test everyExclusionIsReal =
   let names = registered()
   let stale =
-    notSweepable
-    |> Stdlib.List.filter(fun n ->
-      Stdlib.Bool.not(Stdlib.List.contains(names, n)))
+    notSweepable |> List.filter(fun n -> Bool.not(List.contains(names, n)))
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.List.length(names) > 20,
-        "the registry was read")
+  Test.all(
+    [ Test.expect(List.length(names) > 20, "the registry was read")
 
-      Stdlib.Test.expect(
+      Test.expect(
         stale == [],
         $"excluded from the sweeps but not registered: {Stdlib.String.join(stale, ", ")}") ])
 
@@ -232,27 +218,27 @@ let needsAWord(c: Cli.Registry.CommandHandler): Bool =
 test everyCommandAnswersWhenBare = Instance.withInstance(fun i ->
   let needing =
     Cli.Registry.allCommands()
-    |> Stdlib.List.filter(needsAWord)
-    |> Stdlib.List.map(fun c -> c.name)
+    |> List.filter(needsAWord)
+    |> List.map(fun c -> c.name)
 
   let failures =
     swept()
-    |> Stdlib.List.filterMap(fun cmd ->
+    |> List.filterMap(fun cmd ->
       let (code, _, problem) = sweepRun(i, [ cmd ])
       let why =
         match problem with
         | Some(p) -> Some(p)
         | None ->
-          if code == 0 && Stdlib.List.contains(needing, cmd) then
+          if code == 0 && List.contains(needing, cmd) then
             Some("needs an argument, and exited 0 without one")
           else
             None
 
-      why |> Stdlib.Option.map(fun w -> $"  dark {cmd} -> {w}"))
+      why |> Option.map(fun w -> $"  dark {cmd} -> {w}"))
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.List.length(needing) > 15,
+  Test.all(
+    [ Test.expect(
+        List.length(needing) > 15,
         "the declarations name the commands that need an argument")
 
       noFailures("commands that answer nothing when run bare", failures) ]))
@@ -297,27 +283,24 @@ test theArgumentCheckReadsFlagsValuesAndWords =
       ("listing", listing, [ "zzz" ], true) ]
 
   rows
-  |> Stdlib.List.map(fun row ->
+  |> List.map(fun row ->
     let (label, accepts, args, refused) = row
-    let got = Stdlib.Option.isSome(Cli.Accepts.check("t", accepts, args))
-    Stdlib.Test.expect(
+    let got = Option.isSome(Cli.Accepts.check("t", accepts, args))
+    Test.expect(
       got == refused,
-      $"{label} with {Stdlib.inspect(args)}: refused is {Stdlib.display(got)}"))
-  |> Stdlib.Test.all
+      $"{label} with {inspect(args)}: refused is {display(got)}"))
+  |> Test.all
 
 
 test everyCommandRefusesAFlagItDoesNotHave = Instance.withInstance(fun i ->
   let commands = swept()
   let failures =
     commands
-    |> Stdlib.List.filterMap(fun cmd ->
+    |> List.filterMap(fun cmd ->
       didNotExit(i, true, [ cmd, "--zzz-no-such-flag" ]))
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.List.length(commands) > 40,
-        "the registry was read")
-
+  Test.all(
+    [ Test.expect(List.length(commands) > 40, "the registry was read")
       noFailures("commands that took a flag they do not have", failures) ]))
 
 
@@ -336,26 +319,22 @@ test everyCommandRefusesAWordItDoesNotKnow = Instance.withInstance(fun i ->
   let commands = swept()
   let names = registered()
   let unregistered =
-    Stdlib.List.concat(wordIsAQuery, wordIsWhatItMakes)
-    |> Stdlib.List.filter(fun c ->
-      Stdlib.Bool.not(Stdlib.List.contains(names, c)))
+    List.concat(wordIsAQuery, wordIsWhatItMakes)
+    |> List.filter(fun c -> Bool.not(List.contains(names, c)))
 
   let failures =
     commands
-    |> Stdlib.List.filter(fun cmd ->
-      Stdlib.Bool.not(Stdlib.List.contains(wordIsWhatItMakes, cmd)))
-    |> Stdlib.List.filterMap(fun cmd ->
+    |> List.filter(fun cmd -> Bool.not(List.contains(wordIsWhatItMakes, cmd)))
+    |> List.filterMap(fun cmd ->
       didNotExit(
         i,
-        Stdlib.Bool.not(Stdlib.List.contains(wordIsAQuery, cmd)),
+        Bool.not(List.contains(wordIsAQuery, cmd)),
         [ cmd, "zzz-no-such-thing-zzz" ]))
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.List.length(commands) > 40,
-        "the registry was read")
+  Test.all(
+    [ Test.expect(List.length(commands) > 40, "the registry was read")
 
-      Stdlib.Test.expect(
+      Test.expect(
         unregistered == [],
         $"listed as taking a word, but not registered: {Stdlib.String.join(unregistered, ", ")}")
 
@@ -371,20 +350,19 @@ test everyCommandSurvivesABranch = Instance.withInstance(fun i ->
   let switched = Instance.said(i, [ "switch", "-c", "cli-sweep-branch" ])
   let sweep = fun extra ->
     swept()
-    |> Stdlib.List.filter(fun cmd ->
-      extra == []
-      || Stdlib.Bool.not(Stdlib.List.contains(wordIsWhatItMakes, cmd)))
-    |> Stdlib.List.filterMap(fun cmd ->
-      let args = Stdlib.List.prepend(extra, cmd)
+    |> List.filter(fun cmd ->
+      extra == [] || Bool.not(List.contains(wordIsWhatItMakes, cmd)))
+    |> List.filterMap(fun cmd ->
+      let args = List.prepend(extra, cmd)
       let (_, _, problem) = sweepRun(i, args)
       problem
-      |> Stdlib.Option.map(fun p ->
+      |> Option.map(fun p ->
         $"  dark {Stdlib.String.join(args, " ")} (on a branch) -> {p}"))
 
   let bare = sweep([])
   let withAWord = sweep([ "zzz-no-such-thing-zzz" ])
   let status = Instance.said(i, [ "status", "--json" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(switched, "cli-sweep-branch", "the sweep is on the branch")
 
       Instance.says(
@@ -394,7 +372,7 @@ test everyCommandSurvivesABranch = Instance.withInstance(fun i ->
 
       noFailures(
         "commands that misbehave while on a branch",
-        Stdlib.List.concat(bare, withAWord)) ]))
+        List.concat(bare, withAWord)) ]))
 
 
 /// Commands that are safe to run bare but are not given real arguments, with why: each takes
@@ -479,11 +457,10 @@ let knownGood(
 
 /// The first `"<key>":"<value>"` in a line of JSON, or "".
 let firstJsonString(text: String, key: String): String =
-  Stdlib.String.split(text, $"\"{key}\":\"")
-  |> Stdlib.List.getAt(1)
-  |> Stdlib.Option.andThen(fun rest ->
-    Stdlib.List.head(Stdlib.String.split(rest, "\"")))
-  |> Stdlib.Option.withDefault("")
+  String.split(text, $"\"{key}\":\"")
+  |> List.getAt(1)
+  |> Option.andThen(fun rest -> List.head(String.split(rest, "\"")))
+  |> Option.withDefault("")
 
 
 /// Every command answers a fair question with exit 0, and the table cannot quietly stop covering
@@ -518,43 +495,36 @@ test everyCommandAnswersAFairQuestion = Instance.withInstance(fun i ->
     firstJsonString(Instance.said(i, [ "traces", "list", "1", "--json" ]), "id")
 
   let table = knownGood(fnName, branch, commit, run)
-  let inTable = table |> Stdlib.List.map(fun row -> Stdlib.Tuple2.first(row))
+  let inTable = table |> List.map(fun row -> Tuple2.first(row))
   let names = registered()
-  let accounted =
-    Stdlib.List.flatten([ inTable, unsafeWithArguments, notSweepable ])
-
+  let accounted = List.flatten([ inTable, unsafeWithArguments, notSweepable ])
   let unaccounted =
-    names
-    |> Stdlib.List.filter(fun n ->
-      Stdlib.Bool.not(Stdlib.List.contains(accounted, n)))
+    names |> List.filter(fun n -> Bool.not(List.contains(accounted, n)))
 
   let stale =
-    Stdlib.List.concat(inTable, unsafeWithArguments)
-    |> Stdlib.List.filter(fun n ->
-      Stdlib.Bool.not(Stdlib.List.contains(names, n)))
+    List.concat(inTable, unsafeWithArguments)
+    |> List.filter(fun n -> Bool.not(List.contains(names, n)))
 
   let failures =
     table
-    |> Stdlib.List.filterMap(fun row ->
+    |> List.filterMap(fun row ->
       let (cmd, args) = row
-      didNotExit(i, false, Stdlib.List.prepend(args, cmd)))
+      didNotExit(i, false, List.prepend(args, cmd)))
 
-  Stdlib.Test.all(
-    Stdlib.List.concat(
+  Test.all(
+    List.concat(
       seeded,
-      [ Stdlib.Test.expect(commit != "", "the seed made a commit to name")
+      [ Test.expect(commit != "", "the seed made a commit to name")
 
-        Stdlib.Test.expect(run != "", "the seed made a run to name")
+        Test.expect(run != "", "the seed made a run to name")
 
-        Stdlib.Test.expect(
-          Stdlib.List.length(names) > 20,
-          "the registry was read")
+        Test.expect(List.length(names) > 20, "the registry was read")
 
-        Stdlib.Test.expect(
+        Test.expect(
           unaccounted == [],
           $"registered but no known-good invocation and no stated reason not to sweep: {Stdlib.String.join(unaccounted, ", ")}")
 
-        Stdlib.Test.expect(
+        Test.expect(
           stale == [],
           $"named in the valid-argument table but not registered: {Stdlib.String.join(stale, ", ")}")
 

@@ -2,14 +2,13 @@
 module Darklang.Cli.Tests.Interactive.Tests
 
 let expectFailure(
-  result: Stdlib.Result.Result<String, String>,
+  result: Result.Result<String, String>,
   message: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   match result with
-  | Ok(transcript) ->
-    Stdlib.Test.fail($"Expected failure, got success: {transcript}")
+  | Ok(transcript) -> Test.fail($"Expected failure, got success: {transcript}")
   | Error(transcript) ->
-    Stdlib.Test.expect(Stdlib.String.contains(transcript, message), transcript)
+    Test.expect(String.contains(transcript, message), transcript)
 
 
 test missingMarkerTimesOut =

@@ -7,47 +7,45 @@ val pinnedCommit = "81a011b28d0952ed0ee30508eab23f7d561d20f5"
 
 
 let shortPin(): String =
-  Stdlib.String.slice(pinnedCommit, 0, 9) |> Stdlib.Result.withDefault(pinnedCommit)
+  String.slice(pinnedCommit, 0, 9) |> Result.withDefault(pinnedCommit)
 
 
 /// `~/.darklang/compiler/<first 9 of the pin>`: darkc and its prepared stdlib. A release dark
 /// writes the darkc it carries here on the first compile; `scripts/compiler/build` builds one here.
 let directory(): String =
-  let home = Stdlib.Cli.Env.home() |> Stdlib.Option.withDefault("")
+  let home = Cli.Env.home() |> Option.withDefault("")
   $"{home}/.darklang/compiler/{shortPin()}"
 
 
 /// `~/.darklang/compiler`.
 let root(): String =
-  Stdlib.Cli.Path.parent(directory())
+  Cli.Path.parent(directory())
 
 
 /// The directories earlier pins left in <param root>, about 1 GB each with their stdlib: named
 /// as <fn directory> names one, and holding a darkc or a prepared stdlib. Symlinks aren't followed.
 let oldPins(root: String): List<String> =
-  Stdlib.Cli.Dir.listRecursive(root)
-  |> Stdlib.Result.withDefault([])
-  |> Stdlib.List.filterMap(fun file ->
-    match Stdlib.String.stripPrefix(file, $"{root}/")
-          |> Stdlib.Option.map(fun rest -> Stdlib.String.split(rest, "/")) with
+  Cli.Dir.listRecursive(root)
+  |> Result.withDefault([])
+  |> List.filterMap(fun file ->
+    match String.stripPrefix(file, $"{root}/")
+          |> Option.map(fun rest -> String.split(rest, "/")) with
     | Some([pin, "darkc"]) -> Some(pin)
     | Some([pin, "cache", name])
-      when Stdlib.String.startsWith(name, "stdlib-") && Stdlib.String.endsWith(name, ".bin") ->
+      when String.startsWith(name, "stdlib-") && String.endsWith(name, ".bin") ->
       Some(pin)
     | _ -> None)
-  |> Stdlib.List.unique
-  |> Stdlib.List.filter(fun pin ->
+  |> List.unique
+  |> List.filter(fun pin ->
     pin != shortPin()
-    && Stdlib.String.length(pin) == 9
-    && Stdlib.List.all(Stdlib.String.toList(pin), fun c ->
-      Stdlib.String.contains("0123456789abcdef", Stdlib.String.fromChar(c))))
+    && String.length(pin) == 9
+    && List.all(String.toList(pin), fun c ->
+      String.contains("0123456789abcdef", String.fromChar(c))))
 
 
 /// Remove <fn oldPins>, and say which went.
 let removeOldPins(root: String): List<String> =
-  oldPins(root)
-  |> Stdlib.List.filter(fun pin ->
-    Stdlib.Result.isOk(Stdlib.Cli.Dir.deleteRecursive($"{root}/{pin}")))
+  oldPins(root) |> List.filter(fun pin -> Result.isOk(Cli.Dir.deleteRecursive($"{root}/{pin}")))
 
 
 let path(): String =
@@ -61,17 +59,17 @@ let cacheDir(): String =
 /// darkc writes its prepared stdlib as `stdlib-<target>-<digest>.bin`, and a `.partial`
 /// beside it while it works.
 let stdlibPrepared(): Bool =
-  Stdlib.Cli.Dir.listFullPaths(cacheDir())
-  |> Stdlib.Result.withDefault([])
-  |> Stdlib.List.any(fun file ->
-    let name = Stdlib.Cli.Path.basename(file)
-    Stdlib.String.startsWith(name, "stdlib-") && Stdlib.String.endsWith(name, ".bin"))
+  Cli.Dir.listFullPaths(cacheDir())
+  |> Result.withDefault([])
+  |> List.any(fun file ->
+    let name = Cli.Path.basename(file)
+    String.startsWith(name, "stdlib-") && String.endsWith(name, ".bin"))
 
 
 /// Where darkc has a backend: Linux x86-64 and arm64, macOS arm64. Elsewhere, the host's
 /// name as the message says it.
 let unsupportedHost(): Option<String> =
-  match Stdlib.Cli.OS.getOS(), Stdlib.Cli.Architecture.getArchitecture() with
+  match Cli.OS.getOS(), Cli.Architecture.getArchitecture() with
   | Ok(Linux), Ok(X86_64) -> None
   | Ok(Linux), Ok(Aarch64) -> None
   | Ok(MacOS), Ok(Arm64) -> None
@@ -137,18 +135,18 @@ let arguments(invocation: Invocation): List<String> =
         | Some(path) -> [ flag, path ]
         | None -> []
 
-      Stdlib.List.flatten(
+      List.flatten(
         [ verbosityFlag(invocation.verbosity)
           [ "--json", "--entry", hash, "-o", output ]
           fileFlag("--policy", policy)
           fileFlag("--note", note)
           fileFlag("--profile", profile) ])
     | Expression(expr, output, reads) ->
-      Stdlib.List.concat(
+      List.concat(
         verbosityFlag(invocation.verbosity),
         [ "--reads", reads, "-o", output, "-e", "--", expr ])
 
-  Stdlib.List.concat(common, job)
+  List.concat(common, job)
 
 
 /// Why darkc couldn't compile something, from its `--json` diagnostics.
@@ -181,40 +179,38 @@ type Diagnostic =
     message: String }
 
 
-let reasonOf(fields: List<(String * Stdlib.AltJson.Json)>): Reason =
-  let named = Stdlib.AltJson.Helpers.getString("name", fields) |> Stdlib.Option.withDefault("")
-  match Stdlib.AltJson.Helpers.getString("kind", fields) |> Stdlib.Option.withDefault("") with
+let reasonOf(fields: List<(String * AltJson.Json)>): Reason =
+  let named = AltJson.Helpers.getString("name", fields) |> Option.withDefault("")
+  match AltJson.Helpers.getString("kind", fields) |> Option.withDefault("") with
   | "missing-builtin" -> Reason.MissingBuiltin(named)
   | "missing-function" -> Reason.MissingFunction(named)
   | "missing-type" -> Reason.MissingType(named)
   | "unsupported-feature" ->
     Reason.UnsupportedFeature(
-      Stdlib.AltJson.Helpers.getString("feature", fields) |> Stdlib.Option.withDefault(""))
-  | "needs-type-arguments" ->
-    Reason.NeedsTypeArguments(Stdlib.AltJson.Helpers.getString("name", fields))
+      AltJson.Helpers.getString("feature", fields) |> Option.withDefault(""))
+  | "needs-type-arguments" -> Reason.NeedsTypeArguments(AltJson.Helpers.getString("name", fields))
   | "not-an-entry" -> Reason.NotAnEntry
   | "entry-not-found" -> Reason.EntryNotFound
   | kind -> Reason.Other(kind)
 
 
-let diagnosticOf(fields: List<(String * Stdlib.AltJson.Json)>): Diagnostic =
+let diagnosticOf(fields: List<(String * AltJson.Json)>): Diagnostic =
   Diagnostic
-    { reason = reasonOf(Stdlib.AltJson.Helpers.getObject("reason", fields))
+    { reason = reasonOf(AltJson.Helpers.getObject("reason", fields))
       path =
-        Stdlib.AltJson.Helpers.getArray("path", fields)
-        |> Stdlib.List.filterMap(fun step ->
+        AltJson.Helpers.getArray("path", fields)
+        |> List.filterMap(fun step ->
           match step with
           | String(text) -> Some(text)
           | _ -> None)
-      message =
-        Stdlib.AltJson.Helpers.getString("message", fields) |> Stdlib.Option.withDefault("") }
+      message = AltJson.Helpers.getString("message", fields) |> Option.withDefault("") }
 
 
-let objects(text: String): List<List<(String * Stdlib.AltJson.Json)>> =
+let objects(text: String): List<List<(String * AltJson.Json)>> =
   text
-  |> Stdlib.String.splitOnNewline
-  |> Stdlib.List.filterMap(fun line ->
-    match Stdlib.AltJson.parse(line) with
+  |> String.splitOnNewline
+  |> List.filterMap(fun line ->
+    match AltJson.parse(line) with
     | Ok(Object(fields)) -> Some(fields)
     | _ -> None)
 
@@ -222,6 +218,5 @@ let objects(text: String): List<List<(String * Stdlib.AltJson.Json)>> =
 /// The diagnostics darkc wrote to stderr with `--json`. Other lines are skipped.
 let parseDiagnostics(stderr: String): List<Diagnostic> =
   objects(stderr)
-  |> Stdlib.List.filter(fun fields ->
-    Stdlib.Option.isSome(Stdlib.AltJson.Helpers.getValue("reason", fields)))
-  |> Stdlib.List.map(diagnosticOf)
+  |> List.filter(fun fields -> Option.isSome(AltJson.Helpers.getValue("reason", fields)))
+  |> List.map(diagnosticOf)

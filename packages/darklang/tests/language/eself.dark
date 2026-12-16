@@ -33,8 +33,7 @@ module ShadowingTest =
     else
       let factorialWithShadowing = "shadowed"
       let result =
-        n
-        * (ShadowingTest.factorialWithShadowing(n - 1) |> Stdlib.Tuple2.second)
+        n * (ShadowingTest.factorialWithShadowing(n - 1) |> Tuple2.second)
 
       (factorialWithShadowing, result)
 
@@ -44,9 +43,7 @@ module ShadowingTest =
       ("base_case", 1)
     else
       let factorialWithShadowingError = "shadowed"
-      let result =
-        n * (factorialWithShadowingError(n - 1) |> Stdlib.Tuple2.second)
-
+      let result = n * (factorialWithShadowingError(n - 1) |> Tuple2.second)
       (factorialWithShadowingError, result)
 
 
@@ -83,7 +80,7 @@ module ShadowingTest =
   let letBindingShadowing(x: Int64): List<Int64> =
     let letBindingShadowing = fun v -> v * 3
     let letBindingShadowing = [ 10, letBindingShadowing(x) ]
-    let letBindingShadowing = Stdlib.List.reverse(letBindingShadowing)
+    let letBindingShadowing = List.reverse(letBindingShadowing)
     letBindingShadowing
 
 
@@ -128,29 +125,29 @@ module ShadowingTest =
 
 
 test factorial =
-  Stdlib.Test.all(
-    [ ESelfTests.factorial(0) |> Stdlib.Test.equal(1)
-      ESelfTests.factorial(1) |> Stdlib.Test.equal(1)
-      ESelfTests.factorial(5) |> Stdlib.Test.equal(120)
-      ESelfTests.factorial(10) |> Stdlib.Test.equal(3628800) ])
+  Test.all(
+    [ ESelfTests.factorial(0) |> Test.equal(1)
+      ESelfTests.factorial(1) |> Test.equal(1)
+      ESelfTests.factorial(5) |> Test.equal(120)
+      ESelfTests.factorial(10) |> Test.equal(3628800) ])
 
 
 test fibonacci =
-  Stdlib.Test.all(
-    [ ESelfTests.fibonacci(0) |> Stdlib.Test.equal(0)
-      ESelfTests.fibonacci(1) |> Stdlib.Test.equal(1)
-      ESelfTests.fibonacci(5) |> Stdlib.Test.equal(5)
-      ESelfTests.fibonacci(10) |> Stdlib.Test.equal(55) ])
+  Test.all(
+    [ ESelfTests.fibonacci(0) |> Test.equal(0)
+      ESelfTests.fibonacci(1) |> Test.equal(1)
+      ESelfTests.fibonacci(5) |> Test.equal(5)
+      ESelfTests.fibonacci(10) |> Test.equal(55) ])
 
 
 test sumUpTo =
-  Stdlib.Test.all(
-    [ ESelfTests.sumUpTo(0) |> Stdlib.Test.equal(0)
-      ESelfTests.sumUpTo(1) |> Stdlib.Test.equal(1)
-      ESelfTests.sumUpTo(5) |> Stdlib.Test.equal(15)
-      ESelfTests.sumUpTo(10) |> Stdlib.Test.equal(55)
+  Test.all(
+    [ ESelfTests.sumUpTo(0) |> Test.equal(0)
+      ESelfTests.sumUpTo(1) |> Test.equal(1)
+      ESelfTests.sumUpTo(5) |> Test.equal(15)
+      ESelfTests.sumUpTo(10) |> Test.equal(55)
       // Deep, not tail-recursive: the interpreter must not run out of stack.
-      ESelfTests.sumUpTo(30000) |> Stdlib.Test.equal(450015000) ])
+      ESelfTests.sumUpTo(30000) |> Test.equal(450015000) ])
 
 
 test recursionWithNoWayOutStops =
@@ -159,13 +156,11 @@ test recursionWithNoWayOutStops =
 
 
 // Tail calls reuse their frame, so they never reach the limit.
-test tailCallsPastTheLimit =
-  ESelfTests.countDown(1100000) |> Stdlib.Test.equal(0)
+test tailCallsPastTheLimit = ESelfTests.countDown(1100000) |> Test.equal(0)
 
 
 test factorialWithShadowing =
-  ShadowingTest.factorialWithShadowing(5)
-  |> Stdlib.Test.equal(("shadowed", 120))
+  ShadowingTest.factorialWithShadowing(5) |> Test.equal(("shadowed", 120))
 
 
 test shadowedStringIsNotCallable =
@@ -174,52 +169,52 @@ test shadowedStringIsNotCallable =
 
 
 test incrementWithShadowing =
-  ShadowingTest.incrementWithShadowing(3, 1) |> Stdlib.Test.equal(6)
+  ShadowingTest.incrementWithShadowing(3, 1) |> Test.equal(6)
 
 
 test matchWithShadowing =
-  Stdlib.Test.all(
-    [ ShadowingTest.matchWithShadowing(0) |> Stdlib.Test.equal(0)
-      ShadowingTest.matchWithShadowing(1) |> Stdlib.Test.equal(0)
-      ShadowingTest.matchWithShadowing(2) |> Stdlib.Test.equal(8)
-      ShadowingTest.matchWithShadowing(5) |> Stdlib.Test.equal(6) ])
+  Test.all(
+    [ ShadowingTest.matchWithShadowing(0) |> Test.equal(0)
+      ShadowingTest.matchWithShadowing(1) |> Test.equal(0)
+      ShadowingTest.matchWithShadowing(2) |> Test.equal(8)
+      ShadowingTest.matchWithShadowing(5) |> Test.equal(6) ])
 
 
 test tupleMatchWithShadowing =
-  Stdlib.Test.all(
-    [ ShadowingTest.tupleMatchWithShadowing((0, 10)) |> Stdlib.Test.equal(0)
-      ShadowingTest.tupleMatchWithShadowing((1, 20)) |> Stdlib.Test.equal(0)
-      ShadowingTest.tupleMatchWithShadowing((2, 3)) |> Stdlib.Test.equal(30)
-      ShadowingTest.tupleMatchWithShadowing((4, 5)) |> Stdlib.Test.equal(9) ])
+  Test.all(
+    [ ShadowingTest.tupleMatchWithShadowing((0, 10)) |> Test.equal(0)
+      ShadowingTest.tupleMatchWithShadowing((1, 20)) |> Test.equal(0)
+      ShadowingTest.tupleMatchWithShadowing((2, 3)) |> Test.equal(30)
+      ShadowingTest.tupleMatchWithShadowing((4, 5)) |> Test.equal(9) ])
 
 
 test letBindingShadowing =
-  Stdlib.Test.all(
-    [ ShadowingTest.letBindingShadowing(4) |> Stdlib.Test.equal([ 12, 10 ])
-      ShadowingTest.letBindingShadowing(5) |> Stdlib.Test.equal([ 15, 10 ]) ])
+  Test.all(
+    [ ShadowingTest.letBindingShadowing(4) |> Test.equal([ 12, 10 ])
+      ShadowingTest.letBindingShadowing(5) |> Test.equal([ 15, 10 ]) ])
 
 
 test conditionalShadowing =
-  Stdlib.Test.all(
-    [ ShadowingTest.conditionalShadowing(0) |> Stdlib.Test.equal(0)
-      ShadowingTest.conditionalShadowing(1) |> Stdlib.Test.equal(7)
-      ShadowingTest.conditionalShadowing(2) |> Stdlib.Test.equal(12)
-      ShadowingTest.conditionalShadowing(3) |> Stdlib.Test.equal(9)
-      ShadowingTest.conditionalShadowing(4) |> Stdlib.Test.equal(12)
-      ShadowingTest.conditionalShadowing(5) |> Stdlib.Test.equal(17)
-      ShadowingTest.conditionalShadowing(6) |> Stdlib.Test.equal(23) ])
+  Test.all(
+    [ ShadowingTest.conditionalShadowing(0) |> Test.equal(0)
+      ShadowingTest.conditionalShadowing(1) |> Test.equal(7)
+      ShadowingTest.conditionalShadowing(2) |> Test.equal(12)
+      ShadowingTest.conditionalShadowing(3) |> Test.equal(9)
+      ShadowingTest.conditionalShadowing(4) |> Test.equal(12)
+      ShadowingTest.conditionalShadowing(5) |> Test.equal(17)
+      ShadowingTest.conditionalShadowing(6) |> Test.equal(23) ])
 
 
 test pipeWithShadowing =
-  Stdlib.Test.all(
-    [ ShadowingTest.pipeWithShadowing(0) |> Stdlib.Test.equal(0)
-      ShadowingTest.pipeWithShadowing(1) |> Stdlib.Test.equal(0)
-      ShadowingTest.pipeWithShadowing(2) |> Stdlib.Test.equal(12)
-      ShadowingTest.pipeWithShadowing(5) |> Stdlib.Test.equal(10) ])
+  Test.all(
+    [ ShadowingTest.pipeWithShadowing(0) |> Test.equal(0)
+      ShadowingTest.pipeWithShadowing(1) |> Test.equal(0)
+      ShadowingTest.pipeWithShadowing(2) |> Test.equal(12)
+      ShadowingTest.pipeWithShadowing(5) |> Test.equal(10) ])
 
 
 test valueShadowing =
-  Stdlib.Test.all(
-    [ ShadowingTest.valueShadowing(0) |> Stdlib.Test.equal(10)
-      ShadowingTest.valueShadowing(1) |> Stdlib.Test.equal(11)
-      ShadowingTest.valueShadowing(5) |> Stdlib.Test.equal(495) ])
+  Test.all(
+    [ ShadowingTest.valueShadowing(0) |> Test.equal(10)
+      ShadowingTest.valueShadowing(1) |> Test.equal(11)
+      ShadowingTest.valueShadowing(5) |> Test.equal(495) ])

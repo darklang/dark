@@ -79,7 +79,7 @@ type Reach =
 
 /// Dark's own code: the owner nobody else may save under.
 let shipsWithDark(name: String): Bool =
-  Stdlib.String.startsWith(name, "Darklang.")
+  String.startsWith(name, "Darklang.")
 
 
 type Record =
@@ -109,13 +109,13 @@ type Record =
 
 /// The module part of a dotted name: `Me.Shop.total` -> `Me.Shop`.
 let moduleOf(name: String): String =
-  match Stdlib.List.dropLast(Stdlib.String.split(name, ".")) with
+  match List.dropLast(String.split(name, ".")) with
   | [] -> name
-  | parts -> Stdlib.String.join(parts, ".")
+  | parts -> String.join(parts, ".")
 
 
 let leafOf(name: String): String =
-  Stdlib.Option.withDefault(Stdlib.List.last(Stdlib.String.split(name, ".")), name)
+  Option.withDefault(List.last(String.split(name, ".")), name)
 
 
 let locatedKind(
@@ -136,16 +136,14 @@ let usersOf(branchId: Uuid, name: String, kind: String): (List<String> * List<St
   | Some(target) ->
     let shown(found: List<Deps.Item>, tests: Bool): List<String> =
       found
-      |> Stdlib.List.filter(fun((_, k)) -> k == LanguageTools.ProgramTypes.ItemKind.Test == tests)
-      |> Stdlib.List.map(fun((loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
-      |> Stdlib.List.unique
+      |> List.filter(fun((_, k)) -> k == LanguageTools.ProgramTypes.ItemKind.Test == tests)
+      |> List.map(fun((loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
+      |> List.unique
 
     let direct =
-      SCM.Deps.dependentsFor(branchId, [ target ]) |> Stdlib.List.map(fun((_, loc, k)) -> (loc, k))
+      SCM.Deps.dependentsFor(branchId, [ target ]) |> List.map(fun((_, loc, k)) -> (loc, k))
 
-    let reached =
-      Deps.getTransitiveDependentsOn(branchId, [ target ]) |> Stdlib.Result.withDefault([])
-
+    let reached = Deps.getTransitiveDependentsOn(branchId, [ target ]) |> Result.withDefault([])
     (shown(direct, false), shown(reached, true))
 
 
@@ -155,13 +153,13 @@ let followedOnBranch(rows: List<SCM.PackageOps.OpRow>, name: String): Bool =
   | None -> false
   | Some(key) ->
     rows
-    |> Stdlib.List.filter(fun row ->
+    |> List.filter(fun row ->
       match row.op with
-      | Some(op) -> Stdlib.Option.isSome(SCM.Branches.opBindsKey(op, key))
+      | Some(op) -> Option.isSome(SCM.Branches.opBindsKey(op, key))
       | None -> false)
-    |> Stdlib.List.last
-    |> Stdlib.Option.map(fun row -> row.source == "propagation")
-    |> Stdlib.Option.withDefault(false)
+    |> List.last
+    |> Option.map(fun row -> row.source == "propagation")
+    |> Option.withDefault(false)
 
 
 /// What the parent binds that <param branchId> took away.
@@ -170,61 +168,56 @@ let removedBindings(branchId: Uuid): List<SCM.Conflicts.Binding> =
   // a delete records no name base, so its unbind op names it
   let unbound =
     SCM.Branches.ownOpRows(branchId)
-    |> Stdlib.List.filterMap(fun row ->
+    |> List.filterMap(fun row ->
       match row.op with
       | Some(Unbind(at, _)) ->
-        LanguageTools.ProgramTypes.PackageLocation.item(at)
-        |> Stdlib.Option.map(fun((_, loc)) -> loc.name)
+        LanguageTools.ProgramTypes.PackageLocation.item(at) |> Option.map(fun((_, loc)) -> loc.name)
       | _ -> None)
 
   let before =
-    SCM.PackageOps.parentBindings(
-      parent,
-      Stdlib.List.concat(SCM.Branches.touchedNames(branchId), unbound))
+    SCM.PackageOps.parentBindings(parent, List.concat(SCM.Branches.touchedNames(branchId), unbound))
 
   let live =
     SCM.PackageOps.liveBindingsFor(
       branchId,
-      before |> Stdlib.List.map(fun b -> SCM.Deps.locationOf(b.owner, b.modules, b.name)))
+      before |> List.map(fun b -> SCM.Deps.locationOf(b.owner, b.modules, b.name)))
 
   before
-  |> Stdlib.List.filter(fun b ->
-    Stdlib.Option.isNone(
-      Stdlib.Dict.get(live, SCM.Conflicts.bindingKey(b.owner, b.modules, b.name))))
+  |> List.filter(fun b ->
+    Option.isNone(Dict.get(live, SCM.Conflicts.bindingKey(b.owner, b.modules, b.name))))
 
 
 /// The declaration's header: everything up to the `=` that starts its body, docs left out.
 let header(source: String): String =
   let lines =
-    Stdlib.String.splitOnNewline(source)
-    |> Stdlib.List.filter(fun l ->
-      Stdlib.Bool.not(Stdlib.String.startsWith(Stdlib.String.trim(l), "///")))
+    String.splitOnNewline(source)
+    |> List.filter(fun l -> Bool.not(String.startsWith(String.trim(l), "///")))
 
-  let (taken, _) = Stdlib.List.fold(lines, ([], false), fun(acc, l) ->
+  let (taken, _) = List.fold(lines, ([], false), fun(acc, l) ->
     let (taken, done) = acc
     if done then
       acc
     else
-      (Stdlib.List.append(taken, l), Stdlib.String.endsWith(Stdlib.String.trim(l), "=")))
+      (List.append(taken, l), String.endsWith(String.trim(l), "=")))
 
-  Stdlib.String.join(taken, "\n")
+  String.join(taken, "\n")
 
 
 /// <param all> bottom-up: an item after every item of the branch it uses; a cycle keeps diff order.
 let bottomUp(all: List<Item>): List<Item> =
   let (ordered, rest) =
     all
-    |> Stdlib.List.fold(([], all), fun(acc, _) ->
+    |> List.fold(([], all), fun(acc, _) ->
       let (done, left) = acc
-      let names = done |> Stdlib.List.map(fun i -> i.name)
+      let names = done |> List.map(fun i -> i.name)
       let (now, later) =
         left
-        |> Stdlib.List.partition(fun i ->
-          Stdlib.List.all(i.uses, fun n -> n == i.name || Stdlib.List.contains(names, n)))
+        |> List.partition(fun i ->
+          List.all(i.uses, fun n -> n == i.name || List.contains(names, n)))
 
-      (Stdlib.List.concat(done, now), later))
+      (List.concat(done, now), later))
 
-  Stdlib.List.concat(ordered, rest)
+  List.concat(ordered, rest)
 
 
 /// <param items> with each followed item's <field follows>: the changes it reaches through other
@@ -232,35 +225,33 @@ let bottomUp(all: List<Item>): List<Item> =
 let withFollows(items: List<Item>): List<Item> =
   let roots =
     items
-    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, i) ->
+    |> List.fold(Dict.empty, fun(acc, i) ->
       let found =
         if i.change == "followed" then
           i.uses
-          |> Stdlib.List.filterMap(fun n -> Stdlib.Dict.get(acc, n))
-          |> Stdlib.List.flatten
-          |> Stdlib.List.unique
+          |> List.filterMap(fun n -> Dict.get(acc, n))
+          |> List.flatten
+          |> List.unique
         else
           [ i.name ]
 
-      Stdlib.Dict.set(acc, i.name, found))
+      Dict.set(acc, i.name, found))
 
   items
-  |> Stdlib.List.map(fun i ->
+  |> List.map(fun i ->
     if i.change == "followed" then
-      { i with follows = Stdlib.Dict.get(roots, i.name) |> Stdlib.Option.withDefault([]) }
+      { i with follows = Dict.get(roots, i.name) |> Option.withDefault([]) }
     else
       i)
 
 
 /// Effects that no rule grants or denies.
 let needsNoGrant(effect: String): Bool =
-  Stdlib.List.contains(
-    [ "raise", "stdout", "stdin", "clock", "random", "concurrency", "runtime" ],
-    effect)
+  List.contains([ "raise", "stdout", "stdin", "clock", "random", "concurrency", "runtime" ], effect)
 
 
 let failing(tests: List<Packages.Test.TestJson>): List<Packages.Test.TestJson> =
-  tests |> Stdlib.List.filter(fun t -> t.status != "passed")
+  tests |> List.filter(fun t -> t.status != "passed")
 
 
 /// Risk from facts alone: what it newly reaches, failing tests and type errors, changed test
@@ -271,13 +262,13 @@ let riskOf(item: Item, signature: Signature): (String * List<String>) =
   let followed = item.change == "followed" || item.change == "renamed"
   // Dark's own code runs under the instance policy, so what it adds is a fact, not a risk
   let own = if followed || shipsWithDark(item.name) then [] else item.newEffects
-  let grants = own |> Stdlib.List.filter(fun e -> Stdlib.Bool.not(needsNoGrant(e)))
-  let used = Stdlib.List.length(item.usedBy)
+  let grants = own |> List.filter(fun e -> Bool.not(needsNoGrant(e)))
+  let used = List.length(item.usedBy)
   let callers = Text.plural(used, "caller")
   let high =
-    Stdlib.List.flatten(
-      [ grants |> Stdlib.List.map(fun e -> "adds " + e)
-        match followed, Stdlib.List.length(failing(item.tests)) with
+    List.flatten(
+      [ grants |> List.map(fun e -> "adds " + e)
+        match followed, List.length(failing(item.tests)) with
         | true, _ -> []
         | _, 0 -> []
         | _, 1 -> [ "1 test fails" ]
@@ -298,17 +289,17 @@ let riskOf(item: Item, signature: Signature): (String * List<String>) =
           [] ])
 
   let medium =
-    Stdlib.List.flatten(
-      [ if Stdlib.List.contains(own, "raise") then [ "may now raise" ] else []
+    List.flatten(
+      [ if List.contains(own, "raise") then [ "may now raise" ] else []
 
-        if item.change == "edited" && used > 0 && Stdlib.Bool.not(signatureChanged) then
+        if item.change == "edited" && used > 0 && Bool.not(signatureChanged) then
           [ callers ]
         else
           [] ])
 
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(high)) then
-    ("high", Stdlib.List.concat(high, medium))
-  else if Stdlib.Bool.not(Stdlib.List.isEmpty(medium)) then
+  if Bool.not(List.isEmpty(high)) then
+    ("high", List.concat(high, medium))
+  else if Bool.not(List.isEmpty(medium)) then
     ("medium", medium)
   else
     ("low", [])
@@ -327,8 +318,7 @@ let runTests(
     let defaults = Packages.Test.defaultRunOptions()
     let options = { defaults with json = true, brief = true }
     let cacheSafe =
-      LanguageTools.PackageManager.Test.areCacheSafe(
-        Stdlib.List.map(tests, fun item -> item.entity.hash))
+      LanguageTools.PackageManager.Test.areCacheSafe(List.map(tests, fun item -> item.entity.hash))
 
     let counts =
       LanguageTools.PackageManager.Test.withStoreSnapshot(
@@ -340,7 +330,7 @@ let runTests(
             branchId,
             options,
             Packages.Test.cacheContext(branchId),
-            Stdlib.List.zipShortest(tests, cacheSafe),
+            List.zipShortest(tests, cacheSafe),
             [],
             Packages.Test.Counts
               { passed = 0
@@ -351,13 +341,13 @@ let runTests(
                 timings = []
                 results = [] }))
 
-    counts.results |> Stdlib.List.sortBy(fun t -> t.name)
+    counts.results |> List.sortBy(fun t -> t.name)
 
 
 /// The draft's bindings as diff entries against what each name had before the draft.
 let draftEntries(branchId: Uuid): List<SCM.PackageOps.BranchDiffEntry> =
   Commit.previousHashesOfAll(branchId, SCM.PackageOps.draftBindingsFor(branchId))
-  |> Stdlib.List.map(fun((b, previous)) ->
+  |> List.map(fun((b, previous)) ->
     let parentHash =
       match previous with
       | [] -> ""
@@ -387,7 +377,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     (match scope with
      | Branch -> SCM.PackageOps.branchDiffEntries(branchId)
      | Draft -> draftEntries(branchId))
-    |> Stdlib.List.sortBy(fun e -> (moduleOf(e.name), e.name))
+    |> List.sortBy(fun e -> (moduleOf(e.name), e.name))
 
   let gone =
     match scope with
@@ -397,62 +387,56 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
   let renamedFrom(e: SCM.PackageOps.BranchDiffEntry): String =
     if e.change == "new" then
       gone
-      |> Stdlib.List.findFirst(fun b -> b.hash == e.hash)
-      |> Stdlib.Option.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
-      |> Stdlib.Option.withDefault("")
+      |> List.findFirst(fun b -> b.hash == e.hash)
+      |> Option.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+      |> Option.withDefault("")
     else
       ""
 
   let rows = SCM.Branches.ownOpRows(branchId)
   let byHash =
     entries
-    |> Stdlib.List.map(fun e -> (e.hash, e.name))
-    |> Stdlib.Dict.fromEntries
+    |> List.map(fun e -> (e.hash, e.name))
+    |> Dict.fromEntries
 
   // what uses each entry, and the tests that reach it, by full name
   let users =
     entries
-    |> Stdlib.List.map(fun e ->
+    |> List.map(fun e ->
       let (usedBy, reached) = usersOf(branchId, e.name, e.kind)
       let own = if e.kind == "test" then [ e.name ] else []
-      (e.name, (usedBy, Stdlib.List.unique(Stdlib.List.concat(own, reached)))))
-    |> Stdlib.Dict.fromEntries
+      (e.name, (usedBy, List.unique(List.concat(own, reached)))))
+    |> Dict.fromEntries
 
-  let testsOf = users |> Stdlib.Dict.map(fun(_, pair) -> Stdlib.Tuple2.second(pair))
+  let testsOf = users |> Dict.map(fun(_, pair) -> Tuple2.second(pair))
   let wanted =
     testsOf
-    |> Stdlib.Dict.values
-    |> Stdlib.List.flatten
-    |> Stdlib.List.map(fun n -> (n, true))
-    |> Stdlib.Dict.fromEntries
+    |> Dict.values
+    |> List.flatten
+    |> List.map(fun n -> (n, true))
+    |> Dict.fromEntries
 
   let testItems =
-    if Stdlib.Dict.isEmpty(wanted) || scope == Scope.Draft then
+    if Dict.isEmpty(wanted) || scope == Scope.Draft then
       []
     else
       Packages.Test.liveTests(branchId, [], "")
-      |> Stdlib.List.filter(fun item ->
-        Stdlib.Dict.containsKey(wanted, Packages.Test.fullPath(item)))
+      |> List.filter(fun item -> Dict.containsKey(wanted, Packages.Test.fullPath(item)))
 
   let results = runTests(branchId, testItems)
   // `test run` names a test in a group `Module › group › name`; the walk knows it as `Module.name`.
   let resultsByPath =
     testItems
-    |> Stdlib.List.filterMap(fun item ->
+    |> List.filterMap(fun item ->
       results
-      |> Stdlib.List.filter(fun r ->
+      |> List.filter(fun r ->
         r.name == Packages.Test.shownName(item)
-        || Stdlib.String.startsWith(r.name, Packages.Test.shownName(item) + " › "))
-      |> (fun rs ->
-            if Stdlib.List.isEmpty(rs) then
-              None
-            else
-              Some((Packages.Test.fullPath(item), rs))))
-    |> Stdlib.Dict.fromEntries
+        || String.startsWith(r.name, Packages.Test.shownName(item) + " › "))
+      |> (fun rs -> if List.isEmpty(rs) then None else Some((Packages.Test.fullPath(item), rs))))
+    |> Dict.fromEntries
 
   let report =
-    SCM.PackageOps.typeCheckOps(
-      SCM.Branches.ownFrontierOps(branchId) |> Stdlib.List.map(Stdlib.Tuple2.second))
+    SCM.PackageOps.typeCheckOps(SCM.Branches.ownFrontierOps(branchId) |> List.map(Tuple2.second))
 
   let verdictText(v: LanguageTools.AtRestTypeChecker.Verdict): String =
     match v with
@@ -462,25 +446,22 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
 
   let verdicts =
     report.items
-    |> Stdlib.List.map(fun r ->
+    |> List.map(fun r ->
       (
         LanguageTools.ProgramTypes.hashToString(LanguageTools.ProgramTypes.Reference.hash(r.item)),
         verdictText(r.verdict)))
-    |> Stdlib.Dict.fromEntries
+    |> Dict.fromEntries
 
   let items =
     entries
-    |> Stdlib.List.map(fun e ->
+    |> List.map(fun e ->
       let leaf = leafOf(e.name)
       let callees = SCM.Deps.query(SCM.Deps.DepQuery.Of(e.hash))
       let uses =
         callees
-        |> Stdlib.List.filterMap(fun d ->
-          if d.dependsOnHash == e.hash then
-            None
-          else
-            Stdlib.Dict.get(byHash, d.dependsOnHash))
-        |> Stdlib.List.unique
+        |> List.filterMap(fun d ->
+          if d.dependsOnHash == e.hash then None else Dict.get(byHash, d.dependsOnHash))
+        |> List.unique
 
       let was = renamedFrom(e)
       let diff =
@@ -496,7 +477,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
           "renamed"
         else if e.change == "new" then
           "new"
-        else if followedOnBranch(rows, e.name) || Stdlib.List.isEmpty(diff) then
+        else if followedOnBranch(rows, e.name) || List.isEmpty(diff) then
           "followed"
         else
           "edited"
@@ -511,15 +492,15 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
           // bundled fns are where effects come from, so they don't count as that code
           let inherited =
             callees
-            |> Stdlib.List.filter(fun d ->
+            |> List.filter(fun d ->
               d.dependsOnHash != e.hash
-              && Stdlib.Bool.not(Stdlib.Dict.containsKey(byHash, d.dependsOnHash))
-              && Stdlib.Bool.not(Permissions.Command.isBundled(d.dependsOnHash)))
-            |> Stdlib.List.map(fun d -> Stdlib.Tuple2.first(Effects.namesOf(d.dependsOnHash)))
-            |> Stdlib.List.flatten
+              && Bool.not(Dict.containsKey(byHash, d.dependsOnHash))
+              && Bool.not(Permissions.Command.isBundled(d.dependsOnHash)))
+            |> List.map(fun d -> Tuple2.first(Effects.namesOf(d.dependsOnHash)))
+            |> List.flatten
 
-          Stdlib.Tuple2.first(Effects.namesOf(e.hash))
-          |> Stdlib.List.filter(fun x -> Stdlib.Bool.not(Stdlib.List.contains(inherited, x)))
+          Tuple2.first(Effects.namesOf(e.hash))
+          |> List.filter(fun x -> Bool.not(List.contains(inherited, x)))
         else
           Effects.added(e.parentHash, e.hash)
 
@@ -545,17 +526,17 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
             follows = []
             hunk = hunk
             newEffects = newEffects
-            testNames = Stdlib.Dict.get(testsOf, e.name) |> Stdlib.Option.withDefault([])
+            testNames = Dict.get(testsOf, e.name) |> Option.withDefault([])
             tests =
-              Stdlib.Dict.get(testsOf, e.name)
-              |> Stdlib.Option.withDefault([])
-              |> Stdlib.List.filterMap(fun n -> Stdlib.Dict.get(resultsByPath, n))
-              |> Stdlib.List.flatten
+              Dict.get(testsOf, e.name)
+              |> Option.withDefault([])
+              |> List.filterMap(fun n -> Dict.get(resultsByPath, n))
+              |> List.flatten
             usedBy =
-              Stdlib.Dict.get(users, e.name)
-              |> Stdlib.Option.map(Stdlib.Tuple2.first)
-              |> Stdlib.Option.withDefault([])
-            typeCheck = Stdlib.Dict.get(verdicts, e.hash) |> Stdlib.Option.withDefault("checked")
+              Dict.get(users, e.name)
+              |> Option.map(Tuple2.first)
+              |> Option.withDefault([])
+            typeCheck = Dict.get(verdicts, e.hash) |> Option.withDefault("checked")
             risk = "low"
             reasons = [] }
 
@@ -563,13 +544,13 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
       { item with risk = risk, reasons = reasons })
     |> bottomUp
 
-  let renamed = items |> Stdlib.List.map(fun i -> i.was)
+  let renamed = items |> List.map(fun i -> i.was)
 
   let removed =
     gone
-    |> Stdlib.List.filter(fun b ->
-      Stdlib.Bool.not(Stdlib.List.contains(renamed, SCM.Conflicts.fqn(b.owner, b.modules, b.name))))
-    |> Stdlib.List.map(fun b ->
+    |> List.filter(fun b ->
+      Bool.not(List.contains(renamed, SCM.Conflicts.fqn(b.owner, b.modules, b.name))))
+    |> List.map(fun b ->
       let name = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
       let item =
         Item
@@ -585,7 +566,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
             newEffects = []
             testNames = []
             tests = []
-            usedBy = Stdlib.Tuple2.first(usersOf(branchId, name, b.itemType))
+            usedBy = Tuple2.first(usersOf(branchId, name, b.itemType))
             typeCheck = "checked"
             risk = "low"
             reasons = [] }
@@ -593,31 +574,30 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
       let (risk, reasons) = riskOf(item, Signature.Unchanged)
       { item with risk = risk, reasons = reasons })
 
-  let items = withFollows(Stdlib.List.concat(items, removed))
+  let items = withFollows(List.concat(items, removed))
   let policy = Permissions.Command.currentPolicy()
   let reach =
     items
-    |> Stdlib.List.map(fun i -> i.newEffects)
-    |> Stdlib.List.flatten
-    |> Stdlib.List.unique
-    |> Stdlib.List.filter(fun e -> Stdlib.Bool.not(needsNoGrant(e)))
-    |> Stdlib.List.map(fun effect ->
+    |> List.map(fun i -> i.newEffects)
+    |> List.flatten
+    |> List.unique
+    |> List.filter(fun e -> Bool.not(needsNoGrant(e)))
+    |> List.map(fun effect ->
       Reach
         { effect = effect
           items =
             items
-            |> Stdlib.List.filter(fun i ->
-              i.change != "followed" && Stdlib.List.contains(i.newEffects, effect))
-            |> Stdlib.List.map(fun i -> i.name)
+            |> List.filter(fun i -> i.change != "followed" && List.contains(i.newEffects, effect))
+            |> List.map(fun i -> i.name)
           grant = "" })
-    |> Stdlib.List.map(fun r ->
+    |> List.map(fun r ->
       let allowed =
         match LanguageTools.Permissions.effectOfName(r.effect) with
-        | Some(e) -> Stdlib.List.isEmpty(Compile.Approval.uncovered(policy, [ e ]))
+        | Some(e) -> List.isEmpty(Compile.Approval.uncovered(policy, [ e ]))
         | None -> false
 
       let grant =
-        if Stdlib.List.all(r.items, shipsWithDark) then
+        if List.all(r.items, shipsWithDark) then
           "ships with Dark"
         else if allowed then
           "allowed"
@@ -631,15 +611,15 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     { branch = subject
       parent =
         if onBranch then
-          Stdlib.Tuple2.second(Branch.parentOf(branchId))
+          Tuple2.second(Branch.parentOf(branchId))
         else
           SCM.PackageOps.branchName(branchId)
       commits =
         if onBranch then
           (SCM.Commits.query(SCM.Commits.CommitFilter.OnBranch(branchId), -1)).commits
-          |> Stdlib.List.filter(fun c -> Stdlib.Bool.not(c.housekeeping))
-          |> Stdlib.List.map(fun c -> c.message)
-          |> Stdlib.List.reverse
+          |> List.filter(fun c -> Bool.not(c.housekeeping))
+          |> List.map(fun c -> c.message)
+          |> List.reverse
         else
           []
       uncommittedOps = if onBranch then SCM.PackageOps.draftOpCountFor(branchId) else 0
@@ -649,7 +629,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
       conflicts =
         if onBranch then
           SCM.PackageOps.branchPreview(branchId)
-          |> Stdlib.List.map(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name))
+          |> List.map(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name))
         else
           []
       typeCheck = verdictText(report.verdict) }
@@ -670,7 +650,7 @@ let kindText(kind: String): String =
 /// The facts after an item's name: `fails`, `+effect http`, `was Me.Shop.total`.
 let note(item: Item): List<String> =
   let fails =
-    if item.kind == "test" && Stdlib.Bool.not(Stdlib.List.isEmpty(failing(item.tests))) then
+    if item.kind == "test" && Bool.not(List.isEmpty(failing(item.tests))) then
       [ "fails" ]
     else
       []
@@ -679,55 +659,55 @@ let note(item: Item): List<String> =
     if item.change == "followed" then
       []
     else
-      item.newEffects |> Stdlib.List.map(fun e -> "+effect " + e)
+      item.newEffects |> List.map(fun e -> "+effect " + e)
 
   let was = if item.was == "" then [] else [ "was " + item.was ]
-  Stdlib.List.flatten([ fails, effects, was ])
+  List.flatten([ fails, effects, was ])
 
 
 /// `3 tests pass`, `1 of 3 tests fails`, or "" with none.
 let testsText(tests: List<Packages.Test.TestJson>): String =
-  let n = Stdlib.List.length(tests)
-  match n, Stdlib.List.length(failing(tests)) with
+  let n = List.length(tests)
+  match n, List.length(failing(tests)) with
   | 0, _ -> ""
   | _, 0 -> Text.plural(n, "test") + " pass"
   | _, 1 -> $"1 of {Text.plural(n, "test")} fails"
-  | _, bad -> $"{Stdlib.display(bad)} of {Text.plural(n, "test")} fail"
+  | _, bad -> $"{display(bad)} of {Text.plural(n, "test")} fail"
 
 
 /// The line under an edited or new item: its risk and why, then its tests.
 let riskLine(item: Item, pretty: Bool): String =
   let label =
     match item.risk, pretty with
-    | "high", true -> Stdlib.Cli.UI.Colors.redText("high")
-    | "medium", true -> Stdlib.Cli.UI.Colors.yellowText("medium")
+    | "high", true -> Cli.UI.Colors.redText("high")
+    | "medium", true -> Cli.UI.Colors.yellowText("medium")
     | risk, _ -> risk
 
   let facts =
-    Stdlib.List.concat(
+    List.concat(
       item.reasons,
-      (match testsText(item.tests), Stdlib.List.length(item.testNames) with
+      (match testsText(item.tests), List.length(item.testNames) with
        | "", 0 -> []
        | "", n -> [ Text.plural(n, "test") + " not run" ]
-       | t, _ -> if Stdlib.List.isEmpty(failing(item.tests)) then [ t ] else []))
+       | t, _ -> if List.isEmpty(failing(item.tests)) then [ t ] else []))
 
   match facts with
   | [] -> label
-  | _ -> label + ": " + Stdlib.String.join(facts, ", ")
+  | _ -> label + ": " + String.join(facts, ", ")
 
 
 /// The last line: the subject, then counts; zero counts left out, except failed tests.
 let verdict(r: Record): String =
   let count(change: String): Int64 =
     r.items
-    |> Stdlib.List.filter(fun i -> i.change == change)
-    |> Stdlib.List.length
+    |> List.filter(fun i -> i.change == change)
+    |> List.length
 
   let nonZero(n: Int64, what: String): List<String> =
-    if n == 0 then [] else [ $"{Stdlib.display(n)} {what}" ]
+    if n == 0 then [] else [ $"{display(n)} {what}" ]
 
   let changes =
-    Stdlib.List.flatten(
+    List.flatten(
       [ nonZero(count("new"), "new")
         nonZero(count("edited"), "changed")
         nonZero(count("renamed"), "renamed")
@@ -736,40 +716,35 @@ let verdict(r: Record): String =
 
   let high =
     r.items
-    |> Stdlib.List.filter(fun i -> i.risk == "high")
-    |> Stdlib.List.length
+    |> List.filter(fun i -> i.risk == "high")
+    |> List.length
 
-  let bad = Stdlib.List.length(failing(r.tests))
+  let bad = List.length(failing(r.tests))
   let parts =
-    Stdlib.List.flatten(
-      [ [ if Stdlib.List.isEmpty(changes) then
-            "no changes"
-          else
-            Stdlib.String.join(changes, ", ") ]
-
-        match Stdlib.List.length(r.tests) with
+    List.flatten(
+      [ [ if List.isEmpty(changes) then "no changes" else String.join(changes, ", ") ]
+        match List.length(r.tests) with
         | 0 -> []
-        | n ->
-          [ $"{Text.plural(n, "test")}: {Stdlib.display(n - bad)} passed, {Stdlib.display(bad)} failed" ]
+        | n -> [ $"{Text.plural(n, "test")}: {display(n - bad)} passed, {display(bad)} failed" ]
 
         r.reach
-        |> Stdlib.List.filter(fun e -> e.grant != "ships with Dark")
-        |> Stdlib.List.map(fun e ->
+        |> List.filter(fun e -> e.grant != "ships with Dark")
+        |> List.map(fun e ->
           "+effect " + e.effect + (if e.grant == "missing" then " not granted" else ""))
 
         if r.typeCheck == "failed" then [ "type errors" ] else []
         nonZero(high, "high risk")
-        nonZero(Stdlib.List.length(r.conflicts), "conflicts") ])
+        nonZero(List.length(r.conflicts), "conflicts") ])
 
-  $"{r.branch} vs {r.parent}: " + Stdlib.String.join(parts, "; ")
+  $"{r.branch} vs {r.parent}: " + String.join(parts, "; ")
 
 
 /// Whether <param item> only followed a change and has nothing of its own to say.
 let quiet(item: Item): Bool =
   item.change == "followed"
   && item.risk == "low"
-  && Stdlib.List.isEmpty(note(item))
-  && Stdlib.Bool.not(Stdlib.List.isEmpty(item.follows))
+  && List.isEmpty(note(item))
+  && Bool.not(List.isEmpty(item.follows))
 
 
 /// The items a review lists, in order, each with the quiet followed items folded under it. Both
@@ -777,14 +752,14 @@ let quiet(item: Item): Bool =
 let listed(r: Record): List<(Item * List<String>)> =
   let folded =
     r.items
-    |> Stdlib.List.filter(quiet)
-    |> Stdlib.List.groupBy(fun i -> Stdlib.List.head(i.follows) |> Stdlib.Option.withDefault(""))
-    |> Stdlib.List.map(fun((root, items)) -> (root, items |> Stdlib.List.map(fun i -> i.name)))
-    |> Stdlib.Dict.fromEntries
+    |> List.filter(quiet)
+    |> List.groupBy(fun i -> List.head(i.follows) |> Option.withDefault(""))
+    |> List.map(fun((root, items)) -> (root, items |> List.map(fun i -> i.name)))
+    |> Dict.fromEntries
 
   r.items
-  |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(quiet(i)))
-  |> Stdlib.List.map(fun i -> (i, Stdlib.Dict.get(folded, i.name) |> Stdlib.Option.withDefault([])))
+  |> List.filter(fun i -> Bool.not(quiet(i)))
+  |> List.map(fun i -> (i, Dict.get(folded, i.name) |> Option.withDefault([])))
 
 
 /// How many followed names a change's line lists before counting the rest.
@@ -795,108 +770,99 @@ val followedShown = 8
 let printRecord(r: Record, output: Output.Mode): Unit =
   let pretty = output == Output.Mode.Pretty
   let paint(f: String -> String, text: String): String = if pretty then f(text) else text
-  Stdlib.printLine(paint(Stdlib.Cli.UI.Colors.boldText, $"review {r.branch} vs {r.parent}"))
-  r.commits |> Stdlib.List.iter(fun m -> Stdlib.printLine("  " + m))
+  printLine(paint(Cli.UI.Colors.boldText, $"review {r.branch} vs {r.parent}"))
+  r.commits |> List.iter(fun m -> printLine("  " + m))
   if r.uncommittedOps > 0 then
     printWarning(
       $"{Text.plural(r.uncommittedOps, "uncommitted op")} on the branch: a merge refuses them.")
 
   let kindWidth =
     r.items
-    |> Stdlib.List.map(fun i -> Stdlib.String.length(kindText(i.kind)))
-    |> Stdlib.List.fold(0, fun(a, b) -> Stdlib.max(a, b))
+    |> List.map(fun i -> String.length(kindText(i.kind)))
+    |> List.fold(0, fun(a, b) -> max(a, b))
 
   let markText(item: Item): String =
     match item.change with
-    | "new" -> paint(Stdlib.Cli.UI.Colors.greenText, "+")
-    | "followed" -> paint(Stdlib.Cli.UI.Colors.dimText, ">")
-    | "removed" -> paint(Stdlib.Cli.UI.Colors.redText, "-")
-    | _ -> paint(Stdlib.Cli.UI.Colors.yellowText, "~")
+    | "new" -> paint(Cli.UI.Colors.greenText, "+")
+    | "followed" -> paint(Cli.UI.Colors.dimText, ">")
+    | "removed" -> paint(Cli.UI.Colors.redText, "-")
+    | _ -> paint(Cli.UI.Colors.yellowText, "~")
 
   let foldedLine(names: List<String>): String =
-    let n = Stdlib.List.length(names)
-    let shown = Stdlib.String.join(Stdlib.List.take(names, followedShown), ", ")
-    let more = if n > followedShown then $", +{Stdlib.display(n - followedShown)} more" else ""
-    let count = $"{Stdlib.display(n)} followed"
+    let n = List.length(names)
+    let shown = String.join(List.take(names, followedShown), ", ")
+    let more = if n > followedShown then $", +{display(n - followedShown)} more" else ""
+    let count = $"{display(n)} followed"
     if pretty then
-      $"{paint(Stdlib.Cli.UI.Colors.dimText, ">")} {count}: {shown}{more}"
+      $"{paint(Cli.UI.Colors.dimText, ">")} {count}: {shown}{more}"
     else
-      Stdlib.String.join([ ">", count, shown + more ], "\t")
+      String.join([ ">", count, shown + more ], "\t")
 
   listed(r)
-  |> Stdlib.List.iter(fun((item, folded)) ->
-    let kind = Stdlib.String.padEnd(kindText(item.kind), ' ', kindWidth)
+  |> List.iter(fun((item, folded)) ->
+    let kind = String.padEnd(kindText(item.kind), ' ', kindWidth)
     let notes = note(item)
     let facts =
       match notes with
       | [] -> ""
-      | n -> "  (" + Stdlib.String.join(n, ", ") + ")"
+      | n -> "  (" + String.join(n, ", ") + ")"
 
-    if item.change != "followed" then Stdlib.printLine("") else ()
+    if item.change != "followed" then printLine("") else ()
 
     if pretty then
-      Stdlib.printLine($"{markText(item)} {kind} {item.name}{facts}")
+      printLine($"{markText(item)} {kind} {item.name}{facts}")
     else
       let fields = [ mark(item), kindText(item.kind), item.name ]
       let fields =
         match notes with
         | [] -> fields
-        | n -> Stdlib.List.append(fields, Stdlib.String.join(n, ", "))
+        | n -> List.append(fields, String.join(n, ", "))
 
-      Stdlib.printLine(Stdlib.String.join(fields, "\t"))
+      printLine(String.join(fields, "\t"))
 
     if item.change != "followed" then
-      Stdlib.printLine("    " + riskLine(item, pretty))
-      item.hunk |> Stdlib.List.iter(fun l -> Stdlib.printLine("    " + l))
+      printLine("    " + riskLine(item, pretty))
+      item.hunk |> List.iter(fun l -> printLine("    " + l))
 
       failing(item.tests)
-      |> Stdlib.List.iter(fun t ->
-        Stdlib.printLine("    " + paint(Stdlib.Cli.UI.Colors.redText, "FAIL") + " " + t.name)
-        t.messages |> Stdlib.List.iter(fun m -> Stdlib.printLine("      " + m)))
+      |> List.iter(fun t ->
+        printLine("    " + paint(Cli.UI.Colors.redText, "FAIL") + " " + t.name)
+        t.messages |> List.iter(fun m -> printLine("      " + m)))
 
-      if Stdlib.List.isEmpty(folded) then
-        ()
-      else
-        Stdlib.printLine("    " + foldedLine(folded))
+      if List.isEmpty(folded) then () else printLine("    " + foldedLine(folded))
     else
       ())
 
-  let ungranted = r.reach |> Stdlib.List.filter(fun e -> e.grant == "missing")
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(ungranted)) then
-    Stdlib.printLine("")
+  let ungranted = r.reach |> List.filter(fun e -> e.grant == "missing")
+  if Bool.not(List.isEmpty(ungranted)) then
+    printLine("")
     ungranted
-    |> Stdlib.List.iter(fun e ->
-      Stdlib.printLine(
-        $"  {e.effect}: no rule allows it yet; {Stdlib.String.join(e.items |> Stdlib.List.filter(fun n -> Stdlib.Bool.not(shipsWithDark(n))), ", ")} reach it"))
+    |> List.iter(fun e ->
+      printLine(
+        $"  {e.effect}: no rule allows it yet; {String.join(e.items |> List.filter(fun n -> Bool.not(shipsWithDark(n))), ", ")} reach it"))
 
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(r.conflicts)) then
-    Stdlib.printLine("")
+  if Bool.not(List.isEmpty(r.conflicts)) then
+    printLine("")
+    printLine("  a merge would settle these by recency: " + String.join(r.conflicts, ", "))
 
-    Stdlib.printLine(
-      "  a merge would settle these by recency: " + Stdlib.String.join(r.conflicts, ", "))
-
-  Stdlib.printLine("")
-  Stdlib.printLine(paint(Stdlib.Cli.UI.Colors.boldText, verdict(r)))
+  printLine("")
+  printLine(paint(Cli.UI.Colors.boldText, verdict(r)))
 
 
 /// A review with failing tests or type errors exits 1, as `merge` would refuse it.
 let blocks(r: Record): Bool =
-  Stdlib.Bool.not(Stdlib.List.isEmpty(failing(r.tests))) || r.typeCheck == "failed"
+  Bool.not(List.isEmpty(failing(r.tests))) || r.typeCheck == "failed"
 
 
 /// `dark review [<branch>] [--json]`
 let execute(state: AppState, args: List<String>): AppState =
-  let refs = args |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(Stdlib.String.startsWith(a, "-")))
+  let refs = args |> List.filter(fun a -> Bool.not(String.startsWith(a, "-")))
   let answer(r: Record): AppState =
     let answered =
       match state.output with
       | Json -> Output.answer(state, (fun () -> state), fun () -> r)
       | output ->
-        if Stdlib.List.isEmpty(r.items) then
-          Stdlib.printLine(verdict(r))
-        else
-          printRecord(r, output)
-
+        if List.isEmpty(r.items) then printLine(verdict(r)) else printRecord(r, output)
         state
 
     if blocks(r) then { answered with exitCode = 1 } else answered
@@ -925,7 +891,7 @@ let help(_state: AppState): String =
     "With no branch, the uncommitted draft, as the review screen (^r) shows it; its tests are"
     "listed, not run. --json gives the same record."
     "Example: review feature" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =

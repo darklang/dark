@@ -9,18 +9,16 @@ let ofItem(
   at: LanguageTools.ProgramTypes.ItemLocation,
   before: Option<String>,
   after: String)
-  : List<Stdlib.Diff.DiffLine> =
+  : List<Diff.DiffLine> =
   let render(hash: String): String = Conflicts.renderAt(branchId, kind, hash, at)
   match before with
-  | None ->
-    Stdlib.String.splitOnNewline(render(after))
-    |> Stdlib.List.map(fun l -> Stdlib.Diff.DiffLine.Added(l))
-  | Some(was) -> Stdlib.Diff.lines(render(was), render(after))
+  | None -> String.splitOnNewline(render(after)) |> List.map(fun l -> Diff.DiffLine.Added(l))
+  | Some(was) -> Diff.lines(render(was), render(after))
 
 
 /// <param e> against what its parent binds.
-let ofEntry(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): List<Stdlib.Diff.DiffLine> =
-  match LanguageTools.ProgramTypes.ItemLocation.ofNamePath(Stdlib.String.split(e.name, ".")) with
+let ofEntry(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): List<Diff.DiffLine> =
+  match LanguageTools.ProgramTypes.ItemLocation.ofNamePath(String.split(e.name, ".")) with
   | None -> []
   | Some(at) ->
     let before = if e.change == "new" then None else Some(e.parentHash)
@@ -28,29 +26,29 @@ let ofEntry(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): List<Stdlib.Diff
 
 
 /// Whether any line was added or removed; same source with a new hash has none.
-let changed(diff: List<Stdlib.Diff.DiffLine>): Bool =
-  Stdlib.List.any(diff, fun l ->
+let changed(diff: List<Diff.DiffLine>): Bool =
+  List.any(diff, fun l ->
     match l with
     | Same(_) -> false
     | _ -> true)
 
 
 /// <param diff> as `+ `/`- `/`  ` lines, keeping two unchanged lines around each change.
-let hunks(diff: List<Stdlib.Diff.DiffLine>): List<String> =
-  let lines = Stdlib.List.indexedMap(diff, fun(i, l) -> (i, l))
+let hunks(diff: List<Diff.DiffLine>): List<String> =
+  let lines = List.indexedMap(diff, fun(i, l) -> (i, l))
   let changedAt =
     lines
-    |> Stdlib.List.filterMap(fun((i, l)) ->
+    |> List.filterMap(fun((i, l)) ->
       match l with
       | Same(_) -> None
       | _ -> Some(i))
 
-  let near(i: Int64): Bool = Stdlib.List.any(changedAt, fun j -> i - j <= 2 && j - i <= 2)
-  let (out, _) = Stdlib.List.fold(lines, ([], false), fun(acc, (i, l)) ->
+  let near(i: Int64): Bool = List.any(changedAt, fun j -> i - j <= 2 && j - i <= 2)
+  let (out, _) = List.fold(lines, ([], false), fun(acc, (i, l)) ->
     let (out, skipped) = acc
     if near(i) then
-      let gap = if skipped && Stdlib.Bool.not(Stdlib.List.isEmpty(out)) then [ "  ..." ] else []
-      (Stdlib.List.concat(out, Stdlib.List.append(gap, line(l))), false)
+      let gap = if skipped && Bool.not(List.isEmpty(out)) then [ "  ..." ] else []
+      (List.concat(out, List.append(gap, line(l))), false)
     else
       (out, true))
 
@@ -58,7 +56,7 @@ let hunks(diff: List<Stdlib.Diff.DiffLine>): List<String> =
 
 
 /// One line of a diff, `+ `/`- `/`  ` first.
-let line(l: Stdlib.Diff.DiffLine): String =
+let line(l: Diff.DiffLine): String =
   match l with
   | Same(t) -> "  " + t
   | Added(t) -> "+ " + t
@@ -66,10 +64,10 @@ let line(l: Stdlib.Diff.DiffLine): String =
 
 
 /// Every line of <param diff>, coloured: added purple, removed pink, the rest dim.
-let painted(diff: List<Stdlib.Diff.DiffLine>): List<String> =
+let painted(diff: List<Diff.DiffLine>): List<String> =
   diff
-  |> Stdlib.List.map(fun l ->
+  |> List.map(fun l ->
     match l with
-    | Same(_) -> Stdlib.Cli.UI.Colors.dimText(line(l))
-    | Added(_) -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, line(l))
-    | Removed(_) -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.pink, line(l)))
+    | Same(_) -> Cli.UI.Colors.dimText(line(l))
+    | Added(_) -> Cli.UI.Colors.colorize(Cli.UI.Colors.purple, line(l))
+    | Removed(_) -> Cli.UI.Colors.colorize(Cli.UI.Colors.pink, line(l)))

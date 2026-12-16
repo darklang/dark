@@ -31,8 +31,7 @@ let draftOpIdsFor(branchId: Uuid): List<String> =
 /// here, which is why propagation runs at commit time -- the intermediate versions never need to be shown
 /// or propagated to.
 let draftBindingsFor(branchId: Uuid): List<Conflicts.Binding> =
-  draftEntriesFromOpRows(draftNameRowsFor(branchId))
-  |> Stdlib.List.filterMap(fun word -> word.binding)
+  draftEntriesFromOpRows(draftNameRowsFor(branchId)) |> List.filterMap(fun word -> word.binding)
 
 
 /// The draft's op rows for <param branchId>, oldest first -- the query behind <fn draftEntriesFor>.
@@ -58,11 +57,11 @@ let draftChangesFor(branchId: Uuid): List<Conflicts.Binding> =
 
 /// <fn draftChangesFor>, from draft rows already read.
 let draftChangesIn(branchId: Uuid, rows: List<OpRow>): List<Conflicts.Binding> =
-  match draftEntriesFromOpRows(rows) |> Stdlib.List.filterMap(fun word -> word.binding) with
+  match draftEntriesFromOpRows(rows) |> List.filterMap(fun word -> word.binding) with
   | [] -> []
   | binds ->
     let committed =
-      committedBindingsOn(branchId, binds |> Stdlib.List.map(fun b -> (b.owner, b.modules, b.name)))
+      committedBindingsOn(branchId, binds |> List.map(fun b -> (b.owner, b.modules, b.name)))
 
     changedAgainst(
       binds,
@@ -85,7 +84,7 @@ let draftRemovalsFor(branchId: Uuid): List<String> =
 /// <fn draftRemovalsFor>, from draft rows already read.
 let draftRemovalsIn(rows: List<OpRow>): List<String> =
   bindingEntriesFromOpRows(rows)
-  |> Stdlib.List.filterMap(fun w ->
+  |> List.filterMap(fun w ->
     match w.binding with
     | Some(_) -> None
     | None -> Some(Conflicts.fqn(w.owner, w.modules, w.name)))
@@ -101,26 +100,26 @@ let draftRemovals(): List<String> =
 /// `WipRefresh` re-resolves once it does. It stops being fine at commit, where a draft becomes history
 /// other machines rely on. What to DO about the answer is decided in `Cli.Commit`.
 let unresolvedInDraft(branchId: Uuid): List<(String * List<String>)> =
-  let ops = draftEntriesFor(branchId) |> Stdlib.List.map(fun e -> e.op)
+  let ops = draftEntriesFor(branchId) |> List.map(fun e -> e.op)
   let bindings = draftBindingsFor(branchId)
 
   // What the draft's named versions reference. An earlier version's references don't count: saving a
   // fix leaves the broken version in the draft, and it still references the old versions around it.
   let referenced =
-    Deps.query(Deps.DepQuery.Closure(bindings |> Stdlib.List.map(fun b -> b.hash)))
-    |> Stdlib.List.map(fun e -> e.dependsOnHash)
+    Deps.query(Deps.DepQuery.Closure(bindings |> List.map(fun b -> b.hash)))
+    |> List.map(fun e -> e.dependsOnHash)
 
   LanguageTools.UnresolvedNames.inOps(ops)
-  |> Stdlib.List.filterMap(fun((hash, names)) ->
+  |> List.filterMap(fun((hash, names)) ->
     // The draft binds the hash it just authored, so the name is usually right there.
-    match bindings |> Stdlib.List.findFirst(fun b -> b.hash == hash) with
+    match bindings |> List.findFirst(fun b -> b.hash == hash) with
     | Some(b) -> Some((Conflicts.fqn(b.owner, b.modules, b.name), names))
     | None ->
       // An Add with NO surviving SetName is content nothing names: an earlier version, or
       // `dark discard <name>` dropped the binding and kept the content on purpose (see `Draft.collapse`).
-      if Stdlib.List.contains(referenced, hash) then
+      if List.contains(referenced, hash) then
         // Reachable but unnamed: still a real problem, and the short hash is the only honest label.
-        Some((Stdlib.String.first(hash, 8), names))
+        Some((String.first(hash, 8), names))
       else
         None)
 
@@ -132,14 +131,14 @@ let unresolvedInDraft(branchId: Uuid): List<(String * List<String>)> =
 /// caller can intersect with what it is about to display rather than asking per item.
 let propagatedNames(): List<String> =
   Bindings.query(Bindings.BindingFilter.Propagated(currentBranch()))
-  |> Stdlib.List.map(fun b -> Conflicts.fqn(b.owner, b.modules, b.name))
+  |> List.map(fun b -> Conflicts.fqn(b.owner, b.modules, b.name))
 
 
 /// The draft, decoded, oldest first. Same predicate as `draftWhere`, so this and the counts can't disagree
 /// about what the draft is.
 let draftEntriesFor(branchId: Uuid): List<DraftEntry> =
   decodeOpRowEntries(draftOpRowsFor(branchId))
-  |> Stdlib.List.map(fun((id, ts, op)) -> DraftEntry { id = id, ts = ts, op = op })
+  |> List.map(fun((id, ts, op)) -> DraftEntry { id = id, ts = ts, op = op })
 
 
 let draftEntries(): List<DraftEntry> =
@@ -149,7 +148,7 @@ let draftEntries(): List<DraftEntry> =
 /// The per-location key the binding fold below groups on. A string built here rather than through
 /// `Constraints.fqnOf`: this silo owns the op log and must not depend on the one that reports findings.
 let decisionKey(loc: LanguageTools.ProgramTypes.ItemLocation): String =
-  loc.owner + "|" + Stdlib.String.join(loc.modules, ".") + "|" + loc.name
+  loc.owner + "|" + String.join(loc.modules, ".") + "|" + loc.name
 
 
 /// The at-rest check over any set of ops, with the same live-items rule the draft gate uses:
@@ -163,31 +162,31 @@ let typeCheckOps(
   : LanguageTools.AtRestTypeChecker.Report =
   let effects =
     ops
-    |> Stdlib.List.map(LanguageTools.ProgramTypes.PackageOp.bindingOps)
-    |> Stdlib.List.flatten
+    |> List.map(LanguageTools.ProgramTypes.PackageOp.bindingOps)
+    |> List.flatten
 
   // Work out what each name points to after these operations.
   // Later bindings replace earlier ones, and Unbind removes the name.
   // Then collect the hashes still bound to names for the type-check filter below.
   let liveTargetsByLocation =
     effects
-    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, op) ->
+    |> List.fold(Dict.empty, fun(acc, op) ->
       match op with
       | SetName(loc, target, _) ->
-        Stdlib.Dict.set(
+        Dict.set(
           acc,
           decisionKey(loc),
           LanguageTools.ProgramTypes.hashToString(
             LanguageTools.ProgramTypes.Reference.hash(target)))
       | Decision(_, loc, _, Override(target)) ->
-        Stdlib.Dict.set(
+        Dict.set(
           acc,
           decisionKey(loc),
           LanguageTools.ProgramTypes.hashToString(
             LanguageTools.ProgramTypes.Reference.hash(target)))
       | Unbind(at, _) ->
         match LanguageTools.ProgramTypes.PackageLocation.itemLocation(at) with
-        | Some(loc) -> Stdlib.Dict.remove(acc, decisionKey(loc))
+        | Some(loc) -> Dict.remove(acc, decisionKey(loc))
         | None -> acc
       | _ -> acc)
 
@@ -195,13 +194,13 @@ let typeCheckOps(
   // Both commit and merge use this filter.
   let liveTargets =
     liveTargetsByLocation
-    |> Stdlib.Dict.values
-    |> Stdlib.List.map(fun h -> (h, true))
-    |> Stdlib.Dict.fromEntries
+    |> Dict.values
+    |> List.map(fun h -> (h, true))
+    |> Dict.fromEntries
 
   let namedHashes =
     effects
-    |> Stdlib.List.filterMap(fun op ->
+    |> List.filterMap(fun op ->
       match op with
       | SetName(_, target, _) ->
         Some(
@@ -210,38 +209,32 @@ let typeCheckOps(
               LanguageTools.ProgramTypes.Reference.hash(target)),
             true))
       | _ -> None)
-    |> Stdlib.Dict.fromEntries
+    |> Dict.fromEntries
 
   let liveOps =
     ops
-    |> Stdlib.List.filter(fun op ->
+    |> List.filter(fun op ->
       match op with
       | AddFn(f) ->
         let h = LanguageTools.ProgramTypes.hashToString(f.hash)
         // Content some binding targets, or content no draft SetName ever named (don't silently
         // skip a shape this filter does not understand).
-        Stdlib.Dict.containsKey(liveTargets, h)
-        || Stdlib.Bool.not(Stdlib.Dict.containsKey(namedHashes, h))
+        Dict.containsKey(liveTargets, h) || Bool.not(Dict.containsKey(namedHashes, h))
       | AddType(t) ->
         let h = LanguageTools.ProgramTypes.hashToString(t.hash)
-        Stdlib.Dict.containsKey(liveTargets, h)
-        || Stdlib.Bool.not(Stdlib.Dict.containsKey(namedHashes, h))
+        Dict.containsKey(liveTargets, h) || Bool.not(Dict.containsKey(namedHashes, h))
       | AddValue(v) ->
         let h = LanguageTools.ProgramTypes.hashToString(v.hash)
-        Stdlib.Dict.containsKey(liveTargets, h)
-        || Stdlib.Bool.not(Stdlib.Dict.containsKey(namedHashes, h))
+        Dict.containsKey(liveTargets, h) || Bool.not(Dict.containsKey(namedHashes, h))
       | AddTrait(t) ->
         let h = LanguageTools.ProgramTypes.hashToString(t.hash)
-        Stdlib.Dict.containsKey(liveTargets, h)
-        || Stdlib.Bool.not(Stdlib.Dict.containsKey(namedHashes, h))
+        Dict.containsKey(liveTargets, h) || Bool.not(Dict.containsKey(namedHashes, h))
       | AddTraitImpl(i) ->
         let h = LanguageTools.ProgramTypes.hashToString(i.hash)
-        Stdlib.Dict.containsKey(liveTargets, h)
-        || Stdlib.Bool.not(Stdlib.Dict.containsKey(namedHashes, h))
+        Dict.containsKey(liveTargets, h) || Bool.not(Dict.containsKey(namedHashes, h))
       | AddTest(test) ->
         let h = LanguageTools.ProgramTypes.hashToString(test.hash)
-        Stdlib.Dict.containsKey(liveTargets, h)
-        || Stdlib.Bool.not(Stdlib.Dict.containsKey(namedHashes, h))
+        Dict.containsKey(liveTargets, h) || Bool.not(Dict.containsKey(namedHashes, h))
       | _ -> true)
 
   match liveOps with
@@ -260,7 +253,7 @@ let typeCheckOps(
 /// content ships as history), and must not be checked, or a broken-then-fixed edit would refuse every
 /// commit. Unreachable history is not what the gate protects; what other machines will RESOLVE is.
 let typeCheckDraft(branchId: Uuid): LanguageTools.AtRestTypeChecker.Report =
-  typeCheckOps(draftEntriesFor(branchId) |> Stdlib.List.map(fun e -> e.op))
+  typeCheckOps(draftEntriesFor(branchId) |> List.map(fun e -> e.op))
 
 
 // Dropping part of a draft. Each is one action in F# (`SCM.Actions.discard`), which decides what
@@ -308,9 +301,9 @@ let discardDraftNameOn(
   : Result<Int64, String> =
   let bound =
     draftEntriesFor(branchId)
-    |> Stdlib.List.map(fun e -> LanguageTools.ProgramTypes.PackageOp.bindingOps(e.op))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.filterMap(fun op ->
+    |> List.map(fun e -> LanguageTools.ProgramTypes.PackageOp.bindingOps(e.op))
+    |> List.flatten
+    |> List.filterMap(fun op ->
       match op with
       | SetName(l, target, _) when l == loc ->
         Some(
@@ -322,30 +315,30 @@ let discardDraftNameOn(
     match liveBindingFor(branchId, loc) with
     | Some(b) ->
       Deps.dependentsFor(branchId, [ (loc, Deps.kindOf(b.itemType)) ])
-      |> Stdlib.List.any(fun((_, caller, _)) -> caller != loc)
+      |> List.any(fun((_, caller, _)) -> caller != loc)
     | None -> true
 
   match discardOn(branchId, Actions.DiscardWhat.Name(loc)) with
   | Error(e) -> Error(e)
   | Ok(n) ->
-    let named = draftBindingsFor(branchId) |> Stdlib.List.map(fun b -> b.hash)
+    let named = draftBindingsFor(branchId) |> List.map(fun b -> b.hash)
     let orphaned =
       if called then
         []
       else
-        bound |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.List.contains(named, h)))
+        bound |> List.filter(fun h -> Bool.not(List.contains(named, h)))
 
     let gone = liveBindingFor(branchId, loc) == None
     let ids =
       draftEntriesFor(branchId)
-      |> Stdlib.List.filterMap(fun e ->
+      |> List.filterMap(fun e ->
         match e.op with
         | Deprecate(l, _, _, _, _) | UpdateDoc(l, _, _, _, _)
           when gone && LanguageTools.ProgramTypes.PackageLocation.itemLocation(l) == Some(loc) ->
           Some(e.id)
         | _ -> PartialCommit.contentIdIfWanted(orphaned, e))
 
-    dropBranchOps(branchId, ids) |> Stdlib.Result.map(fun m -> n + m)
+    dropBranchOps(branchId, ids) |> Result.map(fun m -> n + m)
 
 
 /// Drop these ops from <param branchId>'s draft. Returns how many went.
@@ -365,15 +358,14 @@ let discardDraft(): Result<Int64, String> =
 let dropPutBack(branchId: Uuid): Result<Int64, String> =
   let draft = draftBindingsFor(branchId)
   let committed =
-    committedBindingsOn(branchId, draft |> Stdlib.List.map(fun b -> (b.owner, b.modules, b.name)))
-    |> Stdlib.List.map(fun b -> (b.owner, b.modules, b.name, b.hash))
+    committedBindingsOn(branchId, draft |> List.map(fun b -> (b.owner, b.modules, b.name)))
+    |> List.map(fun b -> (b.owner, b.modules, b.name, b.hash))
 
   draft
-  |> Stdlib.List.filter(fun b ->
-    Stdlib.List.contains(committed, (b.owner, b.modules, b.name, b.hash)))
-  |> Stdlib.List.fold(Ok(0), fun(total, b) ->
+  |> List.filter(fun b -> List.contains(committed, (b.owner, b.modules, b.name, b.hash)))
+  |> List.fold(Ok(0), fun(total, b) ->
     match total with
     | Error(e) -> Error(e)
     | Ok(n) ->
       discardDraftNameOn(branchId, Deps.locationOf(b.owner, b.modules, b.name))
-      |> Stdlib.Result.map(fun m -> n + m))
+      |> Result.map(fun m -> n + m))

@@ -28,25 +28,21 @@ test aModuleKeepsItsOwnDoc =
       Authoring.loc("ModDoc", "foo"))
 
   let written =
-    Stdlib.Result.andThen(
-      Authoring.author("ModDoc", "let foo(): Int64 = 1"),
-      fun _ ->
-        SCM.PackageOps.add(
-          Authoring.main(),
-          [ doc(at, "What ModDoc is for.") ]))
+    Result.andThen(Authoring.author("ModDoc", "let foo(): Int64 = 1"), fun _ ->
+      SCM.PackageOps.add(Authoring.main(), [ doc(at, "What ModDoc is for.") ]))
 
-  Stdlib.Test.all(
+  Test.all(
     [ written
-      |> Stdlib.Result.map(fun _ -> ())
-      |> Stdlib.Test.equal(Ok())
+      |> Result.map(fun _ -> ())
+      |> Test.equal(Ok())
 
       SCM.Docs.at(Authoring.main(), at)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ (
             LanguageTools.ProgramTypes.DocPart.WholeItem,
             "What ModDoc is for.") ])
 
-      SCM.Docs.at(Authoring.main(), item) |> Stdlib.Test.equal([]) ])
+      SCM.Docs.at(Authoring.main(), item) |> Test.equal([]) ])
 
 
 test anOwnerKeepsItsOwnDoc =
@@ -55,7 +51,7 @@ test anOwnerKeepsItsOwnDoc =
     SCM.PackageOps.add(Authoring.main(), [ doc(at, "Things the tests write.") ])
 
   SCM.Docs.at(Authoring.main(), at)
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ (
         LanguageTools.ProgramTypes.DocPart.WholeItem,
         "Things the tests write.") ])
@@ -96,14 +92,14 @@ test aModuleIsDeprecatedAndBack =
       Authoring.main(),
       [ LanguageTools.ProgramTypes.PackageOp.Undeprecate(at, None, None) ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ deprecated
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Some(
           (
             LanguageTools.ProgramTypes.DeprecationKind.Deprecated,
             "moved to Tests.ModNew")))
 
-      itemStanding |> Stdlib.Test.equal(None)
+      itemStanding |> Test.equal(None)
 
-      standing() |> Stdlib.Test.equal(None) ])
+      standing() |> Test.equal(None) ])

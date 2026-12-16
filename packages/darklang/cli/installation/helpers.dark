@@ -33,7 +33,7 @@ let versionInfoWithUpdateCheck(): String =
       | Some(tag) -> $"{tag}, {build}"
       | None -> build
 
-    match Stdlib.List.head(releases) |> Stdlib.Option.andThen(GitHub.Releases.buildOf) with
+    match List.head(releases) |> Option.andThen(GitHub.Releases.buildOf) with
     | Some(latestVersion) ->
       if currentVersion == latestVersion then
         $"Darklang CLI {named(currentVersion)} (up to date)"

@@ -14,8 +14,8 @@ module Darklang.Cli.TraceVerbs
 let canonicalFnName(branchId: Uuid, typed: String): String =
   let resolves(name: String): Bool =
     LanguageTools.ProgramTypes.ItemLocation.parse(name)
-    |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
-    |> Stdlib.Option.isSome
+    |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
+    |> Option.isSome
 
   if resolves(typed) then
     typed
@@ -49,10 +49,10 @@ let whyEmpty(doing: String): List<String> =
 /// width on nothing. Git shortens commit ids the same way, for the same reason.
 let idWidth(ids: List<String>): Int64 =
   let distinct(w: Int64): Bool =
-    let prefixes = ids |> Stdlib.List.map(fun id -> Stdlib.String.first(id, w))
-    Stdlib.List.length(Stdlib.List.unique(prefixes)) == Stdlib.List.length(ids)
+    let prefixes = ids |> List.map(fun id -> String.first(id, w))
+    List.length(List.unique(prefixes)) == List.length(ids)
 
-  match Stdlib.List.findFirst([ 8, 12, 16, 24 ], fun w -> distinct(w)) with
+  match List.findFirst([ 8, 12, 16, 24 ], fun w -> distinct(w)) with
   | Some(w) -> w
   | None -> 36
 
@@ -80,12 +80,12 @@ let find(prefix: String): Result<Tracing.Trace, String> =
 /// parser does not take: the fraction is cut).
 let whenText(created: String): String =
   let whole =
-    match Stdlib.String.split(created, ".") with
+    match String.split(created, ".") with
     | [] -> created
     | [s] -> s
     | [s, ...] -> s + "Z"
 
-  match Stdlib.DateTime.parse(whole) with
+  match DateTime.parse(whole) with
   | Ok(t) -> RelativeTime.ago(t)
   | Error(_) -> created
 
@@ -98,9 +98,9 @@ let row(width: Int64, e: Tracing.Trace): List<String> =
   // every row for a flag almost no row has, and `input` is the column that truncates.
   let id =
     if e.pinned then
-      $"*{Stdlib.String.first(e.id, width)}"
+      $"*{String.first(e.id, width)}"
     else
-      $" {Stdlib.String.first(e.id, width)}"
+      $" {String.first(e.id, width)}"
 
   [ id
     statusText(e.status)
@@ -114,10 +114,10 @@ let row(width: Int64, e: Tracing.Trace): List<String> =
 /// same `row`, so none of them can drift into showing a different set of columns for the
 /// same rows.
 let printTable(traces: List<Tracing.Trace>): Unit =
-  let width = idWidth(traces |> Stdlib.List.map(fun e -> e.id))
-  Stdlib.Cli.UI.Table.print(
+  let width = idWidth(traces |> List.map(fun e -> e.id))
+  Cli.UI.Table.print(
     [ " id", "status", "when", "what ran", "input" ],
-    traces |> Stdlib.List.map(fun e -> row(width, e)))
+    traces |> List.map(fun e -> row(width, e)))
 
 
 /// Where a fork branched from: the trace, and the position in its log the fork kept.
@@ -196,7 +196,7 @@ val logBuiltin = "tracingLog"
 /// The fields a trace's `Stdlib.Tracing.log` calls added, in the order they were logged.
 let loggedFields(branchId: Uuid, calls: List<Darklang.Tracing.FnCall>): List<LoggedJson> =
   calls
-  |> Stdlib.List.filterMap(fun c ->
+  |> List.filterMap(fun c ->
     match c.fnName == logBuiltin, c.args with
     | true, [DString(field), value] ->
       Some(LoggedJson { field = field, value = Tracing.Format.compactDval(branchId, value) })
@@ -290,7 +290,7 @@ let problemJson(
   problem: Option<Tracing.ReplayStop>)
   : Option<ProblemJson> =
   problem
-  |> Stdlib.Option.map(fun stop ->
+  |> Option.map(fun stop ->
     let (message, why) = Tracing.Format.replayStop(branchId, stop)
 
     // The commands go on here rather than in `Format`, which is not CLI-specific, and they name
@@ -304,7 +304,7 @@ let problemJson(
     let short = Text.shortIdText(traceId)
     let advice =
       why
-      |> Stdlib.Option.map(fun _ ->
+      |> Option.map(fun _ ->
         $"`dark traces inspect {short}` still has what it did; `dark traces rerun {short}` tries it against the store as it is now")
 
     // Not a problem with the code or the store: the run had not got further.
@@ -344,8 +344,7 @@ let traceJson(branchId: Uuid, trace: Tracing.Trace): TraceJson =
     { id = trace.id
       entry = trace.entry
       input = Tracing.Format.inputText(trace)
-      answered =
-        trace.result |> Stdlib.Option.map(fun dv -> Tracing.Format.compactDval(branchId, dv))
+      answered = trace.result |> Option.map(fun dv -> Tracing.Format.compactDval(branchId, dv))
       status = statusText(trace.status)
       pinned = trace.pinned
       durationMs =
@@ -354,7 +353,7 @@ let traceJson(branchId: Uuid, trace: Tracing.Trace): TraceJson =
         | Running | Suspended | Lost -> None
       forkedFrom =
         trace.parent
-        |> Stdlib.Option.map(fun p ->
+        |> Option.map(fun p ->
           let (id, at) = p
           ForkJson { trace = id, at = at })
       created = trace.created
@@ -366,10 +365,10 @@ let callJson(branchId: Uuid, call: Darklang.Tracing.FnCall): CallJson =
   CallJson
     { pos = call.seq
       fn = call.fnName
-      args = call.args |> Stdlib.List.map(fun a -> Tracing.Format.compactDval(branchId, a))
+      args = call.args |> List.map(fun a -> Tracing.Format.compactDval(branchId, a))
       result = Tracing.Format.compactDval(branchId, call.result)
       durationMs = call.durationMs
-      process = call.processId |> Stdlib.Option.map(fun p -> Stdlib.display(p)) }
+      process = call.processId |> Option.map(fun p -> display(p)) }
 
 
 /// One run and its log, as JSON.
@@ -386,11 +385,11 @@ let printInspectJson(branchId: Uuid, prefix: String): Bool =
 
     let calls =
       all
-      |> Stdlib.List.filter(fun c -> c.ord >= 0 && c.fnName != logBuiltin)
-      |> Stdlib.List.map(fun c -> callJson(branchId, c))
+      |> List.filter(fun c -> c.ord >= 0 && c.fnName != logBuiltin)
+      |> List.map(fun c -> callJson(branchId, c))
 
     printJson(
-      Stdlib.Json.checkedSerialize<TraceWithCallsJson>(
+      Json.checkedSerialize<TraceWithCallsJson>(
         TraceWithCallsJson
           { trace = traceJson(branchId, trace)
             logged = loggedFields(branchId, all)
@@ -416,11 +415,10 @@ let printInspectJson(branchId: Uuid, prefix: String): Bool =
 /// -- that name is bound to that hash -- but the name printed can be a sibling's.
 let movedSince(branchId: Uuid, traceID: String): List<String> =
   Tracing.Store.fnsWithHashes(traceID)
-  |> Stdlib.List.filterMap(fun pair ->
+  |> List.filterMap(fun pair ->
     let (name, recorded) = pair
     match LanguageTools.ProgramTypes.ItemLocation.parse(name)
-          |> Stdlib.Option.andThen(fun l ->
-            LanguageTools.PackageManager.Function.find(branchId, l)) with
+          |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l)) with
     | Some(current) ->
       if LanguageTools.ProgramTypes.hashToString(current) == recorded then
         None
@@ -441,14 +439,14 @@ let executeScriptOrEval(
     let harmful = if allowHarmful then Eval.Harmful.Allow else Eval.Harmful.Halt
     match Eval.evaluateUnder(state, source, harmful, Eval.noGrants(), resumes) with
     | Ok(Some(s)) ->
-      Stdlib.printLine(s)
+      printLine(s)
       state
     | Ok(None) -> state
     | Error(message) ->
-      Stdlib.printErrorLine(message)
+      printErrorLine(message)
       failed(state)
   | Script(filename, source, args, options) ->
-    let traceId = resumes |> Stdlib.Option.withDefault(Stdlib.Uuid.generate())
+    let traceId = resumes |> Option.withDefault(Uuid.generate())
     Run.runScript(state, filename, source, args, options, Run.Approval.Skip, traceId)
 
 
@@ -471,21 +469,19 @@ let resume(state: AppState, prefix: String): AppState =
 
       failed(state)
     | Some(input) ->
-      Stdlib.printErrorLine(
+      printErrorLine(
         $"resuming {Text.shortIdText(e.id)}: {Text.oneLine(Tracing.Format.inputText(e))}")
 
       match movedSince(state.currentBranchId, e.id) with
       | [] -> ()
       | moved ->
         printWarning("edited since this ran:")
-        Stdlib.List.iter(moved, fun name ->
-          Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"    {name}")))
-
-        Stdlib.printErrorLine(
-          Stdlib.Cli.UI.Colors.dimText(
+        List.iter(moved, fun name -> printErrorLine(Cli.UI.Colors.dimText($"    {name}")))
+        printErrorLine(
+          Cli.UI.Colors.dimText(
             "  the log answers what already happened; everything after it runs the new code"))
 
-      executeScriptOrEval(state, input, Stdlib.Uuid.parse(e.id) |> Stdlib.Result.toOption)
+      executeScriptOrEval(state, input, Uuid.parse(e.id) |> Result.toOption)
 
 
 let fork(prefix: String, at: Option<Int64>): Bool =
@@ -496,7 +492,7 @@ let fork(prefix: String, at: Option<Int64>): Bool =
   | Ok(e) ->
     match Tracing.Store.fork(e.id, at) with
     | Ok(child) ->
-      Stdlib.printLine($"forked {Text.shortIdText(e.id)} as {Text.shortIdText(child)}")
+      printLine($"forked {Text.shortIdText(e.id)} as {Text.shortIdText(child)}")
       printHint($"resume it with: dark traces resume {Text.shortIdText(child)}")
       true
     | Error(msg) ->
@@ -520,9 +516,9 @@ let pin(prefix: String, pinning: Pinning): Bool =
   | Ok(e) ->
     if Tracing.Store.setPinned(e.id, pinning == Pinning.Pin) then
       if pinning == Pinning.Pin then
-        Stdlib.printLine($"pinned {Text.shortIdText(e.id)} -- it will not be dropped to make room")
+        printLine($"pinned {Text.shortIdText(e.id)} -- it will not be dropped to make room")
       else
-        Stdlib.printLine($"unpinned {Text.shortIdText(e.id)}")
+        printLine($"unpinned {Text.shortIdText(e.id)}")
 
       true
     else
@@ -555,27 +551,27 @@ let printCalls(branchId: Uuid, typed: String): Unit =
   let fnName = canonicalFnName(branchId, typed)
   match Tracing.Store.wentThroughNamed(branchId, fnName, 25) with
   | [] ->
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"no recorded trace went through {fnName}"))
+    printErrorLine(Cli.UI.Colors.dimText($"no recorded trace went through {fnName}"))
     whyEmpty("run something that calls it")
-    |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText(line)))
+    |> List.iter(fun line -> printErrorLine(Cli.UI.Colors.dimText(line)))
   | traces ->
     let costs = Tracing.Store.timeInNamed(branchId, fnName, 25)
-    let width = idWidth(traces |> Stdlib.List.map(fun e -> e.id))
-    Stdlib.Cli.UI.Table.print(
+    let width = idWidth(traces |> List.map(fun e -> e.id))
+    Cli.UI.Table.print(
       [ " id", "status", "when", "what ran", "input", "calls", "time in it" ],
       traces
-      |> Stdlib.List.map(fun e ->
+      |> List.map(fun e ->
         let (calls, time) =
           match timeInFor(costs, e.id) with
-          | Some(c) -> (Stdlib.display(c.calls), microsText(c.totalUs))
+          | Some(c) -> (display(c.calls), microsText(c.totalUs))
           | None -> ("", "")
 
-        Stdlib.List.flatten([ row(width, e), [ calls, time ] ])))
+        List.flatten([ row(width, e), [ calls, time ] ])))
 
-    Stdlib.printErrorLine("")
+    printErrorLine("")
 
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.dimText(
+    printErrorLine(
+      Cli.UI.Colors.dimText(
         "  dark traces show <fn> <trace>  the code, with that trace's values beside it"))
 
 
@@ -584,27 +580,27 @@ let timeInFor(
   costs: List<Tracing.Store.TimeInFn>,
   traceId: String)
   : Option<Tracing.Store.TimeInFn> =
-  costs |> Stdlib.List.findFirst(fun c -> c.traceId == traceId)
+  costs |> List.findFirst(fun c -> c.traceId == traceId)
 
 
 /// Microseconds as a person reads them: `640 µs`, `4.2 ms`, `37 ms`, `1.8 s`. "" for 0, which
 /// is a function with no frame of its own, or a run recorded before the time was kept.
 let microsText(us: Int64): String =
   let tenths(n: Int64, unit: String): String =
-    let whole = Stdlib.Int64.checkedDivide(n, 10) |> Stdlib.Result.withDefault(0)
+    let whole = Int64.checkedDivide(n, 10) |> Result.withDefault(0)
     let frac = n - whole * 10
-    $"{Stdlib.display(whole)}.{Stdlib.display(frac)} {unit}"
+    $"{display(whole)}.{display(frac)} {unit}"
 
   if us <= 0 then
     ""
   else if us < 1000 then
-    $"{Stdlib.display(us)} µs"
+    $"{display(us)} µs"
   else if us < 10000 then
-    tenths(Stdlib.Int64.checkedDivide(us, 100) |> Stdlib.Result.withDefault(0), "ms")
+    tenths(Int64.checkedDivide(us, 100) |> Result.withDefault(0), "ms")
   else if us < 1000000 then
-    $"{Stdlib.display(Stdlib.Int64.checkedDivide(us, 1000) |> Stdlib.Result.withDefault(0))} ms"
+    $"{display(Int64.checkedDivide(us, 1000) |> Result.withDefault(0))} ms"
   else
-    tenths(Stdlib.Int64.checkedDivide(us, 100000) |> Stdlib.Result.withDefault(0), "s")
+    tenths(Int64.checkedDivide(us, 100000) |> Result.withDefault(0), "s")
 
 
 /// What one run spent in the function `traces calls --json` was asked about.
@@ -628,7 +624,7 @@ let printCallsJson(branchId: Uuid, fnName: String): Bool =
   let costs = Tracing.Store.timeInNamed(branchId, fnName, 25)
   let rows =
     Tracing.Store.wentThroughNamed(branchId, fnName, 25)
-    |> Stdlib.List.map(fun t ->
+    |> List.map(fun t ->
       let inFn =
         match timeInFor(costs, t.id) with
         | Some(c) -> TimeInJson { calls = c.calls, totalUs = c.totalUs, slowestUs = c.slowestUs }
@@ -636,7 +632,7 @@ let printCallsJson(branchId: Uuid, fnName: String): Bool =
 
       TraceInFnJson { trace = traceJson(branchId, t), inFn = inFn })
 
-  printJson(Stdlib.Json.checkedSerialize<List<TraceInFnJson>>(rows))
+  printJson(Json.checkedSerialize<List<TraceInFnJson>>(rows))
 
 
 /// The values `traces show` would print beside the code, as JSON: the ids and the values,
@@ -675,8 +671,7 @@ let showCodeJson(
     // Resolved before anything is replayed, and REFUSED when it does not resolve: the point of
     // the hash is looking the code up later, and "" cannot be looked up.
     match LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
-          |> Stdlib.Option.andThen(fun l ->
-            LanguageTools.PackageManager.Function.find(branchId, l)) with
+          |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l)) with
     | None ->
       // Same two cases the page tells apart: never existed, or ran and has since gone.
       match Tracing.Store.wentThrough(fnName, "", 1) with
@@ -703,7 +698,7 @@ let showCodeJson(
       let requested =
         match iterationArg with
         | None -> []
-        | Some(raw) -> Stdlib.String.split(raw, ",")
+        | Some(raw) -> String.split(raw, ",")
 
       let first = viewWith([])
       let (_c0, _f0, frameValues0, _p0, loops0) = first
@@ -713,10 +708,10 @@ let showCodeJson(
 
       let values =
         collected
-        |> Stdlib.List.map(fun pair ->
+        |> List.map(fun pair ->
           let (id, dv) = pair
-          (Stdlib.display(id), Tracing.Format.compactDvalTo(branchId, budget, dv)))
-        |> Stdlib.Dict.fromEntries
+          (display(id), Tracing.Format.compactDvalTo(branchId, budget, dv)))
+        |> Dict.fromEntries
 
       // Which frames carry anything. Built once for the whole trace, not once per loop.
       //
@@ -726,44 +721,43 @@ let showCodeJson(
       // values.
       let framesWithValues =
         frameValues
-        |> Stdlib.List.map(fun row ->
+        |> List.map(fun row ->
           let (fid, _, _) = row
           (fid, true))
-        |> Stdlib.Dict.fromEntries
+        |> Dict.fromEntries
 
       let loopsJson =
         loops
-        |> Stdlib.List.map(fun loop ->
+        |> List.map(fun loop ->
           let iterations =
             loop.iterations
-            |> Stdlib.List.indexedMap(fun(i, f) -> (i, f))
-            |> Stdlib.List.filter(fun pair ->
-              Stdlib.Dict.get(framesWithValues, (Stdlib.Tuple2.second(pair)).id) != None)
-            |> Stdlib.List.map(fun pair ->
-              let i = Stdlib.Tuple2.first(pair)
-              let f = Stdlib.Tuple2.second(pair)
+            |> List.indexedMap(fun(i, f) -> (i, f))
+            |> List.filter(fun pair -> Dict.get(framesWithValues, (Tuple2.second(pair)).id) != None)
+            |> List.map(fun pair ->
+              let i = Tuple2.first(pair)
+              let f = Tuple2.second(pair)
               let mine =
                 frameValues
-                |> Stdlib.List.filter(fun row ->
+                |> List.filter(fun row ->
                   let (fid, _, _) = row
                   fid == f.id)
-                |> Stdlib.List.map(fun row ->
+                |> List.map(fun row ->
                   let (_, exprId, dv) = row
-                  (Stdlib.display(exprId), Tracing.Format.compactDvalTo(branchId, budget, dv)))
-                |> Stdlib.Dict.fromEntries
+                  (display(exprId), Tracing.Format.compactDvalTo(branchId, budget, dv)))
+                |> Dict.fromEntries
 
-              let p = Stdlib.display(i + 1)
+              let p = display(i + 1)
               LoopIterationJson { at = i + 1, iteration = $"{loop.name}:{p}", values = mine })
 
           LoopJson
             { name = loop.name
               fn = FnRef { name = loop.fnName, hash = loop.fnHash }
-              count = Stdlib.List.length(loop.iterations)
+              count = List.length(loop.iterations)
               iterations = iterations })
 
       let printed =
         printJson(
-          Stdlib.Json.checkedSerialize<ValuesJson>(
+          Json.checkedSerialize<ValuesJson>(
             ValuesJson
               { trace = trace.id
                 fn = FnRef { name = fnName, hash = selfHash }
@@ -830,14 +824,12 @@ let insideFn(
   if fuel <= 0 then
     false
   else
-    match frames |> Stdlib.List.findFirst(fun f -> f.id == frameId) with
+    match frames |> List.findFirst(fun f -> f.id == frameId) with
     | None -> false
     | Some(f) ->
       if f.kind == "function" && f.callee == fnHash then
         true
-      else if
-        f.kind == "function" && Stdlib.Bool.not(Stdlib.List.contains(stdlibHashes, f.callee))
-      then
+      else if f.kind == "function" && Bool.not(List.contains(stdlibHashes, f.callee)) then
         // Somebody else's code, so whatever is below it is on their page.
         false
       else if f.parent == "" || f.parent == f.id then
@@ -864,11 +856,10 @@ let loopsOf(
   // up from a lambda steps over these to find the function whose page this is.
   let stdlibHashes =
     fnNames
-    |> Stdlib.List.filter(fun pair ->
-      Stdlib.String.startsWith(Stdlib.Tuple2.first(pair), "Darklang.Stdlib."))
-    |> Stdlib.List.map(fun pair -> Stdlib.Tuple2.second(pair))
+    |> List.filter(fun pair -> String.startsWith(Tuple2.first(pair), "Darklang.Stdlib."))
+    |> List.map(fun pair -> Tuple2.second(pair))
 
-  let lambdaFrames = frames |> Stdlib.List.filter(fun f -> f.kind == "lambda")
+  let lambdaFrames = frames |> List.filter(fun f -> f.kind == "lambda")
 
   // Ask "is this lambda inside the function being viewed" ONCE per call site, not once per
   // frame.
@@ -881,42 +872,40 @@ let loopsOf(
   // A Dict rather than a list of pairs: one lookup per frame instead of a scan per frame.
   let siteIsOurs =
     lambdaFrames
-    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, f) ->
-      let k = Stdlib.display(f.callSite)
-      if Stdlib.Dict.get(acc, k) != None then
+    |> List.fold(Dict.empty, fun(acc, f) ->
+      let k = display(f.callSite)
+      if Dict.get(acc, k) != None then
         acc
       else
-        Stdlib.Dict.set(acc, k, insideFn(frames, f.parent, selfHash, stdlibHashes, 64)))
+        Dict.set(acc, k, insideFn(frames, f.parent, selfHash, stdlibHashes, 64)))
 
   let lambdas =
     lambdaFrames
-    |> Stdlib.List.filter(fun f ->
-      Stdlib.Dict.get(siteIsOurs, Stdlib.display(f.callSite)) |> Stdlib.Option.withDefault(false))
+    |> List.filter(fun f -> Dict.get(siteIsOurs, display(f.callSite)) |> Option.withDefault(false))
 
   // Every frame by id, built once. `ownerOf` below is called per lambda, and scanning the whole
   // frame list for the parent would be frames times lambdas. Same reasoning as `siteIsOurs` above.
-  let frameById =
-    frames |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, f) -> Stdlib.Dict.set(acc, f.id, f))
+  let frameById = frames |> List.fold(Dict.empty, fun(acc, f) -> Dict.set(acc, f.id, f))
 
   // Where a loop gets its name: the function the lambda was passed TO, which is its parent
   // frame. `List.map` pushes a frame and applies the lambda inside it, and the frame carries the
   // callee's hash, which the trace's own index turns back into a name.
   let ownerOf(parentId: String): (String * String) =
-    Stdlib.Dict.get(frameById, parentId)
-    |> Stdlib.Option.andThen(fun parent ->
+    Dict.get(frameById, parentId)
+    |> Option.andThen(fun parent ->
       if parent.kind == "function" then
         fnNames
-        |> Stdlib.List.findFirst(fun pair -> Stdlib.Tuple2.second(pair) == parent.callee)
-        |> Stdlib.Option.map(fun pair -> (Stdlib.Tuple2.first(pair), parent.callee))
+        |> List.findFirst(fun pair -> Tuple2.second(pair) == parent.callee)
+        |> Option.map(fun pair -> (Tuple2.first(pair), parent.callee))
       else
         None)
-    |> Stdlib.Option.withDefault(("", ""))
+    |> Option.withDefault(("", ""))
 
   let selfName =
     fnNames
-    |> Stdlib.List.findFirst(fun pair -> Stdlib.Tuple2.second(pair) == selfHash)
-    |> Stdlib.Option.map(fun pair -> Stdlib.Tuple2.first(pair))
-    |> Stdlib.Option.withDefault("")
+    |> List.findFirst(fun pair -> Tuple2.second(pair) == selfHash)
+    |> Option.map(fun pair -> Tuple2.first(pair))
+    |> Option.withDefault("")
 
   // A SITE is anything this trace can enter more than once while running the function on the
   // page. There are two sources and they are the same idea, so they go through one pipeline:
@@ -932,78 +921,78 @@ let loopsOf(
   // Both kinds carry the same `callSite`, which the replay fills in for each: a lambda's own
   // expression id, or a hash of the function's name. So this is one grouping key, not two.
   let sited =
-    Stdlib.List.concat(
+    List.concat(
       frames
-      |> Stdlib.List.filter(fun f -> f.kind == "function" && f.callee == selfHash)
-      |> Stdlib.List.map(fun f -> (Stdlib.display(f.callSite), selfName, selfHash, f)),
+      |> List.filter(fun f -> f.kind == "function" && f.callee == selfHash)
+      |> List.map(fun f -> (display(f.callSite), selfName, selfHash, f)),
       lambdas
-      |> Stdlib.List.map(fun f ->
+      |> List.map(fun f ->
         let (nm, hash) = ownerOf(f.parent)
-        (Stdlib.display(f.callSite), nm, hash, f)))
+        (display(f.callSite), nm, hash, f)))
 
   // Grouped in ONE pass. Scanning `sited` once per site is sites times iterations, since `sited`
   // holds a frame per iteration. The keys stay a list because they must keep first-appearance
   // order: that order is what `map` versus `map#2` means, and a Dict does not promise it.
   let bySite =
     sited
-    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, t) ->
+    |> List.fold(Dict.empty, fun(acc, t) ->
       let (k, _nm, _hash, _frame) = t
-      let atK = Stdlib.Dict.get(acc, k) |> Stdlib.Option.withDefault([])
-      Stdlib.Dict.set(acc, k, Stdlib.List.prepend(atK, t)))
+      let atK = Dict.get(acc, k) |> Option.withDefault([])
+      Dict.set(acc, k, List.prepend(atK, t)))
 
   sited
-  |> Stdlib.List.fold([], fun(acc, t) ->
+  |> List.fold([], fun(acc, t) ->
     let (k, _nm, _hash, _frame) = t
-    if Stdlib.List.contains(acc, k) then acc else Stdlib.List.append(acc, k))
-  |> Stdlib.List.map(fun k ->
+    if List.contains(acc, k) then acc else List.append(acc, k))
+  |> List.map(fun k ->
     // Reversed, since the fold above prepends. Harmless: `iterations` sorts by `ord` anyway, and
     // the name and hash are the same for every frame at one site.
-    let here = Stdlib.Dict.get(bySite, k) |> Stdlib.Option.withDefault([])
+    let here = Dict.get(bySite, k) |> Option.withDefault([])
     let iterations =
       here
-      |> Stdlib.List.map(fun t ->
+      |> List.map(fun t ->
         let (_k, _nm, _hash, frame) = t
         frame)
-      |> Stdlib.List.sortBy(fun f -> f.ord)
+      |> List.sortBy(fun f -> f.ord)
 
     let (nm, hash) =
       here
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun t ->
+      |> List.head
+      |> Option.map(fun t ->
         let (_k, n, h, _frame) = t
         (n, h))
-      |> Stdlib.Option.withDefault(("", ""))
+      |> Option.withDefault(("", ""))
 
     // What the RECORD says. Keyed by the lambda's expression id, so the function's own site has
     // no entry and gets 0, which is right: the replay reached every one of its frames.
     let recorded =
       recordedIterations
-      |> Stdlib.List.findFirst(fun pair -> Stdlib.Tuple2.first(pair) == k)
-      |> Stdlib.Option.map(fun pair -> Stdlib.Tuple2.second(pair))
-      |> Stdlib.Option.withDefault(0)
+      |> List.findFirst(fun pair -> Tuple2.first(pair) == k)
+      |> Option.map(fun pair -> Tuple2.second(pair))
+      |> Option.withDefault(0)
 
     (nm, hash, iterations, recorded))
-  |> Stdlib.List.filter(fun t ->
+  |> List.filter(fun t ->
     let (nm, _hash, iterations, recorded) = t
     // A site the RECORD says repeated is a loop even if the replay reached one iteration.
-    nm != "" && (Stdlib.List.length(iterations) > 1 || recorded > 1))
+    nm != "" && (List.length(iterations) > 1 || recorded > 1))
   // Two loops of one function get `map` and `map#2`, in the order they ran. Numbering only the
   // repeats keeps the common case a plain word.
-  |> Stdlib.List.fold([], fun(acc, t) ->
+  |> List.fold([], fun(acc, t) ->
     let (full, hash, iterations, recorded) = t
     let nm =
       full
-      |> Stdlib.String.split(".")
-      |> Stdlib.List.last
-      |> Stdlib.Option.withDefault(full)
+      |> String.split(".")
+      |> List.last
+      |> Option.withDefault(full)
 
     let seen =
       acc
-      |> Stdlib.List.filter(fun l -> l.name == nm || Stdlib.String.startsWith(l.name, $"{nm}#"))
-      |> Stdlib.List.length
+      |> List.filter(fun l -> l.name == nm || String.startsWith(l.name, $"{nm}#"))
+      |> List.length
 
-    let name = if seen == 0 then nm else $"{nm}#{Stdlib.display(seen + 1)}"
-    Stdlib.List.append(
+    let name = if seen == 0 then nm else $"{nm}#{display(seen + 1)}"
+    List.append(
       acc,
       Loop
         { name = name
@@ -1020,14 +1009,14 @@ let loopsOf(
 /// position zero of their own sites, and numbering by that would make `receipt:2` unreachable.
 let chosenIteration(requested: List<String>, loop: Loop): Option<Tracing.Store.ViewFrame> =
   requested
-  |> Stdlib.List.findFirst(fun r -> r == loop.name || Stdlib.String.startsWith(r, $"{loop.name}:"))
-  |> Stdlib.Option.andThen(fun sel ->
-    match Stdlib.String.split(sel, ":") with
+  |> List.findFirst(fun r -> r == loop.name || String.startsWith(r, $"{loop.name}:"))
+  |> Option.andThen(fun sel ->
+    match String.split(sel, ":") with
     | [_, p] ->
-      match Stdlib.Int64.parse(p) with
-      | Ok(n) -> Stdlib.List.getAt(loop.iterations, n - 1)
+      match Int64.parse(p) with
+      | Ok(n) -> List.getAt(loop.iterations, n - 1)
       | Error(_) -> None
-    | _ -> Stdlib.List.head(loop.iterations))
+    | _ -> List.head(loop.iterations))
 
 
 /// Does this frame hold any values?
@@ -1040,7 +1029,7 @@ let frameHasValues(
   frameId: String)
   : Bool =
   frameValues
-  |> Stdlib.List.any(fun row ->
+  |> List.any(fun row ->
     let (fid, _, _) = row
     fid == frameId)
 
@@ -1061,7 +1050,7 @@ let iterationsToFetch(
   requested: List<String>)
   : List<(Int64 * Int64)> =
   loops
-  |> Stdlib.List.filterMap(fun loop ->
+  |> List.filterMap(fun loop ->
     match chosenIteration(requested, loop) with
     | None -> None
     | Some(frame) ->
@@ -1069,8 +1058,8 @@ let iterationsToFetch(
         None
       else
         loop.iterations
-        |> Stdlib.List.findFirstIndex(fun f -> f.id == frame.id)
-        |> Stdlib.Option.map(fun at -> (frame.callSite, at)))
+        |> List.findFirstIndex(fun f -> f.id == frame.id)
+        |> Option.map(fun at -> (frame.callSite, at)))
 
 
 /// One iteration's values, laid over the page.
@@ -1103,26 +1092,26 @@ let valuesOfFrame(
   // question iterations times values.
   let loopFrames =
     loopFrameIds
-    |> Stdlib.List.map(fun id -> (id, true))
-    |> Stdlib.Dict.fromEntries
+    |> List.map(fun id -> (id, true))
+    |> Dict.fromEntries
 
   let ownedByLoop =
     frameValues
-    |> Stdlib.List.filter(fun row ->
+    |> List.filter(fun row ->
       let (fid, _, _) = row
-      Stdlib.Dict.get(loopFrames, fid) != None)
-    |> Stdlib.List.map(fun row ->
+      Dict.get(loopFrames, fid) != None)
+    |> List.map(fun row ->
       let (_, exprId, _) = row
-      Stdlib.display(exprId))
+      display(exprId))
 
   let mine =
     frameValues
-    |> Stdlib.List.filter(fun row ->
+    |> List.filter(fun row ->
       let (fid, _, _) = row
       fid == frameId)
-    |> Stdlib.List.map(fun row ->
+    |> List.map(fun row ->
       let (_, exprId, dv) = row
-      (Stdlib.display(exprId), PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, dv)))
+      (display(exprId), PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, dv)))
 
   // Clear the loop's own lines BEFORE laying the chosen iteration over them.
   //
@@ -1133,11 +1122,10 @@ let valuesOfFrame(
   // honest answer.
   let outside =
     base'
-    |> Stdlib.Dict.toEntries
-    |> Stdlib.List.filter(fun pair ->
-      Stdlib.Bool.not(Stdlib.List.contains(ownedByLoop, Stdlib.Tuple2.first(pair))))
+    |> Dict.toEntries
+    |> List.filter(fun pair -> Bool.not(List.contains(ownedByLoop, Tuple2.first(pair))))
 
-  Stdlib.List.concat(outside, mine) |> Stdlib.Dict.fromEntries
+  List.concat(outside, mine) |> Dict.fromEntries
 
 
 /// What `dark traces show <fn>` prints: the function's source, with `// = value` beside each
@@ -1160,7 +1148,7 @@ let showCode(
   let fnName = canonicalFnName(branchId, typed)
   let found =
     LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
-    |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
+    |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
 
   // Does the function exist at all? Asked FIRST, because the two failures read the same way
   // and are not the same thing: a name nothing has run is an empty answer, and a name that is
@@ -1179,13 +1167,11 @@ let showCode(
       failed(state)
     | _ ->
       printError($"{fnName} ran, but its code is no longer in this store")
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText(
+      printErrorLine(
+        Cli.UI.Colors.dimText(
           "  a build re-authors the store from the .dark files, so anything authored by hand goes"))
 
-      printHint(
-        "its runs are still kept: dark traces calls <fn>, then dark traces inspect <id>")
-
+      printHint("its runs are still kept: dark traces calls <fn>, then dark traces inspect <id>")
       failed(state)
   else
     let chosen =
@@ -1200,12 +1186,11 @@ let showCode(
         match Tracing.Store.wentThroughNamed(branchId, fnName, 1) with
         | [newest] -> Some(newest)
         | _ ->
-          Stdlib.printErrorLine(
-            Stdlib.Cli.UI.Colors.dimText($"no recorded trace went through {fnName}"))
+          printErrorLine(Cli.UI.Colors.dimText($"no recorded trace went through {fnName}"))
 
           // `whyEmpty` says it, and says it differently depending on whether recording is even on.
           whyEmpty("run something that calls it")
-          |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText(line)))
+          |> List.iter(fun line -> printErrorLine(Cli.UI.Colors.dimText(line)))
 
           None
 
@@ -1226,9 +1211,7 @@ let showCode(
       | Some(hash) ->
         match LanguageTools.PackageManager.Function.get(hash) with
         | None ->
-          printError(
-            $"{fnName} resolves to a version this store cannot load; the store is damaged")
-
+          printError($"{fnName} resolves to a version this store cannot load; the store is damaged")
           failed(state)
         | Some(fn) ->
           // One call: it loads the trace's log, replays the trace with every effect answered from it
@@ -1238,19 +1221,18 @@ let showCode(
           let requested =
             match iterationArg with
             | None -> []
-            | Some(raw) -> Stdlib.String.split(raw, ",")
+            | Some(raw) -> String.split(raw, ",")
 
           let selectorFor(loop: Loop): Option<String> =
             requested
-            |> Stdlib.List.findFirst(fun r ->
-              r == loop.name || Stdlib.String.startsWith(r, $"{loop.name}:"))
+            |> List.findFirst(fun r -> r == loop.name || String.startsWith(r, $"{loop.name}:"))
 
           /// Which one of a loop's iterations this is, counting from 1, as text.
           let positionOf(loop: Loop, frame: Tracing.Store.ViewFrame): String =
             loop.iterations
-            |> Stdlib.List.findFirstIndex(fun f -> f.id == frame.id)
-            |> Stdlib.Option.map(fun i -> Stdlib.display(i + 1))
-            |> Stdlib.Option.withDefault("1")
+            |> List.findFirstIndex(fun f -> f.id == frame.id)
+            |> Option.map(fun i -> display(i + 1))
+            |> Option.withDefault("1")
 
           let selfHash =
             match hash with
@@ -1262,7 +1244,7 @@ let showCode(
           let chosenOf(loop: Loop) =
             match chosenIteration(requested, loop) with
             | None when loop.fnHash == selfHash && selectorFor(loop) == None ->
-              Stdlib.List.head(loop.iterations)
+              List.head(loop.iterations)
             | chosen -> chosen
 
           let fnNames = Tracing.Store.fnsWithHashes(trace.id)
@@ -1299,69 +1281,67 @@ let showCode(
           // number a loop does not have.
           let unknown =
             requested
-            |> Stdlib.List.filter(fun r ->
+            |> List.filter(fun r ->
               let nm =
-                Stdlib.String.split(r, ":")
-                |> Stdlib.List.head
-                |> Stdlib.Option.withDefault(r)
+                String.split(r, ":")
+                |> List.head
+                |> Option.withDefault(r)
 
-              (loops |> Stdlib.List.findFirst(fun loop -> loop.name == nm)) == None)
+              (loops |> List.findFirst(fun loop -> loop.name == nm)) == None)
 
           let outOfRange =
-            loops
-            |> Stdlib.List.filter(fun loop -> selectorFor(loop) != None && chosenOf(loop) == None)
+            loops |> List.filter(fun loop -> selectorFor(loop) != None && chosenOf(loop) == None)
 
           match unknown, outOfRange with
           | [bad, ...], _ ->
             let names =
               loops
-              |> Stdlib.List.map(fun loop -> loop.name)
-              |> Stdlib.String.join(", ")
+              |> List.map(fun loop -> loop.name)
+              |> String.join(", ")
 
             // "nothing called `map`" would read as "nothing INVOKED map", which is the opposite
             // of true: a loop is named after the function it was passed to, so the trace called
             // that function many times. What is missing is a LOOP by that name.
             let badName =
-              Stdlib.String.split(bad, ":")
-              |> Stdlib.List.head
-              |> Stdlib.Option.withDefault(bad)
+              String.split(bad, ":")
+              |> List.head
+              |> Option.withDefault(bad)
 
             printError($"no loop named `{badName}` here")
             if names == "" then
-              Stdlib.printErrorLine(
-                Stdlib.Cli.UI.Colors.dimText("  this function has no loops in this trace"))
+              printErrorLine(Cli.UI.Colors.dimText("  this function has no loops in this trace"))
             else
-              Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  its loops are: {names}"))
+              printErrorLine(Cli.UI.Colors.dimText($"  its loops are: {names}"))
 
             failed(state)
           | _, [loop, ...] ->
-            let n = Stdlib.display(Stdlib.List.length(loop.iterations))
+            let n = display(List.length(loop.iterations))
             printError($"`{loop.name}` ran {n} times, so that iteration does not exist")
             failed(state)
           | _ ->
             let flat =
               collected
-              |> Stdlib.List.map(fun pair ->
+              |> List.map(fun pair ->
                 let (id, dv) = pair
-                (Stdlib.display(id), PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, dv)))
-              |> Stdlib.Dict.fromEntries
+                (display(id), PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, dv)))
+              |> Dict.fromEntries
 
             // A chosen iteration replaces the values on the lines inside that loop.
             let values =
               loops
-              |> Stdlib.List.fold(flat, fun(acc, loop) ->
+              |> List.fold(flat, fun(acc, loop) ->
                 match chosenOf(loop) with
                 | None -> acc
                 | Some(frame) ->
-                  let loopFrameIds = loop.iterations |> Stdlib.List.map(fun f -> f.id)
+                  let loopFrameIds = loop.iterations |> List.map(fun f -> f.id)
                   valuesOfFrame(branchId, acc, frameValues, loopFrameIds, frame.id))
 
             // The id, and what the run was GIVEN. Values beside the lines say what happened;
             // without the input a reader has no idea what it happened to, and `n * sub // = 24`
             // means nothing until you know the call was `fact 5`. The id is here so the line can
             // be turned into `traces inspect <id>` without going back to the list.
-            Stdlib.printLine(
-              Stdlib.Cli.UI.Colors.dimText(
+            printLine(
+              Cli.UI.Colors.dimText(
                 $"trace {Text.shortIdText(trace.id)}  {trace.entry}  {whenText(trace.created)}"))
 
             // What the RUN was given, and then what this ENTRY was given.
@@ -1375,7 +1355,7 @@ let showCode(
             // the same name inside a body, but a signature cannot name one parameter twice.
             let argLine =
               loops
-              |> Stdlib.List.filterMap(fun loop ->
+              |> List.filterMap(fun loop ->
                 if loop.fnHash != selfHash then
                   None
                 else
@@ -1385,28 +1365,28 @@ let showCode(
                     match frame.args with
                     | [] -> None
                     | args ->
-                      Stdlib.List.zip(fn.parameters |> Stdlib.List.map(fun p -> p.name), args)
-                      |> Stdlib.Result.toOption
-                      |> Stdlib.Option.map(fun pairs ->
+                      List.zip(fn.parameters |> List.map(fun p -> p.name), args)
+                      |> Result.toOption
+                      |> Option.map(fun pairs ->
                         pairs
-                        |> Stdlib.List.map(fun pair ->
+                        |> List.map(fun pair ->
                           let (nm, dv) = pair
                           $"{nm} = {PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 40, dv)}")
-                        |> Stdlib.String.join(", ")))
-              |> Stdlib.List.head
+                        |> String.join(", ")))
+              |> List.head
 
             let input = Tracing.Format.inputText(trace)
             if input != "" then
-              Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"given  {Text.oneLineAt(72, input)}"))
+              printLine(Cli.UI.Colors.dimText($"given  {Text.oneLineAt(72, input)}"))
 
             match argLine with
-            | Some(line) -> Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"this one  {line}"))
+            | Some(line) -> printLine(Cli.UI.Colors.dimText($"this one  {line}"))
             | None -> ()
 
             // The values are the code as it is now, run on what was recorded.
             let ranOtherCode =
-              Stdlib.Bool.not(Stdlib.List.any(fnNames, fun((_, h)) -> h == selfHash))
-              && Stdlib.List.any(fnNames, fun((n, _)) -> n == fnName)
+              Bool.not(List.any(fnNames, fun((_, h)) -> h == selfHash))
+              && List.any(fnNames, fun((n, _)) -> n == fnName)
 
             if ranOtherCode then
               let failedThen =
@@ -1414,8 +1394,8 @@ let showCode(
                 | Failed -> ", and failed then"
                 | _ -> ""
 
-              Stdlib.printLine(
-                Stdlib.Cli.UI.Colors.dimText(
+              printLine(
+                Cli.UI.Colors.dimText(
                   $"the code has changed since this ran{failedThen}; these values are from the code as it is now"))
             else
               ()
@@ -1425,7 +1405,7 @@ let showCode(
                   liveValues = values
                   breakForValues = true }
 
-            Stdlib.printLine(PrettyPrinter.ProgramTypes.packageFn(ctx, fn))
+            printLine(PrettyPrinter.ProgramTypes.packageFn(ctx, fn))
 
             // Through `problemJson` so the page and `--json` cannot drift apart: the drift
             // judgement and the advice are decided once, and this only chooses how to print them.
@@ -1436,14 +1416,12 @@ let showCode(
               // advice for `run`/`eval`, which is not what this reader is doing, so saying what
               // moved first is what stops the page reading as their bug.
               | Some(why) ->
-                Stdlib.printLine(Stdlib.Cli.UI.Colors.error($"  the replay stopped: {why}"))
-                Stdlib.printLine(Stdlib.Cli.UI.Colors.hint($"    {p.message}"))
-              | None ->
-                Stdlib.printLine(
-                  Stdlib.Cli.UI.Colors.error($"  the replay stopped here: {p.message}"))
+                printLine(Cli.UI.Colors.error($"  the replay stopped: {why}"))
+                printLine(Cli.UI.Colors.hint($"    {p.message}"))
+              | None -> printLine(Cli.UI.Colors.error($"  the replay stopped here: {p.message}"))
 
               match p.advice with
-              | Some(advice) -> Stdlib.printLine(Stdlib.Cli.UI.Colors.hint($"    {advice}"))
+              | Some(advice) -> printLine(Cli.UI.Colors.hint($"    {advice}"))
               | None -> ()
             | None -> ()
 
@@ -1453,29 +1431,25 @@ let showCode(
             match loops with
             | [] -> state
             | _ ->
-              Stdlib.printLine("")
+              printLine("")
               loops
-              |> Stdlib.List.iter(fun loop ->
-                let reached = Stdlib.List.length(loop.iterations)
+              |> List.iter(fun loop ->
+                let reached = List.length(loop.iterations)
                 // The RECORD's count when there is one, because it is the true one. A replay that
                 // stopped early has fewer iterations than happened, and reporting its count would say
                 // "iteration 2 of 2" about a loop that went round seven times.
                 let total = if loop.recorded > reached then loop.recorded else reached
-                let n = Stdlib.display(total)
+                let n = display(total)
                 let p =
                   match chosenOf(loop) with
-                  | None -> Stdlib.display(reached)
+                  | None -> display(reached)
                   | Some(frame) -> positionOf(loop, frame)
 
                 let short =
-                  if total > reached then
-                    $", the view only reached {Stdlib.display(reached)}"
-                  else
-                    ""
+                  if total > reached then $", the view only reached {display(reached)}" else ""
 
-                Stdlib.printLine(
-                  Stdlib.Cli.UI.Colors.dimText(
-                    $"  {loop.name}: showing iteration {p} of {n}{short}"))
+                printLine(
+                  Cli.UI.Colors.dimText($"  {loop.name}: showing iteration {p} of {n}{short}"))
 
                 // Say so when the chosen iteration has nothing to show, rather than printing a page of
                 // bare lines and leaving the reader to wonder whether the code really did nothing.
@@ -1484,18 +1458,18 @@ let showCode(
                 match chosenOf(loop) with
                 | None -> ()
                 | Some(frame) ->
-                  if Stdlib.Bool.not(frameHasValues(frameValues, frame.id)) then
+                  if Bool.not(frameHasValues(frameValues, frame.id)) then
                     // Counted rather than hardcoded. The view keeps values for a bounded number
                     // of iterations and that bound lives in F#; asking the frames how many actually
                     // carry values says the true thing without a second copy of the number here.
                     let withValues =
                       loop.iterations
-                      |> Stdlib.List.filter(fun f -> frameHasValues(frameValues, f.id))
-                      |> Stdlib.List.length
+                      |> List.filter(fun f -> frameHasValues(frameValues, f.id))
+                      |> List.length
 
-                    let kept = Stdlib.display(withValues)
-                    Stdlib.printLine(
-                      Stdlib.Cli.UI.Colors.dimText(
+                    let kept = display(withValues)
+                    printLine(
+                      Cli.UI.Colors.dimText(
                         "       nothing to show for this one: it returned before those lines "
                         + $"ran, or it is past the {kept} the view keeps values for")))
 

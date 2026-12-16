@@ -8,13 +8,11 @@ module Darklang.Cli.References
 let read(args: List<String>): Result<List<String>, String> =
   match args with
   | ["-"] ->
-    Stdlib.Cli.Stdin.readAll()
-    |> Stdlib.Result.map(fun text ->
-      Stdlib.String.splitOnNewline(text)
-      |> Stdlib.List.filterMap(fun line ->
-        match Stdlib.String.split(
-                Stdlib.String.trim(Stdlib.String.replaceAll(line, "\t", " ")),
-                " ") with
+    Cli.Stdin.readAll()
+    |> Result.map(fun text ->
+      String.splitOnNewline(text)
+      |> List.filterMap(fun line ->
+        match String.split(String.trim(String.replaceAll(line, "\t", " ")), " ") with
         | [first, ...] when first != "" -> Some(first)
         | _ -> None))
   | _ -> Ok(args)

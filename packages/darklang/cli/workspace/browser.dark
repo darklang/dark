@@ -9,11 +9,11 @@ let browserRows(section: BrowserSection): List<BodyItem> =
   match section with
   | History ->
     SCM.Commits.recent(30)
-    |> Stdlib.List.map(fun c ->
-      row(c.hash, Stdlib.String.first(c.hash, 8) + "  " + Text.oneLineAt(120, c.message), "commit"))
+    |> List.map(fun c ->
+      row(c.hash, String.first(c.hash, 8) + "  " + Text.oneLineAt(120, c.message), "commit"))
   | Conflicts ->
     SCM.Conflicts.pending()
-    |> Stdlib.List.map(fun c ->
+    |> List.map(fun c ->
       let name = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
       row(c.id, (if c.part == "" then name else name + "  " + c.part), "conflict"))
   | Documentation -> loadDocBodyItems()
@@ -23,10 +23,9 @@ let browserRows(section: BrowserSection): List<BodyItem> =
     let local = loadProcessItems()
     let others =
       Ps.machineEntries()
-      |> Stdlib.List.map(fun((id, cells)) ->
-        row(Stdlib.display(id), Stdlib.String.join(cells, "  "), "machine"))
+      |> List.map(fun((id, cells)) -> row(display(id), String.join(cells, "  "), "machine"))
 
-    Stdlib.List.concat(local, others)
+    List.concat(local, others)
 
 
 let browserTitle(section: BrowserSection): String =
@@ -42,7 +41,7 @@ let browserTitle(section: BrowserSection): String =
 let browserLabel(item: BodyItem): String =
   match item.kind with
   | "doc" -> item.name
-  | "process" -> Stdlib.String.replaceAll(item.desc, "\t", "  ")
+  | "process" -> String.replaceAll(item.desc, "\t", "  ")
   | "machine" -> "PID " + item.desc
   | _ -> item.desc
 
@@ -51,24 +50,24 @@ let browserLabel(item: BodyItem): String =
 let builtinGroupLines(page: BrowserPage, group: BodyItem): List<String> =
   let fns =
     page.rows
-    |> Stdlib.List.dropWhile(fun row -> Stdlib.Bool.not(row.isModule && row.name == group.name))
-    |> Stdlib.List.drop(1)
-    |> Stdlib.List.takeWhile(fun row -> Stdlib.Bool.not(row.isModule))
-    |> Stdlib.List.map(fun row ->
+    |> List.dropWhile(fun row -> Bool.not(row.isModule && row.name == group.name))
+    |> List.drop(1)
+    |> List.takeWhile(fun row -> Bool.not(row.isModule))
+    |> List.map(fun row ->
       let mark = if row.kind == "impure" then impureMark + " " else "  "
-      mark + row.name + Stdlib.Cli.UI.Colors.dimText(row.desc))
+      mark + row.name + Cli.UI.Colors.dimText(row.desc))
 
-  Stdlib.List.concat(
-    [ Stdlib.Cli.UI.Colors.boldText(Builtins.getDisplayName(group.name))
-      Stdlib.Cli.UI.Colors.dimText(group.desc)
+  List.concat(
+    [ Cli.UI.Colors.boldText(Builtins.getDisplayName(group.name))
+      Cli.UI.Colors.dimText(group.desc)
       "" ],
     fns)
 
 
 let browserDetail(state: State, page: BrowserPage): List<String> =
-  match Stdlib.List.getAt(page.matches, page.at) with
+  match List.getAt(page.matches, page.at) with
   | None ->
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(page.rows)) then
+    if Bool.not(List.isEmpty(page.rows)) then
       [ "No matches" ]
     else if page.section == BrowserSection.Conflicts then
       [ "No pending conflicts" ]
@@ -76,7 +75,7 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
       [ "Nothing to show" ]
   | Some(item) ->
     match page.section with
-    | Documentation -> Stdlib.String.splitOnNewline(docContent(item))
+    | Documentation -> String.splitOnNewline(docContent(item))
     | Builtins ->
       if item.isModule then
         builtinGroupLines(page, item)
@@ -86,10 +85,10 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
       if item.kind == "machine" then
         [ "Elsewhere on this machine", item.desc ]
       else
-        Stdlib.List.prepend(processDetailLines(state.branchId, item), browserLabel(item))
-    | History -> Stdlib.String.splitOnNewline(commitSummary(state.branchId, item.name, item.desc))
+        List.prepend(processDetailLines(state.branchId, item), browserLabel(item))
+    | History -> String.splitOnNewline(commitSummary(state.branchId, item.name, item.desc))
     | Conflicts -> outputOf(state, "conflicts", [ "show", item.name ])
-    | Traces -> Stdlib.String.splitOnNewline(traceDetail(state.branchId, item))
+    | Traces -> String.splitOnNewline(traceDetail(state.branchId, item))
 
 
 let withBrowser(state: State, page: BrowserPage): State =
@@ -97,15 +96,15 @@ let withBrowser(state: State, page: BrowserPage): State =
 
 
 let browserPicked(state: State, page: BrowserPage, at: Int64): State =
-  let index = Stdlib.max(0, Stdlib.min(at, Stdlib.List.length(page.matches) - 1))
+  let index = max(0, min(at, List.length(page.matches) - 1))
   let next = { page with at = index, scroll = 0 }
   withBrowser(state, { next with lines = browserDetail(state, next) })
 
 
-let browserNeedle(query: Option<Stdlib.Cli.UI.TextField.State>): String =
+let browserNeedle(query: Option<Cli.UI.TextField.State>): String =
   match query with
   | None -> ""
-  | Some(field) -> Stdlib.String.toLowercase(Stdlib.String.trim(field.text))
+  | Some(field) -> String.toLowercase(String.trim(field.text))
 
 
 /// The visible rows of the builtins tree. Groups start closed, or open under a filter, and
@@ -114,37 +113,36 @@ let browserNeedle(query: Option<Stdlib.Cli.UI.TextField.State>): String =
 let builtinTreeRows(rows: List<BodyItem>, toggled: List<String>, needle: String): List<BodyItem> =
   let sections =
     rows
-    |> Stdlib.List.fold([], fun(acc, row) ->
+    |> List.fold([], fun(acc, row) ->
       if row.isModule then
-        Stdlib.List.prepend(acc, (row, []))
+        List.prepend(acc, (row, []))
       else
         match acc with
-        | [(group, kids), ...rest] ->
-          Stdlib.List.prepend(rest, (group, Stdlib.List.prepend(kids, row)))
+        | [(group, kids), ...rest] -> List.prepend(rest, (group, List.prepend(kids, row)))
         | [] -> acc)
-    |> Stdlib.List.reverse
+    |> List.reverse
 
-  let hit(text: String): Bool = Stdlib.String.contains(Stdlib.String.toLowercase(text), needle)
+  let hit(text: String): Bool = String.contains(String.toLowercase(text), needle)
   sections
   |> listFlatMap(fun((group, reversed)) ->
-    let kids = Stdlib.List.reverse(reversed)
-    let flipped = Stdlib.List.contains(toggled, group.name)
+    let kids = List.reverse(reversed)
+    let flipped = List.contains(toggled, group.name)
     let shown =
       if needle == "" || hit(group.name) || hit(Builtins.getDisplayName(group.name)) then
         kids
       else
-        kids |> Stdlib.List.filter(fun kid -> hit(kid.name))
+        kids |> List.filter(fun kid -> hit(kid.name))
 
-    let opened = if needle == "" then flipped else Stdlib.Bool.not(flipped)
-    if needle != "" && Stdlib.List.isEmpty(shown) then
+    let opened = if needle == "" then flipped else Bool.not(flipped)
+    if needle != "" && List.isEmpty(shown) then
       []
     else if opened then
-      Stdlib.List.prepend(shown, group)
+      List.prepend(shown, group)
     else
       [ group ])
 
 
-let browserFiltered(page: BrowserPage, query: Option<Stdlib.Cli.UI.TextField.State>): BrowserPage =
+let browserFiltered(page: BrowserPage, query: Option<Cli.UI.TextField.State>): BrowserPage =
   let needle = browserNeedle(query)
   // a new filter starts from the default open/closed groups
   let toggled = if needle == browserNeedle(page.query) then page.toggled else []
@@ -156,29 +154,29 @@ let browserFiltered(page: BrowserPage, query: Option<Stdlib.Cli.UI.TextField.Sta
       page.rows
     else
       page.rows
-      |> Stdlib.List.filter(fun item ->
-        let text = Stdlib.Cli.Tui.Text.stripSgr(item.name + " " + item.desc)
-        Stdlib.String.contains(Stdlib.String.toLowercase(text), needle))
+      |> List.filter(fun item ->
+        let text = Cli.Tui.Text.stripSgr(item.name + " " + item.desc)
+        String.contains(String.toLowercase(text), needle))
 
   { page with matches = matches, query = query, toggled = toggled }
 
 
 /// Is the group at <param at> showing its fns?
 let builtinGroupOpen(page: BrowserPage, at: Int64): Bool =
-  match Stdlib.List.getAt(page.matches, at + 1) with
-  | Some(next) -> Stdlib.Bool.not(next.isModule)
+  match List.getAt(page.matches, at + 1) with
+  | Some(next) -> Bool.not(next.isModule)
   | None -> false
 
 
 /// Open or close the group at <param at>, keeping the cursor on it.
 let builtinToggled(state: State, page: BrowserPage, at: Int64): State =
-  match Stdlib.List.getAt(page.matches, at) with
+  match List.getAt(page.matches, at) with
   | Some(group) when group.isModule ->
     let toggled =
-      if Stdlib.List.contains(page.toggled, group.name) then
-        Stdlib.List.filter(page.toggled, fun g -> g != group.name)
+      if List.contains(page.toggled, group.name) then
+        List.filter(page.toggled, fun g -> g != group.name)
       else
-        Stdlib.List.prepend(page.toggled, group.name)
+        List.prepend(page.toggled, group.name)
 
     let next =
       { page with
@@ -186,16 +184,16 @@ let builtinToggled(state: State, page: BrowserPage, at: Int64): State =
           matches = builtinTreeRows(page.rows, toggled, browserNeedle(page.query)) }
 
     let index =
-      Stdlib.List.findFirstIndex(next.matches, fun row -> row.isModule && row.name == group.name)
-      |> Stdlib.Option.withDefault(at)
+      List.findFirstIndex(next.matches, fun row -> row.isModule && row.name == group.name)
+      |> Option.withDefault(at)
 
     browserPicked(state, next, index)
   | _ -> state
 
 
 /// ⏎ → ← on the builtins tree.
-let builtinTreeKey(state: State, page: BrowserPage, key: Stdlib.Cli.Stdin.Key.Key): State =
-  match Stdlib.List.getAt(page.matches, page.at) with
+let builtinTreeKey(state: State, page: BrowserPage, key: Cli.Stdin.Key.Key): State =
+  match List.getAt(page.matches, page.at) with
   | Some(row) when row.isModule ->
     let isOpen = builtinGroupOpen(page, page.at)
     match key with
@@ -207,10 +205,10 @@ let builtinTreeKey(state: State, page: BrowserPage, key: Stdlib.Cli.Stdin.Key.Ke
         builtinToggled(state, page, page.at)
     | LeftArrow -> if isOpen then builtinToggled(state, page, page.at) else state
     | _ -> state
-  | Some(_) when key == Stdlib.Cli.Stdin.Key.Key.LeftArrow ->
+  | Some(_) when key == Cli.Stdin.Key.Key.LeftArrow ->
     // jump up to the fn's group
-    let above = Stdlib.List.take(page.matches, page.at) |> Stdlib.List.reverse
-    match Stdlib.List.findFirstIndex(above, fun row -> row.isModule) with
+    let above = List.take(page.matches, page.at) |> List.reverse
+    match List.findFirstIndex(above, fun row -> row.isModule) with
     | Some(back) -> browserPicked(state, page, page.at - back - 1)
     | None -> state
   | _ -> state
@@ -237,7 +235,7 @@ let browserOpened(state: State, section: BrowserSection): State =
 let failedRunsOpened(state: State): State =
   match (browserOpened(state, BrowserSection.Traces)).onboarding.workspace.browser with
   | Some(page) ->
-    browserPicked(state, browserFiltered(page, Some(Stdlib.Cli.UI.TextField.fromText("✗"))), 0)
+    browserPicked(state, browserFiltered(page, Some(Cli.UI.TextField.fromText("✗"))), 0)
   | None -> state
 
 
@@ -246,20 +244,15 @@ let browserClosed(state: State): State =
 
 
 let browserReloaded(state: State, page: BrowserPage): State =
-  let current = Stdlib.List.getAt(page.matches, page.at)
+  let current = List.getAt(page.matches, page.at)
   let fresh = browserFiltered({ page with rows = browserRows(page.section) }, page.query)
   let at =
     current
-    |> Stdlib.Option.andThen(fun old ->
-      Stdlib.List.findFirstIndex(fresh.matches, fun row ->
-        row.name == old.name && row.kind == old.kind))
+    |> Option.andThen(fun old ->
+      List.findFirstIndex(fresh.matches, fun row -> row.name == old.name && row.kind == old.kind))
 
-  let next = { fresh with scroll = if Stdlib.Option.isSome(at) then page.scroll else 0 }
-  let index =
-    Stdlib.max(
-      0,
-      Stdlib.min(Stdlib.List.length(next.matches) - 1, Stdlib.Option.withDefault(at, page.at)))
-
+  let next = { fresh with scroll = if Option.isSome(at) then page.scroll else 0 }
+  let index = max(0, min(List.length(next.matches) - 1, Option.withDefault(at, page.at)))
   let placed = { next with at = index }
   withBrowser(state, { placed with lines = browserDetail(state, placed) })
 
@@ -272,45 +265,45 @@ let watchingProcesses(state: State): Bool =
 
 let browserLayout(
   section: BrowserSection,
-  region: Stdlib.Cli.UI.Layout.Region)
-  : (Stdlib.Cli.UI.Layout.Region * Stdlib.Cli.UI.Layout.Region) =
-  let area = { region with top = region.top + 2, rows = Stdlib.max(0, region.rows - 2) }
+  region: Cli.UI.Layout.Region)
+  : (Cli.UI.Layout.Region * Cli.UI.Layout.Region) =
+  let area = { region with top = region.top + 2, rows = max(0, region.rows - 2) }
   if region.cols < 78 then
-    let height = Stdlib.min(6, area.rows / 3)
+    let height = min(6, area.rows / 3)
     ({ area with rows = height }, { area with top = area.top + height, rows = area.rows - height })
   else
     // builtin rows carry their signatures
     let width =
       if section == BrowserSection.Builtins then
-        Stdlib.min(84, area.cols * 3 / 5)
+        min(84, area.cols * 3 / 5)
       else
-        Stdlib.min(46, area.cols / 3)
+        min(46, area.cols / 3)
 
     ({ area with cols = width }, { area with left = area.left + width, cols = area.cols - width })
 
 
 let browserFirst(page: BrowserPage, rows: Int64): Int64 =
-  Stdlib.max(0, page.at - rows + 1)
+  max(0, page.at - rows + 1)
 
 
 /// Wrap only as far as the last visible row, including when reading a long document.
-let browserWindow(page: BrowserPage, detail: Stdlib.Cli.UI.Layout.Region): (List<String> * Int64) =
+let browserWindow(page: BrowserPage, detail: Cli.UI.Layout.Region): (List<String> * Int64) =
   let wanted = page.scroll + detail.rows
-  let (rows, count) = wrapRowsUntil(Stdlib.max(1, detail.cols - 1), page.lines, [], wanted, [], 0)
-  let scroll = Stdlib.max(0, Stdlib.min(page.scroll, count - detail.rows))
+  let (rows, count) = wrapRowsUntil(max(1, detail.cols - 1), page.lines, [], wanted, [], 0)
+  let scroll = max(0, min(page.scroll, count - detail.rows))
   (
     rows
-    |> Stdlib.List.drop(scroll)
-    |> Stdlib.List.take(detail.rows),
+    |> List.drop(scroll)
+    |> List.take(detail.rows),
     scroll)
 
 
 let browserScrolled(state: State, page: BrowserPage, by: Int64): State =
   let (w, h) = Terminal.getSize()
   let (_list, detail) =
-    browserLayout(page.section, onboardingRegion(Stdlib.Cli.Tui.Size { width = w, height = h }))
+    browserLayout(page.section, onboardingRegion(Cli.Tui.Size { width = w, height = h }))
 
-  let (_, scroll) = browserWindow({ page with scroll = Stdlib.max(0, page.scroll + by) }, detail)
+  let (_, scroll) = browserWindow({ page with scroll = max(0, page.scroll + by) }, detail)
   withBrowser(state, { page with scroll = scroll })
 
 
@@ -322,10 +315,10 @@ val reviewTabKeys = [ ("Review", "^r"), ("History", "h"), ("Conflicts", "f") ]
 let reviewTabSpots(): List<(String * Int64 * Int64)> =
   let (spots, _end) =
     reviewTabKeys
-    |> Stdlib.List.fold(([], 1), fun(acc, (label, key)) ->
+    |> List.fold(([], 1), fun(acc, (label, key)) ->
       let (sofar, start) = acc
-      let upTo = start + Stdlib.String.length(label) + 1 + Stdlib.String.length(key)
-      (Stdlib.List.append(sofar, (label, start, upTo)), upTo + 5))
+      let upTo = start + String.length(label) + 1 + String.length(key)
+      (List.append(sofar, (label, start, upTo)), upTo + 5))
 
   spots
 
@@ -333,23 +326,22 @@ let reviewTabSpots(): List<(String * Int64 * Int64)> =
 let reviewTabs(active: String): String =
   let tab(label: String, key: String): String =
     (if label == active then
-       Stdlib.Cli.UI.Colors.boldText(label)
+       Cli.UI.Colors.boldText(label)
      else
-       Stdlib.Cli.UI.Colors.dimText(label))
+       Cli.UI.Colors.dimText(label))
     + " "
     + Frame.keyChip(key)
 
   " "
   + (reviewTabKeys
-     |> Stdlib.List.map(fun((label, key)) -> tab(label, key))
-     |> Stdlib.String.join(Stdlib.Cli.UI.Colors.dimText("  ·  ")))
-  + Stdlib.Cli.UI.Colors.dimText("     tab cycles")
+     |> List.map(fun((label, key)) -> tab(label, key))
+     |> String.join(Cli.UI.Colors.dimText("  ·  ")))
+  + Cli.UI.Colors.dimText("     tab cycles")
 
 
 let reviewTabClicked(state: State, column: Int64): State =
   let hit =
-    reviewTabSpots()
-    |> Stdlib.List.findFirst(fun((_label, from, upTo)) -> column >= from && column < upTo)
+    reviewTabSpots() |> List.findFirst(fun((_label, from, upTo)) -> column >= from && column < upTo)
 
   match hit with
   | Some(("Review", _, _)) -> browserReview(state)
@@ -363,67 +355,58 @@ let builtinRowLabel(page: BrowserPage, at: Int64, row: BodyItem): String =
   if row.isModule then
     let marker = if builtinGroupOpen(page, at) then "▾ " else "▸ "
     let name = marker + Builtins.getDisplayName(row.name)
-    let rest = "  " + Stdlib.Cli.UI.Colors.dimText(row.desc)
+    let rest = "  " + Cli.UI.Colors.dimText(row.desc)
     if cursor then
-      selectionBar(name, rest, Stdlib.Cli.UI.Focus.Focused)
+      selectionBar(name, rest, Cli.UI.Focus.Focused)
     else
-      "  " + Stdlib.Cli.UI.Colors.boldText(name) + rest
+      "  " + Cli.UI.Colors.boldText(name) + rest
   else
     let impure = row.kind == "impure"
-    let sig = Stdlib.Cli.UI.Colors.dimText(row.desc)
+    let sig = Cli.UI.Colors.dimText(row.desc)
     if cursor then
-      selectionBar((if impure then "  • " else "    ") + row.name, sig, Stdlib.Cli.UI.Focus.Focused)
+      selectionBar((if impure then "  • " else "    ") + row.name, sig, Cli.UI.Focus.Focused)
     else
       (if impure then "    " + impureMark + " " else "      ") + row.name + sig
 
 
-let renderBrowser(
-  page: BrowserPage,
-  region: Stdlib.Cli.UI.Layout.Region)
-  : List<Stdlib.Cli.UI.Layout.Span> =
+let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let (list, detail) = browserLayout(page.section, region)
   let first = browserFirst(page, list.rows)
   let labels =
     page.matches
-    |> Stdlib.List.drop(first)
-    |> Stdlib.List.take(list.rows)
-    |> Stdlib.List.indexedMap(fun(i, item) ->
+    |> List.drop(first)
+    |> List.take(list.rows)
+    |> List.indexedMap(fun(i, item) ->
       if page.section == BrowserSection.Builtins then
         builtinRowLabel(page, i + first, item)
       else if i + first == page.at then
-        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, " ▸ " + browserLabel(item))
+        Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ▸ " + browserLabel(item))
       else
         "   " + browserLabel(item))
 
-  let count = Stdlib.List.length(page.matches)
-  let position =
-    if count == 0 then
-      "0"
-    else
-      Stdlib.display(page.at + 1) + "/" + Stdlib.display(count)
+  let count = List.length(page.matches)
+  let position = if count == 0 then "0" else display(page.at + 1) + "/" + display(count)
 
   let title =
     if page.section == BrowserSection.Builtins then
-      let fns = page.rows |> Stdlib.List.filter(fun r -> Stdlib.Bool.not(r.isModule))
+      let fns = page.rows |> List.filter(fun r -> Bool.not(r.isModule))
       let impure =
         fns
-        |> Stdlib.List.filter(fun r -> r.kind == "impure")
-        |> Stdlib.List.length
+        |> List.filter(fun r -> r.kind == "impure")
+        |> List.length
 
-      let groups = Stdlib.List.length(page.rows) - Stdlib.List.length(fns)
-      Stdlib.Cli.UI.Colors.boldText(" Builtins")
-      + Stdlib.Cli.UI.Colors.dimText(
-        $"  {Stdlib.display(Stdlib.List.length(fns))} fns · {Stdlib.display(impure)} impure ")
+      let groups = List.length(page.rows) - List.length(fns)
+      Cli.UI.Colors.boldText(" Builtins")
+      + Cli.UI.Colors.dimText($"  {display(List.length(fns))} fns · {display(impure)} impure ")
       + impureMark
-      + Stdlib.Cli.UI.Colors.dimText($" · {Stdlib.display(groups)} groups")
+      + Cli.UI.Colors.dimText($" · {display(groups)} groups")
     else
-      Stdlib.Cli.UI.Colors.boldText(" " + browserTitle(page.section)) + "  " + position
+      Cli.UI.Colors.boldText(" " + browserTitle(page.section)) + "  " + position
 
   let filter =
     match page.query with
-    | Some(field) when Stdlib.Bool.not(page.filtering) -> " Filter: " + field.text + "    / edit"
-    | Some(field) ->
-      " / " + Stdlib.Cli.UI.TextField.renderInline(field, Stdlib.max(1, region.cols - 4))
+    | Some(field) when Bool.not(page.filtering) -> " Filter: " + field.text + "    / edit"
+    | Some(field) -> " / " + Cli.UI.TextField.renderInline(field, max(1, region.cols - 4))
     | None ->
       if page.section == BrowserSection.History || page.section == BrowserSection.Conflicts then
         reviewTabs(if page.section == BrowserSection.History then "History" else "Conflicts")
@@ -433,44 +416,34 @@ let renderBrowser(
         " / filter    ↑↓ select    PgUp/PgDn read"
 
   let (visible, _) = browserWindow(page, detail)
-  Stdlib.List.flatten(
-    [ shadedBlock(
-        { region with rows = Stdlib.min(2, region.rows) },
-        backgroundShade,
-        [ title, filter ])
-
+  List.flatten(
+    [ shadedBlock({ region with rows = min(2, region.rows) }, backgroundShade, [ title, filter ])
       shadedBlock(list, panelShade, labels)
-
-      shadedBlock(detail, "", visible |> Stdlib.List.map(fun l -> " " + l)) ])
+      shadedBlock(detail, "", visible |> List.map(fun l -> " " + l)) ])
 
 
 let browserMouse(
   state: State,
   page: BrowserPage,
-  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  ev: Cli.Stdin.Mouse.Event,
   notches: Int64,
-  region: Stdlib.Cli.UI.Layout.Region)
+  region: Cli.UI.Layout.Region)
   : State =
   let (list, _detail) = browserLayout(page.section, region)
-  let by =
-    if ev.button == Stdlib.Cli.Stdin.Mouse.Button.WheelUp then
-      0 - notches
-    else
-      notches
-
+  let by = if ev.button == Cli.Stdin.Mouse.Button.WheelUp then 0 - notches else notches
   match ev.button, cellIn(list, ev) with
   | Left, Some((row, _)) ->
     let at = browserFirst(page, list.rows) + row
-    if at >= Stdlib.List.length(page.matches) then
+    if at >= List.length(page.matches) then
       state
     else if page.section == BrowserSection.Builtins then
-      match Stdlib.List.getAt(page.matches, at) with
+      match List.getAt(page.matches, at) with
       | Some(item) when item.isModule -> builtinToggled(state, page, at)
       | _ -> browserPicked(state, page, at)
     else
       browserPicked(state, page, at)
   | Left, None
-    when Stdlib.Option.isNone(page.query)
+    when Option.isNone(page.query)
          && (page.section == BrowserSection.History || page.section == BrowserSection.Conflicts) ->
     match cellIn(region, ev) with
     | Some((1, column)) -> reviewTabClicked(state, column)
@@ -494,7 +467,7 @@ let browserHints(page: BrowserPage): String =
       | Processes -> []
 
   Frame.formatHints(
-    Stdlib.List.concat(
+    List.concat(
       actions,
       [ ("/", "filter")
         ("↑↓", "select")
@@ -505,7 +478,7 @@ let browserHints(page: BrowserPage): String =
 
 let browserReview(state: State): State =
   let closed = browserClosed(state)
-  if Stdlib.Option.isSome(closed.onboarding.workspace.review) then
+  if Option.isSome(closed.onboarding.workspace.review) then
     closed
   else
     reviewOpened(closed)
@@ -514,11 +487,11 @@ let browserReview(state: State): State =
 let handleBrowserKey(
   state: State,
   page: BrowserPage,
-  key: Stdlib.Cli.Stdin.Key.Key,
-  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
   ch: Option<String>)
   : State =
-  let item = Stdlib.List.getAt(page.matches, page.at)
+  let item = List.getAt(page.matches, page.at)
   match key with
   | UpArrow -> browserPicked(state, page, page.at - 1)
   | DownArrow -> browserPicked(state, page, page.at + 1)
@@ -531,9 +504,7 @@ let handleBrowserKey(
       | Escape -> browserPicked(state, browserFiltered({ page with filtering = false }, None), 0)
       | Enter -> withBrowser(state, { page with filtering = false })
       | _ ->
-        match Stdlib.Cli.UI.TextField.handleTextKey(
-                field,
-                Stdlib.Cli.UI.Widget.press(key, modifiers, ch)) with
+        match Cli.UI.TextField.handleTextKey(field, Cli.UI.Widget.press(key, modifiers, ch)) with
         | Some(next) -> browserPicked(state, browserFiltered(page, Some(next)), 0)
         | None -> state
     | _ ->
@@ -563,7 +534,7 @@ let handleBrowserKey(
       | Enter | RightArrow | LeftArrow when page.section == BrowserSection.Builtins ->
         builtinTreeKey(state, page, key)
       | Home -> browserPicked(state, page, 0)
-      | End -> browserPicked(state, page, Stdlib.List.length(page.matches) - 1)
+      | End -> browserPicked(state, page, List.length(page.matches) - 1)
       | Enter when page.section == BrowserSection.Traces ->
         match item with
         | Some(run) -> showTrace(browserClosed(state), run.name)
@@ -571,12 +542,11 @@ let handleBrowserKey(
       | _ ->
         match ch with
         | Some("/") ->
-          let field = Stdlib.Option.withDefault(page.query, Stdlib.Cli.UI.TextField.empty)
+          let field = Option.withDefault(page.query, Cli.UI.TextField.empty)
           withBrowser(state, { page with filtering = true, query = Some(field) })
         | Some("R") -> browserReloaded(state, page)
         | Some(k)
-          when page.section == BrowserSection.Conflicts
-               && Stdlib.List.contains([ "o", "t", "a" ], k) ->
+          when page.section == BrowserSection.Conflicts && List.contains([ "o", "t", "a" ], k) ->
           match item with
           | Some(row) ->
             let choice =

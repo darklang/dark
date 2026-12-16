@@ -276,7 +276,7 @@ type Onboarding =
     log: List<String>
 
     /// The line being typed.
-    field: Stdlib.Cli.UI.TextField.State
+    field: Cli.UI.TextField.State
 
     /// Scroll offset in rows from the bottom.
     scroll: Int64
@@ -321,17 +321,17 @@ type FormKind =
 type DeclarationForm =
   { kind: FormKind
 
-    name: Stdlib.Cli.UI.TextField.State
+    name: Cli.UI.TextField.State
 
     /// Function parameters, record fields or enum cases. Keep a spare row for new entries
     /// and omit unnamed rows when generating source.
-    pairs: List<(Stdlib.Cli.UI.TextField.State * Stdlib.Cli.UI.TextField.State)>
+    pairs: List<(Cli.UI.TextField.State * Cli.UI.TextField.State)>
 
     /// Return type, alias target, trait parameters or implementing type.
-    returns: Stdlib.Cli.UI.TextField.State
+    returns: Cli.UI.TextField.State
 
     /// Multiline body, expression or method declarations.
-    body: Stdlib.Cli.UI.Editor.Buf
+    body: Cli.UI.Editor.Buf
 
     /// The selected type shape, or Unchosen until the user picks one.
     shape: TypeShape
@@ -392,7 +392,7 @@ type EditSession =
 
     original: String
 
-    buf: Stdlib.Cli.UI.Editor.Buf
+    buf: Cli.UI.Editor.Buf
 
     /// Error from the last save.
     err: String
@@ -455,7 +455,7 @@ type ReviewMode =
     confirming: ReviewAsk
 
     /// Commit message field, present while entering a message.
-    message: Option<Stdlib.Cli.UI.TextField.State>
+    message: Option<Cli.UI.TextField.State>
 
     /// Result of the last commit attempt.
     note: String }
@@ -469,7 +469,7 @@ type PaletteMode =
 /// Palette query and selected match.
 type Palette =
   { mode: PaletteMode
-    field: Stdlib.Cli.UI.TextField.State
+    field: Cli.UI.TextField.State
     at: Int64 }
 
 
@@ -497,7 +497,7 @@ type BrowserPage =
     rows: List<BodyItem>
     matches: List<BodyItem>
     filtering: Bool
-    query: Option<Stdlib.Cli.UI.TextField.State>
+    query: Option<Cli.UI.TextField.State>
     at: Int64
     lines: List<String>
     scroll: Int64
@@ -541,7 +541,7 @@ type ScreenLayout =
 /// and its output so edits can mark the displayed result as out of date.
 type ScratchPad =
   { active: Bool
-    buf: Stdlib.Cli.UI.Editor.Buf
+    buf: Cli.UI.Editor.Buf
     last: Option<(String * Result<List<String>, List<String>>)>
     scroll: Int64 }
 
@@ -559,7 +559,7 @@ type WorkspaceState =
     homePick: Option<Int64>
 
     /// Current search query.
-    search: Stdlib.Cli.UI.TextField.State
+    search: Cli.UI.TextField.State
 
     /// Whether the search bar has focus.
     searching: Bool
@@ -800,7 +800,7 @@ type EditingState =
     /// the root. Lets you author from anywhere.
     targetModule: List<String>
 
-    buf: Stdlib.Cli.UI.Editor.Buf
+    buf: Cli.UI.Editor.Buf
 
     err: String }
 
@@ -818,8 +818,8 @@ type Step =
 /// Apply <param fn> to each item in <param list> and concatenate the resulting lists.
 let listFlatMap(list: List<'a>, fn: 'a -> List<'b>): List<'b> =
   list
-  |> Stdlib.List.map(fn)
-  |> Stdlib.List.flatten
+  |> List.map(fn)
+  |> List.flatten
 
 
 /// Return the result and captured stdout. Printing directly would scroll the alternate

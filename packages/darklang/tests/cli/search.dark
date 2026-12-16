@@ -3,32 +3,30 @@ module Darklang.Cli.Tests.Search
 
 test searchMatchesModuleAndCamelCaseName = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "search", "string toList", "--fn" ])
-  if Stdlib.String.contains(output, "Darklang.Stdlib.String.toList") then
-    Stdlib.Test.Result.Pass
+  if String.contains(output, "Darklang.Stdlib.String.toList") then
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected `string toList` to find Stdlib.String.toList, got: {output}"))
 
 
 test searchMatchesModuleAndOperationName = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "search", "json parse", "--fn" ])
-  if Stdlib.String.contains(output, "Darklang.Stdlib.Json.parse") then
-    Stdlib.Test.Result.Pass
+  if String.contains(output, "Darklang.Stdlib.Json.parse") then
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected `json parse` to find Stdlib.Json.parse, got: {output}"))
 
 
 test searchFindsNestedHelpersFromParentModule = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "search", "AltJson.get", "--fn" ])
   if
-    Stdlib.String.contains(
-      output,
-      "Darklang.Stdlib.AltJson.Helpers.getInt64Result")
+    String.contains(output, "Darklang.Stdlib.AltJson.Helpers.getInt64Result")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected `AltJson.get` to find nested AltJson helpers, got: {output}"))
 
 
@@ -44,16 +42,16 @@ test batchSearchKeepsQueriesIndependent = Instance.withInstance(fun i ->
         "--fn" ])
 
   if
-    Stdlib.String.contains(output, "Search results for: string toList")
-    && Stdlib.String.contains(output, "Darklang.Stdlib.String.toList")
-    && Stdlib.String.contains(output, "Search results for: json parse")
-    && Stdlib.String.contains(output, "Darklang.Stdlib.Json.parse")
-    && Stdlib.String.contains(output, "Search results for: list map")
-    && Stdlib.String.contains(output, "Darklang.Stdlib.List.map")
+    String.contains(output, "Search results for: string toList")
+    && String.contains(output, "Darklang.Stdlib.String.toList")
+    && String.contains(output, "Search results for: json parse")
+    && String.contains(output, "Darklang.Stdlib.Json.parse")
+    && String.contains(output, "Search results for: list map")
+    && String.contains(output, "Darklang.Stdlib.List.map")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected three independent batch search results, got: {output}"))
 
 
@@ -61,10 +59,10 @@ test batchSearchKeepsQueriesIndependent = Instance.withInstance(fun i ->
 /// hidden: the output counts them, so a search with only test hits never reads as empty.
 test searchLeavesTestsOutUnlessAsked = Instance.withInstance(fun i ->
   let seen(args: List<String>): String =
-    Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, args))
+    Cli.Tui.Text.stripSgr(Instance.said(i, args))
 
   let nanTest = "Darklang.Stdlib.Float64.Tests.ceilingRejectsNan"
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.doesNotSay(
         seen([ "search", "ceiling" ]),
         "Float64.Tests.ceiling",
@@ -88,19 +86,16 @@ test searchLeavesTestsOutUnlessAsked = Instance.withInstance(fun i ->
 
 /// Other languages' words for concurrency find what Dark has instead.
 test concurrencyWordsFindWhatDarkHas = Instance.withInstance(fun i ->
-  let async =
-    Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "async" ]))
+  let async = Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "async" ]))
 
-  let mutex =
-    Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "mutex" ]))
+  let mutex = Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "mutex" ]))
 
-  let channel =
-    Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "channel" ]))
+  let channel = Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "channel" ]))
 
   let parallel =
-    Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "parallel" ]))
+    Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "parallel" ]))
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         async,
         "Darklang.Stdlib.Exec.spawn",
@@ -125,10 +120,10 @@ test concurrencyWordsFindWhatDarkHas = Instance.withInstance(fun i ->
 /// A dotted name that finds nothing suggests real names, not a word per part.
 test dottedMissSuggestsFullNames = Instance.withInstance(fun i ->
   let output =
-    Stdlib.Cli.Tui.Text.stripSgr(
+    Cli.Tui.Text.stripSgr(
       Instance.said(i, [ "search", "--exact", "Stdlib.Cli.Stderr.printLine" ]))
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(output, "`Stdlib.printErrorLine`", "the real name")
       Instance.doesNotSay(output, "Stdio", "no word-at-a-time typo")
       Instance.doesNotSay(output, "Each word alone", "no per-word matches") ]))
@@ -137,10 +132,9 @@ test dottedMissSuggestsFullNames = Instance.withInstance(fun i ->
 /// A search for several things at once shows the best match for each, with its signature.
 test severalThingsAtOnce = Instance.withInstance(fun i ->
   let output =
-    Stdlib.Cli.Tui.Text.stripSgr(
-      Instance.said(i, [ "search", "sha256 hex readFile" ]))
+    Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "sha256 hex readFile" ]))
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         output,
         "      Darklang.Stdlib.Crypto.sha256 (",
@@ -164,39 +158,35 @@ test severalThingsAtOnce = Instance.withInstance(fun i ->
 
 /// Darklang's own tools still show, after the Stdlib matches.
 test toolsRankAfterStdlib = Instance.withInstance(fun i ->
-  let out =
-    Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "json escape" ]))
-
-  let at = fun name ->
-    Stdlib.String.indexOf(out, name) |> Stdlib.Option.withDefault(-1)
-
+  let out = Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "json escape" ]))
+  let at = fun name -> String.indexOf(out, name) |> Option.withDefault(-1)
   let stdlib = at("Darklang.Stdlib.AltJson.Format.escapeBytes")
   let cli = at("Darklang.Cli.jsonEscape")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "Darklang.Cli.jsonEscape", "the CLI's own fn shows")
-      Stdlib.Test.expect(
+      Test.expect(
         stdlib >= 0 && stdlib < cli,
         $"Stdlib ranks first:\n{out}") ]))
 
 
 test docMarkupReadsAsText =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Packages.Search.renderDocMarkup(
         "Calls <param fn> on every <var val> in <param list>.")
-      |> Stdlib.Test.equal("Calls `fn` on every `val` in `list`.")
+      |> Test.equal("Calls `fn` on every `val` in `list`.")
 
       Cli.Packages.Search.renderDocMarkup(
         "If {{Some <var value>}}, returns {{Ok}}; see <fn map2>.")
-      |> Stdlib.Test.equal("If `Some value`, returns `Ok`; see `map2`.")
+      |> Test.equal("If `Some value`, returns `Ok`; see `map2`.")
 
       Cli.Packages.Search.renderDocMarkup("a -> b, no tags")
-      |> Stdlib.Test.equal("a -> b, no tags") ])
+      |> Test.equal("a -> b, no tags") ])
 
 
 /// An exact name of another kind than the filter asked for still shows.
 test exactNameOfAnotherKind = Instance.withInstance(fun i ->
   let output =
-    Stdlib.Cli.Tui.Text.stripSgr(
+    Cli.Tui.Text.stripSgr(
       Instance.said(
         i,
         [ "search"
@@ -206,7 +196,7 @@ test exactNameOfAnotherKind = Instance.withInstance(fun i ->
           "--brief"
           "Stdlib.Ordering" ]))
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(output, "type Darklang.Stdlib.Ordering", "the type")
       Instance.doesNotSay(output, "No results", "no miss") ]))
 
@@ -214,7 +204,7 @@ test exactNameOfAnotherKind = Instance.withInstance(fun i ->
 test kindFlagsTakeThePluralToo =
   (Cli.Packages.Search.parseArgs(
      [ "json", "--types", "--fns", "--values" ])).entityTypes
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ LanguageTools.ProgramTypes.Search.EntityType.Type
       LanguageTools.ProgramTypes.Search.EntityType.Fn
       LanguageTools.ProgramTypes.Search.EntityType.Value ])

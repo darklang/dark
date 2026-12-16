@@ -17,7 +17,7 @@ val minimumHelpText = "↑↓ Enter Esc"
 
 val minimumHeight = 2
 
-val minimumWidth = Stdlib.String.displayWidth(minimumHelpText)
+val minimumWidth = String.displayWidth(minimumHelpText)
 
 
 type Layout =
@@ -25,18 +25,18 @@ type Layout =
     showScrollIndicator: Bool }
 
 
-let supportsSize(size: Stdlib.Cli.Tui.Size): Bool =
+let supportsSize(size: Cli.Tui.Size): Bool =
   size.height >= minimumHeight && size.width >= minimumWidth
 
 
 val unsupportedSizeMessage =
-  $"Completion picker requires at least {Stdlib.display(minimumWidth)} columns and {Stdlib.display(minimumHeight)} rows."
+  $"Completion picker requires at least {display(minimumWidth)} columns and {display(minimumHeight)} rows."
 
 
 let helpTextAtWidth(width: Int64): String =
-  if Stdlib.String.displayWidth(fullHelpText) <= width then
+  if String.displayWidth(fullHelpText) <= width then
     fullHelpText
-  else if Stdlib.String.displayWidth(compactHelpText) <= width then
+  else if String.displayWidth(compactHelpText) <= width then
     compactHelpText
   else
     minimumHelpText
@@ -49,43 +49,42 @@ let create(promptText: String, items: List<Completion.CompletionItem>): State =
     if parsed.isCompletingCommand then
       ""
     else
-      let completedArgs = Stdlib.List.dropLast(parsed.args)
-      let parts = Stdlib.List.prepend(completedArgs, parsed.commandName)
-      Stdlib.String.join(parts, " ") + " "
+      let completedArgs = List.dropLast(parsed.args)
+      let parts = List.prepend(completedArgs, parsed.commandName)
+      String.join(parts, " ") + " "
 
   State { items = items, selectedIndex = 0, scrollOffset = 0, commandPrefix = commandPrefix }
 
 
 /// Get the currently selected item's value (what gets inserted)
 let getSelectedValue(state: State): Option<String> =
-  match Stdlib.List.getAt(state.items, state.selectedIndex) with
+  match List.getAt(state.items, state.selectedIndex) with
   | Some(item) -> Some(item.value)
   | None -> None
 
 
 /// Reserve the help row and fit completion items and a scroll indicator above it.
-let layoutAtSize(state: State, size: Stdlib.Cli.Tui.Size): Layout =
-  let itemCount = Stdlib.List.length(state.items)
-  let availableRows = Stdlib.max(minimumHeight, size.height)
+let layoutAtSize(state: State, size: Cli.Tui.Size): Layout =
+  let itemCount = List.length(state.items)
+  let availableRows = max(minimumHeight, size.height)
   let helpRowHeight = 1
-  let withoutIndicator = Stdlib.max(1, availableRows - helpRowHeight)
-  let initialCapacity = Stdlib.min(maxVisibleItems, withoutIndicator)
+  let withoutIndicator = max(1, availableRows - helpRowHeight)
+  let initialCapacity = min(maxVisibleItems, withoutIndicator)
   let showScrollIndicator = itemCount > initialCapacity && availableRows >= 3
   let indicatorHeight = if showScrollIndicator then 1 else 0
   Layout
-    { itemCapacity =
-        Stdlib.max(1, Stdlib.min(maxVisibleItems, availableRows - helpRowHeight - indicatorHeight))
+    { itemCapacity = max(1, min(maxVisibleItems, availableRows - helpRowHeight - indicatorHeight))
       showScrollIndicator = showScrollIndicator }
 
 
 /// Number of item rows available at this terminal size.
-let visibleCapacity(state: State, size: Stdlib.Cli.Tui.Size): Int64 =
+let visibleCapacity(state: State, size: Cli.Tui.Size): Int64 =
   (layoutAtSize(state, size)).itemCapacity
 
 
 let effectiveOffset(state: State, capacity: Int64): Int64 =
-  let itemCount = Stdlib.List.length(state.items)
-  let maxOffset = Stdlib.max(0, itemCount - capacity)
+  let itemCount = List.length(state.items)
+  let maxOffset = max(0, itemCount - capacity)
   let desired =
     if state.selectedIndex < state.scrollOffset then
       state.selectedIndex
@@ -94,47 +93,46 @@ let effectiveOffset(state: State, capacity: Int64): Int64 =
     else
       state.scrollOffset
 
-  Stdlib.min(maxOffset, Stdlib.max(0, desired))
+  min(maxOffset, max(0, desired))
 
 
 /// Build the complete inline completion region without terminal I/O.
-let viewAtSize(state: State, size: Stdlib.Cli.Tui.Size): Stdlib.Cli.Tui.View =
-  let width = Stdlib.max(1, size.width)
+let viewAtSize(state: State, size: Cli.Tui.Size): Cli.Tui.View =
+  let width = max(1, size.width)
   let layout = layoutAtSize(state, size)
   let capacity = layout.itemCapacity
   let offset = effectiveOffset(state, capacity)
-  let itemCount = Stdlib.List.length(state.items)
-  let visibleCount = Stdlib.min(capacity, itemCount)
+  let itemCount = List.length(state.items)
+  let visibleCount = min(capacity, itemCount)
   let visibleItems =
     state.items
-    |> Stdlib.List.drop(offset)
-    |> Stdlib.List.take(visibleCount)
+    |> List.drop(offset)
+    |> List.take(visibleCount)
 
   let itemRows =
     visibleItems
-    |> Stdlib.List.indexedMap(fun(visibleIndex, item) ->
+    |> List.indexedMap(fun(visibleIndex, item) ->
       let isSelected = offset + visibleIndex == state.selectedIndex
       if isSelected then
-        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.completionSelection, item.display)
+        Cli.UI.Colors.colorize(Cli.UI.Colors.completionSelection, item.display)
       else
         item.display)
 
   let indicatorRows =
     if layout.showScrollIndicator then
-      let start = Stdlib.display(offset + 1)
-      let endIndex = Stdlib.display(offset + visibleCount)
-      let total = Stdlib.display(itemCount)
-      [ Stdlib.Cli.UI.Colors.dimText($"({start}-{endIndex} of {total})") ]
+      let start = display(offset + 1)
+      let endIndex = display(offset + visibleCount)
+      let total = display(itemCount)
+      [ Cli.UI.Colors.dimText($"({start}-{endIndex} of {total})") ]
     else
       []
 
-  let helpRows = [ Stdlib.Cli.UI.Colors.dimText(helpTextAtWidth(width)) ]
+  let helpRows = [ Cli.UI.Colors.dimText(helpTextAtWidth(width)) ]
   let rows =
-    Stdlib.List.flatten([ itemRows, indicatorRows, helpRows ])
-    |> Stdlib.List.map(fun row -> Stdlib.Cli.Tui.Text.clipToWidth(row, width))
+    List.flatten([ itemRows, indicatorRows, helpRows ])
+    |> List.map(fun row -> Cli.Tui.Text.clipToWidth(row, width))
 
-  Stdlib.Cli.Tui.View
-    { rows = rows, cursor = Stdlib.Cli.Tui.Cursor.Hidden, mode = Stdlib.Cli.Tui.ViewMode.Inline }
+  Cli.Tui.View { rows = rows, cursor = Cli.Tui.Cursor.Hidden, mode = Cli.Tui.ViewMode.Inline }
 
 
 /// Move selection up, pulling the scroll offset down with it if it would go off the top.
@@ -152,7 +150,7 @@ let moveUp(state: State): State =
 
 /// Move selection down, keeping it within a viewport of `capacity` rows.
 let moveDownWithCapacity(capacity: Int64, state: State): State =
-  let itemCount = Stdlib.List.length(state.items)
+  let itemCount = List.length(state.items)
   if state.selectedIndex < itemCount - 1 then
     let newIndex = state.selectedIndex + 1
     let newOffset =
@@ -175,12 +173,8 @@ type KeyResult =
 
 
 /// Handle a key press in the picker
-let handleKeyAtSize(
-  state: State,
-  size: Stdlib.Cli.Tui.Size,
-  key: Stdlib.Cli.Stdin.Key.Key)
-  : KeyResult =
-  if Stdlib.Bool.not(supportsSize(size)) then
+let handleKeyAtSize(state: State, size: Cli.Tui.Size, key: Cli.Stdin.Key.Key): KeyResult =
+  if Bool.not(supportsSize(size)) then
     KeyResult.Unavailable(unsupportedSizeMessage)
   else
     let capacity = visibleCapacity(state, size)
@@ -203,21 +197,21 @@ let buildCompletedCommand(state: State, selection: String): String =
 /// An active completion picker and its terminal presentation state.
 type Session =
   { state: State
-    terminal: Stdlib.Cli.Tui.TerminalSession.State }
+    terminal: Cli.Tui.TerminalSession.State }
 
 
-let startAtSize(state: State, size: Stdlib.Cli.Tui.Size): Result<Session, String> =
-  if Stdlib.Bool.not(supportsSize(size)) then
+let startAtSize(state: State, size: Cli.Tui.Size): Result<Session, String> =
+  if Bool.not(supportsSize(size)) then
     Error(unsupportedSizeMessage)
   else
-    match Stdlib.Cli.Tui.TerminalSession.startAtSize(size, viewAtSize(state, size)) with
+    match Cli.Tui.TerminalSession.startAtSize(size, viewAtSize(state, size)) with
     | Ok(terminal) -> Ok(Session { state = state, terminal = terminal })
     | Error(message) -> Error(message)
 
 
-let presentAtSize(session: Session, state: State, size: Stdlib.Cli.Tui.Size): Session =
+let presentAtSize(session: Session, state: State, size: Cli.Tui.Size): Session =
   let terminal =
-    Stdlib.Cli.Tui.TerminalSession.presentAtSize(session.terminal, size, viewAtSize(state, size))
+    Cli.Tui.TerminalSession.presentAtSize(session.terminal, size, viewAtSize(state, size))
 
   Session { state = state, terminal = terminal }
 
@@ -228,8 +222,7 @@ let presentAtSize(session: Session, state: State, size: Stdlib.Cli.Tui.Size): Se
 /// leaves nothing behind, and the prompt re-anchors where the region began.
 let stop(session: Session): Session =
   let cleared =
-    Stdlib.Cli.Tui.View
-      { rows = [], cursor = Stdlib.Cli.Tui.Cursor.Hidden, mode = Stdlib.Cli.Tui.ViewMode.Inline }
+    Cli.Tui.View { rows = [], cursor = Cli.Tui.Cursor.Hidden, mode = Cli.Tui.ViewMode.Inline }
 
-  let terminal = Stdlib.Cli.Tui.TerminalSession.stopInlineWithView(session.terminal, cleared)
+  let terminal = Cli.Tui.TerminalSession.stopInlineWithView(session.terminal, cleared)
   Session { state = session.state, terminal = terminal }

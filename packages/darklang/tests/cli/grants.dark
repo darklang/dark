@@ -2,47 +2,43 @@ module Darklang.Cli.Tests.Grants
 
 module Grants =
   test httpsGetIsOneHostOnPort443 =
-    Stdlib.Grants.httpsGet("api.github.com")
+    Grants.httpsGet("api.github.com")
     |> LanguageTools.Permissions.render
-    |> Stdlib.Test.equal([ "http GET 'https://api.github.com:443'" ])
+    |> Test.equal([ "http GET 'https://api.github.com:443'" ])
 
 
   test bothJoinsAndDropsRepeats =
-    Stdlib.Grants.both(
-      Stdlib.Grants.readFolder("/a"),
-      Stdlib.Grants.writeFolder("/a"))
+    Grants.both(Grants.readFolder("/a"), Grants.writeFolder("/a"))
     |> LanguageTools.Permissions.render
-    |> Stdlib.Test.equal([ "file read '/a'", "file write '/a'" ])
+    |> Test.equal([ "file read '/a'", "file write '/a'" ])
 
 
   test allOfNothingIsEmpty =
-    Stdlib.Grants.all([])
-    |> Stdlib.Test.equal(LanguageTools.Permissions.empty())
+    Grants.all([]) |> Test.equal(LanguageTools.Permissions.empty())
 
 
   test aCallIsAGrant =
     Cli.Permissions.Command.grantCall(
       [ "Stdlib.Grants.readFolder(\"/tmp\")", "--yes" ])
-    |> Stdlib.Test.equal(Some((true, "Stdlib.Grants.readFolder(\"/tmp\")")))
+    |> Test.equal(Some((true, "Stdlib.Grants.readFolder(\"/tmp\")")))
 
 
   test ruleTextIsNotAGrant =
     Cli.Permissions.Command.grantCall([ "file", "read", "/tmp" ])
-    |> Stdlib.Test.equal(None)
+    |> Test.equal(None)
 
 
   test defaultsAreTheFloor =
-    (Stdlib.Grants.defaults()).allow
-    |> Stdlib.List.map(LanguageTools.Permissions.renderRule)
-    |> Stdlib.List.sort
-    |> Stdlib.Test.equal(
-      [ "clock", "package-read", "random", "stdin", "stdout" ])
+    (Grants.defaults()).allow
+    |> List.map(LanguageTools.Permissions.renderRule)
+    |> List.sort
+    |> Test.equal([ "clock", "package-read", "random", "stdin", "stdout" ])
 
 
   test starterIsTracesLocalServerAndWebRequests =
-    Stdlib.Grants.starter()
+    Grants.starter()
     |> LanguageTools.Permissions.render
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ "trace-read"
         "trace-write"
         "http-server 127.0.0.1 *"
@@ -73,7 +69,7 @@ module Grants =
       let before = Instance.said(i, write)
       let _ = defineNotes(i, "writeFolder", dir)
       let after = Instance.said(i, write)
-      Stdlib.Test.all(
+      Test.all(
         [ Instance.says(
             allowed,
             $"file read '{dir}'",

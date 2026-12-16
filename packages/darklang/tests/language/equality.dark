@@ -171,88 +171,86 @@ type EEnum2UInt128 = EEnumUInt128
 
 
 test scalars =
-  Stdlib.Test.all(
-    [ 5s128 == 5s128 |> Stdlib.Test.equal(true)
-      5s128 != 6s128 |> Stdlib.Test.equal(true)
-      5u128 == 5u128 |> Stdlib.Test.equal(true)
-      5u128 != 6u128 |> Stdlib.Test.equal(true)
-      5 == 5 |> Stdlib.Test.equal(true)
-      5 != 6 |> Stdlib.Test.equal(true)
-      5s32 == 5s32 |> Stdlib.Test.equal(true)
-      5s32 != 6s32 |> Stdlib.Test.equal(true)
-      5u32 == 5u32 |> Stdlib.Test.equal(true)
-      5u32 != 6u32 |> Stdlib.Test.equal(true)
-      5s8 == 5s8 |> Stdlib.Test.equal(true)
-      5s8 != 6s8 |> Stdlib.Test.equal(true)
-      5u8 == 5u8 |> Stdlib.Test.equal(true)
-      5u8 != 6u8 |> Stdlib.Test.equal(true)
-      5s16 == 5s16 |> Stdlib.Test.equal(true)
-      5s16 != 6s16 |> Stdlib.Test.equal(true)
-      5u16 == 5u16 |> Stdlib.Test.equal(true)
-      5u16 != 6u16 |> Stdlib.Test.equal(true)
-      5.6 == 5.6 |> Stdlib.Test.equal(true)
-      -5.555555555555555e28 == -5.555555555555555e28 |> Stdlib.Test.equal(true)
-      5.6 != 5.7 |> Stdlib.Test.equal(true)
-      "asd" == "asd" |> Stdlib.Test.equal(true)
-      "asd" != "sad" |> Stdlib.Test.equal(true)
-      true == true |> Stdlib.Test.equal(true)
-      false == false |> Stdlib.Test.equal(true)
-      true != false |> Stdlib.Test.equal(true)
-      () == () |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ 5s128 == 5s128 |> Test.equal(true)
+      5s128 != 6s128 |> Test.equal(true)
+      5u128 == 5u128 |> Test.equal(true)
+      5u128 != 6u128 |> Test.equal(true)
+      5 == 5 |> Test.equal(true)
+      5 != 6 |> Test.equal(true)
+      5s32 == 5s32 |> Test.equal(true)
+      5s32 != 6s32 |> Test.equal(true)
+      5u32 == 5u32 |> Test.equal(true)
+      5u32 != 6u32 |> Test.equal(true)
+      5s8 == 5s8 |> Test.equal(true)
+      5s8 != 6s8 |> Test.equal(true)
+      5u8 == 5u8 |> Test.equal(true)
+      5u8 != 6u8 |> Test.equal(true)
+      5s16 == 5s16 |> Test.equal(true)
+      5s16 != 6s16 |> Test.equal(true)
+      5u16 == 5u16 |> Test.equal(true)
+      5u16 != 6u16 |> Test.equal(true)
+      5.6 == 5.6 |> Test.equal(true)
+      -5.555555555555555e28 == -5.555555555555555e28 |> Test.equal(true)
+      5.6 != 5.7 |> Test.equal(true)
+      "asd" == "asd" |> Test.equal(true)
+      "asd" != "sad" |> Test.equal(true)
+      true == true |> Test.equal(true)
+      false == false |> Test.equal(true)
+      true != false |> Test.equal(true)
+      () == () |> Test.equal(true) ])
 
 
 test lists =
-  Stdlib.Test.all(
-    [ [ 1, 2, 3 ] == [ 1, 2, 3 ] |> Stdlib.Test.equal(true)
-      [ 1, 2, 3 ] != [ 3, 2, 1 ] |> Stdlib.Test.equal(true)
-      [ 1s32, 2s32, 3s32 ] == [ 1s32, 2s32, 3s32 ] |> Stdlib.Test.equal(true)
-      [ 1s32, 2s32, 3s32 ] != [ 3s32, 2s32, 1s32 ] |> Stdlib.Test.equal(true)
-      [ 1u32, 2u32, 3u32 ] == [ 1u32, 2u32, 3u32 ] |> Stdlib.Test.equal(true)
-      [ 1u32, 2u32, 3u32 ] != [ 3u32, 2u32, 1u32 ] |> Stdlib.Test.equal(true)
-      [ 1s16, 2s16, 3s16 ] == [ 1s16, 2s16, 3s16 ] |> Stdlib.Test.equal(true)
-      [ 1s16, 2s16, 3s16 ] != [ 3s16, 2s16, 1s16 ] |> Stdlib.Test.equal(true)
-      [ 1u16, 2u16, 3u16 ] == [ 1u16, 2u16, 3u16 ] |> Stdlib.Test.equal(true)
-      [ 1u16, 2u16, 3u16 ] != [ 3u16, 2u16, 1u16 ] |> Stdlib.Test.equal(true)
-      [ 1s8, 2s8, 3s8 ] == [ 1s8, 2s8, 3s8 ] |> Stdlib.Test.equal(true)
-      [ 1s8, 2s8, 3s8 ] != [ 3s8, 2s8, 1s8 ] |> Stdlib.Test.equal(true)
-      [ 1u8, 2u8, 3u8 ] == [ 1u8, 2u8, 3u8 ] |> Stdlib.Test.equal(true)
-      [ 1u8, 2u8, 3u8 ] != [ 3u8, 2u8, 1u8 ] |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ [ 1, 2, 3 ] == [ 1, 2, 3 ] |> Test.equal(true)
+      [ 1, 2, 3 ] != [ 3, 2, 1 ] |> Test.equal(true)
+      [ 1s32, 2s32, 3s32 ] == [ 1s32, 2s32, 3s32 ] |> Test.equal(true)
+      [ 1s32, 2s32, 3s32 ] != [ 3s32, 2s32, 1s32 ] |> Test.equal(true)
+      [ 1u32, 2u32, 3u32 ] == [ 1u32, 2u32, 3u32 ] |> Test.equal(true)
+      [ 1u32, 2u32, 3u32 ] != [ 3u32, 2u32, 1u32 ] |> Test.equal(true)
+      [ 1s16, 2s16, 3s16 ] == [ 1s16, 2s16, 3s16 ] |> Test.equal(true)
+      [ 1s16, 2s16, 3s16 ] != [ 3s16, 2s16, 1s16 ] |> Test.equal(true)
+      [ 1u16, 2u16, 3u16 ] == [ 1u16, 2u16, 3u16 ] |> Test.equal(true)
+      [ 1u16, 2u16, 3u16 ] != [ 3u16, 2u16, 1u16 ] |> Test.equal(true)
+      [ 1s8, 2s8, 3s8 ] == [ 1s8, 2s8, 3s8 ] |> Test.equal(true)
+      [ 1s8, 2s8, 3s8 ] != [ 3s8, 2s8, 1s8 ] |> Test.equal(true)
+      [ 1u8, 2u8, 3u8 ] == [ 1u8, 2u8, 3u8 ] |> Test.equal(true)
+      [ 1u8, 2u8, 3u8 ] != [ 3u8, 2u8, 1u8 ] |> Test.equal(true) ])
 
 
 test bytesDatesAndUuids =
-  Stdlib.Test.all(
-    [ Stdlib.Utf8.encode("🧑🏽‍🦰🧑🏼‍💻🧑🏻‍🍼") == Stdlib.Utf8.encode("🧑🏽‍🦰🧑🏼‍💻🧑🏻‍🍼")
-      |> Stdlib.Test.equal(true)
+  Test.all(
+    [ Utf8.encode("🧑🏽‍🦰🧑🏼‍💻🧑🏻‍🍼") == Utf8.encode("🧑🏽‍🦰🧑🏼‍💻🧑🏻‍🍼") |> Test.equal(true)
 
-      Stdlib.DateTime.parse("2019-07-28T22:42:36Z")
-      == Stdlib.DateTime.parse("2019-07-28T22:42:36Z")
-      |> Stdlib.Test.equal(true)
+      DateTime.parse("2019-07-28T22:42:36Z")
+      == DateTime.parse("2019-07-28T22:42:36Z")
+      |> Test.equal(true)
 
-      Stdlib.DateTime.parse("2019-07-28T22:42:37Z")
-      != Stdlib.DateTime.parse("2019-07-28T22:42:36Z")
-      |> Stdlib.Test.equal(true)
+      DateTime.parse("2019-07-28T22:42:37Z")
+      != DateTime.parse("2019-07-28T22:42:36Z")
+      |> Test.equal(true)
 
-      Stdlib.Uuid.parse("3700adbc-7a46-4ff4-81d3-45afb03f6e2d")
-      == Stdlib.Uuid.parse("3700adbc-7a46-4ff4-81d3-45afb03f6e2d")
-      |> Stdlib.Test.equal(true)
+      Uuid.parse("3700adbc-7a46-4ff4-81d3-45afb03f6e2d")
+      == Uuid.parse("3700adbc-7a46-4ff4-81d3-45afb03f6e2d")
+      |> Test.equal(true)
 
-      Stdlib.Uuid.parse("3700adbc-7a46-4ff4-81d3-45afb03f6e2e")
-      != Stdlib.Uuid.parse("3700adbc-7a46-4ff4-81d3-45afb03f6e2d")
-      |> Stdlib.Test.equal(true) ])
+      Uuid.parse("3700adbc-7a46-4ff4-81d3-45afb03f6e2e")
+      != Uuid.parse("3700adbc-7a46-4ff4-81d3-45afb03f6e2d")
+      |> Test.equal(true) ])
 
 
 // Lambdas are equal when they come from the same source position, whatever they captured.
 // Separately written lambdas are unequal. Comparing them does not execute their bodies.
 test lambdas =
   let f = fun x -> x
-  let adders = [ 1, 2 ] |> Stdlib.List.map(fun a -> (fun x -> x + a))
-  Stdlib.Test.all(
-    [ f == f |> Stdlib.Test.equal(true)
+  let adders = [ 1, 2 ] |> List.map(fun a -> (fun x -> x + a))
+  Test.all(
+    [ f == f |> Test.equal(true)
 
-      Stdlib.List.head(adders) == Stdlib.List.last(adders)
-      |> Stdlib.Test.equal(true)
+      List.head(adders) == List.last(adders) |> Test.equal(true)
 
-      (fun x -> y) == (fun x -> y) |> Stdlib.Test.equal(false)
+      (fun x -> y) == (fun x -> y) |> Test.equal(false)
 
       (fun x ->
          let y = 1s128
@@ -260,7 +258,7 @@ test lambdas =
       == (fun x ->
             let y = 1s128
             y)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1s128
@@ -268,7 +266,7 @@ test lambdas =
       != (fun x ->
             let y = 2s128
             x)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (fun x ->
          let y = 1u128
@@ -276,7 +274,7 @@ test lambdas =
       == (fun x ->
             let y = 1u128
             y)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1u128
@@ -284,7 +282,7 @@ test lambdas =
       != (fun x ->
             let y = 2u128
             x)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (fun x ->
          let y = 1
@@ -292,7 +290,7 @@ test lambdas =
       == (fun x ->
             let y = 1
             y)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1
@@ -300,7 +298,7 @@ test lambdas =
       != (fun x ->
             let y = 2
             x)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (fun x ->
          let y = 1s32
@@ -308,7 +306,7 @@ test lambdas =
       == (fun x ->
             let y = 1s32
             y)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1s32
@@ -316,7 +314,7 @@ test lambdas =
       != (fun x ->
             let y = 2s32
             x)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (fun x ->
          let y = 1u32
@@ -324,7 +322,7 @@ test lambdas =
       == (fun x ->
             let y = 1u32
             y)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1u32
@@ -332,7 +330,7 @@ test lambdas =
       != (fun x ->
             let y = 2u32
             x)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (fun x ->
          let y = 1s16
@@ -340,7 +338,7 @@ test lambdas =
       == (fun x ->
             let y = 1s16
             y)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1s16
@@ -348,7 +346,7 @@ test lambdas =
       != (fun x ->
             let y = 2s16
             x)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (fun x ->
          let y = 1u16
@@ -356,7 +354,7 @@ test lambdas =
       == (fun x ->
             let y = 1u16
             y)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1u16
@@ -364,7 +362,7 @@ test lambdas =
       != (fun x ->
             let y = 2u16
             x)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (fun x ->
          let y = 1s8
@@ -372,7 +370,7 @@ test lambdas =
       == (fun x ->
             let y = 1s8
             y)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1s8
@@ -380,7 +378,7 @@ test lambdas =
       != (fun x ->
             let y = 2s8
             x)
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       (fun x ->
          let y = 1u8
@@ -388,7 +386,7 @@ test lambdas =
       == (fun x ->
             let y = 1u8
             y)
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1u8
@@ -396,199 +394,196 @@ test lambdas =
       != (fun x ->
             let y = 2u8
             x)
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 test records =
-  Stdlib.Test.all(
+  Test.all(
     [ ERecInt128 { x = 6, y = 7 } == ERecInt128 { x = 6, y = 7 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt128 { x = 6, y = 7 } == ERecInt128 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt128 { x = 6, y = 7 } != ERecInt128 { x = 7, y = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt128 { x = 6, y = 7 } == ERec2Int128 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt128 { x = 6, y = 7 } == ERecUInt128 { x = 6, y = 7 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt128 { x = 6, y = 7 } == ERecUInt128 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt128 { x = 6, y = 7 } != ERecUInt128 { x = 7, y = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt128 { x = 6, y = 7 } == ERec2UInt128 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
-      ERec { x = 6, y = 7 } == ERec { x = 6, y = 7 } |> Stdlib.Test.equal(true)
+      ERec { x = 6, y = 7 } == ERec { x = 6, y = 7 } |> Test.equal(true)
 
-      ERec { x = 6, y = 7 } == ERec { y = 7, x = 6 } |> Stdlib.Test.equal(true)
+      ERec { x = 6, y = 7 } == ERec { y = 7, x = 6 } |> Test.equal(true)
 
-      ERec { x = 6, y = 7 } != ERec { x = 7, y = 6 } |> Stdlib.Test.equal(true)
+      ERec { x = 6, y = 7 } != ERec { x = 7, y = 6 } |> Test.equal(true)
 
-      ERec { x = 6, y = 7 } == ERec2 { y = 7, x = 6 } |> Stdlib.Test.equal(true)
+      ERec { x = 6, y = 7 } == ERec2 { y = 7, x = 6 } |> Test.equal(true)
 
       ERecUInt64 { x = 6, y = 7 } == ERecUInt64 { x = 6, y = 7 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt64 { x = 6, y = 7 } == ERecUInt64 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt64 { x = 6, y = 7 } != ERecUInt64 { x = 7, y = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt64 { x = 6, y = 7 } == ERec2UInt64 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt32 { x = 6, y = 7 } == ERecInt32 { x = 6, y = 7 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt32 { x = 6, y = 7 } == ERecInt32 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt32 { x = 6, y = 7 } != ERecInt32 { x = 7, y = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt32 { x = 6, y = 7 } == ERec2Int32 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt32 { x = 6, y = 7 } == ERecUInt32 { x = 6, y = 7 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt32 { x = 6, y = 7 } == ERecUInt32 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt32 { x = 6, y = 7 } != ERecUInt32 { x = 7, y = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt32 { x = 6, y = 7 } == ERec2UInt32 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt16 { x = 6, y = 7 } == ERecInt16 { x = 6, y = 7 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt16 { x = 6, y = 7 } == ERecInt16 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt16 { x = 6, y = 7 } != ERecInt16 { x = 7, y = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecInt16 { x = 6, y = 7 } == ERec2Int16 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt16 { x = 6, y = 7 } == ERecUInt16 { x = 6, y = 7 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt16 { x = 6, y = 7 } == ERecUInt16 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt16 { x = 6, y = 7 } != ERecUInt16 { x = 7, y = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt16 { x = 6, y = 7 } == ERec2UInt16 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
-      ERecInt8 { x = 6, y = 7 } == ERecInt8 { x = 6, y = 7 }
-      |> Stdlib.Test.equal(true)
+      ERecInt8 { x = 6, y = 7 } == ERecInt8 { x = 6, y = 7 } |> Test.equal(true)
 
-      ERecInt8 { x = 6, y = 7 } == ERecInt8 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      ERecInt8 { x = 6, y = 7 } == ERecInt8 { y = 7, x = 6 } |> Test.equal(true)
 
-      ERecInt8 { x = 6, y = 7 } != ERecInt8 { x = 7, y = 6 }
-      |> Stdlib.Test.equal(true)
+      ERecInt8 { x = 6, y = 7 } != ERecInt8 { x = 7, y = 6 } |> Test.equal(true)
 
       ERecInt8 { x = 6, y = 7 } == ERec2Int8 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt8 { x = 6, y = 7 } == ERecUInt8 { x = 6, y = 7 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt8 { x = 6, y = 7 } == ERecUInt8 { y = 7, x = 6 }
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       ERecUInt8 { x = 6, y = 7 } != ERecUInt8 { x = 7, y = 6 }
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 test enums =
-  Stdlib.Test.all(
-    [ EEnumInt128.E1 == EEnumInt128.E1 |> Stdlib.Test.equal(true)
-      EEnumInt128.E1 != EEnumInt128.E2 |> Stdlib.Test.equal(true)
-      EEnumUInt128.E1 == EEnumUInt128.E1 |> Stdlib.Test.equal(true)
-      EEnumUInt128.E1 != EEnumUInt128.E2 |> Stdlib.Test.equal(true)
-      EEnumInt128.E3(5) == EEnumInt128.E3(5) |> Stdlib.Test.equal(true)
-      EEnumInt128.E3(5) != EEnumInt128.E3(6) |> Stdlib.Test.equal(true)
-      EEnum.E1 == EEnum.E1 |> Stdlib.Test.equal(true)
-      EEnum.E1 != EEnum.E2 |> Stdlib.Test.equal(true)
-      EEnum.E3(5) == EEnum.E3(5) |> Stdlib.Test.equal(true)
-      EEnum.E3(5) != EEnum.E3(6) |> Stdlib.Test.equal(true)
-      EEnumUIn64.E1 == EEnumUIn64.E1 |> Stdlib.Test.equal(true)
-      EEnumUIn64.E1 != EEnumUIn64.E2 |> Stdlib.Test.equal(true)
-      EEnumUIn64.E3(5) == EEnumUIn64.E3(5) |> Stdlib.Test.equal(true)
-      EEnumUIn64.E3(5) != EEnumUIn64.E3(6) |> Stdlib.Test.equal(true)
-      EEnumInt32.E1 == EEnumInt32.E1 |> Stdlib.Test.equal(true)
-      EEnumInt32.E1 != EEnumInt32.E2 |> Stdlib.Test.equal(true)
-      EEnumInt32.E3(5) == EEnumInt32.E3(5) |> Stdlib.Test.equal(true)
-      EEnumInt32.E3(5) != EEnumInt32.E3(6) |> Stdlib.Test.equal(true)
-      EEnumUInt32.E1 == EEnumUInt32.E1 |> Stdlib.Test.equal(true)
-      EEnumUInt32.E1 != EEnumUInt32.E2 |> Stdlib.Test.equal(true)
-      EEnumUInt32.E3(5) == EEnumUInt32.E3(5) |> Stdlib.Test.equal(true)
-      EEnumUInt32.E3(5) != EEnumUInt32.E3(6) |> Stdlib.Test.equal(true)
-      EEnumInt16.E1 == EEnumInt16.E1 |> Stdlib.Test.equal(true)
-      EEnumInt16.E1 != EEnumInt16.E2 |> Stdlib.Test.equal(true)
-      EEnumInt16.E3(5) == EEnumInt16.E3(5) |> Stdlib.Test.equal(true)
-      EEnumInt16.E3(5) != EEnumInt16.E3(6) |> Stdlib.Test.equal(true)
-      EEnumUInt16.E1 == EEnumUInt16.E1 |> Stdlib.Test.equal(true)
-      EEnumUInt16.E1 != EEnumUInt16.E2 |> Stdlib.Test.equal(true)
-      EEnumUInt16.E3(5) == EEnumUInt16.E3(5) |> Stdlib.Test.equal(true)
-      EEnumUInt16.E3(5) != EEnumUInt16.E3(6) |> Stdlib.Test.equal(true)
-      EEnumInt8.E1 == EEnumInt8.E1 |> Stdlib.Test.equal(true)
-      EEnumInt8.E1 != EEnumInt8.E2 |> Stdlib.Test.equal(true)
-      EEnumInt8.E3(5) == EEnumInt8.E3(5) |> Stdlib.Test.equal(true)
-      EEnumInt8.E3(5) != EEnumInt8.E3(6) |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ EEnumInt128.E1 == EEnumInt128.E1 |> Test.equal(true)
+      EEnumInt128.E1 != EEnumInt128.E2 |> Test.equal(true)
+      EEnumUInt128.E1 == EEnumUInt128.E1 |> Test.equal(true)
+      EEnumUInt128.E1 != EEnumUInt128.E2 |> Test.equal(true)
+      EEnumInt128.E3(5) == EEnumInt128.E3(5) |> Test.equal(true)
+      EEnumInt128.E3(5) != EEnumInt128.E3(6) |> Test.equal(true)
+      EEnum.E1 == EEnum.E1 |> Test.equal(true)
+      EEnum.E1 != EEnum.E2 |> Test.equal(true)
+      EEnum.E3(5) == EEnum.E3(5) |> Test.equal(true)
+      EEnum.E3(5) != EEnum.E3(6) |> Test.equal(true)
+      EEnumUIn64.E1 == EEnumUIn64.E1 |> Test.equal(true)
+      EEnumUIn64.E1 != EEnumUIn64.E2 |> Test.equal(true)
+      EEnumUIn64.E3(5) == EEnumUIn64.E3(5) |> Test.equal(true)
+      EEnumUIn64.E3(5) != EEnumUIn64.E3(6) |> Test.equal(true)
+      EEnumInt32.E1 == EEnumInt32.E1 |> Test.equal(true)
+      EEnumInt32.E1 != EEnumInt32.E2 |> Test.equal(true)
+      EEnumInt32.E3(5) == EEnumInt32.E3(5) |> Test.equal(true)
+      EEnumInt32.E3(5) != EEnumInt32.E3(6) |> Test.equal(true)
+      EEnumUInt32.E1 == EEnumUInt32.E1 |> Test.equal(true)
+      EEnumUInt32.E1 != EEnumUInt32.E2 |> Test.equal(true)
+      EEnumUInt32.E3(5) == EEnumUInt32.E3(5) |> Test.equal(true)
+      EEnumUInt32.E3(5) != EEnumUInt32.E3(6) |> Test.equal(true)
+      EEnumInt16.E1 == EEnumInt16.E1 |> Test.equal(true)
+      EEnumInt16.E1 != EEnumInt16.E2 |> Test.equal(true)
+      EEnumInt16.E3(5) == EEnumInt16.E3(5) |> Test.equal(true)
+      EEnumInt16.E3(5) != EEnumInt16.E3(6) |> Test.equal(true)
+      EEnumUInt16.E1 == EEnumUInt16.E1 |> Test.equal(true)
+      EEnumUInt16.E1 != EEnumUInt16.E2 |> Test.equal(true)
+      EEnumUInt16.E3(5) == EEnumUInt16.E3(5) |> Test.equal(true)
+      EEnumUInt16.E3(5) != EEnumUInt16.E3(6) |> Test.equal(true)
+      EEnumInt8.E1 == EEnumInt8.E1 |> Test.equal(true)
+      EEnumInt8.E1 != EEnumInt8.E2 |> Test.equal(true)
+      EEnumInt8.E3(5) == EEnumInt8.E3(5) |> Test.equal(true)
+      EEnumInt8.E3(5) != EEnumInt8.E3(6) |> Test.equal(true) ])
 
 
 // aliases
 test enumAliases =
-  Stdlib.Test.all(
-    [ EEnum2Int128.E1 == EEnumInt128.E1 |> Stdlib.Test.equal(true)
-      EEnum2Int128.E1 != EEnumInt128.E2 |> Stdlib.Test.equal(true)
-      EEnum2UInt128.E1 == EEnumUInt128.E1 |> Stdlib.Test.equal(true)
-      EEnum2UInt128.E1 != EEnumUInt128.E2 |> Stdlib.Test.equal(true)
-      EEnum2.E1 == EEnum.E1 |> Stdlib.Test.equal(true)
-      EEnum2.E1 != EEnum.E2 |> Stdlib.Test.equal(true)
-      EEnum2UIn64.E1 == EEnumUIn64.E1 |> Stdlib.Test.equal(true)
-      EEnum2UIn64.E1 != EEnumUIn64.E2 |> Stdlib.Test.equal(true)
-      EEnum2Int32.E1 == EEnumInt32.E1 |> Stdlib.Test.equal(true)
-      EEnum2Int32.E1 != EEnumInt32.E2 |> Stdlib.Test.equal(true)
-      EEnum2UInt32.E1 == EEnumUInt32.E1 |> Stdlib.Test.equal(true)
-      EEnum2UInt32.E1 != EEnumUInt32.E2 |> Stdlib.Test.equal(true)
-      EEnum2Int16.E1 == EEnumInt16.E1 |> Stdlib.Test.equal(true)
-      EEnum2Int16.E1 != EEnumInt16.E2 |> Stdlib.Test.equal(true)
-      EEnum2UInt16.E1 == EEnumUInt16.E1 |> Stdlib.Test.equal(true)
-      EEnum2UInt16.E1 != EEnumUInt16.E2 |> Stdlib.Test.equal(true)
-      EEnum2Int8.E1 == EEnumInt8.E1 |> Stdlib.Test.equal(true)
-      EEnum2Int8.E1 != EEnumInt8.E2 |> Stdlib.Test.equal(true)
-      EEnum2UInt8.E1 == EEnumUInt8.E1 |> Stdlib.Test.equal(true)
-      EEnum2UInt8.E1 != EEnumUInt8.E2 |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ EEnum2Int128.E1 == EEnumInt128.E1 |> Test.equal(true)
+      EEnum2Int128.E1 != EEnumInt128.E2 |> Test.equal(true)
+      EEnum2UInt128.E1 == EEnumUInt128.E1 |> Test.equal(true)
+      EEnum2UInt128.E1 != EEnumUInt128.E2 |> Test.equal(true)
+      EEnum2.E1 == EEnum.E1 |> Test.equal(true)
+      EEnum2.E1 != EEnum.E2 |> Test.equal(true)
+      EEnum2UIn64.E1 == EEnumUIn64.E1 |> Test.equal(true)
+      EEnum2UIn64.E1 != EEnumUIn64.E2 |> Test.equal(true)
+      EEnum2Int32.E1 == EEnumInt32.E1 |> Test.equal(true)
+      EEnum2Int32.E1 != EEnumInt32.E2 |> Test.equal(true)
+      EEnum2UInt32.E1 == EEnumUInt32.E1 |> Test.equal(true)
+      EEnum2UInt32.E1 != EEnumUInt32.E2 |> Test.equal(true)
+      EEnum2Int16.E1 == EEnumInt16.E1 |> Test.equal(true)
+      EEnum2Int16.E1 != EEnumInt16.E2 |> Test.equal(true)
+      EEnum2UInt16.E1 == EEnumUInt16.E1 |> Test.equal(true)
+      EEnum2UInt16.E1 != EEnumUInt16.E2 |> Test.equal(true)
+      EEnum2Int8.E1 == EEnumInt8.E1 |> Test.equal(true)
+      EEnum2Int8.E1 != EEnumInt8.E2 |> Test.equal(true)
+      EEnum2UInt8.E1 == EEnumUInt8.E1 |> Test.equal(true)
+      EEnum2UInt8.E1 != EEnumUInt8.E2 |> Test.equal(true) ])
 
 
 test optionsAndResults =
-  Stdlib.Test.all(
-    [ None == None |> Stdlib.Test.equal(true)
-      None != Some(None) |> Stdlib.Test.equal(true)
-      Some(5) == Some(5) |> Stdlib.Test.equal(true)
-      Some(5) != Some(6) |> Stdlib.Test.equal(true)
-      Some(Some(0)) != Some(Some(1)) |> Stdlib.Test.equal(true)
-      Some(Some(0)) == Some(Some(0)) |> Stdlib.Test.equal(true)
-      Error(0) == Error(0) |> Stdlib.Test.equal(true)
-      Ok(0) == Ok(0) |> Stdlib.Test.equal(true)
-      Ok(0) != Error(0) |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ None == None |> Test.equal(true)
+      None != Some(None) |> Test.equal(true)
+      Some(5) == Some(5) |> Test.equal(true)
+      Some(5) != Some(6) |> Test.equal(true)
+      Some(Some(0)) != Some(Some(1)) |> Test.equal(true)
+      Some(Some(0)) == Some(Some(0)) |> Test.equal(true)
+      Error(0) == Error(0) |> Test.equal(true)
+      Ok(0) == Ok(0) |> Test.equal(true)
+      Ok(0) != Error(0) |> Test.equal(true) ])
 
 
 test floatEqualsInt64Raises =
@@ -612,7 +607,7 @@ test int8EqualsInt32Raises =
 
 
 test int64EqualsInt32Raises =
-  Stdlib.Int64.fromInt32(5) == 5s32
+  Int64.fromInt32(5) == 5s32
   => raises "Cannot perform equality check on Int64 and Int32"
 
 
@@ -674,102 +669,102 @@ test leftOperandErrorRaisesBeforeRight =
 
 
 test stdlibEquals =
-  Stdlib.Test.all(
-    [ Stdlib.equals(1s128, 1s128) |> Stdlib.Test.equal(true)
-      Stdlib.equals(1u128, 1u128) |> Stdlib.Test.equal(true)
-      Stdlib.equals(1, 1) |> Stdlib.Test.equal(true)
-      Stdlib.equals(1s32, 1s32) |> Stdlib.Test.equal(true)
-      Stdlib.equals(1u32, 1u32) |> Stdlib.Test.equal(true)
-      Stdlib.equals(1s16, 1s16) |> Stdlib.Test.equal(true)
-      Stdlib.equals(1u16, 1u16) |> Stdlib.Test.equal(true)
-      Stdlib.equals(1s8, 1s8) |> Stdlib.Test.equal(true)
-      Stdlib.equals(1u8, 1u8) |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ equals(1s128, 1s128) |> Test.equal(true)
+      equals(1u128, 1u128) |> Test.equal(true)
+      equals(1, 1) |> Test.equal(true)
+      equals(1s32, 1s32) |> Test.equal(true)
+      equals(1u32, 1u32) |> Test.equal(true)
+      equals(1s16, 1s16) |> Test.equal(true)
+      equals(1u16, 1u16) |> Test.equal(true)
+      equals(1s8, 1s8) |> Test.equal(true)
+      equals(1u8, 1u8) |> Test.equal(true) ])
 
 
 test notEquals =
-  Stdlib.Test.all(
-    [ 1s128 != 1s128 |> Stdlib.Test.equal(false)
+  Test.all(
+    [ 1s128 != 1s128 |> Test.equal(false)
 
-      1u128 != 1u128 |> Stdlib.Test.equal(false)
+      1u128 != 1u128 |> Test.equal(false)
 
-      1 != 1 |> Stdlib.Test.equal(false)
+      1 != 1 |> Test.equal(false)
 
-      1s32 != 1s32 |> Stdlib.Test.equal(false)
+      1s32 != 1s32 |> Test.equal(false)
 
-      1u32 != 1u32 |> Stdlib.Test.equal(false)
+      1u32 != 1u32 |> Test.equal(false)
 
-      1s16 != 1s16 |> Stdlib.Test.equal(false)
+      1s16 != 1s16 |> Test.equal(false)
 
-      1u16 != 1u16 |> Stdlib.Test.equal(false)
+      1u16 != 1u16 |> Test.equal(false)
 
-      1s8 != 1s8 |> Stdlib.Test.equal(false)
+      1s8 != 1s8 |> Test.equal(false)
 
-      1u8 != 1u8 |> Stdlib.Test.equal(false)
+      1u8 != 1u8 |> Test.equal(false)
 
-      "abc" != "abc" |> Stdlib.Test.equal(false)
+      "abc" != "abc" |> Test.equal(false)
 
-      "abd" != "abc" |> Stdlib.Test.equal(true)
+      "abd" != "abc" |> Test.equal(true)
 
-      Stdlib.DateTime.parse("2021-07-28T22:42:36Z")
-      != Stdlib.DateTime.parse("2019-07-28T22:42:36Z")
-      |> Stdlib.Test.equal(true)
+      DateTime.parse("2021-07-28T22:42:36Z")
+      != DateTime.parse("2019-07-28T22:42:36Z")
+      |> Test.equal(true)
 
-      (fun(a, b) -> a != b)(1s128, 1s128) |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)(1s128, 1s128) |> Test.equal(false)
 
-      (fun(a, b) -> a != b)(1u128, 1u128) |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)(1u128, 1u128) |> Test.equal(false)
 
-      (fun(a, b) -> a != b)(1, 1) |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)(1, 1) |> Test.equal(false)
 
-      (fun(a, b) -> a != b)(1s32, 1s32) |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)(1s32, 1s32) |> Test.equal(false)
 
-      (fun(a, b) -> a != b)(1u32, 1u32) |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)(1u32, 1u32) |> Test.equal(false)
 
-      (fun(a, b) -> a != b)(1s16, 1s16) |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)(1s16, 1s16) |> Test.equal(false)
 
-      (fun(a, b) -> a != b)(1u16, 1u16) |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)(1u16, 1u16) |> Test.equal(false)
 
-      (fun(a, b) -> a != b)(1s8, 1s8) |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)(1s8, 1s8) |> Test.equal(false)
 
-      (fun(a, b) -> a != b)(1u8, 1u8) |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)(1u8, 1u8) |> Test.equal(false)
 
-      (fun(a, b) -> a != b)("abc", "abc") |> Stdlib.Test.equal(false)
+      (fun(a, b) -> a != b)("abc", "abc") |> Test.equal(false)
 
-      (fun(a, b) -> a != b)("abd", "abc") |> Stdlib.Test.equal(true)
+      (fun(a, b) -> a != b)("abd", "abc") |> Test.equal(true)
 
       (fun(a, b) -> a != b)(
-        Stdlib.DateTime.parse("2021-07-28T22:42:36Z"),
-        Stdlib.DateTime.parse("2019-07-28T22:42:36Z"))
-      |> Stdlib.Test.equal(true) ])
+        DateTime.parse("2021-07-28T22:42:36Z"),
+        DateTime.parse("2019-07-28T22:42:36Z"))
+      |> Test.equal(true) ])
 
 
 test stdlibNotEquals =
-  Stdlib.Test.all(
-    [ Stdlib.notEquals(1s128, 1s128) |> Stdlib.Test.equal(false)
+  Test.all(
+    [ Stdlib.notEquals(1s128, 1s128) |> Test.equal(false)
 
-      Stdlib.notEquals(1u128, 1u128) |> Stdlib.Test.equal(false)
+      Stdlib.notEquals(1u128, 1u128) |> Test.equal(false)
 
-      Stdlib.notEquals(1, 1) |> Stdlib.Test.equal(false)
+      Stdlib.notEquals(1, 1) |> Test.equal(false)
 
-      Stdlib.notEquals(1s32, 1s32) |> Stdlib.Test.equal(false)
+      Stdlib.notEquals(1s32, 1s32) |> Test.equal(false)
 
-      Stdlib.notEquals(1u32, 1u32) |> Stdlib.Test.equal(false)
+      Stdlib.notEquals(1u32, 1u32) |> Test.equal(false)
 
-      Stdlib.notEquals(1s16, 1s16) |> Stdlib.Test.equal(false)
+      Stdlib.notEquals(1s16, 1s16) |> Test.equal(false)
 
-      Stdlib.notEquals(1u16, 1u16) |> Stdlib.Test.equal(false)
+      Stdlib.notEquals(1u16, 1u16) |> Test.equal(false)
 
-      Stdlib.notEquals(1s8, 1s8) |> Stdlib.Test.equal(false)
+      Stdlib.notEquals(1s8, 1s8) |> Test.equal(false)
 
-      Stdlib.notEquals(1u8, 1u8) |> Stdlib.Test.equal(false)
+      Stdlib.notEquals(1u8, 1u8) |> Test.equal(false)
 
-      Stdlib.notEquals("abc", "abc") |> Stdlib.Test.equal(false)
+      Stdlib.notEquals("abc", "abc") |> Test.equal(false)
 
-      Stdlib.notEquals("abd", "abc") |> Stdlib.Test.equal(true)
+      Stdlib.notEquals("abd", "abc") |> Test.equal(true)
 
       Stdlib.notEquals(
-        Stdlib.DateTime.parse("2021-07-28T22:42:36Z"),
-        Stdlib.DateTime.parse("2019-07-28T22:42:36Z"))
-      |> Stdlib.Test.equal(true) ])
+        DateTime.parse("2021-07-28T22:42:36Z"),
+        DateTime.parse("2019-07-28T22:42:36Z"))
+      |> Test.equal(true) ])
 
 
 // Moving to packages
@@ -786,14 +781,14 @@ test stdlibNotEquals =
 // Twitter.urlencode "https://google.com?q=left shark&l=en" = "https%3A%2F%2Fgoogle.com%3Fq%3Dleft%20shark%26l%3Den" // URL percent encoding
 
 test unwrap =
-  Stdlib.Test.all(
+  Test.all(
     [ Some(5)
       |> Builtin.unwrap
-      |> Stdlib.Test.equal(5)
+      |> Test.equal(5)
 
       Ok(true)
       |> Builtin.unwrap
-      |> Stdlib.Test.equal(true) ])
+      |> Test.equal(true) ])
 
 
 test unwrapNoneRaises =

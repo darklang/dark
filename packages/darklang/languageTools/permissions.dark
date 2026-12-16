@@ -174,11 +174,11 @@ let splitRuleSpecs(text: String): List<String> =
   let finish(current: List<Char>, specs: List<String>): List<String> =
     let spec =
       current
-      |> Stdlib.List.reverse
-      |> Stdlib.String.fromList
-      |> Stdlib.String.trim
+      |> List.reverse
+      |> String.fromList
+      |> String.trim
 
-    if spec == "" then specs else Stdlib.List.prepend(specs, spec)
+    if spec == "" then specs else List.prepend(specs, spec)
 
   let walk(
     remaining: List<Char>,
@@ -187,9 +187,9 @@ let splitRuleSpecs(text: String): List<String> =
     specs: List<String>)
     : List<String> =
     match remaining with
-    | [] -> Stdlib.List.reverse(finish(current, specs))
+    | [] -> List.reverse(finish(current, specs))
     | [c, ...rest] ->
-      match mode, Stdlib.display(c) with
+      match mode, display(c) with
       | Bare, ";" -> walk(rest, TokenMode.Bare, [], finish(current, specs))
       | mode, charText ->
         let next =
@@ -204,9 +204,9 @@ let splitRuleSpecs(text: String): List<String> =
           | EscapedDouble, _ -> TokenMode.DoubleQuoted
           | _ -> mode
 
-        walk(rest, next, Stdlib.List.prepend(current, c), specs)
+        walk(rest, next, List.prepend(current, c), specs)
 
-  walk(Stdlib.String.toList(text), TokenMode.Bare, [], [])
+  walk(String.toList(text), TokenMode.Bare, [], [])
 
 
 /// Every effect with its source case name and its rule name, in the F#
@@ -239,8 +239,8 @@ val effectCases =
 /// fallback is unreachable; it keeps the lookups total without an Option.
 let effectRow(effect: Effect): (Effect * String * String) =
   effectCases
-  |> Stdlib.List.findFirst(fun((e, _case, _name)) -> e == effect)
-  |> Stdlib.Option.withDefault((effect, "Unknown", "unknown"))
+  |> List.findFirst(fun((e, _case, _name)) -> e == effect)
+  |> Option.withDefault((effect, "Unknown", "unknown"))
 
 
 /// What the package fn <param hash> may do, found without running it: whether the analysis
@@ -270,15 +270,15 @@ let effectCaseName(effect: Effect): String =
 /// `"file-read"` -> `FileRead`; None for an unknown rule name.
 let effectOfName(name: String): Option<Effect> =
   effectCases
-  |> Stdlib.List.findFirst(fun((_e, _case, n)) -> n == name)
-  |> Stdlib.Option.map(fun((e, _case, _name)) -> e)
+  |> List.findFirst(fun((_e, _case, n)) -> n == name)
+  |> Option.map(fun((e, _case, _name)) -> e)
 
 
 /// `"FileRead"` -> `FileRead`; None for an unknown case name.
 let effectOfCase(case: String): Option<Effect> =
   effectCases
-  |> Stdlib.List.findFirst(fun((_e, c, _name)) -> c == case)
-  |> Stdlib.Option.map(fun((e, _case, _name)) -> e)
+  |> List.findFirst(fun((_e, c, _name)) -> c == case)
+  |> Option.map(fun((e, _case, _name)) -> e)
 
 
 let empty(): Policy =
@@ -287,9 +287,9 @@ let empty(): Policy =
 
 /// A POSIX absolute path or a Windows drive/UNC path.
 let isAbsolutePath(path: String): Bool =
-  Stdlib.String.startsWith(path, "/")
-  || Stdlib.String.startsWith(path, "\\\\")
-  || Stdlib.String.startsWith(Stdlib.String.dropFirst(path, 1), ":\\")
+  String.startsWith(path, "/")
+  || String.startsWith(path, "\\\\")
+  || String.startsWith(String.dropFirst(path, 1), ":\\")
 
 
 let scope(value: String): Scope<String> =
@@ -302,9 +302,9 @@ let portScope(value: String): Option<Scope<Int64>> =
   if value == "*" then
     Some(Scope.All)
   else
-    Stdlib.Int64.parse(value)
-    |> Stdlib.Result.toOption
-    |> Stdlib.Option.andThen(fun port ->
+    Int64.parse(value)
+    |> Result.toOption
+    |> Option.andThen(fun port ->
       if port >= 0 && port <= 65535 then Some(Scope.Only(port)) else None)
 
 
@@ -341,7 +341,7 @@ let defaultPort(scheme: String): Int64 =
 /// `None` instead of widening the rule.
 let hostAndPort(scheme: String, authority: String): Option<(String * Scope<Int64>)> =
   let withPort(host: String, portText: String): Option<(String * Scope<Int64>)> =
-    portScope(portText) |> Stdlib.Option.map(fun port -> (host, port))
+    portScope(portText) |> Option.map(fun port -> (host, port))
 
   // If both scheme and host are specific, an omitted port uses the scheme's
   // default. If either is a wildcard, an omitted port means any port.
@@ -351,28 +351,28 @@ let hostAndPort(scheme: String, authority: String): Option<(String * Scope<Int64
     else
       Some((host, Scope.Only(defaultPort(scheme))))
 
-  if Stdlib.String.startsWith(authority, "[") then
-    match Stdlib.String.splitFirst(authority, "]") with
+  if String.startsWith(authority, "[") then
+    match String.splitFirst(authority, "]") with
     | None -> None
     | Some((bracketed, rest)) ->
-      let host = Stdlib.String.dropFirst(bracketed, 1)
+      let host = String.dropFirst(bracketed, 1)
       if rest == "" then
         withoutPort(host)
-      else if Stdlib.String.startsWith(rest, ":") then
-        withPort(host, Stdlib.String.dropFirst(rest, 1))
+      else if String.startsWith(rest, ":") then
+        withPort(host, String.dropFirst(rest, 1))
       else
         None
   else
-    match Stdlib.String.splitFirst(authority, ":") with
+    match String.splitFirst(authority, ":") with
     | Some((host, port)) -> withPort(host, port)
     | None -> withoutPort(authority)
 
 
 /// A bare path is exact. Only a trailing /* includes the path and its children.
 let httpPath(path: String): Option<HttpPath> =
-  let subtree = Stdlib.String.endsWith(path, "/*")
-  let root = if subtree then Stdlib.String.dropLast(path, 2) else path
-  if Stdlib.String.contains(root, "*") then
+  let subtree = String.endsWith(path, "/*")
+  let root = if subtree then String.dropLast(path, 2) else path
+  if String.contains(root, "*") then
     None
   else if subtree then
     Some(HttpPath.Subtree(if root == "" then "/" else root))
@@ -384,31 +384,31 @@ let httpPath(path: String): Option<HttpPath> =
 /// 127.0.0.1). An IPv6 address may be given in brackets.
 let serverAddress(address: String): Option<String> =
   let bare =
-    if Stdlib.String.startsWith(address, "[") && Stdlib.String.endsWith(address, "]") then
+    if String.startsWith(address, "[") && String.endsWith(address, "]") then
       address
-      |> Stdlib.String.dropFirst(1)
-      |> Stdlib.String.dropLast(1)
+      |> String.dropFirst(1)
+      |> String.dropLast(1)
     else
       address
 
   if address == "localhost" then
     Some("127.0.0.1")
-  else if Stdlib.Url.isIPv4(address) then
+  else if Url.isIPv4(address) then
     Some(address)
-  else if Stdlib.Url.isIPv6(bare) then
-    Some(Stdlib.String.toLowercase(bare))
+  else if Url.isIPv6(bare) then
+    Some(String.toLowercase(bare))
   else
     None
 
 
 /// A bind address as a URL's host: an IPv6 one in brackets.
 let urlHost(address: String): String =
-  if Stdlib.String.contains(address, ":") then $"[{address}]" else address
+  if String.contains(address, ":") then $"[{address}]" else address
 
 
 /// Use the runtime's URI normalization for every literal rule component.
 let normalizeHttpRule(rule: HttpRule): Option<Rule> =
-  Builtin.permissionNormalizeHttpRule(rule) |> Stdlib.Option.map(fun rule -> Rule.Http(rule))
+  Builtin.permissionNormalizeHttpRule(rule) |> Option.map(fun rule -> Rule.Http(rule))
 
 
 /// Parse a URL for a scoped rule. `*` alone is the broad form. Otherwise:
@@ -417,7 +417,7 @@ let normalizeHttpRule(rule: HttpRule): Option<Rule> =
 /// a subtree ending in `/*`, or no path (any); a query or none (any). Every rendered rule parses back to
 /// itself. Malformed URLs are rejected rather than widened.
 let httpRule(method: String, url: String): Option<Rule> =
-  let method = scope(Stdlib.String.toUppercase(method))
+  let method = scope(String.toUppercase(method))
   if url == "*" then
     Some(
       Rule.Http(
@@ -429,7 +429,7 @@ let httpRule(method: String, url: String): Option<Rule> =
             path = HttpPath.All
             query = Scope.All }))
   else
-    match Stdlib.String.splitFirst(url, "://") with
+    match String.splitFirst(url, "://") with
     | None -> None
     | Some((scheme, rest)) ->
       if scheme != "http" && scheme != "https" && scheme != "*" then
@@ -440,15 +440,15 @@ let httpRule(method: String, url: String): Option<Rule> =
         // Doing it before the path split keeps `https://h?x=1` as host `h`
         // with path `/`, the way the runtime normalizes it.
         let (beforeQuery, query) =
-          match Stdlib.String.splitFirst(rest, "?") with
+          match String.splitFirst(rest, "?") with
           | Some((before, query)) -> (before, Scope.Only("?" + query))
           | None -> (rest, Scope.All)
 
         // No path matches every path; a written path is exact unless it ends in /*.
         let authorityAndPath =
-          match Stdlib.String.splitFirst(beforeQuery, "/") with
+          match String.splitFirst(beforeQuery, "/") with
           | Some((authority, path)) ->
-            httpPath("/" + path) |> Stdlib.Option.map(fun path -> (authority, path))
+            httpPath("/" + path) |> Option.map(fun path -> (authority, path))
           | None -> Some((beforeQuery, HttpPath.All))
 
         match authorityAndPath with
@@ -463,8 +463,8 @@ let httpRule(method: String, url: String): Option<Rule> =
               let hostRule =
                 if host == "*" then
                   HostRule.Any
-                else if Stdlib.String.startsWith(host, "*.") then
-                  HostRule.SubdomainsOf(Stdlib.String.dropFirst(host, 2))
+                else if String.startsWith(host, "*.") then
+                  HostRule.SubdomainsOf(String.dropFirst(host, 2))
                 else
                   HostRule.Exact(host)
 
@@ -483,20 +483,20 @@ let httpRule(method: String, url: String): Option<Rule> =
 let parseRule(args: List<String>): Option<List<Rule>> =
   match args with
   | ["all"] -> Some([ Rule.All ])
-  | ["http", method] -> httpRule(method, "*") |> Stdlib.Option.map(Stdlib.List.singleton)
-  | ["http", method, url] -> httpRule(method, url) |> Stdlib.Option.map(Stdlib.List.singleton)
+  | ["http", method] -> httpRule(method, "*") |> Option.map(List.singleton)
+  | ["http", method, url] -> httpRule(method, url) |> Option.map(List.singleton)
   | ["http-server", address, port] ->
     let address =
       if address == "*" then
         Some(Scope.All)
       else
-        serverAddress(address) |> Stdlib.Option.map(fun address -> Scope.Only(address))
+        serverAddress(address) |> Option.map(fun address -> Scope.Only(address))
 
     match address, portScope(port) with
     | Some(address), Some(port) -> Some([ Rule.HttpServer(address, port) ])
     | _ -> None
   | ["process-exact", executable, ...argv] ->
-    if executable != "*" && Stdlib.Bool.not(isAbsolutePath(executable)) then
+    if executable != "*" && Bool.not(isAbsolutePath(executable)) then
       None
     else
       Some(
@@ -504,14 +504,14 @@ let parseRule(args: List<String>): Option<List<Rule>> =
   | ["process", executable, ...argv] ->
     // The executable is `*` or an absolute path; a relative one would mean a
     // different program in every working directory, so it is not a rule.
-    if executable != "*" && Stdlib.Bool.not(isAbsolutePath(executable)) then
+    if executable != "*" && Bool.not(isAbsolutePath(executable)) then
       None
     else
       Some(
         [ Rule.Process(
             ProcessRule
               { executable = scope(executable)
-                args = if Stdlib.List.isEmpty(argv) then Scope.All else Scope.Only(argv) }) ])
+                args = if List.isEmpty(argv) then Scope.All else Scope.Only(argv) }) ])
   // `file|env read|write [target]`; a missing target means every target.
   // These come after the kinds above so `http GET` and
   // `process EXE` are not mistaken for `<kind> <access>`.
@@ -524,7 +524,7 @@ let parseRule(args: List<String>): Option<List<Rule>> =
   | [name] ->
     match effectOfName(name) with
     | Some(Raise) | Some(Concurrency) -> None
-    | found -> found |> Stdlib.Option.map(fun effect -> [ Rule.Effect(effect) ])
+    | found -> found |> Option.map(fun effect -> [ Rule.Effect(effect) ])
   | _ -> None
 
 
@@ -535,7 +535,7 @@ let parseRule(args: List<String>): Option<List<Rule>> =
 let tokens(text: String): Option<List<String>> =
   let finish(current: List<Char>, soFar: List<String>, active: Bool): List<String> =
     if active then
-      Stdlib.List.prepend(soFar, Stdlib.String.fromList(Stdlib.List.reverse(current)))
+      List.prepend(soFar, String.fromList(List.reverse(current)))
     else
       soFar
 
@@ -549,10 +549,10 @@ let tokens(text: String): Option<List<String>> =
     match remaining with
     | [] ->
       match mode with
-      | Bare -> Some(Stdlib.List.reverse(finish(current, soFar, active)))
+      | Bare -> Some(List.reverse(finish(current, soFar, active)))
       | _ -> None
     | [c, ...rest] ->
-      let s = Stdlib.display(c)
+      let s = display(c)
       match mode with
       | Bare ->
         if s == " " || s == "\t" || s == "\n" then
@@ -565,57 +565,56 @@ let tokens(text: String): Option<List<String>> =
         else if s == "\\" then
           walk(rest, TokenMode.EscapedBare, current, soFar, true)
         else
-          walk(rest, TokenMode.Bare, Stdlib.List.prepend(current, c), soFar, true)
+          walk(rest, TokenMode.Bare, List.prepend(current, c), soFar, true)
       | SingleQuoted ->
         if s == "'" then
           walk(rest, TokenMode.Bare, current, soFar, true)
         else
-          walk(rest, TokenMode.SingleQuoted, Stdlib.List.prepend(current, c), soFar, true)
+          walk(rest, TokenMode.SingleQuoted, List.prepend(current, c), soFar, true)
       | DoubleQuoted ->
         if s == "\"" then
           walk(rest, TokenMode.Bare, current, soFar, true)
         else if s == "\\" then
           walk(rest, TokenMode.EscapedDouble, current, soFar, true)
         else
-          walk(rest, TokenMode.DoubleQuoted, Stdlib.List.prepend(current, c), soFar, true)
-      | EscapedBare -> walk(rest, TokenMode.Bare, Stdlib.List.prepend(current, c), soFar, true)
-      | EscapedDouble ->
-        walk(rest, TokenMode.DoubleQuoted, Stdlib.List.prepend(current, c), soFar, true)
+          walk(rest, TokenMode.DoubleQuoted, List.prepend(current, c), soFar, true)
+      | EscapedBare -> walk(rest, TokenMode.Bare, List.prepend(current, c), soFar, true)
+      | EscapedDouble -> walk(rest, TokenMode.DoubleQuoted, List.prepend(current, c), soFar, true)
 
-  walk(Stdlib.String.toList(Stdlib.String.trim(text)), TokenMode.Bare, [], [], false)
+  walk(String.toList(String.trim(text)), TokenMode.Bare, [], [], false)
 
 
 /// Parse one rule's text (as `permissions allow` would receive it, or as a
 /// denial's `To allow:` hint prints it). Rendered rules round-trip through
 /// this.
 let parseRuleText(text: String): Option<List<Rule>> =
-  tokens(text) |> Stdlib.Option.andThen(parseRule)
+  tokens(text) |> Option.andThen(parseRule)
 
 
 /// Parse a whole policy from rule texts; `deny <rule>` goes to the deny list.
 /// Error carries the first spec that did not parse.
 let parse(specs: List<String>): Result<Policy, String> =
-  Stdlib.List.fold(specs, Ok(empty()), fun(result, spec) ->
+  List.fold(specs, Ok(empty()), fun(result, spec) ->
     match result with
     | Error(error) -> Error(error)
     | Ok(policy) ->
       let rules =
         Permissions.tokens(spec)
-        |> Stdlib.Option.andThen(fun tokens ->
+        |> Option.andThen(fun tokens ->
           let (denied, tokens) =
             match tokens with
             | ["deny", ...rest] -> (true, rest)
             | tokens -> (false, tokens)
 
-          parseRule(tokens) |> Stdlib.Option.map(fun rules -> (denied, rules)))
+          parseRule(tokens) |> Option.map(fun rules -> (denied, rules)))
 
       match rules with
       | None -> Error(spec)
       | Some((denied, rules)) ->
         if denied then
-          Ok({ policy with deny = Stdlib.List.concat(policy.deny, rules) })
+          Ok({ policy with deny = List.concat(policy.deny, rules) })
         else
-          Ok({ policy with allow = Stdlib.List.concat(policy.allow, rules) }))
+          Ok({ policy with allow = List.concat(policy.allow, rules) }))
 
 
 let isAll(scope: Scope<'a>): Bool =
@@ -633,7 +632,7 @@ let scopeText(scope: Scope<String>): String =
 /// A shell-safe token. This is also understood by <fn tokens>, so rendered
 /// policies round-trip internally as well as through an external shell.
 let quoteToken(value: String): String =
-  "'" + Stdlib.String.replaceAll(value, "'", "'\\''") + "'"
+  "'" + String.replaceAll(value, "'", "'\\''") + "'"
 
 
 let renderStringScope(scope: Scope<String>): String =
@@ -646,9 +645,7 @@ let renderHostRule(host: HostRule): String =
   match host with
   | Any -> "*"
   | Exact(host) ->
-    if
-      Stdlib.String.contains(host, ":") && Stdlib.Bool.not(Stdlib.String.startsWith(host, "["))
-    then
+    if String.contains(host, ":") && Bool.not(String.startsWith(host, "[")) then
       "[" + host + "]"
     else
       host
@@ -676,7 +673,7 @@ let renderHttpRule(rule: HttpRule): String =
     let port =
       match rule.port with
       | All -> if rule.host == HostRule.Any then "" else ":*"
-      | Only(port) -> ":" + Stdlib.display(port)
+      | Only(port) -> ":" + display(port)
 
     let path =
       match rule.path with
@@ -702,7 +699,7 @@ let hostWideHttpRule(text: String): Option<String> =
   | Some([Http(rule)]) when rule.path != HttpPath.Subtree("/") ->
     match rule.scheme, rule.host, rule.port with
     | Only(scheme), Exact(_), Only(port) ->
-      let port = if port == defaultPort(scheme) then "" else ":" + Stdlib.display(port)
+      let port = if port == defaultPort(scheme) then "" else ":" + display(port)
       let url = $"{scheme}://{renderHostRule(rule.host)}{port}/*"
       Some($"http {scopeText(rule.method)} {quoteToken(url)}")
     | _ -> None
@@ -722,7 +719,7 @@ let pathWideHttpRule(text: String): Option<String> =
 /// The file rule for the whole folder, plus read or write if the program also needs them.
 let folderFileRules(text: String, alsoNeeded: List<Effect>): Option<List<String>> =
   let folderOf(path: String): Option<String> =
-    match Stdlib.String.splitLast(path, "/") with
+    match String.splitLast(path, "/") with
     | Some((folder, _)) when folder != "" -> Some(folder)
     | _ -> None
 
@@ -738,10 +735,10 @@ let folderFileRules(text: String, alsoNeeded: List<Effect>): Option<List<String>
     | Some(folder) ->
       let wanted =
         [ Effect.FileRead, Effect.FileWrite ]
-        |> Stdlib.List.filter(fun e -> e == effect || Stdlib.List.contains(alsoNeeded, e))
+        |> List.filter(fun e -> e == effect || List.contains(alsoNeeded, e))
 
       wanted
-      |> Stdlib.List.map(fun e ->
+      |> List.map(fun e ->
         if e == Effect.FileRead then
           renderRule(Rule.FileRead(Scope.Only(folder)))
         else
@@ -760,8 +757,8 @@ let renderProcessRule(rule: ProcessRule): String =
   | Only(args) ->
     let args =
       args
-      |> Stdlib.List.map(quoteToken)
-      |> Stdlib.String.join(" ")
+      |> List.map(quoteToken)
+      |> String.join(" ")
 
     $"process {executable} {args}"
 
@@ -775,7 +772,7 @@ let renderRule(rule: Rule): String =
     let port =
       match port with
       | All -> "*"
-      | Only(p) -> Stdlib.display(p)
+      | Only(p) -> display(p)
 
     "http-server " + scopeText(address) + " " + port
   | FileRead(scope) -> "file read " + renderStringScope(scope)
@@ -786,6 +783,6 @@ let renderRule(rule: Rule): String =
 
 
 let render(policy: Policy): List<String> =
-  Stdlib.List.concat(
-    policy.allow |> Stdlib.List.map(renderRule),
-    policy.deny |> Stdlib.List.map(fun rule -> "deny " + renderRule(rule)))
+  List.concat(
+    policy.allow |> List.map(renderRule),
+    policy.deny |> List.map(fun rule -> "deny " + renderRule(rule)))

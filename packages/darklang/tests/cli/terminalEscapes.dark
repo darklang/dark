@@ -16,7 +16,7 @@ let onTerminal(
 
 test oneShotCommandsLeaveKeypadModeAlone = Instance.withInstance(fun i ->
   let out = onTerminal(i, [ ("CLICOLOR_FORCE", "") ], [ "version", "--local" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "Darklang CLI", "the version is printed")
       Instance.doesNotSay(out, "\e[?1h", "no keypad mode")
       Instance.doesNotSay(out, "\e=", "no keypad mode") ]))
@@ -24,7 +24,7 @@ test oneShotCommandsLeaveKeypadModeAlone = Instance.withInstance(fun i ->
 
 /// How many times `needle` appears in `out`.
 let count(out: String, needle: String): Int64 =
-  Stdlib.List.length(Stdlib.String.split(out, needle)) - 1
+  List.length(String.split(out, needle)) - 1
 
 
 test noColorLeavesNoStrayReset = Instance.withInstance(fun i ->
@@ -33,11 +33,11 @@ test noColorLeavesNoStrayReset = Instance.withInstance(fun i ->
   let status = onTerminal(i, env, [ "status" ])
   let resets = count(status, "\e[0m")
   let styles = count(status, "\e[") - resets
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(value, "1", "the value is printed")
       Instance.doesNotSay(value, "\e", "a plain value has no escape codes")
       Instance.says(status, "clean on main", "status answers")
-      resets |> Stdlib.Test.equal(styles) ]))
+      resets |> Test.equal(styles) ]))
 
 
 /// Each argument reaches the command as one word, spaces, quotes and parentheses included.
@@ -52,7 +52,7 @@ test noColorFlagTakesTheColourOut = Instance.withInstance(fun i ->
   let plain = onTerminal(i, env, [ "status" ])
   let before = onTerminal(i, env, [ "--no-color", "status" ])
   let after = onTerminal(i, env, [ "status", "--no-color" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(plain, "\e[32m", "status is coloured on a terminal")
       Instance.says(before, "draft on main", "status answers")
       Instance.doesNotSay(before, "\e[32m", "--no-color before the command")
@@ -78,7 +78,7 @@ test stdoutBytesAreWrittenAsTheyAre = Instance.withInstance(fun i ->
     piped(
       "let _ = Stdlib.print(\"a\")\nlet _ = Stdlib.printAsWritten(\"b\")\nStdlib.print(\"c\")")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(plain, "red", "print writes the text")
       Instance.doesNotSay(plain, "\e[31m", "print removes the colour in a pipe")
       Instance.says(exact, "\e[31mred", "printAsWritten keeps it")

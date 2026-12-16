@@ -6,9 +6,9 @@ module Darklang.Cli.Undo
 let execute(state: AppState, args: List<String>): AppState =
   // A `--flag` is not a name. Without this it reaches the location parser, which answers that a name
   // needs an owner -- a complaint about the name rather than the flag. `undo` takes no flags at all.
-  let flags = args |> Stdlib.List.filter(fun a -> Stdlib.String.startsWith(a, "--"))
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(flags)) then
-    let f = Stdlib.String.join(flags, " ")
+  let flags = args |> List.filter(fun a -> String.startsWith(a, "--"))
+  if Bool.not(List.isEmpty(flags)) then
+    let f = String.join(flags, " ")
     printError($"undo takes no flags, and {f} isn't a name.")
     Stderr.usage("undo <name>")
     failed(state)
@@ -31,7 +31,7 @@ let execute(state: AppState, args: List<String>): AppState =
           // Keep the old hash so callers can follow the restored version.
           let wasAt =
             SCM.Propagation.currentHash(loc)
-            |> Stdlib.Option.withDefault(LanguageTools.ProgramTypes.Hash.Hash(""))
+            |> Option.withDefault(LanguageTools.ProgramTypes.Hash.Hash(""))
 
           match SCM.PackageOps.previousRevision(state.currentBranchId, loc) with
           | None ->
@@ -82,7 +82,7 @@ let help(_state: AppState): String =
     ""
     "  Nothing is destroyed -- every version stays in the store, so re-authoring the version"
     "  you stepped off gets you back." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =

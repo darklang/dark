@@ -6,11 +6,11 @@ test isolatedTestsRunWithAnUnwritableTempDir = Instance.withInstance(fun i ->
   let source =
     "let main(): Int64 =\n  Stdlib.printLine(\"hi\")\n  0\n\ntest prints = main() |> Stdlib.Test.equal(0)\n"
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Printer" ])
   // a file, not a directory: no user, root included, can make a directory in it
   let notADir = Instance.home(i) + "/not-a-dir"
-  let _ = Stdlib.Cli.File.writeAtomic(notADir, "") |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(notADir, "") |> Builtin.unwrap
   let out =
     Instance.call(
       i,
@@ -18,7 +18,7 @@ test isolatedTestsRunWithAnUnwritableTempDir = Instance.withInstance(fun i ->
           env = [ ("TMPDIR", notADir) ] })
 
   let shown = Instance.shown(out)
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(out.exitCode, 0, shown)
       Instance.says(shown, "PASS Me.Printer.prints", "the test ran") ]))
 
@@ -29,7 +29,7 @@ test aTestWorkerMustBeBundled = Instance.withInstance(fun i ->
   let args = [ "--test-worker", "0000abcd", "eval", "1 + 2" ]
   let ran = Instance.call(i, { Instance.command(args) with args = args })
   let (code, out, err) = (ran.exitCode, ran.stdout, ran.stderr)
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "refused")
       Instance.says(err, "Not a bundled fn: 0000abcd", "says why")
       Instance.doesNotSay(out, "3", "nothing ran") ]))

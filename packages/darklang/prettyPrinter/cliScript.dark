@@ -17,40 +17,40 @@ let sourceFileAtWidth(
               sourceFileOps(source.declarations))) }
 
   let declsPart =
-    Stdlib.List.fold(source.declarations, [], fun(acc, decl) ->
+    List.fold(source.declarations, [], fun(acc, decl) ->
       match decl with
       | Module(moduleDecl) ->
         let prettyPrinted = definitions(ctx, moduleDecl)
-        acc |> Stdlib.List.prepend(prettyPrinted)
+        acc |> List.prepend(prettyPrinted)
       | Type(typeDecl) ->
         let prettyPrinted = packageType(ctx, typeDecl)
-        acc |> Stdlib.List.prepend(prettyPrinted)
+        acc |> List.prepend(prettyPrinted)
       | Value(valDecl) ->
         let prettyPrinted = packageValue(ctx, valDecl)
-        acc |> Stdlib.List.prepend(prettyPrinted)
+        acc |> List.prepend(prettyPrinted)
       | Function(fnDecl) ->
         let prettyPrinted = packageFn(ctx, fnDecl)
-        acc |> Stdlib.List.prepend(prettyPrinted)
+        acc |> List.prepend(prettyPrinted)
       | Trait(traitDecl) ->
         let prettyPrinted = packageTrait(ctx, traitDecl)
-        acc |> Stdlib.List.prepend(prettyPrinted)
+        acc |> List.prepend(prettyPrinted)
       | Impl(implDecl) ->
         let prettyPrinted = packageImpl(ctx, implDecl)
-        acc |> Stdlib.List.prepend(prettyPrinted)
+        acc |> List.prepend(prettyPrinted)
       | Test(testDecl) ->
         let prettyPrinted = packageTest(ctx, testDecl)
-        acc |> Stdlib.List.prepend(prettyPrinted))
-    |> Stdlib.List.reverse
+        acc |> List.prepend(prettyPrinted))
+    |> List.reverse
 
   let exprsPart =
-    Stdlib.List.fold(source.exprsToEval, [], fun(acc, expr) ->
+    List.fold(source.exprsToEval, [], fun(acc, expr) ->
       let prettyPrinted = ProgramTypes.expr(ctx, expr)
-      acc |> Stdlib.List.prepend(prettyPrinted))
-    |> Stdlib.List.reverse
+      acc |> List.prepend(prettyPrinted))
+    |> List.reverse
 
   [ declsPart, exprsPart ]
-  |> Stdlib.List.flatten
-  |> Stdlib.String.join("\n\n")
+  |> List.flatten
+  |> String.join("\n\n")
 
 
 /// <param declarations> as the ops that would add them.
@@ -60,15 +60,15 @@ let sourceFileOps(
   let ofDefinitions(
     d: LanguageTools.ProgramTypes.Definitions)
     : List<LanguageTools.ProgramTypes.PackageOp> =
-    Stdlib.List.flatten(
-      [ Stdlib.List.map(d.types, fun t -> LanguageTools.ProgramTypes.PackageOp.AddType(t))
-        Stdlib.List.map(d.values, fun v -> LanguageTools.ProgramTypes.PackageOp.AddValue(v))
-        Stdlib.List.map(d.fns, fun f -> LanguageTools.ProgramTypes.PackageOp.AddFn(f))
-        Stdlib.List.map(d.traits, fun t -> LanguageTools.ProgramTypes.PackageOp.AddTrait(t))
-        Stdlib.List.map(d.impls, fun i -> LanguageTools.ProgramTypes.PackageOp.AddTraitImpl(i)) ])
+    List.flatten(
+      [ List.map(d.types, fun t -> LanguageTools.ProgramTypes.PackageOp.AddType(t))
+        List.map(d.values, fun v -> LanguageTools.ProgramTypes.PackageOp.AddValue(v))
+        List.map(d.fns, fun f -> LanguageTools.ProgramTypes.PackageOp.AddFn(f))
+        List.map(d.traits, fun t -> LanguageTools.ProgramTypes.PackageOp.AddTrait(t))
+        List.map(d.impls, fun i -> LanguageTools.ProgramTypes.PackageOp.AddTraitImpl(i)) ])
 
   declarations
-  |> Stdlib.List.map(fun d ->
+  |> List.map(fun d ->
     match d with
     | Module(defs) -> ofDefinitions(defs)
     | Type(t) -> [ LanguageTools.ProgramTypes.PackageOp.AddType(t) ]
@@ -77,7 +77,7 @@ let sourceFileOps(
     | Trait(t) -> [ LanguageTools.ProgramTypes.PackageOp.AddTrait(t) ]
     | Impl(i) -> [ LanguageTools.ProgramTypes.PackageOp.AddTraitImpl(i) ]
     | Test(t) -> [ LanguageTools.ProgramTypes.PackageOp.AddTest(t) ])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// The width `.dark` source is written to: what `dark view --raw` and `dark edit` print at,

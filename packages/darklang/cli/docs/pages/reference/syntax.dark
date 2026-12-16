@@ -6,9 +6,9 @@ val aliases = [ "lang" ]
 /// The parser's keywords on two lines, so the list fits 80 columns.
 let keywordLines(): String =
   let keywords = LanguageTools.Parser.keywords
-  let half = (Stdlib.List.length(keywords) + 1) / 2
-  let first = Stdlib.String.join(Stdlib.List.take(keywords, half), ", ")
-  let rest = Stdlib.String.join(Stdlib.List.drop(keywords, half), ", ")
+  let half = (List.length(keywords) + 1) / 2
+  let first = String.join(List.take(keywords, half), ", ")
+  let rest = String.join(List.drop(keywords, half), ", ")
   $"{first},\n{rest}"
 
 
@@ -446,7 +446,7 @@ let total(item: Item): Int64 =
   subtotal + tax
 
 test totalAddsTax =
-  Stdlib.Test.equal(total(Item { price = 3, quantity = 2 }), 8)
+  Test.equal(total(Item { price = 3, quantity = 2 }), 8)
 ```
 
 A package module starts with the `module` keyword followed by its name.
@@ -470,7 +470,7 @@ qualifying a call. See `dark docs functions` for how calls resolve names.
 ### Test declarations
 
 ```dark typecheck
-test addition = Stdlib.Test.equal(2 + 2, 4)
+test addition = Test.equal(2 + 2, 4)
 ```
 
 `test name = expression` declares a package test.

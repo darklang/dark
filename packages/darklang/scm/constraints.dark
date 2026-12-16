@@ -70,7 +70,7 @@ let resolutionsFor(k: Kind): List<String> =
 
 /// Is <param choice> a resolution this kind offers?
 let offersResolution(k: Kind, choice: String): Bool =
-  Stdlib.List.contains(resolutionsFor(k), choice)
+  List.contains(resolutionsFor(k), choice)
 
 
 /// Which of two implementations of one trait for one type a call runs.
@@ -120,7 +120,7 @@ type Finding =
 
 
 let fqnOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =
-  let mods = Stdlib.String.join(loc.modules, ".")
+  let mods = String.join(loc.modules, ".")
   if mods == "" then
     $"{loc.owner}.{loc.name}"
   else
@@ -142,15 +142,15 @@ let findingId(
   discriminator: String)
   : String =
   let raw = $"{fqnOf(usage)}|{fqnOf(dependency)}|{discriminator}"
-  let digest = Stdlib.Base16.encode(Stdlib.Crypto.sha256(Stdlib.Utf8.encode(raw)))
-  Stdlib.String.toLowercase(Stdlib.String.first(digest, 8))
+  let digest = Base16.encode(Crypto.sha256(Utf8.encode(raw)))
+  String.toLowercase(String.first(digest, 8))
 
 
 /// Find callers that still use an older version of a dependency.
 /// Check each caller's reference names, since callers can follow different aliases.
 let outdatedFindings(edges: List<Deps.StaleReference>): List<Finding> =
   edges
-  |> Stdlib.List.map(fun((usage, caller, target, dependency, current)) ->
+  |> List.map(fun((usage, caller, target, dependency, current)) ->
     let using = LanguageTools.ProgramTypes.Reference.hash(target)
     let dependencyKind = LanguageTools.ProgramTypes.Reference.kind(target)
     Finding
@@ -166,12 +166,12 @@ let outdatedFindings(edges: List<Deps.StaleReference>): List<Finding> =
         dependencyKind = dependencyKind
         detail =
           FindingDetail.Versions(using, LanguageTools.ProgramTypes.Reference.hash(current)) })
-  |> Stdlib.List.uniqueBy(fun f -> f.id)
-  |> Stdlib.List.sortBy(fun f -> fqnOf(f.usage) + ":" + fqnOf(f.dependency))
+  |> List.uniqueBy(fun f -> f.id)
+  |> List.sortBy(fun f -> fqnOf(f.usage) + ":" + fqnOf(f.dependency))
 
 
 let outdatedUsagesOn(branchId: Uuid): Result<List<Finding>, String> =
-  Deps.review(branchId, []) |> Stdlib.Result.map(fun((stale, _)) -> outdatedFindings(stale))
+  Deps.review(branchId, []) |> Result.map(fun((stale, _)) -> outdatedFindings(stale))
 
 
 /// Ack ids, read from the shared conflicts record.
@@ -186,7 +186,7 @@ let outdatedUsagesOn(branchId: Uuid): Result<List<Finding>, String> =
 /// Deliberately NOT scoped to a branch: a constraint is a property of the STORE, so a branch filter would
 /// make an ack given on main stop counting the moment you switched.
 let ackedIds(): List<String> =
-  Conflicts.query(Conflicts.ConflictFilter.AckedConstraints) |> Stdlib.List.map(fun row -> row.id)
+  Conflicts.query(Conflicts.ConflictFilter.AckedConstraints) |> List.map(fun row -> row.id)
 
 
 /// Two visible implementations of one trait for one type, on <param branchId>, and which one a
@@ -209,12 +209,12 @@ let ackedIds(): List<String> =
 let typeKey(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): String =
   let keys(ts: List<LanguageTools.RuntimeTypes.TypeReference>): String =
     ts
-    |> Stdlib.List.map(fun a -> typeKey(branchId, a))
-    |> Stdlib.String.join(", ")
+    |> List.map(fun a -> typeKey(branchId, a))
+    |> String.join(", ")
 
   match t with
   | TStream(inner) -> $"Stream<{typeKey(branchId, inner)}>"
-  | TTuple(first, second, rest) -> $"({keys(Stdlib.List.concat([ first, second ], rest))})"
+  | TTuple(first, second, rest) -> $"({keys(List.concat([ first, second ], rest))})"
   | TList(inner) -> $"List<{typeKey(branchId, inner)}>"
   | TDict(k, v) -> $"Dict<{typeKey(branchId, k)}, {typeKey(branchId, v)}>"
   | TCustomType(nr, args) ->
@@ -230,13 +230,11 @@ let typeKey(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): String
 let rivalPairs(candidates: List<(String * 'a)>): List<('a * 'a)> =
   let (_groups, pairs) =
     candidates
-    |> Stdlib.List.reverse
-    |> Stdlib.List.fold((Dict {}, []), fun((groups, pairs), (key, candidate)) ->
-      let later = Stdlib.Dict.get(groups, key) |> Stdlib.Option.withDefault([])
-      let nextPairs = Stdlib.List.map(later, fun other -> (candidate, other))
-      (
-        Stdlib.Dict.set(groups, key, Stdlib.List.prepend(later, candidate)),
-        Stdlib.List.concat(nextPairs, pairs)))
+    |> List.reverse
+    |> List.fold((Dict {}, []), fun((groups, pairs), (key, candidate)) ->
+      let later = Dict.get(groups, key) |> Option.withDefault([])
+      let nextPairs = List.map(later, fun other -> (candidate, other))
+      (Dict.set(groups, key, List.prepend(later, candidate)), List.concat(nextPairs, pairs)))
 
   pairs
 
@@ -252,7 +250,7 @@ let detectRivalImplementations(branchId: Uuid): List<Finding> =
 
   let traits = (LanguageTools.PackageManager.Search.search(branchId, query)).traits
   traits
-  |> Stdlib.List.map(fun t ->
+  |> List.map(fun t ->
     // The self type as compared. A name resolution carries the name as WRITTEN (`Point`
     // here, `Scratch.Shapes.Point` there) beside the hash it resolved to, so structural
     // equality says two spellings of one type differ. Compare by hash (`typeKey`).
@@ -261,11 +259,11 @@ let detectRivalImplementations(branchId: Uuid): List<Finding> =
     // `dark status` runs this every time.
     let candidates =
       LanguageTools.PackageManager.Trait.impls(branchId, t.entity.hash)
-      |> Stdlib.List.map(fun c -> (typeKey(branchId, c.self), c))
+      |> List.map(fun c -> (typeKey(branchId, c.self), c))
 
     candidates
     |> rivalPairs
-    |> Stdlib.List.filterMap(fun((c, d)) ->
+    |> List.filterMap(fun((c, d)) ->
       let selfStr = PrettyPrinter.RuntimeTypes.typeReference(branchId, c.self)
       let locOf(
         h: LanguageTools.ProgramTypes.Hash)
@@ -296,7 +294,7 @@ let detectRivalImplementations(branchId: Uuid): List<Finding> =
               dependencyKind = LanguageTools.ProgramTypes.ItemKind.Trait
               detail = FindingDetail.Rivals(selfStr, other, choice) })
       | _, _ -> None))
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// Find outdated references on a non-main branch, including inherited callers.
@@ -322,8 +320,7 @@ let detectWithOutdated(outdated: Result<List<Finding>, String>): Detection =
     | Error(e) -> ([], [ e ])
 
   Detection
-    { findings =
-        Stdlib.List.flatten([ outdated, detectRivalImplementations(PackageOps.currentBranch()) ])
+    { findings = List.flatten([ outdated, detectRivalImplementations(PackageOps.currentBranch()) ])
       blocked = outdatedBlocked }
 
 
@@ -331,8 +328,8 @@ let detectWithOutdated(outdated: Result<List<Finding>, String>): Detection =
 let pendingWithOutdated(outdated: Result<List<Finding>, String>): Detection =
   let ackedSet =
     ackedIds()
-    |> Stdlib.List.map(fun a -> (a, true))
-    |> Stdlib.Dict.fromEntries
+    |> List.map(fun a -> (a, true))
+    |> Dict.fromEntries
 
   let detected = detectWithOutdated(outdated)
 
@@ -340,13 +337,13 @@ let pendingWithOutdated(outdated: Result<List<Finding>, String>): Detection =
   Detection
     { findings =
         detected.findings
-        |> Stdlib.List.filter(fun s ->
+        |> List.filter(fun s ->
           let isAcked =
-            match Stdlib.Dict.get(ackedSet, s.id) with
+            match Dict.get(ackedSet, s.id) with
             | Some(_) -> true
             | None -> false
 
-          Stdlib.Bool.not(isAcked))
+          Bool.not(isAcked))
       blocked = detected.blocked }
 
 

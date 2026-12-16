@@ -5,9 +5,7 @@ module Darklang.LanguageTools.Tests.NameResolver
 let resolveFn(
   currentModule: List<String>,
   given: List<String>)
-  : Stdlib.Result.Result<
-  String,
-  LanguageTools.ProgramTypes.NameResolutionError> =
+  : Result.Result<String, LanguageTools.ProgramTypes.NameResolutionError> =
   let ctx =
     LanguageTools.NameResolver.NRContext
       { onMissing = LanguageTools.NameResolver.OnMissing.Allow
@@ -21,40 +19,37 @@ let resolveFn(
   (LanguageTools.NameResolver.FnName.resolve(
      ctx,
      LanguageTools.WrittenTypes.Name.Unresolved(range, given))).resolved
-  |> Stdlib.Result.map(fun r ->
+  |> Result.map(fun r ->
     match r.location with
     | Some(l) ->
-      Stdlib.String.join(
-        Stdlib.List.flatten([ [ l.owner ], l.modules, [ l.name ] ]),
-        ".")
+      String.join(List.flatten([ [ l.owner ], l.modules, [ l.name ] ]), ".")
     | None -> "")
 
 
 let candidates(currentModule: List<String>, given: List<String>): List<String> =
-  let modules = Stdlib.List.dropLast(given)
-  let name = Stdlib.List.last(given) |> Builtin.unwrap
+  let modules = List.dropLast(given)
+  let name = List.last(given) |> Builtin.unwrap
   LanguageTools.NameResolver.namesToTry(
     "Darklang",
     currentModule,
     LanguageTools.NameResolver.GenericName
       { modules = modules, name = name, version = 0 })
-  |> Stdlib.List.map(fun n ->
-    Stdlib.String.join(Stdlib.List.append(n.modules, n.name), "."))
+  |> List.map(fun n -> String.join(List.append(n.modules, n.name), "."))
 
 
 test bareStdlibFn =
   resolveFn([ "Cli", "Probe" ], [ "printLine" ])
-  |> Stdlib.Test.equal(Ok("Darklang.Stdlib.printLine"))
+  |> Test.equal(Ok("Darklang.Stdlib.printLine"))
 
 
 test bareStdlibModuleFn =
   resolveFn([ "Cli", "Probe" ], [ "List", "map" ])
-  |> Stdlib.Test.equal(Ok("Darklang.Stdlib.List.map"))
+  |> Test.equal(Ok("Darklang.Stdlib.List.map"))
 
 
 test stdlibComesLast =
   candidates([ "Cli" ], [ "printLine" ])
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ "Darklang.Cli.printLine"
       "Darklang.printLine"
       "printLine"
@@ -63,9 +58,8 @@ test stdlibComesLast =
 
 test unknownStaysNotFound =
   resolveFn([ "Cli", "Probe" ], [ "noSuchFnAnywhere" ])
-  |> Stdlib.Test.equal(
-    Error(LanguageTools.ProgramTypes.NameResolutionError.NotFound))
+  |> Test.equal(Error(LanguageTools.ProgramTypes.NameResolutionError.NotFound))
 
 
 test packageCodeCallsStdlibBare =
-  Stdlib.List.map([ 1, 2 ], fun x -> x + 1) |> Stdlib.Test.equal([ 2, 3 ])
+  List.map([ 1, 2 ], fun x -> x + 1) |> Test.equal([ 2, 3 ])

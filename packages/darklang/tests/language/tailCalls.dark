@@ -59,38 +59,36 @@ let countDown(i: Int64, label: String): Int64 =
 
 
 test selfTailCalls =
-  Stdlib.Test.all(
-    [ count(300000, 0) |> Stdlib.Test.equal(45000150000)
-      walk(Stdlib.List.range(1, 100000), 0) |> Stdlib.Test.equal(5000050000)
-      lengthOf(Stdlib.List.repeat(100000, "x"), 0) |> Stdlib.Test.equal(100000)
-      lastOf([ 1, 2, 3 ], 0) |> Stdlib.Test.equal(3)
-      lastOf([], "none") |> Stdlib.Test.equal("none")
-      applyAfter(100000, fun x -> x + 7) |> Stdlib.Test.equal(7) ])
+  Test.all(
+    [ count(300000, 0) |> Test.equal(45000150000)
+      walk(List.range(1, 100000), 0) |> Test.equal(5000050000)
+      lengthOf(List.repeat(100000, "x"), 0) |> Test.equal(100000)
+      lastOf([ 1, 2, 3 ], 0) |> Test.equal(3)
+      lastOf([], "none") |> Test.equal("none")
+      applyAfter(100000, fun x -> x + 7) |> Test.equal(7) ])
 
 
-test deepRecursionThatIsNotATailCall =
-  sumTo(100000) |> Stdlib.Test.equal(5000050000)
+test deepRecursionThatIsNotATailCall = sumTo(100000) |> Test.equal(5000050000)
 
 
 test mutualRecursion =
-  Stdlib.Test.all(
-    [ isEven(10000) |> Stdlib.Test.equal(true)
-      isOdd(10001) |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ isEven(10000) |> Test.equal(true), isOdd(10001) |> Test.equal(true) ])
 
 
 test nestedSelfTailCalls =
-  Stdlib.Test.all(
+  Test.all(
     [ (let loop(i: Int64, acc: Int64): Int64 =
          if i == 0 then acc else loop(i - 1, acc + 1)
        loop(300000, 0))
-      |> Stdlib.Test.equal(300000)
+      |> Test.equal(300000)
 
       // closes over a binding, and keeps it each turn
       (let step = 2
        let loop(i: Int64, acc: Int64): Int64 =
          if i == 0 then acc else loop(i - 1, acc + step)
        loop(1000, 0))
-      |> Stdlib.Test.equal(2000) ])
+      |> Test.equal(2000) ])
 
 
 test resultCheckedAtTheEnd =

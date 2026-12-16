@@ -11,33 +11,33 @@ module Darklang.Cli.Workspace
 let effectsText(effects: String): String =
   let paint(part: String): String =
     if part == "none" || part == "no effects" then
-      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.green, part)
+      Cli.UI.Colors.colorize(Cli.UI.Colors.green, part)
     else if part == "native" || part == "process" then
-      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.orange, part)
-    else if Stdlib.String.startsWith(part, "depends on") then
-      Stdlib.Cli.UI.Colors.dimText(part)
+      Cli.UI.Colors.colorize(Cli.UI.Colors.orange, part)
+    else if String.startsWith(part, "depends on") then
+      Cli.UI.Colors.dimText(part)
     else
-      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, part)
+      Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, part)
 
-  let parts = Stdlib.String.split(effects, ", ") |> Stdlib.List.map(paint)
-  Stdlib.String.join(parts, Stdlib.Cli.UI.Colors.dimText(", "))
+  let parts = String.split(effects, ", ") |> List.map(paint)
+  String.join(parts, Cli.UI.Colors.dimText(", "))
 
 
 /// A section heading on the item page: one word, bold cyan, no rules. Cyan
 /// so it cannot be mistaken for the frame's purple focus title.
 let sectionHeading(label: String): String =
-  Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.bold + Stdlib.Cli.UI.Colors.cyan, label)
+  Cli.UI.Colors.colorize(Cli.UI.Colors.bold + Cli.UI.Colors.cyan, label)
 
 
 /// A `label   value` row under a section heading: the label dim in a fixed
 /// column, the value as it came.
 let factRow(label: String, value: String): String =
-  "  " + Stdlib.Cli.UI.Colors.dimText(Stdlib.Text.padEndToWidth(label, 11)) + value
+  "  " + Cli.UI.Colors.dimText(Text.padEndToWidth(label, 11)) + value
 
 
 /// A dim note under a fact row, aligned with its value.
 let factNote(note: String): String =
-  "             " + Stdlib.Cli.UI.Colors.dimText(note)
+  "             " + Cli.UI.Colors.dimText(note)
 
 
 /// The function's effects and approval status, without instance-wide rules.
@@ -48,7 +48,7 @@ val accessHeading = sectionHeading("access")
 let accessSummaryLines(accountId: Option<Uuid>, hash: String): List<String> =
   let facts = Permissions.Command.accessFacts(accountId, hash)
   let requires =
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ factRow(
             "requires",
             effectsText(
@@ -63,31 +63,30 @@ let accessSummaryLines(accountId: Option<Uuid>, hash: String): List<String> =
     if facts.bundled then
       [ factRow(
           "approval",
-          Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.green, "none needed")
-          + Stdlib.Cli.UI.Colors.dimText(" · bundled Darklang code")) ]
-    else if Stdlib.Bool.not(Stdlib.List.isEmpty(facts.approvedAs)) then
+          Cli.UI.Colors.colorize(Cli.UI.Colors.green, "none needed")
+          + Cli.UI.Colors.dimText(" · bundled Darklang code")) ]
+    else if Bool.not(List.isEmpty(facts.approvedAs)) then
       [ factRow(
           "approval",
-          Stdlib.Cli.UI.Colors.colorize(
-            Stdlib.Cli.UI.Colors.green,
-            "approved as " + Stdlib.String.join(facts.approvedAs, ", "))) ]
+          Cli.UI.Colors.colorize(
+            Cli.UI.Colors.green,
+            "approved as " + String.join(facts.approvedAs, ", "))) ]
     else
-      [ factRow("approval", Stdlib.Cli.UI.Colors.dimText("uses instance defaults")) ]
+      [ factRow("approval", Cli.UI.Colors.dimText("uses instance defaults")) ]
 
-  Stdlib.List.flatten([ [ accessHeading ], requires, approval ])
+  List.flatten([ [ accessHeading ], requires, approval ])
 
 
 let testOutcomeLines(branchId: Uuid, hash: LanguageTools.ProgramTypes.Hash): List<String> =
   match Packages.Test.lastOutcome(branchId, hash) with
-  | Some(Passed) -> [ Stdlib.Cli.UI.Colors.success("✓ passed (this build)") ]
+  | Some(Passed) -> [ Cli.UI.Colors.success("✓ passed (this build)") ]
   | Some(Failed(messages)) ->
-    Stdlib.List.prepend(
-      messages |> Stdlib.List.map(fun m -> Stdlib.Cli.UI.Colors.dimText("  " + m)),
-      Stdlib.Cli.UI.Colors.error("✗ failed (this build)"))
+    List.prepend(
+      messages |> List.map(fun m -> Cli.UI.Colors.dimText("  " + m)),
+      Cli.UI.Colors.error("✗ failed (this build)"))
   | Some(RuntimeFailed(message)) ->
-    [ Stdlib.Cli.UI.Colors.error("✗ error (this build)")
-      Stdlib.Cli.UI.Colors.dimText("  " + message) ]
-  | None -> [ Stdlib.Cli.UI.Colors.dimText("no result for this build -- `:test run` runs it") ]
+    [ Cli.UI.Colors.error("✗ error (this build)"), Cli.UI.Colors.dimText("  " + message) ]
+  | None -> [ Cli.UI.Colors.dimText("no result for this build -- `:test run` runs it") ]
 
 
 /// <fn selectedFunctionTestRows>, from a lookup and a dependents read the caller already made.
@@ -163,10 +162,10 @@ let itemLines(
       | [] -> ("(not found)", [])
 
   // A comment, so the highlighter above the access block colours it like the values.
-  let sourceLines = Stdlib.String.split(src, "\n")
+  let sourceLines = String.split(src, "\n")
   match accessReport with
   | [] -> sourceLines
-  | report -> Stdlib.List.flatten([ sourceLines, [ "" ], report ])
+  | report -> List.flatten([ sourceLines, [ "" ], report ])
 
 
 /// The Docs topic the cursor is on, resolved by name rather than by position.
@@ -177,11 +176,11 @@ let itemLines(
 let selectedDocTopic(item: BodyItem): Option<Docs.Command.Topics.DocTopic> =
   // Rows read "<name>  ·  <description>"; the name is what identifies the topic.
   let leaf =
-    Stdlib.String.split(item.name, "  ·  ")
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault(item.name)
+    String.split(item.name, "  ·  ")
+    |> List.head
+    |> Option.withDefault(item.name)
 
-  Docs.Command.Topics.allTopics() |> Stdlib.List.findFirst(fun t -> t.name == leaf)
+  Docs.Command.Topics.allTopics() |> List.findFirst(fun t -> t.name == leaf)
 
 
 /// The Docs topic content for <param item>.
@@ -195,12 +194,12 @@ let docContent(item: BodyItem): String =
 /// answer `dark traces inspect <id>` gives, because it is the same row.
 let traceDetail(branchId: Uuid, item: BodyItem): String =
   match TraceVerbs.find(item.name) with
-  | Error(e) -> Stdlib.Cli.UI.Colors.dimText(e)
+  | Error(e) -> Cli.UI.Colors.dimText(e)
   | Ok(trace) ->
     let lineage =
       match trace.parent with
       | Some((parent, at)) ->
-        [ $"forked from {Text.shortIdText(parent)} at position {Stdlib.display(at)}" ]
+        [ $"forked from {Text.shortIdText(parent)} at position {display(at)}" ]
       | None -> []
 
     let pinned =
@@ -213,17 +212,16 @@ let traceDetail(branchId: Uuid, item: BodyItem): String =
       match Tracing.Store.view(trace.id) with
       | None -> [ "log: not kept (dropped to make room, or recording was off)" ]
       | Some(data) ->
-        let logged = data.functionCalls |> Stdlib.List.filter(fun c -> c.ord >= 0)
+        let logged = data.functionCalls |> List.filter(fun c -> c.ord >= 0)
         match logged with
         | [] -> [ "log: this trace touched nothing outside itself" ]
         | _ ->
-          Stdlib.List.prepend(
-            Stdlib.List.take(logged, 12)
-            |> Stdlib.List.map(fun c -> $"  {Stdlib.display(c.seq)}  {c.fnName}"),
-            $"log: {Text.plural(Stdlib.List.length(logged), "call")} with effects")
+          List.prepend(
+            List.take(logged, 12) |> List.map(fun c -> $"  {display(c.seq)}  {c.fnName}"),
+            $"log: {Text.plural(List.length(logged), "call")} with effects")
 
     let header =
-      [ Stdlib.Cli.UI.Colors.boldText(trace.entry)
+      [ Cli.UI.Colors.boldText(trace.entry)
         ""
         $"id      {trace.id}"
         $"status  {TraceVerbs.statusText(trace.status)}"
@@ -236,17 +234,17 @@ let traceDetail(branchId: Uuid, item: BodyItem): String =
     // function to read them through, which a trace does not have just one of.
     let footer =
       [ ""
-        Stdlib.Cli.UI.Colors.dimText("r resume    p pin    x delete")
+        Cli.UI.Colors.dimText("r resume    p pin    x delete")
         ""
-        Stdlib.Cli.UI.Colors.dimText(
+        Cli.UI.Colors.dimText(
           $"dark traces fork {Text.shortIdText(trace.id)} --at <n>   branch from a position")
 
-        Stdlib.Cli.UI.Colors.dimText(
+        Cli.UI.Colors.dimText(
           "dark traces show <fn>   that function's code, with this trace's values beside it") ]
 
     [ header, lineage, pinned, [ "" ], calls, footer ]
-    |> Stdlib.List.flatten
-    |> Stdlib.String.join("\n")
+    |> List.flatten
+    |> String.join("\n")
 
 
 /// The item page's first line: the kind with its glyph, the short content
@@ -260,28 +258,28 @@ let itemMeta(
   let itemAt =
     if item.kind == "fn" then
       results.fns
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun i -> (i.location, i.entity.hash))
+      |> List.head
+      |> Option.map(fun i -> (i.location, i.entity.hash))
     else if item.kind == "type" then
       results.types
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun i -> (i.location, i.entity.hash))
+      |> List.head
+      |> Option.map(fun i -> (i.location, i.entity.hash))
     else if item.kind == "trait" then
       results.traits
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun i -> (i.location, i.entity.hash))
+      |> List.head
+      |> Option.map(fun i -> (i.location, i.entity.hash))
     else if item.kind == "impl" then
       results.impls
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun i -> (i.location, i.entity.hash))
+      |> List.head
+      |> Option.map(fun i -> (i.location, i.entity.hash))
     else if item.kind == "test" then
       results.tests
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun i -> (i.location, i.entity.hash))
+      |> List.head
+      |> Option.map(fun i -> (i.location, i.entity.hash))
     else
       results.values
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun i -> (i.location, i.entity.hash))
+      |> List.head
+      |> Option.map(fun i -> (i.location, i.entity.hash))
 
   let short =
     match itemAt with
@@ -308,13 +306,12 @@ let itemMeta(
     | Some((location, h)) ->
       let sets = Packages.Query.loadDeprecationSets(branchId)
       if Packages.Query.isDeprecatedAtLocation(sets, location, h) then
-        "  " + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.yellow, "⚠ deprecated")
+        "  " + Cli.UI.Colors.colorize(Cli.UI.Colors.yellow, "⚠ deprecated")
       else
         ""
     | None -> ""
 
-  Stdlib.Cli.UI.Colors.dimText(changeIcon(kindLabel) + " " + kindLabel + " · " + short)
-  + deprecation
+  Cli.UI.Colors.dimText(changeIcon(kindLabel) + " " + kindLabel + " · " + short) + deprecation
 
 
 /// `detailLines` with only its source highlighted, for the Inspect pane and the item reader.
@@ -328,25 +325,21 @@ let itemMeta(
 /// silently losing highlighting.
 let highlightSourceLines(page: List<String>): List<String> =
   let srcCount =
-    Stdlib.List.findFirstIndex(page, fun l -> l == accessHeading)
-    |> Stdlib.Option.withDefault(Stdlib.List.length(page))
+    List.findFirstIndex(page, fun l -> l == accessHeading) |> Option.withDefault(List.length(page))
 
-  let srcPlain = Stdlib.List.take(page, srcCount)
-  let access = Stdlib.List.drop(page, srcCount)
-  let h =
-    SyntaxHighlighting.highlightCode(Stdlib.String.join(srcPlain, "\n"))
-    |> Stdlib.String.split("\n")
-
+  let srcPlain = List.take(page, srcCount)
+  let access = List.drop(page, srcCount)
+  let h = SyntaxHighlighting.highlightCode(String.join(srcPlain, "\n")) |> String.split("\n")
   let highlighted =
-    if Stdlib.List.length(h) == Stdlib.List.length(srcPlain) then
+    if List.length(h) == List.length(srcPlain) then
       h
     else
-      Stdlib.List.append(
+      List.append(
         srcPlain,
-        Stdlib.Cli.UI.Colors.warning(
-          $"(syntax highlighting off: re-lexing produced {Stdlib.display(Stdlib.List.length(h))} lines, source has {Stdlib.display(Stdlib.List.length(srcPlain))})"))
+        Cli.UI.Colors.warning(
+          $"(syntax highlighting off: re-lexing produced {display(List.length(h))} lines, source has {display(List.length(srcPlain))})"))
 
-  Stdlib.List.concat(highlighted, access)
+  List.concat(highlighted, access)
 
 
 let inspectPageLines(page: ItemPage, item: BodyItem): List<String> =
@@ -356,13 +349,11 @@ let inspectPageLines(page: ItemPage, item: BodyItem): List<String> =
   // The order a reader wants: what this is, the code, what running it needs, who it touches.
   // The keys that act on it are in the footer, so they are not repeated here.
   let dependents = itemDependents(item.kind, results)
-  let refs =
-    Stdlib.String.split(referencesFrom(page, item.name, item.kind, results, dependents), "\n")
-
+  let refs = String.split(referencesFrom(page, item.name, item.kind, results, dependents), "\n")
   let tests =
     if item.kind == "fn" then
       functionTestRows(page.branchId, results, dependents)
     else
       []
 
-  Stdlib.List.flatten([ [ itemMeta(page.branchId, item, results), "" ], src, [ "" ], refs, tests ])
+  List.flatten([ [ itemMeta(page.branchId, item, results), "" ], src, [ "" ], refs, tests ])

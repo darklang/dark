@@ -11,7 +11,7 @@ module Darklang.Cli.Ops
 // returns.
 
 let short(s: String): String =
-  if Stdlib.String.length(s) <= 8 then s else Stdlib.String.first(s, 8)
+  if String.length(s) <= 8 then s else String.first(s, 8)
 
 
 /// The first line of an op's pretty-printed form, clipped to fit a column.
@@ -25,14 +25,14 @@ let describe(branchId: Uuid, width: Int64, s: SCM.PackageOps.OpSummary): String 
   | Some(op) ->
     let firstLine =
       PrettyPrinter.ProgramTypes.PackageOp.packageOp(branchId, op)
-      |> Stdlib.String.split("\n")
-      |> Stdlib.List.head
-      |> Stdlib.Option.withDefault("")
+      |> String.split("\n")
+      |> List.head
+      |> Option.withDefault("")
 
-    if Stdlib.String.displayWidth(firstLine) <= width then
+    if String.displayWidth(firstLine) <= width then
       firstLine
     else
-      Stdlib.String.first(firstLine, width - 1) + "..."
+      String.first(firstLine, width - 1) + "..."
 
 
 /// One display row for an op summary: [short id; what it does; when].
@@ -49,13 +49,13 @@ let executeShow(state: AppState, idPrefix: String): AppState =
     failed(state)
   else
     let ops = SCM.PackageOps.getByIdPrefix(idPrefix)
-    if Stdlib.List.isEmpty(ops) then
+    if List.isEmpty(ops) then
       printError($"No op found matching {idPrefix}")
       failed(state)
     else
       ops
-      |> Stdlib.List.iter(fun op ->
-        Stdlib.printLine(PrettyPrinter.ProgramTypes.PackageOp.packageOp(state.currentBranchId, op)))
+      |> List.iter(fun op ->
+        printLine(PrettyPrinter.ProgramTypes.PackageOp.packageOp(state.currentBranchId, op)))
 
       state
 
@@ -67,19 +67,19 @@ let executeList(state: AppState, limit: Int64): AppState =
   let branchName = SCM.PackageOps.branchName(branch)
   let total = SCM.PackageOps.countFor(branch)
   let summaries = SCM.PackageOps.summariesFor(branch, limit)
-  let shown = Stdlib.List.length(summaries)
+  let shown = List.length(summaries)
   let header =
     // "on main" for main, like every other command; "on branch X" only when there is a branch.
     let where = if SCM.Branch.isMain(branch) then "on main" else $"on branch {branchName}"
     if shown >= total then
-      $"{Stdlib.display(total)} ops {where}"
+      $"{display(total)} ops {where}"
     else
-      $"{Stdlib.display(total)} ops {where} - showing the {Stdlib.display(shown)} most recent"
+      $"{display(total)} ops {where} - showing the {display(shown)} most recent"
 
   printOk(header)
-  Stdlib.Cli.UI.Table.print(
+  Cli.UI.Table.print(
     [ "op", "what", "when" ],
-    summaries |> Stdlib.List.map(fun s -> summaryRow(state.currentBranchId, s)))
+    summaries |> List.map(fun s -> summaryRow(state.currentBranchId, s)))
 
   state
 
@@ -95,7 +95,7 @@ let help(_state: AppState): String =
     "  `dark branch`, `dark merge`, `dark rebase`."
     ""
     "`dark commits` groups the same log by commit; `dark show <id>` opens one op or commit." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// Where a verb someone tries as an `ops` subcommand lives. `ops` reads; every verb that CHANGES the log is
@@ -111,9 +111,9 @@ let movedFromOps(verb: String): Option<String> =
 let execute(state: AppState, args: List<String>): AppState =
   // `ops` takes no flags at all, and every unrecognised argument shape falls through to `help` -- which
   // would answer a flag mistake with the manual and no error.
-  let flags = args |> Stdlib.List.filter(fun a -> Stdlib.String.startsWith(a, "--"))
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(flags)) then
-    let f = Stdlib.String.join(flags, " ")
+  let flags = args |> List.filter(fun a -> String.startsWith(a, "--"))
+  if Bool.not(List.isEmpty(flags)) then
+    let f = String.join(flags, " ")
     printError($"ops takes no flags, and doesn't understand {f}.")
     printHint("`dark ops help` says what it does.")
     failed(state)
@@ -121,7 +121,7 @@ let execute(state: AppState, args: List<String>): AppState =
     // A count has to be a positive number: a count of -5 would print the whole log, and a refused
     // count names the problem where silent help does not.
     let countOf(n: String): Result<Int64, String> =
-      match Stdlib.Int64.parse(n) with
+      match Int64.parse(n) with
       | Ok(l) when l > 0 -> Ok(l)
       | Ok(_) -> Error($"ops takes a positive count; got {n}.")
       | Error(_) -> Error($"\"{n}\" isn't a count. `dark ops 50` shows the 50 most recent.")

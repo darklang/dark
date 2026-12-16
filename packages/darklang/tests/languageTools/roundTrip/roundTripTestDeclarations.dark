@@ -4,7 +4,7 @@ module Darklang.LanguageTools.Parser.RoundTrip.Tests
 // backend/tests/Tests/LibParser.RoundTrip.Tests.fs; helpers are in roundTrip.dark.
 
 test testDeclarations =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTripPackage(
         "keyword-named test",
         "test `type` = true",

@@ -9,7 +9,7 @@
 module Darklang.LanguageTools.RuntimeTypesToProgramTypes
 
 let gid(): ID =
-  Stdlib.UInt64.random(0, 922337203685477580)
+  UInt64.random(0, 922337203685477580)
 
 
 /// Split `|f|`'s decimal string into (whole, fractional) parts for EFloat64, or None when it has no literal
@@ -20,20 +20,18 @@ let gid(): ID =
 /// `1e+30.0`, none of which parse. That mattered beyond looking wrong: the REPL stores a captured value as a
 /// binding's source, so `let x = 1e30` wedged the whole session - every later eval prefixed an unparseable
 /// let-chain, with no way out but clearing the session.
-let floatParts<'a: Stdlib.Display + Stdlib.Compare + Stdlib.Negate + Stdlib.Zero>(
-  f: 'a)
-  : Option<(String * String)> =
-  let str = Stdlib.display(Stdlib.abs(f))
+let floatParts<'a: Display + Compare + Negate + Zero>(f: 'a): Option<(String * String)> =
+  let str = display(abs(f))
   let isPlainDecimal =
     str != ""
     && (str
-        |> Stdlib.String.toList
-        |> Stdlib.List.all(fun c -> Stdlib.Char.isDigit(c) || Stdlib.display(c) == "."))
+        |> String.toList
+        |> List.all(fun c -> Char.isDigit(c) || display(c) == "."))
 
-  if Stdlib.Bool.not(isPlainDecimal) then
+  if Bool.not(isPlainDecimal) then
     None
   else
-    match Stdlib.String.split(str, ".") with
+    match String.split(str, ".") with
     | [w, fr] -> Some((w, fr))
     | [w] -> Some((w, "0"))
     | _ -> None
@@ -52,7 +50,7 @@ let typeNameToPT(
     let ptHash = ProgramTypes.Hash.Hash(h)
     let location =
       PackageManager.Type.getWithLocation(branchId, ptHash)
-      |> Stdlib.Option.map(fun located -> located.location)
+      |> Option.map(fun located -> located.location)
 
     ProgramTypes.NameResolution
       { originalName = []
@@ -99,13 +97,13 @@ let dvalToExprWith(
       Ok(ProgramTypes.Expr.EFloat32(newId(), sign, whole, frac))
     | None -> Error("this float has no literal form (NaN, an infinity, or exponent notation)")
   | DDecimal(d) -> Ok(ProgramTypes.Expr.EDecimal(newId(), d))
-  | DChar(c) -> Ok(ProgramTypes.Expr.EChar(newId(), Stdlib.display(c)))
+  | DChar(c) -> Ok(ProgramTypes.Expr.EChar(newId(), display(c)))
   | DString(s) ->
     Ok(ProgramTypes.Expr.EString(newId(), [ ProgramTypes.StringSegment.StringText(s) ]))
   | DList(_valueType, items) ->
     match items
-          |> Stdlib.List.map(fun d -> dvalToExprWith(branchId, newId, bytes, d))
-          |> Stdlib.Result.collect with
+          |> List.map(fun d -> dvalToExprWith(branchId, newId, bytes, d))
+          |> Result.collect with
     | Ok(exprs) -> Ok(ProgramTypes.Expr.EList(newId(), exprs))
     | Error(e) -> Error(e)
   | DTuple(first, second, rest) ->
@@ -116,15 +114,15 @@ let dvalToExprWith(
       | Error(e) -> Error(e)
       | Ok(es) ->
         match rest
-              |> Stdlib.List.map(fun d -> dvalToExprWith(branchId, newId, bytes, d))
-              |> Stdlib.Result.collect with
+              |> List.map(fun d -> dvalToExprWith(branchId, newId, bytes, d))
+              |> Result.collect with
         | Error(e) -> Error(e)
         | Ok(erest) -> Ok(ProgramTypes.Expr.ETuple(newId(), ef, es, erest))
   | DDict(_keyType, _valueType, entries) ->
     let converted =
       entries
-      |> Stdlib.Dict.toEntries
-      |> Stdlib.List.map(fun pair ->
+      |> Dict.toEntries
+      |> List.map(fun pair ->
         let (k, v) = pair
         match dvalToExprWith(branchId, newId, bytes, k), dvalToExprWith(
                 branchId,
@@ -135,27 +133,27 @@ let dvalToExprWith(
         | Error(err), _ -> Error(err)
         | _, Error(err) -> Error(err))
 
-    match Stdlib.Result.collect(converted) with
+    match Result.collect(converted) with
     | Ok(kvs) -> Ok(ProgramTypes.Expr.EDict(newId(), kvs))
     | Error(e) -> Error(e)
   | DRecord(sourceTypeName, _runtimeTypeName, _typeArgs, fields) ->
     let converted =
       fields
-      |> Stdlib.Dict.toEntries
-      |> Stdlib.List.map(fun pair ->
+      |> Dict.toEntries
+      |> List.map(fun pair ->
         let (k, v) = pair
         match dvalToExprWith(branchId, newId, bytes, v) with
         | Ok(e) -> Ok((k, e))
         | Error(err) -> Error(err))
 
-    match Stdlib.Result.collect(converted) with
+    match Result.collect(converted) with
     | Ok(kvs) ->
       Ok(ProgramTypes.Expr.ERecord(newId(), typeNameToPT(branchId, sourceTypeName), [], kvs))
     | Error(e) -> Error(e)
   | DEnum(sourceTypeName, _runtimeTypeName, _typeArgs, caseName, fields) ->
     match fields
-          |> Stdlib.List.map(fun d -> dvalToExprWith(branchId, newId, bytes, d))
-          |> Stdlib.Result.collect with
+          |> List.map(fun d -> dvalToExprWith(branchId, newId, bytes, d))
+          |> Result.collect with
     | Ok(exprs) ->
       Ok(
         ProgramTypes.Expr.EEnum(

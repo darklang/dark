@@ -46,8 +46,8 @@ A `Char` holds one character, so it changes case one to one; a `String` uses the
 full mapping and can grow. As in Java and Haskell, the two differ for a few:
 
 ```dark
-Stdlib.String.toUppercase("straße")    // => "STRASSE"
-Stdlib.Char.toUppercase('ß')           // => 'ß'
+String.toUppercase("straße")           // => "STRASSE"
+Char.toUppercase('ß')                  // => 'ß'
 ```
 
 ## Collections

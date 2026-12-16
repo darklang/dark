@@ -12,12 +12,12 @@ let getSize(): (Int64 * Int64) =
 /// string looks like.
 let palette(): PrettyPrinter.Palette =
   PrettyPrinter.Palette
-    { string_ = Stdlib.Cli.UI.Colors.stringColor
-      number = Stdlib.Cli.UI.Colors.numberColor
-      typeName = Stdlib.Cli.UI.Colors.brightBlue
-      caseName = Stdlib.Cli.UI.Colors.magenta
-      keyword = Stdlib.Cli.UI.Colors.keywordColor
-      reset = Stdlib.Cli.UI.Colors.reset }
+    { string_ = Cli.UI.Colors.stringColor
+      number = Cli.UI.Colors.numberColor
+      typeName = Cli.UI.Colors.brightBlue
+      caseName = Cli.UI.Colors.magenta
+      keyword = Cli.UI.Colors.keywordColor
+      reset = Cli.UI.Colors.reset }
 
 
 /// A value rendered for this terminal: laid out for `width`, painted with the CLI's palette.

@@ -15,57 +15,55 @@ module Resolutions =
   // A stale usage has an automatic answer.
   test staleUsageHasAnswer =
     SCM.Constraints.resolutionsFor(SCM.Constraints.Kind.StaleUsage)
-    |> Stdlib.Test.equal([ "repoint" ])
+    |> Test.equal([ "repoint" ])
 
 
   // A kind change has none. Following it means rewriting the usage to call a function where it read a
   // value, which is a change to what the code MEANS, not to which version it points at.
   test kindChangeHasNone =
     SCM.Constraints.resolutionsFor(SCM.Constraints.Kind.KindChanged)
-    |> Stdlib.Test.equal([])
+    |> Test.equal([])
 
 
   // So `resolve --as repoint` must refuse a kind change rather than doing it.
   test repointRefusesKindChange =
-    Stdlib.Test.all(
+    Test.all(
       [ SCM.Constraints.offersResolution(
           SCM.Constraints.Kind.KindChanged,
           "repoint")
-        |> Stdlib.Test.equal(false)
+        |> Test.equal(false)
 
         SCM.Constraints.offersResolution(
           SCM.Constraints.Kind.StaleUsage,
           "repoint")
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
 module Naming =
   // The wire name round-trips both ways. Acks are stored by kind string, so a kind that serialises to
   // something `kindFromString` can't read back would lose every ack given against it.
   test wireNameRoundTrips =
-    Stdlib.Test.all(
+    Test.all(
       [ SCM.Constraints.kindToString(SCM.Constraints.Kind.KindChanged)
-        |> Stdlib.Test.equal("kind-changed")
+        |> Test.equal("kind-changed")
 
         SCM.Constraints.kindFromString("kind-changed")
-        |> Stdlib.Test.equal(Some(SCM.Constraints.Kind.KindChanged))
+        |> Test.equal(Some(SCM.Constraints.Kind.KindChanged))
 
         SCM.Constraints.kindFromString("stale-usage")
-        |> Stdlib.Test.equal(Some(SCM.Constraints.Kind.StaleUsage))
+        |> Test.equal(Some(SCM.Constraints.Kind.StaleUsage))
 
-        SCM.Constraints.kindFromString("not-a-kind")
-        |> Stdlib.Test.equal(None) ])
+        SCM.Constraints.kindFromString("not-a-kind") |> Test.equal(None) ])
 
 
 module RivalPairs =
-  test noCandidates =
-    SCM.Constraints.rivalPairs<String>([]) |> Stdlib.Test.equal([])
+  test noCandidates = SCM.Constraints.rivalPairs<String>([]) |> Test.equal([])
 
 
   test distinctSelfTypesAreNotRivals =
     SCM.Constraints.rivalPairs(
       [ ("Point", "a"), ("String", "b"), ("List<Int64>", "c") ])
-    |> Stdlib.Test.equal([])
+    |> Test.equal([])
 
 
   // Interleaving two rival groups must not reorder findings or reverse a pair:
@@ -77,10 +75,10 @@ module RivalPairs =
         ("Point", "c")
         ("String", "d")
         ("Point", "e") ])
-    |> Stdlib.Test.equal([ ("a", "c"), ("a", "e"), ("b", "d"), ("c", "e") ])
+    |> Test.equal([ ("a", "c"), ("a", "e"), ("b", "d"), ("c", "e") ])
 
 
   test genericAndSpecificSelfTypesStaySeparate =
     SCM.Constraints.rivalPairs(
       [ ("List<'a>", "generic"), ("List<Int64>", "specific") ])
-    |> Stdlib.Test.equal([])
+    |> Test.equal([])

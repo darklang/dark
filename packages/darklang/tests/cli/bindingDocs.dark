@@ -7,7 +7,7 @@ let terms(): String =
 
 let importTerms(i: Instance.T): Unit =
   let path = Instance.home(i) + "/terms.dark"
-  let _ = Stdlib.Cli.File.writeAtomic(path, terms()) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, terms()) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Terms" ])
   ()
 
@@ -17,7 +17,7 @@ test equalValsKeepTheirOwnDocsInView = Instance.withInstance(fun i ->
   let grace = Instance.said(i, [ "view", "Me.Terms.graceDays" ])
   let terms = Instance.said(i, [ "view", "Me.Terms.termsDays" ])
   let notice = Instance.said(i, [ "view", "Me.Terms.noticeDays" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(grace, "days a bill may stay open", "graceDays has its doc")
       Instance.says(terms, "days until payment is due", "termsDays has its doc")
       Instance.doesNotSay(
@@ -35,23 +35,21 @@ test equalValsKeepTheirOwnDocsInDiff = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "commit", "terms", "-y" ])
   let _ = Instance.ran(i, [ "switch", "main" ])
   let out = Instance.said(i, [ "diff", "terms", "--source", "--plain" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "+ /// days until payment is due",
         "termsDays has its doc")
 
       Instance.says(out, "+ val noticeDays = 30", "noticeDays under its name")
-      Stdlib.Test.expect(
-        Stdlib.List.length(
-          Stdlib.String.split(out, "days a bill may stay open"))
-        == 2,
+      Test.expect(
+        List.length(String.split(out, "days a bill may stay open")) == 2,
         $"only graceDays has its doc: {out}") ]))
 
 
 // Stdlib.Int64.bitWidth, Stdlib.UInt64.bitWidth and Cli.maxKeyRepeat are all `= 64`.
 test equalPackageValsKeepTheirOwnDocs = Instance.withInstance(fun i ->
   let out = Instance.said(i, [ "view", "Stdlib.UInt64.bitWidth" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "How many bits a", "UInt64.bitWidth has its doc")
       Instance.doesNotSay(out, "coalesced burst", "not maxKeyRepeat's doc") ]))

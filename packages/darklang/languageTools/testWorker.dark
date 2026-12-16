@@ -9,41 +9,41 @@ let execute(request: Bytes, access: Bytes): (Bytes * Int64) =
 let main(args: List<String>): Int64 =
   match args with
   | [requestPath, resultPath] ->
-    let dir = Stdlib.Cli.Path.parent(requestPath)
-    let privateDirectory = Stdlib.String.startsWith(Stdlib.Cli.Path.basename(dir), "dark-test-")
+    let dir = Cli.Path.parent(requestPath)
+    let privateDirectory = String.startsWith(Cli.Path.basename(dir), "dark-test-")
     if
-      Stdlib.Env.get("HOME") != Some(dir)
-      || Stdlib.Bool.not(privateDirectory)
-      || requestPath != Stdlib.Cli.Path.join([ dir, "request.bin" ])
-      || resultPath != Stdlib.Cli.Path.join([ dir, "result.bin" ])
+      Env.get("HOME") != Some(dir)
+      || Bool.not(privateDirectory)
+      || requestPath != Cli.Path.join([ dir, "request.bin" ])
+      || resultPath != Cli.Path.join([ dir, "result.bin" ])
     then
-      Stdlib.printLine("Test worker requires a disposable test directory")
+      printLine("Test worker requires a disposable test directory")
       1
     else
       // Stored in this private store too, so a nested worker starts on the same branch.
       let branch = SCM.PackageOps.currentBranch()
       let _ =
-        if LocalStore.configGet("current_branch") != Some(Stdlib.display(branch)) then
+        if LocalStore.configGet("current_branch") != Some(display(branch)) then
           SCM.PackageOps.selectBranch(branch)
         else
           branch
 
-      let access = Stdlib.Cli.File.readBytes(Stdlib.Cli.Path.join([ dir, "access.bin" ]))
-      let request = Stdlib.Cli.File.readBytes(requestPath)
+      let access = Cli.File.readBytes(Cli.Path.join([ dir, "access.bin" ]))
+      let request = Cli.File.readBytes(requestPath)
       match access, request with
       | Ok(access), Ok(request) ->
         let (result, code) = execute(request, access)
-        match Stdlib.Cli.File.writeBytes(resultPath, result) with
+        match Cli.File.writeBytes(resultPath, result) with
         | Ok(()) -> code
         | Error(error) ->
-          Stdlib.printLine(Stdlib.display(error))
+          printLine(display(error))
           1
       | Error(error), _ ->
-        Stdlib.printLine(Stdlib.display(error))
+        printLine(display(error))
         1
       | _, Error(error) ->
-        Stdlib.printLine(Stdlib.display(error))
+        printLine(display(error))
         1
   | _ ->
-    Stdlib.printLine("Invalid test worker arguments")
+    printLine("Invalid test worker arguments")
     1

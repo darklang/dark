@@ -327,13 +327,13 @@ let lessThanOrEqualTo(d1: DateTime, d2: DateTime): Bool =
 
 /// `d1 < d2` on DateTimes, by the four comparisons above.
 impl Compare for DateTime =
-  let lessThan = Stdlib.DateTime.lessThan
+  let lessThan = DateTime.lessThan
 
-  let lessThanOrEqualTo = Stdlib.DateTime.lessThanOrEqualTo
+  let lessThanOrEqualTo = DateTime.lessThanOrEqualTo
 
-  let greaterThan = Stdlib.DateTime.greaterThan
+  let greaterThan = DateTime.greaterThan
 
-  let greaterThanOrEqualTo = Stdlib.DateTime.greaterThanOrEqualTo
+  let greaterThanOrEqualTo = DateTime.greaterThanOrEqualTo
 
 
 /// Converts <param date> to an <type Int64> representing seconds since the Unix epoch: a Unix

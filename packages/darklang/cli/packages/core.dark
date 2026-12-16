@@ -75,22 +75,18 @@ let definitionFromArgs(args: List<String>): Result<String, String> =
     | parts -> parts
 
   match withoutSeparator with
-  | ["-"] -> Stdlib.Cli.Stdin.readAll()
+  | ["-"] -> Cli.Stdin.readAll()
   // A file, when the one argument could be one: a declaration has spaces, a path here does
   // not, and asking the host about a declaration-shaped "path" that is longer than a file
   // name may fail closed (the link check treats what it cannot inspect as a link).
-  | [path]
-    when if Stdlib.String.contains(path, " ") then
-           false
-         else
-           Stdlib.Cli.File.exists(path) ->
-    match Stdlib.Cli.File.readText(path) with
+  | [path] when if String.contains(path, " ") then false else Cli.File.exists(path) ->
+    match Cli.File.readText(path) with
     | Ok(source) -> Ok(source)
     | Error(_) -> Ok(path)
   | parts ->
-    let joined = Stdlib.String.join(parts, " ") |> Stdlib.String.trim
-    if Stdlib.String.startsWith(joined, "=") then
-      Ok(Stdlib.String.dropFirst(joined, 1) |> Stdlib.String.trim)
+    let joined = String.join(parts, " ") |> String.trim
+    if String.startsWith(joined, "=") then
+      Ok(String.dropFirst(joined, 1) |> String.trim)
     else
       Ok(joined)
 
@@ -113,11 +109,11 @@ let takeDescription(args: List<String>): Result<(Option<String> * List<String>),
   | ["--description"] -> Error("`--description` needs a value.")
   | ["--description", text, ...rest] ->
     match takeDescription(rest) with
-    | Ok((None, others)) -> Ok((Some(Stdlib.String.trim(text)), others))
+    | Ok((None, others)) -> Ok((Some(String.trim(text)), others))
     | other -> other
   | [arg, ...rest] ->
     match takeDescription(rest) with
-    | Ok((description, others)) -> Ok((description, Stdlib.List.prepend(others, arg)))
+    | Ok((description, others)) -> Ok((description, List.prepend(others, arg)))
     | Error(message) -> Error(message)
 
 
@@ -125,12 +121,12 @@ let takeDescription(args: List<String>): Result<(Option<String> * List<String>),
 /// declaration with a comment above it is still recognised as a whole declaration.
 let codeAfterComments(definition: String): String =
   definition
-  |> Stdlib.String.splitOnNewline
-  |> Stdlib.List.dropWhile(fun line ->
-    let t = Stdlib.String.trim(line)
-    t == "" || Stdlib.String.startsWith(t, "//"))
-  |> Stdlib.String.join("\n")
-  |> Stdlib.String.trim
+  |> String.splitOnNewline
+  |> List.dropWhile(fun line ->
+    let t = String.trim(line)
+    t == "" || String.startsWith(t, "//"))
+  |> String.join("\n")
+  |> String.trim
 
 
 /// Every doc comment a declaration carries, as (part, text): its own, plus one per parameter,
@@ -143,12 +139,12 @@ let docsOfFn(
   : List<(LanguageTools.ProgramTypes.DocPart * String)> =
   let params =
     fn.parameters
-    |> Stdlib.List.indexedMap(fun(i, p) ->
+    |> List.indexedMap(fun(i, p) ->
       [ (LanguageTools.ProgramTypes.DocPart.Parameter(i), p.description)
         (LanguageTools.ProgramTypes.DocPart.ParameterName(i), p.name) ])
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  Stdlib.List.prepend(params, (LanguageTools.ProgramTypes.DocPart.WholeItem, fn.description))
+  List.prepend(params, (LanguageTools.ProgramTypes.DocPart.WholeItem, fn.description))
 
 
 let docsOfType(
@@ -158,15 +154,13 @@ let docsOfType(
     match t.declaration.definition with
     | Record(fields) ->
       fields
-      |> Stdlib.List.map(fun f ->
-        (LanguageTools.ProgramTypes.DocPart.RecordField(f.name), f.description))
+      |> List.map(fun f -> (LanguageTools.ProgramTypes.DocPart.RecordField(f.name), f.description))
     | Enum(cases) ->
       cases
-      |> Stdlib.List.map(fun c ->
-        (LanguageTools.ProgramTypes.DocPart.EnumCase(c.name), c.description))
+      |> List.map(fun c -> (LanguageTools.ProgramTypes.DocPart.EnumCase(c.name), c.description))
     | Alias(_) -> []
 
-  Stdlib.List.prepend(nested, (LanguageTools.ProgramTypes.DocPart.WholeItem, t.description))
+  List.prepend(nested, (LanguageTools.ProgramTypes.DocPart.WholeItem, t.description))
 
 
 /// Every doc these authored ops carry, for the item they declare.
@@ -174,22 +168,22 @@ let authoredDocs(
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
   : List<(LanguageTools.ProgramTypes.DocPart * String)> =
   ops
-  |> Stdlib.List.filterMap(fun op ->
+  |> List.filterMap(fun op ->
     match op with
     | AddFn(fn) -> Some(docsOfFn(fn))
     | AddType(t) -> Some(docsOfType(t))
     | AddValue(v) -> Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, v.description) ])
     | AddTrait(t) ->
       Some(
-        Stdlib.List.prepend(
+        List.prepend(
           t.methods
-          |> Stdlib.List.map(fun m ->
+          |> List.map(fun m ->
             (LanguageTools.ProgramTypes.DocPart.RecordField(m.name), m.description)),
           (LanguageTools.ProgramTypes.DocPart.WholeItem, t.description)))
     | AddTraitImpl(i) -> Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, i.description) ])
     | AddTest(test) -> Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description) ])
     | _ -> None)
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// What <param location> says NOW at each part: its own words where it has said any, and its
@@ -204,36 +198,34 @@ let currentDocs(
     match kind with
     | Fn ->
       LanguageTools.PackageManager.Function.get(hash)
-      |> Stdlib.Option.map(fun fn -> docsOfFn(fn))
-      |> Stdlib.Option.withDefault([])
+      |> Option.map(fun fn -> docsOfFn(fn))
+      |> Option.withDefault([])
     | Type ->
       LanguageTools.PackageManager.Type.get(hash)
-      |> Stdlib.Option.map(fun t -> docsOfType(t))
-      |> Stdlib.Option.withDefault([])
+      |> Option.map(fun t -> docsOfType(t))
+      |> Option.withDefault([])
     | Value ->
       LanguageTools.PackageManager.Value.get(hash)
-      |> Stdlib.Option.map(fun v ->
-        [ (LanguageTools.ProgramTypes.DocPart.WholeItem, v.description) ])
-      |> Stdlib.Option.withDefault([])
+      |> Option.map(fun v -> [ (LanguageTools.ProgramTypes.DocPart.WholeItem, v.description) ])
+      |> Option.withDefault([])
     | Trait ->
       LanguageTools.PackageManager.Trait.get(hash)
-      |> Stdlib.Option.map(fun t ->
-        Stdlib.List.prepend(
+      |> Option.map(fun t ->
+        List.prepend(
           t.methods
-          |> Stdlib.List.map(fun m ->
+          |> List.map(fun m ->
             (LanguageTools.ProgramTypes.DocPart.RecordField(m.name), m.description)),
           (LanguageTools.ProgramTypes.DocPart.WholeItem, t.description)))
-      |> Stdlib.Option.withDefault([])
+      |> Option.withDefault([])
     | TraitImpl ->
       LanguageTools.PackageManager.TraitImpl.get(hash)
-      |> Stdlib.Option.map(fun i ->
-        [ (LanguageTools.ProgramTypes.DocPart.WholeItem, i.description) ])
-      |> Stdlib.Option.withDefault([])
+      |> Option.map(fun i -> [ (LanguageTools.ProgramTypes.DocPart.WholeItem, i.description) ])
+      |> Option.withDefault([])
     | Test ->
       LanguageTools.PackageManager.Test.get(hash)
-      |> Stdlib.Option.map(fun test ->
+      |> Option.map(fun test ->
         [ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description) ])
-      |> Stdlib.Option.withDefault([])
+      |> Option.withDefault([])
 
   SCM.Docs.overlay(
     branchId,
@@ -247,10 +239,10 @@ let docAt(
   part: LanguageTools.ProgramTypes.DocPart)
   : Option<String> =
   docs
-  |> Stdlib.List.findFirst(fun pair ->
+  |> List.findFirst(fun pair ->
     let (p, _) = pair
     p == part)
-  |> Stdlib.Option.map(fun pair ->
+  |> Option.map(fun pair ->
     let (_, text) = pair
     text)
 
@@ -276,11 +268,11 @@ let updateDocsThatChanged(
   : List<LanguageTools.ProgramTypes.DocPart> =
   let current = currentDocs(branchId, location, kind, hash)
   let own = SCM.Docs.at(branchId, LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location))
-  let heldBefore = Stdlib.List.contains(before, hash)
+  let heldBefore = List.contains(before, hash)
   let written = authoredDocs(ops)
   let updates =
     written
-    |> Stdlib.List.filterMap(fun pair ->
+    |> List.filterMap(fun pair ->
       let (part, text) = pair
       match docAt(current, part) with
       // A part the declaration does not have is not an edit to anything.
@@ -291,7 +283,7 @@ let updateDocsThatChanged(
         // Silence is not a statement that the existing words are wrong. Clearing a doc is sayable
         // (the op takes an empty text), just not by omitting one. But words this name never had
         // are another name's, from the version it now shares, and silence says they aren't its own.
-        else if text == "" && (heldBefore || Stdlib.Option.isSome(SCM.Docs.find(own, part))) then
+        else if text == "" && (heldBefore || Option.isSome(SCM.Docs.find(own, part))) then
           None
         else
           let previous =
@@ -308,13 +300,13 @@ let updateDocsThatChanged(
               previous,
               None)))
 
-  if Stdlib.List.isEmpty(updates) then
+  if List.isEmpty(updates) then
     []
   else
     match SCM.PackageOps.add(branchId, updates) with
     | Ok(_) ->
       updates
-      |> Stdlib.List.filterMap(fun op ->
+      |> List.filterMap(fun op ->
         match op with
         | UpdateDoc(_, part, _, _, _) -> Some(part)
         | _ -> None)
@@ -369,15 +361,15 @@ let commitAuthored(
   : Result<Committed, String> =
   let previousHashes = Propagate.getAllPreviousHashes(branchId, location, kind)
   let updates = Propagate.updatedItems(branchId, ops)
-  let isUpdate = Stdlib.List.isEmpty(previousHashes) |> Stdlib.Bool.not
+  let isUpdate = List.isEmpty(previousHashes) |> Bool.not
   let referenceNamesBefore =
-    match Stdlib.List.head(previousHashes) with
+    match List.head(previousHashes) with
     | None -> []
     | Some(previous) ->
       SCM.PackageOps.referenceSnapshots(
         branchId,
         [ (location, LanguageTools.ProgramTypes.Reference.fromHashAndKind(previous, kind)) ])
-      |> Stdlib.List.map(fun snapshot -> snapshot.names)
+      |> List.map(fun snapshot -> snapshot.names)
 
   match SCM.PackageOps.addAuthored(branchId, ops) with
   | Ok(authored) ->
@@ -386,33 +378,30 @@ let commitAuthored(
     // stabilized inside the save, so the value in hand until now is a placeholder. Everything
     // below that names a version -- the permission summary, the doc-only note -- needs the
     // real one.
-    let boundHash =
-      SCM.Propagation.hashOn(branchId, location, kind) |> Stdlib.Option.withDefault(hash)
+    let boundHash = SCM.Propagation.hashOn(branchId, location, kind) |> Option.withDefault(hash)
 
     // Decided here rather than before the save, because this is where the stabilized hash is
     // finally known: the one in hand until now is the parser's placeholder.
-    let movedVersion = Stdlib.Bool.not(Stdlib.List.contains(previousHashes, boundHash))
+    let movedVersion = Bool.not(List.contains(previousHashes, boundHash))
     let docsChanged =
       updateDocsThatChanged(branchId, location, kind, boundHash, previousHashes, ops)
-      |> Stdlib.List.isEmpty
-      |> Stdlib.Bool.not
+      |> List.isEmpty
+      |> Bool.not
 
-    let docOnly = isUpdate && Stdlib.Bool.not(movedVersion) && docsChanged
+    let docOnly = isUpdate && Bool.not(movedVersion) && docsChanged
     let sameAs =
-      if isUpdate && Stdlib.Bool.not(movedVersion) then
+      if isUpdate && Bool.not(movedVersion) then
         None
       else
         LanguageTools.PackageManager.itemLocations(branchId, kind, boundHash)
-        |> Stdlib.List.filter(fun other -> other != location)
-        |> Stdlib.List.head
+        |> List.filter(fun other -> other != location)
+        |> List.head
 
     // A body the name held BEFORE, not the one it holds now: the save put the name back on an
     // earlier version (as a decision, since the SetName already exists). A change, and one a live
     // host follows; not "unchanged".
     let reverted =
-      isUpdate
-      && Stdlib.Bool.not(movedVersion)
-      && Stdlib.List.head(previousHashes) != Some(boundHash)
+      isUpdate && Bool.not(movedVersion) && List.head(previousHashes) != Some(boundHash)
 
     // What actually happened, rather than "Updated" for everything. An edit that lands on the hash
     // it already had and carries no new text saved NOTHING, and re-running the same authoring
@@ -421,10 +410,10 @@ let commitAuthored(
       SCM.PackageOps.referenceSnapshots(
         branchId,
         [ (location, LanguageTools.ProgramTypes.Reference.fromHashAndKind(boundHash, kind)) ])
-      |> Stdlib.List.map(fun snapshot -> snapshot.names)
+      |> List.map(fun snapshot -> snapshot.names)
 
     let namesChanged = referenceNamesBefore != referenceNamesAfter
-    let landed = Stdlib.Bool.not(isUpdate) || docOnly || movedVersion || reverted || namesChanged
+    let landed = Bool.not(isUpdate) || docOnly || movedVersion || reverted || namesChanged
 
     // Repoint dependents NOW, into the draft, so you can run them against this change before
     // deciding whether to commit. Nothing is committed; `dark commit` is still the blessing. A
@@ -451,7 +440,7 @@ let commitAuthored(
       | Failed ->
         // definite errors first: a warning such as AmbiguousType is often what an error
         // left behind, and only the first issue is shown
-        let issues = Stdlib.List.concat(report.diagnostics, report.warnings)
+        let issues = List.concat(report.diagnostics, report.warnings)
         match issues with
         | [] -> Some("it failed the type check")
         | [issue, ...rest] ->
@@ -470,7 +459,7 @@ let commitAuthored(
               PrettyPrinter.ProgramTypes.ItemLocation.itemLocation,
               AtRestCheck.issueMessage(
                 branchId,
-                Stdlib.List.prepend(location.modules, location.owner),
+                List.prepend(location.modules, location.owner),
                 [],
                 issue))
 
@@ -480,15 +469,15 @@ let commitAuthored(
     let ownIssueNode =
       match report.verdict with
       | Failed ->
-        Stdlib.List.concat(report.diagnostics, report.warnings)
-        |> Stdlib.List.head
-        |> Stdlib.Option.andThen(fun issue -> issue.nodeId)
+        List.concat(report.diagnostics, report.warnings)
+        |> List.head
+        |> Option.andThen(fun issue -> issue.nodeId)
       | _ -> None
 
     let otherIssues =
       match report.verdict with
       | Failed ->
-        let all = Stdlib.List.length(Stdlib.List.concat(report.diagnostics, report.warnings))
+        let all = List.length(List.concat(report.diagnostics, report.warnings))
         if all > 1 then all - 1 else 0
       | _ -> 0
 
@@ -499,18 +488,18 @@ let commitAuthored(
       | Failed -> []
       | _ ->
         report.warnings
-        |> Stdlib.List.filter(fun issue ->
+        |> List.filter(fun issue ->
           match issue.code with
           | NonExhaustiveMatch -> true
           | _ -> false)
-        |> Stdlib.List.map(fun issue ->
+        |> List.map(fun issue ->
           let message =
             "["
             + LanguageTools.AtRestTypeChecker.issueCodeToString(issue.code)
             + "] "
             + AtRestCheck.issueMessage(
               branchId,
-              Stdlib.List.prepend(location.modules, location.owner),
+              List.prepend(location.modules, location.owner),
               [],
               issue)
 
@@ -588,7 +577,7 @@ let deprecatedHashBeforeSave(
   | None -> None
   | Some(hash) ->
     LanguageTools.PackageManager.currentDeprecation(branchId, location, hash, kind)
-    |> Stdlib.Option.map(fun _ -> hash)
+    |> Option.map(fun _ -> hash)
 
 
 /// Whether the code stayed the same and what to tell the author about its deprecation.
@@ -607,8 +596,7 @@ let deprecationSaveNote(
     | Some(_) ->
       let status = if unchanged then "unchanged and still deprecated" else "still deprecated"
       Some((unchanged, $"{name} is {status}. Use `dark restore {name}` to reactivate it."))
-    | None when Stdlib.Bool.not(unchanged) ->
-      Some((false, $"The new definition of {name} is active."))
+    | None when Bool.not(unchanged) -> Some((false, $"The new definition of {name} is active."))
     | _ -> None
 
 
@@ -646,7 +634,7 @@ let saveAuthored(
   | Some(converted) ->
     // Not `Some(a, b, c)`: that pattern never matches an Option holding a 3-tuple.
     let (ops, hash, unresolvedNames) = converted
-    let home = Stdlib.List.prepend(location.modules, location.owner)
+    let home = List.prepend(location.modules, location.owner)
     if
       Errors.reportUnresolvedNames(
         state.currentBranchId,
@@ -669,22 +657,15 @@ let saveAuthored(
 
         // A save is at most two lines. Line one: what happened, with a check when all is well and a
         // `!` when something no longer type-checks. Line two: who follows, or what broke.
-        let broke =
-          Stdlib.Option.isSome(ownIssue) || Stdlib.Bool.not(Stdlib.List.isEmpty(followed.broken))
-
-        let glyph =
-          if broke then
-            Stdlib.Cli.UI.Colors.warning("!")
-          else
-            Stdlib.Cli.UI.Colors.success("✓")
-
+        let broke = Option.isSome(ownIssue) || Bool.not(List.isEmpty(followed.broken))
+        let glyph = if broke then Cli.UI.Colors.warning("!") else Cli.UI.Colors.success("✓")
         let deprecationNote =
           previouslyDeprecated
-          |> Stdlib.Option.andThen(fun previous ->
+          |> Option.andThen(fun previous ->
             deprecationSaveNote(state.currentBranchId, location, kind, previous))
 
         if reverted then
-          Stdlib.printLine($"{glyph} Put {kindWord} {fullPath} back to an earlier version")
+          printLine($"{glyph} Put {kindWord} {fullPath} back to an earlier version")
         else if landed then
           let action = if isUpdate then "Updated" else "Created"
           let alsoNamed =
@@ -693,24 +674,23 @@ let saveAuthored(
               $" (same code as {PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(other)}, stored once)"
             | None -> ""
 
-          Stdlib.printLine($"{glyph} {action} {kindWord} {fullPath}{alsoNamed}")
+          printLine($"{glyph} {action} {kindWord} {fullPath}{alsoNamed}")
         else if deprecationNote == None then
-          Stdlib.printLine(
-            Stdlib.Cli.UI.Colors.hint($"= {kindWord} {fullPath} is unchanged; nothing was saved"))
+          printLine(Cli.UI.Colors.hint($"= {kindWord} {fullPath} is unchanged; nothing was saved"))
 
         if landed && kind == LanguageTools.ProgramTypes.ItemKind.Fn then
           let summary =
             Effects.saveSummary(
-              previousHash |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString),
+              previousHash |> Option.map(LanguageTools.ProgramTypes.hashToString),
               LanguageTools.ProgramTypes.hashToString(committed.boundHash))
 
-          if summary == "none" then () else Stdlib.printLine("  effects: " + summary)
+          if summary == "none" then () else printLine("  effects: " + summary)
 
         deprecationNote
-        |> Stdlib.Option.toList
-        |> Stdlib.List.iter(fun((_, message)) -> Stdlib.printLine(message))
+        |> Option.toList
+        |> List.iter(fun((_, message)) -> printLine(message))
 
-        let sourceShift = Stdlib.UInt64.fromInt64(firstLineShift) |> Stdlib.Option.withDefault(0)
+        let sourceShift = UInt64.fromInt64(firstLineShift) |> Option.withDefault(0)
         AtRestCheck.printUnresolvedTraitCalls(committed.unresolvedTraitCalls, sourceShift)
         match ownIssue with
         | Some(why) ->
@@ -725,12 +705,12 @@ let saveAuthored(
                if committed.otherIssues == 0 then
                  ""
                else
-                 $" (and {Stdlib.display(committed.otherIssues)} more)"
+                 $" (and {display(committed.otherIssues)} more)"
              $"{why}{at}{more}; saved as a draft, `dark commit` will refuse it"))
         | None -> ()
 
         committed.warnings
-        |> Stdlib.List.iter(fun((message, node)) ->
+        |> List.iter(fun((message, node)) ->
           let at =
             match AtRestCheck.positionShifted(node, sourceShift) with
             | Some(p) -> $" ({p})"
@@ -739,7 +719,7 @@ let saveAuthored(
           printWarningWrapped("  ", $"{message}{at}"))
 
         Propagate.printFollowed(followed)
-        if Stdlib.Option.isSome(ownIssue) then failed(state) else state
+        if Option.isSome(ownIssue) then failed(state) else state
       | Error(msg) ->
         let fullPath = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
         printErrWrapped("", $"could not save {kindWord} {fullPath}: {msg}")

@@ -30,8 +30,8 @@ Calls are written as the function's name, followed by the arguments in
 parentheses, separated by commas.
 
 ```dark
-Stdlib.String.length("hello")    // => 5
-Stdlib.max(3, 9)                 // => 9
+String.length("hello")           // => 5
+max(3, 9)                        // => 9
 ```
 
 Calls must pass every argument. Calling @Stdlib.max with one argument is an
@@ -109,7 +109,7 @@ value, return `()`, which has the type `Unit`. `Unit` is used where other
 languages use `void`, but `()` is a real value.
 
 ```dark typecheck
-let log(message: String): Unit = Stdlib.printLine(message)
+let log(message: String): Unit = printLine(message)
 ```
 
 ## Nested functions
@@ -165,7 +165,7 @@ Lambdas are functions with no name, written `fun parameters -> body`.
 For example, @Stdlib.List.map applies a lambda to each element of a list.
 
 ```dark
-Stdlib.List.map([1, 2, 3], fun n -> n + 1)
+List.map([1, 2, 3], fun n -> n + 1)
 // => [2, 3, 4]
 ```
 
@@ -204,8 +204,8 @@ lambda inline.
 ```dark
 let double(x: Int64): Int64 = x * 2
 
-Stdlib.List.map([1, 2, 3], double)             // => [2, 4, 6]
-Stdlib.List.map([1, 2, 3], fun x -> x * 2)     // => [2, 4, 6]
+List.map([1, 2, 3], double)                    // => [2, 4, 6]
+List.map([1, 2, 3], fun x -> x * 2)            // => [2, 4, 6]
 ```
 
 Function types are written with `->`. Several parameters go in parentheses.
@@ -222,7 +222,7 @@ Dark has no partial application. To supply some arguments now and the rest
 later, write a lambda:
 
 ```dark
-let atLeastFive = fun x -> Stdlib.max(5, x)
+let atLeastFive = fun x -> max(5, x)
 
 atLeastFive(3)    // => 5
 atLeastFive(8)    // => 8
@@ -234,7 +234,7 @@ A generic function uses a type variable such as `'a` in its signature so the
 same function can work with different types.
 
 ```dark
-let first(items: List<'a>): Option<'a> = Stdlib.List.head(items)
+let first(items: List<'a>): Option<'a> = List.head(items)
 
 first([7, 8])        // => Some(7)
 first(["a", "b"])    // => Some("a")

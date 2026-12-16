@@ -6,7 +6,7 @@ test deleteModuleTakesEverything = Instance.withInstance(fun i ->
   let source =
     "type Box = { n: Int64 }\nlet make(): Box = Box { n = 1 }\nlet read(b: Box): Int64 = b.n\n"
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Scratch" ])
 
   let (refusedCode, refused) = Instance.ran(i, [ "delete", "Me.Scratch" ])
@@ -19,7 +19,7 @@ test deleteModuleTakesEverything = Instance.withInstance(fun i ->
     Instance.ran(i, [ "delete", "Me.MissingDeleteTarget", "--yes" ])
 
   let listed = Instance.said(i, [ "ls", "Me.Scratch" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(refusedCode, 1, "no terminal, no --yes")
       Instance.says(
         refused,
@@ -59,17 +59,16 @@ test deleteModuleTakesEverything = Instance.withInstance(fun i ->
 test deleteModuleKeepsWhatOthersUse = Instance.withInstance(fun i ->
   let lib = Instance.home(i) + "/lib.dark"
   let user = Instance.home(i) + "/user.dark"
-  let _ =
-    Stdlib.Cli.File.writeAtomic(lib, "let one(): Int64 = 1\n") |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(lib, "let one(): Int64 = 1\n") |> Builtin.unwrap
 
   let _ =
-    Stdlib.Cli.File.writeAtomic(user, "let two(): Int64 = Me.Lib.one() + 1\n")
+    Cli.File.writeAtomic(user, "let two(): Int64 = Me.Lib.one() + 1\n")
     |> Builtin.unwrap
 
   let _ = Instance.ran(i, [ "import", lib, "/Me.Lib" ])
   let _ = Instance.ran(i, [ "import", user, "/Me.User" ])
   let (code, out) = Instance.ran(i, [ "delete", "Me.Lib", "--yes" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "refused")
       Instance.says(
         out,
@@ -82,12 +81,12 @@ test deleteModuleTakesImpls = Instance.withInstance(fun i ->
   let source =
     "type Point = { x: Int64 }\n\nimpl Display for Point =\n  let display(p: Point): String = \"point\"\n\nlet make(): Point = Point { x = 1 }\n"
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.ImplCheck" ])
   let before = Instance.said(i, [ "ls", "Me.ImplCheck.Point" ])
   let (code, _) = Instance.ran(i, [ "delete", "Me.ImplCheck", "--yes" ])
   let after = Instance.said(i, [ "ls", "Me.ImplCheck.Point" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         before,
         "implementation of trait \"Display\"",
@@ -103,7 +102,7 @@ test deleteModuleTakesImpls = Instance.withInstance(fun i ->
 // `Stdlib.List` is `Darklang.Stdlib.List`, so what uses it from outside holds it back.
 test deleteModuleByShortNameKeepsWhatOthersUse = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "delete", "Stdlib.List", "--yes" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "used from outside")
       Instance.says(out, "Used from outside Stdlib.List", "says so")
       Instance.doesNotSay(out, "Deprecated ", "claims no deprecation") ]))
@@ -123,7 +122,7 @@ test deleteWithDependentsRefusesOnce = Instance.withInstance(fun i ->
   let (forcedCode, forced) =
     Instance.ran(i, [ "delete", "Me.Held.leaf", "--force" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(itemCode, 1, "the item has a caller")
       Instance.says(item, "or pass `--force`.", "names the flag that works")
       Instance.doesNotSay(
@@ -146,10 +145,7 @@ test deleteWithDependentsRefusesOnce = Instance.withInstance(fun i ->
 
 test deleteModuleRefusesAnOwner = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/scratch.dark"
-  let _ =
-    Stdlib.Cli.File.writeAtomic(path, "let one(): Int64 = 1\n")
-    |> Builtin.unwrap
-
+  let _ = Cli.File.writeAtomic(path, "let one(): Int64 = 1\n") |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Scratch" ])
 
   let (darklangCode, darklang) =
@@ -157,7 +153,7 @@ test deleteModuleRefusesAnOwner = Instance.withInstance(fun i ->
 
   let (meCode, me) = Instance.ran(i, [ "delete", "Me", "--yes" ])
   let listed = Instance.said(i, [ "ls", "Me.Scratch" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(darklangCode, 1, "Darklang refused")
       Instance.says(darklang, "delete Darklang.<module>", "points at a module")
       Instance.exitedWith(meCode, 1, "Me refused")
@@ -168,23 +164,22 @@ test deleteModuleRefusesAnOwner = Instance.withInstance(fun i ->
 test deleteModuleListsEveryItem = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/big.dark"
   let source =
-    Stdlib.List.range(1, 12)
-    |> Stdlib.List.map(fun n -> $"let f{Stdlib.display(n)}(): Int64 = 1\n")
-    |> Stdlib.String.join("")
+    List.range(1, 12)
+    |> List.map(fun n -> $"let f{Stdlib.display(n)}(): Int64 = 1\n")
+    |> String.join("")
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Big" ])
   let (code, out) = Instance.ran(i, [ "delete", "Me.Big", "--dry-run" ])
   let named =
     out
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.filter(fun line ->
-      Stdlib.String.startsWith(line, "  Me.Big.f"))
+    |> String.split("\n")
+    |> List.filter(fun line -> String.startsWith(line, "  Me.Big.f"))
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "dry run")
       Instance.says(out, "Would delete 12 items in Me.Big:\n", "the count")
-      Stdlib.Test.equal(Stdlib.List.length(named), 12) ]))
+      Test.equal(List.length(named), 12) ]))
 
 
 test deleteModuleTakesSubmodulesAndHonoursDryRun =
@@ -192,12 +187,10 @@ test deleteModuleTakesSubmodulesAndHonoursDryRun =
     let outer = Instance.home(i) + "/outer.dark"
     let inner = Instance.home(i) + "/inner.dark"
     let _ =
-      Stdlib.Cli.File.writeAtomic(outer, "let top(): Int64 = 1\n")
-      |> Builtin.unwrap
+      Cli.File.writeAtomic(outer, "let top(): Int64 = 1\n") |> Builtin.unwrap
 
     let _ =
-      Stdlib.Cli.File.writeAtomic(inner, "let deep(): Int64 = 2\n")
-      |> Builtin.unwrap
+      Cli.File.writeAtomic(inner, "let deep(): Int64 = 2\n") |> Builtin.unwrap
 
     let _ = Instance.ran(i, [ "import", outer, "/Me.Outer" ])
     let _ = Instance.ran(i, [ "import", inner, "/Me.Outer.Inner" ])
@@ -205,7 +198,7 @@ test deleteModuleTakesSubmodulesAndHonoursDryRun =
     let afterDry = Instance.said(i, [ "ls", "Me.Outer.Inner" ])
     let (code, _) = Instance.ran(i, [ "delete", "Me.Outer", "--yes" ])
     let after = Instance.said(i, [ "ls", "Me.Outer.Inner" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(dryCode, 0, "dry run")
         Instance.says(
           dry,
@@ -222,7 +215,7 @@ test deleteModuleTakesSubmodulesAndHonoursDryRun =
 test deprecatedModuleDiscoveryAndResave = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/repro.dark"
   let source = "let main(): Int64 = 0\n"
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.DeleteRepro" ])
   let _ = Instance.ran(i, [ "commit", "fixture", "-y" ])
   let before = Instance.said(i, [ "search", "DeleteRepro" ])
@@ -257,7 +250,7 @@ test deprecatedModuleDiscoveryAndResave = Instance.withInstance(fun i ->
     Instance.said(i, [ "fn", "/Me.DeleteRepro.main", "(): Int64 = 1" ])
 
   let after = Instance.said(i, [ "ls", "Me", "--include-deprecated" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(before, "Me.DeleteRepro", "the module matches by name")
       Instance.doesNotSay(before, "no name matches", "no docs-only hint")
       Instance.says(
@@ -354,7 +347,7 @@ test deletesRelativeToCurrentModule = Instance.withInstance(fun i ->
     "let initial = Darklang.Cli.initState() in let here = Darklang.Cli.Packages.Nav.execute(initial, [\"/Me.RelativeDelete\"]) in let result = Darklang.Cli.Packages.Delete.execute(here, [\"Nested\", \"--dry-run\"]) in result.exitCode"
 
   let (code, out) = Instance.ran(i, [ "eval", expression ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the command evaluates")
       Instance.says(
         out,
@@ -393,7 +386,7 @@ test deletePreservesExecutionBlock = Instance.withInstance(fun i ->
     Instance.ran(i, [ "delete", "Me.Blocked.alias", "--yes" ])
 
   let (aliasRunCode, aliasRun) = Instance.ran(i, [ "run", "Me.Blocked.alias" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(blockedCode, 0, "blocked execution")
       Instance.exitedWith(deleteCode, 1, "already deprecated")
       Instance.says(deletion, "is already deprecated", "explains why")
@@ -422,7 +415,7 @@ test deleteDiscardsWhatWasNeverCommitted = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "delete", "Me.Probe.bad", "-y" ])
   let (viewCode, _) = Instance.ran(i, [ "view", "Me.Probe.bad" ])
   let (commitCode, committed) = Instance.ran(i, [ "commit", "probe", "-y" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, out)
       Instance.says(
         out,
@@ -441,7 +434,7 @@ test deleteModuleDiscardsNewItemsAndDeprecatesCommittedOnes =
     let (code, out) = Instance.ran(i, [ "delete", "Me.Mixed", "-y" ])
     let (freshCode, _) = Instance.ran(i, [ "view", "Me.Mixed.fresh" ])
     let (oldCode, _) = Instance.ran(i, [ "view", "Me.Mixed.old" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 0, out)
         Instance.says(
           out,

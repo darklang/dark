@@ -10,16 +10,16 @@ module Darklang.Cli
 ///
 /// Presentation only. It's added on the render path and not by `releasePromptRegion`, so it disappears rather
 /// than piling up in scrollback behind every command you run.
-let withModeHint(state: AppState, view: Stdlib.Cli.Tui.View): Stdlib.Cli.Tui.View =
-  if Stdlib.List.isEmpty(state.pageStack) then
+let withModeHint(state: AppState, view: Cli.Tui.View): Cli.Tui.View =
+  if List.isEmpty(state.pageStack) then
     view
   else
-    let hintRow = Stdlib.Cli.UI.Colors.dimText("command prompt  ·  `quit` goes back")
-    let rows = Stdlib.List.prepend(view.rows, hintRow)
+    let hintRow = Cli.UI.Colors.dimText("command prompt  ·  `quit` goes back")
+    let rows = List.prepend(view.rows, hintRow)
     // The prompt's cursor is addressed against its own rows, so inserting a row above it moves it down one.
     match view.cursor with
     | Visible(row, column) ->
-      { view with rows = rows, cursor = Stdlib.Cli.Tui.Cursor.Visible(row + 1, column) }
+      { view with rows = rows, cursor = Cli.Tui.Cursor.Visible(row + 1, column) }
     | Hidden -> { view with rows = rows }
 
 
@@ -36,9 +36,9 @@ let releasePromptRegion(state: AppState): AppState =
         state.prompt,
         locationStr(state),
         "",
-        Stdlib.Cli.Tui.TerminalSession.currentSize())
+        Cli.Tui.TerminalSession.currentSize())
 
-    let _stopped = Stdlib.Cli.Tui.TerminalSession.stopInlineWithView(terminal, parked)
+    let _stopped = Cli.Tui.TerminalSession.stopInlineWithView(terminal, parked)
     { state with promptTerminal = None }
 
 
@@ -51,10 +51,9 @@ let clearPromptRegion(state: AppState): AppState =
   | None -> state
   | Some(terminal) ->
     let cleared =
-      Stdlib.Cli.Tui.View
-        { rows = [], cursor = Stdlib.Cli.Tui.Cursor.Hidden, mode = Stdlib.Cli.Tui.ViewMode.Inline }
+      Cli.Tui.View { rows = [], cursor = Cli.Tui.Cursor.Hidden, mode = Cli.Tui.ViewMode.Inline }
 
-    let _stopped = Stdlib.Cli.Tui.TerminalSession.stopInlineWithView(terminal, cleared)
+    let _stopped = Cli.Tui.TerminalSession.stopInlineWithView(terminal, cleared)
     { state with promptTerminal = None }
 
 
@@ -92,7 +91,7 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
     // can return here via the stack. Set MainPrompt as a marker so we can detect commands that
     // finish without opening a page. The command bar supplies the whole line, so split off the
     // arguments as the classic prompt does.
-    let words = Stdlib.String.split(cmd, " ") |> Stdlib.List.filter(fun w -> w != "")
+    let words = String.split(cmd, " ") |> List.filter(fun w -> w != "")
     let (cmdName, cmdArgs) =
       match words with
       | [first, ...rest] -> (first, rest)
@@ -103,7 +102,7 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
         cmdName,
         { state with
             currentPage = Page.MainPrompt
-            pageStack = Stdlib.List.prepend(state.pageStack, saved)
+            pageStack = List.prepend(state.pageStack, saved)
             nonInteractive = false },
         cmdArgs)
 
@@ -114,12 +113,12 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
     | MainPrompt ->
       // Wait for a key so the alternate screen does not immediately cover the command output.
       // Read a key instead of a line so Ctrl+C also returns to the workspace.
-      let _ = Stdlib.Cli.Stderr.write(Stdlib.Cli.UI.Colors.dimText("\n-- any key goes back --"))
-      let _ = Stdlib.Cli.Stdin.readKey()
+      let _ = Cli.Stderr.write(Cli.UI.Colors.dimText("\n-- any key goes back --"))
+      let _ = Cli.Stdin.readKey()
       // Pop the saved page only if the command left the stack at the expected depth.
       let resumed = Page.SubApp(newApp.onResume())
-      if Stdlib.List.length(launched.pageStack) == Stdlib.List.length(state.pageStack) + 1 then
-        { launched with currentPage = resumed, pageStack = Stdlib.List.drop(launched.pageStack, 1) }
+      if List.length(launched.pageStack) == List.length(state.pageStack) + 1 then
+        { launched with currentPage = resumed, pageStack = List.drop(launched.pageStack, 1) }
       else
         { launched with currentPage = resumed }
     | _ -> launched
@@ -127,12 +126,12 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
 
 let handleKeyInput(
   state: AppState,
-  key: Stdlib.Cli.Stdin.Key.Key,
-  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : AppState =
   // Ctrl+C exits from any page
-  if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.C then
+  if modifiers.ctrl && key == Cli.Stdin.Key.Key.C then
     let state =
       match state.currentPage with
       | MainPrompt -> clearPromptRegion(state)
@@ -140,7 +139,7 @@ let handleKeyInput(
         let _stopped = CompletionPicker.stop(session)
         state
       | InteractiveNav(session) ->
-        let _stopped = Stdlib.Cli.Tui.TerminalSession.stop(session.terminal)
+        let _stopped = Cli.Tui.TerminalSession.stop(session.terminal)
         state
       | SubApp(app) ->
         app.onTerminate()
@@ -152,14 +151,14 @@ let handleKeyInput(
     | MainPrompt ->
       match key with
       | Enter ->
-        if Stdlib.String.isEmpty(Stdlib.String.trim(state.prompt.text)) then
+        if String.isEmpty(String.trim(state.prompt.text)) then
           let released = releasePromptRegion(state)
-          Stdlib.printLine("")
+          printLine("")
           { released with prompt = Prompt.Editing.clear(state.prompt) }
         else
           let released = releasePromptRegion(state)
-          Stdlib.printLine("")
-          let commandToExecute = Stdlib.String.trim(state.prompt.text)
+          printLine("")
+          let commandToExecute = String.trim(state.prompt.text)
           let tCmd = Telemetry.now()
           let newState = Commands.parseAndExecute(released, commandToExecute)
           Telemetry.logWithContext("commandExec", tCmd, [ ("cmd", commandToExecute) ])
@@ -174,8 +173,7 @@ let handleKeyInput(
         Telemetry.logWithContext(
           "tabComplete",
           tTab,
-          [ ("resultCount", Stdlib.display(Stdlib.List.length(completions)))
-            ("input", state.prompt.text) ])
+          [ ("resultCount", display(List.length(completions))), ("input", state.prompt.text) ])
 
         match completions with
         | [] -> state
@@ -191,13 +189,13 @@ let handleKeyInput(
             { state with prompt = Prompt.Editing.setText(state.prompt, newPromptText) }
           | None ->
             let released = releasePromptRegion(state)
-            Stdlib.printLine("")
+            printLine("")
             let pickerState = CompletionPicker.create(state.prompt.text, multiple)
-            let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
+            let size = Cli.Tui.TerminalSession.currentSize()
             match CompletionPicker.startAtSize(pickerState, size) with
             | Ok(session) -> { released with currentPage = Page.CompletionPicker(session) }
             | Error(message) ->
-              Stdlib.printLine(message)
+              printLine(message)
               released
       | UpArrow -> { state with prompt = Prompt.History.navigatePrevious(state.prompt) }
       | DownArrow -> { state with prompt = Prompt.History.navigateNext(state.prompt) }
@@ -211,7 +209,7 @@ let handleKeyInput(
         | None -> state
     | InteractiveNav(session) -> Packages.NavInteractive.handleKey(state, key, keyChar, session)
     | CompletionPicker(session) ->
-      let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
+      let size = Cli.Tui.TerminalSession.currentSize()
       match CompletionPicker.handleKeyAtSize(session.state, size, key) with
       | Continue(newPickerState) ->
         let nextSession = CompletionPicker.presentAtSize(session, newPickerState, size)
@@ -227,7 +225,7 @@ let handleKeyInput(
         { state with currentPage = Page.MainPrompt }
       | Unavailable(message) ->
         let _stopped = CompletionPicker.stop(session)
-        Stdlib.printLine(message)
+        printLine(message)
         { state with currentPage = Page.MainPrompt }
     | SubApp(app) -> applySubAppStep(state, app.onKey(key, modifiers, keyChar))
 
@@ -290,9 +288,9 @@ let computeCompletionHint(
     Telemetry.logWithContext(
       "completionHint",
       tHint,
-      [ ("inputLen", Stdlib.display(Stdlib.String.length(state.prompt.text)))
-        ("cached", Stdlib.display(hintCached))
-        ("contextCached", Stdlib.display(contextCached)) ])
+      [ ("inputLen", display(String.length(state.prompt.text)))
+        ("cached", display(hintCached))
+        ("contextCached", display(contextCached)) ])
 
   (hint, contextKey, contextItems, filterPartial, filterItems)
 
@@ -304,7 +302,7 @@ let renderMainPrompt(
   state: AppState,
   location: String,
   hint: String,
-  size: Stdlib.Cli.Tui.Size)
+  size: Cli.Tui.Size)
   : AppState =
   let tView = if state.telemetryEnabled then Telemetry.now() else 0
   let promptView =
@@ -314,14 +312,14 @@ let renderMainPrompt(
   match state.promptTerminal with
   | Some(terminal) ->
     let tPresent = if state.telemetryEnabled then Telemetry.now() else 0
-    let nextTerminal = Stdlib.Cli.Tui.TerminalSession.presentAtSize(terminal, size, promptView)
+    let nextTerminal = Cli.Tui.TerminalSession.presentAtSize(terminal, size, promptView)
     if state.telemetryEnabled then Telemetry.log("render.present", tPresent)
     { state with promptTerminal = Some(nextTerminal) }
   | None ->
-    match Stdlib.Cli.Tui.TerminalSession.startAtSize(size, promptView) with
+    match Cli.Tui.TerminalSession.startAtSize(size, promptView) with
     | Ok(terminal) -> { state with promptTerminal = Some(terminal) }
     | Error(message) ->
-      Stdlib.printLine(message)
+      printLine(message)
       { state with isExiting = true }
 
 
@@ -335,7 +333,7 @@ let pageName(page: Page): String =
 
 
 /// How many times one read's key should be applied.
-let burstTimes(keyInput: Stdlib.Cli.Stdin.KeyRead.KeyRead): Int64 =
+let burstTimes(keyInput: Cli.Stdin.KeyRead.KeyRead): Int64 =
   // Only movement repeats. A burst of Enter or Escape is coalesced too, but acting on it twenty times
   // would turn a stray wheel-click-on-the-wrong-key into twenty actions; movement is the case where
   // "do it N times" is unambiguously what was meant.
@@ -347,26 +345,19 @@ let burstTimes(keyInput: Stdlib.Cli.Stdin.KeyRead.KeyRead): Int64 =
   // Cap the burst. `repeat` is however many events the terminal had buffered, and while the reader bounds
   // how long it drains, it doesn't bound how many it counts; a pathological producer shouldn't turn one
   // keypress into an unbounded interpreter loop.
-  if repeatable then
-    Stdlib.min(maxKeyRepeat, Stdlib.max(1, keyInput.repeat))
-  else
-    1
+  if repeatable then min(maxKeyRepeat, max(1, keyInput.repeat)) else 1
 
 
 /// Apply one read's worth of input to the state: a paste with embedded newlines runs line by
 /// line, and anything else is applied `times` times (see `burstTimes`).
-let applyKeyRead(
-  state: AppState,
-  keyInput: Stdlib.Cli.Stdin.KeyRead.KeyRead,
-  times: Int64)
-  : AppState =
+let applyKeyRead(state: AppState, keyInput: Cli.Stdin.KeyRead.KeyRead, times: Int64): AppState =
   let keyPressedMsg = Msg.KeyPressed(keyInput.key, keyInput.modifiers, Some(keyInput.keyChar))
 
   // A page transition ends the burst. Movement can cause one - a SubApp may return Exit or hand off to
   // another page on an arrow - and the rest of a burst must not be delivered to a page that never saw its
   // start. `pageStack` depth changes on every push and pop, so it's the cheap signal for "we're somewhere
   // else now"; `isExiting` covers leaving altogether.
-  let startingDepth = Stdlib.List.length(state.pageStack)
+  let startingDepth = List.length(state.pageStack)
   // A paste (or an agent's keystroke burst) whose text embeds newlines, landing at the classic
   // prompt, runs each line the way typing it would. The reader coalesces `status<Enter>quit<Enter>`
   // into ONE read whose text is "status\nquit\n"; inserting that literally types a single garbled
@@ -375,18 +366,18 @@ let applyKeyRead(
   let promptPasteLines =
     match state.currentPage with
     | MainPrompt ->
-      if Stdlib.String.contains(keyInput.keyChar, "\n") then
-        Some(Stdlib.String.split(keyInput.keyChar, "\n"))
+      if String.contains(keyInput.keyChar, "\n") then
+        Some(String.split(keyInput.keyChar, "\n"))
       else
         None
     | _ -> None
 
   match promptPasteLines with
   | Some(segments) ->
-    let lastIdx = Stdlib.List.length(segments) - 1
+    let lastIdx = List.length(segments) - 1
     segments
-    |> Stdlib.List.indexedMap(fun(i, seg) -> (i, seg))
-    |> Stdlib.List.fold(state, fun(st, pair) ->
+    |> List.indexedMap(fun(i, seg) -> (i, seg))
+    |> List.fold(state, fun(st, pair) ->
       let (i, seg) = pair
       if st.isExiting then
         st
@@ -400,11 +391,11 @@ let applyKeyRead(
         if i == lastIdx then
           typed
         else
-          handleKeyInput(typed, Stdlib.Cli.Stdin.Key.Key.Enter, keyInput.modifiers, None))
+          handleKeyInput(typed, Cli.Stdin.Key.Key.Enter, keyInput.modifiers, None))
   | None ->
-    (Stdlib.List.checkedRange(1, times) |> Stdlib.Result.withDefault([]))
-    |> Stdlib.List.fold(state, fun(st, _i) ->
-      if st.isExiting || Stdlib.List.length(st.pageStack) != startingDepth then
+    (List.checkedRange(1, times) |> Result.withDefault([]))
+    |> List.fold(state, fun(st, _i) ->
+      if st.isExiting || List.length(st.pageStack) != startingDepth then
         st
       else
         Update.updateAppState(st, keyPressedMsg))
@@ -414,15 +405,14 @@ let applyKeyRead(
 /// keys and ignores other mouse events.
 let applyMouseRead(
   state: AppState,
-  read: Stdlib.Cli.Stdin.KeyRead.KeyRead,
-  ev: Stdlib.Cli.Stdin.Mouse.Event)
+  read: Cli.Stdin.KeyRead.KeyRead,
+  ev: Cli.Stdin.Mouse.Event)
   : AppState =
   match state.currentPage with
-  | SubApp(app) ->
-    applySubAppStep(state, app.onMouse(ev, Stdlib.min(maxKeyRepeat, Stdlib.max(1, read.repeat))))
+  | SubApp(app) -> applySubAppStep(state, app.onMouse(ev, min(maxKeyRepeat, max(1, read.repeat))))
   | MainPrompt | InteractiveNav(_) | CompletionPicker(_) ->
-    let asKeys = Stdlib.Cli.Stdin.KeyRead.wheelAsArrows(read)
-    if Stdlib.Option.isSome(asKeys.mouse) then
+    let asKeys = Cli.Stdin.KeyRead.wheelAsArrows(read)
+    if Option.isSome(asKeys.mouse) then
       state
     else
       applyKeyRead(state, asKeys, burstTimes(asKeys))
@@ -439,7 +429,7 @@ let runInteractiveLoop(state: AppState, watch: LanguageTools.Live.Watch): UInt8 
     let location = locationStr(state)
     // Sampled once per pass. A resize while idle still repaints: SIGWINCH wakes the blocking read (see
     // Stdin.fs) with a keypress nobody handles, which sends us round again and re-samples here.
-    let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
+    let size = Cli.Tui.TerminalSession.currentSize()
     let (hint, contextKey, contextItems, filterPartial, filterItems) =
       computeCompletionHint(state, location)
 
@@ -480,16 +470,12 @@ let runInteractiveLoop(state: AppState, watch: LanguageTools.Live.Watch): UInt8 
         match renderedState.currentPage with
         | SubApp(app) ->
           match app.tickMs() with
-          | Some(ms) -> [ Stdlib.Host.EventSpec.Timer(ms) ]
+          | Some(ms) -> [ Host.EventSpec.Timer(ms) ]
           | None -> []
         | _ -> []
 
       let awaited =
-        Stdlib.Host.await(
-          watch,
-          Stdlib.List.concat(
-            [ Stdlib.Host.EventSpec.Key, Stdlib.Host.EventSpec.StoreChanged ],
-            tick))
+        Host.await(watch, List.concat([ Host.EventSpec.Key, Host.EventSpec.StoreChanged ], tick))
 
       let newState =
         match awaited.event with
@@ -513,13 +499,10 @@ let runInteractiveLoop(state: AppState, watch: LanguageTools.Live.Watch): UInt8 
             Telemetry.logWithContext(
               "update",
               tUpdate,
-              [ ("char", keyInput.keyChar), ("repeats", Stdlib.display(times)) ])
+              [ ("char", keyInput.keyChar), ("repeats", display(times)) ])
 
             let loopWorkMs = Telemetry.elapsedMs(tLoopStart) - Telemetry.elapsedMs(tReadKey)
-            Telemetry.logWithContext(
-              "loopWork",
-              tLoopStart,
-              [ ("workMs", Stdlib.display(loopWorkMs)) ])
+            Telemetry.logWithContext("loopWork", tLoopStart, [ ("workMs", display(loopWorkMs)) ])
 
           newState
         | Timer ->

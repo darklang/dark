@@ -8,7 +8,7 @@ module Darklang.Cli.Commits
 
 /// One display row: [short hash, ops committed, message].
 let commitRow(c: SCM.Commits.Commit): List<String> =
-  let ops = Stdlib.display(SCM.PackageOps.opCountIn(c.hash))
+  let ops = display(SCM.PackageOps.opCountIn(c.hash))
   [ SCM.Conflicts.shortHash(c.hash), ops, c.message ]
 
 
@@ -39,15 +39,15 @@ let executeList(state: AppState, limit: Int64, housekeeping: Housekeeping): AppS
       (SCM.PackageOps.commitsOnBranch(branchId, limit), 0)
     else
       let window = SCM.PackageOps.commitsOnBranch(branchId, limit + 60)
-      let kept = window |> Stdlib.List.filter(fun c -> Stdlib.Bool.not(c.housekeeping))
-      let hiddenCount = Stdlib.List.length(window) - Stdlib.List.length(kept)
-      (Stdlib.List.take(kept, limit), hiddenCount)
+      let kept = window |> List.filter(fun c -> Bool.not(c.housekeeping))
+      let hiddenCount = List.length(window) - List.length(kept)
+      (List.take(kept, limit), hiddenCount)
 
-  if Stdlib.List.isEmpty(commits) then
+  if List.isEmpty(commits) then
     Stderr.ok("no commits yet -- `dark commit` makes one from your draft.")
     state
   else
-    let shown = Stdlib.List.length(commits)
+    let shown = List.length(commits)
 
     // "commit(s)" when the count is right there reads as a program that did not bother. It knows.
     let counted = Text.plural(total, "commit")
@@ -55,13 +55,13 @@ let executeList(state: AppState, limit: Int64, housekeeping: Housekeeping): AppS
       if shown >= total then
         counted
       else
-        $"{counted} - showing the {Stdlib.display(shown)} most recent"
+        $"{counted} - showing the {display(shown)} most recent"
 
     printOk(header)
-    Stdlib.Cli.UI.Table.print([ "commit", "ops", "message" ], commits |> Stdlib.List.map(commitRow))
+    Cli.UI.Table.print([ "commit", "ops", "message" ], commits |> List.map(commitRow))
     if hidden > 0 then
       printNote(
-        $"  {Stdlib.display(hidden)} housekeeping commit(s) (branch archives) hidden -- `dark commits --all` shows them")
+        $"  {display(hidden)} housekeeping commit(s) (branch archives) hidden -- `dark commits --all` shows them")
 
     state
 
@@ -77,28 +77,27 @@ let executeDetailed(state: AppState, limit: Int64, housekeeping: Housekeeping): 
       SCM.PackageOps.commitsOnBranch(state.currentBranchId, limit)
     else
       SCM.PackageOps.commitsOnBranch(state.currentBranchId, limit + 60)
-      |> Stdlib.List.filter(fun c -> Stdlib.Bool.not(c.housekeeping))
-      |> (fun kept -> Stdlib.List.take(kept, limit))
+      |> List.filter(fun c -> Bool.not(c.housekeeping))
+      |> (fun kept -> List.take(kept, limit))
 
-  if Stdlib.List.isEmpty(commits) then
+  if List.isEmpty(commits) then
     Stderr.ok("no commits yet -- `dark commit` makes one from your draft.")
     state
   else
     commits
-    |> Stdlib.List.iter(fun c ->
+    |> List.iter(fun c ->
       let n = SCM.PackageOps.opCountIn(c.hash)
       let msg = if c.message == "" then "(no message)" else c.message
-      Stdlib.printLine("")
+      printLine("")
       printOk($"commit {SCM.Conflicts.shortHash(c.hash)}  {msg}")
-      Stdlib.printLine($"  at {c.originTs} -- {Text.plural(n, "op")}")
+      printLine($"  at {c.originTs} -- {Text.plural(n, "op")}")
       SCM.PackageOps.opsInCommitLimited(c.hash, 50)
-      |> Stdlib.List.iter(fun op ->
-        Stdlib.printLine(
+      |> List.iter(fun op ->
+        printLine(
           $"    {PrettyPrinter.ProgramTypes.PackageOp.packageOp(state.currentBranchId, op)}"))
 
       if n > 50 then
-        printNote(
-          $"    ... {Stdlib.display(n - 50)} more -- `dark ops` walks the log in full."))
+        printNote($"    ... {display(n - 50)} more -- `dark ops` walks the log in full."))
 
     state
 
@@ -114,28 +113,28 @@ let help(_state: AppState): String =
     ""
     "  A commit marks the ops that belong to it; it does not snapshot"
     "  anything. `dark ops` is the log itself." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// Every commit, as the machine-readable shape. Same data the table renders.
 let commitRows(limit: Int64): List<ScmJson.CommitRowJson> =
   SCM.PackageOps.commitsOnBranch(SCM.PackageOps.currentBranch(), limit)
-  |> Stdlib.List.map(fun c ->
+  |> List.map(fun c ->
     ScmJson.CommitRowJson
       { hash = c.hash, message = c.message, ops = SCM.PackageOps.opCountIn(c.hash) })
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let args = args |> Stdlib.List.filter(fun a -> a != "--json")
-  let detailed = Stdlib.List.contains(args, "--detailed")
-  let housekeeping = Housekeeping.showIf(Stdlib.List.contains(args, "--all"))
-  let args = args |> Stdlib.List.filter(fun a -> a != "--detailed" && a != "--all")
+  let args = args |> List.filter(fun a -> a != "--json")
+  let detailed = List.contains(args, "--detailed")
+  let housekeeping = Housekeeping.showIf(List.contains(args, "--all"))
+  let args = args |> List.filter(fun a -> a != "--detailed" && a != "--all")
 
   // Parsed ONCE, before the shapes split, so every shape refuses a junk argument the same way
   // rather than defaulting it to 20 and answering as though nothing was asked.
   let limit =
     match args with
-    | [n] -> Stdlib.Int64.parse(n) |> Stdlib.Result.toOption
+    | [n] -> Int64.parse(n) |> Result.toOption
     | _ -> Some(20)
 
   // A branch name is the thing people put here, because `dark diff <branch>` takes one. Answering with
@@ -145,13 +144,13 @@ let execute(state: AppState, args: List<String>): AppState =
     printError($"`dark commits` takes a positive count; got {n}.")
     failed(state)
   | [n], None ->
-    let verb = Stdlib.List.head(state.commandLine) |> Stdlib.Option.withDefault("commits")
+    let verb = List.head(state.commandLine) |> Option.withDefault("commits")
     printError($"`dark {verb}` takes a count, not a branch name.")
     printNote($"  this branch's commits:  dark {verb}")
     printNote($"  what that branch changes:  dark diff {n}")
     failed(state)
   | _, _ ->
-    let limit = limit |> Stdlib.Option.withDefault(20)
+    let limit = limit |> Option.withDefault(20)
     let pretty = fun () ->
       if detailed then
         executeDetailed(state, limit, housekeeping)
@@ -171,18 +170,18 @@ let showCommit(state: AppState, c: SCM.Commits.Commit): Unit =
   let shown = SCM.PackageOps.opsInCommitLimited(c.hash, 50)
   let rows =
     shown
-    |> Stdlib.List.filterMap(fun op -> changeOf(state.currentBranchId, c, op))
+    |> List.filterMap(fun op -> changeOf(state.currentBranchId, c, op))
     |> (fun rows -> Changes.sortedBy(rows, fun((line, _)) -> line))
 
-  let lines = rows |> Stdlib.List.map(fun((line, _)) -> line)
-  Stdlib.List.zipShortest(Changes.render(state.output, lines), rows)
-  |> Stdlib.List.iter(fun((text, (_, block))) ->
-    Stdlib.printLine(text)
-    Stdlib.List.iter(block, fun l -> Stdlib.printLine("    " + l)))
+  let lines = rows |> List.map(fun((line, _)) -> line)
+  List.zipShortest(Changes.render(state.output, lines), rows)
+  |> List.iter(fun((text, (_, block))) ->
+    printLine(text)
+    List.iter(block, fun l -> printLine("    " + l)))
 
   // the rest (deprecations, docs, decisions) as the ops they are
   shown
-  |> Stdlib.List.iter(fun op ->
+  |> List.iter(fun op ->
     match op with
     | SetName(_, _, _) -> ()
     | Rename(_, _, _, _, _) -> ()
@@ -193,17 +192,15 @@ let showCommit(state: AppState, c: SCM.Commits.Commit): Unit =
     | AddTest(_) -> ()
     | AddTrait(_) -> ()
     | AddTraitImpl(_) -> ()
-    | _ ->
-      Stdlib.printLine(PrettyPrinter.ProgramTypes.PackageOp.packageOp(state.currentBranchId, op)))
+    | _ -> printLine(PrettyPrinter.ProgramTypes.PackageOp.packageOp(state.currentBranchId, op)))
 
   if n > 50 then
-    printNote(
-      $"  showing the first 50 of {Stdlib.display(n)} ops -- `dark ops` walks the log in full.")
+    printNote($"  showing the first 50 of {display(n)} ops -- `dark ops` walks the log in full.")
 
   // the commit before is part of what an id means: ids derive from their parent as well
   let parent = if c.parent == "" then "" else $" (follows {SCM.Conflicts.shortHash(c.parent)})"
   let subject = $"commit {SCM.Conflicts.shortHash(c.hash)} {msg}{parent}"
-  Stdlib.printLine(Changes.verdict(state.output, subject, Changes.counts(lines)))
+  printLine(Changes.verdict(state.output, subject, Changes.counts(lines)))
 
 
 let kindOf(target: LanguageTools.ProgramTypes.Reference): String =
@@ -236,7 +233,7 @@ let changeOf(
     let before = if c.parent == "" then None else SCM.PackageOps.bindingAsOfCommit(loc, c.parent)
     let diff = SourceDiff.ofItem(branchId, kind, loc, before, newHash)
     let mark =
-      if Stdlib.Option.isNone(before) then
+      if Option.isNone(before) then
         Changes.Mark.New
       else if SourceDiff.changed(diff) then
         Changes.Mark.Changed
@@ -267,7 +264,7 @@ let helpShow(_state: AppState): String =
     ""
     "  Both take a prefix. `dark commits` lists commits, `dark ops` lists ops."
     "  For a package item it's `dark view <name>`." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// `dark show <id>`: a commit hash or an op id, whichever the prefix matches. Commits are checked first
@@ -277,12 +274,12 @@ let executeShow(state: AppState, args: List<String>): AppState =
   match args with
   | [] ->
     printError("`dark show` needs a commit hash or an op id.")
-    Stdlib.printErrorLine(helpShow(state))
+    printErrorLine(helpShow(state))
     failed(state)
   | [prefix] -> showOne(state, prefix)
   | [first, ...rest] ->
-    Stdlib.List.fold(rest, showOne(state, first), fun(acc, prefix) ->
-      Stdlib.printLine("")
+    List.fold(rest, showOne(state, first), fun(acc, prefix) ->
+      printLine("")
       showOne(acc, prefix))
 
 
@@ -298,7 +295,7 @@ let showOne(state: AppState, prefix: String): AppState =
       // A dotted argument is someone asking about an ITEM, and `view` is the command for that.
       // Answering only with the commit/op vocabulary sends them to two listings that cannot hold
       // what they asked for.
-      if Stdlib.String.contains(prefix, ".") then
+      if String.contains(prefix, ".") then
         printHint($"looks like an item name -- try `dark view {prefix}`.")
       else
         printHint("`dark commits` lists commits, `dark ops` lists ops.")
@@ -306,8 +303,8 @@ let showOne(state: AppState, prefix: String): AppState =
       failed(state)
     | ops ->
       ops
-      |> Stdlib.List.iter(fun op ->
-        Stdlib.printLine(PrettyPrinter.ProgramTypes.PackageOp.packageOp(state.currentBranchId, op)))
+      |> List.iter(fun op ->
+        printLine(PrettyPrinter.ProgramTypes.PackageOp.packageOp(state.currentBranchId, op)))
 
       state
 
