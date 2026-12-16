@@ -10,16 +10,7 @@ val reviewUsedByShown = 8
 
 /// One change of the review record, with its diff as the screen draws it.
 let reviewChangeOf(state: State, item: Review.Item, folded: List<String>): ReviewChange =
-  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
   let lines = sourceDiffFor(state.branchId, item.name)
-  let diff =
-    lines
-    |> Stdlib.List.map(fun dl ->
-      match dl with
-      | Same(text) -> dim("  " + text)
-      | Added(text) -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "+ " + text)
-      | Removed(text) -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.pink, "- " + text))
-
   let diffText =
     lines
     |> Stdlib.List.map(fun dl ->
@@ -33,7 +24,7 @@ let reviewChangeOf(state: State, item: Review.Item, folded: List<String>): Revie
     { name = item.name
       isNew = item.change == "new"
       followsOnly = item.change == "followed"
-      diff = diff
+      diff = SourceDiff.painted(lines)
       diffText = diffText
       usedBy = item.usedBy
       tests = item.testNames

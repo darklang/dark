@@ -298,36 +298,19 @@ let commitSummary(branchId: Uuid, hashStr: String, message: String): String =
   message + "  (" + Stdlib.display(opCount) + " ops)\n\n" + opLines + more
 
 
-/// A real old-vs-new SOURCE diff for one draft item.
-///
-/// A NEW item has no previous version, so it diffs against empty and comes out as all-added, which is
-/// exactly right.
 /// The diff of one draft binding against `previous`, its hashes before the draft (see
-/// `Cli.Commit.previousHashesOf`), newest first. Takes them rather than looking them up so a
-/// caller that already has them - the Changes list, once per row - pays for the lookup once.
+/// `Cli.Commit.previousHashesOf`), newest first. A new item has none, and is all added.
 let bindingDiff(
   branchId: Uuid,
   b: SCM.Conflicts.Binding,
   previous: List<LanguageTools.ProgramTypes.Hash>)
   : List<Stdlib.Diff.DiffLine> =
-  // `b.name` on both sides: the PREVIOUS version of a name is bound to nothing live, so the printer
-  // cannot name it and would render `let <hash:...>` on the left of every diff.
-  let newText = Conflicts.renderItem(branchId, b.itemType, b.hash, b.name)
-  let oldText =
-    match previous with
-    | [] -> ""
-    | [prev, ...] ->
-      Conflicts.renderItem(
-        branchId,
-        b.itemType,
-        LanguageTools.ProgramTypes.hashToString(prev),
-        b.name)
-
-  // A new item diffs against nothing, and "nothing" is not an empty line to remove.
-  if oldText == "" then
-    Stdlib.String.split(newText, "\n") |> Stdlib.List.map(fun l -> Stdlib.Diff.DiffLine.Added(l))
-  else
-    Stdlib.Diff.lines(oldText, newText)
+  SourceDiff.ofItem(
+    branchId,
+    b.itemType,
+    SCM.Deps.locationOf(b.owner, b.modules, b.name),
+    Stdlib.List.head(previous) |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString),
+    b.hash)
 
 
 let sourceDiffFor(branchId: Uuid, fqn: String): List<Stdlib.Diff.DiffLine> =

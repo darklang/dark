@@ -315,16 +315,8 @@ let draftDiffLines(state: State, ref: Reference): List<String> =
   if Stdlib.Bool.not(Stdlib.List.contains(fresh.uncommitted, name)) then
     []
   else
-    let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
     let isNew = Stdlib.List.contains(fresh.added, name)
-    let rows =
-      sourceDiffFor(state.branchId, name)
-      |> Stdlib.List.map(fun dl ->
-        match dl with
-        | Same(text) -> dim("  " + text)
-        | Added(text) -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "+ " + text)
-        | Removed(text) -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.pink, "- " + text))
-
+    let rows = SourceDiff.painted(sourceDiffFor(state.branchId, name))
     Stdlib.List.flatten(
       [ [ sectionHeading(
             if isNew then "new · not committed yet" else "changed · not committed yet") ]
@@ -761,26 +753,10 @@ let showTest(state: State, path: List<String>): State =
   let name = Stdlib.String.join(path, ".")
   let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
   let diff = sourceDiffFor(state.branchId, name)
-  let changed =
-    diff
-    |> Stdlib.List.any(fun dl ->
-      match dl with
-      | Same(_) -> false
-      | _ -> true)
-
   let diffLines =
-    if changed then
+    if SourceDiff.changed(diff) then
       Stdlib.List.flatten(
-        [ [ dim("changed · not committed yet") ]
-          diff
-          |> Stdlib.List.map(fun dl ->
-            match dl with
-            | Same(text) -> dim("  " + text)
-            | Added(text) -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "+ " + text)
-            | Removed(text) ->
-              Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.pink, "- " + text))
-
-          [ "" ] ])
+        [ [ dim("changed · not committed yet") ], SourceDiff.painted(diff), [ "" ] ])
     else
       []
 
