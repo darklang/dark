@@ -4,15 +4,14 @@ module Darklang.Cli.Tests.ConfigList
 /// The words of the row for <param key>, from the key on: the human name comes before it.
 let rowOf(out: String, key: String): List<String> =
   out
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.map(fun line ->
+  |> String.split("\n")
+  |> List.map(fun line ->
     line
-    |> Stdlib.String.split(" ")
-    |> Stdlib.List.filter(fun w -> w != ""))
-  |> Stdlib.List.findFirst(fun words -> Stdlib.List.contains(words, key))
-  |> Stdlib.Option.map(fun words ->
-    Stdlib.List.dropWhile(words, fun w -> w != key))
-  |> Stdlib.Option.withDefault([])
+    |> String.split(" ")
+    |> List.filter(fun w -> w != ""))
+  |> List.findFirst(fun words -> List.contains(words, key))
+  |> Option.map(fun words -> List.dropWhile(words, fun w -> w != key))
+  |> Option.withDefault([])
 
 
 let field(json: AltJson.Json, name: String): String =
@@ -28,18 +27,18 @@ test listShowsValueAndSource = Instance.withInstance(fun i ->
   let before = Instance.said(i, [ "config", "list" ])
   let _ = Instance.ran(i, [ "config", "set", "trace.keep", "50" ])
   let after = Instance.said(i, [ "config", "list" ])
-  let lines = Stdlib.String.split(before, "\n")
-  Stdlib.Test.all(
+  let lines = String.split(before, "\n")
+  Test.all(
     [ // grouped, each key after its human name
-      Stdlib.List.contains(lines, "traces") |> Stdlib.Test.equal(true)
+      List.contains(lines, "traces") |> Test.equal(true)
 
-      Stdlib.List.any(lines, fun l ->
-        Stdlib.String.startsWith(l, "  Traces kept ")
-        && Stdlib.String.contains(l, " trace.keep "))
-      |> Stdlib.Test.equal(true)
+      List.any(lines, fun l ->
+        String.startsWith(l, "  Traces kept ")
+        && String.contains(l, " trace.keep "))
+      |> Test.equal(true)
 
-      Stdlib.List.take(rowOf(before, "trace.keep"), 3)
-      |> Stdlib.Test.equal([ "trace.keep", "200", "default" ])
+      List.take(rowOf(before, "trace.keep"), 3)
+      |> Test.equal([ "trace.keep", "200", "default" ])
 
       List.take(rowOf(after, "trace.keep"), 3)
       |> Test.equal([ "trace.keep", "50", "set" ]) ]))
@@ -53,8 +52,8 @@ test listJson = Instance.withInstance(fun i ->
   | Ok(Array(rows)) ->
     let keep =
       rows
-      |> Stdlib.List.findFirst(fun r -> field(r, "key") == "trace.keep")
-      |> Stdlib.Option.map(fun r ->
+      |> List.findFirst(fun r -> field(r, "key") == "trace.keep")
+      |> Option.map(fun r ->
         (
           field(r, "name"),
           field(r, "group"),
@@ -63,5 +62,5 @@ test listJson = Instance.withInstance(fun i ->
 
     Test.all(
       [ Instance.exitedWith(code, 0, "config list --json")
-        Stdlib.Test.equal(keep, Some(("Traces kept", "traces", "50", "set"))) ])
-  | Ok(_) -> Stdlib.Test.fail($"expected an array, got {out}"))
+        Test.equal(keep, Some(("Traces kept", "traces", "50", "set"))) ])
+  | Ok(_) -> Test.fail($"expected an array, got {out}"))

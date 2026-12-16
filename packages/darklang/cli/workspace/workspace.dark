@@ -2059,7 +2059,7 @@ let pageHints(state: State): String =
     && state.onboarding.field.text == ""
   then
     settingsHints(state)
-  else if Stdlib.Option.isSome(workspace.form) then
+  else if Option.isSome(workspace.form) then
     match workspace.form with
     | Some(form) -> formHints(form)
     | None -> ""

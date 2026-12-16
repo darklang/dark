@@ -33,7 +33,7 @@ type Setting =
 
 
 /// The groups the settings page shows, in order.
-val groups = [ "running code", "serving and the web", "traces", "display", "expert" ]
+val groups = [ "running code", "serving and the web", "traces", "display", "AI", "expert" ]
 
 
 /// The keys a person is likely to set, in the order `config list` shows them. The runtime takes a
@@ -61,7 +61,7 @@ let settings(): List<Setting> =
         group = "expert"
         what = "Expert: stop a process past this many instructions"
         byDefault = "none"
-        atStart = true }
+        atStart = false }
 
     Setting
       { key = "exec.maxBytes"
@@ -69,7 +69,7 @@ let settings(): List<Setting> =
         group = "expert"
         what = "Expert: stop a process past this many bytes allocated"
         byDefault = "none"
-        atStart = true }
+        atStart = false }
 
     Setting
       { key = "exec.spread"
@@ -77,7 +77,7 @@ let settings(): List<Setting> =
         group = "running code"
         what = "Spread list work across idle cores, on or off"
         byDefault = "on"
-        atStart = true }
+        atStart = false }
 
     Setting
       { key = "exec.storePollMs"
@@ -117,7 +117,7 @@ let settings(): List<Setting> =
         group = "serving and the web"
         what = "let any grant reach 127.0.0.1, not only one naming it, on or off"
         byDefault = "off"
-        atStart = true }
+        atStart = false }
 
     Setting
       { key = "http.private"
@@ -125,7 +125,7 @@ let settings(): List<Setting> =
         group = "serving and the web"
         what = "let your code reach private network addresses, on or off"
         byDefault = "off"
-        atStart = true }
+        atStart = false }
 
     Setting
       { key = "trace.maxEvents"
@@ -133,7 +133,7 @@ let settings(): List<Setting> =
         group = "traces"
         what = "How many calls one trace keeps; past it they are counted, not kept; 0 = all"
         byDefault = "10000"
-        atStart = true }
+        atStart = false }
 
     Setting
       { key = "trace.keep"
@@ -141,7 +141,7 @@ let settings(): List<Setting> =
         group = "traces"
         what = "How many traces to keep, a served request being one; 0 = all"
         byDefault = "200"
-        atStart = true }
+        atStart = false }
 
     Setting
       { key = "trace.maxMb"
@@ -149,7 +149,7 @@ let settings(): List<Setting> =
         group = "traces"
         what = "How many MB traces may hold, logs and captured bodies; 0 = all"
         byDefault = "256"
-        atStart = true }
+        atStart = false }
 
     Setting
       { key = "listing.types"
@@ -170,7 +170,7 @@ let settings(): List<Setting> =
     Setting
       { key = "ai.agent"
         name = "Agent for \"try with ai\""
-        group = "display"
+        group = "AI"
         what = "The agent the tour's \"try with ai\" runs: claude or codex"
         byDefault = "claude"
         atStart = false } ]
@@ -271,31 +271,31 @@ let execute(state: AppState, args: List<String>): AppState =
         failed(state)
     else
       let widest(f: Current -> String): Int64 =
-        rows |> Stdlib.List.fold(0, fun(w, r) -> Stdlib.max(w, Stdlib.String.displayWidth(f(r))))
+        rows |> List.fold(0, fun(w, r) -> max(w, String.displayWidth(f(r))))
 
       let nameWidth = widest(fun r -> r.name) + 2
       let keyWidth = widest(fun r -> r.key) + 2
       let valueWidth = widest(fun r -> r.value) + 2
       let line(r: Current): List<String> =
-        let name = Stdlib.Text.padEndToWidth(r.name, nameWidth)
-        let key = Stdlib.Text.padEndToWidth(r.key, keyWidth)
-        let value = Stdlib.Text.padEndToWidth(r.value, valueWidth)
+        let name = Text.padEndToWidth(r.name, nameWidth)
+        let key = Text.padEndToWidth(r.key, keyWidth)
+        let value = Text.padEndToWidth(r.value, valueWidth)
         [ $"  {name}{key}{value}{r.source}", $"      {r.what}" ]
 
       let listed =
         groups
-        |> Stdlib.List.map(fun group ->
-          let inGroup = rows |> Stdlib.List.filter(fun r -> r.group == group)
-          Stdlib.List.flatten(
+        |> List.map(fun group ->
+          let inGroup = rows |> List.filter(fun r -> r.group == group)
+          List.flatten(
             [ [ group ]
               inGroup
-              |> Stdlib.List.map(line)
-              |> Stdlib.List.flatten
+              |> List.map(line)
+              |> List.flatten
 
               [ "" ] ]))
-        |> Stdlib.List.flatten
+        |> List.flatten
 
-      Stdlib.List.flatten(
+      List.flatten(
         [ listed
           [ "Use 'config get <key>' to read a value"
             "Use 'config set <key> <value>' to set a value"

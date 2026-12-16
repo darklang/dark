@@ -1812,20 +1812,23 @@ test workspaceSettingsPage =
           settings =
             Some(
               Cli.Workspace.SettingsPage
-                { grants = false
+                { view = Cli.Workspace.SettingsView.Overview
                   rows = pageRows
                   at =
                     Cli.Workspace.settingsNext(pageRows, 0, 1)
-                    |> Stdlib.Option.withDefault(0)
+                    |> Option.withDefault(0)
                   scroll = 0 }) })
 
   let page =
     opened.onboarding.workspace.settings
-    |> Stdlib.Option.withDefault(
+    |> Option.withDefault(
       Cli.Workspace.SettingsPage
-        { grants = false, rows = [], at = 0, scroll = 0 })
+        { view = Cli.Workspace.SettingsView.Overview
+          rows = []
+          at = 0
+          scroll = 0 })
 
-  let actions = page.rows |> Stdlib.List.map(fun r -> r.action)
+  let actions = page.rows |> List.map(fun r -> r.action)
   let info(text: String): Cli.Workspace.SettingsRow =
     Cli.Workspace.settingsInfo(text)
 
@@ -1846,32 +1849,29 @@ test workspaceSettingsPage =
     [ Option.isSome(opened.onboarding.workspace.settings) |> Test.equal(true)
 
       // Each setting leads to its set command.
-      Stdlib.List.contains(
+      List.contains(
         actions,
         Cli.Workspace.SettingsAction.Prompt("config set trace.keep "))
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       // Start on a selectable row.
-      (Stdlib.List.getAt(actions, page.at)
-       |> Stdlib.Option.map(fun a -> a != Cli.Workspace.SettingsAction.Info))
-      |> Stdlib.Test.equal(Some(true))
+      (List.getAt(actions, page.at)
+       |> Option.map(fun a -> a != Cli.Workspace.SettingsAction.Info))
+      |> Test.equal(Some(true))
 
       // At an empty prompt, Enter puts the selected command on the line.
-      ((key(
-          opened,
-          Stdlib.Cli.Stdin.Key.Key.Enter,
-          plain)).onboarding.field.text
-       |> Stdlib.String.startsWith("config set "))
-      |> Stdlib.Test.equal(true)
+      ((key(opened, Cli.Stdin.Key.Key.Enter, plain)).onboarding.field.text
+       |> String.startsWith("config set "))
+      |> Test.equal(true)
 
       // Under the page, the selected row says what Enter does.
       Cli.Workspace.settingsActionHint(
         Cli.Workspace.SettingsAction.Prompt("config set a "))
-      |> Stdlib.Test.equal("⏎ puts `config set a` on the line")
+      |> Test.equal("⏎ puts `config set a` on the line")
 
       Cli.Workspace.settingsActionHint(
         Cli.Workspace.SettingsAction.Run("permissions allow traces"))
-      |> Stdlib.Test.equal("⏎ runs `permissions allow traces`")
+      |> Test.equal("⏎ runs `permissions allow traces`")
 
       // Skip informational rows and stop at the ends.
       Cli.Workspace.settingsNext(rows, 0, 1) |> Test.equal(Some(1))
@@ -1883,12 +1883,9 @@ test workspaceSettingsPage =
       Cli.Workspace.settingsNext(rows, 2, 0 - 1) |> Test.equal(Some(1))
 
       // Ctrl+G or Esc closes the overview.
-      Stdlib.Option.isNone(
-        (key(
-           opened,
-           Stdlib.Cli.Stdin.Key.Key.G,
-           ctrl)).onboarding.workspace.settings)
-      |> Stdlib.Test.equal(true)
+      Option.isNone(
+        (key(opened, Cli.Stdin.Key.Key.G, ctrl)).onboarding.workspace.settings)
+      |> Test.equal(true)
 
       Option.isNone(
         (key(
@@ -1904,14 +1901,13 @@ test workspaceSettingsPage =
 test workspaceSettingsKnowsMore =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
-  let plain(s: String): String = Stdlib.Cli.Tui.Text.stripSgr(s)
+  let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
   let rows = Cli.Workspace.configRows(there)
-  let texts = rows |> Stdlib.List.map(fun r -> plain(r.text))
+  let texts = rows |> List.map(fun r -> plain(r.text))
   let row(name: String): String =
     texts
-    |> Stdlib.List.findFirst(fun t ->
-      Stdlib.String.startsWith(Stdlib.String.trim(t), name + " "))
-    |> Stdlib.Option.withDefault("")
+    |> List.findFirst(fun t -> String.startsWith(String.trim(t), name + " "))
+    |> Option.withDefault("")
 
   let item =
     Cli.Workspace.showItem(
@@ -1926,27 +1922,28 @@ test workspaceSettingsKnowsMore =
     |> Option.map(fun p -> String.join(p.lines, "\n"))
     |> Option.withDefault("")
 
-  Stdlib.Test.all(
-    [ Stdlib.String.contains(row("Traces kept"), "↻") |> Stdlib.Test.equal(true)
+  Test.all(
+    [ String.contains(row("Worker threads"), "↻") |> Test.equal(true)
 
-      Stdlib.String.contains(row("Handler time limit (ms)"), "↻")
-      |> Stdlib.Test.equal(false)
+      String.contains(row("Traces kept"), "↻") |> Test.equal(false)
 
-      Stdlib.String.contains(row("Instructions per process"), "default")
-      |> Stdlib.Test.equal(true)
+      String.contains(row("Reach this machine"), "↻") |> Test.equal(false)
+
+      String.contains(row("Handler time limit (ms)"), "↻") |> Test.equal(false)
+
+      String.contains(row("Instructions per process"), "default")
+      |> Test.equal(true)
 
       // The test instance's name, not a description of the default.
-      Stdlib.String.contains(row("Name in the header"), "test-instance")
-      |> Stdlib.Test.equal(true)
+      String.contains(row("Name in the header"), "test-instance")
+      |> Test.equal(true)
 
-      Stdlib.List.contains(texts, "  expert") |> Stdlib.Test.equal(true)
+      List.contains(texts, "  expert") |> Test.equal(true)
 
-      Stdlib.List.any(rows, fun r ->
-        Stdlib.String.startsWith(r.note, "http.loopback · ")
-        && Stdlib.String.contains(
-          r.note,
-          "a run still needs a grant for the URL"))
-      |> Stdlib.Test.equal(true)
+      List.any(rows, fun r ->
+        String.startsWith(r.note, "http.loopback · ")
+        && String.contains(r.note, "a run still needs a grant for the URL"))
+      |> Test.equal(true)
 
       // A bundled function needs no approval. Its status uses the workspace's accent color.
       String.contains(plain(pageText), "none needed") |> Test.equal(true)

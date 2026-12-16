@@ -19,20 +19,20 @@ let settingsInfo(text: String): SettingsRow =
 
 /// Pad <param s> to <param n> columns, ignoring its styling.
 let settingsPad(s: String, n: Int64): String =
-  let width = Stdlib.String.displayWidth(Stdlib.Cli.Tui.Text.stripSgr(s))
-  s + (Stdlib.String.checkedRepeat(" ", Stdlib.max(1, n - width)) |> Stdlib.Result.withDefault(" "))
+  let width = String.displayWidth(Cli.Tui.Text.stripSgr(s))
+  s + (String.checkedRepeat(" ", max(1, n - width)) |> Result.withDefault(" "))
 
 
 /// How wide the panel's text is now.
 let settingsWidth(): Int64 =
-  Stdlib.max(20, (peekRegion(bodyRegionNow())).cols - 2)
+  max(20, (peekRegion(bodyRegionNow())).cols - 2)
 
 
 /// Plain <param text> wrapped to <param width>, each line indented by <param indent> and dimmed.
 let settingsDimWrapped(text: String, indent: Int64, width: Int64): List<SettingsRow> =
-  let pad = Stdlib.String.checkedRepeat(" ", indent) |> Stdlib.Result.withDefault("")
-  Stdlib.Cli.Tui.Text.wrapAtWords(text, width - indent)
-  |> Stdlib.List.map(fun line -> settingsInfo(Stdlib.Cli.UI.Colors.dimText(pad + line)))
+  let pad = String.checkedRepeat(" ", indent) |> Result.withDefault("")
+  Cli.Tui.Text.wrapAtWords(text, width - indent)
+  |> List.map(fun line -> settingsInfo(Cli.UI.Colors.dimText(pad + line)))
 
 
 /// `label   a, b, c`, the list wrapped under itself.
@@ -43,18 +43,18 @@ let settingsFact(
   width: Int64)
   : List<SettingsRow> =
   let labelCols = 20
-  let indent = Stdlib.String.checkedRepeat(" ", labelCols) |> Stdlib.Result.withDefault("")
+  let indent = String.checkedRepeat(" ", labelCols) |> Result.withDefault("")
   let lines =
-    if Stdlib.List.isEmpty(items) then
-      [ Stdlib.Cli.UI.Colors.dimText(empty) ]
+    if List.isEmpty(items) then
+      [ Cli.UI.Colors.dimText(empty) ]
     else
-      Stdlib.Cli.Tui.Text.wrapAtWords(Stdlib.String.join(items, ", "), width - labelCols)
+      Cli.Tui.Text.wrapAtWords(String.join(items, ", "), width - labelCols)
 
   lines
-  |> Stdlib.List.indexedMap(fun(i, line) ->
+  |> List.indexedMap(fun(i, line) ->
     let left =
       if i == 0 then
-        "  " + Stdlib.Cli.UI.Colors.dimText(Stdlib.Text.padEndToWidth(label, labelCols - 2))
+        "  " + Cli.UI.Colors.dimText(Text.padEndToWidth(label, labelCols - 2))
       else
         indent
 
@@ -68,8 +68,8 @@ val settingsThin =
 /// The rules a grant set allows.
 let setRules(name: String): List<LanguageTools.Permissions.Rule> =
   Permissions.Sets.policyOf(name)
-  |> Stdlib.Option.map(fun p -> p.allow)
-  |> Stdlib.Option.withDefault([])
+  |> Option.map(fun p -> p.allow)
+  |> Option.withDefault([])
 
 
 /// The grant sets that are on, leaving out a set inside another one that is on, and the allowed
@@ -79,31 +79,30 @@ let grantsInUse(
   : (List<String> * List<LanguageTools.Permissions.Rule>) =
   let on =
     Permissions.Sets.all
-    |> Stdlib.List.filter(fun s -> Permissions.Sets.isOn(s.name, policy.allow))
-    |> Stdlib.List.map(fun s -> s.name)
+    |> List.filter(fun s -> Permissions.Sets.isOn(s.name, policy.allow))
+    |> List.map(fun s -> s.name)
 
   let inside(name: String): Bool =
-    Stdlib.List.any(on, fun other ->
-      other != name
-      && Stdlib.List.all(setRules(name), fun r -> Stdlib.List.contains(setRules(other), r)))
+    List.any(on, fun other ->
+      other != name && List.all(setRules(name), fun r -> List.contains(setRules(other), r)))
 
   let covered =
-    Stdlib.List.concat(
-      (Stdlib.Grants.defaults()).allow,
+    List.concat(
+      (Grants.defaults()).allow,
       on
-      |> Stdlib.List.map(setRules)
-      |> Stdlib.List.flatten)
+      |> List.map(setRules)
+      |> List.flatten)
 
   (
-    on |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(inside(name))),
-    policy.allow |> Stdlib.List.filter(fun r -> Stdlib.Bool.not(Stdlib.List.contains(covered, r))))
+    on |> List.filter(fun name -> Bool.not(inside(name))),
+    policy.allow |> List.filter(fun r -> Bool.not(List.contains(covered, r))))
 
 
 /// The approved function names, once each.
 let approvedNames(state: State): List<String> =
   Permissions.Command.approvedVersions(state.accountId)
-  |> Stdlib.List.map(fun pair -> Stdlib.Tuple2.first(pair))
-  |> Stdlib.List.unique
+  |> List.map(fun pair -> Tuple2.first(pair))
+  |> List.unique
 
 
 /// The grants section of the overview: what's granted, comma-separated, and the way to the grants
@@ -113,17 +112,17 @@ let grantsSummaryRows(state: State, width: Int64): List<SettingsRow> =
   let (sets, rules) = grantsInUse(policy)
   let render(r: LanguageTools.Permissions.Rule): String = LanguageTools.Permissions.renderRule(r)
   let denied =
-    if Stdlib.List.isEmpty(policy.deny) then
+    if List.isEmpty(policy.deny) then
       []
     else
-      settingsFact("denied", policy.deny |> Stdlib.List.map(render), "", width)
+      settingsFact("denied", policy.deny |> List.map(render), "", width)
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ [ settingsInfo(sectionHeading("grants")) ]
       settingsDimWrapped(settingsThin, 2, width)
       settingsFact(
         "for all code",
-        Stdlib.List.concat(sets, rules |> Stdlib.List.map(render)),
+        List.concat(sets, rules |> List.map(render)),
         "nothing yet",
         width)
 
@@ -135,13 +134,9 @@ let grantsSummaryRows(state: State, width: Int64): List<SettingsRow> =
 /// One row per setting under its group: the human name, the value in effect, `default` when
 /// nothing set it, and `↻` when `dark` reads it at start.
 let configRows(state: State): List<SettingsRow> =
-  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let settings = Config.settings()
-  let nameCols =
-    2
-    + (settings
-       |> Stdlib.List.fold(0, fun(w, s) -> Stdlib.max(w, Stdlib.String.displayWidth(s.name))))
-
+  let nameCols = 2 + (settings |> List.fold(0, fun(w, s) -> max(w, String.displayWidth(s.name))))
   let valueOf(s: Config.Setting): (String * Bool) =
     let now = Config.current(s)
     // the default is a description; the header shows what it came to
@@ -151,11 +146,9 @@ let configRows(state: State): List<SettingsRow> =
       (now.value, now.source == "default")
 
   let widestValue =
-    settings
-    |> Stdlib.List.fold(0, fun(w, s) ->
-      Stdlib.max(w, Stdlib.String.displayWidth(Stdlib.Tuple2.first(valueOf(s)))))
+    settings |> List.fold(0, fun(w, s) -> max(w, String.displayWidth(Tuple2.first(valueOf(s)))))
 
-  let valueCols = Stdlib.min(16, widestValue) + 2
+  let valueCols = min(16, widestValue) + 2
   let row(s: Config.Setting): SettingsRow =
     let (value, isDefault) = valueOf(s)
     let shown = if isDefault then dim(value) else value
@@ -176,18 +169,16 @@ let configRows(state: State): List<SettingsRow> =
       note)
 
   Config.groups
-  |> Stdlib.List.map(fun group ->
-    let inGroup = settings |> Stdlib.List.filter(fun s -> s.group == group)
-    Stdlib.List.prepend(
-      inGroup |> Stdlib.List.map(row),
-      settingsInfo("  " + Stdlib.Cli.UI.Colors.boldText(group))))
-  |> Stdlib.List.flatten
+  |> List.map(fun group ->
+    let inGroup = settings |> List.filter(fun s -> s.group == group)
+    List.prepend(inGroup |> List.map(row), settingsInfo("  " + Cli.UI.Colors.boldText(group))))
+  |> List.flatten
 
 
 /// The read-only overview: grants, then each setting under its group.
 let settingsOverviewRows(state: State): List<SettingsRow> =
   let width = settingsWidth()
-  Stdlib.List.flatten(
+  List.flatten(
     [ settingsDimWrapped(
         "Everything starts off: code gets only what you grant, and a setting keeps its default until you change it.",
         0,
@@ -199,7 +190,7 @@ let settingsOverviewRows(state: State): List<SettingsRow> =
 
         settingsInfo(
           sectionHeading("settings")
-          + Stdlib.Cli.UI.Colors.dimText("   ↻ applies the next time dark starts")) ]
+          + Cli.UI.Colors.dimText("   ↻ applies the next time dark starts")) ]
 
       configRows(state) ])
 
@@ -207,7 +198,7 @@ let settingsOverviewRows(state: State): List<SettingsRow> =
 /// Each approved function and version, offering to update a changed one, forget a missing one or
 /// show a current one.
 let approvalRows(state: State): List<SettingsRow> =
-  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let approvals = Permissions.Command.approvedVersions(state.accountId)
   let rows =
     approvals
@@ -240,13 +231,13 @@ let approvalRows(state: State): List<SettingsRow> =
           ""))
 
   let stale =
-    if Permissions.Command.approvalsStale() && Stdlib.Bool.not(Stdlib.List.isEmpty(approvals)) then
+    if Permissions.Command.approvalsStale() && Bool.not(List.isEmpty(approvals)) then
       [ settingsInfo(
           dim("  the approval check changed since these were saved: update re-reviews one")) ]
     else
       []
 
-  if Stdlib.List.isEmpty(rows) then
+  if List.isEmpty(rows) then
     [ settingsInfo(dim("  none yet")) ]
   else
     List.concat(rows, stale)
@@ -255,7 +246,7 @@ let approvalRows(state: State): List<SettingsRow> =
 /// The grants page: sets to turn on and off, the rules for all code, the denies, and the approved
 /// functions.
 let grantsPageRows(state: State): List<SettingsRow> =
-  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let width = settingsWidth()
   let policy = Permissions.Command.currentPolicy()
   let (_, rules) = grantsInUse(policy)
@@ -263,42 +254,34 @@ let grantsPageRows(state: State): List<SettingsRow> =
   let rule(mark: String, r: LanguageTools.Permissions.Rule): SettingsRow =
     settingsRow(
       "  " + mark + " " + render(r),
-      SettingsAction.Prompt("permissions remove " + Stdlib.Cli.Process.shellQuote(render(r))),
+      SettingsAction.Prompt("permissions remove " + Cli.Process.shellQuote(render(r))),
       "")
 
   let set(s: Permissions.Sets.GrantSet): SettingsRow =
     let on = Permissions.Sets.isOn(s.name, policy.allow)
-    let mark =
-      if on then
-        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "●")
-      else
-        dim("○")
-
+    let mark = if on then Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "●") else dim("○")
     settingsRow(
       "  " + mark + " " + settingsPad(s.name, 15) + dim(s.description),
       SettingsAction.Run("permissions " + (if on then "remove " else "allow ") + s.name),
-      "grants " + Stdlib.String.join(setRules(s.name) |> Stdlib.List.map(render), ", "))
+      "grants " + String.join(setRules(s.name) |> List.map(render), ", "))
 
   let basics =
-    (Stdlib.Grants.defaults()).allow
-    |> Stdlib.List.filter(fun r -> Stdlib.List.contains(policy.allow, r))
-    |> Stdlib.List.map(render)
+    (Grants.defaults()).allow
+    |> List.filter(fun r -> List.contains(policy.allow, r))
+    |> List.map(render)
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ settingsDimWrapped(settingsThin, 0, width)
       [ settingsInfo(""), settingsInfo(sectionHeading("sets") + dim("   ⏎ turns one on or off")) ]
-      Permissions.Sets.all |> Stdlib.List.map(set)
+      Permissions.Sets.all |> List.map(set)
       [ settingsInfo(""), settingsInfo(sectionHeading("for all code")) ]
       settingsFact("out of the box", basics, "nothing", width)
-      rules
-      |> Stdlib.List.map(fun r ->
-        rule(Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓"), r))
-
+      rules |> List.map(fun r -> rule(Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓"), r))
       [ settingsRow("  + allow something more", SettingsAction.Prompt("permissions allow "), "")
         settingsInfo("")
         settingsInfo(sectionHeading("denied, whatever else says")) ]
 
-      policy.deny |> Stdlib.List.map(fun r -> rule(traceNote("✗"), r))
+      policy.deny |> List.map(fun r -> rule(traceNote("✗"), r))
       [ settingsRow("  + deny something", SettingsAction.Prompt("permissions deny "), "")
         settingsInfo("")
         settingsInfo(sectionHeading("for one function")) ]
@@ -311,13 +294,15 @@ let grantsPageRows(state: State): List<SettingsRow> =
       approvalRows(state) ])
 
 
-let settingsRows(state: State, grants: Bool): List<SettingsRow> =
-  if grants then grantsPageRows(state) else settingsOverviewRows(state)
+let settingsRows(state: State, view: SettingsView): List<SettingsRow> =
+  match view with
+  | Overview -> settingsOverviewRows(state)
+  | Grants -> grantsPageRows(state)
 
 
 /// Find a row with an action from <param from>, searching backward if <param by> is negative.
 let settingsNext(rows: List<SettingsRow>, from: Int64, by: Int64): Option<Int64> =
-  let count = Stdlib.List.length(rows)
+  let count = List.length(rows)
   let indices =
     if by < 0 then
       (List.checkedRange(0, min(from, count - 1)) |> Result.withDefault([])) |> List.reverse
@@ -325,25 +310,24 @@ let settingsNext(rows: List<SettingsRow>, from: Int64, by: Int64): Option<Int64>
       List.checkedRange(max(0, from), count - 1) |> Result.withDefault([])
 
   indices
-  |> Stdlib.List.findFirst(fun i ->
-    match Stdlib.List.getAt(rows, i) with
+  |> List.findFirst(fun i ->
+    match List.getAt(rows, i) with
     | Some(row) -> row.action != SettingsAction.Info
     | None -> false)
 
 
-/// Open the overview, or the grants page when <param grants>.
-let settingsShown(state: State, grants: Bool): State =
-  let rows = settingsRows(state, grants)
-  let at = settingsNext(rows, 0, 1) |> Stdlib.Option.withDefault(0)
+let settingsShown(state: State, view: SettingsView): State =
+  let rows = settingsRows(state, view)
+  let at = settingsNext(rows, 0, 1) |> Option.withDefault(0)
   withWorkspace(
     state,
     { state.onboarding.workspace with
         help = None
-        settings = Some(SettingsPage { grants = grants, rows = rows, at = at, scroll = 0 }) })
+        settings = Some(SettingsPage { view = view, rows = rows, at = at, scroll = 0 }) })
 
 
 let settingsOpened(state: State): State =
-  settingsShown(state, false)
+  settingsShown(state, SettingsView.Overview)
 
 
 let settingsClosed(state: State): State =
@@ -354,8 +338,8 @@ let settingsClosed(state: State): State =
 let settingsRefreshed(state: State): State =
   match state.onboarding.workspace.settings with
   | Some(page) ->
-    let rows = settingsRows(state, page.grants)
-    let at = Stdlib.min(page.at, Stdlib.List.length(rows) - 1)
+    let rows = settingsRows(state, page.view)
+    let at = min(page.at, List.length(rows) - 1)
     withWorkspace(
       state,
       { state.onboarding.workspace with settings = Some({ page with rows = rows, at = at }) })
@@ -363,8 +347,8 @@ let settingsRefreshed(state: State): State =
 
 
 /// The rows of the page the list gets: below the title, above the note.
-let settingsListRows(region: Stdlib.Cli.UI.Layout.Region): Int64 =
-  Stdlib.max(1, region.rows - 6)
+let settingsListRows(region: Cli.UI.Layout.Region): Int64 =
+  max(1, region.rows - 6)
 
 
 /// Move <param by> selectable rows, scrolling to keep the cursor visible.
@@ -397,7 +381,7 @@ let settingsMoved(state: State, by: Int64): State =
 let settingsAt(state: State, row: Int64): State =
   match state.onboarding.workspace.settings with
   | Some(page) ->
-    match Stdlib.List.getAt(page.rows, row) with
+    match List.getAt(page.rows, row) with
     | Some(r) when r.action != SettingsAction.Info ->
       withWorkspace(
         state,
@@ -407,29 +391,24 @@ let settingsAt(state: State, row: Int64): State =
 
 
 /// Do what the selected row does: open the grants page, put a command on the prompt, or run one.
-let settingsChosen(state: State, modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers): Option<Step> =
+let settingsChosen(state: State, modifiers: Cli.Stdin.Modifiers.Modifiers): Option<Step> =
   let action =
     match state.onboarding.workspace.settings with
     | Some(page) ->
-      Stdlib.List.getAt(page.rows, page.at)
-      |> Stdlib.Option.map(fun r -> r.action)
-      |> Stdlib.Option.withDefault(SettingsAction.Info)
+      List.getAt(page.rows, page.at)
+      |> Option.map(fun r -> r.action)
+      |> Option.withDefault(SettingsAction.Info)
     | None -> SettingsAction.Info
 
   let typed(command: String): State =
-    { state with
-        onboarding = { state.onboarding with field = Stdlib.Cli.UI.TextField.fromText(command) } }
+    { state with onboarding = { state.onboarding with field = Cli.UI.TextField.fromText(command) } }
 
   match action with
   | Info -> Some(Step.Continue(state))
-  | OpenGrants -> Some(Step.Continue(settingsShown(state, true)))
+  | OpenGrants -> Some(Step.Continue(settingsShown(state, SettingsView.Grants)))
   | Prompt(command) -> Some(Step.Continue(typed(command)))
   | Run(command) ->
-    match handleWorkspaceKeyRest(
-            typed(command),
-            Stdlib.Cli.Stdin.Key.Key.Enter,
-            modifiers,
-            None) with
+    match handleWorkspaceKeyRest(typed(command), Cli.Stdin.Key.Key.Enter, modifiers, None) with
     | Some(Continue(ran)) -> Some(Step.Continue(settingsRefreshed(ran)))
     | other -> other
 
@@ -437,7 +416,7 @@ let settingsChosen(state: State, modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers
 /// Esc on the grants page goes back to the overview; on the overview it closes.
 let settingsBack(state: State): State =
   match state.onboarding.workspace.settings with
-  | Some(page) when page.grants -> settingsShown(state, false)
+  | Some(page) when page.view == SettingsView.Grants -> settingsShown(state, SettingsView.Overview)
   | _ -> settingsClosed(state)
 
 
@@ -458,9 +437,8 @@ let handleSettingsKey(
     None
   else
     match key with
-    | Escape when Stdlib.List.isEmpty(workspace.completions) ->
-      Some(Step.Continue(settingsBack(state)))
-    | UpArrow when Stdlib.List.isEmpty(workspace.completions) ->
+    | Escape when List.isEmpty(workspace.completions) -> Some(Step.Continue(settingsBack(state)))
+    | UpArrow when List.isEmpty(workspace.completions) ->
       Some(Step.Continue(settingsMoved(state, 0 - 1)))
     | DownArrow when List.isEmpty(workspace.completions) ->
       Some(Step.Continue(settingsMoved(state, 1)))
@@ -479,66 +457,62 @@ let settingsActionHint(action: SettingsAction): String =
   match action with
   | Info -> ""
   | OpenGrants -> "⏎ opens the grants page"
-  | Prompt(command) -> "⏎ puts `" + Stdlib.String.trimEnd(command) + "` on the line"
+  | Prompt(command) -> "⏎ puts `" + String.trimEnd(command) + "` on the line"
   | Run(command) -> "⏎ runs `" + command + "`"
 
 
-let renderSettings(
-  page: SettingsPage,
-  body: Stdlib.Cli.UI.Layout.Region)
-  : List<Stdlib.Cli.UI.Layout.Span> =
+let renderSettings(page: SettingsPage, body: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let region = peekRegion(body)
   let listRows = settingsListRows(region)
-  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let title =
     " "
-    + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "⚙ ")
-    + Stdlib.Cli.UI.Colors.boldText(if page.grants then "settings › grants" else "settings")
+    + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "⚙ ")
+    + Cli.UI.Colors.boldText(
+      if page.view == SettingsView.Grants then "settings › grants" else "settings")
 
   let lines =
     page.rows
-    |> Stdlib.List.indexedMap(fun(i, row) ->
+    |> List.indexedMap(fun(i, row) ->
       // Only rows that do something can be selected.
       if i == page.at && row.action != SettingsAction.Info then
-        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "▸")
-        + Stdlib.String.dropFirst(row.text, 1)
+        Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "▸") + String.dropFirst(row.text, 1)
       else
         row.text)
-    |> Stdlib.List.drop(page.scroll)
-    |> Stdlib.List.take(listRows)
+    |> List.drop(page.scroll)
+    |> List.take(listRows)
 
-  let filler = Stdlib.List.repeat(listRows - Stdlib.List.length(lines), "")
-  let selected = Stdlib.List.getAt(page.rows, page.at)
+  let blanks(n: Int64): List<String> = List.checkedRepeat(max(0, n), "") |> Result.withDefault([])
+  let filler = blanks(listRows - List.length(lines))
+  let selected = List.getAt(page.rows, page.at)
   let note =
     match selected with
     | Some(row) when row.note != "" ->
-      Stdlib.Cli.Tui.Text.wrapAtWords(row.note, region.cols - 2) |> Stdlib.List.take(2)
+      Cli.Tui.Text.wrapAtWords(row.note, region.cols - 2) |> List.take(2)
     | _ -> []
 
   // keep the hint on the last row whatever the note's length
-  let noteRows = Stdlib.List.concat(note, Stdlib.List.repeat(2 - Stdlib.List.length(note), ""))
+  let noteRows = List.concat(note, blanks(2 - List.length(note)))
   let hint =
     selected
-    |> Stdlib.Option.map(fun row -> settingsActionHint(row.action))
-    |> Stdlib.Option.withDefault("")
+    |> Option.map(fun row -> settingsActionHint(row.action))
+    |> Option.withDefault("")
 
   let footer =
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ dim(
-            " "
-            + (Stdlib.String.checkedRepeat("─", Stdlib.max(0, region.cols - 2))
-               |> Stdlib.Result.withDefault(""))) ]
+            " " + (String.checkedRepeat("─", max(0, region.cols - 2)) |> Result.withDefault(""))) ]
 
-        noteRows |> Stdlib.List.map(fun l -> dim(" " + l))
+        noteRows |> List.map(fun l -> dim(" " + l))
         [ dim(" " + hint) ] ])
 
-  shadedBlock(region, panelShade, Stdlib.List.flatten([ [ title, "" ], lines, filler, footer ]))
+  shadedBlock(region, panelShade, List.flatten([ [ title, "" ], lines, filler, footer ]))
 
 
 let settingsHints(state: State): String =
   let back =
     match state.onboarding.workspace.settings with
-    | Some(page) when page.grants -> "back"
+    | Some(page) when page.view == SettingsView.Grants -> "back"
     | _ -> "close"
 
   Frame.formatHints([ ("↑↓", "choose"), ("⏎", "do it"), ("esc", back), ("^g", "close") ])

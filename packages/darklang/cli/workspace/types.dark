@@ -493,9 +493,14 @@ type SettingsRow =
     note: String }
 
 
-/// The settings overview, or the grants page when <param grants>.
+/// The settings pages: the overview, and the grants page it links to.
+type SettingsView =
+  | Overview
+  | Grants
+
+
 type SettingsPage =
-  { grants: Bool
+  { view: SettingsView
     rows: List<SettingsRow>
     at: Int64
     scroll: Int64 }
