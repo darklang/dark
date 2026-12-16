@@ -1,5 +1,16 @@
 module Darklang.Stdlib.Math
 
+// asinh, acosh, atanh and remainder are translated from FreeBSD's msun
+// (s_asinh.c, e_acosh.c, e_atanh.c, e_remainder.c), which carry this notice
+// ("SunPro" in s_asinh.c, "SunSoft" in the others):
+//
+// Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+//
+// Developed at SunSoft, a Sun Microsystems, Inc. business.
+// Permission to use, copy, modify, and distribute this
+// software is freely granted, provided that this notice
+// is preserved.
+
 /// Returns an approximation for the mathematical constant {{π}},
 /// the ratio of a circle's circumference to its diameter.
 val pi = 3.141592653589793
