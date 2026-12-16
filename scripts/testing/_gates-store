@@ -641,22 +641,48 @@ gate_crash_mid_write() {
   }
 
   # Run <args> to the end once to time it, then kill it at POINTS moments across that time.
+  # Each point gets its own copy of the set-up home. The kills run one at a time, so nothing
+  # else shifts when they land; the checks after them run side by side, since each re-fold
+  # replays the whole log (~4s of one CPU). The container sees the host's threads unless a
+  # cgroup limit says otherwise, as on CI.
+  local swept=0 width quota period
+  width=$(nproc)
+  if read -r quota period </sys/fs/cgroup/cpu.max 2>/dev/null && [[ "$quota" =~ ^[0-9]+$ ]]; then
+    width=$(( (quota + period - 1) / period < width ? (quota + period - 1) / period : width ))
+  fi
+  (( width <= POINTS )) || width=$POINTS
   sweep() {  # sweep <name> <setup fn> <check fn> <args...>
     local name="$1" setup="$2" check="$3"; shift 3
-    local t0 ms i delay pid
+    local t0 ms i delay pid home label
+    swept=$((swept + 1))
     fresh; "$setup"
+    sqlite3 "$DB" "PRAGMA wal_checkpoint(TRUNCATE)" >/dev/null
+    for ((i = 0; i < POINTS; i++)); do
+      rm -rf "$ROOT/home.$swept-$i"; cp -a "$HOMEDIR" "$ROOT/home.$swept-$i"
+    done
     t0=$(date +%s%N); x "$@" >/dev/null; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
     echo "== $name ($ms ms), killed at $POINTS points"
     for ((i = 0; i < POINTS; i++)); do
       delay=$(( ms * i / POINTS ))
-      fresh; "$setup"
-      ( cd "$HOMEDIR" && HOME="$HOMEDIR" exec "$CLI" "$@" </dev/null >/dev/null 2>&1 ) &
+      home="$ROOT/home.$swept-$i"
+      ( cd "$home" && HOME="$home" exec "$CLI" "$@" </dev/null >/dev/null 2>&1 ) &
       pid=$!
       sleep "$(printf '%d.%03d' $((delay / 1000)) $((delay % 1000)))"
       kill -9 "$pid" 2>/dev/null
       wait "$pid" 2>/dev/null
-      whole "$name at ${delay}ms"
-      "$check" "$name at ${delay}ms"
+    done
+    for ((i = 0; i < POINTS; i++)); do
+      while (( $(jobs -rp | wc -l) >= width )); do wait -n; done
+      home="$ROOT/home.$swept-$i"; label="$name at $(( ms * i / POINTS ))ms"
+      ( HOMEDIR="$home"; DB="$home/.darklang/data.db"; whole "$label"; "$check" "$label" ) > "$home.out" 2>&1 &
+    done
+    wait
+    for ((i = 0; i < POINTS; i++)); do
+      home="$ROOT/home.$swept-$i"
+      cat "$home.out"
+      pass=$((pass + $(grep -c '^  ok ' "$home.out")))
+      if grep -q '^  FAIL ' "$home.out"; then fail=$((fail + $(grep -c '^  FAIL ' "$home.out")))
+      else rm -rf "$home" "$home.out"; fi
     done
   }
 
