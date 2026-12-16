@@ -145,7 +145,7 @@ let execute(state: AppState, args: List<String>): AppState =
           match SCM.Propagation.hashOn(branchId, loc, fnKind) with
           | None -> Error("the saved function could not be found")
           | Some(newHash) ->
-            let _ = updateDocsThatChanged(branchId, loc, fnKind, newHash, [ newFn ])
+            let _ = updateDocsThatChanged(branchId, loc, fnKind, newHash, [ fn.hash ], [ newFn ])
             Rename.followAll(branchId, repoints, fun(_, _, b) ->
               LanguageTools.Refactor.rearrangeCalls(
                 newHash,
