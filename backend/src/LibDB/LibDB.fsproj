@@ -82,5 +82,6 @@
     <!-- ex-LibCloud SQLite-bound modules /-->
     <Compile Include="Tracing.fs" />
     <Compile Include="Traces.fs" />
+    <Compile Include="RunSettings.fs" />
   </ItemGroup>
 </Project>

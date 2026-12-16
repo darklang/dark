@@ -11,18 +11,7 @@ let settingsIcon(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region
 
 /// Settings read at startup. Changes take effect on the next launch.
 val settingsAtStart =
-  [ "exec.workers"
-    "exec.policy"
-    "exec.maxInstructions"
-    "exec.maxBytes"
-    "exec.spread"
-    "exec.storePollMs"
-    "http.maxConnectionsPerHost"
-    "http.loopback"
-    "http.private"
-    "trace.maxEvents"
-    "trace.keep"
-    "trace.maxMb" ]
+  [ "exec.workers", "exec.policy", "exec.storePollMs", "http.maxConnectionsPerHost" ]
 
 
 /// Show each approved function and version. Offer to review changed functions, forget missing

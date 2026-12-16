@@ -1312,6 +1312,8 @@ let executeWith
   (suppliedTracer : Option<Tracing.T>)
   : Task<RT.ExecutionResult> =
   task {
+    // a run reads the store's caps and trace settings as they are now, not as they were at start
+    let parentState = LibDB.RunSettings.refreshed parentState
     let traceID = recording.traceID
     let types =
       List.concat

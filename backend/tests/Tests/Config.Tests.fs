@@ -12,6 +12,7 @@ open Prelude
 open TestUtils.TestUtils
 
 module Config = LibDB.Config
+module RT = LibExecution.RuntimeTypes
 
 let tests =
   testList
@@ -106,4 +107,40 @@ let tests =
         let second = Config.get "instance.id"
         Expect.isSome first "an id is made"
         Expect.equal second first "and never changes"
+      }
+
+      // a `config set` after start reaches the next run: it reads the store through the host
+      testTask "a run takes the per-run settings its host reads now" {
+        let state = executionStateFor pmPT false
+        let state =
+          { state with traceCaps = { state.traceCaps with record = Some true } }
+        let reading (settings : Map<string, string>) =
+          { state with
+              host = { state.host with settings = Some(fun () -> settings) } }
+        let set =
+          LibDB.RunSettings.refreshed (
+            reading (
+              Map
+                [ "exec.maxInstructions", "500"
+                  "exec.spread", "off"
+                  "trace.keep", "7" ]
+            )
+          )
+        Expect.equal set.exec.maxInstructions 500L "the cap"
+        Expect.isFalse set.spread.on "spread off"
+        Expect.equal set.traceCaps.keep 7L "traces kept"
+        Expect.equal set.traceCaps.record (Some true) "the flag stays"
+        let unset =
+          LibDB.RunSettings.refreshed { set with host = (reading Map.empty).host }
+        Expect.equal unset.exec.maxInstructions 0L "back to none"
+        Expect.isTrue unset.spread.on "back on"
+        Expect.equal
+          unset.traceCaps.keep
+          RT.Tracing.defaultCaps.keep
+          "back to the default"
+        let noReader = LibDB.RunSettings.refreshed { set with host = state.host }
+        Expect.equal
+          noReader.exec.maxInstructions
+          500L
+          "no reader keeps the state's own"
       } ]
