@@ -98,3 +98,30 @@ test aRouteTheRouterDoesNotHaveIsItsAnswer = Instance.withInstance(fun i ->
   Test.all(
     [ Instance.exitedWith(code, 0, "a 404 is an answer, not a failure")
       Instance.says(out, "404 Not Found", "the status") ]))
+
+
+/// Creating a handler names `dark request` for it; saving it again doesn't repeat that.
+test creatingAHandlerNamesRequest = Instance.withInstance(fun i ->
+  let handler =
+    "(req: Stdlib.Http.Request): Stdlib.Http.Response = Stdlib.Http.responseWithText(200, \"hi\")"
+
+  let (_, created, _) = Instance.streams(i, [ "fn", "Me.Hint.handle", handler ])
+
+  let (_, updated, _) =
+    Instance.streams(
+      i,
+      [ "fn"
+        "Me.Hint.handle"
+        "(req: Stdlib.Http.Request): Stdlib.Http.Response = Stdlib.Http.responseWithText(201, \"hi\")" ])
+
+  let (_, plain, _) =
+    Instance.streams(i, [ "fn", "Me.Hint.other", "(x: Int64): Int64 = x" ])
+
+  Stdlib.Test.all(
+    [ Instance.says(
+        created,
+        "`dark request Me.Hint.handle GET /` calls it",
+        "on create")
+
+      Instance.doesNotSay(updated, "dark request", "not on update")
+      Instance.doesNotSay(plain, "dark request", "not for other fns") ]))
