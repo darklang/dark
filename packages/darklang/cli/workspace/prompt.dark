@@ -131,18 +131,7 @@ let switchUxTo(state: State, ux: Ux): State =
 /// prompt follows the output until it reaches the bottom of the pane.
 let onboardingLayout(state: State, inner: Cli.UI.Layout.Region): (List<String> * Int64 * Int64) =
   let o = state.onboarding
-  let full = max(1, inner.cols - 1)
-  // the side panel covers the right of the scrollback, so wrap short of it instead of under it
-  let maxFit =
-    if state.ux == Ux.Workspace && (panelUp(state) || Option.isSome(o.workspace.help)) then
-      let panel = panelRegion(state, bodyArea(state, bodyRegionNow()))
-      if panel.left > inner.left + 20 then
-        min(full, panel.left - inner.left - 1)
-      else
-        full
-    else
-      full
-
+  let maxFit = max(1, inner.cols - 1)
   let wrapped =
     if isExperiment(state) then
       o.log |> listFlatMap(fun line -> experimentTranscript(line, inner.cols))
@@ -232,6 +221,7 @@ let renderOnboardingPanes(state: State, whole: Cli.UI.Layout.Region): List<Cli.U
           | None -> []
 
           renderEdit(editing, wide)
+          renderDividers(state, region)
           search ])
     | None, None ->
       List.flatten(
@@ -262,7 +252,7 @@ let renderOnboardingPanes(state: State, whole: Cli.UI.Layout.Region): List<Cli.U
           | None -> []
 
           match state.onboarding.workspace.settings with
-          | Some(page) -> renderSettings(page, panelBody(state, region))
+          | Some(page) -> renderSettings(page, settingsRegion(state, region))
           | None -> []
 
           if isExperiment(state) && experimentCompleting(state) then
@@ -271,6 +261,7 @@ let renderOnboardingPanes(state: State, whole: Cli.UI.Layout.Region): List<Cli.U
           else
             []
 
+          renderDividers(state, region)
           search ])
 
 
@@ -340,16 +331,15 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
 
   match treeRegion with
   | Some(tree) ->
-    let (_list, _detail, ruleCol, _collapsed) = paneGeometry(region, treePct)
+    let ruleCol = inner.left - region.left - paneInset
     if o.byMenu then
-      let (_l, _d, menuRule, _c) = paneGeometry(region, tourPct)
       List.flatten(
         [ promptFrame(
             state,
             region,
             paneTitle("try these", [ "↑↓ choose" ], Cli.UI.Focus.fromBool(o.tree.focused)),
             replTitle,
-            menuRule)
+            ruleCol)
 
           renderTourMenu(state, tree)
           repl ])
@@ -863,7 +853,7 @@ let handleOnboardingMouse(
       else
         let by = if down then 0 - notches * wheelRows else notches * wheelRows
         Step.Continue({ state with onboarding = { o with scroll = max(0, o.scroll + by) } })
-    | Middle | Right | Drag | Release -> Step.Continue(state)
+    | Middle | Right | Drag | Release | Move -> Step.Continue(state)
     | Left ->
       let region = bodyArea(state, onboardingRegion(size))
       let (treeRegion, inner) = onboardingPanes(state, region)
@@ -874,7 +864,7 @@ let handleOnboardingMouse(
 
       // Click the title to fold the pane.
       let onEdge = ev.row == region.top - 1
-      let (_list, _detail, ruleCol, _collapsed) = paneGeometry(region, treePct)
+      let ruleCol = inner.left - region.left - paneInset
       let onTitle =
         onEdge
         && Bool.not(o.byMenu)

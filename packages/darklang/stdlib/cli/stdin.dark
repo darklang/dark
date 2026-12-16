@@ -660,9 +660,12 @@ module Mouse =
     /// The left button coming up.
     | Release
 
+    /// Latest pointer position with no button held, for hover.
+    | Move
 
-  /// A button press, wheel step, left drag or left release. Row and column are zero-based, like
-  /// `Tui.Cursor`. Full-screen sessions enable mouse reporting.
+
+  /// A button press, wheel step, left drag, left release or pointer move. Row and column are
+  /// zero-based, like `Tui.Cursor`. Full-screen sessions enable mouse reporting.
   type Event =
     { button: Button
       row: Int64
@@ -715,7 +718,7 @@ module KeyRead =
       match ev.button with
       | WheelUp -> arrows(Key.Key.UpArrow)
       | WheelDown -> arrows(Key.Key.DownArrow)
-      | Left | Middle | Right | Drag | Release -> read
+      | Left | Middle | Right | Drag | Release | Move -> read
     | None -> read
 
 
@@ -1141,7 +1144,10 @@ module Input =
       if final == 109 then
         if which == 0 then Some(Mouse.Button.Release) else None
       else if Builtin.bitwiseAnd(code, 32) != 0 then
-        if which == 0 then Some(Mouse.Button.Drag) else None
+        match which with
+        | 0 -> Some(Mouse.Button.Drag)
+        | 3 -> Some(Mouse.Button.Move)
+        | _ -> None
       else
         match which with
         | 0 -> Some(Mouse.Button.Left)
@@ -1389,7 +1395,7 @@ module Input =
               now)
 
           ({ first with repeat = count }, pending)
-        | Drag -> __drag(first, rest)
+        | Drag | Move -> __drag(first, rest)
         | Left | Middle | Right | Release -> (first, Pending { bytes = rest, held = false })
       | None ->
         let rest = if rest == [] && Bool.not(held) then __more(0) else rest
@@ -1399,7 +1405,7 @@ module Input =
           __burst(first, rest)
 
 
-  /// A drag: only where the pointer is now, from the drag reports already typed.
+  /// Skip to the last of a run of drag or move reports. Only where the pointer is now matters.
   let __drag(latest: KeyRead.KeyRead, bytes: List<Int64>): (KeyRead.KeyRead * Pending) =
     let bytes = if bytes == [] then __more(0) else bytes
     match bytes with
@@ -1410,7 +1416,8 @@ module Input =
       | None -> __drag(latest, rest)
       | Some(read) ->
         match read.mouse with
-        | Some(ev) when ev.button == Mouse.Button.Drag -> __drag(read, rest)
+        | Some(ev) when Some(ev.button) == Option.map(latest.mouse, fun m -> m.button) ->
+          __drag(read, rest)
         | _ -> (latest, Pending { bytes = all, held = true })
 
 

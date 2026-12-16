@@ -16,6 +16,7 @@ let button(b: Stdlib.Cli.Stdin.Mouse.Button): String =
   | WheelDown -> "WheelDown"
   | Drag -> "Drag"
   | Release -> "Release"
+  | Move -> "Move"
 
 
 /// One read, short: `SHIFT+Tab`, `A 'a'`, `WheelUp@4,2 x3`.
@@ -128,10 +129,10 @@ test mouseReports = Stdlib.Test.table(
     ("\u{1B}[<65;3;4M", "WheelDown@3,2")
     ("\u{1B}[<0;10;5m", "Release@4,9")
     ("\u{1B}[<32;12;5M", "Drag@4,11")
+    ("\u{1B}[<35;12;5M", "Move@4,11")
     ("\u{1B}[<20;7;2M", "CTRL+SHIFT+Left@1,6")
     // nothing acts on these, and they never read as keys
     ("\u{1B}[<2;10;5m", "ignored")
-    ("\u{1B}[<35;10;5M", "ignored")
     ("\u{1B}[<66;10;5M", "ignored")
     ("\u{1B}[<0;0;5M", "ignored") ],
   fun((input, expected)) -> first(input) |> Stdlib.Test.equal(expected))

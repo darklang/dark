@@ -1,0 +1,119 @@
+/// Resizing the package tree and the side panel in the workspace.
+module Darklang.Cli.Workspace
+
+/// Reserve this much space for the prompt when both side panes fit at their minimum widths.
+val promptMinCols = 26
+
+
+let paneWidth(wanted: Int64, minimum: Int64, cols: Int64, opposite: Int64): Int64 =
+  max(minimum, min(wanted, cols - opposite - promptMinCols))
+
+
+/// Clamp for this frame only, so a wider terminal restores the preferred widths.
+/// A full-width or stacked panel covers both dividers.
+let sideWidths(state: State, cols: Int64): (Int64 * Int64) =
+  let w = state.onboarding.workspace
+  let panel =
+    Option.isNone(w.edit) && (panelUp(state) || Option.isSome(w.help) || Option.isSome(w.settings))
+
+  if
+    state.ux != Ux.Workspace
+    || isExperiment(state)
+    || cols < treeAwayCols
+    || panel && (cols < peekStackCols || w.panelWidth == PanelWidth.Full)
+  then
+    (0, 0)
+  else
+    let tree = state.onboarding.tree.shown
+    let right =
+      if panel then
+        let wanted = Option.withDefault(w.panelCols, cols * peekPct / 100)
+        paneWidth(wanted, peekMinCols, cols, if tree then treeMinCols else 0)
+      else
+        0
+
+    let left =
+      if tree then
+        let wanted = Option.withDefault(w.treeCols, cols * treePct / 100)
+        paneWidth(wanted, treeMinCols, cols, right)
+      else
+        0
+
+    (left, right)
+
+
+/// Each divider's column in the body. None while an overlay covers the panes.
+let dividers(state: State, body: Cli.UI.Layout.Region): List<(Divider * Int64)> =
+  let w = state.onboarding.workspace
+  if
+    Option.isSome(w.review)
+    || Option.isSome(w.browser)
+    || Option.isSome(w.dialog)
+    || Option.isSome(w.palette)
+    || w.searching
+    || body.rows < 8
+  then
+    []
+  else
+    let (left, right) = sideWidths(state, body.cols)
+    let tree = if left > 0 then [ (Divider.TreeEdge, left) ] else []
+    if right > 0 then
+      List.append(tree, (Divider.PanelEdge, body.cols - right - 1))
+    else
+      tree
+
+
+/// Both the border and the adjacent shaded cell are draggable. Keep the offset so the
+/// border doesn't jump a column when the press starts in the shaded cell.
+let dividerAt(
+  state: State,
+  body: Cli.UI.Layout.Region,
+  ev: Cli.Stdin.Mouse.Event)
+  : Option<(Divider * Int64)> =
+  match cellIn(body, ev) with
+  | None -> None
+  | Some((_, x)) ->
+    dividers(state, body)
+    |> List.findFirst(fun((edge, col)) ->
+      x == col || x == (if edge == Divider.TreeEdge then col - 1 else col + 1))
+    |> Option.map(fun((edge, col)) -> (edge, x - col))
+
+
+/// Draw only the divider being hovered or dragged.
+let renderDividers(state: State, body: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let (active, glyph) =
+    match state.resizing with
+    | Some((edge, _)) -> (Some(edge), "┃")
+    | None -> (state.hovering, "│")
+
+  match active with
+  | None -> []
+  | Some(edge) ->
+    match dividers(state, body) |> List.findFirst(fun((e, _)) -> e == edge) with
+    | None -> []
+    | Some((_, col)) ->
+      let line = Cli.UI.Colors.colorize(Cli.UI.Colors.purple, glyph)
+      List.checkedRange(0, body.rows - 1)
+      |> Result.withDefault([])
+      |> listFlatMap(fun row -> Cli.UI.Layout.at(body, row, col, line))
+
+
+/// Keep the opposite edge fixed. A click without a drag keeps the default percentages.
+let resizePane(state: State, body: Cli.UI.Layout.Region, edge: Divider, column: Int64): State =
+  let w = state.onboarding.workspace
+  let (left, right) = sideWidths(state, body.cols)
+  let x = column + 1 - body.left
+  match edge with
+  | TreeEdge when left > 0 ->
+    let width = paneWidth(x, treeMinCols, body.cols, right)
+    if width == left then
+      state
+    else
+      withWorkspace(state, { w with treeCols = Some(width) })
+  | PanelEdge when right > 0 ->
+    let width = paneWidth(body.cols - x - 1, peekMinCols, body.cols, left)
+    if width == right then
+      state
+    else
+      withWorkspace(state, { w with panelCols = Some(width) })
+  | _ -> state

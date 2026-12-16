@@ -87,14 +87,13 @@ let paneContent(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
 
 /// The content regions of a split body: (list, detail, the rule's column, collapsed).
 ///
-/// `firstPct` is the list's share of the width. The list leaves one column before the rule and the
-/// detail one after the rule and one before the right edge. Under `paneMinSplitCols` there is no
-/// split: both regions are the whole interior and the rule column is -1. One function so the render
-/// pass and `previewInnerWidth` cannot drift apart: the detail's wrap width is read off the region
-/// this returns.
+/// The list leaves one column before the rule. The detail leaves one after the rule and one before
+/// the right edge. Under `paneMinSplitCols` there is no split: both regions are the whole interior
+/// and the rule column is -1. One function so the render pass and `previewInnerWidth` cannot drift
+/// apart: the detail's wrap width is read off the region this returns.
 let paneGeometry(
   region: Cli.UI.Layout.Region,
-  firstPct: Int64)
+  ruleCol: Int64)
   : (Cli.UI.Layout.Region * Cli.UI.Layout.Region * Int64 * Bool) =
   if region.cols < paneMinSplitCols then
     let whole = paneContent(region)
@@ -102,7 +101,6 @@ let paneGeometry(
   else
     let contentRows = max(0, region.rows - 2)
     let top = region.top + 1
-    let ruleCol = Int64.checkedDivide(region.cols * firstPct, 100) |> Result.withDefault(0)
     let list =
       Cli.UI.Layout.Region
         { top = top

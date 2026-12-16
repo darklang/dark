@@ -212,6 +212,15 @@ type Pane =
   | PutAway
 
 
+/// A border between workspace panes that can be dragged.
+type Divider =
+  /// The right edge of the package tree, beside the prompt.
+  | TreeEdge
+
+  /// The left edge of the side panel, beside the prompt.
+  | PanelEdge
+
+
 /// How much of the body the workspace's side panel covers.
 type PanelWidth =
   /// The right-hand share, beside the prompt.
@@ -615,6 +624,11 @@ type WorkspaceState =
     /// Side or full width. Kept across folding and tab changes.
     panelWidth: PanelWidth
 
+    /// Preferred widths in terminal columns. None follows the default percentage.
+    treeCols: Option<Int64>
+
+    panelCols: Option<Int64>
+
     /// Help and trace pages cover the panel without changing its tabs.
     help: Option<Peek>
 
@@ -792,6 +806,12 @@ type State =
 
     /// Text being selected with the mouse, or just copied (`select.dark`).
     selection: Option<Selection>
+
+    /// The edge being dragged, and how far from it the press landed.
+    resizing: Option<(Divider * Int64)>
+
+    /// The divider under the pointer, drawn only while hovered or dragged.
+    hovering: Option<Divider>
 
     /// The item open in the side pane, if any (see `Peek`).
     peek: Option<Peek>
