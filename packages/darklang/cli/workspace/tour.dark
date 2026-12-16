@@ -106,6 +106,10 @@ val tourTopics =
   |> Stdlib.List.unique
 
 
+let tourSectionId(topic: String): String =
+  "tour/" + topic
+
+
 /// Identify an item by topic and command because different topics can share a command.
 let tourIdAt(index: Int64): String =
   match Stdlib.List.getAt(tourItems, index) with
@@ -163,12 +167,16 @@ let tourGuidance(menu: TourMenu): String =
         Stdlib.List.findFirstIndex(inTopic, fun i -> i == menu.selected)
         |> Stdlib.Option.withDefault(0)
 
-      let count =
-        match inTopic with
-        | [_] -> ""
-        | _ -> $" {Stdlib.display(at + 1)} of {Stdlib.display(Stdlib.List.length(inTopic))}"
+      let label =
+        if Stdlib.List.contains(menu.done, tourSectionId(topic)) then
+          "new in " + topic
+        else
+          match inTopic with
+          | [_] -> topic
+          | _ ->
+            $"{topic} {Stdlib.display(at + 1)} of {Stdlib.display(Stdlib.List.length(inTopic))}"
 
-      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, topic + count) + dim(" · ") + why
+      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, label) + dim(" · ") + why
     else if Stdlib.List.isEmpty(left) then
       // Let the user choose the next group.
       Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ " + topic + " done.")
@@ -219,6 +227,58 @@ let onboardingRecord(item: String): Unit =
   | Error(_) -> ()
 
 
+/// Tour items to point out to someone who has opened the tour before: sections they have never
+/// seen in it, and steps added to sections they finished. Each is pointed out once, so items
+/// already hinted (a "hint/<item>" record) are left out.
+let tourNewItems(done: List<String>): List<String> =
+  if Stdlib.Bool.not(Stdlib.List.any(done, fun d -> Stdlib.String.startsWith(d, "seen/tour/"))) then
+    []
+  else
+    tourTopics
+    |> listFlatMap(fun topic ->
+      let section = tourSectionId(topic)
+      if Stdlib.List.contains(done, section) then
+        tourIndicesOf(topic)
+        |> Stdlib.List.map(fun i -> tourIdAt(i))
+        |> Stdlib.List.filter(fun id -> Stdlib.Bool.not(Stdlib.List.contains(done, id)))
+      else if Stdlib.List.contains(done, "seen/" + section) then
+        []
+      else
+        [ section ])
+    |> Stdlib.List.filter(fun id -> Stdlib.Bool.not(Stdlib.List.contains(done, "hint/" + id)))
+
+
+/// The one dim line that points out <param items>, or None when there are none.
+let tourNewHint(items: List<String>): Option<String> =
+  let names =
+    tourTopics
+    |> Stdlib.List.filterMap(fun topic ->
+      let section = tourSectionId(topic)
+      if Stdlib.List.contains(items, section) then
+        Some(topic)
+      else if Stdlib.List.any(items, fun id -> Stdlib.String.startsWith(id, section + "/")) then
+        Some("more in " + topic)
+      else
+        None)
+
+  match names with
+  | [] -> None
+  | _ ->
+    Some(
+      Stdlib.Cli.UI.Colors.dimText(
+        "new in the tour: " + Stdlib.String.join(names, ", ") + " · dark tour"))
+
+
+/// Point out new tour items once, at the top of the workspace's scrollback.
+let tourHinted(state: State): State =
+  let items = tourNewItems(onboardingRecords() |> Stdlib.List.map(fun r -> r.item))
+  match tourNewHint(items) with
+  | None -> state
+  | Some(line) ->
+    let _ = items |> Stdlib.List.map(fun id -> onboardingRecord("hint/" + id))
+    onboardingLogged(state, [ line ])
+
+
 /// Load saved progress once per session and select the first unfinished item in <param topics>.
 let tourLoaded(state: State, topics: List<String>): State =
   let o = state.onboarding
@@ -226,7 +286,15 @@ let tourLoaded(state: State, topics: List<String>): State =
     if o.menu.loaded then
       o.menu.done
     else
-      onboardingRecords() |> Stdlib.List.map(fun r -> r.item)
+      let items = onboardingRecords() |> Stdlib.List.map(fun r -> r.item)
+      // the list shows every section, so none of them is new next time
+      let unseen =
+        topics
+        |> Stdlib.List.map(fun t -> "seen/" + tourSectionId(t))
+        |> Stdlib.List.filter(fun id -> Stdlib.Bool.not(Stdlib.List.contains(items, id)))
+
+      let _ = unseen |> Stdlib.List.map(fun id -> onboardingRecord(id))
+      Stdlib.List.concat(items, unseen)
 
   let menu = { o.menu with done = kept, loaded = true, topics = topics }
   let listed = tourListed(menu)
@@ -238,6 +306,12 @@ let tourLoaded(state: State, topics: List<String>): State =
   { state with onboarding = { o with menu = { menu with selected = first } } }
 
 
+/// Are all of <param topic>'s steps done, with no record yet that the section is?
+let tourSectionFinished(menu: TourMenu, topic: String): Bool =
+  Stdlib.Bool.not(Stdlib.List.contains(menu.done, tourSectionId(topic)))
+  && (tourIndicesOf(topic) |> Stdlib.List.all(fun i -> tourIsDone(menu, i)))
+
+
 /// Mark the selected item complete and select the group's first unfinished item, if any.
 let tourMarked(o: Onboarding): Onboarding =
   let menu = o.menu
@@ -245,12 +319,21 @@ let tourMarked(o: Onboarding): Onboarding =
   if Stdlib.List.contains(menu.done, id) then
     o
   else
-    let marked = { menu with done = Stdlib.List.append(menu.done, id) }
-    let _ = onboardingRecord(id)
     let topic =
       match Stdlib.List.getAt(tourItems, menu.selected) with
       | Some((t, _line, _why)) -> t
       | None -> ""
+
+    let stepped = { menu with done = Stdlib.List.append(menu.done, id) }
+    let _ = onboardingRecord(id)
+    // finishing a section gets its own record, so a step added to it later reads as new
+    let section = tourSectionId(topic)
+    let marked =
+      if tourSectionFinished(stepped, topic) then
+        let _ = onboardingRecord(section)
+        { stepped with done = Stdlib.List.append(stepped.done, section) }
+      else
+        stepped
 
     let next =
       tourIndicesOf(topic)

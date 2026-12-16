@@ -244,6 +244,8 @@ let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLa
         draft)
 
     let state = switchUx(withLayout(state, layout), startIn)
+    // only reached with a terminal, so scripts and agents never see the hint
+    let state = if startIn == Ux.Workspace then tourHinted(state) else state
 
     // Launching is what enters the alternate screen and paints the first frame; from here on the renderer
     // diffs, so a keystroke rewrites the rows that changed rather than clearing and repainting.

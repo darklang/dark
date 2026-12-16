@@ -319,6 +319,12 @@ test tourChecklist =
       "tour/the basics/" + Stdlib.Tuple2.first(pair))
 
   let ranOne = [ "tour/the basics/1 + 2" ]
+  let seenAll =
+    Cli.Workspace.tourTopics |> Stdlib.List.map(fun t -> "seen/tour/" + t)
+
+  let seenButWeb =
+    seenAll |> Stdlib.List.filter(fun id -> id != "seen/tour/the web")
+
   let t0 = Stdlib.DateTime.fromSeconds(0)
   let t1 = Stdlib.DateTime.fromSeconds(60)
   let recorded =
@@ -369,6 +375,48 @@ test tourChecklist =
        |> Stdlib.String.startsWith(
          "✓ the basics done.  Want to keep exploring?"))
       |> Stdlib.Test.equal(true)
+
+      // Finishing a section is recorded once, and a step it lacks then reads as new.
+      Cli.Workspace.tourSectionFinished(menuOf(basics, 1), "the basics")
+      |> Stdlib.Test.equal(true)
+
+      Cli.Workspace.tourSectionFinished(
+        menuOf(Stdlib.List.drop(basics, 1), 1),
+        "the basics")
+      |> Stdlib.Test.equal(false)
+
+      Cli.Workspace.tourSectionFinished(
+        menuOf(Stdlib.List.append(basics, "tour/the basics"), 1),
+        "the basics")
+      |> Stdlib.Test.equal(false)
+
+      plain(Cli.Workspace.tourGuidance(menuOf([ "tour/the basics" ], 1)))
+      |> Stdlib.Test.equal("new in the basics · Run some code")
+
+      // Only someone who has opened the tour hears about new items, and only once.
+      Cli.Workspace.tourNewItems([]) |> Stdlib.Test.equal([])
+
+      Cli.Workspace.tourNewItems(seenAll) |> Stdlib.Test.equal([])
+
+      Cli.Workspace.tourNewItems(seenButWeb)
+      |> Stdlib.Test.equal([ "tour/the web" ])
+
+      Cli.Workspace.tourNewItems(
+        Stdlib.List.append(seenButWeb, "hint/tour/the web"))
+      |> Stdlib.Test.equal([])
+
+      Cli.Workspace.tourNewItems(
+        Stdlib.List.concat(
+          seenAll,
+          Stdlib.List.append(Stdlib.List.drop(basics, 1), "tour/the basics")))
+      |> Stdlib.Test.equal([ "tour/the basics/1 + 2" ])
+
+      Cli.Workspace.tourNewHint([]) |> Stdlib.Test.equal(None)
+
+      (Cli.Workspace.tourNewHint([ "tour/the web", "tour/the basics/1 + 2" ])
+       |> Stdlib.Option.map(plain))
+      |> Stdlib.Test.equal(
+        Some("new in the tour: more in the basics, the web · dark tour"))
 
       // Each item done gets its own record, kept from the first time.
       recorded
