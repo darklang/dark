@@ -31,7 +31,7 @@ _WORKLOADS = os.environ.get("PERF_WORKLOADS") or os.path.join(ROOT, "scripts", "
 WORKLOAD = next(p for p in (os.path.join(_WORKLOADS, "ui", "workspace.dark"),
                             os.path.join(_WORKLOADS, "ui", "workbench.dark"))
                 if os.path.exists(p) or p.endswith("workbench.dark"))
-KEYS = ["keypress", "keyWalk", "homeKey", "moduleKey"]
+KEYS = ["keypress", "keyWalk", "moduleKey", "typeKey", "panelKey", "reviewKey"]
 
 
 def run(exe, iters, workload="keypress"):
@@ -72,12 +72,13 @@ def main():
         sys.exit("usage: _ui.py <exe> <keys> <out.json>")
     exe, keys, out_path = sys.argv[1], int(sys.argv[2]), sys.argv[3]
     # The workload runs as a guest script, so it needs what the real `dark` has as trusted CLI
-    # code: the workspace calls `native` builtins once a key is pressed.
-    for rule in (["env", "read", "PERF_ITERS"], ["env", "read", "PERF_UI"], ["native"]):
+    # code: the workspace calls `native` builtins once a key is pressed, and an item's page reads its runs.
+    for rule in (["env", "read", "PERF_ITERS"], ["env", "read", "PERF_UI"], ["native"], ["trace-read"]):
         subprocess.run([exe, "permissions", "allow", *rule],
                        stdin=subprocess.DEVNULL, capture_output=True)
-    # An older release's ui workload may only have keypress, and would run it under every name.
-    keys_run = KEYS if "PERF_UI" in open(WORKLOAD).read() else ["keypress"]
+    # An older release's ui workload has fewer keys, and would run keypress under any name it lacks.
+    source = open(WORKLOAD).read()
+    keys_run = [k for k in KEYS if f'"{k}"' in source]
     first, first_ms, _ = run(exe, 0)
     got = {"firstFrame": dict(first, ms=round(first_ms))}
     elapsed = lambda out: int(re.search(r"elapsed_ms=(\d+)", out).group(1))

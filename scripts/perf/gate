@@ -300,8 +300,9 @@ for name in suite.keys() - {name for name in workloads if mode in workloads[name
 # Instructions and allocation, not time: both repeat run to run. A budget not recorded yet reports
 # and passes, like the suite's.
 labels = {"firstFrame": "first frame", "keypress": "keypress, Down/Up at List.map",
-          "keyWalk": "keypress, Down through List", "homeKey": "Home keypress, Down/Up",
-          "moduleKey": "keypress, Down through Stdlib's modules"}
+          "keyWalk": "keypress, Down through List", "moduleKey": "keypress, Down through Stdlib's modules",
+          "typeKey": "typing at the prompt, m/Backspace", "panelKey": "side panel, open/close on List.map",
+          "reviewKey": "review, open/close"}
 ui_failed = False
 if ui:
     print("interactive CLI at 120x40")

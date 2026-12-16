@@ -31,7 +31,8 @@ SUITE = ["containers", "dicts", "json", "lists", "records", "recursion", "string
 COMPILE_NAMESPACES = [("all", "every fn"), ("Stdlib", "Stdlib"), ("LanguageTools", "LanguageTools"),
                       ("Cli", "Cli"), ("PrettyPrinter", "PrettyPrinter"), ("SCM", "SCM")]
 UI_KEYS = [("keypress", "Down/Up"), ("keyWalk", "Down through List"), ("homeKey", "on Home"),
-           ("moduleKey", "through modules")]
+           ("moduleKey", "through modules"), ("typeKey", "typing"), ("panelKey", "side panel"),
+           ("reviewKey", "review")]
 
 # (section, [(file, title, kind, [(key, label)], indexed)]). A key's workload, for marking the
 # releases where it changed, is `workload_of` below.
