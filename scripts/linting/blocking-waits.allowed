@@ -4,6 +4,7 @@
 
 # Reader threads waiting for a request, on a semaphore rather than a task.
 backend/src/LibExecution/HostEvents.fs requests.Wait()
+backend/src/LibExecution/HostEvents.fs wake.Wait()
 
 # A zero timeout: takes a slot if one is free, never waits.
 backend/src/LibExecution/Spread.fs workers.ChunkSlots.Wait 0

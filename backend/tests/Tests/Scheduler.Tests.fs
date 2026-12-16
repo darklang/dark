@@ -205,11 +205,32 @@ let private budgetYields =
   }
 
 
-let private aKey : RT.Dval =
-  Builtins.Cli.Libs.Stdin.keyReadToDval
-    (System.ConsoleKeyInfo('x', System.ConsoleKey.X, false, false, false))
-    None
-    1
+/// What the terminal sends for the x key.
+let private aKey : byte[] = "x"B
+
+/// A fake terminal: one x, once its gate opens, and nothing for any bounded read.
+let private fakeTerminal (gate : int64) : int -> bool -> HE.InputRead =
+  let sent = ref false
+  fun waitMs unbounded ->
+    if unbounded && not sent.Value then
+      if (Gates.wait gate).Wait(max 1 waitMs) then
+        sent.Value <- true
+        HE.InputRead.Typed aKey
+      else
+        HE.InputRead.Nothing
+    else
+      Thread.Sleep(max 1 waitMs)
+      HE.InputRead.Nothing
+
+/// `Stdlib.Cli.Stdin.KeyRead` for the x key: what Dark decodes `aKey` to.
+let private expectX (keyRead : RT.Dval) (what : string) : unit =
+  match keyRead with
+  | RT.DRecord(_, _, _, fields) ->
+    Expect.equal
+      (RT.RecordFields.tryFind "keyChar" fields)
+      (Some(RT.DString "x"))
+      what
+  | other -> failtest $"{what}: not a KeyRead: {other}"
 
 
 let private unkeptResultIsNotKept =
@@ -235,10 +256,7 @@ let private hostAwaitTimerOrKey =
     // A fake key source stands in for the terminal: it blocks until a gate opens and then
     // yields one key, which nothing does in this test, so only pushed keys arrive.
     Gates.reset ()
-    HE.sources.readKey <-
-      Some(fun () ->
-        Gates.wait 30L |> fun t -> t.Wait()
-        aKey)
+    HE.sources.readInput <- Some(fakeTerminal 30L)
     try
       let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
       let program =
@@ -255,10 +273,10 @@ let private hostAwaitTimerOrKey =
       s.PushEvent(HE.HostEvent.Key aKey)
       let! result = runOnThread s keyed
       match expectOk result "the key await" with
-      | RT.DEnum(_, _, _, "Key", [ k ]) -> Expect.equal k aKey "the pushed key"
+      | RT.DEnum(_, _, _, "Key", [ k ]) -> expectX k "the pushed key"
       | other -> failtest $"expected Key, got {other}"
     finally
-      HE.sources.readKey <- None
+      HE.sources.readInput <- None
       // The reader thread is parked on the gate; let it finish rather than leave it for the run.
       Gates.release 30L
   }
@@ -270,17 +288,14 @@ let private readKeyDoesNotBlock =
     Trace.take () |> ignore<List<string>>
     let state = onVirtualClock (executionStateFor pmPT false)
     // The fake terminal: one key, once the test says so.
-    HE.sources.readKey <-
-      Some(fun () ->
-        Gates.wait 40L |> fun t -> t.Wait()
-        aKey)
+    HE.sources.readInput <- Some(fakeTerminal 40L)
     try
       let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
       let! (reader : Scheduler.Process) =
         spawn
           s
           state
-          """let k = Stdlib.Cli.Stdin.readKey()
+          """let (k, _) = Stdlib.Cli.Stdin.readKey(Stdlib.Cli.Stdin.Input.nothing())
 let _ = Builtin.testTrace("key")
 k"""
       let! (sleeper : Scheduler.Process) =
@@ -302,13 +317,10 @@ Builtin.testTrace("slept")
       | other -> failtest $"the reader should be parked on a key, was {other}"
       Gates.release 40L
       let! result = running
-      Expect.equal
-        (expectOk result "the reader")
-        aKey
-        "the key the terminal produced"
+      expectX (expectOk result "the reader") "the key the terminal produced"
       Expect.equal (Trace.take ()) [ "key" ] "the reader ran on after its key"
     finally
-      HE.sources.readKey <- None
+      HE.sources.readInput <- None
   }
 
 
@@ -3278,10 +3290,7 @@ let private eventWakesAParkedProcess =
     "an event taken while the loop drains its queue wakes the process it is for" {
     let state = executionStateFor pmPT false
     Gates.reset ()
-    HE.sources.readKey <-
-      Some(fun () ->
-        Gates.wait 31L |> fun t -> t.Wait()
-        aKey)
+    HE.sources.readInput <- Some(fakeTerminal 31L)
     try
       let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
       let! (p : Scheduler.Process) =
@@ -3303,10 +3312,10 @@ let private eventWakesAParkedProcess =
         failtest "the process stayed parked after its key arrived"
       let! result = running
       match expectOk result "the key await" with
-      | RT.DEnum(_, _, _, "Key", [ k ]) -> Expect.equal k aKey "the pushed key"
+      | RT.DEnum(_, _, _, "Key", [ k ]) -> expectX k "the pushed key"
       | other -> failtest $"expected Key, got {other}"
     finally
-      HE.sources.readKey <- None
+      HE.sources.readInput <- None
       Gates.release 31L
   }
 

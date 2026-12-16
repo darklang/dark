@@ -778,11 +778,6 @@ let schedGetaffinity (pid : int) (count : int) : Result<byte[], int * string> =
 
 let getpid () : int = if isWasm then Environment.ProcessId else getpid_raw ()
 
-/// Wait up to `ms` for stdin to have input; false if the wait itself failed. It reads nothing,
-/// which `Console.KeyAvailable` already polls for, so the key reader may use it under deny-all.
-let waitForStdin (ms : int) : bool =
-  pollDescriptors isMac [ (0, 1) ] ms |> Result.isOk
-
 let getuid () : uint32 = if isWasm then 1000u else getuid_raw ()
 
 /// flock operations
@@ -853,6 +848,17 @@ let fdRead (fd : int) (count : int) : Result<byte[], int * string> =
     let buf = Array.zeroCreate<byte> count
     let n = read_raw (fd, buf, count)
     if n < 0 then Error(lastError ()) else Ok(buf[0 .. n - 1])
+
+/// The key reader's read of the terminal: wait up to `ms` for stdin to have something, then read
+/// what is there. None when nothing arrived; empty when stdin closed. Only fd 0, which the builtin
+/// asking has already been allowed (`Stdin`), so it goes around `Host.perform`.
+let readTerminal (ms : int) : Option<byte[]> =
+  match pollDescriptors isMac [ (0, 1) ] ms with
+  | Ok revents when BitConverter.ToInt16(revents, 6) <> 0s ->
+    match fdRead 0 4096 with
+    | Ok bytes -> Some bytes
+    | Error _ -> None
+  | _ -> None
 
 let fdSeek (fd : int) (offset : int64) (whence : int) : Result<int64, int * string> =
   if isWasm then

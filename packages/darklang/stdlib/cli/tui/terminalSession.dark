@@ -37,6 +37,14 @@ module Ansi =
 
   val disableMouse = "\e[?1006l\e[?1002l\e[?1000l"
 
+
+  /// Bracketed paste: the terminal marks where a paste starts and ends, so it arrives as one read
+  /// however long it is.
+  val enablePaste = "\e[?2004h"
+
+
+  val disablePaste = "\e[?2004l"
+
   val showCursor = "\e[?25h"
 
   val resetStyle = "\e[0m"
@@ -55,7 +63,13 @@ module Ansi =
 
 
   val restoreFullscreenModes =
-    resetStyle + resetScrollRegion + showCursor + disableMouse + exitAlternateScreen + showCursor
+    resetStyle
+    + resetScrollRegion
+    + showCursor
+    + disableMouse
+    + disablePaste
+    + exitAlternateScreen
+    + showCursor
 
 
   // Fallback restoration always ends a possibly interrupted synchronized
@@ -121,7 +135,7 @@ let changesSurface(status: Status, mode: ViewMode): Bool =
 let transitionOutput(status: Status, mode: ViewMode): String =
   match status, mode with
   | (Stopped, Fullscreen) | (RunningInline, Fullscreen) ->
-    Ansi.enterAlternateScreen + Ansi.enableMouse
+    Ansi.enterAlternateScreen + Ansi.enableMouse + Ansi.enablePaste
   | RunningFullscreen, Inline -> Ansi.restoreFullscreenModes
   | (Stopped, Inline) | (RunningInline, Inline) | (RunningFullscreen, Fullscreen) -> ""
 

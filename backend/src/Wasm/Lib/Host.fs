@@ -81,13 +81,8 @@ module Browser =
     override _.WriteLine(s : string) = writeToTerminal (s + "\n")
     override _.WriteLine() = writeToTerminal "\n"
 
-  /// One keyboard event, already in the shape `Console.ReadKey` would report it.
-  type KeyEvent =
-    {
-      key : ConsoleKeyInfo
-      /// The whole text of a paste, when this event is one.
-      paste : string option
-    }
+  /// What one keystroke or paste would have sent down a terminal's wire.
+  type KeyEvent = byte[]
 
   let private queue = Queue<KeyEvent>()
   let mutable private waiter : TaskCompletionSource<KeyEvent> option = None
@@ -113,95 +108,88 @@ module Browser =
       waiter <- Some tcs
       tcs.Task
 
+  /// A key event already queued, or nothing: a tab cannot wait out a burst.
+  let queuedKey () : KeyEvent = if queue.Count > 0 then queue.Dequeue() else [||]
+
   let mutable private columns = 80L
   let mutable private rows = 24L
 
   let terminalSize () : int64 * int64 = (columns, rows)
 
-  /// Map a DOM `KeyboardEvent.key` (plus modifiers) to what `Console.ReadKey` would
-  /// have returned for the same keystroke on a Unix terminal.
-  let private toConsoleKeyInfo
+  /// Map a DOM `KeyboardEvent.key` (plus modifiers) to the bytes an xterm sends for it.
+  let private toBytes
     (domKey : string)
     (ctrl : bool)
     (alt : bool)
     (shift : bool)
-    : ConsoleKeyInfo =
-    let make (ch : char) (key : ConsoleKey) =
-      ConsoleKeyInfo(ch, key, shift, alt, ctrl)
-    match domKey with
-    | "Enter" -> make '\r' ConsoleKey.Enter
-    | "Backspace" -> make '\b' ConsoleKey.Backspace
-    | "Tab" -> make '\t' ConsoleKey.Tab
-    | "Escape" -> make '\u001b' ConsoleKey.Escape
-    | " " -> make ' ' ConsoleKey.Spacebar
-    | "ArrowUp" -> make '\u0000' ConsoleKey.UpArrow
-    | "ArrowDown" -> make '\u0000' ConsoleKey.DownArrow
-    | "ArrowLeft" -> make '\u0000' ConsoleKey.LeftArrow
-    | "ArrowRight" -> make '\u0000' ConsoleKey.RightArrow
-    | "Home" -> make '\u0000' ConsoleKey.Home
-    | "End" -> make '\u0000' ConsoleKey.End
-    | "PageUp" -> make '\u0000' ConsoleKey.PageUp
-    | "PageDown" -> make '\u0000' ConsoleKey.PageDown
-    | "Insert" -> make '\u0000' ConsoleKey.Insert
-    | "Delete" -> make '\u0000' ConsoleKey.Delete
-    | "F1" -> make '\u0000' ConsoleKey.F1
-    | "F2" -> make '\u0000' ConsoleKey.F2
-    | "F3" -> make '\u0000' ConsoleKey.F3
-    | "F4" -> make '\u0000' ConsoleKey.F4
-    | "F5" -> make '\u0000' ConsoleKey.F5
-    | "F6" -> make '\u0000' ConsoleKey.F6
-    | "F7" -> make '\u0000' ConsoleKey.F7
-    | "F8" -> make '\u0000' ConsoleKey.F8
-    | "F9" -> make '\u0000' ConsoleKey.F9
-    | "F10" -> make '\u0000' ConsoleKey.F10
-    | "F11" -> make '\u0000' ConsoleKey.F11
-    | "F12" -> make '\u0000' ConsoleKey.F12
-    | k when k.Length = 1 ->
-      let c = k[0]
-      let upper = Char.ToUpperInvariant c
-      let key =
-        if upper >= 'A' && upper <= 'Z' then
-          enum<ConsoleKey> (int upper)
-        elif c >= '0' && c <= '9' then
-          enum<ConsoleKey> (int ConsoleKey.D0 + int c - int '0')
-        else
-          ConsoleKey.NoName
-      // A terminal reports Ctrl+<letter> as the control character; `Ctrl+C` is '\u0003'.
-      let ch =
-        if ctrl && upper >= 'A' && upper <= 'Z' then char (int upper - 64) else c
-      make ch key
-    | _ ->
-      // Shift/Ctrl/Alt on their own, media keys, IME: nothing a CLI acts on.
-      make '\u0000' ConsoleKey.NoName
+    : KeyEvent =
+    let modifier =
+      1 + (if shift then 1 else 0) + (if alt then 2 else 0) + (if ctrl then 4 else 0)
+    let csi (final : string) =
+      if modifier = 1 then $"\u001b[{final}" else $"\u001b[1;{modifier}{final}"
+    let tilde (n : int) =
+      if modifier = 1 then $"\u001b[{n}~" else $"\u001b[{n};{modifier}~"
+    let text =
+      match domKey with
+      | "Enter" -> "\r"
+      | "Backspace" -> "\u007f"
+      | "Tab" -> if shift then "\u001b[Z" else "\t"
+      | "Escape" -> "\u001b"
+      | "ArrowUp" -> csi "A"
+      | "ArrowDown" -> csi "B"
+      | "ArrowRight" -> csi "C"
+      | "ArrowLeft" -> csi "D"
+      | "Home" -> csi "H"
+      | "End" -> csi "F"
+      | "PageUp" -> tilde 5
+      | "PageDown" -> tilde 6
+      | "Insert" -> tilde 2
+      | "Delete" -> tilde 3
+      | "F1" -> "\u001bOP"
+      | "F2" -> "\u001bOQ"
+      | "F3" -> "\u001bOR"
+      | "F4" -> "\u001bOS"
+      | "F5" -> tilde 15
+      | "F6" -> tilde 17
+      | "F7" -> tilde 18
+      | "F8" -> tilde 19
+      | "F9" -> tilde 20
+      | "F10" -> tilde 21
+      | "F11" -> tilde 23
+      | "F12" -> tilde 24
+      | k when k.Length = 1 || (k.Length = 2 && Char.IsSurrogatePair(k, 0)) ->
+        let upper = Char.ToUpperInvariant k[0]
+        // A terminal sends Ctrl+<letter> as the control character; `Ctrl+C` is '\u0003'.
+        let typed =
+          if ctrl && upper >= 'A' && upper <= 'Z' then string (char (int upper - 64))
+          elif ctrl && k = " " then "\u0000"
+          else k
+        if alt then "\u001b" + typed else typed
+      | _ ->
+        // Shift/Ctrl/Alt on their own, media keys, IME: nothing a CLI acts on.
+        ""
+    Text.Encoding.UTF8.GetBytes text
 
   /// JS -> .NET: one keydown.
   let PushKey (domKey : string, ctrl : bool, alt : bool, shift : bool) : unit =
-    deliver { key = toConsoleKeyInfo domKey ctrl alt shift; paste = None }
+    match toBytes domKey ctrl alt shift with
+    | [||] -> ()
+    | bytes -> deliver bytes
 
-  /// JS -> .NET: pasted text. Reported the way the real host reports a paste: the
-  /// key is the first printable character, the text is the whole paste.
+  /// JS -> .NET: pasted text, as one read, the way a terminal delivers it.
   let PushPaste (text : string) : unit =
     if not (String.IsNullOrEmpty text) then
-      let first =
-        text
-        |> Seq.tryFind (fun c -> not (Char.IsControl c))
-        |> Option.defaultValue ' '
-      deliver
-        { key = toConsoleKeyInfo (string first) false false false
-          paste = Some text }
+      deliver (Text.Encoding.UTF8.GetBytes text)
 
-  /// JS -> .NET: the terminal was (re)sized. Also wakes the read loop with a key nobody
-  /// handles, which is how SIGWINCH gets a repaint on the real host.
+  /// JS -> .NET: the terminal was (re)sized. Also wakes the read loop with an empty read,
+  /// which is how SIGWINCH gets a repaint on the real host.
   let SetTerminalSize (cols : int, rws : int) : unit =
     let changed = int64 cols <> columns || int64 rws <> rows
     columns <- int64 (max 1 cols)
     rows <- int64 (max 1 rws)
     // Only a read that is already waiting needs waking; a loop that is busy samples the
     // size on its next pass, and a queued wake-up would be read as a keystroke later.
-    if changed && waiter.IsSome then
-      deliver
-        { key = ConsoleKeyInfo('\u0000', ConsoleKey.NoName, false, false, false)
-          paste = None }
+    if changed && waiter.IsSome then deliver [||]
 
 
 /// The builtins the browser has to answer differently from a process on a tty.
@@ -224,33 +212,32 @@ module BrowserBuiltins =
   module NR = LibExecution.RuntimeTypes.NameResolution
   module Pending = LibExecution.Pending
   module Dval = LibExecution.Dval
-  module Stdin = Builtins.Cli.Libs.Stdin
-
-  let private keyRead (ev : Browser.KeyEvent) : Dval =
-    Stdin.keyReadToDval ev.key ev.paste 1
-
   /// Read a whole line off the key queue. Echoes nothing; the prompt that asked is
-  /// expected to be a TUI region (which is how the CLI's own line reads work).
+  /// expected to be a TUI region (which is how the CLI's own line reads work). Escape
+  /// sequences (arrows and the like) are skipped.
   let private readLine () : Task<string> =
     task {
       let sb = Text.StringBuilder()
       let mutable fin = false
       while not fin do
         let! ev = Browser.nextKey ()
-        match ev.paste with
-        | Some text ->
-          match text.IndexOf '\n' with
-          | -1 -> sb.Append text |> ignore<Text.StringBuilder>
-          | i ->
-            sb.Append(text.Substring(0, i)) |> ignore<Text.StringBuilder>
-            fin <- true
-        | None ->
-          match ev.key.Key with
-          | ConsoleKey.Enter -> fin <- true
-          | ConsoleKey.Backspace -> if sb.Length > 0 then sb.Length <- sb.Length - 1
-          | _ ->
-            let c = ev.key.KeyChar
-            if not (Char.IsControl c) then sb.Append c |> ignore<Text.StringBuilder>
+        let text = Text.Encoding.UTF8.GetString ev
+        let mutable i = 0
+        while not fin && i < text.Length do
+          match text[i] with
+          | '\r'
+          | '\n' -> fin <- true
+          | '\u007f' -> if sb.Length > 0 then sb.Length <- sb.Length - 1
+          | '\u001b' ->
+            // skip to the sequence's final letter
+            i <- i + 1
+            while i + 1 < text.Length
+                  && not (Char.IsAsciiLetter text[i + 1] || text[i + 1] = '~') do
+              i <- i + 1
+            i <- i + 1
+          | c when Char.IsControl c -> ()
+          | c -> sb.Append c |> ignore<Text.StringBuilder>
+          i <- i + 1
       return sb.ToString()
     }
 
@@ -258,17 +245,20 @@ module BrowserBuiltins =
     Dval.option KTString (Some(DString(String.normalizeOutside line)))
 
   let private fns : List<BuiltInFn> =
-    [ { name = fn "stdinReadKey" 0
+    [ { name = fn "stdinReadInput" 0
         typeParams = []
-        parameters = [ Param.make "unit" TUnit "" ]
-        returnType =
-          let typeName =
-            FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Cli.Stdin.keyRead ())
-          TCustomType(NR.ok typeName, [])
-        description = "Waits for the next key the page pushes in."
+        parameters = [ Param.make "waitMs" TInt64 "" ]
+        returnType = TBytes
+        description =
+          "Waits for the next keystroke or paste the page pushes in, as terminal bytes. A "
+          + "bounded wait answers only what is already queued."
         fn =
           (function
-          | _, _, _, [| DUnit |] -> Browser.nextKey () |> Pending.map keyRead
+          | _, _, _, [| DInt64 waitMs |] ->
+            if waitMs < 0L then
+              Browser.nextKey () |> Pending.map LibExecution.Bytes.newEphemeral
+            else
+              LibExecution.Bytes.newEphemeral (Browser.queuedKey ())
           | _ -> incorrectArgs ())
         previewable = Impure
         callEffects = set [ Effect.Stdin ]
@@ -398,7 +388,9 @@ module BrowserBuiltins =
             // (`Host.await [Key, StoreChanged]`). A tab's only writer is itself, so a store
             // change cannot arrive while this process is the one parked.
             if wantsKey then
-              Browser.nextKey () |> Pending.map (fun ev -> case "Key" [ keyRead ev ])
+              Browser.nextKey ()
+              |> Pending.map (fun ev ->
+                case "Key" [ LibExecution.Bytes.newEphemeral ev ])
             else
               match timerMs with
               | Some ms ->

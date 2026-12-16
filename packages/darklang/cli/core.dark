@@ -87,6 +87,9 @@ type AppState =
     /// True when invoked from the command line (not the interactive REPL)
     nonInteractive: Bool
 
+    /// Bytes typed but not read yet; the loop and anything reading keys outside it carry them
+    input: Cli.Stdin.Input.Pending
+
     /// Cached completion hint — skip recompute when prompt text unchanged
     cachedHintInput: String
 
@@ -310,6 +313,7 @@ let initState(): AppState =
       accountID = accountID
       promptTerminal = None
       nonInteractive = false
+      input = Cli.Stdin.Input.nothing()
       cachedHintInput = ""
       cachedHintValue = ""
       cachedCompletionKey = ""
