@@ -166,4 +166,4 @@ let borderNudgedIn(state: State, body: Cli.UI.Layout.Region, by: Int64): State =
 
 
 let borderNudged(state: State, by: Int64): State =
-  settingsRefreshed(borderNudgedIn(state, bodyArea(state, bodyRegionNow()), by))
+  paneSizesKept(settingsRefreshed(borderNudgedIn(state, bodyArea(state, bodyRegionNow()), by)))

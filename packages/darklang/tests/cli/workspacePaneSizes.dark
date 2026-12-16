@@ -28,3 +28,23 @@ test paneSizesKeptAndLoaded =
   Test.all(
     [ (loaded.treeCols, loaded.panelCols) |> Test.equal((Some(41), Some(50)))
       (reset.treeCols, reset.panelCols) |> Test.equal((None, None)) ])
+
+
+test borderKeyKept =
+  let st =
+    Cli.Workspace.switchUx(
+      Cli.Workspace.initialState(
+        SCM.Branch.mainBranchId,
+        None,
+        "test-instance"),
+      Cli.Workspace.Ux.Workspace)
+
+  let moved = (Cli.Workspace.borderNudged(st, 4)).onboarding.workspace
+  let loaded = (Cli.Workspace.paneSizesLoaded(st)).onboarding.workspace
+  let _ = Cli.Workspace.paneSizesKept(st)
+  Test.all(
+    [ Option.isSome(moved.treeCols) || Option.isSome(moved.panelCols)
+      |> Test.equal(true)
+
+      (loaded.treeCols, loaded.panelCols)
+      |> Test.equal((moved.treeCols, moved.panelCols)) ])
