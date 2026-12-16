@@ -409,30 +409,37 @@ let onboardingPanes(
   region: Cli.UI.Layout.Region)
   : (Option<Cli.UI.Layout.Region> * Cli.UI.Layout.Region) =
   let o = state.onboarding
+  let (treeCols, panelCols) = sideWidths(state, region.cols)
+  // Reserve the panel and its divider in both the render and mouse layouts.
+  let center(r: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+    { r with cols = max(0, r.cols - panelCols) }
+
   if isExperiment(state) && Bool.not(o.tree.focused) then
     (None, experimentColumn(state, paneContent(region)))
   else if Bool.not(o.tree.shown || o.byMenu) then
-    (None, paneContent(region))
+    (None, center(paneContent(region)))
   else
-    // Reserve space for the checklist or the visible package tree. On narrow screens, an open
-    // The workspace tree gets half the width.
+    // On narrow screens, the open workspace tree gets half the width.
     let narrow = state.ux == Ux.Workspace && region.cols < treeAwayCols
-    let pct =
-      if o.byMenu then
-        tourPct
+    let rule =
+      if treeCols > 0 then
+        treeCols
+      else if o.byMenu then
+        region.cols * tourPct / 100
       else if narrow then
-        50
+        region.cols / 2
       else if isExperiment(state) then
         // Both tab labels and shortcuts need 28 columns after the inset.
         let cols = max(1, region.cols)
-        max(treePct, Int64.checkedDivide(3000 + cols - 1, cols) |> Result.withDefault(treePct))
-      else
-        max(
-          treePct,
-          Int64.checkedDivide(treeMinCols * 100, max(1, region.cols))
-          |> Result.withDefault(treePct))
 
-    let (list, detail, _rule, collapsed0) = paneGeometry(region, pct)
+        let pct =
+          max(treePct, Int64.checkedDivide(3000 + cols - 1, cols) |> Result.withDefault(treePct))
+
+        region.cols * pct / 100
+      else
+        max(treeMinCols, region.cols * treePct / 100)
+
+    let (list, detail, _rule, collapsed0) = paneGeometry(region, rule)
     let collapsed = collapsed0 || narrow && Bool.not(o.tree.focused)
 
     // Give the prompt the available space if both columns cannot fit.
@@ -441,7 +448,7 @@ let onboardingPanes(
     else if isExperiment(state) then
       (Some(list), experimentColumn(state, detail))
     else
-      (Some(list), detail)
+      (Some(list), center(detail))
 
 
 /// Show the draft count and shortcut on the folded tree's tab. Hide the tab when the tree is

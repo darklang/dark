@@ -181,7 +181,7 @@ let toSubApp(c: Component<'s>, session: Session<'s>): SubApp =
                    session.state,
                    Cli.Stdin.Key.Key.DownArrow,
                    notches * Cli.Stdin.KeyRead.arrowsPerNotch))
-             | Left | Middle | Right | Drag | Release ->
+             | Left | Middle | Right | Drag | Release | Move ->
                (SubAppAction.Continue, toSubApp(c, session)))
       tickMs = (fun () -> c.tickMs(session.state))
       onTick = (fun () -> toSubApp(c, present(c, session, c.onTick(session.state))))

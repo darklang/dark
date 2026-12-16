@@ -415,7 +415,8 @@ let itemDependents(
   | None -> []
 
 
-/// <fn referencesText>, from a lookup and a dependents read the caller already made.
+/// Use the name recorded on each dependency edge, as `dark deps` does. Several names can
+/// share a hash, and the shortened label can also coincide with a variable in the source.
 let referencesFrom(
   page: ItemPage,
   leaf: String,
@@ -426,76 +427,47 @@ let referencesFrom(
       (LanguageTools.ProgramTypes.Hash *
        LanguageTools.ProgramTypes.ItemLocation *
        LanguageTools.ProgramTypes.ItemKind)>)
-  : String =
+  : List<PanelLine> =
   match pickedItem(kind, results) with
-  | None -> "(not found)"
-  | Some((hash, _loc, _kind)) ->
-    // Dependencies - what this item uses.
-    let deps = Packages.Query.getDependencies(hash)
-    let depLines =
-      if List.isEmpty(deps) then
-        [ Cli.UI.Colors.dimText("  (none)") ]
-      else
-        let namesDict =
-          Deps.resolveNamesIn(
-            page.branchId,
-            page.modules,
-            deps
-            |> List.map(fun p ->
-              let (h, _) = p
-              h))
-
-        deps
-        |> List.map(fun p ->
-          let (th, _rt) = p
-          "  " + Deps.getName(namesDict, th))
-
-    // Dependents - what uses this item.
-    // The same Dark-side query `dark deps` uses, so the pane and the command cannot disagree.
-    // Tests have their own final section on the Inspect page, with result and
-    // run information. Keep `used by` about production coupling instead of
-    // listing every test twice. The `dark deps` command remains comprehensive.
-    let dependents =
-      dependents
-      |> List.filter(fun((_hash, _location, dependentKind)) ->
-        dependentKind != LanguageTools.ProgramTypes.ItemKind.Test)
-
-    let dependentLines =
-      if List.isEmpty(dependents) then
-        [ Cli.UI.Colors.dimText("  (none)") ]
-      else
-        // Spelled from where the reader is standing, like everything else on this page.
-        let here = page.modules
-        // Only the rows `capped` keeps: `List.map` has hundreds, and each costs a render.
-        List.take(dependents, referenceCap)
-        |> List.map(fun t ->
-          let (_h, sLoc, _rt) = t
-          "  " + PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn(here, sLoc))
-
-    // Capped: `List.map` has hundreds of dependents, and a page is for reading, not scrolling to
-    // the end of. The command prints them all.
+  | None -> panelLines([ "(not found)" ])
+  | Some((hash, loc, itemKind)) ->
     let fqn = String.join(List.append(page.modules, leaf), ".")
-    let capped(n: Int64, lines: List<String>): List<String> =
-      if n <= referenceCap then
-        lines
-      else
-        List.append(
-          List.take(lines, referenceCap),
-          Cli.UI.Colors.dimText(
-            "  + " + display(n - referenceCap) + " more · :deps " + fqn + " lists them all"))
+    let section(label: String, items: List<Deps.Item>): List<PanelLine> =
+      let count = List.length(items)
+      let heading = sectionHeading(label) + Cli.UI.Colors.dimText(" · " + display(count))
+      let rows =
+        List.take(items, referenceCap)
+        |> List.map(fun((location, k)) ->
+          let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn(page.modules, location)
+          panelLabel("  ", name, "", panelItem(location, k)))
 
-    // No item name here: `inspectPageLines` composes this under a page already headed by that
-    // item's source, so including it printed the name twice on one screen.
-    let heading(label: String, n: Int64): String =
-      sectionHeading(label) + Cli.UI.Colors.dimText(" · " + display(n))
+      let note =
+        if count == 0 then
+          [ Cli.UI.Colors.dimText("  (none)") ]
+        else if count > referenceCap then
+          [ Cli.UI.Colors.dimText(
+              "  + " + display(count - referenceCap) + " more · :deps " + fqn + " lists them all") ]
+        else
+          []
 
-    String.join(
-      List.flatten(
-        [ [ heading("uses", List.length(deps)) ]
-          capped(List.length(deps), depLines)
-          [ "", heading("used by", List.length(dependents)) ]
-          capped(List.length(dependents), dependentLines) ]),
-      "\n")
+      List.flatten([ panelLines([ heading ]), rows, panelLines(note) ])
+
+    let source = LanguageTools.ProgramTypes.Reference.fromHashAndKind(hash, itemKind)
+    let uses =
+      match SCM.Deps.dependencyEdges(page.branchId, loc, source) with
+      | Ok(edges) -> section("uses", List.map(edges, fun((_, k, location)) -> (location, k)))
+      | Error(e) -> panelLines([ sectionHeading("uses"), Cli.UI.Colors.dimText("  " + e) ])
+
+    // Tests have their own section with results and run information.
+    let callers =
+      dependents
+      |> List.filterMap(fun((_, location, k)) ->
+        if k == LanguageTools.ProgramTypes.ItemKind.Test then
+          None
+        else
+          Some((location, k)))
+
+    List.flatten([ uses, panelLines([ "" ]), section("used by", callers) ])
 
 
 /// Re-read the SCM picture when anything that could have moved it did.
@@ -594,15 +566,17 @@ let loadBuiltinItems(): List<BodyItem> =
 val impureMark = Cli.UI.Colors.colorize(Cli.UI.Colors.orange, "•")
 
 
+let builtinFnDetails(fn: LanguageTools.BuiltinFunction): List<String> =
+  [ "", Cli.UI.Colors.dimText("builtin  ·  " + Builtins.purityTag(fn.purity)), "", fn.description ]
+
+
 let builtinDetailLines(branchId: Uuid, item: BodyItem): List<String> =
   match List.findFirst(LanguageTools.allBuiltinFns(), fun fn -> fn.name.name == item.name) with
   | None -> [ Cli.UI.Colors.dimText("(builtin not found)") ]
   | Some(fn) ->
-    [ Cli.UI.Colors.boldText(fn.name.name + Builtins.signature(branchId, fn))
-      ""
-      Cli.UI.Colors.dimText("builtin  ·  " + Builtins.purityTag(fn.purity))
-      ""
-      fn.description ]
+    List.prepend(
+      builtinFnDetails(fn),
+      Cli.UI.Colors.boldText(fn.name.name + Builtins.signature(branchId, fn)))
 
 
 // ── Processes: `dark ps` as a pane ──

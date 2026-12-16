@@ -29,13 +29,13 @@ module Ansi =
   val exitAlternateScreen = "\e[?1049l"
 
 
-  // Mode 1002 reports motion while a button is held so we can track drags.
+  // Mode 1003 reports all pointer motion, for drags and hover.
   /// Enable SGR mouse reports for full-screen sessions. Inline sessions leave scrolling and
   /// selection to the terminal.
-  val enableMouse = "\e[?1000h\e[?1002h\e[?1006h"
+  val enableMouse = "\e[?1000h\e[?1003h\e[?1006h"
 
 
-  val disableMouse = "\e[?1006l\e[?1002l\e[?1000l"
+  val disableMouse = "\e[?1006l\e[?1003l\e[?1000l"
 
 
   /// Bracketed paste: the terminal marks where a paste starts and ends, so it arrives as one read

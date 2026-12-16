@@ -95,6 +95,22 @@ type MessageKind =
   | Failed
 
 
+/// A half-open range of characters in the unstyled, unwrapped line.
+type PanelLink =
+  { start: Int64
+    end_: Int64
+    target: Reference }
+
+
+type PanelLine =
+  { text: String
+    links: List<PanelLink> }
+
+
+let panelLines(lines: List<String>): List<PanelLine> =
+  List.map(lines, fun text -> PanelLine { text = text, links = [] })
+
+
 /// An item or trace page over the right side of the body. The view underneath keeps its layout
 /// and cursor when the pane opens or folds.
 type Peek =
@@ -106,7 +122,7 @@ type Peek =
     /// Item kind or page category used to identify the tab.
     kind: String
 
-    lines: List<String>
+    lines: List<PanelLine>
 
     scroll: Int64
 
@@ -114,14 +130,18 @@ type Peek =
     collapsed: Bool
 
     /// The pane has keyboard focus. A folded pane cannot take focus.
-    focused: Bool
+    focused: Bool }
 
-    /// A runs pane lists the function's runs and shows values for the selected run.
-    isRuns: Bool
 
-    /// Values from the selected run, keyed by expression ID. Follow calls with the same values
-    /// so the callee shows what happened in this run. Empty for plain source.
-    values: Dict<String, String> }
+let newPage(modules: List<String>, name: String, kind: String, lines: List<PanelLine>): Peek =
+  Peek
+    { modules = modules
+      name = name
+      kind = kind
+      lines = lines
+      scroll = 0
+      collapsed = false
+      focused = false }
 
 
 /// What the window is showing: the workspace, or the tour (`dark tour`).
@@ -210,6 +230,15 @@ type Keys =
 type Pane =
   | Open
   | PutAway
+
+
+/// A border between workspace panes that can be dragged.
+type Divider =
+  /// The right edge of the package tree, beside the prompt.
+  | TreeEdge
+
+  /// The left edge of the side panel, beside the prompt.
+  | PanelEdge
 
 
 /// How much of the body the workspace's side panel covers.
@@ -615,6 +644,11 @@ type WorkspaceState =
     /// Side or full width. Kept across folding and tab changes.
     panelWidth: PanelWidth
 
+    /// Preferred widths in terminal columns. None follows the default percentage.
+    treeCols: Option<Int64>
+
+    panelCols: Option<Int64>
+
     /// Help and trace pages cover the panel without changing its tabs.
     help: Option<Peek>
 
@@ -732,6 +766,9 @@ type Selection =
 
     anchorCol: Int64
 
+    /// Follow a pressed reference only if the gesture ends without selecting text.
+    panelLink: Option<Reference>
+
     headRow: Int64
 
     headCol: Int64
@@ -792,6 +829,12 @@ type State =
 
     /// Text being selected with the mouse, or just copied (`select.dark`).
     selection: Option<Selection>
+
+    /// The edge being dragged, and how far from it the press landed.
+    resizing: Option<(Divider * Int64)>
+
+    /// The divider under the pointer, drawn only while hovered or dragged.
+    hovering: Option<Divider>
 
     /// The item open in the side pane, if any (see `Peek`).
     peek: Option<Peek>

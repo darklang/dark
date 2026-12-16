@@ -30,6 +30,8 @@ let emptyWorkspace(): WorkspaceState =
       tabAt = 0
       folded = false
       panelWidth = PanelWidth.Side
+      treeCols = None
+      panelCols = None
       help = None
       settings = None
       review = None
@@ -142,15 +144,8 @@ let splitStyled(styled: String, n: Int64): (String * String * String) =
   (before, after, lastColor)
 
 
-/// Wrap <param line> at spaces, preserving colors and repeating the doc comment prefix or
-/// indenting continued code. Split long words at the row boundary.
-let wrapLine(line: String, cols: Int64): List<String> =
-  wrapLineUnder(line, cols, None)
-
-
-/// `wrapLine` for a two-column row (`  log    what it does`): the wrapped tail lines up under
-/// the second column.
-let wrapHanging(line: String, cols: Int64): List<String> =
+/// On a two-column help row, align continuations under the second column.
+let wrapHanging(line: String, cols: Int64): List<(String * Int64)> =
   let plain = Cli.Tui.Text.stripSgr(line)
   let trimmed = String.trimStart(plain)
   let indent = String.length(plain) - String.length(trimmed)
@@ -166,10 +161,12 @@ let wrapHanging(line: String, cols: Int64): List<String> =
   wrapLineUnder(line, cols, hang)
 
 
-let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<String> =
+/// The offset converts a character index in a wrapped row back to the original line.
+/// Continuation indentation and skipped spaces are accounted for by the remaining length.
+let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<(String * Int64)> =
   let plain = Cli.Tui.Text.stripSgr(line)
   if String.length(plain) <= cols then
-    [ line ]
+    [ (line, 0) ]
   else
     let trimmed = String.trimStart(plain)
     let indent = String.length(plain) - String.length(trimmed)
@@ -184,12 +181,13 @@ let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<String> 
 
     let prefixCols = String.length(Cli.Tui.Text.stripSgr(prefix))
     if cols <= prefixCols + 8 then
-      [ Cli.Tui.Text.clipMarked(line, cols) ]
+      [ (Cli.Tui.Text.clipMarked(line, cols), 0) ]
     else
-      let rec(text: String, first: Bool, guard: Int64): List<String> =
+      let rec(text: String, first: Bool, guard: Int64): List<(String * Int64)> =
         let shown = Cli.Tui.Text.stripSgr(text)
+        let offset = String.length(plain) - String.length(shown)
         if String.length(shown) <= cols || guard <= 0 then
-          [ text ]
+          [ (text, offset) ]
         else
           let start = if first then indent + 1 else prefixCols + 1
           // Prefer the last space after the indent that fits on this row.
@@ -209,36 +207,58 @@ let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<String> 
             else
               tail
 
-          List.prepend(rec(prefix + color + rest, false, guard - 1), head + Cli.UI.Colors.reset)
+          List.prepend(
+            rec(prefix + color + rest, false, guard - 1),
+            (head + Cli.UI.Colors.reset, offset))
 
       rec(line, true, 50)
 
 
 /// The panel's region at its current width (see `PanelWidth`).
 let panelRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  peekRegionAt(panelBody(state, body), state.onboarding.workspace.panelWidth)
-
-
-/// Columns a panel page's text wraps to at the panel's current width.
-let panelCols(state: State): Int64 =
-  max(20, (panelRegion(state, bodyRegionNow())).cols - 3)
-
-
-/// A page's rows as drawn: wrapped to the panel's current width, so widening the panel re-flows
-/// the page rather than leaving it wrapped narrow. Runs panes stay as they are, so each clickable
-/// run keeps its row. The tabs keep the unwrapped lines; `scroll` counts these rows.
-let panelPage(state: State, peek: Peek): List<String> =
-  if peek.isRuns then
-    peek.lines
+  let region = peekRegionAt(panelBody(state, body), state.onboarding.workspace.panelWidth)
+  let (_, cols) = sideWidths(state, body.cols)
+  if cols == 0 then
+    region
   else
-    let cols = panelCols(state)
-    peek.lines |> listFlatMap(fun l -> wrapLine(l, cols))
+    { region with left = body.left + body.cols - cols, cols = cols }
+
+
+/// Drawing takes just the displayed text. Clicks also need the original line and offset.
+let panelRowsWith(peek: Peek, width: Int64, project: (PanelLine, String, Int64) -> 'a): List<'a> =
+  let cols = max(20, width - 3)
+  peek.lines
+  |> listFlatMap(fun line ->
+    if String.length(line.text) <= cols then
+      [ project(line, line.text, 0) ]
+    else
+      let parts =
+        if peek.kind == "help" then
+          wrapHanging(line.text, cols)
+        else
+          wrapLineUnder(line.text, cols, None)
+
+      List.map(parts, fun((text, offset)) -> project(line, text, offset)))
+
+
+let panelRowsAt(peek: Peek, width: Int64): List<String> =
+  panelRowsWith(peek, width, fun(_line, text, _offset) -> text)
+
+
+let panelPage(state: State, peek: Peek): List<String> =
+  panelRowsAt(peek, (panelRegion(state, bodyRegionNow())).cols)
+
+
+/// Move the scroll by <param delta>, kept inside the page. A width change can leave the scroll past
+/// the end, so start from the last row there is. A delta of 0 gives the first visible row.
+let panelScroll(scroll: Int64, total: Int64, delta: Int64): Int64 =
+  let last = max(0, total - 1)
+  max(0, min(last, min(scroll, last) + delta))
 
 
 /// Scroll the active page by <param rows>, bounded by its rows at the current width.
 let panelScrolled(state: State, peek: Peek, rows: Int64): State =
-  let last = max(0, List.length(panelPage(state, peek)) - 1)
-  let scroll = max(0, min(last, peek.scroll + rows))
+  let scroll = panelScroll(peek.scroll, List.length(panelPage(state, peek)), rows)
   { state with peek = Some({ peek with scroll = scroll }) }
 
 
@@ -250,13 +270,14 @@ let panelWidened(state: State, width: PanelWidth): State =
   | None -> resized
 
 
+let tabIndex(tabs: List<Peek>, modules: List<String>, name: String, kind: String): Option<Int64> =
+  List.findFirstIndex(tabs, fun t -> t.modules == modules && t.name == name && t.kind == kind)
+
+
 /// Replace the matching tab or open a new one and bring it to the front.
 let panelOpened(state: State, peek: Peek): State =
   let tabs = panelTabs(state)
-  let same(tab: Peek): Bool =
-    tab.name == peek.name && tab.modules == peek.modules && tab.kind == peek.kind
-
-  match List.findFirstIndex(tabs, same) with
+  match tabIndex(tabs, peek.modules, peek.name, peek.kind) with
   | Some(at) ->
     tabShown(state, tabs |> List.indexedMap(fun(i, tab) -> if i == at then peek else tab), at)
   | None -> tabShown(state, List.append(tabs, peek), List.length(tabs))
@@ -434,43 +455,50 @@ let frontRun(state: State): Option<String> =
   match state.peek with
   | Some(peek) when panelUp(state) ->
     peek.lines
-    |> List.filterMap(fun l -> traceIn(l))
+    |> List.filterMap(fun l -> traceIn(l.text))
     |> List.head
   | _ -> None
 
 
 /// Show the item page for <param ref> in the panel.
 let showItem(state: State, ref: Reference): State =
-  let shown = openPeek({ state with peek = None }, ref)
-  match shown.peek with
-  | Some(peek) ->
-    // Put changes and runs before the source. Use the workspace's purple for success indicators.
-    let lines =
-      List.concat(itemLead(state, ref), peek.lines)
-      |> List.map(fun l -> String.replaceAll(l, Cli.UI.Colors.green, Cli.UI.Colors.purple))
+  let page =
+    inspectPage(
+      itemPageFor(state, ref, Dict.empty),
+      BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" })
 
-    panelOpened({ shown with peek = state.peek }, { peek with focused = false, lines = lines })
-  | None -> { shown with peek = state.peek }
+  let lines =
+    List.concat(panelLines(itemLead(state, ref)), page)
+    |> List.map(fun l ->
+      { l with text = String.replaceAll(l.text, Cli.UI.Colors.green, Cli.UI.Colors.purple) })
+
+  showTextIn(
+    { state with messageKind = MessageKind.Succeeded, message = "" },
+    ref.modules,
+    ref.name,
+    ref.kind,
+    lines)
 
 
 /// Open a scrollable text page titled <param name>.
 let showText(state: State, name: String, kind: String, lines: List<String>): State =
-  let cols = panelCols(state)
-  let wrapped =
-    lines |> listFlatMap(fun l -> if l == "" then [ "" ] else Cli.Tui.Text.wrapAtColumn(l, cols))
+  showTextIn(state, [], name, kind, panelLines(lines))
 
-  panelOpened(
-    state,
-    Peek
-      { modules = []
-        name = name
-        kind = kind
-        lines = wrapped
-        scroll = 0
-        collapsed = false
-        focused = false
-        isRuns = false
-        values = Dict.empty })
+
+let showTextIn(
+  state: State,
+  modules: List<String>,
+  name: String,
+  kind: String,
+  lines: List<PanelLine>)
+  : State =
+  panelOpened(state, newPage(modules, name, kind, lines))
+
+
+/// Show help or a trace over the open tabs, with keyboard focus.
+let showOverlay(state: State, name: String, kind: String, lines: List<String>): State =
+  let page = { newPage([], name, kind, panelLines(lines)) with focused = true }
+  withWorkspace(state, { state.onboarding.workspace with help = Some(page) })
 
 
 /// Capture command output as lines without writing to the terminal.
@@ -484,26 +512,7 @@ let outputOf(state: State, cmd: String, args: List<String>): List<String> =
 /// Show help over the panel so closing it restores the same tabs.
 let showHelp(state: State, about: List<String>): State =
   let name = String.join(List.prepend(about, "help"), " ")
-  let cols = panelCols(state)
-  let lines =
-    outputOf(state, "help", about)
-    |> listFlatMap(fun l -> if l == "" then [ "" ] else wrapHanging(l, cols))
-
-  withWorkspace(
-    state,
-    { state.onboarding.workspace with
-        help =
-          Some(
-            Peek
-              { modules = []
-                name = name
-                kind = "help"
-                lines = lines
-                scroll = 0
-                collapsed = false
-                focused = true
-                isRuns = false
-                values = Dict.empty }) })
+  showOverlay(state, name, "help", outputOf(state, "help", about))
 
 
 /// Keyboard reference grouped by screen for the keys command.
@@ -522,6 +531,7 @@ let keysLines(): List<String> =
     row("^r", "review what is uncommitted, and commit")
     row("^g", "settings: permissions, approvals, config")
     row("^p", "the packages tree")
+    row("drag edge", "resize the tree or the right panel")
     row("^b", "branches · m merge · r rebase · x archive")
     row("?", "this page, with nothing typed")
     row("help⏎", "every command, and what it does")
@@ -537,6 +547,7 @@ let keysLines(): List<String> =
     row("q⏎", "quit")
     ""
     heading("The panel on the right")
+    row("click", "open a reference in a tab · drag to select text")
     row("shift ↑↓", "scroll it")
     row("^o", "fold it to a handle, or open it")
     row("^w", "close its tab")
@@ -576,27 +587,13 @@ let keysLines(): List<String> =
 
 /// Show the keyboard reference in the help overlay.
 let showKeys(state: State): State =
-  withWorkspace(
-    state,
-    { state.onboarding.workspace with
-        help =
-          Some(
-            Peek
-              { modules = []
-                name = "keys"
-                kind = "help"
-                lines =
-                  (if isExperiment(state) then
-                     [ "Alt+H   Search session history and recall a line", ...keysLines() ]
-                   else
-                     keysLines())
-                  |> listFlatMap(fun l ->
-                    if l == "" then [ "" ] else wrapHanging(l, panelCols(state)))
-                scroll = 0
-                collapsed = false
-                focused = true
-                isRuns = false
-                values = Dict.empty }) })
+  let lines =
+    if isExperiment(state) then
+      [ "Alt+H   Search session history and recall a line", ...keysLines() ]
+    else
+      keysLines()
+
+  showOverlay(state, "keys", "help", lines)
 
 
 /// Move keyboard focus between the prompt and the help or trace page.
@@ -616,8 +613,7 @@ let helpClosed(state: State): State =
 let helpScrolled(state: State, rows: Int64): State =
   match state.onboarding.workspace.help with
   | Some(help) ->
-    let last = max(0, List.length(help.lines) - 1)
-    let scroll = max(0, min(last, help.scroll + rows))
+    let scroll = panelScroll(help.scroll, List.length(panelPage(state, help)), rows)
     withWorkspace(
       state,
       { state.onboarding.workspace with help = Some({ help with scroll = scroll }) })
@@ -636,7 +632,7 @@ let helpIcon(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
 let traceList(state: State): List<String> =
   let runs =
     match state.peek with
-    | Some(peek) when panelUp(state) -> peek.lines |> List.filterMap(fun l -> traceIn(l))
+    | Some(peek) when panelUp(state) -> peek.lines |> List.filterMap(fun l -> traceIn(l.text))
     | _ -> []
 
   if Bool.not(List.isEmpty(runs)) then
@@ -716,9 +712,10 @@ let renderHelp(state: State, help: Peek, body: Cli.UI.Layout.Region): List<Cli.U
       else
         "   tab reads it · esc closes")
 
+  let drawn = panelRowsAt(help, region.cols)
   let page =
-    help.lines
-    |> List.drop(help.scroll)
+    drawn
+    |> List.drop(panelScroll(help.scroll, List.length(drawn), 0))
     |> List.take(rows)
     |> List.map(fun l -> " " + l)
 
@@ -728,13 +725,25 @@ let renderHelp(state: State, help: Peek, body: Cli.UI.Layout.Region): List<Cli.U
 /// Show the module's direct declarations together as source in the panel.
 let showModule(state: State, path: List<String>): State =
   let name = String.join(path, ".")
-  let source =
-    outputOf(state, "view", [ name, "--raw" ])
-    |> List.map(fun l ->
-      // Dim comments to emphasize source.
-      if String.startsWith(String.trim(l), "//") then Cli.UI.Colors.dimText(l) else l)
+  let ctx =
+    { PrettyPrinter.ProgramTypes.Context.forModule(state.branchId, path) with linkNames = true }
 
-  showText(state, name, "module", source)
+  let parts =
+    Packages.View.moduleParts(ctx, Packages.Query.loadDeprecationSets(state.branchId), path)
+
+  let source =
+    match parts with
+    | [] -> panelLines([ $"nothing is declared in {name}" ])
+    | _ ->
+      let doc = Pretty.join(parts, Pretty.concat(Pretty.hardLine, Pretty.hardLine))
+      panelDocLines(PrettyPrinter.ProgramTypes.sourceWidth, doc)
+      |> List.map(fun line ->
+        if String.startsWith(String.trim(line.text), "//") then
+          { line with text = Cli.UI.Colors.dimText(line.text) }
+        else
+          line)
+
+  showTextIn(state, path, name, "module", source)
 
 
 /// Build a test page from the draft diff, highlighted source and test command.
@@ -748,16 +757,27 @@ let showTest(state: State, path: List<String>): State =
     else
       []
 
-  let source =
-    SyntaxHighlighting.highlightCode(String.join(outputOf(state, "view", [ name, "--raw" ]), "\n"))
-    |> String.split("\n")
-
   let leaf = List.last(path) |> Option.withDefault(name)
-  showText(
+  let modules = List.dropLast(path)
+  let ctx =
+    { PrettyPrinter.ProgramTypes.Context.forModule(state.branchId, modules) with linkNames = true }
+
+  let source =
+    match Packages.View.moduleDecl(
+            ctx,
+            modules,
+            LanguageTools.ProgramTypes.ItemKind.Test,
+            leaf) with
+    | None -> panelLines([ "(not found)" ])
+    | Some(doc) -> highlightPanelSource(panelDocLines(PrettyPrinter.ProgramTypes.sourceWidth, doc))
+
+  showTextIn(
     state,
+    modules,
     leaf,
     "test",
-    List.flatten([ diffLines, source, [ "", dim("run it:  test run " + name) ] ]))
+    List.flatten(
+      [ panelLines(diffLines), source, panelLines([ "", dim("run it:  test run " + name) ]) ]))
 
 
 /// Show the trace input, result and calls.
@@ -769,22 +789,7 @@ let showTrace(state: State, traceId: String): State =
       BodyItem { name = traceId, kind = "trace", isModule = false, desc = "" },
       width)
 
-  // Open the trace over the panel to preserve the existing tabs.
-  withWorkspace(
-    treeFocused(state, Keys.Away),
-    { state.onboarding.workspace with
-        help =
-          Some(
-            Peek
-              { modules = []
-                name = "trace " + Text.shortIdText(traceId)
-                kind = "trace"
-                lines = lines
-                scroll = 0
-                collapsed = false
-                focused = true
-                isRuns = false
-                values = Dict.empty }) })
+  showOverlay(treeFocused(state, Keys.Away), "trace " + Text.shortIdText(traceId), "trace", lines)
 
 
 let traceFocused(state: State): Bool =
@@ -919,19 +924,14 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
 val tabKeys = "⇧←→ tabs · ^w close"
 
 
-/// Width available for tab labels after padding and shortcuts.
-let tabRoom(state: State): Int64 =
-  // Reserve space for the short hint before trying the longer version.
-  (panelRegion(state, bodyRegionNow())).cols - 1 - 5
-
-
 /// Return the first and last visible tab indices. Keep the active tab visible and reserve two
 /// columns for each overflow indicator.
-let tabWindow(state: State): (Int64 * Int64) =
+let tabWindow(state: State, cols: Int64): (Int64 * Int64) =
   let tabs = panelTabs(state)
   let count = List.length(tabs)
   let at = max(0, min(count - 1, state.onboarding.workspace.tabAt))
-  let room = tabRoom(state)
+  // Leave padding and space for the short hint.
+  let room = cols - 1 - 5
   let width(i: Int64): Int64 =
     List.getAt(tabs, i)
     |> Option.map(fun t -> String.length(t.name) + 5)
@@ -962,7 +962,7 @@ let tabWindow(state: State): (Int64 * Int64) =
 /// For each visible tab, return its index, starting column, close button column and exclusive
 /// end.
 let tabSpots(state: State): List<(Int64 * Int64 * Int64 * Int64)> =
-  let (first, last) = tabWindow(state)
+  let (first, last) = tabWindow(state, (panelRegion(state, bodyRegionNow())).cols)
   let (spots, _end) =
     panelTabs(state)
     |> List.indexedMap(fun(i, tab) -> (i, tab))
@@ -1028,7 +1028,7 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
   let at = state.onboarding.workspace.tabAt
   // Draw visible tabs with close buttons, highlight the active one and mark overflow at either
   // end.
-  let (first, last) = tabWindow(state)
+  let (first, last) = tabWindow(state, region.cols)
   let count = List.length(panelTabs(state))
   let shown =
     panelTabs(state)
@@ -1052,9 +1052,7 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
     if count < 2 then
       ""
     else
-      let left =
-        (panelRegion(state, body)).cols - 2 - String.displayWidth(Cli.Tui.Text.stripSgr(tabsText))
-
+      let left = region.cols - 2 - String.displayWidth(Cli.Tui.Text.stripSgr(tabsText))
       let full = left >= String.length(tabKeys) + 1
       let said = if full then tabKeys else "⇧←→"
       String.repeat(" ", max(1, left - String.length(said)))
@@ -1068,10 +1066,11 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
 
   let tabs = tabsText + keys
   let rows = max(0, region.rows - 2)
-  let drawn = panelPage(state, peek)
+  let drawn = panelRowsAt(peek, region.cols)
   let total = List.length(drawn)
-  let above = peek.scroll > 0
-  let below = peek.scroll + rows < total
+  let scroll = panelScroll(peek.scroll, total, 0)
+  let above = scroll > 0
+  let below = scroll + rows < total
   let cols = region.cols
   // Mark the edges with hidden tabs.
   let edged(line: String, mark: String): String =
@@ -1083,7 +1082,7 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
 
   let page =
     drawn
-    |> List.drop(peek.scroll)
+    |> List.drop(scroll)
     |> List.take(rows)
     |> List.indexedMap(fun(i, l) ->
       if i == 0 && above then
@@ -1229,10 +1228,7 @@ let hitPicked(state: State): State =
               { editing with
                   buf = Cli.UI.Editor.insertChar(editing.buf, name)
                   suggestions = [] }) })
-  | Some(found), None when found.kind == "builtin" ->
-    let item = BodyItem { name = found.name, kind = "builtin", isModule = false, desc = "" }
-    let lines = builtinDetailLines(closed.branchId, item)
-    showText(closed, found.display, "builtin", lines)
+  | Some(found), None when found.kind == "builtin" -> showBuiltin(closed, found.display)
   | Some(found), None -> showItem(closed, hitRef(found))
   | None, _ -> closed
 
@@ -1990,16 +1986,9 @@ let handleWorkspaceMouseRest(
                 else
                   Some(Step.Continue(tabShown(closed, panelTabs(closed), i)))
               | None -> Some(Step.Continue(closed))
-            // Open the trace for a clicked run.
-            | Some((row, _column)) ->
-              let line =
-                match state.peek with
-                | Some(peek) -> List.getAt(panelPage(state, peek), row - 2 + peek.scroll)
-                | None -> None
-
-              match line |> Option.andThen(fun l -> traceIn(l)) with
-              | Some(id) -> Some(Step.Continue(showTrace(closed, id)))
-              | None -> Some(Step.Continue(closed))
+            | Some((row, column)) when row >= 2 ->
+              let width = (panelRegion(state, body)).cols
+              Some(Step.Continue(pressPanelRow(closed, width, row - 2, column - 1)))
             | _ -> Some(Step.Continue(closed))
           else
             let left = withWorkspace(state, { workspace with searching = false })
@@ -2388,7 +2377,7 @@ let handleWorkspaceMouseOpen(
   let settingsRow =
     match workspace.settings with
     | Some(page) ->
-      cellIn(peekRegion(panelBody(state, body)), ev)
+      cellIn(settingsRegion(state, body), ev)
       |> Option.map(fun cell -> Tuple2.first(cell) - 2 + page.scroll)
     | None -> None
 

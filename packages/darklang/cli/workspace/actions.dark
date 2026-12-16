@@ -196,7 +196,9 @@ let traceDeleted(state: State, id: String): State =
     let last = if workspace.lastTrace == id then "" else workspace.lastTrace
     let keep(line: String): Bool = traceIn(line) != Some(Text.shortIdText(id))
     let tabs =
-      panelTabs(state) |> List.map(fun tab -> { tab with lines = List.filter(tab.lines, keep) })
+      panelTabs(state)
+      |> List.map(fun tab ->
+        { tab with lines = List.filter(tab.lines, fun line -> keep(line.text)) })
 
     let log = List.filter(state.onboarding.log, keep)
     let cleared = { state with onboarding = { state.onboarding with log = log } }

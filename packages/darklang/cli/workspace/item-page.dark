@@ -1,5 +1,5 @@
 /// An item's page in the side panel: what it is, its source (with run values beside calls), what
-/// running it needs, who it touches and its tests. Strings in, strings out; no regions.
+/// running it needs, who it touches and its tests.
 ///
 /// Part of `Darklang.Cli.Workspace`.
 module Darklang.Cli.Workspace
@@ -98,11 +98,19 @@ let functionTestRows(
       (LanguageTools.ProgramTypes.Hash *
        LanguageTools.ProgramTypes.ItemLocation *
        LanguageTools.ProgramTypes.ItemKind)>)
-  : List<String> =
+  : List<PanelLine> =
   match results.fns with
   // ":" not "dark ": the workspace owns the terminal, and its command
   // bar runs registered commands in-frame.
-  | [_, ...] -> Packages.View.testRowsFrom(branchId, dependents, ":", sectionHeading("tests"))
+  | [_, ...] ->
+    Packages.View.testRowsWith(
+      branchId,
+      dependents,
+      ":",
+      sectionHeading("tests"),
+      (fun text -> PanelLine { text = text, links = [] }),
+      fun(before, label, after, loc) ->
+        panelLabel(before, label, after, panelItem(loc, LanguageTools.ProgramTypes.ItemKind.Test)))
   | [] -> []
 
 
@@ -112,60 +120,39 @@ let itemLines(
   item: BodyItem,
   results: LanguageTools.ProgramTypes.Search.SearchResults)
   : List<String> =
-  let modulePath = page.modules
-  // Anchored at the module being browsed, so the Inspect pane spells references the way someone
-  // standing in that module would. `modulePath` is owner-first, which is what `forModule` wants.
-  //
-  // And laid out for the pane it is going into, rather than for the printers' default 80. Reading
-  // the pane width is the caller's job -- the printer can't, by design -- so it happens here.
-  // Wrapping in `renderScrollableLines` stays as the floor under a line no layout could shorten.
-  let ctx =
-    { PrettyPrinter.ProgramTypes.Context.forModule(page.branchId, modulePath) with
-        width = page.width
-        // The values beside the calls, from the last time this fn ran (`refreshLiveValues`).
-        liveValues = page.values
-        breakForValues = true }
+  itemSource(page, item, results) |> List.map(fun line -> line.text)
 
-  let (src, accessReport) =
-    match item.kind with
-    | "fn" ->
-      match results.fns with
-      | [i, ...] ->
-        (
-          PrettyPrinter.ProgramTypes.packageFn(ctx, i.entity),
-          accessSummaryLines(
-            page.accountId,
-            LanguageTools.ProgramTypes.hashToString(i.entity.hash)))
-      | [] -> ("(not found)", [])
-    | "type" ->
-      match results.types with
-      | [i, ...] -> (PrettyPrinter.ProgramTypes.packageType(ctx, i.entity), [])
-      | [] -> ("(not found)", [])
-    | "trait" ->
-      match results.traits with
-      | [i, ...] -> (PrettyPrinter.ProgramTypes.packageTrait(ctx, i.entity), [])
-      | [] -> ("(not found)", [])
-    | "impl" ->
-      match results.impls with
-      | [i, ...] -> (PrettyPrinter.ProgramTypes.packageImpl(ctx, i.entity), [])
-      | [] -> ("(not found)", [])
-    | "test" ->
-      match results.tests with
-      | [i, ...] ->
-        (
-          PrettyPrinter.ProgramTypes.packageTest(ctx, i.entity),
-          testOutcomeLines(page.branchId, i.entity.hash))
-      | [] -> ("(not found)", [])
-    | _ ->
-      match results.values with
-      | [i, ...] -> (PrettyPrinter.ProgramTypes.packageValue(ctx, i.entity), [])
-      | [] -> ("(not found)", [])
 
-  // A comment, so the highlighter above the access block colours it like the values.
-  let sourceLines = String.split(src, "\n")
-  match accessReport with
-  | [] -> sourceLines
-  | report -> List.flatten([ sourceLines, [ "" ], report ])
+let itemSource(
+  page: ItemPage,
+  item: BodyItem,
+  results: LanguageTools.ProgramTypes.Search.SearchResults)
+  : List<PanelLine> =
+  match pickedItem(item.kind, results) with
+  | None -> panelLines([ "(not found)" ])
+  | Some((hash, loc, kind)) ->
+    let ctx =
+      { PrettyPrinter.ProgramTypes.Context.forModule(page.branchId, page.modules) with
+          width = page.width
+          preferredLocation = Some(loc)
+          linkNames = true
+          liveValues = page.values
+          breakForValues = true }
+
+    let source =
+      match Packages.View.itemDoc(ctx, kind, item.name, results) with
+      | None -> panelLines([ "(not found)" ])
+      | Some(doc) -> panelDocLines(page.width, doc)
+
+    let report =
+      match kind with
+      | Fn -> accessSummaryLines(page.accountId, LanguageTools.ProgramTypes.hashToString(hash))
+      | Test -> testOutcomeLines(page.branchId, hash)
+      | _ -> []
+
+    match report with
+    | [] -> source
+    | _ -> List.concat(source, panelLines(List.prepend(report, "")))
 
 
 /// The Docs topic the cursor is on, resolved by name rather than by position.
@@ -342,18 +329,33 @@ let highlightSourceLines(page: List<String>): List<String> =
   List.concat(highlighted, access)
 
 
-let inspectPageLines(page: ItemPage, item: BodyItem): List<String> =
+/// Colouring inserts escapes. The link offsets continue to count plain characters.
+let highlightPanelSource(lines: List<PanelLine>): List<PanelLine> =
+  let styled = highlightSourceLines(List.map(lines, fun line -> line.text))
+  if List.length(styled) != List.length(lines) then
+    panelLines(styled)
+  else
+    List.zipShortest(lines, styled) |> List.map(fun((line, text)) -> { line with text = text })
+
+
+let inspectPage(page: ItemPage, item: BodyItem): List<PanelLine> =
   // One lookup for the whole page: the source, the meta line and the references all want it.
   let results = Packages.Query.searchExactMatch(page.branchId, page.modules, item.name)
-  let src = highlightSourceLines(itemLines(page, item, results))
+  let src = highlightPanelSource(itemSource(page, item, results))
   // The order a reader wants: what this is, the code, what running it needs, who it touches.
   // The keys that act on it are in the footer, so they are not repeated here.
   let dependents = itemDependents(item.kind, results)
-  let refs = String.split(referencesFrom(page, item.name, item.kind, results, dependents), "\n")
+  let refs = referencesFrom(page, item.name, item.kind, results, dependents)
   let tests =
     if item.kind == "fn" then
       functionTestRows(page.branchId, results, dependents)
     else
       []
 
-  List.flatten([ [ itemMeta(page.branchId, item, results), "" ], src, [ "" ], refs, tests ])
+  let header = panelLines([ itemMeta(page.branchId, item, results), "" ])
+  List.flatten([ header, src, panelLines([ "" ]), refs, tests ])
+
+
+/// The rendered page for callers that only need its text.
+let inspectPageLines(page: ItemPage, item: BodyItem): List<String> =
+  inspectPage(page, item) |> List.map(fun line -> line.text)

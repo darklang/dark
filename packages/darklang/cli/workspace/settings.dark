@@ -23,9 +23,19 @@ let settingsPad(s: String, n: Int64): String =
   s + (String.checkedRepeat(" ", max(1, n - width)) |> Result.withDefault(" "))
 
 
+/// Settings sits where the side panel does, at the width it was dragged to.
+let settingsRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let region = peekRegion(panelBody(state, body))
+  let (_, cols) = sideWidths(state, body.cols)
+  if cols == 0 then
+    region
+  else
+    { region with left = body.left + body.cols - cols, cols = cols }
+
+
 /// How wide the panel's text is now.
-let settingsWidth(): Int64 =
-  max(20, (peekRegion(bodyRegionNow())).cols - 2)
+let settingsWidth(state: State): Int64 =
+  max(20, (settingsRegion(state, bodyRegionNow())).cols - 2)
 
 
 /// Plain <param text> wrapped to <param width>, each line indented by <param indent> and dimmed.
@@ -177,7 +187,7 @@ let configRows(state: State): List<SettingsRow> =
 
 /// The read-only overview: grants, then each setting under its group.
 let settingsOverviewRows(state: State): List<SettingsRow> =
-  let width = settingsWidth()
+  let width = settingsWidth(state)
   List.flatten(
     [ settingsDimWrapped(
         "Everything starts off: code gets only what you grant, and a setting keeps its default until you change it.",
@@ -247,7 +257,7 @@ let approvalRows(state: State): List<SettingsRow> =
 /// functions.
 let grantsPageRows(state: State): List<SettingsRow> =
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
-  let width = settingsWidth()
+  let width = settingsWidth(state)
   let policy = Permissions.Command.currentPolicy()
   let (_, rules) = grantsInUse(policy)
   let render(r: LanguageTools.Permissions.Rule): String = LanguageTools.Permissions.renderRule(r)
@@ -362,7 +372,7 @@ let settingsMoved(state: State, by: Int64): State =
         // Stop at the first or last selectable row.
         settingsNext(page.rows, here + step, step) |> Option.withDefault(here))
 
-    let rows = settingsListRows(peekRegion(bodyRegionNow()))
+    let rows = settingsListRows(settingsRegion(state, bodyRegionNow()))
     let scroll =
       if at < page.scroll then
         at
@@ -461,8 +471,7 @@ let settingsActionHint(action: SettingsAction): String =
   | Run(command) -> "⏎ runs `" + command + "`"
 
 
-let renderSettings(page: SettingsPage, body: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let region = peekRegion(body)
+let renderSettings(page: SettingsPage, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let listRows = settingsListRows(region)
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let title =

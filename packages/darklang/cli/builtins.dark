@@ -181,16 +181,28 @@ let groups(
   if List.isEmpty(other) then named else List.append(named, ("other", other))
 
 
+let signatureType(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): Pretty.Doc =
+  PrettyPrinter.RuntimeTypes.typeReferenceDoc(
+    branchId,
+    PrettyPrinter.RuntimeTypes.TypeNames.BuiltinSignature,
+    t)
+
+
 /// `(a: Int64, b: Int64) -> Int64`, with `Stdlib.Option.Option<…>` for package types.
-let signature(branchId: Uuid, fn: LanguageTools.BuiltinFunction): String =
+let signatureDoc(branchId: Uuid, fn: LanguageTools.BuiltinFunction): Pretty.Doc =
   let params =
     fn.parameters
-    |> List.map(fun p -> $"{p.name}: {PrettyPrinter.RuntimeTypes.typeReference(branchId, p.type)}")
-    |> String.join(", ")
+    |> List.map(fun p -> Pretty.concat(Pretty.text(p.name + ": "), signatureType(branchId, p.type)))
 
-  let ret = PrettyPrinter.RuntimeTypes.typeReference(branchId, fn.returnType)
-  // every type here is under Darklang, so the prefix only adds width
-  String.replaceAll($"({params}) -> {ret}", "Darklang.", "")
+  Pretty.concatAll(
+    [ Pretty.text("(")
+      Pretty.join(params, Pretty.text(", "))
+      Pretty.text(") -> ")
+      signatureType(branchId, fn.returnType) ])
+
+
+let signature(branchId: Uuid, fn: LanguageTools.BuiltinFunction): String =
+  PrettyPrinter.ProgramTypes.flat(signatureDoc(branchId, fn))
 
 
 /// `27 fns · pure`, `20 fns · 18 impure`, `46 fns · all impure`

@@ -647,21 +647,7 @@ test workspaceTab =
   let completing = Cli.Workspace.withCompletions(there, typing("br"))
   let completed = key(completing, Cli.Stdin.Key.Key.Tab, None)
   let region = Cli.UI.Layout.Region { top = 2, left = 1, rows = 30, cols = 100 }
-  let withPanel =
-    { there with
-        peek =
-          Some(
-            Cli.Workspace.Peek
-              { modules = []
-                name = "trace abc"
-                kind = "trace"
-                lines = [ "one" ]
-                scroll = 0
-                collapsed = false
-                focused = false
-                isRuns = false
-                values = Dict.empty }) }
-
+  let withPanel = Cli.Workspace.showText(there, "trace abc", "trace", [ "one" ])
   Test.all(
     [ there.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
 
@@ -1401,7 +1387,8 @@ test workspaceHelpIsItsOwnPage =
 
       // Stop scrolling at the end of the help page.
       ((Cli.Workspace.helpScrolled(helped, 100000)).onboarding.workspace.help
-       |> Option.map(fun h -> h.scroll < List.length(h.lines)))
+       |> Option.map(fun h ->
+         h.scroll < List.length(Cli.Workspace.panelPage(helped, h))))
       |> Test.equal(Some(true)) ])
 
 
@@ -1548,20 +1535,14 @@ test workspaceItemPageLeadsWithRuns =
 test workspaceFunctionPageKeepsUp =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
-  let fnPage =
-    Cli.Workspace.panelOpened(
-      there,
-      Cli.Workspace.Peek
-        { modules = [ "Darklang", "Stdlib", "Tuple2" ]
-          name = "swap"
-          kind = "fn"
-          lines = [ "let swap…" ]
-          scroll = 3
-          collapsed = false
-          focused = false
-          isRuns = false
-          values = Dict.empty })
+  let page =
+    Cli.Workspace.newPage(
+      [ "Darklang", "Stdlib", "Tuple2" ],
+      "swap",
+      "fn",
+      Cli.Workspace.panelLines([ "let swap…" ]))
 
+  let fnPage = Cli.Workspace.panelOpened(there, { page with scroll = 3 })
   let helpOnly = Cli.Workspace.showText(there, "help", "help", [ "x" ])
   let tick = (Cli.Workspace.component()).tickMs
   Test.all(
@@ -1919,7 +1900,8 @@ test workspaceSettingsKnowsMore =
 
   let pageText =
     item.peek
-    |> Option.map(fun p -> String.join(p.lines, "\n"))
+    |> Option.map(fun p ->
+      String.join(List.map(p.lines, fun line -> line.text), "\n"))
     |> Option.withDefault("")
 
   Test.all(
@@ -1953,7 +1935,7 @@ test workspaceSettingsKnowsMore =
       // The tab says only "swap"; the page starts with the full name.
       (item.peek
        |> Option.andThen(fun p -> List.head(p.lines))
-       |> Option.map(plain))
+       |> Option.map(fun line -> plain(line.text)))
       |> Test.equal(Some("Darklang.Stdlib.Tuple2.swap")) ])
 
 
@@ -2313,6 +2295,7 @@ test selectionCopiesThePaneItStartedIn =
     Cli.Workspace.Selection
       { anchorRow = 0
         anchorCol = 12
+        panelLink = None
         headRow = 1
         headCol = 22
         dragged = true
@@ -2326,6 +2309,446 @@ test selectionCopiesThePaneItStartedIn =
 
   Cli.Workspace.selectionTextIn(sel, rows)
   |> Test.equal("let f(x) = x + 1\nf(2) + f(")
+
+
+/// Drive the same mouse dispatcher as the terminal with a fixed frame size.
+let paneMouse(
+  state: Cli.Workspace.State,
+  button: Cli.Stdin.Mouse.Button,
+  column: Int64)
+  : Cli.Workspace.State =
+  let size = Cli.Tui.Size { width = 200, height = 24 }
+  let ev = Cli.Stdin.Mouse.Event { button = button, row = 8, column = column }
+  match Cli.Workspace.mouseAtSize(state, ev, 1, size) with
+  | Continue(next) -> next
+  | _ -> state
+
+
+/// Row eight is the fourth content row. At 200 columns the text starts at column 111.
+let clickPanelName(
+  state: Cli.Workspace.State,
+  column: Int64)
+  : Cli.Workspace.State =
+  let pressed = paneMouse(state, Cli.Stdin.Mouse.Button.Left, column)
+  paneMouse(pressed, Cli.Stdin.Mouse.Button.Release, column)
+
+
+test workspaceReferenceTabs =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let page(doc: Pretty.Doc): Cli.Workspace.State =
+    let rows =
+      Cli.Workspace.panelDocLines(87, doc)
+      |> List.map(fun line ->
+        { line with text = Cli.UI.Colors.boldText(line.text) })
+
+    Cli.Workspace.showTextIn(
+      start,
+      [],
+      "Me",
+      "module",
+      List.concat(Cli.Workspace.panelLines([ "", "", "" ]), rows))
+
+  let target(s: Cli.Workspace.State): Option<(String * String)> =
+    s.peek |> Option.map(fun p -> (p.kind, p.name))
+
+  let open(kind: String, path: List<String>): Option<(String * String)> =
+    let doc =
+      Pretty.Doc.Tagged("label", Pretty.Tag { kind = kind, path = path })
+
+    target(clickPanelName(page(doc), 111))
+
+  let source =
+    page(
+      Pretty.concatAll(
+        [ Pretty.text("界 ")
+          Pretty.Doc.Tagged(
+            "List.head",
+            Pretty.Tag
+              { kind = "fn", path = [ "Darklang", "Stdlib", "List", "head" ] })
+
+          Pretty.text("(xs)  ")
+          Pretty.Doc.Tagged(
+            "String",
+            Pretty.Tag { kind = "primitive", path = [ "String" ] }) ]))
+
+  let pressed = paneMouse(source, Cli.Stdin.Mouse.Button.Left, 114)
+  let selected = paneMouse(pressed, Cli.Stdin.Mouse.Button.Drag, 118)
+  let followed = paneMouse(pressed, Cli.Stdin.Mouse.Button.Release, 114)
+  let back = Cli.Workspace.tabStepped(followed, 1)
+  let reopened = clickPanelName(back, 120)
+  let count(s: Cli.Workspace.State): Int64 =
+    List.length(Cli.Workspace.panelTabs(s))
+
+  Test.all(
+    [ count(pressed) |> Test.equal(1)
+
+      count(selected) |> Test.equal(1)
+
+      (selected.selection |> Option.map(fun s -> s.dragged))
+      |> Test.equal(Some(true))
+
+      count(followed) |> Test.equal(2)
+
+      target(followed) |> Test.equal(Some(("fn", "head")))
+
+      count(reopened) |> Test.equal(2)
+
+      target(reopened) |> Test.equal(target(followed))
+
+      target(clickPanelName(source, 129))
+      |> Test.equal(Some(("primitive", "String")))
+
+      open("value", [ "Darklang", "Stdlib", "List", "empty" ])
+      |> Test.equal(Some(("val", "empty")))
+
+      open("type", [ "Darklang", "Stdlib", "List", "RepeatError" ])
+      |> Test.equal(Some(("type", "RepeatError")))
+
+      open("builtin", [ "Builtin.listLength" ])
+      |> Test.equal(Some(("builtin", "Builtin.listLength")))
+
+      open("builtin", [ "Builtin.parserKeywords" ])
+      |> Test.equal(Some(("builtin", "Builtin.parserKeywords")))
+
+      // Unlinked text has no click behaviour, even when it spells a valid reference.
+      target(clickPanelName(page(Pretty.text("List.head")), 116))
+      |> Test.equal(target(source))
+
+      target(clickPanelName(source, 123)) |> Test.equal(target(source)) ])
+
+
+test workspaceReferenceInItem =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let follow(
+    moduleName: String,
+    name: String,
+    prefix: String,
+    column: Int64)
+    : Option<String> =
+    let ref =
+      Cli.Workspace.Reference
+        { modules = [ "Darklang", "Stdlib", moduleName ]
+          name = name
+          kind = "fn" }
+
+    let shown = Cli.Workspace.showItem(start, ref)
+    shown.peek
+    |> Option.andThen(fun page ->
+      Cli.Workspace.panelRowsAt(page, 90)
+      |> List.findFirstIndex(fun line ->
+        String.startsWith(Cli.Tui.Text.stripSgr(line), prefix))
+      |> Option.andThen(fun row ->
+        let scrolled =
+          { shown with peek = Some({ page with scroll = row - 3 }) }
+
+        (clickPanelName(scrolled, column)).peek
+        |> Option.map(fun p ->
+          String.join(List.append(p.modules, p.name), "."))))
+
+  Test.all(
+    [ follow("List", "last", "  length", 113)
+      |> Test.equal(Some("Darklang.Stdlib.List.length"))
+
+      // The local binding in List.shuffle shadows List.last.
+      follow("List", "shuffle", "  let last =", 117)
+      |> Test.equal(Some("Darklang.Stdlib.List.shuffle"))
+
+      // The parameter and the shortened dependency label both say "length".
+      follow("String", "random", "let random(length", 122)
+      |> Test.equal(Some("Darklang.Stdlib.String.random"))
+
+      follow("String", "random", "  length", 113)
+      |> Test.equal(Some("Darklang.Stdlib.String.length")) ])
+
+
+/// These spans come from stored source, including two calls on one line and a local
+/// parameter whose name matches a real function.
+test workspacePrintedReferences =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let links(moduleName: String, name: String): List<(String * String)> =
+    let path =
+      List.concat([ "Darklang", "Stdlib" ], String.split(moduleName, "."))
+
+    let ctx =
+      { PrettyPrinter.ProgramTypes.Context.forModule(start.branchId, path) with
+          linkNames = true }
+
+    match Cli.Packages.View.moduleDecl(
+            ctx,
+            path,
+            LanguageTools.ProgramTypes.ItemKind.Fn,
+            name) with
+    | None -> []
+    | Some(doc) ->
+      Cli.Workspace.panelDocLines(87, doc)
+      |> List.map(fun line ->
+        line.links
+        |> List.map(fun link ->
+          let spelling =
+            String.slice(line.text, link.start, link.end_)
+            |> Result.withDefault("")
+
+          (spelling, Cli.Workspace.refName(link.target))))
+      |> List.flatten
+
+  let last = links("List", "last")
+  let random = links("String", "random")
+  Test.all(
+    [ List.contains(
+        links("Cli.Stdin", "readAll"),
+        ("Base16.encode", "Darklang.Stdlib.Base16.encode"))
+      |> Test.equal(true)
+
+      List.contains(last, ("getAt", "Darklang.Stdlib.List.getAt"))
+      |> Test.equal(true)
+
+      List.contains(last, ("length", "Darklang.Stdlib.List.length"))
+      |> Test.equal(true)
+
+      List.contains(last, ("List", "List")) |> Test.equal(true)
+
+      List.contains(last, ("Option", "Darklang.Stdlib.Option.Option"))
+      |> Test.equal(true)
+
+      List.contains(random, ("String.length", "Darklang.Stdlib.String.length"))
+      |> Test.equal(true)
+
+      List.contains(random, ("length", "Darklang.Stdlib.String.length"))
+      |> Test.equal(false)
+
+      List.contains(
+        links("List", "length"),
+        ("Builtin.listLength", "Builtin.listLength"))
+      |> Test.equal(true) ])
+
+
+test workspaceModuleLinks =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let shown =
+    Cli.Workspace.showModule(start, [ "Darklang", "Stdlib", "Tuple2" ])
+
+  let links =
+    shown.peek
+    |> Option.map(fun page ->
+      page.lines
+      |> List.map(fun line ->
+        line.links |> List.map(fun l -> Cli.Workspace.refName(l.target)))
+      |> List.flatten)
+    |> Option.withDefault([])
+
+  List.contains(links, "Darklang.Stdlib.Tuple2.swap") |> Test.equal(true)
+
+
+test workspaceLinkAcrossWrappedRows =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  // Drag to the minimum width. The name is split in two, with a continuation indent.
+  let path = "Darklang.Cli.Workspace.handleWorkspaceMouseRest"
+  let doc =
+    Pretty.Doc.Tagged(
+      path,
+      Pretty.Tag { kind = "fn", path = String.split(path, ".") })
+
+  let shown =
+    Cli.Workspace.showTextIn(
+      start,
+      [],
+      "Me",
+      "module",
+      List.concat(
+        Cli.Workspace.panelLines([ "", "", "", "" ]),
+        Cli.Workspace.panelDocLines(87, doc)))
+
+  let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 109)
+  let narrow = paneMouse(press, Cli.Stdin.Mouse.Button.Release, 199)
+  let scrolled =
+    { narrow with
+        peek = Option.map(narrow.peek, fun p -> { p with scroll = 2 }) }
+
+  let next = clickPanelName(scrolled, 159)
+  let back = Cli.Workspace.tabStepped(next, 1)
+  Test.all(
+    [ (next.peek |> Option.map(fun p -> p.name))
+      |> Test.equal(Some("handleWorkspaceMouseRest"))
+
+      (back.peek |> Option.map(fun p -> p.scroll)) |> Test.equal(Some(2))
+
+      ((clickPanelName(scrolled, 157)).peek |> Option.map(fun p -> p.name))
+      |> Test.equal(Some("Me")) ])
+
+
+test workspaceDragBothDividers =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let shown = Cli.Workspace.showText(start, "Me", "module", [ "let x = 1" ])
+  let size = Cli.Tui.Size { width = 200, height = 24 }
+  let body = Cli.Workspace.bodyArea(shown, Cli.Workspace.onboardingRegion(size))
+  let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 56)
+  let moving = paneMouse(press, Cli.Stdin.Mouse.Button.Drag, 39)
+  let left = paneMouse(moving, Cli.Stdin.Mouse.Button.Release, 38)
+  let right = paneMouse(left, Cli.Stdin.Mouse.Button.Left, 109)
+  let dragged = paneMouse(right, Cli.Stdin.Mouse.Button.Drag, 140)
+  let done = paneMouse(dragged, Cli.Stdin.Mouse.Button.Release, 140)
+  let (_, center) = Cli.Workspace.onboardingPanes(done, body)
+  let panel = Cli.Workspace.panelRegion(done, body)
+  let line =
+    (Cli.Workspace.viewAtSize(done, size)).rows
+    |> List.getAt(8)
+    |> Option.withDefault("")
+    |> Cli.Tui.Text.stripSgr
+
+  let hovered = paneMouse(done, Cli.Stdin.Mouse.Button.Move, 141)
+  let away = paneMouse(hovered, Cli.Stdin.Mouse.Button.Move, 90)
+  let lit =
+    (Cli.Workspace.viewAtSize(hovered, size)).rows
+    |> List.getAt(8)
+    |> Option.withDefault("")
+    |> Cli.Tui.Text.stripSgr
+
+  let during =
+    (Cli.Workspace.viewAtSize(dragged, size)).rows
+    |> List.getAt(8)
+    |> Option.withDefault("")
+    |> Cli.Tui.Text.stripSgr
+
+  let selecting = paneMouse(done, Cli.Stdin.Mouse.Button.Left, 50)
+  let selected = paneMouse(selecting, Cli.Stdin.Mouse.Button.Drag, 90)
+  Test.all(
+    [ Cli.Workspace.sideWidths(shown, 200) |> Test.equal((56, 90))
+
+      press.resizing |> Test.equal(Some((Cli.Workspace.Divider.TreeEdge, 0)))
+
+      Cli.Workspace.sideWidths(moving, 200) |> Test.equal((39, 90))
+
+      right.resizing |> Test.equal(Some((Cli.Workspace.Divider.PanelEdge, 0)))
+
+      Cli.Workspace.sideWidths(dragged, 200) |> Test.equal((38, 59))
+
+      done.resizing |> Test.equal(None)
+
+      done.selection |> Test.equal(None)
+
+      (center.left, center.cols, panel.left, panel.cols)
+      |> Test.equal((41, 100, 142, 59))
+
+      String.slice(line, 38, 39) |> Test.equal(Ok(" "))
+
+      String.slice(line, 140, 141) |> Test.equal(Ok(" "))
+
+      String.slice(during, 140, 141) |> Test.equal(Ok("┃"))
+
+      hovered.hovering |> Test.equal(Some(Cli.Workspace.Divider.PanelEdge))
+
+      String.slice(lit, 140, 141) |> Test.equal(Ok("│"))
+
+      away.hovering |> Test.equal(None)
+
+      (selected.selection |> Option.map(fun s -> (s.dragged, s.rightmost)))
+      |> Test.equal(Some((true, 139)))
+
+      Cli.Workspace.sideWidths(selected, 200) |> Test.equal((38, 59)) ])
+
+
+// The shaded cell beside the border is part of the grip. Pressing it must keep the same
+// offset throughout a drag, and clicking it must leave the percentage defaults intact.
+test workspaceDividerGrabOffset =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let shown = Cli.Workspace.showText(start, "Me", "module", [ "let x = 1" ])
+  let tree = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 55)
+  let panel = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 110)
+  let clickTree = paneMouse(tree, Cli.Stdin.Mouse.Button.Release, 55)
+  let clickPanel = paneMouse(panel, Cli.Stdin.Mouse.Button.Release, 110)
+  let left = paneMouse(tree, Cli.Stdin.Mouse.Button.Drag, 50)
+  let right = paneMouse(panel, Cli.Stdin.Mouse.Button.Drag, 115)
+  Test.all(
+    [ clickTree.onboarding.workspace.treeCols |> Test.equal(None)
+
+      clickPanel.onboarding.workspace.panelCols |> Test.equal(None)
+
+      Cli.Workspace.sideWidths(left, 200) |> Test.equal((51, 90))
+
+      Cli.Workspace.sideWidths(right, 200) |> Test.equal((56, 85))
+
+      Cli.Workspace.sideWidths(
+        paneMouse(left, Cli.Stdin.Mouse.Button.Release, 49),
+        200)
+      |> Test.equal((50, 90))
+
+      Cli.Workspace.sideWidths(
+        paneMouse(right, Cli.Stdin.Mouse.Button.Release, 116),
+        200)
+      |> Test.equal((56, 84)) ])
+
+
+test workspaceScrollAfterReflow =
+  // Widening the panel shortened a page from ten rows to four while scrolled to the end.
+  Test.all(
+    [ Cli.Workspace.panelScroll(9, 4, 0) |> Test.equal(3)
+      Cli.Workspace.panelScroll(9, 4, 0 - 1) |> Test.equal(2)
+      Cli.Workspace.panelScroll(9, 0, 1) |> Test.equal(0) ])
+
+
+test workspaceDividerBoundsAndOverlays =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let long = String.repeat("word ", 22)
+  let shown = Cli.Workspace.showText(start, "Me", "module", [ long ])
+  let tree = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 56)
+  let smallest = paneMouse(tree, Cli.Stdin.Mouse.Button.Release, 0)
+  let largest = paneMouse(tree, Cli.Stdin.Mouse.Button.Release, 199)
+  let panel = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 109)
+  let narrow = paneMouse(panel, Cli.Stdin.Mouse.Button.Release, 199)
+  let wide = paneMouse(panel, Cli.Stdin.Mouse.Button.Release, 0)
+  let full = Cli.Workspace.panelWidened(wide, Cli.Workspace.PanelWidth.Full)
+  let restored = Cli.Workspace.panelWidened(full, Cli.Workspace.PanelWidth.Side)
+  let count(s: Cli.Workspace.State, cols: Int64): Int64 =
+    let body =
+      Cli.UI.Layout.Region { top = 4, left = 1, rows = 20, cols = cols }
+
+    List.length(Cli.Workspace.dividers(s, body))
+
+  Test.all(
+    [ (wide.peek |> Option.map(fun p -> Cli.Workspace.panelRowsAt(p, 118)))
+      |> Test.equal(Some([ long ]))
+
+      (narrow.peek
+       |> Option.map(fun p ->
+         List.length(Cli.Workspace.panelRowsAt(p, 44)) > 1))
+      |> Test.equal(Some(true))
+
+      Cli.Workspace.sideWidths(smallest, 200) |> Test.equal((28, 90))
+
+      Cli.Workspace.sideWidths(largest, 200) |> Test.equal((84, 90))
+
+      Cli.Workspace.sideWidths(narrow, 200) |> Test.equal((56, 44))
+
+      Cli.Workspace.sideWidths(wide, 200) |> Test.equal((56, 118))
+
+      Cli.Workspace.sideWidths(wide, 100) |> Test.equal((28, 46))
+
+      Cli.Workspace.sideWidths(restored, 200) |> Test.equal((56, 118))
+
+      count(full, 200) |> Test.equal(0)
+
+      count(wide, 80) |> Test.equal(0)
+
+      count(Cli.Workspace.panelFolded(wide, Cli.Workspace.Pane.PutAway), 200)
+      |> Test.equal(1)
+
+      count(Cli.Workspace.paletteOpened(wide), 200) |> Test.equal(0) ])
 
 
 // Ctrl+L widens the side panel to the whole body and back, opening a folded panel on the way.
@@ -2356,18 +2779,12 @@ test workspacePanelFullWidth =
 
   // An item page, as `showItem` opens one: its lines arrive unwrapped.
   let item =
-    Cli.Workspace.panelOpened(
+    Cli.Workspace.showTextIn(
       there,
-      Cli.Workspace.Peek
-        { modules = [ "Me" ]
-          name = "long"
-          kind = "fn"
-          lines = [ long ]
-          scroll = 0
-          collapsed = false
-          focused = false
-          isRuns = false
-          values = Dict.empty })
+      [ "Me" ],
+      "long",
+      "fn",
+      Cli.Workspace.panelLines([ long ]))
 
   let wide = pressL(shown)
   let back = wide |> Option.andThen(fun s -> pressL(s))
@@ -2879,3 +3296,44 @@ test keysReachWhatClicksDo =
 
       section(Cli.Workspace.reviewTabClicked(there, historyAt))
       |> Test.equal(Some(Cli.Workspace.BrowserSection.History)) ])
+
+
+test workspaceDragSettingsEdge =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let opened = Cli.Workspace.settingsOpened(start)
+  let size = Cli.Tui.Size { width = 200, height = 24 }
+  let body =
+    Cli.Workspace.bodyArea(opened, Cli.Workspace.onboardingRegion(size))
+
+  let (_, right) = Cli.Workspace.sideWidths(opened, 200)
+  let edge = 200 - right - 1
+  let hovered = paneMouse(opened, Cli.Stdin.Mouse.Button.Move, edge)
+  let press = paneMouse(hovered, Cli.Stdin.Mouse.Button.Left, edge)
+  let moving = paneMouse(press, Cli.Stdin.Mouse.Button.Drag, edge - 20)
+  let done = paneMouse(moving, Cli.Stdin.Mouse.Button.Release, edge - 20)
+  let (_, wider) = Cli.Workspace.sideWidths(done, 200)
+  let region = Cli.Workspace.settingsRegion(done, body)
+  Test.all(
+    [ hovered.hovering |> Test.equal(Some(Cli.Workspace.Divider.PanelEdge))
+      press.resizing |> Test.equal(Some((Cli.Workspace.Divider.PanelEdge, 0)))
+      wider |> Test.equal(right + 20)
+      region.cols |> Test.equal(wider)
+      Option.isSome(done.onboarding.workspace.settings) |> Test.equal(true) ])
+
+
+test workspaceMoveEndsLostDrag =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let shown = Cli.Workspace.showText(start, "Me", "module", [ "let x = 1" ])
+  let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 56)
+  let moved = paneMouse(press, Cli.Stdin.Mouse.Button.Move, 90)
+  Test.all(
+    [ Option.isSome(press.resizing) |> Test.equal(true)
+
+      moved.resizing |> Test.equal(None)
+
+      Cli.Workspace.sideWidths(moved, 200)
+      |> Test.equal(Cli.Workspace.sideWidths(shown, 200)) ])

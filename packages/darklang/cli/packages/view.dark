@@ -63,11 +63,11 @@ let rawSource(branchId: Uuid, location: Location): Result<String, String> =
 
 /// The <param kind> named <param name> in the module at <param path>, printed for `dark import`.
 let moduleDecl(
-  branchId: Uuid,
+  context: PrettyPrinter.ProgramTypes.Context,
   path: List<String>,
   kind: LanguageTools.ProgramTypes.ItemKind,
   name: String)
-  : Option<String> =
+  : Option<Pretty.Doc> =
   match path with
   | [] -> None
   | [owner, ...modules] ->
@@ -82,36 +82,48 @@ let moduleDecl(
         path
 
     let ctx =
-      { PrettyPrinter.ProgramTypes.Context.forModule(branchId, ctxModule) with
+      { context with
+          currentModule = ctxModule
           width = PrettyPrinter.ProgramTypes.sourceWidth
           preferredLocation = Some(loc) }
 
-    let r = Query.searchExactMatch(branchId, path, name)
-    match kind with
-    | Type ->
-      r.types
-      |> List.head
-      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageType(ctx, item.entity))
-    | Trait ->
-      r.traits
-      |> List.head
-      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageTrait(ctx, item.entity))
-    | Value ->
-      r.values
-      |> List.head
-      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageValue(ctx, item.entity))
-    | Fn ->
-      r.fns
-      |> List.head
-      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageFn(ctx, item.entity))
-    | TraitImpl ->
-      r.impls
-      |> List.head
-      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageImpl(ctx, item.entity))
-    | Test ->
-      r.tests
-      |> List.head
-      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageTest(ctx, item.entity))
+    let r = Query.searchExactMatch(ctx.branchId, path, name)
+    itemDoc(ctx, kind, name, r)
+
+
+/// Render an item using the name under which the caller found it, including aliases.
+let itemDoc(
+  ctx: PrettyPrinter.ProgramTypes.Context,
+  kind: LanguageTools.ProgramTypes.ItemKind,
+  name: String,
+  r: LanguageTools.ProgramTypes.Search.SearchResults)
+  : Option<Pretty.Doc> =
+  let label = PrettyPrinter.formatName(name)
+  match kind with
+  | Type ->
+    r.types
+    |> List.head
+    |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageTypeDoc(ctx, label, i.entity))
+  | Trait ->
+    r.traits
+    |> List.head
+    |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageTraitDoc(ctx, label, i.entity))
+  | Value ->
+    r.values
+    |> List.head
+    |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageValueDoc(ctx, label, i.entity))
+  | Fn ->
+    r.fns
+    |> List.head
+    |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageFnDoc(ctx, label, i.entity))
+  | TraitImpl ->
+    r.impls
+    |> List.head
+    |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageImplDoc(ctx, i.entity))
+  | Test ->
+    r.tests
+    |> List.head
+    |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageTestDoc(ctx, label, i.entity))
 
 
 /// Every declaration in the module at <param path>, as one file `dark import` reads back:
@@ -119,22 +131,32 @@ let moduleDecl(
 /// impl for one of the module's types is printed with the type, since `dark import` puts it
 /// under the type's name.
 let moduleSource(branchId: Uuid, path: List<String>): Result<String, String> =
-  match moduleParts(branchId, Query.loadDeprecationSets(branchId), path) with
+  let ctx = PrettyPrinter.ProgramTypes.Context.forBranch(branchId)
+  match moduleParts(ctx, Query.loadDeprecationSets(branchId), path) with
   | [] ->
     let name = String.join(path, ".")
     Error($"nothing is declared in {name}")
-  | parts -> Ok(String.join(parts, "\n\n"))
+  | parts ->
+    Ok(
+      parts
+      |> List.map(fun d -> Pretty.render(PrettyPrinter.ProgramTypes.sourceWidth, d))
+      |> String.join("\n\n"))
 
 
-let moduleParts(branchId: Uuid, depSets: Query.DeprecationSets, path: List<String>): List<String> =
+let moduleParts(
+  ctx: PrettyPrinter.ProgramTypes.Context,
+  depSets: Query.DeprecationSets,
+  path: List<String>)
+  : List<Pretty.Doc> =
+  let branchId = ctx.branchId
   let decls(
     at: List<String>,
     pairs: List<(String * LanguageTools.ProgramTypes.Hash)>,
     kind: LanguageTools.ProgramTypes.ItemKind)
-    : List<String> =
+    : List<Pretty.Doc> =
     pairs
     |> List.filter(fun((name, hash)) -> Bool.not(Query.isDeprecatedAt(depSets, at, name, hash)))
-    |> List.filterMap(fun((name, _)) -> moduleDecl(branchId, at, kind, name))
+    |> List.filterMap(fun((name, _)) -> moduleDecl(ctx, at, kind, name))
 
   let (submodules, types, values, fns, traits, _, tests) =
     Query.allDirectDescendantNamesAndHashes(branchId, path)
@@ -159,11 +181,14 @@ let moduleParts(branchId: Uuid, depSets: Query.DeprecationSets, path: List<Strin
   let nested =
     submodules
     |> List.filterMap(fun sub ->
-      match moduleParts(branchId, depSets, List.append(path, sub)) with
+      match moduleParts(ctx, depSets, List.append(path, sub)) with
       | [] -> None
       | parts ->
-        let body = String.join(parts, "\n\n") |> PrettyPrinter.indent
-        Some($"module {sub} =\n{body}"))
+        let body = Pretty.join(parts, Pretty.concat(Pretty.hardLine, Pretty.hardLine))
+        let fixed =
+          PrettyPrinter.ProgramTypes.fixedLayout(PrettyPrinter.ProgramTypes.sourceWidth, body)
+
+        Some(PrettyPrinter.ProgramTypes.below(Pretty.text($"module {sub} ="), fixed)))
 
   List.concat(all, nested)
 
@@ -272,6 +297,28 @@ let testRowsFrom(
   cmdPrefix: String,
   heading: String)
   : List<String> =
+  testRowsWith(
+    branchId,
+    dependents,
+    cmdPrefix,
+    heading,
+    (fun line -> line),
+    fun(before, name, after, _loc) -> before + name + after)
+
+
+/// Give the item reader each test's location alongside the status and name.
+let testRowsWith(
+  branchId: Uuid,
+  dependents:
+    List<
+      (LanguageTools.ProgramTypes.Hash *
+       LanguageTools.ProgramTypes.ItemLocation *
+       LanguageTools.ProgramTypes.ItemKind)>,
+  cmdPrefix: String,
+  heading: String,
+  plain: String -> 'a,
+  linked: (String, String, String, LanguageTools.ProgramTypes.ItemLocation) -> 'a)
+  : List<'a> =
   let depSets = Query.loadDeprecationSets(branchId)
   let tests =
     dependents
@@ -293,13 +340,15 @@ let testRowsFrom(
         let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
         let result =
           match outcome with
-          | Some(Passed) -> [ $"  {passMark} {name}" ]
+          | Some(Passed) -> [ linked($"  {passMark} ", name, "", loc) ]
           | Some(Failed(messages)) ->
             let first = Option.withDefault(List.head(messages), "")
-            [ $"  {failMark} {name}", Cli.UI.Colors.dimText($"      {first}") ]
+            [ linked($"  {failMark} ", name, "", loc)
+              plain(Cli.UI.Colors.dimText($"      {first}")) ]
           | Some(RuntimeFailed(message)) ->
-            [ $"  {failMark} {name}", Cli.UI.Colors.dimText($"      {message}") ]
-          | None -> [ $"  · {name}  {noResult}" ]
+            [ linked($"  {failMark} ", name, "", loc)
+              plain(Cli.UI.Colors.dimText($"      {message}")) ]
+          | None -> [ linked("  · ", name, "  " + noResult, loc) ]
 
         result)
       |> List.flatten
@@ -316,10 +365,14 @@ let testRowsFrom(
       | [only] -> $"`{cmdPrefix}test run {only}` runs them"
       | _ -> $"`{cmdPrefix}test run` runs them"
 
+    let (shown, left) =
+      Listing.cut(rows, Listing.defaultLimit, Listing.shouldCap(false), (fun _ -> 1), fun _ -> 1)
+
     List.flatten(
-      [ [ "", heading ]
-        Listing.capped(rows, Listing.defaultLimit, Listing.shouldCap(false), "tests")
-        [ Cli.UI.Colors.dimText($"  {runHint}") ] ])
+      [ [ plain(""), plain(heading) ]
+        shown
+        Listing.withFooter([], left, "tests") |> List.map(plain)
+        [ plain(Cli.UI.Colors.dimText($"  {runHint}")) ] ])
 
 
 /// Whether viewing a function also shows its tests. `--include-tests` asks for them.

@@ -94,15 +94,6 @@ let renderTab(body: Cli.UI.Layout.Region, text: String): List<Cli.UI.Layout.Span
     Cli.UI.Colors.colorize(Cli.UI.Colors.purpleBg + Cli.UI.Colors.white + Cli.UI.Colors.bold, text))
 
 
-/// Lay out <param ref> for the side pane, annotating calls with any recorded <param values>.
-let peekLines(state: State, ref: Reference, values: Dict<String, String>): List<String> =
-  // Abbreviate inline values. The trace pane has room for more detail.
-  let glances = values |> Dict.map(fun(_id, value) -> Cli.Tui.Text.clipMarked(value, 40))
-  inspectPageLines(
-    itemPageFor(state, ref, glances),
-    BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" })
-
-
 /// The page context for showing <param ref> in the side pane, with any recorded run
 /// <param values> beside its calls.
 let itemPageFor(state: State, ref: Reference, values: Dict<String, String>): ItemPage =
@@ -112,33 +103,3 @@ let itemPageFor(state: State, ref: Reference, values: Dict<String, String>): Ite
       modules = ref.modules
       values = values
       width = max(1, (peekInner(bodyRegionNow())).cols - 1) }
-
-
-/// Replace the current side page with <param ref> and unfold it.
-let openPeek(state: State, ref: Reference): State =
-  let focused =
-    match state.peek with
-    | Some(peek) -> peek.focused
-    | None -> false
-
-  // Preserve values when following a reference from a run.
-  let values =
-    match state.peek with
-    | Some(peek) -> peek.values
-    | None -> Dict.empty
-
-  { state with
-      peek =
-        Some(
-          Peek
-            { modules = ref.modules
-              name = ref.name
-              kind = ref.kind
-              lines = peekLines(state, ref, values)
-              scroll = 0
-              collapsed = false
-              focused = focused
-              isRuns = false
-              values = values })
-      messageKind = MessageKind.Succeeded
-      message = "" }
