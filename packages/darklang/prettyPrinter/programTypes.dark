@@ -139,6 +139,9 @@ type Context =
     /// values yields no hints at all.
     breakForValues: Bool
 
+    /// Keep the target on each printed name for clients that render clickable source.
+    linkNames: Bool
+
     /// The `//` comments of the file `dark format` is printing, by the line of code each belongs
     /// with (as text). Empty everywhere else.
     comments: Dict<String, List<LanguageTools.Formatter.Comment>>
@@ -197,6 +200,7 @@ module Context =
         preferredLocation = None
         liveValues = Dict.empty
         breakForValues = false
+        linkNames = false
         comments = Dict.empty
         trailingComments = Dict.empty
         localFns = Dict.empty
@@ -219,29 +223,9 @@ module Context =
   ///
   /// References inside a printed definition are then spelled the way someone standing in that module
   /// would say them. Anything that knows which module it is showing should use this rather than
-  /// `forBranch`, whose `currentModule` is None and so forces every name to its full path.
+  /// `forBranch`, whose `currentModule` is empty and so forces every name to its full path.
   let forModule(branchId: Uuid, path: List<String>): Context =
-    Context
-      { branchId = branchId
-        currentModule = path
-        currentFunction = None
-        width = 80
-        preferredLocation = None
-        liveValues = Dict.empty
-        breakForValues = false
-        comments = Dict.empty
-        trailingComments = Dict.empty
-        localFns = Dict.empty
-        oneLine = false
-        compactFnBody = false
-        hasComments = false
-        tripleQuoted = Dict.empty
-        spreads = Dict.empty
-        spellings = Dict.empty
-        textParts = Dict.empty
-        localNames = Dict.empty
-        knownBindings = None
-        bareNumbers = None }
+    { forBranch(branchId) with currentModule = path }
 
 
   let toPickContext(ctx: Context): LanguageTools.PackageManager.PickContext =
@@ -928,68 +912,128 @@ let nameSet(names: List<String>): Dict<String, Unit> =
   List.fold(names, Dict.empty, fun(acc, n) -> Dict.set(acc, n, ()))
 
 
-/// The name a reference to <param hash> prints as: the location it is bound at that suits
-/// `ctx` best, so the same item prints the same way whichever alias the source used, written the
-/// shortest way that resolves back to it.
-let referenceName(
+/// Keep the same short spelling and the complete path, including the owner.
+let packageTag(
+  kind: LanguageTools.ProgramTypes.ItemKind,
+  loc: LanguageTools.ProgramTypes.ItemLocation)
+  : Pretty.Tag =
+  Pretty.Tag
+    { kind = LanguageTools.ProgramTypes.ItemKind.toString(kind)
+      path = List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]) }
+
+
+/// A declaration in a module listing links to the item under its displayed name.
+let definitionDoc(
+  ctx: Context,
+  keyword: String,
+  kind: LanguageTools.ProgramTypes.ItemKind,
+  name: String)
+  : Pretty.Doc =
+  match ctx.preferredLocation with
+  | Some(loc) when ctx.linkNames ->
+    Pretty.concat(Pretty.text(keyword), Pretty.Doc.Tagged(name, packageTag(kind, loc)))
+  | _ -> Pretty.text(keyword + name)
+
+
+let primitiveDoc(ctx: Context, name: String): Pretty.Doc =
+  if ctx.linkNames then Pretty.tagged("primitive", name) else Pretty.text(name)
+
+
+/// Resolve once so the label and its link always refer to the same binding.
+let referenceDoc(
   ctx: Context,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash,
   recorded: Option<LanguageTools.ProgramTypes.ItemLocation>,
   originalName: List<String>)
-  : String =
-  // The location the reference resolved through, when lowering kept it: two names can be bound to
-  // one hash, and the one written is the one meant. Otherwise the one that suits `ctx` best.
+  : Pretty.Doc =
   let location =
     match recorded with
-    | Some(l) -> Some(l)
+    | Some(_) -> recorded
     | None ->
       LanguageTools.PackageManager.pickLocation(
         Context.toPickContext(ctx),
         LanguageTools.PackageManager.itemLocations(ctx.branchId, kind, hash))
 
   match location with
-  | Some(loc) -> resolvableName(ctx, kind, loc, originalName)
-  | None -> LanguageTools.ProgramTypes.hashToString(hash)
+  | Some(loc) ->
+    let name = resolvableName(ctx, kind, loc, originalName)
+    if ctx.linkNames then
+      Pretty.Doc.Tagged(name, packageTag(kind, loc))
+    else
+      Pretty.text(name)
+  | None -> Pretty.text(LanguageTools.ProgramTypes.hashToString(hash))
 
 
 module NameResolution =
-  let typeName(
+  let builtin(ctx: Context, name: String): Pretty.Doc =
+    if ctx.linkNames then Pretty.tagged("builtin", name) else Pretty.text(name)
+
+
+  /// Enum cases and trait methods belong to the same target as their qualifier.
+  let label(doc: Pretty.Doc, text: String): Pretty.Doc =
+    match doc with
+    | Tagged(_, tag) -> Pretty.Doc.Tagged(text, tag)
+    | _ -> Pretty.text(text)
+
+
+  let typeDoc(
     ctx: Context,
     nr: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQTypeName.FQTypeName>)
-    : String =
+    : Pretty.Doc =
     match nr.resolved with
     | Ok(r) ->
       match r.name with
       | Package(hash) ->
-        referenceName(
+        referenceDoc(
           ctx,
           LanguageTools.ProgramTypes.ItemKind.Type,
           hash,
           r.location,
           nr.originalName)
-    | Error(_) -> NameResolutionError.source(nr.originalName)
+    | Error(_) -> docOfText(NameResolutionError.source(nr.originalName))
 
 
-  /// <fn typeName> before one of its cases, or "" where the case reads back bare: lowering gives
+  let typeName(
+    ctx: Context,
+    nr: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQTypeName.FQTypeName>)
+    : String =
+    flat(typeDoc(ctx, nr))
+
+
+  /// A case can be written without its type when lowering gives
   /// `Some`, `None`, `Ok` and `Error` to Stdlib's Option and Result
   /// (<fn LanguageTools.WrittenTypesToProgramTypes.optionOrResultTypeName>).
-  let caseTypeName(
-    ctx: Context,
+  let bareCase(
     nr: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQTypeName.FQTypeName>,
     caseName: String)
-    : String =
-    let bare =
-      match LanguageTools.WrittenTypesToProgramTypes.optionOrResultTypeName(
-              caseName), nr.resolved with
-      | Some(written), Ok(r) ->
-        match r.location with
-        | Some(l) ->
-          List.prepend(List.append(l.modules, l.name), l.owner) == List.prepend(written, "Darklang")
-        | None -> false
-      | _ -> false
+    : Bool =
+    match LanguageTools.WrittenTypesToProgramTypes.optionOrResultTypeName(
+            caseName), nr.resolved with
+    | Some(written), Ok(r) ->
+      match r.location with
+      | Some(l) ->
+        List.prepend(List.append(l.modules, l.name), l.owner) == List.prepend(written, "Darklang")
+      | None -> false
+    | _ -> false
 
-    if bare then "" else typeName(ctx, nr)
+
+  let traitDoc(
+    ctx: Context,
+    nr:
+      LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQTraitName.FQTraitName>)
+    : Pretty.Doc =
+    match nr.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(hash) ->
+        referenceDoc(
+          ctx,
+          LanguageTools.ProgramTypes.ItemKind.Trait,
+          hash,
+          r.location,
+          nr.originalName)
+    | Error(_) -> docOfText(NameResolutionError.source(nr.originalName))
 
 
   let traitName(
@@ -997,42 +1041,51 @@ module NameResolution =
     nr:
       LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQTraitName.FQTraitName>)
     : String =
+    flat(traitDoc(ctx, nr))
+
+
+  let fnDoc(
+    ctx: Context,
+    nr: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQFnName.FQFnName>)
+    : Pretty.Doc =
     match nr.resolved with
     | Ok(r) ->
       match r.name with
+      | Builtin(b) -> builtin(ctx, FQFnName.Builtin.fullForReference(b))
       | Package(hash) ->
-        referenceName(
-          ctx,
-          LanguageTools.ProgramTypes.ItemKind.Trait,
-          hash,
-          r.location,
-          nr.originalName)
-    | Error(_) -> NameResolutionError.source(nr.originalName)
+        referenceDoc(ctx, LanguageTools.ProgramTypes.ItemKind.Fn, hash, r.location, nr.originalName)
+      | TraitMethod(tm) ->
+        let trait_ =
+          referenceDoc(ctx, LanguageTools.ProgramTypes.ItemKind.Trait, tm.trait_, r.location, [])
+
+        label(trait_, flat(trait_) + "." + tm.method_)
+    | Error(_) -> docOfText(NameResolutionError.source(nr.originalName))
 
 
   let fnName(
     ctx: Context,
     nr: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQFnName.FQFnName>)
     : String =
+    flat(fnDoc(ctx, nr))
+
+
+  let valueDoc(
+    ctx: Context,
+    nr:
+      LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQValueName.FQValueName>)
+    : Pretty.Doc =
     match nr.resolved with
     | Ok(r) ->
       match r.name with
-      | Builtin(b) -> FQFnName.Builtin.fullForReference(b)
+      | Builtin(b) -> builtin(ctx, FQValueName.Builtin.fullForReference(b))
       | Package(hash) ->
-        referenceName(
+        referenceDoc(
           ctx,
-          LanguageTools.ProgramTypes.ItemKind.Fn,
+          LanguageTools.ProgramTypes.ItemKind.Value,
           hash,
           r.location,
           nr.originalName)
-      | TraitMethod(tm) ->
-        // The location is the TRAIT's; the method is a field of it. Which implementation it
-        // resolved to is not printed: the source said `Show.show`, and that is still what it
-        // means; `dark view --resolved` is where a hash belongs.
-        referenceName(ctx, LanguageTools.ProgramTypes.ItemKind.Trait, tm.trait_, r.location, [])
-        + "."
-        + tm.method_
-    | Error(_) -> NameResolutionError.source(nr.originalName)
+    | Error(_) -> docOfText(NameResolutionError.source(nr.originalName))
 
 
   let valueName(
@@ -1040,18 +1093,7 @@ module NameResolution =
     nr:
       LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQValueName.FQValueName>)
     : String =
-    match nr.resolved with
-    | Ok(r) ->
-      match r.name with
-      | Builtin(b) -> FQValueName.Builtin.fullForReference(b)
-      | Package(hash) ->
-        referenceName(
-          ctx,
-          LanguageTools.ProgramTypes.ItemKind.Value,
-          hash,
-          r.location,
-          nr.originalName)
-    | Error(_) -> NameResolutionError.source(nr.originalName)
+    flat(valueDoc(ctx, nr))
 
 
 /// Whether a function type prints in parentheses: `(A -> B) -> R` needs them, `List<A -> B>` does not.
@@ -1068,7 +1110,7 @@ let typeReferenceDocWithFnParens(
   : Pretty.Doc =
   let txt = Pretty.text
   let angled(name: String, inners: List<Pretty.Doc>): Pretty.Doc =
-    Pretty.Doc.Concat(txt(name), wrapExprs("<", ">", ",", inners))
+    Pretty.Doc.Concat(primitiveDoc(ctx, name), wrapExprs("<", ">", ",", inners))
 
   match t with
   | TStream(inner) -> angled("Stream", [ typeReferenceDocWithFnParens(ctx, FnParens.Bare, inner) ])
@@ -1087,7 +1129,7 @@ let typeReferenceDocWithFnParens(
     let separator = Pretty.Doc.Concat(txt(" *"), Pretty.Doc.Line)
     Pretty.group(parens(Pretty.join(parts, separator)))
   | TCustomType(typ, args) ->
-    let head = txt(NameResolution.typeName(ctx, typ))
+    let head = NameResolution.typeDoc(ctx, typ)
     match args with
     | [] -> head
     | args ->
@@ -1120,7 +1162,8 @@ let typeReferenceDocWithFnParens(
     match fnParens with
     | Wrap -> parens(doc)
     | Bare -> doc
-  | other -> txt(typeReferenceFlat(ctx, other))
+  | TVariable(_) -> txt(typeReferenceFlat(ctx, t))
+  | other -> primitiveDoc(ctx, typeReferenceFlat(ctx, other))
 
 
 let typeReferenceDoc(ctx: Context, t: LanguageTools.ProgramTypes.TypeReference): Pretty.Doc =
@@ -1473,7 +1516,7 @@ let infix(i: LanguageTools.ProgramTypes.Infix): String =
 let tripleQuotedString(
   ctx: Context,
   segments: List<LanguageTools.ProgramTypes.StringSegment>)
-  : Option<String> =
+  : Option<Pretty.Doc> =
   // Without the three it may hold, the text must be what an escaped literal would write anyway.
   let raw(text: String): Bool =
     let rest =
@@ -1501,7 +1544,7 @@ let tripleQuotedString(
   else
     match segments with
     | [] -> None
-    | [StringText(text)] -> Some("\"\"\"" + text + "\"\"\"")
+    | [StringText(text)] -> Some(Pretty.text("\"\"\"" + text + "\"\"\""))
     | segments ->
       let inner =
         segments
@@ -1511,27 +1554,68 @@ let tripleQuotedString(
             text
             |> String.replaceAll("{", "{{")
             |> String.replaceAll("}", "}}")
+            |> Pretty.text
           | StringInterpolation(_) -> stringSegment(ctx, seg))
-        |> String.join("")
+        |> Pretty.concatAll
 
-      Some("$\"\"\"" + inner + "\"\"\"")
+      Some(Pretty.concatAll([ Pretty.text("$\"\"\""), inner, Pretty.text("\"\"\"") ]))
 
 
-let stringSegment(ctx: Context, s: LanguageTools.ProgramTypes.StringSegment): String =
+let stringDoc(
+  ctx: Context,
+  id: UInt64,
+  segments: List<LanguageTools.ProgramTypes.StringSegment>)
+  : Pretty.Doc =
+  match segments with
+  | [] -> Pretty.text("\"\"")
+  | [StringText(text)] -> Pretty.text($"\"{escapeSpecialCharacters(text)}\"")
+  | segments ->
+    // The texts as written, when the source is known and they line up.
+    let written =
+      if Dict.isEmpty(ctx.textParts) then
+        []
+      else
+        Dict.get(ctx.textParts, display(id)) |> Option.withDefault([])
+
+    let texts =
+      segments
+      |> List.filter(fun s ->
+        match s with
+        | StringText(_) -> true
+        | StringInterpolation(_) -> false)
+      |> List.length
+
+    let (parts, _) =
+      segments
+      |> List.fold(([], written), fun(acc, segment) ->
+        let (out, rest) = acc
+        match segment, rest with
+        | StringText(_), [w, ...more] when List.length(written) == texts ->
+          (List.prepend(out, Pretty.text(w)), more)
+        | _ -> (List.prepend(out, stringSegment(ctx, segment)), rest))
+
+    Pretty.concatAll(
+      [ Pretty.text("$\""), Pretty.concatAll(List.reverse(parts)), Pretty.text("\"") ])
+
+
+let stringSegment(ctx: Context, s: LanguageTools.ProgramTypes.StringSegment): Pretty.Doc =
   match s with
-  // Inside `$"..."` a brace opens an interpolation, so a literal one is written doubled.
   | StringText(text) ->
     escapeSpecialCharacters(text)
-    |> (fun t -> String.replaceAll(t, "{", "{{") |> (fun t -> String.replaceAll(t, "}", "}}")))
-  | StringInterpolation(interpolationExpr) ->
+    |> String.replaceAll("{", "{{")
+    |> String.replaceAll("}", "}}")
+    |> Pretty.text
+  | StringInterpolation(e) ->
+    // Lowering adds display around an interpolation.
     let body =
-      match interpolationExpr with
+      match e with
       | EApply(_, EFnName(_, name, _, _), [], [inner])
         when name.originalName == [ "Darklang", "Stdlib", "Display", "display" ] ->
         inner
-      | _ -> interpolationExpr
+      | _ -> e
 
-    $"{{{flatExpr(ctx, body)}}}"
+    let inline = fixedLayout(1000000, exprDoc({ ctx with oneLine = true }, body))
+    Pretty.concatAll([ Pretty.text("{"), inline, Pretty.text("}") ])
 
 
 /// Parenthesize a Doc. Its later lines line up one past the opening paren.
@@ -1542,12 +1626,9 @@ let parens(d: Pretty.Doc): Pretty.Doc =
 /// A flat rendering of <param d>, for text that must stay on one line: an interpolation inside a
 /// string, a pattern.
 let flat(d: Pretty.Doc): String =
-  Pretty.render(1000000, d)
-
-
-/// <param e> on one line, for where code can't break: an interpolation.
-let flatExpr(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
-  flat(exprDoc({ ctx with oneLine = true }, e))
+  match d with
+  | Text(s, _) | Tagged(s, _) -> s
+  | _ -> Pretty.render(1000000, d)
 
 
 /// `f(a, b)` on one line when it fits. Broken, one part per line two past the line the call
@@ -1850,12 +1931,11 @@ let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Pretty.Do
       txt($"({infix(infixOp)}) "),
       if exprPower(e) < 100 then parenthesized(ctx, e) else exprDoc(ctx, e))
   | EPipeFnCall(_id, fnName, typeArgs, args, _) ->
-    let fnNamePart = NameResolution.fnName(ctx, fnName)
-    let head = Pretty.Doc.Concat(txt(fnNamePart), typeArgumentsDoc(ctx, typeArgs))
+    let head = Pretty.Doc.Concat(NameResolution.fnDoc(ctx, fnName), typeArgumentsDoc(ctx, typeArgs))
     applied(head, args)
   | EPipeEnum(_id, typeName, caseName, fields) ->
-    let typeNamePart = NameResolution.typeName(ctx, typeName)
-    let head = txt($"{typeNamePart}.{caseName}")
+    let typ = NameResolution.typeDoc(ctx, typeName)
+    let head = NameResolution.label(typ, flat(typ) + "." + caseName)
 
     // Multiple fields share one paren pair: `Case(a, b)`.
     match fields with
@@ -2093,8 +2173,12 @@ let infixChain(
 ///
 ///     let total = List.fold(xs, 0, fun(acc, x) ->
 ///       acc + x)
-let letBindingDoc(ctx: Context, head: String, rhs: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
-  let txt(s: String): Pretty.Doc = Pretty.text(s)
+let letBindingDoc(
+  ctx: Context,
+  head: Pretty.Doc,
+  rhs: LanguageTools.ProgramTypes.Expr)
+  : Pretty.Doc =
+  let spaced = Pretty.concat(head, Pretty.text(" "))
   match rhs with
   // `let f = fun x ->` with the body below: a local fn, which the parser has already turned into
   // a lambda.
@@ -2103,16 +2187,16 @@ let letBindingDoc(ctx: Context, head: String, rhs: LanguageTools.ProgramTypes.Ex
     let bodyDoc = exprDoc(ctx, body)
     Pretty.group(
       Pretty.Doc.IfFlat(
-        Pretty.Doc.Concat(txt(head + " "), lambdaFlatDoc(params, bodyDoc)),
-        Pretty.Doc.Concat(txt(head + " "), lambdaBrokenDoc(params, bodyDoc))))
+        Pretty.Doc.Concat(spaced, lambdaFlatDoc(params, bodyDoc)),
+        Pretty.Doc.Concat(spaced, lambdaBrokenDoc(params, bodyDoc))))
   | EApply(_, _, _, args) when lastIsLambda(args) ->
     let rhsDoc = lineDoc(ctx, rhs)
-    let hanging = Pretty.hang(2, txt(head), [ rhsDoc ])
+    let hanging = Pretty.hang(2, head, [ rhsDoc ])
     Pretty.group(
       Pretty.Doc.IfFlat(
-        Pretty.Doc.Concat(txt(head + " "), rhsDoc),
-        Pretty.Doc.FitsOr(Pretty.Doc.Concat(txt(head + " "), rhsDoc), hanging)))
-  | _ -> Pretty.hang(2, txt(head), [ lineDoc(ctx, rhs) ])
+        Pretty.Doc.Concat(spaced, rhsDoc),
+        Pretty.Doc.FitsOr(Pretty.Doc.Concat(spaced, rhsDoc), hanging)))
+  | _ -> Pretty.hang(2, head, [ lineDoc(ctx, rhs) ])
 
 
 /// The statements of a block, in order: what `let`s and statement sequences nest into.
@@ -2373,16 +2457,19 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
     Pretty.concatAll([ Pretty.text("[ ..."), inner, Pretty.text(" ]") ])
   // The commonest nodes first: a match tries its arms in order.
   | EVariable(_id, name) -> docOfText(formatName(name))
-  | EFnName(_id, fnName, _, []) -> docOfText(NameResolution.fnName(ctx, fnName))
-  | EValue(_id, value) -> docOfText(NameResolution.valueName(ctx, value))
+  | EFnName(_id, fnName, _, []) -> NameResolution.fnDoc(ctx, fnName)
+  | EFnName(_, fnName, _, args) ->
+    Pretty.concat(NameResolution.fnDoc(ctx, fnName), flatTypeArgs(ctx, args))
+  | EValue(_id, value) -> NameResolution.valueDoc(ctx, value)
   | EString(id, segments)
     when Bool.not(Dict.isEmpty(ctx.tripleQuoted))
          && Dict.containsKey(ctx.tripleQuoted, display(id)) ->
     match tripleQuotedString(ctx, segments) with
-    | Some(t) -> Pretty.text(t)
-    | None -> docOfText(exprString(ctx, e))
+    | Some(t) -> t
+    | None -> stringDoc(ctx, id, segments)
   | EString(id, [StringText(_)]) when Option.isSome(spelling(ctx, id)) ->
     Pretty.text(spelling(ctx, id) |> Option.withDefault(""))
+  | EString(id, segments) -> stringDoc(ctx, id, segments)
   | EChar(id, _) when Option.isSome(spelling(ctx, id)) ->
     Pretty.text(spelling(ctx, id) |> Option.withDefault(""))
   | ELet(_, _, _, _, _) -> blockDoc(ctx, e)
@@ -2587,9 +2674,7 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
           Pretty.hang(2, Pretty.text($"{formatFieldName(name)} ="), [ exprDoc(ctx, value) ])))
 
     let head =
-      Pretty.Doc.Concat(
-        Pretty.text(NameResolution.typeName(ctx, typeName)),
-        typeArgumentsDoc(ctx, typeArgs))
+      Pretty.Doc.Concat(NameResolution.typeDoc(ctx, typeName), typeArgumentsDoc(ctx, typeArgs))
 
     Pretty.group(
       Pretty.Doc.Concat(
@@ -2624,21 +2709,16 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
           Pretty.Doc.Concat(exprDoc(ctx, key), Pretty.text(": ")),
           exprDoc(ctx, value)))
 
-    Pretty.Doc.Concat(Pretty.text("Dict "), spacedParts(ctx, "{", "}", parts))
+    Pretty.concatSpace(primitiveDoc(ctx, "Dict"), spacedParts(ctx, "{", "}", parts))
   | EEnum(_id, typeName, typeArgs, caseName, fields) ->
-    let typeNamePart =
-      match typeArgs with
-      | [] -> NameResolution.caseTypeName(ctx, typeName, caseName)
-      | _ -> NameResolution.typeName(ctx, typeName)
-
-    // A bare, unqualified case (no type name) prints as just the case name; the `.` only separates a
-    // present type name from its case.
-    let sep = if typeNamePart == "" then "" else "."
+    let typ = NameResolution.typeDoc(ctx, typeName)
     let head =
-      Pretty.concatAll(
-        [ Pretty.text(typeNamePart)
-          typeArgumentsDoc(ctx, typeArgs)
-          Pretty.text($"{sep}{caseName}") ])
+      match typeArgs with
+      | [] when NameResolution.bareCase(typeName, caseName) -> NameResolution.label(typ, caseName)
+      | _ ->
+        let sep = if flat(typ) == "" then "" else "."
+        Pretty.concatAll(
+          [ typ, typeArgumentsDoc(ctx, typeArgs), NameResolution.label(typ, sep + caseName) ])
 
     match fields with
     | [] -> head
@@ -2814,8 +2894,13 @@ let bindingDoc(
         Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.Line, exprDoc(ctx, body)))))
   | None ->
     match typ with
-    | Some(t) -> letBindingDoc(ctx, $"let {letPattern(pattern)}: {typeReference(ctx, t)} =", rhs)
-    | None -> letBindingDoc(ctx, $"let {letPattern(pattern)} =", rhs)
+    | Some(t) ->
+      let head =
+        Pretty.concatAll(
+          [ Pretty.text($"let {letPattern(pattern)}: "), flatType(ctx, t), Pretty.text(" =") ])
+
+      letBindingDoc(ctx, head, rhs)
+    | None -> letBindingDoc(ctx, Pretty.text($"let {letPattern(pattern)} ="), rhs)
 
 
 /// An expression that ends its line: a `let`'s right-hand side, a block's last expression, a
@@ -2839,24 +2924,9 @@ let expr(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
   Pretty.render(ctx.width, exprDoc(ctx, e))
 
 
-/// The original string-building printer, still handling every construct the Doc layer hasn't taken over.
+/// Leaf expressions with no layout choices or references.
 let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
   match e with
-  // The commonest nodes first: a match tries its arms in order.
-  | EVariable(_id, name) -> formatName(name)
-  // `Stdlib.List.map<Int64, Int64>`, uncalled, keeps its type args.
-  | EFnName(_id, fnName, _, typeArgs) ->
-    let typeArgsPart =
-      match typeArgs with
-      | [] -> ""
-      | _ ->
-        typeArgs
-        |> List.map(fun typeArg -> typeReference(ctx, typeArg))
-        |> String.join(", ")
-        |> (fun parts -> $"<{parts}>")
-
-    $"{NameResolution.fnName(ctx, fnName)}{typeArgsPart}"
-  | EValue(_id, value) -> NameResolution.valueName(ctx, value)
   | EUnit(_id) -> "()"
   | EBool(_id, b) -> display(b)
   | EInt8(id, i) -> display(i) + suffix(ctx, id, "s8")
@@ -2879,92 +2949,6 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder) + suffix(ctx, id, "f32")
   | EDecimal(_id, d) -> $"{display(d)}dec"
   | EChar(_id, c) -> "'" + escapeCharLiteral(c) + "'"
-  | EString(id, segments) ->
-    match segments with
-    | [] -> "\"\""
-    | [StringText(text)] -> $"\"{escapeSpecialCharacters(text)}\""
-    | segments ->
-      // The texts as written, when the source is known and they line up.
-      let written =
-        if Dict.isEmpty(ctx.textParts) then
-          []
-        else
-          Dict.get(ctx.textParts, display(id)) |> Option.withDefault([])
-
-      let texts =
-        segments
-        |> List.filter(fun s ->
-          match s with
-          | StringText(_) -> true
-          | StringInterpolation(_) -> false)
-        |> List.length
-
-      let (parts, _) =
-        segments
-        |> List.fold(([], written), fun(acc, segment) ->
-          let (out, rest) = acc
-          match segment, rest with
-          | StringText(_), [w, ...more] when List.length(written) == texts ->
-            (List.prepend(out, w), more)
-          | _ -> (List.prepend(out, stringSegment(ctx, segment)), rest))
-
-      let inner =
-        parts
-        |> List.reverse
-        |> String.join("")
-
-      $"$\"{inner}\""
-  // structures of data
-  | EDict(_id, pairs) ->
-    let pairPart =
-      pairs
-      |> List.map(fun pair ->
-        let (key, value) = pair
-        $"{expr(ctx, key)}: {expr(ctx, value)}")
-      |> String.join(", ")
-      |> (fun parts -> "{ " + parts + " }")
-
-    $"Dict {pairPart}"
-  | EEnum(_id, typeName, typeArgs, caseName, fields) ->
-    let typeNamePart =
-      match typeArgs with
-      | [] -> NameResolution.caseTypeName(ctx, typeName, caseName)
-      | _ -> NameResolution.typeName(ctx, typeName)
-
-    let typeArgsPart =
-      match typeArgs with
-      | [] -> ""
-      | _ ->
-        typeArgs
-        |> List.map(fun typeArg -> typeReference(ctx, typeArg))
-        |> String.join(", ")
-        |> (fun parts -> $"<{parts}>")
-
-    // A bare, unqualified enum case (no type name) prints as just the case name —
-    // e.g. an unresolved `Red` — not `.Red`. The leading `.` only separates a
-    // present type name from its case (`Result.Ok`, `Generic<Int64>.A`).
-    let sep = if typeNamePart == "" then "" else "."
-    match fields with
-    | [] -> $"{typeNamePart}{typeArgsPart}{sep}{caseName}"
-    | fields ->
-      let fieldPart =
-        fields
-        |> List.map(fun field -> expr(ctx, field))
-        |> String.join(", ")
-
-      $"{typeNamePart}{typeArgsPart}{sep}{caseName}({fieldPart})"
-  // declaring and accessing variables
-  | EUnwrap(_id, operand) ->
-    let inner = expr(ctx, operand)
-    match operand with
-    | EVariable(_, _) | EArg(_, _) | ERecordFieldAccess(_, _, _) | EUnwrap(_, _) -> inner + "?"
-    | _ -> "(" + inner + ")?"
-  | ERecordFieldAccess(_id, e, fieldName) ->
-    let exprPart = expr(ctx, e)
-    match e with
-    | EVariable(_, _) | EUnwrap(_, _) | ERecordFieldAccess(_, _, _) ->
-      $"{exprPart}.{formatAccessedFieldName(fieldName)}"
-    | _ -> $"({exprPart}).{formatAccessedFieldName(fieldName)}"
   | EArg(_id, index) ->
     // Find the parameter name that corresponds to this index
     match ctx.currentFunction with
@@ -2975,27 +2959,6 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
       |> Option.map(fun((name, _)) -> formatName(name))
       |> Option.withDefault($"earg{display(index)}")
     | None -> $"earg{display(index)}"
-  // control flow
-  | ELambda(_id, pats, body) ->
-    let bodyPart = expr(ctx, body)
-    $"(fun{lambdaParams(pats)} ->\n{indent(bodyPart)})"
-  // LanguageTools.ID *
-  // record: LanguageTools.ProgramTypes.Expr *
-  // updates: List<String * LanguageTools.ProgramTypes.Expr>
-  | ERecordUpdate(_id, record, updates) ->
-    let recordPart = expr(ctx, record)
-    let updatePart =
-      updates
-      |> List.map(fun pair ->
-        let (fieldName, value) = pair
-        $"{formatFieldName(fieldName)} = {expr(ctx, value)}")
-      |> String.join(", ")
-
-    $"{{ {recordPart} with {updatePart} }}"
-  | EStatement(_id, first, next) ->
-    let firstPart = expr(ctx, first)
-    let nextPart = expr(ctx, next)
-    $"{firstPart}\n{nextPart}"
   | ESelf(_id) ->
     match ctx.currentFunction with
     | Some((functionName, _argMap)) -> functionName
@@ -3123,37 +3086,66 @@ let customType(
   Pretty.render(ctx.width, customTypeDoc(ctx, d))
 
 
+/// Freeze the layout of inline code without flattening its links into plain text.
+let fixedLayout(width: Int64, doc: Pretty.Doc): Pretty.Doc =
+  Pretty.renderParts(width, doc)
+  |> List.map(fun((s, tag)) ->
+    match tag with
+    | Some(t) -> Pretty.Doc.Tagged(s, t)
+    | None -> docOfText(s))
+  |> Pretty.concatAll
+
+
+let flatType(ctx: Context, typ: LanguageTools.ProgramTypes.TypeReference): Pretty.Doc =
+  if ctx.linkNames then
+    fixedLayout(1000000, typeReferenceDoc(ctx, typ))
+  else
+    Pretty.text(typeReference(ctx, typ))
+
+
+let flatTypeArgs(ctx: Context, args: List<LanguageTools.ProgramTypes.TypeReference>): Pretty.Doc =
+  if List.isEmpty(args) then
+    Pretty.empty
+  else
+    Pretty.concatAll(
+      [ Pretty.text("<")
+        Pretty.join(List.map(args, fun a -> flatType(ctx, a)), Pretty.text(", "))
+        Pretty.text(">") ])
+
+
 /// `<'a: Show + Compare, 'b>`: each type param followed by its bounds, if any.
+let boundsDoc(
+  ctx: Context,
+  typeParams: List<String>,
+  bounds: List<LanguageTools.ProgramTypes.Bound>)
+  : Pretty.Doc =
+  match typeParams with
+  | [] -> Pretty.empty
+  | _ ->
+    let params =
+      typeParams
+      |> List.map(fun param ->
+        let own =
+          bounds
+          |> List.filter(fun b -> b.param == param)
+          |> List.map(fun b ->
+            Pretty.concat(
+              NameResolution.traitDoc(ctx, b.trait_.trait_),
+              flatTypeArgs(ctx, b.trait_.typeArgs)))
+
+        match own with
+        | [] -> Pretty.text($"'{param}")
+        | _ -> Pretty.concat(Pretty.text($"'{param}: "), Pretty.join(own, Pretty.text(" + "))))
+
+    Pretty.concatAll([ Pretty.text("<"), Pretty.join(params, Pretty.text(", ")), Pretty.text(">") ])
+
+
 let typeParamsWithBounds(
   ctx: Context,
   typeParams: List<String>,
   bounds: List<LanguageTools.ProgramTypes.Bound>)
   : String =
-  match typeParams with
-  | [] -> ""
-  | _ ->
-    typeParams
-    |> List.map(fun typeParam ->
-      let own =
-        bounds
-        |> List.filter(fun b -> b.param == typeParam)
-        |> List.map(fun b ->
-          let name = NameResolution.traitName(ctx, b.trait_.trait_)
-          match b.trait_.typeArgs with
-          | [] -> name
-          | args ->
-            let argsPart =
-              args
-              |> List.map(fun a -> typeReference(ctx, a))
-              |> String.join(", ")
-
-            $"{name}<{argsPart}>")
-
-      match own with
-      | [] -> $"'{typeParam}"
-      | _ -> $"'{typeParam}: " + String.join(own, " + "))
-    |> String.join(", ")
-    |> (fun parts -> $"<{parts}>")
+  flat(boundsDoc(ctx, typeParams, bounds))
 
 
 let packageType(ctx: Context, p: LanguageTools.ProgramTypes.PackageType.PackageType): String =
@@ -3166,26 +3158,32 @@ let packageTypeNamed(
   namePart: String,
   p: LanguageTools.ProgramTypes.PackageType.PackageType)
   : String =
-  let typeParamPart = typeParamsWithBounds(ctx, p.declaration.typeParams, p.declaration.bounds)
-  let docComment = formatDocComment(p.description)
-  let head = $"type {namePart}{typeParamPart} ="
-  match p.declaration.definition with
-  // `type Id = Int64` on one line when it fits.
-  | Alias(typeRef) ->
-    docComment
-    + Pretty.render(
-      ctx.width,
-      Pretty.hang(
-        2,
-        Pretty.text(head),
-        [ commentedKey(ctx, "alias", fun ctx -> typeReferenceDoc(ctx, typeRef)) ]))
-  | _ ->
-    let definitionWidth = max(1, ctx.width - 2)
-    let defPart =
-      let doc = customTypeDoc(ctx, p.declaration)
-      indent(Pretty.render(definitionWidth, doc))
+  Pretty.render(ctx.width, packageTypeDoc(ctx, namePart, p))
 
-    $"{docComment}{head}\n{defPart}"
+
+let packageTypeDoc(
+  ctx: Context,
+  namePart: String,
+  p: LanguageTools.ProgramTypes.PackageType.PackageType)
+  : Pretty.Doc =
+  let params = boundsDoc(ctx, p.declaration.typeParams, p.declaration.bounds)
+  let head =
+    Pretty.concatAll(
+      [ definitionDoc(ctx, "type ", LanguageTools.ProgramTypes.ItemKind.Type, namePart)
+        params
+        Pretty.text(" =") ])
+
+  let body =
+    match p.declaration.definition with
+    | Alias(typeRef) ->
+      Pretty.hang(2, head, [ commentedKey(ctx, "alias", fun c -> typeReferenceDoc(c, typeRef)) ])
+    | _ -> below(head, customTypeDoc(ctx, p.declaration))
+
+  withInlineDoc(p.description, body)
+
+
+let below(head: Pretty.Doc, body: Pretty.Doc): Pretty.Doc =
+  Pretty.concat(head, Pretty.nest(2, Pretty.concat(Pretty.hardLine, body)))
 
 
 let packageValue(ctx: Context, p: LanguageTools.ProgramTypes.PackageValue.PackageValue): String =
@@ -3198,17 +3196,30 @@ let packageValueNamed(
   namePart: String,
   p: LanguageTools.ProgramTypes.PackageValue.PackageValue)
   : String =
+  Pretty.render(ctx.width, packageValueDoc(ctx, namePart, p))
+
+
+let packageValueDoc(
+  ctx: Context,
+  namePart: String,
+  p: LanguageTools.ProgramTypes.PackageValue.PackageValue)
+  : Pretty.Doc =
   let ctx =
     { withBareNumbers(ctx, LanguageTools.ProgramTypes.PackageOp.AddValue(p)) with
         localNames = nameSet(boundNames(p.body)) }
 
   let annotation =
     match p.typ with
-    | Some(t) -> ": " + typeReference(ctx, t)
-    | None -> ""
+    | Some(t) -> Pretty.concat(Pretty.text(": "), flatType(ctx, t))
+    | None -> Pretty.empty
 
-  let doc = letBindingDoc(ctx, $"val {namePart}{annotation} =", p.body)
-  formatDocComment(p.description) + Pretty.render(ctx.width, doc)
+  let head =
+    Pretty.concatAll(
+      [ definitionDoc(ctx, "val ", LanguageTools.ProgramTypes.ItemKind.Value, namePart)
+        annotation
+        Pretty.text(" =") ])
+
+  withInlineDoc(p.description, letBindingDoc(ctx, head, p.body))
 
 
 module ItemLocation =
@@ -3264,21 +3275,34 @@ let packageTestNamed(
   name: String,
   test: LanguageTools.ProgramTypes.PackageTest.PackageTest)
   : String =
+  Pretty.render(ctx.width, packageTestDoc(ctx, name, test))
+
+
+let packageTestDoc(
+  ctx: Context,
+  name: String,
+  test: LanguageTools.ProgramTypes.PackageTest.PackageTest)
+  : Pretty.Doc =
   let ctx =
     { withBareNumbers(ctx, LanguageTools.ProgramTypes.PackageOp.AddTest(test)) with
         localNames = nameSet(boundNames(test.body)) }
 
-  let docComment = formatDocComment(test.description)
-  match test.expectedError with
-  | None -> docComment + Pretty.render(ctx.width, letBindingDoc(ctx, $"test {name} =", test.body))
-  | Some(expected) ->
-    let body = expr(ctx, test.body)
-    let (keyword, message) =
-      match expected with
-      | RuntimeError(message) -> ("raises", message)
+  let head =
+    Pretty.concat(
+      definitionDoc(ctx, "test ", LanguageTools.ProgramTypes.ItemKind.Test, name),
+      Pretty.text(" ="))
 
-    let expectation = $"=> {keyword} \"{escapeSpecialCharacters(message)}\""
-    $"{docComment}test {name} =\n{indent(body)}\n{indent(expectation)}"
+  let body =
+    match test.expectedError with
+    | None -> letBindingDoc(ctx, head, test.body)
+    | Some(RuntimeError(message)) ->
+      let expectation = Pretty.text($"=> raises \"{escapeSpecialCharacters(message)}\"")
+      below(
+        head,
+        Pretty.concatAll(
+          [ fixedLayout(ctx.width, exprDoc(ctx, test.body)), Pretty.hardLine, expectation ]))
+
+  withInlineDoc(test.description, body)
 
 
 module PackageFn =
@@ -3379,6 +3403,14 @@ let packageFnNamed(
   namePart: String,
   p: LanguageTools.ProgramTypes.PackageFn.PackageFn)
   : String =
+  Pretty.render(ctx.width, packageFnDoc(ctx, namePart, p))
+
+
+let packageFnDoc(
+  ctx: Context,
+  namePart: String,
+  p: LanguageTools.ProgramTypes.PackageFn.PackageFn)
+  : Pretty.Doc =
   let ctx = withBareNumbers(ctx, LanguageTools.ProgramTypes.PackageOp.AddFn(p))
   // `<'a>` only when it says something: the parser adds the type variables the parameters and
   // return type use, in the order they appear, so a list that is exactly those is left off.
@@ -3389,9 +3421,9 @@ let packageFnNamed(
 
   let typeParamPart =
     if List.isEmpty(p.bounds) && p.typeParams == implicit then
-      ""
+      Pretty.empty
     else
-      typeParamsWithBounds(ctx, p.typeParams, p.bounds)
+      boundsDoc(ctx, p.typeParams, p.bounds)
 
   // `let name(a: T, b: U): R =` when it fits. Otherwise one parameter per line, the last one
   // closing the list, and the return type on a line of its own:
@@ -3405,7 +3437,8 @@ let packageFnNamed(
     let colon = ": "
     Pretty.group(
       Pretty.concatAll(
-        [ txt($"let {namePart}{typeParamPart}")
+        [ definitionDoc(ctx, "let ", LanguageTools.ProgramTypes.ItemKind.Fn, namePart)
+          typeParamPart
           PackageFn.parametersDoc(ctx, p.parameters)
           Pretty.Doc.IfFlat(
             txt(colon),
@@ -3436,7 +3469,7 @@ let packageFnNamed(
     else
       Pretty.Doc.Concat(headerDoc, Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.HardLine, body)))
 
-  formatDocComment(p.description) + Pretty.render(ctx.width, doc)
+  withInlineDoc(p.description, doc)
 
 
 /// `trait Show<'a> =` then one method signature per line.
@@ -3450,46 +3483,65 @@ let packageTraitNamed(
   namePart: String,
   t: LanguageTools.ProgramTypes.Trait.Trait)
   : String =
-  let typeParamPart = typeParamsWithBounds(ctx, t.typeParams, t.bounds)
+  Pretty.render(ctx.width, packageTraitDoc(ctx, namePart, t))
+
+
+let packageTraitDoc(
+  ctx: Context,
+  namePart: String,
+  t: LanguageTools.ProgramTypes.Trait.Trait)
+  : Pretty.Doc =
+  let head =
+    Pretty.concatAll(
+      [ docOfText(formatDocComment(t.description))
+        definitionDoc(ctx, "trait ", LanguageTools.ProgramTypes.ItemKind.Trait, namePart)
+        boundsDoc(ctx, t.typeParams, t.bounds)
+        Pretty.text(" =") ])
+
   let methods =
     t.methods
     |> List.map(fun m ->
       let params =
         match m.parameters with
-        | [p] when PackageFn.isUnitPlaceholder(p) -> "()"
+        | [p] when PackageFn.isUnitPlaceholder(p) -> Pretty.empty
         | ps ->
-          let inner =
-            ps
-            |> List.map(fun p -> $"{formatName(p.name)}: {typeReference(ctx, p.typ)}")
-            |> String.join(", ")
+          ps
+          |> List.map(fun p ->
+            Pretty.concat(Pretty.text($"{formatName(p.name)}: "), flatType(ctx, p.typ)))
+          |> Pretty.join(Pretty.text(", "))
 
-          $"({inner})"
+      Pretty.concatAll(
+        [ docOfText(formatDocComment(m.description))
+          Pretty.text($"let {formatName(m.name)}")
+          boundsDoc(ctx, m.typeParams, m.bounds)
+          Pretty.text("(")
+          params
+          Pretty.text("): ")
+          flatType(ctx, m.returnType) ]))
+    |> Pretty.join(Pretty.hardLine)
 
-      let ownTypeParams = typeParamsWithBounds(ctx, m.typeParams, m.bounds)
-      let doc = formatDocComment(m.description)
-      $"{doc}let {formatName(m.name)}{ownTypeParams}{params}: {typeReference(ctx, m.returnType)}")
-    |> String.join("\n")
-
-  let docComment = formatDocComment(t.description)
-  $"{docComment}trait {namePart}{typeParamPart} =\n{indent(methods)}"
+  below(head, methods)
 
 
 /// `impl<'a: Show> Show<Args> for List<'a> =`, then each method: the declaration itself when the
 /// method's fn was written in the block, and `let m = Some.Fn` when it names one that already
 /// existed. Both round-trip.
 let packageImpl(ctx: Context, i: LanguageTools.ProgramTypes.TraitImpl.TraitImpl): String =
-  let typeParamPart = typeParamsWithBounds(ctx, i.typeParams, i.bounds)
-  let traitPart =
-    let name = NameResolution.traitName(ctx, i.trait_)
-    match i.traitTypeArgs with
-    | [] -> name
-    | args ->
-      let argsPart =
-        args
-        |> List.map(fun a -> typeReference(ctx, a))
-        |> String.join(", ")
+  Pretty.render(ctx.width, packageImplDoc(ctx, i))
 
-      $"{name}<{argsPart}>"
+
+let packageImplDoc(ctx: Context, i: LanguageTools.ProgramTypes.TraitImpl.TraitImpl): Pretty.Doc =
+  let head =
+    Pretty.concatAll(
+      [ docOfText(formatDocComment(i.description))
+        Pretty.text("impl")
+        boundsDoc(ctx, i.typeParams, i.bounds)
+        Pretty.text(" ")
+        NameResolution.traitDoc(ctx, i.trait_)
+        flatTypeArgs(ctx, i.traitTypeArgs)
+        Pretty.text(" for ")
+        flatType(ctx, i.self)
+        Pretty.text(" =") ])
 
   // A method declared in the block lives beneath the impl's own path and prints
   // bare; an alias of a fn elsewhere prints in full, so `let append = append`
@@ -3507,28 +3559,24 @@ let packageImpl(ctx: Context, i: LanguageTools.ProgramTypes.TraitImpl.TraitImpl)
   let methods =
     i.methods
     |> List.map(fun((name, fn)) ->
-      let method = formatName(name)
+      let alias(c: Context): Pretty.Doc =
+        Pretty.concat(Pretty.text($"let {formatName(name)} = "), NameResolution.fnDoc(c, fn))
+
       match fn.resolved with
       | Ok(r) ->
-        let declaredHere =
-          match r.location with
-          | Some(loc) -> List.prepend(loc.modules, loc.owner) == implPath
-          | None -> false
+        match r.location, r.name with
+        | Some(loc), Package(hash) when List.prepend(loc.modules, loc.owner) == implPath ->
+          match LanguageTools.PackageManager.Function.get(hash) with
+          | Some(f) ->
+            let fnCtx = { ctx with preferredLocation = Some(loc) }
+            fixedLayout(ctx.width, packageFnDoc(fnCtx, formatName(loc.name), f))
+          | None -> alias(ctx)
+        | _ -> alias({ ctx with currentModule = [] })
+      | Error(_) ->
+        Pretty.text($"let {formatName(name)} = <unresolved: {NameResolution.fnName(ctx, fn)}>"))
+    |> Pretty.join(Pretty.concat(Pretty.hardLine, Pretty.hardLine))
 
-        if declaredHere then
-          match r.name with
-          | Package(hash) ->
-            match LanguageTools.PackageManager.Function.get(hash) with
-            | Some(f) -> packageFn(ctx, f)
-            | None -> $"let {method} = {NameResolution.fnName(ctx, fn)}"
-          | _ -> $"let {method} = {NameResolution.fnName(ctx, fn)}"
-        else
-          $"let {method} = {NameResolution.fnName({ ctx with currentModule = [] }, fn)}"
-      | Error(_) -> $"let {method} = <unresolved: {NameResolution.fnName(ctx, fn)}>")
-    |> String.join("\n\n")
-
-  let docComment = formatDocComment(i.description)
-  $"{docComment}impl{typeParamPart} {traitPart} for {typeReference(ctx, i.self)} =\n{indent(methods)}"
+  below(head, methods)
 
 
 /// The source of one stored item, whichever kind it is. `None` means the store does not have it;

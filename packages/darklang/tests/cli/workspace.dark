@@ -647,21 +647,7 @@ test workspaceTab =
   let completing = Cli.Workspace.withCompletions(there, typing("br"))
   let completed = key(completing, Cli.Stdin.Key.Key.Tab, None)
   let region = Cli.UI.Layout.Region { top = 2, left = 1, rows = 30, cols = 100 }
-  let withPanel =
-    { there with
-        peek =
-          Some(
-            Cli.Workspace.Peek
-              { modules = []
-                name = "trace abc"
-                kind = "trace"
-                lines = [ "one" ]
-                scroll = 0
-                collapsed = false
-                focused = false
-                isRuns = false
-                values = Dict.empty }) }
-
+  let withPanel = Cli.Workspace.showText(there, "trace abc", "trace", [ "one" ])
   Test.all(
     [ there.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
 
@@ -1549,20 +1535,14 @@ test workspaceItemPageLeadsWithRuns =
 test workspaceFunctionPageKeepsUp =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
-  let fnPage =
-    Cli.Workspace.panelOpened(
-      there,
-      Cli.Workspace.Peek
-        { modules = [ "Darklang", "Stdlib", "Tuple2" ]
-          name = "swap"
-          kind = "fn"
-          lines = [ "let swap…" ]
-          scroll = 3
-          collapsed = false
-          focused = false
-          isRuns = false
-          values = Dict.empty })
+  let page =
+    Cli.Workspace.newPage(
+      [ "Darklang", "Stdlib", "Tuple2" ],
+      "swap",
+      "fn",
+      Cli.Workspace.panelLines([ "let swap…" ]))
 
+  let fnPage = Cli.Workspace.panelOpened(there, { page with scroll = 3 })
   let helpOnly = Cli.Workspace.showText(there, "help", "help", [ "x" ])
   let tick = (Cli.Workspace.component()).tickMs
   Test.all(
@@ -1920,7 +1900,8 @@ test workspaceSettingsKnowsMore =
 
   let pageText =
     item.peek
-    |> Option.map(fun p -> String.join(p.lines, "\n"))
+    |> Option.map(fun p ->
+      String.join(List.map(p.lines, fun line -> line.text), "\n"))
     |> Option.withDefault("")
 
   Test.all(
@@ -1954,7 +1935,7 @@ test workspaceSettingsKnowsMore =
       // The tab says only "swap"; the page starts with the full name.
       (item.peek
        |> Option.andThen(fun p -> List.head(p.lines))
-       |> Option.map(plain))
+       |> Option.map(fun line -> plain(line.text)))
       |> Test.equal(Some("Darklang.Stdlib.Tuple2.swap")) ])
 
 
@@ -2314,6 +2295,7 @@ test selectionCopiesThePaneItStartedIn =
     Cli.Workspace.Selection
       { anchorRow = 0
         anchorCol = 12
+        panelLink = None
         headRow = 1
         headCol = 22
         dragged = true
@@ -2340,6 +2322,268 @@ let paneMouse(
   match Cli.Workspace.mouseAtSize(state, ev, 1, size) with
   | Continue(next) -> next
   | _ -> state
+
+
+/// Row eight is the fourth content row. At 200 columns the text starts at column 111.
+let clickPanelName(
+  state: Cli.Workspace.State,
+  column: Int64)
+  : Cli.Workspace.State =
+  let pressed = paneMouse(state, Cli.Stdin.Mouse.Button.Left, column)
+  paneMouse(pressed, Cli.Stdin.Mouse.Button.Release, column)
+
+
+test workspaceReferenceTabs =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let page(doc: Pretty.Doc): Cli.Workspace.State =
+    let rows =
+      Cli.Workspace.panelDocLines(87, doc)
+      |> List.map(fun line ->
+        { line with text = Cli.UI.Colors.boldText(line.text) })
+
+    Cli.Workspace.showTextIn(
+      start,
+      [],
+      "Me",
+      "module",
+      List.concat(Cli.Workspace.panelLines([ "", "", "" ]), rows))
+
+  let target(s: Cli.Workspace.State): Option<(String * String)> =
+    s.peek |> Option.map(fun p -> (p.kind, p.name))
+
+  let open(kind: String, path: List<String>): Option<(String * String)> =
+    let doc =
+      Pretty.Doc.Tagged("label", Pretty.Tag { kind = kind, path = path })
+
+    target(clickPanelName(page(doc), 111))
+
+  let source =
+    page(
+      Pretty.concatAll(
+        [ Pretty.text("界 ")
+          Pretty.Doc.Tagged(
+            "List.head",
+            Pretty.Tag
+              { kind = "fn", path = [ "Darklang", "Stdlib", "List", "head" ] })
+
+          Pretty.text("(xs)  ")
+          Pretty.Doc.Tagged(
+            "String",
+            Pretty.Tag { kind = "primitive", path = [ "String" ] }) ]))
+
+  let pressed = paneMouse(source, Cli.Stdin.Mouse.Button.Left, 114)
+  let selected = paneMouse(pressed, Cli.Stdin.Mouse.Button.Drag, 118)
+  let followed = paneMouse(pressed, Cli.Stdin.Mouse.Button.Release, 114)
+  let back = Cli.Workspace.tabStepped(followed, 1)
+  let reopened = clickPanelName(back, 120)
+  let count(s: Cli.Workspace.State): Int64 =
+    List.length(Cli.Workspace.panelTabs(s))
+
+  Test.all(
+    [ count(pressed) |> Test.equal(1)
+
+      count(selected) |> Test.equal(1)
+
+      (selected.selection |> Option.map(fun s -> s.dragged))
+      |> Test.equal(Some(true))
+
+      count(followed) |> Test.equal(2)
+
+      target(followed) |> Test.equal(Some(("fn", "head")))
+
+      count(reopened) |> Test.equal(2)
+
+      target(reopened) |> Test.equal(target(followed))
+
+      target(clickPanelName(source, 129))
+      |> Test.equal(Some(("primitive", "String")))
+
+      open("value", [ "Darklang", "Stdlib", "List", "empty" ])
+      |> Test.equal(Some(("val", "empty")))
+
+      open("type", [ "Darklang", "Stdlib", "List", "RepeatError" ])
+      |> Test.equal(Some(("type", "RepeatError")))
+
+      open("builtin", [ "Builtin.listLength" ])
+      |> Test.equal(Some(("builtin", "Builtin.listLength")))
+
+      open("builtin", [ "Builtin.parserKeywords" ])
+      |> Test.equal(Some(("builtin", "Builtin.parserKeywords")))
+
+      // Unlinked text has no click behaviour, even when it spells a valid reference.
+      target(clickPanelName(page(Pretty.text("List.head")), 116))
+      |> Test.equal(target(source))
+
+      target(clickPanelName(source, 123)) |> Test.equal(target(source)) ])
+
+
+test workspaceReferenceInItem =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let follow(
+    moduleName: String,
+    name: String,
+    prefix: String,
+    column: Int64)
+    : Option<String> =
+    let ref =
+      Cli.Workspace.Reference
+        { modules = [ "Darklang", "Stdlib", moduleName ]
+          name = name
+          kind = "fn" }
+
+    let shown = Cli.Workspace.showItem(start, ref)
+    shown.peek
+    |> Option.andThen(fun page ->
+      Cli.Workspace.panelRowsAt(page, 90)
+      |> List.findFirstIndex(fun line ->
+        String.startsWith(Cli.Tui.Text.stripSgr(line), prefix))
+      |> Option.andThen(fun row ->
+        let scrolled =
+          { shown with peek = Some({ page with scroll = row - 3 }) }
+
+        (clickPanelName(scrolled, column)).peek
+        |> Option.map(fun p ->
+          String.join(List.append(p.modules, p.name), "."))))
+
+  Test.all(
+    [ follow("List", "last", "  length", 113)
+      |> Test.equal(Some("Darklang.Stdlib.List.length"))
+
+      // The local binding in List.shuffle shadows List.last.
+      follow("List", "shuffle", "  let last =", 117)
+      |> Test.equal(Some("Darklang.Stdlib.List.shuffle"))
+
+      // The parameter and the shortened dependency label both say "length".
+      follow("String", "random", "let random(length", 122)
+      |> Test.equal(Some("Darklang.Stdlib.String.random"))
+
+      follow("String", "random", "  length", 113)
+      |> Test.equal(Some("Darklang.Stdlib.String.length")) ])
+
+
+/// These spans come from stored source, including two calls on one line and a local
+/// parameter whose name matches a real function.
+test workspacePrintedReferences =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let links(moduleName: String, name: String): List<(String * String)> =
+    let path =
+      List.concat([ "Darklang", "Stdlib" ], String.split(moduleName, "."))
+
+    let ctx =
+      { PrettyPrinter.ProgramTypes.Context.forModule(start.branchId, path) with
+          linkNames = true }
+
+    match Cli.Packages.View.moduleDecl(
+            ctx,
+            path,
+            LanguageTools.ProgramTypes.ItemKind.Fn,
+            name) with
+    | None -> []
+    | Some(doc) ->
+      Cli.Workspace.panelDocLines(87, doc)
+      |> List.map(fun line ->
+        line.links
+        |> List.map(fun link ->
+          let spelling =
+            String.slice(line.text, link.start, link.end_)
+            |> Result.withDefault("")
+
+          (spelling, Cli.Workspace.refName(link.target))))
+      |> List.flatten
+
+  let last = links("List", "last")
+  let random = links("String", "random")
+  Test.all(
+    [ List.contains(
+        links("Cli.Stdin", "readAll"),
+        ("Base16.encode", "Darklang.Stdlib.Base16.encode"))
+      |> Test.equal(true)
+
+      List.contains(last, ("getAt", "Darklang.Stdlib.List.getAt"))
+      |> Test.equal(true)
+
+      List.contains(last, ("length", "Darklang.Stdlib.List.length"))
+      |> Test.equal(true)
+
+      List.contains(last, ("List", "List")) |> Test.equal(true)
+
+      List.contains(last, ("Option", "Darklang.Stdlib.Option.Option"))
+      |> Test.equal(true)
+
+      List.contains(random, ("String.length", "Darklang.Stdlib.String.length"))
+      |> Test.equal(true)
+
+      List.contains(random, ("length", "Darklang.Stdlib.String.length"))
+      |> Test.equal(false)
+
+      List.contains(
+        links("List", "length"),
+        ("Builtin.listLength", "Builtin.listLength"))
+      |> Test.equal(true) ])
+
+
+test workspaceModuleLinks =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let shown =
+    Cli.Workspace.showModule(start, [ "Darklang", "Stdlib", "Tuple2" ])
+
+  let links =
+    shown.peek
+    |> Option.map(fun page ->
+      page.lines
+      |> List.map(fun line ->
+        line.links |> List.map(fun l -> Cli.Workspace.refName(l.target)))
+      |> List.flatten)
+    |> Option.withDefault([])
+
+  List.contains(links, "Darklang.Stdlib.Tuple2.swap") |> Test.equal(true)
+
+
+test workspaceLinkAcrossWrappedRows =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  // Drag to the minimum width. The name is split in two, with a continuation indent.
+  let path = "Darklang.Cli.Workspace.handleWorkspaceMouseRest"
+  let doc =
+    Pretty.Doc.Tagged(
+      path,
+      Pretty.Tag { kind = "fn", path = String.split(path, ".") })
+
+  let shown =
+    Cli.Workspace.showTextIn(
+      start,
+      [],
+      "Me",
+      "module",
+      List.concat(
+        Cli.Workspace.panelLines([ "", "", "", "" ]),
+        Cli.Workspace.panelDocLines(87, doc)))
+
+  let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 109)
+  let narrow = paneMouse(press, Cli.Stdin.Mouse.Button.Release, 199)
+  let scrolled =
+    { narrow with
+        peek = Option.map(narrow.peek, fun p -> { p with scroll = 2 }) }
+
+  let next = clickPanelName(scrolled, 159)
+  let back = Cli.Workspace.tabStepped(next, 1)
+  Test.all(
+    [ (next.peek |> Option.map(fun p -> p.name))
+      |> Test.equal(Some("handleWorkspaceMouseRest"))
+
+      (back.peek |> Option.map(fun p -> p.scroll)) |> Test.equal(Some(2))
+
+      ((clickPanelName(scrolled, 157)).peek |> Option.map(fun p -> p.name))
+      |> Test.equal(Some("Me")) ])
 
 
 test workspaceDragBothDividers =
@@ -2535,18 +2779,12 @@ test workspacePanelFullWidth =
 
   // An item page, as `showItem` opens one: its lines arrive unwrapped.
   let item =
-    Cli.Workspace.panelOpened(
+    Cli.Workspace.showTextIn(
       there,
-      Cli.Workspace.Peek
-        { modules = [ "Me" ]
-          name = "long"
-          kind = "fn"
-          lines = [ long ]
-          scroll = 0
-          collapsed = false
-          focused = false
-          isRuns = false
-          values = Dict.empty })
+      [ "Me" ],
+      "long",
+      "fn",
+      Cli.Workspace.panelLines([ long ]))
 
   let wide = pressL(shown)
   let back = wide |> Option.andThen(fun s -> pressL(s))

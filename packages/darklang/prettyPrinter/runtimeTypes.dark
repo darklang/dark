@@ -60,6 +60,16 @@ let resolvePackageHashWithOriginalName(
   originalName: List<String>,
   hash: LanguageTools.RuntimeTypes.Hash)
   : String =
+  match locationWithOriginalName(ctx, locations, originalName) with
+  | Some(l) -> packageName(l.owner, l.modules, l.name)
+  | None -> LanguageTools.RuntimeTypes.hashToString(hash)
+
+
+let locationWithOriginalName(
+  ctx: LanguageTools.PackageManager.PickContext,
+  locations: List<LanguageTools.ProgramTypes.ItemLocation>,
+  originalName: List<String>)
+  : Option<LanguageTools.ProgramTypes.ItemLocation> =
   let written =
     locations
     |> List.filter(fun l ->
@@ -67,8 +77,8 @@ let resolvePackageHashWithOriginalName(
       List.drop(full, List.length(full) - List.length(originalName)) == originalName)
 
   match written with
-  | [] -> resolvePackageHash(ctx, locations, hash)
-  | written -> resolvePackageHash(ctx, written, hash)
+  | [] -> LanguageTools.PackageManager.pickLocation(ctx, locations)
+  | written -> LanguageTools.PackageManager.pickLocation(ctx, written)
 
 
 /// A type's name for value output, spelled relative to `opts.currentModule`.
@@ -312,70 +322,90 @@ let callStackAt(
   List.fold(lines, "Call stack (last call at bottom):", fun(text, line) -> $"{text}\n- {line}")
 
 
-let typeReference(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): String =
+/// Builtin signatures omit the Darklang prefix but link to the full type name.
+type TypeNames =
+  | Full
+  | BuiltinSignature
+
+
+let typeReferenceDoc(
+  branchId: Uuid,
+  names: TypeNames,
+  t: LanguageTools.RuntimeTypes.TypeReference)
+  : Pretty.Doc =
+  let nested(t: LanguageTools.RuntimeTypes.TypeReference): Pretty.Doc =
+    typeReferenceDoc(branchId, names, t)
+
+  let primitive(name: String): Pretty.Doc =
+    match names with
+    | Full -> Pretty.text(name)
+    | BuiltinSignature -> Pretty.tagged("primitive", name)
+
+  let applied(head: Pretty.Doc, args: List<LanguageTools.RuntimeTypes.TypeReference>): Pretty.Doc =
+    match args with
+    | [] -> head
+    | _ ->
+      Pretty.concatAll(
+        [ head
+          Pretty.text("<")
+          Pretty.join(List.map(args, nested), Pretty.text(", "))
+          Pretty.text(">") ])
+
   match t with
-  | TUnit -> "Unit"
-  | TBool -> "Bool"
-  | TInt8 -> "Int8"
-  | TUInt8 -> "UInt8"
-  | TInt16 -> "Int16"
-  | TUInt16 -> "UInt16"
-  | TInt32 -> "Int32"
-  | TUInt32 -> "UInt32"
-  | TInt64 -> "Int64"
-  | TUInt64 -> "UInt64"
-  | TInt128 -> "Int128"
-  | TUInt128 -> "UInt128"
-  | TBigInt -> "BigInt"
-  | TFloat64 -> "Float64"
-  | TFloat32 -> "Float32"
-  | TDecimal -> "Decimal"
-  | TChar -> "Char"
-  | TString -> "String"
-  | TUuid -> "Uuid"
-  | TDateTime -> "DateTime"
-  | TBytes -> "Bytes"
-  | TStream(inner) -> $"Stream<{typeReference(branchId, inner)}>"
-  | TTuple(first, second, theRest) ->
-    List.concat([ first, second ], theRest)
-    |> List.map(fun item -> typeReference(branchId, item))
-    |> String.join(" * ")
-    |> (fun parts -> "(" + parts + ")")
-  | TList(inner) -> $"List<{typeReference(branchId, inner)}>"
-  | TDict(key, value) ->
-    let k = typeReference(branchId, key)
-    let v = typeReference(branchId, value)
-    $"Dict<{k}, {v}>"
+  | TUnit -> primitive("Unit")
+  | TBool -> primitive("Bool")
+  | TInt8 -> primitive("Int8")
+  | TUInt8 -> primitive("UInt8")
+  | TInt16 -> primitive("Int16")
+  | TUInt16 -> primitive("UInt16")
+  | TInt32 -> primitive("Int32")
+  | TUInt32 -> primitive("UInt32")
+  | TInt64 -> primitive("Int64")
+  | TUInt64 -> primitive("UInt64")
+  | TInt128 -> primitive("Int128")
+  | TUInt128 -> primitive("UInt128")
+  | TBigInt -> primitive("BigInt")
+  | TFloat64 -> primitive("Float64")
+  | TFloat32 -> primitive("Float32")
+  | TDecimal -> primitive("Decimal")
+  | TChar -> primitive("Char")
+  | TString -> primitive("String")
+  | TUuid -> primitive("Uuid")
+  | TDateTime -> primitive("DateTime")
+  | TBytes -> primitive("Bytes")
+  | TStream(inner) -> applied(primitive("Stream"), [ inner ])
+  | TList(inner) -> applied(primitive("List"), [ inner ])
+  | TDict(k, v) -> applied(primitive("Dict"), [ k, v ])
+  | TTuple(first, second, rest) ->
+    ProgramTypes.parens(
+      Pretty.join(List.map(List.concat([ first, second ], rest), nested), Pretty.text(" * ")))
   | TCustomType(typ, args) ->
-    let argsPart =
-      match args with
-      | [] -> ""
-      | args ->
-        args
-        |> List.map(fun arg -> typeReference(branchId, arg))
-        |> String.join(", ")
-        |> (fun parts -> $"<{parts}>")
-
-    let typeNamePart =
+    let head =
       match typ.resolved with
-      | Ok(name) ->
-        match name with
-        | Package(hash) ->
-          let locations = LanguageTools.PackageManager.Type.locations(branchId, ptHash(hash))
-          resolvePackageHashWithOriginalName(
-            LanguageTools.PackageManager.PickContext.empty,
-            locations,
-            typ.originalName,
-            hash)
-      | Error(e) -> nameResolutionError(e)
+      | Ok(Package(hash)) ->
+        let locations = LanguageTools.PackageManager.Type.locations(branchId, ptHash(hash))
+        match locationWithOriginalName(
+                LanguageTools.PackageManager.PickContext.empty,
+                locations,
+                typ.originalName) with
+        | Some(loc) ->
+          let full = packageName(loc.owner, loc.modules, loc.name)
+          match names with
+          | Full -> Pretty.text(full)
+          | BuiltinSignature ->
+            Pretty.Doc.Tagged(
+              String.replaceAll(full, "Darklang.", ""),
+              ProgramTypes.packageTag(LanguageTools.ProgramTypes.ItemKind.Type, loc))
+        | None -> Pretty.text(LanguageTools.RuntimeTypes.hashToString(hash))
+      | Error(e) -> Pretty.text(nameResolutionError(e))
 
-    $"{typeNamePart}{argsPart}"
-  // Written as in source, and as `valueType` writes a function's type: `Int64 -> Int64`.
-  | TFn(args, ret) ->
-    fnTypeText(
-      args |> List.map(fun arg -> typeReference(branchId, arg)),
-      typeReference(branchId, ret))
-  | TVariable(varName) -> "'" + varName
+    applied(head, args)
+  | TFn(args, ret) -> fnTypeDoc(List.map(args, nested), nested(ret))
+  | TVariable(varName) -> Pretty.text("'" + varName)
+
+
+let typeReference(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): String =
+  ProgramTypes.flat(typeReferenceDoc(branchId, TypeNames.Full, t))
 
 
 let knownType(branchId: Uuid, t: LanguageTools.RuntimeTypes.KnownType): String =
@@ -430,11 +460,23 @@ let knownType(branchId: Uuid, t: LanguageTools.RuntimeTypes.KnownType): String =
 
 /// `A -> R` for one argument, `(A, B) -> R` for several. A function as the only
 /// argument or as the result keeps parentheses: `(A -> B) -> R`, `A -> (B -> R)`.
+let fnTypeDoc(args: List<Pretty.Doc>, ret: Pretty.Doc): Pretty.Doc =
+  let grouped(doc: Pretty.Doc): Pretty.Doc =
+    if String.contains(ProgramTypes.flat(doc), " -> ") then
+      ProgramTypes.parens(doc)
+    else
+      doc
+
+  let left =
+    match args with
+    | [only] -> grouped(only)
+    | _ -> ProgramTypes.parens(Pretty.join(args, Pretty.text(", ")))
+
+  Pretty.concatAll([ left, Pretty.text(" -> "), grouped(ret) ])
+
+
 let fnTypeText(args: List<String>, ret: String): String =
-  let grouped(t: String): String = if String.contains(t, " -> ") then "(" + t + ")" else t
-  match args with
-  | [only] -> grouped(only) + " -> " + grouped(ret)
-  | args -> "(" + String.join(args, ", ") + ") -> " + grouped(ret)
+  ProgramTypes.flat(fnTypeDoc(List.map(args, Pretty.text), Pretty.text(ret)))
 
 
 let valueType(branchId: Uuid, vt: LanguageTools.RuntimeTypes.ValueType): String =

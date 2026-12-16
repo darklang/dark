@@ -205,7 +205,15 @@ let selectionMouse(
         selectionCopy(text)
         let lines = List.length(String.split(text, "\n"))
         (Some(Step.Continue({ state with selection = Some({ sel with copied = lines }) })), state)
-    | Some(_) -> (Some(Step.Continue({ state with selection = None })), state)
+    | Some(sel) ->
+      let cleared = { state with selection = None }
+      let next =
+        match sel.panelLink with
+        | Some(link) when sel.anchorRow == ev.row && sel.anchorCol == ev.column ->
+          followPanelLink(cleared, link)
+        | _ -> cleared
+
+      (Some(Step.Continue(next)), state)
     | None -> (Some(Step.Continue(state)), state)
   | Left ->
     // A press can both activate an item and start a drag.
@@ -214,6 +222,7 @@ let selectionMouse(
       Selection
         { anchorRow = ev.row
           anchorCol = ev.column
+          panelLink = None
           headRow = ev.row
           headCol = ev.column
           dragged = false

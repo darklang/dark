@@ -1,0 +1,153 @@
+/// Follow references from a side panel without running the code on the page.
+module Darklang.Cli.Workspace
+
+/// Only the label is clickable, even when it shares a row with a status or a hint.
+let panelLabel(before: String, label: String, after: String, target: Reference): PanelLine =
+  let start = String.length(Cli.Tui.Text.stripSgr(before))
+  PanelLine
+    { text = before + label + after
+      links =
+        [ PanelLink { start = start, end_ = start + String.length(label), target = target } ] }
+
+
+/// Workspace tabs use the source keyword for values.
+let panelReference(modules: List<String>, name: String, kind: String): Reference =
+  Reference { modules = modules, name = name, kind = if kind == "value" then "val" else kind }
+
+
+/// Measure positions after layout has chosen the breaks, before applying syntax colours.
+/// Untagged runs can span several lines. Tagged names are always single-line.
+let panelDocLines(width: Int64, doc: Pretty.Doc): List<PanelLine> =
+  let empty = PanelLine { text = "", links = [] }
+  let (done, last) =
+    Pretty.renderParts(width, doc)
+    |> List.fold(([], empty), fun(acc, (text, tag)) ->
+      let (done, line) = acc
+      match tag with
+      | Some(tag) ->
+        let start = String.length(line.text)
+        let links =
+          match List.splitLast(tag.path) with
+          | Some((modules, name)) ->
+            let target = panelReference(modules, name, tag.kind)
+            List.append(
+              line.links,
+              PanelLink { start = start, end_ = start + String.length(text), target = target })
+          | None -> line.links
+
+        (done, PanelLine { text = line.text + text, links = links })
+      | None ->
+        match String.split(text, "\n") with
+        | [] -> acc
+        | [first, ...rest] ->
+          let continued = { line with text = line.text + first }
+          List.fold(rest, (done, continued), fun((previous, current), next) ->
+            (List.prepend(previous, current), { empty with text = next })))
+
+  List.reverse(List.prepend(done, last))
+
+
+/// Use the same wrapping and scroll as renderPanel. Remember the name on press, then let
+/// selectionMouse distinguish a click from a drag before looking anything up.
+let pressPanelRow(state: State, width: Int64, row: Int64, column: Int64): State =
+  match state.peek with
+  | None -> state
+  | Some(page) ->
+    let rows = panelRowsWith(page, width, fun(line, text, offset) -> (line, text, offset))
+    let scroll = panelScroll(page.scroll, List.length(rows), 0)
+    match List.getAt(rows, row + scroll) with
+    | None -> state
+    | Some((line, text, offset)) ->
+      match traceIn(text), state.selection with
+      | Some(id), _ -> showTrace(state, id)
+      | None, Some(sel) when column >= 0 && column < width - 2 ->
+        let plain = Cli.Tui.Text.stripSgr(text)
+        let i = Cli.Tui.Text.indexAtColumn(plain, column)
+        let link =
+          if
+            i >= String.length(plain)
+            || i < String.length(plain) - String.length(String.trimStart(plain))
+          then
+            None
+          else
+            line.links
+            |> List.findFirst(fun span -> span.start <= i + offset && i + offset < span.end_)
+            |> Option.map(fun span -> span.target)
+
+        { state with selection = Some({ sel with panelLink = link }) }
+      | _ -> state
+
+
+let panelItem(
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  kind: LanguageTools.ProgramTypes.ItemKind)
+  : Reference =
+  panelReference(
+    List.prepend(loc.modules, loc.owner),
+    loc.name,
+    LanguageTools.ProgramTypes.ItemKind.toString(kind))
+
+
+/// Built-in types have no package declaration. Show their entry from the types reference
+/// and the functions available in their standard library module.
+let showPrimitive(state: State, name: String): State =
+  let entry =
+    String.split(Docs.Pages.Reference.Types.page, "\n")
+    |> List.findFirst(fun line ->
+      String.startsWith(line, name + " ") || String.startsWith(line, name + "<"))
+    |> Option.withDefault(name)
+
+  let modules = [ "Darklang", "Stdlib", name ]
+  let (_, _, _, fns, _, _, _) = Packages.Query.allDirectDescendantNames(state.branchId, modules)
+  let functions =
+    Packages.Query.withoutInternalNames(fns)
+    |> List.map(fun fn ->
+      panelLabel(
+        "  ",
+        "Stdlib." + name + "." + fn,
+        "",
+        Reference { modules = modules, name = fn, kind = "fn" }))
+
+  let header = panelLines([ sectionHeading("builtin type"), "", entry ])
+  let lines =
+    if List.isEmpty(functions) then
+      header
+    else
+      List.flatten([ header, panelLines([ "", sectionHeading("functions") ]), functions ])
+
+  showTextIn(state, [], name, "primitive", lines)
+
+
+let showBuiltin(state: State, title: String): State =
+  let name = String.dropFirst(title, String.length("Builtin."))
+  let show(doc: Pretty.Doc, details: List<String>): State =
+    let signature =
+      panelDocLines(1000000, doc)
+      |> List.map(fun line -> { line with text = Cli.UI.Colors.boldText(line.text) })
+
+    showTextIn(state, [], title, "builtin", List.concat(signature, panelLines(details)))
+
+  match LanguageTools.findBuiltinFn(name, 0) with
+  | Some(fn) ->
+    let doc = Pretty.concat(Pretty.text(name), Builtins.signatureDoc(state.branchId, fn))
+    show(doc, builtinFnDetails(fn))
+  | None ->
+    match LanguageTools.findBuiltinValue(name, 0) with
+    | Some(v) ->
+      show(
+        Pretty.concat(Pretty.text(title + ": "), Builtins.signatureType(state.branchId, v.type)),
+        [ "", v.description ])
+    | None -> state
+
+
+/// Preserve the scroll of an already open target when following a link back to it.
+let followPanelLink(state: State, ref: Reference): State =
+  let tabs = panelTabs(state)
+  match tabIndex(tabs, ref.modules, ref.name, ref.kind) with
+  | Some(at) -> tabShown(state, tabs, at)
+  | None ->
+    match ref.kind with
+    | "primitive" -> showPrimitive(state, ref.name)
+    | "builtin" -> showBuiltin(state, ref.name)
+    | "test" -> showTest(state, List.append(ref.modules, ref.name))
+    | _ -> showItem(state, ref)

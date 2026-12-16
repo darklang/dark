@@ -12,6 +12,12 @@
 /// stays flat.
 module Darklang.Stdlib.Pretty
 
+/// Metadata for a run of text. A tag has no effect on layout or plain output.
+type Tag =
+  { kind: String
+    path: List<String> }
+
+
 /// A document: text plus the places it may be broken.
 type Doc =
   /// Renders to nothing.
@@ -20,6 +26,9 @@ type Doc =
   /// Literal text. Never broken, so it can exceed the width if a single token is wider than the page.
   /// `width` is its columns, measured once by `text`, or -1 when it holds a line break.
   | Text(text: String, width: Int64)
+
+  /// Text with metadata preserved by `renderParts` and ignored by `render`.
+  | Tagged(text: String, tag: Tag)
 
   /// A soft break: a space when the enclosing group fits on one line, a newline plus the current
   /// indentation when it doesn't.
@@ -96,6 +105,11 @@ let text(s: String): Doc =
     Doc.Text(s, String.displayWidth(s))
 
 
+/// A label that spells its own target.
+let tagged(kind: String, name: String): Doc =
+  Doc.Tagged(name, Tag { kind = kind, path = [ name ] })
+
+
 /// `text`, wrapped in zero-width decoration. `opening`/`closing` are emitted but never measured.
 let styled(opening: String, t: String, closing: String): Doc =
   Doc.Styled(opening, t, closing)
@@ -153,7 +167,7 @@ let __flatWidthLoop(acc: Int64, ds: List<Doc>): Int64 =
     | LineSuffix(_) -> __flatWidthLoop(acc, rest)
     | Line -> __flatWidthLoop(acc + 1, rest)
     | Text(_, w) -> if w < 0 then -1 else __flatWidthLoop(acc + w, rest)
-    | Styled(_, t, _) -> __flatWidthLoop(acc + String.displayWidth(t), rest)
+    | Tagged(t, _) | Styled(_, t, _) -> __flatWidthLoop(acc + String.displayWidth(t), rest)
     | HardLine -> -1
     | BreakParent -> -1
     | Concat(a, b) -> __flatWidthLoop(acc, List.prepend(List.prepend(rest, b), a))
@@ -332,7 +346,8 @@ let __fits(hardEnds: Bool, room: Int64, items: List<(Int64 * Mode * Doc)>): Bool
           (m == Mode.Break || hardEnds) && room - String.displayWidth(first) >= 0
         else
           Pretty.__fits(hardEnds, room - width, rest)
-      | Styled(_, t, _) -> Pretty.__fits(hardEnds, room - String.displayWidth(t), rest)
+      | Tagged(t, _) | Styled(_, t, _) ->
+        Pretty.__fits(hardEnds, room - String.displayWidth(t), rest)
       | HardLine -> m == Mode.Break || hardEnds
       | BreakParent ->
         if m == Mode.Flat && Bool.not(hardEnds) then
@@ -387,28 +402,37 @@ let __ended(acc: List<String>, pending: List<String>): List<String> =
   List.prepend(List.fold(pending, acc, fun(a, s) -> List.prepend(a, s)), "\n")
 
 
+let __flush(acc: List<String>, parts: List<(String * Option<Tag>)>): List<(String * Option<Tag>)> =
+  match acc with
+  | [] -> parts
+  | _ -> List.prepend(parts, (String.join(List.reverse(acc), ""), None))
+
+
 /// The rendering loop: walk the pending work, emitting text and deciding each group as it is
 /// reached. <param acc> is the output so far, reversed; <param indentDue> the indentation the
-/// line owes; <param pending> the line suffixes waiting for the line to end, in order. Three
-/// arguments rather than a record of them: a record would be built on every step.
+/// line owes and <param pending> the line suffixes waiting for the line to end, in order.
+/// Only a tagged leaf flushes the text so far into <param parts>. Plain documents keep
+/// their single list of strings until the last join.
 let __renderLoop(
   width: Int64,
   col: Int64,
   acc: List<String>,
   indentDue: Int64,
   pending: List<String>,
+  parts: List<(String * Option<Tag>)>,
   items: List<(Int64 * Mode * Doc)>)
-  : List<String> =
+  : List<(String * Option<Tag>)> =
   match items with
-  | [] -> List.fold(pending, acc, fun(a, s) -> List.prepend(a, s))
+  | [] -> __flush(List.fold(pending, acc, fun(a, s) -> List.prepend(a, s)), parts)
   | [(i, m, d), ...rest] ->
     match d with
-    | Empty -> __renderLoop(width, col, acc, indentDue, pending, rest)
-    | BreakParent -> __renderLoop(width, col, acc, indentDue, pending, rest)
-    | LineSuffix(s) -> __renderLoop(width, col, acc, indentDue, List.append(pending, s), rest)
+    | Empty -> __renderLoop(width, col, acc, indentDue, pending, parts, rest)
+    | BreakParent -> __renderLoop(width, col, acc, indentDue, pending, parts, rest)
+    | LineSuffix(s) ->
+      __renderLoop(width, col, acc, indentDue, List.append(pending, s), parts, rest)
     | Text(s, w) ->
       if s == "" then
-        __renderLoop(width, col, acc, indentDue, pending, rest)
+        __renderLoop(width, col, acc, indentDue, pending, parts, rest)
       else
         let written = __written(acc, indentDue, s)
         if w < 0 then
@@ -417,21 +441,26 @@ let __renderLoop(
             |> List.last
             |> Option.withDefault("")
 
-          __renderLoop(width, String.displayWidth(last), written, 0, pending, rest)
+          __renderLoop(width, String.displayWidth(last), written, 0, pending, parts, rest)
         else
-          __renderLoop(width, col + w, written, 0, pending, rest)
+          __renderLoop(width, col + w, written, 0, pending, parts, rest)
+    | Tagged(t, tag) ->
+      let before = __flush((if indentDue > 0 then __written(acc, indentDue, "") else acc), parts)
+      let next = List.prepend(before, (t, Some(tag)))
+      __renderLoop(width, col + String.displayWidth(t), [], 0, pending, next, rest)
     | Styled(opening, t, closing) ->
       let written = List.prepend(List.prepend(__written(acc, indentDue, opening), t), closing)
-      __renderLoop(width, col + String.displayWidth(t), written, 0, pending, rest)
-    | HardLine -> __renderLoop(width, i, __ended(acc, pending), i, [], rest)
+      __renderLoop(width, col + String.displayWidth(t), written, 0, pending, parts, rest)
+    | HardLine -> __renderLoop(width, i, __ended(acc, pending), i, [], parts, rest)
     | Line ->
       match m with
-      | Flat -> __renderLoop(width, col + 1, __written(acc, indentDue, " "), 0, pending, rest)
-      | Break -> __renderLoop(width, i, __ended(acc, pending), i, [], rest)
+      | Flat ->
+        __renderLoop(width, col + 1, __written(acc, indentDue, " "), 0, pending, parts, rest)
+      | Break -> __renderLoop(width, i, __ended(acc, pending), i, [], parts, rest)
     | SoftLine ->
       match m with
-      | Flat -> __renderLoop(width, col, acc, indentDue, pending, rest)
-      | Break -> __renderLoop(width, i, __ended(acc, pending), i, [], rest)
+      | Flat -> __renderLoop(width, col, acc, indentDue, pending, parts, rest)
+      | Break -> __renderLoop(width, i, __ended(acc, pending), i, [], parts, rest)
     | Concat(a, b) ->
       __renderLoop(
         width,
@@ -439,41 +468,40 @@ let __renderLoop(
         acc,
         indentDue,
         pending,
+        parts,
         List.prepend(List.prepend(rest, (i, m, b)), (i, m, a)))
     | Nest(j, x) ->
-      __renderLoop(width, col, acc, indentDue, pending, List.prepend(rest, (i + j, m, x)))
+      __renderLoop(width, col, acc, indentDue, pending, parts, List.prepend(rest, (i + j, m, x)))
     | Group(x, w) ->
       // The one decision this whole module exists to make. Inside a flat group it is made
       // already: that group's check covered this one.
-      if m == Mode.Flat || w >= 0 && __fits(false, width - col - w, rest) then
-        __renderLoop(width, col, acc, indentDue, pending, List.prepend(rest, (i, Mode.Flat, x)))
-      else
-        __renderLoop(width, col, acc, indentDue, pending, List.prepend(rest, (i, Mode.Break, x)))
-    | Align(x) -> __renderLoop(width, col, acc, indentDue, pending, List.prepend(rest, (col, m, x)))
+      let mode =
+        if m == Mode.Flat || w >= 0 && __fits(false, width - col - w, rest) then
+          Mode.Flat
+        else
+          Mode.Break
+
+      __renderLoop(width, col, acc, indentDue, pending, parts, List.prepend(rest, (i, mode, x)))
+    | Align(x) ->
+      __renderLoop(width, col, acc, indentDue, pending, parts, List.prepend(rest, (col, m, x)))
     | IfFlat(a, b) ->
       let chosen = if m == Mode.Flat then a else b
-      __renderLoop(width, col, acc, indentDue, pending, List.prepend(rest, (i, m, chosen)))
+      __renderLoop(width, col, acc, indentDue, pending, parts, List.prepend(rest, (i, m, chosen)))
     | FitsOr(a, b) ->
-      match m with
-      | Flat ->
-        __renderLoop(width, col, acc, indentDue, pending, List.prepend(rest, (i, Mode.Flat, a)))
-      | Break ->
-        let first = __fits(true, width - col, List.prepend(rest, (i, Mode.Flat, a)))
-        let chosen = if first then a else b
-        __renderLoop(
-          width,
-          col,
-          acc,
-          indentDue,
-          pending,
-          List.prepend(rest, (i, Mode.Break, chosen)))
+      let chosen =
+        if m == Mode.Flat || __fits(true, width - col, List.prepend(rest, (i, Mode.Flat, a))) then
+          a
+        else
+          b
+
+      __renderLoop(width, col, acc, indentDue, pending, parts, List.prepend(rest, (i, m, chosen)))
     | Paragraphs(ps, flat) ->
       let laid =
         match m with
         | Flat -> __joined(ps, flat)
         | Break -> __laidOut(width, i, ps)
 
-      __renderLoop(width, col, acc, indentDue, pending, List.prepend(rest, (i, m, laid)))
+      __renderLoop(width, col, acc, indentDue, pending, parts, List.prepend(rest, (i, m, laid)))
 
 
 /// `__renderLoop` without the output: whether laying the work out ends a line anywhere.
@@ -486,7 +514,7 @@ let __breaksLoop(width: Int64, col: Int64, items: List<(Int64 * Mode * Doc)>): B
     | BreakParent -> __breaksLoop(width, col, rest)
     | LineSuffix(_) -> __breaksLoop(width, col, rest)
     | Text(_, w) -> if w < 0 then true else __breaksLoop(width, col + w, rest)
-    | Styled(_, t, _) -> __breaksLoop(width, col + String.displayWidth(t), rest)
+    | Tagged(t, _) | Styled(_, t, _) -> __breaksLoop(width, col + String.displayWidth(t), rest)
     | HardLine -> true
     | Line ->
       match m with
@@ -533,6 +561,14 @@ let isMultiLine(width: Int64, doc: Doc): Bool =
 /// to the next break that ends a line, so a group isn't kept flat only to have the text after it
 /// overflow anyway.
 let render(width: Int64, doc: Doc): String =
-  __renderLoop(width, 0, [], 0, [], [ (0, Mode.Break, doc) ])
-  |> List.reverse
-  |> String.join("")
+  match renderParts(width, doc) with
+  | [(text, _)] -> text
+  | parts ->
+    parts
+    |> List.map(Tuple2.first)
+    |> String.join("")
+
+
+/// The same layout as `render`, with each tagged label kept separate from surrounding text.
+let renderParts(width: Int64, doc: Doc): List<(String * Option<Tag>)> =
+  __renderLoop(width, 0, [], 0, [], [], [ (0, Mode.Break, doc) ]) |> List.reverse

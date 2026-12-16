@@ -299,3 +299,20 @@ module LineSuffix =
             Stdlib.Pretty.vsep(
               [ Stdlib.Pretty.concat(t("ab"), note(" // long")), t("cd") ])))
         |> Stdlib.Test.equal("ab cd // long") ])
+
+
+/// A label is measured once, and only the selected layout contributes its tags.
+test taggedLayout =
+  let tag = Pretty.Tag { kind = "fn", path = [ "Me", "twice" ] }
+  let name = Pretty.Doc.Tagged("twice", tag)
+  let doc = Pretty.hang(2, t("apply"), [ name ])
+  Test.all(
+    [ r(11, doc) |> Test.equal("apply twice")
+
+      r(10, doc) |> Test.equal("apply\n  twice")
+
+      Pretty.renderParts(10, doc)
+      |> Test.equal([ ("apply\n  ", None), ("twice", Some(tag)) ])
+
+      Pretty.renderParts(12, doc)
+      |> Test.equal([ ("apply ", None), ("twice", Some(tag)) ]) ])

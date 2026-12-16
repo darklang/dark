@@ -21,6 +21,7 @@
 ///   item-page.dark          an item's page: source, access, references and tests
 ///   render.dark             scrollable lines, titled panes and the selection row
 ///   peek.dark               the side panel's pages for referenced items
+///   panel-links.dark        follow references from the side panel
 ///   runs.dark               recorded runs: replay, values beside calls, trace pages
 ///   authoring.dark          saving a declaration written in the editor or a form
 ///   workspace.dark          the workspace itself: search, completions, history and panel tabs
