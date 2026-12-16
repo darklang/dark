@@ -1,5 +1,5 @@
-/// `dark ps`: what is running. First this `dark`'s own processes as a tree, then every other
-/// Dark process on this machine (a serve, a daemon, another terminal), from the registry each
+/// `dark ps`: what is running. In the workspace or a REPL, first its own processes as a tree;
+/// then, from a shell too, every other Dark process on this machine (a serve, a daemon, another terminal), from the registry each
 /// one writes at startup.
 ///
 /// The two tables are different things, which is why they are two tables. A row in the first is
@@ -223,26 +223,30 @@ let machineRows(): List<List<String>> =
   machineEntries() |> Stdlib.List.map(fun((_, cells)) -> cells)
 
 
-/// Both sections always print, with `(none)` under an empty one: a heading that appears one
+/// Every section always prints, with `(none)` under an empty one: a heading that appears one
 /// time and not the next reads as a bug.
-let printMachine(): Unit =
-  Stdlib.printLine("")
-  Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText("other Dark processes on this machine"))
+let printMachine(heading: String): Unit =
+  Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText(heading))
   match machineRows() with
   | [] -> Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText("  (none)"))
   | rows -> Stdlib.Cli.UI.Table.print(machineColumns, rows)
 
 
-/// This instance first: it is the one the reader is standing in, and the one whose rows the
-/// other verbs take. The machine follows, as context.
-let printList(branchId: Uuid): Unit =
-  let me = Stdlib.display(Stdlib.Cli.Sys.currentPid())
-  Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"this instance (pid {me})"))
-  match treeRows(branchId, LanguageTools.Exec.list()) with
-  | [] -> Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText("  (nothing running)"))
-  | rows -> Stdlib.Cli.UI.Table.print(localColumns, rows)
+/// From a shell, this instance is the `ps` itself and nothing else, so only the machine prints.
+/// In the workspace or a REPL this instance comes first: it is the one the reader is standing
+/// in, and the one whose rows the other verbs take. The machine follows, as context.
+let printList(branchId: Uuid, fromShell: Bool): Unit =
+  if fromShell then
+    printMachine("Dark processes on this machine")
+  else
+    let me = Stdlib.display(Stdlib.Cli.Sys.currentPid())
+    Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"this instance (pid {me})"))
+    match treeRows(branchId, LanguageTools.Exec.list()) with
+    | [] -> Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText("  (nothing running)"))
+    | rows -> Stdlib.Cli.UI.Table.print(localColumns, rows)
 
-  printMachine()
+    Stdlib.printLine("")
+    printMachine("other Dark processes on this machine")
 
 
 /// How `ps show` prints ids: `--full` asks for the whole uuid.
@@ -402,7 +406,7 @@ let execute(state: AppState, args: List<String>): AppState =
     if wantsJson then
       exitWith(state, printJson(state.currentBranchId))
     else
-      printList(state.currentBranchId)
+      printList(state.currentBranchId, state.nonInteractive)
       state
   | ["--watch"] ->
     let view =
@@ -487,8 +491,8 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
 
 
 let help(_state: AppState): String =
-  [ "Usage: ps                what is running: this instance's processes as a tree,"
-    "                         then the other Dark processes on this machine"
+  [ "Usage: ps                what is running: the Dark processes on this machine; in the"
+    "                         workspace or a REPL, first its own processes as a tree"
     "       ps --watch         the same, repainting; up/down move, c cancel, k kill, esc quit"
     "       ps --json          the same two groups as JSON, for something that is not a person"
     "       ps show <id>       one process: status, steps, memory, call stack"
@@ -496,7 +500,7 @@ let help(_state: AppState): String =
     "       ps cancel <id>     stop it as soon as the work it is doing finishes"
     "       ps kill <id>       stop it now (for one stuck in a call that never returns)"
     ""
-    "`processes` is the long name, and an id can be a pid from the second table."
+    "`processes` is the long name, and an id can be a pid from the machine table."
     "Both stops take the process's children with it."
     "`dark docs processes` has the rest." ]
   |> Stdlib.String.join("\n")

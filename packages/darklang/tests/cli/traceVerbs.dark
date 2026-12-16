@@ -819,11 +819,9 @@ test twoNamesForOneFunctionFindTheSameRuns = Traces.withTraces(fun i ->
         "asking by name alone used to answer nothing") ]))
 
 
-/// `ps` prints this instance's table first, then the machine's, and refuses an
-/// unknown id.
-test psListsThisInstanceThenTheMachine = Instance.withInstance(fun i ->
-  // The columns are as wide as their widest cell and the header is bold, so the
-  // colour is stripped and the header matched word by word.
+/// From a shell, `ps` prints only the machine's table: this instance would only ever hold the
+/// `ps` itself. It refuses an unknown id.
+test psFromAShellListsTheMachine = Instance.withInstance(fun i ->
   let out =
     Stdlib.Regex.replaceAll(
       Instance.output(i, [ "ps" ]),
@@ -831,30 +829,22 @@ test psListsThisInstanceThenTheMachine = Instance.withInstance(fun i ->
       "")
     |> Stdlib.Result.withDefault("")
 
-  let header =
-    lines(out)
-    |> Stdlib.List.findFirst(fun l -> Stdlib.String.startsWith(l, "id "))
-    |> Stdlib.Option.withDefault("")
-
-  let here =
-    Stdlib.String.indexOf(out, "this instance (pid")
-    |> Stdlib.Option.withDefault(-1)
-
-  let elsewhere =
-    Stdlib.String.indexOf(out, "other Dark processes on this machine")
-    |> Stdlib.Option.withDefault(-1)
-
   let missing = Instance.said(i, [ "ps", "show", "nope" ])
   Stdlib.Test.all(
-    [ Instance.says(out, "this instance (pid", "the local table is captioned")
-      Instance.says(header, "what it runs", "with its columns")
-      Instance.says(header, "status", "with its columns")
-      Instance.says(header, "steps", "with its columns")
-      Stdlib.Test.expect(
-        elsewhere > 0,
-        $"the machine's table is always there: {out}")
+    [ Stdlib.Test.expect(
+        Stdlib.String.startsWith(out, "Dark processes on this machine"),
+        $"the machine's table is captioned and comes first: {out}")
 
-      Stdlib.Test.expect(here < elsewhere, "this instance's table comes first")
+      Instance.doesNotSay(
+        out,
+        "this instance",
+        "the shell's own `ps` is not listed")
+
+      Instance.doesNotSay(
+        out,
+        "executeCliCommand",
+        "the shell's own `ps` is not listed")
+
       Instance.says(
         missing,
         "no process whose id starts with nope",
