@@ -164,23 +164,6 @@ let followedOnBranch(rows: List<SCM.PackageOps.OpRow>, name: String): Bool =
     |> Stdlib.Option.withDefault(false)
 
 
-/// <param e>'s source against the parent's, as `diff --source` shows it; none when only what it
-/// uses changed.
-let hunkOf(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): List<String> =
-  let render(hash: String): String =
-    match SCM.Branches.parseFqn(e.name) with
-    | Some((owner, modules, leaf)) ->
-      Conflicts.renderAt(branchId, e.kind, hash, SCM.Deps.locationOf(owner, modules, leaf))
-    | None -> Conflicts.renderItem(branchId, e.kind, hash, leafOf(e.name))
-
-  let newText = render(e.hash)
-  if e.change == "new" then
-    Stdlib.String.splitOnNewline(newText) |> Stdlib.List.map(fun l -> "+ " + l)
-  else
-    let diff = Stdlib.Diff.lines(render(e.parentHash), newText)
-    if Commits.changedLines(diff) then Commits.hunks(diff) else []
-
-
 /// What the parent binds that <param branchId> took away.
 let removedBindings(branchId: Uuid): List<SCM.Conflicts.Binding> =
   let parent = SCM.PackageOps.branchParentOf(branchId)
@@ -500,7 +483,12 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
         |> Stdlib.List.unique
 
       let was = renamedFrom(e)
-      let diff = if was == "" then hunkOf(branchId, e) else []
+      let diff =
+        if was == "" then
+          let d = SourceDiff.ofEntry(branchId, e)
+          if SourceDiff.changed(d) then SourceDiff.hunks(d) else []
+        else
+          []
 
       // the same source with a new hash only follows what it uses
       let change =

@@ -232,18 +232,17 @@ let changeOf(
     let newHash =
       LanguageTools.ProgramTypes.hashToString(LanguageTools.ProgramTypes.Reference.hash(target))
 
-    let newText = Conflicts.renderAt(branchId, kind, newHash, loc)
     let before = if c.parent == "" then None else SCM.PackageOps.bindingAsOfCommit(loc, c.parent)
-    match before with
-    | None ->
-      let block = Stdlib.String.split(newText, "\n") |> Stdlib.List.map(fun l -> "+ " + l)
-      Some((line(Changes.Mark.New, kind, nameOf(loc), []), block))
-    | Some(old) ->
-      let diff = Stdlib.Diff.lines(Conflicts.renderAt(branchId, kind, old, loc), newText)
-      if changedLines(diff) then
-        Some((line(Changes.Mark.Changed, kind, nameOf(loc), []), hunks(diff)))
+    let diff = SourceDiff.ofItem(branchId, kind, loc, before, newHash)
+    let mark =
+      if Stdlib.Option.isNone(before) then
+        Changes.Mark.New
+      else if SourceDiff.changed(diff) then
+        Changes.Mark.Changed
       else
-        Some((line(Changes.Mark.Followed, kind, nameOf(loc), []), []))
+        Changes.Mark.Followed
+
+    Some((line(mark, kind, nameOf(loc), []), SourceDiff.hunks(diff)))
   | Rename(oldLoc, newLoc, target, _, _) ->
     Some(
       (line(Changes.Mark.Changed, kindOf(target), nameOf(newLoc), [ "was " + nameOf(oldLoc) ]), []))
@@ -257,41 +256,6 @@ let changeOf(
           []),
         []))
   | _ -> None
-
-
-let changedLines(diff: List<Stdlib.Diff.DiffLine>): Bool =
-  Stdlib.List.any(diff, fun l ->
-    match l with
-    | Same(_) -> false
-    | _ -> true)
-
-
-/// <param diff> as `+ `/`- `/`  ` lines, keeping two unchanged lines around each change.
-let hunks(diff: List<Stdlib.Diff.DiffLine>): List<String> =
-  let lines = Stdlib.List.indexedMap(diff, fun(i, l) -> (i, l))
-  let changedAt =
-    lines
-    |> Stdlib.List.filterMap(fun((i, l)) ->
-      match l with
-      | Same(_) -> None
-      | _ -> Some(i))
-
-  let near(i: Int64): Bool = Stdlib.List.any(changedAt, fun j -> i - j <= 2 && j - i <= 2)
-  let (out, _) = Stdlib.List.fold(lines, ([], false), fun(acc, (i, l)) ->
-    let (out, skipped) = acc
-    if near(i) then
-      let gap = if skipped && Stdlib.Bool.not(Stdlib.List.isEmpty(out)) then [ "  ..." ] else []
-      let line =
-        match l with
-        | Same(t) -> "  " + t
-        | Added(t) -> "+ " + t
-        | Removed(t) -> "- " + t
-
-      (Stdlib.List.concat(out, Stdlib.List.append(gap, line)), false)
-    else
-      (out, true))
-
-  out
 
 
 let helpShow(_state: AppState): String =
