@@ -57,7 +57,8 @@ let unset (key : string) : unit =
 
 
 /// The keys a person sets with `dark config set`. Each is read by something: the boot
-/// (`startupSettings` in `Cli.fs`), `serve`, the HTTP guard, the workbench header, or the listings.
+/// (`startupSettings` in `Cli.fs`), `serve`, the HTTP guard, the workspace header, the listings,
+/// or the tour.
 let settings : List<string> =
   [ "exec.workers"
     "exec.policy"
@@ -77,7 +78,8 @@ let settings : List<string> =
     "trace.keep"
     "trace.maxMb"
     "listing.types"
-    "instance.name" ]
+    "instance.name"
+    "ai.agent" ]
 
 /// The settings that open HTTP's network guard or decide what traces record, the grant calls
 /// the person allowed, and their answer to the starter-set offer. They are the person's to change,
@@ -169,6 +171,11 @@ let check
       Error $"{key} is names, short or full"
   elif key = "instance.name" then
     if value.Trim() = "" then Error $"{key} needs a name" else Ok()
+  elif key = "ai.agent" then
+    if List.contains value [ "claude"; "codex" ] then
+      Ok()
+    else
+      Error $"{key} is claude or codex"
   elif key = "instance.id" then
     Error "instance.id is made once for this install, and cannot be set"
   elif key = "current_branch" || key = "current_branch_name" then

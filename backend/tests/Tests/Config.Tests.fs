@@ -95,6 +95,8 @@ let tests =
         Expect.isOk (check "test.anything" "") "a test key may hold empty"
         Expect.isError (check "instance.name" "  ") "a name is not blank"
         Expect.isOk (check "instance.name" "laptop") "a name"
+        Expect.isOk (check "ai.agent" "codex") "an agent the tour runs"
+        Expect.isError (check "ai.agent" "gpt") "and not one it does not"
       }
 
       testTask "instance.id is made once, and kept" {

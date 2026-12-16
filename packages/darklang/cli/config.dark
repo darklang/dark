@@ -106,7 +106,12 @@ let settings(): List<Setting> =
     Setting
       { key = "instance.name"
         what = "The name in the header of `dark`'s screen"
-        byDefault = "this machine's hostname" } ]
+        byDefault = "this machine's hostname" }
+
+    Setting
+      { key = "ai.agent"
+        what = "The agent the tour's \"try with ai\" runs: claude or codex"
+        byDefault = "claude" } ]
 
 
 /// One row of `config list`: the value in effect, and where it came from.

@@ -222,9 +222,18 @@ type PanelWidth =
 
 
 /// State of the current agent session.
+/// The agent the tour's "try with ai" runs, as `config set ai.agent` says.
+type AiAgent =
+  | Claude
+  | Codex
+
+
 type AiRun =
   { /// Poll the log while the agent runs.
     running: Bool
+
+    /// The agent that wrote the log and owns the session.
+    agent: AiAgent
 
     /// Agent log path. Each line contains a JSON event or the completion marker.
     log: String
