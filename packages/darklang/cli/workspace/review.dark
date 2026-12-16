@@ -8,10 +8,10 @@ module Darklang.Cli.Workspace
 val reviewUsedByShown = 8
 
 
-/// Load the diff, callers and tests for one change.
-let reviewChangeOf(state: State, fresh: FreshNames, name: String): ReviewChange =
+/// One change of the review record, with its diff as the screen draws it.
+let reviewChangeOf(state: State, item: Review.Item, folded: List<String>): ReviewChange =
   let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
-  let lines = sourceDiffFor(state.branchId, name)
+  let lines = sourceDiffFor(state.branchId, item.name)
   let diff =
     lines
     |> Stdlib.List.map(fun dl ->
@@ -29,27 +29,21 @@ let reviewChangeOf(state: State, fresh: FreshNames, name: String): ReviewChange 
       | Removed(text) -> "-" + text)
     |> Stdlib.String.join("\n")
 
-  let edited =
-    lines
-    |> Stdlib.List.any(fun dl ->
-      match dl with
-      | Same(_) -> false
-      | _ -> true)
-
-  let (usedBy, tests) =
-    match referenceAt(state.branchId, Stdlib.String.split(name, ".")) with
-    | Some(ref) -> Review.usersOf(state.branchId, name, ref.kind)
-    | None -> ([], [])
-
   ReviewChange
-    { name = name
-      isNew = Stdlib.List.contains(fresh.added, name)
-      followsOnly = Stdlib.Bool.not(edited)
+    { name = item.name
+      isNew = item.change == "new"
+      followsOnly = item.change == "followed"
       diff = diff
       diffText = diffText
-      usedBy = usedBy
-      tests = tests
+      usedBy = item.usedBy
+      tests = item.testNames
+      folded = folded
       results = [] }
+
+
+/// The changes the screen lists: the items `dark review` lists, with the same folding.
+let reviewChangesFrom(state: State, r: Review.Record): List<ReviewChange> =
+  Review.listed(r) |> Stdlib.List.map(fun((item, folded)) -> reviewChangeOf(state, item, folded))
 
 
 /// Does the current diff match the reviewed version of <param change>?
@@ -59,14 +53,7 @@ let reviewIsReviewed(state: State, change: ReviewChange): Bool =
 
 /// Load the draft and select the first unreviewed change.
 let reviewOpened(state: State): State =
-  let fresh = freshNames(state.branchId)
-  let read = fresh.uncommitted |> Stdlib.List.map(fun name -> reviewChangeOf(state, fresh, name))
-  // List direct edits before changes caused by updated dependencies.
-  let changes =
-    Stdlib.List.concat(
-      read |> Stdlib.List.filter(fun c -> Stdlib.Bool.not(c.followsOnly)),
-      read |> Stdlib.List.filter(fun c -> c.followsOnly))
-
+  let changes = reviewChangesFrom(state, Review.draftRecord(state.branchId))
   let first =
     Stdlib.List.findFirstIndex(changes, fun c -> Stdlib.Bool.not(reviewIsReviewed(state, c)))
     |> Stdlib.Option.withDefault(0)
@@ -174,15 +161,14 @@ let withReview(state: State, mode: ReviewMode): State =
 /// Return the reviewed names for a partial commit. If all or none are reviewed, return an empty
 /// list to commit the entire draft.
 let reviewPicks(state: State, mode: ReviewMode): List<String> =
-  let marked =
-    mode.changes
-    |> Stdlib.List.filter(fun c -> reviewIsReviewed(state, c))
-    |> Stdlib.List.map(fun c -> c.name)
-
+  let marked = mode.changes |> Stdlib.List.filter(fun c -> reviewIsReviewed(state, c))
   if Stdlib.List.length(marked) == Stdlib.List.length(mode.changes) then
     []
   else
+    // what follows a change goes with it
     marked
+    |> Stdlib.List.map(fun c -> Stdlib.List.prepend(c.folded, c.name))
+    |> Stdlib.List.flatten
 
 
 /// Mark all changes, or clear the marks if all are already reviewed.
@@ -482,6 +468,13 @@ let reviewDetailLines(change: ReviewChange): List<String> =
           change.diff)
       else
         change.diff
+
+      if Stdlib.List.isEmpty(change.folded) then
+        []
+      else
+        Stdlib.List.concat(
+          [ "", heading("followed", Stdlib.List.length(change.folded)) ],
+          change.folded |> Stdlib.List.map(fun n -> "  " + n))
 
       [ "", heading("used by", Stdlib.List.length(change.usedBy)) ]
       usedBy

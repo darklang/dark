@@ -419,6 +419,9 @@ type ReviewChange =
     /// Fully qualified names of tests that exercise the item directly or through callers.
     tests: List<String>
 
+    /// Items that only followed this change, folded under it.
+    folded: List<String>
+
     /// Results from pressing `t`, initially empty. Run the tests because `dark test run` does
     /// not cache failures.
     results: List<Packages.Test.TestJson> }

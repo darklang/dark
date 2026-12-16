@@ -1,6 +1,13 @@
 /// `dark review <branch>`: everything a person needs to say yes or no to a branch, one record per
-/// item it changes, in dependency order (what an item uses comes before it).
+/// item it changes, in dependency order (what an item uses comes before it). The review screen
+/// (^r) shows the same record for the draft.
 module Darklang.Cli.Review
+
+/// What a review covers: a branch's commits against its parent, or the uncommitted draft.
+type Scope =
+  | Branch
+  | Draft
+
 
 /// One item the branch changes.
 type Item =
@@ -34,7 +41,10 @@ type Item =
     /// What this version may do that the parent's didn't; everything it may do when new.
     newEffects: List<String>
 
-    /// The tests that use it, directly or through other code, and how they went.
+    /// The tests that reach it, directly or through other code.
+    testNames: List<String>
+
+    /// How those tests went, when they ran.
     tests: List<Packages.Test.TestJson>
 
     /// The items that use it, tests left out.
@@ -316,7 +326,6 @@ let riskOf(item: Item, signatureChanged: Bool): (String * List<String>) =
 
 /// Run <param tests> the way `test run` does, reusing cached passes, and say how each went.
 let runTests(
-  state: AppState,
   branchId: Uuid,
   tests:
     List<
@@ -355,14 +364,46 @@ let runTests(
     counts.results |> Stdlib.List.sortBy(fun t -> t.name)
 
 
-/// The review record for <param branchId>, running the tests it touches.
-let record(state: AppState, branchId: Uuid, branchRef: String): Record =
+/// The draft's bindings as diff entries against what each name had before the draft.
+let draftEntries(branchId: Uuid): List<SCM.PackageOps.BranchDiffEntry> =
+  Commit.previousHashesOfAll(branchId, SCM.PackageOps.draftBindingsFor(branchId))
+  |> Stdlib.List.map(fun((b, previous)) ->
+    let parentHash =
+      match previous with
+      | [] -> ""
+      | [prev, ...] -> LanguageTools.ProgramTypes.hashToString(prev)
+
+    SCM.PackageOps.BranchDiffEntry
+      { name = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
+        kind = b.itemType
+        change = if parentHash == "" then "new" else "changed"
+        parentHash = parentHash
+        hash = b.hash })
+
+
+/// The review record for a branch's commits, running the tests it touches.
+let record(branchId: Uuid, branchRef: String): Record =
+  recordOf(branchId, branchRef, Scope.Branch, true)
+
+
+/// The review record for the uncommitted draft on <param branchId>; its tests are listed, not run.
+let draftRecord(branchId: Uuid): Record =
+  recordOf(branchId, "uncommitted", Scope.Draft, false)
+
+
+let recordOf(branchId: Uuid, subject: String, scope: Scope, runsTests: Bool): Record =
   // by module, then name, so where dependencies don't decide the order, `diff` and `review` agree
   let entries =
-    SCM.PackageOps.branchDiffEntries(branchId)
+    (match scope with
+     | Branch -> SCM.PackageOps.branchDiffEntries(branchId)
+     | Draft -> draftEntries(branchId))
     |> Stdlib.List.sortBy(fun e -> (moduleOf(e.name), e.name))
 
-  let gone = removedBindings(branchId)
+  let gone =
+    match scope with
+    | Branch -> removedBindings(branchId)
+    | Draft -> []
+
   let renamedFrom(e: SCM.PackageOps.BranchDiffEntry): String =
     if e.change == "new" then
       gone
@@ -396,14 +437,14 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
     |> Stdlib.Dict.fromEntries
 
   let testItems =
-    if Stdlib.Dict.isEmpty(wanted) then
+    if Stdlib.Dict.isEmpty(wanted) || Stdlib.Bool.not(runsTests) then
       []
     else
       Packages.Test.liveTests(branchId, [], "")
       |> Stdlib.List.filter(fun item ->
         Stdlib.Dict.containsKey(wanted, Packages.Test.fullPath(item)))
 
-  let results = runTests(state, branchId, testItems)
+  let results = runTests(branchId, testItems)
   // `test run` names a test in a group `Module › group › name`; the walk knows it as `Module.name`.
   let resultsByPath =
     testItems
@@ -452,17 +493,20 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
         |> Stdlib.List.unique
 
       let was = renamedFrom(e)
+      let diff = if was == "" then hunkOf(branchId, e) else []
+
+      // the same source with a new hash only follows what it uses
       let change =
         if was != "" then
           "renamed"
         else if e.change == "new" then
           "new"
-        else if followedOnBranch(rows, e.name) then
+        else if followedOnBranch(rows, e.name) || Stdlib.List.isEmpty(diff) then
           "followed"
         else
           "edited"
 
-      let hunk = if change == "followed" || change == "renamed" then [] else hunkOf(branchId, e)
+      let hunk = if change == "followed" then [] else diff
 
       let newEffects =
         if e.kind != "fn" then
@@ -501,6 +545,7 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
             follows = []
             hunk = hunk
             newEffects = newEffects
+            testNames = Stdlib.Dict.get(testsOf, e.name) |> Stdlib.Option.withDefault([])
             tests =
               Stdlib.Dict.get(testsOf, e.name)
               |> Stdlib.Option.withDefault([])
@@ -538,6 +583,7 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
             follows = []
             hunk = []
             newEffects = []
+            testNames = []
             tests = []
             usedBy = Stdlib.Tuple2.first(usersOf(branchId, name, b.itemType))
             typeCheck = "checked"
@@ -580,21 +626,32 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
 
       { r with grant = grant })
 
+  let onBranch = scope == Scope.Branch
   Record
-    { branch = branchRef
-      parent = Stdlib.Tuple2.second(Branch.parentOf(branchId))
+    { branch = subject
+      parent =
+        if onBranch then
+          Stdlib.Tuple2.second(Branch.parentOf(branchId))
+        else
+          SCM.PackageOps.branchName(branchId)
       commits =
-        (SCM.Commits.query(SCM.Commits.CommitFilter.OnBranch(branchId), -1)).commits
-        |> Stdlib.List.filter(fun c -> Stdlib.Bool.not(c.housekeeping))
-        |> Stdlib.List.map(fun c -> c.message)
-        |> Stdlib.List.reverse
-      uncommittedOps = SCM.PackageOps.draftOpCountFor(branchId)
+        if onBranch then
+          (SCM.Commits.query(SCM.Commits.CommitFilter.OnBranch(branchId), -1)).commits
+          |> Stdlib.List.filter(fun c -> Stdlib.Bool.not(c.housekeeping))
+          |> Stdlib.List.map(fun c -> c.message)
+          |> Stdlib.List.reverse
+        else
+          []
+      uncommittedOps = if onBranch then SCM.PackageOps.draftOpCountFor(branchId) else 0
       items = items
       tests = results
       reach = reach
       conflicts =
-        SCM.PackageOps.branchPreview(branchId)
-        |> Stdlib.List.map(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name))
+        if onBranch then
+          SCM.PackageOps.branchPreview(branchId)
+          |> Stdlib.List.map(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name))
+        else
+          []
       typeCheck = verdictText(report.verdict) }
 
 
@@ -649,9 +706,10 @@ let riskLine(item: Item, pretty: Bool): String =
   let facts =
     Stdlib.List.concat(
       item.reasons,
-      (match testsText(item.tests) with
-       | "" -> []
-       | t -> if Stdlib.List.isEmpty(failing(item.tests)) then [ t ] else []))
+      (match testsText(item.tests), Stdlib.List.length(item.testNames) with
+       | "", 0 -> []
+       | "", n -> [ Text.plural(n, "test") + " not run" ]
+       | t, _ -> if Stdlib.List.isEmpty(failing(item.tests)) then [ t ] else []))
 
   match facts with
   | [] -> label
@@ -706,6 +764,29 @@ let verdict(r: Record): String =
   $"{r.branch} vs {r.parent}: " + Stdlib.String.join(parts, "; ")
 
 
+/// Whether <param item> only followed a change and has nothing of its own to say.
+let quiet(item: Item): Bool =
+  item.change == "followed"
+  && item.risk == "low"
+  && Stdlib.List.isEmpty(note(item))
+  && Stdlib.Bool.not(Stdlib.List.isEmpty(item.follows))
+
+
+/// The items a review lists, in order, each with the quiet followed items folded under it. Both
+/// `dark review` and the review screen list these.
+let listed(r: Record): List<(Item * List<String>)> =
+  let folded =
+    r.items
+    |> Stdlib.List.filter(quiet)
+    |> Stdlib.List.groupBy(fun i -> Stdlib.List.head(i.follows) |> Stdlib.Option.withDefault(""))
+    |> Stdlib.List.map(fun((root, items)) -> (root, items |> Stdlib.List.map(fun i -> i.name)))
+    |> Stdlib.Dict.fromEntries
+
+  r.items
+  |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(quiet(i)))
+  |> Stdlib.List.map(fun i -> (i, Stdlib.Dict.get(folded, i.name) |> Stdlib.Option.withDefault([])))
+
+
 /// How many followed names a change's line lists before counting the rest.
 val followedShown = 8
 
@@ -732,19 +813,6 @@ let printRecord(r: Record, output: Output.Mode): Unit =
     | "removed" -> paint(Stdlib.Cli.UI.Colors.redText, "-")
     | _ -> paint(Stdlib.Cli.UI.Colors.yellowText, "~")
 
-  // a followed item with nothing of its own to say is a name on the line of the change it follows
-  let quiet(item: Item): Bool =
-    item.change == "followed"
-    && item.risk == "low"
-    && Stdlib.List.isEmpty(note(item))
-    && Stdlib.Bool.not(Stdlib.List.isEmpty(item.follows))
-
-  let folded =
-    r.items
-    |> Stdlib.List.filter(quiet)
-    |> Stdlib.List.groupBy(fun i -> Stdlib.List.head(i.follows) |> Stdlib.Option.withDefault(""))
-    |> Stdlib.Dict.fromEntries
-
   let foldedLine(names: List<String>): String =
     let n = Stdlib.List.length(names)
     let shown = Stdlib.String.join(Stdlib.List.take(names, followedShown), ", ")
@@ -755,9 +823,8 @@ let printRecord(r: Record, output: Output.Mode): Unit =
     else
       Stdlib.String.join([ ">", count, shown + more ], "\t")
 
-  r.items
-  |> Stdlib.List.filter(fun item -> Stdlib.Bool.not(quiet(item)))
-  |> Stdlib.List.iter(fun item ->
+  listed(r)
+  |> Stdlib.List.iter(fun((item, folded)) ->
     let kind = Stdlib.String.padEnd(kindText(item.kind), ' ', kindWidth)
     let notes = note(item)
     let facts =
@@ -787,10 +854,10 @@ let printRecord(r: Record, output: Output.Mode): Unit =
         Stdlib.printLine("    " + paint(Stdlib.Cli.UI.Colors.redText, "FAIL") + " " + t.name)
         t.messages |> Stdlib.List.iter(fun m -> Stdlib.printLine("      " + m)))
 
-      Stdlib.Dict.get(folded, item.name)
-      |> Stdlib.Option.toList
-      |> Stdlib.List.iter(fun follows ->
-        Stdlib.printLine("    " + foldedLine(follows |> Stdlib.List.map(fun i -> i.name))))
+      if Stdlib.List.isEmpty(folded) then
+        ()
+      else
+        Stdlib.printLine("    " + foldedLine(folded))
     else
       ())
 
@@ -820,41 +887,33 @@ let blocks(r: Record): Bool =
 /// `dark review [<branch>] [--json]`
 let execute(state: AppState, args: List<String>): AppState =
   let refs = args |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(Stdlib.String.startsWith(a, "-")))
-  let target =
-    match refs with
-    | [name] -> Some(name)
-    | _ ->
-      if SCM.Branch.isMain(state.currentBranchId) then
-        None
-      else
-        Some(SCM.PackageOps.branchName(state.currentBranchId))
+  let answer(r: Record): AppState =
+    let answered =
+      match state.output with
+      | Json -> Output.answer(state, (fun () -> state), fun () -> r)
+      | output ->
+        if Stdlib.List.isEmpty(r.items) then
+          Stdlib.printLine(verdict(r))
+        else
+          printRecord(r, output)
 
-  match target with
-  | None ->
-    printErr("`dark review` takes a branch.")
-    Stderr.usage("review <branch> [--json]")
-    printHint("`dark branches` lists them.")
-    failed(state)
-  | Some(branchRef) ->
+        state
+
+    if blocks(r) then { answered with exitCode = 1 } else answered
+
+  match refs with
+  | [] -> answer(draftRecord(state.currentBranchId))
+  | [branchRef] ->
     match Branch.resolveRef(branchRef) with
     | None -> failed(state)
     | Some(branchId) when SCM.Branch.isMain(branchId) ->
       printErr("main has no parent to review against.")
       failed(state)
-    | Some(branchId) ->
-      let r = record(state, branchId, branchRef)
-      let answered =
-        match state.output with
-        | Json -> Output.answer(state, (fun () -> state), fun () -> r)
-        | output ->
-          if Stdlib.List.isEmpty(r.items) then
-            Stdlib.printLine(verdict(r))
-          else
-            printRecord(r, output)
-
-          state
-
-      if blocks(r) then { answered with exitCode = 1 } else answered
+    | Some(branchId) -> answer(record(branchId, branchRef))
+  | _ ->
+    printErr("`dark review` takes one branch.")
+    Stderr.usage("review [<branch>] [--json]")
+    failed(state)
 
 
 let help(_state: AppState): String =
@@ -863,7 +922,8 @@ let help(_state: AppState): String =
     "its source change, whether it was edited or followed an edit, a risk from the facts,"
     "the tests that use it (run, reusing cached passes), what it newly reaches and whether"
     "a rule allows that, type errors and conflicts. The last line is the verdict."
-    "With no branch, the branch you're on. --json gives the same record."
+    "With no branch, the uncommitted draft, as the review screen (^r) shows it; its tests are"
+    "listed, not run. --json gives the same record."
     "Example: review feature" ]
   |> Stdlib.String.join("\n")
 

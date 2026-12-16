@@ -93,14 +93,33 @@ test reviewJsonIsTheRecord = withBranch(fun i ->
         "what total follows") ]))
 
 
-test reviewOnMainNeedsABranch = Instance.withInstance(fun i ->
+test reviewWithNoBranchIsTheDraft = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "review" ])
+  let path = Instance.home(i) + "/bill.dark"
+  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
+
+  let _ = Instance.ran(i, [ "commit", "bill", "-y" ])
+
+  let _ =
+    Instance.ran(i, [ "fn", "Me.Bill.cents", "(x: Int64): Int64 = x * 10" ])
+
+  let draft = Instance.said(i, [ "review", "--plain" ])
   Stdlib.Test.all(
-    [ Instance.exitedWith(code, 1, "a usage error")
+    [ Instance.exitedWith(code, 0, "nothing to review is fine")
+      Instance.says(out, "uncommitted vs main: no changes", "says so")
+
+      Instance.says(draft, "~\tfn\tMe.Bill.cents\n", "the draft's edit")
+
       Instance.says(
-        out,
-        "`dark review` takes a branch.",
-        "says what it needs") ]))
+        draft,
+        "1 caller, 1 test not run",
+        "its tests are listed, not run")
+
+      Instance.says(
+        draft,
+        ">\t2 followed\tMe.Bill.total, Me.Bill.Tests.totalAddsOne\n",
+        "what followed it, folded as the screen folds it") ]))
 
 
 test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
