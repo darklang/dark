@@ -113,7 +113,8 @@ let resolutionReason (incoming : Binding) (local : Binding) : string =
   else "later-origin-ts"
 
 
-/// A name conflicts when BOTH sides moved it, and there are two ways to establish that.
+/// A name conflicts when BOTH sides moved it, and at least one of them edited it rather than only
+/// followed a change, and there are two ways to establish that.
 ///
 /// WITH a recorded base, the base decides: incoming != local, incoming != base, local != base. An
 /// incoming edit made on top of the local version (its `previous` is the local hash) is never one.
@@ -186,6 +187,8 @@ let detect
         resolvedBy = "" }
 
     match Map.tryFind k localByKey, Map.tryFind k baseByKey with
+    // Nobody edited it on either side: it follows whatever its callees settle to.
+    | Some loc, _ when inc.followed && loc.followed -> None
     | Some loc, None when
       (bothCreatedFromNothing && loc.previous = None && inc.hash <> loc.hash)
       || bothMovedTheSameParent loc

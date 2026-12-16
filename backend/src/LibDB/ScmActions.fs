@@ -1057,6 +1057,36 @@ let pointerOfConflict (c : Detect.Conflict) : PT.PackageLocation =
   else
     PT.PackageLocation.ofItem (itemKindOf c.itemType) location
 
+/// The conflicts of <param conflicts> whose name <param branchId> still binds to one of the
+/// candidates. The rest were settled by what followed, and are closed as superseded.
+let private stillOpen
+  (branchId : PT.BranchId)
+  (conflicts : List<Detect.Conflict>)
+  : List<Detect.Conflict> =
+  conflicts
+  |> List.filter (fun c ->
+    let now =
+      ScmBindings.query (
+        ScmBindings.At(
+          branchId,
+          [ { owner = c.owner; modules = c.modules; name = c.name } ]
+        )
+      )
+      |> List.tryFind (fun b -> b.itemType = c.itemType)
+    match now with
+    | Some n when not (c.candidates |> List.exists (fun cand -> cand.hash = n.hash)) ->
+      let _ =
+        transact (fun conn ->
+          let _ =
+            exec
+              conn
+              "UPDATE conflicts SET status = 'superseded', resolved_by = @by
+               WHERE id = @id AND status = 'pending'"
+              [ "@by", box n.hash; "@id", box c.id ]
+          (Ok() : Result<unit, string>))
+      false
+    | _ -> true)
+
 /// REBASE <param branchId> onto its parent: accept the parent's current state as its new base.
 ///
 /// Reads first: the conflicts the reconciliation records, and which names the parent moved since the
@@ -1067,7 +1097,8 @@ let pointerOfConflict (c : Detect.Conflict) : PT.PackageLocation =
 /// branch's version for an override), and records the conflicts. Stopped before that transaction, the
 /// bases still say the old fork point, so running the rebase again redoes what is left and finishes.
 /// Last, the branch's callers of a version that lost follow the winner, each a propagation; stopped
-/// before those, a re-run finds them outdated and repoints them.
+/// before those, a re-run finds them outdated and repoints them. What the rebase repointed is
+/// committed on the branch, and a losing version leaves no unnamed copy in the draft.
 let rebase
   (branchId : PT.BranchId)
   (repoints : List<Repoint>)
@@ -1086,6 +1117,15 @@ let rebase
       bases
       |> List.filter (fun nb -> current nb <> nb.baseHash)
       |> List.map (fun nb -> Detect.fqn nb.owner nb.modules nb.name)
+    // A caller whose name goes to the parent's version is dropped below, not repointed.
+    let parentsNames =
+      conflicts
+      |> List.filter parentWon
+      |> List.map (fun c -> Detect.fqn c.owner c.modules c.name)
+      |> Set.ofList
+    let repoints =
+      repoints |> List.filter (fun r -> not (Set.contains r.usage parentsNames))
+    let draftBefore = draftIds branchId |> Set.ofList
     for r in repoints do
       repoint r
     let repointed = repoints |> List.map _.usage |> List.distinct
@@ -1114,7 +1154,37 @@ let rebase
               own
               |> List.filter (fun (_, op) -> movesKey c.owner c.modules c.name op)
               |> List.map fst)
-          let _ = dropOpsOn conn branchId (List.distinct taken)
+          // A version whose naming went is not left in the draft without a name.
+          let targets (ops : List<string * PT.PackageOp>) =
+            ops
+            |> List.collect (fun (_, op) ->
+              PT.packageOpBindingEffects op
+              |> List.choose (fun effect ->
+                match effect with
+                | PT.PackageOp.SetName(_, target, _) -> Some target
+                | _ -> None))
+            |> Set.ofList
+          let takenIds = Set.ofList taken
+          let unnamed =
+            Set.difference
+              (targets (
+                own |> List.filter (fun (id, _) -> Set.contains id takenIds)
+              ))
+              (targets (
+                own |> List.filter (fun (id, _) -> not (Set.contains id takenIds))
+              ))
+          let draft =
+            let where, ps = draftWhere branchId
+            ids conn ("SELECT p.id FROM package_ops p WHERE " + where) ps
+            |> Set.ofList
+          let orphans =
+            own
+            |> List.filter (fun (id, op) ->
+              Set.contains id draft
+              && (PT.declaredReference op
+                  |> Option.exists (fun r -> Set.contains r unnamed)))
+            |> List.map fst
+          let _ = dropOpsOn conn branchId (List.distinct (taken @ orphans))
           step "rebase.took-parents"
           // The mirror of merge: a rebase folds the PARENT's work into the branch, so the
           // conflict is the branch's to answer.
@@ -1170,6 +1240,21 @@ let rebase
           | _ -> ()
       | Error _ -> ()
       result
+      |> Result.bind (fun r ->
+        // The rebase commits its own repoints: the draft keeps only what was written there.
+        let added =
+          draftIds branchId
+          |> List.filter (fun id -> not (Set.contains id draftBefore))
+        let followed =
+          if List.isEmpty added then
+            Ok()
+          else
+            let parentName = branchName (parentOf branchId)
+            commit branchId $"followed \"{parentName}\"" (Only added) false
+            |> Result.map ignore<Committed>
+        followed
+        |> Result.map (fun () ->
+          { r with conflicts = stillOpen branchId r.conflicts }))
     with e ->
       Error(Failed e.Message)
 

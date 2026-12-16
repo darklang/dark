@@ -197,7 +197,7 @@ test ackKeepsTheWinnerAndOverrideTakesTheLoser =
       evals(dark, "Tests.App.b()", "9344", "and stays") ])
 
 
-// Odd, but today's behaviour: the caller's own conflict stays open after the override moved it.
+// The caller only followed the helper on both sides, so only the helper is a conflict.
 test overridingANameAlsoRepointsItsCallers =
   scenario(fun dark ->
     [ saveNumber(dark, "Tests.App.helper", "1")
@@ -209,9 +209,8 @@ test overridingANameAlsoRepointsItsCallers =
       evals(dark, "Tests.App.caller()", "103", "and the caller follows it")
       same(
         conflicts(dark),
-        [ "Tests.App.caller: main kept over feat (later-origin-ts)"
-          "Tests.App.helper: main kept over feat (later-origin-ts)" ],
-        "the caller followed on both sides, so both are recorded")
+        [ "Tests.App.helper: main kept over feat (later-origin-ts)" ],
+        "the caller followed on both sides, so only the helper is recorded")
 
       says(
         dark,
@@ -226,63 +225,10 @@ test overridingANameAlsoRepointsItsCallers =
         [ "followed Tests.App.caller", "updated Tests.App.helper" ],
         "both are in the draft")
 
-      same(
-        conflicts(dark),
-        [ "Tests.App.caller: main kept over feat (later-origin-ts)" ],
-        "today: the caller's conflict is still open")
-
+      same(conflicts(dark), [], "nothing is left to settle")
       commit(dark, "take feat's helper")
       evals(dark, "Tests.App.caller()", "102", "the commit keeps it")
       draftIsEmpty(dark, "and empties the draft") ])
-
-
-test overridingTheCallerFirstThenTheHelperSettlesBoth =
-  scenario(fun dark ->
-    [ saveNumber(dark, "Tests.App.helper", "1")
-      save(dark, "Tests.App.caller", "(): Int64 = Tests.App.helper() + 100")
-      commit(dark, "base")
-      featThenMainEdit(dark, "Tests.App.helper", "2", "3")
-      same(
-        mergePreview(dark, "feat"),
-        [ "Tests.App.caller: main kept over feat (later-origin-ts)"
-          "Tests.App.helper: main kept over feat (later-origin-ts)" ],
-        "the preview names the helper and its caller")
-
-      merge(dark, "feat")
-      run(dark, [ "conflicts", "override", "Tests.App.caller", "B" ])
-      evals(
-        dark,
-        "Tests.App.caller()",
-        "102",
-        "the caller now runs the branch's version")
-
-      evals(dark, "Tests.App.helper()", "3", "while the helper is still main's")
-      same(
-        staleCallers(dark),
-        1,
-        "so status counts the caller as pointing at an old helper")
-
-      same(
-        conflicts(dark),
-        [ "Tests.App.helper: main kept over feat (later-origin-ts)" ],
-        "the helper is still open")
-
-      run(dark, [ "conflicts", "override", "Tests.App.helper", "B" ])
-      evals(
-        dark,
-        "Tests.App.helper()",
-        "2",
-        "now the helper is the branch's too")
-
-      evals(dark, "Tests.App.caller()", "102", "and the caller agrees with it")
-      same(staleCallers(dark), 0, "with nothing stale")
-
-      same(
-        draft(dark),
-        [ "updated Tests.App.caller", "updated Tests.App.helper" ],
-        "both are draft edits")
-
-      same(conflicts(dark), [], "and nothing is left to settle") ])
 
 
 test resolveOnABranchTakesTheirsOrKeepsMine =
