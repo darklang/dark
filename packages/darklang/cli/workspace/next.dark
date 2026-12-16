@@ -1,0 +1,72 @@
+/// What ⏎ on the workspace's empty prompt offers: the tour on a first open, and after a failure,
+/// the line that gets past it.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+val welcome =
+  NextStep { line = "tour", why = "New here? A short tour, one step at a time", retry = "" }
+
+
+/// The workspace as it opens: offering the tour to someone new.
+let welcomed(state: State): State =
+  if List.isEmpty(onboardingRecords()) then
+    withWorkspace(state, { state.onboarding.workspace with next = Some(welcome) })
+  else
+    state
+
+
+/// The line that gets past <param err>, read off what failed rather than its text.
+let offerAfter(branchId: Uuid, line: String, err: ExecutionError.ExecutionError): Option<NextStep> =
+  match err with
+  | Denied(denied) ->
+    match denied.rule with
+    | Some(rule) when Permissions.Sets.covers(rule) && Permissions.Sets.unanswered() ->
+      Some(
+        NextStep
+          { line = "permissions allow starter"
+            why = "Grant the starter set: traces, a local server and web requests"
+            retry = line })
+    | Some(rule) ->
+      Some(
+        NextStep
+          { line = "permissions allow " + rule, why = "Allow it for all your code", retry = line })
+    | None -> None
+  | Runtime(ParseTimeNameResolution(name, NotFound), _, _) ->
+    let typed = String.join(name, ".")
+    match Packages.Errors.didYouMean(branchId, name) with
+    | [meant] when String.contains(line, typed) ->
+      Some(
+        NextStep
+          { line = String.replaceAll(line, typed, meant)
+            why = $"Run it with {meant}"
+            retry = "" })
+    | _ -> None
+  | _ -> None
+
+
+/// <param state> after <param typed> ran, offering what comes next. <param offered> is what was
+/// offered before it: once its line has run, its retry is offered.
+let nextAfter(state: State, offered: Option<NextStep>, typed: String): State =
+  let next =
+    match state.repl.failed, offered with
+    | Some(err), _ -> offerAfter(state.branchId, typed, err)
+    | None, Some(was) when was.line == typed && was.retry != "" ->
+      Some(NextStep { line = was.retry, why = "Run it again, now that it's allowed", retry = "" })
+    | _ -> None
+
+  withWorkspace(state, { state.onboarding.workspace with next = next })
+
+
+/// <param state> as a line is submitted: the offer and the last failure go. Running any line
+/// counts as having seen the welcome.
+let nextCleared(state: State): State =
+  let workspace = state.onboarding.workspace
+  if workspace.next == Some(welcome) then
+    onboardingRecord("workspace/welcome")
+  else
+    ()
+
+  withWorkspace(
+    { state with repl = { state.repl with failed = None } },
+    { workspace with next = None })

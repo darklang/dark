@@ -66,11 +66,25 @@ type ReplState =
 
     /// Lines of a multi-line statement typed so far, each ended with a `\`. Empty except while one is being
     /// assembled; the next unbackslashed line completes it and the whole thing runs as one statement.
-    pending: String }
+    pending: String
+
+    /// Why the last statement failed, kept so the prompt can offer what to do next.
+    failed: Option<ExecutionError.ExecutionError> }
 
 
 let emptyRepl(): ReplState =
-  ReplState { log = [], bindings = [], last = "", pending = "" }
+  ReplState { log = [], bindings = [], last = "", pending = "", failed = None }
+
+
+/// A line the workspace offers on its empty prompt: ⏎ runs it, tab puts it on the line.
+type NextStep =
+  { line: String
+
+    /// Shown above the prompt.
+    why: String
+
+    /// Offered once <field line> has run, e.g. the refused line after its grant. "" for none.
+    retry: String }
 
 
 /// What the footer's message reports. Its own value rather than read off the text: a mark picked by
@@ -697,7 +711,10 @@ type WorkspaceState =
     historyAt: Int64
 
     /// Draft to restore when the user returns from history.
-    draft: String }
+    draft: String
+
+    /// What ⏎ on the empty prompt runs, if anything.
+    next: Option<NextStep> }
 
 
 /// One recorded run, as its row on a function's page (`runs.dark`).
