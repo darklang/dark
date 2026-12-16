@@ -59,23 +59,24 @@ let aiBriefing(): String =
   |> Stdlib.String.join("\n")
 
 
-/// Build the background command that writes to <param log>. For testing, DARK_AI_AGENT can
-/// replace Claude Code with a program that takes the prompt file and emits the same JSON lines.
+/// Build the background command that writes to <param log>.
 let aiCommand(dir: String, log: String, session: String): String =
   let q(s: String): String = Stdlib.Cli.Process.shellQuote(s)
+  let resume = if session == "" then "" else " --resume " + q(session)
+  // plain text, so it shows in the scrollback instead of a bare "not found"
+  let missing = "the agent is Claude Code: install it so `claude` is on your PATH"
   let agent =
-    match Stdlib.Cli.Env.get("DARK_AI_AGENT") with
-    | Some(program) when program != "" -> q(program) + " " + q(dir + "/prompt.txt")
-    | _ ->
-      let resume = if session == "" then "" else " --resume " + q(session)
-      "claude -p \"$(cat "
-      + q(dir + "/prompt.txt")
-      + ")\" --append-system-prompt \"$(cat "
-      + q(dir + "/briefing.txt")
-      + ")\" --allowedTools "
-      + q("Bash(" + aiDarkCommand() + ":*)")
-      + " --output-format stream-json --verbose"
-      + resume
+    "if command -v claude >/dev/null; then claude -p \"$(cat "
+    + q(dir + "/prompt.txt")
+    + ")\" --append-system-prompt \"$(cat "
+    + q(dir + "/briefing.txt")
+    + ")\" --allowedTools "
+    + q("Bash(" + aiDarkCommand() + ":*)")
+    + " --output-format stream-json --verbose"
+    + resume
+    + "; else echo "
+    + q(missing)
+    + "; fi"
 
   // Start a separate session so we can stop the agent's process group together.
   "setsid sh -c "

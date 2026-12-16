@@ -71,7 +71,7 @@ type AppState =
 
     currentPage: Page
 
-    /// Pages to return to, innermost first. A SubApp that launches another page (e.g. The workspace opening a
+    /// Pages to return to, innermost first. A SubApp that launches another page (e.g. the workspace opening a
     /// foreground app) pushes itself here; when the launched page exits, we pop back instead of quitting.
     pageStack: List<Page>
 

@@ -82,7 +82,7 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
 
       { state with currentPage = resumed, pageStack = rest }
     | [] ->
-      // Exiting the top-level the workspace exits the CLI.
+      // Exiting the top-level workspace exits the CLI.
       { state with isExiting = true }
   | LaunchCommand(cmd) ->
     // Save this page on the stack and release the terminal for the next command.

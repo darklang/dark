@@ -61,7 +61,7 @@ let describe(w: Int64, h: Int64): String =
 test areaOfASquare = Sandbox.Shapes.area(3, 3) |> Stdlib.Test.equal(9)
 EOF
 
-echo "Adding the the workspace examples to the dev store ..."
+echo "Adding the workspace examples to the dev store ..."
 step "switching to main" switch main
 step "importing Sandbox.Shapes" import "$tmp/shapes.dark" /Sandbox.Shapes
 step "adding Sandbox.Greet.hello" fn /Sandbox.Greet.hello '(name: String) : String = "hello " + name'
