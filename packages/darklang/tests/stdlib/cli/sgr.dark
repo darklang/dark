@@ -250,3 +250,47 @@ test rowsFitTheWidth =
           |> Stdlib.Test.equal(true)))
       |> Stdlib.List.flatten
       |> Stdlib.Test.all ])
+
+
+// after a character terminals may draw at another width, the cursor jumps to the column the
+// next one was laid out at (one-based)
+test clipToWidthAnchoredRealignsAfterEmoji =
+  Stdlib.Test.all(
+    [ Stdlib.Cli.Tui.Text.clipToWidthAnchored("a🗂b", 10)
+      |> Stdlib.Test.equal("a🗂\e[4Gb")
+
+      Stdlib.Cli.Tui.Text.clipToWidthAnchored("a ✓ b", 10)
+      |> Stdlib.Test.equal("a ✓\e[4G b")
+
+      Stdlib.Cli.Tui.Text.clipToWidthAnchored("│ ─ · → 界 é", 20)
+      |> Stdlib.Test.equal("│ ─ · → 界 é")
+
+      Stdlib.Cli.Tui.Text.clipToWidthAnchored("ab🗂", 4)
+      |> Stdlib.Test.equal("ab🗂")
+
+      Stdlib.Cli.Tui.Text.clipToWidthAnchored(red("🗂") + "\e[2Jx\e[0m", 10)
+      |> Stdlib.Test.equal(red("🗂") + "\e[3Gx\e[0m")
+
+      Stdlib.Cli.Tui.Text.clipToWidthAnchored("👍🏽x", 10)
+      |> Stdlib.Test.equal("👍🏽\e[3Gx") ])
+
+
+test clipToWidthAnchoredClipsAsClipToWidthDoes =
+  let rows = [ "abcdef", red("ab") + "\e[0mcdef", "界界界", "a🙂b🗂c" ]
+  let jump = Stdlib.Regex.ofPattern("\e\\[[0-9]+G")
+  [ 0, 1, 2, 3, 5, 40 ]
+  |> Stdlib.List.map(fun width ->
+    rows
+    |> Stdlib.List.map(fun row ->
+      let anchored = Stdlib.Cli.Tui.Text.clipToWidthAnchored(row, width)
+      match Stdlib.Regex.scan(
+              anchored,
+              jump,
+              Stdlib.Regex.Limit.All,
+              Stdlib.Regex.Collect.TextOnly) with
+      | Ok((pieces, _)) ->
+        Stdlib.String.join(pieces, "")
+        |> Stdlib.Test.equal(Stdlib.Cli.Tui.Text.clipToWidth(row, width))
+      | Error(_) -> Stdlib.Test.fail("the jump pattern did not compile")))
+  |> Stdlib.List.flatten
+  |> Stdlib.Test.all

@@ -42,48 +42,6 @@ let terminalTextTests =
           ""
           "a zero width clips everything"
       }
-      test
-        "clipToWidthAnchored puts the cursor back after a character terminals disagree on" {
-        // After `a` and a two-column icon, the next character starts at column 4
-        // (one-based).
-        Expect.equal
-          (TerminalText.clipToWidthAnchored "a🗂b" 10)
-          "a🗂\u001b[4Gb"
-          "a jump after the icon, to the column the next character was laid out at"
-        Expect.equal
-          (TerminalText.clipToWidthAnchored "a ✓ b" 10)
-          "a ✓\u001b[4G b"
-          "a dingbat may have an emoji form, so it is anchored too"
-        Expect.equal
-          (TerminalText.clipToWidthAnchored "│ ─ · → 界 é" 20)
-          "│ ─ · → 界 é"
-          "text terminals agree on gets no jumps"
-        Expect.equal
-          (TerminalText.clipToWidthAnchored "ab🗂" 4)
-          "ab🗂"
-          "nothing follows the last column, so there is nothing to jump for"
-        Expect.equal
-          (TerminalText.clipToWidthAnchored $"{red}🗂\u001b[2Jx{reset}" 10)
-          $"{red}🗂\u001b[3Gx{reset}"
-          "the text's own escapes are dropped as clipToWidth drops them; only the jump is added"
-      }
-      test "clipToWidthAnchored clips and measures as clipToWidth does" {
-        let rows = [ "abcdef"; $"{red}ab{reset}cdef"; "界界界"; "a🙂b🗂c" ]
-        let widths = [ 0; 1; 2; 3; 5; 40 ]
-        let cases = List.allPairs rows widths
-        let withoutJumps (row, width) =
-          let anchored = TerminalText.clipToWidthAnchored row width
-          System.Text.RegularExpressions.Regex.Replace(
-            anchored,
-            @"\u001b\[[0-9]+G",
-            ""
-          )
-        let expected (row, width) = TerminalText.clipToWidth row width
-        Expect.equal
-          (List.map withoutJumps cases)
-          (List.map expected cases)
-          "only cursor jumps may differ, including on styled rows"
-      }
       test "clipToWidth closes styling the cut left open" {
         Expect.equal
           (TerminalText.clipToWidth $"\u001b[1mabc{reset}def" 3)

@@ -250,24 +250,6 @@ let fns () : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "cliTerminalClipToWidthAnchored" 0
-      typeParams = []
-      parameters =
-        [ Param.make "text" TString "One logical row, possibly carrying SGR styling"
-          Param.make "maxWidth" TInt64 "Terminal columns to clip to" ]
-      returnType = TString
-      description =
-        "Clip styled text as cliTerminalClipToWidth does, for a row written from the first column, re-anchoring the cursor after each character terminals may draw at another width"
-      fn =
-        (function
-        | _, _, _, [| DString text; DInt64 maxWidth |] ->
-          DString(TerminalText.clipToWidthAnchored text (columns maxWidth))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
       deprecated = NotDeprecated } ]
 
 let builtins () = LibExecution.Builtin.make [] (fns ())
