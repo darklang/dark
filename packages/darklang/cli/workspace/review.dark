@@ -36,40 +36,9 @@ let reviewChangeOf(state: State, fresh: FreshNames, name: String): ReviewChange 
       | Same(_) -> false
       | _ -> true)
 
-  let path = Stdlib.String.split(name, ".")
   let (usedBy, tests) =
-    match referenceAt(state.branchId, path) with
-    | Some(ref) ->
-      let results = Packages.Query.searchExactMatch(state.branchId, ref.modules, ref.name)
-      let dependents = itemDependents(ref.kind, results)
-      let used =
-        dependents
-        |> Stdlib.List.filter(fun((_hash, _location, kind)) ->
-          kind != LanguageTools.ProgramTypes.ItemKind.Test)
-        |> Stdlib.List.map(fun((_hash, location, _kind)) ->
-          PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location))
-
-      // Include callers' tests because they may also depend on the changed item.
-      let callers =
-        dependents
-        |> Stdlib.List.filter(fun((_hash, _location, kind)) ->
-          kind != LanguageTools.ProgramTypes.ItemKind.Test)
-        |> Stdlib.List.map(fun((_hash, location, kind)) -> (location, kind))
-
-      let throughCallers =
-        match callers with
-        | [] -> []
-        | _ -> SCM.Deps.dependentsFor(state.branchId, callers)
-
-      let tests =
-        Stdlib.List.concat(dependents, throughCallers)
-        |> Stdlib.List.filter(fun((_hash, _location, kind)) ->
-          kind == LanguageTools.ProgramTypes.ItemKind.Test)
-        |> Stdlib.List.map(fun((_hash, location, _kind)) ->
-          PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location))
-        |> Stdlib.List.unique
-
-      (used, tests)
+    match referenceAt(state.branchId, Stdlib.String.split(name, ".")) with
+    | Some(ref) -> Review.usersOf(state.branchId, name, ref.kind)
     | None -> ([], [])
 
   ReviewChange

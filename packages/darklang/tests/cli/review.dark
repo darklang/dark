@@ -35,8 +35,7 @@ test reviewListsWhatIsUsedFirst = withBranch(fun i ->
     |> Stdlib.Option.withDefault(-1)
 
   let total =
-    Stdlib.String.indexOf(out, "fn\tMe.Bill.total")
-    |> Stdlib.Option.withDefault(-1)
+    Stdlib.String.indexOf(out, "Me.Bill.total") |> Stdlib.Option.withDefault(-1)
 
   Stdlib.Test.all(
     [ Stdlib.Test.expect(
@@ -45,7 +44,10 @@ test reviewListsWhatIsUsedFirst = withBranch(fun i ->
 
       Instance.says(out, "cents reads a file", "the commit message")
 
-      Instance.says(out, ">\tfn\tMe.Bill.total", "total followed the edit")
+      Instance.says(
+        out,
+        "    >\t2 followed\tMe.Bill.total, Me.Bill.Tests.totalAddsOne\n",
+        "what followed the edit, on one line under it")
 
       Instance.says(
         out,
@@ -81,7 +83,14 @@ test reviewJsonIsTheRecord = withBranch(fun i ->
         "\"newEffects\":[\"file-read\",\"raise\"]",
         "the effect delta")
 
-      Instance.says(out, "\"risk\":\"high\"", "the tier") ]))
+      Instance.says(out, "\"risk\":\"high\"", "the tier")
+
+      Instance.says(out, "\"usedBy\":[\"Me.Bill.total\"]", "what uses cents")
+
+      Instance.says(
+        out,
+        "\"follows\":[\"Me.Bill.cents\"]",
+        "what total follows") ]))
 
 
 test reviewOnMainNeedsABranch = Instance.withInstance(fun i ->
@@ -124,7 +133,7 @@ test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
         "the verdict counts it") ]))
 
 
-test manyFollowedAreCountedPerModule = Instance.withInstance(fun i ->
+test manyFollowedAreOneLine = Instance.withInstance(fun i ->
   let callers =
     Stdlib.List.range(1, 20)
     |> Stdlib.List.map(fun n ->
@@ -154,9 +163,10 @@ test manyFollowedAreCountedPerModule = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(
         out,
-        ">\tmodule\tMe.Bill\t21 items",
-        "one line for the module")
+        "    >\t22 followed\tMe.Bill.total, Me.Bill.use1, ",
+        "one line for cents")
 
+      Instance.says(out, ", +14 more\n", "the rest counted")
       Instance.doesNotSay(out, "Me.Bill.use7", "not a line per caller") ]))
 
 
