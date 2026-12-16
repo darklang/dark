@@ -183,7 +183,7 @@ test storeChangeReloadsTheTree = Instance.withInstance(fun i ->
       + "let changed = Darklang.Cli.Workspace.onStoreChanged(st, Darklang.LanguageTools.Live.Change { ops = [], touched = [], unknown = true }) in\n"
       + "\"before: \" + names(st) + \" after: \" + names(changed)")
 
-  Stdlib.Test.all(
+  Test.all(
     [ setup
       Instance.doesNotSay(
         rows,
