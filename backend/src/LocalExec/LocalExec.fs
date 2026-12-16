@@ -382,6 +382,10 @@ module HandleCommand =
       LibExecution.PackageRefs.allHashes ()
       |> Set.filter (fun h -> Map.containsKey h nameOf)
 
+    let unboundRefs =
+      LibExecution.PackageRefs.named ()
+      |> Map.filterWithIndex (fun _ h -> not (Map.containsKey h nameOf))
+
     let entryPoints =
       [ "Darklang.Cli.executeCliCommand"
         "Darklang.Cli.Registry.allCommands"
@@ -717,7 +721,29 @@ module HandleCommand =
           "  (an operator builtin belongs here: the interpreter calls it, not a body)"
         nowhere |> Set.toList |> List.sort |> List.iter (fun b -> print $"  {b}")
 
-      Ok()
+      let missingBuiltins =
+        (Builtins.all ()).fns.Keys
+        |> Seq.map (fun (k : RT.FQFnName.Builtin) -> $"{k.name}_v{k.version}")
+        |> Set.ofSeq
+        |> Set.difference namedAnywhere
+
+      let callerOf (b : string) =
+        builtinsOf
+        |> Map.tryFindKey (fun _ bs -> Set.contains b bs)
+        |> Option.bind (fun h -> Map.tryFind h nameOf)
+        |> Option.defaultValue "?"
+
+      print ""
+      print $"kernel refs nothing in the store binds: {Map.count unboundRefs}"
+      unboundRefs |> Map.iter (fun n h -> print $"  {n} ({h})")
+      print
+        $"builtins the store's code calls that this kernel lacks: {Set.count missingBuiltins}"
+      missingBuiltins |> Set.iter (fun b -> print $"  {b}, called by {callerOf b}")
+
+      if Map.isEmpty unboundRefs && Set.isEmpty missingBuiltins then
+        Ok()
+      else
+        Error "the kernel and the store disagree (see the two lists above)"
 
   let sweepBytes () : Result<unit, string> =
     try
