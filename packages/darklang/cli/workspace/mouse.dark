@@ -38,7 +38,7 @@ let mouseAtSize(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: C
   let body = bodyArea(state, onboardingRegion(size))
   match ev.button, state.resizing with
   // No button is held during a move, so a drag still open lost its release outside the window.
-  | Move, Some(_) -> Step.Continue({ settingsRefreshed(state) with resizing = None })
+  | Move, Some(_) -> Step.Continue(paneSizesKept({ settingsRefreshed(state) with resizing = None }))
   | Move, None ->
     let hovering = dividerAt(state, body, ev) |> Option.map(fun pair -> Tuple2.first(pair))
     Step.Continue({ state with hovering = hovering })
@@ -46,7 +46,7 @@ let mouseAtSize(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: C
   | Release, Some((edge, offset)) ->
     // Settings rows are wrapped when built, so rewrap them once the drag ends.
     let resized = settingsRefreshed(resizePane(state, body, edge, ev.column - offset))
-    Step.Continue({ resized with resizing = None })
+    Step.Continue(paneSizesKept({ resized with resizing = None }))
   | Left, _ ->
     let fresh = { state with selection = None, resizing = None }
     match dividerAt(fresh, body, ev) with
