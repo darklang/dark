@@ -422,7 +422,7 @@ module Registry =
 
 
   let acceptsScreen(): Accepts.Accepts =
-    Accepts.flagsOnly([ "--live" ])
+    Accepts.nothing()
 
 
   let acceptsAlias(): Accepts.Accepts =

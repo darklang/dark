@@ -73,33 +73,12 @@ let onMouse(
 
 
 /// The store changed under the workspace: an edit from another process (the LSP, an agent, a
-/// colleague's pull).
+/// pull). Re-read the tree, the header's SCM picture and a fn open in the panel. The prompt and
+/// the editor are left alone, so typing is never moved or lost.
 ///
-/// Under `--live` this re-reads the item list, so the detail pane shows the version that is
-/// there now, and the SCM picture. Without it, nothing: you did not ask to follow, and a footer
-/// announcing someone else's edit interrupts you just as much as the reload would. `reload` at
-/// the prompt re-reads when you want it.
-///
-/// The name caches were dropped by the poll that reported the change either way, so the reads
-/// see the store as it is. Your own saves take the authoring path (`authoring.dark`), which
-/// reloads on its own.
-let onStoreChanged(state: State, change: LanguageTools.Live.Change): State =
-  if state.live then
-    let names =
-      if change.unknown then
-        "more than 500 ops (everything re-run)"
-      else
-        String.join(LanguageTools.Live.touchedNames(change), ", ")
-
-    treeReloaded(
-      forceScmRefresh(
-        { state with
-            messageKind = MessageKind.Succeeded
-            message = $"changed elsewhere: {names}" }))
-  else
-    // Quiet. Without `--live` you did not ask to hear about someone else's edit, and a footer
-    // that keeps announcing one is the same interruption as the reload, minus the usefulness.
-    state
+/// Quiet: the tree's marks show what moved, and a footer message would cover your own last result.
+let onStoreChanged(state: State, _change: LanguageTools.Live.Change): State =
+  frontRebuilt(treeReloaded(forceScmRefresh(state)))
 
 
 /// A FUNCTION, not a `val`: a component holds lambdas, and a lambda cannot be stored. Its
@@ -160,13 +139,8 @@ let component(): Component.Component<State> =
 ///
 /// Separate from `execute` so a state can be constructed without taking over the terminal, which is what
 /// lets the render smoke test exist at all.
-let initialState(
-  branchId: Uuid,
-  accountId: Option<Uuid>,
-  instanceName: String,
-  updates: Updates)
-  : State =
-  initialStateFrom(branchId, accountId, instanceName, updates, SCM.Draft.read())
+let initialState(branchId: Uuid, accountId: Option<Uuid>, instanceName: String): State =
+  initialStateFrom(branchId, accountId, instanceName, SCM.Draft.read())
 
 
 /// `initialState` over a draft already read. `execute` reads the draft once and hands the same
@@ -175,12 +149,10 @@ let initialStateFrom(
   branchId: Uuid,
   accountId: Option<Uuid>,
   instanceName: String,
-  updates: Updates,
   draft: SCM.Draft.Picture)
   : State =
   State
-    { live = updates == Updates.Live
-      editing = None
+    { editing = None
       accountId = accountId
       instanceName = instanceName
       message = ""
@@ -205,7 +177,7 @@ let executeWorkspace(cliState: AppState, args: List<String>): AppState =
 
 
 /// Open the window on <param startIn>.
-let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLayout): AppState =
+let launch(cliState: AppState, _args: List<String>, startIn: Ux, layout: ScreenLayout): AppState =
   match Cli.Tui.TerminalSupport.current() with
   | Unavailable(reason) ->
     // Don't seize the alternate screen when there's no terminal -- piping `dark` would
@@ -234,14 +206,7 @@ let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLa
         | Error(_) -> "this-machine"
 
     let draft = SCM.Draft.read()
-    let state =
-      initialStateFrom(
-        branchId,
-        cliState.accountID,
-        instanceName,
-        (if List.contains(args, "--live") then Updates.Live else Updates.Manual),
-        draft)
-
+    let state = initialStateFrom(branchId, cliState.accountID, instanceName, draft)
     let state = switchUx(withLayout(state, layout), startIn)
     // only reached with a terminal, so scripts and agents never see the hint
     let state = if startIn == Ux.Workspace then tourHinted(state) else state
@@ -252,7 +217,7 @@ let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLa
 
 
 let helpTour(_state: AppState): String =
-  [ "Usage: tour [--live]"
+  [ "Usage: tour"
     "Each step offers a line to run, and is ticked off once it works."
     "Your progress is kept, so you can leave and come back."
     ""
@@ -261,9 +226,7 @@ let helpTour(_state: AppState): String =
     "  ↑↓    pick a step from the list on the left"
     "  ^n    skip to the next step"
     "  esc   leave the tour for the workspace; `tour` brings you back"
-    "  q⏎    quit dark"
-    ""
-    "  --live  follow changes other processes make to the store." ]
+    "  q⏎    quit dark" ]
   |> String.join("\n")
 
 

@@ -23,7 +23,7 @@ let modulePathLiteral(modules: List<String>): String =
 
 /// A the workspace state on main, as code for `dark eval`.
 let workspaceCode(): String =
-  "let st = Darklang.Cli.Workspace.initialState(Darklang.SCM.Branch.mainBranchId, Stdlib.Option.Option.None, \"i\", Darklang.Cli.Workspace.Updates.Manual) in\n"
+  "let st = Darklang.Cli.Workspace.initialState(Darklang.SCM.Branch.mainBranchId, Stdlib.Option.Option.None, \"i\") in\n"
 
 
 /// Run authoring code in <param i>. The workspace is the CLI's own command, so its saves may write
@@ -170,6 +170,30 @@ test saysUnchangedOrSaved = Instance.withInstance(fun i ->
         landed,
         "saved landedHere",
         "and a new item says it was saved") ]))
+
+
+/// An edit from another process shows in the tree as soon as the store says it changed.
+test storeChangeReloadsTheTree = Instance.withInstance(fun i ->
+  let setup = setUp(i, [ "fn", "/Tests.WbLive.answer", "(): Int64 = 42" ])
+  let rows =
+    authorIn(
+      i,
+      workspaceCode()
+      + "let names(s: Darklang.Cli.Workspace.State): String = s.onboarding.tree.rows |> Stdlib.List.map(fun r -> r.name) |> Stdlib.String.join(\",\") in\n"
+      + "let changed = Darklang.Cli.Workspace.onStoreChanged(st, Darklang.LanguageTools.Live.Change { ops = [], touched = [], unknown = true }) in\n"
+      + "\"before: \" + names(st) + \" after: \" + names(changed)")
+
+  Test.all(
+    [ setup
+      Instance.doesNotSay(
+        rows,
+        "before: Tests.WbLive.answer",
+        "the tree starts empty")
+
+      Instance.says(
+        rows,
+        "Tests.WbLive.answer",
+        "and has the new fn after the change") ]))
 
 
 /// A doc comment written above a declaration documents it. The save took the name from the

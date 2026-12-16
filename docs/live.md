@@ -227,8 +227,8 @@ approved again before it may print.
 
 The CLI's own loop (`cli/loop.dark`) waits through the same `await`, and hands a
 `StoreChanged` to the current page (`SubApp.onStoreChanged`, `Component.onStoreChanged`).
-Under `--live` the workspace re-reads the package tree and the SCM picture and says what moved in the
-footer, so an edit from another process or an agent shows up while you look at it.
+The workspace re-reads the package tree, the SCM picture and a fn open in the side panel, so an edit
+from another process, an agent or a pull shows up while you look at it.
 
 Tests: `tests/CliWorkspace/live` drives the loop one turn at a time as a process on a
 scheduler the test owns (`CliTestHarness.loopDriver`, `stepOn`): `pushKey` posts a key

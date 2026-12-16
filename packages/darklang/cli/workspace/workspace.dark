@@ -396,13 +396,14 @@ let frontRef(state: State): Option<Reference> =
   | _ -> None
 
 
-/// Refresh the active function's diff, runs and source while preserving its scroll position.
+/// Refresh the active function's diff, runs and source while preserving its scroll and focus.
 let frontRebuilt(state: State): State =
   match frontRef(state), state.peek with
   | Some(ref), Some(was) ->
     let rebuilt = showItem(state, ref)
     match rebuilt.peek with
-    | Some(now) -> { rebuilt with peek = Some({ now with scroll = was.scroll }) }
+    | Some(now) ->
+      { rebuilt with peek = Some({ now with scroll = was.scroll, focused = was.focused }) }
     | None -> rebuilt
   | _ -> state
 

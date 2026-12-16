@@ -108,7 +108,6 @@ let start =
       branchId,
       Stdlib.Option.Option.None,
       "perf-instance",
-      Darklang.Cli.Workspace.Updates.Manual,
       draft),
     Darklang.Cli.Workspace.Ux.Workspace)
 let first = Stdlib.Cli.Tui.TerminalSession.preparePresentAtSize(Stdlib.Cli.Tui.TerminalSession.init(), size, c.view(start, size))
