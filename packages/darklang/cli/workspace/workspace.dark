@@ -183,10 +183,10 @@ let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<String> 
   else
     let trimmed = Stdlib.String.trimStart(plain)
     let indent = Stdlib.String.length(plain) - Stdlib.String.length(trimmed)
-    let spaces = Stdlib.String.repeat(" ", indent)
+    let spaces = Stdlib.String.padStart("", ' ', indent)
     let prefix =
       if Stdlib.Option.isSome(hang) then
-        Stdlib.String.repeat(" ", Stdlib.Option.withDefault(hang, 0))
+        Stdlib.String.padStart("", ' ', Stdlib.Option.withDefault(hang, 0))
       else if Stdlib.String.startsWith(trimmed, "///") then
         spaces + Stdlib.Cli.UI.Colors.dimText("/// ")
       else
