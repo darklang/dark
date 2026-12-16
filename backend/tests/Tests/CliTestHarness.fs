@@ -211,11 +211,8 @@ let private executeCliCommand
 /// Invoke the CLI dispatch with the given args (e.g. `["traces"; "list"]`) and return the
 /// trimmed captured stdout.
 ///
-/// `NonBlockingConsole`'s capture, not `Console.SetOut`. Everything the CLI prints goes
-/// through `Prelude.print`, so this catches the same text, and it catches only THIS flow's:
-/// `Console.SetOut` is process-global, so it also swallowed whatever the rest of the suite
-/// printed while it was open, which is why these tests had to be sequenced against every
-/// other test rather than only against each other.
+/// Into a capture the command's state carries, not `Console.SetOut`: that is process-global, so
+/// it also swallowed whatever the rest of the suite printed while it was open.
 let rec runCli (target : Target) (args : string list) : Task<string> =
   task {
     let! (out, _status) = runCliWithStatus target args
@@ -264,12 +261,8 @@ and private runCliInProcess
   : Task<string * string * string * int> =
   task {
 
-    // Drain prior work queued in NonBlockingConsole, so it stays out of our capture.
-    NonBlockingConsole.wait ()
-
-    if not (NonBlockingConsole.startCapture ()) then
-      Tests.failtestf "runCli: a capture was already open (nested runCli?)"
-
+    let capture = NonBlockingConsole.Capture(NonBlockingConsole.Late(), false)
+    let state = { state with output = NonBlockingConsole.kept capture }
     try
       let! completed =
         runWithTimeout runCliTimeout (fun () -> executeCliCommand state args)
@@ -287,12 +280,9 @@ and private runCliInProcess
         System.Environment.Exit 1
         return Tests.failtest message
       | Some result ->
-        // `Stdlib.printLine` queues to a background thread; drain before
-        // reading the buffer or we capture nothing.
-        NonBlockingConsole.wait ()
         match result with
         | Ok(RT.DUInt8 status) ->
-          let (all, out, err) = NonBlockingConsole.stopCaptureEach ()
+          let (all, out, err) = capture.Close()
           return (all.Trim(), out.Trim(), err.Trim(), int status)
         | Ok other ->
           return
@@ -301,7 +291,7 @@ and private runCliInProcess
               other
         | Error(rte, _) -> return Tests.failtestf "runCli errored: %A" rte
     finally
-      NonBlockingConsole.stopCapture () |> ignore<string>
+      capture.Close() |> ignore<string * string * string>
   }
 
 /// `runCli`, but a runtime error is a result rather than the end of the test.
@@ -639,22 +629,21 @@ and private runCliWithExitInProcess
   (args : string list)
   : Task<string * int64> =
   task {
-    NonBlockingConsole.wait ()
-
-    if not (NonBlockingConsole.startCapture ()) then
-      Tests.failtestf "runCliWithExit: a capture was already open"
-
+    let capture = NonBlockingConsole.Capture(NonBlockingConsole.Late(), false)
     try
-      let! result = executeCliCommand state args
-      NonBlockingConsole.wait ()
-      let printed = (NonBlockingConsole.stopCapture ()).Trim()
+      let! result =
+        executeCliCommand
+          { state with output = NonBlockingConsole.kept capture }
+          args
+      let (all, _, _) = capture.Close()
+      let printed = all.Trim()
       match result with
       | Ok(RT.DUInt8 code) -> return (printed, int64 code)
       | Ok other ->
         return Tests.failtestf "executeCliCommand returned a non-int: %A" other
       | Error(rte, _) -> return Tests.failtestf "runCliWithExit errored: %A" rte
     finally
-      NonBlockingConsole.stopCapture () |> ignore<string>
+      capture.Close() |> ignore<string * string * string>
   }
 
 /// swallowed. Not `Call stack`: `eval` prints that on a user error, which is a refusal, not a crash.

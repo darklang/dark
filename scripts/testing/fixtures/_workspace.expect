@@ -82,8 +82,21 @@ want "declare a trait" "the palette lists its actions"
 noRuntimeError
 close; wait
 
+# A command that takes the terminal leaves what it printed in the scrollback. `delete` asks first, so
+# it runs on the real terminal; its confirmation is still there once the workspace is back.
+spawn $exe
+want "Run code or a command" "the workspace for a hand-off"
+press "delete SGate.T.draft\r"
+want "from your draft" "delete asks on the real terminal"
+press "y\r"
+want "any key goes back" "delete answers"
+press " "
+want "dropped SGate.T.draft" "delete's answer stays in the scrollback"
+noRuntimeError
+close; wait
+
 # `dark tour` opens the checklist.
 spawn $exe tour
 want "the basics" "the tour's checklist"
 noRuntimeError
-quit "workspace: the glance, conflicts, branches, review, the palette and the tour all render."
+quit "workspace: the glance, conflicts, branches, review, the palette, a hand-off and the tour all render."

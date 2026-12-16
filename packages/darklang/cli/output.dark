@@ -98,3 +98,15 @@ let answerWithRows(
 /// <fn answerWithRows>, with <fn rows> for plain.
 let answer(state: AppState, pretty: Unit -> AppState, data: Unit -> 'a): AppState =
   answerWithRows<'a>(state, pretty, data, fun v -> rows<'a>(v))
+
+
+/// Whether captured text is printed as it comes too.
+type Echo =
+  | Shown
+  | Hidden
+
+
+/// Run <param f> and keep what it and the processes it starts print, returned beside its value.
+/// <param echo> says whether the text is printed as it comes too.
+let capture(echo: Echo, f: Unit -> 'a): ('a * String) =
+  Builtin.stdoutCapture(echo == Echo.Shown, f)

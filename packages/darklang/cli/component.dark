@@ -62,7 +62,11 @@ type Component<'s> =
     /// The package store changed under the component: an edit from another process, a pull. Re-read
     /// what the change touches and come back; `refresh` then runs as after any transition.
     /// `ignoreStore` for a component that shows nothing from the store.
-    onStoreChanged: ('s, LanguageTools.Live.Change) -> 's }
+    onStoreChanged: ('s, LanguageTools.Live.Change) -> 's
+
+    /// Back on screen after a command that took the terminal, with what it printed.
+    /// `ignoreOutput` for a component with nowhere to keep it.
+    onResumed: ('s, String) -> 's }
 
 
 /// The `save` for a component with nothing to persist. Named so it survives in retained state.
@@ -95,6 +99,11 @@ let ignoreStore(state: 's, _change: LanguageTools.Live.Change): 's =
   state
 
 
+/// The `onResumed` for a component with nowhere to keep a command's output. Named for the same reason.
+let ignoreOutput(state: 's, _printed: String): 's =
+  state
+
+
 /// A component with something to persist but nothing derived.
 let simple(
   view: ('s, Cli.Tui.Size) -> Cli.Tui.View,
@@ -109,7 +118,8 @@ let simple(
       onTick = sameOnTick
       save = save
       refresh = noRefresh
-      onStoreChanged = ignoreStore }
+      onStoreChanged = ignoreStore
+      onResumed = ignoreOutput }
 
 
 /// One retained session: where the component is, and what the terminal currently shows.
@@ -198,11 +208,12 @@ let toSubApp(c: Component<'s>, session: Session<'s>): SubApp =
            let _stopped = Cli.Tui.TerminalSession.stop(session.terminal)
            ())
       onResume =
-        (fun () ->
+        (fun printed ->
+           let state = c.onResumed(session.state, printed)
            // Whatever ran on top tore the surface down, so the retained view is stale: start over and
            // repaint from scratch rather than diffing against it.
-           let terminal = Cli.Tui.TerminalSession.resumed(fun size -> c.view(session.state, size))
-           toSubApp(c, Session { state = session.state, terminal = terminal }))
+           let terminal = Cli.Tui.TerminalSession.resumed(fun size -> c.view(state, size))
+           toSubApp(c, Session { state = state, terminal = terminal }))
       onStoreChanged =
         (fun change -> toSubApp(c, present(c, session, c.onStoreChanged(session.state, change)))) }
 

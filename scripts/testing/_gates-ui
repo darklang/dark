@@ -47,6 +47,8 @@ gate_workspace() {
   # an uncommitted draft, for review
   run fn /SGate.T.draft '() : Int64 = 9'
 
+  # a person at a terminal: CI's `CI=true` would make `delete` refuse to ask
+  unset CI
   exec expect "$PWD/scripts/testing/fixtures/_workspace.expect" "$PWD/$CLI" "$HOME/.darklang"
 }
 

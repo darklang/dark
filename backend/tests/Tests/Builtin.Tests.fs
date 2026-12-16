@@ -645,18 +645,16 @@ let debugPrintsWhatTheBuiltinPrinted =
 
     let printed (f : RT.ExecutionState -> Task<unit>) : Task<Option<string>> =
       task {
-        let (state : RT.ExecutionState) = executionStateFor pmPT false
-        NonBlockingConsole.wait ()
-        Expect.isTrue (NonBlockingConsole.startCapture ()) "capture starts"
+        let capture = NonBlockingConsole.Capture(NonBlockingConsole.Late(), false)
+        let (state : RT.ExecutionState) =
+          { executionStateFor pmPT false with
+              output = NonBlockingConsole.kept capture }
         try
-          try
-            do! f state
-            NonBlockingConsole.wait ()
-            return Some(NonBlockingConsole.stopCapture ())
-          with _ ->
-            return None
-        finally
-          NonBlockingConsole.stopCapture () |> ignore<string>
+          do! f state
+          let (all, _, _) = capture.Close()
+          return Some all
+        with _ ->
+          return None
       }
 
     let mutable compared = 0
@@ -665,7 +663,11 @@ let debugPrintsWhatTheBuiltinPrinted =
         printed (fun state ->
           task {
             let! repr = Exe.dvalToRepr state dv
-            printErr $"DEBUG: {label}: {repr}"
+            NonBlockingConsole.write
+              None
+              state.output
+              NonBlockingConsole.Err
+              $"DEBUG: {label}: {repr}\n"
           })
       let! now =
         printed (fun state ->
@@ -712,6 +714,8 @@ let private raisesWithoutRaise : Map<string, string> =
     "the guest's errors come back in the Result",
     [ "cliParseAndExecuteScript"; "cliViewTrace"; "cliEvaluateExpression" ]
     "the error comes back in the Result", [ "jsonParse"; "jsonCheckedSerialize" ]
+    "only what its callback raised, which counts where the callback is written",
+    [ "stdoutCapture" ]
     "a permission refusal, which the permission effects describe",
     [ "pmPolicyNormalizeRule"
       "pmPolicyEditInstance"

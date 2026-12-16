@@ -76,7 +76,7 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
       // ended the terminal session the launcher was using.
       let resumed =
         match returnTo with
-        | SubApp(app) -> Page.SubApp(app.onResume())
+        | SubApp(app) -> Page.SubApp(app.onResume(""))
         | other -> other
 
       { state with currentPage = resumed, pageStack = rest }
@@ -97,14 +97,16 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
       | [first, ...rest] -> (first, rest)
       | [] -> ("", [])
 
-    let launched =
-      Registry.executeCommand(
-        cmdName,
-        { state with
-            currentPage = Page.MainPrompt
-            pageStack = List.prepend(state.pageStack, saved)
-            nonInteractive = false },
-        cmdArgs)
+    // shown as it runs, and kept for the page to show after
+    let (launched, printed) =
+      Output.capture(Output.Echo.Shown, fun () ->
+        Registry.executeCommand(
+          cmdName,
+          { state with
+              currentPage = Page.MainPrompt
+              pageStack = List.prepend(state.pageStack, saved)
+              nonInteractive = false },
+          cmdArgs))
 
     match launched.currentPage with
     // If the command exits the CLI, leave the alternate screen closed. Resuming now would
@@ -116,7 +118,7 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
       let _ = Cli.Stderr.write(Cli.UI.Colors.dimText("\n-- any key goes back --"))
       let (_, input) = Cli.Stdin.readKey(launched.input)
       // Pop the saved page only if the command left the stack at the expected depth.
-      let resumed = Page.SubApp(newApp.onResume())
+      let resumed = Page.SubApp(newApp.onResume(printed))
       if List.length(launched.pageStack) == List.length(state.pageStack) + 1 then
         { launched with
             currentPage = resumed

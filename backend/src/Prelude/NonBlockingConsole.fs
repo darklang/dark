@@ -120,11 +120,75 @@ type private Queued =
 type private BlockingCollection =
   System.Collections.Concurrent.BlockingCollection<Queued>
 
-type private Capture() =
-  member val All = System.Text.StringBuilder()
-  member val Out = System.Text.StringBuilder()
-  member val Err = System.Text.StringBuilder()
-  member val Active = true with get, set
+/// What processes wrote to a capture after it closed: they outlived the command that opened it.
+/// Kept, with the process that wrote it, for the run the command ran in (the workspace shows it in
+/// its scrollback).
+type Late() =
+  let texts =
+    System.Collections.Concurrent.ConcurrentQueue<Option<System.Guid> * string>()
+
+  member _.Add(from : Option<System.Guid>, text : string) : unit =
+    texts.Enqueue((from, text))
+
+  member _.Take() : List<Option<System.Guid> * string> =
+    let rec take acc =
+      match texts.TryDequeue() with
+      | true, item -> take (item :: acc)
+      | false, _ -> List.rev acc
+    take []
+
+/// Text a run printed, kept for whoever started the run (a workspace pane, a test). Both streams
+/// together, in order, and each on its own. With <param shown>, also printed where it would have gone.
+type Capture(late : Late, shown : bool) =
+  let gate = obj ()
+  let all = System.Text.StringBuilder()
+  let out = System.Text.StringBuilder()
+  let err = System.Text.StringBuilder()
+  let mutable isOpen = true
+
+  member _.Late = late
+
+  member _.Shown = shown
+
+  /// False once closed, when the text went to `Late` instead.
+  member _.Append
+    (
+      from : Option<System.Guid>,
+      stream : Stream,
+      value : string
+    ) : bool =
+    lock gate (fun () ->
+      if isOpen then
+        all.Append value |> ignore
+        (match stream with
+         | Out -> out
+         | Err -> err)
+          .Append
+          value
+        |> ignore
+      else
+        late.Add(from, value)
+      isOpen)
+
+  /// `(both, stdout, stderr)`. Later writes go to `Late`.
+  member _.Close() : string * string * string =
+    lock gate (fun () ->
+      isOpen <- false
+      (all.ToString(), out.ToString(), err.ToString()))
+
+/// Where a run's output goes. Carried by the run itself, so whatever thread steps it writes to the
+/// same place.
+[<NoEquality; NoComparison>]
+type Output =
+  | Console of Late
+  /// The capture, and where its text goes when it is shown too.
+  | Captured of Capture * Output
+
+  /// Where late text from captures opened under this output goes.
+  member this.Late =
+    match this with
+    | Console late -> late
+    | Captured(c, _) -> c.Late
 
 // It seems like printing on the Console can cause a deadlock. I observed that all
 // the tasks in the threadpool were blocking on Console.WriteLine, and that the
@@ -140,7 +204,7 @@ type private Capture() =
 //
 // Both streams go through the one queue. A stderr write that went straight to the console
 // would overtake stdout lines still waiting in the queue, so an error could print above the
-// output that led to it; it would also escape a capture window and the browser sink below.
+// output that led to it; it would also escape the browser sink below.
 [<NoEquality; NoComparison>]
 type private State =
   { isWasm : bool
@@ -164,22 +228,6 @@ type private State =
     // Decided per stream, here, because the colouring helpers can't know where a string will land.
     forOut : Lazy<string -> string>
     forErr : Lazy<string -> string>
-
-    // When capturing, writes go to a buffer instead of the console queue. Used by the CLI to run a
-    // command and show its output in-frame (the workbench's inline command bar) rather than to
-    // stdout, and by the CLI test harness to read what a command printed.
-    //
-    // AsyncLocal, not a plain static: the capture belongs to the flow that started it. A static
-    // means one capture window swallows everything the whole process prints, which is why the CLI
-    // tests had to be sequenced against the entire suite -- two of them capturing at once would
-    // read each other's output, and anything else printing would land in whichever window was
-    // open. AsyncLocal flows across `await`, so a command that resumes on another thread still
-    // captures, which thread affinity would not give.
-    //
-    // StringBuilder is not thread-safe and a capturing flow can fan out, so every touch of the
-    // buffer still goes through `captureLock`.
-    captureLock : obj
-    captureBuffer : System.Threading.AsyncLocal<Capture>
 
     // Use a lock so that wait() doesn't return until the thread has actually printed
     // (it would finish once it was removed from the queue). The printer pulses it when the
@@ -215,7 +263,7 @@ let private printLoop (s : State) () : unit =
         )
       if s.queue.Count = 0 then System.Threading.Monitor.PulseAll s.printLock)
 
-/// The state is built by whichever thread first prints, captures or waits, not by F# static
+/// The state is built by whichever thread first prints or waits, not by F# static
 /// initialisation. F# runs a class's `static let`s from the whole file's initialiser, which the
 /// CLR does not tie to the class's own: a thread that entered the file another way (say through
 /// `Ansi` above) could leave the class marked ready while its statics were still being set, and a
@@ -225,27 +273,6 @@ let private printLoop (s : State) () : unit =
 type private Instance =
   [<DefaultValue>]
   static val mutable private state : State
-
-  /// Scheduled work can be picked up by a loop outside the flow that
-  /// started a capture. Carry only the output destination across that
-  /// boundary, never the caller's scheduler or synchronization context.
-  static member CurrentCapture() : Option<(unit -> unit) -> unit> =
-    let s = Instance.state
-    if isNull (box s) then
-      None
-    else
-      let buffer = s.captureBuffer
-      let captured = buffer.Value
-      if isNull (box captured) then
-        None
-      else
-        Some(fun work ->
-          let previous = buffer.Value
-          buffer.Value <- captured
-          try
-            work ()
-          finally
-            buffer.Value <- previous)
 
   static member Get() : State =
     let current = Instance.state
@@ -271,8 +298,6 @@ type private Instance =
               err = lazy (fst (writerFor 2 (fun () -> System.Console.Error)))
               forOut = lazy (Ansi.decide System.Console.IsOutputRedirected)
               forErr = lazy (Ansi.decide System.Console.IsErrorRedirected)
-              captureLock = obj ()
-              captureBuffer = System.Threading.AsyncLocal<Capture>()
               printLock = obj () }
           Instance.state <- fresh
           // Background threads aren't supported in Blazor
@@ -298,33 +323,7 @@ type private Private =
   static member SetBrowserSink(sink : string -> unit) : unit =
     (Instance.Get()).browserSink <- Some sink
 
-  /// Append to this flow's capture window, if one is open, and say whether it was. The decision
-  /// and the append are one step, so a concurrent Stop can't leave a write appended to a buffer
-  /// nobody will read, or tear the StringBuilder. A capture holds text, so bytes are read as UTF-8;
-  /// they are passed as they are and decoded only when a window is open.
-  static member private Capture
-    (
-      s : State,
-      stream : Stream,
-      text : string,
-      bytes : byte[]
-    ) : bool =
-    lock s.captureLock (fun () ->
-      let c = s.captureBuffer.Value
-      if isNull (box c) || not c.Active then
-        false
-      else
-        let value =
-          if isNull bytes then text else System.Text.Encoding.UTF8.GetString bytes
-        c.All.Append(value) |> ignore
-        (match stream with
-         | Out -> c.Out
-         | Err -> c.Err)
-          .Append(value)
-        |> ignore
-        true)
-
-  static member Write(stream : Stream, value : string) : unit =
+  static member ToConsole(stream : Stream, value : string) : unit =
     let s = Instance.Get()
     if s.isWasm then
       // The browser's terminal is the person's screen for both streams. Its `Console.Error` is
@@ -333,74 +332,69 @@ type private Private =
       | Some sink, _ -> sink value
       | None, Out -> System.Console.Out.Write value
       | None, Err -> System.Console.Error.Write value
-    elif not (Private.Capture(s, stream, value, null)) then
+    else
       Private.Enqueue(s, Text(stream, value))
 
-  /// Bytes for stdout, exactly as they are: nothing is removed, whatever stdout is. The browser
-  /// shows text, so there they are read as UTF-8.
-  static member WriteBytes(value : byte[]) : unit =
+  static member Write
+    (
+      from : Option<System.Guid>,
+      output : Output,
+      stream : Stream,
+      value : string
+    ) : unit =
+    match output with
+    | Captured(c, outer) ->
+      if c.Append(from, stream, value) && c.Shown then
+        Private.Write(from, outer, stream, value)
+    | Console _ -> Private.ToConsole(stream, value)
+
+  /// Bytes for stdout, exactly as they are: nothing is removed, whatever stdout is. A capture and
+  /// the browser hold text, so there they are read as UTF-8.
+  static member WriteBytes
+    (
+      from : Option<System.Guid>,
+      output : Output,
+      value : byte[]
+    ) : unit =
     let s = Instance.Get()
-    if s.isWasm then
-      Private.Write(Out, System.Text.Encoding.UTF8.GetString value)
-    elif not (Private.Capture(s, Out, null, value)) then
-      Private.Enqueue(s, Bytes value)
+    match output with
+    | Console _ when not s.isWasm -> Private.Enqueue(s, Bytes value)
+    | _ ->
+      Private.Write(from, output, Out, System.Text.Encoding.UTF8.GetString value)
 
-  /// Begin a capture window for THIS flow. Returns false if one was already open here, in which case
-  /// nothing changes: the caller must not assume it owns the buffer. Nesting isn't supported;
-  /// refusing is better than silently discarding the outer capture's output.
-  static member StartCapture() : bool =
-    let s = Instance.Get()
-    lock s.captureLock (fun () ->
-      let c = s.captureBuffer.Value
-      if isNull (box c) || not c.Active then
-        s.captureBuffer.Value <- Capture()
-        true
-      else
-        false)
-
-  static member StopCapture() : string * string * string =
-    let s = Instance.Get()
-    lock s.captureLock (fun () ->
-      let c = s.captureBuffer.Value
-      s.captureBuffer.Value <- Unchecked.defaultof<Capture>
-      if isNull (box c) then
-        ("", "", "")
-      else
-        // Child tasks retain the AsyncLocal reference after their parent stops.
-        // Closing the buffer makes their later writes visible on the console.
-        c.Active <- false
-        (c.All.ToString(), c.Out.ToString(), c.Err.ToString()))
-
-
-/// The capture open in this flow, if any, as a way to run work inside it from
-/// any thread.
-let currentCapture () = Instance.CurrentCapture()
 
 let wait () : unit = Private.wait ()
 
-let writeInline (value : string) : unit = Private.Write(Out, value)
+/// To <param output>, in order with everything already queued for stdout; see the queue's
+/// comment. <param from> is the process writing, if any, for text that arrives late.
+let write
+  (from : Option<System.Guid>)
+  (output : Output)
+  (stream : Stream)
+  (value : string)
+  : unit =
+  Private.Write(from, output, stream, value)
 
 /// Bytes to stdout exactly as they are, in order with everything already queued.
-let writeBytes (value : byte[]) : unit = Private.WriteBytes value
+let writeBytes
+  (from : Option<System.Guid>)
+  (output : Output)
+  (value : byte[])
+  : unit =
+  Private.WriteBytes(from, output, value)
 
-let writeLine (value : string) : unit = Private.Write(Out, value + "\n")
+// The console, for what belongs to no run: the host's own diagnostics.
 
-let writeErrInline (value : string) : unit = Private.Write(Err, value)
+let writeInline (value : string) : unit = Private.ToConsole(Out, value)
 
-/// In order with everything already queued for stdout; see the queue's comment.
-let writeErrLine (value : string) : unit = Private.Write(Err, value + "\n")
+let writeLine (value : string) : unit = Private.ToConsole(Out, value + "\n")
 
-/// Route subsequent output on BOTH streams into an in-memory buffer instead of the console.
-/// Returns false if a capture window was already open (the existing one is left untouched).
-let startCapture () : bool = Private.StartCapture()
+let writeErrInline (value : string) : unit = Private.ToConsole(Err, value)
 
-/// Stop capturing and return everything written since `startCapture`, both streams in order.
-let stopCapture () : string =
-  let (all, _, _) = Private.StopCapture()
-  all
+let writeErrLine (value : string) : unit = Private.ToConsole(Err, value + "\n")
 
-/// `(both, stdout, stderr)`.
-let stopCaptureEach () : string * string * string = Private.StopCapture()
+/// Output kept in <param capture> and shown nowhere.
+let kept (capture : Capture) : Output = Captured(capture, Console capture.Late)
 
 /// Browser host only: route every write to <param sink> instead of `System.Console`.
 let setBrowserSink (sink : string -> unit) : unit = Private.SetBrowserSink sink

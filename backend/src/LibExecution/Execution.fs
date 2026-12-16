@@ -550,7 +550,9 @@ and createState
     // Main unless a caller says otherwise. `createState` is RT-level and has no way
     // to read which branch the process picked; the CLI host sets this per entry
     // point, like `access` and `accountID`.
-    branchId = Branching.BranchId.Main }
+    branchId = Branching.BranchId.Main
+
+    output = NonBlockingConsole.Console(NonBlockingConsole.Late()) }
 
 
 /// One argument, without the `NEList` holding it.

@@ -415,6 +415,37 @@ let onboardingLogged(state: State, lines: List<String>): State =
       onboarding = { o with log = List.concat(o.log, lines), scroll = 0, workspace = workspace } }
 
 
+/// What a command that took the terminal printed, into the scrollback, so it is still there once the
+/// workspace is back on screen.
+let commandOutputLogged(state: State, printed: String): State =
+  if String.trim(printed) == "" then
+    state
+  else
+    // in under the command's echo, before the blank line that closes it
+    let o = state.onboarding
+    let log = if List.last(o.log) == Some("") then List.dropLast(o.log) else o.log
+    let lines = String.split(String.trimEnd(printed), "\n")
+    onboardingLogged({ state with onboarding = { o with log = log } }, List.append(lines, ""))
+
+
+/// What background processes printed after the command that started them had returned, marked
+/// with the process, into the scrollback.
+let lateOutputLogged(state: State): State =
+  let lines =
+    Builtin.stdoutTakeLate()
+    |> List.map(fun((from, text)) ->
+      let mark =
+        match from with
+        | Some(id) -> $"◦ from ps {Text.shortId(id)}: "
+        | None -> "◦ "
+
+      String.split(String.trimEnd(text), "\n")
+      |> List.map(fun line -> Cli.UI.Colors.dimText(mark) + line))
+    |> List.flatten
+
+  if List.isEmpty(lines) then state else onboardingLogged(state, lines)
+
+
 /// Split the prompt into arguments, keeping spaces inside quotes. Preserve quotes in source
 /// expressions so commands such as eval can reconstruct them. Strip outer quotes from a fully
 /// quoted value following a --flag.

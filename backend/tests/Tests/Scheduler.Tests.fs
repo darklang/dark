@@ -104,21 +104,50 @@ let private waitForTrace (what : string) (expected : List<string>) : unit =
 
 let private capturedEval =
   testTask "a scheduled evaluation prints into its caller's capture" {
-    let state = executionStateFor pmPT false
+    let capture = NonBlockingConsole.Capture(NonBlockingConsole.Late(), false)
+    let state =
+      { executionStateFor pmPT false with output = NonBlockingConsole.kept capture }
     let s = Scheduler.Scheduler(10L)
     let! instrs = instrsFor """Stdlib.printLine("pane output")"""
-    Expect.isTrue (NonBlockingConsole.startCapture ()) "capture starts"
-    try
-      let p = s.Spawn(state, (None, instrs), Scheduler.EntryExpr, None)
-      // A running loop does not inherit the flow that queued this evaluation.
-      let running =
-        use _suppress = ExecutionContext.SuppressFlow()
-        runOnThread s p
-      let! result = running
-      expectOk result "printed" |> ignore<RT.Dval>
-      Expect.equal (NonBlockingConsole.stopCapture ()) "pane output\n" "output"
-    finally
-      NonBlockingConsole.stopCapture () |> ignore<string>
+    let p = s.Spawn(state, (None, instrs), Scheduler.EntryExpr, None)
+    // A running loop does not inherit the flow that queued this evaluation.
+    let running =
+      use _suppress = ExecutionContext.SuppressFlow()
+      runOnThread s p
+    let! result = running
+    expectOk result "printed" |> ignore<RT.Dval>
+    let (all, _, _) = capture.Close()
+    Expect.equal all "pane output\n" "output"
+  }
+
+
+let private resumedPrintsKeepTheirCapture =
+  testTask "processes that sleep and resume each print into their own capture" {
+    let state = onVirtualClock (executionStateFor pmPT false)
+    let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
+    let program (name : string) (naps : int) =
+      [ 1..naps ]
+      |> List.map (fun i ->
+        $"let _ = Stdlib.printLine(\"{name} {i}\")\nlet _ = Stdlib.Cli.Posix.sleep(10.0)\n")
+      |> String.concat ""
+      |> fun body -> body + $"Stdlib.printLine(\"{name} done\")"
+    let a = NonBlockingConsole.Capture(NonBlockingConsole.Late(), false)
+    let b = NonBlockingConsole.Capture(NonBlockingConsole.Late(), false)
+    let! pa =
+      spawn s { state with output = NonBlockingConsole.kept a } (program "a" 2)
+    let! pb =
+      spawn s { state with output = NonBlockingConsole.kept b } (program "b" 3)
+    let running =
+      use _suppress = ExecutionContext.SuppressFlow()
+      runOnThread s pb
+    let! resultB = running
+    expectOk resultB "b" |> ignore<RT.Dval>
+    let! resultA = s.Await pa
+    expectOk resultA "a" |> ignore<RT.Dval>
+    let (printedA, _, _) = a.Close()
+    let (printedB, _, _) = b.Close()
+    Expect.equal printedA "a 1\na 2\na done\n" "a's capture"
+    Expect.equal printedB "b 1\nb 2\nb 3\nb done\n" "b's capture"
   }
 
 
@@ -3476,6 +3505,7 @@ let tests =
     testList
       "scheduler"
       [ capturedEval
+        resumedPrintsKeepTheirCapture
         interleaving
         budgetYields
         unkeptResultIsNotKept

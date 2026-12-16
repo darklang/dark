@@ -92,7 +92,9 @@ let onStoreChanged(state: State, _change: LanguageTools.Live.Change): State =
 let component(): Component.Component<State> =
   Component.Component
     { view = viewAtSize
-      onKey = (fun(state, key, modifiers, keyChar) -> onKey(state, key, modifiers, keyChar))
+      onKey =
+        (fun(state, key, modifiers, keyChar) ->
+           onKey(lateOutputLogged(state), key, modifiers, keyChar))
       onMouse = (fun(state, ev, notches) -> onMouse(state, ev, notches))
       // Choose the idle timeout for the active task. Every tick also checks the server log.
       tickMs =
@@ -114,7 +116,7 @@ let component(): Component.Component<State> =
              None)
       onTick =
         (fun state ->
-           let state = servingTick(state)
+           let state = lateOutputLogged(servingTick(state))
            if state.ux == Ux.Workspace then
              match state.onboarding.workspace.browser with
              | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
@@ -123,7 +125,8 @@ let component(): Component.Component<State> =
              aiTick(state))
       save = Component.noSave
       refresh = (fun(previous, next) -> refresh(previous, next))
-      onStoreChanged = (fun(state, change) -> onStoreChanged(state, change)) }
+      onStoreChanged = (fun(state, change) -> onStoreChanged(state, change))
+      onResumed = commandOutputLogged }
 
 
 // ── CLI command entry ──

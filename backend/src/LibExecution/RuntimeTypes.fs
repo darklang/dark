@@ -6740,6 +6740,10 @@ and ExecutionState =
     /// always answering for main. A branch-authored type printed against main has no name and renders
     /// as its hash.
     branchId : Branching.BranchId
+
+    /// Where this run prints: the console, or a capture kept for whoever started it (a workspace
+    /// pane). Processes it spawns inherit it with the rest of the state.
+    output : NonBlockingConsole.Output
   }
 
 
