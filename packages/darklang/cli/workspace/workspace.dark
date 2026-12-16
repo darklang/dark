@@ -533,6 +533,7 @@ let keysLines(): List<String> =
     row("^g", "settings: permissions, approvals, config")
     row("^p", "the packages tree")
     row("drag edge", "resize the tree or the right panel")
+    row("⌥⇧← ⌥⇧→", "move the tree's edge, or the panel's")
     row("^b", "branches · m merge · r rebase · x archive")
     row("?", "this page, with nothing typed")
     row("help⏎", "every command, and what it does")
@@ -2181,6 +2182,13 @@ let handleWorkspaceShortcuts(
     // The whole tree already lists uncommitted items first; C narrows it to just those and back.
     let lens = if workspace.lens == Lens.Changed then Lens.WholeTree else Lens.Changed
     Some(Step.Continue(treeReloaded(withWorkspace(state, { workspace with lens = lens }))))
+  | None
+    when modifiers.alt
+         && modifiers.shift
+         && Bool.not(modifiers.ctrl || workspace.searching)
+         && (key == Cli.Stdin.Key.Key.LeftArrow || key == Cli.Stdin.Key.Key.RightArrow) ->
+    let by = if key == Cli.Stdin.Key.Key.RightArrow then borderStep else 0 - borderStep
+    Some(Step.Continue(borderNudged(state, by)))
   | None when free && modifiers.ctrl && key == Cli.Stdin.Key.Key.B ->
     // The key that opens a screen closes it: a second Ctrl+B puts the packages back and returns
     // to the prompt.

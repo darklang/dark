@@ -142,3 +142,28 @@ let resizePane(state: State, body: Cli.UI.Layout.Region, edge: Divider, column: 
     else
       withWorkspace(state, { w with panelCols = Some(width) })
   | _ -> state
+
+
+/// Columns one ⌥⇧← or ⌥⇧→ moves a border.
+val borderStep = 4
+
+
+/// Move the tree's border while the tree has the keyboard or nothing is open on the right, and the
+/// panel's otherwise.
+let borderNudgedIn(state: State, body: Cli.UI.Layout.Region, by: Int64): State =
+  let w = state.onboarding.workspace
+  let (left, right) = sideWidths(state, body.cols)
+  if left > 0 && (state.onboarding.tree.focused || right == 0) then
+    withWorkspace(
+      state,
+      { w with treeCols = Some(paneWidth(left + by, treeMinCols, body.cols, right)) })
+  else if right > 0 then
+    withWorkspace(
+      state,
+      { w with panelCols = Some(paneWidth(right - by, peekMinCols, body.cols, left)) })
+  else
+    state
+
+
+let borderNudged(state: State, by: Int64): State =
+  settingsRefreshed(borderNudgedIn(state, bodyArea(state, bodyRegionNow()), by))
