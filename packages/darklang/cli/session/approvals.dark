@@ -270,10 +270,10 @@ let execute(state: AppState, args: List<String>): AppState =
         lines |> Stdlib.List.iter(fun l -> Stdlib.printLine(l))
         state
       | Error(e) ->
-        printErr(e)
+        printError(e)
         failed(state)
   | _ ->
-    printErr("Usage: approve <session> [<name>...]")
+    printError("Usage: approve <session> [<name>...]")
     failed(state)
 
 

@@ -767,14 +767,14 @@ let execute(state: AppState, args: List<String>): AppState =
 let run(state: AppState, args: List<String>): AppState =
   match parseArgs(args, defaultOptions()) with
   | Error(why) ->
-    printErr(why)
+    printError(why)
     { state with exitCode = 2 }
   | Ok(o) when o.showPrompt -> showPrompt(state, o)
   | Ok(o) when o.prompt == "" && Stdlib.Option.isSome(o.rerun) ->
     match o.rerun |> Stdlib.Option.andThen(fun id -> conversationOf(id)) with
     | Some(c) -> runWith(state, { o with prompt = taskOf(Sessions.messagesOf(c)) })
     | None ->
-      printErr("no such session to rerun; `dark session ls` shows them")
+      printError("no such session to rerun; `dark session ls` shows them")
       { state with exitCode = 2 }
   | Ok(o) when o.prompt == "" && Stdlib.Cli.Sys.isTerminal(0) -> chat(state, o)
   | Ok(o) when o.prompt == "" ->
@@ -782,7 +782,7 @@ let run(state: AppState, args: List<String>): AppState =
     | Ok(text) when Stdlib.String.trim(text) != "" ->
       runWith(state, { o with prompt = Stdlib.String.trim(text) })
     | _ ->
-      printErr("agent needs a prompt: dark agent -p \"build me ...\", or on stdin")
+      printError("agent needs a prompt: dark agent -p \"build me ...\", or on stdin")
       { state with exitCode = 2 }
   | Ok(o) -> runWith(state, o)
 
@@ -1036,7 +1036,7 @@ let usageLine(run: Run, ms: Int64): String =
 let runWith(state: AppState, o: Options): AppState =
   match prepare(state, o, TextShown.AtTheEnd) with
   | Error(why) ->
-    printErr(why)
+    printError(why)
     { state with exitCode = 1 }
   | Ok(run) ->
     let started = Stdlib.DateTime.now()
@@ -1110,7 +1110,7 @@ let runWith(state: AppState, o: Options): AppState =
 
             ("usage", usageJson(usage)) ])
       | PlainText ->
-        if isError then printErr(text) else Stdlib.printLine(text)
+        if isError then printError(text) else Stdlib.printLine(text)
         draftLines(finished) |> Stdlib.List.iter(fun l -> Stdlib.printErrorLine(l))
         Stdlib.printErrorLine(
           usageLine(
@@ -1220,7 +1220,7 @@ let attempts(state: AppState, o: Options, first: Run): (Run * Agent.Usage * Int6
 let chat(state: AppState, o: Options): AppState =
   match prepare(state, o, TextShown.AsItStreams) with
   | Error(why) ->
-    printErr(why)
+    printError(why)
     { state with exitCode = 1 }
   | Ok(run) ->
     let _ =
@@ -1235,15 +1235,15 @@ let chat(state: AppState, o: Options): AppState =
         if finished then
           acc
         else
-          let _ = Stdlib.printError("› ")
+          let _ = Cli.Stderr.write("› ")
           match Stdlib.Cli.Stdin.checkedReadLine() with
           | Ok(Some(line)) when Stdlib.String.trim(line) != "" ->
             let started = Stdlib.DateTime.now()
             let r2 = turn(r, Stdlib.String.trim(line))
             let _ =
               match r2.ending with
-              | Some(Failed(why)) -> printErr(why)
-              | Some(TurnLimit(n)) -> printErr($"stopped after {Stdlib.display(n)} model calls")
+              | Some(Failed(why)) -> printError(why)
+              | Some(TurnLimit(n)) -> printError($"stopped after {Stdlib.display(n)} model calls")
               | _ -> ()
 
             let _ =

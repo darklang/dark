@@ -141,7 +141,7 @@ let executeAnswer(state: AppState, id: String, status: Status, words: List<Strin
   let before = load(id)
   match answer(id, status, Stdlib.String.join(words, " ")) with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(r) ->
     Stdlib.printLine(line(r))
@@ -171,7 +171,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["grant", id, ...words] -> executeAnswer(state, id, Status.Granted, words)
   | ["deny", id, ...words] -> executeAnswer(state, id, Status.Denied, words)
   | _ ->
-    printErr("Usage: permissions requests [all] | grant <id> [<words>] | deny <id> [<words>]")
+    printError("Usage: permissions requests [all] | grant <id> [<words>] | deny <id> [<words>]")
     failed(state)
 
 

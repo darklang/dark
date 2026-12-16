@@ -838,7 +838,7 @@ let withdrawRequest(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.
 let askPerson(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "question", fun question ->
     if ctx.ask then
-      let _ = Stdlib.printError($"\n? {question}\n  ")
+      let _ = Cli.Stderr.write($"\n? {question}\n  ")
       match Stdlib.Cli.Stdin.checkedReadLine() with
       | Ok(Some(answer)) when Stdlib.String.trim(answer) != "" ->
         (ctx, ok(Stdlib.String.trim(answer)))
@@ -1117,7 +1117,7 @@ let approve(name: String, effects: List<String>, input: Stdlib.AltJson.Json): Ap
     | _ -> ""
 
   let _ =
-    Stdlib.printError(
+    Cli.Stderr.write(
       $"allow {name} ({Stdlib.String.join(effects, ", ")}): {detail}\n  y once, a for the rest of this session, anything else refuses: ")
 
   match Stdlib.Cli.Stdin.checkedReadLine() with

@@ -118,17 +118,6 @@ let branchOf(s: Session): Uuid =
   Stdlib.Uuid.parse(s.branchId) |> Stdlib.Result.withDefault(SCM.Branch.mainBranchId)
 
 
-let modulePathOf(location: Packages.PackageLocation): List<String> =
-  match location with
-  | Module(path) -> path
-  | Type(loc) -> Stdlib.List.prepend(loc.modules, loc.owner)
-  | Value(loc) -> Stdlib.List.prepend(loc.modules, loc.owner)
-  | Function(loc) -> Stdlib.List.prepend(loc.modules, loc.owner)
-  | Trait(loc) -> Stdlib.List.prepend(loc.modules, loc.owner)
-  | Impl(loc) -> Stdlib.List.prepend(loc.modules, loc.owner)
-  | Test(loc) -> Stdlib.List.prepend(loc.modules, loc.owner)
-
-
 let locationText(path: List<String>): String =
   if Stdlib.List.isEmpty(path) then "/" else Stdlib.String.join(path, ".")
 
@@ -145,7 +134,7 @@ let enter(state: AppState, s: Session): AppState =
   { state with
       currentBranchId = branchOf(s)
       packageData =
-        { state.packageData with currentLocation = Packages.PackageLocation.Module(s.location) } }
+        { state.packageData with currentLocation = Packages.moduleAt(s.location) } }
 
 
 /// A new, empty session <param id> on <param branchId>, at <param location>.
@@ -356,7 +345,7 @@ let summaryLine(s: Session): String =
 
 
 let unknown(state: AppState, id: String): AppState =
-  printErr($"no session {id}")
+  printError($"no session {id}")
   printHint("  `dark session ls` lists them; `dark session new` makes one.")
   { state with exitCode = 2 }
 
@@ -367,7 +356,7 @@ let added(state: AppState, s: Session): AppState =
     Stdlib.printLine(s.id)
     state
   | Error(message) ->
-    printErr(message)
+    printError(message)
     failed(state)
 
 
@@ -380,7 +369,7 @@ let executeNew(state: AppState, branchRef: Option<String>): AppState =
   match branch with
   | None -> failed(state)
   | Some(branchId) ->
-    added(state, fresh(nextId(), branchId, modulePathOf(state.packageData.currentLocation)))
+    added(state, fresh(nextId(), branchId, Packages.modulePathOf(state.packageData.currentLocation)))
 
 
 let executeFork(state: AppState, id: String): AppState =
@@ -390,7 +379,7 @@ let executeFork(state: AppState, id: String): AppState =
     match fork(state, parent) with
     | Ok(s) -> added(state, s)
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
 
 
@@ -417,7 +406,7 @@ let executeUse(state: AppState, id: String): AppState =
     match LanguageTools.LocalStore.configSet("session.current", id) with
     | Ok(_) -> state
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
 
 
@@ -476,7 +465,7 @@ let executeAttach(state: AppState, id: String): AppState =
         if finished then
           acc
         else
-          let _ = Stdlib.printError($"{id}› ")
+          let _ = Cli.Stderr.write($"{id}› ")
           match Stdlib.Cli.Stdin.checkedReadLine() with
           | Ok(Some(line)) when Stdlib.String.trim(line) != "" ->
             let others = newerThan(id, seen)
@@ -504,13 +493,13 @@ let executeSay(state: AppState, id: String, words: List<String>): AppState =
   | None -> unknown(state, id)
   | Some(s) ->
     if Stdlib.Option.isNone(s.conversation) then
-      printErr($"no agent works in {id}; `dark agent --resume {id} -p ...` starts one there")
+      printError($"no agent works in {id}; `dark agent --resume {id} -p ...` starts one there")
       failed(state)
     else
       match setInbox(id, Stdlib.List.append(inboxOf(id), Stdlib.String.join(words, " "))) with
       | Ok(_) -> state
       | Error(message) ->
-        printErr(message)
+        printError(message)
         failed(state)
 
 
@@ -546,7 +535,7 @@ let executeShow(state: AppState, id: String, which: Option<String>): AppState =
 
       state
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
 
 
@@ -566,7 +555,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["say", id, ...words] when Stdlib.Bool.not(Stdlib.List.isEmpty(words)) ->
     executeSay(state, id, words)
   | _ ->
-    printErr(
+    printError(
       "Usage: session new [--branch <name>] | ls | use <id> | fork <id> | end <id> | show <id> [<n>] | watch <id> | attach <id> | say <id> <words>")
 
     failed(state)

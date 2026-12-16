@@ -393,7 +393,7 @@ let runCommand(
         [ $"error: `{name}` asks a question here; add -y, or run it outside the session" ]),
       None)
   else
-    let here = modulePathOf(state.packageData.currentLocation)
+    let here = Packages.modulePathOf(state.packageData.currentLocation)
     let before = { state with exitCode = 0, stdinText = stdin }
     let (after, out) =
       Workspace.captureOutputAnd(fun () -> Registry.executeCommand(name, before, args))
@@ -537,7 +537,7 @@ let run(
         (st2, rec2, Stdlib.List.append(replies, rep), failed || rep.status == "error", touched))
 
   let endBranch = endState.currentBranchId
-  let endLocation = modulePathOf(endState.packageData.currentLocation)
+  let endLocation = Packages.modulePathOf(endState.packageData.currentLocation)
   let checks = touched |> Stdlib.List.map(fun m -> checkModule(endBranch, m))
   let endRecord =
     { endRecord with
@@ -751,12 +751,12 @@ let executeCli(state: AppState, target: String, args: List<String>): AppState =
       a != "--continue" && a != "--json" && Stdlib.Bool.not(Stdlib.List.contains(Output.flags, a)))
 
   if Stdlib.Bool.not(Stdlib.List.isEmpty(badFlags)) then
-    printErr(
+    printError(
       $"`dark @{target}` takes --continue and --json, not {Stdlib.String.join(badFlags, " ")}")
 
     { state with exitCode = 2 }
   else if id == "" then
-    printErr("no current session")
+    printError("no current session")
     printHint("  `dark session new` makes one.")
     { state with exitCode = 2 }
   else
@@ -765,7 +765,7 @@ let executeCli(state: AppState, target: String, args: List<String>): AppState =
     | Some(r) ->
       match Stdlib.Cli.Stdin.readAll() with
       | Error(message) ->
-        printErr(message)
+        printError(message)
         { state with exitCode = 2 }
       | Ok(text) ->
         let onFailure =
@@ -786,6 +786,6 @@ let executeCli(state: AppState, target: String, args: List<String>): AppState =
 
         match saved with
         | Error(message) ->
-          printErr(message)
+          printError(message)
           { state with exitCode = 1 }
         | Ok(_) -> { state with exitCode = if count(outcome, "error") > 0 then 1 else 0 }
