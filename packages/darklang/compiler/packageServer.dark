@@ -9,15 +9,13 @@
 ///   /{type,value,function}/find/:name       name -> hash
 ///   /{type,value,function}/get/with-location/:hash
 ///
-/// Reads the main branch. `dark compile` serves <fn guardedRouter> on a loopback port for
+/// Reads the branch it is given. `dark compile` serves <fn guardedRouter> on a loopback port for
 /// the length of one compile; it is not meant to be served to anyone else.
 module Darklang.Compiler.PackageServer
 
 type Request = Http.Request
 
 type Response = Http.Response
-
-val branchId = SCM.Branch.mainBranchId
 
 
 /// `Owner.Module.Name` -> a location. Needs at least an owner and a name.
@@ -64,7 +62,7 @@ let call(
 
 
 /// Bytes as compiled code can build them: `Builtin.unwrap(Stdlib.Base64.decode("<base64>"))`.
-let bytesLiteral(bytes: Bytes): Result<LanguageTools.ProgramTypes.Expr, String> =
+let bytesLiteral(branchId: Uuid, bytes: Bytes): Result<LanguageTools.ProgramTypes.Expr, String> =
   let decode =
     LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = [ "Stdlib", "Base64" ], name = "decode" }
@@ -105,6 +103,7 @@ let bakes(steps: Int64, size: Int64): Bool =
 /// holds the value rather than computing it again. A result with no literal form (a DateTime)
 /// keeps the body, and one that fails to evaluate fails where the program reads it.
 let compiledValue(
+  branchId: Uuid,
   value: LanguageTools.ProgramTypes.PackageValue.PackageValue)
   : LanguageTools.ProgramTypes.PackageValue.PackageValue =
   let cost =
@@ -121,7 +120,7 @@ let compiledValue(
       match LanguageTools.RuntimeTypesToProgramTypes.dvalToExprWith(
               branchId,
               (fun () -> 0),
-              bytesLiteral,
+              (fun bytes -> bytesLiteral(branchId, bytes)),
               LanguageTools.RuntimeTypes.reflect(result)) with
       | Ok(body) -> { value with body = body }
       | Error(_) -> value
@@ -129,7 +128,7 @@ let compiledValue(
   | _ -> value
 
 
-let browse(modules: List<String>): Response =
+let browse(branchId: Uuid, modules: List<String>): Response =
   let query =
     LanguageTools.ProgramTypes.Search.SearchQuery
       { currentModule = modules
@@ -142,20 +141,22 @@ let browse(modules: List<String>): Response =
   let results =
     { found with
         values =
-          List.map(found.values, fun item -> { item with entity = compiledValue(item.entity) }) }
+          List.map(found.values, fun item ->
+            { item with entity = compiledValue(branchId, item.entity) }) }
 
   json(Some(Json.checkedSerialize<LanguageTools.ProgramTypes.Search.SearchResults>(results)))
 
 
 /// `/search`: the compiler only ever asks for one module's direct contents.
-let search(req: Request): Response =
+let search(branchId: Uuid, req: Request): Response =
   match Http.Request.queryParam(req, "modules") with
   | None -> Http.badRequest("Missing query parameter: modules")
-  | Some(modules) -> browse(String.split(modules, "."))
+  | Some(modules) -> browse(branchId, String.split(modules, "."))
 
 
 /// The entity at <param hash> as JSON, by kind, without its location.
 let entity(
+  branchId: Uuid,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash)
   : Option<Result<String, Json.SerializeError.SerializeError>> =
@@ -172,7 +173,7 @@ let entity(
     LanguageTools.PackageManager.Value.get(hash)
     |> Option.map(fun item ->
       Json.checkedSerialize<LanguageTools.ProgramTypes.PackageValue.PackageValue>(
-        compiledValue(item)))
+        compiledValue(branchId, item)))
   | Trait ->
     LanguageTools.PackageManager.Trait.get(hash)
     |> Option.map(fun item -> Json.checkedSerialize<LanguageTools.ProgramTypes.Trait.Trait>(item))
@@ -190,17 +191,17 @@ val locationRoute = "/:location"
 
 
 /// `/:location`: a leaf of any kind if the name has one, else the module's contents.
-let location(req: Request): Response =
+let location(branchId: Uuid, req: Request): Response =
   match HttpServer.getPathParam(req, locationRoute, "location") with
   | None -> Http.badRequest("Missing location")
   | Some(name) ->
     let parts = String.split(name, ".")
     match parseLocation(name) with
-    | None -> browse(parts)
+    | None -> browse(branchId, parts)
     | Some(loc) ->
       match LanguageTools.PackageManager.findAny(branchId, loc) with
-      | Some((hash, kind)) -> json(entity(kind, hash))
-      | None -> browse(parts)
+      | Some((hash, kind)) -> json(entity(branchId, kind, hash))
+      | None -> browse(branchId, parts)
 
 
 let hashJson(hash: Option<LanguageTools.ProgramTypes.Hash>): Response =
@@ -209,7 +210,7 @@ let hashJson(hash: Option<LanguageTools.ProgramTypes.Hash>): Response =
   |> json
 
 
-let find(kind: String, req: Request): Response =
+let find(branchId: Uuid, kind: String, req: Request): Response =
   let route = $"/{kind}/find/:name"
   match HttpServer.getPathParam(req, route, "name")
         |> Option.andThen(fun n -> parseLocation(n)) with
@@ -221,7 +222,7 @@ let find(kind: String, req: Request): Response =
     | _ -> hashJson(LanguageTools.PackageManager.Function.find(branchId, loc))
 
 
-let withLocation(kind: String, req: Request): Response =
+let withLocation(branchId: Uuid, kind: String, req: Request): Response =
   let route = $"/{kind}/get/with-location/:hash"
   match HttpServer.getPathParam(req, route, "hash") with
   | None -> Http.badRequest("Missing hash")
@@ -237,7 +238,7 @@ let withLocation(kind: String, req: Request): Response =
       |> json
     | "value" ->
       LanguageTools.PackageManager.Value.getWithLocation(branchId, hash)
-      |> Option.map(fun item -> { item with entity = compiledValue(item.entity) })
+      |> Option.map(fun item -> { item with entity = compiledValue(branchId, item.entity) })
       |> Option.map(fun item ->
         Json.checkedSerialize<
           LanguageTools.ProgramTypes.LocatedItem<
@@ -254,31 +255,33 @@ let withLocation(kind: String, req: Request): Response =
 
 /// Matched on the path's segments directly: `dark compile` asks the same questions again to
 /// check a kept build, a few hundred at a time.
-let router(req: Request): Response =
+let router(branchId: Uuid, req: Request): Response =
   let segments = String.split(HttpServer.getPath(req), "/") |> List.filter(fun s -> s != "")
   let isKind = fun kind -> List.contains([ "type", "value", "function" ], kind)
   match req.method, segments with
   | "GET", ["ping"] -> Http.responseWithText(200, "pong")
-  | "GET", ["search"] -> search(req)
-  | "GET", [kind, "find", _] when isKind(kind) -> find(kind, req)
-  | "GET", [kind, "get", "with-location", _] when isKind(kind) -> withLocation(kind, req)
-  | "GET", [_] -> location(req)
+  | "GET", ["search"] -> search(branchId, req)
+  | "GET", [kind, "find", _] when isKind(kind) -> find(branchId, kind, req)
+  | "GET", [kind, "get", "with-location", _] when isKind(kind) -> withLocation(branchId, kind, req)
+  | "GET", [_] -> location(branchId, req)
   | _ -> Http.notFound()
 
 
 /// `<path> <status> <sha256 of the body>`: what <fn router> answers to a GET of <param target>
 /// now. darkc's paths start with `/`.
-let answer(target: String): String =
-  let response = router(Request { method = "GET", url = target, headers = [], body = Bytes.empty })
+let answer(branchId: Uuid, target: String): String =
+  let response =
+    router(branchId, Request { method = "GET", url = target, headers = [], body = Bytes.empty })
+
   let digest = Base16.encode(Crypto.sha256(response.body))
   $"{target} {display(response.statusCode)} {String.toLowercase(digest)}"
 
 
 /// <fn router> for requests that send <param token> as the basic-auth password. Any local
 /// process can reach the port; only the compiler is given the token.
-let guardedRouter(token: String, req: Request): Response =
+let guardedRouter(branchId: Uuid, token: String, req: Request): Response =
   let expected = "Basic " + Base64.encodeText("dark:" + token)
   if Http.Request.header(req, "authorization") == Some(expected) then
-    router(req)
+    router(branchId, req)
   else
     Http.unauthorized()

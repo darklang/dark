@@ -821,6 +821,7 @@ test bareTracesAnswersInJson = Instance.withInstance(fun i ->
                  "status"
                  "pinned"
                  "durationMs"
+                 "branch"
                  "created"
                  "updated" ]))
 

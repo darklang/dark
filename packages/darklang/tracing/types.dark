@@ -75,6 +75,9 @@ type Trace =
     /// answered it.
     entryHash: Option<String>
 
+    /// The branch it ran on. None for one recorded before this was kept.
+    branchId: Option<Uuid>
+
     /// When the trace started.
     created: String
 

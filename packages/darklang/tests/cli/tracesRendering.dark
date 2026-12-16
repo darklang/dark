@@ -30,6 +30,7 @@ module Input =
         pinned = false
         durationMs = 0
         entryHash = None
+        branchId = None
         created = ""
         updated = "" }
 

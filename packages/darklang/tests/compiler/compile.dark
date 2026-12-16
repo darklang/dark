@@ -99,27 +99,27 @@ test entryOfNoFn =
 
 
 test executablesTakeWhatRunTakes =
-  Cli.Compile.entry("Stdlib.String.padStart")
+  Cli.Compile.entry(SCM.Branch.mainBranchId, "Stdlib.String.padStart")
   |> Test.equal(
     Error(
       "Stdlib.String.padStart takes (string: String, padWith: Char, goalLength: Int64); an executable's fn takes List<String> or nothing, as for `dark run`."))
 
 
 test executablesReturnAnExitCode =
-  Cli.Compile.entry("Stdlib.Cli.Path.join")
+  Cli.Compile.entry(SCM.Branch.mainBranchId, "Stdlib.Cli.Path.join")
   |> Test.equal(
     Error(
       "Stdlib.Cli.Path.join returns String; an executable's fn returns Int64, the exit code, or Unit, as for `dark run`."))
 
 
 test unknownFn =
-  Cli.Compile.entry("Stdlib.NoSuch.fn")
+  Cli.Compile.entry(SCM.Branch.mainBranchId, "Stdlib.NoSuch.fn")
   |> Test.equal(Error("No package fn named Stdlib.NoSuch.fn."))
 
 
 test aFnThatNeedsTheStoreIsRefusedWithItsPath =
   let name = $"{fixtures}.countsFns"
-  match Cli.Compile.entry(name) with
+  match Cli.Compile.entry(SCM.Branch.mainBranchId, name) with
   | Error(message) ->
     String.splitOnNewline(message)
     |> Test.equal(
@@ -131,7 +131,7 @@ test aFnThatNeedsTheStoreIsRefusedWithItsPath =
 
 test accessCompiledCodeCantLimitIsRefused =
   let name = $"{fixtures}.catFile"
-  match Cli.Compile.entry(name) with
+  match Cli.Compile.entry(SCM.Branch.mainBranchId, name) with
   | Error(message) ->
     String.splitOnNewline(message)
     |> List.head
@@ -185,7 +185,7 @@ test otherEntriesStayGated =
 
 
 test stdoutIsAllowed =
-  Cli.Compile.entry($"{fixtures}.echo")
+  Cli.Compile.entry(SCM.Branch.mainBranchId, $"{fixtures}.echo")
   |> Result.map(fun e -> e.parameters)
   |> Test.equal(Ok(Cli.Run.EntryParameters.Words))
 
@@ -295,15 +295,15 @@ test aLongCompilerMessageIsCut =
 
 
 test checkAnswersInstanceOnlyFnsItself =
-  [ Cli.Compile.precheck($"{fixtures}.countsFns")
-    Cli.Compile.precheck("Stdlib.NoSuch.fn") ]
+  [ Cli.Compile.precheck(SCM.Branch.mainBranchId, $"{fixtures}.countsFns")
+    Cli.Compile.precheck(SCM.Branch.mainBranchId, "Stdlib.NoSuch.fn") ]
   |> List.map(fun row -> Tuple2.first(Cli.Compile.rowColumns(row)))
   |> Test.equal([ "needs dark", "not found" ])
 
 
 test aFnThatReachesWhatCompiledCodeLacksSaysSo =
-  Cli.Compile.precheck($"{fixtures}.sameToken")
-  |> Cli.Compile.withBlockers
+  Cli.Compile.precheck(SCM.Branch.mainBranchId, $"{fixtures}.sameToken")
+  |> (fun row -> Cli.Compile.withBlockers(SCM.Branch.mainBranchId, row))
   |> Cli.Compile.rowColumns
   |> Test.equal(
     (
@@ -313,7 +313,9 @@ test aFnThatReachesWhatCompiledCodeLacksSaysSo =
 
 test theTypeCheckerFailsWhatItFails =
   let wrong = fnHash("Darklang.Language.Tests.Apply.derrorFn")
-  Cli.Compile.typeErrors([ wrong, fnHash($"{fixtures}.hello") ])
+  Cli.Compile.typeErrors(
+    SCM.Branch.mainBranchId,
+    [ wrong, fnHash($"{fixtures}.hello") ])
   |> Test.equal([ wrong ])
 
 
@@ -373,27 +375,39 @@ test runTakesAnExpression =
 // before darkc is needed.
 test runRefusesWhatEvalRefuses =
   Test.all(
-    [ Cli.Compile.runExpression("7L", 0)
+    [ Cli.Compile.runExpression(SCM.Branch.mainBranchId, "7L", 0)
       |> Test.equal(
         Error(
           "error[LEX] at 1:1: invalid number literal: 7L; an Int64 is written `7`\n  1 | 7L\n    | ^^"))
 
-      Cli.Compile.runExpression("Stdlib.Int64.mod 7 2", 0)
+      Cli.Compile.runExpression(
+        SCM.Branch.mainBranchId,
+        "Stdlib.Int64.mod 7 2",
+        0)
       |> Test.equal(
         Error(
           "error[PARSE-UNEXPECTED] at 1:1: arguments go in parentheses, separated by commas\n  1 | Stdlib.Int64.mod 7 2\n    | ^^^^^^^^^^^^^^^^^^^^\n  hint: write `Stdlib.Int64.mod(7, 2)` rather than `Stdlib.Int64.mod 7 2`"))
 
-      Cli.Compile.runExpression("let x = 7L\nlet y = 8L\nx + y", 0)
+      Cli.Compile.runExpression(
+        SCM.Branch.mainBranchId,
+        "let x = 7L\nlet y = 8L\nx + y",
+        0)
       |> Test.equal(
         Error(
           "error[LEX] at 1:9: invalid number literal: 7L; an Int64 is written `7`\n  1 | let x = 7L\n    |         ^^\n  the same at 2:9"))
 
-      Cli.Compile.runExpression("Stdlib.String.pluralize(\"cat\")", 0)
+      Cli.Compile.runExpression(
+        SCM.Branch.mainBranchId,
+        "Stdlib.String.pluralize(\"cat\")",
+        0)
       |> Test.equal(
         Error(
           "Stdlib.String.pluralize not found. `dark search pluralize` lists names like it"))
 
-      Cli.Compile.runExpression("Stdlib.String.lenght(\"cat\")", 0)
+      Cli.Compile.runExpression(
+        SCM.Branch.mainBranchId,
+        "Stdlib.String.lenght(\"cat\")",
+        0)
       |> Test.equal(
         Error(
           "Stdlib.String.lenght not found. Did you mean `Stdlib.String.length`?")) ])
@@ -401,7 +415,7 @@ test runRefusesWhatEvalRefuses =
 
 test runTakesWhatEvalTakes =
   [ "7", "Stdlib.Int64.mod(7, 2)", "let x = 3\nx + 1" ]
-  |> List.map(Cli.Compile.evalRefusal)
+  |> List.map(fun e -> Cli.Compile.evalRefusal(SCM.Branch.mainBranchId, e))
   |> Test.equal([ None, None, None ])
 
 
@@ -576,7 +590,7 @@ let fnHash(name: String): String =
 /// <fn Compiler.Builds.keepExpression> of <param expr> with a build that writes <param body>
 /// and lists one read, as darkc would.
 let keepWith(expr: String, body: String): Result<(String * Bool), String> =
-  Compiler.Builds.keepExpression(expr, fun target ->
+  Compiler.Builds.keepExpression(SCM.Branch.mainBranchId, expr, fun target ->
     let _ = Cli.File.writeText(target, body)
 
     let _ =
@@ -620,14 +634,22 @@ let withKeptHello(
   output: Option<String>)
   : Result<(UInt8 * String * String * Option<String>), String> =
   let name = $"{fixtures}.hello"
-  Cli.Compile.entry(name)
+  Cli.Compile.entry(SCM.Branch.mainBranchId, name)
   |> Result.andThen(fun found ->
     let parts = Cli.Compile.executableParts(found.hash, "")
     let kept = Compiler.Builds.path("hello", parts)
     Compiler.Builds.ensureDirectory()
     let _ = Cli.File.writeText(kept, "kept")
     Compiler.Builds.recordAbout(kept, Compiler.Builds.key(parts), [])
-    let result = Cli.Compile.executable(None, name, output, None, 0)
+    let result =
+      Cli.Compile.executable(
+        SCM.Branch.mainBranchId,
+        None,
+        name,
+        output,
+        None,
+        0)
+
     let copied =
       output
       |> Option.andThen(fun file -> Cli.File.readText(file) |> Result.toOption)
@@ -708,7 +730,7 @@ test aKeptBuildSaysWhatMadeIt =
 
 test checkVerdictsAreKeptByHash =
   let name = $"{fixtures}.countsFns"
-  let row = Cli.Compile.precheck(name)
+  let row = Cli.Compile.precheck(SCM.Branch.mainBranchId, name)
   match row.hash, Cli.Compile.verdictText(row) with
   | Some(hash), Some(text) ->
     Compiler.Builds.recordVerdict(hash, text)
@@ -726,7 +748,11 @@ test checkVerdictsAreKeptByHash =
 
 
 test aModuleListsTheFnsBelowIt =
-  let (scope, fns) = Cli.Compile.moduleFns("Cli.Compile.Tests.StoreOnly")
+  let (scope, fns) =
+    Cli.Compile.moduleFns(
+      SCM.Branch.mainBranchId,
+      "Cli.Compile.Tests.StoreOnly")
+
   (scope, List.map(fns, fun((name, _)) -> name))
   |> Test.equal(
     (
@@ -929,7 +955,7 @@ let served(name: String): LanguageTools.ProgramTypes.Expr =
     |> Builtin.unwrap
 
   let value = LanguageTools.PackageManager.Value.get(hash) |> Builtin.unwrap
-  (Compiler.PackageServer.compiledValue(value)).body
+  (Compiler.PackageServer.compiledValue(SCM.Branch.mainBranchId, value)).body
 
 
 /// A compiled program gets a val's value, not the code that computes it.

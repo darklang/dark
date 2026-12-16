@@ -1394,6 +1394,7 @@ let executeWith
             let id = AT.TraceID.toUUID traceID
             LibDB.Traces.create
               id
+              parentState.branchId
               traceDesc
               inputName
               inputValue

@@ -5,6 +5,7 @@ module Darklang.Compiler.PackageServer.Tests
 let get(url: String): (Int64 * String) =
   let response =
     Compiler.PackageServer.router(
+      SCM.Branch.mainBranchId,
       Http.Request
         { method = "GET", url = url, headers = [], body = Bytes.empty })
 
@@ -78,10 +79,16 @@ test refusedWithoutTheToken =
           [ ("Authorization", "Basic " + Base64.encodeText("dark:other")) ] }
 
   Test.all(
-    [ (Compiler.PackageServer.guardedRouter("secret", req)).statusCode
+    [ (Compiler.PackageServer.guardedRouter(
+         SCM.Branch.mainBranchId,
+         "secret",
+         req)).statusCode
       |> Test.equal(401)
 
-      (Compiler.PackageServer.guardedRouter("secret", wrong)).statusCode
+      (Compiler.PackageServer.guardedRouter(
+         SCM.Branch.mainBranchId,
+         "secret",
+         wrong)).statusCode
       |> Test.equal(401) ])
 
 
@@ -94,12 +101,50 @@ test servedWithTheToken =
           [ ("authorization", "Basic " + Base64.encodeText("dark:secret")) ]
         body = Bytes.empty }
 
-  (Compiler.PackageServer.guardedRouter("secret", req)).statusCode
+  (Compiler.PackageServer.guardedRouter(
+     SCM.Branch.mainBranchId,
+     "secret",
+     req)).statusCode
   |> Test.equal(200)
 
 
 test anAnswerIsTheRoutersStatusAndBodyDigest =
   let url = "/function/find/Darklang.NoSuch.fn"
-  Compiler.PackageServer.answer(url)
+  Compiler.PackageServer.answer(SCM.Branch.mainBranchId, url)
   |> String.startsWith($"{url} 404 ")
   |> Test.equal(true)
+
+
+// A compile reads the branch it is given: a fn only a branch has is found there, not on main.
+test aBranchesOwnFnIsServedFromThatBranch =
+  let branch =
+    SCM.Tests.Authoring.branchOff("compile-branch", SCM.Branch.mainBranchId)
+
+  let authored =
+    SCM.Tests.Authoring.authorOn(
+      branch,
+      "Tests",
+      "CompileBranch",
+      "let only(): Int64 = 7")
+
+  let status = fun branchId ->
+    (Compiler.PackageServer.router(
+       branchId,
+       Http.Request
+         { method = "GET"
+           url = "/function/find/Tests.CompileBranch.only"
+           headers = []
+           body = Bytes.empty })).statusCode
+
+  let compiles = fun branchId ->
+    Tuple2.first(
+      Cli.Compile.rowColumns(
+        Cli.Compile.precheck(branchId, "Tests.CompileBranch.only")))
+
+  (
+    authored,
+    status(branch),
+    status(SCM.Branch.mainBranchId),
+    compiles(branch),
+    compiles(SCM.Branch.mainBranchId))
+  |> Test.equal((Ok(), 200, 404, "compiles", "not found"))

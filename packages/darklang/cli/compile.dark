@@ -1,8 +1,8 @@
 /// `dark compile <fn>`: write a native executable of a package fn with the Darklang compiler
 /// (darklang/compiler) that runs as `dark run <fn>` does. `dark compile --run <expression>`:
 /// compile an expression, run it and print what it prints, as `dark eval` does. Package items
-/// are read from this instance's main branch through `Darklang.Compiler.PackageServer`,
-/// served on a free loopback port for as long as the compile takes.
+/// are read from the command's branch through `Darklang.Compiler.PackageServer`, served on a
+/// free loopback port for as long as the compile takes.
 module Darklang.Cli.Compile
 
 let div(a: Int64, b: Int64): Int64 =
@@ -127,6 +127,7 @@ let runCompiler(
 /// taken. `serve` only returns if it could not bind, so a server still running after a
 /// second is listening. (`HttpClient` refuses loopback addresses, so it cannot be asked.)
 let startServer(
+  branchId: Uuid,
   token: String,
   attempts: Int64)
   : Result<(Exec.Handle<Result<Unit, String>> * Int64), String> =
@@ -145,14 +146,14 @@ let startServer(
       Exec.spawn(fun () ->
         HttpServer.serve(
           config,
-          (fun req -> Compiler.PackageServer.guardedRouter(token, req)),
+          (fun req -> Compiler.PackageServer.guardedRouter(branchId, token, req)),
           fun () -> ()))
 
     match Exec.awaitWithin(1000, server) with
     | None -> Ok((server, port))
     | Some(Error(e)) ->
       if attempts > 1 then
-        startServer(token, attempts - 1)
+        startServer(branchId, token, attempts - 1)
       else
         Error($"The package server could not start: {e}")
     | Some(Ok(_)) -> Error("The package server stopped before the compile.")
@@ -205,13 +206,17 @@ let ready(verbosity: Int64): Result<Bool, String> =
 
 
 /// Run darkc on <param job> while this instance's packages are served to it.
-let withServer(job: Compiler.Darkc.Job, verbosity: Int64): Result<Cli.Process.Output, String> =
+let withServer(
+  branchId: Uuid,
+  job: Compiler.Darkc.Job,
+  verbosity: Int64)
+  : Result<Cli.Process.Output, String> =
   match ready(verbosity) with
   | Error(message) -> Error(message)
   | Ok(preparingStdlib) ->
     // darkc sends the URL's user and password as basic auth on every request
     let token = String.replaceAll(display(Uuid.generate()), "-", "")
-    match startServer(token, 5) with
+    match startServer(branchId, token, 5) with
     | Error(e) -> Error(e)
     | Ok((server, port)) ->
       if verbosity > 0 then
@@ -239,8 +244,7 @@ let withServer(job: Compiler.Darkc.Job, verbosity: Int64): Result<Cli.Process.Ou
 
 /// The package fn <param name> as an executable's entry, or why it can't be one. Takes and
 /// returns what `dark run <fn>` takes and returns, and does nothing only an instance can do.
-let entry(name: String): Result<Run.Entry, String> =
-  let branchId = Compiler.PackageServer.branchId
+let entry(branchId: Uuid, name: String): Result<Run.Entry, String> =
   match Run.entry(branchId, name) with
   | Error(NoFn) -> Error($"No package fn named {name}.")
   | Error(OtherParameters(shown)) ->
@@ -398,6 +402,7 @@ let keptLine(
 /// <param output> when there is one. stdout is where it is, and nothing else, so a script can
 /// use it. With <param profiles>, each run of it writes a `dark profile` file there.
 let executable(
+  branchId: Uuid,
   accountID: Option<Uuid>,
   name: String,
   output: Option<String>,
@@ -409,7 +414,7 @@ let executable(
   | Some(file) when Cli.Dir.exists(file) ->
     Error($"{file} is a directory. Give -o a file to write.")
   | _ ->
-    entry(name)
+    entry(branchId, name)
     |> Result.andThen(fun found ->
       let hash = LanguageTools.ProgramTypes.hashToString(found.hash)
       approvedPolicy(accountID, name, found, Option.withDefault(output, "The executable"))
@@ -439,6 +444,7 @@ let executable(
         Compiler.Builds.keep(label, parts, what, fun target ->
           Compiler.Builds.withNote(target, what, fun note ->
             withServer(
+              branchId,
               Compiler.Darkc.Job.Executable(found.hash, target, policy, Some(note), profiles),
               verbosity)))
         |> Result.andThen(fun built ->
@@ -473,13 +479,12 @@ let executable(
 /// Why `dark eval` would refuse <param expr>, if it would: it doesn't parse, or names something
 /// the store doesn't have. darkc takes more (`7L`, `f a b`, `Stdlib.String.pluralize`), so
 /// `--run` asks this first.
-let evalRefusal(expr: String): Option<String> =
+let evalRefusal(branchId: Uuid, expr: String): Option<String> =
   match LanguageTools.Parser.Parse.initialParse(expr) with
   | Error(Syntax(diagnostics)) ->
     Some(LanguageTools.Parser.Parse.Diagnostic.renderAll(expr, diagnostics))
   | Error(e) -> Some(LanguageTools.Parser.Parse.ParseError.toString(e))
   | Ok(_) ->
-    let branchId = Compiler.PackageServer.branchId
     match LanguageTools.Parser.CliScript.parseForCli(branchId, "Script", "eval", "eval", expr) with
     | Ok((_, [(_, name, err), ...])) ->
       let nameStr = String.join(name, ".")
@@ -490,15 +495,24 @@ let evalRefusal(expr: String): Option<String> =
 
 
 /// Compile <param expr>, unless a build of it is kept and nothing it read has changed, and run it.
-let runExpression(expr: String, verbosity: Int64): Result<Cli.Process.Output, String> =
-  match evalRefusal(expr) with
+let runExpression(
+  branchId: Uuid,
+  expr: String,
+  verbosity: Int64)
+  : Result<Cli.Process.Output, String> =
+  match evalRefusal(branchId, expr) with
   | Some(message) -> Error(message)
-  | None -> compileAndRun(expr, verbosity)
+  | None -> compileAndRun(branchId, expr, verbosity)
 
 
-let compileAndRun(expr: String, verbosity: Int64): Result<Cli.Process.Output, String> =
-  Compiler.Builds.keepExpression(expr, fun target ->
+let compileAndRun(
+  branchId: Uuid,
+  expr: String,
+  verbosity: Int64)
+  : Result<Cli.Process.Output, String> =
+  Compiler.Builds.keepExpression(branchId, expr, fun target ->
     withServer(
+      branchId,
       Compiler.Darkc.Job.Expression(expr, target, Compiler.Builds.recordPath(expr)),
       verbosity))
   |> Result.andThen(fun((kept, built)) ->
@@ -538,8 +552,7 @@ type CheckRow =
 
 
 /// <param name>'s row as far as the effect analysis answers it.
-let precheck(name: String): CheckRow =
-  let branchId = Compiler.PackageServer.branchId
+let precheck(branchId: Uuid, name: String): CheckRow =
   let canonical = TraceVerbs.canonicalFnName(branchId, name)
   let location = LanguageTools.ProgramTypes.ItemLocation.parse(canonical)
   let find = fun f -> Option.andThen(location, fun l -> f(branchId, l))
@@ -643,9 +656,9 @@ let walk(frontier: List<String>, graph: Dict<String, Calls>): Dict<String, Calls
       Dict.merge(graph, Dict.fromList(found)))
 
 
-let nameOf(hash: String): String =
+let nameOf(branchId: Uuid, hash: String): String =
   LanguageTools.PackageManager.Function.locations(
-    Compiler.PackageServer.branchId,
+    branchId,
     LanguageTools.ProgramTypes.Hash.Hash(hash))
   |> List.head
   |> Option.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
@@ -654,7 +667,7 @@ let nameOf(hash: String): String =
 
 /// The fns among <param hashes> that Dark's type checker fails. Its answers are kept by hash for
 /// this dark, so only code it hasn't seen is checked again.
-let typeErrors(hashes: List<String>): List<String> =
+let typeErrors(branchId: Uuid, hashes: List<String>): List<String> =
   let path = Compiler.Builds.path("types", [])
   let kept =
     Cli.File.readText(path)
@@ -674,9 +687,7 @@ let typeErrors(hashes: List<String>): List<String> =
           |> Option.map(fun fn -> LanguageTools.ProgramTypes.PackageOp.AddFn(fn)))
 
       let failed =
-        (LanguageTools.AtRestTypeChecker.checkPackageOpsOn(
-           Compiler.PackageServer.branchId,
-           ops)).items
+        (LanguageTools.AtRestTypeChecker.checkPackageOpsOn(branchId, ops)).items
         |> List.filterMap(fun item ->
           match item.verdict, item.item with
           | Failed, PackageFn(hash) -> Some(LanguageTools.ProgramTypes.hashToString(hash))
@@ -696,10 +707,10 @@ let typeErrors(hashes: List<String>): List<String> =
 
 
 /// <param row>, failed when it reaches something that keeps it from compiling.
-let withBlockers(row: CheckRow): CheckRow =
+let withBlockers(branchId: Uuid, row: CheckRow): CheckRow =
   match row.verdict, row.hash with
   | Compiles, Some(hash) ->
-    match (report(row.name, [ (row.name, hash) ])).blockers with
+    match (report(branchId, row.name, [ (row.name, hash) ])).blockers with
     | [] -> row
     | blockers ->
       let message =
@@ -803,10 +814,8 @@ let checkOk(row: CheckRow): Bool =
 
 
 /// Every package fn at or below the module <param path>, by whole name, with its hash.
-let fnsUnder(path: List<String>): List<(String * String)> =
-  let (subs, _, _, fns, _, _, _) =
-    Packages.Query.allDirectDescendantNamesAndHashes(Compiler.PackageServer.branchId, path)
-
+let fnsUnder(branchId: Uuid, path: List<String>): List<(String * String)> =
+  let (subs, _, _, fns, _, _, _) = Packages.Query.allDirectDescendantNamesAndHashes(branchId, path)
   let here =
     fns
     |> List.map(fun((name, hash)) ->
@@ -814,7 +823,7 @@ let fnsUnder(path: List<String>): List<(String * String)> =
 
   let below =
     subs
-    |> List.map(fun sub -> fnsUnder(List.append(path, sub)))
+    |> List.map(fun sub -> fnsUnder(branchId, List.append(path, sub)))
     |> List.flatten
 
   List.concat(here, below)
@@ -822,16 +831,14 @@ let fnsUnder(path: List<String>): List<(String * String)> =
 
 /// The module <param name> by its whole name, as written or under Darklang as `Stdlib.List` is,
 /// and its fns. "" is every package.
-let moduleFns(name: String): (String * List<(String * String)>) =
+let moduleFns(branchId: Uuid, name: String): (String * List<(String * String)>) =
   let path = if name == "" then [] else String.split(name, ".")
-  let (owners, _, _, _, _, _, _) =
-    Packages.Query.allDirectDescendantNamesAndHashes(Compiler.PackageServer.branchId, [])
-
+  let (owners, _, _, _, _, _, _) = Packages.Query.allDirectDescendantNamesAndHashes(branchId, [])
   match path with
   // search also matches a path without its owner, so a name that starts with no owner isn't asked
   | [first, ...] when Bool.not(List.contains(owners, first)) ->
-    ($"Darklang.{name}", fnsUnder(List.prepend(path, "Darklang")))
-  | _ -> (name, fnsUnder(path))
+    ($"Darklang.{name}", fnsUnder(branchId, List.prepend(path, "Darklang")))
+  | _ -> (name, fnsUnder(branchId, path))
 
 
 /// The builtins an executable can't call, by name, each with why.
@@ -1039,7 +1046,7 @@ let summarize(
 
 /// Whether each of the module <param scope>'s <param fns> compiles, and what holds the rest
 /// back, read from their code and what it calls.
-let report(scope: String, fns: List<(String * String)>): Report =
+let report(branchId: Uuid, scope: String, fns: List<(String * String)>): Report =
   let roots = List.map(fns, fun((_, hash)) -> hash)
   let graph = walk(roots, Dict.empty)
   let blocked = blockedBuiltins()
@@ -1053,8 +1060,9 @@ let report(scope: String, fns: List<(String * String)>): Report =
     |> Dict.keys
 
   let failed =
-    typeErrors(clean)
-    |> List.map(fun h -> (h, Dict.singleton(nameOf(h), "not yet: Dark's type checker fails it")))
+    typeErrors(branchId, clean)
+    |> List.map(fun h ->
+      (h, Dict.singleton(nameOf(branchId, h), "not yet: Dark's type checker fails it")))
     |> Dict.fromList
 
   if Dict.isEmpty(failed) then
@@ -1123,8 +1131,8 @@ let reportOutput(report: Report, json: Bool): Cli.Process.Output =
 
 /// Whether each package fn or value in <param names> compiles, and why not; for one module's
 /// name, or none, <fn report>. Read from the code, without starting darkc.
-let check(names: List<String>, json: Bool): Cli.Process.Output =
-  let rows = names |> List.map(fun name -> withBlockers(precheck(name)))
+let check(branchId: Uuid, names: List<String>, json: Bool): Cli.Process.Output =
+  let rows = names |> List.map(fun name -> withBlockers(branchId, precheck(branchId, name)))
   let fnRows = fun () ->
     rows
     |> List.iter(fun row ->
@@ -1139,9 +1147,9 @@ let check(names: List<String>, json: Bool): Cli.Process.Output =
         stderr = "" }
 
   let ofModule = fun scope ->
-    match moduleFns(scope) with
+    match moduleFns(branchId, scope) with
     | _, [] when scope != "" -> fnRows()
-    | whole, fns -> reportOutput(report(whole, fns), json)
+    | whole, fns -> reportOutput(report(branchId, whole, fns), json)
 
   match names, rows with
   | [], _ -> ofModule("")
@@ -1235,9 +1243,9 @@ let execute(state: AppState, args: List<String>): AppState =
       match request with
       | Executable(name, output, profile) ->
         let profiles = if profile then Some(Profile.dir()) else None
-        executable(state.accountID, name, output, profiles, verbosity)
-      | Run(expr) -> runExpression(expr, verbosity)
-      | Check(names, json) -> Ok(check(names, json)))
+        executable(state.currentBranchId, state.accountID, name, output, profiles, verbosity)
+      | Run(expr) -> runExpression(state.currentBranchId, expr, verbosity)
+      | Check(names, json) -> Ok(check(state.currentBranchId, names, json)))
 
   match result with
   | Ok(output) ->

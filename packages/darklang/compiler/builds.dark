@@ -16,7 +16,7 @@ let builtBy(): List<String> =
   let driver =
     LanguageTools.ProgramTypes.ItemLocation.parse("Darklang.Compiler.Darkc.arguments")
     |> Option.andThen(fun l ->
-      LanguageTools.PackageManager.Function.find(PackageServer.branchId, l))
+      LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
     |> Option.map(LanguageTools.ProgramTypes.hashToString)
     |> Option.withDefault("")
 
@@ -176,13 +176,13 @@ let recordPath(expr: String): String =
   $"{readsPath(expr)}.partial"
 
 
-/// What the package server answers now to each of <param targets>, as kept: one
+/// What the package server answers now on <param branchId> to each of <param targets>, as kept: one
 /// <fn PackageServer.answer> per path, each once, in order.
-let answers(targets: List<String>): String =
+let answers(branchId: Uuid, targets: List<String>): String =
   targets
   |> List.filter(fun target -> target != "")
   |> List.unique
-  |> List.map(PackageServer.answer)
+  |> List.map(fun target -> PackageServer.answer(branchId, target))
   |> List.sortWith(fun(a, b) ->
     let order = String.compare(a, b)
     if order < 0 then
@@ -205,11 +205,11 @@ let targets(text: String): List<String> =
 
 /// The kept build of <param expr>, if the package server still answers everything it read
 /// the same way. The server is asked again here, without darkc.
-let expressionBuild(expr: String): Option<String> =
+let expressionBuild(branchId: Uuid, expr: String): Option<String> =
   Cli.File.readText(readsPath(expr))
   |> Result.toOption
   |> Option.andThen(fun text ->
-    let parts = expressionParts(expr, answers(targets(text)))
+    let parts = expressionParts(expr, answers(branchId, targets(text)))
     let kept = path("run", parts)
     if isKept(kept, key(parts)) then Some(kept) else None)
 
@@ -218,10 +218,11 @@ let expressionBuild(expr: String): Option<String> =
 /// which writes it to the file it is given while darkc lists what it reads in
 /// <fn recordPath>. Ok((file, None)) when reused.
 let keepExpression(
+  branchId: Uuid,
   expr: String,
   build: String -> Result<Cli.Process.Output, String>)
   : Result<(String * Option<Cli.Process.Output>), String> =
-  match expressionBuild(expr) with
+  match expressionBuild(branchId, expr) with
   | Some(kept) -> Ok((kept, None))
   | None ->
     ensureDirectory()
@@ -235,7 +236,7 @@ let keepExpression(
       else
         let reads =
           Cli.File.readText(record)
-          |> Result.map(fun text -> answers(targets(text)))
+          |> Result.map(fun text -> answers(branchId, targets(text)))
           |> Result.withDefault("")
 
         let parts = expressionParts(expr, reads)
