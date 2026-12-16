@@ -197,10 +197,15 @@ let private methodAndPath (ctx : HttpListenerContext) : string * string =
       "?"
   (ctx.Request.HttpMethod, path)
 
+/// A line on the server's stderr: where the run that started it prints.
+let private logLine (state : ExecutionState) (line : string) : unit =
+  NonBlockingConsole.write None state.output NonBlockingConsole.Err (line + "\n")
+
 /// A line on stderr for a response the server wrote itself (413, 500, 503, 504), whatever the
 /// middleware: a handler's own responses are the middleware's to log
 /// (`Stdlib.HttpServer.Middleware.logRequests`), and it never sees these. Never fails the request.
 let private logRequest
+  (state : ExecutionState)
   (ctx : HttpListenerContext)
   (status : int)
   (started : System.DateTime)
@@ -208,7 +213,7 @@ let private logRequest
   try
     let durationMs = (System.DateTime.UtcNow - started).TotalMilliseconds |> int64
     let (methodStr, path) = methodAndPath ctx
-    printErr $"[HttpServer] {methodStr} {path} {status} {durationMs}ms"
+    logLine state $"[HttpServer] {methodStr} {path} {status} {durationMs}ms"
   with _ ->
     ()
 
@@ -599,7 +604,7 @@ let private executeHandler
       | None ->
         let! errorStr = Execution.runtimeErrorMessage exeState rte
         // The terminal is where the 500 page sends you, so the error has to be there too.
-        printErr $"[HttpServer] the handler failed: {errorStr}"
+        logLine exeState $"[HttpServer] the handler failed: {errorStr}"
         return Direct(textResponse 500 $"The handler failed: {errorStr}")
       | Some stop ->
         return Direct(textResponse 503 $"The request was stopped: {stop.reason}.")
@@ -674,7 +679,7 @@ let private serveLiveEvents
         do! write "data: reload\n\n"
         // An outcome, in the log, beside the request lines: the wait itself is not a request,
         // and logged as one it would read as a slow `GET /__live`.
-        printErr "[live] page told to reload"
+        logLine serverState "[live] page told to reload"
         waiting <- false
       elif ticks % 30 = 0 then
         // A comment every 15 s keeps proxies from closing an idle stream.
@@ -750,7 +755,7 @@ let private handleRequest
         elif lengthRequired then
           // the client already has the listener's 411; running the handler would do its work
           // for a response nobody gets
-          logRequest ctx 411 started
+          logRequest exeState ctx 411 started
         else
           let! bodyResult = readRequestBodyWithLimit ctx.Request maxBodyBytes
           match bodyResult with
@@ -758,7 +763,7 @@ let private handleRequest
             ctx.Response.StatusCode <- 413
             for (key, value) in serverHeaders middleware do
               ctx.Response.Headers.Set(key, value)
-            logRequest ctx 413 started
+            logRequest exeState ctx 413 started
             let msg = UTF8.toBytes "413 Payload Too Large"
             ctx.Response.ContentLength64 <- int64 msg.Length
             do! ctx.Response.OutputStream.WriteAsync(msg, 0, msg.Length)
@@ -847,7 +852,7 @@ let private handleRequest
               match outcome with
               | Value result -> Http.Response.toHttpResponse perRequestState result
               | Direct response ->
-                logRequest ctx response.statusCode started
+                logRequest exeState ctx response.statusCode started
                 Task.FromResult
                   { response with
                       headers = response.headers @ serverHeaders middleware }
@@ -934,11 +939,11 @@ let private handleRequest
         // Don't leak ex.Message to the client: it can carry stack hints or sensitive
         // strings. It goes to the serve terminal instead. 4xx + handler-set codes flow through
         // `Response.toHttpResponse`; this path is F#-side failures only.
-        printErr $"[HttpServer] internal error: {ex.Message}"
+        logLine exeState $"[HttpServer] internal error: {ex.Message}"
         ctx.Response.StatusCode <- 500
         for (key, value) in serverHeaders middleware do
           ctx.Response.Headers.Set(key, value)
-        logRequest ctx 500 started
+        logRequest exeState ctx 500 started
         match recording with
         | Some(traceID, tracer, _) when tracer.enabled ->
           ctx.Response.Headers.Set(traceIdHeader, string traceID)
@@ -976,6 +981,7 @@ let private handleRequest
 
 /// The answer to a request that arrives while the server is stopping.
 let private refuseWhileStopping
+  (state : ExecutionState)
   (middleware : Dval)
   (ctx : HttpListenerContext)
   : unit =
@@ -986,7 +992,7 @@ let private refuseWhileStopping
     ctx.Response.Headers.Set(HttpResponseHeader.Server, "darklang")
     for (key, value) in serverHeaders middleware do
       ctx.Response.Headers.Set(key, value)
-    logRequest ctx 503 started
+    logRequest state ctx 503 started
     ctx.Response.Close(UTF8.toBytes "The server is stopping.", false)
   with _ ->
     ()
@@ -1053,7 +1059,7 @@ let private runListenerWith
       try
         let! ctx = listener.GetContextAsync()
         if cancellationToken.IsCancellationRequested then
-          refuseWhileStopping middleware ctx
+          refuseWhileStopping exeState middleware ctx
         else
           let request =
             Task.Run(fun () ->

@@ -1130,12 +1130,10 @@ let private withLiveServer
     let mutable bodyPassed = false
     let listenerTask =
       task {
-        // The server owns this capture. The test driver still opens independent
-        // command captures when it authors edits through runCli.
         use output = new OutputCapture()
         do!
           Builtins.Http.Server.Libs.HttpServer.runListenerLive
-            state
+            { state with output = output.Output }
             listener
             (int64 port)
             init

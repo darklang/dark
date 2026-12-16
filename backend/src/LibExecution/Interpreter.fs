@@ -1751,6 +1751,7 @@ module ReplayPolicy =
 
   /// Run before a logged call's result is handed back. Raises to stop the resume.
   let beforeServing
+    (output : NonBlockingConsole.Output)
     (recordedAt : Option<System.DateTime>)
     (fn : BuiltInFn)
     (ord : int64)
@@ -1774,8 +1775,17 @@ module ReplayPolicy =
       for a in args do
         match a with
         | DString s when toStderr ->
-          printErr (dim System.Console.IsErrorRedirected s)
-        | DString s -> print (dim System.Console.IsOutputRedirected s)
+          NonBlockingConsole.write
+            None
+            output
+            NonBlockingConsole.Err
+            (dim System.Console.IsErrorRedirected s + "\n")
+        | DString s ->
+          NonBlockingConsole.write
+            None
+            output
+            NonBlockingConsole.Out
+            (dim System.Console.IsOutputRedirected s + "\n")
         | _ -> ()
     if Set.contains Effects.Effect.FileRead fn.callEffects then
       match recordedAt with
@@ -1980,7 +1990,12 @@ let private invokeBuiltinAuthorized
     // and the stale-file warning are all about a RESUME, where the person is taking a run
     // forward. Looking at code should be silent and should never refuse.
     if not fromView then
-      ReplayPolicy.beforeServing exeState.tracing.resumeRecordedAt fn ord allArgs
+      ReplayPolicy.beforeServing
+        exeState.output
+        exeState.tracing.resumeRecordedAt
+        fn
+        ord
+        allArgs
     finishBuiltin exeState vm fn tst allArgs ord traceSw sw bodyAllocBefore result
   // `PerformOnce`: the log deliberately has no answer for this one (a read whose result was
   // redacted out of it), so it is performed for real and the replay goes on. `PerformOnwards`:

@@ -30,34 +30,23 @@ let pmPT = LibDB.PackageManager.pt
 let pmRT = LibDB.PackageManager.rt
 
 
-/// Capture the current flow's output when a test deliberately provokes diagnostics.
-/// Check stops capture before asserting. An earlier failure, or a failed output
-/// assertion, replays the diagnostics on disposal so the failure keeps its context.
-/// This must be constructed in the flow that prints, before starting child tasks.
+/// Output a test provokes on purpose, kept off the test log: run under a state whose `output` is
+/// `Output`. Check stops the capture before asserting. An earlier failure, or a failed output
+/// assertion, replays the output on disposal so the failure keeps its context.
 type OutputCapture() =
-  let mutable captured : Option<string * string * string> = None
+  let capture = NonBlockingConsole.Capture(NonBlockingConsole.Late(), false)
   let mutable checkedOutput = false
 
-  do
-    if not (NonBlockingConsole.startCapture ()) then
-      failtest "OutputCapture: this flow already has an output capture"
-
-  member private _.Stop() =
-    match captured with
-    | Some output -> output
-    | None ->
-      let output = NonBlockingConsole.stopCaptureEach ()
-      captured <- Some output
-      output
+  member _.Output = NonBlockingConsole.kept capture
 
   member this.Check(check : string -> string -> unit) : unit =
-    let _, stdout, stderr = this.Stop()
+    let _, stdout, stderr = capture.Close()
     check stdout stderr
     checkedOutput <- true
 
   interface System.IDisposable with
     member this.Dispose() =
-      let all, _, _ = this.Stop()
+      let all, _, _ = capture.Close()
       if not checkedOutput then NonBlockingConsole.writeErrInline all
 
   interface System.IAsyncDisposable with

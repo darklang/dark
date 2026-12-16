@@ -536,7 +536,8 @@ let private sendRaw (port : int) (request : byte[]) : Task<Http.T> =
 /// One server, one router, driven by raw sockets so the requests really are concurrent:
 /// `requests` are (path, body) pairs sent with `method`, all at once. Returns each response
 /// as `Http.split` parses it, in request order.
-let private runParsedRequestsAgainst
+let private runParsedRequestsInto
+  (output : NonBlockingConsole.Output)
   (maxBodyBytes : int64)
   (requestTimeoutMs : int)
   (routerCode : string)
@@ -544,7 +545,7 @@ let private runParsedRequestsAgainst
   (requests : (string * byte[]) list)
   : Task<Http.T array> =
   task {
-    let exeState = executionStateFor pmPT true
+    let exeState = { executionStateFor pmPT true with output = output }
     let test =
       { handlers =
           [ { version = Http; route = "/"; method = method; code = routerCode } ]
@@ -582,8 +583,13 @@ let private runParsedRequestsAgainst
         ()
   }
 
-/// `runParsedRequestsAgainst` under the default body limit, as (status line, body).
-let private runRequestsAgainst
+/// `runParsedRequestsInto`, with the server's log lines on the console.
+let private runParsedRequestsAgainst =
+  runParsedRequestsInto (NonBlockingConsole.Console(NonBlockingConsole.Late()))
+
+/// `runParsedRequestsInto` under the default body limit, as (status line, body).
+let private runRequestsInto
+  (output : NonBlockingConsole.Output)
   (requestTimeoutMs : int)
   (routerCode : string)
   (method : string)
@@ -591,7 +597,8 @@ let private runRequestsAgainst
   : Task<(string * byte[]) array> =
   task {
     let! results =
-      runParsedRequestsAgainst
+      runParsedRequestsInto
+        output
         HttpServer.defaultMaxBodyBytes
         requestTimeoutMs
         routerCode
@@ -599,6 +606,9 @@ let private runRequestsAgainst
         requests
     return results |> Array.map (fun r -> r.status, r.body)
   }
+
+let private runRequestsAgainst =
+  runRequestsInto (NonBlockingConsole.Console(NonBlockingConsole.Late()))
 
 let private textOf (status : string, body : byte[]) : string * string =
   status, UTF8.ofBytesUnsafe body
@@ -714,7 +724,8 @@ let private requestsAreProcesses =
         "a handler that raises gets a 500 with the error, not a type complaint" {
         use output = new OutputCapture()
         let! results =
-          runRequestsAgainst
+          runRequestsInto
+            output.Output
             HttpServer.defaultRequestTimeoutMs
             pathRouter
             "GET"
@@ -753,7 +764,8 @@ let private noResponseNamesDotNet =
             Darklang.Stdlib.Http.responseWithHeaders(200, [ ("server", "mine") ], Darklang.Stdlib.Utf8.encode("own"))
           | _ -> Darklang.Stdlib.Http.responseWithText(200, "fast"))"""
     let! answered =
-      runParsedRequestsAgainst
+      runParsedRequestsInto
+        output.Output
         4L
         HttpServer.defaultRequestTimeoutMs
         router
@@ -764,7 +776,8 @@ let private noResponseNamesDotNet =
           "/fast", UTF8.toBytes "over the limit"
           "/own", [||] ]
     // its own server with a 1 ms deadline, so /slow times out however busy the box is
-    let! timedOut = runParsedRequestsAgainst 4L 1 router "POST" [ "/slow", [||] ]
+    let! timedOut =
+      runParsedRequestsInto output.Output 4L 1 router "POST" [ "/slow", [||] ]
     let results = Array.append answered timedOut
     let expected =
       [ "200", "darklang"
@@ -801,7 +814,7 @@ let private noResponseNamesDotNet =
 let private postWithNoLengthSkipsTheHandler =
   testTask "a POST with no Content-Length gets 411 and the handler does not run" {
     use output = new OutputCapture()
-    let exeState = executionStateFor pmPT true
+    let exeState = { executionStateFor pmPT true with output = output.Output }
     let test =
       { handlers =
           [ { version = Http

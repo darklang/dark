@@ -10,6 +10,10 @@ open LibExecution.Effects
 module Builtin = LibExecution.Builtin
 open Builtin.Shortcuts
 
+/// The process printing, so text that lands after its command returned can say whose it is.
+let private writer () : Option<System.Guid> =
+  LibExecution.Scheduler.Scheduler.CurrentProcess |> Option.map (fun p -> p.id)
+
 
 let fns () : List<BuiltInFn> =
   [ { name = fn "printLine" 0
@@ -20,8 +24,12 @@ let fns () : List<BuiltInFn> =
         "Prints the given <param value> to the standard output, followed by a newline."
       fn =
         (function
-        | _, _, _, [| DString str |] ->
-          print str
+        | state, _, _, [| DString str |] ->
+          NonBlockingConsole.write
+            (writer ())
+            state.output
+            NonBlockingConsole.Out
+            (str + "\n")
           DUnit
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -40,8 +48,12 @@ let fns () : List<BuiltInFn> =
         + "before it."
       fn =
         (function
-        | _, _, _, [| DString str |] ->
-          NonBlockingConsole.writeErrLine str
+        | state, _, _, [| DString str |] ->
+          NonBlockingConsole.write
+            (writer ())
+            state.output
+            NonBlockingConsole.Err
+            (str + "\n")
           DUnit
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -58,8 +70,12 @@ let fns () : List<BuiltInFn> =
       description = "Prints the given <param value> to the standard output."
       fn =
         (function
-        | _, _, _, [| DString str |] ->
-          printInline str
+        | state, _, _, [| DString str |] ->
+          NonBlockingConsole.write
+            (writer ())
+            state.output
+            NonBlockingConsole.Out
+            str
           DUnit
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -78,7 +94,7 @@ let fns () : List<BuiltInFn> =
         (function
         | state, _, _, [| DBytes ref |] ->
           LibExecution.Bytes.withBytes state ref (fun bytes ->
-            NonBlockingConsole.writeBytes bytes
+            NonBlockingConsole.writeBytes (writer ()) state.output bytes
             DUnit)
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -95,8 +111,12 @@ let fns () : List<BuiltInFn> =
         + "whose answer is typed on the same line."
       fn =
         (function
-        | _, _, _, [| DString str |] ->
-          NonBlockingConsole.writeErrInline str
+        | state, _, _, [| DString str |] ->
+          NonBlockingConsole.write
+            (writer ())
+            state.output
+            NonBlockingConsole.Err
+            str
           DUnit
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -104,35 +124,82 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    { name = fn "stdoutCaptureStart" 0
-      typeParams = []
-      parameters = [ Param.make "unit" TUnit "A unit" ]
-      returnType = TBool
+    { name = fn "stdoutCapture" 0
+      typeParams = [ "a" ]
+      parameters =
+        [ Param.make "shown" TBool ""
+          Param.makeWithArgs
+            "f"
+            (TFn(NEList.singleton TUnit, TVariable "a"))
+            ""
+            [ "unit" ] ]
+      returnType = TTuple(TVariable "a", TString, [])
       description =
-        "Start capturing standard output and standard error into an in-memory buffer instead of printing them. Pair with <fn stdoutCaptureStop>. Used to run a command and show its output in-frame. Returns false if a capture was already open, in which case the existing one is left untouched and this call captured nothing."
+        "Runs <param f> and keeps what it and the processes it started wrote to either stream, "
+        + "in the order it was written. Returns what <param f> returned and that text. With "
+        + "<param shown>, the text is printed as well; without, it is only kept. Used to run a "
+        + "command and show its output in-frame."
       fn =
         (function
-        | _, _, _, [| DUnit |] -> DBool(NonBlockingConsole.startCapture ())
+        | state, vm, _, [| DBool shown; DApplicable f |] ->
+          task {
+            let capture = NonBlockingConsole.Capture(state.output.Late, shown)
+            let captured =
+              { state with
+                  output = NonBlockingConsole.Captured(capture, state.output) }
+            let! result =
+              LibExecution.Execution.executeApplicable1
+                captured
+                vm.activeAccess
+                f
+                DUnit
+            let (printed, _, _) = capture.Close()
+            match result with
+            | Ok value ->
+              return DTuple(value, DString(String.normalizeOutside printed), [])
+            | Error(error, stack) ->
+              vm.nestedCallStack <- stack
+              return raiseRTE error
+          }
+          |> LibExecution.Pending.ofTask
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = set [ Effect.Stdout ]
+      callEffects = Set.empty
       deprecated = NotDeprecated }
 
 
-    { name = fn "stdoutCaptureStop" 0
+    { name = fn "stdoutTakeLate" 0
       typeParams = []
-      parameters = [ Param.make "unit" TUnit "A unit" ]
-      returnType = TString
+      parameters = [ Param.make "unit" TUnit "" ]
+      returnType = TList(TTuple(TypeReference.option TUuid, TString, []))
       description =
-        "Stop capturing and return everything written to either stream since <fn stdoutCaptureStart>, in the order it was written."
+        "Takes what processes wrote after the command that started them under "
+        + "<fn stdoutCapture> had returned, with the process that wrote each piece, oldest first."
       fn =
         (function
-        | _, _, _, [| DUnit |] ->
-          let captured = NonBlockingConsole.stopCapture ()
-          (DString(String.normalizeOutside captured))
+        | state, _, _, [| DUnit |] ->
+          state.output.Late.Take()
+          |> List.map (fun (from, text) ->
+            DTuple(
+              LibExecution.Dval.option KTUuid (Option.map DUuid from),
+              DString text,
+              []
+            ))
+          |> LibExecution.Dval.list (
+            KTTuple(
+              ValueType.Known(
+                KTCustomType(
+                  LibExecution.Dval.optionType (),
+                  [ ValueType.Known KTUuid ]
+                )
+              ),
+              ValueType.Known KTString,
+              []
+            )
+          )
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = set [ Effect.Stdout ]
+      callEffects = Set.empty
       deprecated = NotDeprecated } ]
 
 

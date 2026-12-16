@@ -3217,6 +3217,39 @@ test workspaceCapturesStrayOutput =
       $"Expected 42 and the captured line, got {Stdlib.display(value)} / '{out}'")
 
 
+// A command run inside another keeps its own output; the outer one gets only what it printed itself.
+test nestedCapturesKeepTheirOwnOutput =
+  let ((inner, innerOut), outerOut) = Cli.Workspace.captureOutputAnd(fun () ->
+    printLine("outer")
+    let r = Cli.Workspace.captureOutputAnd(fun () ->
+      printErrorLine("inner")
+      1)
+
+    printLine("outer again")
+    r)
+
+  (inner, innerOut, outerOut)
+  |> Test.equal((1, "inner\n", "outer\nouter again\n"))
+
+
+// A process that outlives the command that started it prints into the scrollback, marked as its own.
+test lateOutputLandsInTheScrollback =
+  let (handle, _) = Cli.Workspace.captureOutputAnd(fun () ->
+    Exec.spawn(fun () ->
+      let _ = Cli.Posix.sleep(50.0)
+      printLine("after its command")))
+
+  let _ = Exec.await(handle)
+  let logged = Cli.Workspace.lateOutputLogged(workspaceState())
+  (logged.onboarding.log
+   |> List.last
+   |> Option.map(fun line ->
+     let plain = Cli.Tui.Text.stripSgr(line)
+     String.startsWith(plain, "◦ from ps ")
+     && String.endsWith(plain, ": after its command")))
+  |> Test.equal(Some(true))
+
+
 // A line and its Enter can arrive as one paste, which a fast terminal reader does: it takes the
 // same path as typing it, so `keys` opens the keys page rather than running as a plain command.
 test pastedLineOpensWhatTypingOpens =

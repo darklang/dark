@@ -100,45 +100,53 @@ let private timeoutBoundsSynchronousWork =
     do! stopped.Task.WaitAsync(System.TimeSpan.FromSeconds 5.0)
   }
 
-let private timeoutPreservesCapture =
-  testSequenced
-  <| testTask "the CLI timeout preserves results and captured output" {
-    Expect.isTrue (NonBlockingConsole.startCapture ()) "capture starts"
-    try
-      let! result =
-        runWithTimeout (System.TimeSpan.FromSeconds 5.0) (fun () ->
-          print "captured by the caller"
-          Task.FromResult 42)
-      Expect.equal result (Some 42) "the result crosses the worker boundary"
-      Expect.equal
-        ((NonBlockingConsole.stopCapture ()).Trim())
-        "captured by the caller"
-        "the worker inherits the caller's output capture"
-    finally
-      NonBlockingConsole.stopCapture () |> ignore<string>
+let private streamsInOrder (target : Target) : Task<unit> =
+  task {
+    let program =
+      "let _ = Stdlib.printLine(\"first\") in let _ = Stdlib.printErrorLine(\"second\") in let _ = Stdlib.printLine(\"third\") in 4"
+      + ""
+      + ""
+
+    let! (out, err, status) = runCliStreams target [ "eval"; program ]
+    Expect.equal status 0 "the eval succeeded"
+    Expect.equal out "first\nthird\n4" "stdout holds the answer and nothing else"
+    Expect.equal err "second" "stderr holds the one line written to it"
+
+    let! both = runCli target [ "eval"; program ]
+    Expect.equal both "first\nsecond\nthird\n4" "runCli keeps both streams, in order"
   }
 
-/// stderr shares stdout's queue and capture window. Written straight to the console, an error could
-/// print above the output that led to it and escaped the workbench's in-frame capture.
 let private stderrIsCapturedInOrder =
-  cliTest "stderr is captured apart from stdout, and in order with it" (fun target ->
-    task {
-      let program =
-        "let _ = Stdlib.printLine(\"first\") in let _ = Stdlib.printErrorLine(\"second\") in let _ = Stdlib.printLine(\"third\") in 4"
-        + ""
-        + ""
+  cliTest "stderr is captured apart from stdout, and in order with it" streamsInOrder
 
-      let! (out, err, status) = runCliStreams target [ "eval"; program ]
-      Expect.equal status 0 "the eval succeeded"
-      Expect.equal out "first\nthird\n4" "stdout holds the answer and nothing else"
-      Expect.equal err "second" "stderr holds the one line written to it"
-
-      let! both = runCli target [ "eval"; program ]
-      Expect.equal
-        both
-        "first\nsecond\nthird\n4"
-        "runCli keeps both streams, in order"
-    })
+let private shellRunsPrintToTheirStreams =
+  instanceTest
+    "eval and run from a shell print to their own stdout and stderr"
+    (fun target ->
+      task {
+        let! (out, err, status) =
+          runCliStreams
+            target
+            [ "eval"
+              "let _ = Stdlib.printLine(\"first\") in let _ = Stdlib.printErrorLine(\"second\") in 4" ]
+        Expect.equal (out, err, status) ("first\n4", "second", 0) "eval"
+        let path =
+          System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"streams-{System.Guid.NewGuid()}.dark"
+          )
+        System.IO.File.WriteAllText(
+          path,
+          "Stdlib.printLine(\"first\")\nStdlib.printErrorLine(\"second\")\nStdlib.printLine(\"third\")\n"
+        )
+        try
+          let! (out, err, status) = runCliStreams target [ "run"; path ]
+          Expect.equal status 0 "the script ran"
+          Expect.equal out "first\nthird" "stdout"
+          Expect.equal err "second" "stderr"
+        finally
+          System.IO.File.Delete path
+      })
 
 let private stdinThatIsNotUtf8IsRefused =
   Tests.CliInstance.instanceTest
@@ -677,8 +685,8 @@ let tests : List<Test> =
     storedPermissionsAreIsolated
     reusesCompiledFunctions
     timeoutBoundsSynchronousWork
-    timeoutPreservesCapture
     stderrIsCapturedInOrder
+    shellRunsPrintToTheirStreams
     stdinThatIsNotUtf8IsRefused
     processTitleSaysWhatRuns
     runStopsWhenStdoutCloses

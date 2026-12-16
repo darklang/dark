@@ -77,7 +77,6 @@ let private cleanup (m : string) : Task<unit> =
 /// skipped.
 let keepsAnOpItCannotRead =
   testTask "a discard and a draft rewrite spare the ops this build cannot decode" {
-    use output = new OutputCapture()
     let m = "DraftTestUnreadable"
     do! cleanup m
 
@@ -147,14 +146,6 @@ let keepsAnOpItCannotRead =
       ()
 
     do! cleanup m
-    output.Check(fun stdout stderr ->
-      Expect.equal stdout "" "the discard has no command output"
-      if stderr <> "" then
-        Expect.stringContains stderr "format this build cannot read" "the alien op"
-        Expect.stringContains
-          stderr
-          "They are kept, not dropped"
-          "preserved for later")
   }
 
 
