@@ -118,6 +118,10 @@ let private unifiesTrivially (expected : TypeReference) (actual : ValueType) : b
         (match kt with
          | KTBytes -> true
          | _ -> false)
+      | TSecret ->
+        (match kt with
+         | KTSecret -> true
+         | _ -> false)
       | _ -> false
 
 
@@ -333,6 +337,7 @@ let rec unifyValueType
       | TDateTime, ValueType.Known KTDateTime -> Ok tst
 
       | TBytes, ValueType.Known KTBytes -> Ok tst
+      | TSecret, ValueType.Known KTSecret -> Ok tst
 
       | TStream innerT, ValueType.Known(KTStream innerV) ->
         r tst (TypeCheckPathPart.ListType :: pathSoFar) innerT innerV
@@ -716,6 +721,7 @@ let private knownIs (expected : TypeReference) (known : KnownType) : bool =
   | KTUuid -> expected.IsTUuid
   | KTDateTime -> expected.IsTDateTime
   | KTBytes -> expected.IsTBytes
+  | KTSecret -> expected.IsTSecret
   | _ -> false
 
 
@@ -804,6 +810,10 @@ let rec argFitsWithNothingToBind
   | TBytes ->
     (match actual with
      | DBytes _ -> true
+     | _ -> false)
+  | TSecret ->
+    (match actual with
+     | DSecret _ -> true
      | _ -> false)
   | TList inner ->
     (match actual with

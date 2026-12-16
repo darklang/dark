@@ -153,6 +153,7 @@ let private resolveCurrentHash
     | PT.ItemKind.Trait -> PMTypes.Trait.find branch loc
     | PT.ItemKind.TraitImpl -> PMTypes.TraitImpl.find branch loc
     | PT.ItemKind.Test -> PMTypes.Test.find branch loc
+    | PT.ItemKind.Secret -> PMTypes.Secret.find branch loc
   let resolved = find
   resolved |> Option.defaultValue fallback
 
@@ -220,6 +221,8 @@ let private fetchAffected
         )
       )
     | None -> Error $"Test at {hash} not found"
+  | PT.ItemKind.Secret ->
+    Error $"A secret refers to nothing, so nothing at {hash} can change"
 
 
 let private fetchAffectedDependents

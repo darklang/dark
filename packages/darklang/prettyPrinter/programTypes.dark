@@ -346,6 +346,12 @@ module FQValueName =
     match t with
     | Builtin(b) -> Builtin.fullForReference(b)
     | Package(p) -> Package.fullForReference(ctx, p)
+    | Secret(h) ->
+      match LanguageTools.PackageManager.pickLocation(
+              Context.toPickContext(ctx),
+              LanguageTools.PackageManager.Secret.locations(ctx.branchId, h)) with
+      | Some(l) -> packageNameWithContext(ctx, l.owner, l.modules, l.name)
+      | None -> shortHash(h)
 
 
 module FQFnName =
@@ -460,6 +466,7 @@ val primitiveTypeNames =
     "DateTime"
     "Uuid"
     "Bytes"
+    "Secret"
     "Int"
     "Float"
     "List"
@@ -511,13 +518,22 @@ let referenceSegmentsWorkedOut(
         |> List.reverse
         |> List.map(fun d -> (d, false)) ])
     |> List.filter(fun c -> len - Tuple2.first(c) >= minSegments && Tuple2.first(c) <= len)
+    // In a type, a path can't start with a primitive's name either way it is reached.
+    |> List.filter(fun c ->
+      Bool.not(
+        kind == LanguageTools.ProgramTypes.ItemKind.Type
+        && (match List.getAt(fullPath, Tuple2.first(c)) with
+            | Some(first) -> List.contains(primitiveTypeNames, first)
+            | None -> false)))
     |> List.uniqueBy(fun c -> Tuple2.first(c))
     |> List.sortBy(fun c -> 0 - Tuple2.first(c))
 
   let kinds =
     match kind with
-    | Fn -> [ LanguageTools.ProgramTypes.ItemKind.Value, LanguageTools.ProgramTypes.ItemKind.Fn ]
-    | Value -> [ LanguageTools.ProgramTypes.ItemKind.Value, LanguageTools.ProgramTypes.ItemKind.Fn ]
+    | Fn | Value | Secret ->
+      [ LanguageTools.ProgramTypes.ItemKind.Value
+        LanguageTools.ProgramTypes.ItemKind.Fn
+        LanguageTools.ProgramTypes.ItemKind.Secret ]
     | k -> [ k ]
 
   let atPath(path: List<String>, name: String): Option<LanguageTools.ProgramTypes.ItemLocation> =
@@ -1085,6 +1101,13 @@ module NameResolution =
           hash,
           r.location,
           nr.originalName)
+      | Secret(hash) ->
+        referenceDoc(
+          ctx,
+          LanguageTools.ProgramTypes.ItemKind.Secret,
+          hash,
+          r.location,
+          nr.originalName)
     | Error(_) -> docOfText(NameResolutionError.source(nr.originalName))
 
 
@@ -1198,6 +1221,7 @@ let typeReferenceFlatAtPrecedence(
   | TDateTime -> "DateTime"
   | TUuid -> "Uuid"
   | TBytes -> "Bytes"
+  | TSecret -> "Secret"
   | TStream(inner) -> $"Stream<{typeReferenceFlatAtPrecedence(ctx, FnParens.Bare, inner)}>"
   | TList(inner) -> $"List<{typeReferenceFlatAtPrecedence(ctx, FnParens.Bare, inner)}>"
   | TTuple(first, second, theRest) ->
@@ -3258,6 +3282,30 @@ module PackageLocation =
     | None -> "module"
 
 
+let packageSecret(
+  ctx: Context,
+  secret: LanguageTools.ProgramTypes.PackageSecret.PackageSecret)
+  : String =
+  let name =
+    match LanguageTools.PackageManager.pickLocation(
+            Context.toPickContext(ctx),
+            LanguageTools.PackageManager.Secret.locations(ctx.branchId, secret.hash)) with
+    | Some(location) -> formatName(location.name)
+    | None -> "secret_" + LanguageTools.ProgramTypes.hashToShort(secret.hash)
+
+  packageSecretNamed(ctx, name, secret)
+
+
+/// `secret name`
+let packageSecretNamed(
+  ctx: Context,
+  name: String,
+  secret: LanguageTools.ProgramTypes.PackageSecret.PackageSecret)
+  : String =
+  let head = definitionDoc(ctx, "secret ", LanguageTools.ProgramTypes.ItemKind.Secret, name)
+  Pretty.render(ctx.width, withInlineDoc(secret.description, head))
+
+
 let packageTest(ctx: Context, test: LanguageTools.ProgramTypes.PackageTest.PackageTest): String =
   let name =
     match LanguageTools.PackageManager.pickLocation(
@@ -3601,6 +3649,8 @@ let sourceOf(
   | TraitImpl ->
     LanguageTools.PackageManager.TraitImpl.get(hash) |> Option.map(fun i -> packageImpl(ctx, i))
   | Test -> LanguageTools.PackageManager.Test.get(hash) |> Option.map(fun t -> packageTest(ctx, t))
+  | Secret ->
+    LanguageTools.PackageManager.Secret.get(hash) |> Option.map(fun s -> packageSecret(ctx, s))
 
 
 module BuiltinFn =
@@ -3686,6 +3736,13 @@ module PackageOp =
         |> (fun lines -> String.join(lines, " "))
 
       $"AddTest {source}  [{LanguageTools.ProgramTypes.hashToShort(test.hash)}]"
+    | AddSecret(secret) ->
+      let name =
+        FQValueName.fullForReference(
+          ctx,
+          LanguageTools.ProgramTypes.FQValueName.FQValueName.Secret(secret.hash))
+
+      $"AddSecret {name}  [{LanguageTools.ProgramTypes.hashToShort(secret.hash)}]"
     | SetName(loc, target, _) ->
       let path = ItemLocation.itemLocation(loc)
       let kind =
@@ -3696,6 +3753,7 @@ module PackageOp =
         | PackageTrait(_) -> "Trait"
         | PackageTraitImpl(_) -> "Impl"
         | PackageTest(_) -> "Test"
+        | PackageSecret(_) -> "Secret"
 
       // Name the hash it binds. "SetName Fn -> Some.Path" said which name changed but not what it now means,
       // so an Add and the SetName that named it were two lines with nothing tying them together.

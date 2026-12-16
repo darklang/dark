@@ -133,6 +133,9 @@ module FQValueName =
     | FQValueName.Package h ->
       w.Write 1uy
       Hash.write w h
+    | FQValueName.Secret h ->
+      w.Write 2uy
+      Hash.write w h
 
   let read (r : BinaryReader) : FQValueName.FQValueName =
     match r.ReadByte() with
@@ -143,6 +146,7 @@ module FQValueName =
     | 1uy ->
       let h = Hash.read r
       FQValueName.Package h
+    | 2uy -> FQValueName.Secret(Hash.read r)
     | b -> raiseFormatError $"Invalid FQValueName tag: {b}"
 
 

@@ -418,6 +418,38 @@ let private applyAddTest
 
   dependencyRows hashStr (DE.extractFromTest test)
 
+/// Apply a single AddSecret op: where the secret may go, never its value. Nothing it refers to.
+let private applyAddSecret
+  (ctx : Ctx)
+  (mayRewriteExisting : bool)
+  (opBlob : Option<byte[]>)
+  (secret : PT.PackageSecret.PackageSecret)
+  : List<DependencyRow> =
+  let hash, opBlob =
+    match secret.hash with
+    | Hash "" -> Hashing.computeSecretHash secret, None
+    | h -> h, opBlob
+  let secret = { secret with hash = hash }
+  let (Hash hashStr) = hash
+
+  upsertContentAddressed
+    ctx
+    "secret"
+    "package_secrets"
+    hash
+    [ "pt_def",
+      box (
+        storedBytes opBlob (fun () -> BS.PT.PackageSecret.serialize hashStr secret)
+      )
+      "description", box secret.description ]
+    []
+    mayRewriteExisting
+    (fun () -> Hashing.computeSecretHash secret)
+    (fun bytes ->
+      BS.PT.PackageSecret.deserialize hash bytes |> Hashing.computeSecretHash)
+
+  []
+
 /// What the log says about the op being folded: its stamp, whether it is still in the draft, and what
 /// wrote it. Read from its row on the branch it is folding into, which every caller has stored first.
 type OpRow = { ts : Option<string>; draft : bool; source : string }
@@ -687,6 +719,7 @@ let private applyOp
     let (_, row) = logged ()
     applyAddImpl ctx mayRewriteExisting (Option.defaultValue "" row.ts) opBlob i
   | PT.PackageOp.AddTest test -> applyAddTest ctx mayRewriteExisting opBlob test
+  | PT.PackageOp.AddSecret s -> applyAddSecret ctx mayRewriteExisting opBlob s
   | _ ->
     let (opId, row) = logged ()
     let layer : Layers.Layer = { branch = branch; draft = row.draft }

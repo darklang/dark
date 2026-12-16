@@ -84,13 +84,23 @@ let renderWithDoc(
         named,
         { t with description = docOr(t.description) }))
 
+  let asSecret(): Option<String> =
+    LanguageTools.PackageManager.Secret.get(h)
+    |> Option.map(fun s -> PrettyPrinter.ProgramTypes.packageSecretNamed(ctx, named, s))
+
   let attempts =
     match itemType with
+    | "secret" -> [ ("secret", asSecret()) ]
     | "fn" -> [ ("fn", asFn()), ("type", asType()), ("value", asValue()), ("test", asTest()) ]
     | "type" -> [ ("type", asType()), ("fn", asFn()), ("value", asValue()), ("test", asTest()) ]
     | "value" -> [ ("value", asValue()), ("fn", asFn()), ("type", asType()), ("test", asTest()) ]
     | "test" -> [ ("test", asTest()), ("fn", asFn()), ("type", asType()), ("value", asValue()) ]
-    | _ -> [ ("fn", asFn()), ("type", asType()), ("value", asValue()), ("test", asTest()) ]
+    | _ ->
+      [ ("fn", asFn())
+        ("type", asType())
+        ("value", asValue())
+        ("test", asTest())
+        ("secret", asSecret()) ]
 
   let found =
     attempts

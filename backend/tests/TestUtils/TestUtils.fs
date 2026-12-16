@@ -376,6 +376,7 @@ module Expect =
     | DApplicable _
     | DBytes _
     | DStream _
+    | DSecret _
     | DPromise _ -> true
 
     | DChar str -> str.IsNormalized() && String.lengthInEgcs str = 1
@@ -583,6 +584,7 @@ module Expect =
       | DApplicable _, _
       | DBytes _, _
       | DStream _, _
+      | DSecret _, _
       | DPromise _, _ -> check path actual expected
 
 
@@ -1151,6 +1153,12 @@ let interestingDvals () : List<string * RT.Dval * RT.TypeReference> =
      ),
      TDateTime)
     ("uuid", DUuid(System.Guid.Parse "7d9e5495-b068-4364-a2cc-3633ab4d13e6"), TUuid)
+    ("secret",
+     DSecret
+       { hash = hash
+         key = System.Guid.Parse "3f0c8a4e-6a52-4f1e-9d0b-2b7c1e5a9f10"
+         name = "Mail.apiKey" },
+     TSecret)
     ("uuid0", DUuid(System.Guid.Parse "00000000-0000-0000-0000-000000000000"), TUuid)
     ("option", Dval.optionNone KTInt64, TypeReference.option TInt64)
     ("option2", Dval.optionSome KTInt64 (Dval.int64 15), TypeReference.option TInt64)

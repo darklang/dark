@@ -7,9 +7,15 @@ open LibExecution.Effects
 open LibExecution.Builtin.Shortcuts
 module Builtin = LibExecution.Builtin
 module Dval = LibExecution.Dval
+module VT = LibExecution.ValueType
 module Host = LibExecution.Host
 module Interpreter = LibExecution.Interpreter
 module Op = LibExecution.HostTypes
+module SecretUse = LibExecution.SecretUse
+module Vault = LibExecution.HostSecrets
+module PermissionCheck = LibExecution.PermissionCheck
+module Permission = LibExecution.Permissions
+module NR = LibExecution.RuntimeTypes.NameResolution
 
 let private make name parameters result kt body : BuiltInFn =
   { name = fn name 0
@@ -36,6 +42,58 @@ let private child name result kt constructor shape =
     | [| DBigInt token |] -> constructor (DarkBigInt.toBigInt token), shape
     | _ -> incorrectArgs ())
 
+/// <param env>'s pieces, checked against <param program> and its grants, filled in from the vault.
+let private renderEnv
+  (state : ExecutionState)
+  (vm : VMState)
+  (program : string)
+  (env : List<Dval>)
+  : Result<List<string * string>, SecretUse.UseError> =
+  let access = vm.activeAccess
+  let check (s : SecretRef) target =
+    PermissionCheck.requireSecret state vm access s.name target
+  let vault = lazy (Vault.read state.host.protectedPaths)
+  let target = Some(Permission.SecretTarget.Program program)
+  env
+  |> List.fold
+    (fun acc entry ->
+      match acc, entry with
+      | Error e, _ -> Error e
+      | Ok done_, DTuple(DString name, pieces, []) ->
+        SecretUse.piecesOfDval state pieces
+        |> SecretUse.render check vault target
+        |> Result.bind (fun (bytes, uses) -> SecretUse.asText uses bytes)
+        |> Result.map (fun value -> done_ @ [ (name, value) ])
+      | _ -> incorrectArgs ())
+    (Ok [])
+
+let private envType : TypeReference =
+  TList(
+    TTuple(
+      TString,
+      TList(
+        TCustomType(
+          NR.ok (
+            FQTypeName.fqPackage (
+              LibExecution.PackageRefs.Type.Stdlib.Secret.piece ()
+            )
+          ),
+          []
+        )
+      ),
+      []
+    )
+  )
+
+let private useErrorType : TypeReference =
+  TCustomType(
+    NR.ok (
+      FQTypeName.fqPackage (LibExecution.PackageRefs.Type.Stdlib.Secret.useError ())
+    ),
+    []
+  )
+
+
 let fns () =
   let optionKT =
     KTCustomType(Dval.optionType (), [ LibExecution.ValueType.known KTInt64 ])
@@ -56,7 +114,7 @@ let fns () =
            |> List.map (function
              | DString value -> value
              | _ -> incorrectArgs ())
-         Op.Operation.ChildStart(program, args, inheritTerminal),
+         Op.Operation.ChildStart(program, args, inheritTerminal, []),
          (function
          | Op.Response.ChildHandle token -> Dval.bigInt token
          | _ -> incorrectArgs ())
@@ -115,6 +173,99 @@ let fns () =
          | Op.Response.Bytes bytes -> LibExecution.Bytes.newEphemeral bytes
          | _ -> incorrectArgs ())
        | _ -> incorrectArgs ())
+    { name = fn "runtimeChildStartWithSecrets" 0
+      typeParams = []
+      parameters =
+        [ Param.make "program" TString "Executable"
+          Param.make "args" (TList TString) "Arguments"
+          Param.make
+            "inheritTerminal"
+            TBool
+            "Inherit terminal rather than capture pipes"
+          Param.make
+            "env"
+            envType
+            "Environment variables to add, with secrets in them; each secret has to list the program" ]
+      returnType =
+        TypeReference.result (TypeReference.result TBigInt TInt64) useErrorType
+      description =
+        "`runtimeChildStart`, with <param env> added to the child's environment as this machine "
+        + "fills its secrets in. {{Error}} when a secret can't go to <param program>."
+      fn =
+        (fun struct (state, vm, _, values) ->
+          match values with
+          | [| DString program
+               DList(_, Items args)
+               DBool inheritTerminal
+               DList(_, Items env) |] ->
+            let args =
+              args
+              |> List.map (function
+                | DString value -> value
+                | _ -> incorrectArgs ())
+            let rendered = renderEnv state vm program env
+            let startedKT =
+              KTCustomType(Dval.resultType (), [ VT.known KTBigInt; VT.int64 ])
+            let ok = Dval.resultOk startedKT (SecretUse.useErrorKT ())
+            match rendered with
+            | Error e ->
+              Dval.resultError
+                startedKT
+                (SecretUse.useErrorKT ())
+                (SecretUse.useErrorToDT e)
+            | Ok env ->
+              let op = Op.Operation.ChildStart(program, args, inheritTerminal, env)
+              Interpreter.requestHost vm op (fun outcome ->
+                match outcome with
+                | Ok(Op.Response.ChildHandle token) ->
+                  Dval.resultOk KTBigInt KTInt64 (Dval.bigInt token) |> ok
+                | Ok _ -> incorrectArgs ()
+                | Error error ->
+                  Dval.resultError
+                    KTBigInt
+                    KTInt64
+                    (Dval.dint64 (int64 error.errno))
+                  |> ok)
+          | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.Process; Effect.Secret ]
+      deprecated = NotDeprecated }
+    { name = fn "runtimeChildScrubWithSecrets" 0
+      typeParams = []
+      parameters =
+        [ Param.make "program" TString "The executable <param env> was given to"
+          Param.make "env" envType "The environment given to it"
+          Param.make "data" TBytes "What it printed" ]
+      returnType = TypeReference.result TBytes useErrorType
+      description =
+        "<param data> with each secret value in <param env> replaced by `<secret>`, so what a "
+        + "child started with `runtimeChildStartWithSecrets` prints never holds the value."
+      fn =
+        (fun struct (state, vm, _, values) ->
+          match values with
+          | [| DString program; DList(_, Items env); DBytes data |] ->
+            let ok = Dval.resultOk KTBytes (SecretUse.useErrorKT ())
+            match renderEnv state vm program env with
+            | Error e ->
+              Dval.resultError
+                KTBytes
+                (SecretUse.useErrorKT ())
+                (SecretUse.useErrorToDT e)
+            | Ok _ ->
+              let found =
+                env
+                |> List.collect (function
+                  | DTuple(_, pieces, []) -> SecretUse.piecesOfDval state pieces
+                  | _ -> incorrectArgs ())
+                |> SecretUse.valuesIn (lazy (Vault.read state.host.protectedPaths))
+              LibExecution.Bytes.withBytes state data (fun bytes ->
+                SecretUse.scrubBytes found bytes
+                |> LibExecution.Bytes.newEphemeral
+                |> ok)
+          | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.Secret ]
+      deprecated = NotDeprecated }
     { name = fn "runtimeChildBufferSet" 0
       typeParams = []
       parameters =

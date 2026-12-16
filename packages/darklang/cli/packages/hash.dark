@@ -45,6 +45,9 @@ let execute(state: AppState, args: List<String>): AppState =
           |> Option.map(fun h -> ("impl", h))
         | At(Test(loc)) ->
           LanguageTools.PackageManager.Test.find(branchId, loc) |> Option.map(fun h -> ("test", h))
+        | At(Secret(loc)) ->
+          LanguageTools.PackageManager.Secret.find(branchId, loc)
+          |> Option.map(fun h -> ("secret", h))
 
       match found with
       | Some((kindStr, hash)) ->

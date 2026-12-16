@@ -224,6 +224,29 @@ let runWithEnv(
     |> Result.mapError(display)
 
 
+/// <fn run>, with <param env> added to the child's environment, secrets in it filled in by the
+/// host. Each secret needs a grant for the command.
+let runWithSecrets(
+  program: String,
+  args: List<String>,
+  env: List<(String * List<Stdlib.Secret.Piece>)>)
+  : Result<Output, String> =
+  match Builtin.runtimeChildStartWithSecrets(program, args, false, env) with
+  | Error(e) -> Error(Secret.UseError.toString(e))
+  | Ok(started) ->
+    match __childCaptureStarted(Result.mapError(started, Posix.__fromErrno), None) with
+    | Error(e) -> Error(display(e))
+    | Ok((code, output, error)) ->
+      // what the child prints is scrubbed of the values it was given
+      let scrub = fun bytes -> Builtin.runtimeChildScrubWithSecrets(program, env, bytes)
+      match scrub(output), scrub(error) with
+      | Ok(stdout), Ok(stderr) ->
+        Ok(
+          outputText(BytesOutput { exitCode = __exitCode(code), stdout = stdout, stderr = stderr }))
+      | Error(e), _ -> Error(Secret.UseError.toString(e))
+      | _, Error(e) -> Error(Secret.UseError.toString(e))
+
+
 /// Run a program with a timeout in milliseconds.
 /// Returns Error if the command times out.
 /// Returns String errors because it mixes spawn failures with validation/timeout errors.
@@ -465,7 +488,14 @@ let __childRun(
   args: List<String>,
   timeoutMs: Option<Int64>)
   : Result<(Int64 * Bytes * Bytes), Posix.Error> =
-  __childStart(program, args, Stdio.Capture)
+  __childCaptureStarted(__childStart(program, args, Stdio.Capture), timeoutMs)
+
+
+let __childCaptureStarted(
+  started: Result<BigInt, Posix.Error>,
+  timeoutMs: Option<Int64>)
+  : Result<(Int64 * Bytes * Bytes), Posix.Error> =
+  started
   |> Result.andThen(fun child ->
     let result =
       Builtin.runtimeChildDescriptors(child)

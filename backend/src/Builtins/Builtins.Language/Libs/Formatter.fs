@@ -249,6 +249,7 @@ let private declRange (d : WT.Declaration) : WT.Range =
   | WT.DTrait t -> t.range
   | WT.DImpl i -> i.range
   | WT.DTest t -> t.range
+  | WT.DSecret s -> s.range
   | WT.DExpr e -> WT.exprRange e
   | WT.DAssertion a -> a.range
 
@@ -370,6 +371,15 @@ let rec private declarations
             "Test"
             [ DString t.name.name; PT2DT.PackageTest.toDT pt ],
            hashed (Hashing.computeTestHash Hashing.Normal pt)))
+      | WT.DSecret s ->
+        lowered (fun owner modules ->
+          let pt =
+            WT2PT.PackageSecret.toPT ctx.pm (WT.packageSecret owner modules s)
+          (enum
+            (tn Refs.item)
+            "Secret"
+            [ DString s.name.name; PT2DT.PackageSecret.toDT pt ],
+           hashed (Hashing.computeSecretHash pt)))
       | WT.DType t ->
         lowered (fun owner modules ->
           let wt = WT.packageType owner modules t

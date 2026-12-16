@@ -108,6 +108,7 @@ and TypeReference =
   | TDateTime of Range
   | TUuid of Range
   | TBytes of Range
+  | TSecret of Range
   | TList of
     Range *
     keywordList : Range *
@@ -158,7 +159,8 @@ let primTypes : List<string * (Range -> TypeReference)> =
     "String", TString
     "DateTime", TDateTime
     "Uuid", TUuid
-    "Bytes", TBytes ]
+    "Bytes", TBytes
+    "Secret", TSecret ]
 
 /// Short names the parser reads as a sized type. The printer writes the full name back.
 let primTypeAliases : List<string * (Range -> TypeReference)> =
@@ -527,6 +529,10 @@ type TestDecl =
     symbolEquals : Range
     description : string }
 
+/// `secret name`: names a secret. Its value is never in source.
+type SecretDecl =
+  { range : Range; name : Identifier; keywordSecret : Range; description : string }
+
 // --- type declarations ---
 
 type RecordFieldSyntax =
@@ -656,6 +662,7 @@ and Declaration =
   | DTrait of TraitDecl
   | DImpl of ImplDecl
   | DTest of TestDecl
+  | DSecret of SecretDecl
   /// A trailing expression inside a module body (`module M = … \n expr`).
   | DExpr of Expr
   /// `actual = expected` assertion accepted only by Test validation.
@@ -732,6 +739,7 @@ let typeReferenceRange (t : TypeReference) : Range =
   | TDateTime r
   | TUuid r
   | TBytes r
+  | TSecret r
   | TList(r, _, _, _, _)
   | TDict(r, _, _, _, _, _, _)
   | TVariable(r, _, _)
@@ -810,6 +818,11 @@ module PackageTest =
       description : string
       body : Expr
       expectedError : Option<ExpectedError> }
+
+module PackageSecret =
+  type Name = { owner : string; modules : List<string>; name : string }
+
+  type PackageSecret = { name : Name; description : string }
 
 /// A trait in package form: its own item, like a type.
 module PackageTrait =
@@ -985,6 +998,7 @@ let typeReferenceHeadName (t : TypeReference) : string =
   | TDateTime _ -> "DateTime"
   | TUuid _ -> "Uuid"
   | TBytes _ -> "Bytes"
+  | TSecret _ -> "Secret"
   | TList _ -> "List"
   | TDict _ -> "Dict"
   | TTuple _ -> "Tuple"
@@ -1089,3 +1103,11 @@ let packageTest
     description = test.description
     body = test.body
     expectedError = test.expectedError |> Option.map snd }
+
+let packageSecret
+  (owner : string)
+  (modules : List<string>)
+  (secret : SecretDecl)
+  : PackageSecret.PackageSecret =
+  { name = { owner = owner; modules = modules; name = secret.name.name }
+    description = secret.description }

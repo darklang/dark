@@ -275,6 +275,7 @@ let rec private transformTypeRef
   | PT.TUuid
   | PT.TDateTime
   | PT.TBytes
+  | PT.TSecret
   | PT.TVariable _ -> typeRef
 
   | PT.TStream inner -> PT.TStream(r inner)
@@ -525,15 +526,27 @@ and private transformExpr (mapping : HashMapping) (expr : PT.Expr) : PT.Expr =
     )
 
   | PT.EValue(id, nr) ->
-    PT.EValue(
-      id,
-      transformNameResolution
-        mapping
-        nr
-        PT.FQValueName.Package
-        PackageItem.valuePackageHash
-        PT.ItemKind.Value
-    )
+    match nr.resolved with
+    | Ok { name = PT.FQValueName.Secret _ } ->
+      PT.EValue(
+        id,
+        transformNameResolution
+          mapping
+          nr
+          PT.FQValueName.Secret
+          PackageItem.secretPackageHash
+          PT.ItemKind.Secret
+      )
+    | _ ->
+      PT.EValue(
+        id,
+        transformNameResolution
+          mapping
+          nr
+          PT.FQValueName.Package
+          PackageItem.valuePackageHash
+          PT.ItemKind.Value
+      )
 
   | PT.EUnwrap(id, operand) -> PT.EUnwrap(id, transformExpr mapping operand)
   | PT.EStatement(id, first, next) ->

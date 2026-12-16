@@ -204,7 +204,11 @@ module RoundtripTests =
         testRoundtripList
           "RT.Dval"
           (pkg (PackageRefs.Type.LanguageTools.RuntimeTypes.dval ()))
-          (V.RuntimeTypes.dvals ())
+          // only the runtime makes a secret's handle
+          (V.RuntimeTypes.dvals ()
+           |> List.filter (function
+             | RT.DSecret _ -> false
+             | _ -> true))
           RT2DT.Dval.toDT
           RT2DT.Dval.fromDT
           (Some Expect.RT.equalDval)

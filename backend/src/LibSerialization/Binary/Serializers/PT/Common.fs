@@ -82,6 +82,7 @@ module PackageLocation =
     | PackageLocation.Trait i -> item 4uy i
     | PackageLocation.TraitImpl i -> item 5uy i
     | PackageLocation.Test i -> item 6uy i
+    | PackageLocation.Secret i -> item 7uy i
 
   let read (r : BinaryReader) : PackageLocation =
     match r.ReadByte() with
@@ -92,6 +93,7 @@ module PackageLocation =
     | 4uy -> PackageLocation.Trait(ItemLocation.read r)
     | 5uy -> PackageLocation.TraitImpl(ItemLocation.read r)
     | 6uy -> PackageLocation.Test(ItemLocation.read r)
+    | 7uy -> PackageLocation.Secret(ItemLocation.read r)
     | b -> raiseFormatError $"Invalid PackageLocation tag: {b}"
 
 
@@ -219,11 +221,15 @@ module FQValueName =
     | FQValueName.Package p ->
       w.Write(1uy)
       Package.write w p
+    | FQValueName.Secret h ->
+      w.Write(2uy)
+      Hash.write w h
 
   let read (r : BinaryReader) : FQValueName.FQValueName =
     match r.ReadByte() with
     | 0uy -> FQValueName.Builtin(Builtin.read r)
     | 1uy -> FQValueName.Package(Package.read r)
+    | 2uy -> FQValueName.Secret(Hash.read r)
     | b -> raiseFormatError $"Invalid FQValueName tag: {b}"
 
 

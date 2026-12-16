@@ -182,7 +182,12 @@ type Operation =
     decompress : bool
   /// Bind an HTTP listener and return an opaque host-owned handle.
   | HttpServerBind of address : string * port : int
-  | ChildStart of program : string * args : List<string> * inheritTerminal : bool
+  /// <param env> is added to the environment the child inherits.
+  | ChildStart of
+    program : string *
+    args : List<string> *
+    inheritTerminal : bool *
+    env : List<string * string>
   | ChildDescriptors of handle : bigint
   | ChildPoll of handle : bigint
   | ChildWait of handle : bigint
@@ -331,7 +336,7 @@ type Outcome =
 
 /// Drop the query string from a URL for the audit summary — query parameters
 /// routinely carry secrets (tokens, signatures) and the log is default-on.
-let private redactUrl (url : string) : string =
+let redactUrl (url : string) : string =
   match url.IndexOf('?') with
   | -1 -> url
   | i -> url.Substring(0, i) + "?<redacted>"
@@ -418,7 +423,7 @@ let describeOperation (op : Operation) : string =
   | Operation.HttpStreamOpen(_, method, url, _, _, _, _) ->
     $"http-stream {method} {redactUrl url}"
   | Operation.HttpServerBind(address, port) -> $"http-server-bind {address}:{port}"
-  | Operation.ChildStart(program, _, _) -> $"child-start {program}"
+  | Operation.ChildStart(program, _, _, _) -> $"child-start {program}"
   | Operation.ChildDescriptors _ -> "child-descriptors"
   | Operation.ChildPoll _ -> "child-poll"
   | Operation.ChildWait _ -> "child-wait"

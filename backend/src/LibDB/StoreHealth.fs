@@ -49,7 +49,8 @@ let counts () : Counts =
          AND NOT EXISTS (SELECT 1 FROM package_values v WHERE l.item_type = 'value' AND v.hash = l.item_hash)
          AND NOT EXISTS (SELECT 1 FROM package_traits tr WHERE l.item_type = 'trait' AND tr.hash = l.item_hash)
          AND NOT EXISTS (SELECT 1 FROM package_trait_impls i WHERE l.item_type = 'impl' AND i.hash = l.item_hash)
-         AND NOT EXISTS (SELECT 1 FROM package_tests test WHERE l.item_type = 'test' AND test.hash = l.item_hash)"
+         AND NOT EXISTS (SELECT 1 FROM package_tests test WHERE l.item_type = 'test' AND test.hash = l.item_hash)
+         AND NOT EXISTS (SELECT 1 FROM package_secrets s WHERE l.item_type = 'secret' AND s.hash = l.item_hash)"
 
   { futureStamped = futureStamped
     unfolded = unfolded

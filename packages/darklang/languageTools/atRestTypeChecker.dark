@@ -23,6 +23,7 @@ type StaticType =
   | TUuid
   | TDateTime
   | TBytes
+  | TSecret
   | TStream(StaticType)
   | TList(StaticType)
   | TTuple(StaticType, StaticType, List<StaticType>)
@@ -511,6 +512,7 @@ let staticTypeToStringWith(
   | TUuid -> "Uuid"
   | TDateTime -> "DateTime"
   | TBytes -> "Bytes"
+  | TSecret -> "Secret"
   | TStream(inner) -> wrapped("Stream", inner)
   | TList(inner) -> wrapped("List", inner)
   | TTuple(first, second, rest) ->

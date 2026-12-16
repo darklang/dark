@@ -92,7 +92,7 @@ let private kindParam () : Param =
   Param.make
     "kind"
     (TCustomType(NR.ok (PT2DT.ItemKind.typeName ()), []))
-    "fn, type, value, trait, impl or test"
+    "fn, type, value, trait, impl, test or secret"
 
 
 /// What <param location> resolves to on <param branch>, for an item of <param kind>.
@@ -109,6 +109,7 @@ let findOn
   | PT.ItemKind.Trait -> pm.findTrait location
   | PT.ItemKind.TraitImpl -> pm.findTraitImpl location
   | PT.ItemKind.Test -> pm.findTest location
+  | PT.ItemKind.Secret -> pm.findSecret location
 
 
 /// Bind <param location> to content already in the store, as a `Decision`/`Override` authored onto
@@ -140,6 +141,9 @@ let rebind
     | PT.ItemKind.Test ->
       let test = LibDB.PackageManager.pt.getTest hash
       Option.isSome test
+    | PT.ItemKind.Secret ->
+      let secret = LibDB.PackageManager.pt.getSecret hash
+      Option.isSome secret
 
   if not exists then
     Error "no item with that hash in the store"
@@ -263,6 +267,10 @@ let private locationsFn (pm : PT.PackageManager) : BuiltInFn =
             pm.getTestLocations,
             PMPT.Test.getLocations branch,
             PMPT.Test.getLocationsEverNamed branch
+          | PT.ItemKind.Secret ->
+            pm.getSecretLocations,
+            PMPT.Secret.getLocations branch,
+            PMPT.Secret.getLocationsEverNamed branch
 
         let first = fromPm hash
         let more = if branch.IsMain then [] else onBranch hash
@@ -419,6 +427,9 @@ let private getFn (pm : PT.PackageManager) : BuiltInFn =
         | PT.ItemKind.Test ->
           let item = pm.getTest hash
           foundItem (PT2DT.PackageTest.typeName ()) PT2DT.PackageTest.toDT item
+        | PT.ItemKind.Secret ->
+          let item = pm.getSecret hash
+          foundItem (PT2DT.PackageSecret.typeName ()) PT2DT.PackageSecret.toDT item
       | _ -> incorrectArgs ())
     previewable = Impure
     callEffects = set [ Effect.PackageRead ]
@@ -740,6 +751,37 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
+    { name = fn "pmSecrets" 0
+      typeParams = []
+      parameters = [ branchParam ]
+      returnType =
+        TList(
+          TTuple(
+            TCustomType(NR.ok (PT2DT.ItemLocation.typeName ()), []),
+            TCustomType(NR.ok (PT2DT.Hash.typeName ()), []),
+            []
+          )
+        )
+      description = "Every secret declared on <param branchId>: where, and its hash."
+      fn =
+        function
+        | _, _, _, [| DUuid branchId |] ->
+          PMPT.Secret.all (branchOfParam branchId)
+          |> List.map (fun (location, hash) ->
+            DTuple(PT2DT.ItemLocation.toDT location, PT2DT.Hash.toDT hash, []))
+          |> Dval.list (
+            KTTuple(
+              ValueType.Known(PT2DT.ItemLocation.knownType ()),
+              ValueType.Known(PT2DT.Hash.knownType ()),
+              []
+            )
+          )
+        | _ -> incorrectArgs ()
+      previewable = Impure
+      callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated }
 
 
@@ -1206,7 +1248,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           Param.make
             "sourceItemKind"
             (TCustomType(NR.ok (PT2DT.ItemKind.typeName ()), []))
-            "fn, type, value, trait, impl or test"
+            "fn, type, value, trait, impl, test or secret"
           Param.make
             "fromSourceHashes"
             (TList(TCustomType(NR.ok (PT2DT.Hash.typeName ()), [])))

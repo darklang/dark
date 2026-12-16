@@ -265,6 +265,14 @@ module Test =
     | PT.WholeItem -> { test with description = text }
     | _ -> test
 
+let inSecret
+  (part : PT.DocPart)
+  (s : PT.PackageSecret.PackageSecret)
+  : Option<string> =
+  match part with
+  | PT.WholeItem -> Some s.description
+  | _ -> None
+
 
 /// Every part <param op>'s item documents, with its words. Empty for an op that adds nothing.
 let partsOf (op : PT.PackageOp) : List<PT.DocPart * string> =
@@ -295,6 +303,7 @@ let partsOf (op : PT.PackageOp) : List<PT.DocPart * string> =
         |> List.map (fun m -> PT.RecordField m.name, m.description))
   | PT.PackageOp.AddTraitImpl i -> [ PT.WholeItem, i.description ]
   | PT.PackageOp.AddTest test -> [ PT.WholeItem, test.description ]
+  | PT.PackageOp.AddSecret s -> [ PT.WholeItem, s.description ]
   | _ -> []
 
 
@@ -510,6 +519,9 @@ let private declaredAt
       | PT.ItemKind.Test ->
         "package_tests",
         (fun bytes -> Test.get part (BS.PT.PackageTest.deserialize hash bytes))
+      | PT.ItemKind.Secret ->
+        "package_secrets",
+        (fun bytes -> inSecret part (BS.PT.PackageSecret.deserialize hash bytes))
 
     let stored =
       bytesOption ctx $"SELECT pt_def FROM {table} WHERE hash = $hash" (fun cmd ->

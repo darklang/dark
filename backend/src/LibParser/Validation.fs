@@ -385,6 +385,7 @@ let rec private declarationStructureIssues
     @ exprIssues true fn.body
   | WT.DValue value -> exprIssues false value.body
   | WT.DTest test -> exprIssues false test.body
+  | WT.DSecret _ -> []
   // A written `Unit`, `String`, ... always means the built-in type, so a type of
   // the same name could never be referred to.
   | WT.DType t when List.contains t.name.name builtinTypeNames ->
@@ -438,7 +439,8 @@ let rec private declarationPurposeIssues
   | WT.DValue _
   | WT.DType _
   | WT.DTrait _
-  | WT.DImpl _ -> []
+  | WT.DImpl _
+  | WT.DSecret _ -> []
   | WT.DTest test ->
     match mode with
     // `dark run` skips a script's tests; `dark test run` runs them.

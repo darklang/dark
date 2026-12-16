@@ -17,7 +17,7 @@
 1 Darklang.Stdlib.Cli.File.__watchDrain Darklang.Stdlib.Cli.File.__watchEvents
 1 Darklang.Stdlib.Cli.File.__watchVnodeLoop Darklang.Stdlib.Cli.File.__watchVnodeEvents
 1 Darklang.Stdlib.Cli.File.globMatchSegments Darklang.Stdlib.Cli.File.__globMatches
-1 Darklang.Stdlib.Cli.Process.__childRun Darklang.Stdlib.Cli.Process.__childCapture
+1 Darklang.Stdlib.Cli.Process.__childCaptureStarted Darklang.Stdlib.Cli.Process.__childCapture
 1 Darklang.Stdlib.Url.parse Darklang.Stdlib.Url.__parseWith
 1 Darklang.Stdlib.Url.parseLenient Darklang.Stdlib.Url.__parseWith
 1 Darklang.Stdlib.Url.parseReference Darklang.Stdlib.Url.__parseWith

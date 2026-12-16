@@ -25,7 +25,8 @@ let referenceAt(
     LanguageTools.ProgramTypes.ItemKind.Value
     LanguageTools.ProgramTypes.ItemKind.Trait
     LanguageTools.ProgramTypes.ItemKind.TraitImpl
-    LanguageTools.ProgramTypes.ItemKind.Test ]
+    LanguageTools.ProgramTypes.ItemKind.Test
+    LanguageTools.ProgramTypes.ItemKind.Secret ]
   |> List.filterMap(fun kind ->
     LanguageTools.PackageManager.findItem(branchId, kind, location)
     |> Option.map(fun h -> LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind)))

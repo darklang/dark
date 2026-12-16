@@ -26,6 +26,7 @@ let blocker(effect: Effect): Option<Blocker> =
   | EnvRead
   | EnvWrite
   | Process
+  | Secret
   | Concurrency
   | Native ->
     Some(Blocker.NotEnforced)
@@ -45,6 +46,7 @@ let describe(effect: Effect): String =
   | EnvRead -> "reads environment variables"
   | EnvWrite -> "sets environment variables"
   | Process -> "starts programs"
+  | Secret -> "uses secrets"
   | Concurrency -> "runs work alongside itself"
   | Native -> "calls into the dark host"
   | Stdin -> "reads stdin"

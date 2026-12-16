@@ -306,6 +306,11 @@ let resolvePath(
         l,
         LanguageTools.ProgramTypes.ItemKind.Test,
         LanguageTools.PackageManager.Test.find(branchId, l))
+    | At(Secret(l)) ->
+      resolved(
+        l,
+        LanguageTools.ProgramTypes.ItemKind.Secret,
+        LanguageTools.PackageManager.Secret.find(branchId, l))
 
 
 /// One dependency edge as the machine-readable shape, read off the EDGE (see `showDependencies`).

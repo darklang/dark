@@ -186,6 +186,7 @@ let rec private reResolveTypeRef
   | PT.TUuid
   | PT.TDateTime
   | PT.TBytes
+  | PT.TSecret
   | PT.TVariable _ -> typeRef
 
   | PT.TStream inner ->

@@ -503,7 +503,10 @@ and createState
     builtins = builtins
     types = RT.Types.ofPackage pm.getType
     traits = { trait_ = pm.getTrait }
-    values = { builtIn = builtins.values; package = packageValues builtins pm host }
+    values =
+      { builtIn = builtins.values
+        package = packageValues builtins pm host
+        secret = pm.getSecret }
     blobs = { get = pm.getBytes; persist = pm.persistBytes }
     fns =
       { builtIn = builtins.fns

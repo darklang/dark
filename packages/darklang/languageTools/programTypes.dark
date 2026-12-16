@@ -27,6 +27,7 @@ type PackageLocation =
   | Trait(location: ItemLocation)
   | TraitImpl(location: ItemLocation)
   | Test(location: ItemLocation)
+  | Secret(location: ItemLocation)
 
 
 module ModulePath =
@@ -75,6 +76,7 @@ module PackageLocation =
     | Trait -> PackageLocation.Trait(l)
     | TraitImpl -> PackageLocation.TraitImpl(l)
     | Test -> PackageLocation.Test(l)
+    | Secret -> PackageLocation.Secret(l)
 
 
   /// The item's kind and location; None for a module.
@@ -87,6 +89,7 @@ module PackageLocation =
     | Trait(i) -> Some((ItemKind.Trait, i))
     | TraitImpl(i) -> Some((ItemKind.TraitImpl, i))
     | Test(i) -> Some((ItemKind.Test, i))
+    | Secret(i) -> Some((ItemKind.Secret, i))
 
 
   /// The item's location, whatever its kind; None for a module.
@@ -98,14 +101,16 @@ module PackageLocation =
   let toNamePath(l: PackageLocation): NamePath =
     match l with
     | Module(m) -> ModulePath.toNamePath(m)
-    | Fn(i) | Type(i) | Value(i) | Trait(i) | TraitImpl(i) | Test(i) -> ItemLocation.toNamePath(i)
+    | Fn(i) | Type(i) | Value(i) | Trait(i) | TraitImpl(i) | Test(i) | Secret(i) ->
+      ItemLocation.toNamePath(i)
 
 
   /// The module a location is in: itself for a module, the module holding it for an item.
   let modulePath(l: PackageLocation): ModulePath =
     match l with
     | Module(m) -> m
-    | Fn(i) | Type(i) | Value(i) | Trait(i) | TraitImpl(i) | Test(i) -> ModulePath.ofItem(i)
+    | Fn(i) | Type(i) | Value(i) | Trait(i) | TraitImpl(i) | Test(i) | Secret(i) ->
+      ModulePath.ofItem(i)
 
 
 /// A successfully resolved name and (where applicable) the package
@@ -150,7 +155,11 @@ module FQValueName =
 
   type FQValueName =
     | Builtin(Builtin)
+
     | Package(Package)
+
+    /// A `secret`: evaluates to a handle naming it, never to its value.
+    | Secret(Package)
 
 
 module FQFnName =
@@ -265,6 +274,9 @@ type TypeReference =
   | TUuid
 
   | TBytes
+
+  /// The handle a `secret` evaluates to.
+  | TSecret
 
   | TStream(TypeReference)
 
@@ -797,7 +809,16 @@ module PackageTest =
       expectedError: Option<ExpectedError> }
 
 
-/// The kind of package item (function, type, value, trait, impl, or test)
+module PackageSecret =
+  /// A named secret. Its value is never package content: each machine keeps its own in its
+  /// vault, under <field key>, which a rename keeps.
+  type PackageSecret =
+    { hash: Hash
+      description: String
+      key: Uuid }
+
+
+/// The kind of package item (function, type, value, trait, impl, test, or secret)
 type ItemKind =
   | Fn
   | Type
@@ -805,6 +826,7 @@ type ItemKind =
   | Trait
   | TraitImpl
   | Test
+  | Secret
 
 
 module ItemKind =
@@ -820,6 +842,7 @@ module ItemKind =
     | Trait -> "trait"
     | TraitImpl -> "impl"
     | Test -> "test"
+    | Secret -> "secret"
 
 
   /// `None` for anything `toString` would not have written. A blanket arm here is how a kind
@@ -832,6 +855,7 @@ module ItemKind =
     | "trait" -> Some(ItemKind.Trait)
     | "impl" -> Some(ItemKind.TraitImpl)
     | "test" -> Some(ItemKind.Test)
+    | "secret" -> Some(ItemKind.Secret)
     | _ -> None
 
 
@@ -845,6 +869,7 @@ type Reference =
   | PackageTrait(Hash)
   | PackageTraitImpl(Hash)
   | PackageTest(Hash)
+  | PackageSecret(Hash)
 
 
 module Reference =
@@ -856,6 +881,7 @@ module Reference =
     | PackageTrait(h) -> h
     | PackageTraitImpl(h) -> h
     | PackageTest(h) -> h
+    | PackageSecret(h) -> h
 
 
   let kind(r: Reference): ItemKind =
@@ -866,6 +892,7 @@ module Reference =
     | PackageTrait(_) -> ItemKind.Trait
     | PackageTraitImpl(_) -> ItemKind.TraitImpl
     | PackageTest(_) -> ItemKind.Test
+    | PackageSecret(_) -> ItemKind.Secret
 
 
   let fromHashAndKind(h: Hash, k: ItemKind): Reference =
@@ -876,6 +903,7 @@ module Reference =
     | Trait -> Reference.PackageTrait(h)
     | TraitImpl -> Reference.PackageTraitImpl(h)
     | Test -> Reference.PackageTest(h)
+    | Secret -> Reference.PackageSecret(h)
 
 
 /// What a Deprecate op tells callers to do with a package item.
@@ -988,6 +1016,8 @@ type PackageOp =
   | AddTraitImpl(TraitImpl.TraitImpl)
 
   | AddTest(PackageTest.PackageTest)
+
+  | AddSecret(PackageSecret.PackageSecret)
 
   /// Bind a name (location) to a piece of content (target).
   ///
@@ -1371,6 +1401,8 @@ module SourceFile =
     | Impl(TraitImpl.TraitImpl)
 
     | Test(PackageTest.PackageTest)
+
+    | Secret(PackageSecret.PackageSecret)
 
     // db and handlers
     | Module(Definitions)  // re-evaluate if this makes sense to be here

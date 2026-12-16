@@ -245,6 +245,7 @@ let captureForStorage
                 | PT.ItemKind.Trait -> LibDB.ProgramTypes.Trait.find
                 | PT.ItemKind.TraitImpl -> LibDB.ProgramTypes.TraitImpl.find
                 | PT.ItemKind.Test -> LibDB.ProgramTypes.Test.find
+                | PT.ItemKind.Secret -> LibDB.ProgramTypes.Secret.find
               let found = find branch location
               let current =
                 found

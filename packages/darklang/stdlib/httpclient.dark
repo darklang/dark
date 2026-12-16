@@ -83,6 +83,9 @@ type RequestError =
   /// going out without the credential.
   | BadOrigin(String)
 
+  /// A secret could not go out with the request (<fn sendWithSecrets>).
+  | Secret(Stdlib.Secret.UseError)
+
 
 // TODO: move this into a RequestError module, along with the type
 let toString(e: RequestError): String =
@@ -125,6 +128,7 @@ let toString(e: RequestError): String =
   | BadJson(e) -> display(e)
   | BadOrigin(origin) ->
     $"`{origin}` is not an origin; headerFor and bearer take a url such as https://api.example.com"
+  | Secret(e) -> Secret.UseError.toString(e)
 
 
 impl Display for RequestError =
@@ -312,6 +316,63 @@ let sendRaw(req: Request): Result<Response<Bytes>, RequestError> =
     delayMs,
     req.decompress,
     req.originHeaders)
+
+
+/// Where a secret goes in a request. The host fills its value in as each send goes out, after
+/// checking that it is granted for the host here.
+type SecretPart =
+  /// A header, eg. `Header("Authorization", Secret.bearer(Me.githubToken))`. It goes to the
+  /// request's origin only, as an {{Authorization}} does: a redirect elsewhere leaves it behind.
+  | Header(String, List<Stdlib.Secret.Piece>)
+
+  /// A query parameter on the request's url, not on where a redirect leads.
+  | Query(String, List<Stdlib.Secret.Piece>)
+
+  /// The body, replacing the request's own, eg. a form with a client secret in it.
+  | Body(List<Stdlib.Secret.Piece>)
+
+
+/// <fn sendRaw>, with <param secrets> filled in by the host as the request goes out. Your code
+/// never holds a value: it names the secret, and the response comes back as from <fn sendRaw>.
+/// A secret with no value here, or a value that can't be in a header, is
+/// {{RequestError.Secret}}; one not granted for the host is refused as any access is.
+let sendWithSecrets(
+  req: Request,
+  secrets: List<SecretPart>)
+  : Result<Response<Bytes>, RequestError> =
+  let (retries, delayMs) = __retryArgs(req)
+  Builtin.httpClientRequestWithSecrets(
+    req.method,
+    req.url,
+    req.headers,
+    req.body,
+    req.timeoutMs,
+    Option.withDefault(req.redirects, 0),
+    retries,
+    delayMs,
+    req.decompress,
+    req.originHeaders,
+    secrets)
+
+
+/// <fn sendWithSecrets>, with the body as a lazy stream, as <fn streamRaw>.
+let streamWithSecrets(
+  req: Request,
+  secrets: List<SecretPart>)
+  : Result<Response<Stream<Bytes>>, RequestError> =
+  let (retries, delayMs) = __retryArgs(req)
+  Builtin.httpClientStreamWithSecrets(
+    req.method,
+    req.url,
+    req.headers,
+    req.body,
+    req.timeoutMs,
+    Option.withDefault(req.redirects, 0),
+    retries,
+    delayMs,
+    req.decompress,
+    req.originHeaders,
+    secrets)
 
 
 /// <fn sendRaw>, with the body as a lazy stream: in program order, and the timeout covers the

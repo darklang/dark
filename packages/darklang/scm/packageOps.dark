@@ -98,6 +98,7 @@ let checkStored(
     | AddValue(v) -> Some((v.hash, LanguageTools.ProgramTypes.Reference.PackageValue(v.hash)))
     | AddFn(fn) -> Some((fn.hash, LanguageTools.ProgramTypes.Reference.PackageFn(fn.hash)))
     | AddTest(t) -> Some((t.hash, LanguageTools.ProgramTypes.Reference.PackageTest(t.hash)))
+    | AddSecret(s) -> Some((s.hash, LanguageTools.ProgramTypes.Reference.PackageSecret(s.hash)))
     | _ -> None
 
   let passed(op: LanguageTools.ProgramTypes.PackageOp): Bool =

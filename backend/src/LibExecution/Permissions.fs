@@ -52,6 +52,14 @@ type private HttpRequest =
     query : string
   }
 
+/// Where a use sends a secret's value.
+[<RequireQualifiedAccess>]
+type SecretTarget =
+  /// In a request to this host.
+  | Host of string
+  /// Into this program's env.
+  | Program of string
+
 /// Exact, normalized operations checked immediately before a host effect.
 [<RequireQualifiedAccess>]
 type Request =
@@ -66,6 +74,8 @@ type Request =
   | Clock
   | Random
   | Process of executable : string * args : List<string>
+  /// A use of a secret's value, by the secret's full name: where it goes, or nowhere for signing.
+  | Secret of name : string * target : Option<SecretTarget>
   /// The package and trace stores are host-owned wholes: there is no
   /// per-resource scoping, so these are ambient effects like `Stdout`.
   | Package of access : AccessKind
@@ -141,6 +151,7 @@ module Request =
     | Request.Clock -> Effect.Effect.Clock
     | Request.Random -> Effect.Effect.Random
     | Request.Process _ -> Effect.Effect.Process
+    | Request.Secret _ -> Effect.Effect.Secret
     | Request.Package AccessKind.Read -> Effect.Effect.PackageRead
     | Request.Package AccessKind.Write -> Effect.Effect.PackageWrite
     | Request.Trace AccessKind.Read -> Effect.Effect.TraceRead
@@ -167,6 +178,11 @@ module Request =
     | Request.Env(AccessKind.Read, name) -> Some $"env read {quoteRuleToken name}"
     | Request.Env(AccessKind.Write, name) -> Some $"env write {quoteRuleToken name}"
     | Request.EnvList -> Some "env read"
+    | Request.Secret(name, None) -> Some $"secret {quoteRuleToken name}"
+    | Request.Secret(name, Some(SecretTarget.Host host)) ->
+      Some $"secret {quoteRuleToken name} http {quoteRuleToken host}"
+    | Request.Secret(name, Some(SecretTarget.Program program)) ->
+      Some $"secret {quoteRuleToken name} program {quoteRuleToken program}"
     | Request.Stdin -> Some "stdin"
     | Request.Stdout -> Some "stdout"
     | Request.Clock -> Some "clock"
@@ -290,6 +306,8 @@ module Request =
       Ok(Request.Env(access, name))
 
   let envList : Request = Request.EnvList
+  let secret (name : string) (target : Option<SecretTarget>) : Request =
+    Request.Secret(name, target)
 
   let stdin : Request = Request.Stdin
   let stdout : Request = Request.Stdout
@@ -344,7 +362,7 @@ module Request =
 type HostRule =
   | Any
   | Exact of string
-  /// The domain itself and its subdomains.
+  /// The domain's subdomains, at any depth; not the domain itself.
   | SubdomainsOf of string
 
 [<RequireQualifiedAccess>]
@@ -454,6 +472,12 @@ module HttpRule =
 /// `args` is the exact argument list, in order, or any.
 type ProcessRule = { executable : Scope<string>; args : Scope<List<string>> }
 
+/// Where a grant lets a secret's value go.
+[<RequireQualifiedAccess>]
+type SecretTargetRule =
+  | Host of HostRule
+  | Program of string
+
 /// Patterns used by both allow and deny lists.
 [<RequireQualifiedAccess>]
 type Rule =
@@ -464,6 +488,9 @@ type Rule =
   | File of access : AccessKind * roots : Scope<string>
   | Env of access : AccessKind * names : Scope<string>
   | Process of ProcessRule
+  /// The secrets <param names> may be used: anywhere, or sent only to <param targets>. Signing
+  /// sends the value nowhere, so any grant of the secret covers it.
+  | Secret of names : Scope<string> * targets : List<SecretTargetRule>
 
 module Rule =
   /// Resource scopes shown in the approval prompt. File paths include children and
@@ -486,6 +513,14 @@ module Rule =
     | Request.EnvList -> Rule.Env(AccessKind.Read, Scope.All)
     | Request.Process(executable, args) ->
       Rule.Process { executable = Scope.Only executable; args = Scope.Only args }
+    | Request.Secret(name, target) ->
+      let targets =
+        match target with
+        | None -> []
+        | Some(SecretTarget.Host host) ->
+          [ SecretTargetRule.Host(HostRule.Exact host) ]
+        | Some(SecretTarget.Program program) -> [ SecretTargetRule.Program program ]
+      Rule.Secret(Scope.Only name, targets)
     | _ -> Rule.Effect(Request.effect request)
 
   let private same (left : 'a) (right : 'a) : bool = left = right
@@ -565,7 +600,7 @@ module Rule =
     | HostRule.Exact expected -> host = expected.ToLowerInvariant().TrimEnd('.')
     | HostRule.SubdomainsOf domain ->
       let domain = domain.ToLowerInvariant().TrimEnd('.')
-      host = domain || host.EndsWith("." + domain, System.StringComparison.Ordinal)
+      host.EndsWith("." + domain, System.StringComparison.Ordinal)
 
   let private serverAddressMatches expected actual =
     match Request.serverAddress expected with
@@ -613,6 +648,21 @@ module Rule =
     | Rule.Process rule, Request.Process(executable, args) ->
       Scope.covers (samePath comparison) rule.executable executable
       && Scope.covers same rule.args args
+    | Rule.Secret(names, targets), Request.Secret(name, target) ->
+      Scope.covers same names name
+      && (match target with
+          | None -> true
+          | Some _ when List.isEmpty targets -> true
+          | Some(SecretTarget.Host host) ->
+            targets
+            |> List.exists (function
+              | SecretTargetRule.Host rule -> hostMatches rule host
+              | SecretTargetRule.Program _ -> false)
+          | Some(SecretTarget.Program program) ->
+            targets
+            |> List.exists (function
+              | SecretTargetRule.Program allowed -> allowed = program
+              | SecretTargetRule.Host _ -> false))
     | _ -> false
 
   let covers (rule : Rule) (request : Request) : bool =
@@ -640,6 +690,7 @@ module Rule =
     | Rule.Env(AccessKind.Read, _) -> Some(Set.singleton Effect.Effect.EnvRead)
     | Rule.Env(AccessKind.Write, _) -> Some(Set.singleton Effect.Effect.EnvWrite)
     | Rule.Process _ -> Some(Set.singleton Effect.Effect.Process)
+    | Rule.Secret _ -> Some(Set.singleton Effect.Effect.Secret)
 
 type Policy = private { allow : List<Rule>; deny : List<Rule> }
 

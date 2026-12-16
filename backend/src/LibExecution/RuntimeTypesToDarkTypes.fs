@@ -128,12 +128,14 @@ module FQValueName =
       match u with
       | FQValueName.Builtin u -> "Builtin", [ Builtin.toDT u ]
       | FQValueName.Package u -> "Package", [ Package.toDT u ]
+      | FQValueName.Secret u -> "Secret", [ Package.toDT u ]
     DEnum(typeName (), typeName (), [], caseName, fields)
 
   let fromDT (d : Dval) : FQValueName.FQValueName =
     match d with
     | DEnum(_, _, [], "Builtin", [ u ]) -> FQValueName.Builtin(Builtin.fromDT u)
     | DEnum(_, _, [], "Package", [ u ]) -> FQValueName.Package(Package.fromDT u)
+    | DEnum(_, _, [], "Secret", [ u ]) -> FQValueName.Secret(Package.fromDT u)
     | _ -> Exception.raiseInternal "Invalid FQValueName" []
 
 
@@ -354,6 +356,7 @@ module TypeReference =
       | TUuid -> "TUuid", []
       | TBytes -> "TBytes", []
       | TStream inner -> "TStream", [ toDT inner ]
+      | TSecret -> "TSecret", []
 
       | TList inner -> "TList", [ toDT inner ]
 
@@ -404,6 +407,7 @@ module TypeReference =
     | DEnum(_, _, [], "TUuid", []) -> TUuid
     | DEnum(_, _, [], "TBytes", []) -> TBytes
     | DEnum(_, _, [], "TStream", [ inner ]) -> TStream(fromDT inner)
+    | DEnum(_, _, [], "TSecret", []) -> TSecret
 
     | DEnum(_, _, [], "TTuple", [ first; second; DList(_vtTODO, Items(theRest)) ]) ->
       TTuple(fromDT first, fromDT second, List.map fromDT theRest)
@@ -632,6 +636,7 @@ module KnownType =
       | KTDateTime -> "KTDateTime", []
       | KTBytes -> "KTBytes", []
       | KTStream inner -> "KTStream", [ ValueType.toDT inner ]
+      | KTSecret -> "KTSecret", []
 
       | KTTuple(first, second, theRest) ->
         "KTTuple",
@@ -688,6 +693,7 @@ module KnownType =
     | DEnum(_, _, [], "KTDateTime", []) -> KTDateTime
     | DEnum(_, _, [], "KTBytes", []) -> KTBytes
     | DEnum(_, _, [], "KTStream", [ inner ]) -> KTStream(ValueType.fromDT inner)
+    | DEnum(_, _, [], "KTSecret", []) -> KTSecret
 
     | DEnum(_, _, [], "KTTuple", [ first; second; DList(_vtTODO, Items(theRest)) ]) ->
       KTTuple(
@@ -947,6 +953,8 @@ module Dval =
     // can't round-trip (no live pull fn on the other side), so `fromDT`
     // raises on DStreamStub.
     | DStream impl -> streamStubDT impl
+    // Which secret, never its value: there is none here to show.
+    | DSecret s -> mk "DSecret" [ DString s.name; DUuid s.key ]
     // A frame's argument, recorded while the read was in flight and shown after it landed.
     | DPromise p when p.Task.IsCompletedSuccessfully -> toDT p.Task.Result
     | DPromise _ ->
@@ -1032,6 +1040,10 @@ module Dval =
       Exception.raiseInternal
         "Cannot rebuild a DStream from DStreamStub — streams don't round-trip through the dark-type bridge"
         []
+
+    // Only the runtime makes a secret's handle, from its declaration.
+    | DEnum(_, _, [], "DSecret", _) ->
+      Exception.raiseInternal "A secret's handle is not rebuilt from a Dark value" []
 
     | _ -> Exception.raiseInternal "Invalid Dval" []
 

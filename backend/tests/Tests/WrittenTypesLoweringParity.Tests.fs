@@ -103,6 +103,7 @@ let private fqValStr (nr : PT.NameResolution<PT.FQValueName.FQValueName>) : stri
       match r.name with
       | PT.FQValueName.Builtin b -> $"Builtin({b.name},v{b.version})"
       | PT.FQValueName.Package(PT.Hash h) -> $"Pkg({h.Substring(0, 12)}…)"
+      | PT.FQValueName.Secret(PT.Hash h) -> $"Secret({h.Substring(0, 12)}…)"
     $"{orig}=Ok {n}"
   | Error e -> $"{orig}=Error %A{e}"
 

@@ -128,7 +128,8 @@ module Value =
     | DDecimal _
     | DBigInt _
     | DDateTime _
-    | DUuid _ -> 16L
+    | DUuid _
+    | DSecret _ -> 16L
     | DChar c -> int64 (System.Text.Encoding.UTF8.GetByteCount c)
     | DStr s -> int64 (System.Text.Encoding.UTF8.GetByteCount s.Value)
     | DBytes b -> b.Length
@@ -302,6 +303,7 @@ module Bytes =
       | RT.DPromise p when p.Task.IsCompletedSuccessfully -> go acc p.Task.Result
       | RT.DStream _
       | RT.DPromise _
+      | RT.DSecret _
       | RT.DUnit
       | RT.DBool _
       | RT.DInt8 _

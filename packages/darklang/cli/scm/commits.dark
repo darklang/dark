@@ -190,6 +190,7 @@ let showCommit(state: AppState, c: SCM.Commits.Commit): Unit =
     | AddType(_) -> ()
     | AddValue(_) -> ()
     | AddTest(_) -> ()
+    | AddSecret(_) -> ()
     | AddTrait(_) -> ()
     | AddTraitImpl(_) -> ()
     | _ -> printLine(PrettyPrinter.ProgramTypes.PackageOp.packageOp(state.currentBranchId, op)))
@@ -208,6 +209,7 @@ let kindOf(target: LanguageTools.ProgramTypes.Reference): String =
   | Type -> "type"
   | Value -> "value"
   | Test -> "test"
+  | Secret -> "secret"
   | _ -> "fn"
 
 

@@ -22,11 +22,16 @@ type private Known =
   | Number of int64
   | Bool of bool
   | Unit
+  /// A value not known here, holding these secrets.
+  | Secrets of List<RT.SecretRef>
 
 /// Follow only unconditional calls and branches whose conditions are literals.
 /// Unknown branches, callbacks and deferred bodies are left to runtime checks.
+/// A secret is followed into what holds it, to the sink it reaches: signing, a child's env, or
+/// a request to a known url.
 let preflight
   (load : PackagePermissions.LoadFn)
+  (secret : RT.Hash -> Option<RT.SecretRef>)
   (policyFor : Option<string> -> RT.Hash -> Option<P.Policy>)
   (expressions : List<PT.Expr>)
   : List<KnownRequest> =
@@ -41,9 +46,28 @@ let preflight
     | "runtimeEnvironmentGet", [ Known.Text name ] ->
       add entry (P.Request.env P.AccessKind.Read name)
     | "runtimeEnvironmentGetAll", _ -> add entry (Ok P.Request.envList)
-    | ("httpClientRequest" | "httpClientStream"),
-      Known.Text method :: Known.Text url :: _ ->
+    | ("httpClientRequest" | "httpClientStream" | "httpClientRequestWithSecrets" | "httpClientStreamWithSecrets"),
+      Known.Text method :: Known.Text url :: rest ->
       add entry (P.Request.http method url)
+      match
+        List.tryLast rest, System.Uri.TryCreate(url, System.UriKind.Absolute)
+      with
+      | Some(Known.Secrets secrets), (true, uri) ->
+        secrets
+        |> List.iter (fun s ->
+          add
+            entry
+            (Ok(P.Request.secret s.name (Some(P.SecretTarget.Host uri.Host)))))
+      | _ -> ()
+    | "secretHmac", Known.Secrets secrets :: _ ->
+      secrets |> List.iter (fun s -> add entry (Ok(P.Request.secret s.name None)))
+    | "runtimeChildStartWithSecrets",
+      [ Known.Text program; _; _; Known.Secrets secrets ] ->
+      secrets
+      |> List.iter (fun s ->
+        add
+          entry
+          (Ok(P.Request.secret s.name (Some(P.SecretTarget.Program program)))))
     | "runtimeAuthorizeReadPath", Known.Text path :: _
     | "syscallStatAt", Known.Text path :: _
     | "syscallChdir", Known.Text path :: _
@@ -81,6 +105,10 @@ let preflight
                | _ -> None))
         ),
         true
+      | PT.EValue(_, { resolved = Ok { name = PT.FQValueName.Secret(PT.Hash h) } }) ->
+        match secret (RT.Hash h) with
+        | Some s -> Known.Secrets [ s ], true
+        | None -> Known.Unknown, true
       | PT.EInt64(_, n)
       | PT.EInt64Suffixed(_, n) -> Known.Number n, true
       | PT.EBool(_, b) -> Known.Bool b, true
@@ -165,7 +193,14 @@ let preflight
       | _ ->
         let values =
           walkMany entry stack env args (LibExecution.ProgramTypesAst.subExprs expr)
-        Known.Unknown, List.forall snd values
+        let held =
+          values
+          |> List.collect (function
+            | Known.Secrets s, _ -> s
+            | _ -> [])
+          |> List.distinctBy (fun s -> s.key)
+        (if List.isEmpty held then Known.Unknown else Known.Secrets held),
+        List.forall snd values
   and walkMany entry stack env args expressions =
     match expressions with
     | [] -> []

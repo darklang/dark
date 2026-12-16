@@ -483,6 +483,7 @@ let fromReferenceInto(
   | TUuid -> (Model.Ty.TUuid, found)
   | TDateTime -> (Model.Ty.TDateTime, found)
   | TBytes -> (Model.Ty.TBytes, found)
+  | TSecret -> (Model.Ty.TSecret, found)
   | TStream(inner) ->
     let (inner, found) = fromReferenceInto(mapping, at, found, inner)
     (Model.Ty.TStream(inner), found)
@@ -964,7 +965,8 @@ let isUsableDictKey(env: Model.Environment, seen: List<ProgramTypes.Hash>, ty: M
   | TString
   | TUuid
   | TDateTime
-  | TBytes ->
+  | TBytes
+  | TSecret ->
     true
 
 
@@ -1083,6 +1085,7 @@ let toStatic(ty: Model.Ty): StaticType =
   | TUuid -> StaticType.TUuid
   | TDateTime -> StaticType.TDateTime
   | TBytes -> StaticType.TBytes
+  | TSecret -> StaticType.TSecret
   | TStream(inner) -> StaticType.TStream(toStatic(inner))
   | TList(inner) -> StaticType.TList(toStatic(inner))
   | TTuple(first, second, rest) ->

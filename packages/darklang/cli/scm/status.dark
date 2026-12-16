@@ -73,6 +73,12 @@ let printDraft(state: AppState): AppState =
 
       printHint(
         $"""{Text.plural(s.constraints, "constraint")} outstanding, {mine}: `dark constraints`""")
+
+    match Secrets.unset(state.currentBranchId) with
+    | [] -> ()
+    | unset ->
+      printHint(
+        $"""{Text.plural(List.length(unset), "secret")} with no value here: `dark secrets`""")
   else
     ()
 

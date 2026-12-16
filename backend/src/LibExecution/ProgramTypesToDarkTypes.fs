@@ -101,6 +101,7 @@ module PackageLocation =
       | PT.PackageLocation.Trait i -> "Trait", [ ItemLocation.toDT i ]
       | PT.PackageLocation.TraitImpl i -> "TraitImpl", [ ItemLocation.toDT i ]
       | PT.PackageLocation.Test i -> "Test", [ ItemLocation.toDT i ]
+      | PT.PackageLocation.Secret i -> "Secret", [ ItemLocation.toDT i ]
     DEnum(typeName (), typeName (), [], caseName, fields)
 
   let fromDT (d : Dval) : PT.PackageLocation =
@@ -118,6 +119,8 @@ module PackageLocation =
       PT.PackageLocation.TraitImpl(ItemLocation.fromDT i)
     | DEnum(_, _, [], "Test", [ i ]) ->
       PT.PackageLocation.Test(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "Secret", [ i ]) ->
+      PT.PackageLocation.Secret(ItemLocation.fromDT i)
     | _ -> Exception.raiseInternal "Invalid PackageLocation" []
 
 
@@ -365,6 +368,7 @@ module FQValueName =
       match u with
       | PT.FQValueName.Builtin u -> "Builtin", [ Builtin.toDT u ]
       | PT.FQValueName.Package u -> "Package", [ Package.toDT u ]
+      | PT.FQValueName.Secret u -> "Secret", [ Package.toDT u ]
     DEnum(typeName (), typeName (), [], caseName, fields)
 
   let fromDT (d : Dval) : PT.FQValueName.FQValueName =
@@ -372,6 +376,8 @@ module FQValueName =
     | DEnum(_, _, [], "Builtin", [ u ]) -> PT.FQValueName.Builtin(Builtin.fromDT u)
 
     | DEnum(_, _, [], "Package", [ u ]) -> PT.FQValueName.Package(Package.fromDT u)
+
+    | DEnum(_, _, [], "Secret", [ u ]) -> PT.FQValueName.Secret(Package.fromDT u)
 
     | _ -> Exception.raiseInternal "Invalid FQValueName" []
 
@@ -467,6 +473,7 @@ module TypeReference =
       | PT.TUuid -> "TUuid", []
       | PT.TBytes -> "TBytes", []
       | PT.TStream inner -> "TStream", [ toDT inner ]
+      | PT.TSecret -> "TSecret", []
 
       | PT.TList inner -> "TList", [ toDT inner ]
 
@@ -520,6 +527,7 @@ module TypeReference =
     | DEnum(_, _, [], "TUuid", []) -> PT.TUuid
     | DEnum(_, _, [], "TBytes", []) -> PT.TBytes
     | DEnum(_, _, [], "TStream", [ inner ]) -> PT.TStream(fromDT inner)
+    | DEnum(_, _, [], "TSecret", []) -> PT.TSecret
 
     | DEnum(_, _, [], "TList", [ inner ]) -> PT.TList(fromDT inner)
 
@@ -1833,6 +1841,28 @@ module PackageTest =
     | _ -> Exception.raiseInternal "Invalid PackageTest" []
 
 
+module PackageSecret =
+  let typeName () =
+    FQTypeName.fqPackage (
+      PackageRefs.Type.LanguageTools.ProgramTypes.PackageSecret.packageSecret ()
+    )
+
+  let toDT (s : PT.PackageSecret.PackageSecret) : Dval =
+    let fields =
+      [ "hash", Hash.toDT s.hash
+        "description", DString s.description
+        "key", DUuid s.key ]
+    DRecord(typeName (), typeName (), [], RecordFields.ofList fields)
+
+  let fromDT (d : Dval) : PT.PackageSecret.PackageSecret =
+    match d with
+    | DRecord(_, _, _, fields) ->
+      { hash = fields |> D.field "hash" |> Hash.fromDT
+        description = fields |> D.field "description" |> D.string
+        key = fields |> D.field "key" |> D.uuid }
+    | _ -> Exception.raiseInternal "Invalid PackageSecret" []
+
+
 
 module Trait =
   module Method =
@@ -1990,6 +2020,7 @@ module ItemKind =
       | PT.ItemKind.Trait -> "Trait", []
       | PT.ItemKind.TraitImpl -> "TraitImpl", []
       | PT.ItemKind.Test -> "Test", []
+      | PT.ItemKind.Secret -> "Secret", []
     DEnum(typeName (), typeName (), [], caseName, fields)
 
   let fromDT (d : Dval) : PT.ItemKind =
@@ -2000,6 +2031,7 @@ module ItemKind =
     | DEnum(_, _, [], "Trait", []) -> PT.ItemKind.Trait
     | DEnum(_, _, [], "TraitImpl", []) -> PT.ItemKind.TraitImpl
     | DEnum(_, _, [], "Test", []) -> PT.ItemKind.Test
+    | DEnum(_, _, [], "Secret", []) -> PT.ItemKind.Secret
     | _ -> Exception.raiseInternal "Invalid ItemKind" []
 
 
@@ -2017,6 +2049,7 @@ module Reference =
       | PT.PackageTrait h -> "PackageTrait", [ Hash.toDT h ]
       | PT.PackageTraitImpl h -> "PackageTraitImpl", [ Hash.toDT h ]
       | PT.PackageTest h -> "PackageTest", [ Hash.toDT h ]
+      | PT.PackageSecret h -> "PackageSecret", [ Hash.toDT h ]
     DEnum(typeName (), typeName (), [], caseName, fields)
 
   let fromDT (d : Dval) : PT.Reference =
@@ -2028,6 +2061,7 @@ module Reference =
     | DEnum(_, _, [], "PackageTraitImpl", [ h ]) ->
       PT.PackageTraitImpl(Hash.fromDT h)
     | DEnum(_, _, [], "PackageTest", [ h ]) -> PT.PackageTest(Hash.fromDT h)
+    | DEnum(_, _, [], "PackageSecret", [ h ]) -> PT.PackageSecret(Hash.fromDT h)
     | _ -> Exception.raiseInternal "Invalid Reference" []
 
 
@@ -2420,6 +2454,7 @@ module PackageOp =
       | PT.PackageOp.AddTrait t -> "AddTrait", [ Trait.toDT t ]
       | PT.PackageOp.AddTraitImpl i -> "AddTraitImpl", [ TraitImpl.toDT i ]
       | PT.PackageOp.AddTest test -> "AddTest", [ PackageTest.toDT test ]
+      | PT.PackageOp.AddSecret s -> "AddSecret", [ PackageSecret.toDT s ]
       | PT.PackageOp.SetName(loc, target, previous) ->
         "SetName",
         [ ItemLocation.toDT loc; Reference.toDT target; previousToDT previous ]
@@ -2478,6 +2513,8 @@ module PackageOp =
       Some(PT.PackageOp.AddTraitImpl(TraitImpl.fromDT i))
     | DEnum(_, _, [], "AddTest", [ test ]) ->
       Some(PT.PackageOp.AddTest(PackageTest.fromDT test))
+    | DEnum(_, _, [], "AddSecret", [ s ]) ->
+      Some(PT.PackageOp.AddSecret(PackageSecret.fromDT s))
     | DEnum(_, _, [], "SetName", [ loc; target; previous ]) ->
       let previous = previousFromDT previous
       Some(

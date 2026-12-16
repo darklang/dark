@@ -113,6 +113,7 @@ let storedNames target : Option<Names> =
     read "package_trait_impls" BS.PT.TraitImpl.deserialize AT.transformImpl hash
   | PT.PackageTest hash ->
     read "package_tests" BS.PT.PackageTest.deserialize AT.transformTest hash
+  | PT.PackageSecret _ -> Some []
 
 /// `storedNames` of each distinct target, read once each, in order.
 let storedNamesEach

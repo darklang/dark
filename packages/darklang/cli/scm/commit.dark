@@ -106,6 +106,7 @@ let itemKindOf(itemType: String): LanguageTools.ProgramTypes.ItemKind =
   | "trait" -> LanguageTools.ProgramTypes.ItemKind.Trait
   | "impl" -> LanguageTools.ProgramTypes.ItemKind.TraitImpl
   | "test" -> LanguageTools.ProgramTypes.ItemKind.Test
+  | "secret" -> LanguageTools.ProgramTypes.ItemKind.Secret
   | _ -> LanguageTools.ProgramTypes.ItemKind.Fn
 
 

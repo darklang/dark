@@ -172,6 +172,7 @@ module TypeReference =
       | TDateTime(_range) -> (ProgramTypes.TypeReference.TDateTime, [])
       | TUuid(_range) -> (ProgramTypes.TypeReference.TUuid, [])
       | TBytes(_range) -> (ProgramTypes.TypeReference.TBytes, [])
+      | TSecret(_range) -> (ProgramTypes.TypeReference.TSecret, [])
       | TStream(_range, _, _, typ, _) ->
         let (typ, unresolvedNames) = TypeReference.toPT(ctx, typ)
         (ProgramTypes.TypeReference.TStream(typ), unresolvedNames)
@@ -1245,6 +1246,47 @@ module TestDeclaration =
       unresolvedNames)
 
 
+module SecretDeclaration =
+  /// The secret, keyed by the key already saved at its name, so an edit keeps its vault value; a
+  /// new secret gets a new key.
+  let toPT(
+    ctx: NameResolver.NRContext,
+    s: WrittenTypes.SecretDeclaration.SecretDeclaration)
+    : ProgramTypes.PackageSecret.PackageSecret =
+    let location =
+      ProgramTypes.ItemLocation
+        { owner = ctx.owner, modules = ctx.currentModule, name = s.name.name }
+
+    let key =
+      match PackageManager.Secret.find(ctx.branchId, location)
+            |> Option.andThen(fun h -> PackageManager.Secret.get(h)) with
+      | Some(existing) -> existing.key
+      | None -> Uuid.generate()
+
+    ProgramTypes.PackageSecret.PackageSecret
+      { hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, s.name.name)
+        description = s.description
+        key = key }
+
+
+  let toOps(
+    ctx: NameResolver.NRContext,
+    s: WrittenTypes.SecretDeclaration.SecretDeclaration)
+    : (ProgramTypes.PackageSecret.PackageSecret * List<ProgramTypes.PackageOp>) =
+    let secret = toPT(ctx, s)
+    let location =
+      ProgramTypes.ItemLocation
+        { owner = ctx.owner, modules = ctx.currentModule, name = s.name.name }
+
+    (
+      secret,
+      [ ProgramTypes.PackageOp.AddSecret(secret)
+        ProgramTypes.PackageOp.SetName(
+          location,
+          ProgramTypes.Reference.PackageSecret(secret.hash),
+          None) ])
+
+
 module FunctionDeclaration =
   module Parameter =
     let toPackageFnParamPT(
@@ -1307,7 +1349,8 @@ module FunctionDeclaration =
     | TString
     | TDateTime
     | TUuid
-    | TBytes ->
+    | TBytes
+    | TSecret ->
       acc
 
 
@@ -1452,6 +1495,7 @@ module ImplDeclaration =
       | TDateTime(_) -> "DateTime"
       | TUuid(_) -> "Uuid"
       | TBytes(_) -> "Bytes"
+      | TSecret(_) -> "Secret"
       | TStream(_, _, _, _, _) -> "Stream"
       | TList(_, _, _, _, _) -> "List"
       | TDict(_, _, _, _, _, _, _) -> "Dict"
@@ -1811,6 +1855,13 @@ let moduleDeclarationWithOpsHelper(
       | _ -> None)
 
   let testOps = testResults |> List.map(Tuple2.first)
+  let secretOps =
+    m.declarations
+    |> List.filterMap(fun d ->
+      match d with
+      | Secret(s) -> Some(Tuple2.second(SecretDeclaration.toOps(ctx, s)))
+      | _ -> None)
+
   let testUnresolvedNames = testResults |> List.map(Tuple2.second)
 
   // Process expressions
@@ -1862,6 +1913,7 @@ let moduleDeclarationWithOpsHelper(
         traitOps |> List.flatten
         implOps |> List.flatten
         testOps |> List.flatten
+        secretOps |> List.flatten
         submoduleOps |> List.flatten ])
 
   let allUnresolvedNames =
@@ -1956,6 +2008,9 @@ let declarationsToPT(
           None) ]
 
     (ProgramTypes.SourceFile.Declaration.Test(test), ops, unresolvedNames)
+  | Secret(s) ->
+    let (secret, ops) = SecretDeclaration.toOps(ctx, s)
+    (ProgramTypes.SourceFile.Declaration.Secret(secret), ops, [])
   | Module(m) ->
     let (_, moduleName) = m.name
 

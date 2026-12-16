@@ -264,7 +264,27 @@ let computeRealHashes (ops : List<PT.PackageOp>) : List<PT.PackageOp> =
           | _ -> acc)
       emptyInput
 
-  let s = stabilize AT.emptyMapping input
+  // A secret refers to nothing, so its final hash is known up front; seeding it lets what names
+  // it in this batch hash against that.
+  let secrets =
+    List.pairwise ops
+    |> List.choose (fun (declaration, binding) ->
+      match declaration, PT.tryDeclarationBinding (declaration, binding) with
+      | PT.PackageOp.AddSecret secret, Some(loc, target) ->
+        Some(loc, target.hash, Hashing.computeSecretHash secret)
+      | _ -> None)
+  let seed =
+    { AT.emptyMapping with
+        byLocation =
+          secrets
+          |> List.fold
+            (fun m (loc, _, h) -> Map.add loc h m)
+            AT.emptyMapping.byLocation
+        byHash =
+          secrets
+          |> List.fold (fun m (_, old, h) -> Map.add old h m) AT.emptyMapping.byHash }
+
+  let s = stabilize seed input
 
   // Walk ops again, replacing SetName hashes with computed hashes and
   // transforming Add* bodies via the substitution. Setting `hash` on the
@@ -336,6 +356,16 @@ let computeRealHashes (ops : List<PT.PackageOp>) : List<PT.PackageOp> =
         rest
         (PT.PackageOp.SetName(loc, PT.PackageTest newHash, previous)
          :: PT.PackageOp.AddTest { transformed with hash = newHash }
+         :: acc)
+    // A secret refers to nothing either; its hash is its key.
+    | PT.PackageOp.AddSecret secret :: PT.PackageOp.SetName(loc,
+                                                            PT.PackageSecret _,
+                                                            previous) :: rest ->
+      let newHash = Hashing.computeSecretHash secret
+      processOps
+        rest
+        (PT.PackageOp.SetName(loc, PT.PackageSecret newHash, previous)
+         :: PT.PackageOp.AddSecret { secret with hash = newHash }
          :: acc)
     | op :: rest -> processOps rest (op :: acc)
     | [] -> List.rev acc

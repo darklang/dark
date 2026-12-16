@@ -373,6 +373,7 @@ let typeReferenceDoc(
   | TUuid -> primitive("Uuid")
   | TDateTime -> primitive("DateTime")
   | TBytes -> primitive("Bytes")
+  | TSecret -> primitive("Secret")
   | TStream(inner) -> applied(primitive("Stream"), [ inner ])
   | TList(inner) -> applied(primitive("List"), [ inner ])
   | TDict(k, v) -> applied(primitive("Dict"), [ k, v ])
@@ -431,6 +432,7 @@ let knownType(branchId: Uuid, t: LanguageTools.RuntimeTypes.KnownType): String =
   | KTDateTime -> "DateTime"
   | KTUuid -> "Uuid"
   | KTBytes -> "Bytes"
+  | KTSecret -> "Secret"
   | KTStream(inner) -> $"Stream<{valueType(branchId, inner)}>"
   | KTTuple(t1, t2, trest) ->
     List.concat([ t1, t2 ], trest)
@@ -668,6 +670,7 @@ module Dval =
     | DApplicable(AppNamedFn(_)) -> "Function"
     | DApplicable(AppLambda(_)) -> "Lambda"
     | DBytes(_) -> "Bytes"
+    | DSecret(_, _) -> "Secret"
     | DStreamStub(vt) -> $"Stream<{valueType(branchId, vt)}>"
 
 
@@ -837,6 +840,8 @@ module Dval =
               txt($"<Bytes: {size} {hex}{more}>")
           | None -> txt($"<Bytes: {size}>")
         | DStreamStub(_) -> txt("<stream: stub>")
+        // which secret, never its value: no Dval holds one
+        | DSecret(name, _) -> txt("secret " + name)
         | DEnum(_, typeName, typeArgs, caseName, fields) ->
           let typeArgsPart =
             if Bool.not(opts.showTypeArgs) then

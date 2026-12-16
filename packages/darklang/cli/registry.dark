@@ -380,6 +380,8 @@ module Registry =
     Accepts.subcommands(
       [ ("list", Accepts.nothing())
         ("set", Accepts.between(1, 1, []))
+        ("rotate", Accepts.between(1, 1, []))
+        ("remove-version", Accepts.between(2, 2, []))
         ("remove", Accepts.between(1, 1, [])) ],
       Accepts.nothing())
 

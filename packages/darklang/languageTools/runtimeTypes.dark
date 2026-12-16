@@ -43,6 +43,7 @@ module FQValueName =
   type FQValueName =
     | Builtin(Builtin)
     | Package(Package)
+    | Secret(Package)
 
 
 module FQFnName =
@@ -124,6 +125,7 @@ type TypeReference =
   | TUuid
   | TDateTime
   | TBytes
+  | TSecret
   | TStream(TypeReference)
   | TTuple(TypeReference, TypeReference, List<TypeReference>)
   | TList(TypeReference)
@@ -158,6 +160,7 @@ type KnownType =
   | KTUuid
   | KTDateTime
   | KTBytes
+  | KTSecret
   | KTStream(ValueType)
   | KTTuple(ValueType, ValueType, List<ValueType>)
   | KTList(ValueType)
@@ -410,6 +413,9 @@ type Dval =
   | DBytes(Bytes)
 
   | DStreamStub(elemType: ValueType)
+
+  /// A secret's handle: which secret, never its value.
+  | DSecret(name: String, key: Uuid)
 
 
 type BuiltInParam =

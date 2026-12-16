@@ -179,6 +179,8 @@ module FQValueName =
   type FQValueName =
     | Builtin of Builtin
     | Package of Package
+    /// A secret, read as its handle (`DSecret`).
+    | Secret of Hash
 
   let assertValueName (name : string) : unit =
     if not (surelyValueName name) then
@@ -191,6 +193,11 @@ module FQValueName =
   let package (h : string) : Package = Hash h
 
   let fqPackage (h : string) : FQValueName = Package(Hash h)
+
+
+/// Which secret a `DSecret` is: the vault key its value is filed under and the name it was read
+/// by. Never the value.
+type SecretRef = { hash : Hash; key : System.Guid; name : string }
 
 
 /// A Fully-Qualified Function Name
@@ -324,6 +331,9 @@ type KnownType =
 
   /// Lazy value sequence parameterised over element type.
   | KTStream of ValueType
+
+  /// A secret's handle.
+  | KTSecret
 
   /// `let empty =    []` // KTList Unknown
   /// `let intList = [1]` // KTList (ValueType.Known KTInt64)
@@ -539,6 +549,7 @@ type TypeReference =
   | TDateTime
   | TBytes
   | TStream of TypeReference
+  | TSecret
   | TTuple of TypeReference * TypeReference * List<TypeReference>
   | TList of TypeReference
   | TDict of key : TypeReference * value : TypeReference
@@ -578,7 +589,8 @@ type TypeReference =
       | TString
       | TUuid
       | TDateTime
-      | TBytes -> true
+      | TBytes
+      | TSecret -> true
 
       | TStream t -> isConcrete t
 
@@ -1251,6 +1263,7 @@ and DictKey private () =
     | DPromise _ -> 27
     | DFloat32 _ -> 28
     | DDecimal _ -> 29
+    | DSecret _ -> 30
 
   static member compare (a : Dval) (b : Dval) : int =
     DvalOrdering.compareForDictKey a b
@@ -1297,6 +1310,7 @@ and DictKey private () =
     | DEnum(_, tn, _, caseName, fields) ->
       combine ((hash tn * 31 + hash caseName) * 31 + DictKey.hashList fields)
     | DBytes x -> combine (x.GetHashCode())
+    | DSecret x -> combine (hash x.key)
     | DApplicable _
     | DStream _
     | DPromise _ ->
@@ -1394,6 +1408,12 @@ and DvalOrdering private () =
       | DvalComparisonMode.ForDictKey ->
         let c = compare x.Length y.Length
         if c <> 0 then c else compare x.ContentHash y.ContentHash
+
+    // Secrets have no order either; a dict key orders them by which secret they are.
+    | DSecret x, DSecret y ->
+      match mode with
+      | DvalComparisonMode.ForSort -> raise (DvalUnsortableException a)
+      | DvalComparisonMode.ForDictKey -> compare x.key y.key
 
     | _ -> DvalOrdering.incompatible mode a b
 
@@ -3027,6 +3047,11 @@ and [<NoComparison>] Dval =
   /// concurrent".
   | DPromise of Promise
 
+  /// A secret's handle: which secret, and where its value may go. Never the value, which
+  /// only the vault and the builtins that send or sign with it ever hold. Only the runtime
+  /// makes one, from a secret's declaration.
+  | DSecret of SecretRef
+
 
 /// A read in flight (`DPromise`): its task, and where it was called from, for the error at the
 /// force point and for `ps`. A class, so it compares by reference. `Shell`, for a value with
@@ -4426,6 +4451,8 @@ module Dval =
 
     | DStream impl -> ValueType.Known(KTStream(StreamImpl.elemType impl))
 
+    | DSecret _ -> ValueType.Known KTSecret
+
     // Not known until the read lands: `Promise<t>` unifies with `t` by being unknown, which is
     // the only way the runtime checker ever meets one (a package fn returning a read it did not
     // inspect; every argument and every stored value is forced first).
@@ -4514,7 +4541,8 @@ module Dval =
     | DStr _
     | DDateTime _
     | DUuid _
-    | DBytes _ -> true
+    | DBytes _
+    | DSecret _ -> true
 
   /// Whether <param dv> is or holds a NaN, looking where a key comparison would.
   let rec private holdsNaN (dv : Dval) : bool =
@@ -4598,7 +4626,8 @@ module Dval =
         | DUuid _
         | DStream _
         | DPromise _
-        | DBytes _ -> dv
+        | DBytes _
+        | DSecret _ -> dv
 
         | DList(vt, items) ->
           let items = DvalList.toList items
@@ -5012,6 +5041,9 @@ type PackageManager =
     getFn : FQFnName.Package -> Option<PackageFn.PackageFn>
     getTrait : FQTraitName.Package -> Option<Trait.Trait>
 
+    /// A secret's handle, from its declaration and the name it is bound to.
+    getSecret : Hash -> Option<SecretRef>
+
     /// A value with no result yet: its name, for messages, and its body. `None` once it has
     /// one, and when there is no such value. A value is evaluated when it is first read
     /// (`Execution.packageValues`).
@@ -5061,6 +5093,7 @@ type PackageManager =
       getFn = (fun _ -> None)
       getValue = (fun _ -> None)
       getTrait = (fun _ -> None)
+      getSecret = (fun _ -> None)
       getUnevaluatedValue = (fun _ -> None)
       keepValue =
         (fun _ _ _ -> Exception.raiseInternal "no store to keep a value in" [])
@@ -5143,6 +5176,7 @@ type PackageManager =
           match Lookup.tryFindV id traitMap with
           | ValueSome hit -> hit
           | ValueNone -> pm.getTrait id
+      getSecret = pm.getSecret
       getUnevaluatedValue = pm.getUnevaluatedValue
       keepValue = pm.keepValue
       getBytes = pm.getBytes
@@ -6768,8 +6802,12 @@ and Types =
 and Traits = { trait_ : FQTraitName.Package -> Option<Trait.Trait> }
 
 and Values =
-  { builtIn : Dictionary<FQValueName.Builtin, BuiltInValue>
-    package : FQValueName.Package -> Option<PackageValue.PackageValue> }
+  {
+    builtIn : Dictionary<FQValueName.Builtin, BuiltInValue>
+    package : FQValueName.Package -> Option<PackageValue.PackageValue>
+    /// A secret's handle, by the secret's hash.
+    secret : Hash -> Option<SecretRef>
+  }
 
 /// Byte storage access wired onto the ExecutionState. `get` resolves a
 /// content-addressed hash to bytes (or None if the hash is missing);
@@ -6858,7 +6896,8 @@ module Types =
     | TString
     | TUuid
     | TDateTime
-    | TBytes -> typ
+    | TBytes
+    | TSecret -> typ
 
     | TStream t -> TStream(r t)
     | TTuple(t1, t2, rest) -> TTuple(r t1, r t2, List.map r rest)
@@ -6987,6 +7026,7 @@ module TypeReference =
     | TUuid -> KnownVT.uuid
     | TDateTime -> KnownVT.dateTime
     | TBytes -> KnownVT.bytes
+    | TSecret -> ValueType.Known KTSecret
 
     | TVariable name ->
       match TST.tryFind name tst with
@@ -7077,6 +7117,7 @@ module TypeReference =
     | KTUuid -> TUuid
     | KTDateTime -> TDateTime
     | KTBytes -> TBytes
+    | KTSecret -> TSecret
     | KTStream inner -> TStream(fromVT inner)
     | KTList inner -> TList(fromVT inner)
     | KTDict(key, value) -> TDict(fromVT key, fromVT value)
@@ -7116,7 +7157,8 @@ module TypeReference =
     | TString
     | TUuid
     | TDateTime
-    | TBytes -> typ
+    | TBytes
+    | TSecret -> typ
 
     | TVariable name ->
       match TST.tryFind name tst |> ValueOption.toOption with

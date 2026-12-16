@@ -269,6 +269,7 @@ let toModuleDeclaration(
   | Trait(t) -> WrittenTypes.ModuleDeclaration.Declaration.Trait(t)
   | Impl(i) -> WrittenTypes.ModuleDeclaration.Declaration.Impl(i)
   | Test(test) -> WrittenTypes.ModuleDeclaration.Declaration.Test(test)
+  | Secret(secret) -> WrittenTypes.ModuleDeclaration.Declaration.Secret(secret)
   | Module(modul) -> WrittenTypes.ModuleDeclaration.Declaration.SubModule(modul)
 
 

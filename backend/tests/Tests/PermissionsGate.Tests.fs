@@ -646,7 +646,8 @@ let preflightKeepsNamedEntryApprovals =
       Some(if name = Some "Me.report" then grant else P.Policy.denyAll)
     let original = executionStateFor TestValues.pm false
     let guest = { denyAll original with packagePolicy = policyFor }
-    let collect expr = LibDB.PermissionReview.preflight load policyFor [ expr ]
+    let collect expr =
+      LibDB.PermissionReview.preflight load (fun _ -> None) policyFor [ expr ]
     let direct = collect (call "report" "report")
     let expected : LibDB.PermissionReview.KnownRequest =
       { request = request; entry = Some(Some "Me.report", RT.Hash "report") }

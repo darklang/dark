@@ -169,6 +169,7 @@ module RoundTripExpect =
           | PT.Reference.PackageTrait _ -> "trait"
           | PT.Reference.PackageTraitImpl _ -> "impl"
           | PT.Reference.PackageTest _ -> "test"
+          | PT.Reference.PackageSecret _ -> "secret"
         let path = String.concat "." (loc.owner :: loc.modules)
         Some $"bind {kind} {path}.{loc.name}"
       | _ -> None)
@@ -235,6 +236,7 @@ module RoundTripExpect =
     | RT.DUuid _
     | RT.DBytes _
     | RT.DStream _
+    | RT.DSecret _
     | RT.DPromise _ -> []
 
   /// Two parses of "the same" source describe the same program.

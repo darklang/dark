@@ -63,6 +63,41 @@ let policiesDenyByDefault =
       "the explicit all policy allows"
   }
 
+let secretGrantsNameTheTarget =
+  test "a secret grant may name where the value goes" {
+    let target host = Some(Permission.SecretTarget.Host host)
+    let grant =
+      Permission.Policy.create
+        [ Permission.Rule.Secret(
+            only "Me.key",
+            [ Permission.SecretTargetRule.Host(
+                Permission.HostRule.SubdomainsOf "mailgun.net"
+              )
+              Permission.SecretTargetRule.Program "gh" ]
+          ) ]
+        []
+    let allows name t =
+      Permission.Policy.allows (Permission.Request.secret name t) grant
+    Expect.isTrue
+      (allows "Me.key" (target "api.mailgun.net"))
+      "a host under the domain"
+    Expect.isFalse
+      (allows "Me.key" (target "mailgun.net"))
+      "*.domain is not the domain"
+    Expect.isTrue
+      (allows "Me.key" (Some(Permission.SecretTarget.Program "gh")))
+      "a listed program"
+    Expect.isFalse (allows "Me.other" (target "api.mailgun.net")) "another secret"
+    Expect.isTrue (allows "Me.key" None) "signing goes nowhere"
+    let anywhere =
+      Permission.Policy.create [ Permission.Rule.Secret(only "Me.key", []) ] []
+    Expect.isTrue
+      (Permission.Policy.allows
+        (Permission.Request.secret "Me.key" (target "evil.example"))
+        anywhere)
+      "a grant with no target covers every use"
+  }
+
 let denyOverridesAllow =
   test "an explicit deny overrides an allow in the same policy" {
     let policy =
@@ -1848,6 +1883,7 @@ let tests =
       callerChosenImplsKeepCallerAccess
       effectsCommand
       policiesDenyByDefault
+      secretGrantsNameTheTarget
       denyOverridesAllow
       accessOnlyNarrows
       instanceDenialWinsOverInnerDenial

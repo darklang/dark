@@ -429,6 +429,7 @@ let placeholderHashViolation (ops : List<PT.PackageOp>) : Option<string> =
     | PT.PackageOp.AddTrait t -> [ t.hash ]
     | PT.PackageOp.AddTraitImpl i -> [ i.hash ]
     | PT.PackageOp.AddTest test -> [ test.hash ]
+    | PT.PackageOp.AddSecret s -> [ s.hash ]
     | PT.PackageOp.SetName(_, target, _)
     | PT.PackageOp.Rename(_, _, target, _, _) -> [ target.hash ]
     | _ -> []
@@ -451,6 +452,7 @@ let missingContentViolation (ops : List<PT.PackageOp>) : Option<string> =
       | PT.ItemKind.Trait -> "package_traits"
       | PT.ItemKind.TraitImpl -> "package_trait_impls"
       | PT.ItemKind.Test -> "package_tests"
+      | PT.ItemKind.Secret -> "package_secrets"
     let (Hash h) = target.hash
     Sql.query $"SELECT 1 FROM {table} WHERE hash = @hash"
     |> Sql.parameters [ "hash", Sql.string h ]

@@ -215,6 +215,7 @@ let typeCheckOps(
       | AddTest(test) ->
         let h = LanguageTools.ProgramTypes.hashToString(test.hash)
         Dict.containsKey(liveTargets, h) || Bool.not(Dict.containsKey(namedHashes, h))
+      | AddSecret(_) -> false
       | _ -> true)
 
   match liveOps with

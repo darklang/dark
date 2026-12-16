@@ -47,8 +47,12 @@ let rawSource(branchId: Uuid, location: Location): Result<String, String> =
       | [item, ...], _ -> Ok(PrettyPrinter.ProgramTypes.packageTrait(ctx, item.entity))
       | _, [item, ...] -> Ok(PrettyPrinter.ProgramTypes.packageImpl(ctx, item.entity))
       | _ ->
-        let where = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
-        Error($"nothing at {where}")
+        match LanguageTools.PackageManager.Secret.find(branchId, loc)
+              |> Option.andThen(fun h -> LanguageTools.PackageManager.Secret.get(h)) with
+        | Some(secret) -> Ok(PrettyPrinter.ProgramTypes.packageSecretNamed(ctx, loc.name, secret))
+        | None ->
+          let where = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
+          Error($"nothing at {where}")
 
   match Traversal.preferType(branchId, location) with
   | Root -> moduleSource(branchId, [])
@@ -59,6 +63,7 @@ let rawSource(branchId: Uuid, location: Location): Result<String, String> =
   | At(Trait(loc)) -> sourceOf(loc)
   | At(TraitImpl(loc)) -> sourceOf(loc)
   | At(Test(loc)) -> sourceOf(loc)
+  | At(Secret(loc)) -> sourceOf(loc)
 
 
 /// The <param kind> named <param name> in the module at <param path>, printed for `dark import`.
@@ -673,6 +678,17 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
             LanguageTools.ProgramTypes.ItemKind.Test)
 
           sourceRows(highlighted) ])
+  | At(Secret(name)) ->
+    match LanguageTools.PackageManager.Secret.find(branchId, name)
+          |> Option.andThen(fun h -> LanguageTools.PackageManager.Secret.get(h)) with
+    | None ->
+      let locationStr = formatLocation(location)
+      [ $"Secret '{locationStr}' not found." ]
+    | Some(secret) ->
+      let ctx = terminalContext(branchId, List.prepend(name.modules, name.owner))
+      PrettyPrinter.ProgramTypes.packageSecretNamed(ctx, name.name, secret)
+      |> SyntaxHighlighting.highlightCode
+      |> sourceRows
 
 
 let viewEntity(branchId: Uuid, location: Location, tests: Tests): Unit =
@@ -767,6 +783,7 @@ let fnAt(
   | At(TraitImpl(_)) ->
     Error("that's an implementation; this view is for functions. Name one of its methods.")
   | At(Test(_)) -> Error("that's a test; this view is for functions")
+  | At(Secret(_)) -> Error("that's a secret; this view is for functions")
 
 
 /// The ProgramTypes tree, indented by depth. Node kinds are colored and payloads dimmed, so the shape
@@ -840,6 +857,7 @@ let resolveHashArg(branchId: Uuid, hash: String): Result<Location, String> =
     | Trait -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Trait, loc))
     | TraitImpl -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.TraitImpl, loc))
     | Test -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Test, loc))
+    | Secret -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Secret, loc))
   | None ->
     Error(
       $"no live name binds hash {String.first(hash, 8)} -- `dark show {String.first(hash, 8)}` reads it as an op.")
@@ -860,6 +878,7 @@ let printTraceHintWith(branchId: Uuid, location: Location, after: String): Unit 
   | At(Trait(_)) -> ()
   | At(TraitImpl(_)) -> ()
   | At(Test(_)) -> ()
+  | At(Secret(_)) -> ()
   | At(Fn(loc)) ->
     let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
     match Tracing.Store.wentThroughNamed(branchId, name, 25) with

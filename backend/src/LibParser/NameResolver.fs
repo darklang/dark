@@ -80,8 +80,7 @@ let resolveGenericName<'FQName, 'Builtin when 'Builtin : comparison>
   (currentModule : List<string>)
   (given : NEList<string>)
   (parseName : string -> Result<string * int, string>)
-  (findInPM : PT.ItemLocation -> Option<Hash>)
-  (makePackageFQName : Hash -> 'FQName)
+  (findInPM : PT.ItemLocation -> Option<'FQName>)
   (makeBuiltinFQName : string * int -> 'FQName)
   (builtinToRT : string * int -> 'Builtin)
   : PT.NameResolution<'FQName> =
@@ -130,7 +129,7 @@ let resolveGenericName<'FQName, 'Builtin when 'Builtin : comparison>
           let location : PT.ItemLocation =
             { owner = owner; modules = modules; name = nameToTry.name }
           match findInPM location with
-          | Some id -> Ok(makePackageFQName id, Some location)
+          | Some fqName -> Ok(fqName, Some location)
           | None -> Error()
 
     let (result, location) =
@@ -175,8 +174,7 @@ let resolveTypeName
       currentModule
       given
       parseTypeName
-      packageManager.findType
-      PT.FQTypeName.FQTypeName.Package
+      (packageManager.findType >> Option.map PT.FQTypeName.FQTypeName.Package)
       (fun _ -> Exception.raiseInternal warning [])
       (fun _ -> Exception.raiseInternal warning [])
 
@@ -201,8 +199,7 @@ let resolveTraitName
       currentModule
       given
       parseTypeName
-      packageManager.findTrait
-      PT.FQTraitName.FQTraitName.Package
+      (packageManager.findTrait >> Option.map PT.FQTraitName.FQTraitName.Package)
       (fun _ -> Exception.raiseInternal warning [])
       (fun _ -> Exception.raiseInternal warning [])
 
@@ -227,8 +224,13 @@ let resolveValueName
       currentModule
       given
       parseFnNameString
-      packageManager.findValue
-      PT.FQValueName.FQValueName.Package
+      // A secret is named like a value, and one name holds one item.
+      (fun location ->
+        match packageManager.findValue location with
+        | Some hash -> Some(PT.FQValueName.FQValueName.Package hash)
+        | None ->
+          packageManager.findSecret location
+          |> Option.map PT.FQValueName.FQValueName.Secret)
       (fun (n, v) -> PT.FQValueName.Builtin { name = n; version = v })
       (fun (n, v) -> { RT.FQValueName.Builtin.name = n; version = v })
 
@@ -311,7 +313,6 @@ let resolveFnName
         currentModule
         given
         parseFnNameString
-        packageManager.findFn
-        PT.FQFnName.FQFnName.Package
+        (packageManager.findFn >> Option.map PT.FQFnName.FQFnName.Package)
         (fun (n, v) -> PT.FQFnName.Builtin { name = n; version = v })
         (fun (n, v) -> { RT.FQFnName.Builtin.name = n; version = v })

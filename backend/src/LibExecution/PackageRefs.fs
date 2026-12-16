@@ -252,6 +252,12 @@ module Type =
     module Net =
       let port = p [ "Net" ] "Port"
 
+    module Secret =
+      let piece = p [ "Secret" ] "Piece"
+      let use_ = p [ "Secret" ] "Use"
+      let useError = p [ "Secret" ] "UseError"
+      let signed = p [ "Secret" ] "Signed"
+
     module Math =
       let outOfRange = p [ "Math" ] "OutOfRange"
       let overflow = p [ "Math" ] "Overflow"
@@ -265,6 +271,7 @@ module Type =
       let networkFailure = p [] "NetworkFailure"
       let requestError = p [] "RequestError"
       let response = p [] "Response"
+      let secretPart = p [] "SecretPart"
 
     module Json =
       let options = p [ "Json"; "Options" ] "Options"
@@ -346,6 +353,7 @@ module Type =
       let httpRule = p [] "HttpRule"
       let httpPath = p [] "HttpPath"
       let processRule = p [] "ProcessRule"
+      let secretTarget = p [] "SecretTarget"
       let effect = p [] "Effect"
       let rule = p [] "Rule"
       let policy = p [] "Policy"
@@ -400,6 +408,7 @@ module Type =
       let valueDeclaration = p [ "ValueDeclaration" ] "ValueDeclaration"
       let testDeclaration = p [ "TestDeclaration" ] "TestDeclaration"
       let testExpectedError = p [ "TestDeclaration" ] "ExpectedError"
+      let secretDeclaration = p [ "SecretDeclaration" ] "SecretDeclaration"
       let moduleDeclaration = p [ "ModuleDeclaration" ] "ModuleDeclaration"
       let moduleDeclarationDeclaration = p [ "ModuleDeclaration" ] "Declaration"
       let typeDeclaration = p [ "TypeDeclaration" ] "TypeDeclaration"
@@ -577,6 +586,10 @@ module Type =
         let private p addl = p ("PackageTest" :: addl)
         let packageTest = p [] "PackageTest"
         let expectedError = p [] "ExpectedError"
+
+      module PackageSecret =
+        let private p addl = p ("PackageSecret" :: addl)
+        let packageSecret = p [] "PackageSecret"
 
       module Search =
         let private p addl = p ("Search" :: addl)

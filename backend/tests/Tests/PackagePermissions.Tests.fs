@@ -714,6 +714,7 @@ let preflightCollectsOnlyCertainRequests =
     let collect expressions =
       LibDB.PermissionReview.preflight
         loadFromUniverse.fn
+        (fun _ -> None)
         (fun _ _ -> None)
         expressions
     let known = collect [ env "A"; env "B"; env "A"; read "/tmp/report" ]
@@ -728,6 +729,7 @@ let preflightCollectsOnlyCertainRequests =
     let wrapped =
       LibDB.PermissionReview.preflight
         load
+        (fun _ -> None)
         (fun _ _ -> None)
         [ eApply
             (ePackageFn "environment-wrapper")
@@ -770,6 +772,55 @@ let preflightCollectsOnlyCertainRequests =
             |> Result.toOption
             |> Option.get ])
         "mutating flags require write access even with O_RDONLY"
+  }
+
+let preflightListsTheSecretsARunUses =
+  testTask "preflight follows a secret to the sink it reaches" {
+    let mailKey : RT.SecretRef =
+      { hash = RT.Hash "mailKey"; key = System.Guid.NewGuid(); name = "Me.mailKey" }
+    let secret (RT.Hash h) = if h = "mailKey" then Some mailKey else None
+    let named () =
+      PT.EValue(
+        gid (),
+        PT.NameResolution.ok (PT.FQValueName.Secret(PT.Hash "mailKey"))
+      )
+    let pieces () =
+      eList [ eTuple (eStr [ strText "TOKEN" ]) (eList [ named () ]) [] ]
+    let call name args = eApply (eBuiltinFn name 0) [] args
+    let collect expressions =
+      LibDB.PermissionReview.preflight
+        loadFromUniverse.fn
+        secret
+        (fun _ _ -> None)
+        expressions
+      |> List.map (fun (r : LibDB.PermissionReview.KnownRequest) -> r.request)
+    let secretTo target = Permission.Request.secret "Me.mailKey" target
+    Expect.equal
+      (collect
+        [ call
+            "secretHmac"
+            [ eList [ named () ]; eStr [ strText "sha256" ]; eUnit () ] ])
+      [ secretTo None ]
+      "signing"
+    Expect.equal
+      (collect
+        [ call
+            "runtimeChildStartWithSecrets"
+            [ eStr [ strText "curl" ]; eList []; eBool false; pieces () ] ])
+      [ secretTo (Some(Permission.SecretTarget.Program "curl")) ]
+      "a child's env"
+    Expect.isEmpty
+      (collect [ eList [ named () ] ])
+      "naming a secret alone sends it nowhere"
+    Expect.isEmpty
+      (collect
+        [ eIf
+            (eVar "condition")
+            (call
+              "secretHmac"
+              [ eList [ named () ]; eStr [ strText "sha256" ]; eUnit () ])
+            None ])
+      "a use behind an unknown branch is checked at runtime"
   }
 
 /// `/` and `%` by a literal that rules out their raising cannot raise.
@@ -1093,6 +1144,7 @@ let tests =
   testList
     "packagePermissions"
     [ preflightCollectsOnlyCertainRequests
+      preflightListsTheSecretsARunUses
       testList "open effects" OpenEffects.tests
       effectReasonsFollowDependencies
       dictionaryKeysAreAnalyzed

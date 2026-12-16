@@ -19,7 +19,7 @@ SQL="$HERE/layer-sqlite3"
 
 # Same list as LibDB.Seed.projectionTables.
 PROJECTIONS="package_functions package_types package_values package_traits package_trait_impls
-package_tests locations package_dependencies deprecations location_docs"
+package_tests package_secrets locations package_dependencies deprecations location_docs"
 
 dangling() {
   "$SQL" -readonly "$1" \
@@ -32,7 +32,8 @@ dangling() {
        AND NOT EXISTS (SELECT 1 FROM package_values v WHERE l.item_type = 'value' AND v.hash = l.item_hash)
        AND NOT EXISTS (SELECT 1 FROM package_traits tr WHERE l.item_type = 'trait' AND tr.hash = l.item_hash)
        AND NOT EXISTS (SELECT 1 FROM package_trait_impls i WHERE l.item_type = 'impl' AND i.hash = l.item_hash)
-       AND NOT EXISTS (SELECT 1 FROM package_tests t WHERE l.item_type = 'test' AND t.hash = l.item_hash)"
+       AND NOT EXISTS (SELECT 1 FROM package_tests t WHERE l.item_type = 'test' AND t.hash = l.item_hash)
+       AND NOT EXISTS (SELECT 1 FROM package_secrets s WHERE l.item_type = 'secret' AND s.hash = l.item_hash)"
 }
 
 live=$(dangling "$STORE")

@@ -80,6 +80,7 @@ let draftAddedHashes(entries: List<PackageOps.DraftEntry>): List<String> =
     | AddTrait(t) -> Some(LanguageTools.ProgramTypes.hashToString(t.hash))
     | AddTraitImpl(i) -> Some(LanguageTools.ProgramTypes.hashToString(i.hash))
     | AddTest(test) -> Some(LanguageTools.ProgramTypes.hashToString(test.hash))
+    | AddSecret(s) -> Some(LanguageTools.ProgramTypes.hashToString(s.hash))
     | _ -> None)
 
 
@@ -134,6 +135,7 @@ let contentIdIfWanted(wantedHashes: List<String>, e: PackageOps.DraftEntry): Opt
     | AddTrait(t) -> Some(hashOf(t.hash))
     | AddTraitImpl(i) -> Some(hashOf(i.hash))
     | AddTest(test) -> Some(hashOf(test.hash))
+    | AddSecret(s) -> Some(hashOf(s.hash))
     | _ -> None
 
   match target with

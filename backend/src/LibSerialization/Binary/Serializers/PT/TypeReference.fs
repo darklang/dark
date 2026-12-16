@@ -60,6 +60,7 @@ let rec write (w : BinaryWriter) (t : TypeReference) : unit =
     w.Write 25uy
     write w inner
   | TBigInt -> w.Write 26uy
+  | TSecret -> w.Write 29uy
 
 let rec read (r : BinaryReader) : TypeReference =
   System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
@@ -107,6 +108,7 @@ let rec read (r : BinaryReader) : TypeReference =
   | 24uy -> TBytes
   | 25uy -> TStream(read r)
   | 26uy -> TBigInt
+  | 29uy -> TSecret
   | b -> raiseFormatError $"Invalid TypeReference tag: {b}"
 
 

@@ -209,6 +209,25 @@ module TraitImpl =
     itemLocations(branchId, ProgramTypes.ItemKind.TraitImpl, hash)
 
 
+module Secret =
+  let find(branchId: Uuid, location: ProgramTypes.ItemLocation): Option<ProgramTypes.Hash> =
+    findItem(branchId, ProgramTypes.ItemKind.Secret, location)
+
+
+  let get(hash: ProgramTypes.Hash): Option<ProgramTypes.PackageSecret.PackageSecret> =
+    getItem(ProgramTypes.ItemKind.Secret, hash)
+
+
+  /// Every name this secret is bound to on <param branchId>.
+  let locations(branchId: Uuid, hash: ProgramTypes.Hash): List<ProgramTypes.ItemLocation> =
+    itemLocations(branchId, ProgramTypes.ItemKind.Secret, hash)
+
+
+  /// Every secret declared on <param branchId>, with where.
+  let all(branchId: Uuid): List<(ProgramTypes.ItemLocation * ProgramTypes.Hash)> =
+    Builtin.pmSecrets(branchId)
+
+
 module Value =
   /// Find stored values whose runtime value type matches exactly.
   let findByValueType(valueType: RuntimeTypes.ValueType): List<ProgramTypes.Hash> =

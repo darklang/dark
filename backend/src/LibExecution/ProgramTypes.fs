@@ -57,6 +57,7 @@ type PackageLocation =
   | Trait of ItemLocation
   | TraitImpl of ItemLocation
   | Test of ItemLocation
+  | Secret of ItemLocation
 
 
 /// A resolved name, and the package location that resolved it where there is one: the
@@ -100,6 +101,9 @@ module FQValueName =
   type FQValueName =
     | Builtin of Builtin
     | Package of Package
+    /// A secret (`PackageSecret`), named in code like a value. It evaluates to a handle,
+    /// never to the secret's value.
+    | Secret of Hash
 
 
   let assertValueName (name : string) : unit =
@@ -393,6 +397,9 @@ type TypeReference =
   /// Lazy, non-persistable sequence of values of the given element type.
   /// A value: reading it does not change it.
   | TStream of TypeReference
+
+  /// A secret's handle (`PackageSecret`): which secret, never its value.
+  | TSecret
 
   | TList of TypeReference
   | TTuple of TypeReference * TypeReference * List<TypeReference>
@@ -890,6 +897,14 @@ module PackageTest =
       expectedError : Option<ExpectedError> }
 
 
+/// A secret: where its value may be sent. The value is never here; each machine keeps its
+/// own in its vault, filed under `key`, which edits and renames keep, so a value outlives
+/// both. Hosts are exact names or `*.domain`, which leaves out the domain itself; programs
+/// are the executables whose env may get the value.
+module PackageSecret =
+  type PackageSecret = { hash : Hash; description : string; key : System.Guid }
+
+
 /// Operations on packages: the canonical, append-only unit of change.
 type PackageOp =
   // Content operations - add definitions
@@ -899,6 +914,7 @@ type PackageOp =
   | AddTrait of trait_ : Trait.Trait
   | AddTraitImpl of impl : TraitImpl.TraitImpl
   | AddTest of test : PackageTest.PackageTest
+  | AddSecret of secret : PackageSecret.PackageSecret
 
   // Location operations - bind a name to a piece of content.
   // Content is identified by a Reference (hash + kind); the location is a
@@ -1083,6 +1099,7 @@ and ItemKind =
   | Trait
   | TraitImpl
   | Test
+  | Secret
 
   /// Convert from database string representation
   static member fromString(s : string) : ItemKind =
@@ -1093,6 +1110,7 @@ and ItemKind =
     | "trait" -> Trait
     | "impl" -> TraitImpl
     | "test" -> Test
+    | "secret" -> Secret
     | _ -> Exception.raiseInternal $"Unknown item kind: {s}" []
 
   /// Convert to database string representation
@@ -1104,6 +1122,7 @@ and ItemKind =
     | Trait -> "trait"
     | TraitImpl -> "impl"
     | Test -> "test"
+    | Secret -> "secret"
 
 
 /// A reference to a specific package item by content hash.
@@ -1116,6 +1135,7 @@ and Reference =
   | PackageTrait of Hash
   | PackageTraitImpl of Hash
   | PackageTest of Hash
+  | PackageSecret of Hash
 
   /// Extract the ItemKind (display helper).
   member this.kind : ItemKind =
@@ -1126,6 +1146,7 @@ and Reference =
     | PackageTrait _ -> ItemKind.Trait
     | PackageTraitImpl _ -> ItemKind.TraitImpl
     | PackageTest _ -> ItemKind.Test
+    | PackageSecret _ -> ItemKind.Secret
 
   /// Extract the content Hash.
   member this.hash : Hash =
@@ -1135,7 +1156,8 @@ and Reference =
     | PackageFn h
     | PackageTrait h
     | PackageTraitImpl h
-    | PackageTest h -> h
+    | PackageTest h
+    | PackageSecret h -> h
 
   /// Build a Reference from a hash + item kind (common SQL-boundary need).
   static member fromHashAndKind(h : Hash, k : ItemKind) : Reference =
@@ -1146,6 +1168,7 @@ and Reference =
     | ItemKind.Trait -> PackageTrait h
     | ItemKind.TraitImpl -> PackageTraitImpl h
     | ItemKind.Test -> PackageTest h
+    | ItemKind.Secret -> PackageSecret h
 
 
 /// WHICH piece of prose an `UpdateDoc` sets: the declaration's own, or one named part of it.
@@ -1248,6 +1271,7 @@ module PackageLocation =
     | ItemKind.Trait -> PackageLocation.Trait l
     | ItemKind.TraitImpl -> PackageLocation.TraitImpl l
     | ItemKind.Test -> PackageLocation.Test l
+    | ItemKind.Secret -> PackageLocation.Secret l
 
   /// The item's kind and location; None for a module.
   let item (l : PackageLocation) : Option<ItemKind * ItemLocation> =
@@ -1259,6 +1283,7 @@ module PackageLocation =
     | PackageLocation.Trait l -> Some(ItemKind.Trait, l)
     | PackageLocation.TraitImpl l -> Some(ItemKind.TraitImpl, l)
     | PackageLocation.Test l -> Some(ItemKind.Test, l)
+    | PackageLocation.Secret l -> Some(ItemKind.Secret, l)
 
   /// The module a location is in: itself for a module, the module holding it for an item.
   let modulePath (l : PackageLocation) : ModulePath =
@@ -1269,7 +1294,8 @@ module PackageLocation =
     | PackageLocation.Value i
     | PackageLocation.Trait i
     | PackageLocation.TraitImpl i
-    | PackageLocation.Test i -> ModulePath.ofItem i
+    | PackageLocation.Test i
+    | PackageLocation.Secret i -> ModulePath.ofItem i
 
   /// The kind as the store spells it: `module`, or `ItemKind.toString`.
   let kindString (l : PackageLocation) : string =
@@ -1286,7 +1312,8 @@ module PackageLocation =
     | PackageLocation.Value i
     | PackageLocation.Trait i
     | PackageLocation.TraitImpl i
-    | PackageLocation.Test i -> i.owner :: i.modules @ [ i.name ]
+    | PackageLocation.Test i
+    | PackageLocation.Secret i -> i.owner :: i.modules @ [ i.name ]
 
 
 /// The item a location names, whatever its kind; no match for a module.
@@ -1332,6 +1359,7 @@ let declaredReference (op : PackageOp) : Option<Reference> =
   | PackageOp.AddTrait item -> Some(PackageTrait item.hash)
   | PackageOp.AddTraitImpl item -> Some(PackageTraitImpl item.hash)
   | PackageOp.AddTest item -> Some(PackageTest item.hash)
+  | PackageOp.AddSecret item -> Some(PackageSecret item.hash)
   | _ -> None
 
 /// Saving a function produces an `AddFn` followed by a `SetName`.
@@ -1448,6 +1476,7 @@ type PackageManager =
     findTrait : ItemLocation -> Option<FQTraitName.Package>
     findTraitImpl : ItemLocation -> Option<Hash>
     findTest : ItemLocation -> Option<Hash>
+    findSecret : ItemLocation -> Option<Hash>
 
     search : Search.SearchQuery -> Search.SearchResults
 
@@ -1457,6 +1486,7 @@ type PackageManager =
     getTrait : FQTraitName.Package -> Option<Trait.Trait>
     getTraitImpl : Hash -> Option<TraitImpl.TraitImpl>
     getTest : Hash -> Option<PackageTest.PackageTest>
+    getSecret : Hash -> Option<PackageSecret.PackageSecret>
 
     // Reverse lookups — returns ALL locations for a hash
     getTypeLocations : FQTypeName.Package -> List<ItemLocation>
@@ -1465,6 +1495,7 @@ type PackageManager =
     getTraitLocations : FQTraitName.Package -> List<ItemLocation>
     getTraitImplLocations : Hash -> List<ItemLocation>
     getTestLocations : Hash -> List<ItemLocation>
+    getSecretLocations : Hash -> List<ItemLocation>
 
     /// Every impl of a trait this manager holds. Not filtered for liveness; the RT
     /// conversion checks each impl's location still binds it.
@@ -1489,6 +1520,7 @@ type PackageManager =
       findTrait = fun _ -> None
       findTraitImpl = fun _ -> None
       findTest = fun _ -> None
+      findSecret = fun _ -> None
 
       search =
         fun _ ->
@@ -1506,6 +1538,7 @@ type PackageManager =
       getTrait = fun _ -> None
       getTraitImpl = fun _ -> None
       getTest = fun _ -> None
+      getSecret = fun _ -> None
 
       getTypeLocations = fun _ -> []
       getValueLocations = fun _ -> []
@@ -1516,7 +1549,8 @@ type PackageManager =
       impls = fun _ -> []
       implsWithMethod = fun _ -> []
       traitNames = fun () -> (HashSet())
-      getTestLocations = fun _ -> [] }
+      getTestLocations = fun _ -> []
+      getSecretLocations = fun _ -> [] }
 
 
   /// A layer's `traitNames`: its own names over the layer below's. The union is
@@ -1634,6 +1668,7 @@ type PackageManager =
       traitNames = traitNames
 
       findTest = pm.findTest
+      findSecret = pm.findSecret
 
       search = fun query -> pm.search query
 
@@ -1643,6 +1678,7 @@ type PackageManager =
       getTrait = get traitHashToTrait pm.getTrait
       getTraitImpl = get implHashToImpl pm.getTraitImpl
       getTest = pm.getTest
+      getSecret = pm.getSecret
 
       getTypeLocations = locations typeHashToLocations pm.getTypeLocations
       getValueLocations = locations valueHashToLocations pm.getValueLocations
@@ -1671,4 +1707,5 @@ type PackageManager =
               i.methods |> List.exists (fun (m, _) -> m = methodName))
           own @ below
 
-      getTestLocations = pm.getTestLocations }
+      getTestLocations = pm.getTestLocations
+      getSecretLocations = pm.getSecretLocations }
