@@ -168,6 +168,9 @@ let private getHashes () : Map<string, string> = (getState ()).hashes
 /// reports them, and everything only they reach, as dead.
 let allHashes () : Set<string> = getHashes () |> Map.values |> Set.ofSeq
 
+/// Every ref the runtime resolves, by name, with its hash.
+let named () : Map<string, string> = getHashes ()
+
 let currentGeneration () : int = (getState ()).generation
 
 /// Force-reload hashes from disk. Call after PackageRefsGenerator writes
