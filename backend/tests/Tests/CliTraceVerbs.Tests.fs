@@ -53,7 +53,15 @@ let private storeInvocation
   (input : Option<Traces.ScriptOrEvalInput>)
   : System.Guid =
   let id = System.Guid.NewGuid()
-  Traces.create id "eval" "expression" (RT.DString "") input Traces.Done None
+  Traces.create
+    id
+    LibExecution.ProgramTypes.BranchId.Main
+    "eval"
+    "expression"
+    (RT.DString "")
+    input
+    Traces.Done
+    None
   id
 
 let private setColumn (id : System.Guid) (column : string) value : unit =
@@ -179,6 +187,7 @@ let private resumeNamesServedRequests =
         let served = System.Guid.NewGuid()
         Traces.create
           served
+          LibExecution.ProgramTypes.BranchId.Main
           "GET /orders"
           Traces.servedRequestInputName
           (RT.DString "")
@@ -196,7 +205,15 @@ let private resumeNamesServedRequests =
 
         // A CLI row whose entry looks like a request path is still a CLI row.
         let cli = System.Guid.NewGuid()
-        Traces.create cli "GET /orders" "code" (RT.DString "") None Traces.Done None
+        Traces.create
+          cli
+          LibExecution.ProgramTypes.BranchId.Main
+          "GET /orders"
+          "code"
+          (RT.DString "")
+          None
+          Traces.Done
+          None
         let! output, exitCode =
           runCliWithExit state [ "traces"; "resume"; string cli ]
         Expect.equal exitCode 1L "with no invocation it is refused"
@@ -215,6 +232,7 @@ let private legacyScriptDoesNotGuessItsInput =
         let source = "Stdlib.printLine(\"LEGACY_EFFECT\")\n0"
         Traces.create
           id
+          LibExecution.ProgramTypes.BranchId.Main
           "run old.dark"
           "code"
           (RT.DString source)
@@ -257,6 +275,7 @@ let private rerunIsIndependentOfResult =
             Traces.ScriptOrEvalInput.toTraceParams input
           Traces.create
             id
+            LibExecution.ProgramTypes.BranchId.Main
             entry
             inputName
             inputValue

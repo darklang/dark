@@ -46,7 +46,8 @@ let private traceColumns : string =
     "updated"
     "result_value"
     "entry_hash"
-    "duration_ms" ]
+    "duration_ms"
+    "branch_id" ]
   |> List.map (fun c -> $"t.{c}")
   |> String.concat ", "
   |> fun cs -> $"{cs}, {LibDB.Traces.ScriptOrEvalInput.selectColumns}"
@@ -121,7 +122,12 @@ let private traceRowToDT (read : RowReader) : Dval =
         "entryHash",
         (match read.stringOrNone "entry_hash" with
          | Some h -> Dval.optionSome KTString (DString h)
-         | None -> Dval.optionNone KTString) ]
+         | None -> Dval.optionNone KTString)
+        // The branch it ran on; None for a run recorded before this was kept.
+        "branchId",
+        (match read.uuidOrNone "branch_id" with
+         | Some g -> Dval.optionSome KTUuid (DUuid g)
+         | None -> Dval.optionNone KTUuid) ]
   )
 
 /// Read a binary-serialized dval back into a darklang-typed Dval (the

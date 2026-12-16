@@ -90,6 +90,13 @@ let whenText(created: String): String =
   | Error(_) -> created
 
 
+/// The branch <param e> ran on, by name; "" for one recorded before this was kept.
+let branchText(e: Tracing.Trace): String =
+  e.branchId
+  |> Option.map(SCM.PackageOps.branchName)
+  |> Option.withDefault("")
+
+
 /// One row of the trace table. Deliberately narrow: `Table.print` pads to the widest cell and
 /// does not wrap, so a column that is usually empty costs every row its width. The fork lineage
 /// and the full input are in `traces show`.
@@ -105,6 +112,7 @@ let row(width: Int64, e: Tracing.Trace): List<String> =
   [ id
     statusText(e.status)
     whenText(e.created)
+    Text.oneLineAt(16, branchText(e))
     Text.oneLineAt(22, e.entry)
     Text.oneLineAt(22, Tracing.Format.inputText(e)) ]
 
@@ -116,7 +124,7 @@ let row(width: Int64, e: Tracing.Trace): List<String> =
 let printTable(traces: List<Tracing.Trace>): Unit =
   let width = idWidth(traces |> List.map(fun e -> e.id))
   Cli.UI.Table.print(
-    [ " id", "status", "when", "what ran", "input" ],
+    [ " id", "status", "when", "branch", "what ran", "input" ],
     traces |> List.map(fun e -> row(width, e)))
 
 
@@ -150,6 +158,9 @@ type TraceJson =
 
     /// Wall clock for the whole trace, once it has finished. A run under a millisecond is 0.
     durationMs: Option<Int64>
+
+    /// The branch it ran on. Absent for one recorded before this was kept.
+    branch: Option<String>
 
     forkedFrom: Option<ForkJson>
 
@@ -351,6 +362,7 @@ let traceJson(branchId: Uuid, trace: Tracing.Trace): TraceJson =
         match trace.status with
         | Done | Failed -> Some(trace.durationMs)
         | Running | Suspended | Lost -> None
+      branch = trace.branchId |> Option.map(SCM.PackageOps.branchName)
       forkedFrom =
         trace.parent
         |> Option.map(fun p ->
@@ -472,6 +484,13 @@ let resume(state: AppState, prefix: String): AppState =
       printErrorLine(
         $"resuming {Text.shortIdText(e.id)}: {Text.oneLine(Tracing.Format.inputText(e))}")
 
+      match e.branchId with
+      | Some(recorded) when recorded != state.currentBranchId ->
+        let was = SCM.PackageOps.branchName(recorded)
+        let now = SCM.PackageOps.branchName(state.currentBranchId)
+        printErrorLine($"recorded on {was} · replayed on {now}")
+      | _ -> ()
+
       match movedSince(state.currentBranchId, e.id) with
       | [] -> ()
       | moved ->
@@ -558,7 +577,7 @@ let printCalls(branchId: Uuid, typed: String): Unit =
     let costs = Tracing.Store.timeInNamed(branchId, fnName, 25)
     let width = idWidth(traces |> List.map(fun e -> e.id))
     Cli.UI.Table.print(
-      [ " id", "status", "when", "what ran", "input", "calls", "time in it" ],
+      [ " id", "status", "when", "branch", "what ran", "input", "calls", "time in it" ],
       traces
       |> List.map(fun e ->
         let (calls, time) =

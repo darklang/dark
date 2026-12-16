@@ -33,6 +33,24 @@ let servingPort(args: List<String>): String =
   | None -> "8080"
 
 
+/// <param args> for the background `serve`, on <param branch> unless they name a branch: a
+/// server keeps the branch it started on, so it can't be left to whatever `current_branch` says.
+let servingArgs(branch: String, args: List<String>): List<String> =
+  let named = args |> List.any(fun a -> a == "--branch" || String.startsWith(a, "--branch="))
+  if named then args else List.concat([ "--branch", branch ], args)
+
+
+/// The branch a `serve` command line runs on.
+let servingBranch(args: List<String>): String =
+  match List.findFirstIndex(args, fun a -> a == "--branch") with
+  | Some(at) -> List.getAt(args, at + 1) |> Option.withDefault("")
+  | None ->
+    args
+    |> List.findFirst(fun a -> String.startsWith(a, "--branch="))
+    |> Option.map(fun a -> String.dropFirst(a, 9))
+    |> Option.withDefault("")
+
+
 /// Start the server in its own session and record the leader's PID so we can stop the process
 /// group later.
 let servingStarted(state: State, args: List<String>): State =
@@ -46,6 +64,7 @@ let servingStarted(state: State, args: List<String>): State =
         dim("  A server is already running at " + o.serving + ". `serve stop` stops it first.")
         "" ])
   else
+    let args = servingArgs(SCM.PackageOps.branchName(state.branchId), args)
     let dir = servingDir()
     let log = dir + "/serve.log"
     let q(s: String): String = Cli.Process.shellQuote(s)
@@ -85,7 +104,7 @@ let servingStarted(state: State, args: List<String>): State =
           Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "▶ ")
           + "Serving at "
           + Cli.UI.Colors.boldText(address)
-          + dim(", in the background")
+          + dim($" from {servingBranch(args)}, in the background")
 
           dim(
             "  Each request it answers shows here. `serve stop` stops it; leaving the CLI does too.")

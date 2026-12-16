@@ -1611,6 +1611,10 @@ let executeInspect(state: AppState, prefix: String, opts: ViewOptions): AppState
     printLine(run.id)
     printLine($"  status    {TraceVerbs.statusText(run.status)}")
     printLine($"  entry     {run.entry}")
+    match run.branchId with
+    | Some(b) -> printLine($"  branch    {SCM.PackageOps.branchName(b)}")
+    | None -> ()
+
     // All of the input, because this is the one place it can be read: a script's source is
     // several lines, and the table above it has already shown you the first forty characters.
     let input = Tracing.Format.inputText(run)

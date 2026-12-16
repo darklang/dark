@@ -226,6 +226,8 @@ type Trace =
     /// For a served request: the handler that served it. What a view applies to the
     /// recorded request, since a request's input is not source it can re-run.
     entryHash : Option<string>
+    /// The branch it ran on. None for a run recorded before this column existed.
+    branch : Option<System.Guid>
     created : string
     updated : string
   }
@@ -253,6 +255,7 @@ let private readRow (read : RowReader) : Trace =
       |> Option.map (BinarySer.RT.Dval.deserialize "traces.result_value")
     durationMs = read.int64 "duration_ms"
     entryHash = read.stringOrNone "entry_hash"
+    branch = read.uuidOrNone "branch_id"
     created = read.string "timestamp"
     updated = read.string "updated" }
 
@@ -269,7 +272,8 @@ let private columns =
     "updated"
     "entry_hash"
     "result_value"
-    "duration_ms" ]
+    "duration_ms"
+    "branch_id" ]
   |> List.map (fun c -> $"traces.{c}")
   |> String.concat ", "
   |> fun cs -> $"{cs}, {ScriptOrEvalInput.selectColumns}"
@@ -283,13 +287,14 @@ let private fromTraces =
 let private insertSql =
   "INSERT INTO traces
     (id, root_tlid, handler_desc, timestamp, input_name, input_value, account_id,
-     status, parent_id, parent_seq, pinned, updated, owner_pid, owner_start)
+     status, parent_id, parent_seq, pinned, updated, owner_pid, owner_start, branch_id)
    VALUES
     (@id, 0, @desc, @created, @inputName, @input, NULL,
-     @status, @parentId, @parentSeq, 0, @updated, @ownerPid, @ownerStart)"
+     @status, @parentId, @parentSeq, 0, @updated, @ownerPid, @ownerStart, @branchId)"
 
 let private insertParams
   (id : System.Guid)
+  (branch : LibExecution.ProgramTypes.BranchId)
   (entry : string)
   (inputName : string)
   (input : byte[])
@@ -299,6 +304,7 @@ let private insertParams
   (updated : string)
   =
   [ "id", Sql.uuid id
+    "branchId", Sql.string (string branch)
     "desc", Sql.string entry
     "inputName", Sql.string inputName
     "input", Sql.bytes input
@@ -315,6 +321,7 @@ let private insertParams
 /// Create a trace and save its CLI invocation, if any, in the same transaction.
 let create
   (id : System.Guid)
+  (branch : LibExecution.ProgramTypes.BranchId)
   (entry : string)
   (inputName : string)
   (input : RT.Dval)
@@ -325,7 +332,8 @@ let create
   let stamp = now ()
   let bytes = BinarySer.RT.Dval.serialize "traces.input_value" input
   let trace =
-    insertSql, [ insertParams id entry inputName bytes status parent stamp stamp ]
+    insertSql,
+    [ insertParams id branch entry inputName bytes status parent stamp stamp ]
   let invocation = cli |> Option.map (ScriptOrEvalInput.insertStatement id)
   Sql.executeTransactionSync (trace :: Option.toList invocation)
   |> ignore<List<int>>
@@ -522,9 +530,10 @@ let fork (id : System.Guid) (at : Option<int64>) : Result<System.Guid, string> =
       Sql.executeTransactionSync
         [ $"INSERT INTO traces
             (id, root_tlid, handler_desc, timestamp, input_name, input_value, account_id,
-             status, parent_id, parent_seq, pinned, updated, entry_hash, bytes)
+             status, parent_id, parent_seq, pinned, updated, entry_hash, bytes, branch_id)
            SELECT @child, root_tlid, handler_desc, @stamp, input_name, input_value,
-                  account_id, 'suspended', @parent, @cutoff, 0, @stamp, entry_hash, bytes
+                  account_id, 'suspended', @parent, @cutoff, 0, @stamp, entry_hash, bytes,
+                  branch_id
            FROM traces WHERE id = @parent",
           [ [ "child", Sql.uuid childId
               "parent", Sql.uuid id

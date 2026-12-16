@@ -1315,6 +1315,9 @@ module TraceStorage =
     /// How many times each loop went round, by the lambda's expression id.
     (loopPasses : System.Collections.Generic.Dictionary<int64, int>)
     (accountID : Option<System.Guid>)
+    /// The branch the run ran on. A row that already says one keeps it: a resume on another
+    /// branch is still a run recorded where it was.
+    (branch : PT.BranchId)
     /// Wall clock for the whole run, from the tracer's own stopwatch.
     (durationMs : int64)
     /// The retention caps the pass after this store applies.
@@ -1349,11 +1352,12 @@ module TraceStorage =
     let baseStatements =
       [ "INSERT INTO traces
         (id, root_tlid, handler_desc, timestamp,
-         input_name, input_value, account_id, status, updated, duration_ms, bytes)
+         input_name, input_value, account_id, status, updated, duration_ms, bytes, branch_id)
        VALUES
         (@id, 0, @handlerDesc, @timestamp,
-         @inputName, @inputValue, @accountId, 'done', @timestamp, @durationMs, 0)
+         @inputName, @inputValue, @accountId, 'done', @timestamp, @durationMs, 0, @branchId)
        ON CONFLICT(id) DO UPDATE SET
+         branch_id = COALESCE(traces.branch_id, excluded.branch_id),
          handler_desc = excluded.handler_desc,
          input_name = excluded.input_name,
          input_value = excluded.input_value,
@@ -1366,6 +1370,7 @@ module TraceStorage =
             "inputName", Sql.string inputVarName
             "inputValue", Sql.bytes inputBytes
             "accountId", accountIDSql
+            "branchId", Sql.string (string branch)
             "durationMs", Sql.int64 durationMs ] ] ]
 
     let replaced =
@@ -1556,6 +1561,7 @@ let private storeTrace
         fns
         loopPasses
         exeState.accountID
+        exeState.branchId
         state.elapsed.ElapsedMilliseconds
         caps
         stored

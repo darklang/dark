@@ -120,6 +120,83 @@ test helpListsTheVerbs = Instance.withInstance(fun i ->
   |> Test.all)
 
 
+/// A field of a `--json` row, as text; "" when it is absent.
+let textOf(row: AltJson.Json, name: String): String =
+  match row with
+  | Object(fields) ->
+    match List.findFirst(fields, fun((k, _)) -> k == name) with
+    | Some((_, String(s))) -> s
+    | _ -> ""
+  | _ -> ""
+
+
+// A run records the branch it ran on, and the listing, `inspect` and `--json` say it.
+test aTraceSaysWhichBranchItRanOn = withTraces(fun i ->
+  let setup =
+    [ step(i, [ "switch", "-c", "tracebr" ])
+      step(i, [ "switch", "main" ])
+      step(i, [ "--branch", "tracebr", "eval", "1 + 2" ])
+      step(i, [ "eval", "3 + 4" ]) ]
+
+  let rows = listed(i, 10)
+  let branchOf(input: String): String =
+    rows
+    |> List.findFirst(fun row -> textOf(row, "input") == input)
+    |> Option.map(fun row -> textOf(row, "branch"))
+    |> Option.withDefault("(no trace)")
+
+  let onBranch =
+    rows
+    |> List.findFirst(fun row -> textOf(row, "input") == "1 + 2")
+    |> Option.map(fun row -> textOf(row, "id"))
+    |> Option.withDefault("")
+
+  Test.all(
+    List.concat(
+      setup,
+      [ (branchOf("1 + 2"), branchOf("3 + 4"))
+        |> Test.equal(("tracebr", "main"))
+
+        Instance.says(
+          Instance.said(i, [ "traces", "inspect", short(onBranch) ]),
+          "branch    tracebr",
+          "`inspect` names the branch")
+
+        Instance.says(
+          Instance.said(i, [ "traces", "list" ]),
+          "tracebr",
+          "the listing names it") ])))
+
+
+// A replay runs on your branch; when that isn't where the trace was recorded, it says both.
+test aReplayElsewhereSaysBothBranches = withTraces(fun i ->
+  let setup =
+    [ step(i, [ "switch", "-c", "replaybr" ])
+      step(i, [ "switch", "main" ])
+      step(i, [ "--branch", "replaybr", "eval", "5 + 6" ]) ]
+
+  let id =
+    listed(i, 10)
+    |> List.findFirst(fun row -> textOf(row, "input") == "5 + 6")
+    |> Option.map(fun row -> textOf(row, "id"))
+    |> Option.withDefault("")
+
+  Test.all(
+    List.concat(
+      setup,
+      [ Instance.says(
+          Instance.said(i, [ "traces", "resume", short(id) ]),
+          "recorded on replaybr · replayed on main",
+          "a replay on main names both")
+
+        Instance.doesNotSay(
+          Instance.said(
+            i,
+            [ "--branch", "replaybr", "traces", "resume", short(id) ]),
+          "replayed on",
+          "a replay where it was recorded says nothing extra") ])))
+
+
 test tailShowsTheLastEval = withTraces(fun i ->
   let ran = step(i, [ "eval", "let x = 7\nx" ])
   let out = Instance.said(i, [ "traces", "tail" ])
@@ -1353,7 +1430,7 @@ test listPlainRowsHaveEveryColumn = withTraces(fun i ->
     String.split(String.trim(out), "\n")
     |> List.map(fun line -> List.length(String.split(line, "\t")))
 
-  Test.all([ ran, Test.equal(widths, [ 10, 10 ]) ]))
+  Test.all([ ran, Test.equal(widths, [ 11, 11 ]) ]))
 
 
 // So do `find` and `list --fn` / `--route`, the same rows as `list`.

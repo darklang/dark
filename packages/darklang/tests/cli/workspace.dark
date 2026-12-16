@@ -1717,6 +1717,27 @@ test promptLineWords =
       |> Test.equal(true) ])
 
 
+// The background server starts on the workspace's branch unless the command names one.
+test servingStartsOnTheWorkspacesBranch =
+  Test.all(
+    [ Cli.Workspace.servingArgs("feature", [ "Me.Web.router", "--live" ])
+      |> Test.equal([ "--branch", "feature", "Me.Web.router", "--live" ])
+
+      Cli.Workspace.servingArgs(
+        "feature",
+        [ "--branch", "main", "Me.Web.router" ])
+      |> Test.equal([ "--branch", "main", "Me.Web.router" ])
+
+      Cli.Workspace.servingArgs("feature", [ "--branch=main", "Me.Web.router" ])
+      |> Test.equal([ "--branch=main", "Me.Web.router" ])
+
+      Cli.Workspace.servingBranch([ "--branch", "feature", "Me.Web.router" ])
+      |> Test.equal("feature")
+
+      Cli.Workspace.servingBranch([ "--branch=main", "Me.Web.router" ])
+      |> Test.equal("main") ])
+
+
 // Check port selection, log filtering and server state without starting a process.
 test servingBesideTheWorkspace =
   let start = workspaceState()
