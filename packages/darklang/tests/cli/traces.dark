@@ -1418,6 +1418,34 @@ test filteredListsPlainLeadWithTheWholeId = withTraces(fun i ->
         "list --route") ]))
 
 
+// A run that failed below its entry shows the calls down to where it stopped, with what each was
+// given, then the code of the last two of your own.
+test showOfAFailedRunFollowsThePath = withTraces(fun i ->
+  let source =
+    "let half(n: Int64): Int64 = 10 / n\n"
+    + "let outer(n: Int64): Int64 =\n"
+    + "  let m = n - 4\n"
+    + "  Me.Path.half(m) + 1\n"
+
+  let _ = Instance.runWithStdin(i, [ "import", "-", "/Me.Path" ], source)
+  let _ = Instance.ran(i, [ "eval", "Me.Path.outer(4)" ])
+  let id = short(latestId(i))
+  let out = Instance.output(i, [ "traces", "show", id ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        out,
+        "failed in Stdlib.Int64.Divide.divide(a = 10, b = 0)",
+        out)
+
+      Instance.says(out, "  called from Me.Path.half(n = 0)", out)
+
+      Instance.says(out, "  called from Me.Path.outer(n = 4)", out)
+
+      Instance.says(out, "let outer(n: Int64): Int64 =", out)
+
+      Instance.says(out, "let half(n: Int64): Int64 =", out) ]))
+
+
 // A recorded eval of one pure call becomes a test expecting the same answer, under the name given.
 test testFromTraceWritesAPassingTest = withTraces(fun i ->
   let made =
