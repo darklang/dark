@@ -623,7 +623,7 @@ test spacedName =
 test messagesSayWhatToWrite =
   Test.all(
     [ golden(
-        "$\"see: {Stdlib.String.join(xs, \\\", \\\")}\"",
+        "$\"see: {Stdlib.String.join(xs, \\\", )}\"",
         [ "inside `{…}` in an interpolated string, write a string as plain \"…\", not \\\"…\\\"" ])
 
       golden(

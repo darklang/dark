@@ -2767,7 +2767,7 @@ and parseInterpString (state : ParserState) (i : int) : WT.Expr * int =
       if found < 0 then
         go <- false
       else
-        let exprText = fullText.Substring(k + 1, found - (k + 1))
+        let exprText = Lexer.holeCode fullText (k + 1) found
         let exprStartPos = posAt (k + 1)
         let braceClose = rangeAt found (found + 1)
         let innerExpr =
