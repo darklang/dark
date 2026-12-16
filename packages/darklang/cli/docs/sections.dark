@@ -1,0 +1,59 @@
+module Darklang.Cli.Docs.Sections
+
+// text that docs for-ai and the full pages both include, so each fact lives in one place.
+
+let names(): String =
+  """A name is an owner, any modules, then the item: `Me.Shop.total`. Use an owner
+of your own, such as `Me`; `Darklang` is reserved. Standard library names need
+no prefix: `printLine`, `List.map`. Something closer with the same name (a
+local, your module or a parent) wins; then write `Stdlib.X`, short for
+`Darklang.Stdlib.X`. Another owner's names take the full path.
+"""
+
+
+let internalNames(): String =
+  """A name starting with `__` is an internal helper. `ls`, `tree`, `search`, `docs`
+and completion leave it out (`--include-internal` shows it); calls, `view` and
+`deps` reach it by its full name. `PACKAGE.` in front of a name is internal
+notation, never valid in code or in a search.
+"""
+
+
+let tests(): String =
+  """`test name = expression` declares a package test. The expression returns a
+`Test.Result`, such as `Test.equal(2 + 2, 4)`. Add `=> raises "message"` after
+it to expect a runtime error with exactly that message. `dark test run` runs
+every test, and `dark test run <name>` those whose name or module matches.
+"""
+
+
+let numbers(): String =
+  """A number without a suffix takes the numeric type its place needs: `1 + 1s32` is
+`2s32`. With nothing to go by, an integer is `Int64` and a number with a decimal
+point or exponent is `Float64`. A bare integer never becomes a float, and two
+suffixes must agree: `1 + 2.0` and `1s32 + 1s16` are errors. As a type, `Int`
+means `Int64` and `Float` means `Float64`.
+
+Fixed-width integer suffixes use `s` for signed and `u` for unsigned. The digits
+give the width in bits; `s` and `u` alone mean 64 bits. `BigInt` (`z`, for ℤ,
+the integers) has no size limit. `Decimal`, exact base-10 and the type for
+money, takes no exponent.
+
+```
+Type      Literal examples
+Int8      1s8
+Int16     1s16
+Int32     1s32
+Int64     1, 1s, 1s64
+Int128    1s128
+UInt8     1u8
+UInt16    1u16
+UInt32    1u32
+UInt64    1u, 1u64
+UInt128   1u128
+BigInt    1z
+Float32   1.5f32
+Float64   1.5, 1e5, 1.5f64
+Decimal   19.99dec
+```
+"""

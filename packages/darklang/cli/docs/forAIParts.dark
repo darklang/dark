@@ -9,10 +9,6 @@ let packages(): String =
 
 ## Authoring
 
-A name is Owner.name, or Owner.Module.name to put it in a module. Use an owner
-of your own, such as `Me`: `Darklang` is reserved for the standard library and
-refuses a save.
-
 Create several declarations in one batch:
 
   import - /Me.Example <<'EOF'
@@ -174,8 +170,14 @@ let tests(): String =
 
 ## Package tests
 
-Tests are ordinary Dark declarations stored separately from production
-functions. They must return `Test.Result`:
+"""
+  + Sections.tests()
+  + """
+  test divisionByZero =
+    (1 / 0)
+    => raises "Cannot divide by 0"
+
+Tests are stored apart from production functions, in a module of their own:
 
   import - /Me.Example.Tests <<'EOF'
   test doubles =
@@ -202,7 +204,6 @@ its arguments in a group named after the test, as in
     |> Test.table(fun((n, expected)) ->
       Me.Example.double(n) |> Test.equal(expected))
 
-Run all tests with `test run`, or filter by name/module with `test run Example`.
 `search` leaves tests and `Tests` modules out; add `--include-tests`, or
 `--test` for tests only.
 Tests use an allow-all instance policy for the test run and its disposable
@@ -232,14 +233,6 @@ To count evaluations or callbacks, use `Test.incrementCounter(value)`
 in memory and starts at zero for each test execution, including reruns.
 These helpers work only in package tests, need no host permissions, and make
 the test rerun rather than reuse a cached pass.
-
-A test that expects a runtime error declares the expected outcome after its
-body; the body may be any expression and passes only when the rendered message
-matches exactly:
-
-  test divisionByZero =
-    (1 / 0)
-    => raises "Cannot divide by 0"
 """
 
 
@@ -454,69 +447,20 @@ the details.
 let scm(): String =
   """# Darklang AI: scm
 
-Several agents sharing a store: use `--branch <name>` on each command. `switch`
-is stored in the store, so it moves every agent using it.
+"""
+  + Pages.Concept.Scm.body
+  + """
+## For agents
 
-## SCM (version control)
-
-Your edits are live the moment you author them. `commit` doesn't make them
-real: it reviews them and records them. Before that they're your draft: running,
-changeable, not yet anyone else's.
-
-Editing an item repoints all its callers immediately, across owners. That's
-propagation, and it's the one behaviour to know about, because it means a
-`status` after one edit can show two changed items.
-
-  status [--json]      what changed, what followed, what's waiting
-  commit <msg> [-y]    review + commit; -y skips the prompt
-  commit --json        a dry review: exactly what committing would do
-  discard [-y]         drop the whole draft
-  undo <name>          step one item back one version
-  deps <name> --json   what it uses and what uses it, each flagged `behind`
-  ack --all            leave every constraint finding for now
-
-Most commands that answer a question take `--json` (`dark docs cli` lists
-which), and it's the same data the human view renders. `status --json` flags
-each changed item `followed` or not, which is how you tell what you did from
-what propagation did. Authoring commands exit nonzero when anything went wrong,
-even if part of it was saved: an import keeps the declarations it could parse,
-and a type error is saved as a draft. Branch on the exit, not on grepping for
-"error", then read what was saved.
-  (see: docs scm for the full model, branches, merge, conflicts)
-
-## Branches
-
-A branch is its own layer of names over its parent's, in the same store. Main
-can't see it until it merges. It sees only committed work from main and its
-parents: a draft is private to where it was authored.
 Several agents on several branches is the case this is built for: one process
-each, and they never see each other's work until someone merges.
+each, and they never see each other's work until someone merges. Unless the
+user asked you to, don't grant yourself permissions.
 
-  dark switch feature              # persists; the next `dark` starts here
-  dark --branch feature <cmd>      # one command, without switching
-  dark branches [--json]           # what exists
-  dark diff feature                # what it changes vs its parent
-  dark review feature              # what a person sees: read it before you stop
-  dark rebase feature              # take the parent's current state
-  dark merge feature               # fold it in: a person does this
-
-When your work on a branch is done, commit it, then stop and say the branch
-name. A person reviews and merges it. Don't merge, and don't grant yourself
-permissions, unless the user asked you to.
-
-Conflicts never block. Both sides converge on the same winner, the loser is
-kept, and `dark conflicts` is where you review it after.
-  (see: docs scm)
-
-## Your history
-
-  dark commits                     # this branch's commits, newest first
-  dark ops                         # the op log itself
-  dark show <hash>...              # what commits changed, as source diffs
-
-Ops are content-addressed and the log is append-only, so nothing you have
-committed can be rewritten, only superseded.
-  (see: docs scm)
+`status --json` flags each changed item `followed` or not, which is how you tell
+what you did from what propagation did. Authoring commands exit nonzero when
+anything went wrong, even if part of it was saved: an import keeps the
+declarations it could parse, and a type error is saved as a draft. Branch on the
+exit, not on grepping for "error", then read what was saved.
 
 ## Deprecation
   deprecate <name> [options]   # the name still resolves
@@ -535,16 +479,15 @@ committed can be rewritten, only superseded.
 let syntax(): String =
   """# Darklang AI: syntax
 
-## Names and syntax
+## Names
 
-- Stdlib names work bare from any module: `printLine`, `List.map`. Something
-  closer with the same name (a local, your module or a parent) wins; then write
-  `Stdlib.X`, which expands to `Darklang.Stdlib.X`. Cross-owner names need a
-  full path. `format` and `view` print the shortest name that finds the item.
-- Never write `PACKAGE.` in source or search; it is internal notation.
-- A package item named `__name` is an internal helper, not public API. `ls`,
-  `tree`, `search`, `docs` and completion hide it (`--include-internal` shows
-  it); `view`, calls and `deps` reach it by its full name.
+"""
+  + Sections.names()
+  + "\n"
+  + Sections.internalNames()
+  + """
+## Syntax notes
+
 - Lists use commas: `[1, 2]`; chars use single quotes: `'a'`.
 - `|>` passes the value on its left in as the first argument. If that value is
   an `if` or `match`, put it in parentheses, or only its last branch gets piped.
@@ -555,10 +498,6 @@ let syntax(): String =
   `inspect(x)` shows any value. Any trait method is called through the
   trait, not the type: `Add.add(1, 2)`, or receiver first, `x.display`.
   `view Stdlib.Int64` lists the type's impls with where each method is called.
-- A bare number takes the numeric type its place needs: `1 + 1s32` is `2s32`.
-  With nothing to go by, `1` is an `Int64` and `1.5` a `Float64`. Numeric
-  operands must have one type. Other number types take a suffix (table in
-  Critical Syntax). As a type, `Int` means `Int64` and `Float` means `Float64`.
 - Local values use `let max = 6`, optionally typed: `let max: UInt8 = 6`;
   package values use `val`, typed the same way: `val max: Int64 = 6`.
 - A keyword (type, match, in, ...; `docs syntax` lists them) is a name in
@@ -626,25 +565,12 @@ let syntax(): String =
   Divide Modulo Power Negate; `< <= > >=` are Compare; `& | ^ << >>` and `~x`
   are BitwiseAnd BitwiseOr BitwiseXor ShiftLeft ShiftRight BitwiseNot. `==` and
   `!=` are not traits: structural on every value, always, and no type can
-  override them. Operands must match (`1 + 2` and `1.0 + 2.0` work, and
-  `1 + 2.0` is an error). `/` rounds toward zero on integers and gives a
-  floating-point quotient on floats. `%` returns the remainder, so `-7 % 3` is
-  `-1`. To wrap into `0 <= r < b`, use `mod` with a positive divisor. For
-  example, `Int64.mod(-1, 7)` is `6`. `**` is power. A bare `1` with no
-  expected type is an `Int64`, which wraps on overflow. `"a" + "b"` is `"ab"`.
-  `19.99dec` is a `Decimal`: exact base-10, the type for money;
-  `Decimal.round`, `roundWith` (a `RoundingMode`), `floor`, `ceiling`,
-  `power`, `parse`, `toParts`.
-- Number literals. A suffix decides the type; a bare number takes its place's
-  type:
-    1, 1s, 1s64   Int64          1u, 1u64   UInt64
-    1s8 1s16 1s32 1s128          1u8 1u16 1u32 1u128
-    1z            BigInt         1.5, 1e5, 1.5f64   Float64
-    1.5f32        Float32        19.99dec   Decimal (no exponent)
-  `z` is for ℤ, the integers: `1z` is a BigInt, with no size limit.
-  `eval` prints values with their suffix except Int64 and Float64, so its
-  output pastes back as itself. `display` and `$"{x}"` leave the suffix
-  off: `$"{19.90dec}"` is `19.90`.
+  override them. `/` rounds toward zero on integers and gives a floating-point
+  quotient on floats. `%` returns the remainder, so `-7 % 3` is `-1`. To wrap
+  into `0 <= r < b`, use `mod` with a positive divisor. For example,
+  `Int64.mod(-1, 7)` is `6`. `**` is power. An `Int64` wraps on overflow.
+  `"a" + "b"` is `"ab"`. `Decimal` has `Decimal.round`, `roundWith` (a
+  `RoundingMode`), `floor`, `ceiling`, `power`, `parse`, `toParts`.
 - Traits: `impl Add for Vec = let add(a: Vec, b: Vec): Vec = ...` gives Vec
   a `+`; `impl Display for Point = let display(p: Point): String = ...`
   gives `p.display`; your own with `trait Area<'a> = let area(s: 'a): Float64`.
@@ -658,6 +584,15 @@ let syntax(): String =
   `2u8`.
 - `!x` is boolean not. Inside a `match`, `|` is the arm separator, so bitwise-or
   there needs parens: `| A -> (a | b)`.
+
+## Numbers
+
+"""
+  + Sections.numbers()
+  + """
+`eval` prints values with their suffix except Int64 and Float64, so its output
+pastes back as itself. `display` and `$"{x}"` leave the suffix off:
+`$"{19.90dec}"` is `19.90`.
 
 ## Records
   MyRecord { a = 1, b = 2 }
@@ -689,12 +624,6 @@ Rules:
     (in Me.Shop.Cart, `total` finds Me.Shop.Cart.total)
   - Parent/sibling modules: use relative name
     (in Me.Shop.Cart, `Tax.rate` finds Me.Shop.Tax.rate)
-  - Stdlib last: `printLine`, `List.map` work from any module
-  - Shadowed: if your module or a parent has a `clamp`, `clamp` is yours;
-    write `Stdlib.clamp` for the standard one
-  - `Stdlib.X` shortcut: always expands to `Darklang.Stdlib.X`
   - `format` and `view` print the shortest name that finds the same item
   - `Builtin.X`: resolves to F# builtins (fns/values only, not types)
-  - Cross-owner: must use full path
-    (from Tests.*, write `Darklang.SCM.PackageOps.currentBranch`)
 """

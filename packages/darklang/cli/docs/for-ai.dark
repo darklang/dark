@@ -6,12 +6,11 @@ let content(): String =
 """
   + SyntaxAtAGlance.content()
   + """
-Saved code lives in a persistent package tree, not in files. Use your own
-namespace; `Darklang` is reserved.
+Saved code lives in a persistent package tree, not in files.
 
-Standard library names need no prefix: `printLine`, `List.map`. Write
-`Stdlib.X` only where something closer has the same name.
-
+"""
+  + Sections.names()
+  + """
 On a branch (`--branch <name>`), finish with `commit`, then stop and say the
 branch name. Don't merge it: a person does.
 

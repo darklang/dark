@@ -30,7 +30,7 @@ test movedSectionsAreOneWordAway =
       ("tests", "test run --force")
       ("permissions", "permissions approve --for Vendor.Package.function")
       ("traces", "dark traces show <fn> --json")
-      ("scm", "commit it, then stop and say the branch")
+      ("scm", "dark branch archive <name>")
       ("syntax", "## Name Resolution")
       ("perms", "permissions profile local-dev")
       ("TESTS", "Test.incrementCounter") ]
