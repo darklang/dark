@@ -1,0 +1,198 @@
+module Darklang.Cli.Packages.Params
+
+// A fn's new parameter list, and every call of it changed to match.
+
+/// One parameter as written on the command line: a name the fn already has, or
+/// `name: Type = value`, a new one and what existing calls pass for it.
+let spec(
+  branchId: Uuid,
+  fnLoc: LanguageTools.ProgramTypes.ItemLocation,
+  old: List<LanguageTools.ProgramTypes.PackageFn.Parameter>,
+  text: String)
+  : Result<
+  (LanguageTools.Refactor.Param * LanguageTools.ProgramTypes.PackageFn.Parameter),
+  String> =
+  if Stdlib.String.contains(text, ":") then
+    // parsed as `let name: Type = value`, which gives all three; parsed again for each call
+    let parse = fun _ ->
+      LanguageTools.Parser.Parse.parsePTExprInContext(
+        branchId,
+        fnLoc.owner,
+        fnLoc.modules,
+        [],
+        [],
+        $"let {text}\n()")
+
+    match parse() with
+    | Ok(ELet(_, LPVariable(_, name), Some(typ), _, _)) ->
+      let value = fun _ ->
+        match parse() with
+        | Ok(ELet(_, _, _, v, _)) -> v
+        | _ -> LanguageTools.ProgramTypes.Expr.EUnit(0)
+
+      Ok(
+        (
+          LanguageTools.Refactor.Param.Added(value),
+          LanguageTools.ProgramTypes.PackageFn.Parameter
+            { name = name, typ = typ, description = "" }))
+    | _ -> Error($"`{text}`: a new parameter is written `name: Type = value`")
+  else
+    match old
+          |> Stdlib.List.indexedMap(fun(i, p) -> (i, p))
+          |> Stdlib.List.findFirst(fun((_, p)) -> p.name == text) with
+    | Some((i, p)) -> Ok((LanguageTools.Refactor.Param.Kept(i), p))
+    | None ->
+      let names =
+        old
+        |> Stdlib.List.map(fun p -> p.name)
+        |> Stdlib.String.join(", ")
+
+      Error(
+        $"`{text}` is not one of its parameters ({names}); a new one is written `name: Type = value`")
+
+
+/// <param fn> with the parameter names and docs <param loc> shows: a name is not part of the
+/// content, so content shared with another name carries that one's.
+let named(
+  branchId: Uuid,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  fn: LanguageTools.ProgramTypes.PackageFn.PackageFn)
+  : LanguageTools.ProgramTypes.PackageFn.PackageFn =
+  let docs = currentDocs(branchId, loc, LanguageTools.ProgramTypes.ItemKind.Fn, fn.hash)
+  let doc = fun(part, declared) -> docAt(docs, part) |> Stdlib.Option.withDefault(declared)
+  { fn with
+      parameters =
+        fn.parameters
+        |> Stdlib.List.indexedMap(fun(i, p) ->
+          { p with
+              name = doc(LanguageTools.ProgramTypes.DocPart.ParameterName(i), p.name)
+              description = doc(LanguageTools.ProgramTypes.DocPart.Parameter(i), p.description) }) }
+
+
+let execute(state: AppState, args: List<String>): AppState =
+  match args with
+  | [name, ...specs] ->
+    let branchId = state.currentBranchId
+    let fnKind = LanguageTools.ProgramTypes.ItemKind.Fn
+    let found =
+      Location.parseFrom(branchId, state.packageData.currentLocation, name)
+      |> Stdlib.Result.andThen(fun loc ->
+        LanguageTools.PackageManager.findItem(branchId, fnKind, loc)
+        |> Stdlib.Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
+        |> Stdlib.Option.map(fun fn -> (loc, named(branchId, loc, fn)))
+        |> Stdlib.Option.toResult($"no function is named {name}"))
+
+    let planned =
+      found
+      |> Stdlib.Result.andThen(fun((loc, fn)) ->
+        specs
+        |> Stdlib.List.fold(Ok([]), fun(acc, text) ->
+          Stdlib.Result.andThen(acc, fun done ->
+            spec(branchId, loc, fn.parameters, text)
+            |> Stdlib.Result.map(fun s -> Stdlib.List.append(done, s))))
+        |> Stdlib.Result.andThen(fun planned ->
+          let names = Stdlib.List.map(planned, fun((_, p)) -> p.name)
+          let plan = Stdlib.List.map(planned, fun((p, _)) -> p)
+          let dropped =
+            fn.parameters
+            |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.List.contains(names, p.name)))
+            |> Stdlib.List.map(fun p -> p.name)
+
+          let droppedAt =
+            fn.parameters
+            |> Stdlib.List.indexedMap(fun(i, p) -> (i, p))
+            |> Stdlib.List.filter(fun((_, p)) -> Stdlib.List.contains(dropped, p.name))
+            |> Stdlib.List.map(fun((i, _)) -> LanguageTools.Refactor.Param.Kept(i))
+
+          // inside a lambda, a parameter is read by name
+          let usesDropped =
+            LanguageTools.Refactor.renumberArgs(plan, fn.body)
+            != LanguageTools.Refactor.renumberArgs(Stdlib.List.concat(plan, droppedAt), fn.body)
+            || LanguageTools.Refactor.usesVariables(dropped, fn.body)
+
+          if Stdlib.List.length(Stdlib.List.unique(names)) != Stdlib.List.length(names) then
+            Error("a parameter is named twice")
+          else if Stdlib.List.isEmpty(planned) then
+            Error("a function takes at least one parameter")
+          else if usesDropped then
+            let list = Stdlib.String.join(dropped, ", ")
+            Error($"the body still uses what it would drop ({list})")
+          else
+            Ok((loc, fn, plan, Stdlib.List.map(planned, fun((_, p)) -> p)))))
+
+    match planned with
+    | Error(e) ->
+      printErr($"can't change the parameters: {e}.")
+      { state with exitCode = 1 }
+    | Ok((loc, fn, plan, parameters)) ->
+      let oldCount = Stdlib.List.length(fn.parameters)
+      let body =
+        LanguageTools.Refactor.rearrangeCalls(
+          fn.hash,
+          LanguageTools.Refactor.Body.ItsOwn,
+          plan,
+          oldCount,
+          LanguageTools.Refactor.renumberArgs(plan, fn.body))
+
+      let newFn =
+        LanguageTools.ProgramTypes.PackageOp.AddFn(
+          { fn with hash = Rename.placeholderFor(loc), parameters = parameters, body = body })
+
+      let fnName = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
+      let saved =
+        Rename.saveAt(branchId, loc, fnKind, newFn)
+        |> Stdlib.Result.andThen(fun repoints ->
+          match SCM.Propagation.hashOn(branchId, loc, fnKind) with
+          | None -> Error("the saved function could not be found")
+          | Some(newHash) ->
+            let _ = updateDocsThatChanged(branchId, loc, fnKind, newHash, [ fn.hash ], [ newFn ])
+            Rename.followAll(branchId, repoints, fun(_, _, b) ->
+              LanguageTools.Refactor.rearrangeCalls(
+                newHash,
+                LanguageTools.Refactor.Body.Another,
+                plan,
+                oldCount,
+                b)))
+
+      match saved with
+      | Error(e) ->
+        printErr($"couldn't change the parameters of {fnName}: {e}")
+        { state with exitCode = 1 }
+      | Ok(followers) ->
+        let ctx =
+          { PrettyPrinter.ProgramTypes.Context.forBranch(branchId) with
+              currentModule = Stdlib.List.prepend(loc.modules, loc.owner) }
+
+        let shown =
+          parameters
+          |> Stdlib.List.map(fun p ->
+            $"{p.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ)}")
+          |> Stdlib.String.join(", ")
+
+        Rename.reportFollowers(branchId, $"{fnName} now takes ({shown}).", followers)
+        state
+  | _ ->
+    printErr("`dark params` takes a function and its new parameters.")
+    Stderr.usage("params <fn> <param>...")
+    { state with exitCode = 1 }
+
+
+let help(_state: AppState): String =
+  [ ""
+    "  dark params <fn> <param>..."
+    ""
+    "  Gives a function a new parameter list, and changes every call to match."
+    "  Each <param> is a name it already has, in its new place, or"
+    "  `name: Type = value`: a new parameter, and the value existing calls pass."
+    "  A name left out is dropped, if the body doesn't use it."
+    ""
+    "  dark params Shop.price 'currency: String = \"USD\"' cents"
+    "  dark params Shop.restock extra line" ]
+  |> Stdlib.String.join("\n")
+
+
+let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
+  match args with
+  | [] -> Nav.complete(state, args)
+  | [_] -> Nav.complete(state, args)
+  | _ -> []

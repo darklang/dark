@@ -1,0 +1,125 @@
+module Darklang.Cli.Tests.Params
+
+let source(): String =
+  [ "let fmt(cents: Int64): String = $\"{Stdlib.display(cents)}c\""
+    "let scale(x: Int64, by: Int64): Int64 = x * by"
+    "let twice(x: Int64): Int64 = x |> scale(2)"
+    "let viaPipe(x: Int64): String = x |> scale(3) |> fmt"
+    "let tenfold(xs: List<Int64>): List<Int64> = Stdlib.List.map(xs, fun x -> scale(x, 10))"
+    "let sumTo(n: Int64, acc: Int64): Int64 = if n == 0 then acc else sumTo(n - 1, acc + n)"
+    "test fmtsScaled = fmt(scale(2, 3)) |> Stdlib.Test.equal(\"6c\")" ]
+  |> Stdlib.String.join("\n")
+
+
+test reorderedParametersReachEveryCall = Instance.withInstance(fun i ->
+  let (imported, out) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.P" ], source())
+
+  let (scaled, scaledSaid) =
+    Instance.ran(i, [ "params", "Me.P.scale", "by", "x" ])
+
+  let (summed, summedSaid) =
+    Instance.ran(i, [ "params", "Me.P.sumTo", "acc", "n" ])
+
+  let view = fun name -> Instance.said(i, [ "view", name, "--raw" ])
+  let eval = fun code -> Instance.said(i, [ "eval", code ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(imported, 0, out)
+      Instance.exitedWith(scaled, 0, scaledSaid)
+      Instance.says(
+        scaledSaid,
+        "Me.P.scale now takes (by: Int64, x: Int64)",
+        "says it")
+
+      Instance.says(
+        view("Me.P.twice"),
+        "scale(2, x)",
+        "a pipe whose value moves")
+
+      Instance.says(
+        view("Me.P.viaPipe"),
+        "scale(3, x) |> fmt",
+        "the rest of the pipe stays")
+
+      Instance.says(
+        view("Me.P.tenfold"),
+        "fun x -> scale(10, x)",
+        "a call in a lambda")
+
+      Instance.says(view("Me.P.fmtsScaled"), "scale(3, 2)", "a test")
+      Instance.exitedWith(summed, 0, summedSaid)
+      Instance.says(
+        view("Me.P.sumTo"),
+        "sumTo(acc + n, n - 1)",
+        "its own recursive call")
+
+      Instance.says(eval("Me.P.twice(5)"), "10", "runs")
+
+      Instance.says(eval("Me.P.viaPipe(2)"), "6c", "runs through a pipe")
+
+      Instance.says(eval("Me.P.sumTo(0, 3)"), "6", "recursion runs") ]))
+
+
+test anAddedParameterGetsItsValueAtEveryCall = Instance.withInstance(fun i ->
+  let (imported, out) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.P" ], source())
+
+  let (added, said) =
+    Instance.ran(i, [ "params", "Me.P.fmt", "unit: String = \"c\"", "cents" ])
+
+  let view = fun name -> Instance.said(i, [ "view", name, "--raw" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(imported, 0, out)
+      Instance.exitedWith(added, 0, said)
+      Instance.says(
+        said,
+        "Me.P.fmt now takes (unit: String, cents: Int64)",
+        "says it")
+
+      Instance.says(
+        view("Me.P.viaPipe"),
+        "fmt(\"c\", x |> scale(3))",
+        "a pipe into it")
+
+      Instance.says(
+        view("Me.P.fmtsScaled"),
+        "fmt(\"c\", scale(2, 3))",
+        "a call")
+
+      Instance.says(
+        Instance.said(i, [ "test", "Me.P" ]),
+        "1 passed",
+        "its test passes") ]))
+
+
+test parameterChangesRefuseWhatTheyCannotDo = Instance.withInstance(fun i ->
+  let (imported, out) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.P" ], source())
+
+  let (dropped, droppedSaid) = Instance.ran(i, [ "params", "Me.P.scale", "x" ])
+
+  let (unknown, unknownSaid) =
+    Instance.ran(i, [ "params", "Me.P.scale", "x", "y" ])
+
+  let (twice, twiceSaid) = Instance.ran(i, [ "params", "Me.P.scale", "x", "x" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(imported, 0, out)
+      Instance.exitedWith(dropped, 1, droppedSaid)
+      Instance.says(
+        droppedSaid,
+        "the body still uses what it would drop (by)",
+        "a used parameter")
+
+      Instance.exitedWith(unknown, 1, unknownSaid)
+      Instance.says(
+        unknownSaid,
+        "`y` is not one of its parameters (x, by)",
+        "unknown")
+
+      Instance.exitedWith(twice, 1, twiceSaid)
+      Instance.says(twiceSaid, "a parameter is named twice", "twice")
+
+      Instance.says(
+        Instance.said(i, [ "view", "Me.P.scale", "--raw" ]),
+        "scale(x: Int64, by: Int64)",
+        "unchanged") ]))
