@@ -74,7 +74,6 @@
 1 Darklang.Cli.Profile.lastCostLine Darklang.Stdlib.Cli.File.readText
 1 Darklang.Cli.Profile.newestFirst Darklang.Stdlib.Cli.Dir.list
 1 Darklang.Cli.Profile.newestFirst Darklang.Stdlib.List.sort
-1 Darklang.Cli.Ps.signalMachine Darklang.Stdlib.Cli.Posix.kill
 1 Darklang.Cli.Run.askAccess Darklang.Stdlib.Cli.Dir.exists
 1 Darklang.Cli.Run.complete Darklang.Stdlib.Cli.Dir.exists
 1 Darklang.Cli.Run.complete Darklang.Stdlib.Cli.Dir.list

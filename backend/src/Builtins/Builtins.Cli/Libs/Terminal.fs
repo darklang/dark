@@ -8,6 +8,7 @@ open LibExecution.Builtin.Shortcuts
 open LibExecution.Effects
 
 module VT = LibExecution.ValueType
+module Dval = LibExecution.Dval
 
 
 /// Restores terminal state if the process exits before Dark can clean up.
@@ -165,6 +166,37 @@ let fns () : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
+    { name = fn "ioTerminalMode" 0
+      typeParams = []
+      parameters =
+        [ Param.make "fd" TInt64 "The terminal's descriptor: 0, 1 or 2"
+          Param.make
+            "raw"
+            TBool
+            "Raw (true), or back to the mode the terminal started in (false)" ]
+      returnType = TypeReference.result TUnit TInt64
+      description =
+        "Raw mode reads each key as it is typed: no echo, no line editing, Ctrl+C and Ctrl+S as "
+        + "bytes rather than signals. Off goes back to the mode the terminal had when this "
+        + "process first changed it, as it also does at exit. Error holds the errno."
+      fn =
+        (function
+        | _, _, _, [| DInt64 fd; DBool raw |] ->
+          let result =
+            if fd < 0L || fd > int64 System.Int32.MaxValue then
+              Error 9
+            else
+              LibExecution.Host.terminalMode (int fd) raw
+          match result with
+          | Ok() -> Dval.resultOk KTUnit KTInt64 DUnit
+          | Error errno ->
+            Dval.resultError KTUnit KTInt64 (Dval.dint64 (int64 errno))
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.Stdin ]
       deprecated = NotDeprecated }
 
 

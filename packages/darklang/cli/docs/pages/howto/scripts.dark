@@ -191,19 +191,21 @@ Here `next` receives only the greeting. Runtime errors go to stderr too.
 ## Read input
 
 Pipe data into a script and read it a line at a time with
-@Stdlib.Cli.Stdin.readLineOrEnd, which returns `None` at the end. Save this as
-`sort.dark`:
+@Stdlib.Cli.Stdin.Reader.line, which returns the line (`None` at the end)
+and the reader for the rest. Save this as `sort.dark`:
 
 ```
-let readAll(acc: List<String>): List<String> =
-  match Cli.Stdin.readLineOrEnd() with
-  | Some(line) -> readAll([ line, ...acc ])
-  | None -> acc
+let lines(r: Cli.Stdin.Reader.Reader, acc: List<String>): List<String> =
+  match Cli.Stdin.Reader.line(r) with
+  | (Some(line), r) -> lines(r, [ line, ...acc ])
+  | (None, _) -> acc
 
 List.iter(
-  List.sort(List.unique(readAll([]))),
+  List.sort(List.unique(lines(Cli.Stdin.Reader.start(), []))),
   fun line -> printLine(line))
 ```
+
+For a single answer, @Stdlib.Cli.Stdin.readLineOrEnd reads one line.
 
 ```bash
 printf 'b\na\nb\n' | dark run sort.dark

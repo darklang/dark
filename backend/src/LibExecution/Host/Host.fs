@@ -803,6 +803,14 @@ let private posixTemp
         [ fileCheck Permission.AccessKind.Write directory ]
         (attempt (fun () -> call prefix)))
 
+/// Reading stdin is the `stdin` grant; any other descriptor is a raw POSIX operation.
+let private descriptorCheck
+  (fd : HostTypes.FileDescriptor)
+  : Result<Permission.Request, string> * string =
+  match fd with
+  | HostTypes.FileDescriptor.Raw 0 -> (Ok Permission.Request.stdin, "stdin")
+  | _ -> (Permission.Request.native "raw POSIX operation", "raw POSIX operation")
+
 /// Raw descriptors and process state require Native at this boundary too.
 /// Do not rely solely on a builtin's coarse effect metadata: scoped handle
 /// continuations will eventually enter this boundary without that gate.
@@ -1139,8 +1147,22 @@ let private resolvePosix
   | HostTypes.PosixOp.Kill(pid, signal) ->
     native (fun () -> HostPosix.kill pid signal |> unitOk)
   | HostTypes.PosixOp.FdRead(fd, count) ->
-    native (fun () ->
-      HostPosix.fdRead (rawDescriptor fd) count |> Result.map Response.Bytes)
+    let read () =
+      HostPosix.fdRead (rawDescriptor fd) count |> Result.map Response.Bytes
+    // a wait goes to the pool, so a scheduler runs its other processes meanwhile
+    let execute =
+      if HostPosix.readable (rawDescriptor fd) then attempt read else blocking read
+    withChecks [ descriptorCheck fd ] execute
+  | HostTypes.PosixOp.Poll(fd, timeoutMs) ->
+    let poll () =
+      HostPosix.pollWithin (rawDescriptor fd) timeoutMs
+      |> Result.map (fun ready -> Response.Bytes(if ready then [| 1uy |] else [||]))
+    let execute =
+      if timeoutMs = 0 || HostPosix.readable (rawDescriptor fd) then
+        attempt poll
+      else
+        blocking poll
+    withChecks [ descriptorCheck fd ] execute
   | HostTypes.PosixOp.FdSeek(fd, offset, whence) ->
     native (fun () ->
       HostPosix.fdSeek (rawDescriptor fd) offset whence
@@ -1469,6 +1491,7 @@ let private descriptorUses (op : HostTypes.PosixOp) =
   | HostTypes.PosixOp.PollDarwin(fds, _) ->
     fds |> List.map (fun (fd, _) -> fd, Metadata)
   | HostTypes.PosixOp.FdRead(fd, _)
+  | HostTypes.PosixOp.Poll(fd, _)
   | HostTypes.PosixOp.DirectoryBytes(fd, _)
   | HostTypes.PosixOp.Pread(fd, _, _) -> read fd
   | HostTypes.PosixOp.FdWrite(fd, _)
@@ -1510,6 +1533,7 @@ let private mapDescriptors map (op : HostTypes.PosixOp) =
       timeout
     )
   | HostTypes.PosixOp.FdRead(fd, n) -> HostTypes.PosixOp.FdRead(map fd, n)
+  | HostTypes.PosixOp.Poll(fd, ms) -> HostTypes.PosixOp.Poll(map fd, ms)
   | HostTypes.PosixOp.DirectoryBytes(fd, n) ->
     HostTypes.PosixOp.DirectoryBytes(map fd, n)
   | HostTypes.PosixOp.Pread(fd, n, offset) ->
@@ -1898,6 +1922,11 @@ let openFlag (flag : HostTypes.OpenFlag) : int =
 /// and on macOS, where the ioctl bridge is unsafe (see `HostPosix`).
 let terminalWindowSize (fd : int) : Option<int64 * int64> =
   HostPosix.tryTerminalWindowSize fd
+
+/// Put a terminal in raw mode, or back in the mode it started in (`HostPosix.terminalMode`).
+/// Not checked: like the size, it is how the terminal is driven, not what is read from it.
+let terminalMode (fd : int) (raw : bool) : Result<unit, int> =
+  HostPosix.terminalMode fd raw |> Result.mapError fst
 
 /// Trusted host-owned policy storage; never exposed as a Darklang builtin.
 let syncPolicyDirectory (directory : string) : unit =

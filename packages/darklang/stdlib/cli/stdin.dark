@@ -1,8 +1,74 @@
 module Darklang.Stdlib.Cli.Stdin
 
-/// Read one line from stdin, without its trailing newline; None at EOF.
+/// The terminal back in its own line mode, if a key read left it raw: it echoes and edits what
+/// is typed, and Ctrl+C interrupts. Nothing for stdin that is not a terminal.
+let cooked(): Unit =
+  let _ = terminalMode(false)
+  ()
+
+
+/// Raw mode for the terminal on stdin (true): each key as it is typed, no echo or line editing,
+/// and Ctrl+C and Ctrl+S as bytes. False puts back the mode the terminal started in, as exit
+/// also does. {{Error 25}} when stdin is not a terminal.
+let terminalMode(raw: Bool): Result<Unit, Int64> =
+  Builtin.ioTerminalMode(0, raw)
+
+
+/// Stdin's next line, through its ending, read <param count> bytes at a time; and the reader
+/// holding what was read past it. What is left at the end has no ending; None after that.
+let __lineBytes(reader: Reader.Reader, count: Int64): (Option<Bytes> * Reader.Reader) =
+  let held = reader.held
+  let at = reader.at
+  let length = Bytes.length(held)
+  match Bytes.indexOfFrom(held, 10, at) with
+  | Some(i) -> (Some(__slice(held, at, i + 1)), { reader with at = i + 1 })
+  | None ->
+    if reader.ended then
+      if at == length then
+        (None, reader)
+      else
+        (Some(__slice(held, at, length)), { reader with at = length })
+    else
+      let rest = __slice(held, at, length)
+      match Builtin.syscallRead(0, count) with
+      | Ok(chunk) when Bool.not(Bytes.isEmpty(chunk)) ->
+        __lineBytes({ reader with held = Bytes.concat(rest, chunk), at = 0 }, count)
+      | Error(4) -> __lineBytes(reader, count)
+      | _ -> __lineBytes({ reader with held = rest, at = 0, ended = true }, count)
+
+
+/// A line read the way one-off reads need it: a terminal hands over at most a line per read, and
+/// other stdin is read a byte at a time, so nothing after the line is taken from the next read.
+/// <fn Reader.line> reads many lines faster.
+let __oneLine(): Option<Bytes> =
+  cooked()
+  let count = if Sys.isTerminal(0) then 4096 else 1
+  let (line, _) = __lineBytes(Reader.start(), count)
+  line |> Option.map(fun bytes -> __withoutEnding(bytes))
+
+
+/// <param bytes> without its line ending, `\n` or `\r\n`.
+let __withoutEnding(bytes: Bytes): Bytes =
+  __withoutLast(__withoutLast(bytes, 10), 13)
+
+
+/// <param bytes> without its last byte when that is <param byte>.
+let __withoutLast(bytes: Bytes, byte: UInt8): Bytes =
+  let last = Bytes.length(bytes) - 1
+  match Bytes.getAt(bytes, last) with
+  | Ok(b) when b == byte -> Bytes.take(bytes, last)
+  | _ -> bytes
+
+
+/// <param bytes> from <param start> up to <param end>, which the reader keeps in range.
+let __slice(bytes: Bytes, start: Int64, end: Int64): Bytes =
+  Bytes.slice(bytes, start, end) |> Result.withDefault(Bytes.empty)
+
+
+/// Read one line from stdin, without its line ending; None at EOF. Bytes that are not UTF-8
+/// read as U+FFFD; <fn checkedReadLine> refuses them instead.
 let readLineOrEnd(): Option<String> =
-  Builtin.stdinReadLine()
+  __oneLine() |> Option.map(Utf8.decodeWithReplacement)
 
 
 /// Like <fn readLineOrEnd>, but "" at EOF.
@@ -22,17 +88,86 @@ impl Display for ReadLineError =
     | NotUtf8 -> "the input is not UTF-8"
 
 
-/// Read one line from stdin, without its trailing newline: {{Ok None}} at EOF, or
-/// {{Error NotUtf8}} where <fn readLineOrEnd> raises.
+/// Read one line from stdin, without its line ending: {{Ok None}} at EOF, or {{Error NotUtf8}}
+/// when the line is not valid UTF-8.
 let checkedReadLine(): Result<Option<String>, ReadLineError> =
-  Builtin.stdinCheckedReadLine() |> Result.mapError(fun _ -> ReadLineError.NotUtf8)
+  __checked(__oneLine())
 
 
-/// Read all of stdin, until EOF. An Error when it is not valid UTF-8, naming the first bad
-/// bytes: {{Error "stdin is not valid UTF-8: FF"}}.
+let __checked(line: Option<Bytes>): Result<Option<String>, ReadLineError> =
+  match line with
+  | None -> Ok(None)
+  | Some(bytes) ->
+    match Utf8.decode(bytes) with
+    | Ok(line) -> Ok(Some(line))
+    | Error(_) -> Error(ReadLineError.NotUtf8)
+
+
+/// Read all of stdin, until EOF. An Error when it is not valid UTF-8, saying where:
+/// {{Error "stdin: Invalid UTF-8 at byte 0: FF"}}.
 let readAll(): Result<String, String> =
-  Builtin.stdinReadAll()
-  |> Result.mapError(fun bad -> $"stdin is not valid UTF-8: {Base16.encode(bad)}")
+  Reader.rest(Reader.start())
+
+
+/// Stdin read 64 KB at a time, for reading many lines: what was read past the last line handed
+/// out stays in the reader, and the next read starts there.
+///
+/// ```
+/// let lines(reader: Cli.Stdin.Reader.Reader, acc: List<String>): List<String> =
+///   match Cli.Stdin.Reader.line(reader) with
+///   | (Some(line), reader) -> lines(reader, [ line, ...acc ])
+///   | (None, _) -> List.reverse(acc)
+///
+/// lines(Cli.Stdin.Reader.start(), [])
+/// ```
+module Reader =
+  /// `held[at..]` is read but not handed out yet; `ended` once stdin has no more.
+  type Reader =
+    { held: Bytes
+      at: Int64
+      ended: Bool }
+
+
+  /// A reader with nothing read yet.
+  let start(): Reader =
+    Reader { held = Bytes.empty, at = 0, ended = false }
+
+
+  /// The next line, without its ending (`\n` or `\r\n`), and the reader for the rest; None at
+  /// the end. Bytes that are not UTF-8 read as U+FFFD; <fn checkedLine> refuses them instead.
+  let line(reader: Reader): (Option<String> * Reader) =
+    let (line, reader) = __next(reader)
+    (Option.map(line, Utf8.decodeWithReplacement), reader)
+
+
+  /// Like <fn line>, but {{Error NotUtf8}} when the line is not valid UTF-8.
+  let checkedLine(reader: Reader): (Result<Option<String>, ReadLineError> * Reader) =
+    let (line, reader) = __next(reader)
+    (__checked(line), reader)
+
+
+  let __next(reader: Reader): (Option<Bytes> * Reader) =
+    let _ = if reader.ended then () else cooked()
+    let (line, reader) = __lineBytes(reader, 65536)
+    (Option.map(line, fun bytes -> __withoutEnding(bytes)), reader)
+
+
+  /// All the rest of stdin, until EOF. An Error when it is not valid UTF-8, saying where.
+  let rest(reader: Reader): Result<String, String> =
+    let _ = if reader.ended then () else cooked()
+    let go(chunks: List<Bytes>): Bytes =
+      if reader.ended then
+        Bytes.concatAll(List.reverse(chunks))
+      else
+        match Builtin.syscallRead(0, 65536) with
+        | Ok(chunk) when Bool.not(Bytes.isEmpty(chunk)) -> go(List.prepend(chunks, chunk))
+        | Error(4) -> go(chunks)
+        | _ -> Bytes.concatAll(List.reverse(chunks))
+
+    let held = __slice(reader.held, reader.at, Bytes.length(reader.held))
+    go([ held ])
+    |> Utf8.decode
+    |> Result.mapError(fun e -> $"stdin: {e}")
 
 
 /// Read one line WITHOUT echoing it, for a secret typed at a prompt.
@@ -74,7 +209,9 @@ let readSecret(): String =
             beforeNewline
           | [] -> go(acc, pending)
 
-    go("", Input.nothing())
+    let secret = go("", Input.nothing())
+    cooked()
+    secret
 
 
 module Key =
@@ -1265,11 +1402,42 @@ module Input =
     | _ -> plain(Alt.NoAlt, bytes)
 
 
-  /// Bytes typed within <param waitMs>; all of them, or none.
-  let __more(waitMs: Int64): List<Int64> =
-    Builtin.stdinReadInput(waitMs)
+  let __ints(bytes: Bytes): List<Int64> =
+    bytes
     |> Bytes.toList
     |> List.map(fun b -> UInt8.toInt64(b))
+
+
+  /// What is typed within <param waitMs>, below zero however long that takes: Error 4 when the
+  /// terminal is resized first.
+  let __within(waitMs: Int64): Result<Bytes, Int64> =
+    match Builtin.syscallPoll(0, waitMs) with
+    | Ok(true) -> Builtin.syscallRead(0, 4096)
+    | Ok(false) -> Ok(Bytes.empty)
+    | Error(e) -> Error(e)
+
+
+  /// Bytes typed within <param waitMs>; all of them, or none. Nothing for stdin that is not a
+  /// terminal: it has no keys.
+  let __more(waitMs: Int64): List<Int64> =
+    if Sys.isTerminal(0) then
+      match __within(waitMs) with
+      | Ok(bytes) -> __ints(bytes)
+      | Error(_) -> []
+    else
+      []
+
+
+  /// The next bytes typed, however long that takes; none for a resize. Stdin that is not a
+  /// terminal, or one that closed, reads as Escape, which every view takes as "quit".
+  let __wait(): List<Int64> =
+    if Sys.isTerminal(0) then
+      match __within(-1) with
+      | Error(4) -> []
+      | Ok(bytes) when Bool.not(Bytes.isEmpty(bytes)) -> __ints(bytes)
+      | _ -> [ 27 ]
+    else
+      [ 27 ]
 
 
   /// The first event in <param bytes>, waiting a little for the rest of a sequence split across
@@ -1361,11 +1529,13 @@ module Input =
 
 
   /// The next read: a key, a paste, a burst of one key, or a mouse event; and what is left for
-  /// the read after it.
+  /// the read after it. Puts the terminal in raw mode and leaves it so, so keys typed between
+  /// reads are neither echoed nor edited; <fn cooked> undoes it.
   let read(pending: Pending): (KeyRead.KeyRead * Pending) =
+    let _ = terminalMode(true)
     match pending.bytes with
     | [] ->
-      match __more(-1) with
+      match __wait() with
       | [] -> (resized(), nothing())
       | bytes -> __first(Pending { bytes = bytes, held = false })
     | _ -> __first(pending)

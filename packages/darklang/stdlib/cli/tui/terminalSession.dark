@@ -101,8 +101,11 @@ let armRestoreGuard(sequence: String): Unit =
   Builtin.cliTerminalRestoreArm(sequence)
 
 
+/// The terminal is the shell's again: nothing to restore at exit, and back in its line mode, so
+/// Ctrl+C interrupts what runs next.
 let disarmRestoreGuard(): Unit =
   Builtin.cliTerminalRestoreDisarm()
+  Stdin.cooked()
 
 
 /// Return the session status for a view mode.

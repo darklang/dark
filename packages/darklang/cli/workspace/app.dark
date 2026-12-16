@@ -54,12 +54,18 @@ let onKey(
   : Component.Step<State> =
   // Clear the selection and divider highlights on the next keypress.
   let state = { state with selection = None, resizing = None, hovering = None }
-  match handleKey(state, key, modifiers, keyChar) with
-  | Continue(s) -> Component.Step.Stay(s)
-  // Stop any server started by the workspace when it exits.
-  | Exit(s) -> Component.Step.Exit(servingStopped(s, Said.Quietly))
-  // Hand off to a foreground command; the CLI returns to the workspace (state s) when it exits.
-  | Launch(s, cmd) -> Component.Step.Launch(s, cmd)
+  // Review closes on Ctrl+C. Everywhere else it interrupts, as it would at a shell.
+  if
+    modifiers.ctrl && key == Cli.Stdin.Key.Key.C && Option.isNone(state.onboarding.workspace.review)
+  then
+    Component.Step.Pass(state)
+  else
+    match handleKey(state, key, modifiers, keyChar) with
+    | Continue(s) -> Component.Step.Stay(s)
+    // Stop any server started by the workspace when it exits.
+    | Exit(s) -> Component.Step.Exit(servingStopped(s, Said.Quietly))
+    // Hand off to a foreground command; the CLI returns to the workspace (state s) when it exits.
+    | Launch(s, cmd) -> Component.Step.Launch(s, cmd)
 
 
 /// Handle a mouse event. For wheel events, <param notches> counts the steps.

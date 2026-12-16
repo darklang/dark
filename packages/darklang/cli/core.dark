@@ -17,6 +17,9 @@ type SubAppAction =
   /// Hand off to another command (e.g. a browser launching a foreground app), replacing this page.
   | LaunchCommand(String)
 
+  /// The page has no use for the key, so the CLI does what it does with it: Ctrl+C interrupts.
+  | Pass
+
 
 type SubApp =
   { onKey: (Cli.Stdin.Key.Key, Cli.Stdin.Modifiers.Modifiers, Option<String>) ->

@@ -61,7 +61,7 @@ let clearPromptRegion(state: AppState): AppState =
 let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
   let (action, newApp) = step
   match action with
-  | Continue -> { state with currentPage = Page.SubApp(newApp) }
+  | Continue | Pass -> { state with currentPage = Page.SubApp(newApp) }
   | Save ->
     // A failed save can leave a message on the page.
     let saved = newApp.onSave()
@@ -127,28 +127,34 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
     | _ -> launched
 
 
+/// Ctrl+C that a full-screen page passed up: the terminal is handed back, then the CLI gets the
+/// SIGINT a Ctrl+C at a shell would send, so it ends the way an interrupt does.
+let interrupted(state: AppState, app: SubApp): AppState =
+  app.onTerminate()
+  let _ = Builtin.syscallKill(Builtin.syscallGetpid(), 2)
+  { state with isExiting = true }
+
+
 let handleKeyInput(
   state: AppState,
   key: Cli.Stdin.Key.Key,
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : AppState =
-  // Ctrl+C exits from any page
+  // Ctrl+C exits from any page, and interrupts from a full-screen page that has no use for it
   if modifiers.ctrl && key == Cli.Stdin.Key.Key.C then
-    let state =
-      match state.currentPage with
-      | MainPrompt -> clearPromptRegion(state)
-      | CompletionPicker(session) ->
-        let _stopped = CompletionPicker.stop(session)
-        state
-      | InteractiveNav(session) ->
-        let _stopped = Cli.Tui.TerminalSession.stop(session.terminal)
-        state
-      | SubApp(app) ->
-        app.onTerminate()
-        state
-
-    { state with isExiting = true }
+    match state.currentPage with
+    | MainPrompt -> { clearPromptRegion(state) with isExiting = true }
+    | CompletionPicker(session) ->
+      let _stopped = CompletionPicker.stop(session)
+      { state with isExiting = true }
+    | InteractiveNav(session) ->
+      let _stopped = Cli.Tui.TerminalSession.stop(session.terminal)
+      { state with isExiting = true }
+    | SubApp(app) ->
+      match app.onKey(key, modifiers, keyChar) with
+      | Pass, passed -> interrupted(state, passed)
+      | step -> applySubAppStep(state, step)
   else
     match state.currentPage with
     | MainPrompt ->

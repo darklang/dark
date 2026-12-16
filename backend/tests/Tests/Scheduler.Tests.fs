@@ -282,45 +282,46 @@ let private hostAwaitTimerOrKey =
   }
 
 
-let private readKeyDoesNotBlock =
-  testTask "readKey in one process does not stop a sleep in another" {
-    Gates.reset ()
+let private syscallPollDoesNotBlock =
+  testTask "syscallPoll in one process does not stop a sleep in another" {
     Trace.take () |> ignore<List<string>>
-    let state = onVirtualClock (executionStateFor pmPT false)
-    // The fake terminal: one key, once the test says so.
-    HE.sources.readInput <- Some(fakeTerminal 40L)
-    try
-      let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
-      let! (reader : Scheduler.Process) =
-        spawn
-          s
-          state
-          """let (k, _) = Stdlib.Cli.Stdin.readKey(Stdlib.Cli.Stdin.Input.nothing())
-let _ = Builtin.testTrace("key")
-k"""
-      let! (sleeper : Scheduler.Process) =
-        spawn
-          s
-          state
-          """let _ = Stdlib.Cli.Posix.sleep(20.0)
+    // the real clock: a virtual one waits for the read in flight before it moves
+    let state = executionStateFor pmPT false
+    let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
+    let! (reader : Scheduler.Process) =
+      spawn
+        s
+        state
+        """let child = Builtin.unwrap(Builtin.runtimeChildStart("/bin/sh", [ "-c", "sleep 2; echo x" ], false))
+match Builtin.unwrap(Builtin.runtimeChildDescriptors(child)) with
+| [ _, stdout, _ ] ->
+  let _ = Builtin.unwrap(Builtin.syscallPoll(stdout, 10000))
+  let read = Builtin.unwrap(Builtin.syscallRead(stdout, 16))
+  let _ = Builtin.testTrace("read")
+  Stdlib.Utf8.decodeWithReplacement(read)
+| _ -> "no pipes"
+"""
+    let! (sleeper : Scheduler.Process) =
+      spawn
+        s
+        state
+        """let _ = Stdlib.Cli.Posix.sleep(20.0)
 Builtin.testTrace("slept")
 """
-      let running = runOnThread s reader
-      let! sleptResult = s.Await sleeper
-      expectOk sleptResult "the sleeper" |> ignore<RT.Dval>
-      Expect.equal
-        (Trace.take ())
-        [ "slept" ]
-        "the sleeper finished while readKey waited"
-      match reader.status with
-      | Scheduler.Parked(Scheduler.OnEvent [ HE.EventSpec.Key ]) -> ()
-      | other -> failtest $"the reader should be parked on a key, was {other}"
-      Gates.release 40L
-      let! result = running
-      expectX (expectOk result "the reader") "the key the terminal produced"
-      Expect.equal (Trace.take ()) [ "key" ] "the reader ran on after its key"
-    finally
-      HE.sources.readInput <- None
+    let running = runOnThread s reader
+    let! sleptResult = s.Await sleeper
+    expectOk sleptResult "the sleeper" |> ignore<RT.Dval>
+    Expect.equal
+      (Trace.take ())
+      [ "slept" ]
+      "the sleeper finished while syscallPoll waited"
+    Expect.isFalse running.IsCompleted "the reader is still waiting for its child"
+    let! result = running
+    Expect.equal
+      (expectOk result "the reader")
+      (RT.DString "x\n")
+      "what the child wrote"
+    Expect.equal (Trace.take ()) [ "read" ] "the reader ran on after its read"
   }
 
 
@@ -337,7 +338,7 @@ let private fakeStdin (gate : int64) (reads : int ref) =
 
 let private readLineDoesNotBlock =
   testTask
-    "readLine in one process parks it, and a sleep in another finishes meanwhile" {
+    "a wait for a line of stdin parks its process, and a sleep in another finishes meanwhile" {
     Gates.reset ()
     Trace.take () |> ignore<List<string>>
     let state = onVirtualClock (executionStateFor pmPT false)
@@ -349,7 +350,7 @@ let private readLineDoesNotBlock =
         spawn
           s
           state
-          """let l = Stdlib.Cli.Stdin.readLine()
+          """let l = (Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.StdinLine ])).event
 let _ = Builtin.testTrace("line")
 l"""
       let! (sleeper : Scheduler.Process) =
@@ -365,13 +366,16 @@ Builtin.testTrace("slept")
       Expect.equal
         (Trace.take ())
         [ "slept" ]
-        "the sleeper finished while readLine waited"
+        "the sleeper finished while the line was awaited"
       match reader.status with
       | Scheduler.Parked(Scheduler.OnEvent [ HE.EventSpec.StdinLine ]) -> ()
       | other -> failtest $"the reader should be parked on a line, was {other}"
       Gates.release 50L
       let! result = running
-      Expect.equal (expectOk result "the reader") (RT.DString "line 1") "the line"
+      match expectOk result "the reader" with
+      | RT.DEnum(_, _, _, "Stdin", [ line ]) ->
+        Expect.equal line (RT.DString "line 1") "the line"
+      | other -> failtest $"expected Stdin, got {other}"
     finally
       HE.sources.readStdin <- None
   }
@@ -3480,7 +3484,7 @@ let tests =
         budgetYields
         unkeptResultIsNotKept
         hostAwaitTimerOrKey
-        readKeyDoesNotBlock
+        syscallPollDoesNotBlock
         readLineDoesNotBlock
         accessIsPerProcess
         killWakesAParkedProcess

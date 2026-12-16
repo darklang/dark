@@ -849,6 +849,57 @@ let fdRead (fd : int) (count : int) : Result<byte[], int * string> =
     let n = read_raw (fd, buf, count)
     if n < 0 then Error(lastError ()) else Ok(buf[0 .. n - 1])
 
+/// A terminal resize that no unbounded `pollWithin` has reported yet.
+module private Resize =
+  // set by the signal, taken by a read: the kernel's pending signal, as the runtime sees it
+  let mutable private pending = false
+
+  let private registration =
+    lazy
+      (try
+        Some(
+          PosixSignalRegistration.Create(
+            PosixSignal.SIGWINCH,
+            fun _ -> pending <- true
+          )
+        )
+       with _ ->
+         None)
+
+  let arm () : unit = registration.Force() |> ignore<Option<PosixSignalRegistration>>
+
+  let take () : bool =
+    if pending then
+      pending <- false
+      true
+    else
+      false
+
+/// Whether a read of `fd` would answer now: there is something, or it is at its end.
+let readable (fd : int) : bool =
+  match pollDescriptors isMac [ (fd, 1) ] 0 with
+  | Ok revents -> BitConverter.ToInt16(revents, 6) <> 0s
+  | Error _ -> false
+
+/// Wait up to `ms` for `fd` to have something to read, or to reach its end: false when the time
+/// passes first. Below zero it waits for as long as it takes, unless the terminal is resized
+/// meanwhile: EINTR, so a full-screen view can repaint.
+let pollWithin (fd : int) (ms : int) : Result<bool, int * string> =
+  if ms < 0 then Resize.arm ()
+  let started = Diagnostics.Stopwatch.StartNew()
+  let rec wait () =
+    if ms < 0 && Resize.take () then
+      Error(4, "the terminal was resized")
+    else
+      let left = if ms < 0 then 15 else max 0 (ms - int started.ElapsedMilliseconds)
+      let timedOut () = ms >= 0 && int started.ElapsedMilliseconds >= ms
+      match pollDescriptors isMac [ (fd, 1) ] left with
+      | Ok revents when BitConverter.ToInt16(revents, 6) <> 0s -> Ok true
+      | Ok _
+      | Error(4, _) -> if timedOut () then Ok false else wait ()
+      | Error e -> Error e
+  wait ()
+
 /// The key reader's read of the terminal: wait up to `ms` for stdin to have something, then read
 /// what is there. None when nothing arrived; empty when stdin closed. Only fd 0, which the builtin
 /// asking has already been allowed (`Stdin`), so it goes around `Host.perform`.
@@ -887,6 +938,87 @@ let tryTerminalWindowSize (fd : int) : Option<int64 * int64> =
         None
     finally
       Marshal.FreeHGlobal buffer
+
+/// A terminal's termios, through TCGETS (TIOCGETA on macOS). 128 bytes covers both layouts.
+let private terminalModeBytes (fd : int) : Result<byte[], int * string> =
+  let request = if isMac then 0x40487413UL else 0x5401UL
+  let buffer = Marshal.AllocHGlobal 128
+  try
+    Marshal.Copy(Array.zeroCreate<byte> 128, 0, buffer, 128)
+    if ioctl_raw (fd, request, buffer) = 0 then
+      let bytes = Array.zeroCreate<byte> 128
+      Marshal.Copy(buffer, bytes, 0, 128)
+      Ok bytes
+    else
+      Error(lastError ())
+  finally
+    Marshal.FreeHGlobal buffer
+
+/// Set a termios through TCSETS (TIOCSETA), unless it is already so: setting it from a
+/// background job would stop the process.
+let private setTerminalModeBytes
+  (fd : int)
+  (mode : byte[])
+  : Result<unit, int * string> =
+  match terminalModeBytes fd with
+  | Ok current when current = mode -> Ok()
+  | Error e -> Error e
+  | Ok _ ->
+    let request = if isMac then 0x80487414UL else 0x5402UL
+    let buffer = Marshal.AllocHGlobal 128
+    try
+      Marshal.Copy(mode, 0, buffer, 128)
+      if ioctl_raw (fd, request, buffer) = 0 then Ok() else Error(lastError ())
+    finally
+      Marshal.FreeHGlobal buffer
+
+/// The standard descriptors' modes when this process first changed one, to go back to, and
+/// again at exit.
+let private startModes : Lazy<Map<int, byte[]>> =
+  lazy
+    (let modes =
+      [ 0; 1; 2 ]
+      |> List.choose (fun fd ->
+        terminalModeBytes fd |> Result.toOption |> Option.map (fun m -> fd, m))
+      |> Map.ofList
+     AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
+       for KeyValue(fd, mode) in modes do
+         setTerminalModeBytes fd mode |> ignore<Result<unit, int * string>>)
+     modes)
+
+/// Raw: no echo, no line editing, no signal keys or flow control, a read answers each byte.
+/// The flags darkc clears too.
+let private rawMode (mode : byte[]) : byte[] =
+  let raw = Array.copy mode
+  let clear (offset : int) (bits : uint32) =
+    let value = BitConverter.ToUInt32(raw, offset) &&& ~~~bits
+    BitConverter.GetBytes(value).CopyTo(raw, offset)
+  if isMac then
+    // tcflag_t is 8 bytes; the flags all sit in the low 4
+    clear 0 0x7C0u // INLCR IGNCR ICRNL IXON IXOFF
+    clear 24 0x598u // ECHO ECHONL ISIG ICANON IEXTEN
+    raw[48] <- 1uy // VMIN
+    raw[49] <- 0uy // VTIME
+  else
+    clear 0 0x5C0u // INLCR IGNCR ICRNL IXON
+    clear 12 0x804Bu // ISIG ICANON ECHO ECHONL IEXTEN
+    raw[23] <- 1uy // VMIN
+    raw[22] <- 0uy // VTIME
+  raw
+
+/// Put a terminal in raw mode, or back in the mode it had when this process first changed it.
+/// Only a standard descriptor has a mode to go back to (ENOTTY for any other).
+let terminalMode (fd : int) (raw : bool) : Result<unit, int * string> =
+  if isWasm || OperatingSystem.IsWindows() then
+    Error(38, "unavailable")
+  else
+    let start = startModes.Force() |> Map.tryFind fd
+    match raw, start with
+    | true, Some mode -> setTerminalModeBytes fd (rawMode mode)
+    | true, None ->
+      terminalModeBytes fd |> Result.bind (rawMode >> setTerminalModeBytes fd)
+    | false, Some mode -> setTerminalModeBytes fd mode
+    | false, None -> Error(25, "no mode to go back to")
 
 /// `--no-input`: a terminal on stdin becomes `/dev/null`, so nothing in this process or its
 /// children reads the keyboard, and everything that asks whether stdin is a terminal hears no.

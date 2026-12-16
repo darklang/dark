@@ -48,7 +48,7 @@ val knownGroups =
     ("http", "HTTP")
     ("regex", "Regex")
     ("cli", "CLI")
-    ("stdin", "Stdin")
+    ("io", "I/O")
     ("stdout", "Stdout")
     ("syscall", "Syscall")
     ("host", "Host")

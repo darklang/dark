@@ -121,6 +121,12 @@ let await(watch: Watch, specs: List<EventSpec>): Awaited =
   // typed already: no need to wait
   | None when watch.input.bytes != [] && List.contains(specs, EventSpec.Key) -> key(watch.input)
   | None ->
+    let _ =
+      if List.contains(specs, EventSpec.Key) then
+        Cli.Stdin.terminalMode(true)
+      else
+        Ok()
+
     match Builtin.hostAwait(specs) with
     | Key(bytes) ->
       match List.map(Bytes.toList(bytes), fun b -> UInt8.toInt64(b)) with
