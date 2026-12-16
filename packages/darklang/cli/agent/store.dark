@@ -6,7 +6,7 @@ module Darklang.Cli.Agent.Store
 /// Run <param f> on the session's branch, so names resolve as that branch sees them.
 let onBranch(ctx: Tools.Context, f: AppState -> 'a): 'a =
   let app = Sessions.enter(ctx.app, ctx.session)
-  SCM.PackageOps.onBranch(app.currentBranchId, fun () -> f(app))
+  f(app)
 
 
 val listCap = 40
