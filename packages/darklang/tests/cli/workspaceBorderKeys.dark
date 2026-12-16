@@ -1,0 +1,33 @@
+/// Moving a pane border from the keyboard with ⌥⇧← and ⌥⇧→.
+module Darklang.Cli.Tests.WorkspaceBorderKeys
+
+let nudged(st: Cli.Workspace.State, by: Int64): (Int64 * Int64) =
+  let body = Cli.UI.Layout.Region { top = 4, left = 1, rows = 20, cols = 200 }
+  Cli.Workspace.sideWidths(Cli.Workspace.borderNudgedIn(st, body, by), 200)
+
+
+// The tree's border moves while the tree has the keyboard or nothing is open on the right, and the
+// panel's otherwise. Both keep their minimum widths, and the prompt keeps its room.
+test borderKeys =
+  let start =
+    Cli.Workspace.switchUx(
+      Cli.Workspace.initialState(
+        SCM.Branch.mainBranchId,
+        None,
+        "test-instance"),
+      Cli.Workspace.Ux.Workspace)
+
+  let alone = Cli.Workspace.treeFocused(start, Cli.Workspace.Keys.Away)
+  let shown = Cli.Workspace.showText(alone, "Me", "module", [ "let x = 1" ])
+  let inTree = Cli.Workspace.treeFocused(shown, Cli.Workspace.Keys.ToPane)
+  Test.all(
+    [ nudged(alone, 4) |> Test.equal((60, 0))
+
+      nudged(inTree, 0 - 4) |> Test.equal((52, 90))
+
+      nudged(shown, 4) |> Test.equal((56, 86))
+
+      nudged(inTree, 0 - 100) |> Test.equal((Cli.Workspace.treeMinCols, 90))
+
+      nudged(shown, 0 - 200)
+      |> Test.equal((56, 200 - 56 - Cli.Workspace.promptMinCols)) ])
