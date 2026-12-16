@@ -277,7 +277,7 @@ test docOnlyEditShows = Instance.withInstance(fun i ->
     Instance.output(
       i,
       [ "eval"
-        "Darklang.Cli.Workspace.sourceDiffFor(Darklang.SCM.Conflicts.onBranch(), \"Me.Bill.cents\") |> Darklang.Cli.SourceDiff.hunks |> Stdlib.List.contains(\"+ /// whole cents\")" ])
+        "Darklang.Cli.Workspace.sourceDiffFor(Darklang.SCM.Branches.current(), \"Me.Bill.cents\") |> Darklang.Cli.SourceDiff.hunks |> Stdlib.List.contains(\"+ /// whole cents\")" ])
 
   let _ = Instance.ran(i, [ "commit", "doc cents", "-y" ])
   let _ = Instance.ran(i, [ "switch", "main" ])
