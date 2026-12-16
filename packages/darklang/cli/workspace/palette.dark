@@ -117,8 +117,8 @@ let paletteRows(state: State): List<PaletteRow> =
         "permissions, approvals and config",
         paletteCtrl(Stdlib.Cli.Stdin.Key.Key.G))
 
-      row("keys", "", "show keybindings by screen", PaletteDo.Run("keys"))
-      row("help", "?", "what you can type", PaletteDo.Run("help"))
+      row("keys", "?", "show keybindings by screen", PaletteDo.Run("keys"))
+      row("help", "", "what you can type", PaletteDo.Run("help"))
       row(
         "show traces",
         "^t",

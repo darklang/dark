@@ -134,7 +134,18 @@ let onboardingLayout(
   inner: Stdlib.Cli.UI.Layout.Region)
   : (List<String> * Int64 * Int64) =
   let o = state.onboarding
-  let maxFit = Stdlib.max(1, inner.cols - 1)
+  let full = Stdlib.max(1, inner.cols - 1)
+  // the side panel covers the right of the scrollback, so wrap short of it instead of under it
+  let maxFit =
+    if state.ux == Ux.Workspace && (panelUp(state) || Stdlib.Option.isSome(o.workspace.help)) then
+      let panel = panelRegion(state, bodyArea(state, bodyRegionNow()))
+      if panel.left > inner.left + 20 then
+        Stdlib.min(full, panel.left - inner.left - 1)
+      else
+        full
+    else
+      full
+
   let wrapped =
     if isExperiment(state) then
       o.log |> listFlatMap(fun line -> experimentTranscript(line, inner.cols))
@@ -382,6 +393,12 @@ let renderPromptPanes(
 
 /// Prompt keyboard shortcuts.
 let onboardingHints(state: State): String =
+  match state.onboarding.workspace.dialog with
+  | Some(Quit(from)) -> Frame.formatHints(dialogKeys(Dialog.Quit(from)))
+  | _ -> onboardingHintsRest(state)
+
+
+let onboardingHintsRest(state: State): String =
   if isExperiment(state) then
     experimentFooter(state)
   else if state.ux == Ux.Workspace then
@@ -685,13 +702,22 @@ let handleOnboardingKey(
   let o = state.onboarding
   let (_w, h) = Terminal.getSize()
   let page = Stdlib.max(1, h - 6)
+  let quitting =
+    match o.workspace.dialog with
+    | Some(Quit(from)) -> Some(from)
+    | _ -> None
+
   let workspaceStep =
-    if state.ux == Ux.Workspace && o.confirm == "" then
+    if Stdlib.Option.isSome(quitting) then
+      None
+    else if state.ux == Ux.Workspace && o.confirm == "" then
       handleWorkspaceKey(state, key, modifiers, keyChar)
     else
       None
 
-  if Stdlib.Option.isSome(workspaceStep) then
+  if Stdlib.Option.isSome(quitting) then
+    quitAnswered(state, Stdlib.Option.withDefault(quitting, ""), keyChar)
+  else if Stdlib.Option.isSome(workspaceStep) then
     Stdlib.Option.withDefault(workspaceStep, Step.Continue(state))
   else if o.confirm != "" then
     // Only y or Y confirms. Enter and Esc both cancel.
@@ -723,8 +749,8 @@ let handleOnboardingKey(
       if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.U then
         withField(Stdlib.Cli.UI.TextField.empty)
       else if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.D && o.field.text == "" then
-        // Ctrl+D exits only at an empty prompt.
-        Step.Exit(state)
+        // Ctrl+D quits only at an empty prompt, after asking like q⏎.
+        Step.Continue(quitAsked(state))
       else if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.N then
         // Skip this suggestion without running it.
         if o.byMenu then Step.Continue(tourMoved(state, 1)) else Step.Continue(state)
@@ -762,7 +788,9 @@ let handleOnboardingKey(
           let line = if typed == "" then onboardingSuggestion(o) else typed
           // Check for quit commands only after Enter.
           if typed == "q" || typed == "quit" || typed == "exit" then
-            Step.Exit(state)
+            Step.Continue(
+              quitAsked(
+                { state with onboarding = { o with field = Stdlib.Cli.UI.TextField.empty } }))
           else if line == "" then
             Step.Continue(state)
           else if o.byMenu && tourOnAi(o.menu) then
@@ -797,8 +825,10 @@ let handleOnboardingKey(
             if line == "" then
               Step.Continue(state)
             else if line == "q" || line == "quit" || line == "exit" then
-              // A pasted quit, or `q` and Enter arriving together, quits as typing them does.
-              Step.Exit(state)
+              // A pasted quit, or `q` and Enter arriving together, asks as typing them does.
+              Step.Continue(
+                quitAsked(
+                  { state with onboarding = { o with field = Stdlib.Cli.UI.TextField.empty } }))
             else if state.ux == Ux.Workspace then
               // A terminal can deliver the typed text and Enter as one paste event, so a pasted
               // line takes the same path as a typed one: `conflicts` opens the list, `let` a form.

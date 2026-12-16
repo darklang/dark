@@ -428,6 +428,13 @@ type ReviewChange =
 
 
 /// Review entries, selection and scroll position.
+/// What review is asking before it discards.
+type ReviewAsk =
+  | Nothing
+  | DiscardIt
+  | DiscardAll
+
+
 type ReviewMode =
   { changes: List<ReviewChange>
 
@@ -436,7 +443,7 @@ type ReviewMode =
     scroll: Int64
 
     /// Pending discard confirmation.
-    confirming: Bool
+    confirming: ReviewAsk
 
     /// Commit message field, present while entering a message.
     message: Option<Stdlib.Cli.UI.TextField.State>
@@ -503,8 +510,13 @@ type ConflictChoice =
 
 type Dialog =
   | BranchAction(BranchOperation, BranchChoice)
+
   | Resolve(String, String, ConflictChoice)
+
   | DeleteTrace(String)
+
+  /// Quit dark, from a sub-app (`the tour`) or from the workspace ("").
+  | Quit(String)
 
 
 /// Both layouts share the same open files, draft, history and shortcuts.

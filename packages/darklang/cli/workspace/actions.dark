@@ -29,6 +29,43 @@ let dialogTitle(dialog: Dialog): String =
     | KeepTheirs -> $"Keep their version of {name}?"
     | Acknowledge -> $"Accept the current resolution for {name}?"
   | DeleteTrace(id) -> $"Permanently delete trace {Text.shortIdText(id)}?"
+  | Quit("") -> "Quit dark?"
+  | Quit(from) -> $"Quit dark, or just leave {from}?"
+
+
+/// The keys a dialog takes, as the footer shows them.
+let dialogKeys(dialog: Dialog): List<(String * String)> =
+  match dialog with
+  | Quit("") -> [ ("y", "quit dark"), ("esc", "stay") ]
+  | Quit(_) -> [ ("y", "quit dark"), ("w", "back to the workspace"), ("esc", "stay") ]
+  | _ -> [ ("y", "confirm"), ("esc", "cancel") ]
+
+
+/// Ask before quitting. From the tour or the experiment, going back to the workspace is offered
+/// too.
+let quitAsked(state: State): State =
+  let from =
+    if state.ux == Ux.Tour then
+      "the tour"
+    else if isExperiment(state) then
+      "the experiment"
+    else
+      ""
+
+  askDialog(state, Dialog.Quit(from))
+
+
+let quitAnswered(state: State, from: String, ch: Option<String>): Step =
+  let closed = withWorkspace(state, { state.onboarding.workspace with dialog = None })
+  if ch == Some("y") || ch == Some("Y") then
+    Step.Exit(closed)
+  else if from != "" && ch == Some("w") then
+    if state.ux == Ux.Tour then
+      Step.Continue(switchUx(closed, Ux.Workspace))
+    else
+      Step.Continue(withLayout(closed, ScreenLayout.Classic))
+  else
+    Step.Continue(closed)
 
 
 let renderDialog(
@@ -37,7 +74,12 @@ let renderDialog(
   : List<Stdlib.Cli.UI.Layout.Span> =
   let width = Stdlib.max(1, region.cols - 4)
   let title = wrapRow(width, dialogTitle(dialog))
-  let action = "  y confirm    esc cancel"
+  let action =
+    "  "
+    + (dialogKeys(dialog)
+       |> Stdlib.List.map(fun((k, what)) -> k + " " + what)
+       |> Stdlib.String.join("    "))
+
   let rows = Stdlib.min(region.rows, Stdlib.List.length(title) + 3)
   let box = { region with top = region.top + (region.rows - rows) / 2, rows = rows }
   shadedBlock(
@@ -120,7 +162,8 @@ let branchConfirmed(state: State, op: BranchOperation, branch: BranchChoice): St
     let (next, code) = commandAction(state, cmd, args)
     let named = { next with message = Stdlib.String.replaceAll(next.message, id, branch.name) }
     if code == 0 then branchesOpened(named) else named
-  | _ -> showNotice(state, "Branch unavailable. Refresh the list.", MessageKind.Refused)
+  | _ ->
+    showNotice(state, "That branch is gone: merged or archived meanwhile.", MessageKind.Refused)
 
 
 let conflictResolved(state: State, id: String, choice: ConflictChoice): State =
@@ -188,6 +231,8 @@ let handleWorkspaceDialog(
   | BranchAction(op, branch) -> branchConfirmed(closed, op, branch)
   | DeleteTrace(id) -> traceDeleted(closed, id)
   | Resolve(id, _name, choice) -> conflictResolved(closed, id, choice)
+  // answered in handleOnboardingKey, which can exit
+  | Quit(_) -> closed
 
 
 let traceAction(state: State, id: String, action: String): Step =

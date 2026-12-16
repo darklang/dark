@@ -306,6 +306,13 @@ let applyPathFrom(
 /// Where <param path> leads from <param start>. A dotted name that leads nowhere says which code
 /// names are near it, the way an unresolved name in code does (<fn Errors.didYouMean>).
 let traverse(branchId: Uuid, start: Location, path: String): Result<Location, String> =
+  // a trailing dot is what completing a module leaves, like a shell's trailing slash
+  let path =
+    if Stdlib.String.endsWith(path, ".") && Stdlib.Bool.not(Stdlib.String.endsWith(path, "..")) then
+      Stdlib.String.dropLast(path, 1)
+    else
+      path
+
   match applyPathFrom(branchId, start, parsePath(path)) with
   | Ok(loc) -> Ok(loc)
   | Error(e) ->

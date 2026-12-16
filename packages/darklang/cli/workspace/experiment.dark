@@ -23,7 +23,7 @@ let helpExperiment(_state: AppState): String =
     "In the console, Enter runs a command or expression. Tab completes a name."
     "Ctrl+P opens packages, Ctrl+B opens branches and Ctrl+F finds an item."
     "Ctrl+K opens actions and shortcuts. Alt+H finds a previous line to edit before running it."
-    "Ctrl+R reviews changes. Ctrl+D quits and clears the session."
+    "Ctrl+R reviews changes. Ctrl+D quits, after asking."
     "Use the arrows and Enter to choose an action, or click it."
     "Esc at an empty console returns home. Resume console brings your results back."
     "To go back in place, open Ctrl+K and choose \"back to the usual layout\"." ]

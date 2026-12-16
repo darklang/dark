@@ -155,6 +155,28 @@ let splitStyled(styled: String, n: Int64): (String * String * String) =
 /// Wrap <param line> at spaces, preserving colors and repeating the doc comment prefix or
 /// indenting continued code. Split long words at the row boundary.
 let wrapLine(line: String, cols: Int64): List<String> =
+  wrapLineUnder(line, cols, None)
+
+
+/// `wrapLine` for a two-column row (`  log    what it does`): the wrapped tail lines up under
+/// the second column.
+let wrapHanging(line: String, cols: Int64): List<String> =
+  let plain = Stdlib.Cli.Tui.Text.stripSgr(line)
+  let trimmed = Stdlib.String.trimStart(plain)
+  let indent = Stdlib.String.length(plain) - Stdlib.String.length(trimmed)
+  let hang =
+    match Stdlib.String.indexOf(trimmed, "  ") with
+    | Some(i) ->
+      let after = Stdlib.String.dropFirst(trimmed, i)
+      let gap = Stdlib.String.length(after) - Stdlib.String.length(Stdlib.String.trimStart(after))
+      let at = indent + i + gap
+      if at < cols / 2 then Some(at) else None
+    | None -> None
+
+  wrapLineUnder(line, cols, hang)
+
+
+let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<String> =
   let plain = Stdlib.Cli.Tui.Text.stripSgr(line)
   if Stdlib.String.length(plain) <= cols then
     [ line ]
@@ -163,7 +185,9 @@ let wrapLine(line: String, cols: Int64): List<String> =
     let indent = Stdlib.String.length(plain) - Stdlib.String.length(trimmed)
     let spaces = Stdlib.String.repeat(" ", indent)
     let prefix =
-      if Stdlib.String.startsWith(trimmed, "///") then
+      if Stdlib.Option.isSome(hang) then
+        Stdlib.String.repeat(" ", Stdlib.Option.withDefault(hang, 0))
+      else if Stdlib.String.startsWith(trimmed, "///") then
         spaces + Stdlib.Cli.UI.Colors.dimText("/// ")
       else
         spaces + "  "
@@ -378,7 +402,17 @@ let runLines(state: State, ref: Reference): List<String> =
 
 /// Prepend the draft diff and recent runs to the item page.
 let itemLead(state: State, ref: Reference): List<String> =
-  Stdlib.List.concat(draftDiffLines(state, ref), runLines(state, ref))
+  // the tab says only the name, so the page starts with where it lives
+  let path =
+    match ref.modules with
+    | [] -> []
+    | modules ->
+      [ Stdlib.Cli.UI.Colors.dimText(Stdlib.String.join(modules, ".") + ".")
+        + Stdlib.Cli.UI.Colors.boldText(ref.name)
+
+        "" ]
+
+  Stdlib.List.flatten([ path, draftDiffLines(state, ref), runLines(state, ref) ])
 
 
 /// Interval in milliseconds for checking the active function for new runs in this store.
@@ -488,7 +522,7 @@ let showHelp(state: State, about: List<String>): State =
   let cols = panelCols(state)
   let lines =
     outputOf(state, "help", about)
-    |> listFlatMap(fun l -> if l == "" then [ "" ] else Stdlib.Cli.Tui.Text.wrapAtColumn(l, cols))
+    |> listFlatMap(fun l -> if l == "" then [ "" ] else wrapHanging(l, cols))
 
   withWorkspace(
     state,
@@ -527,7 +561,8 @@ let keysLines(): List<String> =
     row("^g", "settings: permissions, approvals, config")
     row("^p", "the packages tree")
     row("^b", "branches · m merge · r rebase · x archive")
-    row("?", "help, with nothing typed")
+    row("?", "this page, with nothing typed")
+    row("help⏎", "every command, and what it does")
     ""
     heading("The line")
     row("⏎", "run it")
@@ -558,9 +593,9 @@ let keysLines(): List<String> =
     ""
     heading("Editing, and making something new")
     row("^s", "save it")
-    row("trait, impl", "type either keyword alone to open its form")
+    row("fn type val", "alone on the line, opens its form; so do trait, impl, module")
     row("tab", "next field")
-    row("^k", "cut to the end of the line")
+    row("^k", "cut to the end of the line (the palette, once out of the editor)")
     row("esc", "close; asks first if anything changed")
     ""
     heading("Review")
@@ -572,6 +607,7 @@ let keysLines(): List<String> =
     row("t", "run its tests")
     row("e", "edit it")
     row("d", "discard it, after asking")
+    row("D", "discard everything uncommitted, after asking")
     row("c", "commit what is marked, or everything")
     row("esc ^r", "leave") ]
 
@@ -593,10 +629,7 @@ let showKeys(state: State): State =
                    else
                      keysLines())
                   |> listFlatMap(fun l ->
-                    if l == "" then
-                      [ "" ]
-                    else
-                      Stdlib.Cli.Tui.Text.wrapAtColumn(l, panelCols(state)))
+                    if l == "" then [ "" ] else wrapHanging(l, panelCols(state)))
                 scroll = 0
                 collapsed = false
                 focused = true
@@ -982,7 +1015,7 @@ let tabWindow(state: State): (Int64 * Int64) =
   let room = tabRoom(state)
   let width(i: Int64): Int64 =
     Stdlib.List.getAt(tabs, i)
-    |> Stdlib.Option.map(fun t -> Stdlib.String.length(t.name) + 4)
+    |> Stdlib.Option.map(fun t -> Stdlib.String.length(t.name) + 5)
     |> Stdlib.Option.withDefault(0)
 
   let span(first: Int64, last: Int64): Int64 =
@@ -1017,8 +1050,9 @@ let tabSpots(state: State): List<(Int64 * Int64 * Int64 * Int64)> =
     |> Stdlib.List.filter(fun((i, _tab)) -> i >= first && i <= last)
     |> Stdlib.List.fold(([], if first > 0 then 3 else 1), fun(acc, (i, tab)) ->
       let (sofar, start) = acc
-      let close = start + Stdlib.String.length(tab.name) + 1
-      (Stdlib.List.append(sofar, (i, start, close, close + 3)), close + 3))
+      // the close button takes the spaces either side of ✕ too, so it is easy to hit
+      let close = start + Stdlib.String.length(tab.name)
+      (Stdlib.List.append(sofar, (i, start, close, close + 3)), close + 5))
 
   spots
 
@@ -1085,17 +1119,18 @@ let renderPanel(
     panelTabs(state)
     |> Stdlib.List.indexedMap(fun(i, tab) ->
       if i < first || i > last then
-        ""
+        None
       else if i == at then
-        Stdlib.Cli.UI.Colors.boldText(tab.name) + Stdlib.Cli.UI.Colors.dimText(" ×  ")
+        Some(Stdlib.Cli.UI.Colors.boldText(tab.name) + Stdlib.Cli.UI.Colors.dimText(" ✕"))
       else
-        Stdlib.Cli.UI.Colors.dimText(tab.name + " ×  "))
-    |> Stdlib.String.join("")
+        Some(Stdlib.Cli.UI.Colors.dimText(tab.name + " ✕")))
+    |> Stdlib.List.filterMap(fun t -> t)
+    |> Stdlib.String.join(Stdlib.Cli.UI.Colors.dimText(" │ "))
 
   let tabsText =
     (if first > 0 then Stdlib.Cli.UI.Colors.dimText("‹ ") else "")
     + shown
-    + (if last < count - 1 then Stdlib.Cli.UI.Colors.dimText("› ") else "")
+    + (if last < count - 1 then Stdlib.Cli.UI.Colors.dimText(" ›") else "")
 
   // Show navigation shortcuts for multiple tabs when space permits.
   let keys =
@@ -1787,17 +1822,26 @@ let runInPanel(state: State, line: String): Option<State> =
         cleared
 
     Some({ ready with onboarding = { ready.onboarding with log = [], scroll = 0 } })
+  | ["clear"] ->
+    Some({ entered with onboarding = { entered.onboarding with log = [], scroll = 0 } })
   | ["experiment"] -> Some(withLayout(browsing, ScreenLayout.Experiment))
   | ["tour"] -> Some(switchUx(entered, Ux.Tour))
   | ["docs"] -> Some(browserOpened(browsing, BrowserSection.Documentation))
   | ["builtins"] -> Some(browserOpened(browsing, BrowserSection.Builtins))
   | ["ps"] | ["processes"] -> Some(browserOpened(browsing, BrowserSection.Processes))
   | ["traces"] -> Some(browserOpened(browsing, BrowserSection.Traces))
-  | ["errors"] | ["conflicts"] -> Some(browserOpened(browsing, BrowserSection.Conflicts))
+  | ["conflicts"] -> Some(browserOpened(browsing, BrowserSection.Conflicts))
+  | ["errors"] -> Some(failedRunsOpened(browsing))
   | ["history"] | ["commits"] -> Some(browserOpened(browsing, BrowserSection.History))
   | ["keys"] -> Some(showKeys(helpEntered))
+  | ["reload"] ->
+    Some(
+      showNotice(
+        treeReloaded(frontRebuilt(forceScmRefresh(browsing))),
+        "Re-read the store",
+        MessageKind.Succeeded))
   | ["help", ...about] -> Some(showHelp(helpEntered, about))
-  | ["?"] -> Some(showHelp(helpEntered, []))
+  | ["?"] -> Some(showKeys(helpEntered))
   | ["review"] ->
     Some(reviewOpened({ entered with onboarding = { entered.onboarding with log = o.log } }))
   // Send unsupported edits through the normal command handler.
@@ -1957,7 +2001,7 @@ let handleWorkspaceKeyRest(
     | _ -> None
 
 
-/// Dispatch a nonempty the workspace prompt after Enter or a paste ending in a newline.
+/// Dispatch a nonempty workspace prompt after Enter or a paste ending in a newline.
 let submitLine(state: State, typed: String): Step =
   let o = state.onboarding
   let workspace = o.workspace
@@ -2132,7 +2176,7 @@ let handleWorkspaceMouseRest(
 let footerHints(state: State): String =
   let workspace = state.onboarding.workspace
   match workspace.dialog, workspace.browser with
-  | Some(_), _ -> Frame.formatHints([ ("y", "confirm"), ("esc", "cancel") ])
+  | Some(dialog), _ -> Frame.formatHints(dialogKeys(dialog))
   | _, Some(page) -> browserHints(page)
   | _ -> if isExperiment(state) then experimentHints(state) else pageHints(state)
 
@@ -2186,56 +2230,37 @@ let pageHints(state: State): String =
         ("tab", "its name to the line")
         ("esc", "the prompt") ])
   else
-    // Show panel shortcuts only when available.
+    // Keep the line short: ? lists every key, so only the two that fit what is on screen
+    // join the few that always apply.
+    let traceKey =
+      if Stdlib.Option.isSome(frontRun(state)) then
+        [ ("^t", "its newest run") ]
+      else if workspace.lastTrace == "" then
+        []
+      else
+        [ ("^t", "the last trace") ]
+
     let panelKeys =
       if Stdlib.Option.isSome(workspace.help) then
-        // Show the shortcuts for the help or trace overlay.
         if Stdlib.Option.isSome(traceShown(state)) then
-          [ ("←→", "older / newer"), ("↑↓", "scroll it"), ("esc", "close it") ]
+          [ ("←→", "older / newer"), ("esc", "close it") ]
         else
           [ ("↑↓", "scroll it"), ("esc", "close it") ]
       else if panelUp(state) then
-        [ ("⇧←→", "its tabs")
-          ("shift ↑↓", "scroll the panel")
-          ("esc", "fold it")
-          ("^w", "close its tab")
-          ("^n", "next tab")
-          (
-            "^l",
-            if workspace.panelWidth == PanelWidth.Full then
-              "back to the side"
-            else
-              "full width") ]
+        [ ("⇧↑↓", "scroll it"), ("esc", "fold it") ]
       else if Stdlib.Option.isSome(state.peek) then
         [ ("^o", "open the panel") ]
+      else if
+        (bodyRegionNow()).cols < treeAwayCols && Stdlib.Bool.not(state.onboarding.tree.focused)
+      then
+        [ ("^p", "packages") ]
       else
         []
 
     Frame.formatHints(
       Stdlib.List.flatten(
-        [ [ ("⏎", "run") ]
-          // Include the package shortcut when the tree is hidden.
-          if
-            (bodyRegionNow()).cols < treeAwayCols && Stdlib.Bool.not(state.onboarding.tree.focused)
-          then
-            [ ("^p", "packages") ]
-          else
-            []
-
-          [ ("tab", "complete")
-            ("↑↓", "history")
-            ("^k", "palette")
-            ("^f", "search")
-            ("^r", "review") ]
-
-          if Stdlib.Option.isSome(frontRun(state)) then
-            [ ("^t", "its newest run") ]
-          else if workspace.lastTrace == "" then
-            []
-          else
-            [ ("^t", "the last trace") ]
-
-          panelKeys
+        [ [ ("⏎", "run"), ("^k", "palette"), ("?", "keys") ]
+          Stdlib.List.concat(traceKey, panelKeys) |> Stdlib.List.take(2)
           [ ("q⏎", "quit") ] ]))
 
 
@@ -2303,9 +2328,14 @@ let handleWorkspaceShortcuts(
     let lens = if workspace.lens == Lens.Changed then Lens.WholeTree else Lens.Changed
     Some(Step.Continue(treeReloaded(withWorkspace(state, { workspace with lens = lens }))))
   | None when free && modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.B ->
-    // Ctrl+B opens branches or returns to packages if branches already have focus.
+    // The key that opens a screen closes it: a second Ctrl+B puts the packages back and returns
+    // to the prompt.
     if onBranches then
-      Some(Step.Continue(packagesOpened(state)))
+      Some(
+        Step.Continue(
+          treeFocused(
+            withWorkspace(state, { workspace with left = LeftTab.PackagesTab }),
+            Keys.Away)))
     else
       Some(Step.Continue(branchesOpened(state)))
   | None
@@ -2436,15 +2466,15 @@ let handleWorkspaceKeyLayers(
         tabStepped(state, if key == Stdlib.Cli.Stdin.Key.Key.LeftArrow then 0 - 1 else 1)))
   else if modifiers.shift && unbusy && key == Stdlib.Cli.Stdin.Key.Key.UpArrow then
     // Shift+Up and Shift+Down scroll the panel independently of prompt history.
-    Some(Step.Continue(frontScrolled(state, 0 - 8)))
+    Some(Step.Continue(frontScrolled(state, 0 - 1)))
   else if modifiers.shift && unbusy && key == Stdlib.Cli.Stdin.Key.Key.DownArrow then
-    Some(Step.Continue(frontScrolled(state, 8)))
+    Some(Step.Continue(frontScrolled(state, 1)))
   else if free && keyChar == Some("?") && o.field.text == "" && Stdlib.Bool.not(o.tree.focused) then
-    // Toggle help at an empty prompt.
+    // Toggle the keys page at an empty prompt.
     if helpIsUp(state) then
       Some(Step.Continue(helpClosed(state)))
     else
-      Some(Step.Continue(showHelp(state, [])))
+      Some(Step.Continue(showKeys(state)))
   else
     handleWorkspaceKeyRest(state, key, modifiers, keyChar)
 

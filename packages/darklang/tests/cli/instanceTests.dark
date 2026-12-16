@@ -74,8 +74,10 @@ test workspacePaints =
         i,
         [],
         [ Interactive.Step.Await("Run")
-          Interactive.Step.Await("complete")
-          Interactive.Step.Send("q\r") ],
+          Interactive.Step.Await("palette")
+          Interactive.Step.Send("q\r")
+          Interactive.Step.Await("Quit dark")
+          Interactive.Step.Send("y") ],
         30))
 
 
@@ -94,7 +96,9 @@ test aSwitchMovesTheSession =
           Interactive.Step.Await("started branch")
           Interactive.Step.Send("branch current\r")
           Interactive.Step.Await("on branch \"session-moves\"")
-          Interactive.Step.Send("q\r") ],
+          Interactive.Step.Send("q\r")
+          Interactive.Step.Await("Quit dark")
+          Interactive.Step.Send("y") ],
         60))
 
 

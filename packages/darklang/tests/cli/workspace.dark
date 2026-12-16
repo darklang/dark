@@ -147,7 +147,23 @@ test freshRowsAreMarkedAndListedFirst =
                  change = change },
              false,
              Stdlib.Cli.UI.Focus.Unfocused))))
-      |> Stdlib.Test.equal([ "  + greet", "  ~ greet", "    greet" ]) ])
+      |> Stdlib.Test.equal([ "  + greet", "  ~ greet", "    greet" ])
+
+      // One column per level, so deep trees stay readable.
+      Stdlib.Cli.Tui.Text.stripSgr(
+        Cli.Workspace.treeLine(
+          Cli.Workspace.TreeRow
+            { path = [ "Me", "A", "B" ]
+              name = "B"
+              kind = ""
+              isModule = true
+              depth = 2
+              expanded = false
+              freshness = Cli.Workspace.Freshness.Settled
+              change = Cli.Workspace.Change.Unchanged },
+          false,
+          Stdlib.Cli.UI.Focus.Unfocused))
+      |> Stdlib.Test.equal("    ▸ B/") ])
 
 
 // Show a count on the folded tree only when the draft has changes.
@@ -457,8 +473,8 @@ test tourChecklist =
       |> Stdlib.Test.equal(Cli.Workspace.Ux.Workspace) ])
 
 
-// Submit q, quit or exit as a complete line, or press Ctrl+D at an empty prompt. A single q
-// must be safe even when the left column has focus.
+// Submit q, quit or exit as a complete line, or press Ctrl+D at an empty prompt, then y. A
+// single q must be safe even when the left column has focus.
 test promptTabsCanBeQuit =
   let noMods =
     Stdlib.Cli.Stdin.Modifiers.Modifiers
@@ -471,40 +487,55 @@ test promptTabsCanBeQuit =
   let there =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
-  let exits(step: Cli.Workspace.Step): Bool =
+  let after(step: Cli.Workspace.Step): Option<Cli.Workspace.State> =
     match step with
-    | Exit(_) -> true
-    | Continue(_) -> false
-    | Launch(_, _) -> false
+    | Exit(_) -> None
+    | Continue(s) -> Some(s)
+    | Launch(s, _) -> Some(s)
 
-  let typing(line: String): Cli.Workspace.State =
-    { there with
+  let press(st: Cli.Workspace.State, ch: String): Cli.Workspace.Step =
+    Cli.Workspace.handleKey(st, Stdlib.Cli.Stdin.Key.Key.Y, noMods, Some(ch))
+
+  // Quitting asks first; y quits, anything else stays.
+  let quitsOnY(step: Cli.Workspace.Step): Bool =
+    match after(step) with
+    | Some(asked) ->
+      asked.onboarding.workspace.dialog != None
+      && after(press(asked, "y")) == None
+      && after(press(asked, "n")) != None
+    | None -> false
+
+  let typing(st: Cli.Workspace.State, line: String): Cli.Workspace.State =
+    { st with
         onboarding =
-          { there.onboarding with
+          { st.onboarding with
               field = Stdlib.Cli.UI.TextField.fromText(line) } }
 
-  let enter(line: String): Bool =
-    exits(
-      Cli.Workspace.handleKey(
-        typing(line),
-        Stdlib.Cli.Stdin.Key.Key.Enter,
-        noMods,
-        None))
+  let enterIn(st: Cli.Workspace.State, line: String): Cli.Workspace.Step =
+    Cli.Workspace.handleKey(
+      typing(st, line),
+      Stdlib.Cli.Stdin.Key.Key.Enter,
+      noMods,
+      None)
 
+  let enter(line: String): Bool = quitsOnY(enterIn(there, line))
   let inMenu =
     Cli.Workspace.treeFocused(
       { there with onboarding = { there.onboarding with byMenu = true } },
       Cli.Workspace.Keys.ToPane)
 
+  let tour = Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Tour)
+  let fromTour = after(enterIn(tour, "q"))
   Stdlib.Test.all(
     [ // A single q inserts text.
-      exits(
+      after(
         Cli.Workspace.handleKey(
           there,
           Stdlib.Cli.Stdin.Key.Key.Q,
           noMods,
           Some("q")))
-      |> Stdlib.Test.equal(false)
+      |> Stdlib.Option.map(fun s -> s.onboarding.workspace.dialog)
+      |> Stdlib.Test.equal(Some(None))
 
       enter("q") |> Stdlib.Test.equal(true)
 
@@ -515,27 +546,37 @@ test promptTabsCanBeQuit =
       // A quit command must match the entire line.
       enter("quite") |> Stdlib.Test.equal(false)
 
-      exits(
+      quitsOnY(
         Cli.Workspace.handleKey(there, Stdlib.Cli.Stdin.Key.Key.D, ctrl, None))
       |> Stdlib.Test.equal(true)
 
       // Ctrl+D preserves nonempty input.
-      exits(
+      quitsOnY(
         Cli.Workspace.handleKey(
-          typing("1 +"),
+          typing(there, "1 +"),
           Stdlib.Cli.Stdin.Key.Key.D,
           ctrl,
           None))
       |> Stdlib.Test.equal(false)
 
       // A single q in the left column keeps the session open.
-      exits(
+      quitsOnY(
         Cli.Workspace.handleKey(
           inMenu,
           Stdlib.Cli.Stdin.Key.Key.Q,
           noMods,
           Some("q")))
-      |> Stdlib.Test.equal(false) ])
+      |> Stdlib.Test.equal(false)
+
+      // From the tour, w goes back to the workspace instead.
+      (fromTour
+       |> Stdlib.Option.andThen(fun s -> s.onboarding.workspace.dialog))
+      |> Stdlib.Test.equal(Some(Cli.Workspace.Dialog.Quit("the tour")))
+
+      (fromTour
+       |> Stdlib.Option.andThen(fun s -> after(press(s, "w")))
+       |> Stdlib.Option.map(fun s -> s.ux))
+      |> Stdlib.Test.equal(Some(Cli.Workspace.Ux.Workspace)) ])
 
 
 // Extract commands and replies from the agent stream and ignore tool output.
@@ -1150,7 +1191,7 @@ test workspacePanelTabs =
 
       // Check each tab's start, close button and end columns.
       Cli.Workspace.tabSpots(two)
-      |> Stdlib.Test.equal([ (0, 1, 6, 9), (1, 9, 21, 24) ])
+      |> Stdlib.Test.equal([ (0, 1, 5, 8), (1, 10, 21, 24) ])
 
       // Handle view in the panel and pass ordinary commands through.
       Stdlib.Option.isNone(Cli.Workspace.runInPanel(there, "status"))
@@ -1371,10 +1412,10 @@ test workspaceHelpIsItsOwnPage =
        |> Stdlib.Option.map(fun s -> (helpName(s), names(s))))
       |> Stdlib.Test.equal(Some((Some("help branch"), [ "Me.Shop" ])))
 
-      // A question mark toggles help at an empty prompt and inserts text otherwise.
+      // A question mark toggles the keys page at an empty prompt and inserts text otherwise.
       (key(there, Stdlib.Cli.Stdin.Key.Key.Oem1, Some("?"))
        |> Stdlib.Option.andThen(fun s -> helpName(s)))
-      |> Stdlib.Test.equal(Some("help"))
+      |> Stdlib.Test.equal(Some("keys"))
 
       (key(helped, Stdlib.Cli.Stdin.Key.Key.Oem1, Some("?"))
        |> Stdlib.Option.map(fun s -> helpName(s)))
@@ -1925,7 +1966,13 @@ test workspaceSettingsKnowsMore =
       |> Stdlib.Test.equal(true)
 
       Stdlib.String.contains(pageText, Stdlib.Cli.UI.Colors.green)
-      |> Stdlib.Test.equal(false) ])
+      |> Stdlib.Test.equal(false)
+
+      // The tab says only "swap"; the page starts with the full name.
+      (item.peek
+       |> Stdlib.Option.andThen(fun p -> Stdlib.List.head(p.lines))
+       |> Stdlib.Option.map(plain))
+      |> Stdlib.Test.equal(Some("Darklang.Stdlib.Tuple2.swap")) ])
 
 
 // Changing the name while editing renames the item: the old name goes, the new one holds the
@@ -2122,7 +2169,7 @@ test workspaceReviewMarksAndMovesOn =
       { changes = [ change("Me.a", "+1"), change("Me.b", "+2") ]
         at = 0
         scroll = 0
-        confirming = false
+        confirming = Cli.Workspace.ReviewAsk.Nothing
         message = None
         note = "" }
 
@@ -2697,7 +2744,14 @@ test workspaceDialogsAndCommands =
       (errors
        |> Stdlib.Option.andThen(fun s -> s.onboarding.workspace.browser)
        |> Stdlib.Option.map(fun p -> p.section))
-      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.Conflicts))
+      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.Traces))
+
+      // errors lists the failed runs.
+      (errors
+       |> Stdlib.Option.andThen(fun s -> s.onboarding.workspace.browser)
+       |> Stdlib.Option.andThen(fun p -> p.query)
+       |> Stdlib.Option.map(fun f -> f.text))
+      |> Stdlib.Test.equal(Some("✗"))
 
       (processes
        |> Stdlib.Option.map(fun s -> Cli.Workspace.watchingProcesses(s)))
@@ -2826,3 +2880,82 @@ test workspaceReviewListsTheReviewRecord =
       Stdlib.Test.expect(
         Stdlib.String.contains(text, ">\ttest\tMe.Bill.Tests.adds\tfails"),
         "the failing test keeps its line") ])
+
+
+// At 80 columns the left column's tabs and the footer's quit both still show.
+test narrowFrameKeepsTabsAndQuit =
+  let there =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let rows =
+    (Cli.Workspace.viewAtSize(
+       there,
+       Stdlib.Cli.Tui.Size { width = 80, height = 24 })).rows
+    |> Stdlib.List.map(fun r -> Stdlib.Cli.Tui.Text.stripSgr(r))
+
+  Stdlib.Test.all(
+    [ Stdlib.List.any(rows, fun r -> Stdlib.String.contains(r, "branches ^b"))
+      |> Stdlib.Test.equal(true)
+
+      (Stdlib.List.last(rows)
+       |> Stdlib.Option.map(fun r -> Stdlib.String.contains(r, "q⏎ quit")))
+      |> Stdlib.Test.equal(Some(true)) ])
+
+
+// Every tab the mouse reaches has a key: ^b closes branches again, and h, f and ^r move
+// between Review, History and Conflicts.
+test keysReachWhatClicksDo =
+  let there =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let plain =
+    Stdlib.Cli.Stdin.Modifiers.Modifiers
+      { alt = false, ctrl = false, shift = false }
+
+  let ctrl = { plain with ctrl = true }
+  let press(
+    st: Cli.Workspace.State,
+    key: Stdlib.Cli.Stdin.Key.Key,
+    modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+    ch: Option<String>)
+    : Cli.Workspace.State =
+    match Cli.Workspace.handleWorkspaceKey(st, key, modifiers, ch) with
+    | Some(Continue(next)) -> next
+    | _ -> st
+
+  let section(st: Cli.Workspace.State): Option<Cli.Workspace.BrowserSection> =
+    st.onboarding.workspace.browser |> Stdlib.Option.map(fun p -> p.section)
+
+  let branches = press(there, Stdlib.Cli.Stdin.Key.Key.B, ctrl, None)
+  let again = press(branches, Stdlib.Cli.Stdin.Key.Key.B, ctrl, None)
+  let history =
+    Cli.Workspace.browserOpened(there, Cli.Workspace.BrowserSection.History)
+
+  let conflicts = press(history, Stdlib.Cli.Stdin.Key.Key.F, plain, Some("f"))
+  let back = press(conflicts, Stdlib.Cli.Stdin.Key.Key.H, plain, Some("h"))
+  let review = press(history, Stdlib.Cli.Stdin.Key.Key.R, ctrl, None)
+  let (_label, historyAt, _upTo) =
+    Cli.Workspace.reviewTabSpots()
+    |> Stdlib.List.getAt(1)
+    |> Stdlib.Option.withDefault(("", 0, 0))
+
+  Stdlib.Test.all(
+    [ (branches.onboarding.workspace.left, branches.onboarding.tree.focused)
+      |> Stdlib.Test.equal((Cli.Workspace.LeftTab.BranchesTab, true))
+
+      (again.onboarding.workspace.left, again.onboarding.tree.focused)
+      |> Stdlib.Test.equal((Cli.Workspace.LeftTab.PackagesTab, false))
+
+      section(conflicts)
+      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.Conflicts))
+
+      section(back)
+      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.History))
+
+      (
+        section(review),
+        Stdlib.Option.isSome(review.onboarding.workspace.review))
+      |> Stdlib.Test.equal((None, true))
+
+      section(Cli.Workspace.reviewTabClicked(there, historyAt))
+      |> Stdlib.Test.equal(Some(Cli.Workspace.BrowserSection.History)) ])

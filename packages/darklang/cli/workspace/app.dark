@@ -77,8 +77,8 @@ let onMouse(
 ///
 /// Under `--live` this re-reads the item list, so the detail pane shows the version that is
 /// there now, and the SCM picture. Without it, nothing: you did not ask to follow, and a footer
-/// announcing someone else's edit interrupts you just as much as the reload would. `R` re-reads
-/// when you want it.
+/// announcing someone else's edit interrupts you just as much as the reload would. `reload` at
+/// the prompt re-reads when you want it.
 ///
 /// The name caches were dropped by the poll that reported the change either way, so the reads
 /// see the store as it is. Your own saves take the authoring path (`authoring.dark`), which
@@ -99,7 +99,6 @@ let onStoreChanged(state: State, change: LanguageTools.Live.Change): State =
   else
     // Quiet. Without `--live` you did not ask to hear about someone else's edit, and a footer
     // that keeps announcing one is the same interruption as the reload, minus the usefulness.
-    // `R` re-reads whenever you want it.
     state
 
 
@@ -157,7 +156,7 @@ let component(): Component.Component<State> =
 
 // ── CLI command entry ──
 
-/// Build a fresh the workspace state.
+/// Build a fresh workspace state.
 ///
 /// Separate from `execute` so a state can be constructed without taking over the terminal, which is what
 /// lets the render smoke test exist at all.
@@ -212,7 +211,7 @@ let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLa
     // Don't seize the alternate screen when there's no terminal -- piping `dark` would
     // dump raw escape sequences into the reader. Report and stop rather than falling
     // through to the prompt: the no-args path would print the same message twice, and
-    // an explicit `dark wb` would stay silent.
+    // an explicit `dark tour` would stay silent.
     Stdlib.printErrorLine(Stdlib.Cli.Tui.TerminalSupport.unavailableMessage(reason))
 
     // Say where to go next. Without a terminal this is a dead end otherwise, and the callers that land
