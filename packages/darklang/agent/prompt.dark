@@ -81,10 +81,10 @@ let reference(page: String): PromptSection =
 
 /// <param sections> with the short syntax notes replaced by <param page>, when there is one.
 let withReference(sections: List<PromptSection>, page: String): List<PromptSection> =
-  if Stdlib.String.trim(page) == "" then
+  if String.trim(page) == "" then
     sections
   else
-    sections |> Stdlib.List.map(fun s -> if s.name == "dark-syntax" then reference(page) else s)
+    sections |> List.map(fun s -> if s.name == "dark-syntax" then reference(page) else s)
 
 
 val genericSections = [ identityShell, darkSyntax, workflowShell ]
@@ -107,9 +107,9 @@ val compactionTier = Tier.Small
 
 /// The tier a model works at: what its system prompt includes.
 let tierOf(model: String): Tier =
-  if Stdlib.String.startsWith(model, "claude-haiku") then
+  if String.startsWith(model, "claude-haiku") then
     Tier.Small
-  else if Stdlib.String.startsWith(model, "claude-sonnet") then
+  else if String.startsWith(model, "claude-sonnet") then
     Tier.Standard
   else
     Tier.Frontier
@@ -139,7 +139,7 @@ val cacheSplit = "\n\n<<cache>>\n\n"
 
 /// The system prompt as the model reads it, one text.
 let plain(system: String): String =
-  Stdlib.String.replaceAll(system, cacheSplit, "\n\n")
+  String.replaceAll(system, cacheSplit, "\n\n")
 
 
 /// The system prompt: every section at or below <param tier>, then where the session is.
@@ -155,13 +155,13 @@ let compose(
   : String =
   let chosen =
     sections
-    |> Stdlib.List.filter(fun s -> tierRank(s.tier) <= tierRank(tier))
-    |> Stdlib.List.map(fun s -> s.text)
+    |> List.filter(fun s -> tierRank(s.tier) <= tierRank(tier))
+    |> List.map(fun s -> s.text)
 
   let project = if context == "" then [] else [ "Project instructions:\n" + context ]
   let where =
     [ $"Working directory: {cwd}\nDark branch: {branch}\nDate: {date}\nThe dark binary, for what must outlive a call (a server, from bash, in the background): {executable} --branch {branch} run ..." ]
 
-  let stable = Stdlib.String.join(chosen, "\n\n")
-  let rest = Stdlib.List.flatten([ project, where ]) |> Stdlib.String.join("\n\n")
+  let stable = String.join(chosen, "\n\n")
+  let rest = List.flatten([ project, where ]) |> String.join("\n\n")
   stable + cacheSplit + rest

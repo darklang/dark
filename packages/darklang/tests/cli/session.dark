@@ -8,7 +8,7 @@ test aBatchAnswersEachLineByNumber = Instance.withInstance(fun i ->
     "let xs = [1, 2]\nStdlib.List.length(xs)\nfn Me.T.double '(a: Int64): Int64 = a * 2'\nMe.T.double(4)\n"
 
   let (code, out) = Instance.runWithStdin(i, [ "@s1" ], batch)
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(newCode, 0, "session new")
       Instance.says(id, "s1", "the first session is s1")
       Instance.exitedWith(code, 0, "a batch that all works")
@@ -30,7 +30,7 @@ test aFailureSkipsTheRest = Instance.withInstance(fun i ->
   let (keepCode, kept) =
     Instance.runWithStdin(i, [ "@s1", "--continue" ], "1 + \"a\"\n2\n")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "a failed line fails the batch")
       Instance.says(out, "1 error: ", "the failure")
       Instance.says(out, "2 skipped", "the line after it")
@@ -51,7 +51,7 @@ test anIndentedBlockIsTheCommandsStdin = Instance.withInstance(fun i ->
     "import - /Me.Greet\n  let greeting(name: String): String = \"Hello, \" + name\nMe.Greet.greeting(\"Ada\")\n"
 
   let (code, out) = Instance.runWithStdin(i, [ "@s1" ], batch)
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "module from an indented block")
       Instance.says(out, "2 \"Hello, Ada\"", "the module's function runs") ]))
 
@@ -59,7 +59,7 @@ test anIndentedBlockIsTheCommandsStdin = Instance.withInstance(fun i ->
 test jsonHasTheSameNumbering = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "session", "new" ])
   let (code, out) = Instance.runWithStdin(i, [ "@s1", "--json" ], "1 + 1\n")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "--json")
       Instance.says(
         out,
@@ -69,7 +69,7 @@ test jsonHasTheSameNumbering = Instance.withInstance(fun i ->
 
 test anUnknownSessionExitsTwo = Instance.withInstance(fun i ->
   let (code, out) = Instance.runWithStdin(i, [ "@s9" ], "1\n")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 2, "no such session")
       Instance.says(out, "no session s9", "says which") ]))
 
@@ -82,7 +82,7 @@ test aShellStyleDarkPrefixIsTheSameCommand = Instance.withInstance(fun i ->
       [ "@s1" ],
       "dark fn Me.P.one '(): Int64 = 1'\nMe.P.one()\n")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "dark-prefixed command")
       Instance.says(out, "\n2 1\n", "the function it made") ]))
 
@@ -95,7 +95,7 @@ test aForkKeepsTheBindingsOnItsOwnBranch = Instance.withInstance(fun i ->
   let (_l, listed) = Instance.ran(i, [ "session", "ls" ])
   let _ = Instance.ran(i, [ "session", "end", "s1" ])
   let (_e, ended) = Instance.ran(i, [ "session", "ls" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(forkCode, 0, "session fork")
       Instance.says(forked, "s2", "the fork is s2")
       Instance.says(out, "1 10", "the fork has the binding")
@@ -112,7 +112,7 @@ test attachRunsEachLineAndShowsWhatElseLanded = Instance.withInstance(fun i ->
     Instance.runWithStdin(i, [ "session", "attach", "s1" ], "n + 1\n\n")
 
   let (_l, log) = Instance.runWithStdin(i, [ "session", "attach", "s1" ], "n\n")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "session attach")
       Instance.says(out, "1 5", "a line runs with the session's bindings")
 
@@ -125,6 +125,6 @@ test attachRunsEachLineAndShowsWhatElseLanded = Instance.withInstance(fun i ->
 test sayNeedsAnAgent = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "session", "new" ])
   let (code, out) = Instance.ran(i, [ "session", "say", "s1", "hello" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "say with no agent")
       Instance.says(out, "no agent works in s1", "says why") ]))

@@ -117,37 +117,37 @@ val defaultAllowed =
 
 
 let conversationOf(id: String): Option<Sessions.Conversation> =
-  Sessions.load(id) |> Stdlib.Option.andThen(fun s -> s.conversation)
+  Sessions.load(id) |> Option.andThen(fun s -> s.conversation)
 
 
 let withMessages(c: Sessions.Conversation, messages: List<Agent.Message>): Sessions.Conversation =
-  { c with messages = Stdlib.AltJson.format(Agent.Anthropic.messagesToJson(messages)) }
+  { c with messages = AltJson.format(Agent.Anthropic.messagesToJson(messages)) }
 
 
 /// AGENTS.md or CLAUDE.md from the working directory up, nearest last, at most 8,000 characters.
 let projectContext(cwd: String): String =
   let dirs =
-    Stdlib.List.checkedRange(0, 20)
-    |> Stdlib.Result.withDefault([])
-    |> Stdlib.List.fold([ cwd ], fun(acc, _i) ->
-      match Stdlib.List.last(acc) with
+    List.checkedRange(0, 20)
+    |> Result.withDefault([])
+    |> List.fold([ cwd ], fun(acc, _i) ->
+      match List.last(acc) with
       | Some(d) when d != "/" && d != "" ->
-        let up = Stdlib.Cli.Path.parent(d)
-        if up == d then acc else Stdlib.List.append(acc, up)
+        let up = Cli.Path.parent(d)
+        if up == d then acc else List.append(acc, up)
       | _ -> acc)
 
   let found =
     dirs
-    |> Stdlib.List.reverse
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.reverse
+    |> List.filterMap(fun d ->
       [ "AGENTS.md", "CLAUDE.md" ]
-      |> Stdlib.List.filterMap(fun f ->
-        match Stdlib.Cli.File.readText(d + "/" + f) with
+      |> List.filterMap(fun f ->
+        match Cli.File.readText(d + "/" + f) with
         | Ok(text) -> Some($"({d}/{f})\n{text}")
         | Error(_) -> None)
-      |> Stdlib.List.head)
+      |> List.head)
 
-  Stdlib.String.first(Stdlib.String.join(found, "\n\n"), 8000)
+  String.first(String.join(found, "\n\n"), 8000)
 
 
 /// The skills in the project (`SKILL.md` under `.claude/skills/<name>/` or `.agents/skills/<name>/`,
@@ -156,81 +156,75 @@ let projectContext(cwd: String): String =
 let skillsIndex(cwd: String): String =
   let field(lines: List<String>, key: String): String =
     lines
-    |> Stdlib.List.findFirst(fun l -> Stdlib.String.startsWith(l, key + ":"))
-    |> Stdlib.Option.map(fun l ->
-      Stdlib.String.trim(Stdlib.String.dropFirst(l, Stdlib.String.length(key) + 1)))
-    |> Stdlib.Option.withDefault("")
+    |> List.findFirst(fun l -> String.startsWith(l, key + ":"))
+    |> Option.map(fun l -> String.trim(String.dropFirst(l, String.length(key) + 1)))
+    |> Option.withDefault("")
 
   let entries =
     [ cwd + "/.claude/skills", cwd + "/.agents/skills" ]
-    |> Stdlib.List.filter(fun dir -> Stdlib.Cli.Dir.exists(dir))
-    |> Stdlib.List.map(fun dir ->
-      Stdlib.Cli.Dir.listFullPaths(dir)
-      |> Stdlib.Result.withDefault([])
-      |> Stdlib.List.filterMap(fun entry ->
-        let name = Stdlib.Cli.Path.basename(entry)
+    |> List.filter(fun dir -> Cli.Dir.exists(dir))
+    |> List.map(fun dir ->
+      Cli.Dir.listFullPaths(dir)
+      |> Result.withDefault([])
+      |> List.filterMap(fun entry ->
+        let name = Cli.Path.basename(entry)
         let path = $"{entry}/SKILL.md"
-        match Stdlib.Cli.File.readText(path) with
+        match Cli.File.readText(path) with
         | Ok(text) ->
-          let lines = Stdlib.String.splitOnNewline(text) |> Stdlib.List.take(20)
+          let lines = String.splitOnNewline(text) |> List.take(20)
           let title = field(lines, "name")
           let title = if title == "" then name else title
           Some($"- {title}: {field(lines, "description")} ({path})")
         | Error(_) -> None))
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  if Stdlib.List.isEmpty(entries) then
+  if List.isEmpty(entries) then
     ""
   else
-    "Skills (read a skill's file when it applies):\n" + Stdlib.String.join(entries, "\n")
+    "Skills (read a skill's file when it applies):\n" + String.join(entries, "\n")
 
 
 let keyPath(): String =
-  Stdlib.Cli.Path.parent(LanguageTools.LocalStore.path()) + "/secrets/anthropic.key"
+  Cli.Path.parent(LanguageTools.LocalStore.path()) + "/secrets/anthropic.key"
 
 
 let readKey(): Result<String, String> =
-  match Stdlib.Cli.File.readText(keyPath()) with
-  | Ok(text) when Stdlib.String.trim(text) != "" -> Ok(Stdlib.String.trim(text))
+  match Cli.File.readText(keyPath()) with
+  | Ok(text) when String.trim(text) != "" -> Ok(String.trim(text))
   | _ -> Error($"no Anthropic API key: put one in {keyPath()}")
 
 
 // ---- output
 
-let usageJson(u: Agent.Usage): Stdlib.AltJson.Json =
-  Stdlib.AltJson.Json.Object(
-    [ ("input_tokens", Stdlib.AltJson.Json.Integer(u.input))
-      ("output_tokens", Stdlib.AltJson.Json.Integer(u.output))
-      ("cache_read_input_tokens", Stdlib.AltJson.Json.Integer(u.cacheRead))
-      ("cache_creation_input_tokens", Stdlib.AltJson.Json.Integer(u.cacheWrite)) ])
+let usageJson(u: Agent.Usage): AltJson.Json =
+  AltJson.Json.Object(
+    [ ("input_tokens", AltJson.Json.Integer(u.input))
+      ("output_tokens", AltJson.Json.Integer(u.output))
+      ("cache_read_input_tokens", AltJson.Json.Integer(u.cacheRead))
+      ("cache_creation_input_tokens", AltJson.Json.Integer(u.cacheWrite)) ])
 
 
-let emitJson(fields: List<(String * Stdlib.AltJson.Json)>): Unit =
-  Stdlib.printLine(Stdlib.AltJson.format(Stdlib.AltJson.Json.Object(fields)))
+let emitJson(fields: List<(String * AltJson.Json)>): Unit =
+  printLine(AltJson.format(AltJson.Json.Object(fields)))
 
 
-let str(s: String): Stdlib.AltJson.Json =
-  Stdlib.AltJson.Json.String(s)
+let str(s: String): AltJson.Json =
+  AltJson.Json.String(s)
 
 
 /// One line on stderr per tool call, so a person sees progress while stdout stays the answer.
-let describeCall(name: String, input: Stdlib.AltJson.Json): String =
+let describeCall(name: String, input: AltJson.Json): String =
   let first =
-    match Tools.fields(input) |> Stdlib.List.head with
+    match Tools.fields(input) |> List.head with
     | Some((_k, String(v))) -> v
     | _ -> ""
 
   let line =
-    Stdlib.String.splitOnNewline(first)
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault("")
+    String.splitOnNewline(first)
+    |> List.head
+    |> Option.withDefault("")
 
-  let line =
-    if Stdlib.String.length(line) > 100 then
-      Stdlib.String.first(line, 100) + "..."
-    else
-      line
-
+  let line = if String.length(line) > 100 then String.first(line, 100) + "..." else line
   $"· {name} {line}"
 
 
@@ -243,10 +237,10 @@ let show(run: Run, m: Agent.Message): Unit =
       | User -> "user"
 
     // an id per message, which is how a stream-json reader counts model calls
-    let id = $"msg_{run.ctx.session.id}_{Stdlib.display(Stdlib.List.length(run.loop.messages))}"
+    let id = $"msg_{run.ctx.session.id}_{display(List.length(run.loop.messages))}"
     let message =
       match Agent.Anthropic.messageToJson(m, Agent.Anthropic.Breakpoint.NoBreakpoint) with
-      | Object(fields) -> Stdlib.AltJson.Json.Object(Stdlib.List.prepend(fields, ("id", str(id))))
+      | Object(fields) -> AltJson.Json.Object(List.prepend(fields, ("id", str(id))))
       | other -> other
 
     emitJson([ ("type", str(kind)), ("message", message), ("session_id", str(run.ctx.session.id)) ])
@@ -254,15 +248,15 @@ let show(run: Run, m: Agent.Message): Unit =
     // streamed text ends without a newline; the tool lines start on their own
     let _ =
       if run.text == TextShown.AsItStreams && Agent.textOf(m.content) != "" then
-        Stdlib.printLine("")
+        printLine("")
       else
         ()
 
     m.content
-    |> Stdlib.List.iter(fun b ->
+    |> List.iter(fun b ->
       match b with
-      | ToolUse(_id, name, input) -> Stdlib.printErrorLine(describeCall(name, input))
-      | ToolResult(_id, _content, true) -> Stdlib.printErrorLine("  (failed)")
+      | ToolUse(_id, name, input) -> printErrorLine(describeCall(name, input))
+      | ToolResult(_id, _content, true) -> printErrorLine("  (failed)")
       | _ -> ())
 
 
@@ -277,28 +271,28 @@ let retryable(why: String): Bool =
     "answered 529"
     "Overloaded"
     "overloaded" ]
-  |> Stdlib.List.any(fun s -> Stdlib.String.contains(why, s))
+  |> List.any(fun s -> String.contains(why, s))
 
 
 let callModel(run: Run, messages: List<Agent.Message>): (Run * Agent.Event) =
-  let onText(t: String): Unit = if run.text == TextShown.AsItStreams then Stdlib.print(t) else ()
+  let onText(t: String): Unit = if run.text == TextShown.AsItStreams then print(t) else ()
   match run.provider with
   | Live(config) ->
-    let specs = run.tools |> Stdlib.List.map(fun t -> t.spec)
+    let specs = run.tools |> List.map(fun t -> t.spec)
     // overloaded and rate-limited answers are worth waiting out: 2, 4, then 8 seconds
     let result =
       [ 2000, 4000, 8000, 0 ]
-      |> Stdlib.List.fold(Error("not called"), fun(acc, wait) ->
+      |> List.fold(Error("not called"), fun(acc, wait) ->
         match acc with
         | Ok(reply) -> Ok(reply)
-        | Error(why) when why != "not called" && Stdlib.Bool.not(retryable(why)) -> Error(why)
+        | Error(why) when why != "not called" && Bool.not(retryable(why)) -> Error(why)
         | Error(_) ->
           match Agent.Anthropic.call(config, run.system, specs, messages, onText) with
           | Ok(reply) -> Ok(reply)
           | Error(why) ->
             let _ =
               if retryable(why) && wait > 0 then
-                Stdlib.Cli.Posix.sleep(Stdlib.Int64.toFloat64(wait))
+                Cli.Posix.sleep(Int64.toFloat64(wait))
               else
                 ()
 
@@ -330,16 +324,14 @@ val compactedHead = "The conversation so far was compacted. The task, as the per
 let taskOf(messages: List<Agent.Message>): String =
   let first =
     messages
-    |> Stdlib.List.findFirst(fun m -> m.role == Agent.Role.User && Agent.textOf(m.content) != "")
-    |> Stdlib.Option.map(fun m -> Agent.textOf(m.content))
-    |> Stdlib.Option.withDefault("")
+    |> List.findFirst(fun m -> m.role == Agent.Role.User && Agent.textOf(m.content) != "")
+    |> Option.map(fun m -> Agent.textOf(m.content))
+    |> Option.withDefault("")
 
-  if Stdlib.String.startsWith(first, compactedHead) then
-    let rest =
-      Stdlib.String.trim(Stdlib.String.dropFirst(first, Stdlib.String.length(compactedHead)))
-
-    match Stdlib.String.indexOf(rest, "\n\nWhat the store says now") with
-    | Some(i) -> Stdlib.String.slice(rest, 0, i) |> Stdlib.Result.withDefault(rest)
+  if String.startsWith(first, compactedHead) then
+    let rest = String.trim(String.dropFirst(first, String.length(compactedHead)))
+    match String.indexOf(rest, "\n\nWhat the store says now") with
+    | Some(i) -> String.slice(rest, 0, i) |> Result.withDefault(rest)
     | None -> rest
   else
     first
@@ -350,22 +342,22 @@ let taskOf(messages: List<Agent.Message>): String =
 let condensed(messages: List<Agent.Message>): String =
   let lines =
     messages
-    |> Stdlib.List.map(fun m ->
+    |> List.map(fun m ->
       m.content
-      |> Stdlib.List.filterMap(fun b ->
+      |> List.filterMap(fun b ->
         match b with
         | Text(t) ->
           let who = if m.role == Agent.Role.User then "person" else "agent"
-          Some($"[{who}] {Stdlib.String.first(t, 3000)}")
+          Some($"[{who}] {String.first(t, 3000)}")
         | ToolUse(_id, name, input) ->
-          Some($"[call {name}] {Stdlib.String.first(Stdlib.AltJson.format(input), 400)}")
+          Some($"[call {name}] {String.first(AltJson.format(input), 400)}")
         | ToolResult(_id, content, isError) ->
           let tag = if isError then "failed" else "result"
-          Some($"[{tag}] {Stdlib.String.first(content, 600)}")
+          Some($"[{tag}] {String.first(content, 600)}")
         | _ -> None))
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  Stdlib.String.last(Stdlib.String.join(lines, "\n"), 200000)
+  String.last(String.join(lines, "\n"), 200000)
 
 
 /// The compaction note from the small model, and what it cost in nano-dollars.
@@ -379,16 +371,16 @@ let smallNote(
   let task = "The task:\n" + taskOf(messages)
   let ask =
     [ Agent.userText(
-        Stdlib.String.join([ Agent.Prompt.compactionNote, task, condensed(messages) ], "\n\n")) ]
+        String.join([ Agent.Prompt.compactionNote, task, condensed(messages) ], "\n\n")) ]
 
   let system = "You write handoff notes for a coding agent."
   match Agent.Anthropic.call(side, system, [], ask, fun _t -> ()) with
   | Ok(reply) ->
     let note = Agent.textOf(reply.content)
-    if Stdlib.String.trim(note) == "" then
+    if String.trim(note) == "" then
       None
     else
-      Some((note, Agent.Anthropic.costNanos(model, reply.usage) |> Stdlib.Option.withDefault(0)))
+      Some((note, Agent.Anthropic.costNanos(model, reply.usage) |> Option.withDefault(0)))
   | Error(_) -> None
 
 
@@ -400,7 +392,7 @@ let compactedFirst(run: Run, messages: List<Agent.Message>, note: String): Agent
     "A note on the session before the compaction:"
     note
     "Carry on from here." ]
-  |> Stdlib.String.join("\n\n")
+  |> String.join("\n\n")
   |> Agent.userText
 
 
@@ -419,7 +411,7 @@ let compact(run: Run, messages: List<Agent.Message>): (Run * List<Agent.Message>
     let usage = { run.loop.usage with elsewhere = run.loop.usage.elsewhere + nanos }
     ({ run with loop = { run.loop with usage = usage } }, [ compactedFirst(run, messages, note) ])
   | None ->
-    let ask = Stdlib.List.append(messages, Agent.userText(Agent.Prompt.compaction))
+    let ask = List.append(messages, Agent.userText(Agent.Prompt.compaction))
     let (r, event) = callModel({ run with text = TextShown.AtTheEnd }, ask)
     let r = { r with text = run.text }
     match event with
@@ -436,7 +428,7 @@ let save(run: Run): Run =
 
   let session =
     { run.ctx.session with
-        branchId = Stdlib.display(run.ctx.app.currentBranchId)
+        branchId = display(run.ctx.app.currentBranchId)
         conversation = Some(conversation) }
 
   let _ = Sessions.save(session)
@@ -446,16 +438,16 @@ let save(run: Run): Run =
 /// What people said with `dark session say` since the last look, fed to the loop.
 let listen(run: Run): Run =
   Sessions.takeInbox(run.ctx.session.id)
-  |> Stdlib.List.fold(run, fun(r, note) ->
+  |> List.fold(run, fun(r, note) ->
     let (loop, more) = Agent.step(r.loop, Agent.Event.Heard(note))
-    { r with loop = loop, queue = Stdlib.List.concat(r.queue, more) })
+    { r with loop = loop, queue = List.concat(r.queue, more) })
 
 
 /// Carry out one command; what it produced goes back through `step`.
 let perform(run: Run, command: Agent.Command): Run =
   let feed(r: Run, e: Agent.Event): Run =
     let (loop, more) = Agent.step(r.loop, e)
-    { r with loop = loop, queue = Stdlib.List.concat(r.queue, more) }
+    { r with loop = loop, queue = List.concat(r.queue, more) }
 
   match command with
   | CallModel(messages) ->
@@ -485,9 +477,9 @@ let perform(run: Run, command: Agent.Command): Run =
 /// Drain the queue. A fold over a bounded range rather than recursion: there are no tail calls,
 /// and a runaway loop stops here instead of blowing the stack.
 let drain(run: Run): Run =
-  Stdlib.List.checkedRange(1, 20000)
-  |> Stdlib.Result.withDefault([])
-  |> Stdlib.List.fold(run, fun(r, _i) ->
+  List.checkedRange(1, 20000)
+  |> Result.withDefault([])
+  |> List.fold(run, fun(r, _i) ->
     match r.queue with
     | [] -> r
     | [next, ...rest] -> perform({ r with queue = rest }, next))
@@ -510,7 +502,7 @@ let parseArgs(args: List<String>, o: Options): Result<Options, String> =
   | ["--fork", id, ...rest] -> parseArgs(rest, { o with fork = Some(id) })
   | ["--branch", b, ...rest] -> parseArgs(rest, { o with branch = Some(b) })
   | ["--max-turns", n, ...rest] ->
-    match Stdlib.Int64.parse(n) with
+    match Int64.parse(n) with
     | Ok(v) when v > 0 -> parseArgs(rest, { o with maxTurns = v })
     | _ -> Error($"--max-turns takes a positive number, not {n}")
   | ["--output-format", "text", ...rest] -> parseArgs(rest, { o with format = Format.PlainText })
@@ -520,7 +512,7 @@ let parseArgs(args: List<String>, o: Options): Result<Options, String> =
   | ["--replay", path, ...rest] -> parseArgs(rest, { o with replay = Some(path) })
   | ["--base-url", url, ...rest] -> parseArgs(rest, { o with baseUrl = url })
   | ["--effort", e, ...rest] ->
-    if Stdlib.List.contains([ "low", "medium", "high", "xhigh", "max" ], e) then
+    if List.contains([ "low", "medium", "high", "xhigh", "max" ], e) then
       parseArgs(rest, { o with effort = e })
     else
       Error($"--effort is low, medium, high, xhigh or max, not {e}")
@@ -529,50 +521,50 @@ let parseArgs(args: List<String>, o: Options): Result<Options, String> =
     parseArgs(rest, { o with toolset = Toolset.Generic, checks = 0 })
   | ["--tools", t, ..._rest] -> Error($"--tools is store or generic, not {t}")
   | ["--checks", n, ...rest] ->
-    match Stdlib.Int64.parse(n) with
+    match Int64.parse(n) with
     | Ok(v) when v >= 0 -> parseArgs(rest, { o with checks = v })
     | _ -> Error($"--checks takes a number, not {n}")
   | ["--compact-at", n, ...rest] ->
-    match Stdlib.Int64.parse(n) with
+    match Int64.parse(n) with
     | Ok(v) when v >= 0 -> parseArgs(rest, { o with compactAt = v })
     | _ -> Error($"--compact-at takes a number of tokens, not {n}")
   | ["--show-prompt", ...rest] -> parseArgs(rest, { o with showPrompt = true })
   | ["--attempts", n, ...rest] ->
-    match Stdlib.Int64.parse(n) with
+    match Int64.parse(n) with
     | Ok(v) when v > 0 && v <= 8 -> parseArgs(rest, { o with attempts = v })
     | _ -> Error($"--attempts takes a number from 1 to 8, not {n}")
   | ["--rerun", id, ...rest] -> parseArgs(rest, { o with rerun = Some(id) })
   | ["--merge", ...rest] -> parseArgs(rest, { o with merge = true })
   | ["--sandbox", ...rest] -> parseArgs(rest, { o with sandbox = true })
   | ["--wait", n, ...rest] ->
-    match Stdlib.Int64.parse(n) with
+    match Int64.parse(n) with
     | Ok(v) when v >= 0 -> parseArgs(rest, { o with wait = v })
     | _ -> Error($"--wait takes a number of seconds, not {n}")
   | ["--hosts", names, ...rest] ->
     let hosts =
-      Stdlib.String.split(names, ",")
-      |> Stdlib.List.map(fun h -> Stdlib.String.trim(h))
-      |> Stdlib.List.filter(fun h -> h != "")
+      String.split(names, ",")
+      |> List.map(fun h -> String.trim(h))
+      |> List.filter(fun h -> h != "")
 
     parseArgs(rest, { o with hosts = hosts })
   | ["--allow", names, ...rest] ->
-    let wanted = Stdlib.String.split(names, ",") |> Stdlib.List.map(fun n -> Stdlib.String.trim(n))
+    let wanted = String.split(names, ",") |> List.map(fun n -> String.trim(n))
     let expanded =
       wanted
-      |> Stdlib.List.map(fun n ->
+      |> List.map(fun n ->
         if n == "all" then
-          LanguageTools.Permissions.effectCases |> Stdlib.List.map(fun((e, _c, _n)) -> Some(e))
+          LanguageTools.Permissions.effectCases |> List.map(fun((e, _c, _n)) -> Some(e))
         else
           [ LanguageTools.Permissions.effectOfName(n) ])
-      |> Stdlib.List.flatten
+      |> List.flatten
 
-    if Stdlib.List.any(expanded, fun e -> e == None) then
+    if List.any(expanded, fun e -> e == None) then
       Error($"--allow takes effect names (file-write, process, http, ...) or all, not {names}")
     else
-      let effects = expanded |> Stdlib.List.filterMap(fun e -> e)
-      parseArgs(rest, { o with allowed = Stdlib.List.concat(o.allowed, effects) })
+      let effects = expanded |> List.filterMap(fun e -> e)
+      parseArgs(rest, { o with allowed = List.concat(o.allowed, effects) })
   | [word, ...rest] ->
-    if Stdlib.String.startsWith(word, "--") then
+    if String.startsWith(word, "--") then
       Error($"agent does not take {word}; `dark agent --help` lists what it does")
     else
       let prompt = if o.prompt == "" then word else o.prompt + " " + word
@@ -619,14 +611,14 @@ let openSession(
   match o.resume, o.fork with
   | Some(id), _ ->
     match Sessions.load(id) with
-    | Some(s) -> Ok((s, s.conversation |> Stdlib.Option.withDefault(started)))
+    | Some(s) -> Ok((s, s.conversation |> Option.withDefault(started)))
     | None -> Error($"no session {id}")
   | None, Some(id) ->
     match Sessions.load(id) with
     | Some(s) ->
       Sessions.fork(state, s)
-      |> Stdlib.Result.map(fun f ->
-        let c = s.conversation |> Stdlib.Option.withDefault(started)
+      |> Result.map(fun f ->
+        let c = s.conversation |> Option.withDefault(started)
         (f, { c with parent = id, model = o.model, usage = Agent.noUsage() }))
     | None -> Error($"no session {id}")
   | None, None ->
@@ -638,7 +630,7 @@ let openSession(
         | _ -> Error($"no branch {name}")
       | None -> Sessions.claim(state.currentBranchId)
 
-    claimed |> Stdlib.Result.map(fun((id, b)) -> (Sessions.fresh(id, b, []), started))
+    claimed |> Result.map(fun((id, b)) -> (Sessions.fresh(id, b, []), started))
 
 
 let providerFor(o: Options): Result<Provider, String> =
@@ -653,10 +645,10 @@ let providerFor(o: Options): Result<Provider, String> =
 /// An earlier session's model turns, as the replies that produced them.
 let repliesOf(messages: List<Agent.Message>): List<Agent.Reply> =
   messages
-  |> Stdlib.List.filter(fun m -> m.role == Agent.Role.Assistant)
-  |> Stdlib.List.map(fun m ->
+  |> List.filter(fun m -> m.role == Agent.Role.Assistant)
+  |> List.map(fun m ->
     let stop =
-      if Stdlib.List.isEmpty(Agent.toolUses(m.content)) then
+      if List.isEmpty(Agent.toolUses(m.content)) then
         Agent.StopReason.EndTurn
       else
         Agent.StopReason.ToolUseStop
@@ -668,21 +660,21 @@ let repliesOf(messages: List<Agent.Message>): List<Agent.Reply> =
 let toolResultsOf(messages: List<Agent.Message>): List<(String * String)> =
   let names =
     messages
-    |> Stdlib.List.map(fun m -> Agent.toolUses(m.content))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.map(fun((id, name, _input)) -> (id, name))
+    |> List.map(fun m -> Agent.toolUses(m.content))
+    |> List.flatten
+    |> List.map(fun((id, name, _input)) -> (id, name))
 
   messages
-  |> Stdlib.List.map(fun m -> m.content)
-  |> Stdlib.List.flatten
-  |> Stdlib.List.filterMap(fun b ->
+  |> List.map(fun m -> m.content)
+  |> List.flatten
+  |> List.filterMap(fun b ->
     match b with
     | ToolResult(id, content, _isError) ->
       let name =
         names
-        |> Stdlib.List.findFirst(fun((i, _n)) -> i == id)
-        |> Stdlib.Option.map(fun((_i, n)) -> n)
-        |> Stdlib.Option.withDefault("?")
+        |> List.findFirst(fun((i, _n)) -> i == id)
+        |> Option.map(fun((_i, n)) -> n)
+        |> Option.withDefault("?")
 
       Some((name, content))
     | _ -> None)
@@ -690,19 +682,17 @@ let toolResultsOf(messages: List<Agent.Message>): List<(String * String)> =
 
 /// A tool result without what changes on every run: timings and trace ids.
 let comparable(text: String): String =
-  Stdlib.String.splitOnNewline(text)
-  |> Stdlib.List.map(fun l ->
-    if Stdlib.String.startsWith(l, "-- ") && Stdlib.String.contains(l, " skipped, ") then
+  String.splitOnNewline(text)
+  |> List.map(fun l ->
+    if String.startsWith(l, "-- ") && String.contains(l, " skipped, ") then
       "-- (summary)"
-    else if
-      Stdlib.String.contains(l, "trace ") && Stdlib.String.contains(l, "dark traces show")
-    then
+    else if String.contains(l, "trace ") && String.contains(l, "dark traces show") then
       "(trace)"
-    else if Stdlib.String.startsWith(l, "the values in run ") then
+    else if String.startsWith(l, "the values in run ") then
       "the values in run (trace)"
     else
       l)
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// Which tool results changed between an earlier session and its rerun.
@@ -710,40 +700,37 @@ let rerunDiff(before: List<Agent.Message>, after: List<Agent.Message>): (Int64 *
   let was = toolResultsOf(before)
   let now = toolResultsOf(after)
   let rows =
-    Stdlib.List.zipShortest(was, now)
-    |> Stdlib.List.indexedMap(fun(i, pair) -> (i + 1, pair))
-    |> Stdlib.List.filterMap(fun numbered ->
+    List.zipShortest(was, now)
+    |> List.indexedMap(fun(i, pair) -> (i + 1, pair))
+    |> List.filterMap(fun numbered ->
       let (i, ((name, a), (_n, b))) = numbered
       if comparable(a) == comparable(b) then
         None
       else
         Some(
-          $"  #{Stdlib.display(i)} {name}\n    was {Stdlib.String.first(a, 200)}\n    now {Stdlib.String.first(b, 200)}"))
+          $"  #{display(i)} {name}\n    was {String.first(a, 200)}\n    now {String.first(b, 200)}"))
 
-  let missing = Stdlib.List.length(was) - Stdlib.List.length(now)
+  let missing = List.length(was) - List.length(now)
   let rows =
     if missing > 0 then
-      Stdlib.List.append(rows, $"  the rerun stopped {Stdlib.display(missing)} tool calls early")
+      List.append(rows, $"  the rerun stopped {display(missing)} tool calls early")
     else
       rows
 
-  (Stdlib.List.length(was), rows)
+  (List.length(was), rows)
 
 
 let replayOrLive(o: Options): Result<Provider, String> =
   match o.replay with
   | Some(path) ->
-    match Stdlib.Cli.File.readText(path) with
+    match Cli.File.readText(path) with
     | Ok(text) ->
-      let responses =
-        Stdlib.String.split(text, "\n=====\n")
-        |> Stdlib.List.filter(fun r -> Stdlib.String.trim(r) != "")
-
+      let responses = String.split(text, "\n=====\n") |> List.filter(fun r -> String.trim(r) != "")
       Ok(Provider.Replay(responses))
-    | Error(e) -> Error($"could not read {path}: {Stdlib.display(e)}")
+    | Error(e) -> Error($"could not read {path}: {display(e)}")
   | None ->
     readKey()
-    |> Stdlib.Result.map(fun key ->
+    |> Result.map(fun key ->
       Provider.Live(
         Agent.Anthropic.Config
           { baseUrl = o.baseUrl
@@ -756,7 +743,7 @@ let replayOrLive(o: Options): Result<Provider, String> =
 let endingText(e: Agent.Ending): (String * Bool) =
   match e with
   | Answered(text) -> (text, false)
-  | TurnLimit(n) -> ($"stopped after {Stdlib.display(n)} model calls (--max-turns)", true)
+  | TurnLimit(n) -> ($"stopped after {display(n)} model calls (--max-turns)", true)
   | Failed(why) -> (why, true)
 
 
@@ -770,17 +757,16 @@ let run(state: AppState, args: List<String>): AppState =
     printError(why)
     { state with exitCode = 2 }
   | Ok(o) when o.showPrompt -> showPrompt(state, o)
-  | Ok(o) when o.prompt == "" && Stdlib.Option.isSome(o.rerun) ->
-    match o.rerun |> Stdlib.Option.andThen(fun id -> conversationOf(id)) with
+  | Ok(o) when o.prompt == "" && Option.isSome(o.rerun) ->
+    match o.rerun |> Option.andThen(fun id -> conversationOf(id)) with
     | Some(c) -> runWith(state, { o with prompt = taskOf(Sessions.messagesOf(c)) })
     | None ->
       printError("no such session to rerun; `dark session ls` shows them")
       { state with exitCode = 2 }
-  | Ok(o) when o.prompt == "" && Stdlib.Cli.Sys.isTerminal(0) -> chat(state, o)
+  | Ok(o) when o.prompt == "" && Cli.Sys.isTerminal(0) -> chat(state, o)
   | Ok(o) when o.prompt == "" ->
-    match Stdlib.Cli.Stdin.readAll() with
-    | Ok(text) when Stdlib.String.trim(text) != "" ->
-      runWith(state, { o with prompt = Stdlib.String.trim(text) })
+    match Cli.Stdin.readAll() with
+    | Ok(text) when String.trim(text) != "" -> runWith(state, { o with prompt = String.trim(text) })
     | _ ->
       printError("agent needs a prompt: dark agent -p \"build me ...\", or on stdin")
       { state with exitCode = 2 }
@@ -808,13 +794,13 @@ let promptSections(state: AppState): List<Agent.Prompt.PromptSection> =
 /// What a sandboxed session may write to: the working directory, the store's folder, .NET's lock
 /// folder, and the temporary folder the environment names.
 let sandboxFolders(cwd: String): List<String> =
-  let store = Stdlib.Cli.Path.parent(LanguageTools.LocalStore.path())
+  let store = Cli.Path.parent(LanguageTools.LocalStore.path())
   let extra =
     [ "TMPDIR", "DOTNET_BUNDLE_EXTRACT_BASE_DIR" ]
-    |> Stdlib.List.filterMap(fun k -> Stdlib.Env.get(k))
-    |> Stdlib.List.filter(fun d -> d != "" && d != "/" && d != "/tmp")
+    |> List.filterMap(fun k -> Env.get(k))
+    |> List.filter(fun d -> d != "" && d != "/" && d != "/tmp")
 
-  Stdlib.List.flatten([ [ cwd, store, "/tmp/.dotnet" ], extra ])
+  List.flatten([ [ cwd, store, "/tmp/.dotnet" ], extra ])
 
 
 let toolsFor(o: Options): List<Tools.Tool> =
@@ -829,10 +815,7 @@ let forAiPage(state: AppState): String =
     Workspace.captureOutputAnd(fun () ->
       Registry.executeCommand("docs", { state with exitCode = 0 }, [ "for-ai" ]))
 
-  if after.exitCode == 0 then
-    Stdlib.String.trim(Sessions.Batch.stripAnsi(text))
-  else
-    ""
+  if after.exitCode == 0 then String.trim(Sessions.Batch.stripAnsi(text)) else ""
 
 
 /// The system prompt for a session at <param cwd> on <param branch>.
@@ -842,48 +825,43 @@ let systemPrompt(state: AppState, o: Options, cwd: String, branch: String): Stri
     | StoreTools -> Agent.Prompt.withReference(promptSections(state), forAiPage(state))
     | Generic -> Agent.Prompt.genericSections
 
-  let sections =
-    if o.sandbox then
-      Stdlib.List.append(sections, Agent.Prompt.sandbox)
-    else
-      sections
-
+  let sections = if o.sandbox then List.append(sections, Agent.Prompt.sandbox) else sections
   Agent.Prompt.compose(
     sections,
     Agent.Prompt.tierOf(o.model),
     [ projectContext(cwd), skillsIndex(cwd) ]
-    |> Stdlib.List.filter(fun t -> t != "")
-    |> Stdlib.String.join("\n\n"),
+    |> List.filter(fun t -> t != "")
+    |> String.join("\n\n"),
     cwd,
     branch,
     // the day, not the time: the prompt stays the same, and cached, for a day
-    Stdlib.String.first(Stdlib.display(Stdlib.DateTime.now()), 10),
-    Stdlib.Cli.Sys.currentExecutablePath())
+    String.first(display(DateTime.now()), 10),
+    Cli.Sys.currentExecutablePath())
 
 
 /// Everything sent to the model before the conversation, as it would be sent: the system prompt
 /// and each tool's description and parameters.
 let showPrompt(state: AppState, o: Options): AppState =
-  let cwd = Stdlib.Cli.Posix.getCwd() |> Stdlib.Result.withDefault(".")
-  let _ = Stdlib.printLine("=== system prompt")
-  let _ = Stdlib.printLine(Agent.Prompt.plain(systemPrompt(state, o, cwd, "session-s1")))
+  let cwd = Cli.Posix.getCwd() |> Result.withDefault(".")
+  let _ = printLine("=== system prompt")
+  let _ = printLine(Agent.Prompt.plain(systemPrompt(state, o, cwd, "session-s1")))
   let _ =
     toolsFor(o)
-    |> Stdlib.List.iter(fun t ->
-      let _ = Stdlib.printLine($"\n=== tool {t.spec.name}")
-      Stdlib.printLine(
-        Stdlib.AltJson.format(
+    |> List.iter(fun t ->
+      let _ = printLine($"\n=== tool {t.spec.name}")
+      printLine(
+        AltJson.format(
           Agent.Anthropic.toolToJson(t.spec, Agent.Anthropic.Breakpoint.NoBreakpoint))))
 
-  let _ = Stdlib.printLine("\n=== compaction request")
-  let _ = Stdlib.printLine(Agent.Prompt.compaction)
+  let _ = printLine("\n=== compaction request")
+  let _ = printLine(Agent.Prompt.compaction)
   state
 
 
 /// Everything a run needs, before the first prompt: the session (new, resumed or forked), the tools
 /// and the system prompt.
 let prepare(state: AppState, o: Options, text: TextShown): Result<Run, String> =
-  let cwd = Stdlib.Cli.Posix.getCwd() |> Stdlib.Result.withDefault(".")
+  let cwd = Cli.Posix.getCwd() |> Result.withDefault(".")
   match openSession(state, o, cwd), providerFor(o) with
   | Error(why), _ -> Error(why)
   | _, Error(why) -> Error(why)
@@ -899,10 +877,7 @@ let prepare(state: AppState, o: Options, text: TextShown): Result<Run, String> =
           cwd = cwd
           seen = []
           allowed = o.allowed
-          ask =
-            o.format == Format.PlainText
-            && Stdlib.Cli.Sys.isTerminal(0)
-            && Stdlib.Cli.Sys.isTerminal(2)
+          ask = o.format == Format.PlainText && Cli.Sys.isTerminal(0) && Cli.Sys.isTerminal(2)
           store = o.toolset == Toolset.StoreTools
           touched = []
           probes = []
@@ -942,14 +917,14 @@ let turn(run: Run, prompt: String): Run =
       | None ->
         let _ =
           open
-          |> Stdlib.List.iter(fun q ->
+          |> List.iter(fun q ->
             let _ = Requests.answer(q.id, Requests.Status.Shelved, "")
             ())
 
         let ids =
           open
-          |> Stdlib.List.map(fun q -> q.id)
-          |> Stdlib.String.join(", ")
+          |> List.map(fun q -> q.id)
+          |> String.join(", ")
 
         { r with
             ending =
@@ -960,45 +935,44 @@ let turn(run: Run, prompt: String): Run =
 
 
 let openRequests(run: Run): List<Requests.Request> =
-  Requests.ofSession(run.ctx.session.id)
-  |> Stdlib.List.filter(fun q -> q.status == Requests.Status.Open)
+  Requests.ofSession(run.ctx.session.id) |> List.filter(fun q -> q.status == Requests.Status.Open)
 
 
 /// Wait up to the run's `wait` for every one of <param open> to be answered; what was answered,
 /// as the next prompt, or None when time ran out first.
 let awaitAnswers(run: Run, open: List<Requests.Request>): Option<String> =
-  let ids = open |> Stdlib.List.map(fun q -> q.id)
+  let ids = open |> List.map(fun q -> q.id)
   let answered = fun () ->
     ids
-    |> Stdlib.List.filterMap(fun id -> Requests.load(id))
-    |> Stdlib.List.filter(fun q -> q.status != Requests.Status.Open)
+    |> List.filterMap(fun id -> Requests.load(id))
+    |> List.filter(fun q -> q.status != Requests.Status.Open)
 
   let _ =
-    Stdlib.printErrorLine(
-      $"waiting up to {Stdlib.display(run.wait)} s for an answer to {Stdlib.String.join(ids, ", ")} (`dark sessions`)")
+    printErrorLine(
+      $"waiting up to {display(run.wait)} s for an answer to {String.join(ids, ", ")} (`dark sessions`)")
 
   let ticks = run.wait * 2
   let finished =
-    Stdlib.List.checkedRange(0, ticks)
-    |> Stdlib.Result.withDefault([])
-    |> Stdlib.List.fold(false, fun(done, i) ->
+    List.checkedRange(0, ticks)
+    |> Result.withDefault([])
+    |> List.fold(false, fun(done, i) ->
       if done then
         true
-      else if Stdlib.List.length(answered()) == Stdlib.List.length(ids) then
+      else if List.length(answered()) == List.length(ids) then
         true
       else
-        let _ = if i < ticks then Stdlib.Cli.Posix.sleep(500.0) else ()
+        let _ = if i < ticks then Cli.Posix.sleep(500.0) else ()
         false)
 
   if finished then
     let lines =
       answered()
-      |> Stdlib.List.map(fun q ->
+      |> List.map(fun q ->
         let said = if q.answer == "" then "" else $": {q.answer}"
         $"Request {q.id} ({q.rule}) was {Requests.statusText(q.status)}{said}.")
 
     let _ = Sessions.takeInbox(run.ctx.session.id)
-    Some(Stdlib.String.join(Stdlib.List.append(lines, "Go on with the task."), "\n"))
+    Some(String.join(List.append(lines, "Go on with the task."), "\n"))
   else
     None
 
@@ -1013,11 +987,10 @@ let draftLines(run: Run): List<String> =
     Sessions.Batch.run(run.ctx.app, run.ctx.session, "status", Sessions.Batch.OnFailure.Stop)
 
   status.replies
-  |> Stdlib.List.map(fun r -> r.lines)
-  |> Stdlib.List.flatten
-  |> Stdlib.List.filter(fun l ->
-    Stdlib.String.contains(l, "draft:") || Stdlib.String.contains(l, "clean:"))
-  |> Stdlib.List.map(fun l -> $"{branchOfRun(run)} {Stdlib.String.trim(l)}")
+  |> List.map(fun r -> r.lines)
+  |> List.flatten
+  |> List.filter(fun l -> String.contains(l, "draft:") || String.contains(l, "clean:"))
+  |> List.map(fun l -> $"{branchOfRun(run)} {String.trim(l)}")
 
 
 let usageLine(run: Run, ms: Int64): String =
@@ -1026,11 +999,11 @@ let usageLine(run: Run, ms: Int64): String =
     match Agent.Anthropic.costNanos(run.conversation.model, u) with
     | Some(n) ->
       let cents = n / 10000000
-      let rest = Stdlib.String.padStart(Stdlib.display(cents % 100), '0', 2)
-      $", about ${Stdlib.display(cents / 100)}.{rest}"
+      let rest = String.padStart(display(cents % 100), '0', 2)
+      $", about ${display(cents / 100)}.{rest}"
     | None -> ""
 
-  $"session {run.ctx.session.id}: {Stdlib.display(run.loop.turns)} model calls, {Stdlib.display(u.input + u.cacheRead + u.cacheWrite)} tokens in ({Stdlib.display(u.cacheRead)} cached), {Stdlib.display(u.output)} out{dollars}, {Stdlib.display(ms)} ms; `dark @{run.ctx.session.id}` works in it"
+  $"session {run.ctx.session.id}: {display(run.loop.turns)} model calls, {display(u.input + u.cacheRead + u.cacheWrite)} tokens in ({display(u.cacheRead)} cached), {display(u.output)} out{dollars}, {display(ms)} ms; `dark @{run.ctx.session.id}` works in it"
 
 
 let runWith(state: AppState, o: Options): AppState =
@@ -1039,7 +1012,7 @@ let runWith(state: AppState, o: Options): AppState =
     printError(why)
     { state with exitCode = 1 }
   | Ok(run) ->
-    let started = Stdlib.DateTime.now()
+    let started = DateTime.now()
     let _ =
       match o.format with
       | StreamJson ->
@@ -1049,18 +1022,15 @@ let runWith(state: AppState, o: Options): AppState =
             ("session_id", str(run.ctx.session.id))
             ("model", str(o.model))
             ("cwd", str(run.ctx.cwd))
-            (
-              "tools",
-              Stdlib.AltJson.Json.Array(run.tools |> Stdlib.List.map(fun t -> str(t.spec.name)))) ])
-      | PlainText ->
-        Stdlib.printErrorLine($"session {run.ctx.session.id} on branch {branchOfRun(run)}")
+            ("tools", AltJson.Json.Array(run.tools |> List.map(fun t -> str(t.spec.name)))) ])
+      | PlainText -> printErrorLine($"session {run.ctx.session.id} on branch {branchOfRun(run)}")
 
     let (finished, usage, turns) = attempts(state, o, run)
     let run = finished
     let _ = if o.merge then mergeKept(state, finished) else ()
     let ending =
       finished.ending
-      |> Stdlib.Option.withDefault(Agent.Ending.Failed("the run stopped without an answer"))
+      |> Option.withDefault(Agent.Ending.Failed("the run stopped without an answer"))
 
     let _ =
       match o.rerun with
@@ -1069,7 +1039,7 @@ let runWith(state: AppState, o: Options): AppState =
         | Some(old) ->
           let (total, rows) = rerunDiff(Sessions.messagesOf(old), finished.loop.messages)
           let head =
-            $"rerun of {id} as {finished.ctx.session.id}: {Stdlib.display(total)} tool results, {Stdlib.display(Stdlib.List.length(rows))} differ"
+            $"rerun of {id} as {finished.ctx.session.id}: {display(total)} tool results, {display(List.length(rows))} differ"
 
           match o.format with
           | StreamJson ->
@@ -1077,14 +1047,13 @@ let runWith(state: AppState, o: Options): AppState =
               [ ("type", str("rerun"))
                 ("of", str(id))
                 ("summary", str(head))
-                ("changed", Stdlib.AltJson.Json.Array(rows |> Stdlib.List.map(fun r -> str(r)))) ])
-          | PlainText ->
-            Stdlib.printErrorLine(Stdlib.String.join(Stdlib.List.prepend(rows, head), "\n"))
+                ("changed", AltJson.Json.Array(rows |> List.map(fun r -> str(r)))) ])
+          | PlainText -> printErrorLine(String.join(List.prepend(rows, head), "\n"))
         | None -> ()
       | None -> ()
 
     let (text, isError) = endingText(ending)
-    let ms = Stdlib.DateTime.subtractMs(Stdlib.DateTime.now(), started)
+    let ms = DateTime.subtractMs(DateTime.now(), started)
     let _ =
       match o.format with
       | StreamJson ->
@@ -1097,22 +1066,22 @@ let runWith(state: AppState, o: Options): AppState =
         emitJson(
           [ ("type", str("result"))
             ("subtype", str(subtype))
-            ("is_error", Stdlib.AltJson.Json.Bool(isError))
+            ("is_error", AltJson.Json.Bool(isError))
             ("result", str(text))
-            ("num_turns", Stdlib.AltJson.Json.Integer(turns))
-            ("duration_ms", Stdlib.AltJson.Json.Integer(ms))
+            ("num_turns", AltJson.Json.Integer(turns))
+            ("duration_ms", AltJson.Json.Integer(ms))
             ("session_id", str(run.ctx.session.id))
             (
               "total_cost_usd",
               match Agent.Anthropic.cost(o.model, usage) with
-              | Some(c) -> Stdlib.AltJson.Json.Float(c)
-              | None -> Stdlib.AltJson.Json.Null)
+              | Some(c) -> AltJson.Json.Float(c)
+              | None -> AltJson.Json.Null)
 
             ("usage", usageJson(usage)) ])
       | PlainText ->
-        if isError then printError(text) else Stdlib.printLine(text)
-        draftLines(finished) |> Stdlib.List.iter(fun l -> Stdlib.printErrorLine(l))
-        Stdlib.printErrorLine(
+        if isError then printError(text) else printLine(text)
+        draftLines(finished) |> List.iter(fun l -> printErrorLine(l))
+        printErrorLine(
           usageLine(
             { finished with loop = { finished.loop with usage = usage, turns = turns } },
             ms))
@@ -1142,10 +1111,10 @@ let mergeKept(state: AppState, run: Run): Unit =
     if after.exitCode == 0 then
       $"merged {branch} into {Sessions.branchText(state.currentBranchId)}"
     else
-      $"could not merge {branch}: {Stdlib.String.trim(Sessions.Batch.stripAnsi(out))}"
+      $"could not merge {branch}: {String.trim(Sessions.Batch.stripAnsi(out))}"
 
   let _ = Sessions.Batch.count(committed, "error")
-  Stdlib.printErrorLine(said)
+  printErrorLine(said)
 
 
 /// How far a finished attempt is from done: 0 when the done-check passes, else the number of
@@ -1157,12 +1126,12 @@ let distance(run: Run): (Int64 * String) =
     | None -> (0, "")
     | Some(problems) ->
       let n =
-        Stdlib.String.splitOnNewline(problems)
-        |> Stdlib.List.filter(fun l -> Stdlib.String.startsWith(l, "- "))
-        |> Stdlib.List.length
+        String.splitOnNewline(problems)
+        |> List.filter(fun l -> String.startsWith(l, "- "))
+        |> List.length
 
       (if n > 0 then n else 1, problems)
-  | Some(ending) -> (1000, Stdlib.Tuple2.first(endingText(ending)))
+  | Some(ending) -> (1000, Tuple2.first(endingText(ending)))
   | None -> (1000, "the run stopped without an answer")
 
 
@@ -1170,12 +1139,12 @@ let distance(run: Run): (Int64 * String) =
 let retryPrompt(prompt: String, failures: List<String>): String =
   let notes =
     failures
-    |> Stdlib.List.indexedMap(fun(i, f) ->
-      $"Attempt {Stdlib.display(i + 1)}, on another branch, ended with:\n{Stdlib.String.first(f, 1500)}")
+    |> List.indexedMap(fun(i, f) ->
+      $"Attempt {display(i + 1)}, on another branch, ended with:\n{String.first(f, 1500)}")
 
   prompt
   + "\n\n"
-  + Stdlib.String.join(notes, "\n\n")
+  + String.join(notes, "\n\n")
   + "\n\nThis is a fresh attempt on a new branch: nothing from the earlier ones is here. Avoid what went wrong."
 
 
@@ -1187,19 +1156,19 @@ let attempts(state: AppState, o: Options, first: Run): (Run * Agent.Usage * Int6
   let (d1, why1) = if o.attempts > 1 then distance(one) else (0, "")
   let start = (one, d1, one, [ why1 ], one.loop.usage, one.loop.turns)
   let (best, _bestD, _last, _failures, usage, turns) =
-    Stdlib.List.checkedRange(2, o.attempts)
-    |> Stdlib.Result.withDefault([])
-    |> Stdlib.List.fold(start, fun(acc, i) ->
+    List.checkedRange(2, o.attempts)
+    |> Result.withDefault([])
+    |> List.fold(start, fun(acc, i) ->
       let (best, bestD, last, failures, usage, turns) = acc
       if bestD == 0 then
         acc
       else
         let _ =
-          Stdlib.printErrorLine(
-            $"attempt {Stdlib.display(i - 1)} ({last.ctx.session.id}) is not done; attempt {Stdlib.display(i)} on a fresh branch")
+          printErrorLine(
+            $"attempt {display(i - 1)} ({last.ctx.session.id}) is not done; attempt {display(i)} on a fresh branch")
 
         match prepare(state, { o with prompt = "" }, first.text) with
-        | Error(why) -> (best, bestD, last, Stdlib.List.append(failures, why), usage, turns)
+        | Error(why) -> (best, bestD, last, List.append(failures, why), usage, turns)
         | Ok(next) ->
           let next = { next with provider = last.provider }
           let done = turn(next, retryPrompt(o.prompt, failures))
@@ -1207,9 +1176,9 @@ let attempts(state: AppState, o: Options, first: Run): (Run * Agent.Usage * Int6
           let usage = Agent.addUsage(usage, done.loop.usage)
           let turns = turns + done.loop.turns
           if d < bestD then
-            (done, d, done, Stdlib.List.append(failures, why), usage, turns)
+            (done, d, done, List.append(failures, why), usage, turns)
           else
-            (best, bestD, done, Stdlib.List.append(failures, why), usage, turns))
+            (best, bestD, done, List.append(failures, why), usage, turns))
 
   (best, usage, turns)
 
@@ -1224,36 +1193,33 @@ let chat(state: AppState, o: Options): AppState =
     { state with exitCode = 1 }
   | Ok(run) ->
     let _ =
-      Stdlib.printErrorLine(
+      printErrorLine(
         $"session {run.ctx.session.id} on branch {branchOfRun(run)}; an empty line ends it")
 
     let (last, _done) =
-      Stdlib.List.checkedRange(1, 100000)
-      |> Stdlib.Result.withDefault([])
-      |> Stdlib.List.fold((run, false), fun(acc, _i) ->
+      List.checkedRange(1, 100000)
+      |> Result.withDefault([])
+      |> List.fold((run, false), fun(acc, _i) ->
         let (r, finished) = acc
         if finished then
           acc
         else
           let _ = Cli.Stderr.write("› ")
-          match Stdlib.Cli.Stdin.checkedReadLine() with
-          | Ok(Some(line)) when Stdlib.String.trim(line) != "" ->
-            let started = Stdlib.DateTime.now()
-            let r2 = turn(r, Stdlib.String.trim(line))
+          match Cli.Stdin.checkedReadLine() with
+          | Ok(Some(line)) when String.trim(line) != "" ->
+            let started = DateTime.now()
+            let r2 = turn(r, String.trim(line))
             let _ =
               match r2.ending with
               | Some(Failed(why)) -> printError(why)
-              | Some(TurnLimit(n)) -> printError($"stopped after {Stdlib.display(n)} model calls")
+              | Some(TurnLimit(n)) -> printError($"stopped after {display(n)} model calls")
               | _ -> ()
 
-            let _ =
-              Stdlib.printErrorLine(
-                usageLine(r2, Stdlib.DateTime.subtractMs(Stdlib.DateTime.now(), started)))
-
+            let _ = printErrorLine(usageLine(r2, DateTime.subtractMs(DateTime.now(), started)))
             (r2, false)
           | _ -> (r, true))
 
-    draftLines(last) |> Stdlib.List.iter(fun l -> Stdlib.printErrorLine(l))
+    draftLines(last) |> List.iter(fun l -> printErrorLine(l))
     state
 
 
@@ -1324,4 +1290,4 @@ let help(_state: AppState): String =
     "  --base-url <url>           the Messages API's address (default https://api.anthropic.com)"
     ""
     "The API key is read from secrets/anthropic.key beside the store." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

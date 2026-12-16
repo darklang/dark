@@ -43,30 +43,30 @@ let key(id: String): String =
 /// Every request, read from the records' own keys, as sessions are.
 let ids(): List<String> =
   LanguageTools.LocalStore.configKeysUnder("request.")
-  |> Stdlib.List.filterMap(fun k ->
-    match Stdlib.String.split(k, ".") with
+  |> List.filterMap(fun k ->
+    match String.split(k, ".") with
     | ["request", id] -> Some(id)
     | _ -> None)
 
 
 let load(id: String): Option<Request> =
   match LanguageTools.LocalStore.configGet(key(id)) with
-  | Some(text) -> Stdlib.Json.parse<Request>(text) |> Stdlib.Result.toOption
+  | Some(text) -> Json.parse<Request>(text) |> Result.toOption
   | None -> None
 
 
 let save(r: Request): Result<Unit, String> =
-  match Stdlib.Json.checkedSerialize<Request>(r) with
+  match Json.checkedSerialize<Request>(r) with
   | Ok(text) -> LanguageTools.LocalStore.configSet(key(r.id), text)
   | Error(_) -> Error($"could not save request {r.id}")
 
 
 let all(): List<Request> =
-  ids() |> Stdlib.List.filterMap(fun id -> load(id))
+  ids() |> List.filterMap(fun id -> load(id))
 
 
 let ofSession(session: String): List<Request> =
-  all() |> Stdlib.List.filter(fun r -> r.session == session)
+  all() |> List.filter(fun r -> r.session == session)
 
 
 let waiting(r: Request): Bool =
@@ -76,27 +76,27 @@ let waiting(r: Request): Bool =
 /// The rules granted to <param session>.
 let granted(session: String): List<String> =
   ofSession(session)
-  |> Stdlib.List.filter(fun r -> r.status == Status.Granted)
-  |> Stdlib.List.map(fun r -> r.rule)
+  |> List.filter(fun r -> r.status == Status.Granted)
+  |> List.map(fun r -> r.rule)
 
 
 /// File a request for <param rule>, or the one <param session> already has waiting for it. Its id
 /// is numbered within the session (`s2-r1`), so agents in different sessions never pick the same.
 let file(session: String, rule: String, why: String): Result<Request, String> =
   let mine = ofSession(session)
-  match mine |> Stdlib.List.findFirst(fun r -> r.rule == rule && waiting(r)) with
+  match mine |> List.findFirst(fun r -> r.rule == rule && waiting(r)) with
   | Some(r) -> Ok(r)
   | None ->
     let r =
       Request
-        { id = session + "-r" + Stdlib.display(Stdlib.List.length(mine) + 1)
+        { id = session + "-r" + display(List.length(mine) + 1)
           session = session
           rule = rule
           why = why
           status = Status.Open
           answer = "" }
 
-    save(r) |> Stdlib.Result.map(fun _ -> r)
+    save(r) |> Result.map(fun _ -> r)
 
 
 let statusText(s: Status): String =
@@ -113,7 +113,7 @@ let statusText(s: Status): String =
 let answer(id: String, status: Status, words: String): Result<Request, String> =
   match load(id) with
   | None -> Error($"no request {id}")
-  | Some(r) when Stdlib.Bool.not(waiting(r)) -> Error($"{id} is already {statusText(r.status)}")
+  | Some(r) when Bool.not(waiting(r)) -> Error($"{id} is already {statusText(r.status)}")
   | Some(r) ->
     let r = { r with status = status, answer = words }
     match save(r) with
@@ -124,7 +124,7 @@ let answer(id: String, status: Status, words: String): Result<Request, String> =
           let said = if words == "" then "" else $": {words}"
           Sessions.setInbox(
             r.session,
-            Stdlib.List.append(
+            List.append(
               Sessions.inboxOf(r.session),
               $"request {r.id} ({r.rule}) was {statusText(status)}{said}"))
         else
@@ -139,12 +139,12 @@ let line(r: Request): String =
 
 let executeAnswer(state: AppState, id: String, status: Status, words: List<String>): AppState =
   let before = load(id)
-  match answer(id, status, Stdlib.String.join(words, " ")) with
+  match answer(id, status, String.join(words, " ")) with
   | Error(e) ->
     printError(e)
     failed(state)
   | Ok(r) ->
-    Stdlib.printLine(line(r))
+    printLine(line(r))
     let _ =
       match before with
       | Some(b) when b.status == Status.Shelved ->
@@ -158,15 +158,15 @@ let executeAnswer(state: AppState, id: String, status: Status, words: List<Strin
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] ->
-    match all() |> Stdlib.List.filter(waiting) with
+    match all() |> List.filter(waiting) with
     | [] ->
       printHint("no requests wait for an answer")
       state
     | rs ->
-      rs |> Stdlib.List.iter(fun r -> Stdlib.printLine(line(r)))
+      rs |> List.iter(fun r -> printLine(line(r)))
       state
   | ["all"] ->
-    all() |> Stdlib.List.iter(fun r -> Stdlib.printLine(line(r)))
+    all() |> List.iter(fun r -> printLine(line(r)))
     state
   | ["grant", id, ...words] -> executeAnswer(state, id, Status.Granted, words)
   | ["deny", id, ...words] -> executeAnswer(state, id, Status.Denied, words)
@@ -196,4 +196,4 @@ let help(_state: AppState): String =
     "An agent that needs access its session lacks files a request and goes on looking for"
     "another way. If it finds one it withdraws the request; if not, it waits, then shelves its"
     "work until you answer. A grant counts for that session only." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

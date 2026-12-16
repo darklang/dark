@@ -9,7 +9,7 @@ val recorded =
 
 test theStoreChecksRunWithoutAModelTurn = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/store.replay"
-  let _ = Stdlib.Cli.File.writeText(path, recorded)
+  let _ = Cli.File.writeText(path, recorded)
   let (code, out) =
     Instance.ran(
       i,
@@ -23,7 +23,7 @@ test theStoreChecksRunWithoutAModelTurn = Instance.withInstance(fun i ->
         "--output-format"
         "stream-json" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the session answers")
       Instance.says(
         out,
@@ -65,7 +65,7 @@ test aFailedRunShowsItsValuesAndALongSessionIsCompacted =
   Instance.withInstance(fun i ->
     let _ = Instance.ran(i, [ "traces", "record", "on" ])
     let path = Instance.home(i) + "/trace.replay"
-    let _ = Stdlib.Cli.File.writeText(path, failedRun)
+    let _ = Cli.File.writeText(path, failedRun)
     let (code, out) =
       Instance.ran(
         i,
@@ -82,7 +82,7 @@ test aFailedRunShowsItsValuesAndALongSessionIsCompacted =
           "stream-json" ])
 
     let (_l, sessions) = Instance.ran(i, [ "session", "ls" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 0, "the session answers")
         Instance.says(
           out,
@@ -111,7 +111,7 @@ test showPromptPrintsWhatTheModelGetsForEachArm = Instance.withInstance(fun i ->
   let (_g, generic) =
     Instance.ran(i, [ "agent", "--show-prompt", "--tools", "generic" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "no key or session is needed")
       Instance.says(
         store,
@@ -142,7 +142,7 @@ val twoAttempts =
 test anAttemptThatIsNotDoneStartsAgainOnAFreshBranch =
   Instance.withInstance(fun i ->
     let path = Instance.home(i) + "/attempts.replay"
-    let _ = Stdlib.Cli.File.writeText(path, twoAttempts)
+    let _ = Cli.File.writeText(path, twoAttempts)
     let (code, out) =
       Instance.ran(
         i,
@@ -179,7 +179,7 @@ test anAttemptThatIsNotDoneStartsAgainOnAFreshBranch =
         i,
         [ "agent", "--rerun", "s2", "--checks", "0", "--tools", "generic" ])
 
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 0, "the second attempt answers")
         Instance.says(
           out,
@@ -223,7 +223,7 @@ test anAttemptThatIsNotDoneStartsAgainOnAFreshBranch =
 
 test mergeLandsOnlyTheKeptAttempt = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/attempts.replay"
-  let _ = Stdlib.Cli.File.writeText(path, twoAttempts)
+  let _ = Cli.File.writeText(path, twoAttempts)
   let (code, out) =
     Instance.ran(
       i,
@@ -241,7 +241,7 @@ test mergeLandsOnlyTheKeptAttempt = Instance.withInstance(fun i ->
   let (_k, kept) = Instance.ran(i, [ "eval", "Me.Halve.half(8)" ])
 
   let (_d, dropped) = Instance.ran(i, [ "eval", "Me.Half.half(8)" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the second attempt answers")
       Instance.says(
         out,
@@ -259,7 +259,7 @@ val scratchThenReal =
 
 test aDeletedScratchModuleIsNotPartOfTheWork = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/scratch.replay"
-  let _ = Stdlib.Cli.File.writeText(path, scratchThenReal)
+  let _ = Cli.File.writeText(path, scratchThenReal)
   let (code, out) =
     Instance.ran(
       i,
@@ -273,7 +273,7 @@ test aDeletedScratchModuleIsNotPartOfTheWork = Instance.withInstance(fun i ->
         "--output-format"
         "stream-json" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the session answers")
       Instance.doesNotSay(
         out,
@@ -289,7 +289,7 @@ val testsElsewhere =
 
 test testsInAModuleOfTheirOwnCount = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/elsewhere.replay"
-  let _ = Stdlib.Cli.File.writeText(path, testsElsewhere)
+  let _ = Cli.File.writeText(path, testsElsewhere)
   let (code, out) =
     Instance.ran(
       i,
@@ -303,7 +303,7 @@ test testsInAModuleOfTheirOwnCount = Instance.withInstance(fun i ->
         "--output-format"
         "stream-json" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the session answers")
       Instance.doesNotSay(
         out,
@@ -319,7 +319,7 @@ val discardScratch =
 
 test discardRemovesScratchInOneCall = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/discard.replay"
-  let _ = Stdlib.Cli.File.writeText(path, discardScratch)
+  let _ = Cli.File.writeText(path, discardScratch)
   let (code, out) =
     Instance.ran(
       i,
@@ -333,7 +333,7 @@ test discardRemovesScratchInOneCall = Instance.withInstance(fun i ->
         "--output-format"
         "stream-json" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the session answers")
       Instance.says(out, "dropped Me.Probe.probe", "the scratch items go")
 
@@ -356,7 +356,7 @@ val exitIsAnAnswer =
 
 test aProgramsExitCodeDoesNotStopTheBatch = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/exit.replay"
-  let _ = Stdlib.Cli.File.writeText(path, exitIsAnAnswer)
+  let _ = Cli.File.writeText(path, exitIsAnAnswer)
   let (code, out) =
     Instance.ran(
       i,
@@ -370,7 +370,7 @@ test aProgramsExitCodeDoesNotStopTheBatch = Instance.withInstance(fun i ->
         "--output-format"
         "stream-json" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the session answers")
       Instance.says(out, "exit 1", "the usage path answered with its exit code")
       Instance.says(out, "hi Ada", "and the batch went on to the next run")
@@ -384,7 +384,7 @@ test aProgramsExitCodeDoesNotStopTheBatch = Instance.withInstance(fun i ->
 test thePromptCarriesTheReferenceAndTheSandbox = Instance.withInstance(fun i ->
   let (_c, store) = Instance.ran(i, [ "agent", "--show-prompt", "--sandbox" ])
   let (_g, plain) = Instance.ran(i, [ "agent", "--show-prompt" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         store,
         "The Dark reference (`docs for-ai`)",
@@ -415,4 +415,4 @@ test aFailedRunNamesTheTraceItLeft =
     Cli.Sessions.Batch.Outcome
       { replies = [ reply ], ms = 0, checks = [], watches = [], moved = None }
 
-  Cli.Agent.Store.failedTraces(outcome) |> Stdlib.Test.equal([ "827051ce" ])
+  Cli.Agent.Store.failedTraces(outcome) |> Test.equal([ "827051ce" ])

@@ -48,32 +48,32 @@ let key(hash: String): String =
 
 
 let approved(hash: String): Bool =
-  Stdlib.Option.isSome(LanguageTools.LocalStore.configGet(key(hash)))
+  Option.isSome(LanguageTools.LocalStore.configGet(key(hash)))
 
 
 let load(hash: String): Option<Approval> =
   LanguageTools.LocalStore.configGet(key(hash))
-  |> Stdlib.Option.andThen(fun text -> Stdlib.Json.parse<Approval>(text) |> Stdlib.Result.toOption)
+  |> Option.andThen(fun text -> Json.parse<Approval>(text) |> Result.toOption)
 
 
 let ofSession(id: String): List<Approval> =
   LanguageTools.LocalStore.configKeysUnder("approval.")
-  |> Stdlib.List.filterMap(fun k ->
-    match Stdlib.String.split(k, ".") with
+  |> List.filterMap(fun k ->
+    match String.split(k, ".") with
     | ["approval", hash] -> load(hash)
     | _ -> None)
-  |> Stdlib.List.filter(fun a -> a.session == id)
+  |> List.filter(fun a -> a.session == id)
 
 
 /// What `dark compile --check` last said about <param hash>, or "" if it has not looked.
 let compiled(hash: String): String =
-  Stdlib.Cli.File.readText(Compiler.Builds.verdictPath(hash))
-  |> Stdlib.Result.map(Stdlib.String.trim)
-  |> Stdlib.Result.withDefault("")
+  Cli.File.readText(Compiler.Builds.verdictPath(hash))
+  |> Result.map(String.trim)
+  |> Result.withDefault("")
 
 
 let record(a: Approval): Result<Unit, String> =
-  match Stdlib.Json.checkedSerialize<Approval>(a) with
+  match Json.checkedSerialize<Approval>(a) with
   | Ok(text) -> LanguageTools.LocalStore.configSet(key(a.hash), text)
   | Error(_) -> Error($"could not save the approval of {a.name}")
 
@@ -85,31 +85,26 @@ let effectsOf(hash: String): String =
   match names, complete with
   | [], true -> "no effects"
   | [], false -> "effects not fully known"
-  | _, true -> Stdlib.String.join(names, ", ")
-  | _, false -> Stdlib.String.join(names, ", ") + ", possibly more"
+  | _, true -> String.join(names, ", ")
+  | _, false -> String.join(names, ", ") + ", possibly more"
 
 
 /// What <param branchId> changes that needs approving: everything but tests, in the order the
 /// branch's diff lists them.
 let items(branchId: Uuid): List<Item> =
-  let entries =
-    SCM.PackageOps.branchDiffEntries(branchId) |> Stdlib.List.filter(fun e -> e.kind != "test")
-
+  let entries = SCM.PackageOps.branchDiffEntries(branchId) |> List.filter(fun e -> e.kind != "test")
   let byHash =
     entries
-    |> Stdlib.List.map(fun e -> (e.hash, e.name))
-    |> Stdlib.Dict.fromEntries
+    |> List.map(fun e -> (e.hash, e.name))
+    |> Dict.fromEntries
 
   entries
-  |> Stdlib.List.map(fun e ->
+  |> List.map(fun e ->
     let uses =
       SCM.Deps.query(SCM.Deps.DepQuery.Of(e.hash))
-      |> Stdlib.List.filterMap(fun d ->
-        if d.dependsOnHash == e.hash then
-          None
-        else
-          Stdlib.Dict.get(byHash, d.dependsOnHash))
-      |> Stdlib.List.unique
+      |> List.filterMap(fun d ->
+        if d.dependsOnHash == e.hash then None else Dict.get(byHash, d.dependsOnHash))
+      |> List.unique
 
     Item { name = e.name, kind = e.kind, change = e.change, hash = e.hash, uses = uses })
 
@@ -120,31 +115,29 @@ let stateOf(all: List<Item>, item: Item): State =
   else
     let waiting =
       item.uses
-      |> Stdlib.List.filter(fun n ->
+      |> List.filter(fun n ->
         all
-        |> Stdlib.List.findFirst(fun i -> i.name == n)
-        |> Stdlib.Option.map(fun i -> Stdlib.Bool.not(approved(i.hash)))
-        |> Stdlib.Option.withDefault(false))
+        |> List.findFirst(fun i -> i.name == n)
+        |> Option.map(fun i -> Bool.not(approved(i.hash)))
+        |> Option.withDefault(false))
 
-    if Stdlib.List.isEmpty(waiting) then State.Ready else State.Waits(waiting)
+    if List.isEmpty(waiting) then State.Ready else State.Waits(waiting)
 
 
 /// <param all> bottom-up: an item after everything of the branch it uses.
 let bottomUp(all: List<Item>): List<Item> =
   let (ordered, rest) =
     all
-    |> Stdlib.List.fold(([], all), fun(acc, _) ->
+    |> List.fold(([], all), fun(acc, _) ->
       let (done, left) = acc
-      let names = done |> Stdlib.List.map(fun i -> i.name)
+      let names = done |> List.map(fun i -> i.name)
       let (now, later) =
-        left
-        |> Stdlib.List.partition(fun i ->
-          Stdlib.List.all(i.uses, fun n -> Stdlib.List.contains(names, n)))
+        left |> List.partition(fun i -> List.all(i.uses, fun n -> List.contains(names, n)))
 
-      (Stdlib.List.concat(done, now), later))
+      (List.concat(done, now), later))
 
   // what is left uses itself in a cycle; it goes last, in diff order
-  Stdlib.List.concat(ordered, rest)
+  List.concat(ordered, rest)
 
 
 /// Approve <param names> on <param s>'s branch, in the order given; stops at the first that may
@@ -152,18 +145,18 @@ let bottomUp(all: List<Item>): List<Item> =
 let approve(s: Sessions.Session, names: List<String>): Result<List<String>, String> =
   let all = items(Sessions.branchOf(s))
   names
-  |> Stdlib.List.fold(Ok([]), fun(acc, name) ->
+  |> List.fold(Ok([]), fun(acc, name) ->
     match acc with
     | Error(e) -> Error(e)
     | Ok(done) ->
-      match all |> Stdlib.List.findFirst(fun i -> i.name == name) with
+      match all |> List.findFirst(fun i -> i.name == name) with
       | None -> Error($"{s.id} changes no {name}; `dark sessions` lists what it changes")
       | Some(item) ->
         match stateOf(all, item) with
         | Approved -> Ok(done)
         | Waits(first) ->
           Error(
-            $"{name} uses {Stdlib.String.join(first, ", ")}, not approved yet: approve from the bottom up")
+            $"{name} uses {String.join(first, ", ")}, not approved yet: approve from the bottom up")
         | Ready ->
           let a =
             Approval
@@ -171,16 +164,16 @@ let approve(s: Sessions.Session, names: List<String>): Result<List<String>, Stri
                 name = item.name
                 kind = item.kind
                 session = s.id
-                at = Stdlib.DateTime.toStringISO8601BasicDateTime(Stdlib.DateTime.now())
+                at = DateTime.toStringISO8601BasicDateTime(DateTime.now())
                 landed = "" }
 
-          record(a) |> Stdlib.Result.map(fun _ -> Stdlib.List.append(done, name)))
+          record(a) |> Result.map(fun _ -> List.append(done, name)))
 
 
 /// Whether everything <param s>'s branch changes is approved, and there is something.
 let allApproved(s: Sessions.Session): Bool =
   let all = items(Sessions.branchOf(s))
-  Stdlib.Bool.not(Stdlib.List.isEmpty(all)) && Stdlib.List.all(all, fun i -> approved(i.hash))
+  Bool.not(List.isEmpty(all)) && List.all(all, fun i -> approved(i.hash))
 
 
 /// Land <param s>'s branch on its parent: commit its draft, then merge.
@@ -188,8 +181,7 @@ let land(s: Sessions.Session): Result<String, String> =
   let branchId = Sessions.branchOf(s)
   let committed =
     if SCM.PackageOps.draftOpCountFor(branchId) > 0 then
-      SCM.PackageOps.commitDraft(branchId, $"session {s.id}, approved")
-      |> Stdlib.Result.map(fun _ -> ())
+      SCM.PackageOps.commitDraft(branchId, $"session {s.id}, approved") |> Result.map(fun _ -> ())
     else
       Ok()
 
@@ -198,16 +190,16 @@ let land(s: Sessions.Session): Result<String, String> =
   | Ok(_) ->
     match SCM.PackageOps.mergeBranch(branchId) with
     | Ok(_) ->
-      let now = Stdlib.DateTime.toStringISO8601BasicDateTime(Stdlib.DateTime.now())
-      let mine = ofSession(s.id) |> Stdlib.List.filter(fun a -> a.landed == "")
-      let _ = mine |> Stdlib.List.map(fun a -> record({ a with landed = now }))
+      let now = DateTime.toStringISO8601BasicDateTime(DateTime.now())
+      let mine = ofSession(s.id) |> List.filter(fun a -> a.landed == "")
+      let _ = mine |> List.map(fun a -> record({ a with landed = now }))
 
       let fns =
         mine
-        |> Stdlib.List.filter(fun a -> a.kind == "fn")
-        |> Stdlib.List.map(fun a -> a.name)
+        |> List.filter(fun a -> a.kind == "fn")
+        |> List.map(fun a -> a.name)
 
-      let compiling = if Stdlib.List.isEmpty(fns) then "" else "; " + compileInBackground(fns)
+      let compiling = if List.isEmpty(fns) then "" else "; " + compileInBackground(fns)
       Ok($"{s.id} landed: branch {Sessions.branchText(branchId)} merged{compiling}")
     | Error(e) -> Error(SCM.PackageOps.mergeErrorMessage(e))
 
@@ -216,11 +208,11 @@ let land(s: Sessions.Session): Result<String, String> =
 /// hash, where `dark sessions` reads it. What it says about itself.
 let compileInBackground(names: List<String>): String =
   let words =
-    Stdlib.List.concat([ Stdlib.Cli.Sys.currentExecutablePath(), "compile", "--check" ], names)
-    |> Stdlib.List.map(Stdlib.Cli.Process.shellQuote)
-    |> Stdlib.String.join(" ")
+    List.concat([ Cli.Sys.currentExecutablePath(), "compile", "--check" ], names)
+    |> List.map(Cli.Process.shellQuote)
+    |> String.join(" ")
 
-  match Stdlib.Cli.Process.run("/bin/sh", [ "-c", $"nohup {words} > /dev/null 2>&1 &" ]) with
+  match Cli.Process.run("/bin/sh", [ "-c", $"nohup {words} > /dev/null 2>&1 &" ]) with
   | Ok(_) -> "checking whether it compiles"
   | Error(_) -> "could not start the compile check"
 
@@ -230,12 +222,11 @@ let approveAndLand(s: Sessions.Session, names: List<String>): Result<List<String
   match approve(s, names) with
   | Error(e) -> Error(e)
   | Ok(done) ->
-    let said = done |> Stdlib.List.map(fun n -> $"approved {n}")
+    let said = done |> List.map(fun n -> $"approved {n}")
     if allApproved(s) then
       match land(s) with
-      | Ok(line) -> Ok(Stdlib.List.append(said, line))
-      | Error(e) ->
-        Error(Stdlib.String.join(Stdlib.List.append(said, $"could not land {s.id}: {e}"), "\n"))
+      | Ok(line) -> Ok(List.append(said, line))
+      | Error(e) -> Error(String.join(List.append(said, $"could not land {s.id}: {e}"), "\n"))
     else
       Ok(said)
 
@@ -244,7 +235,7 @@ let stateText(st: State): String =
   match st with
   | Approved -> "approved"
   | Ready -> "ready"
-  | Waits(names) -> "waits for " + Stdlib.String.join(names, ", ")
+  | Waits(names) -> "waits for " + String.join(names, ", ")
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -256,9 +247,9 @@ let execute(state: AppState, args: List<String>): AppState =
       let all = items(Sessions.branchOf(s))
       let _ =
         bottomUp(all)
-        |> Stdlib.List.iter(fun i ->
-          Stdlib.printLine(
-            $"{i.name}  {i.kind}  {Stdlib.String.first(i.hash, 8)}  {stateText(stateOf(all, i))}  {effectsOf(i.hash)}"))
+        |> List.iter(fun i ->
+          printLine(
+            $"{i.name}  {i.kind}  {String.first(i.hash, 8)}  {stateText(stateOf(all, i))}  {effectsOf(i.hash)}"))
 
       state
   | [id, ...names] ->
@@ -267,7 +258,7 @@ let execute(state: AppState, args: List<String>): AppState =
     | Some(s) ->
       match approveAndLand(s, names) with
       | Ok(lines) ->
-        lines |> Stdlib.List.iter(fun l -> Stdlib.printLine(l))
+        lines |> List.iter(fun l -> printLine(l))
         state
       | Error(e) ->
         printError(e)
@@ -295,4 +286,4 @@ let help(_state: AppState): String =
     ""
     "Example:"
     "  dark approve s1 Me.Csv.parseLine Me.Csv.parse" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

@@ -18,9 +18,9 @@ val withdrawsTheRequest =
 let replay(i: Instance.T, name: String, text: String): String =
   let path = Instance.home(i) + "/" + name
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       path,
-      Stdlib.String.replaceAll(text, "NOTES", Instance.home(i) + "/notes.txt"))
+      String.replaceAll(text, "NOTES", Instance.home(i) + "/notes.txt"))
 
   path
 
@@ -43,7 +43,7 @@ test anAgentWithoutAccessAsksThenShelves = Instance.withInstance(fun i ->
   let (_, requests) = Instance.ran(i, [ "permissions", "requests" ])
 
   let (_, board) = Instance.ran(i, [ "sessions" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the run ends")
       Instance.says(
         out,
@@ -95,7 +95,7 @@ test aGrantResumesTheShelvedWork = Instance.withInstance(fun i ->
         "--checks"
         "0" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(grantCode, 0, "the grant")
       Instance.says(
         granted,
@@ -123,7 +123,7 @@ test aRequestTheAgentNoLongerNeedsIsWithdrawn = Instance.withInstance(fun i ->
         "0" ])
 
   let (_, all) = Instance.ran(i, [ "permissions", "requests", "all" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the run ends")
       Instance.doesNotSay(out, "shelved", "nothing is shelved")
       Instance.says(
@@ -144,7 +144,7 @@ test approvalsGoBottomUpAndLandTheBranch = Instance.withInstance(fun i ->
   let (_, landed) = Instance.ran(i, [ "approve", "s1", "Me.Loop.quad" ])
   let (_, onMain) = Instance.ran(i, [ "eval", "Me.Loop.quad(5)" ])
   let (_, after) = Instance.ran(i, [ "sessions" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(before, "-> Me.Loop.double", "the leaf is ready")
 
       Instance.says(before, "waits for Me.Loop.double", "its caller waits")
@@ -185,7 +185,7 @@ test aRunShowsItsTraceOnTheBoard = Instance.withInstance(fun i ->
 
   let _ = Instance.runWithStdin(i, [ "@s1" ], batch)
   let (_, board) = Instance.ran(i, [ "sessions" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(board, "  trace ", "the run's trace is on the board")
       Instance.says(board, "done", "and how it ended") ]))
 
@@ -196,7 +196,7 @@ val answersDone =
 
 test agentsStartedAtOnceGetSessionsOfTheirOwn = Instance.withInstance(fun i ->
   let path = replay(i, "done.replay", answersDone)
-  let codes = Stdlib.Exec.parallelMap([ 1, 2, 3 ], fun _ ->
+  let codes = Exec.parallelMap([ 1, 2, 3 ], fun _ ->
     let (code, _) =
       Instance.ran(
         i,
@@ -206,8 +206,8 @@ test agentsStartedAtOnceGetSessionsOfTheirOwn = Instance.withInstance(fun i ->
 
   let (_, listed) = Instance.ran(i, [ "session", "ls" ])
   let (_, board) = Instance.ran(i, [ "sessions" ])
-  Stdlib.Test.all(
-    [ codes |> Stdlib.Test.equal([ 0, 0, 0 ])
+  Test.all(
+    [ codes |> Test.equal([ 0, 0, 0 ])
       Instance.says(listed, "s1  branch session-s1", "the first")
       Instance.says(listed, "s2  branch session-s2", "the second")
       Instance.says(listed, "s3  branch session-s3", "the third")
@@ -233,7 +233,7 @@ test aNewVersionNeedsANewApproval = Instance.withInstance(fun i ->
       "import - /Me.Loop\n  let one(): Int64 = 11\n  let two(): Int64 = 2\n")
 
   let (_, board) = Instance.ran(i, [ "approve", "s1" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(board, "Me.Loop.one  fn", "the edited fn is listed")
       Instance.doesNotSay(
         board,
@@ -242,17 +242,14 @@ test aNewVersionNeedsANewApproval = Instance.withInstance(fun i ->
 
 
 test thePageShowsTheBoardAndChangesNothing =
-  let req(method: String, url: String): Stdlib.Http.Request =
-    Stdlib.Http.Request
-      { method = method
-        url = url
-        headers = []
-        body = Stdlib.Utf8.encode("") }
+  let req(method: String, url: String): Http.Request =
+    Http.Request
+      { method = method, url = url, headers = [], body = Utf8.encode("") }
 
   [ (Cli.Board.router(req("GET", "/"))).statusCode
     (Cli.Board.router(
        req("POST", "/approve?session=s1&name=Me.A.f"))).statusCode ]
-  |> Stdlib.Test.equal([ 200, 404 ])
+  |> Test.equal([ 200, 404 ])
 
 
 test codeCannotApproveItsOwnWork = Instance.withInstance(fun i ->
@@ -264,6 +261,6 @@ test codeCannotApproveItsOwnWork = Instance.withInstance(fun i ->
       [ "eval"
         "LanguageTools.LocalStore.configSet(\"approval.abc\", \"{}\")" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "the eval is refused")
       Instance.doesNotSay(out, "Ok", "nothing was written") ]))

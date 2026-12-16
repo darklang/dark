@@ -19,7 +19,7 @@ type Config =
 type ToolSpec =
   { name: String
     description: String
-    schema: Stdlib.AltJson.Json }
+    schema: AltJson.Json }
 
 
 /// Nano-dollars per token (dollars per billion): input, output, cache read, cache write (1.25
@@ -37,8 +37,8 @@ val prices =
 /// model not in `prices`.
 let costNanos(model: String, usage: Usage): Option<Int64> =
   prices
-  |> Stdlib.List.findFirst(fun((m, _p)) -> m == model)
-  |> Stdlib.Option.map(fun((_m, p)) ->
+  |> List.findFirst(fun((m, _p)) -> m == model)
+  |> Option.map(fun((_m, p)) ->
     let (input, output, read, write) = p
     usage.input * input
     + usage.output * output
@@ -49,22 +49,22 @@ let costNanos(model: String, usage: Usage): Option<Int64> =
 
 /// <fn costNanos> in dollars.
 let cost(model: String, usage: Usage): Option<Float64> =
-  costNanos(model, usage) |> Stdlib.Option.map(fun n -> Stdlib.Int64.toFloat64(n) / 1000000000.0)
+  costNanos(model, usage) |> Option.map(fun n -> Int64.toFloat64(n) / 1000000000.0)
 
 
-let str(s: String): Stdlib.AltJson.Json =
-  Stdlib.AltJson.Json.String(s)
+let str(s: String): AltJson.Json =
+  AltJson.Json.String(s)
 
 
-let obj(fields: List<(String * Stdlib.AltJson.Json)>): Stdlib.AltJson.Json =
-  Stdlib.AltJson.Json.Object(fields)
+let obj(fields: List<(String * AltJson.Json)>): AltJson.Json =
+  AltJson.Json.Object(fields)
 
 
-let ephemeral(): Stdlib.AltJson.Json =
+let ephemeral(): AltJson.Json =
   obj([ ("type", str("ephemeral")) ])
 
 
-let blockToJson(b: Block): Stdlib.AltJson.Json =
+let blockToJson(b: Block): AltJson.Json =
   match b with
   | Text(t) -> obj([ ("type", str("text")), ("text", str(t)) ])
   | ToolUse(id, name, input) ->
@@ -74,7 +74,7 @@ let blockToJson(b: Block): Stdlib.AltJson.Json =
       [ ("type", str("tool_result"))
         ("tool_use_id", str(id))
         ("content", str(content))
-        ("is_error", Stdlib.AltJson.Json.Bool(isError)) ])
+        ("is_error", AltJson.Json.Bool(isError)) ])
   | Thinking(thinking, signature) ->
     obj([ ("type", str("thinking")), ("thinking", str(thinking)), ("signature", str(signature)) ])
   | RedactedThinking(data) -> obj([ ("type", str("redacted_thinking")), ("data", str(data)) ])
@@ -86,10 +86,9 @@ let roleText(r: Role): String =
   | Assistant -> "assistant"
 
 
-let withCache(j: Stdlib.AltJson.Json): Stdlib.AltJson.Json =
+let withCache(j: AltJson.Json): AltJson.Json =
   match j with
-  | Object(fields) ->
-    Stdlib.AltJson.Json.Object(Stdlib.List.append(fields, ("cache_control", ephemeral())))
+  | Object(fields) -> AltJson.Json.Object(List.append(fields, ("cache_control", ephemeral())))
   | other -> other
 
 
@@ -99,28 +98,28 @@ type Breakpoint =
   | NoBreakpoint
 
 
-let messageToJson(m: Message, breakpoint: Breakpoint): Stdlib.AltJson.Json =
-  let n = Stdlib.List.length(m.content)
+let messageToJson(m: Message, breakpoint: Breakpoint): AltJson.Json =
+  let n = List.length(m.content)
   let blocks =
     m.content
-    |> Stdlib.List.indexedMap(fun(i, b) ->
+    |> List.indexedMap(fun(i, b) ->
       let j = blockToJson(b)
       if breakpoint == Breakpoint.CacheLast && i == n - 1 then withCache(j) else j)
 
-  obj([ ("role", str(roleText(m.role))), ("content", Stdlib.AltJson.Json.Array(blocks)) ])
+  obj([ ("role", str(roleText(m.role))), ("content", AltJson.Json.Array(blocks)) ])
 
 
 /// The conversation, with a cache breakpoint on the last message so the next call reads the whole
 /// prefix from the cache.
-let messagesToJson(messages: List<Message>): Stdlib.AltJson.Json =
-  let n = Stdlib.List.length(messages)
+let messagesToJson(messages: List<Message>): AltJson.Json =
+  let n = List.length(messages)
   messages
-  |> Stdlib.List.indexedMap(fun(i, m) ->
+  |> List.indexedMap(fun(i, m) ->
     messageToJson(m, if i == n - 1 then Breakpoint.CacheLast else Breakpoint.NoBreakpoint))
-  |> Stdlib.AltJson.Json.Array
+  |> AltJson.Json.Array
 
 
-let toolToJson(t: ToolSpec, breakpoint: Breakpoint): Stdlib.AltJson.Json =
+let toolToJson(t: ToolSpec, breakpoint: Breakpoint): AltJson.Json =
   let j =
     obj([ ("name", str(t.name)), ("description", str(t.description)), ("input_schema", t.schema) ])
 
@@ -130,9 +129,9 @@ let toolToJson(t: ToolSpec, breakpoint: Breakpoint): Stdlib.AltJson.Json =
 
 
 /// The system prompt's blocks: the shared part with the cache mark, then the session's own part.
-let systemBlocks(system: String): List<Stdlib.AltJson.Json> =
-  let text(t: String): Stdlib.AltJson.Json = obj([ ("type", str("text")), ("text", str(t)) ])
-  match Stdlib.String.split(system, Prompt.cacheSplit) with
+let systemBlocks(system: String): List<AltJson.Json> =
+  let text(t: String): AltJson.Json = obj([ ("type", str("text")), ("text", str(t)) ])
+  match String.split(system, Prompt.cacheSplit) with
   | [shared, own] -> [ withCache(text(shared)), text(own) ]
   | _ -> [ withCache(text(Prompt.plain(system))) ]
 
@@ -143,53 +142,47 @@ let request(
   system: String,
   tools: List<ToolSpec>,
   messages: List<Message>)
-  : Stdlib.AltJson.Json =
-  let n = Stdlib.List.length(tools)
+  : AltJson.Json =
+  let n = List.length(tools)
   // a declined request is re-run on a fallback model chosen by the API; Haiku has none
   let fallbacks =
-    if Stdlib.String.startsWith(config.model, "claude-haiku") then
+    if String.startsWith(config.model, "claude-haiku") then
       []
     else
       [ ("fallbacks", str("default")) ]
 
   let fields =
     [ ("model", str(config.model))
-      ("max_tokens", Stdlib.AltJson.Json.Integer(config.maxTokens))
-      ("stream", Stdlib.AltJson.Json.Bool(true))
+      ("max_tokens", AltJson.Json.Integer(config.maxTokens))
+      ("stream", AltJson.Json.Bool(true))
       // thinking is adaptive and always on for this model; effort is the dial (its default is medium)
       ("output_config", obj([ ("effort", str(config.effort)) ])) ]
 
   let rest =
-    [ ("system", Stdlib.AltJson.Json.Array(systemBlocks(system)))
+    [ ("system", AltJson.Json.Array(systemBlocks(system)))
       (
         "tools",
-        Stdlib.AltJson.Json.Array(
+        AltJson.Json.Array(
           tools
-          |> Stdlib.List.indexedMap(fun(i, t) ->
+          |> List.indexedMap(fun(i, t) ->
             toolToJson(t, if i == n - 1 then Breakpoint.CacheLast else Breakpoint.NoBreakpoint))))
 
       ("messages", messagesToJson(messages)) ]
 
-  obj(Stdlib.List.flatten([ fields, fallbacks, rest ]))
+  obj(List.flatten([ fields, fallbacks, rest ]))
 
 
-let blockFromJson(j: Stdlib.AltJson.Json): Option<Block> =
+let blockFromJson(j: AltJson.Json): Option<Block> =
   match j with
   | Object(fields) ->
-    let get(k: String): String =
-      Stdlib.AltJson.Helpers.getString(k, fields) |> Stdlib.Option.withDefault("")
-
+    let get(k: String): String = AltJson.Helpers.getString(k, fields) |> Option.withDefault("")
     match get("type") with
     | "text" -> Some(Block.Text(get("text")))
     | "tool_use" ->
-      let input =
-        Stdlib.AltJson.Helpers.getValue("input", fields) |> Stdlib.Option.withDefault(obj([]))
-
+      let input = AltJson.Helpers.getValue("input", fields) |> Option.withDefault(obj([]))
       Some(Block.ToolUse(get("id"), get("name"), input))
     | "tool_result" ->
-      let isError =
-        Stdlib.AltJson.Helpers.getBool("is_error", fields) |> Stdlib.Option.withDefault(false)
-
+      let isError = AltJson.Helpers.getBool("is_error", fields) |> Option.withDefault(false)
       Some(Block.ToolResult(get("tool_use_id"), get("content"), isError))
     | "thinking" -> Some(Block.Thinking(get("thinking"), get("signature")))
     | "redacted_thinking" -> Some(Block.RedactedThinking(get("data")))
@@ -197,24 +190,22 @@ let blockFromJson(j: Stdlib.AltJson.Json): Option<Block> =
   | _ -> None
 
 
-let messageFromJson(j: Stdlib.AltJson.Json): Option<Message> =
+let messageFromJson(j: AltJson.Json): Option<Message> =
   match j with
   | Object(fields) ->
     let role =
-      match Stdlib.AltJson.Helpers.getString("role", fields) with
+      match AltJson.Helpers.getString("role", fields) with
       | Some("assistant") -> Role.Assistant
       | _ -> Role.User
 
-    let content =
-      Stdlib.AltJson.Helpers.getArray("content", fields) |> Stdlib.List.filterMap(blockFromJson)
-
+    let content = AltJson.Helpers.getArray("content", fields) |> List.filterMap(blockFromJson)
     Some(Message { role = role, content = content })
   | _ -> None
 
 
-let messagesFromJson(j: Stdlib.AltJson.Json): List<Message> =
+let messagesFromJson(j: AltJson.Json): List<Message> =
   match j with
-  | Array(items) -> items |> Stdlib.List.filterMap(messageFromJson)
+  | Array(items) -> items |> List.filterMap(messageFromJson)
   | _ -> []
 
 
@@ -243,10 +234,10 @@ let emptyAcc(): Acc =
   Acc { blocks = [], stop = StopReason.EndTurn, usage = noUsage(), error = None }
 
 
-let usageFrom(fields: List<(String * Stdlib.AltJson.Json)>, base: Usage): Usage =
-  let u = Stdlib.AltJson.Helpers.getObject("usage", fields)
+let usageFrom(fields: List<(String * AltJson.Json)>, base: Usage): Usage =
+  let u = AltJson.Helpers.getObject("usage", fields)
   let int(k: String, d: Int64): Int64 =
-    Stdlib.AltJson.Helpers.getInt64Option(k, u) |> Stdlib.Option.withDefault(d)
+    AltJson.Helpers.getInt64Option(k, u) |> Option.withDefault(d)
 
   Usage
     { input = int("input_tokens", base.input)
@@ -266,37 +257,33 @@ let stopFrom(s: String): StopReason =
 
 
 let updateAt(blocks: List<Partial>, index: Int64, f: Partial -> Partial): List<Partial> =
-  blocks |> Stdlib.List.indexedMap(fun(i, b) -> if i == index then f(b) else b)
+  blocks |> List.indexedMap(fun(i, b) -> if i == index then f(b) else b)
 
 
 /// The text a delta adds, for showing as it arrives; "" for anything else.
-let deltaText(e: Stdlib.HttpClient.Sse.Event): String =
+let deltaText(e: HttpClient.Sse.Event): String =
   if e.eventType != "content_block_delta" then
     ""
   else
-    match Stdlib.AltJson.parse(e.data) with
+    match AltJson.parse(e.data) with
     | Ok(Object(fields)) ->
-      let d = Stdlib.AltJson.Helpers.getObject("delta", fields)
-      Stdlib.AltJson.Helpers.getString("text", d) |> Stdlib.Option.withDefault("")
+      let d = AltJson.Helpers.getObject("delta", fields)
+      AltJson.Helpers.getString("text", d) |> Option.withDefault("")
     | _ -> ""
 
 
 /// Fold one SSE event into the reply so far.
-let accumulate(acc: Acc, e: Stdlib.HttpClient.Sse.Event): Acc =
-  match Stdlib.AltJson.parse(e.data) with
+let accumulate(acc: Acc, e: HttpClient.Sse.Event): Acc =
+  match AltJson.parse(e.data) with
   | Ok(Object(fields)) ->
-    let index =
-      Stdlib.AltJson.Helpers.getInt64Option("index", fields) |> Stdlib.Option.withDefault(0)
-
+    let index = AltJson.Helpers.getInt64Option("index", fields) |> Option.withDefault(0)
     match e.eventType with
     | "message_start" ->
-      let message = Stdlib.AltJson.Helpers.getObject("message", fields)
+      let message = AltJson.Helpers.getObject("message", fields)
       { acc with usage = usageFrom(message, acc.usage) }
     | "content_block_start" ->
-      let b = Stdlib.AltJson.Helpers.getObject("content_block", fields)
-      let get(k: String): String =
-        Stdlib.AltJson.Helpers.getString(k, b) |> Stdlib.Option.withDefault("")
-
+      let b = AltJson.Helpers.getObject("content_block", fields)
+      let get(k: String): String = AltJson.Helpers.getString(k, b) |> Option.withDefault("")
       let partial =
         match get("type") with
         | "text" -> Partial.PText(get("text"))
@@ -305,12 +292,10 @@ let accumulate(acc: Acc, e: Stdlib.HttpClient.Sse.Event): Acc =
         | "redacted_thinking" -> Partial.PRedacted(get("data"))
         | _ -> Partial.PSkip
 
-      { acc with blocks = Stdlib.List.append(acc.blocks, partial) }
+      { acc with blocks = List.append(acc.blocks, partial) }
     | "content_block_delta" ->
-      let d = Stdlib.AltJson.Helpers.getObject("delta", fields)
-      let get(k: String): String =
-        Stdlib.AltJson.Helpers.getString(k, d) |> Stdlib.Option.withDefault("")
-
+      let d = AltJson.Helpers.getObject("delta", fields)
+      let get(k: String): String = AltJson.Helpers.getString(k, d) |> Option.withDefault("")
       let blocks = updateAt(acc.blocks, index, fun p ->
         match p, get("type") with
         | PText(t), "text_delta" -> Partial.PText(t + get("text"))
@@ -322,18 +307,16 @@ let accumulate(acc: Acc, e: Stdlib.HttpClient.Sse.Event): Acc =
 
       { acc with blocks = blocks }
     | "message_delta" ->
-      let d = Stdlib.AltJson.Helpers.getObject("delta", fields)
+      let d = AltJson.Helpers.getObject("delta", fields)
       let stop =
-        match Stdlib.AltJson.Helpers.getString("stop_reason", d) with
+        match AltJson.Helpers.getString("stop_reason", d) with
         | Some(s) -> stopFrom(s)
         | None -> acc.stop
 
       { acc with stop = stop, usage = usageFrom(fields, acc.usage) }
     | "error" ->
-      let err = Stdlib.AltJson.Helpers.getObject("error", fields)
-      let message =
-        Stdlib.AltJson.Helpers.getString("message", err) |> Stdlib.Option.withDefault(e.data)
-
+      let err = AltJson.Helpers.getObject("error", fields)
+      let message = AltJson.Helpers.getString("message", err) |> Option.withDefault(e.data)
       { acc with error = Some(message) }
     | _ -> acc
   | _ -> acc
@@ -344,10 +327,10 @@ let finishBlock(p: Partial): Option<Block> =
   | PText(t) -> if t == "" then None else Some(Block.Text(t))
   | PTool(id, name, json) ->
     let input =
-      if Stdlib.String.trim(json) == "" then
+      if String.trim(json) == "" then
         obj([])
       else
-        Stdlib.AltJson.parse(json) |> Stdlib.Result.withDefault(obj([]))
+        AltJson.parse(json) |> Result.withDefault(obj([]))
 
     Some(Block.ToolUse(id, name, input))
   | PThinking(t, sig) -> Some(Block.Thinking(t, sig))
@@ -361,26 +344,24 @@ let toReply(acc: Acc): Result<Reply, String> =
   | None ->
     Ok(
       Reply
-        { content = acc.blocks |> Stdlib.List.filterMap(finishBlock)
-          stop = acc.stop
-          usage = acc.usage })
+        { content = acc.blocks |> List.filterMap(finishBlock), stop = acc.stop, usage = acc.usage })
 
 
 /// A whole recorded stream, as the provider would read it.
-let fromEvents(events: List<Stdlib.HttpClient.Sse.Event>): Result<Reply, String> =
+let fromEvents(events: List<HttpClient.Sse.Event>): Result<Reply, String> =
   events
-  |> Stdlib.List.fold(emptyAcc(), accumulate)
+  |> List.fold(emptyAcc(), accumulate)
   |> toReply
 
 
 /// Parse SSE text (a recorded response) into a reply, showing each text delta through <param onText>.
 let fromSseText(text: String, onText: String -> Unit): Result<Reply, String> =
-  Stdlib.Stream.fromList([ Stdlib.Utf8.encode(text) ])
-  |> Stdlib.HttpClient.Sse.parse
-  |> Stdlib.Stream.map(fun e ->
+  Stream.fromList([ Utf8.encode(text) ])
+  |> HttpClient.Sse.parse
+  |> Stream.map(fun e ->
     let _ = onText(deltaText(e))
     e)
-  |> Stdlib.Stream.toList
+  |> Stream.toList
   |> fromEvents
 
 
@@ -392,23 +373,23 @@ let call(
   messages: List<Message>,
   onText: String -> Unit)
   : Result<Reply, String> =
-  let body = Stdlib.Utf8.encode(Stdlib.AltJson.format(request(config, system, tools, messages)))
+  let body = Utf8.encode(AltJson.format(request(config, system, tools, messages)))
   let headers =
     [ ("content-type", "application/json")
       ("x-api-key", config.apiKey)
       ("anthropic-version", "2026-10-21")
       ("anthropic-beta", "server-side-fallback-2026-07-01") ]
 
-  match Stdlib.HttpClient.stream("POST", config.baseUrl + "/v1/messages", headers, body) with
-  | Error(e) -> Error($"could not reach the model: {Stdlib.HttpClient.toString(e)}")
+  match HttpClient.stream("POST", config.baseUrl + "/v1/messages", headers, body) with
+  | Error(e) -> Error($"could not reach the model: {HttpClient.toString(e)}")
   | Ok(r) ->
     if r.statusCode != 200 then
-      let text = Stdlib.Utf8.decode(Stdlib.Stream.toBytes(r.body)) |> Stdlib.Result.withDefault("")
-      Error($"the model answered {Stdlib.display(r.statusCode)}: {text}")
+      let text = Utf8.decode(Stream.toBytes(r.body)) |> Result.withDefault("")
+      Error($"the model answered {display(r.statusCode)}: {text}")
     else
-      Stdlib.HttpClient.Sse.parse(r.body)
-      |> Stdlib.Stream.map(fun e ->
+      HttpClient.Sse.parse(r.body)
+      |> Stream.map(fun e ->
         let _ = onText(deltaText(e))
         e)
-      |> Stdlib.Stream.toList
+      |> Stream.toList
       |> fromEvents

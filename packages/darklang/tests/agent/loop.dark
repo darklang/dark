@@ -20,7 +20,7 @@ let reply(blocks: List<Agent.Block>): Agent.Event =
 
 
 let toolUse(id: String, name: String): Agent.Block =
-  Agent.Block.ToolUse(id, name, Stdlib.AltJson.Json.Object([]))
+  Agent.Block.ToolUse(id, name, AltJson.Json.Object([]))
 
 
 let output(t: String): Agent.ToolOutput =
@@ -29,7 +29,7 @@ let output(t: String): Agent.ToolOutput =
 
 let kinds(commands: List<Agent.Command>): List<String> =
   commands
-  |> Stdlib.List.map(fun c ->
+  |> List.map(fun c ->
     match c with
     | CallModel(_) -> "call"
     | RunTool(id, name, _) -> $"run {name} {id}"
@@ -42,8 +42,8 @@ let kinds(commands: List<Agent.Command>): List<String> =
 
 test promptCallsTheModel =
   let (s, commands) = Agent.step(Agent.start([], 10), Agent.Event.Prompt("hi"))
-  (kinds(commands), Stdlib.List.length(s.messages), s.turns)
-  |> Stdlib.Test.equal(([ "save", "call" ], 1, 1))
+  (kinds(commands), List.length(s.messages), s.turns)
+  |> Test.equal(([ "save", "call" ], 1, 1))
 
 
 test aTextReplyFinishes =
@@ -53,7 +53,7 @@ test aTextReplyFinishes =
       [ Agent.Event.Prompt("hi"), reply([ Agent.Block.Text("hello") ]) ])
 
   (kinds(commands), s.status)
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     (
       [ "save", "call", "show", "save", "save", "finish" ],
       Agent.Status.Done(Agent.Ending.Answered("hello"))))
@@ -72,9 +72,9 @@ test toolCallsRunThenAllResultsGoBackTogether =
         Agent.Event.ToolFinished("t1", output("a.txt"))
         Agent.Event.ToolFinished("t2", output("hello")) ])
 
-  let last = Stdlib.List.last(s.messages)
+  let last = List.last(s.messages)
   (kinds(commands), last)
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     (
       [ "save"
         "call"
@@ -102,9 +102,9 @@ test resultsKeepTheOrderTheModelAskedIn =
         Agent.Event.ToolFinished("t2", output("second"))
         Agent.Event.ToolFinished("t1", output("first")) ])
 
-  Stdlib.List.last(s.messages)
-  |> Stdlib.Option.map(fun m -> m.content)
-  |> Stdlib.Test.equal(
+  List.last(s.messages)
+  |> Option.map(fun m -> m.content)
+  |> Test.equal(
     Some(
       [ Agent.Block.ToolResult("t2", "second", false)
         Agent.Block.ToolResult("t1", "first", false) ]))
@@ -113,7 +113,7 @@ test resultsKeepTheOrderTheModelAskedIn =
 test aStrayToolResultChangesNothing =
   let start = Agent.start([], 10)
   Agent.step(start, Agent.Event.ToolFinished("nope", output("x")))
-  |> Stdlib.Test.equal((start, []))
+  |> Test.equal((start, []))
 
 
 test theTurnLimitStopsTheRun =
@@ -124,9 +124,8 @@ test theTurnLimitStopsTheRun =
         reply([ toolUse("t1", "ls") ])
         Agent.Event.ToolFinished("t1", output("x")) ])
 
-  (Stdlib.List.last(kinds(commands)), s.status)
-  |> Stdlib.Test.equal(
-    (Some("finish"), Agent.Status.Done(Agent.Ending.TurnLimit(1))))
+  (List.last(kinds(commands)), s.status)
+  |> Test.equal((Some("finish"), Agent.Status.Done(Agent.Ending.TurnLimit(1))))
 
 
 test aModelFailureEndsTheRun =
@@ -135,8 +134,7 @@ test aModelFailureEndsTheRun =
       Agent.start([], 10),
       [ Agent.Event.Prompt("go"), Agent.Event.ModelFailed("overloaded") ])
 
-  s.status
-  |> Stdlib.Test.equal(Agent.Status.Done(Agent.Ending.Failed("overloaded")))
+  s.status |> Test.equal(Agent.Status.Done(Agent.Ending.Failed("overloaded")))
 
 
 test usageAddsUp =
@@ -148,7 +146,7 @@ test usageAddsUp =
         Agent.Event.ToolFinished("t1", output("x"))
         reply([ Agent.Block.Text("done") ]) ])
 
-  (s.usage.input, s.usage.output) |> Stdlib.Test.equal((20, 10))
+  (s.usage.input, s.usage.output) |> Test.equal((20, 10))
 
 
 test aNewPromptAfterAnAnswerContinues =
@@ -159,8 +157,8 @@ test aNewPromptAfterAnAnswerContinues =
         reply([ Agent.Block.Text("a") ])
         Agent.Event.Prompt("two") ])
 
-  (Stdlib.List.length(s.messages), s.status)
-  |> Stdlib.Test.equal((3, Agent.Status.WaitingForModel))
+  (List.length(s.messages), s.status)
+  |> Test.equal((3, Agent.Status.WaitingForModel))
 
 
 // A recorded Messages stream: text, then a tool call whose input arrives in pieces.
@@ -170,7 +168,7 @@ val recorded =
 
 test aRecordedStreamFoldsIntoAReply =
   Agent.Anthropic.fromSseText(recorded, fun _ -> ())
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     Ok(
       Agent.Reply
         { content =
@@ -178,8 +176,7 @@ test aRecordedStreamFoldsIntoAReply =
               Agent.Block.ToolUse(
                 "toolu_1",
                 "ls",
-                Stdlib.AltJson.Json.Object(
-                  [ ("path", Stdlib.AltJson.Json.String(".")) ])) ]
+                AltJson.Json.Object([ ("path", AltJson.Json.String(".")) ])) ]
           stop = Agent.StopReason.ToolUseStop
           usage =
             Agent.Usage
@@ -194,7 +191,7 @@ test anErrorEventFailsTheCall =
   Agent.Anthropic.fromSseText(
     "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n",
     fun _ -> ())
-  |> Stdlib.Test.equal(Error("Overloaded"))
+  |> Test.equal(Error("Overloaded"))
 
 
 test messagesRoundTripThroughTheWireFormat =
@@ -208,7 +205,7 @@ test messagesRoundTripThroughTheWireFormat =
           content = [ Agent.Block.ToolResult("t1", "a", true) ] } ]
 
   Agent.Anthropic.messagesFromJson(Agent.Anthropic.messagesToJson(messages))
-  |> Stdlib.Test.equal(messages)
+  |> Test.equal(messages)
 
 
 test theRequestCachesSystemToolsAndTheLastMessage =
@@ -222,20 +219,17 @@ test theRequestCachesSystemToolsAndTheLastMessage =
 
   let tool =
     Agent.Anthropic.ToolSpec
-      { name = "ls"
-        description = "list"
-        schema = Stdlib.AltJson.Json.Object([]) }
+      { name = "ls", description = "list", schema = AltJson.Json.Object([]) }
 
   let body =
-    Stdlib.AltJson.format(
+    AltJson.format(
       Agent.Anthropic.request(
         config,
         "sys",
         [ tool ],
         [ text(Agent.Role.User, "hi") ]))
 
-  Stdlib.List.length(Stdlib.String.split(body, "\"cache_control\"")) - 1
-  |> Stdlib.Test.equal(3)
+  List.length(String.split(body, "\"cache_control\"")) - 1 |> Test.equal(3)
 
 
 test composedPromptStaysSmall =
@@ -250,15 +244,15 @@ test composedPromptStaysSmall =
       "/bin/dark")
 
   // about 4 characters a token: the evidence says keep the system prompt under 1k tokens
-  Stdlib.String.length(p) < 4000 |> Stdlib.Test.equal(true)
+  String.length(p) < 4000 |> Test.equal(true)
 
 
 test thinkingIsKeptVerbatimForTheNextCall =
   Agent.Anthropic.fromSseText(
     "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig1\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"hi\"}}\n\n",
     fun _ -> ())
-  |> Stdlib.Result.map(fun r -> r.content)
-  |> Stdlib.Test.equal(
+  |> Result.map(fun r -> r.content)
+  |> Test.equal(
     Ok([ Agent.Block.Thinking("", "sig1"), Agent.Block.Text("hi") ]))
 
 
@@ -274,7 +268,7 @@ test aRefusalEndsTheRun =
     Agent.replay(Agent.start([], 10), [ Agent.Event.Prompt("go"), refused ])
 
   s.status
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     Agent.Status.Done(
       Agent.Ending.Failed(
         "the model declined this request (stop_reason refusal)")))
@@ -287,22 +281,19 @@ test historyIsSentAppendOnly =
       Agent.start([], 10),
       [ Agent.Event.Prompt("go")
         reply([ Agent.Block.Thinking("", "s"), toolUse("t1", "ls") ])
-        Agent.Event.ToolFinished(
-          "t1",
-          output(Stdlib.String.repeat("x", 300000))) ])
+        Agent.Event.ToolFinished("t1", output(String.repeat("x", 300000))) ])
 
   let calls =
     commands
-    |> Stdlib.List.filterMap(fun c ->
+    |> List.filterMap(fun c ->
       match c with
       | CallModel(ms) -> Some(ms)
       | _ -> None)
 
   match calls with
   | [first, second] ->
-    Stdlib.List.take(second, Stdlib.List.length(first))
-    |> Stdlib.Test.equal(first)
-  | _ -> Stdlib.Test.equal(Stdlib.List.length(calls), 2)
+    List.take(second, List.length(first)) |> Test.equal(first)
+  | _ -> Test.equal(List.length(calls), 2)
 
 
 test costCountsEveryKindOfToken =
@@ -314,7 +305,7 @@ test costCountsEveryKindOfToken =
         cacheRead = 1000000
         cacheWrite = 1000000
         elsewhere = 500000000 })
-  |> Stdlib.Test.equal(Some(29.7))
+  |> Test.equal(Some(29.7))
 
 
 test haikuIsPriced =
@@ -326,7 +317,7 @@ test haikuIsPriced =
         cacheRead = 1000000
         cacheWrite = 1000000
         elsewhere = 0 })
-  |> Stdlib.Test.equal(Some(0.735))
+  |> Test.equal(Some(0.735))
 
 
 test sidePromptsPickTheirModelByTier =
@@ -349,7 +340,7 @@ test sidePromptsPickTheirModelByTier =
       Agent.Prompt.Tier.Frontier,
       "claude-opus-5-5",
       "claude-haiku-5-5") ]
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ "claude-haiku-5-5"
       "claude-sonnet-5-5"
       "claude-haiku-5-5"
@@ -357,7 +348,7 @@ test sidePromptsPickTheirModelByTier =
 
 
 test costIsUnknownForAnUnlistedModel =
-  Agent.Anthropic.cost("some-model", Agent.noUsage()) |> Stdlib.Test.equal(None)
+  Agent.Anthropic.cost("some-model", Agent.noUsage()) |> Test.equal(None)
 
 
 // ---- the done-check and compaction
@@ -370,7 +361,7 @@ test aFinalAnswerIsCheckedFirst =
       [ Agent.Event.Prompt("hi"), reply([ Agent.Block.Text("done") ]) ])
 
   (kinds(commands), s.status)
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     (
       [ "save", "call", "show", "save", "check" ],
       Agent.Status.Checking("done")))
@@ -385,8 +376,7 @@ test aPassingCheckFinishes =
         reply([ Agent.Block.Text("done") ])
         Agent.Event.Checked(None) ])
 
-  s.status
-  |> Stdlib.Test.equal(Agent.Status.Done(Agent.Ending.Answered("done")))
+  s.status |> Test.equal(Agent.Status.Done(Agent.Ending.Answered("done")))
 
 
 test aFailingCheckSendsTheModelBack =
@@ -400,12 +390,8 @@ test aFailingCheckSendsTheModelBack =
         reply([ Agent.Block.Text("still done") ]) ])
 
   // the second answer is accepted: the check is used up
-  (
-    Stdlib.List.length(s.messages),
-    s.checksLeft,
-    s.status,
-    Stdlib.List.last(kinds(commands)))
-  |> Stdlib.Test.equal(
+  (List.length(s.messages), s.checksLeft, s.status, List.last(kinds(commands)))
+  |> Test.equal(
     (
       4,
       0,
@@ -438,12 +424,12 @@ test aLargeContextIsCompactedBeforeTheNextCall =
   let replaced = [ Agent.userText("compacted") ]
   let (after, more) = Agent.step(s, Agent.Event.Compacted(replaced))
   (
-    Stdlib.List.last(kinds(commands)),
+    List.last(kinds(commands)),
     s.status,
     after.messages,
     after.lastInput,
     kinds(more))
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     (Some("compact"), Agent.Status.Compacting, replaced, 0, [ "save", "call" ]))
 
 
@@ -456,10 +442,8 @@ test whatAPersonSaysGoesWithTheToolResults =
         Agent.Event.Heard("use Int64")
         Agent.Event.ToolFinished("t1", output("1 ok")) ])
 
-  (
-    Stdlib.List.last(s.messages) |> Stdlib.Option.map(fun m -> m.content),
-    s.heard)
-  |> Stdlib.Test.equal(
+  (List.last(s.messages) |> Option.map(fun m -> m.content), s.heard)
+  |> Test.equal(
     (
       Some(
         [ Agent.Block.ToolResult("t1", "1 ok", false)
@@ -476,16 +460,15 @@ test whatAPersonSaysDuringAnAnswerIsAnsweredFirst =
         Agent.Event.Heard("stop")
         reply([ Agent.Block.Text("done") ]) ])
 
-  (Stdlib.List.length(s.messages), s.status, Stdlib.List.last(kinds(commands)))
-  |> Stdlib.Test.equal((3, Agent.Status.WaitingForModel, Some("call")))
+  (List.length(s.messages), s.status, List.last(kinds(commands)))
+  |> Test.equal((3, Agent.Status.WaitingForModel, Some("call")))
 
 
 // The part of the system prompt every session shares is cached apart from the session's own part.
 test theSharedPromptIsCachedApart =
   Agent.Anthropic.systemBlocks("shared" + Agent.Prompt.cacheSplit + "own")
-  |> Stdlib.List.map(fun b ->
-    Stdlib.String.contains(Stdlib.AltJson.format(b), "cache_control"))
-  |> Stdlib.Test.equal([ true, false ])
+  |> List.map(fun b -> String.contains(AltJson.format(b), "cache_control"))
+  |> Test.equal([ true, false ])
 
 
 // A conversation still past compactAt right after a compaction is not compacted again at once.
@@ -516,4 +499,4 @@ test aCompactedConversationIsNotCompactedAgainAtOnce =
   let (_after, more) =
     Agent.step(s, Agent.Event.ToolFinished("t1", output("a")))
 
-  kinds(more) |> Stdlib.Test.equal([ "show", "save", "call" ])
+  kinds(more) |> Test.equal([ "show", "save", "call" ])

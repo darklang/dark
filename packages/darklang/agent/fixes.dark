@@ -19,26 +19,26 @@ val names =
 
 
 let isIdent(c: Char): Bool =
-  Stdlib.Char.isAlphanumeric(c) || c == '_'
+  Char.isAlphanumeric(c) || c == '_'
 
 
 let endsInIdent(s: String): Bool =
-  match Stdlib.List.last(Stdlib.String.toList(s)) with
+  match List.last(String.toList(s)) with
   | Some(c) -> isIdent(c)
   | None -> false
 
 
 /// <param row>'s slip replaced where it starts a name: `UInt64.toString(` is not `Int64.toString(`.
 let replaceName(code: String, row: NameRow): String =
-  match Stdlib.String.split(code, row.slip) with
+  match String.split(code, row.slip) with
   | [] -> code
   | [first, ...rest] ->
     rest
-    |> Stdlib.List.fold(first, fun(acc, piece) ->
+    |> List.fold(first, fun(acc, piece) ->
       if endsInIdent(acc) then
         acc + row.slip + piece
-      else if Stdlib.String.endsWith(acc, "Stdlib.") then
-        Stdlib.String.dropLast(acc, 7) + row.dark + piece
+      else if String.endsWith(acc, "Stdlib.") then
+        String.dropLast(acc, 7) + row.dark + piece
       else
         acc + row.dark + piece)
 
@@ -67,33 +67,33 @@ let flushCode(s: Scan): Scan =
   if s.code == "" then
     s
   else
-    let fixedCode = names |> Stdlib.List.fold(s.code, fun(acc, row) -> replaceName(acc, row))
-    { s with out = Stdlib.List.append(s.out, fixedCode), code = "" }
+    let fixedCode = names |> List.fold(s.code, fun(acc, row) -> replaceName(acc, row))
+    { s with out = List.append(s.out, fixedCode), code = "" }
 
 
 let emit(s: Scan, text: String): Scan =
-  { s with out = Stdlib.List.append(s.out, text) }
+  { s with out = List.append(s.out, text) }
 
 
 /// A number's `L` suffix (`200L`): the char before is a digit in a number, the char after ends it.
 let isLongSuffix(chars: List<Char>, i: Int64, codeSoFar: String): Bool =
-  let next = Stdlib.List.getAt(chars, i + 1)
+  let next = List.getAt(chars, i + 1)
   let after =
     match next with
-    | Some(c) -> Stdlib.Bool.not(isIdent(c))
+    | Some(c) -> Bool.not(isIdent(c))
     | None -> true
 
   let digits =
-    Stdlib.String.toList(codeSoFar)
-    |> Stdlib.List.reverse
-    |> Stdlib.List.takeWhile(fun c -> Stdlib.Char.isDigit(c))
+    String.toList(codeSoFar)
+    |> List.reverse
+    |> List.takeWhile(fun c -> Char.isDigit(c))
 
-  let before = Stdlib.String.dropLast(codeSoFar, Stdlib.List.length(digits))
-  after && Stdlib.Bool.not(Stdlib.List.isEmpty(digits)) && Stdlib.Bool.not(endsInIdent(before))
+  let before = String.dropLast(codeSoFar, List.length(digits))
+  after && Bool.not(List.isEmpty(digits)) && Bool.not(endsInIdent(before))
 
 
 let step(chars: List<Char>, s: Scan, i: Int64, c: Char): Scan =
-  let ch = Stdlib.String.fromChar(c)
+  let ch = String.fromChar(c)
   match s.mode with
   | InString ->
     let s = emit(s, ch)
@@ -112,16 +112,14 @@ let step(chars: List<Char>, s: Scan, i: Int64, c: Char): Scan =
     if c == '"' then
       let flushed = emit(flushCode(s), ch)
       { flushed with mode = Mode.InString }
-    else if c == '/' && Stdlib.List.getAt(chars, i + 1) == Some('/') then
+    else if c == '/' && List.getAt(chars, i + 1) == Some('/') then
       let flushed = emit(flushCode(s), ch)
       { flushed with mode = Mode.InComment }
     else if c == '[' || c == '{' || c == '(' then
-      { s with code = s.code + ch, open = Stdlib.List.prepend(s.open, c) }
+      { s with code = s.code + ch, open = List.prepend(s.open, c) }
     else if c == ']' || c == '}' || c == ')' then
-      { s with code = s.code + ch, open = Stdlib.List.drop(s.open, 1) }
-    else if
-      c == ';' && (Stdlib.List.head(s.open) == Some('[') || Stdlib.List.head(s.open) == Some('{'))
-    then
+      { s with code = s.code + ch, open = List.drop(s.open, 1) }
+    else if c == ';' && (List.head(s.open) == Some('[') || List.head(s.open) == Some('{')) then
       { s with code = s.code + "," }
     else if c == 'L' && isLongSuffix(chars, i, s.code) then
       s
@@ -132,38 +130,34 @@ let step(chars: List<Char>, s: Scan, i: Int64, c: Char): Scan =
 /// `square of 4` as a name: `squareOf4`.
 let camelName(words: String): String =
   let parts =
-    Stdlib.String.split(words, " ")
-    |> Stdlib.List.map(fun w ->
-      Stdlib.String.toList(w)
-      |> Stdlib.List.filter(fun c -> isIdent(c))
-      |> Stdlib.String.fromList)
-    |> Stdlib.List.filter(fun w -> w != "")
+    String.split(words, " ")
+    |> List.map(fun w ->
+      String.toList(w)
+      |> List.filter(fun c -> isIdent(c))
+      |> String.fromList)
+    |> List.filter(fun w -> w != "")
 
   match parts with
   | [] -> "unnamed"
   | [first, ...rest] ->
     let tail =
-      rest
-      |> Stdlib.List.map(fun w ->
-        Stdlib.String.toUppercase(Stdlib.String.first(w, 1)) + Stdlib.String.dropFirst(w, 1))
+      rest |> List.map(fun w -> String.toUppercase(String.first(w, 1)) + String.dropFirst(w, 1))
 
-    let name =
-      Stdlib.String.toLowercase(Stdlib.String.first(first, 1)) + Stdlib.String.dropFirst(first, 1)
-
-    name + Stdlib.String.join(tail, "")
+    let name = String.toLowercase(String.first(first, 1)) + String.dropFirst(first, 1)
+    name + String.join(tail, "")
 
 
 /// A test named with a string, as other languages' test frameworks do: `test "adds two" =`
 /// becomes `test addsTwo =`.
 let quotedTestName(line: String): String =
-  let body = Stdlib.String.trimStart(line)
-  let indent = Stdlib.String.first(line, Stdlib.String.length(line) - Stdlib.String.length(body))
-  if Stdlib.String.startsWith(body, "test \"") then
-    match Stdlib.String.split(Stdlib.String.dropFirst(body, 6), "\"") with
+  let body = String.trimStart(line)
+  let indent = String.first(line, String.length(line) - String.length(body))
+  if String.startsWith(body, "test \"") then
+    match String.split(String.dropFirst(body, 6), "\"") with
     | [words, ...more] ->
-      let rest = Stdlib.String.join(more, "\"")
-      if Stdlib.String.startsWith(Stdlib.String.trimStart(rest), "=") then
-        $"{indent}test {camelName(words)} {Stdlib.String.trimStart(rest)}"
+      let rest = String.join(more, "\"")
+      if String.startsWith(String.trimStart(rest), "=") then
+        $"{indent}test {camelName(words)} {String.trimStart(rest)}"
       else
         line
     | _ -> line
@@ -174,44 +168,42 @@ let quotedTestName(line: String): String =
 /// <param source> with every slip this table knows rewritten.
 let rewrite(source: String): String =
   let source =
-    Stdlib.String.split(source, "\n")
-    |> Stdlib.List.map(fun l -> quotedTestName(l))
-    |> Stdlib.String.join("\n")
+    String.split(source, "\n")
+    |> List.map(fun l -> quotedTestName(l))
+    |> String.join("\n")
 
-  let chars = Stdlib.String.toList(source)
+  let chars = String.toList(source)
   let start = Scan { mode = Mode.Code, escaped = false, open = [], out = [], code = "" }
   let finished =
     chars
-    |> Stdlib.List.indexedMap(fun(i, c) -> (i, c))
-    |> Stdlib.List.fold(start, fun(s, pair) ->
+    |> List.indexedMap(fun(i, c) -> (i, c))
+    |> List.fold(start, fun(s, pair) ->
       let (i, c) = pair
       step(chars, s, i, c))
 
-  Stdlib.String.join((flushCode(finished)).out, "")
+  String.join((flushCode(finished)).out, "")
 
 
 /// The rewritten source and each changed line as (line number, before, after); no changes when
 /// the table knows nothing in it.
 let apply(source: String): (String * List<(Int64 * String * String)>) =
   let fixedSource = rewrite(source)
-  let before = Stdlib.String.split(source, "\n")
-  let after = Stdlib.String.split(fixedSource, "\n")
+  let before = String.split(source, "\n")
+  let after = String.split(fixedSource, "\n")
   let changes =
-    Stdlib.List.zipShortest(before, after)
-    |> Stdlib.List.indexedMap(fun(i, pair) -> (i + 1, pair))
-    |> Stdlib.List.filterMap(fun numbered ->
+    List.zipShortest(before, after)
+    |> List.indexedMap(fun(i, pair) -> (i + 1, pair))
+    |> List.filterMap(fun numbered ->
       let (n, (b, a)) = numbered
-      if a == b then None else Some((n, Stdlib.String.trim(b), Stdlib.String.trim(a))))
+      if a == b then None else Some((n, String.trim(b), String.trim(a))))
 
   (fixedSource, changes)
 
 
 /// What the model is told about the slips fixed before its code was saved.
 let describe(changes: List<(Int64 * String * String)>): String =
-  let lines =
-    changes |> Stdlib.List.map(fun((n, b, a)) -> $"  line {Stdlib.display(n)}: {b}  ->  {a}")
-
-  let count = Stdlib.List.length(changes)
+  let lines = changes |> List.map(fun((n, b, a)) -> $"  line {display(n)}: {b}  ->  {a}")
+  let count = List.length(changes)
   let noun = if count == 1 then "line" else "lines"
-  $"fixed {Stdlib.display(count)} {noun} that used another language's form; saved the Dark form:\n"
-  + Stdlib.String.join(lines, "\n")
+  $"fixed {display(count)} {noun} that used another language's form; saved the Dark form:\n"
+  + String.join(lines, "\n")

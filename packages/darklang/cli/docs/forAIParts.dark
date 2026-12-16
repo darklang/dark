@@ -630,7 +630,7 @@ many lines per call. One numbered reply per line; it stops at the first failure.
   dark @s1 <<'END'
   let xs = [1, 2, 3]
   fn Me.Demo.double '(a: Int64): Int64 = a * 2'
-  Stdlib.List.map(xs, fun x -> Me.Demo.double(x))
+  List.map(xs, fun x -> Me.Demo.double(x))
   import - /Me.Demo.Text
     let shout(s: String): String = s + "!"
   test run Me.Demo

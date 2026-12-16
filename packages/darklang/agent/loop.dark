@@ -15,7 +15,7 @@ type Role =
 type Block =
   | Text(String)
 
-  | ToolUse(id: String, name: String, input: Stdlib.AltJson.Json)
+  | ToolUse(id: String, name: String, input: AltJson.Json)
 
   | ToolResult(id: String, content: String, isError: Bool)
 
@@ -94,7 +94,7 @@ type Ending =
 type Command =
   | CallModel(List<Message>)
 
-  | RunTool(id: String, name: String, input: Stdlib.AltJson.Json)
+  | RunTool(id: String, name: String, input: AltJson.Json)
 
   /// a message to show the person watching (or the stream-json reader)
   | Show(Message)
@@ -183,16 +183,16 @@ let addUsage(a: Usage, b: Usage): Usage =
 
 let textOf(blocks: List<Block>): String =
   blocks
-  |> Stdlib.List.filterMap(fun b ->
+  |> List.filterMap(fun b ->
     match b with
     | Text(t) -> Some(t)
     | _ -> None)
-  |> Stdlib.String.join("")
+  |> String.join("")
 
 
-let toolUses(blocks: List<Block>): List<(String * String * Stdlib.AltJson.Json)> =
+let toolUses(blocks: List<Block>): List<(String * String * AltJson.Json)> =
   blocks
-  |> Stdlib.List.filterMap(fun b ->
+  |> List.filterMap(fun b ->
     match b with
     | ToolUse(id, name, input) -> Some((id, name, input))
     | _ -> None)
@@ -213,7 +213,7 @@ let callModel(state: State): (State * List<Command>) =
 
 
 let append(state: State, m: Message): State =
-  { state with messages = Stdlib.List.append(state.messages, m) }
+  { state with messages = List.append(state.messages, m) }
 
 
 let userText(text: String): Message =
@@ -223,10 +223,9 @@ let userText(text: String): Message =
 /// <param blocks>, then what was heard since the last message, which is now sent.
 let withHeard(state: State, blocks: List<Block>): (State * List<Block>) =
   let notes =
-    state.heard
-    |> Stdlib.List.map(fun n -> Block.Text($"The person watching this session says: {n}"))
+    state.heard |> List.map(fun n -> Block.Text($"The person watching this session says: {n}"))
 
-  ({ state with heard = [] }, Stdlib.List.concat(blocks, notes))
+  ({ state with heard = [] }, List.concat(blocks, notes))
 
 
 /// Tool rounds a conversation keeps before it may be compacted again. A conversation whose fixed
@@ -252,12 +251,12 @@ let continueAfterTools(state: State): (State * List<Command>) =
 /// idle) leaves it as it was: replaying a log must not crash on one stray entry.
 let step(state: State, event: Event): (State * List<Command>) =
   match state.status, event with
-  | _, Heard(text) -> ({ state with heard = Stdlib.List.append(state.heard, text) }, [])
+  | _, Heard(text) -> ({ state with heard = List.append(state.heard, text) }, [])
   | Idle, Prompt(text) ->
     let (state, content) = withHeard(state, [ Block.Text(text) ])
     let m = Message { role = Role.User, content = content }
     let (s, commands) = callModel(append(state, m))
-    (s, Stdlib.List.prepend(commands, Command.Save))
+    (s, List.prepend(commands, Command.Save))
   | Done(_), Prompt(text) -> step({ state with status = Status.Idle }, Event.Prompt(text))
   | WaitingForModel, ModelReplied(reply) when reply.stop == StopReason.Refusal ->
     finish(state, Ending.Failed("the model declined this request (stop_reason refusal)"))
@@ -271,47 +270,46 @@ let step(state: State, event: Event): (State * List<Command>) =
 
     let shown = [ Command.Show(m), Command.Save ]
     match toolUses(reply.content) with
-    | [] when Stdlib.Bool.not(Stdlib.List.isEmpty(state.heard)) ->
+    | [] when Bool.not(List.isEmpty(state.heard)) ->
       // a person spoke while the model was answering: it answers them before it is done
       let (state, content) = withHeard(state, [])
       let said = Message { role = Role.User, content = content }
       let (s, commands) = callModel(append(state, said))
-      (s, Stdlib.List.concat(shown, Stdlib.List.prepend(commands, Command.Show(said))))
+      (s, List.concat(shown, List.prepend(commands, Command.Show(said))))
     | [] when state.checksLeft > 0 ->
       let answer = textOf(reply.content)
       (
         { state with status = Status.Checking(answer) },
-        Stdlib.List.concat(shown, [ Command.Check(answer) ]))
+        List.concat(shown, [ Command.Check(answer) ]))
     | [] ->
       let (s, commands) = finish(state, Ending.Answered(textOf(reply.content)))
-      (s, Stdlib.List.concat(shown, commands))
+      (s, List.concat(shown, commands))
     | uses ->
-      let ids = uses |> Stdlib.List.map(fun((id, _name, _input)) -> id)
-      let runs = uses |> Stdlib.List.map(fun((id, name, input)) -> Command.RunTool(id, name, input))
-      ({ state with status = Status.WaitingForTools(ids, []) }, Stdlib.List.concat(shown, runs))
+      let ids = uses |> List.map(fun((id, _name, _input)) -> id)
+      let runs = uses |> List.map(fun((id, name, input)) -> Command.RunTool(id, name, input))
+      ({ state with status = Status.WaitingForTools(ids, []) }, List.concat(shown, runs))
   | WaitingForModel, ModelFailed(why) -> finish(state, Ending.Failed(why))
-  | WaitingForTools(pending, results), ToolFinished(id, output)
-    when Stdlib.List.contains(pending, id) ->
-    let results = Stdlib.List.append(results, Block.ToolResult(id, output.text, output.isError))
-    let pending = pending |> Stdlib.List.filter(fun p -> p != id)
-    if Stdlib.List.isEmpty(pending) then
+  | WaitingForTools(pending, results), ToolFinished(id, output) when List.contains(pending, id) ->
+    let results = List.append(results, Block.ToolResult(id, output.text, output.isError))
+    let pending = pending |> List.filter(fun p -> p != id)
+    if List.isEmpty(pending) then
       // every result goes back in one message, in the order the model asked
       let (state, content) = withHeard(state, results)
       let m = Message { role = Role.User, content = content }
       let (s, commands) = continueAfterTools(append(state, m))
-      (s, Stdlib.List.concat([ Command.Show(m), Command.Save ], commands))
+      (s, List.concat([ Command.Show(m), Command.Save ], commands))
     else
       ({ state with status = Status.WaitingForTools(pending, results) }, [])
   | Checking(answer), Checked(None) -> finish(state, Ending.Answered(answer))
   | Checking(_), Checked(Some(problem)) ->
     let m = userText(problem)
     let (s, commands) = callModel(append({ state with checksLeft = state.checksLeft - 1 }, m))
-    (s, Stdlib.List.concat([ Command.Show(m), Command.Save ], commands))
+    (s, List.concat([ Command.Show(m), Command.Save ], commands))
   | Compacting, Compacted(messages) ->
     let (s, commands) =
       callModel({ state with messages = messages, lastInput = 0, compactedAt = state.turns })
 
-    (s, Stdlib.List.prepend(commands, Command.Save))
+    (s, List.prepend(commands, Command.Save))
   | _ -> (state, [])
 
 
@@ -319,7 +317,7 @@ let step(state: State, event: Event): (State * List<Command>) =
 /// in order. What the tests use, and what a replay is.
 let replay(state: State, events: List<Event>): (State * List<Command>) =
   events
-  |> Stdlib.List.fold((state, []), fun(acc, e) ->
+  |> List.fold((state, []), fun(acc, e) ->
     let (s, commands) = acc
     let (s2, more) = step(s, e)
-    (s2, Stdlib.List.concat(commands, more)))
+    (s2, List.concat(commands, more)))

@@ -40,7 +40,7 @@ type Context =
 type Tool =
   { spec: Agent.Anthropic.ToolSpec
     effects: List<LanguageTools.Permissions.Effect>
-    run: (Context, Stdlib.AltJson.Json) -> (Context * Agent.ToolOutput) }
+    run: (Context, AltJson.Json) -> (Context * Agent.ToolOutput) }
 
 
 val outputCap = 30000
@@ -58,14 +58,14 @@ let fail(text: String): Agent.ToolOutput =
 
 /// Keep the head and the tail of a long output: the end of a build log is where the error is.
 let truncate(text: String): String =
-  let n = Stdlib.String.length(text)
+  let n = String.length(text)
   if n <= outputCap then
     text
   else
     let half = outputCap / 2
-    Stdlib.String.first(text, half)
-    + $"\n... [{Stdlib.display(n - outputCap)} characters cut] ...\n"
-    + Stdlib.String.last(text, half)
+    String.first(text, half)
+    + $"\n... [{display(n - outputCap)} characters cut] ...\n"
+    + String.last(text, half)
 
 
 type Param =
@@ -83,66 +83,63 @@ let optional(name: String, kind: String, description: String): Param =
   Param { name = name, kind = kind, description = description, required = false }
 
 
-let schema(params: List<Param>): Stdlib.AltJson.Json =
+let schema(params: List<Param>): AltJson.Json =
   let props =
     params
-    |> Stdlib.List.map(fun p ->
+    |> List.map(fun p ->
       (
         p.name,
-        Stdlib.AltJson.Json.Object(
-          [ ("type", Stdlib.AltJson.Json.String(p.kind))
-            ("description", Stdlib.AltJson.Json.String(p.description)) ])))
+        AltJson.Json.Object(
+          [ ("type", AltJson.Json.String(p.kind))
+            ("description", AltJson.Json.String(p.description)) ])))
 
   let required =
     params
-    |> Stdlib.List.filter(fun p -> p.required)
-    |> Stdlib.List.map(fun p -> Stdlib.AltJson.Json.String(p.name))
+    |> List.filter(fun p -> p.required)
+    |> List.map(fun p -> AltJson.Json.String(p.name))
 
-  Stdlib.AltJson.Json.Object(
-    [ ("type", Stdlib.AltJson.Json.String("object"))
-      ("properties", Stdlib.AltJson.Json.Object(props))
-      ("required", Stdlib.AltJson.Json.Array(required)) ])
+  AltJson.Json.Object(
+    [ ("type", AltJson.Json.String("object"))
+      ("properties", AltJson.Json.Object(props))
+      ("required", AltJson.Json.Array(required)) ])
 
 
 let spec(name: String, description: String, params: List<Param>): Agent.Anthropic.ToolSpec =
   Agent.Anthropic.ToolSpec { name = name, description = description, schema = schema(params) }
 
 
-let fields(input: Stdlib.AltJson.Json): List<(String * Stdlib.AltJson.Json)> =
+let fields(input: AltJson.Json): List<(String * AltJson.Json)> =
   match input with
   | Object(fs) -> fs
   | _ -> []
 
 
-let getText(input: Stdlib.AltJson.Json, key: String): Option<String> =
-  Stdlib.AltJson.Helpers.getString(key, fields(input))
+let getText(input: AltJson.Json, key: String): Option<String> =
+  AltJson.Helpers.getString(key, fields(input))
 
 
-let getInt(input: Stdlib.AltJson.Json, key: String): Option<Int64> =
-  Stdlib.AltJson.Helpers.getInt64Option(key, fields(input))
+let getInt(input: AltJson.Json, key: String): Option<Int64> =
+  AltJson.Helpers.getInt64Option(key, fields(input))
 
 
-let getBool(input: Stdlib.AltJson.Json, key: String): Bool =
-  Stdlib.AltJson.Helpers.getBool(key, fields(input)) |> Stdlib.Option.withDefault(false)
+let getBool(input: AltJson.Json, key: String): Bool =
+  AltJson.Helpers.getBool(key, fields(input)) |> Option.withDefault(false)
 
 
 /// The permission policy's folder. A session never writes it: grants come from a person.
 let policyDir(): String =
-  Stdlib.Cli.Path.parent(LanguageTools.LocalStore.path()) + "/policy"
+  Cli.Path.parent(LanguageTools.LocalStore.path()) + "/policy"
 
 
 /// Whether <param path> may be written: anywhere but the policy without a sandbox; inside one of
 /// its folders with one. A path with `..` in it is refused rather than resolved.
 let mayWrite(ctx: Context, path: String): Bool =
-  let within = fun d -> path == d || Stdlib.String.startsWith(path, d + "/")
-  let resolved =
-    Stdlib.Bool.not(Stdlib.String.contains(path, "/../"))
-    && Stdlib.Bool.not(Stdlib.String.endsWith(path, "/.."))
-
+  let within = fun d -> path == d || String.startsWith(path, d + "/")
+  let resolved = Bool.not(String.contains(path, "/../")) && Bool.not(String.endsWith(path, "/.."))
   match ctx.writable with
   | _ when within(policyDir()) -> false
   | [] -> true
-  | dirs -> resolved && Stdlib.List.any(dirs, within)
+  | dirs -> resolved && List.any(dirs, within)
 
 
 let outsideSandbox(path: String): Agent.ToolOutput =
@@ -150,13 +147,13 @@ let outsideSandbox(path: String): Agent.ToolOutput =
 
 
 let absolute(ctx: Context, path: String): String =
-  if Stdlib.String.startsWith(path, "/") then path else ctx.cwd + "/" + path
+  if String.startsWith(path, "/") then path else ctx.cwd + "/" + path
 
 
 /// Run <param f> with the text argument <param key>, or say it is missing.
 let needing(
   ctx: Context,
-  input: Stdlib.AltJson.Json,
+  input: AltJson.Json,
   key: String,
   f: String -> (Context * Agent.ToolOutput))
   : (Context * Agent.ToolOutput) =
@@ -167,102 +164,84 @@ let needing(
 
 let numbered(lines: List<String>, from: Int64): String =
   lines
-  |> Stdlib.List.indexedMap(fun(i, l) ->
-    Stdlib.String.padStart(Stdlib.display(from + i), ' ', 6) + "\t" + l)
-  |> Stdlib.String.join("\n")
+  |> List.indexedMap(fun(i, l) -> String.padStart(display(from + i), ' ', 6) + "\t" + l)
+  |> String.join("\n")
 
 
-let readFile(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let readFile(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "path", fun path ->
     let full = absolute(ctx, path)
-    if Stdlib.Cli.Dir.exists(full) then
+    if Cli.Dir.exists(full) then
       (ctx, fail($"{path} is a directory; use ls"))
     else
-      match Stdlib.Cli.File.readText(full) with
-      | Error(e) -> (ctx, fail($"could not read {path}: {Stdlib.display(e)}"))
+      match Cli.File.readText(full) with
+      | Error(e) -> (ctx, fail($"could not read {path}: {display(e)}"))
       | Ok(text) ->
-        let lines = Stdlib.String.splitOnNewline(text)
-        let offset = getInt(input, "offset") |> Stdlib.Option.withDefault(1)
+        let lines = String.splitOnNewline(text)
+        let offset = getInt(input, "offset") |> Option.withDefault(1)
         let offset = if offset < 1 then 1 else offset
-        let limit = getInt(input, "limit") |> Stdlib.Option.withDefault(lineCap)
+        let limit = getInt(input, "limit") |> Option.withDefault(lineCap)
         let shown =
           lines
-          |> Stdlib.List.drop(offset - 1)
-          |> Stdlib.List.take(limit)
+          |> List.drop(offset - 1)
+          |> List.take(limit)
 
-        let total = Stdlib.List.length(lines)
-        let last = offset - 1 + Stdlib.List.length(shown)
+        let total = List.length(lines)
+        let last = offset - 1 + List.length(shown)
         let more =
           if last < total then
-            $"\n... {Stdlib.display(total - last)} more lines; read with offset {Stdlib.display(last + 1)}"
+            $"\n... {display(total - last)} more lines; read with offset {display(last + 1)}"
           else
             ""
 
-        let seen =
-          if Stdlib.List.contains(ctx.seen, full) then
-            ctx.seen
-          else
-            Stdlib.List.append(ctx.seen, full)
-
+        let seen = if List.contains(ctx.seen, full) then ctx.seen else List.append(ctx.seen, full)
         ({ ctx with seen = seen }, ok(truncate(numbered(shown, offset) + more))))
 
 
-let writeFile(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let writeFile(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "path", fun path ->
     needing(ctx, input, "content", fun content ->
       let full = absolute(ctx, path)
-      if Stdlib.Bool.not(mayWrite(ctx, full)) then
+      if Bool.not(mayWrite(ctx, full)) then
         (ctx, outsideSandbox(path))
-      else if
-        Stdlib.Cli.File.exists(full) && Stdlib.Bool.not(Stdlib.List.contains(ctx.seen, full))
-      then
+      else if Cli.File.exists(full) && Bool.not(List.contains(ctx.seen, full)) then
         (ctx, fail($"{path} exists and has not been read this session; read it first"))
       else
-        match Stdlib.Cli.File.writeText(full, content) with
-        | Error(e) -> (ctx, fail($"could not write {path}: {Stdlib.display(e)}"))
+        match Cli.File.writeText(full, content) with
+        | Error(e) -> (ctx, fail($"could not write {path}: {display(e)}"))
         | Ok(_) ->
-          let seen =
-            if Stdlib.List.contains(ctx.seen, full) then
-              ctx.seen
-            else
-              Stdlib.List.append(ctx.seen, full)
-
-          let n = Stdlib.List.length(Stdlib.String.splitOnNewline(content))
-          ({ ctx with seen = seen }, ok($"wrote {path} ({Stdlib.display(n)} lines)"))))
+          let seen = if List.contains(ctx.seen, full) then ctx.seen else List.append(ctx.seen, full)
+          let n = List.length(String.splitOnNewline(content))
+          ({ ctx with seen = seen }, ok($"wrote {path} ({display(n)} lines)"))))
 
 
 /// Replace the one place whose lines match <param old> ignoring leading and trailing whitespace.
 /// None when there is no such place, or more than one.
 let fuzzyReplace(content: String, old: String, replacement: String): Option<String> =
-  let fileLines = Stdlib.String.split(content, "\n")
-  let oldLines =
-    Stdlib.String.split(Stdlib.String.trim(old), "\n")
-    |> Stdlib.List.map(fun l -> Stdlib.String.trim(l))
-
-  let k = Stdlib.List.length(oldLines)
-  let n = Stdlib.List.length(fileLines)
+  let fileLines = String.split(content, "\n")
+  let oldLines = String.split(String.trim(old), "\n") |> List.map(fun l -> String.trim(l))
+  let k = List.length(oldLines)
+  let n = List.length(fileLines)
   if k == 0 || k > n then
     None
   else
     let matches =
-      Stdlib.List.checkedRange(0, n - k)
-      |> Stdlib.Result.withDefault([])
-      |> Stdlib.List.filter(fun i ->
+      List.checkedRange(0, n - k)
+      |> Result.withDefault([])
+      |> List.filter(fun i ->
         (fileLines
-         |> Stdlib.List.drop(i)
-         |> Stdlib.List.take(k)
-         |> Stdlib.List.map(fun l -> Stdlib.String.trim(l)))
+         |> List.drop(i)
+         |> List.take(k)
+         |> List.map(fun l -> String.trim(l)))
         == oldLines)
 
     match matches with
     | [i] ->
       let replaced =
-        Stdlib.List.flatten(
-          [ Stdlib.List.take(fileLines, i)
-            Stdlib.String.split(replacement, "\n")
-            Stdlib.List.drop(fileLines, i + k) ])
+        List.flatten(
+          [ List.take(fileLines, i), String.split(replacement, "\n"), List.drop(fileLines, i + k) ])
 
-      Some(Stdlib.String.join(replaced, "\n"))
+      Some(String.join(replaced, "\n"))
     | _ -> None
 
 
@@ -279,14 +258,14 @@ let editText(
   replacement: String,
   occurrences: Occurrences)
   : Result<String, String> =
-  let count = Stdlib.List.length(Stdlib.String.split(content, old)) - 1
+  let count = List.length(String.split(content, old)) - 1
   if old == "" then
     Error("old_string is empty")
   else if count == 1 || count > 1 && occurrences == Occurrences.Every then
-    Ok(Stdlib.String.replaceAll(content, old, replacement))
+    Ok(String.replaceAll(content, old, replacement))
   else if count > 1 then
     Error(
-      $"old_string occurs {Stdlib.display(count)} times; add context to make it unique, or set replace_all")
+      $"old_string occurs {display(count)} times; add context to make it unique, or set replace_all")
   else
     match fuzzyReplace(content, old, replacement) with
     | Some(text) -> Ok(text)
@@ -294,18 +273,18 @@ let editText(
       Error("old_string is not in the file (even ignoring indentation); read the file again")
 
 
-let editFile(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let editFile(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "path", fun path ->
     needing(ctx, input, "old_string", fun old ->
       needing(ctx, input, "new_string", fun replacement ->
         let full = absolute(ctx, path)
-        if Stdlib.Bool.not(mayWrite(ctx, full)) then
+        if Bool.not(mayWrite(ctx, full)) then
           (ctx, outsideSandbox(path))
-        else if Stdlib.Bool.not(Stdlib.List.contains(ctx.seen, full)) then
+        else if Bool.not(List.contains(ctx.seen, full)) then
           (ctx, fail($"read {path} before editing it"))
         else
-          match Stdlib.Cli.File.readText(full) with
-          | Error(e) -> (ctx, fail($"could not read {path}: {Stdlib.display(e)}"))
+          match Cli.File.readText(full) with
+          | Error(e) -> (ctx, fail($"could not read {path}: {display(e)}"))
           | Ok(content) ->
             let occurrences =
               if getBool(input, "replace_all") then Occurrences.Every else Occurrences.One
@@ -313,20 +292,16 @@ let editFile(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOut
             match editText(content, old, replacement, occurrences) with
             | Error(why) -> (ctx, fail(why))
             | Ok(updated) ->
-              match Stdlib.Cli.File.writeText(full, updated) with
-              | Error(e) -> (ctx, fail($"could not write {path}: {Stdlib.display(e)}"))
+              match Cli.File.writeText(full, updated) with
+              | Error(e) -> (ctx, fail($"could not write {path}: {display(e)}"))
               | Ok(_) -> (ctx, ok($"edited {path}")))))
 
 
 /// Run <param command> in bash. Without the `http` effect it runs in a network namespace of its
 /// own (`unshare -rn`), so a command cannot reach the network the session was not given.
-let shell(
-  ctx: Context,
-  command: String,
-  timeoutMs: Int64)
-  : Result<Stdlib.Cli.Process.Output, String> =
-  let script = $"cd {Stdlib.Cli.Process.shellQuote(ctx.cwd)} && {command}"
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(ctx.writable)) then
+let shell(ctx: Context, command: String, timeoutMs: Int64): Result<Cli.Process.Output, String> =
+  let script = $"cd {Cli.Process.shellQuote(ctx.cwd)} && {command}"
+  if Bool.not(List.isEmpty(ctx.writable)) then
     // the sandbox: the filesystem read-only but for the session's folders, and a network of its
     // own with only loopback
     // the policy stays read-only though the store's folder is writable: grants come from a person
@@ -334,102 +309,81 @@ let shell(
     let policy = policyDir()
     let writable =
       ctx.writable
-      |> Stdlib.List.filter(fun d -> Stdlib.Cli.Dir.exists(d))
-      |> Stdlib.List.map(fun d -> [ "--bind", d, d ])
-      |> Stdlib.List.flatten
+      |> List.filter(fun d -> Cli.Dir.exists(d))
+      |> List.map(fun d -> [ "--bind", d, d ])
+      |> List.flatten
 
-    let binds = Stdlib.List.flatten([ writable, [ "--ro-bind-try", policy, policy ] ])
-    Stdlib.Cli.Process.runWithTimeout(
+    let binds = List.flatten([ writable, [ "--ro-bind-try", policy, policy ] ])
+    Cli.Process.runWithTimeout(
       timeoutMs,
       "/usr/bin/bwrap",
-      Stdlib.List.flatten(
+      List.flatten(
         // /dev read-only too: a fresh /dev has a writable /dev/shm of its own, and a program that
         // keeps its state there works only inside this sandbox
         [ [ "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--remount-ro", "/dev" ]
           binds
           [ "--unshare-net", "--die-with-parent", "/bin/bash", "-c", script ] ]))
-  else if Stdlib.List.contains(ctx.allowed, LanguageTools.Permissions.Effect.Http) then
-    Stdlib.Cli.Process.runWithTimeout(timeoutMs, "/bin/bash", [ "-c", script ])
+  else if List.contains(ctx.allowed, LanguageTools.Permissions.Effect.Http) then
+    Cli.Process.runWithTimeout(timeoutMs, "/bin/bash", [ "-c", script ])
   else
     // loopback stays usable, so a server started in the call can be tried from the same call
     let local = "command -v ip >/dev/null && ip link set lo up 2>/dev/null; " + script
-    Stdlib.Cli.Process.runWithTimeout(
-      timeoutMs,
-      "/usr/bin/unshare",
-      [ "-rn", "/bin/bash", "-c", local ])
+    Cli.Process.runWithTimeout(timeoutMs, "/usr/bin/unshare", [ "-rn", "/bin/bash", "-c", local ])
 
 
-let bash(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let bash(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "command", fun command ->
-    let timeoutMs = getInt(input, "timeout_ms") |> Stdlib.Option.withDefault(120000)
+    let timeoutMs = getInt(input, "timeout_ms") |> Option.withDefault(120000)
     match shell(ctx, command, timeoutMs) with
     | Error(why) -> (ctx, fail(why))
     | Ok(out) ->
       let both =
         [ out.stdout, out.stderr ]
-        |> Stdlib.List.filter(fun s -> Stdlib.String.trim(s) != "")
-        |> Stdlib.String.join("\n")
+        |> List.filter(fun s -> String.trim(s) != "")
+        |> String.join("\n")
 
-      let text = truncate(both) + $"\n[exit {Stdlib.display(out.exitCode)}]"
+      let text = truncate(both) + $"\n[exit {display(out.exitCode)}]"
       (ctx, Agent.ToolOutput { text = text, isError = out.exitCode != 0 }))
 
 
-let grep(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let grep(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "pattern", fun pattern ->
-    let path = getText(input, "path") |> Stdlib.Option.withDefault(".")
+    let path = getText(input, "path") |> Option.withDefault(".")
     let command =
-      $"grep -rnI --exclude-dir=.git -E {Stdlib.Cli.Process.shellQuote(pattern)} {Stdlib.Cli.Process.shellQuote(path)} | head -200"
+      $"grep -rnI --exclude-dir=.git -E {Cli.Process.shellQuote(pattern)} {Cli.Process.shellQuote(path)} | head -200"
 
     match shell(ctx, command, 30000) with
     | Error(why) -> (ctx, fail(why))
     | Ok(out) ->
-      (
-        ctx,
-        ok(
-          if Stdlib.String.trim(out.stdout) == "" then
-            "no matches"
-          else
-            truncate(out.stdout))))
+      (ctx, ok(if String.trim(out.stdout) == "" then "no matches" else truncate(out.stdout))))
 
 
-let find(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let find(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "pattern", fun pattern ->
-    let path = getText(input, "path") |> Stdlib.Option.withDefault(".")
+    let path = getText(input, "path") |> Option.withDefault(".")
     let command =
-      $"find {Stdlib.Cli.Process.shellQuote(path)} -name .git -prune -o -name {Stdlib.Cli.Process.shellQuote(pattern)} -print | head -200"
+      $"find {Cli.Process.shellQuote(path)} -name .git -prune -o -name {Cli.Process.shellQuote(pattern)} -print | head -200"
 
     match shell(ctx, command, 30000) with
     | Error(why) -> (ctx, fail(why))
     | Ok(out) ->
-      (
-        ctx,
-        ok(
-          if Stdlib.String.trim(out.stdout) == "" then
-            "nothing found"
-          else
-            truncate(out.stdout))))
+      (ctx, ok(if String.trim(out.stdout) == "" then "nothing found" else truncate(out.stdout))))
 
 
-let ls(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
-  let path = getText(input, "path") |> Stdlib.Option.withDefault(".")
+let ls(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
+  let path = getText(input, "path") |> Option.withDefault(".")
   let full = absolute(ctx, path)
-  match Stdlib.Cli.Dir.listFullPaths(full) with
-  | Error(e) -> (ctx, fail($"could not list {path}: {Stdlib.display(e)}"))
+  match Cli.Dir.listFullPaths(full) with
+  | Error(e) -> (ctx, fail($"could not list {path}: {display(e)}"))
   | Ok(names) ->
     let shown =
       names
-      |> Stdlib.List.sort
-      |> Stdlib.List.map(fun entry ->
-        let n = Stdlib.Cli.Path.basename(entry)
-        if Stdlib.Cli.Dir.exists(entry) then n + "/" else n)
+      |> List.sort
+      |> List.map(fun entry ->
+        let n = Cli.Path.basename(entry)
+        if Cli.Dir.exists(entry) then n + "/" else n)
 
-    (
-      ctx,
-      ok(
-        if Stdlib.List.isEmpty(shown) then
-          "(empty)"
-        else
-          truncate(Stdlib.String.join(shown, "\n"))))
+    (ctx, ok(if List.isEmpty(shown) then "(empty)" else truncate(String.join(shown, "\n"))))
 
 
 /// Commands a session never runs: they change this instance (its policy, its config, what is
@@ -451,9 +405,7 @@ val personOnly =
 
 /// The effect a `--allow` rule grants, by its first words.
 let ruleEffect(rule: String): Option<LanguageTools.Permissions.Effect> =
-  let words =
-    Stdlib.String.split(Stdlib.String.trim(rule), " ") |> Stdlib.List.filter(fun w -> w != "")
-
+  let words = String.split(String.trim(rule), " ") |> List.filter(fun w -> w != "")
   match words with
   | ["file", "read", ...] -> Some(LanguageTools.Permissions.Effect.FileRead)
   | ["file", "write", ...] -> Some(LanguageTools.Permissions.Effect.FileWrite)
@@ -469,37 +421,29 @@ let ruleEffect(rule: String): Option<LanguageTools.Permissions.Effect> =
 let sandboxHosts(ctx: Context): String =
   match ctx.hosts with
   | [] -> "none"
-  | hs -> Stdlib.String.join(hs, ", ")
+  | hs -> String.join(hs, ", ")
 
 
 /// Whether a `run --allow` rule stays inside the sandbox: file writes under its folders, network
 /// to loopback or its hosts, no processes (they would run outside it).
 let sandboxAllows(ctx: Context, rule: String): Bool =
-  let words =
-    Stdlib.String.split(Stdlib.String.trim(rule), " ") |> Stdlib.List.filter(fun w -> w != "")
-
+  let words = String.split(String.trim(rule), " ") |> List.filter(fun w -> w != "")
   let local = [ "127.0.0.1", "localhost", "[::1]" ]
-  let names = fun w ->
-    Stdlib.List.any(Stdlib.List.concat(local, ctx.hosts), fun h -> Stdlib.String.contains(w, h))
-
+  let names = fun w -> List.any(List.concat(local, ctx.hosts), fun h -> String.contains(w, h))
   match words with
   | ["file", "read", ...] -> true
   | ["file", "write", ...paths] ->
-    Stdlib.Bool.not(Stdlib.List.isEmpty(paths))
-    && Stdlib.List.all(paths, fun p -> mayWrite(ctx, absolute(ctx, p)))
+    Bool.not(List.isEmpty(paths)) && List.all(paths, fun p -> mayWrite(ctx, absolute(ctx, p)))
   | ["file", ...] -> false
-  | ["http-server", ...rest] -> Stdlib.List.any(rest, fun w -> Stdlib.List.contains(local, w))
+  | ["http-server", ...rest] -> List.any(rest, fun w -> List.contains(local, w))
   | ["http", ...rest] ->
     // the words that say where: a host, a URL, or `*`; each must be loopback or a listed host
     let wheres =
       rest
-      |> Stdlib.List.filter(fun w ->
-        w == "*"
-        || Stdlib.String.contains(w, ".")
-        || Stdlib.String.contains(w, "/")
-        || Stdlib.String.contains(w, ":"))
+      |> List.filter(fun w ->
+        w == "*" || String.contains(w, ".") || String.contains(w, "/") || String.contains(w, ":"))
 
-    Stdlib.Bool.not(Stdlib.List.isEmpty(wheres)) && Stdlib.List.all(wheres, fun w -> names(w))
+    Bool.not(List.isEmpty(wheres)) && List.all(wheres, fun w -> names(w))
   | ["env", ...] -> true
   | _ -> false
 
@@ -509,42 +453,41 @@ let sandboxAllows(ctx: Context, rule: String): Bool =
 let batchRefusal(ctx: Context, text: String): Option<String> =
   let words =
     Sessions.Batch.read(ctx.app, text)
-    |> Stdlib.List.filterMap(fun st ->
+    |> List.filterMap(fun st ->
       match st with
-      | Command(name, args, _) -> Some(Stdlib.List.prepend(args, name))
+      | Command(name, args, _) -> Some(List.prepend(args, name))
       | _ -> None)
 
   let forbidden =
     words
-    |> Stdlib.List.filterMap(fun ws ->
+    |> List.filterMap(fun ws ->
       match ws with
-      | [first, ...] when Stdlib.List.contains(personOnly, first) -> Some(first)
+      | [first, ...] when List.contains(personOnly, first) -> Some(first)
       | _ -> None)
 
   let grants =
     words
-    |> Stdlib.List.map(fun ws ->
+    |> List.map(fun ws ->
       ws
-      |> Stdlib.List.indexedMap(fun(i, w) -> (i, w))
-      |> Stdlib.List.filterMap(fun((i, w)) ->
-        if w == "--allow" then Stdlib.List.getAt(ws, i + 1) else None))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.map(fun g -> Stdlib.String.split(g, ";"))
-    |> Stdlib.List.flatten
+      |> List.indexedMap(fun(i, w) -> (i, w))
+      |> List.filterMap(fun((i, w)) -> if w == "--allow" then List.getAt(ws, i + 1) else None))
+    |> List.flatten
+    |> List.map(fun g -> String.split(g, ";"))
+    |> List.flatten
 
   let outside =
-    if Stdlib.List.isEmpty(ctx.writable) then
+    if List.isEmpty(ctx.writable) then
       []
     else
-      grants |> Stdlib.List.filter(fun g -> Stdlib.Bool.not(sandboxAllows(ctx, g)))
+      grants |> List.filter(fun g -> Bool.not(sandboxAllows(ctx, g)))
 
   let answered = Requests.granted(ctx.session.id)
   let ungranted =
     grants
-    |> Stdlib.List.filter(fun g ->
+    |> List.filter(fun g ->
       match ruleEffect(g) with
-      | _ when Stdlib.List.contains(answered, Stdlib.String.trim(g)) -> false
-      | Some(e) -> Stdlib.Bool.not(Stdlib.List.contains(ctx.allowed, e))
+      | _ when List.contains(answered, String.trim(g)) -> false
+      | Some(e) -> Bool.not(List.contains(ctx.allowed, e))
       | None -> true)
 
   match forbidden, outside, ungranted with
@@ -552,7 +495,7 @@ let batchRefusal(ctx: Context, text: String): Option<String> =
     Some($"`{first}` changes more than this session's branch; the person runs it")
   | [], [first, ...], _ ->
     Some(
-      $"denied: `--allow {Stdlib.String.trim(first)}` reaches outside this session's sandbox: files under the working directory, loopback, and these hosts only: {sandboxHosts(ctx)}")
+      $"denied: `--allow {String.trim(first)}` reaches outside this session's sandbox: files under the working directory, loopback, and these hosts only: {sandboxHosts(ctx)}")
   | [], [], [first, ...] ->
     Some($"denied: `--allow {first}` grants what this session does not have. {howToAsk(first)}")
   | [], [], [] -> None
@@ -563,22 +506,22 @@ let batchRefusal(ctx: Context, text: String): Option<String> =
 /// lines up to the marker, indented under the command.
 let heredocsToBlocks(text: String): String =
   let marker = fun line ->
-    match Stdlib.String.split(line, "<<") with
+    match String.split(line, "<<") with
     | [cmd, tag] ->
       let tag =
-        Stdlib.String.trim(tag)
-        |> Stdlib.String.replaceAll("'", "")
-        |> Stdlib.String.replaceAll("\"", "")
-        |> Stdlib.String.replaceAll("-", "")
+        String.trim(tag)
+        |> String.replaceAll("'", "")
+        |> String.replaceAll("\"", "")
+        |> String.replaceAll("-", "")
 
       let startsWithLetter =
-        match Stdlib.List.head(Stdlib.String.toList(tag)) with
-        | Some(c) -> Stdlib.Char.isLetter(c)
+        match List.head(String.toList(tag)) with
+        | Some(c) -> Char.isLetter(c)
         | None -> false
 
-      if startsWithLetter && Stdlib.Bool.not(Stdlib.String.contains(tag, " ")) then
-        let cmd = Stdlib.String.trimEnd(cmd)
-        let hasDash = Stdlib.List.contains(Stdlib.String.split(cmd, " "), "-")
+      if startsWithLetter && Bool.not(String.contains(tag, " ")) then
+        let cmd = String.trimEnd(cmd)
+        let hasDash = List.contains(String.split(cmd, " "), "-")
         let cmd = if hasDash then cmd else cmd + " -"
         Some((cmd, tag))
       else
@@ -586,21 +529,21 @@ let heredocsToBlocks(text: String): String =
     | _ -> None
 
   let (out, _open) =
-    Stdlib.String.split(text, "\n")
-    |> Stdlib.List.fold(([], None), fun(acc, line) ->
+    String.split(text, "\n")
+    |> List.fold(([], None), fun(acc, line) ->
       let (out, open) = acc
       match open with
       | Some(tag) ->
-        if Stdlib.String.trim(line) == tag then
+        if String.trim(line) == tag then
           (out, None)
         else
-          (Stdlib.List.append(out, "  " + line), open)
+          (List.append(out, "  " + line), open)
       | None ->
         match marker(line) with
-        | Some((cmd, tag)) -> (Stdlib.List.append(out, cmd), Some(tag))
-        | None -> (Stdlib.List.append(out, line), None))
+        | Some((cmd, tag)) -> (List.append(out, cmd), Some(tag))
+        | None -> (List.append(out, line), None))
 
-  Stdlib.String.join(out, "\n")
+  String.join(out, "\n")
 
 
 let batch(ctx: Context, text: String): (Context * Agent.ToolOutput) =
@@ -616,26 +559,25 @@ let batch(ctx: Context, text: String): (Context * Agent.ToolOutput) =
 /// what the model acts on.
 let quietTests(lines: List<String>): List<String> =
   let noisy(l: String): Bool =
-    let t = Stdlib.String.trim(l)
-    let t = if Stdlib.String.startsWith(t, "ok ") then Stdlib.String.dropFirst(t, 3) else t
-    Stdlib.String.startsWith(t, "Running: ") || Stdlib.String.startsWith(t, "PASS ")
+    let t = String.trim(l)
+    let t = if String.startsWith(t, "ok ") then String.dropFirst(t, 3) else t
+    String.startsWith(t, "Running: ") || String.startsWith(t, "PASS ")
 
   let isTestRun =
-    Stdlib.List.any(lines, fun l ->
-      Stdlib.String.contains(l, " passed, ") && Stdlib.String.contains(l, " failed"))
+    List.any(lines, fun l -> String.contains(l, " passed, ") && String.contains(l, " failed"))
 
-  let kept = lines |> Stdlib.List.filter(fun l -> Stdlib.Bool.not(noisy(l)))
-  let first = Stdlib.List.head(lines) |> Stdlib.Option.withDefault("")
-  if Stdlib.Bool.not(isTestRun) || Stdlib.List.length(kept) == Stdlib.List.length(lines) then
+  let kept = lines |> List.filter(fun l -> Bool.not(noisy(l)))
+  let first = List.head(lines) |> Option.withDefault("")
+  if Bool.not(isTestRun) || List.length(kept) == List.length(lines) then
     lines
-  else if Stdlib.String.startsWith(first, "ok ") then
+  else if String.startsWith(first, "ok ") then
     match kept with
     | [] -> [ "ok" ]
     | [k, ...rest] ->
-      if Stdlib.String.startsWith(k, "ok") then
+      if String.startsWith(k, "ok") then
         kept
       else
-        Stdlib.List.prepend(rest, "ok " + Stdlib.String.trim(k))
+        List.prepend(rest, "ok " + String.trim(k))
   else
     match kept with
     | [] -> [ first ]
@@ -651,37 +593,36 @@ let runBatch(ctx: Context, text: String): (Context * Sessions.Batch.Outcome * Ag
     Sessions.Batch.run(ctx.app, ctx.session, text, Sessions.Batch.OnFailure.Stop)
 
   let _ = Sessions.addToLog(record.id, "agent", text, outcome.replies)
-  let written = outcome.checks |> Stdlib.List.map(fun c -> c.name)
+  let written = outcome.checks |> List.map(fun c -> c.name)
   let touched =
-    Stdlib.List.concat(
+    List.concat(
       ctx.touched,
-      written |> Stdlib.List.filter(fun m -> Stdlib.Bool.not(Stdlib.List.contains(ctx.touched, m))))
+      written |> List.filter(fun m -> Bool.not(List.contains(ctx.touched, m))))
 
   let ctx = { ctx with app = app, session = record, touched = touched }
   // the model cannot run `dark session show`, so it gets whole replies; `truncate` bounds the total
   let caps = Sessions.Batch.Caps { lines = 2000, chars = outputCap }
   let shown =
     { outcome with
-        replies =
-          outcome.replies |> Stdlib.List.map(fun r -> { r with lines = quietTests(r.lines) }) }
+        replies = outcome.replies |> List.map(fun r -> { r with lines = quietTests(r.lines) }) }
 
   let lines = Sessions.Batch.renderText(ctx.session.id, caps, shown)
   let failed = Sessions.Batch.count(outcome, "error") > 0
   let traces =
     if ctx.store then
-      Store.failedTraces(outcome) |> Stdlib.List.map(fun id -> Store.traceValues(ctx, id))
+      Store.failedTraces(outcome) |> List.map(fun id -> Store.traceValues(ctx, id))
     else
       []
 
   let (ctx, probes) =
-    if ctx.store && Stdlib.Bool.not(failed) && Stdlib.Bool.not(Stdlib.List.isEmpty(written)) then
+    if ctx.store && Bool.not(failed) && Bool.not(List.isEmpty(written)) then
       match Store.rerunProbes(ctx) with
       | c, Some(line) -> (c, [ line ])
       | c, None -> (c, [])
     else
       (ctx, [])
 
-  let text = Stdlib.List.flatten([ before, lines, traces, probes ]) |> Stdlib.String.join("\n")
+  let text = List.flatten([ before, lines, traces, probes ]) |> String.join("\n")
   (ctx, outcome, Agent.ToolOutput { text = truncate(text), isError = failed })
 
 
@@ -701,7 +642,7 @@ let save(ctx: Context, statement: String -> String, source: String): (Context * 
 
 /// The lines come as `command`, the name shell-style tools use, so transcript readers that look for
 /// commands find them; `batch` is still read.
-let darkBatch(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let darkBatch(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   match getText(input, "command") with
   | Some(text) -> batch(ctx, text)
   | None -> needing(ctx, input, "batch", fun text -> batch(ctx, text))
@@ -710,31 +651,31 @@ let darkBatch(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOu
 /// One block statement: `<command> -` with <param body> indented under it.
 let block(command: String, body: String): String =
   let indented =
-    Stdlib.String.split(body, "\n")
-    |> Stdlib.List.map(fun l -> "  " + l)
-    |> Stdlib.String.join("\n")
+    String.split(body, "\n")
+    |> List.map(fun l -> "  " + l)
+    |> String.join("\n")
 
   command + "\n" + indented
 
 
-let view(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let view(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "name", fun name -> batch(ctx, $"view {name} --raw"))
 
 
-let search(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let search(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "query", fun query -> batch(ctx, $"search {query}"))
 
 
-let typecheck(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let typecheck(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "module", fun m -> batch(ctx, $"typecheck {m}"))
 
 
-let eval(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let eval(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "expression", fun expr ->
     let indented =
-      Stdlib.String.split(Stdlib.String.trim(expr), "\n")
-      |> Stdlib.List.indexedMap(fun(i, l) -> if i == 0 then l else "  " + l)
-      |> Stdlib.String.join("\n")
+      String.split(String.trim(expr), "\n")
+      |> List.indexedMap(fun(i, l) -> if i == 0 then l else "  " + l)
+      |> String.join("\n")
 
     match batchRefusal(ctx, indented) with
     | Some(why) -> (ctx, fail(why))
@@ -746,17 +687,17 @@ let eval(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput)
         (ctx, output))
 
 
-let test(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let test(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "target", fun target -> batch(ctx, $"test run {target}"))
 
 
-let defineFn(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let defineFn(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "name", fun name ->
     needing(ctx, input, "source", fun source ->
       save(ctx, (fun src -> block($"fn {name} -", src)), source)))
 
 
-let defineModule(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let defineModule(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "module", fun m ->
     needing(ctx, input, "source", fun source ->
       save(ctx, (fun src -> block($"import - /{m}", src)), source)))
@@ -769,10 +710,10 @@ let rawSource(ctx: Context, name: String): Result<String, String> =
       Registry.executeCommand("view", { ctx.app with exitCode = 0 }, [ name, "--raw" ]))
 
   let out = Sessions.Batch.stripAnsi(text)
-  if after.exitCode == 0 then Ok(out) else Error(Stdlib.String.trim(out))
+  if after.exitCode == 0 then Ok(out) else Error(String.trim(out))
 
 
-let editFn(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let editFn(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "name", fun name ->
     needing(ctx, input, "old_string", fun old ->
       needing(ctx, input, "new_string", fun replacement ->
@@ -782,24 +723,21 @@ let editFn(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutpu
         | Ok(source) ->
           match editText(source, old, replacement, Occurrences.One) with
           | Error(why) -> (ctx, fail(why + $"; `view {name}` shows the source"))
-          | Ok(updated) ->
-            save(ctx, (fun src -> saveStatement(name, src)), Stdlib.String.trim(updated)))))
+          | Ok(updated) -> save(ctx, (fun src -> saveStatement(name, src)), String.trim(updated)))))
 
 
 /// How to save one item's whole source: a test through `test add` with its body, anything else
 /// through `fn`.
 let saveStatement(name: String, source: String): String =
   let code =
-    Stdlib.String.splitOnNewline(source)
-    |> Stdlib.List.filter(fun l ->
-      Stdlib.Bool.not(Stdlib.String.startsWith(Stdlib.String.trimStart(l), "///")))
-    |> Stdlib.String.join("\n")
-    |> Stdlib.String.trim
+    String.splitOnNewline(source)
+    |> List.filter(fun l -> Bool.not(String.startsWith(String.trimStart(l), "///")))
+    |> String.join("\n")
+    |> String.trim
 
-  if Stdlib.String.startsWith(code, "test ") then
-    match Stdlib.String.split(code, "=") with
-    | [_head, ...body] ->
-      block($"test add {name} -", Stdlib.String.trim(Stdlib.String.join(body, "=")))
+  if String.startsWith(code, "test ") then
+    match String.split(code, "=") with
+    | [_head, ...body] -> block($"test add {name} -", String.trim(String.join(body, "=")))
     | _ -> block($"fn {name} -", source)
   else
     block($"fn {name} -", source)
@@ -812,10 +750,10 @@ let howToAsk(rule: String): String =
   $"If you need it, call request_access with rule `{rule}` and why; meanwhile look for a way that does not need it."
 
 
-let requestAccess(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let requestAccess(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "rule", fun rule ->
     needing(ctx, input, "why", fun why ->
-      match Requests.file(ctx.session.id, Stdlib.String.trim(rule), why) with
+      match Requests.file(ctx.session.id, String.trim(rule), why) with
       | Error(e) -> (ctx, fail(e))
       | Ok(r) ->
         (
@@ -824,9 +762,9 @@ let requestAccess(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.To
             $"filed {r.id}; the person answers it from `dark sessions`, and you hear the answer with a later tool result. Go on with what does not need it. If you find another way, call withdraw_request {r.id}. If you cannot finish without it, end your turn saying so: the run waits for the answer, then shelves the work until it comes."))))
 
 
-let withdrawRequest(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let withdrawRequest(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "id", fun id ->
-    let why = getText(input, "why") |> Stdlib.Option.withDefault("")
+    let why = getText(input, "why") |> Option.withDefault("")
     match Requests.load(id) with
     | Some(r) when r.session == ctx.session.id ->
       match Requests.answer(id, Requests.Status.Withdrawn, why) with
@@ -835,13 +773,12 @@ let withdrawRequest(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.
     | _ -> (ctx, fail($"this session filed no request {id}")))
 
 
-let askPerson(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.ToolOutput) =
+let askPerson(ctx: Context, input: AltJson.Json): (Context * Agent.ToolOutput) =
   needing(ctx, input, "question", fun question ->
     if ctx.ask then
       let _ = Cli.Stderr.write($"\n? {question}\n  ")
-      match Stdlib.Cli.Stdin.checkedReadLine() with
-      | Ok(Some(answer)) when Stdlib.String.trim(answer) != "" ->
-        (ctx, ok(Stdlib.String.trim(answer)))
+      match Cli.Stdin.checkedReadLine() with
+      | Ok(Some(answer)) when String.trim(answer) != "" -> (ctx, ok(String.trim(answer)))
       | _ ->
         (ctx, ok("No answer: choose what seems most reasonable, and say which in your summary."))
     else
@@ -1087,20 +1024,20 @@ val genericNames = [ "read", "write", "edit", "bash", "grep", "find", "ls" ]
 
 
 let generic(): List<Tool> =
-  all() |> Stdlib.List.filter(fun t -> Stdlib.List.contains(genericNames, t.spec.name))
+  all() |> List.filter(fun t -> List.contains(genericNames, t.spec.name))
 
 
 let named(tools: List<Tool>, name: String): Option<Tool> =
-  tools |> Stdlib.List.findFirst(fun t -> t.spec.name == name)
+  tools |> List.findFirst(fun t -> t.spec.name == name)
 
 
 /// The effects <param tool> has that neither the session nor an answered request allows.
 let denied(ctx: Context, tool: Tool): List<LanguageTools.Permissions.Effect> =
   let answered = Requests.granted(ctx.session.id)
   tool.effects
-  |> Stdlib.List.filter(fun e ->
-    Stdlib.Bool.not(Stdlib.List.contains(ctx.allowed, e))
-    && Stdlib.Bool.not(Stdlib.List.contains(answered, LanguageTools.Permissions.effectName(e))))
+  |> List.filter(fun e ->
+    Bool.not(List.contains(ctx.allowed, e))
+    && Bool.not(List.contains(answered, LanguageTools.Permissions.effectName(e))))
 
 
 type Approval =
@@ -1110,19 +1047,19 @@ type Approval =
 
 
 /// Ask the person at the terminal about one call the policy does not allow.
-let approve(name: String, effects: List<String>, input: Stdlib.AltJson.Json): Approval =
+let approve(name: String, effects: List<String>, input: AltJson.Json): Approval =
   let detail =
-    match fields(input) |> Stdlib.List.head with
-    | Some((_k, String(v))) -> Stdlib.String.first(v, 200)
+    match fields(input) |> List.head with
+    | Some((_k, String(v))) -> String.first(v, 200)
     | _ -> ""
 
   let _ =
     Cli.Stderr.write(
-      $"allow {name} ({Stdlib.String.join(effects, ", ")}): {detail}\n  y once, a for the rest of this session, anything else refuses: ")
+      $"allow {name} ({String.join(effects, ", ")}): {detail}\n  y once, a for the rest of this session, anything else refuses: ")
 
-  match Stdlib.Cli.Stdin.checkedReadLine() with
+  match Cli.Stdin.checkedReadLine() with
   | Ok(Some(answer)) ->
-    match Stdlib.String.toLowercase(Stdlib.String.trim(answer)) with
+    match String.toLowercase(String.trim(answer)) with
     | "y" -> Approval.Once
     | "a" -> Approval.Always
     | _ -> Approval.Refuse
@@ -1133,7 +1070,7 @@ let runTool(
   ctx: Context,
   tools: List<Tool>,
   name: String,
-  input: Stdlib.AltJson.Json)
+  input: AltJson.Json)
   : (Context * Agent.ToolOutput) =
   match named(tools, name) with
   | None -> (ctx, fail($"no tool named {name}"))
@@ -1141,17 +1078,17 @@ let runTool(
     match denied(ctx, tool) with
     | [] -> tool.run(ctx, input)
     | missing ->
-      let names = missing |> Stdlib.List.map(LanguageTools.Permissions.effectName)
+      let names = missing |> List.map(LanguageTools.Permissions.effectName)
       let refused =
         (
           ctx,
           fail(
-            $"denied: {name} needs {Stdlib.String.join(names, ", ")}, which this session does not allow. {howToAsk(Stdlib.String.join(names, ","))}"))
+            $"denied: {name} needs {String.join(names, ", ")}, which this session does not allow. {howToAsk(String.join(names, ","))}"))
 
       if ctx.ask then
         match approve(name, names, input) with
         | Once -> tool.run(ctx, input)
-        | Always -> tool.run({ ctx with allowed = Stdlib.List.concat(ctx.allowed, missing) }, input)
+        | Always -> tool.run({ ctx with allowed = List.concat(ctx.allowed, missing) }, input)
         | Refuse -> refused
       else
         refused

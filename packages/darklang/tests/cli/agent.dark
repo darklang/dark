@@ -8,7 +8,7 @@ val recorded =
 
 test aRecordedSessionBuildsOnItsOwnBranch = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/session.replay"
-  let _ = Stdlib.Cli.File.writeText(path, recorded)
+  let _ = Cli.File.writeText(path, recorded)
   let (code, out) =
     Instance.ran(
       i,
@@ -24,7 +24,7 @@ test aRecordedSessionBuildsOnItsOwnBranch = Instance.withInstance(fun i ->
     Instance.runWithStdin(i, [ "@s1" ], "Me.Agent.Test.triple(2)\n")
 
   let (_m, main) = Instance.ran(i, [ "status" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the session answers")
       Instance.says(
         out,
@@ -47,7 +47,7 @@ test aRecordedSessionBuildsOnItsOwnBranch = Instance.withInstance(fun i ->
 
 test whatAPersonSaysReachesTheAgent = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/session.replay"
-  let _ = Stdlib.Cli.File.writeText(path, recorded)
+  let _ = Cli.File.writeText(path, recorded)
   let agent = fun prompt ->
     Instance.ran(
       i,
@@ -68,7 +68,7 @@ test whatAPersonSaysReachesTheAgent = Instance.withInstance(fun i ->
   let (code, out) = agent("again")
   let (_l, listed) = Instance.ran(i, [ "session", "ls" ])
   let (_w, log) = Instance.runWithStdin(i, [ "session", "attach", "s1" ], "")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(sayCode, 0, "session say")
       Instance.exitedWith(code, 0, "the resumed session answers")
       Instance.says(
@@ -94,4 +94,4 @@ test theTaskSurvivesACompaction =
     + "\n\nbuild a todo app\n\nWhat the store says now (computed, not remembered):\nBranch: clean"
 
   Cli.Agent.taskOf([ Agent.userText(compacted) ])
-  |> Stdlib.Test.equal("build a todo app")
+  |> Test.equal("build a todo app")
