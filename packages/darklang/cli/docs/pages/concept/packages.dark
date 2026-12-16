@@ -17,14 +17,9 @@ MyOrg.MyApp.Utils.helper
 MyOrg.helper                  an item needs no module
 ```
 
-The owner is yours to choose. `Darklang` is reserved for the standard library.
-
-In code, write a standard library name from `Stdlib`: @Stdlib.List.map. The full
-name, starting with `Darklang`, works too.
-
-`PACKAGE.` in front of a name is internal notation. It is never valid in code
-or in a search.
-
+"""
+  + Sections.names()
+  + """
 ## Create an item
 
 ```
@@ -55,11 +50,9 @@ dark view <name>          the code of an item
 dark nav <module>         go to a module in the interactive CLI
 ```
 
-A package item whose name starts with `__` is an internal helper. Listings,
-search, and completion omit these items by default. Add `--include-internal`
-to `dark ls`, `dark tree`, or `dark search` to see them. Use an internal
-helper's full name to call it or read it with `dark view`.
-
+"""
+  + Sections.internalNames()
+  + """
 ## An item is its content
 
 Dark stores an item under a hash of its code, and a name points at that hash.

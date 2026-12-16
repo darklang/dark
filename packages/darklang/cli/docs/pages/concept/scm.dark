@@ -17,10 +17,11 @@ val aliases =
     "undo" ]
 
 
-val page =
-  """# Source control
+val page = "# Source control\n\n" + body
 
-Dark keeps the history of your functions, types, and values. It works
+
+val body =
+  """Dark keeps the history of your functions, types, and values. It works
 differently from git in two ways, so read the first section before the commands.
 
 ## Two things to know first
@@ -216,7 +217,8 @@ There are three kinds:
 ## The op log
 
 Every change is an op in a log that only grows. The package tree is built from
-the log.
+the log. Ops are content-addressed, so nothing committed can be rewritten, only
+superseded.
 
 ```
 dark ops              the recent ops this branch can see
@@ -228,6 +230,7 @@ dark ops show <id>    what one op does
 
 `status`, `commit`, `deps`, `conflicts`, `constraints`, `commits`, and
 `branches` take `--json`. It holds the same data as the usual output.
+`dark deps <name> --json` marks each item `behind` or not.
 
 `dark commit "<message>" --json` without `-y` commits nothing. It reports what a
 commit would do, and exits 1.
