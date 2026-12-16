@@ -319,6 +319,55 @@ let rec private advanceOver
     advanceOver source position (index + 1) endIndex
 
 
+let private isEscapedQuote (source : string) (endLimit : int) (index : int) : bool =
+  index + 1 < endLimit && source[index] = '\\' && source[index + 1] = '"'
+
+/// Past the closing `\"` of a `\"…\"` string whose text starts at `index`; `endLimit`
+/// when there is none. A plain `"` can't go inside one.
+let rec private skipEscapedQuoteFrom
+  (source : string)
+  (endLimit : int)
+  (index : int)
+  : int =
+  if index >= endLimit || source[index] = '"' then endLimit
+  elif isEscapedQuote source endLimit index then index + 2
+  elif source[index] = '\\' then skipEscapedQuoteFrom source endLimit (index + 2)
+  else skipEscapedQuoteFrom source endLimit (index + 1)
+
+/// Past the piece of `{…}` code at `index`. A comment, string or char literal is one
+/// piece, so braces and quotes inside it don't count.
+let private pastCodeAt (source : string) (endLimit : int) (index : int) : int =
+  // Comments are code trivia, so braces inside them cannot close an
+  // interpolation. Block comments nest just like top-level lexer comments.
+  if source[index] = '/' && index + 1 < endLimit && source[index + 1] = '/' then
+    skipLineComment source endLimit index
+  elif source[index] = '(' && index + 1 < endLimit && source[index + 1] = '*' then
+    skipBlockComment source endLimit index
+  // A raw triple-quoted string may contain unescaped quotes and braces.
+  elif
+    source[index] = '"'
+    && index + 2 < endLimit
+    && source[index + 1] = '"'
+    && source[index + 2] = '"'
+  then
+    skipRawString source endLimit index
+  elif source[index] = '"' then
+    skipRegularString source endLimit index
+  // `{f(\", \")}` is written as if the whole string were one literal; `\"…\"` reads as `"…"`.
+  elif isEscapedQuote source endLimit index then
+    skipEscapedQuoteFrom source endLimit (index + 2)
+  // Skip char literals so braces inside them do not affect interpolation
+  // depth. A leading `'` that is not a char literal, such as type var `'a` or
+  // tick-ident tail `x'`, falls through harmlessly.
+  elif source[index] = '\'' && index + 1 < endLimit && source[index + 1] = '\\' then
+    // Start at the `\` so `'\''` skips the escape before looking for the
+    // closing quote.
+    skipQuotedFrom source endLimit '\'' (index + 1)
+  elif source[index] = '\'' && index + 2 < endLimit && source[index + 2] = '\'' then
+    index + 3
+  else
+    index + 1
+
 let rec private interpCloseFrom
   (source : string)
   (endLimit : int)
@@ -327,67 +376,6 @@ let rec private interpCloseFrom
   : int =
   if scanIndex >= endLimit then
     -1
-  // Comments are code trivia, so braces inside them cannot close an
-  // interpolation. Block comments nest just like top-level lexer comments.
-  elif
-    source[scanIndex] = '/'
-    && scanIndex + 1 < endLimit
-    && source[scanIndex + 1] = '/'
-  then
-    interpCloseFrom
-      source
-      endLimit
-      (skipLineComment source endLimit scanIndex)
-      braceDepth
-  elif
-    source[scanIndex] = '('
-    && scanIndex + 1 < endLimit
-    && source[scanIndex + 1] = '*'
-  then
-    interpCloseFrom
-      source
-      endLimit
-      (skipBlockComment source endLimit scanIndex)
-      braceDepth
-  // A raw triple-quoted string may contain unescaped quotes and braces.
-  elif
-    source[scanIndex] = '"'
-    && scanIndex + 2 < endLimit
-    && source[scanIndex + 1] = '"'
-    && source[scanIndex + 2] = '"'
-  then
-    interpCloseFrom
-      source
-      endLimit
-      (skipRawString source endLimit scanIndex)
-      braceDepth
-  elif source[scanIndex] = '"' then
-    interpCloseFrom
-      source
-      endLimit
-      (skipRegularString source endLimit scanIndex)
-      braceDepth
-  // Skip char literals so braces inside them do not affect interpolation
-  // depth. A leading `'` that is not a char literal, such as type var `'a` or
-  // tick-ident tail `x'`, falls through harmlessly.
-  elif
-    source[scanIndex] = '\''
-    && scanIndex + 1 < endLimit
-    && source[scanIndex + 1] = '\\'
-  then
-    // Start at the `\` so `'\''` skips the escape before looking for the
-    // closing quote.
-    interpCloseFrom
-      source
-      endLimit
-      (skipQuotedFrom source endLimit '\'' (scanIndex + 1))
-      braceDepth
-  elif
-    source[scanIndex] = '\''
-    && scanIndex + 2 < endLimit
-    && source[scanIndex + 2] = '\''
-  then
-    interpCloseFrom source endLimit (scanIndex + 3) braceDepth
   elif source[scanIndex] = '{' then
     interpCloseFrom source endLimit (scanIndex + 1) (braceDepth + 1)
   elif source[scanIndex] = '}' && braceDepth = 0 then
@@ -395,7 +383,7 @@ let rec private interpCloseFrom
   elif source[scanIndex] = '}' then
     interpCloseFrom source endLimit (scanIndex + 1) (braceDepth - 1)
   else
-    interpCloseFrom source endLimit (scanIndex + 1) braceDepth
+    interpCloseFrom source endLimit (pastCodeAt source endLimit scanIndex) braceDepth
 
 /// Find the `}` that closes an interpolation expression region.
 /// `startIndex` is just past the opening `{`. The scan tracks nested braces and skips
@@ -404,6 +392,32 @@ let rec private interpCloseFrom
 /// all use this scanner so they agree on where interpolation regions end.
 let findInterpExprClose (source : string) (endLimit : int) (startIndex : int) : int =
   interpCloseFrom source endLimit startIndex 0
+
+/// The code of the `{…}` hole from `startIndex` to `closeIndex`, with each `\"…\"` string
+/// written as `"…"`. Spaces stand in for the two backslashes, so positions don't move.
+let holeCode (source : string) (startIndex : int) (closeIndex : int) : string =
+  let hole = source.Substring(startIndex, closeIndex - startIndex)
+  if not (hole.Contains "\\\"") then
+    hole
+  else
+    let rec spans (index : int) (acc : List<int * int>) =
+      if index >= closeIndex then
+        acc
+      else
+        let next = pastCodeAt source closeIndex index
+        if isEscapedQuote source closeIndex index then
+          spans next ((index, next) :: acc)
+        else
+          spans next acc
+    let replaced =
+      spans startIndex []
+      |> List.collect (fun (s, e) ->
+        [ (s, ' '); (s + 1, '"'); (e - 2, '"'); (e - 1, ' ') ])
+      |> Map.ofList
+    System.String(
+      Array.init hole.Length (fun i ->
+        Map.tryFind (startIndex + i) replaced |> Option.defaultValue hole[i])
+    )
 
 
 let rec private badEscapeInterpFrom (inner : string) (index : int) : int option =

@@ -241,6 +241,8 @@ test escapes =
       "$\"{{x}} is {\"5\"}\"")
 
     EscapeCase.Decodes("$\"\\x41{\"x\"}\"", "Ax", "$\"A{\"x\"}\"")
+    EscapeCase.Decodes("$\"a{\\\"x\\\"}b\"", "axb", "$\"a{\"x\"}b\"")
+    EscapeCase.Decodes("$\"{\\\"a\\tb\\\"}\"", "a\tb", "$\"{\"a\\tb\"}\"")
     EscapeCase.Decodes("$\"\\u00E9{\"x\"}\"", "éx", "$\"é{\"x\"}\"")
     EscapeCase.Decodes(
       "$\"a\\u{41}{\"x\"}\\u{7D}\"",
@@ -317,7 +319,12 @@ test exprsStringLiteralsAndInterpolation =
       roundTrip(
         "interpolation with escape",
         "$\"a\\nb {name}\"",
-        "$\"a\\nb {name}\"") ])
+        "$\"a\\nb {name}\"")
+
+      roundTrip(
+        "interpolation with escaped quotes inside",
+        "$\"see: {f(xs, \\\", \\\")}\"",
+        "$\"see: {f(xs, \", \")}\"") ])
 
 
 test exprsConstructorPatternFields =

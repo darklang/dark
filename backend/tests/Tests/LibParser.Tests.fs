@@ -1042,6 +1042,35 @@ let private lexicalFailureTests =
             (P.parse "$\"a{ 1 }b\"").diagnostics
             "clean interpolation unaffected")
       testCase
+        "inside an interpolation, a string may be written with escaped quotes"
+        (fun _ ->
+          let result = P.parse "$\"a{f(\\\", \\\")}b\""
+          Expect.isEmpty result.diagnostics "no diagnostics"
+          match result.parsed with
+          | Some(WT.SourceFile { exprsToEval = [ WT.EString(_, _, contents, _, _) ] }) ->
+            match contents with
+            | [ _
+                WT.StringInterpolation(_,
+                                       WT.EApply(_,
+                                                 _,
+                                                 _,
+                                                 [ WT.EString(range,
+                                                              _,
+                                                              [ WT.StringText(_,
+                                                                              text) ],
+                                                              _,
+                                                              _) ]),
+                                       _,
+                                       _)
+                _ ] ->
+              Expect.equal text ", " "the inner string's text"
+              Expect.equal
+                range.start
+                { Tok.row = 0; Tok.column = 7 }
+                "its position"
+            | other -> failtest $"unexpected contents: {other}"
+          | other -> failtest $"unexpected parse: {other}")
+      testCase
         "nested-interpolation bomb diagnoses instead of killing the process"
         (fun _ ->
           // interpolation bodies re-tokenize recursively, so nesting = recursion
