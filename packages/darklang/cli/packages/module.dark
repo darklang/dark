@@ -576,5 +576,4 @@ let readAndSaveEdit(state: AppState, modulePath: String, sourcePath: String): Ap
 /// function that is most of the time, and a reload doesn't check them either.
 let defineBundledOn(branchId: Uuid, modulePath: String, source: String): UInt8 =
   let state = { Cli.initState() with nonInteractive = true, currentBranchId = branchId }
-  SCM.PackageOps.onBranch(branchId, fun () ->
-    (save(state, modulePath, source, SaveMode.DevBuild)).exitCode)
+  (save(state, modulePath, source, SaveMode.DevBuild)).exitCode

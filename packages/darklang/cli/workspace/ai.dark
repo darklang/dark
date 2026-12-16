@@ -354,8 +354,7 @@ let aiTick(state: State): State =
       else
         branchSwitched(logged, stored, SCM.PackageOps.branchName(stored))
 
-    SCM.PackageOps.onBranch(onBranchNow.branchId, fun () ->
-      treeReloaded(forceScmRefresh(onBranchNow)))
+    treeReloaded(forceScmRefresh(onBranchNow))
 
 
 /// Prompt guidance for the current agent state.

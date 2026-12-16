@@ -62,7 +62,7 @@ let executeShow(state: AppState, idPrefix: String): AppState =
 
 /// The most recent <param limit> ops this branch can see, newest first.
 let executeList(state: AppState, limit: Int64): AppState =
-  let branch = SCM.PackageOps.currentBranch()
+  let branch = state.currentBranchId
   // Through `branchName`, so a branch shows its name rather than its raw id.
   let branchName = SCM.PackageOps.branchName(branch)
   let total = SCM.PackageOps.countFor(branch)

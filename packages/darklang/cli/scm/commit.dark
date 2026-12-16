@@ -147,8 +147,6 @@ let previousHashesOfAll(
       SCM.PackageOps.branchHashHistories(id)
 
   let ofBranchId = historiesOn(branchId)
-  let current = SCM.PackageOps.currentBranch()
-  let ofCurrent = if current == branchId then ofBranchId else historiesOn(current)
   bindings
   |> List.map(fun b ->
     let key = SCM.Conflicts.bindingKey(b.owner, b.modules, b.name)
@@ -179,13 +177,10 @@ let previousHashesOfAll(
            onMain))
       |> List.map(LanguageTools.ProgramTypes.hashToString)
 
-    let fromBranch = if SCM.Branch.isMain(current) then [] else historyIn(ofCurrent)
-
     // NEWEST FIRST, and the order is load-bearing: `changeKind` takes the HEAD as "the version this
-    // edit replaced". `unique` keeps first occurrences, so the head stays the head. `fromMain` is
-    // newest-first already; the chain history is oldest-first, hence the reverse.
+    // edit replaced". `unique` keeps first occurrences, so the head stays the head.
     let previous =
-      List.concat(fromMain, List.reverse(fromBranch))
+      fromMain
       |> List.unique
       |> List.filter(fun h -> h != b.hash)
       |> List.map(fun h -> LanguageTools.ProgramTypes.Hash.Hash(h))
@@ -244,7 +239,7 @@ type Review =
 
 
 let review(state: AppState): Review =
-  let p = SCM.Draft.read()
+  let p = SCM.Draft.read(state.currentBranchId)
   let withPrevious = previousHashesOfAll(state.currentBranchId, p.bindings)
   Review
     { changed = p.bindings
@@ -254,7 +249,7 @@ let review(state: AppState): Review =
       propagates = p.repoints
       conflicts = p.conflicts
       // The NAME, like everywhere else user-facing: what `--json`'s reader can pass to another command.
-      branch = SCM.PackageOps.branchName(SCM.PackageOps.currentBranch()) }
+      branch = SCM.PackageOps.branchName(state.currentBranchId) }
 
 
 /// Show the versions this selection will commit. A rename can need an earlier
@@ -263,11 +258,11 @@ let selectedReview(state: AppState, all: Review, names: List<String>): Review =
   if List.isEmpty(names) then
     all
   else
-    match SCM.PartialCommit.plan(names) with
+    match SCM.PartialCommit.plan(state.currentBranchId, names) with
     | Error(_) -> all
     | Ok((ids, _)) ->
       let rows =
-        SCM.PackageOps.draftOpRowsFor(SCM.PackageOps.currentBranch())
+        SCM.PackageOps.draftOpRowsFor(state.currentBranchId)
         |> List.filter(fun row -> List.contains(ids, row.id))
 
       let words = SCM.PackageOps.draftEntriesFromOpRows(rows)
@@ -288,15 +283,17 @@ let selectedReview(state: AppState, all: Review, names: List<String>): Review =
 
 /// Validate the versions selected for this commit, including historical callers
 /// captured by a rename. Later fixes left in the draft cannot validate those versions.
-let typeCheckSelection(names: List<String>): LanguageTools.AtRestTypeChecker.Report =
-  let branch = SCM.PackageOps.currentBranch()
+let typeCheckSelection(
+  branchId: Uuid,
+  names: List<String>)
+  : LanguageTools.AtRestTypeChecker.Report =
   if List.isEmpty(names) then
-    SCM.PackageOps.typeCheckDraft(branch)
+    SCM.PackageOps.typeCheckDraft(branchId)
   else
-    match SCM.PartialCommit.plan(names) with
-    | Error(_) -> SCM.PackageOps.typeCheckDraft(branch)
+    match SCM.PartialCommit.plan(branchId, names) with
+    | Error(_) -> SCM.PackageOps.typeCheckDraft(branchId)
     | Ok((ids, _)) ->
-      SCM.PackageOps.draftEntriesFor(branch)
+      SCM.PackageOps.draftEntriesFor(branchId)
       |> List.filter(fun entry -> List.contains(ids, entry.id))
       |> List.map(fun entry -> entry.op)
       |> SCM.PackageOps.typeCheckOps
@@ -325,7 +322,7 @@ let commitSelected(
   message: String,
   names: List<String>)
   : Result<(String * Int64 * Int64), String> =
-  match SCM.PartialCommit.plan(names) with
+  match SCM.PartialCommit.plan(state.currentBranchId, names) with
   | Error(e) -> Error(e)
   | Ok((opIds, pulledIn)) ->
     if List.isEmpty(opIds) then
@@ -336,12 +333,8 @@ let commitSelected(
       // The commit and its stamping are one action; it re-applies the draft predicate to the ids, so a
       // stale one -- already committed, or a branch's -- is never swept in, and it writes nothing when
       // none of them is still in the draft.
-      //
-      // The PROCESS's branch, not `state.currentBranchId`: the review and the unresolved/type checks
-      // all read `currentBranch()`, and stamping one branch after checking another is how a commit
-      // would record what nobody looked at.
       match SCM.PackageOps.commitOn(
-              SCM.PackageOps.currentBranch(),
+              state.currentBranchId,
               message,
               SCM.Actions.CommitScope.Only(opIds),
               SCM.PackageOps.Namings.KeepAll) with
@@ -369,9 +362,8 @@ let commit(state: AppState, r: Review, message: String): Result<(String * Int64 
   // Collapse BEFORE committing (main only). Until now every version in the draft is
   // reachable (`undo` steps through them), but a commit is what other machines read, and five namings of
   // one function -- four of them describing a version nobody else ever saw -- are not history.
-  // The process's branch, the one the checks read (see `commitSelected`).
   match SCM.PackageOps.commitOn(
-          SCM.PackageOps.currentBranch(),
+          state.currentBranchId,
           message,
           SCM.Actions.CommitScope.Whole,
           SCM.PackageOps.Namings.Collapse) with
@@ -396,11 +388,11 @@ let executeJson(state: AppState, args: List<String>): AppState =
       "no-message"
     else if
       Bool.not(parsed.allowUnresolved)
-      && Bool.not(List.isEmpty(SCM.PackageOps.unresolvedInDraft(SCM.PackageOps.currentBranch())))
+      && Bool.not(List.isEmpty(SCM.PackageOps.unresolvedInDraft(state.currentBranchId)))
     then
       "unresolved-names"
     else if Bool.not(parsed.allowTypeErrors) then
-      let report = typeCheckSelection(parsed.include)
+      let report = typeCheckSelection(state.currentBranchId, parsed.include)
       match report.verdict with
       | Failed -> "type-errors"
       | _ -> ""
@@ -408,7 +400,7 @@ let executeJson(state: AppState, args: List<String>): AppState =
       ""
 
   let refusal =
-    if SCM.PackageOps.draftOpCount() == 0 then
+    if SCM.PackageOps.draftOpCountFor(state.currentBranchId) == 0 then
       "nothing-to-commit"
     else
       quietRefusal()
@@ -419,7 +411,7 @@ let executeJson(state: AppState, args: List<String>): AppState =
   let (didCommit, hash, ops, moved, failure) =
     // Ask the DRAFT, not the changed-bindings list, for the same reason `executePretty` does: a
     // draft holding only a `Deprecate` binds no name and is still not empty.
-    if SCM.PackageOps.draftOpCount() == 0 then
+    if SCM.PackageOps.draftOpCountFor(state.currentBranchId) == 0 then
       (false, "", 0, 0, "")
     else if refusal != "" then
       (false, "", 0, 0, "")
@@ -462,11 +454,11 @@ let executeJson(state: AppState, args: List<String>): AppState =
 /// is what other machines pull: an item that never resolves fails when somebody else calls it, with no
 /// sign of where it came from. `--allow-unresolved` is the way past, and has to be TYPED: `-y` does not
 /// wave it through.
-let refuseUnresolved(parsed: Args): Bool =
+let refuseUnresolved(branchId: Uuid, parsed: Args): Bool =
   if parsed.allowUnresolved then
     false
   else
-    match SCM.PackageOps.unresolvedInDraft(SCM.PackageOps.currentBranch()) with
+    match SCM.PackageOps.unresolvedInDraft(branchId) with
     | [] -> false
     | broken ->
       printError("cannot commit: these reference names that don't resolve.")
@@ -490,11 +482,11 @@ let refuseUnresolved(parsed: Args): Bool =
 /// code is wrong.
 ///
 /// `--allow-type-errors` is the way past, and has to be TYPED: `-y` does not wave it through.
-let refuseTypeErrors(parsed: Args): Bool =
+let refuseTypeErrors(branchId: Uuid, parsed: Args): Bool =
   if parsed.allowTypeErrors then
     false
   else
-    let report = typeCheckSelection(parsed.include)
+    let report = typeCheckSelection(branchId, parsed.include)
     match report.verdict with
     | Checked -> false
     | Incomplete -> false
@@ -503,7 +495,6 @@ let refuseTypeErrors(parsed: Args): Bool =
 
       // Per ITEM, so the refusal names what to open, with the SAME issue rendering `dark typecheck`
       // uses (it resolves referenced names and dedupes).
-      let branchId = SCM.PackageOps.currentBranch()
       report.items
       |> List.iter(fun item ->
         match item.verdict with
@@ -538,7 +529,7 @@ let executePretty(state: AppState, args: List<String>): AppState =
   // `changed`, and a draft holding only `dark delete X` is not empty: judged by that list it would never
   // commit, and would ship in the seed as somebody else's mystery op.
   // Nothing was committed, so it is a refusal: `dark commit -y && dark push` must not carry on.
-  if SCM.PackageOps.draftOpCount() == 0 then
+  if SCM.PackageOps.draftOpCountFor(state.currentBranchId) == 0 then
     printError("nothing to commit -- your draft is empty.")
     failed(state)
   // A commit is what other machines pull, and its message is the one sentence they get. An empty
@@ -552,15 +543,17 @@ let executePretty(state: AppState, args: List<String>): AppState =
   // cannot afford.
   else if
     Bool.not(List.isEmpty(parsed.include))
-    && Bool.not(List.isEmpty(SCM.PartialCommit.unknownNames(parsed.include)))
+    && Bool.not(List.isEmpty(SCM.PartialCommit.unknownNames(state.currentBranchId, parsed.include)))
   then
-    let unknown = String.join(SCM.PartialCommit.unknownNames(parsed.include), ", ")
+    let unknown =
+      String.join(SCM.PartialCommit.unknownNames(state.currentBranchId, parsed.include), ", ")
+
     printError($"--include names things not in your draft: {unknown}.")
     printHint("names are exact item names; `dark status` lists what the draft holds.")
     failed(state)
-  else if refuseUnresolved(parsed) then
+  else if refuseUnresolved(state.currentBranchId, parsed) then
     failed(state)
-  else if refuseTypeErrors(parsed) then
+  else if refuseTypeErrors(state.currentBranchId, parsed) then
     failed(state)
   else
     let withPrevious = r.withPrevious
@@ -623,7 +616,8 @@ let executePretty(state: AppState, args: List<String>): AppState =
       if Cli.UI.Prompt.canAsk() || parsed.autoConfirm then
         Stderr.ok("  left as a draft.")
       else
-        Stderr.line(Prompt.refuseWithoutTerminal("Commit", state.commandLine))
+        Stderr.line(
+          Prompt.refuseWithoutTerminal("Commit", state.currentBranchId, state.commandLine))
 
       failed(state)
     else
@@ -644,7 +638,7 @@ let executePretty(state: AppState, args: List<String>): AppState =
           if List.isEmpty(parsed.include) then
             []
           else
-            let n = List.length(SCM.PackageOps.draftBindings())
+            let n = List.length(SCM.PackageOps.draftBindingsFor(state.currentBranchId))
             [ $"{Text.plural(n, "item")} still in the draft" ]
 
         let parts = List.concat(Changes.counts(lines), List.concat(moved, held))

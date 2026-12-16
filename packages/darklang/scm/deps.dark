@@ -107,14 +107,14 @@ let mainLocationOf(h: String): Option<LanguageTools.ProgramTypes.ItemLocation> =
   |> Option.map(fun b -> locationOf(b.owner, b.modules, b.name))
 
 
-/// Resolve hashes to a location on the current branch, for display. A hash can be live at several
+/// Resolve hashes to a location on <param branchId>, for display. A hash can be live at several
 /// names; this takes one, main's first, since the callers are rendering a label rather than driving a
 /// cascade: identical content is one item, and preferring a branch's name would relabel a main item
 /// whose body you happened to duplicate on a branch.
 let resolveLocations(
+  branchId: Uuid,
   hashes: List<LanguageTools.ProgramTypes.Hash>)
   : List<(LanguageTools.ProgramTypes.Hash * LanguageTools.ProgramTypes.ItemLocation)> =
-  let branchId = PackageOps.currentBranch()
   hashes
   |> List.filterMap(fun hash ->
     let h = LanguageTools.ProgramTypes.hashToString(hash)

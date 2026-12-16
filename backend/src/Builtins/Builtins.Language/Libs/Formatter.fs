@@ -748,7 +748,11 @@ let private rememberingNames (pm : PT.PackageManager) : PT.PackageManager =
       findTest = remember pm.findTest }
 
 
-let private parse (state : ExecutionState) (source : string) : Result<Dval, string> =
+let private parse
+  (state : ExecutionState)
+  (branchId : System.Guid)
+  (source : string)
+  : Result<Dval, string> =
   match P.parseFor Validation.Package source, Lex.tokenize source with
   | Error diagnostics, _ ->
     let message =
@@ -768,7 +772,10 @@ let private parse (state : ExecutionState) (source : string) : Result<Dval, stri
     let lines = source.Split('\n')
     let ctx =
       { builtins = state.builtins
-        pm = rememberingNames (LibDB.PackageManager.ptForBranch state.branchId)
+        pm =
+          rememberingNames (
+            LibDB.PackageManager.ptForBranch (PT.BranchId.Id branchId)
+          )
         lines = lines
         lineStarts =
           lines
@@ -859,16 +866,17 @@ let fns () : List<BuiltInFn> =
     { name = fn "formatterParse" 0
       typeParams = []
       parameters =
-        [ Param.make "source" TString "The text of a package `.dark` file" ]
+        [ Param.make "branchId" TUuid "the branch to resolve names against"
+          Param.make "source" TString "The text of a package `.dark` file" ]
       returnType =
         TypeReference.result (TCustomType(NR.ok (tn Refs.file), [])) TString
       description =
         "Parses and lowers a package file for the formatter: each declaration as the loader would store it, with the comments, node lines and local fn signatures lowering drops. An error is the parser's first diagnostic."
       fn =
         (function
-        | state, _, _, [| DString source |] ->
+        | state, _, _, [| DUuid branchId; DString source |] ->
           let fileKT = KTCustomType(tn Refs.file, [])
-          match parse state source with
+          match parse state branchId source with
           | Ok file -> Dval.resultOk fileKT KTString file
           | Error message -> Dval.resultError fileKT KTString (DString message)
         | _ -> incorrectArgs ())

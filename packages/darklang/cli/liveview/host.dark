@@ -330,9 +330,9 @@ let followShown(s: Session<'model, 'msg>): (Session<'model, 'msg> * Bool) =
 
 /// Does the change reach any of the view's entries?
 let affected(s: Session<'model, 'msg>, change: LanguageTools.Live.Change): Bool =
-  LanguageTools.Live.affects(change, s.render.entry)
-  || LanguageTools.Live.affects(change, s.update.entry)
-  || LanguageTools.Live.affects(change, s.init.entry)
+  LanguageTools.Live.affects(s.branchId, change, s.render.entry)
+  || LanguageTools.Live.affects(s.branchId, change, s.update.entry)
+  || LanguageTools.Live.affects(s.branchId, change, s.init.entry)
 
 
 /// Take the change: resolve the entries again through last-good, keep the model, say what moved.

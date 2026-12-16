@@ -1449,9 +1449,15 @@ let private pollAndAffects =
       let! branch = loc "branch"
       let! bystander = loc "bystander"
       let! affectsBranch =
-        callByName state "Darklang.LanguageTools.Live.affects" [ change; branch ]
+        callByName
+          state
+          "Darklang.LanguageTools.Live.affects"
+          [ RT.DUuid PT.BranchId.Main.Guid; change; branch ]
       let! affectsBystander =
-        callByName state "Darklang.LanguageTools.Live.affects" [ change; bystander ]
+        callByName
+          state
+          "Darklang.LanguageTools.Live.affects"
+          [ RT.DUuid PT.BranchId.Main.Guid; change; bystander ]
       Expect.equal affectsBranch (RT.DBool true) "the dependent is affected"
       Expect.equal affectsBystander (RT.DBool false) "the bystander is not"
 
@@ -1461,7 +1467,10 @@ let private pollAndAffects =
       let! synthetic =
         callByName state "Darklang.LanguageTools.Live.touchingOnly" [ leaf ]
       let! reached =
-        callByName state "Darklang.LanguageTools.Live.affects" [ synthetic; branch ]
+        callByName
+          state
+          "Darklang.LanguageTools.Live.affects"
+          [ RT.DUuid PT.BranchId.Main.Guid; synthetic; branch ]
       Expect.equal
         reached
         (RT.DBool true)

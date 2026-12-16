@@ -45,11 +45,12 @@ let parseArgs(args: List<String>): ParsedArgs =
 /// The names of the live dependents at this name. A shared hash at another name
 /// does not make it a dependent of this binding.
 let liveDependents(
+  branchId: Uuid,
   targetLoc: LanguageTools.ProgramTypes.ItemLocation,
   targetKind: LanguageTools.ProgramTypes.ItemKind,
   depSets: Query.DeprecationSets)
   : List<String> =
-  let deps = SCM.Deps.dependentsFor(SCM.PackageOps.currentBranch(), [ (targetLoc, targetKind) ])
+  let deps = SCM.Deps.dependentsFor(branchId, [ (targetLoc, targetKind) ])
   deps
   |> List.filter(fun entry ->
     let (depHash, _depLoc, _depKind) = entry
@@ -164,7 +165,7 @@ let deleteItem(
         printError($"{name} is already deprecated.")
         failed(state)
       else
-        let dependents = liveDependents(targetLoc, itemKind, sets)
+        let dependents = liveDependents(branchId, targetLoc, itemKind, sets)
         let depCount = List.length(dependents)
         if depCount > 0 && Bool.not(parsed.ignoreDependents) then
           printError(
@@ -200,7 +201,7 @@ let discardItem(
       if dryRun then
         Ok(0)
       else
-        SCM.PackageOps.discardDraftName(location.owner, location.modules, location.name)
+        SCM.PackageOps.discardDraftName(state.currentBranchId, location)
 
     match written with
     | Ok(_) ->
@@ -327,7 +328,7 @@ let deleteModuleItems(
   let depth = List.length(path)
   let outside =
     SCM.Deps.dependentsFor(
-      SCM.PackageOps.currentBranch(),
+      state.currentBranchId,
       items
       |> List.map(fun((location, reference)) ->
         (location, LanguageTools.ProgramTypes.Reference.kind(reference))))
@@ -408,7 +409,7 @@ let deleteModuleItems(
         fresh
         |> List.fold(Ok(0), fun(acc, item) ->
           let (l, _) = item
-          Result.andThen(acc, fun _ -> SCM.PackageOps.discardDraftName(l.owner, l.modules, l.name)))
+          Result.andThen(acc, fun _ -> SCM.PackageOps.discardDraftName(branchId, l)))
         |> Result.andThen(fun _ -> if ops == [] then Ok(0) else SCM.PackageOps.add(branchId, ops))
 
       match written with
@@ -429,7 +430,8 @@ let deleteModuleItems(
       if Cli.UI.Prompt.canAsk() then
         Stderr.line("Delete cancelled.")
       else
-        Stderr.line(Prompt.refuseWithoutTerminal("Delete", state.commandLine))
+        Stderr.line(
+          Prompt.refuseWithoutTerminal("Delete", state.currentBranchId, state.commandLine))
 
       failed(state)
 

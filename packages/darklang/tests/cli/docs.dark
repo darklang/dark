@@ -96,7 +96,8 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
   let (listingCode, listing) =
     Instance.ran(
       i,
-      [ "eval", "Darklang.Cli.Docs.Command.Topics.formatTopicList()" ])
+      [ "eval"
+        "Darklang.Cli.Docs.Command.Topics.formatTopicList(Darklang.SCM.PackageOps.currentBranch())" ])
 
   Test.all(
     [ Instance.says(
@@ -134,7 +135,7 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
         "the agent guide has its own heading")
 
       Instance.doesNotSay(beforeAgents, "for-ai (", "and is listed only there")
-      Cli.Workspace.loadDocBodyItems()
+      Cli.Workspace.loadDocBodyItems(SCM.PackageOps.currentBranch())
       |> List.head
       |> Option.map(fun item -> item.name)
       |> Test.equal(Some("syntax"))

@@ -37,13 +37,12 @@ module Topics =
 
 
   /// List built-in topics followed by plain-text pages discovered under `Docs.Pages`.
-  let allTopics(): List<DocTopic> =
-    List.concat(builtInTopics(), textPageTopics())
+  let allTopics(branchId: Uuid): List<DocTopic> =
+    List.concat(builtInTopics(), textPageTopics(branchId))
 
 
   /// A topic for each page under `Docs.Pages` written as text (`Docs.RenderAndCheckPages`).
-  let textPageTopics(): List<DocTopic> =
-    let branchId = SCM.PackageOps.currentBranch()
+  let textPageTopics(branchId: Uuid): List<DocTopic> =
     RenderAndCheckPages.allPageSummaries(branchId)
     |> List.map(fun summary ->
       DocTopic
@@ -175,10 +174,9 @@ module Topics =
 
 
   /// A built-in topic by name, then a text page, then a built-in topic by alias.
-  let findTopic(name: String): Option<DocTopic> =
+  let findTopic(branchId: Uuid, name: String): Option<DocTopic> =
     let topics = builtInTopics()
     let lowerName = String.toLowercase(name)
-    let branchId = SCM.PackageOps.currentBranch()
     match List.findFirst(topics, fun t -> t.name == lowerName) with
     | Some(topic) -> Some(topic)
     | None ->
@@ -199,14 +197,14 @@ module Topics =
 
   /// A topic printed from its text, so it can be read together with others.
   /// `signatures` renders from the store and runs on its own.
-  let findStaticTopic(name: String): Option<DocTopic> =
+  let findStaticTopic(branchId: Uuid, name: String): Option<DocTopic> =
     if List.contains(signaturesNames, String.toLowercase(name)) then
       None
     else
-      findTopic(name)
+      findTopic(branchId, name)
 
 
-  let formatTopicList(): String =
+  let formatTopicList(branchId: Uuid): String =
     let topicLine = fun t ->
       let aliasStr =
         match t.aliases with
@@ -222,7 +220,7 @@ module Topics =
 
       $"  {Cli.UI.Colors.command(t.name)}{Cli.UI.Colors.dimText(aliasStr)} - {t.description}{categoryTag}"
 
-    let pages = textPageTopics()
+    let pages = textPageTopics(branchId)
     let pageSections =
       RenderAndCheckPages.pageCategories
       |> List.map(fun((category, _, heading)) ->
@@ -324,7 +322,7 @@ let checkDocs(state: AppState, pageName: Option<String>): AppState =
   | [], _ ->
     match pageName with
     | Some(name) ->
-      match Topics.findTopic(name) with
+      match Topics.findTopic(state.currentBranchId, name) with
       | Some(topic) -> printError($"`docs {topic.name}` is not a text page, so it has no checks.")
       | None -> printError($"No docs page `{name}`.{pageNearHint(branchId, name)}")
 
@@ -376,7 +374,7 @@ let execute(state: AppState, args: List<String>): AppState =
   let args = args |> List.filter(fun a -> a != "--no-pager")
   match args with
   | [] | ["list"] ->
-    printLine(Topics.formatTopicList())
+    printLine(Topics.formatTopicList(state.currentBranchId))
     state
   | ["check", ...rest] -> checkDocs(state, List.head(rest) |> Option.map(String.toLowercase))
   | [topicName, "--md"] ->
@@ -412,7 +410,7 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>, noPager
     let topic =
       match matchingPage with
       | Some(page) -> Some(Topics.topicFromPage(branchId, page))
-      | None -> Topics.findTopic(topicName)
+      | None -> Topics.findTopic(state.currentBranchId, topicName)
 
     match topic with
     | Some(topic) ->
@@ -430,7 +428,7 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>, noPager
             match Topics.findIn(topic.subtopics, name) with
             | Some(sub) -> (name, Some((true, sub)))
             | None ->
-              match Topics.findStaticTopic(name) with
+              match Topics.findStaticTopic(state.currentBranchId, name) with
               | Some(other) -> (name, Some((false, other)))
               | None -> (name, None))
 
@@ -462,13 +460,17 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>, noPager
           match topic.subtopics with
           | [] ->
             let noun = if plural then "topics" else "topic"
-            let hint = nearHint(Topics.allTopics(), unknown)
+            let hint = nearHint(Topics.allTopics(state.currentBranchId), unknown)
             printError($"Unknown {noun}: {names}{hint}")
             printErrorLine("")
-            printErrorLine(Topics.formatTopicList())
+            printErrorLine(Topics.formatTopicList(state.currentBranchId))
           | _ ->
             let noun = if plural then "parts" else "part"
-            let hint = nearHint(List.concat(topic.subtopics, Topics.allTopics()), unknown)
+            let hint =
+              nearHint(
+                List.concat(topic.subtopics, Topics.allTopics(state.currentBranchId)),
+                unknown)
+
             printError($"Unknown {noun} of docs {topic.name}: {names}{hint}")
             printErrorLine("")
             printErrorLine(Topics.formatSubtopicList(topic))
@@ -476,10 +478,10 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>, noPager
 
           failed(state)
     | None ->
-      let hint = nearHint(Topics.allTopics(), [ topicName ])
+      let hint = nearHint(Topics.allTopics(state.currentBranchId), [ topicName ])
       printError($"Unknown topic: {topicName}{hint}")
       printErrorLine("")
-      printErrorLine(Topics.formatTopicList())
+      printErrorLine(Topics.formatTopicList(state.currentBranchId))
       failed(state)
 
 
@@ -515,10 +517,10 @@ let help(state: AppState): String =
   |> String.join("\n")
 
 
-let completeTopics(partial: String): List<Completion.CompletionItem> =
+let completeTopics(branchId: Uuid, partial: String): List<Completion.CompletionItem> =
   let lowerPartial = String.toLowercase(partial)
   let topics =
-    Topics.allTopics()
+    Topics.allTopics(branchId)
     |> List.filter(fun t ->
       String.startsWith(String.toLowercase(t.name), lowerPartial)
       || (t.aliases |> List.any(fun a -> String.startsWith(String.toLowercase(a), lowerPartial))))
@@ -533,15 +535,15 @@ let completeTopics(partial: String): List<Completion.CompletionItem> =
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
-  | [] -> completeTopics("")
-  | [partial] -> completeTopics(partial)
+  | [] -> completeTopics(state.currentBranchId, "")
+  | [partial] -> completeTopics(state.currentBranchId, partial)
   | ["check", partial] ->
     let lowerPartial = String.toLowercase(partial)
     textPageIds(state.currentBranchId)
     |> List.filter(fun id -> String.startsWith(id, lowerPartial))
     |> List.map(Completion.simple)
   | [topicName, partial] ->
-    match Topics.findTopic(topicName) with
+    match Topics.findTopic(state.currentBranchId, topicName) with
     | Some(topic) ->
       let lowerPartial = String.toLowercase(partial)
       topic.subtopics

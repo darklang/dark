@@ -15,10 +15,6 @@ let draftOpCountFor(branchId: Uuid): Int64 =
   countOf(OpFilter.Draft(branchId))
 
 
-let draftOpCount(): Int64 =
-  draftOpCountFor(currentBranch())
-
-
 /// The ids of the ops the draft holds, sorted, so a commit can be hashed over WHAT it commits.
 ///
 /// Sorted rather than in log order: two machines that authored the same ops in a different order committed
@@ -45,10 +41,6 @@ let draftNameRowsFor(branchId: Uuid): List<OpRow> =
   rowsOf(OpFilter.DraftNames(branchId))
 
 
-let draftBindings(): List<Conflicts.Binding> =
-  draftBindingsFor(currentBranch())
-
-
 /// What the draft binds that is not already committed: <fn draftBindingsFor> without the names
 /// bound back to the branch's committed version (an undo, a revert). The same rule `diff` uses.
 let draftChangesFor(branchId: Uuid): List<Conflicts.Binding> =
@@ -70,10 +62,6 @@ let draftChangesIn(branchId: Uuid, rows: List<OpRow>): List<Conflicts.Binding> =
       (branchId, DraftView.Committed))
 
 
-let draftChanges(): List<Conflicts.Binding> =
-  draftChangesFor(currentBranch())
-
-
 /// The names the draft REMOVES, fully qualified: an `Unbind` with no later binding of the same name.
 /// Not a binding, so `draftBindingsFor` cannot carry it, and a status that counted bindings alone would
 /// read "clean" over a draft whose one op deletes something.
@@ -88,10 +76,6 @@ let draftRemovalsIn(rows: List<OpRow>): List<String> =
     match w.binding with
     | Some(_) -> None
     | None -> Some(Conflicts.fqn(w.owner, w.modules, w.name)))
-
-
-let draftRemovals(): List<String> =
-  draftRemovalsFor(currentBranch())
 
 
 /// Draft items that still reference a name which does not resolve, as (item, the names it cannot find).
@@ -129,8 +113,8 @@ let unresolvedInDraft(branchId: Uuid): List<(String * List<String>)> =
 /// `locations.source` is the only place this is knowable: a repoint changes an item's resolved references
 /// and nothing else, so its binding is shape-identical to one you typed. Returned fully-qualified so a
 /// caller can intersect with what it is about to display rather than asking per item.
-let propagatedNames(): List<String> =
-  Bindings.query(Bindings.BindingFilter.Propagated(currentBranch()))
+let propagatedNames(branchId: Uuid): List<String> =
+  Bindings.query(Bindings.BindingFilter.Propagated(branchId))
   |> List.map(fun b -> Conflicts.fqn(b.owner, b.modules, b.name))
 
 
@@ -139,10 +123,6 @@ let propagatedNames(): List<String> =
 let draftEntriesFor(branchId: Uuid): List<DraftEntry> =
   decodeOpRowEntries(draftOpRowsFor(branchId))
   |> List.map(fun((id, ts, op)) -> DraftEntry { id = id, ts = ts, op = op })
-
-
-let draftEntries(): List<DraftEntry> =
-  draftEntriesFor(currentBranch())
 
 
 /// The per-location key the binding fold below groups on. A string built here rather than through
@@ -278,7 +258,7 @@ let discardOn(branchId: Uuid, what: Actions.DiscardWhat): Result<Int64, String> 
   | Error(e) -> Error(Actions.failureMessage(e))
 
 
-/// Drop one name's uncommitted bindings from the current scope's draft.
+/// Drop one name's uncommitted bindings from <param branchId>'s draft.
 ///
 /// What neither `discard` (all-or-nothing) nor `undo` (step back a version) can express: a newly-authored
 /// item has no previous version, so `undo` refuses it, and without this one typo in a reference blocks
@@ -288,14 +268,7 @@ let discardOn(branchId: Uuid, what: Actions.DiscardWhat): Result<Int64, String> 
 /// its last committed binding, or to not existing at all if it never had one. The content they bound
 /// goes too unless another name holds it or a caller uses it, or it would still be checked at commit.
 /// A name that no longer exists also loses its draft deprecations and docs.
-let discardDraftName(owner: String, modules: List<String>, name: String): Result<Int64, String> =
-  discardDraftNameOn(
-    currentBranch(),
-    LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
-
-
-/// <fn discardDraftName> on <param branchId>.
-let discardDraftNameOn(
+let discardDraftName(
   branchId: Uuid,
   loc: LanguageTools.ProgramTypes.ItemLocation)
   : Result<Int64, String> =
@@ -348,9 +321,9 @@ let dropBranchOps(branchId: Uuid, ids: List<String>): Result<Int64, String> =
   | ids -> discardOn(branchId, Actions.DiscardWhat.Ops(ids))
 
 
-/// Drop the current scope's draft, whichever it is.
-let discardDraft(): Result<Int64, String> =
-  discardOn(currentBranch(), Actions.DiscardWhat.All)
+/// Drop <param branchId>'s whole draft.
+let discardDraft(branchId: Uuid): Result<Int64, String> =
+  discardOn(branchId, Actions.DiscardWhat.All)
 
 
 /// Drop from <param branchId>'s draft each name that is back on its committed version: an edit
@@ -367,5 +340,5 @@ let dropPutBack(branchId: Uuid): Result<Int64, String> =
     match total with
     | Error(e) -> Error(e)
     | Ok(n) ->
-      discardDraftNameOn(branchId, Deps.locationOf(b.owner, b.modules, b.name))
+      discardDraftName(branchId, Deps.locationOf(b.owner, b.modules, b.name))
       |> Result.map(fun m -> n + m))

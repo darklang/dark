@@ -49,7 +49,9 @@ let addAuthored(
   if Bool.not(List.isEmpty(duplicates)) then
     Error("Declared more than once: " + String.join(duplicates, ", "))
   else
-    let (resolvedOps, unresolvedCalls, clean) = LanguageTools.PackageManager.resolveTraitCalls(ops)
+    let (resolvedOps, unresolvedCalls, clean) =
+      LanguageTools.PackageManager.resolveTraitCalls(branchId, ops)
+
     let stabilizedOps = resolvedOps |> LanguageTools.PackageManager.stabilizeHashes
     let added = add(branchId, stabilizedOps)
 
@@ -60,7 +62,6 @@ let addAuthored(
     | [] ->
       match added with
       | Ok(_) ->
-        let clean = if branchId == currentBranch() then clean else []
         let report = checkStored(branchId, resolvedOps, stabilizedOps, clean)
         // Keep the type error as the only warning on a failed check.
         let calls =

@@ -68,7 +68,8 @@ let execute(state: AppState, args: List<String>): AppState =
         if Cli.UI.Prompt.canAsk() then
           printError("Uninstall cancelled")
         else
-          Stderr.line(Prompt.refuseWithoutTerminal("Uninstall", state.commandLine))
+          Stderr.line(
+            Prompt.refuseWithoutTerminal("Uninstall", state.currentBranchId, state.commandLine))
 
         failed(state)
 

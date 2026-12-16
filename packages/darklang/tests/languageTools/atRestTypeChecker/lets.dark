@@ -547,8 +547,9 @@ module ContextualLiterals =
     | Error(e) -> e
     | Ok(ops) ->
       let stored =
-        ops
-        |> LanguageTools.PackageManager.resolveTraitCalls
+        LanguageTools.PackageManager.resolveTraitCalls(
+          SCM.PackageOps.currentBranch(),
+          ops)
         |> Tuple3.first
         |> LanguageTools.PackageManager.stabilizeHashes
 

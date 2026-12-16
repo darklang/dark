@@ -42,7 +42,8 @@ let execute(state: AppState, args: List<String>): AppState =
           if Cli.UI.Prompt.canAsk() then
             printError("Nothing installed.")
           else
-            Stderr.line(Prompt.refuseWithoutTerminal("Install", state.commandLine))
+            Stderr.line(
+              Prompt.refuseWithoutTerminal("Install", state.currentBranchId, state.commandLine))
 
           failed(state)
 

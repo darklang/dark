@@ -31,15 +31,8 @@ type Lens =
   | Changed
 
 
-/// Put the workspace on <param branchId>: the state's own field AND the process overlay, which
-/// `selectBranch` also stores, so the next command starts where the workspace left off.
-///
-/// The workspace is one long-lived process that changes branch without restarting, which is what
-/// `selectBranch` exists for. Both have to move together: the header and the tree read
-/// `state.branchId`, while `SCM.Draft.read ()` resolves through the process overlay and backs
-/// review, the conflict counts and the tree's change marks. Move one without the other and the
-/// screen describes one branch while a discard reaches the draft of another. EVERY switch goes
-/// through here.
+/// Put the workspace on <param branchId>, and store it with `selectBranch` so the next command
+/// starts where the workspace left off. EVERY switch goes through here.
 let onBranch(state: State, branchId: Uuid): State =
   let _ = SCM.PackageOps.selectBranch(branchId)
   { state with branchId = branchId }

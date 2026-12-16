@@ -744,14 +744,14 @@ let commentTexts(source: String): List<String> =
 
 /// <param source>, a package `.dark` file, parsed and lowered for formatting, or the parser's
 /// complaint.
-let parse(source: String): Result<File, String> =
-  Builtin.formatterParse(source)
+let parse(branchId: Uuid, source: String): Result<File, String> =
+  Builtin.formatterParse(branchId, source)
 
 
 /// <param source>, a package `.dark` file, formatted for a page <param width> wide, or the
 /// parser's complaint.
 let source(branchId: Uuid, width: Int64, source: String): Result<Formatted, String> =
-  match parse(source) with
+  match parse(branchId, source) with
   | Error(e) -> Error(e)
   | Ok(file) ->
     let comments = placeComments(file)
@@ -795,7 +795,7 @@ let source(branchId: Uuid, width: Int64, source: String): Result<Formatted, Stri
     let docsBefore = docLines(source)
     let docsAfter = docLines(text)
     if before == after && docsBefore == docsAfter then
-      match meaningChange(file, text) with
+      match meaningChange(branchId, file, text) with
       | None -> Ok(Formatted { text = text, asWritten = asWritten })
       | Some(e) -> Error(e)
     else
@@ -821,7 +821,7 @@ let named(file: File, path: String, ds: List<Declaration>): List<(String * Decla
 
 /// What <param d> stores once saved. The save gives a bare number the type its slot wants,
 /// which the parse alone can't see, so a suffix the printer dropped leaves this the same.
-let stored(d: Declaration): String =
+let stored(branchId: Uuid, d: Declaration): String =
   // Stabilizing rehashes only an item bound to a name, so each gets one.
   let bound =
     opsIn([ d ])
@@ -842,7 +842,7 @@ let stored(d: Declaration): String =
     |> List.flatten
 
   let hashes = fun () ->
-    let (resolved, _, _) = PackageManager.resolveTraitCalls(bound)
+    let (resolved, _, _) = PackageManager.resolveTraitCalls(branchId, bound)
     PackageManager.stabilizeHashes(resolved)
     |> List.filterMap(fun op ->
       match op with
@@ -863,11 +863,11 @@ let stored(d: Declaration): String =
 
 /// Why <param formatted> can't replace <param file>: the first declaration it would change the
 /// meaning of, or that it doesn't parse. None when every declaration means what it did.
-let meaningChange(file: File, formatted: String): Option<String> =
+let meaningChange(branchId: Uuid, file: File, formatted: String): Option<String> =
   if formatted == file.text then
     None
   else
-    match parse(formatted) with
+    match parse(branchId, formatted) with
     | Error(e) -> Some($"formatting would leave it not parsing: {e}")
     | Ok(after) ->
       let was = named(file, "", file.declarations)
@@ -876,7 +876,7 @@ let meaningChange(file: File, formatted: String): Option<String> =
         List.zipShortest(was, now)
         |> List.findFirst(fun pair ->
           let ((wName, w), (nName, n)) = pair
-          wName != nName || w.meaning != n.meaning && stored(w) != stored(n))
+          wName != nName || w.meaning != n.meaning && stored(branchId, w) != stored(branchId, n))
         |> Option.map(fun pair -> Tuple2.first(Tuple2.first(pair)))
 
       match first with

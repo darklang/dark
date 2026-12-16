@@ -772,7 +772,7 @@ module Dval =
         | DEnum(_, _, _, _, _) -> true
         | _ -> false
 
-      let overridden = if custom then Builtin.inspectImpl(dv) else None
+      let overridden = if custom then Builtin.inspectImpl(branchId, dv) else None
       if Option.isSome(overridden) then
         txt(Option.withDefault(overridden, ""))
       else

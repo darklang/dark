@@ -21,17 +21,16 @@ let confirmExplicit(confirm: Confirm, question: String): Bool =
 /// What a command says when its prompt has nobody at a terminal to answer it: first the command
 /// that does it without asking, ready to paste, then what didn't happen. One wording for every
 /// prompt.
-let refuseWithoutTerminal(what: String, commandLine: List<String>): String =
-  let command = List.flatten([ [ "dark" ], branchFlag(), commandLine, [ "-y" ] ])
+let refuseWithoutTerminal(what: String, branchId: Uuid, commandLine: List<String>): String =
+  let command = List.flatten([ [ "dark" ], branchFlag(branchId), commandLine, [ "-y" ] ])
   let why =
     Message.error($"{what} not done: can't ask, input isn't interactive (piped, or --no-input).")
 
   $"{why}\n{Message.hint($"`{Tracing.shellWords(command)}` does it without asking.")}"
 
 
-/// `--branch <name>` when this run is not on the branch a plain `dark` would start on.
-let branchFlag(): List<String> =
-  let here = SCM.PackageOps.currentBranch()
+/// `--branch <name>` when <param here> is not the branch a plain `dark` would start on.
+let branchFlag(here: Uuid): List<String> =
   let stored =
     LanguageTools.LocalStore.configGet("current_branch")
     |> Option.andThen(fun s -> Uuid.parse(s) |> Result.toOption)

@@ -25,12 +25,16 @@ let repointsFromReview(
 
 
 /// Shared native review for constraints and caller updates.
-let dependencyReview(changed: List<Conflicts.Binding>): Result<Deps.DependencyReview, String> =
-  Deps.review(currentBranch(), changed |> List.map(sourceOfBinding))
+let dependencyReview(
+  branchId: Uuid,
+  changed: List<Conflicts.Binding>)
+  : Result<Deps.DependencyReview, String> =
+  Deps.review(branchId, changed |> List.map(sourceOfBinding))
 
 
-let draftRepoints(changed: List<Conflicts.Binding>): Result<List<Repoint>, String> =
+let draftRepoints(branchId: Uuid, changed: List<Conflicts.Binding>): Result<List<Repoint>, String> =
   if List.isEmpty(changed) then
     Ok([])
   else
-    dependencyReview(changed) |> Result.map(fun((_, repoints)) -> repointsFromReview(repoints))
+    dependencyReview(branchId, changed)
+    |> Result.map(fun((_, repoints)) -> repointsFromReview(repoints))

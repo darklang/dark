@@ -21,11 +21,11 @@ type Item = (LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramType
 /// that knows where the reader is standing should say so: reading one item's references from inside a
 /// module, the path back up to the root is the noise it looks like.
 let resolveNamesIn(
-  _branchId: Uuid,
+  branchId: Uuid,
   currentModule: List<String>,
   itemHashes: List<LanguageTools.ProgramTypes.Hash>)
   : Dict<String, String> =
-  SCM.Deps.resolveLocations(itemHashes)
+  SCM.Deps.resolveLocations(branchId, itemHashes)
   |> List.fold(Dict.empty, fun(acc, (itemHash, location)) ->
     let h = LanguageTools.ProgramTypes.hashToString(itemHash)
     let displayName =
@@ -57,22 +57,24 @@ let fqnOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =
 /// later. False when the name is bound to nothing, which is not the same as being current but is also
 /// not a stale reference.
 let isBehind(
+  branchId: Uuid,
   loc: LanguageTools.ProgramTypes.ItemLocation,
   targetHash: LanguageTools.ProgramTypes.Hash)
   : Bool =
-  match SCM.Propagation.currentHash(loc) with
+  match SCM.Propagation.currentHash(branchId, loc) with
   | Some(now) -> now != targetHash
   | None -> false
 
 
 /// Display dependents: what uses this entity. Whether they could be read.
 let showDependents(
+  branchId: Uuid,
   targetLoc: LanguageTools.ProgramTypes.ItemLocation,
   targetKind: LanguageTools.ProgramTypes.ItemKind,
   entityName: String,
   cap: Bool)
   : Bool =
-  match SCM.Deps.dependents(SCM.PackageOps.currentBranch(), [ (targetLoc, targetKind) ]) with
+  match SCM.Deps.dependents(branchId, [ (targetLoc, targetKind) ]) with
   | Error(e) ->
     printError($"Couldn't read the dependents of {entityName}: {e}")
     false
@@ -139,8 +141,8 @@ let collectTransitiveDependents(
 
 
 /// Get all transitive dependents of one or more targets.
-let getTransitiveDependentsFor(_branchId: Uuid, targets: List<Item>): Result<List<Item>, String> =
-  getTransitiveDependentsOn(SCM.PackageOps.currentBranch(), targets)
+let getTransitiveDependentsFor(branchId: Uuid, targets: List<Item>): Result<List<Item>, String> =
+  getTransitiveDependentsOn(branchId, targets)
 
 
 /// The same, read on <param branch> rather than the process's: `dark merge <branch>` asks about
@@ -222,7 +224,7 @@ let showDependencies(
       let (targetHash, refKind, loc) = edge
       let kind = LanguageTools.ProgramTypes.ItemKind.toString(refKind)
       let behind =
-        if isBehind(loc, targetHash) then
+        if isBehind(branchId, loc, targetHash) then
           let h = LanguageTools.ProgramTypes.hashToString(targetHash) |> String.first(8)
           $"  (on {h}, no longer current)"
         else
@@ -308,6 +310,7 @@ let resolvePath(
 
 /// One dependency edge as the machine-readable shape, read off the EDGE (see `showDependencies`).
 let edgeJson(
+  branchId: Uuid,
   edge:
     (LanguageTools.ProgramTypes.Hash *
      LanguageTools.ProgramTypes.ItemKind *
@@ -318,7 +321,7 @@ let edgeJson(
     { name = fqnOf(loc)
       kind = LanguageTools.ProgramTypes.ItemKind.toString(refKind)
       hash = LanguageTools.ProgramTypes.hashToString(targetHash)
-      behind = isBehind(loc, targetHash) }
+      behind = isBehind(branchId, loc, targetHash) }
 
 
 /// Which way `deps` looks.
@@ -347,7 +350,7 @@ let answerOf(
         branchId,
         loc,
         LanguageTools.ProgramTypes.Reference.fromHashAndKind(sourceHash, kind))
-      |> Result.map(fun edges -> edges |> List.map(edgeJson))
+      |> Result.map(fun edges -> edges |> List.map(fun e -> edgeJson(branchId, e)))
       |> Result.mapError(fun e -> $"Couldn't read the dependencies of {entityName}: {e}")
 
   let dependents =
@@ -362,18 +365,18 @@ let answerOf(
             { name = fqnOf(dLoc)
               kind = LanguageTools.ProgramTypes.ItemKind.toString(dKind)
               hash =
-                SCM.Propagation.currentHash(dLoc)
+                SCM.Propagation.currentHash(branchId, dLoc)
                 |> Option.map(LanguageTools.ProgramTypes.hashToString)
                 |> Option.withDefault("")
               behind = false }))
       |> Result.mapError(fun e -> $"Couldn't read the dependents of {entityName}: {e}")
     else
-      SCM.Deps.dependents(SCM.PackageOps.currentBranch(), [ (loc, kind) ])
+      SCM.Deps.dependents(branchId, [ (loc, kind) ])
       |> Result.map(fun found ->
         found
         |> List.map(fun d ->
           let (h, dLoc, dKind) = d
-          edgeJson((h, dKind, dLoc))))
+          edgeJson(branchId, (h, dKind, dLoc))))
       |> Result.mapError(fun e -> $"Couldn't read the dependents of {entityName}: {e}")
 
   match dependencies, dependents with
@@ -461,7 +464,7 @@ let execute(state: AppState, args: List<String>): AppState =
           if deep then
             showTransitiveDependents(branchId, loc, entityType, name, cap)
           else
-            showDependents(loc, entityType, name, cap)
+            showDependents(branchId, loc, entityType, name, cap)
 
         answer(pretty, result, Direction.UsedBy)
     | [pathArg] ->
@@ -480,7 +483,7 @@ let execute(state: AppState, args: List<String>): AppState =
             if deep then
               showTransitiveDependents(branchId, loc, entityType, name, cap)
             else
-              showDependents(loc, entityType, name, cap)
+              showDependents(branchId, loc, entityType, name, cap)
 
           usesOk && usedByOk
 

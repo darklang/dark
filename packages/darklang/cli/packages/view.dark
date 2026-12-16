@@ -279,11 +279,7 @@ let testRows(
   cmdPrefix: String,
   heading: String)
   : List<String> =
-  testRowsFrom(
-    branchId,
-    SCM.Deps.dependentsFor(SCM.PackageOps.currentBranch(), [ (location, kind) ]),
-    cmdPrefix,
-    heading)
+  testRowsFrom(branchId, SCM.Deps.dependentsFor(branchId, [ (location, kind) ]), cmdPrefix, heading)
 
 
 /// <fn testRows>, from the item's dependents the caller already read.
@@ -830,11 +826,12 @@ let isItemHash(s: String): Bool =
 /// Resolve an item hash (see `isItemHash`) to the location main binds it to, wrapped by
 /// the KIND the store records for it, so the viewer renders it as itself. Errors when no
 /// live name binds the hash.
-let resolveHashArg(hash: String): Result<Location, String> =
+let resolveHashArg(branchId: Uuid, hash: String): Result<Location, String> =
   match SCM.Deps.mainLocationOf(hash) with
   | Some(loc) ->
     let kind =
-      SCM.Propagation.kindAt(loc) |> Option.withDefault(LanguageTools.ProgramTypes.ItemKind.Fn)
+      SCM.Propagation.kindAt(branchId, loc)
+      |> Option.withDefault(LanguageTools.ProgramTypes.ItemKind.Fn)
 
     match kind with
     | Fn -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Fn, loc))
@@ -906,7 +903,7 @@ let viewOne(
     | None -> Ok(state.packageData.currentLocation)
     | Some(p) ->
       if isItemHash(p) then
-        resolveHashArg(p)
+        resolveHashArg(branchId, p)
       else
         Traversal.traverse(branchId, state.packageData.currentLocation, p)
 

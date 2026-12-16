@@ -160,19 +160,19 @@ let itemSource(
 /// The row list is filterable (`f`), so `selected` indexes the FILTERED items and not `allTopics`. Indexing
 /// straight into `allTopics` meant a narrowed Docs list previewed and opened whatever topic happened to sit at
 /// that position in the full list: filter to `terminal-ui`, get `for-ai`.
-let selectedDocTopic(item: BodyItem): Option<Docs.Command.Topics.DocTopic> =
+let selectedDocTopic(branchId: Uuid, item: BodyItem): Option<Docs.Command.Topics.DocTopic> =
   // Rows read "<name>  ·  <description>"; the name is what identifies the topic.
   let leaf =
     String.split(item.name, "  ·  ")
     |> List.head
     |> Option.withDefault(item.name)
 
-  Docs.Command.Topics.allTopics() |> List.findFirst(fun t -> t.name == leaf)
+  Docs.Command.Topics.allTopics(branchId) |> List.findFirst(fun t -> t.name == leaf)
 
 
 /// The Docs topic content for <param item>.
-let docContent(item: BodyItem): String =
-  match selectedDocTopic(item) with
+let docContent(branchId: Uuid, item: BodyItem): String =
+  match selectedDocTopic(branchId, item) with
   | Some(t) -> t.content()
   | None -> "(no topic selected)"
 
@@ -344,7 +344,7 @@ let inspectPage(page: ItemPage, item: BodyItem): List<PanelLine> =
   let src = highlightPanelSource(itemSource(page, item, results))
   // The order a reader wants: what this is, the code, what running it needs, who it touches.
   // The keys that act on it are in the footer, so they are not repeated here.
-  let dependents = itemDependents(item.kind, results)
+  let dependents = itemDependents(page.branchId, item.kind, results)
   let refs = referencesFrom(page, item.name, item.kind, results, dependents)
   let tests =
     if item.kind == "fn" then

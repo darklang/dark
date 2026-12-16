@@ -554,7 +554,7 @@ test committingOnABranchCommitsThatBranchsOps = scenario(fun dark ->
 
         evals(
           dark,
-          "Darklang.SCM.PackageOps.draftOpCount()",
+          "Darklang.SCM.PackageOps.draftOpCountFor(Darklang.SCM.PackageOps.currentBranch())",
           "0",
           "the branch's draft is empty once committed") ] ]))
 

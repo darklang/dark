@@ -32,7 +32,8 @@ let fns () : List<BuiltInFn> =
     { name = fn "inspectImpl" 0
       typeParams = []
       parameters =
-        [ Param.make
+        [ Param.make "branchId" TUuid "The branch whose impls to look in."
+          Param.make
             "value"
             (TCustomType(
               { originalName = []
@@ -47,7 +48,7 @@ let fns () : List<BuiltInFn> =
             "A reflected value." ]
       returnType = TypeReference.option TString
       description =
-        "What the <type Stdlib.Inspect> impl of the reflected <param value>'s type returns for "
+        "What the <type Stdlib.Inspect> impl on <param branchId> of the reflected <param value>'s type returns for "
         + "it, or {{None}} when the type has none. The value printer asks this of every record "
         + "and enum."
       fn =
@@ -55,13 +56,14 @@ let fns () : List<BuiltInFn> =
         | exeState,
           vm,
           _,
-          [| DEnum(_, _, _, ("DRecord" | "DEnum"), _ :: runtimeTypeName :: _) as reflected |] ->
+          [| DUuid branchId
+             DEnum(_, _, _, ("DRecord" | "DEnum"), _ :: runtimeTypeName :: _) as reflected |] ->
           let none = Dval.optionNone KTString
           match RT2DT.FQTypeName.fromDT runtimeTypeName with
           | FQTypeName.Package typeHash ->
             let candidates =
               exeState.fns.implCandidates
-                exeState.branchId
+                (LibExecution.Branching.Id branchId)
                 (Hash(PackageRefs.Trait.Stdlib.inspect ()))
             // Rebuilding the value is the costly part, so only for a type with an impl.
             let forThisType =
@@ -94,9 +96,9 @@ let fns () : List<BuiltInFn> =
                   | None -> none
                 | _ -> none
               | ValueType.Unknown -> none
-        | _, _, _, [| _ |] -> (Dval.optionNone KTString)
+        | _, _, _, [| DUuid _; _ |] -> (Dval.optionNone KTString)
         | _ -> incorrectArgs ())
-      // Impure, as `toRepr`: it runs an impl, and which one depends on the branch.
+      // Impure, as `toRepr`: it runs an impl.
       previewable = Impure
       callEffects = Set.empty
       deprecated = NotDeprecated }

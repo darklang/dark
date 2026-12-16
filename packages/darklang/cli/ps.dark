@@ -418,6 +418,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
     // `--watch` IS the opt-in: a panel whose whole job is to repaint. It follows the store for
     // the same reason it follows the clock.
+    let _ = LanguageTools.LocalStore.configSet(Watch.branchKey, display(state.currentBranchId))
     match LiveView.Host.openView(state.currentBranchId, view, None, LiveView.Host.Updates.Live) with
     | Ok(_) -> state
     | Error(e) ->
@@ -515,7 +516,9 @@ module Watch =
 
 
   type Model =
-    { rows: List<Row>
+    { branchId: Uuid
+
+      rows: List<Row>
 
       cursor: Int64
 
@@ -527,8 +530,11 @@ module Watch =
     | Refresh
 
 
-  let gather(): List<Row> =
-    let branchId = SCM.PackageOps.currentBranch()
+  /// The branch `ps --watch` was opened on: a view's `init` takes nothing.
+  val branchKey = "ps.watch.branch"
+
+
+  let gather(branchId: Uuid): List<Row> =
     let machine = machineEntries() |> List.map(fun((pid, cells)) -> Row.Machine(pid, cells))
 
     let local =
@@ -541,7 +547,12 @@ module Watch =
 
 
   let init(): Model =
-    Model { rows = gather(), cursor = 0, note = "" }
+    let branchId =
+      LanguageTools.LocalStore.configGet(branchKey)
+      |> Option.andThen(fun s -> Uuid.parse(s) |> Result.toOption)
+      |> Option.withDefault(SCM.PackageOps.currentBranch())
+
+    Model { branchId = branchId, rows = gather(branchId), cursor = 0, note = "" }
 
 
   let clamp(m: Model): Model =
@@ -567,7 +578,7 @@ module Watch =
 
   let update(m: Model, event: LiveView.Host.Event<Msg>): Model =
     match event with
-    | Tick | Msg(Refresh) -> clamp({ m with rows = gather() })
+    | Tick | Msg(Refresh) -> clamp({ m with rows = gather(m.branchId) })
     | Key(k) ->
       match k.key with
       | UpArrow -> clamp({ m with cursor = m.cursor - 1, note = "" })

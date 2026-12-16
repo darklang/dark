@@ -159,7 +159,7 @@ let branchConfirmed(state: State, op: BranchOperation, branch: BranchChoice): St
 
 
 let conflictResolved(state: State, id: String, choice: ConflictChoice): State =
-  match SCM.Conflicts.pending() |> List.findFirst(fun c -> c.id == id) with
+  match SCM.Conflicts.pending(state.branchId) |> List.findFirst(fun c -> c.id == id) with
   | None -> showNotice(state, "That conflict is no longer pending.", MessageKind.Refused)
   | Some(c) ->
     let selected =
