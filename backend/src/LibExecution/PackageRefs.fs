@@ -292,14 +292,6 @@ module Type =
         let pid = p [] "Pid"
         let exitCode = p [] "ExitCode"
 
-      module Stdin =
-        let private p addl = p ("Stdin" :: addl)
-        let modifiers = p [ "Modifiers" ] "Modifiers"
-        let key = p [ "Key" ] "Key"
-        let keyRead = p [ "KeyRead" ] "KeyRead"
-        let mouseButton = p [ "Mouse" ] "Button"
-        let mouseEvent = p [ "Mouse" ] "Event"
-
     /// The scheduler's event contract (`docs/processes.md`).
     module Host =
       let private p addl = p ("Host" :: addl)

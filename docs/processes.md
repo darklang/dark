@@ -170,8 +170,9 @@ has posted, so it is exclusive, not shared.
 store per OS process, so the reader thread and the store poll are
 process-wide (`HostEvents.Shared`) and deliver to whichever queue asked:
 
-- `Key(KeyRead)`: from the stdin reader thread. It starts on the first
-  `Key` subscription and reads one key per request, delivered to the queue
+- `Key(Bytes)`: from the stdin reader thread, the terminal's raw bytes; Dark
+  (`Stdlib.Cli.Stdin.Input`) decodes them. It starts on the first
+  `Key` subscription and does one read per request, delivered to the queue
   that requested it (requests from several schedulers are served oldest
   first, one read in flight), so a trace that never waits on a key never
   touches the console, and nothing eats keys meant for a `readLine` after a
@@ -203,7 +204,7 @@ continuation posted after the loop has left runs on the pool. The CLI's main
 thread waits the same way (`HostEvents.runHere`) rather than blocking on a task.
 
 The sources `LibExecution` cannot provide itself (the console, the store) are
-installed by the host: `Stdin.fs` installs the key source, `Cli.fs` the store
+installed by the host: `Stdin.fs` installs the terminal reader, `Cli.fs` the store
 version.
 
 ## `Host.await`, the contract
@@ -212,9 +213,10 @@ version.
 module Darklang.Stdlib.Host
 type EventSpec = Key | StoreChanged | Timer(ms: Int64) | ExecDone(id: Uuid)
 type Event = Key(KeyRead) | StoreChanged(LanguageTools.Live.Change) | Timer | ExecDone(id: Uuid)
-type Awaited = { watch: LanguageTools.Live.Watch; event: Event }
-let begin(): LanguageTools.Live.Watch
-let await(watch: LanguageTools.Live.Watch, specs: List<EventSpec>): Awaited
+type Watch = { store: LanguageTools.Live.Watch; input: Cli.Stdin.Input.Pending }
+type Awaited = { watch: Watch; event: Event }
+let begin(): Watch
+let await(watch: Watch, specs: List<EventSpec>): Awaited
 ```
 
 Under the scheduler the calling process parks on the first spec to fire.
@@ -222,7 +224,8 @@ Outside one (a plain `execute`) it blocks the thread, polling. A
 `StoreChanged` from the runtime carries nothing; `await` asks
 `LanguageTools.Live.poll` what landed since `watch` and hands the loop the
 `Change` with the watch moved past it, and a move that carried no op (a config
-write) is absorbed. Each loop keeps its own watch (from `begin()`) and passes the
+write) is absorbed. The watch also carries bytes read but not yet decoded, so a
+burst's leftover key is the next `Key`. Each loop keeps its own watch (from `begin()`) and passes the
 returned one to its next `await`, so two loops in one process, such as a view
 opened from the CLI, each see every change. A change the watch has not reported
 is answered before parking. `Builtin.hostAwait` declares
@@ -1167,7 +1170,7 @@ rest of this file is what the system does; this section is how to move around in
   scheduler a trace nobody scheduled uses). `Scheduler.Current`/`CurrentProcess` are
   `AsyncLocal`s: a fresh thread sees `None` and takes the no-scheduler path.
 - `LibExecution/HostEvents.fs`: the queue (`Queue.Post`/`Take`/`ArmTimer`), the sources
-  (`sources.readKey`/`storeVersion`, installed from `Cli/Cli.fs` and
+  (`sources.readInput`/`storeVersion`, installed from `Cli/Cli.fs` and
   `Builtins.Cli/Libs/Stdin.fs`), `Shared.requestKey`/`watchStore` (one reader thread and
   one store poll per OS process, demand-driven).
 - `LibExecution/Interpreter.fs`: `executeSync` is the loop, `awaitOf` turns a bail into

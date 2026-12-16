@@ -23,9 +23,9 @@ module Pending = LibExecution.Pending
 /// Terminal resize, so a full-screen view can repaint without waiting for a keystroke.
 ///
 /// The render loop samples the terminal size at the top of each pass, but the pass blocks on a keypress, so
-/// resizing while idle would leave a stale frame until a key. SIGWINCH sets a flag; `readKeyOrPaste`
-/// polls it and reports a keypress nobody handles, which is enough to send the loop round again and repaint
-/// at the new size.
+/// resizing while idle would leave a stale frame until a key. SIGWINCH sets a flag; `readInput` polls it
+/// and ends the wait with no bytes, which Dark reads as a keypress nobody handles: enough to send the loop
+/// round again and repaint at the new size.
 module private Resize =
   let mutable private pending = false
 
@@ -59,430 +59,58 @@ module private Resize =
       false
 
 
-/// How long a gap ends a burst, and how long a burst may run in total.
+/// One read of the terminal, as raw bytes: whatever is there once something is, waiting up to
+/// <param waitMs>. Dark (`Stdlib.Cli.Stdin.Input`) decodes them into keys, mouse events and pastes.
 ///
-/// A wheel spin sends events a few ms apart, so 4ms of quiet is comfortably a pause without ever waiting on a
-/// human. The budget is the backstop. These are two clocks on purpose - one restarted per key, one never
-/// restarted: sharing one and restarting it makes the budget unreachable, because a continuous producer keeps
-/// resetting the very clock the budget is measured on.
-let private quietMs = 4.0
-let private burstBudgetMs = 40.0
-
-/// Mouse actions reported to `Stdlib.Cli.Stdin.Mouse.Button`.
-type MouseButton =
-  | Left
-  | Middle
-  | Right
-  | WheelUp
-  | WheelDown
-  | Drag
-  | Release
-
-/// A press, wheel step, left drag or left release. Coordinates are zero-based.
-type MouseEvent =
-  { button : MouseButton
-    row : int
-    column : int
-    shift : bool
-    alt : bool
-    ctrl : bool }
-
-/// Parse the body and final letter of an SGR mouse report. Ignore unsupported
-/// buttons, horizontal scrolling and motion or releases without the left button.
-let parseSgrMouse (body : string) (final : char) : MouseEvent option =
-  let number (s : string) : int option =
-    match Int32.TryParse s with
-    | true, n when n >= 0 -> Some n
-    | _ -> None
-  match body.Split ';' |> Array.map number with
-  | [| Some code; Some x; Some y |] when
-    (final = 'M' || final = 'm') && x >= 1 && y >= 1
-    ->
-    let button =
-      // Bit 32 marks motion. The low two bits identify the button or, with bit 64
-      // set, the wheel direction. A final `m` marks a release.
-      if final = 'm' then
-        if code &&& (64 ||| 128 ||| 3) = 0 then Some Release else None
-      elif code &&& 32 <> 0 then
-        if code &&& (64 ||| 128 ||| 3) = 0 then Some Drag else None
-      else
-        match code &&& (64 ||| 128 ||| 3) with
-        | 0 -> Some Left
-        | 1 -> Some Middle
-        | 2 -> Some Right
-        | 64 -> Some WheelUp
-        | 65 -> Some WheelDown
-        | _ -> None
-    button
-    |> Option.map (fun button ->
-      { button = button
-        row = y - 1
-        column = x - 1
-        shift = code &&& 4 <> 0
-        alt = code &&& 8 <> 0
-        ctrl = code &&& 16 <> 0 })
-  | _ -> None
-
-
-/// A single event before coalescing.
-type private Raw =
-  | RawKey of ConsoleKeyInfo
-  | RawMouse of MouseEvent
-  /// An unsupported mouse report. Skip it without exposing its bytes as keys.
-  | RawIgnored
-
-/// Replay keys that looked like the start of a mouse report in their original
-/// order.
-let private unread = ResizeArray<ConsoleKeyInfo>()
-
-/// Keep the first event after a burst for the next read. For example, coalescing
-/// Down Down Enter should return two Downs and leave Enter pending.
-let mutable private pushedBack : Raw option = None
-
-/// Is buffered or terminal input available without blocking?
-let private inputWaiting () : bool =
-  pushedBack.IsSome || unread.Count > 0 || Console.KeyAvailable
-
-/// Wait up to `ms` for stdin to have something to read, returning as soon as it does. A sleep
-/// in its place added up to `ms` to every key.
-let private waitForInput (ms : int) : unit =
-  if OperatingSystem.IsWindows() || not (LibExecution.HostPosix.waitForStdin ms) then
-    Threading.Thread.Sleep ms
-
-let private nextKey () : ConsoleKeyInfo =
-  if unread.Count > 0 then
-    let k = unread[0]
-    unread.RemoveAt 0
-    k
-  else
-    Console.ReadKey true
-
-/// Read a key or assemble an SGR mouse event from the keys returned by
-/// `Console.ReadKey`. Some runtimes combine Escape and `[` into Alt+[. If the
-/// sequence turns out to be ordinary input, replay the keys in order.
-let private readRaw () : Raw =
-  match pushedBack with
-  | Some raw ->
-    pushedBack <- None
-    raw
-  | None ->
-    let first = nextKey ()
-    let consumed = ResizeArray<ConsoleKeyInfo>()
-    // A report can span several reads.
-    let more () : bool =
-      if unread.Count > 0 || Console.KeyAvailable then
-        true
-      else
-        waitForInput 5
-        Console.KeyAvailable
-    let take () : char option =
-      if more () then
-        let k = nextKey ()
-        consumed.Add k
-        Some k.KeyChar
-      else
-        None
-    let notAReport () : Raw =
-      unread.InsertRange(0, consumed)
-      RawKey first
-    let altBracket =
-      first.KeyChar = '['
-      && (first.Modifiers &&& ConsoleModifiers.Alt) <> ConsoleModifiers.None
-    let opened =
-      if altBracket then
-        true
-      elif
-        first.Key = ConsoleKey.Escape && (unread.Count > 0 || Console.KeyAvailable)
-      then
-        take () = Some '['
-      else
-        false
-    if not opened then
-      notAReport ()
-    elif take () <> Some '<' then
-      notAReport ()
-    else
-      let body = Text.StringBuilder()
-      let mutable final = None
-      let mutable reading = true
-      while reading do
-        match take () with
-        | Some c when Char.IsAsciiDigit c || c = ';' ->
-          body.Append c |> ignore<Text.StringBuilder>
-          if body.Length > 24 then reading <- false
-        | Some c when c = 'M' || c = 'm' ->
-          final <- Some c
-          reading <- false
-        | _ -> reading <- false
-      match final with
-      | None -> notAReport ()
-      | Some final ->
-        match parseSgrMouse (body.ToString()) final with
-        | Some ev -> RawMouse ev
-        | None -> RawIgnored
-
-
-/// One terminal read, including any pasted text, key repeat count or wheel count.
-type private Input =
-  | KeyInput of ConsoleKeyInfo * string option * int
-  | MouseInput of MouseEvent * int
-
-/// Count consecutive events matching `sameRun` until a pause or the time limit.
-/// Save the first nonmatching event for the next read.
-let private countRun (sameRun : Raw -> bool) : int =
-  let burstStart = Diagnostics.Stopwatch.StartNew()
-  let sinceLast = Diagnostics.Stopwatch.StartNew()
-  let mutable repeat = 1
-  let mutable draining = true
-  while draining do
-    if inputWaiting () then
-      match readRaw () with
-      | RawIgnored -> ()
-      | raw when sameRun raw ->
-        repeat <- repeat + 1
-        sinceLast.Restart()
-      | raw ->
-        pushedBack <- Some raw
-        draining <- false
-    elif
-      sinceLast.Elapsed.TotalMilliseconds < quietMs
-      && burstStart.Elapsed.TotalMilliseconds < burstBudgetMs
-    then
-      Threading.Thread.Sleep 1
-    else
-      draining <- false
-  repeat
-
-/// Read a key, paste or mouse event. Group repeated control keys and wheel events
-/// so the caller can render once per burst. Decide whether a burst contains text
-/// after reading it, since a paste can start with a newline or tab.
-let rec private readKeyOrPaste () : Input =
-  // What a single key contributes to pasted text (newlines/tabs preserved).
-  let pasteText (k : ConsoleKeyInfo) : string option =
-    match k.Key with
-    | ConsoleKey.Enter -> Some "\n"
-    | ConsoleKey.Tab -> Some "\t"
-    | _ ->
-      let c = k.KeyChar
-      if c = '\u0000' || Char.IsControl c then None else Some(string c)
-
-  // An ordinary printable character. A paste reports one of these as its key so
-  // the Dark side inserts it instead of acting on Enter/Tab/etc.
-  let isPrintable (k : ConsoleKeyInfo) =
-    k.KeyChar <> '\u0000' && not (Char.IsControl k.KeyChar)
-
-  // Redirected stdin (pipe / file / `< /dev/null` / daemon) isn't a TTY, so `Console.ReadKey` throws
-  // InvalidOperation_ConsoleReadKeyOnFile mid-loop and crashes a full-screen view with a raw stack trace.
-  // Report Escape (every view treats it as "quit") so it exits cleanly instead.
+/// `TreatControlCAsInput` is what puts the terminal in .NET's read mode (no echo, no line
+/// buffering, Ctrl+C as a byte), and .NET restores it at exit and around child processes. It stays
+/// on only while a read waits, so Ctrl+C while a command runs still interrupts it.
+///
+/// With <param wakeOnResize>, a resize ends the wait too (`Resized`), so a full-screen view can
+/// repaint without waiting for a key. Redirected stdin is not a terminal: an unbounded read
+/// answers Escape (every view treats it as "quit") and a bounded one nothing.
+let readInput (waitMs : int) (wakeOnResize : bool) : HE.InputRead =
   if Console.IsInputRedirected then
-    KeyInput(
-      ConsoleKeyInfo('\u001b', ConsoleKey.Escape, false, false, false),
-      None,
-      1
-    )
+    if wakeOnResize then HE.InputRead.Typed [| 27uy |] else HE.InputRead.Nothing
   else
-
     Resize.arm ()
-
-    // Return any event saved at the end of the previous burst first.
-    let held = pushedBack.IsSome
-
-    // Poll so resizing the terminal can wake the loop without a keypress.
-    let mutable resized = false
-    while not (inputWaiting ()) && not resized do
-      if Resize.takePending () then resized <- true else waitForInput 15
-
-    if resized then
-      // Wake the loop to check the new size and repaint.
-      KeyInput(
-        ConsoleKeyInfo('\u0000', ConsoleKey.NoName, false, false, false),
-        None,
-        1
-      )
-    else
-
-      match readRaw () with
-      | RawIgnored -> readKeyOrPaste ()
-      | RawMouse ev ->
-        match ev.button with
-        | WheelUp
-        | WheelDown ->
-          // Group wheel events by direction even if the pointer moves.
-          let sameNotch (raw : Raw) =
-            match raw with
-            | RawMouse next -> next.button = ev.button
-            | _ -> false
-          MouseInput(ev, countRun sameNotch)
-        | Drag ->
-          // Keep only the latest position in a drag.
-          let mutable latest = ev
-          let mutable draining = true
-          while draining && inputWaiting () do
-            match readRaw () with
-            | RawMouse next when next.button = Drag -> latest <- next
-            | RawIgnored -> ()
-            | other ->
-              pushedBack <- Some other
-              draining <- false
-          MouseInput(latest, 1)
-        | Left
-        | Middle
-        | Right
-        | Release -> MouseInput(ev, 1)
-      | RawKey first ->
-        if held || not (inputWaiting ()) then
-          KeyInput(first, None, 1)
-        else
-          let sb = System.Text.StringBuilder()
-          let append (text : string) : unit =
-            sb.Append text |> ignore<System.Text.StringBuilder>
-          let firstIsPrintable = isPrintable first
-          let mutable printableKey = if firstIsPrintable then Some first else None
-          pasteText first |> Option.iter append
-          let sameRun (raw : Raw) : bool =
-            match raw with
-            | RawKey k when k.Key = first.Key && k.Modifiers = first.Modifiers ->
-              pasteText k |> Option.iter append
-              if isPrintable k then printableKey <- Some k
-              true
-            | RawKey k when firstIsPrintable ->
-              // Once a paste starts, keep collecting different characters.
-              pasteText k |> Option.iter append
-              if isPrintable k then printableKey <- Some k
-              true
-            // A different key ends a control-key run, and so does the mouse.
-            | _ -> false
-          let repeat = countRun sameRun
-          let pasted = sb.ToString()
-          if pasted = "" then
-            // No printable text appeared in this burst.
-            KeyInput(first, None, repeat)
-          else
-            KeyInput(Option.defaultValue first printableKey, Some pasted, 1)
-
-/// The Dark type name for a mouse event.
-let private mouseEventType () : FQTypeName.FQTypeName =
-  FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Cli.Stdin.mouseEvent ())
-
-/// Build a `Stdlib.Cli.Stdin.KeyRead` for a key or mouse event.
-let private readToDval
-  (readKey : ConsoleKeyInfo)
-  (pasteText : string option)
-  (repeat : int)
-  (mouse : Dval)
-  : Dval =
-  let altHeld = (readKey.Modifiers &&& ConsoleModifiers.Alt) <> ConsoleModifiers.None
-  let shiftHeld =
-    (readKey.Modifiers &&& ConsoleModifiers.Shift) <> ConsoleModifiers.None
-  let ctrlHeld =
-    (readKey.Modifiers &&& ConsoleModifiers.Control) <> ConsoleModifiers.None
-
-  let modifiers =
-    let typeName =
-      FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Cli.Stdin.modifiers ())
-    let fields =
-      [ "alt", DBool altHeld; "shift", DBool shiftHeld; "ctrl", DBool ctrlHeld ]
-    DRecord(typeName, typeName, [], RecordFields.ofList fields)
-
-  // Key's cases are named after ConsoleKey's, one for one
-  let keyCaseName =
-    if System.Enum.IsDefined readKey.Key then string readKey.Key else "None"
-
-  let key =
-    let typeName = FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Cli.Stdin.key ())
-    DEnum(typeName, typeName, [], keyCaseName, [])
-
-  // Get character representation based on keyboard layout.
-  // For a paste, report the whole pasted run so it's inserted in one go;
-  // otherwise only include keyChar for printable characters.
-  let keyChar =
-    match pasteText with
-    | Some text -> DString(String.normalizeOutside text)
-    | None ->
-      let ch = readKey.KeyChar
-      if System.Char.IsControl(ch) || ch = '\u0000' then
-        DString "" // Empty string for control/special keys
+    Console.TreatControlCAsInput <- true
+    let read =
+      if wakeOnResize && Resize.takePending () then
+        HE.InputRead.Resized
       else
-        ch |> string |> String.normalizeOutside |> DString
-
-  let keyRead =
-    let typeName =
-      FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Cli.Stdin.keyRead ())
-    DRecord(
-      typeName,
-      typeName,
-      [],
-      RecordFields.ofList
-        [ "key", key
-          "modifiers", modifiers
-          "keyChar", keyChar
-          "repeat", Dval.dint64 (int64 repeat)
-          "mouse", mouse ]
-    )
-
-  keyRead
+        match LibExecution.HostPosix.readTerminal waitMs with
+        | Some [||] -> Exception.raiseInternal "the terminal closed" []
+        | Some bytes -> HE.InputRead.Typed bytes
+        | None -> HE.InputRead.Nothing
+    match read with
+    // an unbounded wait goes on in slices; keep the read mode between them
+    | HE.InputRead.Nothing when wakeOnResize -> ()
+    | _ -> Console.TreatControlCAsInput <- false
+    read
 
 
-/// Convert a keypress to a Dark `KeyRead`.
-let keyReadToDval
-  (readKey : ConsoleKeyInfo)
-  (pasteText : string option)
-  (repeat : int)
-  : Dval =
-  readToDval
-    readKey
-    pasteText
-    repeat
-    (Dval.optionNone (KTCustomType(mouseEventType (), [])))
+/// Read without a scheduler: bounded, or until something arrives.
+let private readInputHere (waitMs : int) : byte[] =
+  let rec forever () =
+    match readInput 15 true with
+    | HE.InputRead.Typed bytes -> bytes
+    | HE.InputRead.Resized -> [||]
+    | HE.InputRead.Nothing -> forever ()
+  if waitMs < 0 then
+    forever ()
+  else
+    match readInput waitMs false with
+    | HE.InputRead.Typed bytes -> bytes
+    | _ -> [||]
 
 
-/// Store the mouse event in `KeyRead.mouse` and the wheel count in `repeat`.
-let mouseReadToDval (ev : MouseEvent) (notches : int) : Dval =
-  let buttonType =
-    FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Cli.Stdin.mouseButton ())
-  let eventType = mouseEventType ()
-  let button =
-    let case =
-      match ev.button with
-      | Left -> "Left"
-      | Middle -> "Middle"
-      | Right -> "Right"
-      | WheelUp -> "WheelUp"
-      | WheelDown -> "WheelDown"
-      | Drag -> "Drag"
-      | Release -> "Release"
-    DEnum(buttonType, buttonType, [], case, [])
-  let event =
-    DRecord(
-      eventType,
-      eventType,
-      [],
-      RecordFields.ofList
-        [ "button", button
-          "row", Dval.dint64 (int64 ev.row)
-          "column", Dval.dint64 (int64 ev.column) ]
-    )
-  // Mouse events carry modifiers but no key.
-  let noKey = ConsoleKeyInfo('\u0000', enum<ConsoleKey> 0, ev.shift, ev.alt, ev.ctrl)
-  readToDval noKey None notches (Dval.optionSome (KTCustomType(eventType, [])) event)
-
-
-/// Block for one key; Ctrl+C is input while we read.
-let private readOneKey () : Dval =
-  Console.TreatControlCAsInput <- true
-  let input = readKeyOrPaste ()
-  Console.TreatControlCAsInput <- false
-  match input with
-  | KeyInput(readKey, pasteText, repeat) -> keyReadToDval readKey pasteText repeat
-  | MouseInput(ev, notches) -> mouseReadToDval ev notches
-
-
-/// The reader thread's source: installed on the first subscription that wants a key, so a
+/// The reader thread's source: installed on the first subscription that wants input, so a
 /// process that never waits on one never starts the thread. Only for a terminal; redirected
-/// stdin keeps answering Escape synchronously (see `readKeyOrPaste`).
+/// stdin is answered synchronously (see `readInput`).
 let private installKeySource () : unit =
-  if not Console.IsInputRedirected && HE.sources.readKey.IsNone then
-    HE.sources.readKey <- Some readOneKey
+  if not Console.IsInputRedirected && HE.sources.readInput.IsNone then
+    HE.sources.readInput <- Some readInput
 
 
 /// Read exactly `byteLength` BYTES of input from `reader`, as text.
@@ -624,7 +252,7 @@ let private eventToDval (ev : HE.HostEvent) : Dval =
   let typeName = FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Host.rawEvent ())
   let case name fields = DEnum(typeName, typeName, [], name, fields)
   match ev with
-  | HE.HostEvent.Key k -> case "Key" [ k ]
+  | HE.HostEvent.Key bytes -> case "Key" [ Bytes.newEphemeral bytes ]
   | HE.HostEvent.StoreChanged -> case "StoreChanged" []
   | HE.HostEvent.Timer _ -> case "Timer" []
   | HE.HostEvent.ExecDone id -> case "ExecDone" [ DUuid id ]
@@ -641,8 +269,7 @@ let private eventToDval (ev : HE.HostEvent) : Dval =
       [ "event", ev ]
 
 
-/// Wait for the first of `specs` without a scheduler: the thread is held, polling, exactly
-/// as `readKey` held it. `ExecDone` can never fire here (no scheduler, no processes) and is
+/// Wait for the first of `specs` without a scheduler: the thread is held, polling. `ExecDone` can never fire here (no scheduler, no processes) and is
 /// ignored; a list of only `ExecDone` specs is an internal error rather than a hang.
 let private awaitBlockingPolling
   (storeVersion : Option<unit -> int64>)
@@ -664,9 +291,11 @@ let private awaitBlockingPolling
   let versionAt = storeVersion |> Option.map (fun v -> v ())
   let mutable result = None
   while result.IsNone do
-    if wantsKey && (Console.IsInputRedirected || inputWaiting ()) then
-      result <- Some(HE.HostEvent.Key(readOneKey ()))
-    else
+    let input = if wantsKey then readInput 15 true else HE.InputRead.Nothing
+    match input with
+    | HE.InputRead.Typed bytes -> result <- Some(HE.HostEvent.Key bytes)
+    | HE.InputRead.Resized -> result <- Some(HE.HostEvent.Key [||])
+    | HE.InputRead.Nothing ->
       match timer with
       | Some ms when started.ElapsedMilliseconds >= ms ->
         result <- Some(HE.HostEvent.Timer 0L)
@@ -674,7 +303,7 @@ let private awaitBlockingPolling
         match wantsStore, versionAt, storeVersion with
         | true, Some before, Some version when version () <> before ->
           result <- Some HE.HostEvent.StoreChanged
-        | _ -> if wantsKey then waitForInput 15 else Threading.Thread.Sleep 15
+        | _ -> if not wantsKey then Threading.Thread.Sleep 15
   Option.get result
 
 
@@ -705,16 +334,18 @@ let private awaitBlocking
   | _ -> awaitBlockingPolling storeVersion specs
 
 
-/// What a read of input answered, to name `dark profile`'s next slice: a key's name, or the
-/// kind of event.
+/// What a read of input answered, to name `dark profile`'s next slice: what was typed, control
+/// bytes in caret notation (`^[[B` for Down), or the kind of event.
 let private inputName (dv : Dval) : string =
-  let keyName (fields : RecordFields) =
-    match RecordFields.tryFind "key" fields with
-    | Some(DEnum(_, _, _, name, _)) -> name
-    | _ -> "key"
+  let typed (bytes : byte[]) =
+    Text.Encoding.UTF8.GetString bytes
+    |> String.collect (fun c ->
+      if c = '\u007f' then "^?"
+      elif c < ' ' then "^" + string (char (int c + 64))
+      else string c)
   match dv with
-  | DRecord(_, _, _, fields) -> keyName fields
-  | DEnum(_, _, _, "Key", [ DRecord(_, _, _, fields) ]) -> keyName fields
+  | DBytes(Ephemeral bytes)
+  | DEnum(_, _, _, "Key", [ DBytes(Ephemeral bytes) ]) -> typed (bytes.ToArray())
   | DEnum(_, _, _, name, _) -> name
   | _ -> "input"
 
@@ -732,39 +363,49 @@ let private profiledRead (read : unit -> Dval) : Dval =
 
 
 let fns () : List<BuiltInFn> =
-  [ { name = fn "stdinReadKey" 0
+  [ { name = fn "stdinReadInput" 0
       typeParams = []
-      parameters = [ Param.make "unit" TUnit "" ]
-      returnType =
-        let typeName =
-          FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Cli.Stdin.keyRead ())
-        TCustomType(NR.ok typeName, [])
+      parameters =
+        [ Param.make
+            "waitMs"
+            TInt64
+            "How long to wait for input; below zero, until some arrives" ]
+      returnType = TBytes
       description =
-        "Reads one key press: the key, its modifiers, the text of a paste or the repeat count "
-        + "of a burst. Under the scheduler the process parks until a key arrives."
+        "Reads what has been typed at the terminal, as raw bytes, once there is something: empty "
+        + "when <param waitMs> passes first, or when the terminal was resized during an unbounded "
+        + "wait. Under the scheduler the process parks while it waits."
       fn =
         (function
-        | _, _, _, [| DUnit |] ->
+        | _, _, _, [| DInt64 waitMs |] ->
           // Under the scheduler the process parks on the event queue and other processes keep
-          // running while it waits; the reader thread posts the key. Redirected stdin never
-          // parks: `readKeyOrPaste` answers Escape at once.
+          // running while it waits; the reader thread posts the bytes. Redirected stdin never
+          // parks: `readInput` answers at once.
           installKeySource ()
-          profiledRead (fun () ->
+          let waitMs = int (min waitMs (int64 Int32.MaxValue))
+          let read () =
             match
               Scheduler.Scheduler.Current,
               Scheduler.Scheduler.CurrentProcess,
-              HE.sources.readKey
+              HE.sources.readInput
             with
             | Some s, Some p, Some _ ->
-              s.Subscribe(p, [ HE.EventSpec.Key ])
+              let spec =
+                if waitMs < 0 then
+                  HE.EventSpec.Key
+                else
+                  HE.EventSpec.KeyWithin waitMs
+              s.Subscribe(p, [ spec ])
               |> Pending.map (fun ev ->
                 match ev with
-                | HE.HostEvent.Key k -> k
+                | HE.HostEvent.Key bytes -> Bytes.newEphemeral bytes
                 | other ->
                   Exception.raiseInternal
-                    "readKey woke on something that is not a key"
+                    "stdinReadInput woke on something that is not input"
                     [ "event", other ])
-            | _ -> (readOneKey ()))
+            | _ -> Bytes.newEphemeral (readInputHere waitMs)
+          // only an unbounded read waits on the person; a bounded one is part of handling a key
+          if waitMs < 0 then profiledRead read else read ()
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.Stdin ]

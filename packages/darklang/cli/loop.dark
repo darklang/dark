@@ -419,7 +419,7 @@ let applyMouseRead(
 
 
 /// <param watch> is how far this loop has looked at the op log (`Stdlib.Host.begin`).
-let runInteractiveLoop(state: AppState, watch: LanguageTools.Live.Watch): UInt8 =
+let runInteractiveLoop(state: AppState, watch: Stdlib.Host.Watch): UInt8 =
   if state.isExiting then
     // Clear any retained prompt region so the shell prompt takes its place.
     let _cleared = clearPromptRegion(state)
@@ -427,9 +427,9 @@ let runInteractiveLoop(state: AppState, watch: LanguageTools.Live.Watch): UInt8 
   else
     let tLoopStart = if state.telemetryEnabled then Telemetry.now() else 0
     let location = locationStr(state)
-    // Sampled once per pass. A resize while idle still repaints: SIGWINCH wakes the blocking read (see
-    // Stdin.fs) with a keypress nobody handles, which sends us round again and re-samples here.
-    let size = Cli.Tui.TerminalSession.currentSize()
+    // Sampled once per pass. A resize while idle still repaints: SIGWINCH wakes the blocking read, which
+    // `Host.await` hands over as a keypress nobody handles, so we go round again and re-sample here.
+    let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
     let (hint, contextKey, contextItems, filterPartial, filterItems) =
       computeCompletionHint(state, location)
 

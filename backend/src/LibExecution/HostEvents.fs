@@ -28,8 +28,11 @@ type TimerId = int64
 
 /// What a process can wait for: `Stdlib.Host.EventSpec`, as F#.
 type EventSpec =
-  /// The next key press.
+  /// The next input typed at the terminal.
   | Key
+  /// Input typed at the terminal within this many milliseconds, or nothing. Only the builtin
+  /// that reads the rest of a burst asks for it.
+  | KeyWithin of ms : int
   /// The package store changed (any op landed, in this instance or pulled).
   | StoreChanged
   /// Fires once, after this many milliseconds.
@@ -40,6 +43,13 @@ type EventSpec =
   | StdinLine
   /// The next this-many BYTES of stdin, as text (a `Content-Length` body).
   | StdinBytes of bytes : int
+
+module EventSpec =
+  let isKey (spec : EventSpec) : bool =
+    match spec with
+    | Key
+    | KeyWithin _ -> true
+    | _ -> false
 
 /// What one read of stdin asked for. Lines and byte counts come off the same reader in the order
 /// they were asked for, so a wait that something else beat leaves its read outstanding, and the
@@ -60,11 +70,20 @@ module StdinRequest =
 /// partway through a body).
 type StdinResult = Result<Option<string>, string>
 
+/// One read of the terminal (`sources.readInput`).
+type InputRead =
+  /// The bytes typed.
+  | Typed of byte[]
+  /// The window was resized while the read waited.
+  | Resized
+  /// Nothing arrived in time.
+  | Nothing
+
 /// What arrives on the queue.
 type HostEvent =
-  /// A key, already in its Dark shape (`Stdlib.Cli.Stdin.KeyRead`). The reader thread builds it;
-  /// the scheduler hands it over untouched.
-  | Key of keyRead : RT.Dval
+  /// Bytes typed at the terminal, undecoded: Dark (`Stdlib.Cli.Stdin.Input`) makes keys of them.
+  /// Empty for a resize, or for a `KeyWithin` that ran out.
+  | Key of bytes : byte[]
   /// The store's data version moved. Carries nothing: which ops landed is Dark's question,
   /// answered by `Stdlib.Host.await` before the loop sees the event.
   | StoreChanged
@@ -93,15 +112,16 @@ type HostEvent =
 type Sources =
   // Mutable fields: the host installs these after this module has loaded, and tests swap them.
   {
-    /// Block until one key is available and return it as `KeyRead`, or `None` when stdin is not a
-    /// terminal (the reader thread then never starts).
-    mutable readKey : Option<unit -> RT.Dval>
+    /// Wait up to this many ms for input at the terminal and read what is there; with `true`, a
+    /// resize ends the wait too. `None` when stdin is not a terminal (the reader thread then never
+    /// starts).
+    mutable readInput : Option<int -> bool -> InputRead>
     /// Block until one line, or one byte count, of stdin has been read. Called only from the
     /// stdin reader thread, so two reads never interleave.
     mutable readStdin : Option<StdinRequest -> StdinResult>
   }
 
-let sources : Sources = { readKey = None; readStdin = None }
+let sources : Sources = { readInput = None; readStdin = None }
 
 
 /// One scheduler's queue, plus the one-shot timers it arms.
@@ -222,15 +242,6 @@ let runHere (start : unit -> System.Threading.Tasks.Task<'a>) : 'a =
     leave ()
 
 
-/// The stdin reader thread, for one `readKey` source: reads one key per request and posts it to
-/// the queue that asked. "Demand-driven" is load-bearing: a thread that read continuously would
-/// eat keys meant for a `readLine` after the TUI has quit, and would hold `TreatControlCAsInput`
-/// while nothing is listening.
-///
-/// At most one read in flight. A `[Key; Timer]` wait satisfied by the timer leaves its read
-/// outstanding; the next request, from any queue, takes that key rather than queueing a second
-/// read, so the thread never holds more than one key's worth of the console. Requests are served
-/// oldest first.
 /// Stack size, in bytes, for every thread this module and `Scheduler` start.
 ///
 /// A thread we create gets the platform default, and musl's is about 128 KB against glibc's 8 MB.
@@ -244,48 +255,84 @@ let runHere (start : unit -> System.Threading.Tasks.Task<'a>) : 'a =
 /// check above exists for.
 let threadStackBytes = 16 * 1024 * 1024
 
-type private KeyReader(readKey : unit -> RT.Dval) =
-  let requests = new SemaphoreSlim(0)
-  let waiting = ConcurrentQueue<Queue>()
-  // 1 while a read is outstanding; claimed with Interlocked by requesters and the reader thread.
-  let mutable inFlight = 0
+/// The terminal reader thread, for one `readInput` source: reads per request and posts what was
+/// typed to the queue that asked. "Demand-driven" is load-bearing: a thread that read
+/// continuously would eat input meant for a `readLine` after the TUI has quit, and would hold the
+/// terminal in read mode while nothing is listening.
+///
+/// One read at a time, oldest request first. An unbounded request waits in slices, so a bounded
+/// one behind it (the rest of a burst) still gets its answer, nothing, on time. An unbounded wait
+/// satisfied by something else (a timer) leaves its request standing; the next input goes to that
+/// queue, which keeps it for its next wait.
+type private KeyReader(readInput : int -> bool -> InputRead) =
+  let sync = obj ()
+  let wake = new SemaphoreSlim(0)
+  /// Who asked, oldest first: the queue to answer, and for a bounded read when to give up.
+  let waiting = System.Collections.Generic.List<Queue * Option<int64>>()
+
+  let serve () =
+    let mutable serving = true
+    while serving do
+      let now = System.Environment.TickCount64
+      let (expired, head) =
+        lock sync (fun () ->
+          let expired =
+            waiting
+            |> Seq.filter (fun (_, until) ->
+              until |> Option.exists (fun t -> t <= now))
+            |> List.ofSeq
+          for e in expired do
+            waiting.Remove e |> ignore<bool>
+          (expired, Seq.tryHead waiting))
+      for (q, _) in expired do
+        q.Post(HostEvent.Key [||])
+      match head with
+      | None -> serving <- false
+      | Some(q, until) ->
+        let sliceMs =
+          match until with
+          | None -> 15
+          | Some t -> int (min 15L (max 0L (t - now)))
+        match readInput sliceMs until.IsNone with
+        | Nothing -> ()
+        | Typed bytes ->
+          lock sync (fun () -> waiting.RemoveAt 0)
+          q.Post(HostEvent.Key bytes)
+        | Resized ->
+          lock sync (fun () -> waiting.RemoveAt 0)
+          q.Post(HostEvent.Key [||])
 
   do
     let thread =
       Thread(
         (fun () ->
-          while true do
-            requests.Wait()
-            let key =
-              try
-                Some(readKey ())
-              with _ ->
-                // The console went away (stdin closed under us). Stop reading; the subscriber
-                // stays parked, as it would have blocked before.
-                None
-            Volatile.Write(&inFlight, 0)
-            match key with
-            | Some k ->
-              match waiting.TryDequeue() with
-              | true, q -> q.Post(HostEvent.Key k)
-              | false, _ -> ()
-            | None -> ()
-            // Another queue asked while this read was in flight: read for it now.
-            if
-              not waiting.IsEmpty
-              && Interlocked.CompareExchange(&inFlight, 1, 0) = 0
-            then
-              requests.Release() |> ignore<int>),
+          try
+            while true do
+              wake.Wait()
+              serve ()
+          with _ ->
+            // The console went away (stdin closed under us). Stop reading; the subscribers
+            // stay parked, as they would have blocked before.
+            ()),
         threadStackBytes,
         IsBackground = true,
         Name = "dark-stdin-reader"
       )
     thread.Start()
 
-  member _.Request(q : Queue) : unit =
-    waiting.Enqueue q
-    if Interlocked.CompareExchange(&inFlight, 1, 0) = 0 then
-      requests.Release() |> ignore<int>
+  member _.Request(q : Queue, waitMs : Option<int>) : unit =
+    let until =
+      waitMs |> Option.map (fun ms -> System.Environment.TickCount64 + int64 ms)
+    // a queue needs one unbounded read at most: what it brings is kept for the next wait
+    let standing =
+      lock sync (fun () ->
+        let standing =
+          until.IsNone
+          && waiting
+             |> Seq.exists (fun (w, t) -> obj.ReferenceEquals(w, q) && t.IsNone)
+        if not standing then waiting.Add((q, until))
+        standing)
+    if not standing then wake.Release() |> ignore<int>
 
 
 /// The stdin reader thread, for one `readStdin` source: what lets a process park on its next line
@@ -438,27 +485,29 @@ type private StorePoll(version : unit -> int64, intervalMs : int) =
 module Shared =
   let private sync = obj ()
   // Process-wide singletons, started lazily under `sync`.
-  let mutable private reader : Option<(unit -> RT.Dval) * KeyReader> = None
+  let mutable private reader : Option<(int -> bool -> InputRead) * KeyReader> = None
   let mutable private poll : Option<(unit -> int64) * StorePoll> = None
   let mutable private stdinReader
     : Option<(StdinRequest -> StdinResult) * StdinReader> =
     None
 
-  /// Ask for one key, delivered to `q`. No-op when stdin is not a terminal (no source installed),
-  /// in which case nothing will ever post `Key`.
-  let requestKey (q : Queue) : unit =
-    match sources.readKey with
-    | None -> ()
-    | Some readKey ->
+  /// Ask for one read of the terminal, delivered to `q`, waiting at most <param waitMs> when
+  /// given. Without a source (stdin is not a terminal) an unbounded request is never answered and
+  /// a bounded one is answered with nothing at once.
+  let requestKey (q : Queue) (waitMs : Option<int>) : unit =
+    match sources.readInput, waitMs with
+    | None, None -> ()
+    | None, Some _ -> q.Post(HostEvent.Key [||])
+    | Some readInput, _ ->
       let r =
         lock sync (fun () ->
           match reader with
-          | Some(source, r) when obj.ReferenceEquals(source, readKey) -> r
+          | Some(source, r) when obj.ReferenceEquals(source, readInput) -> r
           | _ ->
-            let r = KeyReader readKey
-            reader <- Some(readKey, r)
+            let r = KeyReader readInput
+            reader <- Some(readInput, r)
             r)
-      r.Request q
+      r.Request(q, waitMs)
 
   /// Ask for one read of stdin, delivered to `q` as `Stdin`. `Error` without a source (nothing
   /// would ever answer), or when a read of a different kind is outstanding.

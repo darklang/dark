@@ -235,8 +235,8 @@ type Scheduler(quantum : int64, policy : Policy) =
   // builtin that re-entered the interpreter and is continuing on a task continuation.
   let sync = obj ()
   let subscriptions = ResizeArray<Subscription>()
-  /// Keys that arrived while nobody was waiting for one, for the next `Key` subscriber.
-  let pendingKeys = System.Collections.Generic.Queue<RT.Dval>()
+  /// Input that arrived while nobody was waiting for it, for the next `Key` subscriber.
+  let pendingKeys = System.Collections.Generic.Queue<byte[]>()
   /// Stdin reads that landed while nobody was waiting (a timer beat the wait that asked), for
   /// the next stdin subscriber. Under `sync`, like everything about subscriptions.
   let pendingStdin =
@@ -678,7 +678,7 @@ type Scheduler(quantum : int64, policy : Policy) =
     let refuse (msg : string) = wake.SetException(stdinRefusal msg)
     let subscribed =
       lock sync (fun () ->
-        let wantsKey = List.contains HE.EventSpec.Key specs
+        let wantsKey = List.exists HE.EventSpec.isKey specs
         let wantsStore = List.contains HE.EventSpec.StoreChanged specs
         // One read of stdin per wait: two would race each other for the same input.
         let stdinProblem =
@@ -727,7 +727,8 @@ type Scheduler(quantum : int64, policy : Policy) =
           subscriptions.Add sub
           for spec in specs do
             match spec with
-            | HE.EventSpec.Key -> HE.Shared.requestKey queue
+            | HE.EventSpec.Key -> HE.Shared.requestKey queue None
+            | HE.EventSpec.KeyWithin ms -> HE.Shared.requestKey queue (Some ms)
             | HE.EventSpec.StoreChanged ->
               HE.Shared.watchStore
                 p.exeState.host.storeVersion
@@ -819,14 +820,15 @@ type Scheduler(quantum : int64, policy : Policy) =
           lock sync (fun () -> runnable.Enqueue p)
         | _ -> ()
       | None -> ()
-    | HE.HostEvent.Key k ->
+    | HE.HostEvent.Key bytes ->
       lock sync (fun () ->
         let waiting =
           subscriptions
-          |> Seq.tryFind (fun s -> List.contains HE.EventSpec.Key s.specs)
+          |> Seq.tryFind (fun s -> List.exists HE.EventSpec.isKey s.specs)
         match waiting with
         | Some sub -> this.Satisfy(sub, ev)
-        | None -> pendingKeys.Enqueue k)
+        // an empty answer (a resize, a bounded read run out) is only news to a waiter
+        | None -> if bytes.Length > 0 then pendingKeys.Enqueue bytes)
     | HE.HostEvent.Timer id ->
       lock sync (fun () ->
         let waiting =

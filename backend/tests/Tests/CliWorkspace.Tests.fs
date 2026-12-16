@@ -1563,7 +1563,7 @@ let private nestedLoopsEachSeeAnEdit =
         do!
           author
             "Tests.HostNest.twoLoops"
-            "(outer: Darklang.LanguageTools.Live.Watch, inner: Darklang.LanguageTools.Live.Watch): String = (let specs = [ Darklang.Stdlib.Host.EventSpec.StoreChanged, Darklang.Stdlib.Host.EventSpec.Timer(2000) ] in (let i = (Darklang.Stdlib.Host.await(inner, specs)).event in (let o = (Darklang.Stdlib.Host.await(outer, specs)).event in (match (i, o) with | (StoreChanged(_), StoreChanged(_)) -> \"both\" | (StoreChanged(_), _) -> \"inner only\" | _ -> \"neither\"))))"
+            "(outer: Darklang.Stdlib.Host.Watch, inner: Darklang.Stdlib.Host.Watch): String = (let specs = [ Darklang.Stdlib.Host.EventSpec.StoreChanged, Darklang.Stdlib.Host.EventSpec.Timer(2000) ] in (let i = (Darklang.Stdlib.Host.await(inner, specs)).event in (let o = (Darklang.Stdlib.Host.await(outer, specs)).event in (match (i, o) with | (StoreChanged(_), StoreChanged(_)) -> \"both\" | (StoreChanged(_), _) -> \"inner only\" | _ -> \"neither\"))))"
 
         let! outer = evalUnder state "Darklang.Stdlib.Host.begin()"
         let! inner = evalUnder state "Darklang.Stdlib.Host.begin()"
@@ -2468,8 +2468,8 @@ let private profileSlicesAtEachKey =
 
         Expect.equal
           (slices |> List.map (fun s -> s.input))
-          [ ""; "A"; "B" ]
-          "a slice before the first key, then one per key"
+          [ ""; "a"; "b" ]
+          "a slice before the first key, then one per key, named by what it typed"
         let a = slices[1]
         let b = slices[2]
         let calls (s : LibExecution.Profiler.Slice) =

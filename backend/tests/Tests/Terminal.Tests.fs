@@ -8,8 +8,6 @@ module TerminalRestoreGuard = Builtins.Cli.Libs.Terminal.TerminalRestoreGuard
 module TerminalText = Builtins.Cli.Libs.TerminalText
 module Stdin = Builtins.Cli.Libs.Stdin
 module HostPosix = LibExecution.HostPosix
-module PT = LibExecution.ProgramTypes
-module RT = LibExecution.RuntimeTypes
 
 
 let private red = "\u001b[31m"
@@ -104,48 +102,6 @@ let readExactlyBytesTests =
       } ]
 
 
-/// A key's case is its ConsoleKey name, so every name has to be a case of `Stdin.Key`, or
-/// reading that key builds an enum value the type does not have.
-let keyNamesAreKeyCases =
-  test "every key a console can read is a case of Stdin.Key" {
-    let cases =
-      match
-        LibDB.PackageManager.pt.getType (
-          PT.FQTypeName.package (
-            LibExecution.PackageRefs.Type.Stdlib.Cli.Stdin.key ()
-          )
-        )
-      with
-      | Some t ->
-        match t.declaration.definition with
-        | PT.TypeDeclaration.Enum cases ->
-          cases |> NEList.toList |> List.map (fun c -> c.name) |> Set.ofList
-        | other -> failtest $"Stdin.Key is not an enum: {other}"
-      | None -> failtest "Stdin.Key is not in the package store"
-    let caseOf (key : System.ConsoleKey) =
-      match
-        Stdin.keyReadToDval
-          (System.ConsoleKeyInfo('\000', key, false, false, false))
-          None
-          1
-      with
-      | RT.DRecord(_, _, _, fields) ->
-        match RT.RecordFields.tryFind "key" fields with
-        | Some(RT.DEnum(_, _, _, name, [])) -> name
-        | other -> failtest $"no key case in {other}"
-      | other -> failtest $"not a KeyRead: {other}"
-    let missing =
-      System.Enum.GetValues<System.ConsoleKey>()
-      |> Array.map caseOf
-      |> Array.filter (fun name -> not (Set.contains name cases))
-    Expect.isEmpty missing "every ConsoleKey reads as a Stdin.Key case"
-    Expect.equal
-      (caseOf (enum<System.ConsoleKey> 255))
-      "None"
-      "a key ConsoleKey does not name reads as None"
-  }
-
-
 let tests =
   testList
     "Terminal"
@@ -153,57 +109,6 @@ let tests =
         let (width, height) = Builtins.Cli.Libs.Terminal.terminalSize ()
         Expect.isGreaterThan width 0L "terminal width should be positive"
         Expect.isGreaterThan height 0L "terminal height should be positive"
-      }
-      test "an SGR mouse report reads as a button and a zero-based cell" {
-        let parse = Builtins.Cli.Libs.Stdin.parseSgrMouse
-        let at button row column : Builtins.Cli.Libs.Stdin.MouseEvent option =
-          Some
-            { button = button
-              row = row
-              column = column
-              shift = false
-              alt = false
-              ctrl = false }
-        Expect.equal
-          (parse "0;10;5" 'M')
-          (at Builtins.Cli.Libs.Stdin.Left 4 9)
-          "column;row, both from one"
-        Expect.equal
-          (parse "2;1;1" 'M')
-          (at Builtins.Cli.Libs.Stdin.Right 0 0)
-          "the third button"
-        Expect.equal
-          (parse "64;3;4" 'M')
-          (at Builtins.Cli.Libs.Stdin.WheelUp 3 2)
-          "the wheel, away"
-        Expect.equal
-          (parse "65;3;4" 'M')
-          (at Builtins.Cli.Libs.Stdin.WheelDown 3 2)
-          "the wheel, toward"
-        Expect.equal
-          (parse "20;7;2" 'M')
-          (Some
-            { button = Builtins.Cli.Libs.Stdin.Left
-              row = 1
-              column = 6
-              shift = true
-              alt = false
-              ctrl = true })
-          "shift and ctrl are bits beside the button"
-        Expect.equal
-          (parse "0;10;5" 'm')
-          (at Builtins.Cli.Libs.Stdin.Release 4 9)
-          "the left button coming up"
-        Expect.equal
-          (parse "32;12;5" 'M')
-          (at Builtins.Cli.Libs.Stdin.Drag 4 11)
-          "moving with the left button held"
-        Expect.isNone (parse "2;10;5" 'm') "another button coming up is nothing"
-        Expect.isNone (parse "35;10;5" 'M') "moving with no button held is nothing"
-        Expect.isNone (parse "66;10;5" 'M') "the sideways wheel"
-        Expect.isNone (parse "0;10" 'M') "two numbers are not a report"
-        Expect.isNone (parse "0;x;5" 'M') "nor is text"
-        Expect.isNone (parse "0;0;5" 'M') "cells count from one"
       }
       test "fallback restoration can be armed, replaced, and disarmed" {
         TerminalRestoreGuard.disarm ()
@@ -258,5 +163,4 @@ let tests =
           System.IO.File.Delete path
       }
       terminalTextTests
-      readExactlyBytesTests
-      keyNamesAreKeyCases ]
+      readExactlyBytesTests ]

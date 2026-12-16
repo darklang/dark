@@ -478,12 +478,25 @@ let stepOn (d : LoopDriver) (name : string) (args : List<RT.Dval>) : Task<RT.Dva
 /// name (`Tab`, `Enter`, `A`); <param char> is what it typed, "" for none.
 let pushKey (d : LoopDriver) (key : string) (char : string) : Task<unit> =
   task {
-    let! read =
-      evalUnder
-        d.state
-        $"Darklang.Stdlib.Cli.Stdin.KeyRead.KeyRead {{ key = Darklang.Stdlib.Cli.Stdin.Key.Key.{key}, modifiers = Darklang.Stdlib.Cli.Stdin.Modifiers.Modifiers {{ alt = false, shift = false, ctrl = false }}, keyChar = \"{char}\", repeat = 1, mouse = Darklang.Stdlib.Option.Option.None }}"
-    d.scheduler.PushEvent(LibExecution.HostEvents.HostEvent.Key read)
+    // what a terminal sends for it
+    let sent =
+      match key with
+      | _ when char <> "" -> char
+      | "Enter" -> "\r"
+      | "Tab" -> "\t"
+      | "Escape" -> "\u001b"
+      | "Backspace" -> "\u007f"
+      | "UpArrow" -> "\u001b[A"
+      | "DownArrow" -> "\u001b[B"
+      | "RightArrow" -> "\u001b[C"
+      | "LeftArrow" -> "\u001b[D"
+      | letter when letter.Length = 1 -> letter.ToLowerInvariant()
+      | other -> Tests.failtestf "pushKey: no bytes for %s" other
+    d.scheduler.PushEvent(
+      LibExecution.HostEvents.HostEvent.Key(System.Text.Encoding.UTF8.GetBytes sent)
+    )
   }
+
 
 /// Say the store moved: what the store poll would post. `Host.await` then asks the op log what
 /// landed, so a tick with nothing new is absorbed and the loop keeps waiting.

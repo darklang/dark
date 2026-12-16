@@ -38,11 +38,17 @@ type EventSpec =
 /// What the runtime delivers: the first of the requested specs to happen, before `await` has
 /// described a store change. `Builtin.hostAwait` returns this; loops see `Event`.
 type RawEvent =
-  | Key(Cli.Stdin.KeyRead.KeyRead)
+  /// Bytes typed at the terminal, undecoded; none for a resize.
+  | Key(Bytes)
+
   | StoreChanged
+
   | Timer
+
   | ExecDone(id: Uuid)
+
   | Stdin(text: String)
+
   | StdinClosed
 
 
@@ -68,17 +74,28 @@ type Event =
   | StdinClosed
 
 
+/// What a loop carries from one `await` to the next.
+type Watch =
+  { /// How far it has looked at the op log.
+    store: LanguageTools.Live.Watch
+
+    /// Input typed and not handed out yet: the rest of a burst, say.
+    input: Cli.Stdin.Input.Pending }
+
+
 /// What `await` came back with: the event, and the watch to pass to the next `await`.
 type Awaited =
-  { watch: LanguageTools.Live.Watch
+  { watch: Watch
     event: Event }
 
 
 /// A fresh watch for a loop that is about to start: where its first `await` starts looking at
 /// the op log, so an edit that lands between now and then (while its entries are being
 /// resolved, say) is reported by it. Each loop keeps its own and passes it to every `await`.
-let begin(): LanguageTools.Live.Watch =
-  LanguageTools.Live.watch(SCM.PackageOps.currentBranch())
+let begin(): Watch =
+  Watch
+    { store = LanguageTools.Live.watch(SCM.PackageOps.currentBranch())
+      input = Cli.Stdin.Input.nothing() }
 
 
 /// Park until one of `specs` happens, and say which.
@@ -87,25 +104,30 @@ let begin(): LanguageTools.Live.Watch =
 /// to carry no op (the counter moves for a config write too) is not an event, and the wait goes
 /// on. A change the watch has not reported yet is answered without parking: another loop in this
 /// process (a view opened from the CLI) may have been woken for it already.
-let await(watch: LanguageTools.Live.Watch, specs: List<EventSpec>): Awaited =
-  let (watch, pending) =
+let await(watch: Watch, specs: List<EventSpec>): Awaited =
+  let (store, pending) =
     if List.contains(specs, EventSpec.StoreChanged) then
-      LanguageTools.Live.poll(watch)
+      LanguageTools.Live.poll(watch.store)
     else
-      (watch, None)
+      (watch.store, None)
+
+  let watch = { watch with store = store }
+  let key(input: Cli.Stdin.Input.Pending) =
+    let (k, input) = Cli.Stdin.Input.read(input)
+    Awaited { watch = { watch with input = input }, event = Event.Key(k) }
 
   match pending with
   | Some(change) -> Awaited { watch = watch, event = Event.StoreChanged(change) }
+  // typed already: no need to wait
+  | None when watch.input.bytes != [] && List.contains(specs, EventSpec.Key) -> key(watch.input)
   | None ->
-    let event =
-      match Builtin.hostAwait(specs) with
-      | Key(k) -> Some(Event.Key(k))
-      | Timer -> Some(Event.Timer)
-      | ExecDone(id) -> Some(Event.ExecDone(id))
-      | Stdin(text) -> Some(Event.Stdin(text))
-      | StdinClosed -> Some(Event.StdinClosed)
-      | StoreChanged -> None
-
-    match event with
-    | Some(e) -> Awaited { watch = watch, event = e }
-    | None -> await(watch, specs)
+    match Builtin.hostAwait(specs) with
+    | Key(bytes) ->
+      match List.map(Bytes.toList(bytes), fun b -> UInt8.toInt64(b)) with
+      | [] -> Awaited { watch = watch, event = Event.Key(Cli.Stdin.Input.resized()) }
+      | bytes -> key(Cli.Stdin.Input.Pending { bytes = bytes, held = false })
+    | Timer -> Awaited { watch = watch, event = Event.Timer }
+    | ExecDone(id) -> Awaited { watch = watch, event = Event.ExecDone(id) }
+    | Stdin(text) -> Awaited { watch = watch, event = Event.Stdin(text) }
+    | StdinClosed -> Awaited { watch = watch, event = Event.StdinClosed }
+    | StoreChanged -> await(watch, specs)
