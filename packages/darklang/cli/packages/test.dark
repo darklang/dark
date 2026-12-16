@@ -840,7 +840,7 @@ let finishTest(
   if Stdlib.Bool.not(finished.wasCached) then
     match cache, finished.outcome with
     | _, RuntimeFailed(_) -> ()
-    | Some(context), _ when isCacheable(finished.test, finished.inProcess) ->
+    | Some(context), _ when isCacheable(finished.test, finished.cacheSafe) ->
       storeOutcome(context, finished.test.hash, finished.outcome)
     | _ -> ()
 
@@ -941,14 +941,14 @@ let runSelected(
         let started = Stdlib.DateTime.__monotonicMilliseconds()
         let outcome = runFresh(run, branchId, item)
         // Asked after the run: a test stopped at an `Impure` call ran again in a worker.
-        let inProcess = LanguageTools.PackageManager.Test.runsInProcess(item.entity.hash)
+        let placement = LanguageTools.PackageManager.Test.placement(item.entity.hash)
         FinishedTest
           { name = shownName(item)
             test = item.entity
-            cacheSafe = cacheSafe
+            cacheSafe = placement == LanguageTools.PackageManager.Test.Placement.Runner
             outcome = outcome
             wasCached = false
-            inProcess = inProcess
+            inProcess = placement != LanguageTools.PackageManager.Test.Placement.Worker
             ms = Stdlib.DateTime.__monotonicMilliseconds() - started })
 
       runSelected(run, branchId, options, cache, rest, Stdlib.List.prepend(running, handle), counts)
@@ -1105,7 +1105,7 @@ let runTestsInRun(
     LanguageTools.PackageManager.Test.areCacheSafe(
       Stdlib.List.map(selected, fun item -> item.entity.hash))
 
-  // Asked again after the run, a test that stopped at an `Impure` builtin answers false.
+  // Asked again after the run, a test that called an `Impure` builtin answers false.
   let cacheSafe(
     _u: Unit)
     : List<
@@ -1113,7 +1113,11 @@ let runTestsInRun(
      Bool)> =
     Stdlib.List.zipShortest(selected, proven)
     |> Stdlib.List.map(fun((item, safe)) ->
-      (item, safe || LanguageTools.PackageManager.Test.runsInProcess(item.entity.hash)))
+      (
+        item,
+        safe
+        || LanguageTools.PackageManager.Test.placement(item.entity.hash)
+           == LanguageTools.PackageManager.Test.Placement.Runner))
 
   let initial =
     Counts { passed = 0, failed = 0, cached = 0, ran = 0, isolated = 0, timings = [], results = [] }

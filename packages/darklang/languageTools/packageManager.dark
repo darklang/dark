@@ -345,11 +345,24 @@ module Test =
       seed: Int64 }
 
 
-  /// Whether this test runs inside the runner rather than in a fresh process
-  /// with its own store copy: true only when analysis shows it needs no effect
-  /// at all, and false once a run of it reached an impure builtin.
-  let runsInProcess(hash: ProgramTypes.Hash): Bool =
-    Builtin.pmTestRunsInProcess(hash)
+  /// Where a test runs.
+  type Placement =
+    /// Inside the runner; a pass may be reused.
+    | Runner
+
+    /// Inside the runner, but a run of it called an impure builtin that
+    /// answers the same there, so a pass is never reused.
+    | RunnerNotReused
+
+    /// In a fresh process with its own store copy.
+    | Worker
+
+
+  /// Where this test runs: inside the runner only when analysis shows it
+  /// needs no effect at all, and in a worker once a run of it stopped at an
+  /// impure builtin.
+  let placement(hash: ProgramTypes.Hash): Placement =
+    Builtin.pmTestPlacement(hash)
 
 
   /// Share one starting store on <param branchId> across the tests executed by

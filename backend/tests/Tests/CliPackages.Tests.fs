@@ -399,18 +399,17 @@ let testsWithoutPurityProofAlwaysRun =
       do! run state [ "import"; file; "Tests.CacheSafety" ]
       System.IO.File.Delete file
 
-      do!
-        shows
-          state
-          [ "test"; "run"; "Tests.CacheSafety" ]
-          "4 passed, 0 failed; 4 ran, 0 cached"
-          "none of the tests is cached initially"
-      do!
-        shows
-          state
-          [ "test"; "run"; "Tests.CacheSafety" ]
-          "4 passed, 0 failed; 3 ran, 1 cached"
-          "effectful, rendered, and expected-error tests run again; the dynamic call is reused"
+      // only the effectful test needs a worker; the rendered one runs in the runner
+      let! first = summaryOf state [ "test"; "run"; "Tests.CacheSafety" ]
+      Expect.equal
+        first
+        "4 tests: 4 passed, 0 failed; 4 ran, 0 cached; 1 isolated"
+        "none of the tests is cached initially"
+      let! second = summaryOf state [ "test"; "run"; "Tests.CacheSafety" ]
+      Expect.equal
+        second
+        "4 tests: 4 passed, 0 failed; 3 ran, 1 cached; 1 isolated"
+        "effectful, rendered, and expected-error tests run again; the dynamic call is reused"
       do! discardAll state
     })
 

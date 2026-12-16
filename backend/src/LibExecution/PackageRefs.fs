@@ -609,6 +609,7 @@ module Type =
       module Test =
         let private p addl = p ("PackageManager" :: "Test" :: addl)
         let resultKey = p [] "ResultKey"
+        let placement = p [] "Placement"
 
   module Tracing =
     /// A trace IS a run: the row `dark traces list/show/resume/fork` works on.
