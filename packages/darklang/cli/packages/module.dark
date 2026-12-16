@@ -584,11 +584,10 @@ let readAndSaveEdit(state: AppState, modulePath: String, sourcePath: String): Ap
 
 
 /// `import` for `LocalExec apply-package-edits`, which lands the dev build's edits to `packages/` on
-/// main in place of a reload. An unresolved name fails it, leaving that to the reload. The dependents
-/// that follow are not type-checked: for a core function that is most of the time, and a reload
-/// doesn't check them either.
-let defineBundled(modulePath: String, source: String): UInt8 =
-  let state =
-    { Cli.initState() with nonInteractive = true, currentBranchId = SCM.Branch.mainBranchId }
-
-  (save(state, modulePath, source, SaveMode.DevBuild)).exitCode
+/// <param branchId>: main, in place of a reload, or a branch for `dark review`. An unresolved name
+/// fails it, leaving that to the reload. The dependents that follow are not type-checked: for a core
+/// function that is most of the time, and a reload doesn't check them either.
+let defineBundledOn(branchId: Uuid, modulePath: String, source: String): UInt8 =
+  let state = { Cli.initState() with nonInteractive = true, currentBranchId = branchId }
+  SCM.PackageOps.onBranch(branchId, fun () ->
+    (save(state, modulePath, source, SaveMode.DevBuild)).exitCode)

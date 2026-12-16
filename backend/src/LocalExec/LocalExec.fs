@@ -757,7 +757,12 @@ let main (args : string[]) : int =
     | [ "apply-package-edits" ] ->
       handleCommand
         "applying the edits to `packages` since the last reload"
-        (PackageEdits.apply ())
+        (PackageEdits.apply PackageEdits.Baseline)
+
+    | [ "apply-package-edits"; "--branch"; name; message ] ->
+      handleCommand
+        $"applying the edits to `packages` on branch {name}"
+        (PackageEdits.apply (PackageEdits.Branch(name, message)))
 
     | [ "migrations"; "run" ] ->
       // Not "deleting the database": an unchanged schema hash makes this a no-op, and even a
@@ -812,7 +817,7 @@ let main (args : string[]) : int =
       print "Invalid arguments"
       print "Available commands:"
       print "  reload-packages"
-      print "  apply-package-edits"
+      print "  apply-package-edits [--branch <name> <commit-message>]"
       print "  migrations run"
       print "  migrations list"
       print "  export-seed <output-path> [<commit>]"

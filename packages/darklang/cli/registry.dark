@@ -231,6 +231,8 @@ module Registry =
 
   let acceptsDiff(): Accepts.Accepts = Accepts.upTo(1, [ "--source", "--json" ])
 
+  let acceptsReview(): Accepts.Accepts = Accepts.upTo(1, [ "--json" ])
+
   let acceptsResolve(): Accepts.Accepts = Accepts.between(3, 3, [])
 
 
@@ -845,6 +847,15 @@ module Registry =
         Branch.complete)
 
       (
+        "review",
+        "Everything needed to say yes or no to a branch, item by item",
+        [],
+        acceptsReview,
+        Review.execute,
+        Review.help,
+        Review.complete)
+
+      (
         "resolve",
         "Settle one conflicted name on a branch",
         [],
@@ -1270,7 +1281,10 @@ module Registry =
           "ack"
           "ops" ])
 
-      ("Branches", [ "branch", "branches", "switch", "merge", "rebase", "diff", "resolve" ])
+      (
+        "Branches",
+        [ "branch", "branches", "switch", "merge", "rebase", "diff", "review", "resolve" ])
+
       ("Installation", [ "install", "update", "uninstall", "version", "install-status" ])
       ("Security", [ "effects", "permissions", "secrets" ])
       (

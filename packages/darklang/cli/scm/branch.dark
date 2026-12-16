@@ -365,6 +365,7 @@ let help(_state: AppState): String =
     "  dark merge <name> --allow-test-failures even when its tests fail"
     "  dark rebase <name> [--dry-run]  accept the parent's changes into a branch"
     "  dark diff <name>              same as `dark branch diff`"
+    "  dark review <name>            each change with its tests, new reach and risk"
     "  dark resolve <branch> <name> mine|theirs"
     "                                keep the branch's, or the parent's"
     "  `branches`, `diff` and `branch ops` take --json."

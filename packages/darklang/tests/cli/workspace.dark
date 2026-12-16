@@ -2114,6 +2114,7 @@ test workspaceReviewMarksAndMovesOn =
         diffText = diff
         usedBy = []
         tests = []
+        folded = []
         results = [] }
 
   let mode =
@@ -2662,3 +2663,85 @@ test pastedLineOpensWhatTypingOpens =
       next.onboarding.workspace.help
       |> Stdlib.Option.map(fun p -> p.name)
       |> Stdlib.Test.equal(Some("keys")) ])
+
+
+// The screen lists what `dark review` prints, from one record: the same items, in the same order,
+// with the same followed items folded under the change they follow.
+test workspaceReviewListsTheReviewRecord =
+  let item(
+    name: String,
+    kind: String,
+    change: String,
+    follows: List<String>)
+    : Cli.Review.Item =
+    Cli.Review.Item
+      { name = name
+        kind = kind
+        change = change
+        was = ""
+        hash = ""
+        parentHash = ""
+        uses = []
+        follows = follows
+        hunk = []
+        newEffects = []
+        testNames = []
+        tests = []
+        usedBy = []
+        typeCheck = "checked"
+        risk = "low"
+        reasons = [] }
+
+  let failed =
+    Packages.Test.TestJson
+      { name = "Me.Bill.Tests.adds"
+        status = "failed"
+        messages = []
+        cached = false }
+
+  let adds = item("Me.Bill.Tests.adds", "test", "followed", [ "Me.Bill.cents" ])
+  let r =
+    Cli.Review.Record
+      { branch = "uncommitted"
+        parent = "main"
+        commits = []
+        uncommittedOps = 0
+        items =
+          [ item("Me.Bill.cents", "fn", "edited", [])
+            item("Me.Bill.total", "fn", "followed", [ "Me.Bill.cents" ])
+            item("Me.Bill.lineTotal", "fn", "followed", [ "Me.Bill.cents" ])
+            { adds with tests = [ failed ] } ]
+        tests = [ failed ]
+        reach = []
+        conflicts = []
+        typeCheck = "checked" }
+
+  let screen = Cli.Workspace.reviewChangesFrom(workspaceState(), r)
+  let (_, text) =
+    Cli.Workspace.captureOutputAnd(fun () ->
+      Cli.Review.printRecord(r, Cli.Output.Mode.Plain))
+
+  Stdlib.Test.all(
+    [ screen
+      |> Stdlib.List.map(fun c -> (c.name, c.folded))
+      |> Stdlib.Test.equal(
+        Cli.Review.listed(r)
+        |> Stdlib.List.map(fun((i, folded)) -> (i.name, folded)))
+
+      screen
+      |> Stdlib.List.map(fun c -> c.name)
+      |> Stdlib.Test.equal([ "Me.Bill.cents", "Me.Bill.Tests.adds" ])
+
+      Stdlib.Test.expect(
+        Stdlib.String.contains(text, "~\tfn\tMe.Bill.cents\n"),
+        "the change has its line")
+
+      Stdlib.Test.expect(
+        Stdlib.String.contains(
+          text,
+          ">\t2 followed\tMe.Bill.total, Me.Bill.lineTotal\n"),
+        "the same two fold under it")
+
+      Stdlib.Test.expect(
+        Stdlib.String.contains(text, ">\ttest\tMe.Bill.Tests.adds\tfails"),
+        "the failing test keeps its line") ])

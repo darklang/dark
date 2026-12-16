@@ -455,6 +455,7 @@ let knownGood(
     ("branches", [ "--json" ])
     ("switch", [ "main" ])
     ("diff", [ branch, "--json" ])
+    ("review", [ branch, "--json" ])
     ("rebase", [ branch, "--dry-run" ])
     ("merge", [ branch, "--dry-run" ])
     ("constraints", [ "--json" ])
