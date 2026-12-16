@@ -14,8 +14,7 @@ let helpExperiment(_state: AppState): String =
   [ "EXPERIMENT, to be removed: the prompt docked under a code editor."
     "It is here to try ideas out; use `dark` for your work."
     ""
-    "Usage: experiment [--live]"
-    "  --live  Follow changes to the store."
+    "Usage: experiment"
     ""
     "Write multiline Dark code on the left. Enter adds a line. F5 runs the whole draft."
     "Press F5 on an empty editor to load and run an example. PgUp/PgDn scroll results."
@@ -443,14 +442,7 @@ let renderExperimentPrompt(state: State, region: Cli.UI.Layout.Region): List<Cli
     else
       experimentInk("\e[38;2;250;179;135m", " " + display(changed) + " changed  Ctrl+R ")
 
-  let context =
-    if scope != "" then
-      scope + " "
-    else if state.live then
-      "live "
-    else
-      ""
-
+  let context = if scope != "" then scope + " " else ""
   let caption =
     Cli.Tui.Text.clipMarked(label + context, box.cols - 7 - Cli.Tui.Text.styledWidth(status))
 

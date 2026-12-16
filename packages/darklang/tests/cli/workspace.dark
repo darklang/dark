@@ -2,11 +2,7 @@
 module Darklang.Cli.Tests.Workspace
 
 let workspaceState(): Cli.Workspace.State =
-  Cli.Workspace.initialState(
-    SCM.Branch.mainBranchId,
-    None,
-    "test-instance",
-    Cli.Workspace.Updates.Manual)
+  Cli.Workspace.initialState(SCM.Branch.mainBranchId, None, "test-instance")
 
 
 let leftClick(row: Int64, column: Int64): Cli.Stdin.Mouse.Event =

@@ -701,15 +701,6 @@ type History =
   | Skip
 
 
-/// Whether the workspace follows the store (`--live`) or waits for `R`. See `State.live`.
-type Updates =
-  /// Reload when something changes the store under you.
-  | Live
-
-  /// Nothing is said and nothing moves until you press `R`.
-  | Manual
-
-
 /// Start and current screen cells of a drag. Release copies the selection.
 type Selection =
   { anchorRow: Int64
@@ -745,13 +736,7 @@ type ItemPage =
 
 
 type State =
-  { /// `--live`: reload when something changes the store under you. Off, nothing is said and
-    /// nothing moves until you press `R`, which is the difference
-    /// between a viewer telling you something happened and a viewer rearranging itself while
-    /// you read it.
-    live: Bool
-
-    /// When Some, the multiline editor is open (authoring a fn body).
+  { /// When Some, the multiline editor is open (authoring a fn body).
     editing: Option<EditingState>
 
     accountId: Option<Uuid>
