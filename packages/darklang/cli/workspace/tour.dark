@@ -1,9 +1,16 @@
 /// `dark tour`: a checklist of things to try, sharing the prompt with the workspace. Each topic groups
-/// related commands. Completed items are saved in onboarding.done, and finishing the basics is
-/// recorded in onboarding.finished (config keys kept from when the tour was called onboarding).
+/// related commands. Each completed item is saved as its own onboarding record, with when it was
+/// done.
 ///
 /// Part of `Darklang.Cli.Workspace`.
 module Darklang.Cli.Workspace
+
+/// The first step: what the tour is, and how to drive it.
+val tourStart = "start here"
+
+
+val tourStartItems = [ (tourStart, "help tour", "What this tour is, and how to use it") ]
+
 
 /// Introductory commands and the descriptions shown above the prompt.
 val tourBasicItems =
@@ -79,7 +86,8 @@ val tourAiItems = [ (tourAi, "", "Ask in words, and an agent does it") ]
 /// selects the groups to show.
 val tourItems =
   Stdlib.List.flatten(
-    [ tourBasicItems
+    [ tourStartItems
+      tourBasicItems
       |> Stdlib.List.map(fun pair ->
         let (line, why) = pair
         (tourBasics, line, why))
@@ -101,7 +109,7 @@ val tourTopics =
 /// Identify an item by topic and command because different topics can share a command.
 let tourIdAt(index: Int64): String =
   match Stdlib.List.getAt(tourItems, index) with
-  | Some((topic, line, _why)) -> topic + " :: " + line
+  | Some((topic, line, _why)) -> "tour/" + topic + "/" + line
   | None -> ""
 
 
@@ -137,11 +145,6 @@ let tourIndicesOf(topic: String): List<Int64> =
   |> Stdlib.List.map(fun pair -> Stdlib.Tuple2.first(pair))
 
 
-/// Have all introductory steps been completed?
-let tourBasicsDone(menu: TourMenu): Bool =
-  tourIndicesOf(tourBasics) |> Stdlib.List.all(fun i -> tourIsDone(menu, i))
-
-
 /// Suggest the selected command even when it is already checked, so users can repeat it.
 let tourSuggestion(menu: TourMenu): String =
   tourLineAt(menu.selected)
@@ -160,12 +163,12 @@ let tourGuidance(menu: TourMenu): String =
         Stdlib.List.findFirstIndex(inTopic, fun i -> i == menu.selected)
         |> Stdlib.Option.withDefault(0)
 
-      Stdlib.Cli.UI.Colors.colorize(
-        Stdlib.Cli.UI.Colors.purple,
-        $"{Stdlib.display(at + 1)} of {Stdlib.display(Stdlib.List.length(inTopic))}")
-      + dim(" · " + topic)
-      + "  "
-      + why
+      let count =
+        match inTopic with
+        | [_] -> ""
+        | _ -> $" {Stdlib.display(at + 1)} of {Stdlib.display(Stdlib.List.length(inTopic))}"
+
+      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, topic + count) + dim(" · ") + why
     else if Stdlib.List.isEmpty(left) then
       // Let the user choose the next group.
       Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ " + topic + " done.")
@@ -178,15 +181,42 @@ let tourGuidance(menu: TourMenu): String =
       + dim("    ⏎ runs it again")
 
 
-/// Config keys for checklist progress.
-val tourDoneKey = "onboarding.done"
+/// One onboarding item someone has done, and when. A tour step's item is
+/// "tour/<topic>/<command>".
+type OnboardingRecord =
+  { item: String
+    at: DateTime }
 
 
-val tourFinishedKey = "onboarding.finished"
+/// Where the records are kept: this instance's config.
+val onboardingKey = "onboarding"
 
 
-/// Separator between saved entries. It must be absent from checklist commands.
-val tourSeparator = " ;;; "
+let onboardingRecords(): List<OnboardingRecord> =
+  match LanguageTools.LocalStore.configGet(onboardingKey) with
+  | Some(text) -> Stdlib.Json.parse<List<OnboardingRecord>>(text) |> Stdlib.Result.withDefault([])
+  | None -> []
+
+
+/// <param records> with <param item> added at <param at>, unless it is already there.
+let onboardingWith(
+  records: List<OnboardingRecord>,
+  item: String,
+  at: DateTime)
+  : List<OnboardingRecord> =
+  if Stdlib.List.any(records, fun r -> r.item == item) then
+    records
+  else
+    Stdlib.List.append(records, OnboardingRecord { item = item, at = at })
+
+
+let onboardingRecord(item: String): Unit =
+  let records = onboardingWith(onboardingRecords(), item, Stdlib.DateTime.now())
+  match Stdlib.Json.checkedSerialize<List<OnboardingRecord>>(records) with
+  | Ok(text) ->
+    let _ = LanguageTools.LocalStore.configSet(onboardingKey, text)
+    ()
+  | Error(_) -> ()
 
 
 /// Load saved progress once per session and select the first unfinished item in <param topics>.
@@ -196,10 +226,7 @@ let tourLoaded(state: State, topics: List<String>): State =
     if o.menu.loaded then
       o.menu.done
     else
-      match LanguageTools.LocalStore.configGet(tourDoneKey) with
-      | Some(value) ->
-        Stdlib.String.split(value, tourSeparator) |> Stdlib.List.filter(fun l -> l != "")
-      | None -> []
+      onboardingRecords() |> Stdlib.List.map(fun r -> r.item)
 
   let menu = { o.menu with done = kept, loaded = true, topics = topics }
   let listed = tourListed(menu)
@@ -218,17 +245,8 @@ let tourMarked(o: Onboarding): Onboarding =
   if Stdlib.List.contains(menu.done, id) then
     o
   else
-    let done = Stdlib.List.append(menu.done, id)
-    let marked = { menu with done = done }
-    let _kept =
-      LanguageTools.LocalStore.configSet(tourDoneKey, Stdlib.String.join(done, tourSeparator))
-
-    let _finished =
-      if tourBasicsDone(marked) then
-        LanguageTools.LocalStore.configSet(tourFinishedKey, "true")
-      else
-        Ok()
-
+    let marked = { menu with done = Stdlib.List.append(menu.done, id) }
+    let _ = onboardingRecord(id)
     let topic =
       match Stdlib.List.getAt(tourItems, menu.selected) with
       | Some((t, _line, _why)) -> t
@@ -349,7 +367,7 @@ let clickTour(state: State, region: Stdlib.Cli.UI.Layout.Region, row: Int64): St
 let tourHints(state: State): String =
   if state.onboarding.tree.focused then
     Frame.formatHints(
-      [ ("↑↓", "choose"), ("⏎", "take it to the prompt"), ("esc", "the prompt"), ("q", "quit") ])
+      [ ("↑↓", "choose"), ("⏎", "take it to the prompt"), ("esc", "the prompt"), ("q⏎", "quit") ])
   else if tourOnAi(state.onboarding.menu) then
     Frame.formatHints(
       [ ("⏎", if state.onboarding.ai.running then "wait for it" else "ask the agent")

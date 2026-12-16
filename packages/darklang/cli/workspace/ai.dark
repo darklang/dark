@@ -287,5 +287,6 @@ let aiGuidance(o: Onboarding): String =
     let at = total - Stdlib.List.length(o.ai.steps) + 1
     Stdlib.Cli.UI.Colors.colorize(
       Stdlib.Cli.UI.Colors.purple,
-      $"{Stdlib.display(at)} of {Stdlib.display(total)}")
-    + "  Ask for something in words. Try this, or type your own."
+      $"{tourAi} {Stdlib.display(at)} of {Stdlib.display(total)}")
+    + dim(" · ")
+    + "Ask for something in words. Try this, or type your own."

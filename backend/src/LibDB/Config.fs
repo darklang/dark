@@ -102,8 +102,7 @@ let private internalKeys =
     "trace.offHintShown"
     "permissions.grants"
     "permissions.starter"
-    "onboarding.done"
-    "onboarding.finished" ]
+    "onboarding" ]
 
 /// Scratch keys for tests. Nothing in the product reads a key under this prefix.
 let private testPrefix = "test."
