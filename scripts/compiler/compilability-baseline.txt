@@ -133,6 +133,7 @@ Darklang.LanguageTools.LocalStore.__configWrite
 Darklang.LanguageTools.LocalStore.backups
 Darklang.LanguageTools.LocalStore.configGet
 Darklang.LanguageTools.LocalStore.configKeys
+Darklang.LanguageTools.LocalStore.configKeysUnder
 Darklang.LanguageTools.LocalStore.configSet
 Darklang.LanguageTools.LocalStore.configUnset
 Darklang.LanguageTools.LocalStore.path

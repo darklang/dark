@@ -260,7 +260,7 @@ let evalLiteral(
       let k = List.length(String.split(Repl.bindingChain(bindings), "\n")) - 1
       Error(
         outputLines(
-          ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, "eval", e))
+          ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, [ "eval" ], e))
         |> List.map(fun l -> shiftLine(l, k))))
 
   (result, outputLines(printed))
