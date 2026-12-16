@@ -214,14 +214,8 @@ let cachedTestsRerunWhenWhatTheyUseChanges =
         shows
           state
           [ "test"; "run"; "Tests.CacheT" ]
-          "1 ran, 0 cached"
-          "the first run runs it"
-      do!
-        shows
-          state
-          [ "test"; "run"; "Tests.CacheT" ]
           "0 ran, 1 cached"
-          "an unchanged test is answered from the cache"
+          "the import ran it; an unchanged test is answered from the cache"
 
       // Two calls away: the test names `outer`, and only `inner` changes.
       do! fn state "Tests.CacheT.inner" "(n: Int64) : Int64 = (n + 2)"
@@ -255,8 +249,8 @@ let cachedTestsRerunWhenWhatTheyUseChanges =
         showsAll
           state
           [ "test"; "run"; "--verbose"; "Tests.CacheT" ]
-          [ "PASS Tests.CacheT.outerOf1"; "1 ran, 0 cached" ]
-          "a change to something the test calls directly reruns it"
+          [ "PASS Tests.CacheT.outerOf1"; "0 ran, 1 cached" ]
+          "a change to something the test calls directly reruns it, in the save"
       do! discardAll state
     })
 
@@ -280,14 +274,8 @@ let cachedPassesStayOnTheirBranch =
         shows
           state
           [ "test"; "run"; "Tests.CacheBranch" ]
-          "1 ran, 0 cached"
-          "main runs it"
-      do!
-        shows
-          state
-          [ "test"; "run"; "Tests.CacheBranch" ]
           "0 ran, 1 cached"
-          "main reuses it"
+          "main reuses the pass its import left"
       do! switch state "cachebranch"
       do!
         shows
@@ -333,14 +321,14 @@ let passingEqualIsReused =
         shows
           state
           [ "test"; "run"; "Tests.CacheEqual" ]
-          "2 ran, 0 cached"
-          "the first run runs both"
+          "1 ran, 1 cached"
+          "the import ran both; the pass is reused, the failure runs again"
       do!
         shows
           state
           [ "test"; "run"; "Tests.CacheEqual" ]
           "1 ran, 1 cached"
-          "the pass is reused, the failure runs again"
+          "the failure keeps running"
       do! discardAll state
     })
 
@@ -400,16 +388,12 @@ let testsWithoutPurityProofAlwaysRun =
       System.IO.File.Delete file
 
       // only the effectful test needs a worker; the rendered one runs in the runner
-      let! first = summaryOf state [ "test"; "run"; "Tests.CacheSafety" ]
-      Expect.equal
-        first
-        "4 tests: 4 passed, 0 failed; 4 ran, 0 cached; 1 isolated"
-        "none of the tests is cached initially"
-      let! second = summaryOf state [ "test"; "run"; "Tests.CacheSafety" ]
-      Expect.equal
-        second
-        "4 tests: 4 passed, 0 failed; 3 ran, 1 cached; 1 isolated"
-        "effectful, rendered, and expected-error tests run again; the dynamic call is reused"
+      for _ in 1..2 do
+        let! line = summaryOf state [ "test"; "run"; "Tests.CacheSafety" ]
+        Expect.equal
+          line
+          "4 tests: 4 passed, 0 failed; 3 ran, 1 cached; 1 isolated"
+          "the import ran them; effectful, rendered, and expected-error tests run again, the dynamic call is reused"
       do! discardAll state
     })
 
@@ -632,14 +616,8 @@ let cachedPassesRequireTheSameBuildAndJudge =
         shows
           state
           [ "test"; "run"; "Tests.CacheIdentity" ]
-          "1 ran, 0 cached"
-          "first run"
-      do!
-        shows
-          state
-          [ "test"; "run"; "Tests.CacheIdentity" ]
           "0 ran, 1 cached"
-          "same build and judge"
+          "`test add` ran it; same build and judge"
       let! key =
         runCliPlain state [ "eval"; "Darklang.Cli.Packages.Test.cacheRuntime()" ]
       let parts = key.Trim().Split(':')
@@ -834,7 +812,8 @@ let isolatedTestDeclarations =
             [ "view"; "Tests.IsolatedDeclaration.expected"; "--raw" ]
             "test expected"
             "isolation needs no extra syntax"
-        for counts in [ "4 ran, 0 cached"; "3 ran, 1 cached" ] do
+        // each `test add` ran its test, so the pure pass is already cached
+        for counts in [ "3 ran, 1 cached"; "3 ran, 1 cached" ] do
           do!
             showsAll
               state

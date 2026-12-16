@@ -226,7 +226,8 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
     ([ "eval", "Tests.Rows.f(1)" ], 0, Stream.Says("2"), Stream.Silent)
     ([ "eval", "1 / 0" ], 1, Stream.Silent, Stream.Says("Cannot divide by 0"))
     (
-      [ "test", "run", "--verbose", "Tests.Rows.t" ],
+      // --force: `test add` already ran it and kept the pass
+      [ "test", "run", "--verbose", "--force", "Tests.Rows.t" ],
       0,
       Stream.Says("PASS Tests.Rows.t"),
       Stream.Says("Running: Tests.Rows.t"))

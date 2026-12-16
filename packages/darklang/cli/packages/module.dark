@@ -534,6 +534,26 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                     | _ -> None)
 
                 Docs.RenderAndCheckPages.printDocsNeedingReview(branchId, changed)
+              else if state.exitCode == 0 && Bool.not(bundled) then
+                // what this save changed: new items, and updated ones whose hash moved
+                let changed =
+                  ops
+                  |> List.filterMap(fun op ->
+                    match op with
+                    | SetName(location, reference, _) ->
+                      let kind = LanguageTools.ProgramTypes.Reference.kind(reference)
+                      let before =
+                        updates
+                        |> List.findFirst(fun u -> u.location == location)
+                        |> Option.andThen(fun u -> List.head(u.previous))
+
+                      if before == SCM.Propagation.hashOn(branchId, location, kind) then
+                        None
+                      else
+                        Some((location, kind))
+                    | _ -> None)
+
+                Test.runTouched(branchId, changed)
 
               state
             else
