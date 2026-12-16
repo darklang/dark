@@ -223,7 +223,8 @@ let used(bound: List<String>, e: WrittenTypes.Expr): List<(String * Parser.Range
         | EPipeFnCall(range, q, _, args) when Stdlib.List.isEmpty(q.modules) ->
           Stdlib.List.concat(name(q.fn.name, range), all(args))
         | EPipeFnCall(_, _, _, args) -> all(args)
-        | EPipeVariableOrFnCall(range, n) -> name(n, range))
+        | EPipeVariableOrFnCall(range, n) -> name(n, range)
+        | EPipeInfix(_, _, right) -> all([ right ]))
       |> Stdlib.List.flatten
 
     Stdlib.List.concat(used(bound, lhs), inParts)

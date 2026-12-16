@@ -1857,13 +1857,11 @@ let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Stdlib.Pr
     | exprs -> applied(txt(formatName(varName)), exprs)
   // A bare lambda would swallow the remaining pipe stages.
   | EPipeLambda(id, pats, body) -> lambdaDoc(ctx, lambdaParamsAt(ctx, id, pats), body, true)
-  // The piped value is the left operand. There is no surface syntax for this stage any
-  // more (`x |> (+) 1` reads as an argument list), so it prints as the lambda it means.
+  // `x |> (+) 1`: the piped value is the left operand
   | EPipeInfix(_id, infixOp, e, _) ->
-    parens(
-      Stdlib.Pretty.Doc.Concat(
-        txt($"fun v -> v {infix(infixOp)} "),
-        if exprPower(e) < 100 then parenthesized(ctx, e) else exprDoc(ctx, e)))
+    Stdlib.Pretty.Doc.Concat(
+      txt($"({infix(infixOp)}) "),
+      if exprPower(e) < 100 then parenthesized(ctx, e) else exprDoc(ctx, e))
   | EPipeFnCall(_id, fnName, typeArgs, args, _) ->
     let fnNamePart = NameResolution.fnName(ctx, fnName)
     let head = Stdlib.Pretty.Doc.Concat(txt(fnNamePart), typeArgumentsDoc(ctx, typeArgs))

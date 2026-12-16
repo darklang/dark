@@ -1035,6 +1035,14 @@ module WrittenTypesToDarkTypes =
       )
     | WT.EPipeVariableOrFnCall(r, name) ->
       DEnum(t, t, [], "EPipeVariableOrFnCall", [ rangeToDT r; DString name ])
+    | WT.EPipeInfix(r, (opR, op), right) ->
+      DEnum(
+        t,
+        t,
+        [],
+        "EPipeInfix",
+        [ rangeToDT r; DTuple(rangeToDT opR, infixToDT op, []); exprToDT right ]
+      )
     | WT.EPipeLambda(r, pats, body, kf, ar) ->
       DEnum(
         t,

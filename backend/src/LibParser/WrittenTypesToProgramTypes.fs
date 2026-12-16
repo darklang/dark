@@ -930,6 +930,10 @@ module Expr =
         | Ok _ -> PT.EPipeFnCall(id, resolved, [], [], [])
         | Error _ -> PT.EPipeVariable(id, name, [])
 
+    | WT.EPipeInfix(_, (_, op), right) ->
+      // Nothing to say yet: the parser has no types. The save resolves it.
+      PT.EPipeInfix(gid (), Infix.toPT op, toPT context right, PT.FQFnName.Unknown)
+
     | WT.EPipeLambda(_, pats, body, _, _) ->
       let id = gid ()
       // Lambda params do not inherit function arg slots. The enclosing

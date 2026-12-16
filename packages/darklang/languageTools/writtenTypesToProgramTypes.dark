@@ -523,6 +523,16 @@ module Expr =
       pipeExpr: WrittenTypes.PipeExpr)
       : (ProgramTypes.PipeExpr * List<WrittenTypes.UnresolvedName>) =
       match pipeExpr with
+      | EPipeInfix(_, (_, op), right) ->
+        let (right, unresolvedNames) = Expr.toPT(ctx, context, right)
+        // The parser has no types; the save resolves it.
+        (
+          ProgramTypes.PipeExpr.EPipeInfix(
+            gid(),
+            Infix.toPT(op),
+            right,
+            ProgramTypes.FQFnName.ImplChoice.Unknown),
+          unresolvedNames)
       | EPipeLambda(_, pats, body, _, _) ->
         // Start with a clean argMap to prevent lambda params from being converted
         // to EArg. Enclosing function args become locals so this lambda closes over

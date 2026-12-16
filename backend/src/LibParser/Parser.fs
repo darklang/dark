@@ -1238,37 +1238,93 @@ and private parsePipeSegments
     (List.rev segmentsRev, k)
   else
     let pipeR = rng state k
-    let (rhs, k2) = parseInfix state (k + 1)
-    let segmentsRev =
-      match toPipeExpr rhs with
-      | Some seg -> (pipeR, seg) :: segmentsRev
-      | None ->
-        (match rhs with
-         | WT.EUnwrap _ ->
-           errFull
-             state
-             DiagnosticCode.pipeSegment
-             (k + 1)
-             "'?' cannot end a pipe segment"
-             []
-             (Some "wrap the whole pipeline: `(value |> transform)?`")
-         | WT.EInfix(_, (opR, _), _, _) ->
-           let opText =
-             state.toks
-             |> Array.tryFind (fun t -> t.range = opR)
-             |> Option.map (fun t -> t.text)
-             |> Option.defaultValue "=="
-           errFull
-             state
-             DiagnosticCode.pipeSegment
-             (k + 1)
-             $"`|>` binds looser than `{opText}`, so the pipe's last step is the whole `… {opText} …`"
-             []
-             (Some $"wrap the pipe in parentheses: `(value |> transform) {opText} …`")
-         | _ ->
-           err state DiagnosticCode.pipeSegment (k + 1) "unsupported pipe segment") // → diagnostic
-        segmentsRev
-    parsePipeSegments state segmentsRev (if k2 > k then k2 else k + 1)
+    match pipeOperator state (k + 1) with
+    | Some(seg, k2) -> parsePipeSegments state ((pipeR, seg) :: segmentsRev) k2
+    | None ->
+      let (rhs, k2) = parseInfix state (k + 1)
+      let segmentsRev =
+        match toPipeExpr rhs with
+        | Some seg -> (pipeR, seg) :: segmentsRev
+        | None ->
+          (match rhs with
+           | WT.EUnwrap _ ->
+             errFull
+               state
+               DiagnosticCode.pipeSegment
+               (k + 1)
+               "'?' cannot end a pipe segment"
+               []
+               (Some "wrap the whole pipeline: `(value |> transform)?`")
+           | WT.EInfix(_, (opR, _), _, _) ->
+             let opText =
+               state.toks
+               |> Array.tryFind (fun t -> t.range = opR)
+               |> Option.map (fun t -> t.text)
+               |> Option.defaultValue "=="
+             errFull
+               state
+               DiagnosticCode.pipeSegment
+               (k + 1)
+               $"`|>` binds looser than `{opText}`, so the pipe's last step is the whole `… {opText} …`"
+               []
+               (Some
+                 $"wrap the pipe in parentheses: `(value |> transform) {opText} …`")
+           | _ ->
+             err
+               state
+               DiagnosticCode.pipeSegment
+               (k + 1)
+               "a pipe segment is a function, a call, a lambda, a constructor or an operator like `(+) 1`")
+          segmentsRev
+      parsePipeSegments state segmentsRev (if k2 > k then k2 else k + 1)
+
+// `(op) operand` from `i`: the piped value is the left operand, so `x |> (+) 1` is `x + 1`
+and private pipeOperator
+  (state : ParserState)
+  (i : int)
+  : (WT.PipeExpr * int) option =
+  match infixOf (tok state (i + 1)) with
+  | Some op when tok state i = TLParen && tok state (i + 2) = TRParen ->
+    let opR = rng state (i + 1)
+    let k = i + 3
+    if canStartAtom (tok state k) || isNegLitArg state k then
+      let (operand, k2) = parseAtom state k
+      // `x |> (+) a * b` would read as `x + a` and then a stray `* b`
+      if
+        Option.isSome (infixBindingPower (tok state k2))
+        && (rng state k2).start.row = (WT.exprRange operand).end_.row
+        && not (tok state k2 = TBar && barStartsArm state k2)
+      then
+        errFull
+          state
+          DiagnosticCode.pipeSegment
+          k2
+          "an operator in a pipe takes one value on its right"
+          []
+          (Some "wrap the right side in parentheses: `x |> (+) (a * b)`")
+      Some(
+        WT.EPipeInfix(span (rng state i) (WT.exprRange operand), (opR, op), operand),
+        k2
+      )
+    else
+      let text = state.toks[i + 1].text
+      errFull
+        state
+        DiagnosticCode.pipeSegment
+        i
+        $"`({text})` in a pipe needs its right operand"
+        []
+        (Some $"write `x |> ({text}) 1` for `x {text} 1`")
+      let closeR = rng state (i + 2)
+      Some(
+        WT.EPipeInfix(
+          span (rng state i) closeR,
+          (opR, op),
+          WT.EError(zeroWidthAtEnd closeR)
+        ),
+        k
+      )
+  | _ -> None
 
 // convert a parsed pipe RHS expression into a structured pipe segment
 and toPipeExpr (e : WT.Expr) : WT.PipeExpr option =

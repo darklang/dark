@@ -242,6 +242,15 @@ let private desugarTests =
           | PT.EPipe(_, _, [ PT.EPipeLambda(_, pats, _) ]) ->
             Expect.equal (NEList.length pats) 1 "pipe lambda arity"
           | other -> failtest $"expected pipe lambda, got {other}")
+      testCase "an operator pipe segment lowers to EPipeInfix" (fun _ ->
+        match toPT (lowerExpr "x |> (+) 1") with
+        | PT.EPipe(_,
+                   PT.EVariable(_, "x"),
+                   [ PT.EPipeInfix(_,
+                                   PT.InfixFnCall PT.ArithmeticPlus,
+                                   PT.EInt64(_, 1L),
+                                   _) ]) -> ()
+        | other -> failtest $"expected EPipeInfix, got {other}")
       testCase "a type-args-only call seeds a unit placeholder arg" (fun _ ->
         match toPT (lowerExpr "Stdlib.List.empty<String>") with
         | PT.EApply(_, _, [ PT.TString ], args) ->
@@ -1222,7 +1231,8 @@ let private rangeInvariantTests =
             | WT.EPipeLambda(_, _, b, _, _) -> [ b ]
             | WT.EPipeEnum(_, _, _, fs, _) -> fs
             | WT.EPipeFnCall(_, _, _, args) -> args
-            | WT.EPipeVariableOrFnCall _ -> []))
+            | WT.EPipeVariableOrFnCall _ -> []
+            | WT.EPipeInfix(_, _, right) -> [ right ]))
     | WT.EUnwrap(_, operand, _) -> [ operand ]
     | WT.EStatement(_, a, b) -> [ a; b ]
   let rec check (path : string) (violations : ResizeArray<string>) (e : WT.Expr) =
