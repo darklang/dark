@@ -9,7 +9,7 @@ val treePct = 28
 
 
 /// Minimum width of the package column in the workspace.
-val treeMinCols = 26
+val treeMinCols = 28
 
 
 /// Below this width, the workspace hides packages until Ctrl+P opens them.
@@ -360,7 +360,7 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Stdlib.Cli.UI.Focus): String =
     // Align headings with the item names.
     if row.name == "" then "" else "  " + Stdlib.Cli.UI.Colors.dimText(row.name)
   else
-    let indent = Stdlib.String.checkedRepeat("  ", row.depth) |> Stdlib.Result.withDefault("")
+    let indent = Stdlib.String.checkedRepeat(" ", row.depth) |> Stdlib.Result.withDefault("")
     // Mark additions and edits in flat lists. The nested tree uses color alone.
     let uncommitted = row.freshness == Freshness.Uncommitted
     let inChanges = row.depth == 0 && Stdlib.Bool.not(row.isModule)

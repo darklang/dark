@@ -34,6 +34,8 @@ proc noRuntimeError {} {
 
 proc quit {what} {
   press "q\r"
+  want "Quit dark" "q asks before quitting"
+  press "y"
   expect {
     eof { puts $what }
     timeout { fail "q did not exit" }

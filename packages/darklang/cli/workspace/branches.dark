@@ -134,12 +134,13 @@ let leftTitle(state: State): String =
     | WholeTree -> "packages"
     | Changed -> "changed "
 
-  " " + tab(label, "^p", Stdlib.Bool.not(onBranches)) + "   " + tab("branches", "^b", onBranches)
+  // two spaces between, so both fit the tree's narrowest column at 80 wide
+  " " + tab(label, "^p", Stdlib.Bool.not(onBranches)) + "  " + tab("branches", "^b", onBranches)
 
 
 /// Return the package and branch tab positions relative to the left column.
 let leftTitleSpots(): ((Int64 * Int64) * (Int64 * Int64)) =
-  ((1, 13), (15, 27))
+  ((1, 12), (14, 26))
 
 
 /// Handle clicks on the tab labels and branch rows.

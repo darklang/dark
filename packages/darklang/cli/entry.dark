@@ -25,12 +25,12 @@ let executeCliCommand(args: List<String>): UInt8 =
       Stdlib.List.flatten([ flags, outputFlags, Stdlib.List.drop(rest, Stdlib.List.length(flags)) ])
 
   match args with
-  | [] ->
+  | [] | ["--live"] ->
     if initialState.telemetryEnabled then Telemetry.logSessionStart()
     let watch = Stdlib.Host.begin()
 
     // Bare `dark` opens the workspace. The terminal session manages the alternate screen.
-    let workspaceState = Workspace.executeWorkspace(initialState, [])
+    let workspaceState = Workspace.executeWorkspace(initialState, args)
 
     // Exiting before the loop starts means the workspace refused to open; the loop's own exit is 0.
     if workspaceState.isExiting then

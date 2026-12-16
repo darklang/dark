@@ -110,7 +110,11 @@ test fullNamesAfterNav =
       |> Stdlib.Test.equal(walk(root, "Darklang.Stdlib.List.map"))
 
       walk(inList, "Stdlib.String.nope")
-      |> Stdlib.Test.equal(Error("Not found: Stdlib.String.nope")) ])
+      |> Stdlib.Test.equal(Error("Not found: Stdlib.String.nope"))
+
+      // completing a module leaves a trailing dot
+      walk(root, "Darklang.Cli.")
+      |> Stdlib.Test.equal(Ok(Cli.Packages.moduleAt([ "Darklang", "Cli" ]))) ])
 
 
 /// A name a command creates means the same wherever you stand, as a name it looks up does.

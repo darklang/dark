@@ -77,6 +77,7 @@ let renderFull(state: State, size: Stdlib.Cli.Tui.Size): List<Stdlib.Cli.UI.Layo
       | _ -> renderOnboarding(state, r)
 
     match workspace.dialog with
+    | Some(Quit(from)) -> Stdlib.List.concat(content, renderDialog(Dialog.Quit(from), r))
     | Some(dialog) when state.ux == Ux.Workspace ->
       Stdlib.List.concat(content, renderDialog(dialog, r))
     | _ -> Stdlib.List.concat(content, renderPalette(state, r)))

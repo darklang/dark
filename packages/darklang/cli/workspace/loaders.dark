@@ -631,7 +631,15 @@ let builtinDetailLines(branchId: Uuid, item: BodyItem): List<String> =
 /// the right are the same process. The one read of the table: the row's cells ride in `desc`,
 /// tab-separated, so `render` draws what the loader saw and reads nothing.
 let loadProcessItems(): List<BodyItem> =
-  Ps.treeRowsWithIds(SCM.PackageOps.currentBranch(), LanguageTools.Exec.list())
+  // finished and failed workers pile up fast, so only what is still going is listed
+  let going =
+    LanguageTools.Exec.list()
+    |> Stdlib.List.filter(fun p ->
+      match p.status with
+      | Done | Failed(_) -> false
+      | _ -> true)
+
+  Ps.treeRowsWithIds(SCM.PackageOps.currentBranch(), going)
   |> Stdlib.List.map(fun((id, cells)) ->
     BodyItem
       { name = Text.shortId(id)

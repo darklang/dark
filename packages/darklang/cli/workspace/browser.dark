@@ -35,7 +35,7 @@ let browserTitle(section: BrowserSection): String =
   | Conflicts -> "Conflicts"
   | Documentation -> "Documentation"
   | Builtins -> "Builtins"
-  | Processes -> "Processes"
+  | Processes -> "Processes · running and waiting"
   | Traces -> "Recent traces"
 
 
@@ -233,6 +233,14 @@ let browserOpened(state: State, section: BrowserSection): State =
   browserPicked(state, browserFiltered(page, None), 0)
 
 
+/// Recent traces, filtered to the runs that failed.
+let failedRunsOpened(state: State): State =
+  match (browserOpened(state, BrowserSection.Traces)).onboarding.workspace.browser with
+  | Some(page) ->
+    browserPicked(state, browserFiltered(page, Some(Stdlib.Cli.UI.TextField.fromText("✗"))), 0)
+  | None -> state
+
+
 let browserClosed(state: State): State =
   withWorkspace(state, { state.onboarding.workspace with browser = None })
 
@@ -306,32 +314,48 @@ let browserScrolled(state: State, page: BrowserPage, by: Int64): State =
   withBrowser(state, { page with scroll = scroll })
 
 
-/// The review screen and both browsers share the same tab order.
+/// The review screen and both browsers share the same tabs, each with its key.
+val reviewTabKeys = [ ("Review", "^r"), ("History", "h"), ("Conflicts", "f") ]
+
+
+/// Where each tab's label and key sit on the tab row: (label, from, exclusive end).
+let reviewTabSpots(): List<(String * Int64 * Int64)> =
+  let (spots, _end) =
+    reviewTabKeys
+    |> Stdlib.List.fold(([], 1), fun(acc, (label, key)) ->
+      let (sofar, start) = acc
+      let upTo = start + Stdlib.String.length(label) + 1 + Stdlib.String.length(key)
+      (Stdlib.List.append(sofar, (label, start, upTo)), upTo + 5))
+
+  spots
+
+
 let reviewTabs(active: String): String =
-  let tab(label: String): String =
-    if label == active then
-      Stdlib.Cli.UI.Colors.boldText(label)
-    else
-      Stdlib.Cli.UI.Colors.dimText(label)
+  let tab(label: String, key: String): String =
+    (if label == active then
+       Stdlib.Cli.UI.Colors.boldText(label)
+     else
+       Stdlib.Cli.UI.Colors.dimText(label))
+    + " "
+    + Frame.keyChip(key)
 
   " "
-  + tab("Review")
-  + "   ·   "
-  + tab("History")
-  + "   ·   "
-  + tab("Conflicts")
-  + "     tab cycles"
+  + (reviewTabKeys
+     |> Stdlib.List.map(fun((label, key)) -> tab(label, key))
+     |> Stdlib.String.join(Stdlib.Cli.UI.Colors.dimText("  ·  ")))
+  + Stdlib.Cli.UI.Colors.dimText("     tab cycles")
 
 
 let reviewTabClicked(state: State, column: Int64): State =
-  if column >= 1 && column < 7 then
-    browserReview(state)
-  else if column >= 14 && column < 21 then
-    browserOpened(state, BrowserSection.History)
-  else if column >= 28 && column < 37 then
-    browserOpened(state, BrowserSection.Conflicts)
-  else
-    state
+  let hit =
+    reviewTabSpots()
+    |> Stdlib.List.findFirst(fun((_label, from, upTo)) -> column >= from && column < upTo)
+
+  match hit with
+  | Some(("Review", _, _)) -> browserReview(state)
+  | Some(("History", _, _)) -> browserOpened(state, BrowserSection.History)
+  | Some(("Conflicts", _, _)) -> browserOpened(state, BrowserSection.Conflicts)
+  | _ -> state
 
 
 let builtinRowLabel(page: BrowserPage, at: Int64, row: BodyItem): String =
@@ -467,7 +491,7 @@ let browserHints(page: BrowserPage): String =
       | Traces -> [ ("⏎", "open trace") ]
       | Documentation -> [ ("tab", "builtins") ]
       | Builtins -> [ ("⏎", "open"), ("tab", "docs") ]
-      | Processes -> [ ("live", "processes") ]
+      | Processes -> []
 
   Frame.formatHints(
     Stdlib.List.concat(
@@ -513,8 +537,14 @@ let handleBrowserKey(
         | Some(next) -> browserPicked(state, browserFiltered(page, Some(next)), 0)
         | None -> state
     | _ ->
+      let reviewing =
+        page.section == BrowserSection.History || page.section == BrowserSection.Conflicts
+
       match key with
       | Escape -> browserClosed(state)
+      | R when reviewing && modifiers.ctrl -> browserReview(state)
+      | _ when reviewing && ch == Some("h") -> browserOpened(state, BrowserSection.History)
+      | _ when reviewing && ch == Some("f") -> browserOpened(state, BrowserSection.Conflicts)
       | Tab ->
         match page.section with
         | History ->

@@ -61,7 +61,7 @@ let reviewOpened(state: State): State =
               { changes = changes
                 at = first
                 scroll = 0
-                confirming = false
+                confirming = ReviewAsk.Nothing
                 message = None
                 note = "" }) })
 
@@ -98,7 +98,7 @@ let reviewPicked(state: State, mode: ReviewMode, at: Int64): State =
   withWorkspace(
     state,
     { state.onboarding.workspace with
-        review = Some({ mode with at = to, scroll = 0, confirming = false }) })
+        review = Some({ mode with at = to, scroll = 0, confirming = ReviewAsk.Nothing }) })
 
 
 /// Mark the current change reviewed and advance, or remove its mark without moving.
@@ -254,6 +254,18 @@ let reviewDiscarded(state: State, mode: ReviewMode): State =
   | None -> state
 
 
+/// Discard the whole draft, with confirmation already supplied, then reload it.
+let reviewAllDiscarded(state: State): State =
+  let (_ran, output) =
+    captureOutputAnd(fun () -> Registry.executeCommand("discard", classicState(state), [ "-y" ]))
+
+  let said =
+    Stdlib.String.split(Stdlib.String.trimEnd(output), "\n")
+    |> Stdlib.List.filter(fun l -> Stdlib.String.trim(l) != "")
+
+  treeReloaded(reviewRefreshed(onboardingLogged(state, Stdlib.List.append(said, ""))))
+
+
 /// Run tests that exercise the selected change and store the results with it.
 let reviewTestsRun(state: State, mode: ReviewMode): State =
   match Stdlib.List.getAt(mode.changes, mode.at) with
@@ -327,15 +339,17 @@ let handleReviewKey(
         | Some(next) -> continue(withReview(state, { mode with message = Some(next) }))
         | None -> continue(state)
     | None ->
-      if mode.confirming then
+      if mode.confirming != ReviewAsk.Nothing then
         // Only y or Y confirms a discard.
-        if keyChar == Some("y") || keyChar == Some("Y") then
-          continue(reviewDiscarded(state, mode))
-        else
+        if keyChar != Some("y") && keyChar != Some("Y") then
           continue(
             withWorkspace(
               state,
-              { workspace with review = Some({ mode with confirming = false }) }))
+              { workspace with review = Some({ mode with confirming = ReviewAsk.Nothing }) }))
+        else if mode.confirming == ReviewAsk.DiscardAll then
+          continue(reviewAllDiscarded(state))
+        else
+          continue(reviewDiscarded(state, mode))
       else if
         modifiers.ctrl && (key == Stdlib.Cli.Stdin.Key.Key.R || key == Stdlib.Cli.Stdin.Key.Key.C)
       then
@@ -378,7 +392,12 @@ let handleReviewKey(
             continue(
               withWorkspace(
                 state,
-                { workspace with review = Some({ mode with confirming = true }) }))
+                { workspace with review = Some({ mode with confirming = ReviewAsk.DiscardIt }) }))
+          | Some("D") ->
+            continue(
+              withWorkspace(
+                state,
+                { workspace with review = Some({ mode with confirming = ReviewAsk.DiscardAll }) }))
           | Some("c") -> continue(reviewAsksMessage(state, mode))
           | Some("a") -> continue(reviewAllMarked(state, mode))
           | Some("t") -> continue(reviewTestsRun(state, mode))
@@ -504,7 +523,7 @@ let renderReview(
   let shownNames = Stdlib.min(Stdlib.List.length(mode.changes), reviewStackedShown)
   // Reserve space for the heading, names, status or prompt, and separator.
   let underRows =
-    (if Stdlib.Option.isSome(mode.message) || mode.confirming then
+    (if Stdlib.Option.isSome(mode.message) || mode.confirming != ReviewAsk.Nothing then
        3
      else if Stdlib.List.isEmpty(mode.changes) then
        0
@@ -590,7 +609,11 @@ let renderReview(
         heading
         " › " + Stdlib.Cli.UI.TextField.renderInline(field, Stdlib.max(4, listCols - 4)) ]
     | None ->
-      if mode.confirming then
+      if mode.confirming == ReviewAsk.DiscardAll then
+        [ ""
+          traceNote(" Discard all " + Stdlib.display(count) + " uncommitted changes?")
+          dim(" y discards them · any other key keeps them") ]
+      else if mode.confirming == ReviewAsk.DiscardIt then
         [ "", traceNote(" Discard this change?"), dim(" y discards · any other key keeps it") ]
       else if count > 0 && done == count then
         [ ""
@@ -664,7 +687,9 @@ let handleReviewMouse(
     | Some((row, column)) ->
       match ev.button with
       | Left
-        when row == 0 && Stdlib.Option.isNone(mode.message) && Stdlib.Bool.not(mode.confirming) ->
+        when row == 0
+             && Stdlib.Option.isNone(mode.message)
+             && mode.confirming == ReviewAsk.Nothing ->
         Some(Step.Continue(reviewTabClicked(state, column)))
       | Left when column < listCols && row >= 3 && row <= lastNameRow ->
         Some(Step.Continue(reviewPicked(state, mode, first + row - 3)))
@@ -705,6 +730,7 @@ let reviewHints(state: State): String =
         ("h", "history")
         ("f", "conflicts")
         ("d", "discard it")
+        ("D", "discard all")
         ("e", "edit it")
         ("t", "run its tests")
         ("a", "mark all")
