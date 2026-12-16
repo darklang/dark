@@ -244,6 +244,8 @@ let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLa
         draft)
 
     let state = switchUx(withLayout(state, layout), startIn)
+    // only reached with a terminal, so scripts and agents never see the hint
+    let state = if startIn == Ux.Workspace then tourHinted(state) else state
 
     // Launching is what enters the alternate screen and paints the first frame; from here on the renderer
     // diffs, so a keystroke rewrites the rows that changed rather than clearing and repainting.
@@ -252,8 +254,15 @@ let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLa
 
 let helpTour(_state: AppState): String =
   [ "Usage: tour [--live]"
-    "A checklist of things to try in Dark: write and run code, branch, commit, serve, and ask an"
-    "agent. Pick an item and press Enter to run its example. Esc leaves the tour."
+    "Each step offers a line to run, and is ticked off once it works."
+    "Your progress is kept, so you can leave and come back."
+    ""
+    "  ⏎     on an empty line, run the offered line"
+    "  tab   put it on the line to change first"
+    "  ↑↓    pick a step from the list on the left"
+    "  ^n    skip to the next step"
+    "  esc   leave the tour for the workspace; `tour` brings you back"
+    "  q⏎    quit dark"
     ""
     "  --live  follow changes other processes make to the store." ]
   |> Stdlib.String.join("\n")

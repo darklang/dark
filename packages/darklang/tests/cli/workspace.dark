@@ -284,8 +284,7 @@ test promptCommitStaysAtThePrompt =
       |> Stdlib.Test.equal(Some(("", Cli.Workspace.Ux.Workspace))) ])
 
 
-// The checklist offers the selected command and advances within its group. Completing the
-// basics hides the tab on later launches.
+// The checklist offers the selected command and advances within its group.
 test tourChecklist =
   let noMods =
     Stdlib.Cli.Stdin.Modifiers.Modifiers
@@ -316,9 +315,26 @@ test tourChecklist =
   // Checklist entries are identified by topic and command.
   let basics =
     Cli.Workspace.tourBasicItems
-    |> Stdlib.List.map(fun pair -> "the basics :: " + Stdlib.Tuple2.first(pair))
+    |> Stdlib.List.map(fun pair ->
+      "tour/the basics/" + Stdlib.Tuple2.first(pair))
 
-  let ranOne = [ "the basics :: 1 + 2" ]
+  let ranOne = [ "tour/the basics/1 + 2" ]
+  let seenAll =
+    Cli.Workspace.tourTopics |> Stdlib.List.map(fun t -> "seen/tour/" + t)
+
+  let seenButWeb =
+    seenAll |> Stdlib.List.filter(fun id -> id != "seen/tour/the web")
+
+  let t0 = Stdlib.DateTime.fromSeconds(0)
+  let t1 = Stdlib.DateTime.fromSeconds(60)
+  let recorded =
+    let once = Cli.Workspace.onboardingWith([], "tour/the basics/1 + 2", t0)
+
+    let twice =
+      Cli.Workspace.onboardingWith(once, "tour/the web/serve stop", t1)
+
+    Cli.Workspace.onboardingWith(twice, "tour/the basics/1 + 2", t1)
+
   let plain(s: String): String = Stdlib.Cli.Tui.Text.stripSgr(s)
   let down =
     match Cli.Workspace.handleTourKey(
@@ -328,50 +344,102 @@ test tourChecklist =
     | _ -> 0 - 1
 
   Stdlib.Test.all(
-    [ // Show the selected item and its position in the group.
+    [ // The first step explains the tour.
       Cli.Workspace.onboardingSuggestion(there.onboarding)
-      |> Stdlib.Test.equal("1 + 2")
+      |> Stdlib.Test.equal("help tour")
 
       plain(Cli.Workspace.onboardingGuidance(there.onboarding))
-      |> Stdlib.Test.equal("1 of 6 · the basics  Run some code")
+      |> Stdlib.Test.equal("start here · What this tour is, and how to use it")
 
       down |> Stdlib.Test.equal(1)
 
+      // Show the selected item with its group and its position in it.
+      plain(Cli.Workspace.tourGuidance(menuOf([], 1)))
+      |> Stdlib.Test.equal("the basics 1 of 6 · Run some code")
+
       // Completed items remain available to run again.
-      Cli.Workspace.tourSuggestion(menuOf(ranOne, 0))
+      Cli.Workspace.tourSuggestion(menuOf(ranOne, 1))
       |> Stdlib.Test.equal("1 + 2")
 
-      plain(Cli.Workspace.tourGuidance(menuOf(ranOne, 0)))
+      plain(Cli.Workspace.tourGuidance(menuOf(ranOne, 1)))
       |> Stdlib.Test.equal(
         "✓ done · the basics  Run some code    ⏎ runs it again")
 
       // Repeating a command leaves the marks unchanged.
       (Cli.Workspace.tourMarked(
-         { there.onboarding with menu = menuOf(ranOne, 0) })).menu.done
+         { there.onboarding with menu = menuOf(ranOne, 1) })).menu.done
       |> Stdlib.Test.equal(ranOne)
 
       // A completed group waits for the next choice.
-      (plain(Cli.Workspace.tourGuidance(menuOf(basics, 0)))
+      (plain(Cli.Workspace.tourGuidance(menuOf(basics, 1)))
        |> Stdlib.String.startsWith(
          "✓ the basics done.  Want to keep exploring?"))
       |> Stdlib.Test.equal(true)
 
-      // Only the basics are required for completion.
-      Cli.Workspace.tourBasicsDone(menuOf(basics, 0)) |> Stdlib.Test.equal(true)
+      // Finishing a section is recorded once, and a step it lacks then reads as new.
+      Cli.Workspace.tourSectionFinished(menuOf(basics, 1), "the basics")
+      |> Stdlib.Test.equal(true)
 
-      Cli.Workspace.tourBasicsDone(menuOf(Stdlib.List.drop(basics, 1), 0))
+      Cli.Workspace.tourSectionFinished(
+        menuOf(Stdlib.List.drop(basics, 1), 1),
+        "the basics")
       |> Stdlib.Test.equal(false)
 
-      // Each group has a heading, count, items and spacer.
-      (Cli.Workspace.tourRows(menuOf([], 0)) |> Stdlib.List.take(3))
+      Cli.Workspace.tourSectionFinished(
+        menuOf(Stdlib.List.append(basics, "tour/the basics"), 1),
+        "the basics")
+      |> Stdlib.Test.equal(false)
+
+      plain(Cli.Workspace.tourGuidance(menuOf([ "tour/the basics" ], 1)))
+      |> Stdlib.Test.equal("new in the basics · Run some code")
+
+      // Only someone who has opened the tour hears about new items, and only once.
+      Cli.Workspace.tourNewItems([]) |> Stdlib.Test.equal([])
+
+      Cli.Workspace.tourNewItems(seenAll) |> Stdlib.Test.equal([])
+
+      Cli.Workspace.tourNewItems(seenButWeb)
+      |> Stdlib.Test.equal([ "tour/the web" ])
+
+      Cli.Workspace.tourNewItems(
+        Stdlib.List.append(seenButWeb, "hint/tour/the web"))
+      |> Stdlib.Test.equal([])
+
+      Cli.Workspace.tourNewItems(
+        Stdlib.List.concat(
+          seenAll,
+          Stdlib.List.append(Stdlib.List.drop(basics, 1), "tour/the basics")))
+      |> Stdlib.Test.equal([ "tour/the basics/1 + 2" ])
+
+      Cli.Workspace.tourNewHint([]) |> Stdlib.Test.equal(None)
+
+      (Cli.Workspace.tourNewHint([ "tour/the web", "tour/the basics/1 + 2" ])
+       |> Stdlib.Option.map(plain))
       |> Stdlib.Test.equal(
-        [ Cli.Workspace.TourRow.Topic("the basics")
+        Some("new in the tour: more in the basics, the web · dark tour"))
+
+      // Each item done gets its own record, kept from the first time.
+      recorded
+      |> Stdlib.Test.equal(
+        [ Cli.Workspace.OnboardingRecord
+            { item = "tour/the basics/1 + 2", at = t0 }
+
+          Cli.Workspace.OnboardingRecord
+            { item = "tour/the web/serve stop", at = t1 } ])
+
+      // Each group has a heading, count, items and spacer.
+      (Cli.Workspace.tourRows(menuOf([], 0)) |> Stdlib.List.take(5))
+      |> Stdlib.Test.equal(
+        [ Cli.Workspace.TourRow.Topic("start here")
           Cli.Workspace.TourRow.Step(0)
+          Cli.Workspace.TourRow.Gap
+          Cli.Workspace.TourRow.Topic("the basics")
           Cli.Workspace.TourRow.Step(1) ])
 
       Cli.Workspace.tourTopics
       |> Stdlib.Test.equal(
-        [ "the basics"
+        [ "start here"
+          "the basics"
           "look around"
           "save your work"
           "branches"
@@ -1013,7 +1081,7 @@ test tourAgentGroup =
 
       plain(Cli.Workspace.onboardingGuidance(there.onboarding))
       |> Stdlib.Test.equal(
-        "1 of 3  Ask for something in words. Try this, or type your own.")
+        "try with ai 1 of 3 · Ask for something in words. Try this, or type your own.")
 
       // All sample requests share one checklist item.
       Stdlib.List.length(Cli.Workspace.tourIndicesOf("try with ai"))
@@ -1028,11 +1096,7 @@ test tourAgentGroup =
       |> Stdlib.Test.equal(true)
 
       (tick(there), tick(working))
-      |> Stdlib.Test.equal((None, Some(Cli.Workspace.aiTickMs)))
-
-      // Agent requests are optional for completing the basics.
-      Cli.Workspace.tourBasicsDone(there.onboarding.menu)
-      |> Stdlib.Test.equal(false) ])
+      |> Stdlib.Test.equal((None, Some(Cli.Workspace.aiTickMs))) ])
 
 
 // Panel tabs preserve scroll positions and reuse already open items.
