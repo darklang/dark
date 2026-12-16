@@ -129,11 +129,7 @@ test rebaseRepointsTheBranchsCallersOfANameMainChanged =
 
       rebaseOnlyRepoints(dark, "1 caller(s) now point at the parent's version")
       evals(dark, "Tests.App.caller()", "12", "which now runs main's helper")
-      same(
-        draft(dark),
-        [ "followed Tests.App.caller" ],
-        "as a draft change on the branch")
-
+      draftIsEmpty(dark, "committed on the branch by the rebase")
       same(conflicts(dark), [], "with nothing to settle") ])
 
 
@@ -159,11 +155,7 @@ test rebaseRepointsCallersOfCallersAndASecondRebaseDoesNothing =
 
       evals(dark, "Tests.App.g()", "12", "g runs main's f")
       evals(dark, "Tests.App.h()", "112", "and h follows g")
-      same(
-        draft(dark),
-        [ "followed Tests.App.g", "followed Tests.App.h" ],
-        "both follow in the draft")
-
+      draftIsEmpty(dark, "both follow, committed by the rebase")
       same(staleCallers(dark), 0, "and nothing is stale")
       says(
         dark,
@@ -172,12 +164,7 @@ test rebaseRepointsCallersOfCallersAndASecondRebaseDoesNothing =
         "a second rebase has nothing to do")
 
       evals(dark, "Tests.App.h()", "112", "and changes nothing")
-      same(
-        draft(dark),
-        [ "followed Tests.App.g", "followed Tests.App.h" ],
-        "the draft is as it was")
-
-      commit(dark, "follow main")
+      draftIsEmpty(dark, "the draft is still empty")
       switch(dark, "main")
       merge(dark, "feat")
       evals(dark, "Tests.App.h()", "112", "the merge lands it on main")
@@ -205,7 +192,7 @@ test rebaseWhereTheBranchBothCallsAndChangesNamesMainChanged =
         "you also touched:\n  Tests.App.k",
         "the rebase names k, which both changed")
 
-      same(draft(dark), [ "followed Tests.App.g" ], "g follows main's f")
+      draftIsEmpty(dark, "g follows main's f, committed by the rebase")
       evals(dark, "Tests.App.k()", "30", "the branch runs main's newer k")
       evals(dark, "Tests.App.g()", "32", "so g is main's f plus main's k")
       same(
@@ -218,7 +205,6 @@ test rebaseWhereTheBranchBothCallsAndChangesNamesMainChanged =
         [ "Tests.App.k: main kept over feat (later-origin-ts)" ],
         "k is recorded on the branch")
 
-      commit(dark, "follow main")
       switch(dark, "main")
       says(
         dark,
@@ -332,3 +318,69 @@ test rebaseKeepsTheBranchsEditOverMainsFollowedCopy =
       evals(dark, "Tests.App.g()", "10", "the branch runs main's g")
       evals(dark, "Tests.App.f()", "30", "and its own f, calling it")
       evals(dark, "Tests.App.h()", "30", "and h follows that f") ])
+
+
+// Main added a field to P and edited mk for it; the branch edited mk too, and main's newer edit won.
+// Only mk is a conflict: pay merely followed on both sides. The branch's mk, which no longer builds,
+// is recorded and not left in the draft.
+test rebaseLeavesNoUnnamedLoserInTheDraft = scenario(fun dark ->
+  let path = Cli.Tests.Instance.home(dark) + "/m.dark"
+  let write(source: String): Stdlib.Test.Result =
+    match Stdlib.Cli.File.writeAtomic(path, source) with
+    | Ok(_) -> Stdlib.Test.Result.Pass
+    | Error(e) ->
+      Stdlib.Test.fail($"could not write {path}: {Stdlib.display(e)}")
+
+  [ write(
+      "type P = { amt: Int64 }\nlet mk(x: Int64): P = P { amt = x }\nlet pay(x: Int64): Int64 = mk(x).amt")
+
+    run(dark, [ "import", path, "/Tests.Rb" ])
+    commit(dark, "base")
+    switch(dark, "feat")
+    write("let mk(x: Int64): P = P { amt = x * 100 }")
+    run(dark, [ "import", path, "/Tests.Rb" ])
+    commit(dark, "feat: mk times 100")
+    switch(dark, "main")
+    write(
+      "type P = { amt: Int64, ref: String }\nlet mk(x: Int64): P = P { amt = x, ref = \"r\" }")
+
+    run(dark, [ "import", path, "/Tests.Rb" ])
+    commit(dark, "main adds ref")
+    switch(dark, "feat")
+    says(dark, [ "rebase" ], "1 conflict(s)", "the rebase counts mk alone")
+    same(
+      conflicts(dark),
+      [ "Tests.Rb.mk: main kept over feat (later-origin-ts)" ],
+      "and records mk alone")
+
+    draftIsEmpty(dark, "the losing mk is not left in the draft")
+    evals(dark, "Tests.Rb.pay(1)", "1", "pay follows main's mk")
+    switch(dark, "main")
+    merge(dark, "feat")
+    evals(dark, "Tests.Rb.pay(1)", "1", "and the merge goes through") ])
+
+
+// Main's f and h only followed its change to g; the branch edited f, and its h followed that. No
+// name was edited on both sides, so nothing is recorded, and what the rebase repointed is committed.
+test rebaseRecordsNothingForFollowedCopies =
+  scenario(fun dark ->
+    [ save(dark, "Tests.App.g", "(): Int64 = 1")
+      save(dark, "Tests.App.f", "(): Int64 = Tests.App.g() * 2")
+      save(dark, "Tests.App.h", "(): Int64 = Tests.App.f() + 0")
+      commit(dark, "base")
+      switch(dark, "feat")
+      save(dark, "Tests.App.f", "(): Int64 = Tests.App.g() * 3")
+      commit(dark, "feat: f times 3")
+      switch(dark, "main")
+      save(dark, "Tests.App.g", "(): Int64 = 10")
+      commit(dark, "main changes g")
+      switch(dark, "feat")
+      doesNotSay(
+        dark,
+        [ "rebase" ],
+        "conflict(s)",
+        "the rebase counts no conflict")
+
+      same(conflicts(dark), [], "and records none")
+      draftIsEmpty(dark, "its repoints are committed")
+      evals(dark, "Tests.App.h()", "30", "h follows the branch's f") ])
