@@ -140,9 +140,10 @@ Different contracts, which is why they are in different places:
 - `workloads/ui/workspace.dark` is the interactive CLI with no terminal, at 120x40: at
   `PERF_ITERS=0` process start to the workspace's first frame painted to a string, at N that plus N
   keys, which `PERF_UI` picks: Down/Up in the package tree at `List.map` (`keypress`), Down
-  through `List` (`keyWalk`, every row new), Up/Down at the prompt (`homeKey`), Down through
-  Stdlib's modules (`moduleKey`). Releases from before the workbench was removed ship
-  `ui/workbench.dark` instead, and `_ui.py` runs that for them, so their numbers measure the
+  through `List` (`keyWalk`, every row new), Down through Stdlib's modules (`moduleKey`), typing
+  at the prompt (`typeKey`), opening and closing `List.map` in the side panel (`panelKey`), and
+  opening and closing the review (`reviewKey`). Releases from before the workbench was removed
+  ship `ui/workbench.dark` instead, and `_ui.py` runs that for them, so their numbers measure the
   workbench. `_ui.py` runs it at 0, then each at 1 and 1+N, and `gate` budgets the first
   frame and the difference per key: VM instructions, which repeat exactly, allocation, which sees
   the builtins where most of a keypress goes, and SQL statements. Wall time is printed beside them

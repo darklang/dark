@@ -7,8 +7,10 @@
 // PERF_ITERS=n presses n keys, per PERF_UI:
 //   keypress  the package tree at Darklang.Stdlib.List with `map` selected, Down and Up in turn
 //   keyWalk   the same start, Down every time: n rows, each selected for the first time
-//   homeKey   the prompt, Up and Down in turn: the keys that reach the workspace's prompt layer
 //   moduleKey the tree inside Darklang.Stdlib on its first module, Down every time
+//   typeKey   the prompt at `view Stdlib.List.`, `m` and Backspace in turn, each refreshing the completions
+//   panelKey  the tree at `map`, Enter and ^w in turn: the side panel opens on it and closes
+//   reviewKey the prompt, ^r in turn: the review opens and closes
 // Each press is what the CLI does per key: `onKey`, `refresh`, the view, and the diff against the last
 // frame. `gate` runs this at 1 and 1+N, so the setup cancels.
 //
@@ -27,24 +29,33 @@ type Screen =
     terminal: Stdlib.Cli.Tui.TerminalSession.State
     bytes: Int64 }
 
+type Press =
+  { key: Stdlib.Cli.Stdin.Key.Key
+    mods: Stdlib.Cli.Stdin.Modifiers.Modifiers
+    char: Stdlib.Option.Option<String> }
+
 let size = Stdlib.Cli.Tui.Size { width = 120s, height = 40s }
 let noMods = Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 let ctrl = Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 let c = Darklang.Cli.Workspace.component()
+
+let plain(key: Stdlib.Cli.Stdin.Key.Key): Press =
+  Press { key = key, mods = noMods, char = Stdlib.Option.Option.None }
+
+let withCtrl(key: Stdlib.Cli.Stdin.Key.Key): Press =
+  Press { key = key, mods = ctrl, char = Stdlib.Option.Option.None }
 
 let present(prev: Darklang.Cli.Workspace.State, next: Darklang.Cli.Workspace.State, terminal: Stdlib.Cli.Tui.TerminalSession.State): Screen =
   let state = c.refresh(prev, next)
   let p = Stdlib.Cli.Tui.TerminalSession.preparePresentAtSize(terminal, size, c.view(state, size))
   Screen { state = state, terminal = p.state, bytes = Stdlib.String.length(p.output) }
 
-let pressWith(s: Screen, key: Stdlib.Cli.Stdin.Key.Key, mods: Stdlib.Cli.Stdin.Modifiers.Modifiers): Screen =
-  match c.onKey(s.state, key, mods, Stdlib.Option.Option.None) with
+let press(s: Screen, p: Press): Screen =
+  match c.onKey(s.state, p.key, p.mods, p.char) with
   | Stay(next) -> present(s.state, next, s.terminal)
   | Save(next) -> present(s.state, next, s.terminal)
   | Exit(_) -> s
   | Launch(_, _) -> s
-
-let press(s: Screen, key: Stdlib.Cli.Stdin.Key.Key): Screen = pressWith(s, key, noMods)
 
 let rows(s: Screen): List<Darklang.Cli.Workspace.TreeRow> = s.state.onboarding.tree.rows
 
@@ -66,24 +77,23 @@ let select(s: Screen, path: List<String>): Screen =
   | None -> s
 
 let unfold(s: Screen, path: List<String>): Screen =
-  press(select(s, path), Stdlib.Cli.Stdin.Key.Key.RightArrow)
+  press(select(s, path), plain(Stdlib.Cli.Stdin.Key.Key.RightArrow))
 
-// The bytes painted, or -1 once a Down did not move: the list ran out, and the rest would be repeats.
-let pressN(s: Screen, n: Int64, bytes: Int64, alternate: Bool, moved: Screen -> Int64): Int64 =
+// <param first> and <param second> in turn. The bytes painted, or -1 once a walk stopped moving:
+// the list ran out, and the rest would be repeats.
+let pressN(s: Screen, n: Int64, bytes: Int64, first: Press, second: Press, walk: Bool): Int64 =
   if n <= 0s then
     bytes
   else
-    let up = alternate && (n % 2s == 0s)
-    let key = if up then Stdlib.Cli.Stdin.Key.Key.UpArrow else Stdlib.Cli.Stdin.Key.Key.DownArrow
-    let next = press(s, key)
-    if Stdlib.Bool.not(alternate) && moved(next) == moved(s) then
+    let next = press(s, if n % 2s == 0s then second else first)
+    if walk && next.state.onboarding.tree.selected == s.state.onboarding.tree.selected then
       0s - 1s
     else
-      pressN(next, n - 1s, bytes + next.bytes, alternate, moved)
+      pressN(next, n - 1s, bytes + next.bytes, first, second, walk)
 
-let measure(start: Screen, n: Int64, alternate: Bool): Unit =
+let measure(start: Screen, n: Int64, first: Press, second: Press, walk: Bool): Unit =
   let t0 = Darklang.Cli.Telemetry.now()
-  let bytes = pressN(start, n, 0s, alternate, fun s -> s.state.onboarding.tree.selected)
+  let bytes = pressN(start, n, 0s, first, second, walk)
   let t1 = Darklang.Cli.Telemetry.now()
   if bytes < 0s then
     Stdlib.printLine("ran out of rows after " + (selectedName(start)))
@@ -105,24 +115,28 @@ let first = Stdlib.Cli.Tui.TerminalSession.preparePresentAtSize(Stdlib.Cli.Tui.T
 let screen = Screen { state = start, terminal = first.state, bytes = Stdlib.String.length(first.output) }
 let n = iters()
 let workload = Stdlib.Env.get("PERF_UI") |> Stdlib.Option.withDefault("keypress")
+let down = plain(Stdlib.Cli.Stdin.Key.Key.DownArrow)
 
 if n == 0s then
   Stdlib.printLine("first frame " + (Stdlib.display(screen.bytes)) + " bytes")
-else if workload == "homeKey" then
-  // The prompt has focus at startup; with no history, Up and Down leave it as it is.
-  let t0 = Darklang.Cli.Telemetry.now()
-  let bytes = pressN(screen, n, 0s, true, fun s -> 0s)
-  let t1 = Darklang.Cli.Telemetry.now()
-  Stdlib.printLine("elapsed_ms=" + (Stdlib.display(t1 - t0)) + " keys=" + (Stdlib.display(n)) + " bytes=" + (Stdlib.display(bytes)))
+else if workload == "reviewKey" then
+  let r = withCtrl(Stdlib.Cli.Stdin.Key.Key.R)
+  measure(screen, n, r, r, false)
+else if workload == "typeKey" then
+  let o = screen.state.onboarding
+  let typed =
+    { screen.state with onboarding = { o with field = Stdlib.Cli.UI.TextField.fromText("view Stdlib.List.") } }
+  let m = Press { key = Stdlib.Cli.Stdin.Key.Key.M, mods = noMods, char = Stdlib.Option.Option.Some("m") }
+  measure(present(screen.state, typed, screen.terminal), n, m, plain(Stdlib.Cli.Stdin.Key.Key.Backspace), false)
 else
   // ^p gives the tree the keyboard.
-  let inTree = pressWith(screen, Stdlib.Cli.Stdin.Key.Key.P, ctrl)
+  let inTree = press(screen, withCtrl(Stdlib.Cli.Stdin.Key.Key.P))
   let stdlib = unfold(unfold(inTree, [ "Darklang" ]), [ "Darklang", "Stdlib" ])
   if workload == "moduleKey" then
     let firstModule =
       Stdlib.List.findFirst(rows(stdlib), fun r -> r.isModule && Stdlib.List.length(r.path) == 3s)
     match firstModule with
-    | Some(row) -> measure(select(stdlib, row.path), n, false)
+    | Some(row) -> measure(select(stdlib, row.path), n, down, down, true)
     // Without this a reshaped Stdlib would quietly measure keys somewhere else.
     | None -> Stdlib.printLine("no modules in Darklang.Stdlib")
   else
@@ -130,5 +144,9 @@ else
     // Without this a renamed module would quietly measure keys elsewhere instead.
     if selectedName(atMap) != "Darklang.Stdlib.List.map" then
       Stdlib.printLine("did not reach Darklang.Stdlib.List.map")
+    else if workload == "panelKey" then
+      measure(atMap, n, plain(Stdlib.Cli.Stdin.Key.Key.Enter), withCtrl(Stdlib.Cli.Stdin.Key.Key.W), false)
+    else if workload == "keyWalk" then
+      measure(atMap, n, down, down, true)
     else
-      measure(atMap, n, workload != "keyWalk")
+      measure(atMap, n, down, plain(Stdlib.Cli.Stdin.Key.Key.UpArrow), false)

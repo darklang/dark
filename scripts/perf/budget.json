@@ -63,44 +63,60 @@
   },
   "ui": {
     "keys": 10,
-    "note": "The interactive CLI at 120x40, from scripts/perf/workloads/ui/workspace.dark (see scripts/perf/_ui.py): VM instructions, which repeat exactly, and allocation, which sees the builtins where most of a keypress goes. firstFrame is process start to the workspace's first frame built and painted to a string; each other entry is one key, handled and the next frame built and diffed: keypress Down or Up in the package tree at Darklang.Stdlib.List.map, keyWalk Down through List (every row new), homeKey Up or Down at the prompt, moduleKey Down through Stdlib's modules. Budgets recorded before the workbench was removed measured the workbench; re-record them. Keys also budget SQL statements, which repeat exactly. Recorded by `scripts/perf/gate --published --update` with the rest.",
+    "note": "The interactive CLI at 120x40, from scripts/perf/workloads/ui/workspace.dark (see scripts/perf/_ui.py): VM instructions, which repeat exactly, and allocation, which sees the builtins where most of a keypress goes. firstFrame is process start to the workspace's first frame built and painted to a string; each other entry is one key, handled and the next frame built and diffed: keypress Down or Up in the package tree at Darklang.Stdlib.List.map, keyWalk Down through List (every row new), moduleKey Down through Stdlib's modules, typeKey `m` or Backspace at a prompt reading `view Stdlib.List.` (each refreshes the completions), panelKey Enter or ^w on List.map (the side panel opens on it or closes), reviewKey ^r (the review opens or closes). Keys also budget SQL statements, which repeat exactly. Recorded by `scripts/perf/gate --published --update` with the rest.",
     "firstFrame": {
       "instructionsTolerance": 0.05,
       "allocatedTolerance": 0.03,
-      "instructions": 80188,
-      "allocated": 30179768
+      "instructions": 69835,
+      "allocated": 35849232
     },
     "keypress": {
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.03,
-      "instructions": 99821,
-      "allocated": 35320798,
+      "instructions": 39218,
+      "allocated": 1182492,
       "sqlTolerance": 0,
-      "sql": 184
+      "sql": 1
     },
     "keyWalk": {
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.05,
       "sqlTolerance": 0,
-      "instructions": 85462,
-      "allocated": 4744240,
-      "sql": 39
-    },
-    "homeKey": {
-      "instructionsTolerance": 0.02,
-      "allocatedTolerance": 0.05,
-      "sqlTolerance": 0,
-      "instructions": 27100,
-      "allocated": 1278812,
+      "instructions": 39936,
+      "allocated": 1259629,
       "sql": 1
     },
     "moduleKey": {
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.05,
       "sqlTolerance": 0,
-      "instructions": 70365,
-      "allocated": 6001556,
-      "sql": 20
+      "instructions": 36810,
+      "allocated": 1187554,
+      "sql": 1
+    },
+    "typeKey": {
+      "instructionsTolerance": 0.02,
+      "allocatedTolerance": 0.05,
+      "sqlTolerance": 0,
+      "instructions": 30210,
+      "allocated": 2430313,
+      "sql": 8
+    },
+    "panelKey": {
+      "instructionsTolerance": 0.02,
+      "allocatedTolerance": 0.05,
+      "sqlTolerance": 0,
+      "instructions": 776831,
+      "allocated": 27754012,
+      "sql": 12
+    },
+    "reviewKey": {
+      "instructionsTolerance": 0.02,
+      "allocatedTolerance": 0.05,
+      "sqlTolerance": 0,
+      "instructions": 24144,
+      "allocated": 926365,
+      "sql": 2
     }
   }
 }
