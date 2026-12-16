@@ -88,7 +88,6 @@
 1 Darklang.Cli.Workspace.experimentSearchText Darklang.Stdlib.String.repeat
 1 Darklang.Cli.Workspace.keysLines Darklang.Stdlib.String.repeat
 1 Darklang.Cli.Workspace.launch Darklang.Stdlib.Cli.Sys.hostname
-1 Darklang.Cli.Workspace.loadBuiltinItems Darklang.Stdlib.List.sort
 1 Darklang.Cli.Workspace.onboardingLayout Darklang.Stdlib.List.repeat
 1 Darklang.Cli.Workspace.renderCompletions Darklang.Stdlib.String.repeat
 1 Darklang.Cli.Workspace.renderExperimentForm Darklang.Stdlib.String.repeat

@@ -41,6 +41,7 @@ val knownGroups =
     ("secret", "Secrets")
     ("date", "DateTime")
     ("math", "Math")
+    ("operators", "Operators")
     ("bitwise", "Bitwise")
     ("crypto", "Crypto")
     ("x509", "X509")
@@ -67,6 +68,25 @@ val knownGroups =
     ("print", "Print") ]
 
 
+/// The generic operators, which share no prefix.
+val operators =
+  [ "add"
+    "subtract"
+    "multiply"
+    "divide"
+    "modulo"
+    "power"
+    "negate"
+    "equals"
+    "notEquals"
+    "lessThan"
+    "lessThanOrEqualTo"
+    "greaterThan"
+    "greaterThanOrEqualTo"
+    "shiftLeft"
+    "shiftRight" ]
+
+
 // Extract the group prefix from a camelCase builtin name
 let extractGroup(name: String): String =
   let endsAWord(prefix: String): Bool =
@@ -86,6 +106,7 @@ let extractGroup(name: String): String =
 
   match known with
   | Some(prefix) -> prefix
+  | None when Stdlib.List.contains(operators, name) -> "operators"
   | None ->
     let groupChars =
       Stdlib.List.takeWhile(Stdlib.String.toList(name), fun c ->
@@ -101,6 +122,7 @@ let getDisplayName(prefix: String): String =
   let found = Stdlib.List.findFirst(knownGroups, fun((groupPrefix, _)) -> groupPrefix == prefix)
   match found with
   | Some((_, displayName)) -> displayName
+  | None when prefix == "other" -> "Other"
   | None -> Stdlib.String.toUppercase(prefix)
 
 
@@ -137,6 +159,70 @@ let sortGroups(
   Stdlib.List.concat(knownInOrder, unknown)
 
 
+/// <param fns> by group, in display order. Unnamed prefixes with fewer than three fns go
+/// into one "other" group at the end.
+let groups(
+  fns: List<LanguageTools.BuiltinFunction>)
+  : List<(String * List<LanguageTools.BuiltinFunction>)> =
+  let byPrefix =
+    fns
+    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, fn) ->
+      let group = extractGroup(fn.name.name)
+      let existing = Stdlib.Dict.get(acc, group) |> Stdlib.Option.withDefault([])
+      Stdlib.Dict.set(acc, group, Stdlib.List.append(existing, fn)))
+    |> Stdlib.Dict.toEntries
+
+  let small(group: (String * List<LanguageTools.BuiltinFunction>)): Bool =
+    let (prefix, list) = group
+    Stdlib.Bool.not(isKnownGroup(prefix)) && Stdlib.List.length(list) < 3
+
+  let other =
+    byPrefix
+    |> Stdlib.List.filter(small)
+    |> Stdlib.List.map(fun((_, list)) -> list)
+    |> Stdlib.List.flatten
+    |> Stdlib.List.sortBy(fun fn -> fn.name.name)
+
+  let named = sortGroups(byPrefix |> Stdlib.List.filter(fun g -> Stdlib.Bool.not(small(g))))
+  if Stdlib.List.isEmpty(other) then
+    named
+  else
+    Stdlib.List.append(named, ("other", other))
+
+
+/// `(a: Int64, b: Int64) -> Int64`, with `Stdlib.Option.Option<…>` for package types.
+let signature(branchId: Uuid, fn: LanguageTools.BuiltinFunction): String =
+  let params =
+    fn.parameters
+    |> Stdlib.List.map(fun p ->
+      $"{p.name}: {PrettyPrinter.RuntimeTypes.typeReference(branchId, p.type)}")
+    |> Stdlib.String.join(", ")
+
+  let ret = PrettyPrinter.RuntimeTypes.typeReference(branchId, fn.returnType)
+  // every type here is under Darklang, so the prefix only adds width
+  Stdlib.String.replaceAll($"({params}) -> {ret}", "Darklang.", "")
+
+
+/// `27 fns · pure`, `20 fns · 18 impure`, `46 fns · all impure`
+let groupSummary(fns: List<LanguageTools.BuiltinFunction>): String =
+  let count = Stdlib.List.length(fns)
+  let impure =
+    fns
+    |> Stdlib.List.filter(fun fn -> fn.purity == LanguageTools.BuiltinFunctionPurity.Impure)
+    |> Stdlib.List.length
+
+  let purity =
+    if impure == 0 then
+      "pure"
+    else if impure == count then
+      "all impure"
+    else
+      Stdlib.display(impure) + " impure"
+
+  let noun = if count == 1 then " fn · " else " fns · "
+  Stdlib.display(count) + noun + purity
+
+
 /// The builtin values whose name contains <param filter>, or all of them without one.
 let matchingValues(filter: Option<String>): List<LanguageTools.BuiltinValue> =
   let all = LanguageTools.allBuiltinValues()
@@ -159,19 +245,7 @@ let execute(state: AppState, args: List<String>): AppState =
     | [pattern] -> Some(pattern)
     | _ -> None
 
-  let grouped =
-    allBuiltins
-    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, fn) ->
-      let group = extractGroup(fn.name.name)
-      let existing =
-        match Stdlib.Dict.get(acc, group) with
-        | Some(list) -> list
-        | None -> []
-
-      Stdlib.Dict.set(acc, group, Stdlib.List.append(existing, fn)))
-
-  let allGroups = Stdlib.Dict.toEntries(grouped)
-  let sortedGroups = sortGroups(allGroups)
+  let sortedGroups = groups(allBuiltins)
   let filteredGroups =
     match filter with
     | None -> sortedGroups
@@ -199,18 +273,9 @@ let execute(state: AppState, args: List<String>): AppState =
 
       fns
       |> Stdlib.List.iter(fun fn ->
-        let branchId = SCM.Branch.mainBranchId
-        let params =
-          fn.parameters
-          |> Stdlib.List.map(fun p ->
-            let typStr = PrettyPrinter.RuntimeTypes.typeReference(branchId, p.type)
-            $"{p.name}: {typStr}")
-          |> Stdlib.String.join(", ")
-
-        let returnTypeStr = PrettyPrinter.RuntimeTypes.typeReference(branchId, fn.returnType)
         let suffix = if withPurity then $" {purityTag(fn.purity)}" else ""
         Stdlib.printLine(
-          $"  {fn.name.name}{versionSuffix(fn.name.version)}({params}) -> {returnTypeStr}{suffix}")))
+          $"  {fn.name.name}{versionSuffix(fn.name.version)}{signature(SCM.Branch.mainBranchId, fn)}{suffix}")))
   else
     // Compact output: comma-separated names
     filteredGroups

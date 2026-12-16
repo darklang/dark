@@ -80,3 +80,30 @@ test builtinValuesAreListedAndFiltered =
   let matching = has(Some("bytes"))
   let other = has(Some("json"))
   (unfiltered, matching, other) |> Stdlib.Test.equal((true, true, false))
+
+
+// Generic operators share one group, and one-off prefixes fold into "Other" at the end.
+test operatorsAndOddOnesAreGrouped =
+  let groups = Cli.Builtins.groups(LanguageTools.allBuiltinFns())
+  let names = groups |> Stdlib.List.map(fun((p, _)) -> p)
+  let operators =
+    Stdlib.List.findFirst(groups, fun((p, _)) -> p == "operators")
+    |> Stdlib.Option.map(fun((_, fns)) ->
+      Stdlib.List.map(fns, fun f -> f.name.name))
+    |> Stdlib.Option.withDefault([])
+
+  (
+    Stdlib.List.contains(operators, "add"),
+    Stdlib.List.contains(names, "add"),
+    Stdlib.List.last(names),
+    Cli.Builtins.getDisplayName("other"))
+  |> Stdlib.Test.equal((true, false, Some("other"), "Other"))
+
+
+test groupSummaryNotesPurity =
+  [ Cli.Builtins.groupSummary([])
+
+    Cli.Builtins.groupSummary(
+      LanguageTools.allBuiltinFns()
+      |> Stdlib.List.filter(fun f -> f.name.name == "add")) ]
+  |> Stdlib.Test.equal([ "0 fns · pure", "1 fn · pure" ])
