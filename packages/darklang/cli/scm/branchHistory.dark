@@ -193,7 +193,9 @@ let executeDiffCmd(state: AppState, args: List<String>): AppState =
       let r = Commit.review(state)
       Output.answer(state, (fun () -> state), fun () ->
         ScmJson.DraftDiffJson
-          { draftOps = (SCM.Draft.counts()).ops, changed = r.items, removed = r.removed })
+          { draftOps = (SCM.Draft.counts(state.currentBranchId)).ops
+            changed = r.items
+            removed = r.removed })
     | _ -> Status.printDraft(state)
   | [id] ->
     match resolveRef(id) with

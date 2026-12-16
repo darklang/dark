@@ -105,7 +105,11 @@ test collapsingKeepsOneNamingPerName =
   let before = Authoring.fnHash(m, "c")
   let draftBefore = draftCount()
   let collapsed = SCM.Draft.collapse()
-  let history = SCM.Propagation.authoringOrder(Authoring.loc(m, "c"))
+  let history =
+    SCM.Propagation.authoringOrder(
+      SCM.PackageOps.currentBranch(),
+      Authoring.loc(m, "c"))
+
   Test.all(
     [ Authoring.ok(setup)
       (collapsed |> Result.map(fun n -> n > 0)) |> Test.equal(Ok(true))

@@ -53,8 +53,7 @@ type ScmStatus =
 
 /// Read the whole SCM picture for <param branchId>.
 let readScmStatus(branchId: Uuid): ScmStatus =
-  // Read from <param branchId>. The process may still be on the previous branch after a switch.
-  scmStatusFrom(branchId, SCM.PackageOps.onBranch(branchId, fun () -> SCM.Draft.read()))
+  scmStatusFrom(branchId, SCM.Draft.read(branchId))
 
 
 /// `readScmStatus` over a draft already read.

@@ -272,7 +272,8 @@ let executeMerge(
         if Cli.UI.Prompt.canAsk() then
           Stderr.ok("  not merged.")
         else
-          Stderr.line(Prompt.refuseWithoutTerminal("Merge", state.commandLine))
+          Stderr.line(
+            Prompt.refuseWithoutTerminal("Merge", state.currentBranchId, state.commandLine))
 
         failed(state)
       else
@@ -289,7 +290,7 @@ let executeMerge(
           // start resolving again the day someone reuses it. Move to the parent, and SAY so: changing where
           // the next edit lands without mentioning it is a surprise.
           let landedOn =
-            if SCM.PackageOps.currentBranch() == branchId then
+            if state.currentBranchId == branchId then
               let (parentId, _) = parentOf(branchId)
               let _ = SCM.PackageOps.selectBranch(parentId)
               let _ = printOk($"now on {whereLabel(parentId)} -- that's where the next edit lands.")
@@ -403,8 +404,8 @@ let mergeHelp(_state: AppState): String =
 /// On main there is no such branch, and the answer is the usage line rather than a guess. `dark diff`
 /// already works this way for the same reason: the commonest form of the question is the one you are
 /// standing in, and making it the only form you cannot type is a papercut you pay every time.
-let bareTargetBranch(verb: String): Result<String, Unit> =
-  match SCM.PackageOps.currentBranch() with
+let bareTargetBranch(branchId: Uuid, verb: String): Result<String, Unit> =
+  match branchId with
   | id when SCM.Branch.isMain(id) ->
     printError($"on main there is no branch to {verb}.")
     Stderr.usage($"{verb} <branch>")
@@ -424,7 +425,7 @@ let executeMergeBare(
   typeErrors: TypeErrors,
   testFailures: TestFailures)
   : AppState =
-  match bareTargetBranch("merge") with
+  match bareTargetBranch(state.currentBranchId, "merge") with
   | Error(_) -> failed(state)
   | Ok(name) ->
     let previewed = executeMergePreview(state, name, Preview.BeforeAsking)
@@ -434,7 +435,7 @@ let executeMergeBare(
       if Cli.UI.Prompt.canAsk() then
         Stderr.ok("  not merged.")
       else
-        Stderr.line(Prompt.refuseWithoutTerminal("Merge", state.commandLine))
+        Stderr.line(Prompt.refuseWithoutTerminal("Merge", state.currentBranchId, state.commandLine))
 
       failed(previewed)
     else
@@ -479,7 +480,7 @@ let executeMergeCmd(state: AppState, args: List<String>): AppState =
     match rest with
     | [] ->
       if dryRun then
-        match bareTargetBranch("merge") with
+        match bareTargetBranch(state.currentBranchId, "merge") with
         | Ok(name) -> executeMergeDryRun(state, name)
         | Error(_) -> failed(state)
       else
@@ -500,11 +501,11 @@ let executeMergeCmd(state: AppState, args: List<String>): AppState =
 let executeRebaseCmd(state: AppState, args: List<String>): AppState =
   match args with
   | [] ->
-    match bareTargetBranch("rebase") with
+    match bareTargetBranch(state.currentBranchId, "rebase") with
     | Ok(name) -> executeRebase(state, name)
     | Error(_) -> failed(state)
   | ["--dry-run"] ->
-    match bareTargetBranch("rebase") with
+    match bareTargetBranch(state.currentBranchId, "rebase") with
     | Ok(name) -> executeRebaseDryRun(state, name)
     | Error(_) -> failed(state)
   | [id] -> executeRebase(state, id)

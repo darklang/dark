@@ -313,25 +313,25 @@ type Detection =
     blocked: List<String> }
 
 
-let detectWithOutdated(outdated: Result<List<Finding>, String>): Detection =
+let detectWithOutdated(branchId: Uuid, outdated: Result<List<Finding>, String>): Detection =
   let (outdated, outdatedBlocked) =
     match outdated with
     | Ok(fs) -> (fs, [])
     | Error(e) -> ([], [ e ])
 
   Detection
-    { findings = List.flatten([ outdated, detectRivalImplementations(PackageOps.currentBranch()) ])
+    { findings = List.flatten([ outdated, detectRivalImplementations(branchId) ])
       blocked = outdatedBlocked }
 
 
 /// Findings that have not been acknowledged.
-let pendingWithOutdated(outdated: Result<List<Finding>, String>): Detection =
+let pendingWithOutdated(branchId: Uuid, outdated: Result<List<Finding>, String>): Detection =
   let ackedSet =
     ackedIds()
     |> List.map(fun a -> (a, true))
     |> Dict.fromEntries
 
-  let detected = detectWithOutdated(outdated)
+  let detected = detectWithOutdated(branchId, outdated)
 
   // Blockers pass through: an ack answers a finding, and a detector that never ran produced none.
   Detection
@@ -347,12 +347,12 @@ let pendingWithOutdated(outdated: Result<List<Finding>, String>): Detection =
       blocked = detected.blocked }
 
 
-let detectAll(): Detection =
-  detectWithOutdated(outdatedUsagesOn(PackageOps.currentBranch()))
+let detectAll(branchId: Uuid): Detection =
+  detectWithOutdated(branchId, outdatedUsagesOn(branchId))
 
 
-let pending(): Detection =
-  pendingWithOutdated(outdatedUsagesOn(PackageOps.currentBranch()))
+let pending(branchId: Uuid): Detection =
+  pendingWithOutdated(branchId, outdatedUsagesOn(branchId))
 
 
 /// Record "I've seen this one, leave it" -- as an OP, so the ack travels. An ack that lives only on the

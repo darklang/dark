@@ -2,7 +2,7 @@ module Darklang.Cli.Workspace
 
 /// Keep row identities separate from their labels. Filtering or refreshing the list must
 /// never change which commit, conflict or process a preview refers to.
-let browserRows(section: BrowserSection): List<BodyItem> =
+let browserRows(branchId: Uuid, section: BrowserSection): List<BodyItem> =
   let row(id: String, label: String, kind: String): BodyItem =
     BodyItem { name = id, desc = label, kind = kind, isModule = false }
 
@@ -12,15 +12,15 @@ let browserRows(section: BrowserSection): List<BodyItem> =
     |> List.map(fun c ->
       row(c.hash, String.first(c.hash, 8) + "  " + Text.oneLineAt(120, c.message), "commit"))
   | Conflicts ->
-    SCM.Conflicts.pending()
+    SCM.Conflicts.pending(branchId)
     |> List.map(fun c ->
       let name = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
       row(c.id, (if c.part == "" then name else name + "  " + c.part), "conflict"))
-  | Documentation -> loadDocBodyItems()
+  | Documentation -> loadDocBodyItems(branchId)
   | Builtins -> loadBuiltinItems()
   | Traces -> loadTraceBodyItems()
   | Processes ->
-    let local = loadProcessItems()
+    let local = loadProcessItems(branchId)
     let others =
       Ps.machineEntries()
       |> List.map(fun((id, cells)) -> row(display(id), String.join(cells, "  "), "machine"))
@@ -75,7 +75,7 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
       [ "Nothing to show" ]
   | Some(item) ->
     match page.section with
-    | Documentation -> String.splitOnNewline(docContent(item))
+    | Documentation -> String.splitOnNewline(docContent(state.branchId, item))
     | Builtins ->
       if item.isModule then
         builtinGroupLines(page, item)
@@ -215,7 +215,7 @@ let builtinTreeKey(state: State, page: BrowserPage, key: Cli.Stdin.Key.Key): Sta
 
 
 let browserOpened(state: State, section: BrowserSection): State =
-  let rows = browserRows(section)
+  let rows = browserRows(state.branchId, section)
   let page =
     BrowserPage
       { section = section
@@ -245,7 +245,9 @@ let browserClosed(state: State): State =
 
 let browserReloaded(state: State, page: BrowserPage): State =
   let current = List.getAt(page.matches, page.at)
-  let fresh = browserFiltered({ page with rows = browserRows(page.section) }, page.query)
+  let fresh =
+    browserFiltered({ page with rows = browserRows(state.branchId, page.section) }, page.query)
+
   let at =
     current
     |> Option.andThen(fun old ->

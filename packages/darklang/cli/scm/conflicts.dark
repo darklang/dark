@@ -201,7 +201,7 @@ let indentBlock(s: String): String =
 
 /// The pending list: one line each, plus how to act on them.
 let executeList(state: AppState): AppState =
-  match SCM.Conflicts.pending() with
+  match SCM.Conflicts.pending(state.currentBranchId) with
   | [] ->
     Stderr.ok("no conflicts pending.")
     state
@@ -210,7 +210,7 @@ let executeList(state: AppState): AppState =
     printOk($"{n} pending")
 
     // Once for the whole list, not once per candidate row: both are store reads.
-    let hereName = SCM.PackageOps.branchName(SCM.Conflicts.onBranch())
+    let hereName = SCM.PackageOps.branchName(state.currentBranchId)
     let localBranchNames = SCM.Branches.list() |> List.map(fun b -> b.name)
     cs
     |> List.iter(fun c ->
@@ -281,7 +281,7 @@ let executeList(state: AppState): AppState =
 
 /// One conflict in full: both versions as CODE, which side the fold kept, and why.
 let executeShow(state: AppState, idPrefix: String): AppState =
-  match SCM.Conflicts.getByIdPrefix(idPrefix) with
+  match SCM.Conflicts.getByIdPrefix(state.currentBranchId, idPrefix) with
   | None ->
     printError($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
     failed(state)
@@ -333,7 +333,7 @@ let executeShow(state: AppState, idPrefix: String): AppState =
 /// ACK: the auto-pick stands. Closes the conflict without touching any binding -- the fold already did the
 /// only thing that changes state, and agreeing with it is not itself an edit.
 let executeAck(state: AppState, idPrefix: String): AppState =
-  match SCM.Conflicts.getByIdPrefix(idPrefix) with
+  match SCM.Conflicts.getByIdPrefix(state.currentBranchId, idPrefix) with
   | None ->
     printError($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
     failed(state)
@@ -364,7 +364,7 @@ let pickCandidate(c: SCM.Conflicts.Conflict, choice: String): Option<SCM.Conflic
 /// syncs, a peer folding it lands on the same binding, `discard` skips it (source='resolution'), and
 /// re-folding the ops that caused the conflict can't quietly undo it.
 let executeOverride(state: AppState, idPrefix: String, choice: String): AppState =
-  match SCM.Conflicts.getByIdPrefix(idPrefix) with
+  match SCM.Conflicts.getByIdPrefix(state.currentBranchId, idPrefix) with
   | None ->
     printError($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
     failed(state)
@@ -526,14 +526,14 @@ let failureUnknown(state: AppState): AppState =
 let executeJson(state: AppState, args: List<String>): AppState =
   match args with
   | ["ack", id] ->
-    match SCM.Conflicts.getByIdPrefix(id) with
+    match SCM.Conflicts.getByIdPrefix(state.currentBranchId, id) with
     | Some(c) ->
       match SCM.Conflicts.ack(c.id) with
       | Ok(_) -> exitWith(state, jsonSuccess(c.id, "acked", c.autoResolvedTo))
       | Error(e) -> jsonFailure(state, e)
     | None -> jsonFailure(state, $"no conflict matching \"{id}\" -- `dark conflicts` to list them.")
   | ["override", id, choice] ->
-    match SCM.Conflicts.getByIdPrefix(id) with
+    match SCM.Conflicts.getByIdPrefix(state.currentBranchId, id) with
     | None -> jsonFailure(state, $"no conflict matching \"{id}\" -- `dark conflicts` to list them.")
     | Some(c) ->
       match pickCandidate(c, choice) with
@@ -627,7 +627,7 @@ let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64):
 /// The list is a report; this is the thing that gets them to zero. It exists because the alternative is
 /// reading a list, copying an id, running `show`, then running `override`, per conflict.
 let executeWalk(state: AppState): AppState =
-  match SCM.Conflicts.pending() with
+  match SCM.Conflicts.pending(state.currentBranchId) with
   | [] ->
     Stderr.ok("no conflicts pending.")
     state
@@ -642,7 +642,7 @@ let executeWalk(state: AppState): AppState =
         if keepGoing then walkOne(state, c, i + 1, total) else false)
 
     printLine("")
-    match SCM.Conflicts.pending() with
+    match SCM.Conflicts.pending(state.currentBranchId) with
     | [] -> printOk("all settled.")
     | left ->
       let n = display(List.length(left))
@@ -699,7 +699,9 @@ let execute(state: AppState, args: List<String>): AppState =
   let args = args |> List.filter(fun a -> a != "--json")
   let pretty = fun () -> executePretty(state, args)
   match args with
-  | [] | ["list"] -> Output.answer(state, pretty, fun () -> conflictList(SCM.Conflicts.pending()))
+  | [] | ["list"] ->
+    Output.answer(state, pretty, fun () ->
+      conflictList(SCM.Conflicts.pending(state.currentBranchId)))
   | ["branch", branchRef] ->
     // Same name-to-id crossing the human-readable arm does; a name is what every command prints.
     match Branch.resolveRef(branchRef) with
@@ -707,14 +709,14 @@ let execute(state: AppState, args: List<String>): AppState =
     | Some(branchId) ->
       Output.answer(state, pretty, fun () -> conflictList(SCM.PackageOps.branchPreview(branchId)))
   | ["show", id] ->
-    match SCM.Conflicts.getByIdPrefix(id) with
+    match SCM.Conflicts.getByIdPrefix(state.currentBranchId, id) with
     | None -> executeShow(state, id)
     | Some(c) -> Output.answer(state, pretty, fun () -> ScmJson.conflictWithFqn(c))
   | _ -> if state.output == Output.Mode.Json then executeJson(state, args) else pretty()
 
 
 /// Ids are offered at the width they're printed at, since that's what people copy off the list.
-let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =
+let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
   let subcommands = [ "list", "show", "ack", "override", "branch" ]
   let matching(options: List<String>, partial: String): List<Completion.CompletionItem> =
     options
@@ -726,7 +728,7 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
   | [partial] -> matching(subcommands, partial)
   | [sub, partial] ->
     if sub == "show" || sub == "ack" || sub == "override" then
-      SCM.Conflicts.pending()
+      SCM.Conflicts.pending(state.currentBranchId)
       |> List.map(fun c -> (String.first(c.id, 8), SCM.Conflicts.fqn(c.owner, c.modules, c.name)))
       |> List.filter(fun pair ->
         let (id, _) = pair

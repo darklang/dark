@@ -106,7 +106,7 @@ let kindArgChecked(args: List<String>): Result<Unit, String> =
 
 
 let executeJson(state: AppState, args: List<String>): AppState =
-  let detected = SCM.Constraints.pending()
+  let detected = SCM.Constraints.pending(state.currentBranchId)
   let findings = selectKind(detected.findings, args)
   let body =
     findings
@@ -122,7 +122,7 @@ let executeJson(state: AppState, args: List<String>): AppState =
 
 
 let executeList(state: AppState, args: List<String>): AppState =
-  let detected = SCM.Constraints.pending()
+  let detected = SCM.Constraints.pending(state.currentBranchId)
 
   // Before the findings: "no constraints" is a claim about what was checked.
   let _ = detected.blocked |> List.iter(fun b -> printError($"couldn't check everything: {b}"))
@@ -148,13 +148,16 @@ let executeList(state: AppState, args: List<String>): AppState =
 ///
 /// Unknown ids are REPORTED and skipped rather than aborting the batch. An agent that has to bisect a failed
 /// batch to find the one bad target is worse off than one that made N calls in the first place.
-let selectTargets(ids: List<String>): (List<SCM.Constraints.Finding> * List<String>) =
+let selectTargets(
+  branchId: Uuid,
+  ids: List<String>)
+  : (List<SCM.Constraints.Finding> * List<String>) =
   // `detectAll` re-runs detection so a prefix can match a finding that has never been listed; `pending`
   // is enough for `--all`, which means "everything currently outstanding".
   if List.contains(ids, "--all") then
-    ((SCM.Constraints.pending()).findings, [])
+    ((SCM.Constraints.pending(branchId)).findings, [])
   else
-    let all = (SCM.Constraints.detectAll()).findings
+    let all = (SCM.Constraints.detectAll(branchId)).findings
 
     // Findings are printed as `#1d8740cd`, so a pasted id arrives with the `#`. Accept what we print.
     let normalize(i: String): String =
@@ -209,19 +212,19 @@ let whyFrom(args: List<String>): String =
 /// Propagation choices are different: they genuinely differ per branch (a branch may want a different
 /// pin), so they're scoped by `branch_id`. An ack isn't like that -- if the finding is real it's real
 /// everywhere, and one answer is the right number of answers.
-let onBranch(): Bool =
-  Bool.not(SCM.Branch.isMain(SCM.PackageOps.currentBranch()))
+let onBranch(branchId: Uuid): Bool =
+  Bool.not(SCM.Branch.isMain(branchId))
 
 
 let executeAck(state: AppState, args: List<String>): AppState =
-  if onBranch() then
+  if onBranch(state.currentBranchId) then
     printError("constraints are a property of the store, not of a branch -- switch to main to ack.")
     printNote(
       "  detection runs over main's bindings, so there's nothing branch-local here to answer.")
 
     Cli.failed(state)
   else
-    let (targets, missing) = selectTargets(args)
+    let (targets, missing) = selectTargets(state.currentBranchId, args)
     let why = whyFrom(args)
     missing |> List.iter(fun m -> printError($"no constraint matching \"{m}\" -- skipped."))
 
@@ -326,7 +329,7 @@ let resolutionFor(
 /// authored from a branch would repoint main's caller onto the branch's layers, where main cannot see it,
 /// while the finding it answers stays open on main.
 let executeResolve(state: AppState, args: List<String>): AppState =
-  if onBranch() then
+  if onBranch(state.currentBranchId) then
     printError(
       "constraints are a property of the store, not of a branch -- switch to main to resolve.")
 
@@ -335,7 +338,7 @@ let executeResolve(state: AppState, args: List<String>): AppState =
 
     failed(state)
   else
-    let (targets, missing) = selectTargets(args)
+    let (targets, missing) = selectTargets(state.currentBranchId, args)
     missing |> List.iter(fun m -> printError($"no constraint matching \"{m}\" -- skipped."))
 
     // A skipped id fails the command, once the rest of the batch has run.

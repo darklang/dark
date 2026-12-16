@@ -67,7 +67,8 @@ let executeRestore(state: AppState, name: String, confirm: Confirm): AppState =
       if Cli.UI.Prompt.canAsk() then
         Stderr.ok("  kept.")
       else
-        Stderr.line(Prompt.refuseWithoutTerminal("Restore", state.commandLine))
+        Stderr.line(
+          Prompt.refuseWithoutTerminal("Restore", state.currentBranchId, state.commandLine))
 
       failed(state)
     else
@@ -120,7 +121,8 @@ let executePrune(state: AppState, keepArg: String, confirm: Confirm): AppState =
           if Cli.UI.Prompt.canAsk() then
             Stderr.ok("  kept.")
           else
-            Stderr.line(Prompt.refuseWithoutTerminal("Prune", state.commandLine))
+            Stderr.line(
+              Prompt.refuseWithoutTerminal("Prune", state.currentBranchId, state.commandLine))
 
           failed(state)
         else

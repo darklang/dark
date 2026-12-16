@@ -4,7 +4,9 @@ module Darklang.Cli.Tests.DocsForAI
 // call after, so it stays short; the reference sections are one more word away.
 
 let subtopic(name: String): String =
-  match Cli.Docs.Command.Topics.findTopic("for-ai") with
+  match Cli.Docs.Command.Topics.findTopic(
+          SCM.PackageOps.currentBranch(),
+          "for-ai") with
   | Some(topic) ->
     match Cli.Docs.Command.Topics.findIn(topic.subtopics, name) with
     | Some(sub) ->
@@ -202,7 +204,9 @@ test listedFunctionsExist =
 
 test unknownTopicSuggestsTheNearest =
   let near = fun name ->
-    Cli.Docs.Command.Topics.near(Cli.Docs.Command.Topics.allTopics(), name)
+    Cli.Docs.Command.Topics.near(
+      Cli.Docs.Command.Topics.allTopics(SCM.PackageOps.currentBranch()),
+      name)
 
   Test.all(
     [ near("recrods") |> Test.equal([ "records" ])

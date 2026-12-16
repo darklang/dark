@@ -59,13 +59,12 @@ let resolveRef(branchRef: String): Option<Uuid> =
 /// touching the config, so reading the key would report the branch you'd be on if you hadn't asked for
 /// another one.
 let executeCurrent(state: AppState): AppState =
-  printOk($"on {whereLabel(SCM.PackageOps.currentBranch())}.")
+  printOk($"on {whereLabel(state.currentBranchId)}.")
   state
 
 
 /// Every branch, as the machine-readable shape. Same data the list renders, so the two can't drift.
-let branchRows(unit: Unit): List<ScmJson.BranchJson> =
-  let current = SCM.PackageOps.currentBranch()
+let branchRows(current: Uuid): List<ScmJson.BranchJson> =
   SCM.Branches.list()
   |> List.map(fun b ->
     ScmJson.BranchJson
@@ -94,7 +93,7 @@ module Merged =
 /// List all active branches.
 let executeList(state: AppState, merged: Merged): AppState =
   let includeMerged = merged == Merged.Show
-  let header = $"on {whereLabel(SCM.PackageOps.currentBranch())}."
+  let header = $"on {whereLabel(state.currentBranchId)}."
   let listing = SCM.PackageOps.branchList(includeMerged)
   if List.isEmpty(SCM.Branches.listLines(includeMerged)) then
     Stderr.ok(header)
@@ -147,7 +146,7 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
     | ref when String.startsWith(ref, "-") ->
       let _ = printError($"\"{ref}\" starts with a dash, so it's a flag rather than a branch name.")
       let _ = printHint("`dark switch <branch>`, and `dark branches` lists them.")
-      SCM.PackageOps.currentBranch()
+      state.currentBranchId
     | ref when ref == "" || ref == SCM.Branch.mainBranchName ->
       let _ = SCM.PackageOps.selectBranch(SCM.Branch.mainBranchId)
       let _ = printOk($"switched to {SCM.Branch.mainBranchName}.")
@@ -157,7 +156,7 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
       // is whatever we're currently on, BY ID -- the parent link is a reference, and references don't
       // follow a rename. An existing branch is never re-parented, so switching onto one can't move it.
       let parentId =
-        match SCM.PackageOps.currentBranch() with
+        match state.currentBranchId with
         | id when SCM.Branch.isMain(id) -> SCM.Branch.mainBranchId
         | cur -> cur
 
@@ -182,7 +181,7 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
           None
 
       match resolved with
-      | None -> SCM.PackageOps.currentBranch()
+      | None -> state.currentBranchId
       | Some(pair) ->
         let (branchId, created) = pair
         let handle =
@@ -253,7 +252,7 @@ let executeRename(state: AppState, branchRef: String, newName: String): AppState
       | Ok(b) ->
         // The store keeps the name beside the id, so it goes stale on a rename of the branch you
         // are standing on. Selecting it again stores the new one.
-        if SCM.PackageOps.currentBranch() == branchId then
+        if state.currentBranchId == branchId then
           let _ = SCM.PackageOps.selectBranch(branchId)
           ()
         else
@@ -309,7 +308,8 @@ let executeArchive(state: AppState, branchRef: String, confirm: Confirm): AppSta
       if Cli.UI.Prompt.canAsk() then
         Stderr.ok("  kept.")
       else
-        Stderr.line(Prompt.refuseWithoutTerminal("Archive", state.commandLine))
+        Stderr.line(
+          Prompt.refuseWithoutTerminal("Archive", state.currentBranchId, state.commandLine))
 
       failed(state)
     else
@@ -322,7 +322,7 @@ let executeArchive(state: AppState, branchRef: String, confirm: Confirm): AppSta
         // Same as merge: standing on the branch you just archived is standing on finished work, and the
         // next edit would land there and revive it. Move to the parent, in this process and in the
         // config the next one reads, and say so.
-        if SCM.PackageOps.currentBranch() == branchId then
+        if state.currentBranchId == branchId then
           let _ = SCM.PackageOps.selectBranch(parentId)
           printOk($"now on {whereLabel(parentId)} -- that's where the next edit lands.")
           { state with currentBranchId = parentId }
@@ -450,7 +450,7 @@ let executeBranchesCmd(state: AppState, args: List<String>): AppState =
   Output.answer(
     state,
     (fun () -> executeList(state, Merged.showIf(List.contains(args, "--all")))),
-    fun () -> branchRows())
+    fun () -> branchRows(state.currentBranchId))
 
 
 /// Start the branch named <param name> off <param parentId>, or say why it could not be.

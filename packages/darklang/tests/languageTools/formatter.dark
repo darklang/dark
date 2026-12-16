@@ -107,9 +107,10 @@ let area(w: Int64, h: Int64): Int64 =
 
 
 test aLocalFnsDocKeepsTheFnsHash =
-  LanguageTools.Formatter.parse(localFnDoc)
+  LanguageTools.Formatter.parse(SCM.PackageOps.currentBranch(), localFnDoc)
   |> Result.map(fun file ->
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet area(w: Int64, h: Int64): Int64 =\n  /// the area of a box\n  ///\n  /// in square units\n  let boxArea(w: Int64, h: Int64): Int64 = w * h\n  boxArea(w, h)\n"))
   |> Test.equal(Ok(None))
@@ -373,9 +374,12 @@ let lower(
 
 
 test aCommentAboveAParameterKeepsTheFnsHash =
-  LanguageTools.Formatter.parse(commentOnAParameter)
+  LanguageTools.Formatter.parse(
+    SCM.PackageOps.currentBranch(),
+    commentOnAParameter)
   |> Result.map(fun file ->
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet lower(\n  owner: String,  // who owns it\n  // empty = no self-context\n  currentFnName: List<String>,\n  code: String)\n  : Int64 =\n  0\n"))
   |> Test.equal(Ok(None))
@@ -416,9 +420,12 @@ let pick(isAModule: Bool): Int64 =
 
 
 test aCommentAboveAnElseKeepsTheFnsHash =
-  LanguageTools.Formatter.parse(commentAboveElse)
+  LanguageTools.Formatter.parse(
+    SCM.PackageOps.currentBranch(),
+    commentAboveElse)
   |> Result.map(fun file ->
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet pick(isAModule: Bool): Int64 =\n  if isAModule then\n    1\n  // not a module\n  else\n    let x = 2\n    x + 1\n"))
   |> Test.equal(Ok(None))
@@ -459,9 +466,12 @@ let parts(name: String): List<String> =
 
 
 test aCommentAboveAListsEndKeepsTheFnsHash =
-  LanguageTools.Formatter.parse(commentAboveListEnd)
+  LanguageTools.Formatter.parse(
+    SCM.PackageOps.currentBranch(),
+    commentAboveListEnd)
   |> Result.map(fun file ->
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet parts(name: String): List<String> =\n  [ \"Missing field \"\n    name\n    // \" in \"\n    // typeName\n    ]\n"))
   |> Test.equal(Ok(None))
@@ -500,9 +510,12 @@ let f(xs: List<Int64>): Bool =
 
 
 test alternateSpellingsKeepTheFnsHash =
-  LanguageTools.Formatter.parse(alternateSpellings)
+  LanguageTools.Formatter.parse(
+    SCM.PackageOps.currentBranch(),
+    alternateSpellings)
   |> Result.map(fun file ->
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(xs: List<Int64>): Bool =\n  let add = (+)\n  let inc = fun(x, ___) -> x + 1\n  (==)(\n    Stdlib.List.fold(xs, 0, (+)),\n    add(1, Stdlib.List.length(Stdlib.List.map(xs, inc))))\n"))
   |> Test.equal(Ok(None))
@@ -626,10 +639,11 @@ val subtraction =
 
 
 test refusesToChangeWhatCodeMeans =
-  LanguageTools.Formatter.parse(subtraction)
+  LanguageTools.Formatter.parse(SCM.PackageOps.currentBranch(), subtraction)
   |> Result.map(fun file ->
     // `-` at the start of a line in a list starts a new item: `[ a, -b ]`.
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(a: Int64, b: Int64): List<Int64> =\n  [ a\n    - b ]\n"))
   |> Test.equal(
@@ -638,9 +652,10 @@ test refusesToChangeWhatCodeMeans =
 
 
 test acceptsTheSameMeaningLaidOutAnotherWay =
-  LanguageTools.Formatter.parse(subtraction)
+  LanguageTools.Formatter.parse(SCM.PackageOps.currentBranch(), subtraction)
   |> Result.map(fun file ->
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(a: Int64, b: Int64): List<Int64> =\n  [ a\n      - b ]\n"))
   |> Test.equal(Ok(None))
@@ -648,9 +663,11 @@ test acceptsTheSameMeaningLaidOutAnotherWay =
 
 test acceptsADroppedSuffixTheSaveWritesBack =
   LanguageTools.Formatter.parse(
+    SCM.PackageOps.currentBranch(),
     "module Darklang.Tests.FormatSample\n\nlet f(): Float64 = Stdlib.Int16.sqrt(4s16)\n")
   |> Result.map(fun file ->
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(): Float64 = Stdlib.Int16.sqrt(4)\n"))
   |> Test.equal(Ok(None))
@@ -658,9 +675,11 @@ test acceptsADroppedSuffixTheSaveWritesBack =
 
 test refusesADroppedSuffixTheSaveWouldNotWriteBack =
   LanguageTools.Formatter.parse(
+    SCM.PackageOps.currentBranch(),
     "module Darklang.Tests.FormatSample\n\nlet f(): List<Int16> = [ 4s16 ]\n")
   |> Result.map(fun file ->
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(): List<Int16> = [ 4 + 0 ]\n"))
   |> Test.equal(
@@ -669,9 +688,10 @@ test refusesADroppedSuffixTheSaveWouldNotWriteBack =
 
 
 test refusesWhatDoesNotParse =
-  LanguageTools.Formatter.parse(subtraction)
+  LanguageTools.Formatter.parse(SCM.PackageOps.currentBranch(), subtraction)
   |> Result.map(fun file ->
     LanguageTools.Formatter.meaningChange(
+      SCM.PackageOps.currentBranch(),
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(a: Int64, b: Int64): List<Int64> =\n  [ a -\n")
     |> Option.map(fun e ->

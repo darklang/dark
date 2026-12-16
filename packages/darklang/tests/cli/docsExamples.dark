@@ -16,7 +16,7 @@ val notCode =
 
 /// Every page `dark docs` prints from text, with its name.
 let pages(): List<(String * String)> =
-  Cli.Docs.Command.Topics.allTopics()
+  Cli.Docs.Command.Topics.allTopics(SCM.PackageOps.currentBranch())
   |> List.filter(fun t -> t.name != "signatures")
   |> List.map(fun t ->
     let parts =

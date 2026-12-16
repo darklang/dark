@@ -1182,10 +1182,10 @@ module Registry =
           else
             args
 
-        // on the session's branch, which a `switch` earlier in it moved
+        // the command reads its branch from `state.currentBranchId`, which a `switch` earlier
+        // in the session moved
         let ex = handler.execute
-        let state = { state with commandLine = List.prepend(args, name) }
-        SCM.PackageOps.onBranch(state.currentBranchId, fun () -> ex(state, args))
+        ex({ state with commandLine = List.prepend(args, name) }, args)
 
 
   let executeCommandHelp(name: String, state: AppState): AppState =

@@ -208,8 +208,3 @@ let bindingAsOfCommit(
     Bindings.BindingFilter.AtCommit(commitHash, loc.owner, String.join(loc.modules, "."), loc.name))
   |> List.head
   |> Option.andThen(fun row -> if row.hash == "" then None else Some(row.hash))
-
-
-/// <fn liveBindingFor> on the branch this process stands on.
-let liveBindingAt(loc: LanguageTools.ProgramTypes.ItemLocation): Option<Conflicts.Binding> =
-  liveBindingFor(currentBranch(), loc)

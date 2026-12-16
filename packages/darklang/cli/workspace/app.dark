@@ -88,17 +88,11 @@ let onStoreChanged(state: State, _change: LanguageTools.Live.Change): State =
 /// A FUNCTION, not a `val`: a component holds lambdas, and a lambda cannot be stored. Its
 /// instructions live in the execution that created it, so a stored one is a dangling reference that
 /// dies when applied in a later process. Rebuilt per call instead.
-///
-/// What reads the store runs on the branch the workspace is on, which a switch in it moves.
 let component(): Component.Component<State> =
   Component.Component
     { view = viewAtSize
-      onKey =
-        (fun(state, key, modifiers, keyChar) ->
-           SCM.PackageOps.onBranch(state.branchId, fun () -> onKey(state, key, modifiers, keyChar)))
-      onMouse =
-        (fun(state, ev, notches) ->
-           SCM.PackageOps.onBranch(state.branchId, fun () -> onMouse(state, ev, notches)))
+      onKey = (fun(state, key, modifiers, keyChar) -> onKey(state, key, modifiers, keyChar))
+      onMouse = (fun(state, ev, notches) -> onMouse(state, ev, notches))
       // Choose the idle timeout for the active task. Every tick also checks the server log.
       tickMs =
         (fun state ->
@@ -117,24 +111,18 @@ let component(): Component.Component<State> =
              Some(servingTickMs)
            else
              None)
-      // Read the agent's current branch outside `onBranch` so we see switches it made.
       onTick =
         (fun state ->
            let state = servingTick(state)
            if state.ux == Ux.Workspace then
-             SCM.PackageOps.onBranch(state.branchId, fun () ->
-               match state.onboarding.workspace.browser with
-               | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
-               | _ -> runsTick(searchTick(state)))
+             match state.onboarding.workspace.browser with
+             | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
+             | _ -> runsTick(searchTick(state))
            else
              aiTick(state))
       save = Component.noSave
-      refresh =
-        (fun(previous, next) ->
-           SCM.PackageOps.onBranch(next.branchId, fun () -> refresh(previous, next)))
-      onStoreChanged =
-        (fun(state, change) ->
-           SCM.PackageOps.onBranch(state.branchId, fun () -> onStoreChanged(state, change))) }
+      refresh = (fun(previous, next) -> refresh(previous, next))
+      onStoreChanged = (fun(state, change) -> onStoreChanged(state, change)) }
 
 
 // ── CLI command entry ──
@@ -144,7 +132,7 @@ let component(): Component.Component<State> =
 /// Separate from `execute` so a state can be constructed without taking over the terminal, which is what
 /// lets the render smoke test exist at all.
 let initialState(branchId: Uuid, accountId: Option<Uuid>, instanceName: String): State =
-  initialStateFrom(branchId, accountId, instanceName, SCM.Draft.read())
+  initialStateFrom(branchId, accountId, instanceName, SCM.Draft.read(branchId))
 
 
 /// `initialState` over a draft already read. `execute` reads the draft once and hands the same
@@ -211,7 +199,7 @@ let launch(cliState: AppState, _args: List<String>, startIn: Ux, layout: ScreenL
         | Ok(h) -> h
         | Error(_) -> "this-machine"
 
-    let draft = SCM.Draft.read()
+    let draft = SCM.Draft.read(branchId)
     let state = initialStateFrom(branchId, cliState.accountID, instanceName, draft)
     let state = switchUx(withLayout(state, layout), startIn)
     // only reached with a terminal, so scripts and agents never see the hint

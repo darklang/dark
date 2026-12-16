@@ -5,11 +5,12 @@ module Darklang.Cli.Packages.Listing
 /// Every version this name has been bound to, oldest first: main's history, continuing into the
 /// branch's own edits. Only interesting when there is more than one, which is why the caller only
 /// prints it then.
-let versionsOf(modulePath: List<String>, name: String): List<String> =
+let versionsOf(branchId: Uuid, modulePath: List<String>, name: String): List<String> =
   match modulePath with
   | [] -> []
   | [owner, ...modules] ->
     SCM.Propagation.authoringOrder(
+      branchId,
       LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
 
 
@@ -17,12 +18,13 @@ let versionsOf(modulePath: List<String>, name: String): List<String> =
 /// live one tagged. Nothing is printed for a single-version name. What `--versions` is for is
 /// explained once, in `help`.
 let printVersionLines(
+  branchId: Uuid,
   modulePath: List<String>,
   name: String,
   hash: LanguageTools.ProgramTypes.Hash)
   : Unit =
   let live = LanguageTools.ProgramTypes.hashToString(hash)
-  match versionsOf(modulePath, name) with
+  match versionsOf(branchId, modulePath, name) with
   | [] -> ()
   | [_single] -> ()
   | versions ->
@@ -146,7 +148,7 @@ let listModule(
     let versions =
       if showVersions then
         let live = LanguageTools.ProgramTypes.hashToString(hash)
-        match versionsOf(path, name) with
+        match versionsOf(branchId, path, name) with
         | [] | [_] -> []
         | versions -> versions |> List.map(fun v -> Listing.Version { hash = v, live = v == live })
       else
@@ -224,7 +226,7 @@ let listModule(
 
           // A listing names what a name MEANS, which is one version; `--versions` adds what it
           // has meant.
-          if showVersions then printVersionLines(modulePath, name, hash))
+          if showVersions then printVersionLines(branchId, modulePath, name, hash))
 
         printLine("")
 
@@ -241,7 +243,7 @@ let listModule(
           let (traitName, typeName, hash, versionsPath) = entry
           let mark = Query.deprecationMarker(depSets, versionsPath, traitName, hash)
           printLine($"  implementation of trait \"{traitName}\" for type \"{typeName}\"{mark}")
-          if showVersions then printVersionLines(versionsPath, traitName, hash))
+          if showVersions then printVersionLines(branchId, versionsPath, traitName, hash))
 
         printLine("")
 

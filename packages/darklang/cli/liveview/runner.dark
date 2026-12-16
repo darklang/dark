@@ -48,7 +48,7 @@ let loop(
   let awaited = Host.await(watch, specs)
   let watch = awaited.watch
   match awaited.event with
-  | StoreChanged(change) when LanguageTools.Live.affects(change, lg.entry) ->
+  | StoreChanged(change) when LanguageTools.Live.affects(branchId, change, lg.entry) ->
     let refreshed = LanguageTools.Live.refresh(branchId, lg)
     match LanguageTools.Live.transition(lg, refreshed) with
     | Some(line) -> printLine($"{name}: {line}")

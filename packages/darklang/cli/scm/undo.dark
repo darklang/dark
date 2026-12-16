@@ -20,7 +20,7 @@ let execute(state: AppState, args: List<String>): AppState =
         printError(e)
         failed(state)
       | Ok(loc) ->
-        match SCM.Propagation.kindAt(loc) with
+        match SCM.Propagation.kindAt(state.currentBranchId, loc) with
         | None ->
           printError($"nothing named {PropagateCmd.dotted(loc)}.")
           printHint(
@@ -30,7 +30,7 @@ let execute(state: AppState, args: List<String>): AppState =
         | Some(_) ->
           // Keep the old hash so callers can follow the restored version.
           let wasAt =
-            SCM.Propagation.currentHash(loc)
+            SCM.Propagation.currentHash(state.currentBranchId, loc)
             |> Option.withDefault(LanguageTools.ProgramTypes.Hash.Hash(""))
 
           match SCM.PackageOps.previousRevision(state.currentBranchId, loc) with

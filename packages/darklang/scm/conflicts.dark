@@ -13,13 +13,6 @@ module Darklang.SCM.Conflicts
 // and it lives in F# beside that rule (`LibDB.ScmDetect`), so the winner a conflict names and the
 // winner the fold picks are one answer. Merge and rebase detect and record in F#; this module holds the
 // shapes, the reads, and how a conflict is shown.
-
-/// The branch this process is on. Asked of `SCM.Branches`, not of `SCM.PackageOps` (which spells the same
-/// thing `currentBranch`): PackageOps depends on this module, so reaching back would close the loop.
-let onBranch(): Uuid =
-  Branches.current()
-
-
 // the shapes
 
 /// One side's binding of a name: the hash it points at, plus the authoring stamp of the op that bound it
@@ -309,19 +302,18 @@ let aboutABinding(kind: String): Bool =
   List.contains([ "same-name-different-hash", "independent-creation", "removed-vs-edited" ], kind)
 
 
-/// Conflicts awaiting a human ON THIS BRANCH, oldest first.
+/// Conflicts awaiting a human on <param branchId>, oldest first.
 ///
 /// Scoped, because a conflict is a divergence in one line of work: settling main's while standing on a
 /// branch would write the answer into the branch's layers, which main does not see until merge, and settling a
 /// branch's from main would answer for a projection that hasn't happened yet. Each branch sees its own.
-let pending(): List<Conflict> =
-  let recorded = query(ConflictFilter.Pending(onBranch())) |> List.map(conflictFromRow)
+let pending(branchId: Uuid): List<Conflict> =
+  let recorded = query(ConflictFilter.Pending(branchId)) |> List.map(conflictFromRow)
 
   // A conflict whose name has since been bound to something that is NEITHER candidate was settled by
   // events, not by a person: an override's cascade repointed the callers, or a later edit moved on. Left
   // pending it asks for a choice between two versions nobody runs any more. Settled here, at the point
   // it is noticed, and recorded under what superseded it.
-  let branchId = onBranch()
   let liveByName =
     PackageOps.liveBindingsFor(
       branchId,
@@ -354,16 +346,16 @@ let pending(): List<Conflict> =
 
 /// How many conflicts are waiting -- the number `dark status` and `dark commit` surface. Runs the same
 /// sweep as `pending`, so the count and the list never disagree about a superseded one.
-let pendingCount(): Int64 =
-  List.length(pending())
+let pendingCount(branchId: Uuid): Int64 =
+  List.length(pending(branchId))
 
 
-/// The conflict on THIS branch whose id starts with <param rawPrefix> (ids are short already; a prefix
+/// The conflict on <param branchId> whose id starts with <param rawPrefix> (ids are short already; a prefix
 /// keeps them typeable).
 ///
 /// Branch-scoped like `pending`, so the ids you can act on are exactly the ids you were just shown -- an
 /// unscoped lookup would let an id pasted from main's list resolve while standing on a branch.
-let getByIdPrefix(rawPrefix: String): Option<Conflict> =
+let getByIdPrefix(branchId: Uuid, rawPrefix: String): Option<Conflict> =
   // `dark conflicts` prints ids as `#509907c8`, so a copy-paste brings the `#` along. Accept what we print.
   let idPrefix =
     if String.startsWith(rawPrefix, "#") then
@@ -374,7 +366,7 @@ let getByIdPrefix(rawPrefix: String): Option<Conflict> =
   // A NAME is accepted as well as an id, because the name is what the list puts in front of you and what
   // you were working on. Matched as owner.modules.name so a fully-dotted name is unambiguous, and only
   // among THIS branch's conflicts, pending ones first.
-  match query(ConflictFilter.ByRef(idPrefix, onBranch())) with
+  match query(ConflictFilter.ByRef(idPrefix, branchId)) with
   | [row] -> Some(conflictFromRow(row))
   | _ -> None
 

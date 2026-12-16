@@ -159,9 +159,9 @@ let docIdIfWanted(wantedFqns: List<String>, e: PackageOps.DraftEntry): Option<St
 
 
 /// Which names `--include=` asked for that the draft doesn't hold.
-let unknownNames(names: List<String>): List<String> =
+let unknownNames(branchId: Uuid, names: List<String>): List<String> =
   let held =
-    namingsFrom(PackageOps.draftEntries())
+    namingsFrom(PackageOps.draftEntriesFor(branchId))
     |> List.map(fun s -> s.fqn)
     |> List.unique
 
@@ -171,6 +171,7 @@ let unknownNames(names: List<String>): List<String> =
 /// Include the versions needed by the selected changes.
 /// For a rename, keep later edits to its callers in the draft.
 let closeOverNamings(
+  branchId: Uuid,
   entries: List<PackageOps.DraftEntry>,
   namings: List<Selected>,
   selected: List<Selected>)
@@ -225,7 +226,7 @@ let closeOverNamings(
           | None -> []
           | Some((owner, modules, name)) ->
             PackageOps.referenceSnapshotsAt(
-              PackageOps.currentBranch(),
+              branchId,
               [ (Deps.locationOf(owner, modules, name), version) ],
               naming.metadataBefore)
             |> List.map(fun snapshot -> snapshot.names)
@@ -268,15 +269,15 @@ let closeOverNamings(
 
 /// Choose the operations needed to commit these names, and list any extra names they require.
 /// Return an error if a requested name has no draft changes.
-let plan(names: List<String>): Result<(List<String> * List<String>), String> =
-  let entries = PackageOps.draftEntries()
+let plan(branchId: Uuid, names: List<String>): Result<(List<String> * List<String>), String> =
+  let entries = PackageOps.draftEntriesFor(branchId)
   let namings = namingsFrom(entries)
   let held = namings |> List.map(fun naming -> naming.fqn)
   match names |> List.filter(fun name -> Bool.not(List.contains(held, name))) with
   | [] ->
     // Include every draft edit to each requested name so older edits are not left behind.
     let directly = namings |> List.filter(fun s -> List.contains(names, s.fqn))
-    let keptNamings = closeOverNamings(entries, namings, directly)
+    let keptNamings = closeOverNamings(branchId, entries, namings, directly)
     let wantedHashes = closeOverDeps(entries, namings, keptNamings |> List.map(fun s -> s.hash))
     let namingIds = keptNamings |> List.map(fun s -> s.opId)
 

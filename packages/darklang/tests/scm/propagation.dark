@@ -274,13 +274,15 @@ let repointIsReportedAsFollowedOnMain(unit: Unit): Test.Result =
       [ "let base'(x: Int64): Int64 = x + 71"
         "let dependent(x: Int64): Int64 = Tests.PropTestProv.base'(x)" ])
 
-  let followedBefore = SCM.PackageOps.propagatedNames()
+  let followedBefore =
+    SCM.PackageOps.propagatedNames(SCM.PackageOps.currentBranch())
+
   let v1 = Authoring.fnHash(m, "base'")
   let edit = Authoring.author(m, "let base'(x: Int64): Int64 = x + 72")
   let repointed =
     Authoring.cascade(m, "base'", v1, Authoring.fnHash(m, "base'"))
 
-  let followed = SCM.PackageOps.propagatedNames()
+  let followed = SCM.PackageOps.propagatedNames(SCM.PackageOps.currentBranch())
   Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)

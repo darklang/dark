@@ -8,7 +8,7 @@ module Darklang.Cli.Status
 
 /// The full structured view, for `--json`. The text is a line per name and a verdict.
 let statusJson(state: AppState): ScmJson.StatusJson =
-  let p = SCM.Draft.read()
+  let p = SCM.Draft.read(state.currentBranchId)
   let items =
     ScmJson.changedItems(
       state.currentBranchId,
@@ -17,7 +17,7 @@ let statusJson(state: AppState): ScmJson.StatusJson =
 
   ScmJson.StatusJson
     { // The NAME, like everywhere else user-facing: what `--json`'s reader can pass to another command.
-      branch = SCM.PackageOps.branchName(SCM.PackageOps.currentBranch())
+      branch = SCM.PackageOps.branchName(state.currentBranchId)
       draftOps = p.ops
       changed = items
       removed = p.removed
@@ -40,8 +40,8 @@ let branchHandle(state: AppState): String =
 /// The draft's lines and verdict, for `status` and a bare `diff`.
 let printDraft(state: AppState): AppState =
   let mode = state.output
-  let s = SCM.Draft.counts()
-  let p = SCM.Draft.read()
+  let s = SCM.Draft.counts(state.currentBranchId)
+  let p = SCM.Draft.read(state.currentBranchId)
   let items =
     ScmJson.changedItems(
       state.currentBranchId,

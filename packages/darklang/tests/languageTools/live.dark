@@ -84,6 +84,7 @@ test dependents =
       // this answers for a name that resolves to nothing.
       List.length(
         LanguageTools.Live.dependents(
+          SCM.PackageOps.currentBranch(),
           [ LanguageTools.Live.Touched
               { location =
                   LanguageTools.ProgramTypes.ItemLocation
@@ -97,6 +98,7 @@ test dependents =
       // the assertion below meaning anything.
       List.length(
         LanguageTools.Live.dependents(
+          SCM.PackageOps.currentBranch(),
           [ LanguageTools.Live.Touched
               { location =
                   LanguageTools.ProgramTypes.ItemLocation
@@ -112,6 +114,7 @@ test dependents =
       // the same caller once per path to it, and a host reloads it that many times.
       (let reached =
          LanguageTools.Live.dependents(
+           SCM.PackageOps.currentBranch(),
            [ LanguageTools.Live.Touched
                { location =
                    LanguageTools.ProgramTypes.ItemLocation

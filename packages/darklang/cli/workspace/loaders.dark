@@ -216,7 +216,7 @@ let diffStat(lines: List<Diff.DiffLine>): String =
 let loadChangedItems(branchId: Uuid): List<BodyItem> =
   let paint(color: String, s: String): String = Cli.UI.Colors.colorize(color, s)
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
-  let conflicts = SCM.Conflicts.pending()
+  let conflicts = SCM.Conflicts.pending(branchId)
   let conflictNames = conflicts |> List.map(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name))
 
   let conflictRows =
@@ -261,7 +261,7 @@ let loadChangedItems(branchId: Uuid): List<BodyItem> =
           desc = change + (if stat == "" then "" else "  " + stat) + newEffects })
 
   let removed =
-    (SCM.PackageOps.onBranch(branchId, fun () -> SCM.Draft.read())).removed
+    (SCM.Draft.read(branchId)).removed
     |> List.map(fun fqn ->
       BodyItem
         { name = fqn
@@ -403,6 +403,7 @@ let pickedItem(
 /// What uses the item a lookup found, tests included. The item page reads it once for both
 /// `used by` and its tests section.
 let itemDependents(
+  branchId: Uuid,
   kind: String,
   results: LanguageTools.ProgramTypes.Search.SearchResults)
   : List<
@@ -410,8 +411,7 @@ let itemDependents(
    LanguageTools.ProgramTypes.ItemLocation *
    LanguageTools.ProgramTypes.ItemKind)> =
   match pickedItem(kind, results) with
-  | Some((_hash, loc, itemKind)) ->
-    SCM.Deps.dependentsFor(SCM.PackageOps.currentBranch(), [ (loc, itemKind) ])
+  | Some((_hash, loc, itemKind)) -> SCM.Deps.dependentsFor(branchId, [ (loc, itemKind) ])
   | None -> []
 
 
@@ -501,8 +501,10 @@ let forceScmRefresh(state: State): State =
 
 
 /// In-CLI documentation topics (for the Docs view), opening on `syntax`.
-let loadDocBodyItems(): List<BodyItem> =
-  let (first, rest) = Docs.Command.Topics.allTopics() |> List.partition(fun t -> t.name == "syntax")
+let loadDocBodyItems(branchId: Uuid): List<BodyItem> =
+  let (first, rest) =
+    Docs.Command.Topics.allTopics(branchId) |> List.partition(fun t -> t.name == "syntax")
+
   List.concat(first, rest)
   |> List.map(fun t ->
     BodyItem { name = t.name, kind = "doc", isModule = false, desc = t.description })
@@ -589,7 +591,7 @@ let builtinDetailLines(branchId: Uuid, item: BodyItem): List<String> =
 /// One item per row of the tree, in the tree's order, so the highlighted row and the stack on
 /// the right are the same process. The one read of the table: the row's cells ride in `desc`,
 /// tab-separated, so `render` draws what the loader saw and reads nothing.
-let loadProcessItems(): List<BodyItem> =
+let loadProcessItems(branchId: Uuid): List<BodyItem> =
   // finished and failed workers pile up fast, so only what is still going is listed
   let going =
     LanguageTools.Exec.list()
@@ -598,7 +600,7 @@ let loadProcessItems(): List<BodyItem> =
       | Done | Failed(_) -> false
       | _ -> true)
 
-  Ps.treeRowsWithIds(SCM.PackageOps.currentBranch(), going)
+  Ps.treeRowsWithIds(branchId, going)
   |> List.map(fun((id, cells)) ->
     BodyItem
       { name = Text.shortId(id)

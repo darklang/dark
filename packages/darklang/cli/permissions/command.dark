@@ -628,7 +628,7 @@ let allowGrant(state: AppState, call: String, yes: Bool): Bool =
     printLine("This adds:")
     printLines(LanguageTools.Permissions.render(policy) |> List.map(fun line -> "  " + line))
     if Bool.not(yes || Cli.UI.Prompt.canAsk()) then
-      Stderr.line(Prompt.refuseWithoutTerminal("Saving", state.commandLine))
+      Stderr.line(Prompt.refuseWithoutTerminal("Saving", state.currentBranchId, state.commandLine))
       false
     else if yes || Cli.UI.Prompt.confirm("Save?") then
       editInstancePolicy(policy.allow, policy.deny, [])
@@ -960,6 +960,7 @@ let reviewAndApprove(
   previous: Option<LanguageTools.Permissions.Approval>,
   acceptWithoutPrompt: Bool,
   kept: String,
+  branchId: Uuid,
   commandLine: List<String>)
   : Bool =
   let (_effects, complete) = requirements
@@ -981,7 +982,7 @@ let reviewAndApprove(
 
     showApprovalReview(previous, policyForReview(rules, requirements))
     if Bool.not(acceptWithoutPrompt || Cli.UI.Prompt.canAsk()) then
-      Stderr.line(Prompt.refuseWithoutTerminal("Approval", commandLine))
+      Stderr.line(Prompt.refuseWithoutTerminal("Approval", branchId, commandLine))
       false
     else if acceptWithoutPrompt || Cli.UI.Prompt.confirm("Save these permissions?") then
       match approveVersionFor(
@@ -1080,6 +1081,7 @@ let approveNamed(
           previous,
           acceptWithoutPrompt,
           "not approved",
+          state.currentBranchId,
           state.commandLine)
 
 
@@ -1137,6 +1139,7 @@ let updateNamed(
           previous,
           acceptWithoutPrompt,
           "Approval unchanged.",
+          state.currentBranchId,
           state.commandLine)
 
 

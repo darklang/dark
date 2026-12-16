@@ -117,8 +117,8 @@ let help(_state: AppState): String =
 
 
 /// Every commit, as the machine-readable shape. Same data the table renders.
-let commitRows(limit: Int64): List<ScmJson.CommitRowJson> =
-  SCM.PackageOps.commitsOnBranch(SCM.PackageOps.currentBranch(), limit)
+let commitRows(branchId: Uuid, limit: Int64): List<ScmJson.CommitRowJson> =
+  SCM.PackageOps.commitsOnBranch(branchId, limit)
   |> List.map(fun c ->
     ScmJson.CommitRowJson
       { hash = c.hash, message = c.message, ops = SCM.PackageOps.opCountIn(c.hash) })
@@ -157,7 +157,7 @@ let execute(state: AppState, args: List<String>): AppState =
       else
         executeList(state, limit, housekeeping)
 
-    Output.answer(state, pretty, fun () -> commitRows(limit))
+    Output.answer(state, pretty, fun () -> commitRows(state.currentBranchId, limit))
 
 
 /// Print a commit: a line per name it changed, with the source under each, then the commit itself.

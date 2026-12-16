@@ -186,7 +186,7 @@ let cancelled(state: AppState): AppState =
   if Cli.UI.Prompt.canAsk() then
     Stderr.line("Cancelled.")
   else
-    Stderr.line(Prompt.refuseWithoutTerminal("Delete", state.commandLine))
+    Stderr.line(Prompt.refuseWithoutTerminal("Delete", state.currentBranchId, state.commandLine))
 
   failed(state)
 

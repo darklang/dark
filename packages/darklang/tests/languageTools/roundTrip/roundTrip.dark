@@ -169,8 +169,9 @@ let stabilize(
   let exprOps = exprsAsValues(tree.exprsToEval)
   let all = List.flatten([ ops, exprOps ])
   let stableAll =
-    all
-    |> LanguageTools.PackageManager.resolveTraitCalls
+    LanguageTools.PackageManager.resolveTraitCalls(
+      SCM.PackageOps.currentBranch(),
+      all)
     |> Tuple3.first
     |> LanguageTools.PackageManager.stabilizeHashes
 

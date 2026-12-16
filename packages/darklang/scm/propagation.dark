@@ -41,16 +41,19 @@ let modulesOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =
 /// What kind of item lives at this name, if anything does. The CLI takes an FQN from a human, who does not
 /// type "fn" after it.
 let kindAt(
+  branchId: Uuid,
   loc: LanguageTools.ProgramTypes.ItemLocation)
   : Option<LanguageTools.ProgramTypes.ItemKind> =
-  PackageOps.liveBindingAt(loc) |> Option.map(fun b -> Deps.kindOf(b.itemType))
+  PackageOps.liveBindingFor(branchId, loc) |> Option.map(fun b -> Deps.kindOf(b.itemType))
 
 
-/// The hash currently live at this name, on the branch you're on.
+/// The hash currently live at this name on <param branchId>.
 let currentHash(
+  branchId: Uuid,
   loc: LanguageTools.ProgramTypes.ItemLocation)
   : Option<LanguageTools.ProgramTypes.Hash> =
-  PackageOps.liveBindingAt(loc) |> Option.map(fun b -> LanguageTools.ProgramTypes.Hash.Hash(b.hash))
+  PackageOps.liveBindingFor(branchId, loc)
+  |> Option.map(fun b -> LanguageTools.ProgramTypes.Hash.Hash(b.hash))
 
 
 /// The version this branch inherited when it first changed this name.
@@ -66,7 +69,7 @@ let forkBaseOf(branchId: Uuid, loc: LanguageTools.ProgramTypes.ItemLocation): Op
 
 /// Body versions for history displays and live values, including propagated versions.
 /// Undo uses PackageOps.previousRevision so it can also distinguish reference-only edits.
-let authoringOrder(loc: LanguageTools.ProgramTypes.ItemLocation): List<String> =
+let authoringOrder(branchId: Uuid, loc: LanguageTools.ProgramTypes.ItemLocation): List<String> =
   let fromMain =
     // main-scoped: main's half of the sequence, cut at the fork below when on a branch.
     Bindings.query(
@@ -79,7 +82,7 @@ let authoringOrder(loc: LanguageTools.ProgramTypes.ItemLocation): List<String> =
 
   // On a branch the sequence CONTINUES into the branch's own ops: main's rows UP TO THE FORK are the
   // history you forked from, followed by the branch's own edits.
-  match PackageOps.currentBranch() with
+  match branchId with
   | id when Branch.isMain(id) -> fromMain
   | branch ->
     let fromBranch = PackageOps.branchHashHistoryFor(branch, loc.owner, modulesOf(loc), loc.name)
