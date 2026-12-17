@@ -1525,6 +1525,18 @@ let rawClocksRequireClockPermission =
       | other -> failtest $"expected Clock denial before kernel errno, got {other}"
   }
 
+let entropyRequiresRandomPermission =
+  testTask "entropy reads keep the Random gate at Host" {
+    let! outcome =
+      LibExecution.Host.perform
+        TestUtils.TestUtils.testHost
+        (Permission.Access.start Permission.Policy.denyAll)
+        (HT.Operation.Posix(HT.PosixOp.Getentropy 16))
+    match outcome with
+    | HT.Outcome.Denied(Permission.Layer.Instance, _, _, _, _) -> ()
+    | other -> failtest $"expected a Random denial, got {other}"
+  }
+
 // A worker can exit while its descendants keep running, with or without open
 // output pipes. Cleanup must stop those descendants in every completion path.
 let isolatedTestBoundsOutputCollection =
@@ -1898,6 +1910,7 @@ let tests =
       watchQueuesRetainScopedPathAuthority
       systemFactsDoNotGrantSensitiveQueries
       rawClocksRequireClockPermission
+      entropyRequiresRandomPermission
       tempPrefixDoesNotAuthorizeARandomSibling
       readlinkMayInspectTheFinalSymlink
       symlinkReadsUseTheTargetsPermissions

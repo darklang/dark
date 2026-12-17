@@ -257,10 +257,13 @@ let fns () : List<BuiltInFn> =
         KTBytes
         (fun _ vm values ->
           match values with
+          // EINVAL, as getentropy gives past its 256-byte cap
+          | [| DInt64 count |] when count < 0L || count > 256L ->
+            Dval.resultError KTBytes KTInt64 (Dval.dint64 22L)
           | [| DInt64 count |] ->
-            perform KTBytes vm (Op.PosixOp.Getentropy(int64ToInt32 count)) bytes
+            perform KTBytes vm (Op.PosixOp.Getentropy(int count)) bytes
           | _ -> incorrectArgs ())) with
-        callEffects = set [ Effect.Random; Effect.Raise ] }
+        callEffects = set [ Effect.Random ] }
     make
       "syscallCopyFileRange"
       [ descriptor "source"; descriptor "destination"; integer "count" ]
