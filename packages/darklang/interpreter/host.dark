@@ -96,6 +96,8 @@ let stored(): List<(String * Option<Effect>)> =
     ("secretSet", Some(Effect.Native))
     ("stdoutTakeLate", Some(Effect.Stdout))
     ("stdoutWriteBytes", Some(Effect.Stdout))
+    // `dark`'s own path: a compiled interpreter is not the program that should start again
+    ("runtimeExecutablePath", Some(Effect.FileRead))
     ("cliTerminalRestoreArm", Some(Effect.Stdout))
     ("cliTerminalRestoreDisarm", Some(Effect.Stdout))
     ("execInspect", Some(Effect.TraceRead))
@@ -200,7 +202,6 @@ let rows(): List<EffectRow> =
     row("syscallChdir", file(false))
     row("syscallReadlinkAt", file(false))
     row("runtimeAuthorizeReadPath", file(false))
-    row("runtimeExecutablePath", plain(Effect.FileRead))
     row("syscallMkdir", file(true))
     row("syscallUnlinkAt", file(true))
     row("syscallChmod", file(true))
@@ -268,7 +269,6 @@ let files(ctx: Ctx, name: String, args: Args): R =
       Builtins.optionOf(
         ctx,
         Option.map(Builtin.runtimeAuthorizeReadPath(home), fun p -> Dval.DString(p))))
-  | "runtimeExecutablePath", _ -> Ok(Dval.DString(Builtin.runtimeExecutablePath()))
   | "syscallMkdir", A2(DString(path), DInt64(mode)) ->
     Builtins.unitR(ctx, Builtin.syscallMkdir(path, mode))
   | "syscallUnlinkAt", A2(DString(path), DInt64(flags)) ->

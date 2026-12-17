@@ -330,6 +330,7 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
   | "secretRemove", [a] -> json<Uuid>(a) |> Option.map(fun k -> value(Builtin.secretRemove(k)))
   | "secretSet", [a] -> json<Uuid>(a) |> Option.map(fun k -> value(Builtin.secretSet(k)))
   | "stdoutTakeLate", [_] -> Some(value(Builtin.stdoutTakeLate()))
+  | "runtimeExecutablePath", [_] -> Some(value(Builtin.runtimeExecutablePath()))
   | "stdoutWriteBytes", [a] ->
     json<Bytes>(a) |> Option.map(fun b -> value(Builtin.stdoutWriteBytes(b)))
   | "cliTerminalRestoreArm", [a] ->
