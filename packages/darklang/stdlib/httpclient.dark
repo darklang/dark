@@ -685,12 +685,64 @@ module Exchange =
     __whenReady(first, finish)
 
 
+  /// <param req> through <param send>, the body a stream (<fn streamRaw>).
+  let streamed(
+    req: Request,
+    send: Hop -> Sent<Stream<Bytes>>)
+    : Result<Response<Stream<Bytes>>, RequestError> =
+    let close(r: Response<Stream<Bytes>>): Unit = Stream.close(r.body)
+    let answer = send(withOriginHeaders(req.originHeaders, first(req)))
+    match run(req, send, close, answer) with
+    | Ok(r) ->
+      if req.decompress && isGzip(r.headers) then
+        let whole =
+          Response
+            { statusCode = r.statusCode
+              headers = r.headers
+              body = Stream.toBytes(r.body)
+              url = r.url }
+
+        match decoded(req, whole) with
+        | Ok(d) ->
+          Ok(
+            Response
+              { statusCode = d.statusCode
+                headers = d.headers
+                body = Stream.fromList([ d.body ])
+                url = d.url })
+        | Error(e) -> Error(e)
+      else
+        Ok(r)
+    | Error(e) -> Error(e)
+
+
+  /// <param req> through <param send>, the body read whole (<fn sendRaw>). A read is followed
+  /// while it is in flight (<fn followRead>).
+  let buffered(req: Request, send: Hop -> Sent<Bytes>): Result<Response<Bytes>, RequestError> =
+    let keep(_r: Response<Bytes>): Unit = ()
+    let finish(sent: Sent<Bytes>): Result<Response<Bytes>, RequestError> =
+      match run(req, send, keep, sent) with
+      | Ok(r) -> decoded(req, r)
+      | Error(e) -> Error(e)
+
+    let answer = send(withOriginHeaders(req.originHeaders, first(req)))
+    if isRead(req) then followRead(answer, finish) else finish(answer)
+
+
   let __send(hop: Hop): Sent<Bytes> =
     Builtin.httpSend(hop)
 
 
   let __open(hop: Hop): Sent<Stream<Bytes>> =
     Builtin.httpOpen(hop)
+
+
+  let __sendWithSecrets(hop: Hop, first: Hop, secrets: List<SecretPart>): Sent<Bytes> =
+    Builtin.httpSendWithSecrets(hop, first, secrets)
+
+
+  let __openWithSecrets(hop: Hop, first: Hop, secrets: List<SecretPart>): Sent<Stream<Bytes>> =
+    Builtin.httpOpenWithSecrets(hop, first, secrets)
 
 
 /// Send <param req> and read the whole response, with nothing on top: the headers go out as
@@ -704,17 +756,7 @@ module Exchange =
 /// in flight at once, up to 50 connections to any one host. Any other request is a write and
 /// runs in program order.
 let sendRaw(req: Request): Result<Response<Bytes>, RequestError> =
-  let keep(_r: Response<Bytes>): Unit = ()
-  let finish(sent: Sent<Bytes>): Result<Response<Bytes>, RequestError> =
-    match Exchange.run(req, Exchange.__send, keep, sent) with
-    | Ok(r) -> Exchange.decoded(req, r)
-    | Error(e) -> Error(e)
-
-  let first = Exchange.__send(Exchange.withOriginHeaders(req.originHeaders, Exchange.first(req)))
-  if Exchange.isRead(req) then
-    Exchange.followRead(first, finish)
-  else
-    finish(first)
+  Exchange.buffered(req, Exchange.__send)
 
 
 /// Where a secret goes in a request. The host fills its value in as each send goes out, after
@@ -739,19 +781,9 @@ let sendWithSecrets(
   req: Request,
   secrets: List<SecretPart>)
   : Result<Response<Bytes>, RequestError> =
-  let (retries, delayMs) = __retryArgs(req)
-  Builtin.httpClientRequestWithSecrets(
-    req.method,
-    req.url,
-    req.headers,
-    req.body,
-    req.timeoutMs,
-    Option.withDefault(req.redirects, 0),
-    retries,
-    delayMs,
-    req.decompress,
-    req.originHeaders,
-    secrets)
+  let first = Exchange.first(req)
+  let send(hop: Hop): Sent<Bytes> = Exchange.__sendWithSecrets(hop, first, secrets)
+  Exchange.buffered(req, send)
 
 
 /// <fn sendWithSecrets>, with the body as a lazy stream, as <fn streamRaw>.
@@ -759,19 +791,9 @@ let streamWithSecrets(
   req: Request,
   secrets: List<SecretPart>)
   : Result<Response<Stream<Bytes>>, RequestError> =
-  let (retries, delayMs) = __retryArgs(req)
-  Builtin.httpClientStreamWithSecrets(
-    req.method,
-    req.url,
-    req.headers,
-    req.body,
-    req.timeoutMs,
-    Option.withDefault(req.redirects, 0),
-    retries,
-    delayMs,
-    req.decompress,
-    req.originHeaders,
-    secrets)
+  let first = Exchange.first(req)
+  let send(hop: Hop): Sent<Stream<Bytes>> = Exchange.__openWithSecrets(hop, first, secrets)
+  Exchange.streamed(req, send)
 
 
 /// <fn sendRaw>, with the body as a lazy stream: in program order, and the timeout covers the
@@ -779,30 +801,7 @@ let streamWithSecrets(
 /// until it is drained or closed, and counts against the host's 50 until then. A gzip body
 /// asked to be undone is read whole first.
 let streamRaw(req: Request): Result<Response<Stream<Bytes>>, RequestError> =
-  let close(r: Response<Stream<Bytes>>): Unit = Stream.close(r.body)
-  let first = Exchange.__open(Exchange.withOriginHeaders(req.originHeaders, Exchange.first(req)))
-  match Exchange.run(req, Exchange.__open, close, first) with
-  | Ok(r) ->
-    if req.decompress && Exchange.isGzip(r.headers) then
-      let whole =
-        Response
-          { statusCode = r.statusCode
-            headers = r.headers
-            body = Stream.toBytes(r.body)
-            url = r.url }
-
-      match Exchange.decoded(req, whole) with
-      | Ok(d) ->
-        Ok(
-          Response
-            { statusCode = d.statusCode
-              headers = d.headers
-              body = Stream.fromList([ d.body ])
-              url = d.url })
-      | Error(e) -> Error(e)
-    else
-      Ok(r)
-  | Error(e) -> Error(e)
+  Exchange.streamed(req, Exchange.__open)
 
 
 module Middleware =

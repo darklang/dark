@@ -250,7 +250,8 @@ let private secretPartsOf (state : ExecutionState) (dv : Dval) : List<SecretPart
         Header(name, SecretUse.piecesOfDval state pieces)
       | DEnum(_, _, _, "Query", [ DString name; pieces ]) ->
         Query(name, SecretUse.piecesOfDval state pieces)
-      | DEnum(_, _, _, "Body", [ pieces ]) -> Body(SecretUse.piecesOfDval state pieces)
+      | DEnum(_, _, _, "Body", [ pieces ]) ->
+        Body(SecretUse.piecesOfDval state pieces)
       | _ -> Exception.raiseInternal "not a Stdlib.HttpClient.SecretPart" [])
   | _ -> incorrectArgs ()
 
@@ -296,13 +297,16 @@ let private withSecrets
         | Error e, _ -> Error e
         | Ok out, Header(name, pieces) when sameOrigin ->
           text "header" pieces
-          |> Result.map (fun value -> { out with headers = out.headers @ [ (name, value) ] })
+          |> Result.map (fun value ->
+            { out with headers = out.headers @ [ (name, value) ] })
         | Ok out, Query(name, pieces) when out.url = first.url ->
           text "query" pieces
           |> Result.map (fun value ->
             let separator = if out.url.Contains "?" then "&" else "?"
             let piece =
-              System.Uri.EscapeDataString name + "=" + System.Uri.EscapeDataString value
+              System.Uri.EscapeDataString name
+              + "="
+              + System.Uri.EscapeDataString value
             { out with url = out.url + separator + piece })
         | Ok out, Body pieces when out.method = first.method ->
           render pieces
@@ -352,8 +356,7 @@ let private sendOnce
         | Query(_, pieces)
         | Body pieces -> pieces)
       |> SecretUse.valuesIn vault
-  let sent (result : Dval) =
-    sentOf bodyType deadline (SecretUse.scrub values result)
+  let sent (result : Dval) = sentOf bodyType deadline (SecretUse.scrub values result)
   let failed (err : Dval) = sent (resultError err)
   let wait = waitOf hop
   let fits =
@@ -384,7 +387,8 @@ let private sendOnce
     match hop.body with
     | DBytes bodyRef ->
       Bytes.withBytes state bodyRef (fun body ->
-        let out = { method = hop.method; url = hop.url; headers = hop.headers; body = body }
+        let out =
+          { method = hop.method; url = hop.url; headers = hop.headers; body = body }
         let prepared =
           match secrets with
           | None -> Ok out
@@ -449,46 +453,46 @@ let private secretTwin (name : string) (plain : BuiltInFn) : BuiltInFn =
 
 
 let private sendFn : BuiltInFn =
-    { name = fn "httpSend" 0
-      typeParams = []
-      parameters = parameters
-      returnType = sentTypeOf TBytes
-      description =
-        "Send <param hop> once and read the whole response. A GET or HEAD with no body is a "
-        + "read: it runs concurrently with what follows and is waited for where the response "
-        + "is first looked at. Any other method runs in program order. Redirects, retries and "
-        + "decoding are <fn Stdlib.HttpClient.sendRaw>'s."
-      fn =
-        let (resultOk, resultError) = resultOf VT.bytes
-        (fun (struct (state, vm, _, args)) ->
-          sendOnce
-            state
-            vm
-            VT.bytes
-            (fun out timeoutMs ->
-              Host.Operation.HttpRequest(
-                HostTypes.HttpProfile.Guest,
-                out.method,
-                out.url,
-                out.headers,
-                out.body,
-                Some timeoutMs
-              ))
-            (fun values out response ->
-              match Host.expectHttp response with
-              | Ok r ->
-                responseOf
-                  VT.bytes
-                  out.url
-                  r.statusCode
-                  r.headers
-                  (Bytes.newEphemeral (SecretUse.scrubBytes values r.body))
-                |> resultOk
-              | Error e -> resultError (RequestError.toDT e))
-            args)
-      previewable = Impure
-      callEffects = set [ Effect.Http ]
-      deprecated = NotDeprecated }
+  { name = fn "httpSend" 0
+    typeParams = []
+    parameters = parameters
+    returnType = sentTypeOf TBytes
+    description =
+      "Send <param hop> once and read the whole response. A GET or HEAD with no body is a "
+      + "read: it runs concurrently with what follows and is waited for where the response "
+      + "is first looked at. Any other method runs in program order. Redirects, retries and "
+      + "decoding are <fn Stdlib.HttpClient.sendRaw>'s."
+    fn =
+      let (resultOk, resultError) = resultOf VT.bytes
+      (fun (struct (state, vm, _, args)) ->
+        sendOnce
+          state
+          vm
+          VT.bytes
+          (fun out timeoutMs ->
+            Host.Operation.HttpRequest(
+              HostTypes.HttpProfile.Guest,
+              out.method,
+              out.url,
+              out.headers,
+              out.body,
+              Some timeoutMs
+            ))
+          (fun values out response ->
+            match Host.expectHttp response with
+            | Ok r ->
+              responseOf
+                VT.bytes
+                out.url
+                r.statusCode
+                r.headers
+                (Bytes.newEphemeral (SecretUse.scrubBytes values r.body))
+              |> resultOk
+            | Error e -> resultError (RequestError.toDT e))
+          args)
+    previewable = Impure
+    callEffects = set [ Effect.Http ]
+    deprecated = NotDeprecated }
 
 
 // The body is not buffered into a byte[]: the host keeps the response in its stream table,
@@ -500,56 +504,54 @@ let private sendFn : BuiltInFn =
 // (`StreamSource`'s finalizer). Chunk reads and the close go directly to `HostHttp`: the
 // transfer was authorized when the stream was opened, and the handle is host-issued.
 let private openFn : BuiltInFn =
-    { name = fn "httpOpen" 0
-      typeParams = []
-      parameters = parameters
-      returnType = sentTypeOf (TStream TBytes)
-      description =
-        "Send <param hop> once, in program order, and answer once the response's headers are "
-        + "in, with a `body` that is a lazy <type Stream> of <type Bytes> chunks, read as they "
-        + "arrive. The response is released when the stream is read to its end or "
-        + "`Builtin.streamClose`d. Redirects and retries are <fn Stdlib.HttpClient.streamRaw>'s."
-      fn =
-        let streamOfBytes = ValueType.Known(KTStream VT.bytes)
-        let (resultOk, resultError) = resultOf streamOfBytes
-        (fun (struct (state, vm, _, args)) ->
-          sendOnce
-            state
-            vm
-            streamOfBytes
-            (fun out timeoutMs ->
-              Host.Operation.HttpStreamOpen(
-                HostTypes.HttpProfile.Guest,
-                out.method,
-                out.url,
-                out.headers,
-                out.body,
-                Some timeoutMs
-              ))
-            (fun values out response ->
-              match Host.expectHttpStream response with
-              | Ok head ->
-                let nextChunk (maxBytes : int) : ValueTask<Option<byte[]>> =
-                  ValueTask<Option<byte[]>>(
-                    Host.httpStreamRead head.handle maxBytes
-                  )
-                let disposer () = Host.httpStreamClose head.handle
-                let body =
-                  match values with
-                  | [] -> Stream.newBytes nextChunk (Some disposer)
-                  | _ ->
-                    Stream.newBytesThrough
-                      (SecretUse.scrubBytes values)
-                      (SecretUse.longest values - 1)
-                      nextChunk
-                      (Some disposer)
-                responseOf streamOfBytes out.url head.statusCode head.headers body
-                |> resultOk
-              | Error e -> resultError (RequestError.toDT e))
-            args)
-      previewable = Impure
-      callEffects = set [ Effect.Http ]
-      deprecated = NotDeprecated }
+  { name = fn "httpOpen" 0
+    typeParams = []
+    parameters = parameters
+    returnType = sentTypeOf (TStream TBytes)
+    description =
+      "Send <param hop> once, in program order, and answer once the response's headers are "
+      + "in, with a `body` that is a lazy <type Stream> of <type Bytes> chunks, read as they "
+      + "arrive. The response is released when the stream is read to its end or "
+      + "`Builtin.streamClose`d. Redirects and retries are <fn Stdlib.HttpClient.streamRaw>'s."
+    fn =
+      let streamOfBytes = ValueType.Known(KTStream VT.bytes)
+      let (resultOk, resultError) = resultOf streamOfBytes
+      (fun (struct (state, vm, _, args)) ->
+        sendOnce
+          state
+          vm
+          streamOfBytes
+          (fun out timeoutMs ->
+            Host.Operation.HttpStreamOpen(
+              HostTypes.HttpProfile.Guest,
+              out.method,
+              out.url,
+              out.headers,
+              out.body,
+              Some timeoutMs
+            ))
+          (fun values out response ->
+            match Host.expectHttpStream response with
+            | Ok head ->
+              let nextChunk (maxBytes : int) : ValueTask<Option<byte[]>> =
+                ValueTask<Option<byte[]>>(Host.httpStreamRead head.handle maxBytes)
+              let disposer () = Host.httpStreamClose head.handle
+              let body =
+                match values with
+                | [] -> Stream.newBytes nextChunk (Some disposer)
+                | _ ->
+                  Stream.newBytesThrough
+                    (SecretUse.scrubBytes values)
+                    (SecretUse.longest values - 1)
+                    nextChunk
+                    (Some disposer)
+              responseOf streamOfBytes out.url head.statusCode head.headers body
+              |> resultOk
+            | Error e -> resultError (RequestError.toDT e))
+          args)
+    previewable = Impure
+    callEffects = set [ Effect.Http ]
+    deprecated = NotDeprecated }
 
 
 let fns () : List<BuiltInFn> =
