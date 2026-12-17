@@ -68,7 +68,7 @@ let aiBriefing(): String =
     $"  {dark} fn Me.Mod.name '(x: Int64): Int64 = x * 2'    create or update a function"
     $"  {dark} eval 'Me.Mod.name(21)'      run an expression"
     $"  {dark} status                      what is uncommitted"
-    $"  {dark} commit <message> -y         commit the draft"
+    $"  {dark} commit <message>            commit the draft"
     $"  {dark} view <name>                 read an item"
     ""
     "Reply in one or two plain sentences saying what you did. No markdown." ]

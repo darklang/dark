@@ -44,7 +44,7 @@ $ dark fn Ux.Money.cents "(d: Int64) : Int64 = (d * 100)"
 $ dark fn Ux.Money.total "(a: Int64) : Int64 = Ux.Money.cents(a)"
 $ dark eval "Ux.Money.total(3)"
 300
-$ dark commit "money helpers" -y
+$ dark commit "money helpers"
 + fn Ux.Money.cents
 + fn Ux.Money.total
 committed 5f65092c money helpers: 2 new
@@ -105,7 +105,8 @@ A commit checks the types in your draft, and refuses a draft that has a type
 error. `dark commit --allow-type-errors` commits it anyway.
 
 `commit`, `discard`, `merge`, and `branch archive` ask before they act. Without
-a terminal they do nothing and exit 1, so a script passes `-y`.
+a terminal, `commit "<message>"` goes ahead; the others do nothing and exit 1,
+so a script passes `-y`.
 
 ## Branches
 
