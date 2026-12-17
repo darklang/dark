@@ -4,7 +4,7 @@
 /// interpreter raises.
 module Darklang.Interpreter.Offline
 
-type Location = LanguageTools.ProgramTypes.PackageLocation
+type Location = LanguageTools.ProgramTypes.ItemLocation
 
 type RTHash = LanguageTools.RuntimeTypes.Hash
 

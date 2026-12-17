@@ -262,7 +262,19 @@ let declaredRef(t: TypeRef): Option<LanguageTools.RuntimeTypes.TypeReference> =
 
 /// The value type a declared type <param t> stands for; a type variable is unknown.
 let declaredType(t: TypeRef): LanguageTools.RuntimeTypes.ValueType =
+  declaredTypeWith(Dict {}, t)
+
+
+/// <fn declaredType>, with the type variables <param bound> names filled in.
+let declaredTypeWith(
+  bound: Dict<String, LanguageTools.RuntimeTypes.ValueType>,
+  t: TypeRef)
+  : LanguageTools.RuntimeTypes.ValueType =
+  let declaredType = fun x -> declaredTypeWith(bound, x)
   match t with
+  | TVariable(name) ->
+    Stdlib.Dict.get(bound, name)
+    |> Stdlib.Option.withDefault(LanguageTools.RuntimeTypes.ValueType.Unknown)
   | TUnit -> known(LanguageTools.RuntimeTypes.KnownType.KTUnit)
   | TBool -> known(LanguageTools.RuntimeTypes.KnownType.KTBool)
   | TInt8 -> known(LanguageTools.RuntimeTypes.KnownType.KTInt8)

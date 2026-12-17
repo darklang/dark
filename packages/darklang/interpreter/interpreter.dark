@@ -419,7 +419,7 @@ type Items =
 
     /// `type <hash>`, `fn <hash>`, `value <hash>`, `trait <hash>` -> every name it has, for
     /// error text where there is no store
-    locations: List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)>
+    locations: List<(String * List<LanguageTools.ProgramTypes.ItemLocation>)>
 
     wellKnown: WellKnown }
 
@@ -504,6 +504,10 @@ type ResultCheck =
   /// the lambda's own arg at this index: the result type is the same type variable
   /// (`'a -> 'a`, a fold's `('acc, 'a) -> 'acc`)
   | LikeArg(Int64)
+
+  /// a result type with type variables in it (`Option<'v>`), which take any value; the
+  /// called fn's parameter types and the call's args, to name the variables when it fails
+  | FitsShape(TypeRef, List<TypeRef>, List<Dval>)
 
 
 /// The parameter types a call checks, as a chain rather than a `List`: walking a `List` costs

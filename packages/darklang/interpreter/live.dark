@@ -24,7 +24,7 @@ let hashOf(v: Dval): Option<LanguageTools.ProgramTypes.Hash> =
   | _ -> None
 
 
-let locationOf(v: Dval): Option<LanguageTools.ProgramTypes.PackageLocation> =
+let locationOf(v: Dval): Option<LanguageTools.ProgramTypes.ItemLocation> =
   match v with
   | DRecord(_, fields) ->
     let field = fun name -> Stdlib.Dict.get(fields, name)
@@ -32,7 +32,7 @@ let locationOf(v: Dval): Option<LanguageTools.ProgramTypes.PackageLocation> =
     | Some(DString(owner)), Some(DList(modules)), Some(DString(name)) ->
       Builtins.strings(modules)
       |> Stdlib.Option.map(fun ms ->
-        LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = ms, name = name })
+        LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = ms, name = name })
     | _ -> None
   | _ -> None
 
@@ -143,8 +143,8 @@ let stored(name: String, args: List<Dval>): Option<Dval> =
     json2<String, Int32>(a, b, fun(n, v) -> value(Builtin.getBuiltinFn(n, v)))
   | "formatterComments", [a] ->
     json<String>(a) |> Stdlib.Option.map(fun s -> value(Builtin.formatterComments(s)))
-  | "formatterParse", [a] ->
-    json<String>(a) |> Stdlib.Option.map(fun s -> value(Builtin.formatterParse(s)))
+  | "formatterParse", [a, b] ->
+    json2<Uuid, String>(a, b, fun(branch, s) -> value(Builtin.formatterParse(branch, s)))
   | "pmStabilizeHashes", [a] ->
     json<List<LanguageTools.ProgramTypes.PackageOp>>(a)
     |> Stdlib.Option.map(fun ops -> value(Builtin.pmStabilizeHashes(ops)))
@@ -160,14 +160,14 @@ let stored(name: String, args: List<Dval>): Option<Dval> =
   | "pmSearch", [a, b] ->
     json2<Uuid, LanguageTools.ProgramTypes.Search.SearchQuery>(a, b, fun(branch, q) ->
       value(Builtin.pmSearch(branch, q)))
-  | "pmSearchNamesAndHashes", [a, b] ->
-    json2<Uuid, LanguageTools.ProgramTypes.Search.SearchQuery>(a, b, fun(branch, q) ->
-      value(Builtin.pmSearchNamesAndHashes(branch, q)))
+  | "pmSearchNamesAndHashes", [a, b, c] ->
+    json3<Uuid, LanguageTools.ProgramTypes.Search.SearchQuery, Bool>(a, b, c, fun(branch, q, below) ->
+      value(Builtin.pmSearchNamesAndHashes(branch, q, below)))
   | "pmDependents", [a, b] ->
     json2<
       Uuid,
       List<
-        (LanguageTools.ProgramTypes.PackageLocation *
+        (LanguageTools.ProgramTypes.ItemLocation *
          LanguageTools.ProgramTypes.ItemKind)>>(a, b, fun(branch, targets) ->
       value(Builtin.pmDependents(branch, targets)))
   | "pmFindValuesByValueType", [a] ->
@@ -176,9 +176,9 @@ let stored(name: String, args: List<Dval>): Option<Dval> =
   | "pmBindingsNamed", [a, b] ->
     json2<Uuid, List<String>>(a, b, fun(branch, names) ->
       value(Builtin.pmBindingsNamed(branch, names)))
-  | "pmResolveTraitCalls", [a] ->
-    json<List<LanguageTools.ProgramTypes.PackageOp>>(a)
-    |> Stdlib.Option.map(fun ops -> value(Builtin.pmResolveTraitCalls(ops)))
+  | "pmResolveTraitCalls", [a, b] ->
+    json2<Uuid, List<LanguageTools.ProgramTypes.PackageOp>>(a, b, fun(branch, ops) ->
+      value(Builtin.pmResolveTraitCalls(branch, ops)))
   | "pmFnEffectReasons", [a, b] ->
     json2<String, List<String>>(a, b, fun(hash, stopAt) ->
       value(Builtin.pmFnEffectReasons(hash, stopAt)))
@@ -236,21 +236,21 @@ let scm(name: String, args: List<Dval>): Option<Dval> =
       value(Builtin.pmNamedReferences(branch, sources)))
   | "pmLiveReferenceSources", [a] ->
     json<Uuid>(a) |> Stdlib.Option.map(fun b -> value(Builtin.pmLiveReferenceSources(b)))
-  | "pmReferenceNameOverrides", [a, b, c] ->
-    json3<
-      Uuid,
-      List<LanguageTools.ProgramTypes.Reference>,
-      Option<String>>(a, b, c, fun(branch, targets, before) ->
-      value(Builtin.pmReferenceNameOverrides(branch, targets, before)))
+  | "pmReferenceNameOverrides", [a, b, c, d] ->
+    match json<Uuid>(a), json<List<LanguageTools.ProgramTypes.Reference>>(b), json<
+            Option<String>>(c), json<Bool>(d) with
+    | Some(branch), Some(targets), Some(before), Some(draft) ->
+      Some(value(Builtin.pmReferenceNameOverrides(branch, targets, before, draft)))
+    | _ -> None
   | "pmRevisionOperations", [a, b, c] ->
     json3<Uuid, Bool, Option<String>>(a, b, c, fun(scope, inherited, cutoff) ->
       value(Builtin.pmRevisionOperations(scope, inherited, cutoff)))
   | "pmStoredReferenceSnapshots", [a] ->
-    json<List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>>(
+    json<List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>>(
       a)
     |> Stdlib.Option.map(fun sources -> value(Builtin.pmStoredReferenceSnapshots(sources)))
   | "pmPropagate", [a, b, c, d, e] ->
-    match json<Uuid>(a), json<LanguageTools.ProgramTypes.PackageLocation>(b), json<
+    match json<Uuid>(a), json<LanguageTools.ProgramTypes.ItemLocation>(b), json<
             LanguageTools.ProgramTypes.ItemKind>(c), json<List<LanguageTools.ProgramTypes.Hash>>(
             d), json<LanguageTools.ProgramTypes.Hash>(e) with
     | Some(branch), Some(location), Some(kind), Some(previous), Some(current) ->
@@ -268,15 +268,15 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
   | "pmCallerCounts", [a] ->
     json<List<LanguageTools.ProgramTypes.Hash>>(a)
     |> Stdlib.Option.map(fun hs -> value(Builtin.pmCallerCounts(hs)))
-  | "pmDocsAt", [a, b] ->
-    json2<Uuid, LanguageTools.ProgramTypes.PackageLocation>(a, b, fun(branch, location) ->
-      value(Builtin.pmDocsAt(branch, location)))
-  | "pmGetCurrentDeprecation", [a, b, c, d] ->
-    match json<Uuid>(a), json<LanguageTools.ProgramTypes.PackageLocation>(b), json<
-            LanguageTools.ProgramTypes.Hash>(c), json<LanguageTools.ProgramTypes.ItemKind>(d) with
-    | Some(branch), Some(location), Some(hash), Some(kind) ->
-      Some(value(Builtin.pmGetCurrentDeprecation(branch, location, hash, kind)))
-    | _ -> None
+  | "pmDocsAt", [a, b, c] ->
+    json3<Uuid, LanguageTools.ProgramTypes.PackageLocation, Bool>(a, b, c, fun(branch, location, withDraft) ->
+      value(Builtin.pmDocsAt(branch, location, withDraft)))
+  | "pmGetCurrentDeprecation", [a, b, c] ->
+    json3<Uuid, LanguageTools.ProgramTypes.PackageLocation, Option<LanguageTools.ProgramTypes.Hash>>(
+      a,
+      b,
+      c,
+      fun(branch, location, held) -> value(Builtin.pmGetCurrentDeprecation(branch, location, held)))
   | "pmGetDeprecationSets", [a] ->
     json<Uuid>(a) |> Stdlib.Option.map(fun b -> value(Builtin.pmGetDeprecationSets(b)))
   | "pmImplPathsBelow", [a, b] ->

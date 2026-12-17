@@ -204,6 +204,29 @@ let unaliased(
   | _ -> t
 
 
+/// <param acc> with the type variables in <param t> that <param v> shows the type of.
+let bindVariables(
+  ctx: Ctx,
+  t: LanguageTools.ProgramTypes.TypeReference,
+  v: Dval,
+  acc: Dict<String, LanguageTools.RuntimeTypes.ValueType>)
+  : Dict<String, LanguageTools.RuntimeTypes.ValueType> =
+  match t, v with
+  | TVariable(name), _ ->
+    match valueType(ctx, v) with
+    | Unknown -> acc
+    | vt -> if Stdlib.Dict.containsKey(acc, name) then acc else Stdlib.Dict.set(acc, name, vt)
+  | TList(inner), DList([first, ...]) -> bindVariables(ctx, inner, first, acc)
+  | TDict(_, inner), DDict(entries) ->
+    match Stdlib.Dict.values(entries) with
+    | [(_, first), ...] -> bindVariables(ctx, inner, first, acc)
+    | [] -> acc
+  | TTuple(a, b, rest), DTuple(x, y, more) ->
+    Stdlib.List.zipShortest([ a, b, ...rest ], [ x, y, ...more ])
+    |> Stdlib.List.fold(acc, fun(acc, (t, v)) -> bindVariables(ctx, t, v, acc))
+  | _ -> acc
+
+
 let hasVariable(t: LanguageTools.ProgramTypes.TypeReference): Bool =
   match t with
   | TVariable(_) -> true

@@ -376,7 +376,7 @@ let impls(w: Walk): List<Impl> =
 let typeFind(owner: String, modules: List<String>, name: String): String =
   LanguageTools.PackageManager.Type.find(
     branchId,
-    LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name })
+    LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
   |> Stdlib.Option.map(fun h -> hashOf(h))
   |> Stdlib.Option.withDefault("")
 
@@ -452,7 +452,7 @@ let namedTypes(): List<(String * String)> =
 let locationsOf(
   kind: String,
   hashes: List<String>)
-  : List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)> =
+  : List<(String * List<LanguageTools.ProgramTypes.ItemLocation>)> =
   Stdlib.List.map(hashes, fun h ->
     let hash = LanguageTools.ProgramTypes.Hash.Hash(h)
     let locs =
@@ -465,7 +465,7 @@ let locationsOf(
     (kind + " " + h, locs))
 
 
-let locations(w: Walk): List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)> =
+let locations(w: Walk): List<(String * List<LanguageTools.ProgramTypes.ItemLocation>)> =
   Stdlib.List.flatten(
     [ locationsOf("type", Stdlib.Dict.keys(w.types))
 
@@ -484,7 +484,7 @@ let locations(w: Walk): List<(String * List<LanguageTools.ProgramTypes.PackageLo
 
 
 let typeNames(
-  locations: List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)>)
+  locations: List<(String * List<LanguageTools.ProgramTypes.ItemLocation>)>)
   : List<(String * String)> =
   Stdlib.List.filterMap(locations, fun((key, locs)) ->
     if Stdlib.String.startsWith(key, "type ") then
@@ -501,7 +501,7 @@ let typeNames(
 let traitFind(modules: List<String>, name: String): String =
   LanguageTools.PackageManager.Trait.find(
     branchId,
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = modules, name = name })
   |> Stdlib.Option.map(fun h -> hashOf(h))
   |> Stdlib.Option.withDefault("")

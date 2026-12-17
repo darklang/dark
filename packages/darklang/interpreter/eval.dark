@@ -1308,6 +1308,20 @@ let lambdaResult(ctx: Ctx, l: Lambda, x: Dval, y: Dval, v: Dval): Dval =
           v
         else
           lambdaReturnMismatch(fn, param, Types.valueType(ctx, arg), Types.valueType(ctx, v), v)
+      | FitsShape(rt, params, args) ->
+        if Types.fitsType(ctx, rt, v) then
+          v
+        else
+          let bound =
+            Stdlib.List.zipShortest(params, args)
+            |> Stdlib.List.fold(Dict {}, fun(acc, (t, a)) -> Types.bindVariables(ctx, t, a, acc))
+
+          lambdaReturnMismatch(
+            fn,
+            param,
+            Convert.declaredTypeWith(bound, rt),
+            Types.valueType(ctx, v),
+            v)
 
 
 /// Whether <param a> and <param b> can be values of one type, as far as their contents say:
@@ -1362,12 +1376,23 @@ let markLambdas(entry: FnEntry, returns: List<(Int64 * ResultCheck)>, args: Args
       | Some((n, _)) -> n
       | None -> ""
 
+    let given = argList(args)
+    let check =
+      match rt with
+      | FitsShape(t, params, _) -> ResultCheck.FitsShape(t, params, given)
+      | _ -> rt
+
     let marked =
-      argList(args)
+      given
       |> Stdlib.List.indexedMap(fun(j, a) ->
         match a with
         | DLambda(l) when j == i ->
-          Dval.DLambda({ l with returns = Some((entry.hash, (i, name), rt)) })
+          let mark =
+            match l.returns with
+            | Some((fn, param, _)) -> (fn, param, check)
+            | None -> (entry.hash, (i, name), check)
+
+          Dval.DLambda({ l with returns = Some(mark) })
         | _ -> a)
 
     markLambdas(entry, rest, argsOf(marked))
@@ -1659,7 +1684,11 @@ let lambdaReturnsOf(
         | TVariable(w) -> w == v
         | _ -> false)
       |> Stdlib.Option.map(fun((j, _)) -> (i, ResultCheck.LikeArg(j)))
-    | TFn(_, ret) -> if Types.hasVariable(ret) then None else Some((i, ResultCheck.Fits(ret)))
+    | TFn(_, ret) ->
+      if Types.hasVariable(ret) then
+        Some((i, ResultCheck.FitsShape(ret, Stdlib.List.map(params, fun q -> q.typ), [])))
+      else
+        Some((i, ResultCheck.Fits(ret)))
     | _ -> None)
   |> Stdlib.List.filterMap(fun x -> x)
 
