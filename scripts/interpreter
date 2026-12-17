@@ -8,6 +8,8 @@
 #   scripts/interpreter --compiled eval|test   the same, with the interpreter compiled by
 #                                              darkc (rundir/interpreter/harness, rebuilt
 #                                              after each scripts/dev/build)
+#   scripts/interpreter cli <arg>...           `dark <arg>...`, the CLI run by the Dark
+#                                              interpreter over this store
 #
 # Interpreted, the Dark interpreter is itself run by the F# one.
 
@@ -21,8 +23,13 @@ if [[ "${1:-}" == "--compiled" ]]; then
   shift
 fi
 
+if [[ "${1:-}" == "cli" && "$COMPILED" == "false" ]]; then
+  shift
+  exec ./scripts/run-cli run --allow all Darklang.Interpreter.Command.main "$@"
+fi
+
 if [[ $# -lt 2 || ! "$1" =~ ^(eval|test)$ ]]; then
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 fi
 WHAT=$1

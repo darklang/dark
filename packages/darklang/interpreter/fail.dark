@@ -195,7 +195,7 @@ let badLiteral(text: String): E =
 let mismatchedData(_expected: String, v: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.List(
     LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.TriedToAddMismatchedData(
-      0u64,
+      0s32,
       LanguageTools.RuntimeTypes.ValueType.Unknown,
       vt(v),
       rt(v)))
