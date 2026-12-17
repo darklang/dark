@@ -118,7 +118,8 @@ let checkStored(
               verdict = LanguageTools.AtRestTypeChecker.Verdict.Checked
               diagnostics = []
               warnings = []
-              resolutions = [] })
+              resolutions = []
+              bindings = [] })
       else
         None)
 
