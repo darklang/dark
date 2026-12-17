@@ -92,6 +92,17 @@ let paletteRows(state: State): List<PaletteRow> =
         PaletteDo.Create(FormKind.NewImpl))
 
       row(
+        "new secret",
+        "",
+        "declare one and set its value here; `: Json` or `: Bytes` after the name",
+        PaletteDo.Line(
+          "secrets set "
+          + (if state.onboarding.workspace.inModule == "" then
+               ""
+             else
+               state.onboarding.workspace.inModule + ".")))
+
+      row(
         "search packages",
         "^f",
         "find package items and builtins by name",
