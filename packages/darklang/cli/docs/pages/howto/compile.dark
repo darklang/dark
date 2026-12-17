@@ -77,9 +77,9 @@ variables, starts programs, or calls into the Dark host compiles once that
 version of it is approved on this machine, as `dark run` approves it:
 
 ```text
-$ dark compile Me.Tools.catFile -o cat
-Me.Tools.catFile needs access that isn't approved: file-read.
-Approve it first: dark permissions approve --for Me.Tools.catFile 'file-read' --yes
+$ dark compile Me.cat -o cat
+Me.cat needs access that isn't approved: file-read.
+Approve it first: dark permissions approve --for Me.cat 'file-read' --yes
 ```
 
 The approval is for that version only: after an edit, approve again. Rules
