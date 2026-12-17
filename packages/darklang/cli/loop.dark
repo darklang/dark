@@ -134,7 +134,8 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
 let interrupted(state: AppState, app: SubApp): AppState =
   app.onTerminate()
   let _ = Builtin.syscallKill(Builtin.syscallGetpid(), 2)
-  { state with isExiting = true }
+  // the runtime handles the signal on another thread, so the loop can exit first: exit as it would
+  { state with isExiting = true, exitCode = 130 }
 
 
 let handleKeyInput(
