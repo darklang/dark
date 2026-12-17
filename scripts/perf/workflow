@@ -1,0 +1,499 @@
+#!/usr/bin/env python3
+"""An everyday CLI session, counted: CPU instructions, allocation and SQL statements per step.
+
+    scripts/perf/workflow                      the newest published CLI in this tree
+    scripts/perf/workflow <bin>                one binary
+    scripts/perf/workflow --ab <binA> <binB>   both, rounds interleaved, then A -> B per step
+    scripts/perf/workflow --for <base ref> <branch ref> --ab <binA> <binB>
+                                               also what the change touches: see below
+    scripts/perf/workflow ... --rounds 5 --json out.json
+
+The session is `workloads/workflow/flow`: start, write a fn with a type error and fix it, add a
+caller and a test, view, search by name and by signature, eval, run the tests, edit the dependency
+so its callers follow, review, commit, ls, tree, the workspace on a terminal, a piped `run` over
+2,000 lines, `fmt` of a 2,000-line file, and deps. This is the number a builtin migration or a perf
+change is compared on: the whole session, not one builtin.
+
+Counts, not time. CPU instructions are user-space, from `perf stat` (the process and every child
+it starts, so isolated tests count). Allocation and SQL statements are from `--telemetry`, summed
+over every process that wrote it. Each binary gets its own store: its first run on an empty HOME,
+saved once and copied fresh for every round, so each round starts byte-identical. A and B
+alternate round by round; each step reports the median of its rounds. List spreading is off
+and there are 4 workers (see SETTINGS), which keeps a count from depending on the box. The
+workspace still varies by a percent or two between rounds (redraw timing): read a Δ against the
+spread printed under the table.
+
+`--for` reads which package fns and builtins the change declares differently (`_changed.py`),
+runs the session once per binary under `dark profile` to count each step's calls of them, and adds
+a table of just the steps that call them, with those counts. A name no step calls gets a step from
+`workloads/workflow/scenarios` if one matches it (reported after the session's total, not in it);
+otherwise it is listed with the commands whose `execute` reaches it, from `deps usedby --deep`.
+
+Runs on the HOST (needs `perf` and a release binary; see measure-release for why not the
+container). About 20 seconds per binary per round, half of it the workspace's key pauses.
+"""
+
+import argparse
+import json
+import os
+import pty
+import re
+import select
+import shlex
+import shutil
+import sqlite3
+import statistics
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import fcntl
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+FLOW_DIR = os.path.join(ROOT, "scripts", "perf", "workloads", "workflow")
+sys.path.insert(0, os.path.join(ROOT, "scripts", "perf"))
+from _rusage import failed_run  # noqa: E402
+from _changed import changed, dark_names  # noqa: E402
+
+# The file `fmt` formats, pinned so the step means the same thing as the tree moves.
+BIG_FILE = ("b2f77035cf", "packages/darklang/cli/tracing.dark")
+PIPED_LINES = 2000
+# List work spread over idle cores spins for a count that depends on the box and the moment (fmt
+# moved 4-15% between runs with it on, 0.05% off), and the worker count follows the core count.
+SETTINGS = [["config", "set", "exec.spread", "off"], ["config", "set", "exec.workers", "4"]]
+KEYS = {"^p": b"\x10", "up": b"\x1b[A", "down": b"\x1b[B", "enter": b"\r", "esc": b"\x1b"}
+
+
+def parse_step(words):
+    name, code, *words = words
+    stdin = next((w[1:] for w in words if w.startswith("<")), None)
+    args = [w for w in words if not w.startswith("<")]
+    kind = "keys" if len(args) == 1 and args[0].endswith(".keys") else "command"
+    return {"name": name, "exit": int(code), "args": args, "stdin": stdin, "kind": kind}
+
+
+def read_lines(file):
+    with open(os.path.join(FLOW_DIR, file)) as f:
+        return [shlex.split(ln) for ln in f if ln.strip() and not ln.startswith("#")]
+
+
+def read_flow():
+    return [parse_step(words) for words in read_lines("flow")]
+
+
+def read_scenarios():
+    """[(name prefix, step)]: the steps that reach a name the session does not."""
+    return [(words[0], parse_step(words[1:])) for words in read_lines("scenarios")]
+
+
+def stage(cwd):
+    """The flow's files, the piped input and the file `fmt` formats, in a fresh working directory."""
+    shutil.copytree(FLOW_DIR, cwd)
+    with open(os.path.join(cwd, "lines.txt"), "w") as f:
+        for i in range(1, PIPED_LINES + 1):
+            f.write(f"{i} the quick brown fox jumps over the lazy dog\n")
+    ref, path = BIG_FILE
+    src = subprocess.run(["git", "show", f"{ref}:{path}"], cwd=ROOT, capture_output=True, check=True).stdout
+    with open(os.path.join(cwd, "big.dark"), "wb") as f:
+        f.write(src)
+
+
+def fixture(exe, where):
+    """A HOME holding the store `exe` grows on its first run, with SETTINGS, and the
+    starter-permissions offer answered no, so nothing asks inside the workspace."""
+    home = os.path.join(where, "home")
+    os.makedirs(home)
+    for argv in (["version"], *SETTINGS):
+        proc = subprocess.run([exe, *argv], env=dict(os.environ, HOME=home), cwd=home,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        if proc.returncode != 0:
+            sys.exit(f"perf/workflow: {exe} {' '.join(argv)} failed:\n{proc.stdout}{proc.stderr}")
+    db = os.path.join(home, ".darklang", "data.db")
+    con = sqlite3.connect(db)
+    con.execute("INSERT OR REPLACE INTO config_v0 (key, value) VALUES ('permissions.starter', 'no')")
+    con.commit()
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    con.close()
+    shutil.rmtree(os.path.join(home, ".darklang", "logs"), ignore_errors=True)
+    return home
+
+
+def perf_cmd(stat_file, argv):
+    return ["perf", "stat", "-x,", "-e", "instructions:u", "-o", stat_file, "--", *argv]
+
+
+def play_keys(argv, env, cwd, keys_file):
+    """Runs `argv` on a 120x40 terminal and plays the keys file. Returns (exit code, output)."""
+    script = []
+    with open(keys_file) as f:
+        for line in f:
+            if line.strip() and not line.startswith("#"):
+                verb, arg = line.split(None, 1)
+                script.append((verb, arg.strip()))
+    pid, fd = pty.fork()
+    if pid == 0:
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+        os.chdir(cwd)
+        os.execvpe(argv[0], argv, dict(env, TERM="xterm-256color"))
+    seen, unread = b"", b""
+
+    def pump(secs):
+        nonlocal seen, unread
+        r, _, _ = select.select([fd], [], [], secs)
+        if not r:
+            return True
+        try:
+            chunk = os.read(fd, 65536)
+        except OSError:
+            return False
+        seen, unread = seen + chunk, unread + chunk
+        return bool(chunk)
+
+    ok = True
+    for verb, arg in script:
+        if verb == "press":
+            end = time.monotonic() + 1
+            while time.monotonic() < end and pump(0.05):
+                pass
+            os.write(fd, KEYS.get(arg, arg.encode()))
+        elif verb == "want":
+            end = time.monotonic() + 60
+            while not re.search(arg.encode(), unread):
+                if time.monotonic() > end or not pump(0.2):
+                    ok = False
+                    break
+            unread = b""
+        if not ok:
+            break
+    end = time.monotonic() + 60
+    while time.monotonic() < end and pump(0.2):
+        pass
+    if not ok:
+        os.kill(pid, 9)
+    _, status = os.waitpid(pid, 0)
+    os.close(fd)
+    code = os.waitstatus_to_exitcode(status)
+    return (code if ok else -1), seen.decode("utf-8", "replace")
+
+
+def telemetry(home):
+    """(bytes allocated, SQL statements) summed over every process that wrote telemetry."""
+    path = os.path.join(home, ".darklang", "logs", "telemetry.jsonl")
+    alloc, sql, found = 0, 0, False
+    with open(path) as f:
+        for line in f:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            event = record.get("event", "")
+            if event == "gc.stats":
+                alloc += int(record["ctx"]["totalAllocatedBytes"])
+                found = True
+            elif event.startswith("sql.") and "count" in record.get("ctx", {}):
+                sql += int(record["ctx"]["count"])
+    return (alloc if found else None), sql
+
+
+class StepFailed(Exception):
+    pass
+
+
+def profiled_calls(home, names):
+    """{name: calls} for `names`, summed over the slices of the profile the step just wrote."""
+    d = os.path.join(home, ".darklang", "profiles")
+    files = sorted(os.listdir(d)) if os.path.isdir(d) else []
+    calls = {}
+    for f in files:
+        with open(os.path.join(d, f)) as fh:
+            for line in fh:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                for fn in record.get("fns") or []:
+                    if fn["fn"] in names:
+                        calls[fn["fn"]] = calls.get(fn["fn"], 0) + fn["calls"]
+    return calls
+
+
+def run_step(exe, step, home, cwd, profile=None):
+    """The step's counts; with `profile` (a set of names), instead how often it called each of them,
+    from a `dark profile` run."""
+    env = dict(os.environ, HOME=home)
+    env.pop("CI", None)
+    shutil.rmtree(os.path.join(home, ".darklang", "logs"), ignore_errors=True)
+    shutil.rmtree(os.path.join(home, ".darklang", "profiles"), ignore_errors=True)
+    flag = ["profile"] if profile is not None else ["--telemetry"]
+    with tempfile.NamedTemporaryFile(mode="r", suffix=".perf") as stat:
+        wrap = (lambda argv: argv) if profile is not None else (lambda argv: perf_cmd(stat.name, argv))
+        t0 = time.monotonic()
+        if step["kind"] == "keys":
+            code, out = play_keys(wrap([exe, *flag]), env, cwd, os.path.join(cwd, step["args"][0]))
+        else:
+            stdin = open(os.path.join(cwd, step["stdin"])) if step["stdin"] else subprocess.DEVNULL
+            proc = subprocess.run(wrap([exe, *flag, *step["args"]]), env=env, cwd=cwd,
+                                  stdin=stdin, capture_output=True, text=True, errors="replace")
+            if step["stdin"]:
+                stdin.close()
+            code, out = proc.returncode, proc.stdout + proc.stderr
+        wall = time.monotonic() - t0
+        line = next((ln for ln in stat.read().splitlines() if "instructions" in ln), "")
+    if code != step["exit"] or (step["exit"] == 0 and failed_run(out)):
+        raise StepFailed(f"perf/workflow: step {step['name']} exited {code}, expected {step['exit']}; "
+                         f"its numbers would mean nothing. Output:\n{out[-3000:]}")
+    if profile is not None:
+        return profiled_calls(home, profile)
+    count = line.split(",")[0]
+    alloc, sql = telemetry(home)
+    if not count.isdigit() or alloc is None:
+        sys.exit(f"perf/workflow: step {step['name']} left no instruction count or no gc.stats")
+    return {"instructions": int(count), "allocated": alloc, "sql": sql, "wallS": round(wall, 2)}
+
+
+def run_round(exe, template, steps, scratch, profile=None):
+    where = tempfile.mkdtemp(dir=scratch)
+    home, cwd = os.path.join(where, "home"), os.path.join(where, "work")
+    shutil.copytree(template, home, symlinks=True)
+    stage(cwd)
+    got = {s["name"]: run_step(exe, s, home, cwd, profile) for s in steps}
+    shutil.rmtree(where)
+    return got
+
+
+METRICS = ["instructions", "allocated", "sql"]
+
+
+def medians(rounds, steps, extra=()):
+    """Per step, and the session's total; steps in `extra` (from scenarios) are listed after the
+    total and not in it, so the total stays the same session whatever the change."""
+    out = {}
+    for s in steps:
+        n = s["name"]
+        out[n] = {m: statistics.median(r[n][m] for r in rounds) for m in METRICS + ["wallS"]}
+    out["total"] = {m: statistics.median(sum(r[s["name"]][m] for s in steps) for r in rounds)
+                    for m in METRICS + ["wallS"]}
+    for s in extra:
+        out[s["name"]] = {m: statistics.median(r[s["name"]][m] for r in rounds) for m in METRICS + ["wallS"]}
+    return out
+
+
+def spread(rounds, steps):
+    """Max minus min across rounds as a share of the median, in %: the total's per metric, and the
+    steps whose instructions or allocation move more than 1% from round to round."""
+    def pct(xs):
+        mid = statistics.median(xs)
+        return round((max(xs) - min(xs)) / mid * 100, 1) if mid else 0.0
+    total = {m: pct([sum(r[s["name"]][m] for s in steps) for r in rounds]) for m in METRICS}
+    noisy = {}
+    for s in steps:
+        worst = max(pct([r[s["name"]][m] for r in rounds]) for m in ("instructions", "allocated"))
+        if worst > 1:
+            noisy[s["name"]] = worst
+    return {"total": total, "noisy": noisy}
+
+
+def print_noise(label, noise):
+    t = noise["total"]
+    steps = ", ".join(f"{n} {v}%" for n, v in noise["noisy"].items()) or "none"
+    print(f"{label}round-to-round spread: total instructions {t['instructions']}%, allocated "
+          f"{t['allocated']}%; steps over 1%: {steps}")
+
+
+def fmt(m, v):
+    if m == "instructions":
+        return f"{v / 1e6:,.0f}M"
+    if m == "allocated":
+        return f"{v / 1e6:,.1f}MB"
+    return f"{v:,.0f}"
+
+
+def delta(a, b):
+    return "" if not a else f"{(b - a) / a * 100:+.1f}%"
+
+
+def print_one(label, med, noise):
+    print(f"\n{label}")
+    print(f"{'step':<17} {'instructions':>13} {'allocated':>11} {'sql':>6}")
+    for n, v in med.items():
+        print(f"{n:<17} {fmt('instructions', v['instructions']):>13} {fmt('allocated', v['allocated']):>11} "
+              f"{fmt('sql', v['sql']):>6}")
+    print_noise("", noise)
+
+
+def print_ab(a, b, noise_a, noise_b):
+    print(f"\n{'step':<17} {'instructions A -> B':>26} {'Δ':>7}   {'allocated A -> B':>22} {'Δ':>7}   "
+          f"{'sql A -> B':>14} {'Δ':>7}")
+    for n in a:
+        x, y = a[n], b[n]
+        cols = []
+        for m, w in (("instructions", 26), ("allocated", 22), ("sql", 14)):
+            cols.append(f"{fmt(m, x[m]) + ' -> ' + fmt(m, y[m]):>{w}} {delta(x[m], y[m]):>7}")
+        print(f"{n:<17} " + "   ".join(cols))
+    print_noise("A ", noise_a)
+    print_noise("B ", noise_b)
+
+
+COMMAND_ROW = re.compile(r'\(\s*"([a-z][\w-]*)",\s*"(?:[^"\\]|\\.)*",\s*\[[^\]]*\],\s*\w+,\s*([\w.]+),')
+
+
+def commands_reaching(exe, home, ref, name):
+    """The CLI commands whose `execute` uses `name`, directly or through anything, by the store's
+    dependency graph (`deps usedby --deep`); the workspace counts as a command."""
+    proc = subprocess.run([exe, "deps", "usedby", name, "--deep", "--all", "--json"], cwd=home,
+                          env=dict(os.environ, HOME=home), stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True)
+    try:
+        users = {d["name"] for d in json.loads(proc.stdout)["dependents"]} | {name}
+    except (json.JSONDecodeError, KeyError):
+        return None
+    src = subprocess.run(["git", "show", f"{ref}:packages/darklang/cli/registry.dark"], cwd=ROOT,
+                         capture_output=True, text=True).stdout
+    found = [cmd for cmd, execute in COMMAND_ROW.findall(src) if f"Darklang.Cli.{execute}" in users]
+    if "Darklang.Cli.Workspace.launch" in users:
+        found.append("the workspace")
+    return found
+
+
+def short(name):
+    return name.removeprefix("Darklang.").removeprefix("Stdlib.")
+
+
+def profile_change(exes, templates, steps, scenarios, names, scratch):
+    """How often each step calls each changed name, under A and under B; and the steps from
+    `scenarios` added for names the session does not reach. Returns (calls, extra steps)."""
+    calls = [run_round(exe, t, steps, scratch, profile=names) for exe, t in zip(exes, templates)]
+    reached = {n for c in calls for per in c.values() for n in per}
+    extra = []
+    for prefix, step in scenarios:
+        if not any(n.startswith(prefix) or short(n).startswith(prefix) for n in names - reached):
+            continue
+        try:  # a scenario can name something only one side has
+            more = [run_round(exe, t, [step], scratch, profile=names) for exe, t in zip(exes, templates)]
+        except StepFailed as e:
+            print(f"scenario {step['name']} left out: it fails on one side\n{e}", file=sys.stderr)
+            continue
+        extra.append(step)
+        for c, m in zip(calls, more):
+            c.update(m)
+    return calls, extra
+
+
+def print_change(change, calls, a, b, unreached):
+    names = sorted(change["package"] | change["builtins"])
+    print(f"\nchanged: {len(change['package'])} package fns/values, {len(change['builtins'])} builtins: "
+          + ", ".join(short(n) for n in names))
+    if change["other"]:
+        print("F# also changed outside builtin declarations: " + ", ".join(
+            os.path.relpath(f, "backend/src") for f in change["other"]))
+    reaching = [n for n in a if n != "total" and (calls[0].get(n) or calls[1].get(n))]
+    if not reaching:
+        print("no step calls any of them")
+    else:
+        print(f"\n{'step':<17} {'instructions A -> B':>26} {'Δ':>7}   {'allocated A -> B':>22} {'Δ':>7}   "
+              "calls of what changed, A -> B")
+        sums = [{m: 0 for m in METRICS}, {m: 0 for m in METRICS}]
+        for n in reaching:
+            x, y = a[n], b[n]
+            for m in METRICS:
+                sums[0][m] += x[m]
+                sums[1][m] += y[m]
+            fns = sorted(set(calls[0].get(n, {})) | set(calls[1].get(n, {})),
+                         key=lambda f: -max(calls[0].get(n, {}).get(f, 0), calls[1].get(n, {}).get(f, 0)))
+            used = ", ".join(f"{short(f)} {calls[0].get(n, {}).get(f, 0)}->{calls[1].get(n, {}).get(f, 0)}"
+                             for f in fns[:4]) + (f", +{len(fns) - 4} more" if len(fns) > 4 else "")
+            print(f"{n:<17} {fmt('instructions', x['instructions']) + ' -> ' + fmt('instructions', y['instructions']):>26} "
+                  f"{delta(x['instructions'], y['instructions']):>7}   "
+                  f"{fmt('allocated', x['allocated']) + ' -> ' + fmt('allocated', y['allocated']):>22} "
+                  f"{delta(x['allocated'], y['allocated']):>7}   {used}")
+        x, y = sums
+        print(f"{'these steps':<17} {fmt('instructions', x['instructions']) + ' -> ' + fmt('instructions', y['instructions']):>26} "
+              f"{delta(x['instructions'], y['instructions']):>7}   "
+              f"{fmt('allocated', x['allocated']) + ' -> ' + fmt('allocated', y['allocated']):>22} "
+              f"{delta(x['allocated'], y['allocated']):>7}")
+    for name, cmds in unreached.items():
+        if cmds is None:  # not a package item after all: a `let` inside a doc page's code sample
+            continue
+        where = ", ".join(cmds[:8]) + (f" and {len(cmds) - 8} more" if len(cmds) > 8 else "") or "no command"
+        print(f"not run by any step: {short(name)}; reached from: {where}"
+              + ("; add a line to workloads/workflow/scenarios" if cmds else ""))
+
+
+def release_exe():
+    out = subprocess.run(["bash", "-c", ". scripts/perf/_common; release_exe"], cwd=ROOT,
+                         capture_output=True, text=True).stdout.strip()
+    return out or None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("bin", nargs="?", help="a CLI binary; default the newest published one in this tree")
+    ap.add_argument("--ab", nargs=2, metavar=("BIN_A", "BIN_B"), help="compare two binaries")
+    ap.add_argument("--for", nargs=2, dest="change", metavar=("BASE", "BRANCH"),
+                    help="with --ab (A built from BASE, B from BRANCH): also find the fns and builtins "
+                         "the change touches, the steps that run them and how often, and add a step "
+                         "from workloads/workflow/scenarios for any the session does not reach")
+    ap.add_argument("--rounds", type=int, default=5, help="sessions per binary (default 5)")
+    ap.add_argument("--json", help="write every round's readings here")
+    args = ap.parse_args()
+
+    if os.environ.get("IN_DEV_CONTAINER"):
+        sys.exit("perf/workflow: run this on the host, not in the dev container")
+    if not shutil.which("perf"):
+        sys.exit("perf/workflow: needs `perf` for the instruction counts")
+    exes = [os.path.abspath(p) for p in (args.ab or [args.bin or release_exe() or ""])]
+    for p in exes:
+        if not os.access(p, os.X_OK):
+            sys.exit(f"perf/workflow: no CLI at '{p}'; name one, or publish one with "
+                     "scripts/build/build-release-cli-exes.sh")
+
+    if args.change and not args.ab:
+        sys.exit("perf/workflow: --for needs --ab <bin built from BASE> <bin built from BRANCH>")
+    steps, extra = read_flow(), []
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="perf-workflow-") as scratch:
+        templates = [fixture(exe, tempfile.mkdtemp(dir=scratch)) for exe in exes]
+        if args.change:
+            change = changed(ROOT, *args.change)
+            names = change["package"] | change["builtins"]
+            calls, extra = profile_change(exes, templates, steps, read_scenarios(), names, scratch)
+            reached = {n for c in calls for per in c.values() for n in per}
+            unreached, after = {}, dark_names(ROOT, args.change[1])
+            for n in sorted(change["package"] - reached):
+                i = 1 if n in after else 0
+                unreached[n] = commands_reaching(exes[i], templates[i], args.change[i], n)
+            print(f"profiled what changed ({time.monotonic() - started:.0f}s)", file=sys.stderr)
+        rounds = [[] for _ in exes]
+        for r in range(args.rounds):
+            order = list(range(len(exes)))
+            if r % 2:
+                order.reverse()
+            for i in order:
+                rounds[i].append(run_round(exes[i], templates[i], steps + extra, scratch))
+            print(f"round {r + 1}/{args.rounds} done ({time.monotonic() - started:.0f}s)", file=sys.stderr)
+
+    meds = [medians(rs, steps, extra) for rs in rounds]
+    noise = [spread(rs, steps) for rs in rounds]
+    for i, exe in enumerate(exes):
+        print(f"{'AB'[i] + ': ' if args.ab else ''}{exe}")
+    if args.ab:
+        print_ab(meds[0], meds[1], noise[0], noise[1])
+        if args.change:
+            print_change(change, calls, meds[0], meds[1], unreached)
+    else:
+        print_one(exes[0], meds[0], noise[0])
+    print(f"\n{len(steps) + len(extra)} steps x {args.rounds} rounds x {len(exes)} binaries in "
+          f"{time.monotonic() - started:.0f}s")
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump({"exes": exes, "rounds": rounds, "medians": meds, "spread": noise,
+                       "calls": calls if args.change else None}, f, indent=1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except StepFailed as e:
+        sys.exit(str(e))

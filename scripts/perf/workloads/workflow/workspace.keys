@@ -1,0 +1,14 @@
+# Bare `dark` at 120x40: wait for the workspace, walk the package tree, quit.
+# `want <regex>` waits for output; `press <key>` waits a second, then sends it
+# (a key pressed while a frame paints is dropped, as the workspace gate notes).
+want palette
+press ^p
+press down
+press down
+press down
+press up
+press ^p
+press q
+press enter
+want Quit dark
+press y

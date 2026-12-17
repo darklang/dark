@@ -15,6 +15,28 @@ iterating.
 
 `build-release-cli-exes.sh` writes the mode to `clis/<binary>.mode`. Read it rather than assuming.
 
+## The number a change is compared on
+
+A builtin moved into Dark, or any perf change, is judged on a whole everyday session, not on the
+one fn it touched:
+
+    scripts/perf/workflow --ab <main's CLI> <the branch's CLI>
+
+It runs `workloads/workflow/flow` (start, write and fix a fn, search, eval, test, edit a
+dependency, review, commit, ls, tree, the workspace's keys, a piped `run`, `fmt`, deps) under each
+binary and prints CPU instructions, allocation and SQL statements per step and in total, A → B.
+Report the total and any step that moved more than 2%. On the host, AOT release binaries, about a
+minute per round for the pair, five rounds by default; not in CI.
+
+    scripts/perf/workflow --for <base ref> <branch ref> --ab <base's CLI> <branch's CLI>
+
+adds what the change touches: the package fns and builtins whose declarations differ (from the
+source at the two refs), how often each step calls them (one `dark profile` pass per binary), and
+A → B over just the steps that call them. A changed name no step calls gets a step from
+`workloads/workflow/scenarios` when one matches, reported beside the session and not in its total,
+and otherwise the commands that can reach it (`deps usedby --deep` against the command table), so
+the scenario to add is a line away.
+
 ## Asking what one thing costs
 
 Measure from outside the process: Dark code never reads the interpreter's counters, so the same
@@ -74,8 +96,9 @@ includes its callees), and for a builtin the `allocBytes` of its body. `_profile
    before-and-after instead.
 5. Publish AOT: `scripts/run-local-exec export-seed rundir/seed.db` then
    `scripts/build/build-release-cli-exes.sh --mode=aot`.
-6. `scripts/perf/gate --published` for the budgeted number, `scripts/perf/suite --release` for the
-   seven shapes, `scripts/perf/bench ab <a> <b> <scenario>` to compare two binaries.
+6. `scripts/perf/workflow --ab <a> <b>` for the number the change is judged on (above),
+   `scripts/perf/gate --published` for the budgeted number, `scripts/perf/suite --release` for the
+   seven shapes, `scripts/perf/bench ab <a> <b> <scenario>` to time one command.
 7. Nothing in CI checks the numbers. They are tracked over releases by `measure-release` and
    `track` (below), into [perf/](../../perf/README.md); the budget is what the gate holds to.
 8. Publish, THEN run the gates. `scripts/testing/gates first-day` refuses an artifact older than
@@ -106,6 +129,14 @@ includes its callees), and for a builtin the `allocBytes` of its body. `_profile
   release.
 - `suite` runs the seven shapes in `workloads/suite/`, allocation and time per iteration, with
   startup differenced out. `gate --published` runs it too, and budgets each one's allocation.
+- `workflow` runs the everyday session in `workloads/workflow/` under one binary, or two with
+  `--ab`, each from the store it grows on an empty HOME (list spreading off, 4 workers, so a
+  count does not depend on the box), copied fresh per round. Per step and in
+  total: CPU instructions (`perf stat`, children included), allocation and SQL statements (from
+  `--telemetry`, every process summed). A and B alternate; medians of `--rounds` (default 5), and
+  the round-to-round spread of the total, which is the noise floor to read a Δ against. The
+  workspace step plays `workspace.keys` on a 120x40 pty. `--for` adds the per-change report
+  above (`_changed.py` finds the names). Host only. `--json` keeps every round.
 - `bench` (and `_bench.py`) is repeatable CLI timing from a pinned store fixture. `bench ab`
   interleaves two binaries and reports the paired median, which is drift-proof.
 - `http` is allocation and latency per request under concurrency: the only tool here that sees the
@@ -152,6 +183,10 @@ Different contracts, which is why they are in different places:
   frame and the difference per key: VM instructions, which repeat exactly, allocation, which sees
   the builtins where most of a keypress goes, and SQL statements. Wall time is printed beside them
   and gates nothing.
+- `workloads/workflow/` is `workflow`'s session: `flow` lists the steps, one `dark` command each
+  with the exit code it should end in, and the files they read sit beside it. Editing `flow`
+  changes what the total means, so compare only runs of the same file. `scenarios` holds the
+  steps `--for` adds for a changed name the session never calls, keyed by a name prefix.
 - `workloads/bench/` is staged into `rundir/perf-workloads/` by `bench`. These use raw `Builtin.`
   calls rather than the Dark wrappers on purpose: an A/B runs the same source against an older
   published binary, whose store may not carry today's wrapper.

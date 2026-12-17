@@ -1,0 +1,8 @@
+// Counts piped lines one `readLineOrEnd` at a time, the way a small filter script reads.
+let count(n: Int64, chars: Int64): (Int64 * Int64) =
+  match Stdlib.Cli.Stdin.readLineOrEnd() with
+  | Some(line) -> count(n + 1, chars + Stdlib.String.length(line))
+  | None -> (n, chars)
+
+let (n, chars) = count(0, 0)
+printLine($"lines={n} chars={chars}")
