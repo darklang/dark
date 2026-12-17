@@ -45,6 +45,7 @@ let repr(names: Dict<String, String>, v: Dval): String =
   | DString(s) -> quote(s)
   | DDateTime(t) -> "<datetime " + Builtins.isoOfTicks(t) + ">"
   | DUuid(u) -> $"<uuid {u}>"
+  | DSecret(name, _) -> "secret " + name
   | DBytes(b) -> "<bytes " + Base16.encode(b) + ">"
   | DTuple(a, b, rest) -> "(" + reprAll(names, [ a, b, ...rest ]) + ")"
   | DList(items) -> "[" + reprAll(names, items) + "]"

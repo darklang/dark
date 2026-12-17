@@ -18,6 +18,8 @@ type Ref =
 
   | RBuiltin(String)
 
+  | RSecret(String)
+
   /// a field access `x.m`, which may be a receiver call of a trait method `m`
   | RMethod(String)
 
@@ -38,6 +40,9 @@ type Walk =
 
     /// field names looked up as trait methods so far
     methods: Dict<String, Bool>
+
+    /// secret hash -> (name, vault key)
+    secrets: Dict<String, (String * Uuid)>
 
     /// (trait hash, its method names) of every trait, read once when a field access needs it
     traitMethods: Option<List<(String * List<String>)>> }
@@ -149,6 +154,7 @@ let refs(acc: List<Ref>, e: PT): List<Ref> =
       match r.name with
       | Package(h) -> [ Ref.RValue(hashOf(h)), ...acc ]
       | Builtin(b) -> [ Ref.RBuiltin("value:" + b.name), ...acc ]
+      | Secret(h) -> [ Ref.RSecret(hashOf(h)), ...acc ]
     | Error(_) -> acc
   | EUnwrap(_, inner) -> refs(acc, inner)
   | EIf(_, c, t, el) ->
@@ -190,6 +196,7 @@ let emptyWalk(): Walk =
       traits = Dict {}
       builtins = Dict {}
       methods = Dict {}
+      secrets = Dict {}
       traitMethods = None }
 
 
@@ -245,6 +252,21 @@ let visit(w: Walk, r: Ref): Walk =
         visitAll(
           { w with fns = Dict.set(w.fns, h, fn) },
           refs(List.concat(bounds, signature), fn.body))
+      | None -> w
+  | RSecret(h) ->
+    if Dict.containsKey(w.secrets, h) then
+      w
+    else
+      let hash = LanguageTools.ProgramTypes.Hash.Hash(h)
+      match LanguageTools.PackageManager.Secret.get(hash) with
+      | Some(s) ->
+        // named by the first name that binds it, or by its key, as F# names it
+        let name =
+          match LanguageTools.PackageManager.Secret.locations(branchId, hash) with
+          | [l, ...] -> String.join([ l.owner, ...l.modules, l.name ], ".")
+          | [] -> $"{s.key}"
+
+        { w with secrets = Dict.set(w.secrets, h, (name, s.key)) }
       | None -> w
   | RValue(h) ->
     if Dict.containsKey(w.values, h) then
@@ -319,6 +341,7 @@ let selfType(t: LanguageTools.RuntimeTypes.TypeReference): SelfType =
   | TString -> SelfType.Named("String")
   | TDateTime -> SelfType.Named("DateTime")
   | TUuid -> SelfType.Named("Uuid")
+  | TSecret -> SelfType.Named("Secret")
   | TBytes -> SelfType.Named("Bytes")
   | TStream(_) -> SelfType.Named("Stream")
 
@@ -534,6 +557,10 @@ let items(w: Walk): Items =
       selfless = selfless(w)
       typeNames = typeNames(locs)
       locations = locs
+      secrets =
+        w.secrets
+        |> Dict.toList
+        |> List.map(fun((h, (n, k))) -> (h, n, k))
       wellKnown =
         WellKnown
           { option = typeFind("Darklang", [ "Stdlib", "Option" ], "Option")

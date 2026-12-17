@@ -343,6 +343,9 @@ type Dval =
 
   | DUuid(Uuid)
 
+  /// a package secret's handle: the name it was read by, and the vault key its value is under
+  | DSecret(name: String, key: Uuid)
+
   | DBytes(Bytes)
 
   | DTuple(Dval, Dval, List<Dval>)
@@ -420,6 +423,9 @@ type Items =
     /// `type <hash>`, `fn <hash>`, `value <hash>`, `trait <hash>` -> every name it has, for
     /// error text where there is no store
     locations: List<(String * List<LanguageTools.ProgramTypes.ItemLocation>)>
+
+    /// (hash, name, vault key) of each secret reached
+    secrets: List<(String * String * Uuid)>
 
     wellKnown: WellKnown }
 
@@ -555,6 +561,9 @@ type Names =
     prims: Dict<Int64, Int64>
 
     valueIds: Dict<String, Int64>
+
+    /// secret hash -> (name, vault key)
+    secrets: Dict<String, (String * Uuid)>
 
     types: Dict<String, PackageType>
 

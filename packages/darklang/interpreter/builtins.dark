@@ -2580,7 +2580,8 @@ let entries(): List<(String * Builtin)> =
           let a = Bytes.toList(Utf8.encode(presented))
           let b = Bytes.toList(Utf8.encode(expected))
           let diff =
-            List.fold(List.zipShortest(a, b), 0, fun(acc, (x, y)) -> if x == y then acc else acc + 1)
+            List.fold(List.zipShortest(a, b), 0, fun(acc, (x, y)) ->
+              if x == y then acc else acc + 1)
 
           Ok(Dval.DBool(List.length(a) == List.length(b) && diff == 0))
         | _ -> bad("cryptoConstantTimeEquals", args))

@@ -619,6 +619,10 @@ let expr(names: Names, scope: Scope, e: PT): Code =
         | Some(id) -> Code.Value(id)
         | None -> fail(Fail.valueNotFound(hashOf(h)))
       | Builtin(b) -> builtinCall(names, "value:" + builtinKey(b.name, b.version), [])
+      | Secret(h) ->
+        match Dict.get(names.secrets, hashOf(h)) with
+        | Some((n, k)) -> Code.Const(Dval.DSecret(n, k))
+        | None -> fail(Fail.valueNotFound(hashOf(h)))
     | Error(_) -> fail(Fail.nameNotResolved(name.originalName))
   | EUnwrap(_, operand) ->
     let c = expr(names, scope, operand)

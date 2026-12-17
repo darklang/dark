@@ -32,6 +32,7 @@ let fromRT(v: RTDval): Dval =
   | DString(s) -> Dval.DString(s)
   | DDateTime(d) -> Dval.DDateTime(DateTime.__ticks(d))
   | DUuid(u) -> Dval.DUuid(u)
+  | DSecret(name, key) -> Dval.DSecret(name, key)
   | DBytes(b) -> Dval.DBytes(b)
   | DTuple(a, b, rest) -> Dval.DTuple(fromRT(a), fromRT(b), List.map(rest, fun x -> fromRT(x)))
   | DList(_, items) -> Dval.DList(List.map(items, fun x -> fromRT(x)))
@@ -83,6 +84,7 @@ let toRT(v: Dval): RTDval =
     | Ok(d) -> LanguageTools.RuntimeTypes.Dval.DDateTime(d)
     | Error(_) -> LanguageTools.RuntimeTypes.Dval.DString(Builtins.isoOfTicks(t))
   | DUuid(u) -> LanguageTools.RuntimeTypes.Dval.DUuid(u)
+  | DSecret(name, key) -> LanguageTools.RuntimeTypes.Dval.DSecret(name, key)
   | DBytes(b) -> LanguageTools.RuntimeTypes.Dval.DBytes(b)
   | DTuple(a, b, rest) ->
     LanguageTools.RuntimeTypes.Dval.DTuple(toRT(a), toRT(b), List.map(rest, fun x -> toRT(x)))
@@ -172,6 +174,7 @@ let valueType(v: Dval): LanguageTools.RuntimeTypes.ValueType =
   | DString(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTString)
   | DDateTime(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTDateTime)
   | DUuid(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTUuid)
+  | DSecret(_, _) -> known(LanguageTools.RuntimeTypes.KnownType.KTSecret)
   | DBytes(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTBytes)
   | DTuple(a, b, rest) ->
     known(
@@ -230,6 +233,7 @@ let declaredRef(t: TypeRef): Option<LanguageTools.RuntimeTypes.TypeReference> =
   | TString -> Some(LanguageTools.RuntimeTypes.TypeReference.TString)
   | TDateTime -> Some(LanguageTools.RuntimeTypes.TypeReference.TDateTime)
   | TUuid -> Some(LanguageTools.RuntimeTypes.TypeReference.TUuid)
+  | TSecret -> Some(LanguageTools.RuntimeTypes.TypeReference.TSecret)
   | TVariable(name) -> Some(LanguageTools.RuntimeTypes.TypeReference.TVariable(name))
   | TList(x) ->
     declaredRef(x) |> Option.map(fun y -> LanguageTools.RuntimeTypes.TypeReference.TList(y))
@@ -289,6 +293,7 @@ let declaredTypeWith(
   | TString -> known(LanguageTools.RuntimeTypes.KnownType.KTString)
   | TDateTime -> known(LanguageTools.RuntimeTypes.KnownType.KTDateTime)
   | TUuid -> known(LanguageTools.RuntimeTypes.KnownType.KTUuid)
+  | TSecret -> known(LanguageTools.RuntimeTypes.KnownType.KTSecret)
   | TBytes -> known(LanguageTools.RuntimeTypes.KnownType.KTBytes)
   | TList(x) -> known(LanguageTools.RuntimeTypes.KnownType.KTList(declaredType(x)))
   | TDict(k, x) ->
@@ -363,6 +368,7 @@ let reflectedType(ctx: Ctx, v: Dval): Dval =
   | DString(_) -> known("KTString", [])
   | DDateTime(_) -> known("KTDateTime", [])
   | DUuid(_) -> known("KTUuid", [])
+  | DSecret(_, _) -> known("KTSecret", [])
   | DBytes(_) -> known("KTBytes", [])
   | DTuple(a, b, rest) ->
     known(
@@ -406,6 +412,7 @@ let reflected(ctx: Ctx, v: Dval): Dval =
   | DString(_) -> dval("DString", [ v ])
   | DDateTime(_) -> dval("DDateTime", [ v ])
   | DUuid(_) -> dval("DUuid", [ v ])
+  | DSecret(name, key) -> dval("DSecret", [ Dval.DString(name), Dval.DUuid(key) ])
   | DBytes(_) -> dval("DBytes", [ v ])
   | DTuple(a, b, rest) ->
     dval(

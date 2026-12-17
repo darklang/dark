@@ -168,6 +168,7 @@ let typeReference(names: Names, t: RTTypeRef): String =
   | TChar -> "Char"
   | TString -> "String"
   | TUuid -> "Uuid"
+  | TSecret -> "Secret"
   | TDateTime -> "DateTime"
   | TBytes -> "Bytes"
   | TStream(inner) -> $"Stream<{go(inner)}>"
@@ -209,6 +210,7 @@ let knownType(names: Names, t: LanguageTools.RuntimeTypes.KnownType): String =
   | KTString -> "String"
   | KTDateTime -> "DateTime"
   | KTUuid -> "Uuid"
+  | KTSecret -> "Secret"
   | KTBytes -> "Bytes"
   | KTStream(inner) -> $"Stream<{go(inner)}>"
   | KTTuple(t1, t2, rest) -> tupled(List.map([ t1, t2, ...rest ], go))
@@ -277,6 +279,7 @@ let valueTypeName(names: Names, dv: RTDval): String =
   | DString(_) -> "String"
   | DDateTime(_) -> "DateTime"
   | DUuid(_) -> "Uuid"
+  | DSecret(_, _) -> "Secret"
   | DTuple(first, second, rest) ->
     tupled(List.map([ first, second, ...rest ], fun v -> valueTypeName(names, v)))
   | DList(vt, _) -> $"List<{valueType(names, vt)}>"
@@ -386,6 +389,7 @@ let toDoc(names: Names, dv: RTDval): Pretty.Doc =
   | DDecimal(d) -> txt(display(d) + "dec")
   | DDateTime(d) -> txt($"<DateTime: {d}>")
   | DUuid(u) -> txt($"<Uuid: {u}>")
+  | DSecret(name, _) -> txt($"secret {name}")
   | DTuple(first, second, rest) ->
     wrapped("(", ")", Pretty.softLine, List.map([ first, second, ...rest ], child))
   | DList(_, items) ->

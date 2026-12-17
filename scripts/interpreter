@@ -10,6 +10,9 @@
 #                                              after each scripts/dev/build)
 #   scripts/interpreter cli <arg>...           `dark <arg>...`, the CLI run by the Dark
 #                                              interpreter over this store
+#   scripts/interpreter --compiled cli <arg>...  the same, by the interpreter compiled by
+#                                              darkc (rundir/interpreter/engine); `dark`
+#                                              answers its store calls
 #
 # Interpreted, the Dark interpreter is itself run by the F# one.
 
@@ -28,8 +31,19 @@ if [[ "${1:-}" == "cli" && "$COMPILED" == "false" ]]; then
   exec ./scripts/run-cli run --allow all Darklang.Interpreter.Command.main "$@"
 fi
 
+if [[ "${1:-}" == "cli" ]]; then
+  shift
+  mkdir -p rundir/interpreter
+  if [[ ! rundir/interpreter/engine -nt rundir/build-state.json ]]; then
+    echo "compiling the engine (about a minute)" >&2
+    ./scripts/run-cli compile Darklang.Interpreter.Engine.childMain -o rundir/interpreter/engine >&2
+  fi
+  ulimit -s unlimited
+  exec ./scripts/run-cli run --allow all Darklang.Interpreter.Engine.serve "$PWD/rundir/interpreter/engine" "$@"
+fi
+
 if [[ $# -lt 2 || ! "$1" =~ ^(eval|test)$ ]]; then
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 fi
 WHAT=$1

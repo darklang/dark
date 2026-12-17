@@ -915,6 +915,7 @@ let valueEquals(a: Dval, b: Dval): Bool =
   | DString(x), DString(y) -> x == y
   | DDateTime(x), DDateTime(y) -> x == y
   | DUuid(x), DUuid(y) -> x == y
+  | DSecret(_, x), DSecret(_, y) -> x == y
   | DBytes(x), DBytes(y) -> x == y
   | DTuple(a1, a2, ar), DTuple(b1, b2, br) ->
     valueEquals(a1, b1) && valueEquals(a2, b2) && allEqual(ar, br)
@@ -2188,6 +2189,10 @@ let prepareWith(
           |> List.filterMap(fun((i, name, _)) -> Lower.prim(name) |> Option.map(fun op -> (i, op)))
           |> Dict.fromList
         valueIds = valueIds
+        secrets =
+          items.secrets
+          |> List.map(fun((h, n, k)) -> (h, (n, k)))
+          |> Dict.fromList
         types = typeDecls
         operators = items.wellKnown.operators }
 

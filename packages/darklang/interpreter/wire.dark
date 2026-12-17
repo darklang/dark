@@ -60,6 +60,8 @@ let push(v: Dval, acc: List<String>): Option<List<String>> =
   | DString(s) -> Some([ "s" + escape(s), ...acc ])
   | DDateTime(t) -> Some([ "T" + $"{t}", ...acc ])
   | DUuid(u) -> Some([ "U" + $"{u}", ...acc ])
+  // the key's 36 characters, then the name
+  | DSecret(name, key) -> Some([ "Z" + $"{key}" + escape(name), ...acc ])
   | DBytes(b) -> Some([ "y" + Base64.encode(b), ...acc ])
   | DTuple(a, b, rest) -> pushAll([ a, b, ...rest ], [ "(" + count(2 + List.length(rest)), ...acc ])
   | DList(items) -> pushAll(items, [ "[" + count(List.length(items)), ...acc ])
@@ -154,6 +156,12 @@ let pull(tokens: List<String>): Step =
     | "s" -> Ok((Dval.DString(unescape(body)), rest))
     | "T" -> num(body, Int64.parse(body), (fun t -> Dval.DDateTime(t)), rest)
     | "U" -> num(body, Uuid.parse(body), (fun u -> Dval.DUuid(u)), rest)
+    | "Z" ->
+      num(
+        body,
+        Uuid.parse(String.first(body, 36)),
+        (fun k -> Dval.DSecret(unescape(String.dropFirst(body, 36)), k)),
+        rest)
     | "y" -> num(body, Base64.decode(body), (fun b -> Dval.DBytes(b)), rest)
     | "(" ->
       match pullN(int(body), rest, []) with

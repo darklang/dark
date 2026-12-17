@@ -98,7 +98,7 @@ let calls(impls: ImplFns, refs: List<Load.Ref>): List<String> =
     | RBuiltin(name) -> [ "builtin " + name ]
     | RTrait(t) -> Dict.get(impls.byTrait, t) |> Option.withDefault([])
     | RMethod(m) -> Dict.get(impls.byMethod, m) |> Option.withDefault([])
-    | RType(_) -> [])
+    | RType(_) | RSecret(_) -> [])
   |> List.flatten
 
 

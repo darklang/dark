@@ -78,6 +78,7 @@ let get(kind: LanguageTools.ProgramTypes.ItemKind, hash: LanguageTools.ProgramTy
   | Trait -> value(LanguageTools.PackageManager.Trait.get(hash))
   | TraitImpl -> value(LanguageTools.PackageManager.TraitImpl.get(hash))
   | Test -> value(LanguageTools.PackageManager.Test.get(hash))
+  | Secret -> value(LanguageTools.PackageManager.Secret.get(hash))
 
 
 /// The call of <param name> on <param args>, made here.
@@ -284,9 +285,6 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
   | "pmImplPathsBelow", [a, b] ->
     json2<Uuid, List<String>>(a, b, fun(branch, modules) ->
       value(Builtin.pmImplPathsBelow(branch, modules)))
-  | "pmTestResultGet", [a] ->
-    json<LanguageTools.PackageManager.Test.ResultKey>(a)
-    |> Option.map(fun k -> value(Builtin.pmTestResultGet(k)))
   | "pmTestResultGetMany", [a] ->
     json<List<LanguageTools.PackageManager.Test.ResultKey>>(a)
     |> Option.map(fun ks -> value(Builtin.pmTestResultGetMany(ks)))
@@ -307,7 +305,6 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
     json2<String, Option<String>>(a, b, fun(k, v) -> value(Builtin.configSet(k, v)))
   | "storeVersion", [_] -> Some(value(Builtin.storeVersion()))
   | "getRuntimeHash", [_] -> Some(value(Builtin.getRuntimeHash()))
-  | "cliGetLogDir", [_] -> Some(value(Builtin.cliGetLogDir()))
   | "tracesRecording", [_] -> Some(value(Builtin.tracesRecording()))
   | "tracesQuery", [a] ->
     json<Tracing.TraceQuery>(a) |> Option.map(fun q -> value(Builtin.tracesQuery(q)))
@@ -321,10 +318,16 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
     json2<Uuid, List<String>>(a, b, fun(branch, path) -> value(Builtin.pmResolve(branch, path)))
   | "pmValueCost", [a] ->
     json<LanguageTools.ProgramTypes.Hash>(a) |> Option.map(fun h -> value(Builtin.pmValueCost(h)))
-  | "secretList", [_] -> Some(value(Builtin.secretList()))
-  | "secretRemove", [a] -> json<String>(a) |> Option.map(fun n -> value(Builtin.secretRemove(n)))
-  | "secretSet", [a, b] ->
-    json2<String, List<String>>(a, b, fun(n, hosts) -> value(Builtin.secretSet(n, hosts)))
+  | "secretKeys", [_] -> Some(value(Builtin.secretKeys()))
+  | "secretVersions", [a] -> json<Uuid>(a) |> Option.map(fun k -> value(Builtin.secretVersions(k)))
+  | "secretRemoveVersion", [a, b] ->
+    json2<Uuid, Int64>(a, b, fun(k, v) -> value(Builtin.secretRemoveVersion(k, v)))
+  | "secretHmac", [a, b, c] ->
+    json3<List<Stdlib.Secret.Piece>, String, Bytes>(a, b, c, fun(key, name, data) ->
+      value(Builtin.secretHmac(key, name, data)))
+  | "pmSecrets", [a] -> json<Uuid>(a) |> Option.map(fun b -> value(Builtin.pmSecrets(b)))
+  | "secretRemove", [a] -> json<Uuid>(a) |> Option.map(fun k -> value(Builtin.secretRemove(k)))
+  | "secretSet", [a] -> json<Uuid>(a) |> Option.map(fun k -> value(Builtin.secretSet(k)))
   | "stdoutTakeLate", [_] -> Some(value(Builtin.stdoutTakeLate()))
   | "stdoutWriteBytes", [a] ->
     json<Bytes>(a) |> Option.map(fun b -> value(Builtin.stdoutWriteBytes(b)))

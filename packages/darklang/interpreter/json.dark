@@ -674,6 +674,7 @@ let rtType(ctx: Ctx, t: TypeRef): Dval =
   | TChar -> simple("TChar")
   | TString -> simple("TString")
   | TUuid -> simple("TUuid")
+  | TSecret -> simple("TSecret")
   | TDateTime -> simple("TDateTime")
   | TBytes -> simple("TBytes")
   | TVariable(name) -> Dval.DEnum(h, "TVariable", [ Dval.DString(name) ])

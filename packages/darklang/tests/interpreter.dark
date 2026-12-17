@@ -102,3 +102,57 @@ test float32BitsMatchTheBuiltins =
 test nanBitsMatch =
   Interpreter.FloatBits.toBits(Interpreter.FloatBits.float64(), 0.0 / 0.0)
   |> Stdlib.Test.equal(Stdlib.Float64.toBits(0.0 / 0.0))
+
+
+/// Builtins the interpreter in Dark has no row for yet, each with why.
+val withoutRows =
+  [ // a fn value from a hash needs fns loaded while running
+    "applicableByHash"
+    // these run the F# interpreter or its scheduler
+    "cliParseAndExecuteScript"
+    "hostAwait"
+    "runtimeForce"
+    // serving and streaming hand callbacks to the host
+    "httpClientStream"
+    "httpServerServe"
+    "httpServerServeLive"
+    // a child's environment gets secrets from the host's vault
+    "runtimeChildStartWithSecrets"
+    "runtimeChildScrubWithSecrets"
+    // a test runner on the host
+    "pmExecuteTest"
+    "pmTestWithStoreSnapshot"
+    "tracingLog"
+    // platform calls not yet rows: clocks, file watching, macOS
+    "runtimeMonotonicCounter"
+    "runtimeRealtimeTicks"
+    "syscallFclonefileAt"
+    "syscallFcntlGetPath"
+    "syscallGettimeofday"
+    "syscallInotifyAddWatch"
+    "syscallInotifyInit1"
+    "syscallKeventVnode"
+    "syscallKqueue"
+    "syscallMachAbsoluteTime"
+    "syscallMachTimebaseInfo"
+    "syscallPollDarwin"
+    "syscallSetattrlistTimes"
+    "syscallSysctl" ]
+
+
+/// A builtin main adds shows up here, not as a test that fails far away.
+test everyBuiltinHasARowOrAReason =
+  let known =
+    Stdlib.List.flatten(
+      [ Stdlib.List.map(Builtins.entries(), fun((n, _)) -> n)
+        Stdlib.List.map(Host.rows(), fun r -> r.name)
+        Stdlib.List.map(Json.typedEntries(), fun((n, _)) -> n)
+        withoutRows ])
+    |> Stdlib.List.map(fun n -> (n, true))
+    |> Stdlib.Dict.fromList
+
+  LanguageTools.allBuiltinFns()
+  |> Stdlib.List.map(fun f -> f.name.name)
+  |> Stdlib.List.filter(fun n ->
+    Stdlib.Bool.not(Stdlib.Dict.containsKey(known, n)))
+  |> Stdlib.Test.equal([])

@@ -1024,10 +1024,12 @@ let fixtureHash(name: String): LanguageTools.ProgramTypes.Hash =
   |> Builtin.unwrap
 
 
-test hostCallsAreRefused =
+test hostCallsAreAskedFor =
   let name = $"{fixtures}.throughGate"
   Compiler.Access.reasons(name, fixtureHash(name))
-  |> Compiler.Access.blocking(Compiler.Access.Blocker.NotEnforced)
+  |> Stdlib.List.filter(fun r ->
+    Compiler.Access.needsApproval(r.effect)
+    || Stdlib.Option.isSome(Compiler.Access.blocker(r.effect)))
   |> Stdlib.List.map(fun r -> Compiler.Access.describe(r.effect))
   |> Stdlib.Test.equal(
     [ "makes HTTP requests", "reads environment variables", "starts programs" ])

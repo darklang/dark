@@ -93,13 +93,13 @@ let wrongArgCount(expected: Int64, actual: Int64): E =
   if actual < expected then
     LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
       LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.TooFewArgsForLambda(
-        0u64,
+        0,
         expected,
         actual))
   else
     LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
       LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.TooManyArgsForLambda(
-        0u64,
+        0,
         expected,
         actual))
 
@@ -152,7 +152,7 @@ let unwrapOperand(v: Dval): E =
 let statementNotUnit(v: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Statement(
     LanguageTools.RuntimeTypes.RuntimeError.Statements.Error.FirstExpressionMustBeUnit(
-      0u64,
+      0,
       Convert.known(LanguageTools.RuntimeTypes.KnownType.KTUnit),
       vt(v),
       rt(v)))
@@ -195,7 +195,7 @@ let badLiteral(text: String): E =
 let mismatchedData(_expected: String, v: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.List(
     LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.TriedToAddMismatchedData(
-      0s32,
+      0,
       LanguageTools.RuntimeTypes.ValueType.Unknown,
       vt(v),
       rt(v)))

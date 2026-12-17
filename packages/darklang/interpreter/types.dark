@@ -24,6 +24,7 @@ let named(v: Dval): String =
   | DDateTime(_) -> "DateTime"
   | DUuid(_) -> "Uuid"
   | DBytes(_) -> "Bytes"
+  | DSecret(_, _) -> "Secret"
   | _ -> ""
 
 
@@ -260,6 +261,7 @@ let isPrim(t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
   | TDecimal, DDecimal(_) -> true
   | TDateTime, DDateTime(_) -> true
   | TUuid, DUuid(_) -> true
+  | TSecret, DSecret(_, _) -> true
   | TBytes, DBytes(_) -> true
   | _ -> false
 
@@ -400,6 +402,10 @@ let fitsTypeNow(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval):
   | TUuid ->
     match v with
     | DUuid(_) -> true
+    | _ -> false
+  | TSecret ->
+    match v with
+    | DSecret(_, _) -> true
     | _ -> false
   | TBytes ->
     match v with
