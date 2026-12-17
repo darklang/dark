@@ -599,6 +599,60 @@ let upgradeBackupSortsByItsTime =
       System.IO.Directory.Delete(root, true)
   }
 
+/// The daily copy is due with none, or with the newest a day old; taking one keeps the newest 3
+/// daily copies and never touches another kind.
+let dailyBackupKeepsThree =
+  testTask "a daily backup is due once a day and keeps the newest 3" {
+    let root =
+      System.IO.Path.Combine(
+        System.IO.Path.GetTempPath(),
+        $"daily-backup-{System.Guid.NewGuid()}"
+      )
+    System.IO.Directory.CreateDirectory root |> ignore<System.IO.DirectoryInfo>
+    try
+      let db = System.IO.Path.Combine(root, "data.db")
+      do
+        use c =
+          new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={db};Pooling=False"
+          )
+        c.Open()
+      let now = System.DateTime.UtcNow
+      Expect.isTrue (LibDB.StoreBackups.dailyDue db now) "due with no backups yet"
+
+      let dir = LibDB.StoreBackups.dirFor db
+      System.IO.Directory.CreateDirectory dir |> ignore<System.IO.DirectoryInfo>
+      let others =
+        [ "data.db.manual-20200101T000000Z"
+          "data.db.before-upgrade-20200101T000000Z-to-abc"
+          "data.db.pre-restore-20200101T000000Z" ]
+      let oldDailies =
+        [ "data.db.daily-20200101T000000Z"
+          "data.db.daily-20200102T000000Z"
+          "data.db.daily-20200103T000000Z" ]
+      for name in others @ oldDailies do
+        System.IO.File.WriteAllText(System.IO.Path.Combine(dir, name), "")
+      Expect.isTrue (LibDB.StoreBackups.dailyDue db now) "due when the newest is old"
+      Expect.isFalse
+        (LibDB.StoreBackups.dailyDue db (System.DateTime(2020, 1, 3, 12, 0, 0)))
+        "not due within a day of the newest"
+
+      let taken = LibDB.StoreBackups.daily db |> Result.defaultWith failwith
+      Expect.stringStarts taken.name "data.db.daily-" "named as a daily copy"
+      Expect.isFalse (LibDB.StoreBackups.dailyDue db now) "not due right after one"
+      let names =
+        System.IO.Directory.GetFiles dir
+        |> Array.map System.IO.Path.GetFileName
+        |> Set.ofArray
+      Expect.equal
+        names
+        (Set.ofList (others @ List.tail oldDailies @ [ taken.name ]))
+        "the oldest daily went; the other kinds stayed"
+    finally
+      Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
+      System.IO.Directory.Delete(root, true)
+  }
+
 let permissionsLists =
   instanceTest "permissions list names the effects the policy covers" (fun state ->
     task {
@@ -2515,6 +2569,7 @@ let tests : List<Test> =
     storeBackupsKeepTheWal
     backupsVerifyNamesDamage
     upgradeBackupSortsByItsTime
+    dailyBackupKeepsThree
     permissionsLists
     storeReadsRequirePackageRead
     approvalsNameTheirDependencies

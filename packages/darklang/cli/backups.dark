@@ -3,8 +3,9 @@ module Darklang.Cli.Backups
 // `dark backups`: see, make, and prune the copies of the store.
 //
 // The upgrade path writes one aside before it folds a new seed (one per build it upgrades to, kept
-// next to the store), and nothing else prunes them. So the answer to "if this goes wrong, what can I go back to?"
-// lives here rather than in `ls`, and so does the pruning.
+// next to the store), and the first `dark` of a day takes a daily one (the newest 3 kept). So the
+// answer to "if this goes wrong, what can I go back to?" lives here rather than in `ls`, and so does
+// the pruning.
 
 /// The backups, newest first. The runtime keeps the folder and its names, the upgrade path's
 /// backups among them (`LanguageTools.LocalStore.backups`).
@@ -23,7 +24,7 @@ let executeList(state: AppState): AppState =
   match list() with
   | [] ->
     Stderr.ok("no backups yet.")
-    printNote("  One is taken automatically before an upgrade folds a new seed.")
+    printNote("  One is taken automatically each day, and before an upgrade folds a new seed.")
     printHint("`dark backups now` takes one on demand.")
     state
   | [first, ...] as backups ->
@@ -37,8 +38,7 @@ let executeList(state: AppState): AppState =
     state
 
 
-/// `dark backups now`. Named for the moment rather than the day, so an on-demand copy never collides
-/// with the upgrade path's daily one.
+/// `dark backups now`. Named `manual-`, so the daily pruning never touches it.
 let executeNow(state: AppState): AppState =
   match LanguageTools.LocalStore.backups(LanguageTools.LocalStore.BackupAction.Create) with
   | Ok(taken) ->
@@ -200,9 +200,10 @@ let help(_state: AppState): String =
     "  dark backups prune <n> [-y]       keep the newest n, delete the rest (asks first)"
     "  -y, --yes                         skip the question"
     ""
-    "  A backup is taken automatically before an upgrade folds a new seed:"
-    "  one per calendar day, kept next to the store. Nothing prunes them for"
-    "  you, which is why `prune` is here."
+    "  The first `dark` of a day takes a daily backup, keeping the newest 3"
+    "  (`dark config set backups.daily off` stops it). One is also taken"
+    "  before an upgrade folds a new seed; nothing prunes those for you,"
+    "  which is why `prune` is here."
     "" ]
   |> String.join("\n")
 

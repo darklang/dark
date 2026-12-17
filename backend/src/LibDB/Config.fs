@@ -58,7 +58,7 @@ let unset (key : string) : unit =
 
 /// The keys a person sets with `dark config set`. Each is read by something: the boot
 /// (`startupSettings` in `Cli.fs`), `serve`, the HTTP guard, the workspace header, the listings,
-/// or the tour.
+/// the daily backup, or the tour.
 let settings : List<string> =
   [ "exec.workers"
     "exec.policy"
@@ -78,6 +78,7 @@ let settings : List<string> =
     "trace.keep"
     "trace.maxMb"
     "listing.types"
+    "backups.daily"
     "instance.name"
     "ai.agent" ]
 
@@ -132,6 +133,7 @@ let check
       "trace.maxMb" ]
   let onOff =
     [ "trace.record"
+      "backups.daily"
       "http.loopback"
       "http.private"
       "exec.spread"

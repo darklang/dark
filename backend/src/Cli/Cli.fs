@@ -503,6 +503,9 @@ let private runCli (args : string[]) : int =
 
     useWritableTemp ()
 
+    // a store made by this run has nothing of yours to back up yet
+    let storeWasThere = System.IO.File.Exists LibConfig.Config.dbPath
+
     // Extract embedded resources FIRST: a published CLI seeds or upgrades its store here,
     // before anything opens it.
     let extractStart = System.Diagnostics.Stopwatch.GetTimestamp()
@@ -603,6 +606,35 @@ let private runCli (args : string[]) : int =
         LibDB.Sqlite.Sql.warm ()
       with e when EmbeddedResources.isUnreadableStore e ->
         EmbeddedResources.refuseUnreadable LibConfig.Config.dbPath e)
+
+    // the first `dark` of a day copies the store aside, quietly. not for a test worker or a
+    // layer (test stores), and not for a quick `--version` or `help`
+    Telemetry.time "cli.dailyBackup" [] (fun () ->
+      let dbPath = LibConfig.Config.dbPath
+      let quick =
+        match
+          Builtins.CliHost.Utils.ScriptArguments.split (List.ofArray bootWords)
+        with
+        | _, ("version" | "help") :: _ -> true
+        | options, command ->
+          options @ command
+          |> List.exists (fun w ->
+            List.contains w [ "--version"; "-v"; "--help"; "-h" ])
+      try
+        if
+          storeWasThere
+          && testWorker.IsNone
+          && cliUnderTest.IsNone
+          && not quick
+          && not (LibDB.Sqlite.isLayer dbPath)
+          && LibDB.StoreBackups.dailyDue dbPath System.DateTime.UtcNow
+          && LibDB.Config.get "backups.daily" <> Some "off"
+        then
+          match LibDB.StoreBackups.daily dbPath with
+          | Ok _ -> ()
+          | Error e -> Telemetry.event "cli.dailyBackupFailed" [ "error", e ]
+      with e ->
+        Telemetry.event "cli.dailyBackupFailed" [ "error", e.Message ])
 
     // Grow the database: apply any unapplied ops and evaluate values.
     let cliPackageManager =
