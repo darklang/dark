@@ -3470,3 +3470,23 @@ test workspaceMoveEndsLostDrag =
 
       Cli.Workspace.sideWidths(moved, 200)
       |> Test.equal(Cli.Workspace.sideWidths(shown, 200)) ])
+
+
+test workspaceSplitStyledKeepsColors =
+  let red = "\e[31m"
+  let reset = "\e[0m"
+  Test.all(
+    [ Cli.Workspace.splitStyled("abcdef", 2) |> Test.equal(("ab", "cdef", ""))
+
+      Cli.Workspace.splitStyled(red + "ab" + reset + "cd", 1)
+      |> Test.equal((red + "a", "b" + reset + "cd", red))
+
+      Cli.Workspace.splitStyled("ab" + red + "cd", 2)
+      |> Test.equal(("ab", red + "cd", ""))
+
+      Cli.Workspace.splitStyled(red + "ab" + reset + "cd", 3)
+      |> Test.equal((red + "ab" + reset + "c", "d", reset))
+
+      Cli.Workspace.splitStyled("ab", 5) |> Test.equal(("ab", "", ""))
+
+      Cli.Workspace.splitStyled("ab", 0) |> Test.equal(("", "ab", "")) ])
