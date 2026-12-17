@@ -163,6 +163,51 @@ let private refuseNewer (why : string) : 'a =
   exit 3
 
 
+/// SQLite's "file is not a database" (26) or "database disk image is malformed" (11), anywhere in
+/// <param e>: the store file itself is broken, not something dark did.
+let rec isUnreadableStore (e : exn) : bool =
+  match e with
+  | null -> false
+  | :? Microsoft.Data.Sqlite.SqliteException as s when
+    s.SqliteErrorCode = 26 || s.SqliteErrorCode = 11
+    ->
+    true
+  | e -> isUnreadableStore e.InnerException
+
+/// The store can't be read as SQLite. Nothing was changed; name the newest backup and how to put it
+/// back. A shell command, since `dark backups restore` needs a store it can open.
+let refuseUnreadable (dbPath : string) (error : exn) : 'a =
+  let e = System.Console.Error
+  e.WriteLine ""
+  e.WriteLine "dark can't read your store, so it has not opened it."
+  e.WriteLine $"  {dbPath}"
+  e.WriteLine $"  error: {(error.Message.Split '\n' |> Array.head).Trim()}"
+  e.WriteLine ""
+  e.WriteLine "Nothing was changed."
+  let aside =
+    $"mv '{dbPath}' '{dbPath}.unreadable' && rm -f '{dbPath}-wal' '{dbPath}-shm'"
+  match LibDB.StoreBackups.list dbPath with
+  | newest :: _ ->
+    e.WriteLine $"The newest backup is {newest.path}"
+    e.WriteLine "To put it back, stop every dark, then:"
+    e.WriteLine $"  {aside} && cp '{newest.path}' '{dbPath}'"
+  | [] ->
+    e.WriteLine $"There are no backups in {LibDB.StoreBackups.dirFor dbPath}."
+    e.WriteLine "To start over with a new store, stop every dark, then:"
+    e.WriteLine $"  {aside}"
+  exit 3
+
+/// Stop with `refuseUnreadable` before anything else opens a store that can't be read.
+let private refuseIfUnreadable (dbPath : string) : unit =
+  try
+    use conn = LibDB.Sqlite.openConnection ($"Data Source={dbPath};Pooling=False")
+    use cmd = conn.CreateCommand()
+    cmd.CommandText <- "PRAGMA user_version"
+    cmd.ExecuteScalar() |> ignore<obj>
+  with e when isUnreadableStore e ->
+    refuseUnreadable dbPath e
+
+
 /// One dark at a time through an upgrade; see `LibDB.UpgradeLock`.
 let upgradeLock (dbPath : string) : System.IDisposable =
   LibDB.UpgradeLock.acquire 100 (refuseToOpen dbPath None) dbPath
@@ -418,6 +463,7 @@ let extract () : Extracted =
     // again; carrying on would run every command against a half-upgraded store.
     let upgradeTimings, locallyAuthored =
       if File.Exists(dbPath) && not reconciled then
+        refuseIfUnreadable dbPath
         use _upgrading = upgradeLock dbPath
         // Another dark may have done all of this while this one waited for the lock.
         if not (build <> "dev" && storeStamp dbPath = Some build) then

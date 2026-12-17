@@ -293,11 +293,36 @@ gate_backups_restore() {
   want "and the fn is back" "^4242$" "$(x eval 'BK.T.kept()' | tail -1)"
   want "and the wiped store was put aside, not lost" "pre-restore" "$(x backups)"
 
+  echo "== a store that can't be read says so and names the newest backup"
+  # garbled header: SQLite's "file is not a database". The printed command puts the backup back.
+  # checkpointed first, or SQLite reads page 1 from the WAL and never sees the garbling.
+  db="$ROOT/.darklang/data.db"
+  garble() {
+    sqlite3 "$db" 'PRAGMA wal_checkpoint(TRUNCATE);' > /dev/null
+    printf 'not a sqlite file at all' | dd of="$db" conv=notrunc status=none
+  }
+  newest=$(x backups | grep -oE 'data\.db\.[a-z-]+-[0-9TZ]+(-[0-9]+)?' | head -1)
+  garble
+  cp "$db" "$ROOT/garbled.db"
+  out=$(x eval 'BK.T.kept()'; echo "exit ${PIPESTATUS[0]}")
+  want "it says so" "can't read your store" "$out"
+  want "and exits 3" "^exit 3$" "$out"
+  want "and names the newest backup ($newest)" "newest backup is .*/$newest$" "$out"
+  if cmp -s "$db" "$ROOT/garbled.db"; then ok "and changed nothing"; else bad "and changed nothing" "$(ls -l "$db")"; fi
+  fix=$(grep -E "^  mv '" <<<"$out" | head -1)
+  bash -c "$fix"
+  want "its command puts the backup back" "^2$" "$(x eval '1 + 1' | tail -1)"
+  want "and kept the unreadable one aside" "unreadable" "$(ls "$ROOT/.darklang")"
+
   echo "== prune asks first"
   want "prune asks" "Prune not done" "$(x backups prune 0 < /dev/null)"
   want "and deleted nothing" "manual-" "$(x backups)"
   want "prune -y deletes" "^deleted [1-9]" "$(x backups prune 0 -y)"
   want "nothing left" "no backups|0 backup" "$(x backups)"
+
+  echo "== a store that can't be read, with no backups"
+  garble
+  want "says there are none" "no backups in " "$(x eval '1')"
 
   echo
   echo "passed: $pass   failed: $fail"
