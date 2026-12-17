@@ -1,6 +1,6 @@
 /// Stream builtins. Surfaces the lazy `DStream` value from `LibExecution.RuntimeTypes` to
 /// user code:
-/// `fromList`, `next`, `toList`, `close`, and the transforms
+/// `unfold`, `next`, `toList`, `close`, and the transforms
 /// `map` / `filter` / `take` / `concat`.
 ///
 /// Alternatives considered but not taken:
@@ -81,31 +81,7 @@ let rec private drivePull
 
 
 let fns () : List<BuiltInFn> =
-  [ { name = fn "streamFromList" 0
-      typeParams = [ "a" ]
-      parameters = [ Param.make "items" (TList varA) "" ]
-      returnType = TStream varA
-      description =
-        "Constructs a stream that yields the given list's items in order, then Done."
-      fn =
-        (function
-        | state, _, [ elemType ], [| DList(elemVT, Items(items)) |] ->
-          // Prefer the runtime ValueType of the list elements; fall
-          // back to the declared type parameter when the list was
-          // empty (ValueType.Unknown). Goes through the full type
-          // table so custom types resolve correctly.
-          let inferredElem =
-            match elemVT with
-            | ValueType.Unknown -> resolveElemVT state elemType
-            | known -> known
-          DStream(FromList(items, inferredElem))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "streamUnfold" 0
+  [ { name = fn "streamUnfold" 0
       typeParams = [ "s"; "a" ]
       parameters =
         [ Param.make "initial" (TVariable "s") "Initial state."

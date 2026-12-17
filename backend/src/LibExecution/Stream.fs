@@ -132,7 +132,6 @@ let newBytesThrough
 let rec close (impl : StreamImpl) : unit =
   match impl with
   | FromIO(cell, _) -> cell.source.Release()
-  | FromList _
   | Unfold _ -> ()
   | Mapped(src, _, _)
   | Filtered(src, _)
@@ -202,11 +201,6 @@ let private readCell (cell : StreamCell) (elemType : ValueType) : PullStep =
 let rec pull (impl : StreamImpl) : PullStep =
   match impl with
   | FromIO(cell, elemType) -> readCell cell elemType
-
-  | FromList(items, elemType) ->
-    match items with
-    | [] -> Pulled None
-    | head :: tail -> Pulled(Some(head, FromList(tail, elemType)))
 
   | Unfold(step, state, elemType) ->
     Apply(

@@ -3097,7 +3097,6 @@ and Promise
 /// spreading to Dval.
 and [<CustomEquality; NoComparison>] StreamImpl =
   | FromIO of cell : StreamCell * elemType : ValueType
-  | FromList of items : List<Dval> * elemType : ValueType
   /// A producer written in Dark: the step takes the state and answers
   /// `Some (element, nextState)` or `None`.
   | Unfold of step : Applicable * state : Dval * elemType : ValueType
@@ -3225,7 +3224,6 @@ module StreamImpl =
   let rec elemType (impl : StreamImpl) : ValueType =
     match impl with
     | FromIO(_, t)
-    | FromList(_, t)
     | Unfold(_, _, t)
     | Mapped(_, _, t) -> t
     | Filtered(src, _)

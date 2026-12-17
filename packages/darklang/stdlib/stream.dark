@@ -5,7 +5,10 @@ module Darklang.Stdlib.Stream
 
 /// Builds a Stream that yields the elements of <param items> in order.
 let fromList(items: List<'a>): Stream<'a> =
-  Builtin.streamFromList<'a>(items)
+  unfold(items, fun rest ->
+    match rest with
+    | [] -> None
+    | [item, ...more] -> Some((item, more)))
 
 
 /// Builds a Stream by repeatedly applying <param step> to <param seed>.

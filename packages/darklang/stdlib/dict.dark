@@ -181,7 +181,10 @@ let containsKey(dict: Dict<'k, 'v>, key: 'k): Bool =
 /// Consider <fn Dict.filterMap> if you also want to drop some of the entries.
 /// To ignore the key, use <fn Dict.mapValues>.
 let map(dict: Dict<'k, 'v>, fn: ('k, 'v) -> 'b): Dict<'k, 'b> =
-  Builtin.dictMap(dict, fn)
+  dict
+  |> toEntries
+  |> List.map(fun((k, v)) -> (k, fn(k, v)))
+  |> fromEntries
 
 
 /// Calls <param fn> on each value in <param dict>, keeping the keys.
@@ -206,7 +209,10 @@ let fold(dict: Dict<'k, 'v>, init: 'b, fn: ('b, 'k, 'v) -> 'b): 'b =
 /// dict> that contains only the entries of <param dict> for which <param fn>
 /// returned {{true}}.
 let filter(dict: Dict<'k, 'v>, fn: ('k, 'v) -> Bool): Dict<'k, 'v> =
-  Builtin.dictFilter(dict, fn)
+  dict
+  |> toEntries
+  |> List.filter(fun((k, v)) -> fn(k, v))
+  |> fromEntries
 
 
 /// Calls <param fn> on every entry in <param dict>, returning a <type dict> that drops some entries (filter) and transforms others (map).

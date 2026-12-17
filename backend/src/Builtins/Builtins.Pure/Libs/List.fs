@@ -481,32 +481,6 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    { name = fn "listZipShortest" 0
-      typeParams = []
-      parameters =
-        [ Param.moved "as" (TList varA) ""; Param.moved "bs" (TList varB) "" ]
-      returnType = TList(TTuple(varA, varB, []))
-      description =
-        "Returns a list of parallel pairs from <param as> and <param bs>, stopping when either "
-        + "runs out"
-      fn =
-        (function
-        | _, vm, [], [| DList(_, listA); DList(_, listB) |] ->
-          let count = min (DvalList.length listA) (DvalList.length listB)
-          let pairs =
-            Array.map2
-              (fun a b -> DTuple(a, b, []))
-              (DvalList.toArray (DvalList.take count listA))
-              (DvalList.toArray (DvalList.take count listB))
-          // `mappedList` merges the tuples' own ValueTypes, so the element type comes out
-          // `KTTuple(a, b)` without naming it here.
-          (mappedList vm (DvalList.ofArray pairs))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
     { name = fn "listMap2shortest" 0
       typeParams = []
       parameters =

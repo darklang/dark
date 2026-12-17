@@ -502,3 +502,28 @@ test hmacKeyLengths =
       |> Stdlib.Base16.encode
       |> Stdlib.Test.equal(
         "760B0DD4039D95D62B86C730C37F34DDDB0695F0669ED96EC53B9F9D44DF5AC20CFBDFDC5ED0BE18E02CAF6F721C52E9") ])
+
+
+test constantTimeEquals =
+  Stdlib.Test.all(
+    [ Stdlib.Crypto.constantTimeEquals("secret", "secret")
+      |> Stdlib.Test.equal(true)
+
+      Stdlib.Crypto.constantTimeEquals("secret", "secreT")
+      |> Stdlib.Test.equal(false)
+
+      Stdlib.Crypto.constantTimeEquals("Secret", "secret")
+      |> Stdlib.Test.equal(false)
+
+      Stdlib.Crypto.constantTimeEquals("secret", "secrets")
+      |> Stdlib.Test.equal(false)
+
+      Stdlib.Crypto.constantTimeEquals("", "") |> Stdlib.Test.equal(true)
+
+      Stdlib.Crypto.constantTimeEquals("", "a") |> Stdlib.Test.equal(false)
+
+      Stdlib.Crypto.constantTimeEquals("café", "café")
+      |> Stdlib.Test.equal(true)
+
+      Stdlib.Crypto.constantTimeEquals("café", "cafe")
+      |> Stdlib.Test.equal(false) ])

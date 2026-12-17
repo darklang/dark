@@ -29,31 +29,6 @@ let private egcLastIndexOf (s : string) (needle : string) : int =
     last
 
 
-/// Return a byte from `s`'s UTF-8 encoding without encoding the whole string.
-/// UTF-8 offsets use int64 because the encoding can exceed Int32.MaxValue bytes.
-let private utf8ByteAt (s : string) (index : int64) : byte option =
-  if index < 0L then
-    None
-  else
-    let mutable offset = 0L
-    let mutable found = None
-    let mutable runes = s.EnumerateRunes()
-
-    while found.IsNone && runes.MoveNext() do
-      let rune = runes.Current
-      let length = int64 rune.Utf8SequenceLength
-
-      if index < offset + length then
-        let buffer = Array.zeroCreate<byte> 4
-        rune.EncodeToUtf8(System.Span<byte> buffer) |> ignore<int>
-        // The offset within one rune is at most three.
-        found <- Some buffer[int (index - offset)]
-      else
-        offset <- offset + length
-
-    found
-
-
 let fns () : List<BuiltInFn> =
   [ { name = fn "stringDisplayWidth" 0
       typeParams = []
@@ -538,27 +513,6 @@ let fns () : List<BuiltInFn> =
             i <- i + (if isPair then 2 else 1)
 
           count |> int64 |> Dval.dint64
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "stringGetByteAt" 0
-      typeParams = []
-      parameters = [ Param.make "s" TString ""; Param.make "index" TInt64 "" ]
-      returnType = TypeReference.option TUInt8
-      description =
-        "Return {{Some <var b>}} for the byte at <param index> of <param s>'s UTF-8 "
-        + "encoding, or {{None}} when <param index> is negative or past the end. This "
-        + "indexes bytes, not characters: every character outside ASCII spans more than "
-        + "one, so an index here does not line up with one into <fn String.toList>."
-      fn =
-        (function
-        | _, _, _, [| DString s; DInt64 index |] ->
-          match utf8ByteAt s index with
-          | Some b -> Dval.optionSome KTUInt8 (Dval.uint8 b)
-          | None -> Dval.optionNone KTUInt8
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty

@@ -528,7 +528,7 @@ let map2(as_: List<'a>, bs: List<'b>, fn: ('a, 'b) -> 'c): Result<List<'c>, Leng
 /// and <param bs> again.
 /// Takes O(n) time.
 let zipShortest(as_: List<'a>, bs: List<'b>): List<('a * 'b)> =
-  Builtin.listZipShortest(as_, bs)
+  map2Shortest(as_, bs, fun(a, b) -> (a, b))
 
 
 /// If the lists have the same length, returns {{Ok list of tuples}} formed from

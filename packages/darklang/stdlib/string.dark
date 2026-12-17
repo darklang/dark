@@ -396,7 +396,7 @@ let trimEnd(str: String): String =
 /// Return the byte at <param index> in <param str>'s UTF-8 encoding.
 /// Returns {{None}} when <param index> is outside the encoding.
 let getByteAt(str: String, index: Int64): Option<UInt8> =
-  Builtin.stringGetByteAt(str, index)
+  Bytes.__at(Utf8.encode(str), index)
 
 
 /// Checks if <param subject> starts with <param prefix>

@@ -50,37 +50,6 @@ let fns () : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    // A secret compared with `==` leaks how many leading bytes matched, through how long the
-    // comparison took. `CryptographicOperations.FixedTimeEquals` takes the same time whatever the
-    // inputs. The lengths are compared first and in the open: the length of a secret is not the secret.
-    { name = fn "cryptoConstantTimeEquals" 0
-      typeParams = []
-      parameters =
-        [ Param.make "presented" TString "what the caller sent"
-          Param.make "expected" TString "what it should be" ]
-      returnType = TBool
-      description =
-        "Whether <param presented> equals <param expected>, in time that does not depend on where they first differ. For comparing a secret or a token against a request."
-      fn =
-        (function
-        | _, _, _, [| DString presented; DString expected |] ->
-          let a = System.Text.Encoding.UTF8.GetBytes presented
-          let b = System.Text.Encoding.UTF8.GetBytes expected
-          if a.Length <> b.Length then
-            (DBool false)
-          else
-            (DBool(
-              CryptographicOperations.FixedTimeEquals(
-                System.ReadOnlySpan(a),
-                System.ReadOnlySpan(b)
-              )
-            ))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
       deprecated = NotDeprecated } ]
 
 let builtins () = LibExecution.Builtin.make [] (fns ())
