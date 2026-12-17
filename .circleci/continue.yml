@@ -54,6 +54,11 @@ parameters:
   wasm-changed:
     type: boolean
     default: false
+  # Set by .circleci/config.yml on a branch or PR that moves the darkc pin. See
+  # scripts/compiler/darkc-pin-changed.
+  darkc-pin-changed:
+    type: boolean
+    default: false
 
   # The release matrix (NativeAOT, every OS) runs only on a pushed tag. Set this
   # to true to run it on every push to a branch as well, which is how it was
@@ -922,6 +927,36 @@ jobs:
           name: Deploy the preview
           command: backend/src/Wasm/deploy/preview/ci-deploy.sh wasm-repl/wwwroot
 
+  # Every package test that compiles, compiled and interpreted, against the known differences in
+  # scripts/compiler/parity-baseline.txt (the compiled-parity gate), nightly and when the darkc pin
+  # moves. Its own dev build: darkc comes from build-darkc, which needs a machine executor.
+  compiled-parity:
+    executor: in-container
+    # each of the 6 workers runs a dark and a darkc at once
+    resource_class: xlarge
+    steps:
+      - shallow-checkout
+      - setup-app
+      - attach_workspace: { at: "." }
+      - run:
+          name: Put darkc where `dark compile` looks
+          command: |
+            darkc=$(scripts/compiler/parity --print-compiler)
+            mkdir -p "$(dirname "$darkc")"
+            mv darkc/darkc-linux-x86_64 "$darkc"
+      - run: ./scripts/build/_dotnet-wrapper restore --locked-mode fsdark.sln
+      - run:
+          name: Build LocalExec (Release) and the CLI (Debug)
+          command: |
+            ./scripts/build/_dotnet-wrapper publish -c Release src/LocalExec/LocalExec.fsproj /p:DebugType=None /p:DebugSymbols=false
+            ./scripts/build/_dotnet-wrapper build src/Cli/Cli.fsproj
+      - run: scripts/run-local-exec --published migrations run
+      - run: scripts/build/prepare-package-set --published
+      - run:
+          name: Compiled and interpreted give the same results
+          command: scripts/testing/gates compiled-parity --jobs 6
+          no_output_timeout: 30m
+
   # How much of the newest release compiles with the darkc it carries. A report, never a gate.
   compile-report:
     docker:
@@ -973,10 +1008,29 @@ workflows:
           requires: [build-wasm]
 
 
-  # A scheduled pipeline on main runs this and no build.
+  # Does compiled code still give the interpreter's results: every night on main (the
+  # schedule named `nightly`), and on a branch or PR that moves the darkc pin.
+  compiled-parity:
+    when:
+      or:
+        - << pipeline.parameters.darkc-pin-changed >>
+        - and:
+            - equal: [scheduled_pipeline, << pipeline.trigger_source >>]
+            - equal: [nightly, << pipeline.schedule.name >>]
+    jobs:
+      - build-darkc:
+          name: build-darkc-x64
+          resource_class: large
+      - compiled-parity:
+          requires: [build-darkc-x64]
+
+  # The weekly scheduled pipeline on main runs this and no build.
   compile-report:
     when:
-      equal: [scheduled_pipeline, << pipeline.trigger_source >>]
+      and:
+        - equal: [scheduled_pipeline, << pipeline.trigger_source >>]
+        - not:
+            equal: [nightly, << pipeline.schedule.name >>]
     jobs:
       - compile-report
 

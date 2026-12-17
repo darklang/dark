@@ -1,0 +1,90 @@
+// The package tests as expressions that both `dark eval` and `dark compile --run` take, for
+// scripts/compiler/parity: does compiled code give the interpreter's results.
+module Darklang.Compiler.Parity.Tests
+
+/// One package test, written out from the root so it reads the same anywhere.
+type Case =
+  { name: String
+
+    expr: String
+
+    /// the error text a test written to fail with one expects, else ""
+    expectedError: String
+
+    /// what keeps its code from compiling, as `dark compile --check` sees it
+    blockers: List<String>
+
+    /// whether it sleeps, which `dark test run` does on a virtual clock and eval for real
+    sleeps: Bool }
+
+
+/// Every test under the module <param prefix> ("" for all), with what keeps each from compiling.
+let cases(prefix: String): List<Case> =
+  let branchId = SCM.Branch.mainBranchId
+  let path = if prefix == "" then [] else String.split(prefix, ".")
+  let tests = Cli.Packages.Test.testItemsUnder(branchId, path)
+  let empty = Cli.Compile.Calls { fns = [], builtins = [] }
+  let called =
+    tests
+    |> List.map(fun((_, item)) ->
+      Cli.Compile.callsIn(
+        [ LanguageTools.AtRestTypeChecker.NodeIds.Node.Expression(
+            item.entity.body) ],
+        empty))
+
+  // each fn a test calls is a row of the compile check, named by its hash
+  let fns =
+    called
+    |> List.map(fun c -> c.fns)
+    |> List.flatten
+    |> List.unique
+
+  let fnBlockers =
+    (Cli.Compile.report(branchId, "", List.map(fns, fun h -> (h, h)))).rows
+    |> List.map(fun row -> (row.name, row.blockers))
+    |> Dict.fromList
+
+  let sleep = Dict.singleton("syscallNanosleep", "sleeps")
+  let graph = Cli.Compile.walk(fns, Dict.empty)
+  let sleepers =
+    Cli.Compile.reach(
+      graph,
+      (fun h -> Cli.Compile.ownBlockers(graph, sleep, h)),
+      fns)
+    |> Dict.filter(fun(_, found) -> Bool.not(Dict.isEmpty(found)))
+
+  let blocked = Cli.Compile.blockedBuiltins()
+  let ctx =
+    { PrettyPrinter.ProgramTypes.Context.forBranch(branchId) with
+        fullNames = true }
+
+  List.zipShortest(tests, called)
+  |> List.map(fun(((_, item), calls)) ->
+    let own =
+      calls.builtins
+      |> List.filter(fun b -> Dict.containsKey(blocked, b))
+      |> List.map(fun b -> $"Builtin.{b}")
+
+    let reached =
+      calls.fns
+      |> List.map(fun h -> Dict.get(fnBlockers, h) |> Option.withDefault([]))
+      |> List.flatten
+
+    Case
+      { name = Cli.Packages.Test.groupedPath(item)
+        expr = PrettyPrinter.ProgramTypes.expr(ctx, item.entity.body)
+        expectedError =
+          match item.entity.expectedError with
+          | Some(RuntimeError(text)) -> text
+          | None -> ""
+        blockers = List.unique(List.concat(own, reached))
+        sleeps =
+          List.contains(calls.builtins, "syscallNanosleep")
+          || List.any(calls.fns, fun h -> Dict.containsKey(sleepers, h)) })
+
+
+/// `dark run Darklang.Compiler.Parity.Tests.main [module]`: one JSON `Case` per line.
+let main(args: List<String>): Int64 =
+  let prefix = List.head(args) |> Option.withDefault("")
+  cases(prefix) |> List.iter(fun c -> printLine(Json.serialize<Case>(c)))
+  0
