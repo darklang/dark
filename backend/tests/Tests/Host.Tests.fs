@@ -509,26 +509,21 @@ let ownedChildrenRetainScopedProcessAuthority =
       try
         let! started =
           perform owner access (HT.Operation.ChildStart(program, args, false, []))
-        let child =
+        let child, stdin, stdout =
           match started with
-          | HT.Outcome.Success(HT.Response.ChildHandle token) -> token
+          | HT.Outcome.Success(HT.Response.ChildHandle(token, [ stdin; stdout; _ ])) ->
+            token, stdin, stdout
           | other ->
             failtestf
-              "expected owned launch without Native/File permissions, got %A"
+              "expected owned launch and pipes without Native/File permissions, got %A"
               other
-        let! ports = perform owner access (HT.Operation.ChildDescriptors child)
-        let stdin, stdout =
-          match ports with
-          | HT.Outcome.Success(HT.Response.ChildDescriptors [ stdin; stdout; _ ]) ->
-            stdin, stdout
-          | other -> failtestf "expected owned pipe descriptors, got %A" other
         let! stolen =
           perform
             foreign
             (Permission.Access.start Permission.Policy.allowAll)
-            (HT.Operation.ChildPoll child)
+            (HT.Operation.ChildWait(child, false))
         ebadf stolen
-        let! deniedPoll = perform owner denied (HT.Operation.ChildPoll child)
+        let! deniedPoll = perform owner denied (HT.Operation.ChildWait(child, false))
         revoked deniedPoll
         let! deniedRead =
           perform
@@ -565,7 +560,10 @@ let ownedChildrenRetainScopedProcessAuthority =
           (HT.Outcome.Success(HT.Response.Bytes [| 104uy; 105uy |]))
           "raw bytes, no host capture algorithm"
         let! closedPort =
-          perform owner denied (HT.Operation.ChildClosePort(child, 0))
+          perform
+            owner
+            denied
+            (HT.Operation.Posix(HT.PosixOp.FdClose(HT.FileDescriptor.Scoped stdin)))
         Expect.equal
           closedPort
           (HT.Outcome.Success HT.Response.Unit)
@@ -575,7 +573,7 @@ let ownedChildrenRetainScopedProcessAuthority =
           closed
           (HT.Outcome.Success HT.Response.Unit)
           "owned child cleanup needs no revoked grant"
-        let! stale = perform owner access (HT.Operation.ChildPoll child)
+        let! stale = perform owner access (HT.Operation.ChildWait(child, false))
         ebadf stale
         let! staleFd =
           perform
@@ -609,10 +607,10 @@ let ownedChildWaitAllowsCleanup =
             (HT.Operation.ChildStart("/bin/sh", [ "-c"; "sleep 10" ], true, []))
         let token =
           match started with
-          | HT.Outcome.Success(HT.Response.ChildHandle token) -> token
+          | HT.Outcome.Success(HT.Response.ChildHandle(token, _)) -> token
           | other -> failtestf "expected launch, got %A" other
         let child = owner.FindChild token |> Option.get
-        let waiting = perform all (HT.Operation.ChildWait token)
+        let waiting = perform all (HT.Operation.ChildWait(token, true))
         Expect.isTrue
           (System.Threading.SpinWait.SpinUntil(
             (fun () -> lock child.child.waitGate (fun () -> child.child.waiters > 0)),

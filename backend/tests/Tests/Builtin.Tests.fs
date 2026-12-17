@@ -585,7 +585,6 @@ let private hiddenStateBuiltins : Set<string> =
       "localDbPath"
       "cliTerminalSize"
       "cliTerminalIsatty"
-      "runtimeChildBufferSet"
       "testCounter" ]
 
 let pureMeansNoHiddenState =

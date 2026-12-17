@@ -16,8 +16,7 @@ type Entry =
 // under the lease's gate so all of them see a close or a new watch at once.
 type private Lease = { mutable entry : Entry; gate : obj; mutable closed : bool }
 
-type ChildEntry =
-  { child : HostProcess.Child; ports : List<bigint>; buffers : byte[][] }
+type ChildEntry = { child : HostProcess.Child; ports : List<bigint> }
 
 type private ChildLease = { entry : ChildEntry; gate : obj; mutable closed : bool }
 
@@ -95,7 +94,7 @@ type Session(close : int -> Result<unit, int * string>) =
       entries.Add(token, { entry = entry; gate = obj (); closed = false })
       token)
 
-  member this.RegisterChild(child : HostProcess.Child) : bigint =
+  member this.RegisterChild(child : HostProcess.Child) : bigint * List<bigint> =
     lock gate (fun () ->
       if disposed then
         for fd in child.descriptors do
@@ -121,11 +120,9 @@ type Session(close : int -> Result<unit, int * string>) =
       let token = fresh ()
       children.Add(
         token,
-        { entry = { child = child; ports = ports; buffers = [| [||]; [||] |] }
-          gate = obj ()
-          closed = false }
+        { entry = { child = child; ports = ports }; gate = obj (); closed = false }
       )
-      token)
+      token, ports)
 
   member _.WithChildLease(token : bigint, run : unit -> 'a) : 'a =
     let lease =
@@ -142,25 +139,6 @@ type Session(close : int -> Result<unit, int * string>) =
       match children.TryGetValue token with
       | true, lease when not disposed && not lease.closed -> Some lease.entry
       | _ -> None)
-
-  member this.CloseChildPort
-    (
-      token : bigint,
-      index : int
-    ) : Result<unit, int * string> =
-    match this.FindChild token with
-    | Some child when index >= 0 && index < child.ports.Length ->
-      let port = child.ports[index]
-      this.WithLeases(
-        [ port ],
-        fun () ->
-          match this.Find port with
-          | None -> Ok()
-          | Some entry ->
-            this.Consume port
-            close entry.fd
-      )
-    | _ -> Error(9, "invalid child pipe")
 
   /// Consume the child and each still-owned pipe before cleanup. No resource
   /// grant is needed to relinquish ownership after a profile is revoked.

@@ -1,9 +1,14 @@
 module Darklang.Stdlib.Cli.Process
 
-/// Process handle for interacting with spawned processes, as <fn spawn> hands one back; the
-/// field is not for constructing directly.
+/// A process <fn spawn> started: its pipes and what it has written so far. <fn communicate>
+/// hands back the handle to use next. The fields are not for constructing directly.
 type ProcessHandle =
-  { __child: BigInt }
+  { __child: BigInt
+    __stdin: Posix.Fd
+    __stdout: Posix.Fd
+    __stderr: Posix.Fd
+    __output: __ChildBuffer
+    __error: __ChildBuffer }
 
 
 /// Where a child process's stdin, stdout and stderr go.
@@ -16,7 +21,12 @@ type Stdio =
 
 
 /// Start <param program> with <param args>, its standard streams wired as <param stdio> says.
-let __childStart(program: String, args: List<String>, stdio: Stdio): Result<BigInt, Posix.Error> =
+/// Gives the child and its stdin, stdout and stderr descriptors, none for <type Stdio> {{Inherit}}.
+let __childStart(
+  program: String,
+  args: List<String>,
+  stdio: Stdio)
+  : Result<(BigInt * List<BigInt>), Posix.Error> =
   let inheritTerminal =
     match stdio with
     | Capture -> false
@@ -25,10 +35,29 @@ let __childStart(program: String, args: List<String>, stdio: Stdio): Result<BigI
   Builtin.runtimeChildStart(program, args, inheritTerminal) |> Result.mapError(Posix.__fromErrno)
 
 
+let __childPipes(ports: List<BigInt>): Result<(Posix.Fd * Posix.Fd * Posix.Fd), Posix.Error> =
+  match ports with
+  | [stdin, stdout, stderr] ->
+    Ok((Posix.Fd { __fd = stdin }, Posix.Fd { __fd = stdout }, Posix.Fd { __fd = stderr }))
+  | _ -> Error(Posix.Error.BadKernelReply)
+
+
 /// Spawn a new process and return a handle for interaction
 let spawn(command: String): ProcessHandle =
-  let child = __childStart("/bin/sh", [ "-c", command ], Stdio.Capture) |> Builtin.unwrap
-  ProcessHandle { __child = child }
+  __childStart("/bin/sh", [ "-c", command ], Stdio.Capture)
+  |> Result.andThen(fun started ->
+    let (child, ports) = started
+    __childPipes(ports)
+    |> Result.map(fun pipes ->
+      let (stdin, stdout, stderr) = pipes
+      ProcessHandle
+        { __child = child
+          __stdin = stdin
+          __stdout = stdout
+          __stderr = stderr
+          __output = __childEmpty()
+          __error = __childEmpty() }))
+  |> Builtin.unwrap
 
 
 /// An exit code as the OS gives it, which is 0 to 255.
@@ -49,15 +78,24 @@ let __executionOutcome(result: Result<(Int64 * Bytes * Bytes), Posix.Error>): Ex
   executionText(__executionBytes(result))
 
 
-/// Send input to a process and read any available output (non-blocking)
-/// Use empty string for input to just read output without sending anything
-let communicate(handle: ProcessHandle, input: String): ExecutionOutcome =
-  __executionOutcome(__childCommunicate(handle.__child, input))
+/// Send input to a process and read any available output (non-blocking), with the handle to
+/// use next. Use empty string for input to just read output without sending anything
+let communicate(handle: ProcessHandle, input: String): (ProcessHandle * ExecutionOutcome) =
+  let result = __childCommunicate(handle, input)
+  let next =
+    match result with
+    | Ok((_, output, error)) ->
+      { handle with
+          __output = __childAppend(handle.__output, output)
+          __error = __childAppend(handle.__error, error) }
+    | Error(_) -> handle
+
+  (next, __executionOutcome(result))
 
 
-/// Terminate a process and get final output
+/// Terminate a process and get all its output
 let terminate(handle: ProcessHandle): ExecutionOutcome =
-  __executionOutcome(__childTerminate(handle.__child))
+  __executionOutcome(__childTerminate(handle))
 
 
 // ─── Posix-based process execution (no bash, no shell) ───
@@ -333,16 +371,30 @@ let __childBytes(buffer: __ChildBuffer): Bytes =
   Bytes.concatAll(List.reverse(buffer.chunks))
 
 
-let __childPollChild(child: BigInt): Result<Option<Int64>, Posix.Error> =
-  match Builtin.runtimeChildPoll(child) with
-  | Error(4) -> __childPollChild(child)
+/// Whether <fn __childWait> waits for the child to exit or answers at once.
+type __Wait =
+  | UntilExit
+  | AtOnce
+
+
+/// The child's exit code; with {{AtOnce}}, `None` while it still runs.
+let __childWait(child: BigInt, wait: __Wait): Result<Option<Int64>, Posix.Error> =
+  let block =
+    match wait with
+    | UntilExit -> true
+    | AtOnce -> false
+
+  match Builtin.runtimeChildWait(child, block) with
+  | Error(4) -> __childWait(child, wait)
   | result -> result |> Result.mapError(Posix.__fromErrno)
 
 
-let __childWaitChild(child: BigInt): Result<Int64, Posix.Error> =
-  match Builtin.runtimeChildWait(child) with
-  | Error(4) -> __childWaitChild(child)
-  | result -> result |> Result.mapError(Posix.__fromErrno)
+let __childExit(child: BigInt): Result<Int64, Posix.Error> =
+  __childWait(child, __Wait.UntilExit)
+  |> Result.andThen(fun status ->
+    match status with
+    | Some(code) -> Ok(code)
+    | None -> Error(Posix.Error.BadKernelReply))
 
 
 let __childKillChild(child: BigInt): Result<Unit, Posix.Error> =
@@ -463,7 +515,7 @@ let __childCapture(
         let (errChunk, errEOF) = err
         let output = __childAppend(output, outChunk)
         let error = __childAppend(error, errChunk)
-        __childPollChild(child)
+        __childWait(child, __Wait.AtOnce)
         |> Result.andThen(fun status ->
           if outEOF && errEOF then
             match status with
@@ -471,7 +523,7 @@ let __childCapture(
             | None ->
               match deadline with
               | None ->
-                __childWaitChild(child)
+                __childExit(child)
                 |> Result.map(fun code -> (code, __childBytes(output), __childBytes(error)))
               | Some(_) ->
                 let _ = DateTime.__sleepMilliseconds(10.0)
@@ -492,46 +544,46 @@ let __childRun(
 
 
 let __childCaptureStarted(
-  started: Result<BigInt, Posix.Error>,
+  started: Result<(BigInt * List<BigInt>), Posix.Error>,
   timeoutMs: Option<Int64>)
   : Result<(Int64 * Bytes * Bytes), Posix.Error> =
   started
-  |> Result.andThen(fun child ->
+  |> Result.andThen(fun started ->
+    let (child, ports) = started
     let result =
-      Builtin.runtimeChildDescriptors(child)
-      |> Result.mapError(Posix.__fromErrno)
-      |> Result.andThen(fun ports ->
-        match ports with
-        | [_stdin, stdout, stderr] ->
-          let closed =
-            match Builtin.runtimeChildClosePort(child, 0) with
-            | Error(4) -> Ok()
-            | result -> result |> Result.mapError(Posix.__fromErrno)
+      __childPipes(ports)
+      |> Result.andThen(fun pipes ->
+        let (stdin, stdout, stderr) = pipes
+        let closed =
+          match Posix.fdClose(stdin) with
+          | Error(e) when Posix.Error.kind(e) == Posix.ErrorKind.Interrupted -> Ok()
+          | result -> result
 
-          closed
-          |> Result.andThen(fun _ ->
-            let deadline =
-              match timeoutMs with
-              | None -> None
-              | Some(ms) -> Some(DateTime.__monotonicMilliseconds() + ms)
+        closed
+        |> Result.andThen(fun _ ->
+          let deadline =
+            match timeoutMs with
+            | None -> None
+            | Some(ms) -> Some(DateTime.__monotonicMilliseconds() + ms)
 
-            __childCapture(
-              child,
-              Posix.Fd { __fd = stdout },
-              Posix.Fd { __fd = stderr },
-              deadline,
-              __childEmpty(),
-              __childEmpty(),
-              false,
-              false))
-        | _ -> Error(Posix.Error.BadKernelReply))
+          __childCapture(
+            child,
+            stdout,
+            stderr,
+            deadline,
+            __childEmpty(),
+            __childEmpty(),
+            false,
+            false)))
 
     __childFinish(child, result))
 
 
 let __childInteractive(program: String, args: List<String>): Result<Int64, Posix.Error> =
   __childStart(program, args, Stdio.Inherit)
-  |> Result.andThen(fun child -> __childFinish(child, __childWaitChild(child)))
+  |> Result.andThen(fun started ->
+    let (child, _) = started
+    __childFinish(child, __childExit(child)))
 
 
 let __childNewline(bytes: Bytes): Bool =
@@ -563,7 +615,7 @@ let __childCommunicateLoop(
         let (errChunk, errEOF) = err
         let output = __childAppend(output, outChunk)
         let error = __childAppend(error, errChunk)
-        __childPollChild(child)
+        __childWait(child, __Wait.AtOnce)
         |> Result.andThen(fun status ->
           let code =
             match status with
@@ -590,36 +642,20 @@ let __childCommunicateLoop(
                 (outEOF, errEOF)))))))
 
 
-let __childSaveHistory(child: BigInt, index: Int64, chunk: Bytes): Result<Unit, Posix.Error> =
-  Builtin.runtimeChildBufferGet(child, index)
-  |> Result.andThen(fun previous ->
-    let next = __childAppend(__childAppend(__childEmpty(), previous), chunk)
-    Builtin.runtimeChildBufferSet(child, index, __childBytes(next)))
-  |> Result.mapError(Posix.__fromErrno)
-
-
-let __childCommunicate(child: BigInt, input: String): Result<(Int64 * Bytes * Bytes), Posix.Error> =
-  Builtin.runtimeChildDescriptors(child)
-  |> Result.mapError(Posix.__fromErrno)
-  |> Result.andThen(fun ports ->
-    match ports with
-    | [stdin, stdout, stderr] ->
-      let pending = if input == "" then Bytes.empty else Utf8.encode(String.append(input, "\n"))
-      let turns = if input == "" then 0 else 100
-      __childCommunicateLoop(
-        child,
-        (Posix.Fd { __fd = stdin }, Posix.Fd { __fd = stdout }, Posix.Fd { __fd = stderr }),
-        pending,
-        turns,
-        __childEmpty(),
-        __childEmpty(),
-        (false, false))
-      |> Result.andThen(fun result ->
-        let (code, output, error) = result
-        __childSaveHistory(child, 0, output)
-        |> Result.andThen(fun _ ->
-          __childSaveHistory(child, 1, error) |> Result.map(fun _ -> (code, output, error))))
-    | _ -> Error(Posix.Error.BadKernelReply))
+let __childCommunicate(
+  handle: ProcessHandle,
+  input: String)
+  : Result<(Int64 * Bytes * Bytes), Posix.Error> =
+  let pending = if input == "" then Bytes.empty else Utf8.encode(String.append(input, "\n"))
+  let turns = if input == "" then 0 else 100
+  __childCommunicateLoop(
+    handle.__child,
+    (handle.__stdin, handle.__stdout, handle.__stderr),
+    pending,
+    turns,
+    __childEmpty(),
+    __childEmpty(),
+    (false, false))
 
 
 /// After terminating the owned child, drain currently available bytes, not
@@ -649,32 +685,16 @@ let __childDrain(
           __childDrain(stdout, stderr, turns - 1, output, error)))
 
 
-let __childTerminate(child: BigInt): Result<(Int64 * Bytes * Bytes), Posix.Error> =
+let __childTerminate(handle: ProcessHandle): Result<(Int64 * Bytes * Bytes), Posix.Error> =
+  let child = handle.__child
   let result =
     __childKillChild(child)
     |> Result.andThen(fun _ ->
-      __childWaitChild(child)
+      __childExit(child)
       |> Result.andThen(fun code ->
-        Builtin.runtimeChildDescriptors(child)
-        |> Result.mapError(Posix.__fromErrno)
-        |> Result.andThen(fun ports ->
-          match ports with
-          | [_stdin, stdout, stderr] ->
-            Builtin.runtimeChildBufferGet(child, 0)
-            |> Result.mapError(Posix.__fromErrno)
-            |> Result.andThen(fun previousOut ->
-              Builtin.runtimeChildBufferGet(child, 1)
-              |> Result.mapError(Posix.__fromErrno)
-              |> Result.andThen(fun previousErr ->
-                __childDrain(
-                  Posix.Fd { __fd = stdout },
-                  Posix.Fd { __fd = stderr },
-                  1024,
-                  __childAppend(__childEmpty(), previousOut),
-                  __childAppend(__childEmpty(), previousErr))
-                |> Result.map(fun pair ->
-                  let (output, error) = pair
-                  (code, output, error))))
-          | _ -> Error(Posix.Error.BadKernelReply))))
+        __childDrain(handle.__stdout, handle.__stderr, 1024, handle.__output, handle.__error)
+        |> Result.map(fun pair ->
+          let (output, error) = pair
+          (code, output, error))))
 
   __childFinish(child, result)

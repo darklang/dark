@@ -299,8 +299,8 @@ let private syscallPollDoesNotBlock =
       spawn
         s
         state
-        """let child = Builtin.unwrap(Builtin.runtimeChildStart("/bin/sh", [ "-c", "sleep 2; echo x" ], false))
-match Builtin.unwrap(Builtin.runtimeChildDescriptors(child)) with
+        """let (_, ports) = Builtin.unwrap(Builtin.runtimeChildStart("/bin/sh", [ "-c", "sleep 2; echo x" ], false))
+match ports with
 | [ _, stdout, _ ] ->
   let _ = Builtin.unwrap(Builtin.syscallPoll(stdout, 10000))
   let read = Builtin.unwrap(Builtin.syscallRead(stdout, 16))
