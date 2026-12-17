@@ -40,7 +40,6 @@ let strRepeat = 15
 let listContains = 16
 /// `Display.display`, one argument; only reached as a trait method.
 let display = 17
-let strIsEmpty = 18
 let listIsEmpty = 19
 /// `Multiply.multiply`; only reached as a trait method. This and the rest of the numeric
 /// operators' tags are `NumOps`' own numbers for them.
@@ -59,10 +58,8 @@ let shiftLeft = NumOps.shiftLeft
 let shiftRight = NumOps.shiftRight
 /// `List.prepend`: a list and a value of its element type.
 let listPrepend = 28
-/// `String.displayWidth` (one argument) and `String.contains` (two Strings): what a layout asks
-/// of every piece of text it measures.
+/// `String.displayWidth`: what a layout asks of every piece of text it measures.
 let strDisplayWidth = 32
-let strContains = 33
 /// `/`, `%` and `**`. Not in `traitTag`, because they can fail; `quickTraitTag` has them, and
 /// `NumOps` answers the inputs where they cannot. The highest tags, so the drain can send them
 /// straight to `evalNumbers`.
@@ -121,8 +118,6 @@ let evalStr (tag : int) (a : DarkString) (b : DarkString) : Dval voption =
         not (System.String.Equals(a.Value, b.Value, System.StringComparison.Ordinal))
       )
     )
-  elif tag = strContains then
-    ValueSome(Dval.bool (b.Value = "" || String.egcIndexOf a.Value b.Value >= 0))
   else
     ValueNone
 
@@ -177,10 +172,6 @@ let eval1 (tag : int) (arg : Dval) : Dval voption =
   elif tag = listLength then
     match arg with
     | DList(_, l) -> ValueSome(Dval.dint64 (int64 (DvalList.length l)))
-    | _ -> ValueNone
-  elif tag = strIsEmpty then
-    match arg with
-    | DString s -> ValueSome(Dval.bool (s.Length = 0))
     | _ -> ValueNone
   elif tag = listIsEmpty then
     match arg with
@@ -381,11 +372,9 @@ let byName : Dictionary<FQFnName.Builtin, int> =
   put "dictSet" dictSet
   put "stringRepeat" strRepeat
   put "listContains" listContains
-  put "stringIsEmpty" strIsEmpty
   put "listIsEmpty" listIsEmpty
   put "listPrepend" listPrepend
   put "stringDisplayWidth" strDisplayWidth
-  put "stringContains" strContains
   d
 
 
