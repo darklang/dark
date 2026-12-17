@@ -66,7 +66,7 @@ let block(inp: Input, st: St): (Expr * St) =
 let foldStatements(stmtsRev: List<Expr>): Expr =
   match stmtsRev with
   | [last, ...earlier] ->
-    Stdlib.List.fold(earlier, last, fun(acc, s) ->
+    List.fold(earlier, last, fun(acc, s) ->
       WrittenTypes.Expr.EStatement(Core.span(exprRange(s), exprRange(acc)), s, acc))
   | [] ->
     let p = Point { row = 0, column = 0 }
@@ -110,8 +110,8 @@ let hasNextStmt(inp: Input, col: Int64, k: Int64): Bool =
   t != TokenKind.TEOF
   && (Core.rng(inp, k)).start.column == col
   && t != TokenKind.TBar
-  && Stdlib.Bool.not(isOutcomeArrow(inp, k))
-  && Stdlib.Bool.not(Core.closesOrSeparates(t))
+  && Bool.not(isOutcomeArrow(inp, k))
+  && Bool.not(Core.closesOrSeparates(t))
 
 
 // --- pipes ---
@@ -135,7 +135,7 @@ let pipeSegments(
   : (List<(Range * WrittenTypes.PipeExpr)> * St) =
   let k = st.index
   if Core.tok(inp, k) != TokenKind.TPipe then
-    (Stdlib.List.reverse(segmentsRev), st)
+    (List.reverse(segmentsRev), st)
   else
     let pipeR = Core.rng(inp, k)
     let (rhs, st1) = infix(inp, Core.at(st, k + 1))
@@ -201,7 +201,7 @@ let matchExpr(inp: Input, st: St): (Expr * St) =
       let (rest, st3) = Core.separated(inp, st2, TokenKind.TComma, expr)
       let z = Core.zeroWidthAtEnd(exprRange(first))
       let endE =
-        match Stdlib.List.last(rest) with
+        match List.last(rest) with
         | Some((_, e)) -> e
         | None -> second
 
@@ -243,7 +243,7 @@ let matchExpr(inp: Input, st: St): (Expr * St) =
     WrittenTypes.Expr.EMatch(
       Core.span(kwMatch, endR),
       subject,
-      Stdlib.List.reverse(casesRev),
+      List.reverse(casesRev),
       kwMatch,
       kwWith),
     st4)
@@ -377,7 +377,7 @@ let letExpr(inp: Input, st: St): (Expr * St) =
 let letFn(inp: Input, st: St, keywordLet: Range, pat: LetPattern): (Expr * St) =
   let j = st.index
   let (ps, st1) = params(inp, st)
-  let pats = Stdlib.List.map(ps, fun p ->
+  let pats = List.map(ps, fun p ->
     match p with
     | Unit(u) -> WrittenTypes.LetPattern.LPUnit(u.range)
     | Normal(n) -> WrittenTypes.LetPattern.LPVariable(n.name.range, n.name.name))
@@ -549,7 +549,7 @@ let parenList(inp: Input, st: St): (List<Expr> * St) =
 
     match itemsRev with
     | [] -> ([ WrittenTypes.Expr.EUnit(Core.span(openParen, Core.rng(inp2, m2 - 1))) ], st4)
-    | _ -> (Stdlib.List.reverse(itemsRev), st4))
+    | _ -> (List.reverse(itemsRev), st4))
 
 
 let parenItems(inp: Input, st: St, itemsRev: List<Expr>): (List<Expr> * St) =
@@ -588,8 +588,7 @@ let prefixCall(inp: Input, st: St, modules: List<String>, name: String): (Expr *
   let (operand, st1) = app(inp, Core.at(st, i + 1))
   let opR = Core.rng(inp, i)
   let mods =
-    Stdlib.List.map(modules, fun m ->
-      (WrittenTypes.ModuleIdentifier { range = opR, name = m }, opR))
+    List.map(modules, fun m -> (WrittenTypes.ModuleIdentifier { range = opR, name = m }, opR))
 
   (
     WrittenTypes.Expr.EApply(
@@ -664,13 +663,13 @@ let spacedArgs(inp: Input, st: St, i: Int64, argsRev: List<Expr>): (List<Expr> *
 
 
 let spacedApp(inp: Input, st: St, callee: Expr, argsRev: List<Expr>): (Expr * St) =
-  let args = Stdlib.List.reverse(argsRev)
+  let args = List.reverse(argsRev)
   let endR =
     match argsRev with
     | [last, ...] -> exprRange(last)
     | [] -> exprRange(callee)
 
-  let shown = Core.writtenOrPlaceholders(inp, Stdlib.List.map(args, exprRange))
+  let shown = Core.writtenOrPlaceholders(inp, List.map(args, exprRange))
   match callee with
   | EEnum(er, tname, (cr, cn), [], dot) ->
     let st1 =
@@ -680,8 +679,7 @@ let spacedApp(inp: Input, st: St, callee: Expr, argsRev: List<Expr>): (Expr * St
         Core.span(er, endR),
         "a constructor's fields go in parentheses, separated by commas",
         Some(Core.spacedHint(cn, shown)))
-      |> Core.attachFix(
-        Core.spacedCallFix(inp, Core.span(er, endR), er, Stdlib.List.map(args, exprRange)))
+      |> Core.attachFix(Core.spacedCallFix(inp, Core.span(er, endR), er, List.map(args, exprRange)))
 
     (WrittenTypes.Expr.EEnum(Core.span(er, endR), tname, (cr, cn), args, dot), st1)
   | _ ->
@@ -689,9 +687,7 @@ let spacedApp(inp: Input, st: St, callee: Expr, argsRev: List<Expr>): (Expr * St
       match callee with
       | EVariable(_, name) -> name
       | EFnName(_, q) ->
-        Stdlib.String.join(
-          Stdlib.List.append(Stdlib.List.map(q.modules, fun((m, _)) -> m.name), q.fn.name),
-          ".")
+        String.join(List.append(List.map(q.modules, fun((m, _)) -> m.name), q.fn.name), ".")
       | _ -> "f"
 
     let st1 =
@@ -706,7 +702,7 @@ let spacedApp(inp: Input, st: St, callee: Expr, argsRev: List<Expr>): (Expr * St
           inp,
           Core.span(exprRange(callee), endR),
           exprRange(callee),
-          Stdlib.List.map(args, exprRange)))
+          List.map(args, exprRange)))
 
     match callee with
     | EApply(cr, fn, typeArgs, []) ->
@@ -756,7 +752,7 @@ let atom(inp: Input, st: St): (Expr * St) =
 
 
 let isDigits(s: String): Bool =
-  s != "" && Stdlib.List.all(Stdlib.String.toList(s), fun c -> Stdlib.Char.isDigit(c))
+  s != "" && List.all(String.toList(s), fun c -> Char.isDigit(c))
 
 
 /// `value?.field.1`, left to right.
@@ -802,10 +798,10 @@ let postfix(inp: Input, st: St, e: Expr): (Expr * St) =
       else
         badTupleIndex(inp, st, e, i)
     | TFloat64 ->
-      match Stdlib.String.split(fieldText, ".") with
+      match String.split(fieldText, ".") with
       | [a, b] ->
         if isDigits(a) && isDigits(b) then
-          let la = Stdlib.String.length(a)
+          let la = String.length(a)
           let atCol = fun c -> Point { row = fieldR.start.row, column = fieldR.start.column + c }
           let aR = Range { start = fieldR.start, end_ = atCol(la) }
           let innerDotR = Range { start = atCol(la), end_ = atCol(la + 1) }
@@ -842,9 +838,9 @@ let badTupleIndex(inp: Input, st: St, e: Expr, i: Int64): (Expr * St) =
         Some("tuple elements are plain numbers counting from 1: t.1, t.2"))
 
   let digits =
-    Stdlib.String.toList(text)
-    |> Stdlib.List.takeWhile(fun c -> Stdlib.Char.isDigit(c))
-    |> Stdlib.String.fromList
+    String.toList(text)
+    |> List.takeWhile(fun c -> Char.isDigit(c))
+    |> String.fromList
 
   let fieldR = Core.rng(inp, i + 1)
   postfix(
@@ -931,9 +927,7 @@ let primary(inp: Input, st0: St): (Expr * St) =
     | TTrue -> (WrittenTypes.Expr.EBool(r, true), Core.at(st, i + 1))
     | TFalse -> (WrittenTypes.Expr.EBool(r, false), Core.at(st, i + 1))
     | TStringLit(s) ->
-      let delimiter =
-        if Stdlib.String.startsWith(Core.txt(inp, i), "\"\"\"") then "\"\"\"" else "\""
-
+      let delimiter = if String.startsWith(Core.txt(inp, i), "\"\"\"") then "\"\"\"" else "\""
       let (openQ, contents, closeQ) = Patterns.literalTextRanges(inp, i, delimiter)
       (
         WrittenTypes.Expr.EString(
@@ -1024,7 +1018,7 @@ let name_(inp: Input, st: St, name: String): (Expr * St) =
   let j = st3.index
   let fullRange = Core.span(Core.rng(inp, i), final.range)
   let finalIsUpper = Core.isUpperIdentifier(final.name)
-  if Stdlib.List.isEmpty(mods) && final.name == "Dict" && Core.tok(inp, j) == TokenKind.TLBrace then
+  if List.isEmpty(mods) && final.name == "Dict" && Core.tok(inp, j) == TokenKind.TLBrace then
     dict(inp, st3, final.range)
   else if isRecordLiteralBrace(inp, j, finalIsUpper) then
     record(inp, st3, Types.qualifiedType(fullRange, mods, final, nameTypeArgs), fullRange)
@@ -1060,7 +1054,7 @@ let withCaseAfterTypeArgs(
   match caseAfterTypeArgs(inp, nameTypeArgs, jTA) with
   | Some(caseName) ->
     (
-      Stdlib.List.append(mods0, (final0, Core.rng(inp, jTA))),
+      List.append(mods0, (final0, Core.rng(inp, jTA))),
       Types.Identifier { range = Core.rng(inp, jTA + 1), name = caseName },
       Core.at(st2, jTA + 2))
   | None -> (mods0, final0, st2)
@@ -1121,9 +1115,9 @@ let enumTypeName(
   mods: List<(Types.Identifier * Range)>,
   nameTypeArgs: List<Types.TypeReference>)
   : (WrittenTypes.QualifiedTypeIdentifier * Range) =
-  match Stdlib.List.reverse(mods) with
+  match List.reverse(mods) with
   | [(typIdent, dotBeforeCase), ...revTypeMods] ->
-    let typeMods = Stdlib.List.reverse(revTypeMods)
+    let typeMods = List.reverse(revTypeMods)
     let startR =
       match typeMods with
       | [(firstMod, _), ...] -> firstMod.range
@@ -1158,7 +1152,7 @@ let enumCaseEnd(
   if Core.tok(inp, j) == TokenKind.TLParen && k > j then
     Core.rng(inp, k - 1)
   else
-    match Stdlib.List.last(fields) with
+    match List.last(fields) with
     | Some(f) -> exprRange(f)
     | None -> final.range
 
@@ -1175,7 +1169,7 @@ let nameOrFnExpr(
   : (Expr * St) =
   let j = st3.index
   let nameExpr =
-    if Stdlib.List.isEmpty(mods) then
+    if List.isEmpty(mods) then
       WrittenTypes.Expr.EVariable(Core.rng(inp, i), name)
     else
       WrittenTypes.Expr.EFnName(
@@ -1230,13 +1224,13 @@ let lambda(inp: Input, st: St): (Expr * St) =
 
   let firstExtra = st1.index
   let (patsRev, st2) = spacedLambdaParams(inp, st1, patsRev)
-  let patCount = Stdlib.List.length(patsRev)
+  let patCount = List.length(patsRev)
   let k = st2.index
   let st3 =
     if k > firstExtra then
-      let pats = Stdlib.List.reverse(patsRev)
-      let shown = Stdlib.List.indexedMap(Core.placeholders(patCount), fun(ix, p) ->
-        match Stdlib.List.getAt(pats, ix) with
+      let pats = List.reverse(patsRev)
+      let shown = List.indexedMap(Core.placeholders(patCount), fun(ix, p) ->
+        match List.getAt(pats, ix) with
         | Some(LPVariable(_, name)) -> name
         | Some(LPWildcard(_)) -> "_"
         | _ -> p)
@@ -1249,7 +1243,7 @@ let lambda(inp: Input, st: St): (Expr * St) =
         "a lambda with several parameters lists them in parentheses, separated by commas",
         [],
         Some(
-          $"write `fun({Stdlib.String.join(shown, ", ")}) ->` rather than `fun {Stdlib.String.join(shown, " ")} ->`; a tuple parameter is `fun((a, b)) ->`"))
+          $"write `fun({String.join(shown, ", ")}) ->` rather than `fun {String.join(shown, " ")} ->`; a tuple parameter is `fun((a, b)) ->`"))
     else
       st2
 
@@ -1264,7 +1258,7 @@ let lambda(inp: Input, st: St): (Expr * St) =
   (
     WrittenTypes.Expr.ELambda(
       Core.span(kwFun, exprRange(body)),
-      Stdlib.List.reverse(patsRev),
+      List.reverse(patsRev),
       body,
       kwFun,
       arrow),
@@ -1377,7 +1371,7 @@ let parenBody(inp: Input, st: St): (Expr * St) =
           first,
           comma,
           second,
-          Stdlib.List.reverse(restRev),
+          List.reverse(restRev),
           openP,
           closeP),
         st6)
@@ -1447,9 +1441,8 @@ let list(inp: Input, st: St): (Expr * St) =
 
     let r = Core.span(openB, closeB)
     match firstDots with
-    | None -> (WrittenTypes.Expr.EList(r, Stdlib.List.reverse(elemsRev), openB, closeB), st4)
-    | Some(dotsR) ->
-      (spreadList(r, openB, closeB, dotsR, Stdlib.List.reverse(elemsRev), spreads), st4))
+    | None -> (WrittenTypes.Expr.EList(r, List.reverse(elemsRev), openB, closeB), st4)
+    | Some(dotsR) -> (spreadList(r, openB, closeB, dotsR, List.reverse(elemsRev), spreads), st4))
 
 
 let listElems(
@@ -1543,33 +1536,29 @@ let spreadList(
   spreads: List<Int64>)
   : Expr =
   let literal = fun revRun ->
-    match Stdlib.List.reverse(revRun) with
+    match List.reverse(revRun) with
     | [] -> []
     | items ->
       let first =
         exprRange(
-          Stdlib.Tuple2.first(
-            Stdlib.List.head(items)
-            |> Stdlib.Option.withDefault((WrittenTypes.Expr.EUnit(r), None))))
+          Tuple2.first(List.head(items) |> Option.withDefault((WrittenTypes.Expr.EUnit(r), None))))
 
       let last =
         exprRange(
-          Stdlib.Tuple2.first(
-            Stdlib.List.last(items)
-            |> Stdlib.Option.withDefault((WrittenTypes.Expr.EUnit(r), None))))
+          Tuple2.first(List.last(items) |> Option.withDefault((WrittenTypes.Expr.EUnit(r), None))))
 
       [ WrittenTypes.Expr.EList(Core.span(first, last), items, Core.zeroWidthAtEnd(first), last) ]
 
-  let (revSegments, revRun) = Stdlib.List.fold(
-    Stdlib.List.indexedMap(elems, fun(ix, e) -> (ix, e)),
+  let (revSegments, revRun) = List.fold(
+    List.indexedMap(elems, fun(ix, e) -> (ix, e)),
     ([], []),
     fun((revSegs, revRun), (ix, elem)) ->
-      if Stdlib.List.contains(spreads, ix) then
-        (flattenSegs(Stdlib.Tuple2.first(elem), literal(revRun), revSegs), [])
+      if List.contains(spreads, ix) then
+        (flattenSegs(Tuple2.first(elem), literal(revRun), revSegs), [])
       else
         (revSegs, [ elem, ...revRun ]))
 
-  let segments = Stdlib.List.reverse(Stdlib.List.concat(literal(revRun), revSegments))
+  let segments = List.reverse(List.concat(literal(revRun), revSegments))
   let mods =
     [ (WrittenTypes.ModuleIdentifier { range = dotsR, name = "Stdlib" }, dotsR)
       (WrittenTypes.ModuleIdentifier { range = dotsR, name = "List" }, dotsR) ]
@@ -1579,7 +1568,7 @@ let spreadList(
   | [only] -> only
   | [a, b] -> WrittenTypes.Expr.EApply(r, stdlibList("concat"), [], [ a, b ])
   | _ ->
-    let items = Stdlib.List.map(segments, fun e -> (e, None))
+    let items = List.map(segments, fun e -> (e, None))
     WrittenTypes.Expr.EApply(
       r,
       stdlibList("flatten"),
@@ -1589,7 +1578,7 @@ let spreadList(
 
 /// A spread's segments, last first: the spread, then the run before it, then what came before.
 let flattenSegs(spread: Expr, run: List<Expr>, revSegs: List<Expr>): List<Expr> =
-  [ spread, ...Stdlib.List.concat(run, revSegs) ]
+  [ spread, ...List.concat(run, revSegs) ]
 
 
 // --- records and dicts ---
@@ -1615,7 +1604,7 @@ let record(
       WrittenTypes.Expr.ERecord(
         Core.span(nameRange, closeB),
         typeName,
-        Stdlib.List.reverse(fieldsRev),
+        List.reverse(fieldsRev),
         openB,
         closeB),
       st4))
@@ -1686,7 +1675,7 @@ let dict(inp: Input, st: St, keywordDict: Range): (Expr * St) =
     (
       WrittenTypes.Expr.EDict(
         Core.span(keywordDict, closeB),
-        Stdlib.List.reverse(entriesRev),
+        List.reverse(entriesRev),
         keywordDict,
         openB,
         closeB),
@@ -1770,7 +1759,7 @@ let recordUpdate(inp: Input, st: St): (Expr * St) =
     let afterWith = st4.index
     let (updatesRev, st5) = recordUpdateFields(inp2, st4, [])
     let st6 =
-      if Stdlib.List.isEmpty(updatesRev) then
+      if List.isEmpty(updatesRev) then
         Core.errExpected(inp2, st5, afterWith, "at least one 'field = value' in a record update")
       else
         st5
@@ -1786,7 +1775,7 @@ let recordUpdate(inp: Input, st: St): (Expr * St) =
       WrittenTypes.Expr.ERecordUpdate(
         Core.span(openB, closeB),
         recordExpr,
-        Stdlib.List.reverse(updatesRev),
+        List.reverse(updatesRev),
         openB,
         closeB,
         kwWith),
@@ -1851,8 +1840,8 @@ type Parameter = WrittenTypes.FnDeclaration.Parameter
 let params(inp: Input, st: St): (List<Parameter> * St) =
   let (first, st1) = paramList(inp, st)
   let (extrasRev, st2) = extraParamLists(inp, st1, [])
-  let ps = Stdlib.List.flatten([ first, ...Stdlib.List.reverse(extrasRev) ])
-  let st3 = Stdlib.List.fold(ps, st2, fun(s, p) ->
+  let ps = List.flatten([ first, ...List.reverse(extrasRev) ])
+  let st3 = List.fold(ps, st2, fun(s, p) ->
     match p with
     | Normal(n) ->
       if n.name.name == "" then
@@ -1906,7 +1895,7 @@ let paramList(inp: Input, st: St): (List<Parameter> * St) =
       Core.at(st, i + 2))
   else
     let (psRev, st1) = paramsFrom(inp, Core.at(st, i + 1), i, lparen, [], lparen)
-    (Stdlib.List.reverse(psRev), st1)
+    (List.reverse(psRev), st1)
 
 
 let paramsFrom(
@@ -1987,7 +1976,7 @@ let paramsFrom(
           symbolRightParen = right })
 
   let psRev = [ param, ...psRev ]
-  if Stdlib.Bool.not(finished) && Core.tok(inp, next) == TokenKind.TRParen then
+  if Bool.not(finished) && Core.tok(inp, next) == TokenKind.TRParen then
     (psRev, Core.at(st3, next + 1))
   else if finished || next == nameIdx then
     (psRev, Core.at(st3, next))

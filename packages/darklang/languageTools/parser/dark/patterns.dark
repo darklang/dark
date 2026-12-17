@@ -63,9 +63,9 @@ let mpRange(p: MatchPattern): Range =
 let splitIntSuffix(inp: Input, i: Int64): (Range * Range) =
   let r = Core.rng(inp, i)
   let digits =
-    Stdlib.String.toList(Core.txt(inp, i))
-    |> Stdlib.List.takeWhile(fun c -> Stdlib.Char.isDigit(c))
-    |> Stdlib.List.length
+    String.toList(Core.txt(inp, i))
+    |> List.takeWhile(fun c -> Char.isDigit(c))
+    |> List.length
 
   let mid = Point { row = r.start.row, column = r.start.column + digits }
   (Range { start = r.start, end_ = mid }, Range { start = mid, end_ = r.end_ })
@@ -73,35 +73,34 @@ let splitIntSuffix(inp: Input, i: Int64): (Range * Range) =
 
 /// A float literal's whole and fraction digits, with no exponent: `1.5e2` is ("150", "0").
 let zeros(count: Int64): String =
-  Stdlib.String.checkedRepeat("0", count) |> Stdlib.Result.withDefault("")
+  String.checkedRepeat("0", count) |> Result.withDefault("")
 
 
 let floatParts(text: String): (String * String) =
-  let lower = Stdlib.String.toLowercase(text)
+  let lower = String.toLowercase(text)
   let (mantissa, powerText) =
-    match Stdlib.String.splitFirst(lower, "e") with
+    match String.splitFirst(lower, "e") with
     | Some((m, p)) -> (m, p)
     | None -> (lower, "0")
 
   let (whole, fraction) =
-    match Stdlib.String.splitFirst(mantissa, ".") with
+    match String.splitFirst(mantissa, ".") with
     | Some((w, f)) -> (w, f)
     | None -> (mantissa, "")
 
   let power =
-    Stdlib.Int64.parse(Stdlib.String.trimStart(Stdlib.String.replaceAll(powerText, "+", "")))
-    |> Stdlib.Result.withDefault(0)
+    Int64.parse(String.trimStart(String.replaceAll(powerText, "+", ""))) |> Result.withDefault(0)
 
   let allDigits = whole + fraction
-  let point = Stdlib.String.length(whole) + power
-  let total = Stdlib.String.length(allDigits)
+  let point = String.length(whole) + power
+  let total = String.length(allDigits)
   let (w, f) =
     if point <= 0 then
       ("0", zeros(0 - point) + allDigits)
     else if point >= total then
       (allDigits + zeros(point - total), "0")
     else
-      (Stdlib.String.first(allDigits, point), Stdlib.String.dropFirst(allDigits, point))
+      (String.first(allDigits, point), String.dropFirst(allDigits, point))
 
   let w = trimLeadingZeros(w)
   let isZero = trimLeadingZeros(allDigits) == "0"
@@ -114,16 +113,13 @@ let trimLeadingZeros(s: String): String =
 
 
 let dropZeros(s: String): String =
-  if Stdlib.String.startsWith(s, "0") then
-    dropZeros(Stdlib.String.dropFirst(s, 1))
-  else
-    s
+  if String.startsWith(s, "0") then dropZeros(String.dropFirst(s, 1)) else s
 
 
 let floatText(inp: Input, i: Int64, suffix: String): String =
   let t = Core.txt(inp, i)
-  if Stdlib.String.endsWith(t, suffix) then
-    Stdlib.String.dropLast(t, Stdlib.String.length(suffix))
+  if String.endsWith(t, suffix) then
+    String.dropLast(t, String.length(suffix))
   else
     t
 
@@ -133,8 +129,8 @@ let literalTextRanges(inp: Input, i: Int64, delimiter: String): (Range * Range *
   let whole = Core.rng(inp, i)
   let text = Core.txt(inp, i)
   let src = Lexer.source(text)
-  let dl = Stdlib.String.length(delimiter)
-  let hasClose = src.length >= dl * 2 && Stdlib.String.endsWith(text, delimiter)
+  let dl = String.length(delimiter)
+  let hasClose = src.length >= dl * 2 && String.endsWith(text, delimiter)
   let openEnd = Lexer.advance(src, whole.start, 0, Core.minI(dl, src.length))
   let contentEndIndex = if hasClose then src.length - dl else src.length
   let contentEnd = Lexer.advance(src, whole.start, 0, contentEndIndex)
@@ -149,11 +145,11 @@ let literalTextRanges(inp: Input, i: Int64, delimiter: String): (Range * Range *
 let checkBareMinMagnitude(inp: Input, st: St, i: Int64): St =
   let isMin =
     match Core.tok(inp, i) with
-    | TInt8(v) -> v == Stdlib.Int8.minValue
-    | TInt16(v) -> v == Stdlib.Int16.minValue
-    | TInt32(v) -> v == Stdlib.Int32.minValue
-    | TInt64(v) -> v == Stdlib.Int64.minValue
-    | TInt128(v) -> v == Stdlib.Int128.minValue
+    | TInt8(v) -> v == Int8.minValue
+    | TInt16(v) -> v == Int16.minValue
+    | TInt32(v) -> v == Int32.minValue
+    | TInt64(v) -> v == Int64.minValue
+    | TInt128(v) -> v == Int128.minValue
     | _ -> false
 
   if isMin then
@@ -181,27 +177,27 @@ let minMagnitudeHint(inp: Input, i: Int64, t: String): String =
 
 
 let negDecimal(v: Decimal): Decimal =
-  Stdlib.Decimal.checkedMultiply(v, -1dec) |> Stdlib.Result.withDefault(v)
+  Decimal.checkedMultiply(v, -1dec) |> Result.withDefault(v)
 
 
 let negInt8(v: Int8): Int8 =
-  if v == Stdlib.Int8.minValue then v else 0 - v
+  if v == Int8.minValue then v else 0 - v
 
 
 let negInt16(v: Int16): Int16 =
-  if v == Stdlib.Int16.minValue then v else 0 - v
+  if v == Int16.minValue then v else 0 - v
 
 
 let negInt32(v: Int32): Int32 =
-  if v == Stdlib.Int32.minValue then v else 0 - v
+  if v == Int32.minValue then v else 0 - v
 
 
 let negInt64(v: Int64): Int64 =
-  if v == Stdlib.Int64.minValue then v else 0 - v
+  if v == Int64.minValue then v else 0 - v
 
 
 let negInt128(v: Int128): Int128 =
-  if v == Stdlib.Int128.minValue then v else 0 - v
+  if v == Int128.minValue then v else 0 - v
 
 
 // --- let patterns ---
@@ -297,14 +293,14 @@ let asFollowedBy(inp: Input, st: St, p: MatchPattern): (MatchPattern * St) =
     match afterAs(inp, st1, j, []) with
     | [second, ...rest], st2 ->
       let z = Core.zeroWidthAtEnd(mpRange(p))
-      let last = Stdlib.List.last(rest) |> Stdlib.Option.withDefault(second)
+      let last = List.last(rest) |> Option.withDefault(second)
       (
         WrittenTypes.MatchPattern.MPTuple(
           Core.span(mpRange(p), mpRange(last)),
           p,
           Core.rng(inp, j),
           second,
-          Stdlib.List.map(rest, fun r -> (Core.rng(inp, j), r)),
+          List.map(rest, fun r -> (Core.rng(inp, j), r)),
           z,
           z),
         st2)
@@ -323,7 +319,7 @@ let asFollowedBy(inp: Input, st: St, p: MatchPattern): (MatchPattern * St) =
     match afterAs(inp, st1, j, []) with
     | [], st2 -> (p, st2)
     | alts, st2 ->
-      let last = Stdlib.List.last(alts) |> Stdlib.Option.withDefault(p)
+      let last = List.last(alts) |> Option.withDefault(p)
       (WrittenTypes.MatchPattern.MPOr(Core.span(mpRange(p), mpRange(last)), [ p, ...alts ]), st2)
   else
     (p, st)
@@ -338,9 +334,9 @@ let afterAs(inp: Input, st: St, j: Int64, partsRev: List<MatchPattern>): (List<M
     if st2.index > k + 1 then
       afterAs(inp, st2, j, [ q, ...partsRev ])
     else
-      (Stdlib.List.reverse(partsRev), st2)
+      (List.reverse(partsRev), st2)
   else
-    (Stdlib.List.reverse(partsRev), st)
+    (List.reverse(partsRev), st)
 
 
 /// `p as name`; `as` is only read this way straight after a pattern.
@@ -379,8 +375,8 @@ let orOf(
   alts: (List<(Range * MatchPattern)> * St))
   : (MatchPattern * St) =
   let (items, st) = alts
-  let pats = [ first, ...Stdlib.List.map(items, fun((_, p)) -> p) ]
-  let last = Stdlib.List.last(pats) |> Stdlib.Option.withDefault(first)
+  let pats = [ first, ...List.map(items, fun((_, p)) -> p) ]
+  let last = List.last(pats) |> Option.withDefault(first)
   (WrittenTypes.MatchPattern.MPOr(Core.span(mpRange(first), mpRange(last)), pats), st)
 
 
@@ -396,7 +392,7 @@ let patternTuple(inp: Input, st: St): (MatchPattern * St) =
     let (rest, st3) = Core.separated(inp, st2, TokenKind.TComma, patternBase)
     let z = Core.zeroWidthAtEnd(mpRange(first))
     let endP =
-      match Stdlib.List.last(rest) with
+      match List.last(rest) with
       | Some((_, p)) -> p
       | None -> second
 
@@ -458,7 +454,7 @@ let intPattern(inp: Input, st: St, i: Int64): Option<(MatchPattern * St)> =
 
 
 let hasF64Suffix(inp: Input, i: Int64): Bool =
-  Stdlib.String.endsWith(Core.txt(inp, i), "f64")
+  String.endsWith(Core.txt(inp, i), "f64")
 
 
 /// `1.5f64` keeps its suffix; a bare `1.5` is `MPFloat64`.
@@ -514,9 +510,7 @@ let patternBaseInner(inp: Input, st0: St): (MatchPattern * St) =
     | TTrue -> (WrittenTypes.MatchPattern.MPBool(r, true), Core.at(st, i + 1))
     | TFalse -> (WrittenTypes.MatchPattern.MPBool(r, false), Core.at(st, i + 1))
     | TStringLit(s) ->
-      let delimiter =
-        if Stdlib.String.startsWith(Core.txt(inp, i), "\"\"\"") then "\"\"\"" else "\""
-
+      let delimiter = if String.startsWith(Core.txt(inp, i), "\"\"\"") then "\"\"\"" else "\""
       let (openQ, contents, closeQ) = literalTextRanges(inp, i, delimiter)
       (
         WrittenTypes.MatchPattern.MPString(r, Some((contents, s)), openQ, closeQ),
@@ -612,7 +606,7 @@ let listPattern(inp: Input, st: St): (MatchPattern * St) =
     (
       WrittenTypes.MatchPattern.MPList(
         Core.span(openB, closeB),
-        Stdlib.List.reverse(elemsRev),
+        List.reverse(elemsRev),
         openB,
         closeB),
       st2)
@@ -621,12 +615,12 @@ let listPattern(inp: Input, st: St): (MatchPattern * St) =
       match elemsRev with
       | [_, ...earlier] ->
         earlier
-        |> Stdlib.List.reverse
-        |> Stdlib.List.map(fun((p, _)) -> p)
+        |> List.reverse
+        |> List.map(fun((p, _)) -> p)
       | [] -> []
 
     let st3 =
-      if Stdlib.List.isEmpty(heads) then
+      if List.isEmpty(heads) then
         Core.err(
           inp,
           st2,
@@ -637,7 +631,7 @@ let listPattern(inp: Input, st: St): (MatchPattern * St) =
         st2
 
     let pat =
-      Stdlib.List.fold(Stdlib.List.reverse(heads), tailPat, fun(tail, head) ->
+      List.fold(List.reverse(heads), tailPat, fun(tail, head) ->
         WrittenTypes.MatchPattern.MPListCons(
           Core.span(mpRange(head), mpRange(tail)),
           head,
@@ -783,7 +777,7 @@ let recordPattern(inp: Input, st: St): (MatchPattern * St) =
       (Core.zeroWidthAtEnd(Core.rng(inp, k)), Core.errUnclosed(inp, st1, k, "}", "{", openB))
 
   let st3 =
-    if Stdlib.List.isEmpty(fieldsRev) && Core.tok(inp, i + 1) == TokenKind.TRBrace then
+    if List.isEmpty(fieldsRev) && Core.tok(inp, i + 1) == TokenKind.TRBrace then
       Core.errFull(
         inp,
         st2,
@@ -798,7 +792,7 @@ let recordPattern(inp: Input, st: St): (MatchPattern * St) =
   (
     WrittenTypes.MatchPattern.MPRecord(
       Core.span(openB, closeB),
-      Stdlib.List.reverse(fieldsRev),
+      List.reverse(fieldsRev),
       openB,
       closeB),
     st3)
@@ -826,7 +820,7 @@ let recordPatternFields(
     | Some(fname) ->
       let fnameR = Core.rng(inp, k)
       let st0 =
-        if Stdlib.List.any(fieldsRev, fun(((_, n), _)) -> n == fname) then
+        if List.any(fieldsRev, fun(((_, n), _)) -> n == fname) then
           Core.err(
             inp,
             st,
@@ -842,10 +836,7 @@ let recordPatternFields(
           (((fnameR, fname), Some((Core.rng(inp, k + 1), p))), st1)
         else
           let st1 =
-            if
-              Core.startsLowerOrUnderscore(fname)
-              && Stdlib.Bool.not(Stdlib.String.startsWith(fname, "_"))
-            then
+            if Core.startsLowerOrUnderscore(fname) && Bool.not(String.startsWith(fname, "_")) then
               st0
             else
               Core.errFull(
@@ -935,7 +926,7 @@ let enumPattern(inp: Input, st: St): (MatchPattern * St) =
     let fieldPats =
       match fieldPatsRev with
       | [] -> [ WrittenTypes.MatchPattern.MPUnit(Core.span(openParen, lastR)) ]
-      | _ -> Stdlib.List.reverse(fieldPatsRev)
+      | _ -> List.reverse(fieldPatsRev)
 
     (
       WrittenTypes.MatchPattern.MPEnum(
@@ -948,9 +939,7 @@ let enumPattern(inp: Input, st: St): (MatchPattern * St) =
     match fieldPatsRev with
     | [last, ...] ->
       let endR = mpRange(last)
-      let shown =
-        Core.writtenOrPlaceholders(inp, Stdlib.List.map(Stdlib.List.reverse(fieldPatsRev), mpRange))
-
+      let shown = Core.writtenOrPlaceholders(inp, List.map(List.reverse(fieldPatsRev), mpRange))
       let st3 =
         Core.errAt(
           st2,
@@ -963,13 +952,13 @@ let enumPattern(inp: Input, st: St): (MatchPattern * St) =
             inp,
             Core.span(Core.rng(inp, i), endR),
             final.range,
-            Stdlib.List.map(Stdlib.List.reverse(fieldPatsRev), mpRange)))
+            List.map(List.reverse(fieldPatsRev), mpRange)))
 
       (
         WrittenTypes.MatchPattern.MPEnum(
           Core.span(Core.rng(inp, i), endR),
           (final.range, final.name),
-          Stdlib.List.reverse(fieldPatsRev)),
+          List.reverse(fieldPatsRev)),
         st3)
     | [] ->
       (
@@ -1020,7 +1009,7 @@ let spacedPatternFields(
   let k = st.index
   if
     Core.canStartPattern(Core.tok(inp, k))
-    && Stdlib.Bool.not(Core.isIdentNamed(Core.tok(inp, k), "as"))
+    && Bool.not(Core.isIdentNamed(Core.tok(inp, k), "as"))
     && Core.offsideContinues(inp, st, i, k)
   then
     let (p, st1) = patternBase(inp, st)

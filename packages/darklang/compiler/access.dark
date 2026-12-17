@@ -86,11 +86,11 @@ let reasonsStoppingAt(
 
   let stopHashes =
     stopAt
-    |> Stdlib.List.filterMap(fun n ->
+    |> List.filterMap(fun n ->
       LanguageTools.ProgramTypes.ItemLocation.parse(n)
-      |> Stdlib.Option.andThen(fun l ->
+      |> Option.andThen(fun l ->
         LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
-      |> Stdlib.Option.map(fun found ->
+      |> Option.map(fun found ->
         match found with
         | Hash(h) -> h))
 

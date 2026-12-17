@@ -53,7 +53,7 @@ let interpString(inp: Input, st: St): (Expr * St) =
     WrittenTypes.Expr.EString(
       token.range,
       Some(rangeAt(scan, 0, 1)),
-      Stdlib.List.reverse(contentsRev),
+      List.reverse(contentsRev),
       rangeAt(scan, 1, bodyStart),
       closeQ),
     Core.at(st1, i + 1))
@@ -77,7 +77,7 @@ let segments(
     (flushText(scan, contentsRev, textStart, m), false, st)
   else if atClose(scan, k) then
     (flushText(scan, contentsRev, textStart, k), true, st)
-  else if Lexer.at(src, k) == Lexer.backslash && Stdlib.Bool.not(scan.triple) && k + 1 < m then
+  else if Lexer.at(src, k) == Lexer.backslash && Bool.not(scan.triple) && k + 1 < m then
     segments(inp, st, scan, textStart, k + Lexer.escapeLength(src, k), contentsRev)
   else if Lexer.isChar(src, k, '{') && k + 1 < m && Lexer.isChar(src, k + 1, '{') then
     segments(inp, st, scan, textStart, k + 2, contentsRev)
@@ -113,7 +113,7 @@ let flushText(
     contentsRev
   else
     let raw = Lexer.text(scan.src, from, to)
-    let deDoubled = Stdlib.String.replaceAll(Stdlib.String.replaceAll(raw, "{{", "{"), "}}", "}")
+    let deDoubled = String.replaceAll(String.replaceAll(raw, "{{", "{"), "}}", "}")
     let text =
       if scan.triple then
         deDoubled
@@ -155,22 +155,19 @@ let innerExprAt(inp: Input, st: St, scan: Scan, from: Int64, found: Int64): (Exp
   let bodyRange = rangeAt(scan, from, found)
   let lexed = Lexer.lex(exprText)
   let st1 =
-    Stdlib.List.fold(lexed.diagnostics, st, fun(s, d) ->
+    List.fold(lexed.diagnostics, st, fun(s, d) ->
       Core.errAt(s, Core.Code.Lex, offsetRange(d.range), Lexer.problemMessage(d.problem), None))
 
-  let tokens = Stdlib.List.map(lexed.tokens, fun t -> { t with range = offsetRange(t.range) })
+  let tokens = List.map(lexed.tokens, fun t -> { t with range = offsetRange(t.range) })
   let (decls, exprs, diagnostics) =
     Decls.parseTokensSaving(tokens, Decls.ItemScope.Script, None, st.interpDepth + 1)
 
-  let st2 =
-    { st1 with
-        diagnosticsRev = Stdlib.List.concat(Stdlib.List.reverse(diagnostics), st1.diagnosticsRev) }
-
+  let st2 = { st1 with diagnosticsRev = List.concat(List.reverse(diagnostics), st1.diagnosticsRev) }
   let interpolationError = fun(s, message) ->
     Core.errAt(s, Core.Code.Interpolation, bodyRange, message, None)
 
   let st3 =
-    if Stdlib.List.isEmpty(decls) then
+    if List.isEmpty(decls) then
       st2
     else
       interpolationError(st2, "Interpolation body must be one expression, not a declaration")
@@ -181,7 +178,7 @@ let innerExprAt(inp: Input, st: St, scan: Scan, from: Int64, found: Int64): (Exp
     (e, interpolationError(st3, "Interpolation body must contain exactly one expression"))
   | _ ->
     let st4 =
-      if Stdlib.List.isEmpty(decls) then
+      if List.isEmpty(decls) then
         interpolationError(st3, "Interpolation body cannot be empty")
       else
         st3

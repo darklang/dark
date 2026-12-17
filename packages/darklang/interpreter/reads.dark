@@ -24,8 +24,8 @@ let deferrable(name: String, args: Args): Bool =
   else
     match args with
     | AN([DString(method), _, _, DBytes(body), ...]) ->
-      let m = Stdlib.String.toUppercase(method)
-      (m == "GET" || m == "HEAD") && Stdlib.Bytes.length(body) == 0
+      let m = String.toUppercase(method)
+      (m == "GET" || m == "HEAD") && Bytes.length(body) == 0
     | _ -> false
 
 
@@ -53,7 +53,7 @@ let now(v: Dval): Dval =
 
 let all(vs: List<Dval>, acc: List<Dval>): Result<List<Dval>, Dval> =
   match vs with
-  | [] -> Ok(Stdlib.List.reverse(acc))
+  | [] -> Ok(List.reverse(acc))
   | [v, ...rest] ->
     match now(v) with
     | DStop(s) -> Error(Dval.DStop(s))
@@ -77,16 +77,14 @@ let landed(shell: Dval): Dval =
     | Ok(ys) -> Dval.DEnum(t, c, ys)
     | Error(s) -> s
   | DRecord(t, fields) ->
-    let pairs = Stdlib.Dict.toList(fields)
-    match all(Stdlib.List.map(pairs, fun((_, v)) -> v), []) with
+    let pairs = Dict.toList(fields)
+    match all(List.map(pairs, fun((_, v)) -> v), []) with
     | Ok(ys) ->
-      Dval.DRecord(
-        t,
-        Stdlib.Dict.fromList(Stdlib.List.zipShortest(Stdlib.List.map(pairs, fun((k, _)) -> k), ys)))
+      Dval.DRecord(t, Dict.fromList(List.zipShortest(List.map(pairs, fun((k, _)) -> k), ys)))
     | Error(s) -> s
   | DDict(entries) ->
-    match entriesLanded(Stdlib.Dict.toList(entries), []) with
-    | Ok(pairs) -> Dval.DDict(Stdlib.Dict.fromList(pairs))
+    match entriesLanded(Dict.toList(entries), []) with
+    | Ok(pairs) -> Dval.DDict(Dict.fromList(pairs))
     | Error(s) -> s
   | _ -> now(shell)
 
@@ -96,7 +94,7 @@ let entriesLanded(
   acc: List<(String * (Dval * Dval))>)
   : Result<List<(String * (Dval * Dval))>, Dval> =
   match entries with
-  | [] -> Ok(Stdlib.List.reverse(acc))
+  | [] -> Ok(List.reverse(acc))
   | [(key, (k, v)), ...rest] ->
     match now(v) with
     | DStop(s) -> Error(Dval.DStop(s))
@@ -107,12 +105,11 @@ let entriesLanded(
 let hold(v: Dval): Dval =
   let any =
     match v with
-    | DList(xs) -> Stdlib.List.any(xs, fun x -> isPromise(x))
-    | DTuple(a, b, rest) ->
-      isPromise(a) || isPromise(b) || Stdlib.List.any(rest, fun x -> isPromise(x))
-    | DEnum(_, _, fields) -> Stdlib.List.any(fields, fun x -> isPromise(x))
-    | DRecord(_, fields) -> Stdlib.List.any(Stdlib.Dict.values(fields), fun x -> isPromise(x))
-    | DDict(entries) -> Stdlib.List.any(Stdlib.Dict.values(entries), fun((_, x)) -> isPromise(x))
+    | DList(xs) -> List.any(xs, fun x -> isPromise(x))
+    | DTuple(a, b, rest) -> isPromise(a) || isPromise(b) || List.any(rest, fun x -> isPromise(x))
+    | DEnum(_, _, fields) -> List.any(fields, fun x -> isPromise(x))
+    | DRecord(_, fields) -> List.any(Dict.values(fields), fun x -> isPromise(x))
+    | DDict(entries) -> List.any(Dict.values(entries), fun((_, x)) -> isPromise(x))
     | _ -> false
 
   if any then Dval.DEnum(promiseType(), "Built", [ v ]) else v
@@ -146,7 +143,7 @@ let args(a: Args): Args =
     else
       a
   | AN(xs) ->
-    if Stdlib.List.any(xs, fun x -> isPromise(x)) then
+    if List.any(xs, fun x -> isPromise(x)) then
       match all(xs, []) with
       | Ok(ys) -> Args.AN(ys)
       | Error(s) -> Args.AStop(s)

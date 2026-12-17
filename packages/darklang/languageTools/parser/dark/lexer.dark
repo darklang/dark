@@ -344,19 +344,16 @@ val chunkSize = 128
 
 
 let source(text: String): Source =
-  let cps = Stdlib.String.toCodepoints(text)
-  let length = Stdlib.List.length(cps)
-  let lineLengths =
-    Stdlib.List.map(Stdlib.String.split(text, "\n"), fun line ->
-      Stdlib.String.codepointLength(line))
-
-  let simple = Stdlib.String.length(text) == length
+  let cps = String.toCodepoints(text)
+  let length = List.length(cps)
+  let lineLengths = List.map(String.split(text, "\n"), fun line -> String.codepointLength(line))
+  let simple = String.length(text) == length
   let chunks =
     if simple then
-      Stdlib.String.toList(text)
-      |> Stdlib.List.chunkBySize(chunkSize)
-      |> Stdlib.Result.withDefault([])
-      |> Stdlib.List.map(fun cs -> Stdlib.String.fromList(cs))
+      String.toList(text)
+      |> List.chunkBySize(chunkSize)
+      |> Result.withDefault([])
+      |> List.map(fun cs -> String.fromList(cs))
     else
       []
 
@@ -365,7 +362,7 @@ let source(text: String): Source =
       cps = cps
       length = length
       simple = simple
-      astral = Stdlib.List.any(cps, fun c -> c > 65535)
+      astral = List.any(cps, fun c -> c > 65535)
       lineEnds = lineEndsFrom(lineLengths, 0, [])
       chunks = chunks }
 
@@ -373,7 +370,7 @@ let source(text: String): Source =
 let lineEndsFrom(lengths: List<Int64>, start: Int64, endsRev: List<Int64>): List<Int64> =
   match lengths with
   | [n, ...rest] -> lineEndsFrom(rest, start + n + 1, [ start + n, ...endsRev ])
-  | [] -> Stdlib.List.reverse(endsRev)
+  | [] -> List.reverse(endsRev)
 
 
 /// The end of line <param row>, found without walking it: comments run to the end of a line.
@@ -391,13 +388,13 @@ let at(src: Source, i: Int64): UInt32 =
 
 
 let isChar(src: Source, i: Int64, c: Char): Bool =
-  match Stdlib.Char.toCodepoint(c) with
+  match Char.toCodepoint(c) with
   | Some(cp) -> at(src, i) == cp
   | None -> false
 
 
 let code(c: Char): UInt32 =
-  Stdlib.Char.toCodepoint(c) |> Stdlib.Option.withDefault(0)
+  Char.toCodepoint(c) |> Option.withDefault(0)
 
 
 val nl = 10u32
@@ -450,21 +447,21 @@ let isAsciiLetter(c: UInt32): Bool =
 
 
 let isLetter(c: UInt32): Bool =
-  if c < 128 then isAsciiLetter(c) else Stdlib.Codepoint.isLetter(c)
+  if c < 128 then isAsciiLetter(c) else Codepoint.isLetter(c)
 
 
 let isIdentChar(c: UInt32): Bool =
   if c < 128 then
     isAsciiLetter(c) || isDigit(c) || c == underscore || c == apostrophe
   else
-    Stdlib.Codepoint.isAlphanumeric(c)
+    Codepoint.isAlphanumeric(c)
 
 
 let isTypeVarChar(c: UInt32): Bool =
   if c < 128 then
     isAsciiLetter(c) || isDigit(c) || c == underscore
   else
-    Stdlib.Codepoint.isAlphanumeric(c)
+    Codepoint.isAlphanumeric(c)
 
 
 /// Characters [<param from>, <param to>) of the text <param chunks> were cut from
@@ -476,20 +473,20 @@ let chunkText(chunks: List<String>, from: Int64, to: Int64): String =
     let first = chunkIndex(from)
     let last = chunkIndex(to - 1)
     let piece = fun k ->
-      let chunk = Builtin.listGetAt(chunks, k) |> Stdlib.Option.withDefault("")
+      let chunk = Builtin.listGetAt(chunks, k) |> Option.withDefault("")
       let a = if k == first then from - k * chunkSize else 0
       let b = if k == last then to - k * chunkSize else chunkSize
-      Stdlib.String.dropFirst(Stdlib.String.first(chunk, b), a)
+      String.dropFirst(String.first(chunk, b), a)
 
     if first == last then
       piece(first)
     else
-      Stdlib.String.join(Stdlib.List.map(indexesFrom(first, last, []), piece), "")
+      String.join(List.map(indexesFrom(first, last, []), piece), "")
 
 
 /// The chunk holding codepoint <param i>.
 let chunkIndex(i: Int64): Int64 =
-  Stdlib.Int64.checkedDivide(i, chunkSize) |> Stdlib.Result.withDefault(0)
+  Int64.checkedDivide(i, chunkSize) |> Result.withDefault(0)
 
 
 /// <param first> to <param last>, ascending.
@@ -504,15 +501,15 @@ let text(src: Source, from: Int64, to: Int64): String =
     chunkText(src.chunks, a, minI(maxI(a, to), src.length))
   else
     src.cps
-    |> Stdlib.List.drop(from)
-    |> Stdlib.List.take(to - from)
-    |> Stdlib.List.filterMap(fun c -> Stdlib.Char.fromCodepoint(c))
-    |> Stdlib.String.fromList
+    |> List.drop(from)
+    |> List.take(to - from)
+    |> List.filterMap(fun c -> Char.fromCodepoint(c))
+    |> String.fromList
 
 
 let startsWith(src: Source, i: Int64, s: String): Bool =
-  let cs = Stdlib.String.toCodepoints(s)
-  Stdlib.List.take(Stdlib.List.drop(src.cps, i), Stdlib.List.length(cs)) == cs
+  let cs = String.toCodepoints(s)
+  List.take(List.drop(src.cps, i), List.length(cs)) == cs
 
 
 /// Where <param pos> moves to over codepoints [<param from>, <param to>).
@@ -573,7 +570,7 @@ let identEndIn(rest: List<UInt32>, i: Int64): Int64 =
   | [c, ...tail] ->
     if c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95 || c == 39 then
       identEndIn(tail, i + 1)
-    else if c >= 128 && Stdlib.Codepoint.isAlphanumeric(c) then
+    else if c >= 128 && Codepoint.isAlphanumeric(c) then
       identEndIn(tail, i + 1)
     else
       i
@@ -649,7 +646,7 @@ let interpClose(src: Source, i: Int64, depth: Int64): Option<Int64> =
   else if c == cSlash && c1 == cSlash && i + 1 < src.length then
     interpClose(src, lineEnd(src, i + 2), depth)
   else if c == cLParen && c1 == cStar && i + 1 < src.length then
-    interpClose(src, Stdlib.Tuple2.first(blockCommentEnd(src, i + 2, 0)), depth)
+    interpClose(src, Tuple2.first(blockCommentEnd(src, i + 2, 0)), depth)
   else if isTripleQuote(src, i) then
     let close =
       match findTripleQuote(src, i + 3) with
@@ -685,9 +682,9 @@ let interpEndFrom(src: Source, triple: Bool, closeLength: Int64, i: Int64): Opti
   let c1 = at(src, i + 1)
   if i >= src.length then
     None
-  else if triple && isTripleQuote(src, i) || Stdlib.Bool.not(triple) && c == quote then
+  else if triple && isTripleQuote(src, i) || Bool.not(triple) && c == quote then
     Some(i + closeLength)
-  else if c == backslash && i + 1 < src.length && Stdlib.Bool.not(triple) then
+  else if c == backslash && i + 1 < src.length && Bool.not(triple) then
     interpEndFrom(src, triple, closeLength, i + escapeLength(src, i))
   else if c == cLBrace && c1 == cLBrace && i + 1 < src.length then
     interpEndFrom(src, triple, closeLength, i + 2)
@@ -708,11 +705,11 @@ let hexValue(src: Source, from: Int64, count: Int64): Option<Int64> =
     None
   else
     let digits = text(src, from, from + count)
-    if Stdlib.String.length(digits) != count then
+    if String.length(digits) != count then
       None
     else
-      Stdlib.String.toList(digits)
-      |> Stdlib.List.fold(Some(0), fun(acc, c) ->
+      String.toList(digits)
+      |> List.fold(Some(0), fun(acc, c) ->
         match acc with
         | Some(n) ->
           match hexDigit(c) with
@@ -722,7 +719,7 @@ let hexValue(src: Source, from: Int64, count: Int64): Option<Int64> =
 
 
 let hexDigit(c: Char): Option<Int64> =
-  let cp = Stdlib.UInt32.toInt64(code(c))
+  let cp = UInt32.toInt64(code(c))
   if cp >= 48 && cp <= 57 then
     Some(cp - 48)
   else if cp >= 97 && cp <= 102 then
@@ -734,9 +731,8 @@ let hexDigit(c: Char): Option<Int64> =
 
 
 let scalarText(value: Int64): Option<String> =
-  match Stdlib.Codepoint.fromInt64(value) with
-  | Some(cp) ->
-    Stdlib.Char.fromCodepoint(cp) |> Stdlib.Option.map(fun c -> Stdlib.String.fromChar(c))
+  match Codepoint.fromInt64(value) with
+  | Some(cp) -> Char.fromCodepoint(cp) |> Option.map(fun c -> String.fromChar(c))
   | None -> None
 
 
@@ -765,8 +761,8 @@ let decodeEscape(src: Source, i: Int64): Option<(Int64 * String)> =
     | "}" -> simple("}")
     | "x" ->
       hexValue(src, i + 2, 2)
-      |> Stdlib.Option.andThen(fun v -> if v <= 127 then scalarText(v) else None)
-      |> Stdlib.Option.map(fun s -> (4, s))
+      |> Option.andThen(fun v -> if v <= 127 then scalarText(v) else None)
+      |> Option.map(fun s -> (4, s))
     | "u" ->
       if at(src, i + 2) == cLBrace then
         bracedEscape(src, i + 3)
@@ -781,8 +777,8 @@ let isDigitAt(src: Source, i: Int64): Bool =
 
 let fourHexEscape(src: Source, i: Int64): Option<(Int64 * String)> =
   hexValue(src, i + 2, 4)
-  |> Stdlib.Option.andThen(fun v -> scalarText(v))
-  |> Stdlib.Option.map(fun s -> (6, s))
+  |> Option.andThen(fun v -> scalarText(v))
+  |> Option.map(fun s -> (6, s))
 
 
 /// `\u{H…}` with its digits from <param digitsStart>: 1 to 6 hex digits, then `}`.
@@ -792,8 +788,8 @@ let bracedEscape(src: Source, digitsStart: Int64): Option<(Int64 * String)> =
     let count = close - digitsStart
     if count >= 1 then
       hexValue(src, digitsStart, count)
-      |> Stdlib.Option.andThen(fun v -> scalarText(v))
-      |> Stdlib.Option.map(fun s -> (count + 4, s))
+      |> Option.andThen(fun v -> scalarText(v))
+      |> Option.map(fun s -> (count + 4, s))
     else
       None
   | None -> None
@@ -823,7 +819,7 @@ let unescape(src: Source, from: Int64, to: Int64): String =
 
 let unescapeFrom(src: Source, from: Int64, to: Int64, i: Int64, partsRev: List<String>): String =
   match findBackslash(src, i, to) with
-  | None -> Stdlib.String.join(Stdlib.List.reverse([ text(src, i, to), ...partsRev ]), "")
+  | None -> String.join(List.reverse([ text(src, i, to), ...partsRev ]), "")
   | Some(b) ->
     let before = text(src, i, b)
     match decodeEscape(src, b) with
@@ -848,7 +844,7 @@ val bareNumberPastInt64 = "a number past Int64 takes its type's suffix: u64, s12
 
 
 let allDigits(written: String): Bool =
-  written != "" && Stdlib.List.all(Stdlib.String.toList(written), fun c -> Stdlib.Char.isDigit(c))
+  written != "" && List.all(String.toList(written), fun c -> Char.isDigit(c))
 
 
 let intToken(digits: String, suffix: String): Option<Result<TokenKind, IntType>> =
@@ -862,84 +858,84 @@ let intToken(digits: String, suffix: String): Option<Result<TokenKind, IntType>>
     sized(
       IntType.Int64,
       "9223372036854775808",
-      Stdlib.Int64.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TInt64(v)),
-      TokenKind.TInt64(Stdlib.Int64.minValue))
+      Int64.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TInt64(v)),
+      TokenKind.TInt64(Int64.minValue))
   | "u" | "u64" ->
     sized(
       IntType.UInt64,
       "",
-      Stdlib.UInt64.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TUInt64(v)),
+      UInt64.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TUInt64(v)),
       TokenKind.TUInt64(0))
   | "s8" ->
     sized(
       IntType.Int8,
       "128",
-      Stdlib.Int8.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TInt8(v)),
-      TokenKind.TInt8(Stdlib.Int8.minValue))
+      Int8.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TInt8(v)),
+      TokenKind.TInt8(Int8.minValue))
   | "u8" ->
     sized(
       IntType.UInt8,
       "",
-      Stdlib.UInt8.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TUInt8(v)),
+      UInt8.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TUInt8(v)),
       TokenKind.TUInt8(0))
   | "s16" ->
     sized(
       IntType.Int16,
       "32768",
-      Stdlib.Int16.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TInt16(v)),
-      TokenKind.TInt16(Stdlib.Int16.minValue))
+      Int16.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TInt16(v)),
+      TokenKind.TInt16(Int16.minValue))
   | "u16" ->
     sized(
       IntType.UInt16,
       "",
-      Stdlib.UInt16.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TUInt16(v)),
+      UInt16.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TUInt16(v)),
       TokenKind.TUInt16(0))
   | "s32" ->
     sized(
       IntType.Int32,
       "2147483648",
-      Stdlib.Int32.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TInt32(v)),
-      TokenKind.TInt32(Stdlib.Int32.minValue))
+      Int32.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TInt32(v)),
+      TokenKind.TInt32(Int32.minValue))
   | "u32" ->
     sized(
       IntType.UInt32,
       "",
-      Stdlib.UInt32.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TUInt32(v)),
+      UInt32.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TUInt32(v)),
       TokenKind.TUInt32(0))
   | "s128" ->
     sized(
       IntType.Int128,
       "170141183460469231731687303715884105728",
-      Stdlib.Int128.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TInt128(v)),
-      TokenKind.TInt128(Stdlib.Int128.minValue))
+      Int128.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TInt128(v)),
+      TokenKind.TInt128(Int128.minValue))
   | "u128" ->
     sized(
       IntType.UInt128,
       "",
-      Stdlib.UInt128.parse(digits)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun v -> TokenKind.TUInt128(v)),
+      UInt128.parse(digits)
+      |> Result.toOption
+      |> Option.map(fun v -> TokenKind.TUInt128(v)),
       TokenKind.TUInt128(0))
   | "z" ->
-    match Stdlib.BigInt.parse(digits) with
+    match BigInt.parse(digits) with
     | Ok(v) -> Some(Ok(TokenKind.TBigInt(v)))
     | Error(_) -> None
   | _ -> None
@@ -953,7 +949,7 @@ let foreignSuffix(
   exponent: Bool)
   : Option<(String * String)> =
   let some = fun(typ, dark) -> Some((typ, dark))
-  if Stdlib.Bool.not(fraction) then
+  if Bool.not(fraction) then
     match suffix with
     | "L" | "l" -> some("an Int64", body)
     | "UL" | "ul" | "uL" | "Ul" -> some("a UInt64", body + "u")
@@ -1027,7 +1023,7 @@ let numberKind(
       | Some(v) -> (TokenKind.TDecimal(v), None)
       | None -> (TokenKind.TDecimal(0dec), Some(Problem.DecimalOutOfRange(body)))
   | "f32" ->
-    match Stdlib.Float32.parse(body) with
+    match Float32.parse(body) with
     | Ok(_) -> (TokenKind.TFloat32, None)
     | Error(_) -> (TokenKind.TFloat32, Some(Problem.MalformedFloat(written)))
   | "f64" -> float64Kind(body, written)
@@ -1045,7 +1041,7 @@ let numberKind(
 
 
 let float64Kind(body: String, written: String): (TokenKind * Option<Problem>) =
-  match Stdlib.Float64.parse(body) with
+  match Float64.parse(body) with
   | Ok(_) -> (TokenKind.TFloat64, None)
   | Error(_) -> (TokenKind.TFloat64, Some(Problem.MalformedFloat(written)))
 
@@ -1056,7 +1052,7 @@ let invalidNumber(body: String, suffix: String, isFloat: Bool, hasExponent: Bool
 
 /// A Decimal literal's value.
 let decimalLiteral(body: String): Option<Decimal> =
-  Stdlib.Decimal.parse(body) |> Stdlib.Result.toOption
+  Decimal.parse(body) |> Result.toOption
 
 
 let minI(a: Int64, b: Int64): Int64 =
@@ -1090,15 +1086,15 @@ let lex(input: String): Lexed =
         diagnosticsRev = [] }
 
   let final = go(src, start)
-  let diagnostics = Stdlib.List.reverse(final.diagnosticsRev)
-  let flagged = Stdlib.List.map(diagnostics, fun d -> d.range)
+  let diagnostics = List.reverse(final.diagnosticsRev)
+  let flagged = List.map(diagnostics, fun d -> d.range)
   let tokens =
-    if Stdlib.List.isEmpty(flagged) then
-      Stdlib.List.reverse(final.tokensRev)
+    if List.isEmpty(flagged) then
+      List.reverse(final.tokensRev)
     else
-      Stdlib.List.reverse(final.tokensRev)
-      |> Stdlib.List.map(fun t ->
-        if Stdlib.List.contains(flagged, t.range) then { t with lexError = true } else t)
+      List.reverse(final.tokensRev)
+      |> List.map(fun t ->
+        if List.contains(flagged, t.range) then { t with lexError = true } else t)
 
   Lexed { tokens = tokens, diagnostics = diagnostics }
 
@@ -1182,7 +1178,7 @@ let skipTrivia(src: Source, st: State): State =
       skipTrivia(src, { st with index = e, pos = pos })
     else if c == cSlash && at(src, i + 1) == cSlash then
       let e = lineEndOnRow(src, st.pos.row)
-      let isDoc = at(src, i + 2) == cSlash && Stdlib.Bool.not(at(src, i + 3) == cSlash)
+      let isDoc = at(src, i + 2) == cSlash && Bool.not(at(src, i + 3) == cSlash)
       let endPos = sameLineEnd(src, st.pos, i, e)
       let trivia =
         Trivia
@@ -1192,13 +1188,8 @@ let skipTrivia(src: Source, st: State): State =
 
       let doc =
         if isDoc then
-          let raw = Stdlib.String.trimEnd(text(src, i + 3, e))
-          let line =
-            if Stdlib.String.startsWith(raw, " ") then
-              Stdlib.String.dropFirst(raw, 1)
-            else
-              raw
-
+          let raw = String.trimEnd(text(src, i + 3, e))
+          let line = if String.startsWith(raw, " ") then String.dropFirst(raw, 1) else raw
           match st.doc with
           | Some(existing) -> Some(existing + "\n" + line)
           | None -> Some(line)
@@ -1211,8 +1202,8 @@ let skipTrivia(src: Source, st: State): State =
     else if
       c == cLParen
       && at(src, i + 1) == cStar
-      && Stdlib.Bool.not(at(src, i + 2) == cRParen)
-      && Stdlib.Bool.not(at(src, i + 2) == cStar && at(src, i + 3) == cRParen)
+      && Bool.not(at(src, i + 2) == cRParen)
+      && Bool.not(at(src, i + 2) == cStar && at(src, i + 3) == cRParen)
     then
       let (e, closed) = blockCommentEnd(src, i + 2, 0)
       let endPos = advance(src, st.pos, i, e)
@@ -1239,10 +1230,9 @@ let inTypeContext(st: State): Bool =
 let graphemeEnd(src: Source, i: Int64): Int64 =
   // a grapheme is a base and the combining marks after it; a combining mark is neither a
   // letter, a digit nor anything printable on its own, so a base and what isn't a new base
-  let rest = Stdlib.String.toList(text(src, i, minI(src.length, i + 16)))
+  let rest = String.toList(text(src, i, minI(src.length, i + 16)))
   match rest with
-  | [first, ...] ->
-    i + Stdlib.List.length(Stdlib.String.toCodepoints(Stdlib.String.fromChar(first)))
+  | [first, ...] -> i + List.length(String.toCodepoints(String.fromChar(first)))
   | [] -> i
 
 
@@ -1281,11 +1271,8 @@ let step(src: Source, st: State, i: Int64): State =
     let close = scanWhile(src, i + 1, fun x -> x != backtick && x != nl)
     if close < src.length && at(src, close) == backtick then
       let name = text(src, i + 1, close)
-      let words =
-        Stdlib.String.split(name, " ")
-        |> Stdlib.List.filter(fun w -> Stdlib.Bool.not(Stdlib.String.isEmpty(w)))
-
-      if Stdlib.String.contains(name, " ") || Stdlib.String.contains(name, "\t") then
+      let words = String.split(name, " ") |> List.filter(fun w -> Bool.not(String.isEmpty(w)))
+      if String.contains(name, " ") || String.contains(name, "\t") then
         emitBad(src, st, TokenKind.TIdent(name), close + 1, Problem.SpacedName(words))
       else
         emitInLine(src, st, TokenKind.TIdent(name), close + 1)
@@ -1327,9 +1314,9 @@ let step(src: Source, st: State, i: Int64): State =
       let e = lineEnd(src, i + 2)
       let line = text(src, i, e)
       let p =
-        match Stdlib.String.indexOf(line, "{") with
+        match String.indexOf(line, "{") with
         | Some(brace) ->
-          if Stdlib.String.contains(Stdlib.String.dropFirst(line, brace), "\\\"") then
+          if String.contains(String.dropFirst(line, brace), "\\\"") then
             Problem.EscapedQuoteInInterpolation
           else
             Problem.UnterminatedInterpolatedString
@@ -1348,8 +1335,7 @@ let step(src: Source, st: State, i: Int64): State =
         None
 
     match refused with
-    | Some(s) ->
-      emitBad(src, st, TokenKind.TPlus, i + Stdlib.String.length(s), Problem.RefusedOperator(s))
+    | Some(s) -> emitBad(src, st, TokenKind.TPlus, i + String.length(s), Problem.RefusedOperator(s))
     | None ->
       match operatorAt(src, i, c, c1) with
       | Some((length, kind)) -> emitInLine(src, st, kind, i + length)
@@ -1398,8 +1384,8 @@ let intTypeName(t: IntType): String =
 
 
 let capitalize(w: String): String =
-  match Stdlib.String.head(w) with
-  | Some(c) -> Stdlib.String.fromChar(Stdlib.Char.toUppercase(c)) + Stdlib.String.dropFirst(w, 1)
+  match String.head(w) with
+  | Some(c) -> String.fromChar(Char.toUppercase(c)) + String.dropFirst(w, 1)
   | None -> w
 
 
@@ -1419,8 +1405,8 @@ let problemMessage(p: Problem): String =
     | [] -> message
     | [word] -> $"{message}; use {word}"
     | [first, ...rest] ->
-      let camel = first + Stdlib.String.join(Stdlib.List.map(rest, capitalize), "")
-      $"{message}; use {Stdlib.String.join(words, "_")} or {camel}"
+      let camel = first + String.join(List.map(rest, capitalize), "")
+      $"{message}; use {String.join(words, "_")} or {camel}"
   | IntOutOfRange(typ, written) ->
     if allDigits(written) then
       $"out of range for Int64: {written}; {bareNumberPastInt64}"
@@ -1455,7 +1441,7 @@ let badEscapeFrom(src: Source, i: Int64): Option<Int64> =
 
 /// Where the first invalid escape in the raw inner text of a regular string or char starts.
 let invalidEscapeAt(content: String): Option<Int64> =
-  if Stdlib.String.contains(content, "\\") then
+  if String.contains(content, "\\") then
     badEscapeFrom(source(content), 0)
   else
     None
@@ -1506,7 +1492,7 @@ let singleCloseBraceFrom(src: Source, raw: Bool, i: Int64): Bool =
     | None -> false
   else if c == cRBrace then
     true
-  else if c == backslash && Stdlib.Bool.not(raw) && i + 1 < n then
+  else if c == backslash && Bool.not(raw) && i + 1 < n then
     singleCloseBraceFrom(src, raw, i + escapeLength(src, i))
   else
     singleCloseBraceFrom(src, raw, i + 1)
@@ -1518,12 +1504,7 @@ let hasSingleCloseBraceInterp(inner: String, raw: Bool): Bool =
 
 /// <param raw> without <param lead> at the start and <param close> at the end.
 let stripDelims(raw: String, lead: String, close: String): String =
-  let a = if Stdlib.String.startsWith(raw, lead) then Stdlib.String.length(lead) else 0
-  let n = Stdlib.String.length(raw)
-  let b =
-    if n > a && Stdlib.String.endsWith(raw, close) then
-      n - Stdlib.String.length(close)
-    else
-      n
-
-  if b > a then Stdlib.String.dropFirst(Stdlib.String.first(raw, b), a) else ""
+  let a = if String.startsWith(raw, lead) then String.length(lead) else 0
+  let n = String.length(raw)
+  let b = if n > a && String.endsWith(raw, close) then n - String.length(close) else n
+  if b > a then String.dropFirst(String.first(raw, b), a) else ""

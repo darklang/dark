@@ -27,14 +27,14 @@ type Names =
 
 let names(items: Items): Names =
   Names
-    { locations = Stdlib.Dict.fromList(items.locations)
+    { locations = Dict.fromList(items.locations)
       fieldOrder =
         items.types
-        |> Stdlib.List.filterMap(fun t ->
+        |> List.filterMap(fun t ->
           match t.declaration.definition with
-          | Record(fields) -> Some((Load.hashOf(t.hash), Stdlib.List.map(fields, fun f -> f.name)))
+          | Record(fields) -> Some((Load.hashOf(t.hash), List.map(fields, fun f -> f.name)))
           | _ -> None)
-        |> Stdlib.Dict.fromList }
+        |> Dict.fromList }
 
 
 // -- names
@@ -45,7 +45,7 @@ let hashText(h: RTHash): String =
 
 
 let locs(names: Names, kind: String, h: RTHash): List<Location> =
-  Stdlib.Dict.get(names.locations, kind + " " + hashText(h)) |> Stdlib.Option.withDefault([])
+  Dict.get(names.locations, kind + " " + hashText(h)) |> Option.withDefault([])
 
 
 /// <fn LanguageTools.PackageManager.pickLocation> with no current module: the shortest path,
@@ -55,18 +55,15 @@ let pick(locations: List<Location>): Option<Location> =
   | [] -> None
   | [first, ...rest] ->
     Some(
-      Stdlib.List.fold(rest, first, fun(best, l) ->
-        if Stdlib.List.length(l.modules) < Stdlib.List.length(best.modules) then
-          l
-        else
-          best))
+      List.fold(rest, first, fun(best, l) ->
+        if List.length(l.modules) < List.length(best.modules) then l else best))
 
 
 /// <fn PrettyPrinter.RuntimeTypes.packageName>
 let packageName(l: Location): String =
-  let path = Stdlib.String.join([ l.owner, ...l.modules, l.name ], ".")
+  let path = String.join([ l.owner, ...l.modules, l.name ], ".")
   match l.owner with
-  | "" | "Tests" | "CliScript" -> Stdlib.String.join([ ...l.modules, l.name ], ".")
+  | "" | "Tests" | "CliScript" -> String.join([ ...l.modules, l.name ], ".")
   | _ -> path
 
 
@@ -79,11 +76,11 @@ let resolve(names: Names, kind: String, h: RTHash): String =
 /// The name ending in what was written, when the hash has several.
 let resolveWritten(names: Names, h: RTHash, written: List<String>): String =
   let all = locs(names, "type", h)
-  let matching = Stdlib.List.filter(all, fun l ->
+  let matching = List.filter(all, fun l ->
     let full = [ l.owner, ...l.modules, l.name ]
-    Stdlib.List.drop(full, Stdlib.List.length(full) - Stdlib.List.length(written)) == written)
+    List.drop(full, List.length(full) - List.length(written)) == written)
 
-  match pick(if Stdlib.List.isEmpty(matching) then all else matching) with
+  match pick(if List.isEmpty(matching) then all else matching) with
   | Some(l) -> packageName(l)
   | None -> hashText(h)
 
@@ -128,7 +125,7 @@ let fnName(names: Names, t: LanguageTools.RuntimeTypes.FQFnName.FQFnName): Strin
 // -- types
 
 let commaJoined(parts: List<String>): String =
-  Stdlib.String.join(parts, ", ")
+  String.join(parts, ", ")
 
 
 let angled(parts: List<String>): String =
@@ -138,12 +135,12 @@ let angled(parts: List<String>): String =
 
 
 let tupled(parts: List<String>): String =
-  "(" + Stdlib.String.join(parts, " * ") + ")"
+  "(" + String.join(parts, " * ") + ")"
 
 
 /// `A -> R`, `(A, B) -> R`; a function on either side keeps its parentheses.
 let fnType(args: List<String>, ret: String): String =
-  let grouped(t: String): String = if Stdlib.String.contains(t, " -> ") then "(" + t + ")" else t
+  let grouped(t: String): String = if String.contains(t, " -> ") then "(" + t + ")" else t
   match args with
   | [only] -> grouped(only) + " -> " + grouped(ret)
   | args -> "(" + commaJoined(args) + ") -> " + grouped(ret)
@@ -174,7 +171,7 @@ let typeReference(names: Names, t: RTTypeRef): String =
   | TDateTime -> "DateTime"
   | TBytes -> "Bytes"
   | TStream(inner) -> $"Stream<{go(inner)}>"
-  | TTuple(first, second, rest) -> tupled(Stdlib.List.map([ first, second, ...rest ], go))
+  | TTuple(first, second, rest) -> tupled(List.map([ first, second, ...rest ], go))
   | TList(inner) -> $"List<{go(inner)}>"
   | TDict(k, v) -> $"Dict<{go(k)}, {go(v)}>"
   | TCustomType(typ, args) ->
@@ -184,8 +181,8 @@ let typeReference(names: Names, t: RTTypeRef): String =
       | Error(NotFound) -> "not found"
       | Error(InvalidName) -> "invalid name"
 
-    name + angled(Stdlib.List.map(args, go))
-  | TFn(args, ret) -> fnType(Stdlib.List.map(args, go), go(ret))
+    name + angled(List.map(args, go))
+  | TFn(args, ret) -> fnType(List.map(args, go), go(ret))
   | TVariable(name) -> "'" + name
 
 
@@ -214,11 +211,11 @@ let knownType(names: Names, t: LanguageTools.RuntimeTypes.KnownType): String =
   | KTUuid -> "Uuid"
   | KTBytes -> "Bytes"
   | KTStream(inner) -> $"Stream<{go(inner)}>"
-  | KTTuple(t1, t2, rest) -> tupled(Stdlib.List.map([ t1, t2, ...rest ], go))
+  | KTTuple(t1, t2, rest) -> tupled(List.map([ t1, t2, ...rest ], go))
   | KTList(inner) -> $"List<{go(inner)}>"
   | KTDict(k, v) -> $"Dict<{go(k)}, {go(v)}>"
-  | KTFn(args, ret) -> fnType(Stdlib.List.map(args, go), go(ret))
-  | KTCustomType(name, args) -> typeName(names, name) + angled(Stdlib.List.map(args, go))
+  | KTFn(args, ret) -> fnType(List.map(args, go), go(ret))
+  | KTCustomType(name, args) -> typeName(names, name) + angled(List.map(args, go))
 
 
 let valueType(names: Names, vt: RTValueType): String =
@@ -231,7 +228,7 @@ let valueType(names: Names, vt: RTValueType): String =
 /// (<fn PrettyPrinter.RuntimeTypes.declaredValueType>).
 let declared(names: Names, decl: Option<RTTypeRef>, vt: RTValueType): String =
   let paired(items: List<RTValueType>, refs: List<RTTypeRef>): List<String> =
-    Stdlib.List.indexedMap(items, fun(i, item) -> declared(names, Stdlib.List.getAt(refs, i), item))
+    List.indexedMap(items, fun(i, item) -> declared(names, List.getAt(refs, i), item))
 
   match vt with
   | Unknown -> "_"
@@ -244,12 +241,12 @@ let declared(names: Names, decl: Option<RTTypeRef>, vt: RTValueType): String =
     | KTTuple(t1, t2, rest), Some(TTuple(d1, d2, drest)) ->
       let items = [ t1, t2, ...rest ]
       let refs = [ d1, d2, ...drest ]
-      if Stdlib.List.length(items) == Stdlib.List.length(refs) then
+      if List.length(items) == List.length(refs) then
         tupled(paired(items, refs))
       else
         knownType(names, kt)
     | KTFn(args, ret), Some(TFn(dArgs, dRet)) ->
-      if Stdlib.List.length(args) == Stdlib.List.length(dArgs) then
+      if List.length(args) == List.length(dArgs) then
         fnType(paired(args, dArgs), declared(names, Some(dRet), ret))
       else
         knownType(names, kt)
@@ -281,12 +278,12 @@ let valueTypeName(names: Names, dv: RTDval): String =
   | DDateTime(_) -> "DateTime"
   | DUuid(_) -> "Uuid"
   | DTuple(first, second, rest) ->
-    tupled(Stdlib.List.map([ first, second, ...rest ], fun v -> valueTypeName(names, v)))
+    tupled(List.map([ first, second, ...rest ], fun v -> valueTypeName(names, v)))
   | DList(vt, _) -> $"List<{valueType(names, vt)}>"
   | DRecord(_, t, args, _) ->
-    typeName(names, t) + angled(Stdlib.List.map(args, fun t -> valueType(names, t)))
+    typeName(names, t) + angled(List.map(args, fun t -> valueType(names, t)))
   | DEnum(_, t, args, _, _) ->
-    typeName(names, t) + angled(Stdlib.List.map(args, fun t -> valueType(names, t)))
+    typeName(names, t) + angled(List.map(args, fun t -> valueType(names, t)))
   | DStreamStub(vt) -> $"Stream<{valueType(names, vt)}>"
   // `Convert.toRT` makes no others
   | _ -> "_"
@@ -319,32 +316,28 @@ let valueTypeLabel(names: Names, t: RTTypeName): String =
     | Some(l) ->
       if isOptionOrResult(l) then
         l.name
-      else if l.owner == "Darklang" && Stdlib.List.head(l.modules) == Some("Stdlib") then
-        Stdlib.String.join([ ...l.modules, l.name ], ".")
+      else if l.owner == "Darklang" && List.head(l.modules) == Some("Stdlib") then
+        String.join([ ...l.modules, l.name ], ".")
       else if l.owner == "Tests" || l.owner == "CliScript" || l.owner == "" then
-        Stdlib.String.join([ ...l.modules, l.name ], ".")
+        String.join([ ...l.modules, l.name ], ".")
       else
-        Stdlib.String.join([ l.owner, ...l.modules, l.name ], ".")
+        String.join([ l.owner, ...l.modules, l.name ], ".")
     | None -> hashText(h)
 
 
 let fieldOrder(names: Names, t: RTTypeName): List<String> =
   match t with
-  | Package(h) -> Stdlib.Dict.get(names.fieldOrder, hashText(h)) |> Stdlib.Option.withDefault([])
+  | Package(h) -> Dict.get(names.fieldOrder, hashText(h)) |> Option.withDefault([])
 
 
 let inOrder(pairs: List<(String * RTDval)>, order: List<String>): List<(String * RTDval)> =
-  let ordered =
-    Stdlib.List.filterMap(order, fun n -> Stdlib.List.findFirst(pairs, fun((k, _)) -> k == n))
-
-  let extra =
-    Stdlib.List.filter(pairs, fun((k, _)) -> Stdlib.Bool.not(Stdlib.List.contains(order, k)))
-
-  Stdlib.List.concat(ordered, extra)
+  let ordered = List.filterMap(order, fun n -> List.findFirst(pairs, fun((k, _)) -> k == n))
+  let extra = List.filter(pairs, fun((k, _)) -> Bool.not(List.contains(order, k)))
+  List.concat(ordered, extra)
 
 
-let txt(s: String): Stdlib.Pretty.Doc =
-  Stdlib.Pretty.text(s)
+let txt(s: String): Pretty.Doc =
+  Pretty.text(s)
 
 
 /// `[a, b]` on one line when it fits, one per line when not; `{ a, b }` with <param opener>
@@ -352,28 +345,28 @@ let txt(s: String): Stdlib.Pretty.Doc =
 let wrapped(
   opening: String,
   closing: String,
-  opener: Stdlib.Pretty.Doc,
-  parts: List<Stdlib.Pretty.Doc>)
-  : Stdlib.Pretty.Doc =
-  let inner = Stdlib.Pretty.join(parts, Stdlib.Pretty.concat(txt(","), Stdlib.Pretty.line))
-  Stdlib.Pretty.group(
-    Stdlib.Pretty.concat(
+  opener: Pretty.Doc,
+  parts: List<Pretty.Doc>)
+  : Pretty.Doc =
+  let inner = Pretty.join(parts, Pretty.concat(txt(","), Pretty.line))
+  Pretty.group(
+    Pretty.concat(
       txt(opening),
-      Stdlib.Pretty.concat(
-        Stdlib.Pretty.nest(2, Stdlib.Pretty.concat(opener, inner)),
-        Stdlib.Pretty.concat(opener, txt(closing)))))
+      Pretty.concat(
+        Pretty.nest(2, Pretty.concat(opener, inner)),
+        Pretty.concat(opener, txt(closing)))))
 
 
 /// <fn PrettyPrinter.RuntimeTypes.Dval.toDoc> with the default options.
-let toDoc(names: Names, dv: RTDval): Stdlib.Pretty.Doc =
-  let child(v: RTDval): Stdlib.Pretty.Doc = toDoc(names, v)
+let toDoc(names: Names, dv: RTDval): Pretty.Doc =
+  let child(v: RTDval): Pretty.Doc = toDoc(names, v)
   let typeArgs(args: List<RTValueType>): String =
-    angled(Stdlib.List.map(args, fun t -> valueType(names, t)))
+    angled(List.map(args, fun t -> valueType(names, t)))
 
   match dv with
   | DUnit -> txt("()")
   | DBool(b) -> txt(if b then "true" else "false")
-  | DChar(c) -> txt("'" + PrettyPrinter.escapeCharLiteral(Stdlib.display(c)) + "'")
+  | DChar(c) -> txt("'" + PrettyPrinter.escapeCharLiteral(display(c)) + "'")
   | DString(s) -> txt("\"" + PrettyPrinter.escapeSpecialCharacters(s) + "\"")
   | DInt8(i) -> txt($"{i}s8")
   | DUInt8(i) -> txt($"{i}u8")
@@ -388,21 +381,21 @@ let toDoc(names: Names, dv: RTDval): Stdlib.Pretty.Doc =
   | DBigInt(i) -> txt($"{i}z")
   | DFloat64(f) -> txt($"{f}")
   | DFloat32(f) ->
-    let s = Stdlib.display(f)
-    txt(if Stdlib.Float32.isFinite(f) then s + "f32" else s)
-  | DDecimal(d) -> txt(Stdlib.display(d) + "dec")
+    let s = display(f)
+    txt(if Float32.isFinite(f) then s + "f32" else s)
+  | DDecimal(d) -> txt(display(d) + "dec")
   | DDateTime(d) -> txt($"<DateTime: {d}>")
   | DUuid(u) -> txt($"<Uuid: {u}>")
   | DTuple(first, second, rest) ->
-    wrapped("(", ")", Stdlib.Pretty.softLine, Stdlib.List.map([ first, second, ...rest ], child))
+    wrapped("(", ")", Pretty.softLine, List.map([ first, second, ...rest ], child))
   | DList(_, items) ->
-    if Stdlib.List.isEmpty(items) then
+    if List.isEmpty(items) then
       txt(valueTypeName(names, dv) + " []")
     else
-      wrapped("[", "]", Stdlib.Pretty.softLine, Stdlib.List.map(items, child))
+      wrapped("[", "]", Pretty.softLine, List.map(items, child))
   | DStreamStub(_) -> txt("<stream: stub>")
   | DBytes(bytes) ->
-    let n = Stdlib.Bytes.length(bytes)
+    let n = Bytes.length(bytes)
     let size = if n == 1 then "1 byte" else $"{n} bytes"
     match PrettyPrinter.RuntimeTypes.bytesPreview(bytes, 16) with
     | Some(hex) ->
@@ -422,18 +415,18 @@ let toDoc(names: Names, dv: RTDval): Stdlib.Pretty.Doc =
     match fields with
     | [] -> txt(prefix + caseName)
     | fields ->
-      Stdlib.Pretty.concat(
+      Pretty.concat(
         txt(prefix + caseName),
-        wrapped("(", ")", Stdlib.Pretty.softLine, Stdlib.List.map(fields, child)))
+        wrapped("(", ")", Pretty.softLine, List.map(fields, child)))
   | DRecord(_, t, args, fields) ->
     let parts =
-      inOrder(Stdlib.Dict.toList(fields), fieldOrder(names, t))
-      |> Stdlib.List.map(fun((k, v)) ->
-        Stdlib.Pretty.concat(txt(PrettyPrinter.formatFieldName(k) + ": "), child(v)))
+      inOrder(Dict.toList(fields), fieldOrder(names, t))
+      |> List.map(fun((k, v)) ->
+        Pretty.concat(txt(PrettyPrinter.formatFieldName(k) + ": "), child(v)))
 
-    Stdlib.Pretty.concat(
+    Pretty.concat(
       txt(valueTypeLabel(names, t) + typeArgs(args) + " "),
-      wrapped("{", "}", Stdlib.Pretty.line, parts))
+      wrapped("{", "}", Pretty.line, parts))
   | DApplicable(AppNamedFn(f)) -> txt(fnName(names, f.name))
   | DApplicable(AppLambda(_)) -> txt("(lambda)")
   // `Convert.toRT` makes no others
@@ -441,7 +434,7 @@ let toDoc(names: Names, dv: RTDval): Stdlib.Pretty.Doc =
 
 
 let full(names: Names, dv: RTDval): String =
-  Stdlib.Pretty.render(80, toDoc(names, dv))
+  Pretty.render(80, toDoc(names, dv))
 
 
 /// The escaped form of the longest prefix of <param chars> that fits in <param room> columns.
@@ -449,8 +442,8 @@ let escapedPrefix(chars: List<Char>, acc: String, room: Int64): String =
   match chars with
   | [] -> acc
   | [c, ...rest] ->
-    let e = PrettyPrinter.escapeSpecialCharacters(Stdlib.String.fromChar(c))
-    let w = Stdlib.String.displayWidth(e)
+    let e = PrettyPrinter.escapeSpecialCharacters(String.fromChar(c))
+    let w = String.displayWidth(e)
     if w > room then acc else escapedPrefix(rest, acc + e, room - w)
 
 
@@ -460,7 +453,7 @@ let letPattern(p: LanguageTools.RuntimeTypes.LetPattern): String =
   | LPWildcard -> "_"
   | LPUnit -> "()"
   | LPTuple(first, second, rest) ->
-    "(" + commaJoined(Stdlib.List.map([ first, second, ...rest ], fun q -> letPattern(q))) + ")"
+    "(" + commaJoined(List.map([ first, second, ...rest ], fun q -> letPattern(q))) + ")"
 
 
 /// A value shortened to sit inside a sentence.
@@ -468,21 +461,21 @@ let inline(names: Names, dv: RTDval): String =
   match dv with
   | DString(s) ->
     let escaped = PrettyPrinter.escapeSpecialCharacters(s)
-    if Stdlib.String.displayWidth(escaped) <= 11 then
+    if String.displayWidth(escaped) <= 11 then
       "\"" + escaped + "\""
     else
-      "\"" + escapedPrefix(Stdlib.String.toList(s), "", 8) + "...\""
+      "\"" + escapedPrefix(String.toList(s), "", 8) + "...\""
   | dv ->
     full(names, dv)
-    |> Stdlib.Text.ellipsis(13)
-    |> Stdlib.String.splitOnNewline
-    |> Stdlib.String.join("")
+    |> Text.ellipsis(13)
+    |> String.splitOnNewline
+    |> String.join("")
 
 
 // -- errors
 
 let withArticle(word: String): String =
-  Stdlib.English.articleFor(word) + " " + word
+  English.articleFor(word) + " " + word
 
 
 let count(n: Int64, singular: String, plural: String): String =
@@ -490,7 +483,7 @@ let count(n: Int64, singular: String, plural: String): String =
 
 
 let ordinal(n: Int64): String =
-  Stdlib.English.toOrdinal(n)
+  English.toOrdinal(n)
 
 
 let displayHint(vt: RTValueType): String =
@@ -633,7 +626,7 @@ let describe(names: Names, e: RuntimeError): String =
   | List(TriedToAddMismatchedData(index, expected, actual, v)) ->
     "Cannot add "
     + withArticle(vt(actual))
-    + $" ({value(v)}) to a list of {vt(expected)}. Failed at index {Stdlib.Int64.fromInt32(index)}."
+    + $" ({value(v)}) to a list of {vt(expected)}. Failed at index {Int64.fromInt32(index)}."
   | List(CannotSort(v)) ->
     $"Cannot sort {value(v)}. Bytes, functions and streams have no order; use List.sortBy with a key that has one."
   | Dict(UnsupportedKeyType(_, key)) ->
@@ -646,9 +639,8 @@ let describe(names: Names, e: RuntimeError): String =
     $"Cannot perform equality check on {vt(left)} and {vt(right)}" + mixedNumbersHint(left, right)
   | Match(MatchUnmatched(v)) ->
     $"No matching case found for {value(v)}. Add a case for it, or `| _ -> ...` to catch every other value"
-  | ParseTimeNameResolution(name, NotFound) -> Stdlib.String.join(name, ".") + " not found"
-  | ParseTimeNameResolution(name, InvalidName) ->
-    Stdlib.String.join(name, ".") + " is not a valid name"
+  | ParseTimeNameResolution(name, NotFound) -> String.join(name, ".") + " not found"
+  | ParseTimeNameResolution(name, InvalidName) -> String.join(name, ".") + " is not a valid name"
   | TypeNotFound(name) -> $"Type {typeName(names, name)} couldn't be found"
   | ValueNotFound(name) -> $"Value {valueName(names, name)} couldn't be found"
   | FnNotFound(name) -> $"Function {fnName(names, name)} couldn't be found"
@@ -722,7 +714,7 @@ let describe(names: Names, e: RuntimeError): String =
 
     $"{vt(self)} has no implementation of {traitName(names, trait_)}. Write `impl {short} for {vt(self)} = ...`, or run `dark impls {short}` to see which types do{hint}"
   | Trait(MethodAmbiguous(method_, self, traits)) ->
-    $"{vt(self)} has more than one `{method_}`: {Stdlib.List.length(traits)} traits declare it. Say which one you mean, as `SomeTrait.{method_}(value)`"
+    $"{vt(self)} has more than one `{method_}`: {List.length(traits)} traits declare it. Say which one you mean, as `SomeTrait.{method_}(value)`"
   | Trait(SelfTypeUnknown(trait_, method_)) ->
     let short = shortTraitName(names, trait_)
     $"{short}.{method_} has no argument to read a type from, so it cannot tell which type you mean. Name it: `{short}.{method_}<Int64>(...)`"

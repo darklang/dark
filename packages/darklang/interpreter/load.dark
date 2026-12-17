@@ -63,7 +63,7 @@ let fnNameRefs(
   : List<Ref> =
   let fromBounds =
     boundImpls
-    |> Stdlib.List.filterMap(fun b ->
+    |> List.filterMap(fun b ->
       match b.choice with
       | Chosen(r) -> Some(Ref.RFn(hashOf(r.name)))
       | _ -> None)
@@ -82,7 +82,7 @@ let fnNameRefs(
         | _ -> [ Ref.RTrait(hashOf(tm.trait_)) ]
     | Error(_) -> []
 
-  Stdlib.List.concat(fromName, fromBounds)
+  List.concat(fromName, fromBounds)
 
 
 let typeRefs(
@@ -98,7 +98,7 @@ let typeRefs(
 /// Every custom type <param t> names.
 let typeRefRefs(acc: List<Ref>, t: LanguageTools.ProgramTypes.TypeReference): List<Ref> =
   match t with
-  | TCustomType(name, args) -> typeRefsAll(Stdlib.List.concat(typeRefs(name), acc), args)
+  | TCustomType(name, args) -> typeRefsAll(List.concat(typeRefs(name), acc), args)
   | TStream(inner) -> typeRefRefs(acc, inner)
   | TList(inner) -> typeRefRefs(acc, inner)
   | TTuple(a, b, rest) -> typeRefsAll(acc, [ a, b, ...rest ])
@@ -108,7 +108,7 @@ let typeRefRefs(acc: List<Ref>, t: LanguageTools.ProgramTypes.TypeReference): Li
 
 
 let typeRefsAll(acc: List<Ref>, ts: List<LanguageTools.ProgramTypes.TypeReference>): List<Ref> =
-  Stdlib.List.fold(ts, acc, fun(a, t) -> typeRefRefs(a, t))
+  List.fold(ts, acc, fun(a, t) -> typeRefRefs(a, t))
 
 
 let implRefs(implFn: LanguageTools.ProgramTypes.FQFnName.ImplChoice): List<Ref> =
@@ -118,24 +118,23 @@ let implRefs(implFn: LanguageTools.ProgramTypes.FQFnName.ImplChoice): List<Ref> 
 
 
 let refsAll(acc: List<Ref>, es: List<PT>): List<Ref> =
-  Stdlib.List.fold(es, acc, fun(a, e) -> refs(a, e))
+  List.fold(es, acc, fun(a, e) -> refs(a, e))
 
 
 /// Every item <param e> names, added to <param acc>.
 let refs(acc: List<Ref>, e: PT): List<Ref> =
   match e with
   | EString(_, segments) ->
-    Stdlib.List.fold(segments, acc, fun(a, s) ->
+    List.fold(segments, acc, fun(a, s) ->
       match s with
       | StringText(_) -> a
       | StringInterpolation(inner) -> refs(a, inner))
   | EList(_, items) -> refsAll(acc, items)
-  | EDict(_, entries) -> Stdlib.List.fold(entries, acc, fun(a, (k, v)) -> refs(refs(a, k), v))
+  | EDict(_, entries) -> List.fold(entries, acc, fun(a, (k, v)) -> refs(refs(a, k), v))
   | ETuple(_, a, b, rest) -> refsAll(acc, [ a, b, ...rest ])
   | ERecord(_, typeName, _, fields) ->
-    Stdlib.List.fold(fields, Stdlib.List.concat(typeRefs(typeName), acc), fun(a, (_, v)) ->
-      refs(a, v))
-  | EEnum(_, typeName, _, _, fields) -> refsAll(Stdlib.List.concat(typeRefs(typeName), acc), fields)
+    List.fold(fields, List.concat(typeRefs(typeName), acc), fun(a, (_, v)) -> refs(a, v))
+  | EEnum(_, typeName, _, _, fields) -> refsAll(List.concat(typeRefs(typeName), acc), fields)
   | ELet(_, _, annotation, value, body) ->
     let acc =
       match annotation with
@@ -158,28 +157,26 @@ let refs(acc: List<Ref>, e: PT): List<Ref> =
     | Some(x) -> refs(acc, x)
     | None -> acc
   | EMatch(_, arg, cases) ->
-    Stdlib.List.fold(cases, refs(acc, arg), fun(a, c) ->
+    List.fold(cases, refs(acc, arg), fun(a, c) ->
       let a = refs(a, c.rhs)
       match c.whenCondition with
       | Some(g) -> refs(a, g)
       | None -> a)
   | EPipe(_, lhs, parts) ->
-    Stdlib.List.fold(parts, refs(acc, lhs), fun(a, p) ->
+    List.fold(parts, refs(acc, lhs), fun(a, p) ->
       match p with
       | EPipeVariable(_, _, args) -> refsAll(a, args)
       | EPipeLambda(_, _, body) -> refs(a, body)
-      | EPipeInfix(_, _, rhs, implFn) -> refs(Stdlib.List.concat(implRefs(implFn), a), rhs)
+      | EPipeInfix(_, _, rhs, implFn) -> refs(List.concat(implRefs(implFn), a), rhs)
       | EPipeFnCall(_, name, typeArgs, args, boundImpls) ->
-        refsAll(typeRefsAll(Stdlib.List.concat(fnNameRefs(name, boundImpls), a), typeArgs), args)
-      | EPipeEnum(_, typeName, _, fields) ->
-        refsAll(Stdlib.List.concat(typeRefs(typeName), a), fields))
-  | EInfix(_, _, l, r, implFn) -> refs(refs(Stdlib.List.concat(implRefs(implFn), acc), l), r)
+        refsAll(typeRefsAll(List.concat(fnNameRefs(name, boundImpls), a), typeArgs), args)
+      | EPipeEnum(_, typeName, _, fields) -> refsAll(List.concat(typeRefs(typeName), a), fields))
+  | EInfix(_, _, l, r, implFn) -> refs(refs(List.concat(implRefs(implFn), acc), l), r)
   | ELambda(_, _, body) -> refs(acc, body)
   | EApply(_, f, typeArgs, args) -> refsAll(typeRefsAll(refs(acc, f), typeArgs), args)
   | EFnName(_, name, boundImpls, typeArgs) ->
-    typeRefsAll(Stdlib.List.concat(fnNameRefs(name, boundImpls), acc), typeArgs)
-  | ERecordUpdate(_, r, updates) ->
-    Stdlib.List.fold(updates, refs(acc, r), fun(a, (_, v)) -> refs(a, v))
+    typeRefsAll(List.concat(fnNameRefs(name, boundImpls), acc), typeArgs)
+  | ERecordUpdate(_, r, updates) -> List.fold(updates, refs(acc, r), fun(a, (_, v)) -> refs(a, v))
   | EStatement(_, a, b) -> refs(refs(acc, a), b)
   | _ -> acc
 
@@ -207,18 +204,17 @@ let allTraitMethods(): List<(String * List<String>)> =
         exactMatch = false }
 
   (LanguageTools.PackageManager.Search.search(branchId, query)).traits
-  |> Stdlib.List.map(fun t ->
-    (hashOf(t.entity.hash), Stdlib.List.map(t.entity.methods, fun m -> m.name)))
+  |> List.map(fun t -> (hashOf(t.entity.hash), List.map(t.entity.methods, fun m -> m.name)))
 
 
 let visitAll(w: Walk, rs: List<Ref>): Walk =
-  Stdlib.List.fold(rs, w, fun(w, r) -> visit(w, r))
+  List.fold(rs, w, fun(w, r) -> visit(w, r))
 
 
 let visit(w: Walk, r: Ref): Walk =
   match r with
   | RMethod(name) ->
-    if Stdlib.Dict.containsKey(w.methods, name) then
+    if Dict.containsKey(w.methods, name) then
       w
     else
       let all =
@@ -226,70 +222,70 @@ let visit(w: Walk, r: Ref): Walk =
         | Some(known) -> known
         | None -> allTraitMethods()
 
-      let w = { w with methods = Stdlib.Dict.set(w.methods, name, true), traitMethods = Some(all) }
+      let w = { w with methods = Dict.set(w.methods, name, true), traitMethods = Some(all) }
       let traits =
         all
-        |> Stdlib.List.filter(fun((_, ms)) -> Stdlib.List.contains(ms, name))
-        |> Stdlib.List.map(fun((h, _)) -> Ref.RTrait(h))
+        |> List.filter(fun((_, ms)) -> List.contains(ms, name))
+        |> List.map(fun((h, _)) -> Ref.RTrait(h))
 
       visitAll(w, traits)
   | RBuiltin(name) ->
-    let n = Stdlib.Dict.get(w.builtins, name) |> Stdlib.Option.withDefault(0)
-    { w with builtins = Stdlib.Dict.set(w.builtins, name, n + 1) }
+    let n = Dict.get(w.builtins, name) |> Option.withDefault(0)
+    { w with builtins = Dict.set(w.builtins, name, n + 1) }
   | RFn(h) ->
-    if Stdlib.Dict.containsKey(w.fns, h) then
+    if Dict.containsKey(w.fns, h) then
       w
     else
       match LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
       | Some(fn) ->
         let signature =
-          typeRefsAll([], [ fn.returnType, ...Stdlib.List.map(fn.parameters, fun p -> p.typ) ])
+          typeRefsAll([], [ fn.returnType, ...List.map(fn.parameters, fun p -> p.typ) ])
 
-        let bounds = Stdlib.List.filterMap(fn.bounds, fun b -> boundTrait(b))
+        let bounds = List.filterMap(fn.bounds, fun b -> boundTrait(b))
         visitAll(
-          { w with fns = Stdlib.Dict.set(w.fns, h, fn) },
-          refs(Stdlib.List.concat(bounds, signature), fn.body))
+          { w with fns = Dict.set(w.fns, h, fn) },
+          refs(List.concat(bounds, signature), fn.body))
       | None -> w
   | RValue(h) ->
-    if Stdlib.Dict.containsKey(w.values, h) then
+    if Dict.containsKey(w.values, h) then
       w
     else
       match LanguageTools.PackageManager.Value.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
       | Some(v) ->
-        let w = visitAll({ w with values = Stdlib.Dict.set(w.values, h, v) }, refs([], v.body))
+        let w = visitAll({ w with values = Dict.set(w.values, h, v) }, refs([], v.body))
         { w with valueOrder = [ h, ...w.valueOrder ] }
       | None -> w
   | RType(h) ->
-    if Stdlib.Dict.containsKey(w.types, h) then
+    if Dict.containsKey(w.types, h) then
       w
     else
       match LanguageTools.PackageManager.Type.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
       | Some(t) ->
-        let w = { w with types = Stdlib.Dict.set(w.types, h, t) }
+        let w = { w with types = Dict.set(w.types, h, t) }
         match t.declaration.definition with
         | Alias(target) -> visitAll(w, typeRefRefs([], target))
-        | Record(fields) -> visitAll(w, typeRefsAll([], Stdlib.List.map(fields, fun f -> f.typ)))
+        | Record(fields) -> visitAll(w, typeRefsAll([], List.map(fields, fun f -> f.typ)))
         | Enum(cases) ->
           visitAll(
             w,
             typeRefsAll(
               [],
               cases
-              |> Stdlib.List.map(fun c -> Stdlib.List.map(c.fields, fun f -> f.typ))
-              |> Stdlib.List.flatten))
+              |> List.map(fun c -> List.map(c.fields, fun f -> f.typ))
+              |> List.flatten))
       | None -> w
   | RTrait(h) ->
-    if Stdlib.Dict.containsKey(w.traits, h) then
+    if Dict.containsKey(w.traits, h) then
       w
     else
-      let w = { w with traits = Stdlib.Dict.set(w.traits, h, true) }
+      let w = { w with traits = Dict.set(w.traits, h, true) }
       LanguageTools.PackageManager.Trait.impls(branchId, LanguageTools.ProgramTypes.Hash.Hash(h))
-      |> Stdlib.List.fold(w, fun(w, c) ->
+      |> List.fold(w, fun(w, c) ->
         visitAll(
           w,
           c.methods
-          |> Stdlib.Dict.values
-          |> Stdlib.List.map(fun m -> Ref.RFn(LanguageTools.RuntimeTypes.hashToString(m)))))
+          |> Dict.values
+          |> List.map(fun m -> Ref.RFn(LanguageTools.RuntimeTypes.hashToString(m)))))
 
 
 let selfType(t: LanguageTools.RuntimeTypes.TypeReference): SelfType =
@@ -297,7 +293,7 @@ let selfType(t: LanguageTools.RuntimeTypes.TypeReference): SelfType =
   | TVariable(_) -> SelfType.Any
   | TList(_) -> SelfType.ListOf
   | TDict(_, _) -> SelfType.DictOf
-  | TTuple(_, _, rest) -> SelfType.TupleOf(Stdlib.List.length(rest) + 2)
+  | TTuple(_, _, rest) -> SelfType.TupleOf(List.length(rest) + 2)
   | TFn(_, _) -> SelfType.FnOf
   | TCustomType(name, _) ->
     match name.resolved with
@@ -329,19 +325,18 @@ let selfType(t: LanguageTools.RuntimeTypes.TypeReference): SelfType =
 
 let selfless(w: Walk): List<(String * String)> =
   w.traits
-  |> Stdlib.Dict.keys
-  |> Stdlib.List.map(fun h ->
+  |> Dict.keys
+  |> List.map(fun h ->
     match LanguageTools.PackageManager.Trait.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
     | Some(t) ->
       match t.typeParams with
       | [self, ...] ->
         t.methods
-        |> Stdlib.List.filter(fun m ->
-          Stdlib.Bool.not(Stdlib.List.any(m.parameters, fun p -> mentions(p.typ, self))))
-        |> Stdlib.List.map(fun m -> (h, m.name))
+        |> List.filter(fun m -> Bool.not(List.any(m.parameters, fun p -> mentions(p.typ, self))))
+        |> List.map(fun m -> (h, m.name))
       | [] -> []
     | None -> [])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// Whether <param t> has the type variable <param v> anywhere in it.
@@ -351,34 +346,34 @@ let mentions(t: LanguageTools.ProgramTypes.TypeReference, v: String): Bool =
   | TList(x) -> mentions(x, v)
   | TStream(x) -> mentions(x, v)
   | TDict(k, x) -> mentions(k, v) || mentions(x, v)
-  | TTuple(a, b, rest) -> Stdlib.List.any([ a, b, ...rest ], fun x -> mentions(x, v))
-  | TCustomType(_, args) -> Stdlib.List.any(args, fun x -> mentions(x, v))
-  | TFn(args, ret) -> mentions(ret, v) || Stdlib.List.any(args, fun x -> mentions(x, v))
+  | TTuple(a, b, rest) -> List.any([ a, b, ...rest ], fun x -> mentions(x, v))
+  | TCustomType(_, args) -> List.any(args, fun x -> mentions(x, v))
+  | TFn(args, ret) -> mentions(ret, v) || List.any(args, fun x -> mentions(x, v))
   | _ -> false
 
 
 let impls(w: Walk): List<Impl> =
   w.traits
-  |> Stdlib.Dict.keys
-  |> Stdlib.List.map(fun h ->
+  |> Dict.keys
+  |> List.map(fun h ->
     LanguageTools.PackageManager.Trait.impls(branchId, LanguageTools.ProgramTypes.Hash.Hash(h))
-    |> Stdlib.List.map(fun c ->
+    |> List.map(fun c ->
       Impl
         { trait_ = h
           self = selfType(c.self)
           methods =
             c.methods
-            |> Stdlib.Dict.toList
-            |> Stdlib.List.map(fun((m, fh)) -> (m, LanguageTools.RuntimeTypes.hashToString(fh))) }))
-  |> Stdlib.List.flatten
+            |> Dict.toList
+            |> List.map(fun((m, fh)) -> (m, LanguageTools.RuntimeTypes.hashToString(fh))) }))
+  |> List.flatten
 
 
 let typeFind(owner: String, modules: List<String>, name: String): String =
   LanguageTools.PackageManager.Type.find(
     branchId,
     LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
-  |> Stdlib.Option.map(fun h -> hashOf(h))
-  |> Stdlib.Option.withDefault("")
+  |> Option.map(fun h -> hashOf(h))
+  |> Option.withDefault("")
 
 
 let operators(): List<(String * String * String)> =
@@ -397,10 +392,10 @@ let operators(): List<(String * String * String)> =
     LanguageTools.ProgramTypes.InfixFnName.ComparisonGreaterThanOrEqual
     LanguageTools.ProgramTypes.InfixFnName.ComparisonLessThan
     LanguageTools.ProgramTypes.InfixFnName.ComparisonLessThanOrEqual ]
-  |> Stdlib.List.filterMap(fun op ->
+  |> List.filterMap(fun op ->
     LanguageTools.PackageManager.Trait.operatorTrait(
       LanguageTools.ProgramTypes.Operator.OpInfix(op))
-    |> Stdlib.Option.map(fun((t, m)) -> (Lower.infixBuiltin(op), hashOf(t), m)))
+    |> Option.map(fun((t, m)) -> (Lower.infixBuiltin(op), hashOf(t), m)))
 
 
 /// Types the builtins table builds values of, by full name.
@@ -443,17 +438,15 @@ let namedTypes(): List<(String * String)> =
     ([ "LanguageTools", "Exec" ], "Status")
     ([ "LanguageTools", "Exec" ], "Entry")
     ([ "LanguageTools", "AtRestTypeChecker" ], "CheckFailure") ]
-  |> Stdlib.List.map(fun((modules, name)) ->
-    (
-      Stdlib.String.join([ "Darklang", ...modules, name ], "."),
-      typeFind("Darklang", modules, name)))
+  |> List.map(fun((modules, name)) ->
+    (String.join([ "Darklang", ...modules, name ], "."), typeFind("Darklang", modules, name)))
 
 
 let locationsOf(
   kind: String,
   hashes: List<String>)
   : List<(String * List<LanguageTools.ProgramTypes.ItemLocation>)> =
-  Stdlib.List.map(hashes, fun h ->
+  List.map(hashes, fun h ->
     let hash = LanguageTools.ProgramTypes.Hash.Hash(h)
     let locs =
       match kind with
@@ -466,33 +459,33 @@ let locationsOf(
 
 
 let locations(w: Walk): List<(String * List<LanguageTools.ProgramTypes.ItemLocation>)> =
-  Stdlib.List.flatten(
-    [ locationsOf("type", Stdlib.Dict.keys(w.types))
+  List.flatten(
+    [ locationsOf("type", Dict.keys(w.types))
 
-      locationsOf("fn", Stdlib.Dict.keys(w.fns))
+      locationsOf("fn", Dict.keys(w.fns))
 
-      locationsOf("value", Stdlib.Dict.keys(w.values))
+      locationsOf("value", Dict.keys(w.values))
 
       // the operators' traits too, which an operator's error names
       locationsOf(
         "trait",
-        Stdlib.List.concat(
-          Stdlib.Dict.keys(w.traits),
+        List.concat(
+          Dict.keys(w.traits),
           operators()
-          |> Stdlib.List.map(fun((_, h, _)) -> h)
-          |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.Dict.containsKey(w.traits, h))))) ])
+          |> List.map(fun((_, h, _)) -> h)
+          |> List.filter(fun h -> Bool.not(Dict.containsKey(w.traits, h))))) ])
 
 
 let typeNames(
   locations: List<(String * List<LanguageTools.ProgramTypes.ItemLocation>)>)
   : List<(String * String)> =
-  Stdlib.List.filterMap(locations, fun((key, locs)) ->
-    if Stdlib.String.startsWith(key, "type ") then
-      Stdlib.List.head(locs)
-      |> Stdlib.Option.map(fun loc ->
+  List.filterMap(locations, fun((key, locs)) ->
+    if String.startsWith(key, "type ") then
+      List.head(locs)
+      |> Option.map(fun loc ->
         (
-          Stdlib.String.dropFirst(key, 5),
-          Stdlib.String.join([ loc.owner, ...loc.modules ], ".") + "." + loc.name))
+          String.dropFirst(key, 5),
+          String.join([ loc.owner, ...loc.modules ], ".") + "." + loc.name))
     else
       None)
 
@@ -501,10 +494,9 @@ let typeNames(
 let traitFind(modules: List<String>, name: String): String =
   LanguageTools.PackageManager.Trait.find(
     branchId,
-    LanguageTools.ProgramTypes.ItemLocation
-      { owner = "Darklang", modules = modules, name = name })
-  |> Stdlib.Option.map(fun h -> hashOf(h))
-  |> Stdlib.Option.withDefault("")
+    LanguageTools.ProgramTypes.ItemLocation { owner = "Darklang", modules = modules, name = name })
+  |> Option.map(fun h -> hashOf(h))
+  |> Option.withDefault("")
 
 
 /// Traits the interpreter looks impls up in by itself (JSON's own forms).
@@ -525,19 +517,19 @@ let walk(exprs: List<PT>): Walk =
     w,
     [ Ref.RType(typeFind("Darklang", [ "Stdlib", "Option" ], "Option"))
       Ref.RType(typeFind("Darklang", [ "Stdlib", "Result" ], "Result")) ]
-    |> Stdlib.List.concat(namedTypes() |> Stdlib.List.map(fun((_, h)) -> Ref.RType(h)))
-    |> Stdlib.List.concat(namedTraits() |> Stdlib.List.map(fun((_, h)) -> Ref.RTrait(h))))
+    |> List.concat(namedTypes() |> List.map(fun((_, h)) -> Ref.RType(h)))
+    |> List.concat(namedTraits() |> List.map(fun((_, h)) -> Ref.RTrait(h))))
 
 
 let items(w: Walk): Items =
   let locs = locations(w)
   Items
-    { fns = Stdlib.Dict.values(w.fns)
-      types = Stdlib.Dict.values(w.types)
+    { fns = Dict.values(w.fns)
+      types = Dict.values(w.types)
       values =
         w.valueOrder
-        |> Stdlib.List.reverse
-        |> Stdlib.List.filterMap(fun h -> Stdlib.Dict.get(w.values, h))
+        |> List.reverse
+        |> List.filterMap(fun h -> Dict.get(w.values, h))
       impls = impls(w)
       selfless = selfless(w)
       typeNames = typeNames(locs)
@@ -547,4 +539,4 @@ let items(w: Walk): Items =
           { option = typeFind("Darklang", [ "Stdlib", "Option" ], "Option")
             result = typeFind("Darklang", [ "Stdlib", "Result" ], "Result")
             operators = operators()
-            types = Stdlib.List.concat(namedTypes(), namedTraits()) } }
+            types = List.concat(namedTypes(), namedTraits()) } }

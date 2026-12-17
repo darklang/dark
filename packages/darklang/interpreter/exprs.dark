@@ -21,17 +21,17 @@ let dark(code: String): String =
 /// `main <expr>...`: what this interpreter gives for each expression, and what the F# one
 /// gives when that differs.
 let main(args: List<String>): Int64 =
-  Stdlib.List.iter(args, fun code ->
+  List.iter(args, fun code ->
     let ours = dark(code)
     let theirs =
       match LanguageTools.Parser.Parse.parsePTExpr(code) with
-      | Ok(e) -> fsharp(Stdlib.Dict.fromList((Load.items(Load.walk([ e ]))).typeNames), code)
+      | Ok(e) -> fsharp(Dict.fromList((Load.items(Load.walk([ e ]))).typeNames), code)
       | Error(_) -> "error"
 
-    if theirs == ours || theirs == "error" && Stdlib.String.startsWith(ours, "error") then
-      Stdlib.printLine(ours)
+    if theirs == ours || theirs == "error" && String.startsWith(ours, "error") then
+      printLine(ours)
     else
-      Stdlib.printLine($"{ours}\n  F#: {theirs}"))
+      printLine($"{ours}\n  F#: {theirs}"))
 
   0
 
@@ -40,42 +40,40 @@ let main(args: List<String>): Int64 =
 let corpus(codes: List<String>): String =
   let parsed =
     codes
-    |> Stdlib.List.filterMap(fun code ->
+    |> List.filterMap(fun code ->
       LanguageTools.Parser.Parse.parsePTExpr(code)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun e -> (code, e)))
+      |> Result.toOption
+      |> Option.map(fun e -> (code, e)))
 
-  let items = Load.items(Load.walk(Stdlib.List.map(parsed, fun((_, e)) -> e)))
-  let names = Stdlib.Dict.fromList(items.typeNames)
+  let items = Load.items(Load.walk(List.map(parsed, fun((_, e)) -> e)))
+  let names = Dict.fromList(items.typeNames)
   let cases =
     parsed
-    |> Stdlib.List.map(fun((code, e)) ->
+    |> List.map(fun((code, e)) ->
       Harness.Case { name = code, body = e, expected = fsharp(names, code), expectedText = "" })
 
-  Stdlib.Json.serialize<Harness.Corpus>(
-    Harness.Corpus { items = items, cases = cases, answers = [] })
+  Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases, answers = [] })
 
 
 /// The corpus for <param codes> with no reference: each case shows what it gives.
 let unchecked(codes: List<String>): String =
   let parsed =
     codes
-    |> Stdlib.List.filterMap(fun code ->
+    |> List.filterMap(fun code ->
       LanguageTools.Parser.Parse.parsePTExpr(code)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.map(fun e -> (code, e)))
+      |> Result.toOption
+      |> Option.map(fun e -> (code, e)))
 
-  let items = Load.items(Load.walk(Stdlib.List.map(parsed, fun((_, e)) -> e)))
+  let items = Load.items(Load.walk(List.map(parsed, fun((_, e)) -> e)))
   let cases =
     parsed
-    |> Stdlib.List.map(fun((code, e)) ->
+    |> List.map(fun((code, e)) ->
       Harness.Case { name = code, body = e, expected = "?", expectedText = "" })
 
-  Stdlib.Json.serialize<Harness.Corpus>(
-    Harness.Corpus { items = items, cases = cases, answers = [] })
+  Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases, answers = [] })
 
 
 /// `corpusMain <expr>...`: <fn corpus>, printed, for the compiled harness.
 let corpusMain(args: List<String>): Int64 =
-  Stdlib.printLine(corpus(args))
+  printLine(corpus(args))
   0

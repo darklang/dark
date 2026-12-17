@@ -15,9 +15,9 @@ let testsIn(modules: List<String>): List<(String * Test)> =
         exactMatch = false }
 
   (LanguageTools.PackageManager.Search.search(Load.branchId, query)).tests
-  |> Stdlib.List.map(fun t ->
+  |> List.map(fun t ->
     let loc = t.location
-    (Stdlib.String.join([ loc.owner, ...loc.modules, loc.name ], "."), t.entity))
+    (String.join([ loc.owner, ...loc.modules, loc.name ], "."), t.entity))
 
 
 /// What the F# test runner says of each test: it passes, or it raises the error it
@@ -34,14 +34,14 @@ let reference(t: Test): String =
 let build(modules: List<String>, withAnswers: Bool): String =
   let tests =
     modules
-    |> Stdlib.List.map(fun m -> testsIn(Stdlib.String.split(m, ".")))
-    |> Stdlib.List.flatten
+    |> List.map(fun m -> testsIn(String.split(m, ".")))
+    |> List.flatten
 
-  let w = Load.walk(Stdlib.List.map(tests, fun((_, t)) -> t.body))
+  let w = Load.walk(List.map(tests, fun((_, t)) -> t.body))
   let items = Load.items(w)
   let cases =
     tests
-    |> Stdlib.List.map(fun((name, t)) ->
+    |> List.map(fun((name, t)) ->
       Harness.Case
         { name = name
           body = t.body
@@ -52,19 +52,18 @@ let build(modules: List<String>, withAnswers: Bool): String =
             | None -> "" })
 
   let known = if withAnswers then answers(items, cases) else []
-  Stdlib.Json.serialize<Harness.Corpus>(
-    Harness.Corpus { items = items, cases = cases, answers = known })
+  Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases, answers = known })
 
 
 /// `main <module>...`: <fn build>, printed, for <fn Harness.main>.
 let main(modules: List<String>): Int64 =
-  Stdlib.printLine(build(modules, false))
+  printLine(build(modules, false))
   0
 
 
 /// <fn main> for <fn Harness.mainCompiled>, which has no store to ask.
 let mainCompiled(modules: List<String>): Int64 =
-  Stdlib.printLine(build(modules, true))
+  printLine(build(modules, true))
   0
 
 
@@ -78,11 +77,11 @@ type ImplFns =
 
 let implFns(items: Items): ImplFns =
   let add = fun(d, key, node) ->
-    Stdlib.Dict.set(d, key, [ node, ...Stdlib.Dict.get(d, key) |> Stdlib.Option.withDefault([]) ])
+    Dict.set(d, key, [ node, ...Dict.get(d, key) |> Option.withDefault([]) ])
 
   items.impls
-  |> Stdlib.List.fold(ImplFns { byTrait = Dict {}, byMethod = Dict {} }, fun(acc, im) ->
-    Stdlib.List.fold(im.methods, acc, fun(acc, (m, h)) ->
+  |> List.fold(ImplFns { byTrait = Dict {}, byMethod = Dict {} }, fun(acc, im) ->
+    List.fold(im.methods, acc, fun(acc, (m, h)) ->
       ImplFns
         { byTrait = add(acc.byTrait, im.trait_, "fn " + h)
           byMethod = add(acc.byMethod, m, "fn " + h) }))
@@ -92,15 +91,15 @@ let implFns(items: Items): ImplFns =
 /// standing for each impl's fn that could answer it.
 let calls(impls: ImplFns, refs: List<Load.Ref>): List<String> =
   refs
-  |> Stdlib.List.map(fun r ->
+  |> List.map(fun r ->
     match r with
     | RFn(h) -> [ "fn " + h ]
     | RValue(h) -> [ "value " + h ]
     | RBuiltin(name) -> [ "builtin " + name ]
-    | RTrait(t) -> Stdlib.Dict.get(impls.byTrait, t) |> Stdlib.Option.withDefault([])
-    | RMethod(m) -> Stdlib.Dict.get(impls.byMethod, m) |> Stdlib.Option.withDefault([])
+    | RTrait(t) -> Dict.get(impls.byTrait, t) |> Option.withDefault([])
+    | RMethod(m) -> Dict.get(impls.byMethod, m) |> Option.withDefault([])
     | RType(_) -> [])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// The builtins only `dark` has (<fn Darklang.Interpreter.Host.asked>).
@@ -112,27 +111,24 @@ let hostBuiltins(): List<String> =
     "cliEvaluateExpression"
     "cliTerminalSize"
     "value:parserKeywords" ]
-  |> Stdlib.List.concat(Stdlib.List.map(Host.stored(), fun((n, _)) -> n))
+  |> List.concat(List.map(Host.stored(), fun((n, _)) -> n))
 
 
 /// Every fn and value that can reach a builtin only the host has, by what it calls.
 let reachingHost(items: Items, impls: ImplFns): Dict<String, Bool> =
   let edges =
-    Stdlib.List.concat(
-      Stdlib.List.map(items.fns, fun f -> ("fn " + Load.hashOf(f.hash), f.body)),
-      Stdlib.List.map(items.values, fun v -> ("value " + Load.hashOf(v.hash), v.body)))
-    |> Stdlib.List.map(fun((node, body)) ->
-      Stdlib.List.map(calls(impls, Load.refs([], body)), fun callee -> (callee, node)))
-    |> Stdlib.List.flatten
+    List.concat(
+      List.map(items.fns, fun f -> ("fn " + Load.hashOf(f.hash), f.body)),
+      List.map(items.values, fun v -> ("value " + Load.hashOf(v.hash), v.body)))
+    |> List.map(fun((node, body)) ->
+      List.map(calls(impls, Load.refs([], body)), fun callee -> (callee, node)))
+    |> List.flatten
 
   let callers =
-    Stdlib.List.fold(edges, Dict {}, fun(d, (callee, caller)) ->
-      Stdlib.Dict.set(
-        d,
-        callee,
-        [ caller, ...Stdlib.Dict.get(d, callee) |> Stdlib.Option.withDefault([]) ]))
+    List.fold(edges, Dict {}, fun(d, (callee, caller)) ->
+      Dict.set(d, callee, [ caller, ...Dict.get(d, callee) |> Option.withDefault([]) ]))
 
-  reach(callers, Stdlib.List.map(hostBuiltins(), fun b -> "builtin " + b), Dict {})
+  reach(callers, List.map(hostBuiltins(), fun b -> "builtin " + b), Dict {})
 
 
 let reach(
@@ -143,19 +139,19 @@ let reach(
   match todo with
   | [] -> seen
   | [node, ...rest] ->
-    if Stdlib.Dict.containsKey(seen, node) then
+    if Dict.containsKey(seen, node) then
       reach(callers, rest, seen)
     else
-      let more = Stdlib.Dict.get(callers, node) |> Stdlib.Option.withDefault([])
-      reach(callers, Stdlib.List.concat(more, rest), Stdlib.Dict.set(seen, node, true))
+      let more = Dict.get(callers, node) |> Option.withDefault([])
+      reach(callers, List.concat(more, rest), Dict.set(seen, node, true))
 
 
 /// The answer to the host call <param key> (<fn Darklang.Interpreter.Answers.key>), asked here.
 let fetch(key: String): Option<String> =
-  match Stdlib.String.split(key, " ") with
+  match String.split(key, " ") with
   | [name, ...rest] ->
-    match Wire.decode(Stdlib.String.join(rest, " ")) with
-    | Ok(DList(args)) -> Live.answer(name, args) |> Stdlib.Option.andThen(fun v -> Wire.encode(v))
+    match Wire.decode(String.join(rest, " ")) with
+    | Ok(DList(args)) -> Live.answer(name, args) |> Option.andThen(fun v -> Wire.encode(v))
     | _ -> None
   | [] -> None
 
@@ -167,14 +163,13 @@ let answers(items: Items, cases: List<Harness.Case>): List<(String * String)> =
   let reaching = reachingHost(items, impls)
   let asking =
     cases
-    |> Stdlib.List.filter(fun c ->
-      calls(impls, Load.refs([], c.body))
-      |> Stdlib.List.any(fun n -> Stdlib.Dict.containsKey(reaching, n)))
+    |> List.filter(fun c ->
+      calls(impls, Load.refs([], c.body)) |> List.any(fun n -> Dict.containsKey(reaching, n)))
 
   let (ctx, known) = prepared(items, Dict {}, 100)
   asking
-  |> Stdlib.List.fold(known, fun(known, c) -> record(ctx, c.body, known, 100))
-  |> Stdlib.Dict.toList
+  |> List.fold(known, fun(known, c) -> record(ctx, c.body, known, 100))
+  |> Dict.toList
 
 
 /// <param items> prepared on <param known>, with the answers their values ask for added.
@@ -187,17 +182,17 @@ let prepared(
     Eval.prepareWith(
       items,
       LanguageTools.Permissions.Gate.allowAll(),
-      Answers.from(Stdlib.Dict.toList(known)))
+      Answers.from(Dict.toList(known)))
 
   let lacking =
     ctx.valueErrors
-    |> Stdlib.Dict.values
-    |> Stdlib.List.filterMap(fun e -> Answers.missed(e))
+    |> Dict.values
+    |> List.filterMap(fun e -> Answers.missed(e))
 
   match lacking with
   | [key, ...] when tries > 0 ->
     match fetch(key) with
-    | Some(a) -> prepared(items, Stdlib.Dict.set(known, key, a), tries - 1)
+    | Some(a) -> prepared(items, Dict.set(known, key, a), tries - 1)
     | None -> (ctx, known)
   | _ -> (ctx, known)
 
@@ -208,7 +203,7 @@ let record(ctx: Ctx, body: Expr, known: Dict<String, String>, tries: Int64): Dic
     { ctx with
         testClock = Exec.startTestClock()
         testCounter = Some(Builtin.runtimeTestCounter(0))
-        host = Answers.from(Stdlib.Dict.toList(known)) }
+        host = Answers.from(Dict.toList(known)) }
 
   let lacking =
     match Eval.run(run, body) with
@@ -218,7 +213,7 @@ let record(ctx: Ctx, body: Expr, known: Dict<String, String>, tries: Int64): Dic
   match lacking with
   | Some(key) when tries > 0 ->
     match fetch(key) with
-    | Some(a) -> record(ctx, body, Stdlib.Dict.set(known, key, a), tries - 1)
+    | Some(a) -> record(ctx, body, Dict.set(known, key, a), tries - 1)
     | None -> known
   | _ -> known
 
@@ -227,13 +222,13 @@ let record(ctx: Ctx, body: Expr, known: Dict<String, String>, tries: Int64): Dic
 let builtinCensus(modules: List<String>): List<(String * Int64)> =
   let tests =
     modules
-    |> Stdlib.List.map(fun m -> testsIn(Stdlib.String.split(m, ".")))
-    |> Stdlib.List.flatten
+    |> List.map(fun m -> testsIn(String.split(m, ".")))
+    |> List.flatten
 
-  let w = Load.walk(Stdlib.List.map(tests, fun((_, t)) -> t.body))
+  let w = Load.walk(List.map(tests, fun((_, t)) -> t.body))
   w.builtins
-  |> Stdlib.Dict.toList
-  |> Stdlib.List.sortBy(fun((_, n)) -> 0 - n)
+  |> Dict.toList
+  |> List.sortBy(fun((_, n)) -> 0 - n)
 
 
 /// A call of the package fn at <param location> (`Darklang.Interpreter.Tests.Bench.run`) on <param args>.
@@ -242,11 +237,11 @@ let callOf(
   args: List<LanguageTools.ProgramTypes.Expr>)
   : Option<LanguageTools.ProgramTypes.Expr> =
   LanguageTools.ProgramTypes.ItemLocation.parse(location)
-  |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(Load.branchId, l))
-  |> Stdlib.Option.map(fun h ->
+  |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(Load.branchId, l))
+  |> Option.map(fun h ->
     let name =
       LanguageTools.ProgramTypes.NameResolution
-        { originalName = Stdlib.String.split(location, ".")
+        { originalName = String.split(location, ".")
           resolved =
             Ok(
               LanguageTools.ProgramTypes.ResolvedName

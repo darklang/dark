@@ -247,7 +247,7 @@ let recordDef(inp: Input, st: St): (WrittenTypes.TypeDeclaration.Definition * St
   let (fieldsRev, st1) = recordDefFields(inp, Core.at(st, i + 1), [])
   let k = st1.index
   let st2 =
-    if Stdlib.List.isEmpty(fieldsRev) && Core.tok(inp, k) == TokenKind.TRBrace then
+    if List.isEmpty(fieldsRev) && Core.tok(inp, k) == TokenKind.TRBrace then
       Core.err(inp, st1, Core.Code.Expected, k, "a record type needs at least one field")
     else
       st1
@@ -258,7 +258,7 @@ let recordDef(inp: Input, st: St): (WrittenTypes.TypeDeclaration.Definition * St
     else
       Core.errUnclosed(inp, st2, k, "}", "{", Core.rng(inp, i))
 
-  (WrittenTypes.TypeDeclaration.Definition.Record(Stdlib.List.reverse(fieldsRev)), st3)
+  (WrittenTypes.TypeDeclaration.Definition.Record(List.reverse(fieldsRev)), st3)
 
 
 let recordDefFields(inp: Input, st: St, fieldsRev: List<RecordField>): (List<RecordField> * St) =
@@ -365,7 +365,7 @@ let enumFields(inp: Input, st: St): (List<WrittenTypes.TypeDeclaration.EnumField
   let (fieldsRev, st1) = enumFieldsFrom(inp, Core.at(st, i + 1), [])
   let k = st1.index
   let st2 =
-    if Stdlib.List.isEmpty(fieldsRev) && Core.tok(inp, k) == TokenKind.TRParen then
+    if List.isEmpty(fieldsRev) && Core.tok(inp, k) == TokenKind.TRParen then
       Core.err(
         inp,
         st1,
@@ -376,9 +376,9 @@ let enumFields(inp: Input, st: St): (List<WrittenTypes.TypeDeclaration.EnumField
       st1
 
   if Core.tok(inp, k) == TokenKind.TRParen then
-    (Stdlib.List.reverse(fieldsRev), Core.at(st2, k + 1))
+    (List.reverse(fieldsRev), Core.at(st2, k + 1))
   else
-    (Stdlib.List.reverse(fieldsRev), Core.errUnclosed(inp, st2, k, ")", "(", openP))
+    (List.reverse(fieldsRev), Core.errUnclosed(inp, st2, k, ")", "(", openP))
 
 
 let enumFieldsFrom(
@@ -415,10 +415,7 @@ let ofFields(
   let (f0, st1) = enumField(inp, Core.at(st, i + 1), Types.atomType)
   let (fieldsRev, st2) = starFields(inp, st1, [ f0 ])
   let caseName = Core.txt(inp, caseIdx)
-  let typed =
-    Stdlib.List.map(Core.placeholders(Stdlib.List.length(fieldsRev)), fun p ->
-      Stdlib.String.toUppercase(p))
-
+  let typed = List.map(Core.placeholders(List.length(fieldsRev)), fun p -> String.toUppercase(p))
   let lastR =
     match fieldsRev with
     | [f, ...] -> f.range
@@ -431,9 +428,9 @@ let ofFields(
       Core.span(Core.rng(inp, caseIdx), lastR),
       "an enum case's fields go in parentheses, separated by commas",
       Some(
-        $"write `{caseName}({Stdlib.String.join(typed, ", ")})` rather than `{caseName} of {Stdlib.String.join(typed, " * ")}`"))
+        $"write `{caseName}({String.join(typed, ", ")})` rather than `{caseName} of {String.join(typed, " * ")}`"))
 
-  (Stdlib.List.reverse(fieldsRev), st3)
+  (List.reverse(fieldsRev), st3)
 
 
 let starFields(
@@ -454,7 +451,7 @@ let enumDef(inp: Input, st: St): (WrittenTypes.TypeDeclaration.Definition * St) 
   let (casesRev, st1) = enumCases(inp, st, [], true)
   let k = st1.index
   let st2 =
-    if Stdlib.List.isEmpty(casesRev) then
+    if List.isEmpty(casesRev) then
       let lowerNameHere =
         k > i
         && (Core.rng(inp, k)).start.row == (Core.rng(inp, k - 1)).end_.row
@@ -474,7 +471,7 @@ let enumDef(inp: Input, st: St): (WrittenTypes.TypeDeclaration.Definition * St) 
     else
       st1
 
-  (WrittenTypes.TypeDeclaration.Definition.Enum(Stdlib.List.reverse(casesRev)), st2)
+  (WrittenTypes.TypeDeclaration.Definition.Enum(List.reverse(casesRev)), st2)
 
 
 let enumCases(
@@ -485,7 +482,7 @@ let enumCases(
   : (List<(Range * WrittenTypes.TypeDeclaration.EnumCase)> * St) =
   let k0 = st.index
   let hasBar = Core.tok(inp, k0) == TokenKind.TBar
-  if Stdlib.Bool.not(hasBar) && Stdlib.Bool.not(first) then
+  if Bool.not(hasBar) && Bool.not(first) then
     (casesRev, st)
   else
     let barDoc = Core.docOf(inp, k0)
@@ -544,7 +541,7 @@ let traitDecl(inp: Input, st: St): (Item * St) =
   let (nameId, st1) = typeName(inp, st, i + 1, "a trait name")
   let (tps, st2) = Types.typeParams(inp, Core.at(st1, i + 2))
   let st3 =
-    if Stdlib.List.isEmpty(tps.names) then
+    if List.isEmpty(tps.names) then
       Core.errAt(
         st2,
         Core.Code.Bound,
@@ -558,7 +555,7 @@ let traitDecl(inp: Input, st: St): (Item * St) =
   let afterEq = st4.index
   let (methodsRev, st5) = traitMethods(inp, st4, kwTrait.start.column, [])
   let st6 =
-    if Stdlib.List.isEmpty(methodsRev) then
+    if List.isEmpty(methodsRev) then
       Core.errExpected(inp, st5, afterEq, "at least one method signature, indented under the trait")
     else
       st5
@@ -572,7 +569,7 @@ let traitDecl(inp: Input, st: St): (Item * St) =
           name = nameId
           typeParams = tps.names
           bounds = tps.bounds
-          methods = Stdlib.List.reverse(methodsRev)
+          methods = List.reverse(methodsRev)
           description = Core.docOf(inp, i)
           keywordTrait = kwTrait
           symbolEquals = eq }),
@@ -673,7 +670,7 @@ let implDecl(inp: Input, st: St): (Item * St) =
   let afterEq = st5.index
   let (membersRev, st6) = implMembers(inp, st5, kwImpl.start.column, [])
   let st7 =
-    if Stdlib.List.isEmpty(membersRev) then
+    if List.isEmpty(membersRev) then
       Core.errExpected(inp, st6, afterEq, "at least one method, indented under the impl")
     else
       st6
@@ -688,7 +685,7 @@ let implDecl(inp: Input, st: St): (Item * St) =
           bounds = tps.bounds
           trait_ = traitId
           forType = forType
-          members = Stdlib.List.reverse(membersRev)
+          members = List.reverse(membersRev)
           description = Core.docOf(inp, i)
           keywordImpl = kwImpl
           keywordFor = kwFor
@@ -765,10 +762,7 @@ let items(inp: Input, st: St, scope: ItemScope, minCol: Int64): (List<Item> * Li
     let (d, e, s) = itemsFrom(inp2, st2, scope, minCol, [], [])
     ((d, e), s))
 
-  (
-    Stdlib.List.reverse(declsRev),
-    Stdlib.List.reverse(exprsRev),
-    { st1 with declAnchor = savedDecl })
+  (List.reverse(declsRev), List.reverse(exprsRev), { st1 with declAnchor = savedDecl })
 
 
 let itemsFrom(
@@ -831,7 +825,7 @@ let hasSourceError(inp: Input, st: St, first: Int64, next: Int64): Bool =
     let start = (Core.rng(inp, first)).start
     let last = (Core.rng(inp, Core.maxI(first, next - 1))).end_
     let boundary = (Core.rng(inp, Core.maxI(first + 1, next))).start
-    Stdlib.List.any(errors, fun d ->
+    List.any(errors, fun d ->
       let p = d.range.start
       let prefix =
         p.row == start.row
@@ -882,8 +876,8 @@ let partialSaveCheck(
   let next = st.index
   let start = (Core.rng(inp, k)).start
   let unsafeBoundary = isUnsafeBoundary(rejectedAt, start)
-  let countBefore = Stdlib.List.length(before.diagnosticsRev)
-  let parserError = Stdlib.List.length(st.diagnosticsRev) > countBefore
+  let countBefore = List.length(before.diagnosticsRev)
+  let parserError = List.length(st.diagnosticsRev) > countBefore
   let declaration = newDeclaration(r, originalDecls, originalExprs)
   let trailingText = hasTrailingText(inp, parserError, declaration, k, next)
   let st1 = withTrailingTextError(inp, st, trailingText, next)
@@ -899,8 +893,7 @@ let partialSaveCheck(
         originalDecls,
         originalExprs,
         Some(start),
-        { st1 with
-            diagnosticsRev = Stdlib.List.concat(Stdlib.List.reverse(issues), st1.diagnosticsRev) })
+        { st1 with diagnosticsRev = List.concat(List.reverse(issues), st1.diagnosticsRev) })
 
 
 let isUnsafeBoundary(rejectedAt: Option<Point>, start: Point): Bool =
@@ -915,10 +908,10 @@ let newDeclaration(
   originalDecls: List<Item>,
   originalExprs: List<Expr>)
   : Option<Item> =
-  if Stdlib.List.length(r.declsRev) != Stdlib.List.length(originalDecls) then
-    Stdlib.List.head(r.declsRev)
-  else if Stdlib.List.length(r.exprsRev) != Stdlib.List.length(originalExprs) then
-    Stdlib.List.head(r.exprsRev) |> Stdlib.Option.map(fun e -> Item.Expr(e))
+  if List.length(r.declsRev) != List.length(originalDecls) then
+    List.head(r.declsRev)
+  else if List.length(r.exprsRev) != List.length(originalExprs) then
+    List.head(r.exprsRev) |> Option.map(fun e -> Item.Expr(e))
   else
     None
 
@@ -930,12 +923,12 @@ let hasTrailingText(
   k: Int64,
   next: Int64)
   : Bool =
-  Stdlib.Bool.not(parserError)
-  && Stdlib.Option.isSome(declaration)
+  Bool.not(parserError)
+  && Option.isSome(declaration)
   && next > k
   && Core.tok(inp, next) != TokenKind.TEOF
   && (Core.rng(inp, next)).start.row == (Core.rng(inp, next - 1)).end_.row
-  && Stdlib.Bool.not(startsPackageItem(inp, next))
+  && Bool.not(startsPackageItem(inp, next))
 
 
 let withTrailingTextError(inp: Input, st: St, trailingText: Bool, next: Int64): St =
@@ -961,7 +954,7 @@ let isSyntaxError(
 
 
 let unrecoverable(inp: Input, st1: St, declaration: Option<Item>, k: Int64): St =
-  if Stdlib.Option.isSome(declaration) then
+  if Option.isSome(declaration) then
     Core.err(
       inp,
       st1,
@@ -993,24 +986,19 @@ let rejectItem(
   : (List<Item> * List<Expr> * Option<Point> * St) =
   let next = r.st.index
   let unsafeBoundary = isUnsafeBoundary(rejectedAt, (Core.rng(inp, k)).start)
-  let parserError =
-    Stdlib.List.length(r.st.diagnosticsRev) > Stdlib.List.length(before.diagnosticsRev)
-
+  let parserError = List.length(r.st.diagnosticsRev) > List.length(before.diagnosticsRev)
   let declaration = newDeclaration(r, originalDecls, originalExprs)
   let rejectedAt2 = if unsafeBoundary then rejectedAt else Some((Core.rng(inp, k)).start)
   let boundary = restartBoundary(inp, k, next, r, unsafeBoundary, parserError, declaration)
   if boundary < next then
     // restarting at the next declaration reports its own errors
     let resumeAt = (Core.rng(inp, boundary)).start
-    let countBefore = Stdlib.List.length(before.diagnosticsRev)
-    let newRev =
-      Stdlib.List.take(st1.diagnosticsRev, Stdlib.List.length(st1.diagnosticsRev) - countBefore)
-
-    let earlierRev = Stdlib.List.filter(newRev, fun d -> Core.pointBefore(d.range.start, resumeAt))
+    let countBefore = List.length(before.diagnosticsRev)
+    let newRev = List.take(st1.diagnosticsRev, List.length(st1.diagnosticsRev) - countBefore)
+    let earlierRev = List.filter(newRev, fun d -> Core.pointBefore(d.range.start, resumeAt))
     let st2 =
       { st1 with
-          diagnosticsRev =
-            Stdlib.List.concat(keptBeforeRestart(inp, k, earlierRev), before.diagnosticsRev)
+          diagnosticsRev = List.concat(keptBeforeRestart(inp, k, earlierRev), before.diagnosticsRev)
           pendingGt = before.pendingGt
           pendingGtRange = before.pendingGtRange
           index = boundary }
@@ -1031,10 +1019,10 @@ let restartBoundary(
   : Int64 =
   if
     parserError
-    && Stdlib.Bool.not(unsafeBoundary)
-    && Stdlib.Bool.not(r.scopeEnds)
-    && Stdlib.Option.isNone(r.moduleHeaderError)
-    && Stdlib.Option.isSome(declaration)
+    && Bool.not(unsafeBoundary)
+    && Bool.not(r.scopeEnds)
+    && Option.isNone(r.moduleHeaderError)
+    && Option.isSome(declaration)
   then
     nextDeclarationBoundary(inp, k, next)
   else
@@ -1211,7 +1199,7 @@ let moduleItem(
   let moduleCol = kwModule.start.column
   let (partsRev, nk) = moduleNameParts(inp, [ first ], k + 2)
   let nameRange = Core.span(Core.rng(inp, k + 1), Core.rng(inp, nk - 1))
-  let nameStr = Stdlib.String.join(Stdlib.List.reverse(partsRev), ".")
+  let nameStr = String.join(List.reverse(partsRev), ".")
   let isBlock = Core.tok(inp, nk) == TokenKind.TEquals
   let bodyStart = if isBlock then nk + 1 else nk
   let (mdecls, mexprs, st1) =
@@ -1221,16 +1209,16 @@ let moduleItem(
   let headerError =
     hasSourceError(inp, st, k, bodyStart)
     || Core.tok(inp, nk) == TokenKind.TDot
-    || Stdlib.Bool.not(isBlock)
+    || Bool.not(isBlock)
        && Core.tok(inp, nk) != TokenKind.TEOF
        && (Core.rng(inp, nk)).start.row == nameRange.end_.row
-       && Stdlib.Bool.not(startsPackageItem(inp, nk))
+       && Bool.not(startsPackageItem(inp, nk))
 
   let emptyBody =
     isBlock
-    && Stdlib.List.isEmpty(mdecls)
-    && Stdlib.List.isEmpty(mexprs)
-    && (Stdlib.Option.isNone(st.partialSave) || k2 == bodyStart)
+    && List.isEmpty(mdecls)
+    && List.isEmpty(mexprs)
+    && (Option.isNone(st.partialSave) || k2 == bodyStart)
 
   let st2 =
     if emptyBody then
@@ -1243,14 +1231,14 @@ let moduleItem(
     Item.Module(
       Core.span(kwModule, moduleEndR),
       (nameRange, nameStr),
-      Stdlib.List.concat(mdecls, Stdlib.List.map(mexprs, fun e -> Item.Expr(e))),
+      List.concat(mdecls, List.map(mexprs, fun e -> Item.Expr(e))),
       kwModule)
 
   ItemResult
     { declsRev = [ d, ...declsRev ]
       exprsRev = exprsRev
       st = st2
-      scopeEnds = Stdlib.Bool.not(isBlock)
+      scopeEnds = Bool.not(isBlock)
       moduleHeaderError = Some(headerError || emptyBody) }
 
 
@@ -1289,22 +1277,21 @@ let parseTokensSaving(
   partialSave: Option<List<Core.Diagnostic>>,
   interpDepth: Int64)
   : (List<Item> * List<Expr> * List<Core.Diagnostic>) =
-  let inp = Core.Input { tokens = tokens, count = Stdlib.List.length(tokens) }
+  let inp = Core.Input { tokens = tokens, count = List.length(tokens) }
   let literals = Core.validateLiterals(inp)
   let start =
     { initialState() with
         interpDepth = interpDepth
-        diagnosticsRev = Stdlib.List.reverse(literals)
-        partialSave =
-          Stdlib.Option.map(partialSave, fun errors -> Stdlib.List.concat(errors, literals)) }
+        diagnosticsRev = List.reverse(literals)
+        partialSave = Option.map(partialSave, fun errors -> List.concat(errors, literals)) }
 
   let (decls, exprs, st) = items(inp, start, scope, 0)
-  (decls, exprs, Stdlib.List.reverse(st.diagnosticsRev))
+  (decls, exprs, List.reverse(st.diagnosticsRev))
 
 
 /// The WrittenTypes module declarations for <param items>.
 let moduleDeclarations(items: List<Item>): List<WrittenTypes.ModuleDeclaration.Declaration> =
-  Stdlib.List.flatten(Stdlib.List.map(items, fun d -> moduleDeclaration(d)))
+  List.flatten(List.map(items, fun d -> moduleDeclaration(d)))
 
 
 let moduleDeclaration(d: Item): List<WrittenTypes.ModuleDeclaration.Declaration> =

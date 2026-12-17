@@ -70,8 +70,8 @@ let builtinNotYet(name: String): E =
 let builtinArgs(name: String, args: List<Dval>): E =
   let shown =
     args
-    |> Stdlib.List.map(fun v -> Print.repr(Dict {}, v))
-    |> Stdlib.String.join(", ")
+    |> List.map(fun v -> Print.repr(Dict {}, v))
+    |> String.join(", ")
 
   uncaught($"builtin {name} can't take ({shown})")
 
@@ -182,7 +182,7 @@ let methodAmbiguous(method_: String, v: Dval, traits: List<String>): E =
     LanguageTools.RuntimeTypes.RuntimeError.Traits.Error.MethodAmbiguous(
       method_,
       vt(v),
-      Stdlib.List.map(traits, fun t ->
+      List.map(traits, fun t ->
         LanguageTools.RuntimeTypes.FQTraitName.FQTraitName.Package(
           LanguageTools.RuntimeTypes.Hash.Hash(t)))))
 
@@ -210,7 +210,7 @@ let mismatchedAt(
   : E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.List(
     LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.TriedToAddMismatchedData(
-      Stdlib.Int32.fromInt64(index) |> Stdlib.Option.withDefault(0),
+      Int32.fromInt64(index) |> Option.withDefault(0),
       expected,
       actual,
       rt(v)))

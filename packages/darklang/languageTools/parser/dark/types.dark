@@ -83,7 +83,7 @@ let primType(name: String, r: Range): Option<TypeReference> =
     | "Float" -> Some(Builtin.TFloat64(r))
     | _ -> None
 
-  b |> Stdlib.Option.map(fun b -> TypeReference.Builtin(b))
+  b |> Option.map(fun b -> TypeReference.Builtin(b))
 
 
 // --- qualified names ---
@@ -136,11 +136,11 @@ let qualifiedSegments(
       [ (cur, Core.rng(inp, k)), ...modsRev ],
       Identifier { range = Core.rng(inp, k + 1), name = s },
       k + 2)
-  | None -> (Stdlib.List.reverse(modsRev), cur, Core.at(st, k))
+  | None -> (List.reverse(modsRev), cur, Core.at(st, k))
 
 
 let moduleIds(mods: List<(Identifier * Range)>): List<(WrittenTypes.ModuleIdentifier * Range)> =
-  Stdlib.List.map(mods, fun((m, dot)) ->
+  List.map(mods, fun((m, dot)) ->
     (WrittenTypes.ModuleIdentifier { range = m.range, name = m.name }, dot))
 
 
@@ -221,10 +221,7 @@ let fnType(inp: Input, st: St): (TypeReference * St) =
 
     (
       builtin(
-        Builtin.TFn(
-          Core.span(typeRange(first), typeRange(last)),
-          Stdlib.List.reverse(argsRev),
-          last)),
+        Builtin.TFn(Core.span(typeRange(first), typeRange(last)), List.reverse(argsRev), last)),
       st4)
 
 
@@ -240,7 +237,7 @@ let typeChain(
   cur: TypeReference)
   : (List<(TypeReference * Range)> * TypeReference * St) =
   let k = st.index
-  if Core.tok(inp, k) == sep && Stdlib.Bool.not(stopAtPendingGt && st.pendingGt > 0) then
+  if Core.tok(inp, k) == sep && Bool.not(stopAtPendingGt && st.pendingGt > 0) then
     let (next, st2) = p(inp, Core.at(st, k + 1))
     let k2 = if st2.index > k then st2.index else k + 1
     typeChain(
@@ -265,7 +262,7 @@ let tupleType(inp: Input, st: St): (TypeReference * St) =
     let (second, st2) = atomType(inp, Core.at(st1, j + 1))
     let (rest, st3) = Core.separatedSkipping(inp, st2, TokenKind.TStar, true, atomType)
     let endT =
-      match Stdlib.List.last(rest) with
+      match List.last(rest) with
       | Some((_, t)) -> t
       | None -> second
 
@@ -292,7 +289,7 @@ let typeArgs(inp: Input, st: St): (List<TypeReference> * Option<Range> * St) =
     let (first, st1) = typeRef(inp, Core.at(st, i + 1))
     let (rest, st2) = Core.separatedSkipping(inp, st1, TokenKind.TComma, true, typeRef)
     let (closeR, st3) = expectGt(inp, st2)
-    ([ first, ...Stdlib.List.map(rest, fun((_, t)) -> t) ], Some(closeR), st3)
+    ([ first, ...List.map(rest, fun((_, t)) -> t) ], Some(closeR), st3)
 
 
 let notAdjacent(inp: Input, st: St, nameIdx: Int64, ltIdx: Int64): St =
@@ -322,7 +319,7 @@ let atomType(inp: Input, st: St): (TypeReference * St) =
   match Core.tok(inp, i) with
   | TLParen -> parenType(inp, st)
   | TIdent(name) ->
-    let ticked = Stdlib.String.startsWith(Core.txt(inp, i), "'")
+    let ticked = String.startsWith(Core.txt(inp, i), "'")
     let nextIsLt = Core.tok(inp, i + 1) == TokenKind.TLt
     if name == "List" && nextIsLt then
       let st1 = notAdjacent(inp, st, i, i + 1)
@@ -366,7 +363,7 @@ let atomType(inp: Input, st: St): (TypeReference * St) =
             match closeGeneric with
             | Some(closeRange) -> closeRange
             | None ->
-              match Stdlib.List.last(args) with
+              match List.last(args) with
               | Some(last) -> typeRange(last)
               | None -> final.range
 
@@ -396,10 +393,10 @@ let dictType(inp: Input, st: St): (TypeReference * St) =
       // `Dict<V>`, the old one-argument form: one error, and the dict it meant
       let written =
         Lexer.indexesFrom(i + 2, j - 1, [])
-        |> Stdlib.List.map(fun t ->
+        |> List.map(fun t ->
           let gap = t > i + 2 && (Core.rng(inp, t)).start != (Core.rng(inp, t - 1)).end_
           (if gap then " " else "") + Core.txt(inp, t))
-        |> Stdlib.String.join("")
+        |> String.join("")
 
       let written = if st1.pendingGt > 0 then trimEndGt(written) + ">" else written
       let st2 =
@@ -434,10 +431,7 @@ let dictType(inp: Input, st: St): (TypeReference * St) =
 
 
 let trimEndGt(s: String): String =
-  if Stdlib.String.endsWith(s, ">") then
-    trimEndGt(Stdlib.String.dropLast(s, 1))
-  else
-    s
+  if String.endsWith(s, ">") then trimEndGt(String.dropLast(s, 1)) else s
 
 
 /// `(T)`, `(A * B)`, or `(A, B) -> C`, whose parenthesized list is a function's arguments.
@@ -456,7 +450,7 @@ let parenType(inp: Input, st: St): (TypeReference * St) =
         (m, Core.errUnclosed(inp, st2, m, ")", "(", openP))
 
     if Core.tok(inp, afterClose) == TokenKind.TArrow then
-      let args = Stdlib.List.reverse([ (cur, Core.rng(inp, afterClose)), ...argsRev ])
+      let args = List.reverse([ (cur, Core.rng(inp, afterClose)), ...argsRev ])
       let (ret, st4) = tupleType(inp, Core.at(st3, afterClose + 1))
       let k = if st4.index > afterClose then st4.index else afterClose + 1
       (builtin(Builtin.TFn(Core.span(openP, typeRange(ret)), args, ret)), Core.at(st4, k))
@@ -472,7 +466,7 @@ let parenType(inp: Input, st: St): (TypeReference * St) =
           Some("write `(A, B) -> C` for a function, or `A * B` for a tuple"))
 
       let z = Core.zeroWidthAtEnd(Core.rng(inp, afterClose - 1))
-      let args = Stdlib.List.reverse([ (cur, z), ...argsRev ])
+      let args = List.reverse([ (cur, z), ...argsRev ])
       (
         builtin(
           Builtin.TFn(
@@ -522,7 +516,7 @@ let typeParams(inp: Input, st: St): (TypeParams * St) =
     (TypeParams { names = [], bounds = [] }, st)
   else
     let st1 =
-      if i > 0 && Stdlib.Bool.not(Core.adjacent(inp, i - 1, i)) then
+      if i > 0 && Bool.not(Core.adjacent(inp, i - 1, i)) then
         Core.err(
           inp,
           st,
@@ -537,7 +531,7 @@ let typeParams(inp: Input, st: St): (TypeParams * St) =
 
     let k = st2.index
     let st3 =
-      if Stdlib.List.isEmpty(namesRev) then
+      if List.isEmpty(namesRev) then
         Core.errExpected(inp, st2, i + 1, "at least one type parameter")
       else if expectingName then
         Core.errExpected(inp, st2, k, "a type parameter after ','")
@@ -554,9 +548,7 @@ let typeParams(inp: Input, st: St): (TypeParams * St) =
       else
         Core.errExpected(inp, st3, k, "'>' to close the type-parameter list")
 
-    (
-      TypeParams { names = Stdlib.List.reverse(namesRev), bounds = Stdlib.List.reverse(boundsRev) },
-      st4)
+    (TypeParams { names = List.reverse(namesRev), bounds = List.reverse(boundsRev) }, st4)
 
 
 let typeParamsFrom(
@@ -575,7 +567,7 @@ let typeParamsFrom(
     | TIdent(name) ->
       if expectingName then
         let st1 =
-          if Stdlib.String.startsWith(Core.txt(inp, k), "'") then
+          if String.startsWith(Core.txt(inp, k), "'") then
             st
           else
             Core.err(

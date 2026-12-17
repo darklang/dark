@@ -28,25 +28,24 @@ let fromRT(v: RTDval): Dval =
   | DFloat64(f) -> Dval.DFloat64(f)
   | DFloat32(f) -> Dval.DFloat32(f)
   | DDecimal(d) -> Dval.DDecimal(d)
-  | DChar(c) -> Dval.DChar(Stdlib.String.fromChar(c))
+  | DChar(c) -> Dval.DChar(String.fromChar(c))
   | DString(s) -> Dval.DString(s)
-  | DDateTime(d) -> Dval.DDateTime(Stdlib.DateTime.__ticks(d))
+  | DDateTime(d) -> Dval.DDateTime(DateTime.__ticks(d))
   | DUuid(u) -> Dval.DUuid(u)
   | DBytes(b) -> Dval.DBytes(b)
-  | DTuple(a, b, rest) ->
-    Dval.DTuple(fromRT(a), fromRT(b), Stdlib.List.map(rest, fun x -> fromRT(x)))
-  | DList(_, items) -> Dval.DList(Stdlib.List.map(items, fun x -> fromRT(x)))
+  | DTuple(a, b, rest) -> Dval.DTuple(fromRT(a), fromRT(b), List.map(rest, fun x -> fromRT(x)))
+  | DList(_, items) -> Dval.DList(List.map(items, fun x -> fromRT(x)))
   | DDict(_, _, entries) ->
     entries
-    |> Stdlib.Dict.toList
-    |> Stdlib.List.fold(Dict {}, fun(acc, (k, x)) ->
+    |> Dict.toList
+    |> List.fold(Dict {}, fun(acc, (k, x)) ->
       let key = fromRT(k)
-      Stdlib.Dict.set(acc, Keys.keyOf(key), (key, fromRT(x))))
+      Dict.set(acc, Keys.keyOf(key), (key, fromRT(x))))
     |> Dval.DDict
   | DRecord(_, runtimeTypeName, _, fields) ->
-    Dval.DRecord(typeHash(runtimeTypeName), Stdlib.Dict.mapValues(fields, fun x -> fromRT(x)))
+    Dval.DRecord(typeHash(runtimeTypeName), Dict.mapValues(fields, fun x -> fromRT(x)))
   | DEnum(_, runtimeTypeName, _, caseName, fields) ->
-    Dval.DEnum(typeHash(runtimeTypeName), caseName, Stdlib.List.map(fields, fun x -> fromRT(x)))
+    Dval.DEnum(typeHash(runtimeTypeName), caseName, List.map(fields, fun x -> fromRT(x)))
   | DApplicable(_) ->
     Dval.DFn(
       NamedFn { callee = Callee.Builtin("<fn>"), boundImpls = [], argsSoFar = [], typeArgs = [] })
@@ -74,44 +73,39 @@ let toRT(v: Dval): RTDval =
   | DFloat32(f) -> LanguageTools.RuntimeTypes.Dval.DFloat32(f)
   | DDecimal(d) -> LanguageTools.RuntimeTypes.Dval.DDecimal(d)
   | DChar(c) ->
-    match Stdlib.String.head(c) with
+    match String.head(c) with
     | Some(ch) -> LanguageTools.RuntimeTypes.Dval.DChar(ch)
     | None -> LanguageTools.RuntimeTypes.Dval.DString(c)
   | DString(s) -> LanguageTools.RuntimeTypes.Dval.DString(s)
   | DDateTime(t) ->
-    match Stdlib.DateTime.parse(Builtins.isoOfTicks(t)) with
+    match DateTime.parse(Builtins.isoOfTicks(t)) with
     | Ok(d) -> LanguageTools.RuntimeTypes.Dval.DDateTime(d)
     | Error(_) -> LanguageTools.RuntimeTypes.Dval.DString(Builtins.isoOfTicks(t))
   | DUuid(u) -> LanguageTools.RuntimeTypes.Dval.DUuid(u)
   | DBytes(b) -> LanguageTools.RuntimeTypes.Dval.DBytes(b)
   | DTuple(a, b, rest) ->
-    LanguageTools.RuntimeTypes.Dval.DTuple(
-      toRT(a),
-      toRT(b),
-      Stdlib.List.map(rest, fun x -> toRT(x)))
+    LanguageTools.RuntimeTypes.Dval.DTuple(toRT(a), toRT(b), List.map(rest, fun x -> toRT(x)))
   | DList(items) ->
-    LanguageTools.RuntimeTypes.Dval.DList(
-      firstType(items),
-      Stdlib.List.map(items, fun x -> toRT(x)))
+    LanguageTools.RuntimeTypes.Dval.DList(firstType(items), List.map(items, fun x -> toRT(x)))
   | DDict(entries) ->
-    let pairs = Stdlib.Dict.values(entries)
+    let pairs = Dict.values(entries)
     LanguageTools.RuntimeTypes.Dval.DDict(
-      firstType(Stdlib.List.map(pairs, fun((k, _)) -> k)),
-      firstType(Stdlib.List.map(pairs, fun((_, x)) -> x)),
-      Stdlib.Dict.fromList(Stdlib.List.map(pairs, fun((k, x)) -> (toRT(k), toRT(x)))))
+      firstType(List.map(pairs, fun((k, _)) -> k)),
+      firstType(List.map(pairs, fun((_, x)) -> x)),
+      Dict.fromList(List.map(pairs, fun((k, x)) -> (toRT(k), toRT(x)))))
   | DRecord(t, fields) ->
     LanguageTools.RuntimeTypes.Dval.DRecord(
       typeName(t),
       typeName(t),
       [],
-      Stdlib.Dict.mapValues(fields, fun x -> toRT(x)))
+      Dict.mapValues(fields, fun x -> toRT(x)))
   | DEnum(t, caseName, fields) ->
     LanguageTools.RuntimeTypes.Dval.DEnum(
       typeName(t),
       typeName(t),
       [],
       caseName,
-      Stdlib.List.map(fields, fun x -> toRT(x)))
+      List.map(fields, fun x -> toRT(x)))
   | DStream(_) ->
     LanguageTools.RuntimeTypes.Dval.DStreamStub(LanguageTools.RuntimeTypes.ValueType.Unknown)
   | DLambda(_) ->
@@ -137,7 +131,7 @@ let letPattern(p: LanguageTools.ProgramTypes.LetPattern): LanguageTools.RuntimeT
     LanguageTools.RuntimeTypes.LetPattern.LPTuple(
       letPattern(first),
       letPattern(second),
-      Stdlib.List.map(rest, fun x -> letPattern(x)))
+      List.map(rest, fun x -> letPattern(x)))
 
 
 let fnName(hash: String): LanguageTools.RuntimeTypes.FQFnName.FQFnName =
@@ -183,14 +177,14 @@ let valueType(v: Dval): LanguageTools.RuntimeTypes.ValueType =
       LanguageTools.RuntimeTypes.KnownType.KTTuple(
         valueType(a),
         valueType(b),
-        Stdlib.List.map(rest, fun x -> valueType(x))))
+        List.map(rest, fun x -> valueType(x))))
   | DList(items) -> known(LanguageTools.RuntimeTypes.KnownType.KTList(firstType(items)))
   | DDict(entries) ->
-    let pairs = Stdlib.Dict.values(entries)
+    let pairs = Dict.values(entries)
     known(
       LanguageTools.RuntimeTypes.KnownType.KTDict(
-        firstType(Stdlib.List.map(pairs, fun((k, _)) -> k)),
-        firstType(Stdlib.List.map(pairs, fun((_, x)) -> x))))
+        firstType(List.map(pairs, fun((k, _)) -> k)),
+        firstType(List.map(pairs, fun((_, x)) -> x))))
   | DRecord(t, _) -> known(LanguageTools.RuntimeTypes.KnownType.KTCustomType(typeName(t), []))
   | DEnum(t, _, _) -> known(LanguageTools.RuntimeTypes.KnownType.KTCustomType(typeName(t), []))
   | DStream(_) ->
@@ -199,7 +193,7 @@ let valueType(v: Dval): LanguageTools.RuntimeTypes.ValueType =
   | DLambda(l) ->
     known(
       LanguageTools.RuntimeTypes.KnownType.KTFn(
-        Stdlib.List.map(l.pats, fun _ -> LanguageTools.RuntimeTypes.ValueType.Unknown),
+        List.map(l.pats, fun _ -> LanguageTools.RuntimeTypes.ValueType.Unknown),
         LanguageTools.RuntimeTypes.ValueType.Unknown))
   | _ ->
     known(
@@ -210,8 +204,8 @@ let valueType(v: Dval): LanguageTools.RuntimeTypes.ValueType =
 /// one hash have two names). None where darkc's copy of the runtime types can't hold it.
 let declaredRef(t: TypeRef): Option<LanguageTools.RuntimeTypes.TypeReference> =
   let all(ts: List<TypeRef>): Option<List<LanguageTools.RuntimeTypes.TypeReference>> =
-    let ys = Stdlib.List.filterMap(ts, fun x -> declaredRef(x))
-    if Stdlib.List.length(ys) == Stdlib.List.length(ts) then Some(ys) else None
+    let ys = List.filterMap(ts, fun x -> declaredRef(x))
+    if List.length(ys) == List.length(ts) then Some(ys) else None
 
   match t with
   | TUnit -> Some(LanguageTools.RuntimeTypes.TypeReference.TUnit)
@@ -237,7 +231,7 @@ let declaredRef(t: TypeRef): Option<LanguageTools.RuntimeTypes.TypeReference> =
   | TUuid -> Some(LanguageTools.RuntimeTypes.TypeReference.TUuid)
   | TVariable(name) -> Some(LanguageTools.RuntimeTypes.TypeReference.TVariable(name))
   | TList(x) ->
-    declaredRef(x) |> Stdlib.Option.map(fun y -> LanguageTools.RuntimeTypes.TypeReference.TList(y))
+    declaredRef(x) |> Option.map(fun y -> LanguageTools.RuntimeTypes.TypeReference.TList(y))
   | TDict(k, x) ->
     match declaredRef(k), declaredRef(x) with
     | Some(a), Some(b) -> Some(LanguageTools.RuntimeTypes.TypeReference.TDict(a, b))
@@ -273,8 +267,7 @@ let declaredTypeWith(
   let declaredType = fun x -> declaredTypeWith(bound, x)
   match t with
   | TVariable(name) ->
-    Stdlib.Dict.get(bound, name)
-    |> Stdlib.Option.withDefault(LanguageTools.RuntimeTypes.ValueType.Unknown)
+    Dict.get(bound, name) |> Option.withDefault(LanguageTools.RuntimeTypes.ValueType.Unknown)
   | TUnit -> known(LanguageTools.RuntimeTypes.KnownType.KTUnit)
   | TBool -> known(LanguageTools.RuntimeTypes.KnownType.KTBool)
   | TInt8 -> known(LanguageTools.RuntimeTypes.KnownType.KTInt8)
@@ -304,7 +297,7 @@ let declaredTypeWith(
       LanguageTools.RuntimeTypes.KnownType.KTTuple(
         declaredType(a),
         declaredType(b),
-        Stdlib.List.map(rest, fun x -> declaredType(x))))
+        List.map(rest, fun x -> declaredType(x))))
   | TCustomType(name, args) ->
     match name.resolved with
     | Ok(r) ->
@@ -313,7 +306,7 @@ let declaredTypeWith(
         known(
           LanguageTools.RuntimeTypes.KnownType.KTCustomType(
             typeName(Lower.hashOf(h)),
-            Stdlib.List.map(args, fun x -> declaredType(x))))
+            List.map(args, fun x -> declaredType(x))))
     | Error(_) -> LanguageTools.RuntimeTypes.ValueType.Unknown
   | _ -> LanguageTools.RuntimeTypes.ValueType.Unknown
 
@@ -375,14 +368,13 @@ let reflectedType(ctx: Ctx, v: Dval): Dval =
       "KTTuple",
       [ reflectedType(ctx, a)
         reflectedType(ctx, b)
-        Dval.DList(Stdlib.List.map(rest, fun x -> reflectedType(ctx, x))) ])
+        Dval.DList(List.map(rest, fun x -> reflectedType(ctx, x))) ])
   | DList(items) -> known("KTList", [ first(items) ])
   | DDict(entries) ->
-    let pairs = Stdlib.Dict.values(entries)
+    let pairs = Dict.values(entries)
     known(
       "KTDict",
-      [ first(Stdlib.List.map(pairs, fun((k, _)) -> k))
-        first(Stdlib.List.map(pairs, fun((_, x)) -> x)) ])
+      [ first(List.map(pairs, fun((k, _)) -> k)), first(List.map(pairs, fun((_, x)) -> x)) ])
   | DRecord(t, _) -> known("KTCustomType", [ reflectedName(ctx, t), Dval.DList([]) ])
   | DEnum(t, _, _) -> known("KTCustomType", [ reflectedName(ctx, t), Dval.DList([]) ])
   | DStream(_) -> known("KTStream", [ rtCase(ctx, "ValueType", "Unknown", []) ])
@@ -419,16 +411,16 @@ let reflected(ctx: Ctx, v: Dval): Dval =
       "DTuple",
       [ reflected(ctx, a)
         reflected(ctx, b)
-        Dval.DList(Stdlib.List.map(rest, fun x -> reflected(ctx, x))) ])
+        Dval.DList(List.map(rest, fun x -> reflected(ctx, x))) ])
   | DList(items) ->
     let itemType =
       match items with
       | [x, ...] -> reflectedType(ctx, x)
       | [] -> rtCase(ctx, "ValueType", "Unknown", [])
 
-    dval("DList", [ itemType, Dval.DList(Stdlib.List.map(items, fun x -> reflected(ctx, x))) ])
+    dval("DList", [ itemType, Dval.DList(List.map(items, fun x -> reflected(ctx, x))) ])
   | DDict(entries) ->
-    let pairs = Stdlib.Dict.values(entries)
+    let pairs = Dict.values(entries)
     let typeOfFirst = fun items ->
       match items with
       | [x, ...] -> reflectedType(ctx, x)
@@ -436,24 +428,24 @@ let reflected(ctx: Ctx, v: Dval): Dval =
 
     let reflectedEntries =
       pairs
-      |> Stdlib.List.map(fun((k, x)) ->
+      |> List.map(fun((k, x)) ->
         let key = reflected(ctx, k)
         (Keys.keyOf(key), (key, reflected(ctx, x))))
-      |> Stdlib.Dict.fromList
+      |> Dict.fromList
 
     dval(
       "DDict",
-      [ typeOfFirst(Stdlib.List.map(pairs, fun((k, _)) -> k))
-        typeOfFirst(Stdlib.List.map(pairs, fun((_, x)) -> x))
+      [ typeOfFirst(List.map(pairs, fun((k, _)) -> k))
+        typeOfFirst(List.map(pairs, fun((_, x)) -> x))
         Dval.DDict(reflectedEntries) ])
   | DRecord(t, fields) ->
     let reflectedFields =
       fields
-      |> Stdlib.Dict.toList
-      |> Stdlib.List.map(fun((name, x)) ->
+      |> Dict.toList
+      |> List.map(fun((name, x)) ->
         let key = Dval.DString(name)
         (Keys.keyOf(key), (key, reflected(ctx, x))))
-      |> Stdlib.Dict.fromList
+      |> Dict.fromList
 
     dval(
       "DRecord",
@@ -465,7 +457,7 @@ let reflected(ctx: Ctx, v: Dval): Dval =
         reflectedName(ctx, t)
         Dval.DList([])
         Dval.DString(caseName)
-        Dval.DList(Stdlib.List.map(fields, fun x -> reflected(ctx, x))) ])
+        Dval.DList(List.map(fields, fun x -> reflected(ctx, x))) ])
   | DStream(_) -> dval("DStreamStub", [ rtCase(ctx, "ValueType", "Unknown", []) ])
   | _ -> dval("DString", [ Dval.DString("<fn>") ])
 
@@ -485,28 +477,28 @@ let unreflected(r: Dval): Option<Dval> =
     | Some(x), Some(y), Some(zs) -> Some(Dval.DTuple(x, y, zs))
     | _ -> None
   | DEnum(_, "DList", [_, DList(items)]) ->
-    unreflectedAll(items, []) |> Stdlib.Option.map(fun xs -> Dval.DList(xs))
+    unreflectedAll(items, []) |> Option.map(fun xs -> Dval.DList(xs))
   | DEnum(_, "DDict", [_, _, DDict(entries)]) ->
     entries
-    |> Stdlib.Dict.values
-    |> Stdlib.List.map(fun((k, x)) ->
+    |> Dict.values
+    |> List.map(fun((k, x)) ->
       match unreflected(k), unreflected(x) with
       | Some(key), Some(v) -> Some((Keys.keyOf(key), (key, v)))
       | _ -> None)
-    |> Stdlib.Option.combine
-    |> Stdlib.Option.map(fun pairs -> Dval.DDict(Stdlib.Dict.fromList(pairs)))
+    |> Option.combine
+    |> Option.map(fun pairs -> Dval.DDict(Dict.fromList(pairs)))
   | DEnum(_, "DRecord", [_, name, _, DDict(fields)]) ->
     let values =
       fields
-      |> Stdlib.Dict.values
-      |> Stdlib.List.map(fun((k, x)) ->
+      |> Dict.values
+      |> List.map(fun((k, x)) ->
         match k, unreflected(x) with
         | DString(field), Some(v) -> Some((field, v))
         | _ -> None)
-      |> Stdlib.Option.combine
+      |> Option.combine
 
     match hashIn(name), values with
-    | Some(h), Some(vs) -> Some(Dval.DRecord(h, Stdlib.Dict.fromList(vs)))
+    | Some(h), Some(vs) -> Some(Dval.DRecord(h, Dict.fromList(vs)))
     | _ -> None
   | DEnum(_, "DEnum", [_, name, _, DString(caseName), DList(fields)]) ->
     match hashIn(name), unreflectedAll(fields, []) with
@@ -520,7 +512,7 @@ let unreflected(r: Dval): Option<Dval> =
 
 let unreflectedAll(rs: List<Dval>, acc: List<Dval>): Option<List<Dval>> =
   match rs with
-  | [] -> Some(Stdlib.List.reverse(acc))
+  | [] -> Some(List.reverse(acc))
   | [r, ...rest] ->
     match unreflected(r) with
     | Some(v) -> unreflectedAll(rest, [ v, ...acc ])

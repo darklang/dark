@@ -36,7 +36,7 @@ let argCount(args: Args): Int64 =
   | A1(_) -> 1
   | A2(_, _) -> 2
   | A3(_, _, _) -> 3
-  | AN(vs) -> Stdlib.List.length(vs)
+  | AN(vs) -> List.length(vs)
   | AStop(_) -> 0
 
 
@@ -64,7 +64,7 @@ let argAt(args: Args, i: Int64): Dval =
     else
       noArg(i)
   | AN(vs) ->
-    match Stdlib.List.getAt(vs, i) with
+    match List.getAt(vs, i) with
     | Some(v) -> v
     | None -> noArg(i)
   | A0 -> noArg(i)
@@ -89,7 +89,7 @@ let error(ctx: Ctx, v: Dval): Dval =
 
 /// The hash of a type a builtin builds, by its full name.
 let namedType(ctx: Ctx, name: String): String =
-  Stdlib.Dict.get(ctx.namedTypes, name) |> Stdlib.Option.withDefault(name)
+  Dict.get(ctx.namedTypes, name) |> Option.withDefault(name)
 
 
 /// A type's hash with aliases followed.
@@ -110,7 +110,7 @@ let bindLet(pat: LetPattern, v: Dval, env: Env): Result<Env, Stop> =
   | LPTuple(_, first, second, rest) ->
     match v with
     | DTuple(a, b, more) ->
-      if Stdlib.List.length(rest) == Stdlib.List.length(more) then
+      if List.length(rest) == List.length(more) then
         let env = (bindLet(first, a, env))?
         let env = (bindLet(second, b, env))?
         bindLets(rest, more, env)
@@ -209,7 +209,7 @@ let bindMatch(pat: MatchPattern, v: Dval, env: Env): Option<Env> =
     match v with
     | DFloat32(x) ->
       match Lower.parseFloat(sign, whole, fraction) with
-      | Some(p) -> if Stdlib.Float32.fromFloat64(p) == x then Some(env) else None
+      | Some(p) -> if Float32.fromFloat64(p) == x then Some(env) else None
       | None -> None
     | _ -> None
   | MPDecimal(_, n) ->
@@ -227,7 +227,7 @@ let bindMatch(pat: MatchPattern, v: Dval, env: Env): Option<Env> =
   | MPList(_, pats) ->
     match v with
     | DList(items) ->
-      if Stdlib.List.length(pats) == Stdlib.List.length(items) then
+      if List.length(pats) == List.length(items) then
         bindMatches(pats, items, env)
       else
         None
@@ -242,7 +242,7 @@ let bindMatch(pat: MatchPattern, v: Dval, env: Env): Option<Env> =
   | MPTuple(_, p1, p2, ps) ->
     match v with
     | DTuple(a, b, more) ->
-      if Stdlib.List.length(ps) == Stdlib.List.length(more) then
+      if List.length(ps) == List.length(more) then
         bindMatches([ p1, p2, ...ps ], [ a, b, ...more ], env)
       else
         None
@@ -250,14 +250,13 @@ let bindMatch(pat: MatchPattern, v: Dval, env: Env): Option<Env> =
   | MPEnum(_, caseName, pats) ->
     match v with
     | DEnum(_, c, fields) ->
-      if c == caseName && Stdlib.List.length(pats) == Stdlib.List.length(fields) then
+      if c == caseName && List.length(pats) == List.length(fields) then
         bindMatches(pats, fields, env)
       else
         None
     | _ -> None
   | MPOr(_, pats) -> bindFirst(pats, v, env)
-  | MPAs(_, inner, name) ->
-    bindMatch(inner, v, env) |> Stdlib.Option.map(fun e -> Env.EnvBind(name, v, e))
+  | MPAs(_, inner, name) -> bindMatch(inner, v, env) |> Option.map(fun e -> Env.EnvBind(name, v, e))
   | MPRecord(_, fields) ->
     match v with
     | DRecord(_, values) -> bindFields(fields, values, env)
@@ -290,7 +289,7 @@ let bindFields(
   match fields with
   | [] -> Some(env)
   | [(name, p), ...rest] ->
-    match Stdlib.Dict.get(values, name) with
+    match Dict.get(values, name) with
     | Some(v) ->
       match bindMatch(p, v, env) with
       | Some(env) -> bindFields(rest, values, env)
@@ -306,7 +305,7 @@ let shapeOf(v: Dval): String =
   | DList(_) -> "List"
   | DDict(_) -> "Dict"
   | DTuple(a, b, rest) ->
-    let inner = Stdlib.List.map([ a, b, ...rest ], fun x -> shapeOf(x)) |> Stdlib.String.join(", ")
+    let inner = List.map([ a, b, ...rest ], fun x -> shapeOf(x)) |> String.join(", ")
     $"Tuple({inner})"
   | DLambda(_) -> "Fn"
   | DFn(_) -> "Fn"
@@ -330,14 +329,14 @@ let sameShape(a: Dval, b: Dval): Bool =
   | DTuple(a1, b1, r1), DTuple(a2, b2, r2) ->
     sameShape(a1, a2)
     && sameShape(b1, b2)
-    && Stdlib.List.length(r1) == Stdlib.List.length(r2)
-    && Stdlib.List.all(Stdlib.List.zipShortest(r1, r2), fun((p, q)) -> sameShape(p, q))
+    && List.length(r1) == List.length(r2)
+    && List.all(List.zipShortest(r1, r2), fun((p, q)) -> sameShape(p, q))
   | _ -> shapeOf(a) == shapeOf(b)
 
 
 /// Whether <param v> may join <param xs>: of the shape of its first item.
 let sameShapeAs(xs: List<Dval>, v: Dval): Result<Unit, Stop> =
-  match Stdlib.List.head(xs) with
+  match List.head(xs) with
   | Some(first) ->
     let expected = shapeOf(first)
     if expected == shapeOf(v) || Reads.isPromise(first) || Reads.isPromise(v) then
@@ -377,10 +376,10 @@ let hasNaN(v: Dval): Bool =
   match v with
   | DFloat64(f) -> f != f
   | DFloat32(f) -> f != f
-  | DList(items) -> Stdlib.List.any(items, fun x -> hasNaN(x))
-  | DTuple(a, b, rest) -> Stdlib.List.any([ a, b, ...rest ], fun x -> hasNaN(x))
-  | DEnum(_, _, fields) -> Stdlib.List.any(fields, fun x -> hasNaN(x))
-  | DRecord(_, fields) -> Stdlib.List.any(Stdlib.Dict.values(fields), fun x -> hasNaN(x))
+  | DList(items) -> List.any(items, fun x -> hasNaN(x))
+  | DTuple(a, b, rest) -> List.any([ a, b, ...rest ], fun x -> hasNaN(x))
+  | DEnum(_, _, fields) -> List.any(fields, fun x -> hasNaN(x))
+  | DRecord(_, fields) -> List.any(Dict.values(fields), fun x -> hasNaN(x))
   | _ -> false
 
 
@@ -388,10 +387,10 @@ let hasFn(v: Dval): Bool =
   match v with
   | DLambda(_) -> true
   | DFn(_) -> true
-  | DList(items) -> Stdlib.List.any(items, fun x -> hasFn(x))
-  | DTuple(a, b, rest) -> Stdlib.List.any([ a, b, ...rest ], fun x -> hasFn(x))
-  | DEnum(_, _, fields) -> Stdlib.List.any(fields, fun x -> hasFn(x))
-  | DRecord(_, fields) -> Stdlib.List.any(Stdlib.Dict.values(fields), fun x -> hasFn(x))
+  | DList(items) -> List.any(items, fun x -> hasFn(x))
+  | DTuple(a, b, rest) -> List.any([ a, b, ...rest ], fun x -> hasFn(x))
+  | DEnum(_, _, fields) -> List.any(fields, fun x -> hasFn(x))
+  | DRecord(_, fields) -> List.any(Dict.values(fields), fun x -> hasFn(x))
   | _ -> false
 
 
@@ -423,13 +422,11 @@ let dictAddKey(
     | Some((k0, v0)) ->
       if shapeOf(k0) != shapeOf(k) then
         raise(Fail.mismatchedKey(k0, k))
-      else if
-        shapeOf(v0) != shapeOf(v) && Stdlib.Bool.not(Reads.isPromise(v0) || Reads.isPromise(v))
-      then
+      else if shapeOf(v0) != shapeOf(v) && Bool.not(Reads.isPromise(v0) || Reads.isPromise(v)) then
         raise(Fail.mismatchedValue(k, v0, v))
       else
-        Ok(Stdlib.Dict.set(d, key, (k, v)))
-    | None -> Ok(Stdlib.Dict.set(d, key, (k, v)))
+        Ok(Dict.set(d, key, (k, v)))
+    | None -> Ok(Dict.set(d, key, (k, v)))
 
 
 // -- evaluation --
@@ -477,7 +474,7 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       match result with
       | DStop(Raise(_)) ->
         // a fn that only calls this builtin was called: F# checks its args first
-        match Stdlib.Dict.get(ctx.names.forwarderOf, id) with
+        match Dict.get(ctx.names.forwarderOf, id) with
         | Some(fn) ->
           match findFn(ctx.fns, fn) with
           | Some(entry) -> forwardFailed(ctx, entry, vs, result)
@@ -628,7 +625,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   | MakeList(items) ->
     match evalAll(ctx, frame, env, items) with
     | Ok(vs) ->
-      if Stdlib.List.any(vs, fun v -> Reads.isPromise(v)) then
+      if List.any(vs, fun v -> Reads.isPromise(v)) then
         Reads.hold(Dval.DList(vs))
       else
         match sameShapes(ctx, vs) with
@@ -680,7 +677,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     let v = Reads.now(eval(ctx, frame, env, record))
     match v with
     | DRecord(_, values) ->
-      match Stdlib.Dict.get(values, field) with
+      match Dict.get(values, field) with
       | Some(fv) -> fv
       | None ->
         if field == "" then
@@ -696,33 +693,32 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       else if field == "2" then
         b
       else
-        match Stdlib.Int64.parse(field) with
+        match Int64.parse(field) with
         | Ok(n) ->
-          match Stdlib.List.getAt(rest, n - 3) with
+          match List.getAt(rest, n - 3) with
           | Some(x) -> x
-          | None -> stop(Fail.tupleIndex(field, Stdlib.List.length(rest) + 2))
-        | Error(_) ->
-          receiverCall(ctx, v, field, Fail.tupleIndex(field, Stdlib.List.length(rest) + 2))
+          | None -> stop(Fail.tupleIndex(field, List.length(rest) + 2))
+        | Error(_) -> receiverCall(ctx, v, field, Fail.tupleIndex(field, List.length(rest) + 2))
     | DStop(_) -> v
     | _ -> receiverCall(ctx, v, field, Fail.notARecord(v))
   | Update(record, updates) ->
     let v = Reads.now(eval(ctx, frame, env, record))
     match v with
     | DRecord(t, values) ->
-      let written = Stdlib.List.map(updates, fun((n, _)) -> n)
-      match Lower.badField(written, Stdlib.Dict.keys(values), [], true) with
+      let written = List.map(updates, fun((n, _)) -> n)
+      match Lower.badField(written, Dict.keys(values), [], true) with
       | Some(e) -> stop(e)
       | None ->
         let ft = Lower.fieldTypeOf(ctx.names, t)
-        let checked = Stdlib.List.map(updates, fun((n, c)) -> (n, ft(n), c))
+        let checked = List.map(updates, fun((n, c)) -> (n, ft(n), c))
         evalCheckedFields(ctx, frame, env, t, checked, values, true)
     | DStop(_) -> v
     | _ -> stop(Fail.updateNotRecord(v))
   | Value(id) ->
-    match Stdlib.Dict.get(ctx.values, id) with
+    match Dict.get(ctx.values, id) with
     | Some(v) -> v
     | None ->
-      match Stdlib.Dict.get(ctx.valueErrors, id) with
+      match Dict.get(ctx.valueErrors, id) with
       | Some(e) -> stop(e)
       | None -> stop(Fail.valueNotFound($"#{id}"))
   | Unwrap(operand) -> unwrap(ctx, Reads.now(eval(ctx, frame, env, operand)))
@@ -732,7 +728,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | DEnum(t, _, _) ->
       if option && t == ctx.wellKnown.result then
         stop(Fail.unwrapContainerMismatch(v))
-      else if Stdlib.Bool.not(option) && t == ctx.wellKnown.option then
+      else if Bool.not(option) && t == ctx.wellKnown.option then
         stop(Fail.unwrapContainerMismatch(v))
       else
         unwrap(ctx, v)
@@ -793,32 +789,32 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
         { callee = Callee.Package(id)
           boundImpls = resolveBounds(frame, bounds)
           argsSoFar = []
-          typeArgs = Stdlib.List.map(typeArgs, fun t -> Types.substitute(frame.types, t)) })
+          typeArgs = List.map(typeArgs, fun t -> Types.substitute(frame.types, t)) })
   | ApplyTyped(f, args) ->
     let fv = Reads.now(eval(ctx, frame, env, f))
     match fv with
     | DStop(_) -> fv
-    | DFn(nf) when Stdlib.Bool.not(Stdlib.List.isEmpty(nf.typeArgs)) -> stop(Fail.typeArgsTwice())
+    | DFn(nf) when Bool.not(List.isEmpty(nf.typeArgs)) -> stop(Fail.typeArgsTwice())
     | DLambda(_) -> stop(Fail.typeArgsToLambda())
     | _ -> eval(ctx, frame, env, Code.Apply(f, args))
   | CallFnTyped(id, typeArgs, bounds, args) ->
     match evalAll(ctx, frame, env, args) with
     | Ok(vs) ->
-      let ts = Stdlib.List.map(typeArgs, fun t -> Types.substitute(frame.types, t))
+      let ts = List.map(typeArgs, fun t -> Types.substitute(frame.types, t))
       callFnTyped(ctx, id, ts, resolveBounds(frame, bounds), vs)
     | Error(s) -> Dval.DStop(s)
   | CallTyped(id, typeArgs, args) ->
     match evalAll(ctx, frame, env, args) with
     | Ok(vs) ->
-      let ts = Stdlib.List.map(typeArgs, fun t -> Types.substitute(frame.types, t))
-      match Stdlib.Dict.get(ctx.typed, id) with
+      let ts = List.map(typeArgs, fun t -> Types.substitute(frame.types, t))
+      match Dict.get(ctx.typed, id) with
       | Some(f) -> fromR(f(ctx, ts, vs))
       | None -> stop(Fail.builtinNotYet($"#{id}"))
     | Error(s) -> Dval.DStop(s)
   | MakeRecordChecked(t, fields) ->
     Reads.hold(evalCheckedFields(ctx, frame, env, t, fields, Dict {}, false))
   | MakeEnumChecked(t, caseName, fields) ->
-    match evalAll(ctx, frame, env, Stdlib.List.map(fields, fun((_, c)) -> c)) with
+    match evalAll(ctx, frame, env, List.map(fields, fun((_, c)) -> c)) with
     | Ok(vs) ->
       match unfitField(ctx, fields, vs, 0) with
       | Some((i, ft, v)) -> stop(Fail.enumFieldMismatch(caseName, i, Types.unaliased(ctx, ft), v))
@@ -923,12 +919,9 @@ let valueEquals(a: Dval, b: Dval): Bool =
   | DTuple(a1, a2, ar), DTuple(b1, b2, br) ->
     valueEquals(a1, b1) && valueEquals(a2, b2) && allEqual(ar, br)
   | DList(xs), DList(ys) -> allEqual(xs, ys)
-  | DDict(xs), DDict(ys) ->
-    Stdlib.Dict.size(xs) == Stdlib.Dict.size(ys) && entriesEqual(Stdlib.Dict.toList(xs), ys)
+  | DDict(xs), DDict(ys) -> Dict.size(xs) == Dict.size(ys) && entriesEqual(Dict.toList(xs), ys)
   | DRecord(t1, f1), DRecord(t2, f2) ->
-    t1 == t2
-    && Stdlib.Dict.size(f1) == Stdlib.Dict.size(f2)
-    && fieldsEqual(Stdlib.Dict.toList(f1), f2)
+    t1 == t2 && Dict.size(f1) == Dict.size(f2) && fieldsEqual(Dict.toList(f1), f2)
   | DEnum(t1, c1, f1), DEnum(t2, c2, f2) -> t1 == t2 && c1 == c2 && allEqual(f1, f2)
   | DLambda(x), DLambda(y) -> x == y
   | DFn(x), DFn(y) -> x == y
@@ -946,7 +939,7 @@ let entriesEqual(xs: List<(String * (Dval * Dval))>, ys: Dict<String, (Dval * Dv
   match xs with
   | [] -> true
   | [(key, (_, x)), ...rest] ->
-    match Stdlib.Dict.get(ys, key) with
+    match Dict.get(ys, key) with
     | Some((_, y)) -> valueEquals(x, y) && entriesEqual(rest, ys)
     | None -> false
 
@@ -955,7 +948,7 @@ let fieldsEqual(xs: List<(String * Dval)>, ys: Dict<String, Dval>): Bool =
   match xs with
   | [] -> true
   | [(name, x), ...rest] ->
-    match Stdlib.Dict.get(ys, name) with
+    match Dict.get(ys, name) with
     | Some(y) -> valueEquals(x, y) && fieldsEqual(rest, ys)
     | None -> false
 
@@ -1098,7 +1091,7 @@ let evalFields(
     let v = eval(ctx, frame, env, c)
     match v with
     | DStop(_) -> v
-    | _ -> evalFields(ctx, frame, env, t, rest, Stdlib.Dict.set(acc, name, v))
+    | _ -> evalFields(ctx, frame, env, t, rest, Dict.set(acc, name, v))
 
 
 let evalCheckedFields(
@@ -1118,7 +1111,7 @@ let evalCheckedFields(
     | DStop(_) -> v
     | _ ->
       if Types.fitsType(ctx, ft, v) then
-        evalCheckedFields(ctx, frame, env, t, rest, Stdlib.Dict.set(acc, name, v), update)
+        evalCheckedFields(ctx, frame, env, t, rest, Dict.set(acc, name, v), update)
       else if update then
         stop(Fail.updateFieldMismatch(name, Types.unaliased(ctx, ft), v))
       else
@@ -1165,8 +1158,8 @@ let unwrap(ctx: Ctx, v: Dval): Dval =
 /// The impl the caller recorded for `trait_.method_` on type param <param param>.
 let boundImpl(frame: Frame, param: String, trait_: String, method_: String): Option<Int64> =
   frame.boundImpls
-  |> Stdlib.List.findFirst(fun b -> b.param == param && b.trait_ == trait_ && b.method_ == method_)
-  |> Stdlib.Option.map(fun b -> b.fn)
+  |> List.findFirst(fun b -> b.param == param && b.trait_ == trait_ && b.method_ == method_)
+  |> Option.map(fun b -> b.fn)
 
 
 let traitImpl(frame: Frame, trait_: String, method_: String, choice: TraitChoice): Option<Int64> =
@@ -1181,12 +1174,12 @@ let resolveBounds(frame: Frame, bounds: List<Bound>): List<BoundImpl> =
   | [] -> []
   | _ ->
     bounds
-    |> Stdlib.List.filterMap(fun b ->
+    |> List.filterMap(fun b ->
       match b with
       | Fixed(bi) -> Some(bi)
       | FromParam(param, trait_, method_, outer) ->
         boundImpl(frame, outer, trait_, method_)
-        |> Stdlib.Option.map(fun id ->
+        |> Option.map(fun id ->
           BoundImpl { param = param, trait_ = trait_, method_ = method_, fn = id }))
 
 
@@ -1211,7 +1204,7 @@ let applyValue(ctx: Ctx, f: Dval, args: List<Dval>): Dval =
     let all =
       match nf.argsSoFar with
       | [] -> args
-      | so -> Stdlib.List.concat(so, args)
+      | so -> List.concat(so, args)
 
     match nf.callee with
     | Package(id) ->
@@ -1275,12 +1268,12 @@ let lambdaEnv(l: Lambda): Env =
 
 
 let applyLambda(ctx: Ctx, l: Lambda, args: List<Dval>): Dval =
-  let expected = Stdlib.List.length(l.pats)
-  let actual = Stdlib.List.length(args)
+  let expected = List.length(l.pats)
+  let actual = List.length(args)
   if expected == actual then
     match bindLets(l.pats, args, lambdaEnv(l)) with
     | Ok(env) ->
-      let at = fun i -> Stdlib.List.getAt(args, i) |> Stdlib.Option.withDefault(Dval.DUnit)
+      let at = fun i -> List.getAt(args, i) |> Option.withDefault(Dval.DUnit)
       lambdaResult(ctx, l, at(0), at(1), returned(eval(ctx, l.frame, env, l.body)))
     | Error(s) -> Dval.DStop(s)
   else
@@ -1313,8 +1306,8 @@ let lambdaResult(ctx: Ctx, l: Lambda, x: Dval, y: Dval, v: Dval): Dval =
           v
         else
           let bound =
-            Stdlib.List.zipShortest(params, args)
-            |> Stdlib.List.fold(Dict {}, fun(acc, (t, a)) -> Types.bindVariables(ctx, t, a, acc))
+            List.zipShortest(params, args)
+            |> List.fold(Dict {}, fun(acc, (t, a)) -> Types.bindVariables(ctx, t, a, acc))
 
           lambdaReturnMismatch(
             fn,
@@ -1334,14 +1327,13 @@ let sameType(a: Dval, b: Dval): Bool =
     | [x, ...], [y, ...] -> sameType(x, y)
     | _ -> true
   | DTuple(a1, a2, ar), DTuple(b1, b2, br) ->
-    Stdlib.List.length(ar) == Stdlib.List.length(br)
+    List.length(ar) == List.length(br)
     && sameType(a1, b1)
     && sameType(a2, b2)
-    && Stdlib.List.all(Stdlib.List.zipShortest(ar, br), fun((p, q)) -> sameType(p, q))
+    && List.all(List.zipShortest(ar, br), fun((p, q)) -> sameType(p, q))
   | DEnum(t1, c1, f1), DEnum(t2, c2, f2) ->
-    t1 == t2
-    && (c1 != c2 || Stdlib.List.all(Stdlib.List.zipShortest(f1, f2), fun((p, q)) -> sameType(p, q)))
-  | DLambda(l1), DLambda(l2) -> Stdlib.List.length(l1.pats) == Stdlib.List.length(l2.pats)
+    t1 == t2 && (c1 != c2 || List.all(List.zipShortest(f1, f2), fun((p, q)) -> sameType(p, q)))
+  | DLambda(l1), DLambda(l2) -> List.length(l1.pats) == List.length(l2.pats)
   | _ -> shapeOf(a) == shapeOf(b)
 
 
@@ -1372,7 +1364,7 @@ let markLambdas(entry: FnEntry, returns: List<(Int64 * ResultCheck)>, args: Args
   | [] -> args
   | [(i, rt), ...rest] ->
     let name =
-      match Stdlib.List.getAt(entry.params, i) with
+      match List.getAt(entry.params, i) with
       | Some((n, _)) -> n
       | None -> ""
 
@@ -1384,7 +1376,7 @@ let markLambdas(entry: FnEntry, returns: List<(Int64 * ResultCheck)>, args: Args
 
     let marked =
       given
-      |> Stdlib.List.indexedMap(fun(j, a) ->
+      |> List.indexedMap(fun(j, a) ->
         match a with
         | DLambda(l) when j == i ->
           let mark =
@@ -1432,14 +1424,13 @@ let findFn(table: FnTable, id: Int64): Option<FnEntry> =
 
 /// <param entries>, sorted by id, as a balanced tree.
 let fnTable(entries: List<(Int64 * FnEntry)>): FnTable =
-  let n = Stdlib.List.length(entries)
+  let n = List.length(entries)
   if n == 0 then
     FnTable.FEnd
   else
     let half = n / 2
-    match Stdlib.List.drop(entries, half) with
-    | [(id, f), ...right] ->
-      FnTable.FNode(id, f, fnTable(Stdlib.List.take(entries, half)), fnTable(right))
+    match List.drop(entries, half) with
+    | [(id, f), ...right] -> FnTable.FNode(id, f, fnTable(List.take(entries, half)), fnTable(right))
     | [] -> FnTable.FEnd
 
 
@@ -1553,19 +1544,18 @@ let sameVarBreak(
 let varSample(v: Dval, at: VarAt): Option<Dval> =
   match at, v with
   | Whole, _ -> Some(v)
-  | Item, DList(items) -> Stdlib.List.head(items)
-  | Part(k), DTuple(a, b, rest) -> Stdlib.List.getAt([ a, b, ...rest ], k)
-  | Field(name), DRecord(_, fields) -> Stdlib.Dict.get(fields, name)
-  | CaseField(name, k), DEnum(_, c, fields) ->
-    if c == name then Stdlib.List.getAt(fields, k) else None
+  | Item, DList(items) -> List.head(items)
+  | Part(k), DTuple(a, b, rest) -> List.getAt([ a, b, ...rest ], k)
+  | Field(name), DRecord(_, fields) -> Dict.get(fields, name)
+  | CaseField(name, k), DEnum(_, c, fields) -> if c == name then List.getAt(fields, k) else None
   | Key, DDict(entries) ->
-    Stdlib.Dict.values(entries)
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun((k, _)) -> k)
+    Dict.values(entries)
+    |> List.head
+    |> Option.map(fun((k, _)) -> k)
   | Value, DDict(entries) ->
-    Stdlib.Dict.values(entries)
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun((_, v)) -> v)
+    Dict.values(entries)
+    |> List.head
+    |> Option.map(fun((_, v)) -> v)
   | _ -> None
 
 
@@ -1583,7 +1573,7 @@ let varsAt(
   | TDict(k, v) ->
     if dicts then
       [ (k, VarAt.Key), (v, VarAt.Value) ]
-      |> Stdlib.List.filterMap(fun((t, at)) ->
+      |> List.filterMap(fun((t, at)) ->
         match t with
         | TVariable(name) -> Some((name, at))
         | _ -> None)
@@ -1591,33 +1581,32 @@ let varsAt(
       []
   | TTuple(a, b, rest) ->
     [ a, b, ...rest ]
-    |> Stdlib.List.indexedMap(fun(k, p) ->
+    |> List.indexedMap(fun(k, p) ->
       match p with
       | TVariable(v) -> Some((v, VarAt.Part(k)))
       | _ -> None)
-    |> Stdlib.List.filterMap(fun x -> x)
+    |> List.filterMap(fun x -> x)
   | TCustomType(name, typeArgs) ->
     match name.resolved with
     | Ok(r) ->
       match r.name with
       | Package(h) ->
-        match Stdlib.Dict.get(types, Lower.hashOf(h)) with
+        match Dict.get(types, Lower.hashOf(h)) with
         | Some(decl) ->
-          let params = Stdlib.List.zipShortest(decl.declaration.typeParams, typeArgs)
+          let params = List.zipShortest(decl.declaration.typeParams, typeArgs)
           match decl.declaration.definition with
           | Record(fields) ->
             fields
-            |> Stdlib.List.filterMap(fun f ->
-              argVar(params, f.typ) |> Stdlib.Option.map(fun v -> (v, VarAt.Field(f.name))))
+            |> List.filterMap(fun f ->
+              argVar(params, f.typ) |> Option.map(fun v -> (v, VarAt.Field(f.name))))
           | Enum(cases) ->
             cases
-            |> Stdlib.List.map(fun c ->
+            |> List.map(fun c ->
               c.fields
-              |> Stdlib.List.indexedMap(fun(k, f) ->
-                argVar(params, f.typ)
-                |> Stdlib.Option.map(fun v -> (v, VarAt.CaseField(c.name, k))))
-              |> Stdlib.List.filterMap(fun x -> x))
-            |> Stdlib.List.flatten
+              |> List.indexedMap(fun(k, f) ->
+                argVar(params, f.typ) |> Option.map(fun v -> (v, VarAt.CaseField(c.name, k))))
+              |> List.filterMap(fun x -> x))
+            |> List.flatten
           | Alias(_) -> []
         | None -> []
     | Error(_) -> []
@@ -1631,7 +1620,7 @@ let argVar(
   : Option<String> =
   match t with
   | TVariable(tp) ->
-    match Stdlib.List.findFirst(params, fun((name, _)) -> name == tp) with
+    match List.findFirst(params, fun((name, _)) -> name == tp) with
     | Some((_, TVariable(v))) -> Some(v)
     | _ -> None
   | _ -> None
@@ -1646,25 +1635,23 @@ let sameVarChecks(
   : Checks =
   let uses =
     params
-    |> Stdlib.List.indexedMap(fun(i, p) ->
-      varsAt(types, dicts, p.typ) |> Stdlib.List.map(fun((v, at)) -> (v, (i, at, p.typ))))
-    |> Stdlib.List.flatten
+    |> List.indexedMap(fun(i, p) ->
+      varsAt(types, dicts, p.typ) |> List.map(fun((v, at)) -> (v, (i, at, p.typ))))
+    |> List.flatten
 
   let vars =
-    Stdlib.List.fold(uses, [], fun(acc, (v, _)) ->
-      if Stdlib.List.contains(acc, v) then acc else [ v, ...acc ])
+    List.fold(uses, [], fun(acc, (v, _)) -> if List.contains(acc, v) then acc else [ v, ...acc ])
 
-  Stdlib.List.fold(vars, rest, fun(acc, v) ->
+  List.fold(vars, rest, fun(acc, v) ->
     let mine =
       uses
-      |> Stdlib.List.filter(fun((u, _)) -> u == v)
-      |> Stdlib.List.map(fun((_, use)) -> use)
+      |> List.filter(fun((u, _)) -> u == v)
+      |> List.map(fun((_, use)) -> use)
 
     let params =
-      Stdlib.List.fold(mine, [], fun(ps, (i, _, _)) ->
-        if Stdlib.List.contains(ps, i) then ps else [ i, ...ps ])
+      List.fold(mine, [], fun(ps, (i, _, _)) -> if List.contains(ps, i) then ps else [ i, ...ps ])
 
-    if Stdlib.List.length(params) >= 2 then Checks.CheckSame(mine, acc) else acc)
+    if List.length(params) >= 2 then Checks.CheckSame(mine, acc) else acc)
 
 
 /// The fn-typed parameters whose result a lambda can be checked against: a type with no type
@@ -1674,23 +1661,23 @@ let lambdaReturnsOf(
   params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>)
   : List<(Int64 * ResultCheck)> =
   params
-  |> Stdlib.List.indexedMap(fun(i, p) ->
+  |> List.indexedMap(fun(i, p) ->
     match fnAlias(types, p.typ) with
     | TFn(args, TVariable(v)) ->
-      Stdlib.List.take(args, 2)
-      |> Stdlib.List.indexedMap(fun(j, a) -> (j, a))
-      |> Stdlib.List.findFirst(fun((_, a)) ->
+      List.take(args, 2)
+      |> List.indexedMap(fun(j, a) -> (j, a))
+      |> List.findFirst(fun((_, a)) ->
         match a with
         | TVariable(w) -> w == v
         | _ -> false)
-      |> Stdlib.Option.map(fun((j, _)) -> (i, ResultCheck.LikeArg(j)))
+      |> Option.map(fun((j, _)) -> (i, ResultCheck.LikeArg(j)))
     | TFn(_, ret) ->
       if Types.hasVariable(ret) then
-        Some((i, ResultCheck.FitsShape(ret, Stdlib.List.map(params, fun q -> q.typ), [])))
+        Some((i, ResultCheck.FitsShape(ret, List.map(params, fun q -> q.typ), [])))
       else
         Some((i, ResultCheck.Fits(ret)))
     | _ -> None)
-  |> Stdlib.List.filterMap(fun x -> x)
+  |> List.filterMap(fun x -> x)
 
 
 /// <param t>, or the fn type it is an alias of.
@@ -1701,7 +1688,7 @@ let fnAlias(types: Dict<String, PackageType>, t: TypeRef): TypeRef =
     | Ok(r) ->
       match r.name with
       | Package(h) ->
-        match Stdlib.Dict.get(types, Lower.hashOf(h)) with
+        match Dict.get(types, Lower.hashOf(h)) with
         | Some(decl) ->
           match decl.declaration.definition with
           | Alias(TFn(_, _) as f) -> f
@@ -1743,7 +1730,7 @@ let argMismatch(
   v: Dval)
   : Dval =
   let (name, declared) =
-    match Stdlib.List.getAt(entry.params, i) with
+    match List.getAt(entry.params, i) with
     | Some((n, pt)) ->
       (
         n,
@@ -1809,7 +1796,7 @@ let callFnTyped(
   : Dval =
   match findFn(ctx.fns, id) with
   | Some(entry) ->
-    if Stdlib.List.length(typeArgs) != Stdlib.List.length(entry.typeParams) then
+    if List.length(typeArgs) != List.length(entry.typeParams) then
       typeArgCountMismatch(entry, typeArgs)
     else
       callFnTypedEntry(ctx, entry, typeArgs, boundImpls, args)
@@ -1817,8 +1804,8 @@ let callFnTyped(
 
 
 let typeArgCountMismatch(entry: FnEntry, typeArgs: List<TypeRef>): Dval =
-  let expected = Stdlib.List.length(entry.typeParams)
-  let given = Stdlib.List.length(typeArgs)
+  let expected = List.length(entry.typeParams)
+  let given = List.length(typeArgs)
   stop(Fail.typeArgCount(entry.hash, expected, given))
 
 
@@ -1829,7 +1816,7 @@ let callFnTypedEntry(
   boundImpls: List<BoundImpl>,
   args: List<Dval>)
   : Dval =
-  if Stdlib.List.length(args) == entry.arity then
+  if List.length(args) == entry.arity then
     match entry.kind with
     | Forwards(builtin) -> forward(ctx, entry, builtin, argsOf(args))
     | _ ->
@@ -1838,11 +1825,11 @@ let callFnTypedEntry(
         | RunsMarking(returns) -> argList(markLambdas(entry, returns, argsOf(args)))
         | _ -> args
 
-      let types = Stdlib.List.zipShortest(entry.typeParams, typeArgs) |> Stdlib.Dict.fromList
+      let types = List.zipShortest(entry.typeParams, typeArgs) |> Dict.fromList
       let frame =
         Frame { fn = entry.id, args = argsOf(args), boundImpls = boundImpls, types = types }
 
-      let generic = Stdlib.Dict.size(types) != 0
+      let generic = Dict.size(types) != 0
       if generic then
         runBody(ctx, entry, frame, true, entry.typedChecks)
       else
@@ -1892,14 +1879,14 @@ let callHost(
 
 /// <param entries>, sorted by id, as a balanced tree.
 let builtinTable(entries: List<(Int64 * BuiltinEntry)>): BuiltinTable =
-  let n = Stdlib.List.length(entries)
+  let n = List.length(entries)
   if n == 0 then
     BuiltinTable.BEnd
   else
     let half = n / 2
-    match Stdlib.List.drop(entries, half) with
+    match List.drop(entries, half) with
     | [(id, b), ...right] ->
-      BuiltinTable.BNode(id, b, builtinTable(Stdlib.List.take(entries, half)), builtinTable(right))
+      BuiltinTable.BNode(id, b, builtinTable(List.take(entries, half)), builtinTable(right))
     | [] -> BuiltinTable.BEnd
 
 
@@ -1909,11 +1896,11 @@ let builtinTable(entries: List<(Int64 * BuiltinEntry)>): BuiltinTable =
 let implFor(ctx: Ctx, name: String, method_: String, v: Dval): Option<Int64> =
   let trait_ = namedType(ctx, name)
   ctx.impls
-  |> Stdlib.List.findFirst(fun((t, self, _)) -> t == trait_ && Types.fits(ctx, self, v))
-  |> Stdlib.Option.andThen(fun((_, _, methods)) ->
+  |> List.findFirst(fun((t, self, _)) -> t == trait_ && Types.fits(ctx, self, v))
+  |> Option.andThen(fun((_, _, methods)) ->
     methods
-    |> Stdlib.List.findFirst(fun((m, _)) -> m == method_)
-    |> Stdlib.Option.map(fun((_, id)) -> id))
+    |> List.findFirst(fun((m, _)) -> m == method_)
+    |> Option.map(fun((_, id)) -> id))
 
 
 /// `v.m` where <param v> has no field `m`: the one impl (of any trait) with a method `m` for
@@ -1922,11 +1909,11 @@ let implFor(ctx: Ctx, name: String, method_: String, v: Dval): Option<Int64> =
 let receiverCall(ctx: Ctx, v: Dval, method_: String, otherwise: RuntimeError): Dval =
   let found =
     ctx.impls
-    |> Stdlib.List.filterMap(fun((t, self, methods)) ->
+    |> List.filterMap(fun((t, self, methods)) ->
       if Types.fits(ctx, self, v) then
         methods
-        |> Stdlib.List.findFirst(fun((m, _)) -> m == method_)
-        |> Stdlib.Option.map(fun((_, id)) -> (t, id))
+        |> List.findFirst(fun((m, _)) -> m == method_)
+        |> Option.map(fun((_, id)) -> (t, id))
       else
         None)
 
@@ -1942,10 +1929,10 @@ let receiverCall(ctx: Ctx, v: Dval, method_: String, otherwise: RuntimeError): D
   | _ ->
     let traits =
       found
-      |> Stdlib.List.map(fun((t, _)) -> t)
-      |> Stdlib.List.unique
+      |> List.map(fun((t, _)) -> t)
+      |> List.unique
 
-    if Stdlib.List.length(traits) > 1 then
+    if List.length(traits) > 1 then
       stop(Fail.methodAmbiguous(method_, v, traits))
     else
       stop(otherwise)
@@ -1961,18 +1948,18 @@ let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>)
   | [first, ..._rest] ->
     let found =
       ctx.impls
-      |> Stdlib.List.findFirst(fun((t, self, _)) -> t == trait_ && Types.fits(ctx, self, first))
-      |> Stdlib.Option.andThen(fun((_, _, methods)) ->
+      |> List.findFirst(fun((t, self, _)) -> t == trait_ && Types.fits(ctx, self, first))
+      |> Option.andThen(fun((_, _, methods)) ->
         methods
-        |> Stdlib.List.findFirst(fun((m, _)) -> m == method_)
-        |> Stdlib.Option.map(fun((_, id)) -> id))
+        |> List.findFirst(fun((m, _)) -> m == method_)
+        |> Option.map(fun((_, id)) -> id))
 
     match found with
     | Some(id) -> callFnArgs(ctx, id, [], argsOf(args))
     | None ->
       if method_ == "display" then
         inspectValue(ctx, first)
-      else if Stdlib.List.contains(ctx.selfless, (trait_, method_)) then
+      else if List.contains(ctx.selfless, (trait_, method_)) then
         stop(Fail.noImpl(trait_, method_))
       else
         stop(Fail.missingImpl(trait_, first))
@@ -2005,7 +1992,7 @@ let checksOf(
   match params with
   | [] -> Checks.NoChecks
   | [p, ...rest] ->
-    if isVariable(p.typ) && Stdlib.Bool.not(all) then
+    if isVariable(p.typ) && Bool.not(all) then
       checksOf(types, rest, i + 1, all)
     else
       match Types.checkedHash(types, p.typ) with
@@ -2015,7 +2002,7 @@ let checksOf(
 
 /// <param f>'s bounds on a type param that a parameter is typed as directly.
 let boundsOf(f: LanguageTools.ProgramTypes.PackageFn.PackageFn): List<(Int64 * String)> =
-  Stdlib.List.filterMap(f.bounds, fun b -> boundAt(f.parameters, b))
+  List.filterMap(f.bounds, fun b -> boundAt(f.parameters, b))
 
 
 let boundAt(
@@ -2027,10 +2014,10 @@ let boundAt(
     match r.name with
     | Package(t) ->
       params
-      |> Stdlib.List.indexedMap(fun(i, p) -> (i, p.typ))
-      |> Stdlib.List.findFirst(fun((_, typ)) ->
+      |> List.indexedMap(fun(i, p) -> (i, p.typ))
+      |> List.findFirst(fun((_, typ)) ->
         typ == LanguageTools.ProgramTypes.TypeReference.TVariable(b.param))
-      |> Stdlib.Option.map(fun((i, _)) -> (i, Lower.hashOf(t)))
+      |> Option.map(fun((i, _)) -> (i, Lower.hashOf(t)))
   | Error(_) -> None
 
 
@@ -2040,7 +2027,7 @@ let brokenBound(ctx: Ctx, bounds: List<(Int64 * String)>, args: Args): Option<(S
   | [] -> None
   | [(i, trait_), ...rest] ->
     let v = argAt(args, i)
-    if Stdlib.List.any(ctx.impls, fun((t, self, _)) -> t == trait_ && Types.fits(ctx, self, v)) then
+    if List.any(ctx.impls, fun((t, self, _)) -> t == trait_ && Types.fits(ctx, self, v)) then
       brokenBound(ctx, rest, args)
     else
       Some((trait_, v))
@@ -2067,7 +2054,7 @@ let forwardsTo(fn: PackageFn): Option<String> =
     | Ok(r) ->
       match r.name with
       | Builtin(b) ->
-        if argsInOrder(args, 0, Stdlib.List.length(fn.parameters)) then
+        if argsInOrder(args, 0, List.length(fn.parameters)) then
           Some(Lower.builtinKey(b.name, b.version))
         else
           None
@@ -2096,50 +2083,44 @@ let prepareWith(
   let hostRows = Host.rows()
   // a host row runs through `callHost`, never through its entry's `run`
   let hostEntries =
-    hostRows
-    |> Stdlib.List.map(fun row -> (row.name, (fun(_ctx, args) -> Builtins.bad(row.name, args))))
+    hostRows |> List.map(fun row -> (row.name, (fun(_ctx, args) -> Builtins.bad(row.name, args))))
 
   let builtinList =
-    Stdlib.List.flatten([ Builtins.entries(), hostEntries ])
-    |> Stdlib.List.indexedMap(fun(i, (name, run)) -> (i, name, run))
+    List.flatten([ Builtins.entries(), hostEntries ])
+    |> List.indexedMap(fun(i, (name, run)) -> (i, name, run))
 
   let effects =
     hostRows
-    |> Stdlib.List.map(fun row -> (row.name, row.request))
-    |> Stdlib.Dict.fromList
+    |> List.map(fun row -> (row.name, row.request))
+    |> Dict.fromList
 
-  let builtinIds =
-    Stdlib.Dict.fromList(Stdlib.List.map(builtinList, fun((i, name, _)) -> (name, i)))
-
-  let typedList = Stdlib.List.indexedMap(Json.typedEntries(), fun(i, (name, run)) -> (i, name, run))
-  let typedIds = Stdlib.Dict.fromList(Stdlib.List.map(typedList, fun((i, name, _)) -> (name, i)))
-  let typed = Stdlib.Dict.fromList(Stdlib.List.map(typedList, fun((i, _, run)) -> (i, run)))
+  let builtinIds = Dict.fromList(List.map(builtinList, fun((i, name, _)) -> (name, i)))
+  let typedList = List.indexedMap(Json.typedEntries(), fun(i, (name, run)) -> (i, name, run))
+  let typedIds = Dict.fromList(List.map(typedList, fun((i, name, _)) -> (name, i)))
+  let typed = Dict.fromList(List.map(typedList, fun((i, _, run)) -> (i, run)))
   let builtins =
     builtinList
-    |> Stdlib.List.map(fun((i, name, run)) ->
-      (i, BuiltinEntry { name = name, run = run, effect = Stdlib.Dict.get(effects, name) }))
+    |> List.map(fun((i, name, run)) ->
+      (i, BuiltinEntry { name = name, run = run, effect = Dict.get(effects, name) }))
     |> builtinTable
 
-  let fnList = Stdlib.List.indexedMap(items.fns, fun(i, f) -> (i, f))
-  let typeDecls =
-    Stdlib.List.fold(items.types, Dict {}, fun(d, t) -> Stdlib.Dict.set(d, hashOf(t.hash), t))
-
-  let fnIds = Stdlib.Dict.fromList(Stdlib.List.map(fnList, fun((i, f)) -> (hashOf(f.hash), i)))
+  let fnList = List.indexedMap(items.fns, fun(i, f) -> (i, f))
+  let typeDecls = List.fold(items.types, Dict {}, fun(d, t) -> Dict.set(d, hashOf(t.hash), t))
+  let fnIds = Dict.fromList(List.map(fnList, fun((i, f)) -> (hashOf(f.hash), i)))
   let forwards =
     fnList
     // a fn whose lambdas get result checks keeps its own call
-    |> Stdlib.List.filter(fun((_, f)) ->
-      Stdlib.List.isEmpty(lambdaReturnsOf(typeDecls, f.parameters)))
-    |> Stdlib.List.filterMap(fun((i, f)) ->
+    |> List.filter(fun((_, f)) -> List.isEmpty(lambdaReturnsOf(typeDecls, f.parameters)))
+    |> List.filterMap(fun((i, f)) ->
       forwardsTo(f)
-      |> Stdlib.Option.andThen(fun key -> Stdlib.Dict.get(builtinIds, key))
-      |> Stdlib.Option.map(fun b -> (i, (Stdlib.List.length(f.parameters), b))))
-    |> Stdlib.Dict.fromList
+      |> Option.andThen(fun key -> Dict.get(builtinIds, key))
+      |> Option.map(fun b -> (i, (List.length(f.parameters), b))))
+    |> Dict.fromList
 
   let valueIds =
     items.values
-    |> Stdlib.List.indexedMap(fun(i, v) -> (hashOf(v.hash), i))
-    |> Stdlib.Dict.fromList
+    |> List.indexedMap(fun(i, v) -> (hashOf(v.hash), i))
+    |> Dict.fromList
 
   let names =
     Names
@@ -2147,54 +2128,52 @@ let prepareWith(
         forwards = forwards
         forwarderOf =
           forwards
-          |> Stdlib.Dict.toList
-          |> Stdlib.List.map(fun((fn, (_, b))) -> (b, fn))
-          |> Stdlib.List.groupBy(fun((b, _)) -> b)
-          |> Stdlib.List.filterMap(fun((b, fns)) ->
+          |> Dict.toList
+          |> List.map(fun((fn, (_, b))) -> (b, fn))
+          |> List.groupBy(fun((b, _)) -> b)
+          |> List.filterMap(fun((b, fns)) ->
             match fns with
             | [(_, fn)] -> Some((b, fn))
             | _ -> None)
-          |> Stdlib.Dict.fromList
+          |> Dict.fromList
         builtinIds = builtinIds
         typedIds = typedIds
         prims =
           builtinList
-          |> Stdlib.List.filterMap(fun((i, name, _)) ->
-            Lower.prim(name) |> Stdlib.Option.map(fun op -> (i, op)))
-          |> Stdlib.Dict.fromList
+          |> List.filterMap(fun((i, name, _)) -> Lower.prim(name) |> Option.map(fun op -> (i, op)))
+          |> Dict.fromList
         valueIds = valueIds
         types = typeDecls
         operators = items.wellKnown.operators }
 
   let fns =
     fnList
-    |> Stdlib.List.map(fun((i, f)) ->
-      let params = Stdlib.List.map(f.parameters, fun p -> p.name)
+    |> List.map(fun((i, f)) ->
+      let params = List.map(f.parameters, fun p -> p.name)
       (
         i,
         FnEntry
           { id = i
             hash = hashOf(f.hash)
-            arity = Stdlib.List.length(f.parameters)
+            arity = List.length(f.parameters)
             typeParams = f.typeParams
-            params = Stdlib.List.map(f.parameters, fun p -> (p.name, p.typ))
+            params = List.map(f.parameters, fun p -> (p.name, p.typ))
             // a forwarder's are checked only once its builtin raised, so dicts are looked into
             checks =
               sameVarChecks(
                 names.types,
-                Stdlib.Dict.containsKey(forwards, i),
+                Dict.containsKey(forwards, i),
                 f.parameters,
                 checksOf(names.types, f.parameters, 0, false))
             typedChecks = checksOf(names.types, f.parameters, 0, true)
             bounds = boundsOf(f)
             returnType = f.returnType
-            checkReturn = Stdlib.Bool.not(isVariable(f.returnType))
-            returnNamed =
-              Types.checkedHash(names.types, f.returnType) |> Stdlib.Option.withDefault("")
+            checkReturn = Bool.not(isVariable(f.returnType))
+            returnNamed = Types.checkedHash(names.types, f.returnType) |> Option.withDefault("")
             body =
               Lower.fnBody(names, params, returnsOf(items.wellKnown, names, f.returnType), f.body)
             kind =
-              match Stdlib.Dict.get(forwards, i) with
+              match Dict.get(forwards, i) with
               | Some((_, b)) -> EntryKind.Forwards(b)
               | None ->
                 match lambdaReturnsOf(names.types, f.parameters) with
@@ -2204,12 +2183,12 @@ let prepareWith(
 
   let impls =
     items.impls
-    |> Stdlib.List.map(fun im ->
+    |> List.map(fun im ->
       (
         im.trait_,
         im.self,
-        Stdlib.List.filterMap(im.methods, fun((m, h)) ->
-          Stdlib.Dict.get(fnIds, h) |> Stdlib.Option.map(fun id -> (m, id)))))
+        List.filterMap(im.methods, fun((m, h)) ->
+          Dict.get(fnIds, h) |> Option.map(fun id -> (m, id)))))
 
   let base =
     Ctx
@@ -2221,8 +2200,8 @@ let prepareWith(
         valueErrors = Dict {}
         impls = impls
         selfless = items.selfless
-        typeNames = Stdlib.Dict.fromList(items.typeNames)
-        namedTypes = Stdlib.Dict.fromList(items.wellKnown.types)
+        typeNames = Dict.fromList(items.typeNames)
+        namedTypes = Dict.fromList(items.wellKnown.types)
         wellKnown = items.wellKnown
         policy = policy
         testClock = None
@@ -2230,13 +2209,13 @@ let prepareWith(
         branch = Load.branchId
         host = host
         describe = noDescription
-        capture = fun(_shown, run) -> (run(), "") }
+        capture = (fun(_shown, run) -> (run(), "")) }
 
   // values come deps first, so each one's body sees the values before it
   items.values
-  |> Stdlib.List.indexedMap(fun(i, v) -> (i, v))
-  |> Stdlib.List.fold(base, fun(ctx, (i, v)) ->
+  |> List.indexedMap(fun(i, v) -> (i, v))
+  |> List.fold(base, fun(ctx, (i, v)) ->
     match run(ctx, v.body) with
-    | Ok(dv) -> { ctx with values = Stdlib.Dict.set(ctx.values, i, dv) }
-    | Error(Return(dv)) -> { ctx with values = Stdlib.Dict.set(ctx.values, i, dv) }
-    | Error(Raise(e)) -> { ctx with valueErrors = Stdlib.Dict.set(ctx.valueErrors, i, e) })
+    | Ok(dv) -> { ctx with values = Dict.set(ctx.values, i, dv) }
+    | Error(Return(dv)) -> { ctx with values = Dict.set(ctx.values, i, dv) }
+    | Error(Raise(e)) -> { ctx with valueErrors = Dict.set(ctx.valueErrors, i, e) })

@@ -22,25 +22,25 @@ type Request =
 /// The request a call to <param url> makes; `Plain(Http)` when it doesn't parse, which only a
 /// whole-effect rule covers.
 let http(method: String, url: String): Request =
-  match Stdlib.String.split(url, "://") with
+  match String.split(url, "://") with
   | [scheme, rest] ->
     let (authority, pathAndQuery) = splitAt(rest, "/", "/")
     let (path, query) = splitAt(pathAndQuery, "?", "")
-    let scheme = Stdlib.String.toLowercase(scheme)
+    let scheme = String.toLowercase(scheme)
     let (host, port) =
-      match Stdlib.String.split(authority, ":") with
-      | [h, p] -> (h, Stdlib.Int64.parse(p) |> Stdlib.Result.withDefault(-1))
+      match String.split(authority, ":") with
+      | [h, p] -> (h, Int64.parse(p) |> Result.withDefault(-1))
       | _ -> (authority, if scheme == "https" then 443 else 80)
 
-    Request.Http(Stdlib.String.toUppercase(method), scheme, host, port, path, query)
+    Request.Http(String.toUppercase(method), scheme, host, port, path, query)
   | _ -> Request.Plain(Effect.Http)
 
 
 /// <param s> before and from the first <param sep>, or all of it and <param missing>.
 let splitAt(s: String, sep: String, missing: String): (String * String) =
-  match Stdlib.String.split(s, sep) with
+  match String.split(s, sep) with
   | [only] -> (only, missing)
-  | [first, ...] -> (first, Stdlib.String.dropFirst(s, Stdlib.String.length(first)))
+  | [first, ...] -> (first, String.dropFirst(s, String.length(first)))
   | [] -> (s, missing)
 
 
@@ -74,8 +74,8 @@ let pathIn(scope: Scope<String>, path: String): Bool =
   match scope with
   | All -> true
   | Only(root) ->
-    let dir = if Stdlib.String.endsWith(root, "/") then root else root + "/"
-    path == root || Stdlib.String.startsWith(path, dir)
+    let dir = if String.endsWith(root, "/") then root else root + "/"
+    path == root || String.startsWith(path, dir)
 
 
 let covered(scope: Scope<'a>, value: 'a): Bool =
@@ -85,13 +85,13 @@ let covered(scope: Scope<'a>, value: 'a): Bool =
 
 
 let hostMatches(rule: HostRule, host: String): Bool =
-  let host = Stdlib.String.toLowercase(host)
+  let host = String.toLowercase(host)
   match rule with
   | Any -> true
-  | Exact(h) -> Stdlib.String.toLowercase(h) == host
+  | Exact(h) -> String.toLowercase(h) == host
   | SubdomainsOf(d) ->
-    let d = Stdlib.String.toLowercase(d)
-    host == d || Stdlib.String.endsWith(host, "." + d)
+    let d = String.toLowercase(d)
+    host == d || String.endsWith(host, "." + d)
 
 
 let httpPathMatches(rule: HttpPath, path: String): Bool =
@@ -134,8 +134,8 @@ let denies(rule: Rule, request: Request): Bool =
 
 /// Whether <param policy> lets <param request> through: denies win, then any allow.
 let allows(policy: Policy, request: Request): Bool =
-  Stdlib.Bool.not(Stdlib.List.any(policy.deny, fun r -> denies(r, request)))
-  && Stdlib.List.any(policy.allow, fun r -> covers(r, request))
+  Bool.not(List.any(policy.deny, fun r -> denies(r, request)))
+  && List.any(policy.allow, fun r -> covers(r, request))
 
 
 let describe(request: Request): String =
@@ -144,7 +144,7 @@ let describe(request: Request): String =
   | Env(name) -> $"env read {name}"
   | EnvList -> "env read"
   | File(write, path) -> (if write then "file write " else "file read ") + path
-  | Process(executable, args) -> Stdlib.String.join([ "process", executable, ...args ], " ")
+  | Process(executable, args) -> String.join([ "process", executable, ...args ], " ")
   | Http(method, scheme, host, port, path, query) ->
     $"http {method} {scheme}://{host}:{port}{path}{query}"
   | HttpServer(address, port) -> $"http-server {address} {port}"

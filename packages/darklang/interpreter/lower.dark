@@ -64,13 +64,13 @@ let laterFns(e: PT): List<String> =
 
 /// A name: a local if bound here, else a parameter of the enclosing fn.
 let variable(scope: Scope, name: String): Code =
-  if Stdlib.Dict.containsKey(scope.locals, name) then
+  if Dict.containsKey(scope.locals, name) then
     Code.Local(name)
   else
     match indexOf(scope.params, name, 0) with
     | Some(i) -> argCode(i)
     | None ->
-      if Stdlib.List.contains(scope.later, name) then
+      if List.contains(scope.later, name) then
         fail(
           Fail.nameNotFound(
             $"`{name}` (forward calls between nested functions aren't supported; use top-level functions instead)"))
@@ -83,30 +83,30 @@ let argCode(i: Int64): Code =
 
 
 let writesResolvedAny(name: String, es: List<PT>): Bool =
-  Stdlib.List.any(es, fun e -> writesResolved(name, e))
+  List.any(es, fun e -> writesResolved(name, e))
 
 
 let isWritten(name: String, n: NameResolution<FQFnName>): Bool =
-  n.originalName == [ name ] && Stdlib.Result.isOk(n.resolved)
+  n.originalName == [ name ] && Result.isOk(n.resolved)
 
 
 /// Whether <param e> writes <param name> alone for a fn or value it resolved to.
 let writesResolved(name: String, e: PT): Bool =
   match e with
   | EString(_, segments) ->
-    Stdlib.List.any(segments, fun s ->
+    List.any(segments, fun s ->
       match s with
       | StringText(_) -> false
       | StringInterpolation(inner) -> writesResolved(name, inner))
   | EList(_, items) -> writesResolvedAny(name, items)
   | EDict(_, entries) ->
-    Stdlib.List.any(entries, fun((k, v)) -> writesResolved(name, k) || writesResolved(name, v))
+    List.any(entries, fun((k, v)) -> writesResolved(name, k) || writesResolved(name, v))
   | ETuple(_, a, b, rest) -> writesResolvedAny(name, [ a, b, ...rest ])
-  | ERecord(_, _, _, fields) -> Stdlib.List.any(fields, fun((_, v)) -> writesResolved(name, v))
+  | ERecord(_, _, _, fields) -> List.any(fields, fun((_, v)) -> writesResolved(name, v))
   | EEnum(_, _, _, _, fields) -> writesResolvedAny(name, fields)
   | ELet(_, _, _, value, body) -> writesResolved(name, value) || writesResolved(name, body)
   | ERecordFieldAccess(_, r, _) -> writesResolved(name, r)
-  | EValue(_, n) -> n.originalName == [ name ] && Stdlib.Result.isOk(n.resolved)
+  | EValue(_, n) -> n.originalName == [ name ] && Result.isOk(n.resolved)
   | EFnName(_, n, _, _) -> isWritten(name, n)
   | EUnwrap(_, inner) -> writesResolved(name, inner)
   | EIf(_, c, t, el) ->
@@ -117,14 +117,14 @@ let writesResolved(name: String, e: PT): Bool =
         | None -> false)
   | EMatch(_, arg, cases) ->
     writesResolved(name, arg)
-    || Stdlib.List.any(cases, fun c ->
+    || List.any(cases, fun c ->
       writesResolved(name, c.rhs)
       || (match c.whenCondition with
           | Some(g) -> writesResolved(name, g)
           | None -> false))
   | EPipe(_, lhs, parts) ->
     writesResolved(name, lhs)
-    || Stdlib.List.any(parts, fun p ->
+    || List.any(parts, fun p ->
       match p with
       | EPipeVariable(_, _, args) -> writesResolvedAny(name, args)
       | EPipeLambda(_, _, body) -> writesResolved(name, body)
@@ -135,7 +135,7 @@ let writesResolved(name: String, e: PT): Bool =
   | ELambda(_, _, body) -> writesResolved(name, body)
   | EApply(_, f, _, args) -> writesResolved(name, f) || writesResolvedAny(name, args)
   | ERecordUpdate(_, r, updates) ->
-    writesResolved(name, r) || Stdlib.List.any(updates, fun((_, v)) -> writesResolved(name, v))
+    writesResolved(name, r) || List.any(updates, fun((_, v)) -> writesResolved(name, v))
   | EStatement(_, a, b) -> writesResolved(name, a) || writesResolved(name, b)
   | _ -> false
 
@@ -145,29 +145,26 @@ let fail(e: RuntimeError): Code =
 
 
 let bind(scope: Scope, names: List<String>): Scope =
-  { scope with
-      locals = Stdlib.List.fold(names, scope.locals, fun(d, n) -> Stdlib.Dict.set(d, n, true)) }
+  { scope with locals = List.fold(names, scope.locals, fun(d, n) -> Dict.set(d, n, true)) }
 
 
 let letVars(p: LetPattern): List<String> =
   match p with
   | LPVariable(_, name) -> [ name ]
-  | LPTuple(_, a, b, rest) ->
-    Stdlib.List.flatten(Stdlib.List.map([ a, b, ...rest ], fun x -> letVars(x)))
+  | LPTuple(_, a, b, rest) -> List.flatten(List.map([ a, b, ...rest ], fun x -> letVars(x)))
   | _ -> []
 
 
 let matchVars(p: MatchPattern): List<String> =
   match p with
   | MPVariable(_, name) -> [ name ]
-  | MPList(_, pats) -> Stdlib.List.flatten(Stdlib.List.map(pats, fun x -> matchVars(x)))
-  | MPListCons(_, h, t) -> Stdlib.List.concat(matchVars(h), matchVars(t))
-  | MPTuple(_, a, b, rest) ->
-    Stdlib.List.flatten(Stdlib.List.map([ a, b, ...rest ], fun x -> matchVars(x)))
-  | MPEnum(_, _, pats) -> Stdlib.List.flatten(Stdlib.List.map(pats, fun x -> matchVars(x)))
-  | MPOr(_, pats) -> Stdlib.List.flatten(Stdlib.List.map(pats, fun x -> matchVars(x)))
+  | MPList(_, pats) -> List.flatten(List.map(pats, fun x -> matchVars(x)))
+  | MPListCons(_, h, t) -> List.concat(matchVars(h), matchVars(t))
+  | MPTuple(_, a, b, rest) -> List.flatten(List.map([ a, b, ...rest ], fun x -> matchVars(x)))
+  | MPEnum(_, _, pats) -> List.flatten(List.map(pats, fun x -> matchVars(x)))
+  | MPOr(_, pats) -> List.flatten(List.map(pats, fun x -> matchVars(x)))
   | MPAs(_, inner, name) -> [ name, ...matchVars(inner) ]
-  | MPRecord(_, fields) -> Stdlib.List.flatten(Stdlib.List.map(fields, fun((_, x)) -> matchVars(x)))
+  | MPRecord(_, fields) -> List.flatten(List.map(fields, fun((_, x)) -> matchVars(x)))
   | _ -> []
 
 
@@ -177,7 +174,7 @@ let builtinKey(name: String, version: Int32): String =
 
 /// A type's hash with aliases followed.
 let resolveAlias(types: Dict<String, PackageType>, hash: String): String =
-  match Stdlib.Dict.get(types, hash) with
+  match Dict.get(types, hash) with
   | Some(t) ->
     match t.declaration.definition with
     | Alias(TCustomType(name, _)) ->
@@ -216,19 +213,16 @@ let argBindings(
 
 
 let bindingsThrough(names: Names, h: String, args: List<TypeRef>): Dict<String, TypeRef> =
-  match Stdlib.Dict.get(names.types, h) with
+  match Dict.get(names.types, h) with
   | Some(decl) ->
-    let mine = Stdlib.Dict.fromList(Stdlib.List.zipShortest(decl.declaration.typeParams, args))
+    let mine = Dict.fromList(List.zipShortest(decl.declaration.typeParams, args))
     match decl.declaration.definition with
     | Alias(TCustomType(target, targs)) ->
       match target.resolved with
       | Ok(r) ->
         match r.name with
         | Package(h2) ->
-          bindingsThrough(
-            names,
-            hashOf(h2),
-            Stdlib.List.map(targs, fun t -> Types.substitute(mine, t)))
+          bindingsThrough(names, hashOf(h2), List.map(targs, fun t -> Types.substitute(mine, t)))
       | Error(_) -> Dict {}
     | _ -> mine
   | None -> Dict {}
@@ -248,7 +242,7 @@ let parseFloat(sign: LanguageTools.Sign, whole: String, fraction: String): Optio
     | Positive -> whole + "." + fraction
     | Negative -> "-" + whole + "." + fraction
 
-  Stdlib.Float64.parse(text) |> Stdlib.Result.toOption
+  Float64.parse(text) |> Result.toOption
 
 
 let floatText(sign: LanguageTools.Sign, whole: String, fraction: String): String =
@@ -259,12 +253,12 @@ let floatText(sign: LanguageTools.Sign, whole: String, fraction: String): String
 
 let bounds(names: Names, impls: List<LanguageTools.ProgramTypes.FQFnName.BoundImpl>): List<Bound> =
   impls
-  |> Stdlib.List.filterMap(fun b ->
+  |> List.filterMap(fun b ->
     let trait_ = hashOf(b.trait_)
     match b.choice with
     | Chosen(r) ->
-      Stdlib.Dict.get(names.fnIds, hashOf(r.name))
-      |> Stdlib.Option.map(fun id ->
+      Dict.get(names.fnIds, hashOf(r.name))
+      |> Option.map(fun id ->
         Bound.Fixed(BoundImpl { param = b.param, trait_ = trait_, method_ = b.method_, fn = id }))
     | FromTypeParam(outer) -> Some(Bound.FromParam(b.param, trait_, b.method_, outer))
     | Unknown -> None)
@@ -296,7 +290,7 @@ let codeArgs(cs: List<Code>): CodeArgs =
 let builtinIdCall(names: Names, id: Int64, args: List<Code>): Code =
   match args with
   | [l, r] ->
-    match Stdlib.Dict.get(names.prims, id) with
+    match Dict.get(names.prims, id) with
     | Some(op) ->
       match r with
       | Const(DInt64(k)) -> Code.ArithInt(op, id, l, k)
@@ -306,7 +300,7 @@ let builtinIdCall(names: Names, id: Int64, args: List<Code>): Code =
 
 
 let builtinCall(names: Names, key: String, args: List<Code>): Code =
-  match Stdlib.Dict.get(names.builtinIds, key) with
+  match Dict.get(names.builtinIds, key) with
   | Some(id) -> builtinIdCall(names, id, args)
   | None -> fail(Fail.builtinNotYet(key))
 
@@ -314,11 +308,11 @@ let builtinCall(names: Names, key: String, args: List<Code>): Code =
 /// A call of the package fn <param hash>: straight to the builtin if it is a forwarder
 /// given all its args.
 let fnCall(names: Names, hash: String, bs: List<Bound>, args: List<Code>): Code =
-  match Stdlib.Dict.get(names.fnIds, hash) with
+  match Dict.get(names.fnIds, hash) with
   | Some(id) ->
-    match Stdlib.Dict.get(names.forwards, id) with
+    match Dict.get(names.forwards, id) with
     | Some((arity, builtin)) ->
-      if arity == Stdlib.List.length(args) then
+      if arity == List.length(args) then
         builtinIdCall(names, builtin, args)
       else
         Code.CallFn(id, bs, codeArgs(args))
@@ -337,22 +331,20 @@ let namedCall(
   match name.resolved with
   // the args run first, so an error in them comes before this one
   | Error(_) ->
-    Stdlib.List.fold(
-      Stdlib.List.reverse(args),
-      fail(Fail.nameNotResolved(name.originalName)),
-      fun(rest, a) -> Code.MakeTuple(a, rest, []))
+    List.fold(List.reverse(args), fail(Fail.nameNotResolved(name.originalName)), fun(rest, a) ->
+      Code.MakeTuple(a, rest, []))
   | Ok(r) ->
     match r.name with
     | Builtin(b) ->
       let key = builtinKey(b.name, b.version)
-      match Stdlib.Dict.get(names.typedIds, key) with
+      match Dict.get(names.typedIds, key) with
       | Some(id) -> Code.CallTyped(id, typeArgs, args)
       | None -> builtinCall(names, key, args)
     | Package(h) ->
       match typeArgs with
       | [] -> fnCall(names, hashOf(h), bounds(names, boundImpls), args)
       | _ ->
-        match Stdlib.Dict.get(names.fnIds, hashOf(h)) with
+        match Dict.get(names.fnIds, hashOf(h)) with
         | Some(id) -> Code.CallFnTyped(id, typeArgs, bounds(names, boundImpls), args)
         | None -> fail(Fail.fnNotFound(hashOf(h)))
     | TraitMethod(tm) ->
@@ -382,18 +374,18 @@ let namedRef(
     match r.name with
     | Builtin(b) ->
       let key = builtinKey(b.name, b.version)
-      match Stdlib.Dict.get(names.builtinIds, key) with
+      match Dict.get(names.builtinIds, key) with
       | Some(id) -> Code.FnRef(Callee.Builtin(id), [])
       | None -> fail(Fail.builtinNotYet(key))
     | Package(h) ->
-      match Stdlib.Dict.get(names.fnIds, hashOf(h)) with
+      match Dict.get(names.fnIds, hashOf(h)) with
       | Some(id) -> Code.FnRef(Callee.Package(id), bounds(names, boundImpls))
       | None -> fail(Fail.fnNotFound(hashOf(h)))
     | TraitMethod(tm) ->
       let trait_ = hashOf(tm.trait_)
       match tm.implFn with
       | Chosen(r) ->
-        match Stdlib.Dict.get(names.fnIds, hashOf(r.name)) with
+        match Dict.get(names.fnIds, hashOf(r.name)) with
         | Some(id) -> Code.FnRef(Callee.Package(id), bounds(names, boundImpls))
         | None -> fail(Fail.fnNotFound(hashOf(r.name)))
       | FromTypeParam(p) -> Code.TraitRef(trait_, tm.method_, TraitChoice.FromTypeParam(p))
@@ -438,8 +430,8 @@ let infix(
     match implFn with
     | Chosen(rn) -> fnCall(names, hashOf(rn.name), [], [ l, r ])
     | FromTypeParam(param) ->
-      let fallback = Stdlib.Dict.get(names.builtinIds, name) |> Stdlib.Option.withDefault(-1)
-      match Stdlib.List.findFirst(names.operators, fun((n, _, _)) -> n == name) with
+      let fallback = Dict.get(names.builtinIds, name) |> Option.withDefault(-1)
+      match List.findFirst(names.operators, fun((n, _, _)) -> n == name) with
       | Some((_, t, m)) -> Code.OpFromParam(param, t, m, fallback, l, r)
       | None -> builtinCall(names, name, [ l, r ])
     | Unknown -> builtinCall(names, name, [ l, r ])
@@ -451,27 +443,27 @@ let anyType(): TypeRef =
 
 /// The declared type of each field of record type <param t>.
 let fieldTypeOf(names: Names, t: String): String -> TypeRef =
-  match Stdlib.Dict.get(names.types, t) with
+  match Dict.get(names.types, t) with
   | Some(decl) ->
     match decl.declaration.definition with
     | Record(declared) ->
       (fun n ->
-         Stdlib.List.findFirst(declared, fun f -> f.name == n)
-         |> Stdlib.Option.map(fun f -> f.typ)
-         |> Stdlib.Option.withDefault(anyType()))
+         List.findFirst(declared, fun f -> f.name == n)
+         |> Option.map(fun f -> f.typ)
+         |> Option.withDefault(anyType()))
     | _ -> (fun _ -> anyType())
   | None -> (fun _ -> anyType())
 
 
 /// The declared types of the fields of case <param caseName> of enum <param t>.
 let caseFieldTypes(names: Names, t: String, caseName: String): List<TypeRef> =
-  match Stdlib.Dict.get(names.types, t) with
+  match Dict.get(names.types, t) with
   | Some(decl) ->
     match decl.declaration.definition with
     | Enum(cases) ->
-      Stdlib.List.findFirst(cases, fun c -> c.name == caseName)
-      |> Stdlib.Option.map(fun c -> Stdlib.List.map(c.fields, fun f -> f.typ))
-      |> Stdlib.Option.withDefault([])
+      List.findFirst(cases, fun c -> c.name == caseName)
+      |> Option.map(fun c -> List.map(c.fields, fun f -> f.typ))
+      |> Option.withDefault([])
     | _ -> []
   | None -> []
 
@@ -489,9 +481,9 @@ let badField(
   | [n, ...rest] ->
     if n == "" then
       Some(Fail.recordEmptyKey(update))
-    else if Stdlib.Bool.not(Stdlib.List.contains(declared, n)) then
+    else if Bool.not(List.contains(declared, n)) then
       Some(Fail.recordFieldUnknown(update, n))
-    else if Stdlib.List.contains(seen, n) then
+    else if List.contains(seen, n) then
       Some(Fail.recordFieldDuplicate(update, n))
     else
       badField(rest, declared, [ n, ...seen ], update)
@@ -499,17 +491,16 @@ let badField(
 
 /// What is wrong with a record of type <param t> given <param written> fields, if anything.
 let recordProblem(names: Names, t: String, written: List<String>): Option<RuntimeError> =
-  match Stdlib.Dict.get(names.types, t) with
+  match Dict.get(names.types, t) with
   | Some(decl) ->
     match decl.declaration.definition with
     | Record(declared) ->
-      let declaredNames = Stdlib.List.map(declared, fun f -> f.name)
+      let declaredNames = List.map(declared, fun f -> f.name)
       match badField(written, declaredNames, [], false) with
       | Some(e) -> Some(e)
       | None ->
-        Stdlib.List.findFirst(declaredNames, fun n ->
-          Stdlib.Bool.not(Stdlib.List.contains(written, n)))
-        |> Stdlib.Option.map(fun n -> Fail.recordFieldMissing(t, n))
+        List.findFirst(declaredNames, fun n -> Bool.not(List.contains(written, n)))
+        |> Option.map(fun n -> Fail.recordFieldMissing(t, n))
     | Enum(_) -> Some(Fail.notARecordType(t))
     | _ -> None
   | None -> None
@@ -517,13 +508,13 @@ let recordProblem(names: Names, t: String, written: List<String>): Option<Runtim
 
 /// What is wrong with case <param caseName> of enum <param t> given <param count> fields.
 let enumProblem(names: Names, t: String, caseName: String, count: Int64): Option<RuntimeError> =
-  match Stdlib.Dict.get(names.types, t) with
+  match Dict.get(names.types, t) with
   | Some(decl) ->
     match decl.declaration.definition with
     | Enum(cases) ->
-      match Stdlib.List.findFirst(cases, fun c -> c.name == caseName) with
+      match List.findFirst(cases, fun c -> c.name == caseName) with
       | Some(c) ->
-        let expected = Stdlib.List.length(c.fields)
+        let expected = List.length(c.fields)
         if expected == count then
           None
         else
@@ -534,7 +525,7 @@ let enumProblem(names: Names, t: String, caseName: String, count: Int64): Option
 
 
 let all(names: Names, scope: Scope, es: List<PT>): List<Code> =
-  Stdlib.List.map(es, fun e -> expr(names, scope, e))
+  List.map(es, fun e -> expr(names, scope, e))
 
 
 let expr(names: Names, scope: Scope, e: PT): Code =
@@ -557,7 +548,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
   | EFloat64Suffixed(_, sign, whole, fraction) -> float64Const(sign, whole, fraction)
   | EFloat32(_, sign, whole, fraction) ->
     match parseFloat(sign, whole, fraction) with
-    | Some(f) -> Code.Const(Dval.DFloat32(Stdlib.Float32.fromFloat64(f)))
+    | Some(f) -> Code.Const(Dval.DFloat32(Float32.fromFloat64(f)))
     | None -> fail(Fail.badLiteral(floatText(sign, whole, fraction)))
   | EDecimal(_, d) -> Code.Const(Dval.DDecimal(d))
   | EChar(_, c) -> Code.Const(Dval.DChar(c))
@@ -567,41 +558,37 @@ let expr(names: Names, scope: Scope, e: PT): Code =
     | [StringText(s)] -> Code.Const(Dval.DString(s))
     | _ ->
       segments
-      |> Stdlib.List.map(fun s ->
+      |> List.map(fun s ->
         match s with
         | StringText(t) -> Seg.Text(t)
         | StringInterpolation(inner) -> Seg.Part(expr(names, scope, inner)))
       |> Code.MakeString
   | EList(_, items) -> Code.MakeList(all(names, scope, items))
   | EDict(_, entries) ->
-    Code.MakeDict(
-      Stdlib.List.map(entries, fun((k, v)) -> (expr(names, scope, k), expr(names, scope, v))))
+    Code.MakeDict(List.map(entries, fun((k, v)) -> (expr(names, scope, k), expr(names, scope, v))))
   | ETuple(_, a, b, rest) ->
     Code.MakeTuple(expr(names, scope, a), expr(names, scope, b), all(names, scope, rest))
   | ERecord(_, typeName, typeArgs, fields) ->
     match typeHash(names, typeName) with
     | Ok(t) ->
-      match recordProblem(names, t, Stdlib.List.map(fields, fun((n, _)) -> n)) with
+      match recordProblem(names, t, List.map(fields, fun((n, _)) -> n)) with
       | Some(err) -> fail(err)
       | None ->
         let ft = fieldTypeOf(names, t)
         let b = argBindings(names, typeName, typeArgs)
         Code.MakeRecordChecked(
           t,
-          Stdlib.List.map(fields, fun((n, v)) ->
-            (n, Types.substitute(b, ft(n)), expr(names, scope, v))))
+          List.map(fields, fun((n, v)) -> (n, Types.substitute(b, ft(n)), expr(names, scope, v))))
     | Error(err) -> fail(err)
   | EEnum(_, typeName, typeArgs, caseName, fields) ->
     match typeHash(names, typeName) with
     | Ok(t) ->
-      match enumProblem(names, t, caseName, Stdlib.List.length(fields)) with
+      match enumProblem(names, t, caseName, List.length(fields)) with
       | Some(err) -> fail(err)
       | None ->
         let b = argBindings(names, typeName, typeArgs)
-        let fts =
-          caseFieldTypes(names, t, caseName) |> Stdlib.List.map(fun ft -> Types.substitute(b, ft))
-
-        Code.MakeEnumChecked(t, caseName, Stdlib.List.zipShortest(fts, all(names, scope, fields)))
+        let fts = caseFieldTypes(names, t, caseName) |> List.map(fun ft -> Types.substitute(b, ft))
+        Code.MakeEnumChecked(t, caseName, List.zipShortest(fts, all(names, scope, fields)))
     | Error(err) -> fail(err)
   | ELet(_, pat, _, value, body) ->
     match pat, value with
@@ -610,8 +597,8 @@ let expr(names: Names, scope: Scope, e: PT): Code =
         Fail.invalidName(
           $"Nested function name `{name}` (a function or value with this name already exists in scope)"))
     | LPVariable(_, name), ELambda(_, pats, lbody) ->
-      let recursive = Stdlib.Bool.not(Stdlib.Dict.containsKey(scope.locals, name))
-      let patVars = Stdlib.List.flatten(Stdlib.List.map(pats, fun p -> letVars(p)))
+      let recursive = Bool.not(Dict.containsKey(scope.locals, name))
+      let patVars = List.flatten(List.map(pats, fun p -> letVars(p)))
       let inner = if recursive then bind(scope, [ name, ...patVars ]) else bind(scope, patVars)
       Code.LetFn(
         name,
@@ -628,7 +615,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
     | Ok(r) ->
       match r.name with
       | Package(h) ->
-        match Stdlib.Dict.get(names.valueIds, hashOf(h)) with
+        match Dict.get(names.valueIds, hashOf(h)) with
         | Some(id) -> Code.Value(id)
         | None -> fail(Fail.valueNotFound(hashOf(h)))
       | Builtin(b) -> builtinCall(names, "value:" + builtinKey(b.name, b.version), [])
@@ -641,7 +628,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
       Code.UnwrapAs(c, scope.returns == "Option")
   | EIf(_, cond, thenExpr, elseExpr) ->
     let thenCode = expr(names, scope, thenExpr)
-    let elseCode = Stdlib.Option.map(elseExpr, fun x -> expr(names, scope, x))
+    let elseCode = Option.map(elseExpr, fun x -> expr(names, scope, x))
     match expr(names, scope, cond) with
     | ArithInt(op, id, l, k) ->
       if op >= 3 && op <= 6 then
@@ -652,14 +639,14 @@ let expr(names: Names, scope: Scope, e: PT): Code =
   | EMatch(_, arg, cases) ->
     Code.Match(
       expr(names, scope, arg),
-      Stdlib.List.map(cases, fun c ->
+      List.map(cases, fun c ->
         let inner = bind(scope, matchVars(c.pat))
         Case
           { pat = c.pat
-            guard = Stdlib.Option.map(c.whenCondition, fun g -> expr(names, inner, g))
+            guard = Option.map(c.whenCondition, fun g -> expr(names, inner, g))
             rhs = expr(names, inner, c.rhs) }))
   | EPipe(_, lhs, parts) ->
-    Stdlib.List.fold(parts, expr(names, scope, lhs), fun(acc, p) -> pipePart(names, scope, acc, p))
+    List.fold(parts, expr(names, scope, lhs), fun(acc, p) -> pipePart(names, scope, acc, p))
   | EInfix(_, BinOp(op), left, right, _) ->
     match op with
     | BinOpAnd -> Code.And(expr(names, scope, left), expr(names, scope, right))
@@ -671,7 +658,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
       pats,
       expr(
         names,
-        { bind(scope, Stdlib.List.flatten(Stdlib.List.map(pats, fun p -> letVars(p)))) with
+        { bind(scope, List.flatten(List.map(pats, fun p -> letVars(p)))) with
             returns = returnKind(body) },
         body))
   | EApply(_, fnExpr, typeArgs, args) ->
@@ -690,7 +677,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
   | ERecordUpdate(_, record, updates) ->
     Code.Update(
       expr(names, scope, record),
-      Stdlib.List.map(updates, fun((n, v)) -> (n, expr(names, scope, v))))
+      List.map(updates, fun((n, v)) -> (n, expr(names, scope, v))))
   | EStatement(_, first, next) -> Code.Seq(expr(names, scope, first), expr(names, scope, next))
   | ESelf(_) -> Code.Self
 
@@ -709,10 +696,7 @@ let pipePart(
     Code.Apply(
       Code.MakeLambda(
         pats,
-        expr(
-          names,
-          bind(scope, Stdlib.List.flatten(Stdlib.List.map(pats, fun p -> letVars(p)))),
-          body)),
+        expr(names, bind(scope, List.flatten(List.map(pats, fun p -> letVars(p)))), body)),
       [ acc ])
   | EPipeInfix(_, BinOp(op), right, _) ->
     match op with
@@ -725,14 +709,14 @@ let pipePart(
   | EPipeEnum(_, typeName, caseName, fields) ->
     match typeHash(names, typeName) with
     | Ok(t) ->
-      match enumProblem(names, t, caseName, Stdlib.List.length(fields) + 1) with
+      match enumProblem(names, t, caseName, List.length(fields) + 1) with
       | Some(err) -> fail(err)
       | None ->
         let fts = caseFieldTypes(names, t, caseName)
         Code.MakeEnumChecked(
           t,
           caseName,
-          Stdlib.List.zipShortest(fts, [ acc, ...all(names, scope, fields) ]))
+          List.zipShortest(fts, [ acc, ...all(names, scope, fields) ]))
     | Error(err) -> fail(err)
 
 
@@ -747,10 +731,9 @@ let fnBody(names: Names, params: List<String>, returns: String, body: PT): Code 
 let tails(code: Code): Code =
   match code with
   | CallSelf(args) -> Code.TailSelf(args)
-  | If(c, t, e) -> Code.If(c, tails(t), Stdlib.Option.map(e, fun x -> tails(x)))
-  | IfInt(op, b, l, k, t, e) ->
-    Code.IfInt(op, b, l, k, tails(t), Stdlib.Option.map(e, fun x -> tails(x)))
-  | Match(c, cases) -> Code.Match(c, Stdlib.List.map(cases, fun x -> { x with rhs = tails(x.rhs) }))
+  | If(c, t, e) -> Code.If(c, tails(t), Option.map(e, fun x -> tails(x)))
+  | IfInt(op, b, l, k, t, e) -> Code.IfInt(op, b, l, k, tails(t), Option.map(e, fun x -> tails(x)))
+  | Match(c, cases) -> Code.Match(c, List.map(cases, fun x -> { x with rhs = tails(x.rhs) }))
   | Let(p, v, rest) -> Code.Let(p, v, tails(rest))
   | LetFn(n, r, ps, b, rest) -> Code.LetFn(n, r, ps, b, tails(rest))
   | Seq(a, b) -> Code.Seq(a, tails(b))

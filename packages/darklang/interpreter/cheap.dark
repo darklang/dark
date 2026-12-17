@@ -44,7 +44,7 @@ let builtinName(table: BuiltinTable, id: Int64): Option<String> =
 
 let cheapBuiltin(ctx: Ctx, id: Int64): Bool =
   match builtinName(ctx.builtins, id) with
-  | Some(name) -> Stdlib.List.contains(cheapBuiltins(), name)
+  | Some(name) -> List.contains(cheapBuiltins(), name)
   | None -> false
 
 
@@ -70,7 +70,7 @@ let codeArgs(args: CodeArgs): List<Code> =
 
 
 let all(ctx: Ctx, codes: List<Code>, env: Env, frame: Frame, d: Int64): Bool =
-  Stdlib.List.all(codes, fun c -> code(ctx, c, env, frame, d))
+  List.all(codes, fun c -> code(ctx, c, env, frame, d))
 
 
 let code(ctx: Ctx, c: Code, env: Env, frame: Frame, d: Int64): Bool =
@@ -85,26 +85,22 @@ let code(ctx: Ctx, c: Code, env: Env, frame: Frame, d: Int64): Bool =
   | MakeLambda(_, _) -> true
   | Fail(_) -> true
   | MakeString(segs) ->
-    Stdlib.List.all(segs, fun s ->
+    List.all(segs, fun s ->
       match s with
       | Text(_) -> true
       | Part(p) -> code(ctx, p, env, frame, d))
   | MakeList(xs) -> all(ctx, xs, env, frame, d)
   | MakeDict(pairs) ->
-    Stdlib.List.all(pairs, fun((k, v)) ->
-      code(ctx, k, env, frame, d) && code(ctx, v, env, frame, d))
+    List.all(pairs, fun((k, v)) -> code(ctx, k, env, frame, d) && code(ctx, v, env, frame, d))
   | MakeTuple(a, b, rest) -> all(ctx, [ a, b, ...rest ], env, frame, d)
-  | MakeRecord(_, fields) -> Stdlib.List.all(fields, fun((_, v)) -> code(ctx, v, env, frame, d))
-  | MakeRecordChecked(_, fields) ->
-    Stdlib.List.all(fields, fun((_, _, v)) -> code(ctx, v, env, frame, d))
+  | MakeRecord(_, fields) -> List.all(fields, fun((_, v)) -> code(ctx, v, env, frame, d))
+  | MakeRecordChecked(_, fields) -> List.all(fields, fun((_, _, v)) -> code(ctx, v, env, frame, d))
   | MakeEnum(_, _, fields) -> all(ctx, fields, env, frame, d)
-  | MakeEnumChecked(_, _, fields) ->
-    Stdlib.List.all(fields, fun((_, v)) -> code(ctx, v, env, frame, d))
+  | MakeEnumChecked(_, _, fields) -> List.all(fields, fun((_, v)) -> code(ctx, v, env, frame, d))
   | Let(_, a, b) -> all(ctx, [ a, b ], env, frame, d)
   | Field(a, _) -> code(ctx, a, env, frame, d)
   | Update(a, fields) ->
-    code(ctx, a, env, frame, d)
-    && Stdlib.List.all(fields, fun((_, v)) -> code(ctx, v, env, frame, d))
+    code(ctx, a, env, frame, d) && List.all(fields, fun((_, v)) -> code(ctx, v, env, frame, d))
   | Unwrap(a) -> code(ctx, a, env, frame, d)
   | UnwrapAs(a, _) -> code(ctx, a, env, frame, d)
   | If(a, b, e) ->
@@ -119,7 +115,7 @@ let code(ctx: Ctx, c: Code, env: Env, frame: Frame, d: Int64): Bool =
         | None -> true)
   | Match(a, cases) ->
     code(ctx, a, env, frame, d)
-    && Stdlib.List.all(cases, fun k ->
+    && List.all(cases, fun k ->
       code(ctx, k.rhs, env, frame, d)
       && (match k.guard with
           | Some(g) -> code(ctx, g, env, frame, d)

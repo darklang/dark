@@ -15,22 +15,62 @@ type TokenKind = Lexer.TokenKind
 
 type Code =
   | Expected
+
   | Unclosed
+
   | Escape
+
   | IntRange
+
   | FloatPrecision
+
   | FloatOverflow
+
   | FloatUnderflow
+
   | FloatInvalid
+
   | TooDeep
+
   | Unexpected
+
   | PipeSegment
+
   | Pattern
+
   | Interpolation
+
   | Bound
+
   | Lex
+
   | InternalLoop
-  | Validation
+
+  /// one of the F# validator's codes, `VALIDATION-...`
+  | Validation(String)
+
+
+/// The code `Builtin.parse` gives a diagnostic: stable across releases, so editors and
+/// tests key on it rather than on the message.
+let codeText(c: Code): String =
+  match c with
+  | Expected -> "PARSE-EXPECTED"
+  | Unclosed -> "PARSE-UNCLOSED"
+  | Escape -> "PARSE-ESCAPE"
+  | IntRange -> "PARSE-INT-RANGE"
+  | FloatPrecision -> "PARSE-FLOAT-PRECISION"
+  | FloatOverflow -> "PARSE-FLOAT-OVERFLOW"
+  | FloatUnderflow -> "PARSE-FLOAT-UNDERFLOW"
+  | FloatInvalid -> "PARSE-FLOAT-INVALID"
+  | TooDeep -> "PARSE-TOO-DEEP"
+  | Unexpected -> "PARSE-UNEXPECTED"
+  | PipeSegment -> "PARSE-PIPE-SEGMENT"
+  | Pattern -> "PARSE-PATTERN"
+  | Interpolation -> "PARSE-INTERPOLATION"
+  | Bound -> "PARSE-BOUND"
+  | Lex -> "LEX"
+  | InternalLoop -> "PARSE-INTERNAL-LOOP"
+  | Validation(code) -> code
 
 
 /// Replace <param range> with <param text>.
@@ -107,10 +147,10 @@ type Parser<'a> = (Input, St) -> ('a * St)
 // --- tokens ---
 
 let token(inp: Input, i: Int64): Token =
-  match Stdlib.List.getAt(inp.tokens, i) with
+  match List.getAt(inp.tokens, i) with
   | Some(t) -> t
   | None ->
-    match Stdlib.List.last(inp.tokens) with
+    match List.last(inp.tokens) with
     | Some(t) -> t
     | None ->
       let p = Point { row = 0, column = 0 }
@@ -144,7 +184,7 @@ let txt(inp: Input, i: Int64): String =
 
 let docOf(inp: Input, i: Int64): String =
   if i < inp.count then
-    (token(inp, i)).docComment |> Stdlib.Option.withDefault("")
+    (token(inp, i)).docComment |> Option.withDefault("")
   else
     ""
 
@@ -240,9 +280,9 @@ let foundDesc(inp: Input, i: Int64): String =
   if i >= inp.count || tok(inp, i) == TokenKind.TEOF then
     "end of file"
   else
-    let t = Stdlib.String.replaceAll(txt(inp, i), "\n", "\\n")
-    if Stdlib.String.length(t) > 24 then
-      "'" + Stdlib.String.first(t, 24) + "…'"
+    let t = String.replaceAll(txt(inp, i), "\n", "\\n")
+    if String.length(t) > 24 then
+      "'" + String.first(t, 24) + "…'"
     else
       "'" + t + "'"
 
@@ -271,7 +311,7 @@ val reservedKinds: List<TokenKind> =
 
 /// A reserved word other than `true`, `false` and `_`.
 let isKeyword(k: TokenKind): Bool =
-  Stdlib.List.contains(reservedKinds, k)
+  List.contains(reservedKinds, k)
 
 
 let keywordHint(inp: Input, i: Int64): String =
@@ -374,8 +414,7 @@ let withStmtColExact(inp: Input, st: St, col: Int64, p: Parser<'a>): ('a * St) =
 
 let barStartsArm(inp: Input, st: St, i: Int64): Bool =
   let r = rng(inp, i)
-  Stdlib.List.any(st.matchArms, fun((armRow, armCol)) ->
-    r.start.row == armRow || r.start.column == armCol)
+  List.any(st.matchArms, fun((armRow, armCol)) -> r.start.row == armRow || r.start.column == armCol)
 
 
 let declBarrier(inp: Input, st: St, k: Int64): Bool =
@@ -497,33 +536,25 @@ let isRecoveryBarrier(t: TokenKind): Bool =
 
 /// After a failed parse at <param i>: skip the token unless the enclosing construct needs it.
 let recoverPast(inp: Input, i: Int64): Int64 =
-  if i < inp.count && Stdlib.Bool.not(isRecoveryBarrier(tok(inp, i))) then
-    i + 1
-  else
-    i
+  if i < inp.count && Bool.not(isRecoveryBarrier(tok(inp, i))) then i + 1 else i
 
 
 let isUpperIdentifier(name: String): Bool =
-  let rest =
-    if Stdlib.String.startsWith(name, "__") then
-      Stdlib.String.dropFirst(name, 2)
-    else
-      name
-
-  match Stdlib.String.head(rest) with
-  | Some(c) -> Stdlib.Char.isUppercase(c)
+  let rest = if String.startsWith(name, "__") then String.dropFirst(name, 2) else name
+  match String.head(rest) with
+  | Some(c) -> Char.isUppercase(c)
   | None -> false
 
 
 let startsUpper(name: String): Bool =
-  match Stdlib.String.head(name) with
-  | Some(c) -> Stdlib.Char.isUppercase(c)
+  match String.head(name) with
+  | Some(c) -> Char.isUppercase(c)
   | None -> false
 
 
 let startsLowerOrUnderscore(name: String): Bool =
-  match Stdlib.String.head(name) with
-  | Some(c) -> Stdlib.Char.isLowercase(c) || c == '_'
+  match String.head(name) with
+  | Some(c) -> Char.isLowercase(c) || c == '_'
   | None -> false
 
 
@@ -560,14 +591,14 @@ let separatedFrom(
   : (List<(Range * 'a)> * St) =
   let m = st.index
   if tok(inp, m) != sep then
-    (Stdlib.List.reverse(itemsRev), st)
+    (List.reverse(itemsRev), st)
   else
     let (item, st2) = p(inp, at(st, m + 1))
     let itemsRev = [ (rng(inp, m), item), ...itemsRev ]
     if st2.index > m then
       separatedFrom(inp, st2, sep, p, itemsRev)
     else
-      (Stdlib.List.reverse(itemsRev), at(st2, m))
+      (List.reverse(itemsRev), at(st2, m))
 
 
 /// Like `separated`, but a parse that makes no progress skips the separator and goes on, and
@@ -592,7 +623,7 @@ let separatedSkippingFrom(
   : (List<(Range * 'a)> * St) =
   let m = st.index
   if tok(inp, m) != sep || stopAtPendingGt && st.pendingGt > 0 then
-    (Stdlib.List.reverse(itemsRev), st)
+    (List.reverse(itemsRev), st)
   else
     let (item, st2) = p(inp, at(st, m + 1))
     let next = if st2.index > m then st2.index else m + 1
@@ -619,19 +650,19 @@ let expect(inp: Input, st: St, kind: TokenKind, what: String): (Range * St) =
 
 /// Placeholder names, one per item: `a, b` for two.
 let placeholders(count: Int64): List<String> =
-  let names = Stdlib.List.take([ "a", "b", "c", "d", "e", "f", "g", "h" ], count)
-  if count > 8 then Stdlib.List.append(names, "...") else names
+  let names = List.take([ "a", "b", "c", "d", "e", "f", "g", "h" ], count)
+  if count > 8 then List.append(names, "...") else names
 
 
 let pointAtOrAfter(a: Point, b: Point): Bool =
-  Stdlib.Bool.not(pointBefore(a, b))
+  Bool.not(pointBefore(a, b))
 
 
 /// For each range, what was written there when it is one token, else a placeholder.
 let writtenOrPlaceholders(inp: Input, ranges: List<Range>): List<String> =
   let written = fun r ->
     let inside =
-      Stdlib.List.filter(inp.tokens, fun t ->
+      List.filter(inp.tokens, fun t ->
         pointBefore(t.range.start, t.range.end_)
         && pointAtOrAfter(t.range.start, r.start)
         && pointAtOrAfter(r.end_, t.range.end_))
@@ -640,15 +671,15 @@ let writtenOrPlaceholders(inp: Input, ranges: List<Range>): List<String> =
     | [t] -> Some(t.text)
     | _ -> None
 
-  Stdlib.List.indexedMap(placeholders(Stdlib.List.length(ranges)), fun(i, p) ->
-    match Stdlib.List.getAt(ranges, i) with
-    | Some(r) -> written(r) |> Stdlib.Option.withDefault(p)
+  List.indexedMap(placeholders(List.length(ranges)), fun(i, p) ->
+    match List.getAt(ranges, i) with
+    | Some(r) -> written(r) |> Option.withDefault(p)
     | None -> p)
 
 
 /// "write `Ok(5)` rather than `Ok 5`"
 let spacedHint(name: String, shown: List<String>): String =
-  $"write `{name}({Stdlib.String.join(shown, ", ")})` rather than `{name} {Stdlib.String.join(shown, " ")}`"
+  $"write `{name}({String.join(shown, ", ")})` rather than `{name} {String.join(shown, " ")}`"
 
 
 val escapeForms =
@@ -661,7 +692,7 @@ let escapeMessage(what: String, content: String, index: Int64): String =
   let src = Lexer.source(content)
   let afterSlash = Lexer.at(src, index + 1)
   let nulThenDigit = afterSlash == 48 && Lexer.isDigitAt(src, index + 2)
-  let pastAscii = afterSlash == 120 && Stdlib.Option.isSome(Lexer.hexValue(src, index + 2, 2))
+  let pastAscii = afterSlash == 120 && Option.isSome(Lexer.hexValue(src, index + 2, 2))
   if nulThenDigit then
     "Invalid escape in "
     + what
@@ -681,25 +712,25 @@ let escapeMessage(what: String, content: String, index: Int64): String =
 
 /// Escapes, one-grapheme chars and lone `}` in every literal, before parsing.
 let validateLiterals(inp: Input): List<Diagnostic> =
-  Stdlib.List.map(inp.tokens, fun t -> literalIssues(t)) |> Stdlib.List.flatten
+  List.map(inp.tokens, fun t -> literalIssues(t)) |> List.flatten
 
 
 let literalIssues(t: Token): List<Diagnostic> =
   match t.kind with
   | TStringLit(_) ->
-    if Stdlib.String.startsWith(t.text, "\"\"\"") then
+    if String.startsWith(t.text, "\"\"\"") then
       []
     else
       escapeIssues(t, "string literal", Lexer.stripDelims(t.text, "\"", "\""))
   | TCharLit(value) ->
-    Stdlib.List.concat(
+    List.concat(
       escapeIssues(t, "character literal", Lexer.stripDelims(t.text, "'", "'")),
-      if Stdlib.String.length(value) == 1 then
+      if String.length(value) == 1 then
         []
       else
         [ tokenDiag(t, Code.Escape, "Character literal must contain exactly one grapheme") ])
   | TInterpString ->
-    if Stdlib.String.startsWith(t.text, "$\"\"\"") then
+    if String.startsWith(t.text, "$\"\"\"") then
       if Lexer.hasSingleCloseBraceInterp(Lexer.stripDelims(t.text, "$\"\"\"", "\"\"\""), true) then
         [ tokenDiag(
             t,
@@ -719,7 +750,7 @@ let escapeIssues(t: Token, what: String, content: String): List<Diagnostic> =
 
 
 let interpIssues(t: Token, inner: String): List<Diagnostic> =
-  Stdlib.List.concat(
+  List.concat(
     (match Lexer.invalidEscapeInterpAt(inner) with
      | Some(index) ->
        [ tokenDiag(t, Code.Escape, escapeMessage("interpolated string", inner, index)) ]
@@ -748,31 +779,31 @@ let withFix(st: St, edit: Edit): St =
 /// A fix that writes <param name>(a, b) for `name a b`, when every item is one token.
 let spacedFix(range: Range, name: String, inp: Input, ranges: List<Range>): Option<Edit> =
   let shown = writtenOrPlaceholders(inp, ranges)
-  let placeholder = placeholders(Stdlib.List.length(ranges))
+  let placeholder = placeholders(List.length(ranges))
   if
-    Stdlib.List.any(Stdlib.List.indexedMap(shown, fun(i, s) -> (i, s)), fun((i, s)) ->
-      Stdlib.List.getAt(placeholder, i) == Some(s))
+    List.any(List.indexedMap(shown, fun(i, s) -> (i, s)), fun((i, s)) ->
+      List.getAt(placeholder, i) == Some(s))
   then
     None
   else
-    Some(Edit { range = range, text = $"{name}({Stdlib.String.join(shown, ", ")})" })
+    Some(Edit { range = range, text = $"{name}({String.join(shown, ", ")})" })
 
 
 /// What was written across <param range>, token by token, when nothing but the tokens' own
 /// text lies between them.
 let sourceText(inp: Input, range: Range): Option<String> =
   let inside =
-    Stdlib.List.filter(inp.tokens, fun t ->
+    List.filter(inp.tokens, fun t ->
       pointAtOrAfter(t.range.start, range.start)
       && pointAtOrAfter(range.end_, t.range.end_)
       && t.kind != TokenKind.TEOF)
 
   let gapless =
-    Stdlib.List.all(Stdlib.List.zipShortest(inside, Stdlib.List.drop(inside, 1)), fun((a, b)) ->
+    List.all(List.zipShortest(inside, List.drop(inside, 1)), fun((a, b)) ->
       a.range.end_ == b.range.start)
 
-  if gapless && Stdlib.Bool.not(Stdlib.List.isEmpty(inside)) then
-    Some(Stdlib.String.join(Stdlib.List.map(inside, fun t -> t.text), ""))
+  if gapless && Bool.not(List.isEmpty(inside)) then
+    Some(String.join(List.map(inside, fun t -> t.text), ""))
   else
     None
 

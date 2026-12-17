@@ -55,8 +55,8 @@ let parseKind(kind: Kind, code: String): Parsed =
     | PartialSave -> Decls.ItemScope.Module
 
   let lexed = Lexer.lex(code)
-  let inp = Core.Input { tokens = lexed.tokens, count = Stdlib.List.length(lexed.tokens) }
-  let lexDiagnostics = Stdlib.List.map(lexed.diagnostics, fun d -> lexDiagnostic(d))
+  let inp = Core.Input { tokens = lexed.tokens, count = List.length(lexed.tokens) }
+  let lexDiagnostics = List.map(lexed.diagnostics, fun d -> lexDiagnostic(d))
   let partialSave =
     match kind with
     | PartialSave -> Some(lexDiagnostics)
@@ -74,18 +74,16 @@ let parseKind(kind: Kind, code: String): Parsed =
   let file =
     WrittenTypes.SourceFile.SourceFile
       { range = fileRange
-        declarations = Stdlib.List.filterMap(items, fun d -> Decls.sourceFileDeclaration(d))
+        declarations = List.filterMap(items, fun d -> Decls.sourceFileDeclaration(d))
         exprsToEval =
-          Stdlib.List.concat(
-            exprs,
-            Stdlib.List.flatten(Stdlib.List.map(items, fun d -> Decls.assertionExprs(d)))) }
+          List.concat(exprs, List.flatten(List.map(items, fun d -> Decls.assertionExprs(d)))) }
 
   // in source order; equal positions keep the order they were found in
   let syntax =
-    Stdlib.List.concat(lexDiagnostics, parseDiagnostics)
-    |> Stdlib.List.indexedMap(fun(i, d) -> (i, d))
-    |> Stdlib.List.sortBy(fun((i, d)) -> (d.range.start.row, d.range.start.column, i))
-    |> Stdlib.List.map(fun((_, d)) -> d)
+    List.concat(lexDiagnostics, parseDiagnostics)
+    |> List.indexedMap(fun(i, d) -> (i, d))
+    |> List.sortBy(fun((i, d)) -> (d.range.start.row, d.range.start.column, i))
+    |> List.map(fun((_, d)) -> d)
 
   // the tree's own rules only once it parsed cleanly: recovery nodes would mislead them
   let diagnostics =
@@ -97,15 +95,22 @@ let parseKind(kind: Kind, code: String): Parsed =
   Parsed { parsed = Some(WrittenTypes.ParsedFile.SourceFile(file)), diagnostics = diagnostics }
 
 
-/// What `Builtin.parse` returns: the tree, and the diagnostics as (range, message).
-let parse(
-  kind: FileKind,
-  code: String)
-  : (Option<WrittenTypes.ParsedFile> * List<(Range * String)>) =
+/// What `Builtin.parse` returns: the tree, and the diagnostics.
+let parse(kind: FileKind, code: String): (Option<WrittenTypes.ParsedFile> * List<Diagnostic>) =
   parseAs(kindOf(kind), code)
 
 
 /// `parse`, for a <param kind> of the parser's own.
-let parseAs(kind: Kind, code: String): (Option<WrittenTypes.ParsedFile> * List<(Range * String)>) =
+let parseAs(kind: Kind, code: String): (Option<WrittenTypes.ParsedFile> * List<Diagnostic>) =
   let r = parseKind(kind, code)
-  (r.parsed, Stdlib.List.map(r.diagnostics, fun d -> (d.range, d.message)))
+  (r.parsed, List.map(r.diagnostics, fun d -> asBuiltin(d)))
+
+
+/// <param d> as `Builtin.parse` gives it.
+let asBuiltin(d: Core.Diagnostic): Diagnostic =
+  Diagnostic
+    { range = d.range
+      code = Core.codeText(d.code)
+      message = d.message
+      related = d.related
+      hint = d.hint }

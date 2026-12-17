@@ -45,7 +45,7 @@ let fitsNow(ctx: Ctx, t: SelfType, v: Dval): Bool =
     | _ -> false
   | TupleOf(n) ->
     match v with
-    | DTuple(_, _, rest) -> Stdlib.List.length(rest) + 2 == n
+    | DTuple(_, _, rest) -> List.length(rest) + 2 == n
     | _ -> false
   | FnOf ->
     match v with
@@ -64,27 +64,27 @@ let substitute(
   types: Dict<String, LanguageTools.ProgramTypes.TypeReference>,
   t: LanguageTools.ProgramTypes.TypeReference)
   : LanguageTools.ProgramTypes.TypeReference =
-  if Stdlib.Dict.size(types) == 0 then
+  if Dict.size(types) == 0 then
     t
   else
     match t with
-    | TVariable(name) -> Stdlib.Dict.get(types, name) |> Stdlib.Option.withDefault(t)
+    | TVariable(name) -> Dict.get(types, name) |> Option.withDefault(t)
     | TList(inner) -> LanguageTools.ProgramTypes.TypeReference.TList(substitute(types, inner))
     | TStream(inner) -> LanguageTools.ProgramTypes.TypeReference.TStream(substitute(types, inner))
     | TTuple(a, b, rest) ->
       LanguageTools.ProgramTypes.TypeReference.TTuple(
         substitute(types, a),
         substitute(types, b),
-        Stdlib.List.map(rest, fun x -> substitute(types, x)))
+        List.map(rest, fun x -> substitute(types, x)))
     | TDict(k, v) ->
       LanguageTools.ProgramTypes.TypeReference.TDict(substitute(types, k), substitute(types, v))
     | TCustomType(name, args) ->
       LanguageTools.ProgramTypes.TypeReference.TCustomType(
         name,
-        Stdlib.List.map(args, fun x -> substitute(types, x)))
+        List.map(args, fun x -> substitute(types, x)))
     | TFn(args, ret) ->
       LanguageTools.ProgramTypes.TypeReference.TFn(
-        Stdlib.List.map(args, fun x -> substitute(types, x)),
+        List.map(args, fun x -> substitute(types, x)),
         substitute(types, ret))
     | _ -> t
 
@@ -105,16 +105,16 @@ let valueType(ctx: Ctx, v: Dval): LanguageTools.RuntimeTypes.ValueType =
       LanguageTools.RuntimeTypes.KnownType.KTTuple(
         valueType(ctx, a),
         valueType(ctx, b),
-        Stdlib.List.map(rest, fun x -> valueType(ctx, x))))
-  | DRecord(t, fields) -> customType(ctx, t, (fun name -> Stdlib.Dict.get(fields, name)), "")
+        List.map(rest, fun x -> valueType(ctx, x))))
+  | DRecord(t, fields) -> customType(ctx, t, (fun name -> Dict.get(fields, name)), "")
   | DEnum(t, caseName, fields) ->
     customType(
       ctx,
       t,
       (fun name ->
-         Stdlib.Int64.parse(name)
-         |> Stdlib.Result.toOption
-         |> Stdlib.Option.andThen(fun i -> Stdlib.List.getAt(fields, i))),
+         Int64.parse(name)
+         |> Result.toOption
+         |> Option.andThen(fun i -> List.getAt(fields, i))),
       caseName)
   | _ -> Convert.valueType(v)
 
@@ -142,23 +142,22 @@ let customType(
   caseName: String)
   : LanguageTools.RuntimeTypes.ValueType =
   let args =
-    match Stdlib.Dict.get(ctx.names.types, t) with
+    match Dict.get(ctx.names.types, t) with
     | Some(decl) ->
       let typed =
         match decl.declaration.definition with
-        | Record(fields) -> Stdlib.List.map(fields, fun f -> (f.name, f.typ))
+        | Record(fields) -> List.map(fields, fun f -> (f.name, f.typ))
         | Enum(cases) ->
-          match Stdlib.List.findFirst(cases, fun c -> c.name == caseName) with
-          | Some(c) -> Stdlib.List.indexedMap(c.fields, fun(i, f) -> ($"{i}", f.typ))
+          match List.findFirst(cases, fun c -> c.name == caseName) with
+          | Some(c) -> List.indexedMap(c.fields, fun(i, f) -> ($"{i}", f.typ))
           | None -> []
         | Alias(_) -> []
 
       // each field typed by the param fills in what the ones before it left unknown
-      Stdlib.List.map(decl.declaration.typeParams, fun p ->
+      List.map(decl.declaration.typeParams, fun p ->
         typed
-        |> Stdlib.List.filter(fun((_, ft)) ->
-          ft == LanguageTools.ProgramTypes.TypeReference.TVariable(p))
-        |> Stdlib.List.fold(LanguageTools.RuntimeTypes.ValueType.Unknown, fun(acc, (name, _)) ->
+        |> List.filter(fun((_, ft)) -> ft == LanguageTools.ProgramTypes.TypeReference.TVariable(p))
+        |> List.fold(LanguageTools.RuntimeTypes.ValueType.Unknown, fun(acc, (name, _)) ->
           match field(name) with
           | Some(x) -> filledIn(acc, valueType(ctx, x))
           | None -> acc))
@@ -175,7 +174,7 @@ let unaliased(
   let all(
     ts: List<LanguageTools.ProgramTypes.TypeReference>)
     : List<LanguageTools.ProgramTypes.TypeReference> =
-    Stdlib.List.map(ts, fun x -> unaliased(ctx, x))
+    List.map(ts, fun x -> unaliased(ctx, x))
 
   match t with
   | TList(inner) -> LanguageTools.ProgramTypes.TypeReference.TList(unaliased(ctx, inner))
@@ -190,14 +189,14 @@ let unaliased(
       match name.resolved with
       | Ok(r) ->
         match r.name with
-        | Package(h) -> Stdlib.Dict.get(ctx.names.types, Lower.hashOf(h))
+        | Package(h) -> Dict.get(ctx.names.types, Lower.hashOf(h))
       | Error(_) -> None
 
     match decl with
     | Some(d) ->
       match d.declaration.definition with
       | Alias(target) ->
-        let bindings = Stdlib.Dict.fromList(Stdlib.List.zipShortest(d.declaration.typeParams, args))
+        let bindings = Dict.fromList(List.zipShortest(d.declaration.typeParams, args))
         unaliased(ctx, substitute(bindings, target))
       | _ -> LanguageTools.ProgramTypes.TypeReference.TCustomType(name, all(args))
     | None -> LanguageTools.ProgramTypes.TypeReference.TCustomType(name, all(args))
@@ -215,15 +214,15 @@ let bindVariables(
   | TVariable(name), _ ->
     match valueType(ctx, v) with
     | Unknown -> acc
-    | vt -> if Stdlib.Dict.containsKey(acc, name) then acc else Stdlib.Dict.set(acc, name, vt)
+    | vt -> if Dict.containsKey(acc, name) then acc else Dict.set(acc, name, vt)
   | TList(inner), DList([first, ...]) -> bindVariables(ctx, inner, first, acc)
   | TDict(_, inner), DDict(entries) ->
-    match Stdlib.Dict.values(entries) with
+    match Dict.values(entries) with
     | [(_, first), ...] -> bindVariables(ctx, inner, first, acc)
     | [] -> acc
   | TTuple(a, b, rest), DTuple(x, y, more) ->
-    Stdlib.List.zipShortest([ a, b, ...rest ], [ x, y, ...more ])
-    |> Stdlib.List.fold(acc, fun(acc, (t, v)) -> bindVariables(ctx, t, v, acc))
+    List.zipShortest([ a, b, ...rest ], [ x, y, ...more ])
+    |> List.fold(acc, fun(acc, (t, v)) -> bindVariables(ctx, t, v, acc))
   | _ -> acc
 
 
@@ -233,9 +232,9 @@ let hasVariable(t: LanguageTools.ProgramTypes.TypeReference): Bool =
   | TList(x) -> hasVariable(x)
   | TDict(k, v) -> hasVariable(k) || hasVariable(v)
   | TStream(x) -> hasVariable(x)
-  | TTuple(a, b, rest) -> Stdlib.List.any([ a, b, ...rest ], fun x -> hasVariable(x))
-  | TCustomType(_, args) -> Stdlib.List.any(args, fun x -> hasVariable(x))
-  | TFn(args, ret) -> hasVariable(ret) || Stdlib.List.any(args, fun x -> hasVariable(x))
+  | TTuple(a, b, rest) -> List.any([ a, b, ...rest ], fun x -> hasVariable(x))
+  | TCustomType(_, args) -> List.any(args, fun x -> hasVariable(x))
+  | TFn(args, ret) -> hasVariable(ret) || List.any(args, fun x -> hasVariable(x))
   | _ -> false
 
 
@@ -282,10 +281,7 @@ let checkedHash(
   : Option<String> =
   match t with
   | TCustomType(_, args) ->
-    if Stdlib.List.all(args, fun a -> isVariable(a)) then
-      namedHash(types, t)
-    else
-      None
+    if List.all(args, fun a -> isVariable(a)) then namedHash(types, t) else None
   | _ -> None
 
 
@@ -300,7 +296,7 @@ let namedHash(
       match r.name with
       | Package(h) ->
         let hash = Lower.hashOf(h)
-        match Stdlib.Dict.get(types, hash) with
+        match Dict.get(types, hash) with
         | Some(decl) ->
           match decl.declaration.definition with
           | Alias(_) -> None
@@ -413,7 +409,7 @@ let fitsTypeNow(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval):
     match v with
     // items agree with each other (lists are checked as they are built), so the first speaks for all
     | DList(items) ->
-      match Stdlib.List.head(items) with
+      match List.head(items) with
       | None -> true
       | Some(first) -> fitsType(ctx, inner, first)
     | _ -> false
@@ -424,11 +420,10 @@ let fitsTypeNow(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval):
   | TTuple(a, b, rest) ->
     match v with
     | DTuple(x, y, more) ->
-      Stdlib.List.length(rest) == Stdlib.List.length(more)
+      List.length(rest) == List.length(more)
       && fitsType(ctx, a, x)
       && fitsType(ctx, b, y)
-      && Stdlib.List.all(Stdlib.List.zipShortest(rest, more), fun((tt, vv)) ->
-        fitsType(ctx, tt, vv))
+      && List.all(List.zipShortest(rest, more), fun((tt, vv)) -> fitsType(ctx, tt, vv))
     | _ -> false
   | TFn(_, _) ->
     match v with
@@ -442,20 +437,18 @@ let fitsTypeNow(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval):
       match r.name with
       | Package(h) ->
         let hash = Lower.hashOf(h)
-        match Stdlib.Dict.get(ctx.names.types, hash) with
+        match Dict.get(ctx.names.types, hash) with
         | Some(decl) ->
-          let bindings =
-            Stdlib.Dict.fromList(Stdlib.List.zipShortest(decl.declaration.typeParams, args))
-
+          let bindings = Dict.fromList(List.zipShortest(decl.declaration.typeParams, args))
           match decl.declaration.definition with
           | Alias(target) -> fitsType(ctx, substitute(bindings, target), v)
           | Record(declared) ->
             match v with
             | DRecord(vh, values) ->
               vh == Eval.resolveAlias(ctx, hash)
-              && (Stdlib.List.isEmpty(args)
-                  || Stdlib.List.all(declared, fun f ->
-                    match Stdlib.Dict.get(values, f.name) with
+              && (List.isEmpty(args)
+                  || List.all(declared, fun f ->
+                    match Dict.get(values, f.name) with
                     | Some(fv) -> fitsType(ctx, substitute(bindings, f.typ), fv)
                     | None -> true))
             | _ -> false
@@ -463,10 +456,10 @@ let fitsTypeNow(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval):
             match v with
             | DEnum(vh, caseName, fields) ->
               vh == Eval.resolveAlias(ctx, hash)
-              && (Stdlib.List.isEmpty(args)
-                  || (match Stdlib.List.findFirst(cases, fun c -> c.name == caseName) with
+              && (List.isEmpty(args)
+                  || (match List.findFirst(cases, fun c -> c.name == caseName) with
                       | Some(c) ->
-                        Stdlib.List.all(Stdlib.List.zipShortest(c.fields, fields), fun((f, fv)) ->
+                        List.all(List.zipShortest(c.fields, fields), fun((f, fv)) ->
                           fitsType(ctx, substitute(bindings, f.typ), fv))
                       | None -> true))
             | _ -> false

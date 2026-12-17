@@ -148,8 +148,7 @@ let rows(): List<EffectRow> =
   let row = fun(name, request) -> EffectRow { name = name, request = request }
   let storedRows =
     stored()
-    |> Stdlib.List.filterMap(fun((name, effect)) ->
-      effect |> Stdlib.Option.map(fun e -> row(name, plain(e))))
+    |> List.filterMap(fun((name, effect)) -> effect |> Option.map(fun e -> row(name, plain(e))))
 
   [ row("printLine", plain(Effect.Stdout))
     row("printErrorLine", plain(Effect.Stdout))
@@ -192,19 +191,19 @@ let rows(): List<EffectRow> =
     row("pmLocations", plain(Effect.PackageRead))
     row("pmGet", plain(Effect.PackageRead))
     row("cliEvaluateExpression", plain(Effect.Native)) ]
-  |> Stdlib.List.concat(storedRows)
+  |> List.concat(storedRows)
 
 
 let child(ctx: Ctx, name: String, handle: BigInt, args: Args): R =
   match name with
   | "runtimeChildDescriptors" ->
     match Builtin.runtimeChildDescriptors(handle) with
-    | Ok(fds) -> Builtins.okOf(ctx, Dval.DList(Stdlib.List.map(fds, fun fd -> Dval.DBigInt(fd))))
+    | Ok(fds) -> Builtins.okOf(ctx, Dval.DList(List.map(fds, fun fd -> Dval.DBigInt(fd))))
     | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
   | "runtimeChildPoll" ->
     match Builtin.runtimeChildPoll(handle) with
     | Ok(code) ->
-      Builtins.okOf(ctx, Builtins.optionOf(ctx, Stdlib.Option.map(code, fun c -> Dval.DInt64(c))))
+      Builtins.okOf(ctx, Builtins.optionOf(ctx, Option.map(code, fun c -> Dval.DInt64(c))))
     | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
   | "runtimeChildWait" ->
     match Builtin.runtimeChildWait(handle) with
@@ -245,7 +244,7 @@ let files(ctx: Ctx, name: String, args: Args): R =
     Ok(
       Builtins.optionOf(
         ctx,
-        Stdlib.Option.map(Builtin.runtimeAuthorizeReadPath(home), fun p -> Dval.DString(p))))
+        Option.map(Builtin.runtimeAuthorizeReadPath(home), fun p -> Dval.DString(p))))
   | "runtimeExecutablePath", _ -> Ok(Dval.DString(Builtin.runtimeExecutablePath()))
   | "syscallMkdir", A2(DString(path), DInt64(mode)) ->
     Builtins.unitR(ctx, Builtin.syscallMkdir(path, mode))
@@ -266,21 +265,20 @@ let files(ctx: Ctx, name: String, args: Args): R =
 
 
 let headerDvals(headers: List<(String * String)>): Dval =
-  Dval.DList(
-    Stdlib.List.map(headers, fun((k, v)) -> Dval.DTuple(Dval.DString(k), Dval.DString(v), [])))
+  Dval.DList(List.map(headers, fun((k, v)) -> Dval.DTuple(Dval.DString(k), Dval.DString(v), [])))
 
 
 let enumOf(ctx: Ctx, typeName: String, caseName: String, fields: List<Dval>): Dval =
   Dval.DEnum(Eval.namedType(ctx, "Darklang.Stdlib.HttpClient." + typeName), caseName, fields)
 
 
-let targetOf(ctx: Ctx, t: Stdlib.HttpClient.NetworkTarget): Dval =
+let targetOf(ctx: Ctx, t: HttpClient.NetworkTarget): Dval =
   match t with
   | Destination(s) -> enumOf(ctx, "NetworkTarget", "Destination", [ Dval.DString(s) ])
   | Proxy(s) -> enumOf(ctx, "NetworkTarget", "Proxy", [ Dval.DString(s) ])
 
 
-let requestErrorOf(ctx: Ctx, e: Stdlib.HttpClient.RequestError): Dval =
+let requestErrorOf(ctx: Ctx, e: HttpClient.RequestError): Dval =
   match e with
   | BadUrl(d) ->
     let detail =
@@ -313,7 +311,7 @@ let requestErrorOf(ctx: Ctx, e: Stdlib.HttpClient.RequestError): Dval =
           "NetworkFailure",
           "ConnectionFailure",
           [ targetOf(ctx, t)
-            Builtins.optionOf(ctx, Stdlib.Option.map(detail, fun s -> Dval.DString(s))) ])
+            Builtins.optionOf(ctx, Option.map(detail, fun s -> Dval.DString(s))) ])
       | IoFailure(a, b) ->
         enumOf(ctx, "NetworkFailure", "IoFailure", [ Dval.DString(a), Dval.DString(b) ])
 
@@ -330,12 +328,12 @@ let requestErrorOf(ctx: Ctx, e: Stdlib.HttpClient.RequestError): Dval =
 let http(ctx: Ctx, args: Args): R =
   match args with
   | AN([DString(method), DString(url), DList(headerItems), DBytes(body), timeout, DInt64(redirects), DInt64(retries), DInt64(delayMs), DBool(decompress), DList(originItems)]) ->
-    let headers = Stdlib.List.filterMap(headerItems, fun h ->
+    let headers = List.filterMap(headerItems, fun h ->
       match h with
       | DTuple(DString(k), DString(v), []) -> Some((k, v))
       | _ -> None)
 
-    let originHeaders = Stdlib.List.filterMap(originItems, fun h ->
+    let originHeaders = List.filterMap(originItems, fun h ->
       match h with
       | DTuple(DString(o), DString(k), [DString(v)]) -> Some((o, k, v))
       | _ -> None)
@@ -347,12 +345,12 @@ let http(ctx: Ctx, args: Args): R =
 
     let retry =
       if retries > 0 then
-        Some(Stdlib.HttpClient.RetryPolicy { attempts = retries + 1, delayMs = delayMs })
+        Some(HttpClient.RetryPolicy { attempts = retries + 1, delayMs = delayMs })
       else
         None
 
     let req =
-      Stdlib.HttpClient.Request
+      HttpClient.Request
         { method = method
           url = url
           headers = headers
@@ -363,10 +361,10 @@ let http(ctx: Ctx, args: Args): R =
           originHeaders = originHeaders
           decompress = decompress }
 
-    match Stdlib.HttpClient.sendRaw(req) with
+    match HttpClient.sendRaw(req) with
     | Ok(r) ->
       let fields =
-        Stdlib.Dict.fromList(
+        Dict.fromList(
           [ ("statusCode", Dval.DInt64(r.statusCode))
             ("headers", headerDvals(r.headers))
             ("body", Dval.DBytes(r.body))
@@ -393,16 +391,16 @@ let asked(ctx: Ctx, name: String, args: Args): R =
 let passed(ctx: Ctx, name: String, args: Args): R =
   let texts =
     Eval.argList(args)
-    |> Stdlib.List.map(fun v -> Json.write(ctx, false, Json.unknown(), v))
-    |> Stdlib.Result.collect
+    |> List.map(fun v -> Json.write(ctx, false, Json.unknown(), v))
+    |> Result.collect
 
   match texts with
-  | Ok(ts) -> asked(ctx, name, Eval.argsOf(Stdlib.List.map(ts, fun t -> Dval.DString(t))))
+  | Ok(ts) -> asked(ctx, name, Eval.argsOf(List.map(ts, fun t -> Dval.DString(t))))
   | Error(_) -> Builtins.bad(name, args)
 
 
 let isStored(name: String): Bool =
-  Stdlib.List.any(stored(), fun((n, _)) -> n == name)
+  List.any(stored(), fun((n, _)) -> n == name)
 
 
 /// Make the host call <param name>. The gate has allowed it.
@@ -410,13 +408,13 @@ let run(ctx: Ctx, name: String, args: Args): R =
   match name, args with
   | _ when isStored(name) -> passed(ctx, name, args)
   | "printLine", A1(DString(s)) ->
-    Stdlib.printLine(s)
+    printLine(s)
     Ok(Dval.DUnit)
   | "runtimeTargetOS", _ -> Ok(Dval.DString(Builtin.runtimeTargetOS()))
   | "runtimeTargetArchitecture", _ -> Ok(Dval.DString(Builtin.runtimeTargetArchitecture()))
   | "syscallGetpid", _ -> Ok(Dval.DInt64(Builtin.syscallGetpid()))
   | "printErrorLine", A1(DString(s)) ->
-    Stdlib.printErrorLine(s)
+    printErrorLine(s)
     Ok(Dval.DUnit)
   | "syscallNanosleep", _ -> Exec.sleep(ctx, args)
   | "runtimeDelayTicks", A1(DInt64(ticks)) ->
@@ -424,28 +422,28 @@ let run(ctx: Ctx, name: String, args: Args): R =
       Ok(Dval.DUnit)
     else
       Exec.sleep(ctx, Args.A2(Dval.DInt64(ticks / 10000000), Dval.DInt64(ticks % 10000000 * 100)))
-      |> Stdlib.Result.map(fun _ -> Dval.DUnit)
-  | "syscallClockGettime", A1(DInt64(clock)) when Stdlib.Option.isSome(ctx.testClock) ->
+      |> Result.map(fun _ -> Dval.DUnit)
+  | "syscallClockGettime", A1(DInt64(clock)) when Option.isSome(ctx.testClock) ->
     Exec.testClockReading(ctx, clock)
   | "syscallClockGettime", A1(DInt64(clock)) ->
     match Builtin.syscallClockGettime(clock) with
     | Ok(b) -> Builtins.okOf(ctx, Dval.DBytes(b))
     | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
-  | "uuidGenerate", _ -> Ok(Dval.DUuid(Stdlib.Uuid.generate()))
+  | "uuidGenerate", _ -> Ok(Dval.DUuid(Uuid.generate()))
   | "uuidGenerateV7", _ -> Exec.uuidV7(ctx)
-  | "bigIntRandom", A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(Stdlib.BigInt.random(a, b)))
+  | "bigIntRandom", A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(BigInt.random(a, b)))
   | "runtimeEnvironmentGet", A1(DString(n)) ->
     Ok(
       Builtins.optionOf(
         ctx,
-        Stdlib.Option.map(Builtin.runtimeEnvironmentGet(n), fun v -> Dval.DString(v))))
+        Option.map(Builtin.runtimeEnvironmentGet(n), fun v -> Dval.DString(v))))
   | "runtimeEnvironmentGetAll", _ ->
     let entries =
       Builtin.runtimeEnvironmentGetAll()
-      |> Stdlib.Dict.toList
-      |> Stdlib.List.map(fun((k, v)) -> (k, (Dval.DString(k), Dval.DString(v))))
+      |> Dict.toList
+      |> List.map(fun((k, v)) -> (k, (Dval.DString(k), Dval.DString(v))))
 
-    Ok(Dval.DDict(Stdlib.Dict.fromList(entries)))
+    Ok(Dval.DDict(Dict.fromList(entries)))
   | "httpClientRequest", _ -> http(ctx, args)
   | "pmFind", _ -> asked(ctx, name, args)
   | "pmLocations", _ -> asked(ctx, name, args)
