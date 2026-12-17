@@ -1164,9 +1164,11 @@ let private resolvePosix
         blocking poll
     withChecks [ descriptorCheck fd ] execute
   | HostTypes.PosixOp.FdSeek(fd, offset, whence) ->
-    native (fun () ->
-      HostPosix.fdSeek (rawDescriptor fd) offset whence
-      |> Result.map Response.Offset)
+    withChecks
+      [ descriptorCheck fd ]
+      (attempt (fun () ->
+        HostPosix.fdSeek (rawDescriptor fd) offset whence
+        |> Result.map Response.Offset))
   | HostTypes.PosixOp.FdWrite(fd, data) ->
     native (fun () ->
       HostPosix.fdWrite (rawDescriptor fd) data |> Result.map Response.Written)

@@ -839,15 +839,59 @@ let execInNewSession
     // A successful exec never returns.
     Error(lastError ())
 
+/// Stdin's last read, and the bytes a seek back over it gave back for the next reads. A pipe
+/// can't seek, so a line reader that read past the line's end (`Stdlib.Cli.Stdin`) seeks back and
+/// the rest waits here, as a FILE buffer would hold it. Mutable because it is the position of the
+/// process's one stdin, which the kernel can't keep for a pipe.
+module private StdinAhead =
+  let private gate = obj ()
+  let mutable private state : byte[] * byte[] = [||], [||]
+
+  let waiting () : bool = lock gate (fun () -> (snd state).Length > 0)
+
+  /// Up to `count` of the bytes given back; None when there are none.
+  let take (count : int) : Option<byte[]> =
+    lock gate (fun () ->
+      let (_, ahead) = state
+      if ahead.Length = 0 then
+        None
+      else
+        let n = min count ahead.Length
+        let got = ahead[0 .. n - 1]
+        state <- (got, ahead[n..])
+        Some got)
+
+  let read (bytes : byte[]) : unit =
+    lock gate (fun () -> state <- (bytes, snd state))
+
+  /// Give back the last `count` bytes read, if that many were.
+  let giveBack (count : int64) : bool =
+    lock gate (fun () ->
+      let (last, ahead) = state
+      if count > int64 last.Length then
+        false
+      else
+        let keep = last.Length - int count
+        state <- (last[0 .. keep - 1], Array.append last[keep..] ahead)
+        true)
+
 let fdRead (fd : int) (count : int) : Result<byte[], int * string> =
   if count < 0 then
     Error(22, "Invalid argument") // EINVAL
   else if isWasm then
     Managed.fdRead fd count
   else
-    let buf = Array.zeroCreate<byte> count
-    let n = read_raw (fd, buf, count)
-    if n < 0 then Error(lastError ()) else Ok(buf[0 .. n - 1])
+    match (if fd = 0 then StdinAhead.take count else None) with
+    | Some bytes -> Ok bytes
+    | None ->
+      let buf = Array.zeroCreate<byte> count
+      let n = read_raw (fd, buf, count)
+      if n < 0 then
+        Error(lastError ())
+      else
+        let bytes = buf[0 .. n - 1]
+        if fd = 0 then StdinAhead.read bytes
+        Ok bytes
 
 /// A terminal resize that no unbounded `pollWithin` has reported yet.
 module private Resize =
@@ -877,9 +921,10 @@ module private Resize =
 
 /// Whether a read of `fd` would answer now: there is something, or it is at its end.
 let readable (fd : int) : bool =
-  match pollDescriptors isMac [ (fd, 1) ] 0 with
-  | Ok revents -> BitConverter.ToInt16(revents, 6) <> 0s
-  | Error _ -> false
+  (fd = 0 && StdinAhead.waiting ())
+  || match pollDescriptors isMac [ (fd, 1) ] 0 with
+     | Ok revents -> BitConverter.ToInt16(revents, 6) <> 0s
+     | Error _ -> false
 
 /// Wait up to `ms` for `fd` to have something to read, or to reach its end: false when the time
 /// passes first. Below zero it waits for as long as it takes, unless the terminal is resized
@@ -898,7 +943,7 @@ let pollWithin (fd : int) (ms : int) : Result<bool, int * string> =
       | Ok _
       | Error(4, _) -> if timedOut () then Ok false else wait ()
       | Error e -> Error e
-  wait ()
+  if fd = 0 && StdinAhead.waiting () then Ok true else wait ()
 
 /// The key reader's read of the terminal: wait up to `ms` for stdin to have something, then read
 /// what is there. None when nothing arrived; empty when stdin closed. Only fd 0, which the builtin
@@ -916,7 +961,16 @@ let fdSeek (fd : int) (offset : int64) (whence : int) : Result<int64, int * stri
     Managed.fdSeek fd offset whence
   else
     let position = lseek_raw (fd, offset, whence)
-    if position < 0L then Error(lastError ()) else Ok position
+    if position >= 0L then
+      Ok position
+    else
+      match lastError () with
+      // ESPIPE: stdin is a pipe, which goes back within its last read, and is at 0
+      | 29, _ when
+        fd = 0 && whence = 1 && offset <= 0L && StdinAhead.giveBack (-offset)
+        ->
+        Ok 0L
+      | e -> Error e
 
 /// Read one terminal file descriptor's window size as (columns, rows).
 /// Direct kernel calls avoid Darwin libc's variadic ioctl calling convention.

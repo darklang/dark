@@ -3,8 +3,9 @@ module Darklang.Stdlib.Cli.Stdin
 /// The terminal back in its own line mode, if a key read left it raw: it echoes and edits what
 /// is typed, and Ctrl+C interrupts. Nothing for stdin that is not a terminal.
 let cooked(): Unit =
-  let _ = terminalMode(false)
-  ()
+  if Sys.isTerminal(0) then
+    let _ = terminalMode(false)
+    ()
 
 
 /// Raw mode for the terminal on stdin (true): each key as it is typed, no echo or line editing,
@@ -37,13 +38,23 @@ let __lineBytes(reader: Reader.Reader, count: Int64): (Option<Bytes> * Reader.Re
       | _ -> __lineBytes({ reader with held = rest, at = 0, ended = true }, count)
 
 
-/// A line read the way one-off reads need it: a terminal hands over at most a line per read, and
-/// other stdin is read a byte at a time, so nothing after the line is taken from the next read.
-/// <fn Reader.line> reads many lines faster.
+/// A line read the way one-off reads need it, leaving what comes after it for the next read: a
+/// terminal hands over at most a line per read, other stdin seeks back over what was read past
+/// the line, and stdin that can't is read a byte at a time.
 let __oneLine(): Option<Bytes> =
-  cooked()
-  let count = if Sys.isTerminal(0) then 4096 else 1
-  let (line, _) = __lineBytes(Reader.start(), count)
+  let line =
+    if Sys.isTerminal(0) then
+      cooked()
+      Tuple2.first(__lineBytes(Reader.start(), 4096))
+    else
+      match Builtin.syscallLseek(0, 0, 1) with
+      | Ok(_) ->
+        let (line, reader) = __lineBytes(Reader.start(), 4096)
+        let past = Bytes.length(reader.held) - reader.at
+        let _ = if past > 0 then Builtin.syscallLseek(0, 0 - past, 1) else Ok(0)
+        line
+      | Error(_) -> Tuple2.first(__lineBytes(Reader.start(), 1))
+
   line |> Option.map(fun bytes -> __withoutEnding(bytes))
 
 

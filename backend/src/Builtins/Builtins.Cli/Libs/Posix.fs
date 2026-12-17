@@ -413,21 +413,23 @@ let fns () : List<BuiltInFn> =
             "Seek origin: 0 for start, 1 for current position, 2 for end" ]
       returnType = TypeReference.result TInt64 TInt64
       description =
-        "Seeks to a new position in an open file and returns the resulting byte offset."
+        "Seeks to a new position in an open file and returns the resulting byte offset. Stdin "
+        + "that is a pipe can seek back within its last read, and from where it is (0, 1)."
       fn =
         (function
         | _, vm, _, [| DBigInt fd; DInt64 offset; DInt64 whence |] ->
-          let op =
-            HostTypes.PosixOp.FdSeek(
-              bigIntToDescriptor fd,
-              offset,
-              int64ToInt32 whence
-            )
-          syscallResult KTInt64 vm op (fun response ->
-            Dval.dint64 (int64 (Host.expectOffset response)))
+          match descriptorOf fd, int32Of whence with
+          | None, _ -> errnoResult KTInt64 9L
+          | _, None -> errnoResult KTInt64 22L
+          | Some fd, Some whence ->
+            syscallResult
+              KTInt64
+              vm
+              (HostTypes.PosixOp.FdSeek(fd, offset, whence))
+              (fun response -> Dval.dint64 (int64 (Host.expectOffset response)))
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = set [ Effect.Raise ]
+      callEffects = Set.empty
       deprecated = NotDeprecated }
 
 
