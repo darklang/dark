@@ -191,6 +191,28 @@ let private linesThenTheRest =
           "CRLF and LF both end a line, and nothing past a line is read"
       })
 
+let private longLineThenBadBytes =
+  Tests.CliInstance.instanceTest
+    "readLine leaves what it read past a long line, and reads bad bytes as U+FFFD"
+    (fun i ->
+      task {
+        let input =
+          Array.concat
+            [ Array.create 5000 (byte 'a'); "\n"B; [| 0xFFuy |]; "b\nthe rest"B ]
+        let! (code, out, _) =
+          Tests.CliInstance.runRawWithBytes
+            i
+            [ "--pretty"
+              "eval"
+              "(Stdlib.Option.map(Stdlib.Cli.Stdin.readLineOrEnd(), fun l -> Stdlib.String.length(l)), Stdlib.Cli.Stdin.readLineOrEnd() == Some(\"\\u{FFFD}b\"), Stdlib.Cli.Stdin.readAll())" ]
+            (Some input)
+        Expect.equal code 0 "it answers"
+        Expect.equal
+          ((CliDsl.plain out).Trim())
+          "(Some(5000), true, Ok(\"the rest\"))"
+          "the line, the next one, and the rest"
+      })
+
 let private readerHoldsWhatItReadAhead =
   Tests.CliInstance.instanceTest
     "a Reader hands out lines one at a time and keeps the rest for the next"
@@ -727,6 +749,7 @@ let tests : List<Test> =
     shellRunsPrintToTheirStreams
     stdinThatIsNotUtf8IsRefused
     linesThenTheRest
+    longLineThenBadBytes
     readerHoldsWhatItReadAhead
     processTitleSaysWhatRuns
     runStopsWhenStdoutCloses
