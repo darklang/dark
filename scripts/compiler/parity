@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Run every package test whose code compiles both ways, interpreted (`dark eval --allow all`) and
+compiled (`dark compile --run`, darkc), and list the tests whose results differ.
+
+    scripts/compiler/parity [--jobs N] [module...]      the differences, one line per test
+    scripts/compiler/parity --check                      fail on a difference the baseline
+                                                         doesn't list, or a listed one now fixed
+    scripts/compiler/parity --update-baseline            write the baseline from this run
+
+A test counts when `dark compile --check` finds nothing in its way (no builtin compiled code
+lacks, no fn the type checker fails) and it doesn't sleep: `dark test run` sleeps on a virtual
+clock, eval and an executable for real. Each module's tests go into one expression that prints a
+line per test, so darkc builds one executable per module, not per test. A test that stops its
+program (it raises, or crashes) is cut off, and the rest of the module runs again without it.
+
+The baseline, parity-baseline.txt beside this file, names each known difference and why.
+`--cli` is the dark to use (default: the dev build), `--compiler` the darkc (default: the
+pinned one in rundir/compiler). They run in throwaway HOMEs, on copies of rundir/data.db, or
+of the store a release dark makes from its seed when there is none.
+"""
+
+import argparse
+import concurrent.futures
+import json
+import os
+import re
+import resource
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+BASELINE = os.path.join(ROOT, "scripts", "compiler", "parity-baseline.txt")
+DEV_CLI = os.path.join(ROOT, "backend", "Build", "out", "Cli", "Debug", "net11.0", "Cli")
+# an argument may be at most 128 KiB; leave room
+CHUNK = 48 * 1024
+TIMEOUT = 300
+DEBUG = None
+
+
+def dark(cli, home, args, timeout=TIMEOUT):
+    env = dict(os.environ, HOME=home, NO_COLOR="1", TMPDIR=os.path.join(home, "tmp"))
+    # its own process group, so a timeout stops the darkc it started too
+    p = subprocess.Popen([cli, *args], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, errors="replace",
+                         start_new_session=True)
+    try:
+        stdout, stderr = p.communicate(timeout=timeout)
+        return p.returncode, stdout, stderr
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        stdout, _ = p.communicate()
+        return 124, stdout, f"no answer in {timeout} s"
+
+
+def make_home(base, compiler, dir):
+    """A HOME on its own layer of the store <param base>, with the compiler dir <param compiler>."""
+    os.makedirs(os.path.join(dir, "tmp"), exist_ok=True)
+    os.makedirs(os.path.join(dir, ".darklang"), exist_ok=True)
+    subprocess.run([os.path.join(ROOT, "scripts", "testing", "layer-store"), base,
+                    os.path.join(dir, ".darklang", "data.db")], check=True)
+    # the compiler and its prepared stdlib, not the builds it kept
+    shutil.copytree(compiler, os.path.join(dir, ".darklang", "compiler"),
+                    ignore=shutil.ignore_patterns("builds"))
+    return dir
+
+
+def pinned_compiler():
+    """rundir/compiler/<pin>/darkc, where `dark compile` in the dev container looks."""
+    with open(os.path.join(ROOT, "packages", "darklang", "compiler", "darkc.dark")) as f:
+        pin = re.search(r'^val pinnedCommit = "([0-9a-f]+)"$', f.read(), re.M).group(1)
+    return os.path.join(ROOT, "rundir", "compiler", pin[:9], "darkc")
+
+
+def program(cases):
+    """One expression: a line per case, `<index>\t<passed>\t<value>`."""
+    lines = []
+    for i, c in enumerate(cases):
+        if c["expectedError"]:
+            passed = "\"error expected\""
+        else:
+            passed = "(if Stdlib.Test.passed(r) then \"true\" else \"false\")"
+        body = c["expr"].replace("\n", "\n    ")
+        lines.append(
+            f"let _ =\n  let r =\n    {body}\n"
+            f"  Stdlib.printLine(\"{i}\\t\" + {passed} + \"\\t\" + "
+            f"Stdlib.String.replaceAll(Stdlib.inspect(r), \"\\n\", \"\\\\n\"))")
+    return "\n".join(lines + ["()"])
+
+
+def run_side(cli, home, cases, compiled):
+    """{case index: (verdict, value)}: each case's line, or how it stopped the program."""
+    out = {}
+
+    def go(todo):
+        chunk = [cases[i] for i in todo]
+        expr = program(chunk)
+        args = ["compile", "-q", "--run", expr] if compiled else ["eval", "--allow", "all", expr]
+        t0 = time.time()
+        code, stdout, stderr = dark(cli, home, args)
+        if compiled:
+            # each build is kept, tens of MB; none is asked for again
+            for pin in os.listdir(os.path.join(home, ".darklang", "compiler")):
+                shutil.rmtree(os.path.join(home, ".darklang", "compiler", pin, "builds"),
+                              ignore_errors=True)
+        if DEBUG:
+            n = len(os.listdir(DEBUG))
+            with open(os.path.join(DEBUG, f"{n:05}-{'c' if compiled else 'i'}.txt"), "w") as f:
+                f.write(f"{expr}\n=== exit {code} in {time.time() - t0:.1f}s\n{stdout}\n=== stderr\n{stderr}")
+        seen = []
+        for line in stdout.splitlines():
+            parts = line.split("\t", 2)
+            if len(parts) == 3 and parts[0].isdigit() and int(parts[0]) < len(chunk):
+                k = int(parts[0])
+                verdict = {"true": "pass", "false": "fail"}.get(parts[1], "value")
+                out[todo[k]] = (verdict, parts[2])
+                seen.append(k)
+        if not seen and len(todo) > 1:
+            # it stopped before its first line, maybe without starting (darkc refused one
+            # case): halves, to find the one
+            half = len(todo) // 2
+            go(todo[:half])
+            go(todo[half:])
+            return
+        nxt = (max(seen) + 1) if seen else 0
+        if nxt >= len(todo):
+            return
+        why = (stderr.strip() or stdout.strip() or f"exit {code}").replace("\n", " ")[:300]
+        out[todo[nxt]] = ("error", why)
+        if nxt + 1 < len(todo):
+            go(todo[nxt + 1:])
+
+    go(list(range(len(cases))))
+    return out
+
+
+def chunks(cases, alone):
+    """Cases of one module, cut so each program stays under CHUNK. An expected error goes alone,
+    and so does each name in <param alone>, the known differences: one that doesn't compile or
+    stops its program would otherwise cost the rest of its program a search for it."""
+    group, size = [], 0
+    for c in cases:
+        n = len(c["expr"]) + 200
+        if c["expectedError"] or c["name"] in alone:
+            yield [c]
+            continue
+        if group and size + n > CHUNK:
+            yield group
+            group, size = [], 0
+        group.append(c)
+        size += n
+    if group:
+        yield group
+
+
+def compare(cli, home, cases):
+    interp = run_side(cli, home, cases, compiled=False)
+    comp = run_side(cli, home, cases, compiled=True)
+    rows = []
+    for i, c in enumerate(cases):
+        a, b = interp.get(i), comp.get(i)
+        if a is None or b is None:
+            continue
+        if a[0] == "error" and b[0] == "error":
+            continue  # both stop; compiled error text is its own
+        if a != b:
+            rows.append((c["name"], a, b))
+    return len(cases), rows
+
+
+def module_of(name):
+    return name.rsplit(".", 1)[0]
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    # a compiled program that crashes would leave a core file of GBs in the tree
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("modules", nargs="*")
+    p.add_argument("--cli", default=DEV_CLI)
+    p.add_argument("--compiler", help="the darkc to use (default: the pinned one in rundir/compiler)")
+    p.add_argument("--jobs", type=int, default=os.cpu_count() // 2 or 1)
+    p.add_argument("--check", action="store_true")
+    p.add_argument("--update-baseline", action="store_true")
+    p.add_argument("--out", help="also write the report here, as TSV")
+    p.add_argument("--print-compiler", action="store_true", help="print where the pinned darkc goes")
+    p.add_argument("--debug", help="keep each program and what it printed in this directory")
+    a = p.parse_args()
+    if a.print_compiler:
+        print(pinned_compiler())
+        return
+    global DEBUG
+    DEBUG = a.debug
+    if DEBUG:
+        os.makedirs(DEBUG, exist_ok=True)
+    started = time.time()
+
+    darkc = os.path.abspath(a.compiler or pinned_compiler())
+    if not os.path.exists(darkc):
+        sys.exit(f"parity: no compiler at {darkc}. On the host: scripts/compiler/released "
+                 f"linux-x86_64 {darkc}, or scripts/compiler/build")
+
+    work = tempfile.mkdtemp(prefix="parity-")
+    try:
+        # the first HOME lists the tests and has darkc prepare its stdlib; the others start
+        # from its store and its compiler. Without rundir/data.db, a release dark fills it from
+        # the seed it carries.
+        home0 = os.path.join(work, "h0")
+        os.makedirs(os.path.join(home0, "tmp"))
+        dot = os.path.join(home0, ".darklang")
+        os.makedirs(dot)
+        if os.path.exists(os.path.join(ROOT, "rundir", "data.db")):
+            subprocess.run([os.path.join(ROOT, "scripts", "testing", "_copy-store"),
+                            os.path.join(dot, "data.db")], check=True)
+            subprocess.run(["sqlite3", os.path.join(dot, "data.db"), "DELETE FROM config_v0;"],
+                           check=True)
+        short = os.path.basename(os.path.dirname(darkc))
+        if not re.fullmatch("[0-9a-f]{9}", short):
+            short = pinned_compiler().split(os.sep)[-2]
+        os.makedirs(os.path.join(dot, "compiler", short))
+        shutil.copy(darkc, os.path.join(dot, "compiler", short, "darkc"))
+
+        listing = ["run", "--allow", "all", "Darklang.Compiler.Parity.Tests.main"]
+        if len(a.modules) == 1:
+            listing.append(a.modules[0])
+        code, stdout, stderr = dark(a.cli, home0, listing, timeout=1800)
+        if code != 0:
+            sys.exit(f"parity: could not list the tests\n{stderr[-2000:]}")
+        cases = [json.loads(line) for line in stdout.splitlines() if line.startswith("{")]
+        if a.modules:
+            cases = [c for c in cases if any(c["name"].startswith(m + ".") for m in a.modules)]
+        compiles = [c for c in cases if not c["blockers"] and not c["sleeps"]]
+
+        code, _, stderr = dark(a.cli, home0, ["compile", "-q", "--run", "0"], timeout=900)
+        if code != 0:
+            sys.exit(f"parity: darkc did not start\n{stderr[-2000:]}")
+
+        base = os.path.join(work, "base.db")
+        subprocess.run([os.path.join(ROOT, "scripts", "testing", "_copy-store"), base,
+                        os.path.join(dot, "data.db")], check=True)
+        open(base + "-layer", "w").close()
+
+        groups = {}
+        for c in compiles:
+            groups.setdefault(module_of(c["name"]), []).append(c)
+        known = read_baseline()
+        batches = [b for m in sorted(groups) for b in chunks(groups[m], known)]
+        # the biggest programs first, so none is left running alone at the end
+        batches.sort(key=len, reverse=True)
+
+        homes = [make_home(base, os.path.join(dot, "compiler"), os.path.join(work, f"h{i + 1}"))
+                 for i in range(a.jobs)]
+        free = list(homes)
+
+        def job(batch):
+            home = free.pop()
+            try:
+                return compare(a.cli, home, batch)
+            finally:
+                free.append(home)
+
+        rows, ran = [], 0
+        with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+            for k, (n, found) in enumerate(pool.map(job, batches)):
+                ran += n
+                rows.extend(found)
+                if DEBUG:
+                    with open(os.path.join(DEBUG, "progress"), "a") as f:
+                        f.write(f"{k + 1}/{len(batches)} batches, {ran} tests, {len(rows)} differ\n")
+                        for name, x, y in found:
+                            f.write(f"  {name}\t{x}\t{y}\n")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+    rows.sort()
+    lines = [f"{name}\tinterpreted: {x[0]} {x[1]}\tcompiled: {y[0]} {y[1]}" for name, x, y in rows]
+    if a.out:
+        with open(a.out, "w") as f:
+            f.write("\n".join(lines) + ("\n" if lines else ""))
+    secs = int(time.time() - started)
+    sleeping = sum(1 for c in cases if c["sleeps"] and not c["blockers"])
+    summary = (f"compiled and interpreted: {ran} tests compared, {len(rows)} differ ({len(cases)} "
+               f"tests: {len(cases) - len(compiles) - sleeping} don't compile, {sleeping} sleep; {secs} s)")
+
+    differing = {name for name, _, _ in rows}
+    if a.update_baseline:
+        old = read_baseline()
+        with open(BASELINE, "w") as f:
+            f.write("# Package tests whose compiled result differs from the interpreted one "
+                    "(scripts/compiler/parity):\n# the test's name, a tab, and why. It may only "
+                    "shrink: a fixed one comes out with --update-baseline.\n")
+            for name in sorted(differing):
+                f.write(f"{name}\t{old.get(name, 'not yet looked at')}\n")
+        print(summary)
+        return
+    if not a.check:
+        for line in lines:
+            print(line)
+        print(summary)
+        return
+
+    known = read_baseline()
+    scope = lambda n: not a.modules or any(n.startswith(m + ".") for m in a.modules)
+    new = [line for name, line in zip([r[0] for r in rows], lines) if name not in known]
+    fixed = sorted(n for n in known if n not in differing and scope(n))
+    for line in new:
+        print(f"new difference: {line}")
+    for n in fixed:
+        print(f"no longer differs, take it out of the baseline: {n}")
+    print(summary)
+    if new or fixed:
+        print("scripts/compiler/parity <module> shows them; --update-baseline rewrites the baseline.")
+        sys.exit(1)
+
+
+def read_baseline():
+    known = {}
+    if os.path.exists(BASELINE):
+        for line in open(BASELINE):
+            if line.strip() and not line.startswith("#"):
+                name, _, why = line.rstrip("\n").partition("\t")
+                known[name] = why
+    return known
+
+
+if __name__ == "__main__":
+    main()

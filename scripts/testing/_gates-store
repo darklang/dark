@@ -1616,6 +1616,28 @@ gate_compilability() {
   scripts/compiler/compilability --cli "$CLI" --home "$ROOT" --check
 }
 
+# --- compiled-parity: compiled code gives the interpreter's results --------------------------------
+# Every package test whose code compiles runs both ways, through `dark eval` and through `dark
+# compile --run`, and the two must print the same verdict and value, but for the differences
+# scripts/compiler/parity-baseline.txt names. The baseline may only shrink: a new difference fails,
+# and so does a fixed one it still lists. Needs the pinned darkc in rundir/compiler (on the host:
+# scripts/compiler/build); CI runs it in its own workflow, nightly and when the darkc pin moves
+# (scripts/compiler/darkc-pin-changed).
+#
+# Gate, not an F#/.dark test: it runs darkc and the executables it builds.
+gate_compiled_parity() {
+  set -euo pipefail
+
+  CLI=$(realpath "${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}")
+  local darkc
+  darkc=$(scripts/compiler/parity --print-compiler)
+  if [[ ! -x "$darkc" && "${CIRCLECI:-}" != true ]]; then
+    echo "compiled-parity: no darkc at $darkc. On the host: scripts/compiler/build"
+    exit "$SKIP"
+  fi
+  scripts/compiler/parity --cli "$CLI" --check "$@"
+}
+
 # --- package-tests: every package test in packages/, through `dark test run` ---------------------
 # The package suite as a person runs it, so a red package test fails CI
 # instead of waiting for someone to run `dark test run` by hand. The F# harness limits each command

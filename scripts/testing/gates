@@ -53,6 +53,7 @@ GATES=(
   prompts-unattended
   shipped-tree-typechecks
   compilability
+  compiled-parity
   perf-probes-run
   perf-workloads-run
   gates-are-clean
@@ -91,6 +92,7 @@ describe() {
     package-tests)          echo 'every package test in packages/, through `dark test run` (CI: beside `ci`)' ;;
     shipped-tree-typechecks) echo 'production packages pass the at-rest checker; package-tests checks test sources' ;;
     compilability)          echo 'no more Stdlib or LanguageTools fns fail to compile than scripts/compiler/compilability-baseline.json names' ;;
+    compiled-parity)        echo 'package tests give the same results compiled and interpreted, but for scripts/compiler/parity-baseline.txt' ;;
     perf-probes-run)        echo 'every perf probe still starts; they have no other caller' ;;
     perf-workloads-run)     echo 'every perf workload, and the keystroke harness, still runs' ;;
     prompts-unattended)     echo 'a question nobody can answer is refused, never waited on' ;;

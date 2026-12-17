@@ -156,6 +156,9 @@ type Context =
     /// `if` there goes on one line however long it is.
     oneLine: Bool
 
+    /// Every package name written whole, from its owner: for a reader that knows no shortcuts.
+    fullNames: Bool
+
     /// Whether a fn's body may stay on its header's line. Only `dark format` sets it, for a run of
     /// short fns that reads as a list; anywhere else a body has its own line.
     compactFnBody: Bool
@@ -205,6 +208,7 @@ module Context =
         trailingComments = Dict.empty
         localFns = Dict.empty
         oneLine = false
+        fullNames = false
         compactFnBody = false
         hasComments = false
         tripleQuoted = Dict.empty
@@ -615,7 +619,12 @@ let resolvableName(
       | Value -> Dict.containsKey(ctx.localNames, location.name)
       | _ -> false
 
-  let least = leastSegments(ctx.currentModule, written)
+  let least =
+    if ctx.fullNames then
+      1 + List.length(location.modules)
+    else
+      leastSegments(ctx.currentModule, written)
+
   let segments =
     match segmentsAtLeast(least) with
     | [] -> if local then segmentsAtLeast(1) else []

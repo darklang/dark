@@ -1,0 +1,249 @@
+# Package tests whose compiled result differs from the interpreted one (scripts/compiler/parity):
+# the test's name, a tab, and why. It may only shrink: a fixed one comes out with --update-baseline.
+Darklang.Cli.Compile.Tests.aLongCompilerMessageIsCut	the compiled program computes a different result
+Darklang.Cli.Compile.Tests.anExecutableIsNamedByItsHash	darkc rejects a match the interpreter runs without covering every case
+Darklang.Cli.Compile.Tests.httpIsNotCompiledYetEvenWhenApproved	the compiled program computes a different result
+Darklang.Cli.Compile.Tests.noOutputKeepsItInTheCacheOnly	darkc uses its own older copy of a definition the test uses
+Darklang.Cli.Compile.Tests.otherEntriesStayGated	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Compile.Tests.profileGoesAnywhereAfterTheFn	darkc uses its own older copy of a definition the test uses
+Darklang.Cli.Compile.Tests.theCacheAndServerAreSaidEveryTime	darkc rejects a match the interpreter runs without covering every case
+Darklang.Cli.Compile.Tests.theCliEntryGetsItsAccessWithoutApproval	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Compile.Tests.theCliEntryStillNeedsAnInstanceForTheStore	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Compile.Tests.theNoteAndTheProfileGoToDarkc	darkc rejects a match the interpreter runs without covering every case
+Darklang.Cli.Compile.Tests.unknownFlagIsNamed	the compiled program computes a different result
+Darklang.Cli.Tests.Aliases.wrapperFitsTheFn	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Tests.ChangeLines.thePageStylesTheMarks	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Tests.ChangeLines.theTreeDrawsTheTerminalLines	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Tests.CommandHelp.everyGroupHasAWord	the compiled program computes a different result
+Darklang.Cli.Tests.CommandSweeps.theArgumentCheckReadsFlagsValuesAndWords	darkc finds no trait implementation the interpreter picks
+Darklang.Cli.Tests.DashDash.acceptsTakesWordsAfterDashDash	darkc finds no trait implementation the interpreter picks
+Darklang.Cli.Tests.DidYouMean.stdlibSuggestionCandidatesWalkUpWithinStdlib	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Tests.Edit.loosePatchesReindentAddedLines	the compiled program computes a different result
+Darklang.Cli.Tests.Edit.patchesIgnoreSpacesAndBlankLines	the compiled program computes a different result
+Darklang.Cli.Tests.Edit.patchesKeepStringLiteralsExact	the compiled program computes a different result
+Darklang.Cli.Tests.Flags.confirm	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Tests.PermissionsEdits.PermissionsEdits.reviewMessagesUseStructuredHostReasons	the compiled program computes a different result
+Darklang.Cli.Tests.PermissionsGrammar.PermissionsGrammar.serverAddressMayBeIPv6	the compiled program computes a different result
+Darklang.Cli.Tests.RequestCommand.serveTakesAllowHost	darkc uses its own older copy of a definition the test uses
+Darklang.Cli.Tests.Search.kindFlagsTakeThePluralToo	the compiled program computes a different result
+Darklang.Cli.Tests.SearchRanking.conceptNotes	the compiled program computes a different result
+Darklang.Cli.Tests.SearchRanking.synonyms	the compiled program computes a different result
+Darklang.Cli.Tests.SignaturesTraitCalls.operatorsOnlyForStdlibTraits	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Tests.TracesRendering.Input.savedSourceTakesPrecedence	darkc uses its own older copy of a definition the test uses
+Darklang.Cli.Tests.TracesRendering.Input.sourceText	darkc uses its own older copy of a definition the test uses
+Darklang.Cli.Tests.TracesRendering.Input.unknownInput	darkc uses its own older copy of a definition the test uses
+Darklang.Cli.Tests.UnknownCommand.allowElsewhereSaysHowToGrant	darkc finds no trait implementation the interpreter picks
+Darklang.Cli.Tests.UnknownCommand.unknownFlagSuggestsOne	darkc finds no trait implementation the interpreter picks
+Darklang.Cli.Tests.UnknownCommand.unknownSubcommandSuggestsOne	darkc finds no trait implementation the interpreter picks
+Darklang.Cli.Tests.Workspace.workspaceFormMovesThroughTheCode	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Tests.Workspace.workspaceForms	darkc's type checker rejects code the interpreter runs
+Darklang.Cli.Tests.Workspace.workspaceTypeShapes	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Apply.GenericTypeArgsAreOK.tooFewArguments	the interpreter stops where the compiled program goes on
+Darklang.Language.Tests.Apply.callbackGivenTooFewArguments	the interpreter stops where the compiled program goes on
+Darklang.Language.Tests.Basic.and	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Basic.andShortCircuits	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Basic.andShortCircuitsNested	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Basic.or	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Basic.orShortCircuits	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Basic.orShortCircuitsNested	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Collections.dictLiteralLastDuplicateWins	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Conditionals.ifElse	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Conditionals.ifWithoutElse	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Enums.Errors.User.matching	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.Enums.TuplesVsNonTuples.matching	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.Equality.lambdas	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Lambdas.lambdaOutlivingItsFnIsNotHeldToItsTypes	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Lambdas.lambdasOfDifferentArityInOneList	the interpreter stops where the compiled program goes on
+Darklang.Language.Tests.LetBindings.shadowing	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.Errors.fallbackArmSkipsError	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.MatchExpressions.Errors.unselectedArmErrorsSkipped	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.MatchExpressions.GuardClause.guardClauses	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.MatchExpressions.GuardClause.guardEdgeCases	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.MatchExpressions.PatternGrouping.orPatterns	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.MatchExpressions.RecordPatterns.fields	darkc can't compile it yet: a record pattern field that is not a name
+Darklang.Language.Tests.MatchExpressions.RecordPatterns.nested	darkc can't compile it yet: a record pattern field that is not a name
+Darklang.Language.Tests.MatchExpressions.RecordPatterns.shorthand	darkc can't compile it yet: a record pattern field that is not a name
+Darklang.Language.Tests.MatchExpressions.TypeErrors.oneWildcardPerField	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.asPatterns	darkc can't compile it yet: an `as` pattern inside another pattern
+Darklang.Language.Tests.MatchExpressions.consPatterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.int128Patterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.int16Patterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.int32Patterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.int8Patterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.nestedOrPatterns	darkc can't compile it yet: an or-pattern inside a list pattern
+Darklang.Language.Tests.MatchExpressions.resultPatterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.signedZeroPatterns	the compiled program computes a different result
+Darklang.Language.Tests.MatchExpressions.tuplePatterns	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.MatchExpressions.uint128Patterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.uint16Patterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.uint32Patterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.uint64Patterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.MatchExpressions.uint8Patterns	darkc rejects a match the interpreter runs without covering every case
+Darklang.Language.Tests.Pipe.pipeIntoTwoParameterLambdaRaises	the interpreter stops where the compiled program goes on
+Darklang.Language.Tests.StringInterpolation.fallsBackToInspect	darkc finds no trait implementation the interpreter picks
+Darklang.Language.Tests.TupleLiterals.elementAccess	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Unwrap.errorThroughUnknownReturn	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.AtRestTypeChecker.Tests.StringInterpolation.conversionResultMessage	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.OpWalks.Tests.anOpWithNothingUnresolvedIsLeftOut	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.OpWalks.Tests.oneNameTwiceIsADuplicate	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.OpWalks.Tests.twoNamesAreNotADuplicate	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.OpWalks.Tests.unresolvedNamesAreCollectedOnce	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.askedForNameBeatsScoring	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.contextBeatsShorterPath	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.contextMatchWins	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.deeperContextMatchWins	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.differentOwners	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.emptyListPicksNothing	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.equalPrefixShorterPathWins	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.fullTieKeepsFirst	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.partialPrefixBeatsNoMatch	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.shorterPathWinsWithoutContext	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.singleLocationIsPicked	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.PackageManager.Tests.threeCandidates	darkc's type checker rejects code the interpreter runs
+Darklang.LanguageTools.Tests.NameResolver.stdlibComesLast	the compiled program computes a different result
+Darklang.LanguageTools.Tests.Perf.renderSaysTheRuns	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.AltJson.Tests.commentPlacement	the compiled program computes a different result
+Darklang.Stdlib.AltJson.Tests.escapes	the compiled program computes a different result
+Darklang.Stdlib.AltJson.Tests.floatNotation	compiled floats differ in formatting or the last digits
+Darklang.Stdlib.AltJson.Tests.nonAsciiIsWrittenAsItself	the compiled program computes a different result
+Darklang.Stdlib.AltJson.Tests.nonFiniteFloats	compiled floats differ in formatting or the last digits
+Darklang.Stdlib.Bits.Tests.Int128.trailingZeros	compiled trailingZeros counts differently
+Darklang.Stdlib.Bits.Tests.Int64.trailingZeros	compiled trailingZeros counts differently
+Darklang.Stdlib.Bits.Tests.UInt64.trailingZeros	compiled trailingZeros counts differently
+Darklang.Stdlib.Bytes.Tests.dictionaryKeysUseContents	the compiled program stops where the interpreter goes on
+Darklang.Stdlib.Bytes.Tests.duplicateBytesKeysAreOneKey	the compiled program stops where the interpreter goes on
+Darklang.Stdlib.Bytes.Tests.sharedSlices	the compiled program stops where the interpreter goes on
+Darklang.Stdlib.Char.Tests.isLessThan	the compiled program computes a different result
+Darklang.Stdlib.Cli.Dir.Tests.recursiveListingCanBeReadWithSymlinks	the compiled program computes a different result
+Darklang.Stdlib.Cli.File.Bytes.Tests.copyBuffered	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.File.Bytes.Tests.copyFallbackAndFinish	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.File.Bytes.Tests.copyWriteAt	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.File.Bytes.Tests.countNewlines	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.File.Bytes.Tests.dropThroughFirstNewline	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Posix.Tests.accountFieldFromPasswd	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Posix.Tests.bufferGrowth	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Posix.Tests.errorDisplay	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Posix.Tests.kernelSignedField	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Posix.Tests.pidAndExitCodeInspect	compiled inspect ignores the type's own Inspect
+Darklang.Stdlib.Cli.Posix.Tests.setFileTimes	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Posix.Tests.statUidNamesTheOwner	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Cli.Posix.Tests.tempRetry	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Posix.Tests.unlinkAtRemovesDirectory	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Posix.Tests.writeAll	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Posix.Tests.writeAtomicMode	the compiled program computes a different result
+Darklang.Stdlib.Cli.Process.Tests.collectsChunkedOutput	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Cli.Process.Tests.emptyInputDoesNotBlock	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Cli.Process.Tests.inheritedChildExitCode	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Process.Tests.interactiveRoundTrip	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Cli.Process.Tests.waitWithoutBlocking	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Stdin.Tests.Input.loneEscape	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Cli.Stdin.Tests.Input.notAReport	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Cli.Stdin.Tests.Input.splitAcrossReads	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Cli.Sys.Tests.countBitsAndHostFacts	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Sys.Tests.text	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Cli.Tui.Text.Tests.Sgr.rowsFitTheWidth	the compiled program computes a different result
+Darklang.Stdlib.Cli.Tui.Text.Tests.Sgr.wrapAtColumnWithStylingAfterASpace	the compiled program computes a different result
+Darklang.Stdlib.Cli.UI.Widgets.Tests.Mouse.wheelReadsAsArrows	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Compression.Tests.dynamicCodes	the compiled program doesn't finish
+Darklang.Stdlib.DateTime.Tests.basicFormatsBeforeYearOne	the compiled program computes a different result
+Darklang.Stdlib.DateTime.Tests.daysBetweenAtMidnight	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.DateTime.Tests.format	compiled DateTime.format knows fewer directives
+Darklang.Stdlib.DateTime.Tests.formatNames	compiled DateTime.format knows fewer directives
+Darklang.Stdlib.DateTime.Tests.formatPadsEveryField	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.DateTime.Tests.formatRejectsUnknownDirectives	compiled DateTime.format knows fewer directives
+Darklang.Stdlib.DateTime.Tests.fromPartsAtTheEndsOfTheRange	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.DateTime.Tests.parseWithErrors	darkc finds no trait implementation the interpreter picks
+Darklang.Stdlib.DateTime.Tests.parseWithFraction	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.DateTime.Tests.parseWithMismatchMessages	darkc finds no trait implementation the interpreter picks
+Darklang.Stdlib.DateTime.Tests.subtractMs	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.DateTime.Tests.toStringEdges	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Decimal.Tests.divisionResults	the compiled program computes a different result
+Darklang.Stdlib.Decimal.Tests.matchIgnoresScale	darkc can't compile it yet: a Decimal literal pattern
+Darklang.Stdlib.Dict.Tests.filter	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Dict.Tests.filterMap	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Dict.Tests.literalComputedKeyReplaces	the compiled program stops where the interpreter goes on
+Darklang.Stdlib.Dict.Tests.mergeWith	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Diff.Tests.displayLines	darkc finds no trait implementation the interpreter picks
+Darklang.Stdlib.Diff.Tests.interpolated	compiled code ignores the type's own Display
+Darklang.Stdlib.Float32.Tests.patternMatch	darkc can't compile it yet: a Float32 literal pattern
+Darklang.Stdlib.Float64.Tests.exp	compiled floats differ in formatting or the last digits
+Darklang.Stdlib.Http.Tests.parseQueryString	the compiled program computes a different result
+Darklang.Stdlib.Http.Tests.queryParams	the compiled program computes a different result
+Darklang.Stdlib.Http.Tests.statusInspect	compiled inspect ignores the type's own Inspect
+Darklang.Stdlib.HttpClient.Sse.Tests.blocksWithoutDataSkipped	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Sse.Tests.commentLinesIgnored	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Sse.Tests.emptyBody	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Sse.Tests.emptyChunksIgnored	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Sse.Tests.eventTypeAndId	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Sse.Tests.eventsSplitAcrossChunks	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Sse.Tests.idPersists	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Sse.Tests.multiLineData	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Sse.Tests.multipleEvents	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Sse.Tests.singleDataEvent	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.HttpClient.Tests.bearerRecordsItsOrigin	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.decodeChangesTheBodyType	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.emptyStackIsTheSendItself	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.headerAddsUnlessPresent	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.headerForRecordsItsOrigin	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.jsonMiddlewareDecodesEveryResponse	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.lowercaseNamesKeepsValues	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.onResponseRewritesTheResponse	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.responseText	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.stackRunsFirstListedOutermost	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.tapAnswersAsItCame	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.theCallersOwnValuesWin	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.trimNames	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpClient.Tests.whenReadyAppliesAValueAtOnce	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpServer.Tests.allowedForwardedHostBecomesTheHost	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpServer.Tests.configDefaultsUseTheStoredTimeout	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.HttpServer.Tests.corsAllowsListedOrigins	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpServer.Tests.forwardedProtoRewritesTheUrl	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpServer.Tests.logRequestsPassesTheResponseThrough	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpServer.Tests.onRequestRewritesForTheHandler	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpServer.Tests.requestIdKeepsOrMakesOne	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpServer.Tests.serverEmptyStackIsTheHandler	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpServer.Tests.serverStackRunsFirstListedOutermost	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.HttpServer.Tests.standardHeadersUnlessSet	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.Int128.Tests.toFloat64	compiled floats differ in formatting or the last digits
+Darklang.Stdlib.Int64.Tests.builtinModuloOfNegativeDivisor	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Json.Tests.Float64.serialize	compiled floats differ in formatting or the last digits
+Darklang.Stdlib.Json.Tests.List.serialize	compiled JSON writes record fields in another order
+Darklang.Stdlib.Json.Tests.Option.serializeFields	compiled JSON writes record fields in another order
+Darklang.Stdlib.Json.Tests.Package.parse	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Json.Tests.Package.serialize	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Json.Tests.RangedInts.parseNumbers	compiled JSON ignores the type's own Json impl
+Darklang.Stdlib.Json.Tests.RangedInts.rangesMatchFromInt64	compiled JSON ignores the type's own Json impl
+Darklang.Stdlib.Json.Tests.RangedInts.serializeAsNumbers	compiled JSON ignores the type's own Json impl
+Darklang.Stdlib.Json.Tests.RestoredArchive.floatBoundariesAndPrecisionRoundTrip	compiled floats differ in formatting or the last digits
+Darklang.Stdlib.Json.Tests.Traits.parse	compiled JSON ignores the type's own Json impl
+Darklang.Stdlib.Json.Tests.Traits.serialize	compiled JSON ignores the type's own Json impl
+Darklang.Stdlib.Json.Tests.Tree.editTheTree	compiled JSON writes record fields in another order
+Darklang.Stdlib.Json.Tests.Tuples.serialize	compiled JSON writes record fields in another order
+Darklang.Stdlib.Json.Tests.UserDefinedAliases.serialize	compiled JSON writes record fields in another order
+Darklang.Stdlib.Json.Tests.UserDefinedRecords.serialize	compiled JSON writes record fields in another order
+Darklang.Stdlib.List.Tests.filter	darkc rejects a match the interpreter runs without covering every case
+Darklang.Stdlib.List.Tests.filterMap	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.List.Tests.fold	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.List.Tests.map2	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.List.Tests.partition	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.List.Tests.twoArgumentCallbacksSeeEveryElementInOrder	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.List.Tests.uniqueByRaisesOnNaN	the interpreter stops where the compiled program goes on
+Darklang.Stdlib.List.Tests.uniqueByRejectsFunctionElementsAsKeys	the interpreter stops where the compiled program goes on
+Darklang.Stdlib.List.Tests.uniqueByRejectsFunctionKeys	the interpreter stops where the compiled program goes on
+Darklang.Stdlib.Math.Tests.errorsDisplay	the compiled program computes a different result
+Darklang.Stdlib.Net.Tests.portInspect	compiled inspect ignores the type's own Inspect
+Darklang.Stdlib.Net.Tests.portToStringAndCompare	darkc finds no trait implementation the interpreter picks
+Darklang.Stdlib.Option.Tests.mapWithDefault	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Pretty.Tests.taggedLayout	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Regex.Tests.codepointRangeIsExact	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Regex.Tests.groups	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.Regex.Tests.invalidUnicodeMatch	the compiled program computes a different result
+Darklang.Stdlib.Result.Tests.display	compiled code ignores the type's own Display
+Darklang.Stdlib.Result.Tests.mapWithDefault	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Stream.Tests.closeWithoutSourceChangesNothing	a compiled stream read a second time is empty
+Darklang.Stdlib.Stream.Tests.nextAnswersHeadAndRest	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Stream.Tests.readingDoesNotChangeTheStream	darkc's type checker rejects code the interpreter runs
+Darklang.Stdlib.Stream.Tests.transformLeavesSource	a compiled stream read a second time is empty
+Darklang.Stdlib.Stream.Tests.unfoldReadTwice	a compiled stream read a second time is empty
+Darklang.Stdlib.String.Tests.slugify	the compiled program computes a different result
+Darklang.Stdlib.UInt128.Tests.toFloat64	compiled floats differ in formatting or the last digits
