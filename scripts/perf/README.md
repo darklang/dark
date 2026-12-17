@@ -114,7 +114,11 @@ includes its callees), and for a builtin the `allocBytes` of its body. `_profile
   `dark profile` runs at 0 and at N iterations.
 - `keystroke` is one keypress in the interactive CLI, end to end. Needs a TTY, so it drives
   `expect`. `--profile` runs the same keys under `dark profile` and prints its per-key summary.
-  `gate` budgets the headless half of it (see `workloads/ui/` below).
+  `gate` budgets the headless half of it (see `workloads/ui/` below). It presses Down and Up in the
+  package tree, with Darklang unfolded.
+- The `perf-workloads-run` gate (`scripts/testing/gates`, in CI) runs every workload here, `suite`,
+  `_ui.py` and `keystroke` once on the debug build and checks only that each completes, so a moved
+  signature breaks CI rather than the next measurement.
 - `alloc-profile` is allocation by type name, from GC allocation-tick events.
 - `fnprofile` ranks package fns and builtins by time, from `dark profile` files (the newest one
   when none is named). Give it three: it takes the minimum per call.
