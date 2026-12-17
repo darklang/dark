@@ -43,8 +43,6 @@ Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "Cli", "src\Cli\Cli.fsproj",
 EndProject
 Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "Builtins.Cli", "src\Builtins\Builtins.Cli\Builtins.Cli.fsproj", "{A44BDF6D-0D93-4AA4-9DFA-F48365A31B26}"
 EndProject
-Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "Builtins.Random", "src\Builtins\Builtins.Random\Builtins.Random.fsproj", "{B5A7C9D2-1E4F-4682-A8C9-3D5E7F8B9A0C}"
-EndProject
 Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "Builtins.Language", "src\Builtins\Builtins.Language\Builtins.Language.fsproj", "{D9E6F7A2-4B0C-5D8F-B2C3-AF9F3E4D5B6C}"
 EndProject
 Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "Builtins.Http.Client", "src\Builtins\Builtins.Http.Client\Builtins.Http.Client.fsproj", "{E8FA0B3C-5D1E-6F9A-C3D4-B0AE4F5E6C7D}"
@@ -139,10 +137,6 @@ Global
 		{7A3E4BC2-D5F1-4A8E-9B3C-6F2D1E8A4C5B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7A3E4BC2-D5F1-4A8E-9B3C-6F2D1E8A4C5B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{7A3E4BC2-D5F1-4A8E-9B3C-6F2D1E8A4C5B}.Release|Any CPU.Build.0 = Release|Any CPU
-		{B5A7C9D2-1E4F-4682-A8C9-3D5E7F8B9A0C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{B5A7C9D2-1E4F-4682-A8C9-3D5E7F8B9A0C}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{B5A7C9D2-1E4F-4682-A8C9-3D5E7F8B9A0C}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{B5A7C9D2-1E4F-4682-A8C9-3D5E7F8B9A0C}.Release|Any CPU.Build.0 = Release|Any CPU
 		{D9E6F7A2-4B0C-5D8F-B2C3-AF9F3E4D5B6C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{D9E6F7A2-4B0C-5D8F-B2C3-AF9F3E4D5B6C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D9E6F7A2-4B0C-5D8F-B2C3-AF9F3E4D5B6C}.Release|Any CPU.ActiveCfg = Release|Any CPU
