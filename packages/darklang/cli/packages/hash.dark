@@ -64,6 +64,10 @@ let execute(state: AppState, args: List<String>): AppState =
         | _ ->
           printError($"Not found: {locationStr}")
           failed(state)
+  | [] ->
+    printError("`dark hash` takes a name.")
+    Stderr.usage("hash [--long] <location>")
+    failed(state)
 
 
 let help(_state: AppState): String =

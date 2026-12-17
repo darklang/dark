@@ -380,7 +380,7 @@ let itemIssueLines(
   unparsed: List<String>)
   : List<String> =
   let near =
-    Typecheck.locationsFor(branchId, item.item)
+    LanguageTools.PackageManager.locations(branchId, item.item)
     |> List.head
     |> Option.map(fun loc -> List.prepend(loc.modules, loc.owner))
     |> Option.withDefault([])
@@ -511,20 +511,17 @@ let scriptReport(
     if item.verdict != LanguageTools.AtRestTypeChecker.Verdict.Failed then
       []
     else
-      let (kind, locations) =
+      let kind =
         match item.item with
-        | PackageType(hash) -> ("Type", LanguageTools.PackageManager.Type.locations(branchId, hash))
-        | PackageValue(hash) ->
-          ("Value", LanguageTools.PackageManager.Value.locations(branchId, hash))
-        | PackageFn(hash) ->
-          ("Function", LanguageTools.PackageManager.Function.locations(branchId, hash))
-        // Six item kinds, and a report that handled three. `dark typecheck` named this one.
-        | PackageTrait(hash) ->
-          ("Trait", LanguageTools.PackageManager.Trait.locations(branchId, hash))
-        | PackageTraitImpl(hash) ->
-          ("Implementation", LanguageTools.PackageManager.TraitImpl.locations(branchId, hash))
-        | PackageTest(hash) -> ("Test", LanguageTools.PackageManager.Test.locations(branchId, hash))
+        | PackageType(_) -> "Type"
+        | PackageValue(_) -> "Value"
+        | PackageFn(_) -> "Function"
+        | PackageTrait(_) -> "Trait"
+        | PackageTraitImpl(_) -> "Implementation"
+        | PackageTest(_) -> "Test"
+        | PackageSecret(_) -> "Secret"
 
+      let locations = LanguageTools.PackageManager.locations(branchId, item.item)
       let label =
         match sourceName(locations) with
         | Some(name) -> kind + " " + name

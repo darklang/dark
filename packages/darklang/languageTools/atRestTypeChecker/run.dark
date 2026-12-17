@@ -350,6 +350,8 @@ let loadCandidate(reference: ProgramTypes.Reference): Option<ProgramTypes.Packag
     |> Option.map(fun i -> ProgramTypes.PackageOp.AddTraitImpl(i))
   | PackageTest(hash) ->
     PackageManager.Test.get(hash) |> Option.map(fun test -> ProgramTypes.PackageOp.AddTest(test))
+  | PackageSecret(hash) ->
+    PackageManager.Secret.get(hash) |> Option.map(fun s -> ProgramTypes.PackageOp.AddSecret(s))
 
 
 /// Check <param ops> against main's implementations.

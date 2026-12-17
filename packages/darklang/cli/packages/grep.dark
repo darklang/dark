@@ -22,16 +22,7 @@ let sourceOf(
   loc: LanguageTools.ProgramTypes.ItemLocation,
   reference: LanguageTools.ProgramTypes.Reference)
   : Result<String, String> =
-  let at =
-    match reference with
-    | PackageFn(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Fn, loc)
-    | PackageType(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Type, loc)
-    | PackageValue(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Value, loc)
-    | PackageTrait(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Trait, loc)
-    | PackageTraitImpl(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.TraitImpl, loc)
-    | PackageTest(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Test, loc)
-
-  View.rawSource(branchId, at)
+  View.rawSource(branchId, itemAt(LanguageTools.ProgramTypes.Reference.kind(reference), loc))
 
 
 /// The lines of <param source> containing <param text>, as (line number, line). All-lowercase

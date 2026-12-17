@@ -119,6 +119,14 @@ let itemLocations(
   Builtin.pmLocations(branchId, kind, hash)
 
 
+/// Every name <param reference> is bound to on <param branchId>.
+let locations(branchId: Uuid, reference: ProgramTypes.Reference): List<ProgramTypes.ItemLocation> =
+  itemLocations(
+    branchId,
+    ProgramTypes.Reference.kind(reference),
+    ProgramTypes.Reference.hash(reference))
+
+
 module Type =
   let find(
     branchId: Uuid,

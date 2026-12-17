@@ -5,18 +5,9 @@ module Darklang.Cli.Packages.View
 let resolveReplacementName(branchId: Uuid, ref: LanguageTools.ProgramTypes.Reference): String =
   let ctx = PrettyPrinter.ProgramTypes.Context.forBranch(branchId)
   let hash = LanguageTools.ProgramTypes.Reference.hash(ref)
-  let locs =
-    match ref with
-    | PackageFn(h) -> LanguageTools.PackageManager.Function.locations(branchId, h)
-    | PackageType(h) -> LanguageTools.PackageManager.Type.locations(branchId, h)
-    | PackageValue(h) -> LanguageTools.PackageManager.Value.locations(branchId, h)
-    | PackageTrait(h) -> LanguageTools.PackageManager.Trait.locations(branchId, h)
-    | PackageTraitImpl(h) -> LanguageTools.PackageManager.TraitImpl.locations(branchId, h)
-    | PackageTest(h) -> LanguageTools.PackageManager.Test.locations(branchId, h)
-
   match LanguageTools.PackageManager.pickLocation(
           PrettyPrinter.ProgramTypes.Context.toPickContext(ctx),
-          locs) with
+          LanguageTools.PackageManager.locations(branchId, ref)) with
   | Some(loc) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
   | None -> $"<hash:{LanguageTools.ProgramTypes.hashToShort(hash)}>"
 

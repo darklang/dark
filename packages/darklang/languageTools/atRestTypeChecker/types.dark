@@ -615,7 +615,7 @@ let fnNameRef(name: ProgramTypes.FQFnName.FQFnName): NameRef =
 let valueNameRef(name: ProgramTypes.FQValueName.FQValueName): NameRef =
   match name with
   | Builtin(b) -> NameRef.Builtin(b.name, Int64.fromInt32(b.version))
-  | Package(hash) -> NameRef.Package(hash)
+  | Package(hash) | Secret(hash) -> NameRef.Package(hash)
 
 
 /// Look up a type declaration already loaded into the environment by content hash.

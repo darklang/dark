@@ -185,6 +185,10 @@ let entity(
     LanguageTools.PackageManager.Test.get(hash)
     |> Option.map(fun item ->
       Json.checkedSerialize<LanguageTools.ProgramTypes.PackageTest.PackageTest>(item))
+  | Secret ->
+    LanguageTools.PackageManager.Secret.get(hash)
+    |> Option.map(fun item ->
+      Json.checkedSerialize<LanguageTools.ProgramTypes.PackageSecret.PackageSecret>(item))
 
 
 val locationRoute = "/:location"

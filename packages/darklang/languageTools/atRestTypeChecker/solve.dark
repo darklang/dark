@@ -1417,6 +1417,7 @@ let useValue(
         let (converted, problems) = Types.fromReference(Dict {}, nodeId, typ)
         Some((converted, addFindings(s, problems)))
       | None -> None
+    | Secret(_) -> Some((Model.Ty.TSecret, s))
 
   match found with
   | Some((t, s)) ->

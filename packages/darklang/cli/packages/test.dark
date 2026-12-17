@@ -26,10 +26,20 @@ let reported(name: String, outcome: Outcome): List<(String * Outcome)> =
   | _ -> [ (name, outcome) ]
 
 
+/// How a test went, as one line: <fn summary>.
+type Summary =
+  | Passed
+  | Failed(messages: List<String>)
+  | RuntimeFailed(message: String)
+
+
 /// <param outcome> as one result for the whole declaration, for views that show one
 /// line per test: a table passes when every row did, else lists its failing rows.
-let summary(outcome: Outcome): Outcome =
+let summary(outcome: Outcome): Summary =
   match outcome with
+  | Passed -> Summary.Passed
+  | Failed(messages) -> Summary.Failed(messages)
+  | RuntimeFailed(message) -> Summary.RuntimeFailed(message)
   | Rows(rows) ->
     let failing =
       rows
@@ -40,8 +50,7 @@ let summary(outcome: Outcome): Outcome =
         | RuntimeFailed(message) -> args + ": " + message
         | _ -> args)
 
-    if List.isEmpty(failing) then Outcome.Passed else Outcome.Failed(failing)
-  | _ -> outcome
+    if List.isEmpty(failing) then Summary.Passed else Summary.Failed(failing)
 
 
 /// How long one test took to run, and where.
@@ -253,7 +262,7 @@ let storeOutcome(
 
 /// The last result for this test on this branch, read without writing anything.
 /// A failed result is shown in views but is never reused by `dark test run`.
-let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Option<Outcome> =
+let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Option<Summary> =
   match cacheContext(branchId) with
   | Some(cache) -> storedOutcome(cache, testHash) |> Option.map(summary)
   | None -> None
@@ -264,7 +273,7 @@ let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Opti
 let lastOutcomes(
   branchId: Uuid,
   testHashes: List<LanguageTools.ProgramTypes.Hash>)
-  : List<Option<Outcome>> =
+  : List<Option<Summary>> =
   match testHashes with
   | [] -> []
   | _ ->
