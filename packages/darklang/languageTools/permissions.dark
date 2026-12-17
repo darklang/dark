@@ -266,9 +266,10 @@ let effectRow(effect: Effect): (Effect * String * String) =
 
 
 /// What the package fn <param hash> may do, found without running it: whether the analysis
-/// is complete, and each effect with one call path to it.
-let effectReasons(hash: String): (Bool * List<(Effect * List<String>)>) =
-  Builtin.pmFnEffectReasons(hash)
+/// is complete, and each effect with one call path to it. The calls of the fns hashed in
+/// <param stopAt> are not followed.
+let effectReasons(hash: String, stopAt: List<String>): (Bool * List<(Effect * List<String>)>) =
+  Builtin.pmFnEffectReasons(hash, stopAt)
 
 
 /// The fns the package fn <param hash> reaches outside the stdlib, and each call in them that may

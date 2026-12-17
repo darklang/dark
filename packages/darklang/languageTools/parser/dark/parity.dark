@@ -1,0 +1,111 @@
+/// Parse files with both parsers and compare: the tree, and the diagnostics.
+module Darklang.LanguageTools.Parser.Dark.Parity
+
+type Outcome =
+  | Same
+  | TreeDiffers
+  | DiagnosticsDiffer
+
+
+type FileResult =
+  { path: String
+    outcome: Outcome
+    darkMs: Int64
+    builtinMs: Int64 }
+
+
+/// Package files declare; anything else is a script.
+let kindFor(path: String): FileKind =
+  if String.contains(path, "packages/") then FileKind.Package else FileKind.Script
+
+
+let compare(path: String, source: String, partial: Bool): FileResult =
+  let kind = if partial then FileKind.PackagePartialSave else kindFor(path)
+  let t0 = DateTime.now()
+  let (darkTree, darkDiagnostics) = parse(kind, source)
+  let t1 = DateTime.now()
+  let (builtinTree, builtinDiagnostics) = Builtin.parse(kind, source)
+  let t2 = DateTime.now()
+  let outcome =
+    if darkTree != builtinTree then
+      Outcome.TreeDiffers
+    else if darkDiagnostics != builtinDiagnostics then
+      Outcome.DiagnosticsDiffer
+    else
+      Outcome.Same
+
+  FileResult
+    { path = path
+      outcome = outcome
+      darkMs = DateTime.subtractMs(t1, t0)
+      builtinMs = DateTime.subtractMs(t2, t1) }
+
+
+let percent(n: Int64, total: Int64): String =
+  if total == 0 then
+    "0%"
+  else
+    let tenths = n * 1000 / total
+    $"{tenths / 10}.{tenths % 10}%"
+
+
+/// Broken versions of <param source>: cut off after each eighth of its lines, and with the
+/// line at each eighth removed.
+let brokenVersions(source: String): List<(String * String)> =
+  let lines = String.splitOnNewline(source)
+  let n = List.length(lines)
+  List.range(1, 7)
+  |> List.map(fun k ->
+    let at = n * k / 8
+    let cut = String.join(List.take(lines, at), "\n")
+    let dropped = String.join(List.concat(List.take(lines, at), List.drop(lines, at + 1)), "\n")
+    [ ($"cut@{at}", cut), ($"drop@{at}", dropped) ])
+  |> List.flatten
+
+
+/// Compare each file named in <param args> (or listed, one per line, in a file named with
+/// `--list`), printing a line per file and a summary. `--broken` compares broken versions of
+/// each file, and `--partial` parses them as a partial save.
+let main(args: List<String>): Int64 =
+  let paths =
+    match args with
+    | ["--list", listFile, ...] ->
+      Cli.File.readText(listFile)
+      |> Result.withDefault("")
+      |> String.splitOnNewline
+      |> List.filter(fun p -> p != "")
+    | _ -> List.filter(args, fun a -> a != "--broken" && a != "--partial")
+
+  let broken = List.contains(args, "--broken")
+  let partial = List.contains(args, "--partial")
+  let results =
+    List.map(paths, fun path ->
+      match Cli.File.readText(path) with
+      | Ok(source) ->
+        let versions = if broken then brokenVersions(source) else [ ("", source) ]
+        List.map(versions, fun((label, text)) ->
+          let r = compare(path, text, partial)
+          let mark =
+            match r.outcome with
+            | Same -> "same "
+            | TreeDiffers -> "TREE "
+            | DiagnosticsDiffer -> "DIAG "
+
+          printLine($"{mark} {r.darkMs}ms {r.builtinMs}ms {path} {label}")
+          r)
+      | Error(_) ->
+        printLine($"unreadable {path}")
+        [])
+    |> List.flatten
+
+  let total = List.length(results)
+  let count = fun o -> List.length(List.filter(results, fun r -> r.outcome == o))
+  let same = count(Outcome.Same)
+  let treeSame = same + count(Outcome.DiagnosticsDiffer)
+  let darkMs = List.fold(results, 0, fun(acc, r) -> acc + r.darkMs)
+  let builtinMs = List.fold(results, 0, fun(acc, r) -> acc + r.builtinMs)
+  printLine(
+    $"files {total}: same tree {treeSame} ({percent(treeSame, total)}), same tree and diagnostics {same} ({percent(same, total)})")
+
+  printLine($"time: Dark parser {darkMs}ms, builtin {builtinMs}ms")
+  0

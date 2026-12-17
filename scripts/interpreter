@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Run the interpreter written in Dark (packages/darklang/interpreter) beside today's F# one.
+#
+#   scripts/interpreter eval '<expr>'...       each expression through the Dark interpreter
+#   scripts/interpreter test <module>...       the package tests under each module, e.g.
+#                                              Darklang.Stdlib.List: one line per test,
+#                                              `same` or `diff` against the F# test runner
+#   scripts/interpreter --compiled eval|test   the same, with the interpreter compiled by
+#                                              darkc (rundir/interpreter/harness, rebuilt
+#                                              after each scripts/dev/build)
+#   scripts/interpreter cli <arg>...           `dark <arg>...`, the CLI run by the Dark
+#                                              interpreter over this store
+#   scripts/interpreter --compiled cli <arg>...  the same, by the interpreter compiled by
+#                                              darkc (rundir/interpreter/engine); `dark`
+#                                              answers its store calls
+#
+# Interpreted, the Dark interpreter is itself run by the F# one.
+
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+
+set -euo pipefail
+
+COMPILED=false
+if [[ "${1:-}" == "--compiled" ]]; then
+  COMPILED=true
+  shift
+fi
+
+if [[ "${1:-}" == "cli" && "$COMPILED" == "false" ]]; then
+  shift
+  exec ./scripts/run-cli run --allow all Darklang.Interpreter.Command.main "$@"
+fi
+
+if [[ "${1:-}" == "cli" ]]; then
+  shift
+  mkdir -p rundir/interpreter
+  if [[ ! rundir/interpreter/engine -nt rundir/build-state.json ]]; then
+    echo "compiling the engine (about a minute)" >&2
+    ./scripts/run-cli compile Darklang.Interpreter.Engine.childMain -o rundir/interpreter/engine >&2
+  fi
+  ulimit -s unlimited
+  exec ./scripts/run-cli run --allow all Darklang.Interpreter.Engine.serve "$PWD/rundir/interpreter/engine" "$@"
+fi
+
+if [[ $# -lt 2 || ! "$1" =~ ^(eval|test)$ ]]; then
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+fi
+WHAT=$1
+shift
+
+DIR=rundir/interpreter
+mkdir -p "$DIR"
+cli() { ./scripts/run-cli "$@"; }
+
+if [[ "$WHAT" == "eval" && "$COMPILED" == "false" ]]; then
+  cli run --allow all Darklang.Interpreter.Exprs.main "$@"
+  exit
+fi
+
+if [[ "$WHAT" == "eval" ]]; then
+  cli run --allow all Darklang.Interpreter.Exprs.corpusMain "$@" > "$DIR/corpus.json"
+elif [[ "$COMPILED" == "false" ]]; then
+  cli run --allow all Darklang.Interpreter.Corpus.main "$@" > "$DIR/corpus.json"
+else
+  cli run --allow all Darklang.Interpreter.Corpus.mainCompiled "$@" > "$DIR/corpus.json"
+fi
+
+if [[ "$COMPILED" == "false" ]]; then
+  cli run --allow all Darklang.Interpreter.Harness.main < "$DIR/corpus.json"
+  exit
+fi
+
+if [[ ! "$DIR/harness" -nt rundir/build-state.json ]]; then
+  echo "compiling the harness (about a minute)" >&2
+  cli compile Darklang.Interpreter.Harness.mainCompiled -o "$DIR/harness" >&2
+fi
+ulimit -s unlimited
+"$DIR/harness" < "$DIR/corpus.json"

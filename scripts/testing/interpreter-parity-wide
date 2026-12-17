@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Every package test the interpreter in Dark can be handed, against the F# test runner's verdict:
+# a wider, slower sibling of the interpreter-parity gate (which runs a fixed few modules).
+#
+#   scripts/testing/interpreter-parity-wide [--jobs N] [module...]
+#                       default: every module with tests, by its first three name segments
+#                       (four for the CLI's and the SCM's tests)
+#                       --jobs N: N modules at once, each on its own copy of the store
+#
+# Each module runs on its own, so one that stops the harness costs only itself. Writes
+# rundir/interpreter-parity-wide/report.tsv (module, test, how it differs, what it said) and
+# prints a summary per module. Exits 1 when anything differs that
+# scripts/testing/interpreter-parity-wide-known.txt doesn't list.
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+set -uo pipefail
+
+JOBS=1
+if [[ "${1:-}" == "--jobs" ]]; then
+  JOBS=$2
+  shift 2
+fi
+
+OUT=$(realpath -m rundir/interpreter-parity-wide)
+rm -rf "$OUT"
+mkdir -p "$OUT/logs"
+CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
+[[ $CLI = /* ]] || CLI=$PWD/$CLI
+REPORT=$OUT/report.tsv
+KNOWN=$PWD/scripts/testing/interpreter-parity-wide-known.txt
+
+if [[ $# -gt 0 ]]; then
+  MODULES=("$@")
+else
+  # the CLI's and the SCM's tests are many and slow: a module each
+  scripts/testing/_copy-store "$OUT/modules.db"
+  mapfile -t MODULES < <(sqlite3 "$OUT/modules.db" \
+    "SELECT DISTINCT owner || '.' || modules FROM locations WHERE item_type = 'test' AND live = 1 AND draft = 0" \
+    | awk -F. '{ k = $1 "." $2 (NF > 2 ? "." $3 : "")
+                 if (($2 == "Cli" || $2 == "SCM") && $3 == "Tests" && NF > 3) k = k "." $4
+                 print k }' | sort -u)
+  rm -f "$OUT"/modules.db*
+fi
+
+# fresh <dir>: a new home for one harness run, its store a layer over the worker's copy
+# ($BASE), its temp dirs beside it so a test's own store layers can hard-link to that.
+fresh() {
+  rm -rf "$1"
+  mkdir -p "$1/.darklang" "$1/tmp"
+  scripts/testing/layer-store "$BASE" "$1/.darklang/data.db"
+  export HOME="$1" TMPDIR="$1/tmp"
+}
+
+# harness <corpus> <log> <from>: the harness from case <from> on, appended to <log>; fails if
+# it printed nothing for STALL seconds, and is stopped.
+STALL=600
+harness() {
+  "$CLI" run --allow all Darklang.Interpreter.Harness.main "$3" < "$1" >> "$2" 2>&1 &
+  local pid=$! size=-1 idle=0
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 10
+    if [[ $(stat -c %s "$2") == "$size" ]]; then
+      idle=$((idle + 10))
+    else
+      size=$(stat -c %s "$2")
+      idle=0
+    fi
+    if ((idle >= STALL)); then
+      kill "$pid"
+      wait "$pid"
+      return 1
+    fi
+  done
+  wait "$pid"
+  return 0
+}
+
+# worker <i>: every JOBS-th module from the i-th, each on a fresh store. Appends one summary
+# line per module to $OUT/summary.<i> and its rows to $OUT/report.<i>.
+worker() {
+  local i=$1 k m log corpus n s d t c line last from total stalled why
+  BASE="$OUT/base.$i/data.db"
+  scripts/testing/_copy-store "$BASE"
+  : > "$BASE-layer"
+  for ((k = i; k < ${#MODULES[@]}; k += JOBS)); do
+    m=${MODULES[$k]}
+    log="$OUT/logs/$m.log"
+    corpus="$OUT/logs/$m.corpus.json"
+    fresh "$OUT/w$i"
+    timeout 600 "$CLI" run --allow all Darklang.Interpreter.Corpus.main "$m" \
+      </dev/null > "$corpus" 2> "$OUT/logs/$m.corpus.log"
+    : > "$log"
+    from=0
+    # the corpus is frames (Interpreter.Engine.corpusText): its second line is the shell, with the cases
+    total=$(sed -n 2p "$corpus" | jq '.cases | length')
+    # a case that stalls, or stops the harness, is cut off, and the run goes on from the next one
+    while true; do
+      harness "$corpus" "$log" "$from"
+      stalled=$?
+      grep -q '^done ' "$log" && break
+      last=$(grep -oP '^[0-9]+(?=\t)' "$log" | tail -1)
+      c=$((${last:--1} + 1))
+      ((c < total)) || break
+      if ((stalled)); then
+        why="stalled: no answer in $STALL s"
+      else
+        why="stopped the harness: $(grep -v '^ ' "$log" | tail -1 | cut -c1-200)"
+      fi
+      printf '%s\tdiff\t%s\t%s\n' "$c" "$(sed -n 2p "$corpus" | jq -r ".cases[$c].name")" "$why" >> "$log"
+      from=$((c + 1))
+    done
+    # the F# runner gives a test that writes a store of its own, so one that differs here runs
+    # again alone, on a fresh store, with the terminal the F# runner's worker has
+    awk -F'\t' '($2 == "diff" && $4 !~ /^(stalled|stopped the harness)/) || $4 == "text" { print $1 }' "$log" \
+      > "$OUT/rerun.$i"
+    while read -r c; do
+      fresh "$OUT/w$i"
+      line=$(CLICOLOR_FORCE=1 COLUMNS=80 LINES=24 timeout 600 "$CLI" run --allow all Darklang.Interpreter.Harness.main "$c" only \
+        < "$corpus" 2>&1 | grep -P "^$c\t")
+      if [[ -n "$line" ]]; then
+        awk -F'\t' -v c="$c" -v line="$line" '$1 == c { print line; next } { print }' \
+          "$log" > "$log.new" && mv "$log.new" "$log"
+      fi
+    done < "$OUT/rerun.$i"
+    rm -f "$corpus"
+    # a known difference is marked and not counted
+    awk -F'\t' -v OFS='\t' 'NR == FNR { if ($0 !~ /^#/) known[$0] = 1; next }
+      ($2 == "diff" || $4 == "text") && ($3 in known) { $2 = "known" } { print }' \
+      "$KNOWN" "$log" > "$log.new" && mv "$log.new" "$log"
+    n=$(grep -c $'^[0-9]*\t' "$log")
+    s=$(awk -F'\t' '$2 == "same" && $4 != "text"' "$log" | wc -l)
+    d=$(awk -F'\t' '$2 == "diff"' "$log" | wc -l)
+    t=$(awk -F'\t' '$2 == "same" && $4 == "text"' "$log" | wc -l)
+    kn=$(awk -F'\t' '$2 == "known"' "$log" | wc -l)
+    awk -F'\t' -v m="$m" '$2 == "diff" { print m "\tverdict\t" $3 "\t" $4 }
+                          $2 == "known" { print m "\tknown\t" $3 "\t" $4 }
+                          $2 == "same" && $4 == "text" { print m "\terror text\t" $3 "\t" $5 }' \
+      "$log" >> "$OUT/report.$i"
+    if grep -q '^done ' "$log"; then
+      printf '%s\t%s\t%s\t%s\t%s\t\t%s\n' "$m" "$n" "$s" "$d" "$t" "$kn" >> "$OUT/summary.$i"
+    else
+      printf '%s\tstopped\t-\t%s\n' "$m" "$(tail -1 "$log" | cut -c1-200)" >> "$OUT/report.$i"
+      printf '%s\t%s\t%s\t%s\t%s\tstopped\t%s\n' "$m" "$n" "$s" "$d" "$t" "$kn" >> "$OUT/summary.$i"
+    fi
+  done
+  rm -rf "$OUT/w$i" "$OUT/base.$i"
+}
+
+for ((i = 0; i < JOBS; i++)); do
+  worker "$i" &
+done
+wait
+
+cat "$OUT"/report.* > "$REPORT" 2>/dev/null
+printf '%-45s %6s %6s %6s %6s %6s\n' module tests same diff text known
+sort "$OUT"/summary.* | awk -F'\t' '
+  { printf "%-45s %6s %6s %6s %6s %6s%s\n", $1, $2, $3, $4, $5, $7, ($6 == "stopped" ? "  (stopped early)" : "")
+    total += $2; same += $3; differ += $4 + $5; known += $7; if ($6 == "stopped") stopped++ }
+  END { printf "\n%d tests: %d agree, %d differ, %d known to differ, %d module(s) stopped early.\n", total, same, differ, known, stopped
+        exit (differ == 0 && stopped == 0) ? 0 : 1 }'
+status=$?
+echo "Details: $REPORT"
+exit $status

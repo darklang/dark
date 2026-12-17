@@ -58,6 +58,23 @@ module Fixtures =
       List.fold(List.range(0, 20), x, fun(a, y) -> (a * 31 + y) % 1000003))
 
 
+  /// Reads the environment, starts a program and makes an HTTP request itself.
+  let hostCalls(): Int64 =
+    let _ = Stdlib.Env.get("HOME")
+    let _ = Stdlib.Cli.Process.run("true", [])
+    let _ = Stdlib.HttpClient.get("https://example.com", [])
+    0
+
+
+  /// Stands in for a gate: compiled, only its calls reach the host.
+  let gate(): Int64 =
+    hostCalls()
+
+
+  let throughGate(): Int64 =
+    gate()
+
+
 /// Fns that only an instance can run.
 module StoreOnly =
   let findsMap(): Bool =
@@ -995,3 +1012,45 @@ test bakingFollowsTheCostRule =
     Compiler.PackageServer.bakes(1000000, 1048576)
     Compiler.PackageServer.bakes(999999, 1048576) ]
   |> Test.equal([ true, false, true, false ])
+
+
+let fixtureHash(name: String): LanguageTools.ProgramTypes.Hash =
+  LanguageTools.ProgramTypes.ItemLocation.parse(name)
+  |> Option.andThen(fun l ->
+    LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
+  |> Builtin.unwrap
+
+
+test hostCallsAreAskedFor =
+  let name = $"{fixtures}.throughGate"
+  Compiler.Access.reasons(name, fixtureHash(name))
+  |> Stdlib.List.filter(fun r ->
+    Compiler.Access.needsApproval(r.effect)
+    || Stdlib.Option.isSome(Compiler.Access.blocker(r.effect)))
+  |> Stdlib.List.map(fun r -> Compiler.Access.describe(r.effect))
+  |> Stdlib.Test.equal(
+    [ "makes HTTP requests", "reads environment variables", "starts programs" ])
+
+
+test hostCallsPastABoundaryAreNotFollowed =
+  let name = $"{fixtures}.throughGate"
+  let reasons =
+    Compiler.Access.reasonsStoppingAt(
+      name,
+      fixtureHash(name),
+      [ $"{fixtures}.gate" ])
+
+  Compiler.Access.refusal(name, reasons) |> Stdlib.Test.equal(None)
+
+
+/// A boundary renamed away would stop nothing, and the executables behind it would be refused.
+test everyBoundaryIsAFn =
+  Compiler.Access.boundaries
+  |> Stdlib.List.filter(fun n ->
+    Stdlib.Option.isNone(
+      LanguageTools.ProgramTypes.ItemLocation.parse(n)
+      |> Option.andThen(fun l ->
+        LanguageTools.PackageManager.Function.find(
+          SCM.Branch.mainBranchId,
+          l))))
+  |> Stdlib.Test.equal([])

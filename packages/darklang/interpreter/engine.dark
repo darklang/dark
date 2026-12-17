@@ -1,0 +1,297 @@
+/// The interpreter in Dark, compiled by darkc, running a program over `dark`'s live store.
+/// `dark` (<fn serve>) walks the items the program reaches, starts the compiled engine
+/// (<fn childMain>) as a child, hands it the items on stdin, and answers each store call the
+/// engine asks on its stdout. Everything else (files, processes, the terminal) the engine does
+/// itself.
+module Darklang.Interpreter.Engine
+
+/// What starts a store call on the engine's stdout; the call follows as <fn Answers.key>
+/// writes it, to the end of the line.
+let askMark(): String =
+  "\u{1}ask "
+
+
+// -- frames: a byte count, a newline, then that many bytes --
+
+let frame(text: String): Bytes =
+  let body = Utf8.encode(text)
+  Bytes.concat(Utf8.encode($"{Bytes.length(body)}\n"), body)
+
+
+/// The digits of a frame's header from stdin, up to its newline.
+let readHeader(acc: List<UInt8>): Option<Int64> =
+  match Builtin.syscallRead(0, 1) with
+  | Ok(b) ->
+    match Bytes.toList(b) with
+    | [10] ->
+      Utf8.decode(Bytes.fromList(List.reverse(acc)))
+      |> Result.toOption
+      |> Option.andThen(fun s -> Int64.parse(s) |> Result.toOption)
+    | [c] -> readHeader([ c, ...acc ])
+    | _ -> None
+  // a signal stopped the read before any byte came
+  | Error(4) -> readHeader(acc)
+  | Error(_) -> None
+
+
+let readExactly(count: Int64, acc: List<Bytes>): Option<Bytes> =
+  if count <= 0 then
+    Some(List.fold(List.reverse(acc), Bytes.fromList([]), fun(all, b) -> Bytes.concat(all, b)))
+  else
+    match Builtin.syscallRead(0, if count < 65536 then count else 65536) with
+    | Ok(b) ->
+      let n = Bytes.length(b)
+      if n == 0 then None else readExactly(count - n, [ b, ...acc ])
+    | Error(4) -> readExactly(count, acc)
+    | Error(_) -> None
+
+
+/// The next frame on stdin, as text.
+let readFrame(): Option<String> =
+  readHeader([])
+  |> Option.andThen(fun n -> readExactly(n, []))
+  |> Option.andThen(fun b -> Utf8.decode(b) |> Result.toOption)
+
+
+// -- the engine --
+
+/// The engine's host: a store call goes to `dark` on stdout, and its answer comes back on stdin.
+let ask(name: String, args: List<Dval>): Option<Dval> =
+  match Answers.key(name, args) with
+  | None -> None
+  | Some(k) ->
+    printLine(askMark() + k)
+    match readFrame() with
+    | Some("") -> None
+    | Some(w) -> Wire.decode(w) |> Result.toOption
+    | None -> None
+
+
+/// The compiled engine: the corpus (items, and the program as its one case) on stdin as
+/// <fn writeCorpus> writes it, then the program run; its exit code is the program's when it
+/// returns an int.
+let childMain(_args: List<String>): Int64 =
+  match readCorpus() with
+  | Error(why) ->
+    printErrorLine("the engine got no corpus: " + why)
+    2
+  | Ok(corpus) ->
+    let prepared =
+      Eval.prepareWith(corpus.items, LanguageTools.Permissions.Gate.allowAll(), fun(n, a) ->
+        ask(n, a))
+
+    let names = Offline.names(corpus.items)
+    let ctx =
+      { prepared with
+          describe = (fun e -> Offline.describe(names, e))
+          describeStack = (fun frames -> Offline.callStack(names, frames)) }
+
+    match corpus.cases with
+    | [c, ...] -> exitOf(ctx, Eval.run(ctx, c.body))
+    | [] -> 0
+
+
+/// The corpus as frames: the corpus with no fns, types or values; their counts; then each
+/// one alone. One JSON text per item keeps parsing within a compiled program's heap, where
+/// the whole CLI's items as one text (30 MB) does not fit.
+let writeCorpus(stdin: Cli.Posix.Fd, corpus: Harness.Corpus): Unit =
+  writeAll(stdin, Utf8.encode(corpusText(corpus)))
+
+
+/// <fn writeCorpus>'s frames as one text, for a corpus file the harness reads on stdin.
+let corpusText(corpus: Harness.Corpus): String =
+  let items = corpus.items
+  let shell = { corpus with items = { items with fns = [], types = [], values = [] } }
+  let counts = $"{List.length(items.fns)} {List.length(items.types)} {List.length(items.values)}"
+  [ [ frameText(Json.serialize<Harness.Corpus>(shell)), frameText(counts) ]
+    List.map(items.fns, fun f -> frameText(Json.serialize<PackageFn>(f)))
+    List.map(items.types, fun t -> frameText(Json.serialize<PackageType>(t)))
+    List.map(items.values, fun v -> frameText(Json.serialize<PackageValue>(v))) ]
+  |> List.flatten
+  |> String.join("")
+
+
+let frameText(text: String): String =
+  $"{Bytes.length(Utf8.encode(text))}\n{text}"
+
+
+let writeFrame(stdin: Cli.Posix.Fd, text: String): Unit =
+  writeAll(stdin, frame(text))
+
+
+/// All of <param bytes> to the engine's stdin, which doesn't block: when the pipe is full,
+/// wait for room.
+let writeAll(fd: Cli.Posix.Fd, bytes: Bytes): Unit =
+  match Cli.Process.__childWrite(fd, bytes) with
+  | Ok(rest) ->
+    if Bytes.length(rest) == 0 then
+      ()
+    else
+      let _ = Cli.Process.__childPoll([ (fd, 4) ], -1)
+      writeAll(fd, rest)
+  | Error(_) -> ()
+
+
+/// The corpus <fn writeCorpus> wrote, or what about it could not be read.
+let readCorpus(): Result<Harness.Corpus, String> =
+  match readFrame() with
+  | None -> Error("no corpus on stdin")
+  | Some(t) ->
+    match Json.parse<Harness.Corpus>(t) with
+    | Error(_) -> Error("the corpus shell does not parse")
+    | Ok(c) ->
+      let counts =
+        readFrame()
+        |> Option.map(fun t ->
+          String.split(t, " ") |> List.filterMap(fun n -> Int64.parse(n) |> Result.toOption))
+
+      match counts with
+      | Some([nf, nt, nv]) ->
+        readMany("fn", nf, [], fun t ->
+          Json.parse<PackageFn>(t) |> Result.mapError(fun _ -> "JSON"))
+        |> Result.andThen(fun fs ->
+          readMany("type", nt, [], fun t ->
+            Json.parse<PackageType>(t) |> Result.mapError(fun _ -> "JSON"))
+          |> Result.andThen(fun ts ->
+            readMany("value", nv, [], fun t ->
+              Json.parse<PackageValue>(t) |> Result.mapError(fun _ -> "JSON"))
+            |> Result.map(fun vs ->
+              { c with items = { c.items with fns = fs, types = ts, values = vs } })))
+      | _ -> Error("no item counts after the corpus shell")
+
+
+/// <param n> more frames of <param kind>, each parsed by <param parse>.
+let readMany(
+  kind: String,
+  n: Int64,
+  acc: List<'a>,
+  parse: String -> Result<'a, String>)
+  : Result<List<'a>, String> =
+  if n <= 0 then
+    Ok(List.reverse(acc))
+  else
+    match readFrame() with
+    | None -> Error($"the input ended with {n} {kind} items to go")
+    | Some(t) ->
+      match parse(t) with
+      | Ok(x) -> readMany(kind, n - 1, [ x, ...acc ], parse)
+      | Error(e) -> Error($"a {kind} item does not parse ({e}): " + String.first(t, 300))
+
+
+let exitOf(ctx: Ctx, r: Result<Dval, Stop>): Int64 =
+  match r with
+  | Ok(DUInt8(code)) -> UInt8.toInt64(code)
+  | Ok(DInt64(code)) -> code
+  | Ok(_) -> 0
+  | Error(Raise(e, _)) ->
+    printErrorLine("error: " + ctx.describe(e))
+    1
+  | Error(Return(_)) -> 0
+
+
+// -- `dark`'s side --
+
+/// The answer to one ask line: `name wire-args` -> the answer as a frame ("" for none).
+let answerTo(call: String): Bytes =
+  let space = String.indexOf(call, " ") |> Option.withDefault(String.length(call))
+  let name = String.first(call, space)
+  let answer =
+    match Wire.decode(String.dropFirst(call, space + 1)) with
+    | Ok(DList(args)) ->
+      Live.answer(name, args)
+      |> Option.andThen(fun v -> Wire.encode(v))
+      |> Option.withDefault("")
+    | _ -> ""
+
+  frame(answer)
+
+
+/// Lines from the engine's stdout: asks are answered on <param stdin>, the rest printed. Returns
+/// the part of <param pending> after its last newline.
+let lines(stdin: Cli.Posix.Fd, pending: String): String =
+  match String.indexOf(pending, "\n") with
+  | None -> pending
+  | Some(i) ->
+    let line = String.first(pending, i)
+    let rest = String.dropFirst(pending, i + 1)
+    match String.indexOf(line, askMark()) with
+    | Some(j) ->
+      if j > 0 then print(String.first(line, j)) else ()
+      writeAll(stdin, answerTo(String.dropFirst(line, j + String.length(askMark()))))
+      lines(stdin, rest)
+    | None ->
+      printLine(line)
+      lines(stdin, rest)
+
+
+let pump(stdin: Cli.Posix.Fd, stdout: Cli.Posix.Fd, pending: Bytes): Unit =
+  match Cli.Posix.fdRead(stdout, 65536) with
+  // the engine's stdout doesn't block: nothing yet is not the end
+  | Error(e) when Cli.Posix.Error.kind(e) == Cli.Posix.ErrorKind.WouldBlock ->
+    let _ = Cli.Process.__childPoll([ (stdout, 1) ], -1)
+    pump(stdin, stdout, pending)
+  | Error(e) when Cli.Posix.Error.kind(e) == Cli.Posix.ErrorKind.Interrupted ->
+    pump(stdin, stdout, pending)
+  | Ok(b) when Bytes.length(b) > 0 ->
+    let all = Bytes.concat(pending, b)
+    // a chunk can end inside a character; keep its bytes for the next one
+    match Utf8.decode(all) with
+    | Ok(text) ->
+      let rest = lines(stdin, text)
+      pump(stdin, stdout, Utf8.encode(rest))
+    | Error(_) -> pump(stdin, stdout, all)
+  | _ ->
+    match Utf8.decode(pending) with
+    | Ok(text) -> if text == "" then () else print(text)
+    | Error(_) -> ()
+
+
+/// `serve <engine> <arg>...`: `dark <arg>...` run by the compiled engine at <param engine>.
+let serve(args: List<String>): Int64 =
+  match args with
+  | [engine, ...cliArgs] ->
+    let argList =
+      LanguageTools.ProgramTypes.Expr.EList(
+        0,
+        List.map(cliArgs, fun a ->
+          LanguageTools.ProgramTypes.Expr.EString(
+            0,
+            [ LanguageTools.ProgramTypes.StringSegment.StringText(a) ])))
+
+    match Corpus.callOf("Darklang.Cli.executeCliCommand", [ argList ]) with
+    | None ->
+      printErrorLine("Darklang.Cli.executeCliCommand is not in the store")
+      2
+    | Some(call) ->
+      let corpus =
+        Harness.Corpus
+          { items = Load.items(Load.walk([ call ]))
+            cases =
+              [ Harness.Case { name = "cli", body = call, expected = "?", expectedText = "" } ]
+            answers = [] }
+
+      match Builtin.runtimeChildStart(engine, [], false) with
+      | Error(e) ->
+        printErrorLine($"could not start {engine}: errno {e}")
+        2
+      | Ok(child) ->
+        match Builtin.runtimeChildDescriptors(child) with
+        | Ok([inFd, outFd, errFd, ...]) ->
+          let stdin = Cli.Posix.Fd { __fd = inFd }
+          writeCorpus(stdin, corpus)
+          pump(stdin, Cli.Posix.Fd { __fd = outFd }, Bytes.fromList([]))
+          let errors =
+            Cli.Posix.fdReadAll(Cli.Posix.Fd { __fd = errFd }, [])
+            |> Result.withDefault(Bytes.fromList([]))
+
+          match Utf8.decode(errors) with
+          | Ok(text) -> if text == "" then () else printError(text)
+          | Error(_) -> ()
+
+          Builtin.runtimeChildWait(child) |> Result.withDefault(2)
+        | _ ->
+          printErrorLine("the engine has no standard streams")
+          2
+  | [] ->
+    printErrorLine("usage: serve <engine> <arg>...")
+    2

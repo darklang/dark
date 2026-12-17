@@ -1,0 +1,44 @@
+/// The CLI run by the interpreter in Dark: `Darklang.Cli.executeCliCommand` and everything it
+/// reaches, with `dark`'s store answering the host calls. Reads the store, so it runs only
+/// under `dark`.
+module Darklang.Interpreter.Command
+
+/// `main <arg>...`: `dark <arg>...`, its exit code the CLI's.
+let main(args: List<String>): Int64 =
+  let argList =
+    LanguageTools.ProgramTypes.Expr.EList(
+      0,
+      List.map(args, fun a ->
+        LanguageTools.ProgramTypes.Expr.EString(
+          0,
+          [ LanguageTools.ProgramTypes.StringSegment.StringText(a) ])))
+
+  match Corpus.callOf("Darklang.Cli.executeCliCommand", [ argList ]) with
+  | None ->
+    printLine("Darklang.Cli.executeCliCommand is not in the store")
+    1
+  | Some(call) ->
+    let prepared =
+      Eval.prepareWith(
+        Load.items(Load.walk([ call ])),
+        LanguageTools.Permissions.Gate.allowAll(),
+        fun(name, given) -> Live.answer(name, given))
+
+    let ctx =
+      { prepared with
+          describe = (fun e -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(Load.branchId, e))
+          capture = (fun(shown, run) -> Live.capture(shown, run))
+          inspect =
+            (fun v -> Some(PrettyPrinter.RuntimeTypes.dval(Load.branchId, Convert.toRT(v)))) }
+
+    match Eval.run(ctx, call) with
+    | Ok(DUInt8(code)) -> UInt8.toInt64(code)
+    | Ok(other) ->
+      printLine("executeCliCommand returned " + Print.repr(ctx.typeNames, other))
+      1
+    | Error(Raise(e, _)) ->
+      printLine("error: " + ctx.describe(e))
+      1
+    | Error(Return(v)) ->
+      printLine("executeCliCommand returned early with " + Print.repr(ctx.typeNames, v))
+      1

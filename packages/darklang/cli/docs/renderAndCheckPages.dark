@@ -715,7 +715,7 @@ let printingCalls(branchId: Uuid, code: String): List<String> =
   |> List.filter(fun name ->
     match findItemByName(branchId, name) with
     | Some(item) when item.kind == LanguageTools.ProgramTypes.ItemKind.Fn ->
-      let (_, reasons) = LanguageTools.Permissions.effectReasons(item.itemHash)
+      let (_, reasons) = LanguageTools.Permissions.effectReasons(item.itemHash, [])
       reasons |> List.any(fun((effect, _)) -> effect == LanguageTools.Permissions.Effect.Stdout)
     | _ -> false)
 

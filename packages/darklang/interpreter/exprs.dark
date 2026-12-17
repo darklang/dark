@@ -1,0 +1,79 @@
+/// Expressions as text, each run by the F# interpreter and by this one, compared by
+/// <fn Print.repr>. Reads the store and runs the F# interpreter, so it runs only in a dark.
+module Darklang.Interpreter.Exprs
+
+/// What the F# interpreter gives for <param code>, or `error`.
+let fsharp(names: Dict<String, String>, code: String): String =
+  match Cli.Eval.evaluateValue<'a>(None, Load.branchId, code, Cli.Eval.Harmful.Halt) with
+  | Ok(v) -> Print.repr(names, Convert.fromRT(LanguageTools.RuntimeTypes.reflect(v)))
+  | Error(_) -> "error"
+
+
+/// What this interpreter, run by the F# one, gives for <param code>.
+let dark(code: String): String =
+  match LanguageTools.Parser.Parse.parsePTExpr(code) with
+  | Ok(e) ->
+    let ctx = Eval.prepare(Load.items(Load.walk([ e ])), LanguageTools.Permissions.Gate.allowAll())
+    Harness.runCase(ctx, e)
+  | Error(_) -> "error: did not parse"
+
+
+/// `main <expr>...`: what this interpreter gives for each expression, and what the F# one
+/// gives when that differs.
+let main(args: List<String>): Int64 =
+  List.iter(args, fun code ->
+    let ours = dark(code)
+    let theirs =
+      match LanguageTools.Parser.Parse.parsePTExpr(code) with
+      | Ok(e) -> fsharp(Dict.fromList((Load.items(Load.walk([ e ]))).typeNames), code)
+      | Error(_) -> "error"
+
+    if theirs == ours || theirs == "error" && String.startsWith(ours, "error") then
+      printLine(ours)
+    else
+      printLine($"{ours}\n  F#: {theirs}"))
+
+  0
+
+
+/// The corpus for <param codes>: each expression with what the F# interpreter gives.
+let corpus(codes: List<String>): String =
+  let parsed =
+    codes
+    |> List.filterMap(fun code ->
+      LanguageTools.Parser.Parse.parsePTExpr(code)
+      |> Result.toOption
+      |> Option.map(fun e -> (code, e)))
+
+  let items = Load.items(Load.walk(List.map(parsed, fun((_, e)) -> e)))
+  let names = Dict.fromList(items.typeNames)
+  let cases =
+    parsed
+    |> List.map(fun((code, e)) ->
+      Harness.Case { name = code, body = e, expected = fsharp(names, code), expectedText = "" })
+
+  Engine.corpusText(Harness.Corpus { items = items, cases = cases, answers = [] })
+
+
+/// The corpus for <param codes> with no reference: each case shows what it gives.
+let unchecked(codes: List<String>): String =
+  let parsed =
+    codes
+    |> List.filterMap(fun code ->
+      LanguageTools.Parser.Parse.parsePTExpr(code)
+      |> Result.toOption
+      |> Option.map(fun e -> (code, e)))
+
+  let items = Load.items(Load.walk(List.map(parsed, fun((_, e)) -> e)))
+  let cases =
+    parsed
+    |> List.map(fun((code, e)) ->
+      Harness.Case { name = code, body = e, expected = "?", expectedText = "" })
+
+  Engine.corpusText(Harness.Corpus { items = items, cases = cases, answers = [] })
+
+
+/// `corpusMain <expr>...`: <fn corpus>, printed, for the compiled harness.
+let corpusMain(args: List<String>): Int64 =
+  printLine(corpus(args))
+  0

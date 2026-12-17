@@ -1,0 +1,140 @@
+/// Runs a corpus through the interpreter and says, per case, whether it gave what the
+/// F# interpreter gave. Reads the corpus as JSON on stdin, so the same fn runs under the
+/// F# interpreter and as a darkc executable.
+module Darklang.Interpreter.Harness
+
+type Case =
+  { name: String
+
+    body: Expr
+
+    /// what the F# interpreter gives: `pass`, `error` for a test that expects one, or a value
+    /// as <fn Print.repr> shows it
+    expected: String
+
+    /// the error text an expected-error test expects; "" for the others
+    expectedText: String }
+
+
+type Corpus =
+  { items: Items
+
+    cases: List<Case>
+
+    /// what the store and parser answered to the cases' host calls, for a run with no store
+    /// (<fn Darklang.Interpreter.Answers.from>)
+    answers: List<(String * String)> }
+
+
+/// Whether <param v> is a passing `Stdlib.Test.Result`: `Pass`, or rows that all passed.
+let passed(v: Dval): Bool =
+  match v with
+  | DEnum(_, caseName, fields) ->
+    if caseName == "Pass" then
+      true
+    else if caseName == "Rows" then
+      match fields with
+      | [DList(rows)] ->
+        List.all(rows, fun row ->
+          match row with
+          | DTuple(_, r, []) -> passed(r)
+          | _ -> false)
+      | _ -> false
+    else
+      false
+  | _ -> false
+
+
+/// `pass` for a passing test result, `error: ...`, or the value.
+let runCase(ctx: Ctx, body: Expr): String =
+  match Eval.run(ctx, body) with
+  | Ok(v) -> if passed(v) then "pass" else Print.repr(ctx.typeNames, v)
+  | Error(Raise(e, _)) -> "error: " + ctx.describe(e)
+  | Error(Return(v)) -> Print.repr(ctx.typeNames, v)
+
+
+/// `same` or `diff` by verdict; an expected error raised with other text is `same` with a
+/// `text` column, so verdict and text parity can be counted apart.
+let lineFor(index: Int64, c: Case, actual: String): String =
+  let verdict = if String.startsWith(actual, "error") then "error" else actual
+  if verdict != c.expected then
+    $"{index}\tdiff\t{c.name}\t{actual}"
+  else if c.expectedText != "" && actual != "error: " + c.expectedText then
+    $"{index}\tsame\t{c.name}\ttext\t{actual}"
+  else
+    $"{index}\tsame\t{c.name}"
+
+
+let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64, last: Int64): Unit =
+  match cases with
+  | [c, ...rest] when index <= last ->
+    if index >= from then
+      let test = { ctx with testCounter = Some(Builtin.runtimeTestCounter(0)) }
+      printLine(lineFor(index, c, runCase(test, c.body)))
+
+    runFrom(ctx, rest, index + 1, from, last)
+  | _ -> ()
+
+
+/// `main [from] [only] [real]`: the corpus on stdin, one line per case from case <param from> on
+/// (only that case with `only`, so a test that writes to the store can run on a store of its own). The
+/// clock is a test runner's (moved only by sleeps) unless `real` (for timing workloads). Errors
+/// print as `dark` prints them, which reads the store for names, and the store answers host
+/// calls.
+let main(args: List<String>): Int64 =
+  runWith(
+    args,
+    (fun(_names, e) -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(Load.branchId, e)),
+    Some(fun(name, given) -> Live.answer(name, given)),
+    fun ctx ->
+      { ctx with
+          capture = (fun(shown, run) -> Live.capture(shown, run))
+          inspect = (fun v -> Some(PrettyPrinter.RuntimeTypes.dval(Load.branchId, Convert.toRT(v))))
+          describeStack =
+            (fun frames -> PrettyPrinter.RuntimeTypes.callStack(Load.branchId, frames)) })
+
+
+/// <fn main> for the compiled harness, which has no store: names in error text and answers to
+/// host calls are the ones the corpus brings.
+let mainCompiled(args: List<String>): Int64 =
+  runWith(args, (fun(names, e) -> Offline.describe(names, e)), None, fun ctx -> ctx)
+
+
+/// <param describeWith> prints an error, given the corpus's names; <param live> answers host
+/// calls, or the corpus's answers do; <param withHost> gives the run what only a store has.
+let runWith(
+  args: List<String>,
+  describeWith: (Offline.Names, RuntimeError) -> String,
+  live: Option<(String, List<Dval>) -> Option<Dval>>,
+  withHost: Ctx -> Ctx)
+  : Int64 =
+  let from =
+    args
+    |> List.head
+    |> Option.andThen(fun s -> Int64.parse(s) |> Result.toOption)
+    |> Option.withDefault(0)
+
+  match Engine.readCorpus() with
+  | Error(e) ->
+    printLine("the corpus did not read: " + e)
+    1
+  | Ok(corpus) ->
+    printLine($"start {List.length(corpus.cases)}")
+    let host =
+      match live with
+      | Some(h) -> h
+      | None -> Answers.from(corpus.answers)
+
+    let prepared = Eval.prepareWith(corpus.items, LanguageTools.Permissions.Gate.allowAll(), host)
+    let names = Offline.names(corpus.items)
+    let ctx =
+      withHost(
+        { prepared with
+            testClock = if List.contains(args, "real") then None else Exec.startTestClock()
+            describe = (fun e -> describeWith(names, e))
+            describeStack = (fun frames -> Offline.callStack(names, frames)) })
+
+    let last = if List.contains(args, "only") then from else List.length(corpus.cases)
+    runFrom(ctx, corpus.cases, 0, from, last)
+    printLine($"done {List.length(corpus.cases)}")
+    0
