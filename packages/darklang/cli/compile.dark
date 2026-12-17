@@ -458,21 +458,29 @@ let executable(
                   stderr = compiled.stderr + line }))))
 
 
+/// Keep source ranges until the CLI knows how to display the error.
+type Failure =
+  | SyntaxError(source: String, diagnostics: List<LanguageTools.Parser.Diagnostic>)
+  | Message(String)
+
+
 /// Why `dark eval` would refuse <param expr>, if it would: it doesn't parse, or names something
 /// the store doesn't have. darkc takes more (`7L`, `f a b`, `Stdlib.String.pluralize`), so
 /// `--run` asks this first.
-let evalRefusal(branchId: Uuid, expr: String): Option<String> =
+let evalRefusal(branchId: Uuid, expr: String): Option<Failure> =
   match LanguageTools.Parser.Parse.initialParse(expr) with
-  | Error(Syntax(diagnostics)) ->
-    Some(LanguageTools.Parser.Parse.Diagnostic.renderAll(expr, diagnostics))
-  | Error(e) -> Some(LanguageTools.Parser.Parse.ParseError.toString(e))
+  | Error(Syntax(diagnostics)) -> Some(Failure.SyntaxError(expr, diagnostics))
+  | Error(e) -> Some(Failure.Message(LanguageTools.Parser.Parse.ParseError.toString(e)))
   | Ok(_) ->
     match LanguageTools.Parser.CliScript.parseForCli(branchId, "Script", "eval", "eval", expr) with
     | Ok((_, [(_, name, err), ...])) ->
       let nameStr = String.join(name, ".")
       match err with
-      | InvalidName -> Some($"{nameStr} is not a valid name")
-      | NotFound -> Some($"{nameStr} not found" + ExecutionError.notFoundSuggestion(branchId, name))
+      | InvalidName -> Some(Failure.Message($"{nameStr} is not a valid name"))
+      | NotFound ->
+        Some(
+          Failure.Message(
+            $"{nameStr} not found" + ExecutionError.notFoundSuggestion(branchId, name)))
     | _ -> None
 
 
@@ -481,10 +489,11 @@ let runExpression(
   branchId: Uuid,
   expr: String,
   verbosity: Int64)
-  : Result<Cli.Process.Output, String> =
+  : Result<Cli.Process.Output, Failure> =
   match evalRefusal(branchId, expr) with
-  | Some(message) -> Error(message)
-  | None -> compileAndRun(branchId, expr, verbosity)
+  | Some(failure) -> Error(failure)
+  | None ->
+    compileAndRun(branchId, expr, verbosity) |> Result.mapError(fun msg -> Failure.Message(msg))
 
 
 let compileAndRun(
@@ -1222,11 +1231,13 @@ let execute(state: AppState, args: List<String>): AppState =
   let (rest, verbosity) = verbosityOf(args)
   let result =
     parse(rest)
+    |> Result.mapError(fun msg -> Failure.Message(msg))
     |> Result.andThen(fun request ->
       match request with
       | Executable(name, output, profile) ->
         let profiles = if profile then Some(Profile.dir()) else None
         executable(state.currentBranchId, state.accountID, name, output, profiles, verbosity)
+        |> Result.mapError(fun msg -> Failure.Message(msg))
       | Run(expr) -> runExpression(state.currentBranchId, expr, verbosity)
       | Check(names, json) -> Ok(check(state.currentBranchId, names, json)))
 
@@ -1243,17 +1254,15 @@ let execute(state: AppState, args: List<String>): AppState =
       ()
 
     { state with exitCode = output.exitCode }
-  | Error(message) ->
+  | Error(SyntaxError(source, diagnostics)) ->
+    printErrorLine(Stderr.diagnostic(source, diagnostics))
+    failed(state)
+  | Error(Message(message)) ->
     match String.stripPrefix(message, "Usage: ") with
     | Some(_) ->
       printError("`dark compile` takes a function, `--run <expression>` or `--check <fn>...`.")
       Stderr.usage(message)
-    | None ->
-      // a parse error already starts with the parser's `error[CODE]`, as `dark eval` shows it
-      if String.startsWith(message, "error[") then
-        printErrorLine(message)
-      else
-        printError(message)
+    | None -> printError(message)
 
     failed(state)
 

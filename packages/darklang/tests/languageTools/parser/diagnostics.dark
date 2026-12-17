@@ -67,15 +67,11 @@ let says(source: String, fragment: String): Test.Result =
 
 test goldenMessages =
   Test.all(
-    [ golden(
-        "(1 + 2",
-        [ "expected ')' to close the '(' at line 1:1, found end of file" ])
+    [ golden("(1 + 2", [ "this '(' is never closed" ])
 
       golden("(1 + )", [ "expected an expression, found ')'" ])
 
-      golden(
-        "Point { x = 1",
-        [ "expected '}' to close the '{' at line 1:7, found end of file" ])
+      golden("Point { x = 1", [ "this '{' is never closed" ])
 
       golden(
         "if true then 1 else",
@@ -93,9 +89,7 @@ test goldenMessages =
         "match x with | Ok(v) -> v | Error",
         [ "expected '->' in match case, found end of file" ])
 
-      golden(
-        "let x = [1, 2",
-        [ "expected ']' to close the '[' at line 1:9, found end of file" ])
+      golden("let x = [1, 2", [ "this '[' is never closed" ])
 
       golden("[1; 2]", [ "expected ',' between list items, found ';'" ])
 
@@ -242,7 +236,7 @@ test charLiteralsHoldOneCharacter =
       clean("'👩‍👩‍👧'")
       clean("'🇵🇱'")
       clean("'\\u0061\\u0301'")
-      says("'\\u0061\\u0062'", "exactly one grapheme") ])
+      says("'\\u0061\\u0062'", "a String goes in double quotes: \"ab\"") ])
 
 
 test operatorsDarkLacksSayWhatToWrite =

@@ -99,9 +99,9 @@ Calling a function defined further down gives an error like this. Move the
 called function above the one that calls it:
 
 ```text
-error[SCRIPT-NESTED-FORWARD-CALL] at 2:26: `a` calls `b`, which is defined
-  below it. The `let` on line 1 is a statement, so the functions after it are
-  nested, and a nested function can only call the ones above it.
+error at 2:26: `a` calls `b`, which is defined below it. The `let` on line 1
+  is a statement, so the functions after it are nested, and a nested function
+  can only call the ones above it.
 ```
 
 ## Write and run tests
@@ -132,8 +132,8 @@ A test that reaches a top-level variable gives an error like this. Make the
 value a `val` if it is a constant, or pass it as an argument:
 
 ```text
-error[SCRIPT-TEST-USES-LET] at 1:39: `totalForEast` calls `total`, which uses
-  the top-level `let rows` on line 3.
+error at 1:39: `totalForEast` calls `total`, which uses the top-level
+  `let rows` on line 3.
   hint: make it a `val` if it's a constant, or pass it to `total` as an
     argument
 ```
@@ -142,8 +142,8 @@ A test that calls a function below a top-level `let` gives an error like this.
 Move the function above the first top-level `let`:
 
 ```text
-error[SCRIPT-TEST-BELOW-LET] at 1:33: `greets` calls `greet`, which is defined
-  below the top-level `let rows` on line 2.
+error at 1:33: `greets` calls `greet`, which is defined below the top-level
+  `let rows` on line 2.
   hint: move `greet` above line 2
 ```
 

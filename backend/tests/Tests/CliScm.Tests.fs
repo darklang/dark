@@ -110,7 +110,7 @@ let private fnReadsItsDefinitionFromAFile =
 
       let! saved = runCli state [ "fn"; "Tests.FnFile.twice"; file ]
       Expect.isFalse
-        (saved.Contains "Runtime Error" || saved.Contains "Parse error")
+        (saved.Contains "Runtime Error" || saved.Contains "error at ")
         $"the file is read as the definition: {saved}"
       do!
         shows

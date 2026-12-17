@@ -47,6 +47,38 @@ let evalOutcome(i: Instance.T, expr: String): Cli.Process.Output =
   Instance.run(i, [ "eval", expr ]) |> Builtin.unwrap
 
 
+test unwrapOptionBeforeArithmetic = Instance.withInstance(fun i ->
+  let result = evalOutcome(i, "List.getAt([1, 2], 0) + 1")
+  let floats = evalOutcome(i, "List.getAt([1.0], 0) + 1.0")
+  let strings = evalOutcome(i, "List.getAt([\"a\"], 0) + 1")
+  Test.all(
+    [ Instance.exitedWith(result.exitCode, 1, result.stderr)
+      Instance.says(
+        result.stderr,
+        "Unwrap the Option before using it as a number.",
+        "explain why the operation failed")
+
+      Instance.says(
+        result.stderr,
+        "Option.withDefault(x, 0)",
+        "show a default value")
+
+      Instance.says(
+        floats.stderr,
+        "Option.withDefault(x, 0.0)",
+        "use a Float64 default")
+
+      Instance.says(
+        strings.stderr,
+        "Some(value)",
+        "suggest matching the Option")
+
+      Instance.doesNotSay(
+        strings.stderr,
+        "withDefault",
+        "a number cannot replace a String") ]))
+
+
 // Agents guess `Stdlib.Int64.toString`; the function is `Stdlib.display`, and the error
 // should say so. A name with nothing near it gets no guess.
 test notFoundSuggestsTheEnclosingStdlibName = Instance.withInstance(fun i ->
@@ -119,6 +151,30 @@ test didYouMeanLooksOneModuleDown =
     SCM.Branch.mainBranchId,
     [ "Stdlib", "Http", "queryParam" ])
   |> Test.equal([ "Stdlib.Http.Request.queryParam" ])
+
+
+test didYouMeanAModuleOrAStdlibFunction =
+  let branch = SCM.Branch.mainBranchId
+  Test.all(
+    [ Cli.Packages.Errors.didYouMean(branch, [ "Stdlib", "Strng", "length" ])
+      |> Test.equal([ "Stdlib.String.length" ])
+
+      Cli.Packages.Errors.didYouMean(branch, [ "Strng", "length" ])
+      |> Test.equal([ "String.length" ])
+
+      (Cli.Packages.Errors.stdlibNear(branch, "lenght")
+       |> List.filter(fun n -> n == "List.length" || n == "String.length"))
+      |> Test.equal([ "List.length", "String.length" ])
+
+      Cli.Packages.Errors.stdlibNear(branch, "zzqqxx") |> Test.equal([])
+
+      Cli.Packages.Errors.stdlibNear(branch, "split")
+      |> List.contains("String.split")
+      |> Test.equal(true)
+
+      Cli.Packages.Errors.stdlibNear(branch, "fold")
+      |> List.contains("Stream.unfold")
+      |> Test.equal(false) ])
 
 
 test stdlibSuggestionFindsTheRealName =

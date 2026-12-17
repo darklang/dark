@@ -180,7 +180,9 @@ test editLeavesTheItemAloneOnABadFile = Instance.withInstance(fun i ->
   if
     hashBefore == hashAfterBad
     && hashBefore == hashAfterMissing
-    && String.contains(refused, "Parse error")
+    && String.contains(
+      Cli.Tui.Text.stripSgr(refused),
+      "at 2:27: a lambda's parameters take no type annotation")
     && String.contains(missing, "Could not read")
   then
     Test.Result.Pass

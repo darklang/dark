@@ -16,8 +16,7 @@ showing the expected syntax.
 ### Function calls without parentheses
 
 ```
-error[PARSE-UNEXPECTED] at 1:1: arguments go in parentheses, separated by
-  commas
+error at 1:1: arguments go in parentheses, separated by commas
   hint: write `List.map(a, b)` rather than `List.map a b`
 ```
 
@@ -27,8 +26,7 @@ Enclose function arguments in parentheses and separate them with commas:
 ### Enum fields without parentheses
 
 ```
-error[PARSE-UNEXPECTED] at 1:1: a constructor's fields go in parentheses,
-  separated by commas
+error at 1:1: a constructor's fields go in parentheses, separated by commas
 ```
 
 Write `Some(5)` rather than `Some 5`. Patterns use the same syntax:
@@ -37,7 +35,7 @@ Write `Some(5)` rather than `Some 5`. Patterns use the same syntax:
 ### Incorrect separators
 
 ```
-error[PARSE-EXPECTED] at 1:3: expected ',' between list items, found ';'
+error at 1:3: expected ',' between list items, found ';'
   hint: Dark separates list items with commas: `[a, b]`
 ```
 
@@ -46,8 +44,7 @@ Separate list items and record fields with commas or newlines, not semicolons.
 ### Anonymous records
 
 ```
-error[PARSE-EXPECTED] at 1:1: Anonymous records are not supported; use a named
-  record type
+error at 1:1: Anonymous records are not supported; use a named record type
 ```
 
 Declare a record type and name it when building a value:
@@ -62,7 +59,7 @@ type Point = { x: Int64, y: Int64 }
 ### Unsupported concatenation operator
 
 ```
-error[LEX] at 1:5: '++' is not Dark; join Strings with `+`
+error at 1:5: '++' is not Dark; join Strings with `+`
 ```
 
 Use `+` to concatenate strings and @Stdlib.List.concat to concatenate lists.
@@ -70,7 +67,7 @@ Use `+` to concatenate strings and @Stdlib.List.concat to concatenate lists.
 ### Incomplete expression
 
 ```
-error[PARSE-EXPECTED] at 3:1: expected an expression, found end of file
+error at 3:1: expected an expression, found end of file
 ```
 
 Check for unfinished expressions, such as a `let` binding with no expression
@@ -79,22 +76,40 @@ after `=`. If the expression appears complete, check its indentation.
 ### Invalid escape sequence
 
 ```
-error[PARSE-ESCAPE] at 1:1: Invalid escape sequence or codepoint in string
-  literal; Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH
-  \u{H…} (see `docs escapes`)
+error at 1:5: `\q` is not an escape
+  hint: Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH
+    \u{H…} (see `docs escapes`)
 ```
 
 Check that the escape is one Dark supports, and that a hexadecimal escape has
 the required number of digits. Two escapes say more:
 
 ```
-error[PARSE-ESCAPE] at 1:1: Invalid escape in string literal: `\xff` is past
-  `\x7F`; write `\u00ff` for the character, or use `Stdlib.Bytes` for bytes
-error[PARSE-ESCAPE] at 1:1: Invalid escape in string literal: `\0` can't be
-  followed by a digit; for NUL then digits, write `\u0000` before the digits
+error at 1:2: Invalid escape in string literal: `\xff` is past `\x7F`; write
+  `\u00ff` for the character, or use `Stdlib.Bytes` for bytes
+error at 1:2: Invalid escape in string literal: `\0` can't be followed by a
+  digit; for NUL then digits, write `\u0000` before the digits
 ```
 
 Use `\\` for a literal backslash. See `dark docs escapes` for every escape.
+
+### Habits from other languages
+
+When Dark recognises syntax from another language, it suggests how to write
+the same thing in Dark.
+
+```
+error at 1:1: Dark has no `return`: a function's value is its last expression
+  hint: remove `return`
+error at 2:3: Dark values never change, so there's no `+=`
+  hint: name the new value: `let x = x + …`
+error at 1:24: use `->` for lambdas and match cases
+  hint: write a lambda as `fun x -> x + 1`
+```
+
+The same goes for `for` and `while` loops, `and`, `or` and `not`, `<>`,
+`x = 1` as a statement, `xs[0]`, `match x { … }`, `let f x = …` and a String
+in single quotes.
 
 ## Name resolution errors
 

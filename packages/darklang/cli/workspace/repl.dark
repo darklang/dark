@@ -114,10 +114,13 @@ let applyReplStatement(state: State, stmt: String): State =
         | Ok(None) -> ("", None)
         | Error((message, err)) -> (message, Some(err))
 
+      // Keep the blank lines that separate errors from the input and from each other.
       let resultLines =
-        String.split(output, "\n")
-        |> List.filter(fun l -> String.trim(l) != "")
-        |> List.map(fun l -> "  " + l)
+        if String.trim(output) == "" then
+          []
+        else
+          String.split(String.trimEnd(output), "\n")
+          |> List.map(fun l -> if String.trim(l) == "" then "" else "  " + l)
 
       { state with
           repl =

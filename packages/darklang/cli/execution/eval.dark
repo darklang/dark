@@ -143,7 +143,7 @@ let evaluateDetailed(
         state.currentBranchId,
         state.commandLine,
         err)
-      + ExecutionError.variableSuggestion(expr, err)
+      + ExecutionError.suggestion(state.currentBranchId, expr, err)
 
     let lines = ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
     Error((String.join(List.prepend(lines, message), "\n"), err))

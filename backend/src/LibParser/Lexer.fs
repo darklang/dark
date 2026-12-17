@@ -1212,18 +1212,37 @@ let tokenize
                 position
             go nextIndex nextPosition (spannedToken :: tokensRev)
           else
-            // Unterminated/half-typed char: recover through the grapheme end.
-            let endIndex = min inputLength (max (index + 1) contentEndIndex)
-            let (spannedToken, nextIndex, nextPosition) =
-              emit
-                (TCharLit(
-                  unescape (input.Substring(index + 1, endIndex - index - 1))
-                ))
-                index
-                endIndex
-                position
-            addDiagnostic spannedToken.range "unterminated char literal"
-            go nextIndex nextPosition (spannedToken :: tokensRev)
+            // Keep a quoted word together so the parser can suggest a String.
+            let rec closingQuote k =
+              if k >= inputLength || input[k] = '\n' then
+                None
+              elif input[k] = '\'' then
+                Some k
+              elif
+                input[k] = '\\' && k + 1 < inputLength && input[k + 1] <> '\n'
+              then
+                closingQuote (k + 2)
+              else
+                closingQuote (k + 1)
+            match closingQuote (index + 1) with
+            | Some closeIndex when closeIndex > contentEndIndex ->
+              let content = input.Substring(index + 1, closeIndex - index - 1)
+              let (spannedToken, nextIndex, nextPosition) =
+                emit (TCharLit(unescape content)) index (closeIndex + 1) position
+              go nextIndex nextPosition (spannedToken :: tokensRev)
+            | _ ->
+              // For an unfinished Char, resume after the first grapheme.
+              let endIndex = min inputLength (max (index + 1) contentEndIndex)
+              let (spannedToken, nextIndex, nextPosition) =
+                emit
+                  (TCharLit(
+                    unescape (input.Substring(index + 1, endIndex - index - 1))
+                  ))
+                  index
+                  endIndex
+                  position
+              addDiagnostic spannedToken.range "unterminated char literal"
+              go nextIndex nextPosition (spannedToken :: tokensRev)
       elif character = '$' && index + 1 < inputLength && input[index + 1] = '"' then
         match scanInterp index with
         | Ok(token, endIndex) ->

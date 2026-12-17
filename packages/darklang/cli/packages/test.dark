@@ -382,7 +382,7 @@ let addTest(
     | None -> addFailed(state, "Failed to parse the test")
     | Some(SourceFile(sourceFile)) ->
       // The parser may recover a tree after errors; do not save it.
-      if Errors.reportParseErrors(diagnostics) then
+      if Errors.reportParseErrors(fullSource, diagnostics) then
         failed(state)
       else
         match sourceFile.declarations with
@@ -651,7 +651,7 @@ let runScriptTests(state: AppState, options: RunOptions, path: String): AppState
         List.iter(belowLet, fun b -> printErrorLine(belowLetText(b)))
         failed(state)
     | _, diagnostics ->
-      let _ = Errors.reportParseErrors(diagnostics)
+      let _ = Errors.reportParseErrors(source, diagnostics)
       failed(state)
 
 
@@ -671,12 +671,12 @@ let belowLetText(b: LanguageTools.ScriptTests.BelowLet): String =
       | Some(fn) -> $", or pass it to `{fn}` as an argument"
       | None -> ""
 
-    $"error[SCRIPT-TEST-USES-LET] at {at}: `{b.test}` {calls}uses the top-level `let {b.letName}` on line {letLine}.\n"
+    $"error at {at}: `{b.test}` {calls}uses the top-level `let {b.letName}` on line {letLine}.\n"
     + Message.hintMarker
     + $"make it a `val` if it's a constant{passTo}"
   else
     let fn = String.join(b.calls, "")
-    $"error[SCRIPT-TEST-BELOW-LET] at {at}: `{b.test}` calls `{fn}`, which is defined below the top-level `let {b.letName}` on line {letLine}.\n"
+    $"error at {at}: `{b.test}` calls `{fn}`, which is defined below the top-level `let {b.letName}` on line {letLine}.\n"
     + Message.hintMarker
     + $"move `{fn}` above line {letLine}"
 

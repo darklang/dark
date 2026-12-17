@@ -18,7 +18,7 @@ type DiagnosticSeverity =
 /// these, never on the message text.
 module DiagnosticCode =
   let expected = "PARSE-EXPECTED" // expected X, found Y
-  let unclosed = "PARSE-UNCLOSED" // missing closing delimiter (opener in `related`)
+  let unclosed = "PARSE-UNCLOSED" // missing closing delimiter
   let escape = "PARSE-ESCAPE" // invalid escape/codepoint in a literal
   let intRange = "PARSE-INT-RANGE" // integer literal out of range
   let tooDeep = "PARSE-TOO-DEEP" // nesting beyond the recursion cap
@@ -30,6 +30,7 @@ module DiagnosticCode =
   let interpolation = "PARSE-INTERPOLATION" // malformed interpolation body/braces
   let internalLoop = "PARSE-INTERNAL-LOOP" // parser step budget exhausted (parser bug)
   let lex = "LEX" // tokenizer-level recovery (unterminated literal, …)
+  let foreign = "PARSE-FOREIGN" // syntax from another language
 
 type Diagnostic =
   { code : string // one of DiagnosticCode — stable across releases
@@ -244,6 +245,12 @@ let private isRecoveryBarrier (t : Token) : bool =
       | _ -> false)
 
 
+/// The enclosing construct determines where a guard or loop condition ends.
+type ExpressionContext =
+  | OrdinaryExpression
+  | MatchGuard
+  | LoopCondition
+
 /// All parser state, threaded explicitly through every parse function (no
 /// closure): the token stream, the diagnostics sink, and the offside/recovery
 /// registers. One value per parse; `parseTokens` constructs it.
@@ -261,6 +268,9 @@ type ParserState =
     // enclosing match's arm row and column so `barStartsArm` leaves arm-position
     // bars for `parseMatch`. Regions where an arm cannot start clear the anchors.
     mutable matchArms : List<int * int>
+    mutable expressionContext : ExpressionContext
+    // These names can look like keywords when a call is missing parentheses.
+    mutable boundNames : Set<string>
     // Closing a nested generic like `Dict<List<Int64>>` ends in `>>`, which the
     // lexer produces as ONE token but which must close TWO levels. Closing the
     // inner `List<Int64>` uses only the first `>`, so the second is "left over"
@@ -459,19 +469,126 @@ let private fieldName (state : ParserState) (k : int) (sep : Token) =
   | TIdent name when tok state (k + 1) = sep -> Some name
   | t when isKeyword t && tok state (k + 1) = sep -> Some(txt state k)
   | _ -> None
-/// One mistake per spot: a second diagnostic where one was already reported is what the
-/// first left behind, and an "expected an expression" gives way to any other at its spot.
+
+/// In `when fn(x) -> …`, the arrow belongs to the match case.
+let private foreignLambda (state : ParserState) (i : int) : bool =
+  let row = (rng state i).start.row
+  let rec scan k depth =
+    if k >= state.tokenCount || k > i + 16 || (rng state k).start.row <> row then
+      false
+    else
+      match tok state k with
+      | TArrow -> depth = 0 && k > i + 1
+      | TLParen -> scan (k + 1) (depth + 1)
+      | TRParen when depth > 0 -> scan (k + 1) (depth - 1)
+      | TComma when depth > 0 -> scan (k + 1) depth
+      | TIdent _
+      | TUnderscore -> scan (k + 1) depth
+      | _ -> false
+  state.expressionContext <> MatchGuard && scan (i + 1) 0
+
+let private rememberName state name =
+  match name with
+  | "return"
+  | "not"
+  | "while"
+  | "for" -> state.boundNames <- Set.add name state.boundNames
+  | _ -> ()
+
+let private rememberPattern state pattern =
+  match pattern with
+  | WT.LPVariable(_, name) -> rememberName state name
+  | _ -> ()
+
+let private errForeign state i message hint =
+  errFull state DiagnosticCode.foreign i message [] (Some hint)
+
+/// Highlight both tokens of an operator such as `=>`.
+let private errForeignPair (state : ParserState) i message hint =
+  let range = span (rng state i) (rng state (i + 1))
+  if not state.abandoned then
+    state.diagnostics.Add
+      { code = DiagnosticCode.foreign
+        severity = DiagError
+        range = range
+        message = message
+        related = []
+        hint = Some hint }
+  range
+
+let private isFatArrow state i =
+  tok state i = TEquals
+  && tok state (i + 1) = TGt
+  && (rng state i).end_ = (rng state (i + 1)).start
+
+/// Only suggest `->` where a lambda or match case needs an arrow.
+/// Tests use `=>` to specify an expected error.
+let private recoverArrow state i example =
+  let range = errForeignPair state i "use `->` for lambdas and match cases" example
+  (range, i + 2)
+
+/// Find the `=` in a declaration like `let f x y = …`.
+let private spacedParamsEnd state nameIdx =
+  let rec scan k =
+    if (rng state k).start.row <> (rng state nameIdx).start.row then
+      None
+    else
+      match tok state k with
+      | TIdent _
+      | TUnderscore -> scan (k + 1)
+      | TEquals when k > nameIdx + 1 -> Some k
+      | _ -> None
+  scan (nameIdx + 1)
+
+let private skipSpacedParams state nameIdx =
+  let first = nameIdx + 1
+  match spacedParamsEnd state nameIdx with
+  | None -> first
+  | Some eq ->
+    let typed =
+      [ for k in first .. eq - 1 -> $"{txt state k}: T" ] |> String.concat ", "
+    errForeign
+      state
+      first
+      "a function's parameters go in parentheses, with their types"
+      $"write `let {txt state nameIdx}({typed}): T = …`"
+    eq
+
+/// A record literal or update can be the subject of a match. Only treat
+/// `{` as the start of the cases if a pattern and an arrow follow it.
+let private startsBracedCases state i =
+  let rec scan k =
+    match tok state k with
+    | TArrow -> true
+    | TIdent _
+    | TUnderscore
+    | TLParen
+    | TRParen
+    | TComma
+    | TDot -> scan (k + 1)
+    | _ -> false
+  tok state i = TLBrace
+  && (tok state (i + 1) = TBar
+      || (canStartPattern (tok state (i + 1)) && scan (i + 2)))
+
+/// A word like `and` can be a name. Only treat it as an operator
+/// between operands on the same line.
+let private isWordOperator state k =
+  match tok state k with
+  | TIdent("and" | "or") ->
+    k > 0
+    && (rng state (k - 1)).end_.row = (rng state k).start.row
+    && (rng state k).start.row = (rng state (k + 1)).start.row
+    && canStartAtom (tok state (k + 1))
+  | _ -> false
+
+/// Prefer a specific error over a generic expectation at the same position.
+/// An unclosed bracket points to its opener, so a missing operand at EOF survives.
 let withoutFollowOns (diagnostics : List<Diagnostic>) : List<Diagnostic> =
-  let isFollowOn (d : Diagnostic) =
-    d.message.StartsWith "expected an expression, found"
-    && diagnostics
-       |> List.exists (fun other ->
-         not (obj.ReferenceEquals(other, d))
-         && other.range.start = d.range.start
-         && not (other.message.StartsWith "expected an expression"))
   diagnostics
-  |> List.filter (fun d -> not (isFollowOn d))
-  |> List.distinctBy (fun d -> d.range.start)
+  |> Microsoft.FSharp.Collections.List.groupBy (fun d -> d.range.start)
+  |> List.map (fun (_, group) ->
+    group |> List.minBy (fun d -> d.code = DiagnosticCode.expected))
 
 // a missing closing delimiter: point back at its opener
 let errUnclosed
@@ -481,14 +598,25 @@ let errUnclosed
   (openSym : string)
   (openR : TokenRange)
   =
-  errFull
-    state
-    DiagnosticCode.unclosed
-    i
-    $"expected '{closeSym}' to close the '{openSym}' at line {openR.start.row + 1}:{openR.start.column + 1}, found {foundDesc state i}"
-    [ (openR, $"the '{openSym}' opened here") ]
-    (Some
-      $"add '{closeSym}' where the '{openSym}' from line {openR.start.row + 1} should end")
+  if tok state i = TEOF then
+    // At end of file, point back to the opening bracket.
+    if not state.abandoned then
+      state.diagnostics.Add
+        { code = DiagnosticCode.unclosed
+          severity = DiagError
+          range = openR
+          message = $"this '{openSym}' is never closed"
+          related = []
+          hint = Some $"add '{closeSym}' where it should end" }
+  else
+    errFull
+      state
+      DiagnosticCode.unclosed
+      i
+      $"expected '{closeSym}' to close the '{openSym}' at line {openR.start.row + 1}:{openR.start.column + 1}, found {foundDesc state i}"
+      [ (openR, $"the '{openSym}' opened here") ]
+      (Some
+        $"add '{closeSym}' where the '{openSym}' from line {openR.start.row + 1} should end")
 
 // --- recursion-depth guard ---
 // parseExpr/parseTypeRef/parsePatternBase recurse per nesting level, so a
@@ -625,9 +753,6 @@ let float32Parts (state : ParserState) (i : int) (v : float32) : string * string
     "binary32"
     (FloatLiteral.parse32 (withoutSuffix "f32" (txt state i)) v)
 
-// Reject invalid escapes / codepoints in string, char, and interpolated-string
-// literals (triple-quoted forms are raw, so skipped). A diagnostic here becomes a
-// `ParseError.Message` — the escape is otherwise silently error-recovered.
 let stripDelims (raw : string) (lead : string) (close : string) : string =
   let a = if raw.StartsWith lead then lead.Length else 0
   let b =
@@ -642,19 +767,97 @@ let private escapeForms =
 
 let private isHexDigit (c : char) = System.Uri.IsHexDigit c
 
-/// What to say about the invalid escape at `content[index]` in a `what`: the fix, when the
-/// escape is a known mistake, else the escapes Dark takes.
-let private escapeMessage (what : string) (content : string) (index : int) : string =
+/// Describe the invalid escape at `content[index]` and suggest a fix when possible.
+let private escapeMessage
+  (what : string)
+  (content : string)
+  (index : int)
+  : string * Option<string> =
   let rest = content.Substring(index + 1)
   if rest.Length >= 2 && rest[0] = '0' && System.Char.IsAsciiDigit rest[1] then
-    $"Invalid escape in {what}: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits"
+    ($"Invalid escape in {what}: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits",
+     None)
   elif
     rest.Length >= 3 && rest[0] = 'x' && isHexDigit rest[1] && isHexDigit rest[2]
   then
     let digits = rest.Substring(1, 2)
-    $"Invalid escape in {what}: `\\x{digits}` is past `\\x7F`; write `\\u00{digits}` for the character, or use `Stdlib.Bytes` for bytes"
+    ($"Invalid escape in {what}: `\\x{digits}` is past `\\x7F`; write `\\u00{digits}` for the character, or use `Stdlib.Bytes` for bytes",
+     None)
+  elif rest.Length = 0 then
+    ($"a `\\` at the end of the {what} escapes nothing",
+     Some "write `\\\\` for a backslash")
+  elif rest[0] = 'u' then
+    // `\uD800` and `\u{110000}` have valid syntax but invalid Unicode values.
+    let braced = rest.Length > 1 && rest[1] = '{'
+    let digits =
+      if braced then
+        match rest.IndexOf '}' with
+        | close when close > 2 -> Some(rest.Substring(2, close - 2))
+        | _ -> None
+      elif rest.Length >= 5 then
+        Some(rest.Substring(1, 4))
+      else
+        None
+    let value =
+      digits
+      |> Option.filter (fun d -> d.Length <= 6 && Seq.forall isHexDigit d)
+      |> Option.map (fun d -> System.Convert.ToInt32(d, 16))
+    let written =
+      match digits with
+      | Some d when braced -> $"\\u{{{d}}}"
+      | Some d -> $"\\u{d}"
+      | None -> "\\u"
+    match value with
+    | Some v when v >= 0xD800 && v <= 0xDFFF ->
+      ($"`{written}` is half of a UTF-16 surrogate pair, not a character",
+       Some "write the character's own code point, as in `\\u{1F600}`")
+    | Some v when v > 0x10FFFF ->
+      ($"`{written}` is past the last character, `\\u{{10FFFF}}`", None)
+    | _ ->
+      ("this `\\u` escape is malformed",
+       Some "`\\uHHHH` takes four hex digits, and `\\u{H…}` one to six")
+  elif rest[0] = 'x' then
+    ("this `\\x` escape is malformed",
+     Some "`\\xHH` takes two hex digits, up to `\\x7F`")
+  elif rest[0] = 'U' then
+    ("`\\U` is not an escape",
+     Some "escapes are lower case: `\\u{1F600}` or `\\u00E9`")
+  elif rest[0] = 'X' then
+    ("`\\X` is not an escape", Some "escapes are lower case: `\\x41`")
   else
-    $"Invalid escape sequence or codepoint in {what}{escapeForms}"
+    ($"`\\{rest[0]}` is not an escape", Some(escapeForms.TrimStart(';', ' ')))
+
+/// Highlight the invalid escape, accounting for the opening delimiter's width.
+/// For multiline literals, highlight the whole token.
+let private errEscape
+  (state : ParserState)
+  (vi : int)
+  (opener : int)
+  (what : string)
+  (content : string)
+  (index : int)
+  =
+  let whole = rng state vi
+  let range =
+    if
+      content.Substring(0, index).Contains '\n' || whole.start.row <> whole.end_.row
+    then
+      whole
+    else
+      let column = whole.start.column + opener + index
+      let width = if index + 1 < content.Length then 2 else 1
+      { start = { whole.start with column = column }
+        end_ = { whole.start with column = column + width } }
+  let (message, hint) = escapeMessage what content index
+  // The lexer already reports an unterminated literal for a trailing backslash.
+  if not state.abandoned && index + 1 < content.Length then
+    state.diagnostics.Add
+      { code = DiagnosticCode.escape
+        severity = DiagError
+        range = range
+        message = message
+        related = []
+        hint = hint }
 
 let validateLiterals (state : ParserState) : unit =
   for vi in 0 .. state.tokenCount - 1 do
@@ -662,40 +865,32 @@ let validateLiterals (state : ParserState) : unit =
     | TStringLit _ when not ((txt state vi).StartsWith "\"\"\"") ->
       let content = stripDelims (txt state vi) "\"" "\""
       match Lexer.invalidEscapeAt content with
-      | Some index ->
-        err
-          state
-          DiagnosticCode.escape
-          vi
-          (escapeMessage "string literal" content index)
+      | Some index -> errEscape state vi 1 "string literal" content index
       | None -> ()
     | TCharLit _ ->
       let content = stripDelims (txt state vi) "'" "'"
       match Lexer.invalidEscapeAt content with
-      | Some index ->
-        err
-          state
-          DiagnosticCode.escape
-          vi
-          (escapeMessage "character literal" content index)
-      | None -> ()
-      match state.toks[vi].token with
-      | TCharLit value when Option.isNone (String.toEgcChar value) ->
-        err
-          state
-          DiagnosticCode.escape
-          vi
-          "Character literal must contain exactly one grapheme"
-      | _ -> ()
+      | Some index -> errEscape state vi 1 "character literal" content index
+      // Only check the grapheme count if the escape was valid.
+      | None ->
+        match state.toks[vi].token with
+        | TCharLit value when Option.isNone (String.toEgcChar value) ->
+          let escaped =
+            value
+              .Replace("\\", "\\\\")
+              .Replace("\"", "\\\"")
+              .Replace("\n", "\\n")
+              .Replace("\r", "\\r")
+          err
+            state
+            DiagnosticCode.escape
+            vi
+            $"single quotes hold one character; a String goes in double quotes: \"{escaped}\""
+        | _ -> ()
     | TInterpString when not ((txt state vi).StartsWith "$\"\"\"") ->
       let inner = stripDelims (txt state vi) "$\"" "\""
       match Lexer.invalidEscapeInterpAt inner with
-      | Some index ->
-        err
-          state
-          DiagnosticCode.escape
-          vi
-          (escapeMessage "interpolated string" inner index)
+      | Some index -> errEscape state vi 2 "interpolated string" inner index
       | None -> ()
       if Lexer.hasSingleCloseBraceInterp inner false then
         err
@@ -1218,6 +1413,14 @@ let rec parseExpr (state : ParserState) (i : int) : WT.Expr * int =
     state.depth <- state.depth - 1
     r
 
+and private parseExprIn (state : ParserState) context i =
+  let saved = state.expressionContext
+  state.expressionContext <- context
+  try
+    parseExpr state i
+  finally
+    state.expressionContext <- saved
+
 // pipe is the lowest precedence: `expr |> seg |> seg …`
 and parsePipe (state : ParserState) (i : int) : WT.Expr * int =
   let (expr, j) = parseInfix state i
@@ -1395,11 +1598,7 @@ and hasNextStmt (state : ParserState) (col : int) (k : int) : bool =
   // a package-test body it introduces the expected outcome, rather than a new
   // statement in that body. Outside a test it remains unconsumed and is
   // diagnosed by the enclosing parser.
-  && not (
-    tok state k = TEquals
-    && tok state (k + 1) = TGt
-    && (rng state k).end_ = (rng state (k + 1)).start
-  )
+  && not (isFatArrow state k)
   && not (closesOrSeparates (tok state k))
 
 and parseMatch (state : ParserState) (i : int) : WT.Expr * int =
@@ -1425,18 +1624,25 @@ and parseMatch (state : ParserState) (i : int) : WT.Expr * int =
         z
        ),
        m)
+  let braced = startsBracedCases state j
   let (kwWith, afterWith) =
     if tok state j = TWith then
       (rng state j, j + 1)
+    elif braced then
+      errForeign
+        state
+        j
+        "use `with` to introduce match cases"
+        "write `match x with` followed by one `| pattern -> value` per line"
+      // Use the brace as the first case's bar when the bar is missing.
+      (rng state j, (if tok state (j + 1) = TBar then j + 1 else j))
     else
       errExpected state j "'with' in match"
       (zeroWidthAtEnd (rng state j), j)
   // arms align on the first `|`'s column; a `|` LESS indented than that belongs
   // to an enclosing match (so a nested match doesn't swallow the outer's arms).
-  let armCol =
-    if tok state afterWith = TBar then (rng state afterWith).start.column else 0
-  let armRow =
-    if tok state afterWith = TBar then (rng state afterWith).start.row else -1
+  let armCol = (rng state afterWith).start.column
+  let armRow = (rng state afterWith).start.row
   // While the arm BODIES are parsed, a `|` on this match's arm row or at its
   // arm column is an arm separator, not the bitwise-or operator. The subject
   // expression above is parsed outside the anchor, where `|` is still an
@@ -1445,7 +1651,8 @@ and parseMatch (state : ParserState) (i : int) : WT.Expr * int =
   state.matchArms <- (armRow, armCol) :: savedArms
   let (casesRev, k) =
     try
-      parseMatchArms state armRow armCol [] afterWith
+      let firstBar = if braced then Some j else None
+      parseMatchArms state armRow armCol firstBar [] afterWith
     finally
       state.matchArms <- savedArms
   let endR =
@@ -1454,6 +1661,7 @@ and parseMatch (state : ParserState) (i : int) : WT.Expr * int =
     | [] ->
       errExpected state afterWith "at least one match case starting with '|'"
       kwWith
+  let k = if braced && tok state k = TRBrace then k + 1 else k
   (WT.EMatch(span kwMatch endR, expr, List.rev casesRev, kwMatch, kwWith), k)
 
 // The arms of a match from `k`, last first: each starts with a `|` on the match's
@@ -1462,11 +1670,12 @@ and private parseMatchArms
   (state : ParserState)
   (armRow : int)
   (armCol : int)
+  (firstBar : Option<int>)
   (casesRev : List<WT.MatchCase>)
   (k : int)
   : List<WT.MatchCase> * int =
   if
-    tok state k = TBar
+    (tok state k = TBar || firstBar = Some k)
     && ((rng state k).start.row = armRow || (rng state k).start.column = armCol)
   then
     let barR = rng state k
@@ -1474,13 +1683,15 @@ and private parseMatchArms
     let (whenCond, k3) =
       if tok state k2 = TWhen then
         let whenR = rng state k2
-        let (g, kg) = parseExpr state (k2 + 1)
+        let (g, kg) = parseExprIn state MatchGuard (k2 + 1)
         (Some(whenR, g), kg)
       else
         (None, k2)
     let (arrowR, k4) =
       if tok state k3 = TArrow then
         (rng state k3, k3 + 1)
+      elif isFatArrow state k3 then
+        recoverArrow state k3 "write each case as `| pattern -> value`"
       else
         errExpected state k3 "'->' in match case"
         (zeroWidthAtEnd (rng state k3), k3)
@@ -1495,6 +1706,7 @@ and private parseMatchArms
       state
       armRow
       armCol
+      None
       (case :: casesRev)
       (if k5 > k then k5 else k + 1)
   else
@@ -2229,9 +2441,30 @@ and parseLetPattern (state : ParserState) (i : int) : WT.LetPattern * int =
       else
         i))
 
+/// If the value still has an open bracket at EOF, the body hasn't started.
+/// Keep errors from the value itself, including a missing operand at EOF.
+and private parseLetBody state valueStart afterValue =
+  if
+    tok state afterValue = TEOF
+    && state.diagnostics
+       |> Seq.exists (fun d ->
+         d.code = DiagnosticCode.unclosed
+         && d.range.start >= (rng state valueStart).start
+         && List.isEmpty d.related)
+  then
+    (WT.EError(rng state afterValue), afterValue)
+  else
+    let body = if tok state afterValue = TIn then afterValue + 1 else afterValue
+    parseBlock state body
+
 and parseLet (state : ParserState) (i : int) : WT.Expr * int =
   let keywordLet = rng state i
-  let (pat, j) = parseLetPattern state (skipRec state (i + 1))
+  let nameIdx = skipRec state (i + 1)
+  let (pat, j) = parseLetPattern state nameIdx
+  let j =
+    match tok state nameIdx with
+    | TIdent _ -> skipSpacedParams state nameIdx
+    | _ -> j
   match pat with
   | WT.LPVariable _ when tok state j = TLParen ->
     // nested function definition: `let f(x: T, y: U)[: R] = body`. Bind a lambda
@@ -2252,9 +2485,14 @@ and parseLet (state : ParserState) (i : int) : WT.Expr * int =
       else
         errExpected state afterRet "'=' in function binding"
         (zeroWidthAtEnd (rng state afterRet), afterRet)
+    let saved = state.boundNames
+    rememberPattern state pat
+    let fnNames = state.boundNames
+    List.iter (rememberPattern state) pats
     let (fnBody, m1) = parseBlock state m0
-    let m = if tok state m1 = TIn then m1 + 1 else m1
-    let (body, p) = parseBlock state m
+    state.boundNames <- fnNames
+    let (body, p) = parseLetBody state m0 m1
+    state.boundNames <- saved
     let z = zeroWidthAtEnd keywordLet // no real `fun`/`->` tokens in this sugar
     let lambda =
       WT.ELambda(span (rng state j) (WT.exprRange fnBody), pats, fnBody, z, z)
@@ -2285,9 +2523,10 @@ and parseLet (state : ParserState) (i : int) : WT.Expr * int =
     // binding (`let x =\n  doThing ()\n  result`) sequences instead of gluing
     // the following statement onto the first as an application argument.
     let (value, m) = parseBlock state k
-    // `in` is optional
-    let m = if tok state m = TIn then m + 1 else m
-    let (body, p) = parseBlock state m
+    let saved = state.boundNames
+    rememberPattern state pat
+    let (body, p) = parseLetBody state k m
+    state.boundNames <- saved
     let range = span keywordLet (rng state (p - 1))
     (WT.ELet(range, pat, typeAnnotation, value, body, keywordLet, symbolEquals), p)
 
@@ -2361,14 +2600,56 @@ and private parseInfixFrom
     || (if s.stmtExact then tok state j <> TMinus || col <> so
         elif tok state j = TMinus then col > so
         else col >= so)
-  match infixBindingPower (tok state j) with
+  let op =
+    if isWordOperator state j then
+      if tok state j = TIdent "and" then TAnd else TOr
+    else
+      tok state j
+  match infixBindingPower op with
   // A `|` belonging to an enclosing match is that match's arm separator, not
   // bitwise-or; leave it for `parseMatch`.
   | Some _ when tok state j = TBar && barStartsArm state j -> (left, j)
   | Some(bp, rightAssoc) when bp >= minBp && opContinues ->
-    let opTok = tok state j
-    let opRange = rng state j
-    let (rhs0, k0) = parseApp state (j + 1)
+    let (opTok, opRange, rhs) =
+      match tok state j with
+      | TIdent w ->
+        let symbol = if op = TAnd then "&&" else "||"
+        errForeign
+          state
+          j
+          $"use `{symbol}` for logical `{w}`"
+          $"write `a {symbol} b`"
+        (op, rng state j, j + 1)
+      | TLt when
+        tok state (j + 1) = TGt && (rng state j).end_ = (rng state (j + 1)).start
+        ->
+        let r =
+          errForeignPair
+            state
+            j
+            "use `!=` to check whether two values differ"
+            "write `a != b`"
+        (TNeq, r, j + 2)
+      | TPlus
+      | TMinus
+      | TStar
+      | TSlash when
+        tok state (j + 1) = TEquals && (rng state j).end_ = (rng state (j + 1)).start
+        ->
+        let symbol = txt state j
+        let x =
+          match left with
+          | WT.EVariable(_, name) -> name
+          | _ -> "x"
+        let r =
+          errForeignPair
+            state
+            j
+            $"Dark values never change, so there's no `{symbol}=`"
+            $"name the new value: `let {x} = {x} {symbol} …`"
+        (op, r, j + 2)
+      | _ -> (op, rng state j, j + 1)
+    let (rhs0, k0) = parseApp state rhs
     // climb: the RHS folds in everything binding tighter (or equally
     // tight, for a right-assoc op) before this level continues.
     let (right, k) = parseInfixRhs state (if rightAssoc then bp else bp + 1) rhs0 k0
@@ -2410,6 +2691,13 @@ and private parseParenItems
     (itemsRev, m)
   else
     let (a, m2) = parseExpr state m
+    // Recover the body of a lambda written as `x => …` in a call.
+    let (a, m2) =
+      if isFatArrow state m2 then
+        let (_, body) = recoverArrow state m2 "write a lambda as `fun x -> x + 1`"
+        parseExpr state body
+      else
+        (a, m2)
     if tok state m2 = TComma then
       parseParenItems state (a :: itemsRev) (m2 + 1)
     elif m2 > m then
@@ -2472,15 +2760,100 @@ and parseApp (state : ParserState) (i : int) : WT.Expr * int =
     | WT.EEnum(_, _, _, [], _) -> true
     | _ -> isCallee callee
   if acceptsArgs && startsSpacedArg state i j then
-    let (argsRev, k) = parseSpacedArgs state i [] j
-    parseSpacedApp state callee argsRev k
+    // parseAtom has already consumed valid calls, including `return(x)`.
+    // Only suggest a keyword when the spaced arguments would be an error.
+    match callee with
+    | WT.EVariable(_, "return") when not (state.boundNames.Contains "return") ->
+      errForeign
+        state
+        i
+        "Dark has no `return`: a function's value is its last expression"
+        "remove `return`"
+      parseApp state j
+    | WT.EVariable(_, "not") when not (state.boundNames.Contains "not") ->
+      let x = if tok state (j + 1) = TEOF then txt state j else "x"
+      errForeign
+        state
+        i
+        "use `!` to negate a boolean"
+        $"write `!{x}` or `Bool.not({x})`"
+      parseApp state j
+    | WT.EVariable(_, "for") when
+      not (state.boundNames.Contains "for")
+      && tok state (j + 1) = TIn
+      && (match tok state j with
+          | TIdent _ -> true
+          | _ -> false)
+      ->
+      errForeign
+        state
+        i
+        "Dark has no `for` loop"
+        ("use `List.map` to transform each item, or `List.iter` to perform "
+         + "an action for each item")
+      let (_, afterList) = parseExprIn state LoopCondition (j + 2)
+      recoverLoop state i afterList
+    | WT.EVariable(_, "while") when
+      not (state.boundNames.Contains "while") && hasLoopBody state i j
+      ->
+      let (_, afterCondition) = parseExprIn state LoopCondition j
+      recoverWhile state i afterCondition
+    // `while (condition)` only looks like a loop once we see the `do`.
+    | WT.EApply(_, WT.EFnName(_, fn), [], [ _ ]) when
+      fn.modules.IsEmpty
+      && fn.fn.name = "while"
+      && not (state.boundNames.Contains "while")
+      && tok state j = TIdent "do"
+      ->
+      recoverWhile state i j
+    | _ ->
+      let (argsRev, k) = parseSpacedArgs state i [] j
+      parseSpacedApp state callee argsRev k
   else
     (callee, j)
+
+and private recoverWhile state i afterCondition =
+  errForeign
+    state
+    i
+    "Dark has no `while` loop"
+    ("use a recursive function, or `Stdlib.List.fold` to accumulate "
+     + "a result over a range")
+  recoverLoop state i afterCondition
+
+/// Without a `do` after the condition, treat `while x y` like any other
+/// call missing parentheses. Ignore `do` inside a nested expression.
+and private hasLoopBody state head start =
+  let rec scan k depth =
+    match tok state k with
+    | TEOF -> false
+    | _ when depth = 0 && not (offsideContinues state head k) -> false
+    | TLParen
+    | TLBracket
+    | TLBrace -> scan (k + 1) (depth + 1)
+    | TRParen
+    | TRBracket
+    | TRBrace -> depth > 0 && scan (k + 1) (depth - 1)
+    | TIdent "do" when depth = 0 ->
+      // In `x + do(y)` or `x.do(y)`, `do` is still part of the condition.
+      k > start
+      && tok state (k - 1) <> TDot
+      && Option.isNone (infixBindingPower (tok state (k - 1)))
+    | t when depth = 0 && isRecoveryBarrier t -> false
+    | _ -> scan (k + 1) depth
+  scan start 0
+
+/// Parse the loop body so we can still report errors inside it.
+and private recoverLoop state i j =
+  let k = if tok state j = TIdent "do" then snd (parseBlock state (j + 1)) else j
+  (WT.EError(span (rng state i) (rng state (k - 1))), k)
 
 // Does the token at `k` start a space-separated argument of the application at `i`?
 and private startsSpacedArg (state : ParserState) (i : int) (k : int) : bool =
   (canStartAtom (tok state k) || isNegLitArg state k)
   && offsideContinues state i k
+  && not (state.expressionContext = LoopCondition && tok state k = TIdent "do")
+  && not (isWordOperator state k || startsBracedCases state k)
 
 // The space-separated arguments of the application at `i` from `k`, last first.
 and private parseSpacedArgs
@@ -2578,6 +2951,28 @@ and parseCalls
     && (rng state j).start.row = (rng state (j - 1)).end_.row
     && (rng state j).start.column = (rng state (j - 1)).end_.column
   if
+    glued
+    && tok state j = TLBracket
+    && (match tok state (j - 1) with
+        | TIdent _
+        | TRBracket
+        | TRParen -> true
+        | _ -> false)
+  then
+    let xs =
+      match e with
+      | WT.EVariable(_, name) -> name
+      | _ -> "xs"
+    errForeign
+      state
+      j
+      "use `List.getAt` to access a list item by index"
+      ($"`List.getAt({xs}, i)` returns `Some(item)` or `None`. "
+       + "For a Dict, use `Dict.get(d, key)`")
+    let (index, k) = parseList state j
+    let hole = WT.EError(span (WT.exprRange e) (WT.exprRange index))
+    parseCalls state headIdx hole k
+  elif
     isCallee e
     && tok state j = TLParen
     && (glued || offsideContinues state headIdx j)
@@ -2866,9 +3261,122 @@ and parseInterpString (state : ParserState) (i : int) : WT.Expr * int =
   let closeQ = if foundClosingQuote then rangeAt (m - closeLen) m else rangeAt m m
   (WT.EString(spanned.range, Some dollarR, List.ofSeq contents, openQ, closeQ), i + 1)
 
+/// Parse a lambda starting at `i`, even if the caller flagged `fn`, `function`
+/// or `lambda` in place of `fun`.
+and private parseFun (state : ParserState) (i : int) : WT.Expr * int =
+  // `fun(a, b) -> …` takes two parameters. `fun((a, b)) -> …` takes one tuple.
+  // Empty parentheses in `fun () -> …` match the unit value.
+  let kwFun = rng state i
+  let (patsRev, colonsRev, k) =
+    match tok state (i + 1) with
+    | TLParen when tok state (i + 2) <> TRParen ->
+      let openP = rng state (i + 1)
+      let (patsRev, colonsRev, m) = parseLambdaParamList state [] [] (i + 2)
+      if tok state m = TRParen then
+        (patsRev, colonsRev, m + 1)
+      else
+        errUnclosed state m ")" "(" openP
+        (patsRev, colonsRev, m)
+    | TIdent _
+    | TUnderscore
+    | TLParen ->
+      let (p, k2) = parseLetPattern state (i + 1)
+      let (colonsRev, k2) = skipParamType state false [] k2
+      ([ p ], colonsRev, k2)
+    | _ when keywordHint state (i + 1) <> "" ->
+      let (p, k2) = parseLetPattern state (i + 1)
+      ([ p ], [], k2)
+    | _ -> ([], [], i + 1)
+  // For `fun (a, b), c ->`, read the remaining parameters so we can suggest
+  // `fun((a, b), c) ->` and continue parsing the body.
+  let (patsRev, k) =
+    if tok state k = TComma && tok state (i + 1) = TLParen then
+      let nameOf (p : WT.LetPattern) =
+        match p with
+        | WT.LPVariable(_, name) -> name
+        | WT.LPWildcard _ -> "_"
+        | _ -> "x"
+      let group = patsRev |> List.rev |> List.map nameOf |> String.concat ", "
+      let (allRev, k2) = parseCommaLambdaParams state patsRev k
+      let rest =
+        allRev
+        |> List.truncate (List.length allRev - List.length patsRev)
+        |> List.rev
+        |> List.map nameOf
+      errFull
+        state
+        DiagnosticCode.unexpected
+        k
+        "a lambda's parameters all go inside one pair of parentheses"
+        []
+        (let restText = String.concat ", " rest
+         Some $"write `fun(({group}), {restText}) ->`")
+      (allRev, k2)
+    else
+      (patsRev, k)
+  // Read all the names in `fun a b -> …` so the hint can show `fun(a, b) ->`.
+  let firstExtra = k
+  let (patsRev, colonsRev, k) = parseSpacedLambdaParams state patsRev colonsRev k
+  let patCount = List.length patsRev
+  let spaced = k > firstExtra
+  let shown =
+    placeholders patCount
+    |> List.mapi (fun i p ->
+      match List.tryItem i (List.rev patsRev) with
+      | Some(WT.LPVariable(_, name)) -> name
+      | Some(WT.LPWildcard _) -> "_"
+      | _ -> p)
+  let commaList = String.concat ", " shown
+  let head = if patCount = 1 then $"fun {commaList} ->" else $"fun({commaList}) ->"
+  // One hint can fix both type annotations and missing commas.
+  match List.rev colonsRev with
+  | firstColon :: _ ->
+    errFull
+      state
+      DiagnosticCode.unexpected
+      firstColon
+      "a lambda's parameters take no type annotation"
+      []
+      (Some $"write `{head}`")
+  | [] when spaced ->
+    let spaceList = String.concat " " shown
+    errFull
+      state
+      DiagnosticCode.unexpected
+      firstExtra
+      "a lambda with several parameters lists them in parentheses, separated by commas"
+      []
+      (Some
+        $"write `fun({commaList}) ->` rather than `fun {spaceList} ->`; a tuple parameter is `fun((a, b)) ->`")
+  | [] -> ()
+  if patCount = 0 then errExpectedName state k "at least one lambda parameter"
+  let (arrow, m) =
+    if tok state k = TArrow then
+      (rng state k, k + 1)
+    elif isFatArrow state k then
+      recoverArrow state k "write a lambda as `fun x -> x + 1`"
+    else
+      errExpected state k "'->' in lambda"
+      (zeroWidthAtEnd (rng state k), k)
+  let saved = state.boundNames
+  List.iter (rememberPattern state) patsRev
+  let (body, p) = parseBlock state m
+  state.boundNames <- saved
+  (WT.ELambda(span kwFun (WT.exprRange body), List.rev patsRev, body, kwFun, arrow),
+   p)
+
 and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
   checkBareMinMagnitude state i // `128s8` etc. — only valid negated
   match tok state i with
+  | TIdent("fn" | "function" | "lambda" as word) when foreignLambda state i ->
+    errFull
+      state
+      DiagnosticCode.unexpected
+      i
+      $"a lambda starts with `fun`, not `{word}`"
+      []
+      (Some $"write `fun` instead of `{word}`, as in `fun x -> x + 1`")
+    parseFun state i
   | TBigInt v -> (WT.EBigInt(rng state i, (rng state i, v)), i + 1)
   | TInt64 v ->
     let (digits, suffix) = splitIntSuffix state i
@@ -3081,104 +3589,7 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
         (nameExpr, j)
   | TLParen -> parseParen state i
   | TLBracket -> parseList state i
-  | TFun ->
-    // Parameters have the shape of a call's arguments: `fun x -> …` takes one,
-    // `fun(acc, x) -> …` takes two, and a tuple parameter is `fun((a, b)) -> …`.
-    // `fun () -> …` takes the unit value.
-    let kwFun = rng state i
-    let (patsRev, colonsRev, k) =
-      match tok state (i + 1) with
-      | TLParen when tok state (i + 2) <> TRParen ->
-        let openP = rng state (i + 1)
-        let (patsRev, colonsRev, m) = parseLambdaParamList state [] [] (i + 2)
-        if tok state m = TRParen then
-          (patsRev, colonsRev, m + 1)
-        else
-          errUnclosed state m ")" "(" openP
-          (patsRev, colonsRev, m)
-      | TIdent _
-      | TUnderscore
-      | TLParen ->
-        let (p, k2) = parseLetPattern state (i + 1)
-        let (colonsRev, k2) = skipParamType state false [] k2
-        ([ p ], colonsRev, k2)
-      | _ when keywordHint state (i + 1) <> "" ->
-        let (p, k2) = parseLetPattern state (i + 1)
-        ([ p ], [], k2)
-      | _ -> ([], [], i + 1)
-    // `fun (a, b), c ->`: the parentheses were meant as a tuple parameter. Read the other
-    // parameters too, so the body still parses, and show the lambda's own parentheses.
-    let (patsRev, k) =
-      if tok state k = TComma && tok state (i + 1) = TLParen then
-        let nameOf (p : WT.LetPattern) =
-          match p with
-          | WT.LPVariable(_, name) -> name
-          | WT.LPWildcard _ -> "_"
-          | _ -> "x"
-        let group = patsRev |> List.rev |> List.map nameOf |> String.concat ", "
-        let (allRev, k2) = parseCommaLambdaParams state patsRev k
-        let rest =
-          allRev
-          |> List.truncate (List.length allRev - List.length patsRev)
-          |> List.rev
-          |> List.map nameOf
-        errFull
-          state
-          DiagnosticCode.unexpected
-          k
-          "a lambda's parameters all go inside one pair of parentheses"
-          []
-          (let restText = String.concat ", " rest
-           Some $"write `fun(({group}), {restText}) ->`")
-        (allRev, k2)
-      else
-        (patsRev, k)
-    // `fun a b -> …` is not Dark. The parameters are still parsed, so recovery
-    // sees the shape the author meant; the diagnostic is what makes it an error.
-    let firstExtra = k
-    let (patsRev, colonsRev, k) = parseSpacedLambdaParams state patsRev colonsRev k
-    let patCount = List.length patsRev
-    let spaced = k > firstExtra
-    let shown =
-      placeholders patCount
-      |> List.mapi (fun i p ->
-        match List.tryItem i (List.rev patsRev) with
-        | Some(WT.LPVariable(_, name)) -> name
-        | Some(WT.LPWildcard _) -> "_"
-        | _ -> p)
-    let commaList = String.concat ", " shown
-    let head = if patCount = 1 then $"fun {commaList} ->" else $"fun({commaList}) ->"
-    // one diagnostic per lambda: the head to write covers every annotation and the spacing
-    match List.rev colonsRev with
-    | firstColon :: _ ->
-      errFull
-        state
-        DiagnosticCode.unexpected
-        firstColon
-        "a lambda's parameters take no type annotation"
-        []
-        (Some $"write `{head}`")
-    | [] when spaced ->
-      let spaceList = String.concat " " shown
-      errFull
-        state
-        DiagnosticCode.unexpected
-        firstExtra
-        "a lambda with several parameters lists them in parentheses, separated by commas"
-        []
-        (Some
-          $"write `fun({commaList}) ->` rather than `fun {spaceList} ->`; a tuple parameter is `fun((a, b)) ->`")
-    | [] -> ()
-    if patCount = 0 then errExpectedName state k "at least one lambda parameter"
-    let (arrow, m) =
-      if tok state k = TArrow then
-        (rng state k, k + 1)
-      else
-        errExpected state k "'->' in lambda"
-        (zeroWidthAtEnd (rng state k), k)
-    let (body, p) = parseBlock state m
-    (WT.ELambda(span kwFun (WT.exprRange body), List.rev patsRev, body, kwFun, arrow),
-     p)
+  | TFun -> parseFun state i
   // bare `{` — anonymous record `{ f = v }` (or `{ }`) vs update `{ r with … }`
   | TLBrace ->
     match tok state (i + 1), tok state (i + 2) with
@@ -3228,6 +3639,25 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
           "'?' can't follow this expression directly"
           []
           (Some "wrap what you want to unwrap in parentheses: `(expr)?`")
+    // Tests handle `x = 6` as an assertion before we get here. Elsewhere,
+    // a line starting with `x =` looks like an assignment.
+    elif
+      tok state i = TEquals
+      && i > 0
+      && (match tok state (i - 1) with
+          | TIdent _ -> true
+          | _ -> false)
+      && (i = 1 || (rng state (i - 2)).end_.row < (rng state (i - 1)).start.row)
+    then
+      let name = txt state (i - 1)
+      errFull
+        state
+        DiagnosticCode.unexpected
+        i
+        "Dark has no assignment: values never change"
+        []
+        (Some
+          $"to name a new value, write `let {name} = …`; to compare, `{name} == …`")
     else
       errExpected state i "an expression"
     // recovery: an explicit error-hole node; leave closing/separating/decl-start
@@ -3243,7 +3673,10 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
 // `()` unit / `( e )` group / `( a, b, … )` tuple
 and parseParen (state : ParserState) (i : int) : WT.Expr * int =
   let openP = rng state i
-  if tok state (i + 1) = TRParen then
+  if tok state (i + 1) = TEOF then
+    errUnclosed state (i + 1) ")" "(" openP
+    (WT.EError openP, i + 1)
+  elif tok state (i + 1) = TRParen then
     (WT.EUnit(span openP (rng state (i + 1))), i + 2)
   elif
     Option.isSome (infixOf (tok state (i + 1))) && tok state (i + 2) = TRParen
@@ -4173,7 +4606,9 @@ and parseDecl (state : ParserState) (i : int) : WT.Declaration * int =
     | _ ->
       errExpectedName state nameIdx "a declaration name"
       { range = rng state nameIdx; name = "_" }
-  let (typeParams, bounds, afterName) = parseTypeParams state (nameIdx + 1)
+  let next =
+    if tok state i = TLet then skipSpacedParams state nameIdx else nameIdx + 1
+  let (typeParams, bounds, afterName) = parseTypeParams state next
   if tok state afterName = TLParen then
     let (ps, kk) = parseParams state afterName
     let (colon, afterColon) =
@@ -4189,7 +4624,14 @@ and parseDecl (state : ParserState) (i : int) : WT.Declaration * int =
       else
         errExpected state afterRet "'='"
         (zeroWidthAtEnd (rng state afterRet), afterRet)
+    let saved = state.boundNames
+    rememberName state nameId.name
+    for param in ps do
+      match param with
+      | WT.FPNormal(_, name, _, _, _, _, _) -> rememberName state name.name
+      | WT.FPUnit _ -> ()
     let (body, afterBody) = parseBlock state afterEq
+    state.boundNames <- saved
     (WT.DFunction
       { range = span keywordLet (WT.exprRange body)
         name = nameId
@@ -4255,10 +4697,7 @@ and parseTestDecl (state : ParserState) (i : int) : WT.Declaration * int =
       errExpected state beforeEq "'='"
       (zeroWidthAtEnd (rng state beforeEq), beforeEq)
   let (body, afterBody) = parseBlock state afterEq
-  let isOutcome =
-    tok state afterBody = TEquals
-    && tok state (afterBody + 1) = TGt
-    && (rng state afterBody).end_ = (rng state (afterBody + 1)).start
+  let isOutcome = isFatArrow state afterBody
   let (symbolOutcome, errorKindRange, expectedError, afterTest, endRange) =
     if isOutcome then
       let outcome = span (rng state afterBody) (rng state (afterBody + 1))
@@ -4820,9 +5259,11 @@ and parseItems
   // each item is its own offside statement (anchored per item in the body);
   // the enclosing scope's anchor + decl anchor are restored on exit
   let savedDecl = state.declAnchor
+  let savedNames = state.boundNames
   let r =
     withElementScope state (fun () -> parseItemsBody state itemScope start minCol)
   state.declAnchor <- savedDecl
+  state.boundNames <- savedNames
   r
 
 and parseItemsBody
@@ -4918,10 +5359,11 @@ and private parseItemsFrom
     // the item at `k`: the lists with it added, where it ends, and whether it ends the scope
     let (declsRev, exprsRev, k, scopeEnds) =
       match tok state k, tok state (k + 1) with
-      | TVal, TIdent _ ->
+      | TVal, TIdent name ->
         // `val x = …` is ALWAYS a value DECLARATION (the explicit value-decl
         // keyword), in a module or at file top level alike.
         let (d, k2) = parseDecl state k
+        rememberName state name
         match d with
         | WT.DFunction _ ->
           err
@@ -4941,9 +5383,13 @@ and private parseItemsFrom
         // with explicit `in`. At module declaration scope it is retained as a
         // DValue recovery node with a diagnostic requiring `val`; `let f (p) …`
         // is a DFunction and is never reparsed.
+        // A malformed function header already has a parameter hint. Treating
+        // it as a value would also suggest `val` or require a trailing expression.
+        let spaced = Option.isSome (spacedParamsEnd state (k + 1))
         let asExpr =
           match d with
-          | WT.DValue _ -> tok state k2 = TIn || itemScope = ItemScope.Script
+          | WT.DValue _ ->
+            not spaced && (tok state k2 = TIn || itemScope = ItemScope.Script)
           | _ -> false
         if asExpr then
           state.diagnostics.RemoveRange(
@@ -4954,7 +5400,8 @@ and private parseItemsFrom
           (declsRev, e :: exprsRev, k3, false)
         else
           match d with
-          | WT.DValue _ when itemScope = ItemScope.Module ->
+          | WT.DFunction fn -> rememberName state fn.name.name
+          | WT.DValue _ when itemScope = ItemScope.Module && not spaced ->
             state.diagnostics.Add
               { code = DiagnosticCode.unexpected
                 severity = DiagError
@@ -5037,6 +5484,19 @@ and private parseItemsFrom
           else
             endOfScope (index + 1)
         (declsRev, exprsRev, endOfScope (k + 1), true)
+      | (TRParen | TRBracket | TRBrace), _ ->
+        // Enclosing expressions have already consumed their closing brackets.
+        let closer = txt state k
+        let opener =
+          if closer = ")" then "("
+          elif closer = "]" then "["
+          else "{"
+        errForeign
+          state
+          k
+          $"unexpected `{closer}`. There's no matching `{opener}`"
+          $"remove `{closer}` or add the missing `{opener}`"
+        (declsRev, exprsRev, k + 1, false)
       | TSemicolon, _ ->
         errStatementSemicolon state k
         (declsRev, exprsRev, k + 1, false)
@@ -5188,6 +5648,8 @@ and parseTokensAt
       partialSaveSourceErrors = Option.map ref partialSaveSourceErrors
       scopes = scopes
       matchArms = []
+      expressionContext = OrdinaryExpression
+      boundNames = Set.empty
       pendingGt = 0
       pendingGtRange =
         { start = { row = 0; column = 0 }; end_ = { row = 0; column = 0 } }
@@ -5327,24 +5789,24 @@ let parseFor
 /// all other source; parseFor Validation.Test applies the Test purpose rules.
 let parseTestFile (source : string) : ParseResult = parse source
 
-/// Render a diagnostic for humans: code, position, message, a source snippet
-/// with caret markers, related locations, and the hint if any. E.g.
-///   error[PARSE-UNCLOSED] at 1:9: expected ']' to close the '[' at line 1:9, found end of file
-///     1 | let x = [1; 2
+/// Show the error and its location. Include any notes or hints.
+///
+///   error at 1:9: this '[' is never closed
+///     1 | let x = [1, 2
 ///       |         ^
-///     note: the '[' opened here (1:9)
+///     hint: add ']' where it should end
 let renderDiagnostic (source : string) (d : Diagnostic) : string =
   let lines = source.Split '\n'
   let snippet (r : TokenRange) : List<string> =
     if r.start.row >= 0 && r.start.row < lines.Length then
       let line = (lines[r.start.row]).TrimEnd('\r')
       let lineNo = string (r.start.row + 1)
-      let caretCol = max 0 (min r.start.column line.Length)
+      let start = max 0 (min r.start.column line.Length)
+      let caretCol = TextWidth.ofString (line.Substring(0, start))
       let width =
         if r.start.row = r.end_.row then
-          max
-            1
-            (min (r.end_.column - r.start.column) (max 1 (line.Length - caretCol)))
+          let finish = max start (min r.end_.column line.Length)
+          max 1 (TextWidth.ofString (line.Substring(start, finish - start)))
         else
           1
       [ $"  {lineNo} | {line}"
@@ -5355,8 +5817,7 @@ let renderDiagnostic (source : string) (d : Diagnostic) : string =
         + String.replicate width "^" ]
     else
       []
-  [ yield
-      $"error[{d.code}] at {d.range.start.row + 1}:{d.range.start.column + 1}: {d.message}"
+  [ yield $"error at {d.range.start.row + 1}:{d.range.start.column + 1}: {d.message}"
     yield! snippet d.range
     for (r, note) in d.related do
       yield $"  note: {note} ({r.start.row + 1}:{r.start.column + 1})"

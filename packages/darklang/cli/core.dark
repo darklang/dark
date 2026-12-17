@@ -211,6 +211,22 @@ module Stderr =
   let ok(msg: String): Unit = printErrorLine(Cli.UI.Colors.success(msg))
 
 
+  /// Use carets when the console strips styles. `NO_COLOR` still allows underlining.
+  let diagnostic(source: String, errors: List<LanguageTools.Parser.Diagnostic>): String =
+    // Like NonBlockingConsole, only an empty value or "0" disables forced styling.
+    let force = Cli.Env.get("CLICOLOR_FORCE") |> Option.withDefault("")
+    let styled =
+      force != "" && force != "0" || Cli.Sys.isTerminal(2) && Cli.Env.get("TERM") != Some("dumb")
+
+    let style =
+      if styled then
+        LanguageTools.Parser.Parse.Diagnostic.Style.Styled
+      else
+        LanguageTools.Parser.Parse.Diagnostic.Style.Plain
+
+    LanguageTools.Parser.Parse.Diagnostic.renderAll(style, source, errors)
+
+
   /// A command's `Usage: ...` text, under the error that refused it: `  usage: dark ...`, with
   /// any further lines lined up under the first.
   let usage(text: String): Unit =
@@ -364,7 +380,7 @@ module ExecutionError =
   /// Boundary type for CLI command failures. Each variant carries its own
   /// structured payload — no flattening to strings at the boundary.
   type ExecutionError =
-    | Parse(LanguageTools.Parser.CliScript.ParseError)
+    | Parse(source: String, diagnostics: List<LanguageTools.Parser.Diagnostic>)
 
     /// A definite type error found before anything ran, and where each node the report
     /// names starts in the source: (node id, line, column), both 1-based.
@@ -405,10 +421,59 @@ module ExecutionError =
     | _ -> ""
 
 
+  /// For an unknown name, suggest a local name first, then try Stdlib functions.
+  /// For an Option used as a number, explain how to unwrap it.
+  let suggestion(branchId: Uuid, source: String, err: ExecutionError): String =
+    match variableSuggestion(source, err) with
+    | "" ->
+      match err with
+      | Runtime(VariableNotFound(name), _, _) ->
+        match LanguageTools.Suggest.sentence(Packages.Errors.stdlibNear(branchId, name)) with
+        | "" -> ""
+        | text -> ". " + text
+      | Runtime(NumericOperationOnIncompatibleTypes(left, right), _, _) ->
+        match optionHint(branchId, left) with
+        | "" -> optionHint(branchId, right)
+        | hint -> hint
+      | _ -> ""
+    | text -> text
+
+
+  /// Suggest a default only when we know the number type inside the Option.
+  let optionHint(branchId: Uuid, vt: LanguageTools.RuntimeTypes.ValueType): String =
+    match vt with
+    | Known(KTCustomType(t, args))
+      when PrettyPrinter.RuntimeTypes.typeName(branchId, t) == "Darklang.Stdlib.Option.Option" ->
+      let zero =
+        match args with
+        | [Known(KTInt8)] -> Some("0s8")
+        | [Known(KTInt16)] -> Some("0s16")
+        | [Known(KTInt32)] -> Some("0s32")
+        | [Known(KTInt64)] -> Some("0")
+        | [Known(KTInt128)] -> Some("0s128")
+        | [Known(KTUInt8)] -> Some("0u8")
+        | [Known(KTUInt16)] -> Some("0u16")
+        | [Known(KTUInt32)] -> Some("0u32")
+        | [Known(KTUInt64)] -> Some("0u64")
+        | [Known(KTUInt128)] -> Some("0u128")
+        | [Known(KTFloat64)] -> Some("0.0")
+        | [Known(KTFloat32)] -> Some("0.0f32")
+        | [Known(KTDecimal)] -> Some("0.0dec")
+        | [Known(KTBigInt)] -> Some("0z")
+        | _ -> None
+
+      match zero with
+      | Some(value) ->
+        ". Unwrap the Option before using it as a number. "
+        + $"Use `Option.withDefault(x, {value})` or match on `Some(n)` and `None`"
+      | None -> ". Match on `Some(value)` and `None` to decide which number to use"
+    | _ -> ""
+
+
   /// False when <param err> stopped the run before it started: a trace would show nothing.
   let ran(err: ExecutionError): Bool =
     match err with
-    | Parse(_) | TypeCheck(_, _) | Denied(_) | Cancelled -> false
+    | Parse(_, _) | TypeCheck(_, _) | Denied(_) | Cancelled -> false
     | Runtime(_, _, _) | Unhandled(_) -> true
 
 
@@ -574,7 +639,11 @@ module ExecutionError =
     err: ExecutionError)
     : String =
     match err with
-    | Parse(pe) -> LanguageTools.Parser.CliScript.ParseError.toString(pe)
+    | Parse(source, errors) ->
+      LanguageTools.Parser.Parse.Diagnostic.renderAll(
+        LanguageTools.Parser.Parse.Diagnostic.Style.Plain,
+        source,
+        errors)
     | TypeCheck(report, locations) -> Packages.AtRestCheck.scriptReport(branchId, report, locations)
     | Runtime(rte, _, _) ->
       PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, rte)
@@ -601,18 +670,21 @@ module ExecutionError =
         $"internal error: {u.message}\n{lines}"
 
 
-  /// An error for the terminal. A parse error already starts with the parser's `error[CODE]`.
+  /// Format an error for the terminal, keeping the parser's own label and location.
   let formatForTerminal(
     accountID: Option<Uuid>,
     branchId: Uuid,
     commandLine: List<String>,
     err: ExecutionError)
     : String =
-    let message = toString(accountID, branchId, commandLine, err)
     match err with
-    | Parse(_) | Cancelled | Unhandled(_) -> message
-    | Denied(_) -> Text.stylePermissionError(message)
-    | _ -> Message.error(message)
+    | Parse(source, errors) -> Stderr.diagnostic(source, errors)
+    | _ ->
+      let message = toString(accountID, branchId, commandLine, err)
+      match err with
+      | Cancelled | Unhandled(_) -> message
+      | Denied(_) -> Text.stylePermissionError(message)
+      | _ -> Message.error(message)
 
 
   /// What a run started from, which decides whether its source lines mean anything to the reader.

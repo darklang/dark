@@ -519,7 +519,7 @@ let printScriptError(
   | _ ->
     let pretty =
       ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, state.commandLine, e)
-      + ExecutionError.variableSuggestion(source, e)
+      + ExecutionError.suggestion(state.currentBranchId, source, e)
 
     printErrorLine(pretty)
     List.iter(ExecutionError.whereLines(state.currentBranchId, e, entry), fun line ->
