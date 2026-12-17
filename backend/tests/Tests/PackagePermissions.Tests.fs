@@ -1140,6 +1140,24 @@ let cliRaiseSitesMatchTheBaseline =
     fail "fewer" $"rewrite with `{rewrite}`" (notIn found listed)
   }
 
+/// Every ref the runtime resolves by name has an item in the store, and every builtin the
+/// store's code calls is registered. Either gap is a CLI path that raises when it gets there.
+let kernelAndStoreAgree =
+  testTask "the store binds every kernel ref and the kernel has every called builtin" {
+    // the test set leaves out CliHost: `dark eval`, scripts, the CLI's own entry points
+    let registered =
+      [ TestUtils.TestUtils.builtins TestUtils.TestUtils.pmPT
+        Builtins.CliHost.Builtin.builtins () ]
+      |> Seq.collect (fun b -> b.fns.Keys)
+      |> Seq.map (fun (k : RT.FQFnName.Builtin) -> $"{k.name}_v{k.version}")
+      |> Set.ofSeq
+    let found = LibDB.KernelStore.check registered
+    if
+      not (List.isEmpty found.unboundRefs && List.isEmpty found.missingBuiltins)
+    then
+      failtest (LibDB.KernelStore.report found |> String.concat "\n")
+  }
+
 let tests =
   testList
     "packagePermissions"
@@ -1166,6 +1184,7 @@ let tests =
       reviewRefusesAWidenedContractWithoutAcknowledgment
       reviewRejectsAnIncompleteClosure
       cliRaiseSitesMatchTheBaseline
+      kernelAndStoreAgree
       testList "operators and trait calls" Operators.tests
       testList "package value references" ValueReferences.tests
       testList "literal divisors" LiteralDivisors.tests ]
