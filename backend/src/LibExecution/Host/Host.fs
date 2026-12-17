@@ -1030,9 +1030,15 @@ let private resolvePosix
     native (fun () ->
       HostPosix.fstat (rawDescriptor fd) |> Result.map Response.Bytes)
   | HostTypes.PosixOp.Getentropy count ->
-    unchecked (
-      attempt (fun () -> HostPosix.getentropy count |> Result.map Response.Bytes)
-    )
+    withChecks
+      [ (Ok Permission.Request.random, "reading randomness") ]
+      (attempt (fun () ->
+        if count < 0 || count > 256 then
+          Error(22, "Invalid argument")
+        else
+          let bytes = Array.zeroCreate<byte> count
+          HostRandom.fill HostRandom.Real bytes
+          Ok(Response.Bytes bytes)))
   | HostTypes.PosixOp.ClockGettime clock ->
     withChecks
       [ (Ok Permission.Request.clock, "reading clock") ]
@@ -1934,32 +1940,49 @@ let terminalMode (fd : int) (raw : bool) : Result<unit, int> =
 let syncPolicyDirectory (directory : string) : unit =
   HostPosix.syncDirectory directory
 
-/// `performInSession` on `clock`. A virtual one answers clock reads and sleeps itself, under the
-/// same checks, and stands still while any other operation is out, until its answer is back on
-/// the loop.
+/// Check and audit `op`, then let `answer` stand in for the kernel.
+let private answerHere
+  (config : Config)
+  (access : Permission.Access)
+  (op : Operation)
+  (answer : unit -> Task<Response>)
+  : Task<Outcome> =
+  task {
+    let! outcome =
+      match resolve config access op with
+      | Error message -> Task.FromResult(Outcome.Rejected message)
+      | Ok resolved ->
+        match firstDenial access resolved.checks with
+        | Some denied -> Task.FromResult denied
+        | None -> answer () |> Task.map Outcome.Success
+    try
+      config.audit op outcome
+    with _ ->
+      ()
+    return outcome
+  }
+
+/// `performInSession` on `clock` and `random`. A virtual clock answers clock reads and sleeps
+/// itself, under the same checks, and stands still while any other operation is out, until its
+/// answer is back on the loop. A seeded random answers entropy reads, under the same checks.
 let performOnClock
   (config : Config)
   (clock : HostClock.Clock)
+  (random : HostRandom.Random)
   (session : HostDescriptors.Session)
   (access : Permission.Access)
   (op : Operation)
   : Task<Outcome> =
-  match clock, op with
-  | HostClock.Real, _ -> performInSession config session access op
-  | HostClock.Virtual v, Operation.Posix posix when HostClock.answers posix ->
-    task {
-      let! outcome =
-        match resolve config access op with
-        | Error message -> Task.FromResult(Outcome.Rejected message)
-        | Ok resolved ->
-          match firstDenial access resolved.checks with
-          | Some denied -> Task.FromResult denied
-          | None -> HostClock.answer v posix |> Task.map Outcome.Success
-      try
-        config.audit op outcome
-      with _ ->
-        ()
-      return outcome
-    }
-  | HostClock.Virtual v, _ ->
+  match clock, random, op with
+  | _, HostRandom.Seeded _, Operation.Posix(HostTypes.PosixOp.Getentropy count) when
+    count >= 0 && count <= 256
+    ->
+    answerHere config access op (fun () ->
+      let bytes = Array.zeroCreate<byte> count
+      HostRandom.fill random bytes
+      Task.FromResult(Response.Bytes bytes))
+  | HostClock.Real, _, _ -> performInSession config session access op
+  | HostClock.Virtual v, _, Operation.Posix posix when HostClock.answers posix ->
+    answerHere config access op (fun () -> HostClock.answer v posix)
+  | HostClock.Virtual v, _, _ ->
     v.Hold(fun () -> performInSession config session access op)

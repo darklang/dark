@@ -1147,19 +1147,6 @@ let fstat fd : Result<byte[], int * string> =
     let rc = fstat_raw (fd, bytes)
     if rc < 0 then failed () else Ok bytes
 
-/// One entropy call. Dark owns filling/retry loops. Darwin caps requests at 256.
-let getentropy count : Result<byte[], int * string> =
-  if count < 0 || count > 256 then
-    Error(22, "Invalid argument")
-  elif isWasm || OperatingSystem.IsWindows() then
-    Error(38, "unavailable")
-  else
-    let bytes = Array.zeroCreate<byte> count
-    let rc = getentropy_raw bytes
-    if rc < 0 then failed ()
-    elif isMac then Ok bytes
-    else Ok(Array.take rc bytes)
-
 let pread fd count offset : Result<byte[], int * string> =
   if count < 0 then
     Error(22, "Invalid argument")

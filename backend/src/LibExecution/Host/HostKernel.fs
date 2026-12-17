@@ -152,8 +152,6 @@ let schedGetaffinity_raw (pid : int, bytes : byte[]) =
   withBytes bytes (fun p ->
     int (call 35 (int64 pid) (int64 bytes.Length) p 0L 0L 0L))
 
-let getentropy_raw (bytes : byte[]) =
-  withBytes bytes (fun ptr -> int (call 34 ptr (int64 bytes.Length) 0L 0L 0L 0L))
 let openat2_raw (fd : int, path : string, how : byte[], size : unativeint) =
   withText path (fun a ->
     withBytes how (fun b -> call 22 (int64 fd) a b (int64 size) 0L 0L))

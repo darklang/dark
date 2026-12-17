@@ -174,6 +174,7 @@ let performHostWithAccess
         Host.performOnClock
           state.host
           state.clock
+          state.random
           state.descriptorSession.Value
           current
           op

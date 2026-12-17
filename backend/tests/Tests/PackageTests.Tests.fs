@@ -351,11 +351,12 @@ let seededRandom =
         """test random =
   let uuid = Stdlib.display(Stdlib.Uuid.generate())
   let n = Stdlib.display(Stdlib.Int64.random(0, 1000000000))
+  let entropy = Stdlib.display(Builtin.syscallGetentropy(16))
   let shuffled =
     Stdlib.List.shuffle([ 1, 2, 3, 4, 5, 6, 7, 8 ])
     |> Stdlib.List.map(fun i -> Stdlib.display(i))
     |> Stdlib.String.join(",")
-  Stdlib.Test.fail($"{uuid} {n} {shuffled}")
+  Stdlib.Test.fail($"{uuid} {n} {shuffled} {entropy}")
 test hostIds =
   let processId = Stdlib.display((Stdlib.Exec.spawn(fun () -> 1)).id)
   let branchId =
