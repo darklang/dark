@@ -752,7 +752,13 @@ let requireSeparator(inp: Input, st: St, previous: Range, next: Int64, what: Str
   if
     Core.tok(inp, next) != TokenKind.TEOF && (Core.rng(inp, next)).start.row <= previous.end_.row
   then
-    Core.errExpected(inp, st, next, what)
+    let found = Core.foundDesc(inp, next)
+    let hint =
+      match Core.tok(inp, next) with
+      | TRParen | TRBracket | TRBrace -> None
+      | _ -> Some($"put a comma before {found}")
+
+    Core.errFull(inp, st, Core.Code.Expected, next, $"expected {what}, found {found}", [], hint)
   else
     st
 

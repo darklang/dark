@@ -465,12 +465,14 @@ let reflected(ctx: Ctx, v: Dval): Dval =
 
 /// The value <param r> (as <fn reflected> makes one) stands for; None for a function or a
 /// stream, which <fn reflected> keeps no more of.
-let unreflected(r: Dval): Option<Dval> =
-  let hashIn = fun name ->
-    match name with
-    | DEnum(_, "Package", [DEnum(_, "Hash", [DString(h)])]) -> Some(h)
-    | _ -> None
+/// The type hash a reflected `FQTypeName` names.
+let reflectedHash(name: Dval): Option<String> =
+  match name with
+  | DEnum(_, "Package", [DEnum(_, "Hash", [DString(h)])]) -> Some(h)
+  | _ -> None
 
+
+let unreflected(r: Dval): Option<Dval> =
   match r with
   | DEnum(_, "DUnit", []) -> Some(Dval.DUnit)
   | DEnum(_, "DTuple", [a, b, DList(rest)]) ->
@@ -498,11 +500,11 @@ let unreflected(r: Dval): Option<Dval> =
         | _ -> None)
       |> Option.combine
 
-    match hashIn(name), values with
+    match reflectedHash(name), values with
     | Some(h), Some(vs) -> Some(Dval.DRecord(h, Dict.fromList(vs)))
     | _ -> None
   | DEnum(_, "DEnum", [_, name, _, DString(caseName), DList(fields)]) ->
-    match hashIn(name), unreflectedAll(fields, []) with
+    match reflectedHash(name), unreflectedAll(fields, []) with
     | Some(h), Some(vs) -> Some(Dval.DEnum(h, caseName, vs))
     | _ -> None
   | DEnum(_, "DApplicable", _) -> None

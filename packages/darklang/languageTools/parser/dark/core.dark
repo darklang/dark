@@ -351,7 +351,7 @@ let errUnclosed(inp: Input, st: St, i: Int64, closeSym: String, openSym: String,
     i,
     $"expected '{closeSym}' to close the '{openSym}' at line {openR.start.row + 1}:{openR.start.column + 1}, found {foundDesc(inp, i)}",
     [ (openR, $"the '{openSym}' opened here") ],
-    None)
+    Some($"add '{closeSym}' where the '{openSym}' from line {openR.start.row + 1} should end"))
 
 
 /// The name of a `name = value` or `name: Type` field at <param k>, when <param sep> follows.

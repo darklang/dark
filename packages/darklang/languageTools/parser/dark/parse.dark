@@ -87,12 +87,33 @@ let parseKind(kind: Kind, code: String): Parsed =
 
   // the tree's own rules only once it parsed cleanly: recovery nodes would mislead them
   let diagnostics =
-    match syntax, kind with
+    match withoutFollowOns(syntax), kind with
     | [], Script -> Validation.validate(Validation.Mode.Script, items, exprs)
     | [], Package -> Validation.validate(Validation.Mode.Package, items, exprs)
     | _ -> syntax
 
   Parsed { parsed = Some(WrittenTypes.ParsedFile.SourceFile(file)), diagnostics = diagnostics }
+
+
+/// One mistake per spot: a second diagnostic where one was already reported is what the
+/// first left behind, and an "expected an expression" gives way to any other at its spot.
+let withoutFollowOns(ds: List<Core.Diagnostic>): List<Core.Diagnostic> =
+  let followOn = fun d ->
+    String.startsWith(d.message, "expected an expression, found")
+    && List.any(ds, fun o ->
+      o.range.start == d.range.start
+      && Bool.not(String.startsWith(o.message, "expected an expression")))
+
+  let (_, keptRev) =
+    ds
+    |> List.filter(fun d -> Bool.not(followOn(d)))
+    |> List.fold(([], []), fun((seen, kept), d) ->
+      if List.contains(seen, d.range.start) then
+        (seen, kept)
+      else
+        ([ d.range.start, ...seen ], [ d, ...kept ]))
+
+  List.reverse(keptRev)
 
 
 /// What `Builtin.parse` returns: the tree, and the diagnostics.
