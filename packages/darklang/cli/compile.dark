@@ -123,15 +123,18 @@ let runCompiler(
     Cli.Process.run(compiler, args)
 
 
-/// Serve this instance's packages on a random high port, retrying a few ports when one is
-/// taken. `serve` only returns if it could not bind, so a server still running after a
-/// second is listening. (`HttpClient` refuses loopback addresses, so it cannot be asked.)
+/// Serve this instance's packages on a random port, retrying a few ports when one is taken.
+/// `serve` only returns if it could not bind, so a server still running after a second is
+/// listening. (`HttpClient` refuses loopback addresses, so it cannot be asked.) The ports are
+/// below the ranges the OS hands out for outgoing connections (from 32768 on Linux, 49152 on
+/// macOS): darkc's own requests to a server take their local ports there, and with several
+/// compiles at once every try could land on one of those.
 let startServer(
   branchId: Uuid,
   token: String,
   attempts: Int64)
   : Result<(Exec.Handle<Result<Unit, String>> * Int64), String> =
-  let port = Int64.random(49152, 65535)
+  let port = Int64.random(20000, 32767)
   match Net.Port.fromInt64(port) with
   | Error(e) -> Error(display(e))
   | Ok(p) ->
