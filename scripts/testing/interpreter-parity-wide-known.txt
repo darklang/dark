@@ -5,3 +5,14 @@ Darklang.Cli.Tests.Isolation.runtimeFailureStillRemovesSnapshot
 Darklang.Cli.Tests.Isolation.snapshotScopeKeepsTestCounter
 Darklang.Cli.Tests.Isolation.stateAndEnvironmentAreIsolated
 Darklang.Cli.Tests.Isolation.timeoutIsReported
+# Nothing forks under the F# host: a spawn runs in place, so nothing runs concurrently and
+# nothing prints after its command.
+Darklang.Stdlib.Exec.Tests.parallelMapRunsConcurrently
+Darklang.Cli.Tests.Workspace.lateOutputLandsInTheScrollback
+# A million calls deep is past what the F# host allows the interpreter, which it runs; compiled
+# they pass.
+Darklang.Language.Tests.ESelf.recursionWithNoWayOutStops
+Darklang.LanguageTools.AtRestTypeChecker.Tests.Batches.deepFunctionKeepsOtherError
+Darklang.LanguageTools.AtRestTypeChecker.Tests.Batches.depthLimit
+Darklang.LanguageTools.AtRestTypeChecker.Tests.Batches.guardCatchesStackOverflow
+Darklang.LanguageTools.AtRestTypeChecker.Tests.Batches.shallowAndDeepInputs
