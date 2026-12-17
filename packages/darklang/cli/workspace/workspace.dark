@@ -118,31 +118,37 @@ let tabShown(state: State, tabs: List<Peek>, at: Int64): State =
 val handleEsc = "\e"
 
 
-/// Count visible characters while keeping each escape sequence together.
-let splitStep(
-  acc: (String * String * Int64 * String * String),
-  c: Char,
-  n: Int64)
-  : (String * String * Int64 * String * String) =
-  let (before, after, seen, inColor, lastColor) = acc
-  let ch = String.fromChar(c)
-  let grown = inColor + ch
-  match inColor != "", Char.isLetter(c), ch == handleEsc, seen < n with
-  | true, false, _, _ -> (before, after, seen, grown, lastColor)
-  | true, true, _, true -> (before + grown, after, seen, "", grown)
-  | true, true, _, false -> (before, after + grown, seen, "", lastColor)
-  | false, _, true, _ -> (before, after, seen, ch, lastColor)
-  | false, _, false, true -> (before + ch, after, seen + 1, "", lastColor)
-  | false, _, false, false -> (before, after + ch, seen + 1, "", lastColor)
+/// Find where <param n> visible characters end, keeping each escape sequence together, and where the
+/// last escape sequence before that point starts and ends.
+let splitAt(
+  chars: List<Char>,
+  n: Int64,
+  i: Int64,
+  seen: Int64,
+  escStart: Option<Int64>,
+  last: (Int64 * Int64))
+  : (Int64 * (Int64 * Int64)) =
+  match escStart, chars with
+  | None, _ when seen >= n -> (i, last)
+  | _, [] -> (i, last)
+  | Some(from), [c, ...rest] ->
+    if Char.isLetter(c) then
+      splitAt(rest, n, i + 1, seen, None, (from, i + 1))
+    else
+      splitAt(rest, n, i + 1, seen, escStart, last)
+  | None, [c, ...rest] ->
+    if String.fromChar(c) == handleEsc then
+      splitAt(rest, n, i + 1, seen, Some(i), last)
+    else
+      splitAt(rest, n, i + 1, seen + 1, None, last)
 
 
 /// Split <param styled> after <param n> visible characters and return both parts
 /// along with the last color before the split.
 let splitStyled(styled: String, n: Int64): (String * String * String) =
-  let (before, after, _seen, _inColor, lastColor) =
-    String.toList(styled) |> List.fold(("", "", 0, "", ""), fun(acc, c) -> splitStep(acc, c, n))
-
-  (before, after, lastColor)
+  let (cut, (colorFrom, colorTo)) = splitAt(String.toList(styled), n, 0, 0, None, (0, 0))
+  let color = String.slice(styled, colorFrom, colorTo) |> Result.withDefault("")
+  (String.first(styled, cut), String.dropFirst(styled, cut), color)
 
 
 /// On a two-column help row, align continuations under the second column.
@@ -192,11 +198,9 @@ let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<(String 
         else
           let start = if first then indent + 1 else prefixCols + 1
           // Prefer the last space after the indent that fits on this row.
-          let window = String.first(shown, cols + 1)
           let spaceAt =
-            (List.checkedRange(start, cols) |> Result.withDefault([]))
-            |> List.reverse
-            |> List.findFirst(fun i -> String.slice(window, i, i + 1) == Ok(" "))
+            String.lastIndexOf(String.first(shown, cols + 1), " ")
+            |> Option.andThen(fun i -> if i >= start then Some(i) else None)
 
           let cut = Option.withDefault(spaceAt, cols)
           let (head, tail, color) = splitStyled(text, cut)

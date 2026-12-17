@@ -8,7 +8,7 @@
 ///
 /// Measuring and clipping are native: they walk a row a character at a time, and a Dark loop pays a
 /// builtin call per character. Stripping splits a row natively, and wrapping clips it natively a row
-/// at a time. Anchoring clips natively and only walks a row that has emoji or symbols in it.
+/// at a time. Anchoring clips natively and walks a row only from its first emoji or symbol.
 module Darklang.Stdlib.Cli.Tui.Text
 
 /// Terminal columns occupied by a row that may carry SGR styling.
@@ -50,11 +50,12 @@ let clipToWidth(text: String, maxWidth: Int64): String =
 /// as emoji whose displayed width can vary across terminals.
 let clipToWidthAnchored(text: String, maxWidth: Int64): String =
   let row = clipToWidth(text, maxWidth)
-  if __settled(row) then
+  let settled = __settledLength(row)
+  if settled == String.length(row) then
     row
   else
-    String.toList(row)
-    |> List.fold("", fun(out, c) ->
+    String.toList(String.dropFirst(row, settled))
+    |> List.fold(String.first(row, settled), fun(out, c) ->
       let out = out + String.fromChar(c)
       if __uncertain(c) then
         let column = styledWidth(out)
@@ -69,15 +70,16 @@ let clipToWidthAnchored(text: String, maxWidth: Int64): String =
 val __highRun = Regex.ofPattern("[^\u0000-\u25ff]+")
 
 
-/// Whether every character of <param row> is one codepoint below U+2600, so none can be one
-/// terminals draw at another width.
-let __settled(row: String): Bool =
-  if String.codepointLength(row) != String.length(row) then
-    false
-  else
-    match Regex.scan(row, __highRun, Regex.Limit.First, Regex.Collect.TextOnly) with
-    | Ok(([_], _)) -> true
-    | _ -> false
+/// How many leading characters of <param row> are each one codepoint below U+2600, so none can be
+/// one terminals draw at another width. 0 when a character before the first high one has several.
+let __settledLength(row: String): Int64 =
+  let low =
+    match Regex.scan(row, __highRun, Regex.Limit.First, Regex.Collect.Matches) with
+    | Ok((_, [m])) -> m.range.start
+    | Ok(_) -> String.length(row)
+    | Error(_) -> 0
+
+  if String.codepointLength(String.first(row, low)) == low then low else 0
 
 
 /// Dingbats and symbols that may draw as emoji, pictographs, and the selector and joiner that
