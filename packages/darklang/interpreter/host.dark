@@ -406,7 +406,7 @@ let asked(ctx: Ctx, name: String, args: Args): R =
   let given = Eval.argList(args)
   match ctx.host(name, given) with
   | Some(v) -> Ok(v)
-  | None -> Error(Stop.Raise(Answers.missing(name, given)))
+  | None -> Error(Stop.Raise(Answers.missing(name, given), []))
 
 
 /// A <fn stored> builtin, asked of the host with each arg as JSON, which the host reads back

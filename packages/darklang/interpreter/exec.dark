@@ -55,7 +55,9 @@ let answerOf(ctx: Ctx, r: R): String =
       match Wire.encode(v) with
       | Some(text) -> "v" + text
       | None -> "ea spawned process can't answer a function or a stream"
-  | Error(Raise(e)) -> "e" + ctx.describe(e)
+  | Error(Raise(e, frames)) ->
+    let stack = if List.isEmpty(frames) then "" else "\n" + ctx.describeStack(frames)
+    "e" + ctx.describe(e) + stack
   | Error(Return(v)) -> answerOf(ctx, Ok(v))
 
 
@@ -64,9 +66,9 @@ let fromAnswer(text: String): R =
   if String.startsWith(text, "v") then
     match Wire.decode(body) with
     | Ok(v) -> Ok(v)
-    | Error(e) -> Error(Stop.Raise(Fail.builtin("execAwait", "unreadable answer: " + e)))
+    | Error(e) -> Error(Stop.Raise(Fail.builtin("execAwait", "unreadable answer: " + e), []))
   else
-    Error(Stop.Raise(Fail.builtin("execAwait", body)))
+    Error(Stop.Raise(Fail.builtin("execAwait", body), []))
 
 
 /// A handle for <param f> run here and now, its answer kept in the handle.
@@ -98,15 +100,16 @@ let await(h: Dval, waitMs: Int64): Result<Option<Dval>, Stop> =
       match Builtin.runtimeForkResult(tokenOf(id), waitMs) with
       | Ok(Some(text)) -> fromAnswer(text) |> Result.map(fun v -> Some(v))
       | Ok(None) -> Ok(None)
-      | Error(10) -> Error(Stop.Raise(Fail.builtin("execAwait", "the process was stopped")))
+      | Error(10) -> Error(Stop.Raise(Fail.builtin("execAwait", "the process was stopped"), []))
       | Error(_) ->
         Error(
           Stop.Raise(
             Fail.builtin(
               "execAwait",
-              "no process has this handle: it was not spawned here, its answer was already awaited, or it finished long enough ago that its answer was dropped")))
-    | _ -> Error(Stop.Raise(Fail.builtin("execAwait", "not a handle")))
-  | _ -> Error(Stop.Raise(Fail.builtin("execAwait", "not a handle")))
+              "no process has this handle: it was not spawned here, its answer was already awaited, or it finished long enough ago that its answer was dropped"),
+            []))
+    | _ -> Error(Stop.Raise(Fail.builtin("execAwait", "not a handle"), []))
+  | _ -> Error(Stop.Raise(Fail.builtin("execAwait", "not a handle"), []))
 
 
 let idOfHandle(h: Dval): Option<Uuid> =
@@ -185,7 +188,7 @@ let stopProcess(id: Uuid, hard: Bool): Bool =
 
 
 let bad(name: String, args: Args): R =
-  Error(Stop.Raise(Fail.builtinArgs(name, Eval.argList(args))))
+  Error(Stop.Raise(Fail.builtinArgs(name, Eval.argList(args)), []))
 
 
 let entries(): List<(String * Builtin)> =
@@ -204,7 +207,7 @@ let entries(): List<(String * Builtin)> =
            | A1(h) ->
              match await(h, -1) with
              | Ok(Some(v)) -> Ok(v)
-             | Ok(None) -> Error(Stop.Raise(Fail.builtin("execAwait", "no answer")))
+             | Ok(None) -> Error(Stop.Raise(Fail.builtin("execAwait", "no answer"), []))
              | Error(s) -> Error(s)
            | _ -> bad("execAwait", args)))
 
@@ -225,9 +228,10 @@ let entries(): List<(String * Builtin)> =
              | Some(h) ->
                match await(h, -1) with
                | Ok(Some(v)) -> Ok(Dval.DTuple(h, v, []))
-               | Ok(None) -> Error(Stop.Raise(Fail.builtin("execSelect", "no answer")))
+               | Ok(None) -> Error(Stop.Raise(Fail.builtin("execSelect", "no answer"), []))
                | Error(s) -> Error(s)
-             | None -> Error(Stop.Raise(Fail.builtin("execSelect", "no process has these handles")))
+             | None ->
+               Error(Stop.Raise(Fail.builtin("execSelect", "no process has these handles"), []))
            | _ -> bad("execSelect", args)))
 
       ("execList", (fun(ctx, _args) -> list(ctx)))
@@ -337,7 +341,8 @@ let entries(): List<(String * Builtin)> =
              Ok(Dval.DInt64(Builtin.runtimeTestCounter(if increment then 1 else 0) - start))
            | None, A1(DBool(increment)) ->
              let fn = if increment then "incrementCounter" else "counterValue"
-             Error(Stop.Raise(Fail.uncaught($"Stdlib.Test.{fn} requires a running package test")))
+             Error(
+               Stop.Raise(Fail.uncaught($"Stdlib.Test.{fn} requires a running package test"), []))
            | _ -> bad("testCounter", args)))
 
       // a read in flight would wait first; every value here has landed, so `f` applies now,
@@ -365,7 +370,7 @@ let concurrent(entries: List<(String * Builtin)>): List<(String * Builtin)> =
       name,
       (fun(ctx, args) ->
          if computing(ctx) then
-           Error(Stop.Raise(Fail.notAllowed(name, "concurrency")))
+           Error(Stop.Raise(Fail.notAllowed(name, "concurrency"), []))
          else
            run(ctx, args))))
 
@@ -590,7 +595,7 @@ let spread(
       // the probe runs as a chunk would: a body that reaches an effect never spreads, and
       // runs serially from here (the effect was refused before it happened)
       match run(chunkCtx, probe) with
-      | Error(Raise(Condition(_))) ->
+      | Error(Raise(Condition(_), _)) ->
         run(ctx, List.drop(items, 1)) |> Result.map(fun ys -> List.flatten([ first, ys ]))
       | Error(s) -> Error(s)
       | Ok(probed) ->

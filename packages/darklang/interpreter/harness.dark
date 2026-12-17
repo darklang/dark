@@ -49,7 +49,7 @@ let passed(v: Dval): Bool =
 let runCase(ctx: Ctx, body: Expr): String =
   match Eval.run(ctx, body) with
   | Ok(v) -> if passed(v) then "pass" else Print.repr(ctx.typeNames, v)
-  | Error(Raise(e)) -> "error: " + ctx.describe(e)
+  | Error(Raise(e, _)) -> "error: " + ctx.describe(e)
   | Error(Return(v)) -> Print.repr(ctx.typeNames, v)
 
 
@@ -89,8 +89,9 @@ let main(args: List<String>): Int64 =
     fun ctx ->
       { ctx with
           capture = (fun(shown, run) -> Live.capture(shown, run))
-          inspect =
-            (fun v -> Some(PrettyPrinter.RuntimeTypes.dval(Load.branchId, Convert.toRT(v)))) })
+          inspect = (fun v -> Some(PrettyPrinter.RuntimeTypes.dval(Load.branchId, Convert.toRT(v))))
+          describeStack =
+            (fun frames -> PrettyPrinter.RuntimeTypes.callStack(Load.branchId, frames)) })
 
 
 /// <fn main> for the compiled harness, which has no store: names in error text and answers to
@@ -132,7 +133,8 @@ let runWith(
         withHost(
           { prepared with
               testClock = if List.contains(args, "real") then None else Exec.startTestClock()
-              describe = (fun e -> describeWith(names, e)) })
+              describe = (fun e -> describeWith(names, e))
+              describeStack = (fun frames -> Offline.callStack(names, frames)) })
 
       let last = if List.contains(args, "only") then from else List.length(corpus.cases)
       runFrom(ctx, corpus.cases, 0, from, last)

@@ -78,7 +78,11 @@ let childMain(_args: List<String>): Int64 =
         ask(n, a))
 
     let names = Offline.names(corpus.items)
-    let ctx = { prepared with describe = (fun e -> Offline.describe(names, e)) }
+    let ctx =
+      { prepared with
+          describe = (fun e -> Offline.describe(names, e))
+          describeStack = (fun frames -> Offline.callStack(names, frames)) }
+
     match corpus.cases with
     | [c, ...] -> exitOf(ctx, Eval.run(ctx, c.body))
     | [] -> 0
@@ -89,7 +93,7 @@ let exitOf(ctx: Ctx, r: Result<Dval, Stop>): Int64 =
   | Ok(DUInt8(code)) -> UInt8.toInt64(code)
   | Ok(DInt64(code)) -> code
   | Ok(_) -> 0
-  | Error(Raise(e)) ->
+  | Error(Raise(e, _)) ->
     printErrorLine("error: " + ctx.describe(e))
     1
   | Error(Return(_)) -> 0

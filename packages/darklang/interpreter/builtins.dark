@@ -2105,11 +2105,11 @@ let bytesSearch(name: String): Builtin =
          match Eval.apply1(ctx, f, arg) with
          | Ok(v) -> Ok(Eval.ok(ctx, v))
          | Error(Return(v)) -> Ok(Eval.ok(ctx, v))
-         | Error(Raise(e)) ->
+         | Error(Raise(e, frames)) ->
            match e with
            // a run that may only compute refuses an effect for the spread that started it to
            // see, which then runs this part again where the effect may happen
-           | Condition(_) when Exec.computing(ctx) -> Error(Stop.Raise(e))
+           | Condition(_) when Exec.computing(ctx) -> Error(Stop.Raise(e, frames))
            | _ -> Ok(Eval.error(ctx, Dval.DString(ctx.describe(e))))
        | _ -> bad(name, args))
   | _ -> (fun(_ctx, args) -> bad(name, args))
@@ -2532,7 +2532,7 @@ let entries(): List<(String * Builtin)> =
       // a record's or enum's own `Inspect` impl, applied to the value <param r> reflects
       named("inspectImpl", fun(ctx, args) ->
         match args with
-        | A1(r) ->
+        | A2(_, r) ->
           let value =
             match r with
             | DEnum(_, "DRecord", _) -> Convert.unreflected(r)
@@ -2557,7 +2557,7 @@ let entries(): List<(String * Builtin)> =
         | A2(check, input) ->
           match Eval.apply(ctx, check, [ input ]) with
           | Ok(v) -> okOf(ctx, v)
-          | Error(Raise(e)) ->
+          | Error(Raise(e, _)) ->
             errorOf(
               ctx,
               Dval.DEnum(

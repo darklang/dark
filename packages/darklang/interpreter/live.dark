@@ -15,6 +15,7 @@ let kindOf(v: Dval): Option<LanguageTools.ProgramTypes.ItemKind> =
   | DEnum(_, "Trait", []) -> Some(LanguageTools.ProgramTypes.ItemKind.Trait)
   | DEnum(_, "TraitImpl", []) -> Some(LanguageTools.ProgramTypes.ItemKind.TraitImpl)
   | DEnum(_, "Test", []) -> Some(LanguageTools.ProgramTypes.ItemKind.Test)
+  | DEnum(_, "Secret", []) -> Some(LanguageTools.ProgramTypes.ItemKind.Secret)
   | _ -> None
 
 

@@ -4,7 +4,7 @@ type R = Result<Dval, Stop>
 
 
 let raise(e: RuntimeError): Result<'a, Stop> =
-  Error(Stop.Raise(e))
+  Error(Stop.Raise(e, []))
 
 
 let emptyFrame(): Frame =
@@ -41,7 +41,7 @@ let argCount(args: Args): Int64 =
 
 
 let noArg(i: Int64): Dval =
-  Dval.DStop(Stop.Raise(Fail.variableNotFound($"arg {i}")))
+  Dval.DStop(Stop.Raise(Fail.variableNotFound($"arg {i}"), []))
 
 
 let argAt(args: Args, i: Int64): Dval =
@@ -434,7 +434,7 @@ let dictAddKey(
 // node costs an allocation per node compiled, which is most of what a node costs.
 
 let stop(e: RuntimeError): Dval =
-  Dval.DStop(Stop.Raise(e))
+  Dval.DStop(Stop.Raise(e, []))
 
 
 let fromR(r: R): Dval =
@@ -472,7 +472,7 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | vs ->
       let result = callBuiltin(ctx, id, vs)
       match result with
-      | DStop(Raise(_)) ->
+      | DStop(Raise(_, _)) ->
         // a fn that only calls this builtin was called: F# checks its args first
         match Dict.get(ctx.names.forwarderOf, id) with
         | Some(fn) ->
@@ -650,21 +650,23 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     match evalAll(ctx, frame, env, fields) with
     | Ok(vs) -> Reads.hold(Dval.DEnum(t, caseName, vs))
     | Error(s) -> Dval.DStop(s)
-  | MakeLambda(pats, body) ->
+  | MakeLambda(id, pats, body) ->
     Dval.DLambda(
       Lambda
-        { pats = pats
+        { id = id
+          pats = pats
           body = body
           env = env
           frame = frame
           selfName = None
           vars = varsOf(pats)
           returns = None })
-  | LetFn(name, recursive, pats, body, rest) ->
+  | LetFn(name, recursive, id, pats, body, rest) ->
     let l =
       Dval.DLambda(
         Lambda
-          { pats = pats
+          { id = id
+            pats = pats
             body = body
             env = env
             frame = frame
@@ -1284,6 +1286,25 @@ let applyLambda(ctx: Ctx, l: Lambda, args: List<Dval>): Dval =
 /// <param v>, unless <param l> was passed for a parameter whose result type it doesn't fit;
 /// <param x> and <param y> are its first two args.
 let lambdaResult(ctx: Ctx, l: Lambda, x: Dval, y: Dval, v: Dval): Dval =
+  match lambdaChecked(ctx, l, x, y, v) with
+  | DStop(Raise(e, frames)) -> Dval.DStop(Stop.Raise(e, [ lambdaPoint(ctx, l), ...frames ]))
+  | checked -> checked
+
+
+/// Where <param l> was written, as a call stack names it.
+let lambdaPoint(ctx: Ctx, l: Lambda): LanguageTools.RuntimeTypes.ExecutionPoint =
+  let writtenIn =
+    match findFn(ctx.fns, l.frame.fn) with
+    | Some(entry) -> LanguageTools.RuntimeTypes.ExecutionPoint.Function(Convert.fnName(entry.hash))
+    | None -> LanguageTools.RuntimeTypes.ExecutionPoint.Source
+
+  LanguageTools.RuntimeTypes.ExecutionPoint.Lambda(
+    LanguageTools.RuntimeTypes.ExecutionPoint.Source,
+    l.id,
+    Some(writtenIn))
+
+
+let lambdaChecked(ctx: Ctx, l: Lambda, x: Dval, y: Dval, v: Dval): Dval =
   match l.returns with
   | None -> v
   | Some((fn, param, check)) ->
@@ -1464,7 +1485,7 @@ let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dv
 let forward(ctx: Ctx, entry: FnEntry, builtin: Int64, args: Args): Dval =
   let result = callBuiltin(ctx, builtin, args)
   match result with
-  | DStop(Raise(_)) -> forwardFailed(ctx, entry, args, result)
+  | DStop(Raise(_, _)) -> forwardFailed(ctx, entry, args, result)
   | _ -> result
 
 
@@ -2260,7 +2281,8 @@ let prepareWith(
         host = host
         describe = noDescription
         capture = (fun(_shown, run) -> (run(), ""))
-        inspect = (fun _ -> None) }
+        inspect = (fun _ -> None)
+        describeStack = (fun _ -> "") }
 
   // values come deps first, so each one's body sees the values before it
   items.values
@@ -2269,4 +2291,4 @@ let prepareWith(
     match run(ctx, v.body) with
     | Ok(dv) -> { ctx with values = Dict.set(ctx.values, i, dv) }
     | Error(Return(dv)) -> { ctx with values = Dict.set(ctx.values, i, dv) }
-    | Error(Raise(e)) -> { ctx with valueErrors = Dict.set(ctx.valueErrors, i, e) })
+    | Error(Raise(e, _)) -> { ctx with valueErrors = Dict.set(ctx.valueErrors, i, e) })

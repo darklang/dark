@@ -36,7 +36,7 @@ let main(args: List<String>): Int64 =
     | Ok(other) ->
       printLine("executeCliCommand returned " + Print.repr(ctx.typeNames, other))
       1
-    | Error(Raise(e)) ->
+    | Error(Raise(e, _)) ->
       printLine("error: " + ctx.describe(e))
       1
     | Error(Return(v)) ->

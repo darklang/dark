@@ -107,7 +107,10 @@ type Env =
 
 
 type Lambda =
-  { pats: List<LetPattern>
+  { /// its expression id, which a call stack shows
+    id: UInt64
+
+    pats: List<LetPattern>
 
     body: Code
 
@@ -192,12 +195,13 @@ type Code =
 
   | MakeEnum(typeName: String, caseName: String, fields: List<Code>)
 
-  | MakeLambda(List<LetPattern>, Code)
+  /// the lambda's expression id, its params and body
+  | MakeLambda(UInt64, List<LetPattern>, Code)
 
   | Let(LetPattern, Code, Code)
 
   /// `let f(x) = ...`: a lambda bound to a name, which it may call itself by
-  | LetFn(name: String, recursive: Bool, pats: List<LetPattern>, body: Code, rest: Code)
+  | LetFn(name: String, recursive: Bool, id: UInt64, pats: List<LetPattern>, body: Code, rest: Code)
 
   | Field(Code, String)
 
@@ -386,7 +390,9 @@ type RuntimeError = LanguageTools.RuntimeTypes.RuntimeError.Error
 
 /// Why evaluation stopped early: an error, or `?` returning from the fn or lambda.
 type Stop =
-  | Raise(RuntimeError)
+  /// with the lambdas it passed through on its way out, outermost first
+  | Raise(RuntimeError, List<LanguageTools.RuntimeTypes.ExecutionPoint>)
+
   | Return(Dval)
 
 
@@ -625,4 +631,7 @@ type Ctx =
 
     /// a value as `Stdlib.inspect` shows it, where the host has F#'s printer (which reads the
     /// store for names); None: the interpreter's own walk
-    inspect: Dval -> Option<String> }
+    inspect: Dval -> Option<String>
+
+    /// a raise's call stack as text, as `dark` prints it after the error
+    describeStack: List<LanguageTools.RuntimeTypes.ExecutionPoint> -> String }

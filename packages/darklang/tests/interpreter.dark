@@ -116,7 +116,9 @@ val withoutRows =
     "httpClientStream"
     "httpServerServe"
     "httpServerServeLive"
-    // a child's environment gets secrets from the host's vault
+    // a request or child signed with secrets from the host's vault
+    "httpClientRequestWithSecrets"
+    "httpClientStreamWithSecrets"
     "runtimeChildStartWithSecrets"
     "runtimeChildScrubWithSecrets"
     // a test runner on the host

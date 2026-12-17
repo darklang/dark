@@ -759,3 +759,31 @@ let describe(names: Names, e: RuntimeError): String =
     + withArticle(valueTypeName(names, v))
     + ")"
   | _ -> "runtime error (no offline text for this kind)"
+
+
+/// <fn PrettyPrinter.RuntimeTypes.callStack>'s text, with the names the corpus carries.
+let callStack(names: Names, frames: List<LanguageTools.RuntimeTypes.ExecutionPoint>): String =
+  let lines = groupFrames(List.map(frames, fun f -> executionPoint(names, f)), [])
+  List.fold(lines, "Call stack (last call at bottom):", fun(text, line) -> text + "\n- " + line)
+
+
+let executionPoint(names: Names, point: LanguageTools.RuntimeTypes.ExecutionPoint): String =
+  match point with
+  | Source -> "Source"
+  | Lambda(_, id, writtenIn) ->
+    match writtenIn with
+    | Some(Function(name)) -> $"Lambda in {fnName(names, name)} ({id})"
+    | Some(Source) -> $"Lambda in Source ({id})"
+    | _ -> $"Lambda {id}"
+  | Function(name) -> $"Package Function {fnName(names, name)}"
+
+
+/// Consecutive equal frames as one line, `(×n)` after it.
+let groupFrames(frames: List<String>, acc: List<(String * Int64)>): List<String> =
+  match frames, acc with
+  | [], _ ->
+    acc
+    |> List.reverse
+    |> List.map(fun((f, n)) -> if n == 1 then f else f + " (×" + $"{n}" + ")")
+  | [f, ...rest], [(g, n), ...more] when f == g -> groupFrames(rest, [ (g, n + 1), ...more ])
+  | [f, ...rest], _ -> groupFrames(rest, [ (f, 1), ...acc ])

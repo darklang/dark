@@ -207,7 +207,7 @@ let record(ctx: Ctx, body: Expr, known: Dict<String, String>, tries: Int64): Dic
 
   let lacking =
     match Eval.run(run, body) with
-    | Error(Raise(e)) -> Answers.missed(e)
+    | Error(Raise(e, _)) -> Answers.missed(e)
     | _ -> None
 
   match lacking with

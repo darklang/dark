@@ -82,7 +82,7 @@ let code(ctx: Ctx, c: Code, env: Env, frame: Frame, d: Int64): Bool =
   | Value(_) -> true
   | Self -> true
   | FnRef(_, _) -> true
-  | MakeLambda(_, _) -> true
+  | MakeLambda(_, _, _) -> true
   | Fail(_) -> true
   | MakeString(segs) ->
     List.all(segs, fun s ->
