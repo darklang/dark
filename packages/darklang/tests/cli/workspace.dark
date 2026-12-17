@@ -284,7 +284,22 @@ test promptCommitStaysAtThePrompt =
 
 
 // The workspace's empty prompt offers the tour to someone new, then a way past each failure.
-test workspaceNextStep =
+// Checked in a fresh instance with no onboarding records, and the starter set (which instances
+// answer no) unanswered again, so what ran before in this store can't change it.
+test workspaceNextStep = Instance.withInstance(fun i ->
+  GrantSets.unasked(i)
+  let out =
+    Instance.output(
+      i,
+      [ "eval", "Darklang.Cli.Tests.Workspace.nextStepChecks(())" ])
+
+  if out == "Pass" || String.endsWith(out, ".Pass") then
+    Test.Result.Pass
+  else
+    Test.fail(out))
+
+
+let nextStepChecks(_u: Unit): Test.Result =
   let there =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
