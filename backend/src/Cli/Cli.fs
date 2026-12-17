@@ -598,7 +598,11 @@ let private runCli (args : string[]) : int =
         System.IO.File.Copy(seedPath, dbPath))
 
     // Open the connection separately so its setup cost is measured on its own.
-    Telemetry.time "cli.dbConnect" [] LibDB.Sqlite.Sql.warm
+    Telemetry.time "cli.dbConnect" [] (fun () ->
+      try
+        LibDB.Sqlite.Sql.warm ()
+      with e when EmbeddedResources.isUnreadableStore e ->
+        EmbeddedResources.refuseUnreadable LibConfig.Config.dbPath e)
 
     // Grow the database: apply any unapplied ops and evaluate values.
     let cliPackageManager =
