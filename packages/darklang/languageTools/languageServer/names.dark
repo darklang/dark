@@ -27,9 +27,41 @@ let namesOn(lineText: String): List<Regex.Match> =
   Regex.findAllMatches(lineText, Regex.ofPattern(namePattern)) |> Result.withDefault([])
 
 
-/// The name under <param character> on <param line> of <param text>.
+/// Whether <param character> on <param lineText> is inside a string's text, where a word is not a
+/// name: `"total: "` mentions no `total`. The `{...}` of an interpolated string is code.
+let inStringText(lineText: String, character: Int64): Bool =
+  // (in a string, in its `{...}`, after a backslash, the string or the next one is a `$"`)
+  let (inString, inCode, _, _) =
+    lineText
+    |> String.toList
+    |> List.take(character)
+    |> List.map(String.fromChar)
+    |> List.fold((false, false, false, false), fun((inString, inCode, escaped, dollar), c) ->
+      if inString && Bool.not(inCode) then
+        if escaped then
+          (true, false, false, dollar)
+        else if c == "\\" then
+          (true, false, true, dollar)
+        else if c == "\"" then
+          (false, false, false, false)
+        else if c == "{" && dollar then
+          (true, true, false, false)
+        else
+          (true, false, false, dollar)
+      else if inCode then
+        if c == "}" then (true, false, false, true) else (true, true, false, false)
+      else if c == "\"" then
+        (true, false, false, dollar)
+      else
+        (false, false, false, c == "$"))
+
+  inString && Bool.not(inCode)
+
+
+/// The name under <param character> on <param line> of <param text>. None inside a string.
 let at(text: String, line: Int64, character: Int64): Option<NameAt> =
-  let matches = namesOn(lineOf(text, line))
+  let lineText = lineOf(text, line)
+  let matches = if inStringText(lineText, character) then [] else namesOn(lineText)
   match List.findFirst(matches, fun m ->
           m.range.start <= character && character <= m.range.end) with
   | None -> None
