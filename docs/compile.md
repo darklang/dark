@@ -36,7 +36,7 @@ anything compiles, with the calls that lead there:
 
 ```bash
 $ dark compile Me.Tools.listFns
-Me.Tools.listFns can't be an executable: it reads the package store, which only a Dark instance has.
+Me.Tools.listFns is not yet compiled: it needs the store, as it reads the package store.
   Me.Tools.listFns -> Darklang.LanguageTools.PackageManager.Search.search -> Builtin.pmSearch
 `dark run Me.Tools.listFns` runs it here.
 ```
@@ -58,7 +58,7 @@ type checker fails. Only `dark compile <fn>` gets the compiler's own answer.
 
 ```text
 compiles      Stdlib.English.toOrdinal   no effects
-needs dark    Me.Tools.listFns           reads the package store, via ...
+needs store   Me.Tools.listFns           reads the package store, via ...
 not yet       Me.Tools.cat               reads files, via Darklang.Stdlib.Cli.File.readText -> ...
 ```
 
