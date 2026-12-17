@@ -215,6 +215,7 @@ let main (args : string array) : int =
         Tests.PermissionEscape.tests
         Tests.PolicyStore.tests
         Tests.SecretVault.tests
+        Tests.StoreCrash.tests
         Tests.Host.tests ]
 
     let cancelationTokenSource = new System.Threading.CancellationTokenSource()
