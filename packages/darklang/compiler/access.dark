@@ -17,7 +17,8 @@ type Blocker =
 let blocker(effect: Effect): Option<Blocker> =
   match effect with
   // a secret's value lives in this machine's vault
-  | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime | Secret -> Some(Blocker.NeedsInstance)
+  | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime | Secret ->
+    Some(Blocker.NeedsInstance)
   | Http | HttpServer -> Some(Blocker.NeedsVettedTls)
   | _ -> None
 
@@ -27,7 +28,8 @@ let blocker(effect: Effect): Option<Blocker> =
 let needsApproval(effect: Effect): Bool =
   match effect with
   | Stdin | Stdout | Clock | Random | Raise | Concurrency -> false
-  | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime | Secret | Http | HttpServer -> false
+  | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime | Secret | Http | HttpServer ->
+    false
   | FileRead | FileWrite | EnvRead | EnvWrite | Process | Native -> true
 
 
