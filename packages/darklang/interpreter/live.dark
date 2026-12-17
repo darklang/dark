@@ -326,6 +326,28 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
   | "secretSet", [a, b] ->
     json2<String, List<String>>(a, b, fun(n, hosts) -> value(Builtin.secretSet(n, hosts)))
   | "stdoutTakeLate", [_] -> Some(value(Builtin.stdoutTakeLate()))
+  | "stdoutWriteBytes", [a] ->
+    json<Bytes>(a) |> Option.map(fun b -> value(Builtin.stdoutWriteBytes(b)))
+  | "cliTerminalRestoreArm", [a] ->
+    json<String>(a) |> Option.map(fun s -> value(Builtin.cliTerminalRestoreArm(s)))
+  | "cliTerminalRestoreDisarm", [_] -> Some(value(Builtin.cliTerminalRestoreDisarm()))
+  | "execInspect", [a] -> json<Uuid>(a) |> Option.map(fun id -> value(Builtin.execInspect(id)))
+  | "execWorkerCount", [_] -> Some(value(Builtin.execWorkerCount()))
+  | "pmFnRaiseSites", [a] ->
+    json<String>(a) |> Option.map(fun h -> value(Builtin.pmFnRaiseSites(h)))
+  | "pmTestWorkerExecute", [a, b] ->
+    json2<Bytes, Bytes>(a, b, fun(request, access) ->
+      value(Builtin.pmTestWorkerExecute(request, access)))
+  | "storeBackup", [a] ->
+    json<LanguageTools.LocalStore.BackupAction>(a)
+    |> Option.map(fun action -> value(Builtin.storeBackup(action)))
+  | "syscallFsync", [a] -> json<BigInt>(a) |> Option.map(fun fd -> value(Builtin.syscallFsync(fd)))
+  | "tracesDelete", [a] ->
+    json<Tracing.TraceSelection>(a) |> Option.map(fun w -> value(Builtin.tracesDelete(w)))
+  | "tracesFork", [a, b] ->
+    json2<String, Option<Int64>>(a, b, fun(id, at) -> value(Builtin.tracesFork(id, at)))
+  | "tracesSetPinned", [a, b] ->
+    json2<String, Bool>(a, b, fun(id, pinned) -> value(Builtin.tracesSetPinned(id, pinned)))
   | "ioTerminalMode", [a, b] ->
     json2<Int64, Bool>(a, b, fun(fd, raw) -> value(Builtin.ioTerminalMode(fd, raw)))
   | "syscallPoll", [a, b] ->

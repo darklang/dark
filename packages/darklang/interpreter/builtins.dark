@@ -2573,6 +2573,18 @@ let entries(): List<(String * Builtin)> =
 
       named("cliTerminalSize", fun(ctx, args) -> Host.asked(ctx, "cliTerminalSize", args))
 
+      // byte by byte to the end, so the time taken doesn't say where they differ
+      named("cryptoConstantTimeEquals", fun(_ctx, args) ->
+        match args with
+        | A2(DString(presented), DString(expected)) ->
+          let a = Bytes.toList(Utf8.encode(presented))
+          let b = Bytes.toList(Utf8.encode(expected))
+          let diff =
+            List.fold(List.zipShortest(a, b), 0, fun(acc, (x, y)) -> if x == y then acc else acc + 1)
+
+          Ok(Dval.DBool(List.length(a) == List.length(b) && diff == 0))
+        | _ -> bad("cryptoConstantTimeEquals", args))
+
       named("pmTestRaiseRuntimeError", fun(_ctx, args) ->
         match args with
         | A1(DString(message)) -> Eval.raise(Fail.uncaught(message))

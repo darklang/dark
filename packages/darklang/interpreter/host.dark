@@ -91,6 +91,18 @@ let stored(): List<(String * Option<Effect>)> =
     ("secretRemove", Some(Effect.Native))
     ("secretSet", Some(Effect.Native))
     ("stdoutTakeLate", Some(Effect.Stdout))
+    ("stdoutWriteBytes", Some(Effect.Stdout))
+    ("cliTerminalRestoreArm", Some(Effect.Stdout))
+    ("cliTerminalRestoreDisarm", Some(Effect.Stdout))
+    ("execInspect", Some(Effect.TraceRead))
+    ("execWorkerCount", Some(Effect.Concurrency))
+    ("pmFnRaiseSites", Some(Effect.PackageRead))
+    ("pmTestWorkerExecute", Some(Effect.Native))
+    ("storeBackup", Some(Effect.PackageWrite))
+    ("syscallFsync", Some(Effect.FileWrite))
+    ("tracesDelete", Some(Effect.TraceWrite))
+    ("tracesFork", Some(Effect.TraceWrite))
+    ("tracesSetPinned", Some(Effect.TraceWrite))
     // host calls a compiled harness can't make until darkc is re-pinned
     ("ioTerminalMode", Some(Effect.Stdin))
     ("syscallPoll", Some(Effect.Stdin))
@@ -161,6 +173,8 @@ let rows(): List<EffectRow> =
 
   [ row("printLine", plain(Effect.Stdout))
     row("printErrorLine", plain(Effect.Stdout))
+    row("print", plain(Effect.Stdout))
+    row("printError", plain(Effect.Stdout))
     row("runtimeDelayTicks", plain(Effect.Clock))
     row("runtimeTargetOS", plain(Effect.Runtime))
     row("runtimeTargetArchitecture", plain(Effect.Runtime))
@@ -424,6 +438,12 @@ let run(ctx: Ctx, name: String, args: Args): R =
   | "syscallGetpid", _ -> Ok(Dval.DInt64(Builtin.syscallGetpid()))
   | "printErrorLine", A1(DString(s)) ->
     printErrorLine(s)
+    Ok(Dval.DUnit)
+  | "print", A1(DString(s)) ->
+    print(s)
+    Ok(Dval.DUnit)
+  | "printError", A1(DString(s)) ->
+    printError(s)
     Ok(Dval.DUnit)
   | "syscallNanosleep", _ -> Exec.sleep(ctx, args)
   | "runtimeDelayTicks", A1(DInt64(ticks)) ->
