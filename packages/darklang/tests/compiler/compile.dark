@@ -313,7 +313,9 @@ test aFnThatReachesWhatCompiledCodeLacksSaysSo =
 
 
 test theTypeCheckerFailsWhatItFails =
-  let wrong = fnHash("Darklang.Language.Tests.Apply.derrorFn")
+  let wrong =
+    fnHash("Darklang.Language.Tests.Apply.shouldReturnStringButDoesNot")
+
   Cli.Compile.typeErrors(
     SCM.Branch.mainBranchId,
     [ wrong, fnHash($"{fixtures}.hello") ])
