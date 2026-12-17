@@ -46,8 +46,13 @@ test reviewListsWhatIsUsedFirst = withBranch(fun i ->
 
       Instance.says(
         out,
-        ": adds file-read, may now raise, 1 caller, 1 test pass",
+        "    high: adds file-read, may now raise, 1 caller\n",
         "the risk and why")
+
+      Instance.says(
+        out,
+        "    1 test passes: Me.Bill.Tests.totalAddsOne\n",
+        "the tests that reach it, by name")
 
       Instance.says(
         out,
@@ -106,9 +111,11 @@ test reviewWithNoBranchIsTheDraft = Instance.withInstance(fun i ->
 
       Instance.says(draft, "~\tfn\tMe.Bill.cents\n", "the draft's edit")
 
+      Instance.says(draft, "    medium: 1 caller\n", "the risk")
+
       Instance.says(
         draft,
-        "1 caller, 1 test not run",
+        "    1 test, not run: Me.Bill.Tests.totalAddsOne\n",
         "its tests are listed, not run")
 
       Instance.says(
@@ -292,3 +299,87 @@ test docOnlyEditShows = Instance.withInstance(fun i ->
         Instance.said(i, [ "review", "docs", "--plain" ]),
         "+ /// whole cents",
         "review shows the new doc line") ]))
+
+
+/// branch `tax` adds two fns that call main's unchanged `total`.
+let withTax(f: Instance.T -> Test.Result): Test.Result =
+  Instance.withInstance(fun i ->
+    let path = Instance.home(i) + "/bill.dark"
+    let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+    let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
+
+    let _ = Instance.ran(i, [ "commit", "bill", "-y" ])
+
+    let _ = Instance.ran(i, [ "switch", "-c", "tax" ])
+
+    let _ =
+      Instance.ran(
+        i,
+        [ "fn", "Me.Bill.withTax", "(x: Int64): Int64 = Me.Bill.total(x) + 5" ])
+
+    let _ =
+      Instance.ran(
+        i,
+        [ "fn"
+          "Me.Bill.taxOnly"
+          "(x: Int64): Int64 = Me.Bill.withTax(x) - Me.Bill.total(x)" ])
+
+    let _ = Instance.ran(i, [ "commit", "tax", "-y" ])
+
+    let _ = Instance.ran(i, [ "switch", "main" ])
+    f(i))
+
+
+test reviewShowsTheUnchangedCodeAChangeCalls = withTax(fun i ->
+  let out = Instance.said(i, [ "review", "tax", "--plain" ])
+  Test.all(
+    [ Instance.says(
+        out,
+        "    uses, as on main:\n      let total(x: Int64): Int64 =\n        Me.Bill.cents(x) + 1\n",
+        "total's source under the first fn that calls it")
+
+      Instance.says(
+        out,
+        "    uses, as above: Me.Bill.total\n",
+        "only named the second time")
+
+      Instance.doesNotSay(
+        out,
+        "let withTax(x: Int64): Int64 =\n        Me.Bill.total",
+        "a changed callee isn't repeated")
+
+      Instance.says(
+        out,
+        "    no test reaches it\n",
+        "no test reaches the new fns") ]))
+
+
+test reviewJsonHasTheCallees = withTax(fun i ->
+  let out = Instance.said(i, [ "review", "tax", "--json" ])
+  Test.all(
+    [ Instance.says(
+        out,
+        "\"relies\":[\"Me.Bill.total\"]",
+        "what withTax relies on")
+
+      Instance.says(
+        out,
+        "\"callees\":[{\"name\":\"Me.Bill.total\"",
+        "with its source, once") ]))
+
+
+test reviewHtmlIsTheSamePage = withTax(fun i ->
+  let out = Instance.said(i, [ "review", "tax", "--html" ])
+  Test.all(
+    [ Instance.says(out, "<!doctype html>", "a page")
+
+      Instance.says(out, "@media print", "that prints")
+
+      Instance.says(
+        out,
+        "<span class=\"dark-added\"><span class=\"dark-text\">+</span>",
+        "the marks styled")
+
+      Instance.says(out, "uses, as on main:", "the same lines")
+
+      Instance.says(out, "tax vs main: 2 new", "the verdict") ]))

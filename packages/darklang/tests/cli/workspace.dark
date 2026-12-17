@@ -3619,6 +3619,7 @@ test workspaceReviewListsTheReviewRecord =
         hash = ""
         parentHash = ""
         uses = []
+        relies = []
         follows = follows
         hunk = []
         newEffects = []
@@ -3648,6 +3649,7 @@ test workspaceReviewListsTheReviewRecord =
             item("Me.Bill.total", "fn", "followed", [ "Me.Bill.cents" ])
             item("Me.Bill.lineTotal", "fn", "followed", [ "Me.Bill.cents" ])
             { adds with tests = [ failed ] } ]
+        callees = []
         tests = [ failed ]
         reach = []
         conflicts = []
