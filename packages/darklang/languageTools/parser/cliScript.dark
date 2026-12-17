@@ -323,6 +323,20 @@ let parseFromWT(
   diagnostics: List<Diagnostic>,
   parsedFile: WrittenTypes.ParsedFile)
   : Result<(PTCliScriptModule * List<WrittenTypes.UnresolvedName>), ParseError> =
+  parseFromWTWithScope(ctx, scriptName, diagnostics, parsedFile)
+  |> Result.map(fun((program, unresolved, _)) -> (program, unresolved))
+
+
+/// <fn parseFromWT>, and the file's own names bound to the hashes its items got: what the
+/// language server keeps so a later analysis can lower one changed function alone.
+let parseFromWTWithScope(
+  ctx: NameResolver.NRContext,
+  scriptName: String,
+  diagnostics: List<Diagnostic>,
+  parsedFile: WrittenTypes.ParsedFile)
+  : Result<
+  (PTCliScriptModule * List<WrittenTypes.UnresolvedName> * List<ProgramTypes.PackageOp>),
+  ParseError> =
   match parseDecls(ctx.owner, scriptName, diagnostics, parsedFile) with
   | Error(e) -> Error(e)
   | Ok(moduleWT) ->
@@ -440,7 +454,7 @@ let parseFromWT(
           submodules = adjustedSubmodules
           exprs = result.exprs }
 
-    Ok((adjusted, unresolvedNames))
+    Ok((adjusted, unresolvedNames, firstPassOps))
 
 
 /// Parse from source, then name-resolve + lower. Used by the parse-error test

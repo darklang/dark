@@ -550,6 +550,22 @@ def run(cli):
         check(any(f["name"] == "parse" and "Int64" in f["containerName"] for f in found), f"by signature: {found[:8]}")
         checked.append("workspace symbols answer by signature too")
 
+        # An edit inside one function's body is analysed alone, with the rest kept and moved: what
+        # it reports is what a fresh analysis of the same text reports.
+        text = "module LspGate.Inc\n\ntype Box = { n: Int64 }\n\nlet a(x: Int64): Int64 =\n  x + 1\n\nlet b(x: Int64): String =\n  a(x) + 1\n\nlet c(box: Box): Int64 =\n  box.n + nope\n"
+        uri = "file:///tmp/lsp-gate/incremental.dark"
+        s.open(uri, text)
+        s.diagnostics(uri)
+        edited = text.replace("  x + 1\n", "  let y = x + 1\n  y + \"two\"\n")
+        s.change(uri, 2, edited)
+        got = s.diagnostics(uri, version=2)
+        s.open("file:///tmp/lsp-gate/incremental-fresh.dark", edited)
+        want = s.diagnostics("file:///tmp/lsp-gate/incremental-fresh.dark")
+        key = lambda ds: sorted((d["range"]["start"]["line"], d["range"]["start"]["character"], d["message"]) for d in ds)
+        check(key(got) == key(want) and len(got) == 3, f"one function re-analysed: {key(got)} vs a fresh analysis: {key(want)}")
+        check(b"analysed one function of " + uri.encode() in s.log, "the edit was not analysed alone")
+        checked.append("an edit inside one function reports what a fresh analysis of the text does")
+
         # Requests are answered beside the loop: many at once all come back, each once, and a
         # cancelled one is answered as cancelled or with its result.
         uri = "file:///tmp/lsp-gate/hover.dark"
