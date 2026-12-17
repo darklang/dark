@@ -13,6 +13,7 @@ let kindWord(kind: LanguageTools.ProgramTypes.ItemKind): String =
   | Trait -> "trait"
   | TraitImpl -> "impl"
   | Test -> "test"
+  | Secret -> "secret"
 
 
 let execute(state: AppState, args: List<String>): AppState =

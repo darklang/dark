@@ -155,6 +155,10 @@ module PT =
     let serialize id value = makeSerializer PT.PackageTest.write id value
     let deserialize id data = makeDeserializer PT.PackageTest.read id data
 
+  module PackageSecret =
+    let serialize id value = makeSerializer PT.PackageSecret.write id value
+    let deserialize id data = makeDeserializer PT.PackageSecret.read id data
+
   module PackageOp =
     let serialize id value = makeSerializer PT.PackageOp.write id value
     let deserialize id data = makeDeserializer PT.PackageOp.read id data
@@ -183,7 +187,8 @@ module PT =
           | 2uy
           | 15uy
           | 16uy
-          | 17uy -> true
+          | 17uy
+          | 22uy -> true
           | _ -> false
         if
           version <> CurrentVersion
@@ -213,6 +218,7 @@ module PT =
       | PT.PackageOp.AddTrait _ -> "add-trait"
       | PT.PackageOp.AddTraitImpl _ -> "add-impl"
       | PT.PackageOp.AddTest _ -> "add-test"
+      | PT.PackageOp.AddSecret _ -> "add-secret"
       | PT.PackageOp.SetName _ -> "set-name"
       | PT.PackageOp.Unbind _ -> "unbind"
       | PT.PackageOp.Deprecate _ -> "deprecate"

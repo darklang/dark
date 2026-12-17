@@ -182,6 +182,7 @@ let authoredDocs(
           (LanguageTools.ProgramTypes.DocPart.WholeItem, t.description)))
     | AddTraitImpl(i) -> Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, i.description) ])
     | AddTest(test) -> Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description) ])
+    | AddSecret(s) -> Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, s.description) ])
     | _ -> None)
   |> List.flatten
 
@@ -225,6 +226,10 @@ let currentDocs(
       LanguageTools.PackageManager.Test.get(hash)
       |> Option.map(fun test ->
         [ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description) ])
+      |> Option.withDefault([])
+    | Secret ->
+      LanguageTools.PackageManager.Secret.get(hash)
+      |> Option.map(fun s -> [ (LanguageTools.ProgramTypes.DocPart.WholeItem, s.description) ])
       |> Option.withDefault([])
 
   SCM.Docs.overlay(

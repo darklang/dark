@@ -871,7 +871,7 @@ let private resolveHttp
   | Ok(profile, canonicalUri) ->
     withChecks
       [ (Permission.Request.http method canonicalUri,
-         $"{method.ToUpperInvariant()} {canonicalUri}") ]
+         $"{method.ToUpperInvariant()} {HostTypes.redactUrl canonicalUri}") ]
       (execute profile canonicalUri)
 
 // The POSIX twins mirror the checks their builtins performed inline: the
@@ -1718,14 +1718,14 @@ let private performWithSession
       | Some refused -> Task.FromResult refused
       | None ->
         match op with
-        | Operation.ChildStart(program, args, inheritTerminal) ->
+        | Operation.ChildStart(program, args, inheritTerminal, env) ->
           match session with
           | None -> Task.FromResult invalidDescriptor
           | Some owner ->
             match
               resolveProcess program args (fun program args ->
                 blocking (fun () ->
-                  HostProcess.startChild program args inheritTerminal
+                  HostProcess.startChild program args inheritTerminal env
                   |> owner.RegisterChild
                   |> Response.ChildHandle
                   |> Ok))

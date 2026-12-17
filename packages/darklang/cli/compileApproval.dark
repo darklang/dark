@@ -25,6 +25,7 @@ let ruleCovers(rule: LanguageTools.Permissions.Rule, effect: Effect): Bool =
   | EnvRead(_) -> effect == LanguageTools.Permissions.Effect.EnvRead
   | EnvWrite(_) -> effect == LanguageTools.Permissions.Effect.EnvWrite
   | Process(_) -> effect == LanguageTools.Permissions.Effect.Process
+  | Secret(_, _) -> effect == LanguageTools.Permissions.Effect.Secret
 
 
 /// The effects in <param effects> that <param policy> allows none of.

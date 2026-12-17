@@ -15,6 +15,7 @@ let hashOn(
   | Trait -> LanguageTools.PackageManager.Trait.find(branchId, loc)
   | TraitImpl -> LanguageTools.PackageManager.TraitImpl.find(branchId, loc)
   | Test -> LanguageTools.PackageManager.Test.find(branchId, loc)
+  | Secret -> LanguageTools.PackageManager.Secret.find(branchId, loc)
 
 
 /// Repoint every caller of one of <param previousHashes> at <param currentHash>, on <param branchId>,

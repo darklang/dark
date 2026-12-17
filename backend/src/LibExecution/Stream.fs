@@ -70,6 +70,63 @@ let newBytes
   newFromIO (ValueType.Known KTBytes) next disposer
 
 
+let rec private unfoldCell
+  (source : StreamSource)
+  (read : 's -> Task<Option<Dval * 's>>)
+  (state : 's)
+  : StreamCell =
+  { source = source
+    read =
+      lazy
+        (if source.Released then
+           Task.FromResult Ended
+         else
+           task {
+             match! read state with
+             | Some(v, next) -> return Item(v, unfoldCell source read next)
+             | None ->
+               source.Release()
+               return Ended
+           }) }
+
+
+/// <fn newBytes>, with what is read passed through <param through> first. The last <param keep>
+/// bytes are held back until the next read, so what spans two reads is seen whole.
+let newBytesThrough
+  (through : byte[] -> byte[])
+  (keep : int)
+  (nextChunk : int -> ValueTask<Option<byte[]>>)
+  (disposer : (unit -> unit) option)
+  : Dval =
+  // the state: what is held back, or None once the source has ended
+  let rec read (held : Option<byte[]>) : Task<Option<Dval * Option<byte[]>>> =
+    task {
+      match held with
+      | None -> return None
+      | Some carry ->
+        match! nextChunk chunkSize with
+        | Some buf when buf.Length > 0 ->
+          let all = through (Array.append carry buf)
+          let cut = max 0 (all.Length - keep)
+          if cut = 0 then
+            return! read (Some all)
+          else
+            return
+              Some(
+                LibExecution.Bytes.newEphemeral (Array.sub all 0 cut),
+                Some(Array.sub all cut (all.Length - cut))
+              )
+        | _ when carry.Length = 0 -> return None
+        | _ -> return Some(LibExecution.Bytes.newEphemeral carry, None)
+    }
+  DStream(
+    FromIO(
+      unfoldCell (StreamSource disposer) read (Some [||]),
+      ValueType.Known KTBytes
+    )
+  )
+
+
 /// Release every IO source a stream would still read from. What was read stays readable;
 /// cells not read yet end. A step's state or captures are not looked into. Idempotent.
 let rec close (impl : StreamImpl) : unit =

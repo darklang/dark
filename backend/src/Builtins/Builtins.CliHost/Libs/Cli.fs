@@ -1217,7 +1217,8 @@ let childState
       traits = { trait_ = pm.getTrait }
       values =
         { parentState.values with
-            package = Exe.packageValues parentState.builtins pm parentState.host }
+            package = Exe.packageValues parentState.builtins pm parentState.host
+            secret = pm.getSecret }
       fns =
         { parentState.fns with
             package = pm.getFn
@@ -1740,6 +1741,7 @@ let private runGuest
   let known =
     LibDB.PermissionReview.preflight
       load
+      exeState.values.secret
       exeState.packagePolicy
       (scriptEntryBodies mod')
   let waiting = ref 0

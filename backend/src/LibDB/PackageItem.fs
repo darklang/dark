@@ -22,7 +22,14 @@ let typePackageHash (typ : PT.FQTypeName.FQTypeName) : Option<Hash> =
 let valuePackageHash (value : PT.FQValueName.FQValueName) : Option<Hash> =
   match value with
   | PT.FQValueName.Package hash -> Some hash
-  | PT.FQValueName.Builtin _ -> None
+  | PT.FQValueName.Builtin _
+  | PT.FQValueName.Secret _ -> None
+
+let secretPackageHash (value : PT.FQValueName.FQValueName) : Option<Hash> =
+  match value with
+  | PT.FQValueName.Secret hash -> Some hash
+  | PT.FQValueName.Builtin _
+  | PT.FQValueName.Package _ -> None
 
 let traitPackageHash (t : PT.FQTraitName.FQTraitName) : Option<Hash> =
   match t with

@@ -631,6 +631,7 @@ gate_crash_mid_write() {
     before=$(names)
     q "DELETE FROM package_functions; DELETE FROM package_types; DELETE FROM package_values;
        DELETE FROM package_traits; DELETE FROM package_trait_impls; DELETE FROM package_tests;
+       DELETE FROM package_secrets;
        DELETE FROM locations; DELETE FROM package_dependencies; DELETE FROM deprecations;
        DELETE FROM location_docs; DELETE FROM package_ops_unapplied;
        UPDATE package_ops_applied_through SET seq = 0;"

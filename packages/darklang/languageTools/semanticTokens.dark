@@ -157,7 +157,8 @@ module TypeReference =
       | TString(r)
       | TUuid(r)
       | TDateTime(r)
-      | TBytes(r) ->
+      | TBytes(r)
+      | TSecret(r) ->
         [ makeToken(r, TokenType.TypeName) ]
       | TStream(_r, rk, ro, t, rc) | TList(_r, rk, ro, t, rc) ->
         List.flatten(
@@ -224,6 +225,7 @@ module ModuleDeclaration =
     | Trait(t) -> TraitDeclaration.tokenize(t)
     | Impl(i) -> ImplDeclaration.tokenize(i)
     | Test(test) -> TestDeclaration.tokenize(test)
+    | Secret(s) -> SecretDeclaration.tokenize(s)
     | SubModule(sm) -> tokenize(sm)
     | Expr(e) -> Expr.tokenize(e)
 
@@ -475,6 +477,11 @@ module TestDeclaration =
         [ makeToken(range, TokenType.String) ]
       | None -> [] ]
     |> List.flatten
+
+
+module SecretDeclaration =
+  let tokenize(s: WrittenTypes.SecretDeclaration.SecretDeclaration): List<SemanticToken> =
+    List.concat([ makeToken(s.keywordSecret, TokenType.Keyword) ], ValueIdentifier.tokenize(s.name))
 
 
 module MatchPattern =
@@ -1213,6 +1220,7 @@ module ParsedFile =
           | Trait(t) -> TraitDeclaration.tokenize(t)
           | Impl(i) -> ImplDeclaration.tokenize(i)
           | Test(test) -> TestDeclaration.tokenize(test)
+          | Secret(s) -> SecretDeclaration.tokenize(s)
           | Module(m) -> ModuleDeclaration.tokenize(m))
         |> List.flatten
 

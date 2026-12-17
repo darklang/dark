@@ -103,6 +103,7 @@ let private extract (roots : List<Work>) : List<Dependency> =
       | PT.TUuid
       | PT.TDateTime
       | PT.TBytes
+      | PT.TSecret
       | PT.TVariable _ -> ()
 
       | PT.TStream inner
@@ -323,6 +324,7 @@ let private extract (roots : List<Work>) : List<Dependency> =
 
       | PT.EValue(_, nr) ->
         addNameResolution nr PT.ItemKind.Value PackageItem.valuePackageHash
+        addNameResolution nr PT.ItemKind.Secret PackageItem.secretPackageHash
 
       | PT.EStatement(_, first, next) ->
         work.Push(Expr next)

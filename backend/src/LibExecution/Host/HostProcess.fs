@@ -50,6 +50,7 @@ let startChild
   (program : string)
   (args : List<string>)
   (inheritTerminal : bool)
+  (env : List<string * string>)
   : Child =
   if System.OperatingSystem.IsWindows() || System.OperatingSystem.IsBrowser() then
     raise (
@@ -59,6 +60,8 @@ let startChild
   psi.UseShellExecute <- false
   for arg in args do
     psi.ArgumentList.Add arg
+  for (name, value) in env do
+    psi.Environment[name] <- value
   psi.RedirectStandardInput <- not inheritTerminal
   psi.RedirectStandardOutput <- not inheritTerminal
   psi.RedirectStandardError <- not inheritTerminal

@@ -26,6 +26,9 @@ type Effect =
   | PackageWrite
   | TraceRead
   | TraceWrite
+  /// Using a secret's value: sending it, signing with it, or handing it to a program. The value
+  /// never reaches Dark code, and a grant names the secret, and may name where it goes.
+  | Secret
   /// Starting a process that runs beside this one (`Exec.spawn`). Information, not a permission:
   /// the child runs under the spawner's access, so a grant would give it nothing.
   | Concurrency
@@ -68,6 +71,7 @@ let name (effect : Effect) : string =
   | Effect.PackageWrite -> "package-write"
   | Effect.TraceRead -> "trace-read"
   | Effect.TraceWrite -> "trace-write"
+  | Effect.Secret -> "secret"
   | Effect.Concurrency -> "concurrency"
   | Effect.Runtime -> "runtime"
   | Effect.Native -> "native"
@@ -93,6 +97,7 @@ let caseName (effect : Effect) : string =
   | Effect.PackageWrite -> "PackageWrite"
   | Effect.TraceRead -> "TraceRead"
   | Effect.TraceWrite -> "TraceWrite"
+  | Effect.Secret -> "Secret"
   | Effect.Concurrency -> "Concurrency"
   | Effect.Runtime -> "Runtime"
   | Effect.Native -> "Native"
@@ -123,6 +128,7 @@ let all : List<Effect> =
     Effect.PackageWrite
     Effect.TraceRead
     Effect.TraceWrite
+    Effect.Secret
     Effect.Concurrency
     Effect.Runtime
     Effect.Native
@@ -168,6 +174,7 @@ let isRead (effect : Effect) : bool =
   | Effect.Process
   | Effect.PackageWrite
   | Effect.TraceWrite
+  | Effect.Secret
   | Effect.Concurrency
   | Effect.Runtime
   | Effect.Native
@@ -186,7 +193,9 @@ let readsOnly (effects : Set<Effect>) : bool =
 /// URL, not a method), so the read-ness of a GET is stated here, by the call, rather than by a
 /// second effect name every policy would have to know. The streaming call is not one: an open
 /// stream is not a value a read can hand back. A GET that carries a body is sent in order.
-let readsByMethod (builtinName : string) : bool = builtinName = "httpClientRequest"
+let readsByMethod (builtinName : string) : bool =
+  builtinName = "httpClientRequest"
+  || builtinName = "httpClientRequestWithSecrets"
 
 /// GET or HEAD, in any case.
 let isReadMethod (method : string) : bool =
@@ -206,6 +215,7 @@ let isScoped (effect : Effect) : bool =
   | Effect.FileWrite
   | Effect.EnvRead
   | Effect.EnvWrite
+  | Effect.Secret
   | Effect.Process -> true
   | Effect.Stdin
   | Effect.Stdout

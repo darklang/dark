@@ -169,6 +169,7 @@ let dvalToExprWith(
   | DApplicable(_) -> Error("a function value has no source expression")
   | DBytes(b) -> bytes(b)
   | DStreamStub(_) -> Error("a stream has no literal expression")
+  | DSecret(name, _) -> Error($"a secret has no literal expression; write its name, {name}")
 
 
 let dvalToExpr(branchId: Uuid, dval: RuntimeTypes.Dval): Result<ProgramTypes.Expr, String> =

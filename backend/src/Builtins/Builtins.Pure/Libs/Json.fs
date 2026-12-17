@@ -459,7 +459,8 @@ and private writeValue
   | DApplicable _
   | DBytes _
   | DStream _
-  | DPromise _ -> raise (CannotSerialize dv)
+  | DPromise _
+  | DSecret _ -> raise (CannotSerialize dv)
 
 /// Writes an `AltJson.Json` tree, as a `ToJson` impl returns it.
 let rec writeTree (w : Utf8JsonWriter) (tree : Dval) : unit =
@@ -993,6 +994,7 @@ let parse
     | TVariable _, _
     | TFn _, _
     | TBytes, _
+    | TSecret, _
     | TStream _, _ -> raiseError (ParseError.UnsupportedType typ)
 
 

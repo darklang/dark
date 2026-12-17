@@ -4292,6 +4292,22 @@ and parseTestDecl (state : ParserState) (i : int) : WT.Declaration * int =
       description = docOf state i },
    afterTest)
 
+// `secret name`: the declaration names it, and holds nothing else.
+and parseSecretDecl (state : ParserState) (i : int) : WT.Declaration * int =
+  let keywordSecret = rng state i
+  let nameId : WT.Identifier =
+    match tok state (i + 1) with
+    | TIdent name -> { range = rng state (i + 1); name = name }
+    | _ ->
+      errExpectedName state (i + 1) "a secret name"
+      { range = rng state (i + 1); name = "_" }
+  (WT.DSecret
+    { range = span keywordSecret nameId.range
+      name = nameId
+      keywordSecret = keywordSecret
+      description = docOf state i },
+   i + 2)
+
 // `type Name [<'a>] = Definition`
 and parseTypeDecl (state : ParserState) (i : int) : WT.Declaration * int =
   let kwType = rng state i
@@ -4849,7 +4865,8 @@ and private startsPackageItem (state : ParserState) (index : int) : bool =
   | TTrait, TIdent _
   | TImpl, _
   | TIdent "module", _
-  | TIdent "test", TIdent _ -> true
+  | TIdent "test", TIdent _
+  | TIdent "secret", TIdent _ -> true
   | _ -> false
 
 // A missing body can make the parser read the next declaration as a local `let`.
@@ -4963,6 +4980,9 @@ and private parseItemsFrom
         || tok state (k + 2) = TIdent "raises"
         ->
         let (d, k2) = parseTestDecl state k
+        (d :: declsRev, exprsRev, k2, false)
+      | TIdent "secret", TIdent _ ->
+        let (d, k2) = parseSecretDecl state k
         (d :: declsRev, exprsRev, k2, false)
       | TIdent "module", TIdent first ->
         let kwModule = rng state k

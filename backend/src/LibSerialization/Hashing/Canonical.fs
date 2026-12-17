@@ -216,6 +216,10 @@ let writeFQValueName
     | None ->
       w.Write(1uy)
       PTC.FQValueName.Package.write w (resolveHash mode loc p)
+  // A secret references nothing, so it is never in a cycle and always has its hash.
+  | PT.FQValueName.Secret h ->
+    w.Write(3uy)
+    PTC.Hash.write w (resolveHash mode loc h)
 
 
 // =====================
@@ -277,6 +281,7 @@ let writeTypeReference
     w.Write 25uy
     writeTypeReference mode w inner
   | PT.TBigInt -> w.Write 26uy
+  | PT.TSecret -> w.Write 29uy
 
 
 // =====================
@@ -803,3 +808,8 @@ let writeTest
   | Some(PT.ExpectedError.RuntimeError message) ->
     w.Write(1uy)
     Common.String.write w message
+
+/// A secret's key is its identity; its description is prose.
+let writeSecret (w : BinaryWriter) (secret : PT.PackageSecret.PackageSecret) =
+  w.Write(6uy) // tag: secret
+  Common.Guid.write w secret.key

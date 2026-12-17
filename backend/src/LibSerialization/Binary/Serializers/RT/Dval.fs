@@ -74,6 +74,7 @@ and writeKnownType (w : BinaryWriter) (kt : KnownType) =
     w.Write 24uy
     writeValueType w vt
   | KTBigInt -> w.Write 25uy
+  | KTSecret -> w.Write 28uy
 
 and writeApplicableImpl (w : BinaryWriter) (app : Applicable) =
   match app with
@@ -251,6 +252,13 @@ and writeDvalImpl (w : BinaryWriter) (dval : Dval) =
   | DBigInt value ->
     w.Write 25uy
     String.write w (string (DarkBigInt.toBigInt value))
+  // The handle, as a trace or a value's result keeps it. It holds no value to write.
+  | DSecret s ->
+    w.Write 30uy
+    let (Hash h) = s.hash
+    String.write w h
+    Guid.write w s.key
+    String.write w s.name
 
 /// Read a value in the current format.
 let rec readDval : BinaryReader -> Dval = fun r -> readDvalImpl r
@@ -308,6 +316,7 @@ and readKnownType (r : BinaryReader) : KnownType =
   | 23uy -> KTBytes
   | 24uy -> KTStream(readValueType r)
   | 25uy -> KTBigInt
+  | 28uy -> KTSecret
   | b -> raiseFormatError $"Invalid KnownType tag: {b}"
 
 and readApplicableImpl (r : BinaryReader) : Applicable =
@@ -430,6 +439,11 @@ and readDvalImpl (r : BinaryReader) : Dval =
     let length = r.ReadInt64()
     DBytes(Persistent(hash, length))
   | 25uy -> Dval.bigInt (System.Numerics.BigInteger.Parse(String.read r))
+  | 30uy ->
+    let hash = Hash(String.read r)
+    let key = Guid.read r
+    let name = String.read r
+    DSecret { hash = hash; key = key; name = name }
   | b -> raiseFormatError $"Invalid Dval tag: {b}"
 
 

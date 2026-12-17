@@ -53,6 +53,7 @@ let private primHeadName (t : TypeReference) : Option<string> =
   | TUuid -> Some "Uuid"
   | TDateTime -> Some "DateTime"
   | TBytes -> Some "Bytes"
+  | TSecret -> Some "Secret"
   | _ -> None
 
 let headOfTypeReference (t : TypeReference) : Option<Head> =
@@ -90,6 +91,7 @@ let headOfKnownType (kt : KnownType) : Head =
   | KTUuid -> Head.Prim "Uuid"
   | KTDateTime -> Head.Prim "DateTime"
   | KTBytes -> Head.Prim "Bytes"
+  | KTSecret -> Head.Prim "Secret"
   | KTStream _ -> Head.Stream
   | KTList _ -> Head.List
   | KTTuple _ -> Head.Tuple

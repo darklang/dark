@@ -73,6 +73,7 @@ let private beforeLayers : List<string> =
     "package_values"
     "package_functions"
     "package_tests"
+    "package_secrets"
     "package_traits"
     "package_trait_impls"
     "package_dependencies"

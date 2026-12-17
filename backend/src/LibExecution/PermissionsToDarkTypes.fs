@@ -131,6 +131,26 @@ module ProcessRule =
         args = Scope.fromDT (D.list D.string) (D.field "args" fields) }
     | _ -> Exception.raiseInternal "Invalid Permissions.ProcessRule" [ "dval", dval ]
 
+module SecretTargetRule =
+  let typeName () =
+    FQTypeName.fqPackage (PackageRefs.Type.LanguageTools.Permissions.secretTarget ())
+
+  let toDT (target : P.SecretTargetRule) : Dval =
+    let caseName, fields =
+      match target with
+      | P.SecretTargetRule.Host host -> "Host", [ HostRule.toDT host ]
+      | P.SecretTargetRule.Program program -> "Program", [ DString program ]
+    DEnum(typeName (), typeName (), [], caseName, fields)
+
+  let fromDT (dval : Dval) : P.SecretTargetRule =
+    match dval with
+    | DEnum(_, _, _, "Host", [ host ]) ->
+      P.SecretTargetRule.Host(HostRule.fromDT host)
+    | DEnum(_, _, _, "Program", [ DString program ]) ->
+      P.SecretTargetRule.Program program
+    | _ ->
+      Exception.raiseInternal "Invalid Permissions.SecretTarget" [ "dval", dval ]
+
 module Rule =
   let typeName () =
     FQTypeName.fqPackage (PackageRefs.Type.LanguageTools.Permissions.rule ())
@@ -155,6 +175,13 @@ module Rule =
     | P.Rule.Env(P.AccessKind.Write, names) ->
       make "EnvWrite" [ Scope.stringToDT names ]
     | P.Rule.Process processRule -> make "Process" [ ProcessRule.toDT processRule ]
+    | P.Rule.Secret(names, targets) ->
+      make
+        "Secret"
+        [ Scope.stringToDT names
+          targets
+          |> List.map SecretTargetRule.toDT
+          |> Dval.list (KTCustomType(SecretTargetRule.typeName (), [])) ]
 
   // Rule roots written by tooling arrive as user-typed strings. Requests are
   // normalized (`~`/relative → absolute) before checking, so a rule kept
@@ -201,6 +228,8 @@ module Rule =
     | DEnum(_, _, _, "EnvWrite", [ names ]) ->
       P.Rule.Env(P.AccessKind.Write, Scope.stringFromDT names)
     | DEnum(_, _, _, "Process", [ rule ]) -> P.Rule.Process(ProcessRule.fromDT rule)
+    | DEnum(_, _, _, "Secret", [ names; targets ]) ->
+      P.Rule.Secret(Scope.stringFromDT names, D.list SecretTargetRule.fromDT targets)
     | _ -> Exception.raiseInternal "Invalid Permissions.Rule" [ "dval", dval ]
 
 module Policy =

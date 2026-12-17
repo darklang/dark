@@ -23,7 +23,8 @@ type private WTPackageModule =
     values : List<WT.PackageValue.PackageValue>
     traits : List<WT.PackageTrait.PackageTrait>
     impls : List<WT.PackageTraitImpl.PackageTraitImpl>
-    tests : List<WT.PackageTest.PackageTest> }
+    tests : List<WT.PackageTest.PackageTest>
+    secrets : List<WT.PackageSecret.PackageSecret> }
 
 
 /// Lower a WT package module to PackageOps (WT2PT lowering + AddX/SetName op
@@ -129,7 +130,12 @@ let private wtModuleToOps
       for (wtTest, ptTest) in List.zip modul.tests tests do
         yield PT.PackageOp.AddTest ptTest
         let loc = WT2PT.PackageTest.Name.toLocation wtTest.name
-        yield PT.PackageOp.SetName(loc, PT.PackageTest(nameBasedHash loc), None) ]
+        yield PT.PackageOp.SetName(loc, PT.PackageTest(nameBasedHash loc), None)
+
+      for wtSecret in modul.secrets do
+        yield PT.PackageOp.AddSecret(WT2PT.PackageSecret.toPT pm wtSecret)
+        let loc = WT2PT.PackageSecret.Name.toLocation wtSecret.name
+        yield PT.PackageOp.SetName(loc, PT.PackageSecret(nameBasedHash loc), None) ]
 
   ops
 
@@ -146,6 +152,7 @@ type private PkgItem =
   | PTrait of WT.PackageTrait.PackageTrait
   | PImpl of WT.PackageTraitImpl.PackageTraitImpl
   | PTest of WT.PackageTest.PackageTest
+  | PSecret of WT.PackageSecret.PackageSecret
   | PErr of WT.Range * string
 
 let private noOwner (kind : string) (name : string) : string =
@@ -177,6 +184,10 @@ let private packageItem (item : WTSourceFile.Item) : PkgItem =
     match path with
     | owner :: modules -> PTest(WT.packageTest owner modules test)
     | [] -> PErr(test.range, noOwner "test" test.name.name)
+  | WTSourceFile.Secret(path, s) ->
+    match path with
+    | owner :: modules -> PSecret(WT.packageSecret owner modules s)
+    | [] -> PErr(s.range, noOwner "secret" s.name.name)
   | WTSourceFile.Expr(_, e) ->
     PErr(WT.exprRange e, "expressions are not allowed in package files")
   | WTSourceFile.Assertion(_, t) ->
@@ -219,6 +230,11 @@ let private packageDecls
     |> List.choose (function
       | PTest test -> Some test
       | _ -> None)
+  let secrets =
+    items
+    |> List.choose (function
+      | PSecret s -> Some s
+      | _ -> None)
   let errors =
     items
     |> List.choose (function
@@ -229,7 +245,8 @@ let private packageDecls
      values = values
      traits = traits
      impls = impls
-     tests = tests },
+     tests = tests
+     secrets = secrets },
    errors)
 
 /// Parse + lower a package file: the nested module tree gives module-qualified
@@ -273,6 +290,7 @@ let declarations (ops : List<PT.PackageOp>) : List<string * string> =
     | PT.PackageOp.AddTraitImpl _, PT.PackageOp.SetName(loc, _, _) ->
       named "impl" loc
     | PT.PackageOp.AddTest _, PT.PackageOp.SetName(loc, _, _) -> named "test" loc
+    | PT.PackageOp.AddSecret _, PT.PackageOp.SetName(loc, _, _) -> named "secret" loc
     | _ -> None
   ops |> List.pairwise |> List.choose declared
 

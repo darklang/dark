@@ -450,6 +450,7 @@ let private environmentOf
     | PT.Reference.PackageTrait h -> $"trait {hash h}"
     | PT.Reference.PackageTraitImpl h -> $"impl {hash h}"
     | PT.Reference.PackageTest h -> $"test {hash h}"
+    | PT.Reference.PackageSecret h -> $"secret {hash h}"
   let namesABody (r : PT.Reference) =
     match r with
     | PT.Reference.PackageFn _

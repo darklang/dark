@@ -39,6 +39,7 @@ module FQValueName =
     match name with
     | PT.FQValueName.Builtin s -> RT.FQValueName.Builtin(Builtin.toRT s)
     | PT.FQValueName.Package p -> RT.FQValueName.Package(Package.toRT p)
+    | PT.FQValueName.Secret h -> RT.FQValueName.Secret(Hash.toRT h)
 
 
 module FQFnName =
@@ -124,6 +125,8 @@ module TypeReference =
 
     | PT.TStream inner -> RT.TStream(toRT inner)
 
+    | PT.TSecret -> RT.TSecret
+
     | PT.TList inner -> RT.TList(toRT inner)
     | PT.TTuple(first, second, theRest) ->
       RT.TTuple(toRT first, toRT second, theRest |> List.map toRT)
@@ -164,6 +167,7 @@ module TypeReference =
     | PT.TUuid -> RT.ValueType.Known RT.KTUuid
     | PT.TBytes -> RT.ValueType.Known RT.KTBytes
     | PT.TStream inner -> RT.ValueType.Known(RT.KTStream(toValueType inner))
+    | PT.TSecret -> RT.ValueType.Known RT.KTSecret
     | PT.TList inner -> RT.ValueType.Known(RT.KTList(toValueType inner))
     | PT.TTuple(first, second, theRest) ->
       RT.ValueType.Known(
@@ -1548,6 +1552,22 @@ module ImplCandidate =
     ofImpls pm impls
 
 
+module PackageSecret =
+  /// The handle of the secret <param hash>, named as it is bound: by the first name that binds
+  /// it, or by its key when no name does.
+  let ofPackageManager
+    (pm : PT.PackageManager)
+    (RT.Hash h : RT.Hash)
+    : Option<RT.SecretRef> =
+    pm.getSecret (PT.Hash h)
+    |> Option.map (fun s ->
+      let name =
+        match pm.getSecretLocations (PT.Hash h) with
+        | l :: _ -> String.concat "." (l.owner :: l.modules @ [ l.name ])
+        | [] -> string s.key
+      { hash = RT.Hash h; key = s.key; name = name })
+
+
 module PackageManager =
   let toRT (pm : PT.PackageManager) : RT.PackageManager =
     let toPT (RT.Hash h) : PT.Hash = PT.Hash h
@@ -1560,6 +1580,7 @@ module PackageManager =
       keepValue = RT.PackageManager.empty.keepValue
       getFn = fun id -> pm.getFn (toPT id) |> (Option.map PackageFn.toRT)
       getTrait = fun id -> pm.getTrait (toPT id) |> (Option.map Trait.toRT)
+      getSecret = PackageSecret.ofPackageManager pm
 
       // PT PackageManager has no blob channel — it's purely location-
       // based name resolution. Transient wrappers return None; the

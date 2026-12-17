@@ -74,6 +74,8 @@ type Item =
 
   | Test(name: String, test: ProgramTypes.PackageTest.PackageTest)
 
+  | Secret(name: String, secret: ProgramTypes.PackageSecret.PackageSecret)
+
   | Trait(name: String, trait_: ProgramTypes.Trait.Trait)
 
   /// The impl, the module its methods live in (owner first), and its methods as the block
@@ -313,6 +315,7 @@ let declarationName(file: File, d: Declaration): String =
   | Type(name, _) -> name
   | Value(name, _) -> name
   | Test(name, _) -> name
+  | Secret(name, _) -> name
   | Trait(name, _) -> name
   | Impl(_, _, _) -> "impl"
   | Verbatim ->
@@ -476,6 +479,7 @@ let declaration(
     | Type(name, t) -> Some(PrettyPrinter.ProgramTypes.packageTypeNamed(ctx, name, t))
     | Value(name, v) -> Some(PrettyPrinter.ProgramTypes.packageValueNamed(ctx, name, v))
     | Test(name, t) -> Some(PrettyPrinter.ProgramTypes.packageTestNamed(ctx, name, t))
+    | Secret(name, s) -> Some(PrettyPrinter.ProgramTypes.packageSecretNamed(ctx, name, s))
     | Trait(name, t) -> Some(PrettyPrinter.ProgramTypes.packageTraitNamed(ctx, name, t))
     | Impl(i, memberPath, members) -> Some(implBlock(ctx, memberPath, i, members))
     | Module(_, _, _) -> None

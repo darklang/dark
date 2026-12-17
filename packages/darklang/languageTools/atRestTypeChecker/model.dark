@@ -89,6 +89,8 @@ type Ty =
 
   | TBytes
 
+  | TSecret
+
   | TStream(Ty)
 
   | TList(Ty)

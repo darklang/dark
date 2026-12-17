@@ -30,6 +30,9 @@ module Reference =
     | PackageTraitImpl h ->
       w.Write(4uy)
       Hash.write w h
+    | PackageSecret h ->
+      w.Write(6uy)
+      Hash.write w h
     | PackageTest h ->
       w.Write(5uy)
       Hash.write w h
@@ -42,6 +45,7 @@ module Reference =
     | 3uy -> PackageTrait(Hash.read r)
     | 4uy -> PackageTraitImpl(Hash.read r)
     | 5uy -> PackageTest(Hash.read r)
+    | 6uy -> PackageSecret(Hash.read r)
     | b -> raiseFormatError $"Invalid Reference tag: {b}"
 
 
@@ -205,6 +209,9 @@ let write (w : BinaryWriter) (op : PackageOp) : unit =
     // New op kinds never recycle retired tags; 15 and 16 are traits'.
     w.Write(17uy)
     LibSerialization.Binary.Serializers.PT.PackageTest.write w test
+  | PackageOp.AddSecret secret ->
+    w.Write(22uy)
+    LibSerialization.Binary.Serializers.PT.PackageSecret.write w secret
   | PackageOp.SetName(location, target, previous) ->
     w.Write(3uy)
     ItemLocation.write w location
@@ -297,6 +304,8 @@ let read (r : BinaryReader) : PackageOp =
   | 17uy ->
     let test = LibSerialization.Binary.Serializers.PT.PackageTest.read r
     PackageOp.AddTest test
+  | 22uy ->
+    PackageOp.AddSecret(LibSerialization.Binary.Serializers.PT.PackageSecret.read r)
   | 3uy ->
     let location = ItemLocation.read r
     let target = Reference.read r

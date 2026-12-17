@@ -71,6 +71,7 @@ let exportFrom (sourcePath : string) (outputPath : string) (cutAt : string) : un
       DELETE FROM package_traits;
       DELETE FROM package_trait_impls;
       DELETE FROM package_tests;
+      DELETE FROM package_secrets;
       DELETE FROM package_dependencies;
       DELETE FROM deprecations;
       DELETE FROM location_docs;
@@ -430,6 +431,7 @@ let projectionTables : List<string> =
     "package_traits"
     "package_trait_impls"
     "package_tests"
+    "package_secrets"
     "locations"
     "package_dependencies"
     "deprecations"

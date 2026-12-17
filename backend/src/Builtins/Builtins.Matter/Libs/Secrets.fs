@@ -1,5 +1,6 @@
 /// `dark secrets`: set, list and remove secret values on this machine (`LibExecution.HostSecrets`).
-/// Only the CLI itself may call these, never code it runs, and no builtin hands a value to Dark.
+/// Only the CLI itself may set, list or remove; code it runs may sign with a secret it is granted.
+/// No builtin hands a value to Dark.
 module Builtins.Matter.Libs.Secrets
 
 open Prelude
@@ -11,6 +12,10 @@ module Dval = LibExecution.Dval
 module VT = LibExecution.ValueType
 module SecretVault = LibExecution.HostSecrets
 module LocalFile = LibDB.LocalFile
+module SecretUse = LibExecution.SecretUse
+module PermissionCheck = LibExecution.PermissionCheck
+module Bytes = LibExecution.Bytes
+module NR = LibExecution.RuntimeTypes.NameResolution
 
 
 let private requireHost (state : ExecutionState) : unit =
@@ -63,74 +68,104 @@ let private change
       LocalFile.writeAtomic paths SecretVault.fileName (SecretVault.toBytes vault)
       answer))
 
-let private hostsOf (hosts : List<Dval>) : List<string> =
-  hosts
-  |> List.map (function
-    | DString h -> h
-    | _ -> Exception.raiseInternal "a host is not a string" [])
+let private resultOf (okType : KnownType) (result : Result<Dval, string>) : Dval =
+  match result with
+  | Ok v -> Dval.resultOk okType KTString v
+  | Error e -> Dval.resultError okType KTString (DString e)
 
 
 let fns () : List<BuiltInFn> =
   [ { name = fn "secretSet" 0
       typeParams = []
-      parameters =
-        [ Param.make "name" TString "The secret's declared name"
-          Param.make "hosts" (TList TString) "The hosts its declaration lists now" ]
+      parameters = [ Param.make "key" TUuid "The key its declaration was given" ]
       returnType = TypeReference.result TInt64 TString
       description =
-        "Reads a value for <param name> from stdin and keeps it on this machine as its next version, "
-        + "with <param hosts>. Returns the version number."
+        "Reads a value from stdin and keeps it on this machine as the next version of the secret "
+        + "with <param key>. Returns the version number."
       fn =
         (function
-        | state, _, _, [| DString name; DList(_, Items hosts) |] ->
+        | state, _, _, [| DUuid key |] ->
           requireHost state
-          let hosts = hostsOf hosts
           let value = readValue ()
           let result =
             if value.Length = 0 then
               Error "no value given on stdin"
             else
               let now = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-              change state (SecretVault.set name hosts value now)
-          match result with
-          | Ok version -> Dval.resultOk KTInt64 KTString (DInt64 version)
-          | Error e -> Dval.resultError KTInt64 KTString (DString e)
+              change state (SecretVault.set key value now) |> Result.map DInt64
+          resultOf KTInt64 result
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.Native ]
       deprecated = NotDeprecated }
 
-    { name = fn "secretList" 0
+    { name = fn "secretVersions" 0
+      typeParams = []
+      parameters = [ Param.make "key" TUuid "The key its declaration was given" ]
+      returnType =
+        TypeReference.result (TList(TTuple(TInt64, TDateTime, []))) TString
+      description =
+        "The versions kept on this machine of the secret with <param key>, newest first: each "
+        + "number and when it was set. Never a value."
+      fn =
+        (function
+        | state, _, _, [| DUuid key |] ->
+          requireHost state
+          let rowKT = KTTuple(VT.int64, VT.dateTime, [])
+          SecretVault.read state.host.protectedPaths
+          |> Result.map (fun vault ->
+            Map.tryFind key vault
+            |> Option.defaultValue []
+            |> List.map (fun v ->
+              let setAt =
+                System.DateTimeOffset.FromUnixTimeMilliseconds(v.setAt).UtcDateTime
+              DTuple(
+                DInt64 v.number,
+                DDateTime(LibExecution.DarkDateTime.fromDateTime setAt),
+                []
+              ))
+            |> Dval.list rowKT)
+          |> resultOf (KTList(VT.known rowKT))
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.Native ]
+      deprecated = NotDeprecated }
+
+    { name = fn "secretKeys" 0
       typeParams = []
       parameters = [ Param.make "unit" TUnit "" ]
-      returnType =
-        TypeReference.result
-          (TList(TTuple(TString, TInt64, [ TList TString ])))
-          TString
+      returnType = TypeReference.result (TList TUuid) TString
       description =
-        "The secrets with a value on this machine: each name, its current version and the hosts "
-        + "kept with it. Never a value."
+        "The keys of every secret with a value on this machine, declared or not. Never a value."
       fn =
         (function
         | state, _, _, [| DUnit |] ->
           requireHost state
-          let rowKT = KTTuple(VT.string, VT.int64, [ VT.known (KTList VT.string) ])
-          let listKT = KTList(VT.known rowKT)
-          match SecretVault.read state.host.protectedPaths with
-          | Ok vault ->
-            vault
-            |> Map.toList
-            |> List.choose (fun (name, _) ->
-              SecretVault.current name vault
-              |> Option.map (fun v ->
-                DTuple(
-                  DString name,
-                  DInt64 v.number,
-                  [ v.hosts |> List.map DString |> Dval.list KTString ]
-                )))
-            |> Dval.list rowKT
-            |> Dval.resultOk listKT KTString
-          | Error e -> Dval.resultError listKT KTString (DString e)
+          SecretVault.read state.host.protectedPaths
+          |> Result.map (fun vault ->
+            vault |> Map.keys |> Seq.map DUuid |> List.ofSeq |> Dval.list KTUuid)
+          |> resultOf (KTList VT.uuid)
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.Native ]
+      deprecated = NotDeprecated }
+
+    { name = fn "secretRemoveVersion" 0
+      typeParams = []
+      parameters =
+        [ Param.make "key" TUuid "The key its declaration was given"
+          Param.make "version" TInt64 "Which version to drop" ]
+      returnType = TypeReference.result TBool TString
+      description =
+        "Drops version <param version> of the secret with <param key> from this machine, so the "
+        + "one before it is current again. Returns whether there was one."
+      fn =
+        (function
+        | state, _, _, [| DUuid key; DInt64 number |] ->
+          requireHost state
+          change state (SecretVault.removeVersion key number)
+          |> Result.map DBool
+          |> resultOf KTBool
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.Native ]
@@ -138,23 +173,92 @@ let fns () : List<BuiltInFn> =
 
     { name = fn "secretRemove" 0
       typeParams = []
-      parameters = [ Param.make "name" TString "The secret's declared name" ]
+      parameters = [ Param.make "key" TUuid "The key its declaration was given" ]
       returnType = TypeReference.result TBool TString
       description =
-        "Deletes every version of <param name> kept on this machine. Returns whether there was one."
+        "Deletes every version of the secret with <param key> from this machine. Returns whether "
+        + "there was one."
       fn =
         (function
-        | state, _, _, [| DString name |] ->
+        | state, _, _, [| DUuid key |] ->
           requireHost state
-          match
-            change state (fun vault ->
-              Map.remove name vault, Map.containsKey name vault)
-          with
-          | Ok had -> Dval.resultOk KTBool KTString (DBool had)
-          | Error e -> Dval.resultError KTBool KTString (DString e)
+          change state (SecretVault.remove key)
+          |> Result.map DBool
+          |> resultOf KTBool
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.Native ]
+      deprecated = NotDeprecated }
+
+    { name = fn "secretHmac" 0
+      typeParams = []
+      parameters =
+        [ Param.make
+            "key"
+            (TList(
+              TCustomType(
+                NR.ok (
+                  FQTypeName.fqPackage (
+                    LibExecution.PackageRefs.Type.Stdlib.Secret.piece ()
+                  )
+                ),
+                []
+              )
+            ))
+            "The key to sign with, with secrets in it"
+          Param.make "algorithm" TString "md5, sha1, sha256 or sha384"
+          Param.make "data" TBytes "What to sign" ]
+      returnType =
+        TypeReference.result
+          (TCustomType(
+            NR.ok (
+              FQTypeName.fqPackage (
+                LibExecution.PackageRefs.Type.Stdlib.Secret.signed ()
+              )
+            ),
+            []
+          ))
+          (TCustomType(
+            NR.ok (
+              FQTypeName.fqPackage (
+                LibExecution.PackageRefs.Type.Stdlib.Secret.useError ()
+              )
+            ),
+            []
+          ))
+      description =
+        "The HMAC of <param data>, keyed with <param key> as this machine fills it in, and "
+        + "which version of each secret it used. Only the signature leaves, so any grant of the "
+        + "secret covers it."
+      fn =
+        (function
+        | state, vm, _, [| pieces; DString algorithm; DBytes data |] ->
+          let access = vm.activeAccess
+          let pieces = SecretUse.piecesOfDval state pieces
+          let check (s : SecretRef) target =
+            PermissionCheck.requireSecret state vm access s.name target
+          let vault = lazy (SecretVault.read state.host.protectedPaths)
+          let sign : byte[] -> byte[] -> byte[] =
+            match algorithm with
+            | "md5" -> fun k d -> System.Security.Cryptography.HMACMD5.HashData(k, d)
+            | "sha1" ->
+              fun k d -> System.Security.Cryptography.HMACSHA1.HashData(k, d)
+            | "sha256" ->
+              fun k d -> System.Security.Cryptography.HMACSHA256.HashData(k, d)
+            | "sha384" ->
+              fun k d -> System.Security.Cryptography.HMACSHA384.HashData(k, d)
+            | _ -> incorrectArgs ()
+          let ok = SecretUse.signedKT ()
+          let error = SecretUse.useErrorKT ()
+          match SecretUse.render check vault None pieces with
+          | Error e -> Dval.resultError ok error (SecretUse.useErrorToDT e)
+          | Ok(key, uses) ->
+            let signature =
+              Bytes.withBytes state data (sign key >> Bytes.newEphemeral)
+            Dval.resultOk ok error (SecretUse.signedToDT signature uses)
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.Secret ]
       deprecated = NotDeprecated } ]
 
 

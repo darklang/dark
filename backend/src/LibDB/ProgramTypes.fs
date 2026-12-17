@@ -317,6 +317,35 @@ module Test =
   let getLocations branch = getItemLocations branch "test"
   let getLocationsEverNamed branch = getItemLocationsEverNamed branch "test"
 
+module Secret =
+  let find branch = findItem branch "secret"
+  let get = getItem "package_secrets" "hash" BS.PT.PackageSecret.deserialize
+  let getLocations branch = getItemLocations branch "secret"
+  let getLocationsEverNamed branch = getItemLocationsEverNamed branch "secret"
+
+  /// Every secret <param branch> sees, by name.
+  let all (branch : PT.BranchId) : List<PT.ItemLocation * Hash> =
+    let rows =
+      Sql.query
+        "SELECT rowid AS seq, branch_id, draft, owner, modules, name, item_hash, item_type
+         FROM locations
+         WHERE live = 1 AND (owner, modules, name) IN
+           (SELECT owner, modules, name FROM locations
+            WHERE item_type = 'secret' AND live = 1)"
+      |> Sql.executeRows (fun read ->
+        (readLocation read,
+         (read.string "branch_id",
+          read.int64 "draft" <> 0L,
+          (read.int64 "seq", read.string "item_hash", read.string "item_type"))))
+    let chain = Layers.chainOf branch
+    rows
+    |> List.groupBy fst
+    |> Map.toList
+    |> List.choose (fun (loc, entries) ->
+      match Layers.pick chain (entries |> List.map snd) with
+      | Some(_, h, "secret") when h <> "" -> Some(loc, Hash h)
+      | _ -> None)
+
 
 
 /// Split a search query into lowercase tokens for name/doc matching.

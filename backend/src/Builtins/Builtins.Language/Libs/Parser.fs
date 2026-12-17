@@ -200,6 +200,7 @@ module WrittenTypesToDarkTypes =
     | WT.TDateTime r -> builtin "TDateTime" [ rangeToDT r ]
     | WT.TUuid r -> builtin "TUuid" [ rangeToDT r ]
     | WT.TBytes r -> builtin "TBytes" [ rangeToDT r ]
+    | WT.TSecret r -> builtin "TSecret" [ rangeToDT r ]
     | WT.TList(r, kw, openB, inner, closeB) ->
       builtin
         "TList"
@@ -1288,6 +1289,19 @@ module WrittenTypesToDarkTypes =
           "symbolEquals", rangeToDT test.symbolEquals ]
     )
 
+  let private secretDeclToDT (secret : WT.SecretDecl) : Dval =
+    let t = tn WTRefs.secretDeclaration
+    DRecord(
+      t,
+      t,
+      [],
+      RecordFields.ofList
+        [ "range", rangeToDT secret.range
+          "name", identifierToDT WTRefs.valueIdentifier secret.name
+          "description", DString secret.description
+          "keywordSecret", rangeToDT secret.keywordSecret ]
+    )
+
   let private recordFieldToDT (f : WT.RecordFieldSyntax) : Dval =
     let t = tn WTRefs.typeDeclRecordField
     let (nr, nm) = f.name
@@ -1438,6 +1452,7 @@ module WrittenTypesToDarkTypes =
     | WT.DModule m -> [ DEnum(t, t, [], "SubModule", [ moduleDeclToDT path m ]) ]
     | WT.DExpr e -> [ expr e ]
     | WT.DTest test -> [ DEnum(t, t, [], "Test", [ testDeclToDT test ]) ]
+    | WT.DSecret s -> [ DEnum(t, t, [], "Secret", [ secretDeclToDT s ]) ]
     // Both sides of the assertion, so the highlighter still colours the whole line.
     | WT.DAssertion t ->
       match t.expected with
@@ -1459,6 +1474,7 @@ module WrittenTypesToDarkTypes =
     | WT.DTrait tr -> Some(DEnum(t, t, [], "Trait", [ traitDeclToDT tr ]))
     | WT.DImpl impl -> Some(DEnum(t, t, [], "Impl", [ implDeclToDT impl ]))
     | WT.DTest test -> Some(DEnum(t, t, [], "Test", [ testDeclToDT test ]))
+    | WT.DSecret s -> Some(DEnum(t, t, [], "Secret", [ secretDeclToDT s ]))
     | WT.DExpr _
     | WT.DAssertion _ -> None
 

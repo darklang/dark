@@ -19,6 +19,12 @@ type HttpPath =
   | Subtree(String)
 
 
+/// Where a grant lets a secret's value go.
+type SecretTarget =
+  | Host(HostRule)
+  | Program(String)
+
+
 type HttpRule =
   { method: Scope<String>
 
@@ -80,6 +86,9 @@ type Effect =
 
   | TraceWrite
 
+  /// Using a secret's value: sending it, signing with it, or handing it to a program.
+  | Secret
+
   /// Starting a process beside this one (`Exec.spawn`); it runs under the spawner's access.
   /// Not a permission: no rule grants or denies it.
   | Concurrency
@@ -95,14 +104,26 @@ type Effect =
 
 type Rule =
   | All
+
   | Effect(Effect)
+
   | Http(HttpRule)
+
   | HttpServer(address: Scope<String>, port: Scope<Int64>)
+
   | FileRead(Scope<String>)
+
   | FileWrite(Scope<String>)
+
   | EnvRead(Scope<String>)
+
   | EnvWrite(Scope<String>)
+
   | Process(ProcessRule)
+
+  /// The secrets named, used anywhere or only at <param targets>. Signing sends the value
+  /// nowhere, so any grant of the secret covers it.
+  | Secret(names: Scope<String>, targets: List<SecretTarget>)
 
 
 type Policy =
@@ -229,6 +250,7 @@ val effectCases =
     (Effect.PackageWrite, "PackageWrite", "package-write")
     (Effect.TraceRead, "TraceRead", "trace-read")
     (Effect.TraceWrite, "TraceWrite", "trace-write")
+    (Effect.Secret, "Secret", "secret")
     (Effect.Concurrency, "Concurrency", "concurrency")
     (Effect.Runtime, "Runtime", "runtime")
     (Effect.Native, "Native", "native")
@@ -478,6 +500,35 @@ let httpRule(method: String, url: String): Option<Rule> =
                     query = query })
 
 
+/// The targets of a `secret` rule: `http HOST` (exact, or `*.domain` for its subdomains) and
+/// `program NAME`. None means anywhere the run may otherwise send it.
+let secretTargets(args: List<String>): Option<List<SecretTarget>> =
+  match args with
+  | [] -> Some([])
+  | ["program", program, ...rest] ->
+    secretTargets(rest) |> Option.map(fun ts -> List.prepend(ts, SecretTarget.Program(program)))
+  | ["http", host, ...rest] ->
+    let host = String.toLowercase(host)
+    let target =
+      if host == "*" || host == "" || String.contains(host, "/") || String.contains(host, ":") then
+        None
+      else if String.startsWith(host, "*.") then
+        let domain = String.dropFirst(host, 2)
+        if String.contains(domain, "*") then
+          None
+        else
+          Some(SecretTarget.Host(HostRule.SubdomainsOf(domain)))
+      else if String.contains(host, "*") then
+        None
+      else
+        Some(SecretTarget.Host(HostRule.Exact(host)))
+
+    match target, secretTargets(rest) with
+    | Some(t), Some(ts) -> Some(List.prepend(ts, t))
+    | _ -> None
+  | _ -> None
+
+
 /// Parse one CLI rule. This only constructs the typed Policy value; runtime
 /// authorization remains in `Permissions.Policy`.
 let parseRule(args: List<String>): Option<List<Rule>> =
@@ -512,6 +563,9 @@ let parseRule(args: List<String>): Option<List<Rule>> =
             ProcessRule
               { executable = scope(executable)
                 args = if List.isEmpty(argv) then Scope.All else Scope.Only(argv) }) ])
+  // `secret NAME [http HOST | http *.domain | program NAME]...`
+  | ["secret", name, ...targets] ->
+    secretTargets(targets) |> Option.map(fun ts -> [ Rule.Secret(scope(name), ts) ])
   // `file|env read|write [target]`; a missing target means every target.
   // These come after the kinds above so `http GET` and
   // `process EXE` are not mistaken for `<kind> <access>`.
@@ -780,6 +834,16 @@ let renderRule(rule: Rule): String =
   | EnvRead(scope) -> "env read " + renderStringScope(scope)
   | EnvWrite(scope) -> "env write " + renderStringScope(scope)
   | Process(rule) -> renderProcessRule(rule)
+  | Secret(names, targets) ->
+    let targetText =
+      targets
+      |> List.map(fun t ->
+        match t with
+        | Host(host) -> " http " + renderHostRule(host)
+        | Program(program) -> " program " + quoteToken(program))
+      |> String.join("")
+
+    "secret " + renderStringScope(names) + targetText
 
 
 let render(policy: Policy): List<String> =

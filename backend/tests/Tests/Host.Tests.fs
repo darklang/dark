@@ -466,7 +466,7 @@ let unresolvedProgramFailsWithEnoent =
             TestUtils.TestUtils.testHost
             owner
             (Permission.Access.start policy)
-            (HT.Operation.ChildStart("dark-no-such-program-xyz", [], false))
+            (HT.Operation.ChildStart("dark-no-such-program-xyz", [], false, []))
         match outcome with
         | HT.Outcome.Failed error ->
           Expect.equal error.errno 2 "ENOENT"
@@ -508,7 +508,7 @@ let ownedChildrenRetainScopedProcessAuthority =
           failtestf "expected current process permission denial, got %A" other
       try
         let! started =
-          perform owner access (HT.Operation.ChildStart(program, args, false))
+          perform owner access (HT.Operation.ChildStart(program, args, false, []))
         let child =
           match started with
           | HT.Outcome.Success(HT.Response.ChildHandle token) -> token
@@ -606,7 +606,7 @@ let ownedChildWaitAllowsCleanup =
         let! started =
           perform
             all
-            (HT.Operation.ChildStart("/bin/sh", [ "-c"; "sleep 10" ], true))
+            (HT.Operation.ChildStart("/bin/sh", [ "-c"; "sleep 10" ], true, []))
         let token =
           match started with
           | HT.Outcome.Success(HT.Response.ChildHandle token) -> token

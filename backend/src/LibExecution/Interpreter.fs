@@ -286,7 +286,8 @@ let rec private isFullyKnown (vt : ValueType) : bool =
     | KTString
     | KTUuid
     | KTDateTime
-    | KTBytes -> true
+    | KTBytes
+    | KTSecret -> true
     | KTList inner
     | KTStream inner -> isFullyKnown inner
     | KTDict(key, value) -> isFullyKnown key && isFullyKnown value
@@ -1720,7 +1721,9 @@ module ReplayPolicy =
         "runtimeChildClose"
         "runtimeChildClosePort"
         "runtimeChildBufferGet"
-        "httpClientStream" ]
+        "httpClientStream"
+        "httpClientStreamWithSecrets"
+        "runtimeChildStartWithSecrets" ]
 
   /// The step a resume was refused at, for the host that ran it: the run's row and log are
   /// left as they were, rather than ending as failed with the replayed prefix stored over the
@@ -5750,6 +5753,10 @@ let private loadValue
   | FQValueName.Package pkg ->
     match exeState.values.package pkg with
     | Some v -> packageValueFor currentFrame v
+    | None -> raiseRTE (RTE.ValueNotFound name)
+  | FQValueName.Secret hash ->
+    match exeState.values.secret hash with
+    | Some s -> DSecret s
     | None -> raiseRTE (RTE.ValueNotFound name)
 
 

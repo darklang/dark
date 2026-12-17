@@ -32,6 +32,7 @@ let tables : List<string> =
     "package_traits"
     "package_trait_impls"
     "package_tests"
+    "package_secrets"
     "package_ops"
     "package_ops_unapplied"
     "package_dependencies"

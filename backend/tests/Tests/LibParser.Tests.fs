@@ -1308,6 +1308,7 @@ let private rangeInvariantTests =
     | WT.DExpr e -> [ e ]
     | WT.DModule m -> m.declarations |> List.collect declExprs
     | WT.DType _
+    | WT.DSecret _
     | WT.DTrait _ -> []
     | WT.DImpl impl ->
       impl.members

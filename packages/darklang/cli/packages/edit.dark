@@ -38,6 +38,7 @@ let itemLocation(location: Location): Option<LanguageTools.ProgramTypes.ItemLoca
   | At(Trait(loc)) -> Some(loc)
   | At(TraitImpl(loc)) -> Some(loc)
   | At(Test(loc)) -> Some(loc)
+  | At(Secret(loc)) -> Some(loc)
 
 
 /// Read the replacement source and apply it as an edit.

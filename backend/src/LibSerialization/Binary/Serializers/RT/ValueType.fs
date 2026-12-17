@@ -65,6 +65,7 @@ and writeKnownType (w : BinaryWriter) (kt : KnownType) : unit =
     w.Write 24uy
     write w vt
   | KTBigInt -> w.Write 25uy
+  | KTSecret -> w.Write 28uy
 
 let rec read (r : BinaryReader) : ValueType =
   match r.ReadByte() with
@@ -115,4 +116,5 @@ and readKnownType (r : BinaryReader) : KnownType =
   | 23uy -> KTBytes
   | 24uy -> KTStream(read r)
   | 25uy -> KTBigInt
+  | 28uy -> KTSecret
   | b -> raiseFormatError $"Invalid KnownType tag: {b}"

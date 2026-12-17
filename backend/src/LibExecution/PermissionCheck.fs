@@ -134,6 +134,28 @@ let private checkRequestWithAccess
       denial.layer
       (Permission.Request.suggestRule request)
 
+/// Check a use of the secret <param name> with <param target>, which has no host operation of its
+/// own: the value is read and used inside the sink.
+let requireSecret
+  (state : ExecutionState)
+  (vm : VMState)
+  (access : Permission.Access)
+  (name : string)
+  (target : Option<Permission.SecretTarget>)
+  : unit =
+  let resource () =
+    match target with
+    | None -> $"secret {name}"
+    | Some(Permission.SecretTarget.Host host) -> $"secret {name} to {host}"
+    | Some(Permission.SecretTarget.Program program) ->
+      $"secret {name} to program {program}"
+  checkRequestWithAccess
+    state
+    vm
+    access
+    resource
+    (Permission.Request.secret name target)
+
 /// Perform one host operation through the single checked boundary
 /// (`Host.perform`), under the running builtin's access. Malformed requests
 /// and policy denials raise runtime errors exactly like the `require*`

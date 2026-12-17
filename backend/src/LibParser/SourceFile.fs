@@ -13,6 +13,7 @@ type Item =
   /// out as `Fn` items at that same path, with the impl's type params and bounds.
   | Impl of List<string> * WT.ImplDecl
   | Test of List<string> * WT.TestDecl
+  | Secret of List<string> * WT.SecretDecl
   | Expr of List<string> * WT.Expr
   | Assertion of List<string> * WT.Assertion
 
@@ -33,6 +34,7 @@ let rec private collectItems
     | WT.DType t -> [ Type(path, t) ]
     | WT.DValue v -> [ Value(path, v) ]
     | WT.DTest test -> [ Test(path, test) ]
+    | WT.DSecret s -> [ Secret(path, s) ]
     | WT.DExpr e -> [ Expr(path, e) ]
     | WT.DAssertion t -> [ Assertion(path, t) ])
 

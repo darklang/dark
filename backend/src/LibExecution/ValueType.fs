@@ -89,6 +89,7 @@ let rec private mergeKnownTypes
     | KTUuid, KTUuid -> KTUuid |> Ok
     | KTDateTime, KTDateTime -> KTDateTime |> Ok
     | KTBytes, KTBytes -> KTBytes |> Ok
+    | KTSecret, KTSecret -> KTSecret |> Ok
     | KTStream left, KTStream right -> merge left right |> Result.map KTStream
 
     | KTList left, KTList right -> merge left right |> Result.map KTList

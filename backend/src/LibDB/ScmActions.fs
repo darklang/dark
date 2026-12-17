@@ -1047,6 +1047,7 @@ let private itemKindOf (itemType : string) : PT.ItemKind =
   | "trait" -> PT.ItemKind.Trait
   | "impl" -> PT.ItemKind.TraitImpl
   | "test" -> PT.ItemKind.Test
+  | "secret" -> PT.ItemKind.Secret
   | _ -> PT.ItemKind.Fn
 
 /// What <param c> is about: a module, or the item of its kind at its name.

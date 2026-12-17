@@ -177,6 +177,7 @@ let private parse (path : string) (text : string) : List<string> * List<Decl> =
             | WT.DValue v -> "value", v.name.name, v.range
             | WT.DType t -> "type", t.name.name, t.range
             | WT.DTest t -> "test", t.name.name, t.range
+            | WT.DSecret s -> "secret", s.name.name, s.range
             | WT.DTrait t -> "trait", t.name.name, t.range
             | WT.DImpl i ->
               "impl", String.concat "." (WT.implMemberPath [] i), i.range

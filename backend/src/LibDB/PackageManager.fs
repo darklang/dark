@@ -128,6 +128,8 @@ let private ptOn (branch : PT.BranchId) : PT.PackageManager =
   let findFnCached = withNegativeCache (fun location -> PMPT.Fn.find branch location)
   let findTestCached =
     withNegativeCache (fun location -> PMPT.Test.find branch location)
+  let findSecretCached =
+    withNegativeCache (fun location -> PMPT.Secret.find branch location)
   let findTraitCached =
     withNegativeCache (fun location -> PMPT.Trait.find branch location)
   let findImplCached =
@@ -153,6 +155,7 @@ let private ptOn (branch : PT.BranchId) : PT.PackageManager =
     findTraitImpl = findImplCached
     traitNames = traitNamesCached
     findTest = findTestCached
+    findSecret = findSecretCached
 
     getType = withCache PMPT.Type.get
     getFn = withCache PMPT.Fn.get
@@ -160,6 +163,7 @@ let private ptOn (branch : PT.BranchId) : PT.PackageManager =
     getTrait = withCache PMPT.Trait.get
     getTraitImpl = withCache PMPT.TraitImpl.get
     getTest = withCache PMPT.Test.get
+    getSecret = withCache PMPT.Secret.get
 
     // A CLI script's declarations are never in the store, so without a fallback
     // they render as hashes. Only as a fallback, though: hashes are content
@@ -187,6 +191,7 @@ let private ptOn (branch : PT.BranchId) : PT.PackageManager =
         (PMPT.TraitImpl.getLocations branch)
         EphemeralPackages.implLocations
     getTestLocations = PMPT.Test.getLocations branch
+    getSecretLocations = PMPT.Secret.getLocations branch
 
     search = fun query -> PMPT.search branch query
 
@@ -226,7 +231,8 @@ let createInMemoryOver
         | PT.PackageOp.AddFn _
         | PT.PackageOp.AddTrait _
         | PT.PackageOp.AddTraitImpl _
-        | PT.PackageOp.AddTest _ -> bindings
+        | PT.PackageOp.AddTest _
+        | PT.PackageOp.AddSecret _ -> bindings
 
         // None of these change what a name points at -- an ack records what a person decided ABOUT a
         // name, an UpdateDoc changes what a NAME says about itself (`LibDB.Docs` answers those) -- so
@@ -342,6 +348,17 @@ let createInMemoryOver
        | PT.PackageOp.SetName(_, PT.PackageTest h, _) -> Some h
        | _ -> None)
 
+  let secretMap =
+    pairItems
+      (function
+      | PT.PackageOp.AddSecret s -> Some s
+      | _ -> None)
+      (fun s -> s.hash)
+      (fun s h -> { s with hash = h })
+      (function
+       | PT.PackageOp.SetName(_, PT.PackageSecret h, _) -> Some h
+       | _ -> None)
+
   let locsOf (hashOf : PT.Reference -> Option<Hash>) : Map<PT.ItemLocation, Hash> =
     bindings
     |> Map.toSeq
@@ -372,6 +389,10 @@ let createInMemoryOver
     locsOf (function
       | PT.PackageTest h -> Some h
       | _ -> None)
+  let secretLocMap =
+    locsOf (function
+      | PT.PackageSecret h -> Some h
+      | _ -> None)
 
   // Reverse multi-maps (hash -> every location still bound to it).
   let invert (m : Map<PT.ItemLocation, Hash>) : Map<Hash, List<PT.ItemLocation>> =
@@ -392,6 +413,7 @@ let createInMemoryOver
     HashSet<string>(traitLocMap |> Map.toSeq |> Seq.map (fun (l, _) -> l.name))
   let ownImpls = implMap |> Map.toList |> List.map snd
   let testIdToLocs = invert testLocMap
+  let secretIdToLocs = invert secretLocMap
 
   { findType = fun loc -> (Map.tryFind loc typeLocMap)
     findValue = fun loc -> (Map.tryFind loc valueLocMap)
@@ -404,6 +426,7 @@ let createInMemoryOver
       | Some below ->
         PT.PackageManager.unionTraitNames ownTraitNames below.traitNames
     findTest = fun loc -> (Map.tryFind loc testLocMap)
+    findSecret = fun loc -> (Map.tryFind loc secretLocMap)
 
     getType = fun id -> (Map.tryFind id typeMap)
     getValue = fun id -> (Map.tryFind id valueMap)
@@ -411,6 +434,7 @@ let createInMemoryOver
     getTrait = fun id -> (Map.tryFind id traitMap)
     getTraitImpl = fun id -> (Map.tryFind id implMap)
     getTest = fun id -> (Map.tryFind id testMap)
+    getSecret = fun id -> (Map.tryFind id secretMap)
 
     getTypeLocations =
       fun id -> (Map.tryFind id typeIdToLocs |> Option.defaultValue [])
@@ -437,6 +461,8 @@ let createInMemoryOver
            i.methods |> List.exists (fun (m, _) -> m = methodName)))
     getTestLocations =
       fun id -> (Map.tryFind id testIdToLocs |> Option.defaultValue [])
+    getSecretLocations =
+      fun id -> (Map.tryFind id secretIdToLocs |> Option.defaultValue [])
 
     search =
       fun query ->
@@ -612,6 +638,7 @@ let combine
           last <- Some(o, f, u)
           u
     findTest = overlayFirst overlay.findTest fallback.findTest
+    findSecret = overlayFirst overlay.findSecret fallback.findSecret
 
     getType = overlayFirst overlay.getType fallback.getType
     getValue = overlayFirst overlay.getValue fallback.getValue
@@ -619,6 +646,7 @@ let combine
     getTrait = overlayFirst overlay.getTrait fallback.getTrait
     getTraitImpl = overlayFirst overlay.getTraitImpl fallback.getTraitImpl
     getTest = overlayFirst overlay.getTest fallback.getTest
+    getSecret = overlayFirst overlay.getSecret fallback.getSecret
 
     getTypeLocations = concatLocs overlay.getTypeLocations fallback.getTypeLocations
     getValueLocations =
@@ -632,6 +660,8 @@ let combine
     impls = concatLocs overlay.impls fallback.impls
     implsWithMethod = concatLocs overlay.implsWithMethod fallback.implsWithMethod
     getTestLocations = concatLocs overlay.getTestLocations fallback.getTestLocations
+    getSecretLocations =
+      concatLocs overlay.getSecretLocations fallback.getSecretLocations
 
     search =
       fun query ->
@@ -698,6 +728,8 @@ let hide
         getTraitImplLocations = locs pm.getTraitImplLocations
         findTest = find pm.findTest
         getTestLocations = locs pm.getTestLocations
+        findSecret = find pm.findSecret
+        getSecretLocations = locs pm.getSecretLocations
         search =
           fun query ->
             let r = pm.search query
@@ -796,6 +828,7 @@ let rt : RT.PackageManager =
     getTrait =
       withCache (fun (RT.Hash h) ->
         PMPT.Trait.get (PT.Hash h) |> (Option.map PT2RT.Trait.toRT))
+    getSecret = withCache (PT2RT.PackageSecret.ofPackageManager pt)
     getBytes = PMRT.Bytes.get
     persistBytes = PMRT.Bytes.insert
 

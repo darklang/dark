@@ -27,6 +27,7 @@ let declarationName(
     Some(
       $"{LanguageTools.WrittenTypesToProgramTypes.ImplDeclaration.typeReferenceHeadName(i.forType)}.{i.trait_.typ.name}")
   | Test(test) -> Some(test.name.name)
+  | Secret(s) -> Some(s.name.name)
   | SubModule(modul) -> Some(Tuple2.second(modul.name))
   | Expr(_) -> None
 

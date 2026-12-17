@@ -316,6 +316,8 @@ let rec isPersistable (dv : Dval) : bool =
   | DUuid _
   // DApplicable serializes successfully: a lambda stores its instruction stream.
   | DBytes(Persistent _) -> true
+  // Which secret, never its value.
+  | DSecret _ -> true
 
   // A NAMED fn survives being stored: it is a name, and any process can resolve it. A lambda does
   // not. Its instructions are on the value in memory, but the serialized form carries the id
@@ -401,7 +403,8 @@ let rec isInertData (dv : Dval) : bool =
   | DStr _
   | DDateTime _
   | DUuid _
-  | DBytes _ -> true
+  | DBytes _
+  | DSecret _ -> true
 
   | DList(_, Items(items)) -> items |> List.forall isInertData
   | DTuple(a, b, rest) ->
@@ -478,6 +481,9 @@ let rec equals (a : Dval) (b : Dval) : bool =
   | DDateTime a, DDateTime b -> a = b
 
   | DUuid a, DUuid b -> a = b
+
+  // Which secret, never what it holds: there is nothing here to compare values by.
+  | DSecret a, DSecret b -> a.key = b.key
 
   | DList(typA, a), DList(typB, b) ->
     ensureSufficientExecutionStack ()
@@ -567,6 +573,7 @@ let rec equals (a : Dval) (b : Dval) : bool =
   | DStr _, _
   | DDateTime _, _
   | DUuid _, _
+  | DSecret _, _
   | DList _, _
   | DTuple _, _
   | DDict _, _
@@ -676,6 +683,9 @@ let private tryHashLeaf (value : Dval) : ValueOption<int> =
       true
     | DBytes bytes ->
       code.Add bytes
+      true
+    | DSecret s ->
+      code.Add s.key
       true
     | DApplicable(AppLambda lambda) ->
       code.Add lambda.exprId
@@ -836,6 +846,7 @@ let rec toDebugString (dv : Dval) : string =
   | DBytes _ -> "<bytes>"
   | DStream _ -> "<stream>"
   | DPromise _ -> "<promise>"
+  | DSecret s -> $"secret {s.name}"
 
 
 /// `a == b` as the `equals` builtin answers it, or `ValueNone` where the builtin raises: two

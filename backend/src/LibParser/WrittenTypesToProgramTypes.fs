@@ -162,6 +162,7 @@ module TypeReference =
     | WT.TDateTime _ -> PT.TDateTime
     | WT.TUuid _ -> PT.TUuid
     | WT.TBytes _ -> PT.TBytes
+    | WT.TSecret _ -> PT.TSecret
 
     | WT.TList(_, _, _, inner, _) -> toPT inner |> PT.TList
 
@@ -1203,6 +1204,34 @@ module PackageValue =
     let typ = c.typ |> Option.map (TypeReference.toPT pm onMissing currentModule)
     let body = Expr.toPT builtins pm onMissing currentModule context c.body
     { hash = Hash ""; description = c.description; typ = typ; body = body }
+
+
+module PackageSecret =
+  module Name =
+    let toLocation (name : WT.PackageSecret.Name) : PT.ItemLocation =
+      { owner = name.owner; modules = name.modules; name = name.name }
+
+  /// The key a secret's vault value is filed under: the one already saved at this name, so an
+  /// edit keeps the value; else one made from the name, so loading the same file twice agrees.
+  /// (Saving from the CLI mints a random one instead: see `writtenTypesToProgramTypes.dark`.)
+  let keyFor (pm : PT.PackageManager) (loc : PT.ItemLocation) : System.Guid =
+    match pm.findSecret loc |> Option.bind pm.getSecret with
+    | Some existing -> existing.key
+    | None ->
+      let path = String.concat "." (loc.owner :: loc.modules @ [ loc.name ])
+      let digest =
+        System.Security.Cryptography.SHA256.HashData(
+          System.Text.Encoding.UTF8.GetBytes("secret:" + path)
+        )
+      System.Guid(digest[0..15])
+
+  let toPT
+    (pm : PT.PackageManager)
+    (secret : WT.PackageSecret.PackageSecret)
+    : PT.PackageSecret.PackageSecret =
+    { hash = Hash ""
+      description = secret.description
+      key = keyFor pm (Name.toLocation secret.name) }
 
 
 module PackageTest =

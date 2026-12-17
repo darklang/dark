@@ -381,6 +381,11 @@ module Hashing =
     hashWithWriter (fun w -> Canonical.writeTest mode w (normalizeTest test))
 
 
+  /// Hash a PackageSecret: its key, not its description.
+  let computeSecretHash (secret : PT.PackageSecret.PackageSecret) : Hash =
+    hashWithWriter (fun w -> Canonical.writeSecret w secret)
+
+
   /// The id of the `Add*` op that adds content <param hash> of kind <param tag> (0 fn, 1 type,
   /// 2 value, 3 trait, 4 impl, 5 test). Computable from the hash alone, which is what lets a branch bundle find the Add for a
   /// name it binds without decoding every op in the log.
@@ -410,6 +415,7 @@ module Hashing =
     | PT.PackageOp.AddTrait t when t.hash <> Hash "" -> contentOpHash 3uy t.hash
     | PT.PackageOp.AddTraitImpl i when i.hash <> Hash "" -> contentOpHash 4uy i.hash
     | PT.PackageOp.AddTest t when t.hash <> Hash "" -> contentOpHash 5uy t.hash
+    | PT.PackageOp.AddSecret s when s.hash <> Hash "" -> contentOpHash 6uy s.hash
     | _ ->
       hashWithWriter (fun w ->
         LibSerialization.Binary.Serializers.PT.PackageOp.write w op)

@@ -85,6 +85,7 @@ module TypeReference =
     | TDateTime(Range)
     | TUuid(Range)
     | TBytes(Range)
+    | TSecret(Range)
     | TStream(
       Range,
       keywordStream: Range,
@@ -500,6 +501,7 @@ module ModuleDeclaration =
     | Trait(TraitDeclaration.TraitDeclaration)
     | Impl(ImplDeclaration.ImplDeclaration)
     | Test(TestDeclaration.TestDeclaration)
+    | Secret(SecretDeclaration.SecretDeclaration)
     | SubModule(ModuleDeclaration)
     | Expr(Expr)
 
@@ -601,6 +603,15 @@ module TestDeclaration =
       errorKindRange: Option<Range>
       symbolOutcome: Option<Range>
       symbolEquals: Range }
+
+
+// `secret name`
+module SecretDeclaration =
+  type SecretDeclaration =
+    { range: Range
+      name: ValueIdentifier
+      description: String
+      keywordSecret: Range }
 
 
 // Fn declarations
@@ -716,6 +727,7 @@ module SourceFile =
     | Trait(TraitDeclaration.TraitDeclaration)
     | Impl(ImplDeclaration.ImplDeclaration)
     | Test(TestDeclaration.TestDeclaration)
+    | Secret(SecretDeclaration.SecretDeclaration)
     | Module(ModuleDeclaration.ModuleDeclaration)
 
 

@@ -49,6 +49,7 @@ let fromRuntimeType(typ: RuntimeTypes.TypeReference): ProgramTypes.TypeReference
   | TUuid -> ProgramTypes.TypeReference.TUuid
   | TDateTime -> ProgramTypes.TypeReference.TDateTime
   | TBytes -> ProgramTypes.TypeReference.TBytes
+  | TSecret -> ProgramTypes.TypeReference.TSecret
   | TStream(inner) -> ProgramTypes.TypeReference.TStream(fromRuntimeType(inner))
   | TList(inner) -> ProgramTypes.TypeReference.TList(fromRuntimeType(inner))
   | TTuple(first, second, rest) ->

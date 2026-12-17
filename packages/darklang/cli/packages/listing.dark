@@ -308,7 +308,7 @@ let execute(state: AppState, args: List<String>): AppState =
       | At(TraitImpl(i)) ->
         let asModule = moduleAt(LanguageTools.ProgramTypes.ItemLocation.toNamePath(i))
         listModule(state, branchId, asModule, deprecated, internal, showVersions)
-      | At(Type(_)) | At(Value(_)) | At(Fn(_)) | At(Trait(_)) | At(Test(_)) ->
+      | At(Type(_)) | At(Value(_)) | At(Fn(_)) | At(Trait(_)) | At(Test(_)) | At(Secret(_)) ->
         let locationStr = formatLocation(newLocation)
         printError($"'{locationStr}' is not a module.")
         printHint("`dark view` shows one item; `dark ls` lists a module.")
