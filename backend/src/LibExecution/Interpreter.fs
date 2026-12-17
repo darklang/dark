@@ -1714,13 +1714,9 @@ module ReplayPolicy =
         "cliProcessIO"
         "cliTerminateProcess"
         "runtimeChildStart"
-        "runtimeChildDescriptors"
-        "runtimeChildPoll"
         "runtimeChildWait"
         "runtimeChildKill"
         "runtimeChildClose"
-        "runtimeChildClosePort"
-        "runtimeChildBufferGet"
         "httpClientStream"
         "httpClientStreamWithSecrets"
         "runtimeChildStartWithSecrets" ]

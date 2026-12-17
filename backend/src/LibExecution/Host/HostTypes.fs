@@ -188,14 +188,10 @@ type Operation =
     args : List<string> *
     inheritTerminal : bool *
     env : List<string * string>
-  | ChildDescriptors of handle : bigint
-  | ChildPoll of handle : bigint
-  | ChildWait of handle : bigint
+  /// With `block` false, answers at once: `None` while the child still runs.
+  | ChildWait of handle : bigint * block : bool
   | ChildKill of handle : bigint
   | ChildClose of handle : bigint
-  | ChildClosePort of handle : bigint * index : int
-  | ChildBufferGet of handle : bigint * index : int
-  | ChildBufferSet of handle : bigint * index : int * bytes : byte[]
   | FileSnapshot of prepare : (string -> Result<unit, string>)
   | ProcessRunInWorkspace of
     prefix : string *
@@ -273,8 +269,8 @@ type Response =
   | Entries of List<string>
   | EnvValue of Option<string>
   | EnvEntries of List<string * string>
-  | ChildHandle of bigint
-  | ChildDescriptors of List<bigint>
+  /// The child and its stdin, stdout and stderr descriptors (none on a terminal).
+  | ChildHandle of handle : bigint * descriptors : List<bigint>
   | ChildStatus of Option<int>
   | FileSnapshot of FileSnapshot
   | WorkspaceProcessOutcome of
@@ -424,14 +420,9 @@ let describeOperation (op : Operation) : string =
     $"http-stream {method} {redactUrl url}"
   | Operation.HttpServerBind(address, port) -> $"http-server-bind {address}:{port}"
   | Operation.ChildStart(program, _, _, _) -> $"child-start {program}"
-  | Operation.ChildDescriptors _ -> "child-descriptors"
-  | Operation.ChildPoll _ -> "child-poll"
   | Operation.ChildWait _ -> "child-wait"
   | Operation.ChildKill _ -> "child-kill"
   | Operation.ChildClose _ -> "child-close"
-  | Operation.ChildClosePort _ -> "child-close-port"
-  | Operation.ChildBufferGet _ -> "child-buffer-get"
-  | Operation.ChildBufferSet _ -> "child-buffer-set"
   | Operation.ProcessRunInWorkspace _ -> "process-run-in-workspace"
   | Operation.FileSnapshot _ -> "file-snapshot"
   | Operation.Posix p -> $"posix {posix p}"

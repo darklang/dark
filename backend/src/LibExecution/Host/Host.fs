@@ -1355,15 +1355,9 @@ let private resolve
         | Ok address -> bindHttpServer address port))
   | Operation.Posix op -> resolvePosix paths None op
   | Operation.ChildStart _
-  | Operation.ChildDescriptors _
-  | Operation.ChildPoll _
   | Operation.ChildWait _
   | Operation.ChildKill _
-  | Operation.ChildClose _
-  | Operation.ChildClosePort _
-  | Operation.ChildBufferGet _
-  | Operation.ChildBufferSet _ ->
-    Error "child operation requires execution ownership"
+  | Operation.ChildClose _ -> Error "child operation requires execution ownership"
   | Operation.FileSnapshot prepare ->
     withChecks
       [ (Permission.Request.native "file snapshot", "preparing a file snapshot") ]
@@ -1454,14 +1448,9 @@ let private browserRefusal (op : Operation) : Option<Outcome> =
   else
     match op with
     | Operation.ChildStart _
-    | Operation.ChildDescriptors _
-    | Operation.ChildPoll _
     | Operation.ChildWait _
     | Operation.ChildKill _
-    | Operation.ChildClose _
-    | Operation.ChildClosePort _
-    | Operation.ChildBufferGet _
-    | Operation.ChildBufferSet _ ->
+    | Operation.ChildClose _ ->
       Some(
         Outcome.Rejected
           "running another program is not available in the browser: a tab has no processes"
@@ -1741,7 +1730,7 @@ let private performWithSession
               match firstDenial access resolved.checks with
               | Some denied -> Task.FromResult denied
               | None -> execute resolved.execute
-        | Operation.ChildWait handle ->
+        | Operation.ChildWait(handle, true) ->
           let prepare () =
             match session |> Option.bind (fun owner -> owner.FindChild handle) with
             | None -> Error invalidDescriptor
@@ -1770,21 +1759,16 @@ let private performWithSession
               | Ok wait -> Outcome.Success(Response.ChildStatus(Some(wait ())))
             with e ->
               Outcome.Failed(classify e))
-        | Operation.ChildDescriptors handle
-        | Operation.ChildPoll handle
+        | Operation.ChildWait(handle, false)
         | Operation.ChildKill handle
-        | Operation.ChildClose handle
-        | Operation.ChildClosePort(handle, _)
-        | Operation.ChildBufferGet(handle, _)
-        | Operation.ChildBufferSet(handle, _, _) ->
+        | Operation.ChildClose handle ->
           let run () =
             match session |> Option.bind (fun owner -> owner.FindChild handle) with
             | None -> invalidDescriptor
             | Some entry ->
               let checks =
                 match op with
-                | Operation.ChildClose _
-                | Operation.ChildClosePort _ -> []
+                | Operation.ChildClose _ -> []
                 | _ ->
                   let request =
                     match
@@ -1803,9 +1787,7 @@ let private performWithSession
               | None ->
                 try
                   match op with
-                  | Operation.ChildDescriptors _ ->
-                    Outcome.Success(Response.ChildDescriptors entry.ports)
-                  | Operation.ChildPoll _ ->
+                  | Operation.ChildWait _ ->
                     Outcome.Success(
                       Response.ChildStatus(HostProcess.pollChild entry.child)
                     )
@@ -1815,28 +1797,6 @@ let private performWithSession
                   | Operation.ChildClose _ ->
                     session |> Option.iter (fun owner -> owner.CloseChild handle)
                     Outcome.Success Response.Unit
-                  | Operation.ChildClosePort(_, index) ->
-                    match session with
-                    | Some owner ->
-                      match owner.CloseChildPort(handle, index) with
-                      | Ok() -> Outcome.Success Response.Unit
-                      | Error(errno, message) ->
-                        Outcome.Failed
-                          { kind = FailureKind.Other
-                            errno = errno
-                            message = message }
-                    | None -> invalidDescriptor
-                  | Operation.ChildBufferGet(_, index) ->
-                    if index < 0 || index > 1 then
-                      invalidDescriptor
-                    else
-                      Outcome.Success(Response.Bytes entry.buffers[index])
-                  | Operation.ChildBufferSet(_, index, bytes) ->
-                    if index < 0 || index > 1 then
-                      invalidDescriptor
-                    else
-                      entry.buffers[index] <- bytes
-                      Outcome.Success Response.Unit
                   | _ -> Exception.raiseInternal "unexpected child operation" []
                 with e ->
                   Outcome.Failed(classify e)

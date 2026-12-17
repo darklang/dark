@@ -191,8 +191,8 @@ test interactiveRoundTrip =
     Stdlib.Cli.Process.spawn(
       "while read line; do printf 'reply:%s\\n' \"$line\"; done")
 
-  let first = Stdlib.Cli.Process.communicate(handle, "one")
-  let second = Stdlib.Cli.Process.communicate(handle, "two")
+  let (handle, first) = Stdlib.Cli.Process.communicate(handle, "one")
+  let (handle, second) = Stdlib.Cli.Process.communicate(handle, "two")
   let final = Stdlib.Cli.Process.terminate(handle)
   (first.stdout, second.stdout, final.stdout)
   |> Stdlib.Test.equal(("reply:one\n", "reply:two\n", "reply:one\nreply:two\n"))
@@ -203,24 +203,20 @@ test collectsChunkedOutput =
     Stdlib.Cli.Process.spawn(
       "while read line; do printf 'reply:'; sleep 0.03; printf '%s\\n' \"$line\"; done")
 
-  let response = Stdlib.Cli.Process.communicate(handle, "chunked")
+  let (handle, response) = Stdlib.Cli.Process.communicate(handle, "chunked")
   let _ = Stdlib.Cli.Process.terminate(handle)
   response.stdout |> Stdlib.Test.equal("reply:chunked\n")
 
 
 test emptyInputDoesNotBlock =
   let handle = Stdlib.Cli.Process.spawn("read line")
-  let result = Stdlib.Cli.Process.communicate(handle, "")
+  let (handle, result) = Stdlib.Cli.Process.communicate(handle, "")
   let _ = Stdlib.Cli.Process.terminate(handle)
   (result.stdout, result.stderr) |> Stdlib.Test.equal(("", ""))
 
 
-test invalidChildPoll =
-  Builtin.runtimeChildPoll(-1) |> Stdlib.Test.equal(Error(9))
-
-
-test invalidChildDescriptors =
-  Builtin.runtimeChildDescriptors(-1) |> Stdlib.Test.equal(Error(9))
+test invalidChildWait =
+  Builtin.runtimeChildWait(-1, false) |> Stdlib.Test.equal(Error(9))
 
 
 test invalidChildClose =
@@ -243,20 +239,38 @@ let readUntilReady(
   handle: Stdlib.Cli.Process.ProcessHandle,
   seen: String,
   turns: Int64)
-  : String =
+  : Stdlib.Cli.Process.ProcessHandle =
   if turns <= 0 || Stdlib.String.contains(seen, "ready") then
-    seen
+    handle
   else
     let _ = Stdlib.DateTime.__sleepMilliseconds(10.0)
-    let output = (Stdlib.Cli.Process.communicate(handle, "")).stdout
-    readUntilReady(handle, Stdlib.String.append(seen, output), turns - 1)
+    let (handle, response) = Stdlib.Cli.Process.communicate(handle, "")
+    readUntilReady(
+      handle,
+      Stdlib.String.append(seen, response.stdout),
+      turns - 1)
 
 
 test closedStdinReturnsFailure =
   // the child prints "ready" only after closing stdin, so the write below can't land before the close
   let handle = Stdlib.Cli.Process.spawn("exec 0<&-; printf ready; sleep 1")
-  let _ = readUntilReady(handle, "", 500)
-  let response = Stdlib.Cli.Process.communicate(handle, "input")
+  let handle = readUntilReady(handle, "", 500)
+  let (handle, response) = Stdlib.Cli.Process.communicate(handle, "input")
   let _ = Stdlib.Cli.Process.terminate(handle)
   // could not run: 127, as a shell says it
   response.exitCode |> Stdlib.Test.equal(127)
+
+
+test waitWithoutBlocking =
+  (match Stdlib.Cli.Process.__childStart(
+           "/bin/sh",
+           [ "-c", "read line" ],
+           Stdlib.Cli.Process.Stdio.Capture) with
+   | Ok((child, ports)) ->
+     let running =
+       Stdlib.Cli.Process.__childWait(child, Stdlib.Cli.Process.__Wait.AtOnce)
+
+     let _ = Stdlib.Cli.Process.__childFinish(child, Ok())
+     (Stdlib.List.length(ports), running)
+   | Error(_) -> (0, Ok(Some(-1))))
+  |> Stdlib.Test.equal((3, Ok(None)))

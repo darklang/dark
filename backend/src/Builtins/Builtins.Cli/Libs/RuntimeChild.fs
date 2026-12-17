@@ -94,9 +94,15 @@ let private useErrorType : TypeReference =
   )
 
 
+let private startedType = TTuple(TBigInt, TList TBigInt, [])
+
+let private startedKT =
+  KTTuple(VT.known KTBigInt, VT.known (KTList(VT.known KTBigInt)), [])
+
+let private started (token : bigint) (ports : List<bigint>) : Dval =
+  DTuple(Dval.bigInt token, Dval.list KTBigInt (List.map Dval.bigInt ports), [])
+
 let fns () =
-  let optionKT =
-    KTCustomType(Dval.optionType (), [ LibExecution.ValueType.known KTInt64 ])
   [ make
       "runtimeChildStart"
       [ Param.make "program" TString "Executable"
@@ -105,8 +111,8 @@ let fns () =
           "inheritTerminal"
           TBool
           "Inherit terminal rather than capture pipes" ]
-      TBigInt
-      KTBigInt
+      startedType
+      startedKT
       (function
        | [| DString program; DList(_, Items(args)); DBool inheritTerminal |] ->
          let args =
@@ -116,63 +122,26 @@ let fns () =
              | _ -> incorrectArgs ())
          Op.Operation.ChildStart(program, args, inheritTerminal, []),
          (function
-         | Op.Response.ChildHandle token -> Dval.bigInt token
+         | Op.Response.ChildHandle(token, ports) -> started token ports
          | _ -> incorrectArgs ())
        | _ -> incorrectArgs ())
-    child
-      "runtimeChildDescriptors"
-      (TList TBigInt)
-      (KTList(LibExecution.ValueType.known KTBigInt))
-      Op.Operation.ChildDescriptors
-      (function
-       | Op.Response.ChildDescriptors tokens ->
-         Dval.list KTBigInt (List.map Dval.bigInt tokens)
-       | _ -> incorrectArgs ())
-    child
-      "runtimeChildPoll"
+    make
+      "runtimeChildWait"
+      [ Param.make "handle" TBigInt "Owned child token"
+        Param.make "block" TBool "Wait for the exit rather than answer at once" ]
       (TypeReference.option TInt64)
-      optionKT
-      Op.Operation.ChildPoll
+      (KTCustomType(Dval.optionType (), [ VT.known KTInt64 ]))
       (function
-       | Op.Response.ChildStatus None -> Dval.optionNone KTInt64
-       | Op.Response.ChildStatus(Some code) ->
-         Dval.optionSome KTInt64 (Dval.dint64 (int64 code))
+       | [| DBigInt token; DBool block |] ->
+         Op.Operation.ChildWait(DarkBigInt.toBigInt token, block),
+         (function
+         | Op.Response.ChildStatus None -> Dval.optionNone KTInt64
+         | Op.Response.ChildStatus(Some code) ->
+           Dval.optionSome KTInt64 (Dval.dint64 (int64 code))
+         | _ -> incorrectArgs ())
        | _ -> incorrectArgs ())
-    child "runtimeChildWait" TInt64 KTInt64 Op.Operation.ChildWait (function
-      | Op.Response.ChildStatus(Some code) -> Dval.dint64 (int64 code)
-      | _ -> incorrectArgs ())
     child "runtimeChildKill" TUnit KTUnit Op.Operation.ChildKill (fun _ -> DUnit)
     child "runtimeChildClose" TUnit KTUnit Op.Operation.ChildClose (fun _ -> DUnit)
-    make
-      "runtimeChildClosePort"
-      [ Param.make "handle" TBigInt "Owned child token"
-        Param.make "index" TInt64 "stdin=0, stdout=1, stderr=2" ]
-      TUnit
-      KTUnit
-      (function
-       | [| DBigInt token; DInt64 index |] ->
-         Op.Operation.ChildClosePort(
-           DarkBigInt.toBigInt token,
-           if index >= 0L && index <= 2L then int index else -1
-         ),
-         (fun _ -> DUnit)
-       | _ -> incorrectArgs ())
-    make
-      "runtimeChildBufferGet"
-      [ Param.make "handle" TBigInt "Owned child token"
-        Param.make "index" TInt64 "Owned byte cell, 0 or 1" ]
-      TBytes
-      KTBytes
-      (function
-       | [| DBigInt token; DInt64 index |] ->
-         Op.Operation.ChildBufferGet(
-           DarkBigInt.toBigInt token,
-           if index >= 0L && index <= 1L then int index else -1
-         ),
-         (function
-         | Op.Response.Bytes bytes -> LibExecution.Bytes.newEphemeral bytes
-         | _ -> incorrectArgs ())
-       | _ -> incorrectArgs ())
     { name = fn "runtimeChildStartWithSecrets" 0
       typeParams = []
       parameters =
@@ -187,7 +156,7 @@ let fns () =
             envType
             "Environment variables to add, with secrets in them; each secret has to list the program" ]
       returnType =
-        TypeReference.result (TypeReference.result TBigInt TInt64) useErrorType
+        TypeReference.result (TypeReference.result startedType TInt64) useErrorType
       description =
         "`runtimeChildStart`, with <param env> added to the child's environment as this machine "
         + "fills its secrets in. {{Error}} when a secret can't go to <param program>."
@@ -204,25 +173,25 @@ let fns () =
                 | DString value -> value
                 | _ -> incorrectArgs ())
             let rendered = renderEnv state vm program env
-            let startedKT =
-              KTCustomType(Dval.resultType (), [ VT.known KTBigInt; VT.int64 ])
-            let ok = Dval.resultOk startedKT (SecretUse.useErrorKT ())
+            let resultKT =
+              KTCustomType(Dval.resultType (), [ VT.known startedKT; VT.int64 ])
+            let ok = Dval.resultOk resultKT (SecretUse.useErrorKT ())
             match rendered with
             | Error e ->
               Dval.resultError
-                startedKT
+                resultKT
                 (SecretUse.useErrorKT ())
                 (SecretUse.useErrorToDT e)
             | Ok env ->
               let op = Op.Operation.ChildStart(program, args, inheritTerminal, env)
               Interpreter.requestHost vm op (fun outcome ->
                 match outcome with
-                | Ok(Op.Response.ChildHandle token) ->
-                  Dval.resultOk KTBigInt KTInt64 (Dval.bigInt token) |> ok
+                | Ok(Op.Response.ChildHandle(token, ports)) ->
+                  Dval.resultOk startedKT KTInt64 (started token ports) |> ok
                 | Ok _ -> incorrectArgs ()
                 | Error error ->
                   Dval.resultError
-                    KTBigInt
+                    startedKT
                     KTInt64
                     (Dval.dint64 (int64 error.errno))
                   |> ok)
@@ -265,40 +234,6 @@ let fns () =
           | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.Secret ]
-      deprecated = NotDeprecated }
-    { name = fn "runtimeChildBufferSet" 0
-      typeParams = []
-      parameters =
-        [ Param.make "handle" TBigInt "Owned child token"
-          Param.make "index" TInt64 "Owned byte cell, 0 or 1"
-          Param.make
-            "bytes"
-            TBytes
-            "Replacement value; no concatenation or limit policy" ]
-      returnType = TypeReference.result TUnit TInt64
-      description = "Replace one owned byte cell; Dark owns accumulation and limits"
-      fn =
-        (fun struct (state, vm, _, values) ->
-          match values with
-          | [| DBigInt token; DInt64 index; DBytes reference |] ->
-            LibExecution.Bytes.withBytes state reference (fun bytes ->
-              let op =
-                Op.Operation.ChildBufferSet(
-                  DarkBigInt.toBigInt token,
-                  (if index >= 0L && index <= 1L then int index else -1),
-                  bytes
-                )
-              Interpreter.requestHost vm op (fun outcome ->
-                match outcome with
-                | Ok _ -> (Dval.resultOk KTUnit KTInt64 DUnit)
-                | Error error ->
-                  (Dval.resultError
-                    KTUnit
-                    KTInt64
-                    (Dval.dint64 (int64 error.errno)))))
-          | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = Set.empty
       deprecated = NotDeprecated } ]
 
 let builtins () = Builtin.make [] (fns ())
