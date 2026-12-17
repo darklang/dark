@@ -62,6 +62,7 @@ CHECK_DATABASES = {
   "gate-prompts-unattended": homes("prompts-unattended-test"),
   "gate-dark-format": homes("dark-format"),
   "gate-compilability": homes("compilability"),
+  "gate-perf-workloads-run": homes("perf-workloads-run"),
 }
 
 

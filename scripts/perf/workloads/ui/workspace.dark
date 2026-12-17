@@ -101,7 +101,7 @@ let measure(start: Screen, n: Int64, first: Press, second: Press, walk: Bool): U
     Stdlib.printLine("elapsed_ms=" + (Stdlib.display(t1 - t0)) + " keys=" + (Stdlib.display(n)) + " bytes=" + (Stdlib.display(bytes)))
 
 let branchId = Darklang.SCM.Branch.mainBranchId
-let draft = Darklang.SCM.Draft.read()
+let draft = Darklang.SCM.Draft.read(branchId)
 let start =
   Darklang.Cli.Workspace.switchUx(
     Darklang.Cli.Workspace.initialStateFrom(
