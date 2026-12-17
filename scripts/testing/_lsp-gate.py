@@ -550,6 +550,15 @@ def run(cli):
         check(any(f["name"] == "parse" and "Int64" in f["containerName"] for f in found), f"by signature: {found[:8]}")
         checked.append("workspace symbols answer by signature too")
 
+        # A word in a string's text is not a name; inside `{...}` of an interpolated one it is.
+        uri = "file:///tmp/lsp-gate/strings.dark"
+        s.open(uri, 'let s(xs: List<Int64>): String = "List.map " + $"{Stdlib.List.length(xs)} List.map"\n')
+        s.diagnostics(uri)
+        hov = lambda ch: s.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": {"line": 0, "character": ch}})["result"]
+        check(hov(38) is None and hov(76) is None, f"a hover in a string's text: {hov(38)} {hov(76)}")
+        check(hov(61) is not None, "no hover inside an interpolation")
+        checked.append("a word in a string is not a name; an interpolation is code")
+
         # An edit inside one function's body is analysed alone, with the rest kept and moved: what
         # it reports is what a fresh analysis of the same text reports.
         text = "module LspGate.Inc\n\ntype Box = { n: Int64 }\n\nlet a(x: Int64): Int64 =\n  x + 1\n\nlet b(x: Int64): String =\n  a(x) + 1\n\nlet c(box: Box): Int64 =\n  box.n + nope\n"
