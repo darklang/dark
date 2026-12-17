@@ -303,6 +303,22 @@ test randomSmallRange =
   |> Stdlib.Test.equal([ 0, 1, 2 ])
 
 
+/// A range wider than one entropy read (256 bytes) is drawn in chunks, and equal bounds give that value.
+test randomWideAndEmptyRanges =
+  let hi = 2 ** 4000
+  let draws =
+    Stdlib.List.range(1, 5)
+    |> Stdlib.List.map(fun _ -> Stdlib.BigInt.random(hi, -hi))
+
+  Stdlib.Test.all(
+    [ Stdlib.List.all(draws, fun x -> x >= -hi && x <= hi)
+      |> Stdlib.Test.equal(true)
+
+      Stdlib.List.length(Stdlib.List.unique(draws)) |> Stdlib.Test.equal(5)
+
+      Stdlib.BigInt.random(7, 7) |> Stdlib.Test.equal(7) ])
+
+
 /// Each fixed-width `random` draws across its whole range. Lists the widths
 /// whose draws leave the range or all come out the same.
 test randomFullRangeEveryWidth =

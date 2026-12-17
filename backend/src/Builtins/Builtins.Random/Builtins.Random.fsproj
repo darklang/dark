@@ -11,7 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
-    <Compile Include="Libs/Random.fs" />
     <Compile Include="Builtin.fs" />
   </ItemGroup>
 </Project>
