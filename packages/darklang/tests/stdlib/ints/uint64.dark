@@ -81,7 +81,26 @@ test sqrt =
 test toFloat64 =
   Stdlib.Test.all(
     [ Stdlib.UInt64.toFloat64(2) |> Stdlib.Test.equal(2.0)
-      Stdlib.UInt64.toFloat64(955656) |> Stdlib.Test.equal(955656.0) ])
+
+      Stdlib.UInt64.toFloat64(955656) |> Stdlib.Test.equal(955656.0)
+
+      Stdlib.UInt64.toFloat64(9007199254740991)
+      |> Stdlib.Test.equal(9007199254740991.0)
+
+      Stdlib.UInt64.toFloat64(9007199254740993)
+      |> Stdlib.Test.equal(9007199254740992.0)
+
+      Stdlib.UInt64.toFloat64(9007199254740995)
+      |> Stdlib.Test.equal(9007199254740996.0)
+
+      Stdlib.UInt64.toFloat64(9223372036854776833u64)
+      |> Stdlib.Test.equal(9.223372036854778e18)
+
+      Stdlib.UInt64.toFloat64(18446744073709550591u64)
+      |> Stdlib.Test.equal(1.844674407370955e19)
+
+      Stdlib.UInt64.toFloat64(18446744073709551615u64)
+      |> Stdlib.Test.equal(1.8446744073709552e19) ])
 
 
 test fromFloat64 =

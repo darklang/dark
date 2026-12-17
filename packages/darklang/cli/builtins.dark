@@ -12,16 +12,7 @@ module Darklang.Cli.Builtins
 // or more builtins has no entry, and when an entry here names a prefix no builtin carries.
 val knownGroups =
   [ ("bigInt", "BigInt")
-    ("int8", "Int8")
-    ("int16", "Int16")
-    ("int32", "Int32")
     ("int64", "Int64")
-    ("int128", "Int128")
-    ("uint8", "UInt8")
-    ("uint16", "UInt16")
-    ("uint32", "UInt32")
-    ("uint64", "UInt64")
-    ("uint128", "UInt128")
     ("float64", "Float64")
     ("float32", "Float32")
     ("decimal", "Decimal")

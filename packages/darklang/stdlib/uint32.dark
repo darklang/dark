@@ -102,7 +102,7 @@ let sqrt(a: UInt32): Float64 =
 
 /// Converts an <type UInt32> to a <type Float64>
 let toFloat64(a: UInt32): Float64 =
-  Builtin.uint32ToFloat64(a)
+  Int64.toFloat64(Int64.fromUInt32(a))
 
 
 /// Parses a <type String> into a <type UInt32>, returning {{Ok}} with the
@@ -258,7 +258,7 @@ impl ShiftRight for UInt32 =
 impl Display for UInt32 =
   /// Stringify <param uint32>
   let display(uint32: UInt32): String =
-    Builtin.uint32ToString(uint32)
+    Stdlib.display(Int64.fromUInt32(uint32))
 
 
 impl Zero for UInt32 =
