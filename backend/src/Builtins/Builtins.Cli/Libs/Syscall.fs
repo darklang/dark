@@ -62,12 +62,6 @@ let private clock name parameters body =
   { (make name parameters TBytes KTBytes body) with
       callEffects = set [ Effect.Clock ] }
 
-let private clockUnit name op =
-  clock name [ Param.make "unit" TUnit "" ] (fun _ vm values ->
-    match values with
-    | [| DUnit |] -> perform KTBytes vm op bytes
-    | _ -> incorrectArgs ())
-
 let fns () : List<BuiltInFn> =
   [ { (make
         "syscallKqueue"
@@ -156,9 +150,6 @@ let fns () : List<BuiltInFn> =
           perform KTBytes vm (Op.PosixOp.ClockGettime(int64ToInt32 id)) bytes
         | _ -> incorrectArgs ())) with
         callEffects = set [ Effect.Clock; Effect.Raise ] }
-    clockUnit "syscallGettimeofday" Op.PosixOp.Gettimeofday
-    clockUnit "syscallMachAbsoluteTime" Op.PosixOp.MachAbsoluteTime
-    clockUnit "syscallMachTimebaseInfo" Op.PosixOp.MachTimebaseInfo
     { name = fn "syscallNanosleep" 0
       typeParams = []
       parameters = [ integer "seconds"; integer "nanos" ]

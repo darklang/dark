@@ -20,7 +20,6 @@
     <ProjectReference Include="../Builtins.Http.Client/Builtins.Http.Client.fsproj" />
     <ProjectReference Include="../Builtins.Language/Builtins.Language.fsproj" />
     <ProjectReference Include="../Builtins.Cli/Builtins.Cli.fsproj" />
-    <ProjectReference Include="../Builtins.Time/Builtins.Time.fsproj" />
     <ProjectReference Include="../Builtins.Random/Builtins.Random.fsproj" />
     <ProjectReference Include="../Builtins.Http.Server/Builtins.Http.Server.fsproj" />
     <ProjectReference Include="../Builtins.Matter/Builtins.Matter.fsproj" />

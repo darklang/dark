@@ -1059,71 +1059,36 @@ let __timespec(bytes: Bytes): Result<(Int64 * Int64), Cli.Posix.Error> =
     Cli.Posix.__kernelSignedField(bytes, width, width) |> Result.map(fun nanos -> (seconds, nanos)))
 
 
+/// The monotonic clock's id: Linux's CLOCK_MONOTONIC, or macOS's CLOCK_UPTIME_RAW, which counts
+/// Mach absolute time. Realtime is 0 on both.
+let __monotonicClock(): Int64 =
+  if Cli.Posix.__abiMac() then 8 else 1
+
+
 let __realtimeNanoseconds(): Result<(Int64 * Int64), Cli.Posix.Error> =
-  if Builtin.runtimeTargetOS() == "browser" then
-    let ticks = Builtin.runtimeRealtimeTicks()
-    Ok((ticks / 10000000, ticks % 10000000 * 100))
-  else if Cli.Posix.__abiMac() then
-    Builtin.syscallGettimeofday()
-    |> Result.mapError(Cli.Posix.__fromErrno)
-    |> Result.andThen(fun bytes ->
-      Cli.Posix.__kernelSignedField(bytes, 0, 8)
-      |> Result.andThen(fun seconds ->
-        Cli.Posix.__kernelSignedField(bytes, 8, 4)
-        |> Result.map(fun micros -> (seconds, micros * 1000))))
-  else
-    Builtin.syscallClockGettime(0)
-    |> Result.mapError(Cli.Posix.__fromErrno)
-    |> Result.andThen(__timespec)
+  Builtin.syscallClockGettime(0)
+  |> Result.mapError(Cli.Posix.__fromErrno)
+  |> Result.andThen(__timespec)
 
 
 let __monotonicNanoseconds(): Result<(Int64 * Int64), Cli.Posix.Error> =
-  if Builtin.runtimeTargetOS() == "browser" then
-    let (ticks, frequency) = Builtin.runtimeMonotonicCounter()
-    if frequency <= 0 then
-      Error(Cli.Posix.Error.BadKernelReply)
-    else
-      Ok((ticks / frequency, ticks % frequency * 1000000000 / frequency))
-  else if Cli.Posix.__abiMac() then
-    Builtin.syscallMachAbsoluteTime()
-    |> Result.mapError(Cli.Posix.__fromErrno)
-    |> Result.andThen(fun bytes ->
-      Cli.Posix.__kernelField(bytes, 0, 8)
-      |> Result.andThen(fun ticks ->
-        Builtin.syscallMachTimebaseInfo()
-        |> Result.mapError(Cli.Posix.__fromErrno)
-        |> Result.andThen(fun base ->
-          Cli.Posix.__kernelField(base, 0, 4)
-          |> Result.andThen(fun numerator ->
-            Cli.Posix.__kernelField(base, 4, 4)
-            |> Result.andThen(fun denominator ->
-              if denominator == 0 then
-                Error(Cli.Posix.Error.BadKernelReply)
-              else
-                let nanos =
-                  ticks / denominator * numerator + ticks % denominator * numerator / denominator
-
-                Ok((nanos / 1000000000, nanos % 1000000000)))))))
-  else
-    Builtin.syscallClockGettime(1)
-    |> Result.mapError(Cli.Posix.__fromErrno)
-    |> Result.andThen(__timespec)
+  Builtin.syscallClockGettime(__monotonicClock())
+  |> Result.mapError(Cli.Posix.__fromErrno)
+  |> Result.andThen(__timespec)
 
 
-/// When the clock syscall fails, the runtime's own clock answers.
+/// Every host has both clocks, so a failed read only shows as the clock standing at zero.
 let __monotonicMilliseconds(): Int64 =
   match __monotonicNanoseconds() with
   | Ok((seconds, nanos)) -> seconds * 1000 + __div(nanos, 1000000)
-  | Error(_) ->
-    let (ticks, frequency) = Builtin.runtimeMonotonicCounter()
-    __div(ticks, frequency) * 1000 + __div(__mod(ticks, frequency) * 1000, frequency)
+  | Error(_) -> 0
 
 
-/// When the clock syscall fails, the runtime's own clock answers.
+/// Every host has both clocks, so a failed read only shows as the Unix epoch.
 let __now(): DateTime =
   match __realtimeNanoseconds() with
   | Ok((seconds, nanos)) -> __fromTicks(seconds * 10000000 + __div(nanos, 100))
-  | Error(_) -> __fromTicks(Builtin.runtimeRealtimeTicks())
+  | Error(_) -> __fromTicks(0)
 
 
 let __today(): DateTime =
@@ -1163,7 +1128,4 @@ let __sleepMilliseconds(milliseconds: Float64): Unit =
     else
       0
 
-  if Builtin.runtimeTargetOS() == "browser" then
-    Builtin.runtimeDelayTicks(nanos / 100)
-  else
-    __sleepNanoseconds(nanos / 1000000000, nanos % 1000000000) |> Result.withDefault(())
+  __sleepNanoseconds(nanos / 1000000000, nanos % 1000000000) |> Result.withDefault(())

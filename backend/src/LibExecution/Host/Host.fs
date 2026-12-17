@@ -1025,24 +1025,18 @@ let private resolvePosix
     withChecks
       [ (Ok Permission.Request.clock, "reading clock") ]
       (attempt (fun () -> HostPosix.clockGettime clock |> Result.map Response.Bytes))
-  | HostTypes.PosixOp.Gettimeofday ->
-    withChecks
-      [ (Ok Permission.Request.clock, "reading clock") ]
-      (attempt (fun () -> HostPosix.gettimeofday () |> Result.map Response.Bytes))
-  | HostTypes.PosixOp.MachAbsoluteTime ->
-    withChecks
-      [ (Ok Permission.Request.clock, "reading clock") ]
-      (attempt (fun () -> HostPosix.machAbsoluteTime () |> Result.map Response.Bytes))
-  | HostTypes.PosixOp.MachTimebaseInfo ->
-    withChecks
-      [ (Ok Permission.Request.clock, "reading clock") ]
-      (attempt (fun () -> HostPosix.machTimebaseInfo () |> Result.map Response.Bytes))
   | HostTypes.PosixOp.Nanosleep(seconds, nanos) ->
     withChecks
       [ (Ok Permission.Request.clock, "sleeping") ]
-      (blocking (fun () ->
-        let rc, remaining = HostPosix.nanosleep seconds nanos
-        Ok(Response.KernelSleep(rc, remaining))))
+      (if System.OperatingSystem.IsBrowser() then
+         Later(fun () ->
+           HostPosix.browserNanosleep seconds nanos
+           |> Task.map (fun (rc, remaining) ->
+             Ok(Response.KernelSleep(rc, remaining))))
+       else
+         blocking (fun () ->
+           let rc, remaining = HostPosix.nanosleep seconds nanos
+           Ok(Response.KernelSleep(rc, remaining))))
   | HostTypes.PosixOp.UnameBytes ->
     unchecked (
       attempt (fun () -> HostPosix.unameBytes () |> Result.map Response.Bytes)

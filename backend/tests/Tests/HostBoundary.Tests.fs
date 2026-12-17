@@ -107,7 +107,6 @@ let private assembliesToScan =
     "Builtins.Language"
     "Builtins.Http.Client"
     "Builtins.Http.Server"
-    "Builtins.Time"
     "Builtins.Random" ]
 
 // ── IL scanning ───────────────────────────────────────────────────────────────

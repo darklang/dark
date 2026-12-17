@@ -699,12 +699,58 @@ let private clockRecord size call : Result<byte[], int * string> =
     let bytes = Array.zeroCreate<byte> size
     if call bytes < 0 then failed () else Ok bytes
 
-let clockGettime clock =
-  clockRecord (if isArm32 then 8 else 16) (fun bytes ->
-    clockGettime_raw (clock, bytes))
-let gettimeofday () = clockRecord (if isArm32 then 8 else 16) gettimeofday_raw
-let machAbsoluteTime () = clockRecord 8 machAbsoluteTime_raw
-let machTimebaseInfo () = clockRecord 8 machTimebaseInfo_raw
+let private timespec (seconds : int64) (nanos : int64) : byte[] =
+  Array.append (BitConverter.GetBytes seconds) (BitConverter.GetBytes nanos)
+
+/// clock_gettime's timespec. macOS has no such syscall, so its two clocks are read the way
+/// libSystem reads them: realtime (0) from gettimeofday, CLOCK_UPTIME_RAW (8) from Mach
+/// absolute time. The browser reads .NET's clocks as realtime (0) and monotonic (1).
+let clockGettime (clock : int) : Result<byte[], int * string> =
+  let unknown () = Error(22, $"no clock {clock}")
+  if isWasm then
+    match clock with
+    | 0 ->
+      let ticks = DateTime.UtcNow.Ticks - DateTime.UnixEpoch.Ticks
+      Ok(timespec (ticks / 10_000_000L) (ticks % 10_000_000L * 100L))
+    | 1 ->
+      let ticks = Diagnostics.Stopwatch.GetTimestamp()
+      let frequency = Diagnostics.Stopwatch.Frequency
+      Ok(
+        timespec (ticks / frequency) (ticks % frequency * 1_000_000_000L / frequency)
+      )
+    | _ -> unknown ()
+  elif isMac then
+    match clock with
+    | 0 ->
+      clockRecord 16 gettimeofday_raw
+      |> Result.map (fun tv ->
+        timespec
+          (BitConverter.ToInt64(tv, 0))
+          (int64 (BitConverter.ToInt32(tv, 8)) * 1000L))
+    | 8 ->
+      clockRecord 8 machAbsoluteTime_raw
+      |> Result.bind (fun absolute ->
+        clockRecord 8 machTimebaseInfo_raw
+        |> Result.bind (fun timebase ->
+          let ticks = BitConverter.ToUInt64(absolute, 0)
+          let numerator = uint64 (BitConverter.ToUInt32(timebase, 0))
+          let denominator = uint64 (BitConverter.ToUInt32(timebase, 4))
+          if denominator = 0UL then
+            Error(5, "no Mach timebase")
+          else
+            // divide first: ticks * numerator can overflow
+            let nanos =
+              ticks / denominator * numerator
+              + ticks % denominator * numerator / denominator
+            Ok(
+              timespec
+                (int64 (nanos / 1_000_000_000UL))
+                (int64 (nanos % 1_000_000_000UL))
+            )))
+    | _ -> unknown ()
+  else
+    clockRecord (if isArm32 then 8 else 16) (fun bytes ->
+      clockGettime_raw (clock, bytes))
 
 /// Return the one-shot status AND remainder, including EINTR; Dark retries.
 let nanosleep (seconds : int64) (nanos : int64) : int * byte[] =
@@ -731,6 +777,27 @@ let nanosleep (seconds : int64) (nanos : int64) : int * byte[] =
         Array.append (BitConverter.GetBytes seconds) (BitConverter.GetBytes nanos)
     let rc = nanosleep_raw (request, remaining)
     (if rc < 0 then - Marshal.GetLastPInvokeError() else rc), remaining
+
+/// nanosleep in a browser tab, whose one thread may not block: a timer. One call waits at most a
+/// day, `Task.Delay`'s range, and returns EINTR with the rest, which Dark's retry finishes.
+let browserNanosleep
+  (seconds : int64)
+  (nanos : int64)
+  : System.Threading.Tasks.Task<int * byte[]> =
+  task {
+    if seconds < 0L || nanos < 0L || nanos >= 1000000000L then
+      return (-22, timespec 0L 0L)
+    else
+      let day = 86400L
+      do!
+        System.Threading.Tasks.Task.Delay(
+          TimeSpan.FromTicks(min seconds day * 10_000_000L + nanos / 100L)
+        )
+      if seconds > day then
+        return (-4, timespec (seconds - day) 0L)
+      else
+        return (0, timespec 0L 0L)
+  }
 
 let unameBytes () : Result<byte[], int * string> =
   if isWasm then

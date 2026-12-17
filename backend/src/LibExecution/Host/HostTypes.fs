@@ -95,9 +95,6 @@ type PosixOp =
   | SysctlBytes of mib : List<int> * count : int
   | SchedGetaffinity of pid : int * count : int
   | ClockGettime of clock : int
-  | Gettimeofday
-  | MachAbsoluteTime
-  | MachTimebaseInfo
   | Nanosleep of seconds : int64 * nanos : int64
   | InotifyInit1 of flags : int
   | InotifyAddWatch of fd : FileDescriptor * path : string * mask : int
@@ -350,9 +347,6 @@ let describeOperation (op : Operation) : string =
     | PosixOp.SysctlBytes(mib, count) -> $"sysctl {mib} {count}"
     | PosixOp.SchedGetaffinity(pid, count) -> $"sched_getaffinity {pid} {count}"
     | PosixOp.ClockGettime clock -> $"clock_gettime {clock}"
-    | PosixOp.Gettimeofday -> "gettimeofday"
-    | PosixOp.MachAbsoluteTime -> "mach_absolute_time"
-    | PosixOp.MachTimebaseInfo -> "mach_timebase_info"
     | PosixOp.Nanosleep(seconds, nanos) -> $"nanosleep {seconds} {nanos}"
     | PosixOp.InotifyInit1 flags -> $"inotify_init1 {flags}"
     | PosixOp.InotifyAddWatch(fd, path, _) -> $"inotify_add_watch {fdName fd} {path}"

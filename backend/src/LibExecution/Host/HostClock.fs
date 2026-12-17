@@ -150,17 +150,23 @@ let private pair (high : int64) (low : int64) : byte[] =
 let private timespec (ticks : Ticks) : byte[] =
   pair (ticks / 10_000_000L) (ticks % 10_000_000L * 100L)
 
-/// The clock ids a virtual clock reads for: Linux's. The kernel is asked for any other, so one
+/// The clock ids a virtual clock reads for, as (Unix time, monotonic): the ones the real host
+/// has, which differ by OS (`HostPosix.clockGettime`). The host is asked for any other, so one
 /// it does not have fails as it would.
-let private clockIds : Set<int> = set [ 0; 1; 2; 3; 4; 5; 6; 7; 8; 9; 11 ]
+let private realtimeIds, private monotonicIds =
+  if System.OperatingSystem.IsMacOS() then
+    set [ 0 ], set [ 8 ]
+  elif System.OperatingSystem.IsBrowser() then
+    set [ 0 ], set [ 1 ]
+  // CLOCK_REALTIME, _COARSE and _ALARM; the rest are monotonic
+  else
+    set [ 0; 5; 8 ], set [ 1; 2; 3; 4; 6; 7; 9; 11 ]
 
 /// Whether a virtual clock answers this operation itself: a clock read or a sleep.
 let answers (op : HostTypes.PosixOp) : bool =
   match op with
-  | HostTypes.PosixOp.ClockGettime id -> Set.contains id clockIds
-  | HostTypes.PosixOp.Gettimeofday
-  | HostTypes.PosixOp.MachAbsoluteTime
-  | HostTypes.PosixOp.MachTimebaseInfo
+  | HostTypes.PosixOp.ClockGettime id ->
+    Set.contains id realtimeIds || Set.contains id monotonicIds
   | HostTypes.PosixOp.Nanosleep _ -> true
   | _ -> false
 
@@ -168,18 +174,9 @@ let answers (op : HostTypes.PosixOp) : bool =
 let answer (v : VirtualClock) (op : HostTypes.PosixOp) : Task<HostTypes.Response> =
   let bytes (b : byte[]) = Task.FromResult(HostTypes.Response.Bytes b)
   match op with
-  // CLOCK_REALTIME, _COARSE and _ALARM; the rest are monotonic
-  | HostTypes.PosixOp.ClockGettime(0 | 5 | 8) -> bytes (timespec v.Now)
+  | HostTypes.PosixOp.ClockGettime id when Set.contains id realtimeIds ->
+    bytes (timespec v.Now)
   | HostTypes.PosixOp.ClockGettime _ -> bytes (timespec v.Monotonic)
-  | HostTypes.PosixOp.Gettimeofday ->
-    let ticks = v.Now
-    bytes (pair (ticks / 10_000_000L) (ticks % 10_000_000L / 10L))
-  | HostTypes.PosixOp.MachAbsoluteTime ->
-    bytes (System.BitConverter.GetBytes(v.Monotonic * 100L))
-  | HostTypes.PosixOp.MachTimebaseInfo ->
-    bytes (
-      Array.append (System.BitConverter.GetBytes 1) (System.BitConverter.GetBytes 1)
-    )
   | HostTypes.PosixOp.Nanosleep(seconds, nanos) ->
     let remaining = Array.zeroCreate<byte> (field * 2)
     if seconds < 0L || nanos < 0L || nanos >= 1_000_000_000L then
