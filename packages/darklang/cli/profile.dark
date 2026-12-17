@@ -61,6 +61,235 @@ let ms(ns: Int64): String =
   $"{display(tenths / 10)}.{display(tenths - tenths / 10 * 10)}"
 
 
+/// One fn's row in one slice of a profile file.
+type FnTime =
+  { fn: String
+    kind: String
+    calls: Int64
+    ns: Int64 }
+
+
+/// One slice of a profile file: a stretch between waits for input.
+type Slice =
+  { input: String
+    wallMs: Float64
+    instructions: Int64
+    allocBytes: Int64
+    fns: List<FnTime> }
+
+
+/// One fn's time over a whole profile, for the summary.
+type Top =
+  { fn: String
+    total: Int64
+    calls: Int64
+    median: Int64
+    worst: Int64 }
+
+
+/// The slices in the profile text <param text>, in order.
+let slicesIn(text: String): List<Slice> =
+  let fnTime(row: AltJson.Json): Option<FnTime> =
+    match row with
+    | Object(f) ->
+      Some(
+        FnTime
+          { fn = AltJson.Helpers.getString("fn", f) |> Option.withDefault("")
+            kind = AltJson.Helpers.getString("kind", f) |> Option.withDefault("")
+            calls = AltJson.Helpers.getInt64Option("calls", f) |> Option.withDefault(0)
+            ns = AltJson.Helpers.getInt64Option("ns", f) |> Option.withDefault(0) })
+    | _ -> None
+
+  String.split(text, "\n")
+  |> List.filterMap(fun line ->
+    match Json.parse<AltJson.Json>(line) with
+    | Ok(Object(fields)) ->
+      if AltJson.Helpers.getString("kind", fields) == Some("slice") then
+        Some(
+          Slice
+            { input = AltJson.Helpers.getString("input", fields) |> Option.withDefault("")
+              wallMs = AltJson.Helpers.getFloat("wallMs", fields) |> Option.withDefault(0.0)
+              instructions =
+                AltJson.Helpers.getInt64Option("instructions", fields) |> Option.withDefault(0)
+              allocBytes =
+                AltJson.Helpers.getInt64Option("allocBytes", fields) |> Option.withDefault(0)
+              fns = AltJson.Helpers.getArray("fns", fields) |> List.filterMap(fnTime) })
+      else
+        None
+    | _ -> None)
+
+
+/// "12.3" for <param tenths> 123.
+let tenths(tenths: Int64): String =
+  $"{display(tenths / 10)}.{display(tenths % 10)}"
+
+
+/// <param n> / <param d> to the nearest whole number, a half to the even one, as .NET rounds a
+/// number it prints. 0 when <param d> is 0.
+let __roundDiv(n: Int64, d: Int64): Int64 =
+  match Int64.checkedDivide(n, d), Int64.checkedRemainder(n, d) with
+  | Ok(q), Ok(r) ->
+    if r * 2 > d then
+      q + 1
+    else if r * 2 == d then
+      q + q % 2
+    else
+      q
+  | _ -> 0
+
+
+/// "12.3": nanoseconds as milliseconds, rounded to a tenth.
+let msRounded(ns: Int64): String =
+  tenths(__roundDiv(ns, 100000))
+
+
+/// "1,234,567".
+let grouped(n: Int64): String =
+  let digits = display(n)
+  let head = String.length(digits) % 3
+  String.toList(digits)
+  |> List.indexedMap(fun(i, c) ->
+    let s = String.fromChar(c)
+    if i > 0 && (i - head) % 3 == 0 then "," + s else s)
+  |> String.join("")
+
+
+/// "12.3 KB": a byte count in B, KB or MB.
+let bytes(n: Int64): String =
+  if n >= 1048576 then
+    $"{tenths(__roundDiv(n * 10, 1048576))} MB"
+  else if n >= 1024 then
+    $"{tenths(__roundDiv(n * 10, 1024))} KB"
+  else
+    $"{display(n)} B"
+
+
+let __byInt64(a: Int64, b: Int64): Ordering =
+  if a < b then
+    Ordering.Less
+  else if a > b then
+    Ordering.Greater
+  else
+    Ordering.Equal
+
+
+/// The fns of kind <param kind> that took the longest in <param slices>, the longest first.
+let tops(slices: List<Slice>, kind: String): List<Top> =
+  slices
+  |> List.fold(Dict {}, fun(acc, slice) ->
+    slice.fns
+    |> List.fold(acc, fun(acc, row) ->
+      if row.kind == kind then
+        Dict.update(acc, row.fn, fun old ->
+          match old with
+          | Some((calls, times)) -> Some((calls + row.calls, List.append(times, row.ns)))
+          | None -> Some((row.calls, [ row.ns ])))
+      else
+        acc))
+  |> Dict.toList
+  |> List.map(fun((fn, (calls, times))) ->
+    // A fn absent from a slice took nothing in it.
+    let absent = List.checkedRepeat(List.length(slices) - List.length(times), 0)
+    let times = List.concat(times, absent |> Result.withDefault([])) |> List.sortWith(__byInt64)
+    Top
+      { fn = fn
+        total = List.fold(times, 0, fun(sum, t) -> sum + t)
+        calls = calls
+        median = List.getAt(times, List.length(times) / 2) |> Option.withDefault(0)
+        worst = List.last(times) |> Option.withDefault(0) })
+  |> List.sortWith(fun(a, b) ->
+    if a.total != b.total then
+      __byInt64(b.total, a.total)
+    else
+      __byInt64(String.compare(a.fn, b.fn), 0))
+
+
+/// The summary's table of the <param count> fns of kind <param kind> that took the longest.
+let topLines(slices: List<Slice>, kind: String, count: Int64): List<String> =
+  let many = List.length(slices) > 1
+  let cells(row: List<(String * Int64)>): String =
+    row
+    |> List.map(fun((cell, width)) -> String.padStart(cell, ' ', width))
+    |> String.join(" ")
+
+  match tops(slices, kind) |> List.take(count) with
+  | [] -> []
+  | top ->
+    let header =
+      if many then
+        cells([ ("ms", 9), ("calls", 9), ("us/call", 10), ("median", 8), ("worst", 8) ])
+        + $"  {kind} (ms per input: median, worst)"
+      else
+        cells([ ("ms", 9), ("calls", 9), ("us/call", 10) ]) + $"  {kind}"
+
+    let rows =
+      top
+      |> List.map(fun t ->
+        let perCall = tenths(__roundDiv(t.total, t.calls * 100))
+        let row =
+          if many then
+            [ (msRounded(t.total), 9)
+              (grouped(t.calls), 9)
+              (perCall, 10)
+              (msRounded(t.median), 8)
+              (msRounded(t.worst), 8) ]
+          else
+            [ (msRounded(t.total), 9), (grouped(t.calls), 9), (perCall, 10) ]
+
+        "  " + cells(row) + "  " + t.fn)
+
+    List.concat([ "", "  " + header ], rows)
+
+
+/// What `dark profile <command>` prints on stderr when the command finishes: the file
+/// <param path>, one line per slice, then the fns that took the longest, package fns and
+/// builtins apart (a package fn's time includes its callees, a builtin's does not). <param text>
+/// is the file's content.
+let summary(path: String, text: String): String =
+  let slices = slicesIn(text)
+  let shown = 40
+  let sliceLine(
+    i: String,
+    input: String,
+    wall: String,
+    instructions: String,
+    allocated: String)
+    : String =
+    "  "
+    + String.padStart(i, ' ', 4)
+    + "  "
+    + String.padEnd(input, ' ', 14)
+    + " "
+    + String.padStart(wall, ' ', 9)
+    + " "
+    + String.padStart(instructions, ' ', 13)
+    + " "
+    + String.padStart(allocated, ' ', 10)
+
+  let rows =
+    slices
+    |> List.take(shown)
+    |> List.indexedMap(fun(i, s) ->
+      let input = if s.input == "" then "(start)" else s.input
+
+      // the file has wall time to the microsecond; this rounds it to a tenth of a ms
+      let wall =
+        let micros = Int64.fromFloatRounded(s.wallMs * 1000.0) |> Result.withDefault(0)
+        tenths(__roundDiv(micros, 100))
+
+      sliceLine(display(i), input, wall, grouped(s.instructions), bytes(s.allocBytes)))
+
+  let hidden = List.length(slices) - shown
+  let more = if hidden > 0 then [ $"  … {display(hidden)} more in the file" ] else []
+  List.flatten(
+    [ [ $"profile  {path}", "", sliceLine("#", "input", "wall ms", "instructions", "allocated") ]
+      rows
+      more
+      topLines(slices, "package", 15)
+      topLines(slices, "builtin", 10) ])
+  |> String.join("\n")
+
+
 /// The newest of the last few profiles that measured the fn <param name>, as a line for `view`.
 let lastCostLine(name: String): Option<String> =
   let needle = $"\"fn\":\"{name}\""

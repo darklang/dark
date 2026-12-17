@@ -1,0 +1,111 @@
+module Darklang.Cli.Tests.ProfileSummary
+
+// What `dark profile <command>` prints on stderr when the command finishes: a summary of the
+// profile file it wrote. Each expected text is what the summary printed when it was F#.
+
+val lines: List<String> =
+  [ "{\"kind\":\"run\",\"command\":\"dark\",\"build\":\"debug\",\"commit\":\"abc\",\"started\":\"2026-12-17T01:00:00.0000000Z\"}"
+    "{\"kind\":\"slice\",\"index\":0,\"input\":\"\",\"wallMs\":812.346,\"instructions\":12345678,\"frames\":10,\"builtinCalls\":5,\"packageCalls\":3,\"allocBytes\":73400320,\"fns\":[{\"fn\":\"Darklang.Cli.executeCliCommand\",\"kind\":\"package\",\"calls\":1,\"ns\":800000000},{\"fn\":\"Darklang.Cli.Workspace.render\",\"kind\":\"package\",\"calls\":3,\"ns\":123456789},{\"fn\":\"Builtin.listMap\",\"kind\":\"builtin\",\"calls\":1500,\"ns\":2349999,\"allocBytes\":1024}]}"
+    "{\"kind\":\"slice\",\"index\":1,\"input\":\"a\",\"wallMs\":3.051,\"instructions\":999,\"frames\":1,\"builtinCalls\":1,\"packageCalls\":1,\"allocBytes\":1536,\"fns\":[{\"fn\":\"Darklang.Cli.Workspace.render\",\"kind\":\"package\",\"calls\":1,\"ns\":2950000},{\"fn\":\"Builtin.listMap\",\"kind\":\"builtin\",\"calls\":2,\"ns\":1000,\"allocBytes\":0}]}"
+    "{\"kind\":\"slice\",\"index\":2,\"input\":\"ctrl+enter-long-name\",\"wallMs\":0.04,\"instructions\":0,\"frames\":0,\"builtinCalls\":0,\"packageCalls\":0,\"allocBytes\":0,\"fns\":[{\"fn\":\"Darklang.Cli.Workspace.render\",\"kind\":\"package\",\"calls\":1,\"ns\":49999},{\"fn\":\"Darklang.Cli.Workspace.key\",\"kind\":\"package\",\"calls\":0,\"ns\":0},{\"fn\":\"Builtin.stringJoin\",\"kind\":\"builtin\",\"calls\":7,\"ns\":3500,\"allocBytes\":64}]}" ]
+
+
+let summaryOf(lines: List<String>): String =
+  Profile.summary("/p/x.jsonl", Stdlib.String.join(lines, "\n"))
+
+
+test severalSlices =
+  summaryOf(lines)
+  |> Test.equal(
+    [ "profile  /p/x.jsonl"
+      ""
+      "     #  input            wall ms  instructions  allocated"
+      "     0  (start)            812.3    12,345,678    70.0 MB"
+      "     1  a                    3.1           999     1.5 KB"
+      "     2  ctrl+enter-long-name       0.0             0        0 B"
+      ""
+      "         ms     calls    us/call   median    worst  package (ms per input: median, worst)"
+      "      800.0         1   800000.0      0.0    800.0  Darklang.Cli.executeCliCommand"
+      "      126.5         5    25291.4      3.0    123.5  Darklang.Cli.Workspace.render"
+      "        0.0         0        0.0      0.0      0.0  Darklang.Cli.Workspace.key"
+      ""
+      "         ms     calls    us/call   median    worst  builtin (ms per input: median, worst)"
+      "        2.4     1,502        1.6      0.0      2.3  Builtin.listMap"
+      "        0.0         7        0.5      0.0      0.0  Builtin.stringJoin" ]
+    |> Stdlib.String.join("\n"))
+
+
+test oneSliceHasNoMedians =
+  summaryOf(Stdlib.List.take(lines, 2))
+  |> Test.equal(
+    [ "profile  /p/x.jsonl"
+      ""
+      "     #  input            wall ms  instructions  allocated"
+      "     0  (start)            812.3    12,345,678    70.0 MB"
+      ""
+      "         ms     calls    us/call  package"
+      "      800.0         1   800000.0  Darklang.Cli.executeCliCommand"
+      "      123.5         3    41152.3  Darklang.Cli.Workspace.render"
+      ""
+      "         ms     calls    us/call  builtin"
+      "        2.3     1,500        1.6  Builtin.listMap" ]
+    |> Stdlib.String.join("\n"))
+
+
+test fortySlicesAtMost =
+  let slice =
+    "{\"kind\":\"slice\",\"index\":0,\"input\":\"k\",\"wallMs\":1.25,\"instructions\":5,\"frames\":0,\"builtinCalls\":0,\"packageCalls\":0,\"allocBytes\":1048576,\"fns\":[{\"fn\":\"Builtin.add\",\"kind\":\"builtin\",\"calls\":1,\"ns\":100}]}"
+
+  let slices =
+    Stdlib.List.checkedRepeat(42, slice) |> Stdlib.Result.withDefault([])
+
+  summaryOf(Stdlib.List.concat(Stdlib.List.take(lines, 1), slices))
+  |> Test.equal(
+    [ "profile  /p/x.jsonl"
+      ""
+      "     #  input            wall ms  instructions  allocated"
+      "     0  k                    1.2             5     1.0 MB"
+      "     1  k                    1.2             5     1.0 MB"
+      "     2  k                    1.2             5     1.0 MB"
+      "     3  k                    1.2             5     1.0 MB"
+      "     4  k                    1.2             5     1.0 MB"
+      "     5  k                    1.2             5     1.0 MB"
+      "     6  k                    1.2             5     1.0 MB"
+      "     7  k                    1.2             5     1.0 MB"
+      "     8  k                    1.2             5     1.0 MB"
+      "     9  k                    1.2             5     1.0 MB"
+      "    10  k                    1.2             5     1.0 MB"
+      "    11  k                    1.2             5     1.0 MB"
+      "    12  k                    1.2             5     1.0 MB"
+      "    13  k                    1.2             5     1.0 MB"
+      "    14  k                    1.2             5     1.0 MB"
+      "    15  k                    1.2             5     1.0 MB"
+      "    16  k                    1.2             5     1.0 MB"
+      "    17  k                    1.2             5     1.0 MB"
+      "    18  k                    1.2             5     1.0 MB"
+      "    19  k                    1.2             5     1.0 MB"
+      "    20  k                    1.2             5     1.0 MB"
+      "    21  k                    1.2             5     1.0 MB"
+      "    22  k                    1.2             5     1.0 MB"
+      "    23  k                    1.2             5     1.0 MB"
+      "    24  k                    1.2             5     1.0 MB"
+      "    25  k                    1.2             5     1.0 MB"
+      "    26  k                    1.2             5     1.0 MB"
+      "    27  k                    1.2             5     1.0 MB"
+      "    28  k                    1.2             5     1.0 MB"
+      "    29  k                    1.2             5     1.0 MB"
+      "    30  k                    1.2             5     1.0 MB"
+      "    31  k                    1.2             5     1.0 MB"
+      "    32  k                    1.2             5     1.0 MB"
+      "    33  k                    1.2             5     1.0 MB"
+      "    34  k                    1.2             5     1.0 MB"
+      "    35  k                    1.2             5     1.0 MB"
+      "    36  k                    1.2             5     1.0 MB"
+      "    37  k                    1.2             5     1.0 MB"
+      "    38  k                    1.2             5     1.0 MB"
+      "    39  k                    1.2             5     1.0 MB"
+      "  … 2 more in the file"
+      ""
+      "         ms     calls    us/call   median    worst  builtin (ms per input: median, worst)"
+      "        0.0        42        0.1      0.0      0.0  Builtin.add" ]
+    |> Stdlib.String.join("\n"))

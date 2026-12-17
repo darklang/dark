@@ -903,11 +903,16 @@ let private runCli (args : string[]) : int =
     Telemetry.time "cli.consoleWait" [] NonBlockingConsole.wait
 
     if profiling then
+      let slices = LibExecution.Profiler.finish ()
+      // The summary is written by trusted Darklang functions shipped with the CLI.
+      let state =
+        state cliPackageManager (LibExecution.Host.Config.defaults protectedPaths)
+        |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
       Profile.report
-        (branchId |> Option.defaultValue PT.BranchId.Main)
+        { state with branchId = branchId |> Option.defaultValue PT.BranchId.Main }
         commandLine
         profileStarted
-        (LibExecution.Profiler.finish ())
+        slices
 
     // Startup instrumentation, inert when telemetry is off; read it with
     // `scripts/perf/view-telemetry.py`. The counters say how many package items this run decoded,
