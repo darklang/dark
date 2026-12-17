@@ -127,7 +127,7 @@ let private readArgs (reader : BinaryReader) : P.Scope<List<string>> =
   | 1uy -> P.Scope.Only(List.read reader String.read)
   | tag -> raiseFormatError $"Invalid process argument rule tag: {tag}"
 
-let private writeRule (writer : BinaryWriter) rule =
+let writeRule (writer : BinaryWriter) rule =
   match rule with
   | P.Rule.All -> writer.Write 0uy
   | P.Rule.Effect effect ->
@@ -167,7 +167,7 @@ let private writeRule (writer : BinaryWriter) rule =
           String.write w program)
       targets
 
-let private readRule (reader : BinaryReader) : P.Rule =
+let readRule (reader : BinaryReader) : P.Rule =
   match reader.ReadByte() with
   | 0uy -> P.Rule.All
   | 1uy -> P.Rule.Effect(readEffect reader)

@@ -680,10 +680,8 @@ test readingDocsDoesNotRunExamples = Instance.withInstance(fun instance ->
     setup + "\nDarklang.Cli.Docs.RenderAndCheckPages.findProblems(branch, page)"
 
   let (readCode, readOut) = Instance.ran(instance, [ "eval", read ])
-
-  let (checkCode, checkOut) =
-    Instance.ran(instance, [ "eval", "--allow", "native", check ])
-
+  let _ = Instance.ran(instance, [ "permissions", "allow", "native" ])
+  let (checkCode, checkOut) = Instance.ran(instance, [ "eval", check ])
   Test.all(
     [ Instance.exitedWith(readCode, 0, readOut)
       Instance.says(readOut, "# Display only", "the page is shown")
@@ -726,7 +724,8 @@ let showPage(instance: Instance.T): String =
       "else rendered + Darklang.Cli.Docs.RenderAndCheckPages.describeProblems(page.id, problems)" ]
     |> String.join("\n")
 
-  Instance.said(instance, [ "eval", "--allow", "native", expr ])
+  let _ = Instance.ran(instance, [ "permissions", "allow", "native" ])
+  Instance.said(instance, [ "eval", expr ])
 
 
 test pageNoticesChanges = Instance.withInstance(fun instance ->

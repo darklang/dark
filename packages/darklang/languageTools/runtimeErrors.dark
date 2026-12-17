@@ -294,12 +294,6 @@ module Denials =
 /// What only the CLI itself may do, never code it runs.
 module TrustedCommands =
   type Action =
-    /// `dark run` with `--allow` or an approval prompt
-    | RunApprovals
-
-    /// `dark eval` with `--allow`
-    | EvalApprovals
-
     /// `dark permissions`
     | PolicyChanges
 

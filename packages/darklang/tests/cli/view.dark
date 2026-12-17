@@ -300,7 +300,8 @@ test anEditedValueIsFoundByTypeOnce = Instance.withInstance(fun i ->
     + "Darklang.LanguageTools.PackageManager.Value.findByType(b, \"\", t)\n"
     + "|> Stdlib.List.map(fun f -> f.value)"
 
-  let found = Instance.output(i, [ "eval", "--allow", "native", byType ])
+  let _ = Instance.ran(i, [ "permissions", "allow", "native" ])
+  let found = Instance.output(i, [ "eval", byType ])
   Test.all(
     [ Instance.says(found, "x: 2", $"the new version: {found}")
       Instance.doesNotSay(found, "x: 1", "and not the old one")

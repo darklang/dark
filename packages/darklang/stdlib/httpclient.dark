@@ -95,7 +95,7 @@ let toString(e: RequestError): String =
     | UnsupportedProtocol -> "Unsupported protocol"
     | InvalidHost -> "Invalid host"
     | Loopback ->
-      "This machine (loopback) is blocked unless a grant names its host, eg. `--allow \"http GET 'http://127.0.0.1:8080'\"`; `dark config set http.loopback on` opens it to broader grants too"
+      "This machine (loopback) is blocked unless a grant names its host, eg. `dark permissions allow \"http GET 'http://127.0.0.1:8080'\"`; `dark config set http.loopback on` opens it to broader grants too"
     | PrivateNetwork ->
       "Private network addresses are blocked; `dark config set http.private on` lets code reach them"
     | InvalidUri -> "Invalid URI"

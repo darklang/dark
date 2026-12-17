@@ -715,20 +715,6 @@ let pastedShellRuleRunsOnlyThatCommand =
     "a pasted process suggestion for a shell command allows that command and no other"
     (fun i ->
       task {
-        let! before =
-          CliInstance.run i [ "eval"; "Stdlib.Cli.execute(\"echo hi\")" ]
-        Expect.stringContains
-          before
-          "this exact command only"
-          "the narrow choice is labelled"
-        Expect.stringContains
-          before
-          "with any arguments"
-          "the executable choice is offered"
-        Expect.stringContains
-          before
-          "this allows any command run through that shell"
-          "the shell grant's scope is explained"
         let! rule =
           pastedRuleAllowsOnlyTheRefusedCall
             i
@@ -777,91 +763,6 @@ let pastedFileRuleReadsOnlyThatFile =
             $"Stdlib.Cli.File.readBytes(\"{mine}\")"
             [ $"Stdlib.Cli.File.readBytes(\"{sibling}\")" ]
         ()
-      })
-
-let fileDenialOffersTheFolderAndTheProfile =
-  CliInstance.instanceTest
-    "a file denial also offers its folder's rule and the profile for that folder"
-    (fun i ->
-      task {
-        let dir name =
-          let d =
-            System.IO.Path.Combine(System.IO.Path.GetDirectoryName i.dir, name)
-          System.IO.Directory.CreateDirectory d |> ignore<System.IO.DirectoryInfo>
-          d
-        let write (d : string) name =
-          let p = System.IO.Path.Combine(d, name)
-          System.IO.File.WriteAllText(p, name)
-          $"Stdlib.Cli.File.readBytes(\"{p}\")"
-        let project = dir "project"
-        let first = write project "a.csv"
-        let second = write project "b.csv"
-        let outside = write (dir "elsewhere") "c.csv"
-
-        let! code, stdout, before = CliInstance.runRaw i [ "eval"; first ]
-        Expect.equal code 1 "a permission refusal exits nonzero"
-        Expect.equal stdout "" "errors go to stderr"
-        Expect.stringStarts
-          before
-          "error: permission denied by instance policy:\n"
-          "permission errors have a heading without an exception prefix"
-        Expect.isFalse
-          (before.Contains '\u001b')
-          "redirected output has no ANSI escapes"
-        Expect.stringContains
-          before
-          "\n\nAgents:\n  "
-          "agent guidance has its own block"
-        Expect.isTrue (denied before) $"a fresh install refuses it first:\n{before}"
-        let folderRule =
-          match
-            readSuggestedCommandArguments
-              "For everything in its folder:\n  dark permissions allow "
-              before
-          with
-          | Some rule -> rule
-          | None -> failtest $"no folder rule offered:\n{before}"
-        let profile =
-          match
-            readSuggestedCommandArguments "  dark permissions profile " before
-          with
-          | Some profile -> profile
-          | None -> failtest $"no profile offered:\n{before}"
-        Expect.equal folderRule $"file read '{project}'" "the folder the file is in"
-        Expect.equal
-          profile
-          $"read-only '{project}'"
-          "a read offers the read-only profile"
-
-        let! saved =
-          CliInstance.run i ("permissions" :: "allow" :: shellWords folderRule)
-        Expect.isFalse
-          (denied saved)
-          $"pasting `{folderRule}` is accepted:\n{saved}"
-        for call in [ first; second ] do
-          let! out = CliInstance.run i [ "eval"; call ]
-          Expect.isFalse (denied out) $"the folder rule allows `{call}`:\n{out}"
-        let! other = CliInstance.run i [ "eval"; outside ]
-        Expect.isTrue (denied other) $"and nothing outside the folder:\n{other}"
-
-        // The profile, from a policy that allows none of it.
-        let! _ = CliInstance.run i [ "permissions"; "clear" ]
-        let! applied =
-          CliInstance.run
-            i
-            (("permissions" :: "profile" :: shellWords profile) @ [ "--yes" ])
-        Expect.stringContains
-          applied
-          "applied profile"
-          $"the profile applies:\n{applied}"
-        let! afterProfile = CliInstance.run i [ "eval"; second ]
-        Expect.isFalse
-          (denied afterProfile)
-          $"the profile covers the folder:\n{afterProfile}"
-        let! otherAfterProfile = CliInstance.run i [ "eval"; outside ]
-        Expect.isTrue
-          (denied otherAfterProfile)
-          $"and only it:\n{otherAfterProfile}"
       })
 
 /// GET <param port>'s root, waiting up to a minute for the server to come up.
@@ -1025,50 +926,6 @@ let private serveFollowsApprovalsAndPolicy (flags : List<string>) =
           CliInstance.stop server
       })
 
-/// `run --allow` covers the server the run starts: its bind and its handlers.
-let private runAllowCoversItsServer =
-  CliInstance.instanceTest
-    "run --allow covers the bind and handlers of the server it starts"
-    (fun i ->
-      task {
-        let data = System.IO.Path.Combine(i.dir, "data")
-        System.IO.Directory.CreateDirectory data |> ignore<System.IO.DirectoryInfo>
-        let note = System.IO.Path.Combine(data, "note.txt")
-        System.IO.File.WriteAllText(note, "from the file")
-        let author (name : string) (body : string) =
-          task {
-            let! (out, code) = CliInstance.runWithExit i [ "fn"; name; body ]
-            Expect.equal code 0L $"`fn {name}` saved:\n{out}"
-          }
-        do!
-          author
-            "Tests.RunAllow.handler"
-            $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(200, Stdlib.Result.withDefault(Stdlib.Cli.File.readText(\"{note}\"), \"unreadable\"))"
-        let! port, server =
-          listeningOnAFreshPort (fun port ->
-            task {
-              do!
-                author
-                  "Tests.RunAllow.main"
-                  $"(): Unit =\n  match Stdlib.Net.Port.fromInt64({port}) with\n  | Ok(p) ->\n    let config = {{ Stdlib.HttpServer.Config.defaults(p) with middleware = [] }}\n    let _ = Stdlib.HttpServer.serve(config, Tests.RunAllow.handler, fun _ -> Stdlib.printLine(\"Listening on http://127.0.0.1:{port}\"))\n    ()\n  | Error(_) -> ()"
-              return
-                CliInstance.startUndrained
-                  i
-                  [ "run"
-                    "--allow"
-                    $"http-server 127.0.0.1 {port}; file read '{data}'"
-                    "Tests.RunAllow.main" ]
-            })
-        try
-          let! (status, body) = getWhenUp port
-          Expect.equal
-            (status, body)
-            (200, "from the file")
-            "the handler reads the file"
-        finally
-          CliInstance.stop server
-      })
-
 /// `serve` checks what its middleware reaches before it binds, through a function the script
 /// defines as well as through a saved one.
 let private serveChecksAScriptFnInItsMiddleware =
@@ -1096,10 +953,11 @@ match Stdlib.Net.Port.fromInt64({port}) with
         let! (denied, code) =
           CliInstance.runWithExit i [ "permissions"; "deny"; "random" ]
         Expect.equal code 0L $"random denied:\n{denied}"
-        let! (out, code) =
-          CliInstance.runWithExit
+        let! _ =
+          CliInstance.run
             i
-            [ "run"; "--allow"; $"http-server 127.0.0.1 {port}"; script ]
+            [ "permissions"; "allow"; $"http-server 127.0.0.1 {port}" ]
+        let! (out, code) = CliInstance.runWithExit i [ "run"; script ]
         Expect.equal code 1L $"refused before it binds:\n{out}"
         Expect.stringContains
           out
@@ -1253,10 +1111,10 @@ let private serveStopsAtOnceOnASecondSigterm =
           CliInstance.stop server
       })
 
-/// A package function's HTTP denial offers the whole host beside the exact URL.
+/// A package function's HTTP denial gives the one command that approves it.
 let private httpDenialOffersTheHost =
   CliInstance.instanceTest
-    "a package function's http denial offers the host rule"
+    "a package function's http denial gives the approve command"
     (fun i ->
       task {
         let! (saved, code) =
@@ -1272,8 +1130,9 @@ let private httpDenialOffersTheHost =
           $"no script prefix:\n{out}"
         Expect.stringContains
           out
-          "dark run --allow \"http GET 'https://api.example.com/*'\""
-          "the host rule is offered"
+          "dark permissions approve --for Tests.Fetch.get "
+          "the approve command is given"
+        Expect.isFalse (out.Contains "--allow") $"no one-run grant:\n{out}"
       })
 
 let noArgumentsHasExactRule =
@@ -1677,7 +1536,9 @@ let private editedCodeNeedsFreshApproval =
 
         let script = System.IO.Path.Combine(i.dir, "current.dark")
         System.IO.File.WriteAllText(script, "Stdlib.printLine(" + name + "())\n")
-        let! temporary = run [ "run"; "--allow"; "env read HOME"; script ]
+        let! _ = run [ "permissions"; "allow"; "env read HOME" ]
+        let! temporary = run [ "run"; script ]
+        let! _ = run [ "permissions"; "remove"; "env read HOME" ]
         Expect.equal
           (temporary.Trim())
           "after"
@@ -1687,7 +1548,7 @@ let private editedCodeNeedsFreshApproval =
         Expect.stringContains
           stillDenied
           "permission denied"
-          "run grant stays temporary"
+          "the instance grant was removed"
 
         let! _ = run [ "permissions"; "update"; name; "--yes" ]
         let! after = run [ "eval"; name + "()" ]
@@ -1842,8 +1703,9 @@ let private writeFileNeedsOnlyTheTargetGrant =
               script,
               $"Stdlib.printLine(Stdlib.inspect({call}))"
             )
-            let! output, code =
-              CliInstance.runWithExit i [ "run"; "--allow"; grant; script ]
+            let! _ = CliInstance.run i [ "permissions"; "allow"; grant ]
+            let! output, code = CliInstance.runWithExit i [ "run"; script ]
+            let! _ = CliInstance.run i [ "permissions"; "remove"; grant ]
             Expect.equal code 0L output
             Expect.equal (System.IO.File.ReadAllText path) content output
           }
@@ -1857,10 +1719,9 @@ let private writeFileNeedsOnlyTheTargetGrant =
           script,
           $"Stdlib.printLine(Stdlib.inspect(Stdlib.Cli.File.writeBytes(\"{invalid}\", Stdlib.Utf8.encode(\"invalid\")) |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)))"
         )
-        let! output, code =
-          CliInstance.runWithExit
-            i
-            [ "run"; "--allow"; $"file write {invalid}"; script ]
+        let! _ =
+          CliInstance.run i [ "permissions"; "allow"; $"file write {invalid}" ]
+        let! output, code = CliInstance.runWithExit i [ "run"; script ]
         Expect.equal code 0L output
         Expect.stringContains output "NotADirectory" "ENOTDIR stays a file error"
         Expect.equal
@@ -1903,10 +1764,8 @@ let tests =
       pastedShellRuleRunsOnlyThatCommand
       pastedProcessRuleKeepsItsArguments
       pastedFileRuleReadsOnlyThatFile
-      fileDenialOffersTheFolderAndTheProfile
       serveFollowsApprovalsAndPolicy []
       serveFollowsApprovalsAndPolicy [ "--live" ]
-      runAllowCoversItsServer
       serveChecksAScriptFnInItsMiddleware
       serveBindsTheGivenPort
       serveFinishesItsRequestOnSigterm

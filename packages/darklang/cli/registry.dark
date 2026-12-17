@@ -276,7 +276,7 @@ module Registry =
 
 
   let acceptsRequest(): Accepts.Accepts =
-    Accepts.withValues([ "--header", "--body", "--allow" ], Accepts.between(3, 3, []))
+    Accepts.withValues([ "--header", "--body" ], Accepts.between(3, 3, []))
 
 
   let acceptsDocs(): Accepts.Accepts =

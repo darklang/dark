@@ -50,7 +50,7 @@ let private checkRequestWithAccess
   (resource : unit -> string)
   (request : Permission.Request)
   : unit =
-  match Permission.Access.decide request (state.permissionAccess access) with
+  match Permission.Access.decide request access with
   | None -> ()
   | Some denial ->
     raiseDenial
@@ -93,49 +93,21 @@ let performHostWithAccess
   (access : Permission.Access)
   (op : Host.Operation)
   : Task<Result<Host.Response, Host.Failure>> =
-  let rec perform () =
-    task {
-      let current = state.permissionAccess access
-      let! outcome =
-        Host.performOnClock
-          state.host
-          state.clock
-          state.random
-          state.descriptorSession.Value
-          current
-          op
-      match outcome with
-      | Host.Outcome.Success response -> return Ok response
-      | Host.Outcome.Failed failure -> return Error failure
-      | Host.Outcome.Rejected message -> return raiseRejected message
-      | Host.Outcome.Denied(layer, reason, resource, suggestion, request) ->
-        let! approved =
-          match state.requestPermission with
-          | Some ask when Permission.Access.canApprove request current ->
-            ask access request resource
-          | _ -> Task.FromResult false
-        // A denied host operation has done no work. Recheck this operation
-        // after the user responds; never rerun the script or earlier effects.
-        if approved then
-          return! perform ()
-        else
-          return raiseDenial state resource reason layer suggestion
-    }
-  perform ()
-
-/// Resolve approval for ambient effects before entering the synchronous builtin
-/// path. Scoped effects ask at their host operation, where resources are known.
-let approveBuiltinEffects state vm effects builtinName : Task<unit> =
   task {
-    for effect in Effect.permissionEffects effects do
-      if not (Effect.isScoped effect) then
-        let request = Permission.Request.ofAmbientEffect effect builtinName
-        let access = state.permissionAccess vm.activeAccess
-        match Permission.Access.decide request access, state.requestPermission with
-        | Some _, Some ask when Permission.Access.canApprove request access ->
-          let! _ = ask vm.activeAccess request (Effect.name effect)
-          ()
-        | _ -> ()
+    let! outcome =
+      Host.performOnClock
+        state.host
+        state.clock
+        state.random
+        state.descriptorSession.Value
+        access
+        op
+    match outcome with
+    | Host.Outcome.Success response -> return Ok response
+    | Host.Outcome.Failed failure -> return Error failure
+    | Host.Outcome.Rejected message -> return raiseRejected message
+    | Host.Outcome.Denied(layer, reason, resource, suggestion, _) ->
+      return raiseDenial state resource reason layer suggestion
   }
 
 let performHost
@@ -167,15 +139,14 @@ let requireBuiltinEffectsWithAccess
           | None -> $"`{builtinName}` ({Effect.name effect})")
         (Permission.Request.ofAmbientEffect effect builtinName)
 
-/// Whether the policy already allows a builtin's ambient effects, asking nobody and recording
-/// nothing: for a spread chunk, which leaves any question to the serial run.
+/// Whether the policy already allows a builtin's ambient effects, recording nothing: for a
+/// spread chunk, which leaves a denial to the serial run.
 let allowsBuiltinEffects
-  (state : ExecutionState)
   (vm : VMState)
   (effects : Set<Effect.Effect>)
   (builtinName : string)
   : bool =
-  let access = state.permissionAccess vm.activeAccess
+  let access = vm.activeAccess
   Effect.permissionEffects effects
   |> Set.forall (fun effect ->
     Effect.isScoped effect

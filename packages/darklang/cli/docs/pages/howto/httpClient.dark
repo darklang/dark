@@ -25,8 +25,8 @@ Requests return a `Result`: `Ok(response)` or `Error(requestError)`. A 404 or
 permission; see "Grant HTTP permissions".
 
 To try the examples against a server on this machine, grant its exact host,
-such as `--allow "http GET 'http://127.0.0.1:8080'"`; see "Access local and
-private networks".
+such as `dark permissions allow "http GET 'http://127.0.0.1:8080'"`; see
+"Access local and private networks".
 
 ## Send a POST request
 
@@ -110,12 +110,12 @@ A rule names an HTTP method and a URL. A path ending in `/*` covers the paths
 under it. The query string doesn't count: a rule for `/data` covers
 `/data?a=1` too.
 
-### Grant permissions for a single run
+### Grant permissions for a while
 
-`--allow` grants permission for one run only:
+`for <time>` at the end makes a grant stop applying after that time:
 
 ```bash
-dark run --allow "http GET https://api.example.com/*" report.dark
+dark permissions allow "http GET https://api.example.com/*" for 1h
 ```
 
 ## Access local and private networks
@@ -127,7 +127,7 @@ request returns `Error(BadUrl(Loopback))` or `Error(BadUrl(PrivateNetwork))`.
 A grant that names this machine's host exactly is enough to reach it:
 
 ```bash
-dark run --allow "http GET 'http://127.0.0.1:8080'" check.dark
+dark permissions allow "http GET 'http://127.0.0.1:8080'"
 ```
 
 A broad grant, such as `http *` or `all`, does not reach this machine or a
@@ -286,7 +286,7 @@ never ends.
 
 To save a body, write `response.body` with @Stdlib.Cli.File.writeBytes. That
 needs `file write` permission for the path, such as
-`--allow "file write /downloads"`.
+`dark permissions allow "file write /downloads"`.
 
 ### Close a stream
 

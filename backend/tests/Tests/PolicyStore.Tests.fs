@@ -47,6 +47,36 @@ let private callBuiltin = Tests.PackagePermissions.callBuiltin
 let private reviewUnder = Tests.PackagePermissions.reviewUnder
 let private review = Tests.PackagePermissions.review
 
+/// A rule past its expiry is gone from the policy that applies, for the instance and an
+/// approval; the one before it, and the stored policy, keep it.
+let expiredRulesStopApplying =
+  test "expired rules stop applying" {
+    let clock = Permission.Rule.Effect Effect.Effect.Clock
+    let random = Permission.Rule.Effect Effect.Effect.Random
+    let both = Permission.Policy.create [ clock; random ] []
+    let expiry name rule until : PolicyStore.Expiry =
+      { accountID = None; name = name; rule = rule; until = until }
+    let store : PolicyStore.Store =
+      { instance = both
+        approvals = Map.ofList [ scoped "Me.tick", approval "tick" both "f1" ]
+        expiries =
+          [ expiry None clock 100L
+            expiry None random 300L
+            expiry (Some "Me.tick") random 100L ] }
+    let at200 = PolicyStore.withoutExpired 200L store
+    Expect.equal
+      (Permission.Policy.rules at200.instance)
+      ([ random ], [])
+      "the instance rule that expired is gone, the other stays"
+    Expect.equal
+      (at200.approvals
+       |> Map.tryFind (scoped "Me.tick")
+       |> Option.map (_.policy >> Permission.Policy.rules))
+      (Some([ clock ], []))
+      "an approval's expired rule is gone too"
+    Expect.equal (PolicyStore.withoutExpired 50L store) store "nothing expired yet"
+  }
+
 let policyStoreRoundTripsVersionedPolicies =
   test "policy store round-trips instance and package approvals" {
     let stripeRule = httpRule "POST" "api.stripe.com" (Some "/v1") None
@@ -66,8 +96,14 @@ let policyStoreRoundTripsVersionedPolicies =
         approvals =
           Map.ofList
             [ scoped "Feriel.Stripe.pay",
-              approval "stripe@sha256:abc" stripePolicy "f1" ] }
+              approval "stripe@sha256:abc" stripePolicy "f1" ]
+        expiries =
+          [ { accountID = None
+              name = Some "Feriel.Stripe.pay"
+              rule = stripeRule
+              until = 1_800_000_000L } ] }
     let decoded = PolicyStore.toBytes store |> PolicyStore.fromBytes
+    Expect.equal decoded.expiries store.expiries "expiries"
     Expect.equal
       (Permission.Policy.rules decoded.instance)
       (Permission.Policy.rules store.instance)
@@ -482,7 +518,8 @@ let policyLockWaitsForItsHolder =
 let tests =
   testList
     "policyStore"
-    [ suiteNeverUsesTheClonesPolicy
+    [ expiredRulesStopApplying
+      suiteNeverUsesTheClonesPolicy
       policyStoreRoundTripsVersionedPolicies
       policyStoreRejectsTrailingData
       reapprovingASharedHashKeepsTheOtherNamesApproved

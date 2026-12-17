@@ -35,13 +35,6 @@ val thin =
     "and random numbers. Everything else is a grant you give." ]
 
 
-/// What the first refusal at a terminal says.
-val explanation =
-  [ "Dark starts thin. Code you run can read input, print, and use"
-    "the clock and random numbers — nothing else. Files, the web,"
-    "servers, programs and traces each need a grant you give." ]
-
-
 let policyOf(name: String): Option<LanguageTools.Permissions.Policy> =
   match name with
   | "starter" -> Some(Grants.starter())
@@ -55,7 +48,7 @@ let find(name: String): Option<GrantSet> =
   List.findFirst(all, fun s -> s.name == name)
 
 
-/// <param specs> with each set name replaced by its rules, so `--allow starter` works.
+/// <param specs> with each set name replaced by its rules, so `set starter` works.
 let expand(specs: List<String>): List<String> =
   specs
   |> List.map(fun spec ->
@@ -132,10 +125,7 @@ let remove(name: String): Bool =
   | _ -> false
 
 
-// The first refusal at a terminal.
-
-/// `yes` or `no` once someone answers the offer; `explained` once a refusal the starter set
-/// wouldn't allow explained grants without offering it.
+/// `yes` or `no` once someone answered the starter set's offer.
 val offerKey = "permissions.starter"
 
 
@@ -145,7 +135,7 @@ let offerAnswer(): Option<String> =
 
 /// Nobody has said yes or no to the starter set yet.
 let unanswered(): Bool =
-  offerAnswer() == None || offerAnswer() == Some("explained")
+  offerAnswer() == None
 
 
 /// Whether the starter set would allow the refused <param rule>.
@@ -158,54 +148,3 @@ let covers(rule: String): Bool =
   | Some([HttpServer(address, _)]) -> address == LanguageTools.Permissions.Scope.Only("127.0.0.1")
   | Some([one]) -> List.contains((Grants.starter()).allow, one)
   | _ -> false
-
-
-/// The paragraph a refusal of <param rule> ends with, when the starter set would allow it.
-let refusalHint(rule: String): List<String> =
-  if covers(rule) && unanswered() then
-    [ "Or grant the starter set: dark permissions allow starter" ]
-  else
-    []
-
-
-/// Someone can see the question and type an answer: stdin, stdout and stderr are a terminal.
-let atTerminal(): Bool =
-  Cli.Sys.isTerminal(0) && Cli.Sys.isTerminal(1) && Cli.Sys.isTerminal(2)
-
-
-/// The first refusal at a terminal explains grants. When the starter set would allow all of the
-/// refused <param rules>, it offers the set, once, on stderr; true when that got a yes. Enter, or
-/// the end of input, is no.
-let explain(rules: List<String>): Bool =
-  let offer = unanswered() && Bool.not(List.isEmpty(rules)) && List.all(rules, covers)
-  if Bool.not(atTerminal()) then
-    false
-  else if offer then
-    let parts =
-      all
-      |> List.filter(fun s -> s.name != "starter")
-      |> List.map(fun s -> line(s, ""))
-
-    List.iter(
-      List.flatten([ explanation, [ "", "The starter set grants:" ], parts, [ "" ] ]),
-      printErrorLine)
-
-    Cli.Stderr.write("Grant these now? Change any time with dark permissions. [y/N] ")
-    let typed =
-      Cli.Stdin.checkedReadLine()
-      |> Result.withDefault(None)
-      |> Option.withDefault("")
-
-    let yes = List.contains([ "y", "yes" ], String.toLowercase(String.trim(typed)))
-    let _ = LanguageTools.LocalStore.configSet(offerKey, if yes then "yes" else "no")
-    match yes, find("starter"), policyOf("starter") with
-    | true, Some(s), Some(policy) ->
-      grant(s, policy)
-      true
-    | _ -> false
-  else if offerAnswer() == None then
-    List.iter(List.append(explanation, ""), printErrorLine)
-    let _ = LanguageTools.LocalStore.configSet(offerKey, "explained")
-    false
-  else
-    false

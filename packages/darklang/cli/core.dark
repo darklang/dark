@@ -397,9 +397,6 @@ module ExecutionError =
 
     | Denied(PermissionDenied)
 
-    /// The user cancelled a permission prompt.
-    | Cancelled
-
     | Unhandled(Unhandled)
 
 
@@ -473,7 +470,7 @@ module ExecutionError =
   /// False when <param err> stopped the run before it started: a trace would show nothing.
   let ran(err: ExecutionError): Bool =
     match err with
-    | Parse(_, _) | TypeCheck(_, _) | Denied(_) | Cancelled -> false
+    | Parse(_, _) | TypeCheck(_, _) | Denied(_) -> false
     | Runtime(_, _, _) | Unhandled(_) -> true
 
 
@@ -496,25 +493,13 @@ module ExecutionError =
     | text -> ". " + text
 
 
-  /// <param commandLine> as typed, with `--allow <param rule>` after its command word.
-  let allowCommand(commandLine: List<String>, rule: String): String =
-    match commandLine with
-    | [verb, ...rest] ->
-      let rest = rest |> List.filter(fun a -> Bool.not(List.contains(Output.flags, a)))
-      Tracing.shellWords(List.flatten([ [ "dark", verb, "--allow", rule ], rest ]))
-    | [] -> Tracing.shellWords([ "dark", "--allow", rule ])
-
-
-  /// Why <param name> was denied <param resource>, and how to allow <param rule>, or, for a
-  /// process, <param anyArgsRule>: the program with any arguments.
+  /// Why <param name> was denied <param resource>, and the command that approves <param rule>.
   let entryDenial(
     accountID: Option<Uuid>,
     branchId: Uuid,
-    commandLine: List<String>,
     name: String,
     resource: String,
-    rule: String,
-    anyArgsRule: Option<String>)
+    rule: String)
     : String =
     let approved = Permissions.Command.approvedVersionOf(accountID, name)
     let quote = Cli.Process.shellQuote
@@ -528,55 +513,22 @@ module ExecutionError =
         effects
       | None -> []
 
-    let folderRules = LanguageTools.Permissions.folderFileRules(rule, requirements)
-    // A program that reads and writes needs both, so that is suggested first and alone.
-    let readAndWrite =
-      match folderRules with
-      | Some(rules) -> if List.length(rules) > 1 then Some(String.join(rules, "; ")) else None
-      | None -> None
-
+    // A program that reads and writes needs both, so both are approved together.
     let rememberRule =
-      match readAndWrite with
-      | Some(both) -> both
-      | None -> pathRule |> Option.withDefault(rule)
+      match LanguageTools.Permissions.folderFileRules(rule, requirements) with
+      | Some(rules) when List.length(rules) > 1 -> String.join(rules, "; ")
+      | _ -> pathRule |> Option.withDefault(rule)
 
     let why =
       match approved with
       | None ->
-        $"`{name}` has no remembered approval. Remember this access:\n  dark permissions approve --for {name} {quote(rememberRule)}"
+        $"`{name}` has no remembered approval. Approve this access:\n  dark permissions approve --for {name} {quote(rememberRule)}"
       | Some(version) when Some(version) != Permissions.Command.latestVersion(branchId, name) ->
         $"`{name}` changed since it was approved. Review the new version:\n  dark permissions update {name}"
       | Some(_) ->
-        $"The approval for `{name}` does not cover it. Show its access:\n  dark permissions show {name}"
+        $"The approval for `{name}` does not cover it. Approve this access:\n  dark permissions approve --for {name} {quote(rememberRule)}"
 
-    let anyArgs =
-      match anyArgsRule with
-      | Some(wider) ->
-        $"\n\nFor one run, this program with any arguments:\n  {allowCommand(commandLine, wider)}"
-        + "\n  (for a shell, that is any command)"
-      | None -> ""
-
-    let wholeHost =
-      match LanguageTools.Permissions.hostWideHttpRule(rule) with
-      | Some(hostRule) -> $"\n\nFor any path on that host:\n  {allowCommand(commandLine, hostRule)}"
-      | None -> ""
-
-    let oneRun =
-      match readAndWrite, pathRule with
-      | Some(both), _ ->
-        $"It reads and writes files. For one run, both in that folder:\n  {allowCommand(commandLine, both)}"
-      | None, Some(pathRule) ->
-        $"For one run, this path with any query:\n  {allowCommand(commandLine, pathRule)}"
-        + $"\n\nFor this exact request only:\n  {allowCommand(commandLine, rule)}"
-      | None, None -> $"For one run:\n  {allowCommand(commandLine, rule)}"
-
-    let folder =
-      match readAndWrite, folderRules with
-      | None, Some([one]) ->
-        $"\n\nFor everything in its folder:\n  {allowCommand(commandLine, one)}"
-      | _ -> ""
-
-    // Other access it needs that these suggestions do not cover.
+    // Other access it needs that the approval does not cover.
     let others =
       [ (LanguageTools.Permissions.Effect.Http, "http")
         (LanguageTools.Permissions.Effect.Process, "process")
@@ -591,46 +543,20 @@ module ExecutionError =
       | words ->
         $"\n\n`{name}` can also use {String.join(words, ", ")}; a run that reaches it will stop there too."
 
-    let starter =
-      Permissions.Sets.refusalHint(rule)
-      |> List.map(fun line -> "\n\n" + line)
-      |> String.join("")
-
-    $"permission denied:\n  {resource} is not allowed.\n\n{why}\n\n{oneRun}{folder}{anyArgs}{wholeHost}{starter}{alsoNeeds}"
+    $"permission denied:\n  {resource} is not allowed.\n\n{why}{alsoNeeds}"
 
 
   /// A permission denial: what was refused and how to allow it.
-  let deniedText(
-    accountID: Option<Uuid>,
-    branchId: Uuid,
-    commandLine: List<String>,
-    denied: PermissionDenied)
-    : String =
+  let deniedText(accountID: Option<Uuid>, branchId: Uuid, denied: PermissionDenied): String =
     match denied.entry, denied.rule with
-    | Some(name), Some(rule) ->
-      entryDenial(accountID, branchId, commandLine, name, denied.resource, rule, denied.anyArgsRule)
+    | Some(name), Some(rule) -> entryDenial(accountID, branchId, name, denied.resource, rule)
     | _ ->
-      match denied.error, denied.rule with
-      | PermissionDenied(_, _, Instance, _), Some(rule) ->
-        // Add the one-run `--allow` suggestion after the policy's "To allow:" paragraph, then
-        // the starter set when it would allow this.
-        let oneRun = $"For one run only:\n  {allowCommand(commandLine, rule)}"
-        let paragraphs =
-          PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, denied.error)
-          |> String.split("\n\n")
-          |> List.map(fun paragraph ->
-            if String.startsWith(paragraph, "To allow:") then
-              List.concat([ paragraph, oneRun ], Permissions.Sets.refusalHint(rule))
-            else
-              [ paragraph ])
-          |> List.flatten
-
-        String.join(paragraphs, "\n\n")
-      | UncaughtException(message, []), _ -> message
-      | error, _ -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, error)
+      match denied.error with
+      | UncaughtException(message, []) -> message
+      | error -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, error)
 
 
-  /// Format an execution error. Permission hints repeat <param commandLine> with `--allow`.
+  /// Format an execution error.
   let toString(
     accountID: Option<Uuid>,
     branchId: Uuid,
@@ -648,7 +574,7 @@ module ExecutionError =
       PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, rte)
       + nameSuggestion(branchId, rte)
     | Denied(denied) ->
-      let text = deniedText(accountID, branchId, commandLine, denied)
+      let text = deniedText(accountID, branchId, denied)
       // a grant that changed since it was allowed goes right under what was refused
       match Permissions.Command.changedGrantsNote(accountID, branchId), String.split(
               text,
@@ -656,7 +582,6 @@ module ExecutionError =
       | "", _ -> text
       | note, [first, ...rest] -> String.join(List.prepend(List.prepend(rest, note), first), "\n\n")
       | note, [] -> note
-    | Cancelled -> "Cancelled."
     | Unhandled(u) ->
       match u.metadata with
       | [] -> $"internal error: {u.message}"
@@ -681,7 +606,7 @@ module ExecutionError =
     | _ ->
       let message = toString(accountID, branchId, commandLine, err)
       match err with
-      | Cancelled | Unhandled(_) -> message
+      | Unhandled(_) -> message
       | Denied(_) -> Text.stylePermissionError(message)
       | _ -> Message.error(message)
 

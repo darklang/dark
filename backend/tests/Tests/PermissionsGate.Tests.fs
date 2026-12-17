@@ -377,6 +377,7 @@ let private policyReads =
   set
     [ "pmPolicyGetInstance"
       "pmPolicyApprovals"
+      "pmPolicyExpiries"
       "pmFnIsBundled"
       "pmFnPermissionRequirements"
       "pmFnEffectReasons"
@@ -388,6 +389,7 @@ let private hostOnlyPolicyBuiltins =
     [ "pmPolicyNormalizeRule"
       "pmPolicyReviewToken"
       "pmPolicyEditInstance"
+      "pmPolicySetExpiry"
       "pmPolicyRemove"
       "pmPolicyApprovalsStale"
       "pmPolicyReviewVersion"
@@ -414,63 +416,6 @@ let everyPolicyBuiltinRefusesGuestCode =
   }
 
 /// The reads guest code may call answer it, rather than refusing it as administration.
-let guestCannotGrantRunAccess =
-  testTask "guest code cannot supply temporary run grants" {
-    let guest = executionStateFor TestValues.pm false
-    let builtin =
-      Builtins.CliHost.Libs.Cli.fns ()
-      |> List.find (fun b -> b.name.name = "cliParseAndExecuteScript")
-      |> Option.defaultWith (fun () -> failtest "missing script builtin")
-    let args =
-      [| LibExecution.Dval.optionNone RT.KTUuid
-         RT.DUuid(System.Guid.NewGuid())
-         RT.DString "guest.dark"
-         RT.DString "()"
-         LibExecution.Dval.list RT.KTString []
-         RT.DBool false
-         LibExecution.PermissionsToDarkTypes.Policy.toDT P.Policy.allowAll
-         LibExecution.Dval.optionNone RT.KTUnit
-         LibExecution.Dval.optionNone RT.KTUuid
-         LibExecution.Dval.optionNone RT.KTString |]
-    let mutable refused = false
-    try
-      let! _ =
-        LibExecution.Pending.toTask (
-          builtin.fn (struct (guest, dummyVM (), [], args))
-        )
-      ()
-    with RT.RuntimeErrorException(RTE.Error.TrustedCommandOnly RTE.TrustedCommands.RunApprovals) ->
-      refused <- true
-    Expect.isTrue refused "only the trusted CLI may supply a grant"
-  }
-
-let guestCannotGrantEvalAccess =
-  testTask "guest code cannot supply temporary eval grants" {
-    let guest = executionStateFor TestValues.pm false
-    let builtin =
-      Builtins.CliHost.Libs.Cli.fns ()
-      |> List.find (fun b -> b.name.name = "cliEvaluateExpression")
-      |> Option.defaultWith (fun () -> failtest "missing eval builtin")
-    let args =
-      [| LibExecution.Dval.optionNone RT.KTUuid
-         RT.DUuid(System.Guid.NewGuid())
-         RT.DString "1"
-         RT.DBool false
-         LibExecution.PermissionsToDarkTypes.Policy.toDT P.Policy.allowAll
-         LibExecution.Dval.optionNone RT.KTUuid
-         LibExecution.Dval.optionNone RT.KTString |]
-    let mutable refused = false
-    try
-      let! _ =
-        LibExecution.Pending.toTask (
-          builtin.fn (struct (guest, dummyVM (), [], args))
-        )
-      ()
-    with RT.RuntimeErrorException(RTE.Error.TrustedCommandOnly RTE.TrustedCommands.EvalApprovals) ->
-      refused <- true
-    Expect.isTrue refused "only the trusted CLI may supply a grant"
-  }
-
 let guestCodeCanCallPolicyReads =
   testTask "guest code can still call the policy reads" {
     let (guest : RT.ExecutionState) = executionStateFor TestValues.pm false
@@ -568,94 +513,6 @@ let evaluatedNamedFnInContainerCannotWidenReentry =
   }
 
 
-let interactiveReviewIsScopedAndTemporary =
-  testTask "interactive grants resume an operation and expire with the run" {
-    let (original : RT.ExecutionState) = executionStateFor TestValues.pm false
-    let guest = denyAll original
-    let mutable prompts = 0
-    let ask rules =
-      prompts <- prompts + 1
-      Expect.equal rules [ "env read 'DARK_REVIEW_TEST'" ] "exact request shown"
-      System.Threading.Tasks.Task.FromResult 1L
-    let! (reviewed : RT.ExecutionState), _ =
-      LibDB.PermissionReview.configure
-        guest
-        "Me.review"
-        "review-version"
-        false
-        []
-        (Some ask)
-    let expr =
-      eApply
-        (eBuiltinFn "runtimeEnvironmentGet" 0)
-        []
-        [ eStr [ strText "DARK_REVIEW_TEST" ] ]
-      |> PT2RT.Expr.toRT Map.empty 0 None
-    let! first = LibExecution.Execution.executeExpr reviewed expr
-    let! second = LibExecution.Execution.executeExpr reviewed expr
-    expectNotDenied first
-    expectNotDenied second
-    Expect.equal prompts 1 "same access asks only once in a run"
-    let! another = LibExecution.Execution.executeExpr guest expr
-    expectDenied [ "DARK_REVIEW_TEST" ] another
-  }
-
-let interactiveReviewCannotOverrideRestrictions =
-  testTask
-    "interactive review never overrides explicit denies or mandatory restrictions" {
-    let (original : RT.ExecutionState) = executionStateFor TestValues.pm false
-    for layer in [ P.Layer.Instance; P.Layer.Run; P.Layer.Value "saved" ] do
-      let policy =
-        if layer = P.Layer.Instance then
-          P.Policy.create [ P.Rule.All ] [ P.Rule.All ]
-        else
-          P.Policy.denyAll
-      let guest =
-        { original with access = P.Access.restrict layer policy original.access }
-      let mutable prompts = 0
-      let ask _ =
-        prompts <- prompts + 1
-        System.Threading.Tasks.Task.FromResult 1L
-      let! reviewed, _ =
-        LibDB.PermissionReview.configure
-          guest
-          "Me.restricted"
-          "version"
-          false
-          []
-          (Some ask)
-      let! result = LibExecution.Execution.executeExpr reviewed (clockCall ())
-      expectDenied [] result
-      Expect.equal prompts 0 "an approval prompt cannot remove this restriction"
-  }
-
-let preflightReviewIsOneBatch =
-  testTask "preflight approves exact known access in one batch before execution" {
-    let (original : RT.ExecutionState) = executionStateFor TestValues.pm false
-    let request name =
-      P.Request.env P.AccessKind.Read name
-      |> Result.defaultWith (fun error -> failtest error)
-    let requests = [ request "REVIEW_A"; request "REVIEW_B" ]
-    let mutable prompts = 0
-    let ask (rules : List<string>) =
-      prompts <- prompts + 1
-      Expect.equal rules.Length 2 "one batch"
-      System.Threading.Tasks.Task.FromResult 1L
-    let! (reviewed : RT.ExecutionState), _ =
-      LibDB.PermissionReview.configure
-        (denyAll original)
-        "Me.batch"
-        "version"
-        false
-        (List.map LibDB.PermissionReview.atRoot requests)
-        (Some ask)
-    Expect.equal prompts 1 "before any body execution"
-    for request in requests do
-      Expect.isTrue
-        (P.Access.allows request reviewed.access)
-        "captures include preflight grants"
-  }
-
 let preflightKeepsNamedEntryApprovals =
   testTask "preflight uses the same first named entry as execution" {
     let request =
@@ -684,14 +541,8 @@ let preflightKeepsNamedEntryApprovals =
     let expected : LibDB.PermissionReview.KnownRequest =
       { request = request; entry = Some(Some "Me.report", RT.Hash "report") }
     Expect.equal direct [ expected ] "preflight retains the approval identity"
-    let! _ =
-      LibDB.PermissionReview.configure
-        guest
-        "script:/report"
-        "script"
-        true
-        direct
-        None
+    let _ =
+      LibDB.PermissionReview.configure guest "script:/report" "script" true direct
     let nested = collect (call "outer" "outer")
     Expect.equal
       (nested
@@ -700,75 +551,16 @@ let preflightKeepsNamedEntryApprovals =
       "a helper cannot replace the unapproved entry"
     let mutable denied = false
     try
-      let! _ =
-        LibDB.PermissionReview.configure
-          guest
-          "script:/report"
-          "script"
-          true
-          nested
-          None
+      let _ =
+        LibDB.PermissionReview.configure guest "script:/report" "script" true nested
       ()
     with RT.RuntimeErrorException(RTE.Error.PermissionDenied _) ->
       denied <- true
     Expect.isTrue denied "the unapproved outer entry still fails before running"
   }
 
-let pendingReviewStopsLaterEffects =
-  testTask
-    "a pending permission question stops later effects and cancellation stops the run" {
-    let (original : RT.ExecutionState) = executionStateFor TestValues.pm false
-    let builtins = System.Collections.Generic.Dictionary(original.fns.builtIn)
-    let envBuiltin =
-      builtins.Values |> Seq.find (fun fn -> fn.name.name = "runtimeEnvironmentGet")
-    let mutable laterCalls = 0
-    builtins[envBuiltin.name] <-
-      { envBuiltin with
-          fn =
-            fun invocation ->
-              let struct (_, _, _, args) = invocation
-              if args = [| RT.DString "LATER_ALLOWED" |] then
-                laterCalls <- laterCalls + 1
-              envBuiltin.fn invocation }
-    let allowed =
-      P.Policy.create
-        [ P.Rule.Env(P.AccessKind.Read, P.Scope.Only "LATER_ALLOWED") ]
-        []
-    let guest =
-      { original with
-          fns = { original.fns with builtIn = builtins }
-          access = P.Access.start allowed }
-    let answer = System.Threading.Tasks.TaskCompletionSource<int64>()
-    let asked = System.Threading.Tasks.TaskCompletionSource<unit>()
-    let ask _ =
-      asked.SetResult()
-      answer.Task
-    let! (reviewed : RT.ExecutionState), _ =
-      LibDB.PermissionReview.configure
-        guest
-        "Me.pending"
-        "version"
-        false
-        []
-        (Some ask)
-    let get name =
-      eApply (eBuiltinFn "runtimeEnvironmentGet" 0) [] [ eStr [ strText name ] ]
-    let expr =
-      eLet
-        (lpWildcard ())
-        (get "NEEDS_REVIEW")
-        (eLet (lpWildcard ()) (get "LATER_ALLOWED") (eUnit ()))
-      |> PT2RT.Expr.toRT Map.empty 0 None
-    let running = LibExecution.Execution.executeExpr reviewed expr
-    do! asked.Task.WaitAsync(System.TimeSpan.FromSeconds 5.)
-    Expect.equal laterCalls 0 "later access waits for the question"
-    answer.SetResult 0L
-    let! result = running
-    expectDenied [] result
-    Expect.equal laterCalls 0 "cancelling never performs later effects"
-  }
-
-// A server builds its handlers' state from the instance policy; `run --allow` must still reach them.
+// A server builds its handlers' state from the instance policy; the run's own grants (the bind
+// `serve --port` names) must still reach them.
 let rebuiltStateKeepsRunGrants =
   testTask "a state rebuilt from the instance policy keeps the run's grants" {
     let exeState = executionStateFor TestValues.pm false
@@ -839,40 +631,10 @@ let packageValueFnsKeepTheReadersAccess =
       | _ -> failtest $"expected the value with its fn, got {read}"
   }
 
-let promptAsksOnlyForAmbientEffects =
-  testTask "under a prompt, an ambient-effect builtin asks and a pure one does not" {
-    let (original : RT.ExecutionState) = executionStateFor TestValues.pm false
-    let mutable prompts = 0
-    let ask _ =
-      prompts <- prompts + 1
-      System.Threading.Tasks.Task.FromResult 1L
-    let! (reviewed : RT.ExecutionState), _ =
-      LibDB.PermissionReview.configure
-        (denyAll original)
-        "Me.prompted"
-        "prompted-version"
-        false
-        []
-        (Some ask)
-    let addition =
-      eApply (eBuiltinFn "int64ToString" 0) [] [ eInt64 3L ]
-      |> PT2RT.Expr.toRT Map.empty 0 None
-    let! sum = LibExecution.Execution.executeExpr reviewed addition
-    Expect.equal sum (Ok(RT.DString "3")) "the pure builtin ran"
-    Expect.equal prompts 0 "a pure builtin does not ask"
-    let! time = LibExecution.Execution.executeExpr reviewed (clockCall ())
-    expectNotDenied time
-    Expect.equal prompts 1 "the clock asks once"
-  }
-
 let tests =
   testList
     "PermissionsGate"
-    [ pendingReviewStopsLaterEffects
-      interactiveReviewIsScopedAndTemporary
-      interactiveReviewCannotOverrideRestrictions
-      preflightKeepsNamedEntryApprovals
-      preflightReviewIsOneBatch
+    [ preflightKeepsNamedEntryApprovals
       denied
       allowed
       nativeDenied
@@ -889,10 +651,7 @@ let tests =
       namesSharingCallDataKeepTheirOwnApproval
       evaluatedNamedFnInContainerCannotWidenReentry
       packageValueFnsKeepTheReadersAccess
-      promptAsksOnlyForAmbientEffects
       everyPolicyBuiltinRefusesGuestCode
-      guestCannotGrantRunAccess
-      guestCannotGrantEvalAccess
       guestCodeCanCallPolicyReads
       guestStatesCannotManagePolicies
       guestFileApiCannotReachPolicyStore

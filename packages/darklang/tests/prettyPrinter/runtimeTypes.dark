@@ -481,16 +481,6 @@ test trustedCommandRefusals =
 
   Test.all(
     [ say(
-        LanguageTools.RuntimeTypes.RuntimeError.TrustedCommands.Action.RunApprovals)
-      |> Test.equal(
-        "permission denied: run approvals require the trusted `dark run` command")
-
-      say(
-        LanguageTools.RuntimeTypes.RuntimeError.TrustedCommands.Action.EvalApprovals)
-      |> Test.equal(
-        "permission denied: eval approvals require the trusted `dark eval` command")
-
-      say(
         LanguageTools.RuntimeTypes.RuntimeError.TrustedCommands.Action.PolicyChanges)
       |> Test.equal(
         "permission denied: policy changes require the trusted `dark permissions` command")

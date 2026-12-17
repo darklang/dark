@@ -1451,11 +1451,7 @@ let private refusedComputing
     (spreadRefuses fn && not (Set.contains fn.name.name fixedForProcess))
     || (readsStoreOnly fn
         && not (
-          PermissionCheck.allowsBuiltinEffects
-            exeState
-            vm
-            fn.callEffects
-            fn.name.name
+          PermissionCheck.allowsBuiltinEffects vm fn.callEffects fn.name.name
           && (snapshot.Force() |> ignore<int64>
               true)
         ))
@@ -1878,7 +1874,7 @@ let private contextReadsOnly (fn : BuiltInFn) (ctx : ApplyContext) : bool =
 ///
 /// `plainPure` says `isPlainPure fn` is already known to hold, so the checks it answers are
 /// skipped rather than asked: they would all pass.
-let private invokeBuiltinAuthorized
+let private invokeBuiltin
   (exeState : ExecutionState)
   (vm : VMState)
   (fn : BuiltInFn)
@@ -2073,33 +2069,6 @@ let private invokeBuiltinAuthorized
       result
     | result ->
       finishBuiltin exeState vm fn tst allArgs ord traceSw sw bodyAllocBefore result
-
-
-/// Run a builtin call: the permission question first, when the person may be asked.
-let private invokeBuiltin exeState vm fn tst typeArgs allArgs plainPure =
-  match exeState.requestPermission with
-  | _ when
-    exeState.requestPermission.IsNone
-    || exeState.computeOnly.Limits
-    || exeState.test.inRunner
-    || not (Set.exists (fun e -> not (Effects.isScoped e)) fn.callEffects)
-    ->
-    invokeBuiltinAuthorized exeState vm fn tst typeArgs allArgs plainPure
-  | _ ->
-    // The person may be asked first, which waits for their answer.
-    let approved =
-      PermissionCheck.approveBuiltinEffects exeState vm fn.callEffects fn.name.name
-    if approved.IsCompletedSuccessfully then
-      invokeBuiltinAuthorized exeState vm fn tst typeArgs allArgs plainPure
-    else
-      task {
-        do! approved
-        return!
-          Pending.toTask (
-            invokeBuiltinAuthorized exeState vm fn tst typeArgs allArgs plainPure
-          )
-      }
-      |> Pending.ofTask
 
 
 let private completeBuiltin
@@ -4846,9 +4815,7 @@ let private applyBuiltin
       | Pending.Wait t ->
         // A read that has to wait becomes a promise and the frame runs on; anything else
         // parks the process here, in program order.
-        // A permission question must stop this process before later effects.
-        // Interactive runs await reads; unattended runs keep concurrent reads.
-        if exeState.requestPermission.IsNone && contextReadsOnly fn ctx then
+        if contextReadsOnly fn ctx then
           match Promises.tryMake vm currentFrame (FQFnName.Builtin fn.name) t with
           | ValueSome promise ->
             Registers.set registers putResultIn promise

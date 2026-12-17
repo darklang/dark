@@ -1,9 +1,6 @@
-/// Check access that can be determined before running, and ask the user
-/// for approval through the trusted host. Do not run user code to find
+/// Check access that can be determined before running. Do not run user code to find
 /// out which permissions it needs.
 module LibDB.PermissionReview
-
-open System.Threading.Tasks
 
 open Prelude
 module PT = LibExecution.ProgramTypes
@@ -214,22 +211,21 @@ let preflight
   walkMany None Set.empty Map.empty [] expressions |> ignore<List<Known * bool>>
   requests |> Seq.distinct |> List.ofSeq
 
-/// Configure one immutable entry. Prompts run in the trusted caller, serially;
-/// grants belong to this run's exact invocation contexts and are never serialized.
-/// Also returns whether the user has cancelled a prompt, which ends the run.
+/// Configure one immutable entry: its remembered approval, and a denial before anything runs
+/// when access known up front is not allowed.
 let configure
   (guest : RT.ExecutionState)
   (name : string)
   (hash : string)
   (script : bool)
   (knownRequests : List<KnownRequest>)
-  (ask : Option<List<string> -> Task<int64>>)
-  : Task<RT.ExecutionState * (unit -> bool)> =
+  : RT.ExecutionState =
   let fingerprint = lazy (PolicyStore.builtinFingerprint guest.fns.builtIn)
-  let initial = PolicyStore.get guest.host.protectedPaths
   let key = guest.accountID, name
   let saved =
-    match Map.tryFind key initial.approvals with
+    match
+      Map.tryFind key (PolicyStore.current guest.host.protectedPaths).approvals
+    with
     | Some approval when
       approval.hash = hash && approval.fingerprint = fingerprint.Value
       ->
@@ -240,24 +236,6 @@ let configure
       P.Access.grantRun saved guest.access
     else
       P.Access.enter name saved guest.access
-  let grants = System.Collections.Generic.Dictionary<P.Access, P.Policy>()
-  let gate = new System.Threading.SemaphoreSlim(1, 1)
-  let mutable cancelled = false
-  let resolve access =
-    lock grants (fun () ->
-      let access =
-        match grants.TryGetValue access with
-        | true, policy -> P.Access.approve policy access
-        | _ -> access
-      if cancelled then
-        P.Access.restrict P.Layer.Run P.Policy.denyAll access
-      else
-        let _, denies =
-          P.Policy.rules (PolicyStore.instancePolicy guest.host.protectedPaths)
-        P.Access.restrict
-          P.Layer.Instance
-          (P.Policy.create [ P.Rule.All ] denies)
-          access)
   let describe request =
     match P.Request.effect request with
     | LibExecution.Effects.Effect.Native ->
@@ -266,103 +244,24 @@ let configure
       P.Request.suggestRule request
       |> P.Suggestion.rule
       |> Option.defaultValue (LibExecution.Effects.name (P.Request.effect request))
-  let review access requests : Task<bool> =
-    task {
-      do! gate.WaitAsync()
-      try
-        let current = resolve access
-        let missing =
-          requests |> List.filter (fun r -> not (P.Access.allows r current))
-        if List.isEmpty missing then
-          return true
-        elif
-          cancelled
-          || not (List.forall (fun r -> P.Access.canApprove r current) missing)
-        then
-          return false
-        else
-          match ask with
-          | None -> return false
-          | Some ask ->
-            let before = PolicyStore.get guest.host.protectedPaths
-            let! choice = ask (List.map describe missing)
-            if choice <> 1L && choice <> 2L then
-              lock grants (fun () -> cancelled <- true)
-              return false
-            elif before <> PolicyStore.get guest.host.protectedPaths then
-              lock grants (fun () -> cancelled <- true)
-              return
-                RT.RuntimeError.UncaughtException(
-                  "Permissions changed while you were deciding. Run again to review current access.",
-                  []
-                )
-                |> RT.raiseRTE
-            else
-              let added = missing |> List.map P.Rule.forRequest
-              if choice = 2L then
-                PolicyStore.rememberReviewed
-                  guest.host.protectedPaths
-                  before
-                  guest.accountID
-                  name
-                  hash
-                  fingerprint.Value
-                  added
-              lock grants (fun () ->
-                let existing =
-                  match grants.TryGetValue access with
-                  | true, p -> fst (P.Policy.rules p)
-                  | _ -> []
-                grants[access] <-
-                  P.Policy.create (List.distinct (existing @ added)) [])
-              return true
-      finally
-        gate.Release() |> ignore<int>
-    }
-  task {
-    // Saved script grants work unattended too. With no prompt installed there
-    // is no mutable interactive authority to carry into callbacks or workers.
-    let state =
-      { guest with
-          access = baseAccess
-          permissionAccess = if ask.IsSome then resolve else (fun access -> access)
-          requestPermission =
-            ask
-            |> Option.map (fun _ ->
-              fun access request _ -> review access [ request ]) }
-    let context item =
-      let access =
-        match item.entry with
-        | None -> baseAccess
-        | Some(name, hash) ->
-          match guest.packagePolicy name hash with
-          | None -> baseAccess
-          | Some policy ->
-            P.Access.enter (Option.defaultValue (string hash) name) policy baseAccess
-      state.permissionAccess access
-    let missing =
-      knownRequests
-      |> List.filter (fun item -> not (P.Access.allows item.request (context item)))
-    let blocked =
-      missing
-      |> List.tryFind (fun item ->
-        not (P.Access.canApprove item.request (context item)))
-    if not (List.isEmpty missing) then
-      let! approved =
-        match blocked with
-        | Some _ -> Task.FromResult false
-        | None -> review baseAccess (List.map (fun item -> item.request) missing)
-      if not approved && not cancelled then
-        let item = blocked |> Option.defaultValue (List.head missing |> Option.get)
-        let denial = P.Access.decide item.request (context item) |> Option.get
-        LibExecution.PermissionCheck.raiseDenial
-          guest
-          (describe item.request + $" (before running {name})")
-          denial.reason
-          denial.layer
-          (P.Request.suggestRule item.request)
-    // Preflight grants are installed before any function captures its access.
-    return
-      { state with access = state.permissionAccess baseAccess },
-      (fun () -> cancelled)
-  }
+  let context item =
+    match item.entry with
+    | None -> baseAccess
+    | Some(name, hash) ->
+      match guest.packagePolicy name hash with
+      | None -> baseAccess
+      | Some policy ->
+        P.Access.enter (Option.defaultValue (string hash) name) policy baseAccess
+  let denied =
+    knownRequests
+    |> List.tryFind (fun item -> not (P.Access.allows item.request (context item)))
+  match denied with
+  | Some item ->
+    let denial = P.Access.decide item.request (context item) |> Option.get
+    LibExecution.PermissionCheck.raiseDenial
+      guest
+      (describe item.request + $" (before running {name})")
+      denial.reason
+      denial.layer
+      (P.Request.suggestRule item.request)
+  | None -> { guest with access = baseAccess }

@@ -174,14 +174,7 @@ test scriptArgumentsAndExitCodes = Instance.withInstance(fun i ->
         1,
         "A main function is not called automatically")
 
-      ("wrong result", "true", [], [], 1, "Script must finish")
-      (
-        "--allow after the path went to the script",
-        "if args == [\"--allow\", \"env-read HOME\"] then 2 else 0",
-        [],
-        [ "--allow", "env-read HOME" ],
-        2,
-        "flags for `run` go before the name") ]
+      ("wrong result", "true", [], [], 1, "Script must finish") ]
 
   let path = $"{Instance.home(i)}/contract.dark"
   let contract =
@@ -236,7 +229,7 @@ test scriptArgumentsAndExitCodes = Instance.withInstance(fun i ->
       help ]))
 
 
-/// Runner options end at the script path or at `--`; `--branch` and `--allow` take the next
+/// Runner options end at the script path or at `--`; `--branch` takes the next
 /// argument whatever it is; everything from the path on is the script's.
 test splitArgumentsLikeTheHost =
   let split(args: List<String>): (List<String> * List<String>) =
@@ -311,72 +304,6 @@ test statsReportTheCostOnStderr = Instance.withInstance(fun i ->
         after + afterErr,
         "time ",
         "and nothing was measured") ]))
-
-
-/// Remembering missing access continues the same run without replaying earlier
-/// work, and grants only this script version access on later runs.
-///
-/// The approval needs a terminal, so `expect` plays the person.
-test rememberedApprovalContinuesOnceAndStaysWithTheScript =
-  Instance.withInstance(fun i ->
-    let path =
-      script(
-        i,
-        "permission-approval.dark",
-        "Stdlib.printLine(\"BEFORE_DENIAL\")\nlet _ = Stdlib.DateTime.now()\nStdlib.printLine(\"AFTER_APPROVAL\")\n0")
-
-    let stopped = fun(code, out, label) ->
-      Test.all(
-        [ Instance.exitedWith(code, 1, label)
-          List.length(String.split(out, "BEFORE_DENIAL")) |> Test.equal(2)
-          Instance.doesNotSay(
-            out,
-            "AFTER_APPROVAL",
-            $"{label}: stops at the denial") ])
-
-    let policy =
-      Instance.exitedWith(
-        Tuple2.first(Instance.ran(i, [ "permissions", "set", "stdout" ])),
-        0,
-        "only stdout is allowed")
-
-    let (redirectedCode, redirected) = Instance.ran(i, [ "run", path ])
-    let fixture = "scripts/testing/fixtures/script-permission-approval.expect"
-    let expected =
-      Instance.call(
-        Instance.T { dir = i.dir, cli = "expect" },
-        { Instance.command([]) with args = [ fixture, i.cli, path ] })
-
-    let (approvedCode, approved) =
-      (expected.exitCode, expected.stdout + expected.stderr)
-
-    // The permission also applies in a new process, without widening defaults.
-    let (laterCode, later) = Instance.ran(i, [ "run", path ])
-
-    let (_policyCode, defaults) = Instance.ran(i, [ "permissions", "list" ])
-
-    let (_approvalCode, approvals) =
-      Instance.ran(i, [ "permissions", "show", "script:" + path ])
-
-    Test.all(
-      [ policy
-        stopped(redirectedCode, redirected, "redirected input")
-        Instance.doesNotSay(
-          redirected,
-          "Enter number:",
-          "redirected input does not prompt")
-
-        Instance.exitedWith(approvedCode, 0, "approval continues this run")
-        List.length(String.split(approved, "BEFORE_DENIAL")) |> Test.equal(2)
-        Instance.says(approved, "AFTER_APPROVAL", "the same run finishes")
-        Instance.doesNotSay(
-          defaults,
-          "\n  clock",
-          "instance defaults are unchanged")
-
-        Instance.says(approvals, "clock", "access belongs to this script")
-        Instance.exitedWith(laterCode, 0, $"a later run completes: {later}")
-        Instance.says(later, "AFTER_APPROVAL", "a later run completes") ]))
 
 
 /// `run` and `eval` type-check the code first, and a definite error stops it before
@@ -678,19 +605,9 @@ test codeCannotChangeTheNetworkGuard = Instance.withInstance(fun i ->
             "and the setting took") ] ])))
 
 
-/// The `--allow` note is only for a failed run; a run that succeeds got what it asked for.
-test misplacedAllowNoteOnlyOnFailure = Instance.withInstance(fun i ->
-  let path = $"{Instance.home(i)}/ok.dark"
-  let _ = Cli.File.writeText(path, "0\n")
-  let (code, out) = Instance.ran(i, [ "run", path, "--allow", "env-read HOME" ])
-  Test.all(
-    [ Instance.exitedWith(code, 0, "succeeds")
-      Instance.doesNotSay(out, "go before the name", "no note") ]))
-
-
-/// Shell quoting preserves both process rules. The exact rule matches one argument list and the
-/// wider rule matches any.
-test processDenialHintsPasteIntoRun = Instance.withInstance(fun i ->
+/// The approve line a process denial gives pastes into a shell as is: its rule allows that argv
+/// and no other.
+test processDenialHintsPasteIntoApprove = Instance.withInstance(fun i ->
   let source =
     script(
       i,
@@ -698,60 +615,55 @@ test processDenialHintsPasteIntoRun = Instance.withInstance(fun i ->
       "let echo(arg: String): String =\n  match Stdlib.Cli.Process.run(\"echo\", [ \"it's\", arg ]) with\n  | Ok(out) -> out.stdout\n  | Error(e) -> Stdlib.display(e)\n")
 
   let authored = Instance.ran(i, [ "import", source, "Tests.ProcHints" ])
+  // line by line: `stripSgr` drops newlines too
+  let (_, _, err) =
+    Instance.streams(i, [ "eval", "Tests.ProcHints.echo(\"a b\")" ])
+
   let denied =
-    Instance.said(i, [ "eval", "Tests.ProcHints.echo(\"a b\")" ])
-    |> Cli.Tui.Text.stripSgr
+    String.split(err, "\n")
+    |> List.map(Cli.Tui.Text.stripSgr)
+    |> String.join("\n")
 
-  // Extract the rule after `label` and let the shell unquote it.
-  let pasted = fun label ->
-    let hint =
-      String.splitFirst(denied, label)
-      |> Option.andThen(fun((_, rest)) ->
-        String.splitFirst(rest, "dark eval --allow "))
-      |> Option.andThen(fun((_, rest)) ->
-        String.splitFirst(
-          rest,
-          " " + Tracing.shellWords([ "Tests.ProcHints.echo(\"a b\")" ])))
+  // The rule after the approve command, unquoted by the shell.
+  let rule =
+    match String.splitFirst(
+            denied,
+            "dark permissions approve --for Tests.ProcHints.echo ") with
+    | None -> $"no approve line in: {denied}"
+    | Some((_, rest)) ->
+      let quoted =
+        String.split(rest, "\n")
+        |> List.head
+        |> Option.withDefault("")
 
-    match hint with
-    | None -> $"no hint after '{label}' in: {denied}"
-    | Some((quoted, _)) ->
-      let printf = "printf '%s' " + quoted
-      match Cli.Process.run("/bin/sh", [ "-c", printf ]) with
+      match Cli.Process.run("/bin/sh", [ "-c", "printf '%s' " + quoted ]) with
       | Ok(out) -> out.stdout
       | Error(e) -> display(e)
 
-  let exact = pasted("For one run:")
-  let wider = pasted("this program with any arguments:")
-  let runWith = fun(rule, arg) ->
-    let call =
-      script(
-        i,
-        "call.dark",
-        $"Stdlib.printLine(Tests.ProcHints.echo(\"{arg}\"))\n")
+  let approved =
+    Instance.ran(
+      i,
+      [ "permissions"
+        "approve"
+        "--for"
+        "Tests.ProcHints.echo"
+        rule
+        "--yes" ])
 
-    Instance.ran(i, [ "run", "--allow", rule, call ])
+  let (exactCode, exactOut) =
+    Instance.ran(i, [ "eval", "Tests.ProcHints.echo(\"a b\")" ])
 
-  let (exactCode, exactOut) = runWith(exact, "a b")
-  let (otherCode, otherOut) = runWith(exact, "a c")
-  let (widerCode, widerOut) = runWith(wider, "a c")
+  let (otherCode, otherOut) =
+    Instance.ran(i, [ "eval", "Tests.ProcHints.echo(\"a c\")" ])
+
   Test.all(
     [ Instance.exitedWith(Tuple2.first(authored), 0, "the module saves")
-
-      Instance.exitedWith(
-        exactCode,
-        0,
-        $"`{exact}` allows its argv: {exactOut}")
-
+      Instance.doesNotSay(denied, "--allow", "no one-run grant is offered")
+      Instance.exitedWith(Tuple2.first(approved), 0, $"`{rule}` is approved")
+      Instance.exitedWith(exactCode, 0, $"`{rule}` allows its argv: {exactOut}")
       Instance.says(exactOut, "it's a b", "and the program ran")
-      Instance.exitedWith(otherCode, 1, $"`{exact}` allows no other argv")
-      Instance.says(otherOut, "permission denied", "it is refused")
-      Instance.exitedWith(
-        widerCode,
-        0,
-        $"`{wider}` allows another argv: {widerOut}")
-
-      Instance.says(widerOut, "it's a c", "and the program ran") ]))
+      Instance.exitedWith(otherCode, 1, $"`{rule}` allows no other argv")
+      Instance.says(otherOut, "permission denied", "it is refused") ]))
 
 
 /// A crash shows the Darklang function it happened in, then the user's code that called it.
@@ -906,43 +818,6 @@ test anEditNeedingNoNewPermissionsKeepsTheApproval =
           wider,
           "Kept the approval",
           "and its approval is not moved") ]))
-
-
-/// `eval --allow` grants access for that one evaluation, as `run --allow` does.
-test evalAllowGrantsForOneEvaluation = Instance.withInstance(fun i ->
-  let dir = $"{Instance.home(i)}/elsewhere"
-  let target = $"{dir}/data.txt"
-  let _ = Cli.Posix.mkdir(dir, Cli.Posix.Modes.defaultDir)
-  let _ = Cli.File.writeText(target, "hello")
-  let source = $"{Instance.home(i)}/reader.dark"
-  let _ =
-    Cli.File.writeText(
-      source,
-      "let size(path: String): Int64 =\n  match Stdlib.Cli.File.readBytes(path) with\n  | Ok(b) -> Stdlib.Bytes.length(b)\n  | Error(_) -> -1\n")
-
-  let _ = Instance.ran(i, [ "import", source, "/Me.Reader" ])
-  let call = $"Me.Reader.size(\"{target}\")"
-  let (deniedCode, _) = Instance.ran(i, [ "eval", call ])
-
-  let (code, out) =
-    Instance.ran(i, [ "eval", "--allow", $"file read {dir}", call ])
-
-  let (againCode, _) = Instance.ran(i, [ "eval", call ])
-
-  let (afterCode, afterOut) =
-    Instance.ran(i, [ "eval", call, "--allow", $"file read {dir}" ])
-
-  Test.all(
-    [ Instance.exitedWith(deniedCode, 1, "denied without --allow")
-      Instance.exitedWith(code, 0, "allowed for this evaluation")
-      Instance.says(out, "5", "read the file")
-      Instance.exitedWith(
-        afterCode,
-        0,
-        "--allow after the expression counts too")
-
-      Instance.says(afterOut, "5", "and reads the file")
-      Instance.exitedWith(againCode, 1, "nothing remembered") ]))
 
 
 /// Calls carrying an EXPLICIT type argument take a different path through Apply than the usual inferred
@@ -1147,25 +1022,75 @@ test aFlagAfterANullaryFnSaysWhereItGoes = Instance.withInstance(fun i ->
         "and the command that works") ]))
 
 
-/// A file named as an argument may be read; another file still needs a rule.
-test runReadsTheFilesItIsGiven = Instance.withInstance(fun i ->
+/// A file named as an argument is no exception: without a rule, reading it is denied, and the
+/// denial gives the `dark permissions` line that allows it.
+test aNamedFileStillNeedsARule = Instance.withInstance(fun i ->
   let named = script(i, "named.txt", "from the named file")
-
-  let other = script(i, "other.txt", "not named")
-
-  let reader =
-    script(
-      i,
-      "read.dark",
-      "match Stdlib.Cli.File.readText(Stdlib.List.head(args) |> Stdlib.Option.withDefault(\"\")) with\n| Ok(t) -> Stdlib.printLine(t)\n| Error(e) -> Stdlib.printLine(Stdlib.display(e))")
-
-  let readsNamed = Instance.said(i, [ "run", reader, named ])
-  let (_, _, readsOther) =
-    Instance.streams(i, [ "eval", $"Stdlib.Cli.File.readText(\"{other}\")" ])
-
+  let (code, out, err) = Instance.streams(i, [ "run", readerScript(i), named ])
   Test.all(
-    [ Instance.says(readsNamed, "from the named file", "the named file is read")
-      Instance.says(readsOther, "not allowed", "an unnamed one is not") ]))
+    [ Instance.exitedWith(code, 1, "the run stops")
+      Instance.doesNotSay(out, "from the named file", "the file is not read")
+      Instance.says(
+        err,
+        $"dark permissions allow file read '{named}'",
+        "the denial says how")
+
+      Instance.doesNotSay(err, "--allow", "and offers no one-run grant") ]))
+
+
+/// At a terminal too: a denial offers no choice, and a key pressed grants nothing.
+test aDenialAtATerminalGrantsNothing = Instance.withInstance(fun i ->
+  let named = script(i, "named.txt", "from the named file")
+  let out = inTerminal(i, [ "run", readerScript(i), named ], "1\\r\\r")
+  let (_, listing) = Instance.ran(i, [ "permissions" ])
+  Test.all(
+    [ Instance.doesNotSay(out, "Allow this run", "nothing is offered")
+      Instance.doesNotSay(out, "from the named file", "the file is not read")
+      Instance.says(out, "dark permissions allow", "the denial says how")
+      Instance.doesNotSay(listing, named, "nothing was saved") ]))
+
+
+/// `run --allow` and `eval --allow` are refused, with the command that grants access.
+test allowIsNotAFlag = Instance.withInstance(fun i ->
+  let path = script(i, "ok.dark", "0\n")
+  let (runCode, run) = Instance.ran(i, [ "run", "--allow", "clock", path ])
+  let (evalCode, eval) = Instance.ran(i, [ "eval", "--allow", "clock", "1" ])
+  Test.all(
+    [ Instance.exitedWith(runCode, 1, "run refuses it")
+      Instance.says(
+        run,
+        "dark permissions allow <rule>",
+        "run says what to use")
+
+      Instance.exitedWith(evalCode, 1, "eval refuses it")
+      Instance.says(
+        eval,
+        "dark permissions allow <rule>",
+        "eval says what to use") ]))
+
+
+let readerScript(i: Instance.T): String =
+  script(
+    i,
+    "read.dark",
+    "match Stdlib.Cli.File.readText(Stdlib.List.head(args) |> Stdlib.Option.withDefault(\"\")) with\n| Ok(t) -> Stdlib.printLine(t)\n| Error(e) -> Stdlib.printLine(Stdlib.display(e))")
+
+
+/// The output of <param args> run at a terminal, typing <param keys> once the prompt would be up.
+let inTerminal(i: Instance.T, args: List<String>, keys: String): String =
+  let env =
+    Instance.env(i)
+    |> List.map(fun((k, v)) -> $"{k}={v}")
+    |> String.join(" ")
+
+  let command =
+    String.join(List.flatten([ [ "env", "-u", "CI", env, i.cli ], args ]), " ")
+
+  let shell =
+    $"(sleep 3; printf '{keys}'; sleep 5) | script -qec \"{command}\" /dev/null"
+
+  Cli.Tui.Text.stripSgr(
+    (Cli.Unix.executeInDirectoryWithOutput(".", shell)).stdout)
 
 
 /// A local the run cannot find offers the names written near it, from `eval` and `run`.

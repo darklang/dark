@@ -60,12 +60,12 @@ error: Nothing to evaluate. Add a final expression after your declarations.
 It is `[]` when there are none. Quote an argument to keep its spaces, as with
 `"Ada Lovelace"` above, and pass `""` for an empty string.
 
-Options for `dark run` itself, such as `--allow`, go before the file path.
+Options for `dark run` itself, such as `--stats`, go before the file path.
 Everything after the path is passed to the script, flags included, so here
 `args` is `[ "--verbose" ]`:
 
 ```bash
-dark run --allow "file read /reports" report.dark --verbose
+dark run --stats report.dark --verbose
 ```
 
 If the file path starts with a dash, put `--` before it.
@@ -221,40 +221,28 @@ does. Reading files, the environment, or the network may need permission; see
 `dark permissions`. If the script already has the access it needs, there is
 nothing to do.
 
-### Grant permissions for a single run
+### Grant permissions
 
-`--allow` grants access for one run:
+Running a script never grants access. A run that needs access it doesn't have
+stops, and prints the `dark permissions` command that grants it. Run that
+command yourself, then the script again:
 
 ```bash
-dark run --allow "file read /reports" report.dark
+dark permissions allow "file read /reports"
+dark run report.dark
 ```
 
-This lets the script read files in `/reports` and the folders under it, for
-this run only. The grant is not saved. A file rule needs an absolute path, such
-as `/home/me/data`.
+This lets the script read files in `/reports` and the folders under it. A file
+rule needs an absolute path, such as `/home/me/data`. `for <time>` at the end
+makes the grant expire:
 
-### Approve permissions at a terminal
+```bash
+dark permissions allow "file read /reports" for 1h
+```
 
-At a terminal, `dark` asks before the script starts about the access it can
-see the script needs. You can:
-
-- allow it for this run,
-- remember it for this version of the code, or
-- cancel.
-
-Access it could not see in advance is asked about when the script reaches it,
-so a run can ask more than once. Cancelling stops the run, and what the script
-already did is not undone.
-
-Remembered access belongs to the script and the versions of the code it uses.
-`dark permissions approved` lists it under the name `script:/absolute/path`.
-
-### Run without a terminal
-
-Without a terminal, `dark` can't ask. A run that needs access it doesn't have
-fails, and says what to grant.
-
-No grant, at a terminal or with `--allow`, overrides an explicit deny rule.
+`dark permissions` lists the time left. No grant overrides an explicit deny
+rule. Approvals for scripts are listed by `dark permissions approved` under the
+name `script:/absolute/path`.
 
 ## Create a reusable command
 
@@ -282,10 +270,9 @@ greet Ada
 
 The alias runs the file as it is at each call.
 
-An alias of either kind runs under the same permission policy as `dark run`,
-and at a terminal it offers to save the access it needs. It takes no
-`--allow`: everything after its name goes to the function or script. Grant
-what it needs once with `dark permissions allow`.
+An alias of either kind runs under the same permission policy as `dark run`.
+Everything after its name goes to the function or script. Grant what it needs
+once with `dark permissions allow`.
 
 ### List and remove aliases
 

@@ -1316,10 +1316,10 @@ test isolated =
         do! discardAll state
       })
 
-/// A process denial for an unapproved function offers the program with any arguments
-/// as well as the exact argv: a tool that runs varying commands never repeats one argv.
+/// A process denial for an unapproved function gives the approve line for the exact argv, quoted
+/// so a shell substitution in it stays literal.
 let processDenialOffersAnyArguments =
-  instanceTest "a process denial offers the program with any arguments" (fun state ->
+  instanceTest "a process denial gives the exact approve line" (fun state ->
     task {
       do! start state
       let dir =
@@ -1348,14 +1348,8 @@ let processDenialOffersAnyArguments =
           shows
             state
             call
-            "--allow 'process '\\''/bin/echo'\\'' '\\''$(printf injected)'\\'''"
+            "approve --for Tests.ProcDeny.go 'process '\\''/bin/echo'\\'' '\\''$(printf injected)'\\'''"
             "the exact command quotes shell substitution literally"
-        do!
-          shows
-            state
-            call
-            "this program with any arguments:\n  dark eval --allow \"process '/bin/echo'\""
-            "the program with any arguments is offered too"
       finally
         System.IO.Directory.Delete(dir, true)
       do! discardAll state

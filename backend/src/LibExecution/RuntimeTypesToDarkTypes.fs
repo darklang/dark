@@ -2022,8 +2022,6 @@ module RuntimeError =
 
       let (caseName, fields) =
         match a with
-        | RuntimeError.TrustedCommands.RunApprovals -> "RunApprovals", []
-        | RuntimeError.TrustedCommands.EvalApprovals -> "EvalApprovals", []
         | RuntimeError.TrustedCommands.PolicyChanges -> "PolicyChanges", []
         | RuntimeError.TrustedCommands.StoreBackups -> "StoreBackups", []
         | RuntimeError.TrustedCommands.Secrets -> "Secrets", []
@@ -2034,10 +2032,6 @@ module RuntimeError =
 
     let fromDT (d : Dval) : RuntimeError.TrustedCommands.Action =
       match d with
-      | DEnum(_, _, [], "RunApprovals", []) ->
-        RuntimeError.TrustedCommands.RunApprovals
-      | DEnum(_, _, [], "EvalApprovals", []) ->
-        RuntimeError.TrustedCommands.EvalApprovals
       | DEnum(_, _, [], "PolicyChanges", []) ->
         RuntimeError.TrustedCommands.PolicyChanges
       | DEnum(_, _, [], "StoreBackups", []) ->

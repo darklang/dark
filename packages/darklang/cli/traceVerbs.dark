@@ -449,7 +449,7 @@ let executeScriptOrEval(
   match input with
   | Eval(source, allowHarmful) ->
     let harmful = if allowHarmful then Eval.Harmful.Allow else Eval.Harmful.Halt
-    match Eval.evaluateUnder(state, source, harmful, Eval.noGrants(), resumes) with
+    match Eval.evaluateUnder(state, source, harmful, resumes) with
     | Ok(Some(s)) ->
       printLine(s)
       state

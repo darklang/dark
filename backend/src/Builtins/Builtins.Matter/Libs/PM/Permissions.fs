@@ -121,9 +121,10 @@ let fns () : List<BuiltInFn> =
         match args with
         | [| DUnit |] ->
           let snapshot = PolicyStore.get state.host.protectedPaths
+          let current = PolicyStore.withoutExpired (PolicyStore.now ()) snapshot
           DTuple(
             DString(PolicyStore.reviewToken snapshot),
-            PolicyToDT.Policy.toDT snapshot.instance,
+            PolicyToDT.Policy.toDT current.instance,
             []
           )
         | _ -> incorrectArgs ())
@@ -160,6 +161,67 @@ let fns () : List<BuiltInFn> =
           | Error message -> Exception.raiseStoreCondition message []
         | _ -> incorrectArgs ())
 
+    hostOnly
+      "pmPolicySetExpiry"
+      [ accountParam
+        Param.make
+          "name"
+          (TypeReference.option TString)
+          "The approval the rules belong to; None for the instance policy"
+        Param.make "policy" policyType "The allow rules"
+        Param.make
+          "seconds"
+          (TypeReference.option TInt64)
+          "How long from now they apply; None for until removed" ]
+      TUnit
+      "Make saved allow rules stop applying after a time, or apply until removed."
+      (fun state args ->
+        match args with
+        | [| accountIDDval; name; policy; seconds |] ->
+          PolicyStore.setExpiry
+            state.host.protectedPaths
+            (accountIDOf accountIDDval)
+            (CommonToDT.Option.fromDT D.string name)
+            (PolicyToDT.Policy.fromDT policy
+             |> LibExecution.Permissions.Policy.rules
+             |> fst)
+            (CommonToDT.Option.fromDT D.int64 seconds
+             |> Option.map (fun s -> PolicyStore.now () + s))
+          DUnit
+        | _ -> incorrectArgs ())
+
+    policyFn
+      "pmPolicyExpiries"
+      [ accountParam ]
+      (TList(TTuple(TString, policyType, [ TInt64 ])))
+      ("The saved rules that expire, for the instance policy and this account's approvals: "
+       + "the approval's name (empty for the instance policy), the rule, and the seconds left, "
+       + "0 or less once expired. Read-only.")
+      (fun state args ->
+        match args with
+        | [| accountIDDval |] ->
+          let at = PolicyStore.now ()
+          let rows =
+            PolicyStore.expiries
+              state.host.protectedPaths
+              (accountIDOf accountIDDval)
+            |> List.map (fun e ->
+              DTuple(
+                DString(Option.defaultValue "" e.name),
+                PolicyToDT.Policy.toDT (
+                  LibExecution.Permissions.Policy.create [ e.rule ] []
+                ),
+                [ DInt64(e.until - at) ]
+              ))
+          DList(
+            VT.tuple
+              VT.string
+              (VT.known (PolicyToDT.Policy.knownType ()))
+              [ VT.int64 ],
+            Items rows
+          )
+        | _ -> incorrectArgs ())
+
     // Read this account's approvals once. Dark selects and formats the entries.
     policyFn
       "pmPolicyApprovals"
@@ -174,8 +236,9 @@ let fns () : List<BuiltInFn> =
         match args with
         | [| accountIDDval |] ->
           let snapshot = PolicyStore.get state.host.protectedPaths
+          let current = PolicyStore.withoutExpired (PolicyStore.now ()) snapshot
           let entries =
-            PolicyStore.namedApprovalsInStore (accountIDOf accountIDDval) snapshot
+            PolicyStore.namedApprovalsInStore (accountIDOf accountIDDval) current
             |> Map.toList
             |> List.map (fun (name, approval) ->
               PolicyToDT.Approval.toDT

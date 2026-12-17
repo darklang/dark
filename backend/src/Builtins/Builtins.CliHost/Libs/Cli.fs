@@ -603,8 +603,6 @@ module ExecutionError =
     /// what the retry prompt needs. Deliberately not a RuntimeError case: the
     /// classification and the suggested rule are CLI presentation.
     | Denied of PermissionDenied
-    /// The user cancelled a permission prompt.
-    | Cancelled
     | Unhandled of Unhandled
 
   /// A runtime error is a `Denied` when the run recorded an instance-layer
@@ -723,7 +721,6 @@ module ExecutionError =
           |> Dval.list locationKT
         "TypeCheck", [ report; locations ]
       | Denied d -> "Denied", [ permissionDeniedToDT d ]
-      | Cancelled -> "Cancelled", []
       | Unhandled u -> "Unhandled", [ unhandledToDT u ]
     DEnum(typeName, typeName, [], caseName, fields)
 
@@ -1227,13 +1224,12 @@ let rec private runInOrder
   }
 
 /// How a run is recorded: under which id, and what to print on stderr if it is still going
-/// after a second. `asking` says a prompt is waiting for the person, and the notice waits too.
-type Recording =
-  { traceID : AT.TraceID.T; slowNotice : Option<string>; asking : unit -> bool }
+/// after a second.
+type Recording = { traceID : AT.TraceID.T; slowNotice : Option<string> }
 
 /// A fresh id, and nothing printed.
 let unannounced () : Recording =
-  { traceID = AT.TraceID.create (); slowNotice = None; asking = fun () -> false }
+  { traceID = AT.TraceID.create (); slowNotice = None }
 
 /// Write a recorded run's log as it goes, once a second, so `dark traces follow` and
 /// `traces show` can read a long run before it ends, and print <param slowNotice> at the first
@@ -1243,7 +1239,6 @@ let unannounced () : Recording =
 let private flushWhileRunning
   (tracer : Tracing.T)
   (slowNotice : Option<string>)
-  (asking : unit -> bool)
   : unit -> Task<int> =
   let flushing = new System.Threading.CancellationTokenSource()
   let tuiHoldsScreen = LibExecution.Host.terminalHeld
@@ -1258,7 +1253,6 @@ let private flushWhileRunning
             // under the lock that stopping takes, so nothing prints once the run has ended
             let notice =
               match notice with
-              | Some _ when asking () -> notice
               // a line in a terminal UI's frame shifts it a row
               | Some _ when tuiHoldsScreen () -> None
               | _ ->
@@ -1417,7 +1411,7 @@ let executeWith
 
     let stopFlushing =
       match executionId with
-      | Some _ -> flushWhileRunning tracer recording.slowNotice recording.asking
+      | Some _ -> flushWhileRunning tracer recording.slowNotice
       | None -> fun () -> Task.FromResult 0
 
     match mod'.exprs with
@@ -1564,45 +1558,6 @@ let execute
 /// `allowHarmful` is passed in rather than inherited from `parentState` so
 /// callers can turn on the escape hatch per-invocation (e.g. when Dark-side
 /// `run --allow-harmful` reaches `cliParseAndExecuteScript`).
-/// The trusted UI callback asked about <param rules> for the script <param name>: as a process of
-/// its own when there is a scheduler, so a key or a budget wake-up resumes the prompt and never
-/// the suspended guest.
-let private askThrough
-  (branchState : RT.ExecutionState)
-  (callerAccess : Permission.Access)
-  (name : string)
-  (callback : RT.Applicable)
-  (rules : List<string>)
-  : Task<int64> =
-  let argument =
-    DTuple(DString name, DList(VT.string, Items(List.map DString rules)), [])
-  let answer =
-    match Scheduler.Scheduler.Current, Scheduler.Scheduler.CurrentProcess with
-    | Some scheduler, Some parent ->
-      let state = { branchState with access = callerAccess }
-      let instructions = Exe.instructionsForApply callback argument
-      let child =
-        scheduler.Spawn(
-          state,
-          (None, instructions),
-          Scheduler.EntryExpr,
-          Some parent.id,
-          keepResult = false
-        )
-      scheduler.Await child
-    | _ ->
-      Exe.executeApplicable
-        branchState
-        callerAccess
-        callback
-        (NEList.singleton argument)
-  task {
-    match! answer with
-    | Ok(DInt64 choice) -> return choice
-    | _ -> return 0L
-  }
-
-
 let createBranchState (parentState : RT.ExecutionState) (allowHarmful : bool) =
   let state = childState parentState pmRT Exe.noTracing
   { state with allowHarmful = allowHarmful }
@@ -1631,11 +1586,7 @@ let private createGuestState
     guest
   else
     { guest with
-        access =
-          guest.access
-          |> Permission.Access.constrainBy (
-            parentState.permissionAccess callerAccess
-          ) }
+        access = guest.access |> Permission.Access.constrainBy callerAccess }
 
 /// Dark wraps scripts in a function that receives their arguments.
 /// Look inside that wrapper for upfront checks. Leave functions returned
@@ -1693,10 +1644,7 @@ let private reviewIdentity filename code (mod' : Utils.CliScript.PTCliScriptModu
 let private runGuest
   (exeState : RT.ExecutionState)
   (callerAccess : Permission.Access)
-  (branchState : RT.ExecutionState)
-  (runGrants : Permission.Policy)
   (denied : ResizeArray<RT.PermissionDenialRecord>)
-  (ask : Option<RT.Applicable>)
   (filename : string)
   (code : string)
   (input : LibDB.Traces.ScriptOrEvalInput)
@@ -1706,11 +1654,7 @@ let private runGuest
   (mod' : Utils.CliScript.PTCliScriptModule)
   : Task<Dval> =
   let guest = createGuestState exeState callerAccess mod' input
-  let exeState =
-    { guest with
-        deniedRequests = denied
-        runGrants = runGrants
-        access = Permission.Access.grantRun runGrants guest.access }
+  let exeState = { guest with deniedRequests = denied }
   let name, hash, script = reviewIdentity filename code mod'
   let localFns = mod'.fns @ mod'.submodules.fns
   let load hash =
@@ -1723,38 +1667,17 @@ let private runGuest
       exeState.values.secret
       exeState.packagePolicy
       (scriptEntryBodies mod')
-  let waiting = ref 0
-  let ask =
-    ask
-    |> Option.map (fun callback rules ->
-      task {
-        System.Threading.Interlocked.Increment(&waiting.contents) |> ignore<int>
-        try
-          return! askThrough branchState callerAccess name callback rules
-        finally
-          System.Threading.Interlocked.Decrement(&waiting.contents) |> ignore<int>
-      })
-  let recording = { recording with asking = fun () -> waiting.Value > 0 }
-  let cancelledResult = resultError (ExecutionError.toDT ExecutionError.Cancelled)
-  let finish cancelled execResult =
-    match execResult with
-    | Ok result -> resultOk (RT2DT.Dval.toDT result)
-    | Error _ when cancelled () -> cancelledResult
-    | Error(e, callStack) ->
-      ExecutionError.classify denied e
-      |> ExecutionError.withCallStack callStack
-      |> ExecutionError.withLambdaLines mod'.sourceRanges
-      |> ExecutionError.toDT
-      |> resultError
+  let exeState = LibDB.PermissionReview.configure exeState name hash script known
   task {
-    let! configured =
-      LibDB.PermissionReview.configure exeState name hash script known ask
-    let exeState, cancelled = configured
-    if cancelled () then
-      return cancelledResult
-    else
-      let! execResult = executeWith exeState mod' input recording None
-      return finish cancelled execResult
+    match! executeWith exeState mod' input recording None with
+    | Ok result -> return resultOk (RT2DT.Dval.toDT result)
+    | Error(e, callStack) ->
+      return
+        ExecutionError.classify denied e
+        |> ExecutionError.withCallStack callStack
+        |> ExecutionError.withLambdaLines mod'.sourceRanges
+        |> ExecutionError.toDT
+        |> resultError
   }
 
 
@@ -1764,8 +1687,7 @@ let private recordingOf (traceID : Dval) (slowNotice : Dval) : Recording =
       match C2DT.Option.fromDT D.uuid traceID with
       | Some id -> AT.TraceID.fromUUID id
       | None -> AT.TraceID.create ()
-    slowNotice = C2DT.Option.fromDT D.string slowNotice
-    asking = fun () -> false }
+    slowNotice = C2DT.Option.fromDT D.string slowNotice }
 
 /// The body of `cliParseAndExecuteScript`.
 let private runScript
@@ -1779,25 +1701,10 @@ let private runScript
   (code : string)
   (scriptArgs : List<Dval>)
   (allowHarmful : bool)
-  (runGrantsValue : Dval)
-  (askValue : Dval)
   (traceIDValue : Dval)
   (slowNoticeValue : Dval)
   : Task<Dval> =
   task {
-    let ask =
-      match askValue with
-      | DEnum(_, _, _, "None", []) -> None
-      | DEnum(_, _, _, "Some", [ DApplicable callback ]) -> Some callback
-      | _ -> incorrectArgs ()
-    let runGrants = PolicyDT.Policy.fromDT runGrantsValue
-    let grants, denies = Permission.Policy.rules runGrants
-    if
-      (ask.IsSome || not (List.isEmpty grants && List.isEmpty denies))
-      && not exeState.canManagePolicies
-    then
-      RT.RuntimeError.TrustedCommandOnly RT.RuntimeError.TrustedCommands.RunApprovals
-      |> RT.raiseRTE
     // Attribute the run to the calling account so the trace
     // insert can stamp `traces.account_id`. None passes through
     // (anonymous runs, tests).
@@ -1855,10 +1762,7 @@ let private runScript
               runGuest
                 exeState
                 callerAccess
-                branchState
-                runGrants
                 denied
-                ask
                 filename
                 code
                 input
@@ -2091,16 +1995,6 @@ let fns () : List<BuiltInFn> =
             TBool
             "Opt out of Harmful-deprecation halting (see docs/deprecation)"
           Param.make
-            "runGrants"
-            (TCustomType(NR.ok (PolicyDT.Policy.typeName ()), []))
-            "Access approved by the user for this run only"
-          Param.make
-            "askPermission"
-            (TypeReference.option (
-              TFn(NEList.singleton (TTuple(TString, TList TString, [])), TInt64)
-            ))
-            "Trusted UI callback: cancel, allow this run, or remember"
-          Param.make
             "traceID"
             (TypeReference.option TUuid)
             "the id to record this run under; None picks one. An existing run's id resumes it"
@@ -2128,8 +2022,6 @@ let fns () : List<BuiltInFn> =
              DString code
              DList(_vtTODO, Items(scriptArgs))
              DBool allowHarmful
-             runGrantsValue
-             askValue
              traceID
              slowNotice |] ->
           runScript
@@ -2143,8 +2035,6 @@ let fns () : List<BuiltInFn> =
             code
             scriptArgs
             allowHarmful
-            runGrantsValue
-            askValue
             traceID
             slowNotice
           |> LibExecution.Pending.ofTask
@@ -2429,10 +2319,6 @@ let fns () : List<BuiltInFn> =
             TBool
             "Opt out of Harmful-deprecation halting (see docs/deprecation)"
           Param.make
-            "runGrants"
-            (TCustomType(NR.ok (PolicyDT.Policy.typeName ()), []))
-            "Access approved by the user for this evaluation only"
-          Param.make
             "traceID"
             (TypeReference.option TUuid)
             "the id to record this run under; None picks one. An existing run's id resumes it"
@@ -2465,18 +2351,8 @@ let fns () : List<BuiltInFn> =
              DUuid branchId
              DString expression
              DBool allowHarmful
-             runGrantsValue
              traceID
              slowNotice |] ->
-          let runGrants = PolicyDT.Policy.fromDT runGrantsValue
-          let grants, denies = Permission.Policy.rules runGrants
-          if
-            not (List.isEmpty grants && List.isEmpty denies)
-            && not exeState.canManagePolicies
-          then
-            RT.RuntimeError.TrustedCommandOnly
-              RT.RuntimeError.TrustedCommands.EvalApprovals
-            |> RT.raiseRTE
           task {
             // Attribute the run to the calling account so the trace
             // insert can stamp `traces.account_id`.
@@ -2515,11 +2391,7 @@ let fns () : List<BuiltInFn> =
                     // remains locked down.
                     let guest =
                       createGuestState exeState callerVM.activeAccess mod' input
-                    let exeState =
-                      { guest with
-                          deniedRequests = denied
-                          runGrants = runGrants
-                          access = Permission.Access.grantRun runGrants guest.access }
+                    let exeState = { guest with deniedRequests = denied }
                     match!
                       executeWith
                         exeState

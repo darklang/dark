@@ -27,7 +27,15 @@ type Approval =
 
 type ScopedKey = Option<Guid> * string
 
-type Store = { instance : P.Policy; approvals : Map<ScopedKey, Approval> }
+/// An allow rule that stops applying at `until`, in Unix seconds. `name` is the approval it
+/// belongs to; None is the instance policy.
+type Expiry =
+  { accountID : Option<Guid>; name : Option<string>; rule : P.Rule; until : int64 }
+
+type Store =
+  { instance : P.Policy
+    approvals : Map<ScopedKey, Approval>
+    expiries : List<Expiry> }
 
 let private scopedKey (accountID : Option<Guid>) (key : string) : ScopedKey =
   accountID, key
@@ -45,11 +53,12 @@ let private scopedEntries
 let private magic = "DARK-POLICIES"
 
 /// Only the current policy format is supported; other versions are rejected.
-let formatVersion = 12
+let formatVersion = 13
 
 let private fileName = "policies.bin"
 
-let empty : Store = { instance = P.Policy.denyAll; approvals = Map.empty }
+let empty : Store =
+  { instance = P.Policy.denyAll; approvals = Map.empty; expiries = [] }
 
 // ── codec ─────────────────────────────────────────────────────────────────────
 
@@ -111,6 +120,18 @@ let private readApproval (reader : BinaryReader) : Approval =
     fingerprint = readIdentifier reader "fingerprint"
     explicitRules = reader.ReadBoolean() }
 
+let private writeExpiry (writer : BinaryWriter) (expiry : Expiry) =
+  Option.write writer Guid.write expiry.accountID
+  Option.write writer String.write expiry.name
+  PolicyBin.writeRule writer expiry.rule
+  writer.Write expiry.until
+
+let private readExpiry (reader : BinaryReader) : Expiry =
+  { accountID = Option.read reader Guid.read
+    name = Option.read reader String.read
+    rule = PolicyBin.readRule reader
+    until = reader.ReadInt64() }
+
 let toBytes (store : Store) : byte[] =
   use stream = new MemoryStream()
   use writer = new BinaryWriter(stream)
@@ -118,6 +139,7 @@ let toBytes (store : Store) : byte[] =
   writer.Write formatVersion
   PolicyBin.write writer store.instance
   writeEntries writer writeScopedKey writeApproval store.approvals
+  List.write writer writeExpiry store.expiries
   writer.Flush()
   stream.ToArray()
 
@@ -132,9 +154,10 @@ let fromBytes (bytes : byte[]) : Store =
   let instance = PolicyBin.read reader
   let approvals =
     readEntries reader "approval" (readScopedKey "approval") readApproval
+  let expiries = List.read reader readExpiry
   if stream.Position <> stream.Length then
     raiseFormatError "Trailing bytes in policy store"
-  { instance = instance; approvals = approvals }
+  { instance = instance; approvals = approvals; expiries = expiries }
 
 /// Opaque identity of the entire reviewed policy, including grants and revocations.
 let reviewToken (store : Store) : string =
@@ -160,8 +183,22 @@ let storedVersion (bytes : byte[]) : Option<int> =
 let private cacheLock = obj ()
 
 let mutable private cache
-  : Option<Result<string, string> * Option<struct (int64 * int64 * int64)> * Store> =
+  : Option<Result<string, string> *
+    Option<struct (int64 * int64 * int64)> *
+    int64 *
+    Store> =
   None
+
+let now () : int64 = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+
+/// When the next of <param store>'s expiries passes: a read after it gets a new store, so whoever
+/// keeps a state built from this one (a running server) builds it again.
+let private nextExpiry (store : Store) : int64 =
+  let at = now ()
+  store.expiries
+  |> List.map _.until
+  |> List.filter (fun until -> until > at)
+  |> List.fold min Int64.MaxValue
 
 /// Read the host policy. Missing, malformed, or unreadable state is
 /// restrictive and never restores authority.
@@ -171,8 +208,8 @@ let get (paths : ProtectedPaths) : Store =
   let stamp = LocalFile.stamp paths fileName
   lock cacheLock (fun () ->
     match cache with
-    | Some(directory, cachedStamp, store) when
-      directory = paths.policyDirectory && cachedStamp = stamp
+    | Some(directory, cachedStamp, until, store) when
+      directory = paths.policyDirectory && cachedStamp = stamp && now () < until
       ->
       store
     | _ ->
@@ -186,8 +223,33 @@ let get (paths : ProtectedPaths) : Store =
         // A present but inaccessible policy file must not restore authority.
         | LocalFile.Missing
         | LocalFile.Unreadable _ -> empty
-      cache <- Some(paths.policyDirectory, stamp, store)
+      cache <- Some(paths.policyDirectory, stamp, nextExpiry store, store)
       store)
+
+/// <param store> without the allow rules whose expiry has passed at <param at>.
+let withoutExpired (at : int64) (store : Store) : Store =
+  let expired = store.expiries |> List.filter (fun e -> e.until <= at)
+  if List.isEmpty expired then
+    store
+  else
+    let drop accountID name policy =
+      let gone =
+        expired
+        |> List.filter (fun e -> e.accountID = accountID && e.name = name)
+        |> List.map _.rule
+      let allow, deny = P.Policy.rules policy
+      P.Policy.create
+        (allow |> List.filter (fun r -> not (List.contains r gone)))
+        deny
+    { store with
+        instance = drop None None store.instance
+        approvals =
+          store.approvals
+          |> Map.mapWithIndex (fun (accountID, name) approval ->
+            { approval with policy = drop accountID (Some name) approval.policy }) }
+
+/// The policy as it applies now: what [get] reads, without the rules that expired.
+let current (paths : ProtectedPaths) : Store = withoutExpired (now ()) (get paths)
 
 let private writeFile (paths : ProtectedPaths) (store : Store) : unit =
   LocalFile.writeAtomic paths fileName (toBytes store)
@@ -226,6 +288,36 @@ let private getForWrite (paths : ProtectedPaths) : Store =
       $"The policy file {where} exists but cannot be read ({why}); refusing to overwrite it."
       []
 
+/// The allow rules of <param store> an expiry for <param accountID> and <param name> can apply to.
+let private allowedFor
+  (store : Store)
+  accountID
+  (name : Option<string>)
+  : List<P.Rule> =
+  let policy =
+    match name with
+    | None -> Some store.instance
+    | Some name ->
+      Map.tryFind (accountID, name) store.approvals |> Option.map _.policy
+  policy |> Option.map (P.Policy.rules >> fst) |> Option.defaultValue []
+
+/// The expiries of <param after>, once a change from <param before>: a rule the change added
+/// (an expired one allowed again, too) has none until one is set, a removed rule takes its
+/// expiry with it, and an expired one is kept a week to show.
+let private settleExpiries (before : Store) (after : Store) : Store =
+  let at = now ()
+  let was = withoutExpired at before
+  let added (e : Expiry) =
+    List.contains e.rule (allowedFor after e.accountID e.name)
+    && not (List.contains e.rule (allowedFor was e.accountID e.name))
+  let holds (e : Expiry) = List.contains e.rule (allowedFor after e.accountID e.name)
+  { after with
+      expiries =
+        after.expiries
+        |> List.filter (fun e ->
+          not (added e)
+          && (holds e || (e.until <= at && e.until > at - 7L * 86400L))) }
+
 /// One locked read-modify-write. The change may refuse (returning `Error`),
 /// in which case nothing is written.
 let private update
@@ -233,9 +325,10 @@ let private update
   (change : Store -> Result<Store, 'e>)
   : Result<unit, 'e> =
   LocalFile.withExclusiveLock paths (fun () ->
-    match change (getForWrite paths) with
+    let before = getForWrite paths
+    match change before with
     | Ok store ->
-      writeFile paths store
+      writeFile paths (settleExpiries before store)
       Ok()
     | Error e -> Error e)
 
@@ -338,14 +431,14 @@ let approvalsAreStale (paths : ProtectedPaths) (current : string) : bool =
 
 // ── reads ─────────────────────────────────────────────────────────────────────
 
-let instancePolicy (paths : ProtectedPaths) : P.Policy = (get paths).instance
+let instancePolicy (paths : ProtectedPaths) : P.Policy = (current paths).instance
 
 /// Return only this account's approvals from the supplied store.
 let namedApprovalsInStore accountID (store : Store) : Map<string, Approval> =
   scopedEntries accountID store.approvals
 
 let namedApprovals (paths : ProtectedPaths) accountID : Map<string, Approval> =
-  namedApprovalsInStore accountID (get paths)
+  namedApprovalsInStore accountID (current paths)
 
 let packagePolicies (paths : ProtectedPaths) accountID : Map<string, P.Policy> =
   namedApprovals paths accountID |> Map.map (fun approval -> approval.policy)
@@ -489,6 +582,37 @@ let rememberReviewed
         explicitRules = true }
     { store with approvals = Map.add key approval store.approvals })
 
+/// Make <param rules> of the instance policy (<param name> None) or of the approval <param name>
+/// stop applying at <param until>, or, with None, apply until removed.
+let setExpiry
+  (paths : ProtectedPaths)
+  (accountID : Option<Guid>)
+  (name : Option<string>)
+  (rules : List<P.Rule>)
+  (until : Option<int64>)
+  : unit =
+  let accountID = if Option.isNone name then None else accountID
+  set paths (fun store ->
+    let others =
+      store.expiries
+      |> List.filter (fun e ->
+        not (
+          e.accountID = accountID && e.name = name && List.contains e.rule rules
+        ))
+    let added =
+      match until with
+      | Some until ->
+        rules
+        |> List.map (fun rule ->
+          { accountID = accountID; name = name; rule = rule; until = until })
+      | None -> []
+    { store with expiries = others @ added })
+
+/// The expiries for the instance policy and <param accountID>'s approvals.
+let expiries (paths : ProtectedPaths) (accountID : Option<Guid>) : List<Expiry> =
+  (get paths).expiries
+  |> List.filter (fun e -> Option.isNone e.name || e.accountID = accountID)
+
 // ── guest execution ───────────────────────────────────────────────────────────
 
 /// Build a guest invocation from instance defaults and named approvals.
@@ -499,7 +623,7 @@ let guestState
   (state : RT.ExecutionState)
   : RT.ExecutionState =
   let bundled = state.isBundledPackageFn
-  let snapshot = get state.host.protectedPaths
+  let snapshot = current state.host.protectedPaths
   let fingerprint = lazy (builtinFingerprint state.fns.builtIn)
   let own = Set.ofList ownFns
   let lookup name (RT.Hash hash as fnHash) =
@@ -523,9 +647,7 @@ let guestState
   { state with
       accountID = accountID
       canManagePolicies = false
-      packagePolicy = lookup
-      permissionAccess = fun access -> access
-      requestPermission = None }
+      packagePolicy = lookup }
   |> Execution.setInstancePolicy snapshot.instance
 
 /// Test runs have an allow-all instance boundary without changing the saved
