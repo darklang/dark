@@ -27,8 +27,7 @@ type private Known =
 
 /// Follow only unconditional calls and branches whose conditions are literals.
 /// Unknown branches, callbacks and deferred bodies are left to runtime checks.
-/// A secret is followed into what holds it, to the sink it reaches: signing, a child's env, or
-/// a request to a known url.
+/// A secret is followed into what holds it, to the sink it reaches: signing, or a child's env.
 let preflight
   (load : PackagePermissions.LoadFn)
   (secret : RT.Hash -> Option<RT.SecretRef>)
@@ -46,19 +45,6 @@ let preflight
     | "runtimeEnvironmentGet", [ Known.Text name ] ->
       add entry (P.Request.env P.AccessKind.Read name)
     | "runtimeEnvironmentGetAll", _ -> add entry (Ok P.Request.envList)
-    | ("httpClientRequest" | "httpClientStream" | "httpClientRequestWithSecrets" | "httpClientStreamWithSecrets"),
-      Known.Text method :: Known.Text url :: rest ->
-      add entry (P.Request.http method url)
-      match
-        List.tryLast rest, System.Uri.TryCreate(url, System.UriKind.Absolute)
-      with
-      | Some(Known.Secrets secrets), (true, uri) ->
-        secrets
-        |> List.iter (fun s ->
-          add
-            entry
-            (Ok(P.Request.secret s.name (Some(P.SecretTarget.Host uri.Host)))))
-      | _ -> ()
     | "secretHmac", Known.Secrets secrets :: _ ->
       secrets |> List.iter (fun s -> add entry (Ok(P.Request.secret s.name None)))
     | "runtimeChildStartWithSecrets",

@@ -69,6 +69,9 @@ type RequestError =
   /// Occurs when the request method is not invalid.
   | BadMethod
 
+  /// This runtime has no HTTP client: the browser build, for now.
+  | NotAvailable
+
   /// Occurs when a request was redirected more times than <fn Middleware.followRedirects> allows
   | TooManyRedirects
 
@@ -123,6 +126,7 @@ let toString(e: RequestError): String =
     | IoFailure(authority, detail) -> "Request to " + authority + " failed: " + detail
   | TlsError(message) -> message
   | BadMethod -> "Bad Method"
+  | NotAvailable -> "HTTP isn't available in the browser build yet"
   | TooManyRedirects -> "Too many redirects"
   | Decode(message) -> message
   | BadJson(e) -> display(e)
@@ -145,7 +149,7 @@ type RetryPolicy =
 
 
 /// A request on its way out: what a <type Send> takes and a <type Middleware> may rewrite. The
-/// same fields as a server's <type Stdlib.Http.Request>, and what the host does beyond one send.
+/// same fields as a server's <type Stdlib.Http.Request>, and what <fn sendRaw> does beyond one send.
 /// A middleware sets the last three, and the one listed last wins; one you set yourself wins
 /// over them all (<fn client>).
 type Request =
@@ -169,12 +173,12 @@ type Request =
     retry: Option<RetryPolicy>
 
     /// Headers for one origin only, as {{(origin, name, value)}}. Each time the request is sent,
-    /// including redirects and retries, the host adds a header if the url has that origin and
+    /// including redirects and retries, a header is added if the url has that origin and
     /// the request has no header of that name. Set by <fn Middleware.headerFor> and
     /// <fn Middleware.bearer>.
     originHeaders: List<(String * String * String)>
 
-    /// Whether the host undoes a gzip or brotli {{Content-Encoding}} on the body. Set by
+    /// Whether a gzip {{Content-Encoding}} on the body is undone. Set by
     /// <fn Middleware.decompress>.
     decompress: Bool }
 
@@ -284,38 +288,433 @@ type Send<'body> = Request -> Result<Response<'body>, RequestError>
 type Middleware<'inner, 'outer> = Send<'inner> -> Send<'outer>
 
 
-/// The builtins' retries and first delay for <param req>'s <type RetryPolicy>.
-let __retryArgs(req: Request): (Int64 * Int64) =
-  match req.retry with
-  | Some(r) ->
-    let retries = if r.attempts > 1 then r.attempts - 1 else 0
-    (retries, r.delayMs)
-  | None -> (0, 0)
+/// One send of an exchange, what <fn sendRaw> hands the host each time: the request as it goes
+/// out this time, what is left of the exchange's time, and how long to wait before sending.
+type Hop =
+  { method: String
+
+    url: String
+
+    headers: List<(String * String)>
+
+    body: Bytes
+
+    /// What is left of the exchange's time in milliseconds; {{None}} is the host's default
+    /// (30 seconds), and 0 is no limit.
+    timeoutMs: Option<Int64>
+
+    /// How long to wait before sending, which counts against the time.
+    waitMs: Int64
+
+    /// Wait a random point in the upper half of <var waitMs> instead, so clients that failed
+    /// together do not all come back together.
+    jitter: Bool }
+
+
+/// What one send answered: its <var result>, what is left of the exchange's time (0 when it has
+/// no limit), and the host's clock when it came, in Unix milliseconds, which a dated
+/// {{Retry-After}} is read against.
+type Sent<'body> =
+  { result: Result<Response<'body>, RequestError>
+    timeLeftMs: Int64
+    atMs: Int64 }
+
+
+module Exchange =
+  /// What a request asks of its exchange beyond the first send.
+  type Policy =
+    { redirects: Int64
+      retries: Int64
+      delayMs: Int64
+      originHeaders: List<(String * String * String)> }
+
+
+  let policy(req: Request): Policy =
+    let retries =
+      match req.retry with
+      | Some(r) -> if r.attempts > 1 then r.attempts - 1 else 0
+      | None -> 0
+
+    let delayMs =
+      match req.retry with
+      | Some(r) -> r.delayMs
+      | None -> 0
+
+    Policy
+      { redirects = Option.withDefault(req.redirects, 0)
+        retries = retries
+        delayMs = delayMs
+        originHeaders = req.originHeaders }
+
+
+  let first(req: Request): Hop =
+    Hop
+      { method = req.method
+        url = req.url
+        headers = req.headers
+        body = req.body
+        timeoutMs = req.timeoutMs
+        waitMs = 0
+        jitter = false }
+
+
+  /// GET or HEAD with no body: the request is a read, and so is every hop it makes.
+  let isRead(req: Request): Bool =
+    let method = String.toUppercase(req.method)
+    (method == "GET" || method == "HEAD") && Bytes.isEmpty(req.body)
+
+
+  let headerValue(name: String, headers: List<(String * String)>): Option<String> =
+    let wanted = String.toLowercase(name)
+    headers
+    |> List.filterMap(fun h ->
+      let (k, v) = h
+      if String.toLowercase(k) == wanted then Some(v) else None)
+    |> List.head
+
+
+  let without(names: List<String>, headers: List<(String * String)>): List<(String * String)> =
+    let names = List.map(names, fun n -> String.toLowercase(n))
+    List.filter(headers, fun h ->
+      let (k, _) = h
+      Bool.not(List.contains(names, String.toLowercase(k))))
+
+
+  /// <param hop>'s headers, plus each origin header whose origin is the hop's url, unless the
+  /// hop has a header of that name already. Worked out for every send, so a header for one
+  /// origin does not follow a redirect to another.
+  let withOriginHeaders(originHeaders: List<(String * String * String)>, hop: Hop): Hop =
+    match originHeaders with
+    | [] -> hop
+    | _ ->
+      match Middleware.__origin(hop.url) with
+      | Some(here) ->
+        let added = List.filterMap(originHeaders, fun h ->
+          let (origin, name, value) = h
+          if origin == here && Option.isNone(headerValue(name, hop.headers)) then
+            Some((name, value))
+          else
+            None)
+
+        { hop with headers = List.concat(hop.headers, added) }
+      | None -> hop
+
+
+  /// The next send after <param status>, when it is a redirect with a {{Location}}: there,
+  /// resolved against where this one went. As fetch and curl -L do, a POST after a 301 or 302,
+  /// and anything but a GET or HEAD after a 303, becomes a GET with no body; otherwise the
+  /// method and body are kept. Credentials and cookies stay behind when it leaves the origin.
+  let redirectOf(hop: Hop, status: Int64, headers: List<(String * String)>): Option<Hop> =
+    let redirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308
+    match if redirect then headerValue("Location", headers) else None with
+    | Some(location) ->
+      match Url.parse(hop.url), Url.parseReference(String.trim(location)) with
+      | Ok(from), Ok(ref) ->
+        let next = Url.toString(Url.resolve(from, ref))
+        let method = String.toUppercase(hop.method)
+        let asGet =
+          if status == 301 || status == 302 then
+            method == "POST"
+          else if status == 303 then
+            method != "GET" && method != "HEAD"
+          else
+            false
+
+        let headers =
+          if asGet then
+            without(
+              [ "Content-Type"
+                "Content-Length"
+                "Content-Encoding"
+                "Content-Language"
+                "Content-Location" ],
+              hop.headers)
+          else
+            hop.headers
+
+        let headers =
+          if Middleware.__origin(hop.url) == Middleware.__origin(next) then
+            headers
+          else
+            without([ "Authorization", "Cookie", "Proxy-Authorization" ], headers)
+
+        Some(
+          { hop with
+              method = if asGet then "GET" else hop.method
+              url = next
+              headers = headers
+              body = if asGet then Bytes.empty else hop.body })
+      | _ -> None
+    | _ -> None
+
+
+  /// RFC 9110's idempotent methods: sending one twice does what sending it once does.
+  let isIdempotent(method: String): Bool =
+    List.contains(
+      [ "GET", "HEAD", "PUT", "DELETE", "OPTIONS", "TRACE" ],
+      String.toUppercase(method))
+
+
+  let retryableStatus(status: Int64): Bool =
+    status == 429 || status == 502 || status == 503 || status == 504
+
+
+  let retryableError(e: RequestError): Bool =
+    match e with
+    | Timeout -> true
+    | NetworkError(_) -> true
+    | _ -> false
+
+
+  /// The longest a retry waits, whatever a {{Retry-After}} asks.
+  let longestWaitMs(): Int64 =
+    60000
+
+
+  let monthNumber(name: String): Option<Int64> =
+    let months =
+      [ "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec" ]
+
+    List.indexOf(months, String.toLowercase(name)) |> Option.map(fun i -> i + 1)
+
+
+  /// An HTTP date ({{Wed, 21 Oct 2015 07:28:00 GMT}}) in Unix milliseconds.
+  let httpDateMs(value: String): Option<Int64> =
+    match String.split(String.trim(value), " ") with
+    | [_weekday, day, month, year, time, "GMT"] ->
+      match Int64.parse(day), monthNumber(month), Int64.parse(year), String.split(time, ":") with
+      | Ok(day), Some(month), Ok(year), [h, m, s] ->
+        match Int64.parse(h), Int64.parse(m), Int64.parse(s) with
+        | Ok(h), Ok(m), Ok(s) ->
+          if year < 1970 || year > 9999 || day < 1 || day > 31 || h > 23 || m > 59 || s > 60 then
+            None
+          else
+            let days = DateTime.__daysFromCivil(year, month, day)
+            Some((((days * 24 + h) * 60 + m) * 60 + s) * 1000)
+        | _ -> None
+      | _ -> None
+    | _ -> None
+
+
+  /// How long a {{Retry-After}} asks for, read against <param atMs>, the host's clock when it
+  /// came: seconds, or an HTTP date. At most <fn longestWaitMs>.
+  let retryAfterMs(headers: List<(String * String)>, atMs: Int64): Option<Int64> =
+    match headerValue("Retry-After", headers) with
+    | Some(value) ->
+      match Int64.parse(String.trim(value)) with
+      | Ok(seconds) ->
+        if seconds < 0 then
+          None
+        else if seconds > 60 then
+          Some(longestWaitMs())
+        else
+          Some(seconds * 1000)
+      | Error(_) ->
+        match httpDateMs(value) with
+        | Some(at) ->
+          let ms = at - atMs
+          if ms < 0 then
+            Some(0)
+          else if ms > longestWaitMs() then
+            Some(longestWaitMs())
+          else
+            Some(ms)
+        | None -> None
+    | None -> None
+
+
+  /// The wait before retry <param n> (0 for the first): <param delayMs> doubled <param n> times,
+  /// up to <fn longestWaitMs>.
+  let backoffMs(delayMs: Int64, n: Int64): Int64 =
+    let start =
+      if delayMs < 0 then
+        0
+      else if delayMs > longestWaitMs() then
+        longestWaitMs()
+      else
+        delayMs
+
+    let loop(ms: Int64, left: Int64): Int64 =
+      if left <= 0 || ms >= longestWaitMs() then ms else loop(ms * 2, left - 1)
+
+    let ms = loop(start, n)
+    if ms > longestWaitMs() then longestWaitMs() else ms
+
+
+  /// Whether a wait of <param ms> leaves time to send: <param left> is what is left, 0 for no
+  /// limit.
+  let fits(ms: Int64, left: Int64): Bool =
+    left == 0 || ms < left
+
+
+  /// What is left of the time as the next hop takes it.
+  let remaining(left: Int64): Option<Int64> =
+    Some(left)
+
+
+  /// Follow redirects and make retries as <param policy> allows, from <param hop>'s answer
+  /// <param sent>, each send through <param send>. A response left behind (a redirect, a 503
+  /// tried again) goes to <param drop>, which for a stream closes it. The answer is the last
+  /// hop and its response.
+  let settle(
+    policy: Policy,
+    send: Hop -> Sent<'body>,
+    drop: Response<'body> -> Unit,
+    hop: Hop,
+    redirects: Int64,
+    retries: Int64,
+    sent: Sent<'body>)
+    : Result<(Hop * Response<'body>), RequestError> =
+    let again = retries > 0 && isIdempotent(hop.method)
+    let backoff = backoffMs(policy.delayMs, policy.retries - retries)
+    let left = sent.timeLeftMs
+    match sent.result with
+    | Error(e) ->
+      if again && retryableError(e) && fits(backoff, left) then
+        let retry = { hop with timeoutMs = remaining(left), waitMs = backoff, jitter = true }
+        settle(policy, send, drop, hop, redirects, retries - 1, send(retry))
+      else
+        Error(e)
+    | Ok(r) ->
+      let next = if policy.redirects > 0 then redirectOf(hop, r.statusCode, r.headers) else None
+      match next with
+      | Some(next) ->
+        drop(r)
+        if redirects == 0 then
+          Error(RequestError.TooManyRedirects)
+        else
+          let next = { next with timeoutMs = remaining(left), waitMs = 0, jitter = false }
+          settle(policy, send, drop, next, redirects - 1, retries, send(next))
+      | None ->
+        if again && retryableStatus(r.statusCode) then
+          let (wait, jitter) =
+            match retryAfterMs(r.headers, sent.atMs) with
+            | Some(ms) -> (ms, false)
+            | None -> (backoff, true)
+
+          if fits(wait, left) then
+            drop(r)
+            let retry = { hop with timeoutMs = remaining(left), waitMs = wait, jitter = jitter }
+            settle(policy, send, drop, hop, redirects, retries - 1, send(retry))
+          else
+            Ok((hop, r))
+        else
+          Ok((hop, r))
+
+
+  /// <param req> sent through <param send>, redirects and retries included, answered with the
+  /// response of the hop it ended at. <param send> takes a hop as the request wrote it; the
+  /// origin headers are added here, for each hop.
+  let run(
+    req: Request,
+    send: Hop -> Sent<'body>,
+    drop: Response<'body> -> Unit,
+    sent: Sent<'body>)
+    : Result<Response<'body>, RequestError> =
+    let policy = policy(req)
+    let sendHop(hop: Hop): Sent<'body> = send(withOriginHeaders(policy.originHeaders, hop))
+    match settle(policy, sendHop, drop, first(req), policy.redirects, policy.retries, sent) with
+    | Ok((hop, r)) -> Ok({ r with url = hop.url })
+    | Error(e) -> Error(e)
+
+
+  /// The gzip stream <param data> (RFC 1952) inflated: its header skipped, its CRC-32 and length
+  /// checked.
+  let gunzip(data: Bytes): Result<Bytes, String> =
+    let at(i: Int64): Int64 = Compression.Inflate.byteAt(data, i)
+    let skipZeroTerminated(i: Int64): Int64 =
+      match Bytes.indexOfFrom(data, 0, i) with
+      | Some(end) -> end + 1
+      | None -> Bytes.length(data)
+
+    if Bytes.length(data) < 18 || at(0) != 31 || at(1) != 139 || at(2) != 8 then
+      Error("the body is not gzip")
+    else
+      let flags = at(3)
+      let start = 10
+      let start = if flags & 4 != 0 then start + 2 + at(start) + at(start + 1) * 256 else start
+      let start = if flags & 8 != 0 then skipZeroTerminated(start) else start
+      let start = if flags & 16 != 0 then skipZeroTerminated(start) else start
+      let start = if flags & 2 != 0 then start + 2 else start
+      match Compression.Inflate.run(data, start) with
+      | Error(e) -> Error("the gzip body does not decode: " + e)
+      | Ok((out, ending)) ->
+        let word(i: Int64): Int64 = ((at(i + 3) * 256 + at(i + 2)) * 256 + at(i + 1)) * 256 + at(i)
+        if ending + 8 > Bytes.length(data) then
+          Error("the gzip body ends early")
+        else if UInt32.toInt64(Checksum.crc32(out)) != word(ending) then
+          Error("the gzip body's checksum does not match")
+        else if Bytes.length(out) & 4294967295 != word(ending + 4) then
+          Error("the gzip body's length does not match")
+        else
+          Ok(out)
+
+
+  /// Whether <param r> carries a gzip body to undo: one {{Content-Encoding}}, and that gzip.
+  let isGzip(headers: List<(String * String)>): Bool =
+    let encodings = List.filter(headers, fun h ->
+      let (k, _) = h
+      String.toLowercase(k) == "content-encoding")
+
+    match encodings with
+    | [(_, v)] -> String.toLowercase(String.trim(v)) == "gzip"
+    | _ -> false
+
+
+  /// <param r> with a gzip body undone, when <param req> asked for it, and without the two headers
+  /// that described the encoded body.
+  let decoded(req: Request, r: Response<Bytes>): Result<Response<Bytes>, RequestError> =
+    if req.decompress && isGzip(r.headers) then
+      match gunzip(r.body) with
+      | Ok(body) ->
+        Ok(
+          { r with
+              body = body
+              headers = without([ "Content-Encoding", "Content-Length" ], r.headers) })
+      | Error(e) -> Error(RequestError.Decode(e))
+    else
+      Ok(r)
+
+
+  /// <param finish> applied to a read's answer once it lands, the result a read in flight too, so
+  /// a GET's redirects and retries are followed without waiting for it where it was sent.
+  let followRead(
+    first: Sent<Bytes>,
+    finish: Sent<Bytes> -> Result<Response<Bytes>, RequestError>)
+    : Result<Response<Bytes>, RequestError> =
+    __whenReady(first, finish)
+
+
+  let __send(hop: Hop): Sent<Bytes> =
+    Builtin.httpSend(hop)
+
+
+  let __open(hop: Hop): Sent<Stream<Bytes>> =
+    Builtin.httpOpen(hop)
 
 
 /// Send <param req> and read the whole response, with nothing on top: the headers go out as
-/// given and come back as the server sent them, and the host follows the redirects and makes
-/// the retries the request asks for, under its one timeout. What makes a request safe to send
-/// (a CR, LF or NUL in a header, the network guard, your grants) is checked below this, by the
-/// host, on every send, every redirect and retry included, so no middleware can get around it.
+/// given and come back as the server sent them. The redirects and retries the request asks for
+/// are made here, under its one timeout, each its own send. What makes a send safe (a CR, LF or
+/// NUL in a header, the network guard, your grants) is checked below this, by the host, on every
+/// send, each redirect and retry included: a redirect to another host needs a grant for that host.
 ///
 /// A GET or HEAD with no body is a read: it runs concurrently with what follows, and your code
 /// waits for the response where it first looks at it, so `List.map get urls` has every request
 /// in flight at once, up to 50 connections to any one host. Any other request is a write and
 /// runs in program order.
 let sendRaw(req: Request): Result<Response<Bytes>, RequestError> =
-  let (retries, delayMs) = __retryArgs(req)
-  Builtin.httpClientRequest(
-    req.method,
-    req.url,
-    req.headers,
-    req.body,
-    req.timeoutMs,
-    Option.withDefault(req.redirects, 0),
-    retries,
-    delayMs,
-    req.decompress,
-    req.originHeaders)
+  let keep(_r: Response<Bytes>): Unit = ()
+  let finish(sent: Sent<Bytes>): Result<Response<Bytes>, RequestError> =
+    match Exchange.run(req, Exchange.__send, keep, sent) with
+    | Ok(r) -> Exchange.decoded(req, r)
+    | Error(e) -> Error(e)
+
+  let first = Exchange.__send(Exchange.withOriginHeaders(req.originHeaders, Exchange.first(req)))
+  if Exchange.isRead(req) then
+    Exchange.followRead(first, finish)
+  else
+    finish(first)
 
 
 /// Where a secret goes in a request. The host fills its value in as each send goes out, after
@@ -377,20 +776,33 @@ let streamWithSecrets(
 
 /// <fn sendRaw>, with the body as a lazy stream: in program order, and the timeout covers the
 /// headers, not the body, so a long-lived stream is not cut off. A stream holds its connection
-/// until it is drained or closed, and counts against the host's 50 until then.
+/// until it is drained or closed, and counts against the host's 50 until then. A gzip body
+/// asked to be undone is read whole first.
 let streamRaw(req: Request): Result<Response<Stream<Bytes>>, RequestError> =
-  let (retries, delayMs) = __retryArgs(req)
-  Builtin.httpClientStream(
-    req.method,
-    req.url,
-    req.headers,
-    req.body,
-    req.timeoutMs,
-    Option.withDefault(req.redirects, 0),
-    retries,
-    delayMs,
-    req.decompress,
-    req.originHeaders)
+  let close(r: Response<Stream<Bytes>>): Unit = Stream.close(r.body)
+  let first = Exchange.__open(Exchange.withOriginHeaders(req.originHeaders, Exchange.first(req)))
+  match Exchange.run(req, Exchange.__open, close, first) with
+  | Ok(r) ->
+    if req.decompress && Exchange.isGzip(r.headers) then
+      let whole =
+        Response
+          { statusCode = r.statusCode
+            headers = r.headers
+            body = Stream.toBytes(r.body)
+            url = r.url }
+
+      match Exchange.decoded(req, whole) with
+      | Ok(d) ->
+        Ok(
+          Response
+            { statusCode = d.statusCode
+              headers = d.headers
+              body = Stream.fromList([ d.body ])
+              url = d.url })
+      | Error(e) -> Error(e)
+    else
+      Ok(r)
+  | Error(e) -> Error(e)
 
 
 module Middleware =
@@ -496,7 +908,7 @@ module Middleware =
 
 
   /// Every request may take at most <param ms> milliseconds, redirects and retries included,
-  /// which the host enforces: past it the answer is {{Timeout}}. For a stream it covers the
+  /// each send included: past it the answer is {{Timeout}}. For a stream it covers the
   /// headers, not the body. 0 is no limit. Listed after another, it wins.
   let timeout(ms: Int64): Middleware<'body, 'body> =
     onRequest(fun req -> { req with timeoutMs = Some(ms) })
@@ -579,15 +991,16 @@ module Middleware =
   /// or 302, and anything but a GET or HEAD after a 303, becomes a GET with no body; otherwise
   /// the method and body are kept. {{Authorization}}, {{Cookie}} and {{Proxy-Authorization}} are
   /// dropped when a hop leaves the origin, and a <fn headerFor> header goes only to its origin.
-  /// The host follows them, checking your grants and the network guard again for each hop, so a
-  /// GET through it is still in flight. In the default stack, with 10; listed after it,
+  /// Each hop is its own send, checked against your grants and the network guard for where it
+  /// goes, so a redirect to another host needs a grant for that host. A GET through it is still
+  /// in flight. In the default stack, with 10; listed after it,
   /// `followRedirects(0)` turns them off.
   let followRedirects(max: Int64): Middleware<'body, 'body> =
     onRequest(fun req -> { req with redirects = Some(max) })
 
 
   let __decompressed(req: Request): Request =
-    let wanted = ("Accept-Encoding", "gzip, br")
+    let wanted = ("Accept-Encoding", "gzip")
     let headers =
       match req.headers with
       | [] -> [ wanted ]
@@ -601,10 +1014,11 @@ module Middleware =
     { req with headers = headers, decompress = true }
 
 
-  /// Asks for a gzip or brotli body ({{Accept-Encoding: gzip, br}}, unless the request names
-  /// its own) and has the host decode one, so the body is what the server meant and the
-  /// {{Content-Encoding}} and {{Content-Length}} that described the encoded one are gone. Works
-  /// for a stream too. In the default stack; `client([])` leaves the body as it came.
+  /// Asks for a gzip body ({{Accept-Encoding: gzip}}, unless the request names its own) and
+  /// decodes one, so the body is what the server meant and the {{Content-Encoding}} and
+  /// {{Content-Length}} that described the encoded one are gone. The decoding runs in Dark and
+  /// is slow for a large body; a stream with a gzip body is read whole before it is decoded.
+  /// Not in the default stack.
   let decompress(): Middleware<'body, 'body> =
     onRequest(__decompressed)
 
@@ -618,7 +1032,7 @@ module Middleware =
   /// {{Retry-After}} asks, or else <param delayMs> doubled for each retry before, with some
   /// jitter; it gives up when that wait would pass the request's timeout, which covers every
   /// attempt (<fn timeout>). Any other method is sent once: sending a POST twice can do its work
-  /// twice. The host makes the retries, so a GET through it is still in flight. Listed after
+  /// twice. A GET through it is still in flight. Listed after
   /// another, it wins.
   let retry(attempts: Int64, delayMs: Int64): Middleware<'body, 'body> =
     onRequest(fun req ->
@@ -626,11 +1040,10 @@ module Middleware =
 
 
   /// The stack <fn request>, <fn get> and the rest send through: trim header names, refuse an
-  /// empty one (<fn refuseEmptyNames>), follow up to 10 redirects, and decode a gzip or brotli
-  /// body (<fn decompress>). All four keep a GET in flight. Build your own with <fn client>,
-  /// starting from this list or from nothing.
+  /// empty one (<fn refuseEmptyNames>), and follow up to 10 redirects. All three keep a GET in
+  /// flight. Build your own with <fn client>, starting from this list or from nothing.
   let defaults(): List<Middleware<'body, 'body>> =
-    [ trimNames(), refuseEmptyNames(), followRedirects(defaultRedirects), decompress() ]
+    [ trimNames(), refuseEmptyNames(), followRedirects(defaultRedirects) ]
 
 
 /// What <fn Middleware.defaults> does to a request, as one function: <fn request> and
@@ -641,7 +1054,6 @@ let __defaults(req: Request): Result<Request, RequestError> =
   if Middleware.__hasEmptyName(req) then
     Error(RequestError.BadHeader(BadHeader.EmptyKey))
   else
-    let req = Middleware.__decompressed(req)
     match req.redirects with
     | Some(_) -> Ok(req)
     | None -> Ok({ req with redirects = Some(Middleware.defaultRedirects) })

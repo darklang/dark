@@ -188,14 +188,13 @@ let readsOnly (effects : Set<Effect>) : bool =
   && Set.forall (fun effect -> isRead effect || effect = Effect.Raise) effects
 
 /// Builtins whose declared effect is not a read but some of whose calls are: the HTTP client's
-/// buffered call, whose GET or HEAD with no body is a read (`isReadMethod`; the interpreter
-/// reads the arguments). `Http` stays one word in the permission language (a policy allows a
+/// buffered send, whose GET or HEAD with no body is a read (`isReadMethod`; the interpreter
+/// reads the hop it is given). `Http` stays one word in the permission language (a policy allows a
 /// URL, not a method), so the read-ness of a GET is stated here, by the call, rather than by a
 /// second effect name every policy would have to know. The streaming call is not one: an open
 /// stream is not a value a read can hand back. A GET that carries a body is sent in order.
 let readsByMethod (builtinName : string) : bool =
-  builtinName = "httpClientRequest"
-  || builtinName = "httpClientRequestWithSecrets"
+  builtinName = "httpSend" || builtinName = "httpSendWithSecrets"
 
 /// GET or HEAD, in any case.
 let isReadMethod (method : string) : bool =

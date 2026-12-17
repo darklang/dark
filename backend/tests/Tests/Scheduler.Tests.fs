@@ -2519,10 +2519,10 @@ let private httpGetIsARead =
     let isRead (builtin : string) (method : string) =
       LibExecution.Effects.readsByMethod builtin
       && LibExecution.Effects.isReadMethod method
-    Expect.isTrue (isRead "httpClientRequest" "GET") "a GET is a read"
-    Expect.isTrue (isRead "httpClientRequest" "head") "so is a HEAD, in any case"
-    Expect.isFalse (isRead "httpClientRequest" "POST") "a POST keeps its order"
-    Expect.isFalse (isRead "httpClientStream" "GET") "an open stream is not a read"
+    Expect.isTrue (isRead "httpSend" "GET") "a GET is a read"
+    Expect.isTrue (isRead "httpSend" "head") "so is a HEAD, in any case"
+    Expect.isFalse (isRead "httpSend" "POST") "a POST keeps its order"
+    Expect.isFalse (isRead "httpOpen" "GET") "an open stream is not a read"
     Expect.isFalse (LibExecution.Effects.readsOnly http) "nor is every HTTP call"
   }
 

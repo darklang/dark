@@ -55,7 +55,7 @@ test noDisplayNameIsStale =
 
 // A known prefix of more than one word groups by the whole of it, not by its first word.
 test aMultiWordPrefixGroupsTogether =
-  [ "bigIntAdd", "bigIntParse", "int64Add", "httpClientRequest" ]
+  [ "bigIntAdd", "bigIntParse", "int64Add", "httpSend" ]
   |> List.map(fun n -> Cli.Builtins.extractGroup(n))
   |> Test.equal([ "bigInt", "bigInt", "int64", "http" ])
 

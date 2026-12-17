@@ -153,10 +153,8 @@ type Operation =
     url : string *
     headers : List<string * string> *
     body : byte[] *
-    /// How long the exchange may take, body included; `None` is the profile's own.
-    timeoutMs : Option<int> *
-    /// Undo a gzip or brotli `Content-Encoding` on the body.
-    decompress : bool
+    /// How long the send may take, body included; `None` is the profile's own.
+    timeoutMs : Option<int>
   /// Open a streaming response; the handle in the reply reads from the
   /// host-owned stream table.
   | HttpStreamOpen of
@@ -166,9 +164,7 @@ type Operation =
     headers : List<string * string> *
     body : byte[] *
     /// How long the response's headers may take; `None` is the profile's own.
-    timeoutMs : Option<int> *
-    /// Undo a gzip or brotli `Content-Encoding` on the body.
-    decompress : bool
+    timeoutMs : Option<int>
   /// Bind an HTTP listener and return an opaque host-owned handle.
   | HttpServerBind of address : string * port : int
   /// <param env> is added to the environment the child inherits.
@@ -237,6 +233,8 @@ type HttpRequestError =
   /// The TLS handshake failed; the message says why, in words to act on.
   | TlsError of message : string
   | BadMethod
+  /// This host has no HTTP client: a browser tab, for now.
+  | NotAvailable
 
 type HttpResponse =
   { statusCode : int; headers : List<string * string>; body : byte[] }
@@ -399,9 +397,9 @@ let describeOperation (op : Operation) : string =
   | Operation.RuntimeHash -> "runtime-hash"
   | Operation.EnvGet name -> $"env-get {name}"
   | Operation.EnvList -> "env-list"
-  | Operation.HttpRequest(_, method, url, _, _, _, _) ->
+  | Operation.HttpRequest(_, method, url, _, _, _) ->
     $"http {method} {redactUrl url}"
-  | Operation.HttpStreamOpen(_, method, url, _, _, _, _) ->
+  | Operation.HttpStreamOpen(_, method, url, _, _, _) ->
     $"http-stream {method} {redactUrl url}"
   | Operation.HttpServerBind(address, port) -> $"http-server-bind {address}:{port}"
   | Operation.ChildStart(program, _, _, _) -> $"child-start {program}"

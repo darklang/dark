@@ -682,8 +682,7 @@ test theDefaultStack =
         __echo,
         __request("https://a.test/", [ (" Accept ", "Text/HTML") ]))
       |> __headers
-      |> Stdlib.Test.equal(
-        [ ("Accept", "Text/HTML"), ("Accept-Encoding", "gzip, br") ])
+      |> Stdlib.Test.equal([ ("Accept", "Text/HTML") ])
 
       __through(
         Stdlib.HttpClient.Middleware.defaults(),
@@ -716,7 +715,7 @@ test decompressAsksUnlessTheRequestDoes =
         __echo,
         __request("https://a.test/", []))
       |> __headers
-      |> Stdlib.Test.equal([ ("Accept-Encoding", "gzip, br") ])
+      |> Stdlib.Test.equal([ ("Accept-Encoding", "gzip") ])
 
       __through(
         [ Stdlib.HttpClient.Middleware.decompress() ],
@@ -1053,3 +1052,175 @@ test routerClientSendsInProcess =
         __request("/", []))
       |> __body
       |> Stdlib.Test.equal("GET for bob") ])
+
+
+test notAvailableSaysWhere =
+  Stdlib.HttpClient.toString(Stdlib.HttpClient.RequestError.NotAvailable)
+  |> Stdlib.Test.equal("HTTP isn't available in the browser build yet")
+
+
+let __hop(
+  method: String,
+  url: String,
+  headers: List<(String * String)>)
+  : Stdlib.HttpClient.Hop =
+  Stdlib.HttpClient.Hop
+    { method = method
+      url = url
+      headers = headers
+      body = Stdlib.Utf8.encode("b")
+      timeoutMs = None
+      waitMs = 0
+      jitter = false }
+
+
+let __next(
+  hop: Stdlib.HttpClient.Hop,
+  status: Int64,
+  location: String)
+  : Stdlib.HttpClient.Hop =
+  match Stdlib.HttpClient.Exchange.redirectOf(
+          hop,
+          status,
+          [ ("Location", location) ]) with
+  | Some(next) -> next
+  | None -> __hop("none", "", [])
+
+
+test redirectMethodsFollowFetchAndCurl =
+  let method(m: String, status: Int64): String =
+    (__next(__hop(m, "https://a.test/x", []), status, "/y")).method
+
+  Stdlib.Test.all(
+    [ method("POST", 301) |> Stdlib.Test.equal("GET")
+
+      method("POST", 302) |> Stdlib.Test.equal("GET")
+
+      method("PUT", 301) |> Stdlib.Test.equal("PUT")
+
+      method("DELETE", 302) |> Stdlib.Test.equal("DELETE")
+
+      method("PUT", 303) |> Stdlib.Test.equal("GET")
+
+      method("HEAD", 303) |> Stdlib.Test.equal("HEAD")
+
+      method("POST", 307) |> Stdlib.Test.equal("POST")
+
+      method("POST", 308) |> Stdlib.Test.equal("POST")
+
+      (__next(__hop("PUT", "https://a.test/x", []), 301, "/y")).body
+      |> Stdlib.Test.equal(Stdlib.Utf8.encode("b"))
+
+      (__next(__hop("POST", "https://a.test/x", []), 303, "/y")).body
+      |> Stdlib.Test.equal(Stdlib.Bytes.empty)
+
+      (__next(__hop("GET", "https://a.test/x/y", []), 302, "z?q=1")).url
+      |> Stdlib.Test.equal("https://a.test/x/z?q=1")
+
+      Stdlib.HttpClient.Exchange.redirectOf(
+        __hop("GET", "https://a.test/", []),
+        200,
+        [ ("Location", "/y") ])
+      |> Stdlib.Test.equal(None)
+
+      Stdlib.HttpClient.Exchange.redirectOf(
+        __hop("GET", "https://a.test/", []),
+        302,
+        [])
+      |> Stdlib.Test.equal(None) ])
+
+
+test redirectCredentialsStayOnTheirOrigin =
+  let credentials =
+    [ ("Authorization", "Bearer x")
+      ("Cookie", "c=1")
+      ("Proxy-Authorization", "Basic y")
+      ("Accept", "*/*") ]
+
+  let names(location: String): List<String> =
+    (__next(
+       __hop("GET", "https://a.test/x", credentials),
+       302,
+       location)).headers
+    |> Stdlib.List.map(fun h -> Stdlib.Tuple2.first(h))
+
+  Stdlib.Test.all(
+    [ names("/y")
+      |> Stdlib.Test.equal(
+        [ "Authorization", "Cookie", "Proxy-Authorization", "Accept" ])
+
+      names("http://a.test/y") |> Stdlib.Test.equal([ "Accept" ])
+
+      names("https://b.test/y") |> Stdlib.Test.equal([ "Accept" ])
+
+      names("https://a.test:8443/y") |> Stdlib.Test.equal([ "Accept" ]) ])
+
+
+test originHeadersGoToTheirOriginOnly =
+  let key = [ ("https://api.example.com:443", "X-Api-Key", "k3y") ]
+  let sent(
+    url: String,
+    headers: List<(String * String)>)
+    : List<(String * String)> =
+    (Stdlib.HttpClient.Exchange.withOriginHeaders(
+       key,
+       __hop("GET", url, headers))).headers
+
+  let k = [ ("X-Api-Key", "k3y") ]
+  Stdlib.Test.all(
+    [ sent("https://api.example.com/a", []) |> Stdlib.Test.equal(k)
+
+      sent("https://API.example.com:443/b", []) |> Stdlib.Test.equal(k)
+
+      sent("http://api.example.com/a", []) |> Stdlib.Test.equal([])
+
+      sent("https://api.example.com.evil.test/a", []) |> Stdlib.Test.equal([])
+
+      sent("https://api.example.com:8443/a", []) |> Stdlib.Test.equal([])
+
+      sent("https://api.example.com/a", [ ("x-api-key", "mine") ])
+      |> Stdlib.Test.equal([ ("x-api-key", "mine") ])
+
+      (Stdlib.HttpClient.Exchange.withOriginHeaders(
+         key,
+         __next(
+           __hop("GET", "https://api.example.com/a", []),
+           302,
+           "https://evil.test/steal"))).headers
+      |> Stdlib.Test.equal([]) ])
+
+
+test retryAfterIsSecondsOrADate =
+  let after(value: String): Option<Int64> =
+    Stdlib.HttpClient.Exchange.retryAfterMs(
+      [ ("Retry-After", value) ],
+      1445412480000)
+
+  Stdlib.Test.all(
+    [ after("0") |> Stdlib.Test.equal(Some(0))
+      after(" 2 ") |> Stdlib.Test.equal(Some(2000))
+      after("3600") |> Stdlib.Test.equal(Some(60000))
+      after("-1") |> Stdlib.Test.equal(None)
+      after("soon") |> Stdlib.Test.equal(None)
+      after("Wed, 21 Oct 2015 07:28:00 GMT") |> Stdlib.Test.equal(Some(0))
+      after("Wed, 21 Oct 2015 07:28:05 GMT") |> Stdlib.Test.equal(Some(5000))
+      Stdlib.HttpClient.Exchange.backoffMs(200, 0) |> Stdlib.Test.equal(200)
+      Stdlib.HttpClient.Exchange.backoffMs(200, 3) |> Stdlib.Test.equal(1600)
+      Stdlib.HttpClient.Exchange.backoffMs(200, 40)
+      |> Stdlib.Test.equal(60000) ])
+
+
+test gzipBodiesAreDecoded =
+  let gz =
+    Stdlib.Base64.decode(
+      "H4sICAAAAAAC/3gudHh0AMtIzcnJ11FIr8osUMhAsLkAhMLvxBgAAAA=")
+    |> Builtin.unwrap
+
+  Stdlib.Test.all(
+    [ Stdlib.HttpClient.Exchange.gunzip(gz)
+      |> Stdlib.Result.map(fun b -> Stdlib.Utf8.decodeWithReplacement(b))
+      |> Stdlib.Test.equal(Ok("hello, gzip hello, gzip\n"))
+
+      Stdlib.HttpClient.Exchange.gunzip(
+        Stdlib.Utf8.encode("plain text, not gzip at all"))
+      |> Stdlib.Test.equal(Error("the body is not gzip")) ])

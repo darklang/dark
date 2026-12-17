@@ -6406,16 +6406,20 @@ type ComputeOnly =
   /// of the first read any chunk of the spread makes, which the spread checks again before it
   /// takes a chunk, so every chunk it takes read one store (`Spread`).
   | WithStoreReads of snapshot : Lazy<int64>
-  /// Compute and nothing else: a chunk that cannot check the store, and a function of a read
-  /// that lands off the program's order (`Spread.whenLanded`).
+  /// Compute and nothing else: a chunk that cannot check the store.
   | Yes
+  /// Compute, and make the reads that are handed back in flight (an HTTP GET): a function of a
+  /// read that lands off the program's order (`Spread.whenLanded`), so the redirect a GET's
+  /// response asks for is followed there. A read may land in any order; nothing else may.
+  | AndReadsInFlight
 
   /// Anything but `No`.
   member this.Limits : bool =
     match this with
     | No -> false
     | WithStoreReads _
-    | Yes -> true
+    | Yes
+    | AndReadsInFlight -> true
 
 /// How list ops decide to spread. Set once per run by the host (`exec.spread*`).
 type SpreadSettings =

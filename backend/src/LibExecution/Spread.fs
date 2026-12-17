@@ -931,8 +931,9 @@ let walk (op : Walk<'acc>) (empty : 'acc) (items : DvalList) : Dval =
 // middleware would make every GET wait where it is sent, and `List.map(urls, get)` would run one
 // request at a time. So its call is a read (`Interpreter.callReadsOnly`), handed back in flight,
 // and this is its body: wait for the read, then apply `f` in a process of its own, as a chunk is
-// (`computeOnly`). It runs whenever the read lands, by which time the program has moved on, so an
-// effect there would land out of order; a chunk refuses it before it does anything
+// (`computeOnly`), which may also make further reads in flight: a GET's redirect, followed by
+// `HttpClient.sendRaw` here. It runs whenever the read lands, by which time the program has moved
+// on, so any other effect there would land out of order; a chunk refuses it before it does anything
 // (`EffectWhereOnlyComputing`), and the refusal is what the read fails with, where the program
 // waits for it. A read that has landed already, and a plain value, are applied at once, on this
 // thread, but under the `computeOnly` state a chunk that cannot read runs with: no process is spawned for a
@@ -961,7 +962,7 @@ let whenLanded
   (read : Dval)
   : Dval =
   let access = vm.activeAccess
-  let childState = { state with computeOnly = ComputeOnly.Yes }
+  let childState = { state with computeOnly = ComputeOnly.AndReadsInFlight }
   let answer (result : ExecutionResult) =
     match result with
     | Ok v -> v

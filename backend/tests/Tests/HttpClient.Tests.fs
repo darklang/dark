@@ -664,7 +664,7 @@ module StreamDvalTests =
           let url =
             MockHelpers.registerTestCase "stream-dval-basic" 200 "text/plain" body
           let! setup =
-            HostHttp.openStream (MockHelpers.profile ()) "GET" url [] [||] None false
+            HostHttp.openStream (MockHelpers.profile ()) "GET" url [] [||] None
           match setup with
           | Error e -> failtest $"expected Ok, got Error: {e}"
           | Ok head ->
@@ -689,7 +689,7 @@ module StreamDvalTests =
           let url =
             MockHelpers.registerTestCase "stream-dval-large" 200 "text/plain" body
           let! setup =
-            HostHttp.openStream (MockHelpers.profile ()) "GET" url [] [||] None false
+            HostHttp.openStream (MockHelpers.profile ()) "GET" url [] [||] None
           match setup with
           | Error e -> failtest $"expected Ok, got Error: {e}"
           | Ok head ->
@@ -705,7 +705,7 @@ module StreamDvalTests =
           let url =
             MockHelpers.registerTestCase "stream-dval-empty" 200 "text/plain" ""
           let! setup =
-            HostHttp.openStream (MockHelpers.profile ()) "GET" url [] [||] None false
+            HostHttp.openStream (MockHelpers.profile ()) "GET" url [] [||] None
           match setup with
           | Error e -> failtest $"expected Ok, got Error: {e}"
           | Ok head ->
@@ -720,7 +720,7 @@ module StreamDvalTests =
           let url =
             MockHelpers.registerTestCase "stream-dval-close" 200 "text/plain" body
           let! setup =
-            HostHttp.openStream (MockHelpers.profile ()) "GET" url [] [||] None false
+            HostHttp.openStream (MockHelpers.profile ()) "GET" url [] [||] None
           match setup with
           | Error e -> failtest $"expected Ok, got Error: {e}"
           | Ok head ->
@@ -1030,7 +1030,6 @@ module ProtocolPolicyTests =
                     []
                     [||]
                     None
-                    false
                 match response with
                 | Ok(response : LibExecution.HostTypes.HttpResponse) ->
                   Expect.equal response.statusCode 200 "successful response"
@@ -1101,14 +1100,7 @@ module TlsFailureTests =
                       allowedHost = fun _ -> true }
                   client = client }
               let! result =
-                HostHttp.send
-                  profile
-                  "GET"
-                  "https://fixture.test/"
-                  []
-                  [||]
-                  None
-                  false
+                HostHttp.send profile "GET" "https://fixture.test/" [] [||] None
               match result with
               | Error(LibExecution.HostTypes.HttpRequestError.TlsError _) -> ()
               | other -> failtest $"expected TlsError, got {other}"
@@ -1192,14 +1184,7 @@ module TimeoutTests =
                       allowedHost = fun _ -> true }
                   client = client }
               let! result =
-                (HostHttp.send
-                  profile
-                  method
-                  "http://fixture.test/"
-                  []
-                  [||]
-                  None
-                  false)
+                (HostHttp.send profile method "http://fixture.test/" [] [||] None)
                   .WaitAsync(System.TimeSpan.FromSeconds 10.0)
               match result with
               | Error LibExecution.HostTypes.HttpRequestError.Timeout -> ()
@@ -1253,14 +1238,7 @@ module TimeoutTests =
           try
             let started = System.Diagnostics.Stopwatch.StartNew()
             let! result =
-              (HostHttp.send
-                profile
-                "GET"
-                "http://fixture.test/"
-                []
-                [||]
-                (Some 200)
-                false)
+              (HostHttp.send profile "GET" "http://fixture.test/" [] [||] (Some 200))
                 .WaitAsync(System.TimeSpan.FromSeconds 20.0)
             match result with
             | Error LibExecution.HostTypes.HttpRequestError.Timeout -> ()
@@ -1283,13 +1261,12 @@ module TimeoutTests =
                 []
                 [||]
                 (Some 10_000)
-                false
             match result with
             | Ok(response : LibExecution.HostTypes.HttpResponse) ->
               Expect.equal response.statusCode 200 "answered"
             | Error e -> failtest $"expected the response, got {e}"
             let! cut =
-              HostHttp.send profile "GET" "http://fixture.test/" [] [||] None false
+              HostHttp.send profile "GET" "http://fixture.test/" [] [||] None
             match cut with
             | Error LibExecution.HostTypes.HttpRequestError.Timeout -> ()
             | other -> failtest $"without one, the profile's 100ms cuts it: {other}"
@@ -1307,8 +1284,7 @@ module TimeoutTests =
                 "http://fixture.test/"
                 []
                 [||]
-                (Some 200)
-                false)
+                (Some 200))
                 .WaitAsync(System.TimeSpan.FromSeconds 20.0)
             match result with
             | Error LibExecution.HostTypes.HttpRequestError.Timeout -> ()
@@ -1395,7 +1371,7 @@ module HeaderValidationTests =
             match prepare sent with
             | Error e -> failtest $"refused: {e}"
             | Ok uri ->
-              let! result = HostHttp.send profile "GET" uri sent [||] None false
+              let! result = HostHttp.send profile "GET" uri sent [||] None
               Expect.isOk result "sent"
               Expect.equal received sent "every header arrives as written"
           finally
@@ -1449,8 +1425,7 @@ module ProxyTests =
                     $"{scheme}://fixture.test/zen"
                     []
                     [||]
-                    None
-                    false)
+                    None)
                     .WaitAsync(deadline.Token)
                 let! firstLine = received
                 Expect.equal
@@ -1482,14 +1457,7 @@ module ProxyTests =
               let profile = HostHttp.profileWithProxy HostHttp.defaultConfig proxy
               use _client = profile.client
               let! result =
-                (HostHttp.send
-                  profile
-                  "GET"
-                  $"http://localhost:{port}/"
-                  []
-                  [||]
-                  None
-                  false)
+                (HostHttp.send profile "GET" $"http://localhost:{port}/" [] [||] None)
                   .WaitAsync(System.TimeSpan.FromSeconds 5.0)
               match result with
               | Error(HttpRequestError.NetworkError failure) ->
@@ -1512,7 +1480,7 @@ module ProxyTests =
               let profile = HostHttp.profileWithProxy HostHttp.defaultConfig proxy
               use _client = profile.client
               let! result =
-                HostHttp.send profile "GET" "http://fixture.test/" [] [||] None false
+                HostHttp.send profile "GET" "http://fixture.test/" [] [||] None
               match result with
               | Error(HttpRequestError.NetworkError failure) ->
                 Expect.equal
@@ -1553,14 +1521,7 @@ module ProxyTests =
               let profile = HostHttp.profileWithProxy HostHttp.defaultConfig proxy
               use _client = profile.client
               let! result =
-                (HostHttp.send
-                  profile
-                  "GET"
-                  "https://fixture.test/"
-                  []
-                  [||]
-                  None
-                  false)
+                (HostHttp.send profile "GET" "https://fixture.test/" [] [||] None)
                   .WaitAsync(System.TimeSpan.FromSeconds 10.0)
               match result with
               | Error(HttpRequestError.NetworkError failure) ->
@@ -1594,7 +1555,6 @@ module ProxyTests =
                   []
                   [||]
                   None
-                  false
               match result with
               | Error(HttpRequestError.NetworkError failure) ->
                 Expect.equal
@@ -1629,14 +1589,7 @@ module ProxyTests =
               let profile = HostHttp.profileWithProxy config proxy
               use _client = profile.client
               let! result =
-                HostHttp.send
-                  profile
-                  "GET"
-                  $"http://127.0.0.1:{port}/"
-                  []
-                  [||]
-                  None
-                  false
+                HostHttp.send profile "GET" $"http://127.0.0.1:{port}/" [] [||] None
               match result with
               | Error(HttpRequestError.NetworkError failure) ->
                 Expect.equal
@@ -1714,7 +1667,7 @@ module BodyTests =
       let (profile, client) = profileAnswering body limit
       try
         return!
-          (HostHttp.send profile "GET" "http://fixture.test/" [] [||] None false)
+          (HostHttp.send profile "GET" "http://fixture.test/" [] [||] None)
             .WaitAsync(System.TimeSpan.FromSeconds 10.0)
       finally
         client.Dispose()
@@ -1808,7 +1761,6 @@ module BodyTests =
                 []
                 "sent"B
                 None
-                false
             match result with
             | Ok head -> HostHttp.closeStream head.handle
             | Error e -> failtest $"expected a stream, got {e}"
@@ -1818,35 +1770,17 @@ module BodyTests =
         } ]
 
 
-/// A gzip or brotli body, decoded when the request asks (`Middleware.decompress`) and left as it
-/// came when it does not; and a stream left unread, whose connection goes back after the idle
-/// timeout.
-module DecodingTests =
+/// A stream left unread closes its connection (`HostHttp.Configuration.streamIdleTimeoutMs`).
+module IdleStreamTests =
   module HostHttp = LibExecution.HostHttp
-  module HT = LibExecution.HostTypes
 
-  let private text = "hello, compressed world"B
+  let private text = "hello, slow world"B
 
-  let private gzip (bytes : byte[]) =
-    use into = new MemoryStream()
-    do
-      use z = new GZipStream(into, CompressionLevel.Fastest)
-      z.Write(bytes, 0, bytes.Length)
-    into.ToArray()
-
-  let private brotli (bytes : byte[]) =
-    use into = new MemoryStream()
-    do
-      use z = new BrotliStream(into, CompressionLevel.Fastest)
-      z.Write(bytes, 0, bytes.Length)
-    into.ToArray()
-
-  let private profileWith (idleMs : int) (encoding : string) (body : byte[]) =
+  let private profileWith (idleMs : int) =
     let handler =
       { new System.Net.Http.HttpMessageHandler() with
           member _.SendAsync(_, _) =
-            let content = new System.Net.Http.ByteArrayContent(body)
-            content.Headers.ContentEncoding.Add encoding
+            let content = new System.Net.Http.ByteArrayContent(text)
             Task.FromResult(
               new System.Net.Http.HttpResponseMessage(
                 System.Net.HttpStatusCode.OK,
@@ -1863,88 +1797,14 @@ module DecodingTests =
         client = client }
     (profile, client)
 
-  let private hasHeader name (headers : List<string * string>) =
-    headers |> List.exists (fun (k, _) -> String.equalsCaseInsensitive k name)
-
-  let private sendWith encoding body decompress =
-    task {
-      let (profile, client) = profileWith 0 encoding body
-      try
-        return!
-          HostHttp.send profile "GET" "http://fixture.test/" [] [||] None decompress
-      finally
-        client.Dispose()
-    }
-
   let tests =
     testList
-      "decoding"
-      [ testTask "a gzip body is decoded when asked" {
-          match! sendWith "gzip" (gzip text) true with
-          | Ok(r : HT.HttpResponse) ->
-            Expect.equal r.body text "the decoded body"
-            Expect.isFalse
-              (hasHeader "Content-Encoding" r.headers)
-              "no encoding left"
-            Expect.isFalse (hasHeader "Content-Length" r.headers) "no stale length"
-          | Error e -> failtest $"expected the body, got {e}"
-        }
-
-        testTask "a brotli body is decoded when asked" {
-          match! sendWith "br" (brotli text) true with
-          | Ok(r : HT.HttpResponse) -> Expect.equal r.body text "the decoded body"
-          | Error e -> failtest $"expected the body, got {e}"
-        }
-
-        testTask "a body is left as it came when not asked" {
-          match! sendWith "gzip" (gzip text) false with
-          | Ok(r : HT.HttpResponse) ->
-            Expect.equal r.body (gzip text) "the raw body"
-            Expect.isTrue (hasHeader "Content-Encoding" r.headers) "its encoding"
-          | Error e -> failtest $"expected the body, got {e}"
-        }
-
-        testTask "a body that is not the gzip it says is a NetworkError" {
-          match! sendWith "gzip" text true with
-          | Error(HT.HttpRequestError.NetworkError(HttpNetworkFailure.IoFailure _)) ->
-            ()
-          | other -> failtest $"expected NetworkError, got {other}"
-        }
-
-        testTask "a stream is decoded when asked" {
-          let (profile, client) = profileWith 0 "gzip" (gzip text)
+      "idle streams"
+      [ testTask "a stream left unread past the idle timeout is closed" {
+          let (profile, client) = profileWith 100
           try
             match!
-              HostHttp.openStream
-                profile
-                "GET"
-                "http://fixture.test/"
-                []
-                [||]
-                None
-                true
-            with
-            | Ok head ->
-              let! chunk = HostHttp.readChunk head.handle 1024
-              HostHttp.closeStream head.handle
-              Expect.equal chunk (Some text) "the decoded body"
-            | Error e -> failtest $"expected a stream, got {e}"
-          finally
-            client.Dispose()
-        }
-
-        testTask "a stream left unread past the idle timeout is closed" {
-          let (profile, client) = profileWith 100 "identity" text
-          try
-            match!
-              HostHttp.openStream
-                profile
-                "GET"
-                "http://fixture.test/"
-                []
-                [||]
-                None
-                false
+              HostHttp.openStream profile "GET" "http://fixture.test/" [] [||] None
             with
             | Ok head ->
               do! Task.Delay 600
@@ -1970,158 +1830,18 @@ module DecodingTests =
 /// They share one `HttpListener`, which on Linux is .NET's managed implementation and does not take
 /// forty concurrent requests well: one goes unaccepted and comes back `NetworkError`. Which one
 /// varies, so it presents as a flake. Serialising them is also faster than not.
-/// Where a redirect sends the next hop, and with what (`Libs.HttpClient.redirectOf`).
-module RedirectTests =
-  module C = Builtins.Http.Client.Libs.HttpClient
-
-  let private hop method uri headers : C.Hop =
-    { method = method; uri = uri; headers = headers; body = "b"B }
-
-  let private credentials =
-    [ "Authorization", "Bearer x"
-      "Cookie", "c=1"
-      "Proxy-Authorization", "Basic y"
-      "Accept", "*/*" ]
-
-  let private next (h : C.Hop) status location =
-    match C.redirectOf h status [ "Location", location ] with
-    | Some next -> next
-    | None -> failtest $"expected a hop for {status}"
-
-  let tests =
-    testList
-      "redirects"
-      [ test "methods follow the fetch and curl -L rule" {
-          let method m status =
-            (next (hop m "https://a.test/x" []) status "/y").method
-          Expect.equal (method "POST" 301) "GET" "a POST after a 301 is a GET"
-          Expect.equal (method "POST" 302) "GET" "and after a 302"
-          Expect.equal (method "PUT" 301) "PUT" "a PUT after a 301 stays one"
-          Expect.equal (method "DELETE" 302) "DELETE" "a DELETE after a 302 too"
-          Expect.equal
-            (method "PUT" 303)
-            "GET"
-            "anything but GET or HEAD after a 303 is a GET"
-          Expect.equal (method "HEAD" 303) "HEAD" "a HEAD stays one"
-          Expect.equal (method "POST" 307) "POST" "a 307 keeps the method"
-          Expect.equal (method "POST" 308) "POST" "and a 308"
-          Expect.equal
-            (next (hop "PUT" "https://a.test/x" []) 301 "/y").body
-            "b"B
-            "a kept method keeps its body"
-        }
-        test "credentials stay on their origin" {
-          let names (n : C.Hop) = n.headers |> List.map fst
-          Expect.equal
-            (names (next (hop "GET" "https://a.test/x" credentials) 302 "/y"))
-            [ "Authorization"; "Cookie"; "Proxy-Authorization"; "Accept" ]
-            "the same origin keeps them"
-          Expect.equal
-            (names (
-              next (hop "GET" "https://a.test/x" credentials) 302 "http://a.test/y"
-            ))
-            [ "Accept" ]
-            "https to http drops them"
-          Expect.equal
-            (names (
-              next (hop "GET" "https://a.test/x" credentials) 302 "https://b.test/y"
-            ))
-            [ "Accept" ]
-            "another host drops them"
-          Expect.equal
-            (names (
-              next
-                (hop "GET" "https://a.test/x" credentials)
-                302
-                "https://a.test:8443/y"
-            ))
-            [ "Accept" ]
-            "another port drops them"
-        } ]
-
-
-/// Which headers meant for one origin a send carries (`Libs.HttpClient.headersFor`), decided
-/// for each hop, so a redirect to another origin leaves them behind.
-module OriginHeaderTests =
-  module C = Builtins.Http.Client.Libs.HttpClient
-
-  let private hop uri headers : C.Hop =
-    { method = "GET"; uri = uri; headers = headers; body = [||] }
-
-  let private key = [ "https://api.example.com:443", "X-Api-Key", "k3y" ]
-
-  let private sent uri headers = C.headersFor key (hop uri headers)
-
-  let tests =
-    testList
-      "origin headers"
-      [ test "a header goes to its origin only" {
-          let k = [ "X-Api-Key", "k3y" ]
-          Expect.equal (sent "https://api.example.com/a" []) k "its origin"
-          Expect.equal
-            (sent "https://API.example.com:443/b" [])
-            k
-            "whatever the case, with the port spelled out"
-          Expect.equal (sent "http://api.example.com/a" []) [] "not over http"
-          Expect.equal
-            (sent "https://api.example.com.evil.test/a" [])
-            []
-            "not to a host that only starts with it"
-          Expect.equal
-            (sent "https://api.example.com:8443/a" [])
-            []
-            "not to another port"
-          Expect.equal
-            (sent "https://api.example.com/a" [ "x-api-key", "mine" ])
-            [ "x-api-key", "mine" ]
-            "one the request carries is kept"
-        }
-        test "an IPv6 header matches the address and port" {
-          let key = [ "https://[2001:db8::1]:443", "X-Api-Key", "k3y" ]
-          let sent uri = C.headersFor key (hop uri [])
-          Expect.equal
-            (sent "https://[2001:0db8:0:0:0:0:0:1]/a")
-            [ "X-Api-Key", "k3y" ]
-            "the same address and the default port"
-          Expect.equal
-            (sent "https://[2001:db8::1]:8443/a")
-            []
-            "a different port gets no header"
-        }
-        test "a redirect to another origin leaves it behind" {
-          let first = hop "https://api.example.com/a" [ "Accept", "*/*" ]
-          let after location =
-            match C.redirectOf first 302 [ "Location", location ] with
-            | Some next -> C.headersFor key next
-            | None -> failtest "expected a hop"
-          Expect.equal
-            (C.headersFor key first)
-            [ "Accept", "*/*"; "X-Api-Key", "k3y" ]
-            "the first send carries it"
-          Expect.equal
-            (after "https://evil.test/steal")
-            [ "Accept", "*/*" ]
-            "another host does not get it"
-          Expect.equal
-            (after "/b")
-            [ "Accept", "*/*"; "X-Api-Key", "k3y" ]
-            "the same origin still does"
-        } ]
-
 let tests =
   [ versions |> List.map (fun v -> testList v (testsFromFiles v))
     [ StreamDvalTests.tests
       BodyTests.tests
-      DecodingTests.tests
+      IdleStreamTests.tests
       ProtocolPolicyTests.tests
       AddressFallbackTests.tests
       TlsFailureTests.tests
       ProxyTests.tests
       TimeoutTests.tests
       TimeoutTests.perRequestTests
-      HeaderValidationTests.tests
-      RedirectTests.tests
-      OriginHeaderTests.tests ] ]
+      HeaderValidationTests.tests ] ]
   |> List.concat
   |> testList "HttpClient"
   |> testSequencedGroup "httpclient"

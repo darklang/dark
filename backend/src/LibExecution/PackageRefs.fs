@@ -272,6 +272,8 @@ module Type =
       let requestError = p [] "RequestError"
       let response = p [] "Response"
       let secretPart = p [] "SecretPart"
+      let hop = p [] "Hop"
+      let sent = p [] "Sent"
 
     module Json =
       let options = p [ "Json"; "Options" ] "Options"
