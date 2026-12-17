@@ -81,6 +81,9 @@ let private failureOf (hash : PT.Hash) : Option<string> =
         (fun _ _ _ _ -> ())
         (fun _ _ _ _ -> ())
         testHost
+      // the printer is trusted code, and reads names from the store, as the CLI's does
+      |> LibExecution.Execution.setInstancePolicy
+        LibExecution.Permissions.Policy.allowAll
     Some(
       LibExecution.Execution.now state (fun state ->
         LibExecution.Execution.runtimeErrorMessage state rte)

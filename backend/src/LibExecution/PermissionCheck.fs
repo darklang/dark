@@ -16,79 +16,6 @@ open LibExecution.RuntimeTypes
 module Permission = LibExecution.Permissions
 module Effect = LibExecution.Effects
 
-let private layerName (layer : Permission.Layer) : string =
-  match layer with
-  | Permission.Layer.Instance -> "instance policy"
-  | Permission.Layer.Run -> "run policy"
-  | Permission.Layer.Package name -> $"the access of `{name}`"
-  | Permission.Layer.Value name -> $"value `{name}`"
-
-let private reasonText (reason : Permission.PolicyDenial) : string =
-  match reason with
-  | Permission.PolicyDenial.ExplicitlyDenied -> "explicitly denied"
-  | Permission.PolicyDenial.NotAllowed -> "not allowed"
-
-/// The one denial message. `suggestion` is the exact `permissions allow`
-/// argument that would cover the denied request, or why none is offered; it is
-/// passed to `permissions allow` for instance denials and to
-/// `permissions approve --for` for named package denials.
-let private denialMessage
-  (resource : string)
-  (reason : Permission.PolicyDenial)
-  (layer : Permission.Layer)
-  (suggestion : Permission.Suggestion)
-  : string =
-  let remedy =
-    match layer, suggestion with
-    | Permission.Layer.Instance, _ when
-      reason = Permission.PolicyDenial.ExplicitlyDenied
-      ->
-      "Remove or narrow the matching deny rule. Show the rules:\n"
-      + "  dark permissions list"
-    | Permission.Layer.Instance, Permission.Suggestion.Paste rule ->
-      $"To allow:\n  dark permissions allow {rule}"
-    | Permission.Layer.Instance, Permission.Suggestion.File(rule, folder, profile) ->
-      $"To allow:\n  dark permissions allow {rule}\n\n"
-      + $"For everything in its folder:\n  dark permissions allow {folder}\n\n"
-      + $"Preview a policy for working in that folder:\n  dark permissions profile {profile}\n"
-      + "  This replaces the whole instance policy; add --yes to apply it."
-    | Permission.Layer.Instance, Permission.Suggestion.Process(rule, executableRule) ->
-      $"To allow:\n  dark permissions allow {rule}\n"
-      + "  This allows this exact command only.\n\n"
-      + $"To allow this program with any arguments:\n  dark permissions allow {executableRule}\n"
-      + "For a shell, this allows any command run through that shell."
-    | Permission.Layer.Instance, Permission.Suggestion.NoRule ->
-      "Configure the instance policy."
-    | Permission.Layer.Run, _ -> "Start the run with a broader permission policy."
-    | Permission.Layer.Package name, _ when
-      reason = Permission.PolicyDenial.ExplicitlyDenied
-      ->
-      let target = Permission.Request.quoteRuleToken name
-      "Its remembered approval denies this. Review it with:\n"
-      + $"  dark permissions show {target}"
-    | Permission.Layer.Package name, _ ->
-      match Permission.Suggestion.rule suggestion with
-      | Some rule ->
-        let target = Permission.Request.quoteRuleToken name
-        // Approve parses the rule text again, so preserve its token quotes in argv.
-        let spec = Permission.Request.quoteRuleToken rule
-        "To remember access for this function:\n"
-        + $"  dark permissions approve --for {target} {spec} --yes"
-      | None -> "Review the function's permission requirements."
-    | Permission.Layer.Value _, _ ->
-      "A `val` is evaluated once, when it is saved, so it cannot use effects. "
-      + "Make it a function to do this each time it is called."
-  let runnerHint =
-    match layer, reason, Permission.Suggestion.rule suggestion with
-    | Permission.Layer.Instance, Permission.PolicyDenial.NotAllowed, Some _ ->
-      "\n\nAgents:\n"
-      + "  Submit the exact allow command through your runner's approval flow.\n"
-      + "  The current approval mode applies.\n"
-      + "  After it succeeds, retry only if earlier side effects will not be repeated."
-    | _ -> ""
-  $"permission denied by {layerName layer}:\n"
-  + $"  {resource} is {reasonText reason}.\n\n{remedy}{runnerHint}"
-
 /// Record and report a denied operation, including checks before a run starts.
 let raiseDenial
   (state : ExecutionState)
@@ -111,8 +38,7 @@ let raiseDenial
             None
           else
             Permission.Suggestion.anyArgsRule suggestion })
-  RuntimeError.UncaughtException(denialMessage resource reason layer suggestion, [])
-  |> raiseRTE
+  RuntimeError.PermissionDenied(resource, reason, layer, suggestion) |> raiseRTE
 
 let private raiseRejected (message : string) : 'a =
   RuntimeError.UncaughtException(message, []) |> raiseRTE

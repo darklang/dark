@@ -497,6 +497,10 @@ module Type =
           let error = p [ "CLIs" ] "Error"
         module TrustedCommands =
           let action = p [ "TrustedCommands" ] "Action"
+        module Denials =
+          let reason = p [ "Denials" ] "Reason"
+          let layer = p [ "Denials" ] "Layer"
+          let suggestion = p [ "Denials" ] "Suggestion"
 
         let error = p [] "Error"
 

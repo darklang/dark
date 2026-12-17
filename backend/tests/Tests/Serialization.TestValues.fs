@@ -237,6 +237,12 @@ module RuntimeTypes =
       RTE.TrustedCommandOnly RTE.TrustedCommands.PolicyChanges
       RTE.TrustedCommandOnly RTE.TrustedCommands.StoreBackups
       RTE.TrustedCommandOnly(RTE.TrustedCommands.PersonOnlySetting "http.loopback")
+      RTE.PermissionDenied(
+        "reading the clock",
+        LibExecution.Permissions.PolicyDenial.NotAllowed,
+        LibExecution.Permissions.Layer.Package "Me.f",
+        LibExecution.Permissions.Suggestion.File("r", "f", "p")
+      )
       RTE.UncaughtException("msg", [ ("k", dv) ])
       RTE.Condition "c" ]
 

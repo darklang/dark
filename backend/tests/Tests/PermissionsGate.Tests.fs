@@ -31,17 +31,16 @@ let private denyAll (state : RT.ExecutionState) : RT.ExecutionState =
 /// Check that a denial names the permission layer and requested resource.
 let private expectDenied (names : List<string>) (actual : RT.ExecutionResult) =
   match actual with
-  | Error(RTE.Error.UncaughtException(msg, _), _) ->
-    Expect.stringContains msg "permission denied" "the gate denied the operation"
+  | Error(RTE.Error.PermissionDenied(resource, reason, layer, _), _) ->
+    let said = $"{resource} {reason} {layer}"
     for name in names do
-      Expect.stringContains msg name $"the denial names `{name}`"
+      Expect.stringContains said name $"the denial names `{name}`"
   | other -> failtestf "expected a permission denial, got %A" other
 
 /// An allowed call may fail later; it must not fail at the permission gate.
 let private expectNotDenied (actual : RT.ExecutionResult) =
   match actual with
-  | Error(RTE.Error.UncaughtException(msg, _), _) ->
-    Expect.isFalse (msg.Contains "permission denied") "the gate must not deny"
+  | Error(RTE.Error.PermissionDenied _, _) -> failtest "the gate must not deny"
   | _ -> ()
 
 let private dummyVM () =
@@ -88,7 +87,7 @@ let newRunPolicyDenies =
         LibExecution.Permissions.Policy.denyAll
     let restricted : RT.ExecutionState = { exeState with access = access }
     let! actual = LibExecution.Execution.executeExpr restricted (clockCall ())
-    expectDenied [ "run policy" ] actual
+    expectDenied [ "Run" ] actual
   }
 
 module P = LibExecution.Permissions
@@ -213,7 +212,7 @@ let explicitDenyWins =
         (Map.ofList [ "Me.reader", clockGrant ])
         [ fn "clock" clockBody ]
         (call "reader" "clock")
-    expectDenied [ "explicitly denied" ] actual
+    expectDenied [ "ExplicitlyDenied" ] actual
   }
 
 let runRestrictionWins =
@@ -225,7 +224,7 @@ let runRestrictionWins =
         (Map.ofList [ "Me.reader", clockGrant ])
         [ fn "clock" clockBody ]
         (call "reader" "clock")
-    expectDenied [ "run policy" ] actual
+    expectDenied [ "Run" ] actual
   }
 
 // These share one state's call data across runs, as a host's later runs do.
@@ -677,8 +676,8 @@ let preflightKeepsNamedEntryApprovals =
           nested
           None
       ()
-    with RT.RuntimeErrorException(RTE.Error.UncaughtException(message, _)) ->
-      denied <- message.Contains "permission denied"
+    with RT.RuntimeErrorException(RTE.Error.PermissionDenied _) ->
+      denied <- true
     Expect.isTrue denied "the unapproved outer entry still fails before running"
   }
 
