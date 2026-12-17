@@ -143,7 +143,8 @@ type File =
     spreads: Dict<String, String>
 
     /// How each plain string and char literal and each `(+)` was written, by node id, and, keyed
-    /// `fun <id>`, the parameters of a lambda with a blank `___` one.
+    /// `fun <id>`, the parameters of a lambda with a blank `___` one. `let in` marks a
+    /// `let x = v in body` written on one line.
     spellings: Dict<String, String>
 
     /// The text between the interpolations of each `$"..."`, as written, by node id.
