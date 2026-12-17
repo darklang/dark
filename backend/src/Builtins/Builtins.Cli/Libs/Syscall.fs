@@ -68,28 +68,6 @@ let private clockUnit name op =
     | [| DUnit |] -> perform KTBytes vm op bytes
     | _ -> incorrectArgs ())
 
-let private poll name constructor =
-  make
-    name
-    [ Param.make
-        "descriptors"
-        (TList(TTuple(TBigInt, TInt64, [])))
-        "fd and requested events"
-      integer "timeoutMs" ]
-    TBytes
-    KTBytes
-    (fun _ vm values ->
-      match values with
-      | [| DList(_, Items(descriptors)); DInt64 timeout |] ->
-        let descriptors =
-          descriptors
-          |> List.map (function
-            | DTuple(DBigInt fd, DInt64 events, []) ->
-              bigIntToDescriptor fd, int64ToInt32 events
-            | _ -> incorrectArgs ())
-        perform KTBytes vm (constructor (descriptors, int64ToInt32 timeout)) bytes
-      | _ -> incorrectArgs ())
-
 let fns () : List<BuiltInFn> =
   [ { (make
         "syscallKqueue"
@@ -172,8 +150,6 @@ let fns () : List<BuiltInFn> =
             ))
             written
         | _ -> incorrectArgs ())
-    poll "syscallPpoll" Op.PosixOp.Ppoll
-    poll "syscallPollDarwin" Op.PosixOp.PollDarwin
     { (clock "syscallClockGettime" [ integer "clock" ] (fun _ vm values ->
         match values with
         | [| DInt64 id |] ->
@@ -205,7 +181,6 @@ let fns () : List<BuiltInFn> =
       callEffects = set [ Effect.Clock ]
       deprecated = NotDeprecated }
     timestamp "syscallUtimensAt" Op.PosixOp.UtimensAt
-    timestamp "syscallSetattrlistTimes" Op.PosixOp.SetattrlistTimes
     { (make
         "syscallUname"
         [ Param.make "unit" TUnit "" ]

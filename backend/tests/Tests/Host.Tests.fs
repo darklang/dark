@@ -16,7 +16,7 @@ let private only (item : 'a) : Permission.Scope<'a> = Permission.Scope.Only item
 let private setTimesNow path =
   if System.OperatingSystem.IsMacOS() then
     let seconds = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()
-    LibExecution.HostPosix.setattrlistTimes path seconds 0L seconds 0L
+    LibExecution.HostPosix.utimensAt path seconds 0L seconds 0L
   else
     LibExecution.HostPosix.utimensAt path 0L 1073741823L 0L 1073741823L
 
@@ -242,7 +242,7 @@ let rawDescriptorsRequireNativeAtHostBoundary =
         HT.PosixOp.FdWrite(HT.FileDescriptor.Raw -1, [| 1uy |])
         HT.PosixOp.FdClose(HT.FileDescriptor.Raw -1)
         HT.PosixOp.Fstat(HT.FileDescriptor.Raw -1)
-        HT.PosixOp.Ppoll([ HT.FileDescriptor.Raw -1, 1 ], 0)
+        HT.PosixOp.Poll([ HT.FileDescriptor.Raw -1, 1 ], 0)
         HT.PosixOp.KeventVnode(HT.FileDescriptor.Raw -1, [], 1, 0)
         HT.PosixOp.CopyFileRange(
           HT.FileDescriptor.Raw -1,
@@ -694,7 +694,7 @@ let watchQueuesRetainScopedPathAuthority =
           Expect.isGreaterThanOrEqual wd 0 "watch registered"
         | other -> failtestf "expected scoped watch without Native, got %A" other
         System.IO.File.WriteAllText(path, "after")
-        let! ready = perform owner access (HT.PosixOp.Ppoll([ fd, 1 ], 0))
+        let! ready = perform owner access (HT.PosixOp.Poll([ fd, 1 ], 0))
         match ready with
         | HT.Outcome.Success(HT.Response.Bytes record) ->
           Expect.equal record.Length 8 "raw pollfd"

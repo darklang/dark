@@ -932,21 +932,6 @@ let private resolvePosix
             session
             |> Option.iter (fun owner -> owner.WatchPath(rawDescriptor fd, path))
             Response.Written wd))))
-  | HostTypes.PosixOp.Ppoll(fds, timeout)
-  | HostTypes.PosixOp.PollDarwin(fds, timeout) ->
-    let darwin =
-      match op with
-      | HostTypes.PosixOp.PollDarwin _ -> true
-      | _ -> false
-    withChecks
-      [ (Permission.Request.native "raw POSIX operation", "raw POSIX operation")
-        (Ok Permission.Request.clock, "waiting for descriptor events") ]
-      (blocking (fun () ->
-        HostPosix.pollDescriptors
-          darwin
-          (fds |> List.map (fun (fd, events) -> rawDescriptor fd, events))
-          timeout
-        |> Result.map Response.Bytes))
   | HostTypes.PosixOp.Chdir path ->
     resolveFile paths read path (fun path ->
       attempt (fun () -> HostPosix.chdir path |> unitOk))
@@ -978,9 +963,6 @@ let private resolvePosix
   | HostTypes.PosixOp.UtimensAt(path, a, an, m, mn) ->
     posixPath paths write path (fun path ->
       HostPosix.utimensAt path a an m mn |> unitOk)
-  | HostTypes.PosixOp.SetattrlistTimes(path, a, an, m, mn) ->
-    posixPath paths write path (fun path ->
-      HostPosix.setattrlistTimes path a an m mn |> unitOk)
   | HostTypes.PosixOp.Symlink(target, linkPath) ->
     // The target is data stored in the link, not a resource being accessed;
     // creating the link is a write at linkPath.
@@ -1159,16 +1141,20 @@ let private resolvePosix
     let execute =
       if HostPosix.readable (rawDescriptor fd) then attempt read else blocking read
     withChecks [ descriptorCheck fd ] execute
-  | HostTypes.PosixOp.Poll(fd, timeoutMs) ->
-    let poll () =
-      HostPosix.pollWithin (rawDescriptor fd) timeoutMs
-      |> Result.map (fun ready -> Response.Bytes(if ready then [| 1uy |] else [||]))
+  | HostTypes.PosixOp.Poll(fds, timeoutMs) ->
+    let raw = fds |> List.map (fun (fd, events) -> rawDescriptor fd, events)
+    let poll () = HostPosix.pollWithin raw timeoutMs |> Result.map Response.Bytes
     let execute =
-      if timeoutMs = 0 || HostPosix.readable (rawDescriptor fd) then
-        attempt poll
+      if timeoutMs = 0 || HostPosix.ready raw then attempt poll else blocking poll
+    // waiting on stdin alone is the stdin grant; any other wait is a Clock one too
+    let clock =
+      if fds |> List.forall (fun (fd, _) -> fd = HostTypes.FileDescriptor.Raw 0) then
+        []
       else
-        blocking poll
-    withChecks [ descriptorCheck fd ] execute
+        [ (Ok Permission.Request.clock, "waiting for descriptor events") ]
+    withChecks
+      ((fds |> List.map (fst >> descriptorCheck) |> List.distinct) @ clock)
+      execute
   | HostTypes.PosixOp.FdSeek(fd, offset, whence) ->
     withChecks
       [ descriptorCheck fd ]
@@ -1495,11 +1481,8 @@ let private descriptorUses (op : HostTypes.PosixOp) =
   | HostTypes.PosixOp.KeventVnode(queue, changes, _, _) ->
     (queue, Metadata) :: (changes |> List.map (fun (fd, _, _) -> fd, Read))
   | HostTypes.PosixOp.InotifyAddWatch(fd, _, _) -> [ fd, Metadata ]
-  | HostTypes.PosixOp.Ppoll(fds, _)
-  | HostTypes.PosixOp.PollDarwin(fds, _) ->
-    fds |> List.map (fun (fd, _) -> fd, Metadata)
+  | HostTypes.PosixOp.Poll(fds, _) -> fds |> List.map (fun (fd, _) -> fd, Metadata)
   | HostTypes.PosixOp.FdRead(fd, _)
-  | HostTypes.PosixOp.Poll(fd, _)
   | HostTypes.PosixOp.DirectoryBytes(fd, _)
   | HostTypes.PosixOp.Pread(fd, _, _) -> read fd
   | HostTypes.PosixOp.FdWrite(fd, _)
@@ -1530,18 +1513,12 @@ let private mapDescriptors map (op : HostTypes.PosixOp) =
     )
   | HostTypes.PosixOp.InotifyAddWatch(fd, path, mask) ->
     HostTypes.PosixOp.InotifyAddWatch(map fd, path, mask)
-  | HostTypes.PosixOp.Ppoll(fds, timeout) ->
-    HostTypes.PosixOp.Ppoll(
-      fds |> List.map (fun (fd, events) -> map fd, events),
-      timeout
-    )
-  | HostTypes.PosixOp.PollDarwin(fds, timeout) ->
-    HostTypes.PosixOp.PollDarwin(
+  | HostTypes.PosixOp.Poll(fds, timeout) ->
+    HostTypes.PosixOp.Poll(
       fds |> List.map (fun (fd, events) -> map fd, events),
       timeout
     )
   | HostTypes.PosixOp.FdRead(fd, n) -> HostTypes.PosixOp.FdRead(map fd, n)
-  | HostTypes.PosixOp.Poll(fd, ms) -> HostTypes.PosixOp.Poll(map fd, ms)
   | HostTypes.PosixOp.DirectoryBytes(fd, n) ->
     HostTypes.PosixOp.DirectoryBytes(map fd, n)
   | HostTypes.PosixOp.Pread(fd, n, offset) ->
@@ -1669,8 +1646,7 @@ let private resolveSessionPosix
         // Process.run usable under a narrow process-only policy.
         let ownedChildPoll =
           match op with
-          | HostTypes.PosixOp.Ppoll(descriptors, _)
-          | HostTypes.PosixOp.PollDarwin(descriptors, _) ->
+          | HostTypes.PosixOp.Poll(descriptors, _) ->
             descriptors <> []
             && (descriptors
                 |> List.forall (function

@@ -72,12 +72,6 @@ type PosixOp =
     accessNanos : int64 *
     modifySec : int64 *
     modifyNanos : int64
-  | SetattrlistTimes of
-    path : string *
-    accessSec : int64 *
-    accessNanos : int64 *
-    modifySec : int64 *
-    modifyNanos : int64
   | Symlink of target : string * linkPath : string
   | ReadlinkBytes of path : string * count : int
   | Mkstemp of prefix : string
@@ -107,8 +101,6 @@ type PosixOp =
   | Nanosleep of seconds : int64 * nanos : int64
   | InotifyInit1 of flags : int
   | InotifyAddWatch of fd : FileDescriptor * path : string * mask : int
-  | Ppoll of descriptors : List<FileDescriptor * int> * timeoutMs : int
-  | PollDarwin of descriptors : List<FileDescriptor * int> * timeoutMs : int
   | Kqueue
   | KeventVnode of
     queue : FileDescriptor *
@@ -124,8 +116,8 @@ type PosixOp =
   | FcntlGetPath of fd : FileDescriptor
   | Kill of pid : int * signal : int
   | FdRead of fd : FileDescriptor * count : int
-  /// Wait up to `timeoutMs` (forever below zero) for the descriptor to have something to read.
-  | Poll of fd : FileDescriptor * timeoutMs : int
+  /// Wait up to `timeoutMs` (forever below zero) for one of the descriptors to have one of its events.
+  | Poll of descriptors : List<FileDescriptor * int> * timeoutMs : int
   | FdSeek of fd : FileDescriptor * offset : int64 * whence : int
   | FdWrite of fd : FileDescriptor * data : byte[]
   | FdClose of fd : FileDescriptor
@@ -356,7 +348,6 @@ let describeOperation (op : Operation) : string =
     | PosixOp.Rename(o, n) -> $"rename {o} -> {n}"
     | PosixOp.Chmod(path, _) -> $"chmod {path}"
     | PosixOp.UtimensAt(path, _, _, _, _) -> $"utimensAt {path}"
-    | PosixOp.SetattrlistTimes(path, _, _, _, _) -> $"setattrlistTimes {path}"
     | PosixOp.Symlink(t, l) -> $"symlink {l} -> {t}"
     | PosixOp.ReadlinkBytes(path, count) -> $"readlinkat {path} {count}"
     | PosixOp.UnameBytes -> "uname"
@@ -369,8 +360,6 @@ let describeOperation (op : Operation) : string =
     | PosixOp.Nanosleep(seconds, nanos) -> $"nanosleep {seconds} {nanos}"
     | PosixOp.InotifyInit1 flags -> $"inotify_init1 {flags}"
     | PosixOp.InotifyAddWatch(fd, path, _) -> $"inotify_add_watch {fdName fd} {path}"
-    | PosixOp.Ppoll(fds, timeout) -> $"ppoll {List.length fds} {timeout}"
-    | PosixOp.PollDarwin(fds, timeout) -> $"poll {List.length fds} {timeout}"
     | PosixOp.Kqueue -> "kqueue"
     | PosixOp.KeventVnode(fd, changes, capacity, timeout) ->
       $"kevent-vnode {fdName fd} {List.length changes} {capacity} {timeout}"
@@ -398,7 +387,9 @@ let describeOperation (op : Operation) : string =
     | PosixOp.FcntlGetPath _ -> "fcntlGetPath"
     | PosixOp.Kill(pid, signal) -> $"kill {pid} {signal}"
     | PosixOp.FdRead(fd, _) -> $"fd-read {fdName fd}"
-    | PosixOp.Poll(fd, _) -> $"poll {fdName fd}"
+    | PosixOp.Poll(fds, timeout) ->
+      let names = fds |> List.map (fst >> fdName) |> String.concat ","
+      $"poll {names} {timeout}"
     | PosixOp.FdSeek(fd, _, _) -> $"fd-seek {fdName fd}"
     | PosixOp.FdWrite(fd, _) -> $"fd-write {fdName fd}"
     | PosixOp.FdClose fd -> $"fd-close {fdName fd}"

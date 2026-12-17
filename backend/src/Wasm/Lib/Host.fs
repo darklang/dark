@@ -308,22 +308,37 @@ module BrowserBuiltins =
   let private fns : List<BuiltInFn> =
     [ { name = fn "syscallPoll" 0
         typeParams = []
-        parameters = [ Param.make "fd" TBigInt ""; Param.make "timeoutMs" TInt64 "" ]
-        returnType = TypeReference.result TBool TInt64
+        parameters =
+          [ Param.make "descriptors" (TList(TTuple(TBigInt, TInt64, []))) ""
+            Param.make "timeoutMs" TInt64 "" ]
+        returnType = TypeReference.result TBytes TInt64
         description =
-          "Whether the keys the page pushes in, as stdin (0), have something to read. A "
+          "Whether the keys the page pushes in, as stdin (0), have something to read, as its "
+          + "pollfd record. A "
           + "bounded wait looks only at what is already queued. Any other descriptor is EBADF: "
           + "a tab has no files to read."
         fn =
           (function
-          | _, _, _, [| DBigInt fd; DInt64 timeoutMs |] ->
-            if fd = DarkBigInt.Finite 0L then
+          | _, _, _, [| DList(_, Items descriptors); DInt64 timeoutMs |] ->
+            match descriptors with
+            | [ DTuple(DBigInt fd, DInt64 events, []) ] when
+              fd = DarkBigInt.Finite 0L
+              ->
               Browser.poll timeoutMs
               |> Pending.map (function
-                | Ok ready -> Dval.resultOk KTBool KTInt64 (DBool ready)
-                | Error errno -> Dval.resultError KTBool KTInt64 (Dval.dint64 errno))
-            else
-              Dval.resultError KTBool KTInt64 (Dval.dint64 9L)
+                | Ok ready ->
+                  // one pollfd record: fd 0, its events, then POLLIN when ready
+                  let record =
+                    Array.concat
+                      [ BitConverter.GetBytes 0
+                        BitConverter.GetBytes(int16 events)
+                        BitConverter.GetBytes(if ready then 1s else 0s) ]
+                  Dval.resultOk
+                    KTBytes
+                    KTInt64
+                    (LibExecution.Bytes.newEphemeral record)
+                | Error errno -> Dval.resultError KTBytes KTInt64 (Dval.dint64 errno))
+            | _ -> Dval.resultError KTBytes KTInt64 (Dval.dint64 9L)
           | _ -> incorrectArgs ())
         previewable = Impure
         callEffects = set [ Effect.Stdin ]

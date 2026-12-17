@@ -377,29 +377,49 @@ let fns () : List<BuiltInFn> =
     { name = fn "syscallPoll" 0
       typeParams = []
       parameters =
-        [ Param.make "fd" TBigInt "File descriptor to wait on"
+        [ Param.make
+            "descriptors"
+            (TList(TTuple(TBigInt, TInt64, [])))
+            "Each descriptor with the poll events to wait for (1 to read, 4 to write)"
           Param.make
             "timeoutMs"
             TInt64
-            "How long to wait for something to read; below zero, until there is" ]
-      returnType = TypeReference.result TBool TInt64
+            "How long to wait; below zero, until one is ready" ]
+      returnType = TypeReference.result TBytes TInt64
       description =
-        "Waits up to <param timeoutMs> for the descriptor to have something to read, or to reach "
-        + "its end: true then, false when the time passes first. A wait with no limit ends with "
-        + "Error 4 (EINTR) if the terminal is resized meanwhile. Under the scheduler the process "
-        + "parks while it waits."
+        "Waits up to <param timeoutMs> for one of the descriptors to be ready, then returns their "
+        + "pollfd records (8 bytes each, revents at byte 6), all zero when the time passes first. "
+        + "A wait with no limit ends with Error 4 (EINTR) if the terminal is resized meanwhile. "
+        + "Under the scheduler the process parks while it waits."
       fn =
         (function
-        | _, vm, _, [| DBigInt fd; DInt64 timeoutMs |] ->
+        | _, vm, _, [| DList(_, Items(descriptors)); DInt64 timeoutMs |] ->
           let timeoutMs = int (max -1L (min timeoutMs (int64 System.Int32.MaxValue)))
-          match descriptorOf fd with
-          | None -> errnoResult KTBool 9L
-          | Some fd ->
+          let parsed =
+            descriptors
+            |> List.map (function
+              | DTuple(DBigInt fd, DInt64 events, []) ->
+                match descriptorOf fd, int32Of events with
+                | None, _ -> Error 9L
+                | _, None -> Error 22L
+                | Some fd, Some events -> Ok(fd, events)
+              | _ -> incorrectArgs ())
+          let refused =
+            parsed
+            |> List.tryPick (function
+              | Error errno -> Some errno
+              | Ok _ -> None)
+          match refused with
+          | Some errno -> errnoResult KTBytes errno
+          | None ->
             syscallResult
-              KTBool
+              KTBytes
               vm
-              (HostTypes.PosixOp.Poll(fd, timeoutMs))
-              (fun response -> DBool(Host.expectBytes response <> [||]))
+              (HostTypes.PosixOp.Poll(
+                parsed |> List.choose Result.toOption,
+                timeoutMs
+              ))
+              (fun response -> Bytes.newEphemeral (Host.expectBytes response))
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty
