@@ -770,6 +770,9 @@ module Fn =
 
   module Cli =
     let executeCliCommand = p [ "Cli" ] "executeCliCommand"
+    module Startup =
+      let keptEdits = p [ "Cli"; "Startup" ] "keptEdits"
+      let uncaughtError = p [ "Cli"; "Startup" ] "uncaughtError"
 
   module Internal =
     let private p addl = p ("Internal" :: addl)

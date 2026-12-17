@@ -10,6 +10,7 @@ module Dval = LibExecution.Dval
 module PT = LibExecution.ProgramTypes
 module Exe = LibExecution.Execution
 module PackageRefs = LibExecution.PackageRefs
+module PT2DT = LibExecution.ProgramTypesToDarkTypes
 
 // Log to stderr and, when possible, to cli.log.
 let private logError (message : string) : unit =
@@ -691,42 +692,39 @@ let private runCli (args : string[]) : int =
       match extracted.locallyAuthored with
       | [] -> ()
       | held ->
-        let kept = LibDB.UpgradeKeep.restore held
-
-        // Named separately because one edit to a core function repoints hundreds of callers, and a list
-        // led by arbitrary repoints reads like a disaster rather than like "your draft survived".
-        let edited = kept |> List.filter (fun k -> k.source <> "propagation")
-        let followed = List.length kept - List.length edited
-
-        if kept <> [] then
-          let name (k : LibDB.UpgradeKeep.Kept) =
-            let mods = String.concat "." k.location.modules
-            if mods = "" then
-              $"{k.location.owner}.{k.location.name}"
-            else
-              $"{k.location.owner}.{mods}.{k.location.name}"
-
-          let shown =
-            (if edited = [] then kept else edited)
-            |> List.map name
-            |> List.truncate 3
-            |> String.concat ", "
-
-          let more =
-            let n =
-              (if edited = [] then List.length kept else List.length edited) - 3
-            if n > 0 then $" and {n} more" else ""
-
-          let cascade =
-            if followed > 0 && edited <> [] then
-              let it = if List.length edited = 1 then "it" else "them"
-              $", plus {followed} that followed {it}"
-            else
-              ""
-
-          System.Console.Error.WriteLine
-            $"warning: This build ships a different version of {shown}{more}{cascade}. Kept yours; \
-              the build's is still in the log.")
+        match LibDB.UpgradeKeep.restore held with
+        | [] -> ()
+        | kept ->
+          let count = List.length kept
+          let kept =
+            kept
+            |> List.map (fun k ->
+              RT.DTuple(
+                PT2DT.ItemLocation.toDT k.location,
+                RT.DBool(k.source = "propagation"),
+                []
+              ))
+            |> Dval.list (
+              RT.KTTuple(
+                LibExecution.ValueType.known (PT2DT.ItemLocation.knownType ()),
+                LibExecution.ValueType.bool,
+                []
+              )
+            )
+          let state =
+            state
+              cliPackageManager
+              (LibExecution.Host.Config.defaults protectedPaths)
+          let keptEdits =
+            RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.Startup.keptEdits ())
+          match
+            LibExecution.HostEvents.runHere (fun () ->
+              Exe.executeFunction state keptEdits [] (NEList.singleton kept))
+          with
+          | Ok(RT.DString warning) -> System.Console.Error.WriteLine warning
+          | _ ->
+            System.Console.Error.WriteLine
+              $"warning: kept your versions of {count} names this build also ships")
 
     // `--branch <branch>` / `--branch=<branch>`, a name, an id or an id prefix: pick the branch for
     // THIS process: names resolve as that branch sees them, so nothing is switched persistently. Both spellings, because every other CLI takes
@@ -1030,7 +1028,7 @@ let private runCli (args : string[]) : int =
         state cliPackageManager (LibExecution.Host.Config.defaults protectedPaths)
         |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
 
-      let errorCallStackStr =
+      let errorCallStackStr () =
         LibExecution.HostEvents.runHere (fun () ->
           LibExecution.Execution.callStackString state callStack)
 
@@ -1039,43 +1037,38 @@ let private runCli (args : string[]) : int =
       // with no header calling it a runtime error and no call stack under it.
       | RT.RuntimeError.Condition message -> logError $"error: {message}"
       | _ ->
+        let uncaughtError =
+          RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.Startup.uncaughtError ())
+        let frames =
+          callStack
+          |> List.map LibExecution.RuntimeTypesToDarkTypes.ExecutionPoint.toDT
+          |> Dval.list (
+            LibExecution.RuntimeTypesToDarkTypes.ExecutionPoint.knownType ()
+          )
+        let args =
+          NEList.ofList
+            (RT.DUuid state.branchId.Guid)
+            [ LibExecution.RuntimeTypesToDarkTypes.RuntimeError.toDT rte
+              frames
+              // A release binary carries its seed and brings the store up to itself on start.
+              RT.DBool(EmbeddedResources.hasEmbeddedResource "data.db.br") ]
         match
           LibExecution.HostEvents.runHere (fun () ->
-            LibExecution.Execution.runtimeErrorToString state rte)
+            Exe.executeFunction state uncaughtError [] args)
         with
-        | Ok(RT.DString s) ->
-          // "Function <64 hex chars> couldn't be found" almost always means the STORE is
-          // older than the binary: package code was reloaded, every hash moved, and this
-          // database still points at the old ones.
-          let staleStoreHint =
-            if
-              s.Contains "couldn't be found"
-              && System.Text.RegularExpressions.Regex.IsMatch(s, "[0-9a-f]{32}")
-            then
-              // A release binary carries its seed and brings the store up to itself on start.
-              if EmbeddedResources.hasEmbeddedResource "data.db.br" then
-                "\n\nThis usually means the store was last used by a different build of dark.\n"
-                + "  Run `dark update` to get the latest dark."
-              else
-                "\n\nThis usually means the store is older than the binary: package code was reloaded and the "
-                + "hashes moved.\n  Run `scripts/build/reload-packages` to bring the store up to this binary."
-            else
-              ""
-
-          logError
-            $"internal error: Encountered a Runtime Error:\n{s}{staleStoreHint}\n\n{errorCallStackStr}\n  "
+        | Ok(RT.DString s) -> logError s
 
         | Ok otherVal ->
           let rte = Exe.runtimeErrorDebugString rte
           let otherVal = Dval.toDebugString otherVal
           logError
-            $"internal error: Encountered a Runtime Error, stringified it, but somehow a non-string was returned.\nRuntime Error: {rte}\n'Stringified':\n{otherVal}\n{errorCallStackStr}"
+            $"internal error: Encountered a Runtime Error, stringified it, but somehow a non-string was returned.\nRuntime Error: {rte}\n'Stringified':\n{otherVal}\n{errorCallStackStr ()}"
 
         | Error(newErr, _) ->
           let rte = Exe.runtimeErrorDebugString rte
           let newErr = Exe.runtimeErrorDebugString newErr
           logError
-            $"internal error: Encountered a Runtime Error, tried to stringify it, and then _that_ failed.\nOriginal Error: {rte}\n{errorCallStackStr}\n\nError encountered when trying to stringify:\n{newErr}"
+            $"internal error: Encountered a Runtime Error, tried to stringify it, and then _that_ failed.\nOriginal Error: {rte}\n{errorCallStackStr ()}\n\nError encountered when trying to stringify:\n{newErr}"
 
       1
     | Ok(RT.DUInt8 i) -> int i
