@@ -100,7 +100,7 @@ let checkedSqrt(a: Int128): Result<Float64, Math.NonFinite> =
 
 /// Converts an <type Int128> to a <type Float64>
 let toFloat64(a: Int128): Float64 =
-  Builtin.int128ToFloat64(a)
+  BigInt.toFloat64(BigInt.fromInt128(a))
 
 
 /// Parses a <type String> into an <type Int128>, returning {{Ok}} with the
@@ -256,7 +256,7 @@ impl ShiftRight for Int128 =
 impl Display for Int128 =
   /// Stringify <param int128>
   let display(int128: Int128): String =
-    Builtin.int128ToString(int128)
+    Stdlib.display(BigInt.fromInt128(int128))
 
 
 impl Zero for Int128 =

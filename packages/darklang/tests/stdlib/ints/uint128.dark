@@ -112,7 +112,19 @@ test toFloat64 =
     [ Stdlib.UInt128.toFloat64(2) |> Stdlib.Test.equal(2.0)
 
       Stdlib.UInt128.toFloat64(340282366920938463463374607431768211455u128)
-      |> Stdlib.Test.equal(3.402823669209385e38) ])
+      |> Stdlib.Test.equal(3.402823669209385e38)
+
+      Stdlib.UInt128.toFloat64(9007199254740993)
+      |> Stdlib.Test.equal(9007199254740992.0)
+
+      Stdlib.UInt128.toFloat64(18446744073709551615u128)
+      |> Stdlib.Test.equal(1.8446744073709552e19)
+
+      Stdlib.UInt128.toFloat64(18446744073709553665u128)
+      |> Stdlib.Test.equal(1.8446744073709556e19)
+
+      Stdlib.UInt128.toFloat64(1267650600228229542234191560705u128)
+      |> Stdlib.Test.equal(1.2676506002282297e30) ])
 
 
 test sqrt =

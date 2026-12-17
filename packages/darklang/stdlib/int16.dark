@@ -107,7 +107,7 @@ let checkedSqrt(a: Int16): Result<Float64, Math.NonFinite> =
 
 /// Converts an <type Int16> to a <type Float64>
 let toFloat64(a: Int16): Float64 =
-  Builtin.int16ToFloat64(a)
+  Int64.toFloat64(Int64.fromInt16(a))
 
 
 /// Parses a <type String> into an <type Int16>, returning {{Ok}} with the
@@ -263,7 +263,7 @@ impl ShiftRight for Int16 =
 impl Display for Int16 =
   /// Stringify <param int16>
   let display(int16: Int16): String =
-    Builtin.int16ToString(int16)
+    Stdlib.display(Int64.fromInt16(int16))
 
 
 impl Zero for Int16 =

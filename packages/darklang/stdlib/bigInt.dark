@@ -125,32 +125,32 @@ let parse(s: String): Result<BigInt, ParseError> =
 
 /// Converts an <type Int8> to an arbitrary-precision <type BigInt>
 let fromInt8(a: Int8): BigInt =
-  Builtin.bigIntFromInt8(a)
+  fromInt64(Int64.fromInt8(a))
 
 
 /// Converts a <type UInt8> to an arbitrary-precision <type BigInt>
 let fromUInt8(a: UInt8): BigInt =
-  Builtin.bigIntFromUInt8(a)
+  fromInt64(Int64.fromUInt8(a))
 
 
 /// Converts an <type Int16> to an arbitrary-precision <type BigInt>
 let fromInt16(a: Int16): BigInt =
-  Builtin.bigIntFromInt16(a)
+  fromInt64(Int64.fromInt16(a))
 
 
 /// Converts a <type UInt16> to an arbitrary-precision <type BigInt>
 let fromUInt16(a: UInt16): BigInt =
-  Builtin.bigIntFromUInt16(a)
+  fromInt64(Int64.fromUInt16(a))
 
 
 /// Converts an <type Int32> to an arbitrary-precision <type BigInt>
 let fromInt32(a: Int32): BigInt =
-  Builtin.bigIntFromInt32(a)
+  fromInt64(Int64.fromInt32(a))
 
 
 /// Converts a <type UInt32> to an arbitrary-precision <type BigInt>
 let fromUInt32(a: UInt32): BigInt =
-  Builtin.bigIntFromUInt32(a)
+  fromInt64(Int64.fromUInt32(a))
 
 
 /// Converts an <type Int64> to an arbitrary-precision <type BigInt>
