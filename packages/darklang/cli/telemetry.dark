@@ -13,7 +13,7 @@ module Darklang.Cli.Telemetry
 /// The CLI's log dir, ending in `/`. A fn, not a `val`: a val is evaluated once, and cannot read
 /// which log dir this CLI is using.
 let logDir(): String =
-  Builtin.cliGetLogDir()
+  Cli.Path.parent(LanguageTools.LocalStore.path()) + "/logs/"
 
 
 /// Where telemetry lines go.
