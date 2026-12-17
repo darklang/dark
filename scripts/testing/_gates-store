@@ -273,7 +273,8 @@ gate_backups_restore() {
 
   rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang"
   scripts/testing/_copy-store "$ROOT/.darklang/data.db"
-  sqlite3 "$ROOT/.darklang/data.db" 'DELETE FROM config_v0;'
+  # the daily copy is checked on its own at the end; off here so the counts below are only ours
+  sqlite3 "$ROOT/.darklang/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('backups.daily', 'off');"
   x() { HOME="$ROOT" "$PWD/$CLI" "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'; }
 
   echo "== a backup holds what the store holds, WAL included"
@@ -323,6 +324,14 @@ gate_backups_restore() {
   echo "== a store that can't be read, with no backups"
   garble
   want "says there are none" "no backups in " "$(x eval '1')"
+
+  echo "== a daily copy is taken once a day"
+  rm -rf "$ROOT/.darklang"; mkdir -p "$ROOT/.darklang"
+  scripts/testing/_copy-store "$ROOT/.darklang/data.db"
+  x config set backups.daily on > /dev/null
+  x backups > /dev/null
+  want "the next command took one" "daily-" "$(x backups)"
+  want "and only one" "^1$" "$(find "$ROOT/.darklang/backups" -name 'data.db.daily-*' | wc -l | tr -d ' ')"
 
   echo
   echo "passed: $pass   failed: $fail"

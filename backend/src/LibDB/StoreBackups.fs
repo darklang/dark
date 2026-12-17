@@ -1,7 +1,7 @@
 /// Whole copies of the store: the backups kept beside it, and a snapshot written anywhere else.
 ///
-/// One owner for the folder and its names: the upgrade path, `dark backups` and `update`'s smoke
-/// test all copy the store through here.
+/// One owner for the folder and its names: the upgrade path, the daily copy, `dark backups` and
+/// `update`'s smoke test all copy the store through here.
 ///
 /// Every copy here goes through SQLite's online-backup API, never a file copy. The store runs in
 /// WAL mode, so `data.db` alone can be missing what was last committed, and the backup API reads a
@@ -74,9 +74,9 @@ let private isBackupName (name : string) : bool =
   && not (name.EndsWith "-shm")
   && not (name.EndsWith "-journal")
 
-/// The backups, newest first by the time in the name, not by the name. Three prefixes share the
-/// folder (`before-upgrade-`, `manual-`, `pre-restore-`), and a name sort groups by prefix before it
-/// looks at the time. Every name's time comes before any other digits in it (an upgrade backup
+/// The backups, newest first by the time in the name, not by the name. Several prefixes share the
+/// folder (`before-upgrade-`, `daily-`, `manual-`, `pre-restore-`), and a name sort groups by prefix
+/// before it looks at the time. Every name's time comes before any other digits in it (an upgrade backup
 /// names its build after the time), so ordering by the digits alone is right.
 let list (dbPath : string) : List<Backup> =
   let dir = dirFor dbPath
@@ -119,6 +119,51 @@ let create (dbPath : string) : Result<Backup, string> = take dbPath "manual"
 /// Always a new one: the reset drops the store's packages, branches and commits.
 let beforeReset (dbPath : string) : Result<Backup, string> =
   take dbPath "before-layers"
+
+let private dailyPrefix = "data.db.daily-"
+
+/// The daily copies' names, oldest first: one prefix, so the name sorts by time.
+let private dailies (dbPath : string) : List<string> =
+  let dir = dirFor dbPath
+  if not (Directory.Exists dir) then
+    []
+  else
+    Directory.GetFiles(dir, dailyPrefix + "*")
+    |> Array.map Path.GetFileName
+    |> Array.filter isBackupName
+    |> Array.sort
+    |> List.ofArray
+
+/// Is a daily copy due at <param now>: none yet, or the newest is a day old? One directory
+/// listing, since every start asks.
+let dailyDue (dbPath : string) (now : DateTime) : bool =
+  let takenAt (name : string) =
+    let stamp = name.Substring(dailyPrefix.Length)
+    let stamp = if stamp.Length > 16 then stamp.Substring(0, 16) else stamp
+    match
+      DateTime.TryParseExact(
+        stamp,
+        "yyyyMMddTHHmmssZ",
+        Globalization.CultureInfo.InvariantCulture,
+        Globalization.DateTimeStyles.AdjustToUniversal
+      )
+    with
+    | true, t -> Some t
+    | _ -> None
+  match dailies dbPath |> List.choose takenAt with
+  | [] -> true
+  | times -> now - List.max times >= TimeSpan.FromDays 1.0
+
+/// Take the day's copy (`data.db.daily-<time>`) and keep only the newest 3 daily ones. The other
+/// kinds are never pruned here.
+let daily (dbPath : string) : Result<Backup, string> =
+  take dbPath "daily"
+  |> Result.bind (fun taken ->
+    attempt (fun () ->
+      let all = dailies dbPath
+      for old in List.truncate (max 0 (all.Length - 3)) all do
+        File.Delete(Path.Combine(dirFor dbPath, old))
+      taken))
 
 /// Put the backup called <param name> in place of the store's contents. The store as it is now is
 /// copied aside first (`data.db.pre-restore-<time>`), so a restore can itself be undone; that copy

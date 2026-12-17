@@ -33,7 +33,8 @@ type Setting =
 
 
 /// The groups the settings page shows, in order.
-val groups = [ "running code", "serving and the web", "traces", "display", "AI", "expert" ]
+val groups =
+  [ "running code", "serving and the web", "traces", "backups", "display", "AI", "expert" ]
 
 
 /// The keys a person is likely to set, in the order `config list` shows them. The runtime takes a
@@ -149,6 +150,14 @@ let settings(): List<Setting> =
         group = "traces"
         what = "How many MB traces may hold, logs and captured bodies; 0 = all"
         byDefault = "256"
+        atStart = false }
+
+    Setting
+      { key = "backups.daily"
+        name = "Daily backup"
+        group = "backups"
+        what = "Copy the store aside once a day, keeping the newest 3, on or off"
+        byDefault = "on"
         atStart = false }
 
     Setting

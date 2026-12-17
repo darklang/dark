@@ -89,7 +89,16 @@ let private templateDir () : string =
 /// instance would start differently depending on which tests ran first.
 let snapshotStore () : unit =
   let dir = freshDir (System.IO.Path.GetDirectoryName(templateDir ()))
-  backup LibDB.Sqlite.currentDbPath (System.IO.Path.Combine(dir, "data.db"))
+  let db = System.IO.Path.Combine(dir, "data.db")
+  backup LibDB.Sqlite.currentDbPath db
+  // a test's commands are not a day of work
+  use conn =
+    new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False")
+  conn.Open()
+  use cmd = conn.CreateCommand()
+  cmd.CommandText <-
+    "INSERT OR REPLACE INTO config_v0 (key, value) VALUES ('backups.daily', 'off')"
+  cmd.ExecuteNonQuery() |> ignore<int>
 
 let private childEnv
   (dir : string)
