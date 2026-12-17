@@ -21,7 +21,6 @@ Darklang.Cli.Tests.DidYouMean.stdlibSuggestionCandidatesWalkUpWithinStdlib	darkc
 Darklang.Cli.Tests.Edit.loosePatchesReindentAddedLines	the compiled program computes a different result
 Darklang.Cli.Tests.Edit.patchesIgnoreSpacesAndBlankLines	the compiled program computes a different result
 Darklang.Cli.Tests.Edit.patchesKeepStringLiteralsExact	the compiled program computes a different result
-Darklang.Cli.Tests.Flags.confirm	darkc's type checker rejects code the interpreter runs
 Darklang.Cli.Tests.PermissionsEdits.PermissionsEdits.reviewMessagesUseStructuredHostReasons	the compiled program computes a different result
 Darklang.Cli.Tests.PermissionsGrammar.PermissionsGrammar.serverAddressMayBeIPv6	the compiled program computes a different result
 Darklang.Cli.Tests.RequestCommand.serveTakesAllowHost	darkc uses its own older copy of a definition the test uses
