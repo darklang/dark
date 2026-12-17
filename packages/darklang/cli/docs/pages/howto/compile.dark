@@ -24,8 +24,8 @@ Hello, World!
 ```
 
 `Me.Tools.hello` is the function in the next section. A function that reads
-files, the environment or the network needs an approval first; see "What an
-executable can do" below.
+files or the environment needs an approval first, and one that uses the
+network isn't compiled yet; see "What an executable can do" below.
 
 ## Choose a function to compile
 
@@ -73,9 +73,8 @@ specialized, as in `List.__map_i64_i64`.
 
 An executable can read stdin, write to the terminal, read the clock, and use
 randomness. A function that also reads or writes files, uses environment
-variables, starts programs, makes or serves HTTP requests, or calls into the
-Dark host compiles once that version of it is approved on this machine, as
-`dark run` approves it:
+variables, starts programs, or calls into the Dark host compiles once that
+version of it is approved on this machine, as `dark run` approves it:
 
 ```text
 $ dark compile Me.Tools.catFile -o cat
@@ -87,6 +86,9 @@ The approval is for that version only: after an edit, approve again. Rules
 for the instance (`dark permissions allow`) don't count. The executable checks
 nothing when it runs: it can do anything its code does.
 `dark effects <fn>` lists what a function may do.
+
+A function that makes or serves HTTP requests isn't compiled yet: HTTPS needs
+a vetted TLS.
 
 ### What it can never do
 

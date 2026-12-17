@@ -547,12 +547,19 @@ let precheck(branchId: Uuid, name: String): CheckRow =
     let hashText = Some(LanguageTools.ProgramTypes.hashToString(hash))
     let reasons = Compiler.Access.gated(canonical, Compiler.Access.reasons(name, hash))
     let instance = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NeedsInstance)
+    let tls = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NeedsVettedTls)
     let allowed = reasons |> List.filter(fun r -> Option.isNone(Compiler.Access.blocker(r.effect)))
     if Bool.not(List.isEmpty(instance)) then
       CheckRow
         { name = name
           hash = hashText
           verdict = Verdict.Refused(Compiler.Access.Blocker.NeedsInstance, instance)
+          effects = allowed }
+    else if Bool.not(List.isEmpty(tls)) then
+      CheckRow
+        { name = name
+          hash = hashText
+          verdict = Verdict.Refused(Compiler.Access.Blocker.NeedsVettedTls, tls)
           effects = allowed }
     else
       CheckRow { name = name, hash = hashText, verdict = Verdict.Compiles, effects = allowed }
@@ -722,6 +729,13 @@ let rowColumns(row: CheckRow): (String * String) =
 
   match row.verdict with
   | Compiles -> ("compiles", effects)
+  | Refused(NeedsVettedTls, reasons) ->
+    (
+      "not yet",
+      "HTTPS needs a vetted TLS: "
+      + (reasons
+         |> List.map(via)
+         |> String.join("; ")))
   | Refused(NeedsInstance, reasons) ->
     (
       "needs dark",
@@ -823,9 +837,11 @@ let blockedBuiltins(): Dict<String, String> =
       b.effects |> List.findFirst(fun e -> Compiler.Access.blocker(e) == Some(kind))
 
     let why =
-      match first(Compiler.Access.Blocker.NeedsInstance) with
-      | Some(e) -> Some($"needs dark: {Compiler.Access.describe(e)}")
-      | None ->
+      match first(Compiler.Access.Blocker.NeedsInstance), first(
+              Compiler.Access.Blocker.NeedsVettedTls) with
+      | Some(e), _ -> Some($"needs dark: {Compiler.Access.describe(e)}")
+      | None, Some(_) -> Some("not yet compiled: HTTPS needs a vetted TLS")
+      | None, None ->
         if Dict.containsKey(compiled, b.name.name) then
           None
         else

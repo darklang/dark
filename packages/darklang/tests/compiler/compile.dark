@@ -178,6 +178,20 @@ test otherEntriesStayGated =
   |> Test.equal(2)
 
 
+test httpIsNotCompiledYetEvenWhenApproved =
+  let reasons =
+    reasonsFor(
+      [ LanguageTools.Permissions.Effect.FileRead
+        LanguageTools.Permissions.Effect.Http ])
+
+  Compiler.Access.refusal("Me.fetch", reasons)
+  |> Option.map(fun m -> String.splitOnNewline(m) |> List.head)
+  |> Test.equal(
+    Some(
+      Some(
+        "Me.fetch is not yet compiled: HTTPS needs a vetted TLS. It makes HTTP requests.")))
+
+
 test stdoutIsAllowed =
   Cli.Compile.entry(SCM.Branch.mainBranchId, $"{fixtures}.echo")
   |> Result.map(fun e -> e.parameters)

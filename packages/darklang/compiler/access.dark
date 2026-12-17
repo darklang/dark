@@ -10,11 +10,15 @@ type Blocker =
   /// What the effect reaches exists only inside a Dark instance.
   | NeedsInstance
 
+  /// Compiled HTTP goes through a TLS written in Dark that nobody has vetted yet.
+  | NeedsVettedTls
+
 
 let blocker(effect: Effect): Option<Blocker> =
   match effect with
   // a secret's value lives in this machine's vault
   | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime | Secret -> Some(Blocker.NeedsInstance)
+  | Http | HttpServer -> Some(Blocker.NeedsVettedTls)
   | _ -> None
 
 
@@ -23,8 +27,8 @@ let blocker(effect: Effect): Option<Blocker> =
 let needsApproval(effect: Effect): Bool =
   match effect with
   | Stdin | Stdout | Clock | Random | Raise | Concurrency -> false
-  | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime | Secret -> false
-  | Http | HttpServer | FileRead | FileWrite | EnvRead | EnvWrite | Process | Native -> true
+  | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime | Secret | Http | HttpServer -> false
+  | FileRead | FileWrite | EnvRead | EnvWrite | Process | Native -> true
 
 
 let describe(effect: Effect): String =
@@ -102,12 +106,20 @@ let pathLine(reason: Reason): String =
 /// Why the package fn <param name> can't be an executable, or None when nothing it may do
 /// stands in the way.
 let refusal(name: String, reasons: List<Reason>): Option<String> =
-  match blocking(reasons, Blocker.NeedsInstance) with
+  let lines =
+    match blocking(reasons, Blocker.NeedsInstance), blocking(reasons, Blocker.NeedsVettedTls) with
+    | [], [] -> []
+    | [], tls ->
+      List.flatten(
+        [ [ $"{name} is not yet compiled: HTTPS needs a vetted TLS. It {describeAll(tls)}." ]
+          List.map(tls, pathLine)
+          [ $"`dark run {name}` runs it here." ] ])
+    | instance, _ ->
+      List.flatten(
+        [ [ $"{name} can't be an executable: it {describeAll(instance)}, which only a Dark instance has." ]
+          List.map(instance, pathLine)
+          [ $"`dark run {name}` runs it here." ] ])
+
+  match lines with
   | [] -> None
-  | instance ->
-    [ [ $"{name} can't be an executable: it {describeAll(instance)}, which only a Dark instance has." ]
-      List.map(instance, pathLine)
-      [ $"`dark run {name}` runs it here." ] ]
-    |> List.flatten
-    |> String.join("\n")
-    |> Option.Some
+  | _ -> Some(String.join(lines, "\n"))
