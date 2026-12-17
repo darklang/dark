@@ -1,14 +1,15 @@
 /// The loop `Lsp.run` turns. It is the only writer to stdout, and it waits on stdin, the
 /// requests answered beside it, and the server's own wakes at once (`Host.await`):
 /// - a keystroke (`didChange`) only stores the text; the analysis runs once typing pauses, so
-///   ten keystrokes cost one analysis, not ten.
+///   ten keystrokes cost one analysis, not ten. It runs beside the loop too, so a hover never
+///   waits for it; an analysis of text that has changed since is kept only for reuse.
 /// - a request runs in a process of its own unless its method `writes`; its answer is sent
 ///   when it is done, and `$/cancelRequest` stops it.
 /// - stdin closing ends the server: an editor holds stdin open for the whole session, so EOF
 ///   means it is gone, and reading on would spin forever.
 module Darklang.Lsp.Loop
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 type Answer = Result<Result<Json, JsonRpc.Error>, String>
 
@@ -18,11 +19,14 @@ type Loop<'s, 'a> =
 
     reader: JsonRpc.Framing.Reader
 
-    watch: Stdlib.Host.Watch
+    watch: Host.Watch
 
     methods: Dict<String, Method<'s, 'a>>
 
-    inFlight: List<(JsonRpc.Id * Stdlib.Exec.Handle<Answer>)>
+    inFlight: List<(JsonRpc.Id * Exec.Handle<Answer>)>
+
+    /// Analyses running beside the loop: the document and the text each is of.
+    analysing: List<(String * String * Exec.Handle<Result<'a, String>>)>
 
     /// `shutdown` came; only `exit` is answered now.
     shuttingDown: Bool
@@ -40,15 +44,15 @@ val quietMs = 250
 let methods(server: Server<'s, 'a>): List<Method<'s, 'a>> =
   let wrap(m: Method<'s, 'a>): Method<'s, 'a> =
     server.middleware
-    |> Stdlib.List.reverse
-    |> Stdlib.List.fold(m, fun(inner, around) -> around(inner))
+    |> List.reverse
+    |> List.fold(m, fun(inner, around) -> around(inner))
 
-  let own = Stdlib.List.map(server.methods, fun m -> m.name)
-  Stdlib.List.concat(
+  let own = List.map(server.methods, fun m -> m.name)
+  List.concat(
     Methods.ofHandlers(server.name, server.handlers)
-    |> Stdlib.List.filter(fun m -> Stdlib.Bool.not(Stdlib.List.contains(own, m.name))),
+    |> List.filter(fun m -> Bool.not(List.contains(own, m.name))),
     server.methods)
-  |> Stdlib.List.map(wrap)
+  |> List.map(wrap)
 
 
 /// What `initialize` answers: document sync, and a capability for each method that has one.
@@ -61,21 +65,22 @@ let capabilities(methods: List<Method<'s, 'a>>): Json =
         ("save", Json.Object([ ("includeText", Json.Bool(true)) ])) ])
 
   Json.Object(
-    Stdlib.List.concat(
+    List.concat(
       [ ("positionEncoding", Json.String("utf-16")), ("textDocumentSync", sync) ],
-      Stdlib.List.filterMap(methods, fun m -> m.capability)))
+      List.filterMap(methods, fun m -> m.capability)))
 
 
 let start(server: Server<'s, 'a>): Loop<'s, 'a> =
   Loop
-    { session = Session { state = server.state, documents = Stdlib.Dict.empty, client = Json.Null }
+    { session = Session { state = server.state, documents = Dict.empty, client = Json.Null }
       reader = JsonRpc.Framing.start
-      watch = Stdlib.Host.begin()
+      watch = Host.begin()
       methods =
         methods(server)
-        |> Stdlib.List.map(fun m -> (m.name, m))
-        |> Stdlib.Dict.fromList
+        |> List.map(fun m -> (m.name, m))
+        |> Dict.fromList
       inFlight = []
+      analysing = []
       shuttingDown = false
       stopped = None }
 
@@ -94,12 +99,17 @@ let turn(server: Server<'s, 'a>, loop: Loop<'s, 'a>): UInt8 =
   | None -> turn(server, wake(server, loop))
 
 
+/// A document waits for an analysis that has not started.
 let pending(loop: Loop<'s, 'a>): Bool =
-  Stdlib.List.any(Stdlib.Dict.values(loop.session.documents), fun d ->
-    d.analysis == Analysed.Pending)
+  List.any(Dict.values(loop.session.documents), fun d ->
+    d.analysis == Analysed.Pending && Bool.not(beingAnalysed(loop, d.uri)))
 
 
-let matches(spec: Stdlib.Host.EventSpec, event: Event): Bool =
+let beingAnalysed(loop: Loop<'s, 'a>, uri: String): Bool =
+  List.any(loop.analysing, fun((u, _, _)) -> u == uri)
+
+
+let matches(spec: Host.EventSpec, event: Event): Bool =
   match spec, event with
   | StoreChanged, StoreChanged(_) -> true
   | Timer(_), Timer -> true
@@ -109,27 +119,26 @@ let matches(spec: Stdlib.Host.EventSpec, event: Event): Bool =
 
 /// Wait for the next thing that happens, and deal with it.
 let wake(server: Server<'s, 'a>, loop: Loop<'s, 'a>): Loop<'s, 'a> =
-  let analysing = pending(loop) && Stdlib.Option.isSome(server.analyser)
+  let analysing = pending(loop) && Option.isSome(server.analyser)
   // While documents wait to be analysed, the quiet timer stands in for the server's own.
   let wakes =
     server.wakes
-    |> Stdlib.List.filter(fun w ->
+    |> List.filter(fun w ->
       match w.on with
-      | Timer(_) -> Stdlib.Bool.not(analysing)
+      | Timer(_) -> Bool.not(analysing)
       | _ -> true)
 
-  let quiet = if analysing then [ Stdlib.Host.EventSpec.Timer(quietMs) ] else []
+  let quiet = if analysing then [ Host.EventSpec.Timer(quietMs) ] else []
   let answering =
-    Stdlib.List.map(loop.inFlight, fun((_, h)) -> Stdlib.Host.EventSpec.ExecDone(h.id))
+    List.concat(
+      List.map(loop.inFlight, fun((_, h)) -> Host.EventSpec.ExecDone(h.id)),
+      List.map(loop.analysing, fun((_, _, h)) -> Host.EventSpec.ExecDone(h.id)))
 
   let specs =
-    Stdlib.List.flatten(
-      [ [ JsonRpc.Framing.wants(loop.reader) ]
-        quiet
-        Stdlib.List.map(wakes, fun w -> w.on)
-        answering ])
+    List.flatten(
+      [ [ JsonRpc.Framing.wants(loop.reader) ], quiet, List.map(wakes, fun w -> w.on), answering ])
 
-  let awaited = Stdlib.Host.await(loop.watch, specs)
+  let awaited = Host.await(loop.watch, specs)
   let loop = { loop with watch = awaited.watch }
   match awaited.event with
   | Stdin(text) ->
@@ -141,56 +150,109 @@ let wake(server: Server<'s, 'a>, loop: Loop<'s, 'a>): Loop<'s, 'a> =
   | StdinClosed ->
     log("stdin closed; stopping")
     { loop with stopped = Some(if loop.shuttingDown then 0 else 1) }
-  | ExecDone(done) -> answered(loop, done)
+  | ExecDone(done) -> analysed(server, answered(loop, done), done)
   | Timer ->
     if analysing then
-      let loop = analysePending(server, loop)
-      askToRefresh(loop.session)
-      loop
+      analysePending(server, loop)
     else
       woken(wakes, loop, awaited.event)
   | event -> woken(wakes, loop, event)
 
 
+/// A wake may change what any analysis would find (the store moved, the branch switched), so the
+/// ones still running are stopped then, and their documents analysed again.
 let woken(wakes: List<Wake<'s, 'a>>, loop: Loop<'s, 'a>, event: Event): Loop<'s, 'a> =
-  match Stdlib.List.findFirst(wakes, fun w -> matches(w.on, event)) with
-  | Some(w) -> { loop with session = w.run(loop.session, event) }
+  match List.findFirst(wakes, fun w -> matches(w.on, event)) with
+  | Some(w) ->
+    // A wake that fails leaves the session as it was: the server goes on.
+    let session =
+      match LanguageTools.Live.apply((fun e -> w.run(loop.session, e)), event) with
+      | Ok(session) -> session
+      | Error(e) ->
+        log($"a wake failed: {e}")
+        loop.session
+
+    let moved =
+      match event with
+      | StoreChanged(_) -> true
+      | _ -> session.state != loop.session.state
+
+    if moved then
+      List.iter(loop.analysing, fun((_, _, h)) ->
+        let _ = Exec.cancel(h)
+        ())
+
+      { loop with session = session, analysing = [] }
+    else
+      { loop with session = session }
   | None -> loop
 
 
 // --- documents ---
 
-/// Analyse every document that waits for it, and publish what each one found. An analysis that
-/// fails is a diagnostic saying so, not the end of the server.
+/// Start an analysis beside the loop for every document that waits for one.
 let analysePending(server: Server<'s, 'a>, loop: Loop<'s, 'a>): Loop<'s, 'a> =
   match server.analyser with
   | None -> loop
   | Some(analyser) ->
     let session = loop.session
-    let documents = Stdlib.Dict.mapValues(session.documents, fun doc ->
-      match doc.analysis with
-      | Pending ->
-        let analysed = LanguageTools.Live.apply((fun d -> analyser.analyse(session, d)), doc)
-        let (analysis, diagnostics) =
-          match analysed with
-          | Ok(a) -> (Analysed.Ready(a), analyser.diagnostics(a))
-          | Error(e) ->
-            log($"analysing {doc.uri} failed: {e}")
-            let start = Position { line = 0, character = 0 }
-            (
-              Analysed.Failed(e),
-              [ Diagnostic
-                  { range = Range { start = start, end = start }
-                    severity = Severity.Error
-                    code = None
-                    message = $"The analysis failed: {e}"
-                    data = None } ])
+    let started =
+      Dict.values(session.documents)
+      |> List.filter(fun doc ->
+        doc.analysis == Analysed.Pending && Bool.not(beingAnalysed(loop, doc.uri)))
+      |> List.map(fun doc ->
+        (
+          doc.uri,
+          doc.text,
+          Exec.spawn(fun () ->
+            LanguageTools.Live.apply((fun d -> analyser.analyse(session, d)), doc))))
 
-        publish(server.name, doc.uri, Some(doc.version), diagnostics)
-        { doc with analysis = analysis, previous = None }
-      | _ -> doc)
+    { loop with analysing = List.concat(loop.analysing, started) }
 
-    { loop with session = { session with documents = documents } }
+
+/// An analysis beside the loop finished. If its document still has that text, the analysis is
+/// its own and its diagnostics are published; if not, it is kept for the next one to reuse. An
+/// analysis that fails is a diagnostic saying so, not the end of the server.
+let analysed(server: Server<'s, 'a>, loop: Loop<'s, 'a>, done: Uuid): Loop<'s, 'a> =
+  let found = List.findFirst(loop.analysing, fun((_, _, h)) -> h.id == done)
+  match server.analyser, found with
+  | Some(analyser), Some((uri, text, handle)) ->
+    let loop = { loop with analysing = List.filter(loop.analysing, fun((_, _, h)) -> h.id != done) }
+    let result = Exec.await(handle)
+    match Dict.get(loop.session.documents, uri) with
+    | None -> loop
+    | Some(doc) ->
+      let current = doc.text == text && doc.analysis == Analysed.Pending
+      let doc =
+        match current, result with
+        | true, Ok(a) ->
+          publish(server.name, uri, Some(doc.version), analyser.diagnostics(a))
+          { doc with analysis = Analysed.Ready(a), previous = None }
+        | true, Error(e) ->
+          log($"analysing {uri} failed: {e}")
+          let start = Position { line = 0, character = 0 }
+          publish(
+            server.name,
+            uri,
+            Some(doc.version),
+            [ Diagnostic
+                { range = Range { start = start, end = start }
+                  severity = Severity.Error
+                  code = None
+                  message = $"The analysis failed: {e}"
+                  data = None } ])
+
+          { doc with analysis = Analysed.Failed(e), previous = None }
+        | false, Ok(a) -> { doc with previous = Some(a) }
+        | false, Error(_) -> doc
+
+      let loop =
+        { loop with
+            session = { loop.session with documents = Dict.set(loop.session.documents, uri, doc) } }
+
+      if current then askToRefresh(loop.session) else ()
+      loop
+  | _ -> loop
 
 
 let publish(
@@ -207,17 +269,17 @@ let publish(
   notify(
     "textDocument/publishDiagnostics",
     Json.Object(
-      Stdlib.List.flatten(
+      List.flatten(
         [ [ ("uri", Json.String(uri)) ]
           versionField
           [ (
               "diagnostics",
-              Json.Array(Stdlib.List.map(diagnostics, fun d -> Write.diagnostic(source, d)))) ] ])))
+              Json.Array(List.map(diagnostics, fun d -> Write.diagnostic(source, d)))) ] ])))
 
 
 let setDocument(loop: Loop<'s, 'a>, uri: String, version: Int64, text: String): Loop<'s, 'a> =
   let previous =
-    match Stdlib.Dict.get(loop.session.documents, uri) with
+    match Dict.get(loop.session.documents, uri) with
     | Some(doc) ->
       match doc.analysis with
       | Ready(a) -> Some(a)
@@ -233,14 +295,13 @@ let setDocument(loop: Loop<'s, 'a>, uri: String, version: Int64, text: String): 
         previous = previous }
 
   { loop with
-      session =
-        { loop.session with documents = Stdlib.Dict.set(loop.session.documents, uri, doc) } }
+      session = { loop.session with documents = Dict.set(loop.session.documents, uri, doc) } }
 
 
 /// One change of a `didChange`: a range and its new text, or the whole text.
 let applyChange(text: String, change: Json): String =
   match Read.string(change, [ "text" ]), Read.at(change, [ "range" ])
-        |> Stdlib.Option.andThen(Read.range) with
+        |> Option.andThen(Read.range) with
   | Some(newText), Some(r) -> Text.replace(text, r, newText)
   | Some(newText), None -> newText
   | None, _ -> text
@@ -248,21 +309,21 @@ let applyChange(text: String, change: Json): String =
 
 /// Open, change, save and close: the documents follow the editor's text and version.
 let synced(server: Server<'s, 'a>, loop: Loop<'s, 'a>, method: String, params: Json): Loop<'s, 'a> =
-  let uri = Read.string(params, [ "textDocument", "uri" ]) |> Stdlib.Option.withDefault("")
+  let uri = Read.string(params, [ "textDocument", "uri" ]) |> Option.withDefault("")
   let version = Read.int(params, [ "textDocument", "version" ])
-  let open = Stdlib.Dict.get(loop.session.documents, uri)
+  let open = Dict.get(loop.session.documents, uri)
   match method with
   | "textDocument/didOpen" ->
     match Read.string(params, [ "textDocument", "text" ]) with
     // Analysed at once: the editor wants the squiggles as the file opens.
     | Some(text) ->
-      analysePending(server, setDocument(loop, uri, version |> Stdlib.Option.withDefault(0), text))
+      analysePending(server, setDocument(loop, uri, version |> Option.withDefault(0), text))
     | None -> loop
   | "textDocument/didChange" ->
     match open with
     | Some(doc) ->
-      let text = Stdlib.List.fold(Read.list(params, [ "contentChanges" ]), doc.text, applyChange)
-      setDocument(loop, uri, version |> Stdlib.Option.withDefault(doc.version), text)
+      let text = List.fold(Read.list(params, [ "contentChanges" ]), doc.text, applyChange)
+      setDocument(loop, uri, version |> Option.withDefault(doc.version), text)
     | None -> loop
   | "textDocument/didSave" ->
     match open, Read.string(params, [ "text" ]) with
@@ -276,8 +337,7 @@ let synced(server: Server<'s, 'a>, loop: Loop<'s, 'a>, method: String, params: J
     // An empty list clears the closed document's squiggles.
     publish(server.name, uri, None, [])
     { loop with
-        session =
-          { loop.session with documents = Stdlib.Dict.remove(loop.session.documents, uri) } }
+        session = { loop.session with documents = Dict.remove(loop.session.documents, uri) } }
   | _ -> loop
 
 
@@ -297,7 +357,7 @@ let received(server: Server<'s, 'a>, loop: Loop<'s, 'a>, body: String): Loop<'s,
 
   match JsonRpc.parse(body) with
   | One(item) -> one(loop, item)
-  | Batch(items) -> Stdlib.List.fold(items, loop, one)
+  | Batch(items) -> List.fold(items, loop, one)
 
 
 let request(
@@ -317,16 +377,16 @@ let request(
         id,
         Ok(
           Json.Object(
-            [ ("capabilities", capabilities(Stdlib.Dict.values(loop.methods)))
+            [ ("capabilities", capabilities(Dict.values(loop.methods)))
               ("serverInfo", Json.Object([ ("name", Json.String(server.name)) ])) ])))
 
-      let client = Read.at(params, [ "capabilities" ]) |> Stdlib.Option.withDefault(Json.Null)
+      let client = Read.at(params, [ "capabilities" ]) |> Option.withDefault(Json.Null)
       { loop with session = { loop.session with client = client } }
     | "shutdown" ->
       reply(id, Ok(Json.Null))
       { loop with shuttingDown = true }
     | _ ->
-      match Stdlib.Dict.get(loop.methods, method) with
+      match Dict.get(loop.methods, method) with
       | None ->
         reply(id, Error(JsonRpc.error(JsonRpc.Code.methodNotFound, $"{method} is not supported")))
         loop
@@ -339,8 +399,7 @@ let request(
         else
           // Answered beside the loop, so a slow one (the references of `List.map`) holds up
           // neither the typing nor the other requests.
-          { loop with
-              inFlight = Stdlib.List.append(loop.inFlight, (id, Stdlib.Exec.spawn(answer))) }
+          { loop with inFlight = List.append(loop.inFlight, (id, Exec.spawn(answer))) }
 
 
 let finish(id: JsonRpc.Id, answer: Answer): Unit =
@@ -353,21 +412,21 @@ let finish(id: JsonRpc.Id, answer: Answer): Unit =
 
 /// A request answered beside the loop has its answer.
 let answered(loop: Loop<'s, 'a>, done: Uuid): Loop<'s, 'a> =
-  match Stdlib.List.findFirst(loop.inFlight, fun((_, h)) -> h.id == done) with
+  match List.findFirst(loop.inFlight, fun((_, h)) -> h.id == done) with
   | None -> loop
   | Some((id, handle)) ->
-    finish(id, Stdlib.Exec.await(handle))
-    { loop with inFlight = Stdlib.List.filter(loop.inFlight, fun((_, h)) -> h.id != done) }
+    finish(id, Exec.await(handle))
+    { loop with inFlight = List.filter(loop.inFlight, fun((_, h)) -> h.id != done) }
 
 
 /// `$/cancelRequest`: stop answering it. The editor still gets a reply, saying it was cancelled.
 let cancel(loop: Loop<'s, 'a>, id: JsonRpc.Id): Loop<'s, 'a> =
-  match Stdlib.List.findFirst(loop.inFlight, fun((i, _)) -> i == id) with
+  match List.findFirst(loop.inFlight, fun((i, _)) -> i == id) with
   | None -> loop
   | Some((_, handle)) ->
-    let _ = Stdlib.Exec.cancel(handle)
+    let _ = Exec.cancel(handle)
     reply(id, Error(JsonRpc.error(Code.requestCancelled, "cancelled")))
-    { loop with inFlight = Stdlib.List.filter(loop.inFlight, fun((i, _)) -> i != id) }
+    { loop with inFlight = List.filter(loop.inFlight, fun((i, _)) -> i != id) }
 
 
 let notification(
@@ -379,7 +438,7 @@ let notification(
   match method with
   | "exit" -> { loop with stopped = Some(if loop.shuttingDown then 0 else 1) }
   | "$/cancelRequest" ->
-    match Read.at(params, [ "id" ]) |> Stdlib.Option.andThen(JsonRpc.idOfJson) with
+    match Read.at(params, [ "id" ]) |> Option.andThen(JsonRpc.idOfJson) with
     | Some(id) -> cancel(loop, id)
     | None -> loop
   // `initialized`, `$/setTrace` and the rest need nothing.

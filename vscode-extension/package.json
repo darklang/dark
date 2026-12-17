@@ -83,7 +83,7 @@
       },
       {
         "command": "darklang.scm.actions",
-        "title": "Darklang: Branch and Draft\u2026"
+        "title": "Darklang: Branch and Draft…"
       },
       {
         "command": "darklang.branch.switch",
@@ -102,6 +102,35 @@
       {
         "command": "darklang.openStore",
         "title": "Darklang: Open the Package Store as a Folder"
+      },
+      {
+        "command": "darklang.review.refresh",
+        "title": "Refresh",
+        "icon": "$(refresh)",
+        "category": "Darklang"
+      },
+      {
+        "command": "darklang.secrets.refresh",
+        "title": "Refresh",
+        "icon": "$(refresh)",
+        "category": "Darklang"
+      },
+      {
+        "command": "darklang.traces.refresh",
+        "title": "Refresh",
+        "icon": "$(refresh)",
+        "category": "Darklang"
+      },
+      {
+        "command": "darklang.secrets.set",
+        "title": "Set value in a terminal…",
+        "icon": "$(key)",
+        "category": "Darklang"
+      },
+      {
+        "command": "darklang.approve",
+        "title": "Approve in a terminal…",
+        "category": "Darklang"
       }
     ],
     "viewsContainers": {
@@ -122,6 +151,18 @@
         {
           "id": "darklangChanges",
           "name": "Changes"
+        },
+        {
+          "id": "darklangReview",
+          "name": "Review"
+        },
+        {
+          "id": "darklangSecrets",
+          "name": "Secrets"
+        },
+        {
+          "id": "darklangTraces",
+          "name": "Recent runs"
         }
       ]
     },
@@ -141,12 +182,32 @@
           "command": "darklang.scm.refresh",
           "when": "view == darklangChanges",
           "group": "navigation"
+        },
+        {
+          "command": "darklang.review.refresh",
+          "when": "view == darklangReview",
+          "group": "navigation"
+        },
+        {
+          "command": "darklang.secrets.refresh",
+          "when": "view == darklangSecrets",
+          "group": "navigation"
+        },
+        {
+          "command": "darklang.traces.refresh",
+          "when": "view == darklangTraces",
+          "group": "navigation"
         }
       ],
       "view/item/context": [
         {
           "command": "darklang.packages.openModule",
           "when": "view == darklangPackages && viewItem == module"
+        },
+        {
+          "command": "darklang.secrets.set",
+          "when": "view == darklangSecrets && viewItem == secret",
+          "group": "inline"
         }
       ],
       "commandPalette": [
@@ -172,6 +233,26 @@
         },
         {
           "command": "darklang.scm.refresh",
+          "when": "false"
+        },
+        {
+          "command": "darklang.review.refresh",
+          "when": "false"
+        },
+        {
+          "command": "darklang.secrets.refresh",
+          "when": "false"
+        },
+        {
+          "command": "darklang.traces.refresh",
+          "when": "false"
+        },
+        {
+          "command": "darklang.secrets.set",
+          "when": "false"
+        },
+        {
+          "command": "darklang.approve",
           "when": "false"
         }
       ]

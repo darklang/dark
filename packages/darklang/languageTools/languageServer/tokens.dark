@@ -55,16 +55,16 @@ let pieces(lines: List<String>, r: Parser.Range, t: Int64): List<Lsp.Token> =
     [ token(r.start.row, r.start.column, r.end_.column - r.start.column) ]
   else
     let widthOf(line: Int64): Int64 =
-      Stdlib.List.getAt(lines, line)
-      |> Stdlib.Option.map(Lsp.Text.width)
-      |> Stdlib.Option.withDefault(0)
+      List.getAt(lines, line)
+      |> Option.map(Lsp.Text.width)
+      |> Option.withDefault(0)
 
     let middle =
-      Stdlib.List.checkedRange(r.start.row + 1, r.end_.row - 1)
-      |> Stdlib.Result.withDefault([])
-      |> Stdlib.List.map(fun line -> token(line, 0, widthOf(line)))
+      List.checkedRange(r.start.row + 1, r.end_.row - 1)
+      |> Result.withDefault([])
+      |> List.map(fun line -> token(line, 0, widthOf(line)))
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ token(r.start.row, r.start.column, widthOf(r.start.row) - r.start.column) ]
         middle
         [ token(r.end_.row, 0, r.end_.column) ] ])
@@ -77,25 +77,24 @@ let tokens(_session: Session, doc: Document, fromLine: Int64, toLine: Int64): Li
   | Some(file) ->
     let lines = Lsp.Text.lines(doc.text)
     SemanticTokens.ParsedFile.tokenize(file)
-    |> Stdlib.List.filter(fun tok ->
-      tok.range.end_.row >= fromLine && tok.range.start.row <= toLine)
-    |> Stdlib.List.filterMap(fun tok ->
-      index(tok.tokenType) |> Stdlib.Option.map(fun t -> pieces(lines, tok.range, t)))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.filter(fun t -> t.length > 0 && t.line >= fromLine && t.line <= toLine)
-    |> Stdlib.List.sortBy(fun t -> (t.line, t.start))
+    |> List.filter(fun tok -> tok.range.end_.row >= fromLine && tok.range.start.row <= toLine)
+    |> List.filterMap(fun tok ->
+      index(tok.tokenType) |> Option.map(fun t -> pieces(lines, tok.range, t)))
+    |> List.flatten
+    |> List.filter(fun t -> t.length > 0 && t.line >= fromLine && t.line <= toLine)
+    |> List.sortBy(fun t -> (t.line, t.start))
     |> firstAtEachStart
 
 
 /// Sorted tokens, keeping the first of those that start at the same place.
 let firstAtEachStart(sorted: List<Lsp.Token>): List<Lsp.Token> =
   sorted
-  |> Stdlib.List.fold([], fun(kept, t) ->
+  |> List.fold([], fun(kept, t) ->
     match kept with
     | [last, ...] ->
       if last.line == t.line && last.start == t.start then
         kept
       else
-        Stdlib.List.prepend(kept, t)
+        List.prepend(kept, t)
     | [] -> [ t ])
-  |> Stdlib.List.reverse
+  |> List.reverse

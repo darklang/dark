@@ -48,12 +48,13 @@ let handlers(): Lsp.Handlers<State, Analysis.Analysis> =
       formatting = Some(Edits.formatting)
       links = Some(Navigation.links)
       prepareRename = Some(Edits.prepareRename)
-      rename = Some(Edits.rename) }
+      rename = Some(Edits.rename)
+      commands = Some(Lsp.Commands { names = Surface.commandNames, run = Surface.runCommand }) }
 
 
 /// Dark's own requests, and the call hierarchy, which the handler record does not cover.
 let methods(): List<Lsp.Method<State, Analysis.Analysis>> =
-  Stdlib.List.flatten([ Store.methods(), Navigation.callHierarchy() ])
+  List.flatten([ Store.methods(), Surface.methods(), Navigation.callHierarchy() ])
 
 
 let server(live: Bool): Lsp.Server<State, Analysis.Analysis> =
@@ -74,8 +75,8 @@ let server(live: Bool): Lsp.Server<State, Analysis.Analysis> =
       methods = methods()
       middleware = if live then [ answeredLive ] else []
       wakes =
-        [ Lsp.Wake { on = Stdlib.Host.EventSpec.StoreChanged, run = storeChanged }
-          Lsp.Wake { on = Stdlib.Host.EventSpec.Timer(idleCheckMs), run = idle } ] }
+        [ Lsp.Wake { on = Host.EventSpec.StoreChanged, run = storeChanged }
+          Lsp.Wake { on = Host.EventSpec.Timer(idleCheckMs), run = idle } ] }
 
 
 let run(live: Bool): UInt8 =
@@ -90,7 +91,7 @@ val idleCheckMs = 2000
 
 
 let storedBranch(): String =
-  LocalStore.configGet("current_branch") |> Stdlib.Option.withDefault("")
+  LocalStore.configGet("current_branch") |> Option.withDefault("")
 
 
 let idle(session: Session, _event: Lsp.Event): Session =
@@ -104,13 +105,10 @@ let branchMoved(session: Session): Session =
   if stored == session.state.storedBranch then
     session
   else
-    let wanted = Stdlib.Uuid.parse(stored) |> Stdlib.Result.withDefault(SCM.Branch.mainBranchId)
+    let wanted = Uuid.parse(stored) |> Result.withDefault(SCM.Branch.mainBranchId)
     let branchId = SCM.PackageOps.selectBranch(wanted)
     Lsp.log($"following the switch to {SCM.PackageOps.branchName(branchId)}")
-    Lsp.notify(
-      "dark/storeChanged",
-      Stdlib.AltJson.Json.Object([ ("names", Stdlib.AltJson.Json.Array([])) ]))
-
+    Lsp.notify("dark/storeChanged", AltJson.Json.Object([ ("names", AltJson.Json.Array([])) ]))
     Lsp.reanalyse(
       { session with state = { session.state with branchId = branchId, storedBranch = stored } },
       fun _ -> true)
@@ -121,15 +119,14 @@ let newRuns(session: Session): Session =
   let stale(doc: Document): Bool =
     match Names.storeFn(doc.uri), Lsp.analysis(doc) with
     | Some(loc), Some(a) ->
-      Lens.newestRunId(session.state.branchId, loc)
-      != (a.live |> Stdlib.Option.map(fun l -> l.runId))
+      Lens.newestRunId(session.state.branchId, loc) != (a.live |> Option.map(fun l -> l.runId))
     | _ -> false
 
-  if Stdlib.List.any(Stdlib.Dict.values(session.documents), fun d -> stale(d)) then
+  if List.any(Dict.values(session.documents), fun d -> stale(d)) then
     Lsp.askToRefresh(session)
     { session with
         documents =
-          Stdlib.Dict.mapValues(session.documents, fun doc ->
+          Dict.mapValues(session.documents, fun doc ->
             match doc.analysis with
             | Ready(a) ->
               if stale(doc) then
@@ -153,11 +150,10 @@ let touches(branchId: Uuid, change: Live.Change, doc: Document): Bool =
     match Names.parseUri(doc.uri) with
     | Some(Item(loc, _)) -> Live.affects(branchId, change, loc)
     | Some(Module(path)) ->
-      Stdlib.List.any(change.touched, fun t ->
-        Stdlib.List.prepend(t.location.modules, t.location.owner) == path
-        || Stdlib.String.contains(doc.text, t.location.name))
-    | None ->
-      Stdlib.List.any(change.touched, fun t -> Stdlib.String.contains(doc.text, t.location.name))
+      List.any(change.touched, fun t ->
+        List.prepend(t.location.modules, t.location.owner) == path
+        || String.contains(doc.text, t.location.name))
+    | None -> List.any(change.touched, fun t -> String.contains(doc.text, t.location.name))
 
 
 /// The store moved under the open documents: names they use may resolve differently now, a
@@ -169,12 +165,12 @@ let storeChanged(session: Session, event: Lsp.Event): Session =
   | StoreChanged(change) ->
     Lsp.notify(
       "dark/storeChanged",
-      Stdlib.AltJson.Json.Object([ ("names", Lsp.Write.strings(Live.touchedNames(change))) ]))
+      AltJson.Json.Object([ ("names", Lsp.Write.strings(Live.touchedNames(change))) ]))
 
     let branchId = SCM.PackageOps.currentBranch()
     let moved = branchId != session.state.branchId
-    let live = session.state.live |> Stdlib.Option.map(fun lg -> Live.refresh(branchId, lg))
-    match live |> Stdlib.Option.andThen(fun lg -> lg.report) with
+    let live = session.state.live |> Option.map(fun lg -> Live.refresh(branchId, lg))
+    match live |> Option.andThen(fun lg -> lg.report) with
     | Some(report) ->
       Lsp.log(
         $"the request handler's newest version does not check, so the last good one answers: {Live.reportText(report)}")
@@ -195,12 +191,10 @@ val answerLiveLocation =
 
 /// What `--live` calls for each request, as the store has it now: the method of that name in the
 /// newest version of this server.
-let answerLive(
-  args: (Session * String * Stdlib.AltJson.Json))
-  : Result<Stdlib.AltJson.Json, JsonRpc.Error> =
+let answerLive(args: (Session * String * AltJson.Json)): Result<AltJson.Json, JsonRpc.Error> =
   let (session, name, params) = args
-  let ours = Stdlib.List.concat(Lsp.Methods.ofHandlers("dark", handlers()), methods())
-  match Stdlib.List.findFirst(ours, fun m -> m.name == name) with
+  let ours = List.concat(Lsp.Methods.ofHandlers("dark", handlers()), methods())
+  match List.findFirst(ours, fun m -> m.name == name) with
   | Some(m) -> m.answer(session, params)
   | None -> Error(JsonRpc.error(JsonRpc.Code.methodNotFound, $"{name} is not supported"))
 

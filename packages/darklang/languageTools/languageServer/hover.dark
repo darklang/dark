@@ -1,29 +1,25 @@
 /// `textDocument/hover`: what the name under the cursor is.
 module Darklang.LanguageTools.LanguageServer.Hover
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 /// A doc comment's markup, as Markdown: `<param x>`, `<fn X>`, `{{Some}}` become code.
 let markdownOfDoc(doc: String): String =
   let asCode = fun m ->
-    match Stdlib.List.head(m.captures) with
+    match List.head(m.captures) with
     | Some(Some(c)) -> "`" + c.text + "`"
     | _ -> m.text
 
   let tagged =
-    Stdlib.Regex.replaceAllWith(
-      doc,
-      "<(?:param|fn|type|typeParam|var|value|trait) ([^>]+)>",
-      asCode)
-    |> Stdlib.Result.withDefault(doc)
+    Regex.replaceAllWith(doc, "<(?:param|fn|type|typeParam|var|value|trait) ([^>]+)>", asCode)
+    |> Result.withDefault(doc)
 
-  Stdlib.Regex.replaceAllWith(tagged, "\\{\\{([^}]+)\\}\\}", asCode)
-  |> Stdlib.Result.withDefault(tagged)
+  Regex.replaceAllWith(tagged, "\\{\\{([^}]+)\\}\\}", asCode) |> Result.withDefault(tagged)
 
 
 let locationName(loc: ProgramTypes.ItemLocation): String =
-  Stdlib.String.join(Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]), ".")
+  String.join(List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]), ".")
 
 
 /// What a function does to the world, from its calls: "effect-free", or each effect and the
@@ -39,9 +35,9 @@ let effectsLine(hash: ProgramTypes.Hash): String =
   | _ ->
     let names =
       reasons
-      |> Stdlib.List.map(fun((effect, _)) -> Permissions.effectName(effect))
-      |> Stdlib.List.unique
-      |> Stdlib.String.join(", ")
+      |> List.map(fun((effect, _)) -> Permissions.effectName(effect))
+      |> List.unique
+      |> String.join(", ")
 
     let suffix =
       if complete then
@@ -64,9 +60,8 @@ let describe(branchId: Uuid, item: Names.Item): String =
     let fn = found.entity
     let params =
       fn.parameters
-      |> Stdlib.List.map(fun p ->
-        p.name + ": " + PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ))
-      |> Stdlib.String.join(", ")
+      |> List.map(fun p -> p.name + ": " + PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ))
+      |> String.join(", ")
 
     let signature =
       locationName(found.location)
@@ -75,42 +70,42 @@ let describe(branchId: Uuid, item: Names.Item): String =
       + "): "
       + PrettyPrinter.ProgramTypes.typeReference(ctx, fn.returnType)
 
-    Stdlib.String.join(
+    String.join(
       [ codeBlock(signature), markdownOfDoc(fn.description), effectsLine(fn.hash) ]
-      |> Stdlib.List.filter(fun s -> s != ""),
+      |> List.filter(fun s -> s != ""),
       "\n\n")
   | Type(found) ->
     let ctx =
       PrettyPrinter.ProgramTypes.Context.forModule(
         branchId,
-        Stdlib.List.prepend(found.location.modules, found.location.owner))
+        List.prepend(found.location.modules, found.location.owner))
 
     let printed = PrettyPrinter.ProgramTypes.packageType(ctx, found.entity)
-    Stdlib.String.join(
+    String.join(
       [ codeBlock(printed), markdownOfDoc(found.entity.description) ]
-      |> Stdlib.List.filter(fun s -> s != ""),
+      |> List.filter(fun s -> s != ""),
       "\n\n")
   | Value(found) ->
     let ctx =
       PrettyPrinter.ProgramTypes.Context.forModule(
         branchId,
-        Stdlib.List.prepend(found.location.modules, found.location.owner))
+        List.prepend(found.location.modules, found.location.owner))
 
     let printed = PrettyPrinter.ProgramTypes.packageValue(ctx, found.entity)
-    Stdlib.String.join(
+    String.join(
       [ codeBlock(printed), markdownOfDoc(found.entity.description) ]
-      |> Stdlib.List.filter(fun s -> s != ""),
+      |> List.filter(fun s -> s != ""),
       "\n\n")
   | Trait(found) ->
     let ctx =
       PrettyPrinter.ProgramTypes.Context.forModule(
         branchId,
-        Stdlib.List.prepend(found.location.modules, found.location.owner))
+        List.prepend(found.location.modules, found.location.owner))
 
     let printed = PrettyPrinter.ProgramTypes.packageTrait(ctx, found.entity)
-    Stdlib.String.join(
+    String.join(
       [ codeBlock(printed), markdownOfDoc(found.entity.description) ]
-      |> Stdlib.List.filter(fun s -> s != ""),
+      |> List.filter(fun s -> s != ""),
       "\n\n")
 
 
@@ -150,12 +145,12 @@ val builtinTypes =
 let describeLocal(text: String, file: WrittenTypes.ParsedFile, binding: Parser.Range): String =
   let param =
     Syntax.declarations(file)
-    |> Stdlib.List.map(fun d ->
+    |> List.map(fun d ->
       match d with
       | Function(f) -> f.parameters
       | _ -> [])
-    |> Stdlib.List.flatten
-    |> Stdlib.List.findFirst(fun p ->
+    |> List.flatten
+    |> List.findFirst(fun p ->
       match p with
       | Normal(p) -> p.name.range == binding
       | Unit(_) -> false)
@@ -168,25 +163,25 @@ let describeLocal(text: String, file: WrittenTypes.ParsedFile, binding: Parser.R
         Parser.Range { start = p.name.range.start, end_ = p.symbolRightParen.start })
 
     let doc = if p.description == "" then "" else "\n\n" + markdownOfDoc(p.description)
-    codeBlock("(parameter) " + Stdlib.String.trim(typ)) + doc
-  | _ -> codeBlock(Stdlib.String.trim(Names.lineOf(text, binding.start.row)))
+    codeBlock("(parameter) " + String.trim(typ)) + doc
+  | _ -> codeBlock(String.trim(Names.lineOf(text, binding.start.row)))
 
 
 /// A declaration of the document itself, by name: its first line and its doc comment.
 let describeDeclared(text: String, file: WrittenTypes.ParsedFile, name: String): Option<String> =
   Syntax.declarations(file)
-  |> Stdlib.List.filterMap(fun d ->
+  |> List.filterMap(fun d ->
     match d with
     | Function(f) -> if f.name.name == name then Some((f.range, f.description)) else None
     | Value(v) -> if v.name.name == name then Some((v.range, v.description)) else None
     | Type(t) -> if t.name.name == name then Some((t.range, t.description)) else None
     | _ -> None)
-  |> Stdlib.List.head
-  |> Stdlib.Option.map(fun((r, description)) ->
-    let first = Names.lineOf(text, r.start.row) |> Stdlib.String.trimEnd
-    let header = Stdlib.String.stripSuffix(first, " =") |> Stdlib.Option.withDefault(first)
-    Stdlib.String.join(
-      [ codeBlock(header), markdownOfDoc(description) ] |> Stdlib.List.filter(fun s -> s != ""),
+  |> List.head
+  |> Option.map(fun((r, description)) ->
+    let first = Names.lineOf(text, r.start.row) |> String.trimEnd
+    let header = String.stripSuffix(first, " =") |> Option.withDefault(first)
+    String.join(
+      [ codeBlock(header), markdownOfDoc(description) ] |> List.filter(fun s -> s != ""),
       "\n\n"))
 
 
@@ -196,23 +191,19 @@ let describeModule(branchId: Uuid, path: List<String>): Option<String> =
     Cli.Packages.Query.allDirectDescendantNames(branchId, path)
 
   let count(n: Int64, what: String): List<String> =
-    if n == 0 then [] else [ Stdlib.display(n) + " " + what ]
+    if n == 0 then [] else [ display(n) + " " + what ]
 
   let parts =
-    Stdlib.List.flatten(
-      [ count(Stdlib.List.length(fns), "functions")
-        count(Stdlib.List.length(types), "types")
-        count(Stdlib.List.length(values), "values")
-        count(Stdlib.List.length(traits), "traits")
-        count(Stdlib.List.length(subs), "modules") ])
+    List.flatten(
+      [ count(List.length(fns), "functions")
+        count(List.length(types), "types")
+        count(List.length(values), "values")
+        count(List.length(traits), "traits")
+        count(List.length(subs), "modules") ])
 
   match parts with
   | [] -> None
-  | _ ->
-    Some(
-      codeBlock("module " + Stdlib.String.join(path, "."))
-      + "\n\n"
-      + Stdlib.String.join(parts, ", "))
+  | _ -> Some(codeBlock("module " + String.join(path, ".")) + "\n\n" + String.join(parts, ", "))
 
 
 /// The hover at <param at>: a local, a package item, one of the document's own declarations, a
@@ -224,14 +215,14 @@ let hover(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Hover> 
   let ctx = Names.context(session.state.branchId, doc.uri)
   let local =
     file
-    |> Stdlib.Option.andThen(fun f ->
+    |> Option.andThen(fun f ->
       Syntax.localAt(f, line, character)
-      |> Stdlib.Option.map(fun((binding, all)) ->
-        let here = Stdlib.List.findFirst(all, fun o -> Syntax.contains(o.range, line, character))
+      |> Option.map(fun((binding, all)) ->
+        let here = List.findFirst(all, fun o -> Syntax.contains(o.range, line, character))
         let r =
           here
-          |> Stdlib.Option.map(fun o -> o.range)
-          |> Stdlib.Option.withDefault(binding)
+          |> Option.map(fun o -> o.range)
+          |> Option.withDefault(binding)
 
         markdown(describeLocal(doc.text, f, binding), r)))
 
@@ -258,8 +249,8 @@ let hover(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Hover> 
           match name.parts with
           | [only] ->
             builtinTypes
-            |> Stdlib.List.findFirst(fun((n, _)) -> n == only)
-            |> Stdlib.Option.map(fun((n, d)) -> codeBlock(n) + "\n\n" + d)
+            |> List.findFirst(fun((n, _)) -> n == only)
+            |> Option.map(fun((n, d)) -> codeBlock(n) + "\n\n" + d)
           | _ -> None
 
         let modules() =
@@ -267,14 +258,14 @@ let hover(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Hover> 
             Cli.Packages.Query.allDirectDescendantNames(ctx.branchId, [])
 
           Completion.candidates(ctx, name.parts)
-          |> Stdlib.List.filter(fun path ->
+          |> List.filter(fun path ->
             match path with
-            | [owner, ...] -> Stdlib.List.contains(owners, owner)
+            | [owner, ...] -> List.contains(owners, owner)
             | [] -> false)
-          |> Stdlib.List.filterMap(fun path -> describeModule(ctx.branchId, path))
-          |> Stdlib.List.head
+          |> List.filterMap(fun path -> describeModule(ctx.branchId, path))
+          |> List.head
 
         match declared, builtin with
         | Some(d), _ -> Some(markdown(d, r))
         | _, Some(b) -> Some(markdown(b, r))
-        | None, None -> modules() |> Stdlib.Option.map(fun m -> markdown(m, r))
+        | None, None -> modules() |> Option.map(fun m -> markdown(m, r))

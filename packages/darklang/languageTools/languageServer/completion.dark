@@ -1,7 +1,7 @@
 /// Completion and signature help.
 module Darklang.LanguageTools.LanguageServer.Completion
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 val keywords =
@@ -29,17 +29,16 @@ val keywords =
 /// "ma"), and `Stdlib.` is (["Stdlib"], "").
 let typed(before: String): (List<String> * String) =
   let atEnd =
-    Stdlib.Regex.findAllMatches(
+    Regex.findAllMatches(
       before,
-      Stdlib.Regex.ofPattern("[A-Za-z_][A-Za-z0-9_']*(\\.[A-Za-z_][A-Za-z0-9_']*)*\\.?"))
-    |> Stdlib.Result.withDefault([])
-    |> Stdlib.List.last
-    |> Stdlib.Option.andThen(fun m ->
-      if m.range.end == Lsp.Text.width(before) then Some(m.text) else None)
+      Regex.ofPattern("[A-Za-z_][A-Za-z0-9_']*(\\.[A-Za-z_][A-Za-z0-9_']*)*\\.?"))
+    |> Result.withDefault([])
+    |> List.last
+    |> Option.andThen(fun m -> if m.range.end == Lsp.Text.width(before) then Some(m.text) else None)
 
   match atEnd
-        |> Stdlib.Option.map(fun t -> Stdlib.String.split(t, "."))
-        |> Stdlib.Option.andThen(Stdlib.List.splitLast) with
+        |> Option.map(fun t -> String.split(t, "."))
+        |> Option.andThen(List.splitLast) with
   | Some((modules, partial)) -> (modules, partial)
   | None -> ([], "")
 
@@ -49,7 +48,7 @@ let item(label: String, kind: Lsp.CompletionKind, sort: String, data: Json): Lsp
 
 
 let snippetParam(i: Int64, name: String): String =
-  "${" + Stdlib.display(i + 1) + ":" + name + "}"
+  "${" + display(i + 1) + ":" + name + "}"
 
 
 /// A function as a completion: `map(${1:list}, ${2:fn})`, its parameters and return type
@@ -66,16 +65,15 @@ let fnItem(
   | Some(fn) ->
     let params =
       fn.parameters
-      |> Stdlib.List.map(fun p ->
-        p.name + ": " + PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ))
+      |> List.map(fun p -> p.name + ": " + PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ))
 
     let snippet =
       fn.parameters
-      |> Stdlib.List.indexedMap(fun(i, p) -> snippetParam(i, p.name))
-      |> Stdlib.String.join(", ")
+      |> List.indexedMap(fun(i, p) -> snippetParam(i, p.name))
+      |> String.join(", ")
 
     { plain with
-        detail = Some("(" + Stdlib.String.join(params, ", ") + ")")
+        detail = Some("(" + String.join(params, ", ") + ")")
         description = Some(PrettyPrinter.ProgramTypes.typeReference(ctx, fn.returnType))
         snippet = Some(loc.name + "(" + snippet + ")")
         command =
@@ -104,7 +102,7 @@ let inModule(
       Cli.Packages.Query.Internal.Hide)
 
   match path with
-  | [] -> subs |> Stdlib.List.map(fun name -> item(name, Lsp.CompletionKind.Module, "4", Json.Null))
+  | [] -> subs |> List.map(fun name -> item(name, Lsp.CompletionKind.Module, "4", Json.Null))
   | [owner, ...modules] ->
     let loc(name: String): ProgramTypes.ItemLocation =
       ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }
@@ -112,45 +110,44 @@ let inModule(
     let at(name: String, kind: ProgramTypes.ItemKind): Json =
       Json.Object([ ("uri", Json.String(Names.uriOf(loc(name), kind))) ])
 
-    let implNames = Stdlib.List.map(impls, fun((name, _)) -> name)
+    let implNames = List.map(impls, fun((name, _)) -> name)
     let submodules =
       subs
-      |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(Stdlib.List.contains(implNames, name)))
+      |> List.filter(fun name -> Bool.not(List.contains(implNames, name)))
       |> Cli.Packages.Query.withoutInternalNames
-      |> Stdlib.List.map(fun name -> item(name, Lsp.CompletionKind.Module, "4", Json.Null))
+      |> List.map(fun name -> item(name, Lsp.CompletionKind.Module, "4", Json.Null))
 
     let cases =
       match PackageManager.Type.find(
               branchId,
               ProgramTypes.ItemLocation
                 { owner = owner
-                  modules = Stdlib.List.dropLast(modules)
-                  name = Stdlib.List.last(path) |> Stdlib.Option.withDefault("") })
-            |> Stdlib.Option.andThen(fun h -> PackageManager.Type.get(h)) with
+                  modules = List.dropLast(modules)
+                  name = List.last(path) |> Option.withDefault("") })
+            |> Option.andThen(fun h -> PackageManager.Type.get(h)) with
       | Some(t) ->
         match t.declaration.definition with
         | Enum(cases) ->
-          cases
-          |> Stdlib.List.map(fun c -> item(c.name, Lsp.CompletionKind.EnumMember, "1", Json.Null))
+          cases |> List.map(fun c -> item(c.name, Lsp.CompletionKind.EnumMember, "1", Json.Null))
         | _ -> []
       | None -> []
 
     // one print context for the module, not one per function
     let ctx = PrettyPrinter.ProgramTypes.Context.forModule(branchId, path)
-    Stdlib.List.flatten(
+    List.flatten(
       [ cases
-        shown(fns) |> Stdlib.List.map(fun((name, hash)) -> fnItem(ctx, loc(name), hash))
+        shown(fns) |> List.map(fun((name, hash)) -> fnItem(ctx, loc(name), hash))
 
         shown(values)
-        |> Stdlib.List.map(fun((name, _)) ->
+        |> List.map(fun((name, _)) ->
           item(name, Lsp.CompletionKind.Constant, "3", at(name, ProgramTypes.ItemKind.Value)))
 
         shown(types)
-        |> Stdlib.List.map(fun((name, _)) ->
+        |> List.map(fun((name, _)) ->
           item(name, Lsp.CompletionKind.Struct, "3", at(name, ProgramTypes.ItemKind.Type)))
 
         shown(traits)
-        |> Stdlib.List.map(fun((name, _)) ->
+        |> List.map(fun((name, _)) ->
           item(name, Lsp.CompletionKind.Interface, "3", at(name, ProgramTypes.ItemKind.Trait)))
 
         submodules ])
@@ -163,8 +160,8 @@ let candidates(ctx: NameResolver.NRContext, modules: List<String>): List<List<St
     ctx.owner,
     ctx.currentModule,
     NameResolver.GenericName { modules = modules, name = "x", version = 0 })
-  |> Stdlib.List.map(fun n -> n.modules)
-  |> Stdlib.List.unique
+  |> List.map(fun n -> n.modules)
+  |> List.unique
 
 
 /// The top-level declarations of the document itself.
@@ -174,15 +171,15 @@ let declared(file: Option<WrittenTypes.ParsedFile>): List<Lsp.CompletionItem> =
     | None -> []
     | Some(file) ->
       Syntax.declarations(file)
-      |> Stdlib.List.filterMap(fun d ->
+      |> List.filterMap(fun d ->
         match d with
         | Function(f) -> Some((f.name.name, Lsp.CompletionKind.Function))
         | Value(v) -> Some((v.name.name, Lsp.CompletionKind.Constant))
         | Type(t) -> Some((t.name.name, Lsp.CompletionKind.Struct))
-        | SubModule(m) -> Some((Stdlib.Tuple2.second(m.name), Lsp.CompletionKind.Module))
+        | SubModule(m) -> Some((Tuple2.second(m.name), Lsp.CompletionKind.Module))
         | _ -> None)
 
-  names |> Stdlib.List.map(fun((name, kind)) -> item(name, kind, "1", Json.Null))
+  names |> List.map(fun((name, kind)) -> item(name, kind, "1", Json.Null))
 
 
 /// The completions at <param at>.
@@ -201,34 +198,33 @@ let complete(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Comple
     | [] ->
       let locals =
         scope
-        |> Stdlib.List.map(fun((name, _)) -> name)
-        |> Stdlib.List.unique
-        |> Stdlib.List.map(fun name -> item(name, Lsp.CompletionKind.Variable, "0", Json.Null))
+        |> List.map(fun((name, _)) -> name)
+        |> List.unique
+        |> List.map(fun name -> item(name, Lsp.CompletionKind.Variable, "0", Json.Null))
 
       let around =
         // what bare names resolve to: the document's module and those around it
         candidates(ctx, [])
-        |> Stdlib.List.filter(fun path -> Stdlib.Bool.not(Stdlib.List.isEmpty(path)))
-        |> Stdlib.List.map(fun path -> inModule(ctx.branchId, sets, path))
-        |> Stdlib.List.flatten
+        |> List.filter(fun path -> Bool.not(List.isEmpty(path)))
+        |> List.map(fun path -> inModule(ctx.branchId, sets, path))
+        |> List.flatten
 
-      Stdlib.List.flatten(
+      List.flatten(
         [ locals
           declared(file)
           around
           [ item("Stdlib", Lsp.CompletionKind.Module, "4", Json.Null) ]
           inModule(ctx.branchId, sets, [])
-          keywords
-          |> Stdlib.List.map(fun k -> item(k, Lsp.CompletionKind.Keyword, "5", Json.Null)) ])
+          keywords |> List.map(fun k -> item(k, Lsp.CompletionKind.Keyword, "5", Json.Null)) ])
     | [first, ...] ->
-      if Stdlib.List.any(scope, fun((name, _)) -> name == first) then
+      if List.any(scope, fun((name, _)) -> name == first) then
         []
       else
         candidates(ctx, modules)
-        |> Stdlib.List.map(fun path -> inModule(ctx.branchId, sets, path))
-        |> Stdlib.List.flatten
+        |> List.map(fun path -> inModule(ctx.branchId, sets, path))
+        |> List.flatten
 
-  Stdlib.List.uniqueBy(items, fun i -> (i.label, i.kind))
+  List.uniqueBy(items, fun i -> (i.label, i.kind))
 
 
 /// An item's signature and docs, read when the editor shows it.
@@ -236,12 +232,11 @@ let resolve(session: Session, completion: Lsp.CompletionItem): Lsp.CompletionIte
   let branchId = session.state.branchId
   let uri = Lsp.Read.string(completion.data, [ "uri" ])
   let found =
-    match uri |> Stdlib.Option.andThen(Names.parseUri) with
+    match uri |> Option.andThen(Names.parseUri) with
     | Some(Item(loc, kind)) ->
-      let parts = Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
+      let parts = List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
       Names.resolve(Names.context(branchId, ""), parts)
-      |> Stdlib.Option.andThen(fun found ->
-        if Names.itemKind(found) == kind then Some(found) else None)
+      |> Option.andThen(fun found -> if Names.itemKind(found) == kind then Some(found) else None)
     | _ -> None
 
   match found with
@@ -257,8 +252,8 @@ let resolve(session: Session, completion: Lsp.CompletionItem): Lsp.CompletionIte
 let callAt(before: String): Option<(String * Int64 * Bool)> =
   let chars =
     before
-    |> Stdlib.String.toList
-    |> Stdlib.List.reverse
+    |> String.toList
+    |> List.reverse
 
   callIn(chars, 0, 0)
 
@@ -267,7 +262,7 @@ let callIn(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * Int
   match chars with
   | [] -> None
   | [c, ...rest] ->
-    match Stdlib.String.fromChar(c) with
+    match String.fromChar(c) with
     | "\"" -> inString(rest, depth, commas)
     | ")" | "]" | "}" -> callIn(rest, depth + 1, commas)
     | "[" | "{" -> if depth == 0 then None else callIn(rest, depth - 1, commas)
@@ -277,18 +272,16 @@ let callIn(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * Int
       else
         let before =
           rest
-          |> Stdlib.List.reverse
-          |> Stdlib.String.fromList
+          |> List.reverse
+          |> String.fromList
 
         let (modules, name) = typed(before)
         if name == "" then
           None
         else
-          let full = Stdlib.String.join(Stdlib.List.append(modules, name), ".")
-          let prior =
-            Stdlib.String.dropLast(before, Stdlib.String.length(full)) |> Stdlib.String.trimEnd
-
-          Some((full, commas, Stdlib.String.endsWith(prior, "|>")))
+          let full = String.join(List.append(modules, name), ".")
+          let prior = String.dropLast(before, String.length(full)) |> String.trimEnd
+          Some((full, commas, String.endsWith(prior, "|>")))
     | "," -> callIn(rest, depth, if depth == 0 then commas + 1 else commas)
     | _ -> callIn(rest, depth, commas)
 
@@ -298,7 +291,7 @@ let inString(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * I
   match chars with
   | [] -> None
   | [c, ...rest] ->
-    if Stdlib.String.fromChar(c) == "\"" then
+    if String.fromChar(c) == "\"" then
       callIn(rest, depth, commas)
     else
       inString(rest, depth, commas)
@@ -309,26 +302,25 @@ let signature(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Sig
   match callAt(Lsp.Text.before(doc.text, at, 30)) with
   | None -> None
   | Some((name, commas, piped)) ->
-    match Names.resolve(ctx, Stdlib.String.split(name, ".")) with
+    match Names.resolve(ctx, String.split(name, ".")) with
     | Some(Fn(found)) ->
       let fn = found.entity
       let pctx =
         PrettyPrinter.ProgramTypes.Context.forModule(
           ctx.branchId,
-          Stdlib.List.prepend(found.location.modules, found.location.owner))
+          List.prepend(found.location.modules, found.location.owner))
 
       let shown =
         fn.parameters
-        |> Stdlib.List.map(fun p ->
-          p.name + ": " + PrettyPrinter.ProgramTypes.typeReference(pctx, p.typ))
+        |> List.map(fun p -> p.name + ": " + PrettyPrinter.ProgramTypes.typeReference(pctx, p.typ))
 
       let prefix = found.location.name + "("
       // each parameter's [start, end) in the label, in UTF-16 units
       let (offsets, _) =
         shown
-        |> Stdlib.List.fold(([], Lsp.Text.width(prefix)), fun((acc, at), p) ->
+        |> List.fold(([], Lsp.Text.width(prefix)), fun((acc, at), p) ->
           let w = Lsp.Text.width(p)
-          (Stdlib.List.append(acc, (at, at + w)), at + w + 2))
+          (List.append(acc, (at, at + w)), at + w + 2))
 
       let docOf(description: String): Option<String> =
         if description == "" then None else Some(Hover.markdownOfDoc(description))
@@ -337,13 +329,13 @@ let signature(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Sig
         Lsp.Signature
           { label =
               prefix
-              + Stdlib.String.join(shown, ", ")
+              + String.join(shown, ", ")
               + "): "
               + PrettyPrinter.ProgramTypes.typeReference(pctx, fn.returnType)
             documentation = docOf(fn.description)
             parameters =
-              Stdlib.List.zipShortest(offsets, fn.parameters)
-              |> Stdlib.List.map(fun((span, p)) ->
+              List.zipShortest(offsets, fn.parameters)
+              |> List.map(fun((span, p)) ->
                 Lsp.ParameterInformation { label = span, documentation = docOf(p.description) })
             activeParameter = if piped then commas + 1 else commas })
     | _ -> None

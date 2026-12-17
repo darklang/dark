@@ -2,11 +2,11 @@
 /// view: what `dark status` and `dark branches` say.
 module Darklang.LanguageTools.LanguageServer.Scm
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 let strings(xs: List<String>): Json =
-  Json.Array(Stdlib.List.map(xs, fun x -> Json.String(x)))
+  Json.Array(List.map(xs, fun x -> Json.String(x)))
 
 
 /// `dark/status`: the branch, and each item the draft changes, with the document it opens as.
@@ -14,7 +14,7 @@ let status(branchId: Uuid): Json =
   let s = Cli.Status.statusJson({ Cli.initState() with currentBranchId = branchId })
   let changed =
     s.changed
-    |> Stdlib.List.map(fun c ->
+    |> List.map(fun c ->
       let uri =
         match ProgramTypes.ItemKind.fromString(c.kind), ProgramTypes.ItemLocation.parse(c.name) with
         | Some(kind), Some(loc) -> Names.uriOf(loc, kind)
@@ -32,16 +32,16 @@ let status(branchId: Uuid): Json =
       ("draftOps", Json.Integer(s.draftOps))
       ("changed", Json.Array(changed))
       ("removed", strings(s.removed))
-      ("conflicts", Json.Integer(Stdlib.List.length(s.conflicts))) ])
+      ("conflicts", Json.Integer(List.length(s.conflicts))) ])
 
 
 /// `dark/branches`: the branches you can switch to, main first, and the one you are on.
 let branches(branchId: Uuid): Json =
   let names =
     SCM.Branch.list()
-    |> Stdlib.List.filter(fun b -> Stdlib.Bool.not(b.merged))
-    |> Stdlib.List.map(fun b -> b.name)
+    |> List.filter(fun b -> Bool.not(b.merged))
+    |> List.map(fun b -> b.name)
 
   Json.Object(
     [ ("current", Json.String(SCM.PackageOps.branchName(branchId)))
-      ("branches", strings(Stdlib.List.prepend(names, SCM.Branch.mainBranchName))) ])
+      ("branches", strings(List.prepend(names, SCM.Branch.mainBranchName))) ])

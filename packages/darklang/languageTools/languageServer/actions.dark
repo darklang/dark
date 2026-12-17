@@ -19,7 +19,31 @@ let quickFix(
       kind = "quickfix"
       diagnostics = [ diagnostic ]
       preferred = preference == Preference.Preferred
-      edit = Lsp.WorkspaceEdit { changes = [ (uri, edits) ] } }
+      edit = Lsp.WorkspaceEdit { changes = [ (uri, edits) ] }
+      command = None }
+
+
+/// A function's access needs approving: offer the line that approves it, for a person to run.
+/// The command only shows the line; nothing here grants.
+let approve(d: Lsp.Diagnostic): List<Lsp.CodeAction> =
+  let field(key: String): Option<String> =
+    d.data |> Option.andThen(fun data -> Lsp.Read.string(data, [ key ]))
+
+  match field("approveFor"), field("rules") with
+  | Some(name), Some(rules) ->
+    [ Lsp.CodeAction
+        { title = "Approve in a terminal: " + rules
+          kind = "quickfix"
+          diagnostics = [ d ]
+          preferred = false
+          edit = Lsp.WorkspaceEdit { changes = [] }
+          command =
+            Some(
+              Lsp.Command
+                { title = "Approve in a terminal"
+                  command = "dark.approve"
+                  arguments = [ AltJson.Json.String(name), AltJson.Json.String(rules) ] }) } ]
+  | _ -> []
 
 
 let parserRange(r: Lsp.Range): Parser.Range =
@@ -37,19 +61,19 @@ let textAt(text: String, r: Parser.Range): String =
 
 /// The shortest way to write <param loc> that resolves to it from where the document is.
 let shortest(ctx: NameResolver.NRContext, loc: ProgramTypes.ItemLocation): String =
-  let full = Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
-  let n = Stdlib.List.length(full)
+  let full = List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
+  let n = List.length(full)
   let fits(parts: List<String>): Bool =
     match Names.resolve(ctx, parts) with
     | Some(found) -> Names.itemLocation(found) == loc
     | None -> false
 
-  Stdlib.List.checkedRange(1, n)
-  |> Stdlib.Result.withDefault([])
-  |> Stdlib.List.map(fun k -> Stdlib.List.drop(full, n - k))
-  |> Stdlib.List.findFirst(fits)
-  |> Stdlib.Option.withDefault(full)
-  |> Stdlib.String.join(".")
+  List.checkedRange(1, n)
+  |> Result.withDefault([])
+  |> List.map(fun k -> List.drop(full, n - k))
+  |> List.findFirst(fits)
+  |> Option.withDefault(full)
+  |> String.join(".")
 
 
 let qualify(
@@ -61,10 +85,10 @@ let qualify(
   // The range can be the whole call (`padStart(s, ' ', 3)` reads as an unknown local applied):
   // the name is what it starts with.
   let written =
-    Stdlib.Regex.find(textAt(doc.text, r), "^" + Names.namePattern)
-    |> Stdlib.Result.toOption
-    |> Stdlib.Option.join
-    |> Stdlib.Option.withDefault("")
+    Regex.find(textAt(doc.text, r), "^" + Names.namePattern)
+    |> Result.toOption
+    |> Option.join
+    |> Option.withDefault("")
 
   let r =
     { r with
@@ -72,9 +96,9 @@ let qualify(
           Parser.Point { row = r.start.row, column = r.start.column + Lsp.Text.width(written) } }
 
   let name =
-    Stdlib.String.split(written, ".")
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault(written)
+    String.split(written, ".")
+    |> List.last
+    |> Option.withDefault(written)
 
   let found =
     PackageManager.Search.search(
@@ -90,13 +114,13 @@ let qualify(
           exactMatch = true })
 
   let ctx = Names.context(session.state.branchId, doc.uri)
-  Stdlib.List.flatten(
-    [ Stdlib.List.map(found.fns, fun i -> i.location)
-      Stdlib.List.map(found.types, fun i -> i.location)
-      Stdlib.List.map(found.values, fun i -> i.location) ])
-  |> Stdlib.List.filter(fun loc -> Stdlib.Bool.not(Stdlib.String.startsWith(loc.name, "__")))
-  |> Stdlib.List.take(5)
-  |> Stdlib.List.map(fun loc ->
+  List.flatten(
+    [ List.map(found.fns, fun i -> i.location)
+      List.map(found.types, fun i -> i.location)
+      List.map(found.values, fun i -> i.location) ])
+  |> List.filter(fun loc -> Bool.not(String.startsWith(loc.name, "__")))
+  |> List.take(5)
+  |> List.map(fun loc ->
     let replacement = shortest(ctx, loc)
     quickFix(
       $"Use {replacement}",
@@ -117,11 +141,11 @@ let matchesIn(n: Syntax.Node): List<WrittenTypes.Expr> =
       | _ -> []
     | _ -> []
 
-  Stdlib.List.concat(
+  List.concat(
     own,
     Syntax.children(n)
-    |> Stdlib.List.map(matchesIn)
-    |> Stdlib.List.flatten)
+    |> List.map(matchesIn)
+    |> List.flatten)
 
 
 /// A case for <param missing> after the last case of the match the diagnostic is about: the
@@ -137,16 +161,16 @@ let addCase(
     match Analysis.parsed(doc) with
     | Some(file) ->
       Syntax.bodies(file)
-      |> Stdlib.List.filter(fun b -> Syntax.contains(b.range, r.start.row, r.start.column))
-      |> Stdlib.List.map(fun b -> matchesIn(Syntax.Node.E(b.body)))
-      |> Stdlib.List.flatten
+      |> List.filter(fun b -> Syntax.contains(b.range, r.start.row, r.start.column))
+      |> List.map(fun b -> matchesIn(Syntax.Node.E(b.body)))
+      |> List.flatten
     | None -> []
 
   let around =
     matches
-    |> Stdlib.List.filter(fun m ->
+    |> List.filter(fun m ->
       Syntax.contains(WrittenTypes.Expr.range(m), cursor.start.row, cursor.start.column))
-    |> Stdlib.List.last
+    |> List.last
 
   let chosen =
     match around, matches with
@@ -156,7 +180,7 @@ let addCase(
 
   match chosen with
   | Some(EMatch(_, _, cases, _, _)) ->
-    match Stdlib.List.last(cases) with
+    match List.last(cases) with
     | Some(last) ->
       let (bar, _, _) = last.pat
       let at = (WrittenTypes.Expr.range(last.rhs)).end_
@@ -181,15 +205,16 @@ let codeActions(
   diagnostics: List<Lsp.Diagnostic>)
   : List<Lsp.CodeAction> =
   diagnostics
-  |> Stdlib.List.map(fun d ->
+  |> List.map(fun d ->
     let r = parserRange(d.range)
-    let missing = d.data |> Stdlib.Option.andThen(fun data -> Lsp.Read.string(data, [ "missing" ]))
+    let missing = d.data |> Option.andThen(fun data -> Lsp.Read.string(data, [ "missing" ]))
     match d.code, missing with
     | Some("NonExhaustiveMatch"), Some(missing) -> addCase(doc, d, r, parserRange(cursor), missing)
     | Some("UnknownVariable"), _ -> qualify(session, doc, d, r)
+    | Some("needs-approval"), _ -> approve(d)
     | _ ->
-      if Stdlib.String.endsWith(d.message, "not found") then
+      if String.endsWith(d.message, "not found") then
         qualify(session, doc, d, r)
       else
         [])
-  |> Stdlib.List.flatten
+  |> List.flatten
