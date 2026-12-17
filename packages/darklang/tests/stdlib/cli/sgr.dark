@@ -275,6 +275,26 @@ test clipToWidthAnchoredRealignsAfterEmoji =
       |> Stdlib.Test.equal("👍🏽\e[3Gx") ])
 
 
+// rows clipped together come out as each clipped alone
+test clipRowsAnchoredClipsAsEachRowAlone =
+  let plain = [ "abc", "│ ─ · → 界", "", red("ab") + "cd" ]
+  let symbols = [ "a ✓ b ✓ c", "x", "🗂🗂", "ab" + red("⚙") + " c ✓" ]
+  let joined = [ "a👍🏽x", "e\u0301 ✓" ]
+  [ plain
+    Stdlib.List.concat(plain, symbols)
+    Stdlib.List.concat(symbols, plain)
+    Stdlib.List.concat(plain, joined) ]
+  |> Stdlib.List.map(fun rows ->
+    [ 0, 2, 4, 40 ]
+    |> Stdlib.List.map(fun width ->
+      Stdlib.Cli.Tui.Text.clipRowsAnchored(rows, width)
+      |> Stdlib.Test.equal(
+        Stdlib.List.map(rows, fun row ->
+          Stdlib.Cli.Tui.Text.clipToWidthAnchored(row, width)))))
+  |> Stdlib.List.flatten
+  |> Stdlib.Test.all
+
+
 test clipToWidthAnchoredClipsAsClipToWidthDoes =
   let rows = [ "abcdef", red("ab") + "\e[0mcdef", "界界界", "a🙂b🗂c" ]
   let jump = Stdlib.Regex.ofPattern("\e\\[[0-9]+G")
