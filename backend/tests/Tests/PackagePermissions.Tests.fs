@@ -777,7 +777,10 @@ let preflightCollectsOnlyCertainRequests =
 let preflightListsTheSecretsARunUses =
   testTask "preflight follows a secret to the sink it reaches" {
     let mailKey : RT.SecretRef =
-      { hash = RT.Hash "mailKey"; key = System.Guid.NewGuid(); name = "Me.mailKey" }
+      { hash = RT.Hash "mailKey"
+        key = System.Guid.NewGuid()
+        name = "Me.mailKey"
+        kind = LibExecution.HostSecrets.Text }
     let secret (RT.Hash h) = if h = "mailKey" then Some mailKey else None
     let named () =
       PT.EValue(

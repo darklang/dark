@@ -185,12 +185,14 @@ more than `trace.maxMb` MB. Three kinds of trace are kept past `trace.keep`:
   session, or credential, and the `user:password@` part of a URL.
 - The value an environment read returned is not stored. A resume reads the
   environment again.
+- A declared secret (`dark docs secrets`) is stored as its name. Its value never
+  enters the run, and what a request or child echoes back is scrubbed of it.
 
 Everything else is stored as it was:
 
 - The code you ran. A credential typed into an `eval` or a script is stored.
-- The result of the run. If the run returns a secret, the secret is stored, even
-  one it read from the environment.
+- The result of the run. If the run returns a credential it read from the
+  environment, the credential is stored.
 - A file the run read, a request or response body, and what the run printed.
 
 ## Settings

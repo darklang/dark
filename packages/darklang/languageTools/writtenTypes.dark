@@ -605,11 +605,12 @@ module TestDeclaration =
       symbolEquals: Range }
 
 
-// `secret name`
+// `secret name`, or `secret name: Bytes` / `: Json`
 module SecretDeclaration =
   type SecretDeclaration =
     { range: Range
       name: ValueIdentifier
+      kind: Option<TypeIdentifier>
       description: String
       keywordSecret: Range }
 

@@ -586,6 +586,7 @@ module Type =
       module PackageSecret =
         let private p addl = p ("PackageSecret" :: addl)
         let packageSecret = p [] "PackageSecret"
+        let kind = p [] "Kind"
 
       module Search =
         let private p addl = p ("Search" :: addl)

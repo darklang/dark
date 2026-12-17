@@ -4,12 +4,12 @@ module Darklang.Cli.Workspace
 // source and Ctrl+S saves it. Changing the name in the source renames the item: there is no
 // separate rename key.
 
-/// Resolve <param name> to an editable item: a function, type, value, trait, implementation or
-/// test.
+/// Resolve <param name> to an editable item: a function, type, value, trait, implementation,
+/// test or secret.
 let editableAt(state: State, name: String): Option<Reference> =
   let path = String.split(name, ".") |> List.filter(fun p -> p != "")
   match referenceAt(state.branchId, path) with
-  | Some(ref) when List.contains([ "fn", "type", "val", "trait" ], ref.kind) -> Some(ref)
+  | Some(ref) when List.contains([ "fn", "type", "val", "trait", "secret" ], ref.kind) -> Some(ref)
   | Some(_) -> None
   | None ->
     // `referenceAt` stops at traits; an implementation or a test is editable too.
@@ -23,6 +23,8 @@ let editableAt(state: State, name: String): Option<Reference> =
           "impl"
         else if Bool.not(List.isEmpty(found.tests)) then
           "test"
+        else if Bool.not(List.isEmpty(found.secrets)) then
+          "secret"
         else
           ""
 
@@ -56,6 +58,10 @@ let editSource(state: State, ref: Reference): Option<(String * String)> =
     | "test" ->
       List.head(found.tests)
       |> Option.map(fun i -> ("test", PrettyPrinter.ProgramTypes.packageTest(ctx, i.entity)))
+    | "secret" ->
+      List.head(found.secrets)
+      |> Option.map(fun i ->
+        ("secret", PrettyPrinter.ProgramTypes.packageSecretNamed(ctx, ref.name, i.entity)))
     | _ -> None
 
   printed |> Option.map(fun pair -> (Tuple2.first(pair), stripDocComments(Tuple2.second(pair))))

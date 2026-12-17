@@ -1,6 +1,6 @@
-/// `dark secrets`: set, list and remove secret values on this machine (`LibExecution.HostSecrets`).
-/// Only the CLI itself may set, list or remove; code it runs may sign with a secret it is granted.
-/// No builtin hands a value to Dark.
+/// `dark secrets`: set, list, show and drop secret values on this machine
+/// (`LibExecution.HostSecrets`). Only the CLI itself may; code it runs may sign with a secret it
+/// is granted. No builtin hands a value to Dark: a reveal or copy goes straight to the terminal.
 module Builtins.Matter.Libs.Secrets
 
 open Prelude
@@ -16,6 +16,7 @@ module SecretUse = LibExecution.SecretUse
 module PermissionCheck = LibExecution.PermissionCheck
 module Bytes = LibExecution.Bytes
 module NR = LibExecution.RuntimeTypes.NameResolution
+module PT2DT = LibExecution.ProgramTypesToDarkTypes
 
 
 let private requireHost (state : ExecutionState) : unit =
@@ -62,108 +63,165 @@ let private change
   : Result<'a, string> =
   let paths = state.host.protectedPaths
   LocalFile.withExclusiveLock paths (fun () ->
-    SecretVault.read paths
-    |> Result.map (fun vault ->
-      let (vault, answer) = f vault
-      LocalFile.writeAtomic paths SecretVault.fileName (SecretVault.toBytes vault)
-      answer))
+    SecretVault.readKey paths
+    |> Result.bind (fun key ->
+      SecretVault.read paths
+      |> Result.map (fun vault ->
+        let key =
+          match key with
+          | Some key -> key
+          | None ->
+            let key = SecretVault.newKey ()
+            LocalFile.writeAtomic paths SecretVault.keyFileName key
+            key
+        let (vault, answer) = f vault
+        LocalFile.writeAtomic
+          paths
+          SecretVault.fileName
+          (SecretVault.seal key vault)
+        answer)))
 
 let private resultOf (okType : KnownType) (result : Result<Dval, string>) : Dval =
   match result with
   | Ok v -> Dval.resultOk okType KTString v
   | Error e -> Dval.resultError okType KTString (DString e)
 
+let private now () = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+
+let private dateOf (unixMs : int64) : Dval =
+  System.DateTimeOffset.FromUnixTimeMilliseconds(unixMs).UtcDateTime
+  |> LibExecution.DarkDateTime.fromDateTime
+  |> DDateTime
+
+let private versionKT = KTTuple(VT.int64, VT.dateTime, [ VT.string ])
+let private useKT = KTTuple(VT.dateTime, VT.int64, [ VT.string; VT.string ])
+let private heldKT =
+  KTTuple(
+    VT.uuid,
+    VT.string,
+    [ VT.list (VT.known versionKT); VT.list (VT.known useKT) ]
+  )
+
+let private terminal () =
+  not System.Console.IsInputRedirected && not System.Console.IsOutputRedirected
+
 
 let fns () : List<BuiltInFn> =
   [ { name = fn "secretSet" 0
       typeParams = []
-      parameters = [ Param.make "key" TUuid "The key its declaration was given" ]
+      parameters =
+        [ Param.make "key" TUuid "The key its declaration was given"
+          Param.make "name" TString "The name it is declared as"
+          Param.make
+            "kind"
+            (TCustomType(NR.ok (PT2DT.PackageSecret.Kind.typeName ()), []))
+            "What its value is" ]
       returnType = TypeReference.result TInt64 TString
       description =
-        "Reads a value from stdin and keeps it on this machine as the next version of the secret "
-        + "with <param key>. Returns the version number."
+        "Reads a value from stdin, checks it is a <param kind>, and keeps it on this machine as "
+        + "the next version of the secret with <param key>. Returns the version number."
       fn =
         (function
-        | state, _, _, [| DUuid key |] ->
+        | state, _, _, [| DUuid key; DString name; kind |] ->
           requireHost state
-          let value = readValue ()
+          let kind = PT2DT.PackageSecret.Kind.fromDT kind
+          let input = readValue ()
           let result =
-            if value.Length = 0 then
+            if input.Length = 0 then
               Error "no value given on stdin"
             else
-              let now = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-              change state (SecretVault.set key value now) |> Result.map DInt64
+              SecretVault.parseInput kind input
+              |> Result.bind (fun value ->
+                change state (SecretVault.set key name kind value (now ())))
+              |> Result.map DInt64
           resultOf KTInt64 result
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.Native ]
       deprecated = NotDeprecated }
 
-    { name = fn "secretVersions" 0
-      typeParams = []
-      parameters = [ Param.make "key" TUuid "The key its declaration was given" ]
-      returnType =
-        TypeReference.result (TList(TTuple(TInt64, TDateTime, []))) TString
-      description =
-        "The versions kept on this machine of the secret with <param key>, newest first: each "
-        + "number and when it was set. Never a value."
-      fn =
-        (function
-        | state, _, _, [| DUuid key |] ->
-          requireHost state
-          let rowKT = KTTuple(VT.int64, VT.dateTime, [])
-          SecretVault.read state.host.protectedPaths
-          |> Result.map (fun vault ->
-            Map.tryFind key vault
-            |> Option.defaultValue []
-            |> List.map (fun v ->
-              let setAt =
-                System.DateTimeOffset.FromUnixTimeMilliseconds(v.setAt).UtcDateTime
-              DTuple(
-                DInt64 v.number,
-                DDateTime(LibExecution.DarkDateTime.fromDateTime setAt),
-                []
-              ))
-            |> Dval.list rowKT)
-          |> resultOf (KTList(VT.known rowKT))
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Native ]
-      deprecated = NotDeprecated }
-
-    { name = fn "secretKeys" 0
+    { name = fn "secretHeld" 0
       typeParams = []
       parameters = [ Param.make "unit" TUnit "" ]
-      returnType = TypeReference.result (TList TUuid) TString
+      returnType =
+        TypeReference.result
+          (TList(
+            TTuple(
+              TUuid,
+              TString,
+              [ TList(TTuple(TInt64, TDateTime, [ TString ]))
+                TList(TTuple(TDateTime, TInt64, [ TString; TString ])) ]
+            )
+          ))
+          TString
       description =
-        "The keys of every secret with a value on this machine, declared or not. Never a value."
+        "Every secret with a value on this machine, declared or not: its key, the name it was "
+        + "last set under, its versions newest first (number, when, a peek that gives nothing "
+        + "away), and where its values went, newest first (when, version, how, where). Never "
+        + "a value."
       fn =
         (function
         | state, _, _, [| DUnit |] ->
-          requireHost state
-          SecretVault.read state.host.protectedPaths
+          let paths = state.host.protectedPaths
+          // Asked from code the CLI runs (a test, a script), it is an answer, not a crash:
+          // the workspace reads it on every screen.
+          (if state.canManagePolicies then
+             SecretVault.read paths
+           else
+             Error "only the CLI itself reads what this machine holds")
           |> Result.map (fun vault ->
-            vault |> Map.keys |> Seq.map DUuid |> List.ofSeq |> Dval.list KTUuid)
-          |> resultOf (KTList VT.uuid)
+            vault
+            |> Map.toList
+            |> List.map (fun (key, entry) ->
+              let versions =
+                entry.versions
+                |> List.map (fun v ->
+                  DTuple(
+                    DInt64 v.number,
+                    dateOf v.setAt,
+                    [ DString(SecretVault.peek entry.kind v.value) ]
+                  ))
+                |> Dval.list versionKT
+              let uses =
+                SecretVault.logFor paths key
+                |> List.map (fun e ->
+                  DTuple(
+                    dateOf e.at,
+                    DInt64 e.version,
+                    [ DString e.event; DString e.target ]
+                  ))
+                |> Dval.list useKT
+              DTuple(DUuid key, DString entry.name, [ versions; uses ]))
+            |> Dval.list heldKT)
+          |> resultOf (KTList(VT.known heldKT))
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = set [ Effect.Native ]
+      // Names, versions and peeks of what this machine holds, behind the trusted check
+      // above: no value, and no access a policy grants.
+      callEffects = Set.empty
       deprecated = NotDeprecated }
 
-    { name = fn "secretRemoveVersion" 0
+    { name = fn "secretDrop" 0
       typeParams = []
       parameters =
-        [ Param.make "key" TUuid "The key its declaration was given"
-          Param.make "version" TInt64 "Which version to drop" ]
+        [ Param.make "key" TUuid "The key its value is filed under"
+          Param.make
+            "version"
+            (TypeReference.option TInt64)
+            "Which version; None for all" ]
       returnType = TypeReference.result TBool TString
       description =
-        "Drops version <param version> of the secret with <param key> from this machine, so the "
-        + "one before it is current again. Returns whether there was one."
+        "Drops <param version> of the secret with <param key> from this machine, so the one "
+        + "before it is current again, or every version. Returns whether there was one."
       fn =
         (function
-        | state, _, _, [| DUuid key; DInt64 number |] ->
+        | state, _, _, [| DUuid key; version |] ->
           requireHost state
-          change state (SecretVault.removeVersion key number)
+          let version =
+            match version with
+            | DEnum(_, _, _, "Some", [ DInt64 n ]) -> Some n
+            | _ -> None
+          change state (SecretVault.drop key version)
           |> Result.map DBool
           |> resultOf KTBool
         | _ -> incorrectArgs ())
@@ -171,20 +229,75 @@ let fns () : List<BuiltInFn> =
       callEffects = set [ Effect.Native ]
       deprecated = NotDeprecated }
 
-    { name = fn "secretRemove" 0
+    { name = fn "secretRefile" 0
       typeParams = []
-      parameters = [ Param.make "key" TUuid "The key its declaration was given" ]
+      parameters =
+        [ Param.make "from" TUuid "The key the value is filed under"
+          Param.make "into" TUuid "The key its declaration has now"
+          Param.make "name" TString "The name it is declared as" ]
       returnType = TypeReference.result TBool TString
       description =
-        "Deletes every version of the secret with <param key> from this machine. Returns whether "
-        + "there was one."
+        "Files the value under <param from> under <param into> instead, when <param into> has "
+        + "none: a value set before a merge kept another declaration of the same secret. "
+        + "Returns whether it moved."
       fn =
         (function
-        | state, _, _, [| DUuid key |] ->
+        | state, _, _, [| DUuid from; DUuid into; DString name |] ->
           requireHost state
-          change state (SecretVault.remove key)
+          change state (SecretVault.refile from into name)
           |> Result.map DBool
           |> resultOf KTBool
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.Native ]
+      deprecated = NotDeprecated }
+
+    { name = fn "secretShow" 0
+      typeParams = []
+      parameters =
+        [ Param.make "key" TUuid "The key its value is filed under"
+          Param.make "how" TString "reveal (print it) or copy (to the clipboard)" ]
+      returnType = TypeReference.result TInt64 TString
+      description =
+        "Writes the current value of the secret with <param key> straight to the terminal, "
+        + "never to Dark: `reveal` prints it as its kind reads, `copy` sends it to the "
+        + "clipboard with OSC 52. Only at a terminal, and the log records it. Returns the "
+        + "version shown."
+      fn =
+        (function
+        | state, _, _, [| DUuid key; DString how |] ->
+          requireHost state
+          let paths = state.host.protectedPaths
+          let result =
+            if not (terminal ()) then
+              Error "only at a terminal"
+            else
+              SecretVault.read paths
+              |> Result.bind (fun vault ->
+                match Map.tryFind key vault with
+                | Some({ versions = v :: _ } as entry) ->
+                  let out = System.Console.Out
+                  match how with
+                  | "reveal" -> out.Write(SecretVault.reveal entry.kind v.value)
+                  | "copy" ->
+                    let text = SecretVault.reveal entry.kind v.value
+                    let encoded =
+                      System.Convert.ToBase64String(
+                        System.Text.Encoding.UTF8.GetBytes text
+                      )
+                    out.Write("\u001b]52;c;" + encoded + "\u0007")
+                  | _ -> incorrectArgs ()
+                  out.Flush()
+                  SecretVault.note
+                    paths
+                    [ { at = now ()
+                        key = key
+                        version = v.number
+                        event = how
+                        target = "" } ]
+                  Ok(DInt64 v.number)
+                | _ -> Error "it has no value here")
+          resultOf KTInt64 result
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.Native ]
@@ -253,6 +366,7 @@ let fns () : List<BuiltInFn> =
           match SecretUse.render check vault None pieces with
           | Error e -> Dval.resultError ok error (SecretUse.useErrorToDT e)
           | Ok(key, uses) ->
+            SecretUse.note state "hmac" None uses
             let signature =
               Bytes.withBytes state data (sign key >> Bytes.newEphemeral)
             Dval.resultOk ok error (SecretUse.signedToDT signature uses)

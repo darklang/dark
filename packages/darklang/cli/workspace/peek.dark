@@ -39,6 +39,8 @@ let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
         "val"
       else if Bool.not(List.isEmpty(found.traits)) then
         "trait"
+      else if Bool.not(List.isEmpty(found.secrets)) then
+        "secret"
       else
         ""
 

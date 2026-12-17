@@ -166,8 +166,21 @@ let getAvailableItems(
   let implItems = implNames |> List.map(fun name -> Completion.withIcon(EntityType.Impl, name))
 
   let testItems = testNames |> List.map(fun name -> Completion.withIcon(EntityType.Test, name))
+
+  let secretItems =
+    Query.secretsIn(branchId, currentPath)
+    |> List.map(fun((name, _)) -> Completion.withIcon(EntityType.Secret, name))
+
   let flatItems =
-    List.flatten([ moduleItems, typeItems, fnItems, valueItems, traitItems, implItems, testItems ])
+    List.flatten(
+      [ moduleItems
+        typeItems
+        fnItems
+        valueItems
+        traitItems
+        implItems
+        testItems
+        secretItems ])
 
   // Internal `__` helpers are offered only once the prefix asks for them.
   let flatItems =

@@ -724,10 +724,9 @@ let private raisesWithoutRaise : Map<string, string> =
       "pmPolicyReviewToken"
       "storeBackup"
       "secretSet"
-      "secretVersions"
-      "secretKeys"
-      "secretRemoveVersion"
-      "secretRemove"
+      "secretDrop"
+      "secretRefile"
+      "secretShow"
       "configSet" ] ]
   |> List.collect (fun (why, names) -> names |> List.map (fun name -> name, why))
   |> Map.ofList

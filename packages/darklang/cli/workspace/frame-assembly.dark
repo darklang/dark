@@ -16,12 +16,21 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
   // say -- which it can't if each of them counts for itself.
   let needsYou = state.scmStatus.needsYou
   // The glance: what is waiting on you, or nothing.
-  let (glanceColored, glancePlain) =
+  let unset = List.length(state.scmStatus.unsetSecrets)
+  let (needsColored, needsPlain) =
     if needsYou > 0 then
       let t = "⚠ " + display(needsYou) + " need you"
       (Cli.UI.Colors.colorize(Cli.UI.Colors.pink, t), t)
     else
       ("", "")
+
+  let (glanceColored, glancePlain) =
+    if unset > 0 then
+      let t = Glyphs.secret + " " + display(unset) + " unset"
+      let gap = if needsPlain == "" then "" else "   "
+      (needsColored + gap + Cli.UI.Colors.colorize(Cli.UI.Colors.yellow, t), needsPlain + gap + t)
+    else
+      (needsColored, needsPlain)
 
   // The header: the branch you are on, prominent; who and where, dim; and the glance,
   // right-aligned. The branch is named here and nowhere else, so the frame's title never

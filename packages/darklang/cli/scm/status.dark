@@ -74,11 +74,15 @@ let printDraft(state: AppState): AppState =
       printHint(
         $"""{Text.plural(s.constraints, "constraint")} outstanding, {mine}: `dark constraints`""")
 
+    Secrets.adoptOrphans(state.currentBranchId)
     match Secrets.unset(state.currentBranchId) with
     | [] -> ()
     | unset ->
-      printHint(
-        $"""{Text.plural(List.length(unset), "secret")} with no value here: `dark secrets`""")
+      let names = String.join(List.take(unset, 3), ", ")
+      let more = if List.length(unset) > 3 then ", …" else ""
+      let first = List.head(unset) |> Option.withDefault("")
+      let count = Text.plural(List.length(unset), "secret")
+      printHint($"{count} with no value here ({names}{more}): `dark secrets set {first}`")
   else
     ()
 

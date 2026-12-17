@@ -529,9 +529,14 @@ type TestDecl =
     symbolEquals : Range
     description : string }
 
-/// `secret name`: names a secret. Its value is never in source.
+/// `secret name` or `secret name: Bytes`: names a secret, and what its value is (text unless it
+/// says `Bytes` or `Json`). Its value is never in source.
 type SecretDecl =
-  { range : Range; name : Identifier; keywordSecret : Range; description : string }
+  { range : Range
+    name : Identifier
+    kind : Option<Identifier>
+    keywordSecret : Range
+    description : string }
 
 // --- type declarations ---
 
@@ -822,7 +827,8 @@ module PackageTest =
 module PackageSecret =
   type Name = { owner : string; modules : List<string>; name : string }
 
-  type PackageSecret = { name : Name; description : string }
+  type PackageSecret =
+    { name : Name; kind : LibExecution.HostSecrets.Kind; description : string }
 
 /// A trait in package form: its own item, like a type.
 module PackageTrait =
@@ -1110,4 +1116,9 @@ let packageSecret
   (secret : SecretDecl)
   : PackageSecret.PackageSecret =
   { name = { owner = owner; modules = modules; name = secret.name.name }
+    kind =
+      match secret.kind with
+      | Some { name = "Bytes" } -> LibExecution.HostSecrets.Bytes
+      | Some { name = "Json" } -> LibExecution.HostSecrets.Json
+      | _ -> LibExecution.HostSecrets.Text
     description = secret.description }

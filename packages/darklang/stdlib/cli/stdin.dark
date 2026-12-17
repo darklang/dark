@@ -1655,6 +1655,12 @@ module Input =
         | _ -> (latest, Pending { bytes = all, held = true })
 
 
+/// Whether anything is typed at the terminal within <param waitMs>; what was typed is read and
+/// dropped. A countdown's "press Enter to stop".
+let typedWithin(waitMs: Int64): Bool =
+  Bool.not(List.isEmpty(Input.__more(waitMs)))
+
+
 /// Read one key press, paste, burst or mouse event, starting with <param pending>; and the bytes
 /// typed past it, for the next read. Start with `Input.nothing()`.
 let readKey(pending: Input.Pending): (KeyRead.KeyRead * Input.Pending) =

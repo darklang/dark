@@ -3,11 +3,24 @@ module Darklang.Cli.Packages.Import
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [sourcePath, modulePath] ->
-    ModuleCommand.readAndSave(
-      state,
-      modulePath,
-      sourcePath,
-      ModuleCommand.SaveMode.Import(sourcePath))
+    let saved =
+      ModuleCommand.readAndSave(
+        state,
+        modulePath,
+        sourcePath,
+        ModuleCommand.SaveMode.Import(sourcePath))
+
+    // A secret declared here needs a value on this machine before anything can use it.
+    let under = String.dropFirst(modulePath, if String.startsWith(modulePath, "/") then 1 else 0)
+    match Secrets.unset(saved.currentBranchId)
+          |> List.filter(fun name -> String.startsWith(name, under + ".")) with
+    | [] -> ()
+    | [name] -> printHint($"set its value here: `dark secrets set {name}`")
+    | names ->
+      printHint(
+        $"""{Text.plural(List.length(names), "secret")} need a value here: `dark secrets set <name>`""")
+
+    saved
   | _ ->
     printError("`dark import` takes a file and a module.")
     Stderr.usage("import <file|-> <module>")

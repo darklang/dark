@@ -291,6 +291,7 @@ let headersFor
 /// keeps the first's method, so its body. Each secret has to list the hop's host.
 let private withSecrets
   (check : SecretRef -> Option<SecretUse.Target> -> unit)
+  (note : string -> Option<SecretUse.Target> -> List<SecretUse.Use> -> unit)
   (vault : Lazy<Result<Vault.Vault, string>>)
   (parts : List<SecretPart>)
   (first : Hop)
@@ -323,11 +324,13 @@ let private withSecrets
             | Header(name, pieces) when sameOrigin ->
               text pieces
               |> Result.map (fun (value, used) ->
+                note "header" target used
                 ({ hop with headers = hop.headers @ [ (name, value) ] },
                  uses @ used))
             | Query(name, pieces) when hop.uri = first.uri ->
               text pieces
               |> Result.map (fun (value, used) ->
+                note "query" target used
                 let separator = if hop.uri.Contains "?" then "&" else "?"
                 let piece =
                   System.Uri.EscapeDataString name
@@ -337,6 +340,7 @@ let private withSecrets
             | Body pieces when hop.method = first.method ->
               render pieces
               |> Result.map (fun (bytes, used) ->
+                note "body" target used
                 ({ hop with body = bytes }, uses @ used))
             | Header _
             | Query _
@@ -631,7 +635,9 @@ let private run
     Bytes.withBytes state bodyRef (fun body ->
       let first = { method = method; uri = uri; headers = headers; body = body }
       let operation hop timeoutMs =
-        match withSecrets check vault secretParts first hop with
+        match
+          withSecrets check (SecretUse.note state) vault secretParts first hop
+        with
         | Error e -> Error(RequestError.secretToDT e)
         | Ok(withSecrets, _) ->
           Ok(

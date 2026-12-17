@@ -4731,7 +4731,8 @@ and parseTestDecl (state : ParserState) (i : int) : WT.Declaration * int =
       description = docOf state i },
    afterTest)
 
-// `secret name`: the declaration names it, and holds nothing else.
+// `secret name`, or `secret name: Bytes` / `: Json`: the declaration names it and says what
+// its value is, and holds nothing else.
 and parseSecretDecl (state : ParserState) (i : int) : WT.Declaration * int =
   let keywordSecret = rng state i
   let nameId : WT.Identifier =
@@ -4740,12 +4741,27 @@ and parseSecretDecl (state : ParserState) (i : int) : WT.Declaration * int =
     | _ ->
       errExpectedName state (i + 1) "a secret name"
       { range = rng state (i + 1); name = "_" }
+  let kind, next =
+    if tok state (i + 2) = TColon then
+      match tok state (i + 3) with
+      | TIdent("String" | "Bytes" | "Json" as kind) ->
+        Some({ range = rng state (i + 3); name = kind } : WT.Identifier), i + 4
+      | _ ->
+        errExpected state (i + 3) "String, Bytes or Json, what the secret's value is"
+        None, i + 4
+    else
+      None, i + 2
+  let last =
+    match kind with
+    | Some k -> k.range
+    | None -> nameId.range
   (WT.DSecret
-    { range = span keywordSecret nameId.range
+    { range = span keywordSecret last
       name = nameId
+      kind = kind
       keywordSecret = keywordSecret
       description = docOf state i },
-   i + 2)
+   next)
 
 // `type Name [<'a>] = Definition`
 and parseTypeDecl (state : ParserState) (i : int) : WT.Declaration * int =

@@ -35,6 +35,9 @@ type ScmStatus =
 
     conflicts: List<SCM.Conflicts.Conflict>
 
+    /// Declared secrets with no value on this machine: what a run that uses them will stop on.
+    unsetSecrets: List<String>
+
     commits: Int64
 
     lastCommit: String
@@ -69,6 +72,7 @@ let scmStatusFrom(branchId: Uuid, p: SCM.Draft.Picture): ScmStatus =
       followed = SCM.Draft.followedCount(p)
       needsYou = SCM.Draft.needsYouCount(p)
       conflicts = p.conflicts
+      unsetSecrets = Secrets.unset(branchId)
       commits = List.length(recent)
       lastCommit =
         match List.head(recent) with

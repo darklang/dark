@@ -228,6 +228,31 @@ let handleWorkspaceDialog(
   | Quit(_) -> closed
 
 
+/// A key on a focused secret page. Each reads or shows the value, so it gets the terminal, the way
+/// `dark secrets` does at a shell; `d` drops the version kept from before the last set.
+let secretAction(state: State, name: String, action: String): Step =
+  match action with
+  | "s" -> Step.Launch(state, "secrets set " + name)
+  | "v" -> Step.Launch(state, "secrets reveal " + name)
+  | "c" -> Step.Launch(state, "secrets copy " + name)
+  | "d" ->
+    match Secrets.declaration(state.branchId, name) with
+    | Ok(d) ->
+      let older =
+        Secrets.held()
+        |> Result.withDefault([])
+        |> List.findFirst(fun h -> h.key == d.secret.key)
+        |> Option.andThen(fun h -> List.getAt(h.versions, 1))
+
+      match older with
+      | Some(v) ->
+        let (after, _) = commandAction(state, "secrets", [ "drop", name, display(v.number) ])
+        Step.Continue(frontRebuilt(after))
+      | None -> Step.Continue(showNotice(state, "No older version to drop.", MessageKind.Refused))
+    | Error(e) -> Step.Continue(showNotice(state, e, MessageKind.Refused))
+  | _ -> Step.Continue(state)
+
+
 let traceAction(state: State, id: String, action: String): Step =
   match TraceVerbs.find(id) with
   | Error(why) -> Step.Continue(showNotice(state, why, MessageKind.Refused))

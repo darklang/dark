@@ -481,7 +481,13 @@ module TestDeclaration =
 
 module SecretDeclaration =
   let tokenize(s: WrittenTypes.SecretDeclaration.SecretDeclaration): List<SemanticToken> =
-    List.concat([ makeToken(s.keywordSecret, TokenType.Keyword) ], ValueIdentifier.tokenize(s.name))
+    let kind =
+      match s.kind with
+      | Some(k) -> TypeIdentifier.tokenize(k)
+      | None -> []
+
+    List.flatten(
+      [ [ makeToken(s.keywordSecret, TokenType.Keyword) ], ValueIdentifier.tokenize(s.name), kind ])
 
 
 module MatchPattern =

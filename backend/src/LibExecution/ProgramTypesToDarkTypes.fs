@@ -1847,11 +1847,33 @@ module PackageSecret =
       PackageRefs.Type.LanguageTools.ProgramTypes.PackageSecret.packageSecret ()
     )
 
+  module Kind =
+    let typeName () =
+      FQTypeName.fqPackage (
+        PackageRefs.Type.LanguageTools.ProgramTypes.PackageSecret.kind ()
+      )
+
+    let toDT (k : LibExecution.HostSecrets.Kind) : Dval =
+      let case =
+        match k with
+        | LibExecution.HostSecrets.Text -> "Text"
+        | LibExecution.HostSecrets.Bytes -> "Bytes"
+        | LibExecution.HostSecrets.Json -> "Json"
+      DEnum(typeName (), typeName (), [], case, [])
+
+    let fromDT (d : Dval) : LibExecution.HostSecrets.Kind =
+      match d with
+      | DEnum(_, _, [], "Text", []) -> LibExecution.HostSecrets.Text
+      | DEnum(_, _, [], "Bytes", []) -> LibExecution.HostSecrets.Bytes
+      | DEnum(_, _, [], "Json", []) -> LibExecution.HostSecrets.Json
+      | _ -> Exception.raiseInternal "Invalid PackageSecret.Kind" []
+
   let toDT (s : PT.PackageSecret.PackageSecret) : Dval =
     let fields =
       [ "hash", Hash.toDT s.hash
         "description", DString s.description
-        "key", DUuid s.key ]
+        "key", DUuid s.key
+        "kind", Kind.toDT s.kind ]
     DRecord(typeName (), typeName (), [], RecordFields.ofList fields)
 
   let fromDT (d : Dval) : PT.PackageSecret.PackageSecret =
@@ -1859,7 +1881,8 @@ module PackageSecret =
     | DRecord(_, _, _, fields) ->
       { hash = fields |> D.field "hash" |> Hash.fromDT
         description = fields |> D.field "description" |> D.string
-        key = fields |> D.field "key" |> D.uuid }
+        key = fields |> D.field "key" |> D.uuid
+        kind = fields |> D.field "kind" |> Kind.fromDT }
     | _ -> Exception.raiseInternal "Invalid PackageSecret" []
 
 
@@ -2179,6 +2202,7 @@ module Search =
         | PT.Search.EntityType.Trait -> "Trait", []
         | PT.Search.EntityType.TraitImpl -> "TraitImpl", []
         | PT.Search.EntityType.Test -> "Test", []
+        | PT.Search.EntityType.Secret -> "Secret", []
       DEnum(typeName (), typeName (), [], caseName, fields)
 
     let fromDT (d : Dval) : PT.Search.EntityType =
@@ -2190,6 +2214,7 @@ module Search =
       | DEnum(_, _, [], "Trait", []) -> PT.Search.EntityType.Trait
       | DEnum(_, _, [], "TraitImpl", []) -> PT.Search.EntityType.TraitImpl
       | DEnum(_, _, [], "Test", []) -> PT.Search.EntityType.Test
+      | DEnum(_, _, [], "Secret", []) -> PT.Search.EntityType.Secret
       | _ -> Exception.raiseInternal "Invalid EntityType" []
 
 
@@ -2255,6 +2280,7 @@ module Search =
       let valueKT = KTCustomType(PackageValue.typeName (), [])
       let fnKT = KTCustomType(PackageFn.typeName (), [])
       let testKT = KTCustomType(PackageTest.typeName (), [])
+      let secretKT = KTCustomType(PackageSecret.typeName (), [])
       let fields =
         RecordFields.ofList
           [ "submodules",
@@ -2285,7 +2311,11 @@ module Search =
             "tests",
             (sr.tests
              |> List.map (LocatedItem.toDT testKT PackageTest.toDT)
-             |> Dval.list (LocatedItem.knownType testKT)) ]
+             |> Dval.list (LocatedItem.knownType testKT))
+            "secrets",
+            (sr.secrets
+             |> List.map (LocatedItem.toDT secretKT PackageSecret.toDT)
+             |> Dval.list (LocatedItem.knownType secretKT)) ]
       DRecord(typeName (), typeName (), [], fields)
 
     let fromDT (d : Dval) : PT.Search.SearchResults =
@@ -2309,7 +2339,11 @@ module Search =
           tests =
             fields
             |> D.field "tests"
-            |> D.list (LocatedItem.fromDT PackageTest.fromDT) }
+            |> D.list (LocatedItem.fromDT PackageTest.fromDT)
+          secrets =
+            fields
+            |> D.field "secrets"
+            |> D.list (LocatedItem.fromDT PackageSecret.fromDT) }
       | _ -> Exception.raiseInternal "Invalid SearchResults" []
 
 

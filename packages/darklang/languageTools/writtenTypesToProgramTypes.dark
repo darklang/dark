@@ -1263,10 +1263,17 @@ module SecretDeclaration =
       | Some(existing) -> existing.key
       | None -> Uuid.generate()
 
+    let kind =
+      match s.kind with
+      | Some(k) when k.name == "Bytes" -> ProgramTypes.PackageSecret.Kind.Bytes
+      | Some(k) when k.name == "Json" -> ProgramTypes.PackageSecret.Kind.Json
+      | _ -> ProgramTypes.PackageSecret.Kind.Text
+
     ProgramTypes.PackageSecret.PackageSecret
       { hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, s.name.name)
         description = s.description
-        key = key }
+        key = key
+        kind = kind }
 
 
   let toOps(

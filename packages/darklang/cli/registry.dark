@@ -103,6 +103,7 @@ module Registry =
           "--trait"
           "--impl"
           "--test"
+          "--secret"
           "--include-tests"
           "--batch"
           "--exact"
@@ -379,11 +380,11 @@ module Registry =
   let acceptsSecrets(): Accepts.Accepts =
     Accepts.subcommands(
       [ ("list", Accepts.nothing())
-        ("set", Accepts.between(1, 1, []))
-        ("rotate", Accepts.between(1, 1, []))
-        ("remove-version", Accepts.between(2, 2, []))
-        ("remove", Accepts.between(1, 1, [])) ],
-      Accepts.nothing())
+        ("set", Accepts.between(1, 3, []))
+        ("drop", Accepts.between(1, 2, []))
+        ("reveal", Accepts.between(1, 1, []))
+        ("copy", Accepts.between(1, 1, [])) ],
+      Accepts.upTo(1, []))
 
 
   let acceptsPermissions(): Accepts.Accepts =
@@ -1621,6 +1622,9 @@ module Registry =
       "traces delete"
       "conflicts"
       "edit"
+      "secrets set"
+      "secrets reveal"
+      "secrets copy"
       // Capturing this command would block the page until Ctrl+C.
       "serve" ]
 

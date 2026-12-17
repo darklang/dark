@@ -1565,7 +1565,7 @@ module PackageSecret =
         match pm.getSecretLocations (PT.Hash h) with
         | l :: _ -> String.concat "." (l.owner :: l.modules @ [ l.name ])
         | [] -> string s.key
-      { hash = RT.Hash h; key = s.key; name = name })
+      { hash = RT.Hash h; key = s.key; name = name; kind = s.kind })
 
 
 module PackageManager =

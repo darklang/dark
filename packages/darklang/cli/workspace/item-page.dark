@@ -114,6 +114,27 @@ let functionTestRows(
   | [] -> []
 
 
+/// The line a secret's block opens with; `highlightSourceLines` splits on it, as on the access
+/// block.
+val valueHeading = sectionHeading("value")
+
+
+/// A secret's value here, who may use it, what uses it and where its values went, and the
+/// commands that act on its value. Those read and show the value, so they run at a terminal.
+let secretLines(
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  results: LanguageTools.ProgramTypes.Search.SearchResults)
+  : List<String> =
+  match results.secrets with
+  | [s, ...] ->
+    let d = Secrets.Declared { name = Secrets.fullName(loc), location = loc, secret = s.entity }
+    List.flatten(
+      [ [ valueHeading ]
+        Secrets.valueRows(d)
+        [ "", Cli.UI.Colors.dimText("  s set   v reveal   c copy   d drop the older version") ] ])
+  | [] -> []
+
+
 /// An item's source and access block, from the lookup the caller already made for it.
 let itemLines(
   page: ItemPage,
@@ -148,6 +169,7 @@ let itemSource(
       match kind with
       | Fn -> accessSummaryLines(page.accountId, LanguageTools.ProgramTypes.hashToString(hash))
       | Test -> testOutcomeLines(page.branchId, hash)
+      | Secret -> secretLines(loc, results)
       | _ -> []
 
     match report with
@@ -263,6 +285,10 @@ let itemMeta(
       results.tests
       |> List.head
       |> Option.map(fun i -> (i.location, i.entity.hash))
+    else if item.kind == "secret" then
+      results.secrets
+      |> List.head
+      |> Option.map(fun i -> (i.location, i.entity.hash))
     else
       results.values
       |> List.head
@@ -284,6 +310,8 @@ let itemMeta(
       "impl"
     else if item.kind == "test" then
       "test"
+    else if item.kind == "secret" then
+      "secret"
     else
       "value"
 
@@ -312,7 +340,8 @@ let itemMeta(
 /// silently losing highlighting.
 let highlightSourceLines(page: List<String>): List<String> =
   let srcCount =
-    List.findFirstIndex(page, fun l -> l == accessHeading) |> Option.withDefault(List.length(page))
+    List.findFirstIndex(page, fun l -> l == accessHeading || l == valueHeading)
+    |> Option.withDefault(List.length(page))
 
   let srcPlain = List.take(page, srcCount)
   let access = List.drop(page, srcCount)

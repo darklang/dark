@@ -251,7 +251,11 @@ module ValueName =
 
         match pm.findValue((branchId, location)) with
         | Some(hash) -> Ok((ProgramTypes.FQValueName.FQValueName.Package(hash), Some(location)))
-        | None -> Error()
+        | None ->
+          // A secret's name is a value name: it evaluates to the secret's handle.
+          match PackageManager.Secret.find(branchId, location) with
+          | Some(hash) -> Ok((ProgramTypes.FQValueName.FQValueName.Secret(hash), Some(location)))
+          | None -> Error()
 
 
   let resolve(

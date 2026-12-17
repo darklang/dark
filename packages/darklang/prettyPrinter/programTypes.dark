@@ -3296,14 +3296,32 @@ let packageSecret(
   packageSecretNamed(ctx, name, secret)
 
 
-/// `secret name`
+/// `secret name`, with `: Bytes` or `: Json` when its value is not text
 let packageSecretNamed(
   ctx: Context,
   name: String,
   secret: LanguageTools.ProgramTypes.PackageSecret.PackageSecret)
   : String =
-  let head = definitionDoc(ctx, "secret ", LanguageTools.ProgramTypes.ItemKind.Secret, name)
-  Pretty.render(ctx.width, withInlineDoc(secret.description, head))
+  Pretty.render(ctx.width, packageSecretDoc(ctx, name, secret))
+
+
+let packageSecretDoc(
+  ctx: Context,
+  name: String,
+  secret: LanguageTools.ProgramTypes.PackageSecret.PackageSecret)
+  : Pretty.Doc =
+  let kind =
+    match secret.kind with
+    | Text -> ""
+    | Bytes -> ": Bytes"
+    | Json -> ": Json"
+
+  let head =
+    Pretty.concat(
+      definitionDoc(ctx, "secret ", LanguageTools.ProgramTypes.ItemKind.Secret, name),
+      Pretty.text(kind))
+
+  withInlineDoc(secret.description, head)
 
 
 let packageTest(ctx: Context, test: LanguageTools.ProgramTypes.PackageTest.PackageTest): String =

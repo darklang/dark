@@ -851,7 +851,8 @@ module Search =
         fns = searchResults.fns
         traits = searchResults.traits
         impls = searchResults.impls
-        tests = searchResults.tests }
+        tests = searchResults.tests
+        secrets = searchResults.secrets }
 
 
   /// The submodules a READER should see.

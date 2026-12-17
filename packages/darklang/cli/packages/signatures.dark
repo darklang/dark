@@ -412,7 +412,8 @@ let executeFiltered(
           fns = unfiltered.fns |> List.filter(fun i -> hits(i.location))
           traits = unfiltered.traits |> List.filter(fun i -> hits(i.location))
           impls = unfiltered.impls |> List.filter(fun i -> hits(i.location))
-          tests = unfiltered.tests |> List.filter(fun i -> hits(i.location)) }
+          tests = unfiltered.tests |> List.filter(fun i -> hits(i.location))
+          secrets = unfiltered.secrets |> List.filter(fun i -> hits(i.location)) }
 
   // Test fixtures and helpers (`DateTime.Tests.d`) are not part of an API, so they are left out
   // unless asked for, or unless the listing is itself rooted in a `Tests` module.

@@ -246,6 +246,15 @@ let walk(
         |> List.map(fun((name, hash)) -> (name, EntityType.Test, hash))
         |> List.sortBy(fun((name, _, _)) -> name)
 
+      let secretEntities =
+        Query.filterHiddenPairs(
+          modulePath,
+          Query.secretsIn(branchId, modulePath),
+          depSets,
+          deprecated,
+          internal)
+        |> List.map(fun((name, hash)) -> (name, EntityType.Secret, hash))
+
       moduleEntities
       |> List.concat(typeEntities)
       |> List.concat(traitEntities)
@@ -253,6 +262,7 @@ let walk(
       |> List.concat(functionEntities)
       |> List.concat(implEntities)
       |> List.concat(testEntities)
+      |> List.concat(secretEntities)
 
     let entitiesCount = List.length(allEntities)
     allEntities

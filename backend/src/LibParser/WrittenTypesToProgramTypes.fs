@@ -1231,7 +1231,8 @@ module PackageSecret =
     : PT.PackageSecret.PackageSecret =
     { hash = Hash ""
       description = secret.description
-      key = keyFor pm (Name.toLocation secret.name) }
+      key = keyFor pm (Name.toLocation secret.name)
+      kind = secret.kind }
 
 
 module PackageTest =
