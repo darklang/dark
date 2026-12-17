@@ -25,6 +25,8 @@ type Use = { secret : SecretRef; version : int64 }
 type Piece =
   | Plain of string
   | Value of SecretRef
+  /// One field of a JSON secret, by its path: a string's text, anything else as JSON.
+  | Field of SecretRef * List<string>
   | Base64 of List<Piece>
 
 /// The secret a `DSecret` names, as the package manager knows it: the Dval's own copy is not
@@ -38,6 +40,13 @@ let rec pieceOfDval (state : ExecutionState) (dv : Dval) : Piece =
   match dv with
   | DEnum(_, _, _, "Plain", [ DString s ]) -> Plain s
   | DEnum(_, _, _, "Value", [ DSecret s ]) -> Value(resolve state s)
+  | DEnum(_, _, _, "Field", [ DSecret s; DList(_, Items path) ]) ->
+    let path =
+      path
+      |> List.map (function
+        | DString p -> p
+        | _ -> Exception.raiseInternal "a field path is text" [])
+    Field(resolve state s, path)
   | DEnum(_, _, _, "Base64", [ DList(_, Items items) ]) ->
     Base64(items |> List.map (pieceOfDval state))
   | _ -> Exception.raiseInternal "not a Stdlib.Secret.Piece" []
@@ -46,6 +55,34 @@ let piecesOfDval (state : ExecutionState) (dv : Dval) : List<Piece> =
   match dv with
   | DList(_, Items items) -> items |> List.map (pieceOfDval state)
   | _ -> Exception.raiseInternal "not a list of Stdlib.Secret.Piece" []
+
+/// The field at <param path> in a JSON <param value>: a string's text, anything else as JSON.
+let field (value : byte[]) (path : List<string>) : Result<byte[], string> =
+  try
+    use doc = System.Text.Json.JsonDocument.Parse(value)
+    let rec walk (el : System.Text.Json.JsonElement) path =
+      match path with
+      | [] -> Some el
+      | p :: rest ->
+        match el.ValueKind with
+        | System.Text.Json.JsonValueKind.Object ->
+          match el.TryGetProperty(p : string) with
+          | true, child -> walk child rest
+          | _ -> None
+        | System.Text.Json.JsonValueKind.Array ->
+          match System.Int32.TryParse p with
+          | true, i when i >= 0 && i < el.GetArrayLength() -> walk el[i] rest
+          | _ -> None
+        | _ -> None
+    match walk doc.RootElement path with
+    | None ->
+      let dotted = String.concat "." path
+      Error $"no field {dotted}"
+    | Some el when el.ValueKind = System.Text.Json.JsonValueKind.String ->
+      Ok(System.Text.Encoding.UTF8.GetBytes(el.GetString()))
+    | Some el -> Ok(System.Text.Encoding.UTF8.GetBytes(el.GetRawText()))
+  with _ ->
+    Error "a value that is not JSON"
 
 /// <param pieces> as bytes, and the versions used. Each secret has to be granted for
 /// <param target> here; a refused grant raises, as every other permission does.
@@ -64,7 +101,8 @@ let render
         | Ok(chunks, uses) ->
           match piece with
           | Plain s -> Ok(System.Text.Encoding.UTF8.GetBytes s :: chunks, uses)
-          | Value s ->
+          | Value s
+          | Field(s, _) ->
             check s target
             match vault.Force() with
             | Error e -> Error(VaultUnreadable e)
@@ -72,10 +110,17 @@ let render
               match Vault.current s.key v with
               | None -> Error(NotSet s)
               | Some version ->
-                Ok(
-                  version.value :: chunks,
-                  { secret = s; version = version.number } :: uses
-                )
+                let bytes =
+                  match piece with
+                  | Field(_, path) ->
+                    field version.value path
+                    |> Result.mapError (fun problem ->
+                      BadValue(s, version.number, problem))
+                  | _ -> Ok version.value
+                bytes
+                |> Result.map (fun bytes ->
+                  (bytes :: chunks,
+                   { secret = s; version = version.number } :: uses))
           | Base64 inner ->
             match go inner with
             | Error e -> Error e
@@ -124,7 +169,8 @@ let valuesIn
     pieces
     |> List.collect (function
       | Plain _ -> []
-      | Value s -> [ s ]
+      | Value s -> [ (s, None) ]
+      | Field(s, path) -> [ (s, Some path) ]
       | Base64 inner -> secrets inner)
   match secrets pieces with
   | [] -> []
@@ -133,13 +179,41 @@ let valuesIn
     | Error _ -> []
     | Ok v ->
       used
-      |> List.collect (fun s ->
+      |> List.collect (fun (s, path) ->
         Map.tryFind s.key v
+        |> Option.map (fun e -> e.versions)
         |> Option.defaultValue []
-        |> List.map (fun version ->
-          System.Text.Encoding.UTF8.GetString version.value))
+        |> List.choose (fun version ->
+          match path with
+          | None -> Some version.value
+          | Some path -> field version.value path |> Result.toOption)
+        |> List.map System.Text.Encoding.UTF8.GetString)
       |> List.filter (fun s -> s.Length >= 4)
       |> List.distinct
+
+/// Write down that <param uses> went to <param target> through <param sink> (`header`,
+/// `query`, `body`, `env`, `hmac`), for `dark secrets <name>`.
+let note
+  (state : ExecutionState)
+  (sink : string)
+  (target : Option<Target>)
+  (uses : List<Use>)
+  : unit =
+  let now = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+  let target =
+    match target with
+    | Some(Permission.SecretTarget.Host h) -> h
+    | Some(Permission.SecretTarget.Program p) -> p
+    | None -> ""
+  uses
+  |> List.map (fun u ->
+    ({ at = now
+       key = u.secret.key
+       version = u.version
+       event = sink
+       target = target }
+    : Vault.LogEntry))
+  |> Vault.note state.host.protectedPaths
 
 /// Each value as written and URL-encoded: the forms a host may echo back.
 let private forms (values : List<string>) : List<string> =

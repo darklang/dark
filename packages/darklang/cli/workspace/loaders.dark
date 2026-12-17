@@ -161,7 +161,29 @@ let moduleRows(
 
       BodyItem { name = t.location.name, kind = "test", isModule = false, desc = descOf(status) })
 
-  List.flatten([ moduleItems, typeItems, traitItems, valItems, fnItems, implItems, testItems ])
+  // A secret's description is whether it has a value here: what you need to know before running
+  // what uses it. Always shown; it is one read for the module.
+  let held =
+    if List.isEmpty(results.secrets) then
+      []
+    else
+      Secrets.held() |> Result.withDefault([])
+
+  let secretItems =
+    results.secrets
+    |> List.map(fun s ->
+      let state =
+        match held |> List.findFirst(fun h -> h.key == s.entity.key) with
+        | Some(h) ->
+          match h.versions with
+          | [v, ...] -> $"v{display(v.number)} {v.peek}"
+          | [] -> "not set here"
+        | None -> "not set here"
+
+      BodyItem { name = s.location.name, kind = "secret", isModule = false, desc = state })
+
+  List.flatten(
+    [ moduleItems, typeItems, traitItems, valItems, fnItems, implItems, testItems, secretItems ])
 
 
 /// The glyph a Changes row leads with, by what the row is: a fn, a type, a
@@ -413,6 +435,10 @@ let pickedItem(
     results.tests
     |> List.head
     |> Option.map(fun i -> (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Test))
+  else if kind == "secret" then
+    results.secrets
+    |> List.head
+    |> Option.map(fun i -> (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Secret))
   else
     results.values
     |> List.head

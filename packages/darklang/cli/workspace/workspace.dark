@@ -659,6 +659,14 @@ let traceList(state: State): List<String> =
 
 
 /// Short ID of the open trace, if any.
+/// The secret whose page has keyboard focus, by its full name.
+let secretShown(state: State): Option<String> =
+  match state.peek with
+  | Some(peek) when peek.kind == "secret" && peek.focused && panelUp(state) ->
+    Some(String.join(List.append(peek.modules, peek.name), "."))
+  | _ -> None
+
+
 let traceShown(state: State): Option<String> =
   match state.onboarding.workspace.help with
   | Some(page) when page.kind == "trace" ->
@@ -2262,6 +2270,14 @@ let handleWorkspaceKeyLayers(
   then
     match traceShown(state), keyChar with
     | Some(id), Some(action) -> Some(traceAction(state, id, action))
+    | _ -> Some(Step.Continue(state))
+  else if
+    free
+    && Option.isSome(secretShown(state))
+    && List.contains([ Some("s"), Some("v"), Some("c"), Some("d") ], keyChar)
+  then
+    match secretShown(state), keyChar with
+    | Some(name), Some(action) -> Some(secretAction(state, name, action))
     | _ -> Some(Step.Continue(state))
   else if helpFocused && free then
     // Arrows scroll a focused page. Esc or typing returns focus to the prompt without closing

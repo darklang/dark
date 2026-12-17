@@ -83,6 +83,7 @@ let withLocationDocs
             @ (r.traits |> List.map _.location)
             @ (r.impls |> List.map _.location)
             @ (r.tests |> List.map _.location)
+            @ (r.secrets |> List.map _.location)
 
           let docs = Docs.docsForLocations branchId locations
 
@@ -114,7 +115,15 @@ let withLocationDocs
                         entity = Docs.keepMeaning i.entity patched.entity })
                 traits = r.traits |> List.map (patch Docs.onTrait)
                 impls = r.impls |> List.map (patch Docs.onImpl)
-                tests = r.tests |> List.map (patch Docs.Test.set) } }
+                tests = r.tests |> List.map (patch Docs.Test.set)
+                secrets =
+                  r.secrets
+                  |> List.map (
+                    patch (fun part text s ->
+                      match part with
+                      | PT.DocPart.WholeItem -> { s with description = text }
+                      | _ -> s)
+                  ) } }
 
 
 /// The PT PackageManager for <param branch>: name resolution over the branch's view of the layered
@@ -555,6 +564,10 @@ let createInMemoryOver
           match below with
           | Some b -> (fun (h : Hash) -> b.getTest h)
           | None -> none
+        let getSecretBelow =
+          match below with
+          | Some b -> (fun (h : Hash) -> b.getSecret h)
+          | None -> none
 
         let typesWithLocs = liveAt typeLocMap typeMap getTypeBelow
         let valuesWithLocs = liveAt valueLocMap valueMap getValueBelow
@@ -562,6 +575,7 @@ let createInMemoryOver
         let traitsWithLocs = liveAt traitLocMap traitMap getTraitBelow
         let implsWithLocs = liveAt implLocMap implMap getImplBelow
         let testsWithLocs = liveAt testLocMap testMap getTestBelow
+        let secretsWithLocs = liveAt secretLocMap secretMap getSecretBelow
 
         // Submodules = the direct child module (cm ++ next segment) of any overlay item strictly
         // below cm. Only surfaced when browsing (empty text): a text search returns items, not
@@ -573,6 +587,7 @@ let createInMemoryOver
           @ (traitsWithLocs |> List.map (fun i -> i.location))
           @ (implsWithLocs |> List.map (fun i -> i.location))
           @ (testsWithLocs |> List.map (fun i -> i.location))
+          @ (secretsWithLocs |> List.map (fun i -> i.location))
         let submodules =
           if text <> "" then
             []
@@ -600,7 +615,8 @@ let createInMemoryOver
           fns = wanted PT.Search.EntityType.Fn fnsWithLocs
           traits = wanted PT.Search.EntityType.Trait traitsWithLocs
           impls = wanted PT.Search.EntityType.TraitImpl implsWithLocs
-          tests = wanted PT.Search.EntityType.Test testsWithLocs } }
+          tests = wanted PT.Search.EntityType.Test testsWithLocs
+          secrets = wanted PT.Search.EntityType.Secret secretsWithLocs } }
 
 
 let createInMemory (ops : List<PT.PackageOp>) : PT.PackageManager =
@@ -681,7 +697,9 @@ let combine
           fns = dedup (List.append overlayResults.fns fallbackResults.fns)
           traits = dedup (List.append overlayResults.traits fallbackResults.traits)
           impls = dedup (List.append overlayResults.impls fallbackResults.impls)
-          tests = dedup (List.append overlayResults.tests fallbackResults.tests) } }
+          tests = dedup (List.append overlayResults.tests fallbackResults.tests)
+          secrets =
+            dedup (List.append overlayResults.secrets fallbackResults.secrets) } }
 
 /// The locations <param ops> leave UNBOUND: an `Unbind` with no later binding of the same name. An
 /// overlay of bindings can only add; this is what it takes away from whatever is underneath.
@@ -739,7 +757,8 @@ let hide
                 fns = shown r.fns
                 traits = shown r.traits
                 impls = shown r.impls
-                tests = shown r.tests } }
+                tests = shown r.tests
+                secrets = shown r.secrets } }
 
 /// `basePM` with `ops` overlaid on top: the PM for ops that are not stored (tests, from-disk
 /// parsing).

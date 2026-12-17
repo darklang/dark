@@ -224,6 +224,17 @@ let saveEditing(state: State, es: EditingState): Step =
                         $"a trait is already called {fullName}, so this implementation cannot take that name; write it from the module above, or declare the trait there")
                     | None -> Ok(ops)
               | _ -> Error("not an implementation")
+            else if es.kind == "secret" then
+              match sourceFile.declarations
+                    |> List.findFirst(fun d ->
+                      match d with
+                      | Secret(_) -> true
+                      | _ -> false) with
+              | Some(Secret(ws)) ->
+                Ok(
+                  Tuple2.second(
+                    LanguageTools.WrittenTypesToProgramTypes.SecretDeclaration.toOps(ctx, ws)))
+              | _ -> Error("not a secret declaration")
             else if es.kind == "test" then
               match sourceFile.declarations
                     |> List.findFirst(fun d ->

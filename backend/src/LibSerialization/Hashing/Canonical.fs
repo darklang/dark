@@ -809,7 +809,12 @@ let writeTest
     w.Write(1uy)
     Common.String.write w message
 
-/// A secret's key is its identity; its description is prose.
+/// A secret's key is its identity, and its kind says what its value is; its description is
+/// prose.
 let writeSecret (w : BinaryWriter) (secret : PT.PackageSecret.PackageSecret) =
   w.Write(6uy) // tag: secret
   Common.Guid.write w secret.key
+  match secret.kind with
+  | LibExecution.HostSecrets.Text -> ()
+  | LibExecution.HostSecrets.Bytes -> w.Write(1uy)
+  | LibExecution.HostSecrets.Json -> w.Write(2uy)

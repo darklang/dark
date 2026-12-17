@@ -129,6 +129,10 @@ let itemDoc(
     r.tests
     |> List.head
     |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageTestDoc(ctx, label, i.entity))
+  | Secret ->
+    r.secrets
+    |> List.head
+    |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageSecretDoc(ctx, label, i.entity))
 
 
 /// Every declaration in the module at <param path>, as one file `dark import` reads back:
@@ -181,7 +185,8 @@ let moduleParts(
         decls(path, values, LanguageTools.ProgramTypes.ItemKind.Value)
         decls(path, fns, LanguageTools.ProgramTypes.ItemKind.Fn)
         impls
-        decls(path, tests, LanguageTools.ProgramTypes.ItemKind.Test) ])
+        decls(path, tests, LanguageTools.ProgramTypes.ItemKind.Test)
+        decls(path, Query.secretsIn(branchId, path), LanguageTools.ProgramTypes.ItemKind.Secret) ])
 
   let nested =
     submodules
@@ -686,9 +691,16 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
       [ $"Secret '{locationStr}' not found." ]
     | Some(secret) ->
       let ctx = terminalContext(branchId, List.prepend(name.modules, name.owner))
-      PrettyPrinter.ProgramTypes.packageSecretNamed(ctx, name.name, secret)
-      |> SyntaxHighlighting.highlightCode
-      |> sourceRows
+      let declared =
+        Secrets.Declared { name = Secrets.fullName(name), location = name, secret = secret }
+
+      List.flatten(
+        [ PrettyPrinter.ProgramTypes.packageSecretNamed(ctx, name.name, secret)
+          |> SyntaxHighlighting.highlightCode
+          |> sourceRows
+
+          [ "" ]
+          Secrets.detailRows(branchId, declared) ])
 
 
 let viewEntity(branchId: Uuid, location: Location, tests: Tests): Unit =

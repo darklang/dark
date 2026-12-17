@@ -1298,6 +1298,13 @@ module WrittenTypesToDarkTypes =
       RecordFields.ofList
         [ "range", rangeToDT secret.range
           "name", identifierToDT WTRefs.valueIdentifier secret.name
+          "kind",
+          (match secret.kind with
+           | Some k ->
+             Dval.optionSome
+               (KTCustomType(tn WTRefs.typeIdentifier, []))
+               (identifierToDT WTRefs.typeIdentifier k)
+           | None -> Dval.optionNone (KTCustomType(tn WTRefs.typeIdentifier, [])))
           "description", DString secret.description
           "keywordSecret", rangeToDT secret.keywordSecret ]
     )

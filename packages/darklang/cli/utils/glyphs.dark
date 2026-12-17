@@ -31,6 +31,10 @@ val impl_ = "◆"
 val test = "⊢"
 
 
+/// A secret.
+val secret = "⚿"
+
+
 /// The glyph for a kind name, padded to two terminal columns so names line up.
 ///
 /// Accepts the spellings the various callers use: the tree loaders say "fn"/"type"/"val", the backend's
@@ -48,6 +52,7 @@ let forKind(kind: String): String =
     | "trait" -> trait_
     | "impl" -> impl_
     | "test" -> test
+    | "secret" -> secret
     | _ -> value
 
   Cli.Tui.Text.fitToWidth(glyph, 2)
@@ -57,7 +62,7 @@ let forKind(kind: String): String =
 /// over them, then the tests of it. `dark ls` and the workspace's item page read it from here.
 /// `dark tree` and the workspace's Code list (`moduleRows`) still spell their own order, with
 /// traits before values and fns, so they can drift from this one until they read it too.
-val kindOrder = [ "module", "type", "fn", "val", "trait", "impl", "test" ]
+val kindOrder = [ "module", "type", "fn", "val", "trait", "impl", "test", "secret" ]
 
 
 /// A section header for a listing: glyph plus the plural noun.
@@ -74,6 +79,7 @@ let sectionHeader(kind: String): String =
     | "trait" -> "Traits"
     | "impl" -> "Impls"
     | "test" -> "Tests"
+    | "secret" -> "Secrets"
     | other -> other
 
   $"{forKind(kind)} {label}:"

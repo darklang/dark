@@ -381,7 +381,7 @@ module Hashing =
     hashWithWriter (fun w -> Canonical.writeTest mode w (normalizeTest test))
 
 
-  /// Hash a PackageSecret: its key, not its description.
+  /// Hash a PackageSecret: its key and kind, not its description.
   let computeSecretHash (secret : PT.PackageSecret.PackageSecret) : Hash =
     hashWithWriter (fun w -> Canonical.writeSecret w secret)
 

@@ -11,6 +11,7 @@ let getIcon(entityType: EntityType): String =
   | Trait -> Glyphs.trait_
   | Impl -> Glyphs.impl_
   | Test -> Glyphs.test
+  | Secret -> Glyphs.secret
 
 
 /// The kind's word in a row for a pipe: the same words `Glyphs.kindOrder` uses.
@@ -23,6 +24,7 @@ let kindWord(entityType: EntityType): String =
   | Trait -> "trait"
   | Impl -> "impl"
   | Test -> "test"
+  | Secret -> "secret"
 
 
 /// Section header with icon for an entity type.

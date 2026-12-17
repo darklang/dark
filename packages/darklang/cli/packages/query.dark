@@ -43,6 +43,18 @@ let allDirectDescendantNames(
   LanguageTools.PackageManager.Search.searchNames(branchId, query)
 
 
+/// The secrets declared directly in `modulePath`, by name, with their hashes. Secrets are few, so
+/// this reads them all rather than widening every listing's search.
+let secretsIn(
+  branchId: Uuid,
+  modulePath: List<String>)
+  : List<(String * LanguageTools.ProgramTypes.Hash)> =
+  LanguageTools.PackageManager.Secret.all(branchId)
+  |> List.filter(fun((loc, _)) -> List.prepend(loc.modules, loc.owner) == modulePath)
+  |> List.map(fun((loc, hash)) -> (loc.name, hash))
+  |> List.sortBy(fun((name, _)) -> name)
+
+
 /// Names and hashes of everything directly under `modulePath`:
 /// (direct submodules, types, values, fns, traits, impls, tests). Submodules are already
 /// reduced and sorted.
@@ -427,7 +439,8 @@ let withoutInternal(
       fns = results.fns |> List.filter(fun i -> shown(i.location))
       traits = results.traits |> List.filter(fun i -> shown(i.location))
       impls = results.impls |> List.filter(fun i -> shown(i.location))
-      tests = results.tests |> List.filter(fun i -> shown(i.location)) }
+      tests = results.tests |> List.filter(fun i -> shown(i.location))
+      secrets = results.secrets |> List.filter(fun i -> shown(i.location)) }
 
 
 /// Whether a listing shows what lives in a `Tests` module. `--include-tests` asks for it.
@@ -477,6 +490,9 @@ let filterHidden(
           |> List.filter(fun i -> Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
         tests =
           results.tests
+          |> List.filter(fun i -> Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
+        secrets =
+          results.secrets
           |> List.filter(fun i -> Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash))) }
 
 

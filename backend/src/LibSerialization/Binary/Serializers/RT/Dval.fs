@@ -259,6 +259,12 @@ and writeDvalImpl (w : BinaryWriter) (dval : Dval) =
     String.write w h
     Guid.write w s.key
     String.write w s.name
+    w.Write(
+      match s.kind with
+      | LibExecution.HostSecrets.Text -> 0uy
+      | LibExecution.HostSecrets.Bytes -> 1uy
+      | LibExecution.HostSecrets.Json -> 2uy
+    )
 
 /// Read a value in the current format.
 let rec readDval : BinaryReader -> Dval = fun r -> readDvalImpl r
@@ -443,7 +449,12 @@ and readDvalImpl (r : BinaryReader) : Dval =
     let hash = Hash(String.read r)
     let key = Guid.read r
     let name = String.read r
-    DSecret { hash = hash; key = key; name = name }
+    let kind =
+      match r.ReadByte() with
+      | 1uy -> LibExecution.HostSecrets.Bytes
+      | 2uy -> LibExecution.HostSecrets.Json
+      | _ -> LibExecution.HostSecrets.Text
+    DSecret { hash = hash; key = key; name = name; kind = kind }
   | b -> raiseFormatError $"Invalid Dval tag: {b}"
 
 

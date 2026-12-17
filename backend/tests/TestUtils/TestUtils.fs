@@ -1157,7 +1157,8 @@ let interestingDvals () : List<string * RT.Dval * RT.TypeReference> =
      DSecret
        { hash = hash
          key = System.Guid.Parse "3f0c8a4e-6a52-4f1e-9d0b-2b7c1e5a9f10"
-         name = "Mail.apiKey" },
+         name = "Mail.apiKey"
+         kind = LibExecution.HostSecrets.Text },
      TSecret)
     ("uuid0", DUuid(System.Guid.Parse "00000000-0000-0000-0000-000000000000"), TUuid)
     ("option", Dval.optionNone KTInt64, TypeReference.option TInt64)

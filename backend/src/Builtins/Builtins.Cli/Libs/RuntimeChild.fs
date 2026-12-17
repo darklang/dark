@@ -48,7 +48,7 @@ let private renderEnv
   (vm : VMState)
   (program : string)
   (env : List<Dval>)
-  : Result<List<string * string>, SecretUse.UseError> =
+  : Result<List<string * string> * List<SecretUse.Use>, SecretUse.UseError> =
   let access = vm.activeAccess
   let check (s : SecretRef) target =
     PermissionCheck.requireSecret state vm access s.name target
@@ -59,13 +59,14 @@ let private renderEnv
     (fun acc entry ->
       match acc, entry with
       | Error e, _ -> Error e
-      | Ok done_, DTuple(DString name, pieces, []) ->
+      | Ok(done_, used), DTuple(DString name, pieces, []) ->
         SecretUse.piecesOfDval state pieces
         |> SecretUse.render check vault target
-        |> Result.bind (fun (bytes, uses) -> SecretUse.asText uses bytes)
-        |> Result.map (fun value -> done_ @ [ (name, value) ])
+        |> Result.bind (fun (bytes, uses) ->
+          SecretUse.asText uses bytes |> Result.map (fun value -> value, uses))
+        |> Result.map (fun (value, uses) -> done_ @ [ (name, value) ], used @ uses)
       | _ -> incorrectArgs ())
-    (Ok [])
+    (Ok([], []))
 
 let private envType : TypeReference =
   TList(
@@ -182,7 +183,12 @@ let fns () =
                 resultKT
                 (SecretUse.useErrorKT ())
                 (SecretUse.useErrorToDT e)
-            | Ok env ->
+            | Ok(env, uses) ->
+              SecretUse.note
+                state
+                "env"
+                (Some(Permission.SecretTarget.Program program))
+                uses
               let op = Op.Operation.ChildStart(program, args, inheritTerminal, env)
               Interpreter.requestHost vm op (fun outcome ->
                 match outcome with

@@ -20,7 +20,10 @@ let private isRecord (t : System.Type) = Reflection.FSharpType.IsRecord t
 let private isUnion (t : System.Type) = Reflection.FSharpType.IsUnion t
 
 /// The Dark-side names allowed to differ, and why. An entry here is a decision to tolerate drift.
-let private accepted : Map<string, string> = Map.empty
+let private accepted : Map<string, string> =
+  Map.ofList
+    [ "PackageSecret.Kind",
+      "F# keeps it as LibExecution.HostSecrets.Kind, which the vault shares" ]
 
 let private pinPrefix = "type/LanguageTools.ProgramTypes."
 

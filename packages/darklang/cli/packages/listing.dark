@@ -56,11 +56,25 @@ let listModule(
   let itemsIn = fun name -> Dict.get(ownItems, name) |> Option.withDefault([])
   let depSets = Query.loadDeprecationSets(branchId)
   let types = Query.filterHiddenPairs(modulePath, rawTypes, depSets, deprecated, internal)
+
   let values = Query.filterHiddenPairs(modulePath, rawValues, depSets, deprecated, internal)
+
   let fns = Query.filterHiddenPairs(modulePath, rawFns, depSets, deprecated, internal)
+
   let traits = Query.filterHiddenPairs(modulePath, rawTraits, depSets, deprecated, internal)
+
   let impls = Query.filterHiddenPairs(modulePath, rawImpls, depSets, deprecated, internal)
+
   let tests = Query.filterHiddenPairs(modulePath, rawTests, depSets, deprecated, internal)
+
+  let secrets =
+    Query.filterHiddenPairs(
+      modulePath,
+      Query.secretsIn(branchId, modulePath),
+      depSets,
+      deprecated,
+      internal)
+
   // An implementation is named `<module>.<Type>.<Trait>`, so the ones written in THIS module are
   // stored one level down, under the type they are for. A listing of the module shows them anyway:
   // you wrote `impl Show for Pt` in `Acme`, so `ls Acme` is where you look for it. They also show
@@ -137,7 +151,7 @@ let listModule(
   let hasItems =
     submodules != []
     || implEntries != []
-    || List.any([ types, values, fns, traits, tests ], fun items -> items != [])
+    || List.any([ types, values, fns, traits, tests, secrets ], fun items -> items != [])
 
   let itemOf(
     path: List<String>,
@@ -190,6 +204,7 @@ let listModule(
           let (traitName, _typeName, hash, versionsPath) = entry
           itemOf(versionsPath, "impl", traitName, hash))
       | "test" -> itemsOf("test", tests)
+      | "secret" -> itemsOf("secret", secrets)
       | _ -> [])
     |> List.flatten
 
@@ -257,6 +272,7 @@ let listModule(
       | "trait" -> printSection("trait", traits)
       | "impl" -> printImplSection(implEntries)
       | "test" -> printSection("test", tests)
+      | "secret" -> printSection("secret", secrets)
       | _ -> ())
 
     state

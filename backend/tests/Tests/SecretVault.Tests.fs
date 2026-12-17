@@ -20,14 +20,27 @@ let private setAll (values : List<string>) : SecretVault.Vault * List<int64> =
   values
   |> List.fold
     (fun (vault, numbers) value ->
-      let vault, n = SecretVault.set key (bytes value) 0L vault
+      let vault, n =
+        SecretVault.set key "Me.Mail.key" SecretVault.Text (bytes value) 0L vault
       vault, numbers @ [ n ])
     (SecretVault.empty, [])
 
-let private secret : SecretRef = { hash = Hash "h"; key = key; name = "Me.Mail.key" }
+let private secret : SecretRef =
+  { hash = Hash "h"; key = key; name = "Me.Mail.key"; kind = SecretVault.Text }
 
 let private vaultWith (value : string) =
-  lazy (Ok(fst (SecretVault.set key (bytes value) 0L SecretVault.empty)))
+  lazy
+    (Ok(
+      fst (
+        SecretVault.set
+          key
+          "Me.Mail.key"
+          SecretVault.Text
+          (bytes value)
+          0L
+          SecretVault.empty
+      )
+    ))
 
 let private noCheck _ _ = ()
 
@@ -48,6 +61,7 @@ let vault =
         Expect.equal numbers [ 1L; 2L; 3L ] "each set is the next version"
         let kept =
           Map.tryFind key vault
+          |> Option.map (fun e -> e.versions)
           |> Option.defaultValue []
           |> List.map (fun (v : SecretVault.Version) -> v.number, v.value)
         Expect.equal
@@ -58,23 +72,89 @@ let vault =
 
       test "removing the newest version makes the one before current" {
         let vault, _ = setAll [ "a"; "b" ]
-        let vault, had = SecretVault.removeVersion key 2L vault
+        let vault, had = SecretVault.drop key (Some 2L) vault
         Expect.isTrue had "there was a v2"
         Expect.equal
           (SecretVault.current key vault |> Option.map (fun v -> v.number))
           (Some 1L)
           "v1 is current"
-        let _, again = SecretVault.removeVersion key 2L vault
+        let _, again = SecretVault.drop key (Some 2L) vault
         Expect.isFalse again "v2 is gone"
+        let vault, all = SecretVault.drop key None vault
+        Expect.isTrue all "every version dropped"
+        Expect.isTrue (Map.isEmpty vault) "nothing left"
       }
 
-      test "the file format round-trips" {
+      test "the file format round-trips, sealed" {
         let vault, _ = setAll [ "a"; "b" ]
-        let vault, _ = SecretVault.set (System.Guid.NewGuid()) (bytes "s") 5L vault
+        let vault, _ =
+          SecretVault.set
+            (System.Guid.NewGuid())
+            "Me.Other"
+            SecretVault.Json
+            (bytes "{}")
+            5L
+            vault
+        let machineKey = SecretVault.newKey ()
+        let sealedBytes = SecretVault.seal machineKey vault
         Expect.equal
-          (SecretVault.fromBytes (SecretVault.toBytes vault))
+          (SecretVault.unseal machineKey sealedBytes)
           vault
           "read back as written"
+        let text = System.Text.Encoding.Latin1.GetString sealedBytes
+        Expect.isFalse (text.Contains "Me.Mail.key") "no name in the clear"
+        Expect.throws
+          (fun () ->
+            SecretVault.unseal (SecretVault.newKey ()) sealedBytes
+            |> ignore<SecretVault.Vault>)
+          "another machine's key can't open it"
+      }
+
+      test "a value set before a merge moves to the declaration kept" {
+        let vault, _ = setAll [ "a" ]
+        let other = System.Guid.NewGuid()
+        let vault, moved = SecretVault.refile key other "Me.Mail.key2" vault
+        Expect.isTrue moved "moved"
+        Expect.equal
+          (Map.tryFind other vault |> Option.map (fun e -> e.name))
+          (Some "Me.Mail.key2")
+          "under the new key and name"
+      }
+
+      test "peek shows the last four of a text, a fingerprint of bytes and JSON" {
+        Expect.equal
+          (SecretVault.peek SecretVault.Text (bytes "ghp_abcdef1234"))
+          "…1234"
+          "text"
+        Expect.equal
+          (SecretVault.peek SecretVault.Text (bytes "abcd"))
+          "••••"
+          "short"
+        Expect.stringStarts
+          (SecretVault.peek SecretVault.Bytes [| 1uy; 2uy |])
+          "2 bytes, sha256 "
+          "bytes"
+        Expect.stringStarts
+          (SecretVault.peek SecretVault.Json (bytes "{\"type\":1,\"key\":2}"))
+          "{type, key} sha256 "
+          "JSON keys"
+      }
+
+      test "set checks a value is its kind" {
+        Expect.equal
+          (SecretVault.parseInput SecretVault.Bytes (bytes "0a0b"))
+          (Ok [| 10uy; 11uy |])
+          "hex"
+        Expect.equal
+          (SecretVault.parseInput SecretVault.Bytes (bytes "AQI="))
+          (Ok [| 1uy; 2uy |])
+          "base64"
+        Expect.isError
+          (SecretVault.parseInput SecretVault.Bytes (bytes "not!bytes"))
+          "neither"
+        Expect.isError
+          (SecretVault.parseInput SecretVault.Json (bytes "{"))
+          "bad JSON"
       }
 
       test "a missing file is empty and a damaged one is an error" {
@@ -90,6 +170,17 @@ let vault =
             (SecretVault.read paths)
             (Ok SecretVault.empty)
             "missing is empty"
+          SecretVault.note
+            paths
+            [ { at = 1L
+                key = key
+                version = 2L
+                event = "header"
+                target = "a.example" } ]
+          Expect.equal
+            (SecretVault.logFor paths key |> List.map (fun e -> e.event, e.target))
+            [ ("header", "a.example") ]
+            "a use is logged, with where"
           System.IO.File.WriteAllBytes(
             System.IO.Path.Combine(dir, SecretVault.fileName),
             bytes "not a vault"
@@ -121,6 +212,28 @@ let sinks =
           result
           (Error(SecretUse.BadValue(secret, 1L, "a line break")))
           "refused"
+      }
+
+      test "a JSON secret sends one field" {
+        let json = "{\"client\":{\"email\":\"a@b.c\",\"n\":2}}"
+        Expect.equal
+          (text
+            json
+            (host "x.example")
+            [ SecretUse.Field(secret, [ "client"; "email" ]) ])
+          (Ok "a@b.c")
+          "a string's text"
+        Expect.equal
+          (text
+            json
+            (host "x.example")
+            [ SecretUse.Field(secret, [ "client"; "n" ]) ])
+          (Ok "2")
+          "anything else as JSON"
+        Expect.equal
+          (text json (host "x.example") [ SecretUse.Field(secret, [ "nope" ]) ])
+          (Error(SecretUse.BadValue(secret, 1L, "no field nope")))
+          "a missing field names the path, not the value"
       }
 
       test "an unset secret is NotSet" {

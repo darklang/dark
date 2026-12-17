@@ -195,9 +195,10 @@ module FQValueName =
   let fqPackage (h : string) : FQValueName = Package(Hash h)
 
 
-/// Which secret a `DSecret` is: the vault key its value is filed under and the name it was read
-/// by. Never the value.
-type SecretRef = { hash : Hash; key : System.Guid; name : string }
+/// Which secret a `DSecret` is: the vault key its value is filed under, the name it was read
+/// by and what its value is. Never the value.
+type SecretRef =
+  { hash : Hash; key : System.Guid; name : string; kind : HostSecrets.Kind }
 
 
 /// A Fully-Qualified Function Name

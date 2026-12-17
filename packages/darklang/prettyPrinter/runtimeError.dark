@@ -778,7 +778,8 @@ module RuntimeError =
         | EvalApprovals -> "eval approvals require the trusted `dark eval` command"
         | PolicyChanges -> "policy changes require the trusted `dark permissions` command"
         | StoreBackups -> "store backups require the trusted `dark backups` command"
-        | Secrets -> "secret values are set only by the trusted `dark secrets` command"
+        | Secrets ->
+          "code cannot read, set or show a secret's value; at a terminal: `dark secrets set|reveal|copy <name>`"
         | PersonOnlySetting(key) ->
           $"code cannot change `{key}`, which decides what code may reach or what traces record. To change it yourself: `dark config set {key} on|off`"
 

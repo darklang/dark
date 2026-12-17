@@ -179,7 +179,15 @@ let leafNavItems(
           entityType = EntityType.Test
           location = itemAt(LanguageTools.ProgramTypes.ItemKind.Test, test.location) })
 
-  List.flatten([ types, functions, values, traits, impls, tests ])
+  let secrets =
+    results.secrets
+    |> List.map(fun s ->
+      NavItem
+        { name = nameOf(s.location)
+          entityType = EntityType.Secret
+          location = itemAt(LanguageTools.ProgramTypes.ItemKind.Secret, s.location) })
+
+  List.flatten([ types, functions, values, traits, impls, tests, secrets ])
 
 
 let buildNavItemsFromResults(

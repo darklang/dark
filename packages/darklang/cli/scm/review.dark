@@ -672,7 +672,16 @@ let note(item: Item): List<String> =
       item.newEffects |> List.map(fun e -> "+effect " + e)
 
   let was = if item.was == "" then [] else [ "was " + item.was ]
-  List.flatten([ fails, effects, was ])
+
+  let unset =
+    if
+      item.kind == "secret" && item.change != "removed" && Bool.not(Secrets.hasValue(item.hash))
+    then
+      [ "no value here" ]
+    else
+      []
+
+  List.flatten([ fails, effects, was, unset ])
 
 
 /// `3 tests pass`, `1 of 3 tests fails`, or "" with none.

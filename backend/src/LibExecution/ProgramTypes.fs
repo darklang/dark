@@ -897,12 +897,15 @@ module PackageTest =
       expectedError : Option<ExpectedError> }
 
 
-/// A secret: where its value may be sent. The value is never here; each machine keeps its
-/// own in its vault, filed under `key`, which edits and renames keep, so a value outlives
-/// both. Hosts are exact names or `*.domain`, which leaves out the domain itself; programs
-/// are the executables whose env may get the value.
+/// A secret: a name, and what its value is (text, bytes or JSON). The value is never here; each
+/// machine keeps its own in its vault, filed under `key`, which edits and renames keep, so a
+/// value outlives both.
 module PackageSecret =
-  type PackageSecret = { hash : Hash; description : string; key : System.Guid }
+  type PackageSecret =
+    { hash : Hash
+      description : string
+      key : System.Guid
+      kind : LibExecution.HostSecrets.Kind }
 
 
 /// Operations on packages: the canonical, append-only unit of change.
@@ -1429,6 +1432,7 @@ module Search =
     | Trait
     | TraitImpl
     | Test
+    | Secret
 
   /// How deep to search in the module hierarchy
   type SearchDepth =
@@ -1461,7 +1465,8 @@ module Search =
       fns : List<LocatedItem<PackageFn.PackageFn>>
       traits : List<LocatedItem<Trait.Trait>>
       impls : List<LocatedItem<TraitImpl.TraitImpl>>
-      tests : List<LocatedItem<PackageTest.PackageTest>> }
+      tests : List<LocatedItem<PackageTest.PackageTest>>
+      secrets : List<LocatedItem<PackageSecret.PackageSecret>> }
 
 /// Functionality written in Dark stored and managed outside of user space
 ///
@@ -1530,7 +1535,8 @@ type PackageManager =
             fns = []
             traits = []
             impls = []
-            tests = [] }
+            tests = []
+            secrets = [] }
 
       getType = fun _ -> None
       getFn = fun _ -> None

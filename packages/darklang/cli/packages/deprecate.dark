@@ -82,6 +82,10 @@ let findAt(
     match LanguageTools.PackageManager.Test.find(branchId, location) with
     | Some(h) -> Some(LanguageTools.ProgramTypes.Reference.PackageTest(h))
     | None -> None
+  | Secret ->
+    match LanguageTools.PackageManager.Secret.find(branchId, location) with
+    | Some(h) -> Some(LanguageTools.ProgramTypes.Reference.PackageSecret(h))
+    | None -> None
 
 
 /// Where <param target> resolves as an item of <param itemKind>, and the item there.

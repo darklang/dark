@@ -581,7 +581,8 @@ let private searchKinds : List<string * string * PT.Search.EntityType> =
     "trait", "package_traits", PT.Search.EntityType.Trait
     "impl", "package_trait_impls", PT.Search.EntityType.TraitImpl
     "fn", "package_functions", PT.Search.EntityType.Fn
-    "test", "package_tests", PT.Search.EntityType.Test ]
+    "test", "package_tests", PT.Search.EntityType.Test
+    "secret", "package_secrets", PT.Search.EntityType.Secret ]
 
 /// Whether the item at `l` has a doc comment matching <param pattern>.
 ///
@@ -974,7 +975,8 @@ let search
     fns = located "fn" BS.PT.PackageFn.deserialize
     traits = located "trait" BS.PT.Trait.deserialize
     impls = located "impl" BS.PT.TraitImpl.deserialize
-    tests = located "test" BS.PT.PackageTest.deserialize }
+    tests = located "test" BS.PT.PackageTest.deserialize
+    secrets = located "secret" BS.PT.PackageSecret.deserialize }
 
 
 /// `search`'s answer with only the name and hash of each item, and only the direct children of the

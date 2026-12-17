@@ -810,12 +810,20 @@ module PackageTest =
 
 
 module PackageSecret =
+  /// What a secret's value is: text (the default), bytes, or a JSON document.
+  type Kind =
+    | Text
+    | Bytes
+    | Json
+
+
   /// A named secret. Its value is never package content: each machine keeps its own in its
   /// vault, under <field key>, which a rename keeps.
   type PackageSecret =
     { hash: Hash
       description: String
-      key: Uuid }
+      key: Uuid
+      kind: Kind }
 
 
 /// The kind of package item (function, type, value, trait, impl, test, or secret)
@@ -1134,6 +1142,7 @@ module Search =
     | Trait
     | TraitImpl
     | Test
+    | Secret
 
 
   /// How deep to search in the module hierarchy
@@ -1167,7 +1176,8 @@ module Search =
       fns: List<LocatedItem<PackageFn.PackageFn>>
       traits: List<LocatedItem<Trait.Trait>>
       impls: List<LocatedItem<TraitImpl.TraitImpl>>
-      tests: List<LocatedItem<PackageTest.PackageTest>> }
+      tests: List<LocatedItem<PackageTest.PackageTest>>
+      secrets: List<LocatedItem<PackageSecret.PackageSecret>> }
 
 
 /// Functionality written in Dark stored and managed outside of user space
