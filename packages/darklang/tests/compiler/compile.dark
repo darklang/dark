@@ -123,7 +123,7 @@ test aFnThatNeedsTheStoreIsRefusedWithItsPath =
   | Error(message) ->
     String.splitOnNewline(message)
     |> Test.equal(
-      [ $"{name} can't be an executable: it reads the package store, which only a Dark instance has."
+      [ $"{name} is not yet compiled: it needs the store, as it reads the package store."
         $"  {name} -> Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind"
         $"`dark run {name}` runs it here." ])
   | Ok(_) -> Test.fail("expected a refusal")
@@ -301,7 +301,7 @@ test checkAnswersInstanceOnlyFnsItself =
   [ Cli.Compile.precheck(SCM.Branch.mainBranchId, $"{fixtures}.countsFns")
     Cli.Compile.precheck(SCM.Branch.mainBranchId, "Stdlib.NoSuch.fn") ]
   |> List.map(fun row -> Tuple2.first(Cli.Compile.rowColumns(row)))
-  |> Test.equal([ "needs dark", "not found" ])
+  |> Test.equal([ "needs store", "not found" ])
 
 
 test aFnThatReachesWhatCompiledCodeLacksSaysSo =
@@ -746,7 +746,7 @@ test checkVerdictsAreKeptByHash =
       (
         true,
         Some(
-          "needs dark (reads the package store, via Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind)")))
+          "needs store (reads the package store, via Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind)")))
   | _ -> Test.fail("expected a verdict")
 
 
@@ -779,7 +779,7 @@ test builtinsSayWhyTheyBlock =
   [ "pmFind", "parse", "int64Add" ]
   |> List.map(fun b -> Dict.get(blocked, b))
   |> Test.equal(
-    [ Some("needs dark: reads the package store")
+    [ Some("needs the store: reads the package store")
       Some("not yet: compiled code doesn't have it")
       None ])
 
@@ -805,7 +805,7 @@ val someGraph =
 
 
 val someBlocked =
-  [ ("pmFind", "needs dark: reads the package store")
+  [ ("pmFind", "needs the store: reads the package store")
     ("x", "not yet: compiled code doesn't have it") ]
   |> Dict.fromList
 
@@ -835,7 +835,7 @@ test aFnCountsAgainstEveryBlockerItReaches =
 
         Cli.Compile.Blocker
           { name = "Builtin.pmFind"
-            why = "needs dark: reads the package store"
+            why = "needs the store: reads the package store"
             fns = 2 } ]))
 
 
@@ -857,7 +857,7 @@ test aReportSaysHowManyCompileAndWhatBlocksTheRest =
       ""
       "fns reaching  blocker         why"
       "           3  Builtin.x       not yet: compiled code doesn't have it"
-      "           2  Builtin.pmFind  needs dark: reads the package store"
+      "           2  Builtin.pmFind  needs the store: reads the package store"
       ""
       "A fn counts against every blocker it reaches, so the counts overlap."
       "`dark compile --check <fn>` says why one fn doesn't." ])
@@ -878,7 +878,7 @@ test aModuleIsReportedOn = Cli.Tests.Instance.withInstance(fun i ->
 
       Cli.Tests.Instance.says(
         out,
-        "           2  Builtin.pmFind  needs dark: reads the package store",
+        "           2  Builtin.pmFind  needs the store: reads the package store",
         "it names the blocker") ]))
 
 

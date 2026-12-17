@@ -107,7 +107,7 @@ compiler:
 ```text
 $ dark compile --check English.toOrdinal Me.Tools.listFns
 compiles      English.toOrdinal   no effects
-needs dark    Me.Tools.listFns           reads the package store, via ...
+needs store   Me.Tools.listFns           reads the package store, via ...
 ```
 
 It exits with code 1 if any of them won't compile. `--json` gives one object
@@ -130,7 +130,7 @@ $ dark compile --check Darklang.Cli
 Darklang.Cli: 1005 of 1954 fns compile, 949 don't.
 
   fns reaching  blocker              why
-           437  Builtin.pmLocations  needs dark: reads the package store
+           437  Builtin.pmLocations  needs the store: reads the package store
            ...
 ```
 

@@ -53,7 +53,7 @@ INTERPRETER = r"(traces|getBuiltin|getAllBuiltin|inspect|reflect|cliEvaluate|cli
 
 def reason(row):
     detail = row["detail"]
-    if row["status"] == "needs dark":
+    if row["status"] == "needs store":
         return "Needs the package store" if "package store" in detail else "Needs the interpreter (traces, runtime state)"
     if row["status"] == "not found":
         return "Not found"

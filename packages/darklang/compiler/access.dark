@@ -118,7 +118,7 @@ let refusal(name: String, reasons: List<Reason>): Option<String> =
           [ $"`dark run {name}` runs it here." ] ])
     | instance, _ ->
       List.flatten(
-        [ [ $"{name} can't be an executable: it {describeAll(instance)}, which only a Dark instance has." ]
+        [ [ $"{name} is not yet compiled: it needs the store, as it {describeAll(instance)}." ]
           List.map(instance, pathLine)
           [ $"`dark run {name}` runs it here." ] ])
 

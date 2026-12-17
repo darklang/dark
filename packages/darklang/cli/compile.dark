@@ -738,7 +738,7 @@ let rowColumns(row: CheckRow): (String * String) =
          |> String.join("; ")))
   | Refused(NeedsInstance, reasons) ->
     (
-      "needs dark",
+      "needs store",
       reasons
       |> List.map(via)
       |> String.join("; "))
@@ -839,7 +839,7 @@ let blockedBuiltins(): Dict<String, String> =
     let why =
       match first(Compiler.Access.Blocker.NeedsInstance), first(
               Compiler.Access.Blocker.NeedsVettedTls) with
-      | Some(e), _ -> Some($"needs dark: {Compiler.Access.describe(e)}")
+      | Some(e), _ -> Some($"needs the store: {Compiler.Access.describe(e)}")
       | None, Some(_) -> Some("not yet compiled: HTTPS needs a vetted TLS")
       | None, None ->
         if Dict.containsKey(compiled, b.name.name) then
