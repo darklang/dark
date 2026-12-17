@@ -526,7 +526,12 @@ module ExecutionError =
       | words ->
         $"\n\n`{name}` can also use {String.join(words, ", ")}; a run that reaches it will stop there too."
 
-    $"permission denied:\n  {resource} is not allowed.\n\n{why}\n\n{oneRun}{folder}{anyArgs}{wholeHost}{alsoNeeds}"
+    let starter =
+      Permissions.Sets.refusalHint(rule)
+      |> List.map(fun line -> "\n\n" + line)
+      |> String.join("")
+
+    $"permission denied:\n  {resource} is not allowed.\n\n{why}\n\n{oneRun}{folder}{anyArgs}{wholeHost}{starter}{alsoNeeds}"
 
 
   /// A permission denial: what was refused and how to allow it.
