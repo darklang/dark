@@ -10,26 +10,27 @@ type Blocker =
   /// What the effect reaches exists only inside a Dark instance.
   | NeedsInstance
 
-  /// Compiled code can't limit this access yet, and every access is off by default.
-  | NotEnforced
+  /// Compiled HTTP goes through a TLS written in Dark that nobody has vetted yet.
+  | NeedsVettedTls
 
 
 let blocker(effect: Effect): Option<Blocker> =
   match effect with
-  | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime -> Some(Blocker.NeedsInstance)
-  // every executable has these
-  | Stdin | Stdout | Clock | Random | Raise -> None
-  | Http
-  | HttpServer
-  | FileRead
-  | FileWrite
-  | EnvRead
-  | EnvWrite
-  | Process
-  | Secret
-  | Concurrency
-  | Native ->
-    Some(Blocker.NotEnforced)
+  // a secret's value lives in this machine's vault
+  | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime | Secret ->
+    Some(Blocker.NeedsInstance)
+  | Http | HttpServer -> Some(Blocker.NeedsVettedTls)
+  | _ -> None
+
+
+/// Whether compiling a fn with <param effect> needs that fn version's approval on this machine.
+/// Every executable may read stdin, print, read the clock and use randomness.
+let needsApproval(effect: Effect): Bool =
+  match effect with
+  | Stdin | Stdout | Clock | Random | Raise | Concurrency -> false
+  | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime | Secret | Http | HttpServer ->
+    false
+  | FileRead | FileWrite | EnvRead | EnvWrite | Process | Native -> true
 
 
 let describe(effect: Effect): String =
@@ -74,7 +75,7 @@ let reasons(name: String, hash: LanguageTools.ProgramTypes.Hash): List<Reason> =
 
 
 /// Built as `dark` itself, these fns get files, env, HTTP and processes without approval, as
-/// the `dark` running them does. User code still goes through the gate.
+/// the `dark` running them does.
 val trustedEntries = [ "Darklang.Cli.executeCliCommand" ]
 
 
@@ -82,7 +83,7 @@ val trustedEntries = [ "Darklang.Cli.executeCliCommand" ]
 /// isn't refused or asked for.
 let gated(name: String, reasons: List<Reason>): List<Reason> =
   if List.contains(trustedEntries, name) then
-    reasons |> List.filter(fun r -> blocker(r.effect) != Some(Blocker.NotEnforced))
+    reasons |> List.filter(fun r -> Bool.not(needsApproval(r.effect)))
   else
     reasons
 
@@ -107,23 +108,19 @@ let pathLine(reason: Reason): String =
 /// Why the package fn <param name> can't be an executable, or None when nothing it may do
 /// stands in the way.
 let refusal(name: String, reasons: List<Reason>): Option<String> =
-  let instance = blocking(reasons, Blocker.NeedsInstance)
-  // with darkc limiting it, that access is the user's to approve instead
-  let unenforced = if Darkc.enforcesAccess then [] else blocking(reasons, Blocker.NotEnforced)
-
   let lines =
-    if Bool.not(List.isEmpty(instance)) then
+    match blocking(reasons, Blocker.NeedsInstance), blocking(reasons, Blocker.NeedsVettedTls) with
+    | [], [] -> []
+    | [], tls ->
+      List.flatten(
+        [ [ $"{name} is not yet compiled: HTTPS needs a vetted TLS. It {describeAll(tls)}." ]
+          List.map(tls, pathLine)
+          [ $"`dark run {name}` runs it here." ] ])
+    | instance, _ ->
       List.flatten(
         [ [ $"{name} can't be an executable: it {describeAll(instance)}, which only a Dark instance has." ]
           List.map(instance, pathLine)
           [ $"`dark run {name}` runs it here." ] ])
-    else if Bool.not(List.isEmpty(unenforced)) then
-      List.flatten(
-        [ [ $"{name} can't be an executable yet: it {describeAll(unenforced)}, and compiled code can't limit that access yet." ]
-          List.map(unenforced, pathLine)
-          [ $"`dark run {name}` runs it here, under your permissions." ] ])
-    else
-      []
 
   match lines with
   | [] -> None

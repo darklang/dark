@@ -78,16 +78,6 @@ let unsupportedHost(): Option<String> =
   | _ -> Some("this platform")
 
 
-/// Whether the pinned darkc limits a compiled program to the access in its `--policy`. Until
-/// it does, a fn that needs more than stdin, stdout, the clock and randomness isn't compiled.
-val enforcesAccess = false
-
-
-/// Where the access approved for the fn <param hash> is written for darkc.
-let policyPath(hash: String): String =
-  $"{directory()}/policies/{hash}.json"
-
-
 type Job =
   /// Write an executable at <param output> that runs the package fn <param entry> as
   /// `dark run` does: darkc passes it the command-line words and turns its result into the
@@ -98,7 +88,6 @@ type Job =
   | Executable(
     entry: LanguageTools.ProgramTypes.Hash,
     output: String,
-    policy: Option<String>,
     note: Option<String>,
     profile: Option<String>)
 
@@ -129,7 +118,7 @@ let arguments(invocation: Invocation): List<String> =
   let common = [ "--cache-dir", cacheDir(), "--package-server", invocation.packageServer ]
   let job =
     match invocation.job with
-    | Executable(Hash(hash), output, policy, note, profile) ->
+    | Executable(Hash(hash), output, note, profile) ->
       let fileFlag = fun(flag, file) ->
         match file with
         | Some(path) -> [ flag, path ]
@@ -138,7 +127,6 @@ let arguments(invocation: Invocation): List<String> =
       List.flatten(
         [ verbosityFlag(invocation.verbosity)
           [ "--json", "--entry", hash, "-o", output ]
-          fileFlag("--policy", policy)
           fileFlag("--note", note)
           fileFlag("--profile", profile) ])
     | Expression(expr, output, reads) ->

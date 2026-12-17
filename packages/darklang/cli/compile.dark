@@ -264,14 +264,13 @@ let entry(branchId: Uuid, name: String): Result<Run.Entry, String> =
       | None -> Ok(found)
 
 
-/// The access approved for the executable of <param found>, written where darkc reads it: the
-/// file and its text. None when it needs nothing past what every executable has.
-let approvedPolicy(
+/// The access approved for <param found>'s version that lets it be compiled, as rule text: ""
+/// when it needs nothing past what every executable has. `dark` itself needs no approval.
+let approvedAccess(
   accountID: Option<Uuid>,
   name: String,
-  found: Run.Entry,
-  output: String)
-  : Result<Option<(String * String)>, String> =
+  found: Run.Entry)
+  : Result<String, String> =
   let hash =
     match found.hash with
     | Hash(h) -> h
@@ -280,20 +279,9 @@ let approvedPolicy(
           accountID,
           found.name,
           hash,
-          output,
           Compiler.Access.gated(found.name, Compiler.Access.reasons(name, found.hash))) with
   | Refused(message) -> Error(message)
-  | Approved(policy) when List.isEmpty(policy.allow) -> Ok(None)
-  | Approved(policy) ->
-    let path = Compiler.Darkc.policyPath(hash)
-    let _ = Cli.Dir.createRecursive(Cli.Path.parent(path))
-    Json.checkedSerialize<LanguageTools.Permissions.Policy>(policy)
-    |> Result.mapError(fun e -> display(e))
-    |> Result.andThen(fun text ->
-      Cli.File.writeText(path, text)
-      |> Result.map(fun _ -> Some((path, text)))
-      |> Result.mapError(fun e -> display(e)))
-    |> Result.mapError(fun e -> $"Could not write {path}: {e}")
+  | Approved(policy) -> Ok(String.join(LanguageTools.Permissions.render(policy), "; "))
 
 
 /// What darkc's <param reason> means, as the end of a sentence.
@@ -417,20 +405,14 @@ let executable(
     entry(branchId, name)
     |> Result.andThen(fun found ->
       let hash = LanguageTools.ProgramTypes.hashToString(found.hash)
-      approvedPolicy(accountID, name, found, Option.withDefault(output, "The executable"))
-      |> Result.andThen(fun approved ->
-        let policy = approved |> Option.map(fun((file, _)) -> file)
-        let access =
-          approved
-          |> Option.map(fun((_, text)) -> text)
-          |> Option.withDefault("")
-
+      approvedAccess(accountID, name, found)
+      |> Result.andThen(fun access ->
         let parts =
           match profiles with
           | Some(dir) -> List.append(executableParts(found.hash, access), "profile " + dir)
           | None -> executableParts(found.hash, access)
 
-        let policyLine = if access == "" then "none" else String.replaceAll(access, "\n", " ")
+        let policyLine = if access == "" then "none" else access
         let what =
           match profiles with
           | Some(dir) -> [ $"entry {name} {hash}", $"policy {policyLine}", $"profile {dir}" ]
@@ -445,7 +427,7 @@ let executable(
           Compiler.Builds.withNote(target, what, fun note ->
             withServer(
               branchId,
-              Compiler.Darkc.Job.Executable(found.hash, target, policy, Some(note), profiles),
+              Compiler.Darkc.Job.Executable(found.hash, target, Some(note), profiles),
               verbosity)))
         |> Result.andThen(fun built ->
           match built with
@@ -531,7 +513,7 @@ let compileAndRun(
 type Verdict =
   | Compiles
 
-  /// It reaches something only an instance has, or access compiled code can't limit yet.
+  /// It reaches something only an instance has.
   | Refused(blocker: Compiler.Access.Blocker, reasons: List<Compiler.Access.Reason>)
 
   | Fails(diagnostic: Compiler.Darkc.Diagnostic)
@@ -565,7 +547,7 @@ let precheck(branchId: Uuid, name: String): CheckRow =
     let hashText = Some(LanguageTools.ProgramTypes.hashToString(hash))
     let reasons = Compiler.Access.gated(canonical, Compiler.Access.reasons(name, hash))
     let instance = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NeedsInstance)
-    let unenforced = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NotEnforced)
+    let tls = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NeedsVettedTls)
     let allowed = reasons |> List.filter(fun r -> Option.isNone(Compiler.Access.blocker(r.effect)))
     if Bool.not(List.isEmpty(instance)) then
       CheckRow
@@ -573,11 +555,11 @@ let precheck(branchId: Uuid, name: String): CheckRow =
           hash = hashText
           verdict = Verdict.Refused(Compiler.Access.Blocker.NeedsInstance, instance)
           effects = allowed }
-    else if Bool.not(List.isEmpty(unenforced)) then
+    else if Bool.not(List.isEmpty(tls)) then
       CheckRow
         { name = name
           hash = hashText
-          verdict = Verdict.Refused(Compiler.Access.Blocker.NotEnforced, unenforced)
+          verdict = Verdict.Refused(Compiler.Access.Blocker.NeedsVettedTls, tls)
           effects = allowed }
     else
       CheckRow { name = name, hash = hashText, verdict = Verdict.Compiles, effects = allowed }
@@ -747,15 +729,16 @@ let rowColumns(row: CheckRow): (String * String) =
 
   match row.verdict with
   | Compiles -> ("compiles", effects)
+  | Refused(NeedsVettedTls, reasons) ->
+    (
+      "not yet",
+      "HTTPS needs a vetted TLS: "
+      + (reasons
+         |> List.map(via)
+         |> String.join("; ")))
   | Refused(NeedsInstance, reasons) ->
     (
       "needs dark",
-      reasons
-      |> List.map(via)
-      |> String.join("; "))
-  | Refused(NotEnforced, reasons) ->
-    (
-      "not yet",
       reasons
       |> List.map(via)
       |> String.join("; "))
@@ -855,9 +838,9 @@ let blockedBuiltins(): Dict<String, String> =
 
     let why =
       match first(Compiler.Access.Blocker.NeedsInstance), first(
-              Compiler.Access.Blocker.NotEnforced) with
+              Compiler.Access.Blocker.NeedsVettedTls) with
       | Some(e), _ -> Some($"needs dark: {Compiler.Access.describe(e)}")
-      | None, Some(e) -> Some($"not yet: {Compiler.Access.describe(e)}")
+      | None, Some(_) -> Some("not yet compiled: HTTPS needs a vetted TLS")
       | None, None ->
         if Dict.containsKey(compiled, b.name.name) then
           None
