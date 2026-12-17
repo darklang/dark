@@ -741,3 +741,78 @@ test formatsAFileWithoutAModuleHeader =
       (
         "let f(x: Int64): Int64 =\n  x + 1\n\n\nlet g(x: Int64): Int64 =\n  f(x) * 2\n",
         [])))
+
+
+// `in` after a `let` goes, but for a `let … in` written on one line, which stays as written. A
+// `let … in` split over lines comes out as the usual `let` and the body below it.
+val letIn =
+  """module Darklang.Tests.FormatSample
+
+let split(a: Int64): Int64 =
+  let x = a + 1 in
+  let y = x * 2
+  in
+  x + y
+
+let oneLine(a: Int64): Int64 =
+  let x = a + 1 in x * 2
+
+let inLambda(xs: List<(Int64 * Int64)>): List<Int64> =
+  Stdlib.List.map(xs, fun(p) -> let (a, b) = p in a + b)
+"""
+
+
+val letInFormatted =
+  """module Darklang.Tests.FormatSample
+
+let split(a: Int64): Int64 =
+  let x = a + 1
+  let y = x * 2
+  x + y
+
+
+let oneLine(a: Int64): Int64 =
+  let x = a + 1 in x * 2
+
+
+let inLambda(xs: List<(Int64 * Int64)>): List<Int64> =
+  Stdlib.List.map(xs, fun p -> let (a, b) = p in a + b)
+"""
+
+
+test keepsAOneLineLetInAndSplitsTheRest =
+  LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, letIn)
+  |> Result.map(fun f -> f.text)
+  |> Test.equal(Ok(letInFormatted))
+
+
+test aOneLineLetInFormatsToItself =
+  LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, letInFormatted)
+  |> Result.map(fun f -> f.text)
+  |> Test.equal(Ok(letInFormatted))
+
+
+// The `in` is how it was written, not what it means.
+test aOneLineLetInKeepsTheFnsHash =
+  let meanings = fun source ->
+    LanguageTools.Formatter.parse(SCM.PackageOps.currentBranch(), source)
+    |> Result.map(fun file -> file.declarations |> List.map(fun d -> d.meaning))
+
+  meanings(
+    "module Darklang.Tests.FormatSample\n\nlet f(a: Int64): Int64 =\n  let x = a + 1 in x * 2\n")
+  |> Test.equal(
+    meanings(
+      "module Darklang.Tests.FormatSample\n\nlet f(a: Int64): Int64 =\n  let x = a + 1\n  x * 2\n"))
+
+
+// Without the source, as `dark view` and a save print it, a `let` is never `let … in`.
+test aLetPrintsWithoutInWithoutItsSource =
+  PrettyPrinter.ProgramTypes.expr(
+    PrettyPrinter.ProgramTypes.Context.forBranch(SCM.Branch.mainBranchId),
+    LanguageTools.ProgramTypes.Expr.ELet(
+      1,
+      LanguageTools.ProgramTypes.LetPattern.LPVariable(2, "x"),
+      None,
+      LanguageTools.ProgramTypes.Expr.EInt64(3, 1),
+      LanguageTools.ProgramTypes.Expr.EVariable(4, "x")))
+  |> Test.equal("let x = 1\nx")

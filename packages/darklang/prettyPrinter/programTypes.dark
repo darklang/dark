@@ -175,7 +175,8 @@ type Context =
     spreads: Dict<String, String>
 
     /// How each plain string and char literal was written, quotes included, by node id; also
-    /// `(+)` and a lambda's parameters with a blank `___` one (see `lambdaParamsAt`).
+    /// `(+)`, a lambda's parameters with a blank `___` one (see `lambdaParamsAt`), and `let in`
+    /// for a `let x = v in body` written on one line.
     spellings: Dict<String, String>
 
     /// The text between the interpolations of each `$"..."`, as written, by node id.
@@ -2247,20 +2248,29 @@ type BlockItem =
 
 
 /// <param e> as the statements of one block, the last being the block's value.
-let blockItems(e: LanguageTools.ProgramTypes.Expr): List<BlockItem> =
-  blockItemsUnder(e, [])
+let blockItems(ctx: Context, e: LanguageTools.ProgramTypes.Expr): List<BlockItem> =
+  blockItemsUnder(ctx, e, [])
 
 
 /// <fn blockItems>, with <param wrappers> the ids of the statement sequences that start where
 /// <param e> does: a comment above the line is theirs as much as the statement's.
-let blockItemsUnder(e: LanguageTools.ProgramTypes.Expr, wrappers: List<UInt64>): List<BlockItem> =
+let blockItemsUnder(
+  ctx: Context,
+  e: LanguageTools.ProgramTypes.Expr,
+  wrappers: List<UInt64>)
+  : List<BlockItem> =
   match e with
+  // `let x = v in body`, written on one line, stays one line
+  | ELet(id, _, _, _, _) when spelling(ctx, id) == Some("let in") ->
+    [ BlockItem.Statement(List.append(wrappers, id), e) ]
   | ELet(id, pattern, typ, rhs, body) ->
     List.prepend(
-      blockItemsUnder(body, []),
+      blockItemsUnder(ctx, body, []),
       BlockItem.Binding(List.append(wrappers, id), pattern, typ, rhs))
   | EStatement(id, first, next) ->
-    List.concat(blockItemsUnder(first, List.append(wrappers, id)), blockItemsUnder(next, []))
+    List.concat(
+      blockItemsUnder(ctx, first, List.append(wrappers, id)),
+      blockItemsUnder(ctx, next, []))
   | _ -> [ BlockItem.Statement(List.append(wrappers, LanguageTools.ProgramTypes.Expr.toID(e)), e) ]
 
 
@@ -2505,6 +2515,10 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
   | EString(id, segments) -> stringDoc(ctx, id, segments)
   | EChar(id, _) when Option.isSome(spelling(ctx, id)) ->
     Pretty.text(spelling(ctx, id) |> Option.withDefault(""))
+  | ELet(id, pattern, typ, rhs, body) when spelling(ctx, id) == Some("let in") ->
+    // the binding is never broken, so the `in` and the body stay on its line
+    let binding = Pretty.render(Int64.maxValue, bindingDoc(ctx, pattern, typ, rhs))
+    Pretty.concatAll([ Pretty.text(binding), Pretty.text(" in "), exprDoc(ctx, body) ])
   | ELet(_, _, _, _, _) -> blockDoc(ctx, e)
   | EStatement(_, _, _) -> blockDoc(ctx, e)
   // `| Some v -> Some(fn v)` on the arm's own line when it fits.
@@ -2820,7 +2834,7 @@ let blockDocSpaced(ctx: Context, e: LanguageTools.ProgramTypes.Expr, blankLines:
     | Statement(_, e) -> lineDoc(ctx, e)
 
   let paragraphs =
-    blockItems(e)
+    blockItems(ctx, e)
     |> List.map(fun item ->
       let (ids, shape) =
         match item with

@@ -630,11 +630,34 @@ let private spreads
         | _ -> () ]
 
 
+/// Whether the `let` at <param i> is written `let x = v in body` on one line: its `in` and the
+/// start of its body on the line of the `let`.
+let private letInOnOneLine (tokens : Lex.SpannedToken[]) (i : int) : bool =
+  let row = tokens[i].range.start.row
+  let rec go (j : int) (depth : int) (lets : int) =
+    if j + 1 >= tokens.Length || tokens[j].range.start.row <> row then
+      false
+    else
+      match tokens[j].token with
+      | Tok.TLParen
+      | Tok.TLBracket
+      | Tok.TLBrace -> go (j + 1) (depth + 1) lets
+      | Tok.TRParen
+      | Tok.TRBracket
+      | Tok.TRBrace -> if depth = 0 then false else go (j + 1) (depth - 1) lets
+      | Tok.TLet when depth = 0 -> go (j + 1) depth (lets + 1)
+      | Tok.TIn when depth = 0 && lets > 0 -> go (j + 1) depth (lets - 1)
+      | Tok.TIn when depth = 0 -> tokens[j + 1].range.start.row = row
+      | _ -> go (j + 1) depth lets
+  go (i + 1) 0 0
+
+
 /// How each plain string and char literal was written, quotes included, by node id, and which
 /// calls were written as `-x` or `~x`: lowering
 /// keeps only the text, and `"\u001b"` should print back as `"\u001b"`, not as another escape.
 /// Also each lambda written as an operator, `(+)`, and, keyed `fun <id>`, the parameters of each
-/// one written with a blank `___`, which lowering drops.
+/// one written with a blank `___`, which lowering drops. And each `let x = v in body` written on
+/// one line, as `let in`: lowering drops the `in`.
 let private spellings
   (tokens : Lex.SpannedToken[])
   (ranges : Ranges)
@@ -681,6 +704,8 @@ let private spellings
         && not (tokens[i + 1].text |> Seq.exists System.Char.IsLetterOrDigit)
         ->
         [ (string kv.Key, DString("(" + tokens[i + 1].text + ")")) ]
+      | Tok.TLet when letInOnOneLine tokens i ->
+        [ (string kv.Key, DString "let in") ]
       | Tok.TFun ->
         match blankParams i with
         | Some text -> [ ($"fun {kv.Key}", DString text) ]
