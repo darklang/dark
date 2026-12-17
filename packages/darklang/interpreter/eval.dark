@@ -613,6 +613,17 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   | NotEquals(l, r) -> equality(ctx, frame, env, false, l, r)
   | And(l, r) -> boolOp(ctx, frame, env, false, l, r)
   | Or(l, r) -> boolOp(ctx, frame, env, true, l, r)
+  | TailLambda(name, args) ->
+    match local(env, name), evalAll(ctx, frame, env, args) with
+    | DLambda(l), Ok(vs) ->
+      if List.length(l.pats) == List.length(vs) then
+        match bindLets(l.pats, vs, lambdaEnv(l)) with
+        | Ok(inner) -> eval(ctx, l.frame, inner, l.body)
+        | Error(s) -> Dval.DStop(s)
+      else
+        applyValue(ctx, Dval.DLambda(l), vs)
+    | _, Error(s) -> Dval.DStop(s)
+    | fv, Ok(vs) -> applyValue(ctx, fv, vs)
   | Apply(f, args) ->
     let fv = Reads.now(eval(ctx, frame, env, f))
     match fv with
@@ -926,7 +937,8 @@ let valueEquals(a: Dval, b: Dval): Bool =
   | DRecord(t1, f1), DRecord(t2, f2) ->
     t1 == t2 && Dict.size(f1) == Dict.size(f2) && fieldsEqual(Dict.toList(f1), f2)
   | DEnum(t1, c1, f1), DEnum(t2, c2, f2) -> t1 == t2 && c1 == c2 && allEqual(f1, f2)
-  | DLambda(x), DLambda(y) -> x == y
+  // lambdas from the same source position are equal, whatever they captured
+  | DLambda(x), DLambda(y) -> x.id == y.id
   | DFn(x), DFn(y) -> x == y
   | _ -> false
 

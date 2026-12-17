@@ -605,7 +605,9 @@ let expr(names: Names, scope: Scope, e: PT): Code =
         recursive,
         lambdaId,
         pats,
-        expr(names, { inner with returns = returnKind(lbody), later = laterFns(body) }, lbody),
+        lambdaTails(
+          name,
+          expr(names, { inner with returns = returnKind(lbody), later = laterFns(body) }, lbody)),
         expr(names, bind(scope, [ name ]), body))
     | _ -> Code.Let(pat, expr(names, scope, value), expr(names, bind(scope, letVars(pat)), body))
   | ERecordFieldAccess(_, record, field) -> Code.Field(expr(names, scope, record), field)
@@ -744,6 +746,33 @@ let tails(code: Code): Code =
   | Let(p, v, rest) -> Code.Let(p, v, tails(rest))
   | LetFn(n, r, id, ps, b, rest) -> Code.LetFn(n, r, id, ps, b, tails(rest))
   | Seq(a, b) -> Code.Seq(a, tails(b))
+  | _ -> code
+
+
+/// <param code>, the body of the nested fn <param name>, with each call of <param name> in
+/// tail position made a <fn Code.TailLambda>, until something rebinds the name.
+let lambdaTails(name: String, code: Code): Code =
+  match code with
+  | Apply(Local(n), args) when n == name -> Code.TailLambda(name, args)
+  | If(c, t, e) -> Code.If(c, lambdaTails(name, t), Option.map(e, fun x -> lambdaTails(name, x)))
+  | IfInt(op, b, l, k, t, e) ->
+    Code.IfInt(op, b, l, k, lambdaTails(name, t), Option.map(e, fun x -> lambdaTails(name, x)))
+  | Match(c, cases) ->
+    Code.Match(
+      c,
+      List.map(cases, fun x ->
+        if List.contains(matchVars(x.pat), name) then
+          x
+        else
+          { x with rhs = lambdaTails(name, x.rhs) }))
+  | Let(p, v, rest) ->
+    if List.contains(letVars(p), name) then
+      code
+    else
+      Code.Let(p, v, lambdaTails(name, rest))
+  | LetFn(n, r, id, ps, b, rest) ->
+    if n == name then code else Code.LetFn(n, r, id, ps, b, lambdaTails(name, rest))
+  | Seq(a, b) -> Code.Seq(a, lambdaTails(name, b))
   | _ -> code
 
 

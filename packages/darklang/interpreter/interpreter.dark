@@ -298,6 +298,9 @@ type Code =
   /// a fn's call of itself as the last thing it does: runs in place of the call it is in
   | TailSelf(CodeArgs)
 
+  /// a nested fn calling itself in tail position of its own body: runs in place of this call
+  | TailLambda(name: String, args: List<Code>)
+
   /// a fn named with its type args as a value: `let h = f<Int64>`
   | FnRefTyped(fn: Int64, typeArgs: List<TypeRef>, bounds: List<Bound>)
 
