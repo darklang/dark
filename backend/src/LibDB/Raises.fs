@@ -31,6 +31,9 @@ module Requirements = LibExecution.CallGraph.Requirements
 ///
 /// The date fields, such as `DateTime.month`: each divides by a nonzero constant, and what it
 /// unwraps is always in the field's range.
+///
+/// `HttpClient.Exchange.followRead`: what it applies over a read in flight sends only reads (every
+/// hop of a GET is a GET), which a function of a read in flight may make, so it is never refused.
 let cannotRaise : Set<string> =
   let guarded =
     [ "Int64.checkedDivide"
@@ -62,7 +65,8 @@ let cannotRaise : Set<string> =
       "DateTime.hour"
       "DateTime.minute"
       "DateTime.second"
-      "DateTime.millisecond" ]
+      "DateTime.millisecond"
+      "HttpClient.Exchange.followRead" ]
     |> List.map (fun f -> $"Darklang.Stdlib.{f}")
   let ints =
     [ "Int8"

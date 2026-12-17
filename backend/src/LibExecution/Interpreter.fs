@@ -1404,6 +1404,43 @@ let private isLogged (fn : BuiltInFn) : bool =
         ))
 
 
+/// The builtin behind `Stdlib.__whenReady`: a function applied to a value once it is one, in a
+/// process that may only compute (`Spread.whenLanded`). Given a read in flight, its call is a read
+/// too (`callReadsOnly`), so it is not waited for where it is made.
+let whenReadyBuiltin : string = "runtimeWhenReady"
+
+/// The builtins some of whose calls are reads, decided by their arguments (`callReadsOnly`).
+let private readsByArgs (fn : BuiltInFn) : bool =
+  Effects.readsByMethod fn.name.name || fn.name.name = whenReadyBuiltin
+
+/// Whether this call is a read (`docs/processes.md`, "Reads are concurrent"): every call of a
+/// builtin whose effects are all reads, a call of the HTTP client's buffered builtin that is a
+/// GET or HEAD with no body (`Effects.readsByMethod`), or a `whenReady` over a read in flight.
+/// Its arguments are read here because `Effects` sits below the runtime's values.
+///
+/// Decided by the shape of the arguments alone, never by whether a read has landed yet: the
+/// answer is asked again after the body's first wait, and has to be the same then.
+let private callReadsOnly (fn : BuiltInFn) (args : Dval[]) : bool =
+  Effects.readsOnly fn.callEffects
+  || (readsByArgs fn
+      && args.Length = List.length fn.parameters
+      && (if fn.name.name = whenReadyBuiltin then
+            match args[0] with
+            | DPromise _ -> true
+            | _ -> false
+          else
+            // A hop that is a GET or HEAD with no body.
+            match args[0] with
+            | DRecord(_, _, _, fields) ->
+              (match RecordFields.tryFind "method" fields with
+               | Some(DString method) when Effects.isReadMethod method ->
+                 (match RecordFields.tryFind "body" fields with
+                  | Some(DBytes(Ephemeral e)) -> e.count = 0
+                  | Some(DBytes(Persistent(_, length))) -> length = 0L
+                  | _ -> false)
+               | _ -> false)
+            | _ -> false))
+
 /// A read of the package store and nothing else. A spread chunk may make it: the spread checks
 /// that the store did not change under its chunks (`Spread`), so a chunk reads what a serial run
 /// would. Files, the environment and HTTP have no such check, so their reads stay refused.
@@ -1443,10 +1480,14 @@ let private refusedComputing
   (exeState : ExecutionState)
   (vm : VMState)
   (fn : BuiltInFn)
+  (args : Dval[])
   : bool =
   match exeState.computeOnly with
   | ComputeOnly.No -> false
   | ComputeOnly.Yes -> spreadRefuses fn || readsStoreOnly fn
+  | ComputeOnly.AndReadsInFlight ->
+    (spreadRefuses fn || readsStoreOnly fn)
+    && not (readsByArgs fn && callReadsOnly fn args)
   | ComputeOnly.WithStoreReads snapshot ->
     (spreadRefuses fn && not (Set.contains fn.name.name fixedForProcess))
     || (readsStoreOnly fn
@@ -1713,8 +1754,8 @@ module ReplayPolicy =
         "runtimeChildWait"
         "runtimeChildKill"
         "runtimeChildClose"
-        "httpClientStream"
-        "httpClientStreamWithSecrets"
+        "httpOpen"
+        "httpOpenWithSecrets"
         "runtimeChildStartWithSecrets" ]
 
   /// The step a resume was refused at, for the host that ran it: the run's row and log are
@@ -1822,41 +1863,6 @@ let private finishFor
     Unchecked.defaultof<_>
 
 
-/// The builtin behind `Stdlib.__whenReady`: a function applied to a value once it is one, in a
-/// process that may only compute (`Spread.whenLanded`). Given a read in flight, its call is a read
-/// too (`callReadsOnly`), so it is not waited for where it is made.
-let whenReadyBuiltin : string = "runtimeWhenReady"
-
-/// The builtins some of whose calls are reads, decided by their arguments (`callReadsOnly`).
-let private readsByArgs (fn : BuiltInFn) : bool =
-  Effects.readsByMethod fn.name.name || fn.name.name = whenReadyBuiltin
-
-/// Whether this call is a read (`docs/processes.md`, "Reads are concurrent"): every call of a
-/// builtin whose effects are all reads, a call of the HTTP client's buffered builtin that is a
-/// GET or HEAD with no body (`Effects.readsByMethod`), or a `whenReady` over a read in flight.
-/// Its arguments are read here because `Effects` sits below the runtime's values.
-///
-/// Decided by the shape of the arguments alone, never by whether a read has landed yet: the
-/// answer is asked again after the body's first wait, and has to be the same then.
-let private callReadsOnly (fn : BuiltInFn) (args : Dval[]) : bool =
-  Effects.readsOnly fn.callEffects
-  || (readsByArgs fn
-      && args.Length = List.length fn.parameters
-      && (if fn.name.name = whenReadyBuiltin then
-            match args[0] with
-            | DPromise _ -> true
-            | _ -> false
-          else
-            // A GET or HEAD with no body. Nested rather than `match a, b with`, which
-            // allocates the pair.
-            match args[0] with
-            | DString method when Effects.isReadMethod method ->
-              (match args[3] with
-               | DBytes(Ephemeral e) -> e.count = 0
-               | DBytes(Persistent(_, length)) -> length = 0L
-               | _ -> false)
-            | _ -> false))
-
 /// `callReadsOnly` for a call still in its context. The list is only built for the builtins
 /// whose arguments decide it.
 let private contextReadsOnly (fn : BuiltInFn) (ctx : ApplyContext) : bool =
@@ -1901,7 +1907,7 @@ let private invokeBuiltin
     // would take an effect ordinal stops it here, before the permission check (so no denial is
     // recorded) and before the call; the spreader sees the failure and runs this part again in
     // the original process, in order.
-    if refusedComputing exeState vm fn then
+    if refusedComputing exeState vm fn allArgs then
       RTE.Applications.EffectWhereOnlyComputing(FQFnName.Builtin fn.name)
       |> RTE.Apply
       |> raiseRTE

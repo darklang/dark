@@ -43,8 +43,7 @@ let auditRecordsOperationsAndDecisions =
           "https://x/y?token=s",
           [],
           [||],
-          None,
-          false
+          None
         )
       ))
       "http GET https://x/y?<redacted>"
@@ -56,8 +55,7 @@ let auditRecordsOperationsAndDecisions =
         "https://x/y?token=s",
         [],
         [||],
-        None,
-        false
+        None
       )
     Expect.equal
       (HT.redactAuditDetail httpOp "GET https://x/y?token=s")
@@ -77,8 +75,7 @@ let auditLineIsJsonWithTheLoggedFields =
         "https://x/y?token=s",
         [],
         [||],
-        None,
-        false
+        None
       )
     let access = Permission.Access.start Permission.Policy.denyAll
     let! outcome = LibExecution.Host.perform TestUtils.TestUtils.testHost access op
@@ -1845,8 +1842,7 @@ let loopbackOpensForAnExactGrant =
         "http://127.0.0.1:1/",
         [],
         [||],
-        Some 2000,
-        false
+        Some 2000
       )
     let http (hostRule : Permission.HostRule) =
       Permission.Rule.Http

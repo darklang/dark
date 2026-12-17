@@ -35,6 +35,7 @@ let builtins () : Builtins =
       Libs.Uuid.builtins ()
 
       Libs.Base64.builtins ()
+      Libs.Compression.builtins ()
       Libs.Base16.builtins ()
       Libs.Utf8.builtins ()
 

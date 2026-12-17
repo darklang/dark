@@ -264,7 +264,7 @@ module private BaseClient =
         // Users share the HttpClient, don't let them share cookies!
         UseCookies = false,
 
-        // Decompression is the request's to ask for (`decoderFor`), so `client([])` stays bare.
+        // A body is handed over as it came; decoding one is Dark's (`Stdlib.HttpClient`).
         AutomaticDecompression = System.Net.DecompressionMethods.None,
 
         // Don't add a RequestId header for opentelemetry
@@ -808,8 +808,6 @@ let private (|SendFailure|_|)
   | :? System.UriFormatException ->
     Some(HttpRequestError.BadUrl HttpBadUrl.InvalidUri)
   | :? IOException
-  // A gzip or brotli body that does not decode.
-  | :? InvalidDataException
   // We've made a request and _potentially_ (according to .NET) have a status
   // code, but the error type has no good slot for it.
   | :? HttpRequestException ->
@@ -852,59 +850,6 @@ let private deadlineFor (profile : Profile) (timeoutMs : Option<int>) =
   | Some ms -> new System.Threading.CancellationTokenSource(ms)
   | None -> new System.Threading.CancellationTokenSource(profile.config.timeoutInMs)
 
-/// For a body with a gzip or brotli `Content-Encoding`: its headers without the two that
-/// describe the encoded body, and the decoder to read it through. `None` for any other body,
-/// which is left as it came.
-let private decoderFor (headers : Headers) : Option<Headers * (Stream -> Stream)> =
-  let isHeader name (k, _) = String.equalsCaseInsensitive k name
-  let decoder : Option<Stream -> Stream> =
-    match List.filter (isHeader "Content-Encoding") headers with
-    | [ (_, encoding) ] ->
-      match encoding.Trim().ToLowerInvariant() with
-      | "gzip" ->
-        Some(fun body ->
-          new Compression.GZipStream(body, Compression.CompressionMode.Decompress))
-      | "br" ->
-        Some(fun body ->
-          new Compression.BrotliStream(body, Compression.CompressionMode.Decompress))
-      | _ -> None
-    | _ -> None
-  decoder
-  |> Option.map (fun decode ->
-    let headers =
-      headers
-      |> List.filter (fun h ->
-        not (isHeader "Content-Encoding" h || isHeader "Content-Length" h))
-    (headers, decode))
-
-let rec private readInto
-  (body : Stream)
-  (into : MemoryStream)
-  (buffer : byte[])
-  (limit : int64)
-  (cancel : System.Threading.CancellationToken)
-  : Task<unit> =
-  task {
-    let! n = body.ReadAsync(buffer, 0, buffer.Length, cancel)
-    if n > 0 then
-      if into.Length + int64 n > limit then
-        raise (HttpRequestException $"The decoded body is over {limit} bytes")
-      into.Write(buffer, 0, n)
-      return! readInto body into buffer limit cancel
-  }
-
-/// All of `body`, refusing past `limit` bytes as the client's own buffering does.
-let private readAll
-  (body : Stream)
-  (limit : int64)
-  (cancel : System.Threading.CancellationToken)
-  : Task<byte[]> =
-  task {
-    use into = new MemoryStream()
-    do! readInto body into (Array.zeroCreate<byte> 81920) limit cancel
-    return into.ToArray()
-  }
-
 /// Send one validated request and read its whole response: the streaming send, drained here.
 /// One deadline covers the exchange, body included, and a failure reading the body is the same
 /// typed error as one sending, so a slow or broken body is a `Timeout` or a `NetworkError`.
@@ -915,7 +860,6 @@ let send
   (headers : Headers)
   (body : byte[])
   (timeoutMs : Option<int>)
-  (decompress : bool)
   : Task<Result<HttpResponse, HttpRequestError>> =
   task {
     use deadline = deadlineFor profile timeoutMs
@@ -928,26 +872,13 @@ let send
         use response = response
         let headers = headersForAspNetResponse response
         let limit = profile.client.MaxResponseContentBufferSize
-        match (if decompress then decoderFor headers else None) with
-        | Some(headers, decode) ->
-          let! raw = response.Content.ReadAsStreamAsync(deadline.Token)
-          use stream = decode raw
-          let! bytes = readAll stream limit deadline.Token
-          return
-            Ok
-              { statusCode = int response.StatusCode
-                headers = headers
-                body = bytes }
-        | None ->
-          // The client's own buffering, as a buffered send does it, under the same deadline:
-          // past the buffer limit it is an `HttpRequestException`, so a `NetworkError`.
-          do! response.Content.LoadIntoBufferAsync(limit, deadline.Token)
-          let! bytes = response.Content.ReadAsByteArrayAsync(deadline.Token)
-          return
-            Ok
-              { statusCode = int response.StatusCode
-                headers = headers
-                body = bytes }
+        // The client's own buffering, under the same deadline: past the buffer limit it is an
+        // `HttpRequestException`, so a `NetworkError`.
+        do! response.Content.LoadIntoBufferAsync(limit, deadline.Token)
+        let! bytes = response.Content.ReadAsByteArrayAsync(deadline.Token)
+        return
+          Ok
+            { statusCode = int response.StatusCode; headers = headers; body = bytes }
     with SendFailure canonicalUri typed ->
       return Error typed
   }
@@ -1023,7 +954,6 @@ let openStream
   (headers : Headers)
   (body : byte[])
   (timeoutMs : Option<int>)
-  (decompress : bool)
   : Task<Result<HttpStreamHead, HttpRequestError>> =
   task {
     let mutable responseToDispose : HttpResponseMessage option = None
@@ -1040,10 +970,6 @@ let openStream
 
         let! responseStream = response.Content.ReadAsStreamAsync()
         let headers = headersForAspNetResponse response
-        let (headers, responseStream) =
-          match (if decompress then decoderFor headers else None) with
-          | Some(headers, decode) -> (headers, decode responseStream)
-          | None -> (headers, responseStream)
 
         let handle = System.Threading.Interlocked.Increment(&nextStreamId)
         let opened =

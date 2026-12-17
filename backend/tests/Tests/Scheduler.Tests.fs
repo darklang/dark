@@ -2440,7 +2440,10 @@ let private droppedStreamsAreClosed =
     try
       let code =
         """match Stdlib.HttpClient.stream("GET", "http://test.dlio.localhost:PORT/drip", [], Stdlib.Bytes.empty) with
-| Ok(r) -> Stdlib.Utf8.decodeWithReplacement(Stdlib.Stream.toBytes(r.body))
+| Ok(r) ->
+  match Stdlib.HttpClient.readBody(r.body) with
+  | Ok(body) -> Stdlib.Utf8.decodeWithReplacement(body)
+  | Error(e) -> Stdlib.HttpClient.toString(e)
 | Error(e) -> Stdlib.HttpClient.toString(e)"""
       let! result = runWith (code.Replace("PORT", string port)) (fun _ -> ())
       expectValue (RT.DString "done") result
@@ -2448,6 +2451,41 @@ let private droppedStreamsAreClosed =
       Expect.isTrue
         closedIt
         "the redirect's connection was closed, not left dripping"
+    finally
+      listener.Stop()
+  }
+
+
+/// A server that answers with less body than its `Content-Length` says, then closes.
+let private aBodyCutShortEndsWithAnError =
+  testTask "a streamed body cut short ends with an Error, not quietly" {
+    let listener =
+      new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0)
+    listener.Start()
+    let port = (listener.LocalEndpoint :?> System.Net.IPEndPoint).Port
+    let serving =
+      task {
+        use! client = listener.AcceptTcpClientAsync()
+        let stream = client.GetStream()
+        let buffer = Array.zeroCreate<byte> 4096
+        let! _ = stream.ReadAsync(buffer, 0, buffer.Length)
+        let answer = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nonly ten b"B
+        do! stream.WriteAsync(answer, 0, answer.Length)
+      }
+    try
+      let code =
+        """match Stdlib.HttpClient.stream("GET", "http://test.dlio.localhost:PORT/", [], Stdlib.Bytes.empty) with
+| Ok(r) ->
+  match Stdlib.HttpClient.readBody(r.body) with
+  | Ok(_) -> "read whole"
+  | Error(e) -> Stdlib.HttpClient.toString(e)
+| Error(e) -> Stdlib.HttpClient.toString(e)"""
+      let! result = runWith (code.Replace("PORT", string port)) (fun _ -> ())
+      do! serving
+      match expectOk result "the program" with
+      | RT.DString said ->
+        Expect.stringStarts said "Request to" $"the read failed, and said so: {said}"
+      | other -> failtest $"expected a string, got {other}"
     finally
       listener.Stop()
   }
@@ -2519,10 +2557,10 @@ let private httpGetIsARead =
     let isRead (builtin : string) (method : string) =
       LibExecution.Effects.readsByMethod builtin
       && LibExecution.Effects.isReadMethod method
-    Expect.isTrue (isRead "httpClientRequest" "GET") "a GET is a read"
-    Expect.isTrue (isRead "httpClientRequest" "head") "so is a HEAD, in any case"
-    Expect.isFalse (isRead "httpClientRequest" "POST") "a POST keeps its order"
-    Expect.isFalse (isRead "httpClientStream" "GET") "an open stream is not a read"
+    Expect.isTrue (isRead "httpSend" "GET") "a GET is a read"
+    Expect.isTrue (isRead "httpSend" "head") "so is a HEAD, in any case"
+    Expect.isFalse (isRead "httpSend" "POST") "a POST keeps its order"
+    Expect.isFalse (isRead "httpOpen" "GET") "an open stream is not a read"
     Expect.isFalse (LibExecution.Effects.readsOnly http) "nor is every HTTP call"
   }
 
@@ -3579,6 +3617,7 @@ let tests =
         retriesWaitAndStop
         onResponseOnlyComputesOnAPost
         droppedStreamsAreClosed
+        aBodyCutShortEndsWithAnError
         middlewareTimeoutReachesTheHost
         parkedInsideMapShowsTheLambda
         budgetYieldInsideMap

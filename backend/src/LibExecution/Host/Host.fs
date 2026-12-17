@@ -854,25 +854,28 @@ let private resolveHttp
   (error : HostTypes.HttpRequestError -> Response)
   (execute : HostHttp.Profile -> string -> Execute)
   : Result<Resolved, string> =
-  let prepared =
-    match HostHttp.prepare profile method url headers with
-    | Error(HostTypes.HttpRequestError.BadUrl HostTypes.HttpBadUrl.Loopback) as refused ->
-      let opened = HostHttp.loopbackOpened profile
-      match HostHttp.prepare opened method url headers with
-      | Ok canonicalUri ->
-        match Permission.Request.http method canonicalUri with
-        | Ok request when Permission.Access.namesHttpHost request access ->
-          Ok(opened, canonicalUri)
-        | _ -> refused |> Result.map (fun uri -> profile, uri)
-      | Error _ -> refused |> Result.map (fun uri -> profile, uri)
-    | other -> other |> Result.map (fun uri -> profile, uri)
-  match prepared with
-  | Error typedError -> unchecked (produce (fun () -> error typedError))
-  | Ok(profile, canonicalUri) ->
-    withChecks
-      [ (Permission.Request.http method canonicalUri,
-         $"{method.ToUpperInvariant()} {HostTypes.redactUrl canonicalUri}") ]
-      (execute profile canonicalUri)
+  if System.OperatingSystem.IsBrowser() then
+    unchecked (produce (fun () -> error HostTypes.HttpRequestError.NotAvailable))
+  else
+    let prepared =
+      match HostHttp.prepare profile method url headers with
+      | Error(HostTypes.HttpRequestError.BadUrl HostTypes.HttpBadUrl.Loopback) as refused ->
+        let opened = HostHttp.loopbackOpened profile
+        match HostHttp.prepare opened method url headers with
+        | Ok canonicalUri ->
+          match Permission.Request.http method canonicalUri with
+          | Ok request when Permission.Access.namesHttpHost request access ->
+            Ok(opened, canonicalUri)
+          | _ -> refused |> Result.map (fun uri -> profile, uri)
+        | Error _ -> refused |> Result.map (fun uri -> profile, uri)
+      | other -> other |> Result.map (fun uri -> profile, uri)
+    match prepared with
+    | Error typedError -> unchecked (produce (fun () -> error typedError))
+    | Ok(profile, canonicalUri) ->
+      withChecks
+        [ (Permission.Request.http method canonicalUri,
+           $"{method.ToUpperInvariant()} {HostTypes.redactUrl canonicalUri}") ]
+        (execute profile canonicalUri)
 
 // The POSIX twins mirror the checks their builtins performed inline: the
 // read-grade guard and a read request for chdir, a write check on the link
@@ -1273,7 +1276,7 @@ let private resolve
         |> Seq.map (fun kv -> (string kv.Key, string kv.Value))
         |> Seq.toList
         |> Response.EnvEntries))
-  | Operation.HttpRequest(profile, method, url, headers, body, timeoutMs, decompress) ->
+  | Operation.HttpRequest(profile, method, url, headers, body, timeoutMs) ->
     resolveHttp
       access
       (httpProfile config profile)
@@ -1284,17 +1287,10 @@ let private resolve
       (fun profile uri ->
         Later(fun () ->
           task {
-            let! result =
-              HostHttp.send profile method uri headers body timeoutMs decompress
+            let! result = HostHttp.send profile method uri headers body timeoutMs
             return Ok(Response.Http result)
           }))
-  | Operation.HttpStreamOpen(profile,
-                             method,
-                             url,
-                             headers,
-                             body,
-                             timeoutMs,
-                             decompress) ->
+  | Operation.HttpStreamOpen(profile, method, url, headers, body, timeoutMs) ->
     resolveHttp
       access
       (httpProfile config profile)
@@ -1306,14 +1302,7 @@ let private resolve
         Later(fun () ->
           task {
             let! result =
-              HostHttp.openStream
-                profile
-                method
-                uri
-                headers
-                body
-                timeoutMs
-                decompress
+              HostHttp.openStream profile method uri headers body timeoutMs
             return Ok(Response.HttpStream result)
           }))
   | Operation.HttpServerBind(address, port) ->
@@ -1832,13 +1821,18 @@ let performInSession config session access op =
 // Used by the HTTP client's DStream closures. The open operation already made
 // the policy decision; chunk reads and disposal use the resulting host handle.
 
-let httpStreamRead (handle : int64) (maxBytes : int) : Task<Option<byte[]>> =
+/// The next chunk of an open stream, None at its end, or why it could not be read: the
+/// connection broke, or the body stopped short of what its headers said.
+let httpStreamRead
+  (handle : int64)
+  (maxBytes : int)
+  : Task<Result<Option<byte[]>, string>> =
   task {
     try
-      return! Task.offLoop (fun () -> HostHttp.readChunk handle maxBytes)
+      let! chunk = Task.offLoop (fun () -> HostHttp.readChunk handle maxBytes)
+      return Ok chunk
     with e ->
-      return
-        Exception.raiseInternal "http stream read failed" [ "message", e.Message ]
+      return Error e.Message
   }
 
 let httpStreamClose (handle : int64) : unit = HostHttp.closeStream handle

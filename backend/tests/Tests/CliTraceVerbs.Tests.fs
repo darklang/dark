@@ -1221,7 +1221,7 @@ let private secretHeadersAreRedacted =
       )
     let stored =
       LibDB.Tracing.Redact.args
-        "httpClientRequest"
+        "httpSend"
         [ RT.DString "GET"; RT.DString "https://example.com/"; headers ]
     match stored with
     | [ _; _; RT.DList(_, RT.Items(items)) ] ->
@@ -1260,7 +1260,7 @@ let private originHeadersAreRedacted =
       )
     let stored =
       LibDB.Tracing.Redact.args
-        "httpClientRequest"
+        "httpSend"
         [ RT.DString "GET"; RT.DString "https://a.test/"; originHeaders ]
     match stored with
     | [ _; _; RT.DList(_, RT.Items(items)) ] ->
@@ -1298,7 +1298,7 @@ let private credentialsAreRedactedByName =
     "credentials are redacted from HTTP arguments and responses by their names" {
     let stored =
       LibDB.Tracing.Redact.args
-        "httpClientRequest"
+        "httpSend"
         [ RT.DString "POST"
           RT.DString
             "https://me:hunter2@example.com/a?api_key=K1&q=dogs&access_token=T1#top"
@@ -1338,7 +1338,7 @@ let private credentialsAreRedactedByName =
             "body", RT.DBytes(RT.Persistent("", 0L)) ]
       )
     let ok = LibExecution.Dval.resultOk RT.KTUnit RT.KTUnit response
-    match LibDB.Tracing.Redact.result "httpClientRequest" ok with
+    match LibDB.Tracing.Redact.result "httpSend" ok with
     | RT.DEnum(_, _, _, "Ok", [ RT.DRecord(_, _, _, fields) ]) ->
       let headers = RT.RecordFields.tryFind "headers" fields |> Option.get
       Expect.equal

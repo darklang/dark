@@ -241,6 +241,9 @@ module Type =
     let bigIntParseError = p [ "BigInt" ] "ParseError"
     let floatParseError = p [ "Float64" ] "ParseError"
     let cryptoDigestAlgorithm = p [ "Crypto" ] "DigestAlgorithm"
+    let compressionGzipError = p [ "Compression" ] "GzipError"
+    let compressionGzipState = p [ "Compression"; "Gzip" ] "State"
+    let compressionGzipStage = p [ "Compression"; "Gzip" ] "Stage"
     let uuidParseError = p [ "Uuid" ] "ParseError"
     let dateTimeParseError = p [ "DateTime" ] "ParseError"
 
@@ -272,6 +275,8 @@ module Type =
       let requestError = p [] "RequestError"
       let response = p [] "Response"
       let secretPart = p [] "SecretPart"
+      let hop = p [] "Hop"
+      let sent = p [] "Sent"
 
     module Json =
       let options = p [ "Json"; "Options" ] "Options"

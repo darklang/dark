@@ -1,14 +1,18 @@
 // Server-Sent Events parser. Exercises Stdlib.HttpClient.Sse.parse over
-// in-memory Stream<Bytes> bodies; no HTTP needed. The parse result is drained
+// in-memory streamed bodies; no HTTP needed. The parse result is drained
 // back to List<Event> for structural comparison.
 module Darklang.Stdlib.HttpClient.Sse.Tests
 
 let parseChunks(chunks: List<String>): List<Stdlib.HttpClient.Sse.Event> =
   chunks
-  |> Stdlib.List.map(fun c -> Stdlib.Utf8.encode(c))
+  |> Stdlib.List.map(fun c -> Ok(Stdlib.Utf8.encode(c)))
   |> Stdlib.Stream.fromList
   |> Stdlib.HttpClient.Sse.parse
   |> Stdlib.Stream.toList
+  |> Stdlib.List.filterMap(fun r ->
+    match r with
+    | Ok(event) -> Some(event)
+    | Error(_) -> None)
 
 
 let parse(source: String): List<Stdlib.HttpClient.Sse.Event> =
@@ -90,3 +94,18 @@ test emptyChunksIgnored =
   parseChunks([ "", "data: x\n", "", "\n", "" ])
   |> Stdlib.Test.equal(
     [ Stdlib.HttpClient.Sse.Event { data = "x", eventType = "", id = "" } ])
+
+
+// a body that breaks off ends with its Error, after the events before it
+test aBrokenBodyEndsWithItsError =
+  let broken =
+    Stdlib.HttpClient.RequestError.NetworkError(
+      Stdlib.HttpClient.NetworkFailure.IoFailure("a.test", "connection reset"))
+
+  [ Ok(Stdlib.Utf8.encode("data: one\n\ndata: tw")), Error(broken) ]
+  |> Stdlib.Stream.fromList
+  |> Stdlib.HttpClient.Sse.parse
+  |> Stdlib.Stream.toList
+  |> Stdlib.Test.equal(
+    [ Ok(Stdlib.HttpClient.Sse.Event { data = "one", eventType = "", id = "" })
+      Error(broken) ])

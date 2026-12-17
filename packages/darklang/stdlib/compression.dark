@@ -30,6 +30,77 @@ let inflate(data: Bytes): Result<Bytes, String> =
   Inflate.run(data, 0) |> Result.map(fun result -> result.1)
 
 
+/// Why <fn gunzip> could not decode its input.
+type GzipError =
+  /// The input does not start as a gzip stream does.
+  | NotGzip
+
+  /// It starts as one, but what follows does not decode.
+  | Corrupt
+
+  /// It decodes to more than 100 MB at once.
+  | TooLarge
+
+
+module GzipError =
+  let toString(e: GzipError): String =
+    match e with
+    | NotGzip -> "not gzip"
+    | Corrupt -> "the gzip data does not decode"
+    | TooLarge -> "the gzip data decodes to more than 100 MB"
+
+
+/// Decoding a gzip stream a chunk at a time, as it arrives.
+module Gzip =
+  /// How far decoding has got.
+  type Stage =
+    | Header
+    | Blocks
+    | Trailer
+    | Done
+
+
+  /// Where decoding stands between chunks: the input not decoded yet, the bits left over, the
+  /// last 32 KB of output a back-reference may reach, and the CRC-32 and length so far.
+  type State =
+    { stage: Stage
+      pending: Bytes
+      bits: Int64
+      bitCount: Int64
+      window: Bytes
+      crc: Int64
+      size: Int64 }
+
+
+  /// The state before the first chunk.
+  let start(): State =
+    State
+      { stage = Stage.Header
+        pending = Bytes.empty
+        bits = 0
+        bitCount = 0
+        window = Bytes.empty
+        crc = 0
+        size = 0 }
+
+
+  /// <param chunk>, the next part of the stream, decoded from <param state>: the state after it
+  /// and the bytes it decoded to. The stream is whole once the state's stage is {{Done}}.
+  let decodeChunk(state: State, chunk: Bytes): Result<(State * Bytes), GzipError> =
+    Builtin.gzipDecodeChunk(state, chunk)
+
+
+/// Decompresses a gzip stream (RFC 1952): the format of a {{Content-Encoding: gzip}} body and a
+/// {{.gz}} file. {{Corrupt}} when it stops before its end.
+let gunzip(data: Bytes): Result<Bytes, GzipError> =
+  match Gzip.decodeChunk(Gzip.start(), data) with
+  | Ok((state, out)) ->
+    match state.stage with
+    | Done -> Ok(out)
+    | _ -> Error(GzipError.Corrupt)
+  | Error(e) -> Error(e)
+
+
 /// Decompresses a zlib stream (RFC 1950): a 2-byte header, DEFLATE data and an Adler-32
 /// checksum, which is checked. Git stores every object this way.
 let zlibDecompress(data: Bytes): Result<Bytes, String> =

@@ -80,7 +80,7 @@ Example: `Stdlib.Float64.parse("not a float")` gives `Error(Stdlib.Float64.Parse
 
 If a builtin is given a value that is not the type its signature says, raise
 `RTE.Applications.FnParameterNotExpectedType` instead of returning a `Result` (see
-how `httpClientRequest` checks its headers). Use `Result`s for errorable conditions
+how `httpSend` reads its hop). Use `Result`s for errorable conditions
 like trying to read a file which doesn't exist.
 
 When a builtin's arguments don't match the patterns it expects at all, the type
@@ -96,7 +96,7 @@ It's important not to use `Result<_, String>` in Builtins, as those errors are
 difficult for a user to handle resiliently. Instead, create a darklang type for the
 error.
 
-For example `Builtin.httpClientRequest` returns
+For example `Builtin.httpSend` answers a `Stdlib.HttpClient.Sent`, whose `result` is a
 `Stdlib.Result.Result<Stdlib.HttpClient.Response, Stdlib.HttpClient.RequestError>`.
 
 This is the same best-practice as writing code in a darklang package or user code.

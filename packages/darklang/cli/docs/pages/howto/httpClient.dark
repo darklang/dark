@@ -160,8 +160,8 @@ type Stdlib.HttpClient.Response<'body> =
 | `body`       | `Bytes`, `Stream<Bytes>` from `stream`, or middleware's type. |
 | `url`        | Where the response came from, after any redirects.            |
 
-The default client decompresses gzip and Brotli bodies and removes the
-`Content-Encoding` and `Content-Length` headers that described them.
+The default client asks for a gzip body and decodes it, removing the
+`Content-Encoding` and `Content-Length` headers that described it.
 
 ### Check the response status
 
@@ -256,7 +256,10 @@ whole body in memory. It takes the method, URL, headers, and body:
 HttpClient.stream("GET", url, headers, Bytes.empty)
 ```
 
-The response body is a `Stream<Bytes>`, in chunks of up to 64 KB.
+The response body is a `Stream<Result<Bytes, HttpClient.RequestError>>`, in
+chunks of up to 64 KB. Each chunk is an `Ok`. When the body can't be read to its
+end (the connection breaks, or a gzip body stops short), the last item is an
+`Error` saying why, so a body cut short is never taken for a whole one.
 
 ### Read chunks one at a time
 
@@ -264,11 +267,12 @@ The response body is a `Stream<Bytes>`, in chunks of up to 64 KB.
 prints the size of each chunk until the stream ends:
 
 ```
-let readChunks(chunks: Stream<Bytes>): Unit =
+let readChunks(chunks: Stream<Result<Bytes, HttpClient.RequestError>>): Unit =
   match Stream.next(chunks) with
-  | Some((chunk, rest)) ->
+  | Some((Ok(chunk), rest)) ->
     printLine(display(Bytes.length(chunk)))
     readChunks(rest)
+  | Some((Error(e), _)) -> printErrorLine(HttpClient.toString(e))
   | None -> ()
 
 match HttpClient.stream("GET", url, [], Bytes.empty) with
@@ -278,9 +282,9 @@ match HttpClient.stream("GET", url, [], Bytes.empty) with
 
 ### Read the whole stream
 
-@Stdlib.Stream.toBytes reads every chunk and joins them into one `Bytes`
-value. It holds the whole body in memory, so do not use it on a stream that
-never ends.
+@Stdlib.HttpClient.readBody reads every chunk and joins them into one `Bytes`
+value, or answers the `Error` that ended the stream. It holds the whole body in
+memory, so do not use it on a stream that never ends.
 
 ### Save a response to a file
 
@@ -305,20 +309,25 @@ is waiting for data.
 
 `stream` returns once the final response headers arrive. The request's
 timeout covers that wait, including redirects and retries, but not reading the
-body. Reading the body can fail after `stream` has returned `Ok`.
+body. Reading the body can fail after `stream` has returned `Ok`: the stream
+then ends with an `Error`.
 
 ## Read Server-Sent Events
 
 @Stdlib.HttpClient.Sse.parse turns a streamed body into a stream of
 Server-Sent Events. Each event has `data`, `eventType`, and `id`, and arrives
-as soon as the server finishes sending it. This prints each event's data:
+as soon as the server finishes sending it, as an `Ok`; a body that breaks off
+ends with its `Error`. This prints each event's data:
 
 ```
-let printEvents(events: Stream<HttpClient.Sse.Event>): Unit =
+let printEvents(
+  events: Stream<Result<HttpClient.Sse.Event, HttpClient.RequestError>>)
+  : Unit =
   match Stream.next(events) with
-  | Some((event, rest)) ->
+  | Some((Ok(event), rest)) ->
     printLine(event.data)
     printEvents(rest)
+  | Some((Error(e), _)) -> printErrorLine(HttpClient.toString(e))
   | None -> ()
 
 match HttpClient.stream("GET", url, [], Bytes.empty) with
@@ -387,7 +396,7 @@ pass it in.
 
 - trims header names and refuses an empty one,
 - follows up to 10 redirects, and
-- decompresses gzip and Brotli bodies.
+- decodes a gzip body.
 
 Start your list with `Middleware.defaults()`, as above, to keep these.
 
@@ -543,9 +552,10 @@ already match in any case.
 
 ### Decompress responses
 
-`Middleware.decompress()` asks for a gzip or Brotli body and decompresses it,
-removing the `Content-Encoding` and `Content-Length` headers that described
-it. `Middleware.defaults()` already includes it.
+`Middleware.decompress()` asks for a gzip body and decompresses it, removing
+the `Content-Encoding` and `Content-Length` headers that described it.
+`Middleware.defaults()` already includes it. A stream is decoded a chunk at a
+time, as it arrives.
 
 ### Decode responses automatically
 

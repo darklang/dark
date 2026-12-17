@@ -376,18 +376,21 @@ use a read's value without waiting for it. Over a read in flight, landed or not,
 its call is a read too (`Interpreter.callReadsOnly`, decided by the argument's
 shape so the answer does not change once the body has waited), and its body
 waits for the read and applies `f` in a process of its own, as a spread chunk is
-(`Spread.whenLanded`, `computeOnly`). That process may only compute: it runs
-whenever the read lands, after the program has moved on, so an effect there
-would be out of order, and the chunk's refusal (`EffectWhereOnlyComputing`) is
-what the read then fails with. A plain value goes the same way, so `f` behaves
-the same whatever it is given. `HttpClient.Middleware.onResponse` is built on it
-(`Scheduler.Tests`, "GETs through onResponse").
+(`Spread.whenLanded`, `ComputeOnly.AndReadsInFlight`). That process may only
+compute and make further reads that are handed back in flight (an HTTP GET): it
+runs whenever the read lands, after the program has moved on, so any other
+effect there would be out of order, and the chunk's refusal
+(`EffectWhereOnlyComputing`) is what the read then fails with. A plain value
+goes the same way, so `f` behaves the same whatever it is given.
+`HttpClient.Middleware.onResponse` is built on it (`Scheduler.Tests`, "GETs
+through onResponse"), and so is `HttpClient.sendRaw`, which follows a GET's
+redirects and retries there.
 
 How it works (`Interpreter.Promises`, `LibExecution.Pending`):
 
 - A read call whose builtin answered a wait (`Pending.ofTask`) puts a `DPromise` in the
   register instead of parking (`Interpreter.callReadsOnly`: all-read effects
-  (`Effects.readsOnly`), or an `httpClientRequest` that is a GET or HEAD with
+  (`Effects.readsOnly`), or an `httpSend` whose hop is a GET or HEAD with
   no body (`Effects.readsByMethod`), since `http` stays one word in the
   permission language). A read that finishes synchronously (most file
   reads in this tree) is never a promise.
@@ -1191,7 +1194,7 @@ rest of this file is what the system does; this section is how to move around in
   continuation). `Promises` (`maxInflight`, `settle`) is the read-in-flight machinery.
   The budget is `vm.budget`, counted down in `runSyncInstructions`.
 - `LibExecution/Effects.fs`: `isRead` (which effects overlap), `readsOnly` and
-  `readsByMethod` (the per-call exception: an `httpClientRequest` GET or HEAD), `isScoped` (which effects are checked by the
+  `readsByMethod` (the per-call exception: an `httpSend` GET or HEAD), `isScoped` (which effects are checked by the
   body's exact request rather than the ambient gate).
 - `LibExecution/Host/Host.fs`: `perform` (resolve, check, execute, audit), `blocking` (a
   process run or process IO goes to the pool so the scheduler thread is free); only the
