@@ -180,10 +180,22 @@ let deleteItem(
             $"`dark deprecate` gives them time to migrate, or pass {dependentsOverride(parsed)}.")
 
           failed(state)
-        else if fresh then
-          discardItem(state, itemTypeStr, targetLoc, target, parsed)
         else
-          Deprecate.executeWithVerb(state, toDeprecateArgs(parsed, itemTypeStr, target), "delete")
+          let after =
+            if fresh then
+              discardItem(state, itemTypeStr, targetLoc, target, parsed)
+            else
+              Deprecate.executeWithVerb(
+                state,
+                toDeprecateArgs(parsed, itemTypeStr, target),
+                "delete")
+
+          if itemKind == LanguageTools.ProgramTypes.ItemKind.Secret then
+            Secrets.dropIfDeleted(branchId, targetLoc, hash)
+          else
+            ()
+
+          after
 
 
 /// Delete a never-committed item by discarding it.
@@ -242,7 +254,8 @@ let moduleItems(
       (LanguageTools.ProgramTypes.ItemKind.Fn, fns)
       (LanguageTools.ProgramTypes.ItemKind.Trait, traits)
       (LanguageTools.ProgramTypes.ItemKind.TraitImpl, impls)
-      (LanguageTools.ProgramTypes.ItemKind.Test, tests) ]
+      (LanguageTools.ProgramTypes.ItemKind.Test, tests)
+      (LanguageTools.ProgramTypes.ItemKind.Secret, Query.secretsIn(branchId, path)) ]
     |> List.map(fun((kind, items)) ->
       items
       |> List.filterMap(fun((name, _)) ->
@@ -275,6 +288,7 @@ let moduleExists(branchId: Uuid, path: List<String>): Bool =
     Query.allDirectDescendantNames(branchId, path)
 
   List.any([ subs, types, values, fns, traits, impls, tests ], fun names -> names != [])
+  || Bool.not(List.isEmpty(Query.secretsIn(branchId, path)))
 
 
 /// Deprecate the module's items in one batch. Live callers outside the module

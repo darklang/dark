@@ -43,11 +43,12 @@ let private vaultWith (value : string) =
     ))
 
 let private noCheck _ _ = ()
+let private notDeleted _ = false
 
 let private host h = Some(Permission.SecretTarget.Host h)
 
 let private render value target pieces =
-  SecretUse.render noCheck (vaultWith value) target pieces
+  SecretUse.render notDeleted noCheck (vaultWith value) target pieces
 
 let private text value target pieces =
   render value target pieces
@@ -239,6 +240,7 @@ let sinks =
       test "an unset secret is NotSet" {
         Expect.equal
           (SecretUse.render
+            notDeleted
             noCheck
             (lazy (Ok SecretVault.empty))
             (host "api.mailgun.net")
@@ -247,12 +249,25 @@ let sinks =
           "not set"
       }
 
+      test "a deleted secret is Deleted, whatever the vault holds" {
+        Expect.equal
+          (SecretUse.render
+            (fun _ -> true)
+            noCheck
+            (vaultWith "v")
+            (host "api.mailgun.net")
+            [ SecretUse.Value secret ])
+          (Error(SecretUse.Deleted secret))
+          "deleted"
+      }
+
       test "the grant is checked for each use, with the target" {
         let checks =
           System.Collections.Generic.List<string * Option<Permission.SecretTarget>>()
         let check (s : SecretRef) target = checks.Add((s.name, target))
         let _ =
           SecretUse.render
+            notDeleted
             check
             (vaultWith "v")
             (host "api.mailgun.net")

@@ -132,7 +132,7 @@ let component(): Component.Component<State> =
       save = Component.noSave
       refresh = (fun(previous, next) -> refresh(previous, next))
       onStoreChanged = (fun(state, change) -> onStoreChanged(state, change))
-      onResumed = commandOutputLogged }
+      onResumed = commandResumed }
 
 
 // ── CLI command entry ──

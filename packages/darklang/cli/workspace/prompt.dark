@@ -424,8 +424,35 @@ let commandOutputLogged(state: State, printed: String): State =
     // in under the command's echo, before the blank line that closes it
     let o = state.onboarding
     let log = if List.last(o.log) == Some("") then List.dropLast(o.log) else o.log
-    let lines = String.split(String.trimEnd(printed), "\n")
+    let lines = String.split(String.trimEnd(printed), "\n") |> List.map(asDrawn)
     onboardingLogged({ state with onboarding = { o with log = log } }, List.append(lines, ""))
+
+
+/// A line as a terminal leaves it: what follows its last carriage return, so a countdown keeps only
+/// its last step, and without OSC sequences, which set a clipboard or a title and show nothing.
+let asDrawn(line: String): String =
+  let last =
+    String.split(line, "\r")
+    |> List.last
+    |> Option.withDefault("")
+
+  match String.split(last, "\u001b]") with
+  | [first, ...rest] ->
+    let after =
+      rest
+      |> List.map(fun piece ->
+        match String.split(piece, "\u0007") with
+        | [_osc, ...text] -> String.join(text, "\u0007")
+        | [] -> "")
+
+    String.join(List.prepend(after, first), "")
+  | [] -> last
+
+
+/// Back from a command that had the terminal: what it printed into the scrollback, and the page in
+/// front read again, since the command may have changed what it shows.
+let commandResumed(state: State, printed: String): State =
+  frontRebuilt(commandOutputLogged(state, printed))
 
 
 /// What background processes printed after the command that started them had returned, marked

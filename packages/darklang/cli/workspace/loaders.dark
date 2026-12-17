@@ -512,7 +512,11 @@ let referencesFrom(
         else
           Some((location, k)))
 
-    List.flatten([ uses, panelLines([ "" ]), section("used by", callers) ])
+    // A secret uses nothing: it is a value, read at a sink.
+    if itemKind == LanguageTools.ProgramTypes.ItemKind.Secret then
+      section("used by", callers)
+    else
+      List.flatten([ uses, panelLines([ "" ]), section("used by", callers) ])
 
 
 /// Re-read the SCM picture when anything that could have moved it did.

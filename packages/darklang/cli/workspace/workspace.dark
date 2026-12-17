@@ -422,9 +422,16 @@ let frontRef(state: State): Option<Reference> =
   | _ -> None
 
 
-/// Refresh the active function's diff, runs and source while preserving its scroll and focus.
+/// Refresh the page in front, keeping its scroll and focus: a function's diff, runs and source, or
+/// a secret's value here, which a command run from it may have changed.
 let frontRebuilt(state: State): State =
-  match frontRef(state), state.peek with
+  let ref =
+    match secretInFront(state), state.peek with
+    | Some(_), Some(peek) ->
+      Some(Reference { modules = peek.modules, name = peek.name, kind = peek.kind })
+    | _ -> frontRef(state)
+
+  match ref, state.peek with
   | Some(ref), Some(was) ->
     let rebuilt = showItem(state, ref)
     match rebuilt.peek with
@@ -561,6 +568,7 @@ let keysLines(): List<String> =
     row("⇧← ⇧→", "its tabs, back and on (^n: on)")
     row("^t", "traces of the fn in front; again for older")
     row("p x r", "on a focused trace: pin/unpin, delete or resume")
+    row("tab s v c d", "on a secret: set, reveal, copy, drop the older value")
     row("^x", "edit the item in front")
     ""
     heading("The packages tree")
@@ -658,15 +666,32 @@ let traceList(state: State): List<String> =
       [ Text.shortIdText(last) ]
 
 
-/// Short ID of the open trace, if any.
-/// The secret whose page has keyboard focus, by its full name.
-let secretShown(state: State): Option<String> =
+/// The secret whose page is in front, by its full name.
+let secretInFront(state: State): Option<String> =
   match state.peek with
-  | Some(peek) when peek.kind == "secret" && peek.focused && panelUp(state) ->
+  | Some(peek)
+    when peek.kind == "secret"
+         && panelUp(state)
+         && Option.isNone(state.onboarding.workspace.help) ->
     Some(String.join(List.append(peek.modules, peek.name), "."))
   | _ -> None
 
 
+/// <fn secretInFront>, when its page has keyboard focus.
+let secretShown(state: State): Option<String> =
+  match state.peek with
+  | Some(peek) when peek.focused -> secretInFront(state)
+  | _ -> None
+
+
+/// Give the page in front keyboard focus, or hand it back to the prompt.
+let peekFocused(state: State, keys: Keys): State =
+  match state.peek with
+  | Some(peek) -> { state with peek = Some({ peek with focused = keys == Keys.ToPane }) }
+  | None -> state
+
+
+/// Short ID of the open trace, if any.
 let traceShown(state: State): Option<String> =
   match state.onboarding.workspace.help with
   | Some(page) when page.kind == "trace" ->
@@ -2085,6 +2110,9 @@ let pageHints(state: State): String =
   else if traceFocused(state) then
     Frame.formatHints(
       [ ("p", "pin/unpin"), ("x", "delete"), ("r", "resume"), ("←→", "runs"), ("esc", "prompt") ])
+  else if Option.isSome(secretShown(state)) then
+    Frame.formatHints(
+      [ ("s", "set"), ("v", "reveal"), ("c", "copy"), ("d", "drop the older"), ("esc", "prompt") ])
   else if state.onboarding.tree.focused && workspace.left == LeftTab.BranchesTab then
     Frame.formatHints(
       [ ("⏎", "switch")
@@ -2118,6 +2146,8 @@ let pageHints(state: State): String =
           [ ("←→", "older / newer"), ("esc", "close it") ]
         else
           [ ("↑↓", "scroll it"), ("esc", "close it") ]
+      else if Option.isSome(secretInFront(state)) then
+        [ ("tab", "its keys"), ("esc", "fold it") ]
       else if panelUp(state) then
         [ ("⇧↑↓", "scroll it"), ("esc", "fold it") ]
       else if Option.isSome(state.peek) then
@@ -2132,6 +2162,20 @@ let pageHints(state: State): String =
         [ [ ("⏎", "run"), ("^k", "palette"), ("?", "keys") ]
           List.concat(traceKey, panelKeys) |> List.take(2)
           [ ("q⏎", "quit") ] ]))
+
+
+/// Put a key typed on a focused page into the prompt.
+let typedToPrompt(
+  state: State,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : State =
+  match Cli.UI.TextField.handleTextKey(
+          state.onboarding.field,
+          Cli.UI.Widget.press(key, modifiers, keyChar)) with
+  | Some(field) -> { state with onboarding = { state.onboarding with field = field } }
+  | None -> state
 
 
 /// Handle dialogs and browsers before the workspace shortcuts.
@@ -2279,6 +2323,14 @@ let handleWorkspaceKeyLayers(
     match secretShown(state), keyChar with
     | Some(name), Some(action) -> Some(secretAction(state, name, action))
     | _ -> Some(Step.Continue(state))
+  else if free && Option.isSome(secretShown(state)) then
+    // A focused secret page: arrows scroll it; Esc, Tab or typing go back to the prompt.
+    match key with
+    | UpArrow -> Some(Step.Continue(frontScrolled(state, 0 - 1)))
+    | DownArrow -> Some(Step.Continue(frontScrolled(state, 1)))
+    | Escape | Tab -> Some(Step.Continue(peekFocused(state, Keys.Away)))
+    | _ ->
+      Some(Step.Continue(typedToPrompt(peekFocused(state, Keys.Away), key, modifiers, keyChar)))
   else if helpFocused && free then
     // Arrows scroll a focused page. Esc or typing returns focus to the prompt without closing
     // the page.
@@ -2302,14 +2354,8 @@ let handleWorkspaceKeyLayers(
     | _ ->
       match keyChar with
       | Some(ch) when ch != "" ->
-        // Send typed characters back to the prompt.
-        let away = helpPageFocused(state, Keys.Away)
-        match Cli.UI.TextField.handleTextKey(
-                away.onboarding.field,
-                Cli.UI.Widget.press(key, modifiers, keyChar)) with
-        | Some(field) ->
-          Some(Step.Continue({ away with onboarding = { away.onboarding with field = field } }))
-        | None -> Some(Step.Continue(away))
+        Some(
+          Step.Continue(typedToPrompt(helpPageFocused(state, Keys.Away), key, modifiers, keyChar)))
       | _ -> Some(Step.Continue(state))
   else if
     helpOpen && free && key == Cli.Stdin.Key.Key.Escape && List.isEmpty(workspace.completions)
@@ -2325,6 +2371,15 @@ let handleWorkspaceKeyLayers(
   then
     // Tab returns to the page if no completion is available.
     Some(Step.Continue(helpPageFocused(state, Keys.ToPane)))
+  else if
+    free
+    && key == Cli.Stdin.Key.Key.Tab
+    && o.field.text == ""
+    && List.isEmpty(workspace.completions)
+    && Option.isSome(secretInFront(state))
+  then
+    // Tab moves to a secret's page, where its keys act on it.
+    Some(Step.Continue(peekFocused(state, Keys.ToPane)))
   else if
     modifiers.shift
     && unbusy

@@ -131,7 +131,9 @@ let secretLines(
     List.flatten(
       [ [ valueHeading ]
         Secrets.valueRows(d)
-        [ "", Cli.UI.Colors.dimText("  s set   v reveal   c copy   d drop the older version") ] ])
+        [ ""
+          Cli.UI.Colors.dimText(
+            "  tab, then  s set   v reveal   c copy   d drop the older version") ] ])
   | [] -> []
 
 

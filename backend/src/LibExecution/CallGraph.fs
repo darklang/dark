@@ -69,7 +69,8 @@ type Analysis =
 /// both were incomplete before.
 /// Version 8 follows a reference to a package value through the value's body
 /// rather than its stored result, which a value has only once it is read.
-let analysisVersion = 8
+/// Version 9 treats a reference to a secret as complete: it is a handle, not code.
+let analysisVersion = 9
 
 module private Analysis =
   let empty : Analysis =
@@ -359,6 +360,8 @@ let private analyzeWith
     | PT.EValue(_, { resolved = Ok { name = PT.FQValueName.Package value } }) when
       Set.contains value followedValues
       ->
+      Argument.Unknown
+    | PT.EValue(_, { resolved = Ok { name = PT.FQValueName.Secret _ } }) ->
       Argument.Unknown
     | PT.EValue _ ->
       // A value the caller does not follow could hand back any code.

@@ -150,7 +150,8 @@ val allItemKinds =
     (LanguageTools.ProgramTypes.ItemKind.Value, "value")
     (LanguageTools.ProgramTypes.ItemKind.Trait, "trait")
     (LanguageTools.ProgramTypes.ItemKind.TraitImpl, "impl")
-    (LanguageTools.ProgramTypes.ItemKind.Test, "test") ]
+    (LanguageTools.ProgramTypes.ItemKind.Test, "test")
+    (LanguageTools.ProgramTypes.ItemKind.Secret, "secret") ]
 
 
 /// The kind and the target, whether or not the kind was typed.
@@ -175,7 +176,7 @@ let resolveKindAndTarget(
   | None, Some(extra) ->
     Error(
       $"'{first}' is not a valid item kind, and '{extra}' follows it. "
-      + "Expected `deprecate <fn|type|value|trait|impl> <name>`, or just `deprecate <name>`.")
+      + "Expected `deprecate <fn|type|value|trait|impl|test|secret> <name>`, or just `deprecate <name>`.")
   | None, None ->
     let found =
       allItemKinds
@@ -201,10 +202,14 @@ let resolveKindAndTarget(
 let selectKind(
   itemKind: LanguageTools.ProgramTypes.ItemKind,
   parsed: ParsedArgs,
-  replacementRef: Option<LanguageTools.ProgramTypes.Reference>)
+  replacementRef: Option<LanguageTools.ProgramTypes.Reference>,
+  verb: String)
   : Result<LanguageTools.ProgramTypes.DeprecationKind, String> =
   match replacementRef with
   | Some(r) -> Ok(LanguageTools.ProgramTypes.DeprecationKind.WithReplacement(r))
+  // a deleted secret is unusable: its name stops resolving and its uses fail
+  | None when verb == "delete" && itemKind == LanguageTools.ProgramTypes.ItemKind.Secret ->
+    Ok(LanguageTools.ProgramTypes.DeprecationKind.Harmful)
   | None when parsed.blockExecution && itemKind == LanguageTools.ProgramTypes.ItemKind.Fn ->
     Ok(LanguageTools.ProgramTypes.DeprecationKind.Harmful)
   | None when parsed.blockExecution -> Error("--block-execution only applies to functions.")
@@ -305,6 +310,7 @@ let printReport(state: AppState, report: DeprecateJson): AppState =
 let deletedItemMessage(name: String, kind: LanguageTools.ProgramTypes.ItemKind): String =
   match kind with
   | Fn -> $"Deleted {name} (still callable)."
+  | Secret -> $"Deleted {name}; its values here are dropped."
   | _ -> $"Deleted {name}. It can still be used by name."
 
 
@@ -447,7 +453,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
         printError(msg)
         failed(state)
       | Ok(replacementRef) ->
-        match selectKind(itemKind, parsed, replacementRef) with
+        match selectKind(itemKind, parsed, replacementRef, verb) with
         | Error(msg) ->
           printError(msg)
           failed(state)
@@ -500,6 +506,8 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
             preview($"  {action} {itemTypeStr} {fullPath}")
             match deprecationKind, parsed.replacement with
             | WithReplacement(_), Some(r) -> preview($"    Use {fullPathOf(r)} instead.")
+            | Harmful, _ when itemKind == LanguageTools.ProgramTypes.ItemKind.Secret ->
+              preview("    Its values here are dropped, and code that uses it will fail.")
             | Harmful, _ -> preview("    Calls will fail unless --allow-harmful is set.")
             | _ -> preview("    Deprecated items can still be used by name.")
 

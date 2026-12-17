@@ -61,7 +61,7 @@ let private renderEnv
       | Error e, _ -> Error e
       | Ok(done_, used), DTuple(DString name, pieces, []) ->
         SecretUse.piecesOfDval state pieces
-        |> SecretUse.render check vault target
+        |> SecretUse.render (SecretUse.isDeleted state) check vault target
         |> Result.bind (fun (bytes, uses) ->
           SecretUse.asText uses bytes |> Result.map (fun value -> value, uses))
         |> Result.map (fun (value, uses) -> done_ @ [ (name, value) ], used @ uses)

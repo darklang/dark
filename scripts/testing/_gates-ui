@@ -10,7 +10,7 @@
 # A field access resolves at RUNTIME in Dark, so a pane reading a shape that moved underneath it
 # is invisible until there is data to draw. Fill the store first -- a commit, a branch merged so a
 # conflict is RECORDED, a draft -- then open the workspace and visit what reads it: the header's glance,
-# the conflicts list, review, the branches tab and the palette. Then `dark tour`.
+# the conflicts list, review, the branches tab, the palette and a secret's keys. Then `dark tour`.
 #
 # Gate, not an F#/.dark test: a pty. A frame called directly returns a value; only under a
 # terminal does it become a frame anyone could have read wrong.
@@ -46,6 +46,9 @@ gate_workspace() {
 
   # an uncommitted draft, for review
   run fn /SGate.T.draft '() : Int64 = 9'
+
+  # a secret with a value here, for the keys on its page
+  printf 'sgate-first-1111' | "$PWD/$CLI" secrets set SGate.T.token >/dev/null 2>&1 || true
 
   # a person at a terminal: CI's `CI=true` would make `delete` refuse to ask
   unset CI
