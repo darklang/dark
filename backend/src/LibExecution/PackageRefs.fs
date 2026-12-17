@@ -242,6 +242,8 @@ module Type =
     let floatParseError = p [ "Float64" ] "ParseError"
     let cryptoDigestAlgorithm = p [ "Crypto" ] "DigestAlgorithm"
     let compressionGzipError = p [ "Compression" ] "GzipError"
+    let compressionGzipState = p [ "Compression"; "Gzip" ] "State"
+    let compressionGzipStage = p [ "Compression"; "Gzip" ] "Stage"
     let uuidParseError = p [ "Uuid" ] "ParseError"
     let dateTimeParseError = p [ "DateTime" ] "ParseError"
 

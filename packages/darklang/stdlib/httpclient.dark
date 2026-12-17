@@ -670,25 +670,33 @@ module Exchange =
     match run(req, send, close, answer) with
     | Ok(r) ->
       if req.decompress && isGzip(r.headers) then
-        let whole =
-          Response
-            { statusCode = r.statusCode
-              headers = r.headers
-              body = Stream.toBytes(r.body)
-              url = r.url }
-
-        match decoded(req, whole) with
-        | Ok(d) ->
-          Ok(
-            Response
-              { statusCode = d.statusCode
-                headers = d.headers
-                body = Stream.fromList([ d.body ])
-                url = d.url })
-        | Error(e) -> Error(e)
+        Ok(
+          { r with
+              body = gunzipStream(r.body)
+              headers = without([ "Content-Encoding", "Content-Length" ], r.headers) })
       else
         Ok(r)
     | Error(e) -> Error(e)
+
+
+  /// <param chunks>, a gzip body, decoded a chunk at a time as it arrives. A body that turns
+  /// out not to be gzip ends where it goes wrong.
+  let gunzipStream(chunks: Stream<Bytes>): Stream<Bytes> =
+    let step(
+      s: (Stream<Bytes> * Compression.Gzip.State))
+      : Option<(Bytes * (Stream<Bytes> * Compression.Gzip.State))> =
+      let (rest, state) = s
+      match Stream.next<Bytes>(rest) with
+      | Some((chunk, rest)) ->
+        match Compression.Gzip.decodeChunk(state, chunk) with
+        | Ok((state, out)) ->
+          if Bytes.isEmpty(out) then step((rest, state)) else Some((out, (rest, state)))
+        | Error(_) -> None
+      | None -> None
+
+    Stream.unfold<(Stream<Bytes> * Compression.Gzip.State), Bytes>(
+      (chunks, Compression.Gzip.start()),
+      step)
 
 
   /// <param req> through <param send>, the body read whole (<fn sendRaw>). A read is followed
@@ -774,7 +782,7 @@ let streamWithSecrets(
 /// <fn sendRaw>, with the body as a lazy stream: in program order, and the timeout covers the
 /// headers, not the body, so a long-lived stream is not cut off. A stream holds its connection
 /// until it is drained or closed, and counts against the host's 50 until then. A gzip body
-/// asked to be undone is read whole first.
+/// asked to be undone is decoded a chunk at a time, as it arrives.
 let streamRaw(req: Request): Result<Response<Stream<Bytes>>, RequestError> =
   Exchange.streamed(req, Exchange.__open)
 
@@ -990,9 +998,8 @@ module Middleware =
 
   /// Asks for a gzip body ({{Accept-Encoding: gzip}}, unless the request names its own) and
   /// decodes one, so the body is what the server meant and the {{Content-Encoding}} and
-  /// {{Content-Length}} that described the encoded one are gone. A stream with a gzip body is
-  /// read whole before it is decoded, so <fn stream> does not ask for one. In the default
-  /// stack; `client([])` leaves the body as it came.
+  /// {{Content-Length}} that described the encoded one are gone. A stream is decoded a chunk at
+  /// a time, as it arrives. In the default stack; `client([])` leaves the body as it came.
   let decompress(): Middleware<'body, 'body> =
     onRequest(__decompressed)
 
@@ -1137,10 +1144,7 @@ let stream(
   body: Bytes)
   : Result<Response<Stream<Bytes>>, RequestError> =
   match __defaults(Request.make(method, uri, headers, body)) with
-  | Ok(req) ->
-    // a gzip body would be read whole to be decoded, so a stream does not ask for one
-    let asked = Middleware.__trimmed(Request.make(method, uri, headers, body))
-    streamRaw({ req with headers = asked.headers })
+  | Ok(req) -> streamRaw(req)
   | Error(e) -> Error(e)
 
 

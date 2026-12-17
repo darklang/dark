@@ -545,8 +545,8 @@ already match in any case.
 
 `Middleware.decompress()` asks for a gzip body and decompresses it, removing
 the `Content-Encoding` and `Content-Length` headers that described it.
-`Middleware.defaults()` already includes it. `stream` does not ask for gzip, so
-the body arrives as the server writes it.
+`Middleware.defaults()` already includes it. A stream is decoded a chunk at a
+time, as it arrives.
 
 ### Decode responses automatically
 

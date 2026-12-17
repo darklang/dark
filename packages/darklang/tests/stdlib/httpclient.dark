@@ -1228,3 +1228,55 @@ test gzipBodiesAreDecoded =
 
       Stdlib.Compression.gunzip(Stdlib.Bytes.take(gz, 20))
       |> Stdlib.Test.equal(Error(Stdlib.Compression.GzipError.Corrupt)) ])
+
+
+let __gunzipInPieces(
+  gz: Bytes,
+  size: Int64)
+  : Result<Bytes, Stdlib.Compression.GzipError> =
+  let go(
+    rest: Bytes,
+    state: Stdlib.Compression.Gzip.State,
+    acc: Bytes)
+    : Result<Bytes, Stdlib.Compression.GzipError> =
+    if Stdlib.Bytes.isEmpty(rest) then
+      match state.stage with
+      | Done -> Ok(acc)
+      | _ -> Error(Stdlib.Compression.GzipError.Corrupt)
+    else
+      match Stdlib.Compression.Gzip.decodeChunk(
+              state,
+              Stdlib.Bytes.take(rest, size)) with
+      | Ok((state, out)) ->
+        go(Stdlib.Bytes.drop(rest, size), state, Stdlib.Bytes.concat(acc, out))
+      | Error(e) -> Error(e)
+
+  go(gz, Stdlib.Compression.Gzip.start(), Stdlib.Bytes.empty)
+
+
+test gzipDecodesAChunkAtATime =
+  let gz =
+    Stdlib.Base64.decode(
+      "H4sIAAAAAAAC/yvJSFUoLM1MzlZIKsovz1NIy69QyCrNLShWyC9LLVIoAUrnJFZVKqTkp1uDeaOKRxWPKh5VPKp4VPGo4lHFo4pHFVNJMQMjEzMLKxs7BycXNw8vH7+AoJCwiKiYuISklLSMrJy8gqKSsoqqmrqGppa2jq6evoGhkbGJqZm5haWVtY2tnb2Do5Ozi6ubu4enl7ePr59/QGBQcEhoWHhEZFR0TGxcfEJiUnJKalp6RmZWdk5uXn5BYVFxSWlZeUVlVXVNbV19Q2NTc0trW3tHZ1d3T29f/4SJkyZPmTpt+oyZs2bPmTtv/oKFixYvWbps+YqVq1avWbtu/YaNmzZv2bpt+46du3bv2btv/4GDhw4fOXrs+ImTp06fOXvu/IWLly5fuXrt+o2bt27fuXvv/oOHjx4/efrs+YuXr16/efvu/YePnz5/+frt+4+fv37/+fvvPwCmRmnIjAsAAA==")
+    |> Builtin.unwrap
+
+  let stored =
+    Stdlib.Base64.decode(
+      "H4sIAAAAAAAA/wEWAOn/c3RvcmVkLCBub3QgY29tcHJlc3NlZMsyb58WAAAA")
+    |> Builtin.unwrap
+
+  let whole = Stdlib.Compression.gunzip(gz)
+  Stdlib.Test.all(
+    [ whole
+      |> Stdlib.Result.map(fun b -> Stdlib.Bytes.length(b))
+      |> Stdlib.Test.equal(Ok(2956))
+
+      __gunzipInPieces(gz, 1) |> Stdlib.Test.equal(whole)
+
+      __gunzipInPieces(gz, 7) |> Stdlib.Test.equal(whole)
+
+      __gunzipInPieces(gz, 100) |> Stdlib.Test.equal(whole)
+
+      __gunzipInPieces(stored, 3)
+      |> Stdlib.Result.map(fun b -> Stdlib.Utf8.decodeWithReplacement(b))
+      |> Stdlib.Test.equal(Ok("stored, not compressed")) ])
