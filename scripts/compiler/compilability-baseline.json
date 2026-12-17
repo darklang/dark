@@ -1,8 +1,6 @@
 {
  "Stdlib": [
-  "Darklang.Stdlib.Cli.Posix.fsync",
   "Darklang.Stdlib.Cli.Process.runWithSecrets",
-  "Darklang.Stdlib.Cli.Stdout.writeBytes",
   "Darklang.Stdlib.Cli.Tui.TerminalSession.armRestoreGuard",
   "Darklang.Stdlib.Cli.Tui.TerminalSession.disarmRestoreGuard",
   "Darklang.Stdlib.Cli.Tui.TerminalSession.present",
@@ -12,7 +10,6 @@
   "Darklang.Stdlib.Cli.Tui.TerminalSession.startAtSize",
   "Darklang.Stdlib.Cli.Tui.TerminalSession.stop",
   "Darklang.Stdlib.Cli.Tui.TerminalSession.stopInlineWithView",
-  "Darklang.Stdlib.Crypto.constantTimeEquals",
   "Darklang.Stdlib.Exec.await",
   "Darklang.Stdlib.Exec.awaitWithin",
   "Darklang.Stdlib.Exec.cancel",
@@ -49,9 +46,7 @@
   "Darklang.Stdlib.Test.counterValue",
   "Darklang.Stdlib.Test.incrementCounter",
   "Darklang.Stdlib.Test.onRealClock",
-  "Darklang.Stdlib.Test.table",
-  "Darklang.Stdlib.Tracing.log",
-  "Darklang.Stdlib.printAsWritten"
+  "Darklang.Stdlib.Test.table"
  ],
  "LanguageTools": [
   "Darklang.LanguageTools.AtRestTypeChecker.Declarations.allDeclarationProblems",

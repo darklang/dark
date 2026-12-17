@@ -39,8 +39,8 @@ module Fixtures =
     | _ -> 2
 
 
-  let sameToken(token: String): Bool =
-    Crypto.constantTimeEquals(token, "secret")
+  let timesCounted(): Int64 =
+    Test.counterValue()
 
 
   val squares: List<Int64> = List.map([ 1, 2, 3 ], fun x -> x * x)
@@ -305,13 +305,11 @@ test checkAnswersInstanceOnlyFnsItself =
 
 
 test aFnThatReachesWhatCompiledCodeLacksSaysSo =
-  Cli.Compile.precheck(SCM.Branch.mainBranchId, $"{fixtures}.sameToken")
+  Cli.Compile.precheck(SCM.Branch.mainBranchId, $"{fixtures}.timesCounted")
   |> (fun row -> Cli.Compile.withBlockers(SCM.Branch.mainBranchId, row))
   |> Cli.Compile.rowColumns
   |> Test.equal(
-    (
-      "not yet",
-      "reaches Builtin.cryptoConstantTimeEquals (compiled code doesn't have it)"))
+    ("not yet", "reaches Builtin.testCounter (compiled code doesn't have it)"))
 
 
 test theTypeCheckerFailsWhatItFails =
