@@ -2,7 +2,7 @@
 /// capability it adds.
 module Darklang.Lsp.Methods
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 let method(
@@ -29,7 +29,7 @@ let onDocument(
   f: Document<'a> -> Json)
   : Json =
   match Read.string(params, [ "textDocument", "uri" ])
-        |> Stdlib.Option.andThen(fun uri -> Stdlib.Dict.get(session.documents, uri)) with
+        |> Option.andThen(fun uri -> Dict.get(session.documents, uri)) with
   | Some(doc) -> f(doc)
   | None -> otherwise
 
@@ -41,13 +41,13 @@ let onPosition(
   f: (Document<'a>, Position) -> Json)
   : Json =
   onDocument(session, params, otherwise, fun doc ->
-    match Read.at(params, [ "position" ]) |> Stdlib.Option.andThen(Read.position) with
+    match Read.at(params, [ "position" ]) |> Option.andThen(Read.position) with
     | Some(p) -> f(doc, p)
     | None -> otherwise)
 
 
 let array(xs: List<'x>, write: 'x -> Json): Json =
-  Json.Array(Stdlib.List.map(xs, write))
+  Json.Array(List.map(xs, write))
 
 
 let orNull(x: Option<'x>, write: 'x -> Json): Json =
@@ -89,7 +89,7 @@ let completion(c: Option<Completion<'s, 'a>>): List<Method<'s, 'a>> =
     let capability =
       Json.Object(
         [ ("triggerCharacters", Write.strings(c.triggers))
-          ("resolveProvider", Json.Bool(Stdlib.Option.isSome(c.resolve))) ])
+          ("resolveProvider", Json.Bool(Option.isSome(c.resolve))) ])
 
     let items =
       method(
@@ -108,7 +108,7 @@ let completion(c: Option<Completion<'s, 'a>>): List<Method<'s, 'a>> =
             Write.completionItem(r(session, Read.completionItem(params)))) ]
       | None -> []
 
-    Stdlib.List.prepend(resolve, items)
+    List.prepend(resolve, items)
 
 
 let signatureHelp(s: Option<SignatureHelp<'s, 'a>>): List<Method<'s, 'a>> =
@@ -143,8 +143,8 @@ let semanticTokens(t: Option<SemanticTokens<'s, 'a>>): List<Method<'s, 'a>> =
           ("range", Json.Bool(true)) ])
 
     let answer(session: Session<'s, 'a>, params: Json): Json =
-      let from = Read.int(params, [ "range", "start", "line" ]) |> Stdlib.Option.withDefault(0)
-      let to = Read.int(params, [ "range", "end", "line" ]) |> Stdlib.Option.withDefault(1000000000)
+      let from = Read.int(params, [ "range", "start", "line" ]) |> Option.withDefault(0)
+      let to = Read.int(params, [ "range", "end", "line" ]) |> Option.withDefault(1000000000)
       onDocument(session, params, Json.Null, fun doc ->
         Write.tokens(t.tokens(session, doc, from, to)))
 
@@ -163,8 +163,14 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
     | None -> []
     | Some(f) ->
       [ method("textDocument/hover", provides("hoverProvider"), fun(session, params) ->
+          // The editor names the formats it shows, the one it prefers first.
+          let write =
+            match Read.list(session.client, [ "textDocument", "hover", "contentFormat" ]) with
+            | [String("plaintext"), ...] -> Write.plainHover
+            | _ -> Write.hover
+
           onPosition(session, params, Json.Null, fun(doc, p) ->
-            orNull(f(session, doc, p), Write.hover))) ]
+            orNull(f(session, doc, p), write))) ]
 
   let references =
     match h.references with
@@ -172,8 +178,7 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
     | Some(f) ->
       [ method("textDocument/references", provides("referencesProvider"), fun(session, params) ->
           let withDeclaration =
-            Read.bool(params, [ "context", "includeDeclaration" ])
-            |> Stdlib.Option.withDefault(true)
+            Read.bool(params, [ "context", "includeDeclaration" ]) |> Option.withDefault(true)
 
           onPosition(session, params, Json.Null, fun(doc, p) ->
             array(f(session, doc, p, withDeclaration), Write.location))) ]
@@ -183,7 +188,7 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
     | None -> []
     | Some(f) ->
       [ method("workspace/symbol", provides("workspaceSymbolProvider"), fun(session, params) ->
-          let query = Read.string(params, [ "query" ]) |> Stdlib.Option.withDefault("")
+          let query = Read.string(params, [ "query" ]) |> Option.withDefault("")
           array(f(session, query), Write.symbolInformation)) ]
 
   let selection =
@@ -196,8 +201,8 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
           fun(session, params) ->
             onDocument(session, params, Json.Array([]), fun doc ->
               Read.list(params, [ "positions" ])
-              |> Stdlib.List.filterMap(Read.position)
-              |> Stdlib.List.map(fun p -> Write.selectionRange(f(session, doc, p)))
+              |> List.filterMap(Read.position)
+              |> List.map(fun p -> Write.selectionRange(f(session, doc, p)))
               |> Json.Array)) ]
 
   let inlayHints =
@@ -212,8 +217,8 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
 
           let r =
             Read.at(params, [ "range" ])
-            |> Stdlib.Option.andThen(Read.range)
-            |> Stdlib.Option.withDefault(everything)
+            |> Option.andThen(Read.range)
+            |> Option.withDefault(everything)
 
           onDocument(session, params, Json.Array([]), fun doc ->
             array(f(session, doc, r), Write.inlayHint))) ]
@@ -227,12 +232,11 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
           "textDocument/codeAction",
           Some(("codeActionProvider", capability)),
           fun(session, params) ->
-            match Read.at(params, [ "range" ]) |> Stdlib.Option.andThen(Read.range) with
+            match Read.at(params, [ "range" ]) |> Option.andThen(Read.range) with
             | None -> Json.Array([])
             | Some(r) ->
               let diagnostics =
-                Read.list(params, [ "context", "diagnostics" ])
-                |> Stdlib.List.filterMap(Read.diagnostic)
+                Read.list(params, [ "context", "diagnostics" ]) |> List.filterMap(Read.diagnostic)
 
               onDocument(session, params, Json.Array([]), fun doc ->
                 array(f(session, doc, r, diagnostics), fun a -> Write.codeAction(source, a)))) ]
@@ -250,7 +254,7 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
     | None -> []
     | Some(f) ->
       let capability =
-        Json.Object([ ("prepareProvider", Json.Bool(Stdlib.Option.isSome(h.prepareRename))) ])
+        Json.Object([ ("prepareProvider", Json.Bool(Option.isSome(h.prepareRename))) ])
 
       [ Method
           { name = "textDocument/rename"
@@ -258,20 +262,37 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
             writes = true
             answer =
               (fun(session, params) ->
-                 let newName = Read.string(params, [ "newName" ]) |> Stdlib.Option.withDefault("")
+                 let newName = Read.string(params, [ "newName" ]) |> Option.withDefault("")
                  let edit =
                    match Read.string(params, [ "textDocument", "uri" ])
-                         |> Stdlib.Option.andThen(fun uri ->
-                           Stdlib.Dict.get(session.documents, uri)), Read.at(params, [ "position" ])
-                         |> Stdlib.Option.andThen(Read.position) with
+                         |> Option.andThen(fun uri -> Dict.get(session.documents, uri)), Read.at(
+                           params,
+                           [ "position" ])
+                         |> Option.andThen(Read.position) with
                    | Some(doc), Some(p) -> f(session, doc, p, newName)
                    | _ -> Error("the document is not open")
 
                  edit
-                 |> Stdlib.Result.map(Write.workspaceEdit)
-                 |> Stdlib.Result.mapError(fun e -> JsonRpc.error(Code.requestFailed, e))) } ]
+                 |> Result.map(Write.workspaceEdit)
+                 |> Result.mapError(fun e -> JsonRpc.error(Code.requestFailed, e))) } ]
 
-  Stdlib.List.flatten(
+  let commands =
+    match h.commands with
+    | None -> []
+    | Some(c) ->
+      [ Method
+          { name = "workspace/executeCommand"
+            capability =
+              Some(
+                ("executeCommandProvider", Json.Object([ ("commands", Write.strings(c.names)) ])))
+            writes = false
+            answer =
+              (fun(session, params) ->
+                 let name = Read.string(params, [ "command" ]) |> Option.withDefault("")
+                 c.run(session, name, Read.list(params, [ "arguments" ]))
+                 |> Result.mapError(fun e -> JsonRpc.error(Code.requestFailed, e))) } ]
+
+  List.flatten(
     [ hover
       atPosition("textDocument/definition", "definitionProvider", h.definition, Write.location)
 
@@ -326,4 +347,5 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
         Write.documentLink)
 
       prepareRename
-      rename ])
+      rename
+      commands ])

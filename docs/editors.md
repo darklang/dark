@@ -24,7 +24,10 @@ npm run package    # darklang-<version>.vsix
 
 ## Other editors
 
-Any editor with a language client can start `dark lsp`.
+Any editor with a language client can start `dark lsp`. Everything below "What it does" is
+plain protocol; the views, the Test Explorer and the terminal lines are the VS Code extension's.
+
+micro: `editors/micro/README.md` (the `lsp` plugin, and a syntax file for `.dark`).
 
 Neovim (0.11+):
 
@@ -76,17 +79,32 @@ the status bar show the branch and what the draft changes (`dark/status`).
 | Semantic tokens, formatting | `LanguageTools.SemanticTokens`; `dark format` |
 | Inlay hints | the type the checker inferred for each `let` and lambda parameter; live values: each call's value in the function's newest recorded run, replayed against the code as it is now (`docs/live.md`) |
 | Code lenses | run (for a function without parameters), its runs and their timing, its effects, its tests |
-| Quick fixes | qualify an unresolved name; add the case a match misses |
+| Quick fixes | qualify an unresolved name; add the case a match misses; on a store function whose access is not approved, the `dark permissions approve` line to run |
 | Rename | a local in its document; a package item store-wide (`dark rename`) |
 | Links | `<fn X>` and friends in doc comments |
+| Workspace symbols | names, and signatures: `string -> int`, `bytes to string` (`dark search`) |
+| Commands | `dark.runTests` (runs tests, answers `test run --json`), `dark.review`; `dark.approve` and `dark.setSecret` only answer the line for a person to run |
+| `dark/*` requests | `dark/tests`, `dark/review`, `dark/secrets` (names and status, never a value), `dark/traces/recent`, `dark/status`, `dark/branches`, `dark/tree`, `dark/fs/read`, `dark/fs/write` |
+
+Nothing the server does grants access or touches a secret's value. In VS Code, "approve" and
+"set value" type the CLI line into the Darklang terminal and leave Enter to you; other editors
+show the line.
+
+## In VS Code
+
+- Views: Packages, Changes, Review (`dark review` for the draft, riskiest first, with what it
+  newly needs), Secrets, Recent runs (each opens as its function with every call's value).
+- Tests: the Test Explorer lists every package test by module and runs them; a lens's "▶ n
+  tests" runs there too.
+- The status bar shows the branch and the draft.
 
 The server follows the store. When another process lands an op, the open documents it touches are
 analysed again, the editor is asked to refresh its hints, lenses and tokens, and
 `dark/storeChanged` tells it which names moved, so it reloads the store documents it shows. A new
 recorded run or a `dark switch` in a terminal reaches it the same way, within two seconds.
 
-Read-only requests are answered beside the loop that reads stdin, so a slow one holds up neither
-typing nor the others. `$/cancelRequest` stops one; its reply says it was cancelled.
+Read-only requests, and the analysis, run beside the loop that reads stdin, so a slow one holds
+up neither typing nor the others: a hover answers while a long file is being analysed. `$/cancelRequest` stops one; its reply says it was cancelled.
 
 `dark lsp --live` answers each request with the server's code as the store has it now,
 staying on the last version that type-checks. Working on the server in a dev build, an edit

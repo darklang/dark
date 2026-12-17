@@ -2,7 +2,7 @@
 module Darklang.Cli.Lsp
 
 let execute(state: AppState, args: List<String>): AppState =
-  { state with exitCode = LanguageTools.LanguageServer.run(Stdlib.List.contains(args, "--live")) }
+  { state with exitCode = LanguageTools.LanguageServer.run(List.contains(args, "--live")) }
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =
@@ -16,4 +16,4 @@ let help(_state: AppState): String =
     "--stdio is accepted and changes nothing: stdio is the only transport."
     "--live answers each request with the server's code as the store has it now, so an"
     "  edit to the server shows in the editor without a restart." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

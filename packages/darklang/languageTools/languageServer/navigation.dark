@@ -3,7 +3,7 @@
 /// edges (`dark deps usedby`).
 module Darklang.LanguageTools.LanguageServer.Navigation
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 let top(): Lsp.Range =
@@ -26,9 +26,8 @@ let definition(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Loca
   | Some((binding, _)) -> [ located(doc.uri, binding) ]
   | None ->
     Names.itemAt(session, doc, at)
-    |> Stdlib.Option.map(fun item ->
-      [ itemLocation(Names.itemLocation(item), Names.itemKind(item)) ])
-    |> Stdlib.Option.withDefault([])
+    |> Option.map(fun item -> [ itemLocation(Names.itemLocation(item), Names.itemKind(item)) ])
+    |> Option.withDefault([])
 
 
 /// At most this many answers from the store: `Stdlib.List.map` has thousands of callers.
@@ -41,7 +40,7 @@ let dependents(
   item: Names.Item)
   : List<(ProgramTypes.Hash * ProgramTypes.ItemLocation * ProgramTypes.ItemKind)> =
   match SCM.Deps.dependents(branchId, [ (Names.itemLocation(item), Names.itemKind(item)) ]) with
-  | Ok(found) -> Stdlib.List.take(found, limit)
+  | Ok(found) -> List.take(found, limit)
   | Error(e) ->
     Lsp.log($"could not read the dependents of {(Names.itemLocation(item)).name}: {e}")
     []
@@ -52,19 +51,19 @@ let namedIn(ctx: NameResolver.NRContext, text: String, item: Names.Item): List<P
   let target = Names.itemHash(item)
   let short = (Names.itemLocation(item)).name
   text
-  |> Stdlib.String.splitOnNewline
-  |> Stdlib.List.indexedMap(fun(line, lineText) ->
+  |> String.splitOnNewline
+  |> List.indexedMap(fun(line, lineText) ->
     Names.namesOn(lineText)
-    |> Stdlib.List.filter(fun m -> Stdlib.String.endsWith(m.text, short))
-    |> Stdlib.List.filter(fun m ->
-      match Names.resolve(ctx, Stdlib.String.split(m.text, ".")) with
+    |> List.filter(fun m -> String.endsWith(m.text, short))
+    |> List.filter(fun m ->
+      match Names.resolve(ctx, String.split(m.text, ".")) with
       | Some(found) -> Names.itemHash(found) == target
       | None -> false)
-    |> Stdlib.List.map(fun m ->
+    |> List.map(fun m ->
       Parser.Range
         { start = Parser.Point { row = line, column = m.range.start }
           end_ = Parser.Point { row = line, column = m.range.end } }))
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// A local's every place in its document; a package item's places in the open documents, and the
@@ -78,8 +77,8 @@ let references(
   match Analysis.localAt(doc, at) with
   | Some((binding, occurrences)) ->
     occurrences
-    |> Stdlib.List.filter(fun o -> includeDeclaration || o.range != binding)
-    |> Stdlib.List.map(fun o -> located(doc.uri, o.range))
+    |> List.filter(fun o -> includeDeclaration || o.range != binding)
+    |> List.map(fun o -> located(doc.uri, o.range))
   | None ->
     match Names.itemAt(session, doc, at) with
     | None -> []
@@ -87,10 +86,9 @@ let references(
       let branchId = session.state.branchId
       let inDocs =
         Names.openDocs(session)
-        |> Stdlib.List.map(fun((uri, text)) ->
-          namedIn(Names.context(branchId, uri), text, item)
-          |> Stdlib.List.map(fun r -> located(uri, r)))
-        |> Stdlib.List.flatten
+        |> List.map(fun((uri, text)) ->
+          namedIn(Names.context(branchId, uri), text, item) |> List.map(fun r -> located(uri, r)))
+        |> List.flatten
 
       let declaration =
         if includeDeclaration then
@@ -99,10 +97,9 @@ let references(
           []
 
       let users =
-        dependents(branchId, item)
-        |> Stdlib.List.map(fun((_, loc, kind)) -> itemLocation(loc, kind))
+        dependents(branchId, item) |> List.map(fun((_, loc, kind)) -> itemLocation(loc, kind))
 
-      Stdlib.List.flatten([ declaration, inDocs, users ]) |> Stdlib.List.unique
+      List.flatten([ declaration, inDocs, users ]) |> List.unique
 
 
 /// A local where it is bound (written) and read; a package item where this document names it.
@@ -110,7 +107,7 @@ let highlights(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Docu
   match Analysis.localAt(doc, at) with
   | Some((binding, occurrences)) ->
     occurrences
-    |> Stdlib.List.map(fun o ->
+    |> List.map(fun o ->
       Lsp.DocumentHighlight
         { range = Analysis.range(o.range)
           kind = if o.range == binding then Lsp.HighlightKind.Write else Lsp.HighlightKind.Read })
@@ -118,7 +115,7 @@ let highlights(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Docu
     match Names.itemAt(session, doc, at) with
     | Some(item) ->
       namedIn(Names.context(session.state.branchId, doc.uri), doc.text, item)
-      |> Stdlib.List.map(fun r ->
+      |> List.map(fun r ->
         Lsp.DocumentHighlight { range = Analysis.range(r), kind = Lsp.HighlightKind.Text })
     | None -> []
 
@@ -140,7 +137,7 @@ let hierarchyItem(loc: ProgramTypes.ItemLocation, kind: ProgramTypes.ItemKind): 
   Json.Object(
     [ ("name", Json.String(loc.name))
       ("kind", Json.Integer(Lsp.Write.symbolKind(symbolKind(kind))))
-      ("detail", Json.String(Stdlib.String.join(Stdlib.List.prepend(loc.modules, loc.owner), ".")))
+      ("detail", Json.String(String.join(List.prepend(loc.modules, loc.owner), ".")))
       ("uri", Json.String(Names.uriOf(loc, kind)))
       ("range", Lsp.Write.range(top()))
       ("selectionRange", Lsp.Write.range(top())) ])
@@ -149,16 +146,16 @@ let hierarchyItem(loc: ProgramTypes.ItemLocation, kind: ProgramTypes.ItemKind): 
 /// The function a call hierarchy item stands for, read back from its `darkfs:` URI.
 let itemOfUri(branchId: Uuid, uri: String): Option<Names.Item> =
   Names.storeFn(uri)
-  |> Stdlib.Option.andThen(fun loc ->
+  |> Option.andThen(fun loc ->
     PackageManager.Function.find(branchId, loc)
-    |> Stdlib.Option.andThen(fun h -> PackageManager.Function.get(h))
-    |> Stdlib.Option.map(fun fn ->
+    |> Option.andThen(fun h -> PackageManager.Function.get(h))
+    |> Option.map(fun fn ->
       Names.Item.Fn(ProgramTypes.LocatedItem { entity = fn, location = loc })))
 
 
 let calls(direction: String, entries: List<Json>): Json =
   entries
-  |> Stdlib.List.map(fun item ->
+  |> List.map(fun item ->
     Json.Object([ (direction, item), ("fromRanges", Json.Array([ Lsp.Write.range(top()) ])) ]))
   |> Json.Array
 
@@ -170,8 +167,7 @@ let incoming(branchId: Uuid, uri: String): Json =
   | Some(item) ->
     calls(
       "from",
-      dependents(branchId, item)
-      |> Stdlib.List.map(fun((_, loc, kind)) -> hierarchyItem(loc, kind)))
+      dependents(branchId, item) |> List.map(fun((_, loc, kind)) -> hierarchyItem(loc, kind)))
 
 
 /// The package functions the function calls.
@@ -181,13 +177,13 @@ let outgoing(branchId: Uuid, uri: String): Json =
   | Some(item) ->
     let called =
       SCM.Deps.dependenciesOf(Names.itemHash(item))
-      |> Stdlib.List.filter(fun((_, kind)) -> kind == "fn")
-      |> Stdlib.List.map(fun((h, _)) -> h)
+      |> List.filter(fun((_, kind)) -> kind == "fn")
+      |> List.map(fun((h, _)) -> h)
 
     calls(
       "to",
       SCM.Deps.resolveLocations(branchId, called)
-      |> Stdlib.List.map(fun((_, loc)) -> hierarchyItem(loc, ProgramTypes.ItemKind.Fn)))
+      |> List.map(fun((_, loc)) -> hierarchyItem(loc, ProgramTypes.ItemKind.Fn)))
 
 
 let prepareCallHierarchy(session: Session, params: Json): Json =
@@ -198,7 +194,7 @@ let prepareCallHierarchy(session: Session, params: Json): Json =
 
 
 let uriOf(params: Json): String =
-  Lsp.Read.string(params, [ "item", "uri" ]) |> Stdlib.Option.withDefault("")
+  Lsp.Read.string(params, [ "item", "uri" ]) |> Option.withDefault("")
 
 
 /// The call hierarchy as methods: `Lsp.Handlers` has no field for it, so this is how a server
@@ -230,17 +226,17 @@ let implementation(session: Session, doc: Document, at: Lsp.Position): List<Lsp.
   let branchId = session.state.branchId
   let implAt(hash: ProgramTypes.Hash): List<Lsp.Location> =
     PackageManager.TraitImpl.locations(branchId, hash)
-    |> Stdlib.List.take(1)
-    |> Stdlib.List.map(fun loc -> itemLocation(loc, ProgramTypes.ItemKind.TraitImpl))
+    |> List.take(1)
+    |> List.map(fun loc -> itemLocation(loc, ProgramTypes.ItemKind.TraitImpl))
 
   match Names.itemAt(session, doc, at) with
   | Some(Trait(t)) ->
     PackageManager.Trait.impls(branchId, t.entity.hash)
-    |> Stdlib.List.map(fun c -> implAt(c.source))
-    |> Stdlib.List.flatten
+    |> List.map(fun c -> implAt(c.source))
+    |> List.flatten
   | Some(Type(t)) ->
     let loc = t.location
-    let typePath = Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
+    let typePath = List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
     let (_, _, _, _, _, impls, _) =
       PackageManager.Search.searchNames(
         branchId,
@@ -252,10 +248,10 @@ let implementation(session: Session, doc: Document, at: Lsp.Position): List<Lsp.
             exactMatch = false })
 
     impls
-    |> Stdlib.List.map(fun name ->
+    |> List.map(fun name ->
       itemLocation(
         ProgramTypes.ItemLocation
-          { owner = loc.owner, modules = Stdlib.List.append(loc.modules, loc.name), name = name },
+          { owner = loc.owner, modules = List.append(loc.modules, loc.name), name = name },
         ProgramTypes.ItemKind.TraitImpl))
   | _ -> []
 
@@ -267,18 +263,16 @@ let implementation(session: Session, doc: Document, at: Lsp.Position): List<Lsp.
 let links(session: Session, doc: Document): List<Lsp.DocumentLink> =
   let ctx = Names.context(session.state.branchId, doc.uri)
   doc.text
-  |> Stdlib.String.splitOnNewline
-  |> Stdlib.List.indexedMap(fun(line, lineText) ->
-    if Stdlib.String.startsWith(Stdlib.String.trimStart(lineText), "///") then
-      Stdlib.Regex.findAllMatches(
-        lineText,
-        Stdlib.Regex.ofPattern("<(?:fn|type|value|trait) ([A-Za-z0-9_.']+)>"))
-      |> Stdlib.Result.withDefault([])
-      |> Stdlib.List.filterMap(fun m ->
-        match Stdlib.List.head(m.captures) with
+  |> String.splitOnNewline
+  |> List.indexedMap(fun(line, lineText) ->
+    if String.startsWith(String.trimStart(lineText), "///") then
+      Regex.findAllMatches(lineText, Regex.ofPattern("<(?:fn|type|value|trait) ([A-Za-z0-9_.']+)>"))
+      |> Result.withDefault([])
+      |> List.filterMap(fun m ->
+        match List.head(m.captures) with
         | Some(Some(name)) ->
-          Names.resolve(ctx, Stdlib.String.split(name.text, "."))
-          |> Stdlib.Option.map(fun item ->
+          Names.resolve(ctx, String.split(name.text, "."))
+          |> Option.map(fun item ->
             Lsp.DocumentLink
               { range =
                   Analysis.range(
@@ -289,4 +283,4 @@ let links(session: Session, doc: Document): List<Lsp.DocumentLink> =
         | _ -> None)
     else
       [])
-  |> Stdlib.List.flatten
+  |> List.flatten

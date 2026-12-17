@@ -3,7 +3,7 @@
 /// its tests (code lenses).
 module Darklang.LanguageTools.LanguageServer.Lens
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 /// The live values of one document: the run they come from, and each hint as (line, column,
@@ -29,7 +29,7 @@ let printContext(
   : PrettyPrinter.ProgramTypes.Context =
   { PrettyPrinter.ProgramTypes.Context.forModule(
       branchId,
-      Stdlib.List.prepend(loc.modules, loc.owner)) with
+      List.prepend(loc.modules, loc.owner)) with
       width = PrettyPrinter.ProgramTypes.sourceWidth
       preferredLocation = Some(loc) }
 
@@ -37,7 +37,7 @@ let printContext(
 /// The newest run through the function at <param loc>, by id: what decides whether its
 /// values are stale.
 let newestRunId(branchId: Uuid, loc: ProgramTypes.ItemLocation): Option<String> =
-  Live.Values.newestRun(branchId, loc) |> Stdlib.Option.map(fun run -> run.id)
+  Live.Values.newestRun(branchId, loc) |> Option.map(fun run -> run.id)
 
 
 /// The function at <param loc> printed with the values <param run> gave each call, as
@@ -48,12 +48,12 @@ let printedWithValues(
   run: Tracing.Trace)
   : Option<(String * String)> =
   match PackageManager.Function.find(branchId, loc)
-        |> Stdlib.Option.andThen(fun h -> PackageManager.Function.get(h)) with
+        |> Option.andThen(fun h -> PackageManager.Function.get(h)) with
   | None -> None
   | Some(fn) ->
     let values = Live.Values.replayWithin(replayLimitMs, 500, None, branchId, run)
     let rendered =
-      Stdlib.Dict.map(values.byExpr, fun(_, dv) ->
+      Dict.map(values.byExpr, fun(_, dv) ->
         PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 40, dv))
 
     let ctx = printContext(branchId, loc)
@@ -78,28 +78,24 @@ let live(branchId: Uuid, loc: ProgramTypes.ItemLocation, text: String): Option<L
     match printedWithValues(branchId, loc, run) with
     | None -> None
     | Some((plain, annotated)) ->
-      if Stdlib.String.trimEnd(plain) != Stdlib.String.trimEnd(text) then
+      if String.trimEnd(plain) != String.trimEnd(text) then
         None
       else
         let hints =
-          Stdlib.List.zipShortest(Lsp.Text.lines(plain), Lsp.Text.lines(annotated))
-          |> Stdlib.List.indexedMap(fun(i, (before, after)) ->
-            if before != after && Stdlib.String.startsWith(after, before) then
-              let added =
-                Stdlib.String.dropFirst(after, Stdlib.String.length(before)) |> Stdlib.String.trim
-
-              let label =
-                Stdlib.String.stripPrefix(added, "// ") |> Stdlib.Option.withDefault(added)
-
+          List.zipShortest(Lsp.Text.lines(plain), Lsp.Text.lines(annotated))
+          |> List.indexedMap(fun(i, (before, after)) ->
+            if before != after && String.startsWith(after, before) then
+              let added = String.dropFirst(after, String.length(before)) |> String.trim
+              let label = String.stripPrefix(added, "// ") |> Option.withDefault(added)
               [ (i, Lsp.Text.width(before), label) ]
             else
               [])
-          |> Stdlib.List.flatten
+          |> List.flatten
 
         let note =
           Lsp.Text.lines(annotated)
-          |> Stdlib.List.drop(Stdlib.List.length(Lsp.Text.lines(plain)))
-          |> Stdlib.String.join(" ")
+          |> List.drop(List.length(Lsp.Text.lines(plain)))
+          |> String.join(" ")
 
         let noteHint =
           match note, Lsp.Text.lines(plain) with
@@ -107,7 +103,7 @@ let live(branchId: Uuid, loc: ProgramTypes.ItemLocation, text: String): Option<L
           | _, [first, ...] -> [ (0, Lsp.Text.width(first), note) ]
           | _, [] -> []
 
-        Some(Live { runId = run.id, hints = Stdlib.List.concat(hints, noteHint), note = note })
+        Some(Live { runId = run.id, hints = List.concat(hints, noteHint), note = note })
 
 
 /// Inlay hints: the type of each `let` and lambda parameter, and in a store function the value
@@ -118,7 +114,7 @@ let inlayHints(_session: Session, doc: Document, _range: Lsp.Range): List<Lsp.In
   | Some(a) ->
     let types =
       a.typeHints
-      |> Stdlib.List.map(fun((at, label)) ->
+      |> List.map(fun((at, label)) ->
         Lsp.InlayHint
           { position = Analysis.position(at)
             label = label
@@ -129,7 +125,7 @@ let inlayHints(_session: Session, doc: Document, _range: Lsp.Range): List<Lsp.In
       match a.live with
       | Some(live) ->
         live.hints
-        |> Stdlib.List.map(fun((line, column, label)) ->
+        |> List.map(fun((line, column, label)) ->
           Lsp.InlayHint
             { position = Lsp.Position { line = line, character = column }
               // The editor's own padding is narrow; a space keeps `* 2` and `= 40` apart.
@@ -138,19 +134,19 @@ let inlayHints(_session: Session, doc: Document, _range: Lsp.Range): List<Lsp.In
               paddingLeft = true })
       | None -> []
 
-    Stdlib.List.concat(types, values)
+    List.concat(types, values)
 
 
 // --- code lenses ---
 
 let microsText(us: Int64): String =
   if us < 1000 then
-    Stdlib.display(us) + " µs"
+    display(us) + " µs"
   else if us < 10000 then
     let tenths = us / 100
-    Stdlib.display(tenths / 10) + "." + Stdlib.display(tenths % 10) + " ms"
+    display(tenths / 10) + "." + display(tenths % 10) + " ms"
   else
-    Stdlib.display(us / 1000) + " ms"
+    display(us / 1000) + " ms"
 
 
 /// "12 runs · last 1.2 ms · median 0.9 ms", from the time each recorded run spent in the
@@ -162,20 +158,18 @@ let timing(branchId: Uuid, loc: ProgramTypes.ItemLocation): Option<String> =
   | [last, ...] ->
     let sorted =
       runs
-      |> Stdlib.List.sortBy(fun r -> r.totalUs)
-      |> Stdlib.List.map(fun r -> r.totalUs)
+      |> List.sortBy(fun r -> r.totalUs)
+      |> List.map(fun r -> r.totalUs)
 
-    let median =
-      Stdlib.List.getAt(sorted, Stdlib.List.length(sorted) / 2) |> Stdlib.Option.withDefault(0)
-
-    let count = Stdlib.List.length(runs)
+    let median = List.getAt(sorted, List.length(sorted) / 2) |> Option.withDefault(0)
+    let count = List.length(runs)
     let countText =
       if count == 40 then
         "40+ runs"
       else if count == 1 then
         "1 run"
       else
-        Stdlib.display(count) + " runs"
+        display(count) + " runs"
 
     Some($"{countText} · last {microsText(last.totalUs)} · median {microsText(median)}")
 
@@ -188,9 +182,9 @@ let effects(hash: ProgramTypes.Hash): String =
   | _ ->
     let names =
       reasons
-      |> Stdlib.List.map(fun((effect, _)) -> Permissions.effectName(effect))
-      |> Stdlib.List.unique
-      |> Stdlib.String.join(", ")
+      |> List.map(fun((effect, _)) -> Permissions.effectName(effect))
+      |> List.unique
+      |> String.join(", ")
 
     "effects: " + names
 
@@ -206,8 +200,8 @@ let tests(branchId: Uuid, loc: ProgramTypes.ItemLocation): List<String> =
   match SCM.Deps.dependents(branchId, [ (loc, ProgramTypes.ItemKind.Fn) ]) with
   | Ok(found) ->
     found
-    |> Stdlib.List.filter(fun((_, _, kind)) -> kind == ProgramTypes.ItemKind.Test)
-    |> Stdlib.List.map(fun((_, l, _)) -> Live.entryName(l))
+    |> List.filter(fun((_, _, kind)) -> kind == ProgramTypes.ItemKind.Test)
+    |> List.map(fun((_, l, _)) -> Live.entryName(l))
   | Error(_) -> []
 
 
@@ -216,10 +210,10 @@ let tests(branchId: Uuid, loc: ProgramTypes.ItemLocation): List<String> =
 let codeLenses(session: Session, doc: Document): List<Lsp.CodeLens> =
   let branchId = session.state.branchId
   match Names.storeFn(doc.uri)
-        |> Stdlib.Option.andThen(fun loc ->
+        |> Option.andThen(fun loc ->
           PackageManager.Function.find(branchId, loc)
-          |> Stdlib.Option.andThen(fun h -> PackageManager.Function.get(h))
-          |> Stdlib.Option.map(fun fn -> (loc, fn))) with
+          |> Option.andThen(fun h -> PackageManager.Function.get(h))
+          |> Option.map(fun fn -> (loc, fn))) with
   | None -> []
   | Some((loc, fn)) ->
     let name = Live.entryName(loc)
@@ -237,11 +231,11 @@ let codeLenses(session: Session, doc: Document): List<Lsp.CodeLens> =
       match tests(branchId, loc) with
       | [] -> []
       | found ->
-        let count = Stdlib.List.length(found)
-        let title = if count == 1 then "▶ 1 test" else "▶ " + Stdlib.display(count) + " tests"
-        [ lens(title, "darklang.runTests", Stdlib.List.map(found, fun t -> Json.String(t))) ]
+        let count = List.length(found)
+        let title = if count == 1 then "▶ 1 test" else "▶ " + display(count) + " tests"
+        [ lens(title, "dark.runTests", List.map(found, fun t -> Json.String(t))) ]
 
-    Stdlib.List.flatten([ run, runs, [ lens(effects(fn.hash), "", []) ], testLens ])
+    List.flatten([ run, runs, [ lens(effects(fn.hash), "", []) ], testLens ])
 
 
 /// The recorded runs through the function at <param loc>, newest first, for the editor to
@@ -249,12 +243,12 @@ let codeLenses(session: Session, doc: Document): List<Lsp.CodeLens> =
 let runs(branchId: Uuid, loc: ProgramTypes.ItemLocation): Json =
   let times = Tracing.Store.timeInNamed(branchId, Live.entryName(loc), 40)
   Tracing.Store.wentThroughNamed(branchId, Live.entryName(loc), 40)
-  |> Stdlib.List.map(fun run ->
+  |> List.map(fun run ->
     let inFn =
       times
-      |> Stdlib.List.findFirst(fun t -> t.traceId == run.id)
-      |> Stdlib.Option.map(fun t -> microsText(t.totalUs))
-      |> Stdlib.Option.withDefault("")
+      |> List.findFirst(fun t -> t.traceId == run.id)
+      |> Option.map(fun t -> microsText(t.totalUs))
+      |> Option.withDefault("")
 
     Json.Object(
       [ ("id", Json.String(run.id))
@@ -266,11 +260,7 @@ let runs(branchId: Uuid, loc: ProgramTypes.ItemLocation): Json =
 
 
 /// The document a trace opens as: the function with each call's value from that run beside it.
-let traceDocument(
-  branchId: Uuid,
-  loc: ProgramTypes.ItemLocation,
-  traceId: String)
-  : Option<String> =
+let traceDocument(branchId: Uuid, loc: ProgramTypes.ItemLocation, traceId: String): Option<String> =
   Tracing.Store.get(traceId)
-  |> Stdlib.Option.andThen(fun run -> printedWithValues(branchId, loc, run))
-  |> Stdlib.Option.map(fun((_, annotated)) -> annotated)
+  |> Option.andThen(fun run -> printedWithValues(branchId, loc, run))
+  |> Option.map(fun((_, annotated)) -> annotated)

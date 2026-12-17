@@ -7,7 +7,7 @@ module Darklang.Lsp
 /// What the server worked out from a document's text: nothing yet (typing has not paused),
 /// its analysis, or why that failed.
 /// What wakes a loop, a store change described as `Live.poll` describes it.
-type Event = Stdlib.Host.Event<LanguageTools.Live.Change>
+type Event = Host.Event<LanguageTools.Live.Change>
 
 
 type Analysed<'a> =
@@ -113,7 +113,18 @@ type Handlers<'s, 'a> =
 
     /// The new name; an Error is shown to the person.
     rename: Option<
-      (Session<'s, 'a>, Document<'a>, Position, String) -> Result<WorkspaceEdit, String>> }
+      (Session<'s, 'a>, Document<'a>, Position, String) -> Result<WorkspaceEdit, String>>
+
+    /// What `workspace/executeCommand` runs: the commands a code lens or a code action names.
+    commands: Option<Commands<'s, 'a>> }
+
+
+/// Commands an editor runs for a code lens or a code action, by name, with JSON arguments.
+type Commands<'s, 'a> =
+  { names: List<String>
+
+    /// The command's name and arguments; an Error is shown to the person.
+    run: (Session<'s, 'a>, String, List<Json>) -> Result<Json, String> }
 
 
 /// A request by its method name, its params and result as JSON: what every handler becomes,
@@ -133,7 +144,7 @@ type Method<'s, 'a> =
 
 /// Something besides the editor that wakes the server: a store change, a timer.
 type Wake<'s, 'a> =
-  { on: Stdlib.Host.EventSpec
+  { on: Host.EventSpec
     run: (Session<'s, 'a>, Event) -> Session<'s, 'a> }
 
 
@@ -176,7 +187,8 @@ let noHandlers(): Handlers<'s, 'a> =
       formatting = None
       links = None
       prepareRename = None
-      rename = None }
+      rename = None
+      commands = None }
 
 
 /// A server that answers nothing yet: set what it does with `{ server(...) with ... }`.
@@ -194,11 +206,31 @@ let server(name: String, state: 's): Server<'s, 'a> =
 /// The server's log. Stdout is the protocol's, so it goes to stderr, which an editor shows as
 /// the server's output.
 let log(line: String): Unit =
-  Stdlib.printErrorLine(line)
+  printErrorLine(line)
 
 
 let notify(method: String, params: Json): Unit =
   JsonRpc.Stdio.send(JsonRpc.Message.Notification(method, params))
+
+
+/// How a message to the person is shown: as a problem, a caution, or a note.
+type MessageKind =
+  | Problem
+  | Caution
+  | Note
+
+
+/// A line the editor shows the person (`window/showMessage`).
+let showMessage(kind: MessageKind, text: String): Unit =
+  let code =
+    match kind with
+    | Problem -> 1
+    | Caution -> 2
+    | Note -> 3
+
+  notify(
+    "window/showMessage",
+    Json.Object([ ("type", Json.Integer(code)), ("message", Json.String(text)) ]))
 
 
 let analysis(doc: Document<'a>): Option<'a> =
@@ -211,7 +243,7 @@ let analysis(doc: Document<'a>): Option<'a> =
 let reanalyse(session: Session<'s, 'a>, stale: Document<'a> -> Bool): Session<'s, 'a> =
   { session with
       documents =
-        Stdlib.Dict.mapValues(session.documents, fun doc ->
+        Dict.mapValues(session.documents, fun doc ->
           if stale(doc) then
             { doc with analysis = Analysed.Pending, previous = None }
           else
@@ -224,14 +256,14 @@ let askToRefresh(session: Session<'s, 'a>): Unit =
   [ ("inlayHint", "workspace/inlayHint/refresh")
     ("codeLens", "workspace/codeLens/refresh")
     ("semanticTokens", "workspace/semanticTokens/refresh") ]
-  |> Stdlib.List.iter(fun((what, method)) ->
+  |> List.iter(fun((what, method)) ->
     if
       Read.bool(session.client, [ "workspace", what, "refreshSupport" ])
-      |> Stdlib.Option.withDefault(false)
+      |> Option.withDefault(false)
     then
       JsonRpc.Stdio.send(
         JsonRpc.Message.Request(
-          JsonRpc.Id.Text(method + "-" + Stdlib.display(Stdlib.Uuid.generate())),
+          JsonRpc.Id.Text(method + "-" + display(Uuid.generate())),
           method,
           Json.Null)))
 

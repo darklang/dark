@@ -2,7 +2,7 @@
 /// underline.
 module Darklang.LanguageTools.LanguageServer.Analysis
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 type Analysis =
@@ -62,16 +62,16 @@ let rangesIn(
   m: WrittenTypes.ModuleDeclaration.ModuleDeclaration,
   pick: WrittenTypes.ModuleDeclaration.Declaration -> Option<Parser.Range>)
   : List<Parser.Range> =
-  let direct = Stdlib.List.filterMap(m.declarations, pick)
+  let direct = List.filterMap(m.declarations, pick)
   let nested =
     m.declarations
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.filterMap(fun d ->
       match d with
       | SubModule(sub) -> Some(rangesIn(sub, pick))
       | _ -> None)
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  Stdlib.List.concat(direct, nested)
+  List.concat(direct, nested)
 
 
 let fnRange(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Parser.Range> =
@@ -94,18 +94,18 @@ let typeRange(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Parser.Rang
 
 /// The written declarations and their lowered forms pair up in order, kind by kind.
 let pairSources(written: List<Parser.Range>, hashes: List<ProgramTypes.Hash>): List<ItemSource> =
-  Stdlib.List.zipShortest(written, hashes)
-  |> Stdlib.List.map(fun((r, h)) -> ItemSource { hash = ProgramTypes.hashToString(h), range = r })
+  List.zipShortest(written, hashes)
+  |> List.map(fun((r, h)) -> ItemSource { hash = ProgramTypes.hashToString(h), range = r })
 
 
 let definitionSources(
   m: WrittenTypes.ModuleDeclaration.ModuleDeclaration,
   d: ProgramTypes.Definitions)
   : List<ItemSource> =
-  Stdlib.List.flatten(
-    [ pairSources(rangesIn(m, fnRange), Stdlib.List.map(d.fns, fun f -> f.hash))
-      pairSources(rangesIn(m, valueRange), Stdlib.List.map(d.values, fun v -> v.hash))
-      pairSources(rangesIn(m, typeRange), Stdlib.List.map(d.types, fun t -> t.hash)) ])
+  List.flatten(
+    [ pairSources(rangesIn(m, fnRange), List.map(d.fns, fun f -> f.hash))
+      pairSources(rangesIn(m, valueRange), List.map(d.values, fun v -> v.hash))
+      pairSources(rangesIn(m, typeRange), List.map(d.types, fun t -> t.hash)) ])
 
 
 let sources(
@@ -113,22 +113,22 @@ let sources(
   program: Parser.CliScript.PTCliScriptModule)
   : List<ItemSource> =
   let subs =
-    Stdlib.List.zipShortest(written.submodules, program.submodules)
-    |> Stdlib.List.map(fun((m, d)) -> definitionSources(m, d))
-    |> Stdlib.List.flatten
+    List.zipShortest(written.submodules, program.submodules)
+    |> List.map(fun((m, d)) -> definitionSources(m, d))
+    |> List.flatten
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ pairSources(
-        Stdlib.List.map(written.fns, fun f -> WrittenTypes.Expr.range(f.body)),
-        Stdlib.List.map(program.fns, fun f -> f.hash))
+        List.map(written.fns, fun f -> WrittenTypes.Expr.range(f.body)),
+        List.map(program.fns, fun f -> f.hash))
 
       pairSources(
-        Stdlib.List.map(written.values, fun v -> WrittenTypes.Expr.range(v.body)),
-        Stdlib.List.map(program.values, fun v -> v.hash))
+        List.map(written.values, fun v -> WrittenTypes.Expr.range(v.body)),
+        List.map(program.values, fun v -> v.hash))
 
       pairSources(
-        Stdlib.List.map(written.types, fun t -> t.range),
-        Stdlib.List.map(program.types, fun t -> t.hash))
+        List.map(written.types, fun t -> t.range),
+        List.map(program.types, fun t -> t.hash))
 
       subs ])
 
@@ -141,20 +141,20 @@ let opsOf(program: Parser.CliScript.PTCliScriptModule): List<ProgramTypes.Packag
     traits: List<ProgramTypes.Trait.Trait>,
     impls: List<ProgramTypes.TraitImpl.TraitImpl>)
     : List<ProgramTypes.PackageOp> =
-    Stdlib.List.flatten(
-      [ Stdlib.List.map(types, fun t -> ProgramTypes.PackageOp.AddType(t))
-        Stdlib.List.map(values, fun v -> ProgramTypes.PackageOp.AddValue(v))
-        Stdlib.List.map(fns, fun f -> ProgramTypes.PackageOp.AddFn(f))
-        Stdlib.List.map(traits, fun t -> ProgramTypes.PackageOp.AddTrait(t))
-        Stdlib.List.map(impls, fun i -> ProgramTypes.PackageOp.AddTraitImpl(i)) ])
+    List.flatten(
+      [ List.map(types, fun t -> ProgramTypes.PackageOp.AddType(t))
+        List.map(values, fun v -> ProgramTypes.PackageOp.AddValue(v))
+        List.map(fns, fun f -> ProgramTypes.PackageOp.AddFn(f))
+        List.map(traits, fun t -> ProgramTypes.PackageOp.AddTrait(t))
+        List.map(impls, fun i -> ProgramTypes.PackageOp.AddTraitImpl(i)) ])
 
   let top = defs(program.types, program.values, program.fns, program.traits, program.impls)
   let subs =
     program.submodules
-    |> Stdlib.List.map(fun d -> defs(d.types, d.values, d.fns, d.traits, d.impls))
-    |> Stdlib.List.flatten
+    |> List.map(fun d -> defs(d.types, d.values, d.fns, d.traits, d.impls))
+    |> List.flatten
 
-  Stdlib.List.concat(top, subs)
+  List.concat(top, subs)
 
 
 /// Unresolved names are already reported where they are written, by the name resolver.
@@ -193,34 +193,34 @@ let checkerDiagnostics(
   : List<Lsp.Diagnostic> =
   let rangesFor(reference: ProgramTypes.Reference): List<Parser.Range> =
     let hash = ProgramTypes.hashToString(ProgramTypes.Reference.hash(reference))
-    match srcs |> Stdlib.List.filter(fun s -> s.hash == hash) with
+    match srcs |> List.filter(fun s -> s.hash == hash) with
     | [] -> [ whole ]
-    | found -> Stdlib.List.map(found, fun s -> s.range)
+    | found -> List.map(found, fun s -> s.range)
 
   let onItem(item: AtRestTypeChecker.ItemReport): List<Lsp.Diagnostic> =
     let place(severity: Lsp.Severity, issues: List<AtRestTypeChecker.Issue>): List<Lsp.Diagnostic> =
       issues
-      |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(reportedElsewhere(i)))
-      |> Stdlib.List.map(fun i ->
-        rangesFor(item.item) |> Stdlib.List.map(fun r -> issueDiagnostic(severity, r, i)))
-      |> Stdlib.List.flatten
+      |> List.filter(fun i -> Bool.not(reportedElsewhere(i)))
+      |> List.map(fun i ->
+        rangesFor(item.item) |> List.map(fun r -> issueDiagnostic(severity, r, i)))
+      |> List.flatten
 
-    Stdlib.List.concat(
+    List.concat(
       place(Lsp.Severity.Error, item.diagnostics),
       place(Lsp.Severity.Warning, item.warnings))
 
   let itemFindings =
     report.items
-    |> Stdlib.List.map(onItem)
-    |> Stdlib.List.flatten
+    |> List.map(onItem)
+    |> List.flatten
 
   let fileWarnings =
-    if Stdlib.List.isEmpty(report.items) then
-      Stdlib.List.map(report.warnings, fun i -> issueDiagnostic(Lsp.Severity.Warning, whole, i))
+    if List.isEmpty(report.items) then
+      List.map(report.warnings, fun i -> issueDiagnostic(Lsp.Severity.Warning, whole, i))
     else
       []
 
-  Stdlib.List.concat(itemFindings, fileWarnings)
+  List.concat(itemFindings, fileWarnings)
 
 
 // --- the types of locals ---
@@ -232,11 +232,11 @@ let typeText(branchId: Uuid, t: AtRestTypeChecker.StaticType): Option<String> =
     AtRestTypeChecker.staticTypeToStringWith(
       (fun hash ->
          PackageManager.Type.locations(branchId, hash)
-         |> Stdlib.List.head
-         |> Stdlib.Option.map(fun l -> l.name)),
+         |> List.head
+         |> Option.map(fun l -> l.name)),
       t)
 
-  if Stdlib.String.contains(text, "'") then None else Some(text)
+  if String.contains(text, "'") then None else Some(text)
 
 
 /// The checker's binding types placed on the written names. The two sides list a body's locals in
@@ -249,38 +249,35 @@ let typeHints(
   : List<(Parser.Point * String)> =
   let bodies = Syntax.bodies(file)
   srcs
-  |> Stdlib.List.map(fun src ->
+  |> List.map(fun src ->
     let item =
       report.items
-      |> Stdlib.List.findFirst(fun i ->
+      |> List.findFirst(fun i ->
         ProgramTypes.hashToString(ProgramTypes.Reference.hash(i.item)) == src.hash)
 
-    let body =
-      bodies |> Stdlib.List.findFirst(fun b -> WrittenTypes.Expr.range(b.body) == src.range)
-
+    let body = bodies |> List.findFirst(fun b -> WrittenTypes.Expr.range(b.body) == src.range)
     match item, body with
     | Some(item), Some(body) ->
       let checked(name: String, n: Int64): Option<AtRestTypeChecker.StaticType> =
         item.bindings
-        |> Stdlib.List.filter(fun b -> b.name == name)
-        |> Stdlib.List.getAt(n)
-        |> Stdlib.Option.map(fun b -> b.typ)
+        |> List.filter(fun b -> b.name == name)
+        |> List.getAt(n)
+        |> Option.map(fun b -> b.typ)
 
       let (hints, _) =
         Syntax.bindsIn(Syntax.Node.E(body.body))
-        |> Stdlib.List.fold(([], Stdlib.Dict.empty), fun((hints, seen), (name, r, shown)) ->
-          let n = Stdlib.Dict.get(seen, name) |> Stdlib.Option.withDefault(0)
+        |> List.fold(([], Dict.empty), fun((hints, seen), (name, r, shown)) ->
+          let n = Dict.get(seen, name) |> Option.withDefault(0)
           let hint =
-            match shown, checked(name, n)
-                  |> Stdlib.Option.andThen(fun t -> typeText(branchId, t)) with
+            match shown, checked(name, n) |> Option.andThen(fun t -> typeText(branchId, t)) with
             | Shows, Some(text) -> [ (r.end_, ": " + text) ]
             | _ -> []
 
-          (Stdlib.List.concat(hints, hint), Stdlib.Dict.set(seen, name, n + 1)))
+          (List.concat(hints, hint), Dict.set(seen, name, n + 1)))
 
       hints
     | _ -> [])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 // --- checking only what changed ---
@@ -302,7 +299,7 @@ let check(
   previous: Option<Analysis>,
   ops: List<ProgramTypes.PackageOp>)
   : AtRestTypeChecker.Report =
-  let traitsOrImpls = Stdlib.List.any(ops, fun op ->
+  let traitsOrImpls = List.any(ops, fun op ->
     match op with
     | AddTrait(_) | AddTraitImpl(_) -> true
     | _ -> false)
@@ -311,27 +308,26 @@ let check(
     match previous with
     | Some(p) ->
       if traitsOrImpls then
-        Stdlib.Dict.empty
+        Dict.empty
       else
         p.checked
-        |> Stdlib.List.map(fun i ->
-          (ProgramTypes.hashToString(ProgramTypes.Reference.hash(i.item)), i))
-        |> Stdlib.Dict.fromList
-    | None -> Stdlib.Dict.empty
+        |> List.map(fun i -> (ProgramTypes.hashToString(ProgramTypes.Reference.hash(i.item)), i))
+        |> Dict.fromList
+    | None -> Dict.empty
 
   let isKnown(op: ProgramTypes.PackageOp): Bool =
     match hashOf(op) with
-    | Some(h) -> Stdlib.Dict.containsKey(known, ProgramTypes.hashToString(h))
+    | Some(h) -> Dict.containsKey(known, ProgramTypes.hashToString(h))
     | None -> false
 
-  let (kept, fresh) = Stdlib.List.partition(ops, fun op -> isKnown(op))
+  let (kept, fresh) = List.partition(ops, fun op -> isKnown(op))
   let pool =
     kept
-    |> Stdlib.List.fold(AtRestTypeChecker.Environment.emptyClosure(), fun(c, op) ->
+    |> List.fold(AtRestTypeChecker.Environment.emptyClosure(), fun(c, op) ->
       match op with
-      | AddType(t) -> { c with types = Stdlib.Dict.set(c.types, t.hash, t) }
-      | AddValue(v) -> { c with values = Stdlib.Dict.set(c.values, v.hash, v) }
-      | AddFn(f) -> { c with fns = Stdlib.Dict.set(c.fns, f.hash, f) }
+      | AddType(t) -> { c with types = Dict.set(c.types, t.hash, t) }
+      | AddValue(v) -> { c with values = Dict.set(c.values, v.hash, v) }
+      | AddFn(f) -> { c with fns = Dict.set(c.fns, f.hash, f) }
       | _ -> c)
 
   let report =
@@ -341,13 +337,13 @@ let check(
 
   let keptReports =
     kept
-    |> Stdlib.List.filterMap(hashOf)
-    |> Stdlib.List.filterMap(fun h -> Stdlib.Dict.get(known, ProgramTypes.hashToString(h)))
+    |> List.filterMap(hashOf)
+    |> List.filterMap(fun h -> Dict.get(known, ProgramTypes.hashToString(h)))
 
   match keptReports with
   | [] -> report
   | _ ->
-    { AtRestTypeChecker.Run.reportItems(Stdlib.List.concat(keptReports, report.items)) with
+    { AtRestTypeChecker.Run.reportItems(List.concat(keptReports, report.items)) with
         warnings = report.warnings }
 
 
@@ -375,14 +371,13 @@ let analyse(session: Session, doc: Document): Analysis =
   let branchId = session.state.branchId
   let ctx = Names.context(branchId, doc.uri)
   let (parsed, syntax) = Parser.Parse.parse(Parser.FileKind.Script, doc.text)
-  let syntaxDiagnostics =
-    Stdlib.List.map(syntax, fun d ->
-      let message =
-        match d.hint with
-        | Some(hint) -> d.message + "\n" + hint
-        | None -> d.message
+  let syntaxDiagnostics = List.map(syntax, fun d ->
+    let message =
+      match d.hint with
+      | Some(hint) -> d.message + "\n" + hint
+      | None -> d.message
 
-      diagnostic(Lsp.Severity.Error, d.range, Some(d.code), message))
+    diagnostic(Lsp.Severity.Error, d.range, Some(d.code), message))
 
   let empty =
     Analysis
@@ -408,7 +403,7 @@ let analyse(session: Session, doc: Document): Analysis =
       let report = check(branchId, doc.previous, ops)
       let names =
         unresolved
-        |> Stdlib.List.map(fun((r, name, err)) ->
+        |> List.map(fun((r, name, err)) ->
           diagnostic(
             Lsp.Severity.Warning,
             r,
@@ -418,12 +413,50 @@ let analyse(session: Session, doc: Document): Analysis =
       { empty with
           parsed = Some(file)
           diagnostics =
-            Stdlib.List.flatten(
-              [ syntaxDiagnostics, names, checkerDiagnostics(sf.range, srcs, report) ])
+            List.flatten(
+              [ syntaxDiagnostics
+                names
+                checkerDiagnostics(sf.range, srcs, report)
+                approvals(branchId, doc) ])
           typeHints = typeHints(branchId, file, srcs, report)
           ops = ops
           checked = report.items }
     | _ -> { empty with parsed = Some(file) }
+
+
+/// On a store function whose access is not approved: what a run would be refused, on its name,
+/// with the line that approves it (the quick fix shows it). Only for the stored version, since
+/// an approval is for one version.
+let approvals(branchId: Uuid, doc: Document): List<Lsp.Diagnostic> =
+  match Names.storeFn(doc.uri) with
+  | None -> []
+  | Some(loc) ->
+    match PackageManager.Function.find(branchId, loc) with
+    | None -> []
+    | Some(hash) ->
+      let name = Live.entryName(loc)
+      match Surface.unapproved(name, ProgramTypes.hashToString(hash)) with
+      | [] -> []
+      | missing ->
+        let rules = Cli.Compile.Approval.rulesText(missing)
+        let (line, column) =
+          String.split(doc.text, "\n")
+          |> List.indexedMap(fun(i, l) -> (i, l))
+          |> List.findFirst(fun((_, l)) -> String.startsWith(l, "let " + loc.name))
+          |> Option.map(fun((i, _)) -> (i, 4))
+          |> Option.withDefault((0, 0))
+
+        let at(c: Int64): Lsp.Position = Lsp.Position { line = line, character = c }
+        [ Lsp.Diagnostic
+            { range = Lsp.Range { start = at(column), end = at(column + String.length(loc.name)) }
+              severity = Lsp.Severity.Information
+              code = Some("needs-approval")
+              message =
+                $"A run of {name} is refused until its access is approved: {rules}. To approve:\n  {Surface.approveLine(name, missing)}"
+              data =
+                Some(
+                  Json.Object(
+                    [ ("approveFor", Json.String(name)), ("rules", Json.String(rules)) ])) } ]
 
 
 /// The document's parse: the analysis's, or a fresh one while typing has not paused.
@@ -435,4 +468,4 @@ let parsed(doc: Document): Option<WrittenTypes.ParsedFile> =
 
 /// The local written at <param at>: where it is bound, and every place it occurs.
 let localAt(doc: Document, at: Lsp.Position): Option<(Parser.Range * List<Syntax.Occurrence>)> =
-  parsed(doc) |> Stdlib.Option.andThen(fun file -> Syntax.localAt(file, at.line, at.character))
+  parsed(doc) |> Option.andThen(fun file -> Syntax.localAt(file, at.line, at.character))

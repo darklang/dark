@@ -11,6 +11,11 @@ and the package store as documents you can edit.
 - Above a store function: run it, its recorded runs and their timing, its effects, its tests.
   Beside each call: the value it gave in the newest run.
 - The status bar shows your branch and draft; click it to switch branch or commit.
+- Views for Review (your draft, item by item, with risk, tests and new access), Secrets (names
+  and whether each is set, never a value) and Recent runs.
+- The Test Explorer runs package tests; failures show on the test.
+- Access a function needs that isn't approved shows on its name. The quick fix types the
+  `dark permissions approve` line into the terminal; you press Enter.
 
 `docs/editors.md` in the repository describes the server and every feature.
 

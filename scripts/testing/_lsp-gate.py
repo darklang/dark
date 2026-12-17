@@ -52,8 +52,12 @@ class Server:
     def send(self, message):
         message = {"jsonrpc": "2.0", **message}
         body = json.dumps(message).encode()
-        self.proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
-        self.proc.stdin.flush()
+        try:
+            self.proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+            self.proc.stdin.flush()
+        except BrokenPipeError:
+            time.sleep(0.5)
+            raise Failure(f"the server stopped; its log ends: {self.log[-3000:].decode(errors='replace')}")
 
     def notify(self, method, params=None):
         self.send({"method": method, "params": params or {}})
@@ -490,6 +494,61 @@ def run(cli):
         check([l["target"] for l in links] == ["darkfs:/Darklang/Stdlib/List/map.fn.dark", "darkfs:/Darklang/Stdlib/Option/Option.type.dark"], f"links: {links}")
         check(links[0]["range"]["start"] == {"line": 0, "character": 13}, f"link range: {links[0]}")
         checked.append("names in doc comments link to their items")
+
+        # Tests: listed under a module, run by a command whose result is `test run --json`'s, and
+        # offered as a lens over the function they test.
+        dark("fn", "/LspGate.T.inc", "(x: Int64): Int64 = x + 1")
+        dark("test", "add", "/LspGate.T.Tests.incGood", "LspGate.T.inc(1) |> Stdlib.Test.equal(2)")
+        dark("test", "add", "/LspGate.T.Tests.incBad", "LspGate.T.inc(1) |> Stdlib.Test.equal(3)")
+        listed = s.request("dark/tests", {"path": ["LspGate"]})["result"]
+        names = sorted(t["name"] for t in listed)
+        check(names == ["LspGate.T.Tests.incBad", "LspGate.T.Tests.incGood"], f"dark/tests: {listed}")
+        check(all(t["uri"].startswith("darkfs:/LspGate/T/Tests/") for t in listed), f"test documents: {listed}")
+        ran = s.request("workspace/executeCommand", {"command": "dark.runTests", "arguments": names}, timeout=120)["result"]
+        status = {t["name"]: t["status"] for t in ran["tests"]}
+        check(ran["passed"] == 1 and ran["failed"] == 1 and set(status.values()) == {"passed", "failed"}, f"dark.runTests: {ran}")
+        shown = s.wait(lambda m: m.get("method") == "window/showMessage", 30, "the run's summary")
+        check("1 failed, 1 passed" in shown["params"]["message"], f"summary: {shown}")
+        check("dark.runTests" in caps.get("executeCommandProvider", {}).get("commands", []), f"commands: {caps}")
+        uri = "darkfs:/LspGate/T/inc.fn.dark"
+        s.open(uri, s.request("dark/fs/read", {"uri": uri})["result"])
+        s.diagnostics(uri)
+        lens = [l["command"] for l in s.request("textDocument/codeLens", {"textDocument": {"uri": uri}})["result"] if l["command"]["command"] == "dark.runTests"]
+        check(lens and sorted(lens[0]["arguments"]) == names, f"test lens: {lens}")
+        checked.append("tests: listed by module, run by a command with each result, and a lens over the function")
+
+        # A function whose access is not approved says so on its name, and the fix only shows the
+        # line that approves it: nothing is granted.
+        dark("fn", "/LspGate.T.readIt", "(): String = Stdlib.Cli.File.readText(\"/tmp/x\") |> Stdlib.Result.withDefault(\"\")")
+        uri = "darkfs:/LspGate/T/readIt.fn.dark"
+        s.open(uri, s.request("dark/fs/read", {"uri": uri})["result"])
+        d = [x for x in s.diagnostics(uri) if x.get("code") == "needs-approval"]
+        check(d and d[0]["severity"] == 3 and "file-read" in d[0]["message"], f"needs approval: {d}")
+        acts = s.request("textDocument/codeAction", {"textDocument": {"uri": uri}, "range": d[0]["range"], "context": {"diagnostics": d}})["result"]
+        [act] = [a for a in acts if a.get("command", {}).get("command") == "dark.approve"]
+        before = dark("permissions", "approved")
+        said = s.request("workspace/executeCommand", {"command": "dark.approve", "arguments": act["command"]["arguments"]})["result"]
+        check(said["command"] == "dark permissions approve --for LspGate.T.readIt 'file-read'", f"the approve line: {said}")
+        check(dark("permissions", "approved") == before, "running the approve action granted something")
+        checked.append("unapproved access: a note on the function, and a fix that only shows the approve line")
+
+        # Review, secrets and recent runs, for the editor's views.
+        review = s.request("dark/review")["result"]
+        check(any(i["name"] == "LspGate.T.inc" for i in review["items"]), f"review: {str(review)[:400]}")
+        put = subprocess.run([cli, "secrets", "set", "LspGate.T.token", ":", "String"], input="hunter2-very-secret\n", capture_output=True, text=True)
+        check(put.returncode == 0, f"dark secrets set: {put.stdout}{put.stderr}")
+        secrets = s.request("dark/secrets")["result"]
+        mine = [x for x in secrets if x["name"] == "LspGate.T.token"]
+        check(mine and mine[0]["set"] and mine[0]["version"] == 1, f"secrets: {secrets}")
+        check("hunter2" not in json.dumps(secrets) and all("peek" not in x for x in secrets), f"a secret's value reached the editor: {secrets}")
+        recent = s.request("dark/traces/recent", {"limit": 5})["result"]
+        check(recent and recent[0]["status"] and any(r["fn"] == "LspGate.T.twice" and "?trace=" in r["uri"] for r in recent), f"recent runs: {recent}")
+        checked.append("review, secrets (names and status only) and recent runs for the views")
+
+        # Workspace symbols also answer by signature, as `dark search bytes to string` does.
+        found = s.request("workspace/symbol", {"query": "string -> int"})["result"]
+        check(any(f["name"] == "parse" and "Int64" in f["containerName"] for f in found), f"by signature: {found[:8]}")
+        checked.append("workspace symbols answer by signature too")
 
         # Requests are answered beside the loop: many at once all come back, each once, and a
         # cancelled one is answered as cancelled or with its result.

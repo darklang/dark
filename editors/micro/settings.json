@@ -1,0 +1,4 @@
+{
+  "lsp.server": "darklang=dark lsp",
+  "lsp.formatOnSave": false
+}

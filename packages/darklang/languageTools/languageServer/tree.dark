@@ -2,7 +2,7 @@
 /// what `dark ls` lists: deprecated items and `__` helpers are left out.
 module Darklang.LanguageTools.LanguageServer.Tree
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 let entry(name: String, kind: String, uri: String): Json =
@@ -24,15 +24,15 @@ let children(branchId: Uuid, path: List<String>): Json =
       sets,
       Cli.Packages.Query.Deprecated.Hide,
       Cli.Packages.Query.Internal.Hide)
-    |> Stdlib.List.map(fun((name, _)) -> name)
+    |> List.map(fun((name, _)) -> name)
 
-  let implNames = Stdlib.List.map(impls, fun((name, _)) -> name)
+  let implNames = List.map(impls, fun((name, _)) -> name)
   let modules =
     subs
-    |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(Stdlib.List.contains(implNames, name)))
+    |> List.filter(fun name -> Bool.not(List.contains(implNames, name)))
     |> Cli.Packages.Query.withoutInternalNames
-    |> Stdlib.List.map(fun name ->
-      let at = Stdlib.List.append(path, name)
+    |> List.map(fun name ->
+      let at = List.append(path, name)
       entry(name, "module", Names.moduleUri(at)))
 
   let items(names: List<String>, kind: ProgramTypes.ItemKind): List<Json> =
@@ -40,11 +40,11 @@ let children(branchId: Uuid, path: List<String>): Json =
     | [] -> []
     | [owner, ...modules] ->
       names
-      |> Stdlib.List.map(fun name ->
+      |> List.map(fun name ->
         let loc = ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }
         entry(name, ProgramTypes.ItemKind.toString(kind), Names.uriOf(loc, kind)))
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ modules
       items(shown(types), ProgramTypes.ItemKind.Type)
       items(shown(traits), ProgramTypes.ItemKind.Trait)

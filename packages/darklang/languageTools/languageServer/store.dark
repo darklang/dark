@@ -2,7 +2,7 @@
 /// and draft for the status bar.
 module Darklang.LanguageTools.LanguageServer.Store
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 /// A store document's text. `?trace=<id>` on a function's URI asks for that run's document: the
@@ -10,11 +10,10 @@ type Json = Stdlib.AltJson.Json
 let read(branchId: Uuid, params: Json): Json =
   let text =
     match Lsp.Read.string(params, [ "uri" ])
-          |> Stdlib.Option.map(fun uri -> Stdlib.String.split(uri, "?trace=")) with
+          |> Option.map(fun uri -> String.split(uri, "?trace=")) with
     | Some([uri]) -> Names.source(branchId, uri)
     | Some([uri, traceId]) ->
-      Names.storeFn(uri)
-      |> Stdlib.Option.andThen(fun loc -> Lens.traceDocument(branchId, loc, traceId))
+      Names.storeFn(uri) |> Option.andThen(fun loc -> Lens.traceDocument(branchId, loc, traceId))
     | _ -> None
 
   match text with
@@ -25,7 +24,7 @@ let read(branchId: Uuid, params: Json): Json =
 let tree(branchId: Uuid, params: Json): Json =
   let path =
     Lsp.Read.list(params, [ "path" ])
-    |> Stdlib.List.filterMap(fun s ->
+    |> List.filterMap(fun s ->
       match s with
       | String(s) -> Some(s)
       | _ -> None)
@@ -34,7 +33,7 @@ let tree(branchId: Uuid, params: Json): Json =
 
 
 let traces(branchId: Uuid, params: Json): Json =
-  match Lsp.Read.string(params, [ "uri" ]) |> Stdlib.Option.andThen(Names.storeFn) with
+  match Lsp.Read.string(params, [ "uri" ]) |> Option.andThen(Names.storeFn) with
   | Some(loc) -> Lens.runs(branchId, loc)
   | None -> Json.Array([])
 
@@ -43,8 +42,8 @@ let traces(branchId: Uuid, params: Json): Json =
 let write(branchId: Uuid, params: Json): Json =
   Edits.save(
     branchId,
-    Lsp.Read.string(params, [ "uri" ]) |> Stdlib.Option.withDefault(""),
-    Lsp.Read.string(params, [ "text" ]) |> Stdlib.Option.withDefault(""))
+    Lsp.Read.string(params, [ "uri" ]) |> Option.withDefault(""),
+    Lsp.Read.string(params, [ "text" ]) |> Option.withDefault(""))
 
 
 let methods(): List<Lsp.Method<State, Analysis.Analysis>> =

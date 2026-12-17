@@ -14,14 +14,13 @@ type Parsed =
 
 
 let parse(text: String): Parsed =
-  Stdlib.String.split(text, "\n")
-  |> Stdlib.List.indexedMap(fun(n, line) -> (n, Stdlib.String.split(line, " = ")))
-  |> Stdlib.List.fold(Parsed { lines = [], bad = [] }, fun(p, (n, parts)) ->
+  String.split(text, "\n")
+  |> List.indexedMap(fun(n, line) -> (n, String.split(line, " = ")))
+  |> List.fold(Parsed { lines = [], bad = [] }, fun(p, (n, parts)) ->
     match parts with
     | [""] -> p
-    | [name, value] ->
-      { p with lines = Stdlib.List.append(p.lines, Line { name = name, value = value }) }
-    | _ -> { p with bad = Stdlib.List.append(p.bad, n) })
+    | [name, value] -> { p with lines = List.append(p.lines, Line { name = name, value = value }) }
+    | _ -> { p with bad = List.append(p.bad, n) })
 
 
 let warning(line: Int64): Diagnostic =
@@ -37,15 +36,14 @@ let hover(_: Session<Unit, Parsed>, doc: Document<Parsed>, at: Position): Option
   match analysis(doc), Text.wordAt(doc.text, at) with
   | Some(parsed), Some(word) ->
     parsed.lines
-    |> Stdlib.List.findFirst(fun l -> l.name == word)
-    |> Stdlib.Option.map(fun l -> Hover { markdown = $"`{l.name}` is {l.value}", range = None })
+    |> List.findFirst(fun l -> l.name == word)
+    |> Option.map(fun l -> Hover { markdown = $"`{l.name}` is {l.value}", range = None })
   | _ -> None
 
 
 let names(_: Session<Unit, Parsed>, doc: Document<Parsed>, _: Position): List<CompletionItem> =
   match analysis(doc) with
-  | Some(parsed) ->
-    Stdlib.List.map(parsed.lines, fun l -> completion(l.name, CompletionKind.Variable))
+  | Some(parsed) -> List.map(parsed.lines, fun l -> completion(l.name, CompletionKind.Variable))
   | None -> []
 
 
@@ -55,7 +53,7 @@ let server(): Server<Unit, Parsed> =
         Some(
           Analyser
             { analyse = (fun(_, doc) -> parse(doc.text))
-              diagnostics = (fun parsed -> Stdlib.List.map(parsed.bad, warning)) })
+              diagnostics = (fun parsed -> List.map(parsed.bad, warning)) })
       handlers =
         { noHandlers() with
             hover = Some(hover)

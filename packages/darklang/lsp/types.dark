@@ -4,7 +4,7 @@
 /// fields nobody sets are left out.
 module Darklang.Lsp
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 /// A column counts UTF-16 units, as the protocol's default encoding does.
@@ -185,7 +185,10 @@ type CodeAction =
 
     preferred: Bool
 
-    edit: WorkspaceEdit }
+    edit: WorkspaceEdit
+
+    /// Run after the edit, or instead of it when the edit is empty.
+    command: Option<Command> }
 
 
 type DocumentLink =
@@ -223,7 +226,7 @@ module Read =
     | [key, ...rest] ->
       match json with
       | Object(fields) ->
-        Stdlib.AltJson.Helpers.getValue(key, fields) |> Stdlib.Option.andThen(fun j -> at(j, rest))
+        AltJson.Helpers.getValue(key, fields) |> Option.andThen(fun j -> at(j, rest))
       | _ -> None
 
 
@@ -258,8 +261,8 @@ module Read =
 
 
   let range(json: Json): Option<Range> =
-    match at(json, [ "start" ]) |> Stdlib.Option.andThen(position), at(json, [ "end" ])
-          |> Stdlib.Option.andThen(position) with
+    match at(json, [ "start" ]) |> Option.andThen(position), at(json, [ "end" ])
+          |> Option.andThen(position) with
     | Some(s), Some(e) -> Some(Range { start = s, end = e })
     | _ -> None
 
@@ -273,13 +276,13 @@ module Read =
 
 
   let diagnostic(json: Json): Option<Diagnostic> =
-    range(at(json, [ "range" ]) |> Stdlib.Option.withDefault(Json.Null))
-    |> Stdlib.Option.map(fun r ->
+    range(at(json, [ "range" ]) |> Option.withDefault(Json.Null))
+    |> Option.map(fun r ->
       Diagnostic
         { range = r
-          severity = severity(int(json, [ "severity" ]) |> Stdlib.Option.withDefault(1))
+          severity = severity(int(json, [ "severity" ]) |> Option.withDefault(1))
           code = string(json, [ "code" ])
-          message = string(json, [ "message" ]) |> Stdlib.Option.withDefault("")
+          message = string(json, [ "message" ]) |> Option.withDefault("")
           data = at(json, [ "data" ]) })
 
 
@@ -299,8 +302,8 @@ module Read =
   /// An item as the editor sends it back to be resolved.
   let completionItem(json: Json): CompletionItem =
     { completion(
-        string(json, [ "label" ]) |> Stdlib.Option.withDefault(""),
-        completionKind(int(json, [ "kind" ]) |> Stdlib.Option.withDefault(1))) with
+        string(json, [ "label" ]) |> Option.withDefault(""),
+        completionKind(int(json, [ "kind" ]) |> Option.withDefault(1))) with
         detail = string(json, [ "labelDetails", "detail" ])
         description = string(json, [ "labelDetails", "description" ])
         sortText = string(json, [ "sortText" ])
@@ -308,12 +311,12 @@ module Read =
         documentation = string(json, [ "documentation", "value" ])
         command =
           string(json, [ "command", "command" ])
-          |> Stdlib.Option.map(fun c ->
+          |> Option.map(fun c ->
             Command
-              { title = string(json, [ "command", "title" ]) |> Stdlib.Option.withDefault("")
+              { title = string(json, [ "command", "title" ]) |> Option.withDefault("")
                 command = c
                 arguments = list(json, [ "command", "arguments" ]) })
-        data = at(json, [ "data" ]) |> Stdlib.Option.withDefault(Json.Null) }
+        data = at(json, [ "data" ]) |> Option.withDefault(Json.Null) }
 
 
 /// Each record as the JSON the protocol sends.
@@ -325,7 +328,7 @@ module Write =
 
 
   let strings(xs: List<String>): Json =
-    Json.Array(Stdlib.List.map(xs, fun x -> Json.String(x)))
+    Json.Array(List.map(xs, fun x -> Json.String(x)))
 
 
   let position(p: Position): Json =
@@ -347,8 +350,8 @@ module Write =
   let workspaceEdit(e: WorkspaceEdit): Json =
     let changes =
       e.changes
-      |> Stdlib.List.filter(fun((_, edits)) -> Stdlib.Bool.not(Stdlib.List.isEmpty(edits)))
-      |> Stdlib.List.map(fun((uri, edits)) -> (uri, Json.Array(Stdlib.List.map(edits, textEdit))))
+      |> List.filter(fun((_, edits)) -> Bool.not(List.isEmpty(edits)))
+      |> List.map(fun((uri, edits)) -> (uri, Json.Array(List.map(edits, textEdit))))
 
     Json.Object([ ("changes", Json.Object(changes)) ])
 
@@ -375,21 +378,38 @@ module Write =
   /// <param source> names the server, as the editor shows beside the message.
   let diagnostic(source: String, d: Diagnostic): Json =
     Json.Object(
-      Stdlib.List.flatten(
+      List.flatten(
         [ [ ("range", range(d.range))
             ("severity", Json.Integer(severity(d.severity)))
             ("source", Json.String(source)) ]
 
-          optional("code", d.code |> Stdlib.Option.map(fun c -> Json.String(c)))
+          optional("code", d.code |> Option.map(fun c -> Json.String(c)))
           [ ("message", Json.String(d.message)) ]
           optional("data", d.data) ]))
 
 
   let hover(h: Hover): Json =
     Json.Object(
-      Stdlib.List.concat(
+      List.concat(
         [ ("contents", markdown(h.markdown)) ],
-        optional("range", h.range |> Stdlib.Option.map(range))))
+        optional("range", h.range |> Option.map(range))))
+
+
+  /// A hover for an editor that shows text, not markdown: no fences, no backticks.
+  let plainHover(h: Hover): Json =
+    let text =
+      String.split(h.markdown, "\n")
+      |> List.filter(fun line -> Bool.not(String.startsWith(line, "```")))
+      |> String.join("\n")
+      |> String.replaceAll("`", "")
+      |> String.trim
+
+    Json.Object(
+      List.concat(
+        [ (
+            "contents",
+            Json.Object([ ("kind", Json.String("plaintext")), ("value", Json.String(text)) ])) ],
+        optional("range", h.range |> Option.map(range))))
 
 
   let completionKind(k: CompletionKind): Int64 =
@@ -407,11 +427,10 @@ module Write =
 
   let completionItem(c: CompletionItem): Json =
     let string(key: String, value: Option<String>): List<(String * Json)> =
-      optional(key, value |> Stdlib.Option.map(fun s -> Json.String(s)))
+      optional(key, value |> Option.map(fun s -> Json.String(s)))
 
     let details =
-      match Stdlib.List.flatten(
-              [ string("detail", c.detail), string("description", c.description) ]) with
+      match List.flatten([ string("detail", c.detail), string("description", c.description) ]) with
       | [] -> []
       | fields -> [ ("labelDetails", Json.Object(fields)) ]
 
@@ -421,13 +440,13 @@ module Write =
       | None -> []
 
     Json.Object(
-      Stdlib.List.flatten(
+      List.flatten(
         [ [ ("label", Json.String(c.label)), ("kind", Json.Integer(completionKind(c.kind))) ]
           details
           string("sortText", c.sortText)
           snippet
-          optional("documentation", c.documentation |> Stdlib.Option.map(markdown))
-          optional("command", c.command |> Stdlib.Option.map(command))
+          optional("documentation", c.documentation |> Option.map(markdown))
+          optional("command", c.command |> Option.map(command))
           [ ("data", c.data) ] ]))
 
 
@@ -435,19 +454,19 @@ module Write =
     let parameter(p: ParameterInformation): Json =
       let (from, to) = p.label
       Json.Object(
-        Stdlib.List.concat(
+        List.concat(
           [ ("label", Json.Array([ Json.Integer(from), Json.Integer(to) ])) ],
-          optional("documentation", p.documentation |> Stdlib.Option.map(markdown))))
+          optional("documentation", p.documentation |> Option.map(markdown))))
 
     Json.Object(
       [ (
           "signatures",
           Json.Array(
             [ Json.Object(
-                Stdlib.List.flatten(
+                List.flatten(
                   [ [ ("label", Json.String(s.label)) ]
-                    optional("documentation", s.documentation |> Stdlib.Option.map(markdown))
-                    [ ("parameters", Json.Array(Stdlib.List.map(s.parameters, parameter))) ] ])) ]))
+                    optional("documentation", s.documentation |> Option.map(markdown))
+                    [ ("parameters", Json.Array(List.map(s.parameters, parameter))) ] ])) ]))
 
         ("activeSignature", Json.Integer(0))
         ("activeParameter", Json.Integer(s.activeParameter)) ])
@@ -471,7 +490,7 @@ module Write =
         ("kind", Json.Integer(symbolKind(s.kind)))
         ("range", range(s.range))
         ("selectionRange", range(s.selectionRange))
-        ("children", Json.Array(Stdlib.List.map(s.children, documentSymbol))) ])
+        ("children", Json.Array(List.map(s.children, documentSymbol))) ])
 
 
   let symbolInformation(s: SymbolInformation): Json =
@@ -494,7 +513,7 @@ module Write =
 
   let foldingRange(f: FoldingRange): Json =
     Json.Object(
-      Stdlib.List.concat(
+      List.concat(
         [ ("startLine", Json.Integer(f.startLine)), ("endLine", Json.Integer(f.endLine)) ],
         if f.comment then [ ("kind", Json.String("comment")) ] else []))
 
@@ -502,7 +521,7 @@ module Write =
   /// Ranges from the outermost in, as the chain of parents the protocol wants.
   let selectionRange(ranges: List<Range>): Json =
     ranges
-    |> Stdlib.List.fold(Json.Null, fun(parent, r) ->
+    |> List.fold(Json.Null, fun(parent, r) ->
       match parent with
       | Null -> Json.Object([ ("range", range(r)) ])
       | _ -> Json.Object([ ("range", range(r)), ("parent", parent) ]))
@@ -511,13 +530,13 @@ module Write =
   let inlayHint(h: InlayHint): Json =
     let kind =
       h.kind
-      |> Stdlib.Option.map(fun k ->
+      |> Option.map(fun k ->
         match k with
         | Type -> Json.Integer(1)
         | Parameter -> Json.Integer(2))
 
     Json.Object(
-      Stdlib.List.flatten(
+      List.flatten(
         [ [ ("position", position(h.position)), ("label", Json.String(h.label)) ]
           optional("kind", kind)
           if h.paddingLeft then [ ("paddingLeft", Json.Bool(true)) ] else [] ]))
@@ -531,9 +550,13 @@ module Write =
     Json.Object(
       [ ("title", Json.String(a.title))
         ("kind", Json.String(a.kind))
-        ("diagnostics", Json.Array(Stdlib.List.map(a.diagnostics, fun d -> diagnostic(source, d))))
+        ("diagnostics", Json.Array(List.map(a.diagnostics, fun d -> diagnostic(source, d))))
         ("isPreferred", Json.Bool(a.preferred))
-        ("edit", workspaceEdit(a.edit)) ])
+        ("edit", workspaceEdit(a.edit)) ]
+      |> List.concat(
+        (match a.command with
+         | Some(c) -> [ ("command", command(c)) ]
+         | None -> [])))
 
 
   let documentLink(l: DocumentLink): Json =
@@ -544,22 +567,21 @@ module Write =
   let tokens(tokens: List<Token>): Json =
     let (data, _, _) =
       tokens
-      |> Stdlib.List.fold(([], 0, 0), fun((acc, lastLine, lastStart), t) ->
+      |> List.fold(([], 0, 0), fun((acc, lastLine, lastStart), t) ->
         let deltaLine = t.line - lastLine
         let deltaStart = if deltaLine == 0 then t.start - lastStart else t.start
         let numbers =
-          [ deltaLine, deltaStart, t.length, t.tokenType, 0 ]
-          |> Stdlib.List.map(fun n -> Json.Integer(n))
+          [ deltaLine, deltaStart, t.length, t.tokenType, 0 ] |> List.map(fun n -> Json.Integer(n))
 
-        (Stdlib.List.prepend(acc, numbers), t.line, t.start))
+        (List.prepend(acc, numbers), t.line, t.start))
 
     Json.Object(
       [ (
           "data",
           Json.Array(
             data
-            |> Stdlib.List.reverse
-            |> Stdlib.List.flatten)) ])
+            |> List.reverse
+            |> List.flatten)) ])
 
 
 /// The whole of line <param n>.

@@ -1,0 +1,228 @@
+/// The rest of dark, for an editor: tests, review, secrets, recent runs, and what a function
+/// needs approved. Each is a `dark/*` request or a command (`workspace/executeCommand`) with
+/// plain JSON, so any editor can use it. Nothing here grants anything or reads a secret's value.
+module Darklang.LanguageTools.LanguageServer.Surface
+
+type Json = AltJson.Json
+
+
+let strings(xs: List<String>): Json =
+  Json.Array(List.map(xs, fun x -> Json.String(x)))
+
+
+let stringArgs(args: List<Json>): List<String> =
+  args
+  |> List.filterMap(fun a ->
+    match a with
+    | String(s) -> Some(s)
+    | _ -> None)
+
+
+/// Run a CLI command in this process and read the JSON it answers with.
+let cliJson(branchId: Uuid, command: String, args: List<String>): Result<Json, String> =
+  let state = { Cli.initState() with currentBranchId = branchId, nonInteractive = true }
+  let (_, printed) =
+    Cli.Output.capture(Cli.Output.Echo.Hidden, fun () ->
+      Cli.Registry.executeCommand(command, state, args))
+
+  let text = Edits.withoutColour(printed)
+  match String.indexOf(text, "{") with
+  | Some(at) ->
+    AltJson.parse(String.dropFirst(text, at)) |> Result.mapError(fun _ -> String.trim(text))
+  | None -> Error(String.trim(text))
+
+
+// --- tests ---
+
+/// `dark/tests`: every live test under <param prefix> (a module path; all of them when empty),
+/// with the filter that runs it and the document it opens as.
+let tests(branchId: Uuid, prefix: List<String>): Json =
+  Cli.Packages.Test.testItemsUnder(branchId, prefix)
+  |> List.map(fun((path, item)) ->
+    Json.Object(
+      [ ("path", strings(path))
+        ("name", Json.String(Cli.Packages.Test.groupedPath(item)))
+        ("uri", Json.String(Names.uriOf(item.location, ProgramTypes.ItemKind.Test))) ]))
+  |> Json.Array
+
+
+/// `dark.runTests`: run the tests <param names> select, as `dark test run` does, and say how they
+/// went. The result is `test run --json`'s.
+let runTests(branchId: Uuid, names: List<String>): Result<Json, String> =
+  match cliJson(branchId, "test", List.concat([ "run", "--json" ], names)) with
+  | Ok(result) ->
+    let count(key: String): Int64 = Lsp.Read.int(result, [ key ]) |> Option.withDefault(0)
+    let failed = count("failed")
+    let passed = count("passed")
+    if failed > 0 then
+      let first =
+        Lsp.Read.list(result, [ "tests" ])
+        |> List.findFirst(fun t -> Lsp.Read.string(t, [ "status" ]) != Some("passed"))
+        |> Option.andThen(fun t -> Lsp.Read.string(t, [ "name" ]))
+        |> Option.withDefault("")
+
+      Lsp.showMessage(
+        Lsp.MessageKind.Problem,
+        $"{display(failed)} failed, {display(passed)} passed: {first}")
+    else
+      Lsp.showMessage(Lsp.MessageKind.Note, $"{display(passed)} passed")
+
+    Ok(result)
+  | Error(e) -> Error(e)
+
+
+// --- review ---
+
+/// `dark/review`: what `dark review --json` says, for the draft or for the branch <param branch>.
+let review(branchId: Uuid, branch: Option<String>): Result<Json, String> =
+  let args =
+    match branch with
+    | Some(b) -> [ b, "--json" ]
+    | None -> [ "--json" ]
+
+  cliJson(branchId, "review", args)
+
+
+// --- secrets ---
+
+/// `dark/secrets`: each declared secret, whether it has a value here and since when, the code
+/// that uses it and the rules that let code use it. Never a value, nor a peek at one.
+let secrets(branchId: Uuid): Json =
+  let held = Cli.Secrets.__heldOrEmpty()
+  Cli.Secrets.declaredOn(branchId)
+  |> List.map(fun d ->
+    let versions =
+      match Cli.Secrets.__heldFor(held, d) with
+      | Some(h) -> h.versions
+      | None -> []
+
+    let current =
+      match versions with
+      | [v, ...] ->
+        [ ("version", Json.Integer(v.number))
+          ("setAgo", Json.String(Cli.RelativeTime.ago(v.setAt))) ]
+      | [] -> []
+
+    Json.Object(
+      List.concat(
+        [ ("name", Json.String(d.name))
+          ("kind", Json.String(Cli.Secrets.__kindWord(d.secret.kind)))
+          ("set", Json.Bool(Bool.not(List.isEmpty(versions))))
+          ("usedBy", strings(Cli.Secrets.usedBy(branchId, d)))
+          ("grants", strings(Cli.Secrets.grantsFor(d.name)))
+          ("uri", Json.String(Names.uriOf(d.location, ProgramTypes.ItemKind.Secret))) ],
+        current)))
+  |> Json.Array
+
+
+// --- recent runs ---
+
+/// `dark/traces/recent`: the newest runs, each with the function it was a call of, when that
+/// can be named, and the document that shows it with its values.
+let recentTraces(branchId: Uuid, limit: Int64): Json =
+  Tracing.Store.list(limit)
+  |> List.map(fun t ->
+    let fn = Cli.Tracing.rootFn(branchId, t)
+    let uri =
+      fn
+      |> Option.andThen(ProgramTypes.ItemLocation.parse)
+      |> Option.map(fun loc -> Names.uriOf(loc, ProgramTypes.ItemKind.Fn) + "?trace=" + t.id)
+      |> Option.withDefault("")
+
+    let status =
+      match t.status with
+      | Running -> "running"
+      | Done -> "done"
+      | Failed -> "failed"
+      | Suspended -> "suspended"
+      | Lost -> "lost"
+
+    Json.Object(
+      [ ("id", Json.String(t.id))
+        ("entry", Json.String(t.entry))
+        ("fn", Json.String(fn |> Option.withDefault("")))
+        ("status", Json.String(status))
+        ("created", Json.String(t.created))
+        ("totalMs", Json.Integer(t.durationMs))
+        ("uri", Json.String(uri)) ]))
+  |> Json.Array
+
+
+// --- approvals ---
+
+/// The effects that a run of a function has to have granted: the rest (the clock, stdout, the
+/// store) every run may use.
+let needsGrant(effect: Permissions.Effect): Bool =
+  match effect with
+  | Http | HttpServer | FileRead | FileWrite | EnvRead | EnvWrite | Process | Native | Secret ->
+    true
+  | _ -> false
+
+
+/// What the function <param name> (version <param hash>) may do that neither the instance's rules
+/// nor an approval for that version allow. A scoped rule counts for its whole effect here: the
+/// run itself checks the actual file or host.
+let unapproved(name: String, hash: String): List<Permissions.Effect> =
+  let (effects, _) = Cli.Permissions.Command.permissionRequirementsForHash(hash)
+  let saved =
+    Cli.Compile.Approval.saved(None, name, hash) |> Option.withDefault(Permissions.empty())
+
+  let instance = Cli.Permissions.Command.currentPolicy()
+  effects
+  |> List.filter(needsGrant)
+  |> List.filter(fun e ->
+    Bool.not(
+      List.any(List.concat(instance.allow, saved.allow), fun rule ->
+        Cli.Compile.Approval.ruleCovers(rule, e))))
+
+
+/// The line that approves <param effects> for <param name>, for a person to run.
+let approveLine(name: String, effects: List<Permissions.Effect>): String =
+  $"dark permissions approve --for {name} '{Cli.Compile.Approval.rulesText(effects)}'"
+
+
+// --- commands ---
+
+/// `dark.approve` and `dark.setSecret` only say what to run: granting and setting a value are
+/// for a person at a terminal, so no editor (or agent driving one) can do either in one click.
+let say(line: String): Result<Json, String> =
+  Lsp.showMessage(Lsp.MessageKind.Note, $"Run this in a terminal: {line}")
+  Ok(Json.Object([ ("command", Json.String(line)) ]))
+
+
+val commandNames = [ "dark.runTests", "dark.approve", "dark.setSecret", "dark.review" ]
+
+
+let runCommand(session: Session, name: String, args: List<Json>): Result<Json, String> =
+  let branchId = session.state.branchId
+  match name, stringArgs(args) with
+  | "dark.runTests", names -> runTests(branchId, names)
+  | "dark.approve", [fn, rules] -> say($"dark permissions approve --for {fn} '{rules}'")
+  | "dark.setSecret", [secret] -> say($"dark secrets set {secret}")
+  | "dark.review", [] -> review(branchId, None)
+  | "dark.review", [branch] -> review(branchId, Some(branch))
+  | _ -> Error($"{name} does not take those arguments")
+
+
+let methods(): List<Lsp.Method<State, Analysis.Analysis>> =
+  let method(
+    name: String,
+    answer: (Uuid, Json) -> Result<Json, String>)
+    : Lsp.Method<State, Analysis.Analysis> =
+    Lsp.Method
+      { name = name
+        capability = None
+        answer =
+          (fun(session, params) ->
+             answer(session.state.branchId, params)
+             |> Result.mapError(fun e -> JsonRpc.error(Lsp.Code.requestFailed, e)))
+        writes = false }
+
+  let path(params: Json): List<String> = Lsp.Read.list(params, [ "path" ]) |> stringArgs
+  [ method("dark/tests", fun(branchId, params) -> Ok(tests(branchId, path(params))))
+    method("dark/review", fun(branchId, params) ->
+      review(branchId, Lsp.Read.string(params, [ "branch" ])))
+
+    method("dark/secrets", fun(branchId, _) -> Ok(secrets(branchId)))
+    method("dark/traces/recent", fun(branchId, params) ->
+      Ok(recentTraces(branchId, Lsp.Read.int(params, [ "limit" ]) |> Option.withDefault(30)))) ]

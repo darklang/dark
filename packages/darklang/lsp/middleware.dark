@@ -6,9 +6,9 @@ let timed(m: Method<'s, 'a>): Method<'s, 'a> =
   { m with
       answer =
         (fun(session, params) ->
-           let started = Stdlib.DateTime.now()
+           let started = DateTime.now()
            let result = m.answer(session, params)
-           let ms = Stdlib.DateTime.subtractMs(Stdlib.DateTime.now(), started)
+           let ms = DateTime.subtractMs(DateTime.now(), started)
            log($"{m.name} {ms} ms")
            result) }
 
@@ -21,8 +21,8 @@ let logged(m: Method<'s, 'a>): Method<'s, 'a> =
            let result = m.answer(session, params)
            let answered =
              match result with
-             | Ok(json) -> Stdlib.AltJson.format(json)
+             | Ok(json) -> AltJson.format(json)
              | Error(e) -> $"error {e.code}: {e.message}"
 
-           log($"{m.name} {Stdlib.AltJson.format(params)} -> {answered}")
+           log($"{m.name} {AltJson.format(params)} -> {answered}")
            result) }

@@ -32,7 +32,7 @@ let ofDeclaration(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Lsp.Doc
         Lsp.SymbolKind.Module,
         m.range,
         nameRange,
-        Stdlib.List.filterMap(m.declarations, ofDeclaration)))
+        List.filterMap(m.declarations, ofDeclaration)))
   | Secret(s) -> Some(symbol(s.name.name, Lsp.SymbolKind.Key, s.range, s.name.range, []))
   | Expr(_) -> None
 
@@ -41,8 +41,7 @@ let ofDeclaration(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Lsp.Doc
 let outline(_session: Session, doc: Document): List<Lsp.DocumentSymbol> =
   match Analysis.parsed(doc) with
   | Some(SourceFile(sf)) ->
-    sf.declarations
-    |> Stdlib.List.filterMap(fun d -> ofDeclaration(Parser.Parse.toModuleDeclaration(d)))
+    sf.declarations |> List.filterMap(fun d -> ofDeclaration(Parser.Parse.toModuleDeclaration(d)))
   | None -> []
 
 
@@ -70,11 +69,26 @@ let workspace(session: Session, query: String): List<Lsp.SymbolInformation> =
     Lsp.SymbolInformation
       { name = loc.name
         kind = Navigation.symbolKind(kind)
-        container = Stdlib.String.join(Stdlib.List.prepend(loc.modules, loc.owner), ".")
+        container = String.join(List.prepend(loc.modules, loc.owner), ".")
         location = Navigation.itemLocation(loc, kind) }
 
-  Stdlib.List.flatten(
-    [ Stdlib.List.map(found.fns, fun i -> entry(i.location, ProgramTypes.ItemKind.Fn))
-      Stdlib.List.map(found.types, fun i -> entry(i.location, ProgramTypes.ItemKind.Type))
-      Stdlib.List.map(found.values, fun i -> entry(i.location, ProgramTypes.ItemKind.Value)) ])
-  |> Stdlib.List.take(workspaceLimit)
+  // `bytes to string`, `String -> Int64`: the functions that take one and return the other, as
+  // `dark search` finds them, each with its signature.
+  let byType =
+    match Cli.Packages.Search.typeQuery(query) with
+    | Some((source, target)) ->
+      Cli.Packages.Search.byType(session.state.branchId, source, target)
+      |> List.map(fun i ->
+        let path = List.prepend(i.location.modules, i.location.owner)
+        let ctx = Cli.Packages.Signatures.rootContext(session.state.branchId, path)
+        { entry(i.location, ProgramTypes.ItemKind.Fn) with
+            container =
+              String.join(path, ".") + "  " + Cli.Packages.Signatures.formatFn(ctx, i.entity) })
+    | None -> []
+
+  List.flatten(
+    [ byType
+      List.map(found.fns, fun i -> entry(i.location, ProgramTypes.ItemKind.Fn))
+      List.map(found.types, fun i -> entry(i.location, ProgramTypes.ItemKind.Type))
+      List.map(found.values, fun i -> entry(i.location, ProgramTypes.ItemKind.Value)) ])
+  |> List.take(workspaceLimit)

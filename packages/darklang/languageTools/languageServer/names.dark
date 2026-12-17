@@ -17,37 +17,36 @@ val namePattern = "[A-Za-z_][A-Za-z0-9_']*(\\.[A-Za-z_][A-Za-z0-9_']*)*"
 
 let lineOf(text: String, line: Int64): String =
   text
-  |> Stdlib.String.splitOnNewline
-  |> Stdlib.List.getAt(line)
-  |> Stdlib.Option.withDefault("")
+  |> String.splitOnNewline
+  |> List.getAt(line)
+  |> Option.withDefault("")
 
 
 /// Every dotted name on <param lineText>, with where it starts and ends.
-let namesOn(lineText: String): List<Stdlib.Regex.Match> =
-  Stdlib.Regex.findAllMatches(lineText, Stdlib.Regex.ofPattern(namePattern))
-  |> Stdlib.Result.withDefault([])
+let namesOn(lineText: String): List<Regex.Match> =
+  Regex.findAllMatches(lineText, Regex.ofPattern(namePattern)) |> Result.withDefault([])
 
 
 /// The name under <param character> on <param line> of <param text>.
 let at(text: String, line: Int64, character: Int64): Option<NameAt> =
   let matches = namesOn(lineOf(text, line))
-  match Stdlib.List.findFirst(matches, fun m ->
+  match List.findFirst(matches, fun m ->
           m.range.start <= character && character <= m.range.end) with
   | None -> None
   | Some(m) ->
     // Keep the segments that start at or before the cursor.
-    let segments = Stdlib.String.split(m.text, ".")
+    let segments = String.split(m.text, ".")
     let starts =
       segments
-      |> Stdlib.List.fold(([], m.range.start), fun((acc, pos), seg) ->
-        (Stdlib.List.append(acc, (seg, pos)), pos + Stdlib.String.length(seg) + 1))
-      |> Stdlib.Tuple2.first
+      |> List.fold(([], m.range.start), fun((acc, pos), seg) ->
+        (List.append(acc, (seg, pos)), pos + String.length(seg) + 1))
+      |> Tuple2.first
 
-    let kept = Stdlib.List.filter(starts, fun((_, pos)) -> pos <= character)
-    let parts = Stdlib.List.map(kept, fun((seg, _)) -> seg)
+    let kept = List.filter(starts, fun((_, pos)) -> pos <= character)
+    let parts = List.map(kept, fun((seg, _)) -> seg)
     let end =
-      match Stdlib.List.last(kept) with
-      | Some((seg, pos)) -> pos + Stdlib.String.length(seg)
+      match List.last(kept) with
+      | Some((seg, pos)) -> pos + String.length(seg)
       | None -> m.range.end
 
     Some(NameAt { parts = parts, whole = m.text, line = line, start = m.range.start, end = end })
@@ -93,28 +92,28 @@ type StoreDoc =
 
 
 let uriOf(location: ProgramTypes.ItemLocation, kind: ProgramTypes.ItemKind): String =
-  let path = Stdlib.List.flatten([ [ location.owner ], location.modules, [ location.name ] ])
-  "darkfs:/" + Stdlib.String.join(path, "/") + "." + ProgramTypes.ItemKind.toString(kind) + ".dark"
+  let path = List.flatten([ [ location.owner ], location.modules, [ location.name ] ])
+  "darkfs:/" + String.join(path, "/") + "." + ProgramTypes.ItemKind.toString(kind) + ".dark"
 
 
 let moduleUri(path: List<String>): String =
-  "darkfs:/" + Stdlib.String.join(path, "/") + ".dark"
+  "darkfs:/" + String.join(path, "/") + ".dark"
 
 
 let parseUri(uri: String): Option<StoreDoc> =
-  match Stdlib.String.stripPrefix(uri, "darkfs:/")
-        |> Stdlib.Option.andThen(fun p -> Stdlib.String.stripSuffix(p, ".dark")) with
+  match String.stripPrefix(uri, "darkfs:/")
+        |> Option.andThen(fun p -> String.stripSuffix(p, ".dark")) with
   | None -> None
   | Some(path) ->
-    match Stdlib.String.splitLast(path, ".") with
+    match String.splitLast(path, ".") with
     | None ->
-      match Stdlib.String.split(path, "/") with
+      match String.split(path, "/") with
       | [""] -> None
       | segments -> Some(StoreDoc.Module(segments))
     | Some((path, ext)) ->
-      match ProgramTypes.ItemKind.fromString(ext), Stdlib.String.split(path, "/") with
+      match ProgramTypes.ItemKind.fromString(ext), String.split(path, "/") with
       | Some(kind), [owner, ...rest] ->
-        match Stdlib.List.splitLast(rest) with
+        match List.splitLast(rest) with
         | Some((modules, name)) ->
           Some(
             StoreDoc.Item(
@@ -130,17 +129,14 @@ let moduleOf(doc: StoreDoc): List<String> =
   match doc with
   | Module(path) -> path
   | Item(location, kind) ->
-    let path = Stdlib.List.prepend(location.modules, location.owner)
-    if kind == ProgramTypes.ItemKind.TraitImpl then
-      Stdlib.List.dropLast(path)
-    else
-      path
+    let path = List.prepend(location.modules, location.owner)
+    if kind == ProgramTypes.ItemKind.TraitImpl then List.dropLast(path) else path
 
 
 /// Names in a store document resolve from its own module; names in a file, from the top.
 let context(branchId: Uuid, uri: String): NameResolver.NRContext =
   let (owner, modules) =
-    match parseUri(uri) |> Stdlib.Option.map(moduleOf) with
+    match parseUri(uri) |> Option.map(moduleOf) with
     | Some([owner, ...modules]) -> (owner, modules)
     | _ -> ("Script", [])
 
@@ -172,8 +168,7 @@ let resolve(ctx: NameResolver.NRContext, parts: List<String>): Option<Item> =
     | Ok(r) ->
       match r.name with
       | Package(hash) ->
-        located(r.location, PackageManager.Function.get(hash))
-        |> Stdlib.Option.map(fun i -> Item.Fn(i))
+        located(r.location, PackageManager.Function.get(hash)) |> Option.map(fun i -> Item.Fn(i))
       | _ -> None
     | Error(_) -> None
 
@@ -184,15 +179,13 @@ let resolve(ctx: NameResolver.NRContext, parts: List<String>): Option<Item> =
     | Ok(r) ->
       match r.name with
       | Package(hash) ->
-        located(r.location, PackageManager.Type.get(hash))
-        |> Stdlib.Option.map(fun i -> Item.Type(i))
+        located(r.location, PackageManager.Type.get(hash)) |> Option.map(fun i -> Item.Type(i))
     | Error(_) ->
       match (NameResolver.ValueName.resolve(ctx, name)).resolved with
       | Ok(r) ->
         match r.name with
         | Package(hash) ->
-          located(r.location, PackageManager.Value.get(hash))
-          |> Stdlib.Option.map(fun i -> Item.Value(i))
+          located(r.location, PackageManager.Value.get(hash)) |> Option.map(fun i -> Item.Value(i))
         | _ -> None
       | Error(_) ->
         match (NameResolver.TraitName.resolve(ctx, name)).resolved with
@@ -200,7 +193,7 @@ let resolve(ctx: NameResolver.NRContext, parts: List<String>): Option<Item> =
           match r.name with
           | Package(hash) ->
             located(r.location, PackageManager.Trait.get(hash))
-            |> Stdlib.Option.map(fun i -> Item.Trait(i))
+            |> Option.map(fun i -> Item.Trait(i))
         | Error(_) -> None
 
 
@@ -208,15 +201,15 @@ let resolve(ctx: NameResolver.NRContext, parts: List<String>): Option<Item> =
 let source(branchId: Uuid, uri: String): Option<String> =
   match parseUri(uri) with
   | None -> None
-  | Some(Module(path)) -> Cli.Packages.View.moduleSource(branchId, path) |> Stdlib.Result.toOption
+  | Some(Module(path)) -> Cli.Packages.View.moduleSource(branchId, path) |> Result.toOption
   | Some(Item(loc, kind)) ->
-    let path = Stdlib.List.prepend(loc.modules, loc.owner)
+    let path = List.prepend(loc.modules, loc.owner)
     Cli.Packages.View.moduleDecl(
       PrettyPrinter.ProgramTypes.Context.forModule(branchId, path),
       path,
       kind,
       loc.name)
-    |> Stdlib.Option.map(fun d -> Stdlib.Pretty.render(PrettyPrinter.ProgramTypes.sourceWidth, d))
+    |> Option.map(fun d -> Pretty.render(PrettyPrinter.ProgramTypes.sourceWidth, d))
 
 
 /// The store function a document shows, when it shows one.
@@ -229,11 +222,10 @@ let storeFn(uri: String): Option<ProgramTypes.ItemLocation> =
 /// The package item named under <param at>.
 let itemAt(session: Session, doc: Document, p: Lsp.Position): Option<Item> =
   at(doc.text, p.line, p.character)
-  |> Stdlib.Option.andThen(fun name ->
-    resolve(context(session.state.branchId, doc.uri), name.parts))
+  |> Option.andThen(fun name -> resolve(context(session.state.branchId, doc.uri), name.parts))
 
 
 let openDocs(session: Session): List<(String * String)> =
   session.documents
-  |> Stdlib.Dict.values
-  |> Stdlib.List.map(fun d -> (d.uri, d.text))
+  |> Dict.values
+  |> List.map(fun d -> (d.uri, d.text))

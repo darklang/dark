@@ -1,11 +1,11 @@
 /// Saving a store document, formatting, and renaming.
 module Darklang.LanguageTools.LanguageServer.Edits
 
-type Json = Stdlib.AltJson.Json
+type Json = AltJson.Json
 
 
 let withoutColour(text: String): String =
-  Stdlib.Regex.replaceAll(text, "\\x1b\\[[0-9;]*m", "") |> Stdlib.Result.withDefault(text)
+  Regex.replaceAll(text, "\\x1b\\[[0-9;]*m", "") |> Result.withDefault(text)
 
 
 /// Run a CLI command's code in this process, with what it prints collected instead of written:
@@ -16,7 +16,7 @@ let quietly(f: Unit -> Cli.AppState): (Bool * String) =
     state.exitCode == 0,
     printed
     |> withoutColour
-    |> Stdlib.String.trim)
+    |> String.trim)
 
 
 /// `dark/fs/write`: save a store document the way `dark edit` (one item) or `dark module` (a
@@ -34,7 +34,7 @@ let save(branchId: Uuid, uri: String, text: String): Json =
         quietly(fun () ->
           Cli.Packages.ModuleCommand.save(
             state,
-            "/" + Stdlib.String.join(path, "."),
+            "/" + String.join(path, "."),
             text,
             Cli.Packages.ModuleCommand.SaveMode.Import(uri))))
     | None -> None
@@ -54,19 +54,16 @@ let save(branchId: Uuid, uri: String, text: String): Json =
 let format(branchId: Uuid, text: String): Result<String, String> =
   let header = "module Formatting\n\n"
   let hasHeader =
-    match Lsp.Text.lines(text) |> Stdlib.List.head with
-    | Some(first) ->
-      Stdlib.String.startsWith(first, "module ")
-      && Stdlib.Bool.not(Stdlib.String.contains(first, "="))
+    match Lsp.Text.lines(text) |> List.head with
+    | Some(first) -> String.startsWith(first, "module ") && Bool.not(String.contains(first, "="))
     | None -> false
 
   if hasHeader then
     Formatter.source(branchId, PrettyPrinter.ProgramTypes.sourceWidth, text)
-    |> Stdlib.Result.map(fun f -> f.text)
+    |> Result.map(fun f -> f.text)
   else
     Formatter.source(branchId, PrettyPrinter.ProgramTypes.sourceWidth, header + text)
-    |> Stdlib.Result.map(fun f ->
-      Stdlib.String.stripPrefix(f.text, header) |> Stdlib.Option.withDefault(f.text))
+    |> Result.map(fun f -> String.stripPrefix(f.text, header) |> Option.withDefault(f.text))
 
 
 /// The whole document, laid out as `dark format` lays it out: one edit, or none when it is
@@ -77,7 +74,7 @@ let formatting(session: Session, doc: Document): List<Lsp.TextEdit> =
     if formatted == doc.text then
       []
     else
-      let lineCount = Stdlib.List.length(Lsp.Text.lines(doc.text))
+      let lineCount = List.length(Lsp.Text.lines(doc.text))
       [ Lsp.TextEdit
           { range =
               Lsp.Range
@@ -102,7 +99,7 @@ let lastSegment(r: Parser.Range, short: String): Parser.Range =
 
 
 let isIdentifier(name: String): Bool =
-  Stdlib.Regex.isMatch(name, "^[A-Za-z_][A-Za-z0-9_']*$") |> Stdlib.Result.withDefault(false)
+  Regex.isMatch(name, "^[A-Za-z_][A-Za-z0-9_']*$") |> Result.withDefault(false)
 
 
 /// Rename the package item <param item> to <param newName>, in its own module: the store binds
@@ -116,7 +113,7 @@ let renameItem(
   : Result<Lsp.WorkspaceEdit, String> =
   let old = Names.itemLocation(item)
   let renamed = { old with name = newName }
-  if Stdlib.Bool.not(isIdentifier(newName)) then
+  if Bool.not(isIdentifier(newName)) then
     Error($"{newName} is not a name")
   else
     match Cli.Packages.Rename.referenceAt(branchId, renamed) with
@@ -127,10 +124,10 @@ let renameItem(
       | Some(reference) ->
         let inDocs =
           openDocs
-          |> Stdlib.List.map(fun((uri, text)) ->
+          |> List.map(fun((uri, text)) ->
             let edits =
               Navigation.namedIn(Names.context(branchId, uri), text, item)
-              |> Stdlib.List.map(fun r -> textEdit(lastSegment(r, old.name), newName))
+              |> List.map(fun r -> textEdit(lastSegment(r, old.name), newName))
 
             (uri, edits))
 
@@ -153,8 +150,7 @@ let rename(
     if isIdentifier(newName) then
       Ok(
         Lsp.WorkspaceEdit
-          { changes =
-              [ (doc.uri, Stdlib.List.map(occurrences, fun o -> textEdit(o.range, newName))) ] })
+          { changes = [ (doc.uri, List.map(occurrences, fun o -> textEdit(o.range, newName))) ] })
     else
       Error($"{newName} is not a name")
   | None ->
@@ -169,13 +165,13 @@ let prepareRename(session: Session, doc: Document, at: Lsp.Position): Option<Lsp
   match Analysis.localAt(doc, at) with
   | Some((_, occurrences)) ->
     occurrences
-    |> Stdlib.List.findFirst(fun o -> Syntax.contains(o.range, at.line, at.character))
-    |> Stdlib.Option.map(fun o -> Analysis.range(o.range))
+    |> List.findFirst(fun o -> Syntax.contains(o.range, at.line, at.character))
+    |> Option.map(fun o -> Analysis.range(o.range))
   | None ->
     match Names.itemAt(session, doc, at), Names.at(doc.text, at.line, at.character) with
     | Some(item), Some(name) ->
       let short = (Names.itemLocation(item)).name
-      if Stdlib.List.last(name.parts) == Some(short) then
+      if List.last(name.parts) == Some(short) then
         Some(
           Lsp.Range
             { start = Lsp.Position { line = at.line, character = name.end - Lsp.Text.width(short) }
