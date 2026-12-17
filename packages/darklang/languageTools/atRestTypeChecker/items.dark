@@ -23,7 +23,10 @@ type Outcome =
     /// That gate is deliberate and predates this field under another name. Relaxing it so
     /// that Incomplete declarations pin too would make the checker's own uncertainty
     /// permanent, which is the opposite of what pinning is for.
-    resolutions: List<Model.Resolution> }
+    resolutions: List<Model.Resolution>
+
+    /// Each local and its type, whatever the verdict.
+    bindings: List<Binding> }
 
 
 /// Wrap a type in a scheme without making any of its unknowns generic.
@@ -40,7 +43,8 @@ let checkerFailureOutcome(at: Option<UInt64>, failure: CheckFailure): Outcome =
       diagnostics = []
       warnings = [ failureIssue(at, failure) ]
       scheme = None
-      resolutions = [] }
+      resolutions = []
+      bindings = [] }
 
 
 /// Catch errors from checking one declaration so the rest of the batch can continue.
@@ -210,7 +214,12 @@ let finish(s: Solve.State, itemAt: Option<UInt64>, scheme: Model.Scheme): Outcom
       diagnostics = List.map(diagnostics, fun f -> toIssue(s, f))
       warnings = List.map(warnings, fun f -> toIssue(s, f))
       scheme = checkedScheme
-      resolutions = resolutions }
+      resolutions = resolutions
+      bindings =
+        s.bound
+        |> List.reverse
+        |> List.map(fun((at, name, t)) ->
+          Binding { nodeId = at, name = name, typ = Types.toStatic(Solve.zonk(s, t)) }) }
 
 
 // --------------------

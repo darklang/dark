@@ -67,6 +67,8 @@ CHECK_DATABASES = {
   # its HOMEs are throwaway layers under TMPDIR, gone when it ends; it reports each difference
   "gate-compiled-parity": [],
   "gate-perf-workloads-run": homes("perf-workloads-run"),
+  "gate-lsp": homes("lsp-test"),
+  "gate-vscode-extension": [],
 }
 
 

@@ -69,6 +69,8 @@ module Registry =
 
   let acceptsClear(): Accepts.Accepts = Accepts.nothing()
 
+  let acceptsLsp(): Accepts.Accepts = Accepts.flagsOnly([ "--stdio", "--live" ])
+
   let acceptsFormat(): Accepts.Accepts = Accepts.freeText(1, [ "--check", "--as-written" ])
 
   let acceptsRunScript(): Accepts.Accepts = Accepts.text(1)
@@ -1054,6 +1056,15 @@ module Registry =
         Ps.complete)
 
       (
+        "lsp",
+        "Run the language server, for an editor to start",
+        [],
+        acceptsLsp,
+        Lsp.execute,
+        Lsp.help,
+        Lsp.complete)
+
+      (
         "experiment",
         "EXPERIMENT, to be removed: a docked prompt and a code editor",
         [],
@@ -1291,7 +1302,7 @@ module Registry =
       ("Security", [ "effects", "permissions", "secrets" ])
       (
         "Utilities",
-        [ "clear", "help", "docs", "tour", "quit", "experiment", "backups", "config" ]) ]
+        [ "clear", "help", "docs", "tour", "quit", "experiment", "backups", "config", "lsp" ]) ]
 
 
   /// The word `dark help <word>` takes for each group. None is a command or an alias, so
