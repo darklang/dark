@@ -1220,26 +1220,6 @@ test theSlowRunNoticeStaysOutOfATerminalUI = withTraces(fun i ->
   Instance.doesNotSay(out, "taking more than", $"no notice: {out}"))
 
 
-// The notice waits while a permission prompt is waiting for an answer. CI is
-// unset, as for a person at a terminal, or nothing asks.
-test theSlowRunNoticeStaysOutOfAPrompt = withTraces(fun i ->
-  let path = $"{i.dir}/slow-ask.dark"
-  let _ = Cli.File.writeText(path, "let _ = Stdlib.DateTime.now()\n0\n")
-  let policy = step(i, [ "permissions", "set", "stdout" ])
-  let out =
-    inShell(
-      i,
-      $"(sleep 2.5; printf '1\\r'; sleep 5) | script -qec \"env -u CI $darkcmd run {path}\" /dev/null")
-
-  Test.all(
-    [ policy
-      Instance.says(out, "Enter number:", $"it asked: {out}")
-      Instance.doesNotSay(
-        out,
-        "Enter number: taking",
-        "and nothing printed into the prompt") ]))
-
-
 test anUnrecordedRunSaysNothingAboutTraces = Instance.withInstance(fun i ->
   let out =
     inShell(

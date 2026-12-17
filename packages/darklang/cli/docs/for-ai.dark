@@ -80,20 +80,18 @@ patch's context lines must match `view <name> --raw` exactly.
 ## Permissions
 
 Printing, reading stdin, the clock and random numbers need no permission.
-Anything else needs a rule: one `dark permissions allow` already granted, or
-`--allow <rule>` on `run`, before the function name:
+Anything else needs a rule granted by a separate command, never by the command
+that runs the code:
 
-  run --allow "file read $PWD" --allow "file write $PWD" MyApp.Report.main a.csv
+  permissions allow "file read $PWD; file write $PWD"
                                          # $PWD: this folder and below
-  run --allow 'http GET https://api.example.com/*' MyApp.Fetch.main
-                                         # any path on that host; `*` after `/`
+  permissions allow 'http GET https://api.example.com/*' for 1h
+                                         # any path on that host, for an hour
+  permissions approve --for MyApp.Fetch.main 'http GET https://x.com/*'
+                                         # for that fn only
 
-`serve` takes no `--allow`; allow what it needs first: `permissions allow
-http-server 127.0.0.1 <port>`, and `permissions allow file read <dir>` / `file
-write <dir>`.
-
-A `permissions allow` grant persists for all code in the instance; grant up
-front only what the task needs. When Dark denies access, submit the exact
+A grant without `for <time>` persists for all code in the instance; grant only
+what the task needs. When Dark denies access, submit the exact
 command from the error through your runner's approval flow; don't run it
 yourself.
 

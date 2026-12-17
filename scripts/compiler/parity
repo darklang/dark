@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every package test whose code compiles both ways, interpreted (`dark eval --allow all`) and
+"""Run every package test whose code compiles both ways, interpreted (`dark eval`, every access allowed) and
 compiled (`dark compile --run`, darkc), and list the tests whose results differ.
 
     scripts/compiler/parity [--jobs N] [module...]      the differences, one line per test
@@ -65,6 +65,9 @@ def make_home(base, compiler, dir):
     # the compiler and its prepared stdlib, not the builds it kept
     shutil.copytree(compiler, os.path.join(dir, ".darklang", "compiler"),
                     ignore=shutil.ignore_patterns("builds"))
+    policy = os.path.join(os.path.dirname(compiler), "policy")
+    if os.path.isdir(policy):
+        shutil.copytree(policy, os.path.join(dir, ".darklang", "policy"))
     return dir
 
 
@@ -98,7 +101,7 @@ def run_side(cli, home, cases, compiled):
     def go(todo):
         chunk = [cases[i] for i in todo]
         expr = program(chunk)
-        args = ["compile", "-q", "--run", expr] if compiled else ["eval", "--allow", "all", expr]
+        args = ["compile", "-q", "--run", expr] if compiled else ["eval", expr]
         t0 = time.time()
         code, stdout, stderr = dark(cli, home, args)
         if compiled:
@@ -224,7 +227,9 @@ def main():
         os.makedirs(os.path.join(dot, "compiler", short))
         shutil.copy(darkc, os.path.join(dot, "compiler", short, "darkc"))
 
-        listing = ["run", "--allow", "all", "Darklang.Compiler.Parity.Tests.main"]
+        # every HOME runs with every access allowed: make_home copies this policy
+        dark(a.cli, home0, ["permissions", "allow", "all"])
+        listing = ["run", "Darklang.Compiler.Parity.Tests.main"]
         if len(a.modules) == 1:
             listing.append(a.modules[0])
         code, stdout, stderr = dark(a.cli, home0, listing, timeout=1800)

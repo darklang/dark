@@ -4047,10 +4047,6 @@ module RuntimeError =
   /// What only the CLI itself may do, never code it runs (`canManagePolicies` off).
   module TrustedCommands =
     type Action =
-      /// `dark run` with `--allow` or an approval prompt.
-      | RunApprovals
-      /// `dark eval` with `--allow`.
-      | EvalApprovals
       /// `dark permissions`.
       | PolicyChanges
       /// `dark backups`.
@@ -6682,8 +6678,9 @@ and ExecutionState =
     /// Permission context for this execution, including instance and run rules.
     access : Permissions.Access
 
-    /// What `run --allow` granted this run. A state the run builds later from the instance
-    /// policy, such as the one a server's request handler runs under, gets these too.
+    /// What the run was granted beside the policy: the bind `serve --port` names. A state the
+    /// run builds later from the instance policy, such as the one a server's request handler
+    /// runs under, gets these too.
     runGrants : Permissions.Policy
 
     /// Host handles belong to this execution, never a process-global guest table.
@@ -6713,15 +6710,6 @@ and ExecutionState =
     /// Denials raised under this state, in occurrence order. Hosts give each
     /// guest run a fresh list to distinguish policy denials from other errors.
     deniedRequests : ResizeArray<PermissionDenialRecord>
-
-    /// Host-installed interactive approval. Never stored in function values or
-    /// traces. The resolver applies only grants for this invocation context.
-    permissionAccess : Permissions.Access -> Permissions.Access
-    requestPermission :
-      Option<Permissions.Access
-        -> Permissions.Request
-        -> string
-        -> System.Threading.Tasks.Task<bool>>
 
     /// Run an applicable to completion on a borrowed VM, as a builtin applying a
     /// callback does. Filled in by `Execution.createState`, which is where that

@@ -1796,9 +1796,20 @@ test promptLineWords =
           "n" ])
 
       // Keep nested quotes inside the flag value.
-      w("eval --allow \"http GET 'https://example.com:443/'\" 1")
+      w("request Me.Web.router POST / --body \"a 'b' c\"")
       |> Test.equal(
-        [ "eval", "--allow", "http GET 'https://example.com:443/'", "1" ])
+        [ "request", "Me.Web.router", "POST", "/", "--body", "a 'b' c" ])
+
+      // A rule typed bare keeps its quoted URL as one word.
+      w("permissions allow http GET 'https://example.com:443/' for 1h")
+      |> Test.equal(
+        [ "permissions"
+          "allow"
+          "http"
+          "GET"
+          "'https://example.com:443/'"
+          "for"
+          "1h" ])
 
       // Check the web exercises and the registry's terminal requirement for serve. Prompt tabs
       // handle serve separately.

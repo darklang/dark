@@ -15,7 +15,7 @@
 #
 # A probe takes `rows` (print its row labels, one per line) and `<row> <n>` (warm up, then run
 # row <row> n times). A probe that needs a permission names it in a `// allow: <rules>` line,
-# which goes to `dark run --allow`.
+# which is allowed for 10 minutes before the rows run.
 set -euo pipefail
 cd /home/dark/app
 . ./scripts/perf/_common
@@ -43,14 +43,13 @@ if [[ ! -x "$EXE" ]]; then
   exit 2
 fi
 
-ALLOW=()
 RULES=$(sed -n 's|^// allow: ||p' "$PROBE")
-[[ -n "$RULES" ]] && ALLOW=(--allow "$RULES")
+[[ -n "$RULES" ]] && "$EXE" permissions allow "$RULES" for 10m > /dev/null
 
 # Prints "<allocated bytes> <instructions>" for one run, from its profile.
 run_once() {
   local err path
-  err=$("$EXE" profile --no-trace run "${ALLOW[@]}" "$PROBE" "$1" "$2" < /dev/null 2>&1 > /dev/null)
+  err=$("$EXE" profile --no-trace run "$PROBE" "$1" "$2" < /dev/null 2>&1 > /dev/null)
   path=$(python3 -c 'import sys; sys.path.insert(0, "scripts/perf"); import _profile; print(_profile.path_in(sys.stdin.read()) or "")' <<< "$err")
   if [[ -z "$path" ]]; then
     echo "$err" >&2

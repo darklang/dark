@@ -744,6 +744,7 @@ module Cli =
         LibDB.PolicyStore.seedInstanceIfMissing
           (protectedPaths ())
           LibExecution.Permissions.Policy.allowAll
+        |> ignore<List<string>>
 
         LibDB.Sqlite.Sql.warm ()
         LibDB.Seed.growIfNeeded (fun msg -> Browser.writeToTerminal (msg + "\r\n"))

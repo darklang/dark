@@ -47,6 +47,36 @@ let private callBuiltin = Tests.PackagePermissions.callBuiltin
 let private reviewUnder = Tests.PackagePermissions.reviewUnder
 let private review = Tests.PackagePermissions.review
 
+/// A rule past its expiry is gone from the policy that applies, for the instance and an
+/// approval; the one before it, and the stored policy, keep it.
+let expiredRulesStopApplying =
+  test "expired rules stop applying" {
+    let clock = Permission.Rule.Effect Effect.Effect.Clock
+    let random = Permission.Rule.Effect Effect.Effect.Random
+    let both = Permission.Policy.create [ clock; random ] []
+    let expiry name rule until : PolicyStore.Expiry =
+      { accountID = None; name = name; rule = rule; until = until }
+    let store : PolicyStore.Store =
+      { instance = both
+        approvals = Map.ofList [ scoped "Me.tick", approval "tick" both "f1" ]
+        expiries =
+          [ expiry None clock 100L
+            expiry None random 300L
+            expiry (Some "Me.tick") random 100L ] }
+    let at200 = PolicyStore.withoutExpired 200L store
+    Expect.equal
+      (Permission.Policy.rules at200.instance)
+      ([ random ], [])
+      "the instance rule that expired is gone, the other stays"
+    Expect.equal
+      (at200.approvals
+       |> Map.tryFind (scoped "Me.tick")
+       |> Option.map (_.policy >> Permission.Policy.rules))
+      (Some([ clock ], []))
+      "an approval's expired rule is gone too"
+    Expect.equal (PolicyStore.withoutExpired 50L store) store "nothing expired yet"
+  }
+
 let policyStoreRoundTripsVersionedPolicies =
   test "policy store round-trips instance and package approvals" {
     let stripeRule = httpRule "POST" "api.stripe.com" (Some "/v1") None
@@ -66,8 +96,14 @@ let policyStoreRoundTripsVersionedPolicies =
         approvals =
           Map.ofList
             [ scoped "Feriel.Stripe.pay",
-              approval "stripe@sha256:abc" stripePolicy "f1" ] }
+              approval "stripe@sha256:abc" stripePolicy "f1" ]
+        expiries =
+          [ { accountID = None
+              name = Some "Feriel.Stripe.pay"
+              rule = stripeRule
+              until = 1_800_000_000L } ] }
     let decoded = PolicyStore.toBytes store |> PolicyStore.fromBytes
+    Expect.equal decoded.expiries store.expiries "expiries"
     Expect.equal
       (Permission.Policy.rules decoded.instance)
       (Permission.Policy.rules store.instance)
@@ -86,6 +122,163 @@ let policyStoreRoundTripsVersionedPolicies =
       "reviewed function version"
   }
 
+/// Policy files older releases wrote. v12: `clock; env read HOME` allowed, `file write /etc`
+/// denied, and `Me.Old.main` approved to read /etc/hostname. v9 (written as format 9 did):
+/// `stdin`, `env read HOME`, GET under https://example.com/api, serving on 8080 and `db read *`
+/// allowed, `file write /etc` denied.
+let private v12File = LibConfig.Dirs.testdataDir + "policies-v12.bin"
+let private v9File = LibConfig.Dirs.testdataDir + "policies-v9.bin"
+
+/// A policy directory holding <param bytes> as an initialized install's file.
+let private withPolicyFile
+  (bytes : byte[])
+  (check : PolicyStore.ProtectedPaths -> string -> unit)
+  =
+  let dir =
+    System.IO.Path.Combine(
+      System.IO.Path.GetTempPath(),
+      $"policy-old-{System.Guid.NewGuid():N}"
+    )
+  let policyDir = System.IO.Path.Combine(dir, "policy")
+  System.IO.Directory.CreateDirectory policyDir |> ignore<System.IO.DirectoryInfo>
+  try
+    System.IO.File.WriteAllBytes(
+      System.IO.Path.Combine(policyDir, "policies.bin"),
+      bytes
+    )
+    System.IO.File.WriteAllBytes(
+      System.IO.Path.Combine(policyDir, "initialized"),
+      [| 49uy |]
+    )
+    check
+      (LibExecution.HostSecurity.ProtectedPaths.forInstance policyDir None)
+      policyDir
+  finally
+    System.IO.Directory.Delete(dir, true)
+
+/// Startup rewrites <param file>, in format <param version>, in the current format, keeps the
+/// old file beside it, and says so; <param check> sees the store it wrote and what it said.
+let private upgrades
+  (file : string)
+  (version : int)
+  (check : PolicyStore.Store -> List<string> -> unit)
+  =
+  let old = System.IO.File.ReadAllBytes file
+  withPolicyFile old (fun paths policyDir ->
+    let said =
+      PolicyStore.seedInstanceIfMissing paths Permission.Policy.defaultInstance
+    let now =
+      System.IO.File.ReadAllBytes(System.IO.Path.Combine(policyDir, "policies.bin"))
+    Expect.equal
+      (PolicyStore.storedVersion now)
+      (Some PolicyStore.formatVersion)
+      $"format {version} is upgraded"
+    Expect.equal
+      (System.IO.File.ReadAllBytes(
+        System.IO.Path.Combine(policyDir, $"policies.bin.format-{version}")
+      ))
+      old
+      "the old file is kept beside it"
+    Expect.isNone (PolicyStore.problem paths) "and nothing is wrong after"
+    Expect.equal
+      (PolicyStore.seedInstanceIfMissing paths Permission.Policy.defaultInstance)
+      []
+      "a second start has nothing to do"
+    check (PolicyStore.fromBytes now) said)
+
+let previousFormatsAreUpgradedAtStartup =
+  test "startup upgrades format 12 and format 9 policy files, keeping their rules" {
+    upgrades v12File 12 (fun store said ->
+      let allow, deny = Permission.Policy.rules store.instance
+      Expect.contains
+        allow
+        (Permission.Rule.Effect Effect.Effect.Clock)
+        "clock stays allowed"
+      Expect.contains
+        allow
+        (Permission.Rule.Env(Permission.AccessKind.Read, only "HOME"))
+        "and env read HOME"
+      Expect.equal
+        deny
+        [ Permission.Rule.File(Permission.AccessKind.Write, only "/etc") ]
+        "the deny stays"
+      Expect.equal
+        (PolicyStore.namedApprovalsInStore None store |> Map.keys |> List.ofSeq)
+        [ "Me.Old.main" ]
+        "the approval stays"
+      Expect.equal store.expiries [] "nothing expires"
+      Expect.equal (List.length said) 1 "one line says it was upgraded")
+    upgrades v9File 9 (fun store said ->
+      let allow, deny = Permission.Policy.rules store.instance
+      Expect.contains
+        allow
+        (Permission.Rule.Effect Effect.Effect.Stdin)
+        "stdin stays allowed"
+      Expect.contains
+        allow
+        (Permission.Rule.Env(Permission.AccessKind.Read, only "HOME"))
+        "and env read HOME"
+      Expect.contains
+        allow
+        (Permission.Rule.HttpServer(only "127.0.0.1", only 8080))
+        "serving, on the one address format 9 served on"
+      Expect.isTrue
+        (allow
+         |> List.exists (function
+           | Permission.Rule.Http h -> h.path = Permission.HttpPath.Subtree "/api"
+           | _ -> false))
+        "the http rule, under /api"
+      Expect.equal (List.length allow) 4 "the db rule is gone"
+      Expect.equal
+        deny
+        [ Permission.Rule.File(Permission.AccessKind.Write, only "/etc") ]
+        "the deny stays"
+      Expect.isTrue
+        (said |> List.exists (fun line -> line.Contains "db read *"))
+        $"what was dropped is said: {said}")
+  }
+
+/// A file this build can't read, or none where there was one, is named with what to do: it reads
+/// as deny-all, and that must not look like a choice.
+let unusablePolicyFilesAreNamed =
+  test "a policy file too old, too new or damaged is named, and left alone" {
+    let header (version : int) =
+      use stream = new System.IO.MemoryStream()
+      use writer = new System.IO.BinaryWriter(stream)
+      LibSerialization.Binary.Serializers.Common.String.write writer "DARK-POLICIES"
+      writer.Write version
+      writer.Flush()
+      stream.ToArray()
+    for bytes, says in
+      [ header 8, "from an older Dark (format 8"
+        header 14, "from a newer Dark (format 14"
+        System.Text.Encoding.UTF8.GetBytes "not a policy file", "is damaged" ] do
+      withPolicyFile bytes (fun paths policyDir ->
+        Expect.equal
+          (PolicyStore.seedInstanceIfMissing paths Permission.Policy.defaultInstance)
+          []
+          "startup changes nothing"
+        Expect.equal
+          (System.IO.File.ReadAllBytes(
+            System.IO.Path.Combine(policyDir, "policies.bin")
+          ))
+          bytes
+          "the file is left as it was"
+        match PolicyStore.problem paths with
+        | Some problem ->
+          Expect.stringContains problem says "says what is wrong"
+          Expect.stringContains problem policyDir "names the file"
+          Expect.stringContains problem "nothing is allowed" "and what that means"
+          Expect.stringContains
+            problem
+            "dark permissions profile default --yes"
+            "and what to do"
+        | None -> failtest $"no warning for: {says}")
+    withPolicyFile (header PolicyStore.formatVersion) (fun paths policyDir ->
+      System.IO.File.Delete(System.IO.Path.Combine(policyDir, "policies.bin"))
+      Expect.isSome (PolicyStore.problem paths) "a deleted file is named too")
+  }
+
 let policyStoreRejectsTrailingData =
   test "policy store rejects trailing bytes instead of guessing" {
     let bytes =
@@ -98,7 +291,7 @@ let policyStoreRejectsTrailingData =
 
 let policyStoreRejectsOlderFormat =
   test "policy store recognizes but rejects an older version of its own format" {
-    let older = PolicyStore.formatVersion - 1
+    let older = PolicyStore.oldestReadableFormat - 1
     // A complete payload with the old header must be rejected, not converted.
     let bytes = PolicyStore.toBytes PolicyStore.empty
     use stream = new System.IO.MemoryStream(bytes)
@@ -125,7 +318,7 @@ let policyStoreRejectsOlderFormat =
 
 let seedClassifiesTheFileFailClosed =
   test "startup seeds fresh installs and leaves existing policies untouched" {
-    let older = PolicyStore.formatVersion - 1
+    let older = PolicyStore.oldestReadableFormat - 1
     let olderBytes =
       use stream = new System.IO.MemoryStream()
       use writer = new System.IO.BinaryWriter(stream)
@@ -136,7 +329,19 @@ let seedClassifiesTheFileFailClosed =
     Expect.equal
       (PolicyStore.seedAction (LocalFile.Read olderBytes) true)
       PolicyStore.SeedAction.Leave
-      "an older format is not backed up, migrated, or reset"
+      "a format before the previous one is not backed up, migrated, or reset"
+    Expect.equal
+      (PolicyStore.seedAction
+        (LocalFile.Read(System.IO.File.ReadAllBytes v12File))
+        true)
+      PolicyStore.SeedAction.Upgrade
+      "the previous format is upgraded"
+    Expect.equal
+      (PolicyStore.seedAction
+        (LocalFile.Read(System.IO.File.ReadAllBytes v9File))
+        true)
+      PolicyStore.SeedAction.Upgrade
+      "and so is format 9"
     Expect.equal
       (PolicyStore.seedAction LocalFile.Missing false)
       PolicyStore.SeedAction.WriteDefault
@@ -482,7 +687,10 @@ let policyLockWaitsForItsHolder =
 let tests =
   testList
     "policyStore"
-    [ suiteNeverUsesTheClonesPolicy
+    [ expiredRulesStopApplying
+      previousFormatsAreUpgradedAtStartup
+      unusablePolicyFilesAreNamed
+      suiteNeverUsesTheClonesPolicy
       policyStoreRoundTripsVersionedPolicies
       policyStoreRejectsTrailingData
       reapprovingASharedHashKeepsTheOtherNamesApproved

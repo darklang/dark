@@ -46,7 +46,7 @@ test denials =
           "file read '/d'",
           "read-only '/d'"))
       |> Test.equal(
-        "permission denied by instance policy:\n  reading `/d/f` is not allowed.\n\nTo allow:\n  dark permissions allow file read '/d/f'\n\nFor everything in its folder:\n  dark permissions allow file read '/d'\n\nPreview a policy for working in that folder:\n  dark permissions profile read-only '/d'\n  This replaces the whole instance policy; add --yes to apply it.\n\nAgents:\n  Submit the exact allow command through your runner's approval flow.\n  The current approval mode applies.\n  After it succeeds, retry only if earlier side effects will not be repeated.")
+        "permission denied by instance policy:\n  reading `/d/f` is not allowed.\n\nTo allow:\n  dark permissions allow file read '/d/f'\n\nAgents:\n  Submit the exact allow command through your runner's approval flow.\n  The current approval mode applies.\n  After it succeeds, retry only if earlier side effects will not be repeated.")
 
       say(
         "running `ls -l`",
@@ -56,7 +56,7 @@ test denials =
           "process ls -l",
           "process ls *"))
       |> Test.equal(
-        "permission denied by instance policy:\n  running `ls -l` is not allowed.\n\nTo allow:\n  dark permissions allow process ls -l\n  This allows this exact command only.\n\nTo allow this program with any arguments:\n  dark permissions allow process ls *\nFor a shell, this allows any command run through that shell.\n\nAgents:\n  Submit the exact allow command through your runner's approval flow.\n  The current approval mode applies.\n  After it succeeds, retry only if earlier side effects will not be repeated.")
+        "permission denied by instance policy:\n  running `ls -l` is not allowed.\n\nTo allow:\n  dark permissions allow process ls -l\n\nAgents:\n  Submit the exact allow command through your runner's approval flow.\n  The current approval mode applies.\n  After it succeeds, retry only if earlier side effects will not be repeated.")
 
       say(
         "a raw POSIX operation",

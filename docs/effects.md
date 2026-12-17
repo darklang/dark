@@ -128,44 +128,22 @@ web-requests  fetch https:// pages from any host     (http GET 'https://*:443')
 - `dark permissions remove starter` removes its rules.
 - A set with `traces` also sets `trace.record` on when allowed, and off when
   removed, so its runs are kept.
-- `--allow starter` grants it for one run, wherever `--allow` takes rules.
 - `dark permissions list` shows each set and whether it is on.
 
-### The first refusal
+### Refusals
 
-A plain `eval` or `run` asks nothing. The first refusal at a terminal explains
-grants, on stderr, once per installation. When the starter set would allow what
-was refused, it is offered:
-
-```text
-Dark starts thin. Code you run can read input, print, and use
-the clock and random numbers — nothing else. Files, the web,
-servers, programs and traces each need a grant you give.
-
-The starter set grants:
-  traces        record and replay your runs
-  local-server  serve on this machine only (127.0.0.1)
-  web-requests  fetch https:// pages from any host
-
-Grant these now? Change any time with dark permissions. [y/N]
-```
-
-Enter is no, and the refusal follows as usual. Yes allows the set, as
-`dark permissions allow starter` would, and says `Granted. Run it again.`: the
-run that was refused doesn't resume under a policy that changed while it waited.
-The answer is kept either way. A refusal the set wouldn't allow shows only the
-first paragraph, then the refusal; the set is offered at the first refusal it
-would allow. Nothing asks without a terminal: until someone answers, a refusal
-the set would allow ends with
-`Or grant the starter set: dark permissions allow starter`.
+A refusal names the one narrow rule that allows what was refused, as a separate
+`dark permissions` command to run. It never offers a set, asks a question, or
+grants anything on a keypress. The starter set is found here and in the
+workspace's onboarding.
 
 Instance rules work like this:
 
 - Allow gives access without asking, unless a deny rule or run restriction blocks it.
 - Deny blocks access, even when another rule or an approval allows it.
-- With no matching rule, Dark checks for an approval for this code or a grant for
-  this run. If there is none, it asks you; if it cannot ask, the run stops with an
-  error naming the missing access.
+- With no matching rule, Dark checks for an approval for this code. If there is
+  none, the run stops with an error naming the missing access and the one
+  `dark permissions` command that grants it.
 
 Package values evaluate without effects. A value is evaluated when it is saved,
 and a save whose value fails, or uses an effect, is refused. A value that arrives
@@ -173,41 +151,51 @@ by a merge is evaluated the first time it is read.
 
 ### What happens when you run code
 
-You can write, edit and typecheck code without any permission. At an interactive
-terminal, `run` can ask about missing access. `eval`, server handlers and runs
-without a terminal report a denial with a suggested rule instead of asking.
+You can write, edit and typecheck code without any permission. Running code never
+grants access: not a flag, not a prompt, not naming a file on the command line.
+Access comes only from a separate, deliberate command, `dark permissions allow`
+or `dark permissions approve`.
 
-Before the body starts, `run` works out the access it can from the code and asks
-about all of it in one prompt. This preflight follows calls that always happen,
-with arguments written in the code, and conditions it can resolve from them. It
-stops at unknown branches and does not run callbacks or deferred bodies. Requests
-that depend on computed paths, unknown conditions, callbacks or later work are
-checked just before the operation, with a prompt of their own, so one run can
-ask more than once.
+Before the body starts, `run` works out the access it can from the code, and
+stops before running anything when that is not allowed. This preflight follows
+calls that always happen, with arguments written in the code, and conditions it
+can resolve from them. It stops at unknown branches and does not run callbacks or
+deferred bodies. Requests that depend on computed paths, unknown conditions,
+callbacks or later work are checked just before the operation.
 
 Suppose `Me.Reports.report` wants to read `/reports/january.csv` and has no access
-yet. The prompt offers:
+yet. The run stops, and the refusal gives the command that approves it:
 
-- **Allow this run**: read the file this time.
-- **Remember for this code version**: also allow future runs of this function, at
-  this version and with these dependency versions, to read it. Instance rules are
-  unchanged.
-- **Cancel**: allow nothing and save nothing.
+```text
+permission denied:
+  reading `/reports/january.csv` is not allowed.
 
-Approving during a run continues the operation from where it paused; earlier
-work is not repeated. Interactive runs wait on reads in order, so later effects do
-not run past a pending question; runs without a terminal keep concurrent reads.
-Cancelling before the body starts means it never starts. Cancelling later stops
-the run; changes already made, such as a written file, are not undone. Explicit
-denies and run restrictions cannot be overridden from a prompt. A denied operation
-in a server handler fails that request; the server keeps running.
+`Me.Reports.report` has no remembered approval. Approve this access:
+  dark permissions approve --for Me.Reports.report 'file read /reports'
+```
 
-Prompts capture the complete policy before you review it. If it changes before
-saving, the approval is refused and you review again.
+`dark run Me.cat notes.txt` is denied too until a rule or an approval covers
+`notes.txt`: naming a file is no intent to grant access to it. Changes a run made
+before the refusal, such as a written file, are not undone. A denied operation in
+a server handler fails that request; the server keeps running.
 
-`run --allow 'file read /reports' report.dark` grants access for that run only.
-Grants are not saved in traces, so `traces resume` and `traces fork` check
-permissions again. There is no warning-only mode.
+`traces resume` and `traces fork` check permissions again. There is no
+warning-only mode.
+
+### Grants that expire
+
+`allow` and `approve` take `for <time>` at the end, in `s`, `m`, `h` or `d`:
+
+```text
+dark permissions allow 'file read /reports' for 1h
+dark permissions approve --for Me.Reports.report 'file read /reports' for 30m
+```
+
+The grant stops applying once the time is up, in runs already going too.
+`permissions list` shows the time left beside the rule, and the rule under
+`Expired:` once it has expired; `permissions approved` shows the same under each
+name. Allowing the rule again, without `for`, makes it permanent; with `for`, it
+gets the new time. A grant without `for` lasts until it is removed.
 
 ### Approved code calling other code
 
@@ -305,7 +293,7 @@ Explicit rules may be narrower than the analyzed effects. A read-only approval i
 accepted even when a general-purpose helper could also write; if the run actually
 asks for the missing access, it stops there.
 
-- **Remember**, or `permissions approve --for <fn> <rules>`, adds to the saved
+- `permissions approve --for <fn> <rules>` adds to the saved
   access for the same version, keeping explicit denies. Rules are required:
   without them `approve` says "No permission rules specified" and saves nothing,
   even with `--yes`, and for an effect-free function says that no approval is
@@ -324,8 +312,8 @@ asks for the missing access, it stops there.
   confirmation, and an unchanged approval returns without prompting or writing.
 - `permissions revoke-package <hash>` removes every named approval for that version.
 
-Removing an approval affects new runs. Interactive runs also check current
-instance deny rules, so a new deny can block their next operation. Removing an
+Removing an approval affects new runs. Runs already going check current instance
+deny rules, so a new deny can block their next operation. Removing an
 approval does not take away access other rules give; use a deny rule for that.
 
 If the analysis is incomplete, give explicit rules to bound access. Dark does not
@@ -351,7 +339,7 @@ guess what the unknown effects need.
 dark permissions allow 'file read /reports'
 dark permissions deny 'file read /private'
 dark permissions approve --for Me.reports.report 'file read /reports'
-dark run --allow 'file read /reports' report.dark
+dark permissions allow 'file read /tmp' for 1h
 dark permissions remove --for Me.reports.report --all
 ```
 
@@ -471,8 +459,8 @@ call, so it has no effect.
 `HostBoundary.Tests` scans the compiled IL and fails when OS APIs that open a
 resource (filesystem, process, HTTP client, HTTP listener, environment
 variables) are referenced outside the host modules. Two exceptions are allowed:
-terminal capability checks, which must work under deny-all to draw the
-permission prompt itself, and the `PackageRefs` startup read. A stale exception
+terminal capability checks, which must work under deny-all to draw a prompt,
+and the `PackageRefs` startup read. A stale exception
 also fails the test.
 
 ## Where the protection ends

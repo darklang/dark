@@ -133,12 +133,11 @@ named sets cover the usual needs:
 dark permissions list                   rules, and each set with on/off
 dark permissions allow starter          traces, local-server and web-requests
 dark permissions remove traces          take one set back
-dark eval --allow web-requests '...'    a set for one run
+dark permissions allow traces for 1h    a grant that expires
 ```
 
-The first refusal at a terminal explains this, and offers the starter set when
-it would allow what was refused. Enter is no, and the answer is kept. Nothing
-asks without a terminal.
+A refusal gives the one `dark permissions` command that allows what was
+refused. Running code never grants anything itself.
 
 ## Output
 

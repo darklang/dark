@@ -617,10 +617,7 @@ let private damagedPolicyIsARefusal =
             target
             [ "permissions"; "allow"; "http"; "GET"; "https://example.com:443/" ]
         Expect.equal exitCode 1L $"it refuses:\n{said}"
-        Expect.stringContains
-          said
-          "The policy file is damaged"
-          $"says what is wrong:\n{said}"
+        Expect.stringContains said "is damaged" $"says what is wrong:\n{said}"
         Expect.stringContains
           said
           file

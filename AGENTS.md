@@ -22,8 +22,8 @@ from the clone's root. In-container paths: `/home/dark/app` is the clone.
     scripts/dev/status                    did it work, is one running, is the tree ahead of it
     ./scripts/run-cli <args>              the dev CLI, e.g. ./scripts/run-cli eval '1 + 1'
     ./scripts/run-cli eval - <<'EOF'      Dark code with quotes in it: on stdin, not in a shell string
-    ./scripts/run-cli run --allow "file read '/tmp'" x.dark   grants for one run; leave the
-                                          instance policy (`permissions allow`) as it is
+    ./scripts/run-cli permissions allow "file read '/tmp'" for 1h   a grant that expires;
+                                          the run itself never grants access
 
     scripts/dev/build                     reload packages: any .dark change reloads the whole set
     scripts/build/reload-packages         the reload alone, e.g. after truncating package-ref-hashes.txt

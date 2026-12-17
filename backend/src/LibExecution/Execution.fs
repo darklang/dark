@@ -543,8 +543,6 @@ and createState
 
 
     deniedRequests = ResizeArray()
-    permissionAccess = fun access -> access
-    requestPermission = None
 
     callApplicable = executeApplicable
 

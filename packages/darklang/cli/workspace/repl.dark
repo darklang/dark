@@ -105,7 +105,6 @@ let applyReplStatement(state: State, stmt: String): State =
             classicState(state),
             Repl.withBindings(state.repl.bindings, text),
             Eval.Harmful.Halt,
-            Eval.noGrants(),
             None))
 
       let (output, failed) =

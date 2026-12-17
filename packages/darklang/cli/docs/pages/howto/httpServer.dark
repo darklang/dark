@@ -486,12 +486,12 @@ A relative path is under the folder the server was started in.
 
 ### Grant file permissions
 
-Reading and writing a file each need a permission. To try the handler with
-permissions for one request:
+Reading and writing a file each need a permission. To grant them for an hour
+and try the handler with one request:
 
 ```bash
-dark request MyApp.hits GET / \
-  --allow "file read $PWD" --allow "file write $PWD"
+dark permissions allow "file read $PWD; file write $PWD" for 1h
+dark request MyApp.hits GET /
 ```
 
 To grant them until you remove them, then serve it:
@@ -601,7 +601,8 @@ main()
 the port, as `dark serve` does:
 
 ```bash
-dark run --allow "http-server 127.0.0.1 9092" server.dark
+dark permissions allow "http-server 127.0.0.1 9092"
+dark run server.dark
 ```
 
 `serve` blocks until the server stops, and returns `Error` if the port cannot

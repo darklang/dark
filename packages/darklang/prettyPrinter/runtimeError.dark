@@ -774,8 +774,6 @@ module RuntimeError =
     | TrustedCommandOnly(action) ->
       let text =
         match action with
-        | RunApprovals -> "run approvals require the trusted `dark run` command"
-        | EvalApprovals -> "eval approvals require the trusted `dark eval` command"
         | PolicyChanges -> "policy changes require the trusted `dark permissions` command"
         | StoreBackups -> "store backups require the trusted `dark backups` command"
         | Secrets ->
@@ -833,17 +831,8 @@ module RuntimeError =
       match layer, suggestion with
       | Instance, _ when explicitly ->
         "Remove or narrow the matching deny rule. Show the rules:\n  dark permissions list"
-      | Instance, Paste(rule) -> $"To allow:\n  dark permissions allow {rule}"
-      | Instance, File(rule, folder, profile) ->
-        $"To allow:\n  dark permissions allow {rule}\n\n"
-        + $"For everything in its folder:\n  dark permissions allow {folder}\n\n"
-        + $"Preview a policy for working in that folder:\n  dark permissions profile {profile}\n"
-        + "  This replaces the whole instance policy; add --yes to apply it."
-      | Instance, Process(rule, executableRule) ->
-        $"To allow:\n  dark permissions allow {rule}\n"
-        + "  This allows this exact command only.\n\n"
-        + $"To allow this program with any arguments:\n  dark permissions allow {executableRule}\n"
-        + "For a shell, this allows any command run through that shell."
+      | (Instance, Paste(rule)) | (Instance, File(rule, _, _)) | (Instance, Process(rule, _)) ->
+        $"To allow:\n  dark permissions allow {rule}"
       | Instance, NoRule -> "Configure the instance policy."
       | Run, _ -> "Start the run with a broader permission policy."
       | Package(name), _ when explicitly ->

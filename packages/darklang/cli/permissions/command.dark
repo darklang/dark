@@ -36,6 +36,57 @@ let commitInstancePolicy(expected: String, policy: LanguageTools.Permissions.Pol
   Builtin.pmPolicyEditInstance(expected, policy)
 
 
+/// Make <param rules> of the instance policy (<param name> None) or of the approval <param name>
+/// stop applying after <param seconds>, or, with None, apply until removed.
+let expire(
+  accountID: Option<Uuid>,
+  name: Option<String>,
+  rules: List<LanguageTools.Permissions.Rule>,
+  seconds: Option<Int64>)
+  : Unit =
+  Builtin.pmPolicySetExpiry(
+    accountID,
+    name,
+    LanguageTools.Permissions.Policy { allow = rules, deny = [] },
+    seconds)
+
+
+/// The saved rules that expire: the approval each belongs to ("" for the instance policy), the
+/// rule, and the seconds left, 0 or less once expired.
+let expiries(accountID: Option<Uuid>): List<(String * LanguageTools.Permissions.Rule * Int64)> =
+  Builtin.pmPolicyExpiries(accountID)
+  |> List.filterMap(fun((name, policy, left)) ->
+    policy.allow
+    |> List.head
+    |> Option.map(fun rule -> (name, rule, left)))
+
+
+/// `2h 15m left`, or `expired`.
+let timeLeft(seconds: Int64): String =
+  if seconds <= 0 then
+    "expired"
+  else if seconds >= 86400 then
+    $"{seconds / 86400}d {seconds % 86400 / 3600}h left"
+  else if seconds >= 3600 then
+    $"{seconds / 3600}h {seconds % 3600 / 60}m left"
+  else if seconds >= 60 then
+    $"{seconds / 60}m left"
+  else
+    $"{seconds}s left"
+
+
+/// A trailing `for <time>` (`for 1h`, `for 30m`) taken off <param args>: the seconds, or None
+/// when there is none.
+let takeExpiry(args: List<String>): Result<(Option<Int64> * List<String>), String> =
+  match List.reverse(args) with
+  | [time, "for", ...rest] ->
+    match Tracing.parseDuration(time) with
+    | Ok(d) when Duration.toSeconds(d) > 0 -> Ok((Some(Duration.toSeconds(d)), List.reverse(rest)))
+    | Ok(_) -> Error($"`for {time}`: the time must be more than 0")
+    | Error(message) -> Error(message)
+  | _ -> Ok((None, args))
+
+
 /// Normalize file paths before comparing rules, including relative paths and `~`.
 /// Use the same host normalization as saving a rule.
 let canonicalRule(rule: LanguageTools.Permissions.Rule): LanguageTools.Permissions.Rule =
@@ -215,6 +266,7 @@ let approvalsOf(
 /// Each named approval, including separate names with identical code, marking
 /// the ones whose function has changed since.
 let namedApprovals(accountID: Option<Uuid>, branchId: Uuid): List<String> =
+  let expiring = expiries(accountID)
   approvedVersions(accountID)
   |> List.map(fun((name, hash)) ->
     let older =
@@ -222,7 +274,14 @@ let namedApprovals(accountID: Option<Uuid>, branchId: Uuid): List<String> =
       | Some(latest) when latest != hash -> ", for an older version"
       | _ -> ""
 
-    $"  {name}  (version {shortVersion(hash)}{older})")
+    let rules =
+      expiring
+      |> List.filter(fun((n, _, _)) -> n == name)
+      |> List.map(fun((_, rule, seconds)) ->
+        $"    {LanguageTools.Permissions.renderRule(rule)}  ({timeLeft(seconds)})")
+
+    List.prepend(rules, $"  {name}  (version {shortVersion(hash)}{older})"))
+  |> List.flatten
 
 
 /// Whether approving goes ahead when the shown requirements are incomplete.
@@ -379,12 +438,41 @@ let policyLines(policy: LanguageTools.Permissions.Policy): List<String> =
     [ [ "Allowed:" ], ruleLines(policy.allow), [ "Explicitly denied:" ], ruleLines(policy.deny) ])
 
 
-/// The instance policy as `permissions list` prints it.
+/// The instance policy as `permissions list` prints it: each rule that expires with its time
+/// left, and the ones that expired.
 let instancePolicyLines(): List<String> =
+  let policy = currentPolicy()
+  let expiring = expiries(None) |> List.filter(fun((name, _, _)) -> name == "")
+  let left = fun rule ->
+    match List.findFirst(expiring, fun((_, r, _)) -> r == rule) with
+    | Some((_, _, seconds)) -> $"  ({timeLeft(seconds)})"
+    | None -> ""
+
+  let allowed =
+    if List.isEmpty(policy.allow) then
+      [ "  none" ]
+    else
+      policy.allow
+      |> List.map(fun rule -> "  " + LanguageTools.Permissions.renderRule(rule) + left(rule))
+
+  let expired =
+    expiring
+    |> List.filter(fun((_, _, seconds)) -> seconds <= 0)
+    |> List.map(fun((_, rule, _)) -> "  " + LanguageTools.Permissions.renderRule(rule))
+
+  let denied =
+    if List.isEmpty(policy.deny) then
+      [ "  none" ]
+    else
+      policy.deny |> List.map(fun rule -> "  " + LanguageTools.Permissions.renderRule(rule))
+
   List.flatten(
-    [ [ "Instance defaults:" ]
-      policyLines(currentPolicy())
-      [ "Unlisted access needs a remembered approval or --allow. Explicit denies win." ] ])
+    [ [ "Instance defaults:", "Allowed:" ]
+      allowed
+      if List.isEmpty(expired) then [] else List.prepend(expired, "Expired:")
+      [ "Explicitly denied:" ]
+      denied
+      [ "Unlisted access needs a remembered approval. Explicit denies win." ] ])
 
 
 let indentedPolicyLines(policy: LanguageTools.Permissions.Policy): List<String> =
@@ -617,7 +705,7 @@ let changedGrantsNote(accountID: Option<Uuid>, branchId: Uuid): String =
 /// Run <param call>, show the rules it gives, and save those rules, not the call: a later version
 /// of the fn can't widen what was approved here. The call is remembered with its rules, so a
 /// denial can say when the fn now asks for more.
-let allowGrant(state: AppState, call: String, yes: Bool): Bool =
+let allowGrant(state: AppState, call: String, yes: Bool, seconds: Option<Int64>): Bool =
   match expandGrant(state.accountID, state.currentBranchId, call) with
   | Error(error) ->
     printErrorLine(
@@ -632,6 +720,7 @@ let allowGrant(state: AppState, call: String, yes: Bool): Bool =
       false
     else if yes || Cli.UI.Prompt.confirm("Save?") then
       editInstancePolicy(policy.allow, policy.deny, [])
+      expire(None, None, List.map(policy.allow, canonicalRule), seconds)
       rememberGrant(call, policy.allow |> List.map(LanguageTools.Permissions.renderRule))
       printLine(Cli.UI.Colors.success("✓ policy updated"))
       true
@@ -1025,7 +1114,8 @@ let approveNamed(
   state: AppState,
   acceptWithoutPrompt: Bool,
   name: String,
-  specs: List<String>)
+  specs: List<String>,
+  seconds: Option<Int64>)
   : Bool =
   match parseApprovalRules(specs) with
   | Error(message) ->
@@ -1071,18 +1161,26 @@ let approveNamed(
           printLine("  Use `permissions update` to review carrying them to the new version.")
         | _ -> ()
 
-        reviewAndApprove(
-          state.accountID,
-          name,
-          expected,
-          hash,
-          rules,
-          requirements,
-          previous,
-          acceptWithoutPrompt,
-          "not approved",
-          state.currentBranchId,
-          state.commandLine)
+        let approved =
+          reviewAndApprove(
+            state.accountID,
+            name,
+            expected,
+            hash,
+            rules,
+            requirements,
+            previous,
+            acceptWithoutPrompt,
+            "not approved",
+            state.currentBranchId,
+            state.commandLine)
+
+        if approved then
+          expire(state.accountID, Some(name), added.allow, seconds)
+        else
+          ()
+
+        approved
 
 
 /// Show the complete update, then ask once. Declining keeps the saved approval.
@@ -1161,14 +1259,14 @@ let withVersion(state: AppState, target: String, show: String -> List<String>): 
 val subcommands =
   [ ("list", None)
     ("profile", None)
-    ("allow", Some("allow <rule>;…"))
+    ("allow", Some("allow <rule>;… [for <time>]"))
     ("deny", Some("deny <rule>;…"))
     ("remove", Some("remove [--for <fn>] <rules> | remove --for <fn> --all"))
     // `set` with nothing would otherwise replace the policy with deny-all;
     // that is what `clear` is for.
     ("set", Some("set <rule>;… (or `clear`)"))
     ("clear", None)
-    ("approve", Some("approve --for <fn> <rules>"))
+    ("approve", Some("approve --for <fn> <rules> [for <time>]"))
     ("update", Some("update <fn> [<rule>;…]"))
     ("unapprove", Some("unapprove <fn>"))
     ("approved", None)
@@ -1315,6 +1413,31 @@ let removeRules(state: AppState, args: List<String>): AppState =
         | Some(name) -> removeNamedRules(state, name, rules)
 
 
+/// `allow <rules>`, a grant set or a grant call, for <param seconds> or, with None, until removed.
+let allow(state: AppState, args: List<String>, seconds: Option<Int64>): Bool =
+  match args with
+  | [] ->
+    printError("missing argument; usage: permissions allow <rule>;… [for <time>]")
+    false
+  | [name] when Option.isSome(Sets.find(name)) ->
+    let allowed = Sets.allow(name)
+    match allowed, Sets.policyOf(name) with
+    | true, Some(policy) -> expire(None, None, List.map(policy.allow, canonicalRule), seconds)
+    | _ -> ()
+
+    allowed
+  | _ ->
+    match grantCall(args) with
+    | Some((yes, call)) -> allowGrant(state, call, yes, seconds)
+    | None ->
+      editRules(
+        args,
+        (fun rules ->
+           editInstancePolicy(rules, [], [])
+           expire(None, None, List.map(rules, canonicalRule), seconds)),
+        "✓ policy updated")
+
+
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] | ["list"] ->
@@ -1331,14 +1454,12 @@ let execute(state: AppState, args: List<String>): AppState =
     let usage = Option.withDefault(usageOf(subcommand), "")
     printError($"missing argument; usage: permissions {usage}")
     failed(state)
-  | ["allow", name] when Option.isSome(Sets.find(name)) -> exitWith(state, Sets.allow(name))
-  | ["allow", ...rule] ->
-    match grantCall(rule) with
-    | Some((yes, call)) -> exitWith(state, allowGrant(state, call, yes))
-    | None ->
-      exitWith(
-        state,
-        editRules(rule, (fun rules -> editInstancePolicy(rules, [], [])), "✓ policy updated"))
+  | ["allow", ...args] ->
+    match takeExpiry(args) with
+    | Error(message) ->
+      printError(message)
+      failed(state)
+    | Ok((seconds, rules)) -> exitWith(state, allow(state, rules, seconds))
   | ["deny", ...rule] ->
     exitWith(
       state,
@@ -1354,14 +1475,16 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["approve", ...args] ->
     let parsed = permissionArgs(args)
     let yes = FlagParser.hasFlag(parsed, "--yes")
-    match permissionTarget(parsed), parsed.positionals with
-    | Error(message), _ ->
+    match permissionTarget(parsed), takeExpiry(parsed.positionals) with
+    | (Error(message), _) | (_, Error(message)) ->
       printError(message)
       failed(state)
-    | Ok(Some(name)), rules -> exitWith(state, approveNamed(state, yes, name, rules))
+    | Ok(Some(name)), Ok((seconds, rules)) ->
+      exitWith(state, approveNamed(state, yes, name, rules, seconds))
     // Keep the positional spelling used by existing scripts.
-    | Ok(None), [name, ...rules] -> exitWith(state, approveNamed(state, yes, name, rules))
-    | Ok(None), [] ->
+    | Ok(None), Ok((seconds, [name, ...rules])) ->
+      exitWith(state, approveNamed(state, yes, name, rules, seconds))
+    | Ok(None), Ok((_, [])) ->
       printError("approve needs --for <fn>")
       failed(state)
   | ["update", ...rest] ->
@@ -1446,17 +1569,17 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
 
 
 let help(_state: AppState): String =
-  [ "Usage: permissions [list] | allow <rule>;… | deny <rule>;… | remove <rule>;…"
+  [ "Usage: permissions [list] | allow <rule>;… [for <time>] | deny <rule>;… | remove <rule>;…"
     "                   | set <rule>;… | clear"
     "                   | profile [name [ABSOLUTE-ROOT] [--yes]]"
-    "                   | approve --for <fn> <rules> | update <fn> [rules]"
+    "                   | approve --for <fn> <rules> [for <time>] | update <fn> [rules]"
     "                   | remove --for <name> <rules> | remove --for <name> --all"
     "                   | unapprove <name> | approved"
     "                   | requirements <fn|hash> | show <fn|hash>"
     "                   | approvals | revoke-package <hash>"
     ""
     "The instance policy is local and deny-by-default. Every actual host operation"
-    "needs an instance grant, a named entry approval, or a temporary run grant."
+    "needs an instance grant or a named entry approval."
     "Explicit instance denies and run restrictions always win. Helpers inherit"
     "their caller's access. Effects describe behavior; they do not grant access."
     "Dark checks the actual file, URL or other resource before each operation."
@@ -1471,10 +1594,11 @@ let help(_state: AppState): String =
     "allow, deny and remove take several rules separated by `;`, quoted for the shell:"
     "  permissions allow 'clock; random; file read /tmp'"
     "If any of them is not a rule, none are saved."
+    "allow and approve take `for <time>` at the end: the grant stops applying after it."
+    "  permissions allow 'file read /tmp' for 1h      (s, m, h or d; list shows the time left)"
     "allow and remove take a grant set by name; list shows them and whether each is on:"
     "  permissions allow starter       traces, local-server and web-requests"
     "  permissions remove traces"
-    "--allow takes set names too, for one run: run --allow web-requests <script>"
     "allow also takes a call that builds rules; it shows them and saves the rules:"
     "  permissions allow 'Stdlib.Grants.both(Stdlib.Grants.httpsGet(\"api.github.com\"), Stdlib.Grants.readFolder(\"/tmp\"))'"
     ""

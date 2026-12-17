@@ -902,10 +902,9 @@ let nestedEvaluationKeepsRestrictions =
         let! output, code = Tests.CliInstance.runWithExit i [ "run"; path ]
         Expect.equal code 1L "the bundled wrapper has no Native exemption"
         Expect.stringContains output "permission denied" "denied"
-        let! output, code =
-          Tests.CliInstance.runWithExit
-            i
-            [ "run"; "--allow"; "native"; "--allow"; "stdout"; path ]
+        let! _ =
+          Tests.CliInstance.run i [ "permissions"; "allow"; "native; stdout" ]
+        let! output, code = Tests.CliInstance.runWithExit i [ "run"; path ]
         Expect.equal code 0L $"nested evaluation returns its error: {output}"
         Expect.stringContains
           output
@@ -939,23 +938,32 @@ let nestedEvaluationCannotResetCallerAccess =
           failtestf "the inner clock must retain the caller restriction: %A" other
       })
 
-let temporaryRunApproval =
-  Tests.CliInstance.instanceTest "run grants are temporary" (fun i ->
-    task {
-      let path = System.IO.Path.Combine(i.dir, "grant.dark")
-      System.IO.File.WriteAllText(
-        path,
-        "let _ = Stdlib.Env.get(\"DARK_PERMISSION_RUN\")\n()"
-      )
-      let! _ = Tests.CliInstance.run i [ "permissions"; "clear" ]
-      let! (allowed, code) =
-        Tests.CliInstance.runWithExit
-          i
-          [ "run"; "--allow"; "env read DARK_PERMISSION_RUN"; path ]
-      Expect.equal code 0L $"temporary grant: {allowed}"
-      let! (denied, code) = Tests.CliInstance.runWithExit i [ "run"; path ]
-      Expect.equal code 1L $"the grant was not saved: {denied}"
-    })
+let expiringApproval =
+  Tests.CliInstance.instanceTest
+    "a grant for a time stops applying after it"
+    (fun i ->
+      task {
+        let path = System.IO.Path.Combine(i.dir, "grant.dark")
+        System.IO.File.WriteAllText(
+          path,
+          "let _ = Stdlib.Env.get(\"DARK_PERMISSION_RUN\")\n()"
+        )
+        let! _ = Tests.CliInstance.run i [ "permissions"; "clear" ]
+        let! _ =
+          Tests.CliInstance.run
+            i
+            [ "permissions"; "allow"; "env read DARK_PERMISSION_RUN"; "for"; "8s" ]
+        let! (allowed, code) = Tests.CliInstance.runWithExit i [ "run"; path ]
+        Expect.equal code 0L $"allowed while it lasts: {allowed}"
+        do! System.Threading.Tasks.Task.Delay 9000
+        let! (denied, code) = Tests.CliInstance.runWithExit i [ "run"; path ]
+        Expect.equal code 1L $"denied once it expired: {denied}"
+        let! listing = Tests.CliInstance.run i [ "permissions" ]
+        Expect.stringContains
+          listing
+          "Expired:\n  env read 'DARK_PERMISSION_RUN'"
+          "the listing says it expired"
+      })
 
 /// A builtin's callback runs under the access the builtin was called with on every step, not
 /// whatever its last inner builtin (here `List.prepend`'s entry access) left on the VM.
@@ -2579,7 +2587,7 @@ let tests : List<Test> =
     permissionRemovalCanonicalizesPaths
     nestedEvaluationCannotResetCallerAccess
     nestedEvaluationKeepsRestrictions
-    temporaryRunApproval
+    expiringApproval
     foldCallbackKeepsItsAccess
     approvalsDoNotOverrideCurrentCode
     unapprovingAnUnapprovedNameSaysSo

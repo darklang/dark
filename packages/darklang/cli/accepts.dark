@@ -141,6 +141,11 @@ let everywhere(flags: List<String>, valueFlags: List<String>, accepts: Accepts):
 
 /// " Did you mean `x`?" for the <param candidates> nearest <param word>, or "" when none is
 /// close. Only ever called on the way to a refusal, so a start that succeeds never fetches it.
+/// The refusal of `--allow` on <param command>: access is granted by a separate command.
+let allowRefusal(command: String): String =
+  $"`dark {command}` does not take `--allow`. It runs under your permissions; `dark permissions allow <rule>` adds one."
+
+
 let didYouMean(word: String, candidates: List<String>): String =
   nearHint(LanguageTools.Suggest.near(word, candidates, []))
 
@@ -209,14 +214,11 @@ let check(name: String, accepts: Accepts, args: List<String>): Option<String> =
         match rest with
         | [_value, ...afterValue] -> walk(name, s, afterValue, words)
         | [] -> Error($"`{a}` needs a value.")
+      // a near flag name (`--allow-host`) would mislead: no command grants access for one run
+      else if a == "--allow" then
+        Error(allowRefusal(name))
       else
-        // only run and eval take one-run grants; elsewhere a near flag name (`--allow-host`) misleads
-        let hint =
-          if a == "--allow" then
-            " It runs under your permissions; `dark permissions allow <rule>` adds one."
-          else
-            didYouMean(a, List.concat(s.flags, s.valueFlags))
-
+        let hint = didYouMean(a, List.concat(s.flags, s.valueFlags))
         Error($"`dark {name}` does not take `{a}`.{hint}")
 
   let checkShape(name: String, s: Shape, args: List<String>): Option<String> =

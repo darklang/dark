@@ -89,6 +89,7 @@ let private buildState (policyDirectory : string) : Task<RT.ExecutionState> =
             LibExecution.HostSecurity.ProtectedPaths.forInstance policyDirectory None }
 
     LibDB.PolicyStore.seedInstanceIfMissing host.protectedPaths testInstancePolicy
+    |> ignore<List<string>>
 
     let bundled = LibDB.ProgramTypes.Fn.ownedBy "Darklang"
 

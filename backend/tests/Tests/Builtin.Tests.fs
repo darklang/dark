@@ -716,6 +716,7 @@ let private raisesWithoutRaise : Map<string, string> =
     "a permission refusal, which the permission effects describe",
     [ "pmPolicyNormalizeRule"
       "pmPolicyEditInstance"
+      "pmPolicySetExpiry"
       "pmPolicyRemove"
       "pmPolicyApprovalsStale"
       "pmPolicyReviewVersion"

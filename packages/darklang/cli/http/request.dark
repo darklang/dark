@@ -6,7 +6,6 @@ type Args =
   { positional: List<String>
     headers: List<(String * String)>
     body: String
-    allow: List<String>
     error: Option<String> }
 
 
@@ -27,8 +26,6 @@ let parseArgs(rest: List<String>, acc: Args): Args =
       let header = (String.trim(name), String.trim(v))
       parseArgs(tail, { acc with headers = List.append(acc.headers, header) })
     | _ -> { acc with error = Some($"Invalid --header: {value} (use name:value)") }
-  | ["--allow", value, ...tail] ->
-    parseArgs(tail, { acc with allow = List.append(acc.allow, value) })
   | [flag, ...] when String.startsWith(flag, "--") ->
     { acc with error = Some($"Unknown or incomplete flag: {flag}") }
   | [word, ...tail] -> parseArgs(tail, { acc with positional = List.append(acc.positional, word) })
@@ -56,7 +53,7 @@ let saveHint(path: String, fn: LanguageTools.ProgramTypes.PackageFn.PackageFn): 
 
 
 let usageLines(): List<String> =
-  [ "Usage: request <router-path> <METHOD> <path> [--header name:value]... [--body TEXT|-] [--allow <rules>]"
+  [ "Usage: request <router-path> <METHOD> <path> [--header name:value]... [--body TEXT|-]"
     ""
     "Calls the router once, in this process, as `serve` would for one request, and prints the"
     "status, the headers and the body. The handler sees what a default `serve` hands it (url"
@@ -69,7 +66,6 @@ let usageLines(): List<String> =
     "  path                The request target, starting with /: /items?limit=2"
     "  --header name:value A request header; repeat for more"
     "  --body TEXT         The request body; `-` reads it from stdin"
-    "  --allow <rules>     Allow resources for this call only, as `run --allow` does"
     ""
     "Examples:"
     "  request Darklang.DemoData.HttpServerTest.router GET /hello"
@@ -163,9 +159,7 @@ let responseLines(response: Http.Response): List<String> =
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let parsed =
-    parseArgs(args, Args { positional = [], headers = [], body = "", allow = [], error = None })
-
+  let parsed = parseArgs(args, Args { positional = [], headers = [], body = "", error = None })
   match parsed.error, parsed.positional with
   | Some(err), _ ->
     printError(err)
@@ -179,47 +173,38 @@ let execute(state: AppState, args: List<String>): AppState =
       printError($"The path must start with /: {path}")
       failed(state)
     else
-      match Permissions.Command.replacePolicy([ String.join(parsed.allow, ";") ]) with
-      | Error(message) ->
-        printError(message)
+      let router = TraceVerbs.canonicalFnName(state.currentBranchId, router)
+      match LanguageTools.ProgramTypes.ItemLocation.parse(router)
+            |> Option.andThen(fun l ->
+              LanguageTools.PackageManager.Function.find(state.currentBranchId, l)) with
+      | None ->
+        printError($"No function named {router} -- is it defined and committed on this branch?")
         failed(state)
-      | Ok(grants) when Bool.not(List.isEmpty(grants.deny)) ->
-        printError("--allow takes allow rules only")
-        failed(state)
-      | Ok(grants) ->
-        let router = TraceVerbs.canonicalFnName(state.currentBranchId, router)
-        match LanguageTools.ProgramTypes.ItemLocation.parse(router)
-              |> Option.andThen(fun l ->
-                LanguageTools.PackageManager.Function.find(state.currentBranchId, l)) with
-        | None ->
-          printError($"No function named {router} -- is it defined and committed on this branch?")
-          failed(state)
-        | Some(_) ->
-          let expr = callExpression(router, method, path, parsed.headers, parsed.body)
-          match Eval.evaluateValueUnder(
-                  state.accountID,
-                  state.currentBranchId,
-                  expr,
-                  Eval.Harmful.Halt,
-                  grants,
-                  None) with
-          | Ok(response) ->
-            printLines(responseLines(response))
-            state
-          | Error(err) ->
-            let message =
-              ExecutionError.formatForTerminal(
+      | Some(_) ->
+        let expr = callExpression(router, method, path, parsed.headers, parsed.body)
+        match Eval.evaluateValueUnder(
                 state.accountID,
                 state.currentBranchId,
-                state.commandLine,
-                err)
+                expr,
+                Eval.Harmful.Halt,
+                None) with
+        | Ok(response) ->
+          printLines(responseLines(response))
+          state
+        | Error(err) ->
+          let message =
+            ExecutionError.formatForTerminal(
+              state.accountID,
+              state.currentBranchId,
+              state.commandLine,
+              err)
 
-            let lines =
-              ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
+          let lines =
+            ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
 
-            // Print the formatted message directly to preserve its error prefix.
-            printErrorLine(String.join(List.prepend(lines, message), "\n"))
-            failed(state)
+          // Print the formatted message directly to preserve its error prefix.
+          printErrorLine(String.join(List.prepend(lines, message), "\n"))
+          failed(state)
   | None, _ ->
     List.iter(usageLines(), fun line -> printErrorLine(line))
     failed(state)

@@ -47,7 +47,7 @@ let private killMidSave
   task {
     let script = System.IO.Path.Combine(i.dir, $"saver{first}.dark")
     System.IO.File.WriteAllText(script, saver first)
-    let p = CliInstance.startUndrained i [ "run"; "--allow"; "native"; script ]
+    let p = CliInstance.startUndrained i [ "run"; script ]
     let lines = ResizeArray<string>()
     let started = TaskCompletionSource()
     let reading =
@@ -80,6 +80,8 @@ let private killedMidSave =
     try
       let store = System.IO.Path.Combine(i.dir, "data.db")
       let rng = System.Random()
+      // the saver saves through native builtins; the grant is this throwaway store's
+      let! _ = CliInstance.run i [ "permissions"; "allow"; "native" ]
       let saved = ResizeArray<string>()
       for round in 1..3 do
         let! lines = killMidSave i rng (round * 1000)

@@ -15,18 +15,16 @@ let evaluateValue(
   expr: String,
   harmful: Harmful)
   : Result<'a, ExecutionError.ExecutionError> =
-  evaluateValueUnder(accountID, branchId, expr, harmful, noGrants(), None)
+  evaluateValueUnder(accountID, branchId, expr, harmful, None)
 
 
-/// <fn evaluateValue> with <param grants> allowed for this evaluation only (`eval --allow`),
-/// recorded as <param traceId> when recording is on (None picks an id). A run that names its
-/// trace says how to follow it once it has gone a second, at a terminal.
+/// <fn evaluateValue>, recorded as <param traceId> when recording is on (None picks an id). A
+/// run that names its trace says how to follow it once it has gone a second, at a terminal.
 let evaluateValueUnder(
   accountID: Option<Uuid>,
   branchId: Uuid,
   expr: String,
   harmful: Harmful,
-  grants: LanguageTools.Permissions.Policy,
   traceId: Option<Uuid>)
   : Result<'a, ExecutionError.ExecutionError> =
   let allowHarmful =
@@ -39,13 +37,8 @@ let evaluateValueUnder(
     branchId,
     expr,
     allowHarmful,
-    grants,
     traceId,
     traceId |> Option.andThen(fun id -> Tracing.slowNotice(id)))
-
-
-let noGrants(): LanguageTools.Permissions.Policy =
-  LanguageTools.Permissions.Policy { allow = [], deny = [] }
 
 
 /// Evaluate an expression, keeping errors structured for the caller.
@@ -56,20 +49,19 @@ let evaluateRaw(
   currentModule: List<String>,
   harmful: Harmful)
   : Result<Option<String>, ExecutionError.ExecutionError> =
-  evaluateRawUnder(accountID, branchId, expr, currentModule, harmful, noGrants(), None)
+  evaluateRawUnder(accountID, branchId, expr, currentModule, harmful, None)
 
 
-/// <fn evaluateRaw> with <param grants> allowed for this evaluation only.
+/// <fn evaluateRaw>, recorded as <param traceId>.
 let evaluateRawUnder(
   accountID: Option<Uuid>,
   branchId: Uuid,
   expr: String,
   currentModule: List<String>,
   harmful: Harmful,
-  grants: LanguageTools.Permissions.Policy,
   traceId: Option<Uuid>)
   : Result<Option<String>, ExecutionError.ExecutionError> =
-  match evaluateValueUnder(accountID, branchId, expr, harmful, grants, traceId) with
+  match evaluateValueUnder(accountID, branchId, expr, harmful, traceId) with
   | Ok(value) ->
     // Unit has no output, and a string prints without its quotes.
     match LanguageTools.RuntimeTypes.reflect(value) with
@@ -87,18 +79,16 @@ let evaluateRawUnder(
 /// what this returns, and the workspace REPL keeps it as state. Takes the whole expression as one string,
 /// so a multi-line let-chain survives.
 let evaluate(state: AppState, expr: String, harmful: Harmful): Result<Option<String>, String> =
-  evaluateUnder(state, expr, harmful, noGrants(), None)
+  evaluateUnder(state, expr, harmful, None)
 
 
 let evaluateUnder(
   state: AppState,
   expr: String,
   harmful: Harmful,
-  grants: LanguageTools.Permissions.Policy,
   traceId: Option<Uuid>)
   : Result<Option<String>, String> =
-  evaluateTracked(state, expr, harmful, grants, traceId)
-  |> Result.mapError(fun((message, _ran)) -> message)
+  evaluateTracked(state, expr, harmful, traceId) |> Result.mapError(fun((message, _ran)) -> message)
 
 
 /// <fn evaluateUnder>, with each failure saying whether anything ran.
@@ -106,10 +96,9 @@ let evaluateTracked(
   state: AppState,
   expr: String,
   harmful: Harmful,
-  grants: LanguageTools.Permissions.Policy,
   traceId: Option<Uuid>)
   : Result<Option<String>, (String * Bool)> =
-  evaluateDetailed(state, expr, harmful, grants, traceId)
+  evaluateDetailed(state, expr, harmful, traceId)
   |> Result.mapError(fun((message, err)) -> (message, ExecutionError.ran(err)))
 
 
@@ -119,7 +108,6 @@ let evaluateDetailed(
   state: AppState,
   expr: String,
   harmful: Harmful,
-  grants: LanguageTools.Permissions.Policy,
   traceId: Option<Uuid>)
   : Result<Option<String>, (String * ExecutionError.ExecutionError)> =
   // Where the user is standing, so the printed value spells names the way they would.
@@ -130,12 +118,8 @@ let evaluateDetailed(
           expr,
           currentModule,
           harmful,
-          grants,
           traceId) with
   | Ok(result) -> Ok(result)
-  | Error(Denied(denied))
-    when state.nonInteractive && Permissions.Sets.explain(Option.toList(denied.rule)) ->
-    Error(("Granted. Run it again.", ExecutionError.ExecutionError.Denied(denied)))
   | Error(err) ->
     let message =
       ExecutionError.formatForTerminal(
@@ -152,36 +136,19 @@ let evaluateDetailed(
 let execute(state: AppState, args: List<String>): AppState =
   let harmful = if List.contains(args, "--allow-harmful") then Harmful.Allow else Harmful.Halt
   let wantStats = List.contains(args, "--stats")
-  let args = args |> List.filter(fun a -> a != "--allow-harmful" && a != "--stats")
-  let (rules, args) = allowRules([], args)
-  match Permissions.Command.replacePolicy([ String.join(rules, ";") ]) with
-  | Error(message) ->
-    printError(message)
+  let args =
+    match args |> List.filter(fun a -> a != "--allow-harmful" && a != "--stats") with
+    | ["--", ...rest] -> rest
+    | rest -> rest
+
+  if List.contains(args, "--allow") then
+    printError(Accepts.allowRefusal("eval"))
     failed(state)
-  | Ok(grants) when Bool.not(List.isEmpty(grants.deny)) ->
-    printError("--allow takes allow rules only")
-    failed(state)
-  | Ok(grants) -> executeUnder(state, args, harmful, wantStats, grants)
+  else
+    executeUnder(state, args, harmful, wantStats)
 
 
-/// Every `--allow <rules>` in <param args>, before or after the expression, and the rest in order.
-let allowRules(rules: List<String>, args: List<String>): (List<String> * List<String>) =
-  match args with
-  | ["--allow", rule, ...rest] -> allowRules(List.append(rules, rule), rest)
-  | ["--", ...rest] -> (rules, rest)
-  | [arg, ...rest] ->
-    let (allRules, others) = allowRules(rules, rest)
-    (allRules, [ arg, ...others ])
-  | [] -> (rules, [])
-
-
-let executeUnder(
-  state: AppState,
-  args: List<String>,
-  harmful: Harmful,
-  wantStats: Bool,
-  grants: LanguageTools.Permissions.Policy)
-  : AppState =
+let executeUnder(state: AppState, args: List<String>, harmful: Harmful, wantStats: Bool): AppState =
   match args with
   | [] ->
     printLine(help(state))
@@ -204,11 +171,11 @@ let executeUnder(
         if wantStats then
           let (m, result) =
             LanguageTools.Perf.measure(1, fun () ->
-              evaluateTracked(state, expr, harmful, grants, Some(traceId)))
+              evaluateTracked(state, expr, harmful, Some(traceId)))
 
           (Some(m), result)
         else
-          (None, evaluateTracked(state, expr, harmful, grants, Some(traceId)))
+          (None, evaluateTracked(state, expr, harmful, Some(traceId)))
 
       let newState =
         match outcome with
@@ -246,11 +213,10 @@ let complete(_state: AppState, _args: List<String>): List<Completion.CompletionI
 
 
 let help(_state: AppState): String =
-  [ "Usage: eval [--allow <rules>] <expression>"
+  [ "Usage: eval <expression>"
     "       eval -    (read expression from stdin, for multi-line input)"
     "Evaluate a Dark expression and display the result."
     ""
-    "  --allow   allow resources for this evaluation only, as `run --allow` does"
     "  --stats   also report how long it took, on stderr"
     ""
     "Examples:"

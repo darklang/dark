@@ -1,12 +1,11 @@
 module Darklang.Cli.Run
 
-/// Command options. Temporary grants are never stored in a trace.
+/// Command options.
 type Options =
-  { allowHarmful: Bool
-    grants: LanguageTools.Permissions.Policy }
+  { allowHarmful: Bool }
 
 
-/// Whether a protected operation the policy does not cover asks the user, or is just denied.
+/// A fresh run, or a resume, which records under the trace it resumes and says so itself.
 type Approval =
   | Offer
   | Skip
@@ -56,10 +55,6 @@ let parseAndExecute(
       code,
       args,
       options.allowHarmful,
-      options.grants,
-      (match approval with
-       | Offer when Cli.UI.Prompt.canAsk() -> Some(askPermission)
-       | _ -> None),
       Some(traceId),
       (// A resume (`Skip`) records under the trace it resumes, and says so itself.
        match approval with
@@ -87,7 +82,7 @@ let splitArgumentsAfter(
   : (List<String> * List<String>) =
   match remaining with
   | ["--", ...rest] -> (List.reverse(List.prepend(options, "--")), rest)
-  | [flag, value, ...rest] when flag == "--branch" || flag == "--allow" ->
+  | [flag, value, ...rest] when flag == "--branch" ->
     splitArgumentsAfter(List.prepend(List.prepend(options, flag), value), rest)
   | [flag, ...rest] when isFlag(flag) -> splitArgumentsAfter(List.prepend(options, flag), rest)
   | _ -> (List.reverse(options), remaining)
@@ -109,14 +104,7 @@ let execute(state: AppState, args: List<String>): AppState =
   if asksForHelp then
     Registry.executeCommandHelp("run", state)
   else
-    executeOptions(
-      state,
-      options,
-      script,
-      Options
-        { allowHarmful = false
-          grants = LanguageTools.Permissions.Policy { allow = [], deny = [] } },
-      false)
+    executeOptions(state, options, script, Options { allowHarmful = false }, false)
 
 
 /// Parse the options before the script path. <param stats> is `--stats`: kept out of
@@ -132,26 +120,14 @@ let executeOptions(
   match flags with
   | ["--allow-harmful", ...rest] ->
     executeOptions(state, rest, script, { options with allowHarmful = true }, stats)
-  | ["--allow", rules, ...rest] ->
-    match Permissions.Command.replacePolicy([ rules ]) with
-    | Error(message) ->
-      printError(message)
-      failed(state)
-    | Ok(grants) when Bool.not(List.isEmpty(grants.deny)) ->
-      printError("--allow takes allow rules only; use `permissions deny` for the instance policy")
-      failed(state)
-    | Ok(grants) ->
-      let merged =
-        LanguageTools.Permissions.Policy
-          { allow = List.concat(options.grants.allow, grants.allow), deny = [] }
-
-      executeOptions(state, rest, script, { options with grants = merged }, stats)
+  | ["--allow", ...] ->
+    printError(Accepts.allowRefusal("run"))
+    failed(state)
   | ["--stats", ...rest] -> executeOptions(state, rest, script, options, true)
   // Taken by `Output.modeOf` already.
   | [flag, ...rest] when List.contains(Output.flags, flag) ->
     executeOptions(state, rest, script, options, stats)
   | [] | ["--"] ->
-    let options = withNamedFiles(script, options)
     match script with
     | ["-", ...scriptArgs] -> executeStdinScript(state, scriptArgs, options, stats)
     | [scriptPath, ...scriptArgs] -> executeScript(state, scriptPath, scriptArgs, options, stats)
@@ -162,45 +138,6 @@ let executeOptions(
     printError($"Unknown run option: {flag}.")
     printHint("put script arguments after the file path; use -- before a path starting with '-'.")
     failed(state)
-
-
-/// A file or folder named as an argument may be read: `run Me.Report.main sales.csv` reads
-/// sales.csv as `cat sales.csv` would. Only paths that exist, and only reading.
-let withNamedFiles(script: List<String>, options: Options): Options =
-  let named =
-    script
-    |> List.drop(1)
-    |> List.filter(fun arg ->
-      Bool.not(String.startsWith(arg, "-"))
-      && Bool.not(String.contains(arg, "'"))
-      && fitsPathLimits(arg)
-      && Cli.File.exists(arg))
-
-  match named with
-  | [] -> options
-  | paths ->
-    let rules =
-      paths
-      |> List.map(fun path -> $"file read '{path}'")
-      |> String.join("; ")
-
-    match Permissions.Command.replacePolicy([ rules ]) with
-    | Ok(grants) ->
-      { options with
-          grants =
-            LanguageTools.Permissions.Policy
-              { allow = List.concat(options.grants.allow, grants.allow), deny = [] } }
-    | Error(_) -> options
-
-
-/// Is <param arg> short enough to be a path? Asking about a longer one fails rather than
-/// answering no.
-let fitsPathLimits(arg: String): Bool =
-  byteLength(arg) < 4096 && List.all(String.split(arg, "/"), fun part -> byteLength(part) <= 255)
-
-
-let byteLength(s: String): Int64 =
-  Bytes.length(Utf8.encode(s))
 
 
 // Recognize a dotted package name so `run` can suggest `eval` instead of
@@ -435,71 +372,6 @@ let runNullary(
     { state with exitCode = 1 }
 
 
-/// The host supplies these exact requests; guest text cannot supply approval rules.
-let askPermission(request: (String * List<String>)): Int64 =
-  let (name, rules) = request
-  // the run can't go on under a policy that changed while it asked, so a yes stops it
-  if Permissions.Sets.explain(rules) then
-    printErrorLine("Granted. Run it again.")
-    0
-  else
-    askAccess(name, rules)
-
-
-let askAccess(name: String, rules: List<String>): Int64 =
-  printErrorLine($"{name} needs access:")
-  List.iter(rules, fun rule -> printErrorLine("  " + rule))
-  let fileRules =
-    rules
-    |> List.filterMap(LanguageTools.Permissions.parseRuleText)
-    |> List.flatten
-
-  let coversChildren = List.any(fileRules, fun rule ->
-    match rule with
-    | FileRead(Only(path)) | FileWrite(Only(path)) -> Cli.Dir.exists(path)
-    | FileRead(_) | FileWrite(_) -> true
-    | _ -> false)
-
-  let writes = List.any(fileRules, fun rule ->
-    match rule with
-    | FileWrite(_) -> true
-    | _ -> false)
-
-  let fileNote =
-    [ (coversChildren, "File paths include children.")
-      (writes, "Write access includes creating, overwriting and deleting.") ]
-    |> List.filterMap(fun((shown, note)) -> if shown then Some(note) else None)
-
-  if List.isEmpty(fileNote) then
-    ()
-  else
-    printErrorLine(String.join(fileNote, " "))
-
-  if List.any(rules, fun rule -> String.startsWith(rule, "http ")) then
-    printErrorLine(
-      "HTTP access covers only the exact path shown. Any query is allowed unless one is shown.")
-  else
-    ()
-
-  if List.any(rules, fun rule -> String.startsWith(rule, "process-exact ")) then
-    printErrorLine(
-      "process-exact permits only the listed arguments; none listed means no arguments.")
-  else
-    ()
-
-  let once = "Allow this run"
-  let remember = "Remember for this code version"
-  let cancel = "Cancel"
-  match Cli.UI.Prompt.select(
-          "Choose how long to allow this access:",
-          [ once, remember, cancel ]) with
-  | Some(choice) when choice == once -> 1
-  | Some(choice) when choice == remember -> 2
-  | _ ->
-    printErrorLine("Cancelled. No new permissions were saved by this prompt.")
-    0
-
-
 let printScriptError(
   state: AppState,
   e: ExecutionError.ExecutionError,
@@ -507,8 +379,6 @@ let printScriptError(
   source: String)
   : AppState =
   match e with
-  // The prompt already said so.
-  | Cancelled -> ()
   | Denied(_) ->
     printErrorLine(
       ExecutionError.formatForTerminal(
@@ -528,8 +398,7 @@ let printScriptError(
   failed(state)
 
 
-/// Run a script with exact access review before protected operations.
-/// Interactive grants never restart the script or repeat earlier work.
+/// Run a script under the instance policy and its approval.
 let runScript(
   state: AppState,
   scriptPath: String,
@@ -539,11 +408,7 @@ let runScript(
   approval: Approval,
   traceId: Uuid)
   : AppState =
-  let invocation =
-    Options
-      { allowHarmful = options.allowHarmful
-        grants = LanguageTools.Permissions.Policy { allow = [], deny = [] } }
-
+  let invocation = Options { allowHarmful = options.allowHarmful }
   runScriptMeasured(
     state,
     scriptPath,
@@ -557,8 +422,7 @@ let runScript(
 
 
 /// <fn runScript>, and with <param stats> also how long the run took, as `eval --stats` says
-/// it. Interactive permission review time is included; use pre-approved access
-/// when measuring execution.
+/// it.
 let runScriptMeasured(
   state: AppState,
   scriptPath: String,
@@ -600,7 +464,6 @@ let runScriptMeasured(
     Tracing.printFailedTrace(traceId, rerun)
   | _ -> ()
 
-  noteMisplacedAllow(newState, scriptPath, args)
   match measurement with
   | Some(m) ->
     // stderr, as `eval --stats` does, so stdout carries only what the script printed.
@@ -609,17 +472,6 @@ let runScriptMeasured(
     let _ = printErrorLine("  (includes parsing the script)")
     newState
   | None -> newState
-
-
-/// A failed run whose arguments hold `--allow` most likely meant it for `run`: everything after
-/// the name goes to the program, so the access was never granted.
-let noteMisplacedAllow(state: AppState, name: String, args: List<String>): Unit =
-  let misplaced = List.any(args, fun arg -> arg == "--allow" || String.startsWith(arg, "--allow="))
-  if state.exitCode != 0 && misplaced then
-    printWarning($"`--allow` came after {name}, so the program got it as an argument.")
-    printHint($"flags for `run` go before the name: dark run --allow \"<rules>\" {name} …")
-  else
-    ()
 
 
 /// Report the completed run. Permission review happens before the operation.
@@ -673,15 +525,10 @@ let help(_state: AppState): String =
     "A program you will run again goes in a module with tests: `docs for-ai`."
     "A script file is for a quick one-off; `test run script.dark` runs its tests: `docs scripts`."
     ""
-    "At a terminal: Allow this run / Remember for this code version / Cancel."
-    "Access Dark can see before starting is reviewed in one prompt; other access"
-    "asks again before its operation, so a run can ask more than once."
-    "Remembered access belongs to this entry, not every program."
-    "Without a terminal, grant access in advance or use --allow."
+    "A run has the access your permissions give it (see `permissions`). Access they"
+    "don't give is refused, with the `dark permissions` command that grants it."
     ""
     "Flags (before the path):"
-    "  --allow <rules>    - Allow resources for this run only (; separates rules)."
-    "                       By default a script runs under your instance policy (see `permissions`)."
     "  --allow-harmful    - Opt out of Harmful-deprecation halting."
     "  --stats            - Also say how long the run took, parsing included, on stderr." ]
   |> String.join("\n")

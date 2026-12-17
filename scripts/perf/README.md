@@ -202,7 +202,7 @@ Different contracts, which is why they are in different places:
   its full repetitions. The switch is a constant rather than an environment variable because
   reading one needs `env read`, which the default instance policy prompts for. The gate
   reports elapsed seconds per probe to help identify slow checks. A probe that needs a
-  permission names it in a `// allow: <rules>` line, which `probe` and the gate pass to `--allow`.
+  permission names it in a `// allow: <rules>` line, which `probe` and the gate allow for 10 minutes first.
   `probes/bytes-large.dark` is allocation per input MB for Bytes at 1, 10 and 100 MB (file read,
   Base64 and hex encoding, stream drain, chunk and multipart joins).
 

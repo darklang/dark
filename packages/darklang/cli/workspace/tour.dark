@@ -63,8 +63,8 @@ val tourHttpItems =
     (tourHttp, "request Me.Web.router GET /hello", "Try it, with no server running")
     (
       tourHttp,
-      "eval --allow \"http GET 'https://example.com:443/'\" Stdlib.HttpClient.get(\"https://example.com\", []) |> Stdlib.Result.map(fun r -> r.statusCode)",
-      "Call out to the web. Dark asks first: --allow lets this one call through")
+      "permissions allow http GET 'https://example.com:443/' for 1h",
+      "Let code call out to the web, for an hour: grants are separate commands")
 
     (
       tourHttp,

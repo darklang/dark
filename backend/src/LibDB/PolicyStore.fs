@@ -27,7 +27,15 @@ type Approval =
 
 type ScopedKey = Option<Guid> * string
 
-type Store = { instance : P.Policy; approvals : Map<ScopedKey, Approval> }
+/// An allow rule that stops applying at `until`, in Unix seconds. `name` is the approval it
+/// belongs to; None is the instance policy.
+type Expiry =
+  { accountID : Option<Guid>; name : Option<string>; rule : P.Rule; until : int64 }
+
+type Store =
+  { instance : P.Policy
+    approvals : Map<ScopedKey, Approval>
+    expiries : List<Expiry> }
 
 let private scopedKey (accountID : Option<Guid>) (key : string) : ScopedKey =
   accountID, key
@@ -44,12 +52,20 @@ let private scopedEntries
 
 let private magic = "DARK-POLICIES"
 
-/// Only the current policy format is supported; other versions are rejected.
-let formatVersion = 12
+/// The format this build writes. Startup upgrades a file in an older one it can read
+/// ([readOlder]); anything older is named in a warning ([problem]).
+let formatVersion = 13
+
+/// Format 12 is this one without expiries.
+let previousFormatVersion = 12
+
+/// The oldest format whose rules can be carried over.
+let oldestReadableFormat = 9
 
 let private fileName = "policies.bin"
 
-let empty : Store = { instance = P.Policy.denyAll; approvals = Map.empty }
+let empty : Store =
+  { instance = P.Policy.denyAll; approvals = Map.empty; expiries = [] }
 
 // ── codec ─────────────────────────────────────────────────────────────────────
 
@@ -111,6 +127,18 @@ let private readApproval (reader : BinaryReader) : Approval =
     fingerprint = readIdentifier reader "fingerprint"
     explicitRules = reader.ReadBoolean() }
 
+let private writeExpiry (writer : BinaryWriter) (expiry : Expiry) =
+  Option.write writer Guid.write expiry.accountID
+  Option.write writer String.write expiry.name
+  PolicyBin.writeRule writer expiry.rule
+  writer.Write expiry.until
+
+let private readExpiry (reader : BinaryReader) : Expiry =
+  { accountID = Option.read reader Guid.read
+    name = Option.read reader String.read
+    rule = PolicyBin.readRule reader
+    until = reader.ReadInt64() }
+
 let toBytes (store : Store) : byte[] =
   use stream = new MemoryStream()
   use writer = new BinaryWriter(stream)
@@ -118,6 +146,7 @@ let toBytes (store : Store) : byte[] =
   writer.Write formatVersion
   PolicyBin.write writer store.instance
   writeEntries writer writeScopedKey writeApproval store.approvals
+  List.write writer writeExpiry store.expiries
   writer.Flush()
   stream.ToArray()
 
@@ -127,14 +156,16 @@ let fromBytes (bytes : byte[]) : Store =
   if String.read reader <> magic then
     raiseFormatError "Invalid policy store magic"
   let version = reader.ReadInt32()
-  if version <> formatVersion then
+  if version <> formatVersion && version <> previousFormatVersion then
     raiseFormatError $"Unsupported policy store version: {version}"
   let instance = PolicyBin.read reader
   let approvals =
     readEntries reader "approval" (readScopedKey "approval") readApproval
+  let expiries =
+    if version = previousFormatVersion then [] else List.read reader readExpiry
   if stream.Position <> stream.Length then
     raiseFormatError "Trailing bytes in policy store"
-  { instance = instance; approvals = approvals }
+  { instance = instance; approvals = approvals; expiries = expiries }
 
 /// Opaque identity of the entire reviewed policy, including grants and revocations.
 let reviewToken (store : Store) : string =
@@ -151,6 +182,44 @@ let storedVersion (bytes : byte[]) : Option<int> =
   with _ ->
     None
 
+/// A file in an older format this build can read, as a store, and a line for each thing that
+/// could not be carried over. Format 9 wrote rules another way and kept approvals in a shape
+/// nothing reads now: its rules carry over, its approvals don't.
+let readOlder (bytes : byte[]) : Option<Store * List<string>> =
+  match storedVersion bytes with
+  | Some version when version = previousFormatVersion -> Some(fromBytes bytes, [])
+  | Some 9 ->
+    use stream = new MemoryStream(bytes)
+    use reader = new BinaryReader(stream)
+    String.read reader |> ignore<string>
+    reader.ReadInt32() |> ignore<int>
+    let instance, dropped = PolicyBin.readFormat9 reader
+    // Package policies, function pins and approved roots followed, each starting with its
+    // size: all empty is all zeros.
+    let rest = reader.ReadBytes(int (stream.Length - stream.Position))
+    let approvals =
+      if Array.exists (fun b -> b <> 0uy) rest then
+        [ "remembered approvals are not carried over; Dark asks again" ]
+      else
+        []
+    Some(
+      { empty with instance = instance },
+      (dropped |> List.map (fun d -> $"dropped {d}")) @ approvals
+    )
+  | _ -> None
+
+let private startAgain =
+  "Move it aside, then run `dark permissions profile default --yes` to start again from the default permissions."
+
+/// Why a policy file this build can't use grants nothing, naming <param where>.
+let private unusable (where : string) (bytes : byte[]) : string =
+  match storedVersion bytes with
+  | Some version when version > formatVersion ->
+    $"The policy file {where} is from a newer Dark (format {version}; this build reads {oldestReadableFormat} to {formatVersion}), so nothing is allowed. {startAgain}"
+  | Some version when version < oldestReadableFormat ->
+    $"The policy file {where} is from an older Dark (format {version}; this build reads {oldestReadableFormat} to {formatVersion}), so nothing is allowed. {startAgain}"
+  | _ -> $"The policy file {where} is damaged, so nothing is allowed. {startAgain}"
+
 // ── file access ───────────────────────────────────────────────────────────────
 
 /// Parsed-store cache keyed on the policy directory and the file's (mtime, ctime, length) stamp.
@@ -160,8 +229,22 @@ let storedVersion (bytes : byte[]) : Option<int> =
 let private cacheLock = obj ()
 
 let mutable private cache
-  : Option<Result<string, string> * Option<struct (int64 * int64 * int64)> * Store> =
+  : Option<Result<string, string> *
+    Option<struct (int64 * int64 * int64)> *
+    int64 *
+    Store> =
   None
+
+let now () : int64 = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+
+/// When the next of <param store>'s expiries passes: a read after it gets a new store, so whoever
+/// keeps a state built from this one (a running server) builds it again.
+let private nextExpiry (store : Store) : int64 =
+  let at = now ()
+  store.expiries
+  |> List.map _.until
+  |> List.filter (fun until -> until > at)
+  |> List.fold min Int64.MaxValue
 
 /// Read the host policy. Missing, malformed, or unreadable state is
 /// restrictive and never restores authority.
@@ -171,8 +254,8 @@ let get (paths : ProtectedPaths) : Store =
   let stamp = LocalFile.stamp paths fileName
   lock cacheLock (fun () ->
     match cache with
-    | Some(directory, cachedStamp, store) when
-      directory = paths.policyDirectory && cachedStamp = stamp
+    | Some(directory, cachedStamp, until, store) when
+      directory = paths.policyDirectory && cachedStamp = stamp && now () < until
       ->
       store
     | _ ->
@@ -186,8 +269,33 @@ let get (paths : ProtectedPaths) : Store =
         // A present but inaccessible policy file must not restore authority.
         | LocalFile.Missing
         | LocalFile.Unreadable _ -> empty
-      cache <- Some(paths.policyDirectory, stamp, store)
+      cache <- Some(paths.policyDirectory, stamp, nextExpiry store, store)
       store)
+
+/// <param store> without the allow rules whose expiry has passed at <param at>.
+let withoutExpired (at : int64) (store : Store) : Store =
+  let expired = store.expiries |> List.filter (fun e -> e.until <= at)
+  if List.isEmpty expired then
+    store
+  else
+    let drop accountID name policy =
+      let gone =
+        expired
+        |> List.filter (fun e -> e.accountID = accountID && e.name = name)
+        |> List.map _.rule
+      let allow, deny = P.Policy.rules policy
+      P.Policy.create
+        (allow |> List.filter (fun r -> not (List.contains r gone)))
+        deny
+    { store with
+        instance = drop None None store.instance
+        approvals =
+          store.approvals
+          |> Map.mapWithIndex (fun (accountID, name) approval ->
+            { approval with policy = drop accountID (Some name) approval.policy }) }
+
+/// The policy as it applies now: what [get] reads, without the rules that expired.
+let current (paths : ProtectedPaths) : Store = withoutExpired (now ()) (get paths)
 
 let private writeFile (paths : ProtectedPaths) (store : Store) : unit =
   LocalFile.writeAtomic paths fileName (toBytes store)
@@ -204,18 +312,10 @@ let private getForWrite (paths : ProtectedPaths) : Store =
     try
       fromBytes bytes
     with _ ->
-      match storedVersion bytes with
-      // These three are store conditions, not internal errors: each is the state of a file the
-      // person can deal with once told, so each prints as its sentence. The path is the real one;
-      // the policy directory moves with the store, so `~/.darklang/policy` is not always it.
-      | Some version when version <> formatVersion ->
-        Exception.raiseStoreCondition
-          $"The policy file uses unsupported format {version}; this build reads only format {formatVersion}. Move {where} aside and configure a fresh policy."
-          []
-      | _ ->
-        Exception.raiseStoreCondition
-          $"The policy file is damaged and will not be overwritten. Move {where} aside (the approvals in it are lost) and retry."
-          []
+      // A store condition, not an internal error: the state of a file the person can deal with
+      // once told. The path is the real one; the policy directory moves with the store, so
+      // `~/.darklang/policy` is not always it.
+      Exception.raiseStoreCondition (unusable where bytes) []
   | LocalFile.Unreadable error ->
     // The reason in a few words, not the exception: interpolating it printed a .NET stack trace.
     let why =
@@ -226,6 +326,36 @@ let private getForWrite (paths : ProtectedPaths) : Store =
       $"The policy file {where} exists but cannot be read ({why}); refusing to overwrite it."
       []
 
+/// The allow rules of <param store> an expiry for <param accountID> and <param name> can apply to.
+let private allowedFor
+  (store : Store)
+  accountID
+  (name : Option<string>)
+  : List<P.Rule> =
+  let policy =
+    match name with
+    | None -> Some store.instance
+    | Some name ->
+      Map.tryFind (accountID, name) store.approvals |> Option.map _.policy
+  policy |> Option.map (P.Policy.rules >> fst) |> Option.defaultValue []
+
+/// The expiries of <param after>, once a change from <param before>: a rule the change added
+/// (an expired one allowed again, too) has none until one is set, a removed rule takes its
+/// expiry with it, and an expired one is kept a week to show.
+let private settleExpiries (before : Store) (after : Store) : Store =
+  let at = now ()
+  let was = withoutExpired at before
+  let added (e : Expiry) =
+    List.contains e.rule (allowedFor after e.accountID e.name)
+    && not (List.contains e.rule (allowedFor was e.accountID e.name))
+  let holds (e : Expiry) = List.contains e.rule (allowedFor after e.accountID e.name)
+  { after with
+      expiries =
+        after.expiries
+        |> List.filter (fun e ->
+          not (added e)
+          && (holds e || (e.until <= at && e.until > at - 7L * 86400L))) }
+
 /// One locked read-modify-write. The change may refuse (returning `Error`),
 /// in which case nothing is written.
 let private update
@@ -233,9 +363,10 @@ let private update
   (change : Store -> Result<Store, 'e>)
   : Result<unit, 'e> =
   LocalFile.withExclusiveLock paths (fun () ->
-    match change (getForWrite paths) with
+    let before = getForWrite paths
+    match change before with
     | Ok store ->
-      writeFile paths store
+      writeFile paths (settleExpiries before store)
       Ok()
     | Error e -> Error e)
 
@@ -269,30 +400,101 @@ type SeedAction =
   | Leave
   /// Write the usable default instance policy and stamp the marker.
   | WriteDefault
+  /// Rewrite a file in the previous format in this one, keeping every grant, with the old
+  /// file beside it.
+  | Upgrade
 
-/// Seed only a fresh installation. Existing files are never converted or
-/// replaced; missing files in initialized installations grant nothing.
+/// Seed only a fresh installation, and upgrade a file in an older format [readOlder] reads.
+/// Other files are never converted or replaced; missing files in initialized installations
+/// grant nothing.
 let seedAction (file : LocalFile.ReadResult) (initialized : bool) : SeedAction =
   match file with
   | LocalFile.Missing when not initialized -> SeedAction.WriteDefault
+  | LocalFile.Read bytes when
+    (match storedVersion bytes with
+     | Some version -> version = 9 || version = previousFormatVersion
+     | None -> false)
+    ->
+    SeedAction.Upgrade
   | _ -> SeedAction.Leave
+
+/// Where an upgrade keeps the file it replaced: `policies.bin.format-<n>`, never over another.
+let private keptName (paths : ProtectedPaths) (version : int) : string =
+  let free name =
+    match LocalFile.read paths name with
+    | LocalFile.Missing -> true
+    | _ -> false
+  Seq.initInfinite (fun n -> n)
+  |> Seq.map (fun n ->
+    if n = 0 then
+      $"{fileName}.format-{version}"
+    else
+      $"{fileName}.format-{version}-{n + 1}")
+  |> Seq.find free
 
 /// Apply [seedAction] to the policy file, once at startup. The common case,
 /// a current file, is decided from a plain read so that a read-only home (a
 /// sandbox, a shared account) can still run read-only commands; the lock,
 /// which creates and secures the directory, is taken only when there is
 /// something to write, and the classification is repeated under it.
-let seedInstanceIfMissing (paths : ProtectedPaths) (instance : P.Policy) : unit =
+///
+/// Answers what to tell the person: an upgrade, and anything it could not carry over.
+let seedInstanceIfMissing
+  (paths : ProtectedPaths)
+  (instance : P.Policy)
+  : List<string> =
   match seedAction (LocalFile.read paths fileName) (isInitialized paths) with
-  | SeedAction.Leave -> ()
+  | SeedAction.Leave -> []
   | _ ->
     LocalFile.withExclusiveLock paths (fun () ->
       let file = LocalFile.read paths fileName
-      match seedAction file (isInitialized paths) with
-      | SeedAction.Leave -> ()
-      | SeedAction.WriteDefault ->
+      match seedAction file (isInitialized paths), file with
+      | SeedAction.WriteDefault, _ ->
         writeFile paths { empty with instance = instance }
-        stampInitialized paths)
+        stampInitialized paths
+        []
+      | SeedAction.Upgrade, LocalFile.Read bytes ->
+        match
+          (try
+            readOlder bytes
+           with _ ->
+             None),
+          storedVersion bytes
+        with
+        | Some(store, notes), Some version ->
+          let kept = keptName paths version
+          LocalFile.writeAtomic paths kept bytes
+          writeFile paths store
+          let where = LocalFile.path paths fileName |> Result.defaultValue fileName
+          $"upgraded the policy file {where} from format {version} to {formatVersion}; the old one is kept as {kept}"
+          :: notes
+        // a damaged file is left for [problem] to name
+        | _ -> []
+      | _ -> [])
+
+/// Why the policy grants nothing, when that was no one's choice: a file in a format this build
+/// can't read, a damaged or unreadable one, or one deleted after it was made. Such a file reads as
+/// deny-all, so without this every refusal looks chosen.
+let problem (paths : ProtectedPaths) : Option<string> =
+  let where = LocalFile.path paths fileName |> Result.defaultValue fileName
+  match LocalFile.read paths fileName with
+  | LocalFile.Read bytes ->
+    try
+      fromBytes bytes |> ignore<Store>
+      None
+    with _ ->
+      Some(unusable where bytes)
+  | LocalFile.Unreadable error ->
+    let why =
+      match error with
+      | :? System.UnauthorizedAccessException -> "permission denied"
+      | e -> e.Message
+    Some($"The policy file {where} can't be read ({why}), so nothing is allowed.")
+  | LocalFile.Missing when isInitialized paths ->
+    Some(
+      $"The policy file {where} is missing, so nothing is allowed. `dark permissions profile default --yes` starts again from the default permissions."
+    )
+  | LocalFile.Missing -> None
 
 // ── approval metadata fingerprint ─────────────────────────────────────────────
 // The fingerprint records the builtin-effect classification used for each
@@ -338,14 +540,14 @@ let approvalsAreStale (paths : ProtectedPaths) (current : string) : bool =
 
 // ── reads ─────────────────────────────────────────────────────────────────────
 
-let instancePolicy (paths : ProtectedPaths) : P.Policy = (get paths).instance
+let instancePolicy (paths : ProtectedPaths) : P.Policy = (current paths).instance
 
 /// Return only this account's approvals from the supplied store.
 let namedApprovalsInStore accountID (store : Store) : Map<string, Approval> =
   scopedEntries accountID store.approvals
 
 let namedApprovals (paths : ProtectedPaths) accountID : Map<string, Approval> =
-  namedApprovalsInStore accountID (get paths)
+  namedApprovalsInStore accountID (current paths)
 
 let packagePolicies (paths : ProtectedPaths) accountID : Map<string, P.Policy> =
   namedApprovals paths accountID |> Map.map (fun approval -> approval.policy)
@@ -489,6 +691,37 @@ let rememberReviewed
         explicitRules = true }
     { store with approvals = Map.add key approval store.approvals })
 
+/// Make <param rules> of the instance policy (<param name> None) or of the approval <param name>
+/// stop applying at <param until>, or, with None, apply until removed.
+let setExpiry
+  (paths : ProtectedPaths)
+  (accountID : Option<Guid>)
+  (name : Option<string>)
+  (rules : List<P.Rule>)
+  (until : Option<int64>)
+  : unit =
+  let accountID = if Option.isNone name then None else accountID
+  set paths (fun store ->
+    let others =
+      store.expiries
+      |> List.filter (fun e ->
+        not (
+          e.accountID = accountID && e.name = name && List.contains e.rule rules
+        ))
+    let added =
+      match until with
+      | Some until ->
+        rules
+        |> List.map (fun rule ->
+          { accountID = accountID; name = name; rule = rule; until = until })
+      | None -> []
+    { store with expiries = others @ added })
+
+/// The expiries for the instance policy and <param accountID>'s approvals.
+let expiries (paths : ProtectedPaths) (accountID : Option<Guid>) : List<Expiry> =
+  (get paths).expiries
+  |> List.filter (fun e -> Option.isNone e.name || e.accountID = accountID)
+
 // ── guest execution ───────────────────────────────────────────────────────────
 
 /// Build a guest invocation from instance defaults and named approvals.
@@ -499,7 +732,7 @@ let guestState
   (state : RT.ExecutionState)
   : RT.ExecutionState =
   let bundled = state.isBundledPackageFn
-  let snapshot = get state.host.protectedPaths
+  let snapshot = current state.host.protectedPaths
   let fingerprint = lazy (builtinFingerprint state.fns.builtIn)
   let own = Set.ofList ownFns
   let lookup name (RT.Hash hash as fnHash) =
@@ -523,9 +756,7 @@ let guestState
   { state with
       accountID = accountID
       canManagePolicies = false
-      packagePolicy = lookup
-      permissionAccess = fun access -> access
-      requestPermission = None }
+      packagePolicy = lookup }
   |> Execution.setInstancePolicy snapshot.instance
 
 /// Test runs have an allow-all instance boundary without changing the saved
