@@ -90,7 +90,8 @@ worker() {
       </dev/null > "$corpus" 2> "$OUT/logs/$m.corpus.log"
     : > "$log"
     from=0
-    total=$(jq '.cases | length' "$corpus")
+    # the corpus is frames (Interpreter.Engine.corpusText): its second line is the shell, with the cases
+    total=$(sed -n 2p "$corpus" | jq '.cases | length')
     # a case that stalls, or stops the harness, is cut off, and the run goes on from the next one
     while true; do
       harness "$corpus" "$log" "$from"
@@ -104,7 +105,7 @@ worker() {
       else
         why="stopped the harness: $(grep -v '^ ' "$log" | tail -1 | cut -c1-200)"
       fi
-      printf '%s\tdiff\t%s\t%s\n' "$c" "$(jq -r ".cases[$c].name" "$corpus")" "$why" >> "$log"
+      printf '%s\tdiff\t%s\t%s\n' "$c" "$(sed -n 2p "$corpus" | jq -r ".cases[$c].name")" "$why" >> "$log"
       from=$((c + 1))
     done
     # the F# runner gives a test that writes a store of its own, so one that differs here runs

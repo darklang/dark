@@ -52,7 +52,7 @@ let build(modules: List<String>, withAnswers: Bool): String =
             | None -> "" })
 
   let known = if withAnswers then answers(items, cases) else []
-  Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases, answers = known })
+  Engine.corpusText(Harness.Corpus { items = items, cases = cases, answers = known })
 
 
 /// `main <module>...`: <fn build>, printed, for <fn Harness.main>.

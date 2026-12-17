@@ -95,14 +95,24 @@ let childMain(_args: List<String>): Int64 =
 /// one alone. One JSON text per item keeps parsing within a compiled program's heap, where
 /// the whole CLI's items as one text (30 MB) does not fit.
 let writeCorpus(stdin: Cli.Posix.Fd, corpus: Harness.Corpus): Unit =
+  writeAll(stdin, Utf8.encode(corpusText(corpus)))
+
+
+/// <fn writeCorpus>'s frames as one text, for a corpus file the harness reads on stdin.
+let corpusText(corpus: Harness.Corpus): String =
   let items = corpus.items
   let shell = { corpus with items = { items with fns = [], types = [], values = [] } }
   let counts = $"{List.length(items.fns)} {List.length(items.types)} {List.length(items.values)}"
-  writeAll(stdin, frame(Json.serialize<Harness.Corpus>(shell)))
-  writeAll(stdin, frame(counts))
-  List.iter(items.fns, fun f -> writeFrame(stdin, Json.serialize<PackageFn>(f)))
-  List.iter(items.types, fun t -> writeFrame(stdin, Json.serialize<PackageType>(t)))
-  List.iter(items.values, fun v -> writeFrame(stdin, Json.serialize<PackageValue>(v)))
+  [ [ frameText(Json.serialize<Harness.Corpus>(shell)), frameText(counts) ]
+    List.map(items.fns, fun f -> frameText(Json.serialize<PackageFn>(f)))
+    List.map(items.types, fun t -> frameText(Json.serialize<PackageType>(t)))
+    List.map(items.values, fun v -> frameText(Json.serialize<PackageValue>(v))) ]
+  |> List.flatten
+  |> String.join("")
+
+
+let frameText(text: String): String =
+  $"{Bytes.length(Utf8.encode(text))}\n{text}"
 
 
 let writeFrame(stdin: Cli.Posix.Fd, text: String): Unit =

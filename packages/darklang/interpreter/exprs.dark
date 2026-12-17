@@ -52,7 +52,7 @@ let corpus(codes: List<String>): String =
     |> List.map(fun((code, e)) ->
       Harness.Case { name = code, body = e, expected = fsharp(names, code), expectedText = "" })
 
-  Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases, answers = [] })
+  Engine.corpusText(Harness.Corpus { items = items, cases = cases, answers = [] })
 
 
 /// The corpus for <param codes> with no reference: each case shows what it gives.
@@ -70,7 +70,7 @@ let unchecked(codes: List<String>): String =
     |> List.map(fun((code, e)) ->
       Harness.Case { name = code, body = e, expected = "?", expectedText = "" })
 
-  Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases, answers = [] })
+  Engine.corpusText(Harness.Corpus { items = items, cases = cases, answers = [] })
 
 
 /// `corpusMain <expr>...`: <fn corpus>, printed, for the compiled harness.

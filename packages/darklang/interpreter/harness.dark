@@ -114,32 +114,27 @@ let runWith(
     |> Option.andThen(fun s -> Int64.parse(s) |> Result.toOption)
     |> Option.withDefault(0)
 
-  match Cli.Stdin.readAll() with
+  match Engine.readCorpus() with
   | Error(e) ->
-    printLine(e)
+    printLine("the corpus did not read: " + e)
     1
-  | Ok(text) ->
-    match Json.parse<Corpus>(text) with
-    | Ok(corpus) ->
-      printLine($"start {List.length(corpus.cases)}")
-      let host =
-        match live with
-        | Some(h) -> h
-        | None -> Answers.from(corpus.answers)
+  | Ok(corpus) ->
+    printLine($"start {List.length(corpus.cases)}")
+    let host =
+      match live with
+      | Some(h) -> h
+      | None -> Answers.from(corpus.answers)
 
-      let prepared = Eval.prepareWith(corpus.items, LanguageTools.Permissions.Gate.allowAll(), host)
-      let names = Offline.names(corpus.items)
-      let ctx =
-        withHost(
-          { prepared with
-              testClock = if List.contains(args, "real") then None else Exec.startTestClock()
-              describe = (fun e -> describeWith(names, e))
-              describeStack = (fun frames -> Offline.callStack(names, frames)) })
+    let prepared = Eval.prepareWith(corpus.items, LanguageTools.Permissions.Gate.allowAll(), host)
+    let names = Offline.names(corpus.items)
+    let ctx =
+      withHost(
+        { prepared with
+            testClock = if List.contains(args, "real") then None else Exec.startTestClock()
+            describe = (fun e -> describeWith(names, e))
+            describeStack = (fun frames -> Offline.callStack(names, frames)) })
 
-      let last = if List.contains(args, "only") then from else List.length(corpus.cases)
-      runFrom(ctx, corpus.cases, 0, from, last)
-      printLine($"done {List.length(corpus.cases)}")
-      0
-    | Error(_) ->
-      printLine("the corpus is not valid JSON for Darklang.Interpreter.Harness.Corpus")
-      1
+    let last = if List.contains(args, "only") then from else List.length(corpus.cases)
+    runFrom(ctx, corpus.cases, 0, from, last)
+    printLine($"done {List.length(corpus.cases)}")
+    0
