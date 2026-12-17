@@ -129,7 +129,10 @@ let private testRecordingSettings =
                   read.stringOrNone "parent_call_id",
                   read.int64 "ord")
               let (name, kind, parent, ord) = logged
-              Expect.equal name "printLine" "and it is the call that had the effect"
+              Expect.equal
+                name
+                "consoleWrite"
+                "and it is the call that had the effect"
               // The log is a sequence, not a tree: every row is flat and has an ordinal.
               Expect.equal kind "builtin" "every logged call is a builtin"
               Expect.isNone parent "nothing is nested"
@@ -422,7 +425,7 @@ let private testTracesTruncatedStillShowsRoot =
               "the marker says the trace was capped"
             Expect.stringContains
               shown
-              "printLine"
+              "consoleWrite"
               "and the calls it did keep are still rendered"
           finally
             // Leaving detail on would hand full tracing to every later sequenced suite.

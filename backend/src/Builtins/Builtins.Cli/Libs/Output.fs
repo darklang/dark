@@ -8,6 +8,7 @@ open LibExecution.RuntimeTypes
 open LibExecution.Effects
 
 module Builtin = LibExecution.Builtin
+module Dval = LibExecution.Dval
 open Builtin.Shortcuts
 
 /// The process printing, so text that lands after its command returned can say whose it is.
@@ -15,111 +16,43 @@ let private writer () : Option<System.Guid> =
   LibExecution.Scheduler.Scheduler.CurrentProcess |> Option.map (fun p -> p.id)
 
 
+// One value for every write: printing is a hot path.
+let private written = Dval.resultOk KTUnit KTInt64 DUnit
+
 let fns () : List<BuiltInFn> =
-  [ { name = fn "printLine" 0
+  [ { name = fn "consoleWrite" 0
       typeParams = []
-      parameters = [ Param.make "value" TString "The value to be printed." ]
-      returnType = TUnit
+      parameters =
+        [ Param.make "stream" TInt64 "1 for stdout, 2 for stderr"
+          Param.make "bytes" TBytes "UTF-8 text to write"
+          Param.make
+            "asWritten"
+            TBool
+            "Keep every byte. Otherwise colour and style codes are dropped where they would not show: a pipe, a file, `TERM=dumb` (all of them) or `NO_COLOR` (colour only); `CLICOLOR_FORCE` keeps them." ]
+      returnType = TypeReference.result TUnit TInt64
       description =
-        "Prints the given <param value> to the standard output, followed by a newline."
+        "Writes <param bytes> to stdout (1) or stderr (2), or gives `Error 9` (EBADF) for any "
+        + "other stream. Both streams go out in the order they were written, so an error never "
+        + "overtakes output printed before it."
       fn =
         (function
-        | state, _, _, [| DString str |] ->
-          NonBlockingConsole.write
-            (writer ())
-            state.output
-            NonBlockingConsole.Out
-            (str + "\n")
-          DUnit
+        | state, _, _, [| DInt64 stream; DBytes ref; DBool asWritten |] ->
+          let write stream =
+            NonBlockingConsole.writeBytes
+              (writer ())
+              state.output
+              stream
+              (LibExecution.Bytes.readBytes state ref)
+              asWritten
+            written
+          match stream with
+          | 1L -> write NonBlockingConsole.Out
+          | 2L -> write NonBlockingConsole.Err
+          | _ -> Dval.resultError KTUnit KTInt64 (DInt64 9L)
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = set [ Effect.Stdout ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "printErrorLine" 0
-      typeParams = []
-      parameters = [ Param.make "value" TString "The value to be printed." ]
-      returnType = TUnit
-      description =
-        "Prints the given <param value> to the standard error, followed by a newline. For "
-        + "everything that is not the answer to what was asked: errors, refusals, warnings, "
-        + "hints, progress, prompts. Ordered with stdout, so it never overtakes a line printed "
-        + "before it."
-      fn =
-        (function
-        | state, _, _, [| DString str |] ->
-          NonBlockingConsole.write
-            (writer ())
-            state.output
-            NonBlockingConsole.Err
-            (str + "\n")
-          DUnit
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      // Printing, like stdout: output to the person's own terminal, which the default policy
-      // allows. A separate effect would put a log line behind a grant.
-      callEffects = set [ Effect.Stdout ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "print" 0
-      typeParams = []
-      parameters = [ Param.make "value" TString "The value to be printed." ]
-      returnType = TUnit
-      description = "Prints the given <param value> to the standard output."
-      fn =
-        (function
-        | state, _, _, [| DString str |] ->
-          NonBlockingConsole.write
-            (writer ())
-            state.output
-            NonBlockingConsole.Out
-            str
-          DUnit
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Stdout ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "stdoutWriteBytes" 0
-      typeParams = []
-      parameters = [ Param.make "bytes" TBytes "The bytes to write." ]
-      returnType = TUnit
-      description =
-        "Writes <param bytes> to the standard output exactly as they are. Nothing is "
-        + "removed from them, whether the output goes to a terminal, a pipe or a file."
-      fn =
-        (function
-        | state, _, _, [| DBytes ref |] ->
-          LibExecution.Bytes.withBytes state ref (fun bytes ->
-            NonBlockingConsole.writeBytes (writer ()) state.output bytes
-            DUnit)
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Stdout ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "printError" 0
-      typeParams = []
-      parameters = [ Param.make "value" TString "The value to be printed." ]
-      returnType = TUnit
-      description =
-        "Prints the given <param value> to the standard error, with no newline. For a question "
-        + "whose answer is typed on the same line."
-      fn =
-        (function
-        | state, _, _, [| DString str |] ->
-          NonBlockingConsole.write
-            (writer ())
-            state.output
-            NonBlockingConsole.Err
-            str
-          DUnit
-        | _ -> incorrectArgs ())
-      previewable = Impure
+      // Output to the person's own terminal, which the default policy allows. Stderr too: a
+      // separate effect would put a log line behind a grant.
       callEffects = set [ Effect.Stdout ]
       deprecated = NotDeprecated }
 

@@ -422,7 +422,7 @@ test aTraceStopsAtTheByteCap = withTracesInOwnFile(fun i ->
     step(
       i,
       [ "eval"
-        "let s = Stdlib.String.repeat(\"x\", 300000)\nStdlib.List.range(1, 6) |> Stdlib.List.map(fun _ -> Stdlib.printLine(s)) |> Stdlib.List.length" ])
+        "let s = Stdlib.String.repeat(\"x\", 300000)\nStdlib.List.range(1, 6) |> Stdlib.List.map(fun n -> Stdlib.printLine(Stdlib.display(n) + s)) |> Stdlib.List.length" ])
 
   let shown = Instance.said(i, [ "traces", "inspect", short(latestId(i)) ])
   let weight =
@@ -438,7 +438,7 @@ test aTraceStopsAtTheByteCap = withTracesInOwnFile(fun i ->
       ran
       Instance.says(shown, "trace truncated", "the log says it stopped")
       Instance.says(shown, "over trace.maxMb 1", "and why")
-      Instance.says(shown, "printLine", "the calls before the cap are kept")
+      Instance.says(shown, "consoleWrite", "the calls before the cap are kept")
       Test.expect(
         weight > 0 && weight <= 1048576 + 4096,
         $"the trace stays near the cap: {display(weight)} bytes") ]))
@@ -458,7 +458,7 @@ test aTraceUnderTheByteCapIsWhole = withTraces(fun i ->
   Test.all(
     [ capped
       ran
-      Instance.says(shown, "printLine", "the calls are there")
+      Instance.says(shown, "consoleWrite", "the calls are there")
       Instance.doesNotSay(shown, "trace truncated", "and nothing is cut") ]))
 
 
@@ -1322,7 +1322,7 @@ test aLongRunCanBeReadWhileItGoes = withTraces(fun i ->
 
       Instance.says(
         part("inspect"),
-        "printLine(\"first\")",
+        "consoleWrite(1, \"first",
         "with the calls made so far")
 
       Instance.doesNotSay(part("inspect"), "second", "and none it has not made")
@@ -1340,7 +1340,7 @@ test aLongRunCanBeReadWhileItGoes = withTraces(fun i ->
 
       Instance.says(
         part("follow"),
-        "printLine(\"second\")",
+        "consoleWrite(1, \"second",
         "follow prints the calls to the end")
 
       Instance.says(part("follow"), "done: 10", "and how it ended")
@@ -1380,7 +1380,7 @@ test followAFinishedTracePrintsItWhole = withTraces(fun i ->
   let out = Instance.output(i, [ "traces", "follow", id ])
   Test.all(
     [ ran
-      Instance.says(out, "printLine(\"once\")", "its call")
+      Instance.says(out, "consoleWrite(1, \"once", "its call")
       Instance.says(out, "done", "and how it ended") ]))
 
 
@@ -1447,7 +1447,7 @@ test filteredListsPlainLeadWithTheWholeId = withTraces(fun i ->
       Instance.says(
         Instance.output(
           i,
-          [ "traces", "list", "--fn", "printLine", "--plain" ]),
+          [ "traces", "list", "--fn", "consoleWrite", "--plain" ]),
         row,
         "list --fn")
 
@@ -1601,4 +1601,4 @@ test testFromTraceRefusesARunWithEffects = withTraces(fun i ->
   Test.all(
     [ ran
       Instance.exitedWith(code, 1, "refused")
-      Instance.says(out, "made impure calls (printLine first)", out) ]))
+      Instance.says(out, "made impure calls (consoleWrite first)", out) ]))

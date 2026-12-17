@@ -114,8 +114,9 @@ let private isBrokenPipe (e : exn) : bool =
 /// One thing waiting to be written.
 type private Queued =
   | Text of Stream * string
-  /// Bytes for stdout, written exactly as they are.
-  | Bytes of byte[]
+  /// UTF-8 bytes. Exactly as they are when `asWritten`; otherwise escape sequences go the way
+  /// the stream's text would.
+  | Bytes of Stream * byte[] * asWritten : bool
 
 type private BlockingCollection =
   System.Collections.Concurrent.BlockingCollection<Queued>
@@ -224,6 +225,7 @@ type private State =
     // Where bytes for stdout go: the same place as `out`'s text.
     outBytes : Lazy<System.IO.Stream>
     err : Lazy<System.IO.TextWriter>
+    errBytes : Lazy<System.IO.Stream>
 
     // Decided per stream, here, because the colouring helpers can't know where a string will land.
     forOut : Lazy<string -> string>
@@ -248,10 +250,23 @@ let private printLoop (s : State) () : unit =
           match v with
           | Text(Out, text) -> s.out.Force().Write(s.forOut.Force () text)
           | Text(Err, text) -> s.err.Force().Write(s.forErr.Force () text)
-          | Bytes bytes ->
-            let stream = s.outBytes.Force()
-            stream.Write(bytes, 0, bytes.Length)
-            stream.Flush()
+          | Bytes(stream, bytes, asWritten) ->
+            let target, decide =
+              match stream with
+              | Out -> s.outBytes.Force(), s.forOut
+              | Err -> s.errBytes.Force(), s.forErr
+            let bytes =
+              if asWritten || System.Array.IndexOf(bytes, 0x1buy) < 0 then
+                bytes
+              else
+                let text = System.Text.Encoding.UTF8.GetString bytes
+                let decided = decide.Force () text
+                if obj.ReferenceEquals(decided, text) then
+                  bytes
+                else
+                  System.Text.Encoding.UTF8.GetBytes decided
+            target.Write(bytes, 0, bytes.Length)
+            target.Flush()
       with
       | e when isBrokenPipe e ->
         // Nobody reads the answer any more, so stop, quietly, as `yes | head` does. 141 is
@@ -284,6 +299,7 @@ type private Instance =
       lock typeof<Instance> (fun () ->
         if isNull (box Instance.state) then
           let out = lazy (writerFor 1 (fun () -> System.Console.Out))
+          let err = lazy (writerFor 2 (fun () -> System.Console.Error))
           let fresh =
             { isWasm = System.OperatingSystem.IsBrowser()
               browserSink = None
@@ -295,7 +311,12 @@ type private Instance =
                   (match snd (out.Force()) with
                    | Some stream -> stream
                    | None -> System.Console.OpenStandardOutput())
-              err = lazy (fst (writerFor 2 (fun () -> System.Console.Error)))
+              err = lazy (fst (err.Force()))
+              errBytes =
+                lazy
+                  (match snd (err.Force()) with
+                   | Some stream -> stream
+                   | None -> System.Console.OpenStandardError())
               forOut = lazy (Ansi.decide System.Console.IsOutputRedirected)
               forErr = lazy (Ansi.decide System.Console.IsErrorRedirected)
               printLock = obj () }
@@ -348,19 +369,22 @@ type private Private =
         Private.Write(from, outer, stream, value)
     | Console _ -> Private.ToConsole(stream, value)
 
-  /// Bytes for stdout, exactly as they are: nothing is removed, whatever stdout is. A capture and
-  /// the browser hold text, so there they are read as UTF-8.
+  /// UTF-8 bytes for either stream. A capture and the browser hold text, so there they are read
+  /// as UTF-8.
   static member WriteBytes
     (
       from : Option<System.Guid>,
       output : Output,
-      value : byte[]
+      stream : Stream,
+      value : byte[],
+      asWritten : bool
     ) : unit =
     let s = Instance.Get()
     match output with
-    | Console _ when not s.isWasm -> Private.Enqueue(s, Bytes value)
+    | Console _ when not s.isWasm ->
+      Private.Enqueue(s, Bytes(stream, value, asWritten))
     | _ ->
-      Private.Write(from, output, Out, System.Text.Encoding.UTF8.GetString value)
+      Private.Write(from, output, stream, System.Text.Encoding.UTF8.GetString value)
 
 
 let wait () : unit = Private.wait ()
@@ -375,13 +399,17 @@ let write
   : unit =
   Private.Write(from, output, stream, value)
 
-/// Bytes to stdout exactly as they are, in order with everything already queued.
+/// UTF-8 bytes to <param stream> of <param output>, in order with everything already queued.
+/// Exactly as they are when <param asWritten>; otherwise escape sequences are dropped as they are
+/// from text.
 let writeBytes
   (from : Option<System.Guid>)
   (output : Output)
+  (stream : Stream)
   (value : byte[])
+  (asWritten : bool)
   : unit =
-  Private.WriteBytes(from, output, value)
+  Private.WriteBytes(from, output, stream, value, asWritten)
 
 // The console, for what belongs to no run: the host's own diagnostics.
 

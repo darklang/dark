@@ -118,6 +118,7 @@ val builtins =
     "codepointIsValidScalar"
     "codepointIsWhitespace"
     "codepointMax"
+    "consoleWrite"
     "cryptoConstantTimeEquals"
     "cryptoDigest"
     "dateTimeAddMilliseconds"

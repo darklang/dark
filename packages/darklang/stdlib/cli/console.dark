@@ -1,0 +1,21 @@
+module Darklang.Stdlib.Cli.Console
+
+/// What happens to colour and style codes on the way out.
+type Codes =
+  /// dropped where they would not show, as <fn Stdlib.print> drops them
+  | DroppedWhereUnseen
+
+  /// every byte as given
+  | Kept
+
+
+/// Write <param bytes>, UTF-8 text, to stdout (1) or stderr (2), in order with everything written
+/// to either before it; any other stream gets nothing.
+let write(stream: Int64, bytes: Bytes, codes: Codes): Unit =
+  let asWritten =
+    match codes with
+    | DroppedWhereUnseen -> false
+    | Kept -> true
+
+  let _ = Builtin.consoleWrite(stream, bytes, asWritten)
+  ()

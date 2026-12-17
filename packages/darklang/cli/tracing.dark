@@ -1542,7 +1542,14 @@ let callLine(branchId: Uuid, who: String, call: FnCall): String =
   let took = if call.durationMs > 0 then $"  ({display(call.durationMs)}ms)" else ""
   let argsRepr =
     call.args
-    |> List.map(fun arg -> compactDval(branchId, arg))
+    |> List.map(fun arg ->
+      match arg with
+      // what was printed, as text
+      | DBytes(bytes) when call.fnName == "consoleWrite" ->
+        compactDval(
+          branchId,
+          LanguageTools.RuntimeTypes.Dval.DString(Utf8.decodeWithReplacement(bytes)))
+      | _ -> compactDval(branchId, arg))
     |> String.join(", ")
 
   $"  {pos}{who}  {call.fnName}({argsRepr}) -> {resultRepr}{took}"
