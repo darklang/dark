@@ -414,7 +414,7 @@ let utimesNow(path: String): Result<Unit, Error> =
   let result =
     if __abiMac() then
       let seconds = DateTime.toSeconds(DateTime.now())
-      Builtin.syscallSetattrlistTimes(path, seconds, 0, seconds, 0)
+      Builtin.syscallUtimensAt(path, seconds, 0, seconds, 0)
     else
       Builtin.syscallUtimensAt(path, 0, 1073741823, 0, 1073741823)
 

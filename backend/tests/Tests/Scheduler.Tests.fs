@@ -302,7 +302,7 @@ let private syscallPollDoesNotBlock =
         """let (_, ports) = Builtin.unwrap(Builtin.runtimeChildStart("/bin/sh", [ "-c", "sleep 2; echo x" ], false))
 match ports with
 | [ _, stdout, _ ] ->
-  let _ = Builtin.unwrap(Builtin.syscallPoll(stdout, 10000))
+  let _ = Builtin.unwrap(Builtin.syscallPoll([ (stdout, 1) ], 10000))
   let read = Builtin.unwrap(Builtin.syscallRead(stdout, 16))
   let _ = Builtin.testTrace("read")
   Stdlib.Utf8.decodeWithReplacement(read)
@@ -2727,15 +2727,12 @@ let private parkedOnAHostOperation =
     let running = runOnThread s p
     waitFor "the process to park on the host" (fun () ->
       match p.status with
-      | Scheduler.Parked(Scheduler.OnHost(LibExecution.HostTypes.Operation.Posix(LibExecution.HostTypes.PosixOp.Ppoll _)))
-      | Scheduler.Parked(Scheduler.OnHost(LibExecution.HostTypes.Operation.Posix(LibExecution.HostTypes.PosixOp.PollDarwin _))) ->
+      | Scheduler.Parked(Scheduler.OnHost(LibExecution.HostTypes.Operation.Posix(LibExecution.HostTypes.PosixOp.Poll _))) ->
         true
       | _ -> false)
     match p.status with
-    | Scheduler.Parked(Scheduler.OnHost(LibExecution.HostTypes.Operation.Posix(LibExecution.HostTypes.PosixOp.Ppoll(descriptors,
-                                                                                                                    timeout))))
-    | Scheduler.Parked(Scheduler.OnHost(LibExecution.HostTypes.Operation.Posix(LibExecution.HostTypes.PosixOp.PollDarwin(descriptors,
-                                                                                                                         timeout)))) ->
+    | Scheduler.Parked(Scheduler.OnHost(LibExecution.HostTypes.Operation.Posix(LibExecution.HostTypes.PosixOp.Poll(descriptors,
+                                                                                                                   timeout)))) ->
       Expect.isNonEmpty descriptors "parked on owned child pipes"
       Expect.equal
         timeout

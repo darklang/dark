@@ -652,7 +652,7 @@ let __watchLoop(
   if shouldStop() then
     Ok(false)
   else
-    match Builtin.syscallPpoll([ (fd.__fd, 1) ], intervalMs) with
+    match Builtin.syscallPoll([ (fd.__fd, 1) ], intervalMs) with
     | Error(4) -> __watchLoop(fd, intervalMs, shouldStop, fn)
     | Error(e) -> Error(Posix.__fromErrno(e))
     | Ok(record) ->

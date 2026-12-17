@@ -458,13 +458,7 @@ let __childPoll(fds: List<(Posix.Fd * Int64)>, milliseconds: Int64): Result<Unit
       let (fd, events) = pair
       (fd.__fd, events))
 
-  let result =
-    if Posix.__abiMac() then
-      Builtin.syscallPollDarwin(raw, milliseconds)
-    else
-      Builtin.syscallPpoll(raw, milliseconds)
-
-  match result with
+  match Builtin.syscallPoll(raw, milliseconds) with
   | Error(4) -> __childPoll(fds, milliseconds)
   | Error(e) -> Error(Posix.__fromErrno(e))
   | Ok(_) -> Ok()

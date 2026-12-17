@@ -357,23 +357,17 @@ test publicWrappers =
       |> Stdlib.Test.equal(Error("Bad file descriptor")) ])
 
 
-// Setting a file's times through the platform syscall shows up in stat
+// Setting a file's times shows up in stat
 test setFileTimes =
   let missing = "/definitely/missing/dark-time"
-  let setTimes = fun(path, atime, mtime) ->
-    if Stdlib.Cli.Posix.__abiMac() then
-      Builtin.syscallSetattrlistTimes(path, atime, 0, mtime, 0)
-    else
-      Builtin.syscallUtimensAt(path, atime, 0, mtime, 0)
-
   let stamped = Stdlib.Cli.Dir.withTemp(fun dir ->
     let path = Stdlib.Cli.Path.join([ dir, "stamp" ])
     let _ = Stdlib.Cli.File.writeText(path, "x")
-    let _ = setTimes(path, 1234, 5678)
+    let _ = Builtin.syscallUtimensAt(path, 1234, 0, 5678, 0)
     Stdlib.Cli.Posix.stat(path)
     |> Stdlib.Result.map(fun record -> (record.mtimeSec, record.mtimeNsec)))
 
-  // the nanoseconds: set through utimensat, so Linux only
+  // the nanoseconds: checked on Linux
   let stampedNs = Stdlib.Cli.Dir.withTemp(fun dir ->
     let path = Stdlib.Cli.Path.join([ dir, "stamp" ])
     let _ = Stdlib.Cli.File.writeText(path, "x")
@@ -381,7 +375,9 @@ test setFileTimes =
     Stdlib.Cli.File.getModifiedTimeNs(path))
 
   Stdlib.Test.all(
-    [ setTimes(missing, 0, 0) |> Stdlib.Test.equal(Error(2))
+    [ Builtin.syscallUtimensAt(missing, 0, 0, 0, 0)
+      |> Stdlib.Test.equal(Error(2))
+
       stamped |> Stdlib.Test.equal(Ok(Ok((5678, 0))))
       if Stdlib.Cli.Posix.__abiMac() then
         Stdlib.Test.pass()

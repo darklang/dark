@@ -604,7 +604,23 @@ let chmod (path : string) (mode : int) : Result<unit, int * string> =
       else
         failed ())
 
-/// ABI marshalling only: Dark selects timestamps and the NOW sentinel.
+let private setattrlistTimes
+  (path : string)
+  (accessSec : int64)
+  (accessNanos : int64)
+  (modifySec : int64)
+  (modifyNanos : int64)
+  : Result<unit, int * string> =
+  withParent path (fun d n ->
+    // XNU attribute order is MODTIME followed by ACCTIME.
+    let times =
+      [ modifySec; modifyNanos; accessSec; accessNanos ]
+      |> List.map (fun (value : int64) -> BitConverter.GetBytes value)
+      |> Array.concat
+    unitResult (setattrlistat_raw (d, n, times)))
+
+/// ABI marshalling only: Dark selects timestamps, and on Linux the NOW sentinel.
+/// macOS has no utimensat syscall: the same times go through setattrlistat.
 let utimensAt
   (path : string)
   (accessSec : int64)
@@ -612,10 +628,10 @@ let utimensAt
   (modifySec : int64)
   (modifyNanos : int64)
   : Result<unit, int * string> =
-  if isMac then
-    Error(78, "Function not implemented")
-  elif isWasm then
+  if isWasm then
     Managed.enosys ()
+  elif isMac then
+    setattrlistTimes path accessSec accessNanos modifySec modifyNanos
   elif
     isArm32
     && ([ accessSec; accessNanos; modifySec; modifyNanos ]
@@ -644,24 +660,6 @@ let utimensAt
           failed ())
     finally
       Marshal.FreeHGlobal times
-
-let setattrlistTimes
-  (path : string)
-  (accessSec : int64)
-  (accessNanos : int64)
-  (modifySec : int64)
-  (modifyNanos : int64)
-  : Result<unit, int * string> =
-  if isWasm || not isMac then
-    Managed.enosys ()
-  else
-    withParent path (fun d n ->
-      // XNU attribute order is MODTIME followed by ACCTIME.
-      let times =
-        [ modifySec; modifyNanos; accessSec; accessNanos ]
-        |> List.map (fun (value : int64) -> BitConverter.GetBytes value)
-        |> Array.concat
-      unitResult (setattrlistat_raw (d, n, times)))
 
 /// Extracts (mode, size, mtimeSec) from a struct stat buffer. Offsets are
 /// platform-specific (Linux vs macOS struct layouts differ).
@@ -920,11 +918,29 @@ module Resize =
     else
       false
 
-/// Whether a read of `fd` would answer now: there is something, or it is at its end.
-let readable (fd : int) : bool =
-  (fd = 0 && StdinAhead.waiting ())
-  || match pollDescriptors isMac [ (fd, 1) ] 0 with
-     | Ok revents -> BitConverter.ToInt16(revents, 6) <> 0s
+let private anyEvent (records : byte[]) =
+  Seq.exists
+    (fun at -> BitConverter.ToInt16(records, at + 6) <> 0s)
+    (seq { 0..8 .. records.Length - 8 })
+
+/// Whether stdin is among `fds` to read and has bytes the host kept from its last read.
+let private stdinAhead (fds : List<int * int>) =
+  fds |> List.exists (fun (fd, events) -> fd = 0 && events &&& 1 <> 0)
+  && StdinAhead.waiting ()
+
+/// `records` with POLLIN set for stdin, which has kept bytes to hand out.
+let private withStdinAhead (fds : List<int * int>) (records : byte[]) =
+  fds
+  |> List.iteri (fun i (fd, events) ->
+    if fd = 0 && events &&& 1 <> 0 then
+      records[i * 8 + 6] <- records[i * 8 + 6] ||| 1uy)
+  records
+
+/// Whether a poll of `fds` would answer now.
+let ready (fds : List<int * int>) : bool =
+  stdinAhead fds
+  || match pollDescriptors isMac fds 0 with
+     | Ok records -> anyEvent records
      | Error _ -> false
 
 /// Which of `fds` a read would answer now, waiting up to `ms` for one: something to read, or the
@@ -938,10 +954,13 @@ let readyAmong (fds : List<int>) (ms : int) : List<int> =
     |> List.map snd
   | Error _ -> []
 
-/// Wait up to `ms` for `fd` to have something to read, or to reach its end: false when the time
-/// passes first. Below zero it waits for as long as it takes, unless the terminal is resized
-/// meanwhile: EINTR, so a full-screen view can repaint.
-let pollWithin (fd : int) (ms : int) : Result<bool, int * string> =
+/// Whether a read of `fd` would answer now: there is something, or it is at its end.
+let readable (fd : int) : bool = ready [ (fd, 1) ]
+
+/// Wait up to `ms` for one of `fds` to have one of its events, then its raw pollfd records; all
+/// revents zero when the time passes first. Below zero it waits for as long as it takes, unless
+/// the terminal is resized meanwhile: EINTR, so a full-screen view can repaint.
+let pollWithin (fds : List<int * int>) (ms : int) : Result<byte[], int * string> =
   if ms < 0 then Resize.arm ()
   let started = Diagnostics.Stopwatch.StartNew()
   let rec wait () =
@@ -950,12 +969,18 @@ let pollWithin (fd : int) (ms : int) : Result<bool, int * string> =
     else
       let left = if ms < 0 then 15 else max 0 (ms - int started.ElapsedMilliseconds)
       let timedOut () = ms >= 0 && int started.ElapsedMilliseconds >= ms
-      match pollDescriptors isMac [ (fd, 1) ] left with
-      | Ok revents when BitConverter.ToInt16(revents, 6) <> 0s -> Ok true
-      | Ok _
-      | Error(4, _) -> if timedOut () then Ok false else wait ()
+      match pollDescriptors isMac fds left with
+      | Ok records when anyEvent records || timedOut () -> Ok records
+      | Ok _ -> wait ()
+      | Error(4, _) when timedOut () -> pollDescriptors isMac fds 0
+      | Error(4, _) -> wait ()
       | Error e -> Error e
-  if fd = 0 && StdinAhead.waiting () then Ok true else wait ()
+  if ms < 0 && List.isEmpty fds then
+    Error(22, "nothing to wait for")
+  elif stdinAhead fds then
+    pollDescriptors isMac fds 0 |> Result.map (withStdinAhead fds)
+  else
+    wait ()
 
 let fdSeek (fd : int) (offset : int64) (whence : int) : Result<int64, int * string> =
   if isWasm then

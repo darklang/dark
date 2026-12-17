@@ -1454,20 +1454,26 @@ module Input =
     |> List.map(fun b -> UInt8.toInt64(b))
 
 
+  /// Whether stdin's pollfd record says a read would answer.
+  let __ready(record: Bytes): Bool =
+    match Posix.__kernelField(record, 6, 2) with
+    | Ok(revents) -> revents != 0
+    | Error(_) -> false
+
+
   /// What is typed within <param waitMs>, below zero however long that takes: Error 4 when the
   /// terminal is resized first.
   let __within(waitMs: Int64): Result<Bytes, Int64> =
-    match Builtin.syscallPoll(0, waitMs) with
-    | Ok(true) -> Builtin.syscallRead(0, 4096)
-    | Ok(false) -> Ok(Bytes.empty)
+    match Builtin.syscallPoll([ (0, 1) ], waitMs) with
+    | Ok(record) -> if __ready(record) then Builtin.syscallRead(0, 4096) else Ok(Bytes.empty)
     | Error(e) -> Error(e)
 
 
   /// What is on the terminal now, once a wait has said it is readable: the bytes, or Escape when
   /// it closed, which every view takes as "quit". None when another read took them first.
   let typed(): Option<List<Int64>> =
-    match Builtin.syscallPoll(0, 0) with
-    | Ok(true) ->
+    match Builtin.syscallPoll([ (0, 1) ], 0) with
+    | Ok(record) when __ready(record) ->
       match Builtin.syscallRead(0, 4096) with
       | Ok(bytes) when Bool.not(Bytes.isEmpty(bytes)) -> Some(__ints(bytes))
       | Error(4) -> None
