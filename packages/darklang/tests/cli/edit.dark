@@ -572,6 +572,39 @@ test editReportsBrokenCallers = Instance.withInstance(fun instance ->
       Instance.says(saved, "updated", "the new return value is available") ]))
 
 
+/// After a save that broke callers, `status` still says which ones don't type-check.
+test statusKeepsSayingWhatBroke = Instance.withInstance(fun instance ->
+  let (setupCode, setup) =
+    Instance.runWithStdin(
+      instance,
+      [ "import", "-", "/Me.StillBroken" ],
+      "let helper(): Int64 = 1\n" + "let first(): Int64 = helper()\n")
+
+  let _ =
+    Instance.runWithStdin(
+      instance,
+      [ "edit", "Me.StillBroken.helper", "-" ],
+      "let helper(): String = \"updated\"\n")
+
+  let status = Instance.output(instance, [ "status", "--plain" ])
+  Test.all(
+    [ Instance.exitedWith(setupCode, 0, setup)
+      Instance.says(
+        status,
+        "fn\tMe.StillBroken.first\tdoesn't type-check",
+        "marks the broken caller")
+
+      Instance.doesNotSay(
+        status,
+        "Me.StillBroken.helper\tdoesn't type-check",
+        "not the fn that changed")
+
+      Instance.says(
+        status,
+        ", 1 doesn't type-check",
+        "and counts it in the verdict") ]))
+
+
 /// A wrong call to a fn of your own shows its signature, which has no docs to look it up in.
 test aWrongCallToAnOwnFnShowsItsSignature =
   Instance.withInstance(fun instance ->

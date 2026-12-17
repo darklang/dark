@@ -24,7 +24,18 @@ let statusJson(state: AppState): ScmJson.StatusJson =
       propagates = p.repoints
       conflicts = p.conflicts
       // A COUNT, never a list; see `Summary.constraints`.
-      constraints = p.constraints }
+      constraints = p.constraints
+      broken = brokenNames(state.currentBranchId) }
+
+
+/// The draft's names that don't type-check, labelled as `dark typecheck` labels them.
+let brokenNames(branchId: Uuid): List<String> =
+  (SCM.PackageOps.typeCheckDraft(branchId)).items
+  |> List.filterMap(fun item ->
+    match item.verdict with
+    | Failed -> Some(Packages.Typecheck.itemLabel(branchId, item.item))
+    | _ -> None)
+  |> List.unique
 
 
 /// The branch by name, or by id when it has none.
@@ -48,56 +59,70 @@ let printDraft(state: AppState): AppState =
       p.propagated,
       Commit.previousHashesOfAll(state.currentBranchId, p.bindings))
 
-  let lines = Changes.ofDraft(state.currentBranchId, items, p.removed)
+  let broken = if List.isEmpty(items) then [] else brokenNames(state.currentBranchId)
+  let lines =
+    Changes.ofDraft(state.currentBranchId, items, p.removed)
+    |> List.map(fun l ->
+      if List.contains(broken, l.name) then
+        { l with notes = List.append(l.notes, "doesn't type-check") }
+      else
+        l)
+
   Changes.render(mode, lines) |> List.iter(fun l -> printLine(l))
-  let pretty = mode == Output.Mode.Pretty
-  if pretty then
+  // hints for what to type next are for a person; what's stale is for everyone (stderr)
+  if mode == Output.Mode.Pretty then
     if s.conflicts > 0 then
       printHint("`dark conflicts` to review them")
     else if Bool.not(List.isEmpty(lines)) then
       printHint("`dark commit \"<message>\"` to review + commit (it asks first)")
     else
       ()
-
-    // Split what this draft caused from what was already there: on a store with standing
-    // constraints, one number reads as "your edit broke N things".
-    if s.constraints > 0 && List.isEmpty(lines) && s.ops == 0 then
-      printHint(
-        $"""{Text.plural(s.constraints, "standing constraint")} in the store: `dark constraints`""")
-    else if s.constraints > 0 then
-      let mine =
-        if s.constraintsFromDraft == 0 then
-          "none from this draft"
-        else
-          $"{display(s.constraintsFromDraft)} from this draft"
-
-      printHint(
-        $"""{Text.plural(s.constraints, "constraint")} outstanding, {mine}: `dark constraints`""")
-
-    Secrets.adoptOrphans(state.currentBranchId)
-    match Secrets.unset(state.currentBranchId) with
-    | [] -> ()
-    | unset ->
-      let names = String.join(List.take(unset, 3), ", ")
-      let more = if List.length(unset) > 3 then ", …" else ""
-      let first = List.head(unset) |> Option.withDefault("")
-      let count = Text.plural(List.length(unset), "secret")
-      printHint($"{count} with no value here ({names}{more}): `dark secrets set {first}`")
   else
     ()
+
+  // Split what this draft caused from what was already there: on a store with standing
+  // constraints, one number reads as "your edit broke N things".
+  if s.constraints > 0 && List.isEmpty(lines) && s.ops == 0 then
+    printHint(
+      $"""{Text.plural(s.constraints, "standing constraint")} in the store: `dark constraints`""")
+  else if s.constraints > 0 then
+    let mine =
+      if s.constraintsFromDraft == 0 then
+        "none from this draft"
+      else
+        $"{display(s.constraintsFromDraft)} from this draft"
+
+    printHint(
+      $"""{Text.plural(s.constraints, "constraint")} outstanding, {mine}: `dark constraints`""")
+
+  Secrets.adoptOrphans(state.currentBranchId)
+  match Secrets.unset(state.currentBranchId) with
+  | [] -> ()
+  | unset ->
+    let names = String.join(List.take(unset, 3), ", ")
+    let more = if List.length(unset) > 3 then ", …" else ""
+    let first = List.head(unset) |> Option.withDefault("")
+    let count = Text.plural(List.length(unset), "secret")
+    printHint($"{count} with no value here ({names}{more}): `dark secrets set {first}`")
 
   storeHealth()
   let branch = branchHandle(state)
   let extra =
-    List.concat(
-      (if s.repoints == 0 then
-         []
-       else
-         [ $"{Text.plural(s.repoints, "dependent")} will repoint" ]),
-      if s.conflicts == 0 then
-        []
-      else
-        [ $"{Text.plural(s.conflicts, "conflict")} to review" ])
+    List.flatten(
+      [ if s.repoints == 0 then
+          []
+        else
+          [ $"{Text.plural(s.repoints, "dependent")} will repoint" ]
+
+        if s.conflicts == 0 then
+          []
+        else
+          [ $"{Text.plural(s.conflicts, "conflict")} to review" ]
+
+        match List.length(broken) with
+        | 0 -> []
+        | 1 -> [ "1 doesn't type-check" ]
+        | n -> [ $"{display(n)} don't type-check" ] ])
 
   let parts = List.concat(Changes.counts(lines), extra)
   let verdict =

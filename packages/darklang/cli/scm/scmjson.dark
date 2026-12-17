@@ -49,7 +49,10 @@ type StatusJson =
     /// Outstanding Constraint findings. A COUNT here rather than the list, because they're a standing
     /// property of the STORE, not of this draft -- `dark constraints --json` is where the list lives, and
     /// duplicating it would make two things that can disagree.
-    constraints: Int64 }
+    constraints: Int64
+
+    /// Names in the draft that don't type-check, the ones `dark commit` would refuse.
+    broken: List<String> }
 
 
 /// What `dark commit` did. Everything StatusJson has, plus the outcome. `commit` is the commit's id;

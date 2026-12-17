@@ -168,6 +168,7 @@ test emptyAnswersKeepTheirShape = Instance.withInstance(fun i ->
              hasKeys(
                j,
                [ "branch"
+                 "broken"
                  "changed"
                  "conflicts"
                  "constraints"
@@ -175,6 +176,7 @@ test emptyAnswersKeepTheirShape = Instance.withInstance(fun i ->
                  "propagates"
                  "removed" ]))
 
+          (fun j -> fieldIsArray(j, "broken"))
           (fun j -> fieldIsArray(j, "changed"))
           (fun j -> fieldIsArray(j, "conflicts"))
           (fun j -> fieldIsArray(j, "propagates"))
