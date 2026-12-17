@@ -503,18 +503,84 @@ let private sendFn : BuiltInFn =
 // `Builtin.streamClose`, or when the GC finds nothing left that could read it
 // (`StreamSource`'s finalizer). Chunk reads and the close go directly to `HostHttp`: the
 // transfer was authorized when the stream was opened, and the handle is host-issued.
+/// A response body as `Stream<Result<Bytes, RequestError>>`: each chunk read is an `Ok`, and a
+/// read that fails ends the stream with an `Error` saying why, so a body cut short is never
+/// taken for a whole one. What is read is passed through <param through> first, with the last
+/// <param keep> bytes held back until the next read, so a secret split across two reads is
+/// scrubbed whole.
+let private bodyStream
+  (authority : string)
+  (through : byte[] -> byte[])
+  (keep : int)
+  (handle : int64)
+  : Dval =
+  let errorKT = KTCustomType(responseErrorType (), [])
+  let ok (bytes : byte[]) = Dval.resultOk KTBytes errorKT (Bytes.newEphemeral bytes)
+  let failed (message : string) =
+    HostTypes.HttpRequestError.NetworkError(
+      HostTypes.HttpNetworkFailure.IoFailure(authority, message)
+    )
+    |> RequestError.toDT
+    |> Dval.resultError KTBytes errorKT
+  // what is held back, or None once the stream has ended
+  let rec read (held : Option<byte[]>) : Task<Option<Dval * Option<byte[]>>> =
+    task {
+      match held with
+      | None -> return None
+      | Some carry ->
+        match! Host.httpStreamRead handle Stream.chunkSize with
+        | Error message -> return Some(failed message, None)
+        // nothing to scrub: each read is a chunk as it came
+        | Ok(Some buf) when buf.Length > 0 && keep = 0 && carry.Length = 0 ->
+          return Some(ok (through buf), Some carry)
+        | Ok(Some buf) when buf.Length > 0 ->
+          let all = through (Array.append carry buf)
+          let cut = max 0 (all.Length - keep)
+          if cut = 0 then
+            return! read (Some all)
+          else
+            return
+              Some(
+                ok (Array.sub all 0 cut),
+                Some(Array.sub all cut (all.Length - cut))
+              )
+        | Ok _ when carry.Length = 0 -> return None
+        | Ok _ -> return Some(ok carry, None)
+    }
+  Stream.newFromIOWith
+    (ValueType.Known(
+      KTCustomType(Dval.resultType (), [ VT.bytes; ValueType.Known errorKT ])
+    ))
+    read
+    (Some [||])
+    (Some(fun () -> Host.httpStreamClose handle))
+
+let private chunkType () =
+  TypeReference.result TBytes (TCustomType(NR.ok (responseErrorType ()), []))
+
 let private openFn : BuiltInFn =
   { name = fn "httpOpen" 0
     typeParams = []
     parameters = parameters
-    returnType = sentTypeOf (TStream TBytes)
+    returnType = sentTypeOf (TStream(chunkType ()))
     description =
       "Send <param hop> once, in program order, and answer once the response's headers are "
-      + "in, with a `body` that is a lazy <type Stream> of <type Bytes> chunks, read as they "
-      + "arrive. The response is released when the stream is read to its end or "
+      + "in, with a `body` that is a lazy <type Stream> of chunks, read as they arrive: each "
+      + "an {{Ok}}, and an {{Error}} last when the body could not be read to its end. The "
+      + "response is released when the stream is read to its end or "
       + "`Builtin.streamClose`d. Redirects and retries are <fn Stdlib.HttpClient.streamRaw>'s."
     fn =
-      let streamOfBytes = ValueType.Known(KTStream VT.bytes)
+      let streamOfBytes =
+        ValueType.Known(
+          KTStream(
+            ValueType.Known(
+              KTCustomType(
+                Dval.resultType (),
+                [ VT.bytes; ValueType.Known(KTCustomType(responseErrorType (), [])) ]
+              )
+            )
+          )
+        )
       let (resultOk, resultError) = resultOf streamOfBytes
       (fun (struct (state, vm, _, args)) ->
         sendOnce
@@ -533,18 +599,19 @@ let private openFn : BuiltInFn =
           (fun values out response ->
             match Host.expectHttpStream response with
             | Ok head ->
-              let nextChunk (maxBytes : int) : ValueTask<Option<byte[]>> =
-                ValueTask<Option<byte[]>>(Host.httpStreamRead head.handle maxBytes)
-              let disposer () = Host.httpStreamClose head.handle
+              let authority =
+                match System.Uri.TryCreate(out.url, System.UriKind.Absolute) with
+                | true, uri -> uri.Authority
+                | _ -> out.url
               let body =
                 match values with
-                | [] -> Stream.newBytes nextChunk (Some disposer)
+                | [] -> bodyStream authority (fun bytes -> bytes) 0 head.handle
                 | _ ->
-                  Stream.newBytesThrough
+                  bodyStream
+                    authority
                     (SecretUse.scrubBytes values)
                     (SecretUse.longest values - 1)
-                    nextChunk
-                    (Some disposer)
+                    head.handle
               responseOf streamOfBytes out.url head.statusCode head.headers body
               |> resultOk
             | Error e -> resultError (RequestError.toDT e))

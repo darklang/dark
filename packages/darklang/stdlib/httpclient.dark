@@ -220,9 +220,10 @@ module Request =
 
 
 /// The response from an HTTP request. <param body> is {{Bytes}} when the whole response was
-/// read (<fn request>, <fn get>, ...) and a lazy {{Stream<Bytes>}} when it is pulled as it
-/// arrives (<fn stream>): chunks of up to 64 KB, as the server writes them, and the connection is
-/// released when the stream is drained or `Stdlib.Stream.close`d.
+/// read (<fn request>, <fn get>, ...) and a lazy {{Stream<Result<Bytes, RequestError>>}} when it
+/// is pulled as it arrives (<fn stream>): chunks of up to 64 KB, as the server writes them, each
+/// an {{Ok}}, and an {{Error}} last when the body could not be read to its end. The connection is
+/// released when the stream is drained or `Stdlib.Stream.close`d. <fn readBody> reads one whole.
 ///
 /// Header names and values are as the server sent them, and a header sent twice is two pairs.
 /// <fn Response.header> looks one up whatever its case.
@@ -639,16 +640,16 @@ module Exchange =
           { r with
               body = body
               headers = without([ "Content-Encoding", "Content-Length" ], r.headers) })
-      | Error(e) ->
-        let why =
-          match e with
-          | NotGzip -> "the body is not gzip"
-          | Corrupt -> "the gzip body does not decode"
-          | TooLarge -> "the gzip body decodes to more than 100 MB"
-
-        Error(RequestError.Decode(why))
+      | Error(e) -> Error(gzipProblem(e))
     else
       Ok(r)
+
+
+  let gzipProblem(e: Compression.GzipError): RequestError =
+    match e with
+    | NotGzip -> RequestError.Decode("the body is not gzip")
+    | Corrupt -> RequestError.Decode("the gzip body does not decode")
+    | TooLarge -> RequestError.Decode("the gzip body decodes to more than 100 MB")
 
 
   /// <param finish> applied to a read's answer once it lands, the result a read in flight too, so
@@ -663,9 +664,9 @@ module Exchange =
   /// <param req> through <param send>, the body a stream (<fn streamRaw>).
   let streamed(
     req: Request,
-    send: Hop -> Sent<Stream<Bytes>>)
-    : Result<Response<Stream<Bytes>>, RequestError> =
-    let close(r: Response<Stream<Bytes>>): Unit = Stream.close(r.body)
+    send: Hop -> Sent<Stream<Result<Bytes, RequestError>>>)
+    : Result<Response<Stream<Result<Bytes, RequestError>>>, RequestError> =
+    let close(r: Response<Stream<Result<Bytes, RequestError>>>): Unit = Stream.close(r.body)
     let answer = send(withOriginHeaders(req.originHeaders, first(req)))
     match run(req, send, close, answer) with
     | Ok(r) ->
@@ -680,23 +681,39 @@ module Exchange =
 
 
   /// <param chunks>, a gzip body, decoded a chunk at a time as it arrives. A body that turns
-  /// out not to be gzip ends where it goes wrong.
-  let gunzipStream(chunks: Stream<Bytes>): Stream<Bytes> =
+  /// out not to be gzip, or stops before its end, ends with an {{Error}} saying so.
+  let gunzipStream(
+    chunks: Stream<Result<Bytes, RequestError>>)
+    : Stream<Result<Bytes, RequestError>> =
+    // None once the stream has ended
     let step(
-      s: (Stream<Bytes> * Compression.Gzip.State))
-      : Option<(Bytes * (Stream<Bytes> * Compression.Gzip.State))> =
-      let (rest, state) = s
-      match Stream.next<Bytes>(rest) with
-      | Some((chunk, rest)) ->
-        match Compression.Gzip.decodeChunk(state, chunk) with
-        | Ok((state, out)) ->
-          if Bytes.isEmpty(out) then step((rest, state)) else Some((out, (rest, state)))
-        | Error(_) -> None
+      s: Option<(Stream<Result<Bytes, RequestError>> * Compression.Gzip.State)>)
+      : Option<
+      (Result<Bytes, RequestError> *
+       Option<(Stream<Result<Bytes, RequestError>> * Compression.Gzip.State)>)> =
+      match s with
       | None -> None
+      | Some((rest, state)) ->
+        match Stream.next<Result<Bytes, RequestError>>(rest) with
+        | Some((Ok(chunk), rest)) ->
+          match Compression.Gzip.decodeChunk(state, chunk) with
+          | Ok((state, out)) ->
+            if Bytes.isEmpty(out) then
+              step(Some((rest, state)))
+            else
+              Some((Ok(out), Some((rest, state))))
+          | Error(e) ->
+            Stream.close(rest)
+            Some((Error(gzipProblem(e)), None))
+        | Some((Error(e), _)) -> Some((Error(e), None))
+        | None ->
+          match state.stage with
+          | Done -> None
+          | _ -> Some((Error(RequestError.Decode("the gzip body stops before its end")), None))
 
-    Stream.unfold<(Stream<Bytes> * Compression.Gzip.State), Bytes>(
-      (chunks, Compression.Gzip.start()),
-      step)
+    Stream.unfold<
+      Option<(Stream<Result<Bytes, RequestError>> * Compression.Gzip.State)>,
+      Result<Bytes, RequestError>>(Some((chunks, Compression.Gzip.start())), step)
 
 
   /// <param req> through <param send>, the body read whole (<fn sendRaw>). A read is followed
@@ -716,7 +733,7 @@ module Exchange =
     Builtin.httpSend(hop)
 
 
-  let __open(hop: Hop): Sent<Stream<Bytes>> =
+  let __open(hop: Hop): Sent<Stream<Result<Bytes, RequestError>>> =
     Builtin.httpOpen(hop)
 
 
@@ -724,7 +741,11 @@ module Exchange =
     Builtin.httpSendWithSecrets(hop, first, secrets)
 
 
-  let __openWithSecrets(hop: Hop, first: Hop, secrets: List<SecretPart>): Sent<Stream<Bytes>> =
+  let __openWithSecrets(
+    hop: Hop,
+    first: Hop,
+    secrets: List<SecretPart>)
+    : Sent<Stream<Result<Bytes, RequestError>>> =
     Builtin.httpOpenWithSecrets(hop, first, secrets)
 
 
@@ -773,9 +794,11 @@ let sendWithSecrets(
 let streamWithSecrets(
   req: Request,
   secrets: List<SecretPart>)
-  : Result<Response<Stream<Bytes>>, RequestError> =
+  : Result<Response<Stream<Result<Bytes, RequestError>>>, RequestError> =
   let first = Exchange.first(req)
-  let send(hop: Hop): Sent<Stream<Bytes>> = Exchange.__openWithSecrets(hop, first, secrets)
+  let send(hop: Hop): Sent<Stream<Result<Bytes, RequestError>>> =
+    Exchange.__openWithSecrets(hop, first, secrets)
+
   Exchange.streamed(req, send)
 
 
@@ -783,7 +806,7 @@ let streamWithSecrets(
 /// headers, not the body, so a long-lived stream is not cut off. A stream holds its connection
 /// until it is drained or closed, and counts against the host's 50 until then. A gzip body
 /// asked to be undone is decoded a chunk at a time, as it arrives.
-let streamRaw(req: Request): Result<Response<Stream<Bytes>>, RequestError> =
+let streamRaw(req: Request): Result<Response<Stream<Result<Bytes, RequestError>>>, RequestError> =
   Exchange.streamed(req, Exchange.__open)
 
 
@@ -1056,7 +1079,10 @@ let client(middlewares: List<Middleware<Bytes, Bytes>>): Send<Bytes> =
 
 
 /// <fn client>, over <fn streamRaw>: the same middleware, with the body as a lazy stream.
-let streamClient(middlewares: List<Middleware<Stream<Bytes>, Stream<Bytes>>>): Send<Stream<Bytes>> =
+let streamClient(
+  middlewares:
+    List<Middleware<Stream<Result<Bytes, RequestError>>, Stream<Result<Bytes, RequestError>>>>)
+  : Send<Stream<Result<Bytes, RequestError>>> =
   let send = Middleware.wrap(middlewares, streamRaw)
   (fun req ->
      match req.timeoutMs, req.redirects, req.retry with
@@ -1130,9 +1156,10 @@ let head(uri: String): Result<Response<Bytes>, RequestError> =
 
 
 /// Make a streaming HTTP call to <param uri> through the default stack, in program order. The
-/// response's body is a lazy `Stream<Bytes>`: chunks arrive as the server writes them. Drain
-/// with `Stdlib.Stream.toList`, `Stdlib.Stream.toBytes`, or compose with `Stdlib.Stream.map` /
-/// `Stdlib.Stream.filter` etc. The timeout covers the response's headers, not its body, so a
+/// response's body is a lazy stream of chunks as the server writes them, each an {{Ok}}, and an
+/// {{Error}} last when the body could not be read to its end, so a body cut short is never taken
+/// for a whole one. Read it whole with <fn readBody>, or a chunk at a time with
+/// `Stdlib.Stream.next`. The timeout covers the response's headers, not its body, so a
 /// long-lived stream is not cut off.
 ///
 /// The underlying socket is released when the body stream drains to
@@ -1142,10 +1169,24 @@ let stream(
   uri: String,
   headers: List<(String * String)>,
   body: Bytes)
-  : Result<Response<Stream<Bytes>>, RequestError> =
+  : Result<Response<Stream<Result<Bytes, RequestError>>>, RequestError> =
   match __defaults(Request.make(method, uri, headers, body)) with
   | Ok(req) -> streamRaw(req)
   | Error(e) -> Error(e)
+
+
+/// All of a streamed body (<fn stream>), joined, or the {{Error}} that ended it.
+let readBody(body: Stream<Result<Bytes, RequestError>>): Result<Bytes, RequestError> =
+  let read(
+    rest: Stream<Result<Bytes, RequestError>>,
+    acc: List<Bytes>)
+    : Result<Bytes, RequestError> =
+    match Stream.next<Result<Bytes, RequestError>>(rest) with
+    | Some((Ok(chunk), rest)) -> read(rest, [ chunk, ...acc ])
+    | Some((Error(e), _)) -> Error(e)
+    | None -> Ok(Bytes.concatAll(List.reverse(acc)))
+
+  read(body, [])
 
 
 /// Returns a header <type (String*String))> with {{'authorization'}} created using HTTP basic auth
@@ -1272,9 +1313,10 @@ module Sse =
   /// Read chunks until a complete event terminator (blank line) arrives, then emit it with the
   /// chunks after it. Returns None once the chunks end and no buffered data remains.
   let __pullNextEvent(
-    chunks: Stream<Bytes>,
+    chunks: Stream<Result<Bytes, RequestError>>,
     state: ParseState)
-    : Option<(Event * (Stream<Bytes> * ParseState))> =
+    : Option<
+    (Result<Event, RequestError> * Option<(Stream<Result<Bytes, RequestError>> * ParseState)>)> =
     // 10u8 = '\n'
     match Bytes.indexOf(state.pending, 10) with
     | Some(at) ->
@@ -1285,7 +1327,7 @@ module Sse =
         match __tryEmitBlock(state.currentLines, state.lastId) with
         | Some(event) ->
           let nextState = ParseState { lastId = event.id, currentLines = [], pending = pending }
-          Some((event, (chunks, nextState)))
+          Some((Ok(event), Some((chunks, nextState))))
         | None ->
           // Block had no data; reset and keep reading.
           __pullNextEvent(
@@ -1299,9 +1341,10 @@ module Sse =
               currentLines = List.append(state.currentLines, line)
               pending = pending })
     | None ->
-      match Stream.next<Bytes>(chunks) with
-      | Some((chunk, rest)) ->
+      match Stream.next<Result<Bytes, RequestError>>(chunks) with
+      | Some((Ok(chunk), rest)) ->
         __pullNextEvent(rest, { state with pending = Bytes.concat(state.pending, chunk) })
+      | Some((Error(e), _)) -> Some((Error(e), None))
       | None ->
         // End of stream. Flush any buffered lines as a final event
         // (SSE spec: a trailing blank line is optional).
@@ -1319,15 +1362,19 @@ module Sse =
             let nextState =
               ParseState { lastId = event.id, currentLines = [], pending = Bytes.empty }
 
-            Some((event, (chunks, nextState)))
+            Some((Ok(event), Some((chunks, nextState))))
           | None -> None
 
 
   /// Parse an SSE body into a stream of Events. Lazy: events
   /// flow to the consumer as their terminating blank lines arrive,
-  /// so a slow LLM response surfaces tokens as they're produced.
-  let parse(chunks: Stream<Bytes>): Stream<Event> =
+  /// so a slow LLM response surfaces tokens as they're produced. A body that
+  /// could not be read to its end ends with its {{Error}}.
+  let parse(chunks: Stream<Result<Bytes, RequestError>>): Stream<Result<Event, RequestError>> =
     let initial = ParseState { lastId = "", currentLines = [], pending = Bytes.empty }
-    Stream.unfold<(Stream<Bytes> * ParseState), Event>((chunks, initial), fun s ->
-      let (rest, state) = s
-      __pullNextEvent(rest, state))
+    Stream.unfold<
+      Option<(Stream<Result<Bytes, RequestError>> * ParseState)>,
+      Result<Event, RequestError>>(Some((chunks, initial)), fun s ->
+      match s with
+      | Some((rest, state)) -> __pullNextEvent(rest, state)
+      | None -> None)

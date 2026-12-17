@@ -1821,13 +1821,18 @@ let performInSession config session access op =
 // Used by the HTTP client's DStream closures. The open operation already made
 // the policy decision; chunk reads and disposal use the resulting host handle.
 
-let httpStreamRead (handle : int64) (maxBytes : int) : Task<Option<byte[]>> =
+/// The next chunk of an open stream, None at its end, or why it could not be read: the
+/// connection broke, or the body stopped short of what its headers said.
+let httpStreamRead
+  (handle : int64)
+  (maxBytes : int)
+  : Task<Result<Option<byte[]>, string>> =
   task {
     try
-      return! Task.offLoop (fun () -> HostHttp.readChunk handle maxBytes)
+      let! chunk = Task.offLoop (fun () -> HostHttp.readChunk handle maxBytes)
+      return Ok chunk
     with e ->
-      return
-        Exception.raiseInternal "http stream read failed" [ "message", e.Message ]
+      return Error e.Message
   }
 
 let httpStreamClose (handle : int64) : unit = HostHttp.closeStream handle

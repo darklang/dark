@@ -90,6 +90,17 @@ let rec private unfoldCell
            }) }
 
 
+/// A stream over a native source whose reads carry a state: <param read> answers an element and
+/// the state for the next read, or None at the end. The state starts as <param start>.
+let newFromIOWith
+  (elemType : ValueType)
+  (read : 's -> Task<Option<Dval * 's>>)
+  (start : 's)
+  (disposer : (unit -> unit) option)
+  : Dval =
+  DStream(FromIO(unfoldCell (StreamSource disposer) read start, elemType))
+
+
 /// <fn newBytes>, with what is read passed through <param through> first. The last <param keep>
 /// bytes are held back until the next read, so what spans two reads is seen whole.
 let newBytesThrough

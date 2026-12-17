@@ -1280,3 +1280,61 @@ test gzipDecodesAChunkAtATime =
       __gunzipInPieces(stored, 3)
       |> Stdlib.Result.map(fun b -> Stdlib.Utf8.decodeWithReplacement(b))
       |> Stdlib.Test.equal(Ok("stored, not compressed")) ])
+
+
+let __chunked(
+  gz: Bytes,
+  size: Int64)
+  : List<Result<Bytes, Stdlib.HttpClient.RequestError>> =
+  let cut(
+    rest: Bytes,
+    acc: List<Result<Bytes, Stdlib.HttpClient.RequestError>>)
+    : List<Result<Bytes, Stdlib.HttpClient.RequestError>> =
+    if Stdlib.Bytes.isEmpty(rest) then
+      Stdlib.List.reverse(acc)
+    else
+      cut(
+        Stdlib.Bytes.drop(rest, size),
+        [ Ok(Stdlib.Bytes.take(rest, size)), ...acc ])
+
+  cut(gz, [])
+
+
+let __gunzipStreamed(
+  chunks: List<Result<Bytes, Stdlib.HttpClient.RequestError>>)
+  : Result<Bytes, Stdlib.HttpClient.RequestError> =
+  chunks
+  |> Stdlib.Stream.fromList
+  |> Stdlib.HttpClient.Exchange.gunzipStream
+  |> Stdlib.HttpClient.readBody
+
+
+test aGzipStreamDecodesOrSaysWhyNot =
+  let gz =
+    Stdlib.Base64.decode(
+      "H4sICAAAAAAC/3gudHh0AMtIzcnJ11FIr8osUMhAsLkAhMLvxBgAAAA=")
+    |> Builtin.unwrap
+
+  let corrupt =
+    // the header and its file name, then a block of type 3, which DEFLATE has none of
+    Stdlib.Bytes.concat(
+      Stdlib.Bytes.take(gz, 16),
+      Stdlib.Utf8.encode("not deflate at all, not at all"))
+
+  Stdlib.Test.all(
+    [ __gunzipStreamed(__chunked(gz, 5))
+      |> Stdlib.Result.map(fun b -> Stdlib.Utf8.decodeWithReplacement(b))
+      |> Stdlib.Test.equal(Ok("hello, gzip hello, gzip\n"))
+
+      // cut off before its end
+      __gunzipStreamed(__chunked(Stdlib.Bytes.take(gz, 25), 5))
+      |> Stdlib.Test.equal(
+        Error(
+          Stdlib.HttpClient.RequestError.Decode(
+            "the gzip body stops before its end")))
+
+      // corrupt
+      __gunzipStreamed(__chunked(corrupt, 5))
+      |> Stdlib.Result.mapError(fun e -> Stdlib.HttpClient.toString(e))
+      |> Stdlib.Result.map(fun _ -> "decoded")
+      |> Stdlib.Test.equal(Error("the gzip body does not decode")) ])
