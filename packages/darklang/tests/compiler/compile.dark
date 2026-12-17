@@ -129,16 +129,10 @@ test aFnThatNeedsTheStoreIsRefusedWithItsPath =
   | Ok(_) -> Test.fail("expected a refusal")
 
 
-test accessCompiledCodeCantLimitIsRefused =
-  let name = $"{fixtures}.catFile"
-  match Cli.Compile.entry(SCM.Branch.mainBranchId, name) with
-  | Error(message) ->
-    String.splitOnNewline(message)
-    |> List.head
-    |> Test.equal(
-      Some(
-        $"{name} can't be an executable yet: it reads files, and compiled code can't limit that access yet."))
-  | Ok(_) -> Test.fail("expected a refusal")
+test aFnThatReadsFilesCanBeAnEntry =
+  Cli.Compile.entry(SCM.Branch.mainBranchId, $"{fixtures}.catFile")
+  |> Result.map(fun e -> e.parameters)
+  |> Test.equal(Ok(Cli.Run.EntryParameters.Words))
 
 
 let reasonsFor(
@@ -208,20 +202,17 @@ let argumentsFor(job: Compiler.Darkc.Job, verbosity: Int64): List<String> =
 
 test anExecutableIsNamedByItsHash =
   let hash = LanguageTools.ProgramTypes.Hash.Hash("abc123")
-  argumentsFor(
-    Compiler.Darkc.Job.Executable(hash, "./echo", None, None, None),
-    1)
+  argumentsFor(Compiler.Darkc.Job.Executable(hash, "./echo", None, None), 1)
   |> List.drop(4)
   |> Test.equal([ "-v", "--json", "--entry", "abc123", "-o", "./echo" ])
 
 
-test theApprovedAccessAndTheNoteGoToDarkc =
+test theNoteAndTheProfileGoToDarkc =
   let hash = LanguageTools.ProgramTypes.Hash.Hash("abc123")
   argumentsFor(
     Compiler.Darkc.Job.Executable(
       hash,
       "./cat",
-      Some("/p/abc123.json"),
       Some("/p/note"),
       Some("/r/profiles")),
     -1)
@@ -233,8 +224,6 @@ test theApprovedAccessAndTheNoteGoToDarkc =
       "abc123"
       "-o"
       "./cat"
-      "--policy"
-      "/p/abc123.json"
       "--note"
       "/p/note"
       "--profile"
@@ -463,7 +452,7 @@ test aScopedRuleCountsForItsWholeEffect =
   |> Test.equal([ LanguageTools.Permissions.Effect.Http ])
 
 
-test withNobodyToAskItSaysHowToApprove =
+test withoutAnApprovalItSaysHowToApprove =
   let name = $"{fixtures}.catFile"
   let hash =
     match LanguageTools.ProgramTypes.ItemLocation.parse(name)
@@ -477,7 +466,7 @@ test withNobodyToAskItSaysHowToApprove =
   let reasons =
     Compiler.Access.reasons(name, LanguageTools.ProgramTypes.Hash.Hash(hash))
 
-  match Cli.Compile.Approval.decide(None, name, hash, "./catFile", reasons) with
+  match Cli.Compile.Approval.decide(None, name, hash, reasons) with
   | Refused(message) ->
     message
     |> Test.equal(

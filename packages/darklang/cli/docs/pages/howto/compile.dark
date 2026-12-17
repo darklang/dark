@@ -24,8 +24,8 @@ Hello, World!
 ```
 
 `Me.Tools.hello` is the function in the next section. A function that reads
-files, the environment or the network can't be compiled yet; see "What it
-can't do yet" below.
+files, the environment or the network needs an approval first; see "What an
+executable can do" below.
 
 ## Choose a function to compile
 
@@ -72,8 +72,20 @@ specialized, as in `List.__map_i64_i64`.
 ## What an executable can do
 
 An executable can read stdin, write to the terminal, read the clock, and use
-randomness. A function that needs anything else is refused before anything
-compiles, and the message shows the calls that lead to what it needs.
+randomness. A function that also reads or writes files, uses environment
+variables, starts programs, makes or serves HTTP requests, or calls into the
+Dark host compiles once that version of it is approved on this machine, as
+`dark run` approves it:
+
+```text
+$ dark compile Me.Tools.catFile -o cat
+Me.Tools.catFile needs access that isn't approved: file-read.
+Approve it first: dark permissions approve --for Me.Tools.catFile 'file-read' --yes
+```
+
+The approval is for that version only: after an edit, approve again. Rules
+for the instance (`dark permissions allow`) don't count. The executable checks
+nothing when it runs: it can do anything its code does.
 `dark effects <fn>` lists what a function may do.
 
 ### What it can never do
@@ -84,18 +96,6 @@ These exist only inside Dark, so an executable will never have them. Use
 - reading or changing the package store,
 - reading or recording traces, and
 - using Dark's own runtime state.
-
-### What it can't do yet
-
-Compiled code can't enforce permissions yet, so every other access is off for
-now:
-
-- reading or writing files,
-- reading or setting environment variables,
-- making HTTP requests or serving HTTP,
-- starting programs,
-- running work concurrently, and
-- calling into the Dark host.
 
 ## Check whether a function compiles
 

@@ -1,5 +1,5 @@
-/// The access an executable gets: what was approved for its fn version, asked for the way
-/// `dark run` asks and saved where `dark run` saves it, so each sees what the other remembered.
+/// Whether an executable may be built: the access its fn version needs must be approved for that
+/// version on this machine, as `dark run` saves approvals. The executable itself checks nothing.
 module Darklang.Cli.Compile.Approval
 
 type Effect = LanguageTools.Permissions.Effect
@@ -49,15 +49,7 @@ let rulesText(effects: List<Effect>): String =
   |> String.join("; ")
 
 
-let withEffects(policy: Policy, effects: List<Effect>): Policy =
-  { policy with
-      allow =
-        List.concat(
-          policy.allow,
-          effects |> List.map(fun e -> LanguageTools.Permissions.Rule.Effect(e))) }
-
-
-/// What to say when there's nobody to ask.
+/// What to say when an approval is missing.
 let unapproved(name: String, missing: List<Effect>): String =
   let names =
     missing
@@ -69,66 +61,22 @@ let unapproved(name: String, missing: List<Effect>): String =
   |> String.join("\n")
 
 
-let ask(
-  accountID: Option<Uuid>,
-  name: String,
-  hash: String,
-  output: String,
-  reasons: List<Compiler.Access.Reason>,
-  base: Policy,
-  missing: List<Effect>)
-  : Outcome =
-  // taken before the prompt, so a change made meanwhile refuses the save
-  let (expected, _) = Permissions.Command.approvalSnapshot(accountID)
-  let shown = reasons |> List.filter(fun r -> List.contains(missing, r.effect))
-  printErrorLine(
-    $"{name} {Compiler.Access.describeAll(shown)}. {output} gets only the access you approve now.")
-
-  List.iter(shown, fun r ->
-    printErrorLine(
-      $"  {LanguageTools.Permissions.effectName(r.effect)}  via {String.join(r.path, " -> ")}"))
-
-  let policy = withEffects(base, missing)
-  let once = "Allow this build"
-  let remember = "Remember for this code version"
-  match Cli.UI.Prompt.select(
-          "Choose how long to allow this access:",
-          [ once, remember, "Cancel" ]) with
-  | Some(choice) when choice == once -> Outcome.Approved(policy)
-  | Some(choice) when choice == remember ->
-    match Permissions.Command.approveVersionFor(
-            accountID,
-            name,
-            expected,
-            hash,
-            Some(policy),
-            Permissions.Command.Incomplete.Refuse,
-            Permissions.Command.ContractChange.Refuse) with
-    | Ok(_) -> Outcome.Approved(policy)
-    | Error(failure) -> Outcome.Refused(Permissions.Command.approvalFailureText(failure))
-  | _ -> Outcome.Refused("Cancelled. Nothing was compiled, and no permissions were saved.")
-
-
-/// The access the executable of <param name> (version <param hash>) gets, given what its fn may
-/// do: none past stdin, stdout, the clock and randomness unless approved. At a terminal it asks
-/// with `dark run`'s choices; without one it says how to approve first.
+/// Whether <param name> (version <param hash>) may be compiled, given what its fn may do: past
+/// stdin, stdout, the clock and randomness, each effect needs this version's own approval on
+/// this machine. Instance rules don't count, and nothing is asked: it says how to approve.
 let decide(
   accountID: Option<Uuid>,
   name: String,
   hash: String,
-  output: String,
   reasons: List<Compiler.Access.Reason>)
   : Outcome =
   let needed =
-    Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NotEnforced)
+    reasons
+    |> List.filter(fun r -> Compiler.Access.needsApproval(r.effect))
     |> List.map(fun r -> r.effect)
     |> List.unique
 
   let base = saved(accountID, name, hash) |> Option.withDefault(LanguageTools.Permissions.empty())
   match uncovered(base, needed) with
   | [] -> Outcome.Approved(base)
-  | missing ->
-    if Cli.UI.Prompt.canAsk() then
-      ask(accountID, name, hash, output, reasons, base, missing)
-    else
-      Outcome.Refused(unapproved(name, missing))
+  | missing -> Outcome.Refused(unapproved(name, missing))
