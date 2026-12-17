@@ -59,7 +59,8 @@ exe_build_tag() {
   fi
   mode="$(release_exe_mode "$exe")"
   key="${exe%.gz}"; key="${key%.exe}.key"
-  commit="$(sed -n 's/^commit //p' "$key" 2>/dev/null | cut -c1-7)"
+  # a binary without its .key (CI moves only the binary) has no commit to read
+  commit="$( { sed -n 's/^commit //p' "$key" 2>/dev/null || true; } | cut -c1-7)"
   echo "release-$mode ${commit:-unknown}"
 }
 
