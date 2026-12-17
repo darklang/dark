@@ -21,7 +21,15 @@ type Analysis =
     checked: List<AtRestTypeChecker.ItemReport>
 
     /// For a store function's document: the values its newest run gave each call.
-    live: Option<Lens.Live> }
+    live: Option<Lens.Live>
+
+    /// The text analysed, where each declaration's lowered form came from, and the document's
+    /// own names bound to those forms: what the next analysis needs to redo one function alone.
+    text: String
+
+    sources: List<ItemSource>
+
+    scope: List<ProgramTypes.PackageOp> }
 
 
 // --- positions ---
@@ -368,6 +376,14 @@ let live(branchId: Uuid, doc: Document): Option<Lens.Live> =
 /// type errors come from the at-rest checker, and only for a syntax-clean document, since the
 /// parser's recovery holes would read as errors of their own.
 let analyse(session: Session, doc: Document): Analysis =
+  match doc.previous |> Option.andThen(fun p -> analyseOneFn(session, doc, p)) with
+  | Some(a) ->
+    Lsp.log($"analysed one function of {doc.uri}")
+    a
+  | None -> analyseWhole(session, doc)
+
+
+let analyseWhole(session: Session, doc: Document): Analysis =
   let branchId = session.state.branchId
   let ctx = Names.context(branchId, doc.uri)
   let (parsed, syntax) = Parser.Parse.parse(Parser.FileKind.Script, doc.text)
@@ -386,18 +402,21 @@ let analyse(session: Session, doc: Document): Analysis =
         typeHints = []
         ops = []
         checked = []
-        live = live(branchId, doc) }
+        live = live(branchId, doc)
+        text = doc.text
+        sources = []
+        scope = [] }
 
   match parsed with
   | None -> empty
   | Some(SourceFile(sf)) ->
     let file = WrittenTypes.ParsedFile.SourceFile(sf)
-    match Parser.CliScript.parseFromWT(ctx, "", syntax, file), Parser.CliScript.parseDecls(
+    match Parser.CliScript.parseFromWTWithScope(ctx, "", syntax, file), Parser.CliScript.parseDecls(
             ctx.owner,
             "",
             syntax,
             file) with
-    | Ok((program, unresolved)), Ok(written) ->
+    | Ok((program, unresolved, scope)), Ok(written) ->
       let srcs = sources(written, program)
       let ops = opsOf(program)
       let report = check(branchId, doc.previous, ops)
@@ -420,7 +439,9 @@ let analyse(session: Session, doc: Document): Analysis =
                 approvals(branchId, doc) ])
           typeHints = typeHints(branchId, file, srcs, report)
           ops = ops
-          checked = report.items }
+          checked = report.items
+          sources = srcs
+          scope = scope }
     | _ -> { empty with parsed = Some(file) }
 
 
@@ -457,6 +478,261 @@ let approvals(branchId: Uuid, doc: Document): List<Lsp.Diagnostic> =
                 Some(
                   Json.Object(
                     [ ("approveFor", Json.String(name)), ("rules", Json.String(rules)) ])) } ]
+
+
+// --- one function changed ---
+
+/// How many leading items of <param a> and <param b> are equal.
+let sameFromStart(a: List<String>, b: List<String>): Int64 =
+  List.zipShortest(a, b)
+  |> List.takeWhile(fun((x, y)) -> x == y)
+  |> List.length
+
+
+let rowsOf(lines: List<String>, from: Int64, to: Int64): String =
+  lines
+  |> List.drop(from)
+  |> List.take(to - from + 1)
+  |> String.join("\n")
+
+
+let shiftPoint(p: Parser.Point, rows: Int64): Parser.Point =
+  { p with row = p.row + rows }
+
+
+let shiftRange(r: Parser.Range, rows: Int64): Parser.Range =
+  { r with start = shiftPoint(r.start, rows), end_ = shiftPoint(r.end_, rows) }
+
+
+let shiftDiagnostic(d: Lsp.Diagnostic, rows: Int64): Lsp.Diagnostic =
+  let move(p: Lsp.Position): Lsp.Position = { p with line = p.line + rows }
+  { d with range = Lsp.Range { start = move(d.range.start), end = move(d.range.end) } }
+
+
+/// A top-level function, or one directly in the module a file declares with a `module` line:
+/// its name, its range and its body's.
+type Fn =
+  { name: String
+    range: Parser.Range
+    body: Parser.Range }
+
+
+/// The functions at the top of a document, or directly in the one module its `module` line
+/// declares. None when it has an impl or a trait, which the whole analysis handles.
+let functionsOf(file: WrittenTypes.ParsedFile): Option<(Option<Parser.Range> * List<Fn>)> =
+  let leaves(decls: List<WrittenTypes.ModuleDeclaration.Declaration>): Option<List<Fn>> =
+    let found =
+      decls
+      |> List.map(fun d ->
+        match d with
+        | Function(f) ->
+          Some(
+            [ Fn { name = f.name.name, range = f.range, body = WrittenTypes.Expr.range(f.body) } ])
+        // Anything else unchanged is kept as it was. An impl or a trait is not: what a call
+        // resolves to can depend on it, so those go through the whole analysis.
+        | Value(_) | Type(_) | SubModule(_) -> Some([])
+        | _ -> None)
+
+    if List.all(found, Option.isSome) then
+      Some(
+        found
+        |> List.filterMap(fun x -> x)
+        |> List.flatten)
+    else
+      None
+
+  match file with
+  | SourceFile(sf) ->
+    match List.map(sf.declarations, Parser.Parse.toModuleDeclaration) with
+    | [SubModule(m)] -> leaves(m.declarations) |> Option.map(fun fns -> (Some(m.range), fns))
+    | decls -> leaves(decls) |> Option.map(fun fns -> (None, fns))
+
+
+/// The analysis of <param doc> when the only change since <param prev> is inside one function's
+/// body: that function alone is lowered and checked, with the document's other names in scope as
+/// they were, and the rest of the previous analysis is kept, moved by the lines the edit added.
+/// None for any other change, and the whole document is analysed.
+let analyseOneFn(session: Session, doc: Document, prev: Analysis): Option<Analysis> =
+  let (parsedNew, syntax) = Parser.Parse.parse(Parser.FileKind.Script, doc.text)
+  let newLines = String.split(doc.text, "\n")
+  let oldLines = String.split(prev.text, "\n")
+  // The lines the edit touched: everything between what the two texts share at the start and
+  // what they share at the end.
+  let first = sameFromStart(newLines, oldLines)
+  let last = sameFromStart(List.reverse(newLines), List.reverse(oldLines))
+  let oldEnd = List.length(oldLines) - 1 - last
+  let newEnd = List.length(newLines) - 1 - last
+  let inside(f: Fn, end_: Int64): Bool = first > f.range.start.row && end_ <= f.range.end_.row
+  match parsedNew, prev.parsed with
+  | Some(fileNew), Some(fileOld) ->
+    match functionsOf(fileNew), functionsOf(fileOld) with
+    | Some((moduleNew, news)), Some((_, olds)) ->
+      let pairs =
+        List.zipShortest(news, olds)
+        |> List.filter(fun((n, o)) -> inside(n, newEnd) && inside(o, oldEnd))
+
+      match pairs with
+      | [(n, o)] ->
+        let ok =
+          List.isEmpty(syntax)
+          && Bool.not(List.isEmpty(prev.scope))
+          && List.length(news) == List.length(olds)
+          && n.name == o.name
+          && n.range.start.column == 0
+          && n.range.start.row == o.range.start.row
+
+        if ok then analyseFn(session, doc, prev, fileNew, moduleNew, n, o) else None
+      | _ -> None
+    | _ -> None
+  | _ -> None
+
+
+let analyseFn(
+  session: Session,
+  doc: Document,
+  prev: Analysis,
+  fileNew: WrittenTypes.ParsedFile,
+  moduleRange: Option<Parser.Range>,
+  fresh: Fn,
+  old: Fn)
+  : Option<Analysis> =
+  let branchId = session.state.branchId
+  let rows = fresh.range.end_.row - old.range.end_.row
+  let lines = String.split(doc.text, "\n")
+  // The function alone, under the document's `module` line when it has one, so its names
+  // resolve from where it is.
+  let (header, at) =
+    match moduleRange with
+    | Some(m) ->
+      ((List.getAt(lines, m.start.row) |> Option.withDefault("")) + "\n", fresh.range.start.row - 1)
+    | None -> ("", fresh.range.start.row)
+
+  let text = header + rowsOf(lines, fresh.range.start.row, fresh.range.end_.row)
+  let others =
+    prev.scope
+    |> List.filter(fun op ->
+      match op with
+      | SetName(loc, PackageFn(_), _) -> loc.name != fresh.name
+      | _ -> true)
+
+  let oldHashes =
+    prev.sources
+    |> List.filter(fun src ->
+      src.range.start.row >= old.range.start.row && src.range.end_.row <= old.range.end_.row)
+    |> List.map(fun src -> src.hash)
+
+  let base = Names.context(branchId, doc.uri)
+  let ctx = { base with pm = ProgramTypes.PackageManager.withExtraOps(base.pm, others) }
+  let (parsedFn, syntax) = Parser.Parse.parse(Parser.FileKind.Script, text)
+  match parsedFn with
+  | Some(SourceFile(sf)) ->
+    let file = WrittenTypes.ParsedFile.SourceFile(sf)
+    let lowered = Parser.CliScript.parseFromWTWithScope(ctx, "", syntax, file)
+    match lowered, Parser.CliScript.parseDecls(ctx.owner, "", syntax, file) with
+    | Ok((program, unresolved, scope)), Ok(written) ->
+      let ownSources = sources(written, program)
+      let srcs = ownSources |> List.map(fun src -> { src with range = shiftRange(src.range, at) })
+      let kept =
+        prev.ops
+        |> List.filter(fun op ->
+          match hashOf(op) with
+          | Some(h) -> Bool.not(List.contains(oldHashes, ProgramTypes.hashToString(h)))
+          | None -> true)
+
+      // Callers were checked against the old signature, so a new one needs the whole analysis.
+      let signature(
+        op: ProgramTypes.PackageOp)
+        : Option<
+        (List<ProgramTypes.PackageFn.Parameter> * ProgramTypes.TypeReference * List<String>)> =
+        match op with
+        | AddFn(f) -> Some((f.parameters, f.returnType, f.typeParams))
+        | _ -> None
+
+      let before =
+        prev.ops
+        |> List.filter(fun op ->
+          match hashOf(op) with
+          | Some(h) -> List.contains(oldHashes, ProgramTypes.hashToString(h))
+          | None -> false)
+        |> List.filterMap(signature)
+
+      let after = opsOf(program) |> List.filterMap(signature)
+      let ops = List.concat(kept, opsOf(program))
+      let report = check(branchId, Some(prev), ops)
+      let freshHashes = srcs |> List.map(fun src -> src.hash)
+      let freshReport =
+        { report with
+            items =
+              report.items
+              |> List.filter(fun i ->
+                List.contains(
+                  freshHashes,
+                  ProgramTypes.hashToString(ProgramTypes.Reference.hash(i.item)))) }
+
+      let outside(line: Int64): Option<Int64> =
+        if line < old.range.start.row then
+          Some(0)
+        else if line > old.range.end_.row then
+          Some(rows)
+        else
+          None
+
+      let names =
+        unresolved
+        |> List.map(fun((r, n, err)) ->
+          diagnostic(
+            Lsp.Severity.Warning,
+            shiftRange(r, at),
+            None,
+            PrettyPrinter.ProgramTypes.NameResolutionError.error(n, err)))
+
+      let whole =
+        match fileNew with
+        | SourceFile(all) -> all.range
+
+      let scopeFns =
+        scope
+        |> List.filter(fun op ->
+          match op with
+          | SetName(loc, PackageFn(_), _) -> loc.name == fresh.name
+          | AddFn(_) -> true
+          | _ -> false)
+
+      if before != after || List.length(after) != 1 then
+        None
+      else
+        Some(
+          Analysis
+            { parsed = Some(fileNew)
+              diagnostics =
+                List.flatten(
+                  [ prev.diagnostics
+                    |> List.filterMap(fun d ->
+                      outside(d.range.start.line) |> Option.map(fun by -> shiftDiagnostic(d, by)))
+
+                    names
+                    checkerDiagnostics(whole, srcs, freshReport) ])
+              typeHints =
+                List.concat(
+                  prev.typeHints
+                  |> List.filterMap(fun((p, t)) ->
+                    outside(p.row) |> Option.map(fun by -> (shiftPoint(p, by), t))),
+                  typeHints(branchId, file, ownSources, freshReport)
+                  |> List.map(fun((p, t)) -> (shiftPoint(p, at), t)))
+              ops = ops
+              checked = report.items
+              live = live(branchId, doc)
+              text = doc.text
+              sources =
+                List.concat(
+                  prev.sources
+                  |> List.filterMap(fun src ->
+                    outside(src.range.start.row)
+                    |> Option.map(fun by -> { src with range = shiftRange(src.range, by) })),
+                  srcs)
+              scope = List.concat(others, scopeFns) })
+    | _ -> None
+  | _ -> None
 
 
 /// The document's parse: the analysis's, or a fresh one while typing has not paused.
