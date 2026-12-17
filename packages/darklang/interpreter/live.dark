@@ -317,6 +317,21 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
     | Some(acct), Some(branch), Some(trace), Some(focus) ->
       Some(value(Builtin.cliViewTrace(acct, branch, trace, focus)))
     | _ -> None
+  | "pmResolve", [a, b] ->
+    json2<Uuid, List<String>>(a, b, fun(branch, path) -> value(Builtin.pmResolve(branch, path)))
+  | "pmValueCost", [a] ->
+    json<LanguageTools.ProgramTypes.Hash>(a)
+    |> Option.map(fun h -> value(Builtin.pmValueCost(h)))
+  | "secretList", [_] -> Some(value(Builtin.secretList()))
+  | "secretRemove", [a] ->
+    json<String>(a) |> Option.map(fun n -> value(Builtin.secretRemove(n)))
+  | "secretSet", [a, b] ->
+    json2<String, List<String>>(a, b, fun(n, hosts) -> value(Builtin.secretSet(n, hosts)))
+  | "stdoutTakeLate", [_] -> Some(value(Builtin.stdoutTakeLate()))
+  | "ioTerminalMode", [a, b] ->
+    json2<Int64, Bool>(a, b, fun(fd, raw) -> value(Builtin.ioTerminalMode(fd, raw)))
+  | "syscallPoll", [a, b] ->
+    json2<BigInt, Int64>(a, b, fun(fd, ms) -> value(Builtin.syscallPoll(fd, ms)))
   | _ -> policies(name, args)
 
 

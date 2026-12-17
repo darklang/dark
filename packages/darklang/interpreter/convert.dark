@@ -46,9 +46,10 @@ let fromRT(v: RTDval): Dval =
     Dval.DRecord(typeHash(runtimeTypeName), Dict.mapValues(fields, fun x -> fromRT(x)))
   | DEnum(_, runtimeTypeName, _, caseName, fields) ->
     Dval.DEnum(typeHash(runtimeTypeName), caseName, List.map(fields, fun x -> fromRT(x)))
+  // an F# fn value: no builtin has id -1, so calling it raises
   | DApplicable(_) ->
     Dval.DFn(
-      NamedFn { callee = Callee.Builtin("<fn>"), boundImpls = [], argsSoFar = [], typeArgs = [] })
+      NamedFn { callee = Callee.Builtin(-1), boundImpls = [], argsSoFar = [], typeArgs = [] })
   | DStreamStub(_) -> Dval.DString("<stream>")
 
 

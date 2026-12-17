@@ -1864,6 +1864,16 @@ let data(name: String): Builtin =
            else
              bigIntTo(ctx, name, n)
          | _ -> bad(name, args))
+    else if String.startsWith(name, "int64From") then
+      (fun(_ctx, args) ->
+         match args with
+         | A1(DInt8(n)) -> Ok(Dval.DInt64(Builtin.int64FromInt8(n)))
+         | A1(DUInt8(n)) -> Ok(Dval.DInt64(Builtin.int64FromUInt8(n)))
+         | A1(DInt16(n)) -> Ok(Dval.DInt64(Builtin.int64FromInt16(n)))
+         | A1(DUInt16(n)) -> Ok(Dval.DInt64(Builtin.int64FromUInt16(n)))
+         | A1(DInt32(n)) -> Ok(Dval.DInt64(Builtin.int64FromInt32(n)))
+         | A1(DUInt32(n)) -> Ok(Dval.DInt64(Builtin.int64FromUInt32(n)))
+         | _ -> bad(name, args))
     else if String.endsWith(name, "ToFloat64") then
       (fun(_ctx, args) ->
          match toFloat(args) with
@@ -2612,6 +2622,12 @@ let entries(): List<(String * Builtin)> =
       "mathAtan2"
       "mathAsin"
       "mathAcos"
+      "int64FromInt8"
+      "int64FromUInt8"
+      "int64FromInt16"
+      "int64FromUInt16"
+      "int64FromInt32"
+      "int64FromUInt32"
       "bigIntFromInt8"
       "bigIntFromUInt8"
       "bigIntFromInt16"
