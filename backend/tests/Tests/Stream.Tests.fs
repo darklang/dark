@@ -247,7 +247,6 @@ let closeEndsWhatWasNotRead =
 
 let toValueTypeWalksTransforms =
   test "stream: Dval.toValueType returns the transform's element type" {
-    let src = RT.FromList([ RT.DInt64 1L ], VT.int64)
     // Never applied: only the node's element type is asked.
     let toString =
       RT.AppNamedFn
@@ -258,6 +257,7 @@ let toValueTypeWalksTransforms =
           access = None
           argsSoFar = []
           boundImpls = [] }
+    let src = RT.Unfold(toString, RT.DInt64 1L, VT.int64)
     let s = RT.DStream(RT.Mapped(src, toString, VT.string))
     Expect.equal
       (RT.Dval.toValueType s)

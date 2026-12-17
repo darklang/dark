@@ -1,7 +1,5 @@
 module Builtins.Pure.Libs.Dict
 
-open System.Threading.Tasks
-
 open Prelude
 open LibExecution.RuntimeTypes
 open LibExecution.Builtin.Shortcuts
@@ -10,54 +8,15 @@ module TypeChecker = LibExecution.TypeChecker
 module VT = LibExecution.ValueType
 module RTE = RuntimeError
 module Dval = LibExecution.Dval
-module Interpreter = LibExecution.Interpreter
-module Spread = LibExecution.Spread
-module Pending = LibExecution.Pending
 
 let varK = TVariable "k"
 let varA = TVariable "a"
-let varB = TVariable "b"
 
 
 let private entryPair (dv : Dval) : Dval * Dval =
   match dv with
   | DTuple(k, value, []) -> (k, value)
   | dv -> Exception.raiseInternal "Not pair tuples in fromEntries" [ "dval", dv ]
-
-/// Calls `fn` with each entry's key and value, in key order, and hands `finish` its answers.
-/// `filtering` (`dictFilter`) waits for an answer that is a read in flight first. Spread as
-/// `List.map` is (`Spread.Walk`): a chunk is `listMap2shortest` over its keys and its values, and
-/// `finish` sees every answer either way, so a check it makes (`dictFilter`'s Bool) is made where
-/// it always was.
-let private applyEach
-  (state : ExecutionState)
-  (vm : VMState)
-  (app : Applicable)
-  (filtering : bool)
-  (keyType : ValueType)
-  (valueType : ValueType)
-  (entries : (struct (Dval * Dval))[])
-  (finish : Dval[] -> Dval)
-  : Dval =
-  let keyAt (i : int64) =
-    let struct (k, _) = entries[int i]
-    k
-  Spread.walk
-    { new Spread.Walk<List<Dval>>(state, vm, app, "listMap2shortest") with
-        member this.Settle answer =
-          if filtering then this.Value answer else this.Landed answer
-        member _.Apply(index, value, next) =
-          Interpreter.requestApply vm app (keyAt index) (ValueSome value) next
-        member _.Step(acc, _, answer) = Spread.Next(answer :: acc)
-        member _.ChunkArgs(index, chunk) =
-          let keys =
-            Array.init (DvalList.length chunk) (fun n -> keyAt (index + int64 n))
-          [ DList(keyType, DvalList.ofArray keys); DList(valueType, chunk) ]
-        member _.Absorb(acc, _, spread) =
-          DvalList.fold (fun acc answer -> answer :: acc) acc spread.results
-        member _.Finish acc = finish (List.toArray (List.rev acc)) }
-    []
-    (DvalList.ofArray (Array.map (fun (struct (_, v)) -> v) entries))
 
 let fns () : List<BuiltInFn> =
   [ { name = fn "dictSize" 0
@@ -149,73 +108,6 @@ let fns () : List<BuiltInFn> =
               valueType
               (List.map entryPair l)
           DDict(keyType, valueType, map)
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "dictMap" 0
-      typeParams = []
-      parameters =
-        [ Param.moved "dict" (TDict(varK, varA)) ""
-          Param.makeWithArgs
-            "fn"
-            (TFn(NEList.doubleton varK varA, varB))
-            ""
-            [ "key"; "value" ] ]
-      returnType = TDict(varK, varB)
-      description =
-        "Calls <param fn> on every entry in <param dict>, returning a dict of the same "
-        + "keys with what it returned"
-      fn =
-        (function
-        | state, vm, [], [| DDict(kt, vt, o); DApplicable app |] ->
-          let entries = o.Entries
-          applyEach state vm app false kt vt entries (fun answers ->
-            List.init entries.Length (fun i ->
-              let struct (k, _) = entries[i]
-              (k, answers[i]))
-            |> TypeChecker.DvalCreator.dict vm.threadID kt VT.unknown)
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "dictFilter" 0
-      typeParams = []
-      parameters =
-        [ Param.moved "dict" (TDict(varK, varA)) ""
-          Param.makeWithArgs
-            "fn"
-            (TFn(NEList.doubleton varK varA, TBool))
-            ""
-            [ "key"; "value" ] ]
-      returnType = TDict(varK, varA)
-      description =
-        "Calls <param fn> on every entry in <param dict>, returning the entries for "
-        + "which it returned true"
-      fn =
-        (function
-        | state, vm, [], [| DDict(kt, vt, o); DApplicable app |] ->
-          let entries = o.Entries
-          applyEach state vm app true kt vt entries (fun answers ->
-            let kept =
-              entries
-              |> Array.indexed
-              |> Array.filter (fun (i, _) ->
-                match answers[i] with
-                | DBool keep -> keep
-                | other ->
-                  RuntimeError.Bools.ConditionRequiresBool(
-                    Dval.toValueType other,
-                    other
-                  )
-                  |> RuntimeError.Bool
-                  |> raiseRTE)
-              |> Array.map (fun (_, struct (k, v)) -> (k, v))
-            DDict(kt, vt, DictMap.ofList (List.ofArray kept)))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty

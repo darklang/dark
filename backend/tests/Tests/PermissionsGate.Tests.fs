@@ -135,7 +135,27 @@ let private namedState instance restriction approvals fns =
   task {
     let byHash =
       fns |> List.map (fun (f : PT.PackageFn.PackageFn) -> f.hash, f) |> Map.ofList
-    let pm = { TestValues.pm with getFn = fun h -> (Map.tryFind h byHash) }
+    // the stream shape's unfold step answers a `Stdlib.Option`
+    let option : PT.PackageType.PackageType =
+      { hash = PT.Hash(LibExecution.PackageRefs.Type.Stdlib.option ())
+        declaration =
+          { typeParams = [ "t" ]
+            bounds = []
+            definition =
+              PT.TypeDeclaration.Enum(
+                NEList.doubleton
+                  { name = "None"; fields = []; description = "" }
+                  { name = "Some"
+                    fields =
+                      [ { typ = PT.TVariable "t"; label = None; description = "" } ]
+                    description = "" }
+              ) }
+        description = "" }
+    let pm =
+      { TestValues.pm with
+          getFn = fun h -> (Map.tryFind h byHash)
+          getType =
+            fun h -> if h = option.hash then Some option else TestValues.pm.getType h }
     let state = executionStateFor pm false
     return
       withApprovals approvals state
@@ -280,6 +300,12 @@ let deferredExecutionMatrix =
           let valueType =
             if shape = "stream" then PT.TStream PT.TBigInt else callable
           let lambda = eLambda (gid ()) [ lpVar "unit" ] clockBody
+          let option case args =
+            eEnum
+              (typeNamePkg (LibExecution.PackageRefs.Type.Stdlib.option ()))
+              []
+              case
+              args
           let makeBody =
             match shape with
             | "named fn" -> named "clock" clockHash
@@ -289,9 +315,16 @@ let deferredExecutionMatrix =
                 (eBuiltinFn "streamMap" 0)
                 [ PT.TUnit; PT.TBigInt ]
                 [ eApply
-                    (eBuiltinFn "streamFromList" 0)
-                    [ PT.TUnit ]
-                    [ eList [ eUnit () ] ]
+                    (eBuiltinFn "streamUnfold" 0)
+                    [ PT.TBool; PT.TUnit ]
+                    [ eBool false
+                      eLambda
+                        (gid ())
+                        [ lpVar "done" ]
+                        (eIf
+                          (eVar "done")
+                          (option "None" [])
+                          (Some(option "Some" [ eTuple (eUnit ()) (eBool true) [] ]))) ]
                   lambda ]
           let maker = { fn makerHash makeBody with returnType = valueType }
           let runBody =

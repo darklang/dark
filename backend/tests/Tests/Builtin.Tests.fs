@@ -594,7 +594,7 @@ let pureMeansNoHiddenState =
     "Pure builtins can run a package test in-process"
     [ testCase "a builtin with an effect is always Impure" (fun () ->
         let all = fns ()
-        Expect.isGreaterThan (List.length all) 400 "examined every builtin"
+        Expect.isGreaterThan (List.length all) 350 "examined every builtin"
         let wrong =
           all
           |> List.filter (fun fn ->
@@ -707,7 +707,6 @@ let private raisesWithoutRaise : Map<string, string> =
       "listAny"
       "listContains"
       "listFindFirst"
-      "dictFilter"
       "stringJoin" ]
     "the guest's errors come back in the Result",
     [ "cliParseAndExecuteScript"; "cliViewTrace"; "cliEvaluateExpression" ]

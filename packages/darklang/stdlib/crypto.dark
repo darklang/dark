@@ -85,4 +85,11 @@ let sha1hmac(key: Bytes, data: Bytes): Bytes =
 /// differ. Use this, never `==`, to check a secret or token against what a request sent: `==` stops at
 /// the first mismatch, so how long it took says how many leading characters were right.
 let constantTimeEquals(presented: String, expected: String): Bool =
-  Builtin.cryptoConstantTimeEquals(presented, expected)
+  let a = Bytes.toList(Utf8.encode(presented))
+  let b = Bytes.toList(Utf8.encode(expected))
+  // the lengths are compared in the open; past that, every byte is looked at
+  if List.length(a) != List.length(b) then
+    false
+  else
+    let diff = List.fold(List.map2Shortest(a, b, fun(x, y) -> x ^ y), 0, fun(acc, d) -> acc | d)
+    diff == 0
