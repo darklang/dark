@@ -15,7 +15,6 @@ let allWith (pm : LibExecution.ProgramTypes.PackageManager) : RT.Builtins =
       Builtins.Http.Client.Builtin.builtins ()
       Builtins.Language.Builtin.builtins ()
       Builtins.Cli.Builtin.builtins ()
-      Builtins.Random.Builtin.builtins ()
       Builtins.Matter.Builtin.builtins pm
       Builtins.Matter.Builtin.testBuiltins ()
       Builtins.CliHost.Builtin.builtins ()

@@ -387,7 +387,6 @@ let outsideTheChecker : Set<string> =
       "Builtins.CliHost"
       "Builtins.Http.Client"
       "Builtins.Http.Server"
-      "Builtins.Random"
       // Run by the checker only through a parser builtin, which `CheckerSources` follows.
       "LibParser"
       "TestUtils" ]

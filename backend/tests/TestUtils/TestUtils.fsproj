@@ -11,7 +11,6 @@
     <ProjectReference Include="../../src/Builtins/Builtins.Http.Client/Builtins.Http.Client.fsproj" />
     <ProjectReference Include="../../src/Builtins/Builtins.Language/Builtins.Language.fsproj" />
     <ProjectReference Include="../../src/Builtins/Builtins.Cli/Builtins.Cli.fsproj" />
-    <ProjectReference Include="../../src/Builtins/Builtins.Random/Builtins.Random.fsproj" />
     <ProjectReference Include="../../src/LibDB/LibDB.fsproj" />
     <ProjectReference Include="../../src/Builtins/Builtins.Http.Server/Builtins.Http.Server.fsproj" />
     <ProjectReference Include="../../src/Builtins/Builtins.Matter/Builtins.Matter.fsproj" />

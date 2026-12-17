@@ -90,9 +90,57 @@ impl Compare for Int64 =
 
 /// Returns a random integer between <param start> and <param end> (inclusive)
 let random(start: Int64, end: Int64): Int64 =
-  BigInt.random(BigInt.fromInt64(start), BigInt.fromInt64(end))
-  |> BigInt.toInt64
-  |> Option.withDefault(start)
+  let (lower, upper) = if start > end then (end, start) else (start, end)
+  if lower > -18014398509481984 && upper < 18014398509481984 then
+    lower + __below(upper - lower)
+  else
+    BigInt.random(BigInt.fromInt64(lower), BigInt.fromInt64(upper))
+    |> BigInt.toInt64
+    |> Option.withDefault(lower)
+
+
+/// A uniform draw from 0 to <param span>, which is below 2^55: <fn UInt64.__below> in Int64
+/// arithmetic, so the usual ranges skip converting to and from UInt64.
+let __below(span: Int64): Int64 =
+  if span == 0 then
+    0
+  else
+    let mask = 0
+    let wider = mask * 4294967296 + 4294967295
+    let mask = if wider < span then wider else mask
+    let wider = mask * 65536 + 65535
+    let mask = if wider < span then wider else mask
+    let wider = mask * 256 + 255
+    let mask = if wider < span then wider else mask
+    let wider = mask * 16 + 15
+    let mask = if wider < span then wider else mask
+    let wider = mask * 4 + 3
+    let mask = if wider < span then wider else mask
+    let wider = mask * 2 + 1
+    let mask = if wider < span then wider else mask
+    __drawBelow(span, mask * 2 + 1)
+
+
+let __drawBelow(span: Int64, mask: Int64): Int64 =
+  match Builtin.syscallGetentropy(7) with
+  | Ok(bytes) ->
+    match Bytes.toList(bytes) with
+    | [a, b, c, d, e, f, g] ->
+      let value =
+        fromUInt8(a) * 281474976710656
+        + fromUInt8(b) * 1099511627776
+        + fromUInt8(c) * 4294967296
+        + fromUInt8(d) * 16777216
+        + fromUInt8(e) * 65536
+        + fromUInt8(f) * 256
+        + fromUInt8(g)
+        & mask
+
+      if value <= span then value else __drawBelow(span, mask)
+    | _ -> 0
+  | Error(4) -> __drawBelow(span, mask)
+  // never on a supported host
+  | Error(_) -> 0
 
 
 /// Get the square root of an <type Int64>

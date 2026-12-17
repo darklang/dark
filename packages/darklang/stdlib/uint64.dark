@@ -90,9 +90,57 @@ impl Compare for UInt64 =
 
 /// Returns a random integer between <param start> and <param end> (inclusive)
 let random(start: UInt64, end: UInt64): UInt64 =
-  BigInt.random(BigInt.fromUInt64(start), BigInt.fromUInt64(end))
-  |> BigInt.toUInt64
-  |> Option.withDefault(start)
+  let (lower, upper) = if start > end then (end, start) else (start, end)
+  // Int64 arithmetic is the faster, so a range that fits in it draws there
+  match toInt64(lower), toInt64(upper) with
+  | Some(low), Some(high) when high - low < 36028797018963968 ->
+    Int64.toUInt64(low + Int64.__below(high - low)) |> Option.withDefault(lower)
+  | _ -> lower + __below(upper - lower)
+
+
+/// A uniform draw from 0 to <param span>: draw the bits that can hold <param span>, and draw
+/// again when they come out above it. <fn BigInt.random> uses it too.
+let __below(span: UInt64): UInt64 =
+  if span == 0 then
+    0u64
+  else
+    let mask = 0
+    let wider = mask * 4294967296 + 4294967295
+    let mask = if wider < span then wider else mask
+    let wider = mask * 65536 + 65535
+    let mask = if wider < span then wider else mask
+    let wider = mask * 256 + 255
+    let mask = if wider < span then wider else mask
+    let wider = mask * 16 + 15
+    let mask = if wider < span then wider else mask
+    let wider = mask * 4 + 3
+    let mask = if wider < span then wider else mask
+    let wider = mask * 2 + 1
+    let mask = if wider < span then wider else mask
+    __drawBelow(span, mask * 2 + 1)
+
+
+let __drawBelow(span: UInt64, mask: UInt64): UInt64 =
+  match Builtin.syscallGetentropy(8) with
+  | Ok(bytes) ->
+    match Bytes.toList(bytes) with
+    | [a, b, c, d, e, f, g, h] ->
+      let value =
+        fromUInt8(a) * 72057594037927936
+        + fromUInt8(b) * 281474976710656
+        + fromUInt8(c) * 1099511627776
+        + fromUInt8(d) * 4294967296
+        + fromUInt8(e) * 16777216
+        + fromUInt8(f) * 65536
+        + fromUInt8(g) * 256
+        + fromUInt8(h)
+        & mask
+
+      if value <= span then value else __drawBelow(span, mask)
+    | _ -> 0
+  | Error(4) -> __drawBelow(span, mask)
+  // never on a supported host
+  | Error(_) -> 0
 
 
 /// Get the square root of an <type UInt64>

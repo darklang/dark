@@ -341,7 +341,8 @@ let private suspendThenResume =
           let log = Traces.log e.id
           Expect.equal
             (log
-             |> List.filter (fun (_, _, _, call) -> call.builtin = "bigIntRandom")
+             |> List.filter (fun (_, _, _, call) ->
+               call.builtin = "syscallGetentropy")
              |> List.length)
             2
             "the log has the first uuid and nothing after the pause"

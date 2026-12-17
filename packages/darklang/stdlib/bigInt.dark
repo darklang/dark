@@ -259,7 +259,61 @@ impl ShiftRight for BigInt =
 
 /// Returns a random integer between <param start> and <param end> (inclusive)
 let random(start: BigInt, end: BigInt): BigInt =
-  Builtin.bigIntRandom(start, end)
+  if start > end then __random(end, start - end) else __random(start, end - start)
+
+
+/// <param lower> plus a uniform draw from 0 to <param span>: draw the bits that can hold
+/// <param span>, and draw again when they come out above it.
+let __random(lower: BigInt, span: BigInt): BigInt =
+  match toUInt64(span) with
+  | Some(small) -> lower + fromUInt64(UInt64.__below(small))
+  | _ ->
+    let (count, mask) = __fit(span, 0, 0)
+    __draw(lower, span, count, mask)
+
+
+/// How many bytes hold <param span>, and the all-ones mask just covering it. <param mask> is
+/// <param bits> ones, below <param span>. The steps halve, so a span of up to 64 bits takes
+/// one call.
+let __fit(span: BigInt, mask: BigInt, bits: Int64): (Int64 * BigInt) =
+  let wide = mask * 18446744073709551616z + 18446744073709551615z
+  if wide < span then
+    __fit(span, wide, bits + 64)
+  else
+    let wider = mask * 4294967296 + 4294967295
+    let (mask, bits) = if wider < span then (wider, bits + 32) else (mask, bits)
+    let wider = mask * 65536 + 65535
+    let (mask, bits) = if wider < span then (wider, bits + 16) else (mask, bits)
+    let wider = mask * 256 + 255
+    let (mask, bits) = if wider < span then (wider, bits + 8) else (mask, bits)
+    let wider = mask * 16 + 15
+    let (mask, bits) = if wider < span then (wider, bits + 4) else (mask, bits)
+    let wider = mask * 4 + 3
+    let (mask, bits) = if wider < span then (wider, bits + 2) else (mask, bits)
+    let wider = mask * 2 + 1
+    let (mask, bits) = if wider < span then (wider, bits + 1) else (mask, bits)
+    ((bits + 8) / 8, mask * 2 + 1)
+
+
+let __draw(lower: BigInt, span: BigInt, count: Int64, mask: BigInt): BigInt =
+  match __entropy(count, 0) with
+  | Some(bits) ->
+    let value = bits & mask
+    if value <= span then lower + value else __draw(lower, span, count, mask)
+  // never on a supported host
+  | None -> lower
+
+
+/// <param acc> followed by <param count> random bytes, read in chunks the kernel allows.
+let __entropy(count: Int64, acc: BigInt): Option<BigInt> =
+  let chunk = if count > 256 then 256 else count
+  match Builtin.syscallGetentropy(chunk) with
+  | Ok(bytes) ->
+    let acc = List.fold(Bytes.toList(bytes), acc, fun(acc, byte) -> acc * 256 + fromUInt8(byte))
+    let left = count - Bytes.length(bytes)
+    if left > 0 then __entropy(left, acc) else Some(acc)
+  | Error(4) -> __entropy(count, acc)
+  | Error(_) -> None
 
 
 impl Display for BigInt =
