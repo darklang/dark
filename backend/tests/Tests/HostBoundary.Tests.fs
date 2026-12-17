@@ -55,7 +55,7 @@ let private bannedHostSubsystemTypes =
 /// Everything else on `HostPosix` opens a path, a descriptor, or an environment entry and must
 /// go through `Host.perform`.
 let private ambientHostPosixMembers =
-  Set.ofList [ "getpid"; "getuid"; "get_LOCK_EX"; "get_LOCK_UN"; "readTerminal" ]
+  Set.ofList [ "getpid"; "getuid"; "get_LOCK_EX"; "get_LOCK_UN" ]
 
 /// System.Environment is banned member-by-member: NewLine and ProcessorCount
 /// are fine, the environment-variable accessors are host effects.

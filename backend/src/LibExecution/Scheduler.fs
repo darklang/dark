@@ -673,7 +673,7 @@ type Scheduler(quantum : int64, policy : Policy) =
     let refuse (msg : string) = wake.SetException(stdinRefusal msg)
     let subscribed =
       lock sync (fun () ->
-        let wantsKey = List.exists HE.EventSpec.isKey specs
+        let wantsKey = List.contains HE.EventSpec.Key specs
         let wantsStore = List.contains HE.EventSpec.StoreChanged specs
         // One read of stdin per wait: two would race each other for the same input.
         let stdinProblem =
@@ -722,8 +722,10 @@ type Scheduler(quantum : int64, policy : Policy) =
           subscriptions.Add sub
           for spec in specs do
             match spec with
-            | HE.EventSpec.Key -> HE.Shared.requestKey queue None
-            | HE.EventSpec.KeyWithin ms -> HE.Shared.requestKey queue (Some ms)
+            // pushed by the host, nothing to ask for
+            | HE.EventSpec.Key -> ()
+            | HE.EventSpec.Readable fd -> HE.Shared.requestReadable queue fd
+            | HE.EventSpec.Resized -> HE.Shared.requestResize queue
             | HE.EventSpec.StoreChanged ->
               HE.Shared.watchStore
                 p.exeState.host.storeVersion
@@ -819,11 +821,22 @@ type Scheduler(quantum : int64, policy : Policy) =
       lock sync (fun () ->
         let waiting =
           subscriptions
-          |> Seq.tryFind (fun s -> List.exists HE.EventSpec.isKey s.specs)
+          |> Seq.tryFind (fun s -> List.contains HE.EventSpec.Key s.specs)
         match waiting with
         | Some sub -> this.Satisfy(sub, ev)
-        // an empty answer (a resize, a bounded read run out) is only news to a waiter
-        | None -> if bytes.Length > 0 then pendingKeys.Enqueue bytes)
+        | None -> pendingKeys.Enqueue bytes)
+    // Nobody waiting: dropped. Readiness is still there for the next wait to find, and a resize
+    // only matters to a loop waiting to repaint.
+    | HE.HostEvent.Readable fd ->
+      lock sync (fun () ->
+        subscriptions
+        |> Seq.tryFind (fun s -> List.contains (HE.EventSpec.Readable fd) s.specs)
+        |> Option.iter (fun sub -> this.Satisfy(sub, ev)))
+    | HE.HostEvent.Resized ->
+      lock sync (fun () ->
+        subscriptions
+        |> Seq.tryFind (fun s -> List.contains HE.EventSpec.Resized s.specs)
+        |> Option.iter (fun sub -> this.Satisfy(sub, ev)))
     | HE.HostEvent.Timer id ->
       lock sync (fun () ->
         let waiting =

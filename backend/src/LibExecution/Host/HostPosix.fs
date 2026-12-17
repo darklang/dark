@@ -893,9 +893,10 @@ let fdRead (fd : int) (count : int) : Result<byte[], int * string> =
         if fd = 0 then StdinAhead.read bytes
         Ok bytes
 
-/// A terminal resize that no unbounded `pollWithin` has reported yet.
-module private Resize =
-  // set by the signal, taken by a read: the kernel's pending signal, as the runtime sees it
+/// A terminal resize that no wait has reported yet: an unbounded `pollWithin`, or a `hostAwait`
+/// for `Resized`.
+module Resize =
+  // set by the signal, taken by a wait: the kernel's pending signal, as the runtime sees it
   let mutable private pending = false
 
   let private registration =
@@ -926,6 +927,17 @@ let readable (fd : int) : bool =
      | Ok revents -> BitConverter.ToInt16(revents, 6) <> 0s
      | Error _ -> false
 
+/// Which of `fds` a read would answer now, waiting up to `ms` for one: something to read, or the
+/// end. Empty when the time passes first, or when the wait was interrupted.
+let readyAmong (fds : List<int>) (ms : int) : List<int> =
+  match pollDescriptors isMac (fds |> List.map (fun fd -> (fd, 1))) ms with
+  | Ok revents ->
+    fds
+    |> List.indexed
+    |> List.filter (fun (i, _) -> BitConverter.ToInt16(revents, i * 8 + 6) <> 0s)
+    |> List.map snd
+  | Error _ -> []
+
 /// Wait up to `ms` for `fd` to have something to read, or to reach its end: false when the time
 /// passes first. Below zero it waits for as long as it takes, unless the terminal is resized
 /// meanwhile: EINTR, so a full-screen view can repaint.
@@ -944,17 +956,6 @@ let pollWithin (fd : int) (ms : int) : Result<bool, int * string> =
       | Error(4, _) -> if timedOut () then Ok false else wait ()
       | Error e -> Error e
   if fd = 0 && StdinAhead.waiting () then Ok true else wait ()
-
-/// The key reader's read of the terminal: wait up to `ms` for stdin to have something, then read
-/// what is there. None when nothing arrived; empty when stdin closed. Only fd 0, which the builtin
-/// asking has already been allowed (`Stdin`), so it goes around `Host.perform`.
-let readTerminal (ms : int) : Option<byte[]> =
-  match pollDescriptors isMac [ (0, 1) ] ms with
-  | Ok revents when BitConverter.ToInt16(revents, 6) <> 0s ->
-    match fdRead 0 4096 with
-    | Ok bytes -> Some bytes
-    | Error _ -> None
-  | _ -> None
 
 let fdSeek (fd : int) (offset : int64) (whence : int) : Result<int64, int * string> =
   if isWasm then

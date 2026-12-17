@@ -36,8 +36,9 @@ let private recordOf (name : unit -> string) (fields : List<string * Dval>) =
 let private eventSpecToDT (spec : HE.EventSpec) : Dval =
   let case = enumOf PackageRefs.Type.Stdlib.Host.eventSpec
   match spec with
-  | HE.EventSpec.Key
-  | HE.EventSpec.KeyWithin _ -> case "Key" []
+  | HE.EventSpec.Key -> case "Key" []
+  | HE.EventSpec.Readable fd -> case "Readable" [ DInt64(int64 fd) ]
+  | HE.EventSpec.Resized -> case "Resized" []
   | HE.EventSpec.StoreChanged -> case "StoreChanged" []
   | HE.EventSpec.Timer ms -> case "Timer" [ DInt64 ms ]
   | HE.EventSpec.ExecDone id -> case "ExecDone" [ DUuid id ]

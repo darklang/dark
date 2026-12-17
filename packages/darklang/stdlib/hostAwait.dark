@@ -17,6 +17,12 @@ type EventSpec =
   /// The next key press.
   | Key
 
+  /// Something to read on this descriptor, or its end. Reading it is the waiter's.
+  | Readable(fd: Int64)
+
+  /// The terminal was resized.
+  | Resized
+
   /// The package store changed: an op landed here, or was pulled.
   | StoreChanged
 
@@ -35,11 +41,15 @@ type EventSpec =
   | StdinBytes(bytes: Int64)
 
 
-/// What the runtime delivers: the first of the requested specs to happen, before `await` has
-/// described a store change. `Builtin.hostAwait` returns this; loops see `Event`.
+/// What the runtime delivers: the first of the requested specs to happen. `Builtin.hostAwait`
+/// returns this; loops see `Event`.
 type RawEvent =
-  /// Bytes typed at the terminal, undecoded; none for a resize.
+  /// Input the host read itself, undecoded: a browser tab's keys, or a test's.
   | Key(Bytes)
+
+  | Readable(fd: Int64)
+
+  | Resized
 
   | StoreChanged
 
@@ -52,15 +62,19 @@ type RawEvent =
   | StdinClosed
 
 
-/// What `Host.await` came back with: the first of the requested specs to happen.
-type Event =
+/// What a wait came back with: the first of the requested specs to happen. <fn wait> leaves a
+/// store change undescribed (`Unit`); <fn await> says what landed.
+type Event<'change> =
   /// One read of the keyboard, as the runtime reads it: a key, a paste, or a coalesced burst with
-  /// its repeat count. `Stdlib.Cli.UI.Widget.press` narrows it to a `KeyPress` for a widget.
+  /// its repeat count. A resize reads as a key nobody handles. `Stdlib.Cli.UI.Widget.press`
+  /// narrows it to a `KeyPress` for a widget.
   | Key(Cli.Stdin.KeyRead.KeyRead)
+
+  | Readable(fd: Int64)
 
   /// What landed: the ops, the names they touched, or `unknown` when it will not say
   /// (`LanguageTools.Live.poll` describes it).
-  | StoreChanged(LanguageTools.Live.Change)
+  | StoreChanged('change)
 
   | Timer
 
@@ -86,7 +100,7 @@ type Watch =
 /// What `await` came back with: the event, and the watch to pass to the next `await`.
 type Awaited =
   { watch: Watch
-    event: Event }
+    event: Event<LanguageTools.Live.Change> }
 
 
 /// A fresh watch for a loop that is about to start: where its first `await` starts looking at
@@ -112,28 +126,63 @@ let await(watch: Watch, specs: List<EventSpec>): Awaited =
       (watch.store, None)
 
   let watch = { watch with store = store }
-  let key(input: Cli.Stdin.Input.Pending) =
-    let (k, input) = Cli.Stdin.Input.read(input)
-    Awaited { watch = { watch with input = input }, event = Event.Key(k) }
-
   match pending with
   | Some(change) -> Awaited { watch = watch, event = Event.StoreChanged(change) }
-  // typed already: no need to wait
-  | None when watch.input.bytes != [] && List.contains(specs, EventSpec.Key) -> key(watch.input)
   | None ->
-    let _ =
-      if List.contains(specs, EventSpec.Key) then
-        Cli.Stdin.terminalMode(true)
-      else
-        Ok()
+    let (event, input) = wait(watch.input, specs)
+    let watch = { watch with input = input }
+    let woke(event: Event<LanguageTools.Live.Change>): Awaited =
+      Awaited { watch = watch, event = event }
 
-    match Builtin.hostAwait(specs) with
+    match event with
+    | StoreChanged(_) -> await(watch, specs)
+    | Key(k) -> woke(Event.Key(k))
+    | Readable(fd) -> woke(Event.Readable(fd))
+    | Timer -> woke(Event.Timer)
+    | ExecDone(id) -> woke(Event.ExecDone(id))
+    | Stdin(text) -> woke(Event.Stdin(text))
+    | StdinClosed -> woke(Event.StdinClosed)
+
+
+/// Park until one of `specs` happens, and say which, without reading the store: a store change
+/// comes back undescribed, for <fn await> to describe. Keys come from <param input> when some are
+/// left over; else a terminal is waited on until it has something to read, then read here.
+let wait(
+  input: Cli.Stdin.Input.Pending,
+  specs: List<EventSpec>)
+  : (Event<Unit> * Cli.Stdin.Input.Pending) =
+  let wantsKey = List.contains(specs, EventSpec.Key)
+  let key(input: Cli.Stdin.Input.Pending) =
+    let (k, input) = Cli.Stdin.Input.read(input)
+    (Event.Key(k), input)
+
+  if wantsKey && input.bytes != [] then
+    key(input)
+  else
+    let terminal = wantsKey && Cli.Sys.isTerminal(0)
+    let raw =
+      if terminal then
+        let _ = Cli.Stdin.terminalMode(true)
+        List.concat(
+          List.filter(specs, fun spec -> spec != EventSpec.Key),
+          [ EventSpec.Readable(0), EventSpec.Resized ])
+      else
+        specs
+
+    match Builtin.hostAwait(raw) with
+    | Readable(0) when terminal ->
+      match Cli.Stdin.Input.typed() with
+      | Some(bytes) -> key(Cli.Stdin.Input.Pending { bytes = bytes, held = false })
+      // another read took it first
+      | None -> wait(input, specs)
     | Key(bytes) ->
       match List.map(Bytes.toList(bytes), fun b -> UInt8.toInt64(b)) with
-      | [] -> Awaited { watch = watch, event = Event.Key(Cli.Stdin.Input.resized()) }
+      | [] -> (Event.Key(Cli.Stdin.Input.resized()), input)
       | bytes -> key(Cli.Stdin.Input.Pending { bytes = bytes, held = false })
-    | Timer -> Awaited { watch = watch, event = Event.Timer }
-    | ExecDone(id) -> Awaited { watch = watch, event = Event.ExecDone(id) }
-    | Stdin(text) -> Awaited { watch = watch, event = Event.Stdin(text) }
-    | StdinClosed -> Awaited { watch = watch, event = Event.StdinClosed }
-    | StoreChanged -> await(watch, specs)
+    | Readable(fd) -> (Event.Readable(fd), input)
+    | Resized -> (Event.Key(Cli.Stdin.Input.resized()), input)
+    | StoreChanged -> (Event.StoreChanged(), input)
+    | Timer -> (Event.Timer, input)
+    | ExecDone(id) -> (Event.ExecDone(id), input)
+    | Stdin(text) -> (Event.Stdin(text), input)
+    | StdinClosed -> (Event.StdinClosed, input)

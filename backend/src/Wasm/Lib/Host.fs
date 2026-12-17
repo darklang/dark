@@ -429,11 +429,13 @@ module BrowserBuiltins =
               FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Host.rawEvent ())
             let case name fields = DEnum(rawEvent, rawEvent, [], name, fields)
 
+            // the page's keys are stdin: a wait for stdin to be readable is a wait for a key
             let wantsKey =
               specs
               |> List.exists (fun d ->
                 match d with
-                | DEnum(_, _, _, "Key", []) -> true
+                | DEnum(_, _, _, "Key", [])
+                | DEnum(_, _, _, "Readable", _) -> true
                 | _ -> false)
 
             let timerMs =

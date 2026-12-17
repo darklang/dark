@@ -1463,6 +1463,18 @@ module Input =
     | Error(e) -> Error(e)
 
 
+  /// What is on the terminal now, once a wait has said it is readable: the bytes, or Escape when
+  /// it closed, which every view takes as "quit". None when another read took them first.
+  let typed(): Option<List<Int64>> =
+    match Builtin.syscallPoll(0, 0) with
+    | Ok(true) ->
+      match Builtin.syscallRead(0, 4096) with
+      | Ok(bytes) when Bool.not(Bytes.isEmpty(bytes)) -> Some(__ints(bytes))
+      | Error(4) -> None
+      | _ -> Some([ 27 ])
+    | _ -> None
+
+
   /// Bytes typed within <param waitMs>; all of them, or none. Nothing for stdin that is not a
   /// terminal: it has no keys.
   let __more(waitMs: Int64): List<Int64> =

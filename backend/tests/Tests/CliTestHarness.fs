@@ -421,9 +421,10 @@ let evalUnder (state : RT.ExecutionState) (code : string) : Task<RT.Dval> =
 ///
 /// `stepOn` runs one turn as a process on it (`Scheduler.executeFunction` would make a fresh
 /// scheduler per call and forget what the store poll has seen); `pushKey` and `pushTick` post to
-/// its queue what the next `Host.await` answers with, which is what the reader thread and the
-/// store poll post in the CLI. The store poll is installed too, so an edit made between turns is
-/// reported by itself; `pushTick` makes that prompt and deterministic.
+/// its queue what the next `Host.await` answers with: keys as bytes already read (stdin is not a
+/// terminal here, so `Host.await` takes pushed keys), and what the store poll posts in the CLI.
+/// The store poll is installed too, so an edit made between turns is reported by itself;
+/// `pushTick` makes that prompt and deterministic.
 type LoopDriver =
   { scheduler : LibExecution.Scheduler.Scheduler; state : RT.ExecutionState }
 
@@ -464,7 +465,7 @@ let stepOn (d : LoopDriver) (name : string) (args : List<RT.Dval>) : Task<RT.Dva
         return Tests.failtestf "%s raised: %s" name why
   }
 
-/// Press a key: what the reader thread would post. <param key> is a `Stdlib.Cli.Stdin.Key` case
+/// Press a key: its bytes, already read, as a browser tab posts them. <param key> is a `Stdlib.Cli.Stdin.Key` case
 /// name (`Tab`, `Enter`, `A`); <param char> is what it typed, "" for none.
 let pushKey (d : LoopDriver) (key : string) (char : string) : Task<unit> =
   task {

@@ -363,7 +363,11 @@ let fns () : List<BuiltInFn> =
               KTBytes
               vm
               (HostTypes.PosixOp.FdRead(fd, count))
-              (fun response -> Bytes.newEphemeral (Host.expectBytes response))
+              (fun response ->
+                let bytes = Host.expectBytes response
+                if fd = HostTypes.FileDescriptor.Raw 0 then
+                  LibExecution.Profiler.readStdin bytes
+                Bytes.newEphemeral bytes)
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty
