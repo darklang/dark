@@ -29,6 +29,8 @@ let readHeader(acc: List<UInt8>): Option<Int64> =
       |> Option.andThen(fun s -> Int64.parse(s) |> Result.toOption)
     | [c] -> readHeader([ c, ...acc ])
     | _ -> None
+  // a signal stopped the read before any byte came
+  | Error(4) -> readHeader(acc)
   | Error(_) -> None
 
 
@@ -40,6 +42,7 @@ let readExactly(count: Int64, acc: List<Bytes>): Option<Bytes> =
     | Ok(b) ->
       let n = Bytes.length(b)
       if n == 0 then None else readExactly(count - n, [ b, ...acc ])
+    | Error(4) -> readExactly(count, acc)
     | Error(_) -> None
 
 
@@ -64,15 +67,15 @@ let ask(name: String, args: List<Dval>): Option<Dval> =
     | None -> None
 
 
-/// The compiled engine: the corpus (items, and the program as its one case) as a frame on
-/// stdin, then the program run; its exit code is the program's when it returns an int.
+/// The compiled engine: the corpus (items, and the program as its one case) on stdin as
+/// <fn writeCorpus> writes it, then the program run; its exit code is the program's when it
+/// returns an int.
 let childMain(_args: List<String>): Int64 =
-  match readFrame()
-        |> Option.andThen(fun t -> Json.parse<Harness.Corpus>(t) |> Result.toOption) with
-  | None ->
-    printErrorLine("the engine got no corpus on stdin")
+  match readCorpus() with
+  | Error(why) ->
+    printErrorLine("the engine got no corpus: " + why)
     2
-  | Some(corpus) ->
+  | Ok(corpus) ->
     let prepared =
       Eval.prepareWith(corpus.items, LanguageTools.Permissions.Gate.allowAll(), fun(n, a) ->
         ask(n, a))
@@ -86,6 +89,83 @@ let childMain(_args: List<String>): Int64 =
     match corpus.cases with
     | [c, ...] -> exitOf(ctx, Eval.run(ctx, c.body))
     | [] -> 0
+
+
+/// The corpus as frames: the corpus with no fns, types or values; their counts; then each
+/// one alone. One JSON text per item keeps parsing within a compiled program's heap, where
+/// the whole CLI's items as one text (30 MB) does not fit.
+let writeCorpus(stdin: Cli.Posix.Fd, corpus: Harness.Corpus): Unit =
+  let items = corpus.items
+  let shell = { corpus with items = { items with fns = [], types = [], values = [] } }
+  let counts = $"{List.length(items.fns)} {List.length(items.types)} {List.length(items.values)}"
+  writeAll(stdin, frame(Json.serialize<Harness.Corpus>(shell)))
+  writeAll(stdin, frame(counts))
+  List.iter(items.fns, fun f -> writeFrame(stdin, Json.serialize<PackageFn>(f)))
+  List.iter(items.types, fun t -> writeFrame(stdin, Json.serialize<PackageType>(t)))
+  List.iter(items.values, fun v -> writeFrame(stdin, Json.serialize<PackageValue>(v)))
+
+
+let writeFrame(stdin: Cli.Posix.Fd, text: String): Unit =
+  writeAll(stdin, frame(text))
+
+
+/// All of <param bytes> to the engine's stdin, which doesn't block: when the pipe is full,
+/// wait for room.
+let writeAll(fd: Cli.Posix.Fd, bytes: Bytes): Unit =
+  match Cli.Process.__childWrite(fd, bytes) with
+  | Ok(rest) ->
+    if Bytes.length(rest) == 0 then
+      ()
+    else
+      let _ = Cli.Process.__childPoll([ (fd, 4) ], -1)
+      writeAll(fd, rest)
+  | Error(_) -> ()
+
+
+/// The corpus <fn writeCorpus> wrote, or what about it could not be read.
+let readCorpus(): Result<Harness.Corpus, String> =
+  match readFrame() with
+  | None -> Error("no corpus on stdin")
+  | Some(t) ->
+    match Json.parse<Harness.Corpus>(t) with
+    | Error(_) -> Error("the corpus shell does not parse")
+    | Ok(c) ->
+      let counts =
+        readFrame()
+        |> Option.map(fun t ->
+          String.split(t, " ") |> List.filterMap(fun n -> Int64.parse(n) |> Result.toOption))
+
+      match counts with
+      | Some([nf, nt, nv]) ->
+        readMany("fn", nf, [], fun t ->
+          Json.parse<PackageFn>(t) |> Result.mapError(fun _ -> "JSON"))
+        |> Result.andThen(fun fs ->
+          readMany("type", nt, [], fun t ->
+            Json.parse<PackageType>(t) |> Result.mapError(fun _ -> "JSON"))
+          |> Result.andThen(fun ts ->
+            readMany("value", nv, [], fun t ->
+              Json.parse<PackageValue>(t) |> Result.mapError(fun _ -> "JSON"))
+            |> Result.map(fun vs ->
+              { c with items = { c.items with fns = fs, types = ts, values = vs } })))
+      | _ -> Error("no item counts after the corpus shell")
+
+
+/// <param n> more frames of <param kind>, each parsed by <param parse>.
+let readMany(
+  kind: String,
+  n: Int64,
+  acc: List<'a>,
+  parse: String -> Result<'a, String>)
+  : Result<List<'a>, String> =
+  if n <= 0 then
+    Ok(List.reverse(acc))
+  else
+    match readFrame() with
+    | None -> Error($"the input ended with {n} {kind} items to go")
+    | Some(t) ->
+      match parse(t) with
+      | Ok(x) -> readMany(kind, n - 1, [ x, ...acc ], parse)
+      | Error(e) -> Error($"a {kind} item does not parse ({e}): " + String.first(t, 300))
 
 
 let exitOf(ctx: Ctx, r: Result<Dval, Stop>): Int64 =
@@ -127,9 +207,7 @@ let lines(stdin: Cli.Posix.Fd, pending: String): String =
     match String.indexOf(line, askMark()) with
     | Some(j) ->
       if j > 0 then print(String.first(line, j)) else ()
-      let _ =
-        Cli.Posix.fdWrite(stdin, answerTo(String.dropFirst(line, j + String.length(askMark()))))
-
+      writeAll(stdin, answerTo(String.dropFirst(line, j + String.length(askMark()))))
       lines(stdin, rest)
     | None ->
       printLine(line)
@@ -138,6 +216,12 @@ let lines(stdin: Cli.Posix.Fd, pending: String): String =
 
 let pump(stdin: Cli.Posix.Fd, stdout: Cli.Posix.Fd, pending: Bytes): Unit =
   match Cli.Posix.fdRead(stdout, 65536) with
+  // the engine's stdout doesn't block: nothing yet is not the end
+  | Error(e) when Cli.Posix.Error.kind(e) == Cli.Posix.ErrorKind.WouldBlock ->
+    let _ = Cli.Process.__childPoll([ (stdout, 1) ], -1)
+    pump(stdin, stdout, pending)
+  | Error(e) when Cli.Posix.Error.kind(e) == Cli.Posix.ErrorKind.Interrupted ->
+    pump(stdin, stdout, pending)
   | Ok(b) when Bytes.length(b) > 0 ->
     let all = Bytes.concat(pending, b)
     // a chunk can end inside a character; keep its bytes for the next one
@@ -184,7 +268,7 @@ let serve(args: List<String>): Int64 =
         match Builtin.runtimeChildDescriptors(child) with
         | Ok([inFd, outFd, errFd, ...]) ->
           let stdin = Cli.Posix.Fd { __fd = inFd }
-          let _ = Cli.Posix.fdWrite(stdin, frame(Json.serialize<Harness.Corpus>(corpus)))
+          writeCorpus(stdin, corpus)
           pump(stdin, Cli.Posix.Fd { __fd = outFd }, Bytes.fromList([]))
           let errors =
             Cli.Posix.fdReadAll(Cli.Posix.Fd { __fd = errFd }, [])
