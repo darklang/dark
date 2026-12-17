@@ -595,7 +595,16 @@ module ReplayCheck =
     Redact.args builtin args |> List.map (RT.Dval.rewriteWith leaf)
 
   let private brief (dv : RT.Dval) : string =
-    let s = LibExecution.Dval.toDebugString dv
+    // Bytes that are text, such as what a print wrote, show as that text.
+    let bytes =
+      match dv with
+      | RT.DBytes(RT.Ephemeral e) -> Some(e.ToArray())
+      | RT.DBytes(RT.Persistent(hash, _)) -> LibDB.RuntimeTypes.Bytes.get hash
+      | _ -> None
+    let s =
+      match bytes |> Option.bind UTF8.ofBytesOpt with
+      | Some text -> LibExecution.Dval.toDebugString (RT.DString text)
+      | None -> LibExecution.Dval.toDebugString dv
     if s.Length > 80 then s.Substring(0, 77) + "..." else s
 
   /// None when the call is the one recorded; otherwise what differs, for the refusal.
