@@ -1,15 +1,6 @@
 {
  "Stdlib": [
   "Darklang.Stdlib.Cli.Process.runWithSecrets",
-  "Darklang.Stdlib.Cli.Tui.TerminalSession.armRestoreGuard",
-  "Darklang.Stdlib.Cli.Tui.TerminalSession.disarmRestoreGuard",
-  "Darklang.Stdlib.Cli.Tui.TerminalSession.present",
-  "Darklang.Stdlib.Cli.Tui.TerminalSession.presentAtSize",
-  "Darklang.Stdlib.Cli.Tui.TerminalSession.resumed",
-  "Darklang.Stdlib.Cli.Tui.TerminalSession.start",
-  "Darklang.Stdlib.Cli.Tui.TerminalSession.startAtSize",
-  "Darklang.Stdlib.Cli.Tui.TerminalSession.stop",
-  "Darklang.Stdlib.Cli.Tui.TerminalSession.stopInlineWithView",
   "Darklang.Stdlib.Exec.await",
   "Darklang.Stdlib.Exec.awaitWithin",
   "Darklang.Stdlib.Exec.cancel",

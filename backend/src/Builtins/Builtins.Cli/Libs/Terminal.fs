@@ -11,71 +11,6 @@ module VT = LibExecution.ValueType
 module Dval = LibExecution.Dval
 
 
-/// Restores terminal state if the process exits before Dark can clean up.
-///
-/// Dark supplies the restoration sequence; the host stores it and invokes it
-/// from process lifecycle callbacks.
-module TerminalRestoreGuard =
-  let private gate = obj ()
-  let mutable private restoreSequence : string option = None
-
-  let private snapshot () : string option = lock gate (fun () -> restoreSequence)
-
-  /// Whether a terminal UI holds the screen (fullscreen or inline) right now.
-  let isArmed () : bool = (snapshot ()).IsSome
-
-  /// Store the fallback restoration sequence after pending output completes.
-  ///
-  /// Waiting prevents a new fallback from overtaking an earlier terminal
-  /// restoration.
-  let arm (sequence : string) : unit =
-    NonBlockingConsole.wait ()
-    lock gate (fun () -> restoreSequence <- Some sequence)
-
-  /// Disarm fallback restoration after pending output completes.
-  let disarm () : unit =
-    NonBlockingConsole.wait ()
-    lock gate (fun () -> restoreSequence <- None)
-
-  /// Write the active restoration sequence, if any.
-  ///
-  /// The injected writer allows this behavior to be tested without exiting.
-  let restoreWith (write : string -> unit) : unit =
-    match snapshot () with
-    | Some sequence -> write sequence
-    | None -> ()
-
-  let private restoreToTerminal () : unit =
-    try
-      restoreWith (fun sequence ->
-        System.Console.Out.Write sequence
-        System.Console.Out.Flush())
-    with _ ->
-      // Cleanup must never replace the failure that caused it.
-      ()
-
-  /// Ctrl-C. Not `Console.CancelKeyPress`: subscribing to that switches a terminal to keypad
-  /// mode. Held here for the life of the process, since a collected registration stops listening.
-  let interruptRegistration =
-    if System.OperatingSystem.IsBrowser() then
-      None
-    else
-      Some(
-        System.Runtime.InteropServices.PosixSignalRegistration.Create(
-          System.Runtime.InteropServices.PosixSignal.SIGINT,
-          fun _ -> restoreToTerminal ()
-        )
-      )
-
-  do
-    // A browser tab has no process exit and no Ctrl-C; subscribing to them
-    // there throws PlatformNotSupportedException out of this module's initializer.
-    if not (System.OperatingSystem.IsBrowser()) then
-      System.AppDomain.CurrentDomain.ProcessExit.Add(fun _ -> restoreToTerminal ())
-      System.AppDomain.CurrentDomain.UnhandledException.Add(fun _ ->
-        restoreToTerminal ())
-
-
 /// Read one terminal dimension, preferring an explicit environment override.
 let private getDimension
   (envVar : string)
@@ -176,64 +111,40 @@ let fns () : List<BuiltInFn> =
           Param.make
             "raw"
             TBool
-            "Raw (true), or back to the mode the terminal started in (false)" ]
+            "Raw (true), or back to the mode the terminal started in (false)"
+          Param.make
+            "atExit"
+            (TypeReference.option TBytes)
+            "What to write to the terminal when this process ends, in place of what was given before: at most 512 bytes, and empty for nothing. None keeps it." ]
       returnType = TypeReference.result TUnit TInt64
       description =
         "Raw mode reads each key as it is typed: no echo, no line editing, Ctrl+C and Ctrl+S as "
         + "bytes rather than signals. Off goes back to the mode the terminal had when this "
-        + "process first changed it, as it also does at exit. Error holds the errno."
+        + "process first changed it. When the process ends, however it ends (an exit, a crash, "
+        + "an INT or a TERM), the terminal gets <param atExit> and goes back to that mode too. "
+        + "Error holds the errno."
       fn =
         (function
-        | _, _, _, [| DInt64 fd; DBool raw |] ->
+        | state, _, _, [| DInt64 fd; DBool raw; atExit |] ->
+          let atExit =
+            match atExit with
+            | DEnum(_, _, _, "Some", [ DBytes bytes ]) ->
+              // after what is already queued for the screen, which the old bytes still undo
+              NonBlockingConsole.wait ()
+              Some(LibExecution.Bytes.readBytes state bytes)
+            | _ -> None
           let result =
             if fd < 0L || fd > int64 System.Int32.MaxValue then
               Error 9
             else
-              LibExecution.Host.terminalMode (int fd) raw
+              LibExecution.Host.terminalMode (int fd) raw atExit
           match result with
           | Ok() -> Dval.resultOk KTUnit KTInt64 DUnit
           | Error errno ->
             Dval.resultError KTUnit KTInt64 (Dval.dint64 (int64 errno))
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = set [ Effect.Stdin ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "cliTerminalRestoreArm" 0
-      typeParams = []
-      parameters =
-        [ Param.make
-            "restoreSequence"
-            TString
-            "The terminal restoration sequence supplied by the Dark TUI runtime" ]
-      returnType = TUnit
-      description =
-        "Arm emergency terminal restoration for host failure or process termination"
-      fn =
-        (function
-        | _, _, _, [| DString sequence |] ->
-          TerminalRestoreGuard.arm sequence
-          DUnit
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Stdout ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "cliTerminalRestoreDisarm" 0
-      typeParams = []
-      parameters = [ Param.make "unit" TUnit "A unit" ]
-      returnType = TUnit
-      description = "Flush normal terminal cleanup and disarm fallback restoration"
-      fn =
-        (function
-        | _, _, _, [| DUnit |] ->
-          TerminalRestoreGuard.disarm ()
-          DUnit
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Stdout ]
+      callEffects = set [ Effect.Stdin; Effect.Stdout ]
       deprecated = NotDeprecated }
 
 

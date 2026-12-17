@@ -97,15 +97,18 @@ let init(): State =
   State { status = Status.Stopped, previousView = None, terminalSize = None }
 
 
+/// Raw mode, so keys typed before the first read are neither echoed nor edited, and <param sequence>
+/// written when the process ends, however it ends.
 let armRestoreGuard(sequence: String): Unit =
-  Builtin.cliTerminalRestoreArm(sequence)
+  let _ = Stdin.terminal(1, Stdin.Mode.Raw, Some(Utf8.encode(sequence)))
+  ()
 
 
 /// The terminal is the shell's again: nothing to restore at exit, and back in its line mode, so
 /// Ctrl+C interrupts what runs next.
 let disarmRestoreGuard(): Unit =
-  Builtin.cliTerminalRestoreDisarm()
-  Stdin.cooked()
+  let _ = Stdin.terminal(1, Stdin.Mode.Cooked, Some(Bytes.empty))
+  ()
 
 
 /// Return the session status for a view mode.

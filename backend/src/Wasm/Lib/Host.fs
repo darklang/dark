@@ -368,18 +368,21 @@ module BrowserBuiltins =
 
       { name = fn "ioTerminalMode" 0
         typeParams = []
-        parameters = [ Param.make "fd" TInt64 ""; Param.make "raw" TBool "" ]
+        parameters =
+          [ Param.make "fd" TInt64 ""
+            Param.make "raw" TBool ""
+            Param.make "atExit" (TypeReference.option TBytes) "" ]
         returnType = TypeReference.result TUnit TInt64
         description =
-          "Raw mode for the page's terminal: keys as typed, or edited into lines."
+          "Raw mode for the page's terminal: keys as typed, or edited into lines. A page has no exit, so <param atExit> is never written."
         fn =
           (function
-          | _, _, _, [| DInt64 _; DBool raw |] ->
+          | _, _, _, [| DInt64 _; DBool raw; _ |] ->
             Browser.setRaw raw
             Dval.resultOk KTUnit KTInt64 DUnit
           | _ -> incorrectArgs ())
         previewable = Impure
-        callEffects = set [ Effect.Stdin ]
+        callEffects = set [ Effect.Stdin; Effect.Stdout ]
         deprecated = NotDeprecated }
 
       { name = fn "cliTerminalSize" 0
