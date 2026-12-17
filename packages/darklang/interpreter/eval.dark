@@ -1938,9 +1938,54 @@ let receiverCall(ctx: Ctx, v: Dval, method_: String, otherwise: RuntimeError): D
       stop(otherwise)
 
 
-/// <param v> as `Stdlib.inspect` shows it: the printer F# uses, which runs a type's Inspect impl.
+/// <param v> as `Stdlib.inspect` shows it: the host's printer where it has one, else its
+/// type's Inspect impl or its default form.
 let inspectValue(ctx: Ctx, v: Dval): Dval =
-  Dval.DString(PrettyPrinter.RuntimeTypes.dval(ctx.branch, Convert.toRT(v)))
+  match ctx.inspect(v) with
+  | Some(s) -> Dval.DString(s)
+  | None -> inspectOwn(ctx, v)
+
+
+let inspectOwn(ctx: Ctx, v: Dval): Dval =
+  match v with
+  | DList(items) ->
+    // a list of values whose type has an Inspect impl shows each through it
+    match List.head(items) with
+    | Some(first) ->
+      match implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", first) with
+      | Some(_) -> inspectJoined(ctx, items, [], "[", "]")
+      | None -> Dval.DString(Print.repr(ctx.typeNames, v))
+    | None -> Dval.DString(Print.repr(ctx.typeNames, v))
+  | _ ->
+    match implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", v) with
+    | Some(id) -> callFnArgs(ctx, id, [], Args.A1(v))
+    | None ->
+      match v with
+      // a case's fields show through their own Inspect impls: `Some(Port(443))`
+      | DEnum(t, caseName, [first, ...rest]) ->
+        let prefix =
+          if List.contains([ "Some", "None", "Ok", "Error" ], caseName) then
+            ""
+          else
+            Print.typeName(ctx.typeNames, t) + "."
+
+        inspectJoined(ctx, [ first, ...rest ], [], prefix + caseName + "(", ")")
+      | _ -> Dval.DString(Print.repr(ctx.typeNames, v))
+
+
+let inspectJoined(
+  ctx: Ctx,
+  items: List<Dval>,
+  acc: List<String>,
+  open_: String,
+  close: String)
+  : Dval =
+  match items with
+  | [] -> Dval.DString(open_ + String.join(List.reverse(acc), ", ") + close)
+  | [x, ...rest] ->
+    match inspectOwn(ctx, x) with
+    | DString(s) -> inspectJoined(ctx, rest, [ s, ...acc ], open_, close)
+    | other -> other
 
 
 let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>): Dval =
@@ -2209,7 +2254,8 @@ let prepareWith(
         branch = Load.branchId
         host = host
         describe = noDescription
-        capture = (fun(_shown, run) -> (run(), "")) }
+        capture = (fun(_shown, run) -> (run(), ""))
+        inspect = (fun _ -> None) }
 
   // values come deps first, so each one's body sees the values before it
   items.values

@@ -138,30 +138,114 @@ let pipeSegments(
     (List.reverse(segmentsRev), st)
   else
     let pipeR = Core.rng(inp, k)
-    let (rhs, st1) = infix(inp, Core.at(st, k + 1))
-    let k2 = st1.index
-    let (segmentsRev, st2) =
-      match toPipeExpr(rhs) with
-      | Some(seg) -> ([ (pipeR, seg), ...segmentsRev ], st1)
-      | None ->
-        match rhs with
-        | EUnwrap(_, _, _) ->
-          (
-            segmentsRev,
-            Core.errFull(
-              inp,
-              st1,
-              Core.Code.PipeSegment,
-              k + 1,
-              "'?' cannot end a pipe segment",
-              [],
-              Some("wrap the whole pipeline: `(value |> transform)?`")))
-        | _ ->
-          (
-            segmentsRev,
-            Core.err(inp, st1, Core.Code.PipeSegment, k + 1, "unsupported pipe segment"))
+    match pipeOperator(inp, Core.at(st, k + 1)) with
+    | Some((seg, st1)) -> pipeSegments(inp, st1, [ (pipeR, seg), ...segmentsRev ])
+    | None ->
+      let (rhs, st1) = infix(inp, Core.at(st, k + 1))
+      let k2 = st1.index
+      let (segmentsRev, st2) =
+        match toPipeExpr(rhs) with
+        | Some(seg) -> ([ (pipeR, seg), ...segmentsRev ], st1)
+        | None ->
+          match rhs with
+          | EUnwrap(_, _, _) ->
+            (
+              segmentsRev,
+              Core.errFull(
+                inp,
+                st1,
+                Core.Code.PipeSegment,
+                k + 1,
+                "'?' cannot end a pipe segment",
+                [],
+                Some("wrap the whole pipeline: `(value |> transform)?`")))
+          | EInfix(_, (opR, _), _, _) ->
+            let opText =
+              inp.tokens
+              |> List.findFirst(fun t -> t.range == opR)
+              |> Option.map(fun t -> t.text)
+              |> Option.withDefault("==")
 
-    pipeSegments(inp, Core.at(st2, if k2 > k then k2 else k + 1), segmentsRev)
+            (
+              segmentsRev,
+              Core.errFull(
+                inp,
+                st1,
+                Core.Code.PipeSegment,
+                k + 1,
+                $"`|>` binds looser than `{opText}`, so the pipe's last step is the whole `… {opText} …`",
+                [],
+                Some($"wrap the pipe in parentheses: `(value |> transform) {opText} …`")))
+          | _ ->
+            (
+              segmentsRev,
+              Core.err(
+                inp,
+                st1,
+                Core.Code.PipeSegment,
+                k + 1,
+                "a pipe segment is a function, a call, a lambda, a constructor or an operator like `(+) 1`"))
+
+      pipeSegments(inp, Core.at(st2, if k2 > k then k2 else k + 1), segmentsRev)
+
+
+/// `(op) operand` from the current token: the piped value is the left operand, so
+/// `x |> (+) 1` is `x + 1`.
+let pipeOperator(inp: Input, st: St): Option<(WrittenTypes.PipeExpr * St)> =
+  let i = st.index
+  match infixOf(Core.tok(inp, i + 1)) with
+  | Some(op) when Core.tok(inp, i) == TokenKind.TLParen && Core.tok(inp, i + 2) == TokenKind.TRParen ->
+    let opR = Core.rng(inp, i + 1)
+    let k = i + 3
+    if Core.canStartAtom(Core.tok(inp, k)) || isNegLitArg(inp, k) then
+      let (operand, st1) = atom(inp, Core.at(st, k))
+      let k2 = st1.index
+      // `x |> (+) a * b` would read as `x + a` and then a stray `* b`
+      let st2 =
+        if
+          Option.isSome(bindingPower(Core.tok(inp, k2)))
+          && (Core.rng(inp, k2)).start.row == (exprRange(operand)).end_.row
+          && Bool.not(Core.tok(inp, k2) == TokenKind.TBar && Core.barStartsArm(inp, st1, k2))
+        then
+          Core.errFull(
+            inp,
+            st1,
+            Core.Code.PipeSegment,
+            k2,
+            "an operator in a pipe takes one value on its right",
+            [],
+            Some("wrap the right side in parentheses: `x |> (+) (a * b)`"))
+        else
+          st1
+
+      Some(
+        (
+          WrittenTypes.PipeExpr.EPipeInfix(
+            Core.span(Core.rng(inp, i), exprRange(operand)),
+            (opR, op),
+            operand),
+          st2))
+    else
+      let text = Core.txt(inp, i + 1)
+      let st1 =
+        Core.errFull(
+          inp,
+          st,
+          Core.Code.PipeSegment,
+          i,
+          $"`({text})` in a pipe needs its right operand",
+          [],
+          Some($"write `x |> ({text}) 1` for `x {text} 1`"))
+
+      let closeR = Core.rng(inp, i + 2)
+      Some(
+        (
+          WrittenTypes.PipeExpr.EPipeInfix(
+            Core.span(Core.rng(inp, i), closeR),
+            (opR, op),
+            WrittenTypes.Expr.EError(Core.zeroWidthAtEnd(closeR))),
+          Core.at(st1, k)))
+  | _ -> None
 
 
 /// `x |> f()` is `f(x)`: the empty call's unit is not an argument here.
@@ -1495,12 +1579,7 @@ let listElems(
     else if Core.tok(inp, k2) == TokenKind.TSemicolon then
       let st2 =
         Core.withFix(
-          Core.err(
-            inp,
-            st1,
-            Core.Code.Expected,
-            k2,
-            "Dark separates list items with commas: `[a, b]`"),
+          Core.errSemicolon(inp, st1, k2, "list items", "[a, b]"),
           Core.Edit { range = Core.rng(inp, k2), text = "," })
 
       listElems(
@@ -1633,12 +1712,7 @@ let recordFields(
       else if Core.tok(inp, k2) == TokenKind.TSemicolon then
         let st2 =
           Core.withFix(
-            Core.err(
-              inp,
-              st1,
-              Core.Code.Expected,
-              k2,
-              "Dark separates record fields with commas: `Point { x = 1, y = 2 }`"),
+            Core.errSemicolon(inp, st1, k2, "record fields", "Point { x = 1, y = 2 }"),
             Core.Edit { range = Core.rng(inp, k2), text = "," })
 
         recordFields(inp, Core.at(st2, k2 + 1), fieldsRev)
@@ -1724,12 +1798,7 @@ let dictEntries(
       else if Core.tok(inp, k2) == TokenKind.TSemicolon then
         let st4 =
           Core.withFix(
-            Core.err(
-              inp,
-              st3,
-              Core.Code.Expected,
-              k2,
-              "Dark separates dict entries with commas: `Dict { \"a\": 1, \"b\": 2 }`"),
+            Core.errSemicolon(inp, st3, k2, "dict entries", "Dict { \"a\": 1, \"b\": 2 }"),
             Core.Edit { range = Core.rng(inp, k2), text = "," })
 
         dictEntries(inp, Core.at(st4, k2 + 1), entriesRev)
@@ -1804,12 +1873,7 @@ let recordUpdateFields(
       else if Core.tok(inp, k2) == TokenKind.TSemicolon then
         let st2 =
           Core.withFix(
-            Core.err(
-              inp,
-              st1,
-              Core.Code.Expected,
-              k2,
-              "Dark separates record fields with commas: `{ p with x = 1, y = 2 }`"),
+            Core.errSemicolon(inp, st1, k2, "record fields", "{ p with x = 1, y = 2 }"),
             Core.Edit { range = Core.rng(inp, k2), text = "," })
 
         recordUpdateFields(inp, Core.at(st2, k2 + 1), updatesRev)

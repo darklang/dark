@@ -79,6 +79,33 @@ let usableNames(p: MatchPattern): List<String> =
 
 
 /// A second binding of a name already bound, for each name, in name order.
+/// <fn duplicates> and <fn uppercase>: what every set of local names is checked for.
+let bindingIssues(bindings: List<(String * Range)>): List<Diagnostic> =
+  List.concat(duplicates(bindings), uppercase(bindings))
+
+
+// uppercase names are types, modules and enum cases
+let uppercase(bindings: List<(String * Range)>): List<Diagnostic> =
+  bindings
+  |> List.filterMap(fun((name, range)) ->
+    match String.head(name) with
+    | Some(c) when Char.isUppercase(c) ->
+      let suggestion =
+        if List.any(String.toList(name), fun x -> Char.isLowercase(x)) then
+          String.fromChar(Char.toLowercase(c)) + String.dropFirst(name, 1)
+        else
+          String.toLowercase(name)
+
+      Some(
+        detailed(
+          range,
+          "VALIDATION-UPPERCASE-LOCAL",
+          $"local names start with a lowercase letter: {name}",
+          [],
+          Some($"use `{suggestion}`")))
+    | _ -> None)
+
+
 let duplicates(bindings: List<(String * Range)>): List<Diagnostic> =
   bindings
   |> List.filter(fun((n, _)) -> Bool.not(isIgnoredName(n)))
@@ -101,7 +128,7 @@ let duplicates(bindings: List<(String * Range)>): List<Diagnostic> =
 let duplicatePatternIssues(p: MatchPattern): List<Diagnostic> =
   match p with
   | MPOr(_, alternatives) -> List.flatten(List.map(alternatives, duplicatePatternIssues))
-  | other -> duplicates(matchBindings(other))
+  | other -> bindingIssues(matchBindings(other))
 
 
 /// Whether <param a> and <param b> hold the same names, as many times each, in any order.
@@ -153,7 +180,7 @@ let lambdaIssues(range: Range, pats: List<LetPattern>, body: Expr): List<Diagnos
       []
 
   List.flatten(
-    [ required, duplicates(List.flatten(List.map(pats, letBindings))), exprIssues(true, body) ])
+    [ required, bindingIssues(List.flatten(List.map(pats, letBindings))), exprIssues(true, body) ])
 
 
 let exprIssues(insideFunction: Bool, e: Expr): List<Diagnostic> =
@@ -164,7 +191,7 @@ let exprIssues(insideFunction: Bool, e: Expr): List<Diagnostic> =
     [ issue(range, "VALIDATION-RECOVERY-HOLE", "A recovered expression cannot be lowered") ]
   | ELambda(range, pats, body, _, _) -> lambdaIssues(range, pats, body)
   | ELet(_, pat, _, value, body, _, _) ->
-    List.flatten([ duplicates(letBindings(pat)), r(value), r(body) ])
+    List.flatten([ bindingIssues(letBindings(pat)), r(value), r(body) ])
   | EMatch(range, value, cases, _, _) ->
     let required =
       if List.isEmpty(cases) then
@@ -241,6 +268,7 @@ let exprIssues(insideFunction: Bool, e: Expr): List<Diagnostic> =
       | EPipeFnCall(_, _, _, args) -> all(args)
       | EPipeEnum(_, _, _, fields, _) -> all(fields)
       | EPipeVariableOrFnCall(_, _) -> []
+      | EPipeInfix(_, _, right) -> r(right)
 
     List.concat(r(first), List.flatten(List.map(parts, fun((_, p)) -> partIssues(p))))
   | _ -> []
@@ -280,7 +308,7 @@ let fnIssues(fn: WrittenTypes.FnDeclaration.FnDeclaration): List<Diagnostic> =
     | Normal(n) -> Some((n.name.name, n.name.range))
     | Unit(_) -> None)
 
-  List.concat(duplicates(names), exprIssues(true, fn.body))
+  List.concat(bindingIssues(names), exprIssues(true, fn.body))
 
 
 let structureIssues(d: Decls.Item): List<Diagnostic> =

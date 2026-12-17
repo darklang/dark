@@ -288,12 +288,7 @@ let recordDefFields(inp: Input, st: St, fieldsRev: List<RecordField>): (List<Rec
       else if Core.tok(inp, k2) == TokenKind.TSemicolon then
         let st2 =
           Core.withFix(
-            Core.err(
-              inp,
-              st1,
-              Core.Code.Expected,
-              k2,
-              "Dark separates record fields with commas: `{ x: Int64, y: Int64 }`"),
+            Core.errSemicolon(inp, st1, k2, "record fields", "{ x: Int64, y: Int64 }"),
             Core.Edit { range = Core.rng(inp, k2), text = "," })
 
         recordDefFields(

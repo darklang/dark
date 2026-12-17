@@ -724,12 +724,7 @@ let listPatternElems(
     else if Core.tok(inp, k2) == TokenKind.TSemicolon then
       let st3 =
         Core.withFix(
-          Core.err(
-            inp,
-            st2,
-            Core.Code.Expected,
-            k2,
-            "Dark separates list items with commas: `[a, b]`"),
+          Core.errSemicolon(inp, st2, k2, "list items", "[a, b]"),
           Core.Edit { range = Core.rng(inp, k2), text = "," })
 
       listPatternElems(
@@ -862,12 +857,7 @@ let recordPatternFields(
       else if Core.tok(inp, k2) == TokenKind.TSemicolon then
         let st2 =
           Core.withFix(
-            Core.err(
-              inp,
-              st1,
-              Core.Code.Expected,
-              k2,
-              "Dark separates record fields with commas: `{ x = a, y = b }`"),
+            Core.errSemicolon(inp, st1, k2, "record fields", "{ x = a, y = b }"),
             Core.Edit { range = Core.rng(inp, k2), text = "," })
 
         recordPatternFields(inp, Core.at(st2, k2 + 1), fieldsRev)

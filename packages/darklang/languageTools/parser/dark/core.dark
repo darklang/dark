@@ -264,6 +264,18 @@ let errFull(
           fix = None })
 
 
+/// A `;` used in place of `,` between <param items>: <param example> shows the Dark form.
+let errSemicolon(inp: Input, st: St, i: Int64, items: String, example: String): St =
+  errFull(
+    inp,
+    st,
+    Code.Expected,
+    i,
+    $"expected ',' between {items}, found ';'",
+    [],
+    Some($"Dark separates {items} with commas: `{example}`"))
+
+
 let err(inp: Input, st: St, code: Code, i: Int64, message: String): St =
   errFull(inp, st, code, i, message, [], None)
 

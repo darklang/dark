@@ -86,23 +86,25 @@ let main(args: List<String>): Int64 =
     args,
     (fun(_names, e) -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(Load.branchId, e)),
     Some(fun(name, given) -> Live.answer(name, given)),
-    fun(shown, run) -> Live.capture(shown, run))
+    fun ctx ->
+      { ctx with
+          capture = (fun(shown, run) -> Live.capture(shown, run))
+          inspect = (fun v -> Some(PrettyPrinter.RuntimeTypes.dval(Load.branchId, Convert.toRT(v)))) })
 
 
 /// <fn main> for the compiled harness, which has no store: names in error text and answers to
 /// host calls are the ones the corpus brings.
 let mainCompiled(args: List<String>): Int64 =
-  runWith(args, (fun(names, e) -> Offline.describe(names, e)), None, fun(_shown, run) ->
-    (run(), ""))
+  runWith(args, (fun(names, e) -> Offline.describe(names, e)), None, fun ctx -> ctx)
 
 
 /// <param describeWith> prints an error, given the corpus's names; <param live> answers host
-/// calls, or the corpus's answers do; <param capture> keeps what a thunk prints.
+/// calls, or the corpus's answers do; <param withHost> gives the run what only a store has.
 let runWith(
   args: List<String>,
   describeWith: (Offline.Names, RuntimeError) -> String,
   live: Option<(String, List<Dval>) -> Option<Dval>>,
-  capture: (Bool, Unit -> Dval) -> (Dval * String))
+  withHost: Ctx -> Ctx)
   : Int64 =
   let from =
     args
@@ -126,10 +128,10 @@ let runWith(
       let prepared = Eval.prepareWith(corpus.items, LanguageTools.Permissions.Gate.allowAll(), host)
       let names = Offline.names(corpus.items)
       let ctx =
-        { prepared with
-            testClock = if List.contains(args, "real") then None else Exec.startTestClock()
-            describe = (fun e -> describeWith(names, e))
-            capture = capture }
+        withHost(
+          { prepared with
+              testClock = if List.contains(args, "real") then None else Exec.startTestClock()
+              describe = (fun e -> describeWith(names, e)) })
 
       let last = if List.contains(args, "only") then from else List.length(corpus.cases)
       runFrom(ctx, corpus.cases, 0, from, last)
