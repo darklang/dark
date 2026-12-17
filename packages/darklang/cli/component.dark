@@ -30,6 +30,9 @@ type Step<'s> =
   /// Hand off to a foreground command; the CLI returns to this page (at this state) when it exits.
   | Launch('s, String)
 
+  /// The component has no use for the key: the CLI does what it does with it. Ctrl+C interrupts.
+  | Pass('s)
+
 
 type Component<'s> =
   { /// The complete view at a given terminal size. Must be pure: the renderer may call it to diff frames,
@@ -149,6 +152,7 @@ let applyStep(c: Component<'s>, session: Session<'s>, step: Step<'s>): (SubAppAc
   | Exit(next) -> (SubAppAction.Exit, toSubApp(c, handOff(session, next)))
   | Launch(next, command) ->
     (SubAppAction.LaunchCommand(command), toSubApp(c, handOff(session, next)))
+  | Pass(next) -> (SubAppAction.Pass, toSubApp(c, present(c, session, next)))
 
 
 /// Send one arrow key at a time and stop if the component leaves the page.

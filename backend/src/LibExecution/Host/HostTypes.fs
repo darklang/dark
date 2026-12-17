@@ -124,6 +124,8 @@ type PosixOp =
   | FcntlGetPath of fd : FileDescriptor
   | Kill of pid : int * signal : int
   | FdRead of fd : FileDescriptor * count : int
+  /// Wait up to `timeoutMs` (forever below zero) for the descriptor to have something to read.
+  | Poll of fd : FileDescriptor * timeoutMs : int
   | FdSeek of fd : FileDescriptor * offset : int64 * whence : int
   | FdWrite of fd : FileDescriptor * data : byte[]
   | FdClose of fd : FileDescriptor
@@ -391,6 +393,7 @@ let describeOperation (op : Operation) : string =
     | PosixOp.FcntlGetPath _ -> "fcntlGetPath"
     | PosixOp.Kill(pid, signal) -> $"kill {pid} {signal}"
     | PosixOp.FdRead(fd, _) -> $"fd-read {fdName fd}"
+    | PosixOp.Poll(fd, _) -> $"poll {fdName fd}"
     | PosixOp.FdSeek(fd, _, _) -> $"fd-seek {fdName fd}"
     | PosixOp.FdWrite(fd, _) -> $"fd-write {fdName fd}"
     | PosixOp.FdClose fd -> $"fd-close {fdName fd}"

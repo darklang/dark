@@ -59,12 +59,9 @@ module private Resize =
       false
 
 
-/// One read of the terminal, as raw bytes: whatever is there once something is, waiting up to
-/// <param waitMs>. Dark (`Stdlib.Cli.Stdin.Input`) decodes them into keys, mouse events and pastes.
-///
-/// `TreatControlCAsInput` is what puts the terminal in .NET's read mode (no echo, no line
-/// buffering, Ctrl+C as a byte), and .NET restores it at exit and around child processes. It stays
-/// on only while a read waits, so Ctrl+C while a command runs still interrupts it.
+/// One read of the terminal for the key reader, as raw bytes: whatever is there once something
+/// is, waiting up to <param waitMs>. Dark (`Stdlib.Cli.Stdin.Input`) decodes them into keys, mouse
+/// events and pastes, and puts the terminal in raw mode first (`ioTerminalMode`).
 ///
 /// With <param wakeOnResize>, a resize ends the wait too (`Resized`), so a full-screen view can
 /// repaint without waiting for a key. Redirected stdin is not a terminal: an unbounded read
@@ -74,35 +71,13 @@ let readInput (waitMs : int) (wakeOnResize : bool) : HE.InputRead =
     if wakeOnResize then HE.InputRead.Typed [| 27uy |] else HE.InputRead.Nothing
   else
     Resize.arm ()
-    Console.TreatControlCAsInput <- true
-    let read =
-      if wakeOnResize && Resize.takePending () then
-        HE.InputRead.Resized
-      else
-        match LibExecution.HostPosix.readTerminal waitMs with
-        | Some [||] -> Exception.raiseInternal "the terminal closed" []
-        | Some bytes -> HE.InputRead.Typed bytes
-        | None -> HE.InputRead.Nothing
-    match read with
-    // an unbounded wait goes on in slices; keep the read mode between them
-    | HE.InputRead.Nothing when wakeOnResize -> ()
-    | _ -> Console.TreatControlCAsInput <- false
-    read
-
-
-/// Read without a scheduler: bounded, or until something arrives.
-let private readInputHere (waitMs : int) : byte[] =
-  let rec forever () =
-    match readInput 15 true with
-    | HE.InputRead.Typed bytes -> bytes
-    | HE.InputRead.Resized -> [||]
-    | HE.InputRead.Nothing -> forever ()
-  if waitMs < 0 then
-    forever ()
-  else
-    match readInput waitMs false with
-    | HE.InputRead.Typed bytes -> bytes
-    | _ -> [||]
+    if wakeOnResize && Resize.takePending () then
+      HE.InputRead.Resized
+    else
+      match LibExecution.HostPosix.readTerminal waitMs with
+      | Some [||] -> Exception.raiseInternal "the terminal closed" []
+      | Some bytes -> HE.InputRead.Typed bytes
+      | None -> HE.InputRead.Nothing
 
 
 /// The reader thread's source: installed on the first subscription that wants input, so a
@@ -189,45 +164,6 @@ let private readStdinFor (request : HE.StdinRequest) : HE.StdinResult =
 /// redirected stdin too: a pipe is exactly what a language server reads.
 let private installStdinSource () : unit =
   if HE.sources.readStdin.IsNone then HE.sources.readStdin <- Some readStdinFor
-
-/// Park the calling process on one read of stdin, when there is a scheduler to park under.
-/// `None` outside one: the caller reads synchronously.
-let private parkOnStdin (spec : HE.EventSpec) : Option<Task<HE.StdinResult>> =
-  match Scheduler.Scheduler.Current, Scheduler.Scheduler.CurrentProcess with
-  | Some s, Some p ->
-    installStdinSource ()
-    let wake = s.Subscribe(p, [ spec ])
-    Some(
-      task {
-        match! wake with
-        | HE.HostEvent.Stdin(_, result) -> return result
-        | other ->
-          return
-            Exception.raiseInternal
-              "a stdin read woke on something that is not stdin"
-              [ "event", other ]
-      }
-    )
-  | _ -> None
-
-
-/// One line of stdin, parked on under a scheduler and read synchronously outside one.
-/// A wait for a line ends a `dark profile` slice (`LibExecution.Profiler`).
-let private readLine () : Task<HE.StdinResult> =
-  let read () =
-    match parkOnStdin HE.EventSpec.StdinLine with
-    | Some wait -> wait
-    | None -> Task.FromResult(readStdinFor HE.StdinRequest.Line)
-  if not (LibExecution.Profiler.isOn ()) then
-    read ()
-  else
-    LibExecution.Profiler.waitingForInput ()
-    task {
-      let! line = read ()
-      LibExecution.Profiler.gotInput "line"
-      return line
-    }
-
 
 /// `Stdlib.Host.EventSpec`, as F#.
 let private eventSpecOfDval (d : Dval) : HE.EventSpec =
@@ -344,7 +280,6 @@ let private inputName (dv : Dval) : string =
       elif c < ' ' then "^" + string (char (int c + 64))
       else string c)
   match dv with
-  | DBytes(Ephemeral bytes)
   | DEnum(_, _, _, "Key", [ DBytes(Ephemeral bytes) ]) -> typed (bytes.ToArray())
   | DEnum(_, _, _, name, _) -> name
   | _ -> "input"
@@ -363,141 +298,7 @@ let private profiledRead (read : unit -> Dval) : Dval =
 
 
 let fns () : List<BuiltInFn> =
-  [ { name = fn "stdinReadInput" 0
-      typeParams = []
-      parameters =
-        [ Param.make
-            "waitMs"
-            TInt64
-            "How long to wait for input; below zero, until some arrives" ]
-      returnType = TBytes
-      description =
-        "Reads what has been typed at the terminal, as raw bytes, once there is something: empty "
-        + "when <param waitMs> passes first, or when the terminal was resized during an unbounded "
-        + "wait. Under the scheduler the process parks while it waits."
-      fn =
-        (function
-        | _, _, _, [| DInt64 waitMs |] ->
-          // Under the scheduler the process parks on the event queue and other processes keep
-          // running while it waits; the reader thread posts the bytes. Redirected stdin never
-          // parks: `readInput` answers at once.
-          installKeySource ()
-          let waitMs = int (min waitMs (int64 Int32.MaxValue))
-          let read () =
-            match
-              Scheduler.Scheduler.Current,
-              Scheduler.Scheduler.CurrentProcess,
-              HE.sources.readInput
-            with
-            | Some s, Some p, Some _ ->
-              let spec =
-                if waitMs < 0 then
-                  HE.EventSpec.Key
-                else
-                  HE.EventSpec.KeyWithin waitMs
-              s.Subscribe(p, [ spec ])
-              |> Pending.map (fun ev ->
-                match ev with
-                | HE.HostEvent.Key bytes -> Bytes.newEphemeral bytes
-                | other ->
-                  Exception.raiseInternal
-                    "stdinReadInput woke on something that is not input"
-                    [ "event", other ])
-            | _ -> Bytes.newEphemeral (readInputHere waitMs)
-          // only an unbounded read waits on the person; a bounded one is part of handling a key
-          if waitMs < 0 then profiledRead read else read ()
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Stdin ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "stdinReadLine" 0
-      typeParams = []
-      parameters = [ Param.make "unit" TUnit "" ]
-      returnType = TypeReference.option TString
-      description =
-        "Reads a single line from the standard input, or None at its end. Under the scheduler "
-        + "the process parks until the line arrives."
-      fn =
-        (function
-        | _, _, _, [| DUnit |] ->
-          readLine ()
-          |> Pending.map (fun result ->
-            match result with
-            | Ok line ->
-              LibExecution.Dval.option
-                KTString
-                (Option.map (String.normalizeOutside >> DString) line)
-            | Error e ->
-              RuntimeError.UncaughtException($"stdinReadLine: {e}", []) |> raiseRTE)
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Stdin; Effect.Raise ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "stdinCheckedReadLine" 0
-      typeParams = []
-      parameters = [ Param.make "unit" TUnit "" ]
-      returnType = TypeReference.result (TypeReference.option TString) TUnit
-      description =
-        "Reads a single line from the standard input, or None at its end. Error when the line is "
-        + "not valid UTF-8."
-      fn =
-        (function
-        | _, _, _, [| DUnit |] ->
-          let okType =
-            KTCustomType(
-              LibExecution.Dval.optionType (),
-              [ LibExecution.ValueType.string ]
-            )
-          readLine ()
-          |> Pending.map (fun result ->
-            match result with
-            | Ok line ->
-              LibExecution.Dval.option
-                KTString
-                (Option.map (String.normalizeOutside >> DString) line)
-              |> Dval.resultOk okType KTUnit
-            | Error _ -> Dval.resultError okType KTUnit DUnit)
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Stdin ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "stdinReadAll" 0
-      typeParams = []
-      parameters = [ Param.make "unit" TUnit "" ]
-      returnType = TypeReference.result TString TBytes
-      description =
-        "Reads all available input from standard input until EOF. Blocks if "
-        + "stdin is an interactive TTY with no EOF signal. Error holds the first bytes that "
-        + "are not UTF-8."
-      fn =
-        (function
-        | _, _, _, [| DUnit |] ->
-          profiledRead (fun () ->
-            let reader, _ = input.Force()
-            try
-              (Dval.resultOk
-                KTString
-                KTBytes
-                (DString(String.normalizeOutside (reader.ReadToEnd()))))
-            with :? Text.DecoderFallbackException as e ->
-              let bad =
-                Bytes.newEphemeral (
-                  Option.ofObj e.BytesUnknown |> Option.defaultValue [||]
-                )
-              (Dval.resultError KTString KTBytes bad))
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Stdin ]
-      deprecated = NotDeprecated }
-
-
-    { name = fn "hostAwait" 0
+  [ { name = fn "hostAwait" 0
       typeParams = []
       parameters =
         [ Param.make

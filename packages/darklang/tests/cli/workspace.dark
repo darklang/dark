@@ -2601,8 +2601,8 @@ test workspacePrintedReferences =
   let random = links("String", "random")
   Test.all(
     [ List.contains(
-        links("Cli.Stdin", "readAll"),
-        ("Base16.encode", "Darklang.Stdlib.Base16.encode"))
+        links("Cli.Stdin.Reader", "rest"),
+        ("Utf8.decode", "Darklang.Stdlib.Utf8.decode"))
       |> Test.equal(true)
 
       List.contains(last, ("getAt", "Darklang.Stdlib.List.getAt"))

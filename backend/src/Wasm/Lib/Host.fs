@@ -111,6 +111,99 @@ module Browser =
   /// A key event already queued, or nothing: a tab cannot wait out a burst.
   let queuedKey () : KeyEvent = if queue.Count > 0 then queue.Dequeue() else [||]
 
+  /// What the page's terminal does with keys, as a tty's line discipline would: raw hands each
+  /// key over as typed; otherwise (the start) keys are edited into a line, handed over on Enter.
+  let mutable private raw = false
+
+  let setRaw (on : bool) : unit = raw <- on
+
+  /// Read but not handed over yet: the rest of a key or line past what a read asked for.
+  let mutable private unread : byte[] = [||]
+
+  /// Up to <param count> of <param bytes>, keeping the rest for the next read.
+  let private handOver (count : int) (bytes : byte[]) : byte[] =
+    let all = Array.append unread bytes
+    let n = min count all.Length
+    unread <- all[n..]
+    all[.. n - 1]
+
+  /// One edited line, as a terminal hands it over: Backspace edits, escape sequences (arrows and
+  /// the like) are skipped, Enter ends it as "\n", and Ctrl+D on an empty line is end of input.
+  let private readLine () : Task<byte[]> =
+    task {
+      let sb = Text.StringBuilder()
+      let mutable fin = None
+      while fin.IsNone do
+        let! ev = nextKey ()
+        let text = Text.Encoding.UTF8.GetString ev
+        let mutable i = 0
+        while fin.IsNone && i < text.Length do
+          match text[i] with
+          | '\r'
+          | '\n' -> fin <- Some(sb.ToString() + "\n")
+          | '\u0004' when sb.Length = 0 -> fin <- Some ""
+          | '\u007f' -> if sb.Length > 0 then sb.Length <- sb.Length - 1
+          | '\u001b' ->
+            // skip to the sequence's final letter
+            i <- i + 1
+            while i + 1 < text.Length
+                  && not (Char.IsAsciiLetter text[i + 1] || text[i + 1] = '~') do
+              i <- i + 1
+            i <- i + 1
+          | c when Char.IsControl c -> ()
+          | c -> sb.Append c |> ignore<Text.StringBuilder>
+          i <- i + 1
+      return Text.Encoding.UTF8.GetBytes(Option.get fin)
+    }
+
+  /// An end of input (Ctrl+D on an empty line) a poll saw, for the read after it.
+  let mutable private atEnd = false
+
+  /// Whether the page's keys have something to read: an unbounded wait takes a key (raw) or a
+  /// line (otherwise) and keeps it for the read, and a bounded one looks only at what is already
+  /// queued. A raw wait that a resize wakes is EINTR (4), as on a terminal.
+  let poll (waitMs : int64) : Task<Result<bool, int64>> =
+    if atEnd || unread.Length > 0 || (raw && queue.Count > 0) then
+      Task.FromResult(Ok true)
+    elif waitMs >= 0L then
+      Task.FromResult(Ok false)
+    elif raw then
+      task {
+        let! ev = nextKey ()
+        if ev.Length = 0 then
+          return Error 4L
+        else
+          unread <- Array.append unread ev
+          return Ok true
+      }
+    else
+      task {
+        let! line = readLine ()
+        if line.Length = 0 then atEnd <- true else unread <- Array.append unread line
+        return Ok true
+      }
+
+  /// Up to <param count> of the page's keys, waiting for a key (raw) or a line (otherwise) when
+  /// none are there; empty once input has ended.
+  let read (count : int) : Task<byte[]> =
+    if atEnd then
+      atEnd <- false
+      Task.FromResult [||]
+    elif unread.Length > 0 then
+      Task.FromResult(handOver count [||])
+    elif raw && queue.Count > 0 then
+      Task.FromResult(handOver count (queuedKey ()))
+    elif raw then
+      task {
+        let! ev = nextKey ()
+        return handOver count ev
+      }
+    else
+      task {
+        let! line = readLine ()
+        return handOver count line
+      }
+
   let mutable private columns = 80L
   let mutable private rows = 24L
 
@@ -212,97 +305,63 @@ module BrowserBuiltins =
   module NR = LibExecution.RuntimeTypes.NameResolution
   module Pending = LibExecution.Pending
   module Dval = LibExecution.Dval
-  /// Read a whole line off the key queue. Echoes nothing; the prompt that asked is
-  /// expected to be a TUI region (which is how the CLI's own line reads work). Escape
-  /// sequences (arrows and the like) are skipped.
-  let private readLine () : Task<string> =
-    task {
-      let sb = Text.StringBuilder()
-      let mutable fin = false
-      while not fin do
-        let! ev = Browser.nextKey ()
-        let text = Text.Encoding.UTF8.GetString ev
-        let mutable i = 0
-        while not fin && i < text.Length do
-          match text[i] with
-          | '\r'
-          | '\n' -> fin <- true
-          | '\u007f' -> if sb.Length > 0 then sb.Length <- sb.Length - 1
-          | '\u001b' ->
-            // skip to the sequence's final letter
-            i <- i + 1
-            while i + 1 < text.Length
-                  && not (Char.IsAsciiLetter text[i + 1] || text[i + 1] = '~') do
-              i <- i + 1
-            i <- i + 1
-          | c when Char.IsControl c -> ()
-          | c -> sb.Append c |> ignore<Text.StringBuilder>
-          i <- i + 1
-      return sb.ToString()
-    }
-
-  let private someLine (line : string) : Dval =
-    Dval.option KTString (Some(DString(String.normalizeOutside line)))
-
   let private fns : List<BuiltInFn> =
-    [ { name = fn "stdinReadInput" 0
+    [ { name = fn "syscallPoll" 0
         typeParams = []
-        parameters = [ Param.make "waitMs" TInt64 "" ]
-        returnType = TBytes
+        parameters = [ Param.make "fd" TBigInt ""; Param.make "timeoutMs" TInt64 "" ]
+        returnType = TypeReference.result TBool TInt64
         description =
-          "Waits for the next keystroke or paste the page pushes in, as terminal bytes. A "
-          + "bounded wait answers only what is already queued."
+          "Whether the keys the page pushes in, as stdin (0), have something to read. A "
+          + "bounded wait looks only at what is already queued. Any other descriptor is EBADF: "
+          + "a tab has no files to read."
         fn =
           (function
-          | _, _, _, [| DInt64 waitMs |] ->
-            if waitMs < 0L then
-              Browser.nextKey () |> Pending.map LibExecution.Bytes.newEphemeral
+          | _, _, _, [| DBigInt fd; DInt64 timeoutMs |] ->
+            if fd = DarkBigInt.Finite 0L then
+              Browser.poll timeoutMs
+              |> Pending.map (function
+                | Ok ready -> Dval.resultOk KTBool KTInt64 (DBool ready)
+                | Error errno -> Dval.resultError KTBool KTInt64 (Dval.dint64 errno))
             else
-              LibExecution.Bytes.newEphemeral (Browser.queuedKey ())
+              Dval.resultError KTBool KTInt64 (Dval.dint64 9L)
           | _ -> incorrectArgs ())
         previewable = Impure
         callEffects = set [ Effect.Stdin ]
         deprecated = NotDeprecated }
 
-      { name = fn "stdinReadLine" 0
+      { name = fn "syscallRead" 0
         typeParams = []
-        parameters = [ Param.make "unit" TUnit "" ]
-        returnType = TypeReference.option TString
-        description = "Reads a line from the keys the page pushes in."
+        parameters = [ Param.make "fd" TBigInt ""; Param.make "count" TInt64 "" ]
+        returnType = TypeReference.result TBytes TInt64
+        description = "Reads the keys the page pushes in, as stdin (0)."
         fn =
           (function
-          | _, _, _, [| DUnit |] -> readLine () |> Pending.map someLine
+          | _, _, _, [| DBigInt fd; DInt64 count |] ->
+            if fd = DarkBigInt.Finite 0L && count >= 0L then
+              Browser.read (int (min count (int64 Int32.MaxValue)))
+              |> Pending.map (fun bytes ->
+                Dval.resultOk
+                  KTBytes
+                  KTInt64
+                  (LibExecution.Bytes.newEphemeral bytes))
+            else
+              Dval.resultError KTBytes KTInt64 (Dval.dint64 9L)
           | _ -> incorrectArgs ())
         previewable = Impure
-        callEffects = set [ Effect.Stdin; Effect.Raise ]
+        callEffects = set [ Effect.Stdin ]
         deprecated = NotDeprecated }
 
-      { name = fn "stdinCheckedReadLine" 0
+      { name = fn "ioTerminalMode" 0
         typeParams = []
-        parameters = [ Param.make "unit" TUnit "" ]
-        returnType = TypeReference.result (TypeReference.option TString) TUnit
+        parameters = [ Param.make "fd" TInt64 ""; Param.make "raw" TBool "" ]
+        returnType = TypeReference.result TUnit TInt64
         description =
-          "Reads a line from the keys the page pushes in. Never Error: keys are text."
+          "Raw mode for the page's terminal: keys as typed, or edited into lines."
         fn =
           (function
-          | _, _, _, [| DUnit |] ->
-            let okType =
-              KTCustomType(Dval.optionType (), [ LibExecution.ValueType.string ])
-            readLine ()
-            |> Pending.map (fun line -> someLine line |> Dval.resultOk okType KTUnit)
-          | _ -> incorrectArgs ())
-        previewable = Impure
-        callEffects = set [ Effect.Stdin ]
-        deprecated = NotDeprecated }
-
-      { name = fn "stdinReadAll" 0
-        typeParams = []
-        parameters = [ Param.make "unit" TUnit "" ]
-        returnType = TypeReference.result TString TBytes
-        description = "Nothing is ever piped into a tab."
-        fn =
-          (function
-          | _, _, _, [| DUnit |] -> Dval.resultOk KTString KTBytes (DString "")
+          | _, _, _, [| DInt64 _; DBool raw |] ->
+            Browser.setRaw raw
+            Dval.resultOk KTUnit KTInt64 DUnit
           | _ -> incorrectArgs ())
         previewable = Impure
         callEffects = set [ Effect.Stdin ]

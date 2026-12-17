@@ -162,14 +162,52 @@ let private stdinThatIsNotUtf8IsRefused =
         Expect.equal code 0 "readAll answers"
         Expect.equal
           ((CliDsl.plain out).Trim())
-          "Error(\"stdin is not valid UTF-8: FF\")"
+          "Error(\"stdin: Invalid UTF-8 at byte 0: FF\")"
           "an Error naming the first bad byte"
 
         let! (code, out, err) =
           Tests.CliInstance.runRawWithBytes i [ "--pretty"; "eval"; "-" ] notUtf8
         Expect.equal code 1 "eval - refuses"
         Expect.equal out "" "no answer"
-        Expect.stringContains err "stdin is not valid UTF-8: FF" "says why"
+        Expect.stringContains err "stdin: Invalid UTF-8 at byte 0: FF" "says why"
+      })
+
+let private linesThenTheRest =
+  Tests.CliInstance.instanceTest
+    "readLine takes one line and leaves the rest for the next read"
+    (fun i ->
+      task {
+        let! (code, out, _) =
+          Tests.CliInstance.runRawWithBytes
+            i
+            [ "--pretty"
+              "eval"
+              "(Stdlib.Cli.Stdin.readLineOrEnd(), Stdlib.Cli.Stdin.readLineOrEnd(), Stdlib.Cli.Stdin.readAll())" ]
+            (Some(System.Text.Encoding.UTF8.GetBytes "first\r\nsecond\nthe rest\n"))
+        Expect.equal code 0 "it answers"
+        Expect.equal
+          ((CliDsl.plain out).Trim())
+          "(Some(\"first\"), Some(\"second\"), Ok(\"the rest\\n\"))"
+          "CRLF and LF both end a line, and nothing past a line is read"
+      })
+
+let private readerHoldsWhatItReadAhead =
+  Tests.CliInstance.instanceTest
+    "a Reader hands out lines one at a time and keeps the rest for the next"
+    (fun i ->
+      task {
+        let! (code, out, _) =
+          Tests.CliInstance.runRawWithBytes
+            i
+            [ "--pretty"
+              "eval"
+              "let r = Stdlib.Cli.Stdin.Reader.start()\nlet (a, r) = Stdlib.Cli.Stdin.Reader.line(r)\nlet (b, r) = Stdlib.Cli.Stdin.Reader.line(r)\n(a, b, Stdlib.Cli.Stdin.Reader.rest(r))" ]
+            (Some(System.Text.Encoding.UTF8.GetBytes "first\r\nsecond\nthe rest"))
+        Expect.equal code 0 "it answers"
+        Expect.equal
+          ((CliDsl.plain out).Trim())
+          "(Some(\"first\"), Some(\"second\"), Ok(\"the rest\"))"
+          "lines come out in order, and the rest after them"
       })
 
 /// `ps` and `top` read a process's name and command line from /proc; the process reads its own.
@@ -688,6 +726,8 @@ let tests : List<Test> =
     stderrIsCapturedInOrder
     shellRunsPrintToTheirStreams
     stdinThatIsNotUtf8IsRefused
+    linesThenTheRest
+    readerHoldsWhatItReadAhead
     processTitleSaysWhatRuns
     runStopsWhenStdoutCloses
     stdoutBytesArriveUnchanged

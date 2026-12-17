@@ -66,13 +66,31 @@ want "sgate-open" "the branches tab lists the fixture's open branch"
 noRuntimeError
 close; wait
 
-# ^r reviews the draft; only review's footer offers to discard a change.
+# ^r reviews the draft; only review's footer offers to discard a change. Review uses Ctrl+C to
+# close, so the workspace stays; the workspace itself has no use for it, so there it interrupts.
 spawn $exe
 want "palette" "the workspace for review"
 press "\x12"
 want "discard it" "review opens on the uncommitted change"
 noRuntimeError
-close; wait
+press "\x03"
+set timeout 3
+expect {
+  eof { fail "Ctrl+C in review ended the workspace" }
+  timeout { puts "  ok: Ctrl+C closes review, and the workspace stays" }
+}
+set timeout 45
+press "\x03"
+expect {
+  eof {}
+  timeout { fail "Ctrl+C in the workspace did not interrupt it" }
+}
+set status [wait]
+if {[lsearch $status SIGINT] >= 0 || [lindex $status 3] == 130} {
+  puts "  ok: Ctrl+C the workspace has no use for interrupts it"
+} else {
+  fail "the workspace ended without an interrupt: $status"
+}
 
 # ^k opens the palette. It paints for a while, so nothing is pressed after it.
 spawn $exe

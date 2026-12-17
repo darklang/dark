@@ -48,6 +48,28 @@ let private syscallResult
     | Ok response -> (Dval.resultOk kt KTInt64 (ok response))
     | Error e -> (Dval.resultError kt KTInt64 (Dval.dint64 (int64 e.errno))))
 
+/// `fd` as a descriptor; None when it can be none, which a caller answers with EBADF.
+let private descriptorOf (fd : DarkBigInt) : Option<HostTypes.FileDescriptor> =
+  let value = DarkBigInt.toBigInt fd
+  if value >= LibExecution.HostDescriptors.tokenFloor then
+    Some(HostTypes.FileDescriptor.Scoped value)
+  elif
+    value >= bigint System.Int32.MinValue && value <= bigint System.Int32.MaxValue
+  then
+    Some(HostTypes.FileDescriptor.Raw(int value))
+  else
+    None
+
+/// `i` as an int; None out of range, which a caller answers with EINVAL.
+let private int32Of (i : int64) : Option<int> =
+  if i < int64 System.Int32.MinValue || i > int64 System.Int32.MaxValue then
+    None
+  else
+    Some(int i)
+
+let private errnoResult (kt : KnownType) (errno : int64) : Dval =
+  Dval.resultError kt KTInt64 (Dval.dint64 errno)
+
 let private fileEffects = set [ Effect.FileRead; Effect.FileWrite ]
 
 let private fileReadEffect = set [ Effect.FileRead ]
@@ -312,11 +334,13 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | _, vm, _, [| DInt64 pid; DInt64 signal |] ->
-          let op = HostTypes.PosixOp.Kill(int64ToInt32 pid, int64ToInt32 signal)
-          syscallResult KTUnit vm op unitOk
+          match int32Of pid, int32Of signal with
+          | Some pid, Some signal ->
+            syscallResult KTUnit vm (HostTypes.PosixOp.Kill(pid, signal)) unitOk
+          | _ -> errnoResult KTUnit 22L
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = Set.add Effect.Raise nativeEffects
+      callEffects = nativeEffects
       deprecated = NotDeprecated }
 
 
@@ -331,13 +355,50 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | _, vm, _, [| DBigInt fd; DInt64 count |] ->
-          let op =
-            HostTypes.PosixOp.FdRead(bigIntToDescriptor fd, int64ToInt32 count)
-          syscallResult KTBytes vm op (fun response ->
-            Bytes.newEphemeral (Host.expectBytes response))
+          match descriptorOf fd, int32Of count with
+          | None, _ -> errnoResult KTBytes 9L
+          | _, None -> errnoResult KTBytes 22L
+          | Some fd, Some count ->
+            syscallResult
+              KTBytes
+              vm
+              (HostTypes.PosixOp.FdRead(fd, count))
+              (fun response -> Bytes.newEphemeral (Host.expectBytes response))
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = set [ Effect.Raise ]
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
+    { name = fn "syscallPoll" 0
+      typeParams = []
+      parameters =
+        [ Param.make "fd" TBigInt "File descriptor to wait on"
+          Param.make
+            "timeoutMs"
+            TInt64
+            "How long to wait for something to read; below zero, until there is" ]
+      returnType = TypeReference.result TBool TInt64
+      description =
+        "Waits up to <param timeoutMs> for the descriptor to have something to read, or to reach "
+        + "its end: true then, false when the time passes first. A wait with no limit ends with "
+        + "Error 4 (EINTR) if the terminal is resized meanwhile. Under the scheduler the process "
+        + "parks while it waits."
+      fn =
+        (function
+        | _, vm, _, [| DBigInt fd; DInt64 timeoutMs |] ->
+          let timeoutMs = int (max -1L (min timeoutMs (int64 System.Int32.MaxValue)))
+          match descriptorOf fd with
+          | None -> errnoResult KTBool 9L
+          | Some fd ->
+            syscallResult
+              KTBool
+              vm
+              (HostTypes.PosixOp.Poll(fd, timeoutMs))
+              (fun response -> DBool(Host.expectBytes response <> [||]))
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = Set.empty
       deprecated = NotDeprecated }
 
 
