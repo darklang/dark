@@ -100,8 +100,8 @@ test resumeReplaysEffectsRatherThanRedoingThem = Traces.withTraces(fun i ->
 test aForkKeepsTheLogUpToItsPosition = Traces.withTraces(fun i ->
   let first = lastLine(i, [ "eval", twoUuids ])
   let parent = Traces.latestId(i)
-  // Position 1: the first uuid's row is kept, the second is not.
-  let forked = Instance.said(i, [ "exec", "fork", prefix(parent), "--at", "1" ])
+  // Position 2: the first uuid's two draws are kept, the second's are not.
+  let forked = Instance.said(i, [ "exec", "fork", prefix(parent), "--at", "2" ])
   let child = Traces.latestId(i)
   let status = latestField(i, "status")
   let from = AltJson.format(latestField(i, "forkedFrom"))
@@ -125,7 +125,7 @@ test aForkKeepsTheLogUpToItsPosition = Traces.withTraces(fun i ->
       status |> Test.equal(AltJson.Json.String("suspended"))
       Instance.says(from, parent, "the fork knows the run it came from")
 
-      Instance.says(from, "\"at\":1", "and the position")
+      Instance.says(from, "\"at\":2", "and the position")
 
       Instance.says(shown, "forked", "inspect says so")
 
