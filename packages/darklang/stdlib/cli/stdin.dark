@@ -12,7 +12,15 @@ let cooked(): Unit =
 /// and Ctrl+C and Ctrl+S as bytes. False puts back the mode the terminal started in, as exit
 /// also does. {{Error 25}} when stdin is not a terminal.
 let terminalMode(raw: Bool): Result<Unit, Int64> =
-  Builtin.ioTerminalMode(0, raw)
+  terminal(0, raw, None)
+
+
+/// The terminal on <param fd> raw or not, as <fn terminalMode>; and, when <param atExit> is given,
+/// what to write to it when this process ends, however it ends: an exit, a crash, an INT or a
+/// TERM. It replaces what was given before, and empty is nothing; {{Error 7}} past 512 bytes. A terminal UI gives the bytes
+/// that undo what it set up on the screen.
+let terminal(fd: Int64, raw: Bool, atExit: Option<Bytes>): Result<Unit, Int64> =
+  Builtin.ioTerminalMode(fd, raw, atExit)
 
 
 /// Stdin's next line, through its ending, read <param count> bytes at a time; and the reader

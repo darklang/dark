@@ -1246,7 +1246,7 @@ let private flushWhileRunning
   (asking : unit -> bool)
   : unit -> Task<int> =
   let flushing = new System.Threading.CancellationTokenSource()
-  let tuiHoldsScreen = Builtins.Cli.Libs.Terminal.TerminalRestoreGuard.isArmed
+  let tuiHoldsScreen = LibExecution.Host.terminalHeld
   let rec flushEverySecond (from : int) (notice : Option<string>) : Task<int> =
     Task
       .Delay(1000, flushing.Token)

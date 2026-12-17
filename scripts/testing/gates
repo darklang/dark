@@ -51,6 +51,7 @@ GATES=(
   trait-pin-across-branches
   package-tests
   prompts-unattended
+  terminal-restore
   shipped-tree-typechecks
   compilability
   compiled-parity
@@ -69,7 +70,7 @@ GATES=(
 CI_GATES=(workspace old-store-resets upgrade-from-release crash-mid-write backups-restore
           trait-choice-survives-rival trait-choice-any-batching trait-checker-vs-dispatch
           trait-deprecation-is-per-branch trait-pin-across-branches
-          shipped-tree-typechecks perf-probes-run perf-workloads-run prompts-unattended dark-format
+          shipped-tree-typechecks perf-probes-run perf-workloads-run prompts-unattended terminal-restore dark-format
           package-edits-apply compilability)
 
 describe() {
@@ -96,6 +97,7 @@ describe() {
     perf-probes-run)        echo 'every perf probe still starts; they have no other caller' ;;
     perf-workloads-run)     echo 'every perf workload, and the keystroke harness, still runs' ;;
     prompts-unattended)     echo 'a question nobody can answer is refused, never waited on' ;;
+    terminal-restore)       echo 'a terminal UI ended by a key, TERM, INT or an error leaves the terminal as it found it' ;;
     gates-are-clean)        echo 'no gate touches the shared dev store (slow: re-runs the rest)' ;;
     *)                      echo '?' ;;
   esac

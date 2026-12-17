@@ -1052,19 +1052,36 @@ let private setTerminalModeBytes
     finally
       Marshal.FreeHGlobal buffer
 
+/// What `terminalMode` was last told to write to each terminal when the process ends.
+let private atExit =
+  System.Collections.Concurrent.ConcurrentDictionary<int, byte[]>()
+
 /// The standard descriptors' modes when this process first changed one, to go back to, and
-/// again at exit.
-let private startModes : Lazy<Map<int, byte[]>> =
+/// again when it ends, with `atExit` written first. However it ends: an exit, a crash, an INT or
+/// a TERM. The signal registrations are kept here, since a collected one stops listening.
+let private startModes : Lazy<Map<int, byte[]> * List<PosixSignalRegistration>> =
   lazy
     (let modes =
       [ 0; 1; 2 ]
       |> List.choose (fun fd ->
         terminalModeBytes fd |> Result.toOption |> Option.map (fun m -> fd, m))
       |> Map.ofList
-     AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
-       for KeyValue(fd, mode) in modes do
-         setTerminalModeBytes fd mode |> ignore<Result<unit, int * string>>)
-     modes)
+     let restore () =
+       // cleanup must never replace the failure that caused it
+       try
+         for KeyValue(fd, bytes) in atExit do
+           write_raw (fd, bytes, bytes.Length) |> ignore<int>
+         for KeyValue(fd, mode) in modes do
+           setTerminalModeBytes fd mode |> ignore<Result<unit, int * string>>
+       with _ ->
+         ()
+     AppDomain.CurrentDomain.ProcessExit.Add(fun _ -> restore ())
+     AppDomain.CurrentDomain.UnhandledException.Add(fun _ -> restore ())
+     let signals =
+       [ PosixSignal.SIGINT; PosixSignal.SIGTERM ]
+       |> List.map (fun signal ->
+         PosixSignalRegistration.Create(signal, (fun _ -> restore ())))
+     (modes, signals))
 
 /// Raw: no echo, no line editing, no signal keys or flow control, a read answers each byte.
 /// The flags darkc clears too.
@@ -1087,18 +1104,37 @@ let private rawMode (mode : byte[]) : byte[] =
   raw
 
 /// Put a terminal in raw mode, or back in the mode it had when this process first changed it.
-/// Only a standard descriptor has a mode to go back to (ENOTTY for any other).
-let terminalMode (fd : int) (raw : bool) : Result<unit, int * string> =
+/// Only a standard descriptor has a mode to go back to (ENOTTY for any other). <param exitBytes>,
+/// when given, replaces what is written to <param fd> when the process ends; empty for nothing,
+/// and at most 512 bytes.
+let terminalMode
+  (fd : int)
+  (raw : bool)
+  (exitBytes : Option<byte[]>)
+  : Result<unit, int * string> =
   if isWasm || OperatingSystem.IsWindows() then
     Error(38, "unavailable")
+  else if exitBytes |> Option.exists (fun bytes -> bytes.Length > 512) then
+    // as darkc, which keeps them in a fixed block
+    Error(7, "at most 512 bytes at exit")
   else
-    let start = startModes.Force() |> Map.tryFind fd
+    let (modes, _) = startModes.Force()
+    match exitBytes with
+    | Some bytes when bytes.Length > 0 ->
+      atExit.AddOrUpdate(fd, bytes, (fun _ _ -> bytes)) |> ignore<byte[]>
+    | Some _ -> atExit.TryRemove fd |> ignore<bool * byte[]>
+    | None -> ()
+    let start = modes |> Map.tryFind fd
     match raw, start with
     | true, Some mode -> setTerminalModeBytes fd (rawMode mode)
     | true, None ->
       terminalModeBytes fd |> Result.bind (rawMode >> setTerminalModeBytes fd)
     | false, Some mode -> setTerminalModeBytes fd mode
     | false, None -> Error(25, "no mode to go back to")
+
+/// Whether a terminal has something to be written to it when the process ends: a terminal UI
+/// holds it.
+let terminalHeld () : bool = not atExit.IsEmpty
 
 /// `--no-input`: a terminal on stdin becomes `/dev/null`, so nothing in this process or its
 /// children reads the keyboard, and everything that asks whether stdin is a terminal hears no.

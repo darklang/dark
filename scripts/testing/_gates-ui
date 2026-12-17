@@ -122,3 +122,23 @@ gate_prompts_unattended() {
   rm -rf "$WORK"
   echo "prompts: $checked unattended cases refused or answered without waiting."
 }
+
+# --- terminal-restore: a terminal UI ended any way leaves the terminal as it found it -------------
+# Under a real pty, because raw mode and the screen modes a session sets only exist on one. A
+# fullscreen and an inline session, each ended by a key, TERM, INT and a runtime error: after the
+# last frame comes the session's restore sequence, and the pty's mode is what it was.
+gate_terminal_restore() {
+  set -euo pipefail
+
+  CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
+  HOME=$(realpath -m rundir/terminal-restore-test); export HOME; WORK="$HOME/.darklang"
+
+  rm -rf "$WORK"
+  mkdir -p "$WORK"
+  scripts/testing/_copy-store "$WORK/data.db"
+  sqlite3 "$WORK/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" 2>/dev/null || true
+  unset CI
+
+  timeout --kill-after=5 600 python3 scripts/testing/fixtures/_terminal-restore.py "$PWD/$CLI" eval
+  rm -rf "$WORK"
+}

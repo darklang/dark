@@ -4,7 +4,6 @@ module Tests.Terminal
 open Expecto
 open TestUtils.TestUtils
 
-module TerminalRestoreGuard = Builtins.Cli.Libs.Terminal.TerminalRestoreGuard
 module TerminalText = Builtins.Cli.Libs.TerminalText
 module Stdin = Builtins.Cli.Libs.Stdin
 module HostPosix = LibExecution.HostPosix
@@ -110,28 +109,26 @@ let tests =
         Expect.isGreaterThan width 0L "terminal width should be positive"
         Expect.isGreaterThan height 0L "terminal height should be positive"
       }
-      test "fallback restoration can be armed, replaced, and disarmed" {
-        TerminalRestoreGuard.disarm ()
-        let writes = ResizeArray<string>()
-
+      test "what a terminal gets at exit can be given, kept, replaced and cleared" {
+        let give bytes =
+          HostPosix.terminalMode 1 false bytes |> ignore<Result<unit, int * string>>
         try
-          TerminalRestoreGuard.restoreWith writes.Add
-
-          TerminalRestoreGuard.arm "restore-fullscreen"
-          TerminalRestoreGuard.restoreWith writes.Add
-
-          TerminalRestoreGuard.arm "restore-inline"
-          TerminalRestoreGuard.restoreWith writes.Add
-
-          TerminalRestoreGuard.disarm ()
-          TerminalRestoreGuard.restoreWith writes.Add
-
-          Expect.sequenceEqual
-            writes
-            [ "restore-fullscreen"; "restore-inline" ]
-            "only the currently armed restoration sequence should be invoked"
+          give (Some [||])
+          Expect.isFalse (HostPosix.terminalHeld ()) "nothing given yet"
+          give (Some "fullscreen"B)
+          give (Some "inline"B)
+          give None
+          Expect.isTrue (HostPosix.terminalHeld ()) "None keeps what was given"
+          give (Some [||])
+          Expect.isFalse (HostPosix.terminalHeld ()) "empty clears it"
+          Expect.equal
+            (HostPosix.terminalMode 1 false (Some(Array.zeroCreate 513))
+             |> Result.mapError fst)
+            (Error 7)
+            "past 512 bytes is E2BIG"
+          Expect.isFalse (HostPosix.terminalHeld ()) "and keeps nothing"
         finally
-          TerminalRestoreGuard.disarm ()
+          give (Some [||])
       }
       test "file descriptors can seek before a bounded read" {
         let path = System.IO.Path.GetTempFileName()
