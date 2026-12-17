@@ -648,6 +648,8 @@ let describe(names: Names, e: RuntimeError): String =
   | TypeNotFound(name) -> $"Type {typeName(names, name)} couldn't be found"
   | ValueNotFound(name) -> $"Value {valueName(names, name)} couldn't be found"
   | FnNotFound(name) -> $"Function {fnName(names, name)} couldn't be found"
+  | CallsTooDeep(_) ->
+    "Too many calls waiting to return: a function probably calls itself with no way out. A call that is the last thing its function does doesn't count"
   | Record(CreationTypeNotRecord(name)) ->
     $"Expected a record, but {typeName(names, name)} is not one"
   | Record(CreationMissingField(f)) -> $"Missing field `{f}`"
@@ -703,9 +705,15 @@ let describe(names: Names, e: RuntimeError): String =
   | Apply(LambdaResultNotExpectedType(fn, i, param, decl, expected, actual, v)) ->
     $"{fnName(names, fn)}'s {ordinal(i + 1)} parameter `{param}` returned {vt(actual)} ({value(v)}), but should return {declared(names, decl, expected)}"
   | Apply(TooManyArgsForLambda(_, expected, actual)) ->
-    $"Lambda expects {argCount(expected)}, but got {argCount(actual)}"
+    $"Lambda expects {argCount(expected)}, but got {argCount(actual)}; give it a parameter for each: `fun(a, b) -> ...`"
   | Apply(TooFewArgsForLambda(_, expected, actual)) ->
-    $"Lambda expects {argCount(expected)}, but got {argCount(actual)}"
+    let fix =
+      if actual == 1 then
+        "; a tuple is one argument, taken apart with `fun((a, b)) -> ...`"
+      else
+        ""
+
+    $"Lambda expects {argCount(expected)}, but got {argCount(actual)}" + fix
   | Statement(FirstExpressionMustBeUnit(_, expected, actual, v)) ->
     $"A statement before the last must return {vt(expected)}, but this one returned {vt(actual)} ({value(v)}). Discard a value with `let _ = ...`"
   | Trait(MissingImpl(trait_, self)) ->

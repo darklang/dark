@@ -2286,7 +2286,12 @@ let prepareWith(
             checkReturn = Bool.not(isVariable(f.returnType))
             returnNamed = Types.checkedHash(names.types, f.returnType) |> Option.withDefault("")
             body =
-              Lower.fnBody(names, params, returnsOf(items.wellKnown, names, f.returnType), f.body)
+              Lower.fnBody(
+                names,
+                i,
+                params,
+                returnsOf(items.wellKnown, names, f.returnType),
+                f.body)
             kind =
               match Dict.get(forwards, i) with
               | Some((_, b)) -> EntryKind.Forwards(b)
