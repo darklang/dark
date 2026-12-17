@@ -78,6 +78,7 @@
     <Compile Include="PermissionReview.fs" />
     <Compile Include="RaiseSites.fs" />
     <Compile Include="BoolFlagSites.fs" />
+    <Compile Include="KernelStore.fs" />
 
     <!-- ex-LibCloud SQLite-bound modules /-->
     <Compile Include="Tracing.fs" />

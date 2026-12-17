@@ -356,19 +356,8 @@ module HandleCommand =
     // text exists. `LibConfig.Dirs` knows where the tree is.
     let root = LibConfig.Dirs.sourceRootDir
 
-    let rows =
-      Sql.query
-        "SELECT item_hash, owner, modules, name, item_type FROM locations
-         WHERE live = 1 AND item_hash <> '' AND item_type <> 'module'"
-      |> Sql.executeRows (fun read ->
-        (read.string "item_hash",
-         read.string "owner",
-         read.string "modules",
-         read.string "name",
-         read.string "item_type"))
-
-    let label (o : string) (m : string) (n : string) =
-      if m = "" then $"{o}.{n}" else $"{o}.{m}.{n}"
+    let rows = LibDB.KernelStore.rows ()
+    let label = LibDB.KernelStore.label
 
     let nameOf =
       rows |> List.map (fun (h, o, m, n, _) -> h, label o m n) |> Map.ofList
@@ -381,10 +370,6 @@ module HandleCommand =
     let refRoots =
       LibExecution.PackageRefs.allHashes ()
       |> Set.filter (fun h -> Map.containsKey h nameOf)
-
-    let unboundRefs =
-      LibExecution.PackageRefs.named ()
-      |> Map.filterWithIndex (fun _ h -> not (Map.containsKey h nameOf))
 
     let entryPoints =
       [ "Darklang.Cli.executeCliCommand"
@@ -431,48 +416,10 @@ module HandleCommand =
     print
       $"roots: {Set.count roots} ({Set.count entryPoints} CLI entry point(s), {Set.count refRoots} PackageRefs)"
 
-    // A body's own references, by kind. `CallGraph.analyze` walks the PT expression, lambda
-    // bodies and dictionary keys included, which is the same walk the permission analyzer
-    // trusts.
     // A body's VALUE references, which `Analysis.names` does not carry: it collects fn names
     // only. Without these, `DemoData.HttpServerTest.router` reaches its three handlers through a
     // `val` of them and the handlers read as unreachable.
-    //
-    // Values as well as functions. A `val` body can name a builtin that no fn names, and a
-    // fn-only walk would then report that builtin as having no caller at all.
-    //
-    // One entry per fn or value row; `None` when its body could not be loaded.
-    let (bodies :
-      List<string * Option<LibExecution.CallGraph.Analysis * Set<string>>>) =
-      rows
-      |> List.map (fun (h, _, _, _, t) ->
-        match t with
-        | "fn" ->
-          match PM.pt.getFn (Hash h) with
-          | None -> Some(h, None)
-          | Some fn ->
-            Some(
-              h,
-              Some(
-                LibExecution.CallGraph.analyzeFn Set.empty fn,
-                LibExecution.CallGraph.valueRefs fn.body
-                |> Set.map (fun (Hash v) -> v)
-              )
-            )
-        | "value" ->
-          match PM.pt.getValue (Hash h) with
-          | None -> Some(h, None)
-          | Some v ->
-            Some(
-              h,
-              Some(
-                LibExecution.CallGraph.analyze Set.empty Set.empty v.body,
-                LibExecution.CallGraph.valueRefs v.body
-                |> Set.map (fun (Hash x) -> x)
-              )
-            )
-        | _ -> None)
-      |> (List.choose identity)
+    let bodies = LibDB.KernelStore.bodies rows
 
     let loaded =
       bodies |> List.choose (fun (h, b) -> b |> Option.map (fun b -> (h, b)))
@@ -491,10 +438,7 @@ module HandleCommand =
       |> List.map (fun (h, (a, _)) -> (h, a.names |> List.choose pick |> Set.ofList))
       |> Map.ofList
 
-    let builtinsOf =
-      refsOf (function
-        | FQFnName.Builtin b -> Some $"{b.name}_v{b.version}"
-        | _ -> None)
+    let builtinsOf = LibDB.KernelStore.builtinsOf loaded
 
     let pkgRefsOf =
       refsOf (function
@@ -721,26 +665,16 @@ module HandleCommand =
           "  (an operator builtin belongs here: the interpreter calls it, not a body)"
         nowhere |> Set.toList |> List.sort |> List.iter (fun b -> print $"  {b}")
 
-      let missingBuiltins =
+      let registered =
         (Builtins.all ()).fns.Keys
         |> Seq.map (fun (k : RT.FQFnName.Builtin) -> $"{k.name}_v{k.version}")
         |> Set.ofSeq
-        |> Set.difference namedAnywhere
-
-      let callerOf (b : string) =
-        builtinsOf
-        |> Map.tryFindKey (fun _ bs -> Set.contains b bs)
-        |> Option.bind (fun h -> Map.tryFind h nameOf)
-        |> Option.defaultValue "?"
+      let found = LibDB.KernelStore.disagreements registered nameOf builtinsOf
 
       print ""
-      print $"kernel refs nothing in the store binds: {Map.count unboundRefs}"
-      unboundRefs |> Map.iter (fun n h -> print $"  {n} ({h})")
-      print
-        $"builtins the store's code calls that this kernel lacks: {Set.count missingBuiltins}"
-      missingBuiltins |> Set.iter (fun b -> print $"  {b}, called by {callerOf b}")
+      LibDB.KernelStore.report found |> List.iter print
 
-      if Map.isEmpty unboundRefs && Set.isEmpty missingBuiltins then
+      if List.isEmpty found.unboundRefs && List.isEmpty found.missingBuiltins then
         Ok()
       else
         Error "the kernel and the store disagree (see the two lists above)"
