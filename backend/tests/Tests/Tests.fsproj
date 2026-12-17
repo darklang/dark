@@ -88,6 +88,7 @@
     <Compile Include="PermissionEscape.Tests.fs" />
     <Compile Include="PolicyStore.Tests.fs" />
     <Compile Include="SecretVault.Tests.fs" />
+    <Compile Include="StoreCrash.Tests.fs" />
     <Compile Include="Host.Tests.fs" />
 
     <Compile Include="Tests.fs" />
