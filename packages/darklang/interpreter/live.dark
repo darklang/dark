@@ -320,11 +320,9 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
   | "pmResolve", [a, b] ->
     json2<Uuid, List<String>>(a, b, fun(branch, path) -> value(Builtin.pmResolve(branch, path)))
   | "pmValueCost", [a] ->
-    json<LanguageTools.ProgramTypes.Hash>(a)
-    |> Option.map(fun h -> value(Builtin.pmValueCost(h)))
+    json<LanguageTools.ProgramTypes.Hash>(a) |> Option.map(fun h -> value(Builtin.pmValueCost(h)))
   | "secretList", [_] -> Some(value(Builtin.secretList()))
-  | "secretRemove", [a] ->
-    json<String>(a) |> Option.map(fun n -> value(Builtin.secretRemove(n)))
+  | "secretRemove", [a] -> json<String>(a) |> Option.map(fun n -> value(Builtin.secretRemove(n)))
   | "secretSet", [a, b] ->
     json2<String, List<String>>(a, b, fun(n, hosts) -> value(Builtin.secretSet(n, hosts)))
   | "stdoutTakeLate", [_] -> Some(value(Builtin.stdoutTakeLate()))

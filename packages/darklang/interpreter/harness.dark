@@ -89,7 +89,8 @@ let main(args: List<String>): Int64 =
     fun ctx ->
       { ctx with
           capture = (fun(shown, run) -> Live.capture(shown, run))
-          inspect = (fun v -> Some(PrettyPrinter.RuntimeTypes.dval(Load.branchId, Convert.toRT(v)))) })
+          inspect =
+            (fun v -> Some(PrettyPrinter.RuntimeTypes.dval(Load.branchId, Convert.toRT(v)))) })
 
 
 /// <fn main> for the compiled harness, which has no store: names in error text and answers to

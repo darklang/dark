@@ -194,7 +194,8 @@ let pipeSegments(
 let pipeOperator(inp: Input, st: St): Option<(WrittenTypes.PipeExpr * St)> =
   let i = st.index
   match infixOf(Core.tok(inp, i + 1)) with
-  | Some(op) when Core.tok(inp, i) == TokenKind.TLParen && Core.tok(inp, i + 2) == TokenKind.TRParen ->
+  | Some(op)
+    when Core.tok(inp, i) == TokenKind.TLParen && Core.tok(inp, i + 2) == TokenKind.TRParen ->
     let opR = Core.rng(inp, i + 1)
     let k = i + 3
     if Core.canStartAtom(Core.tok(inp, k)) || isNegLitArg(inp, k) then
