@@ -682,7 +682,8 @@ test theDefaultStack =
         __echo,
         __request("https://a.test/", [ (" Accept ", "Text/HTML") ]))
       |> __headers
-      |> Stdlib.Test.equal([ ("Accept", "Text/HTML") ])
+      |> Stdlib.Test.equal(
+        [ ("Accept", "Text/HTML"), ("Accept-Encoding", "gzip") ])
 
       __through(
         Stdlib.HttpClient.Middleware.defaults(),
@@ -1217,10 +1218,13 @@ test gzipBodiesAreDecoded =
     |> Builtin.unwrap
 
   Stdlib.Test.all(
-    [ Stdlib.HttpClient.Exchange.gunzip(gz)
+    [ Stdlib.Compression.gunzip(gz)
       |> Stdlib.Result.map(fun b -> Stdlib.Utf8.decodeWithReplacement(b))
       |> Stdlib.Test.equal(Ok("hello, gzip hello, gzip\n"))
 
-      Stdlib.HttpClient.Exchange.gunzip(
+      Stdlib.Compression.gunzip(
         Stdlib.Utf8.encode("plain text, not gzip at all"))
-      |> Stdlib.Test.equal(Error("the body is not gzip")) ])
+      |> Stdlib.Test.equal(Error(Stdlib.Compression.GzipError.NotGzip))
+
+      Stdlib.Compression.gunzip(Stdlib.Bytes.take(gz, 20))
+      |> Stdlib.Test.equal(Error(Stdlib.Compression.GzipError.Corrupt)) ])

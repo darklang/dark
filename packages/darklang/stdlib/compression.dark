@@ -30,6 +30,32 @@ let inflate(data: Bytes): Result<Bytes, String> =
   Inflate.run(data, 0) |> Result.map(fun result -> result.1)
 
 
+/// Why <fn gunzip> could not decode its input.
+type GzipError =
+  /// The input does not start as a gzip stream does.
+  | NotGzip
+
+  /// It starts as one, but what follows does not decode.
+  | Corrupt
+
+  /// It decodes to more than 100 MB.
+  | TooLarge
+
+
+module GzipError =
+  let toString(e: GzipError): String =
+    match e with
+    | NotGzip -> "not gzip"
+    | Corrupt -> "the gzip data does not decode"
+    | TooLarge -> "the gzip data decodes to more than 100 MB"
+
+
+/// Decompresses a gzip stream (RFC 1952): the format of a {{Content-Encoding: gzip}} body and a
+/// {{.gz}} file.
+let gunzip(data: Bytes): Result<Bytes, GzipError> =
+  Builtin.gzipDecode(data)
+
+
 /// Decompresses a zlib stream (RFC 1950): a 2-byte header, DEFLATE data and an Adler-32
 /// checksum, which is checked. Git stores every object this way.
 let zlibDecompress(data: Bytes): Result<Bytes, String> =

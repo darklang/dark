@@ -241,6 +241,7 @@ module Type =
     let bigIntParseError = p [ "BigInt" ] "ParseError"
     let floatParseError = p [ "Float64" ] "ParseError"
     let cryptoDigestAlgorithm = p [ "Crypto" ] "DigestAlgorithm"
+    let compressionGzipError = p [ "Compression" ] "GzipError"
     let uuidParseError = p [ "Uuid" ] "ParseError"
     let dateTimeParseError = p [ "DateTime" ] "ParseError"
 

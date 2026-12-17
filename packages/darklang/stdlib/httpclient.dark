@@ -618,38 +618,6 @@ module Exchange =
     | Error(e) -> Error(e)
 
 
-  /// The gzip stream <param data> (RFC 1952) inflated: its header skipped, its CRC-32 and length
-  /// checked.
-  let gunzip(data: Bytes): Result<Bytes, String> =
-    let at(i: Int64): Int64 = Compression.Inflate.byteAt(data, i)
-    let skipZeroTerminated(i: Int64): Int64 =
-      match Bytes.indexOfFrom(data, 0, i) with
-      | Some(end) -> end + 1
-      | None -> Bytes.length(data)
-
-    if Bytes.length(data) < 18 || at(0) != 31 || at(1) != 139 || at(2) != 8 then
-      Error("the body is not gzip")
-    else
-      let flags = at(3)
-      let start = 10
-      let start = if flags & 4 != 0 then start + 2 + at(start) + at(start + 1) * 256 else start
-      let start = if flags & 8 != 0 then skipZeroTerminated(start) else start
-      let start = if flags & 16 != 0 then skipZeroTerminated(start) else start
-      let start = if flags & 2 != 0 then start + 2 else start
-      match Compression.Inflate.run(data, start) with
-      | Error(e) -> Error("the gzip body does not decode: " + e)
-      | Ok((out, ending)) ->
-        let word(i: Int64): Int64 = ((at(i + 3) * 256 + at(i + 2)) * 256 + at(i + 1)) * 256 + at(i)
-        if ending + 8 > Bytes.length(data) then
-          Error("the gzip body ends early")
-        else if UInt32.toInt64(Checksum.crc32(out)) != word(ending) then
-          Error("the gzip body's checksum does not match")
-        else if Bytes.length(out) & 4294967295 != word(ending + 4) then
-          Error("the gzip body's length does not match")
-        else
-          Ok(out)
-
-
   /// Whether <param r> carries a gzip body to undo: one {{Content-Encoding}}, and that gzip.
   let isGzip(headers: List<(String * String)>): Bool =
     let encodings = List.filter(headers, fun h ->
@@ -665,13 +633,20 @@ module Exchange =
   /// that described the encoded body.
   let decoded(req: Request, r: Response<Bytes>): Result<Response<Bytes>, RequestError> =
     if req.decompress && isGzip(r.headers) then
-      match gunzip(r.body) with
+      match Compression.gunzip(r.body) with
       | Ok(body) ->
         Ok(
           { r with
               body = body
               headers = without([ "Content-Encoding", "Content-Length" ], r.headers) })
-      | Error(e) -> Error(RequestError.Decode(e))
+      | Error(e) ->
+        let why =
+          match e with
+          | NotGzip -> "the body is not gzip"
+          | Corrupt -> "the gzip body does not decode"
+          | TooLarge -> "the gzip body decodes to more than 100 MB"
+
+        Error(RequestError.Decode(why))
     else
       Ok(r)
 
@@ -1015,9 +990,9 @@ module Middleware =
 
   /// Asks for a gzip body ({{Accept-Encoding: gzip}}, unless the request names its own) and
   /// decodes one, so the body is what the server meant and the {{Content-Encoding}} and
-  /// {{Content-Length}} that described the encoded one are gone. The decoding runs in Dark and
-  /// is slow for a large body; a stream with a gzip body is read whole before it is decoded.
-  /// Not in the default stack.
+  /// {{Content-Length}} that described the encoded one are gone. A stream with a gzip body is
+  /// read whole before it is decoded, so <fn stream> does not ask for one. In the default
+  /// stack; `client([])` leaves the body as it came.
   let decompress(): Middleware<'body, 'body> =
     onRequest(__decompressed)
 
@@ -1039,10 +1014,10 @@ module Middleware =
 
 
   /// The stack <fn request>, <fn get> and the rest send through: trim header names, refuse an
-  /// empty one (<fn refuseEmptyNames>), and follow up to 10 redirects. All three keep a GET in
-  /// flight. Build your own with <fn client>, starting from this list or from nothing.
+  /// empty one (<fn refuseEmptyNames>), follow up to 10 redirects, and decode a gzip body
+  /// (<fn decompress>). All four keep a GET in flight. Build your own with <fn client>, starting from this list or from nothing.
   let defaults(): List<Middleware<'body, 'body>> =
-    [ trimNames(), refuseEmptyNames(), followRedirects(defaultRedirects) ]
+    [ trimNames(), refuseEmptyNames(), followRedirects(defaultRedirects), decompress() ]
 
 
 /// What <fn Middleware.defaults> does to a request, as one function: <fn request> and
@@ -1053,6 +1028,7 @@ let __defaults(req: Request): Result<Request, RequestError> =
   if Middleware.__hasEmptyName(req) then
     Error(RequestError.BadHeader(BadHeader.EmptyKey))
   else
+    let req = Middleware.__decompressed(req)
     match req.redirects with
     | Some(_) -> Ok(req)
     | None -> Ok({ req with redirects = Some(Middleware.defaultRedirects) })
@@ -1161,7 +1137,10 @@ let stream(
   body: Bytes)
   : Result<Response<Stream<Bytes>>, RequestError> =
   match __defaults(Request.make(method, uri, headers, body)) with
-  | Ok(req) -> streamRaw(req)
+  | Ok(req) ->
+    // a gzip body would be read whole to be decoded, so a stream does not ask for one
+    let asked = Middleware.__trimmed(Request.make(method, uri, headers, body))
+    streamRaw({ req with headers = asked.headers })
   | Error(e) -> Error(e)
 
 

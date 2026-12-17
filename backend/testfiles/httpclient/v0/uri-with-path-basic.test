@@ -1,6 +1,7 @@
 [expected-request]
 GET /v0/uri-with-path-basic/some/2path/hyphen-ated/under_scored HTTP/1.1
 Host: HOST
+Accept-Encoding: gzip
 Content-Length: 0
 
 

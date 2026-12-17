@@ -1,6 +1,7 @@
 [expected-request]
 PATCH PATH HTTP/1.1
 Host: HOST
+Accept-Encoding: gzip
 Content-Type: application/json; charset=utf-8
 Content-Length: 1
 

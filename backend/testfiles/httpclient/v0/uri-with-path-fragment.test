@@ -1,6 +1,7 @@
 [expected-request]
 GET PATH?q=5 HTTP/1.1
 Host: HOST
+Accept-Encoding: gzip
 Content-Length: 0
 
 

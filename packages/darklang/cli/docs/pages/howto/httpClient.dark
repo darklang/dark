@@ -160,8 +160,8 @@ type Stdlib.HttpClient.Response<'body> =
 | `body`       | `Bytes`, `Stream<Bytes>` from `stream`, or middleware's type. |
 | `url`        | Where the response came from, after any redirects.            |
 
-The default client asks for the body as it is, not compressed;
-`Middleware.decompress()` asks for gzip and decodes it.
+The default client asks for a gzip body and decodes it, removing the
+`Content-Encoding` and `Content-Length` headers that described it.
 
 ### Check the response status
 
@@ -385,8 +385,9 @@ pass it in.
 
 `get`, `post`, `request`, and `stream` use `Middleware.defaults()`, which:
 
-- trims header names and refuses an empty one, and
-- follows up to 10 redirects.
+- trims header names and refuses an empty one,
+- follows up to 10 redirects, and
+- decodes a gzip body.
 
 Start your list with `Middleware.defaults()`, as above, to keep these.
 
@@ -543,8 +544,9 @@ already match in any case.
 ### Decompress responses
 
 `Middleware.decompress()` asks for a gzip body and decompresses it, removing
-the `Content-Encoding` and `Content-Length` headers that described it. The
-decoding is slow for a large body, so the default stack does not include it.
+the `Content-Encoding` and `Content-Length` headers that described it.
+`Middleware.defaults()` already includes it. `stream` does not ask for gzip, so
+the body arrives as the server writes it.
 
 ### Decode responses automatically
 
