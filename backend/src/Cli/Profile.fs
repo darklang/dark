@@ -1,5 +1,6 @@
 /// `dark profile <command…>`: the report. `LibExecution.Profiler` collects the slices; this
-/// names their package fns, writes them to a file and prints a summary on stderr.
+/// names their package fns and writes them to a file, and `Darklang.Cli.Profile.summary` says what
+/// is in it on stderr.
 ///
 /// The file is JSON lines, one object per line:
 ///   {"kind":"run","command":…,"build":…,"commit":…,"started":…}
@@ -18,6 +19,8 @@ open Prelude
 
 module Profiler = LibExecution.Profiler
 module PT = LibExecution.ProgramTypes
+module RT = LibExecution.RuntimeTypes
+module Exe = LibExecution.Execution
 
 let private buildMode : string =
 #if DEBUG
@@ -77,7 +80,7 @@ let private write
   (command : string)
   (started : DateTime)
   (slices : List<Profiler.Slice * List<Row>>)
-  : unit =
+  : List<string> =
   let opts =
     Text.Json.JsonWriterOptions(
       Indented = false,
@@ -121,80 +124,18 @@ let private write
   IO.Directory.CreateDirectory(IO.Path.GetDirectoryName path)
   |> ignore<IO.DirectoryInfo>
   IO.File.WriteAllLines(path, lines)
-
-let private bytes (n : int64) : string =
-  if n >= 1024L * 1024L then $"{float n / 1048576.0:F1} MB"
-  elif n >= 1024L then $"{float n / 1024.0:F1} KB"
-  else $"{n} B"
-
-let private ms (n : int64) : string = $"{float n / 1e6:F1}"
-
-let private median (xs : List<int64>) : int64 =
-  match List.sort xs with
-  | [] -> 0L
-  | sorted -> sorted[List.length sorted / 2]
-
-/// The summary: one line per slice, then the fns that took the longest, package fns and
-/// builtins apart (a package fn's time includes its callees, a builtin's does not).
-let private summary
-  (path : string)
-  (slices : List<Profiler.Slice * List<Row>>)
-  : List<string> =
-  let many = List.length slices > 1
-  let shown = 40
-  let sliceLines =
-    [ $"""  {"#", 4}  {"input", -14} {"wall ms", 9} {"instructions", 13} {"allocated", 10}"""
-      for i, (s, _) in List.indexed slices |> List.truncate shown do
-        let input = if s.input = "" then "(start)" else s.input
-        $"  {i, 4}  {input, -14} {ms (ns s.ticks), 9} {s.instructions, 13:N0} {bytes s.allocBytes, 10}"
-      if List.length slices > shown then
-        $"  … {List.length slices - shown} more in the file" ]
-
-  let top (kind : string) (count : int) =
-    let byFn =
-      slices
-      |> List.collect (fun (_, rows) -> rows |> List.filter (fun r -> r.kind = kind))
-      |> List.groupBy (fun r -> r.fn)
-      |> Map.toList
-      |> List.map (fun (fn, rows) ->
-        let total = rows |> List.sumBy (fun r -> r.ns)
-        let calls = rows |> List.sumBy (fun r -> r.calls)
-        let perSlice = rows |> List.map (fun r -> r.ns)
-        // A fn absent from a slice took nothing in it.
-        let perSlice =
-          perSlice @ List.replicate (List.length slices - List.length perSlice) 0L
-        fn, total, calls, median perSlice, List.max perSlice)
-      |> List.sortByDescending (fun (_, total, _, _, _) -> total)
-      |> List.truncate count
-    if List.isEmpty byFn then
-      []
-    else
-      let header =
-        if many then
-          $"""  {"ms", 9} {"calls", 9} {"us/call", 10} {"median", 8} {"worst", 8}  {kind} (ms per input: median, worst)"""
-        else
-          $"""  {"ms", 9} {"calls", 9} {"us/call", 10}  {kind}"""
-      ""
-      :: header
-      :: [ for fn, total, calls, med, worst in byFn ->
-             let perCall =
-               if calls = 0L then 0.0 else float total / float calls / 1000.0
-             if many then
-               $"  {ms total, 9} {calls, 9:N0} {perCall, 10:F1} {ms med, 8} {ms worst, 8}  {fn}"
-             else
-               $"  {ms total, 9} {calls, 9:N0} {perCall, 10:F1}  {fn}" ]
-
-  [ $"profile  {path}"; "" ] @ sliceLines @ top "package" 15 @ top "builtin" 10
+  lines
 
 /// Write the run's profile and print its summary on stderr.
 let report
-  (branch : PT.BranchId)
+  (state : RT.ExecutionState)
   (command : string)
   (started : DateTime)
   (slices : List<Profiler.Slice>)
   : unit =
   try
-    let names = slices |> Seq.collect (fun s -> s.packageFns.Keys) |> namesOf branch
+    let names =
+      slices |> Seq.collect (fun s -> s.packageFns.Keys) |> namesOf state.branchId
     let slices = slices |> List.map (fun s -> s, rowsOf names s)
     let path =
       IO.Path.Combine(
@@ -202,7 +143,16 @@ let report
         "profiles",
         $"""{started.ToString("yyyyMMdd-HHmmss")}-{Environment.ProcessId}.jsonl"""
       )
-    write path command started slices
-    summary path slices |> List.iter Console.Error.WriteLine
+    let lines = write path command started slices
+    let summary =
+      RT.FQFnName.fqPackage (LibExecution.PackageRefs.Fn.Cli.Profile.summary ())
+    let args =
+      NEList.ofList (RT.DString path) [ RT.DString(String.concat "\n" lines) ]
+    match
+      LibExecution.HostEvents.runHere (fun () ->
+        Exe.executeFunction state summary [] args)
+    with
+    | Ok(RT.DString text) -> Console.Error.WriteLine text
+    | _ -> Console.Error.WriteLine $"profile  {path}"
   with e ->
     Console.Error.WriteLine $"error: could not write the profile ({e.Message})"

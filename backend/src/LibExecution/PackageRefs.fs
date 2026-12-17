@@ -774,6 +774,8 @@ module Fn =
     module Startup =
       let keptEdits = p [ "Cli"; "Startup" ] "keptEdits"
       let uncaughtError = p [ "Cli"; "Startup" ] "uncaughtError"
+    module Profile =
+      let summary = p [ "Cli"; "Profile" ] "summary"
 
   module Internal =
     let private p addl = p ("Internal" :: addl)

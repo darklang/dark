@@ -2545,8 +2545,10 @@ let private profileSlicesAtEachKey =
           (b.instructions - a.instructions)
           1000L
           "and its instructions"
+        // Only a key's slice follows a wait. The first one is the start up to the first wait, which
+        // a loaded machine can stretch past a second with no wait in it at all.
         let second = System.Diagnostics.Stopwatch.Frequency
-        for s in slices do
+        for s in [ a; b ] do
           Expect.isLessThan
             s.ticks
             second
