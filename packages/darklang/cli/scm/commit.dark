@@ -594,14 +594,13 @@ let executePretty(state: AppState, args: List<String>): AppState =
         printNote(
           $"""  --include: only {String.join(parsed.include, ", ")} (and what they pull in) will commit; the rest stays a draft.""")
 
-    // `confirmExplicit`, so a piped stdin is a NO: docs promise a review-then-ask, and a script
-    // that wants no prompt says `-y`. `confirm` would treat "nobody there" as a yes. `[y/N]`,
-    // because that is what Enter does.
+    // At a terminal the review is followed by a question. Without one, a message is enough: committing
+    // your own draft grants nothing and destroys nothing.
     let message =
       if parsed.message != "" then
         if
           Prompt.confirmExplicit(
-            Confirm.assumeIf(parsed.autoConfirm),
+            Confirm.assumeIf(parsed.autoConfirm || Bool.not(Cli.UI.Prompt.canAsk())),
             Cli.UI.Colors.warning("\n  Commit this change? [y/N]: "))
         then
           parsed.message
@@ -614,12 +613,7 @@ let executePretty(state: AppState, args: List<String>): AppState =
         |> Option.withDefault("")
 
     if message == "" then
-      if Cli.UI.Prompt.canAsk() || parsed.autoConfirm then
-        Stderr.ok("  left as a draft.")
-      else
-        Stderr.line(
-          Prompt.refuseWithoutTerminal("Commit", state.currentBranchId, state.commandLine))
-
+      Stderr.ok("  left as a draft.")
       failed(state)
     else
       let outcome =
@@ -681,7 +675,7 @@ let help(_state: AppState): String =
     "  --include=<names>   commit ONLY these (comma-separated). Anything"
     "                      they depend on comes along and is named;"
     "                      everything else stays a draft."
-    "  -y, --yes           commit without the prompt (what an agent or a script wants)"
+    "  -y, --yes           commit without the prompt; without a terminal it never asks"
     "  -m, --message       optional; the words after it are the message, as without it"
     "  --json              the same review, typed. Implies non-interactive, so a"
     "                      plain `dark commit --json` is a safe dry review."

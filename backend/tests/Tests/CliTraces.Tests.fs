@@ -551,8 +551,16 @@ let private testPermissionProfiles =
             (allowed (P.Request.file P.AccessKind.Write (root + "/output")))
             "project writes"
           Expect.isFalse
-            (allowed (P.Request.file P.AccessKind.Write (dir + "/outside")))
+            (allowed (P.Request.file P.AccessKind.Write "/outside-the-root/x"))
             "scoped writes"
+          let scratch =
+            System.IO.Path.Combine(System.IO.Path.GetTempPath(), "scratch")
+          Expect.isTrue
+            (allowed (P.Request.file P.AccessKind.Write scratch))
+            "temp writes"
+          Expect.isTrue
+            (allowed (P.Request.file P.AccessKind.Read scratch))
+            "temp reads"
           Expect.isTrue
             (allowed (P.Request.httpServer "127.0.0.1" 9090))
             "HTTP serving"

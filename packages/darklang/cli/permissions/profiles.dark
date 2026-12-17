@@ -22,7 +22,7 @@ val all =
     Profile
       { name = "local-dev"
         description =
-          "read/write a directory and local stores; HTTPS GET, local-only HTTP serving, following edits"
+          "read/write a directory, the temp directory and local stores; HTTPS GET, local-only HTTP serving, following edits"
         needsRoot = true } ]
 
 
@@ -48,6 +48,13 @@ val httpsGet =
         port = LanguageTools.Permissions.Scope.Only(443)
         path = LanguageTools.Permissions.HttpPath.All
         query = LanguageTools.Permissions.Scope.All })
+
+
+/// `$TMPDIR`, or `/tmp`, as it is when the profile is applied.
+let tempDirectory(): String =
+  match Cli.Env.get("TMPDIR") with
+  | Some(t) when LanguageTools.Permissions.isAbsolutePath(t) -> t
+  | _ -> "/tmp"
 
 
 let fromEffects(effects: List<LanguageTools.Permissions.Effect>): LanguageTools.Permissions.Policy =
@@ -84,6 +91,7 @@ let resolve(name: String, args: List<String>): Result<LanguageTools.Permissions.
         let read =
           LanguageTools.Permissions.Rule.FileRead(LanguageTools.Permissions.Scope.Only(root))
 
+        let temp = LanguageTools.Permissions.Scope.Only(tempDirectory())
         let policy =
           if name == "read-only" then
             fromEffects(readEffects)
@@ -96,6 +104,8 @@ let resolve(name: String, args: List<String>): Result<LanguageTools.Permissions.
           else
             [ read
               LanguageTools.Permissions.Rule.FileWrite(LanguageTools.Permissions.Scope.Only(root))
+              LanguageTools.Permissions.Rule.FileRead(temp)
+              LanguageTools.Permissions.Rule.FileWrite(temp)
               httpsGet
               LanguageTools.Permissions.Rule.HttpServer(
                 LanguageTools.Permissions.Scope.Only("127.0.0.1"),

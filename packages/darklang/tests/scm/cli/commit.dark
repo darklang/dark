@@ -232,40 +232,34 @@ test aCommitFollowsTheCommitMadeBeforeItWhateverItHolds = scenario(fun dark ->
         says(dark, [ "show", c ], $"follows {shortId(a)}", "C follows A") ] ]))
 
 
-test aCommitOnAPipeAsksAndNeedsAMessage = scenario(fun dark ->
-  [ saveNumber(dark, "Tests.CommitGate.f", "11")
-    // no -y, and stdin is a pipe: nobody can answer the prompt, so the answer is no
-    refuses(
-      dark,
-      [ "commit", "gated" ],
-      "`dark commit gated -y` does it without asking",
-      "nothing commits without an answer, and the refusal names the command that does")
+test aCommitOnAPipeNeedsOnlyAMessage =
+  scenario(fun dark ->
+    [ saveNumber(dark, "Tests.CommitGate.f", "11")
+      refuses(
+        dark,
+        [ "commit", "-y" ],
+        "a commit needs a message",
+        "an empty message is refused, -y or not")
 
-    says(
-      dark,
-      [ "status" ],
-      "draft on main: 1 new",
-      "and the draft is still there")
+      refuses(
+        dark,
+        [ "commit" ],
+        "a commit needs a message",
+        "piped, nobody can type a message, so it is refused before the review")
 
-    refuses(
-      dark,
-      [ "commit", "-y" ],
-      "a commit needs a message",
-      "an empty message is refused, -y or not")
+      says(
+        dark,
+        [ "status" ],
+        "draft on main: 1 new",
+        "and the draft is still there")
 
-    refuses(
-      dark,
-      [ "commit" ],
-      "a commit needs a message",
-      "piped, nobody can type a message, so it is refused before the review")
+      says(
+        dark,
+        [ "commit", "gated" ],
+        "committed ",
+        "piped, a message is enough: nobody is asked, and it lands")
 
-    says(
-      dark,
-      [ "commit", "gated for real", "-y" ],
-      "committed ",
-      "with a message and -y it lands")
-
-    same(commits(dark), [ "gated for real" ], "as one commit") ])
+      same(commits(dark), [ "gated" ], "as one commit") ])
 
 
 /// The refusal names the item and the error, and only live items are checked: once the broken
