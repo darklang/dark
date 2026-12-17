@@ -10,7 +10,7 @@ Darklang.Cli.Tests.Isolation.timeoutIsReported
 Darklang.Stdlib.Exec.Tests.parallelMapRunsConcurrently
 Darklang.Cli.Tests.Workspace.lateOutputLandsInTheScrollback
 # A million calls deep is past what the F# host allows the interpreter, which it runs; compiled
-# they pass.
+# they should pass (ESelf does; the AtRestTypeChecker ones are not checked compiled yet).
 Darklang.Language.Tests.ESelf.recursionWithNoWayOutStops
 Darklang.LanguageTools.AtRestTypeChecker.Tests.Batches.deepFunctionKeepsOtherError
 Darklang.LanguageTools.AtRestTypeChecker.Tests.Batches.depthLimit
