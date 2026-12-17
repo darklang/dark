@@ -1212,7 +1212,7 @@ test theSlowRunNoticeStaysOutOfATerminalUI = withTraces(fun i ->
   let _ =
     Cli.File.writeText(
       path,
-      "let _ = Stdlib.Cli.Tui.TerminalSession.armRestoreGuard(\"\")\n"
+      "let _ = Stdlib.Cli.Tui.TerminalSession.armRestoreGuard(Stdlib.Cli.Tui.TerminalSession.Ansi.restoreInline)\n"
       + "let _ = Stdlib.Cli.Posix.sleep(1500.0)\n"
       + "Stdlib.Cli.Tui.TerminalSession.disarmRestoreGuard()\n")
 

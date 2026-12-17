@@ -100,14 +100,14 @@ let init(): State =
 /// Raw mode, so keys typed before the first read are neither echoed nor edited, and <param sequence>
 /// written when the process ends, however it ends.
 let armRestoreGuard(sequence: String): Unit =
-  let _ = Stdin.terminal(1, true, Some(Utf8.encode(sequence)))
+  let _ = Stdin.terminal(1, Stdin.Mode.Raw, Some(Utf8.encode(sequence)))
   ()
 
 
 /// The terminal is the shell's again: nothing to restore at exit, and back in its line mode, so
 /// Ctrl+C interrupts what runs next.
 let disarmRestoreGuard(): Unit =
-  let _ = Stdin.terminal(1, false, Some(Bytes.empty))
+  let _ = Stdin.terminal(1, Stdin.Mode.Cooked, Some(Bytes.empty))
   ()
 
 

@@ -1870,6 +1870,8 @@ let terminalWindowSize (fd : int) : Option<int64 * int64> =
 /// Put a terminal in raw mode, or back in the mode it started in, and say what to write to it
 /// when the process ends (`HostPosix.terminalMode`).
 /// Not checked: like the size, it is how the terminal is driven, not what is read from it.
+// kept out of callers: HostPosix is only reached through here
+[<System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)>]
 let terminalMode
   (fd : int)
   (raw : bool)
@@ -1878,6 +1880,7 @@ let terminalMode
   HostPosix.terminalMode fd raw exitBytes |> Result.mapError fst
 
 /// Whether a terminal UI holds a terminal: something is to be written to it at exit.
+[<System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)>]
 let terminalHeld () : bool = HostPosix.terminalHeld ()
 
 /// Trusted host-owned policy storage; never exposed as a Darklang builtin.
