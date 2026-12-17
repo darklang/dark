@@ -71,7 +71,10 @@ type Frame =
     boundImpls: List<BoundImpl>
 
     /// the fn's type params, bound to what the call gave
-    types: Dict<String, TypeRef> }
+    types: Dict<String, TypeRef>
+
+    /// calls waiting to return under this one; a tail call adds none
+    depth: Int64 }
 
 
 /// A fn's args, held apart up to three so a call builds no list for them.

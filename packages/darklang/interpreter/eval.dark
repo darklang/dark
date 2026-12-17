@@ -8,7 +8,7 @@ let raise(e: RuntimeError): Result<'a, Stop> =
 
 
 let emptyFrame(): Frame =
-  Frame { fn = -1, args = Args.A0, boundImpls = [], types = Dict {} }
+  Frame { fn = -1, args = Args.A0, boundImpls = [], types = Dict {}, depth = 0 }
 
 
 let argsOf(vs: List<Dval>): Args =
@@ -513,7 +513,7 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | AStop(s) -> s
     | vs ->
       if frame.fn >= 0 then
-        callFnArgs(ctx, frame.fn, frame.boundImpls, vs)
+        callFnAt(ctx, frame.depth + 1, frame.fn, frame.boundImpls, vs)
       else
         stop(Fail.notYet("ESelf outside a fn"))
   | TailSelf(args) ->
@@ -525,14 +525,19 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       | Ok((body, checked)) ->
         eval(
           ctx,
-          Frame { fn = frame.fn, args = checked, boundImpls = frame.boundImpls, types = Dict {} },
+          Frame
+            { fn = frame.fn
+              args = checked
+              boundImpls = frame.boundImpls
+              types = Dict {}
+              depth = frame.depth },
           Env.EnvEnd,
           body)
       | Error(stopped) -> stopped
   | CallFn(id, bounds, args) ->
     match evalArgs(ctx, frame, env, args) with
     | AStop(s) -> s
-    | vs -> callFnArgs(ctx, id, resolveBounds(frame, bounds), vs)
+    | vs -> callFnAt(ctx, frame.depth + 1, id, resolveBounds(frame, bounds), vs)
   | If(cond, thenCode, elseCode) ->
     // <fn branch> inline: eval calling eval is what darkc makes a jump
     let c = Reads.now(eval(ctx, frame, env, cond))
@@ -756,7 +761,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     match evalAll(ctx, frame, env, args) with
     | Ok(vs) ->
       match traitImpl(frame, trait_, method_, choice) with
-      | Some(id) -> callFnArgs(ctx, id, resolveBounds(frame, bounds), argsOf(vs))
+      | Some(id) -> callFnAt(ctx, frame.depth + 1, id, resolveBounds(frame, bounds), argsOf(vs))
       | None -> callTraitMethod(ctx, trait_, method_, vs)
     | Error(s) -> Dval.DStop(s)
   | OpFromParam(param, trait_, method_, fallback, l, r) ->
@@ -814,7 +819,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     match evalAll(ctx, frame, env, args) with
     | Ok(vs) ->
       let ts = List.map(typeArgs, fun t -> Types.substitute(frame.types, t))
-      callFnTyped(ctx, id, ts, resolveBounds(frame, bounds), vs)
+      callFnTyped(ctx, id, ts, resolveBounds(frame, bounds), vs, frame.depth + 1)
     | Error(s) -> Dval.DStop(s)
   | CallTyped(id, typeArgs, args) ->
     match evalAll(ctx, frame, env, args) with
@@ -1225,7 +1230,7 @@ let applyValue(ctx: Ctx, f: Dval, args: List<Dval>): Dval =
     | Package(id) ->
       match nf.typeArgs with
       | [] -> callFnArgs(ctx, id, nf.boundImpls, argsOf(all))
-      | ts -> callFnTyped(ctx, id, ts, nf.boundImpls, all)
+      | ts -> callFnTyped(ctx, id, ts, nf.boundImpls, all, 1)
     | Builtin(id) -> callBuiltin(ctx, id, argsOf(all))
     | TraitMethod(trait_, method_) -> callTraitMethod(ctx, trait_, method_, all)
   | _ -> stop(Fail.notAFunction(f))
@@ -1428,19 +1433,35 @@ let callFn(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: List<Dval>): 
   toR(callFnArgs(ctx, id, boundImpls, argsOf(args)))
 
 
+/// As many calls may wait to return as F# allows; a compiled program says the same.
+val maxCallDepth: Int64 = 1000000
+
+
 let callFnArgs(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: Args): Dval =
-  callFnIn(ctx, ctx.fns, id, boundImpls, args)
+  callFnAt(ctx, 1, id, boundImpls, args)
 
 
-let callFnIn(ctx: Ctx, table: FnTable, id: Int64, boundImpls: List<BoundImpl>, args: Args): Dval =
+/// <fn callFnArgs> from a frame <param depth> calls deep.
+let callFnAt(ctx: Ctx, depth: Int64, id: Int64, boundImpls: List<BoundImpl>, args: Args): Dval =
+  callFnIn(ctx, ctx.fns, id, boundImpls, args, depth)
+
+
+let callFnIn(
+  ctx: Ctx,
+  table: FnTable,
+  id: Int64,
+  boundImpls: List<BoundImpl>,
+  args: Args,
+  depth: Int64)
+  : Dval =
   match table with
   | FNode(k, entry, left, right) ->
     if id < k then
-      callFnIn(ctx, left, id, boundImpls, args)
+      callFnIn(ctx, left, id, boundImpls, args, depth)
     else if id > k then
-      callFnIn(ctx, right, id, boundImpls, args)
+      callFnIn(ctx, right, id, boundImpls, args, depth)
     else
-      enter(ctx, entry, boundImpls, args)
+      enter(ctx, entry, boundImpls, args, depth)
   | FEnd -> stop(Fail.fnNotFound($"#{id}"))
 
 
@@ -1468,16 +1489,19 @@ let fnTable(entries: List<(Int64 * FnEntry)>): FnTable =
     | [] -> FnTable.FEnd
 
 
-let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dval =
+let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args, depth: Int64): Dval =
   let actual = argCount(args)
-  if actual == entry.arity then
+  if depth >= maxCallDepth then
+    stop(LanguageTools.RuntimeTypes.RuntimeError.Error.CallsTooDeep(maxCallDepth))
+  else if actual == entry.arity then
     match entry.kind with
     | Forwards(builtin) -> forward(ctx, entry, builtin, args)
     | Runs ->
       runBody(
         ctx,
         entry,
-        Frame { fn = entry.id, args = args, boundImpls = boundImpls, types = Dict {} },
+        Frame
+          { fn = entry.id, args = args, boundImpls = boundImpls, types = Dict {}, depth = depth },
         false,
         entry.checks)
     | RunsMarking(returns) ->
@@ -1485,7 +1509,8 @@ let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dv
       runBody(
         ctx,
         entry,
-        Frame { fn = entry.id, args = args, boundImpls = boundImpls, types = Dict {} },
+        Frame
+          { fn = entry.id, args = args, boundImpls = boundImpls, types = Dict {}, depth = depth },
         false,
         entry.checks)
   else
@@ -1826,14 +1851,15 @@ let callFnTyped(
   id: Int64,
   typeArgs: List<TypeRef>,
   boundImpls: List<BoundImpl>,
-  args: List<Dval>)
+  args: List<Dval>,
+  depth: Int64)
   : Dval =
   match findFn(ctx.fns, id) with
   | Some(entry) ->
     if List.length(typeArgs) != List.length(entry.typeParams) then
       typeArgCountMismatch(entry, typeArgs)
     else
-      callFnTypedEntry(ctx, entry, typeArgs, boundImpls, args)
+      callFnTypedEntry(ctx, entry, typeArgs, boundImpls, args, depth)
   | None -> stop(Fail.fnNotFound($"#{id}"))
 
 
@@ -1848,7 +1874,8 @@ let callFnTypedEntry(
   entry: FnEntry,
   typeArgs: List<TypeRef>,
   boundImpls: List<BoundImpl>,
-  args: List<Dval>)
+  args: List<Dval>,
+  depth: Int64)
   : Dval =
   if List.length(args) == entry.arity then
     match entry.kind with
@@ -1861,7 +1888,12 @@ let callFnTypedEntry(
 
       let types = List.zipShortest(entry.typeParams, typeArgs) |> Dict.fromList
       let frame =
-        Frame { fn = entry.id, args = argsOf(args), boundImpls = boundImpls, types = types }
+        Frame
+          { fn = entry.id
+            args = argsOf(args)
+            boundImpls = boundImpls
+            types = types
+            depth = depth }
 
       let generic = Dict.size(types) != 0
       if generic then
@@ -1869,7 +1901,7 @@ let callFnTypedEntry(
       else
         runBody(ctx, entry, frame, false, entry.checks)
   else
-    enter(ctx, entry, boundImpls, argsOf(args))
+    enter(ctx, entry, boundImpls, argsOf(args), depth)
 
 
 /// Every builtin call comes through here, so this is where effects are allowed or refused.

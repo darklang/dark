@@ -148,7 +148,7 @@ let fnCheap(ctx: Ctx, id: Int64, d: Int64): Bool =
         ctx,
         entry.body,
         Env.EnvEnd,
-        Frame { fn = entry.id, args = Args.A0, boundImpls = [], types = Dict {} },
+        Frame { fn = entry.id, args = Args.A0, boundImpls = [], types = Dict {}, depth = 0 },
         d - 1)
     | None -> false
 
