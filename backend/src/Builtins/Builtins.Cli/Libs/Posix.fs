@@ -485,11 +485,12 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | _, vm, _, [| DBigInt fd |] ->
-          let op = HostTypes.PosixOp.FdClose(bigIntToDescriptor fd)
-          syscallResult KTUnit vm op unitOk
+          match descriptorOf fd with
+          | None -> errnoResult KTUnit 9L
+          | Some fd -> syscallResult KTUnit vm (HostTypes.PosixOp.FdClose fd) unitOk
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = set [ Effect.Raise ]
+      callEffects = Set.empty
       deprecated = NotDeprecated }
 
 
