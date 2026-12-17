@@ -20,74 +20,6 @@ open Builtin.Shortcuts
 
 module Pending = LibExecution.Pending
 
-/// Terminal resize, so a full-screen view can repaint without waiting for a keystroke.
-///
-/// The render loop samples the terminal size at the top of each pass, but the pass blocks on a keypress, so
-/// resizing while idle would leave a stale frame until a key. SIGWINCH sets a flag; `readInput` polls it
-/// and ends the wait with no bytes, which Dark reads as a keypress nobody handles: enough to send the loop
-/// round again and repaint at the new size.
-module private Resize =
-  let mutable private pending = false
-
-  let private registration =
-    lazy
-      (try
-        Some(
-          System.Runtime.InteropServices.PosixSignalRegistration.Create(
-            System.Runtime.InteropServices.PosixSignal.SIGWINCH,
-            fun ctx ->
-              // Don't cancel: SIGWINCH has no default action worth suppressing, and cancelling it on a
-              // platform that reuses the handler for something else would be rude.
-              pending <- true
-          )
-        )
-       with _ ->
-         // Windows, or a runtime without POSIX signals: a resize repaints on the next key there.
-         None)
-
-  /// Start listening. Idempotent, and safe to call from the read path.
-  let arm () : unit =
-    registration.Force()
-    |> ignore<System.Runtime.InteropServices.PosixSignalRegistration option>
-
-  /// Consume a pending resize, if there is one.
-  let takePending () : bool =
-    if pending then
-      pending <- false
-      true
-    else
-      false
-
-
-/// One read of the terminal for the key reader, as raw bytes: whatever is there once something
-/// is, waiting up to <param waitMs>. Dark (`Stdlib.Cli.Stdin.Input`) decodes them into keys, mouse
-/// events and pastes, and puts the terminal in raw mode first (`ioTerminalMode`).
-///
-/// With <param wakeOnResize>, a resize ends the wait too (`Resized`), so a full-screen view can
-/// repaint without waiting for a key. Redirected stdin is not a terminal: an unbounded read
-/// answers Escape (every view treats it as "quit") and a bounded one nothing.
-let readInput (waitMs : int) (wakeOnResize : bool) : HE.InputRead =
-  if Console.IsInputRedirected then
-    if wakeOnResize then HE.InputRead.Typed [| 27uy |] else HE.InputRead.Nothing
-  else
-    Resize.arm ()
-    if wakeOnResize && Resize.takePending () then
-      HE.InputRead.Resized
-    else
-      match LibExecution.HostPosix.readTerminal waitMs with
-      | Some [||] -> Exception.raiseInternal "the terminal closed" []
-      | Some bytes -> HE.InputRead.Typed bytes
-      | None -> HE.InputRead.Nothing
-
-
-/// The reader thread's source: installed on the first subscription that wants input, so a
-/// process that never waits on one never starts the thread. Only for a terminal; redirected
-/// stdin is answered synchronously (see `readInput`).
-let private installKeySource () : unit =
-  if not Console.IsInputRedirected && HE.sources.readInput.IsNone then
-    HE.sources.readInput <- Some readInput
-
-
 /// Read exactly `byteLength` BYTES of input from `reader`, as text.
 ///
 /// The LSP frames each message with a `Content-Length` in bytes, and the header
@@ -169,6 +101,16 @@ let private installStdinSource () : unit =
 let private eventSpecOfDval (d : Dval) : HE.EventSpec =
   match d with
   | DEnum(_, _, _, "Key", []) -> HE.EventSpec.Key
+  // Waiting goes around the descriptor checks a read makes, so only stdin, which the builtin's
+  // `Stdin` effect already allows. Others are waited on with `syscallPoll`.
+  | DEnum(_, _, _, "Readable", [ DInt64 0L ]) -> HE.EventSpec.Readable 0
+  | DEnum(_, _, _, "Readable", _) ->
+    RuntimeError.UncaughtException(
+      "hostAwait waits on stdin's descriptor only",
+      [ "spec", d ]
+    )
+    |> raiseRTE
+  | DEnum(_, _, _, "Resized", []) -> HE.EventSpec.Resized
   | DEnum(_, _, _, "StoreChanged", []) -> HE.EventSpec.StoreChanged
   | DEnum(_, _, _, "Timer", [ DInt64 ms ]) -> HE.EventSpec.Timer ms
   | DEnum(_, _, _, "ExecDone", [ DUuid id ]) -> HE.EventSpec.ExecDone id
@@ -189,6 +131,8 @@ let private eventToDval (ev : HE.HostEvent) : Dval =
   let case name fields = DEnum(typeName, typeName, [], name, fields)
   match ev with
   | HE.HostEvent.Key bytes -> case "Key" [ Bytes.newEphemeral bytes ]
+  | HE.HostEvent.Readable fd -> case "Readable" [ DInt64(int64 fd) ]
+  | HE.HostEvent.Resized -> case "Resized" []
   | HE.HostEvent.StoreChanged -> case "StoreChanged" []
   | HE.HostEvent.Timer _ -> case "Timer" []
   | HE.HostEvent.ExecDone id -> case "ExecDone" [ DUuid id ]
@@ -205,13 +149,21 @@ let private eventToDval (ev : HE.HostEvent) : Dval =
       [ "event", ev ]
 
 
-/// Wait for the first of `specs` without a scheduler: the thread is held, polling. `ExecDone` can never fire here (no scheduler, no processes) and is
-/// ignored; a list of only `ExecDone` specs is an internal error rather than a hang.
+/// Wait for the first of `specs` without a scheduler: the thread is held, polling. `ExecDone` can
+/// never fire here (no scheduler, no processes) and is ignored; a list of only `ExecDone` specs is
+/// an internal error rather than a hang. Nothing pushes keys here, so `Key` answers Escape, which
+/// every view takes as "quit".
 let private awaitBlockingPolling
   (storeVersion : Option<unit -> int64>)
   (specs : HE.EventSpec list)
   : HE.HostEvent =
-  let wantsKey = List.contains HE.EventSpec.Key specs
+  let readable =
+    specs
+    |> List.choose (fun spec ->
+      match spec with
+      | HE.EventSpec.Readable fd -> Some fd
+      | _ -> None)
+  let wantsResize = List.contains HE.EventSpec.Resized specs
   let wantsStore = List.contains HE.EventSpec.StoreChanged specs
   let timer =
     specs
@@ -219,28 +171,26 @@ let private awaitBlockingPolling
       match spec with
       | HE.EventSpec.Timer ms -> Some ms
       | _ -> None)
-  if not wantsKey && not wantsStore && timer.IsNone then
-    Exception.raiseInternal
-      "hostAwait outside the scheduler with nothing that can fire"
-      []
-  let started = Diagnostics.Stopwatch.StartNew()
-  let versionAt = storeVersion |> Option.map (fun v -> v ())
-  let mutable result = None
-  while result.IsNone do
-    let input = if wantsKey then readInput 15 true else HE.InputRead.Nothing
-    match input with
-    | HE.InputRead.Typed bytes -> result <- Some(HE.HostEvent.Key bytes)
-    | HE.InputRead.Resized -> result <- Some(HE.HostEvent.Key [||])
-    | HE.InputRead.Nothing ->
-      match timer with
-      | Some ms when started.ElapsedMilliseconds >= ms ->
-        result <- Some(HE.HostEvent.Timer 0L)
-      | _ ->
-        match wantsStore, versionAt, storeVersion with
-        | true, Some before, Some version when version () <> before ->
-          result <- Some HE.HostEvent.StoreChanged
-        | _ -> if not wantsKey then Threading.Thread.Sleep 15
-  Option.get result
+  if List.contains HE.EventSpec.Key specs then
+    HE.HostEvent.Key [| 27uy |]
+  else
+    if readable.IsEmpty && not wantsResize && not wantsStore && timer.IsNone then
+      Exception.raiseInternal
+        "hostAwait outside the scheduler with nothing that can fire"
+        []
+    let started = Diagnostics.Stopwatch.StartNew()
+    let versionAt = storeVersion |> Option.map (fun v -> v ())
+    let rec wait () =
+      match
+        HE.readinessSlice readable wantsResize 15, timer, storeVersion, versionAt
+      with
+      | Some ev, _, _, _ -> ev
+      | None, Some ms, _, _ when started.ElapsedMilliseconds >= ms ->
+        HE.HostEvent.Timer 0L
+      | None, _, Some version, Some before when wantsStore && version () <> before ->
+        HE.HostEvent.StoreChanged
+      | _ -> wait ()
+    wait ()
 
 
 /// `awaitBlockingPolling`, except that stdin on its own is a plain blocking read. Mixed with
@@ -273,14 +223,11 @@ let private awaitBlocking
 /// What a read of input answered, to name `dark profile`'s next slice: what was typed, control
 /// bytes in caret notation (`^[[B` for Down), or the kind of event.
 let private inputName (dv : Dval) : string =
-  let typed (bytes : byte[]) =
-    Text.Encoding.UTF8.GetString bytes
-    |> String.collect (fun c ->
-      if c = '\u007f' then "^?"
-      elif c < ' ' then "^" + string (char (int c + 64))
-      else string c)
   match dv with
-  | DEnum(_, _, _, "Key", [ DBytes(Ephemeral bytes) ]) -> typed (bytes.ToArray())
+  | DEnum(_, _, _, "Key", [ DBytes(Ephemeral bytes) ]) ->
+    LibExecution.Profiler.typedName (bytes.ToArray())
+  // named by the read that follows (`Profiler.readStdin`)
+  | DEnum(_, _, _, "Readable", _) -> LibExecution.Profiler.stdinReadable
   | DEnum(_, _, _, name, _) -> name
   | _ -> "input"
 
@@ -329,8 +276,11 @@ let fns () : List<BuiltInFn> =
             | HE.EventSpec.StdinLine
             | HE.EventSpec.StdinBytes _ -> true
             | _ -> false
-          let isInput (spec : HE.EventSpec) = spec = HE.EventSpec.Key || isStdin spec
-          if List.contains HE.EventSpec.Key specs then installKeySource ()
+          let isInput (spec : HE.EventSpec) =
+            match spec with
+            | HE.EventSpec.Key
+            | HE.EventSpec.Readable _ -> true
+            | _ -> isStdin spec
           if List.exists isStdin specs then installStdinSource ()
           let wait () =
             match

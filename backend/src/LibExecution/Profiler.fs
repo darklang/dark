@@ -157,6 +157,26 @@ let gotInput (input : string) : unit =
         s.waitingSince <- 0L
         s.nextInput <- input)
 
+/// What was typed, for a slice's name: control bytes in caret notation (`^[[B` for Down).
+let typedName (bytes : byte[]) : string =
+  System.Text.Encoding.UTF8.GetString bytes
+  |> String.collect (fun c ->
+    if c = '\u007f' then "^?"
+    elif c < ' ' then "^" + string (char (int c + 64))
+    else string c)
+
+/// What a wait names the slice after it when all it said was that stdin has something to read.
+let stdinReadable = "Readable"
+
+/// A read of stdin brought <param bytes>: they name the slice when its wait only said
+/// `stdinReadable`.
+let readStdin (bytes : byte[]) : unit =
+  match session with
+  | Some s when bytes.Length > 0 ->
+    lock sync (fun () ->
+      if s.nextInput = stdinReadable then s.nextInput <- typedName bytes)
+  | _ -> ()
+
 /// End the run: close the last slice (unless the run ended waiting for input), turn counting
 /// off and hand back every slice, in order.
 let finish () : list<Slice> =

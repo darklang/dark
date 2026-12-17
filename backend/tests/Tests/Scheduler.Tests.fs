@@ -237,20 +237,6 @@ let private budgetYields =
 /// What the terminal sends for the x key.
 let private aKey : byte[] = "x"B
 
-/// A fake terminal: one x, once its gate opens, and nothing for any bounded read.
-let private fakeTerminal (gate : int64) : int -> bool -> HE.InputRead =
-  let sent = ref false
-  fun waitMs unbounded ->
-    if unbounded && not sent.Value then
-      if (Gates.wait gate).Wait(max 1 waitMs) then
-        sent.Value <- true
-        HE.InputRead.Typed aKey
-      else
-        HE.InputRead.Nothing
-    else
-      Thread.Sleep(max 1 waitMs)
-      HE.InputRead.Nothing
-
 /// `Stdlib.Cli.Stdin.KeyRead` for the x key: what Dark decodes `aKey` to.
 let private expectX (keyRead : RT.Dval) (what : string) : unit =
   match keyRead with
@@ -281,33 +267,25 @@ let private unkeptResultIsNotKept =
 let private hostAwaitTimerOrKey =
   testTask
     "hostAwait [Key; Timer 10] answers Timer with no key, Key when one was pushed first" {
+    // stdin is not a terminal here, so only pushed keys arrive
     let state = onVirtualClock (executionStateFor pmPT false)
-    // A fake key source stands in for the terminal: it blocks until a gate opens and then
-    // yields one key, which nothing does in this test, so only pushed keys arrive.
-    Gates.reset ()
-    HE.sources.readInput <- Some(fakeTerminal 30L)
-    try
-      let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
-      let program =
-        "(Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.Key, Stdlib.Host.EventSpec.Timer(10) ])).event"
-      let! (timedOut : Scheduler.Process) = spawn s state program
-      let! result = runOnThread s timedOut
-      match expectOk result "the timer await" with
-      | RT.DEnum(_, _, _, "Timer", []) -> ()
-      | other -> failtest $"expected Timer, got {other}"
+    let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
+    let program =
+      "(Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.Key, Stdlib.Host.EventSpec.Timer(10) ])).event"
+    let! (timedOut : Scheduler.Process) = spawn s state program
+    let! result = runOnThread s timedOut
+    match expectOk result "the timer await" with
+    | RT.DEnum(_, _, _, "Timer", []) -> ()
+    | other -> failtest $"expected Timer, got {other}"
 
-      // The key is pushed before the process runs, so it is waiting when the subscription
-      // is made and wins over the timer.
-      let! (keyed : Scheduler.Process) = spawn s state program
-      s.PushEvent(HE.HostEvent.Key aKey)
-      let! result = runOnThread s keyed
-      match expectOk result "the key await" with
-      | RT.DEnum(_, _, _, "Key", [ k ]) -> expectX k "the pushed key"
-      | other -> failtest $"expected Key, got {other}"
-    finally
-      HE.sources.readInput <- None
-      // The reader thread is parked on the gate; let it finish rather than leave it for the run.
-      Gates.release 30L
+    // The key is pushed before the process runs, so it is waiting when the subscription
+    // is made and wins over the timer.
+    let! (keyed : Scheduler.Process) = spawn s state program
+    s.PushEvent(HE.HostEvent.Key aKey)
+    let! result = runOnThread s keyed
+    match expectOk result "the key await" with
+    | RT.DEnum(_, _, _, "Key", [ k ]) -> expectX k "the pushed key"
+    | other -> failtest $"expected Key, got {other}"
   }
 
 
@@ -3322,34 +3300,59 @@ let private eventWakesAParkedProcess =
   testTask
     "an event taken while the loop drains its queue wakes the process it is for" {
     let state = executionStateFor pmPT false
-    Gates.reset ()
-    HE.sources.readInput <- Some(fakeTerminal 31L)
-    try
-      let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
-      let! (p : Scheduler.Process) =
-        spawn
-          s
-          state
-          "(Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.Key ])).event"
-      let running = runOnThread s p
-      waitFor "parked" (fun () ->
-        match p.status with
-        | Scheduler.Parked _ -> true
-        | _ -> false)
-      // Behind a wake, so the key is taken from the queue while the loop drains it rather than
-      // where it blocks.
-      s.PushEvent HE.HostEvent.Wake
-      s.PushEvent(HE.HostEvent.Key aKey)
-      let! first = Task.WhenAny(running, Task.Delay giveUpAfter)
-      if not (obj.ReferenceEquals(first, running)) then
-        failtest "the process stayed parked after its key arrived"
-      let! result = running
-      match expectOk result "the key await" with
-      | RT.DEnum(_, _, _, "Key", [ k ]) -> expectX k "the pushed key"
-      | other -> failtest $"expected Key, got {other}"
-    finally
-      HE.sources.readInput <- None
-      Gates.release 31L
+    let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
+    let! (p : Scheduler.Process) =
+      spawn
+        s
+        state
+        "(Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.Key ])).event"
+    let running = runOnThread s p
+    waitFor "parked" (fun () ->
+      match p.status with
+      | Scheduler.Parked _ -> true
+      | _ -> false)
+    // Behind a wake, so the key is taken from the queue while the loop drains it rather than
+    // where it blocks.
+    s.PushEvent HE.HostEvent.Wake
+    s.PushEvent(HE.HostEvent.Key aKey)
+    let! first = Task.WhenAny(running, Task.Delay giveUpAfter)
+    if not (obj.ReferenceEquals(first, running)) then
+      failtest "the process stayed parked after its key arrived"
+    let! result = running
+    match expectOk result "the key await" with
+    | RT.DEnum(_, _, _, "Key", [ k ]) -> expectX k "the pushed key"
+    | other -> failtest $"expected Key, got {other}"
+  }
+
+/// The watcher reads nothing: it says a descriptor has something, once, and the reader reads it.
+let private watcherSaysWhenReadable =
+  testTask
+    "a wait on a descriptor is told once it has something to read, and nothing before" {
+    use pipe =
+      new System.IO.Pipes.AnonymousPipeServerStream(
+        System.IO.Pipes.PipeDirection.Out
+      )
+    use reader =
+      new System.IO.Pipes.AnonymousPipeClientStream(
+        System.IO.Pipes.PipeDirection.In,
+        pipe.ClientSafePipeHandle
+      )
+    let fd = int (reader.SafePipeHandle.DangerousGetHandle())
+    let q = HE.Queue()
+    HE.Shared.requestReadable q fd
+    let anything (q : HE.Queue) =
+      let mutable ev = HE.HostEvent.Wake
+      q.TryTake(&ev)
+    do! Task.Delay 100
+    Expect.isFalse (anything q) "nothing before anything was written"
+    pipe.Write([| 1uy |], 0, 1)
+    pipe.Flush()
+    let told = Task.Run(fun () -> q.Take())
+    let! first = Task.WhenAny(told, Task.Delay giveUpAfter)
+    if not (obj.ReferenceEquals(first, told)) then
+      failtest "nothing said the descriptor was readable"
+    Expect.equal told.Result (HE.HostEvent.Readable fd) "told which descriptor"
+    Expect.equal (reader.ReadByte()) 1 "and the byte is still there to read"
   }
 
 let private runHereResumesHere =
@@ -3514,6 +3517,7 @@ let tests =
         budgetYields
         unkeptResultIsNotKept
         hostAwaitTimerOrKey
+        watcherSaysWhenReadable
         syscallPollDoesNotBlock
         readLineDoesNotBlock
         accessIsPerProcess

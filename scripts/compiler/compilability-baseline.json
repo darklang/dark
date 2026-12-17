@@ -23,6 +23,7 @@
   "Darklang.Stdlib.Exec.stop",
   "Darklang.Stdlib.Host.await",
   "Darklang.Stdlib.Host.begin",
+  "Darklang.Stdlib.Host.wait",
   "Darklang.Stdlib.HttpClient.client",
   "Darklang.Stdlib.HttpClient.delete",
   "Darklang.Stdlib.HttpClient.get",

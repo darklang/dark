@@ -167,17 +167,19 @@ has posted, so it is exclusive, not shared.
 ## The event queue and its sources
 
 `LibExecution/HostEvents.fs`. One `Queue` per scheduler; one console and one
-store per OS process, so the reader thread and the store poll are
+store per OS process, so the descriptor watcher and the store poll are
 process-wide (`HostEvents.Shared`) and deliver to whichever queue asked:
 
-- `Key(Bytes)`: from the stdin reader thread, the terminal's raw bytes; Dark
-  (`Stdlib.Cli.Stdin.Input`) decodes them. It starts on the first
-  `Key` subscription and does one read per request, delivered to the queue
-  that requested it (requests from several schedulers are served oldest
-  first, one read in flight), so a trace that never waits on a key never
-  touches the console, and nothing eats keys meant for a `readLine` after a
-  TUI has quit. Redirected stdin never starts it: `readKey` answers Escape at
-  once, as it always did.
+- `Readable fd`, `Resized`: from the descriptor watcher thread, which polls the
+  descriptors queues asked about and tells each once one has something to
+  read, or the terminal was resized. It reads nothing: `Stdlib.Host.wait`
+  reads the terminal itself and `Stdlib.Cli.Stdin.Input` decodes the bytes, so
+  nothing eats keys meant for a `readLine` after a TUI has quit. It starts on
+  the first such subscription, so a trace that never waits on a key never
+  polls the console. Readiness nobody is waiting for is dropped; the next wait
+  finds it again.
+- `Key(Bytes)`: bytes the host read itself, pushed: a test pressing keys, or a
+  browser tab's. Kept for the next `Key` subscriber when nobody is waiting.
 - `Timer id`: a one-shot `System.Threading.Timer` armed per `Timer ms` spec,
   disposed when something else satisfies the subscription; a late fire posts
   an id nobody wants and is dropped.
@@ -203,25 +205,29 @@ and for the HTTP server's listener), so only what it answers lands there. A
 continuation posted after the loop has left runs on the pool. The CLI's main
 thread waits the same way (`HostEvents.runHere`) rather than blocking on a task.
 
-The sources `LibExecution` cannot provide itself (the console, the store) are
-installed by the host: `Stdin.fs` installs the terminal reader, `Cli.fs` the store
+The sources `LibExecution` cannot provide itself (stdin's lines, the store) are
+installed by the host: `Stdin.fs` installs the stdin line reader, `Cli.fs` the store
 version.
 
 ## `Host.await`, the contract
 
 ```
 module Darklang.Stdlib.Host
-type EventSpec = Key | StoreChanged | Timer(ms: Int64) | ExecDone(id: Uuid)
-type Event = Key(KeyRead) | StoreChanged(LanguageTools.Live.Change) | Timer | ExecDone(id: Uuid)
+type EventSpec = Key | Readable(fd: Int64) | Resized | StoreChanged | Timer(ms: Int64) | ExecDone(id: Uuid) | ...
+type Event<'change> = Key(KeyRead) | Readable(fd: Int64) | StoreChanged('change) | Timer | ExecDone(id: Uuid) | ...
 type Watch = { store: LanguageTools.Live.Watch; input: Cli.Stdin.Input.Pending }
-type Awaited = { watch: Watch; event: Event }
+type Awaited = { watch: Watch; event: Event<LanguageTools.Live.Change> }
 let begin(): Watch
 let await(watch: Watch, specs: List<EventSpec>): Awaited
+let wait(input: Cli.Stdin.Input.Pending, specs: List<EventSpec>): (Event<Unit> * Cli.Stdin.Input.Pending)
 ```
 
 Under the scheduler the calling process parks on the first spec to fire.
-Outside one (a plain `execute`) it blocks the thread, polling. A
-`StoreChanged` from the runtime carries nothing; `await` asks
+Outside one (a plain `execute`) it blocks the thread, polling. `wait` is the
+wait itself, with nothing of the store in it, so it compiles: a `Key` on a
+terminal is a wait for stdin to be readable (and for a resize), then a read,
+so `Builtin.hostAwait` waits on descriptors, timers and processes and darkc can
+do it as one poll. A `StoreChanged` from the runtime carries nothing; `await` asks
 `LanguageTools.Live.poll` what landed since `watch` and hands the loop the
 `Change` with the watch moved past it, and a move that carried no op (a config
 write) is absorbed. The watch also carries bytes read but not yet decoded, so a
@@ -1150,7 +1156,7 @@ What is deliberately not here, and where the seams are:
 - `Effects.readsOnly` is a name table with one entry. If a second builtin needs it, that
   is the moment to consider a real `HttpRead` effect and what it costs the policy
   language.
-- The stdin reader thread has not been checked on Windows.
+- The stdin line reader thread has not been checked on Windows.
 
 ---
 
@@ -1171,9 +1177,9 @@ rest of this file is what the system does; this section is how to move around in
   scheduler a trace nobody scheduled uses). `Scheduler.Current`/`CurrentProcess` are
   `AsyncLocal`s: a fresh thread sees `None` and takes the no-scheduler path.
 - `LibExecution/HostEvents.fs`: the queue (`Queue.Post`/`Take`/`ArmTimer`), the sources
-  (`sources.readInput`/`storeVersion`, installed from `Cli/Cli.fs` and
-  `Builtins.Cli/Libs/Stdin.fs`), `Shared.requestKey`/`watchStore` (one reader thread and
-  one store poll per OS process, demand-driven).
+  (`sources.readStdin`/`storeVersion`, installed from `Cli/Cli.fs` and
+  `Builtins.Cli/Libs/Stdin.fs`), `Shared.requestReadable`/`watchStore` (one descriptor
+  watcher and one store poll per OS process, demand-driven).
 - `LibExecution/Interpreter.fs`: `executeSync` is the loop, `awaitOf` turns a bail into
   a `StepOutcome`, `driveToEnd` is the unscheduled run; `invokeBuiltin` (the effect
   check, the replay lookup, `performRequested` for host requests, the read deferral

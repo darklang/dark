@@ -51,6 +51,9 @@ let entryText(branchId: Uuid, entry: LanguageTools.Exec.Entry): String =
 let eventSpecText(spec: Host.EventSpec): String =
   match spec with
   | Key -> "a key"
+  | Readable(0) -> "input"
+  | Readable(fd) -> $"descriptor {display(fd)} to be readable"
+  | Resized -> "the terminal to be resized"
   | StoreChanged -> "a store change"
   | Timer(ms) -> $"a timer ({display(ms)} ms)"
   | ExecDone(id) -> $"process {Text.shortId(id)} to finish"
