@@ -352,20 +352,6 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    { name = fn "stringIsEmpty" 0
-      typeParams = []
-      parameters = [ Param.make "s" TString "" ]
-      returnType = TBool
-      description = "Returns true if <param s> is the empty string"
-      fn =
-        (function
-        | _, _, _, [| DString s |] -> (DBool(s.Length = 0))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
     { name = fn "stringStartsWith" 0
       typeParams = []
       parameters =
@@ -421,24 +407,6 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    { name = fn "stringTrim" 0
-      typeParams = []
-      parameters = [ Param.make "str" TString "" ]
-      returnType = TString
-      description =
-        "Returns a copy of <param str> with all leading and trailing whitespace "
-        + "removed. 'whitespace' here means all Unicode characters with the "
-        + "{{White_Space}} property, which includes {{\" \"}}, {{\"\\t\"}} and "
-        + "{{\"\\n\"}}"
-      fn =
-        (function
-        | _, _, _, [| DString toTrim |] -> toTrim.Trim() |> DString
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
     { name = fn "stringTrimStart" 0
       typeParams = []
       parameters = [ Param.make "str" TString "" ]
@@ -469,26 +437,6 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | _, _, _, [| DString toTrim |] -> (DString(toTrim.TrimEnd()))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "stringContains" 0
-      typeParams = []
-      parameters =
-        [ Param.make "lookingIn" TString "The string to search within"
-          Param.make "searchingFor" TString "The substring to look for" ]
-      returnType = TBool
-      description =
-        "Returns {{true}} if <param lookingIn> contains <param searchingFor> as whole characters "
-        + "(extended grapheme clusters): half a flag, or the plain emoji inside a skin-tone one, "
-        + "does not count."
-      fn =
-        (function
-        | _, _, _, [| DString lookingIn; DString searchingFor |] ->
-          (DBool(searchingFor = "" || String.egcIndexOf lookingIn searchingFor >= 0))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty

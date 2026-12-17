@@ -901,7 +901,7 @@ is checked again.
   like any other, unless it only orchestrates (applies a callable, awaits);
   `isLogged` in `Interpreter.fs` is the rule. Every pure builtin answers the
   same twice on the same inputs; Dark's dict is an ordered map, so enumeration is deterministic.
-  `uuidGenerate` declares `Random` and is in the log.
+  `bigIntRandom`, which `Uuid.generate` draws from, declares `Random` and is in the log.
 
 Tested in `packages/darklang/tests/cli/traceVerbs.dark`, through the CLI: record and
 resume, fork at a position, replay after an edit, a spawn resuming with its child's own

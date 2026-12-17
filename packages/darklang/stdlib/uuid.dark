@@ -12,14 +12,59 @@ impl Display for ParseError =
 
 /// Generate a new <type Uuid> v4 according to RFC 4122
 let generate(): Uuid =
-  Builtin.uuidGenerate()
+  __fromBits(__random() & -61441 | 16384, __random())
 
 
 /// Generate a new <type Uuid> v7 according to RFC 9562. It starts with the
 /// current Unix time in milliseconds, so the text of one made later sorts
 /// after the text of one made earlier, to the millisecond.
 let generateV7(): Uuid =
-  Builtin.uuidGenerateV7()
+  let ms = DateTime.toMilliseconds(DateTime.now())
+  __fromBits(ms << 16 | __random() & 4095 | 28672, __random())
+
+
+let __random(): Int64 =
+  Int64.random(Int64.minValue, Int64.maxValue)
+
+
+val __hexDigits = [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f" ]
+
+val __hexBytes = List.flatMap(__hexDigits, fun hi -> List.map(__hexDigits, fun lo -> hi + lo))
+
+
+let __byte(bits: Int64, shift: Int64): String =
+  List.getAt(__hexBytes, bits >> shift & 255) |> Option.withDefault("00")
+
+
+/// The uuid whose 128 bits are <param hi> then <param lo>, with the RFC variant bits set in <param lo>.
+let __fromBits(hi: Int64, lo: Int64): Uuid =
+  let lo = lo & 4611686018427387903 | -9223372036854775808
+  let text =
+    __byte(hi, 56)
+    + __byte(hi, 48)
+    + __byte(hi, 40)
+    + __byte(hi, 32)
+    + "-"
+    + __byte(hi, 24)
+    + __byte(hi, 16)
+    + "-"
+    + __byte(hi, 8)
+    + __byte(hi, 0)
+    + "-"
+    + __byte(lo, 56)
+    + __byte(lo, 48)
+    + "-"
+    + __byte(lo, 40)
+    + __byte(lo, 32)
+    + __byte(lo, 24)
+    + __byte(lo, 16)
+    + __byte(lo, 8)
+    + __byte(lo, 0)
+
+  match parse(text) with
+  | Ok(uuid) -> uuid
+  // never: the text is always 36 hex digits and dashes
+  | Error(_) -> generate()
 
 
 /// Parse a <type Uuid> of form {{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}}

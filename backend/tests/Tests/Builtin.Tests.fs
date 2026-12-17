@@ -583,7 +583,6 @@ let private hiddenStateBuiltins : Set<string> =
       "syscallFlock"
       "tracesRecording"
       "localDbPath"
-      "cliGetLogDir"
       "cliTerminalSize"
       "cliTerminalIsatty"
       "runtimeChildBufferSet"

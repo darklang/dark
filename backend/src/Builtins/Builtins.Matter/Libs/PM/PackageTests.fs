@@ -466,26 +466,6 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       callEffects = set [ Effect.Native ]
       deprecated = NotDeprecated }
 
-    { name = fn "pmTestResultGet" 0
-      typeParams = []
-      parameters = [ Param.make "key" (resultKeyType ()) "Which stored result" ]
-      returnType = TypeReference.option TString
-      description =
-        "The outcome `dark test run` stored under <param key>, or None if it has none. "
-        + "The store does not interpret the outcome."
-      fn =
-        (function
-        | _, _, _, [| keyDval |] ->
-          match resultKeyFromDT keyDval with
-          | Some key ->
-            let outcome = LibDB.TestResults.get key
-            outcome |> Option.map DString |> Dval.option KTString
-          | None -> incorrectArgs ()
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.PackageRead ]
-      deprecated = NotDeprecated }
-
     { name = fn "pmTestResultGetMany" 0
       typeParams = []
       parameters =

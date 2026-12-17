@@ -408,7 +408,9 @@ module Test =
 
   /// The outcome stored under <param key>, as the runner serialized it.
   let storedResult(key: ResultKey): Option<String> =
-    Builtin.pmTestResultGet(key)
+    match storedResults([ key ]) with
+    | [outcome] -> outcome
+    | _ -> None
 
 
   /// <fn storedResult> for each of <param keys>, in order, in one read.

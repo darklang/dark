@@ -341,9 +341,9 @@ let private suspendThenResume =
           let log = Traces.log e.id
           Expect.equal
             (log
-             |> List.filter (fun (_, _, _, call) -> call.builtin = "uuidGenerate")
+             |> List.filter (fun (_, _, _, call) -> call.builtin = "bigIntRandom")
              |> List.length)
-            1
+            2
             "the log has the first uuid and nothing after the pause"
           // The interrupted run goes on (in the CLI it would have exited) and must not
           // overwrite what the suspend stored.
@@ -384,12 +384,12 @@ let private aChildLoggedBeforeItsSpawnStillReplays =
     let call builtin spawned : LibDB.Tracing.RecordedCall =
       { builtin = builtin; args = None; spawned = spawned }
     let log =
-      [ child, 0L, RT.Tracing.ReplayStep.Serve childValue, call "uuidGenerate" None
+      [ child, 0L, RT.Tracing.ReplayStep.Serve childValue, call "bigIntRandom" None
         parent, 0L, RT.Tracing.ReplayStep.PerformOnce, call "execSpawn" (Some child)
         parent,
         1L,
         RT.Tracing.ReplayStep.Serve(RT.DString "the parent's uuid"),
-        call "uuidGenerate" None ]
+        call "bigIntRandom" None ]
     let tracer =
       LibDB.Tracing.createReplayTracer
         RT.Tracing.defaultCaps
@@ -407,7 +407,7 @@ let private aChildLoggedBeforeItsSpawnStillReplays =
     | other -> failtest $"the expression was not handed its own spawn: {other}"
     let spawned = expression.forProcess (System.Guid.NewGuid())
     let childOrd = spawned.nextEffect ()
-    match spawned.replayEffect childOrd "uuidGenerate" [||] with
+    match spawned.replayEffect childOrd "bigIntRandom" [||] with
     | RT.Tracing.ReplayStep.Serve v ->
       Expect.equal v childValue "the child replays the recorded child's uuid"
     | other -> failtest $"the child was not answered from its log: {other}"

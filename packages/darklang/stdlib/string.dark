@@ -10,7 +10,7 @@ val newline = "\n"
 
 /// Returns {{true}} if <param s> is the empty string {{""}}
 let isEmpty(s: String): Bool =
-  Builtin.stringIsEmpty(s)
+  s == ""
 
 
 /// Iterate over each Char (EGC, not byte) in the string, performing the
@@ -273,7 +273,7 @@ let random(length: Int64): String =
 /// Checks if <param lookingIn> contains <param searchingFor> as whole Chars (EGC, not
 /// byte): {{contains "👍🏽" "👍"}} is {{false}}, and so is finding half of a flag.
 let contains(lookingIn: String, searchingFor: String): Bool =
-  Builtin.stringContains(lookingIn, searchingFor)
+  __indexOf(lookingIn, searchingFor) >= 0
 
 
 type IndexError =
@@ -376,7 +376,7 @@ let padEnd(string: String, padWith: Char, goalLength: Int64): String =
 /// {{White_Space}} property, which includes {{" "}}, {{"\t"}} and
 /// {{"\n"}}.
 let trim(str: String): String =
-  Builtin.stringTrim(str)
+  trimStart(trimEnd(str))
 
 
 /// Returns a copy of <param str> with all leading whitespace removed. 'whitespace'
@@ -434,8 +434,13 @@ let stripSuffix(subject: String, suffix: String): Option<String> =
 /// if <param searchFor> does not occur. Matches whole Chars only: {{"👍"}} is not found
 /// in {{"👍🏽"}}.
 let indexOf(str: String, searchFor: String): Option<Int64> =
-  let idx = Builtin.stringIndexOf(str, searchFor)
+  let idx = __indexOf(str, searchFor)
   if idx == -1 then None else Some(idx)
+
+
+/// <fn indexOf>, -1 where it is None.
+let __indexOf(str: String, searchFor: String): Int64 =
+  Builtin.stringIndexOf(str, searchFor)
 
 
 /// Returns {{Some index}} of the last <param searchFor> in <param str>, counted in Chars
