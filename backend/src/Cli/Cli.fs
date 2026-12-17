@@ -526,6 +526,9 @@ let private runCli (args : string[]) : int =
       LibDB.PolicyStore.seedInstanceIfMissing
         protectedPaths
         LibExecution.Permissions.Policy.defaultInstance
+      |> List.iter (eprintfn "note: %s")
+      LibDB.PolicyStore.problem protectedPaths
+      |> Option.iter (eprintfn "warning: %s")
     with e ->
       eprintfn
         "warning: could not initialize %s (%s); host effects are denied this run"

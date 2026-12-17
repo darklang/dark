@@ -129,6 +129,7 @@ let main (args : string array) : int =
     LibDB.PolicyStore.seedInstanceIfMissing
       TestUtils.TestUtils.testHost.protectedPaths
       LibExecution.Permissions.Policy.defaultInstance
+    |> ignore<List<string>>
     System.AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
       try
         System.IO.Directory.Delete(policyDir, true)

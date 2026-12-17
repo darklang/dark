@@ -52,8 +52,15 @@ let private scopedEntries
 
 let private magic = "DARK-POLICIES"
 
-/// Only the current policy format is supported; other versions are rejected.
+/// The format this build writes. Startup upgrades a file in an older one it can read
+/// ([readOlder]); anything older is named in a warning ([problem]).
 let formatVersion = 13
+
+/// Format 12 is this one without expiries.
+let previousFormatVersion = 12
+
+/// The oldest format whose rules can be carried over.
+let oldestReadableFormat = 9
 
 let private fileName = "policies.bin"
 
@@ -149,12 +156,13 @@ let fromBytes (bytes : byte[]) : Store =
   if String.read reader <> magic then
     raiseFormatError "Invalid policy store magic"
   let version = reader.ReadInt32()
-  if version <> formatVersion then
+  if version <> formatVersion && version <> previousFormatVersion then
     raiseFormatError $"Unsupported policy store version: {version}"
   let instance = PolicyBin.read reader
   let approvals =
     readEntries reader "approval" (readScopedKey "approval") readApproval
-  let expiries = List.read reader readExpiry
+  let expiries =
+    if version = previousFormatVersion then [] else List.read reader readExpiry
   if stream.Position <> stream.Length then
     raiseFormatError "Trailing bytes in policy store"
   { instance = instance; approvals = approvals; expiries = expiries }
@@ -173,6 +181,44 @@ let storedVersion (bytes : byte[]) : Option<int> =
     if String.read reader = magic then Some(reader.ReadInt32()) else None
   with _ ->
     None
+
+/// A file in an older format this build can read, as a store, and a line for each thing that
+/// could not be carried over. Format 9 wrote rules another way and kept approvals in a shape
+/// nothing reads now: its rules carry over, its approvals don't.
+let readOlder (bytes : byte[]) : Option<Store * List<string>> =
+  match storedVersion bytes with
+  | Some version when version = previousFormatVersion -> Some(fromBytes bytes, [])
+  | Some 9 ->
+    use stream = new MemoryStream(bytes)
+    use reader = new BinaryReader(stream)
+    String.read reader |> ignore<string>
+    reader.ReadInt32() |> ignore<int>
+    let instance, dropped = PolicyBin.readFormat9 reader
+    // Package policies, function pins and approved roots followed, each starting with its
+    // size: all empty is all zeros.
+    let rest = reader.ReadBytes(int (stream.Length - stream.Position))
+    let approvals =
+      if Array.exists (fun b -> b <> 0uy) rest then
+        [ "remembered approvals are not carried over; Dark asks again" ]
+      else
+        []
+    Some(
+      { empty with instance = instance },
+      (dropped |> List.map (fun d -> $"dropped {d}")) @ approvals
+    )
+  | _ -> None
+
+let private startAgain =
+  "Move it aside, then run `dark permissions profile default --yes` to start again from the default permissions."
+
+/// Why a policy file this build can't use grants nothing, naming <param where>.
+let private unusable (where : string) (bytes : byte[]) : string =
+  match storedVersion bytes with
+  | Some version when version > formatVersion ->
+    $"The policy file {where} is from a newer Dark (format {version}; this build reads {oldestReadableFormat} to {formatVersion}), so nothing is allowed. {startAgain}"
+  | Some version when version < oldestReadableFormat ->
+    $"The policy file {where} is from an older Dark (format {version}; this build reads {oldestReadableFormat} to {formatVersion}), so nothing is allowed. {startAgain}"
+  | _ -> $"The policy file {where} is damaged, so nothing is allowed. {startAgain}"
 
 // ── file access ───────────────────────────────────────────────────────────────
 
@@ -266,18 +312,10 @@ let private getForWrite (paths : ProtectedPaths) : Store =
     try
       fromBytes bytes
     with _ ->
-      match storedVersion bytes with
-      // These three are store conditions, not internal errors: each is the state of a file the
-      // person can deal with once told, so each prints as its sentence. The path is the real one;
-      // the policy directory moves with the store, so `~/.darklang/policy` is not always it.
-      | Some version when version <> formatVersion ->
-        Exception.raiseStoreCondition
-          $"The policy file uses unsupported format {version}; this build reads only format {formatVersion}. Move {where} aside and configure a fresh policy."
-          []
-      | _ ->
-        Exception.raiseStoreCondition
-          $"The policy file is damaged and will not be overwritten. Move {where} aside (the approvals in it are lost) and retry."
-          []
+      // A store condition, not an internal error: the state of a file the person can deal with
+      // once told. The path is the real one; the policy directory moves with the store, so
+      // `~/.darklang/policy` is not always it.
+      Exception.raiseStoreCondition (unusable where bytes) []
   | LocalFile.Unreadable error ->
     // The reason in a few words, not the exception: interpolating it printed a .NET stack trace.
     let why =
@@ -362,30 +400,101 @@ type SeedAction =
   | Leave
   /// Write the usable default instance policy and stamp the marker.
   | WriteDefault
+  /// Rewrite a file in the previous format in this one, keeping every grant, with the old
+  /// file beside it.
+  | Upgrade
 
-/// Seed only a fresh installation. Existing files are never converted or
-/// replaced; missing files in initialized installations grant nothing.
+/// Seed only a fresh installation, and upgrade a file in an older format [readOlder] reads.
+/// Other files are never converted or replaced; missing files in initialized installations
+/// grant nothing.
 let seedAction (file : LocalFile.ReadResult) (initialized : bool) : SeedAction =
   match file with
   | LocalFile.Missing when not initialized -> SeedAction.WriteDefault
+  | LocalFile.Read bytes when
+    (match storedVersion bytes with
+     | Some version -> version = 9 || version = previousFormatVersion
+     | None -> false)
+    ->
+    SeedAction.Upgrade
   | _ -> SeedAction.Leave
+
+/// Where an upgrade keeps the file it replaced: `policies.bin.format-<n>`, never over another.
+let private keptName (paths : ProtectedPaths) (version : int) : string =
+  let free name =
+    match LocalFile.read paths name with
+    | LocalFile.Missing -> true
+    | _ -> false
+  Seq.initInfinite (fun n -> n)
+  |> Seq.map (fun n ->
+    if n = 0 then
+      $"{fileName}.format-{version}"
+    else
+      $"{fileName}.format-{version}-{n + 1}")
+  |> Seq.find free
 
 /// Apply [seedAction] to the policy file, once at startup. The common case,
 /// a current file, is decided from a plain read so that a read-only home (a
 /// sandbox, a shared account) can still run read-only commands; the lock,
 /// which creates and secures the directory, is taken only when there is
 /// something to write, and the classification is repeated under it.
-let seedInstanceIfMissing (paths : ProtectedPaths) (instance : P.Policy) : unit =
+///
+/// Answers what to tell the person: an upgrade, and anything it could not carry over.
+let seedInstanceIfMissing
+  (paths : ProtectedPaths)
+  (instance : P.Policy)
+  : List<string> =
   match seedAction (LocalFile.read paths fileName) (isInitialized paths) with
-  | SeedAction.Leave -> ()
+  | SeedAction.Leave -> []
   | _ ->
     LocalFile.withExclusiveLock paths (fun () ->
       let file = LocalFile.read paths fileName
-      match seedAction file (isInitialized paths) with
-      | SeedAction.Leave -> ()
-      | SeedAction.WriteDefault ->
+      match seedAction file (isInitialized paths), file with
+      | SeedAction.WriteDefault, _ ->
         writeFile paths { empty with instance = instance }
-        stampInitialized paths)
+        stampInitialized paths
+        []
+      | SeedAction.Upgrade, LocalFile.Read bytes ->
+        match
+          (try
+            readOlder bytes
+           with _ ->
+             None),
+          storedVersion bytes
+        with
+        | Some(store, notes), Some version ->
+          let kept = keptName paths version
+          LocalFile.writeAtomic paths kept bytes
+          writeFile paths store
+          let where = LocalFile.path paths fileName |> Result.defaultValue fileName
+          $"upgraded the policy file {where} from format {version} to {formatVersion}; the old one is kept as {kept}"
+          :: notes
+        // a damaged file is left for [problem] to name
+        | _ -> []
+      | _ -> [])
+
+/// Why the policy grants nothing, when that was no one's choice: a file in a format this build
+/// can't read, a damaged or unreadable one, or one deleted after it was made. Such a file reads as
+/// deny-all, so without this every refusal looks chosen.
+let problem (paths : ProtectedPaths) : Option<string> =
+  let where = LocalFile.path paths fileName |> Result.defaultValue fileName
+  match LocalFile.read paths fileName with
+  | LocalFile.Read bytes ->
+    try
+      fromBytes bytes |> ignore<Store>
+      None
+    with _ ->
+      Some(unusable where bytes)
+  | LocalFile.Unreadable error ->
+    let why =
+      match error with
+      | :? System.UnauthorizedAccessException -> "permission denied"
+      | e -> e.Message
+    Some($"The policy file {where} can't be read ({why}), so nothing is allowed.")
+  | LocalFile.Missing when isInitialized paths ->
+    Some(
+      $"The policy file {where} is missing, so nothing is allowed. `dark permissions profile default --yes` starts again from the default permissions."
+    )
+  | LocalFile.Missing -> None
 
 // ── approval metadata fingerprint ─────────────────────────────────────────────
 // The fingerprint records the builtin-effect classification used for each
