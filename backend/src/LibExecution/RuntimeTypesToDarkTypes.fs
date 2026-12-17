@@ -1942,6 +1942,71 @@ module RuntimeError =
         RuntimeError.CLIs.NonIntReturned(Dval.fromDT actualReturned)
       | _ -> Exception.raiseInternal "Invalid CLIs.Error" []
 
+  module Denials =
+    module P = LibExecution.Permissions
+
+    let private case
+      (hash : string)
+      (caseName : string)
+      (fields : List<Dval>)
+      : Dval =
+      let typeName = FQTypeName.fqPackage hash
+      DEnum(typeName, typeName, [], caseName, fields)
+    let private reasonType () =
+      PackageRefs.Type.LanguageTools.RuntimeTypes.RuntimeError.Denials.reason ()
+    let private layerType () =
+      PackageRefs.Type.LanguageTools.RuntimeTypes.RuntimeError.Denials.layer ()
+    let private suggestionType () =
+      PackageRefs.Type.LanguageTools.RuntimeTypes.RuntimeError.Denials.suggestion ()
+
+    let reasonToDT (reason : P.PolicyDenial) : Dval =
+      match reason with
+      | P.PolicyDenial.ExplicitlyDenied -> case (reasonType ()) "ExplicitlyDenied" []
+      | P.PolicyDenial.NotAllowed -> case (reasonType ()) "NotAllowed" []
+
+    let reasonFromDT (d : Dval) : P.PolicyDenial =
+      match d with
+      | DEnum(_, _, [], "ExplicitlyDenied", []) -> P.PolicyDenial.ExplicitlyDenied
+      | DEnum(_, _, [], "NotAllowed", []) -> P.PolicyDenial.NotAllowed
+      | _ -> Exception.raiseInternal "Invalid Denials.Reason" [ "d", d ]
+
+    let layerToDT (layer : P.Layer) : Dval =
+      match layer with
+      | P.Layer.Instance -> case (layerType ()) "Instance" []
+      | P.Layer.Run -> case (layerType ()) "Run" []
+      | P.Layer.Package name -> case (layerType ()) "Package" [ DString name ]
+      | P.Layer.Value name -> case (layerType ()) "Value" [ DString name ]
+
+    let layerFromDT (d : Dval) : P.Layer =
+      match d with
+      | DEnum(_, _, [], "Instance", []) -> P.Layer.Instance
+      | DEnum(_, _, [], "Run", []) -> P.Layer.Run
+      | DEnum(_, _, [], "Package", [ DString name ]) -> P.Layer.Package name
+      | DEnum(_, _, [], "Value", [ DString name ]) -> P.Layer.Value name
+      | _ -> Exception.raiseInternal "Invalid Denials.Layer" [ "d", d ]
+
+    let suggestionToDT (suggestion : P.Suggestion) : Dval =
+      match suggestion with
+      | P.Suggestion.Paste rule -> case (suggestionType ()) "Paste" [ DString rule ]
+      | P.Suggestion.Process(rule, executableRule) ->
+        case (suggestionType ()) "Process" [ DString rule; DString executableRule ]
+      | P.Suggestion.NoRule -> case (suggestionType ()) "NoRule" []
+      | P.Suggestion.File(rule, folderRule, profile) ->
+        case
+          (suggestionType ())
+          "File"
+          [ DString rule; DString folderRule; DString profile ]
+
+    let suggestionFromDT (d : Dval) : P.Suggestion =
+      match d with
+      | DEnum(_, _, [], "Paste", [ DString rule ]) -> P.Suggestion.Paste rule
+      | DEnum(_, _, [], "Process", [ DString rule; DString executableRule ]) ->
+        P.Suggestion.Process(rule, executableRule)
+      | DEnum(_, _, [], "NoRule", []) -> P.Suggestion.NoRule
+      | DEnum(_, _, [], "File", [ DString rule; DString folderRule; DString profile ]) ->
+        P.Suggestion.File(rule, folderRule, profile)
+      | _ -> Exception.raiseInternal "Invalid Denials.Suggestion" [ "d", d ]
+
   module TrustedCommands =
     let toDT (a : RuntimeError.TrustedCommands.Action) : Dval =
       let typeName =
@@ -2030,6 +2095,12 @@ module RuntimeError =
       | RuntimeError.CLI e -> "CLI", [ CLIs.toDT e ]
       | RuntimeError.TrustedCommandOnly action ->
         "TrustedCommandOnly", [ TrustedCommands.toDT action ]
+      | RuntimeError.PermissionDenied(resource, reason, layer, suggestion) ->
+        "PermissionDenied",
+        [ DString resource
+          Denials.reasonToDT reason
+          Denials.layerToDT layer
+          Denials.suggestionToDT suggestion ]
       | RuntimeError.UncaughtException(msg, metadata) ->
         "UncaughtException",
         [ DString msg
@@ -2101,6 +2172,17 @@ module RuntimeError =
     | DEnum(_, _, [], "CLI", [ e ]) -> RuntimeError.CLI(CLIs.fromDT e)
     | DEnum(_, _, [], "TrustedCommandOnly", [ action ]) ->
       RuntimeError.TrustedCommandOnly(TrustedCommands.fromDT action)
+    | DEnum(_,
+            _,
+            [],
+            "PermissionDenied",
+            [ DString resource; reason; layer; suggestion ]) ->
+      RuntimeError.PermissionDenied(
+        resource,
+        Denials.reasonFromDT reason,
+        Denials.layerFromDT layer,
+        Denials.suggestionFromDT suggestion
+      )
     | DEnum(_, _, [], "UncaughtException", [ DString msg; DList(_, Items(metadata)) ]) ->
       RuntimeError.UncaughtException(
         msg,

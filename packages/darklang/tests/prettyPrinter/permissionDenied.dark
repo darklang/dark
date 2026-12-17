@@ -1,0 +1,112 @@
+module Darklang.PrettyPrinter.Tests.PermissionDenied
+
+// What a permission denial says. Each expected text is what the denial said when F# wrote it.
+
+let say(
+  resource: String,
+  reason: LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason,
+  layer: LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer,
+  suggestion: LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion)
+  : String =
+  PrettyPrinter.RuntimeTypes.RuntimeError.toString(
+    SCM.Branch.mainBranchId,
+    LanguageTools.RuntimeTypes.RuntimeError.Error.PermissionDenied(
+      resource,
+      reason,
+      layer,
+      suggestion))
+
+
+test denials =
+  Test.all(
+    [ say(
+        "reading `/x y`",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.NotAllowed,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Instance,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.Paste(
+          "file read '/x y'"))
+      |> Test.equal(
+        "permission denied by instance policy:\n  reading `/x y` is not allowed.\n\nTo allow:\n  dark permissions allow file read '/x y'\n\nAgents:\n  Submit the exact allow command through your runner's approval flow.\n  The current approval mode applies.\n  After it succeeds, retry only if earlier side effects will not be repeated.")
+
+      say(
+        "reading `/x y`",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.ExplicitlyDenied,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Instance,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.Paste(
+          "file read '/x y'"))
+      |> Test.equal(
+        "permission denied by instance policy:\n  reading `/x y` is explicitly denied.\n\nRemove or narrow the matching deny rule. Show the rules:\n  dark permissions list")
+
+      say(
+        "reading `/d/f`",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.NotAllowed,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Instance,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.File(
+          "file read '/d/f'",
+          "file read '/d'",
+          "read-only '/d'"))
+      |> Test.equal(
+        "permission denied by instance policy:\n  reading `/d/f` is not allowed.\n\nTo allow:\n  dark permissions allow file read '/d/f'\n\nFor everything in its folder:\n  dark permissions allow file read '/d'\n\nPreview a policy for working in that folder:\n  dark permissions profile read-only '/d'\n  This replaces the whole instance policy; add --yes to apply it.\n\nAgents:\n  Submit the exact allow command through your runner's approval flow.\n  The current approval mode applies.\n  After it succeeds, retry only if earlier side effects will not be repeated.")
+
+      say(
+        "running `ls -l`",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.NotAllowed,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Instance,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.Process(
+          "process ls -l",
+          "process ls *"))
+      |> Test.equal(
+        "permission denied by instance policy:\n  running `ls -l` is not allowed.\n\nTo allow:\n  dark permissions allow process ls -l\n  This allows this exact command only.\n\nTo allow this program with any arguments:\n  dark permissions allow process ls *\nFor a shell, this allows any command run through that shell.\n\nAgents:\n  Submit the exact allow command through your runner's approval flow.\n  The current approval mode applies.\n  After it succeeds, retry only if earlier side effects will not be repeated.")
+
+      say(
+        "a raw POSIX operation",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.NotAllowed,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Instance,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.NoRule)
+      |> Test.equal(
+        "permission denied by instance policy:\n  a raw POSIX operation is not allowed.\n\nConfigure the instance policy.")
+
+      say(
+        "reading the clock",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.NotAllowed,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Run,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.Paste(
+          "clock"))
+      |> Test.equal(
+        "permission denied by run policy:\n  reading the clock is not allowed.\n\nStart the run with a broader permission policy.")
+
+      say(
+        "reading `HOME`",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.ExplicitlyDenied,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Package("Me.f"),
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.Paste(
+          "env read HOME"))
+      |> Test.equal(
+        "permission denied by the access of `Me.f`:\n  reading `HOME` is explicitly denied.\n\nIts remembered approval denies this. Review it with:\n  dark permissions show 'Me.f'")
+
+      say(
+        "reading `HOME`",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.NotAllowed,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Package(
+          "Me.it's"),
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.Paste(
+          "env read 'HO ME'"))
+      |> Test.equal(
+        "permission denied by the access of `Me.it's`:\n  reading `HOME` is not allowed.\n\nTo remember access for this function:\n  dark permissions approve --for 'Me.it'\\''s' 'env read '\\''HO ME'\\''' --yes")
+
+      say(
+        "a raw POSIX operation",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.NotAllowed,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Package("Me.f"),
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.NoRule)
+      |> Test.equal(
+        "permission denied by the access of `Me.f`:\n  a raw POSIX operation is not allowed.\n\nReview the function's permission requirements.")
+
+      say(
+        "reading the clock",
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason.NotAllowed,
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer.Value("Me.v"),
+        LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion.Paste(
+          "clock"))
+      |> Test.equal(
+        "permission denied by value `Me.v`:\n  reading the clock is not allowed.\n\nA `val` is evaluated once, when it is saved, so it cannot use effects. Make it a function to do this each time it is called.") ])

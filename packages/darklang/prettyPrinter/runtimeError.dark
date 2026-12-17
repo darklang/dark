@@ -784,6 +784,8 @@ module RuntimeError =
           $"code cannot change `{key}`, which decides what code may reach or what traces record. To change it yourself: `dark config set {key} on|off`"
 
       [ ES.String($"permission denied: {text}") ]
+    | PermissionDenied(resource, reason, layer, suggestion) ->
+      [ ES.String(permissionDenied(resource, reason, layer, suggestion)) ]
     | UncaughtException(msg, metadata) ->
       let withMetadata =
         match metadata with
@@ -797,6 +799,79 @@ module RuntimeError =
       List.concat([ ES.String("Uncaught exception: "), ES.String(msg) ], withMetadata)
     // Its own sentence and nothing else: it is a refusal, written for whoever ran the command.
     | Condition(message) -> [ ES.String(message) ]
+
+
+  /// What a permission denial says: what was refused, by which policy, and what would allow it.
+  /// Every rule and name it repeats is quoted as one shell token, so a pasted command can't run
+  /// anything the guest put in a path or URL.
+  let permissionDenied(
+    resource: String,
+    reason: LanguageTools.RuntimeTypes.RuntimeError.Denials.Reason,
+    layer: LanguageTools.RuntimeTypes.RuntimeError.Denials.Layer,
+    suggestion: LanguageTools.RuntimeTypes.RuntimeError.Denials.Suggestion)
+    : String =
+    let explicitly =
+      match reason with
+      | ExplicitlyDenied -> true
+      | NotAllowed -> false
+
+    let rule =
+      match suggestion with
+      | Paste(rule) -> Some(rule)
+      | File(rule, _, _) -> Some(rule)
+      | Process(rule, _) -> Some(rule)
+      | NoRule -> None
+
+    let by =
+      match layer with
+      | Instance -> "instance policy"
+      | Run -> "run policy"
+      | Package(name) -> $"the access of `{name}`"
+      | Value(name) -> $"value `{name}`"
+
+    let remedy =
+      match layer, suggestion with
+      | Instance, _ when explicitly ->
+        "Remove or narrow the matching deny rule. Show the rules:\n  dark permissions list"
+      | Instance, Paste(rule) -> $"To allow:\n  dark permissions allow {rule}"
+      | Instance, File(rule, folder, profile) ->
+        $"To allow:\n  dark permissions allow {rule}\n\n"
+        + $"For everything in its folder:\n  dark permissions allow {folder}\n\n"
+        + $"Preview a policy for working in that folder:\n  dark permissions profile {profile}\n"
+        + "  This replaces the whole instance policy; add --yes to apply it."
+      | Instance, Process(rule, executableRule) ->
+        $"To allow:\n  dark permissions allow {rule}\n"
+        + "  This allows this exact command only.\n\n"
+        + $"To allow this program with any arguments:\n  dark permissions allow {executableRule}\n"
+        + "For a shell, this allows any command run through that shell."
+      | Instance, NoRule -> "Configure the instance policy."
+      | Run, _ -> "Start the run with a broader permission policy."
+      | Package(name), _ when explicitly ->
+        "Its remembered approval denies this. Review it with:\n"
+        + $"  dark permissions show {LanguageTools.Permissions.quoteToken(name)}"
+      | Package(name), _ ->
+        match rule with
+        | Some(rule) ->
+          // approve parses the rule text again, so its own quotes are kept in one token
+          let target = LanguageTools.Permissions.quoteToken(name)
+          let spec = LanguageTools.Permissions.quoteToken(rule)
+          $"To remember access for this function:\n  dark permissions approve --for {target} {spec} --yes"
+        | None -> "Review the function's permission requirements."
+      | Value(_), _ ->
+        "A `val` is evaluated once, when it is saved, so it cannot use effects. "
+        + "Make it a function to do this each time it is called."
+
+    let runnerHint =
+      match layer, explicitly, rule with
+      | Instance, false, Some(_) ->
+        "\n\nAgents:\n"
+        + "  Submit the exact allow command through your runner's approval flow.\n"
+        + "  The current approval mode applies.\n"
+        + "  After it succeeds, retry only if earlier side effects will not be repeated."
+      | _ -> ""
+
+    let how = if explicitly then "explicitly denied" else "not allowed"
+    $"permission denied by {by}:\n  {resource} is {how}.\n\n{remedy}{runnerHint}"
 
 
   let toString(branchId: Uuid, e: LanguageTools.RuntimeTypes.RuntimeError.Error): String =

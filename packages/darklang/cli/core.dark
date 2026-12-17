@@ -611,13 +611,12 @@ module ExecutionError =
       entryDenial(accountID, branchId, commandLine, name, denied.resource, rule, denied.anyArgsRule)
     | _ ->
       match denied.error, denied.rule with
-      | UncaughtException(message, []), Some(rule)
-        when String.startsWith(message, "permission denied by instance policy:") ->
+      | PermissionDenied(_, _, Instance, _), Some(rule) ->
         // Add the one-run `--allow` suggestion after the policy's "To allow:" paragraph, then
         // the starter set when it would allow this.
         let oneRun = $"For one run only:\n  {allowCommand(commandLine, rule)}"
         let paragraphs =
-          message
+          PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, denied.error)
           |> String.split("\n\n")
           |> List.map(fun paragraph ->
             if String.startsWith(paragraph, "To allow:") then

@@ -256,6 +256,41 @@ module CLIs =
     | NonIntReturned(actuallyReturned: Dval)
 
 
+/// Why a host operation was refused, as `LibExecution.Permissions` decided it.
+module Denials =
+  type Reason =
+    | ExplicitlyDenied
+    | NotAllowed
+
+
+  /// The policy that refused it.
+  type Layer =
+    | Instance
+
+    | Run
+
+    /// a fn's remembered approval
+    | Package(name: String)
+
+    /// the no-effects ceiling every `val` is evaluated under
+    | Value(name: String)
+
+
+  /// What the denial offers to paste.
+  type Suggestion =
+    /// `permissions allow` text that covers the refused request and no other
+    | Paste(rule: String)
+
+    /// rules for this exact command, and for the same program with any arguments
+    | Process(rule: String, executableRule: String)
+
+    /// the effect has no safely scoped rule to suggest
+    | NoRule
+
+    /// the rule for the one file, for the folder it is in, and the profile for working there
+    | File(rule: String, folderRule: String, profile: String)
+
+
 /// What only the CLI itself may do, never code it runs.
 module TrustedCommands =
   type Action =
@@ -337,6 +372,14 @@ type Error =
 
   /// Code asked for something only the trusted CLI command may do
   | TrustedCommandOnly(action: TrustedCommands.Action)
+
+  /// A host operation the active policies refuse: what was asked, how and by which policy it was
+  /// refused, and what would allow it
+  | PermissionDenied(
+    resource: String,
+    reason: Denials.Reason,
+    layer: Denials.Layer,
+    suggestion: Denials.Suggestion)
 
   | UncaughtException(msg: String, metadata: List<(String * Dval)>)
 

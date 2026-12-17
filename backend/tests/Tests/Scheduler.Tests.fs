@@ -408,8 +408,7 @@ let private accessIsPerProcess =
     | other -> failtest $"expected Timer, got {other}"
     let! confinedResult = s.Await confined
     match confinedResult with
-    | Error(RTE.UncaughtException(msg, _), _) ->
-      Expect.stringContains msg "permission denied" "the denial names itself"
+    | Error(RTE.PermissionDenied _, _) -> ()
     | other -> failtest $"expected a permission denial, got {other}"
   }
 
@@ -1573,8 +1572,7 @@ let _ = Builtin.testTrace("after the call")
 a"""
     let! result = runOnThread s p
     match result with
-    | Error(RTE.UncaughtException(msg, _), _) ->
-      Expect.stringContains msg "permission denied" "the denial names itself"
+    | Error(RTE.PermissionDenied _, _) -> ()
     | other -> failtest $"expected a denial, got {other}"
     Expect.equal (Trace.take ()) [] "nothing after the call ran"
     Expect.equal (Gates.waiting ()) [] "no read started"
@@ -1820,8 +1818,7 @@ Stdlib.Exec.await(h)"""
             [ "spawned" ]
             "the program got past the spawn"
           match result with
-          | Error(RTE.UncaughtException(msg, _), _) ->
-            Expect.stringContains msg "permission denied" "the child's denial"
+          | Error(RTE.PermissionDenied _, _) -> ()
           | other -> failtest $"expected the child's denial at await, got {other}"
         })
   }

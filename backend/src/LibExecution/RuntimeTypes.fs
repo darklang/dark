@@ -4129,6 +4129,14 @@ module RuntimeError =
     | TrustedCommandOnly of action : TrustedCommands.Action
 
 
+    /// A host operation the active policies refuse: what was asked, how and by which policy it
+    /// was refused, and what would allow it. Dark says it.
+    | PermissionDenied of
+      resource : string *
+      reason : Permissions.PolicyDenial *
+      layer : Permissions.Layer *
+      suggestion : Permissions.Suggestion
+
     /// Sometimes, very-unexpected things happen. This is a catch-all for those.
     | UncaughtException of msg : string * metadata : List<string * Dval>
     /// Something the person running the program can resolve once told, carrying the sentence that
