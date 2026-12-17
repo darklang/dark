@@ -141,6 +141,7 @@ let kindOf(target: ProgramTypes.Reference): ProgramTypes.ItemKind =
   | PackageTrait(_) -> ProgramTypes.ItemKind.Trait
   | PackageTraitImpl(_) -> ProgramTypes.ItemKind.TraitImpl
   | PackageTest(_) -> ProgramTypes.ItemKind.Test
+  | PackageSecret(_) -> ProgramTypes.ItemKind.Secret
 
 
 /// The names an op binds or unbinds, if it does one of those.
