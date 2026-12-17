@@ -1777,9 +1777,6 @@ module ReplayPolicy =
     RuntimeError.UncaughtException($"cannot resume past step {ord}: {message}", [])
     |> raiseRTE
 
-  /// Replayed output goes back to the stream it went to.
-  let private stderrPrinters : Set<string> = set [ "printErrorLine"; "printError" ]
-
   /// The old run's output, told apart from the new run's: dimmed on a terminal, marked where
   /// dimming would be lost.
   let private dim (redirected : bool) (s : string) : string =
@@ -1787,6 +1784,7 @@ module ReplayPolicy =
 
   /// Run before a logged call's result is handed back. Raises to stop the resume.
   let beforeServing
+    (state : ExecutionState)
     (output : NonBlockingConsole.Output)
     (recordedAt : Option<System.DateTime>)
     (fn : BuiltInFn)
@@ -1807,22 +1805,18 @@ module ReplayPolicy =
     if Set.contains Effects.Effect.Stdout fn.callEffects then
       // The logged output, dimmed: the world saw it once; the person resuming sees where the
       // run had got to.
-      let toStderr = Set.contains name stderrPrinters
-      for a in args do
-        match a with
-        | DString s when toStderr ->
-          NonBlockingConsole.write
-            None
-            output
-            NonBlockingConsole.Err
-            (dim System.Console.IsErrorRedirected s + "\n")
-        | DString s ->
-          NonBlockingConsole.write
-            None
-            output
-            NonBlockingConsole.Out
-            (dim System.Console.IsOutputRedirected s + "\n")
-        | _ -> ()
+      // Back to the stream it went to.
+      match args with
+      | [| DInt64 stream; DBytes ref; _ |] ->
+        let s = System.Text.Encoding.UTF8.GetString(Bytes.readBytes state ref)
+        let s = if s.EndsWith '\n' then s.Substring(0, s.Length - 1) else s
+        let stream, redirected =
+          if stream = 2L then
+            NonBlockingConsole.Err, System.Console.IsErrorRedirected
+          else
+            NonBlockingConsole.Out, System.Console.IsOutputRedirected
+        NonBlockingConsole.write None output stream (dim redirected s + "\n")
+      | _ -> ()
     if Set.contains Effects.Effect.FileRead fn.callEffects then
       match recordedAt with
       | Some since ->
@@ -1992,6 +1986,7 @@ let private invokeBuiltin
     // forward. Looking at code should be silent and should never refuse.
     if not fromView then
       ReplayPolicy.beforeServing
+        exeState
         exeState.output
         exeState.tracing.resumeRecordedAt
         fn

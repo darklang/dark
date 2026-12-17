@@ -55,8 +55,7 @@ val knownGroups =
     // A misnomer the table cannot fix: these six are `getAllBuiltinFns`, `getBuildHash` and
     // friends, which are reflection rather than a `get` family. The real fix is to rename the
     // builtins, which moves their `Builtin.x` wrappers too, so it is not done in passing.
-    ("get", "Reflection")
-    ("print", "Print") ]
+    ("get", "Reflection") ]
 
 
 /// The generic operators, which share no prefix.

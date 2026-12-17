@@ -615,7 +615,7 @@ module Expressions =
     let simple = eStatement (eUnit ()) (eInt64 1)
     let statement =
       eStatement
-        (eApply (eBuiltinFn "printLine" 0) [] [ eStr [ strText "hello" ] ])
+        (eApply (eBuiltinFn "testTrace" 0) [] [ eStr [ strText "hello" ] ])
         (eInt64 3)
 
     let nested =

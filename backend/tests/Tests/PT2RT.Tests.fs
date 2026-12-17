@@ -1803,7 +1803,7 @@ module Expr =
 
     let statement =
       t
-        "Builtin.printLine(\"hello\")\n3"
+        "Builtin.testTrace(\"hello\")\n3"
         E.Statements.statement
         (4,
          [ RT.LoadVal(0, RT.DString "hello")
@@ -1811,7 +1811,7 @@ module Expr =
              1,
              RT.DApplicable(
                RT.AppNamedFn
-                 { name = RT.FQFnName.fqBuiltin "printLine" 0
+                 { name = RT.FQFnName.fqBuiltin "testTrace" 0
                    typeSymbolTable = RT.TST.empty
                    typeArgs = []
                    approvalName = None

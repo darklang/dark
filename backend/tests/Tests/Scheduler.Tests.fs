@@ -1964,7 +1964,7 @@ Stdlib.await(r)"""
         [ "ran on" ]
     match result with
     | Error(RTE.Apply(RTE.Applications.EffectWhereOnlyComputing(RT.FQFnName.Builtin b)),
-            _) -> Expect.equal b.name "printLine" "names the call it refused"
+            _) -> Expect.equal b.name "consoleWrite" "names the call it refused"
     | other -> failtest $"expected the refusal, got {other}"
   }
 
@@ -2505,7 +2505,7 @@ let private onResponseOnlyComputesOnAPost =
 say(send(Stdlib.HttpClient.Request.make("POST", base + "/p", [], Stdlib.Bytes.empty)))""")
     match result with
     | Error(RTE.Apply(RTE.Applications.EffectWhereOnlyComputing(RT.FQFnName.Builtin b)),
-            _) -> Expect.equal b.name "printLine" "names the call it refused"
+            _) -> Expect.equal b.name "consoleWrite" "names the call it refused"
     | other -> failtest $"expected the refusal, got {other}"
   }
 
