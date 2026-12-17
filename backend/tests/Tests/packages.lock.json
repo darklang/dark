@@ -47,7 +47,6 @@
           "Builtins.Matter": "[1.0.0, )",
           "Builtins.Pure": "[1.0.0, )",
           "Builtins.Random": "[1.0.0, )",
-          "Builtins.Time": "[1.0.0, )",
           "FSharp.Core": "[11.0.102, )",
           "Fumble": "[2.0.1, )",
           "LibDB": "[1.0.0, )",
@@ -104,14 +103,6 @@
         }
       },
       "builtins.random": {
-        "type": "Project",
-        "dependencies": {
-          "FSharp.Core": "[11.0.102, )",
-          "LibExecution": "[1.0.0, )",
-          "Prelude": "[1.0.0, )"
-        }
-      },
-      "builtins.time": {
         "type": "Project",
         "dependencies": {
           "FSharp.Core": "[11.0.102, )",
@@ -179,7 +170,6 @@
           "Builtins.Matter": "[1.0.0, )",
           "Builtins.Pure": "[1.0.0, )",
           "Builtins.Random": "[1.0.0, )",
-          "Builtins.Time": "[1.0.0, )",
           "Expecto": "[11.1.1, )",
           "LibDB": "[1.0.0, )",
           "LibExecution": "[1.0.0, )",

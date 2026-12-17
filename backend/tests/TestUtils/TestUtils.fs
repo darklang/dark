@@ -184,7 +184,6 @@ let builtins (pm : PT.PackageManager) : RT.Builtins =
           Builtins.Matter.Builtin.testBuiltins ()
           Builtins.Http.Server.Builtin.builtins ()
           Builtins.Cli.Builtin.builtins ()
-          Builtins.Time.Builtin.builtins ()
           Builtins.Random.Builtin.builtins () ]
         []
   )

@@ -1507,12 +1507,7 @@ let posixKernelRoundTrip =
 
 let rawClocksRequireClockPermission =
   testTask "raw clocks and sleeps retain the Clock gate at Host" {
-    for operation in
-      [ HT.PosixOp.ClockGettime -1
-        HT.PosixOp.Gettimeofday
-        HT.PosixOp.MachAbsoluteTime
-        HT.PosixOp.MachTimebaseInfo
-        HT.PosixOp.Nanosleep(0L, 0L) ] do
+    for operation in [ HT.PosixOp.ClockGettime -1; HT.PosixOp.Nanosleep(0L, 0L) ] do
       let! outcome =
         LibExecution.Host.perform
           TestUtils.TestUtils.testHost

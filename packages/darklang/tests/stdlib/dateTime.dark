@@ -1422,11 +1422,7 @@ test clockSyscalls =
       (0, Stdlib.Bytes.empty)
 
   Stdlib.Test.all(
-    [ match Builtin.syscallClockGettime(-1) with
-      | Error(e) ->
-        e |> Stdlib.Test.equal(if Stdlib.Cli.Posix.__abiMac() then 78 else 22)
-      | Ok(_) -> Stdlib.Test.fail("clock_gettime(-1) should fail")
-
+    [ Builtin.syscallClockGettime(-1) |> Stdlib.Test.equal(Error(22))
       Stdlib.Test.expect(
         Stdlib.DateTime.__monotonicMilliseconds() > 0,
         "monotonic clock is positive")
@@ -1447,13 +1443,16 @@ test clockSyscalls =
       |> Stdlib.Test.equal(Ok()) ])
 
 
-// a delay of zero or less on the real clock returns at once
-test realDelayNotPositive =
+// a sleep of zero or less on the real clock returns at once
+test realSleepNotPositive =
   Stdlib.Test.onRealClock(fun () ->
-    [ Builtin.runtimeDelayTicks(0)
-      Builtin.runtimeDelayTicks(-10000000)
-      Builtin.runtimeDelayTicks(-9223372036854775808) ])
-  |> Stdlib.Test.equal([ (), (), () ])
+    [ Stdlib.DateTime.__sleepNanoseconds(0, 0)
+      Stdlib.DateTime.__sleepNanoseconds(0, -1)
+      Stdlib.DateTime.__sleepNanoseconds(-10, 0) ])
+  |> Stdlib.Test.equal(
+    [ Ok()
+      Error(Stdlib.Cli.Posix.__fromErrno(22))
+      Error(Stdlib.Cli.Posix.__fromErrno(22)) ])
 
 
 test weekdayAndMonthDisplay =

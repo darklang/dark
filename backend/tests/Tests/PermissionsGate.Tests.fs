@@ -14,7 +14,7 @@ module RTE = RT.RuntimeError
 
 // The gate enforces the active permission policies.
 let clockCall () =
-  eApply (eBuiltinFn "syscallGettimeofday" 0) [] [ eUnit () ]
+  eApply (eBuiltinFn "syscallClockGettime" 0) [] [ eInt64 0L ]
   |> PT2RT.Expr.toRT Map.empty 0 None
 
 // Host derives Native from the raw OS number and denies before the kernel call.
@@ -95,7 +95,7 @@ module P = LibExecution.Permissions
 let private clockBody =
   eLet
     (PT.LPWildcard(gid ()))
-    (eApply (eBuiltinFn "syscallGettimeofday" 0) [] [ eUnit () ])
+    (eApply (eBuiltinFn "syscallClockGettime" 0) [] [ eInt64 0L ])
     (PT.EBigInt(gid (), 1I))
 
 let private fn hash body : PT.PackageFn.PackageFn =
@@ -547,7 +547,7 @@ let evaluatedNamedFnInContainerCannotWidenReentry =
   testTask "a named fn captures access before being nested in a container" {
     let exeState = executionStateFor TestValues.pm false
     let expr =
-      eList [ eBuiltinFn "syscallGettimeofday" 0 ]
+      eList [ eBuiltinFn "syscallClockGettime" 0 ]
       |> PT2RT.Expr.toRT Map.empty 0 None
     let! produced = LibExecution.Execution.executeExpr (denyAll exeState) expr
     match produced with
@@ -561,7 +561,7 @@ let evaluatedNamedFnInContainerCannotWidenReentry =
           // Host-initiated, as `execute` is: the state's own access.
           exeState.access
           (RT.AppNamedFn namedFn)
-          (NEList.singleton RT.DUnit)
+          (NEList.singleton (RT.DInt64 0L))
       // The nested callback kept the restricted creator access.
       expectDenied [] actual
     | other -> Expect.equal 1 2 $"expected a one-element function list, got {other}"
@@ -790,7 +790,7 @@ let packageValueFnsKeepTheReadersAccess =
     let clock =
       RT.DApplicable(
         RT.AppNamedFn
-          { name = RT.FQFnName.fqBuiltin "syscallGettimeofday" 0
+          { name = RT.FQFnName.fqBuiltin "syscallClockGettime" 0
             typeSymbolTable = RT.TST.empty
             typeArgs = []
             approvalName = None
@@ -834,7 +834,7 @@ let packageValueFnsKeepTheReadersAccess =
             exeState
             exeState.access
             (RT.AppNamedFn named)
-            (NEList.singleton RT.DUnit)
+            (NEList.singleton (RT.DInt64 0L))
         expectDenied [ "clock" ] actual
       | _ -> failtest $"expected the value with its fn, got {read}"
   }

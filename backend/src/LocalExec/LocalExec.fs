@@ -265,7 +265,6 @@ module HandleCommand =
         Builtins.Http.Client.Builtin.builtins ()
         Builtins.Language.Builtin.builtins ()
         Builtins.Cli.Builtin.builtins ()
-        Builtins.Time.Builtin.builtins ()
         Builtins.Random.Builtin.builtins ()
         Builtins.Matter.Builtin.builtins
           LibExecution.ProgramTypes.PackageManager.empty
