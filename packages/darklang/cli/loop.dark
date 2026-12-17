@@ -435,7 +435,9 @@ let runInteractiveLoop(state: AppState, watch: Host.Watch): UInt8 =
   if state.isExiting then
     // Clear any retained prompt region so the shell prompt takes its place.
     let _cleared = clearPromptRegion(state)
-    0
+    // the loop exits 0, unless an interrupt ended it (`interrupted`): a command's failure inside
+    // it is not the session's
+    if state.exitCode == 130 then 130 else 0
   else
     let tLoopStart = if state.telemetryEnabled then Telemetry.now() else 0
     let location = locationStr(state)
