@@ -1,0 +1,60 @@
+/// What `dark` says about a run rather than about a command: an upgrade that kept your edits, a
+/// command that stopped on an error nothing caught. The host hands over what happened; this says it.
+module Darklang.Cli.Startup
+
+/// The warning when this build ships its own versions of names you edited and the store kept
+/// yours. Each of <param kept> is a name, and whether it only followed an edit of yours through
+/// propagation. One edit to a core fn repoints hundreds of callers, so those are counted, not named.
+let keptEdits(kept: List<(LanguageTools.ProgramTypes.ItemLocation * Bool)>): String =
+  let edited = kept |> List.filter(fun((_, followed)) -> Bool.not(followed))
+  let followed = List.length(kept) - List.length(edited)
+  let listed = if List.isEmpty(edited) then kept else edited
+  let shown =
+    listed
+    |> List.take(3)
+    |> List.map(fun((location, _)) -> Aliases.qualified(location))
+    |> String.join(", ")
+
+  let hidden = List.length(listed) - 3
+  let more = if hidden > 0 then $" and {display(hidden)} more" else ""
+
+  let cascade =
+    if followed > 0 && Bool.not(List.isEmpty(edited)) then
+      let it = if List.length(edited) == 1 then "it" else "them"
+      $", plus {display(followed)} that followed {it}"
+    else
+      ""
+
+  Message.warningMarker
+  + $"This build ships a different version of {shown}{more}{cascade}. Kept yours; the build's is still in the log."
+
+
+/// What `dark` prints when a command stops on a runtime error nothing caught: the error, a hint
+/// when the store and the binary look out of step, and the call stack. <param released> is whether
+/// this binary carries its own seed, which decides what the hint says to run.
+let uncaughtError(
+  branchId: Uuid,
+  error: LanguageTools.RuntimeTypes.RuntimeError.Error,
+  callStack: List<LanguageTools.RuntimeTypes.ExecutionPoint>,
+  released: Bool)
+  : String =
+  let message = PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, error)
+
+  // "Function <64 hex chars> couldn't be found" almost always means the STORE is older than the
+  // binary: package code was reloaded, every hash moved, and this store still points at the old ones.
+  let staleStore =
+    String.contains(message, "couldn't be found")
+    && (Regex.isMatch(message, "[0-9a-f]{32}") |> Result.withDefault(false))
+
+  let hint =
+    if Bool.not(staleStore) then
+      ""
+    else if released then
+      "\n\nThis usually means the store was last used by a different build of dark.\n"
+      + "  Run `dark update` to get the latest dark."
+    else
+      "\n\nThis usually means the store is older than the binary: package code was reloaded and the "
+      + "hashes moved.\n  Run `scripts/build/reload-packages` to bring the store up to this binary."
+
+  let stack = PrettyPrinter.RuntimeTypes.callStack(branchId, callStack)
+  $"internal error: Encountered a Runtime Error:\n{message}{hint}\n\n{stack}\n  "

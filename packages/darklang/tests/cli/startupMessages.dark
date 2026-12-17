@@ -1,0 +1,90 @@
+module Darklang.Cli.Tests.StartupMessages
+
+// What `dark` says about a run rather than a command. Each expected text is what it printed when F#
+// wrote it.
+
+let at(name: String): LanguageTools.ProgramTypes.ItemLocation =
+  LanguageTools.ProgramTypes.ItemLocation
+    { owner = "Me", modules = [ "Mod" ], name = name }
+
+
+test keptOneEdit =
+  Startup.keptEdits([ (at("f"), false) ])
+  |> Test.equal(
+    "warning: This build ships a different version of Me.Mod.f. Kept yours; the build's is still in the log.")
+
+
+test keptEditsNameThreeAndCountTheFollowers =
+  [ (at("a"), false)
+    (at("x"), true)
+    (at("b"), false)
+    (at("c"), false)
+    (at("d"), false)
+    (at("y"), true)
+    (at("e"), false) ]
+  |> Startup.keptEdits
+  |> Test.equal(
+    "warning: This build ships a different version of Me.Mod.a, Me.Mod.b, Me.Mod.c and 2 more, plus 2 that followed them. Kept yours; the build's is still in the log.")
+
+
+test keptOneEditAndItsFollower =
+  Startup.keptEdits([ (at("f"), false), (at("g"), true) ])
+  |> Test.equal(
+    "warning: This build ships a different version of Me.Mod.f, plus 1 that followed it. Kept yours; the build's is still in the log.")
+
+
+test keptOnlyFollowersNamesThem =
+  [ (at("w"), true), (at("x"), true), (at("y"), true), (at("z"), true) ]
+  |> Startup.keptEdits
+  |> Test.equal(
+    "warning: This build ships a different version of Me.Mod.w, Me.Mod.x, Me.Mod.y and 1 more. Kept yours; the build's is still in the log.")
+
+
+test keptEditsTopLevelName =
+  Startup.keptEdits(
+    [ (
+        LanguageTools.ProgramTypes.ItemLocation
+          { owner = "Me", modules = [], name = "f" },
+        false) ])
+  |> Test.equal(
+    "warning: This build ships a different version of Me.f. Kept yours; the build's is still in the log.")
+
+
+let branch(): Uuid =
+  Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000000")
+  |> Stdlib.Result.withDefault(Stdlib.Uuid.generate())
+
+
+test uncaughtErrorSaysWhatAndWhere =
+  let error =
+    LanguageTools.RuntimeTypes.RuntimeError.Error.Condition("it broke")
+
+  Startup.uncaughtError(branch(), error, [], false)
+  |> Test.equal(
+    "internal error: Encountered a Runtime Error:\nit broke\n\n"
+    + PrettyPrinter.RuntimeTypes.callStack(branch(), [])
+    + "\n  ")
+
+
+test aMissingHashPointsAtAStaleStore =
+  let error =
+    LanguageTools.RuntimeTypes.RuntimeError.Error.Condition(
+      "Function 0123456789abcdef0123456789abcdef couldn't be found")
+
+  let stack = PrettyPrinter.RuntimeTypes.callStack(branch(), [])
+  Test.all(
+    [ Startup.uncaughtError(branch(), error, [], true)
+      |> Test.equal(
+        "internal error: Encountered a Runtime Error:\nFunction 0123456789abcdef0123456789abcdef couldn't be found"
+        + "\n\nThis usually means the store was last used by a different build of dark.\n"
+        + "  Run `dark update` to get the latest dark.\n\n"
+        + stack
+        + "\n  ")
+
+      Startup.uncaughtError(branch(), error, [], false)
+      |> Test.equal(
+        "internal error: Encountered a Runtime Error:\nFunction 0123456789abcdef0123456789abcdef couldn't be found"
+        + "\n\nThis usually means the store is older than the binary: package code was reloaded and the "
+        + "hashes moved.\n  Run `scripts/build/reload-packages` to bring the store up to this binary.\n\n"
+        + stack
+        + "\n  ") ])
