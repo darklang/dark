@@ -86,8 +86,9 @@ let parseKind(kind: Kind, code: String): Parsed =
     |> List.map(fun((_, d)) -> d)
 
   // the tree's own rules only once it parsed cleanly: recovery nodes would mislead them
+  let syntax = withoutFollowOns(syntax)
   let diagnostics =
-    match withoutFollowOns(syntax), kind with
+    match syntax, kind with
     | [], Script -> Validation.validate(Validation.Mode.Script, items, exprs)
     | [], Package -> Validation.validate(Validation.Mode.Package, items, exprs)
     | _ -> syntax
