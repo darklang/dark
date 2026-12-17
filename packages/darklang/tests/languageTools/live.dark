@@ -77,6 +77,20 @@ test dedupeTouched =
       LanguageTools.Live.dedupeTouched([]) |> Test.equal([]) ])
 
 
+/// Declaring a secret lands a `SetName` for it, and every host loop describes that op.
+test touchedBySecret =
+  LanguageTools.Live.touchedBy(
+    LanguageTools.ProgramTypes.PackageOp.SetName(
+      LanguageTools.ProgramTypes.ItemLocation
+        { owner = "Demo", modules = [ "M" ], name = "key" },
+      LanguageTools.ProgramTypes.Reference.PackageSecret(
+        LanguageTools.ProgramTypes.Hash.Hash(
+          "0000000000000000000000000000000000000000000000000000000000000000")),
+      None))
+  |> List.map(fun t -> t.kind)
+  |> Test.equal([ LanguageTools.ProgramTypes.ItemKind.Secret ])
+
+
 test dependents =
   Test.all(
     [ // An unknown location: not a raise, not empty, but the seed itself, because
