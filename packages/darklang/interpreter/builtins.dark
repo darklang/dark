@@ -2524,6 +2524,20 @@ let entries(): List<(String * Builtin)> =
           | _ -> Ok(Dval.DTuple(v, Dval.DString(text), []))
         | _ -> bad("stdoutCapture", args))
 
+      // a fn this run loaded; one it did not load is reported as missing
+      named("applicableByHash", fun(ctx, args) ->
+        match args with
+        | A2(DString(hash), DString(_entry)) ->
+          match Dict.get(ctx.names.fnIds, hash) with
+          | Some(id) ->
+            okOf(
+              ctx,
+              Dval.DFn(
+                NamedFn
+                  { callee = Callee.Package(id), boundImpls = [], argsSoFar = [], typeArgs = [] }))
+          | None -> errorOf(ctx, Dval.DString($"No function with hash {hash}"))
+        | _ -> bad("applicableByHash", args))
+
       named("reflect", fun(ctx, args) ->
         match args with
         | A1(v) -> Ok(Convert.reflected(ctx, v))

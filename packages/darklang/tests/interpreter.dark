@@ -106,9 +106,7 @@ test nanBitsMatch =
 
 /// Builtins the interpreter in Dark has no row for yet, each with why.
 val withoutRows =
-  [ // a fn value from a hash needs fns loaded while running
-    "applicableByHash"
-    // these run the F# interpreter or its scheduler
+  [ // these run the F# interpreter or its scheduler
     "cliParseAndExecuteScript"
     "hostAwait"
     "runtimeForce"
