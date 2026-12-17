@@ -1716,11 +1716,6 @@ let data(name: String): Builtin =
        | A0 -> Ok(Dval.DBytes(Stdlib.Bytes.fromList([])))
        | _ -> bad(name, args))
   | "scmCurrentBranch" -> (fun(ctx, _args) -> Ok(Dval.DUuid(ctx.branch)))
-  | "scmOnBranch" ->
-    (fun(ctx, args) ->
-       match args with
-       | A2(DUuid(b), f) -> Eval.apply({ ctx with branch = b }, f, [ Dval.DUnit ])
-       | _ -> bad(name, args))
   | "value:scmMainBranchId" ->
     (fun(_ctx, args) ->
        match args with
@@ -2566,6 +2561,15 @@ let entries(): List<(String * Builtin)> =
           | Error(e) -> errorOf(ctx, Dval.DString(e))
         | _ -> bad("x509PemCertificatePublicKey", args))
 
+      named("stdoutCapture", fun(ctx, args) ->
+        match args with
+        | A2(DBool(shown), f) ->
+          let (v, text) = ctx.capture(shown, fun () -> Eval.fromR(Eval.apply(ctx, f, [ Dval.DUnit ])))
+          match v with
+          | DStop(s) -> Error(s)
+          | _ -> Ok(Dval.DTuple(v, Dval.DString(text), []))
+        | _ -> bad("stdoutCapture", args))
+
       named("reflect", fun(ctx, args) ->
         match args with
         | A1(v) -> Ok(Convert.reflected(ctx, v))
@@ -2637,7 +2641,6 @@ let entries(): List<(String * Builtin)> =
       "value:bytesEmpty"
       "value:scmMainBranchId"
       "scmCurrentBranch"
-      "scmOnBranch"
       "bigIntParse"
       "float64Parse"
       "float32Parse"

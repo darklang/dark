@@ -85,21 +85,23 @@ let main(args: List<String>): Int64 =
   runWith(
     args,
     (fun(_names, e) -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(Load.branchId, e)),
-    Some(fun(name, given) -> Live.answer(name, given)))
+    Some(fun(name, given) -> Live.answer(name, given)),
+    fun(shown, run) -> Live.capture(shown, run))
 
 
 /// <fn main> for the compiled harness, which has no store: names in error text and answers to
 /// host calls are the ones the corpus brings.
 let mainCompiled(args: List<String>): Int64 =
-  runWith(args, (fun(names, e) -> Offline.describe(names, e)), None)
+  runWith(args, (fun(names, e) -> Offline.describe(names, e)), None, fun(_shown, run) -> (run(), ""))
 
 
 /// <param describeWith> prints an error, given the corpus's names; <param live> answers host
-/// calls, or the corpus's answers do.
+/// calls, or the corpus's answers do; <param capture> keeps what a thunk prints.
 let runWith(
   args: List<String>,
   describeWith: (Offline.Names, RuntimeError) -> String,
-  live: Option<(String, List<Dval>) -> Option<Dval>>)
+  live: Option<(String, List<Dval>) -> Option<Dval>>,
+  capture: (Bool, Unit -> Dval) -> (Dval * String))
   : Int64 =
   let from =
     args
@@ -125,7 +127,8 @@ let runWith(
       let ctx =
         { prepared with
             testClock = if Stdlib.List.contains(args, "real") then None else Exec.startTestClock()
-            describe = (fun e -> describeWith(names, e)) }
+            describe = (fun e -> describeWith(names, e))
+            capture = capture }
 
       let last =
         if Stdlib.List.contains(args, "only") then

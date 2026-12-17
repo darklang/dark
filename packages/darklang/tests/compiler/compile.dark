@@ -1018,9 +1018,8 @@ test bakingFollowsTheCostRule =
 
 
 let fixtureHash(name: String): LanguageTools.ProgramTypes.Hash =
-  LanguageTools.PackageManager.Function.find(
-    SCM.Branch.mainBranchId,
-    LanguageTools.ProgramTypes.parsePackageLocation(name))
+  LanguageTools.ProgramTypes.ItemLocation.parse(name)
+  |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
   |> Builtin.unwrap
 
 
@@ -1049,7 +1048,7 @@ test everyBoundaryIsAFn =
   Compiler.Access.boundaries
   |> Stdlib.List.filter(fun n ->
     Stdlib.Option.isNone(
-      LanguageTools.PackageManager.Function.find(
-        SCM.Branch.mainBranchId,
-        LanguageTools.ProgramTypes.parsePackageLocation(n))))
+      LanguageTools.ProgramTypes.ItemLocation.parse(n)
+      |> Option.andThen(fun l ->
+        LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))))
   |> Stdlib.Test.equal([])

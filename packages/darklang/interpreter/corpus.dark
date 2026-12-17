@@ -241,9 +241,8 @@ let callOf(
   location: String,
   args: List<LanguageTools.ProgramTypes.Expr>)
   : Option<LanguageTools.ProgramTypes.Expr> =
-  LanguageTools.PackageManager.Function.find(
-    Load.branchId,
-    LanguageTools.ProgramTypes.parsePackageLocation(location))
+  LanguageTools.ProgramTypes.ItemLocation.parse(location)
+  |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(Load.branchId, l))
   |> Stdlib.Option.map(fun h ->
     let name =
       LanguageTools.ProgramTypes.NameResolution

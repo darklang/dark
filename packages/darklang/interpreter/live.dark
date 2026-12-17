@@ -2,6 +2,11 @@
 /// its answer turned into an interpreter value. Reads the store, so it runs only under `dark`.
 module Darklang.Interpreter.Live
 
+/// <type Ctx>'s `capture`: <param run>, with what it printed.
+let capture(shown: Bool, run: Unit -> Dval): (Dval * String) =
+  Builtin.stdoutCapture(shown, run)
+
+
 let kindOf(v: Dval): Option<LanguageTools.ProgramTypes.ItemKind> =
   match v with
   | DEnum(_, "Fn", []) -> Some(LanguageTools.ProgramTypes.ItemKind.Fn)
@@ -180,10 +185,6 @@ let stored(name: String, args: List<Dval>): Option<Dval> =
   | "scmHealth", [_] -> Some(value(Builtin.scmHealth()))
   | "compiledBuildRecord", [a, b] ->
     json2<String, String>(a, b, fun(name, about) -> value(Builtin.compiledBuildRecord(name, about)))
-  | "scmLwwBeats", [a, b, c, d] ->
-    match json<String>(a), json<String>(b), json<String>(c), json<String>(d) with
-    | Some(w), Some(x), Some(y), Some(z) -> Some(value(Builtin.scmLwwBeats(w, x, y, z)))
-    | _ -> None
   | "scmDetect", [a] ->
     json<SCM.Actions.DetectRequest>(a) |> Stdlib.Option.map(fun r -> value(Builtin.scmDetect(r)))
   | "scmBindings", [a] ->
@@ -248,11 +249,6 @@ let scm(name: String, args: List<Dval>): Option<Dval> =
     json<List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>>(
       a)
     |> Stdlib.Option.map(fun sources -> value(Builtin.pmStoredReferenceSnapshots(sources)))
-  | "pmApplyReferenceNames", [a, b] ->
-    json2<
-      List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot>,
-      LanguageTools.ProgramTypes.PackageOp>(a, b, fun(snapshots, op) ->
-      value(Builtin.pmApplyReferenceNames(snapshots, op)))
   | "pmPropagate", [a, b, c, d, e] ->
     match json<Uuid>(a), json<LanguageTools.ProgramTypes.PackageLocation>(b), json<
             LanguageTools.ProgramTypes.ItemKind>(c), json<List<LanguageTools.ProgramTypes.Hash>>(
@@ -295,9 +291,9 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
   | "pmTestResultPut", [a, b] ->
     json2<LanguageTools.PackageManager.Test.ResultKey, String>(a, b, fun(k, outcome) ->
       value(Builtin.pmTestResultPut(k, outcome)))
-  | "pmTestRunsInProcess", [a] ->
+  | "pmTestPlacement", [a] ->
     json<LanguageTools.ProgramTypes.Hash>(a)
-    |> Stdlib.Option.map(fun h -> value(Builtin.pmTestRunsInProcess(h)))
+    |> Stdlib.Option.map(fun h -> value(Builtin.pmTestPlacement(h)))
   | "pmEvaluateValue", [a] ->
     json<LanguageTools.ProgramTypes.FQValueName.Package>(a)
     |> Stdlib.Option.map(fun h -> value(Builtin.pmEvaluateValue(h)))
@@ -319,8 +315,6 @@ let packages(name: String, args: List<Dval>): Option<Dval> =
     | Some(acct), Some(branch), Some(trace), Some(focus) ->
       Some(value(Builtin.cliViewTrace(acct, branch, trace, focus)))
     | _ -> None
-  | "stdoutCaptureStart", [_] -> Some(value(Builtin.stdoutCaptureStart()))
-  | "stdoutCaptureStop", [_] -> Some(value(Builtin.stdoutCaptureStop()))
   | _ -> policies(name, args)
 
 

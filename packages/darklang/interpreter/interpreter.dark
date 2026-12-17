@@ -595,7 +595,7 @@ type Ctx =
     /// None outside a test
     testCounter: Option<Int64>
 
-    /// the branch names resolve on: `scmCurrentBranch`, moved by `scmOnBranch`
+    /// the branch names resolve on: `scmCurrentBranch`
     branch: Uuid
 
     /// what only the host running the interpreter can answer: its store's reads, its parser,
@@ -604,4 +604,8 @@ type Ctx =
 
     /// an error's text, where a program sees it (`tryApply`, a spawned run's failure): today's
     /// printer reads the store for names, so whoever runs the interpreter picks how
-    describe: RuntimeError -> String }
+    describe: RuntimeError -> String
+
+    /// runs a thunk and keeps what it printed (`stdoutCapture`), printing it too when asked:
+    /// the host's capture under `dark`; where there is none, the text goes out and none is kept
+    capture: (Bool, Unit -> Dval) -> (Dval * String) }

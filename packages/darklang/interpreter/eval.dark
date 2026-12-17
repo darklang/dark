@@ -2200,7 +2200,8 @@ let prepareWith(
         testCounter = None
         branch = Load.branchId
         host = host
-        describe = noDescription }
+        describe = noDescription
+        capture = fun(_shown, run) -> (run(), "") }
 
   // values come deps first, so each one's body sees the values before it
   items.values

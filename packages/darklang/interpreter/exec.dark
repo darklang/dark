@@ -152,11 +152,9 @@ let isolated(ctx: Ctx, callback: Dval, argument: Dval): R =
       | Ok(Some(text)) -> (text, "")
       | _ -> ("ethe isolated copy stopped without answering", "")
     | Error(_) ->
-      let owned = ctx.host("stdoutCaptureStart", [ Dval.DUnit ]) == Some(Dval.DBool(true))
-      let answer = run()
-      match if owned then ctx.host("stdoutCaptureStop", [ Dval.DUnit ]) else None with
-      | Some(DString(out)) -> (answer, out)
-      | _ -> (answer, "")
+      match ctx.capture(false, fun () -> Dval.DString(run())) with
+      | (DString(answer), out) -> (answer, out)
+      | _ -> ("ethe isolated run stopped without answering", "")
 
   let body = Stdlib.String.dropFirst(answer, 1)
   let decoded = if Stdlib.String.startsWith(answer, "v") then Wire.decode(body) else Error(body)
