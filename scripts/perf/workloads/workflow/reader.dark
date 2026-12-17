@@ -1,0 +1,7 @@
+// Counts piped lines through `Stdin.Reader`, the way the scripts docs read many lines.
+let count(r: Stdlib.Cli.Stdin.Reader.Reader, n: Int64): Int64 =
+  match Stdlib.Cli.Stdin.Reader.line(r) with
+  | (Some(_), r) -> count(r, n + 1)
+  | (None, _) -> n
+
+printLine($"lines={count(Stdlib.Cli.Stdin.Reader.start(), 0)}")

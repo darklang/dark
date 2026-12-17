@@ -1,0 +1,28 @@
+# An everyday CLI session, one `dark` command per line, run in order in a fresh HOME.
+#
+#   <step> <exit code> <arguments after `dark`, shell-quoted> [<file to read on stdin]
+#
+# `workspace` instead opens the interactive CLI on a terminal and plays workspace.keys.
+# Changing a line changes what every earlier reading meant: compare runs of the same file only.
+
+start            0  status
+new-fn           1  fn Me.Flow.area '(w: Int64, h: Int64): Int64 = w * "h"'
+fix-type-error   0  fn Me.Flow.area '(w: Int64, h: Int64): Int64 = w * h'
+caller           0  fn Me.Flow.volume '(w: Int64, h: Int64, d: Int64): Int64 = Me.Flow.area(w, h) * d'
+add-test         0  test add Me.Flow.volumeTest 'Me.Flow.volume(2, 3, 4) |> Stdlib.Test.equal(24)'
+view             0  view Me.Flow.area
+search-name      0  search area
+search-signature 0  search String->Int64
+eval-call        0  eval 'Me.Flow.volume(2, 3, 4)'
+eval-list        0  eval 'Stdlib.List.length(Stdlib.List.map(Stdlib.List.range(1, 1000), fun x -> x * 2))'
+eval-string      0  eval 'Stdlib.String.join(Stdlib.List.map(["oat", "milk"], fun s -> Stdlib.String.toUppercase(s)), " ")'
+test             0  test run Me.Flow
+edit-dependency  0  edit Me.Flow.area - <area.dark
+review           0  review
+commit           0  commit "area and volume" -y
+ls               0  ls Me.Flow
+tree             0  tree
+workspace        0  workspace.keys
+piped-run        0  run lines.dark <lines.txt
+fmt              0  fmt big.dark
+deps             0  deps Me.Flow.area

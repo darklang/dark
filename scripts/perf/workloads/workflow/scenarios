@@ -1,0 +1,9 @@
+# Steps for `workflow --for` to add when a change touches a name no step of `flow` runs.
+#
+#   <name prefix> <step> <exit code> <arguments after `dark`, shell-quoted> [<file to read on stdin]
+#
+# The prefix matches the changed name with or without `Darklang.` and `Stdlib.`. These steps are
+# reported beside the session, never added into its total.
+
+Cli.Stdin.Reader   piped-reader   0  run reader.dark <lines.txt
+Uuid.generateV7    eval-uuid-v7   0  eval 'Stdlib.Uuid.generateV7()'
