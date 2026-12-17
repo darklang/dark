@@ -330,6 +330,29 @@ test aRefusalTheStarterSetCoversNamesIt = Instance.withInstance(fun i ->
       Instance.says(allowed, "true", "the set allows it") ]))
 
 
+test aFnRefusalTheStarterSetCoversNamesIt = Instance.withInstance(fun i ->
+  unasked(i)
+  let source = $"{Instance.home(i)}/starter-module.dark"
+  let _ =
+    Cli.File.writeText(
+      source,
+      "let traced(n: Int64): Bool =\n  Stdlib.List.length(Darklang.LanguageTools.Exec.list()) >= n\n")
+
+  let (saved, _) = Instance.ran(i, [ "import", source, "Tests.Starter" ])
+  let refused = Instance.said(i, [ "eval", "Tests.Starter.traced(0)" ])
+  Test.all(
+    [ saved |> Test.equal(0)
+      Instance.says(
+        refused,
+        "dark permissions approve --for Tests.Starter.traced",
+        "the fn's own approval")
+
+      Instance.says(
+        refused,
+        "Or grant the starter set: dark permissions allow starter",
+        "and the set") ]))
+
+
 test refusalHintCoversOnlyTheSet =
   [ "trace-read"
     "http-server 127.0.0.1 9090"
