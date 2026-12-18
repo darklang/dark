@@ -78,7 +78,6 @@ export class ReviewView extends ServerView<ReviewRow> {
       await c.sendRequest("dark/review", {});
     const missing = r.reach.filter((x) => x.grant === "missing");
     const head: ReviewRow[] = [];
-    if (r.items.length === 0) head.push({ kind: "line", text: "Nothing in your draft", icon: "check" });
     for (const m of missing) {
       head.push({
         kind: "line",

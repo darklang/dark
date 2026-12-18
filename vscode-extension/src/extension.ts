@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, ServerOptions, State, TransportKind } from "vscode-languageclient/node";
+import { nameOf, openItem, terminalLinks, terminalProfile, testsOfActive, updateRunnable } from "./commands";
 import { DarkFileSystem, TraceDocuments } from "./fs";
 import { Changes, pickBranch } from "./scm";
 import { Tests } from "./tests";
@@ -101,16 +102,24 @@ export function activate(context: vscode.ExtensionContext) {
   tests = new Tests(() => client);
   const onStoreChanged = () => {
     fs.storeChanged();
+    tests?.controller.invalidateTestResults();
     tree.refresh();
     changes.refresh();
     review.refresh();
     secrets.refresh();
     traces.refresh();
   };
+  const setContext = (key: string, value: boolean) => vscode.commands.executeCommand("setContext", key, value);
   const start = () => {
     client = startClient(onStoreChanged);
+    setContext("darklang.serverRunning", true);
+    setContext("darklang.serverReady", false);
     client.onDidChangeState((e) => {
+      setContext("darklang.serverRunning", e.newState !== State.Stopped);
+      setContext("darklang.serverReady", e.newState === State.Running);
       if (e.newState === State.Running) {
+        tree.refresh();
+        updateRunnable(() => client, vscode.window.activeTextEditor);
         changes.refresh();
         review.refresh();
         secrets.refresh();
@@ -178,6 +187,35 @@ export function activate(context: vscode.ExtensionContext) {
     ),
     vscode.commands.registerCommand("darklang.run", (name: string) => inTerminal(["eval", `${name}()`])),
     vscode.commands.registerCommand("darklang.runTests", (...names: string[]) => tests?.runNames(names)),
+    vscode.commands.registerCommand("darklang.openItem", () => openItem(() => client)),
+    vscode.commands.registerCommand("darklang.runHere", () => {
+      const uri = vscode.window.activeTextEditor?.document.uri;
+      if (uri?.scheme === "darkfs") inTerminal(["eval", `${nameOf(uri)}()`]);
+    }),
+    vscode.commands.registerCommand("darklang.runTestsHere", async () => {
+      const names = await testsOfActive(() => client);
+      if (names.length === 0) vscode.window.showInformationMessage("No test uses this function yet.");
+      else tests?.runNames(names);
+    }),
+    vscode.commands.registerCommand("darklang.runModuleTests", (node?: { path: string[] }) => {
+      if (node) tests?.runNames([node.path.join(".")]);
+    }),
+    vscode.commands.registerCommand("darklang.copyName", async (node?: { path: string[] }) => {
+      const uri = vscode.window.activeTextEditor?.document.uri;
+      const name = node?.path ? node.path.join(".") : uri?.scheme === "darkfs" ? nameOf(uri) : undefined;
+      if (name) {
+        await vscode.env.clipboard.writeText(name);
+        vscode.window.setStatusBarMessage(`Copied ${name}`, 3000);
+      }
+    }),
+    vscode.commands.registerCommand("darklang.openTerminal", () => {
+      const terminal = vscode.window.createTerminal({ name: "Darklang" });
+      terminal.show();
+    }),
+    vscode.commands.registerCommand("darklang.showServerLog", () => client?.outputChannel.show(true)),
+    vscode.window.registerTerminalProfileProvider("darklang.terminal", terminalProfile(darkPath)),
+    vscode.window.registerTerminalLinkProvider(terminalLinks(() => client)),
+    vscode.window.onDidChangeActiveTextEditor((e) => updateRunnable(() => client, e)),
     vscode.commands.registerCommand("darklang.showTraces", (fnUri?: string) => {
       const uri = fnUri ?? vscode.window.activeTextEditor?.document.uri.toString(true);
       if (uri) return showTraces(uri);
