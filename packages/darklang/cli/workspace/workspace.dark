@@ -1092,7 +1092,7 @@ let keysLines(): List<String> =
     row("^g", "settings · / find · ⏎ edit · g permissions")
     row("^p", "the packages tree")
     row("drag edge", "resize the tree or the right panel")
-    row("⌥⇧← ⌥⇧→", "move the tree's edge, or the panel's")
+    row("alt+shift+←→", "move the tree's edge, or the panel's")
     row("^b", "branches · m merge · r rebase · x archive")
     row("?", "this page, with nothing typed")
     row("help⏎", "every command, and what it does")
@@ -1102,19 +1102,19 @@ let keysLines(): List<String> =
     row("tab", "complete; ↑↓ then ⏎ picks one")
     row("↑↓", "earlier lines")
     row("PgUp PgDn", "scroll what has been printed")
-    row("Alt+K", "clear the output and keep your current input")
-    row("^a ^e", "start and end of the line (⌘← ⌘→ on a Mac)")
-    row("⌥← ⌥→", "a word back, a word on")
+    row("alt+k", "clear the output and keep your current input")
+    row("^a ^e", "start and end of the line (cmd+←→ on a Mac)")
+    row("alt+←→", "a word back, a word on")
     row("esc", "clear the line; never leaves")
     row("q⏎", "quit")
     ""
     heading("The panel on the right")
     row("click", "open a reference in a tab · drag to select text")
-    row("shift ↑↓", "scroll it")
+    row("shift+↑↓", "scroll it")
     row("^o", "fold it to a handle, or open it")
     row("^w", "close its tab")
     row("^l", "widen it to the whole screen, or put it back")
-    row("⇧← ⇧→", "its tabs, back and on (^n: on)")
+    row("shift+←→", "its tabs, back and on (^n: on)")
     row("^t", "a fn's traces: ↑↓ choose, ⏎ details, v values in the code; else the last trace")
     row("p x r", "on a focused trace: pin/unpin, delete or resume")
     row("tab s v c d", "on a secret: set, reveal, copy, drop the older value")
@@ -1143,7 +1143,7 @@ let keysLines(): List<String> =
 let showKeys(state: State): State =
   let lines =
     if isExperiment(state) then
-      [ "Alt+H   Search session history and recall a line", ...keysLines() ]
+      [ "alt+h   Search session history and recall a line", ...keysLines() ]
     else
       keysLines()
 
