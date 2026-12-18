@@ -1,0 +1,341 @@
+/// Completion and signature help.
+module Darklang.LanguageTools.LanguageServer.Completion
+
+type Json = AltJson.Json
+
+
+val keywords =
+  [ "let"
+    "val"
+    "type"
+    "trait"
+    "impl"
+    "for"
+    "module"
+    "test"
+    "fun"
+    "if"
+    "then"
+    "else"
+    "match"
+    "with"
+    "when"
+    "as"
+    "true"
+    "false" ]
+
+
+/// What is typed before the cursor, as a dotted name: `Stdlib.List.ma` is (["Stdlib", "List"],
+/// "ma"), and `Stdlib.` is (["Stdlib"], "").
+let typed(before: String): (List<String> * String) =
+  let atEnd =
+    Regex.findAllMatches(
+      before,
+      Regex.ofPattern("[A-Za-z_][A-Za-z0-9_']*(\\.[A-Za-z_][A-Za-z0-9_']*)*\\.?"))
+    |> Result.withDefault([])
+    |> List.last
+    |> Option.andThen(fun m -> if m.range.end == Lsp.Text.width(before) then Some(m.text) else None)
+
+  match atEnd
+        |> Option.map(fun t -> String.split(t, "."))
+        |> Option.andThen(List.splitLast) with
+  | Some((modules, partial)) -> (modules, partial)
+  | None -> ([], "")
+
+
+let item(label: String, kind: Lsp.CompletionKind, sort: String, data: Json): Lsp.CompletionItem =
+  { Lsp.completion(label, kind) with sortText = Some(sort + label), data = data }
+
+
+let snippetParam(i: Int64, name: String): String =
+  "${" + display(i + 1) + ":" + name + "}"
+
+
+/// A function as a completion: `map(${1:list}, ${2:fn})`, its parameters and return type
+/// beside the name.
+let fnItem(
+  ctx: PrettyPrinter.ProgramTypes.Context,
+  loc: ProgramTypes.ItemLocation,
+  hash: ProgramTypes.Hash)
+  : Lsp.CompletionItem =
+  let data = Json.Object([ ("uri", Json.String(Names.uriOf(loc, ProgramTypes.ItemKind.Fn))) ])
+  let plain = item(loc.name, Lsp.CompletionKind.Function, "2", data)
+  match PackageManager.Function.get(hash) with
+  | None -> plain
+  | Some(fn) ->
+    let params =
+      fn.parameters
+      |> List.map(fun p -> p.name + ": " + PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ))
+
+    let snippet =
+      fn.parameters
+      |> List.indexedMap(fun(i, p) -> snippetParam(i, p.name))
+      |> String.join(", ")
+
+    { plain with
+        detail = Some("(" + String.join(params, ", ") + ")")
+        description = Some(PrettyPrinter.ProgramTypes.typeReference(ctx, fn.returnType))
+        snippet = Some(loc.name + "(" + snippet + ")")
+        command =
+          Some(
+            Lsp.Command
+              { title = "", command = "editor.action.triggerParameterHints", arguments = [] }) }
+
+
+/// Everything directly in the module at <param path>, as completions: submodules, functions,
+/// types, values and traits, without what `dark ls` hides. An enum's cases when <param path>
+/// names an enum type.
+let inModule(
+  branchId: Uuid,
+  sets: Cli.Packages.Query.DeprecationSets,
+  path: List<String>)
+  : List<Lsp.CompletionItem> =
+  let (subs, types, values, fns, traits, impls, _) =
+    Cli.Packages.Query.allDirectDescendantNamesAndHashes(branchId, path)
+
+  let shown(items: List<(String * ProgramTypes.Hash)>): List<(String * ProgramTypes.Hash)> =
+    Cli.Packages.Query.filterHiddenPairs(
+      path,
+      items,
+      sets,
+      Cli.Packages.Query.Deprecated.Hide,
+      Cli.Packages.Query.Internal.Hide)
+
+  match path with
+  | [] -> subs |> List.map(fun name -> item(name, Lsp.CompletionKind.Module, "4", Json.Null))
+  | [owner, ...modules] ->
+    let loc(name: String): ProgramTypes.ItemLocation =
+      ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }
+
+    let at(name: String, kind: ProgramTypes.ItemKind): Json =
+      Json.Object([ ("uri", Json.String(Names.uriOf(loc(name), kind))) ])
+
+    let implNames = List.map(impls, fun((name, _)) -> name)
+    let submodules =
+      subs
+      |> List.filter(fun name -> Bool.not(List.contains(implNames, name)))
+      |> Cli.Packages.Query.withoutInternalNames
+      |> List.map(fun name -> item(name, Lsp.CompletionKind.Module, "4", Json.Null))
+
+    let cases =
+      match PackageManager.Type.find(
+              branchId,
+              ProgramTypes.ItemLocation
+                { owner = owner
+                  modules = List.dropLast(modules)
+                  name = List.last(path) |> Option.withDefault("") })
+            |> Option.andThen(fun h -> PackageManager.Type.get(h)) with
+      | Some(t) ->
+        match t.declaration.definition with
+        | Enum(cases) ->
+          cases |> List.map(fun c -> item(c.name, Lsp.CompletionKind.EnumMember, "1", Json.Null))
+        | _ -> []
+      | None -> []
+
+    // one print context for the module, not one per function
+    let ctx = PrettyPrinter.ProgramTypes.Context.forModule(branchId, path)
+    List.flatten(
+      [ cases
+        shown(fns) |> List.map(fun((name, hash)) -> fnItem(ctx, loc(name), hash))
+
+        shown(values)
+        |> List.map(fun((name, _)) ->
+          item(name, Lsp.CompletionKind.Constant, "3", at(name, ProgramTypes.ItemKind.Value)))
+
+        shown(types)
+        |> List.map(fun((name, _)) ->
+          item(name, Lsp.CompletionKind.Struct, "3", at(name, ProgramTypes.ItemKind.Type)))
+
+        shown(traits)
+        |> List.map(fun((name, _)) ->
+          item(name, Lsp.CompletionKind.Interface, "3", at(name, ProgramTypes.ItemKind.Trait)))
+
+        submodules ])
+
+
+/// The modules a written prefix can mean from where the document is, most specific first:
+/// `List` inside `Darklang.Stdlib` is `Darklang.Stdlib.List`, then `Darklang.List`, then `List`.
+let candidates(ctx: NameResolver.NRContext, modules: List<String>): List<List<String>> =
+  NameResolver.namesToTry(
+    ctx.owner,
+    ctx.currentModule,
+    NameResolver.GenericName { modules = modules, name = "x", version = 0 })
+  |> List.map(fun n -> n.modules)
+  |> List.unique
+
+
+/// The top-level declarations of the document itself.
+let declared(file: Option<WrittenTypes.ParsedFile>): List<Lsp.CompletionItem> =
+  let names =
+    match file with
+    | None -> []
+    | Some(file) ->
+      Syntax.declarations(file)
+      |> List.filterMap(fun d ->
+        match d with
+        | Function(f) -> Some((f.name.name, Lsp.CompletionKind.Function))
+        | Value(v) -> Some((v.name.name, Lsp.CompletionKind.Constant))
+        | Type(t) -> Some((t.name.name, Lsp.CompletionKind.Struct))
+        | SubModule(m) -> Some((Tuple2.second(m.name), Lsp.CompletionKind.Module))
+        | _ -> None)
+
+  names |> List.map(fun((name, kind)) -> item(name, kind, "1", Json.Null))
+
+
+/// The completions at <param at>.
+let complete(session: Session, doc: Document, at: Lsp.Position): List<Lsp.CompletionItem> =
+  let ctx = Names.contextFor(session.state.branchId, doc.uri, doc.text)
+  let file = Analysis.parsed(doc)
+  let sets = Cli.Packages.Query.loadDeprecationSets(ctx.branchId)
+  let (modules, _) = typed(Lsp.Text.before(doc.text, at, 0))
+  let scope =
+    match file with
+    | Some(file) -> Syntax.scopeAt(file, at.line, at.character)
+    | None -> []
+
+  let items =
+    match modules with
+    | [] ->
+      let locals =
+        scope
+        |> List.map(fun((name, _)) -> name)
+        |> List.unique
+        |> List.map(fun name -> item(name, Lsp.CompletionKind.Variable, "0", Json.Null))
+
+      let around =
+        // what bare names resolve to: the document's module and those around it
+        candidates(ctx, [])
+        |> List.filter(fun path -> Bool.not(List.isEmpty(path)))
+        |> List.map(fun path -> inModule(ctx.branchId, sets, path))
+        |> List.flatten
+
+      List.flatten(
+        [ locals
+          declared(file)
+          around
+          [ item("Stdlib", Lsp.CompletionKind.Module, "4", Json.Null) ]
+          inModule(ctx.branchId, sets, [])
+          keywords |> List.map(fun k -> item(k, Lsp.CompletionKind.Keyword, "5", Json.Null)) ])
+    | [first, ...] ->
+      if List.any(scope, fun((name, _)) -> name == first) then
+        []
+      else
+        candidates(ctx, modules)
+        |> List.map(fun path -> inModule(ctx.branchId, sets, path))
+        |> List.flatten
+
+  List.uniqueBy(items, fun i -> (i.label, i.kind))
+
+
+/// An item's signature and docs, read when the editor shows it.
+let resolve(session: Session, completion: Lsp.CompletionItem): Lsp.CompletionItem =
+  let branchId = session.state.branchId
+  let uri = Lsp.Read.string(completion.data, [ "uri" ])
+  let found =
+    match uri |> Option.andThen(Names.parseUri) with
+    | Some(Item(loc, kind)) ->
+      let parts = List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
+      Names.resolve(Names.context(branchId, ""), parts)
+      |> Option.andThen(fun found -> if Names.itemKind(found) == kind then Some(found) else None)
+    | _ -> None
+
+  match found with
+  | Some(found) -> { completion with documentation = Some(Hover.describe(branchId, found)) }
+  | None -> completion
+
+
+// --- signature help ---
+
+/// The call the cursor is in, from the text before it: the function's name, which argument the
+/// cursor is on, and whether a pipe gives the first. Strings are skipped, so their commas and
+/// parentheses do not count.
+let callAt(before: String): Option<(String * Int64 * Bool)> =
+  let chars =
+    before
+    |> String.toList
+    |> List.reverse
+
+  callIn(chars, 0, 0)
+
+
+let callIn(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * Int64 * Bool)> =
+  match chars with
+  | [] -> None
+  | [c, ...rest] ->
+    match String.fromChar(c) with
+    | "\"" -> inString(rest, depth, commas)
+    | ")" | "]" | "}" -> callIn(rest, depth + 1, commas)
+    | "[" | "{" -> if depth == 0 then None else callIn(rest, depth - 1, commas)
+    | "(" ->
+      if depth > 0 then
+        callIn(rest, depth - 1, commas)
+      else
+        let before =
+          rest
+          |> List.reverse
+          |> String.fromList
+
+        let (modules, name) = typed(before)
+        if name == "" then
+          None
+        else
+          let full = String.join(List.append(modules, name), ".")
+          let prior = String.dropLast(before, String.length(full)) |> String.trimEnd
+          Some((full, commas, String.endsWith(prior, "|>")))
+    | "," -> callIn(rest, depth, if depth == 0 then commas + 1 else commas)
+    | _ -> callIn(rest, depth, commas)
+
+
+/// Inside a string, read backwards: skip to its opening quote.
+let inString(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * Int64 * Bool)> =
+  match chars with
+  | [] -> None
+  | [c, ...rest] ->
+    if String.fromChar(c) == "\"" then
+      callIn(rest, depth, commas)
+    else
+      inString(rest, depth, commas)
+
+
+let signature(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Signature> =
+  let ctx = Names.contextFor(session.state.branchId, doc.uri, doc.text)
+  match callAt(Lsp.Text.before(doc.text, at, 30)) with
+  | None -> None
+  | Some((name, commas, piped)) ->
+    match Names.resolve(ctx, String.split(name, ".")) with
+    | Some(Fn(found)) ->
+      let fn = found.entity
+      let pctx =
+        PrettyPrinter.ProgramTypes.Context.forModule(
+          ctx.branchId,
+          List.prepend(found.location.modules, found.location.owner))
+
+      let shown =
+        fn.parameters
+        |> List.map(fun p -> p.name + ": " + PrettyPrinter.ProgramTypes.typeReference(pctx, p.typ))
+
+      let prefix = found.location.name + "("
+      // each parameter's [start, end) in the label, in UTF-16 units
+      let (offsets, _) =
+        shown
+        |> List.fold(([], Lsp.Text.width(prefix)), fun((acc, at), p) ->
+          let w = Lsp.Text.width(p)
+          (List.append(acc, (at, at + w)), at + w + 2))
+
+      let docOf(description: String): Option<String> =
+        if description == "" then None else Some(Hover.markdownOfDoc(description))
+
+      Some(
+        Lsp.Signature
+          { label =
+              prefix
+              + String.join(shown, ", ")
+              + "): "
+              + PrettyPrinter.ProgramTypes.typeReference(pctx, fn.returnType)
+            documentation = docOf(fn.description)
+            parameters =
+              List.zipShortest(offsets, fn.parameters)
+              |> List.map(fun((span, p)) ->
+                Lsp.ParameterInformation { label = span, documentation = docOf(p.description) })
+            activeParameter = if piped then commas + 1 else commas })
+    | _ -> None

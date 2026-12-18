@@ -1,0 +1,110 @@
+/// Dark's own requests, `dark/*`: the store as documents and a tree, its runs, and the branch
+/// and draft for the status bar.
+module Darklang.LanguageTools.LanguageServer.Store
+
+type Json = AltJson.Json
+
+
+/// A store document's text. `?trace=<id>` on a function's URI asks for that run's document: the
+/// function with the value each call gave beside it.
+let read(branchId: Uuid, params: Json): Json =
+  let text =
+    match Lsp.Read.string(params, [ "uri" ])
+          |> Option.map(fun uri -> String.split(uri, "?trace=")) with
+    | Some([uri]) -> Names.source(branchId, uri)
+    | Some([uri, traceId]) ->
+      Names.storeFn(uri) |> Option.andThen(fun loc -> Lens.traceDocument(branchId, loc, traceId))
+    | _ -> None
+
+  match text with
+  | Some(text) -> Json.String(text)
+  | None -> Json.Null
+
+
+let tree(branchId: Uuid, params: Json): Json =
+  let path =
+    Lsp.Read.list(params, [ "path" ])
+    |> List.filterMap(fun s ->
+      match s with
+      | String(s) -> Some(s)
+      | _ -> None)
+
+  Tree.children(branchId, path)
+
+
+let traces(branchId: Uuid, params: Json): Json =
+  match Lsp.Read.string(params, [ "uri" ]) |> Option.andThen(Names.storeFn) with
+  | Some(loc) -> Lens.runs(branchId, loc)
+  | None -> Json.Array([])
+
+
+/// Saving goes through `dark edit`'s or `dark module`'s checks (`Edits.save`).
+let write(branchId: Uuid, params: Json): Json =
+  Edits.save(
+    branchId,
+    Lsp.Read.string(params, [ "uri" ]) |> Option.withDefault(""),
+    Lsp.Read.string(params, [ "text" ]) |> Option.withDefault(""))
+
+
+let methods(): List<Lsp.Method<State, Analysis.Analysis>> =
+  let method(
+    name: String,
+    writes: Bool,
+    answer: (Uuid, Json) -> Json)
+    : Lsp.Method<State, Analysis.Analysis> =
+    Lsp.Method
+      { name = name
+        capability = None
+        answer = (fun(session, params) -> Ok(answer(session.state.branchId, params)))
+        writes = writes }
+
+  [ method("dark/fs/read", false, read)
+    method("dark/fs/write", true, write)
+    method("dark/tree", false, tree)
+    method("dark/traces", false, traces)
+    method("dark/status", false, fun(branchId, _) -> Scm.status(branchId))
+    method("dark/branches", false, fun(branchId, _) -> Scm.branches(branchId))
+    content() ]
+
+
+/// The schemes whose documents the server serves: a store item or module, and a run of one
+/// (`?trace=`).
+val schemes = [ "darkfs" ]
+
+
+/// `workspace/textDocumentContent` (LSP 3.18): the same text as `dark/fs/read`, so any editor that
+/// speaks 3.18 opens store documents, read-only. Writing stays `dark/fs/write`.
+let content(): Lsp.Method<State, Analysis.Analysis> =
+  Lsp.Method
+    { name = "workspace/textDocumentContent"
+      capability =
+        Some(
+          (
+            "workspace",
+            Json.Object(
+              [ (
+                  "textDocumentContent",
+                  Json.Object([ ("schemes", Lsp.Write.strings(schemes)) ])) ])))
+      answer =
+        (fun(session, params) ->
+           match read(session.state.branchId, params) with
+           | String(text) -> Ok(Json.Object([ ("text", Json.String(text)) ]))
+           | _ ->
+             let uri = Lsp.Read.string(params, [ "uri" ]) |> Option.withDefault("")
+             Error(JsonRpc.error(Lsp.Code.requestFailed, $"nothing in the store at {uri}")))
+      writes = false }
+
+
+/// Ask an editor that reads store documents through `workspace/textDocumentContent` to read the
+/// open ones again: the store moved under them.
+let refresh(session: Session): Unit =
+  match Lsp.Read.at(session.client, [ "workspace", "textDocumentContent" ]) with
+  | Some(_) ->
+    session.documents
+    |> Dict.keys
+    |> List.filter(fun uri -> String.startsWith(uri, "darkfs:"))
+    |> List.iter(fun uri ->
+      Lsp.request(
+        "workspace/textDocumentContent/refresh",
+        Json.Object([ ("uri", Json.String(uri)) ])))
+  | None -> ()

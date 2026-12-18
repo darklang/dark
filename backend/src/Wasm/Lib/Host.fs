@@ -305,6 +305,12 @@ module BrowserBuiltins =
   module NR = LibExecution.RuntimeTypes.NameResolution
   module Pending = LibExecution.Pending
   module Dval = LibExecution.Dval
+  let private nativeRead =
+    lazy
+      (Builtins.Cli.Libs.Posix.fns ()
+       |> List.filter (fun f -> f.name = fn "syscallRead" 0)
+       |> List.exactlyOne)
+
   let private fns : List<BuiltInFn> =
     [ { name = fn "syscallPoll" 0
         typeParams = []
@@ -348,20 +354,21 @@ module BrowserBuiltins =
         typeParams = []
         parameters = [ Param.make "fd" TBigInt ""; Param.make "count" TInt64 "" ]
         returnType = TypeReference.result TBytes TInt64
-        description = "Reads the keys the page pushes in, as stdin (0)."
+        description =
+          "Reads the keys the page pushes in, as stdin (0). Any other descriptor is a file in the tab's filesystem, read as natively."
         fn =
-          (function
-          | _, _, _, [| DBigInt fd; DInt64 count |] ->
-            if fd = DarkBigInt.Finite 0L && count >= 0L then
+          (fun input ->
+            match input with
+            | _, _, _, [| DBigInt fd; DInt64 count |] when
+              fd = DarkBigInt.Finite 0L && count >= 0L
+              ->
               Browser.read (int (min count (int64 Int32.MaxValue)))
               |> Pending.map (fun bytes ->
                 Dval.resultOk
                   KTBytes
                   KTInt64
                   (LibExecution.Bytes.newEphemeral bytes))
-            else
-              Dval.resultError KTBytes KTInt64 (Dval.dint64 9L)
-          | _ -> incorrectArgs ())
+            | _ -> nativeRead.Force().fn input)
         previewable = Impure
         callEffects = set [ Effect.Stdin ]
         deprecated = NotDeprecated }
@@ -811,6 +818,7 @@ module Cli =
         |> Dval.list RT.KTString
         |> NEList.singleton
       match! Exe.executeFunction state fnName [] args with
+      | Ok(RT.DUInt8 code) -> return int code
       | Ok(RT.DInt64 code) -> return int code
       | Ok other ->
         Browser.writeToTerminal $"\r\nCLI returned {other}\r\n"

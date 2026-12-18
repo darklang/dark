@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# description: the language server over stdio, driven the way an editor drives it
+# ci: yes
+# shellcheck disable=SC2329  # scripts/testing/gates calls the function
+
+# --- lsp: `dark lsp` over stdio ------------------------------------------------------------------
+# Gate, not an F#/.dark test: a protocol loop over stdio is a subprocess by nature, and the loop
+# (framing, waking for a store change, stopping on EOF) is where a server breaks. The checks are
+# in _lsp-gate.py; this gives them a throwaway home with a copy of the store.
+gate_lsp() {
+  set -euo pipefail
+
+  CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
+  HOME=$(realpath -m rundir/lsp-test); export HOME; WORK="$HOME/.darklang"
+
+  [[ -x "$PWD/$CLI" ]] || {
+    echo "lsp: no CLI at $CLI" >&2
+    echo "  scripts/dev/build, and note that --optimize leaves no debug tree" >&2
+    exit 2
+  }
+
+  rm -rf "$WORK"
+  mkdir -p "$WORK"
+  scripts/testing/_copy-store "$WORK/data.db"
+  sqlite3 "$WORK/data.db" 'DELETE FROM config_v0;' 2>/dev/null || true
+
+  python3 scripts/testing/_lsp-gate.py "$PWD/$CLI"
+  rm -rf "$WORK"
+}

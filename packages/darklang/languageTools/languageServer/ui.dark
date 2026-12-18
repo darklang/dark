@@ -1,0 +1,285 @@
+/// Views as data: what a sidebar tree shows, row by row, decided here and drawn by any editor
+/// that asks (`dark/ui/tree`, `dark/ui/children`). VS Code draws them with one generic tree, so a
+/// view is Dark only: Review, Secrets and Recent runs are three functions below.
+module Darklang.LanguageTools.LanguageServer.Ui
+
+type Json = AltJson.Json
+
+
+/// A codicon name, and a theme colour id for it.
+type Icon =
+  { codicon: String
+    color: Option<String> }
+
+
+/// What choosing a row does.
+type Action =
+  /// Open a document.
+  | Open(uri: String)
+
+  /// Run one of the server's commands (`workspace/executeCommand`).
+  | Run(command: String, args: List<Json>)
+
+  /// Put a CLI line in the editor's terminal.
+  | Terminal(line: String, after: Then)
+
+
+/// After a line is typed: run it, or leave it for a person to read and run. Granting access and
+/// setting a secret are always left.
+type Then =
+  | PressEnter
+  | LeaveForAPerson
+
+
+type Children =
+  | Leaf
+
+  | Inline(List<Node>)
+
+  /// Asked for when the row opens (`dark/ui/children`).
+  | Lazy
+
+
+type Node =
+  { id: String
+
+    label: String
+
+    description: String
+
+    /// Markdown.
+    tooltip: String
+
+    icon: Option<Icon>
+
+    /// Which menu entries the row gets.
+    tags: List<String>
+
+    action: Option<Action>
+
+    children: Children }
+
+
+let node(id: String, label: String): Node =
+  Node
+    { id = id
+      label = label
+      description = ""
+      tooltip = ""
+      icon = None
+      tags = []
+      action = None
+      children = Children.Leaf }
+
+
+let icon(codicon: String): Option<Icon> =
+  Some(Icon { codicon = codicon, color = None })
+
+
+let colored(codicon: String, color: String): Option<Icon> =
+  Some(Icon { codicon = codicon, color = Some(color) })
+
+
+// --- the views ---
+
+/// `dark review` for the draft: what it newly needs first, then conflicts, then each item,
+/// riskiest marked.
+let review(branchId: Uuid): List<Node> =
+  let r = Cli.Review.draftRecord(branchId)
+  let needs =
+    r.reach
+    |> List.filter(fun x -> x.grant == "missing")
+    |> List.map(fun x ->
+      let who = List.head(x.items) |> Option.withDefault("")
+      { node("needs:" + x.effect, "needs " + x.effect) with
+          description = String.join(x.items, ", ")
+          icon = icon("shield")
+          action =
+            Some(
+              Action.Terminal(
+                $"dark permissions approve --for {who} '{x.effect}'",
+                Then.LeaveForAPerson)) })
+
+  let conflicts =
+    r.conflicts
+    |> List.map(fun name ->
+      { node("conflict:" + name, name) with
+          description = "a merge would pick one"
+          icon = icon("git-merge") })
+
+  let line(id: String, text: String, codicon: String): Node =
+    { node(id, text) with icon = icon(codicon) }
+
+  let items =
+    r.items
+    |> List.map(fun i ->
+      let failing =
+        i.tests
+        |> List.filter(fun t -> t.status != "passed")
+        |> List.length
+
+      let description =
+        [ i.kind
+          i.change
+          i.risk + " risk"
+          if i.typeCheck == "checked" then "" else "types " + i.typeCheck
+          if failing > 0 then display(failing) + " failing" else "" ]
+        |> List.filter(fun s -> s != "")
+        |> String.join(" · ")
+
+      let riskIcon =
+        match i.risk with
+        | "high" -> colored("error", "errorForeground")
+        | "medium" -> colored("warning", "editorWarning.foreground")
+        | _ -> colored("pass", "testing.iconPassed")
+
+      let children =
+        List.flatten(
+          [ List.map(i.reasons, fun x -> line(i.name + ":" + x, x, "info"))
+
+            List.map(i.newEffects, fun e -> line(i.name + ":" + e, "may now " + e, "shield"))
+
+            List.map(i.tests, fun t ->
+              line(i.name + ":" + t.name, t.name, if t.status == "passed" then "pass" else "error"))
+
+            i.testNames
+            |> List.filter(fun n -> Bool.not(List.any(i.tests, fun t -> t.name == n)))
+            |> List.map(fun n -> line(i.name + ":" + n, n, "beaker")) ])
+
+      let uri = "darkfs:/" + String.join(String.split(i.name, "."), "/") + "." + i.kind + ".dark"
+      { node(i.name, i.name) with
+          description = description
+          tooltip = String.join(i.reasons, "\n\n")
+          icon = riskIcon
+          action = if i.change == "removed" then None else Some(Action.Open(uri))
+          children = Children.Inline(children) })
+
+  List.flatten([ needs, conflicts, items ])
+
+
+/// Each declared secret: whether it has a value here and since when. Never a value.
+let secrets(branchId: Uuid): List<Node> =
+  let held = Cli.Secrets.__heldOrEmpty()
+  Cli.Secrets.declaredOn(branchId)
+  |> List.map(fun d ->
+    let versions =
+      match Cli.Secrets.__heldFor(held, d) with
+      | Some(h) -> h.versions
+      | None -> []
+
+    let users = Cli.Secrets.usedBy(branchId, d)
+    let grants = Cli.Secrets.grantsFor(d.name)
+    let description =
+      match versions with
+      | [v, ...] -> $"v{display(v.number)} · set {Cli.RelativeTime.ago(v.setAt)}"
+      | [] -> "not set here"
+
+    { node(d.name, d.name) with
+        description = description
+        tooltip =
+          [ Cli.Secrets.__kindWord(d.secret.kind) + " secret"
+            if List.isEmpty(users) then
+              "used by no code"
+            else
+              "used by " + String.join(users, ", ")
+
+            if List.isEmpty(grants) then
+              "no rule lets code use it yet"
+            else
+              "allowed by: " + String.join(grants, "; ") ]
+          |> String.join("\n\n")
+        icon = icon(if List.isEmpty(versions) then "warning" else "key")
+        tags = [ "secret" ]
+        action = Some(Action.Open(Names.uriOf(d.location, ProgramTypes.ItemKind.Secret))) })
+
+
+/// The newest runs; each opens as its function with every call's value.
+let runs(branchId: Uuid): List<Node> =
+  Tracing.Store.list(30)
+  |> List.map(fun t ->
+    let fn = Cli.Tracing.rootFn(branchId, t)
+    let status =
+      match t.status with
+      | Running -> ("running", "loading~spin")
+      | Done -> ("done", "pass")
+      | Failed -> ("failed", "error")
+      | Suspended -> ("suspended", "debug-pause")
+      | Lost -> ("lost", "question")
+
+    let (word, codicon) = status
+    let open =
+      fn
+      |> Option.map(fun name ->
+        let path = String.join(String.split(name, "."), "/")
+        Action.Open($"darktrace:/{path}.run-{String.first(t.id, 8)}.dark?run={t.id}"))
+
+    { node(t.id, fn |> Option.withDefault(t.entry)) with
+        description =
+          $"{word} · {display(t.durationMs)} ms · {String.first(String.replaceAll(t.created, "T", " "), 19)}"
+        tooltip = t.entry + "\n\n" + t.id
+        icon = icon(codicon)
+        action = open })
+
+
+val views = [ "review", "secrets", "runs" ]
+
+
+/// The views by name.
+let tree(branchId: Uuid, view: String): List<Node> =
+  match view with
+  | "review" -> review(branchId)
+  | "secrets" -> secrets(branchId)
+  | "runs" -> runs(branchId)
+  | _ -> []
+
+
+// --- as JSON ---
+
+let actionJson(a: Action): Json =
+  match a with
+  | Open(uri) -> Json.Object([ ("open", Json.String(uri)) ])
+  | Run(command, args) -> Json.Object([ ("run", Json.String(command)), ("args", Json.Array(args)) ])
+  | Terminal(line, after) ->
+    Json.Object([ ("terminal", Json.String(line)), ("enter", Json.Bool(after == Then.PressEnter)) ])
+
+
+let nodeJson(n: Node): Json =
+  let optional(key: String, value: Option<Json>): List<(String * Json)> =
+    match value with
+    | Some(v) -> [ (key, v) ]
+    | None -> []
+
+  let children =
+    match n.children with
+    | Leaf -> []
+    | Inline(xs) -> [ ("children", Json.Array(List.map(xs, nodeJson))) ]
+    | Lazy -> [ ("lazy", Json.Bool(true)) ]
+
+  let iconJson(i: Icon): Json =
+    Json.Object(
+      List.concat(
+        [ ("codicon", Json.String(i.codicon)) ],
+        optional("color", Option.map(i.color, fun c -> Json.String(c)))))
+
+  Json.Object(
+    List.flatten(
+      [ [ ("id", Json.String(n.id))
+          ("label", Json.String(n.label))
+          ("description", Json.String(n.description))
+          ("tooltip", Json.String(n.tooltip))
+          ("tags", Lsp.Write.strings(n.tags)) ]
+
+        optional("icon", Option.map(n.icon, iconJson))
+        optional("action", Option.map(n.action, actionJson))
+        children ]))
+
+
+let methods(): List<Lsp.Method<State, Analysis.Analysis>> =
+  [ Lsp.Method
+      { name = "dark/ui/tree"
+        capability = None
+        answer =
+          (fun(session, params) ->
+             let view = Lsp.Read.string(params, [ "view" ]) |> Option.withDefault("")
+             Ok(Json.Array(List.map(tree(session.state.branchId, view), nodeJson))))
+        writes = false } ]

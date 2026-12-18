@@ -145,7 +145,7 @@ let bind(
     List.fold(bindings, scope.locals, fun(locals, (name, t, _)) ->
       if name == "_" then locals else Dict.set(locals, name, Model.Binder.Mono(t)))
 
-  ({ scope with locals = locals }, duplicateBindings(reportAt, bindings))
+  ({ scope with locals = locals }, all([ duplicateBindings(reportAt, bindings), bound(bindings) ]))
 
 
 /// Add local names whose reusable type schemes will be saved by Generalize
@@ -160,7 +160,15 @@ let bindGeneralized(
     List.fold(bindings, scope.locals, fun(locals, (name, _, key)) ->
       if name == "_" then locals else Dict.set(locals, name, Model.Binder.Poly(key)))
 
-  ({ scope with locals = locals }, duplicateBindings(reportAt, bindings))
+  ({ scope with locals = locals }, all([ duplicateBindings(reportAt, bindings), bound(bindings) ]))
+
+
+/// Note each binding's type for the report (`Bound`).
+let bound(bindings: List<(String * Model.Ty * UInt64)>): Model.Constraint =
+  bindings
+  |> List.filter(fun((name, _, _)) -> name != "_")
+  |> List.map(fun((name, t, key)) -> Model.Constraint.Bound(key, name, t))
+  |> all
 
 
 // --------------------

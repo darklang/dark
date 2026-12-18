@@ -11,6 +11,19 @@ Dark code runs in a Web Worker, so the page stays live while it runs.
   `view`; `?env=DARK_CLASSIC=1` is the classic prompt.
 - `eval.html?e=<expr>`: an expression box and what `dark eval` prints.
 
+## VS Code in the tab
+
+`code.html` is VS Code for the Web with the package store open as a folder. Modules are folders,
+items are `name.fn.dark` files, and saving runs `dark edit` on the item. **Darklang: Open
+Terminal** takes `dark` commands. `extension/` is the web extension; it starts this site's
+runtime as a nested worker (`ext-worker.js`, since VS Code starts those as classic scripts).
+
+```
+backend/src/Wasm/fetch-vscode.sh    # after build.sh: the pinned VS Code web build into the site
+```
+
+Local only for now: the preview host does not carry the VS Code build.
+
 ## Build, serve, deploy (from the repo root, inside the container)
 
 ```

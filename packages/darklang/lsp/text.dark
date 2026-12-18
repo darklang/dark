@@ -1,0 +1,77 @@
+/// Document text the way the protocol addresses it: lines, and columns counted in UTF-16 units.
+module Darklang.Lsp.Text
+
+/// How many UTF-16 units <param s> takes: one per code point, two above U+FFFF.
+let width(s: String): Int64 =
+  s
+  |> String.toCodepoints
+  |> List.fold(0, fun(sum, cp) -> if cp > 65535 then sum + 2 else sum + 1)
+
+
+/// <param line> cut at UTF-16 column <param column>: what is before it and what is after.
+let splitAt(line: String, column: Int64): (String * String) =
+  let chars = String.toList(line)
+  let (count, _) =
+    chars
+    |> List.fold((0, 0), fun((count, at), c) ->
+      if at < column then (count + 1, at + width(String.fromChar(c))) else (count, at))
+
+  (String.fromList(List.take(chars, count)), String.fromList(List.drop(chars, count)))
+
+
+let lines(text: String): List<String> =
+  String.split(text, "\n")
+
+
+let lineOf(text: String, line: Int64): String =
+  lines(text)
+  |> List.getAt(line)
+  |> Option.withDefault("")
+
+
+/// <param text> with <param r> replaced by <param replacement>: one change of an incremental
+/// `didChange`.
+let replace(text: String, r: Range, replacement: String): String =
+  let all = lines(text)
+  let lineAt(n: Int64): String = List.getAt(all, n) |> Option.withDefault("")
+  let (head, _) = splitAt(lineAt(r.start.line), r.start.character)
+  let (_, tail) = splitAt(lineAt(r.end.line), r.end.character)
+  let before = List.take(all, r.start.line)
+  let after = List.drop(all, r.end.line + 1)
+  String.join(List.flatten([ before, [ head + replacement + tail ], after ]), "\n")
+
+
+/// The text before <param p>, up to <param limit> lines back.
+let before(text: String, p: Position, limit: Int64): String =
+  let all = lines(text)
+  let first = max(0, p.line - limit)
+  let whole =
+    all
+    |> List.drop(first)
+    |> List.take(p.line - first)
+
+  let (head, _) = splitAt(List.getAt(all, p.line) |> Option.withDefault(""), p.character)
+  String.join(List.append(whole, head), "\n")
+
+
+/// The word under <param p>: letters, digits and `_`.
+let wordAt(text: String, p: Position): Option<String> =
+  let (before, after) = splitAt(lineOf(text, p.line), p.character)
+  let isWord(c: Char): Bool =
+    Regex.isMatch(String.fromChar(c), "^[A-Za-z0-9_]$") |> Result.withDefault(false)
+
+  let start =
+    before
+    |> String.toList
+    |> List.reverse
+    |> List.takeWhile(fun c -> isWord(c))
+    |> List.reverse
+
+  let rest =
+    after
+    |> String.toList
+    |> List.takeWhile(fun c -> isWord(c))
+
+  match String.fromList(List.concat(start, rest)) with
+  | "" -> None
+  | word -> Some(word)

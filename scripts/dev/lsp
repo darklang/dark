@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# `dark lsp` from this clone's dev build, for an editor to start in place of `dark lsp`.
+#
+#   scripts/dev/lsp      from any directory; it brings the clone's dev container up first
+#
+# When the server can't run here (the container won't start, the build failed), it answers the
+# editor's `initialize` with a message the editor shows, rather than exiting with only a line on
+# stderr that most editors keep in a log.
+
+set -uo pipefail
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$DIR" || exit 1
+
+# Read the editor's first message, then answer it with <message> as an error, and stop.
+refuse() {
+  local message="dark lsp (dev build in $DIR): $1" line length=0 body id json
+  while IFS= read -r line; do
+    line=${line%$'\r'}
+    [[ -z "$line" ]] && break
+    [[ "$line" == Content-Length:* ]] && length=${line#Content-Length: }
+  done
+  body=$(head -c "$length")
+  id=$(grep -o '"id" *: *[^,}]*' <<<"$body" | head -1 | sed 's/.*: *//')
+  json=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$message")
+  send() {
+    local LC_ALL=C
+    printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"
+  }
+  send "{\"jsonrpc\":\"2.0\",\"method\":\"window/showMessage\",\"params\":{\"type\":1,\"message\":$json}}"
+  send "{\"jsonrpc\":\"2.0\",\"id\":${id:-0},\"error\":{\"code\":-32603,\"message\":$json}}"
+  echo "$message" >&2
+  exit 1
+}
+
+if ! started=$(scripts/dev/start 2>&1 < /dev/null); then
+  refuse "the dev container did not start: $(tail -n 1 <<<"$started")"
+fi
+
+if ! checked=$(scripts/run-cli version 2>&1 < /dev/null); then
+  refuse "$(head -n 1 <<<"$checked")"
+fi
+
+# Not `scripts/run-cli`: it forwards stdin only when there is something to read at the start,
+# and an editor writes `initialize` a moment after it starts the server. `exec -i` always
+# forwards it, byte for byte.
+exec scripts/dev/exec -i backend/Build/out/Cli/Debug/net11.0/Cli lsp "$@"

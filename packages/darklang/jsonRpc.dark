@@ -1,0 +1,231 @@
+/// JSON-RPC 2.0 (https://www.jsonrpc.org/specification): messages as data, and the
+/// `Content-Length` framing that carries them over a byte stream. Nothing here knows which
+/// protocol rides on top: the Language Server Protocol is one (`Darklang.Lsp`).
+module Darklang.JsonRpc
+
+type Json = AltJson.Json
+
+
+/// A request's id, which its response carries back.
+type Id =
+  | Number(Int64)
+  | Text(String)
+
+
+type Error =
+  { code: Int64
+    message: String
+    data: Option<Json> }
+
+
+type Message =
+  /// Wants a `Response` with the same id.
+  | Request(id: Id, method: String, params: Json)
+
+  | Notification(method: String, params: Json)
+
+  /// `id` is None only when the message it answers could not be read.
+  | Response(id: Option<Id>, result: Result<Json, Error>)
+
+
+/// The codes the spec defines. A protocol on top adds its own outside this range.
+module Code =
+  val parseError = -32700
+
+  val invalidRequest = -32600
+
+  val methodNotFound = -32601
+
+  val invalidParams = -32602
+
+  val internalError = -32603
+
+
+let error(code: Int64, message: String): Error =
+  Error { code = code, message = message, data = None }
+
+
+let idToJson(id: Id): Json =
+  match id with
+  | Number(n) -> Json.Integer(n)
+  | Text(s) -> Json.String(s)
+
+
+let idOfJson(json: Json): Option<Id> =
+  match json with
+  | Integer(n) -> Some(Id.Number(n))
+  | String(s) -> Some(Id.Text(s))
+  | _ -> None
+
+
+let toJson(message: Message): Json =
+  let version = ("jsonrpc", Json.String("2.0"))
+  match message with
+  | Request(id, method, params) ->
+    Json.Object(
+      [ version, ("id", idToJson(id)), ("method", Json.String(method)), ("params", params) ])
+  | Notification(method, params) ->
+    Json.Object([ version, ("method", Json.String(method)), ("params", params) ])
+  | Response(id, result) ->
+    let idField =
+      (
+        "id",
+        id
+        |> Option.map(idToJson)
+        |> Option.withDefault(Json.Null))
+
+    match result with
+    | Ok(value) -> Json.Object([ version, idField, ("result", value) ])
+    | Error(e) ->
+      let data =
+        match e.data with
+        | Some(d) -> [ ("data", d) ]
+        | None -> []
+
+      let fields =
+        List.concat([ ("code", Json.Integer(e.code)), ("message", Json.String(e.message)) ], data)
+
+      Json.Object([ version, idField, ("error", Json.Object(fields)) ])
+
+
+let format(message: Message): String =
+  AltJson.format(toJson(message))
+
+
+/// One message from its JSON, or the response that says why it is not one.
+let ofJson(json: Json): Result<Message, Message> =
+  let invalid(id: Option<Id>, why: String): Result<Message, Message> =
+    Error(Message.Response(id, Error(error(Code.invalidRequest, why))))
+
+  match json with
+  | Object(fields) ->
+    let get(key: String): Option<Json> = AltJson.Helpers.getValue(key, fields)
+    let params = get("params") |> Option.withDefault(Json.Null)
+    let id = get("id") |> Option.andThen(idOfJson)
+    match get("jsonrpc"), get("method"), get("id") with
+    | Some(String("2.0")), Some(String(method)), None -> Ok(Message.Notification(method, params))
+    | Some(String("2.0")), Some(String(method)), Some(_) ->
+      match id with
+      | Some(id) -> Ok(Message.Request(id, method, params))
+      | None -> invalid(None, "an id must be a number or a string")
+    | Some(String("2.0")), None, Some(_) ->
+      match id, get("result"), get("error") with
+      | Some(id), Some(result), _ -> Ok(Message.Response(Some(id), Ok(result)))
+      | _, _, Some(Object(e)) ->
+        let code =
+          match AltJson.Helpers.getValue("code", e) with
+          | Some(Integer(c)) -> c
+          | _ -> Code.internalError
+
+        let message = AltJson.Helpers.getString("message", e) |> Option.withDefault("")
+        Ok(
+          Message.Response(
+            id,
+            Error(
+              Error
+                { code = code, message = message, data = AltJson.Helpers.getValue("data", e) })))
+      | _ -> invalid(id, "a response needs a result or an error")
+    | Some(String("2.0")), _, _ -> invalid(id, "a request needs a method")
+    | _ -> invalid(id, "\"jsonrpc\" must be \"2.0\"")
+  | _ -> invalid(None, "a message must be an object")
+
+
+/// A body as it arrived: one message, or a batch of them. Each is a message, or the response
+/// that says why it is not one.
+type Body =
+  | One(Result<Message, Message>)
+  | Batch(List<Result<Message, Message>>)
+
+
+let parse(text: String): Body =
+  match Json.parse<Json>(text) with
+  | Error(_) ->
+    Body.One(Error(Message.Response(None, Error(error(Code.parseError, "Parse error")))))
+  | Ok(Array([])) ->
+    Body.One(Error(Message.Response(None, Error(error(Code.invalidRequest, "an empty batch")))))
+  | Ok(Array(items)) -> Body.Batch(List.map(items, ofJson))
+  | Ok(json) -> Body.One(ofJson(json))
+
+
+/// Answer a body with <param handle>, which answers one message: the reply, a batch's replies
+/// in one array, or None when nothing is owed (notifications and responses).
+let answer(text: String, handle: Message -> Option<Message>): Option<String> =
+  let one(item: Result<Message, Message>): Option<Message> =
+    match item with
+    | Ok(message) -> handle(message)
+    | Error(reply) -> Some(reply)
+
+  match parse(text) with
+  | One(item) -> one(item) |> Option.map(format)
+  | Batch(items) ->
+    match List.filterMap(items, one) with
+    | [] -> None
+    | replies -> Some(AltJson.format(Json.Array(List.map(replies, toJson))))
+
+
+/// Bodies over a byte stream, each after a `Content-Length` header in bytes and a blank line:
+/// how the Language Server Protocol and the Debug Adapter Protocol carry JSON-RPC.
+module Framing =
+  /// Where the reader is: reading header lines (with the length, once one is seen), or waiting
+  /// for a body of that many bytes.
+  type Reader =
+    | Header(length: Option<Int64>)
+    | Body(length: Int64)
+
+
+  val start = Reader.Header(None)
+
+
+  /// What the reader asks stdin for next.
+  let wants(reader: Reader): Host.EventSpec =
+    match reader with
+    | Header(_) -> Host.EventSpec.StdinLine
+    | Body(length) -> Host.EventSpec.StdinBytes(length)
+
+
+  /// What one read moved the reader to, and the body when it completed one. Other headers
+  /// (`Content-Type`) are skipped; a blank line before any length leaves the reader where it was.
+  let step(reader: Reader, text: String): (Reader * Option<String>) =
+    match reader with
+    | Body(_) -> (start, Some(text))
+    | Header(length) ->
+      if text == "" then
+        match length with
+        | Some(n) -> (Reader.Body(n), None)
+        | None -> (reader, None)
+      else
+        match String.stripPrefix(text, "Content-Length:")
+              |> Option.map(fun n -> Int64.parse(String.trim(n))) with
+        | Some(Ok(n)) -> (Reader.Header(Some(n)), None)
+        | _ -> (reader, None)
+
+
+  let frame(body: String): String =
+    let length = Bytes.length(Utf8.encode(body))
+    $"Content-Length: {length}\r\n\r\n{body}"
+
+
+/// Stdout as the channel: nothing else may write there. A socket would frame the same way.
+module Stdio =
+  let send(message: Message): Unit =
+    print(Framing.frame(format(message)))
+
+
+/// The requests this side sent and is waiting on, each with what to do with its answer. LSP's
+/// server asks the editor (`workspace/configuration`); an MCP server asks its client too.
+module Peer =
+  type Pending<'k> = List<(Id * 'k)>
+
+
+  /// Send <param method> as a request, and wait for its answer with <param k>.
+  let ask(pending: Pending<'k>, method: String, params: Json, k: 'k): Pending<'k> =
+    let id = Id.Text("ask-" + display(Uuid.generate()))
+    Stdio.send(Message.Request(id, method, params))
+    List.append(pending, (id, k))
+
+
+  /// What was waiting on the answer to <param id>, and the rest.
+  let answered(pending: Pending<'k>, id: Id): Option<('k * Pending<'k>)> =
+    pending
+    |> List.findFirst(fun((i, _)) -> i == id)
+    |> Option.map(fun((_, k)) -> (k, List.filter(pending, fun((i, _)) -> i != id)))
