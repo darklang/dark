@@ -73,6 +73,48 @@ let definition(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Loca
 val limit = 500
 
 
+/// The first package type <param t> names, outside in: `Option<Int64>` is `Option`.
+let customType(t: AtRestTypeChecker.StaticType): Option<ProgramTypes.Hash> =
+  match t with
+  | TCustom(hash, _) -> Some(hash)
+  | TList(inner) | TStream(inner) -> customType(inner)
+  | TDict(_, v) -> customType(v)
+  | TTuple(a, b, rest) ->
+    List.head(List.filterMap(List.prepend(List.prepend(rest, b), a), customType))
+  | TFn(_, ret) -> customType(ret)
+  | _ -> None
+
+
+/// Where the type of a local is declared, or of a function's result.
+let typeDefinition(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Location> =
+  let branchId = session.state.branchId
+  let fromLocal =
+    Analysis.localAt(doc, at)
+    |> Option.andThen(fun((binding, _)) -> Analysis.localType(doc, binding))
+    |> Option.andThen(customType)
+
+  let hash =
+    match fromLocal with
+    | Some(h) -> Some(h)
+    | None ->
+      match Names.itemAt(session, doc, at) with
+      | Some(Fn(f)) ->
+        match f.entity.returnType with
+        | TCustomType(name, _) ->
+          match name.resolved with
+          | Ok(r) ->
+            match r.name with
+            | Package(h) -> Some(h)
+          | Error(_) -> None
+        | _ -> None
+      | _ -> None
+
+  hash
+  |> Option.andThen(fun h -> PackageManager.Type.locations(branchId, h) |> List.head)
+  |> Option.map(fun loc -> [ itemLocation(loc, ProgramTypes.ItemKind.Type) ])
+  |> Option.withDefault([])
+
+
 /// The store items that use <param item>.
 let dependents(
   branchId: Uuid,

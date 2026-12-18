@@ -68,6 +68,7 @@ type Hover =
 type CompletionKind =
   | Text
   | Function
+  | Field
   | Variable
   | Module
   | Keyword
@@ -288,6 +289,7 @@ module Read =
 
   let completionKind(n: Int64): CompletionKind =
     match n with
+    | 5 -> CompletionKind.Field
     | 3 -> CompletionKind.Function
     | 6 -> CompletionKind.Variable
     | 9 -> CompletionKind.Module
@@ -415,6 +417,7 @@ module Write =
   let completionKind(k: CompletionKind): Int64 =
     match k with
     | Text -> 1
+    | Field -> 5
     | Function -> 3
     | Variable -> 6
     | Interface -> 8

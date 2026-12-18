@@ -77,6 +77,12 @@ type Handlers<'s, 'a> =
 
     implementation: Option<(Session<'s, 'a>, Document<'a>, Position) -> List<Location>>
 
+    /// Where the type of what is at the position is declared.
+    typeDefinition: Option<(Session<'s, 'a>, Document<'a>, Position) -> List<Location>>
+
+    /// Where it is declared, for a language that tells declarations from definitions.
+    declaration: Option<(Session<'s, 'a>, Document<'a>, Position) -> List<Location>>
+
     /// The last argument says whether to include the declaration.
     references: Option<(Session<'s, 'a>, Document<'a>, Position, Bool) -> List<Location>>
 
@@ -190,6 +196,8 @@ let noHandlers(): Handlers<'s, 'a> =
     { hover = None
       definition = None
       implementation = None
+      typeDefinition = None
+      declaration = None
       references = None
       highlights = None
       completion = None

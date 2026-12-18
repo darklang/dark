@@ -57,6 +57,53 @@ With it, go to definition into the store opens the item, and `:w` applies it as 
 does. Editors with LSP 3.18 open store documents read-only without any of this
 (`workspace/textDocumentContent`).
 
+The snippets below follow each editor's documentation but are untested.
+
+Emacs (eglot):
+
+```elisp
+(define-derived-mode darklang-mode prog-mode "Darklang" (setq-local comment-start "// "))
+(add-to-list 'auto-mode-alist '("\\.dark\\'" . darklang-mode))
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs '(darklang-mode "dark" "lsp")))
+```
+
+Kakoune (kakoune-lsp):
+
+```
+hook global BufCreate .*\.dark %{ set-option buffer filetype darklang }
+hook global WinSetOption filetype=darklang %{
+  set-option buffer lsp_servers %{
+    [dark]
+    root_globs = [".git"]
+    command = "dark"
+    args = ["lsp"]
+  }
+  lsp-enable-window
+}
+```
+
+Sublime Text (LSP package, `LSP.sublime-settings`; needs a syntax with the scope `source.darklang`):
+
+```json
+{ "clients": { "dark": { "enabled": true, "command": ["dark", "lsp"], "selector": "source.darklang" } } }
+```
+
+Kate (Settings › LSP Client › User Server Settings):
+
+```json
+{ "servers": { "darklang": { "command": ["dark", "lsp"], "highlightingModeRegex": "^Darklang$" } } }
+```
+
+JetBrains IDEs with LSP4IJ: New Language Server, command `dark lsp`, mapping the file name
+pattern `*.dark` to the language id `darklang`. LSP4IJ reads LSP 3.18 store documents too.
+
+Claude Code (a plugin's `.lsp.json`), so an agent sees the same errors after each edit:
+
+```json
+{ "dark": { "command": "dark", "args": ["lsp"], "extensionToLanguage": { ".dark": "darklang" } } }
+```
+
 Helix (`languages.toml`):
 
 ```toml
@@ -149,6 +196,11 @@ let main(_args: List<String>): Int64 = Lsp.run(server())
 ```
 
 `Darklang.Lsp.Examples.Toy` is a whole one; `dark run Darklang.Lsp.Examples.Toy.main` serves it.
+Two more are in `Darklang.Lsp.Examples`: `Ini` (outline, folding, hover, formatting that lines
+up `=`, a fix for a key set twice) and `JsonConfig`, a JSON file whose schema is a Dark type
+(`Json.parse<Config>`'s refusals where they are, the type's fields on hover and in completion).
+A server lists `notifications` to hear any the editor sends, and returns `Ask`s for what it
+wants to know (`workspace/configuration`); the toy asks for its one setting that way.
 To change Dark's own server, make a record from it:
 `{ ours with handlers = { ours.handlers with hover = Option.Some(mine) } }`, as
 `LanguageServer.Examples.TodoHover` does. A request the handler record has no field for is a

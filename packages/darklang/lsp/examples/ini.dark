@@ -1,0 +1,230 @@
+/// A language server for INI files: sections in the outline and folded, a warning on a line that
+/// is neither a `[section]` nor `key = value`, another on a key set twice in a section with a fix
+/// that drops it, `[section] key` on hover, and formatting that lines the `=` up.
+module Darklang.Lsp.Examples.Ini
+
+type Json = AltJson.Json
+
+
+type Entry =
+  { line: Int64
+    key: String
+    value: String }
+
+
+type Section =
+  { name: String
+    line: Int64
+    last: Int64
+    entries: List<Entry> }
+
+
+type Parsed =
+  { sections: List<Section>
+
+    /// Lines that are neither a section, an entry, a comment nor blank.
+    bad: List<Int64>
+
+    /// Entries whose key the same section set before.
+    repeated: List<Entry> }
+
+
+/// The section lines are added to: the last one.
+let current(p: Parsed): Section =
+  List.last(p.sections)
+  |> Option.withDefault(Section { name = "", line = 0, last = 0, entries = [] })
+
+
+let withCurrent(p: Parsed, section: Section): Parsed =
+  { p with sections = List.append(List.dropLast(p.sections), section) }
+
+
+let isComment(line: String): Bool =
+  line == "" || String.startsWith(line, ";") || String.startsWith(line, "#")
+
+
+let isSection(line: String): Bool =
+  String.startsWith(line, "[") && String.endsWith(line, "]")
+
+
+let entryOf(n: Int64, line: String): Option<Entry> =
+  match String.split(line, "=") with
+  | [key, ...rest] when rest != [] ->
+    Some(Entry { line = n, key = String.trim(key), value = String.trim(String.join(rest, "=")) })
+  | _ -> None
+
+
+let step(p: Parsed, n: Int64, line: String): Parsed =
+  if isComment(line) then
+    p
+  else if isSection(line) then
+    let name = String.dropLast(String.dropFirst(line, 1), 1)
+    { p with
+        sections =
+          List.append(p.sections, Section { name = name, line = n, last = n, entries = [] }) }
+  else
+    match entryOf(n, line) with
+    | None -> { p with bad = List.append(p.bad, n) }
+    | Some(entry) ->
+      let section = current(p)
+      let seen = List.any(section.entries, fun e -> e.key == entry.key)
+      let p =
+        withCurrent(p, { section with last = n, entries = List.append(section.entries, entry) })
+
+      if seen then { p with repeated = List.append(p.repeated, entry) } else p
+
+
+let parse(text: String): Parsed =
+  let start =
+    Parsed
+      { sections = [ Section { name = "", line = 0, last = 0, entries = [] } ]
+        bad = []
+        repeated = [] }
+
+  let parsed =
+    String.split(text, "\n")
+    |> List.indexedMap(fun(n, line) -> (n, String.trim(line)))
+    |> List.fold(start, fun(p, (n, line)) -> step(p, n, line))
+
+  { parsed with sections = List.filter(parsed.sections, fun s -> s.name != "" || s.entries != []) }
+
+
+let diagnostics(p: Parsed): List<Diagnostic> =
+  let at(line: Int64, message: String, data: Option<Json>): Diagnostic =
+    Diagnostic
+      { range = Lsp.line(line)
+        severity = Severity.Warning
+        code = None
+        message = message
+        data = data }
+
+  List.concat(
+    List.map(p.bad, fun n -> at(n, "expected `key = value` or `[section]`", None)),
+    List.map(p.repeated, fun e ->
+      at(
+        e.line,
+        $"`{e.key}` is set twice in this section",
+        Some(Json.Object([ ("repeated", Json.Integer(e.line)) ])))))
+
+
+let outline(_: Session<Unit, Parsed>, doc: Document<Parsed>): List<DocumentSymbol> =
+  match analysis(doc) with
+  | None -> []
+  | Some(p) ->
+    p.sections
+    |> List.map(fun s ->
+      let keys =
+        List.map(s.entries, fun e ->
+          DocumentSymbol
+            { name = e.key
+              kind = SymbolKind.Variable
+              range = line(e.line)
+              selectionRange = line(e.line)
+              children = [] })
+
+      let whole = Range { start = (line(s.line)).start, end = (line(s.last)).end }
+      DocumentSymbol
+        { name = s.name
+          kind = SymbolKind.Module
+          range = whole
+          selectionRange = line(s.line)
+          children = keys })
+
+
+let folding(_: Session<Unit, Parsed>, doc: Document<Parsed>): List<FoldingRange> =
+  match analysis(doc) with
+  | None -> []
+  | Some(p) ->
+    p.sections
+    |> List.filter(fun s -> s.last > s.line)
+    |> List.map(fun s -> FoldingRange { startLine = s.line, endLine = s.last, comment = false })
+
+
+let hover(_: Session<Unit, Parsed>, doc: Document<Parsed>, at: Position): Option<Hover> =
+  analysis(doc)
+  |> Option.andThen(fun p ->
+    p.sections
+    |> List.filterMap(fun s ->
+      List.findFirst(s.entries, fun e -> e.line == at.line)
+      |> Option.map(fun e -> $"`[{s.name}] {e.key}` = `{e.value}`"))
+    |> List.head)
+  |> Option.map(fun text -> Hover { markdown = text, range = None })
+
+
+/// Every entry with its `=` at the same column, sections and comments as they were.
+let formatting(_: Session<Unit, Parsed>, doc: Document<Parsed>): List<TextEdit> =
+  let lines = String.split(doc.text, "\n")
+  let entries =
+    lines
+    |> List.filterMap(fun line ->
+      let t = String.trim(line)
+      if String.startsWith(t, ";") || String.startsWith(t, "#") || String.startsWith(t, "[") then
+        None
+      else
+        match String.split(t, "=") with
+        | [key, ...rest] when rest != [] -> Some(String.length(String.trim(key)))
+        | _ -> None)
+
+  let width = List.max(entries) |> Option.withDefault(0)
+  let laidOut =
+    lines
+    |> List.map(fun line ->
+      let t = String.trim(line)
+      if String.startsWith(t, ";") || String.startsWith(t, "#") || String.startsWith(t, "[") then
+        t
+      else
+        match String.split(t, "=") with
+        | [key, ...rest] when rest != [] ->
+          String.padEnd(String.trim(key), ' ', width) + " = " + String.trim(String.join(rest, "="))
+        | _ -> t)
+    |> String.join("\n")
+
+  let whole =
+    Range
+      { start = Position { line = 0, character = 0 }
+        end = Position { line = List.length(lines), character = 0 } }
+
+  if laidOut == doc.text then
+    []
+  else
+    [ TextEdit { range = whole, newText = laidOut } ]
+
+
+/// A key set twice: drop the later line.
+let codeActions(
+  _: Session<Unit, Parsed>,
+  doc: Document<Parsed>,
+  _: Range,
+  ds: List<Diagnostic>)
+  : List<CodeAction> =
+  ds
+  |> List.filterMap(fun d ->
+    d.data
+    |> Option.andThen(fun data -> Read.int(data, [ "repeated" ]))
+    |> Option.map(fun line ->
+      CodeAction
+        { title = "Drop this repeated key"
+          kind = "quickfix"
+          diagnostics = [ d ]
+          preferred = true
+          edit =
+            WorkspaceEdit
+              { changes = [ (doc.uri, [ TextEdit { range = Lsp.line(line), newText = "" } ]) ] }
+          command = None }))
+
+
+let server(): Server<Unit, Parsed> =
+  { Lsp.server("ini", ()) with
+      analyser =
+        Some(Analyser { analyse = (fun(_, doc) -> parse(doc.text)), diagnostics = diagnostics })
+      handlers =
+        { noHandlers() with
+            hover = Some(hover)
+            symbols = Some(outline)
+            folding = Some(folding)
+            formatting = Some(formatting)
+            codeActions = Some(codeActions) } }
+
+
+let main(_args: List<String>): UInt8 =
+  run(server())

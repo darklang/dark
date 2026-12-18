@@ -1,0 +1,131 @@
+/// A language server for a JSON config file whose schema is a Dark type, <type Config>: what
+/// `Json.parse<Config>` refuses is a problem where the file says it, hover on a field shows its
+/// type and doc comment, and completion offers the fields the file doesn't set yet. Change the
+/// type, and the editor follows.
+module Darklang.Lsp.Examples.JsonConfig
+
+/// What the file holds.
+type Config =
+  { /// The service's name, as logs show it.
+    name: String
+
+    /// Where it listens.
+    port: Int64
+
+    /// Log every request.
+    debug: Bool
+
+    tags: List<String> }
+
+
+type Parsed =
+  { text: String
+    result: Result<Config, Json.ParseError.ParseError> }
+
+
+val configType =
+  LanguageTools.ProgramTypes.ItemLocation
+    { owner = "Darklang", modules = [ "Lsp", "Examples", "JsonConfig" ], name = "Config" }
+
+
+/// The fields of <type Config>, read from the type itself.
+let fields(): List<LanguageTools.ProgramTypes.TypeDeclaration.RecordField> =
+  LanguageTools.PackageManager.Type.find(SCM.PackageOps.currentBranch(), configType)
+  |> Option.andThen(LanguageTools.PackageManager.Type.get)
+  |> Option.map(fun t ->
+    match t.declaration.definition with
+    | Record(fields) -> fields
+    | _ -> [])
+  |> Option.withDefault([])
+
+
+/// The line that names <param key> as a field, or the first.
+let lineOfKey(text: String, key: String): Int64 =
+  String.split(text, "\n")
+  |> List.indexedMap(fun(n, line) -> (n, line))
+  |> List.findFirst(fun((_, line)) -> String.contains(line, "\"" + key + "\""))
+  |> Option.map(fun((n, _)) -> n)
+  |> Option.withDefault(0)
+
+
+let lastField(path: Json.ParseError.JsonPath.JsonPath): Option<String> =
+  path
+  |> List.filterMap(fun part ->
+    match part with
+    | Field(name) -> Some(name)
+    | _ -> None)
+  |> List.head
+
+
+let diagnostics(parsed: Parsed): List<Diagnostic> =
+  let text = parsed.text
+  let at(line: Int64, character: Int64, message: String): List<Diagnostic> =
+    let p = Position { line = line, character = character }
+    [ Diagnostic
+        { range = Range { start = p, end = { p with character = character + 1 } }
+          severity = Severity.Error
+          code = None
+          message = message
+          data = None } ]
+
+  match parsed.result with
+  | Ok(_) -> []
+  | Error(NotJson(line, column)) -> at(line - 1, column - 1, "this isn't JSON")
+  | Error(RecordMissingField(field, _)) -> at(0, 0, $"`{field}` is missing")
+  | Error(e) ->
+    let message = Json.ParseError.toString(SCM.PackageOps.currentBranch(), e)
+    let path =
+      match e with
+      | CantMatchWithType(_, _, p)
+      | RecordDuplicateField(_, p)
+      | Rejected(_, p)
+      | OutOfRange(_, p) ->
+        p
+      | _ -> []
+
+    let line =
+      lastField(path)
+      |> Option.map(fun k -> lineOfKey(text, k))
+      |> Option.withDefault(0)
+
+    at(line, 0, message)
+
+
+let typeText(t: LanguageTools.ProgramTypes.TypeReference): String =
+  PrettyPrinter.ProgramTypes.typeReference(
+    PrettyPrinter.ProgramTypes.Context.forBranch(SCM.PackageOps.currentBranch()),
+    t)
+
+
+let hover(_: Session<Unit, Parsed>, doc: Document<Parsed>, at: Position): Option<Hover> =
+  Text.wordAt(doc.text, at)
+  |> Option.andThen(fun word -> List.findFirst(fields(), fun f -> f.name == word))
+  |> Option.map(fun f ->
+    let doc = if f.description == "" then "" else "\n\n" + f.description
+    Hover { markdown = $"`{f.name}: {typeText(f.typ)}`{doc}", range = None })
+
+
+let complete(_: Session<Unit, Parsed>, doc: Document<Parsed>, _: Position): List<CompletionItem> =
+  fields()
+  |> List.filter(fun f -> Bool.not(String.contains(doc.text, "\"" + f.name + "\"")))
+  |> List.map(fun f ->
+    { completion(f.name, CompletionKind.Field) with detail = Some(typeText(f.typ)) })
+
+
+let server(): Server<Unit, Parsed> =
+  { Lsp.server("json-config", ()) with
+      analyser =
+        Some(
+          Analyser
+            { analyse =
+                (fun(_, doc) -> Parsed { text = doc.text, result = Json.parse<Config>(doc.text) })
+              diagnostics = diagnostics })
+      handlers =
+        { noHandlers() with
+            hover = Some(hover)
+            completion =
+              Some(Completion { triggers = [ "\"" ], items = complete, resolve = None }) } }
+
+
+let main(_args: List<String>): UInt8 =
+  run(server())
