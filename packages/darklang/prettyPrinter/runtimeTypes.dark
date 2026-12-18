@@ -217,6 +217,11 @@ let valueName(branchId: Uuid, t: LanguageTools.RuntimeTypes.FQValueName.FQValueN
   match t with
   | Builtin(b) -> FQValueName.builtIn(b)
   | Package(p) -> FQValueName.package(branchId, p)
+  | Secret(p) ->
+    resolvePackageHash(
+      LanguageTools.PackageManager.PickContext.empty,
+      LanguageTools.PackageManager.Secret.locations(branchId, ptHash(p)),
+      p)
 
 
 module FQFnName =

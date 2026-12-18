@@ -253,6 +253,7 @@
   "Darklang.LanguageTools.PackageManager.findItem",
   "Darklang.LanguageTools.PackageManager.getItem",
   "Darklang.LanguageTools.PackageManager.itemLocations",
+  "Darklang.LanguageTools.PackageManager.locations",
   "Darklang.LanguageTools.PackageManager.pm",
   "Darklang.LanguageTools.PackageManager.resolve",
   "Darklang.LanguageTools.PackageManager.resolveTraitCalls",

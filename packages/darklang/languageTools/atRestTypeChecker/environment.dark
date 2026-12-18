@@ -229,7 +229,7 @@ let builtinValueType(
   | Builtin(name) ->
     findBuiltinValue(name.name, name.version)
     |> Option.map(fun value -> fromRuntimeType(value.type))
-  | Package(_) -> None
+  | Package(_) | Secret(_) -> None
 
 
 /// A runtime type reference as the checker's own type, for comparing against one it inferred.
@@ -604,6 +604,7 @@ let valueNameRefs(
       match builtinValueType(resolved.name) with
       | Some(typ) -> typeRefs(typ)
       | None -> []
+    | Secret(_) -> []
   | Error(_) -> []
 
 
@@ -927,3 +928,4 @@ let loadDependency(
   // Expressions cannot reference tests; only candidate tests are checked, and
   // their dependencies are queued by the caller.
   | PackageTest(_) -> ([], closure)
+  | PackageSecret(_) -> ([], closure)

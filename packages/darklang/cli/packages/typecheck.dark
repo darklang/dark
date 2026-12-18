@@ -59,19 +59,6 @@ let fullPath(location: LanguageTools.ProgramTypes.ItemLocation): String =
   |> String.join(".")
 
 
-let locationsFor(
-  branchId: Uuid,
-  reference: LanguageTools.ProgramTypes.Reference)
-  : List<LanguageTools.ProgramTypes.ItemLocation> =
-  match reference with
-  | PackageType(hash) -> LanguageTools.PackageManager.Type.locations(branchId, hash)
-  | PackageValue(hash) -> LanguageTools.PackageManager.Value.locations(branchId, hash)
-  | PackageFn(hash) -> LanguageTools.PackageManager.Function.locations(branchId, hash)
-  | PackageTrait(hash) -> LanguageTools.PackageManager.Trait.locations(branchId, hash)
-  | PackageTraitImpl(hash) -> LanguageTools.PackageManager.TraitImpl.locations(branchId, hash)
-  | PackageTest(hash) -> LanguageTools.PackageManager.Test.locations(branchId, hash)
-
-
 let fallbackLabel(reference: LanguageTools.ProgramTypes.Reference): String =
   let kind =
     match reference with
@@ -81,6 +68,7 @@ let fallbackLabel(reference: LanguageTools.ProgramTypes.Reference): String =
     | PackageTrait(_) -> "trait"
     | PackageTraitImpl(_) -> "impl"
     | PackageTest(_) -> "test"
+    | PackageSecret(_) -> "secret"
 
   let hash =
     LanguageTools.ProgramTypes.hashToShort(LanguageTools.ProgramTypes.Reference.hash(reference))
@@ -110,7 +98,7 @@ let itemLabelIn(
   reference: LanguageTools.ProgramTypes.Reference)
   : String =
   let all =
-    locationsFor(branchId, reference)
+    LanguageTools.PackageManager.locations(branchId, reference)
     |> List.map(fullPath)
     |> List.unique
     |> List.sort
@@ -154,7 +142,8 @@ let itemReport(branchId: Uuid, path: List<String>): LanguageTools.AtRestTypeChec
   { report with
       items =
         report.items
-        |> List.filter(fun item -> List.any(locationsFor(branchId, item.item), named)) }
+        |> List.filter(fun item ->
+          List.any(LanguageTools.PackageManager.locations(branchId, item.item), named)) }
 
 
 /// The item under every name it has on the branch.

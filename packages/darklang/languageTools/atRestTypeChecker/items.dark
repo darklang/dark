@@ -453,7 +453,7 @@ let valueDependencies(c: Model.Constraint): List<ProgramTypes.Hash> =
   | UseValue(_, name, _) ->
     match name with
     | Package(hash) -> [ hash ]
-    | Builtin(_) -> []
+    | Builtin(_) | Secret(_) -> []
   | _ -> []
 
 

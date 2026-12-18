@@ -23,22 +23,8 @@ let resolveTypeHash(
 
 let execute(state: AppState, args: List<String>): AppState =
   match args with
-  | [typePath] ->
-    match resolveTypeHash(state.currentBranchId, state.packageData.currentLocation, typePath) with
-    | Error(msg) ->
-      printError(msg)
-      failed(state)
-    | Ok(typeHash) ->
-      let values =
-        LanguageTools.PackageManager.Value.findByType(state.currentBranchId, "", typeHash)
-
-      if List.isEmpty(values) then
-        printErrorLine(Cli.UI.Colors.dimText($"No values of type {typePath}"))
-      else
-        values |> List.iter(fun discovered -> printLine(discovered.path))
-
-      state
-  | [typePath, namespace_] ->
+  | [typePath] | [typePath, _] ->
+    let namespace_ = List.getAt(args, 1) |> Option.withDefault("")
     match resolveTypeHash(state.currentBranchId, state.packageData.currentLocation, typePath) with
     | Error(msg) ->
       printError(msg)
@@ -48,11 +34,16 @@ let execute(state: AppState, args: List<String>): AppState =
         LanguageTools.PackageManager.Value.findByType(state.currentBranchId, namespace_, typeHash)
 
       if List.isEmpty(values) then
-        printErrorLine(Cli.UI.Colors.dimText($"No values of type {typePath} in {namespace_}"))
+        let where = if namespace_ == "" then "" else $" in {namespace_}"
+        printErrorLine(Cli.UI.Colors.dimText($"No values of type {typePath}{where}"))
       else
         values |> List.iter(fun discovered -> printLine(discovered.path))
 
       state
+  | _ ->
+    printError("`dark find-values` takes a type, and optionally a namespace.")
+    Stderr.usage("find-values <type-path> [namespace]")
+    failed(state)
 
 
 let help(_state: AppState): String =
