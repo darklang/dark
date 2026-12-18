@@ -63,6 +63,17 @@ changed=1
       AND p.op_blob = b.op_blob)")
 
 if [[ "$changed" == 0 ]]; then
+  # No op past <base>'s: the re-fold would apply none, so its projections would be <base>'s own.
+  new=$("$SQL" -readonly "$STORE" "$attach
+    SELECT count(*) FROM main.package_ops WHERE seq > (SELECT coalesce(max(seq), 0) FROM base.package_ops)")
+  if [[ "$new" == 0 ]]; then
+    refolded=$(dangling "$base")
+    if [[ -n "$refolded" ]]; then
+      printf 'after a re-fold of the log, names bound to a hash with no body:\n%s\n' "$refolded" >&2
+      exit 1
+    fi
+    exit 0
+  fi
   "$HERE/layer-store" "$base" "$db"
   skip="'package_ops', 'package_ops_unapplied', 'package_ops_applied_through'"
   for t in $PROJECTIONS; do skip="$skip, '$t'"; done
