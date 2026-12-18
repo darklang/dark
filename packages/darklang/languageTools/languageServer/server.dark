@@ -109,6 +109,7 @@ let branchMoved(session: Session): Session =
     let branchId = SCM.PackageOps.selectBranch(wanted)
     Lsp.log($"following the switch to {SCM.PackageOps.branchName(branchId)}")
     Lsp.notify("dark/storeChanged", AltJson.Json.Object([ ("names", AltJson.Json.Array([])) ]))
+    Store.refresh(session)
     Lsp.reanalyse(
       { session with state = { session.state with branchId = branchId, storedBranch = stored } },
       fun _ -> true)
@@ -166,6 +167,8 @@ let storeChanged(session: Session, event: Lsp.Event): Session =
     Lsp.notify(
       "dark/storeChanged",
       AltJson.Json.Object([ ("names", Lsp.Write.strings(Live.touchedNames(change))) ]))
+
+    Store.refresh(session)
 
     let branchId = SCM.PackageOps.currentBranch()
     let moved = branchId != session.state.branchId
