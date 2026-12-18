@@ -7,6 +7,10 @@
 # runs. Main's CI keeps its results under this key, and a branch whose key matches starts from
 # them (`gates package-tests --reuse`).
 #
+# One ref is left out: `fn/Cli.executeCliCommand`, the CLI's entry point, which moves with every
+# CLI change. Only the process entries (Cli.fs, the browser host) call it, never a builtin, so no
+# test the runner judges can reach it through F#. If anything else names it, it stays in.
+#
 #   scripts/testing/test-results-key <image>
 set -euo pipefail
 
@@ -15,5 +19,10 @@ image="${1:?usage: test-results-key <image>}"
   echo "$image"
   (cd backend && dotnet --version)
   git ls-files -s -- backend scripts .circleci package-set.txt
-  cat backend/src/LibExecution/package-ref-hashes.txt
+  entry='executeCliCommand ()'
+  if [[ "$(git grep -lF "$entry" -- backend/src)" == $'backend/src/Cli/Cli.fs\nbackend/src/Wasm/Lib/Host.fs' ]]; then
+    grep -v '^fn/Cli\.executeCliCommand|' backend/src/LibExecution/package-ref-hashes.txt
+  else
+    cat backend/src/LibExecution/package-ref-hashes.txt
+  fi
 } | sha256sum | cut -d' ' -f1
