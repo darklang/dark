@@ -35,17 +35,24 @@ let handleMouse(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64): Step =
 
 /// Once a divider is pressed, it gets every event until release, even if the pointer moves off it.
 let mouseAtSize(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: Cli.Tui.Size): Step =
-  let body = bodyArea(state, onboardingRegion(size))
+  let whole = onboardingRegion(size)
+  let body =
+    if Option.isSome(state.onboarding.workspace.review) then
+      whole
+    else
+      bodyArea(state, whole)
+
   match ev.button, state.resizing with
   // No button is held during a move, so a drag still open lost its release outside the window.
-  | Move, Some(_) -> Step.Continue(paneSizesKept({ settingsRefreshed(state) with resizing = None }))
+  | Move, Some(_) ->
+    Step.Continue(paneSizesKept({ panelRelaid(settingsRefreshed(state)) with resizing = None }))
   | Move, None ->
     let hovering = dividerAt(state, body, ev) |> Option.map(fun pair -> Tuple2.first(pair))
     Step.Continue({ state with hovering = hovering })
   | Drag, Some((edge, offset)) -> Step.Continue(resizePane(state, body, edge, ev.column - offset))
   | Release, Some((edge, offset)) ->
-    // Settings rows are wrapped when built, so rewrap them once the drag ends.
-    let resized = settingsRefreshed(resizePane(state, body, edge, ev.column - offset))
+    // Reflow settings, item pages and trace lists when the drag ends.
+    let resized = panelRelaid(settingsRefreshed(resizePane(state, body, edge, ev.column - offset)))
     Step.Continue(paneSizesKept({ resized with resizing = None }))
   | Left, _ ->
     let fresh = { state with selection = None, resizing = None }

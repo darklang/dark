@@ -66,12 +66,15 @@ want "sgate-open" "the branches tab lists the fixture's open branch"
 noRuntimeError
 close; wait
 
-# ^r reviews the draft; only review's footer offers to discard a change. Review uses Ctrl+C to
-# close, so the workspace stays; the workspace itself has no use for it, so there it interrupts.
+# Review starts on the conflict. Down moves to the first change in the draft.
+# Ctrl+C closes review, then interrupts the workspace.
 spawn $exe
 want "palette" "the workspace for review"
 press "\x12"
-want "discard it" "review opens on the uncommitted change"
+want "Uncommitted" "review lists the draft"
+want "keep theirs" "review opens on the recorded conflict"
+press "\033\[B"
+want "looks good" "Down selects the first uncommitted change"
 noRuntimeError
 press "\x03"
 set timeout 3

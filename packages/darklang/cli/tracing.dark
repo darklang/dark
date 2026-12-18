@@ -247,21 +247,71 @@ let executeShow(
     showCode(state, arg, run, iteration, wantsJson, wantsFull)
 
 
-/// The fn a trace was a call of, when it can be named. A served request records which handler
-/// answered it (`entryHash`), which is exact. An `eval` or a `run` records its own source as
-/// `input`, and the entry is named in it, so a function the trace went through whose name appears
-/// there is the one that was called rather than one it called.
+/// Find the call that produces the result. In a pipeline, that's the last step.
+let resultCall(
+  expr: LanguageTools.WrittenTypes.Expr)
+  : Option<LanguageTools.WrittenTypes.QualifiedFnIdentifier> =
+  match expr with
+  | EApply(_, EFnName(_, name), _, _) -> Some(name)
+  | EPipe(_, _, steps) ->
+    match List.last(steps) with
+    | Some((_, EPipeFnCall(_, name, _, _))) -> Some(name)
+    | _ -> None
+  | ELet(_, _, _, _, body, _, _) -> resultCall(body)
+  | EStatement(_, _, last) -> resultCall(last)
+  | EUnwrap(_, value, _) -> resultCall(value)
+  | _ -> None
+
+
+/// Match the call to a function recorded in the trace. A shortened path must match
+/// exactly one function. A bare name could refer to a local variable.
+let sourceRoot(
+  input: String,
+  recorded: List<(String * String)>,
+  hashOf: String -> String)
+  : Option<String> =
+  match LanguageTools.Parser.Parse.initialParse(input) with
+  | Error(_) -> None
+  | Ok(SourceFile(file)) ->
+    match List.last(file.exprsToEval) |> Option.andThen(resultCall) with
+    | Some(name) when Bool.not(List.isEmpty(name.modules)) ->
+      let modules = List.map(name.modules, fun((m, _)) -> m.name)
+      let path = String.join(List.append(modules, name.fn.name), ".")
+      let named = List.map(recorded, Tuple2.first)
+      if List.contains(named, path) then
+        Some(path)
+      else
+        // The trace may still list this version under its old name.
+        let hash = hashOf(path)
+        if hash != "" && List.any(recorded, fun((_, h)) -> h == hash) then
+          Some(path)
+        else
+          match List.filter(named, fun fn -> String.endsWith(fn, "." + path)) with
+          | [only] -> Some(only)
+          | _ -> None
+    | _ -> None
+
+
+/// Use the recorded handler for requests. For eval and run, match the call in the
+/// saved source to a function in the trace.
 let rootFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
-  let named = Tracing.Store.fnsOf(trace.id)
+  recordedRoot(branchId, trace, Tracing.Store.fnsWithHashes(trace.id))
+
+
+/// Identify the entry function using the names and hashes recorded for this run.
+let recordedRoot(
+  branchId: Uuid,
+  trace: Tracing.Trace,
+  recorded: List<(String * String)>)
+  : Option<String> =
   match trace.entryHash with
   | Some(hash) ->
-    named
-    |> List.findFirst(fun fn ->
-      match LanguageTools.ProgramTypes.ItemLocation.parse(fn)
-            |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l)) with
-      | Some(h) -> LanguageTools.ProgramTypes.hashToString(h) == hash
-      | None -> false)
-  | None -> named |> List.findFirst(fun fn -> String.contains(Tracing.Format.inputText(trace), fn))
+    recorded
+    |> List.findFirst(fun((_, h)) -> h == hash)
+    |> Option.map(Tuple2.first)
+  | None ->
+    sourceRoot(Tracing.Format.inputText(trace), recorded, fun fn ->
+      Tracing.Store.hashNamed(branchId, fn))
 
 
 /// What a recorded `eval` or `run` at a terminal prints once it has gone a second without

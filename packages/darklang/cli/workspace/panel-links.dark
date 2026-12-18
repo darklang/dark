@@ -50,6 +50,18 @@ let panelDocLines(width: Int64, doc: Pretty.Doc): List<PanelLine> =
 /// Use the same wrapping and scroll as renderPanel. Remember the name on press, then let
 /// selectionMouse distinguish a click from a drag before looking anything up.
 let pressPanelRow(state: State, width: Int64, row: Int64, column: Int64): State =
+  match runsPage(state), state.onboarding.workspace.help with
+  // Group titles and blank lines have no trace to open.
+  | Some((ref, _)), Some(list) ->
+    let line = row + panelScroll(list.scroll, List.length(list.lines), 0)
+    match List.findFirstIndex(list.traceRows, fun((i, _)) -> i == line) with
+    | Some(at) when row >= 0 -> runOpened(state, ref, at)
+    | _ -> state
+  | _ -> pressItemRow(state, width, row, column)
+
+
+/// Handle a click on the item page beneath the trace list.
+let pressItemRow(state: State, width: Int64, row: Int64, column: Int64): State =
   match state.peek with
   | None -> state
   | Some(page) ->
@@ -59,7 +71,9 @@ let pressPanelRow(state: State, width: Int64, row: Int64, column: Int64): State 
     | None -> state
     | Some((line, text, offset)) ->
       match traceIn(text), state.selection with
-      | Some(id), _ -> showTrace(state, id)
+      | Some(id), _ ->
+        // A click in the wide run list shows values in the code. Elsewhere it opens the trace.
+        runPicked(state, id) |> Option.withDefault(showTrace(state, id))
       | None, Some(sel) when column >= 0 && column < width - 2 ->
         let plain = Cli.Tui.Text.stripSgr(text)
         let i = Cli.Tui.Text.indexAtColumn(plain, column)
@@ -150,4 +164,5 @@ let followPanelLink(state: State, ref: Reference): State =
     | "primitive" -> showPrimitive(state, ref.name)
     | "builtin" -> showBuiltin(state, ref.name)
     | "test" -> showTest(state, List.append(ref.modules, ref.name))
+    | "action" -> pageActionDone(state, ref.name)
     | _ -> showItem(state, ref)

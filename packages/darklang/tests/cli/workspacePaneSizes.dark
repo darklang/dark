@@ -14,7 +14,11 @@ test paneSizesKeptAndLoaded =
   let sized =
     Cli.Workspace.withWorkspace(
       st,
-      { w with treeCols = Some(41), panelCols = Some(50) })
+      { w with
+          treeCols = Some(41)
+          panelCols = Some(50)
+          reviewCols = Some(63)
+          reviewFilter = Cli.Workspace.ReviewFilter.CodeOnly })
 
   let loaded =
     (Cli.Workspace.paneSizesLoaded(
@@ -27,6 +31,10 @@ test paneSizesKeptAndLoaded =
 
   Test.all(
     [ (loaded.treeCols, loaded.panelCols) |> Test.equal((Some(41), Some(50)))
+      loaded.reviewCols |> Test.equal(Some(63))
+      reset.reviewCols |> Test.equal(None)
+      loaded.reviewFilter |> Test.equal(Cli.Workspace.ReviewFilter.CodeOnly)
+      reset.reviewFilter |> Test.equal(Cli.Workspace.ReviewFilter.AllChanges)
       (reset.treeCols, reset.panelCols) |> Test.equal((None, None)) ])
 
 

@@ -104,7 +104,7 @@ let paletteRows(state: State): List<PaletteRow> =
 
       row(
         "search packages",
-        "^f",
+        "/",
         "find package items and builtins by name",
         paletteCtrl(Cli.Stdin.Key.Key.F))
 
@@ -123,7 +123,18 @@ let paletteRows(state: State): List<PaletteRow> =
       row("settings", "^g", "permissions, approvals and config", paletteCtrl(Cli.Stdin.Key.Key.G))
       row("keys", "?", "show keybindings by screen", PaletteDo.Run("keys"))
       row("help", "", "what you can type", PaletteDo.Run("help"))
-      row("show traces", "^t", "the last runs of the fn in front", paletteCtrl(Cli.Stdin.Key.Key.T))
+      row(
+        "show traces",
+        "^t",
+        "the fn in front's traces, newest first; ⏎ opens one",
+        paletteCtrl(Cli.Stdin.Key.Key.T))
+
+      row(
+        "run its tests",
+        "^y",
+        "the tests that reach the item in front",
+        paletteCtrl(Cli.Stdin.Key.Key.Y))
+
       row(
         "edit the item in front",
         "^x",

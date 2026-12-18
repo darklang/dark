@@ -85,11 +85,11 @@ let pressN(s: Screen, n: Int64, bytes: Int64, first: Press, second: Press, walk:
   if n <= 0s then
     bytes
   else
-    let next = press(s, if n % 2s == 0s then second else first)
+    let next = press(s, first)
     if walk && next.state.onboarding.tree.selected == s.state.onboarding.tree.selected then
       0s - 1s
     else
-      pressN(next, n - 1s, bytes + next.bytes, first, second, walk)
+      pressN(next, n - 1s, bytes + next.bytes, second, first, walk)
 
 let measure(start: Screen, n: Int64, first: Press, second: Press, walk: Bool): Unit =
   let t0 = Darklang.Cli.Telemetry.now()

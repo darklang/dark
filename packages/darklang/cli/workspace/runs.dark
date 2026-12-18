@@ -35,6 +35,81 @@ let runRow(branchId: Uuid, trace: Tracing.Trace): RunRow =
       took = if trace.durationMs > 0 then display(trace.durationMs) + " ms" else "" }
 
 
+/// Match by name after an edit or by hash after a rename. Only check the entry
+/// function's hash. A match deeper in the trace could be an indirect call.
+let runEntry(
+  name: String,
+  hash: String,
+  recorded: List<(String * String)>,
+  root: Option<String>)
+  : Option<String> =
+  match root with
+  | Some(fn) when hash != "" && List.contains(recorded, (fn, hash)) -> Some(name)
+  | _ -> root
+
+
+/// Shorten the age to leave room for the caller in narrow panels.
+let runAge(ago: String): String =
+  match String.split(ago, " ") with
+  | [n, unit, "ago"] ->
+    let short =
+      match unit with
+      | "month" | "months" -> "mo"
+      | _ -> String.first(unit, 1)
+
+    n + short + " ago"
+  | _ -> ago
+
+
+/// Show results for direct calls and entry functions for indirect calls.
+/// If the entry is unknown, show the saved expression.
+let groupedRuns(
+  name: String,
+  runs: List<(RunRow * Option<String>)>,
+  width: Int64)
+  : List<(String * Option<String>)> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let (direct, rest) = List.partition(runs, fun((_, root)) -> root == Some(name))
+  let (indirect, unknown) = List.partition(rest, fun((_, root)) -> Option.isSome(root))
+  let group(
+    title: String,
+    items: List<(RunRow * Option<String>)>)
+    : List<(String * Option<String>)> =
+    if List.isEmpty(items) then
+      []
+    else
+      let heading = Cli.UI.Colors.boldText(title) + dim(" · " + display(List.length(items)))
+      let rows =
+        items
+        |> List.map(fun((row, root)) ->
+          let mark = if row.failed then traceNote(row.mark) else Cli.UI.Colors.success(row.mark)
+          let lead =
+            " "
+            + mark
+            + "  "
+            + Text.padEndToWidth(runAge(row.ago), 9)
+            + dim(Text.shortIdText(row.id))
+            + "  "
+
+          let detail =
+            match root with
+            | None -> dim(row.what)
+            | Some(fn) when fn != name -> dim("via ") + fn
+            | _ when row.failed -> traceNote("failed")
+            | _ when row.result == "" -> dim("no answer yet")
+            | _ -> "→ " + row.result
+
+          (Cli.Tui.Text.clipMarked(lead + detail, width), Some(row.id)))
+
+      [ ("", None), (heading, None), ("", None), ...rows ]
+
+  List.flatten(
+    [ group("Direct calls", direct)
+      group("Indirect calls", indirect)
+      group("Unknown entry", unknown) ])
+  |> List.drop(1)
+
+
 /// Return recent runs through <param entry>, newest first. Reserve the last slot for
 /// <param wanted> if it falls outside the list but within the latest 200 matches.
 let runsThrough(
@@ -487,45 +562,6 @@ let traceSteps(
       "  " + Cli.UI.Colors.dimText("(no call on these lines kept a value in this trace)"))
 
 
-/// Find the first occurrence of <param fnName> in <param input> and its matched length. Accept
-/// shorter names that still include a module.
-let writtenAt(input: String, fnName: String): Option<(Int64 * Int64)> =
-  let parts = String.split(fnName, ".")
-  (List.checkedRange(0, max(0, List.length(parts) - 2)) |> Result.withDefault([]))
-  |> List.filterMap(fun dropped ->
-    let spelling = String.join(List.drop(parts, dropped), ".")
-    String.indexOf(input, spelling) |> Option.map(fun at -> (at, String.length(spelling))))
-  // Prefer the longest spelling to find the start of a qualified name.
-  |> List.head
-
-
-/// Use the handler recorded for a served request. For eval or run, estimate the entry function
-/// from the first matching function name in the source.
-let runEntryFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
-  match Tracing.rootFn(branchId, trace) with
-  | Some(name) -> Some(name)
-  | None ->
-    let input = Tracing.Format.inputText(trace)
-    Tracing.Store.fnsOf(trace.id)
-    |> List.filterMap(fun fn ->
-      writtenAt(input, fn)
-      |> Option.map(fun found ->
-        let (at, length) = found
-        (fn, at, length)))
-    |> List.fold(None, fun(best, candidate) ->
-      let (_fn, at, length) = candidate
-      match best with
-      | None -> Some(candidate)
-      | Some((_bestFn, bestAt, bestLength)) ->
-        if at < bestAt || at == bestAt && length > bestLength then
-          Some(candidate)
-        else
-          best)
-    |> Option.map(fun best ->
-      let (fn, _at, _length) = best
-      fn)
-
-
 /// Build the selected trace's detail page from its summary and top-level calls. An expression
 /// with no matching functions gets just the summary.
 let tracePageLines(state: State, item: BodyItem, pageWidth: Int64): List<String> =
@@ -552,8 +588,8 @@ let tracePageLines(state: State, item: BodyItem, pageWidth: Int64): List<String>
     let called =
       match replayed with
       | Ok(r) -> topLevelFns(trace.id, r)
-      // Fall back to the first matching function in the source when replay is too expensive.
-      | Error(_) -> Option.toList(runEntryFn(state.branchId, trace))
+      // When replay is too expensive, show only the entry function.
+      | Error(_) -> Option.toList(Tracing.rootFn(state.branchId, trace))
 
     let inFns =
       called

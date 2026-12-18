@@ -109,3 +109,15 @@ let painted(diff: List<Diff.DiffLine>): List<String> =
     | Same(_) -> Cli.UI.Colors.dimText(line(l))
     | Added(_) -> Cli.UI.Colors.colorize(Cli.UI.Colors.purple, line(l))
     | Removed(_) -> Cli.UI.Colors.colorize(Cli.UI.Colors.pink, line(l)))
+
+
+/// Highlight changed lines and dim the surrounding context.
+let paintedHunks(diff: List<Diff.DiffLine>): List<String> =
+  hunks(diff)
+  |> List.map(fun l ->
+    if String.startsWith(l, "+ ") then
+      Cli.UI.Colors.colorize(Cli.UI.Colors.purple, l)
+    else if String.startsWith(l, "- ") then
+      Cli.UI.Colors.colorize(Cli.UI.Colors.pink, l)
+    else
+      Cli.UI.Colors.dimText(l))

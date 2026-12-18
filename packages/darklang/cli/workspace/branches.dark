@@ -83,8 +83,8 @@ let branchFirst(state: State, rows: Int64): Int64 =
   max(0, state.onboarding.workspace.branchAt - rows + 1)
 
 
-/// Format the branch list for the left column.
-let branchLines(state: State): List<String> =
+/// Mark the current branch with ●. Highlight the selection while the list has focus.
+let branchLines(state: State, cols: Int64): List<String> =
   let workspace = state.onboarding.workspace
   let focused = state.onboarding.tree.focused
   branchListRows(state)
@@ -100,13 +100,11 @@ let branchLines(state: State): List<String> =
       else
         b.name
 
-    let cursor =
-      if i == workspace.branchAt && focused then
-        Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "┃ ")
-      else
-        "  "
-
-    " " + cursor + mark + name)
+    let line = "   " + mark + name
+    if i == workspace.branchAt && focused then
+      withShade(panelShade, line, cols)
+    else
+      line)
 
 
 /// Highlight the active tab in the left column header.
@@ -147,9 +145,10 @@ let handleBranchesMouse(
   let (tree, _inner) = onboardingPanes(state, body)
   match tree, ev.button with
   | Some(region), Left ->
-    let block = treeBlock(region)
+    let block = columnBlock(state, region)
+    let header = columnHeaderRows(state)
     match cellIn(block, ev) with
-    | Some((1, column)) ->
+    | Some((row, column)) when row == columnTitleRow(state) ->
       let ((_pFrom, pTo), (bFrom, bTo)) = leftTitleSpots()
       if column <= pTo then
         Some(Step.Continue(packagesOpened(state)))
@@ -158,9 +157,9 @@ let handleBranchesMouse(
       else
         None
     | Some((row, _column))
-      when state.onboarding.workspace.left == LeftTab.BranchesTab && row >= 3 ->
+      when state.onboarding.workspace.left == LeftTab.BranchesTab && row >= header ->
       let opened = treeFocused(state, Keys.ToPane)
-      Some(Step.Continue(branchTaken(opened, branchFirst(state, region.rows) + row - 3)))
+      Some(Step.Continue(branchTaken(opened, branchFirst(state, region.rows) + row - header)))
     | _ -> None
   | _ -> None
 
