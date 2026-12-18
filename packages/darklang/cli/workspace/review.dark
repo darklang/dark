@@ -229,13 +229,58 @@ let reviewOtherLines(state: State, mode: ReviewMode): List<String> =
   match mode.other with
   | Some(OnConflict(i)) ->
     match List.getAt(mode.conflicts, i) with
-    | Some(row) -> outputOf(state, "conflicts", [ "show", row.name ])
+    | Some(row) -> reviewConflictLines(state.branchId, row.name)
     | None -> []
   | Some(OnCommit(i)) ->
     match List.getAt(mode.commits, i) with
     | Some(row) -> commitLines(state.branchId, row.name)
     | None -> []
   | None -> []
+
+
+/// Both sides of a conflict as code, named by the keys that keep them.
+let reviewConflictLines(branchId: Uuid, id: String): List<String> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  match SCM.Conflicts.pending(branchId) |> List.findFirst(fun c -> c.id == id) with
+  | None -> [ dim("That conflict is settled.") ]
+  | Some(c) ->
+    let binding = SCM.Conflicts.aboutABinding(c.kind)
+    let what = if binding then "two versions" else "two wordings of its " + c.part
+    let why =
+      match c.reason with
+      | "later-origin-ts" -> "the later edit"
+      | "edit-over-followed" -> "the edit, over a version that only followed one"
+      | "tie-break-by-hash" -> "a tie-break, as both were made at once"
+      | other -> other
+
+    let side(cand: SCM.Conflicts.Candidate): List<String> =
+      let ours = cand.side == "local"
+      let label = if ours then "ours" else "theirs"
+      let from = if ours || cand.author == "" then "" else dim(" · from " + cand.author)
+      let inUse =
+        if cand.hash == c.autoResolvedTo then
+          Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " · in use now")
+        else
+          ""
+
+      let body =
+        if cand.removed then
+          dim("removes the name")
+        else if binding then
+          Cli.Conflicts.renderItem(branchId, c.itemType, cand.hash, c.name)
+        else
+          cand.text
+
+      List.concat(
+        [ "", Cli.UI.Colors.boldText(label) + from + inUse ],
+        String.splitOnNewline(String.trimEnd(body)) |> List.map(fun l -> "  " + l))
+
+    List.flatten(
+      [ [ Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "⚠ ")
+          + Cli.UI.Colors.boldText(SCM.Conflicts.fqn(c.owner, c.modules, c.name))
+          + dim("  " + what) ]
+        c.candidates |> List.map(side) |> List.flatten
+        [ "", dim("In use by " + why + ". o or t keeps a side, a keeps what is in use.") ] ])
 
 
 let reviewFilterToggled(state: State, mode: ReviewMode): State =
