@@ -192,9 +192,7 @@ let reviewOpened(state: State): State =
   let conflicts = browserRows(state.branchId, BrowserSection.Conflicts)
   // Review shows commits on this branch. History includes all branches.
   let commits =
-    SCM.PackageOps.commitsOnBranch(state.branchId, 30)
-    |> List.filter(fun c -> commitShown(c))
-    |> List.take(reviewCommitsShown)
+    commitsShown(SCM.PackageOps.commitsOnBranch(state.branchId, 30), reviewCommitsShown)
     |> List.map(fun c -> commitRow(c))
 
   let other = if List.isEmpty(conflicts) then None else Some(ReviewOther.OnConflict(0))

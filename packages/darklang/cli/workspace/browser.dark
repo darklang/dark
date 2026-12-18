@@ -8,6 +8,18 @@ let commitShown(c: SCM.Commits.Commit): Bool =
   && SCM.PackageOps.opCountIn(c.hash) > 0
 
 
+/// The first <param n> of <param commits> that <fn commitShown> keeps, checking no more than that.
+let commitsShown(commits: List<SCM.Commits.Commit>, n: Int64): List<SCM.Commits.Commit> =
+  match commits with
+  | _ when n <= 0 -> []
+  | [] -> []
+  | [c, ...rest] ->
+    if commitShown(c) then
+      List.prepend(commitsShown(rest, n - 1), c)
+    else
+      commitsShown(rest, n)
+
+
 /// Identify each row by its hash. Show the age and message in the list and the hash in the details.
 let commitRow(c: SCM.Commits.Commit): BodyItem =
   let message = if c.message == "" then "(no message)" else Text.oneLineAt(120, c.message)
@@ -26,10 +38,7 @@ let browserRows(branchId: Uuid, section: BrowserSection): List<BodyItem> =
 
   match section with
   | History ->
-    SCM.Commits.recent(60)
-    |> List.filter(fun c -> commitShown(c))
-    |> List.take(30)
-    |> List.map(fun c -> commitRow(c))
+    commitsShown(SCM.Commits.recent(60), 30) |> List.map(fun c -> commitRow(c))
   | Conflicts ->
     SCM.Conflicts.pending(branchId)
     |> List.map(fun c ->
