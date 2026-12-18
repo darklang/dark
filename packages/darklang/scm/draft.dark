@@ -132,11 +132,6 @@ let followedCount(p: Picture): Int64 =
   |> List.length
 
 
-/// How many you actually authored.
-let authoredCount(p: Picture): Int64 =
-  List.length(p.bindings) - followedCount(p)
-
-
 /// Everything waiting on a person right now: divergences the fold settled and standing findings. One
 /// number, because they're one question ("is anything waiting on me?").
 let needsYouCount(p: Picture): Int64 =

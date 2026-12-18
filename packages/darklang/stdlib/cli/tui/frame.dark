@@ -100,9 +100,15 @@ let fullRedrawRows(previousRows: List<String>, nextRows: List<String>): List<Row
 /// final reset contains any style left open by the logical row. Returning to
 /// column one cancels deferred wrap before the next terminal update.
 let renderRowChangeAtWidth(width: Int64, change: RowChange): String =
-  let terminalRow = display(change.row + 1)
-  let content = Text.clipToWidthAnchored(change.content, width)
-  $"\e[{terminalRow};1H\e[0m\e[K{content}\e[0m\r"
+  __renderRowChanges(width, [ change ])
+
+
+/// <fn renderRowChangeAtWidth> for each of <param changes>, clipped together.
+let __renderRowChanges(width: Int64, changes: List<RowChange>): String =
+  let contents = Text.clipRowsAnchored(List.map(changes, fun change -> change.content), width)
+  List.map2Shortest(changes, contents, fun(change, content) ->
+    $"\e[{display(change.row + 1)};1H\e[0m\e[K{content}\e[0m\r")
+  |> String.join("")
 
 
 /// Park a hidden cursor on the last row. Some terminals highlight the cursor row even when the
@@ -142,11 +148,7 @@ let renderAtWidth(width: Int64, previous: Option<View>, next: View): String =
   if List.isEmpty(rowChanges) && Bool.not(cursorChanged) then
     ""
   else
-    let rows =
-      rowChanges
-      |> List.map(fun change -> renderRowChangeAtWidth(width, change))
-      |> String.join("")
-
+    let rows = __renderRowChanges(width, rowChanges)
     "\e[?25l" + rows + finalCursor(next)
 
 
@@ -157,9 +159,5 @@ let renderFullAtWidth(width: Int64, previous: Option<View>, next: View): String 
     | None -> []
     | Some(view) -> view.rows
 
-  let rows =
-    fullRedrawRows(previousRows, next.rows)
-    |> List.map(fun change -> renderRowChangeAtWidth(width, change))
-    |> String.join("")
-
+  let rows = __renderRowChanges(width, fullRedrawRows(previousRows, next.rows))
   "\e[?25l" + rows + finalCursor(next)

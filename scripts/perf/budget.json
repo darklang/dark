@@ -67,7 +67,7 @@
     "firstFrame": {
       "instructionsTolerance": 0.05,
       "allocatedTolerance": 0.03,
-      "instructions": 69835,
+      "instructions": 51656,
       "allocated": 35849232
     },
     "keypress": {
@@ -106,8 +106,8 @@
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.05,
       "sqlTolerance": 0,
-      "instructions": 776831,
-      "allocated": 27754012,
+      "instructions": 389038,
+      "allocated": 15368950,
       "sql": 12
     },
     "reviewKey": {

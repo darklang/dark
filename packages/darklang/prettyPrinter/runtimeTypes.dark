@@ -333,6 +333,13 @@ type TypeNames =
   | BuiltinSignature
 
 
+/// A primitive type's name: one line, and every character one column.
+let __primitiveDoc(names: TypeNames, name: String): Pretty.Doc =
+  match names with
+  | Full -> Pretty.Doc.Text(name, String.length(name))
+  | BuiltinSignature -> Pretty.tagged("primitive", name)
+
+
 let typeReferenceDoc(
   branchId: Uuid,
   names: TypeNames,
@@ -340,11 +347,6 @@ let typeReferenceDoc(
   : Pretty.Doc =
   let nested(t: LanguageTools.RuntimeTypes.TypeReference): Pretty.Doc =
     typeReferenceDoc(branchId, names, t)
-
-  let primitive(name: String): Pretty.Doc =
-    match names with
-    | Full -> Pretty.text(name)
-    | BuiltinSignature -> Pretty.tagged("primitive", name)
 
   let applied(head: Pretty.Doc, args: List<LanguageTools.RuntimeTypes.TypeReference>): Pretty.Doc =
     match args with
@@ -356,6 +358,7 @@ let typeReferenceDoc(
           Pretty.join(List.map(args, nested), Pretty.text(", "))
           Pretty.text(">") ])
 
+  let primitive(name: String): Pretty.Doc = __primitiveDoc(names, name)
   match t with
   | TUnit -> primitive("Unit")
   | TBool -> primitive("Bool")

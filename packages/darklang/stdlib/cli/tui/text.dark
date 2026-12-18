@@ -50,20 +50,86 @@ let clipToWidth(text: String, maxWidth: Int64): String =
 /// as emoji whose displayed width can vary across terminals.
 let clipToWidthAnchored(text: String, maxWidth: Int64): String =
   let row = clipToWidth(text, maxWidth)
-  let settled = __settledLength(row)
+  __anchored(row, maxWidth, __settledLength(row))
+
+
+/// <fn clipToWidthAnchored> for each of <param rows>, scanning them as one text, so rows with
+/// nothing to realign cost a clip each rather than a scan each.
+let clipRowsAnchored(rows: List<String>, maxWidth: Int64): List<String> =
+  let clipped = List.map(rows, fun row -> clipToWidth(row, maxWidth))
+  // a clipped row has no newline, so none of the scan's runs spans two rows
+  let joined = String.join(clipped, "\n")
+  let runs =
+    if String.codepointLength(joined) == String.length(joined) then
+      match Regex.scan(joined, __highRun, Regex.Limit.All, Regex.Collect.Matches) with
+      | Ok((_, matches)) -> Some(List.map(matches, fun m -> m.range))
+      | Error(_) -> None
+    else
+      None
+
+  match runs with
+  | Some([]) -> clipped
+  | Some(runs) -> __anchoredRows(clipped, maxWidth, runs, 0, [])
+  | None -> List.map(clipped, fun row -> __anchored(row, maxWidth, __settledLength(row)))
+
+
+/// <param runs> are the runs at U+2600 or above in the rows joined by newlines, from
+/// <param offset>, where the first row starts.
+let __anchoredRows(
+  rows: List<String>,
+  maxWidth: Int64,
+  runs: List<Regex.Range>,
+  offset: Int64,
+  out: List<String>)
+  : List<String> =
+  match rows, runs with
+  | _, [] -> List.concat(List.reverse(out), rows)
+  | [], _ -> List.reverse(out)
+  | [row, ...rest], [run, ...] ->
+    let next = offset + String.length(row) + 1
+    if run.start < next then
+      let mine = List.takeWhile(runs, fun r -> r.start < next)
+      let later = List.dropWhile(runs, fun r -> r.start < next)
+      let row = __anchoredRuns(row, maxWidth, mine, offset)
+      __anchoredRows(rest, maxWidth, later, next, [ row, ...out ])
+    else
+      __anchoredRows(rest, maxWidth, runs, next, [ row, ...out ])
+
+
+/// <param row>, each character one codepoint, realigned after the characters of <param runs> that
+/// terminals may draw at another width. The runs count from <param offset>.
+let __anchoredRuns(row: String, maxWidth: Int64, runs: List<Regex.Range>, offset: Int64): String =
+  let (out, at) = List.fold(runs, ("", 0), fun((out, at), run) ->
+    let start = run.start - offset
+    let rest = String.dropFirst(row, at)
+    let out = out + String.first(rest, start - at)
+    let chars = String.toList(String.first(String.dropFirst(rest, start - at), run.end - run.start))
+    (List.fold(chars, out, fun(out, c) -> __realigned(out, c, maxWidth)), run.end - offset))
+
+  out + String.dropFirst(row, at)
+
+
+/// <param row>, clipped, realigned after each character past <param settled> that terminals may
+/// draw at another width.
+let __anchored(row: String, maxWidth: Int64, settled: Int64): String =
   if settled == String.length(row) then
     row
   else
     String.toList(String.dropFirst(row, settled))
-    |> List.fold(String.first(row, settled), fun(out, c) ->
-      let out = out + String.fromChar(c)
-      if __uncertain(c) then
-        let column = styledWidth(out)
-        let next = column + 1
-        // nothing to realign once the row is full
-        if column < maxWidth then out + $"\e[{next}G" else out
-      else
-        out)
+    |> List.fold(String.first(row, settled), fun(out, c) -> __realigned(out, c, maxWidth))
+
+
+/// <param out> and <param c>, then a jump to the column after them when terminals may draw <param c>
+/// at another width.
+let __realigned(out: String, c: Char, maxWidth: Int64): String =
+  let out = out + String.fromChar(c)
+  if __uncertain(c) then
+    let column = styledWidth(out)
+    let next = column + 1
+    // nothing to realign once the row is full
+    if column < maxWidth then out + $"\e[{next}G" else out
+  else
+    out
 
 
 /// A run of characters at U+2600 or above.

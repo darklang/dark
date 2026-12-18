@@ -64,12 +64,13 @@ let scmStatusFrom(branchId: Uuid, p: SCM.Draft.Picture): ScmStatus =
   // This branch's commits, not the store's: the row says "N commits on this branch", and a store-wide
   // count is the same number everywhere and right only on main.
   let recent = SCM.PackageOps.commitsOnBranch(branchId, 1000)
+  let followed = SCM.Draft.followedCount(p)
   ScmStatus
     { branchName = SCM.PackageOps.branchName(branchId)
       wipNames = p.bindings |> List.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
       changed = List.length(p.bindings)
-      authored = SCM.Draft.authoredCount(p)
-      followed = SCM.Draft.followedCount(p)
+      authored = List.length(p.bindings) - followed
+      followed = followed
       needsYou = SCM.Draft.needsYouCount(p)
       conflicts = p.conflicts
       unsetSecrets = Secrets.unset(branchId)

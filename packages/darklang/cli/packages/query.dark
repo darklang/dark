@@ -226,11 +226,9 @@ let getDirectSubmodules(
   currentPathLength: Int64)
   : List<String> =
   results.submodules
-  |> List.filterMap(fun modulePath ->
-    match List.drop(modulePath, currentPathLength) with
-    | [] -> None
-    | [nextPart, ...] -> if String.isEmpty(nextPart) then None else Some(nextPart))
+  |> List.filterMap(fun modulePath -> List.getAt(modulePath, currentPathLength))
   |> List.unique
+  |> List.filter(fun name -> name != "")
   |> List.sort
 
 
