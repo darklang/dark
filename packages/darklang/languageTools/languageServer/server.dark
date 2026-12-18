@@ -169,7 +169,6 @@ let storeChanged(session: Session, event: Lsp.Event): Session =
       AltJson.Json.Object([ ("names", Lsp.Write.strings(Live.touchedNames(change))) ]))
 
     Store.refresh(session)
-
     let branchId = SCM.PackageOps.currentBranch()
     let moved = branchId != session.state.branchId
     let live = session.state.live |> Option.map(fun lg -> Live.refresh(branchId, lg))

@@ -1,5 +1,7 @@
 /// A language server for a toy language of `name = value` lines: a warning on a line that is
-/// not one, a name's value on hover, and the names as completions.
+/// not one, a name's value on hover, and the names as completions. Its one setting, `toy.verb`,
+/// comes from the editor (`workspace/configuration`), asked when the session starts and again
+/// when the editor says the settings changed.
 module Darklang.Lsp.Examples.Toy
 
 type Line =
@@ -32,23 +34,54 @@ let warning(line: Int64): Diagnostic =
       data = None }
 
 
-let hover(_: Session<Unit, Parsed>, doc: Document<Parsed>, at: Position): Option<Hover> =
+/// The toy's setting: the word between a name and its value on hover.
+type Settings =
+  { verb: String }
+
+
+/// Ask the editor for the `toy` section of its settings, when it can answer.
+let askSettings(
+  session: Session<Settings, Parsed>,
+  _: Json)
+  : (Session<Settings, Parsed> * List<Ask<Settings, Parsed>>) =
+  match Read.bool(session.client, [ "workspace", "configuration" ]) with
+  | Some(true) ->
+    let answered(
+      session: Session<Settings, Parsed>,
+      result: Result<Json, JsonRpc.Error>)
+      : Session<Settings, Parsed> =
+      match result with
+      | Ok(Array([first, ...])) ->
+        match Read.string(first, [ "verb" ]) with
+        | Some(verb) -> { session with state = Settings { verb = verb } }
+        | None -> session
+      | _ -> session
+
+    let params =
+      Json.Object([ ("items", Json.Array([ Json.Object([ ("section", Json.String("toy")) ]) ])) ])
+
+    (session, [ Ask { method = "workspace/configuration", params = params, answered = answered } ])
+  | _ -> (session, [])
+
+
+let hover(session: Session<Settings, Parsed>, doc: Document<Parsed>, at: Position): Option<Hover> =
   match analysis(doc), Text.wordAt(doc.text, at) with
   | Some(parsed), Some(word) ->
     parsed.lines
     |> List.findFirst(fun l -> l.name == word)
-    |> Option.map(fun l -> Hover { markdown = $"`{l.name}` is {l.value}", range = None })
+    |> Option.map(fun l ->
+      Hover { markdown = $"`{l.name}` {session.state.verb} {l.value}", range = None })
   | _ -> None
 
 
-let names(_: Session<Unit, Parsed>, doc: Document<Parsed>, _: Position): List<CompletionItem> =
+let names(_: Session<Settings, Parsed>, doc: Document<Parsed>, _: Position): List<CompletionItem> =
   match analysis(doc) with
   | Some(parsed) -> List.map(parsed.lines, fun l -> completion(l.name, CompletionKind.Variable))
   | None -> []
 
 
-let server(): Server<Unit, Parsed> =
-  { Lsp.server("toy", ()) with
+let server(): Server<Settings, Parsed> =
+  { Lsp.server("toy", Settings { verb = "is" }) with
       analyser =
         Some(
           Analyser
@@ -57,7 +90,10 @@ let server(): Server<Unit, Parsed> =
       handlers =
         { noHandlers() with
             hover = Some(hover)
-            completion = Some(Completion { triggers = [], items = names, resolve = None }) } }
+            completion = Some(Completion { triggers = [], items = names, resolve = None }) }
+      notifications =
+        [ Notification { method = "initialized", run = askSettings }
+          Notification { method = "workspace/didChangeConfiguration", run = askSettings } ] }
 
 
 let main(_args: List<String>): UInt8 =

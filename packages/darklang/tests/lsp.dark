@@ -4,8 +4,10 @@ type Json = Stdlib.AltJson.Json
 
 type Parsed = Lsp.Examples.Toy.Parsed
 
+type Settings = Lsp.Examples.Toy.Settings
 
-let session(text: String): Lsp.Session<Unit, Parsed> =
+
+let session(text: String): Lsp.Session<Settings, Parsed> =
   let doc =
     Lsp.Document
       { uri = "file:///a.toy"
@@ -15,14 +17,14 @@ let session(text: String): Lsp.Session<Unit, Parsed> =
         previous = None }
 
   Lsp.Session
-    { state = ()
+    { state = Settings { verb = "is" }
       documents = Stdlib.Dict.fromList([ (doc.uri, doc) ])
       client = Json.Null }
 
 
 let ask(
-  server: Lsp.Server<Unit, Parsed>,
-  session: Lsp.Session<Unit, Parsed>,
+  server: Lsp.Server<Settings, Parsed>,
+  session: Lsp.Session<Settings, Parsed>,
   method: String,
   params: String)
   : String =
@@ -86,7 +88,7 @@ test handlersAnswerTheirMethods =
 
 test methodsAndMiddlewareCompose =
   let toy = Lsp.Examples.Toy.server()
-  let shout(m: Lsp.Method<Unit, Parsed>): Lsp.Method<Unit, Parsed> =
+  let shout(m: Lsp.Method<Settings, Parsed>): Lsp.Method<Settings, Parsed> =
     { m with
         answer =
           (fun(s, p) ->
