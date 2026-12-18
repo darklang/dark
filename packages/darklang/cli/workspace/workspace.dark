@@ -411,12 +411,17 @@ type RunShown =
     args: List<(String * String)>
     calls: Int64
     problem: String
+
+    /// Why there are no values at all, when the run was not replayed.
+    note: String
     changed: Bool }
 
 
 let runValues(state: State, ref: Reference, trace: Tracing.Trace): RunShown =
   match entryOf(ref) with
-  | None -> RunShown { values = Dict.empty, args = [], calls = 0, problem = "", changed = false }
+  | None ->
+    RunShown
+      { values = Dict.empty, args = [], calls = 0, problem = "", note = "", changed = false }
   | Some(entry) ->
     let live = liveFrom(state, trace.id, entry, replayOf(state, trace))
     let name = refName(ref)
@@ -431,7 +436,8 @@ let runValues(state: State, ref: Reference, trace: Tracing.Trace): RunShown =
       { values = live.values |> Dict.map(fun(_id, value) -> Text.oneLineAt(valueCols, value))
         args = live.args
         calls = live.calls
-        problem = if live.note != "" then live.note else live.problem
+        problem = live.problem
+        note = live.note
         changed = changed }
 
 
@@ -491,7 +497,9 @@ let runBar(
           else
             []
 
-          if got.problem == "" then
+          if got.note != "" then
+            [ traceNote("  " + Text.oneLineAt(max(10, width - 2), got.note)) ]
+          else if got.problem == "" then
             []
           else
             // The panel already explains why replay stopped.
@@ -647,6 +655,7 @@ let itemButtons(
 /// Summarise the latest run or show details of the run supplying values on the page.
 let lastRunLines(
   state: State,
+  ref: Reference,
   runs: List<Tracing.Trace>,
   shown: Option<(Tracing.Trace * RunShown)>,
   keys: String,
@@ -660,13 +669,8 @@ let lastRunLines(
   | [newest, ...], None ->
     let row = runRow(state.branchId, newest)
     let room = max(10, width - 6)
-    let answer =
-      if row.failed then
-        traceNote("  failed")
-      else if row.result == "" then
-        dim("  no answer yet")
-      else
-        "  " + traceArrow + Text.oneLineAt(room, row.result)
+    let clipped = { row with result = Text.oneLineAt(room, row.result) }
+    let answer = "  " + runDetail(refName(ref), clipped, runRoot(state, ref, newest))
 
     let older =
       match List.length(runs) - 1 with
@@ -712,7 +716,7 @@ let itemBody(
 
   let lastRun =
     if ref.kind == "fn" && Bool.not(List.isEmpty(runs)) then
-      panelLines(lastRunLines(state, runs, shown, keys, width))
+      panelLines(lastRunLines(state, ref, runs, shown, keys, width))
     else
       []
 
@@ -747,6 +751,7 @@ let panelTextCols(state: State): Int64 =
 /// that run's values beside the code.
 let runsColumn(
   state: State,
+  ref: Reference,
   runs: List<Tracing.Trace>,
   shown: Option<String>,
   cols: Int64)
@@ -763,13 +768,7 @@ let runsColumn(
         else
           "  "
 
-      let result =
-        if row.failed then
-          traceNote("failed")
-        else if row.result == "" then
-          dim("no answer yet")
-        else
-          dim("→ " + row.result)
+      let result = runDetail(refName(ref), row, runRoot(state, ref, trace))
 
       [ lead + runPhrase(state.branchId, trace) + dim("  " + traceMark + Text.shortIdText(row.id))
         "    " + Cli.Tui.Text.clipMarked(result, max(8, cols - 4))
@@ -907,7 +906,7 @@ let showItem(state: State, ref: Reference): State =
       let rightCols = cols - leftCols - 3
       let parts = itemSections({ itemPageFor(state, ref, values) with width = rightCols }, item)
       besideColumns(
-        runsColumn(state, runs, Option.map(shown, fun((t, _)) -> t.id), leftCols),
+        runsColumn(state, ref, runs, Option.map(shown, fun((t, _)) -> t.id), leftCols),
         itemBody(
           state,
           ref,
@@ -945,10 +944,20 @@ let pageActionDone(state: State, action: String): State =
   match action with
   | "trace" ->
     match frontRef(state) with
-    | Some(ref) -> showRuns(state, ref, 0)
+    | Some(ref) -> runsOpened(state, ref)
     | None -> state
   | "tests" -> pageTestsRun(state)
   | _ -> state
+
+
+/// Open the trace list for <param ref>, or say there is nothing to list yet.
+let runsOpened(state: State, ref: Reference): State =
+  if List.isEmpty(runsOf(state, ref)) then
+    { state with
+        messageKind = MessageKind.Refused
+        message = "no runs yet: call " + ref.name + " from the prompt" }
+  else
+    showRuns(state, ref, 0)
 
 
 /// Run the tests for the current item, refresh the page and summarise the results in the footer.
@@ -1193,11 +1202,11 @@ let helpIcon(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
 /// back to traces in scrollback.
 let traceList(state: State): List<String> =
   let listed =
-    // Move by time across all groups in the original trace list.
+    // Opened from the trace list: move in the list's order, so "2 of 3" is its second row.
     match runsBehind(state), frontRef(state) with
     | Some((ref, _)), _ ->
-      Tracing.Store.wentThroughNamed(state.branchId, refName(ref), tracesListed)
-      |> List.map(fun t -> Text.shortIdText(t.id))
+      runsListRows(state, ref)
+      |> List.filterMap(fun((_, id)) -> Option.map(id, Text.shortIdText))
     | None, Some(ref) -> runsOf(state, ref) |> List.map(fun t -> Text.shortIdText(t.id))
     | _ -> []
 
@@ -1291,7 +1300,8 @@ let tracePlace(state: State): String =
   match traceShown(state)
         |> Option.andThen(fun shown -> List.findFirstIndex(list, fun id -> id == shown)) with
   | Some(at) when List.length(list) > 1 ->
-    display(at + 1) + " of " + display(List.length(list)) + " · ← older  → newer · "
+    let keys = if Option.isSome(runsBehind(state)) then "←→ through the list" else "← older  → newer"
+    display(at + 1) + " of " + display(List.length(list)) + " · " + keys + " · "
   | _ -> ""
 
 
@@ -1304,7 +1314,9 @@ let renderHelp(state: State, help: Peek, body: Cli.UI.Layout.Region): List<Cli.U
     + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, if help.kind == "help" then "? " else "◦ ")
     + Cli.UI.Colors.boldText(help.name)
     + Cli.UI.Colors.dimText(
-      if help.focused && help.kind == "traces" then
+      if help.focused && help.kind == "traces" && List.isEmpty(help.traceRows) then
+        "   esc close"
+      else if help.focused && help.kind == "traces" then
         "   ↑↓ choose · ⏎ details · esc close"
       else if help.focused then
         let back = if Option.isSome(runsBehind(state)) then "list" else "line"
@@ -1395,6 +1407,19 @@ val tracesListed = 30
 /// List the newest runs first within each group. Keep the trace IDs with their
 /// rows so navigation and selection use the same results.
 let showRuns(state: State, ref: Reference, picked: Int64): State =
+  let page = runsListPage(ref, runsListRows(state, ref))
+  // Moving by time can cross groups. Find the current trace again by ID.
+  let at =
+    traceShown(state)
+    |> Option.andThen(fun id ->
+      List.findFirstIndex(page.traceRows, fun((_, full)) -> Text.shortIdText(full) == id))
+    |> Option.withDefault(picked)
+
+  pickRun(treeFocused(state, Keys.Away), page, at)
+
+
+/// The trace list's rows, grouped, each run's row with its trace ID.
+let runsListRows(state: State, ref: Reference): List<(String * Option<String>)> =
   let name = refName(ref)
   let runs =
     match entryOf(ref) with
@@ -1407,16 +1432,7 @@ let showRuns(state: State, ref: Reference, picked: Int64): State =
         let root = Tracing.recordedRoot(state.branchId, trace, recorded)
         (runRow(state.branchId, trace), runEntry(name, hash, recorded, root)))
 
-  let rows = groupedRuns(name, runs, panelTextCols(state))
-  let page = runsListPage(ref, rows)
-  // Moving by time can cross groups. Find the current trace again by ID.
-  let at =
-    traceShown(state)
-    |> Option.andThen(fun id ->
-      List.findFirstIndex(page.traceRows, fun((_, full)) -> Text.shortIdText(full) == id))
-    |> Option.withDefault(picked)
-
-  pickRun(treeFocused(state, Keys.Away), page, at)
+  groupedRuns(name, runs, panelTextCols(state))
 
 
 /// Keep headings and blank lines out of the keyboard selection.
@@ -1424,7 +1440,7 @@ let runsListPage(ref: Reference, rows: List<(String * Option<String>)>): Peek =
   let lines =
     match rows with
     | [] ->
-      [ Cli.UI.Colors.dimText("  no runs yet: call it from the prompt and its traces show here") ]
+      [ Cli.UI.Colors.dimText("  no runs left") ]
     | _ -> List.map(rows, Tuple2.first)
 
   let ids =
@@ -1509,6 +1525,13 @@ let traceFromList(shown: State, ref: Reference, at: Int64): State =
     let detail = { page with modules = List.append(ref.modules, ref.name), picked = at }
     withWorkspace(shown, { shown.onboarding.workspace with help = Some(detail) })
   | None -> shown
+
+
+/// Whether the open trace list has no runs left in it.
+let runsListEmpty(state: State): Bool =
+  match state.onboarding.workspace.help with
+  | Some(page) -> page.kind == "traces" && List.isEmpty(page.traceRows)
+  | None -> false
 
 
 /// The function and selection to restore when closing a trace opened from a list.
@@ -2718,7 +2741,9 @@ let handleWorkspaceKeyRest(
     && Option.isNone(workspace.help)
   then
     match frontRef(state) with
-    | Some(ref) -> continue(showRuns(state, ref, 0))
+    | Some(_) when valuesUp(state) ->
+      continue(valuesStepped(state) |> Option.withDefault(state))
+    | Some(ref) -> continue(runsOpened(state, ref))
     | None -> continue(state)
   else if
     modifiers.ctrl
@@ -3054,12 +3079,14 @@ let pageHints(state: State): String =
           ("⏎", "open it")
 
         ("esc", "back") ])
+  else if Option.isSome(runsPage(state)) && runsListEmpty(state) then
+    Frame.formatHints([ ("esc", "close") ])
   else if Option.isSome(runsPage(state)) then
     Frame.formatHints(
       [ ("↑↓", "choose"), ("⏎", "details"), ("v", "values in the code"), ("esc", "close") ])
   else if traceFocused(state) && Option.isSome(runsBehind(state)) then
     Frame.formatHints(
-      [ ("←→", "older / newer"), ("p", "pin"), ("x", "delete"), ("esc", "back to the list") ])
+      [ ("←→", "through the list"), ("p", "pin"), ("x", "delete"), ("esc", "back to the list") ])
   else if traceFocused(state) then
     Frame.formatHints(
       [ ("p", "pin/unpin"), ("x", "delete"), ("r", "resume"), ("←→", "runs"), ("esc", "prompt") ])
@@ -3086,7 +3113,9 @@ let pageHints(state: State): String =
     // Keep the line short: ? lists every key, so only the two that fit what is on screen
     // join the few that always apply.
     let traceKey =
-      if valuesUp(state) then
+      if valuesUp(state) && workspace.panelWidth == PanelWidth.Full then
+        [ ("^t", "an older run"), ("esc", "back to the side") ]
+      else if valuesUp(state) then
         [ ("^t", "an older run"), ("esc", "hide values") ]
       else if Option.isSome(frontRun(state)) then
         [ ("^t", "its traces") ]
@@ -3319,12 +3348,15 @@ let handleWorkspaceKeyLayers(
     | DownArrow -> Some(Step.Continue(helpScrolled(state, 1)))
     | PageUp -> Some(Step.Continue(helpScrolled(state, 0 - 10)))
     | PageDown -> Some(Step.Continue(helpScrolled(state, 10)))
+    // from the list, → is the next row down; otherwise ← is older, as time reads
     | LeftArrow when isTrace ->
-      match traceMoved(state, 1) with
+      let by = if Option.isSome(runsBehind(state)) then 0 - 1 else 1
+      match traceMoved(state, by) with
       | Some(id) -> Some(Step.Continue(showTrace(state, id)))
       | None -> Some(Step.Continue(state))
     | RightArrow when isTrace ->
-      match traceMoved(state, 0 - 1) with
+      let by = if Option.isSome(runsBehind(state)) then 1 else 0 - 1
+      match traceMoved(state, by) with
       | Some(id) -> Some(Step.Continue(showTrace(state, id)))
       | None -> Some(Step.Continue(state))
     | Escape | Tab -> Some(Step.Continue(helpPageFocused(state, Keys.Away)))

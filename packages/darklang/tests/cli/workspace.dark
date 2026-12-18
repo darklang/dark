@@ -113,7 +113,7 @@ test groupedTraceRowsKeepTheirIds =
       { id = id
         mark = "✓"
         failed = false
-        ago = "11 hours ago"
+        ago = "11h ago"
         what = "eval  expression"
         input = "expression"
         result = "answer"
@@ -182,11 +182,20 @@ test groupedTraceRowsKeepTheirIds =
 
       Cli.Workspace.runsBehind(moved) |> Test.equal(Some((ref, 2)))
 
-      List.length(only) |> Test.equal(3)
+      List.length(only) |> Test.equal(3) ])
 
-      Cli.Workspace.runAge("just now") |> Test.equal("just now")
 
-      Cli.Workspace.runAge("1 month ago") |> Test.equal("1mo ago") ])
+// The workspace says how old a run or commit is the same short way everywhere.
+test workspaceAgesAreShort =
+  let before(seconds: Int64): String =
+    Cli.RelativeTime.short(DateTime.subtractSeconds(DateTime.now(), seconds))
+
+  Test.all(
+    [ before(5) |> Test.equal("just now")
+      before(130) |> Test.equal("2m ago")
+      before(7300) |> Test.equal("2h ago")
+      before(3 * 86400 + 5) |> Test.equal("3d ago")
+      before(40 * 86400) |> Test.equal("1mo ago") ])
 
 
 // Changed items keep their tree positions. Their ancestors inherit the change category and
@@ -4005,8 +4014,8 @@ test workspaceCtrlYWithoutTests =
       after |> Test.equal(Some("no tests reach maxPowerBits directly")) ])
 
 
-// Ctrl+T opens the trace list even when it's empty. Escape or Ctrl+T closes it.
-test workspaceCtrlTListsTraces =
+// Ctrl+T on a function with no runs says so instead of opening an empty list.
+test workspaceCtrlTWithoutRunsSaysSo =
   let there =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
@@ -4021,9 +4030,6 @@ test workspaceCtrlTListsTraces =
   let ctrl =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 
-  let plain =
-    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
-
   let press(
     s: Cli.Workspace.State,
     key: Cli.Stdin.Key.Key,
@@ -4033,37 +4039,12 @@ test workspaceCtrlTListsTraces =
     | Continue(next) -> next
     | _ -> s
 
-  let listed = press(page, Cli.Stdin.Key.Key.T, ctrl)
-  let first =
-    listed.onboarding.workspace.help
-    |> Option.andThen(fun h -> List.head(h.lines))
-    |> Option.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
-
+  // no runs: ^t says so rather than opening an empty list
+  let pressed = press(page, Cli.Stdin.Key.Key.T, ctrl)
   Test.all(
-    [ (listed.onboarding.workspace.help |> Option.map(fun h -> h.kind))
-      |> Test.equal(Some("traces"))
+    [ Option.isNone(pressed.onboarding.workspace.help) |> Test.equal(true)
 
-      (Cli.Workspace.runsPage(listed) |> Option.map(fun((r, _)) -> r.name))
-      |> Test.equal(Some("swap"))
-
-      first
-      |> Test.equal(
-        Some("  no runs yet: call it from the prompt and its traces show here"))
-
-      Option.isNone(
-        (press(
-           listed,
-           Cli.Stdin.Key.Key.Escape,
-           plain)).onboarding.workspace.help)
-      |> Test.equal(true)
-
-      Option.isNone(
-        (press(listed, Cli.Stdin.Key.Key.T, ctrl)).onboarding.workspace.help)
-      |> Test.equal(true)
-
-      // Clicking the empty list message leaves the list open.
-      (Cli.Workspace.pressPanelRow(listed, 80, 0, 4)).onboarding.workspace.help
-      |> Test.equal(listed.onboarding.workspace.help) ])
+      pressed.message |> Test.equal("no runs yet: call swap from the prompt") ])
 
 
 // Hide the splash screen as soon as the user types or the workspace prints output.
