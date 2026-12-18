@@ -553,6 +553,16 @@ def run(cli):
         check(recent and recent[0]["status"] and any(r["fn"] == "LspGate.T.twice" and "?trace=" in r["uri"] for r in recent), f"recent runs: {recent}")
         checked.append("review, secrets (names and status only) and recent runs for the views")
 
+        # The same views as rows any editor draws (`dark/ui/tree`): Dark decides label, icon, action.
+        rows = lambda view: s.request("dark/ui/tree", {"view": view})["result"]
+        rev = [r for r in rows("review") if r["id"] == "LspGate.T.inc"]
+        check(rev and rev[0]["action"] == {"open": "darkfs:/LspGate/T/inc.fn.dark"} and "risk" in rev[0]["description"], f"review rows: {rev}")
+        sec = [r for r in rows("secrets") if r["id"] == "LspGate.T.token"]
+        check(sec and sec[0]["tags"] == ["secret"] and "hunter2" not in json.dumps(rows("secrets")), f"secret rows: {sec}")
+        run = [r for r in rows("runs") if r["label"] == "LspGate.T.twice"]
+        check(run and run[0]["action"]["open"].startswith("darktrace:/LspGate/T/twice.run-"), f"run rows: {run}")
+        checked.append("views as data: review, secrets and runs rows from dark/ui/tree")
+
         # Workspace symbols also answer by signature, as `dark search bytes to string` does.
         found = s.request("workspace/symbol", {"query": "string -> int"})["result"]
         check(any(f["name"] == "parse" and "Int64" in f["containerName"] for f in found), f"by signature: {found[:8]}")

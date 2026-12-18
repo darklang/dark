@@ -56,7 +56,7 @@ let handlers(): Lsp.Handlers<State, Analysis.Analysis> =
 
 /// Dark's own requests, and the call hierarchy, which the handler record does not cover.
 let methods(): List<Lsp.Method<State, Analysis.Analysis>> =
-  List.flatten([ Store.methods(), Surface.methods(), Navigation.callHierarchy() ])
+  List.flatten([ Store.methods(), Surface.methods(), Ui.methods(), Navigation.callHierarchy() ])
 
 
 let server(live: Bool): Lsp.Server<State, Analysis.Analysis> =
@@ -170,6 +170,7 @@ let storeChanged(session: Session, event: Lsp.Event): Session =
       "dark/storeChanged",
       AltJson.Json.Object([ ("names", Lsp.Write.strings(Live.touchedNames(change))) ]))
 
+    Lsp.notify("dark/ui/changed", AltJson.Json.Object([ ("views", Lsp.Write.strings(Ui.views)) ]))
     Store.refresh(session)
     let branchId = SCM.PackageOps.currentBranch()
     let moved = branchId != session.state.branchId
