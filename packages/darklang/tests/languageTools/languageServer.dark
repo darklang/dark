@@ -243,3 +243,27 @@ test extendingOurHover =
       // a parameter is still ours to describe
       hover(1, 25)
       |> Stdlib.Test.equal(Some("```darklang\n(parameter) x: Int64\n```")) ])
+
+
+/// In a browser tab the host hands the server one message at a time: the answer is printed,
+/// framed, before `step` returns, and the loop it returns takes the next message.
+test tabAnswersEachMessage =
+  let send(loop: LanguageTools.LanguageServer.Tab.Loop, body: String) =
+    Cli.Output.capture(Cli.Output.Echo.Hidden, fun () ->
+      LanguageTools.LanguageServer.Tab.step(loop, body))
+
+  let (loop, first) =
+    send(
+      LanguageTools.LanguageServer.Tab.start(),
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}")
+
+  let (_, second) =
+    send(loop, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}")
+
+  let count(text: String, part: String): Int64 =
+    Stdlib.List.length(Stdlib.String.split(text, part)) - 1
+
+  Stdlib.Test.all(
+    [ count(first, "Content-Length: ") |> Stdlib.Test.equal(1)
+      count(first, "\"capabilities\"") |> Stdlib.Test.equal(1)
+      count(second, "\"id\":2,\"result\":null") |> Stdlib.Test.equal(1) ])

@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, ServerOptions, State, TransportKind } from "vscode-languageclient/node";
 import { nameOf, openItem, terminalLinks, terminalProfile, testsOfActive, updateRunnable } from "./commands";
-import { DarkFileSystem, TraceDocuments } from "./fs";
+import { DarkFileSystem, showTraces, TraceDocuments } from "./fs";
 import { Changes, pickBranch } from "./scm";
 import { Tests } from "./tests";
 import { PackagesTree } from "./tree";
@@ -67,36 +67,6 @@ function typeLine(line: string, enter: boolean) {
 function typeInTerminal(args: string[]) {
   const [terminal, line] = terminalLine(args);
   terminal.sendText(line, false);
-}
-
-interface Run {
-  id: string;
-  entry: string;
-  created: string;
-  inFunction: string;
-  totalMs: number;
-}
-
-async function showTraces(fnUri: string) {
-  if (!client) return;
-  const runs: Run[] = await client.sendRequest("dark/traces", { uri: fnUri });
-  if (runs.length === 0) {
-    vscode.window.showInformationMessage("Nothing recorded has run this function yet.");
-    return;
-  }
-  const picked = await vscode.window.showQuickPick(
-    runs.map((r) => ({
-      label: r.inFunction ? `${r.inFunction} in this function` : r.id.slice(0, 8),
-      description: r.entry,
-      detail: `${r.created} · ${r.totalMs} ms in all · ${r.id.slice(0, 8)}`,
-      run: r,
-    })),
-    { placeHolder: "Open a run: the function with the value each call gave" },
-  );
-  if (!picked) return;
-  const doc = await vscode.workspace.openTextDocument(TraceDocuments.uri(fnUri, picked.run.id));
-  await vscode.languages.setTextDocumentLanguage(doc, "darklang");
-  await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
 }
 
 export function activate(context: vscode.ExtensionContext) {
@@ -196,6 +166,13 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("darklang.run", (name: string) => inTerminal(["eval", `${name}()`])),
     vscode.commands.registerCommand("darklang.runTests", (...names: string[]) => tests?.runNames(names)),
     vscode.commands.registerCommand("darklang.openItem", () => openItem(() => client)),
+    vscode.commands.registerCommand("darklang.newFunction", async () => {
+      const name = await vscode.window.showInputBox({ prompt: "The new function's full name", placeHolder: "Owner.Module.name" });
+      if (!name || !name.includes(".")) return;
+      const uri = vscode.Uri.parse(`darkfs:/${name.split(".").join("/")}.fn.dark`);
+      fs.draft(uri);
+      await vscode.window.showTextDocument(uri);
+    }),
     vscode.commands.registerCommand("darklang.runHere", () => {
       const uri = vscode.window.activeTextEditor?.document.uri;
       if (uri?.scheme === "darkfs") inTerminal(["eval", `${nameOf(uri)}()`]);
@@ -226,7 +203,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.onDidChangeActiveTextEditor((e) => updateRunnable(() => client, e)),
     vscode.commands.registerCommand("darklang.showTraces", (fnUri?: string) => {
       const uri = fnUri ?? vscode.window.activeTextEditor?.document.uri.toString(true);
-      if (uri) return showTraces(uri);
+      if (uri) return showTraces(() => client, uri);
     }),
   );
   start();

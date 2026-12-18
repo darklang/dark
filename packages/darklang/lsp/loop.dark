@@ -14,6 +14,13 @@ type Json = AltJson.Json
 type Answer = Result<Result<Json, JsonRpc.Error>, String>
 
 
+/// Where the slow work happens: beside the loop, in processes of its own, so typing never waits;
+/// or in the loop itself, for a host that has no processes (a browser tab), one message at a time.
+type Concurrency =
+  | Beside
+  | InLoop
+
+
 type Loop<'s, 'a> =
   { session: Session<'s, 'a>
 
@@ -30,6 +37,9 @@ type Loop<'s, 'a> =
 
     /// What the server asked the editor, waiting for the answers.
     asking: JsonRpc.Peer.Pending<(Session<'s, 'a>, Result<Json, JsonRpc.Error>) -> Session<'s, 'a>>
+
+    /// Whether requests and analyses run beside the loop, or in it (a host with one thread).
+    concurrency: Concurrency
 
     /// `shutdown` came; only `exit` is answered now.
     shuttingDown: Bool
@@ -85,6 +95,7 @@ let start(server: Server<'s, 'a>): Loop<'s, 'a> =
       inFlight = []
       analysing = []
       asking = []
+      concurrency = Concurrency.Beside
       shuttingDown = false
       stopped = None }
 
@@ -194,69 +205,91 @@ let woken(wakes: List<Wake<'s, 'a>>, loop: Loop<'s, 'a>, event: Event): Loop<'s,
 
 // --- documents ---
 
-/// Start an analysis beside the loop for every document that waits for one.
+/// Start an analysis for every document that waits for one: beside the loop, or, in a loop that
+/// runs everything itself, here and now.
 let analysePending(server: Server<'s, 'a>, loop: Loop<'s, 'a>): Loop<'s, 'a> =
   match server.analyser with
   | None -> loop
   | Some(analyser) ->
     let session = loop.session
-    let started =
+    let waiting =
       Dict.values(session.documents)
       |> List.filter(fun doc ->
         doc.analysis == Analysed.Pending && Bool.not(beingAnalysed(loop, doc.uri)))
-      |> List.map(fun doc ->
-        (
-          doc.uri,
-          doc.text,
-          Exec.spawn(fun () ->
-            LanguageTools.Live.apply((fun d -> analyser.analyse(session, d)), doc))))
 
-    { loop with analysing = List.concat(loop.analysing, started) }
+    let analyse(doc: Document<'a>): Result<'a, String> =
+      LanguageTools.Live.apply((fun d -> analyser.analyse(session, d)), doc)
+
+    match loop.concurrency with
+    | InLoop ->
+      List.fold(waiting, loop, fun(loop, doc) ->
+        settle(server, loop, doc.uri, doc.text, analyse(doc)))
+    | Beside ->
+      let started =
+        List.map(waiting, fun doc -> (doc.uri, doc.text, Exec.spawn(fun () -> analyse(doc))))
+
+      { loop with analysing = List.concat(loop.analysing, started) }
 
 
-/// An analysis beside the loop finished. If its document still has that text, the analysis is
-/// its own and its diagnostics are published; if not, it is kept for the next one to reuse. An
-/// analysis that fails is a diagnostic saying so, not the end of the server.
+/// An analysis beside the loop finished.
 let analysed(server: Server<'s, 'a>, loop: Loop<'s, 'a>, done: Uuid): Loop<'s, 'a> =
-  let found = List.findFirst(loop.analysing, fun((_, _, h)) -> h.id == done)
-  match server.analyser, found with
-  | Some(analyser), Some((uri, text, handle)) ->
+  match List.findFirst(loop.analysing, fun((_, _, h)) -> h.id == done) with
+  | Some((uri, text, handle)) ->
     let loop = { loop with analysing = List.filter(loop.analysing, fun((_, _, h)) -> h.id != done) }
-    let result = Exec.await(handle)
-    match Dict.get(loop.session.documents, uri) with
-    | None -> loop
-    | Some(doc) ->
-      let current = doc.text == text && doc.analysis == Analysed.Pending
-      let doc =
-        match current, result with
-        | true, Ok(a) ->
-          publish(server.name, uri, Some(doc.version), analyser.diagnostics(a))
-          { doc with analysis = Analysed.Ready(a), previous = None }
-        | true, Error(e) ->
-          log($"analysing {uri} failed: {e}")
-          let start = Position { line = 0, character = 0 }
-          publish(
-            server.name,
-            uri,
-            Some(doc.version),
-            [ Diagnostic
-                { range = Range { start = start, end = start }
-                  severity = Severity.Error
-                  code = None
-                  message = $"The analysis failed: {e}"
-                  data = None } ])
+    settle(server, loop, uri, text, Exec.await(handle))
+  | None -> loop
 
-          { doc with analysis = Analysed.Failed(e), previous = None }
-        | false, Ok(a) -> { doc with previous = Some(a) }
-        | false, Error(_) -> doc
 
-      let loop =
-        { loop with
-            session = { loop.session with documents = Dict.set(loop.session.documents, uri, doc) } }
+/// An analysis of <param text> is done. If its document still has that text, the analysis is its
+/// own and its diagnostics are published; if not, it is kept for the next one to reuse. An
+/// analysis that fails is a diagnostic saying so, not the end of the server.
+let settle(
+  server: Server<'s, 'a>,
+  loop: Loop<'s, 'a>,
+  uri: String,
+  text: String,
+  result: Result<'a, String>)
+  : Loop<'s, 'a> =
+  match server.analyser, Dict.get(loop.session.documents, uri) with
+  | Some(analyser), Some(doc) ->
+    let current = doc.text == text && doc.analysis == Analysed.Pending
+    let doc =
+      match current, result with
+      | true, Ok(a) ->
+        publish(server.name, uri, Some(doc.version), analyser.diagnostics(a))
+        { doc with analysis = Analysed.Ready(a), previous = None }
+      | true, Error(e) ->
+        log($"analysing {uri} failed: {e}")
+        let start = Position { line = 0, character = 0 }
+        publish(
+          server.name,
+          uri,
+          Some(doc.version),
+          [ Diagnostic
+              { range = Range { start = start, end = start }
+                severity = Severity.Error
+                code = None
+                message = $"The analysis failed: {e}"
+                data = None } ])
 
-      if current then askToRefresh(loop.session) else ()
-      loop
+        { doc with analysis = Analysed.Failed(e), previous = None }
+      | false, Ok(a) -> { doc with previous = Some(a) }
+      | false, Error(_) -> doc
+
+    let loop =
+      { loop with
+          session = { loop.session with documents = Dict.set(loop.session.documents, uri, doc) } }
+
+    if current then askToRefresh(loop.session) else ()
+    loop
   | _ -> loop
+
+
+/// For a host that hands the server one message at a time and has no processes (a browser
+/// tab): the loop after <param body>, with every answer sent and every analysis done.
+let step(server: Server<'s, 'a>, loop: Loop<'s, 'a>, body: String): Loop<'s, 'a> =
+  let loop = received(server, { loop with concurrency = Concurrency.InLoop }, body)
+  analysePending(server, loop)
 
 
 let publish(
@@ -407,7 +440,7 @@ let request(
       | Some(m) ->
         let session = loop.session
         let answer = fun () -> LanguageTools.Live.apply((fun p -> m.answer(session, p)), params)
-        if m.writes then
+        if m.writes || loop.concurrency == Concurrency.InLoop then
           finish(id, answer())
           loop
         else

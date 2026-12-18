@@ -741,6 +741,12 @@ module Fn =
 
   module LanguageTools =
     let private p addl = p ("LanguageTools" :: addl)
+    module LanguageServer =
+      /// The language server in a browser tab, one message at a time.
+      module Tab =
+        let start = p [ "LanguageServer"; "Tab" ] "start"
+        let step = p [ "LanguageServer"; "Tab" ] "step"
+
     module AtRestTypeChecker =
       let checkPackageOps = p [ "AtRestTypeChecker" ] "checkPackageOps"
       let checkPackageOpsOn = p [ "AtRestTypeChecker" ] "checkPackageOpsOn"

@@ -24,10 +24,11 @@ echo "$SHA256  $CACHE" | sha256sum -c --quiet
 rm -rf "$SITE/vscode"
 mkdir -p "$SITE/vscode"
 tar xzf "$CACHE" -C "$SITE/vscode" --strip-components=1
-# The browser extension shares the desktop one's grammar, language settings and theme.
-mkdir -p "$SITE/extension/syntaxes" "$SITE/extension/themes"
-cp vscode-extension/syntaxes/darklang.tmLanguage.json "$SITE/extension/syntaxes/"
-cp vscode-extension/language-configuration.json "$SITE/extension/"
-cp vscode-extension/themes/darklang-classic-color-theme.json "$SITE/extension/themes/"
+# The browser extension is the desktop one (vscode-extension/), run from its browser build.
+(cd vscode-extension && npm ci --no-audit --no-fund --loglevel=error > /dev/null && npm run --silent build > /dev/null)
+rm -rf "$SITE/extension"
+mkdir -p "$SITE/extension/out"
+cp -R vscode-extension/{package.json,language-configuration.json,syntaxes,themes,static} "$SITE/extension/"
+cp vscode-extension/out/browser.js "$SITE/extension/out/"
 
 echo "VS Code for the Web is in $SITE/vscode ($(du -sh "$SITE/vscode" | cut -f1)); open code.html"

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { LanguageClient } from "vscode-languageclient/node";
+import type { BaseLanguageClient as LanguageClient } from "vscode-languageclient";
 
 // Package items open as `darkfs:/Owner/Module/name.fn.dark`, and a module as
 // `darkfs:/Owner/Module.dark`. The server reads them from the store, so the editor always shows
@@ -7,16 +7,18 @@ import { LanguageClient } from "vscode-languageclient/node";
 export class DarkFileSystem implements vscode.FileSystemProvider {
   private changed = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   readonly onDidChangeFile = this.changed.event;
+  // New folders and items the store does not have yet: a module exists once an item is saved in it.
+  readonly drafts = new Set<string>();
 
   constructor(private client: () => LanguageClient | undefined) {}
 
-  // The store moved: an open item may read differently now. VS Code reloads the ones that have
-  // no unsaved edits.
+  // The store moved: the folder may list differently, and an open item may read differently.
+  // VS Code reloads the ones that have no unsaved edits.
   storeChanged() {
-    const events = vscode.workspace.textDocuments
+    const open = vscode.workspace.textDocuments
       .filter((d) => d.uri.scheme === "darkfs")
       .map((d) => ({ type: vscode.FileChangeType.Changed, uri: d.uri }));
-    if (events.length > 0) this.changed.fire(events);
+    this.changed.fire([{ type: vscode.FileChangeType.Changed, uri: vscode.Uri.parse("darkfs:/") }, ...open]);
   }
 
   // A module is a directory, and every item and module a `.dark` document, so the store can be
@@ -29,6 +31,7 @@ export class DarkFileSystem implements vscode.FileSystemProvider {
   }
 
   async readFile(uri: vscode.Uri): Promise<Uint8Array> {
+    if (this.drafts.has(uri.path)) return new Uint8Array();
     const c = this.client();
     if (!c) throw vscode.FileSystemError.Unavailable("the Darklang language server is not running");
     const text: string | null = await c.sendRequest("dark/fs/read", { uri: uri.toString(true) });
@@ -44,23 +47,40 @@ export class DarkFileSystem implements vscode.FileSystemProvider {
     if (!c) return [];
     const path = uri.path.split("/").filter((p) => p !== "");
     const entries: { name: string; kind: string; uri: string }[] = await c.sendRequest("dark/tree", { path });
-    return entries.flatMap(({ name, kind, uri: item }): [string, vscode.FileType][] =>
+    const found = entries.flatMap(({ name, kind, uri: item }): [string, vscode.FileType][] =>
       kind === "module"
         ? [[name, vscode.FileType.Directory], [`${name}.dark`, vscode.FileType.File]]
         : [[item.split("/").pop() ?? name, vscode.FileType.File]],
     );
+    const prefix = uri.path.replace(/\/$/, "") + "/";
+    for (const d of this.drafts) {
+      const rest = d.startsWith(prefix) ? d.slice(prefix.length) : "";
+      if (rest && !rest.includes("/") && !found.some(([n]) => n === rest))
+        found.push([rest, rest.endsWith(".dark") ? vscode.FileType.File : vscode.FileType.Directory]);
+    }
+    return found;
   }
-  createDirectory(): void {
-    throw vscode.FileSystemError.NoPermissions("the store has no directories to make");
+  createDirectory(uri: vscode.Uri): void {
+    this.drafts.add(uri.path);
+    this.changed.fire([{ type: vscode.FileChangeType.Created, uri }]);
+  }
+  // A new, empty item: shown until its first save puts it in the store.
+  draft(uri: vscode.Uri) {
+    const parts = uri.path.split("/").filter((p) => p !== "");
+    for (let i = 1; i < parts.length; i++) this.drafts.add("/" + parts.slice(0, i).join("/"));
+    this.drafts.add(uri.path);
+    this.changed.fire([{ type: vscode.FileChangeType.Created, uri }]);
   }
   // Saving applies the document to the store, as `dark edit` does: the same checks, and what
   // they say when they refuse it.
-  async writeFile(uri: vscode.Uri, content: Uint8Array): Promise<void> {
+  async writeFile(uri: vscode.Uri, content: Uint8Array, options: { overwrite: boolean }): Promise<void> {
     const c = this.client();
     if (!c) throw vscode.FileSystemError.Unavailable("the Darklang language server is not running");
     const text = new TextDecoder().decode(content);
+    if (!options.overwrite && !text.trim()) return this.draft(uri);
     const result: { saved: boolean; message: string } = await c.sendRequest("dark/fs/write", { uri: uri.toString(true), text });
     if (!result.saved) throw vscode.FileSystemError.NoPermissions(result.message || "the store refused it");
+    for (const d of [...this.drafts]) if (uri.path === d || uri.path.startsWith(d + "/")) this.drafts.delete(d);
     vscode.window.setStatusBarMessage(result.message.split("\n")[0], 5000);
     this.changed.fire([{ type: vscode.FileChangeType.Changed, uri }]);
   }
@@ -92,4 +112,36 @@ export class TraceDocuments implements vscode.TextDocumentContentProvider {
     const text: string | null = await c.sendRequest("dark/fs/read", { uri: `${fn}?trace=${run}` });
     return text ?? "// this run is gone";
   }
+}
+
+interface Run {
+  id: string;
+  entry: string;
+  created: string;
+  inFunction: string;
+  totalMs: number;
+}
+
+// Pick one of a function's recorded runs and open it beside the function.
+export async function showTraces(client: () => LanguageClient | undefined, fnUri: string) {
+  const c = client();
+  if (!c) return;
+  const runs: Run[] = await c.sendRequest("dark/traces", { uri: fnUri });
+  if (runs.length === 0) {
+    vscode.window.showInformationMessage("Nothing recorded has run this function yet.");
+    return;
+  }
+  const picked = await vscode.window.showQuickPick(
+    runs.map((r) => ({
+      label: r.inFunction ? `${r.inFunction} in this function` : r.id.slice(0, 8),
+      description: r.entry,
+      detail: `${r.created} · ${r.totalMs} ms in all · ${r.id.slice(0, 8)}`,
+      run: r,
+    })),
+    { placeHolder: "Open a run: the function with the value each call gave" },
+  );
+  if (!picked) return;
+  const doc = await vscode.workspace.openTextDocument(TraceDocuments.uri(fnUri, picked.run.id));
+  await vscode.languages.setTextDocumentLanguage(doc, "darklang");
+  await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
 }

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { LanguageClient } from "vscode-languageclient/node";
+import type { BaseLanguageClient as LanguageClient } from "vscode-languageclient";
 
 // Dark's package tests in VS Code's Test Explorer: owners first, each owner's tests found with
 // `dark/tests` when it is opened, run with the `dark.runTests` command, which answers what

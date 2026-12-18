@@ -1,4 +1,4 @@
-// The runtime's worker as the VS Code extension starts it (extension/extension.js). VS Code
+// The runtime's worker as the VS Code extension starts it (vscode-extension/src/browser.ts). VS Code
 // starts an extension's workers as classic scripts, and worker.js is a module, so this imports
 // it and hands it whatever arrived while it loaded.
 const early = [];
