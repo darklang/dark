@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The seeds main's CI build keeps as artifacts, one per commit.
+"""The seeds CI keeps as artifacts: one per main commit main's build ran on, and one per PR
+merged with no build on main, which its own build cut.
 
   scripts/fetch-seed <commit>        fetch that commit's seed (cached) and print its directory
   scripts/fetch-seed --base [<rev>]  print the newest main commit with a seed, at or before
@@ -75,6 +76,42 @@ def builds(oldest):
   return found
 
 
+def merged_pr(c):
+  """The PR main commit <c> merged and the PR's head, when the merge kept the head's tree.
+
+  Main skips the build for such a merge (scripts/deployment/ci-proven), so the seed is the PR's.
+  """
+  m = re.match(r"Merge pull request #(\d+) ", git("log", "-1", "--format=%s", c))
+  if not m:
+    return None
+  try:
+    head = git("rev-parse", "--verify", "-q", f"{c}^2")
+    same = git("rev-parse", f"{c}^{{tree}}") == git("rev-parse", f"{head}^{{tree}}")
+  except subprocess.CalledProcessError:
+    return None
+  return (m.group(1), head) if same else None
+
+
+def pr_build(pr, head):
+  """The PR's passing `build` job at <head>, if any."""
+  for j in get(f"{V1}/tree/pull%2F{pr}?filter=successful&shallow=true&limit=100"):
+    if (j.get("workflows") or {}).get("job_name") == "build" and j["vcs_revision"] == head:
+      return j["build_num"]
+  return None
+
+
+def source(c, main_builds):
+  """Where main commit <c>'s seed is: (job, its URL, the commit it was cut at), or None."""
+  job, cut = main_builds.get(c), c
+  if not job:
+    merged = merged_pr(c)
+    if not merged:
+      return None
+    job, cut = pr_build(*merged), merged[1]
+  url = job and artifact(job)
+  return (job, url, cut) if url else None
+
+
 def artifact(job):
   for a in get(f"{V2}/{job}/artifacts")["items"]:
     if a["path"] == ARTIFACT:
@@ -95,7 +132,7 @@ def base(rev):
       return c
     if found is None:
       found = builds(candidates[-1])
-    if c in found and artifact(found[c]):
+    if source(c, found):
       return c
   die(f"no seed for the {WALK} main commits up to {mb[:10]}")
 
@@ -104,10 +141,10 @@ def fetch(c):
   dest = os.path.join(CACHE, c)
   if cached(c):
     return dest
-  job = builds(c).get(c)
-  url = job and artifact(job)
-  if not url:
-    die(f"main's CI kept no seed for {c[:10]}")
+  found = source(c, builds(c))
+  if not found:
+    die(f"CI kept no seed for {c[:10]}")
+  job, url, cut = found
   os.makedirs(CACHE, exist_ok=True)
   tmp = tempfile.mkdtemp(dir=CACHE, prefix=".fetch.")
   try:
@@ -115,11 +152,11 @@ def fetch(c):
       t.extractall(tmp, filter="data")
     con = sqlite3.connect(f"file:{tmp}/seed.db?mode=ro", uri=True)
     try:
-      cut = con.execute("SELECT value FROM store_meta WHERE key = 'cut_at'").fetchone()
+      cut_at = con.execute("SELECT value FROM store_meta WHERE key = 'cut_at'").fetchone()
     finally:
       con.close()
-    if not cut or cut[0] != c:
-      die(f"the seed from job {job} says it was cut at {cut and cut[0]!r}, not {c}")
+    if not cut_at or cut_at[0] != cut:
+      die(f"the seed from job {job} says it was cut at {cut_at and cut_at[0]!r}, not {cut}")
     shutil.rmtree(dest, ignore_errors=True)
     os.rename(tmp, dest)
   except Exception as e:
