@@ -4,10 +4,6 @@ Darklang.Cli.Tests.ChangeLines.thePageStylesTheMarks	darkc's type checker reject
 Darklang.Cli.Tests.ChangeLines.theTreeDrawsTheTerminalLines	darkc's type checker rejects code the interpreter runs
 Darklang.Cli.Tests.CommandSweeps.theArgumentCheckReadsFlagsValuesAndWords	darkc finds no trait implementation the interpreter picks
 Darklang.Cli.Tests.DashDash.acceptsTakesWordsAfterDashDash	darkc finds no trait implementation the interpreter picks
-Darklang.Cli.Tests.Edit.exactPatchBlocks	not yet looked at
-Darklang.Cli.Tests.Edit.loosePatchesReindentAddedLines	the compiled program computes a different result
-Darklang.Cli.Tests.Edit.patchesIgnoreSpacesAndBlankLines	the compiled program computes a different result
-Darklang.Cli.Tests.Edit.patchesKeepStringLiteralsExact	the compiled program computes a different result
 Darklang.Cli.Tests.RequestCommand.serveTakesAllowHost	darkc uses its own older copy of a definition the test uses
 Darklang.Cli.Tests.UnknownCommand.allowElsewhereSaysHowToGrant	darkc finds no trait implementation the interpreter picks
 Darklang.Cli.Tests.UnknownCommand.unknownFlagSuggestsOne	darkc finds no trait implementation the interpreter picks
@@ -15,8 +11,6 @@ Darklang.Cli.Tests.UnknownCommand.unknownSubcommandSuggestsOne	darkc finds no tr
 Darklang.Cli.Tests.Workspace.workspaceFormMovesThroughTheCode	darkc's type checker rejects code the interpreter runs
 Darklang.Cli.Tests.Workspace.workspaceForms	darkc's type checker rejects code the interpreter runs
 Darklang.Cli.Tests.Workspace.workspaceTypeShapes	darkc's type checker rejects code the interpreter runs
-Darklang.Language.Tests.Apply.GenericTypeArgsAreOK.tooFewArguments	the interpreter stops where the compiled program goes on
-Darklang.Language.Tests.Apply.callbackGivenTooFewArguments	the interpreter stops where the compiled program goes on
 Darklang.Language.Tests.Basic.and	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.Basic.or	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.Collections.dictLiteralLastDuplicateWins	darkc's type checker rejects code the interpreter runs
@@ -41,7 +35,6 @@ Darklang.Language.Tests.MatchExpressions.int128Patterns	darkc rejects a match th
 Darklang.Language.Tests.MatchExpressions.int16Patterns	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.int32Patterns	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.int8Patterns	darkc rejects a match the interpreter runs without covering every case
-Darklang.Language.Tests.MatchExpressions.nestedOrPatterns	darkc can't compile it yet: an or-pattern inside a list pattern
 Darklang.Language.Tests.MatchExpressions.resultPatterns	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.signedZeroPatterns	the compiled program computes a different result
 Darklang.Language.Tests.MatchExpressions.tuplePatterns	darkc's type checker rejects code the interpreter runs
@@ -50,7 +43,6 @@ Darklang.Language.Tests.MatchExpressions.uint16Patterns	darkc rejects a match th
 Darklang.Language.Tests.MatchExpressions.uint32Patterns	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.uint64Patterns	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.uint8Patterns	darkc rejects a match the interpreter runs without covering every case
-Darklang.Language.Tests.Pipe.pipeIntoTwoParameterLambdaRaises	the interpreter stops where the compiled program goes on
 Darklang.Language.Tests.StringInterpolation.fallsBackToInspect	darkc finds no trait implementation the interpreter picks
 Darklang.Language.Tests.TupleLiterals.elementAccess	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.Unwrap.errorThroughUnknownReturn	darkc's type checker rejects code the interpreter runs
@@ -59,6 +51,7 @@ Darklang.Stdlib.AltJson.Tests.escapes	the compiled program computes a different 
 Darklang.Stdlib.AltJson.Tests.floatNotation	compiled floats differ in formatting or the last digits
 Darklang.Stdlib.AltJson.Tests.nonAsciiIsWrittenAsItself	the compiled program computes a different result
 Darklang.Stdlib.AltJson.Tests.nonFiniteFloats	compiled floats differ in formatting or the last digits
+Darklang.Stdlib.BigInt.Tests.randomWideAndEmptyRanges	the compiled program computes a different result
 Darklang.Stdlib.Bits.Tests.Int128.trailingZeros	compiled trailingZeros counts differently
 Darklang.Stdlib.Bits.Tests.Int64.trailingZeros	compiled trailingZeros counts differently
 Darklang.Stdlib.Bits.Tests.UInt64.trailingZeros	compiled trailingZeros counts differently
@@ -79,17 +72,12 @@ Darklang.Stdlib.Cli.Stdin.Tests.Input.splitAcrossReads	darkc uses its own older 
 Darklang.Stdlib.DateTime.Tests.basicFormatsBeforeYearOne	the compiled program computes a different result
 Darklang.Stdlib.DateTime.Tests.formatPadsEveryField	darkc keeps `__` names private to their module; the test calls one
 Darklang.Stdlib.DateTime.Tests.fromPartsAtTheEndsOfTheRange	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.DateTime.Tests.parseWithErrors	darkc finds no trait implementation the interpreter picks
-Darklang.Stdlib.DateTime.Tests.parseWithMismatchMessages	darkc finds no trait implementation the interpreter picks
 Darklang.Stdlib.Decimal.Tests.matchIgnoresScale	darkc can't compile it yet: a Decimal literal pattern
 Darklang.Stdlib.Dict.Tests.filter	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.Dict.Tests.filterMap	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.Dict.Tests.literalComputedKeyReplaces	the compiled program stops where the interpreter goes on
 Darklang.Stdlib.Dict.Tests.mergeWith	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.Float32.Tests.patternMatch	darkc can't compile it yet: a Float32 literal pattern
-Darklang.Stdlib.Float64.Tests.exp	compiled floats differ in formatting or the last digits
-Darklang.Stdlib.Float64.Tests.nextUpAndDown	not yet looked at
-Darklang.Stdlib.Float64.Tests.scaleByPowerOfTwo	not yet looked at
 Darklang.Stdlib.Http.Tests.parseQueryString	the compiled program computes a different result
 Darklang.Stdlib.Http.Tests.queryParams	the compiled program computes a different result
 Darklang.Stdlib.Http.Tests.statusInspect	compiled inspect ignores the type's own Inspect
@@ -104,13 +92,10 @@ Darklang.Stdlib.HttpClient.Sse.Tests.idPersists	darkc's type checker rejects cod
 Darklang.Stdlib.HttpClient.Sse.Tests.multiLineData	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.HttpClient.Sse.Tests.multipleEvents	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.HttpClient.Sse.Tests.singleDataEvent	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.Int128.Tests.toFloat64	compiled floats differ in formatting or the last digits
 Darklang.Stdlib.Int64.Tests.builtinModuloOfNegativeDivisor	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.Json.Tests.Float64.serialize	compiled floats differ in formatting or the last digits
 Darklang.Stdlib.Json.Tests.RangedInts.parseNumbers	compiled JSON ignores the type's own Json impl
 Darklang.Stdlib.Json.Tests.RangedInts.rangesMatchFromInt64	compiled JSON ignores the type's own Json impl
 Darklang.Stdlib.Json.Tests.RangedInts.serializeAsNumbers	compiled JSON ignores the type's own Json impl
-Darklang.Stdlib.Json.Tests.RestoredArchive.floatBoundariesAndPrecisionRoundTrip	compiled floats differ in formatting or the last digits
 Darklang.Stdlib.Json.Tests.Traits.parse	compiled JSON ignores the type's own Json impl
 Darklang.Stdlib.Json.Tests.Traits.serialize	compiled JSON ignores the type's own Json impl
 Darklang.Stdlib.List.Tests.filter	darkc rejects a match the interpreter runs without covering every case
@@ -118,12 +103,8 @@ Darklang.Stdlib.List.Tests.filterMap	darkc's type checker rejects code the inter
 Darklang.Stdlib.List.Tests.fold	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.List.Tests.map2	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.List.Tests.partition	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.List.Tests.uniqueByRaisesOnNaN	the interpreter stops where the compiled program goes on
 Darklang.Stdlib.List.Tests.uniqueByRejectsFunctionElementsAsKeys	the interpreter stops where the compiled program goes on
 Darklang.Stdlib.List.Tests.uniqueByRejectsFunctionKeys	the interpreter stops where the compiled program goes on
-Darklang.Stdlib.Math.Tests.logarithms	not yet looked at
-Darklang.Stdlib.Math.Tests.remainders	not yet looked at
-Darklang.Stdlib.Math.Tests.signAndFusedMultiplyAdd	not yet looked at
 Darklang.Stdlib.Net.Tests.portInspect	compiled inspect ignores the type's own Inspect
 Darklang.Stdlib.Net.Tests.portToStringAndCompare	darkc finds no trait implementation the interpreter picks
 Darklang.Stdlib.Option.Tests.mapWithDefault	darkc's type checker rejects code the interpreter runs
@@ -131,10 +112,4 @@ Darklang.Stdlib.Regex.Tests.codepointRangeIsExact	darkc uses its own older copy 
 Darklang.Stdlib.Regex.Tests.invalidUnicodeMatch	the compiled program computes a different result
 Darklang.Stdlib.Result.Tests.display	compiled code ignores the type's own Display
 Darklang.Stdlib.Result.Tests.mapWithDefault	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.Stream.Tests.closeWithoutSourceChangesNothing	a compiled stream read a second time is empty
-Darklang.Stdlib.Stream.Tests.nextAnswersHeadAndRest	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.Stream.Tests.readingDoesNotChangeTheStream	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.Stream.Tests.transformLeavesSource	a compiled stream read a second time is empty
-Darklang.Stdlib.Stream.Tests.unfoldReadTwice	a compiled stream read a second time is empty
 Darklang.Stdlib.String.Tests.slugify	the compiled program computes a different result
-Darklang.Stdlib.UInt128.Tests.toFloat64	compiled floats differ in formatting or the last digits
