@@ -25,7 +25,8 @@ const isKept = (name) => !(name === "logs" || name === "backups" || name === "cr
 const fs = () => FS;
 // One database per site path, so each preview (`/pulls/<n>/`, `/latest/`) on a shared origin keeps
 // its own work and never offers it to another build.
-const dbName = "darklang-tab:" + new URL(".", self.location).pathname;
+// From this module's own address: started by the VS Code extension, the worker's address is a blob.
+const dbName = "darklang-tab:" + new URL(".", import.meta.url).pathname;
 let db = null;
 const openDb = () => db || (db = new Promise((res, rej) => {
   const r = indexedDB.open(dbName, 1);
@@ -286,6 +287,8 @@ self.onmessage = async ({ data: { id, call, args } }) => {
     let value;
     if (call === "boot") value = await (booted ||= boot(args[0]));
     else if (call === "save") value = await save();
+    // A file for a command to read, as `edit <name> <file>` does when the editor saves.
+    else if (call === "writeFile") value = FS.writeFile(args[0], args[1]);
     else value = await dotnetExports[call](...args);
     post({ id, value });
   } catch (e) {
