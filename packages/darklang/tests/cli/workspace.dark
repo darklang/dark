@@ -4714,7 +4714,9 @@ test slashSearchesOnlyOnAnEmptyLine =
 
 // ── review: footer, keys and commit ──
 
-let reviewModeOf(changes: List<Cli.Workspace.ReviewChange>): Cli.Workspace.ReviewMode =
+let reviewModeOf(
+  changes: List<Cli.Workspace.ReviewChange>)
+  : Cli.Workspace.ReviewMode =
   Cli.Workspace.ReviewMode
     { changes = changes
       collapsed = []
@@ -4732,7 +4734,10 @@ let reviewModeOf(changes: List<Cli.Workspace.ReviewChange>): Cli.Workspace.Revie
       note = "" }
 
 
-let reviewEditOf(name: String, tests: List<String>): Cli.Workspace.ReviewChange =
+let reviewEditOf(
+  name: String,
+  tests: List<String>)
+  : Cli.Workspace.ReviewChange =
   Cli.Workspace.ReviewChange
     { name = name
       group = Cli.Workspace.ReviewGroup.Separate
@@ -4749,15 +4754,23 @@ let reviewEditOf(name: String, tests: List<String>): Cli.Workspace.ReviewChange 
       results = [] }
 
 
-let reviewPressed(s: Cli.Workspace.State, key: Cli.Stdin.Key.Key, char: Option<String>): Cli.Workspace.State =
-  let plain = Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+let reviewPressed(
+  s: Cli.Workspace.State,
+  key: Cli.Stdin.Key.Key,
+  char: Option<String>)
+  : Cli.Workspace.State =
+  let plain =
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+
   match Cli.Workspace.handleReviewKey(s, key, plain, char) with
   | Some(Continue(next)) -> next
   | _ -> s
 
 
 let reviewOpenWith(mode: Cli.Workspace.ReviewMode): Cli.Workspace.State =
-  let there = Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+  let there =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
   Cli.Workspace.withReview(there, mode)
 
 
@@ -4766,22 +4779,34 @@ test reviewFooterFitsAndKeepsEsc =
   let footer =
     Cli.Tui.Text.stripSgr(
       Cli.Workspace.reviewHints(
-        reviewOpenWith(reviewModeOf([ reviewEditOf("Me.a", [ "Me.Tests.a" ]) ]))))
+        reviewOpenWith(
+          reviewModeOf([ reviewEditOf("Me.a", [ "Me.Tests.a" ]) ]))))
 
-  let empty = Cli.Tui.Text.stripSgr(Cli.Workspace.reviewHints(reviewOpenWith(reviewModeOf([]))))
+  let empty =
+    Cli.Tui.Text.stripSgr(
+      Cli.Workspace.reviewHints(reviewOpenWith(reviewModeOf([]))))
+
   let onCommit =
     Cli.Tui.Text.stripSgr(
       Cli.Workspace.reviewHints(
         reviewOpenWith(
           { reviewModeOf([ reviewEditOf("Me.a", []) ]) with
               other = Some(Cli.Workspace.ReviewOther.OnCommit(0)) })))
+
   Test.all(
     [ String.contains(footer, "looks good") |> Test.equal(true)
+
       String.contains(footer, "t run its tests") |> Test.equal(true)
+
       String.endsWith(footer, "? keys · esc leave") |> Test.equal(true)
+
       String.displayWidth(footer) <= 77 |> Test.equal(true)
+
       String.contains(footer, "resize") |> Test.equal(false)
-      onCommit |> Test.equal("↑↓ pick · ⏎ all history · c commit · ? keys · esc leave")
+
+      onCommit
+      |> Test.equal("↑↓ pick · ⏎ all history · c commit · ? keys · esc leave")
+
       // nothing to commit, so no commit key
       String.contains(empty, "commit") |> Test.equal(false) ])
 
@@ -4796,9 +4821,12 @@ test reviewQuestionMarkListsKeys =
 
   Test.all(
     [ confirming(asked) |> Test.equal(Some(Cli.Workspace.ReviewAsk.Keys))
+
       // esc closes the keys, not the review
       confirming(back) |> Test.equal(Some(Cli.Workspace.ReviewAsk.Nothing))
-      List.any(Cli.Workspace.reviewKeyRows(), fun((k, _)) -> k == "D") |> Test.equal(true) ])
+
+      List.any(Cli.Workspace.reviewKeyRows(), fun((k, _)) -> k == "D")
+      |> Test.equal(true) ])
 
 
 // c with nothing to commit says so instead of doing nothing.
@@ -4818,12 +4846,16 @@ test reviewCodeOnlyWithNoTestsHidesNothing =
     |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
 
   let all = rowsOf(mode)
-  let codeOnly = rowsOf({ mode with filter = Cli.Workspace.ReviewFilter.CodeOnly })
+  let codeOnly =
+    rowsOf({ mode with filter = Cli.Workspace.ReviewFilter.CodeOnly })
+
   let rowOf(rows: List<String>): Option<String> =
     rows |> List.findFirst(fun l -> String.contains(l, "Me.a"))
 
   Test.all(
-    [ List.any(codeOnly, fun l -> String.contains(l, "hidden")) |> Test.equal(false)
+    [ List.any(codeOnly, fun l -> String.contains(l, "hidden"))
+      |> Test.equal(false)
+
       rowOf(codeOnly) |> Test.equal(rowOf(all)) ])
 
 

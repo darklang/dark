@@ -1136,7 +1136,7 @@ let keysLines(): List<String> =
     row("esc", "close; asks first if anything changed")
     ""
     heading("Review")
-    ...(reviewKeyRows() |> List.map(fun((k, what)) -> row(k, what))) ]
+    ...reviewKeyRows() |> List.map(fun((k, what)) -> row(k, what)) ]
 
 
 /// Show the keyboard reference in the help overlay.

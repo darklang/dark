@@ -37,8 +37,7 @@ let browserRows(branchId: Uuid, section: BrowserSection): List<BodyItem> =
     BodyItem { name = id, desc = label, kind = kind, isModule = false }
 
   match section with
-  | History ->
-    commitsShown(SCM.Commits.recent(60), 30) |> List.map(fun c -> commitRow(c))
+  | History -> commitsShown(SCM.Commits.recent(60), 30) |> List.map(fun c -> commitRow(c))
   | Conflicts ->
     SCM.Conflicts.pending(branchId)
     |> List.map(fun c ->

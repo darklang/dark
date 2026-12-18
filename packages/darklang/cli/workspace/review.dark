@@ -254,7 +254,9 @@ let reviewConflictLines(branchId: Uuid, id: String): List<String> =
     let side(cand: SCM.Conflicts.Candidate): List<String> =
       let ours = cand.side == "local"
       let label = if ours then "ours" else "theirs"
+
       let from = if ours || cand.author == "" then "" else dim(" · from " + cand.author)
+
       let inUse =
         if cand.hash == c.autoResolvedTo then
           Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " · in use now")
@@ -265,7 +267,7 @@ let reviewConflictLines(branchId: Uuid, id: String): List<String> =
         if cand.removed then
           dim("removes the name")
         else if binding then
-          Cli.Conflicts.renderItem(branchId, c.itemType, cand.hash, c.name)
+          Conflicts.renderItem(branchId, c.itemType, cand.hash, c.name)
         else
           cand.text
 
@@ -277,7 +279,11 @@ let reviewConflictLines(branchId: Uuid, id: String): List<String> =
       [ [ Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "⚠ ")
           + Cli.UI.Colors.boldText(SCM.Conflicts.fqn(c.owner, c.modules, c.name))
           + dim("  " + what) ]
-        c.candidates |> List.map(side) |> List.flatten
+
+        c.candidates
+        |> List.map(side)
+        |> List.flatten
+
         [ "", dim("In use by " + why + ". o or t keeps a side, a keeps what is in use.") ] ])
 
 
@@ -381,7 +387,8 @@ let reviewRefreshed(state: State): State =
       let moved =
         fresh.changes
         |> List.filter(fun c ->
-          Bool.not(List.any(mode.changes, fun was -> was.name == c.name && was.diffText == c.diffText)))
+          Bool.not(
+            List.any(mode.changes, fun was -> was.name == c.name && was.diffText == c.diffText)))
         |> List.map(fun c -> c.tests)
         |> List.flatten
 
@@ -392,9 +399,7 @@ let reviewRefreshed(state: State): State =
 
       let kept =
         reviewReveal(
-          { reviewResults(fresh, results) with
-              collapsed = mode.collapsed
-              other = other },
+          { reviewResults(fresh, results) with collapsed = mode.collapsed, other = other },
           at)
 
       withWorkspace(
@@ -801,7 +806,7 @@ let handleReviewKey(
     | None ->
       if mode.confirming != ReviewAsk.Nothing then
         // Only y or Y confirms a discard.
-        if mode.confirming == ReviewAsk.Keys || (keyChar != Some("y") && keyChar != Some("Y")) then
+        if mode.confirming == ReviewAsk.Keys || keyChar != Some("y") && keyChar != Some("Y") then
           continue(
             withWorkspace(
               state,
@@ -1168,7 +1173,10 @@ let reviewListRows(
           + dim(" · " + display(count - picked) + " stay")
 
       let failing =
-        Dict.values(mode.testResults) |> List.flatten |> Review.failing |> List.length
+        Dict.values(mode.testResults)
+        |> List.flatten
+        |> Review.failing
+        |> List.length
 
       let warnings =
         List.flatten(
@@ -1176,6 +1184,7 @@ let reviewListRows(
               [ traceNote(" ✗ " + Text.plural(failing, "test") + " failing") ]
             else
               []
+
             if conflictCount > 0 then
               [ Cli.UI.Colors.colorize(
                   Cli.UI.Colors.pink,

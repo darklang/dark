@@ -27,7 +27,6 @@ test paneSizesKeptAndLoaded =
 
   // back to the defaults for anything else that reads the config
   let reset = (Cli.Workspace.paneSizesLoaded(kept(st))).onboarding.workspace
-
   Test.all(
     [ (loaded.treeCols, loaded.panelCols) |> Test.equal((Some(41), Some(50)))
       loaded.reviewCols |> Test.equal(Some(63))
