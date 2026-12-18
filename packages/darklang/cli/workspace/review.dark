@@ -379,7 +379,26 @@ let reviewRefreshed(state: State): State =
           Some(ReviewOther.OnConflict(i))
         | _ -> if Option.isSome(picked) then None else fresh.other
 
-      let kept = reviewReveal({ fresh with collapsed = mode.collapsed, other = other }, at)
+      // results stay, except for tests reaching a change whose code moved since they ran
+      let moved =
+        fresh.changes
+        |> List.filter(fun c ->
+          Bool.not(List.any(mode.changes, fun was -> was.name == c.name && was.diffText == c.diffText)))
+        |> List.map(fun c -> c.tests)
+        |> List.flatten
+
+      let still = reviewTestNames(fresh)
+      let results =
+        Dict.filter(mode.testResults, fun(name, _) ->
+          List.contains(still, name) && Bool.not(List.contains(moved, name)))
+
+      let kept =
+        reviewReveal(
+          { reviewResults(fresh, results) with
+              collapsed = mode.collapsed
+              other = other },
+          at)
+
       withWorkspace(
         reopened,
         { reopened.onboarding.workspace with
