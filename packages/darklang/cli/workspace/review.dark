@@ -514,7 +514,7 @@ let reviewCommitted(state: State, mode: ReviewMode, message: String): State =
 /// Prompt for a commit message below the list.
 let reviewAsksMessage(state: State, mode: ReviewMode): State =
   if List.isEmpty(mode.changes) then
-    state
+    withReview(state, { mode with note = "Nothing to commit: the draft is empty." })
   else
     withReview(state, { mode with message = Some(Cli.UI.TextField.empty), note = "" })
 
@@ -798,6 +798,7 @@ let handleReviewKey(
             | None -> continue(opened)
           | _, Some("c") -> continue(reviewAsksMessage(state, mode))
           | _ -> continue(state)
+        | _ when keyChar == Some("c") -> continue(reviewAsksMessage(state, mode))
         | _ when mode.at >= List.length(mode.changes) -> continue(state)
         | LeftArrow | RightArrow -> continue(reviewGroupKey(state, mode, key))
         | Enter ->
@@ -819,7 +820,6 @@ let handleReviewKey(
               withWorkspace(
                 state,
                 { workspace with review = Some({ mode with confirming = ReviewAsk.DiscardAll }) }))
-          | Some("c") -> continue(reviewAsksMessage(state, mode))
           | Some("a") -> continue(reviewAllMarked(state, mode))
           | Some("t") ->
             let names =
@@ -1007,7 +1007,7 @@ let reviewListRows(
       List.flatten(
         [ [ plain(
               Cli.UI.Colors.colorize(Cli.UI.Colors.pink, " ⚠ Conflicts")
-              + dim(" · " + display(conflictCount) + " to settle before a commit")) ]
+              + dim(" · " + display(conflictCount) + " picked automatically, check")) ]
 
           mode.conflicts
           |> List.indexedMap(fun(i, c) ->
@@ -1105,7 +1105,25 @@ let reviewListRows(
           Cli.UI.Colors.boldText(" commit " + display(picked) + " reviewed")
           + dim(" · " + display(count - picked) + " stay")
 
-      [ "", said, " › " + Cli.UI.TextField.renderInline(field, max(4, listCols - 4)) ]
+      let failing =
+        Dict.values(mode.testResults) |> List.flatten |> Review.failing |> List.length
+
+      let warnings =
+        List.flatten(
+          [ if failing > 0 then
+              [ traceNote(" ✗ " + Text.plural(failing, "test") + " failing") ]
+            else
+              []
+            if conflictCount > 0 then
+              [ Cli.UI.Colors.colorize(
+                  Cli.UI.Colors.pink,
+                  " ⚠ " + Text.plural(conflictCount, "conflict") + " not checked yet") ]
+            else
+              [] ])
+
+      List.concat(
+        [ "", said ],
+        List.append(warnings, " › " + Cli.UI.TextField.renderInline(field, max(4, listCols - 4))))
     | None ->
       if mode.confirming == ReviewAsk.DiscardAll then
         [ ""
