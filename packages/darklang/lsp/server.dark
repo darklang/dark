@@ -142,6 +142,22 @@ type Method<'s, 'a> =
     writes: Bool }
 
 
+/// A question for the editor, and what to do with its answer once it comes, in the loop:
+/// `workspace/configuration`, `window/showMessageRequest`, `client/registerCapability`.
+type Ask<'s, 'a> =
+  { method: String
+    params: Json
+    answered: (Session<'s, 'a>, Result<Json, JsonRpc.Error>) -> Session<'s, 'a> }
+
+
+/// Code for a notification the editor sends (`initialized`, `workspace/didChangeConfiguration`,
+/// `workspace/didChangeWatchedFiles`, `$/setTrace`, or one of the document ones after the server
+/// has followed it): the session after it, and anything to ask the editor.
+type Notification<'s, 'a> =
+  { method: String
+    run: (Session<'s, 'a>, Json) -> (Session<'s, 'a> * List<Ask<'s, 'a>>) }
+
+
 /// Something besides the editor that wakes the server: a store change, a timer.
 type Wake<'s, 'a> =
   { on: Host.EventSpec
@@ -164,7 +180,9 @@ type Server<'s, 'a> =
     /// Applied to every method, the first outermost.
     middleware: List<Method<'s, 'a> -> Method<'s, 'a>>
 
-    wakes: List<Wake<'s, 'a>> }
+    wakes: List<Wake<'s, 'a>>
+
+    notifications: List<Notification<'s, 'a>> }
 
 
 let noHandlers(): Handlers<'s, 'a> =
@@ -200,7 +218,8 @@ let server(name: String, state: 's): Server<'s, 'a> =
       handlers = noHandlers()
       methods = []
       middleware = []
-      wakes = [] }
+      wakes = []
+      notifications = [] }
 
 
 /// The server's log. Stdout is the protocol's, so it goes to stderr, which an editor shows as

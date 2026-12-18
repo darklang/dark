@@ -209,3 +209,23 @@ module Framing =
 module Stdio =
   let send(message: Message): Unit =
     print(Framing.frame(format(message)))
+
+
+/// The requests this side sent and is waiting on, each with what to do with its answer. LSP's
+/// server asks the editor (`workspace/configuration`); an MCP server asks its client too.
+module Peer =
+  type Pending<'k> = List<(Id * 'k)>
+
+
+  /// Send <param method> as a request, and wait for its answer with <param k>.
+  let ask(pending: Pending<'k>, method: String, params: Json, k: 'k): Pending<'k> =
+    let id = Id.Text("ask-" + display(Uuid.generate()))
+    Stdio.send(Message.Request(id, method, params))
+    List.append(pending, (id, k))
+
+
+  /// What was waiting on the answer to <param id>, and the rest.
+  let answered(pending: Pending<'k>, id: Id): Option<('k * Pending<'k>)> =
+    pending
+    |> List.findFirst(fun((i, _)) -> i == id)
+    |> Option.map(fun((_, k)) -> (k, List.filter(pending, fun((i, _)) -> i != id)))

@@ -82,14 +82,16 @@ let content(): Lsp.Method<State, Analysis.Analysis> =
           (
             "workspace",
             Json.Object(
-              [ ("textDocumentContent", Json.Object([ ("schemes", Lsp.Write.strings(schemes)) ])) ])))
+              [ (
+                  "textDocumentContent",
+                  Json.Object([ ("schemes", Lsp.Write.strings(schemes)) ])) ])))
       answer =
         (fun(session, params) ->
-          match read(session.state.branchId, params) with
-          | String(text) -> Ok(Json.Object([ ("text", Json.String(text)) ]))
-          | _ ->
-            let uri = Lsp.Read.string(params, [ "uri" ]) |> Option.withDefault("")
-            Error(JsonRpc.error(Lsp.Code.requestFailed, $"nothing in the store at {uri}")))
+           match read(session.state.branchId, params) with
+           | String(text) -> Ok(Json.Object([ ("text", Json.String(text)) ]))
+           | _ ->
+             let uri = Lsp.Read.string(params, [ "uri" ]) |> Option.withDefault("")
+             Error(JsonRpc.error(Lsp.Code.requestFailed, $"nothing in the store at {uri}")))
       writes = false }
 
 
@@ -102,5 +104,7 @@ let refresh(session: Session): Unit =
     |> Dict.keys
     |> List.filter(fun uri -> String.startsWith(uri, "darkfs:"))
     |> List.iter(fun uri ->
-      Lsp.request("workspace/textDocumentContent/refresh", Json.Object([ ("uri", Json.String(uri)) ])))
+      Lsp.request(
+        "workspace/textDocumentContent/refresh",
+        Json.Object([ ("uri", Json.String(uri)) ])))
   | None -> ()

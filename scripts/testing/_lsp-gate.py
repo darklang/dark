@@ -695,6 +695,29 @@ def run(cli):
         s.notify("exit")
         check(s.exit_code() == 0, "the toy server did not stop with 0")
         checked.append("a server built on Darklang.Lsp (the toy example) runs the same protocol")
+
+        # The toy again, with an editor that answers `workspace/configuration`: the server asks for
+        # its settings once `initialized` comes, and again on `didChangeConfiguration`.
+        s = Server(cli, command=("run", "Darklang.Lsp.Examples.Toy.main"))
+        s.request("initialize", {"capabilities": {"workspace": {"configuration": True}}})
+        s.notify("initialized", {})
+        ask = s.wait(lambda m: m.get("method") == "workspace/configuration", 60, "workspace/configuration from the server")
+        check(ask["params"]["items"] == [{"section": "toy"}], f"the question: {ask}")
+        s.send({"id": ask["id"], "result": [{"verb": "equals"}]})
+        uri = "file:///tmp/lsp-gate/b.toy"
+        s.open(uri, "a = 1\n")
+        s.diagnostics(uri)
+        hover = lambda: s.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 0}})["result"]["contents"]["value"]
+        check(hover() == "`a` equals 1", f"after the settings came: {hover()}")
+        s.notify("workspace/didChangeConfiguration", {"settings": None})
+        ask = s.wait(lambda m: m.get("method") == "workspace/configuration", 60, "a second workspace/configuration")
+        s.send({"id": ask["id"], "result": [{"verb": "holds"}]})
+        s.quiet(1)
+        check(hover() == "`a` holds 1", f"after the settings changed: {hover()}")
+        s.request("shutdown")
+        s.notify("exit")
+        check(s.exit_code() == 0, "the toy server did not stop with 0")
+        checked.append("a server hears notifications and asks the editor, acting on the answer (workspace/configuration)")
     finally:
         s.kill()
 

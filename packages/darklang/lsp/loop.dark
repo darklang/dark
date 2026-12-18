@@ -28,6 +28,9 @@ type Loop<'s, 'a> =
     /// Analyses running beside the loop: the document and the text each is of.
     analysing: List<(String * String * Exec.Handle<Result<'a, String>>)>
 
+    /// What the server asked the editor, waiting for the answers.
+    asking: JsonRpc.Peer.Pending<(Session<'s, 'a>, Result<Json, JsonRpc.Error>) -> Session<'s, 'a>>
+
     /// `shutdown` came; only `exit` is answered now.
     shuttingDown: Bool
 
@@ -81,6 +84,7 @@ let start(server: Server<'s, 'a>): Loop<'s, 'a> =
         |> Dict.fromList
       inFlight = []
       analysing = []
+      asking = []
       shuttingDown = false
       stopped = None }
 
@@ -352,8 +356,9 @@ let received(server: Server<'s, 'a>, loop: Loop<'s, 'a>, body: String): Loop<'s,
       loop
     | Ok(Request(id, method, params)) -> request(server, loop, id, method, params)
     | Ok(Notification(method, params)) -> notification(server, loop, method, params)
-    // A reply to something the server asked. Nothing it asks needs the answer.
-    | Ok(Response(_, _)) -> loop
+    // The answer to something the server asked.
+    | Ok(Response(Some(id), result)) -> heard(loop, id, result)
+    | Ok(Response(None, _)) -> loop
 
   match JsonRpc.parse(body) with
   | One(item) -> one(loop, item)
@@ -383,8 +388,17 @@ let request(
       let client = Read.at(params, [ "capabilities" ]) |> Option.withDefault(Json.Null)
       { loop with session = { loop.session with client = client } }
     | "shutdown" ->
+      // Nothing still running is wanted now: stop it before answering.
+      List.iter(loop.inFlight, fun((_, h)) ->
+        let _ = Exec.cancel(h)
+        ())
+
+      List.iter(loop.analysing, fun((_, _, h)) ->
+        let _ = Exec.cancel(h)
+        ())
+
       reply(id, Ok(Json.Null))
-      { loop with shuttingDown = true }
+      { loop with shuttingDown = true, inFlight = [], analysing = [], asking = [] }
     | _ ->
       match Dict.get(loop.methods, method) with
       | None ->
@@ -429,17 +443,53 @@ let cancel(loop: Loop<'s, 'a>, id: JsonRpc.Id): Loop<'s, 'a> =
     { loop with inFlight = List.filter(loop.inFlight, fun((i, _)) -> i != id) }
 
 
+/// Ask the editor each of <param asks>; their answers are handled as they come.
+let ask(loop: Loop<'s, 'a>, asks: List<Ask<'s, 'a>>): Loop<'s, 'a> =
+  { loop with
+      asking =
+        List.fold(asks, loop.asking, fun(pending, a) ->
+          JsonRpc.Peer.ask(pending, a.method, a.params, a.answered)) }
+
+
+/// The editor answered a question; one the server never asked (a refresh) needs nothing.
+let heard(loop: Loop<'s, 'a>, id: JsonRpc.Id, result: Result<Json, JsonRpc.Error>): Loop<'s, 'a> =
+  match JsonRpc.Peer.answered(loop.asking, id) with
+  | None -> loop
+  | Some((k, rest)) ->
+    let loop = { loop with asking = rest }
+    match LanguageTools.Live.apply((fun s -> k(s, result)), loop.session) with
+    | Ok(session) -> { loop with session = session }
+    | Error(e) ->
+      log($"handling the answer to a request failed: {e}")
+      loop
+
+
+/// The server's own code for a notification, after the loop has done its part.
+let hooks(server: Server<'s, 'a>, loop: Loop<'s, 'a>, method: String, params: Json): Loop<'s, 'a> =
+  server.notifications
+  |> List.filter(fun n -> n.method == method)
+  |> List.fold(loop, fun(loop, n) ->
+    match LanguageTools.Live.apply((fun p -> n.run(loop.session, p)), params) with
+    | Ok((session, asks)) -> ask({ loop with session = session }, asks)
+    | Error(e) ->
+      log($"{method} failed: {e}")
+      loop)
+
+
 let notification(
   server: Server<'s, 'a>,
   loop: Loop<'s, 'a>,
   method: String,
   params: Json)
   : Loop<'s, 'a> =
-  match method with
-  | "exit" -> { loop with stopped = Some(if loop.shuttingDown then 0 else 1) }
-  | "$/cancelRequest" ->
-    match Read.at(params, [ "id" ]) |> Option.andThen(JsonRpc.idOfJson) with
-    | Some(id) -> cancel(loop, id)
-    | None -> loop
-  // `initialized`, `$/setTrace` and the rest need nothing.
-  | _ -> synced(server, loop, method, params)
+  let followed =
+    match method with
+    | "exit" -> { loop with stopped = Some(if loop.shuttingDown then 0 else 1) }
+    | "$/cancelRequest" ->
+      match Read.at(params, [ "id" ]) |> Option.andThen(JsonRpc.idOfJson) with
+      | Some(id) -> cancel(loop, id)
+      | None -> loop
+    // the loop needs nothing for `initialized`, `$/setTrace` and the rest; the server may
+    | _ -> synced(server, loop, method, params)
+
+  hooks(server, followed, method, params)
