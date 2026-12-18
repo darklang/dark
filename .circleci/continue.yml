@@ -318,9 +318,6 @@ jobs:
 
       - show-large-files-and-directories
       - run: ./scripts/build/_dotnet-wrapper restore --locked-mode fsdark.sln
-      # the browser build isn't in fsdark.sln, so a dependency bump can miss its lock file;
-      # this catches that on the PR rather than at release
-      - run: ./scripts/build/_dotnet-wrapper restore --locked-mode src/Wasm/Lib/Wasm.Lib.fsproj
       # DebugType=None and DebugSymbol=false tells dotnet not to copy .pdb files to publish/
 
       # Each library is compiled once in this job, by this step, in Release so the package load
@@ -353,8 +350,8 @@ jobs:
       - run:
           name: Run migrations to create database
           command: python3 .circleci/collect_diagnostics.py --run migrations -- scripts/run-local-exec --published migrations run
-      # Branches and PRs start from the seed main cut at their base, and apply the package files
-      # changed since. Main reloads packages/ and keeps the seed it cuts as an artifact
+      # Branches and PRs start from the seed CI cut at their base on main, and apply the package
+      # files changed since. Main reloads packages/ and keeps the seed it cuts as an artifact
       # (scripts/fetch-seed finds it there).
       - unless:
           condition:
@@ -374,7 +371,7 @@ jobs:
                   - v1-seed-{{ checksum "../seed-base" }}
       - run:
           name: Load packages into database
-          command: python3 .circleci/collect_diagnostics.py --run packages -- scripts/build/prepare-package-set --published
+          command: python3 .circleci/collect_diagnostics.py --run packages -- scripts/build/prepare-package-set --published | tee ../packages.out
       - unless:
           condition:
             equal: [main, << pipeline.git.branch >>]
@@ -389,13 +386,17 @@ jobs:
       - run:
           name: Export the seed the CLI embeds
           command: python3 .circleci/collect_diagnostics.py --run seed -- scripts/run-local-exec --published export-seed rundir/seed.db "$(git rev-parse HEAD)"
-      - when:
-          condition:
-            equal: [main, << pipeline.git.branch >>]
-          steps:
-            - run:
-                name: Pack the seed
-                command: scripts/build/pack-seed rundir/seed.db /tmp/seed/seed.tar.gz
+      # Main packs every seed. A branch packs the one it reloaded, when it is up to date with main:
+      # merged so, main skips its build (scripts/deployment/ci-proven), and the next branches off
+      # main start from this seed (scripts/fetch-seed) rather than reloading.
+      - run:
+          name: Pack the seed
+          command: |
+            if [[ "$CIRCLE_BRANCH" == main ]] \
+              || { grep -q 'packages: full reload' ../packages.out \
+                   && git merge-base --is-ancestor origin/main HEAD; }; then
+              scripts/build/pack-seed rundir/seed.db /tmp/seed/seed.tar.gz
+            fi
 
       # The host CLI, the way we ship it: `--mode=auto` resolves to NativeAOT on linux-x64. It is
       # a compile check, the binary the gates and package tests run, and the one the
@@ -412,6 +413,13 @@ jobs:
       - run:
           name: Wait for the tests to build
           command: .circleci/beside wait tests-build
+      # The browser build isn't in fsdark.sln, so a dependency bump can miss its lock file; this
+      # catches that on the PR rather than at release. Beside the tests, once nothing compiles: a
+      # restore rewrites the libraries' obj/, which would make a build running then start over.
+      - run:
+          name: Check the browser build's lock file (beside the tests)
+          background: true
+          command: .circleci/beside start wasm-restore -- ./scripts/build/_dotnet-wrapper restore --locked-mode src/Wasm/Lib/Wasm.Lib.fsproj
 
       # No perf step. Performance is tracked over releases, outside CI: scripts/perf/track.
 
@@ -466,16 +474,15 @@ jobs:
             echo; echo "package tests exited $package_tests, gate scripts exited $gates_status"
             [[ "$package_tests" -eq 0 && "$gates_status" -eq 0 ]]
 
+      - run:
+          name: Wait for the browser build's lock file check
+          command: .circleci/beside wait wasm-restore
       # Neither the tests nor a gate may write to the source tree.
       - assert-clean-worktree
       # Kept even when the build fails; scripts/fetch-seed only reads passing builds'.
-      - when:
-          condition:
-            equal: [main, << pipeline.git.branch >>]
-          steps:
-            - store_artifacts:
-                path: /tmp/seed
-                destination: seed
+      - store_artifacts:
+          path: /tmp/seed
+          destination: seed
       - show-large-files-and-directories
       - store-ci-diagnostics
       # The binary is ~37 MB a build, uncompressed. Kept only on a failure, so the binary that
