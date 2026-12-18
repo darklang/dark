@@ -185,27 +185,8 @@ let loadChangedItems(branchId: Uuid): List<BodyItem> =
 /// Age of the commit, or an empty string if its timestamp is invalid.
 let commitAgo(c: SCM.Commits.Commit): String =
   match DateTime.parse(c.originTs) with
-  | Ok(at) -> ago(at)
+  | Ok(at) -> RelativeTime.short(at)
   | Error(_) -> ""
-
-
-/// Shorten the age to leave room for the commit message.
-let commitAgoShort(c: SCM.Commits.Commit): String =
-  match DateTime.parse(c.originTs) with
-  | Error(_) -> ""
-  | Ok(at) ->
-    let secs = DateTime.subtract(DateTime.now(), at) |> Duration.toSeconds
-    let per(n: Int64): String = display(Int64.checkedDivide(secs, n) |> Result.withDefault(0))
-    if secs < 60 then
-      "now"
-    else if secs < 3600 then
-      per(60) + "m"
-    else if secs < 86400 then
-      per(3600) + "h"
-    else if secs < 1209600 then
-      per(86400) + "d"
-    else
-      per(604800) + "w"
 
 
 /// Show the commit summary and changes from the first 50 operations, as in `dark show`.
@@ -707,7 +688,7 @@ let loadTraceBodyItems(): List<BodyItem> =
             | Done -> Cli.UI.Colors.dimText("✓ " + statusPlain)
             | Running | Suspended -> Cli.UI.Colors.dimText("… " + statusPlain)
 
-          let ago = Text.padEndToWidth(TraceVerbs.whenText(t.created), 16)
+          let ago = Text.padEndToWidth(TraceVerbs.whenWith(t.created, RelativeTime.short), 10)
           // A pin is the one thing about a trace you change from this pane, so the row has to
           // show it: `*` pinned, nothing otherwise, as the CLI table prints it.
           let pin = if t.pinned then "* " else "  "

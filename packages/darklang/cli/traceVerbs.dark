@@ -78,7 +78,11 @@ let find(prefix: String): Result<Tracing.Trace, String> =
 
 /// "22 minutes ago", from the stamp the store keeps (ISO with fractional seconds, which the
 /// parser does not take: the fraction is cut).
-let whenText(created: String): String =
+let whenText(created: String): String = whenWith(created, RelativeTime.ago)
+
+
+/// <param created> through <param age>, or as stored when it does not parse.
+let whenWith(created: String, age: DateTime -> String): String =
   let whole =
     match String.split(created, ".") with
     | [] -> created
@@ -86,7 +90,7 @@ let whenText(created: String): String =
     | [s, ...] -> s + "Z"
 
   match DateTime.parse(whole) with
-  | Ok(t) -> RelativeTime.ago(t)
+  | Ok(t) -> age(t)
   | Error(_) -> created
 
 

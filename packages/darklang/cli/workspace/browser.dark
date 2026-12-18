@@ -10,7 +10,7 @@ let commitRow(c: SCM.Commits.Commit): BodyItem =
   let message = if c.message == "" then "(no message)" else Text.oneLineAt(120, c.message)
   BodyItem
     { name = c.hash
-      desc = Text.padEndToWidth(commitAgoShort(c), 5) + message
+      desc = Text.padEndToWidth(commitAgo(c), 9) + message
       kind = "commit"
       isModule = false }
 
