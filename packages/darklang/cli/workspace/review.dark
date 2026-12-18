@@ -58,22 +58,22 @@ let reviewSourceOf(lines: List<Diff.DiffLine>): List<String> =
 /// Dim the label when only a dependency changed.
 let reviewChangeTag(change: String): String =
   match change with
-  | "new" -> Cli.UI.Colors.colorize("\e[38;5;114m", "new")
-  | "edited" -> Cli.UI.Colors.colorize("\e[38;5;179m", "edited")
-  | "renamed" -> Cli.UI.Colors.colorize("\e[38;5;117m", "renamed")
+  | "new" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeNew, "new")
+  | "edited" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeEdited, "edited")
+  | "renamed" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeRenamed, "renamed")
   | "removed" -> Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "removed")
   | "followed" -> Cli.UI.Colors.dimText("follows")
-  | "restored" -> Cli.UI.Colors.colorize("\e[38;5;117m", "restored")
+  | "restored" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeRenamed, "restored")
   | other -> Cli.UI.Colors.dimText(other)
 
 
 /// Use the same change symbols as `dark status`. Renames and restores count as edits.
 let reviewChangeMark(change: String): String =
   match change with
-  | "new" -> Cli.UI.Colors.colorize("\e[38;5;114m", "+")
-  | "edited" -> Cli.UI.Colors.colorize("\e[38;5;179m", "~")
-  | "renamed" -> Cli.UI.Colors.colorize("\e[38;5;179m", "~")
-  | "restored" -> Cli.UI.Colors.colorize("\e[38;5;179m", "~")
+  | "new" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeNew, "+")
+  | "edited" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeEdited, "~")
+  | "renamed" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeEdited, "~")
+  | "restored" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeEdited, "~")
   | "removed" -> Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "-")
   | _ -> Cli.UI.Colors.dimText(">")
 
@@ -82,13 +82,13 @@ let reviewChangeMark(change: String): String =
 let reviewKindGlyph(kind: String): String =
   let ink =
     match String.toLowercase(kind) with
-    | "fn" -> "\e[38;5;183m"
-    | "function" -> "\e[38;5;183m"
-    | "type" -> "\e[38;5;151m"
-    | "value" -> "\e[38;5;218m"
-    | "val" -> "\e[38;5;218m"
-    | "trait" -> "\e[38;5;153m"
-    | _ -> "\e[38;5;250m"
+    | "fn" -> Cli.UI.Colors.kindFn
+    | "function" -> Cli.UI.Colors.kindFn
+    | "type" -> Cli.UI.Colors.kindType
+    | "value" -> Cli.UI.Colors.kindValue
+    | "val" -> Cli.UI.Colors.kindValue
+    | "trait" -> Cli.UI.Colors.kindTrait
+    | _ -> Cli.UI.Colors.kindOther
 
   Cli.UI.Colors.colorize(ink, changeIcon(kind))
 

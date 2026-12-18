@@ -142,6 +142,23 @@ val selection = "\e[103;30m"  // yellow background with black text for selection
 
 val completionSelection = "\e[44;97m"  // blue background with white text
 
+// What happened to an item in a change review, and the ink of each item kind
+val changeNew = "\e[38;5;114m"
+
+val changeEdited = "\e[38;5;179m"
+
+val changeRenamed = "\e[38;5;117m"
+
+val kindFn = "\e[38;5;183m"
+
+val kindType = "\e[38;5;151m"
+
+val kindValue = "\e[38;5;218m"
+
+val kindTrait = "\e[38;5;153m"
+
+val kindOther = "\e[38;5;250m"
+
 
 // Helper functions for applying colors
 let colorize(color: String, text: String): String =
