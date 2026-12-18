@@ -208,10 +208,13 @@ let private dictErrorsAsSerial =
   }
 
 /// A callback type an enclosing fn declares (`mapDictInts`'s `f: (Int64, Int64) -> Int64`) is
-/// checked in a `Dict.map` chunk as serially.
+/// checked in a `Dict.map` chunk as serially, though the chunk applies `Dict.map`'s own lambda,
+/// which calls `f`. Workers enough for one entry a chunk on any box: a chunk of one wrong result
+/// has nothing in it to disagree with.
 let private dictCallbackTypeAsSerial =
   testTask "a Dict.map callback type an enclosing fn declares is checked as serially" {
     let state = executionStateFor pmPT false
+    let state = { state with exec = { state.exec with workers = 24 } }
     let code =
       $"Darklang.Language.Tests.Lambdas.mapDictInts({dictOf 40}, fun(k, v) -> if k == 35 then \"wrong\" else {uneven}(k) + v)"
     let! ((spread, serial), moved) =

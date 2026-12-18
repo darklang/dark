@@ -553,7 +553,7 @@ let private runChunks
             boundImpls = [] }
       // Its run id taken here, so the checks it is handed can name its run.
       let runId = VMRuns.next ()
-      let struct (chunkApp, copies) = Interpreter.checksInChunk runId checks app
+      let struct (chunkApp, copies) = Interpreter.checksInChunk vm runId app
       let trace =
         if recording then ValueSome(state.tracing.forChunk ()) else ValueNone
       let mayRead =
