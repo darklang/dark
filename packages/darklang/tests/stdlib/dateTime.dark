@@ -1540,7 +1540,7 @@ test fromParts =
 test fromPartsAtTheEndsOfTheRange =
   Stdlib.Test.all(
     [ Stdlib.DateTime.fromParts(-9998, 1, 1, 0, 0, 0)
-      |> Stdlib.Test.equal(ok(first()))
+      |> Stdlib.Test.equal(Ok(first()))
 
       parts(9999, 12, 31, 23, 59, 59)
       |> Stdlib.Test.equal(Ok("9999-12-31T23:59:59Z"))

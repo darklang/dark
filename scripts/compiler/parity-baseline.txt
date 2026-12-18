@@ -71,7 +71,6 @@ Darklang.Stdlib.Cli.Stdin.Tests.Input.notAReport	darkc uses its own older copy o
 Darklang.Stdlib.Cli.Stdin.Tests.Input.splitAcrossReads	darkc uses its own older copy of a definition the test uses
 Darklang.Stdlib.DateTime.Tests.basicFormatsBeforeYearOne	the compiled program computes a different result
 Darklang.Stdlib.DateTime.Tests.formatPadsEveryField	darkc keeps `__` names private to their module; the test calls one
-Darklang.Stdlib.DateTime.Tests.fromPartsAtTheEndsOfTheRange	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.Decimal.Tests.matchIgnoresScale	darkc can't compile it yet: a Decimal literal pattern
 Darklang.Stdlib.Dict.Tests.filter	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.Dict.Tests.filterMap	darkc's type checker rejects code the interpreter runs
