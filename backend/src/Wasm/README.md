@@ -38,7 +38,7 @@ generator for those attributes; every export passes straight through to `Lib/`, 
   and calls the entry point; `RunCommand` runs one command with its output captured. `Browser`
   is the seam to the page: keys in (`PushKey`/`PushPaste`), output out (`DrainOutput`), size
   (`SetTerminalSize`). `BrowserBuiltins` replaces the builtins that read a tty (stdin, terminal
-  size, isatty, `hostAwait`); everything else is the real `Builtins.Cli`/`CliHost`.
+  size and isatty, `hostAwait`); everything else is the real `Builtins.Cli`/`CliHost`.
 - `wwwroot/worker.js` owns the runtime: it boots .NET, keeps the tab's store in IndexedDB, and
   answers `{ id, call, args }` messages by calling the exports.
 - `wwwroot/site.js` is the page side: `dark.boot`, `dark.run(argv)`, `dark.invoke(name, ...args)`.

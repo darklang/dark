@@ -1,8 +1,8 @@
 module Darklang.Cli.Terminal
 
-/// Samples terminal width and height in one native call.
+/// The terminal's (columns, rows).
 let getSize(): (Int64 * Int64) =
-  Builtin.cliTerminalSize()
+  Cli.Sys.terminalSize()
 
 
 /// The CLI's palette for printed values.

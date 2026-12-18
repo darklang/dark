@@ -387,29 +387,16 @@ module BrowserBuiltins =
 
       { name = fn "cliTerminalSize" 0
         typeParams = []
-        parameters = [ Param.make "unit" TUnit "" ]
-        returnType = TTuple(TInt64, TInt64, [])
-        description =
-          "The xterm.js terminal's (columns, rows), as last reported by the page."
-        fn =
-          (function
-          | _, _, _, [| DUnit |] ->
-            let (width, height) = Browser.terminalSize ()
-            DTuple(Dval.dint64 width, Dval.dint64 height, [])
-          | _ -> incorrectArgs ())
-        previewable = Impure
-        callEffects = Set.empty
-        deprecated = NotDeprecated }
-
-      { name = fn "cliTerminalIsatty" 0
-        typeParams = []
         parameters =
           [ Param.make "fd" TInt64 "0 for stdin, 1 for stdout, 2 for stderr" ]
-        returnType = TBool
-        description = "The page's terminal is always a terminal."
+        returnType = TTuple(TBool, TInt64, [ TInt64 ])
+        description =
+          "The page's terminal is always a terminal, of the xterm.js (columns, rows) the page last reported."
         fn =
           (function
-          | _, _, _, [| DInt64 fd |] -> DBool(fd >= 0L && fd <= 2L)
+          | _, _, _, [| DInt64 fd |] ->
+            let (width, height) = Browser.terminalSize ()
+            DTuple(DBool(fd >= 0L && fd <= 2L), Dval.dint64 width, [ Dval.dint64 height ])
           | _ -> incorrectArgs ())
         previewable = Impure
         callEffects = Set.empty

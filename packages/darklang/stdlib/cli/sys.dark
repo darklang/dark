@@ -43,7 +43,25 @@ let currentPid(): Int64 =
 
 /// isatty for 0 (stdin), 1 (stdout) or 2 (stderr).
 let isTerminal(fd: Int64): Bool =
-  Builtin.cliTerminalIsatty(fd)
+  let (terminal, _, _) = __terminal(fd)
+  terminal
+
+
+/// The terminal's (columns, rows): of stdout, stdin or stderr, the first that is a terminal, or
+/// else `COLUMNS` and `LINES`, or else 80×24.
+let terminalSize(): (Int64 * Int64) =
+  match __terminal(1) with
+  | true, columns, rows -> (columns, rows)
+  | _ ->
+    match __terminal(0) with
+    | true, columns, rows -> (columns, rows)
+    | _ ->
+      let (_, columns, rows) = __terminal(2)
+      (columns, rows)
+
+
+let __terminal(fd: Int64): (Bool * Int64 * Int64) =
+  Builtin.cliTerminalSize(fd)
 
 
 /// Check if the current user is root (uid 0).
