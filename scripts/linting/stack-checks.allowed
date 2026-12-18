@@ -41,7 +41,6 @@ backend/src/LibExecution/RuntimeTypes.fs forall
 backend/src/LibExecution/RuntimeTypes.fs map
 
 # A tail call, which uses no stack.
-backend/src/LibExecution/RuntimeTypes.fs elemType
 backend/src/Builtins/Builtins.Pure/Libs/Json.fs unalias
 
 # Calls itself again only later, from a callback (a read landing, a spawned process).

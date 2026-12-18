@@ -726,7 +726,8 @@ module StreamDvalTests =
           | Ok head ->
             let (s, (disposerRan : bool ref)) = buildBodyStream head
             match s with
-            | RT.DStream impl -> Stream.close impl
+            | RT.DStream impl ->
+              Stream.close impl |> ignore<Option<RT.Applicable * RT.Dval>>
             | _ -> failtest "expected DStream"
             Expect.isTrue disposerRan.Value "disposer runs on explicit close"
             // Nothing was read before the close, so the stream ends there.

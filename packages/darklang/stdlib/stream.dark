@@ -15,7 +15,13 @@ let fromList(items: List<'a>): Stream<'a> =
 /// Each call returns either {{Some (element, nextSeed)}} to yield an
 /// element and continue, or {{None}} to terminate.
 let unfold(seed: 's, step: 's -> Option<('a * 's)>): Stream<'a> =
-  Builtin.streamUnfold<'s, 'a>(seed, step)
+  unfoldWithRelease(seed, step, fun _ -> ())
+
+
+/// <fn unfold> for a producer that reads other streams: <fn close> on the result runs
+/// <param release> on the state it holds, so closing it closes what it reads.
+let unfoldWithRelease(seed: 's, step: 's -> Option<('a * 's)>, release: 's -> Unit): Stream<'a> =
+  Builtin.streamUnfold<'s, 'a>(seed, step, release)
 
 
 /// The first element of <param stream> and the rest of the stream, or
@@ -26,7 +32,13 @@ let next(stream: Stream<'a>): Option<('a * Stream<'a>)> =
 
 /// All the elements of <param stream>, as a List.
 let toList(stream: Stream<'a>): List<'a> =
-  Builtin.streamToList<'a>(stream)
+  __toList(stream, [])
+
+
+let __toList(stream: Stream<'a>, acc: List<'a>): List<'a> =
+  match next<'a>(stream) with
+  | Some((item, rest)) -> __toList(rest, List.prepend(acc, item))
+  | None -> List.reverse(acc)
 
 
 /// All the chunks of <param stream> joined into one Bytes.
@@ -50,17 +62,43 @@ let map(stream: Stream<'a>, fn: 'a -> 'b): Stream<'b> =
 /// Returns a new Stream that yields only the elements of <param stream>
 /// for which <param pred> is true. Lazy.
 let filter(stream: Stream<'a>, pred: 'a -> Bool): Stream<'a> =
-  Builtin.streamFilter<'a>(stream, pred)
+  unfoldWithRelease<Stream<'a>, 'a>(stream, (fun rest -> __kept(rest, pred)), fun rest ->
+    close<'a>(rest))
+
+
+let __kept(stream: Stream<'a>, pred: 'a -> Bool): Option<('a * Stream<'a>)> =
+  match next<'a>(stream) with
+  | Some((item, rest)) -> if pred(item) then Some((item, rest)) else __kept(rest, pred)
+  | None -> None
 
 
 /// Returns a new Stream yielding at most <param n> elements from the
 /// front of <param stream>. Lazy; reads at most <param n> elements of
 /// the source.
 let take(stream: Stream<'a>, n: Int64): Stream<'a> =
-  Builtin.streamTake<'a>(stream, n)
+  unfoldWithRelease<(Stream<'a> * Int64), 'a>(
+    (stream, n),
+    (fun((rest, left)) ->
+       if left <= 0 then
+         None
+       else
+         match next<'a>(rest) with
+         | Some((item, more)) -> Some((item, (more, left - 1)))
+         | None -> None),
+    fun((rest, _)) -> close<'a>(rest))
 
 
 /// Returns a new Stream with the elements of each of <param streams>
 /// in order. Lazy.
 let concat(streams: List<Stream<'a>>): Stream<'a> =
-  Builtin.streamConcat<'a>(streams)
+  unfoldWithRelease<List<Stream<'a>>, 'a>(streams, (fun rest -> __concatNext<'a>(rest)), fun rest ->
+    List.iter(rest, fun s -> close<'a>(s)))
+
+
+let __concatNext(streams: List<Stream<'a>>): Option<('a * List<Stream<'a>>)> =
+  match streams with
+  | [] -> None
+  | [head, ...tail] ->
+    match next<'a>(head) with
+    | Some((item, rest)) -> Some((item, List.prepend(tail, rest)))
+    | None -> __concatNext(tail)

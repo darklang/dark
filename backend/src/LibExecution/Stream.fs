@@ -138,23 +138,23 @@ let newBytesThrough
   )
 
 
-/// Release every IO source a stream would still read from. What was read stays readable;
-/// cells not read yet end. A step's state or captures are not looked into. Idempotent.
-let rec close (impl : StreamImpl) : unit =
+/// Release the IO source a stream reads from. What was read stays readable; cells not read
+/// yet end. An unfold's release is Dark code: it comes back, with the state to run it on, for
+/// the `streamClose` builtin to run. Idempotent.
+let rec close (impl : StreamImpl) : Option<Applicable * Dval> =
   match impl with
-  | FromIO(cell, _) -> cell.source.Release()
-  | Unfold _ -> ()
-  | Mapped(src, _, _)
-  | Filtered(src, _)
-  | Take(src, _) -> close src
-  | Concat streams -> streams |> List.iter close
+  | FromIO(cell, _) ->
+    cell.source.Release()
+    None
+  | Unfold(_, state, _, release) -> release |> Option.map (fun r -> (r, state))
+  | Mapped(src, _, _) -> close src
 
 
 /// One pull through a stream, as far as it can go without the puller: what the puller has
-/// to do next. A node that runs Dark code (`Unfold`, `Mapped`, `Filtered`) hands the callable
-/// back, and the builtin pulling asks the interpreter to apply it as a frame of the pulling
-/// process (`Interpreter.requestApply`), then continues the pull with the answer. Native IO
-/// that has to wait is handed back as a wait for the same reason: the puller decides how.
+/// to do next. A node that runs Dark code (`Unfold`, `Mapped`) hands the callable back, and the
+/// builtin pulling asks the interpreter to apply it as a frame of the pulling process
+/// (`Interpreter.requestApply`), then continues the pull with the answer. Native IO that has to
+/// wait is handed back as a wait for the same reason: the puller decides how.
 type PullStep =
   /// This pull is done: the element and the rest of the stream, or `None` at the end.
   | Pulled of Option<Dval * StreamImpl>
@@ -168,6 +168,7 @@ type PullStep =
     looks : bool
   /// Native IO under way; continue with what it lands.
   | Wait of Task<PullStep>
+
 
 /// Continue a step with what to do once its pull is done.
 let rec private andThen
@@ -205,22 +206,18 @@ let private readCell (cell : StreamCell) (elemType : ValueType) : PullStep =
 
 
 /// Pull one element through a stream, as a step.
-///
-/// A `Filtered` node's rejections and a `Concat` node's ended heads recurse here, but not on
-/// the F# stack for long: a rejection goes back to the puller as an `Apply` and comes back
-/// through the continuation, so each turn starts fresh.
 let rec pull (impl : StreamImpl) : PullStep =
   match impl with
   | FromIO(cell, elemType) -> readCell cell elemType
 
-  | Unfold(step, state, elemType) ->
+  | Unfold(step, state, elemType, release) ->
     Apply(
       step,
       state,
       (fun result ->
         match result with
         | DEnum(_, _, _, "Some", [ DTuple(elem, newState, []) ]) ->
-          Pulled(Some(elem, Unfold(step, newState, elemType)))
+          Pulled(Some(elem, Unfold(step, newState, elemType, release)))
         | DEnum(_, _, _, "None", _) -> Pulled None
         | other ->
           Exception.raiseInternal
@@ -240,43 +237,6 @@ let rec pull (impl : StreamImpl) : PullStep =
           (fun mapped -> Pulled(Some(mapped, Mapped(rest, fn, elemType)))),
           false
         ))
-
-  | Filtered(src, pred) ->
-    andThen (pull src) (fun upstream ->
-      match upstream with
-      | None -> Pulled None
-      | Some(v, rest) ->
-        Apply(
-          pred,
-          v,
-          (fun answer ->
-            match answer with
-            | DBool true -> Pulled(Some(v, Filtered(rest, pred)))
-            | DBool false -> pull (Filtered(rest, pred))
-            | other ->
-              Exception.raiseInternal
-                "stream filter predicate returned non-Bool"
-                [ "got", other ]),
-          true
-        ))
-
-  | Take(src, n) ->
-    if n <= 0L then
-      Pulled None
-    else
-      andThen (pull src) (fun upstream ->
-        match upstream with
-        | Some(v, rest) -> Pulled(Some(v, Take(rest, n - 1L)))
-        | None -> Pulled None)
-
-  | Concat streams ->
-    match streams with
-    | [] -> Pulled None
-    | head :: tail ->
-      andThen (pull head) (fun pulled ->
-        match pulled with
-        | Some(v, rest) -> Pulled(Some(v, Concat(rest :: tail)))
-        | None -> pull (Concat tail))
 
 
 /// Pull the next element from a stream, as a step.

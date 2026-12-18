@@ -711,9 +711,12 @@ module Exchange =
           | Done -> None
           | _ -> Some((Error(RequestError.Decode("the gzip body stops before its end")), None))
 
-    Stream.unfold<
+    Stream.unfoldWithRelease<
       Option<(Stream<Result<Bytes, RequestError>> * Compression.Gzip.State)>,
-      Result<Bytes, RequestError>>(Some((chunks, Compression.Gzip.start())), step)
+      Result<Bytes, RequestError>>(Some((chunks, Compression.Gzip.start())), step, fun s ->
+      match s with
+      | Some((rest, _)) -> Stream.close(rest)
+      | None -> ())
 
 
   /// <param req> through <param send>, the body read whole (<fn sendRaw>). A read is followed
@@ -1372,9 +1375,15 @@ module Sse =
   /// could not be read to its end ends with its {{Error}}.
   let parse(chunks: Stream<Result<Bytes, RequestError>>): Stream<Result<Event, RequestError>> =
     let initial = ParseState { lastId = "", currentLines = [], pending = Bytes.empty }
-    Stream.unfold<
+    Stream.unfoldWithRelease<
       Option<(Stream<Result<Bytes, RequestError>> * ParseState)>,
-      Result<Event, RequestError>>(Some((chunks, initial)), fun s ->
-      match s with
-      | Some((rest, state)) -> __pullNextEvent(rest, state)
-      | None -> None)
+      Result<Event, RequestError>>(
+      Some((chunks, initial)),
+      (fun s ->
+         match s with
+         | Some((rest, state)) -> __pullNextEvent(rest, state)
+         | None -> None),
+      fun s ->
+        match s with
+        | Some((rest, _)) -> Stream.close(rest)
+        | None -> ())
