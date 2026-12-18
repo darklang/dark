@@ -25,14 +25,21 @@ let nearestKey(key: String): Option<String> =
 /// when it starts.
 type Setting =
   { key: String
+
     name: String
+
     group: String
+
     what: String
+
     /// The settings page's explanation, under the value.
     note: String
+
     /// The values the settings page cycles through, or none for typed input.
     choices: List<String>
+
     byDefault: String
+
     atStart: Bool }
 
 
@@ -139,7 +146,8 @@ let settings(): List<Setting> =
         name = "Reach this machine"
         group = "serving and the web"
         what = "let any grant reach 127.0.0.1, not only one naming it, on or off"
-        note = "Let broad URL grants reach this machine (127.0.0.1). URL permission is still required."
+        note =
+          "Let broad URL grants reach this machine (127.0.0.1). URL permission is still required."
         choices = [ "off", "on" ]
         byDefault = "off"
         atStart = false }

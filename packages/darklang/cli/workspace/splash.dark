@@ -170,9 +170,12 @@ let splashRows(state: State, inner: Cli.UI.Layout.Region, promptRow: Int64): Lis
       splashMarkRows(pixels) |> List.map(fun l -> centred(l))
 
     let label =
-      (Cli.Tui.Text.clipMarked(Cli.UI.Colors.dimText("  Start here   ↑↓ choose · ⏎ runs it"), width),
-       listLeft,
-       None)
+      (
+        Cli.Tui.Text.clipMarked(
+          Cli.UI.Colors.dimText("  Start here   ↑↓ choose · ⏎ runs it"),
+          width),
+        listLeft,
+        None)
 
     let items =
       splashItems

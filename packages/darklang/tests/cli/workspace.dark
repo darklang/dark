@@ -2231,7 +2231,8 @@ test workspaceSettingsMouseAndReview =
       Cli.Workspace.settingsReviewLines("remove", "traces", 42)
       |> String.join(" ")
 
-    let recordingOn = LanguageTools.LocalStore.configGet("trace.record") == Some("on")
+    let recordingOn =
+      LanguageTools.LocalStore.configGet("trace.record") == Some("on")
 
     let search = Cli.Workspace.settingsClicked(opened, page, region, 1, 47)
     let compact = { region with rows = 8 }
@@ -4087,7 +4088,9 @@ test splashShowsUntilSomethingIsPrinted =
 // ↓ moves through the command list and wraps; ↑ from the first command recalls an earlier line.
 // Enter runs the selected command.
 test splashArrowsPickAndEnterRuns =
-  let opened = Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+  let opened =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
   let start =
     Cli.Workspace.withWorkspace(
       opened,
@@ -4105,7 +4108,9 @@ test splashArrowsPickAndEnterRuns =
     | _ -> s
 
   let down = press(start, Cli.Stdin.Key.Key.DownArrow)
-  let last = press(press(down, Cli.Stdin.Key.Key.DownArrow), Cli.Stdin.Key.Key.DownArrow)
+  let last =
+    press(press(down, Cli.Stdin.Key.Key.DownArrow), Cli.Stdin.Key.Key.DownArrow)
+
   let wrapped = press(last, Cli.Stdin.Key.Key.DownArrow)
   let recalled = press(start, Cli.Stdin.Key.Key.UpArrow)
   let ran = press(down, Cli.Stdin.Key.Key.Enter)
@@ -4115,7 +4120,8 @@ test splashArrowsPickAndEnterRuns =
 
       Cli.Workspace.splashLine(wrapped) |> Test.equal("tour")
 
-      Cli.Workspace.splashLine(press(down, Cli.Stdin.Key.Key.UpArrow)) |> Test.equal("tour")
+      Cli.Workspace.splashLine(press(down, Cli.Stdin.Key.Key.UpArrow))
+      |> Test.equal("tour")
 
       recalled.onboarding.field.text |> Test.equal("1 + 2")
 
@@ -4851,11 +4857,13 @@ test searchStartsFresh =
   let searched =
     Cli.Workspace.withWorkspace(
       start,
-      { start.onboarding.workspace with search = Cli.UI.TextField.fromText("unused") })
+      { start.onboarding.workspace with
+          search = Cli.UI.TextField.fromText("unused") })
 
   let again = Cli.Workspace.searchOpened(searched)
   Test.all(
     [ again.onboarding.workspace.search.text |> Test.equal("")
+
       String.contains(
         Cli.Tui.Text.stripSgr(Cli.Workspace.columnSearchLine(searched, 40)),
         "unused")
@@ -4868,7 +4876,11 @@ test settingsLetsScreenKeysThrough =
     Cli.Workspace.settingsOpened(
       Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace))
 
-  let key(ch: Option<String>, k: Cli.Stdin.Key.Key, ctrl: Bool): Cli.Workspace.State =
+  let key(
+    ch: Option<String>,
+    k: Cli.Stdin.Key.Key,
+    ctrl: Bool)
+    : Cli.Workspace.State =
     match Cli.Workspace.handleWorkspaceKey(
             opened,
             k,
@@ -4882,8 +4894,13 @@ test settingsLetsScreenKeysThrough =
   let command = key(Some("c"), Cli.Stdin.Key.Key.C, false)
   Test.all(
     [ Option.isNone(keys.onboarding.workspace.settings) |> Test.equal(true)
+
       Option.isSome(keys.onboarding.workspace.help) |> Test.equal(true)
+
       Option.isNone(palette.onboarding.workspace.settings) |> Test.equal(true)
+
       Option.isSome(palette.onboarding.workspace.palette) |> Test.equal(true)
-      (command.onboarding.workspace.settings |> Option.map(fun p -> p.showCommand))
+
+      (command.onboarding.workspace.settings
+       |> Option.map(fun p -> p.showCommand))
       |> Test.equal(Some(true)) ])

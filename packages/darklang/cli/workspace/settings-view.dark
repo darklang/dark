@@ -13,8 +13,7 @@ let settingLine(row: SettingsRow, mode: SettingsMode, width: Int64): String =
   | Configure(s, _) ->
     let value =
       match mode with
-      | EditValue(field, _) when Bool.not(List.isEmpty(s.choices)) ->
-        "‹ " + field.text + " ›"
+      | EditValue(field, _) when Bool.not(List.isEmpty(s.choices)) -> "‹ " + field.text + " ›"
       | EditValue(field, selection) ->
         let room = max(3, min(24, width - 16))
         let text =

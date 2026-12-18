@@ -1322,7 +1322,10 @@ let renderHelp(state: State, help: Peek, body: Cli.UI.Layout.Region): List<Cli.U
       let width = max(20, region.cols - 3)
       help.lines
       |> List.indexedMap(fun(i, row) ->
-        if i == line then withShade(Cli.UI.Colors.pickedBg, row.text, width) else row.text)
+        if i == line then
+          withShade(Cli.UI.Colors.pickedBg, row.text, width)
+        else
+          row.text)
 
   let page =
     drawn
@@ -2142,6 +2145,7 @@ let columnSearchLine(state: State, cols: Int64): String =
     else
       let left =
         Cli.Tui.Text.clipMarked(Cli.UI.Colors.dimText(" ⌕ search packages"), max(4, width - 4))
+
       let gap = max(1, width - Cli.Tui.Text.styledWidth(left) - 3)
       left + String.padEnd("", ' ', gap) + Frame.keyChip("/")
 
