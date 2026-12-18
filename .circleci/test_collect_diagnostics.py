@@ -4,7 +4,6 @@
 import lzma
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -211,13 +210,14 @@ class DiagnosticsTests(unittest.TestCase):
     guard = work / "scripts/devcontainer/_assert-in-container"
     guard.parent.mkdir(parents=True)
     guard.write_text("# Fixture: no container or real binary is used.\n")
-    (work / "scripts/testing/_gates-ui").write_text("""
+    (work / "scripts/testing/gates.d").mkdir()
+    (work / "scripts/testing/gates.d/workspace").write_text("""# ci: yes
 gate_workspace() { return 7; }
 """)
-    (work / "scripts/testing/_gates-store").write_text("""
+    (work / "scripts/testing/gates.d/backups-restore").write_text("""# ci: yes
 gate_backups_restore() { return 0; }
 """)
-    (work / "scripts/testing/_gates-meta").write_text("")
+    (work / "scripts/testing/_gates-lib").write_text("")
     # The runner refuses unless ~/.darklang is this clone's rundir, as in a fresh container.
     (work / "rundir").mkdir(exist_ok=True)
     (work / "home").mkdir()
@@ -234,8 +234,9 @@ gate_backups_restore() { return 0; }
     self.assertFalse((self.output / "databases/backups-test/.darklang/data.db.xz").exists())
 
   def test_every_registered_gate_has_an_explicit_database_mapping(self):
-    runner = Path(__file__).resolve().parent.parent / "scripts/testing/gates"
-    names = re.search(r"^GATES=\((.*?)\)", runner.read_text(), re.M | re.S)[1].split()
+    gates = Path(__file__).resolve().parent.parent / "scripts/testing/gates.d"
+    names = [path.name for path in gates.iterdir()]
+    self.assertIn("workspace", names)
     for name in names:
       self.assertIn(f"gate-{name}", diagnostics.CHECK_DATABASES)
 
@@ -286,8 +287,9 @@ print('{"id":"abcdef"}')
     fake_cli.chmod(0o755)
     for passing in [True, False]:
       result = subprocess.run([
-        "bash", "-c", 'source "$1"; gate_first_day "$2"', "fixture",
-        str(repo / "scripts/testing/_gates-store"), str(fake_cli)],
+        "bash", "-c", 'source "$1"; source "$2"; gate_first_day "$3"', "fixture",
+        str(repo / "scripts/testing/_gates-lib"), str(repo / "scripts/testing/gates.d/first-day"),
+        str(fake_cli)],
         cwd=work, env={**os.environ, "CIRCLECI": "true",
                        "FIXTURE_PASS": "true" if passing else "false"},
         capture_output=True, text=True)

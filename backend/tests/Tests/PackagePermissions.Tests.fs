@@ -1088,13 +1088,12 @@ let effectReasonsFollowDependencies =
     Expect.isFalse dynamic.complete "unknown callbacks stay visible"
   }
 
-/// The CLI's raise sites (`LibDB.RaiseSites`) are the ones `backend/tests/cli-raise-sites.txt`
-/// lists. A new call that can raise fails here, and so does one taken away until the file is
-/// rewritten, so the count only goes down. Rewrite it with
-/// `scripts/run-local-exec raise-sites --write backend/tests/cli-raise-sites.txt`.
-let cliRaiseSitesMatchTheBaseline =
-  testTask
-    "the CLI's raise sites are the ones backend/tests/cli-raise-sites.txt lists" {
+/// The CLI has no raise site `backend/tests/cli-raise-sites.txt` does not list. A new call that
+/// can raise, or another call at a listed site, fails here. Sites taken away are only noted, so a
+/// change that removes some does not touch the file; `scripts/run-local-exec raise-sites --prune
+/// backend/tests/cli-raise-sites.txt` drops them now and then.
+let cliRaiseSitesAreListed =
+  testTask "the CLI's raise sites are all in backend/tests/cli-raise-sites.txt" {
     let path =
       System.IO.Path.Combine(
         LibConfig.Dirs.sourceRootDir,
@@ -1118,26 +1117,18 @@ let cliRaiseSitesMatchTheBaseline =
         closure)
         .sites
       |> LibDB.RaiseSites.baselineLines
-    let listed =
-      System.IO.File.ReadAllLines path
-      |> List.ofArray
-      |> List.filter (fun line -> line <> "")
-    let total (lines : List<string>) =
-      lines |> List.sumBy (fun line -> int (line.Split(' ')[0]))
-    let notIn (other : List<string>) (lines : List<string>) =
-      lines |> List.filter (fun line -> not (List.contains line other))
-    let rewrite =
-      "scripts/run-local-exec raise-sites --write backend/tests/cli-raise-sites.txt"
-    let fail (what : string) (fix : string) (lines : List<string>) =
-      if not (List.isEmpty lines) then
-        let shown = lines |> List.map (fun line -> $"  {line}") |> String.concat "\n"
-        failtest
-          $"{what} raising calls ({total found} now, {total listed} listed); {fix}:\n{shown}"
-    fail
-      "new or more"
-      $"use a checked variant, or if the raise is deliberate rewrite with `{rewrite}`"
-      (notIn listed found)
-    fail "fewer" $"rewrite with `{rewrite}`" (notIn found listed)
+    let listed = System.IO.File.ReadAllLines path |> List.ofArray
+    let diff = LibDB.RaiseSites.compareToBaseline found listed
+    let tool = "scripts/run-local-exec raise-sites"
+    let file = "backend/tests/cli-raise-sites.txt"
+    let shown (lines : List<string>) =
+      lines |> List.map (fun line -> $"  {line}") |> String.concat "\n"
+    if not (List.isEmpty diff.stale) then
+      print
+        $"note: listed raise sites gone or lower now; `{tool} --prune {file}` drops them:\n{shown diff.stale}"
+    if not (List.isEmpty diff.added) then
+      failtest
+        $"new raising calls; use a checked variant, or if the raise is deliberate list it with `{tool} --write {file}`:\n{shown diff.added}"
   }
 
 /// Every ref the runtime resolves by name has an item in the store, and every builtin the
@@ -1183,7 +1174,7 @@ let tests =
       reviewAcceptsRestrictiveRules
       reviewRefusesAWidenedContractWithoutAcknowledgment
       reviewRejectsAnIncompleteClosure
-      cliRaiseSitesMatchTheBaseline
+      cliRaiseSitesAreListed
       kernelAndStoreAgree
       testList "operators and trait calls" Operators.tests
       testList "package value references" ValueReferences.tests

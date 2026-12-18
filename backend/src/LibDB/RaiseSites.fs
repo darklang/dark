@@ -158,9 +158,49 @@ let find
 
   { sites = sites; reasons = reasons }
 
-/// The baseline's lines: `<count> <caller> <callee>`, sorted, one per caller and callee.
+/// The baseline's lines: `<count> <caller> <callee>`, one per caller and callee, sorted by
+/// caller and callee so a changed count stays on its line.
 let baselineLines (sites : List<Site>) : List<string> =
   sites
   |> List.countBy identity
+  |> List.sortBy fst
   |> List.map (fun (s, count) -> $"{count} {s.caller} {s.callee}")
-  |> List.sort
+
+/// A baseline's lines as `<caller> <callee>` to count.
+let private counts (lines : List<string>) : Map<string, int> =
+  lines
+  |> List.filter (fun line -> line <> "")
+  |> List.map (fun line ->
+    let space = line.IndexOf ' '
+    line.Substring(space + 1), int (line.Substring(0, space)))
+  |> Map.ofList
+
+/// `added`: what `found` has that `listed` lacks, a new site or more calls at one, as found.
+/// `stale`: what `listed` has that is gone or has fewer calls now, as listed.
+type Comparison = { added : List<string>; stale : List<string> }
+
+let compareToBaseline (found : List<string>) (listed : List<string>) : Comparison =
+  let foundCounts = counts found
+  let listedCounts = counts listed
+  let count site (m : Map<string, int>) = Map.tryFind site m |> Option.defaultValue 0
+  let over (a : Map<string, int>) (b : Map<string, int>) =
+    a
+    |> Map.filterWithIndex (fun site n -> n > count site b)
+    |> Map.keys
+    |> Set.ofList
+  let lines (sites : Set<string>) (from : List<string>) =
+    from
+    |> List.filter (fun line ->
+      Set.contains (line.Substring(line.IndexOf ' ' + 1)) sites)
+  { added = lines (over foundCounts listedCounts) found
+    stale = lines (over listedCounts foundCounts) listed }
+
+/// `listed` without what is gone: each site kept at the lower of its two counts, none added.
+let prune (found : List<string>) (listed : List<string>) : List<string> =
+  let foundCounts = counts found
+  counts listed
+  |> Map.toList
+  |> List.choose (fun (site, n) ->
+    match Map.tryFind site foundCounts with
+    | Some m -> Some $"{min n m} {site}"
+    | None -> None)

@@ -1,6 +1,6 @@
 #!/usr/bin/expect -f
-# Driven by the workspace gate (scripts/testing/_gates-ui), which builds the store: a commit, a
-# branch merged with a conflict, a draft, and branches.
+# Driven by the workspace gate (scripts/testing/gates.d/workspace), which builds the store: a
+# commit, a branch merged with a conflict, a draft, and branches.
 #
 # Each check gets a fresh workspace. No step presses Esc and then another key: the terminal reader
 # holds a lone Esc until the next byte arrives and reads the pair as Alt+<key>, so the key after

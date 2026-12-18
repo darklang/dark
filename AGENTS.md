@@ -231,7 +231,7 @@ first build left behind). CI exports its own. By hand it is
     scripts/dev/          # start, build, plan, status, watch, host-port
     scripts/build/        # the build itself; `_` ones are called by other scripts
     scripts/perf/         # perf tools, and workloads/ for the scripts they run
-    scripts/testing/      # gates (the one runner) + _gates-* (the gates), fixtures/, hand tools
+    scripts/testing/      # gates (the one runner) + gates.d/ (one file per gate), fixtures/, hand tools
     scripts/              # everything else
     later/                # NOT the product; see below. Mirrors the repo paths it came from.
 

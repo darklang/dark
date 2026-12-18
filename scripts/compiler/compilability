@@ -3,17 +3,19 @@
 
     scripts/compiler/compilability                     the table
     scripts/compiler/compilability --json              the counts, one JSON object
-    scripts/compiler/compilability --check             fail if more Stdlib or LanguageTools fns
-                                                       don't compile than the baseline names
+    scripts/compiler/compilability --check             fail if a Stdlib or LanguageTools fn the
+                                                       baseline does not name fails to compile
+    scripts/compiler/compilability --prune             drop the baseline's names that compile now
     scripts/compiler/compilability --update-baseline   write the baseline from this store
 
 `--cli` is the dark to ask (default: the dev build), `--home` a HOME to run it in as is; without
 one it runs in a throwaway HOME, which a release binary fills from its embedded seed. The check
 reads code and runs the type checker, without darkc: well under a minute for the whole store.
 
-The baseline, compilability-baseline.json beside this file, names the fns in each watched namespace
-that don't compile. The compilability gate runs --check on every build; perf/ charts the counts per
-release (scripts/perf/measure-release).
+The baseline, compilability-baseline.txt beside this file, names the watched fns that don't
+compile, one per line, sorted. The compilability gate runs --check on every build; a change that
+makes fns compile leaves the file alone, and a lock-in now and then runs --prune in its own
+commit. perf/ charts the counts per release (scripts/perf/measure-release).
 """
 
 import argparse
@@ -25,7 +27,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BASELINE = os.path.join(ROOT, "scripts", "compiler", "compilability-baseline.json")
+BASELINE = os.path.join(ROOT, "scripts", "compiler", "compilability-baseline.txt")
 DEV_CLI = os.path.join(ROOT, "backend", "Build", "out", "Cli", "Debug", "net11.0", "Cli")
 WATCHED = ["Stdlib", "LanguageTools"]
 
@@ -70,44 +72,57 @@ def counts(report):
     return dict(out)
 
 
-def failing(report, namespaces=WATCHED):
-    """{namespace: sorted names of its fns that don't compile}, for `namespaces`."""
-    out = {ns: [] for ns in namespaces}
-    for row in report["rows"]:
-        ns = namespace(row["name"])
-        if row["blockers"] and ns in out:
-            out[ns].append(row["name"])
-    return {ns: sorted(names) for ns, names in out.items()}
+def failing(report):
+    """Sorted names of the watched fns that don't compile."""
+    return sorted(row["name"] for row in report["rows"]
+                  if row["blockers"] and namespace(row["name"]) in WATCHED)
 
 
 def check(report, baseline):
-    """(ok, lines): not ok when a watched namespace has more fns that don't compile than the
-    baseline names. A rename keeps the count, so only a rise fails; new names are listed either way."""
+    """(ok, lines): not ok when a watched namespace has fns that don't compile and the baseline
+    does not name, more of them than baseline names that left the store. So a rename passes, and a
+    fn that starts compiling cannot make room for one that stops."""
     blockers = {row["name"]: row["blockers"] for row in report["rows"]}
     c = counts(report)
     ok, lines = True, []
-    for ns, names in failing(report, list(baseline)).items():
+    for ns in WATCHED:
         if ns not in c:  # a report that covers nothing would otherwise pass
             ok = False
             lines.append(f"{ns}: the report has no {ns} fns at all")
             continue
-        before = set(baseline[ns])
-        new = [n for n in names if n not in before]
-        if len(names) > len(before):
+        listed = {n for n in baseline if namespace(n) == ns}
+        names = [n for n in failing(report) if namespace(n) == ns]
+        new = [n for n in names if n not in listed]
+        gone = [n for n in listed if n not in blockers]
+        compiles = [n for n in listed if n in blockers and not blockers[n]]
+        if len(new) > len(gone):
             ok = False
-            lines.append(f"{ns}: {len(names)} fns don't compile, the baseline has {len(before)}. New:")
-        elif len(names) < len(before):
-            lines.append(f"{ns}: {len(before) - len(names)} more fn(s) compile than the baseline says. "
-                         "Lock it in: scripts/compiler/compilability --update-baseline")
+            lines.append(f"{ns}: {len(new)} fn(s) the baseline does not name don't compile:")
+        elif new:
+            lines.append(f"{ns}: {len(new)} fn(s) the baseline does not name don't compile, "
+                         f"as many as its names that left the store (renamed?):")
         else:
-            lines.append(f"{ns}: {len(names)} fns don't compile, as in the baseline.")
+            lines.append(f"{ns}: {len(names)} fns don't compile, all named in the baseline.")
         for n in new:
             shown = ", ".join(blockers[n][:3]) + (", ..." if len(blockers[n]) > 3 else "")
             lines.append(f"  {n} reaches {shown}")
+        if compiles or gone:
+            lines.append(f"  {len(compiles)} named fn(s) compile now and {len(gone)} are gone; "
+                         "the next lock-in (--prune) drops them, this change need not.")
     if not ok:
         lines.append("`dark compile --check <fn>` shows the path to each blocker. If the fn is meant "
                      "not to compile, run scripts/compiler/compilability --update-baseline and commit it.")
     return ok, lines
+
+
+def read_baseline(path):
+    with open(path) as f:
+        return [line.strip() for line in f if line.strip()]
+
+
+def write_baseline(path, names):
+    with open(path, "w") as f:
+        f.writelines(f"{n}\n" for n in sorted(names))
 
 
 def table(c):
@@ -128,6 +143,7 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--json", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--prune", action="store_true")
     mode.add_argument("--update-baseline", action="store_true")
     args = ap.parse_args()
 
@@ -140,14 +156,15 @@ def main():
     if args.json:
         print(json.dumps(counts(report), sort_keys=True))
     elif args.check:
-        with open(args.baseline) as f:
-            ok, lines = check(report, json.load(f))
+        ok, lines = check(report, read_baseline(args.baseline))
         print("\n".join(lines))
         sys.exit(0 if ok else 1)
+    elif args.prune:
+        still = set(failing(report))
+        write_baseline(args.baseline, [n for n in read_baseline(args.baseline) if n in still])
+        print(f"pruned {os.path.relpath(args.baseline)}")
     elif args.update_baseline:
-        with open(args.baseline, "w") as f:
-            json.dump(failing(report), f, indent=1)
-            f.write("\n")
+        write_baseline(args.baseline, failing(report))
         print(f"wrote {os.path.relpath(args.baseline)}")
     else:
         print(table(counts(report)))

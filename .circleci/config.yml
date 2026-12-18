@@ -73,7 +73,8 @@ jobs:
             wasm=$(backend/src/Wasm/deploy/ci-changed)
             jq --argjson wasm "${wasm:-false}" '. + {"wasm-changed": $wasm}' /tmp/parameters.json > /tmp/wasm.json
             mv /tmp/wasm.json /tmp/parameters.json
-      # A branch that moves the darkc pin runs the compiled-parity gate (main runs it nightly).
+      # A branch that moves the darkc pin or darkcBuiltins.dark runs the compiled-parity workflow
+      # (main runs it nightly).
       - run:
           name: Check whether this change moves the darkc pin
           command: |

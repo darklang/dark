@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# description: the workspace and the tour under a TTY, with real work in the store
+# ci: yes
+# shellcheck disable=SC2329  # scripts/testing/gates calls the function
+#
+# A field access resolves at RUNTIME in Dark, so a pane reading a shape that moved underneath it
+# is invisible until there is data to draw. Fill the store first -- a commit, a branch merged so a
+# conflict is RECORDED, a draft -- then open the workspace and visit what reads it: the header's glance,
+# the conflicts list, review, the branches tab, the palette and a secret's keys. Then `dark tour`.
+#
+# Gate, not an F#/.dark test: a pty. A frame called directly returns a value; only under a
+# terminal does it become a frame anyone could have read wrong.
+gate_workspace() {
+  set -euo pipefail
+
+  CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
+  HOME=$(realpath -m rundir/workspace-test); export HOME; WORK="$HOME/.darklang"
+
+  rm -rf "$WORK"
+  mkdir -p "$WORK"
+  # Strip ALL config, so the gate runs against a store in a known state rather than whatever the
+  # dev store's config says (see _copy-store, which has the history of why). Then answer the
+  # starter-set offer no, so nothing asks inside the workspace.
+  scripts/testing/_copy-store "$WORK/data.db"
+  sqlite3 "$WORK/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" 2>/dev/null || true
+
+  run() { "$PWD/$CLI" "$@" >/dev/null 2>&1 || true; }
+
+  run fn /SGate.T.base '() : Int64 = 1'
+  run commit "workspace fixture" -y
+
+  # A branch that diverges on one name, merged so a conflict is recorded. The branch commits first:
+  # merge refuses uncommitted work, so without it no conflict is recorded.
+  run branch create sgate
+  run --branch sgate fn /SGate.T.base '() : Int64 = 222'
+  run --branch sgate commit "sgate diverges" -y
+  run --branch main fn /SGate.T.base '() : Int64 = 111'
+  run --branch sgate merge sgate -y
+  # An open branch for the branches tab, which lists only unmerged ones.
+  run branch create sgate-open
+  run switch main
+
+  # an uncommitted draft, for review
+  run fn /SGate.T.draft '() : Int64 = 9'
+
+  # a secret with a value here, for the keys on its page
+  printf 'sgate-first-1111' | "$PWD/$CLI" secrets set SGate.T.token >/dev/null 2>&1 || true
+
+  # a person at a terminal: CI's `CI=true` would make `delete` refuse to ask
+  unset CI
+  exec expect "$PWD/scripts/testing/fixtures/_workspace.expect" "$PWD/$CLI" "$HOME/.darklang"
+}

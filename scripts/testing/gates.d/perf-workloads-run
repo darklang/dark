@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# description: every perf workload, and the keystroke harness, still runs
+# ci: yes
+# shellcheck disable=SC2329  # scripts/testing/gates calls the function
+#
+# `scripts/perf/gate --published` and `scripts/perf/keystroke` run on a release binary by hand, so a
+# workload that stops type-checking or keys that stop redrawing go unseen until someone measures.
+#
+# Run each once, as the tools run them, with the fewest iterations: the top-level and bench
+# workloads, `suite` at one iteration, `_ui.py` at one key of each kind, and `keystroke`. It asserts
+# only that each one completes; its numbers come from a debug build and mean nothing.
+#
+# Gate, not an F#/.dark test: these are scripts run through the real CLI binary, and keystroke
+# needs a TTY.
+gate_perf_workloads_run() {
+  set -uo pipefail
+
+  CLI="${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
+  [[ -x "$CLI" ]] || { echo "perf-workloads-run: no CLI at $CLI" >&2; exit 2; }
+  CLI=$(realpath "$CLI")
+
+  # Its own HOME: the tools grant permissions and write telemetry.
+  HOME=$(realpath -m rundir/perf-workloads-run); export HOME
+  rm -rf "$HOME"
+  mkdir -p "$HOME/.darklang/logs"
+  scripts/testing/_copy-store "$HOME/.darklang/data.db"
+  sqlite3 "$HOME/.darklang/data.db" "DELETE FROM config_v0;"
+  # a person at a terminal, for keystroke
+  unset CI
+
+  failed=()
+  check() {  # check <name> <command...>
+    local name="$1" started=$SECONDS out rc
+    shift
+    out=$("$@" < /dev/null 2>&1)
+    rc=$?
+    # `dark run` reports a script error on its output
+    if [[ $rc -eq 0 ]] && grep -qE '^(.\[[0-9;]*m)*error[:[]|Script error:' <<< "$out"; then rc=1; fi
+    if [[ $rc -ne 0 ]]; then
+      failed+=("$name")
+      echo "  FAIL $name (exit $rc, $((SECONDS - started))s)"
+      printf '%s\n' "$out" | tail -20 | sed 's/^/        /'
+    else
+      echo "  ok   $name ($((SECONDS - started))s)"
+    fi
+  }
+
+  for w in scripts/perf/workloads/*.dark scripts/perf/workloads/bench/*.dark; do
+    [[ "$w" == */http-server.dark ]] && continue  # perf-probes-run runs it through scripts/perf/http
+    check "$w" "$CLI" --no-trace run "$w"
+  done
+  check scripts/perf/suite env PERF_EXE="$CLI" scripts/perf/suite --release --iters 1
+  check scripts/perf/_ui.py python3 scripts/perf/_ui.py "$CLI" 1 "$HOME/ui.json"
+  check scripts/perf/keystroke env PERF_EXE="$CLI" scripts/perf/keystroke --published
+
+  [[ ${#failed[@]} -eq 0 ]]
+}

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# description: production packages pass the at-rest checker; package-tests checks test sources
+# ci: yes
+# shellcheck disable=SC2329  # scripts/testing/gates calls the function
+#
+# The checker gates what people commit, and nothing held the shipped tree to it, so one definite
+# error sat in `Cli.Registry.allCommands` and `dark typecheck --json` exited 1 on every branch: an
+# exit code nobody could use. The floor on what was CHECKED is the other half: a run that audited
+# nothing would also report no failures. Load all packages normally; this audit
+# excludes names owned only by modules under tests/, where invalid programs are
+# intentional. `package-tests` checks those programs by running them.
+gate_shipped_tree_typechecks() {
+  set -euo pipefail
+
+  CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
+  ROOT=$(realpath -m rundir/shipped-tree-typechecks)
+  # What this guards is "the audit covered the tree", and the tree has to be counted OUTSIDE the
+  # report or the check is circular. An earlier version compared `checked` against the report's
+  # own `total`, which is just `length report.items`: a run that audited a quarter of the store
+  # would report a quarter and pass itself. The store is the authority, so count it.
+  #
+  # (The version before THAT was an absolute 5,000, which failed honestly but for the wrong
+  # reason the first time the tree shrank. A floor somebody has to lower is not a floor.)
+  FLOOR_FRACTION=0.95
+
+  rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang/logs"
+  scripts/testing/_copy-store "$ROOT/.darklang/data.db"
+  sqlite3 "$ROOT/.darklang/data.db" 'DELETE FROM config_v0;'
+  export HOME="$ROOT"
+
+  # The store's own item count, which is what the report is measured against.
+  STORE_ITEMS=$(sqlite3 "$ROOT/.darklang/data.db" \
+    "SELECT count(*) FROM locations WHERE live = 1 AND item_hash <> '' AND branch_id = '00000000-0000-0000-0000-000000000001' AND item_type <> 'module'")
+  if [[ -z "$STORE_ITEMS" || "$STORE_ITEMS" -lt 100 ]]; then
+    echo "shipped-tree-typechecks: the store has $STORE_ITEMS items, so there is nothing to audit" >&2
+    exit 2
+  fi
+
+  set +e
+  "$CLI" typecheck --all --json < /dev/null > "$ROOT/report.json" 2> "$ROOT/stderr.txt"
+  rc=$?
+  set -e
+
+  python3 - "$ROOT/report.json" "$rc" "$FLOOR_FRACTION" "$STORE_ITEMS" <<'EOF'
+import json, pathlib, re, sys
+path, rc = sys.argv[1], int(sys.argv[2])
+fraction, store_items = float(sys.argv[3]), int(sys.argv[4])
+try:
+    report = json.load(open(path))
+    assert len(report["items"]) == report["total"]
+    assert rc == (1 if report["failed"] else 0)
+except Exception as e:
+    print(f"shipped-tree-typechecks: incomplete report ({e}); exit {rc}")
+    sys.exit(1)
+
+# Source directories define the audit scope, not a list of tolerated errors.
+# A shared declaration with any production alias is still audited.
+test_modules = set()
+for source in pathlib.Path("packages").rglob("*.dark"):
+    if "tests" in source.parts:
+        match = re.search(r"^module ([\w.]+)\s*$", source.read_text(), re.MULTILINE)
+        if not match:
+            sys.exit(f"shipped-tree-typechecks: no module in {source}")
+        test_modules.add(match[1] + ".")
+
+def test_only(item):
+    return all(any(name.startswith(module) for module in test_modules)
+               for name in item["name"].split(", "))
+
+items = [item for item in report["items"] if not test_only(item)]
+checked = sum(item["verdict"] == "checked" for item in items)
+failed = [item for item in items if item["verdict"] == "failed"]
+incomplete = sum(item["verdict"] == "incomplete" for item in items)
+print(f"shipped-tree-typechecks: checked {checked} of {len(items)}, "
+      f"failed {len(failed)}, incomplete {incomplete}; "
+      f"excluded {len(report['items']) - len(items)} test declarations")
+for item in failed:
+    print(f"  {item['name']}")
+    for issue in item["issues"]:
+        print(f"    {issue}")
+total = report["total"]
+# Two comparisons, and they catch different things. The report against the STORE catches an audit
+# that never saw most of the tree; `checked` against the report catches one that saw it and
+# skipped it. `incomplete` counts as seen: an item the checker could not finish is not an item it
+# failed to visit, and folding the two together made a tree with a few incompletes report "the
+# audit did not run".
+if total < fraction * store_items:
+    print(f"  the report covers {total} items but the store holds {store_items}, "
+          f"under {fraction:.0%}: the audit did not reach the tree")
+    sys.exit(1)
+if checked + incomplete < fraction * len(items):
+    print(f"  checked {checked} (+{incomplete} incomplete) of {len(items)}, "
+          f"under {fraction:.0%}: the audit did not run over what it listed")
+    sys.exit(1)
+sys.exit(1 if failed else 0)
+EOF
+}

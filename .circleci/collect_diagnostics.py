@@ -36,7 +36,7 @@ def homes(*names):
 
 
 # Explicit working stores, never a recursive sweep of databases or backups.
-# The shell gates use these paths in _gates-store and _gates-ui.
+# The shell gates in scripts/testing/gates.d use these paths.
 CHECK_DATABASES = {
   **{name: ["data.db"] for name in ["migrations", "packages", "seed",
                                      "gate-perf-probes-run", "gate-gates-are-clean"]},

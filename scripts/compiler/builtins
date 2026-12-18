@@ -1,25 +1,40 @@
 #!/usr/bin/env bash
-# Write packages/darklang/compiler/darkcBuiltins.dark, the builtins the pinned darkc has, from
-# `darkc --builtins`. Run it whenever `pinnedCommit` moves.
+# packages/darklang/compiler/darkcBuiltins.dark is the builtins the pinned darkc has, as
+# `darkc --builtins` lists them. Write it in the commit that moves `pinnedCommit`, and nowhere
+# else: CI's compiled-parity workflow checks it against the pin's darkc whenever either moves.
 #
-# Runs on the HOST: it builds the pinned darkc first, with scripts/compiler/build.
+#   scripts/compiler/builtins                  on the HOST: build the pinned darkc, write the file
+#   scripts/compiler/builtins --check <darkc>  fail if the file is not what <darkc> lists
 
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-"$DIR/scripts/compiler/build"
+FILE=packages/darklang/compiler/darkcBuiltins.dark
 
-PINNED=$(sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p' "$DIR/packages/darklang/compiler/darkc.dark")
-OUT="$DIR/rundir/compiler/${PINNED:0:9}"
-NAMES=$("$OUT/darkc" --builtins --cache-dir "$OUT/cache")
-
-{
+render() {  # render <darkc>
+  local cache names
+  cache=$(mktemp -d)
+  names=$("$1" --builtins --cache-dir "$cache")
+  rm -rf "$cache"
   echo "module Darklang.Compiler.Darkc"
   echo
   echo "/// The builtins the pinned darkc has, from \`darkc --builtins\`. \`scripts/compiler/builtins\`"
   echo "/// writes this file; run it when the pin moves."
   echo "val builtins ="
-  sed '1s/^/  [ "/; 2,$s/^/    "/; s/$/"/; $s/$/ ]/' <<< "$NAMES"
-} > "$DIR/packages/darklang/compiler/darkcBuiltins.dark"
+  sed '1s/^/  [ "/; 2,$s/^/    "/; s/$/"/; $s/$/ ]/' <<< "$names"
+}
 
-echo "Wrote $(wc -l <<< "$NAMES") builtins to packages/darklang/compiler/darkcBuiltins.dark"
+if [[ "${1:-}" == --check ]]; then
+  if ! diff -u "$DIR/$FILE" <(render "$2"); then
+    echo "$FILE is not what the pinned darkc lists. On the host: scripts/compiler/builtins," >&2
+    echo "and commit it with the pin." >&2
+    exit 1
+  fi
+  echo "$FILE matches the pinned darkc"
+  exit 0
+fi
+
+"$DIR/scripts/compiler/build"
+PINNED=$(sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p' "$DIR/packages/darklang/compiler/darkc.dark")
+render "$DIR/rundir/compiler/${PINNED:0:9}/darkc" > "$DIR/$FILE"
+echo "Wrote $FILE"

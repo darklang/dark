@@ -271,9 +271,26 @@ module HandleCommand =
         Builtins.Http.Server.Builtin.builtins () ]
       []
 
+  /// What `raise-sites` and `bool-flag-sites` do with the baseline file a test checks against:
+  /// write it whole, or drop what is gone from it and add nothing.
+  type SitesFile =
+    | Show
+    | Write of string
+    | Prune of string
+
+  let private keepSites (file : SitesFile) (found : List<string>) : unit =
+    match file with
+    | Show -> ()
+    | Write path ->
+      System.IO.File.WriteAllLines(path, found)
+      print $"wrote {path}"
+    | Prune path ->
+      let listed = System.IO.File.ReadAllLines path |> List.ofArray
+      System.IO.File.WriteAllLines(path, LibDB.RaiseSites.prune found listed)
+      print $"pruned {path}"
+
   /// Where the CLI can stop with a runtime error (`LibDB.RaiseSites`), grouped by what raises.
-  /// With a path, writes the baseline `PackagePermissions.Tests` compares against.
-  let raiseSites (baseline : Option<string>) : Result<unit, string> =
+  let raiseSites (file : SitesFile) : Result<unit, string> =
     let names = LibDB.Raises.allFnNames ()
     let closure =
       LibDB.RaiseSites.closure
@@ -313,25 +330,16 @@ module HandleCommand =
       |> List.countBy (fun s -> s.caller)
       |> List.sort
       |> List.iter (fun (caller, count) -> print $"    {count} {caller}"))
-    match baseline with
-    | Some path ->
-      System.IO.File.WriteAllLines(path, LibDB.RaiseSites.baselineLines found.sites)
-      print $"wrote {path}"
-    | None -> ()
+    keepSites file (LibDB.RaiseSites.baselineLines found.sites)
     Ok()
 
   /// Calls passing a bare `true`/`false` to a `Bool` parameter (`LibDB.BoolFlagSites`).
-  /// With a path, writes the baseline `BoolFlagSites.Tests` compares against.
-  let boolFlagSites (baseline : Option<string>) : Result<unit, string> =
+  let boolFlagSites (file : SitesFile) : Result<unit, string> =
     let names = LibDB.Raises.allFnNames ()
     let sites = LibDB.BoolFlagSites.find names
     let lines = LibDB.RaiseSites.baselineLines sites
     lines |> List.iter print
-    match baseline with
-    | Some path ->
-      System.IO.File.WriteAllLines(path, lines)
-      print $"wrote {path}"
-    | None -> ()
+    keepSites file lines
     Ok()
 
   /// Scan `package_values.rt_dval` for referenced blob hashes and
@@ -749,22 +757,32 @@ let main (args : string[]) : int =
     | [ "raise-sites" ] ->
       handleCommand
         "listing where the CLI's code can raise a runtime error"
-        (HandleCommand.raiseSites None)
+        (HandleCommand.raiseSites HandleCommand.Show)
 
     | [ "raise-sites"; "--write"; path ] ->
       handleCommand
         $"writing the CLI's raise sites to {path}"
-        (HandleCommand.raiseSites (Some path))
+        (HandleCommand.raiseSites (HandleCommand.Write path))
+
+    | [ "raise-sites"; "--prune"; path ] ->
+      handleCommand
+        $"dropping raise sites gone from {path}"
+        (HandleCommand.raiseSites (HandleCommand.Prune path))
 
     | [ "bool-flag-sites" ] ->
       handleCommand
         "listing bare true/false calls to Bool parameters"
-        (HandleCommand.boolFlagSites None)
+        (HandleCommand.boolFlagSites HandleCommand.Show)
 
     | [ "bool-flag-sites"; "--write"; path ] ->
       handleCommand
         $"writing bare true/false calls to {path}"
-        (HandleCommand.boolFlagSites (Some path))
+        (HandleCommand.boolFlagSites (HandleCommand.Write path))
+
+    | [ "bool-flag-sites"; "--prune"; path ] ->
+      handleCommand
+        $"dropping bare true/false calls gone from {path}"
+        (HandleCommand.boolFlagSites (HandleCommand.Prune path))
 
     | [ "pm-sweep-blobs" ] ->
       handleCommand
@@ -781,8 +799,8 @@ let main (args : string[]) : int =
       print "  export-seed <output-path> [<commit>]"
       print "  pm-sweep-blobs"
       print "  reachability"
-      print "  raise-sites [--write <baseline>]"
-      print "  bool-flag-sites [--write <baseline>]"
+      print "  raise-sites [--write|--prune <baseline>]"
+      print "  bool-flag-sites [--write|--prune <baseline>]"
       NonBlockingConsole.wait ()
       1
   with e ->
