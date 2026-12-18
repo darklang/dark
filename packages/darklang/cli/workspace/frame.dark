@@ -30,8 +30,7 @@ let formatHints(pairs: List<(String * String)>): String =
 let fitFormatted(hints: String, width: Int64): String =
   let sep = Cli.UI.Colors.dimText(" · ")
   let items = String.split(hints, sep)
-  let widthOf(parts: List<String>): Int64 =
-    String.displayWidth(Cli.Tui.Text.stripSgr(String.join(parts, sep)))
+  let widthOf(parts: List<String>): Int64 = Cli.Tui.Text.styledWidth(String.join(parts, sep))
 
   // Leave room for the row's margins.
   let room = max(0, width - 3)

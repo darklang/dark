@@ -19,7 +19,7 @@ let settingsInfo(text: String): SettingsRow =
 
 /// Pad <param s> to <param n> columns, ignoring its styling.
 let settingsPad(s: String, n: Int64): String =
-  let width = String.displayWidth(Cli.Tui.Text.stripSgr(s))
+  let width = Cli.Tui.Text.styledWidth(s)
   s + (String.checkedRepeat(" ", max(1, n - width)) |> Result.withDefault(" "))
 
 

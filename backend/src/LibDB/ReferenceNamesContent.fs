@@ -98,8 +98,7 @@ let private read table deserialize visit (hash : PT.Hash) =
     |> Sql.executeRowOption (fun row -> row.bytes "pt_def")
   bytes |> Option.map (deserialize hash >> capture visit)
 
-/// Read a stored declaration and collect the package names its references use.
-let storedNames target : Option<Names> =
+let private readStoredNames target : Option<Names> =
   match target with
   | PT.PackageType hash ->
     read "package_types" BS.PT.PackageType.deserialize AT.transformType hash
@@ -114,6 +113,10 @@ let storedNames target : Option<Names> =
   | PT.PackageTest hash ->
     read "package_tests" BS.PT.PackageTest.deserialize AT.transformTest hash
   | PT.PackageSecret _ -> Some []
+
+/// Read a stored declaration and collect the package names its references use. Kept per
+/// declaration: a hash's content never changes.
+let storedNames : PT.Reference -> Option<Names> = Caching.withCache readStoredNames
 
 /// `storedNames` of each distinct target, read once each, in order.
 let storedNamesEach

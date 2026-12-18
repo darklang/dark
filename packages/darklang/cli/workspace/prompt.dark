@@ -183,6 +183,16 @@ let renderOnboarding(state: State, whole: Cli.UI.Layout.Region): List<Cli.UI.Lay
 
 let renderOnboardingPanes(state: State, whole: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let region = bodyArea(state, whole)
+  match state.onboarding.workspace.review with
+  | Some(mode) when state.ux == Ux.Workspace ->
+    // Review fills the workspace, including the search area. Editor search appears above it.
+    List.concat(
+      renderReview(state, mode, whole),
+      if state.onboarding.workspace.searching then renderSearch(state, region) else [])
+  | _ -> renderWorkspacePanes(state, region)
+
+
+let renderWorkspacePanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let workspace = state.onboarding.workspace
   let panes =
     if Bool.not(isExperiment(state)) then
@@ -211,13 +221,8 @@ let renderOnboardingPanes(state: State, whole: Cli.UI.Layout.Region): List<Cli.U
 
     // Give the editor both columns. Saving refreshes the panel.
     let wide = { inner with cols = max(inner.cols, region.left + region.cols - inner.left - 1) }
-    match state.onboarding.workspace.review, state.onboarding.workspace.edit with
-    | Some(mode), _ ->
-      // Review fills the workspace, including the search area. Editor search appears above it.
-      List.concat(
-        renderReview(state, mode, whole),
-        if state.onboarding.workspace.searching then renderSearch(state, region) else [])
-    | None, Some(editing) ->
+    match state.onboarding.workspace.edit with
+    | Some(editing) ->
       List.flatten(
         [ panes
           match tree with
@@ -227,7 +232,7 @@ let renderOnboardingPanes(state: State, whole: Cli.UI.Layout.Region): List<Cli.U
           renderEdit(editing, wide)
           renderDividers(state, region)
           search ])
-    | None, None ->
+    | None ->
       List.flatten(
         [ panes
           match tree with
