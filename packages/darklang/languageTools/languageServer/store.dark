@@ -63,4 +63,44 @@ let methods(): List<Lsp.Method<State, Analysis.Analysis>> =
     method("dark/tree", false, tree)
     method("dark/traces", false, traces)
     method("dark/status", false, fun(branchId, _) -> Scm.status(branchId))
-    method("dark/branches", false, fun(branchId, _) -> Scm.branches(branchId)) ]
+    method("dark/branches", false, fun(branchId, _) -> Scm.branches(branchId))
+    content() ]
+
+
+/// The schemes whose documents the server serves: a store item or module, and a run of one
+/// (`?trace=`).
+val schemes = [ "darkfs" ]
+
+
+/// `workspace/textDocumentContent` (LSP 3.18): the same text as `dark/fs/read`, so any editor that
+/// speaks 3.18 opens store documents, read-only. Writing stays `dark/fs/write`.
+let content(): Lsp.Method<State, Analysis.Analysis> =
+  Lsp.Method
+    { name = "workspace/textDocumentContent"
+      capability =
+        Some(
+          (
+            "workspace",
+            Json.Object(
+              [ ("textDocumentContent", Json.Object([ ("schemes", Lsp.Write.strings(schemes)) ])) ])))
+      answer =
+        (fun(session, params) ->
+          match read(session.state.branchId, params) with
+          | String(text) -> Ok(Json.Object([ ("text", Json.String(text)) ]))
+          | _ ->
+            let uri = Lsp.Read.string(params, [ "uri" ]) |> Option.withDefault("")
+            Error(JsonRpc.error(Lsp.Code.requestFailed, $"nothing in the store at {uri}")))
+      writes = false }
+
+
+/// Ask an editor that reads store documents through `workspace/textDocumentContent` to read the
+/// open ones again: the store moved under them.
+let refresh(session: Session): Unit =
+  match Lsp.Read.at(session.client, [ "workspace", "textDocumentContent" ]) with
+  | Some(_) ->
+    session.documents
+    |> Dict.keys
+    |> List.filter(fun uri -> String.startsWith(uri, "darkfs:"))
+    |> List.iter(fun uri ->
+      Lsp.request("workspace/textDocumentContent/refresh", Json.Object([ ("uri", Json.String(uri)) ])))
+  | None -> ()

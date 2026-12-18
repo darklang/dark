@@ -35,7 +35,27 @@ Neovim (0.11+):
 vim.filetype.add({ extension = { dark = "darklang" } })
 vim.lsp.config("dark", { cmd = { "dark", "lsp" }, filetypes = { "darklang" }, root_markers = { ".git" } })
 vim.lsp.enable("dark")
+
+-- Store documents (`darkfs:`), read and saved through the server.
+local function dark() return vim.lsp.get_clients({ name = "dark" })[1] end
+vim.api.nvim_create_autocmd("BufReadCmd", { pattern = "darkfs:*", callback = function(ev)
+  local res = dark():request_sync("dark/fs/read", { uri = ev.match }, 10000)
+  local text = (res and res.result) or ""
+  vim.api.nvim_buf_set_lines(ev.buf, 0, -1, false, vim.split(text, "\n", { plain = true }))
+  vim.bo[ev.buf].filetype, vim.bo[ev.buf].buftype, vim.bo[ev.buf].modified = "darklang", "acwrite", false
+end })
+vim.api.nvim_create_autocmd("BufWriteCmd", { pattern = "darkfs:*", callback = function(ev)
+  local text = table.concat(vim.api.nvim_buf_get_lines(ev.buf, 0, -1, false), "\n")
+  local res = dark():request_sync("dark/fs/write", { uri = ev.match, text = text }, 60000)
+  local r = (res and res.result) or {}
+  if r.saved then vim.bo[ev.buf].modified = false end
+  vim.notify(r.message or "not saved", r.saved and vim.log.levels.INFO or vim.log.levels.ERROR)
+end })
 ```
+
+With it, go to definition into the store opens the item, and `:w` applies it as `dark edit`
+does. Editors with LSP 3.18 open store documents read-only without any of this
+(`workspace/textDocumentContent`).
 
 Helix (`languages.toml`):
 
@@ -53,9 +73,10 @@ indent = { tab-width = 2, unit = "  " }
 language-servers = ["dark"]
 ```
 
-Store documents (below) need an editor that can read a custom URI scheme through the server, so
-outside VS Code, go-to-definition into the store lands on a `darkfs:` URI the editor may not
-open.
+Store documents (below) need an editor that can read a custom URI scheme through the server:
+VS Code, Neovim with the snippet above, and any editor with LSP 3.18's
+`workspace/textDocumentContent` (read-only). In Helix, Zed and micro, go to definition into the
+store lands on a `darkfs:` URI they can't open.
 
 ## Store documents
 

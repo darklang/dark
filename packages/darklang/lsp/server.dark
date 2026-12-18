@@ -213,6 +213,15 @@ let notify(method: String, params: Json): Unit =
   JsonRpc.Stdio.send(JsonRpc.Message.Notification(method, params))
 
 
+/// Send the editor a request whose answer the server does not need.
+let request(method: String, params: Json): Unit =
+  JsonRpc.Stdio.send(
+    JsonRpc.Message.Request(
+      JsonRpc.Id.Text(method + "-" + display(Uuid.generate())),
+      method,
+      params))
+
+
 /// How a message to the person is shown: as a problem, a caution, or a note.
 type MessageKind =
   | Problem
