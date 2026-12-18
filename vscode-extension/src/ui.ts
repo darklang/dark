@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { LanguageClient } from "vscode-languageclient/node";
+import type { BaseLanguageClient as LanguageClient } from "vscode-languageclient";
 
 // One tree for every view the server describes (`dark/ui/tree`): what a row shows and does is
 // decided in Dark, so a new view needs no TypeScript.

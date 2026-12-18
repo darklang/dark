@@ -790,26 +790,66 @@ module Cli =
       notify
       (LibExecution.Host.Config.defaults (protectedPaths ()))
 
+  /// The state a command runs with in a tab. Everything in a tab's store is bundled, which is
+  /// why `isBundledPackageFn` is `true` rather than the `hashesOwnedBy "Darklang"` a native binary
+  /// uses. Natively that set separates the stdlib that shipped with the binary from code a person
+  /// authored or pulled, and only the former is trusted without an explicit `permissions
+  /// approve`. A tab has no such distinction: the store is downloaded with the build, there is
+  /// nothing in it that did not ship, and there is no way to approve anything anyway because an
+  /// approval is written to `~/.darklang`, which a browser does not have.
+  let private commandState () : RT.ExecutionState =
+    { Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll (state ()) with
+        branchId = LibDB.BranchSelection.stored ()
+        canManagePolicies = true
+        isBundledPackageFn = fun _ -> true }
+
+  /// The language server's loop between messages (`LanguageServer.Tab`): a tab has no stdin for
+  /// it to wait on, so the host keeps it and hands it each message.
+  let mutable private lspLoop : Option<RT.Dval> = None
+
+  /// One JSON-RPC message from the editor in, and everything the server sends because of it out,
+  /// framed (`Content-Length`), as the CLI's stdout would carry it.
+  let LspStep (body : string) : Task<string> =
+    task {
+      let state = commandState ()
+      let call (name : RT.FQFnName.FQFnName) (args : List<RT.Dval>) =
+        Exe.executeFunction state name [] (NEList.ofList args.Head args.Tail)
+      let! (_, printed) =
+        Browser.captured (fun () ->
+          task {
+            let! loop =
+              match lspLoop with
+              | Some l -> Task.FromResult(Ok l)
+              | None ->
+                call
+                  (RT.FQFnName.fqPackage (
+                    PackageRefs.Fn.LanguageTools.LanguageServer.Tab.start ()
+                  ))
+                  [ RT.DUnit ]
+                |> Task.map (Result.mapError fst)
+            match loop with
+            | Error rte -> Browser.log $"the language server did not start: {rte}"
+            | Ok loop ->
+              match!
+                call
+                  (RT.FQFnName.fqPackage (
+                    PackageRefs.Fn.LanguageTools.LanguageServer.Tab.step ()
+                  ))
+                  [ loop; RT.DString body ]
+              with
+              | Ok next -> lspLoop <- Some next
+              | Error(rte, _) ->
+                Browser.log $"the language server failed on a message: {rte}"
+          })
+      return printed
+    }
+
   /// Run the CLI entry point with these arguments, the way `dark <args>` would, and
   /// return its exit code. With no arguments this opens the workbench and does not return
   /// until the person quits.
   let RunCli (args : string[]) : Task<int> =
     task {
-      // Everything in a tab's store is bundled, which is why this is `true` rather than the
-      // `hashesOwnedBy "Darklang"` a native binary uses. Natively that set separates the stdlib
-      // that shipped with the binary from code a person authored or pulled, and only the former
-      // is trusted without an explicit `permissions approve`. A tab has no such distinction: the
-      // store is downloaded with the build and is the same artifact, there is nothing in it that
-      // did not ship, and there is no way to approve anything anyway because an approval is
-      // written to `~/.darklang`, which a browser does not have.
-      //
-      // Without this, a demo function in the store dies with "permission denied by package
-      // policy ... To approve: `permissions approve <fn>`", naming a command a tab cannot run.
-      let state =
-        { Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll (state ()) with
-            branchId = LibDB.BranchSelection.stored ()
-            canManagePolicies = true
-            isBundledPackageFn = fun _ -> true }
+      let state = commandState ()
       let fnName = RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.executeCliCommand ())
       let args =
         args

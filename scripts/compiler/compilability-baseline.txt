@@ -113,6 +113,8 @@ Darklang.LanguageTools.LanguageServer.Analysis.analyseOneFn
 Darklang.LanguageTools.LanguageServer.Analysis.analyseWhole
 Darklang.LanguageTools.LanguageServer.Analysis.approvals
 Darklang.LanguageTools.LanguageServer.Analysis.check
+Darklang.LanguageTools.LanguageServer.Analysis.checkerDiagnostics
+Darklang.LanguageTools.LanguageServer.Analysis.issueDiagnostic
 Darklang.LanguageTools.LanguageServer.Analysis.live
 Darklang.LanguageTools.LanguageServer.Analysis.localAt
 Darklang.LanguageTools.LanguageServer.Analysis.parsed
@@ -185,6 +187,8 @@ Darklang.LanguageTools.LanguageServer.Symbols.outline
 Darklang.LanguageTools.LanguageServer.Symbols.workspace
 Darklang.LanguageTools.LanguageServer.Syntax.folding
 Darklang.LanguageTools.LanguageServer.Syntax.selection
+Darklang.LanguageTools.LanguageServer.Tab.start
+Darklang.LanguageTools.LanguageServer.Tab.step
 Darklang.LanguageTools.LanguageServer.Tokens.tokens
 Darklang.LanguageTools.LanguageServer.Tree.children
 Darklang.LanguageTools.LanguageServer.Ui.methods

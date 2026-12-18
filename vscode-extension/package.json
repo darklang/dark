@@ -17,6 +17,7 @@
     "Programming Languages"
   ],
   "main": "./out/extension.js",
+  "browser": "./out/browser.js",
   "activationEvents": [
     "onFileSystem:darkfs"
   ],
@@ -72,6 +73,11 @@
         "title": "Open Item…",
         "category": "Darklang",
         "icon": "$(go-to-file)"
+      },
+      {
+        "command": "darklang.newFunction",
+        "title": "New Function…",
+        "category": "Darklang"
       },
       {
         "command": "darklang.openStore",
@@ -467,8 +473,8 @@
     }
   },
   "scripts": {
-    "build": "tsc --noEmit && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=out/extension.js",
-    "package": "npm run build -- --minify && vsce package --no-dependencies --skip-license"
+    "build": "tsc --noEmit && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=out/extension.js && esbuild src/browser.ts --bundle --platform=browser --format=cjs --external:vscode --outfile=out/browser.js",
+    "package": "tsc --noEmit && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=out/extension.js --minify && esbuild src/browser.ts --bundle --platform=browser --format=cjs --external:vscode --outfile=out/browser.js --minify && vsce package --no-dependencies --skip-license"
   },
   "dependencies": {
     "vscode-languageclient": "9.0.1"
@@ -479,5 +485,11 @@
     "@vscode/vsce": "2.31.1",
     "esbuild": "0.23.0",
     "typescript": "5.5.3"
+  },
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
   }
 }

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { LanguageClient } from "vscode-languageclient/node";
+import type { BaseLanguageClient as LanguageClient } from "vscode-languageclient";
 
 // One row of `dark/tree`: a module, or an item that opens as its `darkfs:` document.
 interface Entry {

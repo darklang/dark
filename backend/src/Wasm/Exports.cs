@@ -23,6 +23,8 @@ public static partial class Exports
     [JSExport]
     public static System.Threading.Tasks.Task<int> RunCli([JSMarshalAs<JSType.Array<JSType.String>>] string[] args) => Cli.RunCli(args);
 
+    [JSExport] public static System.Threading.Tasks.Task<string> LspStep(string body) => Cli.LspStep(body);
+
     [JSExport]
     public static System.Threading.Tasks.Task<string> RunCommand([JSMarshalAs<JSType.Array<JSType.String>>] string[] args) => Cli.RunCommand(args);
 }
