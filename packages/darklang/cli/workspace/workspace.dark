@@ -1322,7 +1322,7 @@ let renderHelp(state: State, help: Peek, body: Cli.UI.Layout.Region): List<Cli.U
       let width = max(20, region.cols - 3)
       help.lines
       |> List.indexedMap(fun(i, row) ->
-        if i == line then withShade(pickedShade, row.text, width) else row.text)
+        if i == line then withShade(Cli.UI.Colors.pickedBg, row.text, width) else row.text)
 
   let page =
     drawn
@@ -1478,10 +1478,6 @@ let runsRelaid(state: State): State =
             help = Some({ now with scroll = was.scroll, focused = was.focused }) })
     | None -> state
   | _ -> state
-
-
-/// Background colour of the selected list row.
-val pickedShade = "\e[48;5;238m"
 
 
 /// The function and selected index in the open trace list, if any.
@@ -2101,10 +2097,6 @@ let columnSearchRow(tree: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
   { tree with top = tree.top - 4, rows = 1 }
 
 
-/// Give the search field a lighter background than the surrounding column.
-val searchFieldShade = "\e[48;5;238m"
-
-
 /// Replace the tree with results once the query is long enough to search.
 let columnFiltered(state: State): Bool =
   let workspace = state.onboarding.workspace
@@ -2153,7 +2145,7 @@ let columnSearchLine(state: State, cols: Int64): String =
       let gap = max(1, width - Cli.Tui.Text.styledWidth(left) - 3)
       left + String.padEnd("", ' ', gap) + Frame.keyChip("/")
 
-  " " + withShade(searchFieldShade, content, width)
+  " " + withShade(Cli.UI.Colors.pickedBg, content, width)
 
 
 /// Search bar across the top of <param body>.

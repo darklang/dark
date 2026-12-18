@@ -48,16 +48,11 @@ val splashMarkSmall =
     ".b......pp." ]
 
 
-/// Logo colours.
-val splashPurple = "\e[38;2;143;94;161m"
-
-
-val splashBlue = "\e[38;2;109;116;197m"
-
-
 /// Draw two pixels in one terminal cell using a full or half block.
 let splashCell(top: Char, bottom: Char): String =
-  let ink(pixel: Char): String = if pixel == 'b' then splashBlue else splashPurple
+  let ink(pixel: Char): String =
+    if pixel == 'b' then Cli.UI.Colors.logoBlue else Cli.UI.Colors.logoPurple
+
   match top == '.', bottom == '.' with
   | true, true -> " "
   | false, true -> Cli.UI.Colors.colorize(ink(top), "▀")

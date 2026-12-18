@@ -212,7 +212,7 @@ let renderSettings(page: SettingsPage, region: Cli.UI.Layout.Region): List<Cli.U
         let text =
           lead + settingLine(row, (if focus then page.mode else SettingsMode.Browse), width - 2)
 
-        if focus then withShade("\e[48;5;60m", text, width) else text
+        if focus then withShade(Cli.UI.Colors.settingsFocusBg, text, width) else text
 
     let items =
       let shown = min(count, max(1, List.length(page.rows) - scroll))

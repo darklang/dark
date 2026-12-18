@@ -159,6 +159,15 @@ val kindTrait = "\e[38;5;153m"
 
 val kindOther = "\e[38;5;250m"
 
+// Workspace: the logo, the picked row and the search field, and the focused settings row
+val logoPurple = "\e[38;2;143;94;161m"
+
+val logoBlue = "\e[38;2;109;116;197m"
+
+val pickedBg = "\e[48;5;238m"
+
+val settingsFocusBg = "\e[48;5;60m"
+
 
 // Helper functions for applying colors
 let colorize(color: String, text: String): String =
