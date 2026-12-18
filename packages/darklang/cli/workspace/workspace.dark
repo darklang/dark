@@ -2048,7 +2048,7 @@ let barVisible(state: State): Bool =
   Bool.not(isExperiment(state)) || state.onboarding.workspace.searching
 
 
-/// Open the packages column when starting a search.
+/// Open the packages column when starting a search. Each search starts empty.
 let searchOpened(state: State): State =
   let shown =
     if isExperiment(state) || state.onboarding.tree.shown then
@@ -2056,7 +2056,14 @@ let searchOpened(state: State): State =
     else
       treeShown(state, Pane.Open)
 
-  treeFocused(withWorkspace(shown, { shown.onboarding.workspace with searching = true }), Keys.Away)
+  treeFocused(
+    withWorkspace(
+      shown,
+      { shown.onboarding.workspace with
+          searching = true
+          search = Cli.UI.TextField.empty
+          hits = [] }),
+    Keys.Away)
 
 
 /// Return the packages column if it contains the search field, or None for the top bar.
@@ -2141,8 +2148,8 @@ let columnSearchLine(state: State, cols: Int64): String =
       Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ⌕ ")
       + Cli.UI.TextField.renderInline(workspace.search, max(1, width - 4))
     else
-      let said = if workspace.search.text == "" then "search packages" else workspace.search.text
-      let left = Cli.Tui.Text.clipMarked(Cli.UI.Colors.dimText(" ⌕ " + said), max(4, width - 4))
+      let left =
+        Cli.Tui.Text.clipMarked(Cli.UI.Colors.dimText(" ⌕ search packages"), max(4, width - 4))
       let gap = max(1, width - Cli.Tui.Text.styledWidth(left) - 3)
       left + String.padEnd("", ' ', gap) + Frame.keyChip("/")
 
@@ -2224,10 +2231,8 @@ let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Lay
       experimentSearchText(workspace, max(1, bar.cols - 12))
     else if workspace.searching then
       Cli.UI.TextField.renderInline(workspace.search, max(1, region.cols - 6))
-    else if workspace.search.text == "" then
-      Cli.UI.Colors.dimText("search packages and builtins    ") + Frame.keyChip("^f")
     else
-      Cli.UI.Colors.dimText(workspace.search.text + "    ") + Frame.keyChip("^f")
+      Cli.UI.Colors.dimText("search packages and builtins    ") + Frame.keyChip("^f")
 
   let hits =
     if Bool.not(workspace.searching) || List.isEmpty(workspace.hits) then
