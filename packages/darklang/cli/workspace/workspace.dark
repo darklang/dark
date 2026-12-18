@@ -2818,8 +2818,8 @@ let handleWorkspaceKeyRest(
         withWorkspace(
           state,
           { workspace with completion = max(0, workspace.completion - 1), choosing = true }))
-    // On the splash screen, arrow keys select a command instead of browsing history.
-    | UpArrow when splashShown(state) && Bool.not(o.tree.focused) ->
+    // On the splash screen, arrow keys select a command; ↑ from the first one browses history.
+    | UpArrow when splashShown(state) && Bool.not(o.tree.focused) && workspace.splashPick > 0 ->
       continue(splashMoved(state, 0 - 1))
     | DownArrow when splashShown(state) && Bool.not(o.tree.focused) ->
       continue(splashMoved(state, 1))

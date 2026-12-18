@@ -448,9 +448,9 @@ test promptCommitStaysAtThePrompt =
       |> Test.equal(Some(("", Cli.Workspace.Ux.Workspace))) ])
 
 
-// The workspace's empty prompt offers the tour to someone new, then a way past each failure.
-// Checked in a fresh instance with no onboarding records, and the starter set (which instances
-// answer no) unanswered again, so what ran before in this store can't change it.
+// The workspace's empty prompt offers a way past each failure. Checked in a fresh instance with
+// the starter set (which instances answer no) unanswered again, so what ran before in this store
+// can't change it.
 test workspaceNextStep = Instance.withInstance(fun i ->
   GrantSets.unasked(i)
   let out =
@@ -500,13 +500,8 @@ let nextStepChecks(_u: Unit): Test.Result =
         retry = "Me.fetch()" }
 
   Test.all(
-    [ // Nothing recorded yet, so the tour is offered, and ⏎ on the empty prompt would run it.
-      (Cli.Workspace.welcomed(there)).onboarding.workspace.next
-      |> Test.equal(Some(Cli.Workspace.welcome))
-
-      Cli.Workspace.onboardingSuggestion(
-        (offering(Cli.Workspace.welcome)).onboarding)
-      |> Test.equal("tour")
+    [ Cli.Workspace.onboardingSuggestion((offering(grant)).onboarding)
+      |> Test.equal("permissions allow starter")
 
       // A refusal the starter set covers offers the set; another offers its own rule. Either way,
       // the refused line comes after.
@@ -4086,10 +4081,14 @@ test splashShowsUntilSomethingIsPrinted =
       String.contains(screen(typed, 40), "▸ tour") |> Test.equal(false) ])
 
 
-// Arrow keys wrap around the command list. Enter runs the selected command.
+// ↓ moves through the command list and wraps; ↑ from the first command recalls an earlier line.
+// Enter runs the selected command.
 test splashArrowsPickAndEnterRuns =
+  let opened = Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
   let start =
-    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+    Cli.Workspace.withWorkspace(
+      opened,
+      { opened.onboarding.workspace with history = [ "1 + 2" ] })
 
   let plain =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -4103,13 +4102,19 @@ test splashArrowsPickAndEnterRuns =
     | _ -> s
 
   let down = press(start, Cli.Stdin.Key.Key.DownArrow)
-  let wrapped = press(start, Cli.Stdin.Key.Key.UpArrow)
+  let last = press(press(down, Cli.Stdin.Key.Key.DownArrow), Cli.Stdin.Key.Key.DownArrow)
+  let wrapped = press(last, Cli.Stdin.Key.Key.DownArrow)
+  let recalled = press(start, Cli.Stdin.Key.Key.UpArrow)
   let ran = press(down, Cli.Stdin.Key.Key.Enter)
-  let made = press(wrapped, Cli.Stdin.Key.Key.Enter)
+  let made = press(last, Cli.Stdin.Key.Key.Enter)
   Test.all(
     [ Cli.Workspace.splashLine(down) |> Test.equal("docs")
 
-      Cli.Workspace.splashLine(wrapped) |> Test.equal("fn")
+      Cli.Workspace.splashLine(wrapped) |> Test.equal("tour")
+
+      Cli.Workspace.splashLine(press(down, Cli.Stdin.Key.Key.UpArrow)) |> Test.equal("tour")
+
+      recalled.onboarding.field.text |> Test.equal("1 + 2")
 
       (ran.onboarding.workspace.browser |> Option.map(fun page -> page.section))
       |> Test.equal(Some(Cli.Workspace.BrowserSection.Documentation))

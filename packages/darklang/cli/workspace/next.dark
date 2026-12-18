@@ -1,20 +1,7 @@
-/// What ⏎ on the workspace's empty prompt offers: the tour on a first open, and after a failure,
-/// the line that gets past it.
+/// What ⏎ on the workspace's empty prompt offers after a failure: the line that gets past it.
 ///
 /// Part of `Darklang.Cli.Workspace`.
 module Darklang.Cli.Workspace
-
-val welcome =
-  NextStep { line = "tour", why = "New here? A short tour, one step at a time", retry = "" }
-
-
-/// The workspace as it opens: offering the tour to someone new.
-let welcomed(state: State): State =
-  if List.isEmpty(onboardingRecords()) then
-    withWorkspace(state, { state.onboarding.workspace with next = Some(welcome) })
-  else
-    state
-
 
 /// The line that gets past <param err>, read off what failed rather than its text.
 let offerAfter(branchId: Uuid, line: String, err: ExecutionError.ExecutionError): Option<NextStep> =
@@ -58,15 +45,9 @@ let nextAfter(state: State, offered: Option<NextStep>, typed: String): State =
   withWorkspace(state, { state.onboarding.workspace with next = next })
 
 
-/// <param state> as a line is submitted: the offer and the last failure go. Running any line
-/// counts as having seen the welcome.
+/// <param state> as a line is submitted: the offer and the last failure go.
 let nextCleared(state: State): State =
   let workspace = state.onboarding.workspace
-  if workspace.next == Some(welcome) then
-    onboardingRecord("workspace/welcome")
-  else
-    ()
-
   withWorkspace(
     { state with repl = { state.repl with failed = None } },
     { workspace with next = None })
