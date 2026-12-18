@@ -118,9 +118,9 @@ let liveTestsIn(
        LanguageTools.ProgramTypes.ItemLocation *
        LanguageTools.ProgramTypes.ItemKind)>)
   : List<
-    (LanguageTools.ProgramTypes.Hash *
-     LanguageTools.ProgramTypes.ItemLocation *
-     LanguageTools.ProgramTypes.ItemKind)> =
+  (LanguageTools.ProgramTypes.Hash *
+   LanguageTools.ProgramTypes.ItemLocation *
+   LanguageTools.ProgramTypes.ItemKind)> =
   let sets = Packages.Query.loadDeprecationSets(branchId)
   dependents
   |> List.filter(fun((hash, loc, k)) ->
@@ -163,7 +163,6 @@ let testsOutcomeIn(
        LanguageTools.ProgramTypes.ItemKind)>)
   : TestsOutcome =
   let hashes = liveTestsIn(branchId, dependents) |> List.map(fun((hash, _, _)) -> hash)
-
   let outcomes = Packages.Test.lastOutcomes(branchId, hashes)
   let failed =
     outcomes

@@ -408,20 +408,23 @@ val valueCols = 60
 /// Values by expression ID, call details and any warnings from replaying a trace.
 type RunShown =
   { values: Dict<String, String>
+
     args: List<(String * String)>
+
     calls: Int64
+
     problem: String
 
     /// Why there are no values at all, when the run was not replayed.
     note: String
+
     changed: Bool }
 
 
 let runValues(state: State, ref: Reference, trace: Tracing.Trace): RunShown =
   match entryOf(ref) with
   | None ->
-    RunShown
-      { values = Dict.empty, args = [], calls = 0, problem = "", note = "", changed = false }
+    RunShown { values = Dict.empty, args = [], calls = 0, problem = "", note = "", changed = false }
   | Some(entry) ->
     let live = liveFrom(state, trace.id, entry, replayOf(state, trace))
     let name = refName(ref)
@@ -671,7 +674,6 @@ let lastRunLines(
     let room = max(10, width - 6)
     let clipped = { row with result = Text.oneLineAt(room, row.result) }
     let answer = "  " + runDetail(refName(ref), clipped, runRoot(state, ref, newest))
-
     let older =
       match List.length(runs) - 1 with
       | 0 -> ""
@@ -769,7 +771,6 @@ let runsColumn(
           "  "
 
       let result = runDetail(refName(ref), row, runRoot(state, ref, trace))
-
       [ lead + runPhrase(state.branchId, trace) + dim("  " + traceMark + Text.shortIdText(row.id))
         "    " + Cli.Tui.Text.clipMarked(result, max(8, cols - 4))
         "" ])
@@ -1205,8 +1206,7 @@ let traceList(state: State): List<String> =
     // Opened from the trace list: move in the list's order, so "2 of 3" is its second row.
     match runsBehind(state), frontRef(state) with
     | Some((ref, _)), _ ->
-      runsListRows(state, ref)
-      |> List.filterMap(fun((_, id)) -> Option.map(id, Text.shortIdText))
+      runsListRows(state, ref) |> List.filterMap(fun((_, id)) -> Option.map(id, Text.shortIdText))
     | None, Some(ref) -> runsOf(state, ref) |> List.map(fun t -> Text.shortIdText(t.id))
     | _ -> []
 
@@ -1300,7 +1300,12 @@ let tracePlace(state: State): String =
   match traceShown(state)
         |> Option.andThen(fun shown -> List.findFirstIndex(list, fun id -> id == shown)) with
   | Some(at) when List.length(list) > 1 ->
-    let keys = if Option.isSome(runsBehind(state)) then "←→ through the list" else "← older  → newer"
+    let keys =
+      if Option.isSome(runsBehind(state)) then
+        "←→ through the list"
+      else
+        "← older  → newer"
+
     display(at + 1) + " of " + display(List.length(list)) + " · " + keys + " · "
   | _ -> ""
 
@@ -1439,8 +1444,7 @@ let runsListRows(state: State, ref: Reference): List<(String * Option<String>)> 
 let runsListPage(ref: Reference, rows: List<(String * Option<String>)>): Peek =
   let lines =
     match rows with
-    | [] ->
-      [ Cli.UI.Colors.dimText("  no runs left") ]
+    | [] -> [ Cli.UI.Colors.dimText("  no runs left") ]
     | _ -> List.map(rows, Tuple2.first)
 
   let ids =
@@ -2741,8 +2745,7 @@ let handleWorkspaceKeyRest(
     && Option.isNone(workspace.help)
   then
     match frontRef(state) with
-    | Some(_) when valuesUp(state) ->
-      continue(valuesStepped(state) |> Option.withDefault(state))
+    | Some(_) when valuesUp(state) -> continue(valuesStepped(state) |> Option.withDefault(state))
     | Some(ref) -> continue(runsOpened(state, ref))
     | None -> continue(state)
   else if

@@ -105,8 +105,7 @@ let recordedLoopPasses(traceID: String): List<(String * Int64)> =
 /// Microseconds <param traceID> spent running package code: the sum over the functions it went
 /// through, so a nested call counts once per caller. 0 when none were kept.
 let codeUs(traceID: String): Int64 =
-  (query(TraceQuery.CostIn(traceID))).totals
-  |> List.fold(0, fun(acc, (_, _, us, _)) -> acc + us)
+  (query(TraceQuery.CostIn(traceID))).totals |> List.fold(0, fun(acc, (_, _, us, _)) -> acc + us)
 
 
 /// Just the names of `fnsWithHashes`.

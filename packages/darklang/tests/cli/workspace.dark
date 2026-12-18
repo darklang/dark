@@ -4043,7 +4043,6 @@ test workspaceCtrlTWithoutRunsSaysSo =
   let pressed = press(page, Cli.Stdin.Key.Key.T, ctrl)
   Test.all(
     [ Option.isNone(pressed.onboarding.workspace.help) |> Test.equal(true)
-
       pressed.message |> Test.equal("no runs yet: call swap from the prompt") ])
 
 

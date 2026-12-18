@@ -99,7 +99,6 @@ let groupedRuns(
             + "  "
 
           let detail = runDetail(name, row, root)
-
           (Cli.Tui.Text.clipMarked(lead + detail, width), Some(row.id)))
 
       [ ("", None), (heading, None), ("", None), ...rows ]
