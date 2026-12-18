@@ -113,8 +113,69 @@ want "dropped SGate.T.draft" "delete's answer stays in the scrollback"
 noRuntimeError
 close; wait
 
+# A secret's page: Tab gives it the keys. s sets a new value, d drops the older one, v reveals and c
+# copies, each after typing the name; the page reads the value again when the terminal comes back.
+# Wide, so the footer's notices are not cut short.
+set stty_init "rows 40 cols 160"
+spawn $exe
+want "Run code or a command" "the workspace for a secret"
+press "view SGate.T.token\r"
+want "tab, then" "the secret's page offers its keys"
+press "\t"
+want "v reveal" "Tab focuses the secret's page"
+press "s"
+want "value for SGate.T.token" "s asks for a value on the real terminal"
+press "sgate-second-2222\r"
+want "v2 set here" "s sets it"
+press " "
+want "v2 …2222, set" "the page shows the new value"
+press "d"
+want "dropped SGate.T.token v1" "d drops the older version"
+press "v"
+want "Type token to go on" "v asks for the name first"
+press "token\r"
+want "sgate-second-2222" "v reveals it"
+press "\r"
+want "any key goes back" "Enter hides it"
+press " "
+want "reveal  v2" "the page lists the reveal under last uses"
+press "c"
+want "Type token to go on" "c asks for the name first"
+press "token\r"
+want "clears in" "c copies it"
+press "\r"
+want "clipboard cleared" "Enter clears the clipboard"
+press " "
+want "copy  v2" "the page lists the copy under last uses"
+noRuntimeError
+close; wait
+
+# ^x edits the secret in front; ^k's "new secret" starts the line that declares one.
+spawn $exe
+want "Run code or a command" "the workspace for editing a secret"
+press "view SGate.T.token\r"
+want "tab, then" "the secret's page again"
+press "\x18"
+# One frame paints the header and the source in no set order, and the keyword comes coloured.
+set source {secret(\x1b\[[0-9;]*m)* +(\x1b\[[0-9;]*m)*token}
+want "Editing SGate\\.T\\.token.*$source|$source.*Editing SGate\\.T\\.token" \
+  "^x opens the secret's declaration in the editor"
+close; wait
+
+spawn $exe
+want "palette" "the workspace for a new secret"
+press "\x0b"
+want "declare a trait" "the palette"
+press "new secret"
+want "declare one and set its value" "the palette finds new secret"
+press "\r"
+want "secrets set" "new secret starts the line"
+noRuntimeError
+close; wait
+set stty_init ""
+
 # `dark tour` opens the checklist.
 spawn $exe tour
 want "the basics" "the tour's checklist"
 noRuntimeError
-quit "workspace: the glance, conflicts, branches, review, the palette, a hand-off and the tour all render."
+quit "workspace: the glance, conflicts, branches, review, the palette, a hand-off, a secret's keys and the tour all render."

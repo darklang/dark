@@ -318,7 +318,27 @@ module Test =
   let getLocationsEverNamed branch = getItemLocationsEverNamed branch "test"
 
 module Secret =
-  let find branch = findItem branch "secret"
+  /// The secrets `dark delete` took away, by name and content: deprecated as Harmful there. That
+  /// name no longer resolves to them; a secret declared there again does.
+  let private deletedAt
+    (branch : PT.BranchId)
+    : Set<string * string * string * string> =
+    Deprecations.deprecatedNames branch
+    |> List.filter (fun r ->
+      r.kind = "secret" && Option.exists Deprecations.isHarmful r.blob)
+    |> List.map (fun r -> (r.owner, r.modules, r.name, r.hash))
+    |> Set.ofList
+
+  let private isDeleted
+    (deleted : Set<string * string * string * string>)
+    (l : PT.ItemLocation)
+    (Hash h)
+    =
+    Set.contains (l.owner, String.concat "." l.modules, l.name, h) deleted
+
+  let find (branch : PT.BranchId) (location : PT.ItemLocation) : Option<Hash> =
+    findItem branch "secret" location
+    |> Option.filter (fun h -> not (isDeleted (deletedAt branch) location h))
   let get = getItem "package_secrets" "hash" BS.PT.PackageSecret.deserialize
   let getLocations branch = getItemLocations branch "secret"
   let getLocationsEverNamed branch = getItemLocationsEverNamed branch "secret"
@@ -338,12 +358,14 @@ module Secret =
           read.int64 "draft" <> 0L,
           (read.int64 "seq", read.string "item_hash", read.string "item_type"))))
     let chain = Layers.chainOf branch
+    let deleted = deletedAt branch
     rows
     |> List.groupBy fst
     |> Map.toList
     |> List.choose (fun (loc, entries) ->
       match Layers.pick chain (entries |> List.map snd) with
-      | Some(_, h, "secret") when h <> "" -> Some(loc, Hash h)
+      | Some(_, h, "secret") when h <> "" && not (isDeleted deleted loc (Hash h)) ->
+        Some(loc, Hash h)
       | _ -> None)
 
 

@@ -266,6 +266,7 @@ let private originOf (uri : System.Uri) =
 /// origin only, as an `Authorization` does; query pieces to the first url only; a body while the
 /// hop keeps the first's method. Each secret has to be granted for the hop's host.
 let private withSecrets
+  (deleted : SecretRef -> bool)
   (check : SecretRef -> Option<SecretUse.Target> -> unit)
   (note : string -> Option<SecretUse.Target> -> List<SecretUse.Use> -> unit)
   (vault : Lazy<Result<Vault.Vault, string>>)
@@ -282,7 +283,7 @@ let private withSecrets
       | true, origin -> originOf origin = originOf here
       | _ -> false
     let target = Some(Permissions.SecretTarget.Host(here.IdnHost.ToLowerInvariant()))
-    let render pieces = SecretUse.render check vault target pieces
+    let render pieces = SecretUse.render deleted check vault target pieces
     let text sink pieces =
       render pieces
       |> Result.bind (fun (bytes, uses) ->
@@ -395,7 +396,14 @@ let private sendOnce
           | Some(first, parts) ->
             let check (s : SecretRef) target =
               PermissionCheck.requireSecret state vm access s.name target
-            withSecrets check (SecretUse.note state) vault parts first out
+            withSecrets
+              (SecretUse.isDeleted state)
+              check
+              (SecretUse.note state)
+              vault
+              parts
+              first
+              out
         match prepared with
         | Error e -> failed (RequestError.secretToDT e)
         | Ok out ->

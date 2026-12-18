@@ -331,7 +331,8 @@ let getDeprecatedTraitImplHashesFor (branchId : PT.BranchId) : Set<string> =
   |> Set.ofList
 
 
-/// Function hashes blocked by deprecations visible on <param branch>.
+/// Function and secret hashes blocked by deprecations visible on <param branch>: a harmful fn, or
+/// a deleted secret.
 ///
 /// Synchronous on purpose: `PackageManager.isHarmful` answers before every package call and
 /// cannot wait. It used to block on the async form below with `Async.RunSynchronously`, which
@@ -344,7 +345,9 @@ let getHarmfulFnHashesSync (branch : PT.BranchId) : Set<Hash> =
   |> List.choose (fun r ->
     match r.blob with
     | Some blob when
-      r.kind = PT.ItemKind.Fn.toString () && Deprecations.isHarmful blob
+      (r.kind = PT.ItemKind.Fn.toString ()
+       || r.kind = PT.ItemKind.Secret.toString ())
+      && Deprecations.isHarmful blob
       ->
       Some(Hash r.hash)
     | _ -> None)

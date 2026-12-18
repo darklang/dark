@@ -228,13 +228,19 @@ let handleWorkspaceDialog(
   | Quit(_) -> closed
 
 
+/// Hand the terminal to <param line>, shown in the scrollback as if typed.
+let launchEchoed(state: State, line: String): Step =
+  let echo = Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + line
+  Step.Launch(onboardingLogged(state, [ echo, "" ]), line)
+
+
 /// A key on a focused secret page. Each reads or shows the value, so it gets the terminal, the way
 /// `dark secrets` does at a shell; `d` drops the version kept from before the last set.
 let secretAction(state: State, name: String, action: String): Step =
   match action with
-  | "s" -> Step.Launch(state, "secrets set " + name)
-  | "v" -> Step.Launch(state, "secrets reveal " + name)
-  | "c" -> Step.Launch(state, "secrets copy " + name)
+  | "s" -> launchEchoed(state, "secrets set " + name)
+  | "v" -> launchEchoed(state, "secrets reveal " + name)
+  | "c" -> launchEchoed(state, "secrets copy " + name)
   | "d" ->
     match Secrets.declaration(state.branchId, name) with
     | Ok(d) ->

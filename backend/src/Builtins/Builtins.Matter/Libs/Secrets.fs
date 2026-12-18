@@ -54,7 +54,6 @@ let private readValue () : byte[] =
         | _ :: rest -> typed rest
       | _ -> typed (key.KeyChar :: chars)
     let chars = typed [] |> List.rev |> Array.ofList
-    System.Console.Error.WriteLine()
     System.Text.Encoding.UTF8.GetBytes(System.String chars)
 
 let private change
@@ -363,7 +362,9 @@ let fns () : List<BuiltInFn> =
             | _ -> incorrectArgs ()
           let ok = SecretUse.signedKT ()
           let error = SecretUse.useErrorKT ()
-          match SecretUse.render check vault None pieces with
+          match
+            SecretUse.render (SecretUse.isDeleted state) check vault None pieces
+          with
           | Error e -> Dval.resultError ok error (SecretUse.useErrorToDT e)
           | Ok(key, uses) ->
             SecretUse.note state "hmac" None uses

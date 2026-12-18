@@ -16,6 +16,7 @@ type Target = Permission.SecretTarget
 /// Why a use failed. Never holds a value; Dark words it.
 type UseError =
   | NotSet of SecretRef
+  | Deleted of SecretRef
   | BadValue of SecretRef * version : int64 * problem : string
   | VaultUnreadable of string
 
@@ -86,7 +87,12 @@ let field (value : byte[]) (path : List<string>) : Result<byte[], string> =
 
 /// <param pieces> as bytes, and the versions used. Each secret has to be granted for
 /// <param target> here; a refused grant raises, as every other permission does.
+/// Whether <param s> was deleted (`dark delete`): its uses fail.
+let isDeleted (state : ExecutionState) (s : SecretRef) : bool =
+  state.fns.isHarmful state.branchId s.hash
+
 let render
+  (deleted : SecretRef -> bool)
   (check : SecretRef -> Option<Target> -> unit)
   (vault : Lazy<Result<Vault.Vault, string>>)
   (target : Option<Target>)
@@ -101,6 +107,8 @@ let render
         | Ok(chunks, uses) ->
           match piece with
           | Plain s -> Ok(System.Text.Encoding.UTF8.GetBytes s :: chunks, uses)
+          | Value s
+          | Field(s, _) when deleted s -> Error(Deleted s)
           | Value s
           | Field(s, _) ->
             check s target
@@ -313,6 +321,7 @@ let useErrorToDT (e : UseError) : Dval =
   let case, fields =
     match e with
     | NotSet s -> "NotSet", [ DString s.name ]
+    | Deleted s -> "Deleted", [ DString s.name ]
     | BadValue(s, version, problem) ->
       "BadValue", [ DString s.name; DInt64 version; DString problem ]
     | VaultUnreadable message -> "VaultUnreadable", [ DString message ]

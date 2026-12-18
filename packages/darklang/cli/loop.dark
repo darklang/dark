@@ -117,6 +117,7 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
       // Read a key instead of a line so Ctrl+C also returns to the workspace.
       let _ = Cli.Stderr.write(Cli.UI.Colors.dimText("\n-- any key goes back --"))
       let (_, input) = Cli.Stdin.readKey(launched.input)
+      let _ = Cli.Stderr.write("\n")
       // Pop the saved page only if the command left the stack at the expected depth.
       let resumed = Page.SubApp(newApp.onResume(printed))
       if List.length(launched.pageStack) == List.length(state.pageStack) + 1 then
