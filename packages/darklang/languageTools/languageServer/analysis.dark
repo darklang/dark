@@ -175,6 +175,7 @@ let reportedElsewhere(issue: AtRestTypeChecker.Issue): Bool =
 /// A checker finding as a diagnostic. A match that misses a case carries the case it misses, for
 /// the quick fix that adds it.
 let issueDiagnostic(
+  branchId: Uuid,
   severity: Lsp.Severity,
   r: Parser.Range,
   issue: AtRestTypeChecker.Issue)
@@ -184,7 +185,7 @@ let issueDiagnostic(
       severity,
       r,
       Some(AtRestTypeChecker.issueCodeToString(issue.code)),
-      AtRestTypeChecker.issueToString(issue))
+      Cli.Packages.AtRestCheck.issueMessage(branchId, [], [], issue))
 
   match issue.context with
   | UncoveredPattern(Some(missing)) ->
@@ -195,6 +196,7 @@ let issueDiagnostic(
 /// The at-rest checker's findings for the document's declarations, each on the declaration it
 /// is about (or the whole file when no declaration matches).
 let checkerDiagnostics(
+  branchId: Uuid,
   whole: Parser.Range,
   srcs: List<ItemSource>,
   report: AtRestTypeChecker.Report)
@@ -210,7 +212,7 @@ let checkerDiagnostics(
       issues
       |> List.filter(fun i -> Bool.not(reportedElsewhere(i)))
       |> List.map(fun i ->
-        rangesFor(item.item) |> List.map(fun r -> issueDiagnostic(severity, r, i)))
+        rangesFor(item.item) |> List.map(fun r -> issueDiagnostic(branchId, severity, r, i)))
       |> List.flatten
 
     List.concat(
@@ -224,7 +226,7 @@ let checkerDiagnostics(
 
   let fileWarnings =
     if List.isEmpty(report.items) then
-      List.map(report.warnings, fun i -> issueDiagnostic(Lsp.Severity.Warning, whole, i))
+      List.map(report.warnings, fun i -> issueDiagnostic(branchId, Lsp.Severity.Warning, whole, i))
     else
       []
 
@@ -479,7 +481,7 @@ let analyseWhole(session: Session, doc: Document): Analysis =
             List.flatten(
               [ syntaxDiagnostics
                 names
-                checkerDiagnostics(sf.range, srcs, report)
+                checkerDiagnostics(branchId, sf.range, srcs, report)
                 approvals(branchId, doc) ])
           typeHints = typeHints(branchId, file, srcs, report)
           ops = ops
@@ -755,7 +757,7 @@ let analyseFn(
                       outside(d.range.start.line) |> Option.map(fun by -> shiftDiagnostic(d, by)))
 
                     names
-                    checkerDiagnostics(whole, srcs, freshReport) ])
+                    checkerDiagnostics(branchId, whole, srcs, freshReport) ])
               typeHints =
                 List.concat(
                   prev.typeHints
