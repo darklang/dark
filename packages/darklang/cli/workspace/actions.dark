@@ -183,9 +183,11 @@ let conflictResolved(state: State, id: String, choice: ConflictChoice): State =
       showNotice(state, "That version is unavailable.", MessageKind.Refused)
     else
       let (next, _code) = commandAction(state, "conflicts", args)
-      match next.onboarding.workspace.browser with
-      | Some(page) -> browserReloaded(next, page)
-      | None -> next
+      match next.onboarding.workspace.browser, next.onboarding.workspace.review with
+      | Some(page), _ -> browserReloaded(next, page)
+      // After resolving a conflict, refresh the draft and the remaining conflicts.
+      | None, Some(_) -> reviewRefreshed(next)
+      | None, None -> next
 
 
 let traceDeleted(state: State, id: String): State =

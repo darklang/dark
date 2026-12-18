@@ -33,7 +33,8 @@
 ///   form.dark               forms for new functions, types, values, traits and impls
 ///   palette.dark            the command palette (^k)
 ///   review.dark             reviewing and committing what changed (^r)
-///   settings.dark           permissions, approvals and config (^g)
+///   settings.dark           editing config, permissions and approvals (^g)
+///   settings-view.dark      settings list, editor and permission review
 ///   experiment*.dark        EXPERIMENT, to be removed (`dark experiment`)
 module Darklang.Cli.Workspace
 
@@ -137,6 +138,16 @@ let component(): Component.Component<State> =
 
 // ── CLI command entry ──
 
+/// Use the configured workspace name, falling back to the hostname.
+let workspaceInstanceName(): String =
+  match LanguageTools.LocalStore.configGet("instance.name") with
+  | Some(name) when name != "" -> name
+  | _ ->
+    match Cli.Sys.hostname() with
+    | Ok(h) -> h
+    | Error(_) -> "this-machine"
+
+
 /// Build a fresh workspace state.
 ///
 /// Separate from `execute` so a state can be constructed without taking over the terminal, which is what
@@ -199,16 +210,7 @@ let launch(cliState: AppState, _args: List<String>, startIn: Ux, layout: ScreenL
     { cliState with isExiting = true, exitCode = 1 }
   | Available ->
     let branchId = cliState.currentBranchId
-    // Instance name: config override wins, else the machine hostname, else a safe fallback. Config-adjustable.
-    // Asking also makes this instance's `instance.id` the first time (the runtime's, not ours).
-    let instanceName =
-      match LanguageTools.LocalStore.configGet("instance.name") with
-      | Some(name) when name != "" -> name
-      | _ ->
-        match Cli.Sys.hostname() with
-        | Ok(h) -> h
-        | Error(_) -> "this-machine"
-
+    let instanceName = workspaceInstanceName()
     let draft = SCM.Draft.read(branchId)
     let state = initialStateFrom(branchId, cliState.accountID, instanceName, draft)
     let state = paneSizesLoaded(switchUx(withLayout(state, layout), startIn))

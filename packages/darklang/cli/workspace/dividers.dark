@@ -20,14 +20,29 @@ let paneSizesLoaded(state: State): State =
     | Ok(sizes) ->
       withWorkspace(
         state,
-        { state.onboarding.workspace with treeCols = sizes.tree, panelCols = sizes.panel })
+        { state.onboarding.workspace with
+            treeCols = sizes.tree
+            panelCols = sizes.panel
+            reviewCols = sizes.review
+            reviewFilter =
+              if sizes.hideTests == Some(true) then
+                ReviewFilter.CodeOnly
+              else
+                ReviewFilter.AllChanges })
     | Error(_) -> state
   | None -> state
 
 
 let paneSizesKept(state: State): State =
   let w = state.onboarding.workspace
-  match Json.checkedSerialize<PaneSizes>(PaneSizes { tree = w.treeCols, panel = w.panelCols }) with
+  let sizes =
+    PaneSizes
+      { tree = w.treeCols
+        panel = w.panelCols
+        review = w.reviewCols
+        hideTests = Some(w.reviewFilter == ReviewFilter.CodeOnly) }
+
+  match Json.checkedSerialize<PaneSizes>(sizes) with
   | Ok(text) ->
     let _ = LanguageTools.LocalStore.configSet(paneSizesKey, text)
     state
@@ -71,14 +86,18 @@ let sideWidths(state: State, cols: Int64): (Int64 * Int64) =
 let dividers(state: State, body: Cli.UI.Layout.Region): List<(Divider * Int64)> =
   let w = state.onboarding.workspace
   if
-    Option.isSome(w.review)
-    || Option.isSome(w.browser)
+    Option.isSome(w.browser)
     || Option.isSome(w.dialog)
     || Option.isSome(w.palette)
     || w.searching
     || body.rows < 8
   then
     []
+  else if Option.isSome(w.review) then
+    if reviewStacked(body) then
+      []
+    else
+      [ (Divider.ReviewEdge, reviewListCols(state, body) + 1) ]
   else
     let (left, right) = sideWidths(state, body.cols)
     let tree = if left > 0 then [ (Divider.TreeEdge, left) ] else []
@@ -97,10 +116,13 @@ let dividerAt(
   : Option<(Divider * Int64)> =
   match cellIn(body, ev) with
   | None -> None
-  | Some((_, x)) ->
+  | Some((row, x)) ->
     dividers(state, body)
     |> List.findFirst(fun((edge, col)) ->
-      x == col || x == (if edge == Divider.TreeEdge then col - 1 else col + 1))
+      match edge with
+      | ReviewEdge -> row >= reviewBodyRow && abs(x - col) <= 1
+      | TreeEdge -> x == col || x == col - 1
+      | PanelEdge -> x == col || x == col + 1)
     |> Option.map(fun((edge, col)) -> (edge, x - col))
 
 
@@ -129,6 +151,7 @@ let resizePane(state: State, body: Cli.UI.Layout.Region, edge: Divider, column: 
   let (left, right) = sideWidths(state, body.cols)
   let x = column + 1 - body.left
   match edge with
+  | ReviewEdge -> reviewResized(state, body, x - 1)
   | TreeEdge when left > 0 ->
     let width = paneWidth(x, treeMinCols, body.cols, right)
     if width == left then
@@ -153,7 +176,9 @@ val borderStep = 4
 let borderNudgedIn(state: State, body: Cli.UI.Layout.Region, by: Int64): State =
   let w = state.onboarding.workspace
   let (left, right) = sideWidths(state, body.cols)
-  if left > 0 && (state.onboarding.tree.focused || right == 0) then
+  if Option.isSome(w.review) then
+    reviewResized(state, body, reviewListCols(state, body) + by)
+  else if left > 0 && (state.onboarding.tree.focused || right == 0) then
     withWorkspace(
       state,
       { w with treeCols = Some(paneWidth(left + by, treeMinCols, body.cols, right)) })

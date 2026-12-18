@@ -1,0 +1,244 @@
+/// Show starter commands in the empty workspace. Users can click a command or
+/// select it with the arrow keys and press Enter.
+module Darklang.Cli.Workspace
+
+/// Each terminal row holds two rows of pixels. `p` is purple, `b` is blue and `.` is empty.
+val splashMarkLarge =
+  [ ".pppp.......bbbb."
+    "pppppp.....bbbbbb"
+    "pppppp.....bbbbbb"
+    "pppppp.....bbbbbb"
+    "pppppp.....bbbbbb"
+    ".pppp......bbbbbb"
+    "...........bbbbbb"
+    "...........bbbbbb"
+    ".pppp......bbbbbb"
+    "pppppp.....bbbbbb"
+    "pppppp.....bbbbbb"
+    "pppppp.....bbbbbb"
+    "pppppp.....bbbbbb"
+    ".pppp.......bbbb."
+    "................."
+    "................."
+    ".b..........pppp."
+    "..bb.......pppppp"
+    "....b......pppppp"
+    "....b......pppppp"
+    "..bb.......pppppp"
+    ".b..........pppp." ]
+
+
+/// Smaller logo for shorter panes.
+val splashMarkSmall =
+  [ ".pp.....bb."
+    "pppp...bbbb"
+    "pppp...bbbb"
+    ".pp....bbbb"
+    ".......bbbb"
+    ".......bbbb"
+    ".pp....bbbb"
+    "pppp...bbbb"
+    "pppp...bbbb"
+    ".pp.....bb."
+    "..........."
+    "..........."
+    ".b......pp."
+    "..bb...pppp"
+    "..bb...pppp"
+    ".b......pp." ]
+
+
+/// Logo colours.
+val splashPurple = "\e[38;2;143;94;161m"
+
+
+val splashBlue = "\e[38;2;109;116;197m"
+
+
+/// Draw two pixels in one terminal cell using a full or half block.
+let splashCell(top: Char, bottom: Char): String =
+  let ink(pixel: Char): String = if pixel == 'b' then splashBlue else splashPurple
+  match top == '.', bottom == '.' with
+  | true, true -> " "
+  | false, true -> Cli.UI.Colors.colorize(ink(top), "▀")
+  | true, false -> Cli.UI.Colors.colorize(ink(bottom), "▄")
+  | false, false -> Cli.UI.Colors.colorize(ink(top), "█")
+
+
+/// Combine each pair of pixel rows into one terminal row.
+let splashMarkRows(pixels: List<String>): List<String> =
+  List.chunkBySize(pixels, 2)
+  |> Result.withDefault([])
+  |> List.map(fun pair ->
+    match pair with
+    | [top, bottom] ->
+      match List.zip(String.toList(top), String.toList(bottom)) with
+      | Ok(cells) ->
+        cells
+        |> List.map(fun((t, b)) -> splashCell(t, b))
+        |> String.join("")
+      | Error(_) -> ""
+    | _ -> "")
+
+
+/// Starter commands and their descriptions.
+val splashItems =
+  [ ("tour", "a short tour, one step at a time")
+    ("docs", "the language, by topic")
+    ("help", "every command, and what it does")
+    ("fn", "make a function: name, parameters, body") ]
+
+
+/// Maximum width of the command list.
+val splashListCols = 56
+
+
+/// A row in the prompt pane, with a command index for rows that can be selected.
+type SplashRow =
+  { row: Int64
+    col: Int64
+    cols: Int64
+    text: String
+    item: Option<Int64> }
+
+
+/// Show the splash screen only when the workspace is empty and no overlay is open.
+let splashShown(state: State): Bool =
+  let o = state.onboarding
+  let w = o.workspace
+  state.ux == Ux.Workspace
+  && Bool.not(isExperiment(state))
+  && List.isEmpty(o.log)
+  && o.field.text == ""
+  && o.confirm == ""
+  && List.isEmpty(w.completions)
+  && Bool.not(w.searching)
+  && Option.isNone(w.help)
+  && Option.isNone(w.settings)
+  && Option.isNone(w.form)
+  && Option.isNone(w.edit)
+  && Option.isNone(w.review)
+  && Option.isNone(w.palette)
+  && Option.isNone(w.dialog)
+
+
+/// Move the selection and wrap at either end of the list.
+let splashMoved(state: State, by: Int64): State =
+  let count = List.length(splashItems)
+  let next = state.onboarding.workspace.splashPick + by
+  let pick = Int64.checkedMod(next, count) |> Result.withDefault(0)
+  withWorkspace(state, { state.onboarding.workspace with splashPick = pick })
+
+
+/// The selected command.
+let splashLine(state: State): String =
+  match List.getAt(splashItems, state.onboarding.workspace.splashPick) with
+  | Some((line, _)) -> line
+  | None -> "tour"
+
+
+/// Highlight the selected command and align its description to the right if it fits.
+let splashItemText(i: Int64, pick: Int64, cols: Int64): String =
+  let (line, why) = List.getAt(splashItems, i) |> Option.withDefault(("", ""))
+  let picked = i == pick
+  let lead = if picked then Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "▸ ") else "  "
+  let name = if picked then Cli.UI.Colors.boldText(line) else line
+  let used = 2 + String.displayWidth(line)
+  let whyShown = if cols - used - 2 >= String.displayWidth(why) then why else ""
+  let gap = max(1, cols - used - String.displayWidth(whyShown))
+  let text = lead + name + String.padEnd("", ' ', gap) + Cli.UI.Colors.dimText(whyShown)
+  if picked then withShade(backgroundShade, text, cols) else text
+
+
+/// Use the same layout for drawing and clicks. Centre the commands below the prompt
+/// and beside any open panel. On short screens, drop the logo before the keyboard hints.
+let splashRows(
+  state: State,
+  region: Cli.UI.Layout.Region,
+  inner: Cli.UI.Layout.Region,
+  promptRow: Int64)
+  : List<SplashRow> =
+  let cols =
+    if panelUp(state) then
+      min(inner.cols, (panelRegion(state, region)).left - inner.left - 1)
+    else
+      inner.cols
+
+  let width = min(cols, splashListCols)
+  if Bool.not(splashShown(state)) || width < 20 then
+    []
+  else
+    let pick = state.onboarding.workspace.splashPick
+    let listLeft = (cols - width) / 2
+    let centred(text: String): (String * Int64 * Option<Int64>) =
+      (text, max(0, (cols - Cli.Tui.Text.styledWidth(text)) / 2), None)
+
+    let blank = ("", 0, None)
+    let mark(pixels: List<String>): List<(String * Int64 * Option<Int64>)> =
+      splashMarkRows(pixels) |> List.map(fun l -> centred(l))
+
+    let label = (Cli.UI.Colors.dimText("  Start here   ↑↓ choose · ⏎ runs it"), listLeft, None)
+    let items =
+      splashItems
+      |> List.indexedMap(fun(i, _) -> (splashItemText(i, pick, width), listLeft, Some(i)))
+
+    let keys =
+      centred(
+        Frame.formatHints(
+          [ ("^k", "actions")
+            ("/", "search")
+            ("^p", "packages")
+            ("^r", "review")
+            ("?", "every key") ]))
+
+    let rest = List.flatten([ [ label ], items, [ blank, keys ] ])
+    let large = List.flatten([ mark(splashMarkLarge), [ blank ], rest ])
+    let small = List.flatten([ mark(splashMarkSmall), [ blank ], rest ])
+    let first = promptRow + 2
+    let room = inner.rows - first
+    let lines =
+      [ large, small, rest, items ]
+      |> List.findFirst(fun choice -> List.length(choice) <= room)
+      |> Option.withDefault([])
+
+    // Centre vertically without covering the prompt.
+    let top = max(first, (inner.rows - List.length(lines)) / 2)
+    lines
+    |> List.indexedMap(fun(i, entry) ->
+      let (text, col, item) = entry
+      SplashRow
+        { row = top + i
+          col = col
+          cols = if Option.isSome(item) then width else Cli.Tui.Text.styledWidth(text)
+          text = text
+          item = item })
+    |> List.filter(fun r -> r.text != "")
+
+
+let renderSplash(
+  state: State,
+  region: Cli.UI.Layout.Region,
+  inner: Cli.UI.Layout.Region,
+  promptRow: Int64)
+  : List<Cli.UI.Layout.Span> =
+  splashRows(state, region, inner, promptRow)
+  |> List.map(fun r -> Cli.UI.Layout.at(inner, r.row, r.col, r.text))
+  |> List.flatten
+
+
+/// The command at the click position, if any.
+let splashClicked(
+  state: State,
+  body: Cli.UI.Layout.Region,
+  ev: Cli.Stdin.Mouse.Event)
+  : Option<String> =
+  let (_tree, inner) = onboardingPanes(state, body)
+  let (_shown, _guidance, promptRow) = onboardingLayout(state, inner)
+  match cellIn(inner, ev) with
+  | Some((row, column)) ->
+    splashRows(state, body, inner, promptRow)
+    |> List.findFirst(fun r -> r.row == row && column >= r.col && column < r.col + r.cols)
+    |> Option.andThen(fun r -> r.item)
+    |> Option.andThen(fun i -> List.getAt(splashItems, i))
+    |> Option.map(fun((line, _)) -> line)
+  | None -> None

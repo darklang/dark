@@ -182,23 +182,227 @@ let loadChangedItems(branchId: Uuid): List<BodyItem> =
   List.flatten([ conflictRows, changed, docEdited, removed ])
 
 
-let commitSummary(branchId: Uuid, hashStr: String, message: String): String =
-  // Fetch the 20 we show, not all of them: the seed commit holds ~17k ops, and deserializing every blob
-  // to display twenty of them freezes this pane for as long as that takes.
-  let opCount = SCM.PackageOps.opCountIn(hashStr)
-  let shown = SCM.PackageOps.opsInCommitLimited(hashStr, 20)
-  let opLines =
-    shown
-    |> List.map(fun op -> "  " + PrettyPrinter.ProgramTypes.PackageOp.packageOp(branchId, op))
-    |> String.join("\n")
+/// Age of the commit, or an empty string if its timestamp is invalid.
+let commitAgo(c: SCM.Commits.Commit): String =
+  match DateTime.parse(c.originTs) with
+  | Ok(at) -> ago(at)
+  | Error(_) -> ""
 
-  let more =
-    if opCount > 20 then
-      "\n\n  … and " + display(opCount - 20) + " more ops"
+
+/// Shorten the age to leave room for the commit message.
+let commitAgoShort(c: SCM.Commits.Commit): String =
+  match DateTime.parse(c.originTs) with
+  | Error(_) -> ""
+  | Ok(at) ->
+    let secs = DateTime.subtract(DateTime.now(), at) |> Duration.toSeconds
+    let per(n: Int64): String = display(Int64.checkedDivide(secs, n) |> Result.withDefault(0))
+    if secs < 60 then
+      "now"
+    else if secs < 3600 then
+      per(60) + "m"
+    else if secs < 86400 then
+      per(3600) + "h"
+    else if secs < 1209600 then
+      per(86400) + "d"
     else
-      ""
+      per(604800) + "w"
 
-  message + "  (" + display(opCount) + " ops)\n\n" + opLines + more
+
+/// Show the commit summary and changes from the first 50 operations, as in `dark show`.
+/// Summarise items that changed only because a dependency changed.
+let commitLines(branchId: Uuid, hashStr: String): List<String> =
+  match SCM.Commits.byHashPrefix(hashStr) with
+  | None -> [ Cli.UI.Colors.dimText("That commit is no longer in the store.") ]
+  | Some(c) ->
+    let dim(s: String): String = Cli.UI.Colors.dimText(s)
+    let opCount = SCM.PackageOps.opCountIn(c.hash)
+    let ops = SCM.PackageOps.opsInCommitLimited(c.hash, 50)
+    let rows = ops |> List.filterMap(fun op -> Commits.changeOf(branchId, c, op))
+    // A restored name counts as new if it was absent from the parent commit.
+    let restoredOf(op: LanguageTools.ProgramTypes.PackageOp): Option<(String * String * String)> =
+      let put(
+        location: LanguageTools.ProgramTypes.ItemLocation,
+        target: LanguageTools.ProgramTypes.Reference) =
+        let before =
+          if c.parent == "" then
+            None
+          else
+            SCM.PackageOps.bindingAsOfCommit(location, c.parent)
+
+        let change = if Option.isNone(before) then "new" else "restored"
+        Some(
+          (
+            Commits.kindOf(target),
+            PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location),
+            change))
+
+      match op with
+      | Decision(_, location, _, Override(target)) -> put(location, target)
+      | Decision(_, location, _, Restore(_, target, _)) -> put(location, target)
+      | _ -> None
+
+    let restored = ops |> List.filterMap(fun op -> restoredOf(op))
+    // List operations such as documentation changes separately. Each new version
+    // already appears under its name.
+    let others =
+      ops
+      |> List.filter(fun op ->
+        Option.isNone(Commits.changeOf(branchId, c, op))
+        && Option.isNone(restoredOf(op))
+        && (match op with
+            | AddFn(_) -> false
+            | AddType(_) -> false
+            | AddValue(_) -> false
+            | AddTest(_) -> false
+            | AddSecret(_) -> false
+            | AddTrait(_) -> false
+            | AddTraitImpl(_) -> false
+            | _ -> true))
+      |> List.map(fun op -> PrettyPrinter.ProgramTypes.PackageOp.packageOp(branchId, op))
+
+    let restoredLines =
+      restored
+      |> List.map(fun((kind, name, change)) ->
+        Changes.Line
+          { mark = if change == "new" then Changes.Mark.New else Changes.Mark.Changed
+            kind = kind
+            name = name
+            notes = [] })
+
+    let lines = List.concat(rows |> List.map(fun((line, _)) -> line), restoredLines)
+    let counts = Changes.counts(lines)
+    let meta =
+      [ SCM.Conflicts.shortHash(c.hash), commitAgo(c), String.join(counts, ", ") ]
+      |> List.filter(fun part -> part != "")
+      |> String.join(" · ")
+
+    let itemRow(change: String, kind: String, name: String, note: String): String =
+      "  "
+      + reviewChangeMark(change)
+      + " "
+      + reviewKindGlyph(kind)
+      + " "
+      + reviewName(name, Cli.UI.Focus.Unfocused)
+      + (if note == "" then "" else "  " + note)
+
+    let painted(hunk: String): String =
+      if String.startsWith(hunk, "+ ") then
+        Cli.UI.Colors.colorize(Cli.UI.Colors.purple, hunk)
+      else if String.startsWith(hunk, "- ") then
+        Cli.UI.Colors.colorize(Cli.UI.Colors.pink, hunk)
+      else
+        dim(hunk)
+
+    let itemRows =
+      rows
+      |> List.filter(fun((line, _)) -> line.mark != Changes.Mark.Followed)
+      |> List.map(fun((line, hunk)) ->
+        let was =
+          line.notes
+          |> List.findFirst(fun n -> String.startsWith(n, "was "))
+          |> Option.map(fun n -> String.dropFirst(n, 4))
+
+        let (change, glyphKind) =
+          match line.mark, was with
+          | New, _ -> ("new", line.kind)
+          | Changed, Some(_) -> ("renamed", line.kind)
+          | Changed, None -> ("edited", line.kind)
+          | Removed, _ -> ("removed", "removed")
+          | Followed, _ -> ("followed", line.kind)
+
+        let head =
+          itemRow(
+            change,
+            glyphKind,
+            line.name,
+            (match was with
+             | Some(old) -> dim("was ") + reviewName(old, Cli.UI.Focus.Unfocused)
+             | None -> ""))
+
+        // Show diffs for edits. The item page already shows the full source for new items.
+        let shown =
+          if change == "edited" then
+            hunk |> List.map(fun h -> "      " + painted(h))
+          else
+            []
+
+        List.prepend(shown, head))
+      |> List.flatten
+
+    let restoredRows =
+      restored
+      |> List.map(fun((kind, name, change)) ->
+        itemRow(
+          change,
+          kind,
+          name,
+          if change == "restored" then dim("back to an earlier version") else ""))
+
+    let followed =
+      rows
+      |> List.filter(fun((line, _)) -> line.mark == Changes.Mark.Followed)
+      |> List.map(fun((line, _)) -> line.name)
+
+    let followedRow =
+      match followed with
+      | [] -> []
+      | names ->
+        let first =
+          names
+          |> List.take(3)
+          |> String.join(", ")
+
+        let more =
+          if List.length(names) > 3 then
+            $", +{display(List.length(names) - 3)} more"
+          else
+            ""
+
+        [ "  "
+          + reviewChangeMark("followed")
+          + dim($" {display(List.length(names))} followed: {first}{more}") ]
+
+    let otherRows =
+      match others with
+      | [] -> []
+      | _ ->
+        let shown =
+          others
+          |> List.take(8)
+          |> List.map(fun o -> dim("  " + o))
+
+        let more = List.length(others) - 8
+        List.flatten(
+          [ if List.isEmpty(itemRows) && List.isEmpty(followed) && List.isEmpty(restored) then
+              []
+            else
+              [ "" ]
+
+            [ dim(
+                "  "
+                + display(List.length(others))
+                + (if List.length(others) == 1 then " other op" else " other ops")) ]
+
+            shown
+            if more > 0 then [ dim($"  +{display(more)} more") ] else [] ])
+
+    let capped =
+      if opCount > 50 then
+        [ ""
+          dim($"  read from the first 50 of {display(opCount)} ops · `dark show` has the rest") ]
+      else
+        []
+
+    List.flatten(
+      [ [ Cli.UI.Colors.boldText(if c.message == "" then "(no message)" else c.message)
+          dim(meta)
+          "" ]
+
+        itemRows
+        restoredRows
+        followedRow
+        otherRows
+        capped ])
 
 
 /// The diff of one draft binding against `previous`, its hashes before the draft (see
@@ -347,46 +551,96 @@ let referencesFrom(
   | None -> panelLines([ "(not found)" ])
   | Some((hash, loc, itemKind)) ->
     let fqn = String.join(List.append(page.modules, leaf), ".")
-    let section(label: String, items: List<Deps.Item>): List<PanelLine> =
+    // Align dependencies with the access block and list local code before the standard library.
+    let dim(s: String): String = Cli.UI.Colors.dimText(s)
+    let labelled(label: String, first: Bool): String =
+      if first then "  " + dim(Text.padEndToWidth(label, 11)) else "             "
+
+    let paint(code: String, text: String): String = "\e[" + code + "m" + text + Cli.UI.Colors.reset
+    let kindInk(k: LanguageTools.ProgramTypes.ItemKind): String =
+      match k with
+      | Fn -> "38;5;183"
+      | Type -> "38;5;151"
+      | Value -> "38;5;218"
+      | Trait -> "38;5;153"
+      | _ -> "38;5;250"
+
+    let section(
+      label: String,
+      items:
+        List<
+          (LanguageTools.ProgramTypes.Hash *
+           LanguageTools.ProgramTypes.ItemLocation *
+           LanguageTools.ProgramTypes.ItemKind)>,
+      nothing: String)
+      : List<PanelLine> =
       let count = List.length(items)
-      let heading = sectionHeading(label) + Cli.UI.Colors.dimText(" · " + display(count))
-      let rows =
-        List.take(items, referenceCap)
-        |> List.map(fun((location, k)) ->
+      let ordered =
+        items
+        |> List.sortBy(fun((_, location, _)) ->
           let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn(page.modules, location)
-          panelLabel("  ", name, "", panelItem(location, k)))
+          (if location.owner == "Darklang" then "1" else "0") + name)
+
+      let rows =
+        List.take(ordered, referenceCap)
+        |> List.indexedMap(fun(i, (itemHash, location, k)) ->
+          let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn(page.modules, location)
+          let before =
+            labelled(label, i == 0)
+            + paint(kindInk(k), changeIcon(LanguageTools.ProgramTypes.ItemKind.toString(k)))
+            + " "
+
+          let painted =
+            String.split(name, ".")
+            |> List.map(fun part -> paint("38;5;255", part))
+            |> String.join(paint("38;5;81", "."))
+
+          // Ignore colour codes when calculating the link position.
+          let start = String.length(Cli.Tui.Text.stripSgr(before))
+          PanelLine
+            { text =
+                before
+                + painted
+                + "  "
+                + paint("38;5;244", LanguageTools.ProgramTypes.hashToShort(itemHash))
+              links =
+                [ PanelLink
+                    { start = start
+                      end_ = start + String.length(name)
+                      target = panelItem(location, k) } ] })
 
       let note =
         if count == 0 then
-          [ Cli.UI.Colors.dimText("  (none)") ]
+          [ labelled(label, true) + dim(nothing) ]
         else if count > referenceCap then
-          [ Cli.UI.Colors.dimText(
-              "  + " + display(count - referenceCap) + " more · :deps " + fqn + " lists them all") ]
+          [ "             "
+            + dim(
+              "+ " + display(count - referenceCap) + " more · :deps " + fqn + " lists them all") ]
         else
           []
 
-      List.flatten([ panelLines([ heading ]), rows, panelLines(note) ])
+      List.concat(rows, panelLines(note))
 
     let source = LanguageTools.ProgramTypes.Reference.fromHashAndKind(hash, itemKind)
     let uses =
       match SCM.Deps.dependencyEdges(page.branchId, loc, source) with
-      | Ok(edges) -> section("uses", List.map(edges, fun((_, k, location)) -> (location, k)))
-      | Error(e) -> panelLines([ sectionHeading("uses"), Cli.UI.Colors.dimText("  " + e) ])
+      | Ok(edges) ->
+        section("uses", List.map(edges, fun((h, k, location)) -> (h, location, k)), "nothing")
+      | Error(e) -> panelLines([ labelled("uses", true) + dim(e) ])
 
     // Tests have their own section with results and run information.
     let callers =
-      dependents
-      |> List.filterMap(fun((_, location, k)) ->
-        if k == LanguageTools.ProgramTypes.ItemKind.Test then
-          None
-        else
-          Some((location, k)))
+      dependents |> List.filter(fun((_, _, k)) -> k != LanguageTools.ProgramTypes.ItemKind.Test)
 
-    // A secret uses nothing: it is a value, read at a sink.
+    // Secrets can have callers but no dependencies of their own.
     if itemKind == LanguageTools.ProgramTypes.ItemKind.Secret then
-      section("used by", callers)
+      section("used by", callers, "nothing yet")
     else
-      List.flatten([ uses, panelLines([ "" ]), section("used by", callers) ])
+      List.flatten(
+        [ panelLines([ sectionHeading("dependencies") ])
+          uses
+          panelLines([ "" ])
+          section("used by", callers, "nothing yet") ])
 
 
 /// Re-read the SCM picture when anything that could have moved it did.

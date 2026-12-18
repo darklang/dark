@@ -295,7 +295,8 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
   let (shown, tourRow, promptRow) = onboardingLayout(state, inner)
   let suggestion = onboardingSuggestion(o)
   let ghost =
-    if o.field.text == "" && suggestion != "" then
+    // Hide prompt suggestions while the splash screen offers commands.
+    if o.field.text == "" && suggestion != "" && Bool.not(splashShown(state)) then
       Cli.UI.Colors.dimText(suggestion + "    ⏎ runs · tab edits")
     else
       ""
@@ -336,7 +337,8 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
                onboardingGuidance(o)),
             inner.cols))
 
-        Cli.UI.Layout.at(inner, promptRow, 0, prompt) ])
+        Cli.UI.Layout.at(inner, promptRow, 0, prompt)
+        renderSplash(state, region, inner, promptRow) ])
 
   match treeRegion with
   | Some(tree) ->
@@ -378,7 +380,10 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
 let onboardingHints(state: State): String =
   match state.onboarding.workspace.dialog with
   | Some(Quit(from)) -> Frame.formatHints(dialogKeys(Dialog.Quit(from)))
-  | _ -> onboardingHintsRest(state)
+  | _ ->
+    match state.onboarding.workspace.settings with
+    | Some(page) -> settingsHints(page)
+    | None -> onboardingHintsRest(state)
 
 
 let onboardingHintsRest(state: State): String =

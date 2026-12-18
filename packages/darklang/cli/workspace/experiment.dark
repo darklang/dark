@@ -345,8 +345,7 @@ let experimentConsoleFocused(state: State): Bool =
     |> Option.map(fun p -> p.focused)
     |> Option.withDefault(false)
 
-  Bool.not(o.tree.focused || s.searching || pageFocused)
-  && (Option.isNone(s.settings) || o.field.text != "")
+  Bool.not(o.tree.focused || s.searching || pageFocused) && Option.isNone(s.settings)
 
 
 /// A position indicator for the current input destination, independent of color.
@@ -357,10 +356,10 @@ let experimentFocus(state: State): String =
     "Commit this change?"
   else if s.searching then
     "Search"
+  else if Option.isSome(s.settings) then
+    "Settings"
   else if o.tree.focused then
     if s.left == LeftTab.BranchesTab then "Branches" else "Packages"
-  else if Option.isSome(s.settings) && o.field.text == "" then
-    "Settings"
   else
     match s.help with
     | Some(page) when page.focused -> page.name

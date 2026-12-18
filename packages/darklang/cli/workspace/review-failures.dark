@@ -1,0 +1,365 @@
+/// Inspect failures without moving the selected change. A failing test may be hidden
+/// or missing from the draft.
+module Darklang.Cli.Workspace
+
+let reviewFailures(mode: ReviewMode): List<(String * Packages.Test.TestJson)> =
+  Dict.toEntries(mode.testResults)
+  |> List.map(fun((name, cases)) -> Review.failing(cases) |> List.map(fun r -> (name, r)))
+  |> List.flatten
+
+
+/// List changed dependencies first, then local functions the test calls directly.
+let reviewRelated(state: State, mode: ReviewMode, testName: String): List<String> =
+  let changed =
+    mode.changes
+    |> List.filter(fun c ->
+      c.kind != "test" && c.change != "removed" && List.contains(c.tests, testName))
+    |> List.map(fun c -> c.name)
+
+  let direct =
+    match Review.locatedKind(testName, "test") with
+    | None -> []
+    | Some((loc, kind)) ->
+      match SCM.Propagation.currentHash(state.branchId, loc) with
+      | None -> []
+      | Some(hash) ->
+        SCM.Deps.dependencyEdges(
+          state.branchId,
+          loc,
+          LanguageTools.ProgramTypes.Reference.fromHashAndKind(hash, kind))
+        |> Result.withDefault([])
+        |> List.filterMap(fun((_, k, target)) ->
+          if k == LanguageTools.ProgramTypes.ItemKind.Fn && target.owner == loc.owner then
+            Some(Deps.fqnOf(target))
+          else
+            None)
+
+  List.concat(changed, direct) |> List.unique
+
+
+let reviewInspectionSource(state: State, mode: ReviewMode, name: String): List<String> =
+  match List.findFirst(mode.changes, fun c -> c.name == name) with
+  | Some(c) when c.change == "edited" -> c.diff
+  | _ ->
+    match editableAt(state, name) |> Option.andThen(fun ref -> editSource(state, ref)) with
+    | Some((_, source)) -> SyntaxHighlighting.highlightCode(source) |> String.split("\n")
+    | None -> [ Cli.UI.Colors.dimText("Source unavailable") ]
+
+
+let reviewInspection(
+  state: State,
+  mode: ReviewMode,
+  testName: String,
+  result: Option<Packages.Test.TestJson>,
+  preferred: Option<String>)
+  : ReviewInspection =
+  let related = reviewRelated(state, mode, testName)
+  let at = List.findFirstIndex(related, fun n -> Some(n) == preferred) |> Option.withDefault(0)
+
+  let code =
+    List.getAt(related, at)
+    |> Option.map(fun n -> reviewInspectionSource(state, mode, n))
+    |> Option.withDefault([])
+
+  ReviewInspection
+    { testName = testName
+      result = result
+      testSource = reviewInspectionSource(state, mode, testName)
+      related = related
+      codeAt = at
+      codeSource = code
+      side = ReviewSide.TestSource }
+
+
+let reviewInspect(state: State, mode: ReviewMode, at: Int64): State =
+  match List.getAt(reviewFailures(mode), at) with
+  | None -> state
+  | Some((name, result)) ->
+    let preferred = List.getAt(mode.changes, mode.at) |> Option.map(fun c -> c.name)
+    let item = reviewInspection(state, mode, name, Some(result), preferred)
+    withReview(state, { mode with failureView = ReviewFailureView.Inspect(item), scroll = 0 })
+
+
+let reviewFocusedName(item: ReviewInspection): Option<String> =
+  match item.side with
+  | TestSource -> Some(item.testName)
+  | RelatedCode -> List.getAt(item.related, item.codeAt)
+
+
+/// Reload the test and related code after an edit. Discard the previous result.
+let reviewAfterEdit(state: State, name: String): State =
+  let refreshed = reviewRefreshed(state)
+  match state.onboarding.workspace.review, refreshed.onboarding.workspace.review with
+  | Some(old), Some(mode) ->
+    match old.failureView with
+    | Inspect(item) ->
+      let testName = if item.side == ReviewSide.TestSource then name else item.testName
+
+      let preferred =
+        if item.side == ReviewSide.RelatedCode then
+          Some(name)
+        else
+          List.getAt(item.related, item.codeAt)
+
+      let next = reviewInspection(refreshed, mode, testName, None, preferred)
+      let side = if List.isEmpty(next.related) then ReviewSide.TestSource else item.side
+      withReview(
+        refreshed,
+        { mode with failureView = ReviewFailureView.Inspect({ next with side = side }) })
+    | _ -> refreshed
+  | _ -> refreshed
+
+
+/// Rerun the whole test, including every table row. Keep the same case selected
+/// if it still fails. Otherwise show the first remaining failure.
+let reviewRerun(state: State, mode: ReviewMode, name: String): State =
+  let ran = reviewTestsRun(state, mode, [ name ])
+  match ran.onboarding.workspace.review with
+  | None -> ran
+  | Some(next) ->
+    let cases = Dict.get(next.testResults, name) |> Option.withDefault([])
+    let failed = Review.failing(cases)
+    let remaining = reviewFailures(next)
+    let view =
+      match mode.failureView with
+      | Inspect(item) when Bool.not(List.isEmpty(failed)) ->
+        let result =
+          match List.findFirst(failed, fun r ->
+                  Some(r.name) == Option.map(item.result, fun old -> old.name)) with
+          | Some(r) -> Some(r)
+          | None -> List.head(failed)
+
+        ReviewFailureView.Inspect({ item with result = result })
+      | Report(i) when Bool.not(List.isEmpty(remaining)) ->
+        ReviewFailureView.Report(min(i, List.length(remaining) - 1))
+      | _ when Bool.not(List.isEmpty(remaining)) -> ReviewFailureView.Report(0)
+      | _ -> ReviewFailureView.Closed
+
+    if next.note != "" || List.isEmpty(cases) then
+      withReview(
+        ran,
+        { next with failureView = mode.failureView, note = "Could not rerun " + name })
+    else
+      let note = if List.isEmpty(failed) then "✓ " + name + " passed" else ""
+      withReview(ran, { next with failureView = view, scroll = 0, note = note })
+
+
+let reviewFailureKey(
+  state: State,
+  mode: ReviewMode,
+  key: Cli.Stdin.Key.Key,
+  keyChar: Option<String>)
+  : State =
+  let show(view: ReviewFailureView): State =
+    withReview(state, { mode with failureView = view, scroll = 0, note = "" })
+
+  let failures = reviewFailures(mode)
+  if keyChar == Some("v") then
+    show(ReviewFailureView.Closed)
+  else if keyChar == Some("T") then
+    reviewTestsRun(state, mode, reviewTestNames(mode))
+  else
+    match mode.failureView with
+    | Closed -> state
+    | Report(at) ->
+      let move(by: Int64): State =
+        show(ReviewFailureView.Report(max(0, min(at + by, List.length(failures) - 1))))
+
+      match key with
+      | UpArrow -> move(0 - 1)
+      | DownArrow -> move(1)
+      | PageUp -> move(0 - 5)
+      | PageDown -> move(5)
+      | Enter -> reviewInspect(state, mode, at)
+      | Escape -> show(ReviewFailureView.Closed)
+      | _ when keyChar == Some("t") ->
+        match List.getAt(failures, at) with
+        | Some((name, _)) -> reviewRerun(state, mode, name)
+        | None -> state
+      | _ -> state
+    | Inspect(item) ->
+      let scroll(by: Int64): State =
+        let lower =
+          if item.side == ReviewSide.TestSource then
+            0
+          else
+            0 - List.length(item.testSource) - 8
+
+        withReview(state, { mode with scroll = max(lower, mode.scroll + by) })
+
+      match key with
+      | Escape ->
+        let at =
+          List.findFirstIndex(failures, fun((n, r)) -> n == item.testName && Some(r) == item.result)
+
+        match at with
+        | Some(i) -> show(ReviewFailureView.Report(i))
+        | None -> show(ReviewFailureView.Closed)
+      | UpArrow -> scroll(0 - 1)
+      | DownArrow -> scroll(1)
+      | PageUp -> scroll(0 - 10)
+      | PageDown -> scroll(10)
+      | Tab when Bool.not(List.isEmpty(item.related)) ->
+        let side =
+          if item.side == ReviewSide.TestSource then
+            ReviewSide.RelatedCode
+          else
+            ReviewSide.TestSource
+
+        show(ReviewFailureView.Inspect({ item with side = side }))
+      | LeftArrow | RightArrow when Bool.not(List.isEmpty(item.related)) ->
+        let count = List.length(item.related)
+        let by = if key == Cli.Stdin.Key.Key.RightArrow then 1 else -1
+        let at = Int64.checkedMod(item.codeAt + by, count) |> Result.withDefault(0)
+        match List.getAt(item.related, at) with
+        | Some(name) ->
+          let code = reviewInspectionSource(state, mode, name)
+          show(
+            ReviewFailureView.Inspect(
+              { item with codeAt = at, codeSource = code, side = ReviewSide.RelatedCode }))
+        | None -> state
+      | _ when keyChar == Some("e") ->
+        match reviewFocusedName(item) |> Option.andThen(fun n -> editableAt(state, n)) with
+        | Some(ref) -> editOpened(state, ref)
+        | None -> withReview(state, { mode with note = "Source is no longer available." })
+      | _ when keyChar == Some("t") -> reviewRerun(state, mode, item.testName)
+      | _ -> state
+
+
+/// Clicking a message selects its case. Keep the selected case in view.
+let reviewReportRows(mode: ReviewMode, at: Int64, rows: Int64): List<(String * Option<Int64>)> =
+  let failures = reviewFailures(mode)
+  let heading =
+    Cli.UI.Colors.boldText("Failed tests")
+    + Cli.UI.Colors.dimText("  " + display(at + 1) + "/" + display(List.length(failures)))
+
+  let entries =
+    failures
+    |> List.indexedMap(fun(i, (_, result)) ->
+      reviewFailureLines(result.name, result.messages)
+      |> List.indexedMap(fun(j, line) ->
+        let marker = if i == at && j == 0 then Cli.UI.Colors.boldText("▸") else " "
+        (marker + line, Some(i))))
+    |> List.flatten
+
+  let endAt =
+    entries
+    |> List.findFirstIndex(fun((_, i)) -> i == Some(at + 1))
+    |> Option.withDefault(List.length(entries))
+
+  let start = List.findFirstIndex(entries, fun((_, i)) -> i == Some(at)) |> Option.withDefault(0)
+  let header =
+    if mode.note == "" then
+      [ (heading, None), ("", None) ]
+    else
+      [ (heading, None), (mode.note, None) ]
+
+  let first = min(start, max(0, endAt - max(1, rows - List.length(header))))
+  List.concat(header, List.drop(entries, first))
+
+
+/// Split equality failures into expected and actual values. Leave other messages intact.
+let reviewDiagnostic(message: String): List<String> =
+  match String.stripPrefix(message, "expected ")
+        |> Option.andThen(fun s -> String.splitFirst(s, ", got ")) with
+  | Some((expected, actual)) ->
+    [ Cli.UI.Colors.dimText("  Expected  ") + expected
+      Cli.UI.Colors.dimText("  Actual    ") + traceNote(actual) ]
+  | None -> [ Cli.UI.Colors.dimText("  " + message) ]
+
+
+let reviewInspectionLines(
+  item: ReviewInspection,
+  cols: Int64,
+  rows: Int64,
+  scroll: Int64)
+  : List<String> =
+  let wrap(lines: List<String>): List<String> =
+    lines
+    |> List.map(fun s -> if s == "" then [ "" ] else Cli.Tui.Text.wrapAtColumn(s, cols))
+    |> List.flatten
+
+  let section(side: ReviewSide, label: String, source: List<String>): List<String> =
+    let heading =
+      if item.side == side then
+        Cli.UI.Colors.boldText("▸ " + label) + Cli.UI.Colors.dimText("   e edit")
+      else
+        Cli.UI.Colors.dimText("  " + label)
+
+    // Table rows have no source locations. Highlight a row only when its entire
+    // tuple appears on one line.
+    let row =
+      item.result
+      |> Option.andThen(fun r -> String.splitLast(r.name, " › "))
+      |> Option.map(Tuple2.second)
+      |> Option.withDefault("")
+
+    let code =
+      source
+      |> List.map(fun s ->
+        if
+          side == ReviewSide.TestSource
+          && String.startsWith(row, "(")
+          && String.endsWith(row, ")")
+          && String.contains(Cli.Tui.Text.stripSgr(s), row)
+        then
+          traceNote("› ") + s
+        else
+          "  " + s)
+
+    wrap(List.prepend(code, heading))
+
+  let summary =
+    match item.result with
+    | None -> [ Cli.UI.Colors.boldText("Saved") + " · t reruns this test" ]
+    | Some(r) ->
+      List.prepend(
+        List.map(r.messages, reviewDiagnostic) |> List.flatten,
+        traceNote("✗") + " " + Cli.UI.Colors.boldText(r.name))
+
+  let test = section(ReviewSide.TestSource, "Test · " + item.testName, item.testSource)
+  let code =
+    match List.getAt(item.related, item.codeAt) with
+    | None -> [ Cli.UI.Colors.dimText("  No related code found") ]
+    | Some(name) ->
+      let count = List.length(item.related)
+      let position = if count > 1 then " " + display(item.codeAt + 1) + "/" + display(count) else ""
+      section(ReviewSide.RelatedCode, "Code" + position + " · " + name, item.codeSource)
+
+  let before = List.flatten([ wrap(summary), [ "" ], test, [ "" ] ])
+  let lines = List.concat(before, code)
+  let last = max(0, List.length(lines) - rows)
+  let first =
+    if item.side == ReviewSide.RelatedCode then
+      min(last, List.length(before))
+    else
+      0
+
+  List.drop(lines, max(0, min(last, first + scroll)))
+
+
+let reviewFailurePane(mode: ReviewMode, detail: Cli.UI.Layout.Region): List<String> =
+  match mode.failureView with
+  | Closed -> []
+  | Report(at) -> reviewReportRows(mode, at, detail.rows) |> List.map(Tuple2.first)
+  | Inspect(item) ->
+    let lines = reviewInspectionLines(item, detail.cols, detail.rows, mode.scroll)
+    if mode.note == "" then lines else List.prepend(lines, mode.note)
+
+
+let reviewFailureHints(view: ReviewFailureView): String =
+  match view with
+  | Closed -> ""
+  | Report(_) ->
+    Frame.formatHints(
+      [ ("↑↓", "pick failure"), ("⏎", "inspect"), ("t", "rerun test"), ("esc", "back") ])
+  | Inspect(item) ->
+    let switch = if List.isEmpty(item.related) then [] else [ ("Tab", "test/code") ]
+    let cycle = if List.length(item.related) > 1 then [ ("←→", "related code") ] else []
+    let edit = if item.side == ReviewSide.TestSource then "edit test" else "edit code"
+    Frame.formatHints(
+      List.flatten(
+        [ switch
+          [ ("e", edit), ("t", "rerun test") ]
+          cycle
+          [ ("↑↓", "scroll"), ("esc", "back") ] ]))

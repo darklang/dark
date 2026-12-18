@@ -1,5 +1,20 @@
 module Darklang.Cli.Workspace
 
+/// Skip housekeeping commits and commits left empty after a package reload.
+let commitShown(c: SCM.Commits.Commit): Bool =
+  Bool.not(c.housekeeping) && SCM.PackageOps.opCountIn(c.hash) > 0
+
+
+/// Identify each row by its hash. Show the age and message in the list and the hash in the details.
+let commitRow(c: SCM.Commits.Commit): BodyItem =
+  let message = if c.message == "" then "(no message)" else Text.oneLineAt(120, c.message)
+  BodyItem
+    { name = c.hash
+      desc = Text.padEndToWidth(commitAgoShort(c), 5) + message
+      kind = "commit"
+      isModule = false }
+
+
 /// Keep row identities separate from their labels. Filtering or refreshing the list must
 /// never change which commit, conflict or process a preview refers to.
 let browserRows(branchId: Uuid, section: BrowserSection): List<BodyItem> =
@@ -8,9 +23,10 @@ let browserRows(branchId: Uuid, section: BrowserSection): List<BodyItem> =
 
   match section with
   | History ->
-    SCM.Commits.recent(30)
-    |> List.map(fun c ->
-      row(c.hash, String.first(c.hash, 8) + "  " + Text.oneLineAt(120, c.message), "commit"))
+    SCM.Commits.recent(60)
+    |> List.filter(fun c -> commitShown(c))
+    |> List.take(30)
+    |> List.map(fun c -> commitRow(c))
   | Conflicts ->
     SCM.Conflicts.pending(branchId)
     |> List.map(fun c ->
@@ -86,7 +102,7 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
         [ "Elsewhere on this machine", item.desc ]
       else
         List.prepend(processDetailLines(state.branchId, item), browserLabel(item))
-    | History -> String.splitOnNewline(commitSummary(state.branchId, item.name, item.desc))
+    | History -> commitLines(state.branchId, item.name)
     | Conflicts -> outputOf(state, "conflicts", [ "show", item.name ])
     | Traces -> String.splitOnNewline(traceDetail(state.branchId, item))
 
@@ -310,48 +326,6 @@ let browserScrolled(state: State, page: BrowserPage, by: Int64): State =
 
 
 /// The review screen and both browsers share the same tabs, each with its key.
-val reviewTabKeys = [ ("Review", "^r"), ("History", "h"), ("Conflicts", "f") ]
-
-
-/// Where each tab's label and key sit on the tab row: (label, from, exclusive end).
-let reviewTabSpots(): List<(String * Int64 * Int64)> =
-  let (spots, _end) =
-    reviewTabKeys
-    |> List.fold(([], 1), fun(acc, (label, key)) ->
-      let (sofar, start) = acc
-      let upTo = start + String.length(label) + 1 + String.length(key)
-      (List.append(sofar, (label, start, upTo)), upTo + 5))
-
-  spots
-
-
-let reviewTabs(active: String): String =
-  let tab(label: String, key: String): String =
-    (if label == active then
-       Cli.UI.Colors.boldText(label)
-     else
-       Cli.UI.Colors.dimText(label))
-    + " "
-    + Frame.keyChip(key)
-
-  " "
-  + (reviewTabKeys
-     |> List.map(fun((label, key)) -> tab(label, key))
-     |> String.join(Cli.UI.Colors.dimText("  ·  ")))
-  + Cli.UI.Colors.dimText("     tab cycles")
-
-
-let reviewTabClicked(state: State, column: Int64): State =
-  let hit =
-    reviewTabSpots() |> List.findFirst(fun((_label, from, upTo)) -> column >= from && column < upTo)
-
-  match hit with
-  | Some(("Review", _, _)) -> browserReview(state)
-  | Some(("History", _, _)) -> browserOpened(state, BrowserSection.History)
-  | Some(("Conflicts", _, _)) -> browserOpened(state, BrowserSection.Conflicts)
-  | _ -> state
-
-
 let builtinRowLabel(page: BrowserPage, at: Int64, row: BodyItem): String =
   let cursor = at == page.at
   if row.isModule then
@@ -410,9 +384,7 @@ let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.
     | Some(field) when Bool.not(page.filtering) -> " Filter: " + field.text + "    / edit"
     | Some(field) -> " / " + Cli.UI.TextField.renderInline(field, max(1, region.cols - 4))
     | None ->
-      if page.section == BrowserSection.History || page.section == BrowserSection.Conflicts then
-        reviewTabs(if page.section == BrowserSection.History then "History" else "Conflicts")
-      else if page.section == BrowserSection.Builtins then
+      if page.section == BrowserSection.Builtins then
         " / filter    →← open/close    ↑↓ select    PgUp/PgDn read"
       else
         " / filter    ↑↓ select    PgUp/PgDn read"
@@ -444,12 +416,6 @@ let browserMouse(
       | _ -> browserPicked(state, page, at)
     else
       browserPicked(state, page, at)
-  | Left, None
-    when Option.isNone(page.query)
-         && (page.section == BrowserSection.History || page.section == BrowserSection.Conflicts) ->
-    match cellIn(region, ev) with
-    | Some((1, column)) -> reviewTabClicked(state, column)
-    | _ -> state
   | (WheelUp, Some(_)) | (WheelDown, Some(_)) -> browserPicked(state, page, page.at + by)
   | (WheelUp, _) | (WheelDown, _) -> browserScrolled(state, page, by * wheelRows)
   | _ -> state
@@ -461,8 +427,8 @@ let browserHints(page: BrowserPage): String =
       [ ("⏎", "done"), ("esc", "clear") ]
     else
       match page.section with
-      | Conflicts -> [ ("o", "ours"), ("t", "theirs"), ("a", "acknowledge"), ("tab", "review") ]
-      | History -> [ ("tab", "conflicts") ]
+      | Conflicts -> [ ("o", "ours"), ("t", "theirs"), ("a", "acknowledge"), ("^r", "review") ]
+      | History -> [ ("^r", "review") ]
       | Traces -> [ ("⏎", "open trace") ]
       | Documentation -> [ ("tab", "builtins") ]
       | Builtins -> [ ("⏎", "open"), ("tab", "docs") ]
@@ -516,20 +482,8 @@ let handleBrowserKey(
       match key with
       | Escape -> browserClosed(state)
       | R when reviewing && modifiers.ctrl -> browserReview(state)
-      | _ when reviewing && ch == Some("h") -> browserOpened(state, BrowserSection.History)
-      | _ when reviewing && ch == Some("f") -> browserOpened(state, BrowserSection.Conflicts)
       | Tab ->
         match page.section with
-        | History ->
-          if modifiers.shift then
-            browserReview(state)
-          else
-            browserOpened(state, BrowserSection.Conflicts)
-        | Conflicts ->
-          if modifiers.shift then
-            browserOpened(state, BrowserSection.History)
-          else
-            browserReview(state)
         | Documentation -> browserOpened(state, BrowserSection.Builtins)
         | Builtins -> browserOpened(state, BrowserSection.Documentation)
         | _ -> state

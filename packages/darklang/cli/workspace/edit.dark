@@ -182,7 +182,7 @@ let editSaved(state: State, editing: EditSession): State =
               "" ])
 
         // Refresh the diff when returning to review.
-        treeReloaded(frontRebuilt(reviewRefreshed(logged)))
+        treeReloaded(frontRebuilt(reviewAfterEdit(logged, editing.name)))
     | _ -> staying("That did not save.")
 
 

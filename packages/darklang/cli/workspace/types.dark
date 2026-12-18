@@ -137,7 +137,17 @@ type Peek =
     collapsed: Bool
 
     /// The pane has keyboard focus. A folded pane cannot take focus.
-    focused: Bool }
+    focused: Bool
+
+    /// Compare this short trace ID with the newest run to detect when the page needs
+    /// a refresh. Leave it empty if there is no run.
+    newestRun: String
+
+    /// Display line and full ID of each selectable trace, in keyboard order.
+    traceRows: List<(Int64 * String)>
+
+    /// Index of the selected list item, excluding headings and blank lines.
+    picked: Int64 }
 
 
 let newPage(modules: List<String>, name: String, kind: String, lines: List<PanelLine>): Peek =
@@ -148,7 +158,10 @@ let newPage(modules: List<String>, name: String, kind: String, lines: List<Panel
       lines = lines
       scroll = 0
       collapsed = false
-      focused = false }
+      focused = false
+      newestRun = ""
+      traceRows = []
+      picked = 0 }
 
 
 /// What the window is showing: the workspace, or the tour (`dark tour`).
@@ -247,11 +260,16 @@ type Divider =
   /// The left edge of the side panel, beside the prompt.
   | PanelEdge
 
+  /// Between the review list and its diff.
+  | ReviewEdge
+
 
 /// The widths kept in this instance's config. None follows the default percentage.
 type PaneSizes =
   { tree: Option<Int64>
-    panel: Option<Int64> }
+    panel: Option<Int64>
+    review: Option<Int64>
+    hideTests: Option<Bool> }
 
 
 /// How much of the body the workspace's side panel covers.
@@ -449,16 +467,34 @@ type EditSession =
     suggestions: List<(String * String)> }
 
 
+/// Grouping only affects the layout. Each test keeps its own review mark and diff.
+type ReviewGroup =
+  | Separate
+  | WithTests(Int64)
+  | UnderChange(String)
+
+
 /// An uncommitted change loaded when the review opens.
 type ReviewChange =
   { name: String
+
+    group: ReviewGroup
+
+    /// Item kind reported by `dark review`.
+    kind: String
+
+    /// Change type reported by `dark review`.
+    change: String
+
+    /// Previous name for a rename, or an empty string otherwise.
+    was: String
 
     isNew: Bool
 
     /// Only a dependency changed. The item's source still matches the committed version.
     followsOnly: Bool
 
-    /// Its diff, as styled lines.
+    /// Show the diff for edits and the highlighted source for new or renamed items.
     diff: List<String>
 
     /// Plain diff used to check whether the review mark still applies.
@@ -486,10 +522,71 @@ type ReviewAsk =
   | DiscardAll
 
 
+/// Cursor position when a conflict or commit is selected.
+type ReviewOther =
+  /// An unresolved conflict above the changes.
+  | OnConflict(Int64)
+
+  /// A recent commit below the changes.
+  | OnCommit(Int64)
+
+
+type ReviewFilter =
+  | AllChanges
+  | CodeOnly
+
+
+type ReviewSide =
+  | TestSource
+  | RelatedCode
+
+
+/// Track the test by its declaration name even if a case label changes.
+/// Saving an edit clears the result until the test runs again.
+type ReviewInspection =
+  { testName: String
+    result: Option<Packages.Test.TestJson>
+    testSource: List<String>
+    related: List<String>
+    codeAt: Int64
+    codeSource: List<String>
+    side: ReviewSide }
+
+
+type ReviewFailureView =
+  | Closed
+  | Report(Int64)
+  | Inspect(ReviewInspection)
+
+
 type ReviewMode =
   { changes: List<ReviewChange>
 
+    filter: ReviewFilter
+
+    /// Latest cases for each test, including tests shared by several changes.
+    testResults: Dict<String, List<Packages.Test.TestJson>>
+
+    /// Inspect failures without moving the selected change.
+    failureView: ReviewFailureView
+
+    /// Changes whose nested tests are collapsed.
+    collapsed: List<String>
+
+    /// Index of the most recently selected change, even while viewing a conflict or commit.
     at: Int64
+
+    /// Unresolved conflicts above the changes.
+    conflicts: List<BodyItem>
+
+    /// Recent commits below the changes.
+    commits: List<BodyItem>
+
+    /// The selected conflict or commit, if any.
+    other: Option<ReviewOther>
+
+    /// Details loaded when the cursor moves to a conflict or commit.
+    otherLines: List<String>
 
     scroll: Int64
 
@@ -522,10 +619,13 @@ type SettingsAction =
   /// Put the command on the prompt to edit and run.
   | Prompt(String)
 
-  /// Run the command now.
-  | Run(String)
+  /// The saved override, or None when the default applies.
+  | Configure(Config.Setting, Option<String>)
 
-  | OpenGrants
+  /// Review the rules and their scope before changing a permission set.
+  | ReviewSet(String, String)
+
+  | OpenSettings(SettingsView)
 
 
 /// A settings row, and the note shown under the page while it is selected.
@@ -535,17 +635,51 @@ type SettingsRow =
     note: String }
 
 
-/// The settings pages: the overview, and the grants page it links to.
 type SettingsView =
   | Overview
+  | Advanced
+  | Results
   | Grants
+
+
+/// Restore the selection and filter when returning from a subpage.
+type SettingsLocation =
+  { view: SettingsView
+    at: Int64
+    scroll: Int64
+    query: Cli.UI.TextField.State }
+
+
+type SettingsMode =
+  | Browse
+  | Find
+  | EditValue(Cli.UI.TextField.State, ValueSelection)
+  | ConfirmSet
+
+
+type ValueSelection =
+  | EntireValue
+  | AtCursor
+
+
+/// Undo must distinguish an unset value from an explicitly saved default.
+type SettingsChange =
+  { setting: Config.Setting
+    before: Option<String>
+    after: Option<String> }
 
 
 type SettingsPage =
   { view: SettingsView
     rows: List<SettingsRow>
     at: Int64
-    scroll: Int64 }
+    scroll: Int64
+    mode: SettingsMode
+    query: Cli.UI.TextField.State
+    parents: List<SettingsLocation>
+    showCommand: Bool
+    history: List<SettingsChange>
+    notice: String }
 
 
 /// Lists with a searchable index and a preview of the selected row.
@@ -625,6 +759,9 @@ type WorkspaceState =
     /// Selected experiment action. None shows the console once it has output.
     homePick: Option<Int64>
 
+    /// Index of the selected command in <val splashItems>.
+    splashPick: Int64
+
     /// Current search query.
     search: Cli.UI.TextField.State
 
@@ -662,6 +799,10 @@ type WorkspaceState =
 
     panelCols: Option<Int64>
 
+    reviewCols: Option<Int64>
+
+    reviewFilter: ReviewFilter
+
     /// Help and trace pages cover the panel without changing its tabs.
     help: Option<Peek>
 
@@ -694,6 +835,9 @@ type WorkspaceState =
 
     /// ID of the latest trace offered below a prompt result, or "" if none is available.
     lastTrace: String
+
+    /// The run supplying values for the current function page, if any.
+    valuesFrom: Option<RunValues>
 
     /// The fill-in form that is open over the prompt, if one is (`workspace-form.dark`).
     form: Option<DeclarationForm>
@@ -766,6 +910,12 @@ type LiveRun =
 
     /// Error from replay, or "" if the trace completed or was too long to replay.
     problem: String }
+
+
+/// The full function name and trace ID used to show values beside the code.
+type RunValues =
+  { fn: String
+    trace: String }
 
 
 /// Whether a move is remembered, so esc can come back to where it left.

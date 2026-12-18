@@ -53,8 +53,10 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
     // Narrow terminals drop whole segments in priority order rather than letting the row
     // overwrite itself: the instance goes first, then the glance; the branch survives as long
     // as anything does.
+    // Reserve space for settings and help when search moves to the packages column.
+    let iconRoom = if columnHasSearch(state) then 10 else 0
     let fits(l: String, rt: String): Bool =
-      String.displayWidth(l) + String.displayWidth(rt) + 4 <= r.cols
+      String.displayWidth(l) + String.displayWidth(rt) + 4 + iconRoom <= r.cols
 
     let (leftLine, rightPlain, rightLine) =
       if fits(fullLeftPlain, glancePlain) then
@@ -72,7 +74,7 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
           Cli.UI.Layout.at(
             r,
             0,
-            max(0, r.cols - String.displayWidth(rightPlain) - 1),
+            max(0, r.cols - String.displayWidth(rightPlain) - 1 - iconRoom),
             rightLine) ]))
 
   let body = Cli.UI.Layout.greedy(fun r ->

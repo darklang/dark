@@ -56,7 +56,7 @@ let selectionPane(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): 
     if reviewStacked(screen) then
       whole
     else
-      let listCols = reviewListCols(screen)
+      let listCols = reviewListCols(state, screen)
       if ev.column < screen.left - 1 + listCols + 1 then
         (screen.left - 1, screen.left - 1 + listCols)
       else

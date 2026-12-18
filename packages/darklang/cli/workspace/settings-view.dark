@@ -1,0 +1,278 @@
+module Darklang.Cli.Workspace
+
+/// Keep the value visible when the panel is narrow.
+let settingsColumns(label: String, value: String, width: Int64): String =
+  let right = Cli.Tui.Text.clipMarked(value, max(4, width - 10))
+  let left = max(1, width - Cli.Tui.Text.styledWidth(right) - 1)
+  Cli.Tui.Text.fitToWidth(Cli.Tui.Text.clipMarked(label, left), left) + " " + right
+
+
+let settingLine(row: SettingsRow, mode: SettingsMode, width: Int64): String =
+  let dim(text: String): String = Cli.UI.Colors.dimText(text)
+  match row.action with
+  | Configure(s, _) ->
+    let value =
+      match mode with
+      | EditValue(field, _) when Bool.not(List.isEmpty(settingChoices(s.key))) ->
+        "‹ " + field.text + " ›"
+      | EditValue(field, selection) ->
+        let room = max(3, min(24, width - 16))
+        let text =
+          if selection == ValueSelection.EntireValue && field.text != "" then
+            Cli.UI.Colors.colorize(Cli.UI.Colors.reverse, Cli.Tui.Text.clipMarked(field.text, room))
+          else
+            Cli.UI.TextField.renderInline(field, room)
+
+        "[ " + text + " ]"
+      | _ ->
+        match row.text with
+        | "on" when Bool.not(List.isEmpty(settingChoices(s.key))) ->
+          Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "● on")
+        | "off" when Bool.not(List.isEmpty(settingChoices(s.key))) -> dim("○ off")
+        | _ -> row.text
+
+    settingsColumns(settingLabel(s), value, width)
+  | OpenSettings(view) ->
+    settingsColumns(row.text, dim(if view == SettingsView.Grants then "g ›" else "a ›"), width)
+  | ReviewSet(verb, _) ->
+    let value =
+      if verb == "remove" then
+        Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "● on")
+      else
+        dim("○ off")
+
+    settingsColumns(row.text, value, width)
+  | _ -> String.dropFirst(row.text, 2)
+
+
+let settingsCommand(row: SettingsRow, mode: SettingsMode): String =
+  match row.action with
+  | Configure(s, saved) ->
+    let v =
+      match mode with
+      | EditValue(field, _) -> field.text
+      | _ -> settingInput(row.text, s, saved)
+
+    let value =
+      if v == "" then
+        "‹value›"
+      else if s.key == "instance.name" then
+        Cli.Process.shellQuote(v)
+      else
+        v
+
+    "config set " + s.key + " " + value
+  | ReviewSet(verb, name) -> "permissions " + verb + " " + name
+  | Prompt(command) -> command
+  | _ -> ""
+
+
+let settingsDetail(page: SettingsPage, width: Int64): List<String> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  match List.getAt(page.rows, page.at) with
+  | None -> []
+  | Some(row) ->
+    let title =
+      match row.action with
+      | Configure(s, _) -> settingLabel(s)
+      | ReviewSet(_, _) -> row.text
+      | _ -> ""
+
+    let status =
+      if page.notice != "" then
+        page.notice
+      else
+        match row.action with
+        | Configure(s, value) ->
+          let source = if Option.isSome(value) then "Custom · default " else "Default · "
+          let start = if s.atStart then "After restart · " else ""
+          let fallback = if s.key == "instance.name" then "machine name" else s.byDefault
+          dim(start + source + fallback)
+        | ReviewSet(_, _) -> Cli.UI.Colors.boldText("Applies to all code in this instance")
+        | Prompt(_) -> "Edit and run this command at the prompt"
+        | OpenSettings(_) -> Cli.UI.Colors.boldText(row.text)
+        | Info -> ""
+
+    let command = if page.showCommand then settingsCommand(row, page.mode) else ""
+
+    let details =
+      if Cli.Tui.Text.styledWidth(status) > width then
+        Cli.Tui.Text.wrapAtWords(Cli.Tui.Text.stripSgr(status), width)
+      else
+        [ status ]
+
+    let note = Cli.Tui.Text.wrapAtWords(row.note, width)
+    let info = List.flatten([ details, note, [ "", "", "", "" ] ])
+    let lines =
+      if command == "" then
+        List.take(info, 4)
+      else
+        List.append(List.take(info, 3), dim("› " + command))
+
+    List.prepend(lines, edgeSegment(width, title))
+
+
+/// Show all rules and any change to recording before asking for confirmation.
+let settingsReviewLines(verb: String, name: String, width: Int64): List<String> =
+  let allow = verb == "allow"
+  let recording =
+    match Permissions.Sets.policyOf(name) with
+    | Some(policy) when Permissions.Sets.records(policy) ->
+      [ if allow then
+          "Turn on recording for every run."
+        else
+          "Turn off recording for every run." ]
+    | _ -> []
+
+  let heading = (if allow then "Allow " else "Remove ") + String.toLowercase(grantLabel(name)) + "?"
+  let rules =
+    setRules(name)
+    |> List.map(fun rule ->
+      Cli.Tui.Text.wrapAtWords(ruleDescription(rule), width - 4)
+      |> List.indexedMap(fun(i, line) -> (if i == 0 then "  • " else "    ") + line))
+    |> List.flatten
+
+  let scope =
+    if allow then
+      "Allow all code in this instance to"
+    else
+      "Remove these grants for all code here"
+
+  List.flatten([ [ Cli.UI.Colors.boldText(heading), scope ], rules, recording ])
+
+
+let settingsBar(page: SettingsPage, width: Int64): String =
+  let back = Cli.UI.Colors.dimText("‹ Esc back")
+  if page.view == SettingsView.Overview then
+    edgeSegment(width, "")
+  else if page.view == SettingsView.Grants then
+    back
+  else if page.mode == SettingsMode.Find then
+    "/ " + Cli.UI.TextField.renderInline(page.query, max(1, width - 2))
+  else
+    let search = if page.query.text == "" then "/ Search" else "/ " + page.query.text
+    settingsColumns(back, search, width)
+
+
+let renderSettings(page: SettingsPage, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let width = settingsWidth(region)
+  let block(lines: List<String>): List<Cli.UI.Layout.Span> =
+    let padded =
+      lines |> List.map(fun line -> settingsPadding + Cli.Tui.Text.clipMarked(line, width))
+
+    shadedBlock(region, panelShade, padded)
+
+  match page.mode, settingsAction(page) with
+  | ConfirmSet, ReviewSet(verb, name) ->
+    let review = settingsReviewLines(verb, name, width)
+    let lines =
+      if List.length(review) > region.rows then
+        [ "Enlarge the terminal to review", "all permissions before confirming." ]
+      else if page.showCommand then
+        List.concat(review, [ "", Cli.UI.Colors.dimText("› permissions " + verb + " " + name) ])
+      else
+        review
+
+    block(lines)
+  | _ ->
+    let count = settingsListRows(region)
+    let scroll = settingsScroll(page, region)
+    let title =
+      match page.view with
+      | Overview -> "Settings"
+      | Advanced -> "Settings › Advanced"
+      | Results -> "Settings › Search"
+      | Grants -> "Settings › Permissions"
+
+    let actionable(rows: List<SettingsRow>): Int64 =
+      List.filter(rows, fun r -> r.action != SettingsAction.Info) |> List.length
+
+    let position =
+      display(actionable(List.take(page.rows, page.at + 1))) + "/" + display(actionable(page.rows))
+
+    let heading = Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "⚙ ") + Cli.UI.Colors.boldText(title)
+    let header =
+      let right =
+        if page.view == SettingsView.Overview then
+          "/ Search"
+        else
+          Cli.UI.Colors.dimText(position)
+
+      [ settingsColumns(heading, right, width), settingsBar(page, width) ]
+
+    let line(i: Int64): String =
+      match List.getAt(page.rows, i) with
+      | None when i == 0 -> "No matches. Try another name or key."
+      | None -> ""
+      | Some(row) when row.action == SettingsAction.Info -> row.text
+      | Some(row) ->
+        let focus = i == page.at
+        let lead = if focus then Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "▸ ") else "  "
+        let text =
+          lead + settingLine(row, (if focus then page.mode else SettingsMode.Browse), width - 2)
+
+        if focus then withShade("\e[48;5;60m", text, width) else text
+
+    let items =
+      let shown = min(count, max(1, List.length(page.rows) - scroll))
+      List.checkedRange(scroll, scroll + shown - 1)
+      |> Result.withDefault([])
+      |> List.map(line)
+
+    let detail = settingsDetail(page, width)
+    let gap = settingsGap(region)
+    block(List.flatten([ gap, header, items, gap, detail ]))
+
+
+let settingsHints(page: SettingsPage): String =
+  let action = settingsAction(page)
+  let choices =
+    match action with
+    | Configure(s, _) -> settingChoices(s.key)
+    | _ -> []
+
+  match page.mode with
+  | ConfirmSet ->
+    let verb =
+      match action with
+      | ReviewSet(v, _) -> v
+      | _ -> "confirm"
+
+    let more = if page.showCommand then "hide command" else "command"
+    Frame.formatHints([ ("y", verb), ("esc", "cancel"), ("?", more) ])
+  | EditValue(_, _) ->
+    let edit = if List.isEmpty(choices) then ("type", "value") else ("←→", "change")
+    Frame.formatHints([ edit, ("⏎", "save"), ("esc", "cancel") ])
+  | _ ->
+    let enter =
+      match action with
+      | Info -> []
+      | Configure(_, _) -> [ ("⏎", "edit") ]
+      | OpenSettings(_) -> [ ("⏎", "open") ]
+      | ReviewSet(_, _) -> [ ("⏎", "review") ]
+      | Prompt(_) -> [ ("⏎", "to prompt") ]
+
+    let reset =
+      match action with
+      | Configure(_, Some(_)) when page.mode == SettingsMode.Browse -> [ ("d", "default") ]
+      | _ -> []
+
+    let undo =
+      if
+        page.view != SettingsView.Grants
+        && page.mode == SettingsMode.Browse
+        && Bool.not(List.isEmpty(page.history))
+      then
+        [ ("u", "undo") ]
+      else
+        []
+
+    let back = if page.view == SettingsView.Overview then "close" else "back"
+    let more =
+      match action with
+      | Configure(_, _) | ReviewSet(_, _) | Prompt(_) ->
+        [ ("?", if page.showCommand then "hide command" else "command") ]
+      | _ -> []
+
+    Frame.formatHints(
+      List.flatten([ [ ("↑↓", "choose") ], enter, [ ("esc", back) ], reset, undo, more ]))

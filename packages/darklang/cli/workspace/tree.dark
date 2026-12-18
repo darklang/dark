@@ -440,13 +440,17 @@ let onboardingPanes(
         max(treeMinCols, region.cols * treePct / 100)
 
     let (list, detail, _rule, collapsed0) = paneGeometry(region, rule)
-    let collapsed = collapsed0 || narrow && Bool.not(o.tree.focused)
+    // Keep the packages column open during search so the search field stays visible.
+    let collapsed = collapsed0 || narrow && Bool.not(o.tree.focused || o.workspace.searching)
 
     // Give the prompt the available space if both columns cannot fit.
     if collapsed then
       (None, paneContent(region))
     else if isExperiment(state) then
       (Some(list), experimentColumn(state, detail))
+    else if state.ux == Ux.Workspace then
+      // Make room for the search field and the gap below it.
+      (Some({ list with top = list.top + 2, rows = max(0, list.rows - 2) }), center(detail))
     else
       (Some(list), center(detail))
 

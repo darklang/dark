@@ -388,10 +388,14 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
      | Draft -> draftEntries(branchId))
     |> List.sortBy(fun e -> (moduleOf(e.name), e.name))
 
+  // Treat a new name as a rename if its hash matches a removed name.
   let gone =
     match scope with
     | Branch -> removedBindings(branchId)
-    | Draft -> []
+    | Draft ->
+      SCM.PackageOps.committedBindingsOn(
+        branchId,
+        (SCM.Draft.read(branchId)).removed |> List.map(fun n -> Changes.locationOf(n)))
 
   let renamedFrom(e: SCM.PackageOps.BranchDiffEntry): String =
     if e.change == "new" then
