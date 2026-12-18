@@ -228,15 +228,17 @@ let private readRow (cols : string) (read : RowReader) : Option<Row> =
 /// The ops <param f> selects, at most <param limit> of them (a negative limit means all of them).
 /// A limit of 0 counts the matches instead. The stamp cases ignore the limit and answer one row.
 let query (f : Filter) (limit : int64) : Page =
-  match stampSql f with
-  | Some sql ->
+  match f, stampSql f with
+  // main merges into nothing, so it has no own ops to read
+  | Own b, _ when b = PT.BranchId.Main -> { total = 0L; ops = [] }
+  | _, Some sql ->
     let ts =
       Sql.query sql
       |> Sql.executeRow (fun read ->
         read.stringOrNone "ts" |> Option.defaultValue "")
     { total = 1L
       ops = [ { id = ""; ts = ts; sizeBytes = 0L; source = ""; op = None } ] }
-  | None ->
+  | _, None ->
     let s = shape f
     if limit = 0L then
       let n =

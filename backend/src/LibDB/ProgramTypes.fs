@@ -82,9 +82,11 @@ let moduleExists (branch : PT.BranchId) (m : PT.ModulePath) : bool =
   )
   |> Sql.executeExists
 
-/// Everything <param path> names on <param branch>: the module it is, and the item bound there.
-/// A path can be both, like `Stdlib.Int64.Add`, a module and an impl.
-let resolve (branch : PT.BranchId) (path : PT.NamePath) : List<PT.PackageLocation> =
+let private readResolve
+  (
+    branch : PT.BranchId,
+    path : PT.NamePath
+  ) : List<PT.PackageLocation> =
   let modules =
     match PT.ModulePath.ofNamePath path with
     | Some m when moduleExists branch m -> [ PT.PackageLocation.Module m ]
@@ -98,6 +100,13 @@ let resolve (branch : PT.BranchId) (path : PT.NamePath) : List<PT.PackageLocatio
       | None -> []
     | None -> []
   modules @ items
+
+let private resolveCached = Caching.withCache (readResolve >> Some)
+
+/// Everything <param path> names on <param branch>: the module it is, and the item bound there.
+/// A path can be both, like `Stdlib.Int64.Add`, a module and an impl.
+let resolve (branch : PT.BranchId) (path : PT.NamePath) : List<PT.PackageLocation> =
+  resolveCached (branch, path) |> Option.defaultValue []
 
 /// Every binding <param branch> sees whose name is one of <param names>, with the kind it holds:
 /// `findItem` for many names in one query, for a caller that would otherwise ask name by name.
@@ -306,10 +315,11 @@ module Fn =
         |> Sql.parameters [ "hash", Sql.string hash; "owner", Sql.string owner ]
         |> Sql.executeExists)
     // Cache whether each function is bundled with Dark for this snapshot,
-    // so approval checks do not repeat the lookup. Keep the cache safe for
-    // concurrent access because parallel workers use it too.
-    let known = System.Collections.Concurrent.ConcurrentDictionary<string, bool>()
-    fun hash -> known.GetOrAdd(hash, ask)
+    // so approval checks do not repeat the lookup. Parallel workers ask too, and
+    // `GetOrAdd` runs its factory once per racing caller, so the lookup is a Lazy.
+    let known =
+      System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<bool>>()
+    fun hash -> known.GetOrAdd(hash, (fun h -> lazy (ask.Invoke h))).Value
 
 module Test =
   let find branch = findItem branch "test"
@@ -323,7 +333,7 @@ module Secret =
   let private deletedAt
     (branch : PT.BranchId)
     : Set<string * string * string * string> =
-    Deprecations.deprecatedNames branch
+    Deprecations.deprecatedNamesIn branch
     |> List.filter (fun r ->
       r.kind = "secret" && Option.exists Deprecations.isHarmful r.blob)
     |> List.map (fun r -> (r.owner, r.modules, r.name, r.hash))
@@ -343,8 +353,7 @@ module Secret =
   let getLocations branch = getItemLocations branch "secret"
   let getLocationsEverNamed branch = getItemLocationsEverNamed branch "secret"
 
-  /// Every secret <param branch> sees, by name.
-  let all (branch : PT.BranchId) : List<PT.ItemLocation * Hash> =
+  let private readAll (branch : PT.BranchId) : List<PT.ItemLocation * Hash> =
     let rows =
       Sql.query
         "SELECT rowid AS seq, branch_id, draft, owner, modules, name, item_hash, item_type
@@ -367,6 +376,12 @@ module Secret =
       | Some(_, h, "secret") when h <> "" && not (isDeleted deleted loc (Hash h)) ->
         Some(loc, Hash h)
       | _ -> None)
+
+  let private allCached = Caching.withCache (readAll >> Some)
+
+  /// Every secret <param branch> sees, by name.
+  let all (branch : PT.BranchId) : List<PT.ItemLocation * Hash> =
+    allCached branch |> Option.defaultValue []
 
 
 
@@ -1013,12 +1028,12 @@ type NamesAndHashes =
     impls : List<string * Hash>
     tests : List<string * Hash> }
 
-/// <see cref="search"/>, the same rows in the same order, without reading any definition.
-let searchNamesAndHashes
-  (branch : PT.BranchId)
-  (query : PT.Search.SearchQuery)
-  (withSubmoduleItems : bool)
-  : NamesAndHashes =
+let private readNamesAndHashes
+  (
+    branch : PT.BranchId,
+    query : PT.Search.SearchQuery,
+    withSubmoduleItems : bool
+  ) : NamesAndHashes =
   let inSubmodules =
     if withSubmoduleItems then submoduleItems branch query else Map.empty
   let submodules =
@@ -1038,6 +1053,16 @@ let searchNamesAndHashes
     traits = pairs "trait"
     impls = pairs "impl"
     tests = pairs "test" }
+
+let private namesAndHashesCached = Caching.withCache (readNamesAndHashes >> Some)
+
+/// <see cref="search"/>, the same rows in the same order, without reading any definition.
+let searchNamesAndHashes
+  (branch : PT.BranchId)
+  (query : PT.Search.SearchQuery)
+  (withSubmoduleItems : bool)
+  : NamesAndHashes =
+  namesAndHashesCached (branch, query, withSubmoduleItems) |> Option.get
 
 
 /// The full path (`Owner.Module.Name`) of every impl at or below <param modulePath>, without

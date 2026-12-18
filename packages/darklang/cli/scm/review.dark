@@ -346,8 +346,12 @@ let runTests(
 
 /// The draft's bindings as diff entries against what each name had before the draft.
 let draftEntries(branchId: Uuid): List<SCM.PackageOps.BranchDiffEntry> =
+  let rows = SCM.PackageOps.draftOpRowsFor(branchId)
+  let bindings =
+    SCM.PackageOps.draftEntriesFromOpRows(rows) |> List.filterMap(fun word -> word.binding)
+
   let bound =
-    Commit.previousHashesOfAll(branchId, SCM.PackageOps.draftBindingsFor(branchId))
+    Commit.previousHashesOfAll(branchId, bindings)
     |> List.map(fun((b, previous)) ->
       let parentHash =
         match previous with
@@ -363,12 +367,7 @@ let draftEntries(branchId: Uuid): List<SCM.PackageOps.BranchDiffEntry> =
 
   List.concat(
     bound,
-    SCM.PackageOps.docEdits(
-      branchId,
-      SCM.PackageOps.draftOpRowsFor(branchId),
-      branchId,
-      SCM.PackageOps.DraftView.Committed,
-      bound))
+    SCM.PackageOps.docEdits(branchId, rows, branchId, SCM.PackageOps.DraftView.Committed, bound))
 
 
 /// The review record for a branch's commits, running the tests it touches.

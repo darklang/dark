@@ -67,14 +67,14 @@
     "firstFrame": {
       "instructionsTolerance": 0.05,
       "allocatedTolerance": 0.03,
-      "instructions": 51656,
-      "allocated": 35849232
+      "instructions": 44713,
+      "allocated": 29900528
     },
     "keypress": {
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.03,
-      "instructions": 39218,
-      "allocated": 1182492,
+      "instructions": 37144,
+      "allocated": 1061075,
       "sqlTolerance": 0,
       "sql": 1
     },
@@ -82,41 +82,41 @@
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.05,
       "sqlTolerance": 0,
-      "instructions": 39936,
-      "allocated": 1259629,
+      "instructions": 37734,
+      "allocated": 1174111,
       "sql": 1
     },
     "moduleKey": {
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.05,
       "sqlTolerance": 0,
-      "instructions": 36810,
-      "allocated": 1187554,
+      "instructions": 35747,
+      "allocated": 1123062,
       "sql": 1
     },
     "typeKey": {
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.05,
       "sqlTolerance": 0,
-      "instructions": 30210,
-      "allocated": 2430313,
-      "sql": 8
+      "instructions": 29015,
+      "allocated": 1093022,
+      "sql": 1
     },
     "panelKey": {
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.05,
       "sqlTolerance": 0,
-      "instructions": 389038,
-      "allocated": 15368950,
-      "sql": 12
+      "instructions": 383788,
+      "allocated": 14125004,
+      "sql": 10
     },
     "reviewKey": {
       "instructionsTolerance": 0.02,
       "allocatedTolerance": 0.05,
       "sqlTolerance": 0,
-      "instructions": 24144,
-      "allocated": 926365,
-      "sql": 2
+      "instructions": 22074,
+      "allocated": 922948,
+      "sql": 1
     }
   }
 }

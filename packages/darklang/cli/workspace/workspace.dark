@@ -872,7 +872,7 @@ val panelShade = "\e[48;5;237m"
 /// Clip or pad <param line> to <param cols> and restore <param shade> after style resets.
 let withShade(shade: String, line: String, cols: Int64): String =
   let text = Cli.Tui.Text.clipMarked(line, cols)
-  let width = String.displayWidth(Cli.Tui.Text.stripSgr(text))
+  let width = Cli.Tui.Text.styledWidth(text)
   let pad = String.checkedRepeat(" ", max(0, cols - width)) |> Result.withDefault("")
   shade
   + String.replaceAll(text, Cli.UI.Colors.reset, Cli.UI.Colors.reset + shade)
@@ -935,9 +935,7 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
           let room = max(4, cols - String.length(hint) - 2)
           let name = Cli.Tui.Text.clipMarked(line, room)
           let gap =
-            String.repeat(
-              " ",
-              max(1, cols - String.length(hint) - String.displayWidth(Cli.Tui.Text.stripSgr(name))))
+            String.repeat(" ", max(1, cols - String.length(hint) - Cli.Tui.Text.styledWidth(name)))
 
           name + gap + Cli.UI.Colors.dimText(hint))
 
@@ -1091,7 +1089,7 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
     if count < 2 then
       ""
     else
-      let left = region.cols - 2 - String.displayWidth(Cli.Tui.Text.stripSgr(tabsText))
+      let left = region.cols - 2 - Cli.Tui.Text.styledWidth(tabsText)
       let full = left >= String.length(tabKeys) + 1
       let said = if full then tabKeys else "⇧←→"
       String.repeat(" ", max(1, left - String.length(said)))
@@ -1114,7 +1112,7 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
   // Mark the edges with hidden tabs.
   let edged(line: String, mark: String): String =
     let text = Cli.Tui.Text.clipMarked(line, cols - 2)
-    let width = String.displayWidth(Cli.Tui.Text.stripSgr(text))
+    let width = Cli.Tui.Text.styledWidth(text)
     text
     + (String.checkedRepeat(" ", max(0, cols - 2 - width)) |> Result.withDefault(""))
     + Cli.UI.Colors.dimText(mark)
@@ -1343,9 +1341,7 @@ let renderSearch(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout
           let gap =
             String.repeat(
               " ",
-              max(
-                1,
-                cols - 3 - String.length(hint) - String.displayWidth(Cli.Tui.Text.stripSgr(name))))
+              max(1, cols - 3 - String.length(hint) - Cli.Tui.Text.styledWidth(name)))
 
           (if i == workspace.hit then
              Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ▸ ")

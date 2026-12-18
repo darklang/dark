@@ -83,6 +83,9 @@ def main():
     got = {"firstFrame": dict(first, ms=round(first_ms))}
     elapsed = lambda out: int(re.search(r"elapsed_ms=(\d+)", out).group(1))
     for workload in keys_run:
+        # The first run of a workload evaluates and stores the vals it reaches, which later runs
+        # only read, so it would make the difference below depend on run order.
+        run(exe, 1, workload)
         one, _, one_out = run(exe, 1, workload)
         many, _, many_out = run(exe, 1 + keys, workload)
         got[workload] = {k: (many[k] - one[k]) // keys for k in many}

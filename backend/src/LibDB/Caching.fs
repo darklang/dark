@@ -1,6 +1,7 @@
 module LibDB.Caching
 
 open System.Collections.Concurrent
+open System.Collections.Generic
 
 open Prelude
 
@@ -60,11 +61,28 @@ let private addIfStillCurrent
     if generation () <> generationAtStart then
       cache.TryRemove(key) |> ignore<bool * 'value>
 
+/// <param f> once for callers that miss <param key> at the same time: parallel workers ask for the
+/// same items, and each of them reading the store made a run's statement count depend on timing.
+let private once
+  (inFlight : ConcurrentDictionary<'key, Lazy<'value>>)
+  (f : 'key -> 'value)
+  (key : 'key)
+  (store : 'value -> unit)
+  : 'value =
+  let lookup = inFlight.GetOrAdd(key, (fun k -> lazy (f k)))
+  try
+    let result = lookup.Value
+    store result
+    result
+  finally
+    inFlight.TryRemove(KeyValuePair(key, lookup)) |> ignore<bool>
+
 let withCache (f : 'key -> Option<'value>) =
   // Holds the `Some` wrapper rather than the value, so a hit hands back the same option object instead
   // of building a fresh one. `None` still isn't cached: a lookup that missed the store might succeed
   // later, and this cache has no way to hear about it.
   let cache = ConcurrentDictionary<'key, Option<'value>>()
+  let inFlight = ConcurrentDictionary<'key, Lazy<Option<'value>>>()
   clearActions.Add(fun () -> cache.Clear())
 
   fun (key : 'key) ->
@@ -72,11 +90,10 @@ let withCache (f : 'key -> Option<'value>) =
     | ValueSome cached -> cached
     | ValueNone ->
       let generationAtStart = generation ()
-      let result = f key
-      match result with
-      | Some _ -> addIfStillCurrent cache generationAtStart key result
-      | None -> ()
-      result
+      once inFlight f key (fun result ->
+        match result with
+        | Some _ -> addIfStillCurrent cache generationAtStart key result
+        | None -> ())
 
 
 /// `withCache` that also remembers a miss, for a lookup where the miss is the common
@@ -86,6 +103,7 @@ let withCache (f : 'key -> Option<'value>) =
 /// write to `locations` calls `invalidateAll`, which drops this too.
 let withNegativeCache (f : 'key -> Option<'value>) =
   let cache = ConcurrentDictionary<'key, Option<'value>>()
+  let inFlight = ConcurrentDictionary<'key, Lazy<Option<'value>>>()
   clearActions.Add(fun () -> cache.Clear())
 
   fun (key : 'key) ->
@@ -93,6 +111,4 @@ let withNegativeCache (f : 'key -> Option<'value>) =
     | ValueSome cached -> cached
     | ValueNone ->
       let generationAtStart = generation ()
-      let result = f key
-      addIfStillCurrent cache generationAtStart key result
-      result
+      once inFlight f key (addIfStillCurrent cache generationAtStart key)

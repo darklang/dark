@@ -4,186 +4,56 @@
 /// Part of `Darklang.Cli.Workspace`.
 module Darklang.Cli.Workspace
 
-/// A one-line, clipped rendering of a value's body for the row description:
-/// `"hello"`, `[1, 2, 3]`. First line only, and no more than `width`
-/// columns - a value can be a whole table.
-let valueDesc(
-  ctx: PrettyPrinter.ProgramTypes.Context,
-  body: LanguageTools.ProgramTypes.Expr,
-  width: Int64)
-  : String =
-  let printed = PrettyPrinter.ProgramTypes.expr(ctx, body)
-  let firstLine =
-    String.split(printed, "\n")
-    |> List.head
-    |> Option.withDefault(printed)
-
-  let clipped =
-    if String.length(firstLine) > width then
-      String.first(firstLine, width - 1) + "…"
-    else
-      firstLine
-
-  clipped
-
-
-/// The rows of a module for the Code list: its submodules, then types, values, fns, traits,
-/// implementations and tests, by name. Names only; the Inspect pane says what each is.
+/// The rows of a module for the Code list: its submodules, then types, traits, values, fns,
+/// implementations, tests and secrets, by name. Names only; the Inspect pane says what each is.
 let loadItems(branchId: Uuid, location: Packages.Location): List<BodyItem> =
-  moduleRows(branchId, location, Descriptions.Hide)
-
-
-/// Whether module rows fill the description column, which pretty-prints every signature and
-/// literal. The Code list reloads on every move, so it leaves them off.
-type Descriptions =
-  | Show
-  | Hide
-
-
-/// A module's rows in display order.
-let moduleRows(
-  branchId: Uuid,
-  location: Packages.Location,
-  descriptions: Descriptions)
-  : List<BodyItem> =
   let modulePath = Packages.modulePathOf(location)
-  let results =
-    Packages.Query.withoutInternal(Packages.Query.allDirectDescendants(branchId, modulePath))
+  let (subs, types, values, fns, traits, impls, tests) =
+    Packages.Query.allDirectDescendantNames(branchId, modulePath)
 
-  let subs = Packages.Query.getDirectSubmodules(results, List.length(modulePath))
-  // Anchored at the module being listed, so a signature spells its neighbours
-  // by their short names.
-  let ctx = PrettyPrinter.ProgramTypes.Context.forModule(branchId, modulePath)
-
-  // Shortening a type's name checks what nearer modules bind under that name. Read those in one
-  // query here; asked per reference, `Option` and `Result` were looked up again in every signature.
-  let ctx =
-    if descriptions == Descriptions.Show then
-      let names =
-        results.fns
-        |> List.map(fun f ->
-          PrettyPrinter.ProgramTypes.References.inTypeRefs(
-            List.append(f.entity.parameters |> List.map(fun p -> p.typ), f.entity.returnType)))
-        |> List.flatten
-        |> List.map(fun r -> r.location.name)
-        |> List.unique
-
-      { ctx with knownBindings = Some(PrettyPrinter.ProgramTypes.knownBindings(branchId, names)) }
-    else
-      ctx
-
-  let typeRef(t: LanguageTools.ProgramTypes.TypeReference): String =
-    PrettyPrinter.ProgramTypes.typeReference(ctx, t)
-
-  let descOf(build: Unit -> String): String =
-    if descriptions == Descriptions.Show then build() else ""
+  let shown = Packages.Query.withoutInternalNames
+  let rows(names: List<String>, kind: String): List<BodyItem> =
+    shown(names)
+    |> List.map(fun name -> BodyItem { name = name, kind = kind, isModule = false, desc = "" })
 
   // Every implementation leaves a submodule beside it with its own name, holding its method fns.
   // The implementation is already a row; the folder is not one a reader wants, and `Stdlib.Int64`
   // drew seventeen of each. The same rule every listing uses.
-  let implNames = results.impls |> List.map(fun i -> i.location.name)
-
   let moduleItems =
-    LanguageTools.PackageManager.Search.readerSubmodules(subs, implNames)
+    LanguageTools.PackageManager.Search.readerSubmodules(subs, shown(impls))
     |> List.map(fun n -> BodyItem { name = n, kind = "module", isModule = true, desc = "" })
 
-  let typeItems =
-    results.types
-    |> List.map(fun t ->
-      let shape(_u: Unit): String =
-        match t.entity.declaration.definition with
-        | Record(fields) -> "record · " + Text.plural(List.length(fields), "field")
-        | Enum(cases) -> "enum · " + Text.plural(List.length(cases), "case")
-        | Alias(tr) -> typeRef(tr)
-
-      BodyItem { name = t.location.name, kind = "type", isModule = false, desc = descOf(shape) })
-
-  let valItems =
-    results.values
-    |> List.map(fun v ->
-      BodyItem
-        { name = v.location.name
-          kind = "val"
-          isModule = false
-          desc = descOf(fun _u -> valueDesc(ctx, v.entity.body, 40)) })
-
-  let fnItems =
-    results.fns
-    |> List.map(fun f ->
-      let signature(_u: Unit): String =
-        let params = f.entity.parameters |> List.map(fun p -> typeRef(p.typ))
-        // the fn's type, as a type is written: `A -> R`, `(A, B) -> R`
-        let args =
-          match params with
-          | [only] -> only
-          | params -> "(" + String.join(params, ", ") + ")"
-
-        let sig_ = args + " -> " + typeRef(f.entity.returnType)
-        let effects =
-          Permissions.Command.requirementDisplay(
-            LanguageTools.ProgramTypes.hashToString(f.entity.hash))
-
-        sig_ + "  [" + effects + "]"
-
-      BodyItem { name = f.location.name, kind = "fn", isModule = false, desc = descOf(signature) })
-
-  let traitItems =
-    results.traits
-    |> List.map(fun t ->
-      let shape(_u: Unit): String =
-        "trait · " + Text.plural(List.length(t.entity.methods), "method")
-
-      BodyItem { name = t.location.name, kind = "trait", isModule = false, desc = descOf(shape) })
-
-  let implItems =
-    results.impls
-    |> List.map(fun i ->
-      let shape(_u: Unit): String = "impl for " + typeRef(i.entity.self)
-      BodyItem { name = i.location.name, kind = "impl", isModule = false, desc = descOf(shape) })
-
-  // A test's description is its last result for this build, read from the
-  // cache `dark test run` writes. Nothing runs here.
-  let testOutcomes =
-    if descriptions == Descriptions.Show then
-      Packages.Test.lastOutcomes(branchId, results.tests |> List.map(fun t -> t.entity.hash))
-    else
-      results.tests |> List.map(fun _ -> None)
-
-  let testItems =
-    List.zipShortest(results.tests, testOutcomes)
-    |> List.map(fun((t, outcome)) ->
-      let status(_u: Unit): String =
-        match outcome with
-        | Some(Passed) -> "passed"
-        | Some(Failed(_)) -> "failed"
-        | Some(RuntimeFailed(_)) -> "error"
-        | None -> "no result for this build"
-
-      BodyItem { name = t.location.name, kind = "test", isModule = false, desc = descOf(status) })
-
-  // A secret's description is whether it has a value here: what you need to know before running
-  // what uses it. Always shown; it is one read for the module.
-  let held =
-    if List.isEmpty(results.secrets) then
-      []
-    else
-      Secrets.held() |> Result.withDefault([])
-
-  let secretItems =
-    results.secrets
-    |> List.map(fun s ->
-      let state =
-        match held |> List.findFirst(fun h -> h.key == s.entity.key) with
-        | Some(h) ->
-          match h.versions with
-          | [v, ...] -> $"v{display(v.number)} {v.peek}"
-          | [] -> "not set here"
-        | None -> "not set here"
-
-      BodyItem { name = s.location.name, kind = "secret", isModule = false, desc = state })
-
   List.flatten(
-    [ moduleItems, typeItems, traitItems, valItems, fnItems, implItems, testItems, secretItems ])
+    [ moduleItems
+      rows(types, "type")
+      rows(traits, "trait")
+      rows(values, "val")
+      rows(fns, "fn")
+      rows(impls, "impl")
+      rows(tests, "test")
+      secretItems(branchId, modulePath) ])
+
+
+/// A module's secrets as rows. A secret's description is whether it has a value here: what you need
+/// to know before running what uses it.
+let secretItems(branchId: Uuid, modulePath: List<String>): List<BodyItem> =
+  let secrets =
+    Packages.Query.secretsIn(branchId, modulePath)
+    |> List.filter(fun((name, _)) -> Bool.not(Packages.Query.isInternalName(name)))
+
+  let held = if List.isEmpty(secrets) then [] else Secrets.held() |> Result.withDefault([])
+  secrets
+  |> List.map(fun((name, hash)) ->
+    let key = LanguageTools.PackageManager.Secret.get(hash) |> Option.map(fun s -> s.key)
+    let state =
+      match held |> List.findFirst(fun h -> Some(h.key) == key) with
+      | Some(h) ->
+        match h.versions with
+        | [v, ...] -> $"v{display(v.number)} {v.peek}"
+        | [] -> "not set here"
+      | None -> "not set here"
+
+    BodyItem { name = name, kind = "secret", isModule = false, desc = state })
 
 
 /// The glyph a Changes row leads with, by what the row is: a fn, a type, a
