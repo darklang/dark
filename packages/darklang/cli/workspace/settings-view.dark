@@ -115,9 +115,10 @@ let settingsDetail(page: SettingsPage, width: Int64): List<String> =
 /// Show all rules and any change to recording before asking for confirmation.
 let settingsReviewLines(verb: String, name: String, width: Int64): List<String> =
   let allow = verb == "allow"
+  let recordingOn = LanguageTools.LocalStore.configGet("trace.record") == Some("on")
   let recording =
     match Permissions.Sets.policyOf(name) with
-    | Some(policy) when Permissions.Sets.records(policy) ->
+    | Some(policy) when Permissions.Sets.records(policy) && allow != recordingOn ->
       [ if allow then
           "Turn on recording for every run."
         else

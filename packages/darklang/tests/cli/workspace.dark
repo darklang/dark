@@ -2231,6 +2231,8 @@ test workspaceSettingsMouseAndReview =
       Cli.Workspace.settingsReviewLines("remove", "traces", 42)
       |> String.join(" ")
 
+    let recordingOn = LanguageTools.LocalStore.configGet("trace.record") == Some("on")
+
     let search = Cli.Workspace.settingsClicked(opened, page, region, 1, 47)
     let compact = { region with rows = 8 }
     let compactSearch =
@@ -2257,8 +2259,9 @@ test workspaceSettingsMouseAndReview =
 
         Cli.Workspace.settingsListRows(compact) |> Test.equal(1)
 
+        // the confirm screen only says recording changes when it does
         String.contains(removal, "Turn off recording for every run")
-        |> Test.equal(true)
+        |> Test.equal(recordingOn)
 
         click(0) |> Test.equal(Some(page))
 
@@ -2290,7 +2293,7 @@ test workspaceSettingsMouseAndReview =
         |> Test.equal(true)
 
         String.contains(lines, "Turn on recording for every run")
-        |> Test.equal(true) ])
+        |> Test.equal(Bool.not(recordingOn)) ])
 
 
 // Each setting appears on one page and can be found by its key.
