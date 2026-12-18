@@ -104,8 +104,8 @@ let readExactlyBytesTests =
 let tests =
   testList
     "Terminal"
-    [ test "terminal size sample is always positive" {
-        let (width, height) = Builtins.Cli.Libs.Terminal.terminalSize ()
+    [ test "the fallback terminal size is always positive" {
+        let (width, height) = Builtins.Cli.Libs.Terminal.fallbackSize ()
         Expect.isGreaterThan width 0L "terminal width should be positive"
         Expect.isGreaterThan height 0L "terminal height should be positive"
       }

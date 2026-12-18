@@ -30,22 +30,12 @@ let private getDimension
     int64 fallback
 
 
-/// Read the kernel's current terminal window size without a process spawn.
-let private tryUnixTerminalSize () : (int64 * int64) option =
-  [ 1; 0; 2 ] |> List.tryPick LibExecution.Host.terminalWindowSize
-
-
-/// Return the current terminal size.
-///
-/// Prefer the Unix terminal API, then fall back to environment values,
-/// `System.Console`, or 80×24.
-let terminalSize () : int64 * int64 =
-  match tryUnixTerminalSize () with
-  | Some size -> size
-  | None ->
-    let width = getDimension "COLUMNS" (fun () -> System.Console.WindowWidth) 80
-    let height = getDimension "LINES" (fun () -> System.Console.WindowHeight) 24
-    (width, height)
+/// The size when the descriptor reports none: an environment override, then `System.Console`,
+/// then 80×24.
+let fallbackSize () : int64 * int64 =
+  let width = getDimension "COLUMNS" (fun () -> System.Console.WindowWidth) 80
+  let height = getDimension "LINES" (fun () -> System.Console.WindowHeight) 24
+  (width, height)
 
 
 /// A column count as the text helpers take it. Past Int32 is wider than any row, so it clips the
@@ -65,39 +55,42 @@ let private columns (maxWidth : int64) : int =
 let fns () : List<BuiltInFn> =
   [ { name = fn "cliTerminalSize" 0
       typeParams = []
-      parameters = [ Param.make "unit" TUnit "" ]
-      returnType = TTuple(TInt64, TInt64, [])
-      description = "Sample terminal width and height together as (columns, rows)"
-      fn =
-        (function
-        | _, _, _, [| DUnit |] ->
-          let (width, height) = terminalSize ()
-          DTuple(Dval.dint64 (int64 width), Dval.dint64 (int64 height), [])
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "cliTerminalIsatty" 0
-      typeParams = []
       parameters =
         [ Param.make "fd" TInt64 "0 for stdin, 1 for stdout, 2 for stderr" ]
-      returnType = TBool
+      returnType =
+        TTuple(
+          TBool,
+          TypeReference.option (TTuple(TInt64, TInt64, [])),
+          [ TTuple(TInt64, TInt64, []) ]
+        )
       description =
-        "isatty(3) for the standard descriptors: whether stdin (0), stdout (1) or stderr (2) is a "
-        + "terminal. False for any other descriptor."
+        "The terminal on <param fd>: whether it is one (isatty(3), and any descriptor but 0, 1 "
+        + "and 2 is not), the (columns, rows) the kernel reports for it if any, and the size "
+        + "to use when none does: `COLUMNS` and `LINES`, or else 80×24."
       fn =
         (function
         | _, _, _, [| DInt64 fd |] ->
           // .NET's redirection flags rather than an ioctl, so it works on macOS and Windows too.
-          let answer =
+          let isTerminal =
             match fd with
             | 0L -> not System.Console.IsInputRedirected
             | 1L -> not System.Console.IsOutputRedirected
             | 2L -> not System.Console.IsErrorRedirected
             | _ -> false
-          DBool answer
+          let size (columns, rows) =
+            DTuple(Dval.dint64 columns, Dval.dint64 rows, [])
+          let kernel =
+            if fd >= 0L && fd <= 2L then
+              LibExecution.Host.terminalWindowSize (int fd)
+            else
+              None
+          DTuple(
+            DBool isTerminal,
+            kernel
+            |> Option.map size
+            |> Dval.option (KTTuple(VT.int64, VT.int64, [])),
+            [ size (fallbackSize ()) ]
+          )
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty
