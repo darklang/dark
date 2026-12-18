@@ -521,6 +521,9 @@ type ReviewAsk =
   | DiscardIt
   | DiscardAll
 
+  /// Every review key, in place of the details; any key closes it.
+  | Keys
+
 
 /// Cursor position when a conflict or commit is selected.
 type ReviewOther =
@@ -590,7 +593,7 @@ type ReviewMode =
 
     scroll: Int64
 
-    /// Pending discard confirmation.
+    /// A pending discard confirmation, or the keys list.
     confirming: ReviewAsk
 
     /// Commit message field, present while entering a message.

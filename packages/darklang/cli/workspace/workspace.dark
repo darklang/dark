@@ -1136,21 +1136,7 @@ let keysLines(): List<String> =
     row("esc", "close; asks first if anything changed")
     ""
     heading("Review")
-    row("h", "commit history")
-    row("f", "hide or show tests in the review list")
-    row("o t a", "in conflicts: keep ours, keep theirs or acknowledge")
-    row("↑↓", "pick a change")
-    row("⏎", "looks good: mark it and go on")
-    row("a", "toggle review marks for all items in the filter")
-    row("v", "browse failed cases, then ⏎ to inspect a failure")
-    row("tab", "in a failure, switch between the test and related code")
-    row("←→", "in a failure, cycle through related declarations")
-    row("t / T", "run this item's tests / all tests affected by the draft")
-    row("e", "edit it")
-    row("d", "discard it, after asking")
-    row("D", "discard everything uncommitted, after asking")
-    row("c", "commit what is marked, or everything")
-    row("esc ^r", "leave") ]
+    ...(reviewKeyRows() |> List.map(fun((k, what)) -> row(k, what))) ]
 
 
 /// Show the keyboard reference in the help overlay.
