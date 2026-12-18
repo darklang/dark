@@ -550,6 +550,27 @@ def run(cli):
         check(any(f["name"] == "parse" and "Int64" in f["containerName"] for f in found), f"by signature: {found[:8]}")
         checked.append("workspace symbols answer by signature too")
 
+        # A function declared in the document: definition jumps to it, references find its uses.
+        uri = "file:///tmp/lsp-gate/declared.dark"
+        s.open(uri, "let twiceIt(x: Int64): Int64 = x * 2\nlet four(): Int64 = twiceIt(2) + twiceIt(0)\n")
+        s.diagnostics(uri)
+        where = lambda line, ch: {"textDocument": {"uri": uri}, "position": {"line": line, "character": ch}}
+        [d] = s.request("textDocument/definition", where(1, 22))["result"]
+        check(d["uri"] == uri and d["range"]["start"]["line"] == 0, f"definition of a declared fn: {d}")
+        refs = s.request("textDocument/references", {**where(0, 6), "context": {"includeDeclaration": True}})["result"]
+        check(sorted((r["range"]["start"]["line"], r["range"]["start"]["character"]) for r in refs if r["uri"] == uri) == [(0, 4), (1, 20), (1, 33)], f"references of a declared fn: {refs}")
+        checked.append("a function declared in the document: definition and references")
+
+        # A file with a `module` line reads names from that module, as packages/ files do; a
+        # builtin's hover is its signature.
+        uri = "file:///tmp/lsp-gate/moduled.dark"
+        s.open(uri, "module Darklang.Stdlib.Base64\n\nlet again(bytes: Bytes): String =\n  Builtin.base64Encode(bytes) + encode(bytes)\n")
+        s.diagnostics(uri)
+        at = lambda ch: s.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": {"line": 3, "character": ch}})["result"]
+        check(at(12) and "Builtin.base64Encode(bytes: Bytes)" in at(12)["contents"]["value"], f"a builtin's hover: {at(12)}")
+        check(at(34) and "Darklang.Stdlib.Base64.encode(" in at(34)["contents"]["value"], f"a sibling in a module file: {at(34)}")
+        checked.append("a file's `module` line sets where its names resolve; builtins hover with their signature")
+
         # A word in a string's text is not a name; inside `{...}` of an interpolated one it is.
         uri = "file:///tmp/lsp-gate/strings.dark"
         s.open(uri, 'let s(xs: List<Int64>): String = "List.map " + $"{Stdlib.List.length(xs)} List.map"\n')

@@ -184,7 +184,7 @@ let declared(file: Option<WrittenTypes.ParsedFile>): List<Lsp.CompletionItem> =
 
 /// The completions at <param at>.
 let complete(session: Session, doc: Document, at: Lsp.Position): List<Lsp.CompletionItem> =
-  let ctx = Names.context(session.state.branchId, doc.uri)
+  let ctx = Names.contextFor(session.state.branchId, doc.uri, doc.text)
   let file = Analysis.parsed(doc)
   let sets = Cli.Packages.Query.loadDeprecationSets(ctx.branchId)
   let (modules, _) = typed(Lsp.Text.before(doc.text, at, 0))
@@ -298,7 +298,7 @@ let inString(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * I
 
 
 let signature(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Signature> =
-  let ctx = Names.context(session.state.branchId, doc.uri)
+  let ctx = Names.contextFor(session.state.branchId, doc.uri, doc.text)
   match callAt(Lsp.Text.before(doc.text, at, 30)) with
   | None -> None
   | Some((name, commas, piped)) ->
