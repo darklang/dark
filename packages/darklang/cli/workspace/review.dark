@@ -1044,7 +1044,7 @@ let reviewListRows(
 
       let (indent, tail) =
         match c.group with
-        | _ when mode.filter == ReviewFilter.CodeOnly -> (" ", "")
+        | _ when mode.filter == ReviewFilter.CodeOnly -> ("   ", "")
         | WithTests(n) when List.contains(mode.collapsed, c.name) ->
           (" ▸ ", dim(" · " + Text.plural(n, "test")))
         | WithTests(_) -> (" ▾ ", "")
@@ -1080,8 +1080,8 @@ let reviewListRows(
 
   let summary = reviewSummary(mode, listCols)
   let filterLines =
-    if mode.filter == ReviewFilter.CodeOnly then
-      let hidden = count - List.length(visible)
+    let hidden = count - List.length(visible)
+    if mode.filter == ReviewFilter.CodeOnly && hidden > 0 then
       [ dim(" Code only · " + Text.plural(hidden, "test") + " hidden") ]
     else
       []
