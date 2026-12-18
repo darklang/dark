@@ -60,16 +60,6 @@ let individualRules(
   policy.allow |> List.filter(fun r -> Bool.not(List.contains(covered, r)))
 
 
-/// Offer choices for settings with fixed values. Validate other input as `config set` does.
-let settingChoices(key: String): List<String> =
-  match key with
-  | "trace.record" | "backups.daily" | "exec.spread" | "http.loopback" | "http.private" ->
-    [ "off", "on" ]
-  | "listing.types" -> [ "names", "short", "full" ]
-  | "ai.agent" -> [ "claude", "codex" ]
-  | _ -> []
-
-
 let settingMatches(query: String, text: String): Bool =
   let lower = String.toLowercase(text)
   String.split(String.toLowercase(query), " ")
@@ -81,39 +71,6 @@ val generalKeys = [ "instance.name", "ai.agent", "listing.types" ]
 
 
 val privacyKeys = [ "trace.record", "trace.keep", "backups.daily" ]
-
-
-let settingLabel(s: Config.Setting): String =
-  match s.key with
-  | "instance.name" -> "Workspace name"
-  | "ai.agent" -> "AI agent"
-  | "trace.keep" -> "Keep recent traces"
-  | "backups.daily" -> "Daily backups"
-  | _ -> s.name
-
-
-let settingNote(s: Config.Setting): String =
-  match s.key with
-  | "instance.name" -> "Shown in the header for all branches on this Dark instance."
-  | "ai.agent" -> "Choose which agent opens when you try AI in the tour."
-  | "listing.types" -> "Choose how much type detail to show when piping docs or module listings."
-  | "trace.record" -> "Save run details locally for debugging. This uses disk space."
-  | "trace.keep" -> "Keep the newest traces. Use 0 for no count limit."
-  | "trace.maxEvents" -> "Count calls past this limit without saving their details. Use 0 for all."
-  | "trace.maxMb" -> "Limit space for traces, logs and captured bodies. Use 0 for no size limit."
-  | "backups.daily" -> "Back up the local store daily and keep the three newest copies."
-  | "exec.workers" -> "Set how many threads can run Dark code at once."
-  | "exec.storePollMs" -> "Check for saved edits every 10 ms or more."
-  | "exec.spread" -> "Use idle CPU cores to process lists in parallel."
-  | "exec.maxBytes" -> "Stop a process once it allocates more than this many bytes."
-  | "exec.maxInstructions" -> "Stop a process once it runs more than this many instructions."
-  | "exec.policy" -> "Name a Dark function that chooses which process runs next."
-  | "http.loopback" ->
-    "Let broad URL grants reach this machine (127.0.0.1). URL permission is still required."
-  | "http.private" -> "Allow access to private networks. URL permission is still required."
-  | "http.requestTimeoutMs" -> "Cancel slower requests with a 504 response. Use 0 for no timeout."
-  | "http.maxConnectionsPerHost" -> "Limit simultaneous connections to each host."
-  | _ -> s.what
 
 
 let configRows(state: State, view: SettingsView, query: String): List<SettingsRow> =
@@ -130,7 +87,7 @@ let configRows(state: State, view: SettingsView, query: String): List<SettingsRo
     let rows =
       items
       |> List.filterMap(fun s ->
-        let names = String.join([ title, s.group, s.key, s.name, settingLabel(s) ], " ")
+        let names = String.join([ title, s.group, s.key, s.name ], " ")
         if settingMatches(query, names) then
           let saved = LanguageTools.LocalStore.configGet(s.key)
           let fallback = if s.key == "instance.name" then state.instanceName else s.byDefault
@@ -138,7 +95,7 @@ let configRows(state: State, view: SettingsView, query: String): List<SettingsRo
             settingsRow(
               Option.withDefault(saved, fallback),
               SettingsAction.Configure(s, saved),
-              settingNote(s)))
+              s.note))
         else
           None)
 
@@ -468,16 +425,15 @@ let settingsAction(page: SettingsPage): SettingsAction =
   |> Option.withDefault(SettingsAction.Info)
 
 
+/// What the editor starts with. A default that describes rather than names a value ("one per
+/// core") starts it empty.
 let settingInput(name: String, s: Config.Setting, saved: Option<String>): String =
   match saved, s.key with
   | Some(value), _ -> value
   | None, "instance.name" -> name
-  | (None, "exec.workers")
-  | (None, "exec.policy")
-  | (None, "exec.maxInstructions")
-  | (None, "exec.maxBytes") ->
-    ""
-  | _ -> s.byDefault
+  | None, _ when List.contains(s.choices, s.byDefault) -> s.byDefault
+  | None, _ when Result.isOk(Int64.parse(s.byDefault)) -> s.byDefault
+  | _ -> ""
 
 
 let settingsChosen(state: State, page: SettingsPage): State =
@@ -567,7 +523,7 @@ let settingsWrite(
         state
 
     let rows = settingsRows(updated, page.view, page.query.text)
-    let notice = message + (if s.atStart then " · after restart" else "") + " · " + settingLabel(s)
+    let notice = message + (if s.atStart then " · after restart" else "") + " · " + s.name
     withSettings(
       updated,
       { page with
@@ -624,7 +580,7 @@ let settingsEditKey(
   : State =
   let choices =
     match settingsAction(page) with
-    | Configure(s, _) -> settingChoices(s.key)
+    | Configure(s, _) -> s.choices
     | _ -> []
 
   let update(next: Cli.UI.TextField.State): State =

@@ -13,7 +13,7 @@ let settingLine(row: SettingsRow, mode: SettingsMode, width: Int64): String =
   | Configure(s, _) ->
     let value =
       match mode with
-      | EditValue(field, _) when Bool.not(List.isEmpty(settingChoices(s.key))) ->
+      | EditValue(field, _) when Bool.not(List.isEmpty(s.choices)) ->
         "‹ " + field.text + " ›"
       | EditValue(field, selection) ->
         let room = max(3, min(24, width - 16))
@@ -26,12 +26,12 @@ let settingLine(row: SettingsRow, mode: SettingsMode, width: Int64): String =
         "[ " + text + " ]"
       | _ ->
         match row.text with
-        | "on" when Bool.not(List.isEmpty(settingChoices(s.key))) ->
+        | "on" when Bool.not(List.isEmpty(s.choices)) ->
           Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "● on")
-        | "off" when Bool.not(List.isEmpty(settingChoices(s.key))) -> dim("○ off")
+        | "off" when Bool.not(List.isEmpty(s.choices)) -> dim("○ off")
         | _ -> row.text
 
-    settingsColumns(settingLabel(s), value, width)
+    settingsColumns(s.name, value, width)
   | OpenSettings(view) ->
     settingsColumns(row.text, dim(if view == SettingsView.Grants then "g ›" else "a ›"), width)
   | ReviewSet(verb, _) ->
@@ -74,7 +74,7 @@ let settingsDetail(page: SettingsPage, width: Int64): List<String> =
   | Some(row) ->
     let title =
       match row.action with
-      | Configure(s, _) -> settingLabel(s)
+      | Configure(s, _) -> s.name
       | ReviewSet(_, _) -> row.text
       | _ -> ""
 
@@ -228,7 +228,7 @@ let settingsHints(page: SettingsPage): String =
   let action = settingsAction(page)
   let choices =
     match action with
-    | Configure(s, _) -> settingChoices(s.key)
+    | Configure(s, _) -> s.choices
     | _ -> []
 
   match page.mode with

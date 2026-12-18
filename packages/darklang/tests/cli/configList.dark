@@ -33,7 +33,7 @@ test listShowsValueAndSource = Instance.withInstance(fun i ->
       List.contains(lines, "traces") |> Test.equal(true)
 
       List.any(lines, fun l ->
-        String.startsWith(l, "  Traces kept ")
+        String.startsWith(l, "  Keep recent traces ")
         && String.contains(l, " trace.keep "))
       |> Test.equal(true)
 
@@ -62,5 +62,5 @@ test listJson = Instance.withInstance(fun i ->
 
     Test.all(
       [ Instance.exitedWith(code, 0, "config list --json")
-        Test.equal(keep, Some(("Traces kept", "traces", "50", "set"))) ])
+        Test.equal(keep, Some(("Keep recent traces", "traces", "50", "set"))) ])
   | Ok(_) -> Test.fail($"expected an array, got {out}"))
