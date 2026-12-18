@@ -3207,6 +3207,18 @@ let handleWorkspaceShortcuts(
          && (key == Cli.Stdin.Key.Key.LeftArrow || key == Cli.Stdin.Key.Key.RightArrow) ->
     let by = if key == Cli.Stdin.Key.Key.RightArrow then borderStep else 0 - borderStep
     Some(Step.Continue(borderNudged(state, by)))
+  | None
+    when Option.isSome(workspace.settings)
+         && modifiers.ctrl
+         && List.contains(
+           [ Cli.Stdin.Key.Key.K
+             Cli.Stdin.Key.Key.R
+             Cli.Stdin.Key.Key.P
+             Cli.Stdin.Key.Key.B
+             Cli.Stdin.Key.Key.F ],
+           key) ->
+    // the keys that open another screen leave settings for it
+    handleWorkspaceShortcuts(settingsClosed(state), key, modifiers, keyChar)
   | None when Option.isSome(workspace.settings) ->
     workspace.settings
     |> Option.map(fun page ->

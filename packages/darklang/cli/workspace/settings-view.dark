@@ -142,7 +142,7 @@ let settingsReviewLines(verb: String, name: String, width: Int64): List<String> 
 
 
 let settingsBar(page: SettingsPage, width: Int64): String =
-  let back = Cli.UI.Colors.dimText("‹ Esc back")
+  let back = Cli.UI.Colors.dimText("esc back")
   if page.view == SettingsView.Overview then
     edgeSegment(width, "")
   else if page.view == SettingsView.Grants then
@@ -239,7 +239,7 @@ let settingsHints(page: SettingsPage): String =
       | _ -> "confirm"
 
     let more = if page.showCommand then "hide command" else "command"
-    Frame.formatHints([ ("y", verb), ("esc", "cancel"), ("?", more) ])
+    Frame.formatHints([ ("y", verb), ("esc", "cancel"), ("c", more) ])
   | EditValue(_, _) ->
     let edit = if List.isEmpty(choices) then ("type", "value") else ("←→", "change")
     Frame.formatHints([ edit, ("⏎", "save"), ("esc", "cancel") ])
@@ -271,7 +271,7 @@ let settingsHints(page: SettingsPage): String =
     let more =
       match action with
       | Configure(_, _) | ReviewSet(_, _) | Prompt(_) ->
-        [ ("?", if page.showCommand then "hide command" else "command") ]
+        [ ("c", if page.showCommand then "hide command" else "command") ]
       | _ -> []
 
     Frame.formatHints(

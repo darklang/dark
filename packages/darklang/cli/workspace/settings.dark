@@ -619,7 +619,9 @@ let handleSettingsKey(state: State, page: SettingsPage, press: Cli.UI.Widget.Key
   | G, _ when ctrl -> settingsClosed(state)
   | Escape, _ -> settingsBack(state, page)
   | _, EditValue(field, selection) -> settingsEditKey(state, page, field, selection, press)
-  | _, _ when plain && press.char == Some("?") ->
+  | _, _ when plain && page.mode != SettingsMode.Find && press.char == Some("?") ->
+    showKeys(settingsClosed(state))
+  | _, _ when plain && page.mode != SettingsMode.Find && press.char == Some("c") ->
     withSettings(state, { page with showCommand = Bool.not(page.showCommand) })
   | _, ConfirmSet ->
     let (cols, rows) = Terminal.getSize()
