@@ -109,6 +109,25 @@ let itemTestRows(
       panelLabel(before, label, after, panelItem(loc, LanguageTools.ProgramTypes.ItemKind.Test)))
 
 
+/// The tests among <param dependents>, deprecated ones left out.
+let liveTestsIn(
+  branchId: Uuid,
+  dependents:
+    List<
+      (LanguageTools.ProgramTypes.Hash *
+       LanguageTools.ProgramTypes.ItemLocation *
+       LanguageTools.ProgramTypes.ItemKind)>)
+  : List<
+    (LanguageTools.ProgramTypes.Hash *
+     LanguageTools.ProgramTypes.ItemLocation *
+     LanguageTools.ProgramTypes.ItemKind)> =
+  let sets = Packages.Query.loadDeprecationSets(branchId)
+  dependents
+  |> List.filter(fun((hash, loc, k)) ->
+    k == LanguageTools.ProgramTypes.ItemKind.Test
+    && Bool.not(Packages.Query.isDeprecatedAtLocation(sets, loc, hash)))
+
+
 /// Skip deprecated tests so the button runs exactly the tests listed on the page.
 let testNamesIn(
   branchId: Uuid,
@@ -118,11 +137,7 @@ let testNamesIn(
        LanguageTools.ProgramTypes.ItemLocation *
        LanguageTools.ProgramTypes.ItemKind)>)
   : List<String> =
-  let sets = Packages.Query.loadDeprecationSets(branchId)
-  dependents
-  |> List.filter(fun((hash, loc, k)) ->
-    k == LanguageTools.ProgramTypes.ItemKind.Test
-    && Bool.not(Packages.Query.isDeprecatedAtLocation(sets, loc, hash)))
+  liveTestsIn(branchId, dependents)
   |> List.map(fun((_, loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
   |> List.sortBy(fun name -> name)
 
@@ -147,13 +162,7 @@ let testsOutcomeIn(
        LanguageTools.ProgramTypes.ItemLocation *
        LanguageTools.ProgramTypes.ItemKind)>)
   : TestsOutcome =
-  let sets = Packages.Query.loadDeprecationSets(branchId)
-  let hashes =
-    dependents
-    |> List.filter(fun((hash, loc, k)) ->
-      k == LanguageTools.ProgramTypes.ItemKind.Test
-      && Bool.not(Packages.Query.isDeprecatedAtLocation(sets, loc, hash)))
-    |> List.map(fun((hash, _, _)) -> hash)
+  let hashes = liveTestsIn(branchId, dependents) |> List.map(fun((hash, _, _)) -> hash)
 
   let outcomes = Packages.Test.lastOutcomes(branchId, hashes)
   let failed =
@@ -317,7 +326,7 @@ let traceDetail(branchId: Uuid, item: BodyItem): String =
         $"id      {trace.id}"
         $"status  {TraceVerbs.statusText(trace.status)}"
         $"input   {Text.oneLineAt(60, Tracing.Format.inputText(trace))}"
-        $"started {TraceVerbs.whenText(trace.created)}" ]
+        $"started {TraceVerbs.whenWith(trace.created, RelativeTime.short)}" ]
 
     // The keys this pane answers to, then the two things it deliberately does not do. Forking
     // wants a position, and the position comes from reading the log, so it belongs to the

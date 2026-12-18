@@ -254,6 +254,38 @@ let cachedTestsRerunWhenWhatTheyUseChanges =
       do! discardAll state
     })
 
+/// `Test.equal` renders its values when they differ, so a failing one finishes outside the
+/// runner. Its result is still the one views show, though it is never reused.
+let failuresThatRenderShowInViews =
+  instanceTest "a failure that rendered its values shows in views" (fun state ->
+    task {
+      do! start state
+      let file =
+        System.IO.Path.Combine(
+          System.IO.Path.GetTempPath(),
+          $"dark-fail-view-{System.Guid.NewGuid():N}.dark"
+        )
+      System.IO.File.WriteAllText(
+        file,
+        "let two(): Int64 = 3\n\ntest twoIsTwo =\n  Stdlib.Test.equal(Tests.FailView.two(), 2)\n"
+      )
+      do! run state [ "import"; file; "Tests.FailView" ]
+      System.IO.File.Delete file
+      do!
+        shows
+          state
+          [ "test"; "run"; "--force"; "Tests.FailView" ]
+          "FAIL Tests.FailView.twoIsTwo"
+          "the test fails"
+      do!
+        shows
+          state
+          [ "view"; "Tests.FailView.two"; "--include-tests" ]
+          "expected 2, got 3"
+          "views show the failure"
+      do! discardAll state
+    })
+
 /// The same content hash can be visible on two branches, but the result was
 /// judged under one branch's bindings. Never borrow that pass for another.
 let cachedPassesStayOnTheirBranch =
@@ -2255,6 +2287,7 @@ let tests : List<Test> =
   [ testsFollowEditsAcrossOwners
     failedRunsPrintTheirSeed
     cachedTestsRerunWhenWhatTheyUseChanges
+    failuresThatRenderShowInViews
     cachedPassesStayOnTheirBranch
     passingEqualIsReused
     testsWithoutPurityProofAlwaysRun
