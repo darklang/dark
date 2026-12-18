@@ -858,9 +858,7 @@ module Dval =
   /// Build the DStreamStub DEnum for a stream of the given impl. Streams
   /// can't round-trip through the dark-type bridge (the live pull fn
   /// doesn't survive serialization), so reflection and the trace-storage
-  /// boundary substitute this stub. [StreamImpl.elemType] walks
-  /// transform nodes (Mapped/Filtered/Take/Concat) to report the
-  /// emitted element type.
+  /// boundary substitute this stub, with [StreamImpl.elemType].
   let streamStubDT (impl : StreamImpl) : Dval =
     let tn = typeName ()
     DEnum(tn, tn, [], "DStreamStub", [ ValueType.toDT (StreamImpl.elemType impl) ])

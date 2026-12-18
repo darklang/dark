@@ -1,7 +1,8 @@
 /// Tests for the Stream Dval.
 ///
-/// Covers IO-backed streams (read once, kept for every holder), what Dark can't see of
-/// the transform nodes, releasing IO sources, and a byte source's Bytes chunks.
+/// Covers IO-backed streams (read once, kept for every holder), what Dark can't see of a
+/// map node, releasing IO sources, also through the transforms over them, and a byte source's
+/// Bytes chunks.
 module Tests.Stream
 
 open Expecto
@@ -224,7 +225,8 @@ let closeEndsWhatWasNotRead =
     let! head = pull s
     let close () =
       match s with
-      | RT.DStream impl -> Stream.close impl
+      | RT.DStream impl ->
+        Stream.close impl |> ignore<Option<RT.Applicable * RT.Dval>>
       | _ -> failtest "expected DStream"
     close ()
     close ()
@@ -239,14 +241,14 @@ let closeEndsWhatWasNotRead =
 
 
 // ─────────────────────────────────────────────────────────────────────
-// Lazy transforms — Mapped / Filtered / Take / Concat
+// Map
 // ─────────────────────────────────────────────────────────────────────
 
 // map, filter, take and concat are covered by packages/darklang/tests/stdlib/stream.dark.
-// What stays here is what Dark can't see: the element type a transform node reports.
+// What stays here is what Dark can't see: the element type a map node reports.
 
 let toValueTypeWalksTransforms =
-  test "stream: Dval.toValueType returns the transform's element type" {
+  test "stream: Dval.toValueType returns the map's element type" {
     // Never applied: only the node's element type is asked.
     let toString =
       RT.AppNamedFn
@@ -257,7 +259,7 @@ let toValueTypeWalksTransforms =
           access = None
           argsSoFar = []
           boundImpls = [] }
-    let src = RT.Unfold(toString, RT.DInt64 1L, VT.int64)
+    let src = RT.Unfold(toString, RT.DInt64 1L, VT.int64, None)
     let s = RT.DStream(RT.Mapped(src, toString, VT.string))
     Expect.equal
       (RT.Dval.toValueType s)
@@ -314,7 +316,9 @@ let closingATransformClosesItsSource =
       [ "map", "Stdlib.Stream.map(s, fun n -> n)"
         "filter", "Stdlib.Stream.filter(s, fun n -> true)"
         "take", "Stdlib.Stream.take(s, 5)"
-        "concat", "Stdlib.Stream.concat([ s ])" ]
+        "concat", "Stdlib.Stream.concat([ s ])"
+        "unfoldWithRelease",
+        "Stdlib.Stream.unfoldWithRelease(s, (fun r -> Stdlib.Stream.next(r)), fun r -> Stdlib.Stream.close(r))" ]
     for (name, build) in transforms do
       let label = $"close-{name}"
       let! (_, seen) =
@@ -441,7 +445,8 @@ let gcSkipsFinalizerAfterStreamClose =
       let disposer () = disposeCount.Value <- disposeCount.Value + 1
       let dv = Stream.newFromIO VT.int64 next (Some disposer)
       match dv with
-      | RT.DStream impl -> Stream.close impl
+      | RT.DStream impl ->
+        Stream.close impl |> ignore<Option<RT.Applicable * RT.Dval>>
       | _ -> failtest "expected DStream"
       Expect.equal disposeCount.Value 1 "close ran disposer once"
       System.WeakReference<RT.Dval>(dv)

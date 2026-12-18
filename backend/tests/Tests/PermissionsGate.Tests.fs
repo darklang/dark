@@ -324,19 +324,30 @@ let deferredExecutionMatrix =
                         (eIf
                           (eVar "done")
                           (option "None" [])
-                          (Some(option "Some" [ eTuple (eUnit ()) (eBool true) [] ]))) ]
+                          (Some(option "Some" [ eTuple (eUnit ()) (eBool true) [] ])))
+                      eLambda (gid ()) [ lpVar "state" ] (eUnit ()) ]
                   lambda ]
           let maker = { fn makerHash makeBody with returnType = valueType }
           let runBody =
             if shape = "stream" then
-              eApply (eBuiltinFn "streamToList" 0) [ PT.TBigInt ] [ eVar "v" ]
+              eApply (eBuiltinFn "streamNext" 0) [ PT.TBigInt ] [ eVar "v" ]
             else
               eApply (eVar "v") [] [ eUnit () ]
           let runner =
             { fn runnerHash runBody with
                 parameters = NEList.singleton (parameter "v" valueType)
                 returnType =
-                  if shape = "stream" then PT.TList PT.TBigInt else PT.TBigInt }
+                  if shape = "stream" then
+                    PT.TCustomType(
+                      PT.NameResolution.ok (
+                        PT.FQTypeName.Package(
+                          PT.Hash(LibExecution.PackageRefs.Type.Stdlib.option ())
+                        )
+                      ),
+                      [ PT.TTuple(PT.TBigInt, PT.TStream PT.TBigInt, []) ]
+                    )
+                  else
+                    PT.TBigInt }
           let approval who = if direction = who then P.Policy.denyAll else clockGrant
           let expr = eApply (named "runner" runnerHash) [] [ call "maker" makerHash ]
           let! actual =

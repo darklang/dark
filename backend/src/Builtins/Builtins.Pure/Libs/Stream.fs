@@ -1,7 +1,6 @@
 /// Stream builtins. Surfaces the lazy `DStream` value from `LibExecution.RuntimeTypes` to
-/// user code:
-/// `unfold`, `next`, `toList`, `close`, and the transforms
-/// `map` / `filter` / `take` / `concat`.
+/// user code: `unfold`, `next`, `close` and `map`. The rest (`toList`, `filter`, `take`,
+/// `concat`) is Dark over these, in `Stdlib.Stream`.
 ///
 /// Alternatives considered but not taken:
 /// - Channels (Go-style with separate reader/writer ends and
@@ -32,7 +31,7 @@ let varA = TVariable "a"
 
 /// Resolve the declared element TypeReference to a concrete
 /// ValueType using the program's type table, so a package `T` in
-/// `streamToList<T>` resolves too, even for an empty result.
+/// `streamNext<T>` resolves too.
 let private resolveElemVT (state : ExecutionState) (t : TypeReference) : ValueType =
   LibExecution.RuntimeTypes.TypeReference.toVT
     state.types
@@ -40,10 +39,10 @@ let private resolveElemVT (state : ExecutionState) (t : TypeReference) : ValueTy
     t
 
 
-/// A transform's callable, with the access of the frame building the transform folded in.
-/// The callable runs later, as a frame of whoever pulls, under that frame's access narrowed by
-/// what the callable captured (`Interpreter.requestApply`); folding the builder's in keeps a
-/// narrow producer's transform narrow when a wider consumer drains it, and it is done once,
+/// An unfold's or a map's callable, with the access of the frame building the stream folded in.
+/// The callable runs later, as a frame of whoever pulls or closes, under that frame's access
+/// narrowed by what the callable captured (`Interpreter.requestApply`); folding the builder's in
+/// keeps a narrow producer's stream narrow when a wider consumer drains it, and it is done once,
 /// here, rather than on every pull.
 let private narrowedBy
   (access : Permissions.Access)
@@ -62,8 +61,8 @@ let private narrowedBy
 
 /// Drive a pull to its end from a builtin: a callable the stream hands back is applied as a
 /// frame of this process and its answer handed back to the pull, waited for first where the
-/// pull looks at it (a `filter` predicate, an `unfold` step) and in flight where it does not (a
-/// `map`); native IO is waited for. `k` gets the pulled element, which can be a read in flight.
+/// pull looks at it (an `unfold` step) and in flight where it does not (a `map`); native IO is
+/// waited for. `k` gets the pulled element, which can be a read in flight.
 let rec private drivePull
   (vm : VMState)
   (k : Option<Dval * StreamImpl> -> Dval)
@@ -93,6 +92,11 @@ let fns () : List<BuiltInFn> =
             ))
             "Called with the current state; returns Some of a (next element, next
              state) pair to emit another element, or None to end the stream."
+            [ "state" ]
+          Param.makeWithArgs
+            "release"
+            (TFn(NEList.singleton (TVariable "s"), TUnit))
+            "Run by `streamClose` on the state the closed stream holds, to close what the step reads"
             [ "state" ] ]
       returnType = TStream(TVariable "a")
       description =
@@ -103,12 +107,16 @@ let fns () : List<BuiltInFn> =
         + "protocol parsers like SSE, etc."
       fn =
         (function
-        | state, vm, [ _; outputType ], [| initialState; DApplicable app |] ->
+        | state,
+          vm,
+          [ _; outputType ],
+          [| initialState; DApplicable app; DApplicable release |] ->
           let elemType = resolveElemVT state outputType
-          // The step runs on later pulls, as a frame of whoever is pulling; the access this
-          // frame holds now is folded into it (`narrowedBy`).
+          // The step runs on later pulls, as a frame of whoever is pulling, and the release
+          // on a close; the access this frame holds now is folded into both (`narrowedBy`).
           let step = narrowedBy vm.activeAccess app
-          DStream(Unfold(step, initialState, elemType))
+          let release = narrowedBy vm.activeAccess release
+          DStream(Unfold(step, initialState, elemType, Some release))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
@@ -139,39 +147,6 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    { name = fn "streamToList" 0
-      typeParams = [ "a" ]
-      parameters = [ Param.make "stream" (TStream varA) "" ]
-      returnType = TList varA
-      description = "All the elements of <param stream>, as a List."
-      fn =
-        (function
-        | state, vm, [ elemType ], [| s |] ->
-          // Filled in place: threading a list through the continuation instead costs a
-          // closure per element and a reversal.
-          let collected = ResizeArray<Dval>()
-          // Prefer the first drained element's actual ValueType: it captures the lambda's
-          // real return type even when the wrapper couldn't tell us via a `'b` bind. Fall
-          // back to the declared type-arg for empty results.
-          let finish () : Dval =
-            if collected.Count > 0 then
-              (DList(Dval.toValueType collected[0], Items(List.ofSeq collected)))
-            else
-              let elemVT = resolveElemVT state elemType
-              DList(elemVT, Items([]))
-          let rec onPulled (r : Option<Dval * StreamImpl>) : Dval =
-            match r with
-            | Some(item, rest) ->
-              collected.Add item
-              drivePull vm onPulled (Stream.pull rest)
-            | None -> finish ()
-          drivePull vm onPulled (Stream.pullNext s)
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
     { name = fn "streamClose" 0
       typeParams = [ "a" ]
       parameters = [ Param.make "stream" (TStream varA) "" ]
@@ -179,20 +154,21 @@ let fns () : List<BuiltInFn> =
       description =
         "Releases the IO source behind <param stream> (an HTTP response, ...) now, rather "
         + "than at its end or when nothing holds it any more. What was already read stays; "
-        + "the rest of the stream ends here. Does nothing to a stream with no IO source, "
-        + "and nothing the second time."
+        + "the rest of the stream ends here. A stream from `streamUnfold` runs its release "
+        + "instead. Does nothing to a stream with no IO source, and nothing the second time."
       fn =
         (function
-        | _, _, _, [| DStream impl |] ->
-          Stream.close impl
-          DUnit
+        | _, vm, _, [| DStream impl |] ->
+          match Stream.close impl with
+          | Some(release, state) ->
+            Interpreter.requestApply vm release state ValueNone (fun _ -> DUnit)
+          | None -> DUnit
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty
       deprecated = NotDeprecated }
 
 
-    // Lazy transforms: each is a new node over its source, which stays as it was.
     { name = fn "streamMap" 0
       typeParams = [ "a"; "b" ]
       parameters =
@@ -206,7 +182,7 @@ let fns () : List<BuiltInFn> =
       description =
         "Returns a new stream whose elements are <param fn> applied to each "
         + "element of <param stream>. Lazy — <param fn> runs only when the "
-        + "returned stream is drained."
+        + "returned stream is drained, and what it answers is not waited for."
       fn =
         (function
         | state, vm, [ _; outputType ], [| DStream src; DApplicable app |] ->
@@ -216,77 +192,6 @@ let fns () : List<BuiltInFn> =
           DStream(Mapped(src, narrowedBy vm.activeAccess app, elemType))
         | _ -> incorrectArgs ())
       previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "streamFilter" 0
-      typeParams = [ "a" ]
-      parameters =
-        [ Param.make "stream" (TStream varA) ""
-          Param.makeWithArgs
-            "pred"
-            (TFn(NEList.singleton varA, TBool))
-            "Predicate — returns true to keep an element, false to skip it."
-            [ "elem" ] ]
-      returnType = TStream varA
-      description =
-        "Returns a new stream that yields only the elements of <param stream> "
-        + "for which <param pred> returns true. Lazy — <param pred> runs as the "
-        + "result is drained, skipping rejected elements without buffering."
-      fn =
-        (function
-        | _, vm, _, [| DStream src; DApplicable app |] ->
-          // As `streamMap`.
-          DStream(Filtered(src, narrowedBy vm.activeAccess app))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "streamTake" 0
-      typeParams = [ "a" ]
-      parameters =
-        [ Param.make "stream" (TStream varA) ""
-          Param.make "n" TInt64 "Maximum number of elements to yield." ]
-      returnType = TStream varA
-      description =
-        "Returns a new stream that yields at most the first <param n> elements "
-        + "of <param stream>. If the source has fewer elements, yields them all. "
-        + "Terminates early without pulling the source past the limit."
-      fn =
-        (function
-        | _, _, _, [| DStream src; DInt64 n |] -> DStream(Take(src, max 0L n))
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "streamConcat" 0
-      typeParams = [ "a" ]
-      parameters =
-        [ Param.make "streams" (TList(TStream varA)) "Streams to concatenate." ]
-      returnType = TStream varA
-      description =
-        "Returns a new stream that drains <param streams> in list order, "
-        + "advancing to the next sub-stream when the current one is exhausted."
-      fn =
-        (function
-        | _, _, _, [| DList(_, Items(items)) |] ->
-          let impls =
-            items
-            |> List.map (fun dv ->
-              match dv with
-              | DStream impl -> impl
-              | other ->
-                Exception.raiseInternal
-                  "streamConcat: expected List<Stream>"
-                  [ "got", other ])
-          DStream(Concat impls)
-        | _ -> incorrectArgs ())
-      previewable = Impure
       callEffects = Set.empty
       deprecated = NotDeprecated } ]
 

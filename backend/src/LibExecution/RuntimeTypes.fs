@@ -3084,12 +3084,13 @@ and Promise
   member _.IsWait = obj.ReferenceEquals(fn, null)
 
 
-/// A stream: where its elements come from and the transforms over them. Every node is
-/// immutable; pulling one answers the element and a new node for the rest (`Stream.pull`).
+/// A stream: where its elements come from, and `map` over one. Every node is immutable; pulling
+/// one answers the element and a new node for the rest (`Stream.pull`). The other transforms
+/// (`Stdlib.Stream.filter`, ...) are Dark producers over other streams.
 ///
-/// A node that runs Dark code (`Unfold`, `Mapped`, `Filtered`) holds the callable itself:
-/// the pull hands it back to the builtin pulling, which applies it as a frame of the pulling
-/// process (`Interpreter.requestApply`). Those re-run for each holder that pulls.
+/// A node that runs Dark code (`Unfold`, `Mapped`) holds the callable itself: the pull hands it
+/// back to the builtin pulling, which applies it as a frame of the pulling process
+/// (`Interpreter.requestApply`). Those re-run for each holder that pulls.
 ///
 /// IO is read once: `FromIO` reads through [StreamCell]s, each read the first time anyone
 /// needs it and kept, so two holders of one IO stream see the same elements.
@@ -3099,12 +3100,13 @@ and Promise
 and [<CustomEquality; NoComparison>] StreamImpl =
   | FromIO of cell : StreamCell * elemType : ValueType
   /// A producer written in Dark: the step takes the state and answers
-  /// `Some (element, nextState)` or `None`.
-  | Unfold of step : Applicable * state : Dval * elemType : ValueType
+  /// `Some (element, nextState)` or `None`. `streamClose` runs the release on the state.
+  | Unfold of
+    step : Applicable *
+    state : Dval *
+    elemType : ValueType *
+    release : Option<Applicable>
   | Mapped of src : StreamImpl * fn : Applicable * elemType : ValueType
-  | Filtered of src : StreamImpl * pred : Applicable
-  | Take of src : StreamImpl * n : int64
-  | Concat of streams : List<StreamImpl>
 
   override this.Equals(_other : obj) : bool = false
   override this.GetHashCode() : int = 0
@@ -3221,18 +3223,12 @@ module Captures =
 
 
 module StreamImpl =
-  /// The element type this stream emits. Concat over an empty list has no known one.
-  let rec elemType (impl : StreamImpl) : ValueType =
+  /// The element type this stream emits.
+  let elemType (impl : StreamImpl) : ValueType =
     match impl with
     | FromIO(_, t)
-    | Unfold(_, _, t)
+    | Unfold(_, _, t, _)
     | Mapped(_, _, t) -> t
-    | Filtered(src, _)
-    | Take(src, _) -> elemType src
-    | Concat streams ->
-      match streams with
-      | [] -> ValueType.Unknown
-      | first :: _ -> elemType first
 
 
 /// The algorithms of `DictTree`, after F#'s `MapTree`: the same rebalancing, so the
