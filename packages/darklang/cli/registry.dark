@@ -232,7 +232,7 @@ module Registry =
 
   let acceptsDiff(): Accepts.Accepts = Accepts.upTo(1, [ "--source", "--json" ])
 
-  let acceptsReview(): Accepts.Accepts = Accepts.upTo(1, [ "--json" ])
+  let acceptsReview(): Accepts.Accepts = Accepts.upTo(1, [ "--json", "--html" ])
 
   let acceptsResolve(): Accepts.Accepts = Accepts.between(3, 3, [])
 

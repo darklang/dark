@@ -15,6 +15,12 @@ type Signature =
   | Unchanged
 
 
+/// How an item line's fields sit: aligned for a person, tab-separated for a program.
+type Fields =
+  | Aligned
+  | Tabbed
+
+
 /// One item the branch changes.
 type Item =
   { /// Dotted, as a person reads it.
@@ -37,6 +43,10 @@ type Item =
 
     /// Items on this branch it uses.
     uses: List<String>
+
+    /// What it uses whose source the branch doesn't change, Dark's own code left out. Their source
+    /// is in the record's <field callees>.
+    relies: List<String>
 
     /// For a followed item, the new, edited, renamed or removed items it follows.
     follows: List<String>
@@ -77,6 +87,19 @@ type Reach =
     grant: String }
 
 
+/// Something a changed item uses that the branch leaves alone: what a reviewer would otherwise go
+/// and read.
+type Callee =
+  { name: String
+
+    kind: String
+
+    hash: String
+
+    /// Its source, as the parent has it.
+    source: String }
+
+
 /// Dark's own code: the owner nobody else may save under.
 let shipsWithDark(name: String): Bool =
   String.startsWith(name, "Darklang.")
@@ -94,6 +117,9 @@ type Record =
     uncommittedOps: Int64
 
     items: List<Item>
+
+    /// Everything a new or edited item relies on, once, in the order the items first use them.
+    callees: List<Callee>
 
     /// Every touched test, once.
     tests: List<Packages.Test.TestJson>
@@ -160,6 +186,33 @@ let followedOnBranch(rows: List<SCM.PackageOps.OpRow>, name: String): Bool =
     |> List.last
     |> Option.map(fun row -> row.source == "propagation")
     |> Option.withDefault(false)
+
+
+/// What <param e> uses, tests and Dark's own code left out; the source is read once a callee is
+/// known to be shown.
+let calleesOf(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): List<Callee> =
+  match locatedKind(e.name, e.kind) with
+  | None -> []
+  | Some((at, kind)) ->
+    let self =
+      LanguageTools.ProgramTypes.Reference.fromHashAndKind(
+        LanguageTools.ProgramTypes.Hash.Hash(e.hash),
+        kind)
+
+    SCM.Deps.dependencyEdges(branchId, at, self)
+    |> Result.withDefault([])
+    |> List.filterMap(fun((hash, k, loc)) ->
+      let h = LanguageTools.ProgramTypes.hashToString(hash)
+      let name = Deps.fqnOf(loc)
+      if h == e.hash || shipsWithDark(name) || k == LanguageTools.ProgramTypes.ItemKind.Test then
+        None
+      else
+        Some(
+          Callee
+            { name = name
+              kind = LanguageTools.ProgramTypes.ItemKind.toString(k)
+              hash = h
+              source = "" }))
 
 
 /// What the parent binds that <param branchId> took away.
@@ -497,6 +550,8 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
 
       let hunk = if change == "followed" then [] else diff
 
+      let relied = if change == "followed" then [] else calleesOf(branchId, e)
+
       let newEffects =
         if e.kind != "fn" then
           []
@@ -536,6 +591,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
             hash = e.hash
             parentHash = e.parentHash
             uses = uses
+            relies = relied |> List.map(fun c -> c.name)
             follows = []
             hunk = hunk
             newEffects = newEffects
@@ -554,8 +610,41 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
             reasons = [] }
 
       let (risk, reasons) = riskOf(item, signature)
-      { item with risk = risk, reasons = reasons })
+      ({ item with risk = risk, reasons = reasons }, relied))
+
+  let sources =
+    items
+    |> List.map(Tuple2.second)
+    |> List.flatten
+    |> List.map(fun c -> (c.name, c))
+    |> Dict.fromEntries
+
+  // a callee the branch changes has its own source on the page; one that only followed doesn't
+  let items =
+    items
+    |> List.map(Tuple2.first)
     |> bottomUp
+
+  let ownSource =
+    items
+    |> List.filter(fun i -> i.change != "followed")
+    |> List.map(fun i -> i.name)
+
+  let items =
+    items
+    |> List.map(fun i ->
+      { i with relies = i.relies |> List.filter(fun n -> Bool.not(List.contains(ownSource, n))) })
+
+  let callees =
+    items
+    |> List.map(fun i -> i.relies)
+    |> List.flatten
+    |> List.unique
+    |> List.filterMap(fun n -> Dict.get(sources, n))
+    |> List.map(fun c ->
+      match locatedKind(c.name, c.kind) with
+      | Some((at, _)) -> { c with source = Conflicts.renderAt(branchId, c.kind, c.hash, at) }
+      | None -> c)
 
   let renamed = items |> List.map(fun i -> i.was)
 
@@ -574,6 +663,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
             hash = ""
             parentHash = b.hash
             uses = []
+            relies = []
             follows = []
             hunk = []
             newEffects = []
@@ -637,6 +727,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
           []
       uncommittedOps = if onBranch then SCM.PackageOps.draftOpCountFor(branchId) else 0
       items = items
+      callees = callees
       tests = results
       reach = reach
       conflicts =
@@ -692,30 +783,62 @@ let testsText(tests: List<Packages.Test.TestJson>): String =
   let n = List.length(tests)
   match n, List.length(failing(tests)) with
   | 0, _ -> ""
+  | 1, 0 -> "1 test passes"
   | _, 0 -> Text.plural(n, "test") + " pass"
   | _, 1 -> $"1 of {Text.plural(n, "test")} fails"
   | _, bad -> $"{display(bad)} of {Text.plural(n, "test")} fail"
 
 
-/// The line under an edited or new item: its risk and why, then its tests.
-let riskLine(item: Item, pretty: Bool): String =
+/// The line under an edited or new item: its risk and why. Low risk with no reason says nothing.
+let riskLine(item: Item): List<Cli.UI.Node.Node<'msg>> =
+  let colon = if List.isEmpty(item.reasons) then "" else ":"
+  let label = Cli.UI.Node.text("    " + item.risk + colon)
   let label =
-    match item.risk, pretty with
-    | "high", true -> Cli.UI.Colors.redText("high")
-    | "medium", true -> Cli.UI.Colors.yellowText("medium")
-    | risk, _ -> risk
+    match item.risk with
+    | "high" -> Cli.UI.Node.styled(Cli.UI.Node.Style.Error, label)
+    | "medium" -> Cli.UI.Node.styled(Cli.UI.Node.Style.Warning, label)
+    | _ -> label
 
-  let facts =
-    List.concat(
-      item.reasons,
-      (match testsText(item.tests), List.length(item.testNames) with
-       | "", 0 -> []
-       | "", n -> [ Text.plural(n, "test") + " not run" ]
-       | t, _ -> if List.isEmpty(failing(item.tests)) then [ t ] else []))
+  match item.risk, item.reasons with
+  | "low", [] -> []
+  | _, [] -> [ label ]
+  | _, reasons -> [ Cli.UI.Node.row([ label, Cli.UI.Node.text(String.join(reasons, ", ")) ]) ]
 
-  match facts with
-  | [] -> label
-  | _ -> label + ": " + String.join(facts, ", ")
+
+/// <param names>, the first <param shown> of them, then how many more.
+let capped(names: List<String>, shown: Int64): String =
+  let n = List.length(names)
+  let more = if n > shown then $", +{display(n - shown)} more" else ""
+  String.join(List.take(names, shown), ", ") + more
+
+
+/// How many test names a line lists before counting the rest.
+val testsShown = 8
+
+
+/// The tests that reach an edited or new item, by name: `2 tests pass: A, B`. A failing test gets
+/// its own lines after this one; a test item only says it passes.
+let testsLine(item: Item): List<String> =
+  let passed =
+    item.tests
+    |> List.filter(fun t -> t.status == "passed")
+    |> List.map(fun t -> t.name)
+
+  match testsText(item.tests), item.testNames with
+  | t, _ when item.kind == "test" && t != "" ->
+    if List.isEmpty(failing(item.tests)) then [ "passes" ] else []
+  | "", [] ->
+    if item.kind == "fn" || item.kind == "value" then
+      [ "no test reaches it" ]
+    else
+      []
+  | "", names ->
+    [ $"{Text.plural(List.length(names), "test")}, not run: {capped(names, testsShown)}" ]
+  | t, _ ->
+    if List.isEmpty(failing(item.tests)) then
+      [ t + ": " + capped(passed, testsShown) ]
+    else
+      [ t ]
 
 
 /// The last line: the subject, then counts; zero counts left out, except failed tests.
@@ -788,87 +911,188 @@ let listed(r: Record): List<(Item * List<String>)> =
 val followedShown = 8
 
 
-/// Pretty and plain print the same lines; plain has no colour and tab-separated item fields.
-let printRecord(r: Record, output: Output.Mode): Unit =
-  let pretty = output == Output.Mode.Pretty
-  let paint(f: String -> String, text: String): String = if pretty then f(text) else text
-  printLine(paint(Cli.UI.Colors.boldText, $"review {r.branch} vs {r.parent}"))
-  r.commits |> List.iter(fun m -> printLine("  " + m))
-  if r.uncommittedOps > 0 then
-    printWarning(
-      $"{Text.plural(r.uncommittedOps, "uncommitted op")} on the branch: a merge refuses them.")
+/// How many lines of a callee's source the page shows before counting the rest.
+val calleeLinesShown = 20
 
+
+/// A line of a source hunk, coloured by what it did.
+let hunkLine(l: String): Cli.UI.Node.Node<'msg> =
+  let shown = Cli.UI.Node.text("    " + l)
+  if String.startsWith(l, "+ ") then
+    Cli.UI.Node.styled(Cli.UI.Node.Style.Added, shown)
+  else if String.startsWith(l, "- ") then
+    Cli.UI.Node.styled(Cli.UI.Node.Style.Removed, shown)
+  else
+    shown
+
+
+/// A callee's source under the item that first relies on it, cut after <val calleeLinesShown>.
+let calleeLines(c: Callee): List<String> =
+  let lines = String.splitOnNewline(String.trimEnd(c.source))
+  let n = List.length(lines)
+  let more =
+    if n > calleeLinesShown then
+      [ $"... {Text.plural(n - calleeLinesShown, "more line")}" ]
+    else
+      []
+
+  List.concat(List.take(lines, calleeLinesShown), more) |> List.map(fun l -> "      " + l)
+
+
+/// The review as one tree, the page in every medium: the terminal prints it, `--html` writes it
+/// with a print stylesheet.
+let page(r: Record, fields: Fields): Cli.UI.Node.Node<'msg> =
+  let text(s: String): Cli.UI.Node.Node<'msg> = Cli.UI.Node.text(s)
   let kindWidth =
     r.items
     |> List.map(fun i -> String.length(kindText(i.kind)))
     |> List.fold(0, fun(a, b) -> max(a, b))
 
-  let markText(item: Item): String =
-    match item.change with
-    | "new" -> paint(Cli.UI.Colors.greenText, "+")
-    | "followed" -> paint(Cli.UI.Colors.dimText, ">")
-    | "removed" -> paint(Cli.UI.Colors.redText, "-")
-    | _ -> paint(Cli.UI.Colors.yellowText, "~")
+  let markNode(item: Item): Cli.UI.Node.Node<'msg> =
+    let style =
+      match item.change with
+      | "new" -> Cli.UI.Node.Style.Added
+      | "followed" -> Cli.UI.Node.Style.Followed
+      | "removed" -> Cli.UI.Node.Style.Removed
+      | _ -> Cli.UI.Node.Style.Changed
 
-  let foldedLine(names: List<String>): String =
-    let n = List.length(names)
-    let shown = String.join(List.take(names, followedShown), ", ")
-    let more = if n > followedShown then $", +{display(n - followedShown)} more" else ""
-    let count = $"{display(n)} followed"
-    if pretty then
-      $"{paint(Cli.UI.Colors.dimText, ">")} {count}: {shown}{more}"
-    else
-      String.join([ ">", count, shown + more ], "\t")
+    Cli.UI.Node.styled(style, text(mark(item)))
 
-  listed(r)
-  |> List.iter(fun((item, folded)) ->
-    let kind = String.padEnd(kindText(item.kind), ' ', kindWidth)
+  let itemLine(item: Item): Cli.UI.Node.Node<'msg> =
     let notes = note(item)
-    let facts =
+    if fields == Fields.Tabbed then
+      [ [ mark(item), kindText(item.kind), item.name ]
+        if List.isEmpty(notes) then [] else [ String.join(notes, ", ") ] ]
+      |> List.flatten
+      |> String.join("\t")
+      |> text
+    else
+      let start =
+        [ markNode(item)
+          text(String.padEnd(kindText(item.kind), ' ', kindWidth))
+          text(item.name) ]
+
       match notes with
-      | [] -> ""
-      | n -> "  (" + String.join(n, ", ") + ")"
+      | [] -> Cli.UI.Node.row(start)
+      | n -> Cli.UI.Node.row(List.append(start, Cli.UI.Node.dim(" (" + String.join(n, ", ") + ")")))
 
-    if item.change != "followed" then printLine("") else ()
-
-    if pretty then
-      printLine($"{markText(item)} {kind} {item.name}{facts}")
+  let foldedLine(names: List<String>): Cli.UI.Node.Node<'msg> =
+    let count = $"{display(List.length(names))} followed"
+    let shown = capped(names, followedShown)
+    if fields == Fields.Tabbed then
+      text("    " + String.join([ ">", count, shown ], "\t"))
     else
-      let fields = [ mark(item), kindText(item.kind), item.name ]
-      let fields =
-        match notes with
-        | [] -> fields
-        | n -> List.append(fields, String.join(n, ", "))
+      Cli.UI.Node.row([ Cli.UI.Node.dim("    >"), text($"{count}: {shown}") ])
 
-      printLine(String.join(fields, "\t"))
+  let sources =
+    r.callees
+    |> List.map(fun c -> (c.name, c))
+    |> Dict.fromEntries
 
-    if item.change != "followed" then
-      printLine("    " + riskLine(item, pretty))
-      item.hunk |> List.iter(fun l -> printLine("    " + l))
+  // what an item relies on: the source the first time, after that only its name
+  let reliesLines(item: Item, seen: List<String>): List<Cli.UI.Node.Node<'msg>> =
+    let (before, fresh) = item.relies |> List.partition(fun n -> List.contains(seen, n))
+    let shown =
+      match fresh with
+      | [] -> []
+      | _ ->
+        List.prepend(
+          fresh
+          |> List.filterMap(fun n -> Dict.get(sources, n))
+          |> List.map(calleeLines)
+          |> List.flatten
+          |> List.map(text),
+          Cli.UI.Node.dim($"    uses, as on {r.parent}:"))
 
+    let above =
+      match before, fresh with
+      | [], _ -> []
+      | names, [] -> [ Cli.UI.Node.dim("    uses, as above: " + String.join(names, ", ")) ]
+      | names, _ -> [ Cli.UI.Node.dim("    also uses, as above: " + String.join(names, ", ")) ]
+
+    List.concat(shown, above)
+
+  let details(item: Item, folded: List<String>, seen: List<String>): List<Cli.UI.Node.Node<'msg>> =
+    let fails =
       failing(item.tests)
-      |> List.iter(fun t ->
-        printLine("    " + paint(Cli.UI.Colors.redText, "FAIL") + " " + t.name)
-        t.messages |> List.iter(fun m -> printLine("      " + m)))
+      |> List.map(fun t ->
+        List.prepend(
+          t.messages |> List.map(fun m -> text("      " + m)),
+          Cli.UI.Node.row(
+            [ Cli.UI.Node.styled(Cli.UI.Node.Style.Error, text("    FAIL")), text(t.name) ])))
+      |> List.flatten
 
-      if List.isEmpty(folded) then () else printLine("    " + foldedLine(folded))
+    List.flatten(
+      [ riskLine(item)
+        item.hunk |> List.map(hunkLine)
+        testsLine(item) |> List.map(fun l -> text("    " + l))
+        fails
+        reliesLines(item, seen)
+        if List.isEmpty(folded) then [] else [ foldedLine(folded) ] ])
+
+  let (_, body) =
+    listed(r)
+    |> List.fold(([], []), fun(acc, (item, folded)) ->
+      let (seen, nodes) = acc
+      if item.change == "followed" then
+        (seen, List.append(nodes, itemLine(item)))
+      else
+        let block = List.concat([ text(""), itemLine(item) ], details(item, folded, seen))
+        (List.concat(seen, item.relies), List.concat(nodes, block)))
+
+  let ungranted =
+    r.reach
+    |> List.filter(fun e -> e.grant == "missing")
+    |> List.map(fun e ->
+      let who = e.items |> List.filter(fun n -> Bool.not(shipsWithDark(n)))
+      text($"  {e.effect}: no rule allows it yet; {String.join(who, ", ")} reach it"))
+
+  let conflicts =
+    match r.conflicts with
+    | [] -> []
+    | names -> [ text("  a merge would settle these by recency: " + String.join(names, ", ")) ]
+
+  let uncommitted =
+    if r.uncommittedOps > 0 then
+      [ Cli.UI.Node.styled(
+          Cli.UI.Node.Style.Warning,
+          text(
+            $"{Text.plural(r.uncommittedOps, "uncommitted op")} on the branch: a merge refuses them.")) ]
     else
-      ())
+      []
 
-  let ungranted = r.reach |> List.filter(fun e -> e.grant == "missing")
-  if Bool.not(List.isEmpty(ungranted)) then
-    printLine("")
-    ungranted
-    |> List.iter(fun e ->
-      printLine(
-        $"  {e.effect}: no rule allows it yet; {String.join(e.items |> List.filter(fun n -> Bool.not(shipsWithDark(n))), ", ")} reach it"))
+  let spaced(nodes: List<Cli.UI.Node.Node<'msg>>): List<Cli.UI.Node.Node<'msg>> =
+    if List.isEmpty(nodes) then [] else List.prepend(nodes, text(""))
 
-  if Bool.not(List.isEmpty(r.conflicts)) then
-    printLine("")
-    printLine("  a merge would settle these by recency: " + String.join(r.conflicts, ", "))
+  Cli.UI.Node.column(
+    List.flatten(
+      [ [ Cli.UI.Node.bold($"review {r.branch} vs {r.parent}") ]
+        r.commits |> List.map(fun m -> text("  " + m))
+        uncommitted
+        body
+        spaced(ungranted)
+        spaced(conflicts)
+        [ text(""), Cli.UI.Node.bold(verdict(r)) ] ]))
 
-  printLine("")
-  printLine(paint(Cli.UI.Colors.boldText, verdict(r)))
+
+/// The page's lines: coloured for a person, plain text for a program.
+let pageLines(r: Record, output: Output.Mode): List<String> =
+  match output with
+  | Pretty ->
+    let tree = page<Unit>(r, Fields.Aligned)
+    let (_, width) = Cli.UI.Node.measure<Unit>(tree)
+    Cli.UI.Node.toLines<Unit>(tree, width)
+  | _ -> Cli.UI.Text.lines<Unit>(page<Unit>(r, Fields.Tabbed))
+
+
+let printRecord(r: Record, output: Output.Mode): Unit =
+  pageLines(r, output) |> List.iter(fun l -> printLine(l))
+
+
+/// The page as HTML, for a browser or paper.
+let html(r: Record): String =
+  let title = $"review {r.branch} vs {r.parent}"
+  Cli.UI.Html.page<Unit>(title, page<Unit>(r, Fields.Aligned), fun _ -> "")
 
 
 /// A review with failing tests or type errors exits 1, as `merge` would refuse it.
@@ -883,6 +1107,9 @@ let execute(state: AppState, args: List<String>): AppState =
     let answered =
       match state.output with
       | Json -> Output.answer(state, (fun () -> state), fun () -> r)
+      | _ when List.contains(args, "--html") ->
+        printLine(html(r))
+        state
       | output ->
         if List.isEmpty(r.items) then printLine(verdict(r)) else printRecord(r, output)
         state
@@ -900,18 +1127,19 @@ let execute(state: AppState, args: List<String>): AppState =
     | Some(branchId) -> answer(record(branchId, branchRef))
   | _ ->
     printError("`dark review` takes one branch.")
-    Stderr.usage("review [<branch>] [--json]")
+    Stderr.usage("review [<branch>] [--json | --html]")
     failed(state)
 
 
 let help(_state: AppState): String =
-  [ "Usage: review [<branch>] [--json]"
+  [ "Usage: review [<branch>] [--json | --html]"
     "Everything needed to say yes or no to a branch, item by item, what each uses first:"
     "its source change, whether it was edited or followed an edit, a risk from the facts,"
-    "the tests that use it (run, reusing cached passes), what it newly reaches and whether"
-    "a rule allows that, type errors and conflicts. The last line is the verdict."
+    "the tests that use it (run, reusing cached passes), the source of the unchanged code it"
+    "calls, what it newly reaches and whether a rule allows that, type errors and conflicts."
+    "The last line is the verdict."
     "With no branch, the uncommitted draft, as the review screen (^r) shows it; its tests are"
-    "listed, not run. --json gives the same record."
+    "listed, not run. --json gives the same record; --html the same page, for a browser or paper."
     "Example: review feature" ]
   |> String.join("\n")
 
