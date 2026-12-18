@@ -1,8 +1,9 @@
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
 
-// Dark's package tests in VS Code's Test Explorer: found with `dark/tests`, run with the
-// `dark.runTests` command, which answers what `dark test run --json` does.
+// Dark's package tests in VS Code's Test Explorer: owners first, each owner's tests found with
+// `dark/tests` when it is opened, run with the `dark.runTests` command, which answers what
+// `dark test run --json` does.
 
 interface Listed {
   path: string[];
@@ -22,50 +23,78 @@ const dotted = (name: string) => name.split(" › ").join(".");
 
 export class Tests implements vscode.Disposable {
   readonly controller = vscode.tests.createTestController("darklang", "Darklang");
-  // Each test by the filter that runs it (`Module.group.name`).
-  private byName = new Map<string, vscode.TestItem>();
+  // Every item made so far, tests and modules, by id (`Owner.Module` or `Module.group.name`).
+  private items = new Map<string, vscode.TestItem>();
+  private tests = new Set<string>();
 
   constructor(private client: () => LanguageClient | undefined) {
     this.controller.resolveHandler = async (item) => {
-      if (!item) await this.load();
+      if (!item) await this.loadOwners();
+      else await this.load(item);
     };
-    this.controller.refreshHandler = () => this.load();
+    this.controller.refreshHandler = async () => {
+      this.items.clear();
+      this.tests.clear();
+      await this.loadOwners();
+    };
     this.controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, (request, token) => this.run(request, token), true);
   }
 
-  async load() {
+  private async loadOwners() {
     const c = this.client();
     if (!c) return;
-    const listed: Listed[] = await c.sendRequest("dark/tests", { path: [] });
-    const top: vscode.TestItem[] = [];
-    const modules = new Map<string, vscode.TestItem>();
-    this.byName.clear();
-    const moduleOf = (path: string[]): vscode.TestItem | undefined => {
-      if (path.length === 0) return undefined;
+    const entries: { name: string; kind: string }[] = await c.sendRequest("dark/tree", { path: [] });
+    const owners = entries
+      .filter((e) => e.kind === "module")
+      .map((e) => {
+        const owner = this.controller.createTestItem(e.name, e.name);
+        owner.canResolveChildren = true;
+        this.items.set(e.name, owner);
+        return owner;
+      });
+    this.controller.items.replace(owners);
+  }
+
+  // An owner's tests, all at once: one request, then the tree under it.
+  private async load(owner: vscode.TestItem) {
+    const c = this.client();
+    if (!c || !owner.canResolveChildren) return;
+    owner.busy = true;
+    const listed: Listed[] = await c.sendRequest("dark/tests", { path: [owner.id] });
+    const moduleOf = (path: string[]): vscode.TestItem => {
       const id = path.join(".");
-      let m = modules.get(id);
-      if (!m) {
-        m = this.controller.createTestItem(id, path[path.length - 1]);
-        modules.set(id, m);
-        const parent = moduleOf(path.slice(0, -1));
-        if (parent) parent.children.add(m);
-        else top.push(m);
-      }
+      const known = this.items.get(id);
+      if (known) return known;
+      const m = this.controller.createTestItem(id, path[path.length - 1]);
+      this.items.set(id, m);
+      moduleOf(path.slice(0, -1)).children.add(m);
       return m;
     };
     for (const t of listed) {
       const item = this.controller.createTestItem(t.name, t.path[t.path.length - 1], vscode.Uri.parse(t.uri));
       item.range = new vscode.Range(0, 0, 0, 0);
-      this.byName.set(t.name, item);
-      moduleOf(t.path.slice(0, -1))?.children.add(item);
+      this.items.set(t.name, item);
+      this.tests.add(t.name);
+      moduleOf(t.path.slice(0, -1)).children.add(item);
     }
-    this.controller.items.replace(top);
+    owner.canResolveChildren = false;
+    owner.busy = false;
+    if (listed.length === 0) owner.description = "no tests";
   }
 
-  // Run what the names select, from a lens or a command: the same as the Test Explorer's run.
+  private async loaded(id: string): Promise<vscode.TestItem | undefined> {
+    if (!this.items.has(id)) {
+      if (this.controller.items.size === 0) await this.loadOwners();
+      const owner = this.items.get(id.split(".")[0]);
+      if (owner) await this.load(owner);
+    }
+    return this.items.get(id);
+  }
+
+  // Run what the names select (tests or modules), from a lens or a command: the same as the
+  // Test Explorer's run.
   async runNames(names: string[]) {
-    if (this.byName.size === 0) await this.load();
-    const include = names.map((n) => this.byName.get(n)).filter((x): x is vscode.TestItem => !!x);
+    const include = (await Promise.all(names.map((n) => this.loaded(n)))).filter((x): x is vscode.TestItem => !!x);
     if (include.length === 0) return;
     await this.run(new vscode.TestRunRequest(include), new vscode.CancellationTokenSource().token);
   }
@@ -73,14 +102,18 @@ export class Tests implements vscode.Disposable {
   private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken) {
     const c = this.client();
     if (!c) return;
+    const roots: vscode.TestItem[] = [];
+    if (request.include) roots.push(...request.include);
+    else this.controller.items.forEach((i) => roots.push(i));
+    for (const r of roots) if (r.canResolveChildren) await this.load(r);
+
     const leaves: vscode.TestItem[] = [];
     const collect = (item: vscode.TestItem) => {
       if (request.exclude?.includes(item)) return;
-      if (this.byName.get(item.id) === item) leaves.push(item);
+      if (this.tests.has(item.id)) leaves.push(item);
       item.children.forEach(collect);
     };
-    if (request.include) request.include.forEach(collect);
-    else this.controller.items.forEach(collect);
+    roots.forEach(collect);
     if (leaves.length === 0) return;
 
     const run = this.controller.createTestRun(request);
@@ -98,7 +131,7 @@ export class Tests implements vscode.Disposable {
         if (mine.length === 0) run.skipped(t);
         else if (mine.every((r) => r.status === "passed")) run.passed(t);
         else {
-          const messages = mine.filter((r) => r.status !== "passed").flatMap((r) => r.messages.length ? r.messages : [r.status]);
+          const messages = mine.filter((r) => r.status !== "passed").flatMap((r) => (r.messages.length ? r.messages : [r.status]));
           const failed = new vscode.TestMessage(messages.join("\n"));
           if (t.uri) failed.location = new vscode.Location(t.uri, new vscode.Position(0, 0));
           if (mine.some((r) => r.status === "error")) run.errored(t, failed);
