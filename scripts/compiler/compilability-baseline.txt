@@ -163,6 +163,7 @@ Darklang.LanguageTools.LanguageServer.Navigation.namedIn
 Darklang.LanguageTools.LanguageServer.Navigation.outgoing
 Darklang.LanguageTools.LanguageServer.Navigation.prepareCallHierarchy
 Darklang.LanguageTools.LanguageServer.Navigation.references
+Darklang.LanguageTools.LanguageServer.Navigation.typeDefinition
 Darklang.LanguageTools.LanguageServer.Scm.branches
 Darklang.LanguageTools.LanguageServer.Scm.status
 Darklang.LanguageTools.LanguageServer.Store.content

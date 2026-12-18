@@ -302,6 +302,13 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
         h.implementation,
         Write.location)
 
+      atPosition(
+        "textDocument/typeDefinition",
+        "typeDefinitionProvider",
+        h.typeDefinition,
+        Write.location)
+
+      atPosition("textDocument/declaration", "declarationProvider", h.declaration, Write.location)
       references
       atPosition(
         "textDocument/documentHighlight",

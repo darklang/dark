@@ -645,6 +645,18 @@ def run(cli):
         check(shown == [(1, 13, ": List<Int64>"), (1, 41, ": Int64"), (2, 8, ": Int64"), (2, 15, ": String")], f"type hints: {shown}")
         checked.append("type hints show what the checker inferred for lets and lambda parameters")
 
+        # Type definition: a local's type, from the checker, and a function's result type.
+        uri = "file:///tmp/lsp-gate/typedef.dark"
+        s.open(uri, "let g(xs: List<Int64>): Int64 =\n  let first = Stdlib.List.head(xs)\n  Stdlib.Option.withDefault(first, 0)\n")
+        s.diagnostics(uri)
+        option = "darkfs:/Darklang/Stdlib/Option/Option.type.dark"
+        local = s.request("textDocument/typeDefinition", {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 7}})["result"]
+        check([l["uri"] for l in local] == [option], f"type definition of a local: {local}")
+        fn = s.request("textDocument/typeDefinition", {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 27}})["result"]
+        check([l["uri"] for l in fn] == [option], f"type definition of a call: {fn}")
+        check("typeDefinitionProvider" in caps and "declarationProvider" in caps, f"capabilities: {sorted(caps)}")
+        checked.append("type definition: a local's checked type, a function's result type")
+
         reply = s.request("shutdown")
         check("result" in reply and reply["result"] is None, f"shutdown: {reply}")
         s.notify("exit")
@@ -718,6 +730,47 @@ def run(cli):
         s.notify("exit")
         check(s.exit_code() == 0, "the toy server did not stop with 0")
         checked.append("a server hears notifications and asks the editor, acting on the answer (workspace/configuration)")
+
+        # Another server on Darklang.Lsp: INI files.
+        s = Server(cli, command=("run", "Darklang.Lsp.Examples.Ini.main"))
+        s.request("initialize", {"capabilities": {}})
+        s.notify("initialized", {})
+        uri = "file:///tmp/lsp-gate/a.ini"
+        s.open(uri, "[server]\nport = 80\nhost=example.com\nport = 81\noops\n\n[log]\nlevel = info\n")
+        d = s.diagnostics(uri)
+        check(sorted(x["range"]["start"]["line"] for x in d) == [3, 4], f"ini diagnostics: {d}")
+        outline = s.request("textDocument/documentSymbol", {"textDocument": {"uri": uri}})["result"]
+        check([(o["name"], [c["name"] for c in o["children"]]) for o in outline] == [("server", ["port", "host", "port"]), ("log", ["level"])], f"ini outline: {outline}")
+        hov = s.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": {"line": 2, "character": 1}})["result"]["contents"]["value"]
+        check(hov == "`[server] host` = `example.com`", f"ini hover: {hov}")
+        [fmt] = s.request("textDocument/formatting", {"textDocument": {"uri": uri}, "options": {"tabSize": 2, "insertSpaces": True}})["result"]
+        check("port  = 80\nhost  = example.com" in fmt["newText"], f"ini formatting: {fmt}")
+        acts = s.request("textDocument/codeAction", {"textDocument": {"uri": uri}, "range": d[0]["range"], "context": {"diagnostics": [x for x in d if x["range"]["start"]["line"] == 3]}})["result"]
+        check([a["title"] for a in acts] == ["Drop this repeated key"], f"ini fixes: {acts}")
+        s.request("shutdown")
+        s.notify("exit")
+        check(s.exit_code() == 0, "the ini server did not stop with 0")
+        checked.append("an INI server on Darklang.Lsp: problems, outline, hover, formatting and a fix")
+
+        # And JSON whose schema is a Dark type: Json.parse<Config>'s refusals, the type's fields.
+        s = Server(cli, command=("run", "Darklang.Lsp.Examples.JsonConfig.main"))
+        s.request("initialize", {"capabilities": {}})
+        s.notify("initialized", {})
+        uri = "file:///tmp/lsp-gate/config.json"
+        s.open(uri, '{\n  "name": "api",\n  "port": "eighty",\n  "debug": true,\n  "tags": []\n}\n')
+        d = s.diagnostics(uri)
+        check(len(d) == 1 and d[0]["range"]["start"]["line"] == 2 and "Int64" in d[0]["message"], f"json diagnostics: {d}")
+        hov = s.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": {"line": 2, "character": 4}})["result"]["contents"]["value"]
+        check(hov.startswith("`port: Int64`") and "Where it listens." in hov, f"json hover: {hov}")
+        s.change(uri, 2, '{\n  "name": "api"\n}\n')
+        d = s.diagnostics(uri, version=2)
+        check(d and "is missing" in d[0]["message"], f"json missing field: {d}")
+        items = s.request("textDocument/completion", {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 2}})["result"]["items"]
+        check(sorted(i["label"] for i in items) == ["debug", "port", "tags"], f"json completion: {items}")
+        s.request("shutdown")
+        s.notify("exit")
+        check(s.exit_code() == 0, "the json server did not stop with 0")
+        checked.append("a JSON server whose schema is a Dark type: refusals where they are, the type's fields")
     finally:
         s.kill()
 
