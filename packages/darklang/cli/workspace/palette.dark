@@ -158,7 +158,7 @@ let paletteRows(state: State): List<PaletteRow> =
 
   let layout =
     if isExperiment(state) then
-      [ row("recent commands", "Alt+H", "search this session", PaletteDo.OpenHistory)
+      [ row("recent commands", "alt+h", "search this session", PaletteDo.OpenHistory)
         row(
           "back to the usual layout",
           "",

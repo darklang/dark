@@ -1731,7 +1731,7 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
 
 
 /// Tab shortcuts shown when space permits.
-val tabKeys = "⇧←→ tabs · ^w close"
+val tabKeys = "shift+←→ tabs · ^w close"
 
 
 /// Return the first and last visible tab indices. Keep the active tab visible and reserve two
@@ -1864,15 +1864,15 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
     else
       let left = region.cols - 2 - Cli.Tui.Text.styledWidth(tabsText)
       let full = left >= String.length(tabKeys) + 1
-      let said = if full then tabKeys else "⇧←→"
+      let said = if full then tabKeys else "shift+←→"
       String.repeat(" ", max(1, left - String.length(said)))
       + (if full then
-           Frame.keyChip("⇧←→")
+           Frame.keyChip("shift+←→")
            + Cli.UI.Colors.dimText(" tabs · ")
            + Frame.keyChip("^w")
            + Cli.UI.Colors.dimText(" close")
          else
-           Frame.keyChip("⇧←→"))
+           Frame.keyChip("shift+←→"))
 
   let tabs = tabsText + keys
   let rows = max(0, region.rows - 2)
@@ -3123,7 +3123,7 @@ let pageHints(state: State): String =
       else if Option.isSome(secretInFront(state)) then
         [ ("tab", "its keys"), ("esc", "fold it") ]
       else if panelUp(state) then
-        [ ("⇧↑↓", "scroll it"), ("esc", "fold it") ]
+        [ ("shift+↑↓", "scroll it"), ("esc", "fold it") ]
       else if Option.isSome(state.peek) then
         [ ("^o", "open the panel") ]
       else if (bodyRegionNow()).cols < treeAwayCols && Bool.not(state.onboarding.tree.focused) then
