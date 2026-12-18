@@ -35,9 +35,11 @@ let private caches =
 let register (store : Store) (clear : unit -> unit) : unit =
   (caches.Get store).clearActions.Add clear
 
-let generation (store : Store) : int =
+/// <param store>'s generation, as a reader: asked on every trait dispatch, so it finds the
+/// store's caches once rather than per call.
+let generationOf (store : Store) : unit -> int =
   let c = caches.Get store
-  System.Threading.Volatile.Read(&c.generation.contents)
+  fun () -> System.Threading.Volatile.Read(&c.generation.contents)
 
 /// Drop every cache of <param store>. Called whenever ops fold or `locations` is written directly.
 ///
@@ -64,15 +66,15 @@ let storeVersion (store : Store) : int64 =
 /// Check whether the cache was cleared while we were looking up the answer, and again
 /// after adding it. We might remove a newer answer too, but it can be looked up again.
 let private addIfStillCurrent
-  (store : Store)
+  (generation : unit -> int)
   (cache : ConcurrentDictionary<'key, 'value>)
   (generationAtStart : int)
   (key : 'key)
   (value : 'value)
   : unit =
-  if generation store = generationAtStart then
+  if generation () = generationAtStart then
     cache.TryAdd(key, value) |> ignore<bool>
-    if generation store <> generationAtStart then
+    if generation () <> generationAtStart then
       cache.TryRemove(key) |> ignore<bool * 'value>
 
 /// <param f> once for callers that miss <param key> at the same time: parallel workers ask for the
@@ -98,15 +100,16 @@ let withCache (store : Store) (f : 'key -> Option<'value>) =
   let cache = ConcurrentDictionary<'key, Option<'value>>()
   let inFlight = ConcurrentDictionary<'key, Lazy<Option<'value>>>()
   register store (fun () -> cache.Clear())
+  let generation = generationOf store
 
   fun (key : 'key) ->
     match Lookup.tryFindV key cache with
     | ValueSome cached -> cached
     | ValueNone ->
-      let generationAtStart = generation store
+      let generationAtStart = generation ()
       once inFlight f key (fun result ->
         match result with
-        | Some _ -> addIfStillCurrent store cache generationAtStart key result
+        | Some _ -> addIfStillCurrent generation cache generationAtStart key result
         | None -> ())
 
 
@@ -119,13 +122,14 @@ let withNegativeCache (store : Store) (f : 'key -> Option<'value>) =
   let cache = ConcurrentDictionary<'key, Option<'value>>()
   let inFlight = ConcurrentDictionary<'key, Lazy<Option<'value>>>()
   register store (fun () -> cache.Clear())
+  let generation = generationOf store
 
   fun (key : 'key) ->
     match Lookup.tryFindV key cache with
     | ValueSome cached -> cached
     | ValueNone ->
-      let generationAtStart = generation store
-      once inFlight f key (addIfStillCurrent store cache generationAtStart key)
+      let generationAtStart = generation ()
+      once inFlight f key (addIfStillCurrent generation cache generationAtStart key)
 
 
 /// `withCache` for a module-level lookup: one cache per store, made on its first call.

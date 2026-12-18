@@ -863,8 +863,9 @@ let private rtOn (store : Store) : RT.PackageManager =
     persistBytes = PMRT.Bytes.insert store
 
     isHarmful =
+      let harmfulOn = harmfulOn store
       fun branch hash ->
-        match harmfulOn store branch with
+        match harmfulOn branch with
         | Some hashes -> hashes.Contains hash
         | None -> false
 
@@ -894,7 +895,7 @@ let private rtOn (store : Store) : RT.PackageManager =
         | Some cs -> cs
         | None -> []
     implSelectionMemo = RT.ImplSelectionMemo.create ()
-    implGeneration = fun () -> Caching.generation store }
+    implGeneration = Caching.generationOf store }
 
 let private mainRT = Store.Slot rtOn
 
