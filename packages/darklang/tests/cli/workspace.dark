@@ -4819,3 +4819,71 @@ test reviewCodeOnlyWithNoTestsHidesNothing =
   Test.all(
     [ List.any(codeOnly, fun l -> String.contains(l, "hidden")) |> Test.equal(false)
       rowOf(codeOnly) |> Test.equal(rowOf(all)) ])
+
+
+// The splash stays off while a page is open, and its key row fits a narrow screen.
+test splashStaysOffPagesAndFits =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let paged = Cli.Workspace.showTextIn(start, [], "notes", "help", [])
+  let keyRow =
+    (Cli.Workspace.viewAtSize(
+       start,
+       Cli.Tui.Size { width = 80, height = 24 })).rows
+    |> List.map(Cli.Tui.Text.stripSgr)
+    |> List.findFirst(fun l -> String.contains(l, "^k actions"))
+    |> Option.map(String.trimEnd)
+    |> Option.withDefault("")
+
+  Test.all(
+    [ Cli.Workspace.splashShown(start) |> Test.equal(true)
+      Cli.Workspace.splashShown(paged) |> Test.equal(false)
+      keyRow != "" |> Test.equal(true)
+      String.endsWith(keyRow, "·") |> Test.equal(false) ])
+
+
+// Each search starts empty, and a closed search shows no old query.
+test searchStartsFresh =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let searched =
+    Cli.Workspace.withWorkspace(
+      start,
+      { start.onboarding.workspace with search = Cli.UI.TextField.fromText("unused") })
+
+  let again = Cli.Workspace.searchOpened(searched)
+  Test.all(
+    [ again.onboarding.workspace.search.text |> Test.equal("")
+      String.contains(
+        Cli.Tui.Text.stripSgr(Cli.Workspace.columnSearchLine(searched, 40)),
+        "unused")
+      |> Test.equal(false) ])
+
+
+// In settings, ? is the keys page as everywhere, and the keys that open a screen open it.
+test settingsLetsScreenKeysThrough =
+  let opened =
+    Cli.Workspace.settingsOpened(
+      Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace))
+
+  let key(ch: Option<String>, k: Cli.Stdin.Key.Key, ctrl: Bool): Cli.Workspace.State =
+    match Cli.Workspace.handleWorkspaceKey(
+            opened,
+            k,
+            { Cli.Workspace.noModifiers with ctrl = ctrl },
+            ch) with
+    | Some(Continue(next)) -> next
+    | _ -> opened
+
+  let keys = key(Some("?"), Cli.Stdin.Key.Key.Oem1, false)
+  let palette = key(None, Cli.Stdin.Key.Key.K, true)
+  let command = key(Some("c"), Cli.Stdin.Key.Key.C, false)
+  Test.all(
+    [ Option.isNone(keys.onboarding.workspace.settings) |> Test.equal(true)
+      Option.isSome(keys.onboarding.workspace.help) |> Test.equal(true)
+      Option.isNone(palette.onboarding.workspace.settings) |> Test.equal(true)
+      Option.isSome(palette.onboarding.workspace.palette) |> Test.equal(true)
+      (command.onboarding.workspace.settings |> Option.map(fun p -> p.showCommand))
+      |> Test.equal(Some(true)) ])
