@@ -59,6 +59,11 @@ parameters:
   darkc-pin-changed:
     type: boolean
     default: false
+  # Passed through by .circleci/config.yml from a pipeline triggered by hand with it set: runs the
+  # compiled-parity workflow, which otherwise runs only in a release.
+  run-compiled-parity:
+    type: boolean
+    default: false
 
   # The release matrix (NativeAOT, every OS) runs only on a pushed tag. Set this
   # to true to run it on every push to a branch as well, which is how it was
@@ -553,6 +558,10 @@ jobs:
   # pinned commit. A GitHub release, unlike a cache, is something only a release can write
   # (see the top of this file). A machine executor, for the docker that darklang/compiler's
   # tools/static/build compiles it in.
+  #
+  # Building the Alpine OCaml toolchain is about seven of its eight minutes, so branch and PR
+  # builds cache that image, as darklang/compiler's CI does, under a hash of what it is built
+  # from at the pin. Main and release tags restore none (see the top of this file).
   build-darkc:
     parameters:
       resource_class:
@@ -562,12 +571,51 @@ jobs:
     resource_class: << parameters.resource_class >>
     steps:
       - checkout
+      - unless:
+          condition: &main-or-tag
+            or:
+              - equal: [main, << pipeline.git.branch >>]
+              - << pipeline.git.tag >>
+          steps:
+            - run:
+                name: Hash the static toolchain inputs at the pin
+                command: |
+                  pin=$(sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p' packages/darklang/compiler/darkc.dark)
+                  raw="https://raw.githubusercontent.com/darklang/compiler/$pin"
+                  { date +%Y-%m; curl -fsSL --retry 3 "$raw/tools/static/Dockerfile" "$raw/dependencies.lock"; } > /tmp/static-inputs
+            - restore_cache:
+                keys:
+                  - static-toolchain-v1-{{ arch }}-{{ checksum "/tmp/static-inputs" }}
+            - run:
+                name: Load the static toolchain
+                command: |
+                  if [ -f /tmp/static-image/image.tar.zst ]; then
+                    zstd -dc /tmp/static-image/image.tar.zst | docker load
+                  fi
       - run:
           name: Take the static darkc from a release, or build it
           command: |
             out="darkc/darkc-linux-$(uname -m)"
             scripts/compiler/released "linux-$(uname -m)" "$out" || scripts/compiler/build-static "$out"
           no_output_timeout: 30m
+      - run:
+          name: darkcBuiltins.dark is what the pinned darkc lists
+          command: scripts/compiler/builtins --check "darkc/darkc-linux-$(uname -m)"
+      - unless:
+          condition: *main-or-tag
+          steps:
+            - run:
+                name: Save the static toolchain
+                command: |
+                  image=$(docker images --format '{{.Repository}}:{{.Tag}}' darkc-static-alpine)
+                  if [ ! -f /tmp/static-image/image.tar.zst ] && [ -n "$image" ]; then
+                    mkdir -p /tmp/static-image
+                    docker save $image | zstd -T0 -3 -q > /tmp/static-image/image.tar.zst
+                  fi
+            - save_cache:
+                key: static-toolchain-v1-{{ arch }}-{{ checksum "/tmp/static-inputs" }}
+                paths:
+                  - /tmp/static-image
       - persist_to_workspace:
           root: "."
           paths:
@@ -928,8 +976,8 @@ jobs:
           command: backend/src/Wasm/deploy/preview/ci-deploy.sh wasm-repl/wwwroot
 
   # Every package test that compiles, compiled and interpreted, against the known differences in
-  # scripts/compiler/parity-baseline.txt (the compiled-parity gate), nightly and when the darkc pin
-  # moves. Its own dev build: darkc comes from build-darkc, which needs a machine executor.
+  # scripts/compiler/parity-baseline.txt (the compiled-parity gate), in every release and when
+  # triggered by hand. Its own dev build: darkc comes from build-darkc, which needs a machine executor.
   compiled-parity:
     executor: in-container
     # each of the 6 workers runs a dark and a darkc at once
@@ -944,9 +992,6 @@ jobs:
             darkc=$(scripts/compiler/parity --print-compiler)
             mkdir -p "$(dirname "$darkc")"
             mv darkc/darkc-linux-x86_64 "$darkc"
-      - run:
-          name: darkcBuiltins.dark is what the pinned darkc lists
-          command: scripts/compiler/builtins --check "$(scripts/compiler/parity --print-compiler)"
       - run: ./scripts/build/_dotnet-wrapper restore --locked-mode fsdark.sln
       - run:
           name: Build LocalExec (Release) and the CLI (Debug)
@@ -984,7 +1029,12 @@ workflows:
         - << pipeline.parameters.superseded-by >>
         - << pipeline.parameters.proven-by >>
         - << pipeline.parameters.docs-only >>
-        - equal: [scheduled_pipeline, << pipeline.trigger_source >>]
+        - << pipeline.parameters.run-compiled-parity >>
+        # A scheduled pipeline. The docs name the type `schedule`; this project's schedules
+        # report `scheduled_pipeline`.
+        - or: &scheduled
+            - equal: [schedule, << pipeline.trigger.type >>]
+            - equal: [scheduled_pipeline, << pipeline.trigger.type >>]
     jobs:
       - build
 
@@ -1011,16 +1061,19 @@ workflows:
           requires: [build-wasm]
 
 
-  # Does compiled code still give the interpreter's results, and is darkcBuiltins.dark what the
-  # pinned darkc lists: every night on main (the schedule named `nightly`), and on a branch or
-  # PR that moves the darkc pin or that file.
+  # Is darkcBuiltins.dark what the pinned darkc lists (build-darkc checks it), on a branch or PR
+  # that moves the darkc pin or that file.
+  darkc-builtins:
+    when: << pipeline.parameters.darkc-pin-changed >>
+    jobs:
+      - build-darkc:
+          name: build-darkc-x64
+          resource_class: large
+
+  # Does compiled code still give the interpreter's results: in every release (release-clis
+  # below), and here when a pipeline is triggered by hand with run-compiled-parity.
   compiled-parity:
-    when:
-      or:
-        - << pipeline.parameters.darkc-pin-changed >>
-        - and:
-            - equal: [scheduled_pipeline, << pipeline.trigger_source >>]
-            - equal: [nightly, << pipeline.schedule.name >>]
+    when: << pipeline.parameters.run-compiled-parity >>
     jobs:
       - build-darkc:
           name: build-darkc-x64
@@ -1030,11 +1083,7 @@ workflows:
 
   # The weekly scheduled pipeline on main runs this and no build.
   compile-report:
-    when:
-      and:
-        - equal: [scheduled_pipeline, << pipeline.trigger_source >>]
-        - not:
-            equal: [nightly, << pipeline.schedule.name >>]
+    when: { or: *scheduled }
     jobs:
       - compile-report
 
@@ -1093,6 +1142,12 @@ workflows:
           filters: *release-filters
           requires: [seed-db, build-darkc]
 
+      # Gates the release: a release whose compiled code differs from the interpreter, beyond
+      # the baseline, is not published.
+      - compiled-parity:
+          filters: *release-filters
+          requires: [build-darkc-large]
+
       - build-cli-macos:
           filters: *release-filters
           requires: [seed-db]
@@ -1128,3 +1183,4 @@ workflows:
             - build-cli-macos
             - build-cli-r2r-extras
             - build-wasm
+            - compiled-parity

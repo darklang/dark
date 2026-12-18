@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # packages/darklang/compiler/darkcBuiltins.dark is the builtins the pinned darkc has, as
 # `darkc --builtins` lists them. Write it in the commit that moves `pinnedCommit`, and nowhere
-# else: CI's compiled-parity workflow checks it against the pin's darkc whenever either moves.
+# else: CI's build-darkc job checks it against the pin's darkc whenever either moves.
 #
 #   scripts/compiler/builtins                  on the HOST: build the pinned darkc, write the file
 #   scripts/compiler/builtins --check <darkc>  fail if the file is not what <darkc> lists

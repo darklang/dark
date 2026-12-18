@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # description: package tests give the same results compiled and interpreted, but for scripts/compiler/parity-baseline.txt
-# ci: no, its own CI workflow runs it, nightly and when the darkc pin moves
+# ci: no, its own CI workflow runs it, in every release and when triggered by hand
 # shellcheck disable=SC2329  # scripts/testing/gates calls the function
 #
 # Every package test whose code compiles runs both ways, through `dark eval` and through `dark
 # compile --run`, and the two must print the same verdict and value, but for the differences
 # scripts/compiler/parity-baseline.txt names. The baseline may only shrink: a new difference fails,
 # and so does a fixed one it still lists. Needs the pinned darkc in rundir/compiler (on the host:
-# scripts/compiler/build); CI runs it in its own workflow, nightly and when the darkc pin moves
-# (scripts/compiler/darkc-pin-changed).
+# scripts/compiler/build); CI runs it in every release and when triggered by hand.
 #
 # Gate, not an F#/.dark test: it runs darkc and the executables it builds.
 gate_compiled_parity() {
