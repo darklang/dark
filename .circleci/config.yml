@@ -8,6 +8,13 @@ version: 2.1
 
 setup: true
 
+parameters:
+  # Set when triggering a pipeline by hand, to run the compiled-parity workflow in
+  # .circleci/continue.yml, which otherwise never runs in CI.
+  run-compiled-parity:
+    type: boolean
+    default: false
+
 jobs:
   # Pushes main's images to Docker Hub. The only job that runs with the push token: it
   # lives in the `dockerhub-publish` context, which CircleCI restricts to main, so no
@@ -73,13 +80,14 @@ jobs:
             wasm=$(backend/src/Wasm/deploy/ci-changed)
             jq --argjson wasm "${wasm:-false}" '. + {"wasm-changed": $wasm}' /tmp/parameters.json > /tmp/wasm.json
             mv /tmp/wasm.json /tmp/parameters.json
-      # A branch that moves the darkc pin or darkcBuiltins.dark runs the compiled-parity workflow
-      # (main runs it nightly).
+      # A branch that moves the darkc pin or darkcBuiltins.dark checks that file against the pin's
+      # darkc. The compiled-parity workflow runs only when asked for by hand.
       - run:
           name: Check whether this change moves the darkc pin
           command: |
             pin=$(scripts/compiler/darkc-pin-changed)
-            jq --argjson pin "${pin:-false}" '. + {"darkc-pin-changed": $pin}' /tmp/parameters.json > /tmp/parity.json
+            jq --argjson pin "${pin:-false}" --argjson parity << pipeline.parameters.run-compiled-parity >> \
+              '. + {"darkc-pin-changed": $pin, "run-compiled-parity": $parity}' /tmp/parameters.json > /tmp/parity.json
             mv /tmp/parity.json /tmp/parameters.json
       - run:
           name: Continue in those images

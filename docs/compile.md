@@ -119,6 +119,24 @@ shows it, owner `Darklang`); on macOS a `__TEXT,__darklang` section, which is no
 on a Mac. `-v` prints what the executable carries, or else the store's record. `--check` keeps
 its answer for each fn there too, by the fn's hash.
 
+## Compiled against interpreted
+
+`scripts/testing/gates compiled-parity` runs every package test that compiles
+both ways, interpreted and compiled. It fails on a difference that
+`scripts/compiler/parity-baseline.txt` doesn't list, and on one it lists that
+is gone. CI doesn't run it, so run it locally, about once a week:
+
+```bash
+scripts/compiler/build                  # on the host: the pinned darkc
+scripts/dev/build
+scripts/testing/gates compiled-parity   # about half an hour
+```
+
+`scripts/compiler/parity <module>` lists one module's differences, and
+`scripts/compiler/parity --update-baseline` rewrites the baseline. CI runs the
+same check in a pipeline triggered by hand with the `run-compiled-parity`
+parameter.
+
 ## Internals
 
 `Darklang.Compiler.Darkc` holds every flag `dark compile` passes to darkc:
