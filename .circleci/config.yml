@@ -10,7 +10,7 @@ setup: true
 
 parameters:
   # Set when triggering a pipeline by hand, to run the compiled-parity workflow in
-  # .circleci/continue.yml, which otherwise runs only in a release.
+  # .circleci/continue.yml, which otherwise never runs in CI.
   run-compiled-parity:
     type: boolean
     default: false
@@ -81,7 +81,7 @@ jobs:
             jq --argjson wasm "${wasm:-false}" '. + {"wasm-changed": $wasm}' /tmp/parameters.json > /tmp/wasm.json
             mv /tmp/wasm.json /tmp/parameters.json
       # A branch that moves the darkc pin or darkcBuiltins.dark checks that file against the pin's
-      # darkc. The compiled-parity workflow runs in releases, or when asked for by hand.
+      # darkc. The compiled-parity workflow runs only when asked for by hand.
       - run:
           name: Check whether this change moves the darkc pin
           command: |

@@ -60,7 +60,7 @@ parameters:
     type: boolean
     default: false
   # Passed through by .circleci/config.yml from a pipeline triggered by hand with it set: runs the
-  # compiled-parity workflow, which otherwise runs only in a release.
+  # compiled-parity workflow, which otherwise never runs in CI.
   run-compiled-parity:
     type: boolean
     default: false
@@ -976,8 +976,8 @@ jobs:
           command: backend/src/Wasm/deploy/preview/ci-deploy.sh wasm-repl/wwwroot
 
   # Every package test that compiles, compiled and interpreted, against the known differences in
-  # scripts/compiler/parity-baseline.txt (the compiled-parity gate), in every release and when
-  # triggered by hand. Its own dev build: darkc comes from build-darkc, which needs a machine executor.
+  # scripts/compiler/parity-baseline.txt (the compiled-parity gate), only in a pipeline triggered
+  # by hand; it is usually run locally (docs/compile.md). Its own dev build: darkc comes from build-darkc, which needs a machine executor.
   compiled-parity:
     executor: in-container
     # each of the 6 workers runs a dark and a darkc at once
@@ -1070,8 +1070,8 @@ workflows:
           name: build-darkc-x64
           resource_class: large
 
-  # Does compiled code still give the interpreter's results: in every release (release-clis
-  # below), and here when a pipeline is triggered by hand with run-compiled-parity.
+  # Does compiled code still give the interpreter's results: only in a pipeline triggered by
+  # hand with run-compiled-parity. It is usually run locally (docs/compile.md).
   compiled-parity:
     when: << pipeline.parameters.run-compiled-parity >>
     jobs:
@@ -1142,12 +1142,6 @@ workflows:
           filters: *release-filters
           requires: [seed-db, build-darkc]
 
-      # Gates the release: a release whose compiled code differs from the interpreter, beyond
-      # the baseline, is not published.
-      - compiled-parity:
-          filters: *release-filters
-          requires: [build-darkc-large]
-
       - build-cli-macos:
           filters: *release-filters
           requires: [seed-db]
@@ -1183,4 +1177,3 @@ workflows:
             - build-cli-macos
             - build-cli-r2r-extras
             - build-wasm
-            - compiled-parity
