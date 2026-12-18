@@ -1,8 +1,11 @@
 module Darklang.Cli.Workspace
 
-/// Skip housekeeping commits and commits left empty after a package reload.
+/// Skip housekeeping commits (archives, package reloads) and commits left empty.
 let commitShown(c: SCM.Commits.Commit): Bool =
-  Bool.not(c.housekeeping) && SCM.PackageOps.opCountIn(c.hash) > 0
+  // a package reload records the whole tree, not work anyone did
+  Bool.not(c.housekeeping)
+  && c.message != "package reload (baseline)"
+  && SCM.PackageOps.opCountIn(c.hash) > 0
 
 
 /// Identify each row by its hash. Show the age and message in the list and the hash in the details.
