@@ -1,0 +1,36 @@
+{
+  "name": "darklang-web",
+  "displayName": "Darklang (browser)",
+  "description": "The Darklang package store as a folder, with Dark running in the tab",
+  "publisher": "darklang",
+  "version": "0.0.1",
+  "license": "Apache-2.0",
+  "engines": { "vscode": "^1.90.0" },
+  "browser": "./extension.js",
+  "activationEvents": ["onFileSystem:darkfs", "onStartupFinished"],
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": { "supported": true }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "darklang",
+        "aliases": ["Darklang", "dark"],
+        "extensions": [".dark"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "darklang", "scopeName": "source.darklang", "path": "./syntaxes/darklang.tmLanguage.json" }
+    ],
+    "commands": [
+      { "command": "darklang.terminal", "title": "Darklang: Open Terminal" },
+      { "command": "darklang.newFunction", "title": "Darklang: New Function" },
+      { "command": "darklang.refresh", "title": "Darklang: Reload From Store" }
+    ],
+    "resourceLabelFormatters": [
+      { "scheme": "darkfs", "formatting": { "label": "${path}", "separator": "/", "workspaceSuffix": "Dark store" } }
+    ]
+  }
+}
