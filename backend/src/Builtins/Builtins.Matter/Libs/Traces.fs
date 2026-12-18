@@ -233,6 +233,7 @@ type private Query =
   | IdsStartingWith of prefix : string
   | SavedInput of traceID : string
   | FnsOf of traceID : string
+  | CostIn of traceID : string
   | LoopPasses of traceID : string
   | FnCounts of traceLimit : int64
   | Hotspots of traceLimit : int64
@@ -254,6 +255,7 @@ let private queryFromDT (q : Dval) : Query =
   | DEnum(_, _, _, "IdsStartingWith", [ DString prefix ]) -> IdsStartingWith prefix
   | DEnum(_, _, _, "SavedInput", [ DString traceID ]) -> SavedInput traceID
   | DEnum(_, _, _, "FnsOf", [ DString traceID ]) -> FnsOf traceID
+  | DEnum(_, _, _, "CostIn", [ DString traceID ]) -> CostIn traceID
   | DEnum(_, _, _, "LoopPasses", [ DString traceID ]) -> LoopPasses traceID
   | DEnum(_, _, _, "FnCounts", [ DInt64 traceLimit ]) -> FnCounts traceLimit
   | DEnum(_, _, _, "Hotspots", [ DInt64 traceLimit ]) -> Hotspots traceLimit
@@ -524,6 +526,22 @@ let private timeIn
   rows
 
 
+/// What one run spent in each package function it went through: (name, calls, total
+/// microseconds, slowest call's microseconds).
+let private costIn (store : Store) (traceID : string) : List<Dval> =
+  Sql.query
+    store
+    "SELECT fn_name, calls, total_us, slowest_us FROM trace_fns WHERE trace_id = @t
+     ORDER BY fn_name"
+  |> Sql.parameters [ "t", Sql.string traceID ]
+  |> Sql.executeRows (fun read ->
+    DTuple(
+      DString(read.string "fn_name"),
+      Dval.dint64 (read.int64 "calls"),
+      [ Dval.dint64 (read.int64 "total_us"); Dval.dint64 (read.int64 "slowest_us") ]
+    ))
+
+
 /// The package functions one run went through: each one's name, and the hash the run actually
 /// went through. The names are what lets `traces show <run>` offer the code the run ran; the
 /// hashes are how a resume tells you which of them have been edited since.
@@ -643,6 +661,9 @@ let private answer (store : Store) (query : Query) : Answer =
     { noAnswer with fns = rows }
   | TimeIn(fnName, fnHash, limit) ->
     let rows = timeIn store fnName fnHash limit
+    { noAnswer with totals = rows }
+  | CostIn traceID ->
+    let rows = costIn store traceID
     { noAnswer with totals = rows }
   | LoopPasses traceID ->
     let rows = loopPasses store traceID

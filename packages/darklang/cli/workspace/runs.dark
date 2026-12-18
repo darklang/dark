@@ -25,7 +25,7 @@ let runRow(branchId: Uuid, trace: Tracing.Trace): RunRow =
     { id = trace.id
       mark = mark
       failed = failed
-      ago = TraceVerbs.whenText(trace.created)
+      ago = TraceVerbs.whenWith(trace.created, RelativeTime.short)
       what = trace.entry + "  " + Text.oneLineAt(120, Tracing.Format.inputText(trace))
       input = Tracing.Format.inputText(trace)
       result =
@@ -48,17 +48,24 @@ let runEntry(
   | _ -> root
 
 
-/// Shorten the age to leave room for the caller in narrow panels.
-let runAge(ago: String): String =
-  match String.split(ago, " ") with
-  | [n, unit, "ago"] ->
-    let short =
-      match unit with
-      | "month" | "months" -> "mo"
-      | _ -> String.first(unit, 1)
+/// The entry of <param trace> as `runEntry` names it: <param ref> itself for a direct call.
+let runRoot(state: State, ref: Reference, trace: Tracing.Trace): Option<String> =
+  let name = refName(ref)
+  let recorded = Tracing.Store.fnsWithHashes(trace.id)
+  let root = Tracing.recordedRoot(state.branchId, trace, recorded)
+  runEntry(name, Tracing.Store.hashNamed(state.branchId, name), recorded, root)
 
-    n + short + " ago"
-  | _ -> ago
+
+/// What a run of <param name> answered: its result for a direct call, the entry for an indirect
+/// one, whose result is not this function's.
+let runDetail(name: String, row: RunRow, root: Option<String>): String =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  match root with
+  | None -> dim(row.what)
+  | Some(fn) when fn != name -> dim("via ") + fn
+  | _ when row.failed -> traceNote("failed")
+  | _ when row.result == "" -> dim("no answer yet")
+  | _ -> traceArrow + row.result
 
 
 /// Show results for direct calls and entry functions for indirect calls.
@@ -87,17 +94,11 @@ let groupedRuns(
             " "
             + mark
             + "  "
-            + Text.padEndToWidth(runAge(row.ago), 9)
+            + Text.padEndToWidth(row.ago, 9)
             + dim(Text.shortIdText(row.id))
             + "  "
 
-          let detail =
-            match root with
-            | None -> dim(row.what)
-            | Some(fn) when fn != name -> dim("via ") + fn
-            | _ when row.failed -> traceNote("failed")
-            | _ when row.result == "" -> dim("no answer yet")
-            | _ -> "→ " + row.result
+          let detail = runDetail(name, row, root)
 
           (Cli.Tui.Text.clipMarked(lead + detail, width), Some(row.id)))
 
@@ -135,20 +136,12 @@ type Replayed =
     stop: Option<Tracing.ReplayStop> }
 
 
-/// Check large runs with `replayRun` before loading the full trace tree.
+/// Refuse a run too large to replay on a keystroke before loading the full trace tree.
 let replayOf(state: State, run: Tracing.Trace): Result<Replayed, String> =
-  let fns = List.length(Tracing.Store.fnsOf(run.id))
-  let tooLong =
-    if run.durationMs > 75 || fns > 500 then
-      (LanguageTools.Live.Values.replayRun(state.accountId, state.branchId, run)).skipped
-    else
-      None
-
-  match tooLong with
-  // Show the size and the command for inspecting the full trace.
+  match LanguageTools.Live.Values.tooLarge(75, 500, run) with
   | Some(_) ->
     Error(
-      $"not shown: too large to replay here ({display(run.durationMs)} ms, {Text.plural(fns, "function")}). `dark traces inspect {Text.shortIdText(run.id)}` has them.")
+      $"too large to replay here: `dark traces inspect {Text.shortIdText(run.id)}` has its values")
   | None ->
     let (values, frames, _frameValues, stop) =
       Tracing.Store.viewTraceTree(state.accountId, state.branchId, run.id, [])

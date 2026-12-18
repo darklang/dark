@@ -784,35 +784,46 @@ module Values =
     List.head(Tracing.Store.wentThroughNamed(branchId, entryName(entry), 1))
 
 
-  /// <param run> replayed, refusing one that ran longer than 75 ms or went through more than
-  /// 500 functions (`replayWithin`).
+  /// <param run> replayed, refusing one that spent more than 75 ms in package code or went
+  /// through more than 500 functions (`replayWithin`).
   let replayRun(accountID: Option<Uuid>, branchId: Uuid, run: Tracing.Trace): Values =
     replayWithin(75, 500, accountID, branchId, run)
 
 
-  /// <param run> replayed, refusing one that ran longer than <param maxDurationMs> or went
-  /// through more than <param maxFns> functions.
+  /// Why <param run> is too large to replay on a keystroke, or None.
   ///
   /// The replay re-runs the WHOLE recorded run in this process, on the caller's thread, and
   /// keeps every expression's value, so it costs many times the run: a 50,000-step loop that
   /// ran in 41 ms takes over half a second to replay. 75 ms of run keeps a replay near a
-  /// second. An editor or a the workspace asks on a keystroke, and on a store that records
-  /// everything the newest run through `List.map` is whatever script ran last. Both limits,
-  /// because `durationMs` is 0 for a run recorded before it was kept.
+  /// second. An editor or the workspace asks on a keystroke, and on a store that records
+  /// everything the newest run through `List.map` is whatever script ran last.
+  ///
+  /// The time is what the run spent in package code, not its wall clock: a one-line `dark eval`
+  /// spends most of its wall clock starting up, which a replay never pays. The wall clock still
+  /// caps a run that looped in builtins, at 20 times the limit.
+  let tooLarge(maxMs: Int64, maxFns: Int64, run: Tracing.Trace): Option<String> =
+    let fns = List.length(Tracing.Store.fnsOf(run.id))
+    let codeMs = Int64.checkedDivide(Tracing.Store.codeUs(run.id), 1000) |> Result.withDefault(0)
+    // a run recorded before function costs were kept has none: its wall clock is all there is
+    let ranMs = if codeMs == 0 then run.durationMs else codeMs
+    if ranMs > maxMs || run.durationMs > maxMs * 20 || fns > maxFns then
+      Some(
+        $"too large to show live values: its run took {display(ranMs)} ms through {display(fns)} fns, and a replay takes many times that (dark traces inspect {String.first(run.id, 8)})")
+    else
+      None
+
+
+  /// <param run> replayed, refusing one past <param maxMs> or <param maxFns> (`tooLarge`).
   let replayWithin(
-    maxDurationMs: Int64,
+    maxMs: Int64,
     maxFns: Int64,
     accountID: Option<Uuid>,
     branchId: Uuid,
     run: Tracing.Trace)
     : Values =
-    let fns = List.length(Tracing.Store.fnsOf(run.id))
-    if run.durationMs > maxDurationMs || fns > maxFns then
-      let why =
-        $"too large to show live values: its last run took {display(run.durationMs)} ms through {display(fns)} fns, and a replay takes many times that (dark traces inspect {String.first(run.id, 8)})"
-
-      Values { byExpr = Dict.empty, problem = None, skipped = Some(why) }
-    else
+    match tooLarge(maxMs, maxFns, run) with
+    | Some(why) -> Values { byExpr = Dict.empty, problem = None, skipped = Some(why) }
+    | None ->
       let (collected, stop) = Tracing.Store.viewTrace(accountID, branchId, run.id)
 
       // Rendered here, not stored as the stop: this is stdlib, so it cannot reach the CLI's
