@@ -17,25 +17,26 @@ open LibDB.Sqlite
 open Prelude
 
 /// The value for `key`, or None if unset.
-let get (key : string) : string option =
-  Sql.query "SELECT value FROM config_v0 WHERE key = @key"
+let get (store : Store) (key : string) : string option =
+  Sql.query store "SELECT value FROM config_v0 WHERE key = @key"
   |> Sql.parameters [ "key", Sql.string key ]
   |> Sql.executeRowOption (fun read -> read.string "value")
 
 /// The values of several keys in one query, keyed by name; unset keys are absent.
 /// For a startup that reads a handful of settings: one round trip, not one per key.
-let getMany (keys : List<string>) : Map<string, string> =
+let getMany (store : Store) (keys : List<string>) : Map<string, string> =
   let names = keys |> List.mapi (fun i _ -> $"@k{i}") |> String.concat ", "
   let rows =
-    Sql.query $"SELECT key, value FROM config_v0 WHERE key IN ({names})"
+    Sql.query store $"SELECT key, value FROM config_v0 WHERE key IN ({names})"
     |> Sql.parameters (keys |> List.mapi (fun i k -> $"k{i}", Sql.string k))
     |> Sql.executeRows (fun read -> read.string "key", read.string "value")
   Map.ofList rows
 
 /// Set `key` to `value` (upsert).
-let set (key : string) (value : string) : unit =
+let set (store : Store) (key : string) (value : string) : unit =
   let (_ : int) =
     Sql.query
+      store
       """
         INSERT INTO config_v0 (key, value) VALUES (@key, @value)
         ON CONFLICT(key) DO UPDATE SET value = @value
@@ -47,9 +48,9 @@ let set (key : string) (value : string) : unit =
 
 
 /// Forget `key`, so whatever reads it falls back to its default. A no-op if it is not set.
-let unset (key : string) : unit =
+let unset (store : Store) (key : string) : unit =
   let (_ : int) =
-    Sql.query "DELETE FROM config_v0 WHERE key = @key"
+    Sql.query store "DELETE FROM config_v0 WHERE key = @key"
     |> Sql.parameters [ "key", Sql.string key ]
     |> Sql.executeCount
 
@@ -210,13 +211,13 @@ let checkUnset (key : string) : Result<unit, string> =
 /// what a person set. Both used to live in `cli-config.json` beside the store, written by Dark,
 /// so the first time the store has no id, the file's id and name move in, and the file is left
 /// alone. Every later call is one read.
-let ensureInstance () : unit =
-  match get "instance.id" with
+let ensureInstance (store : Store) : unit =
+  match get store "instance.id" with
   | Some _ -> ()
   | None ->
     let fromFile =
       try
-        let dir = System.IO.Path.GetDirectoryName LibDB.Sqlite.currentDbPath
+        let dir = System.IO.Path.GetDirectoryName store.path
         let path = System.IO.Path.Combine(dir, "cli-config.json")
         if System.IO.File.Exists path then
           use doc =
@@ -238,11 +239,11 @@ let ensureInstance () : unit =
         Map.empty
     match Map.tryFind "instance.name" fromFile with
     | Some name ->
-      match get "instance.name" with
+      match get store "instance.name" with
       | Some _ -> ()
-      | None -> set "instance.name" name
+      | None -> set store "instance.name" name
     | None -> ()
     let id =
       Map.tryFind "instance.id" fromFile
       |> Option.defaultWith (fun () -> string (System.Guid.NewGuid()))
-    set "instance.id" id
+    set store "instance.id" id

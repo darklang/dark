@@ -394,6 +394,7 @@ let private visibleDocsSql (where : string) : string =
 /// where a reader finds it without asking. This answers the other question -- "does this NAME say
 /// something else" -- which is what makes ten `ParseError` types able to mean ten things.
 let docsAt
+  (store : Store)
   (branchId : PT.BranchId)
   (location : PT.PackageLocation)
   (draft : bool)
@@ -404,19 +405,19 @@ let docsAt
     | Some(_, item) -> item.name
     | None -> ""
   let rows =
-    Sql.query (
-      visibleDocsSql
-        "owner = @owner AND modules = @modules AND name = @name AND item_kind = @item_kind"
-    )
+    Sql.query
+      store
+      (visibleDocsSql
+        "owner = @owner AND modules = @modules AND name = @name AND item_kind = @item_kind")
     |> Sql.parameters (
       [ "owner", Sql.string m.owner
         "modules", Sql.string (String.concat "." m.modules)
         "name", Sql.string name
         "item_kind", Sql.string (PT.PackageLocation.kindString location) ]
       @ (if draft then
-           Layers.sqlParams branchId true
+           Layers.sqlParams store branchId true
          else
-           Layers.committedSqlParams branchId)
+           Layers.committedSqlParams store branchId)
     )
     |> Sql.executeRows (fun read ->
       (read.string "kind", read.string "within", read.string "text"))
@@ -432,6 +433,7 @@ let docsAt
 /// queries. Empty when no name in the batch has ever had a doc edited, which is the ordinary case
 /// and the one that has to stay cheap.
 let docsForLocations
+  (store : Store)
   (branchId : PT.BranchId)
   (locations : List<PT.ItemLocation>)
   : Map<PT.ItemLocation, List<PT.DocPart * string>> =
@@ -440,8 +442,8 @@ let docsForLocations
   else
     let wanted = Set.ofList locations
     let rows =
-      Sql.query (visibleDocsSql "1 = 1")
-      |> Sql.parameters (Layers.sqlParams branchId true)
+      Sql.query store (visibleDocsSql "1 = 1")
+      |> Sql.parameters (Layers.sqlParams store branchId true)
       |> Sql.executeRows (fun read ->
         let loc : PT.ItemLocation =
           { owner = read.string "owner"
@@ -478,6 +480,7 @@ let docsForLocations
 /// a parameter the signature does not have. Dropped rather than raised: such an op can only arrive
 /// from another instance, and one bad op must not refuse the batch it came in.
 let private declaredAt
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (location : PT.ItemLocation)
@@ -491,7 +494,7 @@ let private declaredAt
            WHERE owner = $owner AND modules = $modules AND name = $name AND item_hash <> ''")
       (fun cmd ->
         pLoc cmd location
-        Layers.bind cmd branch true)
+        Layers.bind store cmd branch true)
 
   match bound with
   | None
@@ -617,6 +620,7 @@ let private recordDocConflict
 ///     collaboration and applies quietly. One made against a text we never had is a divergence: the
 ///     newer text still wins, and the conflict record keeps the loser's words findable.
 let applyUpdateDoc
+  (store : Store)
   (ctx : Ctx)
   (layer : Layers.Layer)
   (opId : System.Guid)
@@ -646,14 +650,14 @@ let applyUpdateDoc
              AND item_kind = $item_kind AND kind = $kind AND within = $within")
       (fun cmd ->
         bindKey cmd
-        Layers.bind cmd layer.branch true)
+        Layers.bind store cmd layer.branch true)
 
   // A module has no declaration to fall back to.
   let current =
     match seen, location with
     | Some(text, _), _ -> text
     | None, PT.ItemAt item ->
-      declaredAt ctx layer.branch item part |> (Option.defaultValue "")
+      declaredAt store ctx layer.branch item part |> (Option.defaultValue "")
     | None, _ -> ""
 
   // Staleness is the layer's own question: an older statement than the one this layer already

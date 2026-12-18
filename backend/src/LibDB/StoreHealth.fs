@@ -23,25 +23,27 @@ type Counts =
 
 /// One count, 0 when it cannot be answered: a health check that fails takes `dark status`
 /// down with it, and that is worse than one missing line.
-let private count (sql : string) : int64 =
+let private count (store : Store) (sql : string) : int64 =
   try
-    let n = Sql.query sql |> Sql.executeRow (fun read -> read.int64 "n")
+    let n = Sql.query store sql |> Sql.executeRow (fun read -> read.int64 "n")
     n
   with _ ->
     0L
 
-let counts () : Counts =
+let counts (store : Store) : Counts =
   let futureStamped =
     count
+      store
       "SELECT count(*) AS n FROM package_ops
        WHERE origin_ts > strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day')"
 
   let pending = AppliedOps.pending "p.rowid"
-  let unfolded = count $"SELECT count(*) AS n FROM ({pending})"
+  let unfolded = count store $"SELECT count(*) AS n FROM ({pending})"
 
   // Each name looked up only in its own kind's table.
   let danglingBindings =
     count
+      store
       "SELECT count(*) AS n FROM locations l
        WHERE l.live = 1 AND l.item_hash <> ''
          AND NOT EXISTS (SELECT 1 FROM package_functions f WHERE l.item_type = 'fn' AND f.hash = l.item_hash)

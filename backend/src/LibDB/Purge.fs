@@ -55,9 +55,10 @@ let tables : List<string> =
     "seed_ops" ]
 
 
-let purge () : unit =
+let purge (store : Store) : unit =
   let tableExists (tableName : string) : bool =
     Sql.query
+      store
       "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = @tableName"
     |> Sql.parameters [ "tableName", Sql.string tableName ]
     |> Sql.executeExists
@@ -69,4 +70,4 @@ let purge () : unit =
     |> List.map (fun table -> ($"DELETE FROM {table}", [ [] ]))
 
   if not (List.isEmpty statements) then
-    statements |> Sql.executeTransactionSync |> ignore<List<int>>
+    statements |> Sql.executeTransactionSync store |> ignore<List<int>>

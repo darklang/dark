@@ -29,12 +29,13 @@ type Load = { fn : LoadFn; value : LoadValue }
 
 module Load =
   /// The package store. Definitions use the package manager's shared cache.
-  let fromStore : Load =
-    { fn = LibDB.PackageManager.pt.getFn
+  let fromStore (store : Store) : Load =
+    { fn = (LibDB.PackageManager.pt store).getFn
       value =
         fun hash ->
           try
-            LibDB.PackageManager.pt.getValue hash |> Option.map (fun v -> v.body)
+            (LibDB.PackageManager.pt store).getValue hash
+            |> Option.map (fun v -> v.body)
           with _ ->
             None }
 
@@ -459,6 +460,7 @@ let approveVersionForName
 /// Explain each effect by showing the calls that lead to it. `Raise` follows `Raises.path`.
 /// This does not grant access; permission checks use the actual resource.
 let explain
+  (store : Store)
   (load : Load)
   (callEffectsFor : CallEffectsFor)
   (hash : string)
@@ -486,7 +488,7 @@ let explain
         | PT.FQFnName.Package hash -> name hash
         | PT.FQFnName.Builtin b -> "Builtin." + b.name
         | PT.FQFnName.TraitMethod _ -> "unresolved trait method"))
-  let names = Raises.fnNames (Map.keys closure)
+  let names = Raises.fnNames store (Map.keys closure)
   let nameOf hash =
     Map.tryFind hash names |> Option.defaultWith (fun () -> name hash)
   let raisePath = Raises.path callEffectsFor nameOf closure root

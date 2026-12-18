@@ -437,13 +437,15 @@ let executeApplicable
 /// it, and a value it reads counts its own steps. A value read again while it
 /// is being evaluated is a cycle, and reads as missing.
 let rec packageValues
+  (store : Store)
   (builtins : RT.Builtins)
   (pm : RT.PackageManager)
   (host : Host.Config)
   : RT.FQValueName.Package -> Option<RT.PackageValue.PackageValue> =
-  packageValuesEvaluating builtins pm host Set.empty
+  packageValuesEvaluating store builtins pm host Set.empty
 
 and private packageValuesEvaluating
+  (store : Store)
   (builtins : RT.Builtins)
   (pm : RT.PackageManager)
   (host : Host.Config)
@@ -460,12 +462,13 @@ and private packageValuesEvaluating
       | Some(name, body) ->
         let state =
           let ignore4 _ _ _ _ = ()
-          let state = createState builtins pm noTracing ignore4 ignore4 host
+          let state = createState store builtins pm noTracing ignore4 ignore4 host
           { state with
               values =
                 { state.values with
                     package =
                       packageValuesEvaluating
+                        store
                         builtins
                         pm
                         host
@@ -479,6 +482,7 @@ and private packageValuesEvaluating
           RT.raiseRTE (RT.RuntimeError.ValueFailed(RT.FQValueName.Package hash, rte))
 
 and createState
+  (store : Store)
   (builtins : RT.Builtins)
   (pm : RT.PackageManager)
   (tracing : RT.Tracing.Tracing)
@@ -497,6 +501,7 @@ and createState
 
     descriptorSession = Host.createLazyDescriptorSession ()
     host = host
+    store = store
     clock = HostClock.Real
     random = HostRandom.Real
 
@@ -505,7 +510,7 @@ and createState
     traits = { trait_ = pm.getTrait }
     values =
       { builtIn = builtins.values
-        package = packageValues builtins pm host
+        package = packageValues store builtins pm host
         secret = pm.getSecret }
     blobs = { get = pm.getBytes; persist = pm.persistBytes }
     fns =

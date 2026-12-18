@@ -89,23 +89,23 @@ let private shape (f : Filter) : Shape =
 
 /// The commits <param f> selects, at most <param limit> of them (a negative limit means all of them).
 /// A limit of 0 counts the matches instead.
-let query (f : Filter) (limit : int64) : Page =
+let query (store : Store) (f : Filter) (limit : int64) : Page =
   let s = shape f
   if limit = 0L then
     let n =
-      Sql.query ("SELECT count(*) AS n " + s.from)
+      Sql.query store ("SELECT count(*) AS n " + s.from)
       |> Sql.parameters s.parameters
       |> Sql.executeRow (fun read -> read.int64 "n")
     { total = n; commits = [] }
   else
     let rows =
-      Sql.query (
-        "SELECT c.hash, c.message, c.origin_ts, c.created_at, c.parent, c.housekeeping "
-        + s.from
-        + " "
-        + s.order
-        + " LIMIT @limit"
-      )
+      Sql.query
+        store
+        ("SELECT c.hash, c.message, c.origin_ts, c.created_at, c.parent, c.housekeeping "
+         + s.from
+         + " "
+         + s.order
+         + " LIMIT @limit")
       |> Sql.parameters (("limit", Sql.int64 limit) :: s.parameters)
       |> Sql.executeRows (fun read ->
         let orEmpty col = read.stringOrNone col |> Option.defaultValue ""

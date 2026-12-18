@@ -57,10 +57,11 @@ let private empty : Info =
 
 
 let private run
+  (store : Store)
   (sql : string)
   (parameters : List<string * Microsoft.Data.Sqlite.SqliteParameter>)
   : List<Info> =
-  Sql.query sql
+  Sql.query store sql
   |> Sql.parameters parameters
   |> Sql.executeRows (fun read ->
     { empty with
@@ -70,10 +71,11 @@ let private run
         merged = read.int64 "merged" <> 0L })
 
 
-let query (q : Query) : List<Info> =
+let query (store : Store) (q : Query) : List<Info> =
   match q with
   | All ->
     Sql.query
+      store
       "SELECT b.id, b.name, b.parent_id, b.merged_at IS NOT NULL AS merged,
               (SELECT count(*) FROM package_ops p WHERE p.branch_id = b.id) AS ops
        FROM branches b WHERE b.archived_at IS NULL ORDER BY b.created_at DESC"
@@ -87,12 +89,14 @@ let query (q : Query) : List<Info> =
 
   | ById id ->
     run
+      store
       "SELECT id, name, parent_id, merged_at IS NOT NULL AS merged
        FROM branches WHERE id = @id"
       [ "id", Sql.string id ]
 
   | ByName name ->
     run
+      store
       "SELECT id, name, parent_id, merged_at IS NOT NULL AS merged FROM branches
        WHERE name = @name AND archived_at IS NULL
        ORDER BY created_at DESC, rowid DESC LIMIT 1"
@@ -100,6 +104,7 @@ let query (q : Query) : List<Info> =
 
   | ChildrenOf id ->
     run
+      store
       "SELECT id, name, parent_id, merged_at IS NOT NULL AS merged FROM branches
        WHERE parent_id = @id AND merged_at IS NULL AND archived_at IS NULL
        ORDER BY CASE WHEN name = '' THEN id ELSE name END"
@@ -108,6 +113,7 @@ let query (q : Query) : List<Info> =
   | NameBasesOf id ->
     let bases =
       Sql.query
+        store
         "SELECT owner, modules, name, base_hash FROM branch_name_bases WHERE branch_id = @id"
       |> Sql.parameters [ "id", Sql.string id ]
       |> Sql.executeRows (fun read ->

@@ -65,6 +65,7 @@ let private heldOn (ctx : Ctx) (ids : List<System.Guid>) : Set<System.Guid> =
 
 /// What <param branch> sees at a name, or "" for nothing.
 let private boundIn
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (loc : PT.ItemLocation)
@@ -77,11 +78,12 @@ let private boundIn
            WHERE owner = $owner AND modules = $modules AND name = $name")
       (fun cmd ->
         pLoc cmd loc
-        Layers.bind cmd branch true)
+        Layers.bind store cmd branch true)
   Option.defaultValue "" found
 
 /// The text <param branch> sees for a name's doc part, if a name says one of its own.
 let private docIn
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (loc : PT.PackageLocation)
@@ -97,10 +99,11 @@ let private docIn
       pAt cmd loc
       p cmd "$kind" (Docs.kind part)
       p cmd "$within" (Docs.within part)
-      Layers.bind cmd branch true)
+      Layers.bind store cmd branch true)
 
 /// The deprecation <param branch> sees standing at a name, on the content it held.
 let private deprecationIn
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (loc : PT.PackageLocation)
@@ -117,7 +120,7 @@ let private deprecationIn
       (fun cmd ->
         pAt cmd loc
         p cmd "$item_hash" h
-        Layers.bind cmd branch true)
+        Layers.bind store cmd branch true)
   found |> Option.bind Deprecations.deserializeAnnotation
 
 /// An op the log already holds can only be said again by a DISTINCT op: ids are content hashes, so
@@ -126,6 +129,7 @@ let private deprecationIn
 /// stamp (`PT.restating`) when what it says is not what <param branch> currently sees, and dropped
 /// when it is, which is a re-run of the same command.
 let private restateOrDrop
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (ops : List<PT.PackageOp>)
@@ -140,17 +144,17 @@ let private restateOrDrop
       let saysSomethingNew =
         match op with
         | PT.PackageOp.SetName(loc, target, _) ->
-          let bound = boundIn ctx branch loc
+          let bound = boundIn store ctx branch loc
           let (Hash h) = target.hash
           bound <> h
         | PT.PackageOp.UpdateDoc(loc, part, text, _, _) ->
-          let said = docIn ctx branch loc part
+          let said = docIn store ctx branch loc part
           said <> Some text
         | PT.PackageOp.Deprecate(loc, target, kind, message, _) ->
-          let standing = deprecationIn ctx branch loc target
+          let standing = deprecationIn store ctx branch loc target
           standing <> Some(kind, message)
         | PT.PackageOp.Undeprecate(loc, target, _) ->
-          let standing = deprecationIn ctx branch loc target
+          let standing = deprecationIn store ctx branch loc target
           standing <> None
         | _ -> false
       if saysSomethingNew then
@@ -178,6 +182,7 @@ let private rebound (ops : List<PT.PackageOp>) : List<PT.ItemLocation> =
 /// Record, for each name <param ops> touches on <param branch>, what the branch's parent held there
 /// ('' when nothing), once: the first touch is the fork point a later merge compares against.
 let private recordNameBases
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (ops : List<PT.PackageOp>)
@@ -192,7 +197,7 @@ let private recordNameBases
                        WHERE owner = $owner AND modules = $modules AND name = $name), '')")
       (fun cmd ->
         pLoc cmd loc
-        Layers.bind cmd branch false)
+        Layers.bind store cmd branch false)
 
 
 // ------------------------------------------------------------------
@@ -203,6 +208,7 @@ let private recordNameBases
 /// fold the ones that are new. Returns them. An op the branch already holds is skipped, except for
 /// the names its body reached its callees through in THIS parse, which are recorded.
 let storeAndFoldOn
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (source : string)
@@ -232,18 +238,22 @@ let storeAndFoldOn
           p cmd "$source" source)
     if n > 0 then inserted.Add op else ignored.Add op
 
-  if not branch.IsMain then recordNameBases ctx branch (List.ofSeq inserted)
+  if not branch.IsMain then recordNameBases store ctx branch (List.ofSeq inserted)
 
   Telemetry.time "author.fold" [] (fun () ->
-    PackageOpPlayback.applyOpsOnConnection ctx.conn branch (List.ofSeq inserted))
+    PackageOpPlayback.applyOpsOnConnection
+      store
+      ctx.conn
+      branch
+      (List.ofSeq inserted))
   if inserted.Count > 0 then exec ctx AppliedOps.coverAll ignore<SqliteCommand>
   PackageOpPlayback.recordDependenciesOnConnection ctx.conn (List.ofSeq ignored)
   List.ofSeq inserted
 
 /// Run <param f> in one transaction on a connection of its own.
-let inTransaction (f : Ctx -> 'a) : 'a =
-  WriteGate.hold (fun () ->
-    use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
+let inTransaction (store : Store) (f : Ctx -> 'a) : 'a =
+  WriteGate.hold store (fun () ->
+    use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
     do
       use pragma = conn.CreateCommand()
       pragma.CommandText <- "PRAGMA busy_timeout=5000;"
@@ -254,7 +264,7 @@ let inTransaction (f : Ctx -> 'a) : 'a =
     try
       let r = f ctx
       tx.Commit()
-      Caching.invalidateAll ()
+      Caching.invalidateAll store
       r
     finally
       disposeCtx ctx)
@@ -266,6 +276,7 @@ let inTransaction (f : Ctx -> 'a) : 'a =
 /// this copies the rest from the previous version. <param edited> is the edit that started the
 /// repoint, as (location, kind, previous hash, hash), one per previous hash.
 let carryDependencyNames
+  (store : Store)
   (edited : List<PT.ItemLocation * PT.ItemKind * Hash * Hash>)
   (repoints : List<PT.PropagateRepoint>)
   : unit =
@@ -298,6 +309,7 @@ let carryDependencyNames
     |> List.distinct
   let previous =
     Sql.query
+      store
       "SELECT d.item_hash, d.depends_on_hash, d.depends_on_item_type, d.depends_on_owner,
               d.depends_on_modules, d.depends_on_name
        FROM json_each(@froms) j JOIN package_dependencies d
@@ -340,6 +352,7 @@ let carryDependencyNames
     |> List.distinct
   let own =
     Sql.query
+      store
       "SELECT d.item_hash, d.depends_on_item_type, d.depends_on_owner, d.depends_on_modules,
               d.depends_on_name
        FROM json_each(@tos) j JOIN package_dependencies d
@@ -363,25 +376,28 @@ let carryDependencyNames
           ownNames
       ))
   if not (List.isEmpty rows) then
-    inTransaction (fun ctx -> PackageOpPlayback.writeDependencies ctx.conn rows)
+    inTransaction store (fun ctx ->
+      PackageOpPlayback.writeDependencies ctx.conn rows)
 
 /// Store <param ops> on <param branch>'s draft exactly as given, each stamped by <param tsFor>, and
 /// fold them, in one transaction. No restating: for a caller replaying ops that already have their
 /// identities and stamps. Returns how many were newly stored.
 let authorWith
+  (store : Store)
   (branch : PT.BranchId)
   (source : string)
   (tsFor : System.Guid -> string)
   (ops : List<PT.PackageOp>)
   : int64 =
-  inTransaction (fun ctx ->
-    let inserted = storeAndFoldOn ctx branch source tsFor (fun _ -> None) ops
+  inTransaction store (fun ctx ->
+    let inserted = storeAndFoldOn store ctx branch source tsFor (fun _ -> None) ops
     int64 (List.length inserted))
 
 /// Author <param ops> onto <param branch>'s draft, stamped fresh, and fold them. Returns how many
 /// were newly stored: an op the branch already holds counts 0. Saved reference names that do not
 /// describe their declaration are refused here, whoever wrote them.
 let authorOn
+  (store : Store)
   (branch : PT.BranchId)
   (source : string)
   (ops : List<PT.PackageOp>)
@@ -389,11 +405,11 @@ let authorOn
   if List.isEmpty ops then
     0L
   else
-    match ReferenceNamesContent.validate ops with
+    match ReferenceNamesContent.validate store ops with
     | Some reason -> Exception.raiseInternal reason []
     | None ->
-      inTransaction (fun ctx ->
-        let ops = restateOrDrop ctx branch ops
+      inTransaction store (fun ctx ->
+        let ops = restateOrDrop store ctx branch ops
         // Stamps in list order, so sequential edits within one millisecond keep their order.
         let stamps =
           ops
@@ -401,6 +417,7 @@ let authorOn
           |> Map.ofList
         let inserted =
           storeAndFoldOn
+            store
             ctx
             branch
             source
@@ -441,7 +458,10 @@ let placeholderHashViolation (ops : List<PT.PackageOp>) : Option<string> =
 
 /// A rejection reason when an op binds a name to content that neither <param ops> declares nor the
 /// store holds: the name would resolve and find nothing. `None` means every binding has its body.
-let missingContentViolation (ops : List<PT.PackageOp>) : Option<string> =
+let missingContentViolation
+  (store : Store)
+  (ops : List<PT.PackageOp>)
+  : Option<string> =
   let declared = ops |> List.choose PT.declaredReference |> Set.ofList
   let stored (target : PT.Reference) =
     let table =
@@ -454,7 +474,7 @@ let missingContentViolation (ops : List<PT.PackageOp>) : Option<string> =
       | PT.ItemKind.Test -> "package_tests"
       | PT.ItemKind.Secret -> "package_secrets"
     let (Hash h) = target.hash
-    Sql.query $"SELECT 1 FROM {table} WHERE hash = @hash"
+    Sql.query store $"SELECT 1 FROM {table} WHERE hash = @hash"
     |> Sql.parameters [ "hash", Sql.string h ]
     |> Sql.executeExists
   ops
@@ -470,10 +490,11 @@ let missingContentViolation (ops : List<PT.PackageOp>) : Option<string> =
     let (Hash h) = target.hash
     $"cannot bind a name to {target.kind.toString ()} {h}: no such content is stored")
 
-let insertAndApplyOps (ops : List<PT.PackageOp>) : int64 =
-  authorOn PT.BranchId.Main "op" ops
+let insertAndApplyOps (store : Store) (ops : List<PT.PackageOp>) : int64 =
+  authorOn store PT.BranchId.Main "op" ops
 
 let private insertCheckedOps
+  (store : Store)
   (reservedOwnersAllowed : bool)
   (branch : PT.BranchId)
   (ops : List<PT.PackageOp>)
@@ -487,27 +508,35 @@ let private insertCheckedOps
        Option.orElse (placeholderHashViolation ops) reserved
      else
        reserved)
-    |> Option.orElseWith (fun () -> missingContentViolation ops)
+    |> Option.orElseWith (fun () -> missingContentViolation store ops)
   match violation with
   | Some reason -> Error reason
   | None ->
-    match ReferenceNamesContent.validate ops with
+    match ReferenceNamesContent.validate store ops with
     | Some reason -> Error reason
     | None ->
-      let count = authorOn branch "op" ops
+      let count = authorOn store branch "op" ops
       Ok count
 
 /// Safely insert package operations submitted by RUNNING Dark code. On main, rejects protected
 /// `Darklang` bindings and unstabilized hashes before insertion; trusted seeding does not come through
 /// here.
-let insertUntrustedOps (branch : PT.BranchId) (ops : List<PT.PackageOp>) =
-  insertCheckedOps false branch ops
+let insertUntrustedOps
+  (store : Store)
+  (branch : PT.BranchId)
+  (ops : List<PT.PackageOp>)
+  =
+  insertCheckedOps store false branch ops
 
 /// `insertUntrustedOps` that lets `Darklang` names change, for `LocalExec apply-package-edits`
 /// alone: the dev build landing edits to `packages/`, the source a reload loads them from. No
 /// `dark` process can reach it.
-let insertBundledOps (branch : PT.BranchId) (ops : List<PT.PackageOp>) =
-  insertCheckedOps true branch ops
+let insertBundledOps
+  (store : Store)
+  (branch : PT.BranchId)
+  (ops : List<PT.PackageOp>)
+  =
+  insertCheckedOps store true branch ops
 
 
 /// <param ops>, with each `Add*` of <param ops0> that they leave out but still bind put back just
@@ -551,12 +580,13 @@ let private keepBoundContent
 /// it would otherwise delete whatever another author added in between. `None` means the draft moved
 /// and nothing was written; read it again.
 let rewriteDraftIfUnchanged
+  (store : Store)
   (draftAsRead : List<System.Guid>)
   (ops0 : List<PT.PackageOp>)
   (tsFor : System.Guid -> string)
   (ops : List<PT.PackageOp>)
   : Option<int64> =
-  inTransaction (fun ctx ->
+  inTransaction store (fun ctx ->
     let current =
       texts
         ctx
@@ -594,7 +624,7 @@ let rewriteDraftIfUnchanged
       let inserted =
         ops
         |> List.skip unchanged
-        |> storeAndFoldOn ctx PT.BranchId.Main "op" tsFor (fun _ -> None)
+        |> storeAndFoldOn store ctx PT.BranchId.Main "op" tsFor (fun _ -> None)
       Some(int64 (List.length inserted)))
 
 
@@ -607,8 +637,8 @@ let rewriteDraftIfUnchanged
 ///
 /// DEV CAVEAT: a reload sweeps a genuine un-committed local draft into the baseline commit too.
 /// That's tolerable only because reload is a dev-loop tool.
-let commitAllAsBaseline (message : string) : string =
-  inTransaction (fun ctx ->
+let commitAllAsBaseline (store : Store) (message : string) : string =
+  inTransaction store (fun ctx ->
     let count =
       scalarInt
         ctx

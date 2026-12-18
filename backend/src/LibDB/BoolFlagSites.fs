@@ -55,12 +55,12 @@ let private bareBoolCallees
   walk expr
 
 /// Every live package fn's bare-Bool calls.
-let find (names : Map<PT.Hash, string>) : List<RaiseSites.Site> =
+let find (store : Store) (names : Map<PT.Hash, string>) : List<RaiseSites.Site> =
   let loaded =
     names
     |> Map.keys
     |> List.map (fun h ->
-      LibDB.PackageManager.pt.getFn h |> (Option.map (fun fn -> (h, fn))))
+      (LibDB.PackageManager.pt store).getFn h |> (Option.map (fun fn -> (h, fn))))
   let fns = loaded |> List.choose identity |> Map.ofList
   fns
   |> Map.toList

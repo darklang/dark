@@ -33,14 +33,15 @@ type Kept =
 
 /// What the store binds at each of these names now.
 let private currentBindings
+  (store : Store)
   (names : List<string * string * string>)
   : Map<string * string * string, string> =
   let rows =
-    Sql.query (
-      Layers.view "@" Layers.locations
-      + " SELECT owner, modules, name, item_hash FROM visible WHERE item_hash <> ''"
-    )
-    |> Sql.parameters (Layers.sqlParams PT.BranchId.Main true)
+    Sql.query
+      store
+      (Layers.view "@" Layers.locations
+       + " SELECT owner, modules, name, item_hash FROM visible WHERE item_hash <> ''")
+    |> Sql.parameters (Layers.sqlParams store PT.BranchId.Main true)
     |> Sql.executeRows (fun read ->
       (read.string "owner", read.string "modules", read.string "name"),
       read.string "item_hash")
@@ -50,13 +51,14 @@ let private currentBindings
 
 /// Re-assert <param before> wherever the upgrade's fold moved the name. Returns what it kept.
 let restore
+  (store : Store)
   (before : List<string * string * string * string * string * string>)
   : List<Kept> =
   match before with
   | [] -> []
   | _ ->
     let keys = before |> List.map (fun (o, m, n, _, _, _) -> (o, m, n))
-    let now = currentBindings keys
+    let now = currentBindings store keys
 
     let moved =
       before
@@ -115,5 +117,5 @@ let restore
             PT.DecisionKind.Override reference
           ))
 
-      let _ = LibDB.Inserts.insertAndApplyOps ops
+      let _ = LibDB.Inserts.insertAndApplyOps store ops
       moved

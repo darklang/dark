@@ -18,9 +18,10 @@ type ReadError =
 
 /// Each target's stored names, or an error if any body is gone.
 let private originalsOf
+  (store : Store)
   (targets : List<PT.Reference>)
   : Result<Map<PT.Reference, Names>, ReadError> =
-  let stored = ReferenceNamesContent.storedNamesEach targets
+  let stored = ReferenceNamesContent.storedNamesEach store targets
   if stored |> List.exists (fun (_, names) -> Option.isNone names) then
     Error StoredDeclarationMissing
   else
@@ -56,9 +57,10 @@ let private hashesJson (hashes : List<Hash>) : string =
 
 /// Which of <param hashes> the shared index names one target under more than one name: the
 /// `ambiguous` half of `indexedNames`, counted by SQLite rather than read row by row.
-let ambiguousHashes (hashes : List<Hash>) : Set<Hash> =
+let ambiguousHashes (store : Store) (hashes : List<Hash>) : Set<Hash> =
   let rows =
     Sql.query
+      store
       """SELECT DISTINCT item_hash
                    FROM package_dependencies
                    WHERE item_hash IN (SELECT value FROM json_each(@hashes)) AND depends_on_owner <> ''
@@ -69,10 +71,11 @@ let ambiguousHashes (hashes : List<Hash>) : Set<Hash> =
   Set.ofList rows
 
 /// The shared index may contain alias names authored on other branches.
-let indexedNames (hashes : List<Hash>) =
+let indexedNames (store : Store) (hashes : List<Hash>) =
   let hashJson = hashesJson hashes
   let rows =
     Sql.query
+      store
       """SELECT item_hash, depends_on_hash, depends_on_item_type,
                           depends_on_owner, depends_on_modules, depends_on_name
                    FROM package_dependencies
@@ -107,11 +110,12 @@ let indexedNames (hashes : List<Hash>) =
 /// Find callers using the reference names visible on this branch.
 /// Dependency queries and propagation both use this function.
 let dependents
+  (store : Store)
   (state : State)
   (branch : PT.BranchId)
   (targets : List<Queries.LocationTarget>)
   : Result<List<Queries.LocationDependent>, ReadError> =
-  let hashes = Queries.getDependentHashesByTargets targets
+  let hashes = Queries.getDependentHashesByTargets store targets
   // The index still contains the original names. Include callers whose
   // saved reference names now point at one of the requested targets.
   let renamedCallers =
@@ -132,7 +136,7 @@ let dependents
   let hashes = List.distinct (hashes @ renamedCallers)
   // Where the branch's view binds each of them; several names can share one body, and each
   // needs to follow the edit.
-  let live = Queries.getLiveLocationsForHashes branch hashes
+  let live = Queries.getLiveLocationsForHashes store branch hashes
   let batchDependents =
     hashes
     |> List.collect (fun h ->
@@ -144,7 +148,7 @@ let dependents
 
   // Check ambiguous indexed names even when this branch has no saved metadata.
   // Another branch may have contributed aliases for the same shared body.
-  let ambiguous = ambiguousHashes (hashes |> List.map Hash)
+  let ambiguous = ambiguousHashes store (hashes |> List.map Hash)
   if Map.isEmpty state && Set.isEmpty ambiguous then
     Ok batchDependents
   else
@@ -156,7 +160,7 @@ let dependents
     batchDependents
     |> List.map targetOf
     |> List.filter needsBody
-    |> originalsOf
+    |> originalsOf store
     |> Result.map (fun originals ->
       batchDependents
       |> List.filter (fun d ->
@@ -182,17 +186,20 @@ let dependents
 /// The bindings <param branch>'s view holds that also meet <param filter>, a condition on
 /// `visible` that may read <param keys> as `@keys`.
 let private bindingsWhere
+  (store : Store)
   (branch : PT.BranchId)
   (filter : string)
   (keys : string)
   : Map<PT.ItemLocation, PT.Reference> =
   let rows =
-    Sql.query (
-      Layers.view "@" Layers.locations
-      + " SELECT owner, modules, name, item_type, item_hash FROM visible WHERE item_hash <> ''"
-      + filter
+    Sql.query
+      store
+      (Layers.view "@" Layers.locations
+       + " SELECT owner, modules, name, item_type, item_hash FROM visible WHERE item_hash <> ''"
+       + filter)
+    |> Sql.parameters (
+      ("keys", Sql.string keys) :: Layers.sqlParams store branch true
     )
-    |> Sql.parameters (("keys", Sql.string keys) :: Layers.sqlParams branch true)
     |> Sql.executeRows (fun row ->
       location (row.string "owner") (row.string "modules") (row.string "name"),
       PT.Reference.fromHashAndKind (
@@ -202,10 +209,12 @@ let private bindingsWhere
   Map.ofList rows
 
 /// One branch-visible binding snapshot for the entire review: every name the view binds.
-let liveBindings (branch : PT.BranchId) = bindingsWhere branch "" "[]"
+let liveBindings (store : Store) (branch : PT.BranchId) =
+  bindingsWhere store branch "" "[]"
 
 /// The names the view binds to any of <param hashes>: what a review turns a caller hash into.
 let private bindingsOfHashes
+  (store : Store)
   (branch : PT.BranchId)
   (hashes : List<Hash>)
   : Map<PT.ItemLocation, PT.Reference> =
@@ -213,12 +222,14 @@ let private bindingsOfHashes
     Map.empty
   else
     bindingsWhere
+      store
       branch
       " AND item_hash IN (SELECT value FROM json_each(@keys))"
       (hashes |> List.map (fun (Hash h) -> h) |> jsonStrings)
 
 /// What the view binds at each of <param names>.
 let private bindingsAt
+  (store : Store)
   (branch : PT.BranchId)
   (names : List<PT.ItemLocation>)
   : Map<PT.ItemLocation, PT.Reference> =
@@ -226,6 +237,7 @@ let private bindingsAt
     Map.empty
   else
     bindingsWhere
+      store
       branch
       " AND (owner, modules, name) IN (SELECT json_extract(value, '$[0]'),
            json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(@keys))"
@@ -233,9 +245,13 @@ let private bindingsAt
        |> List.map (fun n -> [ n.owner; String.concat "." n.modules; n.name ])
        |> jsonRows)
 
-let private namedReferencesFrom state (live : List<PT.ItemLocation * PT.Reference>) =
+let private namedReferencesFrom
+  (store : Store)
+  state
+  (live : List<PT.ItemLocation * PT.Reference>)
+  =
   let hashes = live |> List.map (fun (_, target) -> target.hash) |> List.distinct
-  let indexed, ambiguous = indexedNames hashes
+  let indexed, ambiguous = indexedNames store hashes
   let affected = state |> Map.keys |> Seq.map snd |> Set.ofSeq
   let needsBody (target : PT.Reference) =
     Set.contains target affected || Set.contains target.hash ambiguous
@@ -244,7 +260,7 @@ let private namedReferencesFrom state (live : List<PT.ItemLocation * PT.Referenc
   live
   |> List.map snd
   |> List.filter needsBody
-  |> originalsOf
+  |> originalsOf store
   |> Result.map (fun originals ->
     live
     |> List.collect (fun (name, caller) ->
@@ -259,15 +275,15 @@ let private namedReferencesFrom state (live : List<PT.ItemLocation * PT.Referenc
     |> List.distinct)
 
 /// Explicit dependency reads still return edges; reviews filter them before crossing into Dark.
-let namedReferences branch sources =
-  let state = load branch
+let namedReferences (store : Store) branch sources =
+  let state = load store branch
   let live =
     if List.isEmpty sources then
-      let bindings = liveBindings branch
+      let bindings = liveBindings store branch
       Map.toList bindings
     else
       (List.distinct sources)
-  namedReferencesFrom state live
+  namedReferencesFrom store state live
 
 type NamedReference = PT.ItemLocation * PT.Reference * PT.Reference * PT.ItemLocation
 type StaleReference = NamedReference * PT.Reference
@@ -339,16 +355,18 @@ let reviewGraph
 /// hashes are exceptions: read those callers even when their indexed names look current, because their
 /// effective names may be stale.
 let private reviewIndexed
+  (store : Store)
   (branch : PT.BranchId)
   (state : State)
   (changed : List<PT.ItemLocation * PT.Reference>)
   =
   let candidates =
-    Sql.query (
-      Layers.view "@" Layers.locations
-      // From each binding to the callers recorded against another version of its name: one
-      // probe of `idx_package_dependencies_target` per binding.
-      + """
+    Sql.query
+      store
+      (Layers.view "@" Layers.locations
+       // From each binding to the callers recorded against another version of its name: one
+       // probe of `idx_package_dependencies_target` per binding.
+       + """
            SELECT DISTINCT d.item_hash
            FROM visible l CROSS JOIN package_dependencies d
              ON d.depends_on_owner = l.owner AND d.depends_on_modules = l.modules
@@ -359,22 +377,21 @@ let private reviewIndexed
            SELECT item_hash FROM package_dependencies
            WHERE depends_on_owner <> ''
            GROUP BY item_hash, depends_on_hash, depends_on_item_type
-           HAVING COUNT(*) > 1"""
-    )
-    |> Sql.parameters (Layers.sqlParams branch true)
+           HAVING COUNT(*) > 1""")
+    |> Sql.parameters (Layers.sqlParams store branch true)
     |> Sql.executeRows (fun row -> Hash(row.string "item_hash"))
   // Each hash's names in the view, in name order. Read for just these hashes: the review never
   // asks about any other binding, and reading all of them was most of what it cost.
   let sources hashes =
     let hashes = List.distinct hashes
-    let bound = bindingsOfHashes branch hashes
+    let bound = bindingsOfHashes store branch hashes
     let byHash = bound |> Map.toList |> List.groupBy (fun (_, target) -> target.hash)
     hashes
     |> List.collect (fun hash -> Map.tryFind hash byHash |> Option.defaultValue [])
   let exceptional = state |> Map.keys |> List.map (fun (_, target) -> target.hash)
   let initialHashes = List.distinct (candidates @ exceptional)
   let initialSources = sources initialHashes
-  let initial = namedReferencesFrom state initialSources
+  let initial = namedReferencesFrom store state initialSources
   match initial with
   | Error message -> Error message
   | Ok initial ->
@@ -399,6 +416,7 @@ let private reviewIndexed
       let json = System.Text.Encoding.UTF8.GetString(buffer.ToArray())
       let hashes =
         Sql.query
+          store
           """SELECT DISTINCT d.item_hash
                  FROM json_each(@names) n JOIN package_dependencies d
                    ON d.depends_on_owner = json_extract(n.value, '$[0]')
@@ -412,7 +430,7 @@ let private reviewIndexed
         Ok(edges, fetched)
       else
         let freshSources = sources fresh
-        match namedReferencesFrom state freshSources with
+        match namedReferencesFrom store state freshSources with
         | Error message -> Error message
         | Ok extra -> Ok(extra @ edges, Set.union fetched (Set.ofList fresh))
     // A seed reached from another seed must still expand its current edges.
@@ -462,10 +480,10 @@ let private reviewIndexed
         edges
         |> List.map (fun (_, _, _, dependency) -> dependency)
         |> List.distinct
-        |> bindingsAt branch
+        |> bindingsAt store branch
       Ok(reviewGraph live edges changed)
 
 /// Share binding and reference-name state across constraint and propagation review.
-let dependencyReview branch changed =
-  let state = load branch
-  reviewIndexed branch state changed
+let dependencyReview (store : Store) branch changed =
+  let state = load store branch
+  reviewIndexed store branch state changed

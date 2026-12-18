@@ -320,6 +320,7 @@ let private insertParams
 
 /// Create a trace and save its CLI invocation, if any, in the same transaction.
 let create
+  (store : Store)
   (id : System.Guid)
   (branch : LibExecution.ProgramTypes.BranchId)
   (entry : string)
@@ -335,12 +336,13 @@ let create
     insertSql,
     [ insertParams id branch entry inputName bytes status parent stamp stamp ]
   let invocation = cli |> Option.map (ScriptOrEvalInput.insertStatement id)
-  Sql.executeTransactionSync (trace :: Option.toList invocation)
+  Sql.executeTransactionSync store (trace :: Option.toList invocation)
   |> ignore<List<int>>
 
 /// Whoever sets a status owns the run from then on: a resumed run is this process's now.
-let setStatus (id : System.Guid) (status : Status) : unit =
+let setStatus (store : Store) (id : System.Guid) (status : Status) : unit =
   Sql.executeTransactionSync
+    store
     [ "UPDATE traces
        SET status = @status, updated = @updated, owner_pid = @ownerPid, owner_start = @ownerStart
        WHERE id = @id",
@@ -352,23 +354,25 @@ let setStatus (id : System.Guid) (status : Status) : unit =
 
 /// Read CLI input without decoding the trace's result or display value.
 /// Corrupt values there must not block a rerun.
-let getCliInput (id : System.Guid) : Option<ScriptOrEvalInput> =
+let getCliInput (store : Store) (id : System.Guid) : Option<ScriptOrEvalInput> =
   let row =
     Sql.query
+      store
       $"SELECT {ScriptOrEvalInput.selectColumns}
         FROM trace_cli_invocations cli WHERE cli.trace_id = @id"
     |> Sql.parameters [ "id", Sql.uuid id ]
     |> Sql.executeRowOption ScriptOrEvalInput.fromColumns
   Option.flatten row
 
-let get (id : System.Guid) : Option<Trace> =
-  Sql.query $"SELECT {columns} {fromTraces} WHERE traces.id = @id"
+let get (store : Store) (id : System.Guid) : Option<Trace> =
+  Sql.query store $"SELECT {columns} {fromTraces} WHERE traces.id = @id"
   |> Sql.parameters [ "id", Sql.uuid id ]
   |> Sql.executeRowOption readRow
 
 /// The most recent `limit`, newest first.
-let list (limit : int) : List<Trace> =
+let list (store : Store) (limit : int) : List<Trace> =
   Sql.query
+    store
     $"SELECT {columns} {fromTraces}
       ORDER BY traces.timestamp DESC, traces.rowid DESC LIMIT @limit"
   |> Sql.parameters [ "limit", Sql.int limit ]
@@ -379,9 +383,10 @@ let list (limit : int) : List<Trace> =
 /// suspended leaves it alone, because there is no answer to record.
 /// The run's answer, counted in what the trace weighs (`bytes`): replacing an earlier answer
 /// takes the old one's length back out, so a run that answers twice is not counted twice.
-let setResult (id : System.Guid) (result : RT.Dval) : unit =
+let setResult (store : Store) (id : System.Guid) (result : RT.Dval) : unit =
   let bytes = BinarySer.RT.Dval.serialize "traces.result_value" result
   Sql.executeTransactionSync
+    store
     [ "UPDATE traces SET
          bytes = bytes - COALESCE(LENGTH(result_value), 0) + LENGTH(@result),
          result_value = @result, updated = @updated
@@ -391,16 +396,19 @@ let setResult (id : System.Guid) (result : RT.Dval) : unit =
           "updated", Sql.string (now ()) ] ] ]
   |> ignore<List<int>>
 
-let setEntryHash (id : System.Guid) (hash : string) : unit =
+let setEntryHash (store : Store) (id : System.Guid) (hash : string) : unit =
   Sql.executeTransactionSync
+    store
     [ "UPDATE traces SET entry_hash = @hash WHERE id = @id",
       [ [ "id", Sql.uuid id; "hash", Sql.string hash ] ] ]
   |> ignore<List<int>>
 
 /// Pin a run so retention never drops it, or unpin it. False when no run has that id.
-let setPinned (id : string) (pinned : bool) : bool =
+let setPinned (store : Store) (id : string) (pinned : bool) : bool =
   let changed =
-    Sql.query "UPDATE traces SET pinned = @pinned, updated = @updated WHERE id = @id"
+    Sql.query
+      store
+      "UPDATE traces SET pinned = @pinned, updated = @updated WHERE id = @id"
     |> Sql.parameters
       [ "id", Sql.string id
         "pinned", Sql.int (if pinned then 1 else 0)
@@ -412,9 +420,10 @@ let setPinned (id : string) (pinned : bool) : bool =
 ///
 /// The prefix is bound as a parameter, never spliced into the SQL, and its `\`, `%` and `_`
 /// are escaped, so whatever was typed (a quote included) is matched as plain text.
-let idsStartingWith (prefix : string) (limit : int) : List<string> =
+let idsStartingWith (store : Store) (prefix : string) (limit : int) : List<string> =
   let escaped = prefix.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_")
   Sql.query
+    store
     @"SELECT id FROM traces WHERE id LIKE @pattern ESCAPE '\'
       ORDER BY rowid DESC LIMIT @limit"
   |> Sql.parameters [ "pattern", Sql.string (escaped + "%"); "limit", Sql.int limit ]
@@ -422,11 +431,11 @@ let idsStartingWith (prefix : string) (limit : int) : List<string> =
 
 /// When the log a run replays was recorded: its own start, or for a fork, the start of the run
 /// at the root of its lineage, since a fork's log is a copy of that run's.
-let rec recordedAt (e : Trace) : string =
+let rec recordedAt (store : Store) (e : Trace) : string =
   match e.parent with
   | Some(pid, _) ->
-    match get pid with
-    | Some p -> recordedAt p
+    match get store pid with
+    | Some p -> recordedAt store p
     | None -> e.created
   | None -> e.created
 
@@ -437,10 +446,12 @@ let rec recordedAt (e : Trace) : string =
 /// longer exists) answers `PerformOnce`, so the replay performs that one call again for real
 /// and goes on replaying.
 let log
+  (store : Store)
   (id : System.Guid)
   : List<System.Guid * int64 * RT.Tracing.ReplayStep * Tracing.RecordedCall> =
   let rows =
     Sql.query
+      store
       "SELECT c.process_id, c.ord, c.fn_hash, c.args, r.bytes AS result
        FROM trace_fn_calls c
        JOIN trace_blobs r ON r.trace_id = c.trace_id AND r.hash = c.result
@@ -511,8 +522,12 @@ let log
 /// A new run branched from `id`: the same input, holding the parent's log up to `at` (a `seq`;
 /// the whole log when `None`), suspended, so `resume` picks it up and it diverges from there.
 /// One table now, so the child's row and the child's log are the same copy.
-let fork (id : System.Guid) (at : Option<int64>) : Result<System.Guid, string> =
-  match get id with
+let fork
+  (store : Store)
+  (id : System.Guid)
+  (at : Option<int64>)
+  : Result<System.Guid, string> =
+  match get store id with
   | None -> Error "no run has this id"
   | Some _parent ->
     let childId = System.Guid.NewGuid()
@@ -522,12 +537,14 @@ let fork (id : System.Guid) (at : Option<int64>) : Result<System.Guid, string> =
       | Some seq -> seq
       | None ->
         Sql.query
+          store
           "SELECT COALESCE(MAX(seq), -1) + 1 AS n FROM trace_fn_calls WHERE trace_id = @t"
         |> Sql.parameters [ "t", Sql.uuid id ]
         |> Sql.executeRow (fun read -> read.int64 "n")
     // Copy the HTTP handler hash and CLI invocation so the child can be replayed.
     let counts =
       Sql.executeTransactionSync
+        store
         [ $"INSERT INTO traces
             (id, root_tlid, handler_desc, timestamp, input_name, input_value, account_id,
              status, parent_id, parent_seq, pinned, updated, entry_hash, bytes, branch_id)
@@ -604,13 +621,13 @@ module Foreground =
 
   /// Suspend the foreground run, if there is one: its log so far is stored and it is marked
   /// suspended, so `dark traces resume <id>` can take it from there. Answers the id.
-  let suspend () : Option<System.Guid> =
+  let suspend (store : Store) : Option<System.Guid> =
     match lock sync (fun () -> current) with
     | None -> None
     | Some t ->
       // Marked before the store, so retention sees a suspended run's trace as one it must
       // keep even on the pass the store itself triggers.
-      setStatus t.id Suspended
+      setStatus store t.id Suspended
       t.flush ()
       lock sync (fun () -> current <- None)
       Some t.id
@@ -623,9 +640,10 @@ module Foreground =
 /// No arming and no shared slot: a view is one call that loads this, runs, and hands back
 /// what it collected. Two of them at once cannot take each other's log, which matters when the
 /// thing driving `dark` is an agent rather than a person at a prompt.
-let viewLog (id : System.Guid) : List<string * byte[] * RT.Dval> =
+let viewLog (store : Store) (id : System.Guid) : List<string * byte[] * RT.Dval> =
   let rows =
     Sql.query
+      store
       "SELECT c.fn_hash, c.args, r.bytes AS result
        FROM trace_fn_calls c
        JOIN trace_blobs r ON r.trace_id = c.trace_id AND r.hash = c.result
@@ -660,7 +678,7 @@ module Replay =
     }
 
   /// A resume of `id`, when a run has that id.
-  let load (id : System.Guid) : Option<T> =
-    get id
+  let load (store : Store) (id : System.Guid) : Option<T> =
+    get store id
     |> Option.map (fun run ->
-      { run = run; log = log run.id; recordedAt = recordedAt run })
+      { run = run; log = log store run.id; recordedAt = recordedAt store run })

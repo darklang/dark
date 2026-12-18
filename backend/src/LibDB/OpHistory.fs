@@ -1,6 +1,7 @@
 /// Visibility rules shared by reference names and undo history.
 module LibDB.OpHistory
 
+open Prelude
 open Fumble
 open LibDB.Sqlite
 module PT = LibExecution.ProgramTypes
@@ -17,7 +18,7 @@ let visibility (own : string) (before : Option<string>) : string =
 
 /// Read one scope's revisions. Undo chooses the parent cutoff after filtering
 /// these operations to the location being undone, so ancestry stays with undo.
-let revisionOperations (scope : PT.BranchId) inherited before =
+let revisionOperations (store : Store) (scope : PT.BranchId) inherited before =
   // `+` keeps SQLite on the op-kind index: main's ops are nearly the whole log.
   let ownership = "+p.branch_id = @scope"
   // Undo cutoffs describe committed history, including when explicitly applied
@@ -26,6 +27,7 @@ let revisionOperations (scope : PT.BranchId) inherited before =
   let visible = visibility (if committedOnly then "0 = 1" else "1 = 1") before
   let rows =
     Sql.query
+      store
       $"SELECT p.id, p.op_blob, p.origin_ts AS ts FROM package_ops p
         WHERE {ownership} AND {visible}
           AND p.op_kind IN ('set-name', 'unbind', 'rename', 'reference-names', 'decision')

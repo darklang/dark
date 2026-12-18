@@ -104,10 +104,13 @@ let private count
 /// Run <f> in ONE transaction on its own connection. It commits when <f> answers `Ok`, and rolls back
 /// on `Error` or a raise, so a refusal found partway leaves nothing behind either. The caches are
 /// dropped after a commit, since every action here writes something they are built from.
-let private transact (f : SqliteConnection -> Result<'a, 'e>) : Result<'a, 'e> =
+let private transact
+  (store : Store)
+  (f : SqliteConnection -> Result<'a, 'e>)
+  : Result<'a, 'e> =
   let result =
-    WriteGate.hold (fun () ->
-      use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
+    WriteGate.hold store (fun () ->
+      use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
       // IMMEDIATE (the default here): the write lock is taken at BEGIN, so what the action reads
       // inside is what it writes against.
       use tx = conn.BeginTransaction()
@@ -116,7 +119,7 @@ let private transact (f : SqliteConnection -> Result<'a, 'e>) : Result<'a, 'e> =
       | Ok _ -> tx.Commit()
       | Error _ -> tx.Rollback()
       r)
-  Caching.invalidateAll ()
+  Caching.invalidateAll store
   result
 
 
@@ -130,18 +133,22 @@ let private draftWhere (b : PT.BranchId) : string * List<Param> =
   "p.branch_id = @branch AND p.commit_hash IS NULL", [ "@branch", box (string b) ]
 
 /// `Layers.cte`'s parameters, for this file's commands.
-let private viewParams (b : PT.BranchId) (own : bool) : List<Param> =
-  Layers.parameters "@" b own
+let private viewParams (store : Store) (b : PT.BranchId) (own : bool) : List<Param> =
+  Layers.parameters store "@" b own
 
 /// The newest commit <param b> can see: its chain's committed ops, main's included. "" for none.
-let private parentCommitOn (conn : SqliteConnection) (b : PT.BranchId) : string =
+let private parentCommitOn
+  (store : Store)
+  (conn : SqliteConnection)
+  (b : PT.BranchId)
+  : string =
   let found =
     ids
       conn
       (Layers.cte "@"
        + " SELECT hash FROM commits WHERE branch_id IN (SELECT bid FROM chain)
            ORDER BY origin_ts DESC, rowid DESC LIMIT 1")
-      (viewParams b true)
+      (viewParams store b true)
   List.tryHead found |> Option.defaultValue ""
 
 /// The next commit stamp: the log's latest `origin_ts` plus a second, so a commit sorts after what it
@@ -204,12 +211,13 @@ let private insertCommit
 
 /// A commit on <param b> that holds no ops: what a merge into main, or an archive, records.
 let private markerCommitOn
+  (store : Store)
   (conn : SqliteConnection)
   (b : PT.BranchId)
   (housekeeping : bool)
   (message : string)
   : string =
-  let parent = parentCommitOn conn b
+  let parent = parentCommitOn store conn b
   let stamp = nextStampOn conn
   let hash = mintCommitHash message stamp [] parent
   insertCommit conn b housekeeping hash message stamp parent
@@ -218,6 +226,7 @@ let private markerCommitOn
 /// Stamp <param b>'s uncommitted ops among <param opIds> with a new commit under <param message>, and
 /// move what they wrote to the branch's committed layer. None when none of them is uncommitted.
 let private commitDraftOpsOn
+  (store : Store)
   (conn : SqliteConnection)
   (b : PT.BranchId)
   (message : string)
@@ -234,7 +243,7 @@ let private commitDraftOpsOn
   if List.isEmpty toStamp then
     None
   else
-    let parent = parentCommitOn conn b
+    let parent = parentCommitOn store conn b
     let stamp = nextStampOn conn
     let hash = mintCommitHash message stamp (sortOrdinal toStamp) parent
     insertCommit conn b false hash message stamp parent
@@ -289,6 +298,7 @@ let private dropOpsOn
 /// Except when the target holds it only in its draft and the branch committed it: then the branch's
 /// copy lands, or a discard of that draft would take it out from under what merged.
 let private moveOpsOn
+  (store : Store)
   (conn : SqliteConnection)
   (b : PT.BranchId)
   (target : PT.BranchId)
@@ -331,7 +341,7 @@ let private moveOpsOn
       | true, g when not (Set.contains id already) ->
         BS.PT.PackageOp.tryDeserialize g blob
       | _ -> None)
-  PackageOpPlayback.applyOpsOnConnection conn target ops
+  PackageOpPlayback.applyOpsOnConnection store conn target ops
 
 
 // ---------------------------------------------------------------------------------------------
@@ -381,38 +391,40 @@ let private wordOf (row : ScmBindings.Binding) : Word =
   if row.hash = "" then Ended(removalOfRow row) else Bound(bindingOfRow row)
 
 /// What a branch's OWN work last said about each name: the incoming side of its merge.
-let private branchWords (b : PT.BranchId) : List<Word> =
-  let rows = ScmBindings.query (ScmBindings.Own b)
+let private branchWords (store : Store) (b : PT.BranchId) : List<Word> =
+  let rows = ScmBindings.query store (ScmBindings.Own b)
   rows |> List.map wordOf
 
 /// What the PARENT binds for these bare names: the local side a branch merges into.
 let private parentBindings
+  (store : Store)
   (parent : PT.BranchId)
   (names : List<string>)
   : List<Detect.Binding> =
-  let rows = ScmBindings.query (ScmBindings.ByBareNames(parent, List.distinct names))
+  let rows =
+    ScmBindings.query store (ScmBindings.ByBareNames(parent, List.distinct names))
   rows |> List.map bindingOfRow
 
 /// The name a person reads for a branch: "main", its name, or its id when it has none.
-let branchName (b : PT.BranchId) : string =
+let branchName (store : Store) (b : PT.BranchId) : string =
   if b.IsMain then
     PT.BranchId.MainName
   else
-    let found = ScmBranches.query (ScmBranches.ById(string b))
+    let found = ScmBranches.query store (ScmBranches.ById(string b))
     match found with
     | info :: _ when info.name <> "" -> info.name
     | _ -> string b
 
 /// A branch's registered parent; main when it has none, or when the stored id does not parse.
-let parentOf (b : PT.BranchId) : PT.BranchId =
-  let found = ScmBranches.query (ScmBranches.ById(string b))
+let parentOf (store : Store) (b : PT.BranchId) : PT.BranchId =
+  let found = ScmBranches.query store (ScmBranches.ById(string b))
   match found with
   | info :: _ ->
     PT.BranchId.Parse info.parentId |> Option.defaultValue PT.BranchId.Main
   | [] -> PT.BranchId.Main
 
-let private nameBases (b : PT.BranchId) : List<Detect.NameBase> =
-  let found = ScmBranches.query (ScmBranches.NameBasesOf(string b))
+let private nameBases (store : Store) (b : PT.BranchId) : List<Detect.NameBase> =
+  let found = ScmBranches.query store (ScmBranches.NameBasesOf(string b))
   found
   |> List.collect (fun i -> i.nameBases)
   |> List.map (fun nb ->
@@ -429,9 +441,9 @@ let private nameBases (b : PT.BranchId) : List<Detect.NameBase> =
 /// parent's chain ended that the branch has since edited, are each a name both sides moved; whichever
 /// is newer wins, and the other is recorded like any loser. (Main's own removals carry no stamp in
 /// what this reads, so a name main ended is not among them.)
-let preview (b : PT.BranchId) : List<Detect.Conflict> =
-  let words = branchWords b
-  let bases = nameBases b
+let preview (store : Store) (b : PT.BranchId) : List<Detect.Conflict> =
+  let words = branchWords store b
+  let bases = nameBases store b
   let baseOf (owner : string) (modules : string) (n : string) =
     bases
     |> List.tryFind (fun nb ->
@@ -451,19 +463,20 @@ let preview (b : PT.BranchId) : List<Detect.Conflict> =
       | Some baseHash -> { inc with previous = Some baseHash }
       | None -> inc)
   let removals = words |> List.choose endedOf
-  let parent = parentOf b
+  let parent = parentOf store b
   let local =
     parentBindings
+      store
       parent
       ((incoming |> List.map _.name) @ (removals |> List.map _.name))
   let parentEnded =
     if parent.IsMain then
       []
     else
-      let rows = ScmBindings.query (ScmBindings.RemovedOffMain parent)
+      let rows = ScmBindings.query store (ScmBindings.RemovedOffMain parent)
       rows |> List.map removalOfRow
-  let parentName = branchName parent
-  let name = branchName b
+  let parentName = branchName store parent
+  let name = branchName store b
   // A removal the branch made of a name the parent has not moved since the base is the branch's own
   // business, whatever the removal says it replaced (it may be the branch's own earlier edit).
   let parentMoved =
@@ -575,11 +588,12 @@ let private withCarried
 /// Record conflicts as pending against a branch, in one transaction. For a test that needs a recorded
 /// conflict without staging the divergence behind it; actions record their own.
 let recordConflicts
+  (store : Store)
   (branchId : PT.BranchId)
   (conflicts : List<Detect.Conflict>)
   : unit =
   let _ =
-    transact (fun conn ->
+    transact store (fun conn ->
       recordConflictsOn conn branchId conflicts
       (Ok() : Result<unit, string>))
   ()
@@ -739,9 +753,13 @@ let private kept
 /// Drop what <param what> names from <param branchId>'s draft, in one transaction: the ops and what
 /// they wrote. What their draft rows had superseded is live again, since a draft never touches the
 /// committed layer underneath it. Returns how many ops went.
-let discard (branchId : PT.BranchId) (what : DiscardWhat) : Result<int, Failure> =
+let discard
+  (store : Store)
+  (branchId : PT.BranchId)
+  (what : DiscardWhat)
+  : Result<int, Failure> =
   try
-    transact (fun conn ->
+    transact store (fun conn ->
       match what with
       | Collapse when not branchId.IsMain -> Ok 0
       | _ ->
@@ -813,6 +831,7 @@ type Committed = { hash : string; stamped : int64; parent : string }
 /// own, finished before the commit starts: stopped between the two, the draft is collapsed and
 /// uncommitted, which is a state anyone can commit from.
 let commit
+  (store : Store)
   (branchId : PT.BranchId)
   (message : string)
   (scope : CommitScope)
@@ -821,10 +840,10 @@ let commit
   if collapse && branchId.IsMain then
     // A collapse that fails is not a reason to refuse the commit: the draft is left uncollapsed
     // and still commits, with every naming in it.
-    let _ = discard branchId Collapse
+    let _ = discard store branchId Collapse
     ()
   try
-    transact (fun conn ->
+    transact store (fun conn ->
       let where, ps = draftWhere branchId
       let draft =
         ids
@@ -835,8 +854,8 @@ let commit
         match scope with
         | Whole -> draft
         | Only selected -> selected
-      let parent = parentCommitOn conn branchId
-      match commitDraftOpsOn conn branchId message selected with
+      let parent = parentCommitOn store conn branchId
+      match commitDraftOpsOn store conn branchId message selected with
       | None -> Error(Refused NothingToCommit)
       | Some hash ->
         step "commit.row"
@@ -857,18 +876,22 @@ let commit
 type BranchDone = { id : PT.BranchId; created : bool }
 
 /// The branch NAMED <param name>, started off <param parentId> if no live branch has that name.
-let start (name : string) (parentId : PT.BranchId) : BranchDone =
-  let (id, created) = Branches.resolveOrCreate name parentId
+let start (store : Store) (name : string) (parentId : PT.BranchId) : BranchDone =
+  let (id, created) = Branches.resolveOrCreate store name parentId
   { id = id; created = created }
 
 /// Give a branch a new name, unless another branch that is not archived already goes by it: the check
 /// and the write in one transaction, so two renames cannot both take a name.
-let rename (branchId : PT.BranchId) (name : string) : Result<BranchDone, Failure> =
+let rename
+  (store : Store)
+  (branchId : PT.BranchId)
+  (name : string)
+  : Result<BranchDone, Failure> =
   if branchId.IsMain then
     Error(Refused IsMain)
   else
     try
-      transact (fun conn ->
+      transact store (fun conn ->
         let holder =
           ids
             conn
@@ -888,19 +911,19 @@ let rename (branchId : PT.BranchId) (name : string) : Result<BranchDone, Failure
       Error(Failed e.Message)
 
 /// Store <param branchId> as the branch the next command starts on. A session moves its own state.
-let switchTo (branchId : PT.BranchId) : BranchDone =
-  BranchSelection.remember branchId
+let switchTo (store : Store) (branchId : PT.BranchId) : BranchDone =
+  BranchSelection.remember store branchId
   { id = branchId; created = false }
 
 /// ARCHIVE: delete the branch's ops, what they wrote, and its bases, and mark it archived, in ONE
 /// transaction. A merged branch's ops are its parent's already, so this only marks it.
-let archive (branchId : PT.BranchId) : Result<BranchDone, Failure> =
+let archive (store : Store) (branchId : PT.BranchId) : Result<BranchDone, Failure> =
   if branchId.IsMain then
     Error(Refused IsMain)
   else
-    let handle = branchName branchId
+    let handle = branchName store branchId
     try
-      transact (fun conn ->
+      transact store (fun conn ->
         let b = [ "@b", box (string branchId) ]
         let _ = exec conn "DELETE FROM package_ops WHERE branch_id = @b" b
         for t in Layers.all do
@@ -914,7 +937,12 @@ let archive (branchId : PT.BranchId) : Result<BranchDone, Failure> =
             b
         step "archive.marked"
         let _ =
-          markerCommitOn conn PT.BranchId.Main true $"archived branch \"{handle}\""
+          markerCommitOn
+            store
+            conn
+            PT.BranchId.Main
+            true
+            $"archived branch \"{handle}\""
         Ok { id = branchId; created = false })
     with e ->
       Error(Failed e.Message)
@@ -946,22 +974,23 @@ type Repoint =
     toHash : PT.Hash }
 
 /// The ids of <param b>'s draft, as `commit` means it.
-let private draftIds (b : PT.BranchId) : List<string> =
-  use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
+let private draftIds (store : Store) (b : PT.BranchId) : List<string> =
+  use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
   let where, ps = draftWhere b
   ids conn ("SELECT p.id FROM package_ops p WHERE " + where) ps
 
 /// Can this branch merge into its parent: it holds ops, and nothing unmerged branches off it.
 /// Conflicts do not gate a merge; they are recorded.
-let private gate (branchId : PT.BranchId) : Result<unit, Refusal> =
+let private gate (store : Store) (branchId : PT.BranchId) : Result<unit, Refusal> =
   if branchId.IsMain then
     Error IsMain
   else
-    let own = ScmOps.query (ScmOps.Own branchId) 0L
+    let own = ScmOps.query store (ScmOps.Own branchId) 0L
     if own.total = 0L then
       Error NothingToMerge
     else
-      let children = ScmBranches.query (ScmBranches.ChildrenOf(string branchId))
+      let children =
+        ScmBranches.query store (ScmBranches.ChildrenOf(string branchId))
       if List.isEmpty children then Ok() else Error HasActiveChildren
 
 let private ownIdsOn
@@ -975,8 +1004,11 @@ let private ownIdsOn
 
 /// What the parent binds now, as <param branchId> sees beneath itself, for each name the branch
 /// recorded a base for. A name bound to nothing there reads "".
-let private parentHashesForBases (branchId : PT.BranchId) : Map<string, string> =
-  let rows = ScmBindings.query (ScmBindings.AboveBases branchId)
+let private parentHashesForBases
+  (store : Store)
+  (branchId : PT.BranchId)
+  : Map<string, string> =
+  let rows = ScmBindings.query store (ScmBindings.AboveBases branchId)
   rows
   |> List.map (fun b -> (b.owner + "\n" + b.modules + "\n" + b.name, b.hash))
   |> Map.ofList
@@ -1061,23 +1093,24 @@ let pointerOfConflict (c : Detect.Conflict) : PT.PackageLocation =
 /// The conflicts of <param conflicts> whose name <param branchId> still binds to one of the
 /// candidates. The rest were settled by what followed, and are closed as superseded.
 let private stillOpen
+  (store : Store)
   (branchId : PT.BranchId)
   (conflicts : List<Detect.Conflict>)
   : List<Detect.Conflict> =
   conflicts
   |> List.filter (fun c ->
     let now =
-      ScmBindings.query (
-        ScmBindings.At(
+      ScmBindings.query
+        store
+        (ScmBindings.At(
           branchId,
           [ { owner = c.owner; modules = c.modules; name = c.name } ]
-        )
-      )
+        ))
       |> List.tryFind (fun b -> b.itemType = c.itemType)
     match now with
     | Some n when not (c.candidates |> List.exists (fun cand -> cand.hash = n.hash)) ->
       let _ =
-        transact (fun conn ->
+        transact store (fun conn ->
           let _ =
             exec
               conn
@@ -1101,6 +1134,7 @@ let private stillOpen
 /// before those, a re-run finds them outdated and repoints them. What the rebase repointed is
 /// committed on the branch, and a losing version leaves no unnamed copy in the draft.
 let rebase
+  (store : Store)
   (branchId : PT.BranchId)
   (repoints : List<Repoint>)
   (repoint : Repoint -> unit)
@@ -1108,9 +1142,9 @@ let rebase
   if branchId.IsMain then
     Error(Refused IsMain)
   else
-    let conflicts = preview branchId
-    let bases = nameBases branchId
-    let parentHashes = parentHashesForBases branchId
+    let conflicts = preview store branchId
+    let bases = nameBases store branchId
+    let parentHashes = parentHashesForBases store branchId
     let current (nb : Detect.NameBase) =
       Map.tryFind (nb.owner + "\n" + nb.modules + "\n" + nb.name) parentHashes
       |> Option.defaultValue ""
@@ -1126,13 +1160,13 @@ let rebase
       |> Set.ofList
     let repoints =
       repoints |> List.filter (fun r -> not (Set.contains r.usage parentsNames))
-    let draftBefore = draftIds branchId |> Set.ofList
+    let draftBefore = draftIds store branchId |> Set.ofList
     for r in repoints do
       repoint r
     let repointed = repoints |> List.map _.usage |> List.distinct
     try
       let result =
-        transact (fun conn ->
+        transact store (fun conn ->
           step "rebase.repointed"
           for nb in bases do
             let _ =
@@ -1208,12 +1242,12 @@ let rebase
             c.candidates
             |> List.tryFind (fun cand -> cand.side = "local" && cand.hash <> "")
           let now =
-            ScmBindings.query (
-              ScmBindings.At(
+            ScmBindings.query
+              store
+              (ScmBindings.At(
                 branchId,
                 [ { owner = c.owner; modules = c.modules; name = c.name } ]
-              )
-            )
+              ))
             |> List.tryFind (fun b -> b.itemType = c.itemType)
           match parents, now with
           | Some p, Some n when n.hash <> p.hash ->
@@ -1244,18 +1278,18 @@ let rebase
       |> Result.bind (fun r ->
         // The rebase commits its own repoints: the draft keeps only what was written there.
         let added =
-          draftIds branchId
+          draftIds store branchId
           |> List.filter (fun id -> not (Set.contains id draftBefore))
         let followed =
           if List.isEmpty added then
             Ok()
           else
-            let parentName = branchName (parentOf branchId)
-            commit branchId $"followed \"{parentName}\"" (Only added) false
+            let parentName = branchName store (parentOf store branchId)
+            commit store branchId $"followed \"{parentName}\"" (Only added) false
             |> Result.map ignore<Committed>
         followed
         |> Result.map (fun () ->
-          { r with conflicts = stillOpen branchId r.conflicts }))
+          { r with conflicts = stillOpen store branchId r.conflicts }))
     with e ->
       Error(Failed e.Message)
 
@@ -1266,13 +1300,14 @@ let rebase
 
 /// The base a branch should record for a name once it agrees with its parent: the parent's hash now.
 let private setBaseToParentOn
+  (store : Store)
   (conn : SqliteConnection)
   (branchId : PT.BranchId)
   (owner : string)
   (modules : string)
   (name : string)
   : unit =
-  let hashes = parentHashesForBases branchId
+  let hashes = parentHashesForBases store branchId
   let current =
     Map.tryFind (owner + "\n" + modules + "\n" + name) hashes
     |> Option.defaultValue ""
@@ -1312,13 +1347,14 @@ let private bindsKey
 /// A NEW op, never a re-stamp of the existing one: `origin_ts` travels with an op and is what every
 /// machine compares, so changing it locally makes two peers settle the same pair differently.
 let keepMine
+  (store : Store)
   (branchId : PT.BranchId)
   (owner : string)
   (modules : string)
   (name : string)
   : Result<unit, Failure> =
   try
-    transact (fun conn ->
+    transact store (fun conn ->
       let own = ownOpsOn conn branchId
       let bound =
         own
@@ -1342,6 +1378,7 @@ let keepMine
         try
           let _ =
             Inserts.storeAndFoldOn
+              store
               ctx
               branchId
               "resolution"
@@ -1352,7 +1389,7 @@ let keepMine
         finally
           PreparedBatch.disposeCtx ctx
         step "resolve.stored"
-        setBaseToParentOn conn branchId owner modules name
+        setBaseToParentOn store conn branchId owner modules name
         Ok())
   with e ->
     Error(Failed e.Message)
@@ -1361,15 +1398,17 @@ let keepMine
 /// the parent's followed version is the later one, the branch's edit is kept past it (`keepMine`), so
 /// the fold lands it. The conflicts settled so.
 let private keepEdits
+  (store : Store)
   (branchId : PT.BranchId)
   : Result<List<Detect.Conflict>, Failure> =
   let settled =
-    preview branchId
+    preview store branchId
     |> List.filter (fun c -> c.reason = "edit-over-followed" && foldPicksParent c)
   settled
   |> List.fold
     (fun acc c ->
-      acc |> Result.bind (fun () -> keepMine branchId c.owner c.modules c.name))
+      acc
+      |> Result.bind (fun () -> keepMine store branchId c.owner c.modules c.name))
     (Ok())
   |> Result.map (fun () -> settled)
 
@@ -1391,50 +1430,52 @@ let private keepEdits
 /// The gate and the conflicts are read next, and the frontier is read again inside the transaction:
 /// if the branch moved in between, nothing is written and the answer says so.
 let merge
+  (store : Store)
   (branchId : PT.BranchId)
   (repoints : List<Repoint>)
   (repoint : Repoint -> unit)
   : Result<Reconciled, Failure> =
-  match gate branchId with
+  match gate store branchId with
   | Error r -> Error(Refused r)
   | Ok() ->
-    let parent = parentOf branchId
-    let parentName = branchName parent
+    let parent = parentOf store branchId
+    let parentName = branchName store parent
     let followed =
       if List.isEmpty repoints then
         Ok()
       else
-        let before = draftIds branchId
+        let before = draftIds store branchId
         for r in repoints do
           repoint r
         if parent.IsMain then
           Ok()
         else
-          let after = draftIds branchId
+          let after = draftIds store branchId
           let before = Set.ofList before
           match after |> List.filter (fun id -> not (Set.contains id before)) with
           | [] -> Ok()
           | added ->
-            let c = commit branchId $"followed \"{parentName}\"" (Only added) false
+            let c =
+              commit store branchId $"followed \"{parentName}\"" (Only added) false
             c |> Result.map (fun (_ : Committed) -> ())
-    match followed |> Result.bind (fun () -> keepEdits branchId) with
+    match followed |> Result.bind (fun () -> keepEdits store branchId) with
     | Error e -> Error e
     | Ok kept ->
       let repointed = repoints |> List.map _.usage |> List.distinct
       let conflicts =
-        let now = preview branchId
+        let now = preview store branchId
         now
         @ (kept
            |> List.filter (fun k ->
              not (List.exists (fun (c : Detect.Conflict) -> c.id = k.id) now)))
-      let name = branchName branchId
-      let frontier = ScmOps.query (ScmOps.Own branchId) 0L
+      let name = branchName store branchId
+      let frontier = ScmOps.query store (ScmOps.Own branchId) 0L
       let moved =
-        use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
+        use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
         ownIdsOn conn branchId
       let b = box (string branchId)
       try
-        transact (fun conn ->
+        transact store (fun conn ->
           let now = ownIdsOn conn branchId
           if Set.ofList now <> Set.ofList moved then
             Error(Refused Moved)
@@ -1444,10 +1485,10 @@ let merge
             let commitHash =
               if parent.IsMain then
                 let message = $"merged branch \"{name}\""
-                match commitDraftOpsOn conn branchId message moved with
+                match commitDraftOpsOn store conn branchId message moved with
                 | Some h -> Some h
                 | None ->
-                  let h = markerCommitOn conn branchId false message
+                  let h = markerCommitOn store conn branchId false message
                   Some h
               else
                 None
@@ -1458,7 +1499,7 @@ let merge
                 conn
                 "UPDATE commits SET branch_id = @p WHERE branch_id = @b"
                 [ "@p", box (string parent); "@b", b ]
-            moveOpsOn conn branchId parent
+            moveOpsOn store conn branchId parent
             step "merge.folded"
             if not parent.IsMain then
               // The bases move with the ops: the parent then carries the child's rebinds, and
@@ -1496,13 +1537,14 @@ let merge
 /// TAKE THEIRS: drop every op of the branch's that binds the name, so the branch's view falls back to the
 /// parent's version, and move the name's base to the parent's. One transaction.
 let takeTheirs
+  (store : Store)
   (branchId : PT.BranchId)
   (owner : string)
   (modules : string)
   (name : string)
   : Result<unit, Failure> =
   try
-    transact (fun conn ->
+    transact store (fun conn ->
       let own = ownOpsOn conn branchId
       let binding =
         own
@@ -1517,19 +1559,20 @@ let takeTheirs
       | opIds ->
         let _ = dropOpsOn conn branchId opIds
         step "resolve.untagged"
-        setBaseToParentOn conn branchId owner modules name
+        setBaseToParentOn store conn branchId owner modules name
         Ok())
   with e ->
     Error(Failed e.Message)
 
 /// Close a conflict record: 'acked', 'overridden' or 'superseded', with what settled it.
 let setConflictStatus
+  (store : Store)
   (id : string)
   (status : string)
   (resolvedBy : string)
   : Result<unit, Failure> =
   try
-    transact (fun conn ->
+    transact store (fun conn ->
       let n =
         exec
           conn
@@ -1541,8 +1584,8 @@ let setConflictStatus
     Error(Failed e.Message)
 
 /// One recorded conflict by its exact id.
-let conflictById (id : string) : Option<Detect.Conflict> =
-  use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
+let conflictById (store : Store) (id : string) : Option<Detect.Conflict> =
+  use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
   let found = conflictsOn conn "id = @id" [ "@id", box id ]
   List.tryHead found
 

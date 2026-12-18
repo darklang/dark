@@ -94,7 +94,7 @@ let private withBlob = "id, origin_ts AS ts, op_blob"
 let private landedCols = "id, created_at AS ts"
 
 
-let private shape (f : Filter) : Shape =
+let private shape (store : Store) (f : Filter) : Shape =
   let s cols from order ps =
     { prefix = ""; cols = cols; from = from; order = order; parameters = ps }
   match f with
@@ -119,7 +119,7 @@ let private shape (f : Filter) : Shape =
       cols = withBlob
       from = "FROM package_ops WHERE branch_id IN (SELECT bid FROM chain)"
       order = "ORDER BY rowid DESC"
-      parameters = Layers.sqlParams b true }
+      parameters = Layers.sqlParams store b true }
 
   | LandedSince(b, since) ->
     // APPLIED ops only: reporting an op before it folds would let a watcher check the old version
@@ -130,7 +130,7 @@ let private shape (f : Filter) : Shape =
         $"FROM package_ops WHERE branch_id IN (SELECT bid FROM chain) AND {AppliedOps.isApplied} "
         + "AND created_at >= @since"
       order = "ORDER BY created_at, rowid"
-      parameters = ("since", Sql.string since) :: Layers.sqlParams b true }
+      parameters = ("since", Sql.string since) :: Layers.sqlParams store b true }
 
   | LandedLast ->
     s
@@ -227,37 +227,37 @@ let private readRow (cols : string) (read : RowReader) : Option<Row> =
 
 /// The ops <param f> selects, at most <param limit> of them (a negative limit means all of them).
 /// A limit of 0 counts the matches instead. The stamp cases ignore the limit and answer one row.
-let query (f : Filter) (limit : int64) : Page =
+let query (store : Store) (f : Filter) (limit : int64) : Page =
   match f, stampSql f with
   // main merges into nothing, so it has no own ops to read
   | Own b, _ when b = PT.BranchId.Main -> { total = 0L; ops = [] }
   | _, Some sql ->
     let ts =
-      Sql.query sql
+      Sql.query store sql
       |> Sql.executeRow (fun read ->
         read.stringOrNone "ts" |> Option.defaultValue "")
     { total = 1L
       ops = [ { id = ""; ts = ts; sizeBytes = 0L; source = ""; op = None } ] }
   | _, None ->
-    let s = shape f
+    let s = shape store f
     if limit = 0L then
       let n =
-        Sql.query (s.prefix + " SELECT count(*) AS n " + s.from)
+        Sql.query store (s.prefix + " SELECT count(*) AS n " + s.from)
         |> Sql.parameters s.parameters
         |> Sql.executeRow (fun read -> read.int64 "n")
       { total = n; ops = [] }
     else
       let rows =
-        Sql.query (
-          s.prefix
-          + " SELECT "
-          + s.cols
-          + " "
-          + s.from
-          + " "
-          + s.order
-          + " LIMIT @limit"
-        )
+        Sql.query
+          store
+          (s.prefix
+           + " SELECT "
+           + s.cols
+           + " "
+           + s.from
+           + " "
+           + s.order
+           + " LIMIT @limit")
         |> Sql.parameters (("limit", Sql.int64 limit) :: s.parameters)
         |> Sql.executeRows (readRow s.cols)
       let ops = List.choose identity rows

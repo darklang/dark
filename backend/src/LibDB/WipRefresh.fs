@@ -21,10 +21,11 @@ module ItemLocation = LibDB.ItemLocation
 /// The steps run through `List.map`, which is iterative, so a large draft doesn't
 /// build up nested tasks.
 let private reResolveAllItems
+  (store : Store)
   (pm : PT.PackageManager)
   (ops : List<PT.PackageOp>)
   : List<PT.PackageOp> =
-  let referenceNames = ReferenceNames.load PT.BranchId.Main
+  let referenceNames = ReferenceNames.load store PT.BranchId.Main
   let referenceNames =
     ops
     // For a -> b -> c, copy reference names back from c to b, then b to a.
@@ -365,12 +366,13 @@ let private refreshSnapshots before after =
 /// Save the refreshed draft only if nobody has changed it since we read it.
 /// Return the number of new hashes, or None if another edit means we need to retry.
 let private refreshOnce
+  (store : Store)
   (afterRead : unit -> unit)
   (retype : List<PT.PackageOp> -> List<PT.PackageOp>)
   (pm : PT.PackageManager)
   : Option<int64> =
   // Only the draft: committed ops never go through stabilization.
-  let rows = Queries.getDraftRows ()
+  let rows = Queries.getDraftRows store
   afterRead ()
   let draftIds = rows |> List.map (fun (id, _, _) -> id)
   let draft = List.choose ofRow rows
@@ -381,14 +383,14 @@ let private refreshOnce
   // declarations alone, before decoding the ones later edits replaced.
   else if
     (let active = activeOps draft
-     reResolveAllItems pm active = active)
+     (reResolveAllItems store) pm active = active)
   then
     Some 0L
   else
     let wipOps = draft |> List.choose (fun d -> d.op.Value)
     // Refresh live declarations, retaining inactive revisions for undo.
     let activeOps, restore = refreshableOps wipOps
-    let reResolvedOps = reResolveAllItems pm activeOps
+    let reResolvedOps = reResolveAllItems store pm activeOps
 
     // A declaration whose names just resolved can now tell what its bare numbers are: `f(0)`,
     // saved before `f`, was an Int64 until `f` said otherwise.
@@ -439,7 +441,7 @@ let private refreshOnce
         // Preserve timestamps even when an operation's ID changes, so earlier edits
         // keep their place in history. The operations remain uncommitted.
         // A write failure reaches the caller instead of reporting that nothing changed.
-        let preserveTs = Queries.getWipOpOriginTs ()
+        let preserveTs = Queries.getWipOpOriginTs store
         let preserveTs =
           List.zip wipOps stabilizedOps
           |> List.fold
@@ -451,10 +453,10 @@ let private refreshOnce
         // Resolving forward references can make two bodies identical.
         // Save their reference names before those bodies are combined.
         let referenceOps =
-          ReferenceNames.captureForStorage PT.BranchId.Main stabilizedOps
+          ReferenceNames.captureForStorage store PT.BranchId.Main stabilizedOps
         let stabilizedOps = stabilizedOps @ referenceOps
         match
-          Inserts.rewriteDraftIfUnchanged
+          (Inserts.rewriteDraftIfUnchanged store)
             draftIds
             wipOps
             (fun opId ->
@@ -469,6 +471,7 @@ let private refreshOnce
 /// Run afterRead between reading and rewriting the draft, so tests can save
 /// another edit at that point and check that refresh retries safely.
 let refreshWith
+  (store : Store)
   (afterRead : unit -> unit)
   (retype : List<PT.PackageOp> -> List<PT.PackageOp>)
   (pm : PT.PackageManager)
@@ -479,8 +482,10 @@ let refreshWith
     // a retry holds the write turn from its read to its write, so only another process can move
     // the draft under it. with every parallel test saving into one draft, retries kept losing
     let rec attempt (attempts : int) : int64 =
-      let once () = refreshOnce afterRead retype pm
-      match if attempts = 1 then once () else LibDB.Sqlite.WriteGate.hold once with
+      let once () = refreshOnce store afterRead retype pm
+      match
+        if attempts = 1 then once () else LibDB.Sqlite.WriteGate.hold store once
+      with
       | Some n -> n
       | None when attempts < 10 -> attempt (attempts + 1)
       | None ->
@@ -496,9 +501,11 @@ let refreshWith
 
 /// <param retype> is the at-rest checker's save-time pass, for a declaration whose names resolved.
 let refreshRetyping
+  (store : Store)
   (retype : List<PT.PackageOp> -> List<PT.PackageOp>)
   (pm : PT.PackageManager)
   : int64 =
-  refreshWith (fun () -> ()) retype pm
+  refreshWith store (fun () -> ()) retype pm
 
-let refresh (pm : PT.PackageManager) : int64 = refreshRetyping (fun ops -> ops) pm
+let refresh (store : Store) (pm : PT.PackageManager) : int64 =
+  refreshRetyping store (fun ops -> ops) pm

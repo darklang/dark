@@ -41,6 +41,7 @@ let deserializeAnnotation (blob : byte array) : Option<PT.DeprecationKind * stri
 /// The deprecation standing at <param location>, on the content <param held> there (None for a
 /// module), as <param branch> sees it, or None when it is not deprecated there.
 let standing
+  (store : Store)
   (branch : PT.BranchId)
   (location : PT.PackageLocation)
   (held : Option<Hash>)
@@ -53,6 +54,7 @@ let standing
 
   let rows =
     Sql.query
+      store
       "SELECT branch_id, draft, state, annotation_blob FROM deprecations
        WHERE item_hash = @item_hash AND item_kind = @item_kind AND live = 1
          AND owner = @owner AND modules = @modules AND name = @name"
@@ -66,7 +68,7 @@ let standing
       (read.string "branch_id",
        read.int64 "draft" <> 0L,
        (read.string "state", read.bytesOrNone "annotation_blob")))
-  let row = Layers.pick (Layers.chainOf branch) rows
+  let row = Layers.pick (Layers.chainOf store branch) rows
 
   match row with
   | Some("deprecated", Some blob) -> deserializeAnnotation blob
@@ -92,13 +94,13 @@ type AtName =
 
 /// Every item name <param branch> sees deprecated. Synchronous, for
 /// `Queries.getHarmfulFnHashesSync`, which cannot wait.
-let deprecatedNames (branch : PT.BranchId) : List<AtName> =
-  Sql.query (
-    Layers.view "@" Layers.deprecations
-    + " SELECT owner, modules, name, item_hash, item_kind, annotation_blob
-        FROM visible WHERE state = 'deprecated' AND item_kind <> 'module'"
-  )
-  |> Sql.parameters (Layers.sqlParams branch true)
+let deprecatedNames (store : Store) (branch : PT.BranchId) : List<AtName> =
+  Sql.query
+    store
+    (Layers.view "@" Layers.deprecations
+     + " SELECT owner, modules, name, item_hash, item_kind, annotation_blob
+        FROM visible WHERE state = 'deprecated' AND item_kind <> 'module'")
+  |> Sql.parameters (Layers.sqlParams store branch true)
   |> Sql.executeRows (fun read ->
     { owner = read.string "owner"
       modules = read.string "modules"
@@ -114,6 +116,7 @@ let deprecatedNames (branch : PT.BranchId) : List<AtName> =
 /// deprecated only when no name holds it undeprecated: deleting `Probe.v = 5` leaves every other
 /// `= 5` live. Harmful is about the code, so one name saying it marks the content.
 let private contentOf
+  (store : Store)
   (branch : PT.BranchId)
   (rows : List<AtName>)
   : List<string * string * Option<byte array>> =
@@ -126,13 +129,14 @@ let private contentOf
       |> Set.ofList
     let hashes = rows |> List.map (fun r -> r.hash) |> List.distinct
     let stillHeld =
-      Sql.query (
-        Layers.view "@" Layers.locations
-        + " SELECT owner, modules, name, item_hash, item_type FROM visible
-            WHERE item_hash IN (SELECT value FROM json_each(@hashes))"
-      )
+      Sql.query
+        store
+        (Layers.view "@" Layers.locations
+         + " SELECT owner, modules, name, item_hash, item_type FROM visible
+            WHERE item_hash IN (SELECT value FROM json_each(@hashes))")
       |> Sql.parameters (
-        ("hashes", Sql.string (jsonStrings hashes)) :: Layers.sqlParams branch true
+        ("hashes", Sql.string (jsonStrings hashes))
+        :: Layers.sqlParams store branch true
       )
       |> Sql.executeRows (fun read ->
         ((read.string "owner", read.string "modules", read.string "name"),
@@ -152,23 +156,24 @@ let private contentOf
 /// and dropped with every other cache on a fold: dispatch asks once per trait, and a whole-view
 /// query costs more to compile than to run.
 let private deprecatedCached =
-  Caching.withCache (fun (branch : PT.BranchId) ->
-    let names = deprecatedNames branch
-    Some(names, contentOf branch names))
+  Caching.perStore (fun store (branch : PT.BranchId) ->
+    let names = deprecatedNames store branch
+    Some(names, contentOf store branch names))
 
-let private cached (branch : PT.BranchId) =
-  match (deprecatedCached branch) with
+let private cached (store : Store) (branch : PT.BranchId) =
+  match (deprecatedCached store branch) with
   | Some found -> found
   | None -> ([], [])
 
 /// The content <param branch> sees deprecated: (hash, kind, annotation). See <fn contentOf>.
 let deprecatedIn
+  (store : Store)
   (branch : PT.BranchId)
   : List<string * string * Option<byte array>> =
-  let (_, content) = cached branch
+  let (_, content) = cached store branch
   content
 
 /// Every name <param branch> sees deprecated.
-let deprecatedNamesIn (branch : PT.BranchId) : List<AtName> =
-  let (names, _) = cached branch
+let deprecatedNamesIn (store : Store) (branch : PT.BranchId) : List<AtName> =
+  let (names, _) = cached store branch
   names

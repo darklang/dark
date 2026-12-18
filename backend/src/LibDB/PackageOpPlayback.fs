@@ -485,6 +485,7 @@ let private opRowOf (ctx : Ctx) (branch : PT.BranchId) (id : System.Guid) : OpRo
 /// The kind of item <param branch>'s view binds at <param location>, if it binds one: what a removal
 /// records on its tombstone.
 let private kindInView
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (location : PT.ItemLocation)
@@ -500,7 +501,7 @@ let private kindInView
   let rows =
     reader
     |> Sqlite.readRows (fun r -> (r.GetString 0, r.GetInt64 1 <> 0L, r.GetString 2))
-  Layers.pick (Layers.chainOf branch) rows
+  Layers.pick (Layers.chainOf store branch) rows
 
 let private layerParams (cmd : SqliteCommand) (layer : Layers.Layer) =
   p cmd "$branch" (string layer.branch)
@@ -608,6 +609,7 @@ let private applySetName
 /// Fold an `Unbind`: the name stops existing in <param layer>, which hides it in every layer below.
 /// Content is untouched. Ties go to the binding (`Lww.unbindBeatsBinding`).
 let private applyUnbind
+  (store : Store)
   (ctx : Ctx)
   (layer : Layers.Layer)
   (row : OpRow)
@@ -622,7 +624,7 @@ let private applyUnbind
       not (Lww.unbindBeatsBinding t curTs)
     | _ -> false
 
-  let kind = kindInView ctx layer.branch location
+  let kind = kindInView store ctx layer.branch location
   writeName
     ctx
     (not isStale)
@@ -699,6 +701,7 @@ let private writeDeprecationState
 /// need neither, and finding them costs a hash and a read.
 /// <param opBlob> is the op as stored, when the caller read it from the log (`storedBytes`).
 let private applyOp
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (logged : unit -> System.Guid * OpRow)
@@ -727,7 +730,7 @@ let private applyOp
     | PT.PackageOp.SetName(loc, target, _) ->
       applySetName ctx layer row row.source op opId target.hash loc target.kind
     | PT.PackageOp.Unbind(PT.ItemAt loc, previous) ->
-      applyUnbind ctx layer row opId loc previous
+      applyUnbind store ctx layer row opId loc previous
     // A module has no binding: it is there while something is in it.
     | PT.PackageOp.Unbind _ -> ()
     // `restating` is part of the op's identity and nothing else: what it SAYS is the kind and
@@ -747,7 +750,7 @@ let private applyOp
     // A rename is its two binding effects; the names its callers use are read from the op itself
     // (`ReferenceNames`), as `SetReferenceNames` is.
     | PT.PackageOp.Rename(oldLocation, newLocation, target, _, _) ->
-      applyUnbind ctx layer row opId oldLocation (Some target.hash)
+      applyUnbind store ctx layer row opId oldLocation (Some target.hash)
       applySetName
         ctx
         layer
@@ -761,6 +764,7 @@ let private applyOp
     | PT.PackageOp.SetReferenceNames _ -> ()
     | PT.PackageOp.UpdateDoc(location, part, text, previous, _) ->
       Docs.applyUpdateDoc
+        store
         ctx
         layer
         opId
@@ -818,23 +822,26 @@ let private applyOp
 
 /// Fold <param ops> into <param branch>'s projections on <param ctx>, and return their dependency rows.
 let private foldOps
+  (store : Store)
   (ctx : Ctx)
   (branch : PT.BranchId)
   (ops : List<(unit -> System.Guid * OpRow) * Option<byte[]> * PT.PackageOp>)
   : List<DependencyRow> =
   let rows =
     ops
-    |> List.map (fun (logged, opBlob, op) -> applyOp ctx branch logged opBlob op)
+    |> List.map (fun (logged, opBlob, op) ->
+      applyOp store ctx branch logged opBlob op)
 
   // Names just changed meaning; long-lived processes hold cached answers that
   // never expire on their own -- see `Caching.invalidateAll`.
-  Caching.invalidateAll ()
+  Caching.invalidateAll store
   List.concat rows
 
 /// Fold <param ops> into <param branch>'s projections, on a caller-provided connection, so the caller
 /// controls the transaction: one outer transaction for a bulk fold, or the action's own. Each op must
 /// already be stored on the branch; its row says its stamp and whether it is still in the draft.
 let applyOpsOnConnection
+  (store : Store)
   (conn : SqliteConnection)
   (branch : PT.BranchId)
   (ops : List<PT.PackageOp>)
@@ -846,7 +853,7 @@ let applyOpsOnConnection
       let row = opRowOf ctx branch id
       (id, row)
     let rows =
-      foldOps ctx branch (ops |> List.map (fun op -> (lookedUp op, None, op)))
+      foldOps store ctx branch (ops |> List.map (fun op -> (lookedUp op, None, op)))
     writeDependencies conn rows
   finally
     disposeCtx ctx
@@ -855,6 +862,7 @@ let applyOpsOnConnection
 /// in its transaction, and return their dependency rows rather than writing them: a bulk fold writes
 /// them all at once, in key order (`writeDependencies`).
 let foldLoggedOnConnection
+  (store : Store)
   (conn : SqliteConnection)
   (branch : PT.BranchId)
   (ops : List<LoggedOp>)
@@ -862,6 +870,7 @@ let foldLoggedOnConnection
   let ctx = newCtx conn
   try
     foldOps
+      store
       ctx
       branch
       (ops
@@ -871,11 +880,15 @@ let foldLoggedOnConnection
     disposeCtx ctx
 
 /// `applyOpsOnConnection` on a connection of its own, in one transaction.
-let applyOps (branch : PT.BranchId) (ops : List<PT.PackageOp>) : unit =
-  LibDB.Sqlite.WriteGate.hold (fun () ->
-    use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
+let applyOps
+  (store : Store)
+  (branch : PT.BranchId)
+  (ops : List<PT.PackageOp>)
+  : unit =
+  LibDB.Sqlite.WriteGate.hold store (fun () ->
+    use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
     use tx = conn.BeginTransaction()
-    applyOpsOnConnection conn branch ops
+    applyOpsOnConnection store conn branch ops
     tx.Commit())
 
 

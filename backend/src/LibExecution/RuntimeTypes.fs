@@ -6689,6 +6689,9 @@ and ExecutionState =
     /// What the host decided at startup: the guest HTTP client, the worker executable, the rundir.
     host : Host.Config
 
+    /// The package store this execution reads and writes.
+    store : Store
+
     /// The clock this execution reads and sleeps on. Real, except in tests.
     clock : HostClock.Clock
 

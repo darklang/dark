@@ -12,8 +12,9 @@ module CallGraph = LibExecution.CallGraph
 module PM = LibDB.PackageManager
 
 /// Every live item: hash, owner, modules, name, item type.
-let rows () : List<string * string * string * string * string> =
+let rows (store : Store) : List<string * string * string * string * string> =
   Sql.query
+    store
     "SELECT item_hash, owner, modules, name, item_type FROM locations
      WHERE live = 1 AND item_hash <> '' AND item_type <> 'module'"
   |> Sql.executeRows (fun read ->
@@ -29,13 +30,14 @@ let label (o : string) (m : string) (n : string) =
 /// One entry per fn or value row: its analysis and the values it names, or `None` when its body
 /// could not be loaded. Values as well as fns, since a `val` body can name a builtin no fn names.
 let bodies
+  (store : Store)
   (rows : List<string * string * string * string * string>)
   : List<string * Option<CallGraph.Analysis * Set<string>>> =
   rows
   |> List.choose (fun (h, _, _, _, t) ->
     match t with
     | "fn" ->
-      match PM.pt.getFn (PT.Hash h) with
+      match (PM.pt store).getFn (PT.Hash h) with
       | None -> Some(h, None)
       | Some fn ->
         Some(
@@ -46,7 +48,7 @@ let bodies
           )
         )
     | "value" ->
-      match PM.pt.getValue (PT.Hash h) with
+      match (PM.pt store).getValue (PT.Hash h) with
       | None -> Some(h, None)
       | Some v ->
         Some(
@@ -101,11 +103,12 @@ let disagreements
   { unboundRefs = unboundRefs; missingBuiltins = missingBuiltins }
 
 /// The whole check over the store, against the builtins `registered` names.
-let check (registered : Set<string>) : Disagreements =
-  let rows = rows ()
+let check (store : Store) (registered : Set<string>) : Disagreements =
+  let rows = rows store
   let nameOf = rows |> List.map (fun (h, o, m, n, _) -> h, label o m n) |> Map.ofList
   let loaded =
-    bodies rows |> List.choose (fun (h, b) -> b |> Option.map (fun b -> (h, b)))
+    bodies store rows
+    |> List.choose (fun (h, b) -> b |> Option.map (fun b -> (h, b)))
   disagreements registered nameOf (builtinsOf loaded)
 
 let report (d : Disagreements) : List<string> =

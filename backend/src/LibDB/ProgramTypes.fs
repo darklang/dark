@@ -29,12 +29,14 @@ let private readLocation (read : RowReader) : PT.ItemLocation =
 /// What <param location> holds as <param branch> sees it: (hash, item type). A name holds one
 /// binding, whatever its kind.
 let private bindingAt
+  (store : Store)
   (branch : PT.BranchId)
   (location : PT.ItemLocation)
   : Option<string * string> =
   // The few live rows at the name, ranked by the view.
   let rows =
     Sql.query
+      store
       "SELECT branch_id, draft, item_hash, item_type FROM locations
        WHERE owner = @owner AND modules = @modules AND name = @name AND live = 1"
     |> Sql.parameters
@@ -45,23 +47,24 @@ let private bindingAt
       (read.string "branch_id",
        read.int64 "draft" <> 0L,
        (read.string "item_hash", read.string "item_type")))
-  match Layers.pick (Layers.chainOf branch) rows with
+  match Layers.pick (Layers.chainOf store branch) rows with
   | Some(h, t) when h <> "" -> Some(h, t)
   | _ -> None
 
 let private findItem
+  (store : Store)
   (branch : PT.BranchId)
   (itemType : string)
   (location : PT.ItemLocation)
   : Option<Hash> =
   // A branch that rebound a fn's name to a value has no fn there, whatever main says.
-  match bindingAt branch location with
+  match bindingAt store branch location with
   | Some(h, t) when t = itemType -> Some(Hash h)
   | _ -> None
 
 /// Whether <param m> holds anything <param branch> sees, bound: an item in it or in a module
 /// below it.
-let moduleExists (branch : PT.BranchId) (m : PT.ModulePath) : bool =
+let moduleExists (store : Store) (branch : PT.BranchId) (m : PT.ModulePath) : bool =
   let modules = String.concat "." m.modules
   let (inModule, modulesParams) =
     if modules = "" then
@@ -76,45 +79,52 @@ let moduleExists (branch : PT.BranchId) (m : PT.ModulePath) : bool =
     Layers.existsVisible
       Layers.locations
       ("t.owner = @owner AND t.item_hash <> ''" + inModule)
-  Sql.query (overVisible $"SELECT 1 WHERE {found}")
+  Sql.query store (overVisible $"SELECT 1 WHERE {found}")
   |> Sql.parameters (
-    [ "owner", Sql.string m.owner ] @ modulesParams @ Layers.sqlParams branch true
+    [ "owner", Sql.string m.owner ]
+    @ modulesParams
+    @ Layers.sqlParams store branch true
   )
   |> Sql.executeExists
 
 let private readResolve
-  (
-    branch : PT.BranchId,
-    path : PT.NamePath
-  ) : List<PT.PackageLocation> =
+  (store : Store)
+  (branch : PT.BranchId, path : PT.NamePath)
+  : List<PT.PackageLocation> =
   let modules =
     match PT.ModulePath.ofNamePath path with
-    | Some m when moduleExists branch m -> [ PT.PackageLocation.Module m ]
+    | Some m when moduleExists store branch m -> [ PT.PackageLocation.Module m ]
     | _ -> []
   let items =
     match PT.ItemLocation.ofNamePath path with
     | Some location ->
-      match bindingAt branch location with
+      match bindingAt store branch location with
       | Some(_, t) ->
         [ PT.PackageLocation.ofItem (PT.ItemKind.fromString t) location ]
       | None -> []
     | None -> []
   modules @ items
 
-let private resolveCached = Caching.withCache (readResolve >> Some)
+let private resolveCached =
+  Caching.perStore (fun store key -> readResolve store key |> Some)
 
 /// Everything <param path> names on <param branch>: the module it is, and the item bound there.
 /// A path can be both, like `Stdlib.Int64.Add`, a module and an impl.
-let resolve (branch : PT.BranchId) (path : PT.NamePath) : List<PT.PackageLocation> =
-  resolveCached (branch, path) |> Option.defaultValue []
+let resolve
+  (store : Store)
+  (branch : PT.BranchId)
+  (path : PT.NamePath)
+  : List<PT.PackageLocation> =
+  resolveCached store (branch, path) |> Option.defaultValue []
 
 /// Every binding <param branch> sees whose name is one of <param names>, with the kind it holds:
 /// `findItem` for many names in one query, for a caller that would otherwise ask name by name.
 let bindingsNamed
+  (store : Store)
   (branch : PT.BranchId)
   (names : List<string>)
   : List<PT.ItemLocation * PT.ItemKind> =
-  let chain = Layers.chainOf branch
+  let chain = Layers.chainOf store branch
   let chunks =
     names
     |> List.distinct
@@ -123,12 +133,12 @@ let bindingsNamed
       let parameters = chunk |> List.mapi (fun i n -> $"n{i}", Sql.string n)
       let placeholders =
         parameters |> List.map (fun (p, _) -> "@" + p) |> String.concat ", "
-      Sql.query (
-        "SELECT owner, modules, name, branch_id, draft, item_hash, item_type FROM locations
+      Sql.query
+        store
+        ("SELECT owner, modules, name, branch_id, draft, item_hash, item_type FROM locations
        WHERE live = 1 AND name IN ("
-        + placeholders
-        + ")"
-      )
+         + placeholders
+         + ")")
       |> Sql.parameters parameters
       |> Sql.executeRows (fun read ->
         ((read.string "owner", read.string "modules", read.string "name"),
@@ -150,6 +160,7 @@ let bindingsNamed
     | _ -> None)
 
 let private getItem<'a>
+  (store : Store)
   (table : string)
   (lookupColumn : string)
   (deserialize : Hash -> byte[] -> 'a)
@@ -159,7 +170,7 @@ let private getItem<'a>
   let sql = "SELECT pt_def FROM " + table + " WHERE " + lookupColumn + " = @hash"
   fun (hash : Hash) ->
     let (Hash hashStr) = hash
-    Sql.query sql
+    Sql.query store sql
     |> Sql.parameters [ "hash", Sql.string hashStr ]
     |> Sql.executeRowOption (fun read -> read.bytes "pt_def")
     |> (Option.map (deserialize hash))
@@ -168,6 +179,7 @@ let private getItem<'a>
 /// before what it inherits), newest binding first. A caller that labels content for display and wants
 /// main's name to win asks main first (`pmLocations`, `ScmBindings.LocationOf`).
 let private getItemLocations
+  (store : Store)
   (branch : PT.BranchId)
   (itemType : string)
   (hash : Hash)
@@ -177,6 +189,7 @@ let private getItemLocations
   // name: a branch that rebound or removed the name hides main's row there.
   let rows =
     Sql.query
+      store
       "SELECT rowid AS seq, branch_id, draft, owner, modules, name, item_hash, item_type
        FROM locations
        WHERE live = 1 AND (owner, modules, name) IN
@@ -189,7 +202,7 @@ let private getItemLocations
        (read.string "branch_id",
         read.int64 "draft" <> 0L,
         (read.int64 "seq", read.string "item_hash", read.string "item_type"))))
-  let chain = Layers.chainOf branch
+  let chain = Layers.chainOf store branch
   rows
   |> List.groupBy fst
   |> Map.toList
@@ -214,85 +227,101 @@ let private getItemLocations
 /// a superseded name would undo a rename. This one is for DISPLAY -- viewing an old version whose
 /// name moved on, where a former name beats a bare hash.
 let private getItemLocationsEverNamed
+  (store : Store)
   (branch : PT.BranchId)
   (itemType : string)
   (hash : Hash)
   : List<PT.ItemLocation> =
   let (Hash hashStr) = hash
   let rows =
-    Sql.query (
-      Layers.cte "@"
-      + " SELECT l.owner, l.modules, l.name FROM locations l
+    Sql.query
+      store
+      (Layers.cte "@"
+       + " SELECT l.owner, l.modules, l.name FROM locations l
           JOIN layer y ON y.branch_id = l.branch_id AND y.draft = l.draft
           WHERE l.item_hash = @item_hash AND l.item_type = @item_type
-          ORDER BY l.live DESC, y.rank, l.rowid DESC"
-    )
+          ORDER BY l.live DESC, y.rank, l.rowid DESC")
     |> Sql.parameters (
       [ "item_hash", Sql.string hashStr; "item_type", Sql.string itemType ]
-      @ Layers.sqlParams branch true
+      @ Layers.sqlParams store branch true
     )
     |> Sql.executeRows readLocation
   List.distinct rows
 
 
 module Type =
-  let find branch = findItem branch "type"
-  let get = getItem "package_types" "hash" BS.PT.PackageType.deserialize
-  let getLocations branch = getItemLocations branch "type"
-  let getLocationsEverNamed branch = getItemLocationsEverNamed branch "type"
+  let find (store : Store) branch = findItem store branch "type"
+  let get (store : Store) =
+    getItem store "package_types" "hash" BS.PT.PackageType.deserialize
+  let getLocations (store : Store) branch = getItemLocations store branch "type"
+  let getLocationsEverNamed (store : Store) branch =
+    getItemLocationsEverNamed store branch "type"
 
 
 module Trait =
-  let find branch = findItem branch "trait"
-  let get = getItem "package_traits" "hash" BS.PT.Trait.deserialize
-  let getLocations branch = getItemLocations branch "trait"
-  let getLocationsEverNamed branch = getItemLocationsEverNamed branch "trait"
+  let find (store : Store) branch = findItem store branch "trait"
+  let get (store : Store) =
+    getItem store "package_traits" "hash" BS.PT.Trait.deserialize
+  let getLocations (store : Store) branch = getItemLocations store branch "trait"
+  let getLocationsEverNamed (store : Store) branch =
+    getItemLocationsEverNamed store branch "trait"
 
   /// Every live trait name's last segment on <param branch>, once.
-  let names (branch : PT.BranchId) : HashSet<string> =
+  let names (store : Store) (branch : PT.BranchId) : HashSet<string> =
     let rows =
-      Sql.query (
-        overVisible
-          "SELECT DISTINCT name FROM visible WHERE item_type = 'trait' AND item_hash <> ''"
-      )
-      |> Sql.parameters (Layers.sqlParams branch true)
+      Sql.query
+        store
+        (overVisible
+          "SELECT DISTINCT name FROM visible WHERE item_type = 'trait' AND item_hash <> ''")
+      |> Sql.parameters (Layers.sqlParams store branch true)
       |> Sql.executeRows (fun read -> read.string "name")
     HashSet<string>(rows)
 
 module TraitImpl =
-  let find branch = findItem branch "impl"
+  let find (store : Store) branch = findItem store branch "impl"
 
   /// Which of <param hashes> <param branch> binds at some name: what makes an impl dispatchable
   /// there. Looked up by hash, not by listing every impl the branch binds, which reads the whole
   /// locations table.
-  let liveAmong (branch : PT.BranchId) (hashes : List<string>) : HashSet<string> =
+  let liveAmong
+    (store : Store)
+    (branch : PT.BranchId)
+    (hashes : List<string>)
+    : HashSet<string> =
     let rows =
-      Sql.query (
-        overVisible
+      Sql.query
+        store
+        (overVisible
           "SELECT DISTINCT item_hash FROM visible
-           WHERE item_type = 'impl' AND item_hash IN (SELECT value FROM json_each(@hashes))"
-      )
+           WHERE item_type = 'impl' AND item_hash IN (SELECT value FROM json_each(@hashes))")
       |> Sql.parameters (
-        ("hashes", Sql.string (jsonStrings hashes)) :: Layers.sqlParams branch true
+        ("hashes", Sql.string (jsonStrings hashes))
+        :: Layers.sqlParams store branch true
       )
       |> Sql.executeRows (fun read -> read.string "item_hash")
     HashSet<string>(rows)
-  let get = getItem "package_trait_impls" "hash" BS.PT.TraitImpl.deserialize
-  let getLocations branch = getItemLocations branch "impl"
-  let getLocationsEverNamed branch = getItemLocationsEverNamed branch "impl"
+  let get (store : Store) =
+    getItem store "package_trait_impls" "hash" BS.PT.TraitImpl.deserialize
+  let getLocations (store : Store) branch = getItemLocations store branch "impl"
+  let getLocationsEverNamed (store : Store) branch =
+    getItemLocationsEverNamed store branch "impl"
 
 
 module Value =
-  let find branch = findItem branch "value"
-  let get = getItem "package_values" "hash" BS.PT.PackageValue.deserialize
-  let getLocations branch = getItemLocations branch "value"
-  let getLocationsEverNamed branch = getItemLocationsEverNamed branch "value"
+  let find (store : Store) branch = findItem store branch "value"
+  let get (store : Store) =
+    getItem store "package_values" "hash" BS.PT.PackageValue.deserialize
+  let getLocations (store : Store) branch = getItemLocations store branch "value"
+  let getLocationsEverNamed (store : Store) branch =
+    getItemLocationsEverNamed store branch "value"
 
 module Fn =
-  let find branch = findItem branch "fn"
-  let get = getItem "package_functions" "hash" BS.PT.PackageFn.deserialize
-  let getLocations branch = getItemLocations branch "fn"
-  let getLocationsEverNamed branch = getItemLocationsEverNamed branch "fn"
+  let find (store : Store) branch = findItem store branch "fn"
+  let get (store : Store) =
+    getItem store "package_functions" "hash" BS.PT.PackageFn.deserialize
+  let getLocations (store : Store) branch = getItemLocations store branch "fn"
+  let getLocationsEverNamed (store : Store) branch =
+    getItemLocationsEverNamed store branch "fn"
 
   /// Whether a function hash is active and bound under `owner` on any branch, asked one hash at a
   /// time. The CLI uses this to skip consumer approval for bundled Darklang functions; the instance
@@ -302,10 +331,11 @@ module Fn =
   /// up front: a command asks about the few dozen functions it calls, and loading all of them (a
   /// string and a set entry for each of thousands of rows) was the largest allocation of a short
   /// run.
-  let ownedBy (owner : string) : string -> bool =
+  let ownedBy (store : Store) (owner : string) : string -> bool =
     let ask =
       System.Func<string, bool>(fun hash ->
         Sql.query
+          store
           """
           SELECT 1 FROM locations
           WHERE item_hash = @hash AND owner = @owner AND item_type = 'fn' AND live = 1
@@ -322,18 +352,21 @@ module Fn =
     fun hash -> known.GetOrAdd(hash, (fun h -> lazy (ask.Invoke h))).Value
 
 module Test =
-  let find branch = findItem branch "test"
-  let get = getItem "package_tests" "hash" BS.PT.PackageTest.deserialize
-  let getLocations branch = getItemLocations branch "test"
-  let getLocationsEverNamed branch = getItemLocationsEverNamed branch "test"
+  let find (store : Store) branch = findItem store branch "test"
+  let get (store : Store) =
+    getItem store "package_tests" "hash" BS.PT.PackageTest.deserialize
+  let getLocations (store : Store) branch = getItemLocations store branch "test"
+  let getLocationsEverNamed (store : Store) branch =
+    getItemLocationsEverNamed store branch "test"
 
 module Secret =
   /// The secrets `dark delete` took away, by name and content: deprecated as Harmful there. That
   /// name no longer resolves to them; a secret declared there again does.
   let private deletedAt
+    (store : Store)
     (branch : PT.BranchId)
     : Set<string * string * string * string> =
-    Deprecations.deprecatedNamesIn branch
+    Deprecations.deprecatedNamesIn store branch
     |> List.filter (fun r ->
       r.kind = "secret" && Option.exists Deprecations.isHarmful r.blob)
     |> List.map (fun r -> (r.owner, r.modules, r.name, r.hash))
@@ -346,16 +379,26 @@ module Secret =
     =
     Set.contains (l.owner, String.concat "." l.modules, l.name, h) deleted
 
-  let find (branch : PT.BranchId) (location : PT.ItemLocation) : Option<Hash> =
-    findItem branch "secret" location
-    |> Option.filter (fun h -> not (isDeleted (deletedAt branch) location h))
-  let get = getItem "package_secrets" "hash" BS.PT.PackageSecret.deserialize
-  let getLocations branch = getItemLocations branch "secret"
-  let getLocationsEverNamed branch = getItemLocationsEverNamed branch "secret"
+  let find
+    (store : Store)
+    (branch : PT.BranchId)
+    (location : PT.ItemLocation)
+    : Option<Hash> =
+    findItem store branch "secret" location
+    |> Option.filter (fun h -> not (isDeleted (deletedAt store branch) location h))
+  let get (store : Store) =
+    getItem store "package_secrets" "hash" BS.PT.PackageSecret.deserialize
+  let getLocations (store : Store) branch = getItemLocations store branch "secret"
+  let getLocationsEverNamed (store : Store) branch =
+    getItemLocationsEverNamed store branch "secret"
 
-  let private readAll (branch : PT.BranchId) : List<PT.ItemLocation * Hash> =
+  let private readAll
+    (store : Store)
+    (branch : PT.BranchId)
+    : List<PT.ItemLocation * Hash> =
     let rows =
       Sql.query
+        store
         "SELECT rowid AS seq, branch_id, draft, owner, modules, name, item_hash, item_type
          FROM locations
          WHERE live = 1 AND (owner, modules, name) IN
@@ -366,8 +409,8 @@ module Secret =
          (read.string "branch_id",
           read.int64 "draft" <> 0L,
           (read.int64 "seq", read.string "item_hash", read.string "item_type"))))
-    let chain = Layers.chainOf branch
-    let deleted = deletedAt branch
+    let chain = Layers.chainOf store branch
+    let deleted = deletedAt store branch
     rows
     |> List.groupBy fst
     |> Map.toList
@@ -377,11 +420,12 @@ module Secret =
         Some(loc, Hash h)
       | _ -> None)
 
-  let private allCached = Caching.withCache (readAll >> Some)
+  let private allCached =
+    Caching.perStore (fun store branch -> readAll store branch |> Some)
 
   /// Every secret <param branch> sees, by name.
-  let all (branch : PT.BranchId) : List<PT.ItemLocation * Hash> =
-    allCached branch |> Option.defaultValue []
+  let all (store : Store) (branch : PT.BranchId) : List<PT.ItemLocation * Hash> =
+    allCached store branch |> Option.defaultValue []
 
 
 
@@ -494,7 +538,10 @@ let private pathsBelow
       )
 
 /// The module paths a search names, from the index alone: visible or not, in order.
-let private candidatePaths (query : PT.Search.SearchQuery) : List<string * string> =
+let private candidatePaths
+  (store : Store)
+  (query : PT.Search.SearchQuery)
+  : List<string * string> =
   let (conditions, sqlParams) =
     match pathsBelow query with
     | Some ranges -> ranges
@@ -506,12 +553,13 @@ let private candidatePaths (query : PT.Search.SearchQuery) : List<string * strin
       WHERE l.live = 1 AND {condition}")
   |> String.concat "\nUNION\n"
   |> fun union -> union + "\nORDER BY owner, modules"
-  |> Sql.query
+  |> Sql.query store
   |> Sql.parameters sqlParams
   |> Sql.executeRows (fun read -> (read.string "owner", read.string "modules"))
 
 /// Which of <param paths> hold something <param branch> sees, bound.
 let private visiblePaths
+  (store : Store)
   (branch : PT.BranchId)
   (paths : List<string * string>)
   : Set<string * string> =
@@ -525,10 +573,10 @@ let private visiblePaths
             FROM json_each(@paths)) p
       WHERE {visibleAtPath}
       """
-    |> Sql.query
+    |> Sql.query store
     |> Sql.parameters (
       [ "paths", Sql.string (jsonRows (paths |> List.map (fun (o, m) -> [ o; m ]))) ]
-      @ Layers.sqlParams branch true
+      @ Layers.sqlParams store branch true
     )
     |> Sql.executeRows (fun read -> (read.string "owner", read.string "modules"))
     |> Set.ofList
@@ -538,14 +586,15 @@ let private visiblePaths
 /// The paths come from the index first, and only those are checked against the view: most
 /// modules have no submodules, and then the view is never read.
 let private searchSubmodules
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   : List<List<string>> =
   if not (wantsModules query) then
     []
   else
-    let candidates = candidatePaths query
-    let visible = visiblePaths branch candidates
+    let candidates = candidatePaths store query
+    let visible = visiblePaths store branch candidates
     candidates
     |> List.filter (fun path -> Set.contains path visible)
     |> List.map (fun (owner, modules) -> modulePathOf owner modules)
@@ -562,13 +611,14 @@ let private searchSubmodules
 /// against the view; the others are checked only for a segment whose first path is not visible.
 /// Checking every path made the store root's listing a check of every module in the store.
 let private searchChildModules
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   : List<string> =
   if not (wantsModules query) then
     []
   else
-    let candidates = candidatePaths query
+    let candidates = candidatePaths store query
 
     // `List.skip` throws past the end; Dark's `List.drop` yields []. Match Dark.
     let rec dropN n (xs : List<string>) =
@@ -595,12 +645,15 @@ let private searchChildModules
         | [] -> None)
 
     let firstVisible =
-      visiblePaths branch (bySegment |> List.map (fun (_, first, _) -> first))
+      visiblePaths store branch (bySegment |> List.map (fun (_, first, _) -> first))
     let unsettled =
       bySegment
       |> List.filter (fun (_, first, _) -> not (Set.contains first firstVisible))
     let laterVisible =
-      visiblePaths branch (unsettled |> List.collect (fun (_, _, rest) -> rest))
+      visiblePaths
+        store
+        branch
+        (unsettled |> List.collect (fun (_, _, rest) -> rest))
 
     bySegment
     |> List.filter (fun (_, first, rest) ->
@@ -636,13 +689,14 @@ let private describedAs (contentTable : string) (pattern : string) : string =
 /// point lookups are. The view's CTEs cost more to compile than a listing costs to run, and listings
 /// come a few hundred at a time (`dark compile` checking a kept build).
 let private rankedRows
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (conditions : List<string>)
   (whereParams : List<string * Microsoft.Data.Sqlite.SqliteParameter>)
   (withDefinition : bool)
   : List<int64 * Hash * PT.ItemLocation * Option<byte[]>> =
-  let chain = Layers.chainOf branch
+  let chain = Layers.chainOf store branch
   let requested =
     searchKinds
     |> List.indexed
@@ -669,7 +723,7 @@ let private rankedRows
           WHERE l.live = 1 AND ({condition})")
       |> String.concat "\nUNION ALL\n"
       |> fun union -> union + "\nORDER BY owner, modules, name"
-      |> Sql.query
+      |> Sql.query store
       |> Sql.parameters whereParams
       |> Sql.executeRows (fun read ->
         let location = readLocation read
@@ -703,11 +757,13 @@ let private rankedRows
 
 /// `searchRows` for a module's listing: its direct items, by kind, then by name.
 let private listingRows
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withDefinition : bool)
   : List<int64 * Hash * PT.ItemLocation * Option<byte[]>> =
   rankedRows
+    store
     branch
     query
     [ "l.modules IN (@rest, @modules) AND (l.owner = @owner OR l.modules = @modules)" ]
@@ -724,6 +780,7 @@ let private listingRows
 
 /// `searchRows` for one name directly in a module: `listingRows` narrowed to that name.
 let private exactRows
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withDefinition : bool)
@@ -733,6 +790,7 @@ let private exactRows
     | owner :: rest -> (owner, rest)
     | [] -> ("", [])
   rankedRows
+    store
     branch
     query
     [ "l.owner = @owner AND l.modules = @rest AND l.name = @name"
@@ -746,12 +804,14 @@ let private exactRows
 /// `searchRows` for a dotted name looked up exactly from the root (`search --exact List.map`): the
 /// rows named its last segment, so no path is put together for any other row.
 let private qualifiedRows
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withDefinition : bool)
   : List<int64 * Hash * PT.ItemLocation * Option<byte[]>> =
   let name = query.text.Substring(query.text.LastIndexOf '.' + 1)
   rankedRows
+    store
     branch
     query
     [ $"l.name LIKE @name
@@ -763,6 +823,7 @@ let private qualifiedRows
 /// The (name, hash) of every item directly in each direct submodule of the query's module, by
 /// submodule name. One read for all of them; the rows are one level below `listingRows`'.
 let private submoduleItems
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   : Map<string, List<string * Hash>> =
@@ -787,7 +848,7 @@ let private submoduleItems
        ("owner", Sql.string owner) :: fullParams @ restParams)
 
   let depth = List.length query.currentModule
-  rankedRows branch query conditions whereParams false
+  rankedRows store branch query conditions whereParams false
   |> List.choose (fun (_, hash, location, _) ->
     let path = modulePathOf location.owner (String.concat "." location.modules)
     match List.rev path with
@@ -806,6 +867,7 @@ let private submoduleItems
 /// One query rather than one per kind: the view is narrowed to the matching names once, and the
 /// statement is prepared once. Rows come back by kind, then by name.
 let private viewRows
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withDefinition : bool)
@@ -927,7 +989,7 @@ let private viewRows
     // Deterministic order; SQLite's default is rowid order, which shifts whenever
     // the package set changes.
     + "ORDER BY kind, owner, modules, name"
-    |> Sql.query
+    |> Sql.query store
     |> Sql.parameters (
       [ "owner",
         Sql.string (List.tryHead query.currentModule |> Option.defaultValue "")
@@ -940,7 +1002,7 @@ let private viewRows
         "modules", Sql.string currentModule
         "searchText", Sql.string query.text ]
       @ tokenParams
-      @ Layers.sqlParams branch true
+      @ Layers.sqlParams store branch true
     )
     |> Sql.executeRows (fun read ->
       (read.int64 "kind",
@@ -953,6 +1015,7 @@ let private viewRows
 /// location, and its definition when <param withDefinition> is set. Rows come back by kind, then by
 /// name.
 let private searchRows
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withDefinition : bool)
@@ -963,7 +1026,7 @@ let private searchRows
     && query.searchDepth = PT.Search.SearchDepth.OnlyDirectDescendants
     && not (List.isEmpty query.currentModule)
   then
-    listingRows branch query withDefinition
+    listingRows store branch query withDefinition
   elif
     query.exactMatch
     && query.text <> ""
@@ -971,16 +1034,16 @@ let private searchRows
     && query.searchDepth = PT.Search.SearchDepth.OnlyDirectDescendants
     && not (List.isEmpty query.currentModule)
   then
-    exactRows branch query withDefinition
+    exactRows store branch query withDefinition
   elif
     query.exactMatch
     && query.text.Contains "."
     && query.searchDepth = PT.Search.SearchDepth.AllDescendants
     && List.isEmpty query.currentModule
   then
-    qualifiedRows branch query withDefinition
+    qualifiedRows store branch query withDefinition
   else
-    viewRows branch query withDefinition
+    viewRows store branch query withDefinition
 
 /// The rows of one kind, named by its item type, in the order they came.
 let private rowsOf
@@ -994,11 +1057,12 @@ let private rowsOf
 
 
 let search
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   : PT.Search.SearchResults =
-  let submodules = searchSubmodules branch query
-  let rows = searchRows branch query true
+  let submodules = searchSubmodules store branch query
+  let rows = searchRows store branch query true
 
   let located itemType deserialize =
     rowsOf rows itemType
@@ -1029,18 +1093,16 @@ type NamesAndHashes =
     tests : List<string * Hash> }
 
 let private readNamesAndHashes
-  (
-    branch : PT.BranchId,
-    query : PT.Search.SearchQuery,
-    withSubmoduleItems : bool
-  ) : NamesAndHashes =
+  (store : Store)
+  (branch : PT.BranchId, query : PT.Search.SearchQuery, withSubmoduleItems : bool)
+  : NamesAndHashes =
   let inSubmodules =
-    if withSubmoduleItems then submoduleItems branch query else Map.empty
+    if withSubmoduleItems then submoduleItems store branch query else Map.empty
   let submodules =
-    searchChildModules branch query
+    searchChildModules store branch query
     |> List.map (fun name ->
       (name, Map.tryFind name inSubmodules |> Option.defaultValue []))
-  let rows = searchRows branch query false
+  let rows = searchRows store branch query false
 
   let pairs itemType =
     rowsOf rows itemType
@@ -1054,20 +1116,23 @@ let private readNamesAndHashes
     impls = pairs "impl"
     tests = pairs "test" }
 
-let private namesAndHashesCached = Caching.withCache (readNamesAndHashes >> Some)
+let private namesAndHashesCached =
+  Caching.perStore (fun store key -> readNamesAndHashes store key |> Some)
 
 /// <see cref="search"/>, the same rows in the same order, without reading any definition.
 let searchNamesAndHashes
+  (store : Store)
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withSubmoduleItems : bool)
   : NamesAndHashes =
-  namesAndHashesCached (branch, query, withSubmoduleItems) |> Option.get
+  namesAndHashesCached store (branch, query, withSubmoduleItems) |> Option.get
 
 
 /// The full path (`Owner.Module.Name`) of every impl at or below <param modulePath>, without
 /// reading any definition: what `search` needs to tell an impl's methods from other fns.
 let implPathsBelow
+  (store : Store)
   (branch : PT.BranchId)
   (modulePath : List<string>)
   : List<string> =
@@ -1077,7 +1142,7 @@ let implPathsBelow
       searchDepth = PT.Search.SearchDepth.AllDescendants
       entityTypes = [ PT.Search.EntityType.TraitImpl ]
       exactMatch = false }
-  let rows = searchRows branch query false
+  let rows = searchRows store branch query false
   rows
   |> List.map (fun (_, _, location, _) ->
     String.concat "." (location.owner :: location.modules @ [ location.name ]))

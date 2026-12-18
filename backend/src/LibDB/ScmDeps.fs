@@ -39,18 +39,20 @@ let private empty : Edge = { itemHash = ""; dependsOnHash = ""; dependsOnType = 
 
 
 let private run
+  (store : Store)
   (sql : string)
   (parameters : List<string * Microsoft.Data.Sqlite.SqliteParameter>)
   (read : RowReader -> Option<Edge>)
   : List<Edge> =
-  let rows = Sql.query sql |> Sql.parameters parameters |> Sql.executeRows read
+  let rows = Sql.query store sql |> Sql.parameters parameters |> Sql.executeRows read
   List.choose identity rows
 
 
-let query (q : Query) : List<Edge> =
+let query (store : Store) (q : Query) : List<Edge> =
   match q with
   | Of hash ->
     run
+      store
       "SELECT DISTINCT depends_on_hash, depends_on_item_type
        FROM package_dependencies WHERE item_hash = @hash"
       [ "hash", Sql.string hash ]
@@ -67,13 +69,14 @@ let query (q : Query) : List<Edge> =
     else
       let ps = hashes |> List.mapi (fun i h -> $"h{i}", Sql.string h)
       let slots = ps |> List.map (fun (k, _) -> "@" + k) |> String.concat ", "
-      run $"SELECT DISTINCT depends_on_hash AS h FROM package_dependencies
+      run store $"SELECT DISTINCT depends_on_hash AS h FROM package_dependencies
           WHERE item_hash IN ({slots}) AND depends_on_hash != ''" ps (fun read ->
         Some { empty with dependsOnHash = read.string "h" })
 
   | Referenced hash ->
     // Asked only as "is there any", so one row answers it.
     run
+      store
       "SELECT item_hash FROM package_dependencies WHERE depends_on_hash = @hash LIMIT 1"
       [ "hash", Sql.string hash ]
       (fun read ->

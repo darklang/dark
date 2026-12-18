@@ -89,11 +89,12 @@ let private empty : Binding =
 
 
 let private run
+  (store : Store)
   (sql : string)
   (parameters : List<string * Microsoft.Data.Sqlite.SqliteParameter>)
   (read : RowReader -> Option<Binding>)
   : List<Binding> =
-  let rows = Sql.query sql |> Sql.parameters parameters |> Sql.executeRows read
+  let rows = Sql.query store sql |> Sql.parameters parameters |> Sql.executeRows read
   List.choose identity rows
 
 let private nameParams
@@ -147,17 +148,18 @@ let private fullCols =
    (source = 'propagation' OR EXISTS (SELECT 1 FROM package_ops fp
                                       WHERE fp.id = op_id AND fp.source = 'propagation')) AS followed"
 
-let private view (b : PT.BranchId) = Layers.sqlParams b true
+let private view (store : Store) (b : PT.BranchId) = Layers.sqlParams store b true
 
-let query (q : Query) : List<Binding> =
+let query (store : Store) (q : Query) : List<Binding> =
   match q with
   | LocationOf(b, hash) ->
     run
+      store
       // Main's name first: callers render it as a label, and identical content is one item.
       (visibleSql
         "SELECT owner, modules, name FROM visible WHERE item_hash = @hash
          ORDER BY (branch_id = @vm) DESC, seq DESC LIMIT 1")
-      (("hash", Sql.string hash) :: view b)
+      (("hash", Sql.string hash) :: view store b)
       (fun read -> nameOnly read |> Option.map (fun r -> { r with hash = hash }))
 
   | ByBareNames(b, names) ->
@@ -165,23 +167,25 @@ let query (q : Query) : List<Binding> =
       []
     else
       run
+        store
         (visibleSql (
           $"SELECT {fullCols} FROM visible
             WHERE item_hash <> '' AND name IN (SELECT value FROM json_each(@names))"
         ))
-        (("names", Sql.string (jsonStrings names)) :: view b)
+        (("names", Sql.string (jsonStrings names)) :: view store b)
         fullBinding
 
   | At(b, names)
   | CommittedAt(b, names) ->
     let viewOf =
       match q with
-      | CommittedAt _ -> Layers.committedSqlParams b
-      | _ -> view b
+      | CommittedAt _ -> Layers.committedSqlParams store b
+      | _ -> view store b
     if List.isEmpty names then
       []
     else
       run
+        store
         (visibleSql (
           // From the names, then their rows: joined the other way round, SQLite builds the whole view
           // and filters it.
@@ -197,24 +201,26 @@ let query (q : Query) : List<Binding> =
 
   | Propagated b ->
     run
+      store
       (visibleSql
         "SELECT owner, modules, name FROM visible v
          WHERE item_hash <> '' AND branch_id = @vb
            AND (source = 'propagation'
                 OR EXISTS (SELECT 1 FROM package_ops p
                            WHERE p.id = v.op_id AND p.source = 'propagation'))")
-      (view b)
+      (view store b)
       nameOnly
 
   | AuthoringOrder(b, n) ->
     run
+      store
       (Layers.cte "@"
        + " SELECT l.item_hash FROM locations l
            JOIN layer y ON y.branch_id = l.branch_id AND y.draft = l.draft
            WHERE l.owner = @owner AND l.modules = @modules AND l.name = @name
              AND l.source IN ('op', 'propagation') AND l.item_hash <> ''
            ORDER BY l.rowid")
-      (nameParams n @ view b)
+      (nameParams n @ view store b)
       (fun read ->
         read.stringOrNone "item_hash"
         |> Option.map (fun h ->
@@ -233,6 +239,7 @@ let query (q : Query) : List<Binding> =
         |> List.map (fun (n, kind) -> [ n.owner; n.modules; n.name; kind ])
         |> jsonRows
       run
+        store
         (Layers.cte "@"
          + " SELECT l.owner, l.modules, l.name, l.item_type, l.item_hash
              FROM json_each(@keys) j
@@ -245,7 +252,7 @@ let query (q : Query) : List<Binding> =
              WHERE l.item_hash <> ''
              GROUP BY l.owner, l.modules, l.name, l.item_type, l.item_hash
              ORDER BY l.owner, l.modules, l.name, l.item_type, MAX(l.live) DESC, MAX(l.rowid) DESC")
-        (("keys", Sql.string keysJson) :: view b)
+        (("keys", Sql.string keysJson) :: view store b)
         (fun read ->
           match
             nameOnly read,
@@ -257,9 +264,10 @@ let query (q : Query) : List<Binding> =
 
   | ByHash(b, hash, kind) ->
     run
+      store
       (visibleSql
         "SELECT owner, modules, name FROM visible WHERE item_hash = @hash AND item_type = @kind")
-      ([ "hash", Sql.string hash; "kind", Sql.string kind ] @ view b)
+      ([ "hash", Sql.string hash; "kind", Sql.string kind ] @ view store b)
       (fun read ->
         nameOnly read
         |> Option.map (fun r -> { r with itemType = kind; hash = hash }))
@@ -269,10 +277,11 @@ let query (q : Query) : List<Binding> =
       []
     else
       run
+        store
         (visibleSql
           "SELECT item_hash, owner, modules, name FROM visible
            WHERE item_hash IN (SELECT value FROM json_each(@hashes))")
-        (("hashes", Sql.string (jsonStrings hashes)) :: view b)
+        (("hashes", Sql.string (jsonStrings hashes)) :: view store b)
         (fun read ->
           match nameOnly read, read.stringOrNone "item_hash" with
           | Some r, Some h -> Some { r with hash = h }
@@ -281,6 +290,7 @@ let query (q : Query) : List<Binding> =
   | Own b ->
     // The branch's own two layers only: its draft over its committed work.
     run
+      store
       $"SELECT {fullCols} FROM locations l
         WHERE l.branch_id = @b AND l.branch_id <> @main AND l.live = 1
           AND (l.draft = 1 OR NOT EXISTS (
@@ -303,12 +313,13 @@ let query (q : Query) : List<Binding> =
 
   | BranchHistory b ->
     run
+      store
       (Layers.cte "@"
        + " SELECT l.owner, l.modules, l.name, l.item_hash FROM locations l
            JOIN layer y ON y.branch_id = l.branch_id AND y.draft = l.draft
            WHERE l.branch_id <> @vm AND l.source IN ('op', 'propagation') AND l.item_hash <> ''
            ORDER BY l.rowid")
-      (view b)
+      (view store b)
       (fun read ->
         match nameOnly read with
         | Some r -> Some { r with hash = orEmpty read "item_hash" }
@@ -316,10 +327,11 @@ let query (q : Query) : List<Binding> =
 
   | RemovedOffMain b ->
     run
+      store
       (visibleSql (
         $"SELECT {fullCols} FROM visible WHERE item_hash = '' AND branch_id <> @vm"
       ))
-      (view b)
+      (view store b)
       (fun read ->
         nameOnly read
         |> Option.map (fun r ->
@@ -328,7 +340,7 @@ let query (q : Query) : List<Binding> =
               previous = read.stringOrNone "previous" }))
 
   | AtCommit(commit, n) ->
-    run "WITH RECURSIVE ancestry(h) AS (
+    run store "WITH RECURSIVE ancestry(h) AS (
          SELECT @commit
          UNION
          SELECT c.parent FROM commits c JOIN ancestry a ON c.hash = a.h WHERE c.parent <> ''
@@ -347,13 +359,14 @@ let query (q : Query) : List<Binding> =
 
   | AboveBases b ->
     run
+      store
       (visibleSql
         "SELECT nb.owner, nb.modules, nb.name,
                 COALESCE((SELECT v.item_hash FROM visible v
                           WHERE v.owner = nb.owner AND v.modules = nb.modules
                             AND v.name = nb.name), '') AS item_hash
          FROM branch_name_bases nb WHERE nb.branch_id = @vb")
-      (Layers.sqlParams b false)
+      (Layers.sqlParams store b false)
       (fun read ->
         match nameOnly read with
         | Some r -> Some { r with hash = orEmpty read "item_hash" }

@@ -6,10 +6,12 @@ open Fumble
 
 open Prelude
 
+
 let private connStringFor (path : string) : string =
   $"Data Source={path};Mode=ReadWriteCreate;Cache=Private;Pooling=true"
 
-let private defaultConnString = connStringFor LibConfig.Config.dbPath
+/// What both the Fumble queries and the raw-ADO paths open for <param store>.
+let connString (store : Store) : string = connStringFor store.path
 
 /// A test store made by `scripts/testing/layer-store` (see "Test stores are layers" in
 /// docs/internals.md): a hard link to a file other stores share, with its own changes kept in its
@@ -49,23 +51,14 @@ let openConnection (connectionString : string) : SqliteConnection =
     neverCheckpoint conn
   conn
 
-/// The store this process reads and writes, for its whole life. A test that needs another store
-/// runs against an instance of its own (`Tests.CliInstance`).
-let currentDbPath = LibConfig.Config.dbPath
-
-/// What both the Fumble `connect` and the raw-ADO fold path (`applyOps`) open.
-let connString = defaultConnString
-
 /// this process's writers to a store queue here, not in SQLite. SQLite's waiters poll (busy handler
 /// up to 100 ms apart, Microsoft.Data.Sqlite's retry 150 ms) and a newcomer tries at once, so under
 /// the parallel tests' stream of short writes a waiter could lose every round for 30 s and fail
 /// with "database is locked". reentrant, so a write inside a turn goes ahead
 module WriteGate =
-  let private gates =
-    System.Collections.Concurrent.ConcurrentDictionary<string, obj>()
+  let private gate = Store.Slot(fun _ -> obj ())
 
-  let hold (f : unit -> 'a) : 'a =
-    lock (gates.GetOrAdd(connString, (fun _ -> obj ()))) f
+  let hold (store : Store) (f : unit -> 'a) : 'a = lock (gate.Get store) f
 
 /// The test runner's copy of the live store. Every other whole-store copy (backups, snapshots, the
 /// upgrade path's) is `StoreBackups`.
@@ -127,49 +120,28 @@ module Backup =
 /// `PRAGMA data_version` is a per-connection counter: it moves when a commit lands through any OTHER
 /// connection, in this process or in another one. Fumble opens a pooled connection per query, and which
 /// pooled connection a query lands on is not ours to pick, so two reads of the pragma through it would
-/// not be comparable. This module holds one connection of its own for the life of the process and asks it
-/// nothing but this. A store at another path gets a connection of its own.
+/// not be comparable. This module holds one connection of its own per store and asks it nothing but
+/// this.
 ///
 /// The number means nothing on its own: only "same as last time" or "moved" is information, and only
 /// within one process. A host loop keeps the last value and polls (`LanguageTools.Live.poll`).
 module DataVersion =
-  let private gate = obj ()
-
-  // One per store, kept for the life of the process. A test that swaps stores and swaps back
-  // must get the SAME connection back, or the counter restarts and a change made in between reads
-  // as "no change".
-  let private held =
-    System.Collections.Generic.Dictionary<string, SqliteConnection>()
-
-  let private connection () : SqliteConnection =
-    match held.TryGetValue connString with
-    | true, conn -> conn
-    | false, _ ->
-      let conn = openConnection connString
-      held[connString] <- conn
-      conn
-
   // The command is held with the connection, not built per call. This runs on a timer for the
   // life of every live view, and building one cost more than the pragma did: 13.4 microseconds
   // a call against 7.6 reusing this, measured over 100,000 calls on the real store. The rest is
   // SQLite taking a read transaction and looking at the WAL index, which is the part that
   // actually answers the question.
-  let private commands =
-    System.Collections.Generic.Dictionary<string, SqliteCommand>()
-
-  let private command () : SqliteCommand =
-    match commands.TryGetValue connString with
-    | true, cmd -> cmd
-    | false, _ ->
-      let cmd = (connection ()).CreateCommand()
+  let private command =
+    Store.Slot(fun store ->
+      let cmd = (openConnection (connString store)).CreateCommand()
       cmd.CommandText <- "PRAGMA data_version"
       cmd.Prepare()
-      commands[connString] <- cmd
-      cmd
+      cmd)
 
-  let current () : int64 =
+  let current (store : Store) : int64 =
     Telemetry.count "sql.dataVersion"
-    lock gate (fun () -> (command ()).ExecuteScalar() |> unbox<int64>)
+    let cmd = command.Get store
+    lock cmd (fun () -> cmd.ExecuteScalar() |> unbox<int64>)
 
 
 /// A store file this process may not write.
@@ -196,48 +168,62 @@ module Sql =
 
     props
 
-  /// A layer's queries all go through one connection that `openConnection` opened, since Fumble
-  /// would open its own. One query at a time on it (`timedSync`).
-  let private connectTo (path : string) : Sql.SqlProps =
-    if isLayer path then
-      Sql.existingConnection (openConnection (connStringFor path))
-    else
-      Sql.connect (connStringFor path) |> initializeConnection path
+  /// What this process keeps open on one store.
+  type private Connection =
+    {
+      /// A layer's queries all go through one connection that `openConnection` opened, since
+      /// Fumble would open its own. One query at a time on it (`timedSync`).
+      props : Fumble.Sql.SqlProps
+      layered : bool
+      layerGate : obj
+      /// A connection to the store that is opened once and never closed.
+      ///
+      /// When the last connection to a WAL store closes, SQLite checkpoints it -- syncs the WAL,
+      /// copies it into the database, syncs that -- and deletes the WAL, which the next write then
+      /// recreates and syncs along with the directory. In a CLI that is every exit: up to four
+      /// fsyncs, most of a short command's wall time on a busy disk. While this one is open no
+      /// other close is the last. The WAL is still folded in as it grows, by `wal_autocheckpoint`
+      /// inside a write, and exiting with it open is what a crash looks like to SQLite: the next
+      /// open reads the WAL.
+      heldOpen : Lazy<SqliteConnection>
+    }
 
-  let private layered = lazy (isLayer LibConfig.Config.dbPath)
-  let private layerGate = obj ()
+  let private connection =
+    Store.Slot(fun (store : Store) ->
+      let layered = isLayer store.path
+      let props =
+        if layered then
+          Sql.existingConnection (openConnection (connString store))
+        else
+          Sql.connect (connString store) |> initializeConnection store.path
+      let heldOpen =
+        lazy
+          (let conn =
+            openConnection (
+              SqliteConnectionStringBuilder(connString store, Pooling = false)
+                .ToString()
+            )
+           // in WAL mode the shared lock is taken by the first read and kept until close
+           use cmd = conn.CreateCommand()
+           cmd.CommandText <- "PRAGMA user_version"
+           cmd.ExecuteScalar() |> ignore<obj>
+           conn)
+      ({ props = props; layered = layered; layerGate = obj (); heldOpen = heldOpen }
+      : Connection))
 
-  let connect = connectTo currentDbPath
+  /// A statement on a store: Fumble's props, and the store they run on.
+  type SqlProps = { store : Store; props : Fumble.Sql.SqlProps }
 
-  /// A connection to the store that is opened once and never closed.
-  ///
-  /// When the last connection to a WAL store closes, SQLite checkpoints it -- syncs the WAL, copies
-  /// it into the database, syncs that -- and deletes the WAL, which the next write then recreates and
-  /// syncs along with the directory. In a CLI that is every exit: up to four fsyncs, most of a short
-  /// command's wall time on a busy disk. While this one is open no other close is the last. The WAL
-  /// is still folded in as it grows, by `wal_autocheckpoint` inside a write, and exiting with it
-  /// open is what a crash looks like to SQLite: the next open reads the WAL.
-  let private heldOpen : Lazy<SqliteConnection> =
-    lazy
-      (let conn =
-        openConnection (
-          SqliteConnectionStringBuilder(connString, Pooling = false).ToString()
-        )
-       // in WAL mode the shared lock is taken by the first read and kept until close
-       use cmd = conn.CreateCommand()
-       cmd.CommandText <- "PRAGMA user_version"
-       cmd.ExecuteScalar() |> ignore<obj>
-       conn)
-
-  /// Force this module's initialization (first connection open + PRAGMA round trip)
-  /// so the cost lands in its own span instead of inside whatever query runs first.
-  let warm () : unit =
+  /// Force <param store>'s connection open (first connection + PRAGMA round trip) so the cost
+  /// lands in its own span instead of inside whatever query runs first.
+  let warm (store : Store) : unit =
     Telemetry.count "sql.init"
-    connect
+    let c = connection.Get store
+    c.props
     |> Sql.query "SELECT 1"
     |> Sql.executeNonQuery
     |> ignore<Result<int, exn>>
-    heldOpen.Force() |> ignore<SqliteConnection>
+    c.heldOpen.Force() |> ignore<SqliteConnection>
 
   /// Count and time every SQL statement this process runs. Each path counts under a `sql.` name
   /// of its own; together they are every statement (`scripts/perf/_ui.py` sums them).
@@ -246,8 +232,14 @@ module Sql =
   /// builtins invisible, which is most of it, and makes SQL time easy to mistake for interpreter cost.
   ///
   /// Gated, and per-statement rather than per-row: a timestamp costs ~1.27 us on an HPET clocksource.
-  let inline private timedSync (name : string) (g : unit -> 'a) : 'a =
-    let f () = if layered.Value then lock layerGate g else g ()
+  let inline private timedSync
+    (store : Store)
+    (name : string)
+    (g : unit -> 'a)
+    : 'a =
+    let f () =
+      let c = connection.Get store
+      if c.layered then lock c.layerGate g else g ()
     if not (Telemetry.isEnabled ()) then
       f ()
     else
@@ -260,12 +252,16 @@ module Sql =
         ((t1 - t0) * 1_000_000L / System.Diagnostics.Stopwatch.Frequency)
       r
 
-  let query (sql : string) : Sql.SqlProps = connect |> Sql.query sql
+  let query (store : Store) (sql : string) : SqlProps =
+    { store = store; props = (connection.Get store).props |> Sql.query sql }
+
+  let parameters ps (q : SqlProps) : SqlProps =
+    { q with props = Fumble.Sql.parameters ps q.props }
 
   /// Fumble's `Sql.execute`, counted. Same name, so a caller that opens this module after Fumble
   /// gets this one.
-  let execute reader props =
-    timedSync "sql.rowsSync" (fun () -> Sql.execute reader props)
+  let execute reader (q : SqlProps) =
+    timedSync q.store "sql.rowsSync" (fun () -> Sql.execute reader q.props)
 
   /// A store that can't be read or written is an ENVIRONMENT, not a bug: a read-only
   /// mount, another user's store, a full disk. SQLite says which; .NET buries it
@@ -297,71 +293,77 @@ module Sql =
 
   /// Raises the store condition if this is one, and does nothing at all if it isn't -- so callers keep
   /// their own error handling for everything else.
-  let internal raiseIfStoreCondition (e : exn) : unit =
+  let internal raiseIfStoreCondition (path : string) (e : exn) : unit =
     match storeCondition e with
     | Some what ->
       Exception.raiseStoreCondition
         $"Can't use the package store: {what}. Nothing was lost -- fix it and run the same command again."
-        [ "dbPath", LibConfig.Config.dbPath ]
+        [ "dbPath", path ]
     | None -> ()
 
   /// Unwrap a query result: an Error that is a store condition raises as one, anything
   /// else raises internal. Per call site: how the message renders the error (each
   /// wrapper names itself, and some show `err.Message` where most show the whole exn).
-  let private unwrapDb (msg : exn -> string) (r : Result<'a, exn>) : 'a =
+  let private unwrapDb
+    (q : SqlProps)
+    (msg : exn -> string)
+    (r : Result<'a, exn>)
+    : 'a =
     match r with
     | Ok v -> v
     | Error err ->
-      raiseIfStoreCondition err
+      raiseIfStoreCondition q.store.path err
       Exception.raiseInternal (msg err) [ "err", err ]
 
   /// A statement's count of rows changed.
-  let executeCount props : int =
-    timedSync "sql.nonQuery" (fun () ->
-      WriteGate.hold (fun () -> Sql.executeNonQuery props))
-    |> unwrapDb (fun err -> $"Database statement failed: {err}")
+  let executeCount (q : SqlProps) : int =
+    timedSync q.store "sql.nonQuery" (fun () ->
+      WriteGate.hold q.store (fun () -> Sql.executeNonQuery q.props))
+    |> unwrapDb q (fun err -> $"Database statement failed: {err}")
 
-  let executeRow (reader : RowReader -> 't) (props : Sql.SqlProps) : 't =
-    let r = timedSync "sql.row" (fun () -> Sql.execute reader props)
+  let executeRow (reader : RowReader -> 't) (q : SqlProps) : 't =
+    let r = timedSync q.store "sql.row" (fun () -> Sql.execute reader q.props)
     match
-      unwrapDb (fun err -> $"SQL query failed in executeRow: {err.Message}") r
+      unwrapDb q (fun err -> $"SQL query failed in executeRow: {err.Message}") r
     with
     | [ a ] -> a
     | [] -> Exception.raiseInternal $"No results; expected 1" []
     | list ->
       Exception.raiseInternal $"Too many results, expected 1" [ "actual", list ]
 
-  let executeRowOption
-    (reader : RowReader -> 't)
-    (props : Sql.SqlProps)
-    : Option<'t> =
-    let r = timedSync "sql.rowOption" (fun () -> Sql.execute reader props)
+  let executeRowOption (reader : RowReader -> 't) (q : SqlProps) : Option<'t> =
+    let r = timedSync q.store "sql.rowOption" (fun () -> Sql.execute reader q.props)
     match
-      unwrapDb (fun err -> $"SQL query failed in executeRowOption: {err.Message}") r
+      unwrapDb
+        q
+        (fun err -> $"SQL query failed in executeRowOption: {err.Message}")
+        r
     with
     | [ a ] -> Some a
     | [] -> None
     | list ->
       Exception.raiseInternal $"Too many results, expected 0 or 1" [ "actual", list ]
 
-  let executeRows rr props =
-    timedSync "sql.rows" (fun () -> Sql.execute rr props)
-    |> unwrapDb (fun err -> $"SQL query failed: {err}")
+  let executeRows rr (q : SqlProps) =
+    timedSync q.store "sql.rows" (fun () -> Sql.execute rr q.props)
+    |> unwrapDb q (fun err -> $"SQL query failed: {err}")
 
-  let executeExists (props : Sql.SqlProps) : bool =
+  let executeExists (q : SqlProps) : bool =
     match
-      timedSync "sql.exists" (fun () -> Sql.execute (fun read -> read.bool 0) props)
-      |> unwrapDb (fun err -> $"Database query failed in executeExists: {err}")
+      timedSync q.store "sql.exists" (fun () ->
+        Sql.execute (fun read -> read.bool 0) q.props)
+      |> unwrapDb q (fun err -> $"Database query failed in executeExists: {err}")
     with
     | [ true ] -> true
     | [] -> false
     | result ->
       Exception.raiseInternal "Too many results, expected 1" [ "actual", result ]
 
-  let executeStatement (props : Sql.SqlProps) : unit =
-    timedSync "sql.statement" (fun () ->
-      WriteGate.hold (fun () -> Sql.executeNonQuery props))
-    |> unwrapDb (fun err -> $"Database statement failed in executeStatement: {err}")
+  let executeStatement (q : SqlProps) : unit =
+    timedSync q.store "sql.statement" (fun () ->
+      WriteGate.hold q.store (fun () -> Sql.executeNonQuery q.props))
+    |> unwrapDb q (fun err ->
+      $"Database statement failed in executeStatement: {err}")
     |> ignore<int>
 
   /// Execute multiple SQL statements in one write transaction synchronously: each statement
@@ -373,6 +375,7 @@ module Sql =
   /// time: under a handful of writers, short writes waited in ~165 ms steps. SQLite's handler
   /// polls in milliseconds. `BEGIN IMMEDIATE` takes the write lock up front, where waiting works.
   let executeTransactionSync
+    (store : Store)
     (statements :
       List<string * List<List<string * Microsoft.Data.Sqlite.SqliteParameter>>>)
     : List<int> =
@@ -380,9 +383,9 @@ module Sql =
       "sql.transaction"
       (statements |> List.sumBy (fun (_, ps) -> max 1 ps.Length) |> int64)
     try
-      timedSync "sql.transactionSync" (fun () ->
-        WriteGate.hold (fun () ->
-          use conn = openConnection connString
+      timedSync store "sql.transactionSync" (fun () ->
+        WriteGate.hold store (fun () ->
+          use conn = openConnection (connString store)
           use pragma = conn.CreateCommand()
           pragma.CommandText <- "PRAGMA busy_timeout=5000;"
           pragma.ExecuteNonQuery() |> ignore<int>
@@ -405,7 +408,7 @@ module Sql =
           tx.Commit()
           counts))
     with e ->
-      raiseIfStoreCondition e
+      raiseIfStoreCondition store.path e
       Exception.raiseInternal
         $"Database transaction failed in executeTransactionSync: {e.Message}"
         [ "err", e ]

@@ -18,9 +18,9 @@ let keys : List<string> =
     "trace.maxMb" ]
 
 /// The settings as the store has them now; empty when it cannot answer.
-let read () : Map<string, string> =
+let read (store : Store) : Map<string, string> =
   try
-    Config.getMany keys
+    Config.getMany store keys
   with _ ->
     Map.empty
 

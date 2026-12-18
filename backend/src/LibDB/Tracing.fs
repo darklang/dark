@@ -59,15 +59,17 @@ module TraceDetail =
   /// What a run records: `--trace` / `--no-trace` if it was given one, else the store's
   /// `trace.record`, read now. A read-only store can't keep a trace. An unreadable stored value
   /// records nothing: recording is opt-in, so an unreadable opt-in has not happened.
-  let forRun (caps : RT.Tracing.Caps) : T =
+  let forRun (store : Store) (caps : RT.Tracing.Caps) : T =
     match caps.record with
     | Some true -> On
     | Some false -> Off
     | None ->
-      if Sqlite.isReadOnly LibConfig.Config.dbPath then
+      if Sqlite.isReadOnly store.path then
         Off
       else
-        Config.get "trace.record" |> Option.bind parse |> Option.defaultValue Off
+        Config.get store "trace.record"
+        |> Option.bind parse
+        |> Option.defaultValue Off
 
 
 
@@ -103,15 +105,19 @@ type T =
 module FnNameCache =
   open LibDB.Sqlite
 
-  let mutable private cache : Map<string, string> = Map.empty
+  let private caches =
+    Store.Slot(fun _ ->
+      System.Collections.Concurrent.ConcurrentDictionary<string, string>())
 
-  let resolve (hash : string) : string =
-    match Map.tryFind hash cache with
-    | Some name -> name
-    | None ->
+  let resolve (store : Store) (hash : string) : string =
+    let cache = caches.Get store
+    match cache.TryGetValue hash with
+    | true, name -> name
+    | false, _ ->
       let result =
         try
           Sql.query
+            store
             "SELECT owner, modules, name FROM locations
              WHERE item_hash = @hash AND item_type = 'fn'
              LIMIT 1"
@@ -145,7 +151,7 @@ module FnNameCache =
           match found with
           | Some name -> name
           | None -> hash
-        cache <- Map.add hash resolved cache
+        cache[hash] <- resolved
         resolved
 
 
@@ -154,13 +160,16 @@ module FnNameCache =
 /// a flat SELECT — no JOIN against locations needed. The trade-off: the
 /// trace records the name as it was at execution time, so subsequent
 /// renames/deletions don't change historical traces.
-let private fnNameToSimpleString (name : RT.FQFnName.FQFnName) : string =
+let private fnNameToSimpleString
+  (store : Store)
+  (name : RT.FQFnName.FQFnName)
+  : string =
   match name with
   | RT.FQFnName.Builtin b ->
     if b.version = 0 then b.name else $"{b.name}_v{b.version}"
-  | RT.FQFnName.Package(RT.Hash h) -> FnNameCache.resolve h
+  | RT.FQFnName.Package(RT.Hash h) -> FnNameCache.resolve store h
   | RT.FQFnName.TraitMethod { trait_ = RT.Hash t; method_ = m; implFn = _ } ->
-    $"{FnNameCache.resolve t}.{m}"
+    $"{FnNameCache.resolve store t}.{m}"
 
 
 /// One recorded call, ready to write to `trace_fn_calls`.
@@ -552,12 +561,13 @@ module Redact =
 /// `ord >= 0` (`Interpreter.recordsCall`) -- so a package frame's return is never recorded and
 /// the `ord = -1` case is ignored.
 let private makeStoreFnResult
+  (store : Store)
   (state : TracerState)
   (pid : System.Guid)
   : RT.Tracing.StoreFnResult =
   fun name meta args result ->
     if meta.ord >= 0L then
-      let simpleName = fnNameToSimpleString name
+      let simpleName = fnNameToSimpleString store name
       lock state.sync (fun () ->
         addEvent
           state
@@ -594,12 +604,12 @@ module ReplayCheck =
       | _ -> None
     Redact.args builtin args |> List.map (RT.Dval.rewriteWith leaf)
 
-  let private brief (dv : RT.Dval) : string =
+  let private brief (store : Store) (dv : RT.Dval) : string =
     // Bytes that are text, such as what a print wrote, show as that text.
     let bytes =
       match dv with
       | RT.DBytes(RT.Ephemeral e) -> Some(e.ToArray())
-      | RT.DBytes(RT.Persistent(hash, _)) -> LibDB.RuntimeTypes.Bytes.get hash
+      | RT.DBytes(RT.Persistent(hash, _)) -> LibDB.RuntimeTypes.Bytes.get store hash
       | _ -> None
     let s =
       match bytes |> Option.bind UTF8.ofBytesOpt with
@@ -609,6 +619,7 @@ module ReplayCheck =
 
   /// None when the call is the one recorded; otherwise what differs, for the refusal.
   let difference
+    (store : Store)
     (recorded : RecordedCall)
     (builtin : string)
     (args : RT.Dval[])
@@ -638,7 +649,7 @@ module ReplayCheck =
             let lines =
               differing
               |> List.map (fun (i, (w, n)) ->
-                $"argument {i + 1} was {brief w}, now {brief n}")
+                $"argument {i + 1} was {brief store w}, now {brief store n}")
               |> String.concat "; "
             Some $"this program calls `{builtin}` differently from the run: {lines}"
 
@@ -749,12 +760,13 @@ let private chunkOf
 
 
 let rec private executionTracingFor
+  (store : Store)
   (state : TracerState)
   (pid : System.Guid)
   : RT.Tracing.Tracing =
   let spans = lock state.sync (fun () -> spansOf state pid)
   { Exe.noTracing with
-      storeFnResult = makeStoreFnResult state pid
+      storeFnResult = makeStoreFnResult store state pid
       noteFunction = (fun hash -> lock spans (fun () -> countCall spans hash))
       enterFunction = (fun hash -> lock spans (fun () -> enter spans hash))
       leaveFunction = (fun hash -> lock spans (fun () -> leave spans hash))
@@ -805,7 +817,7 @@ let rec private executionTracingFor
                 let difference =
                   match state.expected.TryGetValue(struct (pid, ord)) with
                   | true, recorded ->
-                    ReplayCheck.difference recorded builtin asRecorded
+                    ReplayCheck.difference store recorded builtin asRecorded
                   | false, _ -> None
                 match difference with
                 | None -> Races.steer builtin args asRecorded answer
@@ -822,8 +834,9 @@ let rec private executionTracingFor
               | false, _ ->
                 state.replayEnded.Add pid |> ignore<bool>
                 RT.Tracing.ReplayStep.PerformOnwards))
-      forProcess = executionTracingFor state
-      forChunk = fun () -> chunkOf state pid spans (executionTracingFor state pid) }
+      forProcess = executionTracingFor store state
+      forChunk =
+        fun () -> chunkOf state pid spans (executionTracingFor store state pid) }
 
 
 /// What the run spent in each function, across its processes. A process's spans are its own, so
@@ -939,40 +952,42 @@ module TraceRetention =
       "trace_cli_invocations" ]
 
   /// Delete these runs: their calls and their rows.
-  let deleteTraces (ids : List<string>) : unit =
+  let deleteTraces (store : Store) (ids : List<string>) : unit =
     match ids with
     | [] -> ()
     | _ ->
       let ps = ids |> List.map (fun id -> [ "id", Sql.string id ])
-      Sql.executeTransactionSync (
-        (perTraceTables
-         |> List.map (fun table -> $"DELETE FROM {table} WHERE trace_id = @id", ps))
-        @ [ "DELETE FROM traces WHERE id = @id", ps ]
-      )
+      Sql.executeTransactionSync
+        store
+        ((perTraceTables
+          |> List.map (fun table -> $"DELETE FROM {table} WHERE trace_id = @id", ps))
+         @ [ "DELETE FROM traces WHERE id = @id", ps ])
       |> ignore<List<int>>
 
   /// Delete the rows whose trace is gone: what an older `traces delete --all` left behind,
   /// since it missed `trace_blobs` (and `trace_loops` before that). Only the manual `traces
   /// delete` forms call it, so a traced run pays nothing for it.
-  let sweepOrphans () : unit =
-    Sql.executeTransactionSync (
-      perTraceTables
-      |> List.map (fun table ->
-        $"DELETE FROM {table} WHERE trace_id NOT IN (SELECT id FROM traces)", [ [] ])
-    )
+  let sweepOrphans (store : Store) : unit =
+    Sql.executeTransactionSync
+      store
+      (perTraceTables
+       |> List.map (fun table ->
+         $"DELETE FROM {table} WHERE trace_id NOT IN (SELECT id FROM traces)",
+         [ [] ]))
     |> ignore<List<int>>
 
   /// Give the pages the deletes freed back to the disk once they are over a quarter of the
   /// file. SQLite only reuses free pages, so otherwise the file stays at its largest. `VACUUM`
   /// rewrites the whole store, hence the quarter, and only the manual `traces delete` forms
   /// call it, not retention.
-  let vacuumIfMostlyFree () : unit =
+  let vacuumIfMostlyFree (store : Store) : unit =
     let worth =
       Sql.query
+        store
         "SELECT 1 AS n FROM pragma_freelist_count, pragma_page_count
          WHERE freelist_count * 4 > page_count"
       |> Sql.executeExists
-    if worth then Sql.query "VACUUM" |> Sql.executeStatement
+    if worth then Sql.query store "VACUUM" |> Sql.executeStatement
 
   /// How many entries the floor protects. Without a bound the floor grows with every entry
   /// there has ever been, and an entry is a concrete path: `keep = 20` kept 120 traces after a
@@ -981,9 +996,10 @@ module TraceRetention =
 
   /// Mark `lost` each running trace whose process is gone, so retention can drop it. A row with
   /// no owner (a served request, or one written before owners were kept) is left as it is.
-  let markLost () : unit =
+  let markLost (store : Store) : unit =
     let gone =
       Sql.query
+        store
         "SELECT id, owner_pid, owner_start FROM traces
          WHERE status = 'running' AND owner_pid IS NOT NULL AND owner_start IS NOT NULL"
       |> Sql.executeRows (fun read ->
@@ -994,6 +1010,7 @@ module TraceRetention =
       let updated =
         NodaTime.Text.InstantPattern.ExtendedIso.Format(NodaTime.Instant.now ())
       Sql.executeTransactionSync
+        store
         [ "UPDATE traces SET status = 'lost', updated = @updated
            WHERE id = @id AND status = 'running'",
           gone
@@ -1013,12 +1030,17 @@ module TraceRetention =
   /// floor covers only the `floorEntries` most recent entries. The BYTE cap still applies to a
   /// floored trace: one huge recording should not be kept forever because it is the newest of
   /// its kind.
-  let prune (keepTraces : Option<int64>) (bytes : Option<int64>) : int =
-    markLost ()
+  let prune
+    (store : Store)
+    (keepTraces : Option<int64>)
+    (bytes : Option<int64>)
+    : int =
+    markLost store
     // Newest first, with each trace's byte weight (its own `bytes` column), whether it is
     // suspended or pinned, and its entry.
     let rows =
       Sql.query
+        store
         "SELECT t.id AS id, t.bytes AS bytes,
                 (t.status IN ('running', 'suspended') OR t.pinned = 1) AS needed,
                 CASE
@@ -1061,13 +1083,13 @@ module TraceRetention =
         (0L, 0L, Set.empty)
       |> fst
       |> List.choose identity
-    deleteTraces doomed
+    deleteTraces store doomed
     List.length doomed
 
   /// The pass after a store: at most every ten seconds, and only when a cap is exceeded. Both
   /// caps are checked from one read of `traces`, whatever the trace count; an early version
   /// skipped the byte check below 50 traces, so twelve traces held 790 MB under a 256 MB cap.
-  let run (caps : RT.Tracing.Caps) : int =
+  let run (store : Store) (caps : RT.Tracing.Caps) : int =
     if caps.keep = 0L && caps.maxBytes = 0L then
       0
     else
@@ -1076,7 +1098,9 @@ module TraceRetention =
         0
       else
         let (count, total) =
-          Sql.query "SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS b FROM traces"
+          Sql.query
+            store
+            "SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS b FROM traces"
           |> Sql.executeRow (fun read -> read.int64 "n", read.int64 "b")
         let overCount = caps.keep > 0L && count > caps.keep
         let overBytes = caps.maxBytes > 0L && total > caps.maxBytes
@@ -1085,7 +1109,7 @@ module TraceRetention =
         else
           lastPass <- now
           let cap (n : int64) = if n = 0L then None else Some n
-          prune (cap caps.keep) (cap caps.maxBytes)
+          prune store (cap caps.keep) (cap caps.maxBytes)
 
 
 /// Store trace data to SQLite.
@@ -1095,10 +1119,14 @@ module TraceStorage =
   /// Where `prepareDvalForStorage` keeps a blob captured after its trace was stored, such as a
   /// served response's body: in `trace_blobs` under that trace, counted in what it weighs. Only a
   /// blob the trace did not already hold adds to the weight.
-  let keepBytesIn (traceId : System.Guid) : string -> byte[] -> unit =
+  let keepBytesIn
+    (store : Store)
+    (traceId : System.Guid)
+    : string -> byte[] -> unit =
     fun hash bytes ->
       // One write: the blob, and the weight only when the blob was new to this trace.
       Sql.executeTransactionSync
+        store
         [ "INSERT OR IGNORE INTO trace_blobs (trace_id, hash, bytes)
            VALUES (@traceId, @hash, @bytes)",
           [ [ "traceId", Sql.string (string traceId)
@@ -1270,7 +1298,11 @@ module TraceStorage =
   // went through, with what it spent in each. `INSERT OR REPLACE`, not IGNORE: a resume rewrites
   // its trace in place, and its live half may have gone through a newer hash for a name already
   // there.
-  let private fnStatements (traceIdStr : string) (fns : List<RT.Hash * FnCost>) =
+  let private fnStatements
+    (store : Store)
+    (traceIdStr : string)
+    (fns : List<RT.Hash * FnCost>)
+    =
     let micros (ticks : int64) : int64 =
       int64 (
         float ticks * 1_000_000.0 / float System.Diagnostics.Stopwatch.Frequency
@@ -1284,7 +1316,8 @@ module TraceStorage =
         fns
         |> List.map (fun (hash, cost) ->
           [ "traceId", Sql.string traceIdStr
-            "fnName", Sql.string (fnNameToSimpleString (RT.FQFnName.Package hash))
+            "fnName",
+            Sql.string (fnNameToSimpleString store (RT.FQFnName.Package hash))
             "fnHash", Sql.string (string hash)
             "calls", Sql.int64 cost.calls
             "totalUs", Sql.int64 (micros cost.ticks)
@@ -1295,24 +1328,26 @@ module TraceStorage =
   /// start; `store` rewrites the whole trace when the run ends. A call already stored is left
   /// alone, so a write that lands after a suspend's `store` changes nothing.
   let append
+    (store : Store)
     (traceID : AT.TraceID.T)
     (batch : Batch)
     (fns : List<RT.Hash * FnCost>)
     (loopPasses : System.Collections.Generic.Dictionary<int64, int>)
     : unit =
     let traceIdStr = string traceID
-    Sql.executeTransactionSync (
-      eventStatements "INSERT OR IGNORE" traceIdStr batch.calls
-      @ fnStatements traceIdStr fns
-      @ loopStatements traceIdStr loopPasses
-      @ blobStatements traceIdStr batch.blobs
-      // weighed as it goes, so retention sees a run that never gets to its final store
-      @ [ "UPDATE traces SET bytes = bytes + @n WHERE id = @traceId",
-          [ [ "traceId", Sql.string traceIdStr; "n", Sql.int64 batch.weight ] ] ]
-    )
+    Sql.executeTransactionSync
+      store
+      (eventStatements "INSERT OR IGNORE" traceIdStr batch.calls
+       @ fnStatements store traceIdStr fns
+       @ loopStatements traceIdStr loopPasses
+       @ blobStatements traceIdStr batch.blobs
+       // weighed as it goes, so retention sees a run that never gets to its final store
+       @ [ "UPDATE traces SET bytes = bytes + @n WHERE id = @traceId",
+           [ [ "traceId", Sql.string traceIdStr; "n", Sql.int64 batch.weight ] ] ])
     |> ignore<List<int>>
 
   let store
+    (store : Store)
     (traceID : AT.TraceID.T)
     (handlerDesc : string)
     (inputVarName : string)
@@ -1406,19 +1441,19 @@ module TraceStorage =
         [ traceIdParam ] ]
 
     let _ =
-      Sql.executeTransactionSync (
-        baseStatements
-        @ replaced
-        @ eventStatements
-            (if stored = 0 then "INSERT" else "INSERT OR IGNORE")
-            traceIdStr
-            serializedEvents
-        @ fnStatements traceIdStr fns
-        @ loopStatements traceIdStr loopPasses
-        @ blobStatements traceIdStr blobs
-        @ weight
-      )
-    TraceRetention.run caps |> ignore<int>
+      Sql.executeTransactionSync
+        store
+        (baseStatements
+         @ replaced
+         @ eventStatements
+             (if stored = 0 then "INSERT" else "INSERT OR IGNORE")
+             traceIdStr
+             serializedEvents
+         @ fnStatements store traceIdStr fns
+         @ loopStatements traceIdStr loopPasses
+         @ blobStatements traceIdStr blobs
+         @ weight)
+    TraceRetention.run store caps |> ignore<int>
 
 
 /// Rewrite a Dval for the trace-storage boundary:
@@ -1448,15 +1483,17 @@ let private prepareWith
     | _ -> promoteBytes dv)
 
 let prepareDvalForStorage
+  (store : Store)
   (keep : string -> byte[] -> unit)
   (dv : RT.Dval)
   : RT.Dval =
-  prepareWith LibDB.RuntimeTypes.Bytes.get keep dv
+  prepareWith (LibDB.RuntimeTypes.Bytes.get store) keep dv
 
 
 /// Walk every captured Dval through [prepareDvalForStorage]. Mutates <param events> in place;
 /// returns the prepared input dval, the blobs the input keeps, and the blobs each call keeps.
 let private prepareTraceForStorage
+  (store : Store)
   (inputDval : RT.Dval)
   (events : CompletedEvent[])
   : RT.Dval * List<string * byte[]> * List<string * byte[]>[] =
@@ -1466,7 +1503,7 @@ let private prepareTraceForStorage
     match saved.TryGetValue hash with
     | true, bytes -> bytes
     | _ ->
-      let bytes = LibDB.RuntimeTypes.Bytes.get hash
+      let bytes = LibDB.RuntimeTypes.Bytes.get store hash
       saved[hash] <- bytes
       bytes
   let collect () =
@@ -1495,6 +1532,7 @@ let private budget (state : TracerState) (written : int64) : int64 =
 /// stubs DStream values and promotes ephemeral blob bytes so the
 /// trace survives the producing VM.
 let private storeTrace
+  (store : Store)
   (caps : RT.Tracing.Caps)
   (traceID : AT.TraceID.T)
   (handlerDesc : string)
@@ -1507,7 +1545,7 @@ let private storeTrace
   // Trace detail OFF must be a true no-op: `prepareTraceForStorage` (below) hashes every captured
   // ephemeral blob, and a request body can be megabytes. Bail here so neither the walk nor the store
   // runs. This is the single choke point for both the sqlite and CLI tracers (the serve uses the CLI one).
-  if TraceDetail.forRun caps = TraceDetail.Off then
+  if TraceDetail.forRun store caps = TraceDetail.Off then
     ()
   else
 
@@ -1524,7 +1562,8 @@ let private storeTrace
                 System.Collections.Generic.Dictionary(state.loopPasses),
                 (if stored = 0 then 0L else state.written)))
     try
-      let (preparedInput, blobs, captured) = prepareTraceForStorage inputDval events
+      let (preparedInput, blobs, captured) =
+        prepareTraceForStorage store inputDval events
       let batch = TraceStorage.serializeEvents (budget state written) events captured
       let cut = events.Length - batch.calls.Length
       let missed = dropped + cut
@@ -1561,6 +1600,7 @@ let private storeTrace
             blobs = batch.blobs @ marker.blobs
             weight = batch.weight + marker.weight }
       TraceStorage.store
+        store
         traceID
         handlerDesc
         inputVarName
@@ -1596,6 +1636,7 @@ let private storeTrace
 /// where the next write starts. A failed write is reported and retried next time. Once the
 /// trace is full nothing more is written, and the run's last store marks it truncated.
 let private flushSoFar
+  (store : Store)
   (traceID : AT.TraceID.T)
   (state : TracerState)
   (from : int)
@@ -1613,10 +1654,10 @@ let private flushSoFar
                   state.written))
       let result =
         try
-          let (_, _, captured) = prepareTraceForStorage RT.DUnit events
+          let (_, _, captured) = prepareTraceForStorage store RT.DUnit events
           let batch =
             TraceStorage.serializeEvents (budget state written) events captured
-          TraceStorage.append traceID batch fns loopPasses
+          TraceStorage.append store traceID batch fns loopPasses
           lock state.sync (fun () ->
             state.written <- state.written + batch.weight
             if batch.calls.Length < events.Length then state.full <- true)
@@ -1634,6 +1675,7 @@ let private flushSoFar
 
 
 let createCliTracer
+  (store : Store)
   (caps : RT.Tracing.Caps)
   (traceID : AT.TraceID.T)
   (description : string)
@@ -1648,7 +1690,7 @@ let createCliTracer
   //
   // `Exe.noTracing` leaves everything off, which also lets the interpreter skip its own per-frame
   // per-frame bookkeeping rather than just calling no-op hooks.
-  if TraceDetail.forRun caps = TraceDetail.Off then
+  if TraceDetail.forRun store caps = TraceDetail.Off then
     { enabled = false
       executionTracing = Exe.noTracing
       storeTraceResults = fun _ -> ()
@@ -1656,11 +1698,12 @@ let createCliTracer
       storeAfter = fun _ _ -> () }
   else
     { enabled = true
-      executionTracing = executionTracingFor state System.Guid.Empty
+      executionTracing = executionTracingFor store state System.Guid.Empty
       storeTraceResults =
-        storeTrace caps traceID description inputVarName inputDval state 0
-      flushSoFar = flushSoFar traceID state
-      storeAfter = storeTrace caps traceID description inputVarName inputDval state }
+        storeTrace store caps traceID description inputVarName inputDval state 0
+      flushSoFar = flushSoFar store traceID state
+      storeAfter =
+        storeTrace store caps traceID description inputVarName inputDval state }
 
 
 /// A CLI tracer that replays a stored log: every effectful call whose `(process, ordinal)` the
@@ -1675,6 +1718,7 @@ let createCliTracer
 /// after another) is matched to the next recorded process in the order they first appear in the
 /// log (`forProcess`). Anything past the recorded list replays nothing.
 let createReplayTracer
+  (store : Store)
   (caps : RT.Tracing.Caps)
   (traceID : AT.TraceID.T)
   (description : string)
@@ -1735,23 +1779,24 @@ let createReplayTracer
         unmatched <- rest
         seed pid recorded
       | None, [] -> ())
-    { executionTracingFor state pid with
+    { executionTracingFor store state pid with
         forProcess = tracingFor pid
         resumeRecordedAt = recordedAt }
   { enabled = true
     // The root's own hooks (the CLI's process, which makes no effectful calls of its own in a
     // script; the expressions are child processes and go through `forProcess`).
     executionTracing =
-      { executionTracingFor state System.Guid.Empty with
+      { executionTracingFor store state System.Guid.Empty with
           forProcess = tracingFor System.Guid.Empty
           resumeRecordedAt = recordedAt }
     storeTraceResults =
-      storeTrace caps traceID description inputVarName inputDval state 0
+      storeTrace store caps traceID description inputVarName inputDval state 0
     // A resume's stored log is the recorded run's until the resume ends and rewrites it, so
     // nothing is added to it on the way.
     flushSoFar = fun from -> from
     storeAfter =
-      fun _ -> storeTrace caps traceID description inputVarName inputDval state 0 }
+      fun _ ->
+        storeTrace store caps traceID description inputVarName inputDval state 0 }
 
 
 /// One frame the replay walked: what made it, what it runs, and what it was given.

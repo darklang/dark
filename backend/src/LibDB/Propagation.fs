@@ -30,6 +30,7 @@ type PropagationResult = { repoints : List<PT.PropagateRepoint> }
 ///
 /// Propagate the updated version to every caller on this branch, regardless of owner.
 let private discoverDependents
+  (store : Store)
   (referenceNames : ReferenceNames.State)
   (branch : PT.BranchId)
   (sourceLocations : List<PT.ItemLocation>)
@@ -58,7 +59,9 @@ let private discoverDependents
         toProcess |> List.fold (fun acc target -> Set.add (key target) acc) processed
 
       let batchDependents =
-        match ReferenceDependencies.dependents referenceNames branch toProcess with
+        match
+          ReferenceDependencies.dependents store referenceNames branch toProcess
+        with
         | Ok dependents -> dependents
         | Error error ->
           Exception.raiseInternal "Cannot read dependents" [ "error", error ]
@@ -140,6 +143,7 @@ let private affectedCurrentHash =
 /// fresh `val ... = ...` from the CLI); the location row is the source of
 /// truth post-WipRefresh.
 let private resolveCurrentHash
+  (store : Store)
   (branch : PT.BranchId)
   (loc : PT.ItemLocation)
   (kind : PT.ItemKind)
@@ -147,19 +151,20 @@ let private resolveCurrentHash
   : Hash =
   let find =
     match kind with
-    | PT.ItemKind.Type -> PMTypes.Type.find branch loc
-    | PT.ItemKind.Fn -> PMTypes.Fn.find branch loc
-    | PT.ItemKind.Value -> PMTypes.Value.find branch loc
-    | PT.ItemKind.Trait -> PMTypes.Trait.find branch loc
-    | PT.ItemKind.TraitImpl -> PMTypes.TraitImpl.find branch loc
-    | PT.ItemKind.Test -> PMTypes.Test.find branch loc
-    | PT.ItemKind.Secret -> PMTypes.Secret.find branch loc
+    | PT.ItemKind.Type -> PMTypes.Type.find store branch loc
+    | PT.ItemKind.Fn -> PMTypes.Fn.find store branch loc
+    | PT.ItemKind.Value -> PMTypes.Value.find store branch loc
+    | PT.ItemKind.Trait -> PMTypes.Trait.find store branch loc
+    | PT.ItemKind.TraitImpl -> PMTypes.TraitImpl.find store branch loc
+    | PT.ItemKind.Test -> PMTypes.Test.find store branch loc
+    | PT.ItemKind.Secret -> PMTypes.Secret.find store branch loc
   let resolved = find
   resolved |> Option.defaultValue fallback
 
 
 /// Fetch one item from the PM by hash + kind, tagged with FQN/location.
 let private fetchAffected
+  (store : Store)
   (referenceNames : ReferenceNames.State)
   (fqn : string)
   (loc : PT.ItemLocation)
@@ -168,19 +173,19 @@ let private fetchAffected
   : Result<Affected, string> =
   match kind with
   | PT.ItemKind.Type ->
-    let item = (PMTypes.Type.get hash)
+    let item = (PMTypes.Type.get store hash)
     match item with
     | Some t ->
       Ok(AffectedType(fqn, ReferenceNames.patchType referenceNames loc t, hash, loc))
     | None -> Error $"Type at {hash} not found"
   | PT.ItemKind.Fn ->
-    let item = (PMTypes.Fn.get hash)
+    let item = (PMTypes.Fn.get store hash)
     match item with
     | Some f ->
       Ok(AffectedFn(fqn, ReferenceNames.patchFn referenceNames loc f, hash, loc))
     | None -> Error $"Fn at {hash} not found"
   | PT.ItemKind.Value ->
-    let item = (PMTypes.Value.get hash)
+    let item = (PMTypes.Value.get store hash)
     match item with
     | Some v ->
       Ok(
@@ -188,7 +193,7 @@ let private fetchAffected
       )
     | None -> Error $"Value at {hash} not found"
   | PT.ItemKind.Trait ->
-    let item = (PMTypes.Trait.get hash)
+    let item = (PMTypes.Trait.get store hash)
     match item with
     | Some t ->
       Ok(
@@ -196,7 +201,7 @@ let private fetchAffected
       )
     | None -> Error $"Trait at {hash} not found"
   | PT.ItemKind.TraitImpl ->
-    let item = (PMTypes.TraitImpl.get hash)
+    let item = (PMTypes.TraitImpl.get store hash)
     match item with
     | Some i ->
       Ok(
@@ -209,7 +214,7 @@ let private fetchAffected
       )
     | None -> Error $"Impl at {hash} not found"
   | PT.ItemKind.Test ->
-    let item = (PMTypes.Test.get hash)
+    let item = (PMTypes.Test.get store hash)
     match item with
     | Some test ->
       Ok(
@@ -226,6 +231,7 @@ let private fetchAffected
 
 
 let private fetchAffectedDependents
+  (store : Store)
   (referenceNames : ReferenceNames.State)
   (dependents : List<PMQueries.LocationDependent>)
   : Result<List<Affected>, string> =
@@ -235,7 +241,7 @@ let private fetchAffectedDependents
     | (dep : PMQueries.LocationDependent) :: rest ->
       let depFqn = ItemLocation.toFQN dep.itemLocation
       match
-        fetchAffected
+        (fetchAffected store)
           referenceNames
           depFqn
           dep.itemLocation
@@ -424,6 +430,7 @@ let private buildSeedMapping
 /// SCC hashing is required for mutually-recursive package items; location
 /// data lets stale refs be matched without relying only on old hashes.
 let private createAllItems
+  (store : Store)
   (retype : List<PT.PackageOp> -> List<PT.PackageOp>)
   (referenceNames : ReferenceNames.State)
   (branch : PT.BranchId)
@@ -445,9 +452,9 @@ let private createAllItems
     // dependents pointing at no hash. Resolving through the branch's own PM gives
     // the branch's binding where it has one and main's where it doesn't.
     let resolvedSourceHash =
-      resolveCurrentHash branch sourceLocation sourceItemKind toSourceHash
+      resolveCurrentHash store branch sourceLocation sourceItemKind toSourceHash
 
-    match fetchAffectedDependents referenceNames dependents with
+    match fetchAffectedDependents store referenceNames dependents with
     | Error e -> Error e
     | Ok dependentsAffected ->
       let dependentsAffected =
@@ -460,7 +467,7 @@ let private createAllItems
       // affected SCC; otherwise keep the user's already-computed source hash.
       let dependentHashes =
         dependents |> List.map (fun d -> d.itemHash) |> Set.ofList
-      let sourceDeps = PMQueries.getDependencies resolvedSourceHash
+      let sourceDeps = PMQueries.getDependencies store resolvedSourceHash
       // CLEANUP: this cycle check is still hash-based. It can
       // conservatively include the source when a dependency hash collides
       // with an affected item at another FQN. Make forward dependency
@@ -472,7 +479,7 @@ let private createAllItems
       let affectedAndSource =
         if sourceInCycle then
           match
-            fetchAffected
+            (fetchAffected store)
               referenceNames
               sourceFqn
               sourceLocation
@@ -522,6 +529,7 @@ let private createAllItems
 /// <param branch> is the branch this runs on; main is an ordinary id here. <param retype> runs the
 /// at-rest checker's save-time pass over a dependent whose bare numbers may now mean another type.
 let propagate
+  (store : Store)
   (retype : List<PT.PackageOp> -> List<PT.PackageOp>)
   (branch : PT.BranchId)
   (sourceLocation : PT.ItemLocation)
@@ -529,11 +537,12 @@ let propagate
   (fromSourceHashes : List<Hash>)
   (toSourceHash : Hash)
   : Result<Option<PropagationResult * List<PT.PackageOp>>, string> =
-  let referenceNames = ReferenceNames.load branch
+  let referenceNames = ReferenceNames.load store branch
   let sourceLocations = [ sourceLocation ]
 
   let dependents =
     discoverDependents
+      store
       referenceNames
       branch
       sourceLocations
@@ -545,6 +554,7 @@ let propagate
   | _ ->
     let result =
       createAllItems
+        store
         retype
         referenceNames
         branch

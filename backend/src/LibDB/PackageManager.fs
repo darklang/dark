@@ -51,9 +51,9 @@ let private storedOrEphemeral
 /// Cache the execution blocks visible on each branch. Package-store writes clear it
 /// so the next call in the same process sees a block or restore.
 let private harmfulOn =
-  Caching.withCache (fun branch ->
+  Caching.perStore (fun store branch ->
     let hashes =
-      Queries.getHarmfulFnHashesSync branch
+      Queries.getHarmfulFnHashesSync store branch
       |> Seq.map (fun (PT.Hash hash) -> RT.Hash hash)
     Some(System.Collections.Generic.HashSet<RT.Hash>(hashes)))
 
@@ -66,6 +66,7 @@ let private harmfulOn =
 ///
 /// One query for the whole batch, and none at all when nothing matched.
 let withLocationDocs
+  (store : Store)
   (branchId : PT.BranchId)
   (pm : PT.PackageManager)
   : PT.PackageManager =
@@ -73,7 +74,7 @@ let withLocationDocs
       search =
         fun query ->
           let r = pm.search query
-          let referenceNames = ReferenceNames.load branchId
+          let referenceNames = ReferenceNames.load store branchId
           let r = ReferenceNames.patchResults referenceNames r
 
           let locations =
@@ -85,7 +86,7 @@ let withLocationDocs
             @ (r.tests |> List.map _.location)
             @ (r.secrets |> List.map _.location)
 
-          let docs = Docs.docsForLocations branchId locations
+          let docs = Docs.docsForLocations store branchId locations
 
           if Map.isEmpty docs then
             r
@@ -129,31 +130,33 @@ let withLocationDocs
 /// The PT PackageManager for <param branch>: name resolution over the branch's view of the layered
 /// `locations` (`LibDB.Layers`), content by hash. Built once per branch per process; its caches are
 /// dropped with every other one on a fold.
-let private ptOn (branch : PT.BranchId) : PT.PackageManager =
+let private ptOn (store : Store) (branch : PT.BranchId) : PT.PackageManager =
   let findTypeCached =
-    withNegativeCache (fun location -> PMPT.Type.find branch location)
+    withNegativeCache store (fun location -> PMPT.Type.find store branch location)
   let findValueCached =
-    withNegativeCache (fun location -> PMPT.Value.find branch location)
-  let findFnCached = withNegativeCache (fun location -> PMPT.Fn.find branch location)
+    withNegativeCache store (fun location -> PMPT.Value.find store branch location)
+  let findFnCached =
+    withNegativeCache store (fun location -> PMPT.Fn.find store branch location)
   let findTestCached =
-    withNegativeCache (fun location -> PMPT.Test.find branch location)
+    withNegativeCache store (fun location -> PMPT.Test.find store branch location)
   let findSecretCached =
-    withNegativeCache (fun location -> PMPT.Secret.find branch location)
+    withNegativeCache store (fun location -> PMPT.Secret.find store branch location)
   let findTraitCached =
-    withNegativeCache (fun location -> PMPT.Trait.find branch location)
+    withNegativeCache store (fun location -> PMPT.Trait.find store branch location)
   let findImplCached =
-    withNegativeCache (fun location -> PMPT.TraitImpl.find branch location)
+    withNegativeCache store (fun location ->
+      PMPT.TraitImpl.find store branch location)
 
   // Not `withCache`: its key would be unit, which a dictionary cannot hold. Same
   // lifetime as the others (dropped by `invalidateAll`).
   let traitNamesCached =
     let mutable cached : Option<HashSet<string>> = None
-    Caching.register (fun () -> cached <- None)
+    Caching.register store (fun () -> cached <- None)
     fun () ->
       match cached with
       | Some names -> names
       | None ->
-        let names = PMPT.Trait.names branch
+        let names = PMPT.Trait.names store branch
         cached <- Some names
         names
 
@@ -166,13 +169,13 @@ let private ptOn (branch : PT.BranchId) : PT.PackageManager =
     findTest = findTestCached
     findSecret = findSecretCached
 
-    getType = withCache PMPT.Type.get
-    getFn = withCache PMPT.Fn.get
-    getValue = withCache PMPT.Value.get
-    getTrait = withCache PMPT.Trait.get
-    getTraitImpl = withCache PMPT.TraitImpl.get
-    getTest = withCache PMPT.Test.get
-    getSecret = withCache PMPT.Secret.get
+    getType = withCache store (PMPT.Type.get store)
+    getFn = withCache store (PMPT.Fn.get store)
+    getValue = withCache store (PMPT.Value.get store)
+    getTrait = withCache store (PMPT.Trait.get store)
+    getTraitImpl = withCache store (PMPT.TraitImpl.get store)
+    getTest = withCache store (PMPT.Test.get store)
+    getSecret = withCache store (PMPT.Secret.get store)
 
     // A CLI script's declarations are never in the store, so without a fallback
     // they render as hashes. Only as a fallback, though: hashes are content
@@ -183,32 +186,36 @@ let private ptOn (branch : PT.BranchId) : PT.PackageManager =
     // `Stdlib.BigInt.ParseError` for the rest of the process.
     getTypeLocations =
       storedOrEphemeral
-        (PMPT.Type.getLocations branch)
-        EphemeralPackages.typeLocations
+        (PMPT.Type.getLocations store branch)
+        (EphemeralPackages.typeLocations store)
     getValueLocations =
       storedOrEphemeral
-        (PMPT.Value.getLocations branch)
-        EphemeralPackages.valueLocations
+        (PMPT.Value.getLocations store branch)
+        (EphemeralPackages.valueLocations store)
     getFnLocations =
-      storedOrEphemeral (PMPT.Fn.getLocations branch) EphemeralPackages.fnLocations
+      storedOrEphemeral
+        (PMPT.Fn.getLocations store branch)
+        (EphemeralPackages.fnLocations store)
     getTraitLocations =
       storedOrEphemeral
-        (PMPT.Trait.getLocations branch)
-        EphemeralPackages.traitLocations
+        (PMPT.Trait.getLocations store branch)
+        (EphemeralPackages.traitLocations store)
     getTraitImplLocations =
       storedOrEphemeral
-        (PMPT.TraitImpl.getLocations branch)
-        EphemeralPackages.implLocations
-    getTestLocations = PMPT.Test.getLocations branch
-    getSecretLocations = PMPT.Secret.getLocations branch
+        (PMPT.TraitImpl.getLocations store branch)
+        (EphemeralPackages.implLocations store)
+    getTestLocations = PMPT.Test.getLocations store branch
+    getSecretLocations = PMPT.Secret.getLocations store branch
 
-    search = fun query -> PMPT.search branch query
+    search = fun query -> PMPT.search store branch query
 
-    impls = Impls.impls
-    implsWithMethod = Impls.implsWithMethod }
+    impls = Impls.impls store
+    implsWithMethod = Impls.implsWithMethod store }
+
+let private mainPT = Store.Slot(fun store -> ptOn store PT.BranchId.Main)
 
 /// The PT PackageManager for MAIN. Branch-aware callers want `ptForBranch`.
-let pt : PT.PackageManager = ptOn PT.BranchId.Main
+let pt (store : Store) : PT.PackageManager = mainPT.Get store
 
 
 /// An in-memory PackageManager built by applying `ops` in sequence. Used for transient state
@@ -773,13 +780,14 @@ let withExtraOps
 /// Resolve a dotted package name or an exact #hash. Names follow updates;
 /// hashes pin a caller to one version. Main only: the boot reads `exec.policy` through this, and
 /// `configSet` checks it, so a policy is refused on set exactly when the boot could not find it.
-let resolveFnRef (dotted : string) : Option<RT.FQFnName.FQFnName> =
+let resolveFnRef (store : Store) (dotted : string) : Option<RT.FQFnName.FQFnName> =
   if dotted.StartsWith "#" then
     let hash = dotted.Substring 1
     if hash.Length <> 64 || not (Seq.forall System.Uri.IsHexDigit hash) then
       None
     else
-      pt.getFn (PT.Hash hash) |> Option.map (fun _ -> RT.FQFnName.fqPackage hash)
+      (pt store).getFn (PT.Hash hash)
+      |> Option.map (fun _ -> RT.FQFnName.fqPackage hash)
   else
     match List.rev (dotted.Split('.') |> Array.toList) with
     | name :: revRest ->
@@ -789,22 +797,24 @@ let resolveFnRef (dotted : string) : Option<RT.FQFnName.FQFnName> =
         | [] -> "Darklang", []
       let location : PT.ItemLocation =
         { owner = owner; modules = modules; name = name }
-      pt.findFn location
+      (pt store).findFn location
       |> Option.map (fun fqPkg ->
         RT.FQFnName.Package(PT2RT.FQFnName.Package.toRT fqPkg))
     | [] -> None
 
 
 let private branchPMs =
-  System.Collections.Concurrent.ConcurrentDictionary<PT.BranchId, PT.PackageManager>()
+  Store.Slot(fun _ ->
+    System.Collections.Concurrent.ConcurrentDictionary<PT.BranchId, PT.PackageManager>())
 
 /// The PT PM for <branchId>: names as that branch sees them, with each name's own doc in place of
 /// its declaration's in located results.
-let ptForBranch (branchId : PT.BranchId) : PT.PackageManager =
-  branchPMs.GetOrAdd(
-    branchId,
-    fun b -> withLocationDocs b (if b.IsMain then pt else ptOn b)
-  )
+let ptForBranch (store : Store) (branchId : PT.BranchId) : PT.PackageManager =
+  (branchPMs.Get store)
+    .GetOrAdd(
+      branchId,
+      fun b -> withLocationDocs store b (if b.IsMain then pt store else ptOn store b)
+    )
 
 /// The stamp of the op that added an impl, put on the candidate. The item does not carry it (it is
 /// not content), so the store is the only place it can come from; a candidate the store has never
@@ -820,13 +830,14 @@ let private stampedWith
 /// What dispatch on <param branch> may pick among <param impls>: the ones the branch binds at a name,
 /// not deprecated there, each stamped with its op's time.
 let private candidatesOn
+  (store : Store)
   (branch : PT.BranchId)
   (impls : List<PT.TraitImpl.TraitImpl>)
   : List<RT.ImplCandidate> =
   let hashes = impls |> List.map (fun i -> let (Hash h) = i.hash in h)
-  let bound = PMPT.TraitImpl.liveAmong branch hashes
-  let deprecated = Queries.getDeprecatedTraitImplHashesFor branch
-  let stampMap = Queries.getTraitImplStampsFor hashes
+  let bound = PMPT.TraitImpl.liveAmong store branch hashes
+  let deprecated = Queries.getDeprecatedTraitImplHashesFor store branch
+  let stampMap = Queries.getTraitImplStampsFor store hashes
   let isCandidate (i : PT.TraitImpl.TraitImpl) =
     let (Hash h) = i.hash
     bound.Contains h && not (Set.contains h deprecated)
@@ -838,22 +849,22 @@ let private candidatesOn
 
 
 // TODO: bring back eager loading
-let rt : RT.PackageManager =
-  { getType = withCache PMRT.Type.get
-    getFn = withCache PMRT.Fn.get
-    getValue = withCache PMRT.Value.get
-    getUnevaluatedValue = PMRT.Value.getUnevaluated
-    keepValue = PMRT.Value.keep PMRT.Bytes.insert
+let private rtOn (store : Store) : RT.PackageManager =
+  { getType = withCache store (PMRT.Type.get store)
+    getFn = withCache store (PMRT.Fn.get store)
+    getValue = withCache store (PMRT.Value.get store)
+    getUnevaluatedValue = PMRT.Value.getUnevaluated store
+    keepValue = PMRT.Value.keep store (PMRT.Bytes.insert store)
     getTrait =
-      withCache (fun (RT.Hash h) ->
-        PMPT.Trait.get (PT.Hash h) |> (Option.map PT2RT.Trait.toRT))
-    getSecret = withCache (PT2RT.PackageSecret.ofPackageManager pt)
-    getBytes = PMRT.Bytes.get
-    persistBytes = PMRT.Bytes.insert
+      withCache store (fun (RT.Hash h) ->
+        PMPT.Trait.get store (PT.Hash h) |> (Option.map PT2RT.Trait.toRT))
+    getSecret = withCache store (PT2RT.PackageSecret.ofPackageManager (pt store))
+    getBytes = PMRT.Bytes.get store
+    persistBytes = PMRT.Bytes.insert store
 
     isHarmful =
       fun branch hash ->
-        match harmfulOn branch with
+        match harmfulOn store branch with
         | Some hashes -> hashes.Contains hash
         | None -> false
 
@@ -864,9 +875,9 @@ let rt : RT.PackageManager =
     // candidates (a `Deprecate` op folds, which drops every cache).
     implCandidates =
       let cached =
-        Caching.withCache (fun (branchId : PT.BranchId, RT.Hash traitHash) ->
-          let impls = Impls.impls (PT.Hash traitHash)
-          let cs = candidatesOn branchId impls
+        Caching.withCache store (fun (branchId : PT.BranchId, RT.Hash traitHash) ->
+          let impls = Impls.impls store (PT.Hash traitHash)
+          let cs = candidatesOn store branchId impls
           Some cs)
       fun branchId traitHash ->
         match cached (branchId, traitHash) with
@@ -874,13 +885,18 @@ let rt : RT.PackageManager =
         | None -> []
     implCandidatesByMethod =
       let cached =
-        Caching.withCache (fun (branchId : PT.BranchId, methodName : string) ->
-          let impls = Impls.implsWithMethod methodName
-          let cs = candidatesOn branchId impls
+        Caching.withCache store (fun (branchId : PT.BranchId, methodName : string) ->
+          let impls = Impls.implsWithMethod store methodName
+          let cs = candidatesOn store branchId impls
           Some cs)
       fun branchId methodName ->
         match cached (branchId, methodName) with
         | Some cs -> cs
         | None -> []
     implSelectionMemo = RT.ImplSelectionMemo.create ()
-    implGeneration = Caching.generation }
+    implGeneration = fun () -> Caching.generation store }
+
+let private mainRT = Store.Slot rtOn
+
+/// The RT PackageManager for <param store>, one per store.
+let rt (store : Store) : RT.PackageManager = mainRT.Get store

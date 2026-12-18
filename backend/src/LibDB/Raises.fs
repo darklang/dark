@@ -213,8 +213,9 @@ let private namesOf query : Map<PT.Hash, string> =
   |> Map.map (fun named -> named |> List.map snd |> List.min)
 
 /// The live name of each fn in <hashes>.
-let fnNames (hashes : List<PT.Hash>) : Map<PT.Hash, string> =
+let fnNames (store : Store) (hashes : List<PT.Hash>) : Map<PT.Hash, string> =
   Sql.query
+    store
     "SELECT item_hash, owner, modules, name FROM locations
      WHERE live = 1 AND item_type = 'fn'
        AND item_hash IN (SELECT value FROM json_each(@hashes))"
@@ -223,8 +224,9 @@ let fnNames (hashes : List<PT.Hash>) : Map<PT.Hash, string> =
   |> namesOf
 
 /// Every live fn's name, for a pass over the whole store.
-let allFnNames () : Map<PT.Hash, string> =
+let allFnNames (store : Store) : Map<PT.Hash, string> =
   Sql.query
+    store
     "SELECT item_hash, owner, modules, name FROM locations
      WHERE live = 1 AND item_hash <> '' AND item_type = 'fn'"
   |> namesOf

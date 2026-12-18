@@ -19,11 +19,3 @@ let buildHash : string =
   match embedded with
   | Some hash when hash <> "" -> hash
   | _ -> "dev"
-
-// runDir is for runtime data (DB, logs, etc.) - separate from source code paths
-let runDir = $"{StoreLocation.defaultDirectory ()}/"
-
-let logDir = $"{runDir}logs/"
-
-// `runDir` already ends in a separator, so no slash here. This path gets printed.
-let dbPath = $"{runDir}data.db"
