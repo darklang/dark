@@ -72,23 +72,24 @@ export class DarkFileSystem implements vscode.FileSystemProvider {
   }
 }
 
-// One recorded run of a function, as `darktrace:/Owner/Module/name (run 1a2b3c4d).dark`: the
-// function with the value each call gave in that run beside it. Read-only, and not analysed. The
-// query carries the function's document and the run.
+// One recorded run of a function: the function with the value each call gave in that run beside
+// it. Read-only, and not analysed.
 export class TraceDocuments implements vscode.TextDocumentContentProvider {
   constructor(private client: () => LanguageClient | undefined) {}
 
+  // `darktrace:/Owner/Module/name.run-1a2b3c4d.dark?run=<id>`, as the server's views write it.
   static uri(fnUri: string, runId: string): vscode.Uri {
     const fn = vscode.Uri.parse(fnUri);
-    const path = fn.path.replace(/\.[a-z]+\.dark$/, ` (run ${runId.slice(0, 8)}).dark`);
-    return vscode.Uri.from({ scheme: "darktrace", path, query: new URLSearchParams({ fn: fnUri, run: runId }).toString() });
+    const path = fn.path.replace(/\.[a-z]+\.dark$/, `.run-${runId.slice(0, 8)}.dark`);
+    return vscode.Uri.from({ scheme: "darktrace", path, query: `run=${runId}` });
   }
 
   async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
     const c = this.client();
     if (!c) return "";
-    const q = new URLSearchParams(uri.query);
-    const text: string | null = await c.sendRequest("dark/fs/read", { uri: `${q.get("fn")}?trace=${q.get("run")}` });
+    const run = new URLSearchParams(uri.query).get("run");
+    const fn = `darkfs:${uri.path.replace(/\.run-[0-9a-f]+\.dark$/, ".fn.dark")}`;
+    const text: string | null = await c.sendRequest("dark/fs/read", { uri: `${fn}?trace=${run}` });
     return text ?? "// this run is gone";
   }
 }

@@ -187,6 +187,11 @@ Darklang.LanguageTools.LanguageServer.Syntax.folding
 Darklang.LanguageTools.LanguageServer.Syntax.selection
 Darklang.LanguageTools.LanguageServer.Tokens.tokens
 Darklang.LanguageTools.LanguageServer.Tree.children
+Darklang.LanguageTools.LanguageServer.Ui.methods
+Darklang.LanguageTools.LanguageServer.Ui.review
+Darklang.LanguageTools.LanguageServer.Ui.runs
+Darklang.LanguageTools.LanguageServer.Ui.secrets
+Darklang.LanguageTools.LanguageServer.Ui.tree
 Darklang.LanguageTools.LanguageServer.answerLive
 Darklang.LanguageTools.LanguageServer.answeredLive
 Darklang.LanguageTools.LanguageServer.branchMoved

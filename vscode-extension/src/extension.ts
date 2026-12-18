@@ -5,7 +5,7 @@ import { DarkFileSystem, TraceDocuments } from "./fs";
 import { Changes, pickBranch } from "./scm";
 import { Tests } from "./tests";
 import { PackagesTree } from "./tree";
-import { ReviewView, SecretsView, TracesView } from "./views";
+import { DarkTree, perform } from "./ui";
 
 let client: LanguageClient | undefined;
 let tests: Tests | undefined;
@@ -14,7 +14,7 @@ function darkPath(): string {
   return vscode.workspace.getConfiguration("darklang").get<string>("path") || "dark";
 }
 
-function startClient(onStoreChanged: () => void): LanguageClient {
+function startClient(onStoreChanged: () => void, onUiChanged: () => void): LanguageClient {
   const run = { command: darkPath(), args: ["lsp"], transport: TransportKind.stdio };
   const serverOptions: ServerOptions = { run, debug: run };
   const clientOptions: LanguageClientOptions = {
@@ -37,6 +37,7 @@ function startClient(onStoreChanged: () => void): LanguageClient {
   };
   const c = new LanguageClient("darklang", "Darklang", serverOptions, clientOptions);
   c.onNotification("dark/storeChanged", onStoreChanged);
+  c.onNotification("dark/ui/changed", onUiChanged);
   c.start();
   return c;
 }
@@ -53,6 +54,12 @@ function terminalLine(args: string[]): [vscode.Terminal, string] {
 function inTerminal(args: string[]) {
   const [terminal, line] = terminalLine(args);
   terminal.sendText(line);
+}
+
+// A line the server wrote (`dark …`), with this machine's `dark`.
+function typeLine(line: string, enter: boolean) {
+  const [terminal] = terminalLine([]);
+  terminal.sendText(line.replace(/^dark /, `${darkPath()} `), enter);
 }
 
 // Types a `dark` command into the Darklang terminal without running it: for what only a person
@@ -96,22 +103,26 @@ export function activate(context: vscode.ExtensionContext) {
   const fs = new DarkFileSystem(() => client);
   const tree = new PackagesTree(() => client);
   const changes = new Changes(() => client);
-  const review = new ReviewView(() => client);
-  const secrets = new SecretsView(() => client);
-  const traces = new TracesView(() => client);
+  // Review, Secrets and Recent runs are drawn from the server's description of them.
+  const views = new Map(
+    [
+      ["darklangReview", "review"],
+      ["darklangSecrets", "secrets"],
+      ["darklangTraces", "runs"],
+    ].map(([id, view]) => [id, new DarkTree(view, () => client)]),
+  );
+  const refreshViews = () => views.forEach((v) => v.refresh());
   tests = new Tests(() => client);
   const onStoreChanged = () => {
     fs.storeChanged();
     tests?.controller.invalidateTestResults();
     tree.refresh();
     changes.refresh();
-    review.refresh();
-    secrets.refresh();
-    traces.refresh();
+    refreshViews();
   };
   const setContext = (key: string, value: boolean) => vscode.commands.executeCommand("setContext", key, value);
   const start = () => {
-    client = startClient(onStoreChanged);
+    client = startClient(onStoreChanged, refreshViews);
     setContext("darklang.serverRunning", true);
     setContext("darklang.serverReady", false);
     client.onDidChangeState((e) => {
@@ -121,9 +132,7 @@ export function activate(context: vscode.ExtensionContext) {
         tree.refresh();
         updateRunnable(() => client, vscode.window.activeTextEditor);
         changes.refresh();
-        review.refresh();
-        secrets.refresh();
-        traces.refresh();
+        refreshViews();
       }
     });
   };
@@ -149,15 +158,14 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.registerTextDocumentContentProvider("darktrace", new TraceDocuments(() => client)),
     vscode.window.createTreeView("darklangPackages", { treeDataProvider: tree, showCollapseAll: true }),
     vscode.window.createTreeView("darklangChanges", { treeDataProvider: changes }),
-    vscode.window.createTreeView("darklangReview", { treeDataProvider: review }),
-    vscode.window.createTreeView("darklangSecrets", { treeDataProvider: secrets }),
-    vscode.window.createTreeView("darklangTraces", { treeDataProvider: traces }),
+    ...[...views].map(([id, tree]) => vscode.window.createTreeView(id, { treeDataProvider: tree })),
+    vscode.commands.registerCommand("darklang.ui.do", (action) => perform(action, () => client, typeLine)),
     changes,
     tests,
-    vscode.commands.registerCommand("darklang.review.refresh", () => review.refresh()),
-    vscode.commands.registerCommand("darklang.secrets.refresh", () => secrets.refresh()),
-    vscode.commands.registerCommand("darklang.traces.refresh", () => traces.refresh()),
-    vscode.commands.registerCommand("darklang.secrets.set", (s: { name: string }) => typeInTerminal(["secrets", "set", s.name])),
+    vscode.commands.registerCommand("darklang.review.refresh", () => views.get("darklangReview")?.refresh()),
+    vscode.commands.registerCommand("darklang.secrets.refresh", () => views.get("darklangSecrets")?.refresh()),
+    vscode.commands.registerCommand("darklang.traces.refresh", () => views.get("darklangTraces")?.refresh()),
+    vscode.commands.registerCommand("darklang.secrets.set", (s: { id: string }) => typeInTerminal(["secrets", "set", s.id])),
     vscode.commands.registerCommand("darklang.approve", (name: string, rules: string) =>
       typeInTerminal(["permissions", "approve", "--for", name, rules]),
     ),

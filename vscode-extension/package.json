@@ -286,7 +286,7 @@
         },
         {
           "command": "darklang.secrets.set",
-          "when": "view == darklangSecrets && viewItem == secret",
+          "when": "view == darklangSecrets && viewItem =~ /\\bsecret\\b/",
           "group": "inline"
         }
       ],
@@ -414,7 +414,7 @@
         "scheme": "darkfs",
         "formatting": {
           "label": "${path}",
-          "separator": ".",
+          "separator": "/",
           "stripPathStartingSeparator": true,
           "workspaceSuffix": "store"
         }

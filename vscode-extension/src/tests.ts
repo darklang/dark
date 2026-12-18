@@ -29,8 +29,11 @@ export class Tests implements vscode.Disposable {
 
   constructor(private client: () => LanguageClient | undefined) {
     this.controller.resolveHandler = async (item) => {
-      if (!item) await this.loadOwners();
-      else await this.load(item);
+      // a run from a lens may have loaded the owners already; replacing them would orphan
+      // what is loaded under them
+      if (!item) {
+        if (this.controller.items.size === 0) await this.loadOwners();
+      } else await this.load(item);
     };
     this.controller.refreshHandler = async () => {
       this.items.clear();

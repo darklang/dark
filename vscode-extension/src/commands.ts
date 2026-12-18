@@ -28,7 +28,8 @@ export async function openItem(client: Client) {
     pick.busy = true;
     const found: Symbol[] = (await c.sendRequest("workspace/symbol", { query })) ?? [];
     if (mine !== asked) return;
-    pick.items = found.map((s) => ({ label: s.name, description: s.containerName, uri: s.location.uri }));
+    // the server has matched them already, signatures included, so the pick must not filter again
+    pick.items = found.map((s) => ({ label: s.name, description: s.containerName, uri: s.location.uri, alwaysShow: true }));
     pick.busy = false;
   });
   pick.onDidAccept(() => {
