@@ -88,3 +88,70 @@ let main(args: List<String>): Int64 =
   let prefix = List.head(args) |> Option.withDefault("")
   cases(prefix) |> List.iter(fun c -> printLine(Json.serialize<Case>(c)))
   0
+
+
+/// `dark run Darklang.Compiler.Parity.Tests.evalEach <file>`: evaluate each expression of the
+/// JSON list in <file> as `dark eval` does, in one process. One that stops prints
+/// `<index>\terror\t<why>`, and the next goes on.
+let evalEach(args: List<String>): Int64 =
+  let branchId = SCM.Branch.mainBranchId
+  let exprs =
+    List.head(args)
+    |> Option.andThen(fun file -> Cli.File.readText(file) |> Result.toOption)
+    |> Option.andThen(fun text ->
+      Json.parse<List<String>>(text) |> Result.toOption)
+
+  match exprs with
+  | None ->
+    printLine("Usage: evalEach <file of a JSON list of expressions>")
+    1
+  | Some(exprs) ->
+    exprs
+    |> List.indexedMap(fun(i, expr) -> (i, expr))
+    |> List.iter(fun((i, expr)) ->
+      match Cli.Eval.evaluateRaw(
+              None,
+              branchId,
+              expr,
+              [],
+              Cli.Eval.Harmful.Halt) with
+      | Ok(Some(text)) -> printLine(text)
+      | Ok(None) -> ()
+      | Error(err) ->
+        let why = Cli.ExecutionError.formatForTerminal(None, branchId, [], err)
+        printLine($"{display(i)}\terror\t{String.replaceAll(why, "\n", " ")}"))
+
+    0
+
+
+/// `dark run Darklang.Compiler.Parity.Tests.serve <port> <token>`: serve the packages to darkc
+/// as `dark compile` does for each compile, until stopped, so many compiles share one server.
+let serve(args: List<String>): Int64 =
+  let port =
+    List.head(args)
+    |> Option.andThen(fun p -> Int64.parse(p) |> Result.toOption)
+    |> Option.andThen(fun p -> Net.Port.fromInt64(p) |> Result.toOption)
+
+  match port, List.getAt(args, 1) with
+  | Some(p), Some(token) ->
+    let defaults = HttpServer.Config.defaults(p)
+    let config =
+      { defaults with
+          requestTimeoutMs = Some(0)
+          middleware = [ HttpServer.Middleware.standardHeaders() ] }
+
+    let served =
+      HttpServer.serve(
+        config,
+        (fun req ->
+           PackageServer.guardedRouter(SCM.Branch.mainBranchId, token, req)),
+        fun () -> ())
+
+    match served with
+    | Ok(_) -> 0
+    | Error(e) ->
+      printLine(e)
+      1
+  | _ ->
+    printLine("Usage: serve <port> <token>")
+    1
