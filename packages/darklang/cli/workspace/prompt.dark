@@ -338,7 +338,7 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
             inner.cols))
 
         Cli.UI.Layout.at(inner, promptRow, 0, prompt)
-        renderSplash(state, region, inner, promptRow) ])
+        renderSplash(state, inner, promptRow) ])
 
   match treeRegion with
   | Some(tree) ->
