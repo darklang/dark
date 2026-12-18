@@ -200,6 +200,7 @@ let private applyInOrder (pairs : List<PT.PackageOp * string>) : Task<unit> =
 
     let _ =
       Inserts.authorWith
+        store
         PT.BranchId.Main
         "op"
         (fun opId ->
@@ -240,7 +241,7 @@ let private deprecationsSettleByWhenTheyWereSaid =
               (fine, "2026-01-01T00:00:01.000Z")
               (harmful, "2026-01-01T00:00:02.000Z") ]
 
-        let inOrder = Queries.getCurrentDeprecation at fn.hash PT.ItemKind.Fn
+        let inOrder = Queries.getCurrentDeprecation store at fn.hash PT.ItemKind.Fn
         Expect.isSome inOrder "said harmful last, so it is harmful"
 
         // The same two ops, reaching a second store the other way round.
@@ -262,7 +263,8 @@ let private deprecationsSettleByWhenTheyWereSaid =
               (harmful2, "2026-01-01T00:00:02.000Z")
               (fine2, "2026-01-01T00:00:01.000Z") ]
 
-        let reordered = Queries.getCurrentDeprecation at fn2.hash PT.ItemKind.Fn
+        let reordered =
+          Queries.getCurrentDeprecation store at fn2.hash PT.ItemKind.Fn
         Expect.isSome
           reordered
           "and it is still harmful when the older op arrives second"

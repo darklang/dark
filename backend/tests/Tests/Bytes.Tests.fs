@@ -38,6 +38,7 @@ open LibDB.Sqlite
 let private freshState () : RT.ExecutionState =
   let builtins = localBuiltIns pmPT
   Exe.createState
+    store
     builtins
     pmRT
     Exe.noTracing
@@ -306,8 +307,8 @@ let packageBytesInsertLookup =
   testTask "package_blobs: insert then get returns the same bytes" {
     let bytes = [| 10uy; 20uy; 30uy; 40uy; 50uy |]
     let hash = $"test-insert-lookup-{System.Guid.NewGuid()}"
-    PMBytes.insert hash bytes
-    let got = PMBytes.get hash
+    PMBytes.insert store hash bytes
+    let got = PMBytes.get store hash
     Expect.equal got (Some bytes) "get returns bytes for a freshly-inserted hash"
   }
 
@@ -315,16 +316,16 @@ let packageBytesDedupesOnSameHash =
   testTask "package_blobs: second insert under same hash is a no-op" {
     let bytes = [| 1uy; 1uy; 2uy; 3uy; 5uy; 8uy |]
     let hash = $"test-dedup-{System.Guid.NewGuid()}"
-    PMBytes.insert hash bytes
+    PMBytes.insert store hash bytes
     // Different bytes under same hash must be ignored (content-addressing invariant).
-    PMBytes.insert hash [| 99uy; 99uy |]
-    let got = PMBytes.get hash
+    PMBytes.insert store hash [| 99uy; 99uy |]
+    let got = PMBytes.get store hash
     Expect.equal got (Some bytes) "INSERT OR IGNORE preserves the original bytes"
   }
 
 let packageBytesMissingHashReturnsNone =
   testTask "package_blobs: get on a missing hash returns None" {
-    let got = PMBytes.get $"nonexistent-{System.Guid.NewGuid()}"
+    let got = PMBytes.get store $"nonexistent-{System.Guid.NewGuid()}"
     Expect.equal got None "missing hash yields None"
   }
 
@@ -337,14 +338,14 @@ let promotePersistsAndSwaps =
   testTask "promoteBytes: ephemeral -> persistent + row in package_blobs" {
     let payload = uniquePayload "promote-test"
     let ephemeral = Bytes.newEphemeral payload
-    let promoted = Bytes.promote PMBytes.insert ephemeral
+    let promoted = Bytes.promote (PMBytes.insert store) ephemeral
     let expectedHash = Bytes.sha256Hex payload
     match promoted with
     | RT.DBytes(RT.Persistent(h, n)) ->
       Expect.equal h expectedHash "hash matches SHA-256 of bytes"
       Expect.equal n (int64 payload.Length) "length matches"
     | _ -> failtest $"expected Persistent, got {promoted}"
-    let row = PMBytes.get expectedHash
+    let row = PMBytes.get store expectedHash
     Expect.equal row (Some payload) "package_blobs row exists with our bytes"
   }
 
@@ -352,7 +353,7 @@ let promoteThenSerializeRoundtrips =
   testTask "promoteBytes then binary serialize roundtrips cleanly" {
     let payload = uniquePayload "promote-serialize"
     let ephemeral = Bytes.newEphemeral payload
-    let promoted = Bytes.promote PMBytes.insert ephemeral
+    let promoted = Bytes.promote (PMBytes.insert store) ephemeral
     let restored =
       BS.RT.Dval.deserialize "dval" (BS.RT.Dval.serialize "dval" promoted)
     Expect.equal
@@ -366,10 +367,10 @@ let promoteSameBytesTwiceDedups =
     let payload = uniquePayload "dedup-test"
     let eph1 = Bytes.newEphemeral payload
     let eph2 = Bytes.newEphemeral payload
-    let p1 = Bytes.promote PMBytes.insert eph1
-    let p2 = Bytes.promote PMBytes.insert eph2
+    let p1 = Bytes.promote (PMBytes.insert store) eph1
+    let p2 = Bytes.promote (PMBytes.insert store) eph2
     Expect.equal p1 p2 "two promotions of identical bytes share the hash"
-    let row = PMBytes.get (Bytes.sha256Hex payload)
+    let row = PMBytes.get store (Bytes.sha256Hex payload)
     Expect.equal row (Some payload) "row still contains original bytes"
   }
 
@@ -378,7 +379,7 @@ let promotedBytesResolvesViaReadBytes =
     let state = freshState ()
     let payload = uniquePayload "resolve-test"
     let ephemeral = Bytes.newEphemeral payload
-    let promoted = Bytes.promote PMBytes.insert ephemeral
+    let promoted = Bytes.promote (PMBytes.insert store) ephemeral
     let bytes = Bytes.readBytes state (dbytesRef promoted)
     Expect.equal bytes payload "persistent blob resolves back to its bytes"
   }
@@ -545,8 +546,8 @@ let sweepDeletesOrphansButKeepsReferenced =
     let (RT.Hash fakeHashStr) = fakeHash
 
     try
-      PMBytes.insert refHash refBytes
-      PMBytes.insert orphanHash orphanBytes
+      PMBytes.insert store refHash refBytes
+      PMBytes.insert store orphanHash orphanBytes
 
       // Plant a package_value row whose rt_dval references refHash.
       let referencingDval = RT.DBytes(RT.Persistent(refHash, int64 refBytes.Length))
@@ -564,19 +565,19 @@ let sweepDeletesOrphansButKeepsReferenced =
           "rt_dval", Sql.bytes rtDvalBytes
           "value_type", Sql.bytes valueTypeBytes ]
 
-      let deleted = PMBytes.sweepOrphans ()
+      let deleted = PMBytes.sweepOrphans store
       Expect.isGreaterThanOrEqual
         deleted
         1L
         "at least the orphan blob should have been swept"
-      let refStill = PMBytes.get refHash
+      let refStill = PMBytes.get store refHash
       Expect.isSome refStill "referenced blob stays in package_blobs"
-      let orphanStill = PMBytes.get orphanHash
+      let orphanStill = PMBytes.get store orphanHash
       Expect.isNone orphanStill "orphan blob was swept"
     finally
       // Clean up the planted package_values row even on assertion
       // failure — stale rows would poison later tests.
-      Sql.query "DELETE FROM package_values WHERE hash = @hash"
+      Sql.query store "DELETE FROM package_values WHERE hash = @hash"
       |> Sql.parameters [ "hash", Sql.string fakeHashStr ]
       |> Sql.executeStatement
   }
@@ -679,7 +680,7 @@ let byteKeysSurviveSaving =
     for payload in [ [||]; [| 0uy; 255uy; 128uy |]; Array.create 4096 42uy ] do
       let original = Bytes.newEphemeral payload
       let equalCopy = Bytes.newEphemeral (Array.copy payload)
-      let savedKey = Bytes.promote PMBytes.insert original
+      let savedKey = Bytes.promote (PMBytes.insert store) original
       let wrappers : List<RT.Dval -> RT.Dval> =
         [ (fun value -> value)
           (fun value -> RT.DTuple(RT.DUnit, value, []))
@@ -691,13 +692,14 @@ let byteKeysSurviveSaving =
         let entries = RT.DictMap.ofList [ key, RT.DString "found" ]
         let dictionary =
           RT.DDict(RT.Dval.toValueType key, RT.ValueType.Known RT.KTString, entries)
-        let promoted = Bytes.promote PMBytes.insert dictionary
+        let promoted = Bytes.promote (PMBytes.insert store) dictionary
         let restored =
           BS.RT.Dval.deserialize "dval" (BS.RT.Dval.serialize "dval" promoted)
         Expect.isTrue
           (Equals.equals dictionary restored)
           "saving preserves the dictionary"
-        let reflected = RT2DT.Dval.toDT dictionary |> Bytes.promote PMBytes.insert
+        let reflected =
+          RT2DT.Dval.toDT dictionary |> Bytes.promote (PMBytes.insert store)
         let restoredReflection =
           BS.RT.Dval.deserialize "dval" (BS.RT.Dval.serialize "dval" reflected)
           |> RT2DT.Dval.fromDT
@@ -1156,7 +1158,7 @@ let promoteRewritesInsideClosedRegisters =
     let payload = uniquePayload "promote-closure"
     let ephemeral = Bytes.newEphemeral payload
     let dv = fakeAppLambda [ (1, ephemeral) ]
-    let promoted = Bytes.promote PMBytes.insert dv
+    let promoted = Bytes.promote (PMBytes.insert store) dv
     match promoted with
     | RT.DApplicable(RT.AppLambda lambda) ->
       match RT.Captures.toList lambda.closedRegisters with
@@ -1172,7 +1174,7 @@ let promoteRewritesInsideAppNamedFnArgs =
     let payload = uniquePayload "promote-namedfn-args"
     let ephemeral = Bytes.newEphemeral payload
     let dv = fakeAppNamedFn [ ephemeral ]
-    let promoted = Bytes.promote PMBytes.insert dv
+    let promoted = Bytes.promote (PMBytes.insert store) dv
     match promoted with
     | RT.DApplicable(RT.AppNamedFn fn) ->
       match fn.argsSoFar with
@@ -1207,7 +1209,8 @@ let private isStubInt64 (dv : RT.Dval) : bool =
 let prepareStubsTopLevelStream =
   testTask "prepareDvalForStorage: top-level DStream becomes DStreamStub" {
     let state = freshState ()
-    let result = Tracing.prepareDvalForStorage state.blobs.persist (freshStream ())
+    let result =
+      Tracing.prepareDvalForStorage store state.blobs.persist (freshStream ())
     Expect.isTrue (isStubInt64 result) $"expected stub, got {result}"
   }
 
@@ -1219,7 +1222,7 @@ let prepareStubsStreamInsideList =
         RT.ValueType.Unknown,
         RT.Items([ RT.DInt64 1L; freshStream (); RT.DInt64 2L ])
       )
-    let result = Tracing.prepareDvalForStorage state.blobs.persist dv
+    let result = Tracing.prepareDvalForStorage store state.blobs.persist dv
     match result with
     | RT.DList(_, RT.Items([ a; b; c ])) ->
       Expect.equal a (RT.DInt64 1L) "leading sibling preserved"
@@ -1240,7 +1243,7 @@ let prepareStubsStreamInsideRecord =
         [],
         RT.RecordFields.ofList [ ("body", freshStream ()); ("count", RT.DInt64 5L) ]
       )
-    let result = Tracing.prepareDvalForStorage state.blobs.persist dv
+    let result = Tracing.prepareDvalForStorage store state.blobs.persist dv
     match result with
     | RT.DRecord(_, _, _, fields) ->
       let body = RT.RecordFields.tryFind "body" fields |> Option.get
@@ -1256,7 +1259,7 @@ let prepareStubsStreamInsideClosure =
   testTask "prepareDvalForStorage: DStream captured by AppLambda is stubbed" {
     let state = freshState ()
     let dv = fakeAppLambda [ (1, freshStream ()) ]
-    let result = Tracing.prepareDvalForStorage state.blobs.persist dv
+    let result = Tracing.prepareDvalForStorage store state.blobs.persist dv
     match result with
     | RT.DApplicable(RT.AppLambda lambda) ->
       match RT.Captures.toList lambda.closedRegisters with

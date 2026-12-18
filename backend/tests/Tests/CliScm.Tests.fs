@@ -76,6 +76,7 @@ let private archivingABranchCommitsItsEvent =
         // cannot see the archived branch's ops at all, so ask the draft directly.
         let pending =
           Sql.query
+            store
             "SELECT count(*) AS n FROM package_ops
            WHERE commit_hash IS NULL AND branch_id = '00000000-0000-0000-0000-000000000001'"
           |> Sql.executeRow (fun read -> read.int64 "n")
@@ -180,6 +181,7 @@ let private aBranchDiscardLeavesNoDanglingTags =
 
         let dangling =
           Sql.query
+            store
             "SELECT count(*) AS n FROM locations l
            WHERE l.branch_id <> '00000000-0000-0000-0000-000000000001'
              AND NOT EXISTS (SELECT 1 FROM package_ops p
@@ -525,7 +527,7 @@ let private theWorkedExampleWorks =
       // Commit whatever else is uncommitted: the example claims counts ("2 items
       // changed"), which are only about the example if the draft starts empty.
       // Committing is non-destructive; discarding would take other tests' work with it.
-      let _ = LibDB.Inserts.commitAllAsBaseline "worked-example setup"
+      let _ = LibDB.Inserts.commitAllAsBaseline store "worked-example setup"
 
       let! doc = runCli state [ "docs"; "scm" ]
       let steps = parseWorkedExample doc
@@ -831,6 +833,7 @@ let private recordConflict
   (autoResolvedTo : string)
   : unit =
   LibDB.ScmActions.recordConflicts
+    store
     branchId
     [ { LibDB.ScmDetect.Conflict.id = id
         owner = owner
@@ -929,6 +932,7 @@ let private aConflictCloseThatFailsIsReported =
           findPackageFn "Tests.CloseFails.f"
         let other = String.replicate 64 "0"
         LibDB.ScmActions.recordConflicts
+          store
           mainId
           [ { LibDB.ScmDetect.Conflict.id = "ovrfail001"
               owner = "Tests"
@@ -967,7 +971,7 @@ let private aConflictCloseThatFailsIsReported =
         let status () =
           task {
             let rows =
-              Sql.query "SELECT status FROM conflicts WHERE id = 'ovrfail001'"
+              Sql.query store "SELECT status FROM conflicts WHERE id = 'ovrfail001'"
               |> Sql.executeRows (fun read -> read.string "status")
             return String.concat "," rows
           }
@@ -977,7 +981,7 @@ let private aConflictCloseThatFailsIsReported =
         let! afterRetry = status ()
         Expect.equal afterRetry "overridden" "and closes it"
 
-        Sql.query "DELETE FROM conflicts WHERE modules = 'CloseFails'"
+        Sql.query store "DELETE FROM conflicts WHERE modules = 'CloseFails'"
         |> Sql.executeStatement
         do! discardAll state
       })

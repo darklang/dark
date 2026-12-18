@@ -26,8 +26,12 @@ module PackageRefs = LibExecution.PackageRefs
 module C2DT = LibExecution.CommonToDarkTypes
 module PT2DT = LibExecution.ProgramTypesToDarkTypes
 
-let pmPT = LibDB.PackageManager.pt
-let pmRT = LibDB.PackageManager.rt
+/// The test runner's own store. A test that needs another runs an instance of its own
+/// (`Tests.CliInstance`).
+let store : Store = Store.forThisUser ()
+
+let pmPT = LibDB.PackageManager.pt store
+let pmRT = LibDB.PackageManager.rt store
 
 
 /// Output a test provokes on purpose, kept off the test log: run under a state whose `output` is
@@ -58,33 +62,33 @@ type OutputCapture() =
 // --- SQL plumbing, shared by the suites that assert on the store directly --------
 
 /// Run <param sql> against the active store, discarding any result.
-let execSql (sql : string) : unit = Sql.query sql |> Sql.executeStatement
+let execSql (sql : string) : unit = Sql.query store sql |> Sql.executeStatement
 
 /// `execSql` with parameters bound.
 let execSqlP
   (sql : string)
   (ps : List<string * Microsoft.Data.Sqlite.SqliteParameter>)
   : unit =
-  Sql.query sql |> Sql.parameters ps |> Sql.executeStatement
+  Sql.query store sql |> Sql.parameters ps |> Sql.executeStatement
 
 /// Run a one-row scalar query; the single int64 column must be aliased `n`.
 let countSql
   (sql : string)
   (ps : List<string * Microsoft.Data.Sqlite.SqliteParameter>)
   : int64 =
-  Sql.query sql
+  Sql.query store sql
   |> Sql.parameters ps
   |> Sql.executeRow (fun read -> read.int64 "n")
 
 /// What main currently binds <param l> to, if anything.
 let liveBoundHash (l : PT.ItemLocation) : Option<string> =
-  Sql.query (
-    "WITH RECURSIVE chain(bid, depth) AS (SELECT '00000000-0000-0000-0000-000000000001', 0),
+  Sql.query
+    store
+    ("WITH RECURSIVE chain(bid, depth) AS (SELECT '00000000-0000-0000-0000-000000000001', 0),
        layer(branch_id, draft, rank) AS (SELECT bid, 1, 0 FROM chain UNION ALL SELECT bid, 0, 1 FROM chain)
      SELECT l.item_hash FROM locations l JOIN layer y ON y.branch_id = l.branch_id AND y.draft = l.draft
      WHERE l.owner = @o AND l.modules = @m AND l.name = @n AND l.live = 1
-     ORDER BY y.rank LIMIT 1"
-  )
+     ORDER BY y.rank LIMIT 1")
   |> Sql.parameters
     [ "o", Sql.string l.owner
       "m", Sql.string (String.concat "." l.modules)
@@ -244,6 +248,7 @@ let executionStateFor
     // script's own values are.
     let stateWith getValue =
       Exe.createState
+        store
         builtins
         { converted with getValue = getValue }
         Exe.noTracing
@@ -252,7 +257,7 @@ let executionStateFor
         testHost
       // Ordinary tests use allow-all; security tests install narrower access.
       |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
-    let stored = LibDB.PackageManager.rt.getValue
+    let stored = (LibDB.PackageManager.rt store).getValue
     let notStored (RT.Hash h as hash) =
       match stored hash with
       | Some _ -> None
@@ -1408,14 +1413,15 @@ let parsePackageOps (source : string) : Task<List<PT.PackageOp>> =
 let authorIntoMain (source : string) : Task<List<PT.PackageOp>> =
   task {
     let! stabilized = parsePackageOps source
-    LibDB.Queries.ensureAuthoringClockIsCurrent ()
+    LibDB.Queries.ensureAuthoringClockIsCurrent store
     // Match scmAddOps: save reference names before duplicate bodies are combined.
-    let names = LibDB.ReferenceNames.captureForStorage PT.BranchId.Main stabilized
-    let _ = LibDB.Inserts.insertAndApplyOps (stabilized @ names)
+    let names =
+      LibDB.ReferenceNames.captureForStorage store PT.BranchId.Main stabilized
+    let _ = LibDB.Inserts.insertAndApplyOps store (stabilized @ names)
     // The same second step the authoring builtin takes: re-resolve names and recompute
     // SCC-aware hashes now that the new items exist. Skipping it leaves forward
     // references unresolved, so the dependency edges a cascade reads are never written.
-    let _ = LibDB.WipRefresh.refresh pmPT
+    let _ = LibDB.WipRefresh.refresh store pmPT
     return stabilized
   }
 

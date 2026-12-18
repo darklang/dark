@@ -654,7 +654,7 @@ let private predictingState () : Task<RT.ExecutionState> =
         { state with
             fnPurity =
               LibDB.PackagePermissions.purity
-                LibDB.PackagePermissions.Load.fromStore
+                (LibDB.PackagePermissions.Load.fromStore store)
                 state.fns.builtIn
                 state.spread.counts }
   }
@@ -934,13 +934,14 @@ let private storedAsSerial =
     let! instrs =
       instrsFor
         "(let _ = Builtin.testTrace(\"before\") in (let xs = Stdlib.List.map(Stdlib.List.range(1, 40), fun i -> Stdlib.List.fold(Stdlib.List.range(1, 300), i, fun(a, x) -> a + x)) in (let _ = Builtin.testTrace(\"after\") in xs)))"
-    LibDB.Config.set "trace.record" "on"
+    LibDB.Config.set store "trace.record" "on"
     try
       let record (spread : bool) =
         task {
           let traceId = LibExecution.AnalysisTypes.TraceID.create ()
           let tracer =
             LibDB.Tracing.createCliTracer
+              store
               RT.Tracing.defaultCaps
               traceId
               "spread test"
@@ -951,7 +952,7 @@ let private storedAsSerial =
             delta (spreads state) (fun () -> runInstrs traced spread instrs)
           tracer.storeTraceResults traced
           let rows (sql : string) =
-            Sql.query sql
+            Sql.query store sql
             |> Sql.parameters [ "t", Sql.string (string traceId) ]
             |> Sql.executeRows (fun read -> read.string "a", read.int64 "b")
           let loops =
@@ -978,7 +979,7 @@ let private storedAsSerial =
       Expect.equal calls1 calls2 "the same effects, in order"
     finally
       Trace.take () |> ignore<List<string>>
-      LibDB.Config.set "trace.record" "off"
+      LibDB.Config.set store "trace.record" "off"
   }
 
 /// A self tail call and a fold's later steps run in the frame they are in, even while recorded,
@@ -1027,6 +1028,7 @@ let private everyListAndDictTest =
           spread = { state.spread with idleOnly = false } }
     let named =
       Sql.query
+        store
         "SELECT DISTINCT name, item_hash FROM locations
          WHERE owner = 'Darklang' AND modules IN ('Stdlib.List.Tests', 'Stdlib.Dict.Tests')
            AND item_type = 'test' AND live = 1 AND item_hash <> ''"
@@ -1228,12 +1230,14 @@ let private fallbackIsPerProcess =
 
 /// A chunk reads the store only where the spread can check the store's version, as the CLI does.
 let private withStoreVersion (state : RT.ExecutionState) : RT.ExecutionState =
-  { state with host = { state.host with storeVersion = Some DataVersion.current } }
+  { state with
+      host =
+        { state.host with storeVersion = Some(fun () -> DataVersion.current store) } }
 
 let private storeReadsSpread =
   testTask "a body that reads the store spreads and answers as serially" {
     let state = withStoreVersion (executionStateFor pmPT false)
-    LibDB.Config.set "test.spread.read" "a"
+    LibDB.Config.set store "test.spread.read" "a"
     let code =
       "Stdlib.List.map(Stdlib.List.range(1, 30), fun i -> (i, Builtin.testBlockedConfigGet(0, \"test.spread.read\")))"
     let! instrs = instrsFor code
@@ -1242,7 +1246,7 @@ let private storeReadsSpread =
         delta (spreads state) (fun () -> runInstrs state true instrs))
     let! serial = runInstrs state false instrs
     Trace.take () |> ignore<List<string>>
-    LibDB.Config.unset "test.spread.read"
+    LibDB.Config.unset store "test.spread.read"
     Expect.equal started 1L "it spread"
     Expect.equal fellBack 0L "and no chunk fell back"
     Expect.equal (expectOk spread) (expectOk serial) "the same list"
@@ -1256,7 +1260,7 @@ let private commitWhileChunksRead =
   testTask "a commit while chunks read gives an answer a serial run gives" {
     let state = withStoreVersion (executionStateFor pmPT false)
     let key = "test.spread.race"
-    LibDB.Config.set key "old"
+    LibDB.Config.set store key "old"
     Trace.take () |> ignore<List<string>>
     let code =
       $"Stdlib.List.map(Stdlib.List.range(0, 10), fun i -> Builtin.testBlockedConfigGet((if i == 3 then 91 else 0), \"{key}\"))"
@@ -1271,12 +1275,12 @@ let private commitWhileChunksRead =
           while seen < 4 && System.DateTime.UtcNow < deadline do
             seen <- seen + List.length (Trace.take ())
             do! Task.Delay 5
-          LibDB.Config.set key "new"
+          LibDB.Config.set store key "new"
           TestUtils.LibTest.Gates.release 91L
           return! running
         })
     Trace.take () |> ignore<List<string>>
-    LibDB.Config.unset key
+    LibDB.Config.unset store key
     let values =
       match expectOk result with
       | RT.DList(_, RT.Items items) ->
@@ -1299,17 +1303,18 @@ let private storeReadsRecordedAsSerial =
   testTask
     "a recorded run whose chunks read the store logs the reads a serial run logs" {
     let (state : RT.ExecutionState) = withStoreVersion (executionStateFor pmPT false)
-    LibDB.Config.set "test.spread.logged" "a"
+    (LibDB.Config.set store) "test.spread.logged" "a"
     let! instrs =
       instrsFor
         "Stdlib.List.map(Stdlib.List.range(1, 40), fun i -> (let _ = Builtin.testBlockedConfigGet(0, \"test.spread.logged\") in Stdlib.List.fold(Stdlib.List.range(1, 300), i, fun(a, x) -> a + x)))"
-    LibDB.Config.set "trace.record" "on"
+    LibDB.Config.set store "trace.record" "on"
     try
       let record (spread : bool) =
         task {
           let traceId = LibExecution.AnalysisTypes.TraceID.create ()
           let tracer =
             LibDB.Tracing.createCliTracer
+              store
               RT.Tracing.defaultCaps
               traceId
               "spread test"
@@ -1322,6 +1327,7 @@ let private storeReadsRecordedAsSerial =
           tracer.storeTraceResults traced
           let calls =
             Sql.query
+              store
               "SELECT fn_hash AS a, ord AS b FROM trace_fn_calls WHERE trace_id = @t ORDER BY seq"
             |> Sql.parameters [ "t", Sql.string (string traceId) ]
             |> Sql.executeRows (fun read -> read.string "a", read.int64 "b")
@@ -1336,8 +1342,8 @@ let private storeReadsRecordedAsSerial =
       Expect.equal calls1 calls2 "the same reads, in order"
     finally
       Trace.take () |> ignore<List<string>>
-      LibDB.Config.unset "test.spread.logged"
-      LibDB.Config.set "trace.record" "off"
+      LibDB.Config.unset store "test.spread.logged"
+      LibDB.Config.set store "trace.record" "off"
   }
 
 
@@ -1357,22 +1363,23 @@ let valuesLoadWhenTheirWorkCouldSpread =
       { owner = "Test"; modules = [ "SpreadValues" ]; name = "lengths" }
     let (_ : int64) =
       LibDB.Inserts.insertAndApplyOps
+        store
         [ PT.PackageOp.AddValue value
           PT.PackageOp.SetName(location, PT.PackageValue value.hash, None) ]
 
     let (PT.Hash h) = hash
     let read =
-      LibExecution.Execution.packageValues (localBuiltIns pmPT) pmRT testHost
+      LibExecution.Execution.packageValues store (localBuiltIns pmPT) pmRT testHost
     match read (RT.Hash h) with
     | Some { body = RT.DList(_, items) } ->
       Expect.equal (RT.DvalList.length items) 64 "every element"
       Expect.equal (RT.DvalList.head items) (RT.DInt64 400L) "each a length"
     | _ -> failtest "the value was not stored as a list"
 
-    Sql.query "DELETE FROM locations WHERE item_hash = @h"
+    Sql.query store "DELETE FROM locations WHERE item_hash = @h"
     |> Sql.parameters [ "h", Sql.string h ]
     |> Sql.executeStatement
-    Sql.query "DELETE FROM package_values WHERE hash = @h"
+    Sql.query store "DELETE FROM package_values WHERE hash = @h"
     |> Sql.parameters [ "h", Sql.string h ]
     |> Sql.executeStatement
   }
@@ -1390,6 +1397,7 @@ let scriptValuesLoadWhenTheirWorkCouldSpread =
       |> RT.Hash
     let stateWith getValue =
       LibExecution.Execution.createState
+        store
         (localBuiltIns pmPT)
         { pmRT with getValue = getValue }
         LibExecution.Execution.noTracing
@@ -1452,6 +1460,7 @@ let policyAnswersWhenItsWorkCouldSpread =
       { owner = "Test"; modules = [ "SpreadPolicy" ]; name = "first" }
     let (_ : int64) =
       LibDB.Inserts.insertAndApplyOps
+        store
         [ PT.PackageOp.AddFn policy
           PT.PackageOp.SetName(location, PT.PackageFn policy.hash, None) ]
     let (PT.Hash h) = policy.hash
@@ -1462,10 +1471,10 @@ let policyAnswersWhenItsWorkCouldSpread =
     | Some id -> Expect.contains ids id "the policy names a runnable process"
     | None -> failtest "the policy did not answer"
 
-    Sql.query "DELETE FROM locations WHERE item_hash = @h"
+    Sql.query store "DELETE FROM locations WHERE item_hash = @h"
     |> Sql.parameters [ "h", Sql.string h ]
     |> Sql.executeStatement
-    Sql.query "DELETE FROM package_functions WHERE hash = @h"
+    Sql.query store "DELETE FROM package_functions WHERE hash = @h"
     |> Sql.parameters [ "h", Sql.string h ]
     |> Sql.executeStatement
   }

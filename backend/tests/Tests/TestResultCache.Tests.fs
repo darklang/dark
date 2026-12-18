@@ -13,6 +13,8 @@ open Microsoft.Data.Sqlite
 
 module TestResults = LibDB.TestResults
 
+let private store = TestUtils.TestUtils.store
+
 
 /// Verbatim what `Cli.Packages.Test.ensureCache` ran before the table moved into the schema.
 let private oldRunnerDdl =
@@ -57,7 +59,7 @@ let private shapeOf (dbPath : string) : List<string * string * int64 * int64> =
 
 /// The same, in this process's store.
 let private liveShape () : List<string * string * int64 * int64> =
-  LibDB.Sqlite.Sql.query shapeSql
+  LibDB.Sqlite.Sql.query store shapeSql
   |> LibDB.Sqlite.Sql.executeRows (fun read ->
     read.string "name", read.string "type", read.int64 "notnull", read.int64 "pk")
 
@@ -100,10 +102,11 @@ let schemaMatchesWhatTheRunnerCreated =
             "same columns, types, NOT NULLs and primary key as the runner's table"
           // every startup replays the schema's tables against the store it opens
           let schema = schemaSql ()
-          LibDB.Releases.applySchemaTables schema
-          LibDB.Releases.applySchemaTables schema
+          LibDB.Releases.applySchemaTables store schema
+          LibDB.Releases.applySchemaTables store schema
           let opKind =
             LibDB.Sqlite.Sql.query
+              store
               "SELECT COUNT(*) AS n FROM pragma_table_info('package_ops') WHERE name = 'op_kind'"
             |> LibDB.Sqlite.Sql.executeRow (fun read -> read.int64 "n")
           Expect.equal opKind 1L "schema columns exist and tolerate replay"
@@ -119,16 +122,16 @@ let manyMatchesOneAtATime =
     // a branch of its own, so no other test's results are among these
     let key = { key with branch = string (System.Guid.NewGuid()) }
     let other = { key with test = "other-test-hash" }
-    TestResults.put key "\"Passed\""
-    TestResults.put other "{\"Failed\":[[\"no\"]]}"
+    TestResults.put store key "\"Passed\""
+    TestResults.put store other "{\"Failed\":[[\"no\"]]}"
     let keys =
       [ other
         { key with test = "missing" }
         key
         { key with branch = string (System.Guid.NewGuid()) }
         other ]
-    let many = TestResults.getMany keys
-    let single = keys |> List.map TestResults.get
+    let many = TestResults.getMany store keys
+    let single = keys |> List.map (TestResults.get store)
     Expect.equal many single "same answers as one read per key"
     Expect.equal
       many
@@ -138,12 +141,12 @@ let manyMatchesOneAtATime =
         None
         Some "{\"Failed\":[[\"no\"]]}" ]
       "in the order asked"
-    TestResults.put key "{\"Failed\":[[\"no\"]]}"
+    TestResults.put store key "{\"Failed\":[[\"no\"]]}"
     Expect.equal
-      (TestResults.get key)
+      (TestResults.get store key)
       (Some "{\"Failed\":[[\"no\"]]}")
       "storing under the same key replaces the outcome"
-    let none = TestResults.getMany []
+    let none = TestResults.getMany store []
     Expect.equal none [] "no keys, no results"
   }
 

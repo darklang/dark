@@ -56,7 +56,7 @@ let expiredRulesStopApplying =
     let both = Permission.Policy.create [ clock; random ] []
     let expiry name rule until : PolicyStore.Expiry =
       { accountID = None; name = name; rule = rule; until = until }
-    let store : PolicyStore.Store =
+    let store : PolicyStore.Policies =
       { instance = both
         approvals = Map.ofList [ scoped "Me.tick", approval "tick" both "f1" ]
         expiries =
@@ -85,7 +85,7 @@ let policyStoreRoundTripsVersionedPolicies =
       | Ok request -> Permission.Rule.forRequest request
       | Error message -> failtest message
     let stripePolicy = Permission.Policy.create [ stripeRule; exactRule ] []
-    let store : PolicyStore.Store =
+    let store : PolicyStore.Policies =
       { instance =
           Permission.Policy.create
             [ Permission.Rule.Effect Effect.Effect.Clock
@@ -161,7 +161,7 @@ let private withPolicyFile
 let private upgrades
   (file : string)
   (version : int)
-  (check : PolicyStore.Store -> List<string> -> unit)
+  (check : PolicyStore.Policies -> List<string> -> unit)
   =
   let old = System.IO.File.ReadAllBytes file
   withPolicyFile old (fun paths policyDir ->
@@ -285,7 +285,7 @@ let policyStoreRejectsTrailingData =
       PolicyStore.toBytes PolicyStore.empty
       |> fun data -> Array.append data [| 0xFFuy |]
     Expect.throws
-      (fun () -> PolicyStore.fromBytes bytes |> ignore<PolicyStore.Store>)
+      (fun () -> PolicyStore.fromBytes bytes |> ignore<PolicyStore.Policies>)
       "trailing data is malformed"
   }
 
@@ -305,7 +305,7 @@ let policyStoreRejectsOlderFormat =
       (Some older)
       "the version can be named in an unsupported-format error"
     Expect.throws
-      (fun () -> PolicyStore.fromBytes bytes |> ignore<PolicyStore.Store>)
+      (fun () -> PolicyStore.fromBytes bytes |> ignore<PolicyStore.Policies>)
       "older bytes are never reinterpreted"
     Expect.isNone
       (PolicyStore.storedVersion [| 1uy; 2uy; 3uy |])
@@ -568,7 +568,7 @@ let reapprovingOneRootLeavesOthersStale =
   test "re-approving one root under a new fingerprint leaves the others stale" {
     let root fp hash = approval hash Permission.Policy.allowAll fp
     // A and B both approved under f1; the runtime is now f2 (both stale).
-    let store : PolicyStore.Store =
+    let store : PolicyStore.Policies =
       { PolicyStore.empty with
           approvals =
             Map.ofList [ scoped "A", root "f1" "A"; scoped "B", root "f1" "B" ] }

@@ -36,6 +36,7 @@ open TestUtils.TestUtils
 /// `package_ops`, and emptying the log without emptying it leaves that claim false.
 let private tablesWithOpId () : Task<List<string>> =
   Sql.query
+    store
     """
     SELECT m.name AS name
     FROM sqlite_master m
@@ -73,7 +74,7 @@ let purgeTablesAllExist =
     // mid-migration and wrong as a permanent state, because the rows it meant to delete stop being deleted
     // and nothing says so.
     let present =
-      Sql.query "SELECT name FROM sqlite_master WHERE type = 'table'"
+      Sql.query store "SELECT name FROM sqlite_master WHERE type = 'table'"
       |> Sql.executeRows (fun read -> read.string "name")
 
     let ghosts = Purge.tables |> List.filter (fun t -> not (List.contains t present))
@@ -128,6 +129,7 @@ let hashCoupledTablesAreClassified =
     "every table naming the log by hash is either purged or a declared survivor" {
     let withHash =
       Sql.query
+        store
         """
         SELECT DISTINCT m.name AS name
         FROM sqlite_master m
@@ -252,7 +254,7 @@ let everyDeclaredTableExists =
     Expect.isNonEmpty declared "the schema directory declares tables"
 
     let present =
-      Sql.query "SELECT name FROM sqlite_master WHERE type = 'table'"
+      Sql.query store "SELECT name FROM sqlite_master WHERE type = 'table'"
       |> Sql.executeRows (fun read -> read.string "name")
 
     let missing = declared |> List.filter (fun t -> not (List.contains t present))
@@ -285,7 +287,7 @@ let seedExportCarriesTheWalAndLeavesIt =
 
     try
       Expect.equal
-        (Backup.toTestBaseline currentDbPath source)
+        (Backup.toTestBaseline store.path source)
         (Ok())
         "a full-schema store to export"
 

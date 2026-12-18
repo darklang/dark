@@ -25,14 +25,14 @@ open TestUtils.TestUtils
 /// thousand builtins every time it is called. Nothing here varies between tests: they all
 /// drive the same store through `LibDB.PackageManager.pt`, which is itself a singleton.
 let private cliBuiltins : Lazy<RT.Builtins> =
-  lazy (Builtins.CliHost.Libs.Cli.builtinsToUse ())
+  lazy (Builtins.CliHost.Libs.Cli.builtinsToUse store)
 
 let private buildState (policyDirectory : string) : Task<RT.ExecutionState> =
   task {
     let builtins = cliBuiltins.Force()
     // Reuse the CLI's compiled functions and evaluated values. The generic
     // PT-to-RT adapter recompiles on every fetch, making checker tests much slower.
-    let pmRT = LibDB.PackageManager.rt
+    let pmRT = LibDB.PackageManager.rt store
 
     let notify
       (_state : RT.ExecutionState)
@@ -91,12 +91,19 @@ let private buildState (policyDirectory : string) : Task<RT.ExecutionState> =
     LibDB.PolicyStore.seedInstanceIfMissing host.protectedPaths testInstancePolicy
     |> ignore<List<string>>
 
-    let bundled = LibDB.ProgramTypes.Fn.ownedBy "Darklang"
+    let bundled = LibDB.ProgramTypes.Fn.ownedBy store "Darklang"
 
     return
       { Exe.setInstancePolicy
           LibExecution.Permissions.Policy.allowAll
-          (Exe.createState builtins pmRT Exe.noTracing sendException notify host) with
+          (Exe.createState
+            store
+            builtins
+            pmRT
+            Exe.noTracing
+            sendException
+            notify
+            host) with
           canManagePolicies = true
           isBundledPackageFn = fun (RT.Hash h) -> bundled h }
   }
@@ -435,7 +442,8 @@ let loopDriver (state : RT.ExecutionState) : LoopDriver =
     state =
       { state with
           host =
-            { state.host with storeVersion = Some LibDB.Sqlite.DataVersion.current } } }
+            { state.host with
+                storeVersion = Some(fun () -> LibDB.Sqlite.DataVersion.current store) } } }
 
 /// Run the package fn at dotted <param name> as a process on the driver's scheduler.
 let stepOn (d : LoopDriver) (name : string) (args : List<RT.Dval>) : Task<RT.Dval> =
@@ -520,7 +528,7 @@ let cliTest (name : string) (body : Target -> Task<unit>) : Test =
     testTask name {
       do! withState body
       Expect.equal
-        (LibDB.StoreHealth.counts ()).danglingBindings
+        (LibDB.StoreHealth.counts store).danglingBindings
         0L
         "no name is bound to a hash with no body"
     }
@@ -604,13 +612,13 @@ let cliTestOnMain (name : string) (body : Target -> Task<unit>) : Test =
 let cliTestWithFreshTraces (name : string) (body : Target -> Task<unit>) : Test =
   cliTest name (fun state ->
     task {
-      LibDB.Config.set "trace.record" "on"
+      LibDB.Config.set store "trace.record" "on"
       try
         // Recording is already on, so this clears the delete's own trace along with the rest.
         let! _ = runCli state [ "traces"; "delete"; "--all"; "--yes" ]
         do! body state
       finally
-        LibDB.Config.set "trace.record" "off"
+        LibDB.Config.set store "trace.record" "off"
     })
 
 

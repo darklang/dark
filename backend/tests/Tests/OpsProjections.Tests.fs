@@ -79,7 +79,7 @@ let sourceRefsBeforeLowering =
   }
 
 let private countRows (table : string) : Task<int64> =
-  Sql.query $"SELECT COUNT(*) as n FROM {table}"
+  Sql.query store $"SELECT COUNT(*) as n FROM {table}"
   |> Sql.executeRow (fun read -> read.int64 "n")
   |> Task.FromResult
 
@@ -90,9 +90,9 @@ let removedPackageRefs =
     let removed = "type/Tests.RemovedDeclaration"
     let optionHash = PackageRefs.Type.Stdlib.option ()
     let retained =
-      LibDB.PackageRefsGenerator.retainStoredReferences (
-        Map.ofList [ alias, optionHash; removed, String.replicate 64 "0" ]
-      )
+      LibDB.PackageRefsGenerator.retainStoredReferences
+        store
+        (Map.ofList [ alias, optionHash; removed, String.replicate 64 "0" ])
     Expect.equal
       retained
       (Map.ofList [ alias, optionHash ])
@@ -106,7 +106,7 @@ let removedPackageRefs =
 let private itemHashes () : Task<string> =
   task {
     let q (table : string) =
-      Sql.query $"SELECT hash FROM {table} ORDER BY hash"
+      Sql.query store $"SELECT hash FROM {table} ORDER BY hash"
       |> Sql.executeRows (fun read -> read.string "hash")
     let fns = q "package_functions"
     let typs = q "package_types"
@@ -131,6 +131,7 @@ let private bindingFingerprint () : Task<string> =
   task {
     let locs =
       Sql.query
+        store
         """
         SELECT owner, modules, name, item_hash, (live = 0) AS gone,
                COALESCE(previous, '') AS prev
@@ -151,6 +152,7 @@ let private bindingFingerprint () : Task<string> =
 
     let deps =
       Sql.query
+        store
         """
         SELECT item_hash,
                COALESCE(depends_on_owner, '') AS o,
@@ -180,7 +182,7 @@ let refoldReproducesBindings =
     let! (before : string) = bindingFingerprint ()
     Expect.isFalse (before = "") "there are bindings to compare (not a vacuous test)"
 
-    let reapplied = Seed.rebuildProjections ()
+    let reapplied = Seed.rebuildProjections store
     Expect.isTrue (reapplied > 0L) "the log was actually re-folded"
 
     let! (after : string) = bindingFingerprint ()
@@ -200,7 +202,7 @@ let rebuildIsDeterministic =
     let! blobsBefore = countRows "package_blobs"
 
     // drop the regenerable projections + re-fold the entire op log
-    let reapplied = Seed.rebuildProjections ()
+    let reapplied = Seed.rebuildProjections store
     Expect.isTrue (reapplied > 0L) "ops were re-folded"
     let! fns1 = countRows "package_functions"
     let! locs1 = countRows "locations"
@@ -210,7 +212,7 @@ let rebuildIsDeterministic =
 
     // a SECOND rebuild reproduces the EXACT same projections — the rebuild is a deterministic function of the
     // op log. (Robust to other tests mutating the shared DB: we compare two rebuilds of the *current* log.)
-    let _ = Seed.rebuildProjections ()
+    let _ = Seed.rebuildProjections store
     let! fns2 = countRows "package_functions"
     let! locs2 = countRows "locations"
     let! fp2 = itemHashes ()
@@ -287,7 +289,7 @@ let opHashingIsStable =
 let opIdIsItsContentHash =
   testTask "every op's stored id is the first 16 bytes of its content hash" {
     let rows =
-      Sql.query "SELECT id, op_blob FROM package_ops"
+      Sql.query store "SELECT id, op_blob FROM package_ops"
       |> Sql.executeRows (fun read -> (read.uuid "id", read.bytes "op_blob"))
 
     Expect.isGreaterThan (List.length rows) 0 "there are ops to check"
@@ -350,7 +352,7 @@ let durableReleaseCarriesForward =
     execSql
       "CREATE INDEX IF NOT EXISTS idx_release_migration_demo ON package_ops(origin_ts)"
 
-    let _ = Seed.rebuildProjections ()
+    let _ = Seed.rebuildProjections store
 
     let! opsAfter = countRows "package_ops"
     let! blobsAfter = countRows "package_blobs"
@@ -371,6 +373,7 @@ let durableReleaseCarriesForward =
 
     let idxExists =
       Sql.query
+        store
         "SELECT COUNT(*) as n FROM sqlite_master WHERE type='index' AND name='idx_release_migration_demo'"
       |> Sql.executeRow (fun read -> read.int64 "n")
     Expect.equal idxExists 1L "the Release's schema change actually landed"
@@ -383,11 +386,11 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
   testTask "invalid and protected reference snapshots are rejected before storage" {
     let location : PT.ItemLocation =
       { owner = "Darklang"; modules = [ "Stdlib"; "List" ]; name = "head" }
-    let hash = LibDB.ProgramTypes.Fn.find PT.BranchId.Main location
+    let hash = LibDB.ProgramTypes.Fn.find store PT.BranchId.Main location
     let hash =
       hash |> Option.defaultWith (fun () -> failtest "missing List.head fixture")
     let target = PT.PackageFn hash
-    let names = LibDB.ReferenceNamesContent.storedNames target
+    let names = LibDB.ReferenceNamesContent.storedNames store target
     let names =
       names |> Option.defaultWith (fun () -> failtest "missing head content")
     Expect.isNonEmpty names "the fixture has references to validate"
@@ -423,6 +426,7 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
       )
     let valid =
       LibDB.ReferenceNamesContent.validate
+        store
         [ PT.PackageOp.Rename(
             own,
             ownNew,
@@ -432,12 +436,13 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
           )
           restore own names ]
     Expect.isNone valid "valid rename and restore snapshots pass validation"
-    let validProtected = LibDB.ReferenceNamesContent.validate [ protectedOp ]
+    let validProtected = LibDB.ReferenceNamesContent.validate store [ protectedOp ]
     Expect.isNone
       validProtected
       "content validation leaves reserved-owner policy to the write paths"
     let branch = PT.BranchId.Id(System.Guid.NewGuid())
     LibDB.Branches.registerIfNew
+      store
       branch
       ("snapshot-validation-" + branch.Guid.ToString("N"))
       PT.BranchId.Main
@@ -474,11 +479,11 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
         protectedOverride
         PT.PackageOp.Unbind(PT.PackageLocation.Fn location, None)
         PT.PackageOp.SetName(location, target, None) ] do
-      let result = LibDB.Inserts.insertUntrustedOps PT.BranchId.Main [ op ]
+      let result = LibDB.Inserts.insertUntrustedOps store PT.BranchId.Main [ op ]
       match result with
       | Error _ -> ()
       | Ok _ -> failtest "invalid reference metadata was accepted"
-      let onBranch = LibDB.Inserts.insertUntrustedOps branch [ op ]
+      let onBranch = LibDB.Inserts.insertUntrustedOps store branch [ op ]
       match onBranch with
       | Error _ -> ()
       | Ok _ -> failtest "a branch write accepted invalid reference metadata"
@@ -486,7 +491,7 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
       PT.PackageOp.SetReferenceNames(location, target, [], None)
     do!
       expectRejected "propagation still validates declaration content" (fun () ->
-        LibDB.Inserts.authorOn branch "propagation" [ invalidPropagation ])
+        LibDB.Inserts.authorOn store branch "propagation" [ invalidPropagation ])
     let! after = countRows "package_ops"
     Expect.equal after before "rejected snapshots never enter the log"
     let trusted =
@@ -496,7 +501,7 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
         names,
         Some(branch.Guid.ToString("N"))
       )
-    let inserted = LibDB.Inserts.authorOn branch "propagation" [ trusted ]
+    let inserted = LibDB.Inserts.authorOn store branch "propagation" [ trusted ]
     Expect.equal
       inserted
       1L
@@ -504,9 +509,10 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
     let trustedId = LibDB.Inserts.computeOpHash trusted
     let parameters = [ [ "id", Sql.uuid trustedId ] ]
     Sql.executeTransactionSync
+      store
       [ "DELETE FROM package_ops WHERE id = @id", parameters ]
     |> ignore<List<int>>
-    Sql.query "DELETE FROM branches WHERE id = @id"
+    Sql.query store "DELETE FROM branches WHERE id = @id"
     |> Sql.parameters [ "id", Sql.string (string branch) ]
     |> Sql.executeStatement
   }
@@ -522,8 +528,9 @@ let committedBindingsSurviveMainDraftSuppression =
     let draft = PT.PackageOp.SetName(location, target "c", None)
     let incoming = PT.PackageOp.SetName(location, target "b", None)
     let write stamp committed op =
-      LibDB.Inserts.inTransaction (fun ctx ->
+      LibDB.Inserts.inTransaction store (fun ctx ->
         LibDB.Inserts.storeAndFoldOn
+          store
           ctx
           PT.BranchId.Main
           "op"
@@ -538,9 +545,9 @@ let committedBindingsSurviveMainDraftSuppression =
     let committedHash () =
       task {
         let rows =
-          LibDB.ScmBindings.query (
-            LibDB.ScmBindings.CommittedAt(PT.BranchId.Main, [ name ])
-          )
+          LibDB.ScmBindings.query
+            store
+            (LibDB.ScmBindings.CommittedAt(PT.BranchId.Main, [ name ]))
         return rows |> List.tryHead |> Option.map _.hash
       }
     let! committed = committedHash ()
@@ -558,32 +565,34 @@ let committedBindingsSurviveMainDraftSuppression =
     | other -> failtestf "unexpected committed binding: %A" other
     for op in [ baseline; draft; incoming ] do
       Sql.query
+        store
         "DELETE FROM locations WHERE op_id = @id; DELETE FROM package_ops WHERE id = @id"
       |> Sql.parameters
         [ "id", Sql.string (string (LibDB.Inserts.computeOpHash op)) ]
       |> Sql.executeStatement
-    LibDB.Caching.invalidateAll ()
+    LibDB.Caching.invalidateAll store
   }
 
 let schemaColumnAdditionsAreRepeatable =
   testTask "dated schema column additions preserve rows and can run twice" {
     Sql.query
+      store
       "CREATE TABLE schema_column_test (id INTEGER PRIMARY KEY); INSERT INTO schema_column_test VALUES (1)"
     |> Sql.executeStatement
     try
       let schema =
         "ALTER TABLE schema_column_test ADD COLUMN kind TEXT NOT NULL DEFAULT 'unknown';
          CREATE INDEX IF NOT EXISTS idx_schema_column_test_kind ON schema_column_test(kind);"
-      LibDB.Releases.applySchemaTables schema
-      LibDB.Releases.applySchemaIndexes schema
-      LibDB.Releases.applySchemaTables schema
-      LibDB.Releases.applySchemaIndexes schema
+      LibDB.Releases.applySchemaTables store schema
+      LibDB.Releases.applySchemaIndexes store schema
+      LibDB.Releases.applySchemaTables store schema
+      LibDB.Releases.applySchemaIndexes store schema
       let kind =
-        Sql.query "SELECT kind FROM schema_column_test WHERE id = 1"
+        Sql.query store "SELECT kind FROM schema_column_test WHERE id = 1"
         |> Sql.executeRow (fun r -> r.string "kind")
       Expect.equal kind "unknown" "the existing row survives with its column default"
     finally
-      Sql.query "DROP TABLE schema_column_test" |> Sql.executeStatement
+      Sql.query store "DROP TABLE schema_column_test" |> Sql.executeStatement
   }
 
 
@@ -601,7 +610,7 @@ let operationKindsBackfillFromTheLog =
         None
       )
     let blob = LibSerialization.Binary.Serialization.PT.PackageOp.serialize id op
-    Sql.query
+    (Sql.query store)
       "INSERT INTO package_ops (id, branch_id, authored_on, op_blob, origin_ts)
        VALUES (@id, @main, @main, @blob, '2026-11-03T00:00:00.000Z')"
     |> Sql.parameters
@@ -610,15 +619,15 @@ let operationKindsBackfillFromTheLog =
         "main", Sql.string (string PT.BranchId.Main) ]
     |> Sql.executeStatement
     try
-      LibDB.Releases.runPending ()
+      LibDB.Releases.runPending store
       // Simulate an operation that becomes readable after the migration was
       // recorded. Startup must classify it without rerunning that migration.
-      Sql.query "UPDATE package_ops SET op_kind = 'unknown' WHERE id = @id"
+      Sql.query store "UPDATE package_ops SET op_kind = 'unknown' WHERE id = @id"
       |> Sql.parameters [ "id", Sql.uuid id ]
       |> Sql.executeStatement
-      LibDB.Releases.runPending ()
+      LibDB.Releases.runPending store
       let (kind, stored) =
-        Sql.query "SELECT op_kind, op_blob FROM package_ops WHERE id = @id"
+        Sql.query store "SELECT op_kind, op_blob FROM package_ops WHERE id = @id"
         |> Sql.parameters [ "id", Sql.uuid id ]
         |> Sql.executeRow (fun r -> r.string "op_kind", r.bytes "op_blob")
       Expect.equal kind "reference-names" "old rows become discoverable by kind"
@@ -627,7 +636,7 @@ let operationKindsBackfillFromTheLog =
         blob
         "classification never rewrites the canonical operation"
     finally
-      Sql.query "DELETE FROM package_ops WHERE id = @id"
+      Sql.query store "DELETE FROM package_ops WHERE id = @id"
       |> Sql.parameters [ "id", Sql.uuid id ]
       |> Sql.executeStatement
   }
@@ -635,9 +644,10 @@ let operationKindsBackfillFromTheLog =
 
 let unreadableReferenceMetadataIsRetained =
   testTask "reference-name reads skip unreadable operations without deleting them" {
-    let before = LibDB.ReferenceNames.load PT.BranchId.Main
+    let before = LibDB.ReferenceNames.load store PT.BranchId.Main
     let id = System.Guid.NewGuid()
     Sql.query
+      store
       "INSERT INTO package_ops (id, branch_id, authored_on, op_blob, op_kind, origin_ts)
        VALUES (@id, @main, @main, @blob, 'rename', '2026-11-03T00:00:00.000Z')"
     |> Sql.parameters
@@ -646,21 +656,21 @@ let unreadableReferenceMetadataIsRetained =
         "main", Sql.string (string PT.BranchId.Main) ]
     |> Sql.executeStatement
     try
-      let after = LibDB.ReferenceNames.load PT.BranchId.Main
+      let after = LibDB.ReferenceNames.load store PT.BranchId.Main
       Expect.equal
         after
         before
         "an unreadable operation leaves known reference names intact"
       let retained =
-        Sql.query "SELECT 1 FROM package_ops WHERE id = @id"
+        Sql.query store "SELECT 1 FROM package_ops WHERE id = @id"
         |> Sql.parameters [ "id", Sql.uuid id ]
         |> Sql.executeExists
       Expect.isTrue retained "the original operation stays in the log"
     finally
-      Sql.query "DELETE FROM package_ops WHERE id = @id"
+      Sql.query store "DELETE FROM package_ops WHERE id = @id"
       |> Sql.parameters [ "id", Sql.uuid id ]
       |> Sql.executeStatement
-      LibDB.Caching.invalidateAll ()
+      LibDB.Caching.invalidateAll store
   }
 
 /// The fold's mark counts an op applied only once something folded it: an op still waiting when an
@@ -671,6 +681,7 @@ let appliedMarkCoversOnlyWhatFolded =
       task {
         let id = System.Guid.NewGuid()
         Sql.query
+          store
           "INSERT INTO package_ops (id, branch_id, authored_on, op_blob, origin_ts)
            VALUES (@id, @main, @main, @blob, '2026-11-09T00:00:00.000Z')"
         |> Sql.parameters
@@ -682,12 +693,13 @@ let appliedMarkCoversOnlyWhatFolded =
       }
     let applied (id : System.Guid) : bool =
       Sql.query
+        store
         $"SELECT 1 FROM package_ops WHERE id = @id AND {LibDB.AppliedOps.isApplied}"
       |> Sql.parameters [ "id", Sql.uuid id ]
       |> Sql.executeExists
-    let run (sql : string) = Sql.query sql |> Sql.executeStatement
+    let run (sql : string) = Sql.query store sql |> Sql.executeStatement
     let remove (id : System.Guid) =
-      Sql.query "DELETE FROM package_ops WHERE id = @id"
+      Sql.query store "DELETE FROM package_ops WHERE id = @id"
       |> Sql.parameters [ "id", Sql.uuid id ]
       |> Sql.executeStatement
 
@@ -772,6 +784,7 @@ let noCanonicalInDropSet =
     // list is checked against the schema before it is used.
     let live =
       Sql.query
+        store
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
       |> Sql.executeRows (fun read -> read.string "name")
     let missing = canonical |> List.filter (fun t -> not (List.contains t live))

@@ -1250,7 +1250,7 @@ let private previewOfAServedRequest =
         // `cliTest` leaves the suite default, which is `off`; `cliTestWithFreshTraces` is the
         // harness that sets a rung. This test is about what a recorded trace can show, so it
         // needs one.
-        LibDB.Config.set "trace.record" "on"
+        LibDB.Config.set store "trace.record" "on"
         try
           do! author "Tests.PrevHttp.page" "(): String = \"hello\""
           do!
@@ -1289,7 +1289,7 @@ let private previewOfAServedRequest =
                     "the handler's own call, with the value that request produced"
                 })
         finally
-          LibDB.Config.set "trace.record" "off"
+          LibDB.Config.set store "trace.record" "off"
       })
 
 
@@ -1914,11 +1914,11 @@ let private pollIgnoresAnOpUntilItIsApplied =
                  "op_blob", Sql.bytes blob
                  "ts", Sql.string (LibDB.Inserts.nextOriginTs ())
                  "since", Sql.string since ] ]))
-        statements |> Sql.executeTransactionSync |> ignore<List<int>>
+        statements |> Sql.executeTransactionSync store |> ignore<List<int>>
 
         let! watch = pollQuiet state watch
 
-        let _ = LibDB.Seed.applyUnappliedOps ()
+        let _ = LibDB.Seed.applyUnappliedOps store
 
         let! (_, change) = pollChange state watch "the folded op was not reported"
         let! names =
@@ -2328,7 +2328,7 @@ let private liveValuesStayBounded =
       let! out = runCli target [ "eval"; "Tests.LiveBound.inc(41)" ]
       Expect.stringContains out "42" "the call ran"
       // pin the recorded duration: the limits are the point, not how fast this box ran it
-      Sql.query "UPDATE traces SET duration_ms = 10" |> Sql.executeStatement
+      Sql.query store "UPDATE traces SET duration_ms = 10" |> Sql.executeStatement
 
       let within (ms : string) (fns : string) =
         $"""match Darklang.LanguageTools.Live.Values.newestRun(Darklang.SCM.Branch.mainBranchId, Darklang.LanguageTools.ProgramTypes.ItemLocation {{ owner = "Tests", modules = ["LiveBound"], name = "inc" }}) with

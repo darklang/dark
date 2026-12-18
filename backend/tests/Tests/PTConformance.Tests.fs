@@ -16,6 +16,8 @@ open Prelude
 
 module PT = LibExecution.ProgramTypes
 
+let private store = TestUtils.TestUtils.store
+
 let private isRecord (t : System.Type) = Reflection.FSharpType.IsRecord t
 let private isUnion (t : System.Type) = Reflection.FSharpType.IsUnion t
 
@@ -204,7 +206,7 @@ let conformance =
 
     for (name, hash) in pinned do
       if not (Map.containsKey name accepted) then
-        let darkType = LibDB.ProgramTypes.Type.get (PT.Hash hash)
+        let darkType = LibDB.ProgramTypes.Type.get store (PT.Hash hash)
 
         match darkType, findFsharp fsharpTypes name with
         | None, _ ->

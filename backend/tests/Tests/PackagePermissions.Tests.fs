@@ -13,6 +13,8 @@ module PT = LibExecution.ProgramTypes
 module PackagePermissions = LibDB.PackagePermissions
 module RT = LibExecution.RuntimeTypes
 
+let private store = TestUtils.TestUtils.store
+
 let private only (item : 'a) : Permission.Scope<'a> = Permission.Scope.Only item
 
 /// A `Unit -> BigInt` package fn with the given body.
@@ -1067,7 +1069,7 @@ module OpenEffects =
 let effectReasonsFollowDependencies =
   testTask "effect explanations retain call paths and incompleteness" {
     let (result : Requirements.Result), reasons =
-      PackagePermissions.explain loadFromUniverse testEffects "caller"
+      PackagePermissions.explain store loadFromUniverse testEffects "caller"
     Expect.isTrue result.complete "known calls remain complete"
     Expect.equal
       (reasons |> List.map fst |> Set.ofList)
@@ -1084,7 +1086,7 @@ let effectReasonsFollowDependencies =
         "ends at effect"
     | None -> failtest "missing clock explanation"
     let (dynamic : Requirements.Result), _ =
-      PackagePermissions.explain loadFromUniverse testEffects "dynamic"
+      PackagePermissions.explain store loadFromUniverse testEffects "dynamic"
     Expect.isFalse dynamic.complete "unknown callbacks stay visible"
   }
 
@@ -1103,12 +1105,12 @@ let cliRaiseSitesAreListed =
       (TestUtils.TestUtils.builtins TestUtils.TestUtils.pmPT).fns
       |> Seq.map (fun (KeyValue(k, b)) -> (k.name, k.version), b.callEffects)
       |> Map.ofSeq
-    let names = LibDB.Raises.allFnNames ()
+    let names = LibDB.Raises.allFnNames store
     let closure =
       LibDB.RaiseSites.closure
         LibConfig.Dirs.sourceRootDir
         names
-        PackagePermissions.Load.fromStore
+        (PackagePermissions.Load.fromStore store)
     let found =
       (LibDB.RaiseSites.find
         LibDB.RaiseSites.isLibrary
@@ -1142,7 +1144,7 @@ let kernelAndStoreAgree =
       |> Seq.collect (fun b -> b.fns.Keys)
       |> Seq.map (fun (k : RT.FQFnName.Builtin) -> $"{k.name}_v{k.version}")
       |> Set.ofSeq
-    let found = LibDB.KernelStore.check registered
+    let found = LibDB.KernelStore.check store registered
     if
       not (List.isEmpty found.unboundRefs && List.isEmpty found.missingBuiltins)
     then

@@ -9,6 +9,8 @@ module RT = LibExecution.RuntimeTypes
 open Tests.CliTestHarness
 open Tests.CliDsl
 
+let private store = TestUtils.TestUtils.store
+
 let refreshedRenameSnapshotsSurviveAProjectionRebuild =
   // This rebuilds the shared store, so parallel readers must finish first.
   testSequenced
@@ -25,20 +27,20 @@ let refreshedRenameSnapshotsSurviveAProjectionRebuild =
             "Tests.RefreshLog.caller"
             "(): Int64 = Tests.RefreshLog.foo() + Tests.RefreshLog.later()"
         do! run state [ "rename"; "Tests.RefreshLog.foo"; "Tests.RefreshLog.bar" ]
-        let before = LibDB.Queries.getDraftOps ()
+        let before = LibDB.Queries.getDraftOps store
         let rename =
           before
           |> List.find (function
             | LibExecution.ProgramTypes.PackageOp.Rename _ -> true
             | _ -> false)
           |> Option.defaultWith (fun () -> failtest "expected a draft rename")
-        let stamps = LibDB.Queries.getWipOpOriginTs ()
+        let stamps = LibDB.Queries.getWipOpOriginTs store
         let stamp = Map.find (LibDB.Inserts.computeOpHash rename) stamps
         Expect.isSome stamp "the rename has an authoring time"
         // This new binding must stay after the rename, even if refreshing the rename changes its ID.
         do! fn state "Tests.RefreshLog.foo" "(): Int64 = 86809"
         do! fn state "Tests.RefreshLog.later" "(): Int64 = 2"
-        let after = LibDB.Queries.getDraftOps ()
+        let after = LibDB.Queries.getDraftOps store
         let updated =
           after
           |> List.find (function
@@ -49,13 +51,13 @@ let refreshedRenameSnapshotsSurviveAProjectionRebuild =
           updated
           rename
           "refresh updates the snapshot's caller version"
-        let stamps = LibDB.Queries.getWipOpOriginTs ()
+        let stamps = LibDB.Queries.getWipOpOriginTs store
         Expect.equal
           (Map.find (LibDB.Inserts.computeOpHash updated) stamps)
           stamp
           "the renamed op keeps its authoring time"
-        let _ = LibDB.Seed.rebuildProjections ()
-        let invalid = LibDB.ReferenceNamesContent.validate after
+        let _ = LibDB.Seed.rebuildProjections store
+        let invalid = LibDB.ReferenceNamesContent.validate store after
         Expect.isNone
           invalid
           "all snapshots still have matching content after rebuilding from the canonical log"

@@ -683,11 +683,12 @@ let private traceCarriesProcessAndSeq =
               if n == 0 then () else (record(n)
                                       loop(n - 1))
             loop(20))"""
-    LibDB.Config.set "trace.record" "on"
+    LibDB.Config.set store "trace.record" "on"
     try
       let traceId = LibExecution.AnalysisTypes.TraceID.create ()
       let tracer =
         LibDB.Tracing.createCliTracer
+          store
           RT.Tracing.defaultCaps
           traceId
           "scheduler test"
@@ -707,6 +708,7 @@ let private traceCarriesProcessAndSeq =
             tracer.storeTraceResults traced
             let rows =
               Sql.query
+                store
                 "SELECT process_id, seq, ord FROM trace_fn_calls
                  WHERE trace_id = @t ORDER BY seq"
               |> Sql.parameters [ "t", Sql.string (string traceId) ]
@@ -736,7 +738,7 @@ let private traceCarriesProcessAndSeq =
           })
     finally
       Trace.take () |> ignore<List<string>>
-      LibDB.Config.set "trace.record" "off"
+      LibDB.Config.set store "trace.record" "off"
   }
 
 

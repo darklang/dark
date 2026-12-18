@@ -167,9 +167,9 @@ let fns () : List<BuiltInFn> =
         "Blocks until the test releases the gate, then reads a config key."
       fn =
         (function
-        | _, _, _, [| DInt64 n; DString key |] ->
+        | exeState, _, _, [| DInt64 n; DString key |] ->
           if n <> 0L then (Gates.wait n).Wait()
-          let value = LibDB.Config.get key
+          let value = LibDB.Config.get exeState.store key
           Trace.record (Option.defaultValue "-" value)
           Dval.option KTString (Option.map DString value)
         | _ -> incorrectArgs ())
