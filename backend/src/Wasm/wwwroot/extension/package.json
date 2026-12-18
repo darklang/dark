@@ -5,32 +5,71 @@
   "publisher": "darklang",
   "version": "0.0.1",
   "license": "Apache-2.0",
-  "engines": { "vscode": "^1.90.0" },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
   "browser": "./extension.js",
-  "activationEvents": ["onFileSystem:darkfs", "onStartupFinished"],
+  "activationEvents": [
+    "onFileSystem:darkfs",
+    "onStartupFinished"
+  ],
   "capabilities": {
     "virtualWorkspaces": true,
-    "untrustedWorkspaces": { "supported": true }
+    "untrustedWorkspaces": {
+      "supported": true
+    }
   },
   "contributes": {
     "languages": [
       {
         "id": "darklang",
-        "aliases": ["Darklang", "dark"],
-        "extensions": [".dark"],
+        "aliases": [
+          "Darklang",
+          "dark"
+        ],
+        "extensions": [
+          ".dark"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
-      { "language": "darklang", "scopeName": "source.darklang", "path": "./syntaxes/darklang.tmLanguage.json" }
+      {
+        "language": "darklang",
+        "scopeName": "source.darklang",
+        "path": "./syntaxes/darklang.tmLanguage.json"
+      }
     ],
     "commands": [
-      { "command": "darklang.terminal", "title": "Darklang: Open Terminal" },
-      { "command": "darklang.newFunction", "title": "Darklang: New Function" },
-      { "command": "darklang.refresh", "title": "Darklang: Reload From Store" }
+      {
+        "command": "darklang.terminal",
+        "title": "Darklang: Open Terminal"
+      },
+      {
+        "command": "darklang.newFunction",
+        "title": "Darklang: New Function"
+      },
+      {
+        "command": "darklang.refresh",
+        "title": "Darklang: Reload From Store"
+      }
     ],
     "resourceLabelFormatters": [
-      { "scheme": "darkfs", "formatting": { "label": "${path}", "separator": "/", "workspaceSuffix": "Dark store" } }
+      {
+        "scheme": "darkfs",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "workspaceSuffix": "Dark store"
+        }
+      }
+    ],
+    "themes": [
+      {
+        "label": "Darklang Classic",
+        "uiTheme": "vs-dark",
+        "path": "./themes/darklang-classic-color-theme.json"
+      }
     ]
   }
 }
