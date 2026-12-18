@@ -126,7 +126,7 @@ let renameItem(
           openDocs
           |> List.map(fun((uri, text)) ->
             let edits =
-              Navigation.namedIn(Names.context(branchId, uri), text, item)
+              Navigation.namedIn(Names.contextFor(branchId, uri, text), text, item)
               |> List.map(fun r -> textEdit(lastSegment(r, old.name), newName))
 
             (uri, edits))

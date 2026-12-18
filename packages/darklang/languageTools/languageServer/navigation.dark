@@ -20,14 +20,53 @@ let located(uri: String, r: Parser.Range): Lsp.Location =
   Lsp.Location { uri = uri, range = Analysis.range(r) }
 
 
-/// A local jumps to its `let`; a package item opens as its own document (`Names.uriOf`).
+/// The declaration in <param doc> itself that the one-segment name at <param at> names: a
+/// function, value or type written in this document, which the store may not have yet.
+let declaredHere(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.DocumentSymbol> =
+  let flatten(xs: List<Lsp.DocumentSymbol>): List<Lsp.DocumentSymbol> =
+    xs
+    |> List.map(fun x -> List.prepend(flatten(x.children), x))
+    |> List.flatten
+
+  match Names.at(doc.text, at.line, at.character) with
+  | Some(name) ->
+    match name.parts with
+    | [one] when name.whole == one ->
+      flatten(Symbols.outline(session, doc))
+      |> List.findFirst(fun sym -> sym.name == one && sym.kind != Lsp.SymbolKind.Module)
+    | _ -> None
+  | None -> None
+
+
+/// Every place <param name> is written as a whole name in <param doc>, outside strings.
+let writtenHere(doc: Document, name: String): List<Lsp.Location> =
+  doc.text
+  |> String.splitOnNewline
+  |> List.indexedMap(fun(line, text) ->
+    Names.namesOn(text)
+    |> List.filter(fun m -> m.text == name && Bool.not(Names.inStringText(text, m.range.start)))
+    |> List.map(fun m ->
+      Lsp.Location
+        { uri = doc.uri
+          range =
+            Lsp.Range
+              { start = Lsp.Position { line = line, character = m.range.start }
+                end = Lsp.Position { line = line, character = m.range.end } } }))
+  |> List.flatten
+
+
+/// A local jumps to its `let`, and a name declared in the document to its declaration; a
+/// package item opens as its own document (`Names.uriOf`).
 let definition(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Location> =
   match Analysis.localAt(doc, at) with
   | Some((binding, _)) -> [ located(doc.uri, binding) ]
   | None ->
-    Names.itemAt(session, doc, at)
-    |> Option.map(fun item -> [ itemLocation(Names.itemLocation(item), Names.itemKind(item)) ])
-    |> Option.withDefault([])
+    match declaredHere(session, doc, at) with
+    | Some(sym) -> [ Lsp.Location { uri = doc.uri, range = sym.selectionRange } ]
+    | None ->
+      Names.itemAt(session, doc, at)
+      |> Option.map(fun item -> [ itemLocation(Names.itemLocation(item), Names.itemKind(item)) ])
+      |> Option.withDefault([])
 
 
 /// At most this many answers from the store: `Stdlib.List.map` has thousands of callers.
@@ -80,26 +119,39 @@ let references(
     |> List.filter(fun o -> includeDeclaration || o.range != binding)
     |> List.map(fun o -> located(doc.uri, o.range))
   | None ->
-    match Names.itemAt(session, doc, at) with
-    | None -> []
-    | Some(item) ->
-      let branchId = session.state.branchId
-      let inDocs =
-        Names.openDocs(session)
-        |> List.map(fun((uri, text)) ->
-          namedIn(Names.context(branchId, uri), text, item) |> List.map(fun r -> located(uri, r)))
-        |> List.flatten
+    // A name declared in this document: where it is written here, and, when the store has it
+    // too, everything there that uses it.
+    let here =
+      match declaredHere(session, doc, at) with
+      | Some(sym) ->
+        writtenHere(doc, sym.name)
+        |> List.filter(fun l -> includeDeclaration || l.range != sym.selectionRange)
+      | None -> []
 
-      let declaration =
-        if includeDeclaration then
-          [ itemLocation(Names.itemLocation(item), Names.itemKind(item)) ]
-        else
-          []
+    let stored =
+      match Names.itemAt(session, doc, at) with
+      | None -> []
+      | Some(item) ->
+        let branchId = session.state.branchId
+        let inDocs =
+          Names.openDocs(session)
+          |> List.map(fun((uri, text)) ->
+            namedIn(Names.contextFor(branchId, uri, text), text, item)
+            |> List.map(fun r -> located(uri, r)))
+          |> List.flatten
 
-      let users =
-        dependents(branchId, item) |> List.map(fun((_, loc, kind)) -> itemLocation(loc, kind))
+        let declaration =
+          if includeDeclaration then
+            [ itemLocation(Names.itemLocation(item), Names.itemKind(item)) ]
+          else
+            []
 
-      List.flatten([ declaration, inDocs, users ]) |> List.unique
+        let users =
+          dependents(branchId, item) |> List.map(fun((_, loc, kind)) -> itemLocation(loc, kind))
+
+        List.flatten([ declaration, inDocs, users ])
+
+    List.concat(here, stored) |> List.unique
 
 
 /// A local where it is bound (written) and read; a package item where this document names it.
@@ -114,7 +166,7 @@ let highlights(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Docu
   | None ->
     match Names.itemAt(session, doc, at) with
     | Some(item) ->
-      namedIn(Names.context(session.state.branchId, doc.uri), doc.text, item)
+      namedIn(Names.contextFor(session.state.branchId, doc.uri, doc.text), doc.text, item)
       |> List.map(fun r ->
         Lsp.DocumentHighlight { range = Analysis.range(r), kind = Lsp.HighlightKind.Text })
     | None -> []
@@ -261,7 +313,7 @@ let implementation(session: Session, doc: Document, at: Lsp.Position): List<Lsp.
 /// Each `<fn X>`, `<type X>`, `<value X>` and `<trait X>` in a `///` comment, linked to the item's
 /// store document.
 let links(session: Session, doc: Document): List<Lsp.DocumentLink> =
-  let ctx = Names.context(session.state.branchId, doc.uri)
+  let ctx = Names.contextFor(session.state.branchId, doc.uri, doc.text)
   doc.text
   |> String.splitOnNewline
   |> List.indexedMap(fun(line, lineText) ->

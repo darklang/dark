@@ -113,7 +113,7 @@ let qualify(
               ProgramTypes.Search.EntityType.Value ]
           exactMatch = true })
 
-  let ctx = Names.context(session.state.branchId, doc.uri)
+  let ctx = Names.contextFor(session.state.branchId, doc.uri, doc.text)
   List.flatten(
     [ List.map(found.fns, fun i -> i.location)
       List.map(found.types, fun i -> i.location)

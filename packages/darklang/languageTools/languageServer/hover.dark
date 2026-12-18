@@ -141,10 +141,25 @@ val builtinTypes =
     ("Stream", "`Stream<'a>`: values that arrive one at a time. Functions: `Stdlib.Stream`.") ]
 
 
+/// The document's declarations, those inside its modules included.
+let declaredIn(file: WrittenTypes.ParsedFile): List<WrittenTypes.ModuleDeclaration.Declaration> =
+  let flatten(
+    ds: List<WrittenTypes.ModuleDeclaration.Declaration>)
+    : List<WrittenTypes.ModuleDeclaration.Declaration> =
+    ds
+    |> List.map(fun d ->
+      match d with
+      | SubModule(m) -> flatten(m.declarations)
+      | _ -> [ d ])
+    |> List.flatten
+
+  flatten(Syntax.declarations(file))
+
+
 /// What a local is: a parameter with its type, or the line that binds it.
 let describeLocal(text: String, file: WrittenTypes.ParsedFile, binding: Parser.Range): String =
   let param =
-    Syntax.declarations(file)
+    declaredIn(file)
     |> List.map(fun d ->
       match d with
       | Function(f) -> f.parameters
@@ -169,7 +184,7 @@ let describeLocal(text: String, file: WrittenTypes.ParsedFile, binding: Parser.R
 
 /// A declaration of the document itself, by name: its first line and its doc comment.
 let describeDeclared(text: String, file: WrittenTypes.ParsedFile, name: String): Option<String> =
-  Syntax.declarations(file)
+  declaredIn(file)
   |> List.filterMap(fun d ->
     match d with
     | Function(f) -> if f.name.name == name then Some((f.range, f.description)) else None
@@ -212,7 +227,7 @@ let hover(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Hover> 
   let file = Analysis.parsed(doc)
   let line = at.line
   let character = at.character
-  let ctx = Names.context(session.state.branchId, doc.uri)
+  let ctx = Names.contextFor(session.state.branchId, doc.uri, doc.text)
   let local =
     file
     |> Option.andThen(fun f ->
@@ -247,6 +262,19 @@ let hover(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Hover> 
 
         let builtin =
           match name.parts with
+          | ["Builtin", fnName] ->
+            findBuiltinFn(fnName, 0)
+            |> Option.map(fun fn ->
+              let purity =
+                match fn.purity with
+                | Pure -> "pure"
+                | Impure -> "impure"
+
+              String.join(
+                [ codeBlock("Builtin." + fnName + Cli.Builtins.signature(ctx.branchId, fn))
+                  markdownOfDoc(fn.description)
+                  "builtin, " + purity ],
+                "\n\n"))
           | [only] ->
             builtinTypes
             |> List.findFirst(fun((n, _)) -> n == only)
