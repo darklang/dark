@@ -931,47 +931,92 @@ let private alreadyExpects
     link <- x.outer
   found
 
-/// The checks `app` is under here (`expectLambdaReturns`), innermost first, for a spread chunk
-/// that applies it on a VM of its own (`Spread`). A check belongs to the frame of the fn that set
-/// it up, on this VM, so in a chunk it would not apply, and a result of the wrong type would get
-/// through the chunk to fail later as something else. The chunk takes copies (`checksInChunk`).
+/// The checks <param l> is under here (`expectLambdaReturns`), innermost first.
+let private liveChecks
+  (vm : VMState)
+  (l : ApplicableLambda)
+  : List<LambdaReturnExpectation> =
+  let mutable link = l.expectedReturn
+  let mutable live = []
+  while link.IsSome do
+    let x = link.Value
+    if isLive vm x then live <- x :: live
+    link <- x.outer
+  List.rev live
+
+/// The lambdas <param l> captured, in register order. A wrapper like `Dict.map`'s
+/// `fun((k, v)) -> (k, fn(k, v))` holds the callback whose checks apply when it calls it.
+let private capturedLambdas (l : ApplicableLambda) : List<ApplicableLambda> =
+  l.closedRegisters
+  |> Array.toList
+  |> List.choose (fun (struct (_, dv)) ->
+    match dv with
+    | DApplicable(AppLambda inner) -> Some inner
+    | _ -> None)
+
+/// The checks `app` is under here, for a spread chunk that applies it on a VM of its own
+/// (`Spread`): its own, innermost first, then those of the lambdas it captured, depth first. A
+/// check belongs to the frame of the fn that set it up, on this VM, so in a chunk it would not
+/// apply, and a result of the wrong type would get through the chunk to fail later as something
+/// else. The chunk takes copies (`checksInChunk`).
 let checksForChunk
   (vm : VMState)
   (app : Applicable)
   : List<LambdaReturnExpectation> =
+  let rec checksOf (l : ApplicableLambda) =
+    liveChecks vm l @ List.collect checksOf (capturedLambdas l)
   match app with
   | AppNamedFn _ -> []
-  | AppLambda l ->
-    let mutable link = l.expectedReturn
-    let mutable live = []
-    while link.IsSome do
-      let x = link.Value
-      if isLive vm x then live <- x :: live
-      link <- x.outer
-    List.rev live
+  | AppLambda l -> checksOf l
 
-/// `app` under copies of `checks` that apply for the whole of run `runId`, the chunk's own VM,
-/// and the copies, in the order of `checks`. Copies, so each chunk learns into its own
-/// (`typeSymbolTable`), and what it learned is read once it has finished (`learnFromChunk`).
+/// `app`, and the lambdas it captured, under copies of their `checksForChunk` that apply for the
+/// whole of run `runId`, the chunk's own VM, and the copies, in the order of `checksForChunk`.
+/// Copies, so each chunk learns into its own (`typeSymbolTable`), and what it learned is read
+/// once it has finished (`learnFromChunk`).
 let checksInChunk
+  (vm : VMState)
   (runId : int64)
-  (checks : List<LambdaReturnExpectation>)
   (app : Applicable)
   : struct (Applicable * List<LambdaReturnExpectation>) =
-  match app, checks with
-  | AppLambda l, _ :: _ ->
+  let rec copiesOf (e : LambdaReturnExpectation voption) =
+    match e with
+    | ValueSome x -> x :: copiesOf x.outer
+    | ValueNone -> []
+  let rec inChunk
+    (l : ApplicableLambda)
+    : ApplicableLambda * List<LambdaReturnExpectation> =
+    let own = liveChecks vm l
     let chain =
       List.foldBack
         (fun (x : LambdaReturnExpectation) outer ->
           ValueSome { x with runId = runId; frameId = wholeRun; outer = outer })
-        checks
+        own
         ValueNone
-    let rec copies (e : LambdaReturnExpectation voption) =
-      match e with
-      | ValueSome x -> x :: copies x.outer
-      | ValueNone -> []
-    struct (AppLambda { l with expectedReturn = chain }, copies chain)
-  | _ -> struct (app, [])
+    let (registers, inner) =
+      l.closedRegisters
+      |> Array.mapFold
+        (fun soFar (struct (r, dv) as captured) ->
+          match dv with
+          | DApplicable(AppLambda captured') ->
+            match inChunk captured' with
+            | (_, []) -> (captured, soFar)
+            | (copy, copies) ->
+              (struct (r, DApplicable(AppLambda copy)), soFar @ copies)
+          | _ -> (captured, soFar))
+        []
+    let copies = copiesOf chain @ inner
+    if List.isEmpty copies then
+      (l, [])
+    else
+      ({ l with
+          expectedReturn = if List.isEmpty own then l.expectedReturn else chain
+          closedRegisters = registers },
+       copies)
+  match app with
+  | AppLambda l ->
+    let (copy, copies) = inChunk l
+    struct (AppLambda copy, copies)
+  | AppNamedFn _ -> struct (app, [])
 
 /// What one chunk's copy of a check learned (`learned`, from `atSpawn`), on top of what the
 /// chunks before it taught the check (`sofar`). `ValueNone` when it learned something else for
