@@ -107,7 +107,8 @@ let private internalKeys =
     "permissions.grants"
     "permissions.starter"
     "onboarding"
-    "workspace.panes" ]
+    "workspace.panes"
+    "workspace.reviewTests" ]
 
 /// Scratch keys for tests. Nothing in the product reads a key under this prefix.
 let private testPrefix = "test."

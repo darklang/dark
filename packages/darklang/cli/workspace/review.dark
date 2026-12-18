@@ -292,7 +292,7 @@ let reviewFilterToggled(state: State, mode: ReviewMode): State =
 
   let at = reviewSelection(mode.changes, filter, mode.at)
   let next = { mode with filter = filter, at = at, scroll = 0, note = "" }
-  paneSizesKept(
+  reviewFilterKept(
     withWorkspace(
       state,
       { state.onboarding.workspace with reviewFilter = filter, review = Some(next) }))

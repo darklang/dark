@@ -268,8 +268,7 @@ type Divider =
 type PaneSizes =
   { tree: Option<Int64>
     panel: Option<Int64>
-    review: Option<Int64>
-    hideTests: Option<Bool> }
+    review: Option<Int64> }
 
 
 /// How much of the body the workspace's side panel covers.
