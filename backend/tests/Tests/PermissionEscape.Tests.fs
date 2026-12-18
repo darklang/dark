@@ -47,13 +47,16 @@ let private storeUnevaluated (name : string) (body : PT.Expr) : Task<PT.Hash> =
     let value = makeValue body
     let (_ : int64) =
       Inserts.insertAndApplyOps
+        store
         [ PT.PackageOp.AddValue value
           PT.PackageOp.SetName(loc name, PT.PackageValue value.hash, None) ]
     return value.hash
   }
 
 let private isUnevaluated (PT.Hash hash) : Task<bool> =
-  Sql.query "SELECT rt_dval IS NULL AS n FROM package_values WHERE hash = @hash"
+  Sql.query
+    store
+    "SELECT rt_dval IS NULL AS n FROM package_values WHERE hash = @hash"
   |> Sql.parameters [ "hash", Sql.string hash ]
   |> Sql.executeRow (fun read -> read.int64 "n")
   |> fun n -> Task.FromResult((n = 1L))
@@ -62,6 +65,7 @@ let private isUnevaluated (PT.Hash hash) : Task<bool> =
 /// now and kept.
 let private read (PT.Hash hash) : Option<RT.PackageValue.PackageValue> =
   LibExecution.Execution.packageValues
+    store
     (localBuiltIns pmPT)
     pmRT
     testHost
@@ -75,6 +79,7 @@ let private failureOf (hash : PT.Hash) : Option<string> =
   with LibExecution.RuntimeTypes.RuntimeErrorException rte ->
     let state =
       LibExecution.Execution.createState
+        store
         (localBuiltIns pmPT)
         pmRT
         LibExecution.Execution.noTracing
@@ -91,7 +96,7 @@ let private failureOf (hash : PT.Hash) : Option<string> =
 
 /// The result kept for <param hash>, read from the store without the package manager's cache.
 let private kept (PT.Hash hash) : Option<RT.Dval> =
-  LibDB.RuntimeTypes.Value.get (RT.Hash hash) |> Option.map _.body
+  LibDB.RuntimeTypes.Value.get store (RT.Hash hash) |> Option.map _.body
 
 let private refusedAsImpure (what : string) (message : Option<string>) : unit =
   match message with
@@ -147,6 +152,7 @@ let testEffectInCalledFnIsRefused =
         bounds = [] }
     let (_ : int64) =
       Inserts.insertAndApplyOps
+        store
         [ PT.PackageOp.AddFn clockFn
           PT.PackageOp.SetName(loc "readsClock", PT.PackageFn clockFn.hash, None) ]
     let! hash =
@@ -160,7 +166,7 @@ let testFirstReadKeepsTheResult =
   testTask
     "a value is evaluated at its first read, not when it is stored or the store grows" {
     let! hash = storeUnevaluated "firstRead" (eTuple (eInt64 40L) (eInt64 2L) [])
-    let _ = Seed.growIfNeeded ignore<string>
+    let _ = Seed.growIfNeeded store ignore<string>
     Expect.isNone (kept hash) "storing it and growing the store leave it unevaluated"
 
     match read hash with
@@ -182,14 +188,20 @@ let testLaterReadsUseTheKeptResult =
     let _ = read hash
     // Replace what is kept: a read that evaluated again would answer 1.
     let (PT.Hash h) = hash
-    Sql.query "UPDATE package_values SET rt_dval = NULL WHERE hash = @hash"
+    Sql.query store "UPDATE package_values SET rt_dval = NULL WHERE hash = @hash"
     |> Sql.parameters [ "hash", Sql.string h ]
     |> Sql.executeStatement
     let _ =
-      LibDB.RuntimeTypes.Value.keep (fun _ _ -> ()) (RT.Hash h) (RT.DInt64 2L) 1L
-    let uncached = { pmRT with getValue = LibDB.RuntimeTypes.Value.get }
+      LibDB.RuntimeTypes.Value.keep
+        store
+        (fun _ _ -> ())
+        (RT.Hash h)
+        (RT.DInt64 2L)
+        1L
+    let uncached = { pmRT with getValue = LibDB.RuntimeTypes.Value.get store }
     match
       LibExecution.Execution.packageValues
+        store
         (localBuiltIns pmPT)
         uncached
         testHost
@@ -205,23 +217,24 @@ let testStepsAreKeptWithTheResult =
     let! hash = storeUnevaluated "counted" (eTuple (eInt64 41L) (eInt64 1L) [])
     let (PT.Hash h) = hash
     let _ = read hash
-    let first = LibDB.RuntimeTypes.Value.cost (RT.Hash h)
+    let first = LibDB.RuntimeTypes.Value.cost store (RT.Hash h)
     Expect.isTrue
       (first |> Option.exists (fun (steps, size) -> steps > 0L && size = 16L))
       $"steps and size are kept: {first}"
 
-    Sql.query "UPDATE package_values SET rt_dval = NULL WHERE hash = @hash"
+    Sql.query store "UPDATE package_values SET rt_dval = NULL WHERE hash = @hash"
     |> Sql.parameters [ "hash", Sql.string h ]
     |> Sql.executeStatement
-    let uncached = { pmRT with getValue = LibDB.RuntimeTypes.Value.get }
+    let uncached = { pmRT with getValue = LibDB.RuntimeTypes.Value.get store }
     LibExecution.Execution.packageValues
+      store
       (localBuiltIns pmPT)
       uncached
       testHost
       (RT.Hash h)
     |> ignore<Option<RT.PackageValue.PackageValue>>
     Expect.equal
-      (LibDB.RuntimeTypes.Value.cost (RT.Hash h))
+      (LibDB.RuntimeTypes.Value.cost store (RT.Hash h))
       first
       "and the same again"
   }
@@ -245,9 +258,10 @@ let testTheOpCarriesOnlyTheBody =
     let op = PT.PackageOp.AddValue value
     let (_ : int64) =
       Inserts.insertAndApplyOps
+        store
         [ op; PT.PackageOp.SetName(loc "carried", PT.PackageValue value.hash, None) ]
     let opBlob () =
-      Sql.query "SELECT op_blob FROM package_ops WHERE id = @id"
+      Sql.query store "SELECT op_blob FROM package_ops WHERE id = @id"
       |> Sql.parameters [ "id", Sql.string (string (Inserts.computeOpHash op)) ]
       |> Sql.executeRow (fun read -> read.bytes "op_blob")
     let before = opBlob ()

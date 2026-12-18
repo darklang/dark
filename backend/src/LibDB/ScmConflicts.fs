@@ -59,11 +59,12 @@ let private empty : Row =
 
 
 let private run
+  (store : Store)
   (sql : string)
   (parameters : List<string * Microsoft.Data.Sqlite.SqliteParameter>)
   (read : RowReader -> Option<Row>)
   : List<Row> =
-  let rows = Sql.query sql |> Sql.parameters parameters |> Sql.executeRows read
+  let rows = Sql.query store sql |> Sql.parameters parameters |> Sql.executeRows read
   List.choose identity rows
 
 let private orEmpty (read : RowReader) (col : string) : string =
@@ -93,10 +94,11 @@ let private idOnly (read : RowReader) : Option<Row> =
 let private branchParam (branchId : uuid) = Sql.string (string branchId)
 
 
-let query (q : Query) : List<Row> =
+let query (store : Store) (q : Query) : List<Row> =
   match q with
   | Pending branchId ->
     run
+      store
       "SELECT id, owner, modules, name, item_type, COALESCE(part,'') AS part, kind, candidates,
               auto_resolved_to, reason, status, COALESCE(resolved_by,'') AS resolved_by
        FROM conflicts WHERE status = 'pending' AND branch_id = @branch ORDER BY created_at"
@@ -108,6 +110,7 @@ let query (q : Query) : List<Row> =
     // pending ones, so the command acting on the listing has to agree with it. Ordering rather than
     // filtering: `show <id>` of a settled conflict should still find it.
     run
+      store
       $"SELECT id, owner, modules, name, item_type, COALESCE(part,'') AS part, kind, candidates,
               auto_resolved_to, reason, status, COALESCE(resolved_by,'') AS resolved_by
        FROM conflicts l
@@ -122,6 +125,7 @@ let query (q : Query) : List<Row> =
 
   | AckedConstraints ->
     run
+      store
       "SELECT id FROM conflicts
        WHERE status = 'acked'
          AND kind NOT IN ('same-name-different-hash', 'independent-creation')"

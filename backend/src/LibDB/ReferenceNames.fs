@@ -62,12 +62,19 @@ let private apply (state : State) (op : PT.PackageOp) : State =
 
 // Reuse the result while the ordered operation IDs stay the same.
 // Reading the IDs also catches SQL writes and commits made by another process.
-let private mainStates =
-  System.Collections.Concurrent.ConcurrentDictionary<bool, System.Guid list * State>()
-do Caching.register (fun () -> mainStates.Clear())
+let private mainStatesSlot =
+  Store.Slot(fun store ->
+    let mainStates =
+      System.Collections.Concurrent.ConcurrentDictionary<bool, System.Guid list *
+      State>()
+    Caching.register store (fun () -> mainStates.Clear())
+    mainStates)
+
+let private mainStates (store : Store) = mainStatesSlot.Get store
 
 /// <param draft> false reads the branch's committed view: its draft left out.
 let private loadAt
+  (store : Store)
   (branch : PT.BranchId)
   (before : Option<string>)
   (draft : bool)
@@ -85,15 +92,17 @@ let private loadAt
   let parameters = ("main", Sql.string (string PT.BranchId.Main)) :: cutoff
   let ids =
     Sql.query
+      store
       $"SELECT p.id FROM package_ops p WHERE {mainPredicate} ORDER BY p.origin_ts, p.id"
     |> Sql.parameters parameters
     |> Sql.executeRows (fun r -> r.uuid "id")
   let mainState =
-    match mainStates.TryGetValue mainDraft with
+    match (mainStates store).TryGetValue mainDraft with
     | true, (previous, state) when Option.isNone before && previous = ids -> state
     | _ ->
       let rows =
         Sql.query
+          store
           $"SELECT p.id, p.op_blob FROM package_ops p WHERE {mainPredicate}
             ORDER BY p.origin_ts, p.id"
         |> Sql.parameters parameters
@@ -102,7 +111,7 @@ let private loadAt
           BS.PT.PackageOp.tryDeserialize (r.uuid "id") (r.bytes "op_blob"))
       let state = rows |> List.choose snd |> List.fold apply Map.empty
       if Option.isNone before then
-        mainStates[mainDraft] <- (List.map fst rows, state)
+        (mainStates store)[mainDraft] <- (List.map fst rows, state)
       state
   // A branch's chain over main: its own ops, and what its ancestors below main committed.
   let overlay =
@@ -110,12 +119,13 @@ let private loadAt
       []
     else
       let below =
-        Layers.chainOf branch
+        Layers.chainOf store branch
         |> List.filter (fun b -> not b.IsMain)
         |> List.map string
       let own = if draft then "p.branch_id = @start" else "0 = 1"
       let visible = OpHistory.visibility own before
       Sql.query
+        store
         $"SELECT p.id, p.op_blob FROM package_ops p
           WHERE {metadata} AND p.branch_id IN (SELECT value FROM json_each(@chain))
             AND {visible}
@@ -130,7 +140,7 @@ let private loadAt
       |> (List.choose identity)
   List.fold apply mainState overlay
 
-let load branch = loadAt branch None true
+let load (store : Store) branch = loadAt store branch None true
 
 let private patch visit (state : State) location target item =
   match Map.tryFind (location, target) state with
@@ -184,7 +194,7 @@ let patchResults
         impls = List.map (patch patchImpl) r.impls
         tests = List.map (patch patchTest) r.tests }
 
-let private storedNames = ReferenceNamesContent.storedNames
+let private storedNames (store : Store) = ReferenceNamesContent.storedNames store
 
 /// Use the caller's saved reference names when it has them.
 /// Check that they still describe the same references, in the same order.
@@ -201,6 +211,7 @@ let internal effectiveNames (state : State) location target original =
 /// Save each declaration's reference names before the store keeps one body per hash.
 /// Authoring, propagation and draft refresh all need this before writing content.
 let captureForStorage
+  (store : Store)
   (branch : PT.BranchId)
   (ops : List<PT.PackageOp>)
   : List<PT.PackageOp> =
@@ -216,14 +227,14 @@ let captureForStorage
   if List.isEmpty declarations then
     []
   else
-    let state = load branch
+    let state = load store branch
     // The first Add is the blob that insertion keeps, even when several names share it.
     let canonical =
       captured
       |> List.choose snd
       |> List.distinctBy fst
       |> List.map (fun (target, names) ->
-        let stored = storedNames target
+        let stored = storedNames store target
         (target, Option.defaultValue names stored))
       |> Map.ofList
     let edits =
@@ -239,13 +250,13 @@ let captureForStorage
             if Option.isNone existing then
               let find =
                 match target.kind with
-                | PT.ItemKind.Type -> LibDB.ProgramTypes.Type.find
-                | PT.ItemKind.Fn -> LibDB.ProgramTypes.Fn.find
-                | PT.ItemKind.Value -> LibDB.ProgramTypes.Value.find
-                | PT.ItemKind.Trait -> LibDB.ProgramTypes.Trait.find
-                | PT.ItemKind.TraitImpl -> LibDB.ProgramTypes.TraitImpl.find
-                | PT.ItemKind.Test -> LibDB.ProgramTypes.Test.find
-                | PT.ItemKind.Secret -> LibDB.ProgramTypes.Secret.find
+                | PT.ItemKind.Type -> LibDB.ProgramTypes.Type.find store
+                | PT.ItemKind.Fn -> LibDB.ProgramTypes.Fn.find store
+                | PT.ItemKind.Value -> LibDB.ProgramTypes.Value.find store
+                | PT.ItemKind.Trait -> LibDB.ProgramTypes.Trait.find store
+                | PT.ItemKind.TraitImpl -> LibDB.ProgramTypes.TraitImpl.find store
+                | PT.ItemKind.Test -> LibDB.ProgramTypes.Test.find store
+                | PT.ItemKind.Secret -> LibDB.ProgramTypes.Secret.find store
               let found = find branch location
               let current =
                 found
@@ -277,8 +288,8 @@ let captureForStorage
 
 /// Read the saved reference-name changes for these content versions.
 /// Dark combines them with the original names when building snapshots.
-let overrides branch (targets : List<PT.Reference>) before draft =
-  let state = loadAt branch before draft
+let overrides (store : Store) branch (targets : List<PT.Reference>) before draft =
+  let state = loadAt store branch before draft
   let wanted = Set.ofList targets
   state
   |> Map.toList

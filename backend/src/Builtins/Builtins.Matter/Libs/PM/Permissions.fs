@@ -346,7 +346,7 @@ let fns () : List<BuiltInFn> =
           let result =
             PackagePermissions.reviewVersionForName
               state.host.protectedPaths
-              PackagePermissions.Load.fromStore
+              (PackagePermissions.Load.fromStore state.store)
               effects.callEffectsFor
               (accountIDOf accountIDDval)
               location
@@ -421,7 +421,7 @@ let fns () : List<BuiltInFn> =
           match
             PackagePermissions.approveVersionForName
               state.host.protectedPaths
-              PackagePermissions.Load.fromStore
+              (PackagePermissions.Load.fromStore state.store)
               effects.callEffectsFor
               (accountIDOf accountIDDval)
               location
@@ -466,7 +466,8 @@ let fns () : List<BuiltInFn> =
         | [| DString hash |] ->
           let result, reasons =
             PackagePermissions.explain
-              PackagePermissions.Load.fromStore
+              state.store
+              (PackagePermissions.Load.fromStore state.store)
               (builtinEffects state).callEffectsFor
               hash
           let itemType = KTCustomType(EffectsToDT.Effect.typeName (), [])
@@ -499,8 +500,10 @@ let fns () : List<BuiltInFn> =
         | [| DString hash |] ->
           let root = LibExecution.ProgramTypes.Hash hash
           let closure =
-            PackagePermissions.loadClosure PackagePermissions.Load.fromStore root
-          let names = LibDB.Raises.fnNames (Map.keys closure)
+            PackagePermissions.loadClosure
+              (PackagePermissions.Load.fromStore state.store)
+              root
+          let names = LibDB.Raises.fnNames state.store (Map.keys closure)
           // a stdlib fn's own calls are the sites when it is what was asked about
           let ownIsLibrary =
             Map.tryFind root names |> Option.exists LibDB.RaiseSites.isLibrary
@@ -565,7 +568,7 @@ let fns () : List<BuiltInFn> =
             )
           let results =
             PackagePermissions.permissionRequirementsOfEach
-              PackagePermissions.Load.fromStore
+              (PackagePermissions.Load.fromStore state.store)
               (builtinEffects state).callEffectsFor
               hashes
             |> List.map (fun result ->

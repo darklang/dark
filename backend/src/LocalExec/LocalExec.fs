@@ -22,6 +22,7 @@ open Utils
 module HandleCommand =
 
   let reloadPackages
+    (store : Store)
     (hardened : LibDB.PackageRefsGenerator.Hardened)
     : Result<unit, string> =
     // Clear cached refs so an old file missing new refs won't block parsing.
@@ -37,7 +38,7 @@ module HandleCommand =
     // reload and it used to happen in silence, which is how a morning's work disappears and gets
     // blamed on whatever was edited last.
     let countOps () =
-      Sql.query "SELECT COUNT(*) as count FROM package_ops"
+      Sql.query store "SELECT COUNT(*) as count FROM package_ops"
       |> Sql.executeRow (fun read -> read.int64 "count")
     let opsBefore = countOps ()
 
@@ -52,19 +53,19 @@ module HandleCommand =
     // a function also lowers it, which needs the identities in that fill's source ops.
     let fill (commitBaseline : bool) (ops : List<PackageOp>) : unit =
       LibDB.PackageRefsGenerator.initializeFromOps ops
-      LibDB.Purge.purge ()
-      let _ = LibDB.Inserts.insertAndApplyOps ops
+      LibDB.Purge.purge store
+      let _ = LibDB.Inserts.insertAndApplyOps store ops
       if commitBaseline then
         // The .dark files are the shipped baseline, not your draft. Commit them, or
         // every `dark status` would open on the whole package tree as uncommitted
         // work. Only the last fill needs it.
-        let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
+        let _ = LibDB.Inserts.commitAllAsBaseline store "package reload (baseline)"
         ()
       // Generate hashes BEFORE evaluating values, so that PackageRefs
       // lookups resolve correctly during value evaluation. The first fill's are
       // pre-resolution hashes, so only the last fill writes the shared file;
       // see `PackageRefsGenerator.generate`.
-      LibDB.PackageRefsGenerator.generate commitBaseline hardened
+      LibDB.PackageRefsGenerator.generate store commitBaseline hardened
       ()
 
     fill false ops
@@ -83,8 +84,9 @@ module HandleCommand =
       // The real package manager, not `Builtins.all`'s empty one: the checker loads from the
       // store whatever a body uses that the batch does not carry.
       { Execution.createState
-          (Builtins.allWith PM.pt)
-          PM.rt
+          store
+          (Builtins.allWith (PM.pt store))
+          (PM.rt store)
           Execution.noTracing
           reportException
           notify
@@ -98,7 +100,10 @@ module HandleCommand =
     // theirs it does reach.
     let outside = Builtins.Matter.Libs.PM.TraitCalls.outsideTheChecker
     let checkerFiles =
-      Builtins.Matter.Libs.PM.CheckerSources.checkerFiles outside exeState PM.pt
+      Builtins.Matter.Libs.PM.CheckerSources.checkerFiles
+        outside
+        exeState
+        (PM.pt store)
     let build =
       let runtime = LibExecution.HostProcess.runtimeHashWithout outside
       let sources =
@@ -112,7 +117,11 @@ module HandleCommand =
       print $"  {file}"
     let chosen, unchecked, environment =
       LibExecution.HostEvents.runHere (fun () ->
-        Builtins.Matter.Libs.PM.TraitCalls.resolveForReload exeState PM.pt build ops)
+        Builtins.Matter.Libs.PM.TraitCalls.resolveForReload
+          exeState
+          (PM.pt store)
+          build
+          ops)
     // The choices are written at the hashes in hand, then moved by the rehash, exactly as the
     // authoring path does it.
     let resolved = LibDB.HashStabilization.computeRealHashes chosen
@@ -144,7 +153,7 @@ module HandleCommand =
           LibExecution.HostEvents.runHere (fun () ->
             Builtins.Matter.Libs.PM.TraitCalls.recheckForReload
               exeState
-              PM.pt
+              (PM.pt store)
               environment
               (pending |> List.map (fun i -> asParsed[i]))
               (List.map snd retry))
@@ -199,13 +208,13 @@ module HandleCommand =
     else
       // Nothing to resolve, so the first fill is the final one; it still needs the baseline commit,
       // and the hash file it did not write.
-      let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
-      LibDB.PackageRefsGenerator.generate true hardened
+      let _ = LibDB.Inserts.commitAllAsBaseline store "package reload (baseline)"
+      LibDB.PackageRefsGenerator.generate store true hardened
 
     // Counted here rather than through the package layer, because this runs before there is one.
     // DISTINCT hash: total unique content, not a branch's view.
     let countDistinct table =
-      Sql.query $"SELECT COUNT(DISTINCT hash) as count FROM {table}"
+      Sql.query store $"SELECT COUNT(DISTINCT hash) as count FROM {table}"
       |> Sql.executeRow (fun read -> read.int64 "count")
     let types = countDistinct "package_types"
     let values = countDistinct "package_values"
@@ -223,24 +232,28 @@ module HandleCommand =
           the log with what `packages/` produces; ops authored here are not in it, and nothing in the base tree sends them anywhere else first."
 
     // What the store was loaded from, so the dev build can apply the next edit as a difference.
-    PackageEdits.writeRecord files
+    PackageEdits.writeRecord store files
     Ok()
 
-  let runMigrations () : Result<unit, string> =
+  let runMigrations (store : Store) : Result<unit, string> =
     try
       print "Running migrations"
-      Migrations.run ()
+      Migrations.run store
       print "Migrations completed successfully."
       Ok()
     with ex ->
       Error $"Migration failed: {ex.Message}"
 
-  let exportSeed (outputPath : string) (cutAt : string) : Result<unit, string> =
+  let exportSeed
+    (store : Store)
+    (outputPath : string)
+    (cutAt : string)
+    : Result<unit, string> =
     try
-      LibDB.Seed.export outputPath cutAt
+      LibDB.Seed.export store outputPath cutAt
       let size = System.IO.FileInfo(outputPath).Length / 1024L / 1024L
       print $"Seed exported to {outputPath} ({size} MB)"
-      if PackageEdits.writeSeedRecord outputPath then
+      if PackageEdits.writeSeedRecord store outputPath then
         print
           $"with the files it was loaded from, in {outputPath}.package-sources.json"
       Ok()
@@ -290,13 +303,13 @@ module HandleCommand =
       print $"pruned {path}"
 
   /// Where the CLI can stop with a runtime error (`LibDB.RaiseSites`), grouped by what raises.
-  let raiseSites (file : SitesFile) : Result<unit, string> =
-    let names = LibDB.Raises.allFnNames ()
+  let raiseSites (store : Store) (file : SitesFile) : Result<unit, string> =
+    let names = LibDB.Raises.allFnNames store
     let closure =
       LibDB.RaiseSites.closure
         LibConfig.Dirs.sourceRootDir
         names
-        LibDB.PackagePermissions.Load.fromStore
+        (LibDB.PackagePermissions.Load.fromStore store)
     let effects =
       (productBuiltins ()).fns
       |> Seq.map (fun (KeyValue(k, b)) -> (k.name, k.version), b.callEffects)
@@ -334,9 +347,9 @@ module HandleCommand =
     Ok()
 
   /// Calls passing a bare `true`/`false` to a `Bool` parameter (`LibDB.BoolFlagSites`).
-  let boolFlagSites (file : SitesFile) : Result<unit, string> =
-    let names = LibDB.Raises.allFnNames ()
-    let sites = LibDB.BoolFlagSites.find names
+  let boolFlagSites (store : Store) (file : SitesFile) : Result<unit, string> =
+    let names = LibDB.Raises.allFnNames store
+    let sites = LibDB.BoolFlagSites.find store names
     let lines = LibDB.RaiseSites.baselineLines sites
     lines |> List.iter print
     keepSites file lines
@@ -357,12 +370,12 @@ module HandleCommand =
   /// by construction, so an unreachable LISTING is a place to look rather than a verdict. The
   /// stdlib is the obvious case: it exists to be called by code that is not in this tree, so most
   /// of it is unreachable and correctly so. The report separates it for that reason.
-  let reachability () : Result<unit, string> =
+  let reachability (store : Store) : Result<unit, string> =
     // The repo root: this runs from the source tree, which is the only place the test and doc
     // text exists. `LibConfig.Dirs` knows where the tree is.
     let root = LibConfig.Dirs.sourceRootDir
 
-    let rows = LibDB.KernelStore.rows ()
+    let rows = LibDB.KernelStore.rows store
     let label = LibDB.KernelStore.label
 
     let nameOf =
@@ -425,7 +438,7 @@ module HandleCommand =
     // A body's VALUE references, which `Analysis.names` does not carry: it collects fn names
     // only. Without these, `DemoData.HttpServerTest.router` reaches its three handlers through a
     // `val` of them and the handlers read as unreachable.
-    let bodies = LibDB.KernelStore.bodies rows
+    let bodies = LibDB.KernelStore.bodies store rows
 
     let loaded =
       bodies |> List.choose (fun (h, b) -> b |> Option.map (fun b -> (h, b)))
@@ -463,7 +476,7 @@ module HandleCommand =
       // The type and value edges the fold already recorded. A type is reached through them, never
       // through a body's call list.
       let depRows =
-        Sql.query "SELECT item_hash, depends_on_hash FROM package_dependencies"
+        Sql.query store "SELECT item_hash, depends_on_hash FROM package_dependencies"
         |> Sql.executeRows (fun read ->
           read.string "item_hash", read.string "depends_on_hash")
 
@@ -685,10 +698,10 @@ module HandleCommand =
       else
         Error "the kernel and the store disagree (see the two lists above)"
 
-  let sweepBytes () : Result<unit, string> =
+  let sweepBytes (store : Store) : Result<unit, string> =
     try
       print "Sweeping orphan package_blobs..."
-      let deleted = LibDB.RuntimeTypes.Bytes.sweepOrphans ()
+      let deleted = LibDB.RuntimeTypes.Bytes.sweepOrphans store
       print $"Deleted {deleted} orphan blob row(s)"
       Ok()
     with ex ->
@@ -696,6 +709,7 @@ module HandleCommand =
 
 [<EntryPoint>]
 let main (args : string[]) : int =
+  let store = Store.forThisUser ()
   try
     let handleCommand (description : string) (command : Result<unit, string>) : int =
       print $"Starting: {description}"
@@ -713,28 +727,30 @@ let main (args : string[]) : int =
     | [ "reload-packages" ] ->
       handleCommand
         "Reload packages from `packages` directory"
-        (HandleCommand.reloadPackages LibDB.PackageRefsGenerator.Hold)
+        (HandleCommand.reloadPackages store LibDB.PackageRefsGenerator.Hold)
 
     | [ "reload-packages"; "--repin-hardened" ] ->
       handleCommand
         "Reload packages from `packages` directory, letting hardened refs move"
-        (HandleCommand.reloadPackages LibDB.PackageRefsGenerator.Repin)
+        (HandleCommand.reloadPackages store LibDB.PackageRefsGenerator.Repin)
 
     | [ "apply-package-edits" ] ->
       handleCommand
         "applying the edits to `packages` since the last reload"
-        (PackageEdits.apply PackageEdits.Baseline)
+        (PackageEdits.apply store PackageEdits.Baseline)
 
     | [ "apply-package-edits"; "--branch"; name; message ] ->
       handleCommand
         $"applying the edits to `packages` on branch {name}"
-        (PackageEdits.apply (PackageEdits.Branch(name, message)))
+        (PackageEdits.apply store (PackageEdits.Branch(name, message)))
 
     | [ "migrations"; "run" ] ->
       // Not "deleting the database": an unchanged schema hash makes this a no-op, and even a
       // changed one only drops the regenerable projections. Nothing you authored is at risk, and
       // this runs on every build, so the wording has to stop being alarming.
-      handleCommand "bringing the schema up to date" (HandleCommand.runMigrations ())
+      handleCommand
+        "bringing the schema up to date"
+        (HandleCommand.runMigrations store)
 
     | [ "migrations"; "list" ] ->
       handleCommand "listing available migrations" (HandleCommand.listMigrations ())
@@ -742,52 +758,52 @@ let main (args : string[]) : int =
     | [ "export-seed"; outputPath ] ->
       handleCommand
         $"Exporting seed to {outputPath}"
-        (HandleCommand.exportSeed outputPath "")
+        (HandleCommand.exportSeed store outputPath "")
 
     | [ "export-seed"; outputPath; commit ] ->
       handleCommand
         $"Exporting seed to {outputPath}"
-        (HandleCommand.exportSeed outputPath commit)
+        (HandleCommand.exportSeed store outputPath commit)
 
     | [ "reachability" ] ->
       handleCommand
         "reporting what is reachable from the CLI's entry points"
-        (HandleCommand.reachability ())
+        (HandleCommand.reachability store)
 
     | [ "raise-sites" ] ->
       handleCommand
         "listing where the CLI's code can raise a runtime error"
-        (HandleCommand.raiseSites HandleCommand.Show)
+        (HandleCommand.raiseSites store HandleCommand.Show)
 
     | [ "raise-sites"; "--write"; path ] ->
       handleCommand
         $"writing the CLI's raise sites to {path}"
-        (HandleCommand.raiseSites (HandleCommand.Write path))
+        (HandleCommand.raiseSites store (HandleCommand.Write path))
 
     | [ "raise-sites"; "--prune"; path ] ->
       handleCommand
         $"dropping raise sites gone from {path}"
-        (HandleCommand.raiseSites (HandleCommand.Prune path))
+        (HandleCommand.raiseSites store (HandleCommand.Prune path))
 
     | [ "bool-flag-sites" ] ->
       handleCommand
         "listing bare true/false calls to Bool parameters"
-        (HandleCommand.boolFlagSites HandleCommand.Show)
+        (HandleCommand.boolFlagSites store HandleCommand.Show)
 
     | [ "bool-flag-sites"; "--write"; path ] ->
       handleCommand
         $"writing bare true/false calls to {path}"
-        (HandleCommand.boolFlagSites (HandleCommand.Write path))
+        (HandleCommand.boolFlagSites store (HandleCommand.Write path))
 
     | [ "bool-flag-sites"; "--prune"; path ] ->
       handleCommand
         $"dropping bare true/false calls gone from {path}"
-        (HandleCommand.boolFlagSites (HandleCommand.Prune path))
+        (HandleCommand.boolFlagSites store (HandleCommand.Prune path))
 
     | [ "pm-sweep-blobs" ] ->
       handleCommand
         "sweeping orphan package_blobs rows"
-        (HandleCommand.sweepBytes ())
+        (HandleCommand.sweepBytes store)
 
     | _ ->
       print "Invalid arguments"

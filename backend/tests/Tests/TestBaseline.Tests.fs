@@ -23,7 +23,7 @@ let leavesTracesOut =
     let source = System.IO.Path.Combine(directory.FullName, "source.db")
     let baseline = System.IO.Path.Combine(directory.FullName, "baseline.db")
     try
-      match Backup.toTestBaseline currentDbPath source with
+      match Backup.toTestBaseline TestUtils.TestUtils.store.path source with
       | Error error -> failtest error
       | Ok() -> ()
       do

@@ -36,7 +36,7 @@ let private runDarkResult (code : string) : Task<Result<int64, string>> =
 
 /// Commit everything uncommitted on main, the way `dark commit` does.
 let private commitAll (message : string) : Task<string> =
-  Inserts.commitAllAsBaseline message |> Task.FromResult
+  Inserts.commitAllAsBaseline store message |> Task.FromResult
 
 /// What `locations` currently binds a name to.
 let private liveHash (m : string) (name : string) : Task<Option<string>> =
@@ -45,6 +45,7 @@ let private liveHash (m : string) (name : string) : Task<Option<string>> =
 
 let private draftOpCount () : Task<int64> =
   Sql.query
+    store
     "SELECT count(*) AS n FROM package_ops
      WHERE commit_hash IS NULL AND branch_id = '00000000-0000-0000-0000-000000000001'"
   |> Sql.executeRow (fun read -> read.int64 "n")
@@ -59,14 +60,15 @@ let private unwrap (r : Result<int64, string>) : int64 =
 let private cleanup (m : string) : Task<unit> =
   task {
     Sql.query
+      store
       "DELETE FROM package_ops WHERE id IN
          (SELECT op_id FROM locations WHERE owner = 'Darklang' AND modules = @m)"
     |> Sql.parameters [ "m", Sql.string m ]
     |> Sql.executeStatement
-    Sql.query "DELETE FROM locations WHERE owner = 'Darklang' AND modules = @m"
+    Sql.query store "DELETE FROM locations WHERE owner = 'Darklang' AND modules = @m"
     |> Sql.parameters [ "m", Sql.string m ]
     |> Sql.executeStatement
-    LibDB.Caching.invalidateAll ()
+    LibDB.Caching.invalidateAll store
   }
 
 
@@ -94,6 +96,7 @@ let keepsAnOpItCannotRead =
       [ (alienCommitted, box "alien-commit"); (alienDraft, box System.DBNull.Value) ] do
       let _ =
         Sql.query
+          store
           "INSERT INTO package_ops (id, branch_id, authored_on, op_blob, commit_hash, origin_ts)
            VALUES (@id, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', @blob, @commit, '2026-08-28T00:00:00Z')"
         |> Sql.parameters
@@ -111,6 +114,7 @@ let keepsAnOpItCannotRead =
     let uAt : PT.ItemLocation = { owner = "Darklang"; modules = [ m ]; name = "u" }
     let _ =
       Inserts.insertAndApplyOps
+        store
         [ PT.PackageOp.Deprecate(
             PT.PackageLocation.Fn uAt,
             Some target.hash,
@@ -120,7 +124,7 @@ let keepsAnOpItCannotRead =
           ) ]
 
     // The draft rewrite WipRefresh does, then the discard.
-    let _ = LibDB.WipRefresh.refresh pmPT
+    let _ = LibDB.WipRefresh.refresh store pmPT
     let! result = runDarkResult "Darklang.SCM.Draft.discardAll()"
     let _ = unwrap result
 
@@ -128,6 +132,7 @@ let keepsAnOpItCannotRead =
     Expect.equal afterHash committedHash "the discard still did its job"
     let deprecated =
       LibDB.Queries.getCurrentDeprecation
+        store
         uAt
         (hashBoundTo editOps "u")
         PT.ItemKind.Fn
@@ -140,7 +145,7 @@ let keepsAnOpItCannotRead =
           [ "id", Sql.string (string id) ]
       Expect.equal survivors 1L "an op it could not read is still in the log"
       let _ =
-        Sql.query "DELETE FROM package_ops WHERE id = @id"
+        Sql.query store "DELETE FROM package_ops WHERE id = @id"
         |> Sql.parameters [ "id", Sql.string (string id) ]
         |> Sql.executeCount
       ()
@@ -166,7 +171,11 @@ let aFailedRewriteLeavesTheDraftIntact =
     let! outcome =
       task {
         try
-          return LibDB.ScmActions.discard PT.BranchId.Main (LibDB.ScmActions.Ops ids)
+          return
+            LibDB.ScmActions.discard
+              store
+              PT.BranchId.Main
+              (LibDB.ScmActions.Ops ids)
         finally
           LibDB.ScmActions.Testing.failAt.Value <- null
       }
@@ -183,7 +192,7 @@ let aFailedRewriteLeavesTheDraftIntact =
 
     // And the same discard without the stop does its job, so the test is not passing on a no-op.
     let dropped =
-      LibDB.ScmActions.discard PT.BranchId.Main (LibDB.ScmActions.Ops ids)
+      LibDB.ScmActions.discard store PT.BranchId.Main (LibDB.ScmActions.Ops ids)
     Expect.equal dropped (Ok(List.length ids)) "a clean discard drops them"
     let! again = liveHash m "a"
     Expect.isNone again "and the name goes with them"
@@ -207,6 +216,7 @@ let aRefreshDoesNotEatAnAuthorThatLandedMidway =
     let mutable opened = 0
     let _ =
       LibDB.WipRefresh.refreshWith
+        store
         (fun () ->
           opened <- opened + 1
           if opened = 1 then
@@ -233,6 +243,7 @@ let aRefreshDoesNotEatAnAuthorThatLandedMidway =
 /// Where main's oldest committed op sits in the log, which only a rewrite of the log would move.
 let private firstCommittedRowid () : Task<int64> =
   Sql.query
+    store
     "SELECT COALESCE(MIN(rowid), -1) AS n FROM package_ops
      WHERE commit_hash IS NOT NULL AND branch_id = @main"
   |> Sql.parameters [ "main", Sql.string (string PT.BranchId.Main) ]

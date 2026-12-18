@@ -4,6 +4,8 @@ module Tests.BoolFlagSites
 open Expecto
 open Prelude
 
+let private store = TestUtils.TestUtils.store
+
 /// No call passes a bare `true`/`false` to a `Bool` parameter (`LibDB.BoolFlagSites`) unless
 /// `backend/tests/bool-flag-sites.txt` lists it. A new one fails here: take a two-case enum
 /// named for what the flag means instead. Calls taken away are only noted;
@@ -15,8 +17,9 @@ let bareBoolCallsAreListed =
         LibConfig.Dirs.sourceRootDir,
         "backend/tests/bool-flag-sites.txt"
       )
-    let names = LibDB.Raises.allFnNames ()
-    let found = LibDB.BoolFlagSites.find names |> LibDB.RaiseSites.baselineLines
+    let names = LibDB.Raises.allFnNames store
+    let found =
+      LibDB.BoolFlagSites.find store names |> LibDB.RaiseSites.baselineLines
     let listed = System.IO.File.ReadAllLines path |> List.ofArray
     let diff = LibDB.RaiseSites.compareToBaseline found listed
     let prune =

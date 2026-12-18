@@ -24,7 +24,7 @@ module Traces = LibDB.Traces
 
 let private latest () : Task<Traces.Trace> =
   task {
-    let rows = Traces.list 1
+    let rows = Traces.list store 1
     match rows with
     | e :: _ -> return e
     | [] -> return failtest "no execution was recorded"
@@ -54,6 +54,7 @@ let private storeInvocation
   : System.Guid =
   let id = System.Guid.NewGuid()
   Traces.create
+    store
     id
     LibExecution.ProgramTypes.BranchId.Main
     "eval"
@@ -66,12 +67,13 @@ let private storeInvocation
 
 let private setColumn (id : System.Guid) (column : string) value : unit =
   Sql.query
+    store
     $"UPDATE trace_cli_invocations SET {column} = @value WHERE trace_id = @id"
   |> Sql.parameters [ "value", value; "id", Sql.uuid id ]
   |> Sql.executeStatement
 
 let private hasInvocation (id : System.Guid) : bool =
-  Sql.query "SELECT 1 AS n FROM trace_cli_invocations WHERE trace_id = @id"
+  Sql.query store "SELECT 1 AS n FROM trace_cli_invocations WHERE trace_id = @id"
   |> Sql.parameters [ "id", Sql.uuid id ]
   |> Sql.executeExists
 
@@ -85,16 +87,16 @@ let private scriptOrEvalInputPersistence =
           Traces.RunScript("a path/脚本.dark", "args", args, { allowHarmful = true })
         for input in [ Traces.EvalExpression("1 + 2", true); script ] do
           let id = storeInvocation (Some input)
-          let read = Traces.getCliInput id
+          let read = Traces.getCliInput store id
           Expect.equal read (Some input) "the invocation reads back whole"
-          let row = Traces.get id
+          let row = Traces.get store id
           Expect.equal (row |> Option.bind _.cli) (Some input) "and through the row"
 
         let served = storeInvocation None
         Expect.isFalse
           (hasInvocation served)
           "a served request stores no invocation"
-        let read = Traces.getCliInput served
+        let read = Traces.getCliInput store served
         Expect.isNone read "so it has none to read"
 
         // Reject incomplete or invalid invocation rows.
@@ -110,20 +112,22 @@ let private scriptOrEvalInputPersistence =
           Expect.throws
             (fun () -> setColumn id column bad)
             $"the store refuses a missing or malformed {column}"
-        let read = Traces.getCliInput id
+        let read = Traces.getCliInput store id
         Expect.equal read (Some script) "and the invocation is left whole"
 
         // Removing the retired warning mode and sandbox preserves recorded invocations.
         for column in [ "warn_permissions"; "sandbox" ] do
           Sql.query
+            store
             $"ALTER TABLE trace_cli_invocations ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
           |> Sql.executeStatement
-          LibDB.Releases.removeOldTraceOptionColumns ()
-          LibDB.Releases.removeOldTraceOptionColumns ()
-          let afterCleanup = Traces.getCliInput id
+          LibDB.Releases.removeOldTraceOptionColumns store
+          LibDB.Releases.removeOldTraceOptionColumns store
+          let afterCleanup = Traces.getCliInput store id
           Expect.equal afterCleanup (Some script) "cleanup preserves the invocation"
           let obsoleteColumn =
             Sql.query
+              store
               $"SELECT 1 FROM pragma_table_info('trace_cli_invocations') WHERE name = '{column}'"
             |> Sql.executeExists
           Expect.isFalse obsoleteColumn $"the retired {column} column is absent"
@@ -135,10 +139,10 @@ let private scriptOrEvalInputPersistence =
             [| 0x01uy; 0x00uy; 0x00uy; 0x00uy; 0x01uy; 0xFFuy |] ] do
           let id = storeInvocation (Some script)
           setColumn id "args" (Sql.bytes bad)
-          let read = Traces.getCliInput id
+          let read = Traces.getCliInput store id
           Expect.isNone read "malformed arguments are refused"
 
-        LibDB.Tracing.TraceRetention.deleteTraces [ string id ]
+        LibDB.Tracing.TraceRetention.deleteTraces store [ string id ]
         Expect.isFalse (hasInvocation id) "deleting a trace deletes its invocation"
       })
 
@@ -162,6 +166,7 @@ let private invocationCountsTowardsTraceWeight =
           let! (recorded : Traces.Trace) = latest ()
           let bytes =
             Sql.query
+              store
               "SELECT t.bytes, LENGTH(i.args) AS args
                FROM traces t JOIN trace_cli_invocations i ON i.trace_id = t.id
                WHERE t.id = @id"
@@ -186,6 +191,7 @@ let private resumeNamesServedRequests =
       task {
         let served = System.Guid.NewGuid()
         Traces.create
+          store
           served
           LibExecution.ProgramTypes.BranchId.Main
           "GET /orders"
@@ -206,6 +212,7 @@ let private resumeNamesServedRequests =
         // A CLI row whose entry looks like a request path is still a CLI row.
         let cli = System.Guid.NewGuid()
         Traces.create
+          store
           cli
           LibExecution.ProgramTypes.BranchId.Main
           "GET /orders"
@@ -231,6 +238,7 @@ let private legacyScriptDoesNotGuessItsInput =
         let id = System.Guid.NewGuid()
         let source = "Stdlib.printLine(\"LEGACY_EFFECT\")\n0"
         Traces.create
+          store
           id
           LibExecution.ProgramTypes.BranchId.Main
           "run old.dark"
@@ -246,7 +254,7 @@ let private legacyScriptDoesNotGuessItsInput =
             ((plain output).Split('\n')
              |> Array.exists (fun line -> line = "LEGACY_EFFECT"))
             "legacy source is never guessed into a live run"
-        let (row : Option<Traces.Trace>) = Traces.get id
+        let (row : Option<Traces.Trace>) = Traces.get store id
         Expect.equal
           (row |> Option.map (fun row -> row.status))
           (Some Traces.Suspended)
@@ -274,6 +282,7 @@ let private rerunIsIndependentOfResult =
           let entry, inputName, inputValue =
             Traces.ScriptOrEvalInput.toTraceParams input
           Traces.create
+            store
             id
             LibExecution.ProgramTypes.BranchId.Main
             entry
@@ -286,6 +295,7 @@ let private rerunIsIndependentOfResult =
           let update column =
             let _ =
               Sql.executeTransactionSync
+                store
                 [ $"UPDATE traces SET {column} = @bad WHERE id = @id",
                   [ [ "bad", Sql.bytes corruptBytes; "id", Sql.uuid id ] ] ]
             ()
@@ -334,11 +344,11 @@ let private suspendThenResume =
                 && System.DateTime.UtcNow < deadline do
             do! Task.Delay 10
           Expect.isTrue (System.IO.File.Exists started) "the run reached the pause"
-          let suspended = Traces.Foreground.suspend ()
+          let suspended = Traces.Foreground.suspend store
           Expect.isSome suspended "the foreground run was suspended"
           let! e = latest ()
           Expect.equal e.status Traces.Suspended "and marked so"
-          let log = Traces.log e.id
+          let log = Traces.log store e.id
           Expect.equal
             (log
              |> List.filter (fun (_, _, _, call) ->
@@ -393,6 +403,7 @@ let private aChildLoggedBeforeItsSpawnStillReplays =
         call "bigIntRandom" None ]
     let tracer =
       LibDB.Tracing.createReplayTracer
+        store
         RT.Tracing.defaultCaps
         (LibExecution.AnalysisTypes.TraceID.create ())
         "eval"
@@ -463,7 +474,7 @@ let private replayRefusesADivergedEffect =
         let! _ =
           runCli state [ "eval"; "Stdlib.printLine(\"to \" + Tests.Exec.target())" ]
         let! recorded = latest ()
-        let logBefore = Traces.log recorded.id
+        let logBefore = Traces.log store recorded.id
         do! fn state "Tests.Exec.target" "() : String = \"divergeProd\""
         do! commit state "target v2"
         let! refused = runCli state [ "exec"; "resume"; prefixOf recorded ]
@@ -480,12 +491,12 @@ let private replayRefusesADivergedEffect =
         Expect.isFalse
           (refused.Contains "[replayed] to divergeProd")
           "and never echoes output the old run did not produce"
-        let after = Traces.get recorded.id
+        let after = Traces.get store recorded.id
         Expect.equal
           (after |> Option.map (fun e -> e.status))
           (Some recorded.status)
           "the run is left with the status it had"
-        let logAfter = Traces.log recorded.id
+        let logAfter = Traces.log store recorded.id
         Expect.equal
           (List.length logAfter)
           (List.length logBefore)
@@ -506,7 +517,7 @@ let private retentionKeepsTheNewestAndTheSuspended =
         // Four runs; the first is suspended by hand so it must survive.
         let! _ = runCli state [ "eval"; "1" ]
         let! first = latest ()
-        Traces.setStatus first.id Traces.Suspended
+        Traces.setStatus store first.id Traces.Suspended
         let! _ = runCli state [ "eval"; "2" ]
         let! _ = runCli state [ "eval"; "3" ]
         // The pass runs at most every ten seconds; the seam reset its clock, and it ran on
@@ -514,7 +525,7 @@ let private retentionKeepsTheNewestAndTheSuspended =
         LibDB.Tracing.TraceRetention.resetSpacingForTesting ()
         let! _ = runCli state [ "eval"; "4" ]
         let traces =
-          Sql.query "SELECT id FROM traces ORDER BY timestamp"
+          Sql.query store "SELECT id FROM traces ORDER BY timestamp"
           |> Sql.executeRows (fun read -> read.string "id")
         Expect.isTrue
           (List.contains (string first.id) traces)
@@ -523,7 +534,7 @@ let private retentionKeepsTheNewestAndTheSuspended =
           (List.length traces)
           3
           "at most the cap plus the exempt one"
-        let rows = Traces.list 10
+        let rows = Traces.list store 10
         Expect.isTrue
           (rows |> List.exists (fun e -> e.id = first.id))
           "the suspended execution is still listed"
@@ -539,26 +550,29 @@ let private retentionDropsAKilledRun =
     (fun state ->
       task {
         let calls (id : System.Guid) =
-          Sql.query "SELECT COUNT(*) AS n FROM trace_fn_calls WHERE trace_id = @id"
+          Sql.query
+            store
+            "SELECT COUNT(*) AS n FROM trace_fn_calls WHERE trace_id = @id"
           |> Sql.parameters [ "id", Sql.string (string id) ]
           |> Sql.executeRow (fun read -> read.int64 "n")
         let! _ = runCli state [ "eval"; "Stdlib.printLine(\"killed\")" ]
         let! killed = latest ()
         // This process's pid with another start time: a pid the OS has handed on.
         Sql.query
+          store
           "UPDATE traces SET status = 'running', bytes = 0, owner_start = 'gone'
            WHERE id = @id"
         |> Sql.parameters [ "id", Sql.uuid killed.id ]
         |> Sql.executeStatement
         let! _ = runCli state [ "eval"; "1" ]
         let! live = latest ()
-        Traces.setStatus live.id Traces.Running
+        Traces.setStatus store live.id Traces.Running
         let! _ = runCli state [ "eval"; "2" ]
         let! _ = runCli state [ "eval"; "3" ]
         Expect.isGreaterThan (calls killed.id) 0L "the killed run left its calls"
-        let _ = LibDB.Tracing.TraceRetention.prune (Some 1L) None
+        let _ = LibDB.Tracing.TraceRetention.prune store (Some 1L) None
         let traces =
-          Sql.query "SELECT id FROM traces"
+          Sql.query store "SELECT id FROM traces"
           |> Sql.executeRows (fun read -> read.string "id")
         Expect.isFalse
           (List.contains (string killed.id) traces)
@@ -581,9 +595,9 @@ let private byteCapSparesTheRunThatTrippedIt =
         let! _ = runCli state [ "eval"; "Stdlib.printLine(\"one\")" ]
         let! _ = runCli state [ "eval"; "Stdlib.printLine(\"two\")" ]
         let! newest = latest ()
-        let went = LibDB.Tracing.TraceRetention.prune None (Some 1L)
+        let went = LibDB.Tracing.TraceRetention.prune store None (Some 1L)
         let traces =
-          Sql.query "SELECT id FROM traces"
+          Sql.query store "SELECT id FROM traces"
           |> Sql.executeRows (fun read -> read.string "id")
         Expect.equal went 1 "the older one went"
         Expect.equal
@@ -613,6 +627,7 @@ let private retentionKeepsTheNewestOfEachEntry =
         rows
         |> List.iter (fun (id, desc, ts) ->
           Sql.query
+            store
             "INSERT INTO traces (id, root_tlid, handler_desc, timestamp, input_name, input_value)
              VALUES (@id, 0, @desc, @ts, 'expression', x'')"
           |> Sql.parameters
@@ -620,9 +635,9 @@ let private retentionKeepsTheNewestOfEachEntry =
           |> Sql.executeStatement)
 
         // Keep one. Without the floor that is `t5` alone.
-        let went = LibDB.Tracing.TraceRetention.prune (Some 1L) None
+        let went = LibDB.Tracing.TraceRetention.prune store (Some 1L) None
         let left =
-          Sql.query "SELECT id FROM traces ORDER BY id"
+          Sql.query store "SELECT id FROM traces ORDER BY id"
           |> Sql.executeRows (fun read -> read.string "id")
 
         Expect.equal went 2 "the two older runs of an entry went"
@@ -664,6 +679,7 @@ let private manualDeletesSweepOrphanedRows =
 
         let tables =
           Sql.query
+            store
             "SELECT name FROM sqlite_master
              WHERE type = 'table' AND name LIKE 'trace%' AND name <> 'traces'"
           |> Sql.executeRows (fun read -> read.string "name")
@@ -675,7 +691,7 @@ let private manualDeletesSweepOrphanedRows =
         let count (clause : string) =
           tables
           |> List.map (fun table ->
-            Sql.query $"SELECT COUNT(*) AS n FROM {table} WHERE {clause}"
+            Sql.query store $"SELECT COUNT(*) AS n FROM {table} WHERE {clause}"
             |> Sql.executeRow (fun read -> read.int64 "n"))
         let live = "trace_id IN (SELECT id FROM traces)"
         let orphaned = "trace_id NOT IN (SELECT id FROM traces)"
@@ -685,7 +701,7 @@ let private manualDeletesSweepOrphanedRows =
           task {
             for table in tables do
               let columns =
-                Sql.query $"SELECT name FROM pragma_table_info('{table}')"
+                Sql.query store $"SELECT name FROM pragma_table_info('{table}')"
                 |> Sql.executeRows (fun read -> read.string "name")
               let selected =
                 columns
@@ -693,6 +709,7 @@ let private manualDeletesSweepOrphanedRows =
                 |> String.concat ", "
               let columnList = String.concat ", " columns
               Sql.query
+                store
                 $"INSERT INTO {table} ({columnList})
                   SELECT {selected} FROM {table}
                   WHERE trace_id = (SELECT trace_id FROM {table} WHERE {live} LIMIT 1)"
@@ -742,7 +759,7 @@ let private byteCapActsBelowFiftyTraces =
         let! _ = runCli state [ "eval"; "Stdlib.printLine(\"two\")" ]
         let! newest = latest ()
         let traces =
-          Sql.query "SELECT id FROM traces"
+          Sql.query store "SELECT id FROM traces"
           |> Sql.executeRows (fun read -> read.string "id")
         Expect.equal
           traces
@@ -762,6 +779,7 @@ let private theFloorIsBounded =
         [ 1..30 ]
         |> List.iter (fun i ->
           Sql.query
+            store
             "INSERT INTO traces (id, root_tlid, handler_desc, timestamp, input_name, input_value)
              VALUES (@id, 0, @desc, @ts, 'request', x'')"
           |> Sql.parameters
@@ -770,9 +788,9 @@ let private theFloorIsBounded =
               "ts", Sql.string $"2026-09-01T00:00:{i:D2}Z" ]
           |> Sql.executeStatement)
 
-        let went = LibDB.Tracing.TraceRetention.prune (Some 1L) None
+        let went = LibDB.Tracing.TraceRetention.prune store (Some 1L) None
         let left =
-          Sql.query "SELECT id FROM traces ORDER BY id"
+          Sql.query store "SELECT id FROM traces ORDER BY id"
           |> Sql.executeRows (fun read -> read.string "id")
 
         Expect.equal
@@ -808,6 +826,7 @@ let private hashReadsAreKeptOnceAndOutliveTheStore =
         let! e = latest ()
         let rows =
           Sql.query
+            store
             "SELECT result FROM trace_fn_calls WHERE trace_id = @t AND fn_hash = 'pmGet'"
           |> Sql.parameters [ "t", Sql.uuid e.id ]
           |> Sql.executeRows (fun read -> read.string "result")
@@ -816,6 +835,7 @@ let private hashReadsAreKeptOnceAndOutliveTheStore =
         Expect.equal (List.length referred) 1 "and both refer to one kept answer"
         let kept =
           Sql.query
+            store
             "SELECT COUNT(*) AS n FROM trace_blobs WHERE trace_id = @t AND hash = @h"
           |> Sql.parameters
             [ "t", Sql.string (string e.id)
@@ -827,19 +847,21 @@ let private hashReadsAreKeptOnceAndOutliveTheStore =
         // because nothing the CLI itself runs calls it, so only the replay can notice it is gone.
         let fnHash =
           Sql.query
+            store
             "SELECT item_hash FROM locations WHERE owner = 'Darklang' AND modules = 'Stdlib.Int128'
              AND name = 'sqrt' AND item_type = 'fn' AND live = 1"
           |> Sql.executeRow (fun read -> read.string "item_hash")
         let saved = "test_saved_package_function"
-        Sql.query $"DROP TABLE IF EXISTS {saved}" |> Sql.executeStatement
+        Sql.query store $"DROP TABLE IF EXISTS {saved}" |> Sql.executeStatement
         Sql.query
+          store
           $"CREATE TABLE {saved} AS SELECT * FROM package_functions WHERE hash = @h"
         |> Sql.parameters [ "h", Sql.string fnHash ]
         |> Sql.executeStatement
-        Sql.query "DELETE FROM package_functions WHERE hash = @h"
+        Sql.query store "DELETE FROM package_functions WHERE hash = @h"
         |> Sql.parameters [ "h", Sql.string fnHash ]
         |> Sql.executeStatement
-        LibDB.Caching.invalidateAll ()
+        LibDB.Caching.invalidateAll store
         let! prefix = latestPrefix ()
         let! inspected = runCli state [ "traces"; "inspect"; prefix ]
         let! viewed =
@@ -850,10 +872,12 @@ let private hashReadsAreKeptOnceAndOutliveTheStore =
               "Darklang.LanguageTools.PackageManager.getItem"
               prefix ]
         // Put it back before asserting, so a failure here leaves the next test a whole store.
-        Sql.query $"INSERT OR IGNORE INTO package_functions SELECT * FROM {saved}"
+        Sql.query
+          store
+          $"INSERT OR IGNORE INTO package_functions SELECT * FROM {saved}"
         |> Sql.executeStatement
-        Sql.query $"DROP TABLE {saved}" |> Sql.executeStatement
-        LibDB.Caching.invalidateAll ()
+        Sql.query store $"DROP TABLE {saved}" |> Sql.executeStatement
+        LibDB.Caching.invalidateAll store
 
         Expect.stringContains
           inspected
@@ -874,17 +898,17 @@ let private aTracesBytesGoWithIt =
     (fun state ->
       task {
         let sharedBefore =
-          Sql.query "SELECT COUNT(*) AS n FROM package_blobs"
+          Sql.query store "SELECT COUNT(*) AS n FROM package_blobs"
           |> Sql.executeRow (fun read -> read.int64 "n")
         let! _ =
           runCli state [ "eval"; "Stdlib.Utf8.encode(\"held by the trace\")" ]
         let! e = latest ()
         let kept =
-          Sql.query "SELECT hash, bytes FROM trace_blobs WHERE trace_id = @t"
+          Sql.query store "SELECT hash, bytes FROM trace_blobs WHERE trace_id = @t"
           |> Sql.parameters [ "t", Sql.string (string e.id) ]
           |> Sql.executeRows (fun read -> read.string "hash", read.bytes "bytes")
         let sharedAfter =
-          Sql.query "SELECT COUNT(*) AS n FROM package_blobs"
+          Sql.query store "SELECT COUNT(*) AS n FROM package_blobs"
           |> Sql.executeRow (fun read -> read.int64 "n")
         match kept with
         | [ (hash, bytes) ] ->
@@ -892,7 +916,7 @@ let private aTracesBytesGoWithIt =
             (System.Text.Encoding.UTF8.GetString bytes)
             "held by the trace"
             "the answer's bytes are kept with the trace"
-          let read = LibDB.RuntimeTypes.Bytes.get hash
+          let read = LibDB.RuntimeTypes.Bytes.get store hash
           Expect.equal read (Some bytes) "and a read by hash finds them there"
         | other ->
           failtest $"expected one blob kept with the trace, got {List.length other}"
@@ -901,7 +925,9 @@ let private aTracesBytesGoWithIt =
         let! prefix = latestPrefix ()
         let! _ = runCli state [ "traces"; "delete"; prefix; "--yes" ]
         let left =
-          Sql.query "SELECT COUNT(*) AS n FROM trace_blobs WHERE trace_id = @t"
+          Sql.query
+            store
+            "SELECT COUNT(*) AS n FROM trace_blobs WHERE trace_id = @t"
           |> Sql.parameters [ "t", Sql.string (string e.id) ]
           |> Sql.executeRow (fun read -> read.int64 "n")
         Expect.equal left 0L "deleting the trace took its blob"
@@ -925,15 +951,16 @@ let private aTraceKeepsBytesFromAValue =
         let bytes = System.Text.Encoding.UTF8.GetBytes "held by a value"
         let hash = LibExecution.Bytes.sha256Hex bytes
         Expect.equal
-          (LibDB.RuntimeTypes.Bytes.get hash)
+          (LibDB.RuntimeTypes.Bytes.get store hash)
           (Some bytes)
           "the value's bytes are in the store"
 
-        Sql.query "DELETE FROM package_blobs WHERE hash = @hash"
+        Sql.query store "DELETE FROM package_blobs WHERE hash = @hash"
         |> Sql.parameters [ "hash", Sql.string hash ]
         |> Sql.executeStatement
         let kept =
           Sql.query
+            store
             "SELECT bytes FROM trace_blobs WHERE trace_id = @t AND hash = @hash"
           |> Sql.parameters
             [ "t", Sql.string (string e.id); "hash", Sql.string hash ]
@@ -971,6 +998,7 @@ let private deletingEveryTraceEmptiesEveryTraceTable =
 
         let tables =
           Sql.query
+            store
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'trace%' ORDER BY name"
           |> Sql.executeRows (fun read -> read.string "name")
         Expect.isGreaterThanOrEqual
@@ -979,7 +1007,7 @@ let private deletingEveryTraceEmptiesEveryTraceTable =
           $"the schema's trace tables were found: {tables}"
 
         let countRows (table : string) =
-          Sql.query $"SELECT COUNT(*) AS n FROM {table}"
+          Sql.query store $"SELECT COUNT(*) AS n FROM {table}"
           |> Sql.executeRow (fun read -> read.int64 "n")
 
         for table in tables do
@@ -1024,16 +1052,16 @@ let private replayEchoesAndRefuses =
               [ "eval"
                 "let h = Stdlib.Cli.Process.spawn(\"sleep 0\")\nStdlib.Cli.Process.terminate(h)" ]
           let! spawned = latest ()
-          let logBefore = Traces.log spawned.id
+          let logBefore = Traces.log store spawned.id
           let! refused = runCli state [ "exec"; "resume"; prefixOf spawned ]
           Expect.stringContains refused "cannot resume past step" "the resume stops"
           Expect.stringContains refused "runtimeChildStart" "naming the call"
-          let after = Traces.get spawned.id
+          let after = Traces.get store spawned.id
           Expect.equal
             (after |> Option.map (fun e -> e.status))
             (Some spawned.status)
             "and the run is left with the status it had"
-          let logAfter = Traces.log spawned.id
+          let logAfter = Traces.log store spawned.id
           Expect.equal
             (List.length logAfter)
             (List.length logBefore)
@@ -1077,6 +1105,7 @@ let private pureLoopPassesAreCounted =
         let! latest' = latest ()
         let counted =
           Sql.query
+            store
             "SELECT passes FROM trace_loops WHERE trace_id = @t ORDER BY passes DESC LIMIT 1"
           |> Sql.parameters [ "t", Sql.string (string latest'.id) ]
           |> Sql.executeRowOption (fun read -> read.int64 "passes")
@@ -1118,6 +1147,7 @@ let private aFunctionThatRanAndWentIsNotATypo =
         [ "Gone.Module.vanished", goneHash; goneHash, goneHash ]
         |> List.iter (fun (name, hash) ->
           Sql.query
+            store
             "INSERT INTO trace_fns (trace_id, fn_name, fn_hash) VALUES (@t, @n, @h)"
           |> Sql.parameters
             [ "t", Sql.string traceId; "n", Sql.string name; "h", Sql.string hash ]
@@ -1181,7 +1211,9 @@ let private deletingATraceTakesItsLoopCounts =
         let traceId = string latest'.id
 
         let countRows () =
-          Sql.query "SELECT COUNT(*) as c FROM trace_loops WHERE trace_id = @t"
+          Sql.query
+            store
+            "SELECT COUNT(*) as c FROM trace_loops WHERE trace_id = @t"
           |> Sql.parameters [ "t", Sql.string traceId ]
           |> Sql.executeRow (fun read -> read.int64 "c")
 
@@ -1199,7 +1231,7 @@ let private deletingATraceTakesItsLoopCounts =
         Expect.equal after 0L "the loop rows went with the trace"
 
         let stillThere =
-          Sql.query "SELECT COUNT(*) as c FROM traces WHERE id = @t"
+          Sql.query store "SELECT COUNT(*) as c FROM traces WHERE id = @t"
           |> Sql.parameters [ "t", Sql.string traceId ]
           |> Sql.executeRow (fun read -> read.int64 "c")
         Expect.equal stillThere 0L "and so did the trace, so the delete really ran"
@@ -1422,6 +1454,7 @@ let private servedRequestsKeepNoCredentials =
             ()
         let rows =
           Sql.query
+            store
             "SELECT handler_desc, input_value, COALESCE(result_value, X'') AS result_value FROM traces
              WHERE handler_desc LIKE @probe"
           |> Sql.parameters [ "probe", Sql.string $"%%probe-{marker}%%" ]
@@ -1476,6 +1509,7 @@ let private secretsAreNotInTheLog =
           let! e = latest ()
           let rows =
             Sql.query
+              store
               "SELECT c.fn_hash, c.args, r.bytes AS result FROM trace_fn_calls c
                JOIN trace_blobs r ON r.trace_id = c.trace_id AND r.hash = c.result
                WHERE c.trace_id = @t"
@@ -1517,7 +1551,7 @@ let private viewMatchesUnsavedBytes =
     let bytes = LibExecution.Bytes.newEphemeral [| 1uy; 2uy; 3uy |]
     let nested = RT.DTuple(RT.DUnit, bytes, [])
     let args = RT.DList(LibExecution.ValueType.unknownTODO, RT.Items [ nested ])
-    let saved = LibDB.Tracing.prepareDvalForStorage (fun _ _ -> ()) args
+    let saved = LibDB.Tracing.prepareDvalForStorage store (fun _ _ -> ()) args
     let serialized =
       LibSerialization.Binary.Serialization.RT.Dval.serialize "test" saved
     let tracer =

@@ -14,9 +14,10 @@ module BS = LibSerialization.Binary.Serialization
 
 
 /// Make sure new edits get timestamps after everything already saved.
-let ensureAuthoringClockIsCurrent () : unit =
+let ensureAuthoringClockIsCurrent (store : Store) : unit =
   let latest =
     Sql.query
+      store
       "SELECT MAX(stamp) AS stamp FROM
        (SELECT MAX(origin_ts) AS stamp FROM package_ops
         UNION ALL SELECT MAX(origin_ts) AS stamp FROM commits)"
@@ -32,10 +33,11 @@ type PackageDep = { itemHash : Hash; itemKind : PT.ItemKind }
 
 /// Get Hashes that the given item depends on (forward dependencies / "what does this
 /// use?" / uses)
-let getDependencies (itemHash : Hash) : List<PackageDep> =
+let getDependencies (store : Store) (itemHash : Hash) : List<PackageDep> =
   let (Hash itemHashStr) = itemHash
 
   Sql.query
+    store
     """
       SELECT DISTINCT pd.depends_on_hash, l.item_type
       FROM package_dependencies pd
@@ -72,7 +74,10 @@ type LocationTarget =
 /// Both sides bind their targets as one JSON parameter and join it, which is what lets SQLite use the
 /// location index and the hash index: a row-value `IN` over an `OR` of the two scanned every edge in
 /// the store, on every level of every propagation.
-let getDependentHashesByTargets (targets : List<LocationTarget>) : List<string> =
+let getDependentHashesByTargets
+  (store : Store)
+  (targets : List<LocationTarget>)
+  : List<string> =
   if List.isEmpty targets then
     []
   else
@@ -93,6 +98,7 @@ let getDependentHashesByTargets (targets : List<LocationTarget>) : List<string> 
     // Only callers some name still binds: every superseded revision of a caller keeps its
     // dependency rows, and no view can bind one that no live row holds.
     Sql.query
+      store
       "SELECT item_hash FROM (
          SELECT pd.item_hash FROM json_each(@locations) j CROSS JOIN package_dependencies pd
            ON pd.depends_on_item_type = json_extract(j.value, '$[0]')
@@ -129,6 +135,7 @@ let private groupToMap
 /// (every `(x: Int64): Int64 = x + 1L` in the store is literally the same item). Collapsing
 /// to one location drops the other dependents from a propagation.
 let getLiveLocationsForHashes
+  (store : Store)
   (branch : PT.BranchId)
   (hashes : List<string>)
   : Map<string, List<PT.ItemKind * PT.ItemLocation>> =
@@ -139,15 +146,15 @@ let getLiveLocationsForHashes
     let inClause = hashes |> List.mapi (fun i _ -> $"@h_{i}") |> String.concat ", "
 
     let rows =
-      Sql.query (
-        Layers.view "@" Layers.locations
-        + $"""
+      Sql.query
+        store
+        (Layers.view "@" Layers.locations
+         + $"""
           SELECT item_hash, item_type, owner, modules, name
           FROM visible
           WHERE item_hash IN ({inClause})
-          """
-      )
-      |> Sql.parameters (ps @ Layers.sqlParams branch true)
+          """)
+      |> Sql.parameters (ps @ Layers.sqlParams store branch true)
       |> Sql.executeRows (fun read ->
         let modulesStr = read.string "modules"
         read.string "item_hash",
@@ -170,15 +177,16 @@ let getLiveLocationsForHashes
 /// Each row's id, `op_kind` and blob, undecoded: `WipRefresh` decodes only the ops it needs.
 /// Every row read, decodable or not, is what `Inserts.rewriteDraftIfUnchanged` checks the draft
 /// against.
-let getDraftRows () : List<System.Guid * string * byte[]> =
+let getDraftRows (store : Store) : List<System.Guid * string * byte[]> =
   Sql.query
+    store
     $"SELECT id, op_kind, op_blob FROM package_ops WHERE {Inserts.mainDraftWhere}
       ORDER BY rowid"
   |> Sql.executeRows (fun read ->
     (read.uuid "id", read.string "op_kind", read.bytes "op_blob"))
 
-let getDraftOps () : List<PT.PackageOp> =
-  getDraftRows ()
+let getDraftOps (store : Store) : List<PT.PackageOp> =
+  getDraftRows store
   |> List.choose (fun (id, _, blob) -> BS.PT.PackageOp.tryDeserialize id blob)
 
 
@@ -186,9 +194,10 @@ let getDraftOps () : List<PT.PackageOp> =
 /// across a discard+reinsert: an op that survives re-stabilization unchanged keeps its
 /// original stamp. Without it a whole-store reinsert pushes `lastOriginTs` into the future
 /// (the clock advances ~1ms per op), which makes the next genuine update look stale to LWW.
-let getWipOpOriginTs () : Map<System.Guid, string> =
+let getWipOpOriginTs (store : Store) : Map<System.Guid, string> =
   let rows =
     Sql.query
+      store
       """
         SELECT id, origin_ts
         FROM package_ops
@@ -202,19 +211,22 @@ let getWipOpOriginTs () : Map<System.Guid, string> =
 /// What deprecation stands for an item at a name as <param branchId> sees it: None when it is not
 /// deprecated there, else the kind and message of the newest statement.
 let getCurrentDeprecationFor
+  (store : Store)
   (branchId : PT.BranchId)
   (location : PT.PackageLocation)
   (held : Option<Hash>)
   : Option<PT.DeprecationKind * string> =
-  Deprecations.standing branchId location held
+  Deprecations.standing store branchId location held
 
 /// <fn getCurrentDeprecationFor> on main.
 let getCurrentDeprecation
+  (store : Store)
   (location : PT.ItemLocation)
   (itemHash : Hash)
   (itemKind : PT.ItemKind)
   : Option<PT.DeprecationKind * string> =
   Deprecations.standing
+    store
     PT.BranchId.Main
     (PT.PackageLocation.ofItem itemKind location)
     (Some itemHash)
@@ -233,9 +245,12 @@ type DeprecationSets =
   { allDeprecated : Set<Hash>; hidden : Set<Hash>; names : Set<string> }
 
 /// <param branchId>'s deprecation sets.
-let getDeprecationSetsFor (branchId : PT.BranchId) : DeprecationSets =
-  let rows = Deprecations.deprecatedIn branchId
-  let atNames = Deprecations.deprecatedNamesIn branchId
+let getDeprecationSetsFor
+  (store : Store)
+  (branchId : PT.BranchId)
+  : DeprecationSets =
+  let rows = Deprecations.deprecatedIn store branchId
+  let atNames = Deprecations.deprecatedNamesIn store branchId
   let names =
     atNames
     |> List.map (fun r ->
@@ -250,6 +265,7 @@ let getDeprecationSetsFor (branchId : PT.BranchId) : DeprecationSets =
     // Caller is live iff it's not itself in deprecatedStrs.
     let edges =
       Sql.query
+        store
         """
           SELECT depends_on_hash AS target, item_hash AS caller
           FROM package_dependencies
@@ -275,12 +291,13 @@ let getDeprecationSetsFor (branchId : PT.BranchId) : DeprecationSets =
 /// How many items call each of <param hashes>, for ranking search results by use. A caller
 /// counts when some name holds it now and it is not a test or in a `Tests` module, so old
 /// versions and test fixtures do not count. Hashes nothing calls are left out.
-let callerCounts (hashes : List<Hash>) : List<Hash * int64> =
+let callerCounts (store : Store) (hashes : List<Hash>) : List<Hash * int64> =
   if List.isEmpty hashes then
     []
   else
     let rows =
       Sql.query
+        store
         """
           SELECT d.depends_on_hash AS target, COUNT(DISTINCT d.item_hash) AS callers
           FROM package_dependencies d
@@ -303,16 +320,20 @@ let callerCounts (hashes : List<Hash>) : List<Hash * int64> =
 /// impls of one trait for one type by it (`LibExecution.Lww`), so the same call picks the
 /// same impl on every instance. A row written before the column answers "", and a pair of
 /// unstamped rivals is reported rather than picked.
-let getTraitImplStamps () : Map<string, string> =
+let getTraitImplStamps (store : Store) : Map<string, string> =
   let rows =
-    Sql.query "SELECT hash, origin_ts FROM package_trait_impls"
+    Sql.query store "SELECT hash, origin_ts FROM package_trait_impls"
     |> Sql.executeRows (fun read -> (read.string "hash", read.string "origin_ts"))
   Map.ofList rows
 
 /// `getTraitImplStamps` for <param hashes> only.
-let getTraitImplStampsFor (hashes : List<string>) : Map<string, string> =
+let getTraitImplStampsFor
+  (store : Store)
+  (hashes : List<string>)
+  : Map<string, string> =
   let rows =
     Sql.query
+      store
       "SELECT hash, origin_ts FROM package_trait_impls
        WHERE hash IN (SELECT value FROM json_each(@hashes))"
     |> Sql.parameters [ "hashes", Sql.string (jsonStrings hashes) ]
@@ -323,8 +344,11 @@ let getTraitImplStampsFor (hashes : List<string>) : Map<string, string> =
 /// The impls <param branchId> sees deprecated. A deprecated impl is not a dispatch candidate:
 /// deprecating one of two rivals is how the ambiguity finding says to settle it. The candidate path
 /// and the display path both read this, so `dark view` and dispatch agree on a branch.
-let getDeprecatedTraitImplHashesFor (branchId : PT.BranchId) : Set<string> =
-  let rows = Deprecations.deprecatedIn branchId
+let getDeprecatedTraitImplHashesFor
+  (store : Store)
+  (branchId : PT.BranchId)
+  : Set<string> =
+  let rows = Deprecations.deprecatedIn store branchId
   rows
   |> List.choose (fun (h, kind, _) ->
     if kind = PT.ItemKind.TraitImpl.toString () then Some h else None)
@@ -339,9 +363,9 @@ let getDeprecatedTraitImplHashesFor (branchId : PT.BranchId) : Set<string> =
 /// never returns in a browser tab, where there is one thread and nothing else to run the wait.
 /// Boot preloaded the cache to dodge that, but authoring invalidates every cache, so the first
 /// package call after any `dark fn` in a tab hung there for good.
-let getHarmfulFnHashesSync (branch : PT.BranchId) : Set<Hash> =
+let getHarmfulFnHashesSync (store : Store) (branch : PT.BranchId) : Set<Hash> =
   // Harmful is about the code, not the name: any name saying it marks the content.
-  Deprecations.deprecatedNames branch
+  Deprecations.deprecatedNames store branch
   |> List.choose (fun r ->
     match r.blob with
     | Some blob when

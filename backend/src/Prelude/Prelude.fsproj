@@ -28,5 +28,6 @@
     <Compile Include="NonBlockingConsole.fs" />
     <Compile Include="Prelude.fs" />
     <Compile Include="Telemetry.fs" />
+    <Compile Include="Store.fs" />
   </ItemGroup>
 </Project>

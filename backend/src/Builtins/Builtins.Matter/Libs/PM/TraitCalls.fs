@@ -723,8 +723,9 @@ let private resolveIn
     // A deprecated implementation is not a candidate at run time, so it must not be one
     // here either: `dark constraints` tells you to deprecate one of two rivals, and resolving
     // to the one you just retired would make that advice a trap.
-    let deprecated = LibDB.Queries.getDeprecatedTraitImplHashesFor branchId
-    let storedStamps = LibDB.Queries.getTraitImplStamps ()
+    let deprecated =
+      LibDB.Queries.getDeprecatedTraitImplHashesFor exeState.store branchId
+    let storedStamps = LibDB.Queries.getTraitImplStamps exeState.store
 
     // The batch's own traits and implementations, which the store does not hold until after
     // this. A call saved together with the implementation it resolved to keeps it, and
@@ -777,7 +778,7 @@ let private resolveIn
       | None -> Some key
     let cached =
       match environment with
-      | Some environment -> LibDB.TraitCallCache.load environment
+      | Some environment -> LibDB.TraitCallCache.load exeState.store environment
       | None -> Map.empty
     let lastCopies =
       ops
@@ -909,7 +910,7 @@ let private resolveIn
             || Map.containsKey key reused
             || key.StartsWith "again ")
         try
-          LibDB.TraitCallCache.replace environment (kept @ fresh)
+          LibDB.TraitCallCache.replace exeState.store environment (kept @ fresh)
         with e ->
           printErr $"  [traitcalls] the cache was not saved: {e.Message}"
         let left = Map.count lastCopies - Map.count reused - List.length fresh

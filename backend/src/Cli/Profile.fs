@@ -41,10 +41,11 @@ type private Row =
 
 /// Each hash's name, the shortest of the names it has; the hash itself where it has none.
 let private namesOf
+  (store : Store)
   (branch : PT.BranchId)
   (hashes : seq<string>)
   : Map<string, string> =
-  let pm = LibDB.PackageManager.ptForBranch branch
+  let pm = LibDB.PackageManager.ptForBranch store branch
   hashes
   |> Seq.distinct
   |> Seq.map (fun h ->
@@ -135,11 +136,13 @@ let report
   : unit =
   try
     let names =
-      slices |> Seq.collect (fun s -> s.packageFns.Keys) |> namesOf state.branchId
+      slices
+      |> Seq.collect (fun s -> s.packageFns.Keys)
+      |> namesOf state.store state.branchId
     let slices = slices |> List.map (fun s -> s, rowsOf names s)
     let path =
       IO.Path.Combine(
-        LibConfig.Config.runDir,
+        state.store.runDir,
         "profiles",
         $"""{started.ToString("yyyyMMdd-HHmmss")}-{Environment.ProcessId}.jsonl"""
       )

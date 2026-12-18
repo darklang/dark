@@ -32,7 +32,7 @@ type ScopedKey = Option<Guid> * string
 type Expiry =
   { accountID : Option<Guid>; name : Option<string>; rule : P.Rule; until : int64 }
 
-type Store =
+type Policies =
   { instance : P.Policy
     approvals : Map<ScopedKey, Approval>
     expiries : List<Expiry> }
@@ -64,7 +64,7 @@ let oldestReadableFormat = 9
 
 let private fileName = "policies.bin"
 
-let empty : Store =
+let empty : Policies =
   { instance = P.Policy.denyAll; approvals = Map.empty; expiries = [] }
 
 // ── codec ─────────────────────────────────────────────────────────────────────
@@ -139,18 +139,18 @@ let private readExpiry (reader : BinaryReader) : Expiry =
     rule = PolicyBin.readRule reader
     until = reader.ReadInt64() }
 
-let toBytes (store : Store) : byte[] =
+let toBytes (policies : Policies) : byte[] =
   use stream = new MemoryStream()
   use writer = new BinaryWriter(stream)
   String.write writer magic
   writer.Write formatVersion
-  PolicyBin.write writer store.instance
-  writeEntries writer writeScopedKey writeApproval store.approvals
-  List.write writer writeExpiry store.expiries
+  PolicyBin.write writer policies.instance
+  writeEntries writer writeScopedKey writeApproval policies.approvals
+  List.write writer writeExpiry policies.expiries
   writer.Flush()
   stream.ToArray()
 
-let fromBytes (bytes : byte[]) : Store =
+let fromBytes (bytes : byte[]) : Policies =
   use stream = new MemoryStream(bytes)
   use reader = new BinaryReader(stream)
   if String.read reader <> magic then
@@ -168,8 +168,8 @@ let fromBytes (bytes : byte[]) : Store =
   { instance = instance; approvals = approvals; expiries = expiries }
 
 /// Opaque identity of the entire reviewed policy, including grants and revocations.
-let reviewToken (store : Store) : string =
-  toBytes store
+let reviewToken (policies : Policies) : string =
+  toBytes policies
   |> System.Security.Cryptography.SHA256.HashData
   |> System.Convert.ToHexString
 
@@ -185,7 +185,7 @@ let storedVersion (bytes : byte[]) : Option<int> =
 /// A file in an older format this build can read, as a store, and a line for each thing that
 /// could not be carried over. Format 9 wrote rules another way and kept approvals in a shape
 /// nothing reads now: its rules carry over, its approvals don't.
-let readOlder (bytes : byte[]) : Option<Store * List<string>> =
+let readOlder (bytes : byte[]) : Option<Policies * List<string>> =
   match storedVersion bytes with
   | Some version when version = previousFormatVersion -> Some(fromBytes bytes, [])
   | Some 9 ->
@@ -232,34 +232,34 @@ let mutable private cache
   : Option<Result<string, string> *
     Option<struct (int64 * int64 * int64)> *
     int64 *
-    Store> =
+    Policies> =
   None
 
 let now () : int64 = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
 
 /// When the next of <param store>'s expiries passes: a read after it gets a new store, so whoever
 /// keeps a state built from this one (a running server) builds it again.
-let private nextExpiry (store : Store) : int64 =
+let private nextExpiry (policies : Policies) : int64 =
   let at = now ()
-  store.expiries
+  policies.expiries
   |> List.map _.until
   |> List.filter (fun until -> until > at)
   |> List.fold min Int64.MaxValue
 
 /// Read the host policy. Missing, malformed, or unreadable state is
 /// restrictive and never restores authority.
-let get (paths : ProtectedPaths) : Store =
+let get (paths : ProtectedPaths) : Policies =
   // A missing file stamps as None and is cached too — the fresh-install case
   // must not pay a failed open per package-fn resolution.
   let stamp = LocalFile.stamp paths fileName
   lock cacheLock (fun () ->
     match cache with
-    | Some(directory, cachedStamp, until, store) when
+    | Some(directory, cachedStamp, until, policies) when
       directory = paths.policyDirectory && cachedStamp = stamp && now () < until
       ->
-      store
+      policies
     | _ ->
-      let store =
+      let policies =
         match LocalFile.read paths fileName with
         | LocalFile.Read bytes ->
           try
@@ -269,14 +269,14 @@ let get (paths : ProtectedPaths) : Store =
         // A present but inaccessible policy file must not restore authority.
         | LocalFile.Missing
         | LocalFile.Unreadable _ -> empty
-      cache <- Some(paths.policyDirectory, stamp, nextExpiry store, store)
-      store)
+      cache <- Some(paths.policyDirectory, stamp, nextExpiry policies, policies)
+      policies)
 
 /// <param store> without the allow rules whose expiry has passed at <param at>.
-let withoutExpired (at : int64) (store : Store) : Store =
-  let expired = store.expiries |> List.filter (fun e -> e.until <= at)
+let withoutExpired (at : int64) (policies : Policies) : Policies =
+  let expired = policies.expiries |> List.filter (fun e -> e.until <= at)
   if List.isEmpty expired then
-    store
+    policies
   else
     let drop accountID name policy =
       let gone =
@@ -287,23 +287,23 @@ let withoutExpired (at : int64) (store : Store) : Store =
       P.Policy.create
         (allow |> List.filter (fun r -> not (List.contains r gone)))
         deny
-    { store with
-        instance = drop None None store.instance
+    { policies with
+        instance = drop None None policies.instance
         approvals =
-          store.approvals
+          policies.approvals
           |> Map.mapWithIndex (fun (accountID, name) approval ->
             { approval with policy = drop accountID (Some name) approval.policy }) }
 
 /// The policy as it applies now: what [get] reads, without the rules that expired.
-let current (paths : ProtectedPaths) : Store = withoutExpired (now ()) (get paths)
+let current (paths : ProtectedPaths) : Policies = withoutExpired (now ()) (get paths)
 
-let private writeFile (paths : ProtectedPaths) (store : Store) : unit =
-  LocalFile.writeAtomic paths fileName (toBytes store)
+let private writeFile (paths : ProtectedPaths) (policies : Policies) : unit =
+  LocalFile.writeAtomic paths fileName (toBytes policies)
   lock cacheLock (fun () -> cache <- None)
 
 /// Read the store before mutation. A present but invalid file is an error so a
 /// write cannot replace approvals and approved versions with an empty store.
-let private getForWrite (paths : ProtectedPaths) : Store =
+let private getForWrite (paths : ProtectedPaths) : Policies =
   // For the messages below: where the file actually is, which follows the store.
   let where = LocalFile.path paths fileName |> Result.defaultValue fileName
   match LocalFile.read paths fileName with
@@ -328,21 +328,21 @@ let private getForWrite (paths : ProtectedPaths) : Store =
 
 /// The allow rules of <param store> an expiry for <param accountID> and <param name> can apply to.
 let private allowedFor
-  (store : Store)
+  (policies : Policies)
   accountID
   (name : Option<string>)
   : List<P.Rule> =
   let policy =
     match name with
-    | None -> Some store.instance
+    | None -> Some policies.instance
     | Some name ->
-      Map.tryFind (accountID, name) store.approvals |> Option.map _.policy
+      Map.tryFind (accountID, name) policies.approvals |> Option.map _.policy
   policy |> Option.map (P.Policy.rules >> fst) |> Option.defaultValue []
 
 /// The expiries of <param after>, once a change from <param before>: a rule the change added
 /// (an expired one allowed again, too) has none until one is set, a removed rule takes its
 /// expiry with it, and an expired one is kept a week to show.
-let private settleExpiries (before : Store) (after : Store) : Store =
+let private settleExpiries (before : Policies) (after : Policies) : Policies =
   let at = now ()
   let was = withoutExpired at before
   let added (e : Expiry) =
@@ -360,19 +360,19 @@ let private settleExpiries (before : Store) (after : Store) : Store =
 /// in which case nothing is written.
 let private update
   (paths : ProtectedPaths)
-  (change : Store -> Result<Store, 'e>)
+  (change : Policies -> Result<Policies, 'e>)
   : Result<unit, 'e> =
   LocalFile.withExclusiveLock paths (fun () ->
     let before = getForWrite paths
     match change before with
-    | Ok store ->
-      writeFile paths (settleExpiries before store)
+    | Ok policies ->
+      writeFile paths (settleExpiries before policies)
       Ok()
     | Error e -> Error e)
 
 /// [update] for a change that never refuses.
-let private set (paths : ProtectedPaths) (change : Store -> Store) : unit =
-  update paths (fun store -> Ok(change store)) |> ignore<Result<unit, unit>>
+let private set (paths : ProtectedPaths) (change : Policies -> Policies) : unit =
+  update paths (fun policies -> Ok(change policies)) |> ignore<Result<unit, unit>>
 
 let private nonBlank (label : string) (value : string) : unit =
   if String.IsNullOrWhiteSpace value then
@@ -461,10 +461,10 @@ let seedInstanceIfMissing
              None),
           storedVersion bytes
         with
-        | Some(store, notes), Some version ->
+        | Some(policies, notes), Some version ->
           let kept = keptName paths version
           LocalFile.writeAtomic paths kept bytes
-          writeFile paths store
+          writeFile paths policies
           let where = LocalFile.path paths fileName |> Result.defaultValue fileName
           $"upgraded the policy file {where} from format {version} to {formatVersion}; the old one is kept as {kept}"
           :: notes
@@ -480,7 +480,7 @@ let problem (paths : ProtectedPaths) : Option<string> =
   match LocalFile.read paths fileName with
   | LocalFile.Read bytes ->
     try
-      fromBytes bytes |> ignore<Store>
+      fromBytes bytes |> ignore<Policies>
       None
     with _ ->
       Some(unusable where bytes)
@@ -529,8 +529,8 @@ let builtinFingerprint
 /// Pure staleness check behind [approvalsAreStale]. True when any approved
 /// root's fingerprint differs from `current`. Per-root, so re-approving one
 /// root leaves the others' staleness intact.
-let approvalsAreStaleInStore (current : string) (store : Store) : bool =
-  store.approvals
+let approvalsAreStaleInStore (current : string) (policies : Policies) : bool =
+  policies.approvals
   |> Map.exists (fun _ approval -> approval.fingerprint <> current)
 
 /// True when any approved root was reviewed under a different builtin-effect
@@ -543,8 +543,8 @@ let approvalsAreStale (paths : ProtectedPaths) (current : string) : bool =
 let instancePolicy (paths : ProtectedPaths) : P.Policy = (current paths).instance
 
 /// Return only this account's approvals from the supplied store.
-let namedApprovalsInStore accountID (store : Store) : Map<string, Approval> =
-  scopedEntries accountID store.approvals
+let namedApprovalsInStore accountID (policies : Policies) : Map<string, Approval> =
+  scopedEntries accountID policies.approvals
 
 let namedApprovals (paths : ProtectedPaths) accountID : Map<string, Approval> =
   namedApprovalsInStore accountID (current paths)
@@ -558,18 +558,18 @@ let approvedVersion (paths : ProtectedPaths) accountID location : Option<string>
 // ── writes ────────────────────────────────────────────────────────────────────
 
 let setInstancePolicy (paths : ProtectedPaths) (policy : P.Policy) : unit =
-  set paths (fun store -> { store with instance = policy })
+  set paths (fun policies -> { policies with instance = policy })
 
 /// Save the instance policy only if permissions have not changed since review.
 let commitInstancePolicyInStore
   expected
   (policy : P.Policy)
-  (store : Store)
-  : Result<Store, string> =
-  if reviewToken store <> expected then
+  (policies : Policies)
+  : Result<Policies, string> =
+  if reviewToken policies <> expected then
     Error "Permissions changed during review. Review the edit again."
   else
-    Ok { store with instance = policy }
+    Ok { policies with instance = policy }
 
 let commitInstancePolicy
   (paths : ProtectedPaths)
@@ -583,17 +583,17 @@ let removeApprovalsInStore
   accountID
   expected
   names
-  (store : Store)
-  : Result<Store, string> =
-  if reviewToken store <> expected then
+  (policies : Policies)
+  : Result<Policies, string> =
+  if reviewToken policies <> expected then
     Error "Permissions changed during review. Review the removal again."
   else
     let remaining =
       names
       |> List.fold
         (fun approvals name -> Map.remove (scopedKey accountID name) approvals)
-        store.approvals
-    Ok { store with approvals = remaining }
+        policies.approvals
+    Ok { policies with approvals = remaining }
 
 let removeApprovals
   (paths : ProtectedPaths)
@@ -609,14 +609,15 @@ let recordApprovalInStore
   location
   expected
   (approval : Approval)
-  (store : Store)
-  : Result<Store, string> =
-  if reviewToken store <> expected then
+  (policies : Policies)
+  : Result<Policies, string> =
+  if reviewToken policies <> expected then
     Error "Permissions changed during review. Review the approval again."
   else
     Ok
-      { store with
-          approvals = Map.add (scopedKey accountID location) approval store.approvals }
+      { policies with
+          approvals =
+            Map.add (scopedKey accountID location) approval policies.approvals }
 
 let recordApproval
   (paths : ProtectedPaths)
@@ -636,17 +637,17 @@ let commitApprovalPolicyInStore
   name
   expected
   (policy : P.Policy)
-  (store : Store)
-  : Result<Store, string> =
-  if reviewToken store <> expected then
+  (policies : Policies)
+  : Result<Policies, string> =
+  if reviewToken policies <> expected then
     Error "Permissions changed during review. Review the edit again."
   else
     let key = scopedKey accountID name
-    match Map.tryFind key store.approvals with
+    match Map.tryFind key policies.approvals with
     | None -> Error $"{name} has no remembered approval."
     | Some approval ->
       let edited = { approval with policy = policy; explicitRules = true }
-      Ok { store with approvals = Map.add key edited store.approvals }
+      Ok { policies with approvals = Map.add key edited policies.approvals }
 
 /// Save the reviewed edit without changing other approvals or instance rules.
 let commitApprovalPolicy
@@ -663,21 +664,21 @@ let commitApprovalPolicy
 /// entry version. The whole prompt is committed atomically or not at all.
 let rememberReviewed
   (paths : ProtectedPaths)
-  (expected : Store)
+  (expected : Policies)
   accountID
   name
   hash
   fingerprint
   (rules : List<P.Rule>)
   : unit =
-  set paths (fun store ->
-    if store <> expected then
+  set paths (fun policies ->
+    if policies <> expected then
       Exception.raiseInternal
         "Permissions changed during review; nothing was saved."
         []
     let key = scopedKey accountID name
     let oldRules, oldDenies =
-      match Map.tryFind key store.approvals with
+      match Map.tryFind key policies.approvals with
       | Some approval when
         approval.hash = hash && approval.fingerprint = fingerprint
         ->
@@ -689,7 +690,7 @@ let rememberReviewed
         policy = policy
         fingerprint = fingerprint
         explicitRules = true }
-    { store with approvals = Map.add key approval store.approvals })
+    { policies with approvals = Map.add key approval policies.approvals })
 
 /// Make <param rules> of the instance policy (<param name> None) or of the approval <param name>
 /// stop applying at <param until>, or, with None, apply until removed.
@@ -701,9 +702,9 @@ let setExpiry
   (until : Option<int64>)
   : unit =
   let accountID = if Option.isNone name then None else accountID
-  set paths (fun store ->
+  set paths (fun policies ->
     let others =
-      store.expiries
+      policies.expiries
       |> List.filter (fun e ->
         not (
           e.accountID = accountID && e.name = name && List.contains e.rule rules
@@ -715,7 +716,7 @@ let setExpiry
         |> List.map (fun rule ->
           { accountID = accountID; name = name; rule = rule; until = until })
       | None -> []
-    { store with expiries = others @ added })
+    { policies with expiries = others @ added })
 
 /// The expiries for the instance policy and <param accountID>'s approvals.
 let expiries (paths : ProtectedPaths) (accountID : Option<Guid>) : List<Expiry> =

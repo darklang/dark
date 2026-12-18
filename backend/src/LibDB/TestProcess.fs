@@ -153,7 +153,7 @@ let copyFromRun (id : System.Guid) (target : string) : Result<unit, string> =
   | false, _ -> Error "The package test run has already ended"
 
 /// Where a worker's store comes from.
-type Store =
+type WorkerStore =
   /// A layer over this process's own store when that is a layer, else a private writable copy,
   /// made by the supplied function.
   | Own of (string -> Result<unit, string>)
@@ -234,14 +234,15 @@ let private layerFromRun
   startOf id |> Result.bind (fun start -> linkWithWal start target)
 
 /// A layer over this runner's store as it is now, in a directory of its own.
-let private layerOverOwn () : Result<string, string> =
+let private layerOverOwn (store : Store) : Result<string, string> =
   let dir = System.IO.Directory.CreateTempSubdirectory("dark-layer-").FullName
   let path = System.IO.Path.Combine(dir, "data.db")
-  let made = linkWithWal LibDB.Sqlite.currentDbPath path
+  let made = linkWithWal store.path path
   if Result.isError made then System.IO.Directory.Delete(dir, true)
   made |> Result.map (fun () -> path)
 
 let withStoreSnapshot
+  (store : Store)
   (snapshot : Host.FileSnapshot)
   (run : System.Guid -> Task<'a>)
   : Task<'a> =
@@ -249,8 +250,7 @@ let withStoreSnapshot
     use snapshot = snapshot
     let id = System.Guid.NewGuid()
     runs[id] <- snapshot
-    if LibDB.Sqlite.isLayer LibDB.Sqlite.currentDbPath then
-      twins[id] <- layerOverOwn ()
+    if LibDB.Sqlite.isLayer store.path then twins[id] <- layerOverOwn store
     try
       return! run id
     finally
@@ -276,19 +276,24 @@ let private keptIn =
          ())
      dir)
 
-/// The last starting store this process made, by the store and branch it was made from, with the
-/// store's data version as it was made. A run on a store that has not changed since links to it
+/// The last starting store this process made from a store, by the branch it was made from, with
+/// the store's data version as it was made. A run on a store that has not changed since links to it
 /// instead of making another. Only the last is kept.
-let private kept =
-  System.Collections.Generic.Dictionary<string * System.Guid, int64 * string>()
+let private keptFor =
+  Store.Slot(fun _ ->
+    System.Collections.Generic.Dictionary<System.Guid, int64 * string>())
 
 /// A starting store for a run on <param branchId>, made from the live store now or kept from an
 /// earlier run while the live store has not changed.
-let private startingStore (branchId : System.Guid) : Result<string, string> =
+let private startingStore
+  (store : Store)
+  (branchId : System.Guid)
+  : Result<string, string> =
+  let kept = keptFor.Get store
   lock kept (fun () ->
-    let key = LibDB.Sqlite.currentDbPath, branchId
+    let key = branchId
     // read before the store is: a write in between makes the next run make its own
-    let version = LibDB.Sqlite.DataVersion.current ()
+    let version = LibDB.Sqlite.DataVersion.current store
     match kept.TryGetValue key with
     | true, (madeAt, file) when madeAt = version -> Ok file
     | _ ->
@@ -297,7 +302,7 @@ let private startingStore (branchId : System.Guid) : Result<string, string> =
       kept.Clear()
       let file =
         System.IO.Path.Combine(keptIn.Force(), $"{System.Guid.NewGuid()}.db")
-      LibDB.Sqlite.Backup.toTestBaseline LibDB.Sqlite.currentDbPath file
+      LibDB.Sqlite.Backup.toTestBaseline store.path file
       |> Result.map (fun () ->
         setConfig
           file
@@ -309,10 +314,11 @@ let private startingStore (branchId : System.Guid) : Result<string, string> =
 /// that each worker's store is a link to it, never a copy. It records the run's branch and has
 /// automatic publishing off.
 let createRunSnapshot
+  (store : Store)
   (branchId : System.Guid)
   (path : string)
   : Result<unit, string> =
-  startingStore branchId
+  startingStore store branchId
   |> Result.bind (fun file ->
     match hardLink file path with
     | Ok() -> Ok()
@@ -336,6 +342,7 @@ type Outcome =
 /// temporary directory and process tree, and reports cleanup failures even after success.
 let run
   (store : Store)
+  (workerStore : WorkerStore)
   (state : ExecutionState)
   (vm : VMState)
   (access : Permissions.Access)
@@ -371,10 +378,10 @@ let run
         let db = path ".darklang/data.db"
         let copyTo copy = copy db |> Result.map (fun () -> prepareStore db)
         let ready =
-          match store with
+          match workerStore with
           | Own copy ->
-            if LibDB.Sqlite.isLayer LibDB.Sqlite.currentDbPath then
-              linkWithWal LibDB.Sqlite.currentDbPath db
+            if LibDB.Sqlite.isLayer store.path then
+              linkWithWal store.path db
             else
               copyTo copy
           | Layered run ->

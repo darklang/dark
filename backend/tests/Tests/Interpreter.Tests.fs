@@ -1596,21 +1596,21 @@ module Reload =
       (before : Option<int>)
       =
       test name {
-        let store = ref before
+        let answer = ref before
         let lookup =
           makeCache (fun _ ->
-            let seen = store.Value
+            let seen = answer.Value
             // ...and an edit changes the store and drops the caches while the query runs.
-            store.Value <- Some 2
-            LibDB.Caching.invalidateAll ()
+            answer.Value <- Some 2
+            LibDB.Caching.invalidateAll store
             seen)
         lookup "k" |> ignore<Option<int>>
         Expect.equal (lookup "k") (Some 2) "the next lookup sees the edit"
       }
     testList
       "a lookup still running when the caches are dropped does not keep what it read"
-      [ check "a found answer" LibDB.Caching.withCache (Some 1)
-        check "a remembered miss" LibDB.Caching.withNegativeCache None ]
+      [ check "a found answer" (LibDB.Caching.withCache store) (Some 1)
+        check "a remembered miss" (LibDB.Caching.withNegativeCache store) None ]
 
   let aliasChecksFollowAnEdit =
     testTask "a fn's checks through an alias follow an edit of the alias" {
@@ -1718,6 +1718,7 @@ module BoundMemo =
   /// `PT2RT.PackageManager.toRT`, would start empty each time and could not go stale.
   let sharedState () : RT.ExecutionState =
     LibExecution.Execution.createState
+      store
       (localBuiltIns pmPT)
       pmRT
       LibExecution.Execution.noTracing
@@ -1780,8 +1781,8 @@ module BoundMemo =
       | Error errs -> return failtest $"authoring {label} failed to parse: {errs}"
       | Ok ops ->
         let stabilized = LibDB.HashStabilization.computeRealHashes ops
-        let _ = LibDB.Inserts.insertAndApplyOps stabilized
-        let _ = LibDB.WipRefresh.refresh pmPT
+        let _ = LibDB.Inserts.insertAndApplyOps store stabilized
+        let _ = LibDB.WipRefresh.refresh store pmPT
         return stabilized
     }
 
@@ -1846,6 +1847,7 @@ let callCrate(): String = {q}.guarded({q}.Crate {{ crateDepth{r} = 1 }})"
 
       let _ =
         LibDB.Inserts.insertAndApplyOps
+          store
           [ PT.PackageOp.Deprecate(
               PT.PackageLocation.TraitImpl boxImplAt,
               Some boxImpl,
@@ -1918,7 +1920,10 @@ module ReceiverMemo =
       do! tagged state callBox "two" "an edited impl is seen at once"
 
       let branch = PT.BranchId.Id(System.Guid.NewGuid())
-      LibDB.Branches.createBranch branch $"receiver-memo-{r}" PT.BranchId.Main
+      (LibDB.Branches.createBranch store)
+        branch
+        $"receiver-memo-{r}"
+        PT.BranchId.Main
       let _ =
         match
           LibParser.Package.parse
@@ -1929,6 +1934,7 @@ module ReceiverMemo =
         with
         | Ok ops ->
           LibDB.Inserts.authorOn
+            store
             branch
             "op"
             (LibDB.HashStabilization.computeRealHashes ops)

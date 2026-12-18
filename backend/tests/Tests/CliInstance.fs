@@ -90,7 +90,7 @@ let private templateDir () : string =
 let snapshotStore () : unit =
   let dir = freshDir (System.IO.Path.GetDirectoryName(templateDir ()))
   let db = System.IO.Path.Combine(dir, "data.db")
-  backup LibDB.Sqlite.currentDbPath db
+  backup TestUtils.TestUtils.store.path db
   // a test's commands are not a day of work
   use conn =
     new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False")

@@ -21,11 +21,17 @@ module BS = LibSerialization.Binary.Serialization
 ///
 /// Branches are reclaimed only by an EXPLICIT archive. There is no TTL and no auto-archive, so an
 /// abandoned agent branch stays live until someone says otherwise.
-let createBranch (id : PT.BranchId) (name : string) (parentId : PT.BranchId) : unit =
+let createBranch
+  (store : Store)
+  (id : PT.BranchId)
+  (name : string)
+  (parentId : PT.BranchId)
+  : unit =
   // Upsert: re-using an existing id REVIVES it (clears archived_at/merged_at), so an archived
   // branch re-created is active and visible again. Parent and name are first-write-wins, which
   // keeps branch identity stable.
   Sql.query
+    store
     "INSERT INTO branches (id, name, parent_id) VALUES (@id, @name, @parent)
      ON CONFLICT(id) DO UPDATE SET archived_at = NULL, merged_at = NULL"
   |> Sql.parameters
@@ -38,11 +44,13 @@ let createBranch (id : PT.BranchId) (name : string) (parentId : PT.BranchId) : u
 /// `createBranch`'s job, for the paths that mean it (a bundle arriving says the branch is alive
 /// somewhere). Authoring goes through this one, so an edit cannot un-merge a branch by landing on it.
 let registerIfNew
+  (store : Store)
   (id : PT.BranchId)
   (name : string)
   (parentId : PT.BranchId)
   : unit =
   Sql.query
+    store
     "INSERT OR IGNORE INTO branches (id, name, parent_id) VALUES (@id, @name, @parent)"
   |> Sql.parameters
     [ "id", Sql.string (string id)
@@ -52,9 +60,10 @@ let registerIfNew
 
 /// Merged or archived: finished, and not somewhere you can author. An op on a finished branch
 /// is stranded, with nothing left to merge it.
-let isFinished (branchId : PT.BranchId) : bool =
+let isFinished (store : Store) (branchId : PT.BranchId) : bool =
   let found =
     Sql.query
+      store
       "SELECT 1 AS n FROM branches
        WHERE id = @id AND (archived_at IS NOT NULL OR merged_at IS NOT NULL)"
     |> Sql.parameters [ "id", Sql.string (string branchId) ]
@@ -66,9 +75,10 @@ let isFinished (branchId : PT.BranchId) : bool =
 // answers, which is why the name lookups come as a pair rather than one lookup with a flag.
 
 /// Does this branch exist at all? A registry row, or ops under its id.
-let exists (branchId : PT.BranchId) : bool =
+let exists (store : Store) (branchId : PT.BranchId) : bool =
   let found =
     Sql.query
+      store
       "SELECT 1 AS n FROM branches WHERE id = @b
        UNION ALL
        SELECT 1 AS n FROM package_ops WHERE branch_id = @b
@@ -77,8 +87,9 @@ let exists (branchId : PT.BranchId) : bool =
     |> Sql.executeRowOption (fun read -> read.int64 "n")
   Option.isSome found
 
-let liveIdForName (name : string) : Option<PT.BranchId> =
+let liveIdForName (store : Store) (name : string) : Option<PT.BranchId> =
   Sql.query
+    store
     "SELECT id FROM branches
      WHERE name = @name AND archived_at IS NULL AND merged_at IS NULL
      ORDER BY created_at DESC, rowid DESC LIMIT 1"
@@ -86,14 +97,15 @@ let liveIdForName (name : string) : Option<PT.BranchId> =
   |> Sql.executeRowOption (fun read -> PT.BranchId.ParseUnsafe(read.string "id"))
 
 /// The branch's name, or None when this store has no such branch.
-let nameOf (branchId : PT.BranchId) : Option<string> =
-  Sql.query "SELECT name FROM branches WHERE id = @id"
+let nameOf (store : Store) (branchId : PT.BranchId) : Option<string> =
+  Sql.query store "SELECT name FROM branches WHERE id = @id"
   |> Sql.parameters [ "id", Sql.string (string branchId) ]
   |> Sql.executeRowOption (fun read -> read.string "name")
 
-let isLive (branchId : PT.BranchId) : bool =
+let isLive (store : Store) (branchId : PT.BranchId) : bool =
   let found =
     Sql.query
+      store
       "SELECT 1 AS n FROM branches
        WHERE id = @id AND archived_at IS NULL AND merged_at IS NULL"
     |> Sql.parameters [ "id", Sql.string (string branchId) ]
@@ -117,7 +129,7 @@ type RefLookup =
   /// Not a live name, not an id, not a prefix: a name this store has never had.
   | NoSuchName of string
 
-let lookupRef (branchRef : string) : RefLookup =
+let lookupRef (store : Store) (branchRef : string) : RefLookup =
   // Main is resolvable by name and by id like any other branch, and has to be: it has no
   // `branches` row, so neither the name lookup nor the id-prefix search below can find it.
   if
@@ -126,12 +138,12 @@ let lookupRef (branchRef : string) : RefLookup =
   then
     Found PT.BranchId.Main
   else
-    match liveIdForName branchRef with
+    match liveIdForName store branchRef with
     | Some id -> Found id
     | None ->
       match PT.BranchId.Parse branchRef with
       | Some id ->
-        let exact = exists id
+        let exact = exists store id
         (if exact then Found id else UnknownId id)
       | None ->
         if String.length branchRef < 4 then
@@ -140,6 +152,7 @@ let lookupRef (branchRef : string) : RefLookup =
         else
           let matches =
             Sql.query
+              store
               "SELECT id FROM branches
                WHERE id LIKE @prefix AND archived_at IS NULL
                LIMIT 2"
@@ -157,6 +170,7 @@ let lookupRef (branchRef : string) : RefLookup =
 /// Its own function because F# cannot compile awaits inside a `match` ARM into a static state machine
 /// (FS3511, an error under Release). Each task here awaits at its own top level.
 let private mintBranch
+  (store : Store)
   (name : string)
   (parentId : PT.BranchId)
   : PT.BranchId * bool =
@@ -169,6 +183,7 @@ let private mintBranch
 
   let insert =
     Sql.query
+      store
       "INSERT INTO branches (id, name, parent_id)
        SELECT @id, @name, @parent
        WHERE NOT EXISTS (
@@ -182,7 +197,7 @@ let private mintBranch
     |> Sql.executeStatement
 
   insert
-  let winner = liveIdForName name
+  let winner = liveIdForName store name
 
   match winner with
   | Some w -> (w, w = id)
@@ -197,17 +212,21 @@ let private mintBranch
 /// A NAME is what a person types: reusable, renameable, and two machines each starting a
 /// `fix-auth` have two branches. An ID is what every internal reference uses (op tags, per-name
 /// bases, relay bundles, parent links) and must survive a rename. This function is that boundary.
-let resolveOrCreate (name : string) (parentId : PT.BranchId) : PT.BranchId * bool =
-  let existing = liveIdForName name
+let resolveOrCreate
+  (store : Store)
+  (name : string)
+  (parentId : PT.BranchId)
+  : PT.BranchId * bool =
+  let existing = liveIdForName store name
 
   match existing with
   | Some id -> (id, false)
-  | None -> mintBranch name parentId
+  | None -> mintBranch store name parentId
 
 /// A branch's registered parent id; main when none is recorded, or the branch is unknown here.
-let parentOf (branchId : PT.BranchId) : PT.BranchId =
+let parentOf (store : Store) (branchId : PT.BranchId) : PT.BranchId =
   let p =
-    Sql.query "SELECT parent_id FROM branches WHERE id = @b"
+    Sql.query store "SELECT parent_id FROM branches WHERE id = @b"
     |> Sql.parameters [ "b", Sql.string (string branchId) ]
     |> Sql.executeRowOption (fun read -> read.string "parent_id")
   p |> Option.map PT.BranchId.ParseUnsafe |> Option.defaultValue PT.BranchId.Main

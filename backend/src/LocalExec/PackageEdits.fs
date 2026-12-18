@@ -50,7 +50,7 @@ let private dotted (parts : List<string>) = String.concat "." parts
 // What the store was loaded from
 // ------------------------------------------------------------------
 
-let private recordPath () = LibConfig.Config.dbPath + ".package-sources.json"
+let private recordPath (store : Store) = store.path + ".package-sources.json"
 
 let private sha256 (text : string) : string =
   System.Text.Encoding.UTF8.GetBytes text
@@ -65,15 +65,15 @@ let private fingerprintOf (rows : List<string>) : string =
   $"{List.length rows}:{sha256 all}"
 
 /// Every op the store holds, in order: anything that writes one moves it.
-let private fingerprint () : string =
-  Sql.query opsQuery
+let private fingerprint (store : Store) : string =
+  Sql.query store opsQuery
   |> Sql.executeRows (fun read -> read.string "op")
   |> fingerprintOf
 
 /// Say what the store now holds: <param files> (`LoadPackagesFromDisk.files`) and its ops.
-let writeRecord (files : List<string * string>) : unit =
-  let fingerprint = fingerprint ()
-  let path = recordPath ()
+let writeRecord (store : Store) (files : List<string * string>) : unit =
+  let fingerprint = fingerprint store
+  let path = recordPath store
   do
     use stream = System.IO.File.Create(path + ".tmp")
     use w = new System.Text.Json.Utf8JsonWriter(stream)
@@ -92,19 +92,22 @@ let writeRecord (files : List<string * string>) : unit =
 /// Beside a seed just cut from this store, the record of the files it was loaded from, so a store
 /// installed from the seed can apply the next edit as a difference. False, writing nothing, when the
 /// store's ops changed since it was loaded.
-let writeSeedRecord (seedPath : string) : bool =
-  let path = recordPath ()
+let writeSeedRecord (store : Store) (seedPath : string) : bool =
+  let path = recordPath store
   if not (System.IO.File.Exists path) then
     false
   else
     use doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText path)
-    if doc.RootElement.GetProperty("fingerprint").GetString() <> fingerprint () then
+    if
+      doc.RootElement.GetProperty("fingerprint").GetString() <> fingerprint store
+    then
       false
     else
       let seedOps =
         Fumble.Sql.connect $"Data Source={seedPath};Mode=ReadOnly"
         |> Fumble.Sql.query opsQuery
-        |> Sql.executeRows (fun read -> read.string "op")
+        |> Fumble.Sql.execute (fun read -> read.string "op")
+        |> Result.defaultWith raise
       let out = seedPath + ".package-sources.json"
       do
         use stream = System.IO.File.Create(out + ".tmp")
@@ -117,10 +120,10 @@ let writeSeedRecord (seedPath : string) : bool =
       System.IO.File.Move(out + ".tmp", out, true)
       true
 
-let private readRecord () : string * Map<string, string> =
+let private readRecord (store : Store) : string * Map<string, string> =
   let text =
     try
-      System.IO.File.ReadAllText(recordPath ())
+      System.IO.File.ReadAllText(recordPath store)
     with :? System.IO.FileNotFoundException ->
       refuse "the store has no record of the files it was loaded from"
   use doc = System.Text.Json.JsonDocument.Parse text
@@ -305,7 +308,7 @@ let private location (change : Change) : PT.ItemLocation =
   | [] -> refuse $"{change.name} is outside any module"
 
 /// The hashes live at what <param change> names now.
-let private liveAt (change : Change) : List<string> =
+let private liveAt (store : Store) (change : Change) : List<string> =
   // An impl is at its trait's name in its type's module (`WT.implMemberPath`), and its methods
   // are the fns in the module below that.
   let places =
@@ -327,6 +330,7 @@ let private liveAt (change : Change) : List<string> =
     | _ -> []
   let roots =
     Sql.query
+      store
       "SELECT l.item_hash FROM json_each(@places) j JOIN locations l
          ON l.owner = json_extract(j.value, '$[0]')
         AND l.modules = json_extract(j.value, '$[1]')
@@ -342,9 +346,10 @@ let private liveAt (change : Change) : List<string> =
   roots
 
 /// How many live items depend on what <param change> names now, transitively.
-let private dependents (change : Change) : int64 =
-  let roots = jsonRows (liveAt change |> List.map (fun r -> [ r ]))
+let private dependents (store : Store) (change : Change) : int64 =
+  let roots = jsonRows (liveAt store change |> List.map (fun r -> [ r ]))
   Sql.query
+    store
     "WITH RECURSIVE dep(h) AS (
        SELECT json_extract(value, '$[0]') FROM json_each(@roots)
        UNION
@@ -358,11 +363,15 @@ let private dependents (change : Change) : int64 =
 
 /// The live items, other than those at <param locations>, that call one of <param locations> by
 /// name. By name, not hash: the same body at another name is a different item.
-let private users (locations : List<PT.ItemLocation>) : List<string> =
+let private users
+  (store : Store)
+  (locations : List<PT.ItemLocation>)
+  : List<string> =
   let places =
     locations
     |> List.map (fun l -> [ l.owner; String.concat "." l.modules; l.name ])
   Sql.query
+    store
     "WITH gone(owner, modules, name) AS (
        SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')
          FROM json_each(@places))
@@ -381,9 +390,9 @@ let private users (locations : List<PT.ItemLocation>) : List<string> =
 
 /// The state `defineBundledOn` runs in: the CLI's builtins, with `scmAddOps` the one that lets
 /// `Darklang` names change.
-let private exeState () : RT.ExecutionState =
-  let builtins = Builtins.allWith PM.pt
-  let addOps = Builtins.Matter.Libs.PM.PackageOps.bundledAddOps PM.pt
+let private exeState (store : Store) : RT.ExecutionState =
+  let builtins = Builtins.allWith (PM.pt store)
+  let addOps = Builtins.Matter.Libs.PM.PackageOps.bundledAddOps (PM.pt store)
   let notify _ _ _ _ = ()
   let reportException _ _ _ _ = ()
   let fns =
@@ -395,8 +404,9 @@ let private exeState () : RT.ExecutionState =
         kv)
     |> RT.Dictionary
   { Exe.createState
+      store
       { builtins with fns = fns }
-      PM.rt
+      (PM.rt store)
       Exe.noTracing
       reportException
       notify
@@ -411,13 +421,14 @@ type Target =
   | Baseline
   | Branch of name : string * message : string
 
-let private applyEdits (target : Target) : string =
+let private applyEdits (store : Store) (target : Target) : string =
   let started = System.Diagnostics.Stopwatch.StartNew()
-  let recorded, recordedFiles = readRecord ()
-  let now = fingerprint ()
+  let recorded, recordedFiles = readRecord store
+  let now = fingerprint store
   if now <> recorded then refuse "the store's ops changed since it was loaded"
   // A store just installed from a seed holds ops it has not folded yet.
-  if LibDB.Seed.needsGrowing () then LibDB.Seed.growIfNeeded print |> ignore<bool>
+  if LibDB.Seed.needsGrowing store then
+    LibDB.Seed.growIfNeeded store print |> ignore<bool>
   let files = LoadPackagesFromDisk.files ()
   let current =
     files
@@ -470,7 +481,7 @@ let private applyEdits (target : Target) : string =
     |> List.collect (fun (_, _, _, changes) -> changes)
     |> List.filter (fun c -> not c.added && c.kind <> "test")
     |> List.map (fun c ->
-      let n = dependents c
+      let n = dependents store c
       if c.kind = "type" && n > typeDependentsLimit then
         refuse
           $"type {dotted (c.modules @ [ c.name ])} changed and {n} items depend on it"
@@ -482,13 +493,13 @@ let private applyEdits (target : Target) : string =
   let branch =
     match target with
     | Baseline -> PT.BranchId.Main
-    | Branch(name, _) -> (LibDB.ScmActions.start name PT.BranchId.Main).id
+    | Branch(name, _) -> (LibDB.ScmActions.start store name PT.BranchId.Main).id
 
   if not (List.isEmpty work && List.isEmpty removed) then
-    let state = exeState ()
+    let state = exeState store
     let define =
       match
-        PM.resolveFnRef "Darklang.Cli.Packages.ModuleCommand.defineBundledOn"
+        (PM.resolveFnRef store) "Darklang.Cli.Packages.ModuleCommand.defineBundledOn"
       with
       | Some fn -> fn
       | None ->
@@ -515,8 +526,8 @@ let private applyEdits (target : Target) : string =
 
     // After the edits, so a caller rewritten in the same change no longer counts as a user.
     if not (List.isEmpty removed) then
-      let bound = removed |> List.map (fun c -> location c, liveAt c)
-      let stillUsed = users (List.map fst bound)
+      let bound = removed |> List.map (fun c -> location c, liveAt store c)
+      let stillUsed = users store (List.map fst bound)
       if not (List.isEmpty stillUsed) then
         refuse
           $"{List.length stillUsed} live item(s) still use what was removed, such as {stillUsed[0]}"
@@ -525,8 +536,8 @@ let private applyEdits (target : Target) : string =
         |> List.collect (fun (c, (loc, hashes)) ->
           let at = PT.PackageLocation.ofItem (PT.ItemKind.fromString c.kind) loc
           hashes |> List.map (fun h -> PT.PackageOp.Unbind(at, Some(PT.Hash h))))
-      LibDB.Queries.ensureAuthoringClockIsCurrent ()
-      match LibDB.Inserts.insertBundledOps branch unbinds with
+      LibDB.Queries.ensureAuthoringClockIsCurrent store
+      match LibDB.Inserts.insertBundledOps store branch unbinds with
       // An op is its content, so removing the same version a second time is the op already in
       // the log, which folds nothing.
       | Ok n when n < int64 (List.length unbinds) ->
@@ -536,23 +547,25 @@ let private applyEdits (target : Target) : string =
 
     match target with
     | Baseline ->
-      let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
-      LibDB.PackageRefsGenerator.generate true LibDB.PackageRefsGenerator.Hold
+      let _ = LibDB.Inserts.commitAllAsBaseline store "package reload (baseline)"
+      LibDB.PackageRefsGenerator.generate store true LibDB.PackageRefsGenerator.Hold
     | Branch(_, message) ->
-      match LibDB.ScmActions.commit branch message LibDB.ScmActions.Whole false with
+      match
+        LibDB.ScmActions.commit store branch message LibDB.ScmActions.Whole false
+      with
       | Ok _ -> ()
       | Error e -> refuse $"committing on the branch failed: {e}"
 
-  if target = Baseline then writeRecord files
+  if target = Baseline then writeRecord store files
   let decls = work |> List.sumBy (fun (_, _, _, changes) -> List.length changes)
   let gone = if List.isEmpty removed then "" else $", removed {List.length removed}"
   $"applied {decls} declaration(s) from {List.length work} file(s){gone}, {total} dependent(s), in {started.Elapsed.TotalSeconds:F1}s; no full reload"
 
 
 /// Apply the edits, and say in a line starting `packages:` which path the build took.
-let apply (target : Target) : Result<unit, string> =
+let apply (store : Store) (target : Target) : Result<unit, string> =
   try
-    let said = applyEdits target
+    let said = applyEdits store target
     print $"packages: {said}"
     Ok()
   with Refused reason ->

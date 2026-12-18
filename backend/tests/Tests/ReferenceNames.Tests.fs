@@ -37,7 +37,7 @@ let wideDependencyReadsRespectSelection =
     let! sources = Task.WhenAll(names |> List.map (source moduleName))
     let sources = Array.toList sources
     let leaf = location moduleName "leaf"
-    let result = ReferenceDependencies.namedReferences PT.BranchId.Main sources
+    let result = ReferenceDependencies.namedReferences store PT.BranchId.Main sources
     let edges =
       match result with
       | Ok edges -> edges
@@ -51,7 +51,7 @@ let wideDependencyReadsRespectSelection =
       (List.sort names)
       "no caller is missing or duplicated"
     let selected =
-      ReferenceDependencies.namedReferences PT.BranchId.Main [ sources[0] ]
+      ReferenceDependencies.namedReferences store PT.BranchId.Main [ sources[0] ]
     let selected =
       match selected with
       | Ok edges -> edges
@@ -74,31 +74,33 @@ let savedNamesNeedTheStoredDeclaration =
         $"module Tests.{moduleName}\nlet leaf(): Int64 = 932103\nlet caller(): Int64 = leaf()"
     let hash = hashBoundTo ops "caller"
     let caller = location moduleName "caller", PT.PackageFn hash
-    let stored = LibDB.ReferenceNamesContent.storedNames (snd caller)
+    let stored = LibDB.ReferenceNamesContent.storedNames store (snd caller)
     let names =
       match stored with
       | Some names -> names
       | None -> failtest "the fixture has a stored body"
     let _ =
       LibDB.Inserts.insertAndApplyOps
+        store
         [ PT.PackageOp.SetReferenceNames(fst caller, snd caller, names, None) ]
     // Keep the saved names and dependency index, but remove the body they describe. It goes
     // back afterwards: with it gone every review of main fails.
     let (PT.Hash hash) = hash
     let run (sql : string) =
-      Sql.query sql
+      Sql.query store sql
       |> Sql.parameters [ "hash", Sql.string hash ]
       |> Sql.executeStatement
     run
       "CREATE TABLE test_reference_names_body AS SELECT * FROM package_functions WHERE hash = @hash"
     try
       run "DELETE FROM package_functions WHERE hash = @hash"
-      let result = ReferenceDependencies.namedReferences PT.BranchId.Main [ caller ]
+      let result =
+        ReferenceDependencies.namedReferences store PT.BranchId.Main [ caller ]
       Expect.equal
         result
         (Error ReferenceDependencies.StoredDeclarationMissing)
         "saved names cannot be checked without the declaration body"
-      let review = ReferenceDependencies.dependencyReview PT.BranchId.Main []
+      let review = ReferenceDependencies.dependencyReview store PT.BranchId.Main []
       Expect.equal
         review
         (Error ReferenceDependencies.StoredDeclarationMissing)
@@ -116,6 +118,7 @@ let ambiguousAliasesNeedTheStoredDeclaration =
     try
       // No saved names or body exist for this caller, and the index records two aliases.
       Sql.query
+        store
         "INSERT INTO package_dependencies
       (item_hash, depends_on_hash, depends_on_item_type, depends_on_owner, depends_on_modules, depends_on_name)
       VALUES (@hash, @target, 'fn', 'Tests', 'MissingAliasBody', 'leaf'),
@@ -123,13 +126,14 @@ let ambiguousAliasesNeedTheStoredDeclaration =
       |> Sql.parameters [ "hash", Sql.string hash; "target", Sql.string target ]
       |> Sql.executeStatement
       let caller = location "MissingAliasBody" "caller", PT.PackageFn(PT.Hash hash)
-      let result = ReferenceDependencies.namedReferences PT.BranchId.Main [ caller ]
+      let result =
+        ReferenceDependencies.namedReferences store PT.BranchId.Main [ caller ]
       Expect.equal
         result
         (Error ReferenceDependencies.StoredDeclarationMissing)
         "an ambiguous index cannot supply the caller's reference names"
     finally
-      Sql.query "DELETE FROM package_dependencies WHERE item_hash = @hash"
+      Sql.query store "DELETE FROM package_dependencies WHERE item_hash = @hash"
       |> Sql.parameters [ "hash", Sql.string hash ]
       |> Sql.executeStatement
   }
@@ -146,6 +150,7 @@ let ambiguousHashesMatchIndexedNames =
       for _ in 1..300 do
         let pick (xs : List<string>) = xs[rng.Next xs.Length]
         Sql.query
+          store
           "INSERT OR IGNORE INTO package_dependencies
         (item_hash, depends_on_hash, depends_on_item_type, depends_on_owner, depends_on_modules, depends_on_name)
         VALUES (@hash, @target, @kind, @owner, 'Ambiguous', @name)"
@@ -159,14 +164,15 @@ let ambiguousHashesMatchIndexedNames =
       for round in 1..20 do
         let hashes =
           callers |> List.filter (fun _ -> rng.Next 2 = 0) |> List.map PT.Hash
-        let (_, expected) = ReferenceDependencies.indexedNames hashes
-        let actual = ReferenceDependencies.ambiguousHashes hashes
+        let (_, expected) = ReferenceDependencies.indexedNames store hashes
+        let actual = ReferenceDependencies.ambiguousHashes store hashes
         Expect.equal actual expected $"round {round}"
-      let (_, all) = ReferenceDependencies.indexedNames (List.map PT.Hash callers)
+      let (_, all) =
+        ReferenceDependencies.indexedNames store (List.map PT.Hash callers)
       Expect.isNonEmpty all "some callers are ambiguous"
     finally
       for hash in callers do
-        Sql.query "DELETE FROM package_dependencies WHERE item_hash = @hash"
+        Sql.query store "DELETE FROM package_dependencies WHERE item_hash = @hash"
         |> Sql.parameters [ "hash", Sql.string hash ]
         |> Sql.executeStatement
   }
@@ -208,6 +214,7 @@ let downstream(): Int64 = caller()
       Expect.equal (snd caller) (snd aliasCaller) "the callers share content"
       let references =
         ReferenceDependencies.namedReferences
+          store
           PT.BranchId.Main
           [ caller; aliasCaller ]
       match references with
@@ -219,7 +226,7 @@ let downstream(): Int64 = caller()
            |> List.sort)
           (List.sort [ fst caller, leaf; fst aliasCaller, alias ])
           "shared caller content retains each authored dependency name"
-      let clean = ReferenceDependencies.dependencyReview PT.BranchId.Main []
+      let clean = ReferenceDependencies.dependencyReview store PT.BranchId.Main []
       match clean with
       | Error error -> failtest $"{error}"
       | Ok(stale, _) ->
@@ -231,11 +238,15 @@ let downstream(): Int64 = caller()
       // Change the binding without propagation so review has a stale edge to find.
       let _ =
         LibDB.Inserts.insertAndApplyOps
+          store
           [ PT.PackageOp.SetName(leaf, replacement, None) ]
       let! (_, current) = source moduleName "leaf"
       Expect.equal current replacement "the changed binding is visible to review"
       let review =
-        ReferenceDependencies.dependencyReview PT.BranchId.Main [ leaf, replacement ]
+        ReferenceDependencies.dependencyReview
+          store
+          PT.BranchId.Main
+          [ leaf, replacement ]
       match review with
       | Error error -> failtest $"{error}"
       | Ok(stale, repoints) ->
@@ -254,15 +265,15 @@ let downstream(): Int64 = caller()
       // through another seed while its own direct edges are still current.
       let checkFullGraph changed =
         task {
-          let all = ReferenceDependencies.namedReferences PT.BranchId.Main []
+          let all = ReferenceDependencies.namedReferences store PT.BranchId.Main []
           let edges =
             match all with
             | Ok edges -> edges
             | Error error -> failtest $"{error}"
-          let live = ReferenceDependencies.liveBindings PT.BranchId.Main
+          let live = ReferenceDependencies.liveBindings store PT.BranchId.Main
           let expected = ReferenceDependencies.reviewGraph live edges changed
           let actual =
-            ReferenceDependencies.dependencyReview PT.BranchId.Main changed
+            ReferenceDependencies.dependencyReview store PT.BranchId.Main changed
           let normalize (stale, repoints) = Set.ofList stale, Set.ofList repoints
           Expect.equal
             (actual |> Result.map normalize)
@@ -274,10 +285,12 @@ let downstream(): Int64 = caller()
       // Now stale through the saved alias rather than the canonical body name.
       let _ =
         LibDB.Inserts.insertAndApplyOps
+          store
           [ PT.PackageOp.SetName(alias, replacement, None) ]
       do! checkFullGraph [ alias, replacement ]
     finally
       LibDB.Inserts.insertAndApplyOps
+        store
         [ PT.PackageOp.SetName(leaf, original, None)
           PT.PackageOp.SetName(alias, aliasTarget, None) ]
       |> ignore<int64>
@@ -350,9 +363,10 @@ let right(): Int64 = 932131
 let x(): Int64 = leaf() + left()
 let y(): Int64 = leaf() + right()
 """
-    let _ = LibDB.Inserts.insertAndApplyOps callers
+    let _ = LibDB.Inserts.insertAndApplyOps store callers
     let names (PT.Hash hash) =
       Sql.query
+        store
         "SELECT depends_on_name FROM package_dependencies WHERE item_hash = @hash"
       |> Sql.parameters [ "hash", Sql.string hash ]
       |> Sql.executeRows (fun read -> read.string "depends_on_name")
@@ -369,7 +383,7 @@ let y(): Int64 = leaf() + right()
     let! _ = authorIntoMain $"module Tests.{moduleName}\nlet leaf(): Int64 = 932132"
     let! (_, (after : PT.Reference)) = source moduleName "leaf"
     match
-      Builtins.Matter.Libs.PM.Packages.repoint
+      (Builtins.Matter.Libs.PM.Packages.repoint store)
         (fun ops -> ops)
         PT.BranchId.Main
         leaf

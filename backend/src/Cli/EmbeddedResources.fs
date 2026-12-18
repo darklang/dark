@@ -427,7 +427,7 @@ let private recordStoreStamp (dbPath : string) (build : string) : unit =
   with _ ->
     () // failing to record it costs the next run the top-up it just did, nothing worse
 
-let extract () : Extracted =
+let extract (store : Prelude.Store) : Extracted =
   // On first run, decompress the embedded seed db to `~/.darklang/data.db`; afterwards the
   // file exists and grow/init proceeds against the local copy.
   let hasResource, hasResourceTiming =
@@ -435,8 +435,8 @@ let extract () : Extracted =
   if not hasResource then
     { timings = [ hasResourceTiming ]; locallyAuthored = [] }
   else
-    let darklangDir = LibConfig.StoreLocation.defaultDirectory ()
-    let dbPath = Path.Combine(darklangDir, "data.db")
+    let darklangDir = store.runDir
+    let dbPath = store.path
 
     // Asked ONCE, and it decides everything below.
     //
@@ -467,7 +467,7 @@ let extract () : Extracted =
         use _upgrading = upgradeLock dbPath
         // Another dark may have done all of this while this one waited for the lock.
         if not (build <> "dev" && storeStamp dbPath = Some build) then
-          LibDB.Releases.newerStore () |> Option.iter refuseNewer
+          LibDB.Releases.newerStore store |> Option.iter refuseNewer
 
           let backup =
             match backupBeforeUpgrade dbPath build with
@@ -485,17 +485,17 @@ let extract () : Extracted =
               | Some sql ->
                 let (_ : Option<string>), reset =
                   timed "extract.reset" (fun () ->
-                    LibDB.Releases.resetIfOlderShape dbPath)
+                    LibDB.Releases.resetIfOlderShape store)
                 let (), schema =
                   timed "extract.schema" (fun () ->
-                    LibDB.Releases.applySchemaTables sql)
+                    LibDB.Releases.applySchemaTables store sql)
                 let (), releases =
                   timed "extract.releases" (fun () ->
-                    LibDB.Releases.runPending ()
-                    LibDB.Releases.recordFormat ())
+                    LibDB.Releases.runPending store
+                    LibDB.Releases.recordFormat store)
                 let (), indexes =
                   timed "extract.indexes" (fun () ->
-                    LibDB.Releases.applySchemaIndexes sql)
+                    LibDB.Releases.applySchemaIndexes store sql)
                 [ reset; schema; releases; indexes ]
               | None -> []
             with

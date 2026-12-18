@@ -18,31 +18,31 @@ let tests =
   testList
     "LibDB.Config"
     [ testTask "set then get round-trips" {
-        Config.set "test.config.k1" "hello"
-        let v = Config.get "test.config.k1"
+        Config.set store "test.config.k1" "hello"
+        let v = Config.get store "test.config.k1"
         Expect.equal v (Some "hello") "get returns the value that was set"
       }
 
       testTask "an unset key resolves to None" {
-        let v = Config.get "test.config.definitely-absent-xyz"
+        let v = Config.get store "test.config.definitely-absent-xyz"
         Expect.equal v None "absent key -> None"
       }
 
       testTask "set is an upsert (a second set overwrites)" {
-        Config.set "test.config.k2" "a"
-        Config.set "test.config.k2" "b"
-        let v = Config.get "test.config.k2"
+        Config.set store "test.config.k2" "a"
+        Config.set store "test.config.k2" "b"
+        let v = Config.get store "test.config.k2"
         Expect.equal v (Some "b") "the later value wins"
       }
 
       testTask "unset forgets a key, and an unset key is not an empty one" {
-        Config.set "test.config.k3" ""
-        let empty = Config.get "test.config.k3"
+        Config.set store "test.config.k3" ""
+        let empty = Config.get store "test.config.k3"
         Expect.equal empty (Some "") "set to empty is Some empty"
-        Config.unset "test.config.k3"
-        let gone = Config.get "test.config.k3"
+        Config.unset store "test.config.k3"
+        let gone = Config.get store "test.config.k3"
         Expect.equal gone None "unset is None"
-        Config.unset "test.config.k3"
+        Config.unset store "test.config.k3"
       }
 
       test "checkUnset refuses only what has no default to go back to" {
@@ -101,10 +101,10 @@ let tests =
       }
 
       testTask "instance.id is made once, and kept" {
-        Config.ensureInstance ()
-        let first = Config.get "instance.id"
-        Config.ensureInstance ()
-        let second = Config.get "instance.id"
+        Config.ensureInstance store
+        let first = Config.get store "instance.id"
+        Config.ensureInstance store
+        let second = Config.get store "instance.id"
         Expect.isSome first "an id is made"
         Expect.equal second first "and never changes"
       }

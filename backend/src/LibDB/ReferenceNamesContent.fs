@@ -90,48 +90,58 @@ let refreshNames before after =
       | Some index -> snd names[index]
       | None -> location)
 
-let private read table deserialize visit (hash : PT.Hash) =
+let private read (store : Store) table deserialize visit (hash : PT.Hash) =
   let (PT.Hash value) = hash
   let bytes =
-    Sql.query $"SELECT pt_def FROM {table} WHERE hash = @hash"
+    Sql.query store $"SELECT pt_def FROM {table} WHERE hash = @hash"
     |> Sql.parameters [ "hash", Sql.string value ]
     |> Sql.executeRowOption (fun row -> row.bytes "pt_def")
   bytes |> Option.map (deserialize hash >> capture visit)
 
-let private readStoredNames target : Option<Names> =
+let private readStoredNames (store : Store) target : Option<Names> =
   match target with
   | PT.PackageType hash ->
-    read "package_types" BS.PT.PackageType.deserialize AT.transformType hash
+    read store "package_types" BS.PT.PackageType.deserialize AT.transformType hash
   | PT.PackageFn hash ->
-    read "package_functions" BS.PT.PackageFn.deserialize AT.transformFn hash
+    read store "package_functions" BS.PT.PackageFn.deserialize AT.transformFn hash
   | PT.PackageValue hash ->
-    read "package_values" BS.PT.PackageValue.deserialize AT.transformValue hash
+    read store "package_values" BS.PT.PackageValue.deserialize AT.transformValue hash
   | PT.PackageTrait hash ->
-    read "package_traits" BS.PT.Trait.deserialize AT.transformTrait hash
+    read store "package_traits" BS.PT.Trait.deserialize AT.transformTrait hash
   | PT.PackageTraitImpl hash ->
-    read "package_trait_impls" BS.PT.TraitImpl.deserialize AT.transformImpl hash
+    read
+      store
+      "package_trait_impls"
+      BS.PT.TraitImpl.deserialize
+      AT.transformImpl
+      hash
   | PT.PackageTest hash ->
-    read "package_tests" BS.PT.PackageTest.deserialize AT.transformTest hash
+    read store "package_tests" BS.PT.PackageTest.deserialize AT.transformTest hash
   | PT.PackageSecret _ -> Some []
 
 /// Read a stored declaration and collect the package names its references use. Kept per
 /// declaration: a hash's content never changes.
-let storedNames : PT.Reference -> Option<Names> = Caching.withCache readStoredNames
+let storedNames : Store -> PT.Reference -> Option<Names> =
+  Caching.perStore (fun store reference -> readStoredNames store reference)
 
 /// `storedNames` of each distinct target, read once each, in order.
 let storedNamesEach
+  (store : Store)
   (targets : List<PT.Reference>)
   : List<PT.Reference * Option<Names>> =
   targets
   |> List.distinct
   |> List.map (fun target ->
-    let names = storedNames target
+    let names = storedNames store target
     (target, names))
 
 /// Read the names from stored declaration bodies, before branch metadata is applied.
-let storedSnapshots (sources : List<PT.ItemLocation * PT.Reference>) =
+let storedSnapshots
+  (store : Store)
+  (sources : List<PT.ItemLocation * PT.Reference>)
+  =
   let sources = List.distinct sources
-  let originals = sources |> List.map snd |> storedNamesEach
+  let originals = sources |> List.map snd |> storedNamesEach store
   let originals = Map.ofList originals
   sources
   |> List.choose (fun (location, target) ->
@@ -143,7 +153,7 @@ let storedSnapshots (sources : List<PT.ItemLocation * PT.Reference>) =
 /// Check the snapshots before any operations are saved.
 /// Each snapshot must list the declaration's references in the same order.
 /// The declaration can already be stored or be part of this batch.
-let validate (ops : List<PT.PackageOp>) : Option<string> =
+let validate (store : Store) (ops : List<PT.PackageOp>) : Option<string> =
   let snapshots = ops |> List.collect PT.packageOpReferenceSnapshots
   if List.isEmpty snapshots then
     None
@@ -169,7 +179,7 @@ let validate (ops : List<PT.PackageOp>) : Option<string> =
               if Map.containsKey target storedByTarget then
                 storedByTarget
               else
-                let stored = storedNames target
+                let stored = storedNames store target
                 Map.add target stored storedByTarget
             let stored = Microsoft.FSharp.Collections.Map.find target storedByTarget
             let original =

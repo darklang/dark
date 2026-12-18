@@ -8,8 +8,8 @@
 /// consistent snapshot of a store that is open. A restore puts contents in rather than swapping the
 /// file, so connections already open keep working.
 ///
-/// Every function takes the store's path rather than reading `Sqlite.currentDbPath`: the upgrade
-/// path runs before anything else in LibDB is set up.
+/// Every function takes a file path rather than a `Store`: the upgrade path runs before anything
+/// else in LibDB is set up.
 module LibDB.StoreBackups
 
 open System

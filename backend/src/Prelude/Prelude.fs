@@ -488,3 +488,19 @@ module NumericLiteralZ =
   let FromInt32 (i : int) = System.UInt128.Parse(string i)
   let FromInt64 (i : int64) = System.UInt128.Parse(string i)
   let FromString (s : string) = System.UInt128.Parse(s)
+
+
+/// The package store an execution reads and writes: a value, not a global, so one process can
+/// hold several. What a module keeps about its store (connections, caches) lives in a
+/// `Store.Slot`.
+[<ReferenceEquality>]
+type Store =
+  {
+    /// The HOME this store belongs to.
+    home : string
+    /// `<home>/.darklang/`, ending in a separator: the store, its logs, policy and process table.
+    runDir : string
+    /// The SQLite file.
+    path : string
+    slots : System.Collections.Concurrent.ConcurrentDictionary<obj, Lazy<obj>>
+  }

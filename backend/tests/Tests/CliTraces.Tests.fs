@@ -43,6 +43,7 @@ let private testMkdirRecursiveUnderPolicyAncestor =
       let state = withPolicyDirectory policy state
       let found =
         LibDB.ProgramTypes.Fn.find
+          store
           PT.BranchId.Main
           { owner = "Darklang"
             modules = [ "Stdlib"; "Cli"; "Dir" ]
@@ -89,6 +90,7 @@ let private testRecordingSettings =
             task {
               let n =
                 Sql.query
+                  store
                   "SELECT COUNT(*) AS n FROM trace_fn_calls WHERE trace_id = @t"
                 |> Sql.parameters [ "t", Sql.string tid ]
                 |> Sql.executeRow (fun read -> read.int "n")
@@ -102,17 +104,17 @@ let private testRecordingSettings =
 
           try
             // `off`: no row at all.
-            LibDB.Config.set "trace.record" "off"
+            LibDB.Config.set store "trace.record" "off"
             let! _ = runCli state [ "traces"; "delete"; "--all"; "--yes" ]
             do! run ()
-            let afterOff = Traces.list 10
+            let afterOff = Traces.list store 10
             Expect.isEmpty afterOff "off records nothing"
 
             // `on`: the row with its input and its answer, plus the impure call.
-            LibDB.Config.set "trace.record" "on"
+            LibDB.Config.set store "trace.record" "on"
             let! _ = runCli state [ "traces"; "delete"; "--all"; "--yes" ]
             do! run ()
-            let afterOn = Traces.list 10
+            let afterOn = Traces.list store 10
             match afterOn with
             | [ (only : Traces.Trace) ] ->
               Expect.isSome only.result "on records what the run answered"
@@ -120,6 +122,7 @@ let private testRecordingSettings =
               Expect.equal n 1 "on records the one impure call"
               let logged =
                 Sql.query
+                  store
                   "SELECT fn_hash, kind, parent_call_id, ord FROM trace_fn_calls
                    WHERE trace_id = @t"
                 |> Sql.parameters [ "t", Sql.string (string only.id) ]
@@ -141,7 +144,7 @@ let private testRecordingSettings =
               failtest
                 $"expected one run with recording on, got {List.length other}"
           finally
-            LibDB.Config.set "trace.record" "off"
+            LibDB.Config.set store "trace.record" "off"
         })
   }
 
@@ -264,7 +267,7 @@ let private testReplayGivesBackTheRecordedAnswer =
           System.IO.File.Delete file
           origin.Stop()
           answering.Wait()
-        let recorded = Traces.list 50
+        let recorded = Traces.list store 50
         Expect.equal
           (List.length recorded)
           (List.length runs)
@@ -279,7 +282,7 @@ let private testReplayGivesBackTheRecordedAnswer =
         for run in recorded do
           let tracer =
             LibDB.Tracing.createViewTracer
-              (Traces.viewLog run.id)
+              (Traces.viewLog store run.id)
               (System.Collections.Generic.Dictionary())
               (System.Collections.Generic.Dictionary())
               (System.Collections.Generic.Dictionary())
@@ -365,6 +368,7 @@ let private testTracesViewToleratesCorruptedRow =
         let corruptBytes = [| 0x00uy; 0x01uy; 0x02uy |]
         let _ =
           Sql.executeTransactionSync
+            store
             [ "INSERT INTO trace_blobs (trace_id, hash, bytes)
                VALUES (@traceId, 'corrupt-hash', @badResult)",
               [ [ "traceId", Sql.string tid; "badResult", Sql.bytes corruptBytes ] ]
@@ -402,7 +406,7 @@ let private testTracesTruncatedStillShowsRoot =
               { executionState state with
                   traceCaps = { RT.Tracing.defaultCaps with maxEvents = 20 } }
           // Set here rather than relying on suite ordering, so this still means something alone.
-          LibDB.Config.set "trace.record" "on"
+          LibDB.Config.set store "trace.record" "on"
           try
             let! _ = runCli state [ "traces"; "delete"; "--all"; "--yes" ]
             // Comfortably over the cap of 20, and IMPURE: only impure calls are recorded, so a
@@ -429,7 +433,7 @@ let private testTracesTruncatedStillShowsRoot =
               "and the calls it did keep are still rendered"
           finally
             // Leaving detail on would hand full tracing to every later sequenced suite.
-            LibDB.Config.set "trace.record" "off"
+            LibDB.Config.set store "trace.record" "off"
         })
   }
 

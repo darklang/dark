@@ -7,6 +7,8 @@ open System.Threading.Tasks
 
 open Prelude
 
+let private store = TestUtils.TestUtils.store
+
 /// `--shard INDEX/TOTAL` keeps the tests this node owns, and returns the remaining
 /// arguments for Expecto, which knows nothing about the flag.
 ///
@@ -137,7 +139,7 @@ let main (args : string array) : int =
         ())
 
     // Grow the DB from seed if needed.
-    LibDB.Seed.growIfNeeded (fun msg -> System.Console.Error.WriteLine msg)
+    LibDB.Seed.growIfNeeded store (fun msg -> System.Console.Error.WriteLine msg)
     |> ignore<bool>
 
     // Before any test touches the store: every CLI instance starts from this.

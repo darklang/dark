@@ -32,44 +32,52 @@ type Layer = { branch : PT.BranchId; draft : bool }
 /// compiling `cte` + `visible` costs more than running them. So they read the few live rows at a key
 /// with a plain indexed query and rank them here; whole-view queries use `visible`. Parents never
 /// change once a branch exists, so a chain is read once per process.
-let private chains =
-  System.Collections.Concurrent.ConcurrentDictionary<PT.BranchId, List<PT.BranchId>>()
+let private chainsSlot =
+  Store.Slot(fun store ->
+    let chains =
+      System.Collections.Concurrent.ConcurrentDictionary<PT.BranchId, List<PT.BranchId>>()
+    // Dropped with every other cache: a branch can be registered after a lookup first asked
+    // about it.
+    Caching.register store (fun () -> chains.Clear())
+    chains)
 
-// Dropped with every other cache: a branch can be registered after a lookup first asked about it.
-Caching.register (fun () -> chains.Clear())
+let private chains (store : Store) = chainsSlot.Get store
 
 /// Raises when the registry cannot be read: a guessed chain would drop an ancestor's layer from every
 /// read, and record fork bases against it.
-let chainOf (branch : PT.BranchId) : List<PT.BranchId> =
-  chains.GetOrAdd(
-    branch,
-    fun b ->
-      if b.IsMain then
-        [ PT.BranchId.Main ]
-      else
-        let rows =
-          Sql.query
-            "WITH RECURSIVE chain(bid, depth) AS (
+let chainOf (store : Store) (branch : PT.BranchId) : List<PT.BranchId> =
+  (chains store)
+    .GetOrAdd(
+      branch,
+      fun b ->
+        if b.IsMain then
+          [ PT.BranchId.Main ]
+        else
+          let rows =
+            Sql.query
+              store
+              "WITH RECURSIVE chain(bid, depth) AS (
                SELECT @b, 0
                UNION ALL
                SELECT p.parent_id, c.depth + 1 FROM branches p JOIN chain c ON p.id = c.bid
                WHERE c.bid <> @m AND c.depth < 64)
              SELECT bid FROM chain ORDER BY depth"
-          |> Sql.parameters
-            [ "b", Sql.string (string b); "m", Sql.string (string PT.BranchId.Main) ]
-          |> Sql.execute (fun read -> read.string "bid")
-        match rows with
-        | Ok ids ->
-          let chain = ids |> List.choose PT.BranchId.Parse
-          if List.contains PT.BranchId.Main chain then
-            chain
-          else
-            chain @ [ PT.BranchId.Main ]
-        | Error e ->
-          Exception.raiseInternal
-            "could not read a branch's parents"
-            [ "branch", box (string b); "error", box e.Message ]
-  )
+            |> Sql.parameters
+              [ "b", Sql.string (string b)
+                "m", Sql.string (string PT.BranchId.Main) ]
+            |> Sql.execute (fun read -> read.string "bid")
+          match rows with
+          | Ok ids ->
+            let chain = ids |> List.choose PT.BranchId.Parse
+            if List.contains PT.BranchId.Main chain then
+              chain
+            else
+              chain @ [ PT.BranchId.Main ]
+          | Error e ->
+            Exception.raiseInternal
+              "could not read a branch's parents"
+              [ "branch", box (string b); "error", box e.Message ]
+    )
 
 /// The CTE that names <param branch>'s view: `chain(bid, depth)`, the branch and its ancestors
 /// nearest first, and `layer(branch_id, draft, rank)`, lowest rank first. With <param own> false,
@@ -88,44 +96,48 @@ let cte (prefix : string) : string =
       SELECT bid, 0, depth * 2 + 1 FROM chain WHERE depth > 0 OR {prefix}vo >= 1
     )"
 
-let private chainJson (branch : PT.BranchId) : string =
-  chainOf branch |> List.map string |> jsonStrings
+let private chainJson (store : Store) (branch : PT.BranchId) : string =
+  chainOf store branch |> List.map string |> jsonStrings
 
 /// The parameters `cte` names, as (name, value) pairs.
 let parameters
+  (store : Store)
   (prefix : string)
   (branch : PT.BranchId)
   (own : bool)
   : List<string * obj> =
-  [ prefix + "vc", box (chainJson branch)
+  [ prefix + "vc", box (chainJson store branch)
     prefix + "vb", box (string branch)
     prefix + "vm", box (string PT.BranchId.Main)
     prefix + "vo", box (if own then 1L else 0L) ]
 
 let private paramsWith
+  (store : Store)
   (branch : PT.BranchId)
   (vo : int64)
   : List<string * Microsoft.Data.Sqlite.SqliteParameter> =
-  [ "vc", Sql.string (chainJson branch)
+  [ "vc", Sql.string (chainJson store branch)
     "vb", Sql.string (string branch)
     "vm", Sql.string (string PT.BranchId.Main)
     "vo", Sql.int64 vo ]
 
 /// `cte "@"`'s parameters, for a `Fumble` query.
-let sqlParams (branch : PT.BranchId) (own : bool) =
-  paramsWith branch (if own then 1L else 0L)
+let sqlParams (store : Store) (branch : PT.BranchId) (own : bool) =
+  paramsWith store branch (if own then 1L else 0L)
 
 /// `cte "@"`'s parameters for <param branch>'s COMMITTED view: its own committed work over its
 /// ancestors', its draft left out.
-let committedSqlParams (branch : PT.BranchId) = paramsWith branch 2L
+let committedSqlParams (store : Store) (branch : PT.BranchId) =
+  paramsWith store branch 2L
 
 /// `cte`'s parameters onto a command.
 let bind
+  (store : Store)
   (cmd : Microsoft.Data.Sqlite.SqliteCommand)
   (branch : PT.BranchId)
   (own : bool)
   =
-  for (n, v) in parameters "$" branch own do
+  for (n, v) in parameters store "$" branch own do
     p cmd n v
 
 /// A CTE `visible` over <param table>: its live rows the view can see, the first layer's per key,

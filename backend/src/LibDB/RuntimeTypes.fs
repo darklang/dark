@@ -39,6 +39,7 @@ module private LoadTiming =
 /// kind, the SQL (table, column, and Value's NULL guard), the column read, and the
 /// deserializer.
 let private getTimed
+  (store : Store)
   (kind : string)
   (sql : string)
   (column : string)
@@ -50,7 +51,7 @@ let private getTimed
   let on = LoadTiming.enabled ()
   let t0 = LoadTiming.now on
   let bytes =
-    Sql.query sql
+    Sql.query store sql
     |> Sql.parameters [ "hash", Sql.string hashStr ]
     |> Sql.executeRowOption (fun read -> read.bytes column)
   let t1 = LoadTiming.now on
@@ -61,8 +62,9 @@ let private getTimed
 
 
 module Type =
-  let get (hash : Hash) : Option<RT.PackageType.PackageType> =
+  let get (store : Store) (hash : Hash) : Option<RT.PackageType.PackageType> =
     getTimed
+      store
       "type"
       "SELECT rt_def FROM package_types WHERE hash = @hash"
       "rt_def"
@@ -75,8 +77,9 @@ module Value =
   /// evaluated yet. `rt_dval` is NULL until the value is first read (`Execution.packageValues`), and
   /// again whenever the row is rebuilt; the `IS NOT NULL` guard reads that as None rather than
   /// throwing on the NULL blob.
-  let get (hash : Hash) : Option<RT.PackageValue.PackageValue> =
+  let get (store : Store) (hash : Hash) : Option<RT.PackageValue.PackageValue> =
     getTimed
+      store
       "value"
       "SELECT rt_dval FROM package_values WHERE hash = @hash AND rt_dval IS NOT NULL"
       "rt_dval"
@@ -84,9 +87,13 @@ module Value =
       hash
 
   /// The value at <param hash> that has no result yet: its name, for messages, and its body.
-  let getUnevaluated (hash : Hash) : Option<string * RT.Instructions> =
+  let getUnevaluated
+    (store : Store)
+    (hash : Hash)
+    : Option<string * RT.Instructions> =
     let (Hash h) = hash
     Sql.query
+      store
       """
       SELECT pv.pt_def, l.owner, l.modules, l.name
       FROM package_values pv
@@ -150,6 +157,7 @@ module Value =
   /// captured, so a kept closure cannot keep the authority it was made under. A stream cannot be
   /// kept, and fails the value.
   let keep
+    (store : Store)
     (persistBytes : string -> byte[] -> unit)
     (hash : Hash)
     (dval : Dval)
@@ -170,6 +178,7 @@ module Value =
     let value = LibExecution.Dval.packageValue hash dval
     let (Hash h) = hash
     Sql.query
+      store
       """
       UPDATE package_values
       SET rt_dval = @rt_dval, value_type = @value_type, eval_steps = @steps,
@@ -188,9 +197,10 @@ module Value =
 
   /// What the kept result of the value at <param hash> cost: the interpreter steps it took, and
   /// its literal size in bytes. None when it has no result, or was kept before these were counted.
-  let cost (hash : Hash) : Option<int64 * int64> =
+  let cost (store : Store) (hash : Hash) : Option<int64 * int64> =
     let (Hash h) = hash
     Sql.query
+      store
       "SELECT eval_steps, literal_size FROM package_values
        WHERE hash = @hash AND rt_dval IS NOT NULL
          AND eval_steps IS NOT NULL AND literal_size IS NOT NULL"
@@ -199,15 +209,16 @@ module Value =
       read.int64 "eval_steps", read.int64 "literal_size")
 
   /// Every value with no result yet.
-  let unevaluated () : List<Hash> =
-    Sql.query "SELECT hash FROM package_values WHERE rt_dval IS NULL"
+  let unevaluated (store : Store) : List<Hash> =
+    Sql.query store "SELECT hash FROM package_values WHERE rt_dval IS NULL"
     |> Sql.executeRows (fun read -> Hash(read.string "hash"))
 
   /// Find all value hashes that have the given ValueType (exact match). A value's type is known
   /// once it has a result, so one not yet read is not found.
-  let findByValueType (vt : RT.ValueType) : List<Hash> =
+  let findByValueType (store : Store) (vt : RT.ValueType) : List<Hash> =
     let vtBytes = BS.RT.ValueType.serialize vt
     Sql.query
+      store
       """
         SELECT hash
         FROM package_values
@@ -227,11 +238,12 @@ module Fn =
   ///
   /// The symbols are NULL for a function written before the column existed, and for a body with
   /// no calls in it. Both come back empty, which shows no values and runs exactly the same.
-  let get (hash : Hash) : Option<RT.PackageFn.PackageFn> =
+  let get (store : Store) (hash : Hash) : Option<RT.PackageFn.PackageFn> =
     let (Hash hashStr) = hash
     Telemetry.count "pkg.fn.get"
     let row =
       Sql.query
+        store
         "SELECT rt_instrs, debug_symbols FROM package_functions WHERE hash = @hash"
       |> Sql.parameters [ "hash", Sql.string hashStr ]
       |> Sql.executeRowOption (fun read ->
@@ -257,10 +269,11 @@ module Bytes =
   ///
   /// A blob a trace captured lives in `trace_blobs`, owned by that trace, so a read that misses
   /// `package_blobs` asks there too. Same content under the same hash either way.
-  let get (hash : string) : Option<byte[]> =
+  let get (store : Store) (hash : string) : Option<byte[]> =
     Telemetry.count "pkg.blob.get"
     let shared =
       Sql.query
+        store
         """
           SELECT bytes
           FROM package_blobs
@@ -271,16 +284,17 @@ module Bytes =
     match shared with
     | Some _ -> shared
     | None ->
-      Sql.query "SELECT bytes FROM trace_blobs WHERE hash = @hash LIMIT 1"
+      Sql.query store "SELECT bytes FROM trace_blobs WHERE hash = @hash LIMIT 1"
       |> Sql.parameters [ "hash", Sql.string hash ]
       |> Sql.executeRowOption (fun read -> read.bytes "bytes")
 
   /// Insert bytes under [hash]. If the row already exists (same hash
   /// = same content, by content-addressing invariant), this is a no-op
   /// — `INSERT OR IGNORE` handles dedup.
-  let insert (hash : string) (bytes : byte[]) : unit =
+  let insert (store : Store) (hash : string) (bytes : byte[]) : unit =
     let _ =
       Sql.query
+        store
         """
           INSERT OR IGNORE INTO package_blobs (hash, length, bytes)
           VALUES (@hash, @length, @bytes)
@@ -350,11 +364,12 @@ module Bytes =
   ///
   /// O(N+M) deserialise passes plus one DELETE per orphan; fine for CLI-triggered
   /// sweeps at current scale.
-  let sweepOrphans () : int64 =
+  let sweepOrphans (store : Store) : int64 =
     // Pull every materialised rt_dval — deserialise and collect
     // hashes referenced anywhere in the tree.
     let valueRows =
       Sql.query
+        store
         """
           SELECT hash, rt_dval
           FROM package_values
@@ -377,7 +392,7 @@ module Bytes =
 
     // List of candidate hashes in storage.
     let allHashes =
-      Sql.query "SELECT hash FROM package_blobs"
+      Sql.query store "SELECT hash FROM package_blobs"
       |> Sql.executeRows (fun r -> r.string "hash")
 
     let orphans = allHashes |> List.filter (fun h -> not (Set.contains h referenced))
@@ -386,7 +401,7 @@ module Bytes =
     |> List.fold
       (fun deleted h ->
         let count =
-          Sql.query "DELETE FROM package_blobs WHERE hash = @hash"
+          Sql.query store "DELETE FROM package_blobs WHERE hash = @hash"
           |> Sql.parameters [ "hash", Sql.string h ]
           |> Sql.executeCount
         deleted + int64 count)

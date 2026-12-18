@@ -80,7 +80,7 @@ let private darkBranch (branchId : PT.BranchId) : string =
 /// moved. Into main that flips and folds; into a branch it retags.
 let private mergeIntoParent (branchId : PT.BranchId) : Task<int64> =
   task {
-    match LibDB.ScmActions.merge branchId [] (fun _ -> ()) with
+    match LibDB.ScmActions.merge store branchId [] (fun _ -> ()) with
     | Ok r -> return r.moved
     | Error(LibDB.ScmActions.Failed e) -> return failtest $"the merge failed: {e}"
     | Error(LibDB.ScmActions.Refused _) -> return failtest "the merge was refused"
@@ -91,6 +91,7 @@ let private mainDraftIds () : Task<Set<string>> =
   task {
     let ids =
       Sql.query
+        store
         "SELECT id FROM package_ops
          WHERE commit_hash IS NULL AND branch_id = '00000000-0000-0000-0000-000000000001'"
       |> Sql.executeRows (fun read -> read.string "id")
@@ -99,11 +100,11 @@ let private mainDraftIds () : Task<Set<string>> =
 
 /// Author <param ops> onto <param b>'s draft, the path every author takes.
 let private author (b : PT.BranchId) (ops : List<PT.PackageOp>) : Task<int64> =
-  Task.FromResult(LibDB.Inserts.authorOn b "op" ops)
+  Task.FromResult(LibDB.Inserts.authorOn store b "op" ops)
 
 /// The ids of the ops <param b> holds.
 let private branchOpIds (b : PT.BranchId) : Task<List<string>> =
-  Sql.query "SELECT id FROM package_ops WHERE branch_id = @b"
+  Sql.query store "SELECT id FROM package_ops WHERE branch_id = @b"
   |> Sql.parameters [ "b", Sql.string (string b) ]
   |> Sql.executeRows (fun read -> read.string "id")
   |> Task.FromResult
@@ -267,6 +268,7 @@ let isolationBetweenBranches =
 /// about the store reads the store.
 let private idForName (name : string) : Task<Option<PT.BranchId>> =
   Sql.query
+    store
     "SELECT id FROM branches
      WHERE name = @name AND archived_at IS NULL
      ORDER BY created_at DESC, rowid DESC LIMIT 1"
@@ -278,6 +280,7 @@ let private isMerged (branchId : PT.BranchId) : Task<bool> =
   task {
     let found =
       Sql.query
+        store
         "SELECT 1 AS n FROM branches WHERE id = @id AND merged_at IS NOT NULL"
       |> Sql.parameters [ "id", Sql.string (string branchId) ]
       |> Sql.executeRowOption (fun read -> read.int64 "n")
@@ -288,7 +291,7 @@ let private isMerged (branchId : PT.BranchId) : Task<bool> =
 let private cleanupBranch (branchId : PT.BranchId) : Task<unit> =
   task {
     let del (sql : string) =
-      Sql.query sql
+      Sql.query store sql
       |> Sql.parameters [ "b", Sql.string (string branchId) ]
       |> Sql.executeStatement
 
@@ -299,7 +302,7 @@ let private cleanupBranch (branchId : PT.BranchId) : Task<unit> =
     del "DELETE FROM branch_name_bases WHERE branch_id = @b"
     del "DELETE FROM commits WHERE branch_id = @b"
     del "DELETE FROM branches WHERE id = @b"
-    LibDB.Caching.invalidateAll ()
+    LibDB.Caching.invalidateAll store
   }
 
 /// A fresh branch off main for a test: derives the test-branch id from <param label>,
@@ -308,7 +311,7 @@ let private freshBranch (label : string) (name : string) : Task<PT.BranchId> =
   task {
     let b = testBranch label
     do! cleanupBranch b
-    Branches.createBranch b name PT.BranchId.Main
+    Branches.createBranch store b name PT.BranchId.Main
     return b
   }
 
@@ -329,15 +332,16 @@ let undecodableBranchOpIsSkippedNotFatal =
         "b", Sql.string (string bid)
         "blob", Sql.bytes [| 0xFFuy; 0xFEuy; 0xFDuy; 0xFCuy |] ]
 
-    let (own : LibDB.ScmOps.Page) = LibDB.ScmOps.query (LibDB.ScmOps.Own bid) -1L
+    let (own : LibDB.ScmOps.Page) =
+      LibDB.ScmOps.query store (LibDB.ScmOps.Own bid) -1L
     Expect.equal
       (own.ops |> List.choose (fun (r : LibDB.ScmOps.Row) -> r.op) |> List.length)
       (List.length ops)
       "the readable ops read, and the unreadable one decodes to nothing"
 
-    let _ = Seed.applyUnappliedOps ()
-    LibDB.Caching.invalidateAll ()
-    let resolved = (PM.ptForBranch bid).findFn (fooLocIn "UndecodableTest")
+    let _ = Seed.applyUnappliedOps store
+    LibDB.Caching.invalidateAll store
+    let resolved = (PM.ptForBranch store bid).findFn (fooLocIn "UndecodableTest")
     Expect.isSome resolved "and the branch still resolves its own fn"
 
     let stillThere =
@@ -364,7 +368,7 @@ let overlaySearchAgreesWithFindFn =
       let! _ = author bid ops
       ()
 
-    let pm = PM.ptForBranch bid
+    let pm = PM.ptForBranch store bid
     let loc = fooLocIn "SearchAgrees"
 
     let bound = pm.findFn loc
@@ -417,24 +421,25 @@ let supersededBranchVersionsKeepTheirName =
       live
       "the two authorings really are different versions"
 
-    let liveNames = LibDB.ProgramTypes.Fn.getLocations bid live
+    let liveNames = LibDB.ProgramTypes.Fn.getLocations store bid live
     Expect.equal
       (liveNames |> List.map (fun (l : PT.ItemLocation) -> l.name))
       [ "foo" ]
       "the live version is named by the live lookup"
 
-    let supersededNames = LibDB.ProgramTypes.Fn.getLocations bid superseded
+    let supersededNames = LibDB.ProgramTypes.Fn.getLocations store bid superseded
     Expect.isEmpty
       supersededNames
       "and the superseded one is not -- that is what the fallback is for"
 
-    let everNames = LibDB.ProgramTypes.Fn.getLocationsEverNamed bid superseded
+    let everNames = LibDB.ProgramTypes.Fn.getLocationsEverNamed store bid superseded
     Expect.equal
       (everNames |> List.map (fun (l : PT.ItemLocation) -> l.name))
       [ "foo" ]
       "the fallback recovers the name it had"
 
-    let onMain = LibDB.ProgramTypes.Fn.getLocationsEverNamed PT.BranchId.Main live
+    let onMain =
+      LibDB.ProgramTypes.Fn.getLocationsEverNamed store PT.BranchId.Main live
     Expect.isEmpty onMain "and main never had a name for either"
 
     do! cleanupBranch bid
@@ -454,7 +459,7 @@ let storeThenOverlay =
     let onCore = pmPT.findFn fooLoc
     Expect.isNone onCore "foo is NOT bound on main"
 
-    let onBranch = (PM.ptForBranch branchId).findFn fooLoc
+    let onBranch = (PM.ptForBranch store branchId).findFn fooLoc
     Expect.isSome onBranch "foo resolves on the branch, from the store"
 
     do! cleanupBranch branchId
@@ -473,7 +478,7 @@ let concurrentCreateYieldsOneBranch =
 
     let! results =
       Array.init 8 (fun _ ->
-        Task.Run(fun () -> Branches.resolveOrCreate name PT.BranchId.Main))
+        Task.Run(fun () -> Branches.resolveOrCreate store name PT.BranchId.Main))
       |> Task.WhenAll
 
     let ids = results |> Array.map fst |> Array.distinct
@@ -485,6 +490,7 @@ let concurrentCreateYieldsOneBranch =
     // The store agrees, not just the return values.
     let live =
       Sql.query
+        store
         "SELECT count(*) AS n FROM branches
          WHERE name = @name AND archived_at IS NULL AND merged_at IS NULL"
       |> Sql.parameters [ "name", Sql.string name ]
@@ -503,8 +509,8 @@ let mergedBranchStaysAddressable =
     do! cleanupBranch (testBranch "mergedName")
     do! cleanupBranch (testBranch "mergedName2")
 
-    Branches.createBranch (testBranch "mergedName") "reuse-me" PT.BranchId.Main
-    let live = Branches.liveIdForName "reuse-me"
+    Branches.createBranch store (testBranch "mergedName") "reuse-me" PT.BranchId.Main
+    let live = Branches.liveIdForName store "reuse-me"
     Expect.equal
       live
       (Some(testBranch "mergedName"))
@@ -520,7 +526,7 @@ let mergedBranchStaysAddressable =
       (Some(testBranch "mergedName"))
       "merged branch still answers a read verb by name"
 
-    let writeSide = Branches.liveIdForName "reuse-me"
+    let writeSide = Branches.liveIdForName store "reuse-me"
     Expect.isNone
       writeSide
       "but is NOT what `switch <name>` lands on -- its work is already merged"
@@ -531,7 +537,11 @@ let mergedBranchStaysAddressable =
       "and reports itself merged, so `merge` can say so instead of flipping nothing"
 
     // Reusing the name starts a separate branch, and reads then mean the NEW one.
-    Branches.createBranch (testBranch "mergedName2") "reuse-me" PT.BranchId.Main
+    Branches.createBranch
+      store
+      (testBranch "mergedName2")
+      "reuse-me"
+      PT.BranchId.Main
     let! afterReuse = idForName "reuse-me"
     Expect.equal
       afterReuse
@@ -555,22 +565,25 @@ let mergedBranchStaysAddressable =
 
 let processOverlaySelects =
   testTask "the branch a process is on resolves its names; leaving it stops that" {
-    LibDB.BranchSelection.remember PT.BranchId.Main
-    let before = (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn fooLoc
+    LibDB.BranchSelection.remember store PT.BranchId.Main
+    let before =
+      (PM.ptForBranch store (LibDB.BranchSelection.stored store)).findFn fooLoc
     Expect.isNone before "no branch active -> foo unresolved (main only)"
 
     let! b = freshBranch "overlaySel" "overlay-sel"
     let! ops = parsePackageOps (branchSource 42)
     let! _ = author b ops
-    LibDB.BranchSelection.remember b
-    let during = (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn fooLoc
+    LibDB.BranchSelection.remember store b
+    let during =
+      (PM.ptForBranch store (LibDB.BranchSelection.stored store)).findFn fooLoc
     Expect.isSome during "on the branch -> foo resolves"
 
-    let fromMain = (PM.ptForBranch PT.BranchId.Main).findFn fooLoc
+    let fromMain = (PM.ptForBranch store PT.BranchId.Main).findFn fooLoc
     Expect.isNone fromMain "and main never sees a branch's binding"
 
-    LibDB.BranchSelection.remember PT.BranchId.Main
-    let after = (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn fooLoc
+    LibDB.BranchSelection.remember store PT.BranchId.Main
+    let after =
+      (PM.ptForBranch store (LibDB.BranchSelection.stored store)).findFn fooLoc
     Expect.isNone after "back on main -> foo unresolved again"
     do! cleanupBranch b
   }
@@ -580,14 +593,14 @@ let branchesOffBranches =
     "a branch off another sees its parent's committed work (branches off branches)" {
     do! cleanupBranch (testBranch "boB")
     do! cleanupBranch (testBranch "boA")
-    Branches.createBranch (testBranch "boA") "chain-a" PT.BranchId.Main
-    Branches.createBranch (testBranch "boB") "chain-b" (testBranch "boA") // B off A
+    (Branches.createBranch store) (testBranch "boA") "chain-a" PT.BranchId.Main
+    (Branches.createBranch store) (testBranch "boB") "chain-b" (testBranch "boA") // B off A
     let! opsA = parsePackageOps (namedSource "ChainA" 42)
     let! opsB = parsePackageOps (namedSource "ChainB" 99)
     let! _ = author (testBranch "boA") opsA
     let! _ = author (testBranch "boB") opsB
-    let pmA () = PM.ptForBranch (testBranch "boA")
-    let pmB () = PM.ptForBranch (testBranch "boB")
+    let pmA () = PM.ptForBranch store (testBranch "boA")
+    let pmB () = PM.ptForBranch store (testBranch "boB")
 
     // A parent's draft is its own: until A commits, B sees none of A's work.
     let bSeesAWip = (pmB ()).findFn (fooLocIn "ChainA")
@@ -595,6 +608,7 @@ let branchesOffBranches =
 
     let committed =
       LibDB.ScmActions.commit
+        store
         (testBranch "boA")
         "chain-a work"
         LibDB.ScmActions.Whole
@@ -612,7 +626,7 @@ let branchesOffBranches =
     Expect.isNone aSeesB "A does NOT see its child B's fn"
 
     // MERGE B INTO A (parent != main): B's ops become A's; main is still untouched.
-    let parentOfB = Branches.parentOf (testBranch "boB")
+    let parentOfB = Branches.parentOf store (testBranch "boB")
     Expect.equal parentOfB (testBranch "boA") "B's parent is A"
     let! draftBefore = mainDraftIds ()
     let! merged = mergeIntoParent (testBranch "boB")
@@ -640,7 +654,7 @@ let mainDraftExcludesBranchOps =
     let! ops = parsePackageOps (branchSource 42)
     let! _ = author branchId ops
 
-    let draftIds = Queries.getDraftRows () |> List.map (fun (id, _, _) -> id)
+    let draftIds = Queries.getDraftRows store |> List.map (fun (id, _, _) -> id)
     let! after = mainDraftIds ()
     let! own = ownOpCount branchId
     Expect.isGreaterThan own 0L "the branch actually stored ops"
@@ -670,7 +684,7 @@ let mergeDoesNotConsumeSiblingPendingOps =
 
     let! sAfter = ownOpCount bS
     Expect.equal sAfter sBefore "S's ops are UNTOUCHED by M's merge"
-    let sStill = (PM.ptForBranch bS).findFn (fooLocIn "SweepSibling")
+    let sStill = (PM.ptForBranch store bS).findFn (fooLocIn "SweepSibling")
     Expect.isSome sStill "and S still resolves its own name"
     let notOnMain = pmPT.findFn (fooLocIn "SweepSibling")
     Expect.isNone notOnMain "which is still not main's"
@@ -701,8 +715,8 @@ let sameNameMergesConvergeToLater =
     do! cleanupBranch bNew
     execSql "DELETE FROM locations WHERE modules = 'ConvergeWin'"
 
-    Branches.createBranch bOld "cvg-old" PT.BranchId.Main
-    Branches.createBranch bNew "cvg-new" PT.BranchId.Main
+    (Branches.createBranch store) bOld "cvg-old" PT.BranchId.Main
+    (Branches.createBranch store) bNew "cvg-new" PT.BranchId.Main
     // Same module+name (ConvergeWin.foo), different bodies -> different hashes. bOld stored first, so
     // its ops get an EARLIER origin_ts than bNew's (authoring stamps from the process clock).
     let! opsOld = parsePackageOps (namedSource "ConvergeWin" 5)
@@ -777,6 +791,7 @@ let reuseBranchIdRevives =
 
     let flagsSet () : Task<int64> =
       Sql.query
+        store
         "SELECT count(*) AS n FROM branches
          WHERE id = @b AND (archived_at IS NOT NULL OR merged_at IS NOT NULL)"
       |> Sql.parameters [ "b", Sql.string (string b) ]
@@ -792,7 +807,7 @@ let reuseBranchIdRevives =
     let! before = flagsSet ()
     Expect.equal before 1L "archived/merged flags are set before reuse"
 
-    Branches.createBranch b "revive" PT.BranchId.Main
+    (Branches.createBranch store) b "revive" PT.BranchId.Main
     let! after = flagsSet ()
     Expect.equal
       after
@@ -800,8 +815,8 @@ let reuseBranchIdRevives =
       "reuse revived the branch (archived_at + merged_at cleared)"
 
     // re-creating with a DIFFERENT parent must NOT change the recorded parent (first-write-wins).
-    Branches.createBranch b "revive" (testBranch "some-other-parent")
-    let parent = Branches.parentOf b
+    Branches.createBranch store b "revive" (testBranch "some-other-parent")
+    let parent = Branches.parentOf store b
     Expect.equal
       parent
       PT.BranchId.Main
@@ -839,14 +854,15 @@ let branchValueContentFoldIsolatesName =
       { owner = "Tests"; modules = [ "BranchValFoldTest" ]; name = "vv" }
     let onMain = liveBoundHash vvLoc
     Expect.isNone onMain "the branch value's NAME is not main's"
-    let onBranch = (PM.ptForBranch b).findValue vvLoc
+    let onBranch = (PM.ptForBranch store b).findValue vvLoc
     Expect.isSome onBranch "and it is the branch's"
 
-    let builtins = Builtins.CliHost.Libs.Cli.builtinsToUse ()
+    let builtins = Builtins.CliHost.Libs.Cli.builtinsToUse store
     let read =
       LibExecution.Execution.packageValues
+        store
         builtins
-        PM.rt
+        (PM.rt store)
         TestUtils.TestUtils.testHost
     match read (RT.Hash valueHash) with
     | Some pv -> Expect.equal pv.body (RT.DInt64 7L) "the value reads as 3+4=7"
@@ -863,13 +879,13 @@ let branchExists =
     "a branch is found by its registry row OR its ops, and a typo is found by neither" {
     do! cleanupBranch (testBranch "beX")
 
-    let beforeAnything = Branches.exists (testBranch "beX")
+    let beforeAnything = Branches.exists store (testBranch "beX")
     Expect.isFalse beforeAnything "an unknown branch does not exist"
 
     // Registered with no ops yet: this is what `dark switch` produces before you author anything, and
     // it has to count, or a fresh branch reads as a typo.
-    Branches.createBranch (testBranch "beX") "" PT.BranchId.Main
-    let registeredOnly = Branches.exists (testBranch "beX")
+    (Branches.createBranch store) (testBranch "beX") "" PT.BranchId.Main
+    let registeredOnly = Branches.exists store (testBranch "beX")
     Expect.isTrue registeredOnly "registered with no ops still Branches.exists"
 
     // Ops with no registry row. Also has to count.
@@ -879,10 +895,10 @@ let branchExists =
     execSqlP
       "DELETE FROM branches WHERE id = @b"
       [ "b", Sql.string (string (testBranch "beY")) ]
-    let taggedOnly = Branches.exists (testBranch "beY")
+    let taggedOnly = Branches.exists store (testBranch "beY")
     Expect.isTrue taggedOnly "ops with no registry row still Branches.exists"
 
-    let typo = Branches.exists (testBranch "beYY")
+    let typo = Branches.exists store (testBranch "beYY")
     Expect.isFalse typo "a prefix of a real branch is not that branch"
 
     do! cleanupBranch (testBranch "beX")
@@ -893,8 +909,8 @@ let branchPMIsPerBranch =
   testTask "ptForBranch answers about a branch this process is NOT on" {
     do! cleanupBranch (testBranch "pfA")
     do! cleanupBranch (testBranch "pfB")
-    Branches.createBranch (testBranch "pfA") "" PT.BranchId.Main
-    Branches.createBranch (testBranch "pfB") "" PT.BranchId.Main
+    Branches.createBranch store (testBranch "pfA") "" PT.BranchId.Main
+    Branches.createBranch store (testBranch "pfB") "" PT.BranchId.Main
 
     let! opsA = parsePackageOps (namedSource "PfA" 42)
     let! opsB = parsePackageOps (namedSource "PfB" 99)
@@ -902,39 +918,41 @@ let branchPMIsPerBranch =
     let! _ = author (testBranch "pfB") opsB
 
     // Sit on A. This is the state a `dark --branch pfA ...` process boots into.
-    LibDB.BranchSelection.remember (testBranch "pfA")
+    LibDB.BranchSelection.remember store (testBranch "pfA")
     Expect.equal
-      (LibDB.BranchSelection.stored ())
+      (LibDB.BranchSelection.stored store)
       (testBranch "pfA")
       "process is on pfA"
 
     // Asking about a branch we're NOT on is what the LSP and any daemon will need.
-    let aFromA = (PM.ptForBranch (testBranch "pfA")).findFn (fooLocIn "PfA")
+    let aFromA = (PM.ptForBranch store (testBranch "pfA")).findFn (fooLocIn "PfA")
     Expect.isSome aFromA "on pfA, pfA's fn resolves"
 
-    let bFromA = (PM.ptForBranch (testBranch "pfB")).findFn (fooLocIn "PfB")
+    let bFromA = (PM.ptForBranch store (testBranch "pfB")).findFn (fooLocIn "PfB")
     Expect.isSome bFromA "while ON pfA, pfB's fn still resolves via ptForBranch"
 
-    let aFromB = (PM.ptForBranch (testBranch "pfB")).findFn (fooLocIn "PfA")
+    let aFromB = (PM.ptForBranch store (testBranch "pfB")).findFn (fooLocIn "PfA")
     Expect.isNone aFromB "pfB does not bind pfA's fn"
 
-    let aFromMain = (PM.ptForBranch PT.BranchId.Main).findFn (fooLocIn "PfA")
+    let aFromMain = (PM.ptForBranch store PT.BranchId.Main).findFn (fooLocIn "PfA")
     Expect.isNone aFromMain "and main sees neither"
 
     // Switching is a process operation, not a restart: what `dark switch` needs in the REPL.
-    LibDB.BranchSelection.remember (testBranch "pfB")
+    LibDB.BranchSelection.remember store (testBranch "pfB")
     Expect.equal
-      (LibDB.BranchSelection.stored ())
+      (LibDB.BranchSelection.stored store)
       (testBranch "pfB")
       "process moved to pfB without restarting"
     let bAfterSwitch =
-      (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn (fooLocIn "PfB")
+      (PM.ptForBranch store (LibDB.BranchSelection.stored store))
+        .findFn (fooLocIn "PfB")
     Expect.isSome bAfterSwitch "the active branch followed the switch"
     let aAfterSwitch =
-      (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn (fooLocIn "PfA")
+      (PM.ptForBranch store (LibDB.BranchSelection.stored store))
+        .findFn (fooLocIn "PfA")
     Expect.isNone aAfterSwitch "and stopped answering about the branch we left"
 
-    LibDB.BranchSelection.remember PT.BranchId.Main
+    LibDB.BranchSelection.remember store PT.BranchId.Main
     do! cleanupBranch (testBranch "pfA")
     do! cleanupBranch (testBranch "pfB")
   }
@@ -946,23 +964,23 @@ let branchNamesResolveButDontShadowMain =
   testTask
     "a branch supplies names for hashes main can't name, and never relabels ones it can" {
     do! cleanupBranch (testBranch "lnX")
-    Branches.createBranch (testBranch "lnX") "" PT.BranchId.Main
+    (Branches.createBranch store) (testBranch "lnX") "" PT.BranchId.Main
     let b = testBranch "lnX"
 
     let! ops = parsePackageOps (namedSource "LnX" 8803)
     let! _ = author b ops
     let branchHash = hashBoundTo ops "foo"
 
-    let fromMain = PM.pt.getFnLocations branchHash
+    let fromMain = (PM.pt store).getFnLocations branchHash
     Expect.isEmpty fromMain "main has no name for a branch-authored hash"
 
-    let onBranch = LibDB.ProgramTypes.Fn.getLocations b branchHash
+    let onBranch = LibDB.ProgramTypes.Fn.getLocations store b branchHash
     Expect.equal
       (onBranch |> List.map (fun (l : PT.ItemLocation) -> l.name))
       [ "foo" ]
       "the branch supplies the name main is missing"
 
-    let asType = LibDB.ProgramTypes.Type.getLocations b branchHash
+    let asType = LibDB.ProgramTypes.Type.getLocations store b branchHash
     Expect.isEmpty asType "the answer is per kind, not per hash alone"
 
     // Main binds the same body under another name: main's name comes first.
@@ -975,12 +993,14 @@ let branchNamesResolveButDontShadowMain =
       let! now0 = mainDraftIds ()
       let _ =
         LibDB.ScmActions.commit
+          store
           PT.BranchId.Main
           "ln main name"
           (LibDB.ScmActions.Only(Set.difference now0 before |> Set.toList))
           false
       let (PT.Hash h) = branchHash
-      let withMain = LibDB.ScmBindings.query (LibDB.ScmBindings.LocationOf(b, h))
+      let withMain =
+        LibDB.ScmBindings.query store (LibDB.ScmBindings.LocationOf(b, h))
       Expect.equal
         (withMain
          |> List.map (fun (r : LibDB.ScmBindings.Binding) -> r.modules)
@@ -1005,10 +1025,10 @@ let branchResolutionOrder =
     let storedB = testBranch "sel-stored"
     do! cleanupBranch flagB
     do! cleanupBranch storedB
-    Branches.createBranch flagB "sel-flag" PT.BranchId.Main
-    Branches.createBranch storedB "sel-stored" PT.BranchId.Main
-    let before = LibDB.Config.get "current_branch"
-    let beforeName = LibDB.Config.get "current_branch_name"
+    Branches.createBranch store flagB "sel-flag" PT.BranchId.Main
+    Branches.createBranch store storedB "sel-stored" PT.BranchId.Main
+    let before = LibDB.Config.get store "current_branch"
+    let beforeName = LibDB.Config.get store "current_branch_name"
 
     let selected
       (r : Result<Sel.Selection, Sel.Refusal>)
@@ -1019,33 +1039,33 @@ let branchResolutionOrder =
 
     try
       // The id, with the name beside it, as `dark switch` writes them.
-      LibDB.Config.set "current_branch" (string storedB)
-      LibDB.Config.set "current_branch_name" "sel-stored"
-      let s = Sel.select (Some "sel-flag")
+      LibDB.Config.set store "current_branch" (string storedB)
+      LibDB.Config.set store "current_branch_name" "sel-stored"
+      let s = Sel.select store (Some "sel-flag")
       Expect.equal (selected s) (Some flagB, Sel.Flag) "the flag wins"
-      let s = Sel.select None
+      let s = Sel.select store None
       Expect.equal (selected s) (Some storedB, Sel.Stored) "then the stored branch"
       // What `selectBranch` stores: the id, and the branch's own name beside it.
-      LibDB.Config.set "current_branch_name" "stale"
-      Sel.remember storedB
-      let s = Sel.select None
+      LibDB.Config.set store "current_branch_name" "stale"
+      Sel.remember store storedB
+      let s = Sel.select store None
       Expect.equal (selected s) (Some storedB, Sel.Stored) "remember stores the id"
-      let name = LibDB.Config.get "current_branch_name"
+      let name = LibDB.Config.get store "current_branch_name"
       Expect.equal name (Some "sel-stored") "and the name beside it"
-      let s = Sel.select (Some "main")
+      let s = Sel.select store (Some "main")
       Expect.equal
         (selected s)
         (None, Sel.Flag)
         "the flag can name main, and that beats the stored branch too"
 
       // A foreign uuid or an ambiguous prefix is refused, not started as a branch of that name.
-      let s = Sel.select (Some(string (System.Guid.NewGuid())))
+      let s = Sel.select store (Some(string (System.Guid.NewGuid())))
       Expect.isError s "a uuid this store lacks is refused"
 
       execSqlP
         "UPDATE branches SET archived_at = datetime('now') WHERE id = @b"
         [ "b", Sql.string (string storedB) ]
-      let s = Sel.select None
+      let s = Sel.select store None
       match s with
       | Ok(s : Sel.Selection) ->
         Expect.equal
@@ -1053,18 +1073,21 @@ let branchResolutionOrder =
           (None, Some "sel-stored")
           "a gone stored branch degrades to main and says which"
       | Error e -> failtest $"refused: {e}"
-      let s = Sel.select None
+      let s = Sel.select store None
       match s with
       | Ok(s : Sel.Selection) ->
         Expect.isNone s.goneStored "and says so once: the config was reset to main"
       | Error e -> failtest $"refused: {e}"
 
-      LibDB.Config.set "current_branch" ""
-      let s = Sel.select None
+      LibDB.Config.set store "current_branch" ""
+      let s = Sel.select store None
       Expect.equal (selected s) (None, Sel.Default) "and main is the absence of both"
     finally
-      LibDB.Config.set "current_branch" (Option.defaultValue "" before)
-      LibDB.Config.set "current_branch_name" (Option.defaultValue "" beforeName)
+      LibDB.Config.set store "current_branch" (Option.defaultValue "" before)
+      LibDB.Config.set
+        store
+        "current_branch_name"
+        (Option.defaultValue "" beforeName)
       (cleanupBranch flagB).Wait()
       (cleanupBranch storedB).Wait()
   }
@@ -1083,7 +1106,7 @@ let mainRetakesABranchsOp =
     let onMainBefore = pmPT.findFn (fooLocIn "MainRetake")
     Expect.isNone onMainBefore "held by the branch only, main cannot see it"
 
-    let inserted = LibDB.Inserts.insertAndApplyOps ops
+    let inserted = LibDB.Inserts.insertAndApplyOps store ops
     Expect.equal
       inserted
       (int64 (List.length ops))
@@ -1097,6 +1120,7 @@ let mainRetakesABranchsOp =
     let! now = mainDraftIds ()
     let _ =
       LibDB.ScmActions.discard
+        store
         PT.BranchId.Main
         (LibDB.ScmActions.Ops(Set.difference now before |> Set.toList))
     do! cleanupBranch branchId
@@ -1112,7 +1136,7 @@ let aBranchNeverTagsWhatMainRuns =
 
     let! ops = parsePackageOps (namedSource "NoTagOnMain" 8802)
     let ids = ops |> List.map (fun op -> string (LibDB.Inserts.computeOpHash op))
-    let _ = LibDB.Inserts.insertAndApplyOps ops
+    let _ = LibDB.Inserts.insertAndApplyOps store ops
     let! _ = author branchId ops
 
     let! draft = mainDraftIds ()
@@ -1122,6 +1146,7 @@ let aBranchNeverTagsWhatMainRuns =
     let! now = mainDraftIds ()
     let _ =
       LibDB.ScmActions.discard
+        store
         PT.BranchId.Main
         (LibDB.ScmActions.Ops(Set.difference now before |> Set.toList))
     do! cleanupBranch branchId
@@ -1137,25 +1162,25 @@ let refLookupSaysWhyItMissed =
     let two = PT.BranchId.Id(System.Guid "aaaaaaaa-0000-4000-8000-000000000002")
     do! cleanupBranch one
     do! cleanupBranch two
-    Branches.createBranch one "ref-one" PT.BranchId.Main
-    Branches.createBranch two "ref-two" PT.BranchId.Main
+    (Branches.createBranch store) one "ref-one" PT.BranchId.Main
+    (Branches.createBranch store) two "ref-two" PT.BranchId.Main
 
-    let byName = Branches.lookupRef "ref-one"
+    let byName = Branches.lookupRef store "ref-one"
     Expect.equal byName (Branches.Found one) "a live name is found"
-    let byId = Branches.lookupRef (string one)
+    let byId = Branches.lookupRef store (string one)
     Expect.equal byId (Branches.Found one) "a full id is found"
-    let byPrefix = Branches.lookupRef "aaaaaaaa"
+    let byPrefix = Branches.lookupRef store "aaaaaaaa"
     Expect.equal
       byPrefix
       (Branches.Ambiguous "aaaaaaaa")
       "a prefix two branches share is ambiguous"
     let foreign = PT.BranchId.Id(System.Guid.NewGuid())
-    let unknown = Branches.lookupRef (string foreign)
+    let unknown = Branches.lookupRef store (string foreign)
     Expect.equal
       unknown
       (Branches.UnknownId foreign)
       "a full id nobody has is a foreign id, not a name"
-    let noSuch = Branches.lookupRef "no-such-branch-here"
+    let noSuch = Branches.lookupRef store "no-such-branch-here"
     Expect.equal
       noSuch
       (Branches.NoSuchName "no-such-branch-here")
@@ -1369,7 +1394,7 @@ let branchIdsNeverReachAPerson =
       offenders
       "These strings put a branch ID in front of a person:\n\
        Resolve it with `SCM.PackageOps.branchName` first. A person typed a name; showing them a uuid \
-       back is the boundary this branch Branches.exists to draw."
+       back is the boundary this branch (Branches.exists store) to draw."
   }
 
 
@@ -1386,6 +1411,7 @@ let overrideClosesOnlyItsOwnKind =
 
     let insertConflict (id : string) (itemType : string) =
       Sql.query
+        store
         "INSERT OR REPLACE INTO conflicts
            (id, owner, modules, name, item_type, kind, candidates, auto_resolved_to, reason, status,
             origin_ts)
@@ -1411,10 +1437,10 @@ let overrideClosesOnlyItsOwnKind =
         "taking mine",
         PT.DecisionKind.Override target
       )
-    let _ = LibDB.Inserts.insertAndApplyOps [ op ]
+    let _ = LibDB.Inserts.insertAndApplyOps store [ op ]
 
     let statusOf (id : string) =
-      Sql.query "SELECT status FROM conflicts WHERE id = @id"
+      Sql.query store "SELECT status FROM conflicts WHERE id = @id"
       |> Sql.parameters [ "id", Sql.string id ]
       |> Sql.executeRow (fun read -> read.string "status")
 
@@ -1449,6 +1475,7 @@ let private actionFootprint
       countSql "SELECT count(*) AS n FROM branch_name_bases WHERE branch_id = @b" pb
     let baseHashes =
       Sql.query
+        store
         "SELECT base_hash FROM branch_name_bases WHERE branch_id = @b ORDER BY name"
       |> Sql.parameters pb
       |> Sql.executeRows (fun read -> read.string "base_hash")
@@ -1537,7 +1564,7 @@ let interruptedMergeLeavesNothingHalfDone =
     let! _ = author b ops
     let! opIds = branchOpIds b
     let footprint () = actionFootprint b opIds message modName
-    let merge () = LibDB.ScmActions.merge b [] (fun _ -> ())
+    let merge () = LibDB.ScmActions.merge store b [] (fun _ -> ())
 
     for step in [ "merge.committed"; "merge.moved"; "merge.folded"; "merge.marked" ] do
       do! stoppedAt step footprint merge
@@ -1570,7 +1597,7 @@ let interruptedArchiveLeavesNothingHalfDone =
     let! _ = author b ops
     let! opIds = branchOpIds b
     let footprint () = actionFootprint b opIds message modName
-    let archive () = LibDB.ScmActions.archive b
+    let archive () = LibDB.ScmActions.archive store b
 
     do! stoppedAt "archive.marked" footprint archive
 
@@ -1596,7 +1623,8 @@ let interruptedCommitWritesNoEmptyCommit =
     let! _ = author b ops
     let! opIds = branchOpIds b
     let footprint () = actionFootprint b opIds message modName
-    let commit () = LibDB.ScmActions.commit b message LibDB.ScmActions.Whole false
+    let commit () =
+      LibDB.ScmActions.commit store b message LibDB.ScmActions.Whole false
 
     do! stoppedAt "commit.row" footprint commit
 
@@ -1621,7 +1649,7 @@ let interruptedBranchDiscardKeepsRowsWithTheirOps =
     let! _ = author b ops
     let! opIds = branchOpIds b
     let footprint () = actionFootprint b opIds "" modName
-    let discard () = LibDB.ScmActions.discard b LibDB.ScmActions.All
+    let discard () = LibDB.ScmActions.discard store b LibDB.ScmActions.All
 
     do! stoppedAt "drop.rows" footprint discard
 
@@ -1645,7 +1673,7 @@ let interruptedRebaseCanBeRunAgain =
        VALUES (@b, 'Tests', @m, 'foo', 'stale')"
       [ "b", Sql.string (string b); "m", Sql.string modName ]
     let footprint () = actionFootprint b [] "" modName
-    let rebase () = LibDB.ScmActions.rebase b [] (fun _ -> ())
+    let rebase () = LibDB.ScmActions.rebase store b [] (fun _ -> ())
 
     for step in [ "rebase.repointed"; "rebase.bases" ] do
       do! stoppedAt step footprint rebase
@@ -1682,12 +1710,12 @@ let interruptedResolutionChangesNothing =
 
     do!
       stoppedAt "resolve.stored" footprint (fun () ->
-        LibDB.ScmActions.keepMine b "Tests" modName "foo")
+        LibDB.ScmActions.keepMine store b "Tests" modName "foo")
     do!
       stoppedAt "resolve.untagged" footprint (fun () ->
-        LibDB.ScmActions.takeTheirs b "Tests" modName "foo")
+        LibDB.ScmActions.takeTheirs store b "Tests" modName "foo")
 
-    let kept = LibDB.ScmActions.keepMine b "Tests" modName "foo"
+    let kept = LibDB.ScmActions.keepMine store b "Tests" modName "foo"
     Expect.isOk kept "keep-mine goes through when nothing stops it"
     let! after = footprint ()
     Expect.stringContains

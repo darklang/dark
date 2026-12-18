@@ -177,9 +177,9 @@ let exportFrom (sourcePath : string) (outputPath : string) (cutAt : string) : un
 /// that belongs to the machine that built it rather than to the package set (see the DELETEs in
 /// <fn exportFrom>). <param cutAt> is the git commit the store was loaded at, or "" when nobody
 /// said; the seed's `store_meta` table records it with the op format and the build that cut it.
-let export (outputPath : string) (cutAt : string) : unit =
+let export (store : Store) (outputPath : string) (cutAt : string) : unit =
   LibExecution.PackageRefs.validate ()
-  exportFrom LibConfig.Config.dbPath outputPath cutAt
+  exportFrom store.path outputPath cutAt
 
 
 // ---------------------
@@ -189,13 +189,13 @@ let export (outputPath : string) (cutAt : string) : unit =
 /// The pending set: every op not yet folded, as raw (rowid, branch, id, blob) rows, in log order. The
 /// fold's half is `foldRead`; `applyUnappliedOpsPass` is the two in sequence. Split so a test can put a
 /// concurrent write between them, which is the case `foldRead`'s mark has to get right.
-let readPending () : List<int64 * PT.BranchId * System.Guid * byte[]> =
+let readPending (store : Store) : List<int64 * PT.BranchId * System.Guid * byte[]> =
   // Read the raw rows WITHOUT deserializing in the reader: a malformed op_blob must not throw here
   // and brick the whole fold -- AND every fold after it, since the op stays unapplied.
-  Sql.query (
-    AppliedOps.pending "p.rowid AS seq, p.branch_id, p.id, p.op_blob"
-    + " ORDER BY seq"
-  )
+  Sql.query
+    store
+    (AppliedOps.pending "p.rowid AS seq, p.branch_id, p.id, p.op_blob"
+     + " ORDER BY seq")
   |> Sql.executeRows (fun read ->
     (read.int64 "seq",
      PT.BranchId.ParseUnsafe(read.string "branch_id"),
@@ -275,7 +275,10 @@ let private foldChunkSize = 250
 /// The mark moves to the last row read, and the rows this build could not read stay behind it as
 /// exceptions. Nothing else can be pending at or below that row: a row written since the read comes
 /// after it in the log, and an author that moved the mark in between kept what it passed over.
-let foldRead (rawOps : List<int64 * PT.BranchId * System.Guid * byte[]>) : int64 =
+let foldRead
+  (store : Store)
+  (rawOps : List<int64 * PT.BranchId * System.Guid * byte[]>)
+  : int64 =
   if List.isEmpty rawOps then
     0L
   else
@@ -329,7 +332,7 @@ let foldRead (rawOps : List<int64 * PT.BranchId * System.Guid * byte[]>) : int64
           if isNull conn then
             // All ops + the mark in ONE transaction: for 9000+ ops that collapses ~20k WAL commits
             // into one.
-            conn <- LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
+            conn <- LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
             // synchronous=NORMAL, not OFF: OFF lets the writer skip syncing the change-counter
             // update, which poisons the page cache of a concurrent reader on another connection.
             //
@@ -372,7 +375,7 @@ let foldRead (rawOps : List<int64 * PT.BranchId * System.Guid * byte[]>) : int64
           let dependencies =
             runs
             |> List.map (fun (branch, ops) ->
-              PackageOpPlayback.foldLoggedOnConnection conn branch ops)
+              PackageOpPlayback.foldLoggedOnConnection store conn branch ops)
           PackageOpPlayback.writeDependencies conn (List.concat dependencies)
           folded <- folded + int64 (List.length unappliedOps)
 
@@ -412,12 +415,12 @@ let foldRead (rawOps : List<int64 * PT.BranchId * System.Guid * byte[]>) : int64
 
 
 /// One pass: fold everything currently unapplied.
-let private applyUnappliedOpsPass () : int64 =
-  let pending = readPending ()
-  foldRead pending
+let private applyUnappliedOpsPass (store : Store) : int64 =
+  let pending = readPending store
+  foldRead store pending
 
 /// Fold every op that is unapplied. An op this build cannot read stays pending and is not counted.
-let applyUnappliedOps () : int64 = applyUnappliedOpsPass ()
+let applyUnappliedOps (store : Store) : int64 = applyUnappliedOpsPass store
 
 
 /// The regenerable projections: every table the op-fold writes. `deprecations` is one: it's folded
@@ -453,14 +456,14 @@ let projectionTables : List<string> =
 /// else is wrong.
 ///
 /// Returns the count of ops re-applied.
-let rebuildProjections () : int64 =
+let rebuildProjections (store : Store) : int64 =
   // 1. clear the regenerable projection tables (single source of truth = projectionTables).
   for t in projectionTables do
-    Sql.query $"DELETE FROM {t}" |> Sql.executeStatement
+    Sql.query store $"DELETE FROM {t}" |> Sql.executeStatement
   // 2. mark all ops unapplied so the fold reprocesses the whole log
-  Sql.query AppliedOps.reset |> Sql.executeStatement
+  Sql.query store AppliedOps.reset |> Sql.executeStatement
   // 3. re-fold ops -> projections via the existing playback path
-  let folded = applyUnappliedOps ()
+  let folded = applyUnappliedOps store
   // Nothing extra to reapply for resolutions: an `Override` decision is an op, so re-folding the log
   // rebuilds the `source = 'resolution'` rows in `locations` along with everything else.
   folded
@@ -468,9 +471,9 @@ let rebuildProjections () : int64 =
 
 /// Whether <fn growIfNeeded> has anything to do: an op still to apply. Asked before taking the
 /// upgrade lock, so a start with nothing to grow takes none.
-let needsGrowing () : bool =
+let needsGrowing (store : Store) : bool =
   let pending = AppliedOps.pending "1"
-  Sql.query $"SELECT EXISTS({pending}) AS needed"
+  Sql.query store $"SELECT EXISTS({pending}) AS needed"
   |> Sql.executeRow (fun read -> read.int64 "needed")
   |> fun n -> n > 0L
 
@@ -478,10 +481,10 @@ let needsGrowing () : bool =
 /// The grow step for CLI/test startup: apply unapplied ops. On a warm DB it's a single fast
 /// lookup past the mark. Values are not evaluated here: each is evaluated when it is first read
 /// (`Execution.packageValues`).
-let growIfNeeded (log : string -> unit) : bool =
+let growIfNeeded (store : Store) (log : string -> unit) : bool =
   use _span = Telemetry.span "seed.growIfNeeded" []
   let appliedCount =
-    Telemetry.time "seed.applyOps" [] (fun () -> applyUnappliedOps ())
+    Telemetry.time "seed.applyOps" [] (fun () -> applyUnappliedOps store)
   // ABI type identities are PINNED: the committed package-ref-hashes.txt is authoritative, loaded by
   // PackageRefs on first access, and nothing here regenerates it. Regenerating on boot would let the
   // kernel's type identities float on whatever the local store happened to hash to. The generator is a
@@ -490,9 +493,9 @@ let growIfNeeded (log : string -> unit) : bool =
   if appliedCount > 0L then
     log $"Growing package DB from ops ({appliedCount} ops to apply)..."
     Telemetry.event "seed.applyOps.count" [ ("count", string appliedCount) ]
-    if not (LibDB.Sqlite.isLayer LibDB.Sqlite.currentDbPath) then
+    if not (LibDB.Sqlite.isLayer store.path) then
       Telemetry.time "seed.walCheckpoint" [] (fun () ->
-        Sql.query "PRAGMA wal_checkpoint(TRUNCATE);" |> Sql.executeStatement)
+        Sql.query store "PRAGMA wal_checkpoint(TRUNCATE);" |> Sql.executeStatement)
     log "Package DB ready"
     true
   else

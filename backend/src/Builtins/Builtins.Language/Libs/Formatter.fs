@@ -809,7 +809,7 @@ let private parse
       { builtins = state.builtins
         pm =
           rememberingNames (
-            LibDB.PackageManager.ptForBranch (PT.BranchId.Id branchId)
+            LibDB.PackageManager.ptForBranch state.store (PT.BranchId.Id branchId)
           )
         lines = lines
         lineStarts =

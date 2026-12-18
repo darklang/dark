@@ -20,6 +20,8 @@ module TraitCalls = Builtins.Matter.Libs.PM.TraitCalls
 open Tests.CliTestHarness
 open Tests.CliDsl
 
+let private store = TestUtils.TestUtils.store
+
 
 /// A type authored, then used by a function authored after it. The interesting half is the second
 /// save: the type has to be resolvable by NAME from a declaration written separately, which is a

@@ -37,8 +37,7 @@ let private empty =
     traits = Map.empty
     impls = Map.empty }
 
-let mutable private registry = empty
-let private writeLock = obj ()
+let private registries = Store.Slot(fun _ -> ref empty)
 
 let private add
   (entries : List<PT.Hash * PT.ItemLocation>)
@@ -54,40 +53,42 @@ let private add
         Map.add hash (existing @ [ loc ]) acc)
     m
 
-/// Make these declarations nameable by hash for the rest of the process.
+/// Make these declarations nameable by hash in <param store> for the rest of the process.
 ///
 /// Locked because this is a read-modify-write: two lowerings racing would
 /// silently lose one of them. Reads stay lock-free, each seeing whichever
 /// immutable snapshot is current.
 let register
+  (store : Store)
   (types : List<PT.Hash * PT.ItemLocation>)
   (values : List<PT.Hash * PT.ItemLocation>)
   (fns : List<PT.Hash * PT.ItemLocation>)
   (traits : List<PT.Hash * PT.ItemLocation>)
   (impls : List<PT.Hash * PT.ItemLocation>)
   : unit =
-  lock writeLock (fun () ->
-    registry <-
-      { types = add types registry.types
-        values = add values registry.values
-        fns = add fns registry.fns
-        traits = add traits registry.traits
-        impls = add impls registry.impls })
+  let registry = registries.Get store
+  lock registry (fun () ->
+    registry.Value <-
+      { types = add types registry.Value.types
+        values = add values registry.Value.values
+        fns = add fns registry.Value.fns
+        traits = add traits registry.Value.traits
+        impls = add impls registry.Value.impls })
 
 /// Reverse lookups only. Resolution reads the store directly, and adding a layer
 /// to `findType`/`getType` would put this on the parser's hot path for the sake
 /// of an error message.
-let typeLocations (hash : PT.Hash) : List<PT.ItemLocation> =
-  Map.tryFind hash registry.types |> Option.defaultValue []
+let typeLocations (store : Store) (hash : PT.Hash) : List<PT.ItemLocation> =
+  Map.tryFind hash (registries.Get store).Value.types |> Option.defaultValue []
 
-let valueLocations (hash : PT.Hash) : List<PT.ItemLocation> =
-  Map.tryFind hash registry.values |> Option.defaultValue []
+let valueLocations (store : Store) (hash : PT.Hash) : List<PT.ItemLocation> =
+  Map.tryFind hash (registries.Get store).Value.values |> Option.defaultValue []
 
-let fnLocations (hash : PT.Hash) : List<PT.ItemLocation> =
-  Map.tryFind hash registry.fns |> Option.defaultValue []
+let fnLocations (store : Store) (hash : PT.Hash) : List<PT.ItemLocation> =
+  Map.tryFind hash (registries.Get store).Value.fns |> Option.defaultValue []
 
-let traitLocations (hash : PT.Hash) : List<PT.ItemLocation> =
-  Map.tryFind hash registry.traits |> Option.defaultValue []
+let traitLocations (store : Store) (hash : PT.Hash) : List<PT.ItemLocation> =
+  Map.tryFind hash (registries.Get store).Value.traits |> Option.defaultValue []
 
-let implLocations (hash : PT.Hash) : List<PT.ItemLocation> =
-  Map.tryFind hash registry.impls |> Option.defaultValue []
+let implLocations (store : Store) (hash : PT.Hash) : List<PT.ItemLocation> =
+  Map.tryFind hash (registries.Get store).Value.impls |> Option.defaultValue []

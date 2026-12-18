@@ -52,12 +52,16 @@ let private readExistingFile () : Map<string, string> =
 
 
 /// Keep aliases without locations only if their content is still in the store.
-let retainStoredReferences (refs : Map<string, string>) : Map<string, string> =
+let retainStoredReferences
+  (store : Store)
+  (refs : Map<string, string>)
+  : Map<string, string> =
   refs
   |> Map.toList
   |> List.filter (fun (_, hash) ->
     let exists =
       Sql.query
+        store
         """
           SELECT EXISTS(
             SELECT 1 FROM package_types WHERE hash = @hash
@@ -103,7 +107,7 @@ type Hardened =
 /// tree. Only a reload's FINAL state belongs in that file: every process in the
 /// checkout reads it at startup, so an intermediate state written there is a wrong
 /// answer for whoever starts next.
-let generate (writeSourceFile : bool) (hardened : Hardened) : unit =
+let generate (store : Store) (writeSourceFile : bool) (hardened : Hardened) : unit =
   // Include keys from disk: this process may not have registered every ref yet.
   let existingKeys = readExistingFile () |> Map.toList |> List.map fst |> Set.ofList
 
@@ -111,12 +115,14 @@ let generate (writeSourceFile : bool) (hardened : Hardened) : unit =
 
   // Query all Darklang-owned locations from DB
   let dbRows =
-    Sql.query (
-      Layers.view "@" Layers.locations
-      + " SELECT item_type, modules, name, item_hash FROM visible
-          WHERE owner = 'Darklang' AND item_hash <> ''"
+    Sql.query
+      store
+      (Layers.view "@" Layers.locations
+       + " SELECT item_type, modules, name, item_hash FROM visible
+          WHERE owner = 'Darklang' AND item_hash <> ''")
+    |> Sql.parameters (
+      Layers.sqlParams store LibExecution.ProgramTypes.BranchId.Main true
     )
-    |> Sql.parameters (Layers.sqlParams LibExecution.ProgramTypes.BranchId.Main true)
     |> Sql.executeRows (fun read ->
       let itemType = read.string "item_type"
       let modules = read.string "modules"
@@ -131,7 +137,7 @@ let generate (writeSourceFile : bool) (hardened : Hardened) : unit =
   let storedAliases =
     existingMap
     |> Map.filterWithIndex (fun key _ -> not (Map.containsKey key dbMap))
-    |> retainStoredReferences
+    |> retainStoredReferences store
 
   // Merge: DB values win, existing file fills gaps for referenced items
   let merged =

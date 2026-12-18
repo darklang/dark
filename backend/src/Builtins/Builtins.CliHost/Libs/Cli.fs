@@ -192,7 +192,7 @@ let private declarationsToModule
   // shared content tables, so what a name resolves to runs by hash on any branch.
   //
   // Approvals authorize an exact version; they never select which code runs.
-  let pm0 = LibDB.PackageManager.ptForBranch state.branchId
+  let pm0 = LibDB.PackageManager.ptForBranch state.store state.branchId
   let fns1 = lowerFns None pm0 |> (fun fns -> List.map2 stampFn fns fnLocations)
   let types1 = lowerTypes pm0 |> (fun ts -> List.map2 stampType ts typeLocations)
   let values1 = lowerValues pm0 |> (fun vs -> List.map2 stampValue vs valueLocations)
@@ -322,6 +322,7 @@ let private declarationsToModule
   // and the pretty-printer turns hashes back into names by asking where a hash
   // is bound.
   LibDB.EphemeralPackages.register
+    state.store
     (List.map2
       (fun (t : PT.PackageType.PackageType) loc -> t.hash, loc)
       types
@@ -955,7 +956,7 @@ let meetsOtherNumbers
   (state : RT.ExecutionState)
   (script : Utils.CliScript.PTCliScriptModule)
   : bool =
-  let pm = LibDB.PackageManager.ptForBranch state.branchId
+  let pm = LibDB.PackageManager.ptForBranch state.store state.branchId
   let types = script.types @ script.submodules.types
   let fns = script.fns @ script.submodules.fns
   let values = script.values @ script.submodules.values
@@ -1174,7 +1175,7 @@ let private guestTry
   }
 
 
-let pmRT = LibDB.PackageManager.rt
+let pmRT (store : Store) = LibDB.PackageManager.rt store
 
 // Child states for `cliEvaluateExpression`/`cliParseAndExecuteScript` derive from
 // `parentState` rather than a fresh `createState`: that would cycle into `fns ()`
@@ -1193,7 +1194,12 @@ let childState
       traits = { trait_ = pm.getTrait }
       values =
         { parentState.values with
-            package = Exe.packageValues parentState.builtins pm parentState.host
+            package =
+              Exe.packageValues
+                parentState.store
+                parentState.builtins
+                pm
+                parentState.host
             secret = pm.getSecret }
       fns =
         { parentState.fns with
@@ -1312,7 +1318,7 @@ let executeWith
     // The script's values are not among the extras: they have no result until they are
     // evaluated, which `getValue` below does.
     let pm =
-      pmRT
+      pmRT parentState.store
       |> PackageManager.withExtras types [] fns traits
       |> PackageManager.withExtraImpls scriptImpls
 
@@ -1329,7 +1335,9 @@ let executeWith
       | Some t -> t, None, None
       | None ->
 
-        match LibDB.Traces.Replay.load (AT.TraceID.toUUID traceID) with
+        match
+          LibDB.Traces.Replay.load parentState.store (AT.TraceID.toUUID traceID)
+        with
         | Some resume ->
           let e = resume.run
           let recordedAt =
@@ -1344,6 +1352,7 @@ let executeWith
             | _ -> None
           let tracer =
             Tracing.createReplayTracer
+              parentState.store
               parentState.traceCaps
               (AT.TraceID.fromUUID e.id)
               traceDesc
@@ -1351,11 +1360,12 @@ let executeWith
               inputValue
               resume.log
               recordedAt
-          LibDB.Traces.setStatus e.id LibDB.Traces.Running
+          LibDB.Traces.setStatus parentState.store e.id LibDB.Traces.Running
           tracer, Some e.id, Some e.status
         | None ->
           let tracer =
             Tracing.createCliTracer
+              parentState.store
               parentState.traceCaps
               traceID
               traceDesc
@@ -1367,6 +1377,7 @@ let executeWith
             // input and the calls onto this same row when the run ends.
             let id = AT.TraceID.toUUID traceID
             LibDB.Traces.create
+              parentState.store
               id
               parentState.branchId
               traceDesc
@@ -1385,7 +1396,9 @@ let executeWith
       values
       |> List.map (fun value ->
         let name =
-          match LibDB.EphemeralPackages.valueLocations value.hash with
+          match
+            LibDB.EphemeralPackages.valueLocations parentState.store value.hash
+          with
           | location :: _ -> location.name
           | [] ->
             let (PT.Hash h) = value.hash
@@ -1512,7 +1525,7 @@ let executeWith
                   with
                   | Some _, Some prior -> prior
                   | _ -> LibDB.Traces.Failed
-                LibDB.Traces.setStatus id status)
+                LibDB.Traces.setStatus parentState.store id status)
             return raise ex
         }
       let! stored = stopFlushing ()
@@ -1527,7 +1540,8 @@ let executeWith
       let refused = LibExecution.Interpreter.ReplayPolicy.takeRefusal ()
       if stillOurs then
         match refused, executionId, priorStatus with
-        | Some _, Some id, Some prior -> LibDB.Traces.setStatus id prior
+        | Some _, Some id, Some prior ->
+          LibDB.Traces.setStatus parentState.store id prior
         | _ ->
           tracer.storeAfter stored state
           // What it answered, beside what it was given: the two halves a run's row is
@@ -1536,10 +1550,14 @@ let executeWith
           match executionId, result with
           | Some id, Ok dv ->
             let prepared =
-              Tracing.prepareDvalForStorage (Tracing.TraceStorage.keepBytesIn id) dv
-            LibDB.Traces.setResult id prepared
-            LibDB.Traces.setStatus id LibDB.Traces.Done
-          | Some id, Error _ -> LibDB.Traces.setStatus id LibDB.Traces.Failed
+              Tracing.prepareDvalForStorage
+                parentState.store
+                (Tracing.TraceStorage.keepBytesIn parentState.store id)
+                dv
+            LibDB.Traces.setResult parentState.store id prepared
+            LibDB.Traces.setStatus parentState.store id LibDB.Traces.Done
+          | Some id, Error _ ->
+            LibDB.Traces.setStatus parentState.store id LibDB.Traces.Failed
           | None, _ -> ()
       return result
   }
@@ -1559,7 +1577,7 @@ let execute
 /// callers can turn on the escape hatch per-invocation (e.g. when Dark-side
 /// `run --allow-harmful` reaches `cliParseAndExecuteScript`).
 let createBranchState (parentState : RT.ExecutionState) (allowHarmful : bool) =
-  let state = childState parentState pmRT Exe.noTracing
+  let state = childState parentState (pmRT parentState.store) Exe.noTracing
   { state with allowHarmful = allowHarmful }
 
 
@@ -1660,7 +1678,7 @@ let private runGuest
   let load hash =
     match localFns |> List.tryFind (fun fn -> fn.hash = hash) with
     | Some fn -> Some fn
-    | None -> LibDB.PackagePermissions.Load.fromStore.fn hash
+    | None -> (LibDB.PackagePermissions.Load.fromStore exeState.store).fn hash
   let known =
     LibDB.PermissionReview.preflight
       load
@@ -1847,8 +1865,9 @@ let private runIsolated
       task {
         let! outcome =
           LibDB.TestProcess.run
+            state.store
             (LibDB.TestProcess.Own(
-              LibDB.Sqlite.Backup.toTestBaseline LibDB.Sqlite.currentDbPath
+              LibDB.Sqlite.Backup.toTestBaseline state.store.path
             ))
             state
             vm
@@ -2262,7 +2281,7 @@ let fns () : List<BuiltInFn> =
             match System.Guid.TryParse traceID with
             | false, _ -> return emptyAnswer (Some(ReplayStop.InvalidId))
             | true, id ->
-              match LibDB.Traces.get id with
+              match LibDB.Traces.get exeState.store id with
               | None -> return emptyAnswer (Some(ReplayStop.TraceNotFound))
               | Some run ->
                 let collected =
@@ -2273,7 +2292,7 @@ let fns () : List<BuiltInFn> =
                   System.Collections.Generic.Dictionary<int64, RT.Dval>()
                 let tracer =
                   Tracing.createViewTracer
-                    (LibDB.Traces.viewLog id)
+                    (LibDB.Traces.viewLog exeState.store id)
                     collected
                     frames
                     lastByExpr
@@ -2440,8 +2459,8 @@ let fns () : List<BuiltInFn> =
 /// Guest HTTP runs under `HostHttp`'s default guest configuration: SSRF
 /// guards on (loopback / RFC1918 / metadata blocked). A host that must reach
 /// private targets replaces it through `LibExecution.Host.Config.guestHttp`.
-let builtinsToUse () : RT.Builtins =
-  let ptPM = LibDB.PackageManager.pt
+let builtinsToUse (store : Store) : RT.Builtins =
+  let ptPM = LibDB.PackageManager.pt store
   LibExecution.Builtin.combine
     [ Builtins.Pure.Builtin.builtins ()
       Builtins.Http.Client.Builtin.builtins ()

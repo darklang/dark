@@ -66,7 +66,7 @@ let fns () : List<BuiltInFn> =
       description = "The file path of this instance's own package store (data.db)."
       fn =
         (function
-        | _, _, _, [| DUnit |] -> (DString LibDB.Sqlite.currentDbPath)
+        | exeState, _, _, [| DUnit |] -> (DString exeState.store.path)
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty
@@ -98,7 +98,7 @@ let fns () : List<BuiltInFn> =
         (function
         | state, _, _, [| DEnum(_, _, _, caseName, fields) |] ->
           requireHost state
-          let db = LibDB.Sqlite.currentDbPath
+          let db = state.store.path
           let result =
             match caseName, fields with
             | "List", [] -> Ok(LibDB.StoreBackups.list db)
@@ -136,8 +136,10 @@ let fns () : List<BuiltInFn> =
       description = "What made a build `dark compile` kept, as recorded, or None."
       fn =
         (function
-        | _, _, _, [| DString name |] ->
-          LibDB.CompiledBuilds.get name |> Option.map DString |> Dval.option KTString
+        | exeState, _, _, [| DString name |] ->
+          LibDB.CompiledBuilds.get exeState.store name
+          |> Option.map DString
+          |> Dval.option KTString
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead ]
@@ -152,8 +154,8 @@ let fns () : List<BuiltInFn> =
       description = "Records what made a build `dark compile` kept."
       fn =
         (function
-        | _, _, _, [| DString name; DString about |] ->
-          LibDB.CompiledBuilds.put name about
+        | exeState, _, _, [| DString name; DString about |] ->
+          LibDB.CompiledBuilds.put exeState.store name about
           DUnit
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -167,10 +169,11 @@ let fns () : List<BuiltInFn> =
       description = "Get a local config value (config_v0), or None if it is not set."
       fn =
         (function
-        | _, _, _, [| DString key |] ->
+        | exeState, _, _, [| DString key |] ->
           // `instance.*` is made (or moved in from `cli-config.json`) on first ask.
-          if key.StartsWith "instance." then LibDB.Config.ensureInstance ()
-          let v = LibDB.Config.get key
+          if key.StartsWith "instance." then
+            LibDB.Config.ensureInstance exeState.store
+          let v = LibDB.Config.get exeState.store key
           Dval.option KTString (Option.map DString v)
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -193,21 +196,23 @@ let fns () : List<BuiltInFn> =
         (function
         | state, _, _, [| DString key; DEnum(_, _, _, "Some", [ DString value ]) |] ->
           requireThePerson state key
-          let resolves name = LibDB.PackageManager.resolveFnRef name |> Option.isSome
+          let resolves name =
+            LibDB.PackageManager.resolveFnRef state.store name |> Option.isSome
           match LibDB.Config.check resolves key value with
           | Error e -> Dval.resultError KTUnit KTString (DString e)
           | Ok() ->
             // A name set before anything asked for the id must not stop the old file's id
             // from moving in.
-            if key.StartsWith "instance." then LibDB.Config.ensureInstance ()
-            LibDB.Config.set key value
+            if key.StartsWith "instance." then
+              LibDB.Config.ensureInstance state.store
+            LibDB.Config.set state.store key value
             Dval.resultOk KTUnit KTString DUnit
         | state, _, _, [| DString key; DEnum(_, _, _, "None", []) |] ->
           requireThePerson state key
           match LibDB.Config.checkUnset key with
           | Error e -> Dval.resultError KTUnit KTString (DString e)
           | Ok() ->
-            LibDB.Config.unset key
+            LibDB.Config.unset state.store key
             Dval.resultOk KTUnit KTString DUnit
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -244,7 +249,8 @@ let fns () : List<BuiltInFn> =
         + "through another connection. Only \"same as before\" or \"moved\" means anything."
       fn =
         (function
-        | _, _, _, [| DUnit |] -> Dval.dint64 (LibDB.Caching.storeVersion ())
+        | exeState, _, _, [| DUnit |] ->
+          Dval.dint64 (LibDB.Caching.storeVersion exeState.store)
         | _ -> incorrectArgs ())
       previewable = Impure
       // `PackageRead`, like every other question about the package store.
