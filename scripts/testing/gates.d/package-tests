@@ -11,8 +11,19 @@
 # `--force`: the result cache lives in the store, so a copied store brings its cached passes
 # along (24 of them on a dev store, measured). Configure this disposable instance
 # with a deny-all saved policy; tests and workers supply their allow-all instance boundary.
+#
+# `--reuse <results.json>`: start from the results another run kept (`results.json` in this
+# gate's rundir), as CI does when that run's build had the same code key
+# (scripts/testing/test-results-key). The runner reuses a stored pass only when the test and
+# everything it calls is provably pure, and its key holds the test's hash, which covers all of
+# that code, and this binary's hash, which the stored rows take on here.
 gate_package_tests() {
   set -euo pipefail
+
+  REUSE=""
+  if [[ "${1:-}" == --reuse ]]; then
+    REUSE=$(realpath "${2:?usage: gates package-tests [--reuse <results.json>]}")
+  fi
 
   CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
   ROOT=$(realpath -m rundir/package-tests)
@@ -61,6 +72,24 @@ gate_package_tests() {
   # up from its seed) in the file every test's store shares, as the F# suite's template does, so
   # a test's store and the one check-store-bindings compares it to have the same tables.
   "$CLI" permissions clear < /dev/null > /dev/null
+  force=(--force)
+  if [[ -n "$REUSE" ]]; then
+    runtime=$("$CLI" eval 'Darklang.Cli.Installation.Helpers.runtimeHash()' < /dev/null 2> /dev/null \
+      | sed -n 's/^Ok("\([0-9a-f]*\)")$/\1/p')
+    if [[ -n "$runtime" ]]; then
+      # A row's runtime is `<binary hash>:<judging code hash>`; only the first part is this build's.
+      sqlite3 "$STORE/data.db" "INSERT OR REPLACE INTO package_test_results
+        SELECT t, '$runtime' || substr(r, instr(r, ':')), b, k, o FROM (
+          SELECT json_extract(value, '$.test_hash') AS t, json_extract(value, '$.runtime_hash') AS r,
+                 json_extract(value, '$.branch_id') AS b, json_extract(value, '$.result_type_hash') AS k,
+                 json_extract(value, '$.outcome_json') AS o
+          FROM json_each(readfile('$REUSE')));"
+      force=()
+      echo "package-tests: starting from $(sqlite3 "$STORE/data.db" 'SELECT count(*) FROM package_test_results') kept results"
+    else
+      echo "package-tests: could not read this binary's runtime hash, so every test runs"
+    fi
+  fi
   sqlite3 "$STORE/data.db" 'PRAGMA wal_checkpoint(TRUNCATE);' > /dev/null
   mv "$STORE/data.db" "$STORE/base.db"
   touch "$STORE/base.db-layer"
@@ -71,7 +100,7 @@ gate_package_tests() {
   # Every line goes to the log. Shown: failures with their messages as they happen, the slowest
   # tests and the verdict, and a count every 250 passes, which keeps CI's no-output timeout from
   # stopping a running suite. Unbuffered throughout so a failure appears when it happens.
-  "$CLI" --cli-under-test "$CHILD_CLI" test run --force --verbose < /dev/null 2>&1 | sed -u 's/\x1b\[[0-9;]*m//g' | tee "$ROOT/test.log" \
+  "$CLI" --cli-under-test "$CHILD_CLI" test run "${force[@]}" --verbose < /dev/null 2>&1 | sed -u 's/\x1b\[[0-9;]*m//g' | tee "$ROOT/test.log" \
     | awk '/^Running: / { next }
            /^PASS / { if (++passed % 250 == 0) { print passed " passed so far"; fflush() } next }
            { print; fflush() }'
@@ -83,6 +112,8 @@ gate_package_tests() {
       "layers\" in docs/internals.md." >&2
     status=1
   fi
+  scripts/testing/layer-sqlite3 -json "$STORE/data.db" "SELECT * FROM package_test_results" \
+    > "$ROOT/results.json" || true
   rm -rf "$RUN_HOME"
   disk_use_report package-tests "$ROOT/disk-use"
 

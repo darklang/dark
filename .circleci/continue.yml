@@ -428,6 +428,25 @@ jobs:
 
       # No perf step. Performance is tracked over releases, outside CI: scripts/perf/track.
 
+      # Branches and PRs start the package tests from the results kept with the seed at their
+      # base, when that build had the same code key: a pure test whose hash is unchanged keeps
+      # its pass. Main and releases run every test.
+      - unless:
+          condition:
+            equal: [main, << pipeline.git.branch >>]
+          steps:
+            - run:
+                name: Find the package-test results kept at this branch's base
+                command: |
+                  key=$(scripts/testing/test-results-key "<< pipeline.parameters.ci-image >>")
+                  base=$(tail -n1 ../seed-base)
+                  if dir=$(scripts/fetch-seed --test-results "$base") && [[ "$(cat "$dir/key")" == "$key" ]]; then
+                    echo "--reuse $dir/results.json" > ../reuse
+                    echo "starting from the results kept at $base"
+                  else
+                    echo "no results at $base with this build's key, so every package test runs"
+                  fi
+
       # Bounded, so a wedged suite dies at a known point with its log intact rather than
       # running until CircleCI's job cap. The runner emits a heartbeat every 30s, so the
       # default no-output timeout can no longer fire on a healthy-but-slow run.
@@ -470,7 +489,7 @@ jobs:
               [[ "$ci_status" -eq 0 && "$first_day_status" -eq 0 ]]
             ) > /tmp/gates-ci.log 2>&1 &
             gates=$!
-            timeout 20m scripts/testing/gates package-tests
+            timeout 20m scripts/testing/gates package-tests $(cat ../reuse 2> /dev/null)
             package_tests=$?
             wait "$gates"
             gates_status=$?
@@ -484,6 +503,17 @@ jobs:
           command: .circleci/beside wait wasm-restore
       # Neither the tests nor a gate may write to the source tree.
       - assert-clean-worktree
+      # The package-test results go with a packed seed, under the key a branch compares.
+      - run:
+          name: Keep the package-test results with the seed
+          command: |
+            if [[ -f /tmp/seed/seed.tar.gz && -s rundir/package-tests/results.json ]]; then
+              dir=$(mktemp -d)
+              cp rundir/package-tests/results.json "$dir/"
+              scripts/testing/test-results-key "<< pipeline.parameters.ci-image >>" > "$dir/key"
+              tar czf /tmp/seed/test-results.tar.gz -C "$dir" results.json key
+              ls -lh /tmp/seed/test-results.tar.gz
+            fi
       # Kept even when the build fails; scripts/fetch-seed only reads passing builds'.
       - store_artifacts:
           path: /tmp/seed

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# What a package test's stored pass depends on besides the test's own hash: the code the runner
+# and its builtins are built from, how they are built, the image they are built in, and the
+# packages the F# code names (package-ref-hashes.txt). Two builds with the same key judge a
+# pure test the same, whatever packages their binaries embed. Main's CI keeps its results under
+# this key, and a branch whose key matches starts from them (`gates package-tests --reuse`).
+#
+#   scripts/testing/test-results-key <image>
+set -euo pipefail
+
+image="${1:?usage: test-results-key <image>}"
+{
+  echo "$image"
+  git ls-files -s -- backend ':!backend/tests' ':!backend/testfiles' scripts/build
+  cat backend/src/LibExecution/package-ref-hashes.txt
+} | sha256sum | cut -d' ' -f1

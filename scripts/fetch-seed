@@ -5,6 +5,9 @@ merged with no build on main, which its own build cut.
   scripts/fetch-seed <commit>        fetch that commit's seed (cached) and print its directory
   scripts/fetch-seed --base [<rev>]  print the newest main commit with a seed, at or before
                                      <rev>'s merge-base with main (default HEAD)
+  scripts/fetch-seed --test-results <commit>
+                                     fetch the package-test results the same build kept
+                                     (results.json, and key: its scripts/testing/test-results-key)
 
 A seed directory holds seed.db, package-sources.json (the files it was loaded from) and
 package-ref-hashes.txt. Found through CircleCI's public API, which needs no token for darklang/dark.
@@ -25,6 +28,7 @@ import urllib.request
 V1 = "https://circleci.com/api/v1.1/project/github/darklang/dark"
 V2 = "https://circleci.com/api/v2/project/gh/darklang/dark"
 ARTIFACT = "seed/seed.tar.gz"
+RESULTS = "seed/test-results.tar.gz"
 CACHE = os.path.join(os.environ["HOME"], ".darklang", "seeds")
 WALK = 20
 PAGES = 30  # of 100 jobs each: about a month of main
@@ -112,9 +116,9 @@ def source(c, main_builds):
   return (job, url, cut) if url else None
 
 
-def artifact(job):
+def artifact(job, path=ARTIFACT):
   for a in get(f"{V2}/{job}/artifacts")["items"]:
-    if a["path"] == ARTIFACT:
+    if a["path"] == path:
       return a["url"]
   return None
 
@@ -167,9 +171,22 @@ def fetch(c):
   return dest
 
 
+def fetch_results(c):
+  found = source(c, builds(c))
+  url = found and artifact(found[0], RESULTS)
+  if not url:
+    die(f"CI kept no test results for {c[:10]}")
+  dest = tempfile.mkdtemp(prefix="test-results.")
+  with urllib.request.urlopen(url, timeout=120) as r, tarfile.open(fileobj=r, mode="r|gz") as t:
+    t.extractall(dest, filter="data")
+  return dest
+
+
 def main(args):
   if args[:1] == ["--base"]:
     print(base(args[1] if len(args) > 1 else "HEAD"))
+  elif len(args) == 2 and args[0] == "--test-results":
+    print(fetch_results(git("rev-parse", "--verify", f"{args[1]}^{{commit}}")))
   elif len(args) == 1 and not args[0].startswith("-"):
     try:
       c = git("rev-parse", "--verify", f"{args[0]}^{{commit}}")
