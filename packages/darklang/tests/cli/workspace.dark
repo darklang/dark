@@ -4696,3 +4696,118 @@ test slashSearchesOnlyOnAnEmptyLine =
     [ (slash(start)).onboarding.workspace.searching |> Test.equal(true)
       afterTyping.onboarding.workspace.searching |> Test.equal(false)
       afterTyping.onboarding.field.text |> Test.equal("1 /") ])
+
+
+// ── review: footer, keys and commit ──
+
+let reviewModeOf(changes: List<Cli.Workspace.ReviewChange>): Cli.Workspace.ReviewMode =
+  Cli.Workspace.ReviewMode
+    { changes = changes
+      collapsed = []
+      filter = Cli.Workspace.ReviewFilter.AllChanges
+      testResults = Dict.empty
+      failureView = Cli.Workspace.ReviewFailureView.Closed
+      at = 0
+      conflicts = []
+      commits = []
+      other = None
+      otherLines = []
+      scroll = 0
+      confirming = Cli.Workspace.ReviewAsk.Nothing
+      message = None
+      note = "" }
+
+
+let reviewEditOf(name: String, tests: List<String>): Cli.Workspace.ReviewChange =
+  Cli.Workspace.ReviewChange
+    { name = name
+      group = Cli.Workspace.ReviewGroup.Separate
+      kind = "fn"
+      change = "edited"
+      was = ""
+      isNew = false
+      followsOnly = false
+      diff = [ "+1" ]
+      diffText = "+1"
+      usedBy = []
+      tests = tests
+      folded = []
+      results = [] }
+
+
+let reviewPressed(s: Cli.Workspace.State, key: Cli.Stdin.Key.Key, char: Option<String>): Cli.Workspace.State =
+  let plain = Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+  match Cli.Workspace.handleReviewKey(s, key, plain, char) with
+  | Some(Continue(next)) -> next
+  | _ -> s
+
+
+let reviewOpenWith(mode: Cli.Workspace.ReviewMode): Cli.Workspace.State =
+  let there = Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+  Cli.Workspace.withReview(there, mode)
+
+
+// The footer keeps esc and ? at 80 columns; the rest of the keys are behind ?.
+test reviewFooterFitsAndKeepsEsc =
+  let footer =
+    Cli.Tui.Text.stripSgr(
+      Cli.Workspace.reviewHints(
+        reviewOpenWith(reviewModeOf([ reviewEditOf("Me.a", [ "Me.Tests.a" ]) ]))))
+
+  let empty = Cli.Tui.Text.stripSgr(Cli.Workspace.reviewHints(reviewOpenWith(reviewModeOf([]))))
+  let onCommit =
+    Cli.Tui.Text.stripSgr(
+      Cli.Workspace.reviewHints(
+        reviewOpenWith(
+          { reviewModeOf([ reviewEditOf("Me.a", []) ]) with
+              other = Some(Cli.Workspace.ReviewOther.OnCommit(0)) })))
+  Test.all(
+    [ String.contains(footer, "looks good") |> Test.equal(true)
+      String.contains(footer, "t run its tests") |> Test.equal(true)
+      String.endsWith(footer, "? keys · esc leave") |> Test.equal(true)
+      String.displayWidth(footer) <= 77 |> Test.equal(true)
+      String.contains(footer, "resize") |> Test.equal(false)
+      onCommit |> Test.equal("↑↓ pick · ⏎ all history · c commit · ? keys · esc leave")
+      // nothing to commit, so no commit key
+      String.contains(empty, "commit") |> Test.equal(false) ])
+
+
+// ? shows every review key in place of the details, and the next key goes back.
+test reviewQuestionMarkListsKeys =
+  let opened = reviewOpenWith(reviewModeOf([ reviewEditOf("Me.a", []) ]))
+  let asked = reviewPressed(opened, Cli.Stdin.Key.Key.Oem1, Some("?"))
+  let back = reviewPressed(asked, Cli.Stdin.Key.Key.Escape, None)
+  let confirming(s: Cli.Workspace.State): Option<Cli.Workspace.ReviewAsk> =
+    s.onboarding.workspace.review |> Option.map(fun m -> m.confirming)
+
+  Test.all(
+    [ confirming(asked) |> Test.equal(Some(Cli.Workspace.ReviewAsk.Keys))
+      // esc closes the keys, not the review
+      confirming(back) |> Test.equal(Some(Cli.Workspace.ReviewAsk.Nothing))
+      List.any(Cli.Workspace.reviewKeyRows(), fun((k, _)) -> k == "D") |> Test.equal(true) ])
+
+
+// c with nothing to commit says so instead of doing nothing.
+test reviewCommitOnEmptyDraftSaysSo =
+  let opened = reviewOpenWith(reviewModeOf([]))
+  let pressed = reviewPressed(opened, Cli.Stdin.Key.Key.C, Some("c"))
+  (pressed.onboarding.workspace.review |> Option.map(fun m -> m.note))
+  |> Test.equal(Some("Nothing to commit: the draft is empty."))
+
+
+// Code only with no test rows says nothing about hidden tests, and rows keep their column.
+test reviewCodeOnlyWithNoTestsHidesNothing =
+  let mode = reviewModeOf([ reviewEditOf("Me.a", []) ])
+  let opened = reviewOpenWith(mode)
+  let rowsOf(m: Cli.Workspace.ReviewMode): List<String> =
+    Cli.Workspace.reviewListRows(opened, m, 60)
+    |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+
+  let all = rowsOf(mode)
+  let codeOnly = rowsOf({ mode with filter = Cli.Workspace.ReviewFilter.CodeOnly })
+  let rowOf(rows: List<String>): Option<String> =
+    rows |> List.findFirst(fun l -> String.contains(l, "Me.a"))
+
+  Test.all(
+    [ List.any(codeOnly, fun l -> String.contains(l, "hidden")) |> Test.equal(false)
+      rowOf(codeOnly) |> Test.equal(rowOf(all)) ])
