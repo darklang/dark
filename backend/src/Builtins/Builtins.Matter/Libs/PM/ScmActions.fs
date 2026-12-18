@@ -234,9 +234,9 @@ let private settle
   (op : PT.PackageOp)
   (resolvedBy : string)
   : Result<unit, Actions.Failure> =
-  match PackageOps.authorOps exeState pm branchId [ op ] with
+  match PackageOps.authorOps exeState.store exeState pm branchId [ op ] with
   | Error e -> Error(Actions.Failed e)
-  | Ok _ -> Actions.setConflictStatus c.id "overridden" resolvedBy
+  | Ok _ -> Actions.setConflictStatus exeState.store c.id "overridden" resolvedBy
 
 let private resolve
   (exeState : ExecutionState)
@@ -247,18 +247,19 @@ let private resolve
     (id : string)
     (f : Detect.Conflict -> Result<unit, Actions.Failure>)
     : Result<unit, Actions.Failure> =
-    match Actions.conflictById id with
+    match Actions.conflictById exeState.store id with
     | None -> Error(Actions.Refused Actions.NoSuchConflict)
     | Some c -> f c
 
   match r with
   | DEnum(_, _, _, "KeepMine", [ DUuid b; DString o; DString m; DString n ]) ->
-    Actions.keepMine (branch b) o m n
+    Actions.keepMine exeState.store (branch b) o m n
   | DEnum(_, _, _, "TakeTheirs", [ DUuid b; DString o; DString m; DString n ]) ->
-    Actions.takeTheirs (branch b) o m n
-  | DEnum(_, _, _, "Ack", [ DString id ]) -> Actions.setConflictStatus id "acked" ""
+    Actions.takeTheirs exeState.store (branch b) o m n
+  | DEnum(_, _, _, "Ack", [ DString id ]) ->
+    Actions.setConflictStatus exeState.store id "acked" ""
   | DEnum(_, _, _, "Supersede", [ DString id; DString liveHash ]) ->
-    Actions.setConflictStatus id "superseded" liveHash
+    Actions.setConflictStatus exeState.store id "superseded" liveHash
 
   | DEnum(_, _, _, "Override", [ DUuid b; DString id; DString hash ]) ->
     // Refused rather than binding a name to nothing: `Hash ""` corrupts a binding in a way no
@@ -300,6 +301,7 @@ let private resolve
             | _ -> PT.ItemKind.Fn
           let _ =
             Packages.repoint
+              exeState.store
               (TraitCalls.retype exeState (branch b) pm)
               (branch b)
               location
@@ -358,7 +360,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "writing nothing, when no op of the request is in the draft."
       fn =
         (function
-        | _, _, _, [| DRecord(_, _, _, f) |] ->
+        | exeState, _, _, [| DRecord(_, _, _, f) |] ->
           let scope =
             match field f "scope" with
             | DEnum(_, _, _, "Whole", []) -> Actions.Whole
@@ -373,7 +375,8 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
             match field f "collapse" with
             | DBool b -> b
             | _ -> false
-          let r = Actions.commit branchId (str f "message") scope collapse
+          let r =
+            Actions.commit exeState.store branchId (str f "message") scope collapse
           outcome (kt Refs.committed) committedToDT r
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -394,20 +397,20 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "(a merged branch is only marked)."
       fn =
         (function
-        | _, _, _, [| action |] ->
+        | exeState, _, _, [| action |] ->
           let done' = outcome (kt Refs.branchDone) branchDoneToDT
           match action with
           | DEnum(_, _, _, "Start", [ DString name; DUuid parent ]) ->
-            let d = Actions.start name (branch parent)
+            let d = Actions.start exeState.store name (branch parent)
             done' (Ok d)
           | DEnum(_, _, _, "Rename", [ DUuid b; DString name ]) ->
-            let r = Actions.rename (branch b) name
+            let r = Actions.rename exeState.store (branch b) name
             done' r
           | DEnum(_, _, _, "Switch", [ DUuid b ]) ->
-            let d = Actions.switchTo (branch b)
+            let d = Actions.switchTo exeState.store (branch b)
             done' (Ok d)
           | DEnum(_, _, _, "Archive", [ DUuid b ]) ->
-            let r = Actions.archive (branch b)
+            let r = Actions.archive exeState.store (branch b)
             done' r
           | other -> Exception.raiseInternal "unknown BranchAction" [ "got", other ]
         | _ -> incorrectArgs ())
@@ -436,6 +439,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           // One repoint, on the branch: a whole propagation, as an edit there would make.
           let repointOn (b : System.Guid) (rp : Actions.Repoint) : unit =
             Packages.repoint
+              exeState.store
               (TraitCalls.retype exeState (branch b) pm)
               (branch b)
               rp.dependency
@@ -446,14 +450,14 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           match action with
           | DEnum(_, _, _, "IntoParent", [ DUuid b; repoints ]) ->
             let repoints = listOf repointFromDT repoints
-            let r = Actions.merge (branch b) repoints (repointOn b)
+            let r = Actions.merge exeState.store (branch b) repoints (repointOn b)
             reconciled r
           | DEnum(_, _, _, "Rebase", [ DUuid b; repoints ]) ->
             let repoints = listOf repointFromDT repoints
-            let r = Actions.rebase (branch b) repoints (repointOn b)
+            let r = Actions.rebase exeState.store (branch b) repoints (repointOn b)
             reconciled r
           | DEnum(_, _, _, "Preview", [ DUuid b ]) ->
-            let conflicts = Actions.preview (branch b)
+            let conflicts = Actions.preview exeState.store (branch b)
             reconciled (
               Ok
                 { Actions.Reconciled.moved = 0L
@@ -483,8 +487,8 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "branch's tags on them. Either way in one transaction."
       fn =
         (function
-        | _, _, _, [| DUuid b; what |] ->
-          let r = Actions.discard (branch b) (discardWhatFromDT what)
+        | exeState, _, _, [| DUuid b; what |] ->
+          let r = Actions.discard exeState.store (branch b) (discardWhatFromDT what)
           outcome KTInt64 (fun n -> DInt64(int64 n)) r
         | _ -> incorrectArgs ())
       previewable = Impure

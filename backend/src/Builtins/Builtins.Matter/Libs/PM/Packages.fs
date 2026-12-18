@@ -78,11 +78,15 @@ let private cutoffFromDT (value : Dval) =
 
 /// Persist a computed cascade on its branch, marked as PROPAGATED, not authored: it's the only
 /// point at which the difference is known.
-let persistPropagation (branch : PT.BranchId) (ops : List<PT.PackageOp>) : unit =
-  LibDB.Queries.ensureAuthoringClockIsCurrent ()
-  let names = LibDB.ReferenceNames.captureForStorage branch ops
+let persistPropagation
+  (store : Store)
+  (branch : PT.BranchId)
+  (ops : List<PT.PackageOp>)
+  : unit =
+  LibDB.Queries.ensureAuthoringClockIsCurrent store
+  let names = LibDB.ReferenceNames.captureForStorage store branch ops
   let ops = ops @ names
-  let _ = LibDB.Inserts.authorOn branch "propagation" ops
+  let _ = LibDB.Inserts.authorOn store branch "propagation" ops
   ()
 
 
@@ -97,11 +101,12 @@ let private kindParam () : Param =
 
 /// What <param location> resolves to on <param branch>, for an item of <param kind>.
 let findOn
+  (store : Store)
   (branch : PT.BranchId)
   (kind : PT.ItemKind)
   (location : PT.ItemLocation)
   : Option<PT.Hash> =
-  let pm = LibDB.PackageManager.ptForBranch branch
+  let pm = LibDB.PackageManager.ptForBranch store branch
   match kind with
   | PT.ItemKind.Type -> pm.findType location
   | PT.ItemKind.Value -> pm.findValue location
@@ -116,6 +121,7 @@ let findOn
 /// the branch's draft with source 'resolution'. Refuses content that is not there,
 /// since a dangling binding fails at CALL time, far from the cause.
 let rebind
+  (store : Store)
   (branch : PT.BranchId)
   (loc : PT.ItemLocation)
   (kind : PT.ItemKind)
@@ -124,25 +130,25 @@ let rebind
   let exists =
     match kind with
     | PT.ItemKind.Type ->
-      let t = LibDB.PackageManager.pt.getType hash
+      let t = (LibDB.PackageManager.pt store).getType hash
       Option.isSome t
     | PT.ItemKind.Fn ->
-      let f = LibDB.PackageManager.pt.getFn hash
+      let f = (LibDB.PackageManager.pt store).getFn hash
       Option.isSome f
     | PT.ItemKind.Value ->
-      let v = LibDB.PackageManager.pt.getValue hash
+      let v = (LibDB.PackageManager.pt store).getValue hash
       Option.isSome v
     | PT.ItemKind.Trait ->
-      let t = LibDB.PackageManager.pt.getTrait hash
+      let t = (LibDB.PackageManager.pt store).getTrait hash
       Option.isSome t
     | PT.ItemKind.TraitImpl ->
-      let i = LibDB.PackageManager.pt.getTraitImpl hash
+      let i = (LibDB.PackageManager.pt store).getTraitImpl hash
       Option.isSome i
     | PT.ItemKind.Test ->
-      let test = LibDB.PackageManager.pt.getTest hash
+      let test = (LibDB.PackageManager.pt store).getTest hash
       Option.isSome test
     | PT.ItemKind.Secret ->
-      let secret = LibDB.PackageManager.pt.getSecret hash
+      let secret = (LibDB.PackageManager.pt store).getSecret hash
       Option.isSome secret
 
   if not exists then
@@ -165,7 +171,7 @@ let rebind
         ) ]
 
     // A rebind a person forced.
-    let _ = LibDB.Inserts.authorOn branch "resolution" ops
+    let _ = LibDB.Inserts.authorOn store branch "resolution" ops
 
     Ok()
 
@@ -175,6 +181,7 @@ let rebind
 /// existing op did not actually move: a repoint that dedupes into an op the log already holds folds
 /// nothing, and the name would be left where it was.
 let repoint
+  (store : Store)
   (retype : List<PT.PackageOp> -> List<PT.PackageOp>)
   (branch : PT.BranchId)
   (location : PT.ItemLocation)
@@ -183,14 +190,15 @@ let repoint
   (toHash : PT.Hash)
   : Result<List<PT.PropagateRepoint>, string> =
   let result =
-    LibDB.Propagation.propagate retype branch location kind fromHashes toHash
+    LibDB.Propagation.propagate store retype branch location kind fromHashes toHash
   match result with
   | Error e -> Error e
   | Ok None -> Ok []
   | Ok(Some(propagationResult, ops)) ->
-    persistPropagation branch ops
+    persistPropagation store branch ops
     let moved = propagationResult.repoints
     LibDB.Inserts.carryDependencyNames
+      store
       (fromHashes |> List.map (fun h -> (location, kind, h, toHash)))
       moved
     let failure =
@@ -200,9 +208,9 @@ let repoint
           match failure with
           | Some _ -> (failure)
           | None ->
-            let now = findOn branch r.toRef.kind r.location
+            let now = findOn store branch r.toRef.kind r.location
             if now <> Some r.toRef.hash then
-              let rebound = rebind branch r.location r.toRef.kind r.toRef.hash
+              let rebound = rebind store branch r.location r.toRef.kind r.toRef.hash
               match rebound with
               | Error e -> Some e
               | Ok() -> None
@@ -234,7 +242,7 @@ let private locationsFn (pm : PT.PackageManager) : BuiltInFn =
       "Returns all locations of a package item of the given kind, by its hash"
     fn =
       (function
-      | _, _, _, [| DUuid branchId; kindDval; hashDval |] ->
+      | exeState, _, _, [| DUuid branchId; kindDval; hashDval |] ->
         let branch = branchOfParam branchId
         let kind = PT2DT.ItemKind.fromDT kindDval
         let hash = PT2DT.Hash.fromDT hashDval
@@ -245,32 +253,32 @@ let private locationsFn (pm : PT.PackageManager) : BuiltInFn =
           match kind with
           | PT.ItemKind.Type ->
             pm.getTypeLocations,
-            PMPT.Type.getLocations branch,
-            PMPT.Type.getLocationsEverNamed branch
+            PMPT.Type.getLocations exeState.store branch,
+            PMPT.Type.getLocationsEverNamed exeState.store branch
           | PT.ItemKind.Value ->
             pm.getValueLocations,
-            PMPT.Value.getLocations branch,
-            PMPT.Value.getLocationsEverNamed branch
+            PMPT.Value.getLocations exeState.store branch,
+            PMPT.Value.getLocationsEverNamed exeState.store branch
           | PT.ItemKind.Fn ->
             pm.getFnLocations,
-            PMPT.Fn.getLocations branch,
-            PMPT.Fn.getLocationsEverNamed branch
+            PMPT.Fn.getLocations exeState.store branch,
+            PMPT.Fn.getLocationsEverNamed exeState.store branch
           | PT.ItemKind.Trait ->
             pm.getTraitLocations,
-            PMPT.Trait.getLocations branch,
-            PMPT.Trait.getLocationsEverNamed branch
+            PMPT.Trait.getLocations exeState.store branch,
+            PMPT.Trait.getLocationsEverNamed exeState.store branch
           | PT.ItemKind.TraitImpl ->
             pm.getTraitImplLocations,
-            PMPT.TraitImpl.getLocations branch,
-            PMPT.TraitImpl.getLocationsEverNamed branch
+            PMPT.TraitImpl.getLocations exeState.store branch,
+            PMPT.TraitImpl.getLocationsEverNamed exeState.store branch
           | PT.ItemKind.Test ->
             pm.getTestLocations,
-            PMPT.Test.getLocations branch,
-            PMPT.Test.getLocationsEverNamed branch
+            PMPT.Test.getLocations exeState.store branch,
+            PMPT.Test.getLocationsEverNamed exeState.store branch
           | PT.ItemKind.Secret ->
             pm.getSecretLocations,
-            PMPT.Secret.getLocations branch,
-            PMPT.Secret.getLocationsEverNamed branch
+            PMPT.Secret.getLocations exeState.store branch,
+            PMPT.Secret.getLocationsEverNamed exeState.store branch
 
         let first = fromPm hash
         let more = if branch.IsMain then [] else onBranch hash
@@ -307,11 +315,11 @@ let private findFn () : BuiltInFn =
       "Tries to find a package item of the given kind, by location, and returns its hash if it exists"
     fn =
       (function
-      | _, _, _, [| DUuid branchId; kindDval; location |] ->
+      | exeState, _, _, [| DUuid branchId; kindDval; location |] ->
         let kind = PT2DT.ItemKind.fromDT kindDval
         let location = PT2DT.ItemLocation.fromDT location
         let branch = branchOfParam branchId
-        let result = findOn branch kind location
+        let result = findOn exeState.store branch kind location
         result |> Option.map PT2DT.Hash.toDT |> Dval.option (PT2DT.Hash.knownType ())
       | _ -> incorrectArgs ())
     previewable = Impure
@@ -337,13 +345,13 @@ let private bindingsNamedFn () : BuiltInFn =
       "Every binding whose name is one of <param names>, with the kind of item it holds"
     fn =
       (function
-      | _, _, _, [| DUuid branchId; DList(_, Items names) |] ->
+      | exeState, _, _, [| DUuid branchId; DList(_, Items names) |] ->
         let names =
           names
           |> List.choose (function
             | DString n -> Some n
             | _ -> None)
-        let found = PMPT.bindingsNamed (branchOfParam branchId) names
+        let found = PMPT.bindingsNamed exeState.store (branchOfParam branchId) names
         found
         |> List.map (fun (location, kind) ->
           DTuple(PT2DT.ItemLocation.toDT location, PT2DT.ItemKind.toDT kind, []))
@@ -370,13 +378,13 @@ let private resolveFn () : BuiltInFn =
       "Everything <param path> names: the module it is, and the item bound there. A path can be both."
     fn =
       (function
-      | _, _, _, [| DUuid branchId; DList(_, Items path) |] ->
+      | exeState, _, _, [| DUuid branchId; DList(_, Items path) |] ->
         let path =
           path
           |> List.map (function
             | DString s -> s
             | _ -> incorrectArgs ())
-        PMPT.resolve (branchOfParam branchId) path
+        PMPT.resolve exeState.store (branchOfParam branchId) path
         |> List.map PT2DT.PackageLocation.toDT
         |> Dval.list (PT2DT.PackageLocation.knownType ())
       | _ -> incorrectArgs ())
@@ -465,7 +473,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         | exeState, _, _, [| valueTypeDval |] ->
           // A value's type is known once it has a result, so every value gets one first. One
           // that fails has no type, and is not found.
-          RTPM.Value.unevaluated ()
+          RTPM.Value.unevaluated exeState.store
           |> List.iter (fun hash ->
             try
               exeState.values.package hash
@@ -473,7 +481,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
             with RuntimeErrorException _ ->
               ())
           let vt = RT2DT.ValueType.fromDT valueTypeDval
-          let valueIds = RTPM.Value.findByValueType vt
+          let valueIds = RTPM.Value.findByValueType exeState.store vt
           DList(
             VT.known (PT2DT.Hash.knownType ()),
             Items(valueIds |> List.map RT2DT.Hash.toDT)
@@ -607,10 +615,10 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "took, and the bytes it takes written out as a literal. None when it has no result yet."
       fn =
         (function
-        | _, _, _, [| hashDval |] ->
+        | exeState, _, _, [| hashDval |] ->
           let (PT.Hash hash) = PT2DT.Hash.fromDT hashDval
           let kt = KTTuple(VT.int64, VT.int64, [])
-          match RTPM.Value.cost (Hash hash) with
+          match RTPM.Value.cost exeState.store (Hash hash) with
           | Some(steps, size) ->
             DTuple(DInt64 steps, DInt64 size, []) |> Dval.optionSome kt
           | None -> Dval.optionNone kt
@@ -768,8 +776,8 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       description = "Every secret declared on <param branchId>: where, and its hash."
       fn =
         function
-        | _, _, _, [| DUuid branchId |] ->
-          PMPT.Secret.all (branchOfParam branchId)
+        | exeState, _, _, [| DUuid branchId |] ->
+          PMPT.Secret.all exeState.store (branchOfParam branchId)
           |> List.map (fun (location, hash) ->
             DTuple(PT2DT.ItemLocation.toDT location, PT2DT.Hash.toDT hash, []))
           |> Dval.list (
@@ -797,11 +805,12 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       description = "Search for packages based on the given query."
       fn =
         function
-        | _, _, _, [| DUuid branchId; query as DRecord(_, _, _, _fields) |] ->
+        | exeState, _, _, [| DUuid branchId; query as DRecord(_, _, _, _fields) |] ->
           let searchQuery = PT2DT.Search.SearchQuery.fromDT query
           // Through the branch's view, so a branch's items show up in ls/view/tree/search, not just
           // eval.
-          let pm = LibDB.PackageManager.ptForBranch (branchOfParam branchId)
+          let pm =
+            LibDB.PackageManager.ptForBranch exeState.store (branchOfParam branchId)
           let results = pm.search searchQuery
           PT2DT.Search.SearchResults.toDT results
         | _ -> incorrectArgs ()
@@ -839,7 +848,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "and with none otherwise."
       fn =
         function
-        | _,
+        | exeState,
           _,
           _,
           [| DUuid branchId
@@ -852,6 +861,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           // either way.
           let results =
             PMPT.searchNamesAndHashes
+              exeState.store
               (branchOfParam branchId)
               searchQuery
               withSubmoduleItems
@@ -915,7 +925,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       description = "Find callers using this branch's reference names."
       fn =
         (function
-        | _, _, _, [| DUuid branchGuid; DList(_, Items(targets)) |] ->
+        | exeState, _, _, [| DUuid branchGuid; DList(_, Items(targets)) |] ->
           let branch = branchOfParam branchGuid
           let targets : List<LibDB.Queries.LocationTarget> =
             targets
@@ -926,7 +936,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
                   hashes = [] }
               | v ->
                 Exception.raiseInternal "Invalid dependency target" [ "value", v ])
-          let state = LibDB.ReferenceNames.load branch
+          let state = LibDB.ReferenceNames.load exeState.store branch
           let tupleKT =
             KTTuple(
               VT.known (PT2DT.Hash.knownType ()),
@@ -934,7 +944,13 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
               [ VT.known (PT2DT.ItemKind.knownType ()) ]
             )
           let listKT = KTList(VT.known tupleKT)
-          match LibDB.ReferenceDependencies.dependents state branch targets with
+          match
+            LibDB.ReferenceDependencies.dependents
+              exeState.store
+              state
+              branch
+              targets
+          with
           | Error error ->
             Dval.resultError listKT (readErrorKT ()) (readErrorToDT error)
           | Ok dependents ->
@@ -966,9 +982,11 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       description = "Read the declarations visible on a branch, including its draft."
       fn =
         (function
-        | _, _, _, [| DUuid branch |] ->
+        | exeState, _, _, [| DUuid branch |] ->
           let bindings =
-            LibDB.ReferenceDependencies.liveBindings (branchOfParam branch)
+            LibDB.ReferenceDependencies.liveBindings
+              exeState.store
+              (branchOfParam branch)
           bindings
           |> Map.toList
           |> List.map (fun (location, target) ->
@@ -1018,10 +1036,11 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       description = "Read callers' dependencies using this branch's reference names."
       fn =
         (function
-        | _, _, _, [| DUuid branch; DList(_, Items(sources)) |] ->
+        | exeState, _, _, [| DUuid branch; DList(_, Items(sources)) |] ->
           let sources = referenceSourcesFromDT sources
           let edges =
             LibDB.ReferenceDependencies.namedReferences
+              exeState.store
               (branchOfParam branch)
               sources
           let edgeKT =
@@ -1078,10 +1097,11 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         "Review stale references and reachable caller updates using one branch snapshot."
       fn =
         (function
-        | _, _, _, [| DUuid branch; DList(_, Items(changed)) |] ->
+        | exeState, _, _, [| DUuid branch; DList(_, Items(changed)) |] ->
           let changed = referenceSourcesFromDT changed
           let result =
             LibDB.ReferenceDependencies.dependencyReview
+              exeState.store
               (branchOfParam branch)
               changed
           let location = VT.known (PT2DT.ItemLocation.knownType ())
@@ -1145,10 +1165,11 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       description = "Read one branch's operations for undo history."
       fn =
         (function
-        | _, _, _, [| DUuid branchGuid; DBool inherited; before |] ->
+        | exeState, _, _, [| DUuid branchGuid; DBool inherited; before |] ->
           let before = cutoffFromDT before
           let operations =
             LibDB.OpHistory.revisionOperations
+              exeState.store
               (branchOfParam branchGuid)
               inherited
               before
@@ -1188,13 +1209,14 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       description = "Read this branch's saved reference names."
       fn =
         (function
-        | _,
+        | exeState,
           _,
           _,
           [| DUuid branchGuid; DList(_, Items(targets)); before; DBool draft |] ->
           let before = cutoffFromDT before
           let snapshots =
             LibDB.ReferenceNames.overrides
+              exeState.store
               (branchOfParam branchGuid)
               (List.map PT2DT.Reference.fromDT targets)
               before
@@ -1225,9 +1247,10 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       description = "Read the reference names from stored declarations."
       fn =
         (function
-        | _, _, _, [| DList(_, Items(sources)) |] ->
+        | exeState, _, _, [| DList(_, Items(sources)) |] ->
           let sources = referenceSourcesFromDT sources
-          let snapshots = LibDB.ReferenceNamesContent.storedSnapshots sources
+          let snapshots =
+            LibDB.ReferenceNamesContent.storedSnapshots exeState.store sources
           snapshots
           |> List.map PT2DT.ReferenceNamesSnapshot.toDT
           |> Dval.list (PT2DT.ReferenceNamesSnapshot.knownType ())
@@ -1282,6 +1305,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           let branch = branchOfParam branchId
           let result =
             repoint
+              exeState.store
               (TraitCalls.retype exeState branch pm)
               branch
               sourceLocation
@@ -1333,8 +1357,11 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "`Owner.Modules.name#hash`."
       fn =
         (function
-        | _, _, _, [| DUuid branchId |] ->
-          let sets = LibDB.Queries.getDeprecationSetsFor (PT.BranchId.Id branchId)
+        | exeState, _, _, [| DUuid branchId |] ->
+          let sets =
+            LibDB.Queries.getDeprecationSetsFor
+              exeState.store
+              (PT.BranchId.Id branchId)
           let hashListDval (hashes : Set<PT.Hash>) =
             hashes
             |> Set.toList
@@ -1362,13 +1389,14 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "`Darklang.Json.ParseError.Display`, without reading any definition."
       fn =
         (function
-        | _, _, _, [| DUuid branchId; DList(_, Items(modulePath)) |] ->
+        | exeState, _, _, [| DUuid branchId; DList(_, Items(modulePath)) |] ->
           let modulePath =
             modulePath
             |> List.map (function
               | DString s -> s
               | _ -> incorrectArgs ())
-          let paths = PMPT.implPathsBelow (branchOfParam branchId) modulePath
+          let paths =
+            PMPT.implPathsBelow exeState.store (branchOfParam branchId) modulePath
           toDList paths
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -1391,9 +1419,11 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "not a test or in a `Tests` module. Search ranks by it."
       fn =
         (function
-        | _, _, _, [| DList(_, Items(hashes)) |] ->
+        | exeState, _, _, [| DList(_, Items(hashes)) |] ->
           let counts =
-            hashes |> List.map PT2DT.Hash.fromDT |> LibDB.Queries.callerCounts
+            hashes
+            |> List.map PT2DT.Hash.fromDT
+            |> LibDB.Queries.callerCounts exeState.store
           counts
           |> List.map (fun (hash, n) -> DTuple(PT2DT.Hash.toDT hash, DInt64 n, []))
           |> Dval.list (KTTuple(VT.known (PT2DT.Hash.knownType ()), VT.int64, []))
@@ -1435,11 +1465,12 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "own answer. None = not deprecated; Some (kind, message) otherwise."
       fn =
         (function
-        | _, _, _, [| DUuid branchId; locationDval; heldDval |] ->
+        | exeState, _, _, [| DUuid branchId; locationDval; heldDval |] ->
           let held =
             LibExecution.CommonToDarkTypes.Option.fromDT PT2DT.Hash.fromDT heldDval
           let result =
             LibDB.Queries.getCurrentDeprecationFor
+              exeState.store
               (PT.BranchId.Id branchId)
               (PT2DT.PackageLocation.fromDT locationDval)
               held
@@ -1482,9 +1513,10 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "edited, which is most of them: the text a reader sees then comes from the declaration."
       fn =
         (function
-        | _, _, _, [| DUuid branchId; location; DBool draft |] ->
+        | exeState, _, _, [| DUuid branchId; location; DBool draft |] ->
           let location = PT2DT.PackageLocation.fromDT location
-          let docs = LibDB.Docs.docsAt (branchOfParam branchId) location draft
+          let docs =
+            LibDB.Docs.docsAt exeState.store (branchOfParam branchId) location draft
 
           let partKT = VT.known (PT2DT.DocPart.knownType ())
 

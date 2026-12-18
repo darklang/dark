@@ -154,11 +154,12 @@ let private parseArgsBytes (bytes : byte[]) : List<Dval> =
 /// The display name was resolved at write time and lives in fn_hash, so
 /// reads are a flat SELECT — lambdas have NULL fn_hash and render as
 /// "(lambda)".
-let private loadFnCalls (traceId : string) : Dval =
+let private loadFnCalls (store : Store) (traceId : string) : Dval =
   let typeName = fnCallTypeName ()
   let dvalKT = KTCustomType(dvalTypeName (), [])
   let events =
     Sql.query
+      store
       "SELECT c.call_id, c.fn_hash,
               c.args, r.bytes AS result, c.duration_ms, c.process_id, c.seq, c.ord
        FROM trace_fn_calls c
@@ -338,6 +339,7 @@ let private containing
 
   let callsOf (traceId : string) =
     Sql.query
+      exeState.store
       "SELECT c.args, r.bytes AS result
        FROM trace_fn_calls c
        JOIN trace_blobs r
@@ -362,6 +364,7 @@ let private containing
 
   let traces =
     Sql.query
+      exeState.store
       $"SELECT {traceColumns} {fromTraces}
         ORDER BY t.timestamp DESC, t.rowid DESC LIMIT 2000"
     |> Sql.executeRows (fun read ->
@@ -380,10 +383,11 @@ let private containing
 
 
 /// One run with its inputs and its calls, as a `Tracing.TraceData`.
-let private detail (traceID : string) : Option<Dval> =
+let private detail (store : Store) (traceID : string) : Option<Dval> =
   // One SELECT covers metadata + input — both live on the trace row.
   let row =
     Sql.query
+      store
       $"SELECT {traceColumns} {fromTraces}
         WHERE t.id = @traceId"
     |> Sql.parameters [ "traceId", Sql.string traceID ]
@@ -395,7 +399,7 @@ let private detail (traceID : string) : Option<Dval> =
 
   match row with
   | Some r ->
-    let fnCalls = loadFnCalls r.id
+    let fnCalls = loadFnCalls store r.id
     let inputVarType = inputVarTypeName ()
     let inputFields =
       RecordFields.ofList
@@ -413,18 +417,18 @@ let private detail (traceID : string) : Option<Dval> =
 
 /// A recorded CLI invocation, without its result. Served requests, and invocations that are
 /// missing, incomplete or corrupt, have none.
-let private savedInput (traceID : string) : Option<Dval> =
+let private savedInput (store : Store) (traceID : string) : Option<Dval> =
   match System.Guid.TryParse traceID with
   | false, _ -> None
   | true, id ->
-    let input = LibDB.Traces.getCliInput id
+    let input = LibDB.Traces.getCliInput store id
     Option.map LibDB.Traces.ScriptOrEvalInput.toDT input
 
 
 /// Per-entry aggregate over the last N traces: (entry, traceCount, totalMs, maxMs). The ms are
 /// each TRACE's own wall clock, which is the number a person reading "how long does this take"
 /// is asking for.
-let private statsByHandler (traceLimit : int64) : List<Dval> =
+let private statsByHandler (store : Store) (traceLimit : int64) : List<Dval> =
   // The TRACE's own duration, not the sum of its impure calls.
   //
   // It used to join `trace_fn_calls` and sum those, and its own description said
@@ -435,6 +439,7 @@ let private statsByHandler (traceLimit : int64) : List<Dval> =
   // No join, so no double counting: the aggregate is over the traces themselves.
   let rows =
     Sql.query
+      store
       "SELECT handler_desc AS handler,
               COUNT(*) AS trace_count,
               COALESCE(SUM(duration_ms), 0) AS total_ms,
@@ -457,12 +462,13 @@ let private statsByHandler (traceLimit : int64) : List<Dval> =
 /// Fn-call timing across the last N traces: (fnName, callCount, totalMs, maxMs), most total time
 /// first. Lambdas are excluded (no fn_hash to bucket by); builtins included, with their measured
 /// duration.
-let private hotspots (traceLimit : int64) : List<Dval> =
+let private hotspots (store : Store) (traceLimit : int64) : List<Dval> =
   // Subquery: the last N trace IDs by recency.
   // Outer GROUP BY rolls duration up per fn_hash.
   // WHERE fn_hash IS NOT NULL drops lambda rows.
   let rows =
     Sql.query
+      store
       "SELECT fn_hash AS name,
               COUNT(*) AS call_count,
               SUM(duration_ms) AS total_ms,
@@ -488,9 +494,15 @@ let private hotspots (traceLimit : int64) : List<Dval> =
 /// What each of the runs `WentThrough` finds spent in that function: (trace id, calls, total
 /// microseconds, slowest call's microseconds), newest first. The same runs in the same order,
 /// so a caller can lay the two side by side.
-let private timeIn (fnName : string) (fnHash : string) (limit : int64) : List<Dval> =
+let private timeIn
+  (store : Store)
+  (fnName : string)
+  (fnHash : string)
+  (limit : int64)
+  : List<Dval> =
   let rows =
     Sql.query
+      store
       "SELECT t.id AS id, f.calls AS calls, f.total_us AS total_us,
               f.slowest_us AS slowest_us
        FROM traces t
@@ -515,9 +527,10 @@ let private timeIn (fnName : string) (fnHash : string) (limit : int64) : List<Dv
 /// The package functions one run went through: each one's name, and the hash the run actually
 /// went through. The names are what lets `traces show <run>` offer the code the run ran; the
 /// hashes are how a resume tells you which of them have been edited since.
-let private fnsOf (traceID : string) : List<Dval> =
+let private fnsOf (store : Store) (traceID : string) : List<Dval> =
   let rows =
     Sql.query
+      store
       "SELECT fn_name, fn_hash FROM trace_fns WHERE trace_id = @t ORDER BY fn_name"
     |> Sql.parameters [ "t", Sql.string traceID ]
     |> Sql.executeRows (fun read ->
@@ -528,9 +541,10 @@ let private fnsOf (traceID : string) : List<Dval> =
 /// Which package functions recent runs went through, and how many runs went through each, most
 /// first. `Hotspots` cannot answer it: it reads the effect log, which holds only the impure
 /// calls, so it can only ever name builtins.
-let private fnCounts (traceLimit : int64) : List<Dval> =
+let private fnCounts (store : Store) (traceLimit : int64) : List<Dval> =
   let rows =
     Sql.query
+      store
       "SELECT f.fn_name AS name, COUNT(DISTINCT f.trace_id) AS runs
        FROM trace_fns f
        WHERE f.trace_id IN
@@ -554,9 +568,9 @@ let private fnCounts (traceLimit : int64) : List<Dval> =
 ///
 /// One row per loop, counted as the run went. Every pass is counted, including the ones that
 /// made no impure call. Empty for a run recorded before counts were kept.
-let private loopPasses (traceID : string) : List<Dval> =
+let private loopPasses (store : Store) (traceID : string) : List<Dval> =
   let rows =
-    Sql.query "SELECT call_site, passes FROM trace_loops WHERE trace_id = @t"
+    Sql.query store "SELECT call_site, passes FROM trace_loops WHERE trace_id = @t"
     |> Sql.parameters [ "t", Sql.string traceID ]
     |> Sql.executeRows (fun read ->
       DTuple(DString(read.string "call_site"), DInt64(read.int64 "passes"), []))
@@ -602,51 +616,52 @@ let private answerToDT (a : Answer) : Dval =
         "totals", Dval.list totalsKT a.totals ]
   )
 
-let private answer (query : Query) : Answer =
+let private answer (store : Store) (query : Query) : Answer =
   match query with
   | Newest _
   | Calling _
   | WentThrough _
   | ById _ ->
     let sql, ps = runsSql query
-    let rows = Sql.query sql |> Sql.parameters ps |> Sql.executeRows traceRowToDT
+    let rows =
+      Sql.query store sql |> Sql.parameters ps |> Sql.executeRows traceRowToDT
     { noAnswer with runs = rows }
   | Containing _ ->
     Exception.raiseInternal "a search waits, so tracesQuery answers it" []
   | Detail traceID ->
-    let d = detail traceID
+    let d = detail store traceID
     { noAnswer with detail = d }
   | IdsStartingWith prefix ->
     // Six, not five: enough for the caller to tell "one more" from "several more".
-    let ids = LibDB.Traces.idsStartingWith prefix 6
+    let ids = LibDB.Traces.idsStartingWith store prefix 6
     { noAnswer with ids = ids }
   | SavedInput traceID ->
-    let input = savedInput traceID
+    let input = savedInput store traceID
     { noAnswer with savedInput = input }
   | FnsOf traceID ->
-    let rows = fnsOf traceID
+    let rows = fnsOf store traceID
     { noAnswer with fns = rows }
   | TimeIn(fnName, fnHash, limit) ->
-    let rows = timeIn fnName fnHash limit
+    let rows = timeIn store fnName fnHash limit
     { noAnswer with totals = rows }
   | LoopPasses traceID ->
-    let rows = loopPasses traceID
+    let rows = loopPasses store traceID
     { noAnswer with counts = rows }
   | FnCounts traceLimit ->
-    let rows = fnCounts traceLimit
+    let rows = fnCounts store traceLimit
     { noAnswer with counts = rows }
   | Hotspots traceLimit ->
-    let rows = hotspots traceLimit
+    let rows = hotspots store traceLimit
     { noAnswer with totals = rows }
   | StatsByHandler traceLimit ->
-    let rows = statsByHandler traceLimit
+    let rows = statsByHandler store traceLimit
     { noAnswer with totals = rows }
 
 
 /// The ids a `Tracing.TraceSelection` names, for the cases that delete by id.
-let private selectedIds (selection : Dval) : List<string> =
+let private selectedIds (store : Store) (selection : Dval) : List<string> =
   let ids (sql : string) ps =
-    Sql.query sql
+    Sql.query store sql
     |> Sql.parameters ps
     |> Sql.executeRows (fun read -> read.string "id")
   match selection with
@@ -673,7 +688,7 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | state, _, _, [| DUnit |] ->
-          (LibDB.Tracing.TraceDetail.forRun state.traceCaps
+          (LibDB.Tracing.TraceDetail.forRun state.store state.traceCaps
            <> LibDB.Tracing.TraceDetail.Off)
           |> DBool
         | _ -> incorrectArgs ())
@@ -697,7 +712,7 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | exeState, _, _, [| q |] ->
-          LibDB.Tracing.TraceRetention.markLost ()
+          LibDB.Tracing.TraceRetention.markLost exeState.store
           match queryFromDT q with
           // Printing each stored value runs the printer, which can wait like any other run.
           | Containing(pattern, limit) ->
@@ -706,7 +721,7 @@ let fns () : List<BuiltInFn> =
               return answerToDT { noAnswer with runs = rows }
             }
             |> LibExecution.Pending.ofTask
-          | query -> answerToDT (answer query)
+          | query -> answerToDT (answer exeState.store query)
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.TraceRead ]
@@ -728,20 +743,21 @@ let fns () : List<BuiltInFn> =
         + "needs."
       fn =
         (function
-        | _, _, _, [| DEnum(_, _, _, "AllButNewest", [ DInt64 keepN ]) |] ->
-          let deleted = LibDB.Tracing.TraceRetention.prune (Some keepN) None
-          LibDB.Tracing.TraceRetention.sweepOrphans ()
-          LibDB.Tracing.TraceRetention.vacuumIfMostlyFree ()
+        | exeState, _, _, [| DEnum(_, _, _, "AllButNewest", [ DInt64 keepN ]) |] ->
+          let deleted =
+            LibDB.Tracing.TraceRetention.prune exeState.store (Some keepN) None
+          LibDB.Tracing.TraceRetention.sweepOrphans exeState.store
+          LibDB.Tracing.TraceRetention.vacuumIfMostlyFree exeState.store
           Dval.dint64 (int64 deleted)
-        | _, _, _, [| (DEnum _ as which) |] ->
-          let ids = selectedIds which
+        | exeState, _, _, [| (DEnum _ as which) |] ->
+          let ids = selectedIds exeState.store which
           match which, ids with
           // One id nobody has: nothing to do, and no sweep either.
           | DEnum(_, _, _, "One", _), [] -> ()
           | _ ->
-            LibDB.Tracing.TraceRetention.deleteTraces ids
-            LibDB.Tracing.TraceRetention.sweepOrphans ()
-            LibDB.Tracing.TraceRetention.vacuumIfMostlyFree ()
+            LibDB.Tracing.TraceRetention.deleteTraces exeState.store ids
+            LibDB.Tracing.TraceRetention.sweepOrphans exeState.store
+            LibDB.Tracing.TraceRetention.vacuumIfMostlyFree exeState.store
           Dval.dint64 (int64 (List.length ids))
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -758,8 +774,8 @@ let fns () : List<BuiltInFn> =
         "Pin a run so retention never drops it, or unpin it. Returns whether a run had that id."
       fn =
         (function
-        | _, _, _, [| DString traceID; DBool pinned |] ->
-          let found = LibDB.Traces.setPinned traceID pinned
+        | exeState, _, _, [| DString traceID; DBool pinned |] ->
+          let found = LibDB.Traces.setPinned exeState.store traceID pinned
           DBool found
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -780,7 +796,7 @@ let fns () : List<BuiltInFn> =
         + "the log; the whole log when None), suspended so `resume` takes it from there."
       fn =
         (function
-        | _, _, _, [| DString traceID; at |] ->
+        | exeState, _, _, [| DString traceID; at |] ->
           let at =
             match at with
             | DEnum(_, _, _, "Some", [ DInt64 n ]) -> Some n
@@ -788,7 +804,7 @@ let fns () : List<BuiltInFn> =
           match System.Guid.TryParse traceID with
           | false, _ -> Dval.resultError KTString KTString (DString "not an id")
           | true, id ->
-            match LibDB.Traces.fork id at with
+            match LibDB.Traces.fork exeState.store id at with
             | Ok child -> Dval.resultOk KTString KTString (DString(string child))
             | Error msg -> Dval.resultError KTString KTString (DString msg)
         | _ -> incorrectArgs ())

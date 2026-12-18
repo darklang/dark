@@ -68,7 +68,8 @@ let private failedValues
 /// Stabilize, store and fold through the guarded path, then -- on main -- re-resolve the draft around
 /// what landed, and evaluate the values it adds.
 let private authorOpsWith
-  (insert : PT.BranchId -> List<PT.PackageOp> -> Result<int64, string>)
+  (store : Store)
+  (insert : Store -> PT.BranchId -> List<PT.PackageOp> -> Result<int64, string>)
   (exeState : ExecutionState)
   (pm : PT.PackageManager)
   (branchId : PT.BranchId)
@@ -76,19 +77,19 @@ let private authorOpsWith
   : Result<int64, string> =
   // New edits sort after everything already stored, commits included, whatever this process's
   // clock last saw.
-  LibDB.Queries.ensureAuthoringClockIsCurrent ()
+  LibDB.Queries.ensureAuthoringClockIsCurrent store
 
   // Refuse, rather than write: a merged or archived branch must not be REVIVED by an edit landing
   // on it. A workbench still holding the id after a merge in another shell would otherwise put its
   // next edit on a branch nothing will ever merge again.
   let finished =
-    if branchId.IsMain then false else LibDB.Branches.isFinished branchId
+    if branchId.IsMain then false else LibDB.Branches.isFinished store branchId
   if finished then
     Error
       $"branch {branchId} has been merged or archived; `dark switch -c <name>` starts a new one"
   else
     if not branchId.IsMain then
-      LibDB.Branches.registerIfNew branchId "" PT.BranchId.Main
+      LibDB.Branches.registerIfNew store branchId "" PT.BranchId.Main
 
     // Stabilize before inserting. Raw ops carry provisional hashes, so their SetName targets would
     // too, and the only thing that repairs those is `WipRefresh.refresh` rewriting the draft.
@@ -97,12 +98,12 @@ let private authorOpsWith
     // different aliases, such as `double` and `twice`. Save each caller's reference names before
     // storing the shared body.
     let referenceNames =
-      LibDB.ReferenceNames.captureForStorage branchId stabilizedOps
+      LibDB.ReferenceNames.captureForStorage store branchId stabilizedOps
     let stabilizedOps = stabilizedOps @ referenceNames
 
     // These package changes came from running Dark code, so they land through the guarded path:
     // reserved bundled names and placeholder hashes are rejected here.
-    match insert branchId stabilizedOps with
+    match insert store branchId stabilizedOps with
     | Error reason -> Error reason
     | Ok insertedCount ->
       // Refresh main's draft: re-resolve names and recompute SCC-aware hashes now that new items
@@ -110,6 +111,7 @@ let private authorOpsWith
       if branchId.IsMain then
         let _refreshed =
           LibDB.WipRefresh.refreshRetyping
+            store
             (TraitCalls.retype exeState branchId pm)
             pm
         ()
@@ -121,11 +123,11 @@ let private authorOpsWith
       | failures -> Error(String.concat "\n" failures)
 
 
-let authorOps = authorOpsWith LibDB.Inserts.insertUntrustedOps
+let authorOps (store : Store) = authorOpsWith store LibDB.Inserts.insertUntrustedOps
 
 
 let private addOpsFn
-  (insert : PT.BranchId -> List<PT.PackageOp> -> Result<int64, string>)
+  (insert : Store -> PT.BranchId -> List<PT.PackageOp> -> Result<int64, string>)
   (pm : PT.PackageManager)
   : BuiltInFn =
   { name = fn "scmAddOps" 0
@@ -147,7 +149,15 @@ let private addOpsFn
       | exeState, _, _, [| DUuid branchId; DList(_vtTODO, Items(ops)) |] ->
         try
           let ops = ops |> List.choose PT2DT.PackageOp.fromDT
-          match authorOpsWith insert exeState pm (PT.BranchId.Id branchId) ops with
+          match
+            authorOpsWith
+              exeState.store
+              insert
+              exeState
+              pm
+              (PT.BranchId.Id branchId)
+              ops
+          with
           | Ok n -> resultOk (Dval.dint64 (int64 n))
           | Error message -> resultError (Dval.string message)
         with ex ->
@@ -284,8 +294,8 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "taken is 0."
       fn =
         (function
-        | _, _, _, [| DUnit |] ->
-          let c = LibDB.StoreHealth.counts ()
+        | exeState, _, _, [| DUnit |] ->
+          let c = LibDB.StoreHealth.counts exeState.store
           let typeName = FQTypeName.fqPackage (PackageRefs.Type.SCM.storeHealth ())
           DRecord(
             typeName,

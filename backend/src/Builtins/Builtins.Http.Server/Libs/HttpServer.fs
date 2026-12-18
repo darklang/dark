@@ -253,7 +253,7 @@ type private LiveRouting =
     /// The guest state built for the router hash last handed out, and the policy store it was built
     /// from. Rebuilt when the hash moves, since the router is the approval root and the root is a
     /// hash, and when the policy store changes, so an approval counts from the next request.
-    mutable guest : Option<(Hash * LibDB.PolicyStore.Store) * ExecutionState>
+    mutable guest : Option<(Hash * LibDB.PolicyStore.Policies) * ExecutionState>
     /// The state the routing step runs under: the caller of `serve`, whose code the step is.
     /// `None` until `serve` sets it; the router's guest state is no place to run it.
     mutable stepState : Option<ExecutionState>
@@ -266,7 +266,7 @@ type private Routing =
   /// One handler for the server's life. With the policy store the server's state was built from,
   /// the state is rebuilt for a request once the store has changed (an approval, a policy edit);
   /// without one (the tests' entry point), it runs under the state as given.
-  | Fixed of Applicable * builtFrom : Option<LibDB.PolicyStore.Store>
+  | Fixed of Applicable * builtFrom : Option<LibDB.PolicyStore.Policies>
   | Live of LiveRouting
 
 let private rootOf = LibDB.PolicyStore.rootOf
@@ -291,7 +291,7 @@ let private guestStateFor
 /// hands back the same value until the file changes, so this is one stat and a reference check.
 let private policyIsStill
   (paths : LibExecution.HostSecurity.ProtectedPaths)
-  (store : LibDB.PolicyStore.Store)
+  (store : LibDB.PolicyStore.Policies)
   : bool =
   obj.ReferenceEquals(store, LibDB.PolicyStore.get paths)
 
@@ -302,7 +302,7 @@ let private fixedState
   (serverState : ExecutionState)
   (invokerAccess : LibExecution.Permissions.Access)
   (handler : Applicable)
-  (builtFrom : Option<LibDB.PolicyStore.Store>)
+  (builtFrom : Option<LibDB.PolicyStore.Policies>)
   : ExecutionState =
   match builtFrom with
   | Some builtFrom when not (policyIsStill serverState.host.protectedPaths builtFrom) ->
@@ -518,7 +518,8 @@ let middlewareEffects (exeState : ExecutionState) (middleware : Dval) : Set<Effe
     | FQFnName.Package(Hash h as hash) ->
       let seen = Set.add hash seen
       match
-        LibDB.PackageManager.pt.getFn (LibExecution.ProgramTypes.Hash h),
+        (LibDB.PackageManager.pt exeState.store)
+          .getFn (LibExecution.ProgramTypes.Hash h),
         exeState.fns.package hash
       with
       | None, Some scriptFn ->
@@ -528,7 +529,7 @@ let middlewareEffects (exeState : ExecutionState) (middleware : Dval) : Set<Effe
       | _ ->
         let required =
           (LibDB.PackagePermissions.permissionRequirements
-            LibDB.PackagePermissions.Load.fromStore
+            (LibDB.PackagePermissions.Load.fromStore exeState.store)
             callEffectsFor
             h)
             .requiredEffects
@@ -817,6 +818,7 @@ let private handleRequest
                 "(http request)"
             let tracer =
               Tracing.createCliTracer
+                exeState.store
                 exeState.traceCaps
                 traceID
                 (Tracing.Redact.url traceDesc)
@@ -873,16 +875,20 @@ let private handleRequest
               | Value dv ->
                 let prepared =
                   Tracing.prepareDvalForStorage
-                    (Tracing.TraceStorage.keepBytesIn runId)
+                    exeState.store
+                    (Tracing.TraceStorage.keepBytesIn exeState.store runId)
                     dv
-                LibDB.Traces.setResult runId (Tracing.Redact.http prepared)
+                LibDB.Traces.setResult
+                  exeState.store
+                  runId
+                  (Tracing.Redact.http prepared)
               | Direct _ -> ()
               if response.statusCode >= 500 then
-                LibDB.Traces.setStatus runId LibDB.Traces.Failed
+                LibDB.Traces.setStatus exeState.store runId LibDB.Traces.Failed
               match resolved with
               | Ok(_, handler) ->
                 match rootOf handler with
-                | [ Hash h ] -> LibDB.Traces.setEntryHash runId h
+                | [ Hash h ] -> LibDB.Traces.setEntryHash exeState.store runId h
                 | _ -> ()
               | Error _ -> ()
 
@@ -957,7 +963,10 @@ let private handleRequest
           // a failure must not turn into a second one.
           try
             tracer.storeTraceResults perRequestState
-            LibDB.Traces.setStatus (AT.TraceID.toUUID traceID) LibDB.Traces.Failed
+            LibDB.Traces.setStatus
+              exeState.store
+              (AT.TraceID.toUUID traceID)
+              LibDB.Traces.Failed
           with _ ->
             ()
         | _ -> ()
@@ -1205,7 +1214,7 @@ let private serve
     use _serveSpan = Telemetry.span "httpserver.serve" [ "port", string port ]
     let requestTimeoutMs =
       requestTimeoutFor requestTimeout (fun () ->
-        LibDB.Config.get "http.requestTimeoutMs")
+        LibDB.Config.get exeState.store "http.requestTimeoutMs")
 
     // The middleware runs inside every handler, under the server's grants like the handler's
     // own calls. What it can reach is checked here, before anything binds, so a server whose

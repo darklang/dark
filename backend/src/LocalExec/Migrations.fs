@@ -56,8 +56,9 @@ let private computeHash (sql : string) : string =
   sql |> UTF8.toBytes |> sha.ComputeHash |> System.Convert.ToHexString
 
 
-let private tableExists (name : string) : bool =
+let private tableExists (store : Store) (name : string) : bool =
   Sql.query
+    store
     "SELECT 1
       FROM sqlite_master
       WHERE type = 'table'
@@ -66,12 +67,12 @@ let private tableExists (name : string) : bool =
   |> Sql.executeExists
 
 
-let private storedHash () : Option<string> =
-  if not (tableExists "schema_state_v0") then
+let private storedHash (store : Store) : Option<string> =
+  if not (tableExists store "schema_state_v0") then
     None
   else
     match
-      Sql.query "SELECT hash FROM schema_state_v0 WHERE id = 0"
+      (Sql.query store) "SELECT hash FROM schema_state_v0 WHERE id = 0"
       |> Sql.execute (fun read -> read.string "hash")
     with
     | Ok [ h ] -> Some h
@@ -87,24 +88,25 @@ let private storedHash () : Option<string> =
 /// commits, or account/user state. This is what lets a schema change keep your work: your authored
 /// ops survive; only the cache is rebuilt. The list is `Seed.projectionTables` (single source
 /// of truth — the same set the runtime's `rebuildProjections` clears), so it can't drift.
-let private dropProjectionTables () : unit =
+let private dropProjectionTables (store : Store) : unit =
   // FK off for the drop (a child projection may FK a parent we're keeping); connection-scoped, so
   // the next connection (which replays the schema) gets the default back.
-  Sql.query "PRAGMA foreign_keys = OFF" |> Sql.executeStatement
+  Sql.query store "PRAGMA foreign_keys = OFF" |> Sql.executeStatement
   for t in LibDB.Seed.projectionTables do
-    Sql.query (sprintf "DROP TABLE IF EXISTS \"%s\"" t) |> Sql.executeStatement
+    Sql.query store (sprintf "DROP TABLE IF EXISTS \"%s\"" t)
+    |> Sql.executeStatement
 
 /// Mark every op unapplied so the next `Seed.growIfNeeded` re-folds the whole log into the freshly
 /// recreated projections. Re-folding (with value evaluation) needs the runtime, which the migration
 /// phase doesn't have — so we defer the fold to startup, exactly like a fresh seed does.
-let private markOpsUnapplied () : unit =
-  if tableExists "package_ops_applied_through" then
-    Sql.query LibDB.AppliedOps.reset |> Sql.executeStatement
+let private markOpsUnapplied (store : Store) : unit =
+  if tableExists store "package_ops_applied_through" then
+    Sql.query store LibDB.AppliedOps.reset |> Sql.executeStatement
 
-let private opCount () : int =
-  if tableExists "package_ops" then
+let private opCount (store : Store) : int =
+  if tableExists store "package_ops" then
     match
-      Sql.query "SELECT COUNT(*) AS c FROM package_ops"
+      (Sql.query store) "SELECT COUNT(*) AS c FROM package_ops"
       |> Sql.execute (fun read -> read.int "c")
     with
     | Ok(c :: _) -> c
@@ -113,12 +115,15 @@ let private opCount () : int =
     0
 
 
-let private writeHash (hash : string) : unit =
+let private writeHash (store : Store) (hash : string) : unit =
   Sql.query
+    store
     "CREATE TABLE IF NOT EXISTS schema_state_v0
      (id INTEGER PRIMARY KEY, hash TEXT NOT NULL)"
   |> Sql.executeStatement
-  Sql.query "INSERT OR REPLACE INTO schema_state_v0 (id, hash) VALUES (0, @hash)"
+  Sql.query
+    store
+    "INSERT OR REPLACE INTO schema_state_v0 (id, hash) VALUES (0, @hash)"
   |> Sql.parameters [ "hash", Sql.string hash ]
   |> Sql.executeStatement
 
@@ -128,24 +133,24 @@ let private writeHash (hash : string) : unit =
 /// step has just added. `Releases` splits the file for exactly this, and the shipped CLI's
 /// bootstrap (`Cli/EmbeddedResources.fs`) has always done it in three passes; this one used to
 /// run the whole file at once, which made a schema file unable to index anything the steps own.
-let private runSchemaBootstrap (sql : string) : unit =
+let private runSchemaBootstrap (store : Store) (sql : string) : unit =
   let want = computeHash sql
 
-  match storedHash () with
+  match storedHash store with
   | Some have when have = want -> ()
   | Some have ->
     // Preserve-and-refold: drop only regenerable projections, replay the schema,
     // mark ops unapplied for the next `growIfNeeded`. Shape changes to canonical
     // tables can't take this path -- see the module doc.
-    let ops = opCount ()
+    let ops = opCount store
     print
       $"the schema changed (hash {have[0..7]} → {want[0..7]}); preserving {ops} op(s), \
         rebuilding projections."
-    dropProjectionTables ()
+    dropProjectionTables store
     // A canonical-table shape change surfaces here as a raw SQLite error; say what
     // it means and how to recover instead of the bare error.
     try
-      LibDB.Releases.applySchemaTables sql
+      LibDB.Releases.applySchemaTables store sql
     with e ->
       print
         "the schema changed the SHAPE of a canonical table, which this bootstrap can't apply in place."
@@ -155,25 +160,25 @@ let private runSchemaBootstrap (sql : string) : unit =
         "  then start again. (A data-preserving migrator is designed and not built, and there is"
       print "  no import command to bring the old ops across.)"
       reraise ()
-    markOpsUnapplied ()
-    writeHash want
+    markOpsUnapplied store
+    writeHash store want
   | None ->
     // A store with no schema-hash stamp (fresh, or predates hash tracking): create the missing
     // tables (`IF NOT EXISTS` no-ops the ones already there), then stamp.
-    LibDB.Releases.applySchemaTables sql
-    writeHash want
+    LibDB.Releases.applySchemaTables store sql
+    writeHash store want
 
 
 // ---------------------
 // Entry point
 // ---------------------
 
-let run () : unit =
+let run (store : Store) : unit =
   let sql = schemaSql ()
-  let _ = LibDB.Releases.resetIfOlderShape LibConfig.Config.dbPath
+  let _ = LibDB.Releases.resetIfOlderShape store
   // Three passes, and the order is the whole point. Tables first, so everything exists. Then the
   // release steps, which are the only thing that can add a COLUMN to a table that already exists.
   // Then the indexes, which may name a column a step has just added.
-  runSchemaBootstrap sql
-  LibDB.Releases.runPending ()
-  LibDB.Releases.applySchemaIndexes sql
+  runSchemaBootstrap store sql
+  LibDB.Releases.runPending store
+  LibDB.Releases.applySchemaIndexes store sql

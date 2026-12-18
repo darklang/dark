@@ -522,6 +522,9 @@ module Cli =
   /// with HOME set to `/` in `configureEnvironment`.
   let runDir = "/.darklang"
 
+  /// The tab's one store, under that HOME.
+  let private store = Store.at "/"
+
   /// Set the environment the CLI expects to find. Called first thing in `Startup.Start`, so
   /// it precedes every module initializer that reads `LibConfig`.
   let configureEnvironment () : unit =
@@ -534,7 +537,7 @@ module Cli =
     lazy
       (LibExecution.Builtin.combine
         // `builtinsToUse` is the CLI's whole table already.
-        [ Builtins.CliHost.Libs.Cli.builtinsToUse ()
+        [ Builtins.CliHost.Libs.Cli.builtinsToUse store
           // Last, so the browser's stdin/terminal answers win over Builtins.Cli's.
           BrowserBuiltins.builtins () ]
         [])
@@ -547,7 +550,7 @@ module Cli =
   let private protectedPaths () : LibExecution.HostSecurity.ProtectedPaths =
     LibExecution.HostSecurity.ProtectedPaths.forInstance
       (IO.Path.Combine(runDir, "policy"))
-      (Some LibConfig.Config.dbPath)
+      (Some store.path)
 
   let mutable private booted = false
 
@@ -651,9 +654,9 @@ module Cli =
           CatchUpStore.schemaFrom (Reflection.Assembly.GetExecutingAssembly())
         with
         | Some sql ->
-          LibDB.Releases.applySchemaTables sql
-          LibDB.Releases.runPending ()
-          LibDB.Releases.applySchemaIndexes sql
+          LibDB.Releases.applySchemaTables store sql
+          LibDB.Releases.runPending store
+          LibDB.Releases.applySchemaIndexes store sql
         | None -> Exception.raiseInternal "this build embeds no schema" []
         // No backup here: the page keeps the restored snapshot aside until this succeeds.
         let held = CatchUpStore.fromRelease dbPath releasePath
@@ -696,7 +699,7 @@ module Cli =
   let Boot (storeUrl : string) : Task =
     task {
       if not booted then
-        let dbPath = LibConfig.Config.dbPath
+        let dbPath = store.path
         // Nothing else writes the store before Boot, so a store already here is one the page put back.
         if IO.File.Exists dbPath then
           let! r = reconcileRestored dbPath storeUrl
@@ -746,20 +749,21 @@ module Cli =
           LibExecution.Permissions.Policy.allowAll
         |> ignore<List<string>>
 
-        LibDB.Sqlite.Sql.warm ()
-        LibDB.Seed.growIfNeeded (fun msg -> Browser.writeToTerminal (msg + "\r\n"))
+        LibDB.Sqlite.Sql.warm store
+        LibDB.Seed.growIfNeeded store (fun msg ->
+          Browser.writeToTerminal (msg + "\r\n"))
         |> ignore<bool>
         // After the fold, never before: an edit the shipped store also carries has just lost its name
         // to the newer stamp, and this puts it back, as the desktop CLI does after an upgrade.
         match restored with
         | Some(Upgraded held) when not (List.isEmpty held) ->
-          let kept = LibDB.UpgradeKeep.restore held
+          let kept = LibDB.UpgradeKeep.restore store held
           if not (List.isEmpty kept) then
             Browser.writeToTerminal (
               $"Kept {List.length kept} of your edits that this version also ships.\r\n"
             )
         | _ -> ()
-        LibDB.BranchSelection.remember PT.BranchId.Main
+        LibDB.BranchSelection.remember store PT.BranchId.Main
         Browser.log "boot: done"
         booted <- true
     }
@@ -776,8 +780,9 @@ module Cli =
           $"exception: {exn.GetType().Name}: {exn.Message}\n{exn.StackTrace}"
         printException "Internal error" metadata exn
     Exe.createState
+      store
       (builtinsLazy.Force())
-      LibDB.PackageManager.rt
+      (LibDB.PackageManager.rt store)
       Exe.noTracing
       sendException
       notify
@@ -800,7 +805,7 @@ module Cli =
       // policy ... To approve: `permissions approve <fn>`", naming a command a tab cannot run.
       let state =
         { Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll (state ()) with
-            branchId = LibDB.BranchSelection.stored ()
+            branchId = LibDB.BranchSelection.stored store
             canManagePolicies = true
             isBundledPackageFn = fun _ -> true }
       let fnName = RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.executeCliCommand ())

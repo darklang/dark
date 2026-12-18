@@ -323,8 +323,8 @@ let fns () : List<BuiltInFn> =
         + "by hash."
       fn =
         (function
-        | _, _, _, [| q |] ->
-          let edges = Deps.query (depQueryFromDT q)
+        | exeState, _, _, [| q |] ->
+          let edges = Deps.query exeState.store (depQueryFromDT q)
           edges
           |> List.map depEdgeToDT
           |> Dval.list (KTCustomType(depEdgeTypeName (), []))
@@ -346,8 +346,8 @@ let fns () : List<BuiltInFn> =
         + "answers about main; the branch chain is the caller's to lay over it."
       fn =
         (function
-        | _, _, _, [| f |] ->
-          let rows = Bindings.query (bindingFilterFromDT f)
+        | exeState, _, _, [| f |] ->
+          let rows = Bindings.query exeState.store (bindingFilterFromDT f)
           rows
           |> List.map bindingRowToDT
           |> Dval.list (KTCustomType(bindingRowTypeName (), []))
@@ -369,8 +369,8 @@ let fns () : List<BuiltInFn> =
         + "bases. Main has no row, so it is never in the answer; the caller special-cases it."
       fn =
         (function
-        | _, _, _, [| f |] ->
-          let rows = Branches.query (branchFilterFromDT f)
+        | exeState, _, _, [| f |] ->
+          let rows = Branches.query exeState.store (branchFilterFromDT f)
           rows
           |> List.map branchInfoToDT
           |> Dval.list (KTCustomType(branchInfoTypeName (), []))
@@ -395,8 +395,8 @@ let fns () : List<BuiltInFn> =
         + "<param limit> of 0 it counts them instead, and the page holds no commits."
       fn =
         (function
-        | _, _, _, [| f; DInt64 limit |] ->
-          let page = Commits.query (commitFilterFromDT f) limit
+        | exeState, _, _, [| f; DInt64 limit |] ->
+          let page = Commits.query exeState.store (commitFilterFromDT f) limit
           commitPageToDT page
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -416,8 +416,8 @@ let fns () : List<BuiltInFn> =
         + "Candidates come back as the JSON the store holds."
       fn =
         (function
-        | _, _, _, [| f |] ->
-          let rows = Conflicts.query (conflictFilterFromDT f)
+        | exeState, _, _, [| f |] ->
+          let rows = Conflicts.query exeState.store (conflictFilterFromDT f)
           rows
           |> List.map conflictRowToDT
           |> Dval.list (KTCustomType(conflictRowTypeName (), []))
@@ -443,8 +443,8 @@ let fns () : List<BuiltInFn> =
         + "<param limit> of 0 it counts them instead, and the page holds no ops."
       fn =
         (function
-        | _, _, _, [| f; DInt64 limit |] ->
-          let page = Ops.query (opFilterFromDT f) limit
+        | exeState, _, _, [| f; DInt64 limit |] ->
+          let page = Ops.query exeState.store (opFilterFromDT f) limit
           opPageToDT page
         | _ -> incorrectArgs ())
       previewable = Impure

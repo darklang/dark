@@ -213,7 +213,7 @@ let private runsInProcess
   | false, _ ->
     let bodies, closure =
       PackagePermissions.analyzeExpressions
-        PackagePermissions.Load.fromStore
+        (PackagePermissions.Load.fromStore state.store)
         [ test.body ]
     let inProcess =
       provablyEffectFree inRunner state closure (List.exactlyOne bodies)
@@ -232,7 +232,7 @@ let private areCacheSafe
   : List<bool> =
   let bodies, closure =
     PackagePermissions.analyzeExpressions
-      PackagePermissions.Load.fromStore
+      (PackagePermissions.Load.fromStore state.store)
       (tests |> List.map _.body)
   List.map2
     (fun (test : PT.PackageTest.PackageTest) body ->
@@ -299,6 +299,7 @@ let private executeIsolatedTest
       target = LibDB.TestProcess.Target.PackageTest(hash, seed) }
   let outcome =
     LibDB.TestProcess.run
+      caller.store
       (LibDB.TestProcess.Layered runId)
       guest
       vm
@@ -415,12 +416,12 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
                 vm
                 access
                 (LibExecution.HostTypes.Operation.FileSnapshot(
-                  LibDB.TestProcess.createRunSnapshot branchId
+                  LibDB.TestProcess.createRunSnapshot state.store branchId
                 ))
             match prepared with
             | Ok(LibExecution.HostTypes.Response.FileSnapshot snapshot) ->
               return!
-                LibDB.TestProcess.withStoreSnapshot snapshot (fun id ->
+                (LibDB.TestProcess.withStoreSnapshot state.store) snapshot (fun id ->
                   task {
                     // Keep the callback's permissions and per-test counter unchanged.
                     match!
@@ -476,12 +477,12 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "or None where it has none. One read for all of them."
       fn =
         (function
-        | _, _, _, [| DList(_, Items(keyDvals)) |] ->
+        | exeState, _, _, [| DList(_, Items(keyDvals)) |] ->
           let keys = keyDvals |> List.choose resultKeyFromDT
           if keys.Length <> keyDvals.Length then
             incorrectArgs ()
           else
-            let outcomes = LibDB.TestResults.getMany keys
+            let outcomes = LibDB.TestResults.getMany exeState.store keys
             outcomes
             |> List.map (Option.map DString >> Dval.option KTString)
             |> Dval.list (
@@ -508,10 +509,10 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         "Stores <param outcome> under <param key> in the `dark test run` result cache."
       fn =
         (function
-        | _, _, _, [| keyDval; DString outcome |] ->
+        | exeState, _, _, [| keyDval; DString outcome |] ->
           match resultKeyFromDT keyDval with
           | Some key ->
-            LibDB.TestResults.put key outcome
+            LibDB.TestResults.put exeState.store key outcome
             DUnit
           | None -> incorrectArgs ()
         | _ -> incorrectArgs ())
