@@ -731,9 +731,9 @@ let builtins ptPM = LibExecution.Builtin.make [] (fns ptPM)
 /// has them.
 let testFns : List<BuiltInFn> =
   [ { name = fn "pmTestRaiseRuntimeError" 0
-      typeParams = []
+      typeParams = [ "a" ]
       parameters = [ Param.make "message" TString "The injected exception message" ]
-      returnType = TInt64
+      returnType = TVariable "a"
       description =
         "Raises a runtime error so a package test can check error propagation and messages. "
         + "Only available while a package test is running."

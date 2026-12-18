@@ -3,7 +3,7 @@
 module Darklang.Compiler.Darkc
 
 /// The compiler commit this CLI is tested against. `scripts/compiler/build` reads it from here.
-val pinnedCommit = "f30ff111fddc8a3cc8663fa4500da78295028d98"
+val pinnedCommit = "177b051e7c4b8138ed8804fe70c28ccc4c027e01"
 
 
 let shortPin(): String =
