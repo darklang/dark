@@ -57,11 +57,16 @@ let fns () : List<BuiltInFn> =
       typeParams = []
       parameters =
         [ Param.make "fd" TInt64 "0 for stdin, 1 for stdout, 2 for stderr" ]
-      returnType = TTuple(TBool, TInt64, [ TInt64 ])
+      returnType =
+        TTuple(
+          TBool,
+          TypeReference.option (TTuple(TInt64, TInt64, [])),
+          [ TTuple(TInt64, TInt64, []) ]
+        )
       description =
-        "The terminal on <param fd>: whether it is one (isatty(3)), and its (columns, rows): "
-        + "the kernel's window size, or else `COLUMNS` and `LINES`, or else 80×24. Any "
-        + "descriptor but 0, 1 and 2 is not a terminal."
+        "The terminal on <param fd>: whether it is one (isatty(3), and any descriptor but 0, 1 "
+        + "and 2 is not), the (columns, rows) the kernel reports for it if any, and the size "
+        + "to use when none does: `COLUMNS` and `LINES`, or else 80×24."
       fn =
         (function
         | _, _, _, [| DInt64 fd |] ->
@@ -72,16 +77,20 @@ let fns () : List<BuiltInFn> =
             | 1L -> not System.Console.IsOutputRedirected
             | 2L -> not System.Console.IsErrorRedirected
             | _ -> false
-          let (width, height) =
-            match
-              (if isTerminal then
-                 LibExecution.Host.terminalWindowSize (int fd)
-               else
-                 None)
-            with
-            | Some size -> size
-            | None -> fallbackSize ()
-          DTuple(DBool isTerminal, Dval.dint64 width, [ Dval.dint64 height ])
+          let size (columns, rows) =
+            DTuple(Dval.dint64 columns, Dval.dint64 rows, [])
+          let kernel =
+            if fd >= 0L && fd <= 2L then
+              LibExecution.Host.terminalWindowSize (int fd)
+            else
+              None
+          DTuple(
+            DBool isTerminal,
+            kernel
+            |> Option.map size
+            |> Dval.option (KTTuple(VT.int64, VT.int64, [])),
+            [ size (fallbackSize ()) ]
+          )
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty

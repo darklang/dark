@@ -389,14 +389,27 @@ module BrowserBuiltins =
         typeParams = []
         parameters =
           [ Param.make "fd" TInt64 "0 for stdin, 1 for stdout, 2 for stderr" ]
-        returnType = TTuple(TBool, TInt64, [ TInt64 ])
+        returnType =
+          TTuple(
+            TBool,
+            TypeReference.option (TTuple(TInt64, TInt64, [])),
+            [ TTuple(TInt64, TInt64, []) ]
+          )
         description =
           "The page's terminal is always a terminal, of the xterm.js (columns, rows) the page last reported."
         fn =
           (function
           | _, _, _, [| DInt64 fd |] ->
             let (width, height) = Browser.terminalSize ()
-            DTuple(DBool(fd >= 0L && fd <= 2L), Dval.dint64 width, [ Dval.dint64 height ])
+            let size = DTuple(Dval.dint64 width, Dval.dint64 height, [])
+            let terminal = fd >= 0L && fd <= 2L
+            DTuple(
+              DBool terminal,
+              Dval.option
+                (KTTuple(ValueType.Known KTInt64, ValueType.Known KTInt64, []))
+                (if terminal then Some size else None),
+              [ size ]
+            )
           | _ -> incorrectArgs ())
         previewable = Impure
         callEffects = Set.empty

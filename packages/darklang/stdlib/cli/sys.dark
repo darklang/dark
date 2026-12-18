@@ -47,20 +47,21 @@ let isTerminal(fd: Int64): Bool =
   terminal
 
 
-/// The terminal's (columns, rows): of stdout, stdin or stderr, the first that is a terminal, or
-/// else `COLUMNS` and `LINES`, or else 80×24.
+/// The terminal's (columns, rows): the first size stdout, stdin or stderr reports, or else
+/// `COLUMNS` and `LINES`, or else 80×24.
 let terminalSize(): (Int64 * Int64) =
   match __terminal(1) with
-  | true, columns, rows -> (columns, rows)
+  | _, Some(size), _ -> size
   | _ ->
     match __terminal(0) with
-    | true, columns, rows -> (columns, rows)
+    | _, Some(size), _ -> size
     | _ ->
-      let (_, columns, rows) = __terminal(2)
-      (columns, rows)
+      match __terminal(2) with
+      | _, Some(size), _ -> size
+      | _, None, fallback -> fallback
 
 
-let __terminal(fd: Int64): (Bool * Int64 * Int64) =
+let __terminal(fd: Int64): (Bool * Option<(Int64 * Int64)> * (Int64 * Int64)) =
   Builtin.cliTerminalSize(fd)
 
 
