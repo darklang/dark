@@ -129,7 +129,7 @@ is gone. CI doesn't run it, so run it locally, about once a week:
 ```bash
 scripts/compiler/build                  # on the host: the pinned darkc
 scripts/dev/build
-scripts/testing/gates compiled-parity   # about half an hour
+scripts/testing/gates compiled-parity   # about ten minutes
 ```
 
 `scripts/compiler/parity <module>` lists one module's differences, and
