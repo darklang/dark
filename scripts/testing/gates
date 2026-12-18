@@ -12,10 +12,11 @@
 #     gates all         every gate except gates-are-clean, which re-runs the rest itself
 #     gates --final ... the last run before a merge: ahead of the other waiters for a test slot
 #
-# The gates live beside this file in _gates-ui, _gates-store and _gates-meta, one
-# bash function each. `all` and `ci` give every gate its own PROCESS by re-invoking this
-# script, so a gate keeps its own `set -e`, its own traps and its own exit -- the same
-# isolation the standalone files had.
+# Each gate is one file in gates.d beside this one, named for the gate: a bash function
+# `gate_<name>` and, at the top, its `# description:` and `# ci:` lines. A new gate is a new
+# file, and says `ci: yes` unless there is a reason it cannot: a gate CI never runs rots unseen.
+# `all` and `ci` give every gate its own PROCESS by re-invoking this script, so a gate keeps
+# its own `set -e`, its own traps and its own exit.
 
 set -uo pipefail
 
@@ -34,74 +35,18 @@ if [[ ! "$HOME/.darklang" -ef rundir ]]; then
   exit 2
 fi
 
-GATES=(
-  workspace
-  first-day
-  backups-restore
-  old-store-resets
-  upgrade-from-release
-  crash-mid-write
-  reload-is-reproducible
-  package-edits-apply
-  dark-format
-  trait-choice-survives-rival
-  trait-choice-any-batching
-  trait-checker-vs-dispatch
-  trait-deprecation-is-per-branch
-  trait-pin-across-branches
-  package-tests
-  prompts-unattended
-  terminal-restore
-  shipped-tree-typechecks
-  compilability
-  compiled-parity
-  perf-probes-run
-  perf-workloads-run
-  gates-are-clean
-)
+GATE_DIR=scripts/testing/gates.d
 
-# What CI runs, in one config line: the gates that need only the build CI already has.
-#
-# A new gate goes in here unless there is a reason it cannot: a gate CI never runs rots unseen.
-#
-# first-day is not in this list because it needs the binary's path, so CI's `build` job runs it as its
-# own step. The gates below run later in that same job, against the same binary. CI bounds each
-# gate at 5m; a gate reporting 0s has not run at all.
-CI_GATES=(workspace old-store-resets upgrade-from-release crash-mid-write backups-restore
-          trait-choice-survives-rival trait-choice-any-batching trait-checker-vs-dispatch
-          trait-deprecation-is-per-branch trait-pin-across-branches
-          shipped-tree-typechecks perf-probes-run perf-workloads-run prompts-unattended terminal-restore dark-format
-          package-edits-apply compilability)
+# meta <gate> <key>: the gate's `# <key>: ...` line
+meta() { sed -n "s/^# $2: //p" "$GATE_DIR/$1" | head -n 1; }
 
-describe() {
-  # shellcheck disable=SC2016  # the backticks are prose, not expansion
-  case "$1" in
-    workspace)              echo 'the workspace and the tour under a TTY, with real work in the store' ;;
-    first-day)              echo 'a published binary, empty home, whole SCM workflow' ;;
-    backups-restore)        echo 'backup, wipe, restore; the destructive verbs ask first' ;;
-    old-store-resets)       echo 'a store with older package tables: backed up, reset, refilled' ;;
-    upgrade-from-release)   echo 'the newest release makes a store; this build opens it and keeps all of it' ;;
-    crash-mid-write)        echo 'a save, a commit and an upgrade killed mid-way leave a whole store' ;;
-    reload-is-reproducible) echo 'two reloads of one tree agree on every op id' ;;
-    package-edits-apply)    echo 'a dev build lands an edit, a removal and a deleted file without a reload' ;;
-    dark-format)            echo 'the .dark files a change touches are formatted (DARK_FORMAT_ALL=1: all, with the hash proof)' ;;
-    trait-choice-survives-rival) echo 'a saved call keeps its implementation when a newer rival lands' ;;
-    trait-choice-any-batching) echo 'the choice is recorded whether trait, impls and callers are saved together or apart' ;;
-    trait-checker-vs-dispatch) echo 'the at-rest checker and dispatch agree on which impls apply' ;;
-    trait-deprecation-is-per-branch) echo 'deprecating an implementation is branch-aware, display and dispatch' ;;
-    trait-pin-across-branches) echo 'a saved call keeps its implementation across a branch boundary' ;;
-    package-tests)          echo 'every package test in packages/, through `dark test run` (CI: beside `ci`)' ;;
-    shipped-tree-typechecks) echo 'production packages pass the at-rest checker; package-tests checks test sources' ;;
-    compilability)          echo 'no more Stdlib or LanguageTools fns fail to compile than scripts/compiler/compilability-baseline.json names' ;;
-    compiled-parity)        echo 'package tests give the same results compiled and interpreted, but for scripts/compiler/parity-baseline.txt' ;;
-    perf-probes-run)        echo 'every perf probe still starts; they have no other caller' ;;
-    perf-workloads-run)     echo 'every perf workload, and the keystroke harness, still runs' ;;
-    prompts-unattended)     echo 'a question nobody can answer is refused, never waited on' ;;
-    terminal-restore)       echo 'a terminal UI ended by a key, TERM, INT or an error leaves the terminal as it found it' ;;
-    gates-are-clean)        echo 'no gate touches the shared dev store (slow: re-runs the rest)' ;;
-    *)                      echo '?' ;;
-  esac
-}
+GATES=()
+CI_GATES=()
+for f in "$GATE_DIR"/*; do
+  g=${f##*/}
+  GATES+=("$g")
+  [[ "$(meta "$g" ci)" == yes ]] && CI_GATES+=("$g")
+done
 
 known() {
   local g
@@ -109,8 +54,7 @@ known() {
   return 1
 }
 
-# One gate, in this process. The domain files only define functions, so sourcing all four is
-# cheap and keeps the dispatch a name-mangle away.
+# One gate, in this process: the shared helpers and its own file, which only define functions.
 run_gate() {
   local name="$1"; shift
   # Record each gate separately, including when a surrounding timeout kills it.
@@ -120,12 +64,10 @@ run_gate() {
       --run "gate-$name" -- "$0" "$name" "$@"
     return $?
   fi
-  # shellcheck source=scripts/testing/_gates-ui
-  . scripts/testing/_gates-ui
-  # shellcheck source=scripts/testing/_gates-store
-  . scripts/testing/_gates-store
-  # shellcheck source=scripts/testing/_gates-meta
-  . scripts/testing/_gates-meta
+  # shellcheck source=scripts/testing/_gates-lib
+  . scripts/testing/_gates-lib
+  # shellcheck source=/dev/null
+  . "$GATE_DIR/$name"
   "gate_${name//-/_}" "$@"
 }
 
@@ -260,7 +202,7 @@ case "$cmd" in
     # Width from the longest name.
     w=0
     for g in "${GATES[@]}"; do [[ ${#g} -gt $w ]] && w=${#g}; done
-    for g in "${GATES[@]}"; do printf "  %-$((w + 2))s%s\n" "$g" "$(describe "$g")"; done
+    for g in "${GATES[@]}"; do printf "  %-$((w + 2))s%s\n" "$g" "$(meta "$g" description)"; done
     echo
     echo "  ci  = ${CI_GATES[*]}" | fold -sw 84 | sed -e '2,$s/^/        /' -e 's/ *$//'
     echo "        (first-day also runs in CI, in the build job, on the binary it builds)"

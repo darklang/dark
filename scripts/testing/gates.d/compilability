@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# description: Stdlib and LanguageTools fns keep compiling, but for scripts/compiler/compilability-baseline.txt
+# ci: yes
+# shellcheck disable=SC2329  # scripts/testing/gates calls the function
+#
+# `dark compile` builds a package fn into an executable, and Stdlib and LanguageTools code should
+# stay something it can build. scripts/compiler/compilability-baseline.txt names their fns that
+# don't compile; this fails when one it does not name stops compiling, and names each with what
+# it reaches. The check reads code and runs the type checker, without darkc: about half a minute.
+#
+# Gate, not an F#/.dark test: it asks the built binary about the whole store.
+gate_compilability() {
+  set -euo pipefail
+
+  CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
+  ROOT=$(realpath -m rundir/compilability)
+  rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang/logs"
+  scripts/testing/_copy-store "$ROOT/.darklang/data.db"
+  sqlite3 "$ROOT/.darklang/data.db" 'DELETE FROM config_v0;'
+
+  scripts/compiler/compilability --cli "$CLI" --home "$ROOT" --check
+}

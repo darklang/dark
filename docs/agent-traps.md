@@ -257,7 +257,7 @@ that file alone unless its contents change. A new gate that
 writes anywhere outside its own rundir breaks the parallel mode the same way.
 
 `gates all` re-execs `$0 <name>` once per gate, so editing `scripts/testing/gates` or a
-`_gates-*` file while a run is in flight breaks every invocation that starts after the edit,
+gate in `gates.d` while a run is in flight breaks every invocation that starts after the edit,
 with a bash syntax error and no gate output at all. And the gates run the binary directly
 through `CLI=`, which skips the staleness check `run-cli` does, so a `.dark` file edited after
 the last build leaves them against a store whose hashes have moved: each one dies in about a

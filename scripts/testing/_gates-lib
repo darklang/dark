@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# _gates-lib: helpers the gates in gates.d share; scripts/testing/gates sources it before a gate.
+# shellcheck disable=SC2329  # the gates call these, not this file
+
+# a setup step: quiet when it works; when it fails, what it said and how it ended
+quietly() {
+  local out rc=0
+  out=$("$@" 2>&1) || rc=$?
+  ((rc == 0)) && return 0
+  printf '%s\n' "$out"
+  if ((rc > 128)); then
+    echo "setup step killed by signal $((rc - 128)) (exit $rc): $*"
+  else
+    echo "setup step failed (exit $rc): $*"
+  fi
+  exit "$rc"
+}

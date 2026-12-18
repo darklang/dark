@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# description: backup, wipe, restore; the destructive verbs ask first
+# ci: yes
+# shellcheck disable=SC2329  # scripts/testing/gates calls the function
+#
+# The one thing this proves: a copy of data.db alone is not a backup of a WAL-mode store --
+# recent writes sit in data.db-wal until a checkpoint, so `backups now` folds the WAL first, and
+# only a gate that authored a fn, backed up, wiped and restored checks it did. The two
+# destructive verbs must ask first. Its own rundir: everything here is destructive.
+#
+# Gate, not an F#/.dark test: it has to be allowed to destroy a store, which is a bad thing to
+# hand a suite that shares one.
+gate_backups_restore() {
+  set -uo pipefail
+
+  CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
+  ROOT=$(realpath -m rundir/backups-test)
+  pass=0; fail=0
+  ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
+  bad() { fail=$((fail+1)); printf '  FAIL %s\n       got: %s\n' "$1" "$(head -c 200 <<<"$2" | tr '\n' ' ')"; }
+  want() { if grep -qE "$2" <<<"$3"; then ok "$1"; else bad "$1" "$3"; fi; }
+
+  rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang"
+  scripts/testing/_copy-store "$ROOT/.darklang/data.db"
+  # the daily copy is checked on its own at the end; off here so the counts below are only ours
+  sqlite3 "$ROOT/.darklang/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('backups.daily', 'off');"
+  x() { HOME="$ROOT" "$PWD/$CLI" "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'; }
+
+  echo "== a backup holds what the store holds, WAL included"
+  x fn /BK.T.kept '(): Int64 = 4242' > /dev/null
+  want "the fn is live" "^4242$" "$(x eval 'BK.T.kept()' | tail -1)"
+  want "a backup is taken" "^copied the store to " "$(x backups now)"
+  name=$(x backups | grep -oE 'data\.db\.manual-[0-9TZ]+' | head -1)
+  if [[ -n "$name" ]]; then ok "and it is listed ($name)"; else bad "and it is listed" "$(x backups)"; fi
+
+  echo "== a wiped store comes back from it"
+  # Wipe: the fn is gone. Then restore, and it is back. `-y`, since a piped stdin cannot answer.
+  x discard -y > /dev/null
+  want "the fn is gone after the wipe" "not found" "$(x eval 'BK.T.kept()')"
+  want "restore asks first" "Restore not done" "$(x backups restore "$name" < /dev/null)"
+  want "the store is still the wiped one" "not found" "$(x eval 'BK.T.kept()')"
+  want "restore with -y" "^restored $name" "$(x backups restore "$name" -y)"
+  want "and the fn is back" "^4242$" "$(x eval 'BK.T.kept()' | tail -1)"
+  want "and the wiped store was put aside, not lost" "pre-restore" "$(x backups)"
+
+  echo "== a store that can't be read says so and names the newest backup"
+  # garbled header: SQLite's "file is not a database". The printed command puts the backup back.
+  # checkpointed first, or SQLite reads page 1 from the WAL and never sees the garbling.
+  db="$ROOT/.darklang/data.db"
+  garble() {
+    sqlite3 "$db" 'PRAGMA wal_checkpoint(TRUNCATE);' > /dev/null
+    printf 'not a sqlite file at all' | dd of="$db" conv=notrunc status=none
+  }
+  newest=$(x backups | grep -oE 'data\.db\.[a-z-]+-[0-9TZ]+(-[0-9]+)?' | head -1)
+  garble
+  cp "$db" "$ROOT/garbled.db"
+  out=$(x eval 'BK.T.kept()'; echo "exit ${PIPESTATUS[0]}")
+  want "it says so" "can't read your store" "$out"
+  want "and exits 3" "^exit 3$" "$out"
+  want "and names the newest backup ($newest)" "newest backup is .*/$newest$" "$out"
+  if cmp -s "$db" "$ROOT/garbled.db"; then ok "and changed nothing"; else bad "and changed nothing" "$(ls -l "$db")"; fi
+  fix=$(grep -E "^  mv '" <<<"$out" | head -1)
+  bash -c "$fix"
+  want "its command puts the backup back" "^2$" "$(x eval '1 + 1' | tail -1)"
+  want "and kept the unreadable one aside" "unreadable" "$(ls "$ROOT/.darklang")"
+
+  echo "== prune asks first"
+  want "prune asks" "Prune not done" "$(x backups prune 0 < /dev/null)"
+  want "and deleted nothing" "manual-" "$(x backups)"
+  want "prune -y deletes" "^deleted [1-9]" "$(x backups prune 0 -y)"
+  want "nothing left" "no backups|0 backup" "$(x backups)"
+
+  echo "== a store that can't be read, with no backups"
+  garble
+  want "says there are none" "no backups in " "$(x eval '1')"
+
+  echo "== a daily copy is taken once a day"
+  rm -rf "$ROOT/.darklang"; mkdir -p "$ROOT/.darklang"
+  scripts/testing/_copy-store "$ROOT/.darklang/data.db"
+  x config set backups.daily on > /dev/null
+  x backups > /dev/null
+  want "the next command took one" "daily-" "$(x backups)"
+  want "and only one" "^1$" "$(find "$ROOT/.darklang/backups" -name 'data.db.daily-*' | wc -l | tr -d ' ')"
+
+  echo
+  echo "passed: $pass   failed: $fail"
+  [[ "$fail" -eq 0 ]]
+}

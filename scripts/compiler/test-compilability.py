@@ -28,8 +28,7 @@ MAIN = report(
     ("Darklang.LanguageTools.Parser.parse", ["Builtin.parse"]),
     ("Darklang.Cli.main", ["Builtin.pmFind", "Builtin.scmCurrentBranch"]),
 )
-BASELINE = {"Stdlib": ["Darklang.Stdlib.File.read"],
-            "LanguageTools": ["Darklang.LanguageTools.Parser.parse"]}
+BASELINE = ["Darklang.LanguageTools.Parser.parse", "Darklang.Stdlib.File.read"]
 
 
 class Counts(unittest.TestCase):
@@ -61,11 +60,19 @@ class Check(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("  Darklang.Stdlib.String.new reaches Builtin.pmGet", lines)
 
-    def test_more_compiling_passes_and_says_so(self):
+    def test_more_compiling_passes_and_leaves_the_baseline_to_the_lock_in(self):
         r = report(("Darklang.Stdlib.File.read", []), ("Darklang.LanguageTools.Parser.parse", ["Builtin.parse"]))
         ok, lines = c.check(r, BASELINE)
         self.assertTrue(ok)
-        self.assertTrue(any("--update-baseline" in line for line in lines))
+        self.assertTrue(any("--prune" in line for line in lines))
+
+    def test_a_fn_that_starts_compiling_does_not_make_room_for_one_that_stops(self):
+        r = report(("Darklang.Stdlib.File.read", []),
+                   ("Darklang.Stdlib.String.new", ["Builtin.pmGet"]),
+                   ("Darklang.LanguageTools.Parser.parse", ["Builtin.parse"]))
+        ok, lines = c.check(r, BASELINE)
+        self.assertFalse(ok)
+        self.assertIn("  Darklang.Stdlib.String.new reaches Builtin.pmGet", lines)
 
     def test_a_rename_keeps_the_count_and_passes(self):
         r = report(("Darklang.Stdlib.File.readAll", ["Builtin.fileRead"]),
@@ -100,7 +107,7 @@ class EndToEnd(unittest.TestCase):
             f.write(f"#!/bin/sh\n[ \"$*\" = 'compile --check --json' ] || exit 9\n"
                     f"cat {d}/report.json\nexit 1\n")
         os.chmod(self.cli, 0o755)
-        self.baseline = os.path.join(d, "baseline.json")
+        self.baseline = os.path.join(d, "baseline.txt")
 
     def run_script(self, *args):
         return subprocess.run([SCRIPT, "--cli", self.cli, "--baseline", self.baseline, *args],
@@ -109,13 +116,20 @@ class EndToEnd(unittest.TestCase):
     def test_update_then_check(self):
         self.assertEqual(self.run_script("--update-baseline").returncode, 0)
         with open(self.baseline) as f:
-            self.assertEqual(json.load(f), BASELINE)
+            self.assertEqual(f.read(), "".join(f"{n}\n" for n in BASELINE))
         self.assertEqual(self.run_script("--check").returncode, 0)
         with open(self.baseline, "w") as f:
-            json.dump({"Stdlib": [], "LanguageTools": BASELINE["LanguageTools"]}, f)
+            f.write("Darklang.LanguageTools.Parser.parse\n")
         failed = self.run_script("--check")
         self.assertEqual(failed.returncode, 1)
         self.assertIn("Darklang.Stdlib.File.read reaches Builtin.fileRead", failed.stdout)
+
+    def test_prune_drops_what_compiles_and_adds_nothing(self):
+        with open(self.baseline, "w") as f:
+            f.write("Darklang.Stdlib.Gone.fn\nDarklang.Stdlib.File.read\nDarklang.Stdlib.List.map\n")
+        self.assertEqual(self.run_script("--prune").returncode, 0)
+        with open(self.baseline) as f:
+            self.assertEqual(f.read(), "Darklang.Stdlib.File.read\n")
 
     def test_json_and_table(self):
         self.assertEqual(json.loads(self.run_script("--json").stdout)["all"], {"fns": 5, "compiles": 1})

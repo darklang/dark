@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# description: a save, a commit and an upgrade killed mid-way leave a whole store
+# ci: yes
+# shellcheck disable=SC2329  # scripts/testing/gates calls the function
+#
+# A save, a commit and an upgrade, each killed with SIGKILL at points spread across how long it
+# takes. After each kill the store must pass `integrity_check`, the next dark must open it, the
+# names it binds must be the ones a re-fold of its log binds, the write must have happened whole or
+# not at all, and running it again must work.
+#
+# Gate, not an F# test: the kill has to land on another process, and the upgrade needs a published
+# binary with its seed.
+# shellcheck disable=SC2317  # the setup and check fns are called through sweep's arguments
+gate_crash_mid_write() {
+  set -uo pipefail
+
+  CLI=${1:-${CLI:-}}
+  if [[ -z "$CLI" || "$CLI" == *Cli/Debug/* ]]; then
+    # shellcheck disable=SC2012  # need mtime order; no filename here has a space
+    CLI=$(ls -t clis/darklang-alpha-*-linux-x64 2>/dev/null | head -1 || true)
+  fi
+  if [[ ! -x "$CLI" ]]; then
+    echo "crash-mid-write: no published CLI (pass one, or build with scripts/build/build-release-cli-exes.sh)" >&2
+    [[ "${CI:-}" == "true" ]] && exit 2
+    exit "$SKIP"
+  fi
+  [[ $CLI = /* ]] || CLI=$PWD/$CLI
+
+  local ROOT BASE HOMEDIR DB POINTS=6
+  ROOT=$(realpath -m rundir/crash-mid-write)
+  BASE="$ROOT/base.db"; HOMEDIR="$ROOT/home"; DB="$HOMEDIR/.darklang/data.db"
+  pass=0; fail=0
+  ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
+  bad() { fail=$((fail+1)); printf '  FAIL %s\n       got: %s\n' "$1" "$(head -c 400 <<<"$2" | tr '\n' ' ')"; }
+  want() { if grep -qE "$2" <<<"$3"; then ok "$1"; else bad "$1" "$3"; fi; }
+  x() { (cd "$HOMEDIR" && HOME="$HOMEDIR" "$CLI" "$@" </dev/null 2>&1) | sed 's/\x1b\[[0-9;]*m//g'; }
+  q() { sqlite3 "$DB" "$1"; }
+  fresh() { rm -f "$DB" "$DB-wal" "$DB-shm"; rm -rf "$HOMEDIR/.darklang/backups"; cp "$BASE" "$DB"; }
+  names() { q "SELECT owner, modules, name, item_hash, draft, branch_id FROM locations WHERE live = 1 ORDER BY 1, 2, 3, 5, 6"; }
+
+  rm -rf "$ROOT"; mkdir -p "$HOMEDIR/.darklang"
+  scripts/testing/_copy-store "$DB"
+  sqlite3 "$DB" "DELETE FROM config_v0; DELETE FROM traces;"
+  x eval '1' >/dev/null
+  x fn Me.Crash.base '(): Int64 = 1' >/dev/null
+  x commit 'crash: base' -y >/dev/null
+  x eval '1' >/dev/null
+  sqlite3 "$DB" "PRAGMA wal_checkpoint(TRUNCATE)" >/dev/null
+  cp "$DB" "$BASE"
+
+  # After a kill: the store is sound, the next dark opens it, and its names are a re-fold's.
+  whole() {  # whole <label>
+    local label="$1" opened before after
+    want "$label: integrity_check" '^ok$' "$(q 'PRAGMA integrity_check')"
+    opened=$(x eval '40 + 2')
+    want "$label: the next dark opens it" '^42$' "$(tail -1 <<<"$opened")"
+    before=$(names)
+    q "DELETE FROM package_functions; DELETE FROM package_types; DELETE FROM package_values;
+       DELETE FROM package_traits; DELETE FROM package_trait_impls; DELETE FROM package_tests;
+       DELETE FROM package_secrets;
+       DELETE FROM locations; DELETE FROM package_dependencies; DELETE FROM deprecations;
+       DELETE FROM location_docs; DELETE FROM package_ops_unapplied;
+       UPDATE package_ops_applied_through SET seq = 0;"
+    x branches >/dev/null
+    after=$(names)
+    if [[ "$before" == "$after" ]]; then ok "$label: its names are a re-fold's"
+    else bad "$label: its names are a re-fold's" "$(diff <(echo "$before") <(echo "$after") | head -10)"; fi
+  }
+
+  # Run <args> to the end once to time it, then kill it at POINTS moments across that time.
+  # Each point gets its own copy of the set-up home. The kills run one at a time, so nothing
+  # else shifts when they land; the checks after them run side by side, since each re-fold
+  # replays the whole log (~4s of one CPU). The container sees the host's threads unless a
+  # cgroup limit says otherwise, as on CI.
+  local swept=0 width quota period
+  width=$(nproc)
+  if read -r quota period </sys/fs/cgroup/cpu.max 2>/dev/null && [[ "$quota" =~ ^[0-9]+$ ]]; then
+    width=$(( (quota + period - 1) / period < width ? (quota + period - 1) / period : width ))
+  fi
+  (( width <= POINTS )) || width=$POINTS
+  sweep() {  # sweep <name> <setup fn> <check fn> <args...>
+    local name="$1" setup="$2" check="$3"; shift 3
+    local t0 ms i delay pid home label
+    swept=$((swept + 1))
+    fresh; "$setup"
+    sqlite3 "$DB" "PRAGMA wal_checkpoint(TRUNCATE)" >/dev/null
+    for ((i = 0; i < POINTS; i++)); do
+      rm -rf "$ROOT/home.$swept-$i"; cp -a "$HOMEDIR" "$ROOT/home.$swept-$i"
+    done
+    t0=$(date +%s%N); x "$@" >/dev/null; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+    echo "== $name ($ms ms), killed at $POINTS points"
+    for ((i = 0; i < POINTS; i++)); do
+      delay=$(( ms * i / POINTS ))
+      home="$ROOT/home.$swept-$i"
+      ( cd "$home" && HOME="$home" exec "$CLI" "$@" </dev/null >/dev/null 2>&1 ) &
+      pid=$!
+      sleep "$(printf '%d.%03d' $((delay / 1000)) $((delay % 1000)))"
+      kill -9 "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+    done
+    for ((i = 0; i < POINTS; i++)); do
+      while (( $(jobs -rp | wc -l) >= width )); do wait -n; done
+      home="$ROOT/home.$swept-$i"; label="$name at $(( ms * i / POINTS ))ms"
+      ( HOMEDIR="$home"; DB="$home/.darklang/data.db"; whole "$label"; "$check" "$label" ) > "$home.out" 2>&1 &
+    done
+    wait
+    for ((i = 0; i < POINTS; i++)); do
+      home="$ROOT/home.$swept-$i"
+      cat "$home.out"
+      pass=$((pass + $(grep -c '^  ok ' "$home.out")))
+      if grep -q '^  FAIL ' "$home.out"; then fail=$((fail + $(grep -c '^  FAIL ' "$home.out")))
+      else rm -rf "$home" "$home.out"; fi
+    done
+  }
+
+  none() { :; }
+
+  # a save: the fn is there, whole, or not at all
+  saved() {
+    local out; out=$(x eval 'Me.Crash.saved()')
+    if [[ "$(tail -1 <<<"$out")" == "7" ]] || grep -qiE 'not found|no fn|unknown|isn.t' <<<"$out"; then ok "$1: saved whole or not at all"
+    else bad "$1: saved whole or not at all" "$out"; fi
+    x fn Me.Crash.saved '(): Int64 = 7' >/dev/null
+    want "$1: and saves again" '^7$' "$(x eval 'Me.Crash.saved()' | tail -1)"
+  }
+  sweep "a save" none saved fn Me.Crash.saved '(): Int64 = 7'
+
+  # a commit of three fns: all three committed, or all three still in the draft
+  draft3() { x fn Me.Crash.a '(): Int64 = 1' >/dev/null; x fn Me.Crash.b '(): Int64 = 2' >/dev/null; x fn Me.Crash.c '(): Int64 = 3' >/dev/null; }
+  committed() {
+    local draft commits
+    draft=$(q "SELECT COUNT(*) FROM package_ops WHERE commit_hash IS NULL")
+    commits=$(q "SELECT COUNT(*) FROM commits WHERE message = 'crash: three'")
+    if [[ "$draft:$commits" == "0:1" || ( "$commits" == "0" && "$draft" -ge 3 ) ]]; then ok "$1: committed whole or not at all ($draft draft ops, $commits commits)"
+    else bad "$1: committed whole or not at all" "$draft draft ops, $commits commits"; fi
+    [[ "$commits" == "0" ]] && x commit 'crash: three' -y >/dev/null
+    want "$1: and commits again" '^0:1$' \
+      "$(q "SELECT (SELECT COUNT(*) FROM package_ops WHERE commit_hash IS NULL) || ':' || (SELECT COUNT(*) FROM commits WHERE message = 'crash: three')")"
+  }
+  sweep "a commit" draft3 committed commit 'crash: three' -y
+
+  # an upgrade: the store says another build last opened it, so this one backs up, runs the
+  # schema and release steps and tops up the seed
+  otherBuild() { q "UPDATE store_stamp_v0 SET build = 'another-build'"; }
+  upgraded() {
+    local build; build=$(q 'SELECT build FROM store_stamp_v0')
+    if [[ -n "$build" && "$build" != "another-build" ]]; then ok "$1: the upgrade finished on the next open"
+    else bad "$1: the upgrade finished on the next open" "$build"; fi
+    want "$1: the saved fn is still there" '^1$' "$(x eval 'Me.Crash.base()' | tail -1)"
+  }
+  sweep "an upgrade" otherBuild upgraded eval '1'
+
+  echo
+  echo "passed: $pass   failed: $fail"
+  [[ "$fail" -eq 0 ]]
+}

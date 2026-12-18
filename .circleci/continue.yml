@@ -54,7 +54,7 @@ parameters:
   wasm-changed:
     type: boolean
     default: false
-  # Set by .circleci/config.yml on a branch or PR that moves the darkc pin. See
+  # Set by .circleci/config.yml on a branch or PR that moves the darkc pin or darkcBuiltins.dark. See
   # scripts/compiler/darkc-pin-changed.
   darkc-pin-changed:
     type: boolean
@@ -433,7 +433,7 @@ jobs:
       #
       # first-day is a fresh install of the binary just built: empty home, the whole SCM
       # workflow, then the layout the installer leaves. It is not in `gates ci` because it
-      # needs the single-file binary people download; see CI_GATES in scripts/testing/gates.
+      # needs the single-file binary people download; see the `ci:` lines in scripts/testing/gates.d.
       # Nothing in this workflow gzips clis/ (only the release matrix's package-clis does), so
       # the bare binary is there. It runs after the CI subset, which ends well before the
       # package tests do, so it adds nothing to the wait. As a step of its own it was about 20s.
@@ -944,6 +944,9 @@ jobs:
             darkc=$(scripts/compiler/parity --print-compiler)
             mkdir -p "$(dirname "$darkc")"
             mv darkc/darkc-linux-x86_64 "$darkc"
+      - run:
+          name: darkcBuiltins.dark is what the pinned darkc lists
+          command: scripts/compiler/builtins --check "$(scripts/compiler/parity --print-compiler)"
       - run: ./scripts/build/_dotnet-wrapper restore --locked-mode fsdark.sln
       - run:
           name: Build LocalExec (Release) and the CLI (Debug)
@@ -1008,8 +1011,9 @@ workflows:
           requires: [build-wasm]
 
 
-  # Does compiled code still give the interpreter's results: every night on main (the
-  # schedule named `nightly`), and on a branch or PR that moves the darkc pin.
+  # Does compiled code still give the interpreter's results, and is darkcBuiltins.dark what the
+  # pinned darkc lists: every night on main (the schedule named `nightly`), and on a branch or
+  # PR that moves the darkc pin or that file.
   compiled-parity:
     when:
       or:
