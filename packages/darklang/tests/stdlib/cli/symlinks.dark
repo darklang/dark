@@ -1,0 +1,142 @@
+module Darklang.Stdlib.Cli.File.Symlinks.Tests
+
+/// <param root>/file holding "contents", and a link to it at <param root>/<param name>.
+let withLink(
+  root: String,
+  name: String,
+  target: String)
+  : Stdlib.Result.Result<Unit, Stdlib.Cli.Posix.Error> =
+  Stdlib.Cli.File.writeText($"{root}/file", "contents")
+  |> Stdlib.Result.andThen(fun _ ->
+    Stdlib.Cli.File.createSymlink(target, $"{root}/{name}"))
+
+
+let kind(
+  result: Stdlib.Result.Result<'a, Stdlib.Cli.Posix.Error>)
+  : Stdlib.Option.Option<Stdlib.Cli.Posix.ErrorKind> =
+  match result with
+  | Ok(_) -> None
+  | Error(e) -> Some(Stdlib.Cli.Posix.Error.kind(e))
+
+
+// a link reads as its target, whether it stores an absolute, a relative or a chained path
+test readsFollowLinks =
+  Stdlib.Cli.Dir.withTemp(fun root ->
+    let made =
+      [ withLink(root, "absolute", $"{root}/file")
+        Stdlib.Cli.File.createSymlink("file", $"{root}/relative")
+        Stdlib.Cli.File.createSymlink("relative", $"{root}/chain")
+        Stdlib.Cli.Dir.create($"{root}/sub")
+        Stdlib.Cli.File.createSymlink("../file", $"{root}/sub/up") ]
+
+    (
+      made,
+      Stdlib.Cli.File.readText($"{root}/absolute"),
+      Stdlib.Cli.File.readText($"{root}/relative"),
+      Stdlib.Cli.File.readBytes($"{root}/chain"),
+      Stdlib.Cli.File.readText($"{root}/sub/up")))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        [ Ok(), Ok(), Ok(), Ok(), Ok() ],
+        Ok("contents"),
+        Ok("contents"),
+        Ok(Stdlib.Utf8.encode("contents")),
+        Ok("contents"))))
+
+
+test danglingLinkIsMissing =
+  Stdlib.Cli.Dir.withTemp(fun root ->
+    Stdlib.Cli.File.createSymlink($"{root}/missing", $"{root}/dangling")
+    |> Stdlib.Result.map(fun _ ->
+      kind(Stdlib.Cli.File.readText($"{root}/dangling"))))
+  |> Stdlib.Test.equal(Ok(Ok(Some(Stdlib.Cli.Posix.ErrorKind.NotFound))))
+
+
+// 40 links in a row are followed, like the kernel does; a loop stops at the 41st
+test loopsStopAtFortyLinks =
+  Stdlib.Cli.Dir.withTemp(fun root ->
+    let _ = withLink(root, "l0", $"{root}/file")
+    let _ =
+      Stdlib.List.range(1, 40)
+      |> Stdlib.List.map(fun i ->
+        Stdlib.Cli.File.createSymlink($"l{i - 1}", $"{root}/l{i}"))
+
+    let _ = Stdlib.Cli.File.createSymlink("loop", $"{root}/loop")
+    let looped = Stdlib.Cli.File.readText($"{root}/loop")
+    (
+      Stdlib.Cli.File.readText($"{root}/l39"),
+      kind(Stdlib.Cli.File.readText($"{root}/l40")),
+      kind(looped),
+      Stdlib.Result.mapError(looped, fun e -> Stdlib.display(e))))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        Ok("contents"),
+        Some(Stdlib.Cli.Posix.ErrorKind.FilesystemLoop),
+        Some(Stdlib.Cli.Posix.ErrorKind.FilesystemLoop),
+        Error("Too many levels of symbolic links"))))
+
+
+// a write goes to the target and the link stays a link; a dangling link's target is created
+test writesFollowLinks =
+  Stdlib.Cli.Dir.withTemp(fun root ->
+    let _ = withLink(root, "link", "file")
+    let _ = Stdlib.Cli.File.createSymlink("new", $"{root}/dangling")
+    (
+      Stdlib.Cli.File.writeText($"{root}/link", "changed"),
+      Stdlib.Cli.File.appendText($"{root}/link", "!"),
+      Stdlib.Cli.File.writeText($"{root}/dangling", "made"),
+      Stdlib.Cli.File.readText($"{root}/file"),
+      Stdlib.Cli.File.readText($"{root}/new"),
+      Stdlib.Cli.File.readRaw($"{root}/link")))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        Ok(),
+        Ok(),
+        Ok(),
+        Ok("changed!"),
+        Ok("made"),
+        Ok(Stdlib.Cli.File.Entry.Symlink("file")))))
+
+
+test readRawDoesNotFollow =
+  Stdlib.Cli.Dir.withTemp(fun root ->
+    let _ = withLink(root, "link", "file")
+    let _ = Stdlib.Cli.File.createSymlink("missing", $"{root}/dangling")
+    let _ = Stdlib.Cli.Dir.create($"{root}/sub")
+    [ "file", "link", "dangling", "sub", "missing" ]
+    |> Stdlib.List.map(fun name -> Stdlib.Cli.File.readRaw($"{root}/{name}")))
+  |> Stdlib.Test.equal(
+    Ok(
+      [ Ok(Stdlib.Cli.File.Entry.File(Stdlib.Utf8.encode("contents")))
+        Ok(Stdlib.Cli.File.Entry.Symlink("file"))
+        Ok(Stdlib.Cli.File.Entry.Symlink("missing"))
+        Ok(Stdlib.Cli.File.Entry.Directory)
+        Ok(Stdlib.Cli.File.Entry.Missing) ]))
+
+
+// the builtin itself never follows: a link answers ELOOP, or ENOTDIR when a directory was asked for
+test openNeverFollowsALink =
+  Stdlib.Cli.Dir.withTemp(fun root ->
+    let _ = withLink(root, "link", "file")
+    let _ = Stdlib.Cli.Dir.create($"{root}/sub")
+    let _ = Stdlib.Cli.File.createSymlink("sub", $"{root}/dir")
+    let write =
+      Stdlib.Cli.Posix.OpenFlags.wronly()
+      | Stdlib.Cli.Posix.OpenFlags.creat()
+      | Stdlib.Cli.Posix.OpenFlags.trunc()
+
+    [ ("link", 0)
+      ("link", write)
+      ("dir", Stdlib.Cli.Posix.__abiOpenDirectory()) ]
+    |> Stdlib.List.map(fun((name, flags)) ->
+      Builtin.syscallOpen($"{root}/{name}", flags, 420)
+      |> Stdlib.Result.mapError(Stdlib.Cli.Posix.__fromErrno)
+      |> kind))
+  |> Stdlib.Test.equal(
+    Ok(
+      [ Some(Stdlib.Cli.Posix.ErrorKind.FilesystemLoop)
+        Some(Stdlib.Cli.Posix.ErrorKind.FilesystemLoop)
+        Some(Stdlib.Cli.Posix.ErrorKind.NotADirectory) ]))
