@@ -468,7 +468,8 @@ let newImplsRerunPasses =
     })
 
 /// A test that only reads packages runs in a worker; its pass is reused while the store holds
-/// the same, and it runs again once anything it could read moves.
+/// the same, and it runs again once anything it could read moves. It reads through a fn value,
+/// which the analysis follows to the fn the test named.
 let storeReadingPassesFollowTheStore =
   instanceTest
     "a test that only reads packages is reused until the store moves"
@@ -482,7 +483,7 @@ let storeReadingPassesFollowTheStore =
           )
         System.IO.File.WriteAllText(
           file,
-          "test missingValueIsNone =\n  Darklang.LanguageTools.PackageManager.Value.evaluate(\n    Darklang.LanguageTools.ProgramTypes.Hash.Hash(\n      \"0000000000000000000000000000000000000000000000000000000000000000\"))\n  |> Stdlib.Test.equal(None)\n"
+          "test missingFnIsNone =\n  [ Darklang.LanguageTools.PackageManager.Function.get ]\n  |> Stdlib.List.map(fun get ->\n    get(\n      Darklang.LanguageTools.ProgramTypes.Hash.Hash(\n        \"0000000000000000000000000000000000000000000000000000000000000000\")))\n  |> Stdlib.Test.equal([ None ])\n"
         )
         do! run state [ "import"; file; "Tests.StoreRead" ]
         System.IO.File.Delete file
@@ -504,6 +505,43 @@ let storeReadingPassesFollowTheStore =
           line
           "1 test: 1 passed, 0 failed; 0 ran, 1 cached"
           "then its new pass is reused"
+        do! discardAll state
+      })
+
+/// A fn the test reaches only as a value, called inside a lambda, is part of what its cached pass
+/// depends on: changing it runs the test again.
+let passesThroughFnValuesFollowTheirCode =
+  instanceTest
+    "a change to a fn called only through a lambda reruns the test"
+    (fun state ->
+      task {
+        do! start state
+        let file =
+          System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"dark-fn-value-{System.Guid.NewGuid():N}.dark"
+          )
+        System.IO.File.WriteAllText(
+          file,
+          "let inner(n: Int64): Int64 = n + 1\n\ntest viaLambda =\n  [ inner ]\n  |> Stdlib.List.map(fun f -> f(1))\n  |> Stdlib.Test.equal([ 2 ])\n"
+        )
+        do! run state [ "import"; file; "Tests.FnValue" ]
+        System.IO.File.Delete file
+
+        let! line = summaryOf state [ "test"; "run"; "Tests.FnValue" ]
+        Expect.equal
+          line
+          "1 test: 1 passed, 0 failed; 0 ran, 1 cached"
+          "the import ran it; nothing changed, so its pass is reused"
+        do! fn state "Tests.FnValue.inner" "(n: Int64) : Int64 = (n + 2)"
+        do!
+          showsAll
+            state
+            [ "test"; "run"; "Tests.FnValue" ]
+            [ "FAIL Tests.FnValue.viaLambda"
+              "expected [2], got [3]"
+              "0 passed, 1 failed" ]
+            "the fn the lambda calls changed, so the test runs again"
         do! discardAll state
       })
 
@@ -2371,6 +2409,7 @@ let tests : List<Test> =
     testsWithoutPurityProofAlwaysRun
     newImplsRerunPasses
     storeReadingPassesFollowTheStore
+    passesThroughFnValuesFollowTheirCode
     assertionFailureMessagesAlwaysRun
     groupedTestsShowTheirGroup
     tableRowsAreTests

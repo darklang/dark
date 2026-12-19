@@ -32,8 +32,13 @@ type Analysis =
   {
     calls : List<CallSite>
     returnValue : Argument
-    /// True when every call and value can be resolved statically.
+    /// True when every call and value can be resolved statically, apart from `callsValues`.
     complete : bool
+    /// True when this calls a fn value it can't name: a record field, a call's result, a
+    /// partial application. What runs there is code some walk made into a value, so a walk that
+    /// sees every way in (`Requirements.forClosedExpression`) has already counted it; any other
+    /// walk can't tell, and is incomplete.
+    callsValues : bool
     /// True when this function passes one of its function parameters to code
     /// that may call it, so the caller must supply the missing permissions.
     escapesOwnCallback : bool
@@ -70,18 +75,23 @@ type Analysis =
 /// Version 8 follows a reference to a package value through the value's body
 /// rather than its stored result, which a value has only once it is read.
 /// Version 9 treats a reference to a secret as complete: it is a handle, not code.
-let analysisVersion = 9
+/// Version 10 treats a reference to a builtin value as complete: it is a constant the runtime
+/// holds (`Bytes.empty`, `SCM.Branch.mainBranchId`), data with no code in it.
+let analysisVersion = 10
 
 module private Analysis =
   let empty : Analysis =
     { calls = []
       returnValue = Argument.Unknown
       complete = true
+      callsValues = false
       escapesOwnCallback = false
       defersToTypeParam = false
       calledWithoutBounds = Set.empty }
 
   let unresolved : Analysis = { empty with complete = false }
+
+  let valueCall : Analysis = { empty with callsValues = true }
 
   /// Knowable from the call site, but not from here.
   let callbackEscape : Analysis = { empty with escapesOwnCallback = true }
@@ -93,6 +103,7 @@ module private Analysis =
     { calls = List.append left.calls right.calls
       returnValue = Argument.Unknown
       complete = left.complete && right.complete
+      callsValues = left.callsValues || right.callsValues
       escapesOwnCallback = left.escapesOwnCallback || right.escapesOwnCallback
       defersToTypeParam = left.defersToTypeParam || right.defersToTypeParam
       calledWithoutBounds =
@@ -318,7 +329,7 @@ let private analyzeWith
         isCallback (Map.tryFind name env) || Set.contains name locals
         ->
         ()
-      | _ -> note Analysis.unresolved
+      | _ -> note Analysis.valueCall
       visit fnExpr |> ignore<Argument>
       arguments |> NEList.toList |> List.iter (fun e -> visit e |> ignore<Argument>)
       Argument.Unknown
@@ -350,7 +361,7 @@ let private analyzeWith
             if
               not (isCallback (Map.tryFind name env) || Set.contains name locals)
             then
-              note Analysis.unresolved
+              note Analysis.valueCall
             arguments |> List.iter (fun e -> visit e |> ignore<Argument>)
             Argument.Unknown
           | PT.EPipeEnum(_, _, _, fields) ->
@@ -361,7 +372,8 @@ let private analyzeWith
       Set.contains value followedValues
       ->
       Argument.Unknown
-    | PT.EValue(_, { resolved = Ok { name = PT.FQValueName.Secret _ } }) ->
+    | PT.EValue(_, { resolved = Ok { name = PT.FQValueName.Secret _ } })
+    | PT.EValue(_, { resolved = Ok { name = PT.FQValueName.Builtin _ } }) ->
       Argument.Unknown
     | PT.EValue _ ->
       // A value the caller does not follow could hand back any code.
@@ -587,7 +599,11 @@ module Requirements =
   /// incomplete: the caller has already accounted for the callables it hands it. A list op
   /// deciding whether to spread does this, since it checks the arguments it applies the root to.
   /// A bound implementation the caller owes is still incomplete.
-  let forExpressionWith
+  ///
+  /// With `closedWorld`, a call through a fn value (`callsValues`) does not make it incomplete
+  /// either: see `forClosedExpression`.
+  let private requirements
+    (closedWorld : bool)
     (callbacksSupplied : bool)
     // Keyed by full builtin identity (name, version): two versions of a builtin
     // can carry different effects, and collapsing them by name alone would let a
@@ -610,7 +626,11 @@ module Requirements =
     and visitCalls (w : Walk) (calls : Analysis) : Walk =
       // `calls.escapesOwnCallback` is deliberately not consulted here; see the
       // note on the field and on this module. Only the body's own is checked.
-      let w = if calls.complete then w else incomplete w
+      let w =
+        if calls.complete && (closedWorld || not calls.callsValues) then
+          w
+        else
+          incomplete w
       calls.names
       |> List.fold
         (fun w called ->
@@ -642,6 +662,27 @@ module Requirements =
     { requiredEffects =
         effectPaths callEffectsFor closure body |> Map.keys |> Set.ofList
       complete = walked.complete && not owesCaller }
+
+  /// See `requirements`.
+  let forExpressionWith
+    (callbacksSupplied : bool)
+    (callEffectsFor : string * int -> Option<Set<E.Effect>>)
+    (closure : Closure)
+    (body : Analysis)
+    : Result =
+    requirements false callbacksSupplied callEffectsFor closure body
+
+  /// The requirements of a body that takes nothing in, such as a test: every fn value it can
+  /// call was made by code this walk visits (a lambda, a fn named as a value, a partial
+  /// application of one), whose calls are already counted, so calling one through a field or a
+  /// call's result adds nothing unknown. That holds only if <param callEffectsFor> answers
+  /// `None` for any builtin that hands back or runs code it picks itself.
+  let forClosedExpression
+    (callEffectsFor : string * int -> Option<Set<E.Effect>>)
+    (closure : Closure)
+    (body : Analysis)
+    : Result =
+    requirements true false callEffectsFor closure body
 
   /// `forExpressionWith`, for a body whose callbacks nobody has accounted for.
   let forExpression

@@ -441,7 +441,9 @@ module HandleCommand =
     let analyzed = List.length loaded
     let missing = List.length bodies - analyzed
     let incomplete =
-      loaded |> List.filter (fun (_, (a, _)) -> not a.complete) |> List.length
+      loaded
+      |> List.filter (fun (_, (a, _)) -> not a.complete || a.callsValues)
+      |> List.length
 
     // A body's own references, by kind. `CallGraph.analyze` walks the PT expression, lambda
     // bodies and dictionary keys included, which is the same walk the permission analyzer

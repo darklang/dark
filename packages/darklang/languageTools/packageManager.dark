@@ -409,7 +409,7 @@ module Test =
 
 
   /// Conservative answer to when a passing result is reusable, one answer per hash,
-  /// in order. Dynamic calls are never treated as cache-safe.
+  /// in order. A call through a fn value is followed to the code the test made it from.
   let cacheSafety(hashes: List<ProgramTypes.Hash>): List<CacheSafety> =
     Builtin.pmTestsAreCacheSafe(hashes)
 
