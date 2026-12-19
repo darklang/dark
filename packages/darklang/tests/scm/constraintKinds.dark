@@ -82,3 +82,13 @@ module RivalPairs =
     SCM.Constraints.rivalPairs(
       [ ("List<'a>", "generic"), ("List<Int64>", "specific") ])
     |> Test.equal([])
+
+
+  test primitiveSelfTypesKeyByName =
+    SCM.Constraints.typeKey(
+      SCM.Branch.mainBranchId,
+      LanguageTools.RuntimeTypes.TypeReference.TDict(
+        LanguageTools.RuntimeTypes.TypeReference.TString,
+        LanguageTools.RuntimeTypes.TypeReference.TList(
+          LanguageTools.RuntimeTypes.TypeReference.TVariable("a"))))
+    |> Test.equal("Dict<String, List<'a>>")

@@ -316,21 +316,50 @@ let testRowsWith(
   plain: String -> 'a,
   linked: (String, String, String, LanguageTools.ProgramTypes.ItemLocation) -> 'a)
   : List<'a> =
-  let depSets = Query.loadDeprecationSets(branchId)
-  let tests =
-    dependents
-    |> List.filter(fun((hash, loc, depKind)) ->
-      depKind == LanguageTools.ProgramTypes.ItemKind.Test
-      && Bool.not(Query.isDeprecatedAtLocation(depSets, loc, hash)))
-    |> List.sortBy(fun((_, loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
+  let tests = liveTests(branchId, dependents)
+  let outcomes = Test.lastOutcomes(branchId, tests |> List.map(fun((hash, _, _)) -> hash))
+  testRowsFor(tests, outcomes, cmdPrefix, heading, plain, linked)
 
+
+/// The tests among <param dependents>, deprecated ones left out, by name.
+let liveTests(
+  branchId: Uuid,
+  dependents:
+    List<
+      (LanguageTools.ProgramTypes.Hash *
+       LanguageTools.ProgramTypes.ItemLocation *
+       LanguageTools.ProgramTypes.ItemKind)>)
+  : List<
+  (LanguageTools.ProgramTypes.Hash *
+   LanguageTools.ProgramTypes.ItemLocation *
+   LanguageTools.ProgramTypes.ItemKind)> =
+  let depSets = Query.loadDeprecationSets(branchId)
+  dependents
+  |> List.filter(fun((hash, loc, depKind)) ->
+    depKind == LanguageTools.ProgramTypes.ItemKind.Test
+    && Bool.not(Query.isDeprecatedAtLocation(depSets, loc, hash)))
+  |> List.sortBy(fun((_, loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
+
+
+/// <fn testRowsWith>, from <fn liveTests> and their last outcomes, which the caller already read.
+let testRowsFor(
+  tests:
+    List<
+      (LanguageTools.ProgramTypes.Hash *
+       LanguageTools.ProgramTypes.ItemLocation *
+       LanguageTools.ProgramTypes.ItemKind)>,
+  outcomes: List<Option<Test.Summary>>,
+  cmdPrefix: String,
+  heading: String,
+  plain: String -> 'a,
+  linked: (String, String, String, LanguageTools.ProgramTypes.ItemLocation) -> 'a)
+  : List<'a> =
   match tests with
   | [] -> []
   | _ ->
     let passMark = Cli.UI.Colors.success("✓")
     let failMark = Cli.UI.Colors.error("✗")
     let noResult = Cli.UI.Colors.dimText("no result for this build")
-    let outcomes = Test.lastOutcomes(branchId, tests |> List.map(fun((hash, _, _)) -> hash))
     let rows =
       List.zipShortest(tests, outcomes)
       |> List.map(fun(((_, loc, _), outcome)) ->

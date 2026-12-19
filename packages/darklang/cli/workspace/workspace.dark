@@ -118,39 +118,43 @@ let tabShown(state: State, tabs: List<Peek>, at: Int64): State =
     { state.onboarding.workspace with tabs = tabs, tabAt = index, folded = false })
 
 
-/// Escape character that starts a terminal styling sequence.
-val handleEsc = "\e"
-
-
-/// Find where <param n> visible characters end, keeping each escape sequence together, and where the
-/// last escape sequence before that point starts and ends.
-let splitAt(
-  chars: List<Char>,
-  n: Int64,
-  i: Int64,
-  seen: Int64,
-  escStart: Option<Int64>,
-  last: (Int64 * Int64))
-  : (Int64 * (Int64 * Int64)) =
-  match escStart, chars with
-  | None, _ when seen >= n -> (i, last)
-  | _, [] -> (i, last)
-  | Some(from), [c, ...rest] ->
-    if Char.isLetter(c) then
-      splitAt(rest, n, i + 1, seen, None, (from, i + 1))
-    else
-      splitAt(rest, n, i + 1, seen, escStart, last)
-  | None, [c, ...rest] ->
-    if String.fromChar(c) == handleEsc then
-      splitAt(rest, n, i + 1, seen, Some(i), last)
-    else
-      splitAt(rest, n, i + 1, seen + 1, None, last)
+/// An escape sequence as the wrap reads one: the escape character, then everything up to and
+/// including the first letter, or to the end of the text if no letter comes.
+val handleEscape = Regex.ofPattern("\e\\P{L}*(\\p{L})?")
 
 
 /// Split <param styled> after <param n> visible characters and return both parts
-/// along with the last color before the split.
+/// along with the last color before the split. Escape sequences stay whole and do not count.
 let splitStyled(styled: String, n: Int64): (String * String * String) =
-  let (cut, (colorFrom, colorTo)) = splitAt(String.toList(styled), n, 0, 0, None, (0, 0))
+  let escapes =
+    match Regex.scan(styled, handleEscape, Regex.Limit.All, Regex.Collect.Matches) with
+    | Ok((_, matches)) -> matches
+    | Error(_) -> []
+
+  // (where the cut is, once found; visible characters so far; where the last escape ended; the
+  // last complete escape)
+  let (found, seen, at, (colorFrom, colorTo)) =
+    escapes
+    |> List.fold((None, 0, 0, (0, 0)), fun((found, seen, at, last), m) ->
+      match found with
+      | Some(_) -> (found, seen, at, last)
+      | None ->
+        let visible = m.range.start - at
+        if seen + visible >= n then
+          (Some(at + n - seen), seen, at, last)
+        else
+          let complete =
+            match m.captures with
+            | [Some(_)] -> (m.range.start, m.range.end)
+            | _ -> last
+
+          (None, seen + visible, m.range.end, complete))
+
+  let cut =
+    match found with
+    | Some(c) -> c
+    | None -> min(String.length(styled), at + n - seen)
+
   let color = String.slice(styled, colorFrom, colorTo) |> Result.withDefault("")
   (String.first(styled, cut), String.dropFirst(styled, cut), color)
 
@@ -210,11 +214,13 @@ let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<(String 
           let (head, tail, color) = splitStyled(text, cut)
           // Skip the space at the line break.
           let rest =
-            if Option.isSome(spaceAt) then
+            if Option.isNone(spaceAt) then
+              tail
+            else if String.startsWith(tail, " ") then
+              String.dropFirst(tail, 1)
+            else
               let (_space, after, _c) = splitStyled(tail, 1)
               after
-            else
-              tail
 
           List.prepend(
             rec(prefix + color + rest, false, guard - 1),
@@ -233,25 +239,43 @@ let panelRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region 
     { region with left = body.left + body.cols - cols, cols = cols }
 
 
+/// The rows one line of a page wraps to at <param cols>, each with its offset into the line.
+let panelLineRows(peek: Peek, cols: Int64, line: PanelLine): List<(String * Int64)> =
+  if String.length(line.text) <= cols then
+    [ (line.text, 0) ]
+  else if peek.kind == "help" then
+    wrapHanging(line.text, cols)
+  else
+    wrapLineUnder(line.text, cols, None)
+
+
 /// Drawing takes just the displayed text. Clicks also need the original line and offset.
 let panelRowsWith(peek: Peek, width: Int64, project: (PanelLine, String, Int64) -> 'a): List<'a> =
   let cols = max(20, width - 3)
   peek.lines
   |> listFlatMap(fun line ->
-    if String.length(line.text) <= cols then
-      [ project(line, line.text, 0) ]
-    else
-      let parts =
-        if peek.kind == "help" then
-          wrapHanging(line.text, cols)
-        else
-          wrapLineUnder(line.text, cols, None)
-
-      List.map(parts, fun((text, offset)) -> project(line, text, offset)))
+    panelLineRows(peek, cols, line) |> List.map(fun((text, offset)) -> project(line, text, offset)))
 
 
 let panelRowsAt(peek: Peek, width: Int64): List<String> =
   panelRowsWith(peek, width, fun(_line, text, _offset) -> text)
+
+
+/// <fn panelRowsAt>, stopping at the line that reaches <param want> rows. Lines past it are not
+/// wrapped, so fewer than <param want> rows means the page ended.
+let panelRowsUpTo(peek: Peek, width: Int64, want: Int64): List<String> =
+  let cols = max(20, width - 3)
+  let take(lines: List<PanelLine>, taken: List<List<String>>, count: Int64): List<String> =
+    match lines with
+    | [line, ...rest] when count < want ->
+      let rows = panelLineRows(peek, cols, line) |> List.map(fun((text, _)) -> text)
+      take(rest, List.prepend(taken, rows), count + List.length(rows))
+    | _ ->
+      taken
+      |> List.reverse
+      |> List.flatten
+
+  take(peek.lines, [], 0)
 
 
 let panelPage(state: State, peek: Peek): List<String> =
@@ -1876,7 +1900,8 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
 
   let tabs = tabsText + keys
   let rows = max(0, region.rows - 2)
-  let drawn = panelRowsAt(peek, region.cols)
+  // One row past the window is enough to know there is more below.
+  let drawn = panelRowsUpTo(peek, region.cols, peek.scroll + rows + 1)
   let total = List.length(drawn)
   let scroll = panelScroll(peek.scroll, total, 0)
   let above = scroll > 0

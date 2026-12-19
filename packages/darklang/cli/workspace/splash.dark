@@ -76,12 +76,26 @@ let splashMarkRows(pixels: List<String>): List<String> =
     | _ -> "")
 
 
+/// The logos as terminal rows. They never change, so they are built once, not per frame.
+val splashLogoLarge = splashMarkRows(splashMarkLarge)
+
+
+val splashLogoSmall = splashMarkRows(splashMarkSmall)
+
+
 /// Starter commands and their descriptions.
 val splashItems =
   [ ("tour", "a short tour, one step at a time")
     ("docs", "the language, by topic")
     ("help", "every command, and what it does")
     ("fn", "make a function: name, parameters, body") ]
+
+
+/// The widest command and description together.
+val splashItemsWidest =
+  splashItems
+  |> List.map(fun((l, w)) -> String.displayWidth(l) + String.displayWidth(w))
+  |> List.fold(0, fun(a, b) -> max(a, b))
 
 
 /// Maximum width of the command list.
@@ -141,12 +155,7 @@ let splashItemText(i: Int64, pick: Int64, cols: Int64): String =
   let lead = if picked then Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "▸ ") else "  "
   let name = if picked then Cli.UI.Colors.boldText(line) else line
   let used = 2 + String.displayWidth(line)
-  let widest =
-    splashItems
-    |> List.map(fun((l, w)) -> String.displayWidth(l) + String.displayWidth(w))
-    |> List.fold(0, fun(a, b) -> max(a, b))
-
-  let whyShown = if cols - 4 >= widest then why else ""
+  let whyShown = if cols - 4 >= splashItemsWidest then why else ""
   let gap = max(1, cols - used - String.displayWidth(whyShown))
   let text = lead + name + String.padEnd("", ' ', gap) + Cli.UI.Colors.dimText(whyShown)
   if picked then withShade(backgroundShade, text, cols) else text
@@ -166,8 +175,10 @@ let splashRows(state: State, inner: Cli.UI.Layout.Region, promptRow: Int64): Lis
       (text, max(0, (cols - Cli.Tui.Text.styledWidth(text)) / 2), None)
 
     let blank = ("", 0, None)
-    let mark(pixels: List<String>): List<(String * Int64 * Option<Int64>)> =
-      splashMarkRows(pixels) |> List.map(fun l -> centred(l))
+    // Every row of a logo is as wide as its pixel rows.
+    let mark(pixels: List<String>, logo: List<String>): List<(String * Int64 * Option<Int64>)> =
+      let col = max(0, (cols - String.length(List.head(pixels) |> Option.withDefault(""))) / 2)
+      logo |> List.map(fun l -> (l, col, None))
 
     let label =
       (
@@ -193,14 +204,22 @@ let splashRows(state: State, inner: Cli.UI.Layout.Region, promptRow: Int64): Lis
           cols))
 
     let rest = List.flatten([ [ label ], items, [ blank, keys ] ])
-    let large = List.flatten([ mark(splashMarkLarge), [ blank ], rest ])
-    let small = List.flatten([ mark(splashMarkSmall), [ blank ], rest ])
     let first = promptRow + 2
     let room = inner.rows - first
+    let withLogo(pixels: List<String>, logo: List<String>): List<(String * Int64 * Option<Int64>)> =
+      List.flatten([ mark(pixels, logo), [ blank ], rest ])
+
     let lines =
-      [ large, small, rest, items ]
-      |> List.findFirst(fun choice -> List.length(choice) <= room)
-      |> Option.withDefault([])
+      if List.length(splashLogoLarge) + 1 + List.length(rest) <= room then
+        withLogo(splashMarkLarge, splashLogoLarge)
+      else if List.length(splashLogoSmall) + 1 + List.length(rest) <= room then
+        withLogo(splashMarkSmall, splashLogoSmall)
+      else if List.length(rest) <= room then
+        rest
+      else if List.length(items) <= room then
+        items
+      else
+        []
 
     // Centre vertically without covering the prompt.
     let top = max(first, (inner.rows - List.length(lines)) / 2)

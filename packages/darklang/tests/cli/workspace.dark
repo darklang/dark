@@ -3875,6 +3875,31 @@ test workspaceSplitStyledKeepsColors =
       Cli.Workspace.splitStyled("ab", 0) |> Test.equal(("", "ab", "")) ])
 
 
+// The panel wraps only the lines it draws, and the rows it wraps match the whole page's.
+test workspacePanelRowsUpToMatchesThePage =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let ref =
+    Cli.Workspace.Reference
+      { modules = [ "Darklang", "Stdlib", "List" ], name = "map", kind = "fn" }
+
+  match (Cli.Workspace.showItem(start, ref)).peek with
+  | Some(page) ->
+    let all = Cli.Workspace.panelRowsAt(page, 44)
+    let some = Cli.Workspace.panelRowsUpTo(page, 44, 5)
+    Test.all(
+      [ List.length(some) >= 5 |> Test.equal(true)
+
+        List.length(some) < List.length(all) |> Test.equal(true)
+
+        some |> Test.equal(List.take(all, List.length(some)))
+
+        Cli.Workspace.panelRowsUpTo(page, 44, List.length(all) + 10)
+        |> Test.equal(all) ])
+  | None -> Test.fail("List.map did not open")
+
+
 // In wide panels, the run list shifts the source links to the right.
 // Inline results must stay clear of the next line of code.
 test workspaceRunsBesideTheSource =
