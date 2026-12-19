@@ -6,7 +6,8 @@
 # `dark compile` builds a package fn into an executable, and Stdlib and LanguageTools code should
 # stay something it can build. scripts/compiler/compilability-baseline.txt names their fns that
 # don't compile; this fails when one it does not name stops compiling, and names each with what
-# it reaches. The check reads code and runs the type checker, without darkc: about half a minute.
+# it reaches. The check reads code and runs the type checker, and asks the pinned darkc which
+# builtins it has (the darkc in rundir/compiler/<pin>): about half a minute.
 #
 # Gate, not an F#/.dark test: it asks the built binary about the whole store.
 gate_compilability() {
@@ -14,9 +15,11 @@ gate_compilability() {
 
   CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
   ROOT=$(realpath -m rundir/compilability)
-  rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang/logs"
+  rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang/logs" rundir/compiler
   scripts/testing/_copy-store "$ROOT/.darklang/data.db"
   sqlite3 "$ROOT/.darklang/data.db" 'DELETE FROM config_v0;'
+  # where dark looks for darkc: ~/.darklang/compiler/<pin>
+  ln -s "$PWD/rundir/compiler" "$ROOT/.darklang/compiler"
 
   scripts/compiler/compilability --cli "$CLI" --home "$ROOT" --check
 }
