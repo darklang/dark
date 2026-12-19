@@ -16,70 +16,7 @@ let private checkCodepoint (pred : System.Text.Rune -> bool) (cp : uint32) : boo
 
 
 let fns () : List<BuiltInFn> =
-  [ { name = fn "charIsLessThan" 0
-      typeParams = []
-      parameters = [ Param.make "c1" TChar ""; Param.make "c2" TChar "" ]
-      returnType = TBool
-      description =
-        "Return whether <param c1> sorts before <param c2>, by code point"
-      fn =
-        function
-        | _, _, _, [| DChar c1; DChar c2 |] ->
-          String.compareByCodepoint c1 c2 < 0 |> DBool
-        | _ -> incorrectArgs ()
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "charIsLessThanOrEqualTo" 0
-      typeParams = []
-      parameters = [ Param.make "c1" TChar ""; Param.make "c2" TChar "" ]
-      returnType = TBool
-      description =
-        "Return whether <param c1> sorts before or equal to <param c2>, by code point"
-      fn =
-        function
-        | _, _, _, [| DChar c1; DChar c2 |] ->
-          String.compareByCodepoint c1 c2 <= 0 |> DBool
-        | _ -> incorrectArgs ()
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "charIsGreaterThan" 0
-      typeParams = []
-      parameters = [ Param.make "c1" TChar ""; Param.make "c2" TChar "" ]
-      returnType = TBool
-      description = "Return whether <param c1> sorts after <param c2>, by code point"
-      fn =
-        function
-        | _, _, _, [| DChar c1; DChar c2 |] ->
-          String.compareByCodepoint c1 c2 > 0 |> DBool
-        | _ -> incorrectArgs ()
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "charIsGreaterThanOrEqualTo" 0
-      typeParams = []
-      parameters = [ Param.make "c1" TChar ""; Param.make "c2" TChar "" ]
-      returnType = TBool
-      description =
-        "Return whether <param c1> sorts after or equal to <param c2>, by code point"
-      fn =
-        function
-        | _, _, _, [| DChar c1; DChar c2 |] ->
-          String.compareByCodepoint c1 c2 >= 0 |> DBool
-        | _ -> incorrectArgs ()
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "charToString" 0
+  [ { name = fn "charToString" 0
       typeParams = []
       parameters = [ Param.make "c" TChar "" ]
       returnType = TString

@@ -30,7 +30,8 @@ let isUppercase(c: Char): Bool =
 
 /// Return whether <param c> is a digit (that is, the digits 0-9)
 let isDigit(c: Char): Bool =
-  isGreaterThanOrEqualTo(c, '0') && isLessThanOrEqualTo(c, '9')
+  let s = $"{c}"
+  String.compare(s, "0") >= 0 && String.compare(s, "9") <= 0
 
 
 /// Return whether the first scalar in <param c> is a Unicode letter.
@@ -56,8 +57,9 @@ let isAlphanumeric(c: Char): Bool =
 
 /// Return whether <param c> is an ASCII letter
 let isASCIILetter(c: Char): Bool =
-  isGreaterThanOrEqualTo(c, 'a') && isLessThanOrEqualTo(c, 'z')
-  || isGreaterThanOrEqualTo(c, 'A') && isLessThanOrEqualTo(c, 'Z')
+  let s = $"{c}"
+  String.compare(s, "a") >= 0 && String.compare(s, "z") <= 0
+  || String.compare(s, "A") >= 0 && String.compare(s, "Z") <= 0
 
 
 /// Return whether <param c> is a valid ASCII character
@@ -77,22 +79,22 @@ let toAsciiCode(c: Char): Option<UInt8> =
 
 /// Return whether <param c1> sorts before <param c2>, by code point
 let isLessThan(c1: Char, c2: Char): Bool =
-  Builtin.charIsLessThan(c1, c2)
+  String.compare($"{c1}", $"{c2}") < 0
 
 
 /// Return whether <param c1> sorts before or equal to <param c2>, by code point
 let isLessThanOrEqualTo(c1: Char, c2: Char): Bool =
-  Builtin.charIsLessThanOrEqualTo(c1, c2)
+  String.compare($"{c1}", $"{c2}") <= 0
 
 
 /// Return whether <param c1> sorts after <param c2>, by code point
 let isGreaterThan(c1: Char, c2: Char): Bool =
-  Builtin.charIsGreaterThan(c1, c2)
+  String.compare($"{c1}", $"{c2}") > 0
 
 
 /// Return whether <param c1> sorts after or equal to <param c2>, by code point
 let isGreaterThanOrEqualTo(c1: Char, c2: Char): Bool =
-  Builtin.charIsGreaterThanOrEqualTo(c1, c2)
+  String.compare($"{c1}", $"{c2}") >= 0
 
 
 /// `a < b` on Chars: by code point, the rule the four comparisons above use.
