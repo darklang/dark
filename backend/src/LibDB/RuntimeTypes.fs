@@ -236,8 +236,8 @@ module Fn =
   /// code; they are not a separate READ, because one query is simpler than two and the table is
   /// small.
   ///
-  /// The symbols are NULL for a function written before the column existed, and for a body with
-  /// no calls in it. Both come back empty, which shows no values and runs exactly the same.
+  /// The symbols are NULL for a body with no calls in it, which comes back empty: it shows no
+  /// values and runs exactly the same.
   let get (store : Store) (hash : Hash) : Option<RT.PackageFn.PackageFn> =
     let (Hash hashStr) = hash
     Telemetry.count "pkg.fn.get"

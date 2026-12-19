@@ -67,3 +67,9 @@ notes/
 # Python bytecode, from the build scripts.
 __pycache__/
 *.pyc
+
+# What the op golden and persisted-format tests write when this build differs
+backend/testfiles/data/package-ops.actual
+backend/testfiles/persisted-formats.actual
+backend/testfiles/data/package-ops.readable.actual.txt
+backend/testfiles/serialization-corpus/*/*.actual.txt

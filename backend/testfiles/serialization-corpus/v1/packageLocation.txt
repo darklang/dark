@@ -1,0 +1,37 @@
+## packageLocation[0]
+Module { owner = "MyOrg"
+         modules = [] }
+
+## packageLocation[1]
+Module { owner = "Test"
+         modules = ["Nested"; "Module"] }
+
+## packageLocation[2]
+Fn { owner = "Darklang"
+     modules = ["Stdlib"; "List"]
+     name = "map" }
+
+## packageLocation[3]
+Type { owner = "Darklang"
+       modules = ["Stdlib"; "List"]
+       name = "map" }
+
+## packageLocation[4]
+Value { owner = "Test"
+        modules = ["Nested"; "Module"]
+        name = "value" }
+
+## packageLocation[5]
+Trait { owner = "MyOrg"
+        modules = []
+        name = "helper" }
+
+## packageLocation[6]
+TraitImpl { owner = "Darklang"
+            modules = ["Stdlib"; "List"]
+            name = "map" }
+
+## packageLocation[7]
+Test { owner = "Darklang"
+       modules = ["Stdlib"; "List"]
+       name = "map" }

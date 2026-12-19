@@ -1,0 +1,18 @@
+## ptTraitImpl[0]
+{ hash = Hash "impl-convert-list"
+  trait_ = { originalName = []
+             resolved = Ok { name = Package (Hash "trait-convert")
+                             location = None } }
+  traitTypeArgs = [TBigInt]
+  self = TList (TVariable "a")
+  typeParams = ["a"]
+  bounds =
+   [{ param = "a"
+      trait_ = { trait_ = { originalName = []
+                            resolved = Ok { name = Package (Hash "trait-show")
+                                            location = None } }
+                 typeArgs = [] } }]
+  methods = [("convert", { originalName = []
+                           resolved = Ok { name = Package (Hash "fn-convert")
+                                           location = None } })]
+  description = "an impl" }

@@ -1,0 +1,57 @@
+## ptPackageType[0]
+{ hash = Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+  declaration =
+   { typeParams = ["a"]
+     bounds = []
+     definition =
+      Enum
+        { head = { name = "caseA"
+                   fields = []
+                   description = "" }
+          tail =
+           [{ name = "caseB"
+              fields =
+               [{ typ =
+                   TTuple
+                     (TInt64, TFloat64,
+                      [TFloat32; TBool; TUnit; TUInt64; TInt8; TUInt8; TInt16;
+                       TUInt16; TInt32; TUInt32; TInt128; TUInt128; TBigInt;
+                       TString; TList TInt64; TTuple (TBool, TBool, [TBool]);
+                       TDict (TString, TBool);
+                       TCustomType
+                         ({ originalName = []
+                            resolved =
+                             Ok
+                               { name =
+                                  Package
+                                    (Hash
+                                       "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                 location = None } }, [TBool]);
+                       TCustomType
+                         ({ originalName = []
+                            resolved =
+                             Ok
+                               { name =
+                                  Package
+                                    (Hash
+                                       "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                 location = None } }, [TBool]); TVariable "test";
+                       TFn ({ head = TBool
+                              tail = [] }, TBool)])
+                  label = Some "i"
+                  description = "" }]
+              description = "" }] } }
+  description = "test" }
+
+## ptPackageType[1]
+{ hash = Hash "bounded-type"
+  declaration =
+   { typeParams = ["a"]
+     bounds =
+      [{ param = "a"
+         trait_ = { trait_ = { originalName = []
+                               resolved = Ok { name = Package (Hash "trait-ord")
+                                               location = None } }
+                    typeArgs = [] } }]
+     definition = Alias (TList (TVariable "a")) }
+  description = "bounded" }

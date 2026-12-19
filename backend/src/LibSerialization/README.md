@@ -16,7 +16,8 @@ The following changes are likely safe, and require very minor rework
 - remove a field from a record (do not change the index of the other fields)
 - adding a new variant at the end of an Enum
 
-The following changes are likely unsafe (and would require migrating data):
+The following changes are likely unsafe, and need a `BaseFormat.CurrentVersion` bump with a reader
+kept for the version before, which the upgrade on open uses to rewrite each op (`docs/upgrades.md`):
 - adding a new variant to an Enum that is not at the end
 - removing a variant in an Enum that is not at the end
 - reorder variants in an Enum

@@ -257,16 +257,6 @@ module HandleCommand =
     with ex ->
       Error $"Export failed: {ex.Message}"
 
-  let listMigrations () : Result<unit, string> =
-    try
-      print
-        "`migrations list` is gone — the schema lives in migrations/schema/ now and \
-         it kill-and-fills on hash change. Run `migrations run` to \
-         apply (or no-op if up-to-date)."
-      Ok()
-    with ex ->
-      Error $"Failed to list migrations: {ex.Message}"
-
   /// The PRODUCT's builtins. `Builtins.all ()` also carries `TestUtils.LibTest`, which no
   /// shipped code may name.
   let private productBuiltins () =
@@ -694,6 +684,59 @@ module HandleCommand =
       else
         Error "the kernel and the store disagree (see the two lists above)"
 
+  /// Read a COPY of a real store (`scripts/testing/check-real-stores`): every op decodes and is
+  /// at the id its content hashes to, and every stored item reads and is at its own hash. Changes
+  /// nothing.
+  let checkStore (home : string) : Result<unit, string> =
+    let store = Store.at home
+    let ops =
+      Sql.query store "SELECT id, op_blob FROM package_ops"
+      |> Sql.executeRows (fun r -> r.uuid "id", r.bytes "op_blob")
+    let unreadable, moved =
+      ops
+      |> List.fold
+        (fun (unreadable, moved) (id, blob) ->
+          match BS.PT.PackageOp.tryDeserialize id blob with
+          | None -> (id :: unreadable, moved)
+          | Some op when LibDB.Inserts.computeOpHash op <> id ->
+            (unreadable, id :: moved)
+          | Some _ -> (unreadable, moved))
+        ([], [])
+    let itemsAtTheirHash (table : string) (hashOf : string -> byte[] -> string) =
+      Sql.query store $"SELECT hash, pt_def FROM {table}"
+      |> Sql.executeRows (fun r -> r.string "hash", r.bytes "pt_def")
+      |> List.filter (fun (hash, bytes) ->
+        try
+          hashOf hash bytes <> hash
+        with _ ->
+          true)
+      |> List.map fst
+    let h (Hash hash) = hash
+    let items =
+      [ "package_types", (fun k b -> h (BS.PT.PackageType.deserialize k b).hash)
+        "package_values", (fun k b -> h (BS.PT.PackageValue.deserialize k b).hash)
+        "package_functions", (fun k b -> h (BS.PT.PackageFn.deserialize k b).hash)
+        "package_traits", (fun k b -> h (BS.PT.Trait.deserialize k b).hash)
+        "package_trait_impls", (fun k b -> h (BS.PT.TraitImpl.deserialize k b).hash)
+        "package_tests", (fun k b -> h (BS.PT.PackageTest.deserialize k b).hash)
+        "package_secrets", (fun k b -> h (BS.PT.PackageSecret.deserialize k b).hash) ]
+      |> List.collect (fun (table, hashOf) ->
+        itemsAtTheirHash table hashOf |> List.map (fun hash -> $"{table} {hash}"))
+    let show (ids : List<string>) =
+      ids |> List.truncate 10 |> List.map (fun id -> $"  {id}") |> String.concat "\n"
+    print
+      $"{List.length ops} ops: {List.length unreadable} don't decode, {List.length moved} aren't at their hash"
+    print $"{List.length items} stored items don't read or aren't at their hash"
+    match unreadable, moved, items with
+    | [], [], [] -> Ok()
+    | _ ->
+      [ show (unreadable |> List.map string)
+        show (moved |> List.map string)
+        show items ]
+      |> List.filter ((<>) "")
+      |> String.concat "\n"
+      |> Error
+
   let sweepBytes (store : Store) : Result<unit, string> =
     try
       print "Sweeping orphan package_blobs..."
@@ -748,8 +791,10 @@ let main (args : string[]) : int =
         "bringing the schema up to date"
         (HandleCommand.runMigrations store)
 
-    | [ "migrations"; "list" ] ->
-      handleCommand "listing available migrations" (HandleCommand.listMigrations ())
+    | [ "check-store"; home ] ->
+      handleCommand
+        $"Checking the store under {home}"
+        (HandleCommand.checkStore home)
 
     | [ "export-seed"; outputPath ] ->
       handleCommand
@@ -807,7 +852,6 @@ let main (args : string[]) : int =
       print "  reload-packages"
       print "  apply-package-edits [--branch <name> <commit-message>]"
       print "  migrations run"
-      print "  migrations list"
       print "  export-seed <output-path> [<commit>]"
       print "  pm-sweep-blobs"
       print "  reachability"

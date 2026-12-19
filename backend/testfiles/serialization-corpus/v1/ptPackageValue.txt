@@ -1,0 +1,15 @@
+## ptPackageValue[0]
+{ hash = Hash ""
+  description = "test"
+  typ = None
+  body =
+   ETuple
+     (123UL, EInt64 (123UL, 314L), EBool (123UL, true),
+      [EString (123UL, [StringText "string"]); EUnit 123UL;
+       EFloat64 (123UL, Positive, "3", "14");
+       EFloat32 (123UL, Positive, "3", "14"); EDecimal (123UL, -0.050M);
+       EChar (123UL, "c"); EUnit 123UL; EUInt64 (123UL, 3UL); EInt8 (123UL, 4y);
+       EUInt8 (123UL, 3uy); EInt16 (123UL, 4s); EUInt16 (123UL, 3us);
+       EInt32 (123UL, 4); EUInt32 (123UL, 3u); EInt128 (123UL, -1);
+       EUInt128 (123UL, 1); EBigInt (123UL, 5);
+       EBigInt (123UL, 123456789012345678901234567890)]) }

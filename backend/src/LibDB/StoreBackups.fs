@@ -115,11 +115,6 @@ let private take (dbPath : string) (kind : string) : Result<Backup, string> =
 /// `dark backups now`.
 let create (dbPath : string) : Result<Backup, string> = take dbPath "manual"
 
-/// The copy taken before a store older than the layered shape is reset (`Releases.resetIfOlderShape`).
-/// Always a new one: the reset drops the store's packages, branches and commits.
-let beforeReset (dbPath : string) : Result<Backup, string> =
-  take dbPath "before-layers"
-
 let private dailyPrefix = "data.db.daily-"
 
 /// The daily copies' names, oldest first: one prefix, so the name sorts by time.

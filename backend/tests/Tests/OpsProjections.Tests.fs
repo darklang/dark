@@ -573,72 +573,68 @@ let committedBindingsSurviveMainDraftSuppression =
     LibDB.Caching.invalidateAll store
   }
 
-let schemaColumnAdditionsAreRepeatable =
-  testTask "dated schema column additions preserve rows and can run twice" {
-    Sql.query
-      store
-      "CREATE TABLE schema_column_test (id INTEGER PRIMARY KEY); INSERT INTO schema_column_test VALUES (1)"
-    |> Sql.executeStatement
+/// A stored item that doesn't read is noticed, so an upgrade rebuilds the projections from ops.
+let unreadableProjectionIsNoticed =
+  testSequenced
+  <| testTask "a projection row that doesn't read is noticed" {
+    Expect.isTrue (LibDB.Seed.projectionsRead store) "every projection reads"
+    let hash, bytes =
+      Sql.query store "SELECT hash, rt_def FROM package_types LIMIT 1"
+      |> Sql.executeRow (fun r -> r.string "hash", r.bytes "rt_def")
+    let set (b : byte[]) =
+      Sql.query store "UPDATE package_types SET rt_def = @b WHERE hash = @h"
+      |> Sql.parameters [ "b", Sql.bytes b; "h", Sql.string hash ]
+      |> Sql.executeStatement
     try
-      let schema =
-        "ALTER TABLE schema_column_test ADD COLUMN kind TEXT NOT NULL DEFAULT 'unknown';
-         CREATE INDEX IF NOT EXISTS idx_schema_column_test_kind ON schema_column_test(kind);"
-      LibDB.Releases.applySchemaTables store schema
-      LibDB.Releases.applySchemaIndexes store schema
-      LibDB.Releases.applySchemaTables store schema
-      LibDB.Releases.applySchemaIndexes store schema
-      let kind =
-        Sql.query store "SELECT kind FROM schema_column_test WHERE id = 1"
-        |> Sql.executeRow (fun r -> r.string "kind")
-      Expect.equal kind "unknown" "the existing row survives with its column default"
+      set [| 0uy |]
+      Expect.isFalse (LibDB.Seed.projectionsRead store) "a damaged one is noticed"
     finally
-      Sql.query store "DROP TABLE schema_column_test" |> Sql.executeStatement
+      set bytes
   }
 
-
-let operationKindsBackfillFromTheLog =
-  testTask
-    "operation kind backfill preserves canonical bytes and indexes reference metadata" {
-    let id = System.Guid.NewGuid()
-    let location : PT.ItemLocation =
-      { owner = "Tests"; modules = [ "OpKind" ]; name = "caller" }
-    let op =
-      PT.PackageOp.SetReferenceNames(
-        location,
-        PT.PackageFn(PT.Hash(String.replicate 64 "a")),
-        [],
-        None
+let storeShapeMismatchIsNamed =
+  testTask "a table whose shape differs from the schema is named, not migrated" {
+    let realSchema =
+      System.IO.Directory.GetFiles(
+        System.IO.Path.Combine(LibConfig.Dirs.migrationsDir, "schema"),
+        "*.sql"
       )
-    let blob = LibSerialization.Binary.Serialization.PT.PackageOp.serialize id op
-    (Sql.query store)
-      "INSERT INTO package_ops (id, branch_id, authored_on, op_blob, origin_ts)
-       VALUES (@id, @main, @main, @blob, '2026-11-03T00:00:00.000Z')"
-    |> Sql.parameters
-      [ "id", Sql.uuid id
-        "blob", Sql.bytes blob
-        "main", Sql.string (string PT.BranchId.Main) ]
+      |> Array.sort
+      |> Array.map System.IO.File.ReadAllText
+      |> String.concat "\n"
+    Expect.equal
+      (LibDB.StoreSchema.mismatch store realSchema)
+      None
+      "this store is the schema's"
+    Expect.equal (LibDB.Releases.refusal store) None "and this build opens it"
+
+    Sql.query
+      store
+      "CREATE TABLE schema_shape_test (id INTEGER PRIMARY KEY, kind TEXT)"
     |> Sql.executeStatement
     try
-      LibDB.Releases.runPending store
-      // Simulate an operation that becomes readable after the migration was
-      // recorded. Startup must classify it without rerunning that migration.
-      Sql.query store "UPDATE package_ops SET op_kind = 'unknown' WHERE id = @id"
-      |> Sql.parameters [ "id", Sql.uuid id ]
-      |> Sql.executeStatement
-      LibDB.Releases.runPending store
-      let (kind, stored) =
-        Sql.query store "SELECT op_kind, op_blob FROM package_ops WHERE id = @id"
-        |> Sql.parameters [ "id", Sql.uuid id ]
-        |> Sql.executeRow (fun r -> r.string "op_kind", r.bytes "op_blob")
-      Expect.equal kind "reference-names" "old rows become discoverable by kind"
+      let table columns =
+        $"CREATE TABLE IF NOT EXISTS schema_shape_test ({columns});"
       Expect.equal
-        stored
-        blob
-        "classification never rewrites the canonical operation"
+        (LibDB.StoreSchema.mismatch
+          store
+          (table "id INTEGER PRIMARY KEY, kind TEXT, more TEXT"))
+        (Some "the `schema_shape_test` table has no `more` column")
+        "a column the store lacks"
+      Expect.equal
+        (LibDB.StoreSchema.mismatch store (table "id INTEGER PRIMARY KEY"))
+        (Some
+          "the `schema_shape_test` table has a `kind` column this dark does not know")
+        "a column the schema lacks"
+      Expect.equal
+        (LibDB.StoreSchema.mismatch
+          store
+          (table "kind TEXT, id INTEGER PRIMARY KEY"
+           + "CREATE TABLE IF NOT EXISTS schema_shape_absent (x TEXT);"))
+        None
+        "column order does not matter, and a table the store lacks is no difference"
     finally
-      Sql.query store "DELETE FROM package_ops WHERE id = @id"
-      |> Sql.parameters [ "id", Sql.uuid id ]
-      |> Sql.executeStatement
+      Sql.query store "DROP TABLE schema_shape_test" |> Sql.executeStatement
   }
 
 
@@ -863,9 +859,9 @@ let tests =
       originTsStrictlyIncreasing
       durableReleaseCarriesForward
       invalidReferenceSnapshotsAreRejectedBeforeStorage
-      schemaColumnAdditionsAreRepeatable
+      storeShapeMismatchIsNamed
+      unreadableProjectionIsNoticed
       committedBindingsSurviveMainDraftSuppression
-      operationKindsBackfillFromTheLog
       unreadableReferenceMetadataIsRetained
       appliedMarkCoversOnlyWhatFolded
       registryCoversProjections

@@ -73,6 +73,14 @@ let private change
             let key = SecretVault.newKey ()
             LocalFile.writeAtomic paths SecretVault.keyFileName key
             key
+        // the first write in a new format replaces the file, so the old one is kept beside it
+        match LocalFile.read paths SecretVault.fileName with
+        | LocalFile.Read bytes ->
+          match SecretVault.storedVersion bytes with
+          | Some v when v < SecretVault.formatVersion ->
+            LocalFile.writeAtomic paths $"{SecretVault.fileName}.v{v}" bytes
+          | _ -> ()
+        | _ -> ()
         let (vault, answer) = f vault
         LocalFile.writeAtomic
           paths

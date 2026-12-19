@@ -139,12 +139,19 @@ let exportFrom (sourcePath : string) (outputPath : string) (cutAt : string) : un
       CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       DELETE FROM store_meta;
       INSERT INTO store_meta (key, value) VALUES
-        ('format', $format), ('cut_at', $cutAt), ('kernel', $kernel), ('at', $at);
+        ('format', $format), ('op_tag', $opTag), ('schema', $schema), ('cut_at', $cutAt), ('kernel', $kernel), ('at', $at);
       """
   stampCmd.Parameters.AddWithValue(
     "$format",
     string LibSerialization.Binary.BaseFormat.CurrentVersion
   )
+  |> ignore<SqliteParameter>
+  stampCmd.Parameters.AddWithValue(
+    "$opTag",
+    string LibSerialization.Binary.Serializers.PT.PackageOp.highestTag
+  )
+  |> ignore<SqliteParameter>
+  stampCmd.Parameters.AddWithValue("$schema", string Releases.schemaVersion)
   |> ignore<SqliteParameter>
   stampCmd.Parameters.AddWithValue("$cutAt", cutAt) |> ignore<SqliteParameter>
   stampCmd.Parameters.AddWithValue("$kernel", LibConfig.Config.buildHash)
@@ -468,6 +475,133 @@ let rebuildProjections (store : Store) : int64 =
   // Nothing extra to reapply for resolutions: an `Override` decision is an op, so re-folding the log
   // rebuilds the `source = 'resolution'` rows in `locations` along with everything else.
   folded
+
+
+/// Whether every stored item in the projections reads in this build. One that doesn't (a damaged
+/// row, a layout that moved without a format bump) is derived data, so the caller rebuilds the
+/// projections from the op log rather than failing on it later.
+let projectionsRead (store : Store) : bool =
+  let reads (table : string) (column : string) (read : string -> byte[] -> unit) =
+    Sql.query
+      store
+      $"SELECT hash, {column} AS b FROM {table} WHERE {column} IS NOT NULL"
+    |> Sql.executeRows (fun r -> r.string "hash", r.bytes "b")
+    |> List.forall (fun (hash, bytes) ->
+      try
+        read hash bytes
+        true
+      with _ ->
+        false)
+  reads "package_types" "pt_def" (fun h b ->
+    BS.PT.PackageType.deserialize h b |> ignore<PT.PackageType.PackageType>)
+  && reads "package_types" "rt_def" (fun h b ->
+    BS.RT.PackageType.deserialize h b |> ignore<RT.PackageType.PackageType>)
+  && reads "package_values" "pt_def" (fun h b ->
+    BS.PT.PackageValue.deserialize h b |> ignore<PT.PackageValue.PackageValue>)
+  && reads "package_values" "rt_dval" (fun h b ->
+    BS.RT.PackageValue.deserialize h b |> ignore<RT.PackageValue.PackageValue>)
+  && reads "package_functions" "pt_def" (fun h b ->
+    BS.PT.PackageFn.deserialize h b |> ignore<PT.PackageFn.PackageFn>)
+  && reads "package_functions" "rt_instrs" (fun h b ->
+    BS.RT.PackageFn.deserialize h b |> ignore<RT.PackageFn.PackageFn>)
+  && reads "package_traits" "pt_def" (fun h b ->
+    BS.PT.Trait.deserialize h b |> ignore<PT.Trait.Trait>)
+  && reads "package_trait_impls" "pt_def" (fun h b ->
+    BS.PT.TraitImpl.deserialize h b |> ignore<PT.TraitImpl.TraitImpl>)
+  && reads "package_tests" "pt_def" (fun h b ->
+    BS.PT.PackageTest.deserialize h b |> ignore<PT.PackageTest.PackageTest>)
+  && reads "package_secrets" "pt_def" (fun h b ->
+    BS.PT.PackageSecret.deserialize h b |> ignore<PT.PackageSecret.PackageSecret>)
+
+
+/// Some ops in an older format that this build has no reader for. Nothing was changed.
+exception OpsUnreadable of format : uint32 * ids : List<System.Guid> with
+  override this.Message =
+    let shown = this.ids |> List.truncate 5 |> List.map string |> String.concat ", "
+    let more =
+      if List.length this.ids > 5 then
+        $" and {List.length this.ids - 5} more"
+      else
+        ""
+    $"{List.length this.ids} ops can't be read to rewrite them in format {this.format}, so the store was left as it was: {shown}{more}"
+
+/// <param rows> (id, blob) written in this build's format, or the ids of those it can't read.
+let rewriteOps
+  (rows : List<System.Guid * byte[]>)
+  : Result<List<System.Guid * byte[]>, List<System.Guid>> =
+  let read =
+    rows
+    |> List.map (fun (id, blob) ->
+      id, LibSerialization.Binary.Serialization.PT.PackageOp.tryDeserialize id blob)
+  match read |> List.filter (snd >> Option.isNone) |> List.map fst with
+  | [] ->
+    read
+    |> List.choose (fun (id, op) ->
+      op
+      |> Option.map (fun op ->
+        id, LibSerialization.Binary.Serialization.PT.PackageOp.serialize id op))
+    |> Ok
+  | unreadable -> Error unreadable
+
+/// Bring a store last written in an older blob format up to this build's
+/// (`BaseFormat.CurrentVersion`), so the runtime only ever reads the current one. Every op is
+/// rewritten in the current layout and keeps its id and hashes, which come from the op, not its
+/// bytes (the goldens in `Serialization.Binary.Tests` hold that). The projections are emptied for
+/// `growIfNeeded` to re-fold, and traces, which are history rather than code, are dropped. All of
+/// it, and the new format, commit as one transaction; if any op can't be read, nothing changes
+/// (`OpsUnreadable`).
+///
+/// Runs on open, after the upgrade backup. Returns how many ops it rewrote.
+let upgradeBlobFormat (store : Store) (log : string -> unit) : int =
+  let current = LibSerialization.Binary.BaseFormat.CurrentVersion
+  let header = System.BitConverter.GetBytes current
+  let olderOps =
+    Sql.query
+      store
+      "SELECT id, op_blob FROM package_ops WHERE substr(op_blob, 1, 4) <> @v"
+    |> Sql.parameters [ "v", Sql.bytes header ]
+    |> Sql.executeRows (fun read -> read.uuid "id", read.bytes "op_blob")
+    |> List.filter (fun (_, blob) ->
+      blob.Length >= 4
+      && System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian blob < current)
+  let formatMoved =
+    match Releases.storedFormat store with
+    | Some stored -> stored < current
+    | None -> not (List.isEmpty olderOps)
+  if not formatMoved then
+    Releases.recordWriter store
+    0
+  else
+    match rewriteOps olderOps with
+    | Error unreadable -> raise (OpsUnreadable(current, unreadable))
+    | Ok rewritten ->
+      let traces =
+        Sql.query store "SELECT COUNT(*) AS n FROM traces"
+        |> Sql.executeRow (fun r -> r.int "n")
+      [ if not (List.isEmpty rewritten) then
+          "UPDATE package_ops SET op_blob = @blob WHERE id = @id",
+          rewritten
+          |> List.map (fun (id, blob) ->
+            [ "id", Sql.uuid id; "blob", Sql.bytes blob ])
+        for t in projectionTables do
+          $"DELETE FROM {t}", [ [] ]
+        for t in
+          [ "trace_fn_calls"
+            "trace_loops"
+            "trace_fns"
+            "trace_blobs"
+            "trace_cli_invocations"
+            "traces" ] do
+          $"DELETE FROM {t}", [ [] ]
+        "DELETE FROM package_ops_unapplied", [ [] ]
+        "UPDATE package_ops_applied_through SET seq = 0", [ [] ]
+        for key, value in Releases.writerMeta do
+          Releases.metaStatement key value ]
+      |> Sql.executeTransactionSync store
+      |> ignore<List<int>>
+      log
+        $"  upgrade: rewrote {List.length rewritten} ops in format {current}; dropped {traces} traces from the older format"
+      List.length rewritten
 
 
 /// Whether <fn growIfNeeded> has anything to do: an op still to apply. Asked before taking the

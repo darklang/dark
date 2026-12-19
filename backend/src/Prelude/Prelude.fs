@@ -507,3 +507,20 @@ type Store =
     layerOver : Option<string>
     slots : System.Collections.Concurrent.ConcurrentDictionary<obj, Lazy<obj>>
   }
+/// Steps that bring a persisted file from each older format to the next, so its reader only reads
+/// the current one (docs/upgrades.md).
+module FormatSteps =
+  /// <param bytes> brought up to <param current>, one step at a time. Bytes already current, or in a
+  /// format with no step from it, come back as they are, for the reader to accept or refuse.
+  let rec upgrade
+    (versionOf : byte[] -> Option<int>)
+    (current : int)
+    (steps : Map<int, byte[] -> byte[]>)
+    (bytes : byte[])
+    : byte[] =
+    match versionOf bytes with
+    | Some v when v < current ->
+      match Map.tryFind v steps with
+      | Some step -> upgrade versionOf current steps (step bytes)
+      | None -> bytes
+    | _ -> bytes

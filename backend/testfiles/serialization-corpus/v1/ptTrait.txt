@@ -1,0 +1,29 @@
+## ptTrait[0]
+{ hash = Hash "trait-convert"
+  typeParams = { head = "a"
+                 tail = ["b"] }
+  bounds =
+   [{ param = "b"
+      trait_ = { trait_ = { originalName = []
+                            resolved = Ok { name = Package (Hash "trait-eq")
+                                            location = None } }
+                 typeArgs = [] } }]
+  methods =
+   { head =
+      { name = "convert"
+        typeParams = []
+        bounds =
+         [{ param = "b"
+            trait_ =
+             { trait_ = { originalName = []
+                          resolved = Ok { name = Package (Hash "trait-equal")
+                                          location = None } }
+               typeArgs = [] } }]
+        parameters = { head = { name = "v"
+                                typ = TVariable "a"
+                                description = "" }
+                       tail = [] }
+        returnType = TVariable "b"
+        description = "the method" }
+     tail = [] }
+  description = "a trait" }

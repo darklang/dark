@@ -12,6 +12,7 @@ module PT = LibExecution.ProgramTypes
 module RT = LibExecution.RuntimeTypes
 
 module BS = LibSerialization.Binary.Serialization
+module Hashing = LibSerialization.Hashing.Hashing
 
 module Values = SerializationTestValues
 
@@ -117,6 +118,75 @@ module PT =
         |> BS.PT.PackageOp.deserialize (System.Guid.NewGuid()))
       Values.ProgramTypes.packageOps
 
+  /// Every op in the corpus, byte for byte, with its op hash and, for an `Add*` op, its item's
+  /// content hash. A roundtrip cannot see a format change, since both ends move together.
+  ///
+  /// On a mismatch this writes what the build gives to `package-ops.actual` beside the golden
+  /// file. If the change is meant, move it over `package-ops.golden` and commit that.
+  let packageOpGoldens =
+    test "every op keeps its bytes and its hashes" {
+      let hex (PT.Hash h) = h
+      let line (op : PT.PackageOp) =
+        let itemHash =
+          match op with
+          | PT.PackageOp.AddType t -> hex (Hashing.computeTypeHash Hashing.Normal t)
+          | PT.PackageOp.AddValue v ->
+            hex (Hashing.computeValueHash Hashing.Normal v)
+          | PT.PackageOp.AddFn f -> hex (Hashing.computeFnHash Hashing.Normal f)
+          | PT.PackageOp.AddTrait t ->
+            hex (Hashing.computeTraitHash Hashing.Normal t)
+          | PT.PackageOp.AddTraitImpl i ->
+            hex (Hashing.computeImplHash Hashing.Normal i)
+          | PT.PackageOp.AddTest t -> hex (Hashing.computeTestHash Hashing.Normal t)
+          | PT.PackageOp.AddSecret s -> hex (Hashing.computeSecretHash s)
+          | _ -> "-"
+        let bytes = BS.PT.PackageOp.serialize System.Guid.Empty op
+        let opHash = hex (Hashing.computeOpHash op)
+        $"{BS.PT.PackageOp.kind op} {opHash} {itemHash} {System.Convert.ToHexString bytes}"
+
+      let actual = Values.ProgramTypes.packageOps |> List.map line
+      let expected =
+        try
+          File.readfile Config.Testdata "package-ops.golden"
+          |> String.splitOnNewline
+          |> List.filter (fun l -> l <> "")
+        with _ ->
+          []
+
+      // the same ops, decoded and printed, so a meant change reads as a plain diff in review
+      let readable =
+        Values.ProgramTypes.packageOps
+        |> List.mapi (fun i op -> $"## {i} {BS.PT.PackageOp.kind op}\n%A{op}\n")
+        |> String.concat "\n"
+      let readableStored =
+        try
+          Some(File.readfile Config.Testdata "package-ops.readable.txt")
+        with _ ->
+          None
+      if readableStored <> Some readable then
+        File.writefileBytes
+          Config.Testdata
+          "package-ops.readable.actual.txt"
+          (UTF8.toBytes readable)
+
+      if actual <> expected then
+        File.writefileBytes
+          Config.Testdata
+          "package-ops.actual"
+          (actual |> String.concat "\n" |> (fun s -> UTF8.toBytes (s + "\n")))
+        let n = max actual.Length expected.Length
+        let changed =
+          [ 0 .. n - 1 ]
+          |> List.filter (fun i -> List.tryItem i actual <> List.tryItem i expected)
+          |> List.map string
+          |> String.concat ", "
+        failtest
+          $"ops {changed} changed. If meant: mv backend/testfiles/data/package-ops.actual backend/testfiles/data/package-ops.golden"
+      if readableStored <> Some readable then
+        failtest
+          "package-ops.readable.txt doesn't show the ops. If meant: mv backend/testfiles/data/package-ops.readable.actual.txt backend/testfiles/data/package-ops.readable.txt"
+    }
+
   /// The fold stores an item's `pt_def` by cutting it out of its op's blob (`itemBlob`) rather than
   /// writing the item again, so the cut has to be exactly what the item's own writer gives. And it
   /// has to give nothing for an op that adds no item, or a blob in an older format, which the item's
@@ -133,6 +203,7 @@ module PT =
           | PT.PackageOp.AddTrait t -> Some(BS.PT.Trait.serialize t.hash t)
           | PT.PackageOp.AddTraitImpl i -> Some(BS.PT.TraitImpl.serialize i.hash i)
           | PT.PackageOp.AddTest t -> Some(BS.PT.PackageTest.serialize t.hash t)
+          | PT.PackageOp.AddSecret s -> Some(BS.PT.PackageSecret.serialize s.hash s)
           | _ -> None
         let blob = BS.PT.PackageOp.serialize opId op
         Expect.equal
@@ -149,65 +220,17 @@ module PT =
         Expect.isNone (BS.PT.PackageOp.itemBlob older) "an older format is not cut"
     }
 
-  let olderVersionsRejected =
-    test "formats older than the oldest readable one are rejected" {
+  let otherVersionsRejected =
+    test "a format version other than this build's is rejected, not guessed at" {
       let fn = Values.ProgramTypes.packageFn
-      let blob = BS.PT.PackageFn.serialize fn.hash fn
-      for version in
-        1u .. LibSerialization.Binary.BaseFormat.OldestReadableVersion - 1u do
-        let oldBlob = Array.copy blob
-        System.BitConverter.GetBytes(version).CopyTo(oldBlob, 0)
+      for version in [ LibSerialization.Binary.BaseFormat.CurrentVersion - 1u; 99u ] do
+        let blob = BS.PT.PackageFn.serialize fn.hash fn
+        System.BitConverter.GetBytes(version).CopyTo(blob, 0)
         Expect.throws
           (fun () ->
-            BS.PT.PackageFn.deserialize fn.hash oldBlob
+            BS.PT.PackageFn.deserialize fn.hash blob
             |> ignore<PT.PackageFn.PackageFn>)
-          $"format {version} is unsupported"
-    }
-
-  // A store keeps its ops forever, and an upgrade does not rewrite a blob whose hash did not
-  // change, so a build must read what the builds before it wrote.
-  let readableVersionsRead =
-    test "program blobs in every readable format still read" {
-      let fn = Values.ProgramTypes.packageFn
-      let blob = BS.PT.PackageFn.serialize fn.hash fn
-      for version in
-        LibSerialization.Binary.BaseFormat.OldestReadableVersion .. LibSerialization.Binary.BaseFormat.CurrentVersion do
-        let oldBlob = Array.copy blob
-        System.BitConverter.GetBytes(version).CopyTo(oldBlob, 0)
-        Expect.equal
-          (BS.PT.PackageFn.deserialize fn.hash oldBlob)
-          fn
-          $"format {version} reads"
-    }
-
-  let v10VariableReads =
-    test "a v10 compiled variable, which had no name, reads as [variable]" {
-      let read version (bytes : byte[]) =
-        use stream = new System.IO.MemoryStream(bytes)
-        use r = new System.IO.BinaryReader(stream)
-        LibSerialization.Binary.Serializers.RT.Instructions.LetPattern.read version r
-      // v10: the tag, then the register, and nothing after it.
-      let v10 = Array.append [| 0uy |] (System.BitConverter.GetBytes 3)
-      Expect.equal (read 10u v10) (RT.LPVariable(3, "[variable]")) "v10"
-
-      use stream = new System.IO.MemoryStream()
-      use w = new System.IO.BinaryWriter(stream)
-      LibSerialization.Binary.Serializers.RT.Instructions.LetPattern.write
-        w
-        (RT.LPVariable(3, "a"))
-      w.Flush()
-      Expect.equal (read 11u (stream.ToArray())) (RT.LPVariable(3, "a")) "v11"
-    }
-
-  let unknownVersionRejected =
-    test "a format version newer than this build is rejected, not guessed at" {
-      let fn = Values.ProgramTypes.packageFn
-      let blob = BS.PT.PackageFn.serialize fn.hash fn
-      System.BitConverter.GetBytes(99u).CopyTo(blob, 0)
-      Expect.throws
-        (fun () ->
-          BS.PT.PackageFn.deserialize fn.hash blob |> ignore<PT.PackageFn.PackageFn>)
-        "version 99 has no reader"
+          $"version {version} has no reader"
     }
 
   let legacyRecoveryHoleTagRejected =
@@ -258,22 +281,22 @@ module RT =
         |> normalise)
       (Values.RuntimeTypes.packageFns |> List.map normalise)
 
-  let dvalTests =
-    let dvalEquals (expected : RT.Dval) (actual : RT.Dval) : bool =
-      match expected, actual with
-      | RT.DFloat64 f1, RT.DFloat64 f2 when
-        System.Double.IsNaN f1 && System.Double.IsNaN f2
-        ->
-        true
-      // compare the bits, so NaN equals itself and -0.0f32 is not 0.0f32
-      | RT.DFloat32 f1, RT.DFloat32 f2 ->
-        System.BitConverter.SingleToUInt32Bits f1 = System.BitConverter.SingleToUInt32Bits
-          f2
-      // `=` on decimals ignores scale, so compare the bits: 1.10m must not come back 1.1m
-      | RT.DDecimal d1, RT.DDecimal d2 ->
-        System.Decimal.GetBits d1 = System.Decimal.GetBits d2
-      | _ -> expected = actual
+  let dvalEquals (expected : RT.Dval) (actual : RT.Dval) : bool =
+    match expected, actual with
+    | RT.DFloat64 f1, RT.DFloat64 f2 when
+      System.Double.IsNaN f1 && System.Double.IsNaN f2
+      ->
+      true
+    // compare the bits, so NaN equals itself and -0.0f32 is not 0.0f32
+    | RT.DFloat32 f1, RT.DFloat32 f2 ->
+      System.BitConverter.SingleToUInt32Bits f1 = System.BitConverter.SingleToUInt32Bits
+        f2
+    // `=` on decimals ignores scale, so compare the bits: 1.10m must not come back 1.1m
+    | RT.DDecimal d1, RT.DDecimal d2 ->
+      System.Decimal.GetBits d1 = System.Decimal.GetBits d2
+    | _ -> expected = actual
 
+  let dvalTests =
     testMany
       "vals"
       (fun dval ->
@@ -322,11 +345,11 @@ module RT =
         |> System.Convert.ToHexString
       Expect.equal
         (hex 3)
-        "0B0000002D00000013010E0108030E026B300800000000000000000E026B310801000000000000000E026B32080200000000000000"
+        "010000002D00000013010E0108030E026B300800000000000000000E026B310801000000000000000E026B32080200000000000000"
         "a 3-entry dict"
       Expect.equal
         (hex 30)
-        "0B000000A001000013010E01081E0E026B300800000000000000000E026B31080D000000000000000E036B3130080A000000000000000E036B31310817000000000000000E036B31320806000000000000000E036B31330813000000000000000E036B31340802000000000000000E036B3135080F000000000000000E036B3136081C000000000000000E036B3137080B000000000000000E036B31380818000000000000000E036B31390807000000000000000E026B32081A000000000000000E036B32300814000000000000000E036B32310803000000000000000E036B32320810000000000000000E036B3233081D000000000000000E036B3234080C000000000000000E036B32350819000000000000000E036B32360808000000000000000E036B32370815000000000000000E036B32380804000000000000000E036B32390811000000000000000E026B330809000000000000000E026B340816000000000000000E026B350805000000000000000E026B360812000000000000000E026B370801000000000000000E026B38080E000000000000000E026B39081B00000000000000"
+        "01000000A001000013010E01081E0E026B300800000000000000000E026B31080D000000000000000E036B3130080A000000000000000E036B31310817000000000000000E036B31320806000000000000000E036B31330813000000000000000E036B31340802000000000000000E036B3135080F000000000000000E036B3136081C000000000000000E036B3137080B000000000000000E036B31380818000000000000000E036B31390807000000000000000E026B32081A000000000000000E036B32300814000000000000000E036B32310803000000000000000E036B32320810000000000000000E036B3233081D000000000000000E036B3234080C000000000000000E036B32350819000000000000000E036B32360808000000000000000E036B32370815000000000000000E036B32380804000000000000000E036B32390811000000000000000E026B330809000000000000000E026B340816000000000000000E026B350805000000000000000E026B360812000000000000000E026B370801000000000000000E026B38080E000000000000000E026B39081B00000000000000"
         "a 30-entry dict"
     }
 
@@ -385,7 +408,7 @@ module RT =
       // The v11 header, then the lambda: its id, its two captures and an empty symbol table.
       Expect.equal
         (System.Convert.ToHexString bytes)
-        "0B00000020000000160007000000000000000201000000080500000000000000030000000E017800"
+        "0100000020000000160007000000000000000201000000080500000000000000030000000E017800"
         "the bytes a closure with captures serializes to"
       match BS.RT.Dval.deserialize "closure" bytes with
       | RT.DApplicable(RT.AppLambda lambda) ->
@@ -496,6 +519,252 @@ module RT =
     }
 
 
+/// Blobs written by earlier builds, kept in `backend/testfiles/serialization-corpus/v<N>/`, one
+/// file per kind. Unlike the roundtrips above, which only check that today's writer and reader
+/// agree, these check that this build still reads what an earlier one wrote, and that a layout
+/// change without a version bump does not go unnoticed.
+///
+/// A file is written once, for the current format, and never regenerated. When a format bump
+/// drops a reader, the corpus for that version goes with it.
+module Corpus =
+  module BaseFormat = LibSerialization.Binary.BaseFormat
+
+  let private root = LibConfig.Dirs.backendDir + "testfiles/serialization-corpus/"
+
+  type Kind =
+    {
+      name : string
+      /// What this build writes for each test value, in order.
+      blobs : unit -> List<byte[]>
+      /// Whether <param blob> decodes to the value it decodes to after a trip through this
+      /// build's writer.
+      rereads : byte[] -> bool
+      /// <param blob> decoded and printed, for the readable twin of a stored format's corpus.
+      show : Option<byte[] -> string>
+    }
+
+  let private kindEq
+    (name : string)
+    (ser : 'T -> byte[])
+    (deser : byte[] -> 'T)
+    (eq : 'T -> 'T -> bool)
+    (values : unit -> List<'T>)
+    : Kind =
+    { name = name
+      blobs = fun () -> values () |> List.map ser
+      rereads =
+        fun blob ->
+          let value = deser blob
+          eq value (deser (ser value))
+      show = None }
+
+  let private kind name ser deser values = kindEq name ser deser (=) values
+
+  /// A kind whose blobs are stored code (ops, items, locations), so its corpus has a readable twin.
+  let private stored name ser deser values =
+    { kind name ser deser values with
+        show = Some(fun blob -> sprintf "%A" (deser blob)) }
+
+  // `symbols` travels in its own column, not in the blob
+  let private withoutSymbols (fn : RT.PackageFn.PackageFn) =
+    { fn with symbols = RT.DebugSymbols.emptyLazy }
+
+  let kinds : List<Kind> =
+    [ stored
+        "packageOp"
+        (BS.PT.PackageOp.serialize System.Guid.Empty)
+        (BS.PT.PackageOp.deserialize System.Guid.Empty)
+        (fun () -> Values.ProgramTypes.packageOps)
+      stored
+        "ptPackageType"
+        (fun (t : PT.PackageType.PackageType) ->
+          BS.PT.PackageType.serialize t.hash t)
+        (BS.PT.PackageType.deserialize (PT.Hash "corpus"))
+        (fun () -> Values.ProgramTypes.packageTypes)
+      stored
+        "ptPackageValue"
+        (fun (v : PT.PackageValue.PackageValue) ->
+          BS.PT.PackageValue.serialize v.hash v)
+        (BS.PT.PackageValue.deserialize (PT.Hash "corpus"))
+        (fun () -> Values.ProgramTypes.packageValues)
+      stored
+        "ptPackageFn"
+        (fun (f : PT.PackageFn.PackageFn) -> BS.PT.PackageFn.serialize f.hash f)
+        (BS.PT.PackageFn.deserialize (PT.Hash "corpus"))
+        (fun () -> Values.ProgramTypes.packageFns)
+      stored
+        "ptTrait"
+        (fun (t : PT.Trait.Trait) -> BS.PT.Trait.serialize t.hash t)
+        (BS.PT.Trait.deserialize (PT.Hash "corpus"))
+        (fun () -> Values.ProgramTypes.traits)
+      stored
+        "ptTraitImpl"
+        (fun (i : PT.TraitImpl.TraitImpl) -> BS.PT.TraitImpl.serialize i.hash i)
+        (BS.PT.TraitImpl.deserialize (PT.Hash "corpus"))
+        (fun () -> Values.ProgramTypes.impls)
+      stored
+        "ptPackageTest"
+        (fun (t : PT.PackageTest.PackageTest) ->
+          BS.PT.PackageTest.serialize t.hash t)
+        (BS.PT.PackageTest.deserialize (PT.Hash "corpus"))
+        (fun () -> Values.ProgramTypes.packageTests)
+      stored
+        "ptPackageSecret"
+        (fun (s : PT.PackageSecret.PackageSecret) ->
+          BS.PT.PackageSecret.serialize s.hash s)
+        (BS.PT.PackageSecret.deserialize (PT.Hash "corpus"))
+        (fun () -> Values.ProgramTypes.packageSecrets)
+      stored
+        "itemLocation"
+        (BS.PT.ItemLocation.serialize "corpus")
+        (BS.PT.ItemLocation.deserialize "corpus")
+        (fun () -> Values.ProgramTypes.packageLocations)
+      stored
+        "packageLocation"
+        (BS.PT.PackageLocation.serialize "corpus")
+        (BS.PT.PackageLocation.deserialize "corpus")
+        (fun () -> Values.ProgramTypes.pointers)
+      kind
+        "rtValueType"
+        BS.RT.ValueType.serialize
+        BS.RT.ValueType.deserialize
+        (fun () -> Values.RuntimeTypes.valueTypes)
+      kind
+        "rtPackageType"
+        (fun (t : RT.PackageType.PackageType) ->
+          BS.RT.PackageType.serialize t.hash t)
+        (BS.RT.PackageType.deserialize (RT.Hash "corpus"))
+        (fun () -> Values.RuntimeTypes.packageTypes)
+      kind
+        "rtPackageValue"
+        (fun (v : RT.PackageValue.PackageValue) ->
+          BS.RT.PackageValue.serialize v.hash v)
+        (BS.RT.PackageValue.deserialize (RT.Hash "corpus"))
+        (fun () -> Values.RuntimeTypes.packageValues)
+      kindEq
+        "rtPackageFn"
+        (fun (f : RT.PackageFn.PackageFn) -> BS.RT.PackageFn.serialize f.hash f)
+        (BS.RT.PackageFn.deserialize (RT.Hash "corpus") >> withoutSymbols)
+        (=)
+        (fun () -> Values.RuntimeTypes.packageFns |> List.map withoutSymbols)
+      kindEq
+        "rtDval"
+        (BS.RT.Dval.serialize "corpus")
+        (BS.RT.Dval.deserialize "corpus")
+        RT.dvalEquals
+        (fun () -> Values.RuntimeTypes.dvals () @ Values.RuntimeTypes.vals)
+      kind
+        "rtInstructions"
+        (BS.RT.Instructions.serialize "corpus")
+        (BS.RT.Instructions.deserialize "corpus")
+        (fun () -> Values.RuntimeTypes.instructions) ]
+
+  /// A kind's blobs in one file: a count, then each blob's length and bytes, little-endian uint32s.
+  let private frame (blobs : List<byte[]>) : byte[] =
+    use stream = new System.IO.MemoryStream()
+    use w = new System.IO.BinaryWriter(stream)
+    w.Write(uint32 (List.length blobs))
+    for b in blobs do
+      w.Write(uint32 b.Length)
+      w.Write b
+    w.Flush()
+    stream.ToArray()
+
+  let private unframe (data : byte[]) : List<byte[]> =
+    use stream = new System.IO.MemoryStream(data)
+    use r = new System.IO.BinaryReader(stream)
+    let count = r.ReadUInt32() |> int
+    [ for _ in 1..count -> r.ReadBytes(r.ReadUInt32() |> int) ]
+
+  let private fileFor (version : uint32) (k : Kind) =
+    $"{root}v{version}/{k.name}.bin"
+
+  /// The versions the corpus holds, and the current one whether it does or not.
+  let private versions () : List<uint32> =
+    let stored =
+      if System.IO.Directory.Exists root then
+        System.IO.Directory.GetDirectories root
+        |> Array.toList
+        |> List.choose (fun dir ->
+          match
+            System.UInt32.TryParse((System.IO.Path.GetFileName dir).TrimStart 'v')
+          with
+          | true, v -> Some v
+          | _ -> None)
+      else
+        []
+    BaseFormat.CurrentVersion :: stored |> List.distinct |> List.sort
+
+  let private check (version : uint32) (k : Kind) : unit =
+    let file = fileFor version k
+
+    if version = BaseFormat.CurrentVersion && not (System.IO.File.Exists file) then
+      System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName file)
+      |> ignore<System.IO.DirectoryInfo>
+      System.IO.File.WriteAllBytes(file, frame (k.blobs ()))
+      failtest $"no stored {k.name} blobs for v{version}: wrote {file}, commit it"
+
+    let stored = System.IO.File.ReadAllBytes file |> unframe
+
+    stored
+    |> List.iteri (fun i blob ->
+      Expect.isTrue
+        (k.rereads blob)
+        $"{k.name}[{i}], written at v{version}, reads the same through this build")
+
+    // at the current version this build must also write the same bytes: a layout change without
+    // a version bump is the one that corrupts quietly. A prefix, so test values can be appended.
+    if version = BaseFormat.CurrentVersion then
+      let current = k.blobs ()
+      Expect.isGreaterThanOrEqual
+        (List.length current)
+        (List.length stored)
+        $"{k.name} keeps the {List.length stored} test values its corpus was written from; \
+          append new ones rather than removing or inserting"
+      List.zip stored (List.truncate (List.length stored) current)
+      |> List.iteri (fun i (storedBlob, currentBlob) ->
+        Expect.equal
+          currentBlob
+          storedBlob
+          $"this build writes {k.name}[{i}] as v{version} did. If the layout changed, bump \
+            BaseFormat.CurrentVersion and keep a reader for v{version}")
+
+  /// The current corpus of a stored kind, decoded and printed beside its bytes
+  /// (`v<N>/<kind>.txt`), so a change to what is stored reads as a plain diff in review.
+  let private readable (k : Kind) (show : byte[] -> string) : unit =
+    let version = BaseFormat.CurrentVersion
+    let file = System.IO.Path.ChangeExtension(fileFor version k, ".txt")
+    let text =
+      System.IO.File.ReadAllBytes(fileFor version k)
+      |> unframe
+      |> List.mapi (fun i blob -> $"## {k.name}[{i}]\n{show blob}\n")
+      |> String.concat "\n"
+    let stored =
+      if System.IO.File.Exists file then
+        Some(System.IO.File.ReadAllText file)
+      else
+        None
+    if stored <> Some text then
+      let actual = System.IO.Path.ChangeExtension(file, ".actual.txt")
+      System.IO.File.WriteAllText(actual, text)
+      failtest
+        $"{file} doesn't show the stored {k.name} blobs. If meant: mv {actual} {file}"
+
+  let tests =
+    versions ()
+    |> List.map (fun version ->
+      testList
+        $"v{version}"
+        (kinds |> List.map (fun k -> test k.name { check version k })))
+    |> fun byVersion ->
+        byVersion
+        @ [ testList
+              "readable"
+              (kinds
+               |> List.choose (fun k ->
+                 k.show |> Option.map (fun show -> test k.name { readable k show }))) ]
+
+
 let tests =
   testList
     "Binary Serialization"
@@ -512,16 +781,14 @@ let tests =
           PT.implTests
           PT.packageTestTests
           PT.packageOpTests
+          PT.packageOpGoldens
           PT.itemBlobIsTheItemsOwnBlob
 
           PT.legacyRecoveryHoleTagRejected
 
 
 
-          PT.olderVersionsRejected
-          PT.readableVersionsRead
-          PT.v10VariableReads
-          PT.unknownVersionRejected ]
+          PT.otherVersionsRejected ]
 
       testList
         "RT Roundtrip Tests"
@@ -537,4 +804,6 @@ let tests =
           RT.dictWithBytesKeyRoundtrips
           RT.dictWithLambdaKeyRejectedOnRead
           RT.closureAccessIsStripped
-          RT.namedFnAccessIsStripped ] ]
+          RT.namedFnAccessIsStripped ]
+
+      testList "stored blobs" Corpus.tests ]

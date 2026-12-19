@@ -132,46 +132,27 @@ let fromRelease (dbPath : string) (releasePath : string) : LocallyAuthored =
       //
       // Against the LEDGER, not against this seed: comparing against the current seed alone would
       // call the entire previous package set locally authored.
-      //
-      // The CLI tops up before migrations (`extract`), so on an older store this table does not
-      // exist yet and every query against it is a startup crash. Declaring it here is the only
-      // place that can be true of both a fresh store and one that predates the ledger.
-      use ensure = conn.CreateCommand()
-      ensure.CommandText <-
-        "CREATE TABLE IF NOT EXISTS seed_ops (op_id TEXT PRIMARY KEY)"
-      ensure.ExecuteNonQuery() |> ignore<int>
+      use mine = conn.CreateCommand()
+      mine.CommandText <-
+        $"SELECT owner, modules, name, item_type, item_hash, source
+          FROM locations
+          WHERE live = 1 AND item_hash <> '' AND branch_id = '{string LibExecution.ProgramTypes.BranchId.Main}'
+            AND op_id NOT IN (SELECT op_id FROM seed_ops)"
+      let rows = ResizeArray()
+      use r = mine.ExecuteReader()
+      while r.Read() do
+        rows.Add(
+          r.GetString 0,
+          r.GetString 1,
+          r.GetString 2,
+          r.GetString 3,
+          r.GetString 4,
+          r.GetString 5
+        )
+      r.Close()
+      let held = List.ofSeq rows
 
-      use ledger = conn.CreateCommand()
-      ledger.CommandText <- "SELECT COUNT(*) FROM seed_ops"
-      let known = ledger.ExecuteScalar() |> string |> int
-
-      let held =
-        if known = 0 then
-          // First run on a store that predates the ledger: nothing here can say which ops came
-          // from a build, so claim none rather than guess. Every upgrade after this has provenance.
-          []
-        else
-          use mine = conn.CreateCommand()
-          mine.CommandText <-
-            "SELECT owner, modules, name, item_type, item_hash, source
-             FROM locations
-             WHERE unlisted_at IS NULL
-               AND op_id NOT IN (SELECT op_id FROM seed_ops)"
-          let rows = ResizeArray()
-          use r = mine.ExecuteReader()
-          while r.Read() do
-            rows.Add(
-              r.GetString 0,
-              r.GetString 1,
-              r.GetString 2,
-              r.GetString 3,
-              r.GetString 4,
-              r.GetString 5
-            )
-          r.Close()
-          List.ofSeq rows
-
-      // Record what THIS seed carries, whichever branch ran above.
+      // Record what THIS seed carries.
       use remember = conn.CreateCommand()
       remember.CommandText <-
         "ATTACH DATABASE $seed AS seed2;

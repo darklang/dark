@@ -37,7 +37,7 @@ let keyFileName = "secrets.key"
 let logFileName = "secrets.log"
 
 let private magic = "DARK-SECRETS"
-let private formatVersion = 3
+let formatVersion = 3
 
 /// How many versions are kept: the current one, and the one before it to go back to while the
 /// provider still takes it.
@@ -90,14 +90,25 @@ let fromBytes (bytes : byte[]) : Vault =
     key, { name = name; kind = kind; versions = versions })
   |> Map.ofList
 
+let storedVersion (bytes : byte[]) : Option<int> =
+  try
+    use stream = new MemoryStream(bytes)
+    use r = new BinaryReader(stream)
+    if r.ReadString() = magic then Some(r.ReadInt32()) else None
+  with _ ->
+    None
+
+/// From each older format to the next: frozen once a stable release has written the older one.
+/// A new format adds a step here and a line in `backend/testfiles/persisted-formats.txt`.
+let upgrades : Map<int, byte[] -> byte[]> = Map.empty
+
 /// A new machine key: what seals the vault.
 let newKey () : byte[] = Security.Cryptography.RandomNumberGenerator.GetBytes 32
 
-/// <param vault> sealed under <param machineKey>: a header, a nonce, the tag, then the
-/// ciphertext.
-let seal (machineKey : byte[]) (vault : Vault) : byte[] =
+/// <param vault> sealed under <param machineKey> with <param nonce>: a header, the nonce, the
+/// tag, then the ciphertext.
+let sealWith (machineKey : byte[]) (nonce : byte[]) (vault : Vault) : byte[] =
   let plain = toBytes vault
-  let nonce = Security.Cryptography.RandomNumberGenerator.GetBytes 12
   let cipher = Array.zeroCreate<byte> plain.Length
   let tag = Array.zeroCreate<byte> 16
   use aes = new Security.Cryptography.AesGcm(machineKey, 16)
@@ -113,7 +124,12 @@ let seal (machineKey : byte[]) (vault : Vault) : byte[] =
   w.Flush()
   stream.ToArray()
 
+let seal (machineKey : byte[]) (vault : Vault) : byte[] =
+  sealWith machineKey (Security.Cryptography.RandomNumberGenerator.GetBytes 12) vault
+
+/// Read a sealed file in this format, or one a step in `upgrades` brings up to it.
 let unseal (machineKey : byte[]) (bytes : byte[]) : Vault =
+  let bytes = Prelude.FormatSteps.upgrade storedVersion formatVersion upgrades bytes
   use stream = new MemoryStream(bytes)
   use r = new BinaryReader(stream)
   if r.ReadString() <> magic then invalidOp "not a secrets file"
