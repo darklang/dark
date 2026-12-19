@@ -35,12 +35,16 @@ strong readings and do not care about the box. The CPU ratio is paired against t
 the same box in the same minute. Wall times are the weak ones; this desktop's timer drifts.
 
 Beside the gate, and in a store of their own, come counts the gate does not take (`extras` below):
-the binary's size, the first run on an empty HOME (CPU instructions, the store it leaves, how many
-package fns that store holds), a warm `run` of startup.dark, each suite workload's CPU instructions
-per iteration, importing workloads/import/module.dark, a fixed program built with `dark compile`
-(its size and its CPU instructions), and the share of package fns `dark compile --check` says
-compile, by namespace (scripts/compiler/compilability). CPU instructions are user-space, counted by `perf stat`. These
-run even when the gate cannot, so the binary's size goes back to the first release.
+the binary's size, the first run on an empty HOME (CPU instructions,
+peak memory, the store it leaves, how many package fns, types, values and tests that store holds),
+a warm `run` of startup.dark (CPU instructions, peak memory), each suite workload's CPU
+instructions per iteration, importing workloads/import/module.dark, a fixed program built with
+`dark compile` (CPU instructions and peak memory of that first compile, which writes darkc and
+prepares its stdlib, and of compiling workloads/compile/hello.dark after it; the size of darkc,
+its stdlib and both executables; one run of the program, CPU instructions), and the share of package fns `dark compile --check` says compile, by
+namespace (scripts/compiler/compilability). CPU instructions are user-space, counted by `perf
+stat`; peak memory is the largest process's, from `wait4`. These run even when the gate cannot,
+so the binary's size goes back to the first release.
 `--extras-only` takes just these, which is how `track --fill` backfills a new one.
 """
 
@@ -207,20 +211,26 @@ def workload_hashes(workloads):
     return dict(sorted(out.items()))
 
 
-def instructions(cmd, env, cwd, expect=""):
-    """User-space CPU instructions for one run of `cmd`, or None when it failed: a nonzero exit, an
-    error printed (older releases exit 0 on a script error), or `expect` missing from its output."""
-    with tempfile.NamedTemporaryFile(mode="r", suffix=".perf") as stat:
-        proc = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", "-o", stat.name, "--", *cmd],
-                              env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              errors="replace")
+def counted(cmd, env, cwd, expect=""):
+    """(user-space CPU instructions, peak RSS in MB) for one run of `cmd`, or (None, None) when it
+    failed: a nonzero exit, an error printed (older releases exit 0 on a script error), or `expect`
+    missing from its output. The peak is the largest process in the run, from `wait4`."""
+    with tempfile.NamedTemporaryFile(mode="r", suffix=".perf") as stat, tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(["perf", "stat", "-x,", "-e", "instructions:u", "-o", stat.name, "--", *cmd],
+                                env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+        _, status, usage = os.wait4(proc.pid, 0)
         line = next((ln for ln in stat.read().splitlines() if "instructions" in ln), "")
-    out = proc.stdout + proc.stderr
-    if proc.returncode != 0 or failed_run(out) or expect not in out or \
-            re.search(r"(?m)^(\x1b\[[0-9;]*m)*(Internal error|Error):", out):
-        return None
+        out.seek(0)
+        text = out.read().decode("utf-8", "replace")
+    if os.waitstatus_to_exitcode(status) != 0 or failed_run(text) or expect not in text or \
+            re.search(r"(?m)^(\x1b\[[0-9;]*m)*(Internal error|Error):", text):
+        return None, None
     count = line.split(",")[0]
-    return int(count) if count.isdigit() else None
+    return (int(count), round(usage.ru_maxrss / 1024, 1)) if count.isdigit() else (None, None)
+
+
+def instructions(cmd, env, cwd, expect=""):
+    return counted(cmd, env, cwd, expect)[0]
 
 
 # fib(27) plus the sum of 1 to 100000: what workloads/compile/program.dark prints.
@@ -240,14 +250,16 @@ def extras(exe, gz_bytes, workloads, scratch):
     env = dict(os.environ, HOME=home, DARK_CONFIG_RUNDIR=rundir)
     env.pop("IN_DEV_CONTAINER", None)
     cwd = os.path.join(scratch, "extras")
-    dark = lambda *a, expect="", extra_env=None: instructions(
+    dark_counted = lambda *a, expect="", extra_env=None: counted(
         [fresh, *a], dict(env, **(extra_env or {})), cwd, expect)
+    dark = lambda *a, **kw: dark_counted(*a, **kw)[0]
     startup = os.path.join(workloads, "startup.dark")
 
-    n = dark("run", startup, expect="startup")
+    n, peak = dark_counted("run", startup, expect="startup")
     if n is None:
-        return readings, ["install", "startup", "suiteInstructions", "import", "compiled", "compilability"]
+        return readings, ["install", "startup", "suiteInstructions", "import", "compiled", "hello", "compilability"]
     put("install.instructions", n)
+    put("install.peakRssMB", peak)
     stores = [os.path.join(d, f) for d, _, fs in os.walk(rundir) for f in fs if ".db" in f]
     if stores:  # the oldest releases keep theirs elsewhere
         put("install.storeBytes", sum(os.path.getsize(p) for p in stores))
@@ -255,14 +267,16 @@ def extras(exe, gz_bytes, workloads, scratch):
     if db:
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
         tables = [t for (t,) in con.execute("select name from sqlite_master where type = 'table'")]
-        fns = next((t for t in tables if t.startswith("package_functions")), None)
-        if fns:
-            put("install.packageFns", con.execute(f"select count(*) from {fns}").fetchone()[0])
+        for kind, key in [("functions", "Fns"), ("types", "Types"), ("values", "Values"), ("tests", "Tests")]:
+            table = next((t for t in tables if t.startswith(f"package_{kind}")), None)
+            if table:
+                put(f"install.package{key}", con.execute(f"select count(*) from {table}").fetchone()[0])
         con.close()
 
-    warm = [dark("run", startup, expect="startup") for _ in range(3)]
-    if all(warm):
-        put("startup.instructions", statistics.median(warm))
+    warm = [dark_counted("run", startup, expect="startup") for _ in range(3)]
+    if all(n for n, _ in warm):
+        put("startup.instructions", statistics.median(n for n, _ in warm))
+        put("startup.peakRssMB", statistics.median(p for _, p in warm))
     else:
         missing.append("startup")
 
@@ -296,15 +310,36 @@ def extras(exe, gz_bytes, workloads, scratch):
     else:
         missing.append("import")
 
+    # The first compile writes darkc out and prepares its stdlib; the second is just the compile.
     prog = os.path.join(cwd, "program")
-    if dark("import", os.path.join(workloads, "compile", "program.dark"), "/Me.Perf") and \
-            dark("compile", "Me.Perf.main", "-o", prog) and os.path.exists(prog):
+    first = (None, None)
+    if dark("import", os.path.join(workloads, "compile", "program.dark"), "/Me.Perf"):
+        first = dark_counted("compile", "Me.Perf.main", "-o", prog)
+    if first[0] and os.path.exists(prog):
+        put("darkc.firstCompile.instructions", first[0])
+        put("darkc.firstCompile.peakRssMB", first[1])
         put("compiled.bytes", os.path.getsize(prog))
         n = instructions([prog], env, cwd, expect=PROGRAM_PRINTS)
         if n:
             put("compiled.instructions", n)
+        hello = os.path.join(cwd, "hello")
+        if dark("import", os.path.join(workloads, "compile", "hello.dark"), "/Me.Hello"):
+            n, peak = dark_counted("compile", "Me.Hello.main", "-o", hello)
+            if n and os.path.exists(hello):
+                put("darkc.hello.instructions", n)
+                put("darkc.hello.peakRssMB", peak)
+                put("compiled.helloBytes", os.path.getsize(hello))
+        files = [(f, os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(rundir, "compiler")) for f in fs]
+        darkc = [p for f, p in files if f == "darkc"]
+        stdlib = [p for f, p in files if f.startswith("stdlib-") and f.endswith(".bin")]
+        if darkc:
+            put("darkc.bytes", os.path.getsize(darkc[0]))
+        if stdlib:
+            put("darkc.stdlibBytes", sum(os.path.getsize(p) for p in stdlib))
     if "compiled.instructions" not in readings:
         missing.append("compiled")
+    if "darkc.hello.instructions" not in readings:
+        missing.append("hello")
 
     return readings, missing
 

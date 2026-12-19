@@ -117,16 +117,20 @@ includes its callees), and for a builtin the `allocBytes` of its body. `_profile
   gate.
 - `measure-release <tag | binary>` runs `gate --published --report` on one release binary, with
   this tree's workloads and CPU against the release `budget.json` pins, then the counts the gate
-  does not take: binary size, the first run on an empty HOME (CPU instructions, store size,
-  package fns), a warm startup's CPU instructions, each suite workload's CPU instructions per
-  iteration, `import` of `workloads/import/module.dark`, and `workloads/compile/program.dark`
-  through `dark compile` (size and CPU instructions). It prints every reading as one JSON line.
+  does not take: binary size, the first run on an empty HOME (CPU instructions, peak memory, store
+  size, package fns, types, values and tests), a warm startup's CPU instructions and peak memory,
+  each suite workload's CPU instructions per iteration, `import` of `workloads/import/module.dark`,
+  `workloads/compile/program.dark` through `dark compile` (size and CPU instructions; that first
+  compile prepares darkc's stdlib, so its CPU instructions and peak memory too, and the size of
+  darkc and its stdlib), then `workloads/compile/hello.dark` (CPU instructions, peak memory, size).
+  It prints every reading as one JSON line.
   Runs on the host and needs `perf`. Because the instrument is fixed, an old release measures as
   well as a new one, so a history can be backfilled.
 - `track` measures each release `perf/history.jsonl` does not have yet (through
   `measure-release`) and redraws `perf/charts/` and `perf/README.md`. After a release: run
   `scripts/perf/track`, commit `perf/`. `--fill` backfills a newly added extra over every
-  release.
+  release. Each platform's download size comes from the release list, for every release. A reading
+  that moved more than 10% since the release before is marked worse, better or moved.
 - `suite` runs the seven shapes in `workloads/suite/`, allocation and time per iteration, with
   startup differenced out. `gate --published` runs it too, and budgets each one's allocation.
 - `workflow` runs the everyday session in `workloads/workflow/` under one binary, or two with

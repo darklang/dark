@@ -5,9 +5,11 @@ Every row is one published release, measured by `scripts/compiler/track-compilab
 
 - **Compile**: package fns `dark compile --check` finds nothing in the way of, of all of them in a fresh store (`scripts/compiler/compilability`).
 - **Same result**: package tests whose compiled result equals the interpreted one, of the tests compared: those that compile and don't sleep (`scripts/compiler/parity`, full run).
-- **Builtins**: what `dark builtins --with-purity` lists, and how many it tags impure.
+- **Builtins**: what `dark builtins --with-purity` lists, how many it tags impure, how many of those no grant gates, and how many declare they may raise.
+- **CLI may raise**: the calls and matches that may raise in what the CLI reaches outside the stdlib, and the fns they are in (`dark effects Darklang.Cli.executeCliCommand raise`).
+- **Moved**: a column that moved more than 10% since the release before.
 
-A dash is a release that can't be measured that way: older ones have no darkc pin, a `compile --check` that doesn't cover the store, or no parity fns.
+A dash is a release that can't be measured that way: older ones have no darkc pin, a `compile --check` that doesn't cover the store, no parity fns, or no `effects ... raise`.
 
 After a release is published, refresh this page and commit `compilability/`:
 
@@ -15,20 +17,42 @@ After a release is published, refresh this page and commit `compilability/`:
 scripts/compiler/track-compilability
 ```
 
-| release | date | darkc | compile | same result | impure builtins | builtins |
-|---|---|---|---:|---:|---:|---:|
-| v0.0.126 | 2026-12-19 | 581313d3d | 5,479 / 7,481 (73.2%) | 2,500 / 2,563 (97.5%) | 176 | 372 |
-| v0.0.124 | 2026-12-13 | 81a011b28 | 4,327 / 6,411 (67.5%) | - | 189 | 413 |
-| v0.0.122 | 2026-11-30 | 3f9bed7dc | - | - | 194 | 422 |
-| v0.0.116 | 2026-11-16 | - | - | - | 199 | 422 |
-| v0.0.115 | 2026-11-15 | - | - | - | 198 | 421 |
-| v0.0.114 | 2026-11-14 | - | - | - | 197 | 414 |
-| v0.0.113 | 2026-11-12 | - | - | - | 194 | 410 |
-| v0.0.112 | 2026-11-11 | - | - | - | 190 | 400 |
-| v0.0.111 | 2026-11-10 | - | - | - | 189 | 399 |
-| v0.0.110 | 2026-11-09 | - | - | - | 193 | 594 |
-| v0.0.109 | 2026-11-08 | - | - | - | 193 | 605 |
-| v0.0.106 | 2026-11-07 | - | - | - | 195 | 610 |
+| release | date | darkc | compile | same result | impure builtins | no grant | builtins | may raise | CLI may raise | moved |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| v0.0.126 | 2026-12-19 | 581313d3d | 5,479 / 7,481 (73.2%) | 2,500 / 2,563 (97.5%) | 176 | 52 | 372 | 52 | 122 calls, 0 matches in 84 fns | may raise -12%, better |
+| v0.0.124 | 2026-12-13 | 81a011b28 | 4,327 / 6,411 (67.5%) | - | 189 | 56 | 413 | 59 | - | - |
+| v0.0.122 | 2026-11-30 | 3f9bed7dc | - | - | 194 | - | 422 | - | - | - |
+| v0.0.116 | 2026-11-16 | - | - | - | 199 | - | 422 | - | - | - |
+| v0.0.115 | 2026-11-15 | - | - | - | 198 | - | 421 | - | - | - |
+| v0.0.114 | 2026-11-14 | - | - | - | 197 | - | 414 | - | - | - |
+| v0.0.113 | 2026-11-12 | - | - | - | 194 | - | 410 | - | - | - |
+| v0.0.112 | 2026-11-11 | - | - | - | 190 | - | 400 | - | - | - |
+| v0.0.111 | 2026-11-10 | - | - | - | 189 | - | 399 | - | - | builtins -33%, better |
+| v0.0.110 | 2026-11-09 | - | - | - | 193 | - | 594 | - | - | - |
+| v0.0.109 | 2026-11-08 | - | - | - | 193 | - | 605 | - | - | - |
+| v0.0.106 | 2026-11-07 | - | - | - | 195 | - | 610 | - | - | - |
+
+Impure builtins per grant kind (one that needs n kinds counts 1/n to each):
+
+| grant | v0.0.126 | v0.0.124 |
+|---|---:|---:|
+| clock | 3.67 | 10.17 |
+| env-read | 2 | 2 |
+| file-read | 5.5 | 5.5 |
+| file-write | 6.5 | 7.5 |
+| http | 3 | 2 |
+| http-server | 0.67 | 0.67 |
+| native | 25.5 | 19 |
+| package-read | 48.83 | 44.83 |
+| package-write | 6.83 | 6.33 |
+| process | 4.5 | 8 |
+| random | 1.33 | 3.83 |
+| secret | 3.5 | - |
+| stdin | 1 | 4.5 |
+| stdout | 2.17 | 9.67 |
+| trace-read | 5 | 5 |
+| trace-write | 4 | 4 |
+| no grant | 52 | 56 |
 
 ![Package fns that compile](charts/compile.svg)
 

@@ -1,0 +1,4 @@
+// Compiled after program.dark, once darkc's stdlib is prepared: what a compile itself costs.
+let main(): Int64 =
+  Stdlib.printLine("hello")
+  0
