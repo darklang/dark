@@ -61,7 +61,8 @@ let read(branchId: Uuid): Picture =
   Picture
     { bindings = bindings
       removed = PackageOps.draftRemovalsIn(rows)
-      propagated = PackageOps.propagatedNames(branchId)
+      // only ever asked about the draft's own names, and the read walks every binding in view
+      propagated = if List.isEmpty(bindings) then [] else PackageOps.propagatedNames(branchId)
       repoints = PackageOps.repointsFromReview(repoints)
       conflicts = Conflicts.pending(branchId)
       constraints = List.length(pendingConstraints.findings)
