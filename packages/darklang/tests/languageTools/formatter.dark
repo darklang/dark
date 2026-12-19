@@ -28,20 +28,24 @@ let area(s: Shape): Int64 =
 """
 
 
+let comments(source: String): Result.Result<List<String>, String> =
+  LanguageTools.Formatter.parse(SCM.Branch.mainBranchId, source)
+  |> Result.map(LanguageTools.Formatter.commentTexts)
+
+
 let formattedComments(source: String): Result.Result<List<String>, String> =
   LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, source)
-  |> Result.map(fun f -> LanguageTools.Formatter.commentTexts(f.text))
+  |> Result.andThen(fun f -> comments(f.text))
 
 
 test keepsEveryCommentInOrder =
-  formattedComments(commented)
-  |> Test.equal(Ok(LanguageTools.Formatter.commentTexts(commented)))
+  formattedComments(commented) |> Test.equal(comments(commented))
 
 
 test findsTheComments =
-  LanguageTools.Formatter.commentTexts(commented)
-  |> List.length
-  |> Test.equal(10)
+  comments(commented)
+  |> Result.map(List.length)
+  |> Test.equal(Ok(10))
 
 
 // A `///` on an enum case's field and one on a local fn.
