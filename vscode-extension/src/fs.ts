@@ -14,22 +14,50 @@ export class DarkFileSystem implements vscode.FileSystemProvider {
 
   // The store moved: the folder may list differently, and an open item may read differently.
   // VS Code reloads the ones that have no unsaved edits.
-  storeChanged() {
+  async storeChanged() {
     const open = vscode.workspace.textDocuments
       .filter((d) => d.uri.scheme === "darkfs")
       .map((d) => ({ type: vscode.FileChangeType.Changed, uri: d.uri }));
     if (open.length > 0) this.changed.fire(open);
-    // A change event does not make the Explorer list a folder again, and new items need it to.
-    vscode.commands.executeCommand("workbench.files.action.refreshFilesExplorer");
+    // The Explorer lists a folder again only for what is created or deleted in it, so each folder
+    // listed so far is asked again and what came or went is said.
+    const events: vscode.FileChangeEvent[] = [];
+    for (const [path, before] of [...this.listed]) {
+      const folder = vscode.Uri.from({ scheme: "darkfs", path });
+      const now = new Set((await this.readDirectory(folder).catch(() => [])).map(([n]) => n));
+      const child = (n: string) => vscode.Uri.joinPath(folder, n);
+      for (const n of now) if (!before.has(n)) events.push({ type: vscode.FileChangeType.Created, uri: child(n) });
+      for (const n of before) if (!now.has(n)) events.push({ type: vscode.FileChangeType.Deleted, uri: child(n) });
+    }
+    if (events.length > 0) this.changed.fire(events);
   }
+  // What each folder held when it was last listed.
+  private listed = new Map<string, Set<string>>();
 
   // A module is a directory, and every item and module a `.dark` document, so the store can be
-  // opened as a folder.
-  stat(uri: vscode.Uri): vscode.FileStat {
+  // opened as a folder. What its folder does not list does not exist: a rename asks before it
+  // moves anything there.
+  async stat(uri: vscode.Uri): Promise<vscode.FileStat> {
     const last = uri.path.split("/").pop() ?? "";
-    if (last.endsWith(".dark")) return { type: vscode.FileType.File, ctime: 0, mtime: Date.now(), size: 0 };
-    if (last.includes(".")) throw vscode.FileSystemError.FileNotFound(uri);
-    return { type: vscode.FileType.Directory, ctime: 0, mtime: 0, size: 0 };
+    const file: vscode.FileStat = { type: vscode.FileType.File, ctime: 0, mtime: Date.now(), size: 0 };
+    const folder: vscode.FileStat = { type: vscode.FileType.Directory, ctime: 0, mtime: 0, size: 0 };
+    if (uri.path === "/" || uri.path === "") return folder;
+    if (!last.endsWith(".dark") && last.includes(".")) throw vscode.FileSystemError.FileNotFound(uri);
+    if (!this.drafts.has(uri.path) && this.client()) {
+      const parent = this.parentOf(uri);
+      const known = this.listed.get(parent.path) ?? new Set((await this.readDirectory(parent)).map(([n]) => n));
+      if (!known.has(last)) throw vscode.FileSystemError.FileNotFound(uri);
+    }
+    return last.endsWith(".dark") ? file : folder;
+  }
+  private parentOf(uri: vscode.Uri): vscode.Uri {
+    return uri.with({ path: uri.path.split("/").slice(0, -1).join("/") || "/" });
+  }
+  // Keep a folder's listing in step with what this did to it.
+  private remember(uri: vscode.Uri, present: boolean) {
+    const names = this.listed.get(this.parentOf(uri).path);
+    const name = uri.path.split("/").pop() ?? "";
+    if (names) present ? names.add(name) : names.delete(name);
   }
 
   async readFile(uri: vscode.Uri): Promise<Uint8Array> {
@@ -46,7 +74,10 @@ export class DarkFileSystem implements vscode.FileSystemProvider {
   }
   async readDirectory(uri: vscode.Uri): Promise<[string, vscode.FileType][]> {
     const c = this.client();
-    if (!c) return [];
+    if (!c) {
+      this.listed.set(uri.path, new Set());
+      return [];
+    }
     const path = uri.path.split("/").filter((p) => p !== "");
     const entries: { name: string; kind: string; uri: string }[] = await c.sendRequest("dark/tree", { path });
     const found = entries.flatMap(({ name, kind, uri: item }): [string, vscode.FileType][] =>
@@ -60,6 +91,7 @@ export class DarkFileSystem implements vscode.FileSystemProvider {
       if (rest && !rest.includes("/") && !found.some(([n]) => n === rest))
         found.push([rest, rest.endsWith(".dark") ? vscode.FileType.File : vscode.FileType.Directory]);
     }
+    this.listed.set(uri.path, new Set(found.map(([n]) => n)));
     return found;
   }
   createDirectory(uri: vscode.Uri): void {
@@ -84,13 +116,38 @@ export class DarkFileSystem implements vscode.FileSystemProvider {
     if (!result.saved) throw vscode.FileSystemError.NoPermissions(result.message || "the store refused it");
     for (const d of [...this.drafts]) if (uri.path === d || uri.path.startsWith(d + "/")) this.drafts.delete(d);
     vscode.window.setStatusBarMessage(result.message.split("\n")[0], 5000);
+    this.remember(uri, true);
     this.changed.fire([{ type: vscode.FileChangeType.Changed, uri }]);
   }
-  delete(uri: vscode.Uri): void {
-    throw vscode.FileSystemError.NoPermissions(uri);
+  // Deleting is `dark delete`, a folder's the whole module: refused while something still uses it.
+  async delete(uri: vscode.Uri): Promise<void> {
+    if (this.drafts.has(uri.path)) {
+      for (const d of [...this.drafts]) if (d === uri.path || d.startsWith(uri.path + "/")) this.drafts.delete(d);
+      return this.changed.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
+    }
+    const folder = (await this.stat(uri)).type === vscode.FileType.Directory;
+    const target = folder ? uri.with({ path: uri.path + ".dark" }) : uri;
+    await this.ask("dark/fs/delete", { uri: target.toString(true), folder });
+    this.remember(uri, false);
+    if (folder) this.remember(target, false);
+    this.changed.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
   }
-  rename(uri: vscode.Uri): void {
-    throw vscode.FileSystemError.NoPermissions(uri);
+  // Renaming is `dark rename`: another name, or another module too; callers follow.
+  async rename(from: vscode.Uri, to: vscode.Uri): Promise<void> {
+    await this.ask("dark/fs/rename", { uri: from.toString(true), newUri: to.toString(true) });
+    this.remember(from, false);
+    this.remember(to, true);
+    this.changed.fire([
+      { type: vscode.FileChangeType.Deleted, uri: from },
+      { type: vscode.FileChangeType.Created, uri: to },
+    ]);
+  }
+  private async ask(method: string, params: object) {
+    const c = this.client();
+    if (!c) throw vscode.FileSystemError.Unavailable("the Darklang language server is not running");
+    const result: { saved: boolean; message: string } = await c.sendRequest(method, params);
+    if (!result.saved) throw vscode.FileSystemError.NoPermissions(result.message || "the store refused it");
+    vscode.window.setStatusBarMessage(result.message.split("\n")[0], 5000);
   }
 }
 

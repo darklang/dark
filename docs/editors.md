@@ -132,8 +132,13 @@ for one item, `darkfs:/Darklang/Stdlib/List.dark` for every declaration directly
 `dark/fs/read` serves their text as `dark view --raw` prints it, and "Darklang: Open the Package
 Store as a Folder" mounts the tree in the explorer. Saving one applies it the way
 `dark edit` (an item) or `dark module` (a module) does, with the same checks; a save they refuse
-fails with their message. The Packages view lists the tree (`dark/tree`), and the Changes view and
-the status bar show the branch and what the draft changes (`dark/status`).
+fails with their message. Renaming a file is `dark rename` (callers follow) and deleting one is
+`dark delete`, refused while something still uses it; deleting a folder deletes its module
+(`dark/fs/rename`, `dark/fs/delete`). The Packages view lists the tree (`dark/tree`), and the
+Changes view and the status bar show the branch and what the draft changes (`dark/status`).
+
+`darkview:/help/secrets` is what `dark help secrets` prints, read-only; only commands that read
+and ask nothing are shown (`help`, `docs`, `status`, `log`, `diff`, `view`, `deps`, `effects`).
 
 ## What it does
 

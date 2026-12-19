@@ -85,6 +85,18 @@ let methods(): List<Lsp.Method<State, Analysis.Analysis>> =
   [ method("dark/fs/read", false, read)
     method("dark/fs/write", true, write)
     method("dark/tree", false, tree)
+    method("dark/fs/delete", true, fun(branchId, params) ->
+      Edits.deleteDocument(
+        branchId,
+        Lsp.Read.string(params, [ "uri" ]) |> Option.withDefault(""),
+        Lsp.Read.bool(params, [ "folder" ]) |> Option.withDefault(false)))
+
+    method("dark/fs/rename", true, fun(branchId, params) ->
+      Edits.renameDocument(
+        branchId,
+        Lsp.Read.string(params, [ "uri" ]) |> Option.withDefault(""),
+        Lsp.Read.string(params, [ "newUri" ]) |> Option.withDefault("")))
+
     method("dark/traces", false, traces)
     method("dark/status", false, fun(branchId, _) -> Scm.status(branchId))
     method("dark/branches", false, fun(branchId, _) -> Scm.branches(branchId))
