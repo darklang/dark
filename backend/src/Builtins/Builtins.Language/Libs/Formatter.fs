@@ -868,37 +868,8 @@ let private parse
     )
 
 
-/// The text of every `//` comment in <param source>, in order, trimmed: what formatting must
-/// keep. Empty if it doesn't tokenize.
-let private commentTexts (source : string) : List<string> =
-  match Lex.tokenize source with
-  | Ok(tokens, _) ->
-    [ for t in tokens do
-        for c in t.leadingTrivia do
-          match c.kind with
-          | Lex.LineComment
-          | Lex.BlockComment -> yield c.text.Trim()
-          | Lex.DocComment -> () ]
-  | Error _ -> []
-
-
 let fns () : List<BuiltInFn> =
-  [ { name = fn "formatterComments" 0
-      typeParams = []
-      parameters = [ Param.make "source" TString "" ]
-      returnType = TList TString
-      description =
-        "The text of every `//` comment in <param source>, in order and trimmed: what formatting has to keep."
-      fn =
-        (function
-        | _, _, _, [| DString source |] ->
-          commentTexts source |> List.map DString |> Dval.list KTString
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-    { name = fn "formatterParse" 0
+  [ { name = fn "formatterParse" 0
       typeParams = []
       parameters =
         [ Param.make "branchId" TUuid "the branch to resolve names against"

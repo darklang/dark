@@ -95,6 +95,7 @@ Darklang.LanguageTools.Exec.inspect
 Darklang.LanguageTools.Exec.list
 Darklang.LanguageTools.Exec.machineList
 Darklang.LanguageTools.Exec.workers
+Darklang.LanguageTools.Formatter.__meaningChangeParsed
 Darklang.LanguageTools.Formatter.commentTexts
 Darklang.LanguageTools.Formatter.declaration
 Darklang.LanguageTools.Formatter.declarations
