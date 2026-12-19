@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/compiler/compilability: its counts, and the check against the baseline."""
+"""scripts/compiler/compilability: its counts, and the comparison with main's result."""
 
 import importlib.machinery
 import importlib.util
@@ -28,7 +28,6 @@ MAIN = report(
     ("Darklang.LanguageTools.Parser.parse", ["Builtin.parse"]),
     ("Darklang.Cli.main", ["Builtin.pmFind", "Builtin.scmCurrentBranch"]),
 )
-BASELINE = ["Darklang.LanguageTools.Parser.parse", "Darklang.Stdlib.File.read"]
 
 
 class Counts(unittest.TestCase):
@@ -44,52 +43,28 @@ class Counts(unittest.TestCase):
         self.assertEqual(got["Tests"], {"fns": 1, "compiles": 0})
         self.assertEqual(got["Cli"], {"fns": 1, "compiles": 0})
 
-    def test_failing_names_only_watched_namespaces(self):
-        self.assertEqual(c.failing(MAIN), BASELINE)
 
-
-class Check(unittest.TestCase):
-    def test_same_as_baseline_passes(self):
-        ok, _ = c.check(MAIN, BASELINE)
+class Against(unittest.TestCase):
+    def test_same_as_main_passes(self):
+        ok, _ = c.against(MAIN, c.rows(MAIN))
         self.assertTrue(ok)
 
     def test_a_stdlib_fn_that_stops_compiling_fails_and_is_named(self):
-        r = report(*[(row["name"], row["blockers"]) for row in MAIN["rows"]],
-                   ("Darklang.Stdlib.String.new", ["Builtin.pmGet"]))
-        ok, lines = c.check(r, BASELINE)
+        r = report(("Darklang.Stdlib.List.map", ["Builtin.pmGet"]))
+        ok, lines = c.against(r, c.rows(MAIN))
         self.assertFalse(ok)
-        self.assertIn("  Darklang.Stdlib.String.new reaches Builtin.pmGet", lines)
+        self.assertIn("  Darklang.Stdlib.List.map reaches Builtin.pmGet", lines)
 
-    def test_more_compiling_passes_and_leaves_the_baseline_to_the_lock_in(self):
-        r = report(("Darklang.Stdlib.File.read", []), ("Darklang.LanguageTools.Parser.parse", ["Builtin.parse"]))
-        ok, lines = c.check(r, BASELINE)
+    def test_more_compiling_passes(self):
+        r = report(("Darklang.Stdlib.List.map", []), ("Darklang.Stdlib.File.read", []))
+        ok, lines = c.against(r, c.rows(MAIN))
         self.assertTrue(ok)
-        self.assertTrue(any("--prune" in line for line in lines))
+        self.assertIn("compile now, not on main: 1", lines)
 
-    def test_a_fn_that_starts_compiling_does_not_make_room_for_one_that_stops(self):
-        r = report(("Darklang.Stdlib.File.read", []),
-                   ("Darklang.Stdlib.String.new", ["Builtin.pmGet"]),
-                   ("Darklang.LanguageTools.Parser.parse", ["Builtin.parse"]))
-        ok, lines = c.check(r, BASELINE)
-        self.assertFalse(ok)
-        self.assertIn("  Darklang.Stdlib.String.new reaches Builtin.pmGet", lines)
-
-    def test_a_rename_keeps_the_count_and_passes(self):
-        r = report(("Darklang.Stdlib.File.readAll", ["Builtin.fileRead"]),
-                   ("Darklang.LanguageTools.Parser.parse", ["Builtin.parse"]))
-        ok, lines = c.check(r, BASELINE)
-        self.assertTrue(ok)
-        self.assertIn("  Darklang.Stdlib.File.readAll reaches Builtin.fileRead", lines)
-
-    def test_a_report_without_the_namespace_fails(self):
-        ok, lines = c.check(report(("Darklang.Stdlib.File.read", ["Builtin.fileRead"])), BASELINE)
-        self.assertFalse(ok)
-        self.assertIn("LanguageTools: the report has no LanguageTools fns at all", lines)
-
-    def test_removing_compiling_fns_passes(self):
-        r = report(("Darklang.Stdlib.File.read", ["Builtin.fileRead"]),
-                   ("Darklang.LanguageTools.Parser.parse", ["Builtin.parse"]))
-        ok, _ = c.check(r, BASELINE)
+    def test_new_and_unwatched_fns_do_not_fail(self):
+        r = report(("Darklang.Stdlib.String.new", ["Builtin.pmGet"]),
+                   ("Darklang.Cli.other", ["Builtin.pmGet"]))
+        ok, _ = c.against(r, c.rows(report(("Darklang.Cli.other", []))))
         self.assertTrue(ok)
 
 
@@ -100,6 +75,7 @@ class EndToEnd(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         d = self.tmp.name
+        self.dir = d
         with open(os.path.join(d, "report.json"), "w") as f:
             json.dump(MAIN, f)
         self.cli = os.path.join(d, "dark")
@@ -107,29 +83,26 @@ class EndToEnd(unittest.TestCase):
             f.write(f"#!/bin/sh\n[ \"$*\" = 'compile --check --json' ] || exit 9\n"
                     f"cat {d}/report.json\nexit 1\n")
         os.chmod(self.cli, 0o755)
-        self.baseline = os.path.join(d, "baseline.txt")
 
     def run_script(self, *args):
-        return subprocess.run([SCRIPT, "--cli", self.cli, "--baseline", self.baseline, *args],
+        return subprocess.run([SCRIPT, "--cli", self.cli, *args],
                               capture_output=True, text=True, stdin=subprocess.DEVNULL)
 
-    def test_update_then_check(self):
-        self.assertEqual(self.run_script("--update-baseline").returncode, 0)
-        with open(self.baseline) as f:
-            self.assertEqual(f.read(), "".join(f"{n}\n" for n in BASELINE))
-        self.assertEqual(self.run_script("--check").returncode, 0)
-        with open(self.baseline, "w") as f:
-            f.write("Darklang.LanguageTools.Parser.parse\n")
-        failed = self.run_script("--check")
+    def test_write_then_compare(self):
+        main, now = os.path.join(self.dir, "main"), os.path.join(self.dir, "now")
+        alone = self.run_script("--write", main, "--against", os.path.join(self.dir, "none"))
+        self.assertEqual(alone.returncode, 0)
+        self.assertIn("no result from main", alone.stdout)
+        self.assertEqual(self.run_script("--write", now, "--against", main).returncode, 0)
+        with open(os.path.join(main, "compilability.tsv"), "a") as f:
+            f.write("Darklang.Stdlib.Gone.fn\t\n")
+        with open(os.path.join(main, "compilability.tsv")) as f:
+            text = f.read().replace("Darklang.Stdlib.File.read\tBuiltin.fileRead", "Darklang.Stdlib.File.read\t")
+        with open(os.path.join(main, "compilability.tsv"), "w") as f:
+            f.write(text)
+        failed = self.run_script("--write", now, "--against", main)
         self.assertEqual(failed.returncode, 1)
         self.assertIn("Darklang.Stdlib.File.read reaches Builtin.fileRead", failed.stdout)
-
-    def test_prune_drops_what_compiles_and_adds_nothing(self):
-        with open(self.baseline, "w") as f:
-            f.write("Darklang.Stdlib.Gone.fn\nDarklang.Stdlib.File.read\nDarklang.Stdlib.List.map\n")
-        self.assertEqual(self.run_script("--prune").returncode, 0)
-        with open(self.baseline) as f:
-            self.assertEqual(f.read(), "Darklang.Stdlib.File.read\n")
 
     def test_json_and_table(self):
         self.assertEqual(json.loads(self.run_script("--json").stdout)["all"], {"fns": 5, "compiles": 1})
