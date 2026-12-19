@@ -3,7 +3,7 @@
 /// (<fn builtBy>). A fn's is its hash, which names it and, through references by hash, everything
 /// it reaches, so changed code has a new hash. An expression's is the package server's answer to
 /// everything darkc read for it. Builds live in the pin's directory, so a new compiler starts with
-/// none and the old pin's go with it. The store records what made each one.
+/// none and the old pin's go with it. Each build has a `.about` file beside it saying what made it.
 module Darklang.Compiler.Builds
 
 let directory(): String =
@@ -37,7 +37,7 @@ let key(parts: List<String>): String =
 
 
 /// Where a build from <param parts> is kept: <param label>, then the start of its key, as
-/// `wc-3fa9c1d2`. Two keys can start alike, so the store's record says which one is there.
+/// `wc-3fa9c1d2`. Two keys can start alike, so its <fn about> says which one is there.
 let path(label: String, parts: List<String>): String =
   let short = String.slice(key(parts), 0, 8) |> Result.withDefault("")
   $"{directory()}/{label}-{short}"
@@ -49,10 +49,14 @@ let ensureDirectory(): Unit =
   ()
 
 
-/// What the store recorded about the build kept at <param kept>: its key, <fn builtBy>, and what
+let aboutPath(kept: String): String =
+  $"{kept}.about"
+
+
+/// What was recorded about the build kept at <param kept>: its key, <fn builtBy>, and what
 /// it was built from, one `name value` per line.
 let about(kept: String): Option<String> =
-  Builtin.compiledBuildAbout(Cli.Path.basename(kept))
+  Cli.File.readText(aboutPath(kept)) |> Result.toOption
 
 
 /// What a build carries in the executable itself (darkc's `--note`): <fn builtBy> and
@@ -125,7 +129,8 @@ let noteIn(image: Bytes): Option<String> =
 
 let recordAbout(kept: String, buildKey: String, what: List<String>): Unit =
   let lines = List.flatten([ [ $"key {buildKey}" ], builtBy(), what ])
-  Builtin.compiledBuildRecord(Cli.Path.basename(kept), String.join(lines, "\n") + "\n")
+  let _ = Cli.File.writeText(aboutPath(kept), String.join(lines, "\n") + "\n")
+  ()
 
 
 /// Whether a build with <param buildKey> is kept at <param kept>.
@@ -138,7 +143,7 @@ let isKept(kept: String, buildKey: String): Bool =
 
 /// The build from <param parts>, kept at <fn path> with <param label>: Ok(None) when it was kept
 /// already, else darkc's output from building it with <param build>. <param what> says what it
-/// is built from, for the store's record.
+/// is built from, for its <fn about>.
 let keep(
   label: String,
   parts: List<String>,

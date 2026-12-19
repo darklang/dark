@@ -110,13 +110,13 @@ of what it was built from. An executable is built from the entry fn's hash and t
 approved for it. An expression is built from what the package server answered to each path
 darkc read for it (darkc's `--reads`); a later `--run` asks those paths again itself, without
 darkc. A build's file is named for people: the fn's last name, or `run` for an expression,
-then the first 8 characters of its key (`wc-3fa9c1d2`). The store records each build's full
-key and what made it (`compiled_builds`), and a build is reused only when that key matches;
+then the first 8 characters of its key (`wc-3fa9c1d2`). A `.about` file beside each build
+records its full key and what made it, and a build is reused only when that key matches;
 An executable also carries what made it, embedded by darkc (`--note`): the darkc commit, this
 `dark`'s build, the driver's hash, the entry fn and its hash, and the approved access, with no
 time or host, so the same code builds the same file. On Linux it is an ELF note (`readelf -n`
 shows it, owner `Darklang`); on macOS a `__TEXT,__darklang` section, which is not yet tested
-on a Mac. `-v` prints what the executable carries, or else the store's record. `--check` keeps
+on a Mac. `-v` prints what the executable carries, or else its `.about` file. `--check` keeps
 its answer for each fn there too, by the fn's hash.
 
 ## Compiled against interpreted
