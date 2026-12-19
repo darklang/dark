@@ -1041,10 +1041,42 @@ test aNamedFileStillNeedsARule = Instance.withInstance(fun i ->
       Instance.doesNotSay(err, "--allow", "and offers no one-run grant") ]))
 
 
+/// Through a linked folder, as macOS's /var is: the denial names the path as written, and
+/// allowing that path lets the read through.
+test aDenialNamesThePathAsWritten = Instance.withInstance(fun i ->
+  let real = $"{Instance.home(i)}/real"
+  let via = $"{Instance.home(i)}/via"
+  let made =
+    [ Cli.Dir.create(real)
+      Cli.File.writeText($"{real}/named.txt", "from the named file")
+      Cli.File.createSymlink(real, via) ]
+
+  let named = $"{via}/named.txt"
+  let (_, _, denied) = Instance.streams(i, [ "run", readerScript(i), named ])
+  let _ = Instance.ran(i, [ "permissions", "allow", "file", "read", named ])
+  let (_, read) = Instance.ran(i, [ "run", readerScript(i), named ])
+  Test.all(
+    [ Test.equal(made, [ Ok(), Ok(), Ok() ])
+      Instance.says(
+        denied,
+        $"dark permissions allow file read '{named}'",
+        "the denial names the path as written")
+
+      Instance.doesNotSay(
+        denied,
+        $"{real}/named.txt",
+        "not where the link leads")
+
+      Instance.says(
+        read,
+        "from the named file",
+        "and that grant lets the read through") ]))
+
+
 /// At a terminal too: a denial offers no choice, and a key pressed grants nothing.
 test aDenialAtATerminalGrantsNothing = Instance.withProcess(fun i ->
   let named = script(i, "named.txt", "from the named file")
-  let out = inTerminal(i, [ "run", readerScript(i), named ], "1\\r\\r")
+  let out = inTerminal(i, [ "run", readerScript(i), named ], "1\r\r")
   let (_, listing) = Instance.ran(i, [ "permissions" ])
   Test.all(
     [ Instance.doesNotSay(out, "Allow this run", "nothing is offered")
@@ -1080,20 +1112,36 @@ let readerScript(i: Instance.T): String =
 
 
 /// The output of <param args> run at a terminal, typing <param keys> once the prompt would be up.
+///
+/// The terminal is expect's, as for `Interactive`: `script` takes different flags on macOS and
+/// Alpine.
 let inTerminal(i: Instance.T, args: List<String>, keys: String): String =
   let env =
     Instance.env(i)
-    |> List.map(fun((k, v)) -> $"{k}={v}")
+    |> List.map(fun((k, v)) -> Interactive.quoted($"{k}={v}"))
     |> String.join(" ")
 
-  let command =
-    String.join(List.flatten([ [ "env", "-u", "CI", env, i.cli ], args ]), " ")
+  let argString =
+    args
+    |> List.map(Interactive.quoted)
+    |> String.join(" ")
 
-  let shell =
-    $"(sleep 3; printf '{keys}'; sleep 5) | script -qec \"{command}\" /dev/null"
+  let script =
+    [ "set timeout 20"
+      $"spawn /usr/bin/env -u CI {env} {Interactive.quoted(i.cli)} {argString}"
+      "sleep 3"
+      // the run may be over by now, with nothing to send to
+      "catch { send -- " + Interactive.quoted(keys) + " }"
+      "expect {\n  eof {}\n  timeout {}\n}"
+      "exit 0" ]
+    |> String.join("\n")
 
-  Cli.Tui.Text.stripSgr(
-    (Cli.Unix.executeInDirectoryWithOutput(".", shell)).stdout)
+  let out =
+    match Interactive.runScript($"{i.dir}/terminal.exp", script) with
+    | Ok(out) -> out
+    | Error(out) -> out
+
+  Cli.Tui.Text.stripSgr(out)
 
 
 /// A local the run cannot find offers the names written near it, from `eval` and `run`.

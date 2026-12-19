@@ -67,7 +67,9 @@ if [[ "$changed" == 0 ]]; then
   new=$("$SQL" -readonly "$STORE" "$attach
     SELECT count(*) FROM main.package_ops WHERE seq > (SELECT coalesce(max(seq), 0) FROM base.package_ops)")
   if [[ "$new" == 0 ]]; then
-    refolded=$(dangling "$base")
+    # immutable, like the ATTACHes: nothing opens its -wal or -shm. a plain read-only open here
+    # failed on macOS with "unable to open database file"
+    refolded=$(dangling "file:$base?immutable=1")
     if [[ -n "$refolded" ]]; then
       printf 'after a re-fold of the log, names bound to a hash with no body:\n%s\n' "$refolded" >&2
       exit 1

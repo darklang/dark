@@ -691,13 +691,20 @@ let private unitOk
 
 let private fileCheck
   (access : Permission.AccessKind)
+  (written : string)
   (path : string)
   : Result<Permission.Request, string> * string =
   let verb = if access = Permission.AccessKind.Write then "writing" else "reading"
   // Callers have resolved the path they will use. Re-resolving it here could
   // check a different target, especially for a descriptor held across a rename.
-  let request = Permission.Request.fileAtResolvedPath access path
-  (request, $"{verb} `{path}`")
+  // a denial names the path as written: /var/x, not macOS's /private/var/x
+  let shown =
+    try
+      System.IO.Path.GetFullPath written
+    with _ ->
+      path
+  let request = Permission.Request.fileAtResolvedPath access shown path
+  (request, $"{verb} `{shown}`")
 
 let private envCheck
   (access : Permission.AccessKind)
@@ -770,7 +777,7 @@ let private resolveFile
   (execute : string -> Execute)
   : Result<Resolved, string> =
   guarded paths (access = Permission.AccessKind.Write) rawPath (fun path ->
-    withChecks [ fileCheck access path ] (execute path))
+    withChecks [ fileCheck access rawPath path ] (execute path))
 
 /// A .NET file mutation: the write request, then a unit result.
 let private unitFile
@@ -801,7 +808,7 @@ let private posixEntry
   (call : string -> Result<Response, int * string>)
   : Result<Resolved, string> =
   guardedEntry paths (access = Permission.AccessKind.Write) rawPath (fun path ->
-    withChecks [ fileCheck access path ] (attempt (fun () -> call path)))
+    withChecks [ fileCheck access rawPath path ] (attempt (fun () -> call path)))
 
 /// mkstemp/mkdtemp create a random sibling of the prefix, so authorizing the
 /// prefix would check a different path from the one used. Authorize and guard
@@ -817,7 +824,10 @@ let private posixTemp
   | Some directory ->
     guarded paths true directory (fun directory ->
       withChecks
-        [ fileCheck Permission.AccessKind.Write directory ]
+        [ fileCheck
+            Permission.AccessKind.Write
+            (System.IO.Path.GetDirectoryName rawPrefix)
+            directory ]
         (attempt (fun () -> call prefix)))
 
 /// Reading stdin is the `stdin` grant; any other descriptor is a raw POSIX operation.
@@ -942,9 +952,10 @@ let private resolvePosix
             ))
           Response.Bytes bytes)))
   | HostTypes.PosixOp.InotifyAddWatch(fd, path, mask) ->
+    let written = path
     guarded paths false path (fun path ->
       withChecks
-        [ fileCheck read path
+        [ fileCheck read written path
           (Permission.Request.native "raw POSIX operation", "raw POSIX operation") ]
         (attempt (fun () ->
           HostPosix.inotifyAddWatch (rawDescriptor fd) path mask
@@ -973,11 +984,13 @@ let private resolvePosix
     // an ancestor of the package store.
     mutatingEntry paths oldPath (fun () ->
       mutatingEntry paths newPath (fun () ->
-        guardedEntry paths true oldPath (fun oldPath ->
-          guardedEntry paths true newPath (fun newPath ->
+        guardedEntry paths true oldPath (fun resolvedOld ->
+          guardedEntry paths true newPath (fun resolvedNew ->
             withChecks
-              [ fileCheck write oldPath; fileCheck write newPath ]
-              (attempt (fun () -> HostPosix.rename oldPath newPath |> unitOk))))))
+              [ fileCheck write oldPath resolvedOld
+                fileCheck write newPath resolvedNew ]
+              (attempt (fun () ->
+                HostPosix.rename resolvedOld resolvedNew |> unitOk))))))
   | HostTypes.PosixOp.Chmod(path, mode) ->
     posixPath paths write path (fun path -> HostPosix.chmod path mode |> unitOk)
   | HostTypes.PosixOp.UtimensAt(path, a, an, m, mn) ->
@@ -1018,7 +1031,7 @@ let private resolvePosix
   | HostTypes.PosixOp.FclonefileAt(source, destination, flags) ->
     guarded paths true destination (fun path ->
       withChecks
-        [ fileCheck write path
+        [ fileCheck write destination path
           (Permission.Request.native "raw POSIX operation", "raw POSIX operation") ]
         (attempt (fun () ->
           HostPosix.fclonefileAt (rawDescriptor source) path flags |> unitOk)))
@@ -1102,6 +1115,7 @@ let private resolvePosix
     elif path = "" then
       emptyPath
     else
+      let written = path
       let path = normalizeFilePath path
       match protectedPathGuard paths writes path with
       | Some message -> Error message
@@ -1109,8 +1123,8 @@ let private resolvePosix
         // The kernel refuses a link as the last part (ELOOP); following it is Dark's
         // job, one checked open per link.
         withChecks
-          [ if reads then fileCheck read path
-            if writes then fileCheck write path ]
+          [ if reads then fileCheck read written path
+            if writes then fileCheck write written path ]
           (attempt (fun () ->
             HostPosix.openFile path flags mode |> Result.map (opened path)))
   | HostTypes.PosixOp.GetcwdBytes count ->
@@ -1130,7 +1144,7 @@ let private resolvePosix
       guarded paths false path (fun path ->
         withChecks
           [ (Permission.Request.native "raw POSIX operation", "raw POSIX operation")
-            fileCheck read path ]
+            fileCheck read path path ]
           (produce (fun () -> Response.Bytes bytes)))
   | HostTypes.PosixOp.Kill(pid, signal) ->
     native (fun () -> HostPosix.kill pid signal |> unitOk)
@@ -1561,7 +1575,7 @@ let private resolveSessionPosix
                     Permission.AccessKind.Read
                 | Cleanup ->
                   Exception.raiseInternal "cleanup has no resource check" []
-              (entry.paths |> List.map (fileCheck access))
+              (entry.paths |> List.map (fun path -> fileCheck access path path))
               @ (entry.processes
                  |> List.map (fun (program, args) ->
                    Permission.Request.processSpawn program args,

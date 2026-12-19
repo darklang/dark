@@ -308,6 +308,16 @@ let fileRulesSeeThroughSymlinkedRoots =
         (allowsUnder link (System.IO.Path.Combine(link, "..", "secret")))
         "traversal out of the link is still outside the root"
       Expect.equal
+        (match Permission.Request.file Permission.AccessKind.Read viaLink with
+         | Ok request -> Permission.Request.suggestRule request
+         | Error message -> failtest message)
+        (Permission.Suggestion.File(
+          $"file read '{viaLink}'",
+          $"file read '{link}'",
+          $"read-only '{link}'"
+        ))
+        "a denial names the path as written, not where the link leads"
+      Expect.equal
         (LibExecution.HostSecurity.FilePath.canonicalAncestors viaLink)
         viaReal
         "a request resolves its linked ancestors"
