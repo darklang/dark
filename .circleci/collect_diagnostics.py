@@ -44,6 +44,7 @@ CHECK_DATABASES = {
   "backend-tests": homes("fsharp-tests", "split-sequenced", "split-sequenced-2",
                          "split-sequenced-3"),
   "gate-workspace": homes("workspace-test"),
+  "gate-review-walk": homes("review-walk-test"),
   "gate-first-day": homes("first-day/home.*", "first-day/installed.*"),
   "gate-backups-restore": homes("backups-test"),
   "gate-old-store-resets": homes("old-store-test"),

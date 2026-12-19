@@ -369,7 +369,7 @@ test reviewJsonHasTheCallees = withTax(fun i ->
 
 
 test reviewHtmlIsTheSamePage = withTax(fun i ->
-  let out = Instance.said(i, [ "review", "tax", "--html" ])
+  let out = Instance.said(i, [ "review", "html", "tax" ])
   Test.all(
     [ Instance.says(out, "<!doctype html>", "a page")
 
@@ -383,3 +383,13 @@ test reviewHtmlIsTheSamePage = withTax(fun i ->
       Instance.says(out, "uses, as on main:", "the same lines")
 
       Instance.says(out, "tax vs main: 2 new", "the verdict") ]))
+
+
+test reviewWalkNeedsATerminal = withBranch(fun i ->
+  let (code, out) = Instance.ran(i, [ "review", "walk", "fx" ])
+  Test.all(
+    [ Instance.exitedWith(code, 1, "a pipe can't walk")
+      Instance.says(
+        out,
+        "`dark review` prints every card at once.",
+        "and says what prints") ]))

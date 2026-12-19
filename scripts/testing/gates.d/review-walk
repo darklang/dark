@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# description: `dark review walk` under a TTY: a verdict per key, kept for the next walk
+# ci: yes
+# shellcheck disable=SC2329  # scripts/testing/gates calls the function
+#
+# Gate, not a .dark test: the walk takes the terminal, and the verdicts must outlive the process.
+gate_review_walk() {
+  set -euo pipefail
+
+  CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
+  HOME=$(realpath -m rundir/review-walk-test); export HOME; WORK="$HOME/.darklang"
+
+  rm -rf "$WORK"
+  mkdir -p "$WORK"
+  scripts/testing/_copy-store "$WORK/data.db"
+  sqlite3 "$WORK/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" 2>/dev/null || true
+
+  run() { "$PWD/$CLI" "$@" >/dev/null 2>&1 || true; }
+
+  run fn /RGate.T.cents '(x: Int64) : Int64 = x * 100'
+  run fn /RGate.T.total '(x: Int64) : Int64 = RGate.T.cents(x) + 1'
+  run fn /RGate.T.old '() : Int64 = 7'
+  run commit "walk fixture" -y
+  # the branch renames one, and edits two, so the walk shows the rename as a mechanical change,
+  # then cents, then total, which calls it
+  run switch -c rgate
+  run rename RGate.T.old RGate.T.seven
+  run fn RGate.T.cents '(x: Int64) : Int64 = x * 10'
+  run fn RGate.T.total '(x: Int64) : Int64 = RGate.T.cents(x) + 2'
+  run commit "walk edits" -y
+
+  unset CI
+  expect "$PWD/scripts/testing/fixtures/_review-walk.expect" "$PWD/$CLI" "$HOME/.darklang"
+
+  # the note is a comment on the item in `dark review` too
+  grep -q ": too clever" <<< "$("$PWD/$CLI" review rgate --plain)" \
+    || { echo "FAIL: dark review does not show the note"; exit 1; }
+  echo "  ok: dark review shows the note"
+}

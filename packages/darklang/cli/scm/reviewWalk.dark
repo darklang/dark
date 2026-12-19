@@ -1,0 +1,652 @@
+/// `dark review walk [<branch>]`: the review one card at a time, what an item uses first, a key
+/// per verdict. Verdicts are kept with the branch, per item version and reviewer, so an edit asks
+/// again. A verdict is review state only: it grants nothing and merges nothing.
+module Darklang.Cli.Review.Walk
+
+/// One item to judge, with what its card shows worked out once.
+type Card =
+  { item: Item
+    folded: List<String>
+    signature: List<String>
+    added: Int64
+    removed: Int64 }
+
+
+/// What one step of the walk shows.
+type Slot =
+  /// Items that were only renamed or only followed an edit, judged together.
+  | Mechanical(List<Card>)
+
+  | One(Card)
+
+
+type State =
+  { branchId: Uuid
+
+    branchRef: String
+
+    record: Record
+
+    slots: List<Slot>
+
+    /// The slot shown; past the last one, the summary.
+    at: Int64
+
+    /// Every reviewer's verdicts on this branch.
+    verdicts: List<SCM.Reviews.Verdict>
+
+    /// Who is reviewing.
+    me: String
+
+    expanded: Bool
+
+    /// The note typed after `n`, while it is being typed.
+    noting: Option<String>
+
+    /// For `u`: the slot judged, and what each of its items had from you before.
+    undo: List<(Int64 * List<(Card * Option<SCM.Reviews.Verdict>)>)>
+
+    help: Bool
+
+    /// `e` opens the editor on the current branch, so only a walk of it offers it.
+    canEdit: Bool }
+
+
+/// The hash a verdict is about: what the branch binds, or what it took away.
+let hashOf(item: Item): String =
+  if item.hash == "" then item.parentHash else item.hash
+
+
+let cardsIn(slot: Slot): List<Card> =
+  match slot with
+  | Mechanical(cards) -> cards
+  | One(c) -> [ c ]
+
+
+let allCards(s: State): List<Card> =
+  s.slots
+  |> List.map(cardsIn)
+  |> List.flatten
+
+
+let mine(s: State, c: Card): Option<SCM.Reviews.Verdict> =
+  let hash = hashOf(c.item)
+  s.verdicts
+  |> List.findFirst(fun v -> v.reviewer == s.me && v.name == c.item.name && v.hash == hash)
+
+
+/// Your verdict on a slot, once every item in it has one.
+let slotVerdict(s: State, slot: Slot): Option<String> =
+  let vs = cardsIn(slot) |> List.map(fun c -> mine(s, c))
+  if List.all(vs, Option.isSome) then
+    vs
+    |> List.filterMap(fun v -> v)
+    |> List.head
+    |> Option.map(fun v -> v.verdict)
+  else
+    None
+
+
+/// Your verdict on what <param name> names on this branch now. A followed item folded under a
+/// card shares its verdict.
+let verdictOfName(s: State, name: String): Option<String> =
+  allCards(s)
+  |> List.findFirst(fun c -> c.item.name == name || List.contains(c.folded, name))
+  |> Option.andThen(fun c -> mine(s, c))
+  |> Option.map(fun v -> v.verdict)
+
+
+/// Nothing to read but that it moved: a rename, or a repoint at a changed callee, low risk and
+/// passing.
+let isMechanical(c: Card): Bool =
+  (c.item.change == "renamed" || c.item.change == "followed")
+  && c.item.risk == "low"
+  && List.isEmpty(failing(c.item.tests))
+  && c.item.typeCheck != "failed"
+
+
+let cardsOf(branchId: Uuid, r: Record): List<Card> =
+  listed(r)
+  |> List.map(fun((item, folded)) ->
+    let source = Conflicts.renderItem(branchId, item.kind, hashOf(item), leafOf(item.name))
+    let signature =
+      String.splitOnNewline(header(source))
+      |> List.map(fun l -> String.trimEnd(l))
+      |> List.filter(fun l -> l != "")
+      |> List.map(fun l -> if String.endsWith(l, " =") then String.dropLast(l, 2) else l)
+
+    let count(prefix: String): Int64 =
+      item.hunk
+      |> List.filter(fun l -> String.startsWith(l, prefix))
+      |> List.length
+
+    Card
+      { item = item
+        folded = folded
+        signature = signature
+        added = count("+ ")
+        removed = count("- ") })
+
+
+/// The mechanical changes first, as one slot, then a slot per item.
+let slotsOf(cards: List<Card>): List<Slot> =
+  let (mechanical, rest) = List.partition(cards, isMechanical)
+  let ones = rest |> List.map(fun c -> Slot.One(c))
+  match mechanical with
+  | [] -> ones
+  | _ -> List.prepend(ones, Slot.Mechanical(mechanical))
+
+
+/// Low-risk cards open on their signature; anything riskier opens on its diff. The mechanical
+/// changes open folded.
+let opensExpanded(s: State): Bool =
+  match List.getAt(s.slots, s.at) with
+  | Some(One(c)) -> c.item.risk != "low"
+  | _ -> false
+
+
+let firstOpen(s: State): Int64 =
+  s.slots
+  |> List.findFirstIndex(fun slot -> Option.isNone(slotVerdict(s, slot)))
+  |> Option.withDefault(List.length(s.slots))
+
+
+let showing(s: State, at: Int64): State =
+  let s = { s with at = at, noting = None }
+  { s with expanded = opensExpanded(s) }
+
+
+/// <param current> is the branch you are on: only a walk of it can edit.
+let start(branchId: Uuid, branchRef: String, r: Record, current: Uuid): State =
+  let s =
+    State
+      { branchId = branchId
+        branchRef = branchRef
+        record = r
+        slots = slotsOf(cardsOf(branchId, r))
+        at = 0
+        verdicts = r.verdicts
+        me = SCM.Reviews.reviewer()
+        expanded = false
+        noting = None
+        undo = []
+        help = false
+        canEdit = branchId == current }
+
+  showing(s, firstOpen(s))
+
+
+/// <param s> with <param v> in place of its reviewer's verdict on that version; `None` takes
+/// <param c>'s back. Written to the store as it is said.
+let withVerdict(s: State, c: Card, v: Option<SCM.Reviews.Verdict>): State =
+  let hash = hashOf(c.item)
+  let others =
+    s.verdicts
+    |> List.filter(fun x -> Bool.not(x.reviewer == s.me && x.name == c.item.name && x.hash == hash))
+
+  match v with
+  | Some(v) ->
+    SCM.Reviews.set(s.branchId, v)
+    { s with verdicts = List.append(others, v) }
+  | None ->
+    SCM.Reviews.clear(s.branchId, c.item.name, hash, s.me)
+    { s with verdicts = others }
+
+
+/// Record <param verdict> on every item of the shown slot and move to the next.
+let judged(s: State, verdict: String, note: String): State =
+  match List.getAt(s.slots, s.at) with
+  | None -> s
+  | Some(slot) ->
+    let cards = cardsIn(slot)
+    let before = cards |> List.map(fun c -> (c, mine(s, c)))
+    let s =
+      cards
+      |> List.fold(s, fun(st, c) ->
+        withVerdict(
+          st,
+          c,
+          Some(
+            SCM.Reviews.Verdict
+              { name = c.item.name
+                hash = hashOf(c.item)
+                reviewer = s.me
+                verdict = verdict
+                note = note })))
+
+    showing({ s with undo = List.prepend(s.undo, (s.at, before)) }, s.at + 1)
+
+
+let undone(s: State): State =
+  match s.undo with
+  | [] -> s
+  | [(at, before), ...rest] ->
+    let s = before |> List.fold(s, fun(st, (c, v)) -> withVerdict(st, c, v))
+    showing({ s with undo = rest }, at)
+
+
+/// Re-read the review after the editor: an edited item has a new hash, so it is asked again.
+let reloaded(s: State, _printed: String): State =
+  let r =
+    if s.branchRef == "" then
+      draftRecord(s.branchId)
+    else
+      record(s.branchId, s.branchRef)
+
+  let names =
+    List.getAt(s.slots, s.at)
+    |> Option.map(fun slot -> cardsIn(slot) |> List.map(fun c -> c.item.name))
+    |> Option.withDefault([])
+
+  let s = { s with record = r, slots = slotsOf(cardsOf(s.branchId, r)), verdicts = r.verdicts }
+  let at =
+    s.slots
+    |> List.findFirstIndex(fun slot ->
+      cardsIn(slot) |> List.any(fun c -> List.contains(names, c.item.name)))
+    |> Option.withDefault(firstOpen(s))
+
+  showing(s, at)
+
+
+/// Keys typed faster than a frame arrive as one read with all their text: each is its own key,
+/// so `yyy` judges three cards.
+let onKey(
+  s: State,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Component.Step<State> =
+  match keyChar with
+  | Some(text) when String.length(text) > 1 ->
+    let keyOf(c: String): Cli.Stdin.Key.Key =
+      match c with
+      | " " -> Cli.Stdin.Key.Key.Spacebar
+      | "\n" -> Cli.Stdin.Key.Key.Enter
+      | _ -> Cli.Stdin.Key.Key.A
+
+    String.toList(text)
+    |> List.fold(Component.Step.Stay(s), fun(step, c) ->
+      let c = String.fromChar(c)
+      match step with
+      | Stay(st) -> onOneKey(st, keyOf(c), modifiers, Some(c))
+      | other -> other)
+  | _ -> onOneKey(s, key, modifiers, keyChar)
+
+
+let onOneKey(
+  s: State,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Component.Step<State> =
+  match s.noting with
+  | Some(note) ->
+    match key, keyChar with
+    | Enter, _ -> Component.Step.Stay(judged(s, "no", String.trim(note)))
+    | Escape, _ -> Component.Step.Stay({ s with noting = None })
+    | Backspace, _ -> Component.Step.Stay({ s with noting = Some(String.dropLast(note, 1)) })
+    | _, Some(c) when Bool.not(modifiers.ctrl) ->
+      Component.Step.Stay({ s with noting = Some(note + c) })
+    | _ -> Component.Step.Stay(s)
+  | None ->
+    let last = List.length(s.slots)
+    if modifiers.ctrl && key == Cli.Stdin.Key.Key.C then
+      Component.Step.Exit(s)
+    else if s.help then
+      Component.Step.Stay({ s with help = false })
+    else
+      match key, keyChar with
+      | (Spacebar, _) | (RightArrow, _) | (Enter, _) ->
+        Component.Step.Stay({ s with expanded = Bool.not(s.expanded) })
+      | LeftArrow, _ -> Component.Step.Stay(showing(s, max(0, s.at - 1)))
+      | Escape, _ -> Component.Step.Exit(s)
+      | _, Some("q") -> Component.Step.Exit(s)
+      | _, Some("?") -> Component.Step.Stay({ s with help = true })
+      | _, Some("u") -> Component.Step.Stay(undone(s))
+      | _, _ when s.at >= last -> Component.Step.Stay(s)
+      | _, Some("y") -> Component.Step.Stay(judged(s, "yes", ""))
+      | _, Some("n") -> Component.Step.Stay({ s with noting = Some("") })
+      | _, Some("r") -> Component.Step.Stay(judged(s, "later", ""))
+      | _, Some("s") -> Component.Step.Stay(showing(s, s.at + 1))
+      | _, Some("e") when s.canEdit ->
+        match List.getAt(s.slots, s.at) with
+        | Some(One(c)) when c.item.change != "removed" ->
+          Component.Step.Launch(s, "edit " + c.item.name)
+        | _ -> Component.Step.Stay(s)
+      | _ -> Component.Step.Stay(s)
+
+
+// --- drawing ---
+
+let glyph(verdict: Option<String>): String =
+  match verdict with
+  | Some("yes") -> Cli.UI.Colors.success("✓")
+  | Some("no") -> Cli.UI.Colors.error("✗")
+  | Some("later") -> Cli.UI.Colors.warning("↺")
+  | _ -> Cli.UI.Colors.dimText("·")
+
+
+/// Your verdicts that say <param verdict>, item by item.
+let count(s: State, verdict: String): Int64 =
+  allCards(s)
+  |> List.filter(fun c ->
+    mine(s, c)
+    |> Option.map(fun v -> v.verdict == verdict)
+    |> Option.withDefault(false))
+  |> List.length
+
+
+let line(c: String, n: Int64): String =
+  String.checkedRepeat(c, max(0, n)) |> Result.withDefault("")
+
+
+let progress(s: State, width: Int64): String =
+  let total = List.length(allCards(s))
+  let judged = count(s, "yes") + count(s, "no") + count(s, "later")
+  let filled = Int64.checkedDivide(judged * width, total) |> Result.withDefault(width)
+  let bar =
+    Cli.UI.Colors.success(line("█", filled)) + Cli.UI.Colors.dimText(line("░", width - filled))
+
+  let slots = List.length(s.slots)
+  let place = if s.at < slots then $"{display(s.at + 1)}/{display(slots)}" else "done"
+  $"{bar} {place}  {glyph(Some("yes"))}{display(count(s, "yes"))} {glyph(Some("no"))}{display(count(s, "no"))} {glyph(Some("later"))}{display(count(s, "later"))}"
+
+
+let markText(item: Item): String =
+  let m = mark(item)
+  match item.change with
+  | "new" -> Cli.UI.Colors.success(m)
+  | "removed" -> Cli.UI.Colors.error(m)
+  | "followed" -> Cli.UI.Colors.dimText(m)
+  | _ -> Cli.UI.Colors.warning(m)
+
+
+let riskText(item: Item): String =
+  let reasons =
+    if List.isEmpty(item.reasons) then
+      ""
+    else
+      ": " + String.join(item.reasons, ", ")
+
+  match item.risk with
+  | "high" -> Cli.UI.Colors.error("high" + reasons)
+  | "medium" -> Cli.UI.Colors.warning("medium" + reasons)
+  | _ -> Cli.UI.Colors.dimText("low")
+
+
+let diffLine(l: String): String =
+  if String.startsWith(l, "+ ") then
+    Cli.UI.Colors.success("    " + l)
+  else if String.startsWith(l, "- ") then
+    Cli.UI.Colors.error("    " + l)
+  else
+    Cli.UI.Colors.dimText("    " + l)
+
+
+let cardRows(s: State, c: Card): List<String> =
+  let item = c.item
+  let size =
+    if item.change == "followed" || item.change == "renamed" then
+      Cli.UI.Colors.dimText(item.change)
+    else
+      Cli.UI.Colors.success($"+{display(c.added)}")
+      + " "
+      + Cli.UI.Colors.error($"-{display(c.removed)}")
+
+  let notes = note(item)
+  let title =
+    $"{markText(item)} {kindText(item.kind)}  {Cli.UI.Colors.boldText(item.name)}  {size}  {riskText(item)}"
+    + (if List.isEmpty(notes) then
+         ""
+       else
+         Cli.UI.Colors.dimText("  (" + String.join(notes, ", ") + ")"))
+
+  let label(l: String): String = Cli.UI.Colors.dimText(String.padEnd(l, ' ', 8))
+  let tests =
+    match testsLine(item) with
+    | [] -> []
+    | lines -> [ label("tests") + String.join(lines, "; ") ]
+
+  let failures =
+    failing(item.tests)
+    |> List.map(fun t ->
+      List.prepend(
+        t.messages |> List.map(fun m -> "          " + m),
+        "        " + Cli.UI.Colors.error("FAIL ") + t.name))
+    |> List.flatten
+
+  let calls =
+    match item.uses, item.relies with
+    | [], [] -> []
+    | uses, relies ->
+      let changed = uses |> List.map(fun n -> glyph(verdictOfName(s, n)) + " " + n)
+      let same = relies |> List.map(fun n -> Cli.UI.Colors.dimText(n + " (unchanged)"))
+      [ label("calls") + String.join(List.concat(changed, same), "  ") ]
+
+  let usedBy =
+    match item.usedBy with
+    | [] -> []
+    | names -> [ label("used by") + capped(names, 4) ]
+
+  let followed =
+    match c.folded with
+    | [] -> []
+    | names ->
+      [ label("follows")
+        + Cli.UI.Colors.dimText($"{display(List.length(names))} followed: {capped(names, 4)}") ]
+
+  let said =
+    match said(s.verdicts, item) with
+    | [] -> []
+    | lines -> List.prepend(lines |> List.map(fun l -> label("said") + l), "")
+
+  let body =
+    if s.expanded then
+      let sources =
+        s.record.callees
+        |> List.filter(fun k -> List.contains(item.relies, k.name))
+        |> List.map(fun k ->
+          List.prepend(
+            calleeLines(k) |> List.map(Cli.UI.Colors.dimText),
+            Cli.UI.Colors.dimText($"    {k.name}, as on {s.record.parent}:")))
+        |> List.flatten
+
+      List.flatten([ [ "" ], item.hunk |> List.map(diffLine), sources ])
+    else
+      []
+
+  List.flatten(
+    [ [ title ]
+      // a new item's diff starts with its signature
+      if s.expanded && item.change == "new" then
+        []
+      else
+        c.signature |> List.map(fun l -> "    " + Cli.UI.Colors.keyword(l))
+
+      tests
+      failures
+      calls
+      usedBy
+      followed
+      said
+      body ])
+
+
+let mechanicalRows(s: State, cards: List<Card>): List<String> =
+  let n = List.length(cards)
+  let folded =
+    cards
+    |> List.map(fun c -> List.length(c.folded))
+    |> List.fold(0, fun(a, b) -> a + b)
+
+  let alsoFolded =
+    if folded == 0 then
+      ""
+    else
+      $", and {Text.plural(folded, "item")} following them"
+
+  let title =
+    Cli.UI.Colors.dimText("= ")
+    + Cli.UI.Colors.boldText(Text.plural(n, "mechanical change"))
+    + Cli.UI.Colors.dimText("  renamed, or only following an edit" + alsoFolded)
+
+  let rows =
+    if s.expanded then
+      cards
+      |> List.map(fun c ->
+        let notes = note(c.item)
+        let follows =
+          if List.isEmpty(c.item.follows) then
+            []
+          else
+            [ "follows " + capped(c.item.follows, 3) ]
+
+        let why = List.concat(notes, follows)
+        $"    {markText(c.item)} {kindText(c.item.kind)}  {c.item.name}"
+        + (if List.isEmpty(why) then
+             ""
+           else
+             Cli.UI.Colors.dimText("  (" + String.join(why, ", ") + ")")))
+    else
+      [ Cli.UI.Colors.dimText("    ⏎ lists them; y approves all of them") ]
+
+  List.prepend(List.prepend(rows, ""), title)
+
+
+let summaryRows(s: State): List<String> =
+  let withVerdict(v: String): List<Card> =
+    allCards(s)
+    |> List.filter(fun c ->
+      mine(s, c)
+      |> Option.map(fun m -> m.verdict == v)
+      |> Option.withDefault(false))
+
+  let names(cs: List<Card>): String = capped(cs |> List.map(fun c -> c.item.name), 6)
+  let rejected =
+    withVerdict("no")
+    |> List.map(fun c ->
+      let n =
+        mine(s, c)
+        |> Option.map(fun m -> m.note)
+        |> Option.withDefault("")
+
+      "      " + c.item.name + (if n == "" then "" else ": " + n))
+
+  let left = allCards(s) |> List.filter(fun c -> Option.isNone(mine(s, c)))
+  List.flatten(
+    [ [ Cli.UI.Colors.boldText("all cards seen"), "" ]
+      [ $"  {glyph(Some("yes"))} {display(List.length(withVerdict("yes")))} approved" ]
+      [ $"  {glyph(Some("no"))} {display(List.length(rejected))} rejected" ]
+      rejected
+      [ $"  {glyph(Some("later"))} {display(List.length(withVerdict("later")))} to review later  {Cli.UI.Colors.dimText(names(withVerdict("later")))}" ]
+      [ $"  {glyph(None)} {display(List.length(left))} not judged  {Cli.UI.Colors.dimText(names(left))}" ] ])
+
+
+let helpRows(): List<String> =
+  [ Cli.UI.Colors.boldText("keys")
+    ""
+    "  y        approve, next card"
+    "  n        reject: type a note or not, then ⏎ (esc keeps the card)"
+    "  r        review later, next card"
+    "  s        skip without a verdict"
+    "  u        undo the last verdict and go back to it"
+    "  ⏎ space  the diff and the unchanged code it calls, or just the signature"
+    "  ←        the card before"
+    "  e        edit it in $EDITOR, then the card again"
+    "  q        quit; verdicts are kept, and the walk resumes at the first open card"
+    ""
+    "A verdict is about this version: an edit asks again, showing what was said before."
+    "Verdicts stay with the branch under your name. They grant nothing and merge nothing."
+    ""
+    Cli.UI.Colors.dimText("any key goes back") ]
+
+
+let footer(s: State): String =
+  match s.noting with
+  | Some(note) ->
+    Cli.UI.Colors.error("✗ note: ") + note + "▏" + Cli.UI.Colors.dimText("   ⏎ reject  esc keep")
+  | None ->
+    let keys =
+      if s.at >= List.length(s.slots) then
+        [ "u undo", "← back", "q quit" ]
+      else
+        List.flatten(
+          [ [ "y yes", "n no" ]
+            if s.canEdit then [ "e edit" ] else []
+            [ "r later", "s skip", "u undo", "space more", "? keys", "q quit" ] ])
+
+    Cli.UI.Colors.dimText(String.join(keys, "  "))
+
+
+let view(s: State, size: Cli.Tui.Size): Cli.Tui.View =
+  let width = size.width
+  let top =
+    Cli.UI.Colors.boldText($"review {s.record.branch} vs {s.record.parent}")
+    + "  "
+    + progress(s, 20)
+
+  let uncommitted =
+    if s.record.uncommittedOps > 0 then
+      [ Cli.UI.Colors.warning(
+          $"{Text.plural(s.record.uncommittedOps, "uncommitted op")}: commit them to review them here") ]
+    else
+      []
+
+  let body =
+    if s.help then
+      helpRows()
+    else
+      match List.getAt(s.slots, s.at) with
+      | Some(One(c)) -> cardRows(s, c)
+      | Some(Mechanical(cards)) -> mechanicalRows(s, cards)
+      | None -> summaryRows(s)
+
+  let head = List.flatten([ [ top ], uncommitted, [ "" ] ])
+  let room = max(0, size.height - List.length(head) - 2)
+  let rows =
+    List.flatten(
+      [ head
+        Cli.Tui.Layout.fitRows(room, body)
+        [ Cli.UI.Colors.dimText(line("─", width)), footer(s) ] ])
+
+  Cli.Tui.View
+    { rows = rows |> List.map(fun r -> Cli.Tui.Text.clipToWidth(r, width))
+      cursor = Cli.Tui.Cursor.Hidden
+      mode = Cli.Tui.ViewMode.Fullscreen }
+
+
+/// A FUNCTION, not a `val`: a component holds lambdas, which can't be stored.
+let component(): Component.Component<State> =
+  Component.Component
+    { view = view
+      onKey = onKey
+      onMouse = Component.noMouse
+      tickMs = Component.noTick
+      onTick = Component.sameOnTick
+      save = Component.noSave
+      refresh = Component.noRefresh
+      onStoreChanged = Component.ignoreStore
+      onResumed = reloaded }
+
+
+let execute(state: AppState, branchRef: Option<String>): AppState =
+  match Cli.Tui.TerminalSupport.current() with
+  | Unavailable(reason) ->
+    printError(Cli.Tui.TerminalSupport.unavailableMessage(reason))
+    printHint("`dark review` prints every card at once.")
+    failed(state)
+  | Available ->
+    let current = state.currentBranchId
+    match branchRef with
+    | None ->
+      let r = draftRecord(current)
+      Component.launch(state, component(), start(current, "", r, current))
+    | Some(ref) ->
+      match Branch.resolveRef(ref) with
+      | None -> failed(state)
+      | Some(branchId) when SCM.Branch.isMain(branchId) ->
+        printError("main has no parent to review against.")
+        failed(state)
+      | Some(branchId) ->
+        let r = record(branchId, ref)
+        Component.launch(state, component(), start(branchId, ref, r, current))

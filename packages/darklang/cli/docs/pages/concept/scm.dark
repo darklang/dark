@@ -123,6 +123,7 @@ dark branches                  list the branches
 dark branch archive <name>     discard a branch and its unmerged work
 dark diff <name>               what a branch changes, compared with its parent
 dark review <name>             the same, item by item: tests, new reach, risk
+dark review walk <name>        one card per item, what it uses first: y, n, r
 dark branch ops <name>         a branch's ops, oldest first
 ```
 

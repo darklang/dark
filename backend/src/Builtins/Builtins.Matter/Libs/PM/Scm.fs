@@ -449,6 +449,30 @@ let fns () : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead ]
+      deprecated = NotDeprecated }
+
+    { name = fn "scmReviewVerdicts" 0
+      typeParams = []
+      parameters = [ Param.make "branchId" TUuid "whose items" ]
+      returnType = TList(TTuple(TString, TString, [ TString; TString; TString ]))
+      description =
+        "Every review verdict on <param branchId>, oldest first: item name, item hash, "
+        + "reviewer, verdict and note."
+      fn =
+        (function
+        | exeState, _, _, [| DUuid b |] ->
+          let s = ValueType.Known KTString
+          LibDB.ScmReviews.forBranch exeState.store b
+          |> List.map (fun v ->
+            DTuple(
+              DString v.name,
+              DString v.hash,
+              [ DString v.reviewer; DString v.verdict; DString v.note ]
+            ))
+          |> Dval.list (KTTuple(s, s, [ s; s; s ]))
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated } ]
 
 

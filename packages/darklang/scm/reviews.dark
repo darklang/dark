@@ -1,0 +1,42 @@
+/// What reviewers said about a branch's items. Kept per item version, beside the branch's ops, so
+/// an edit leaves the old verdict on the old hash and the item is asked again.
+module Darklang.SCM.Reviews
+
+type Verdict =
+  { name: String
+
+    hash: String
+
+    reviewer: String
+
+    /// "yes", "no" or "later".
+    verdict: String
+
+    note: String }
+
+
+/// Every verdict on <param branchId>, oldest first.
+let forBranch(branchId: Uuid): List<Verdict> =
+  Builtin.scmReviewVerdicts(branchId)
+  |> List.map(fun((name, hash, reviewer, verdict, note)) ->
+    Verdict { name = name, hash = hash, reviewer = reviewer, verdict = verdict, note = note })
+
+
+/// Record <param v>, replacing its reviewer's verdict on that version.
+let set(branchId: Uuid, v: Verdict): Unit =
+  Builtin.scmReviewVerdictSet(branchId, v.name, v.hash, v.reviewer, v.verdict, v.note)
+
+
+/// Take back <param reviewer>'s verdict on that version of <param name>.
+let clear(branchId: Uuid, name: String, hash: String, reviewer: String): Unit =
+  set(branchId, Verdict { name = name, hash = hash, reviewer = reviewer, verdict = "", note = "" })
+
+
+/// Who this instance reviews as: its name, else the machine's.
+let reviewer(): String =
+  match LanguageTools.LocalStore.configGet("instance.name") with
+  | Some(name) when name != "" -> name
+  | _ ->
+    match Cli.Sys.hostname() with
+    | Ok(h) -> h
+    | Error(_) -> "this-machine"

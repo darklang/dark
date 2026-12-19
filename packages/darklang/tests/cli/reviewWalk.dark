@@ -1,0 +1,256 @@
+/// `dark review walk`: verdicts per item version and reviewer, undo, notes, the mechanical
+/// changes, and what a card shows.
+module Darklang.Cli.Tests.ReviewWalk
+
+let item(
+  name: String,
+  hash: String,
+  uses: List<String>,
+  risk: String)
+  : Cli.Review.Item =
+  Cli.Review.Item
+    { name = name
+      kind = "fn"
+      change = "edited"
+      was = ""
+      hash = hash
+      parentHash = "p-" + hash
+      uses = uses
+      relies = []
+      follows = []
+      hunk = [ "- old", "+ new", "+ more" ]
+      newEffects = []
+      testNames = []
+      tests = []
+      usedBy = []
+      typeCheck = "checked"
+      risk = risk
+      reasons = [] }
+
+
+let record(items: List<Cli.Review.Item>): Cli.Review.Record =
+  Cli.Review.Record
+    { branch = "fx"
+      parent = "main"
+      commits = []
+      uncommittedOps = 0
+      items = items
+      callees = []
+      tests = []
+      reach = []
+      conflicts = []
+      typeCheck = "checked"
+      verdicts = [] }
+
+
+let card(i: Cli.Review.Item): Cli.Review.Walk.Card =
+  Cli.Review.Walk.Card
+    { item = i
+      folded = []
+      signature = [ "let " + i.name + "()" ]
+      added = 2
+      removed = 1 }
+
+
+let walkOf(
+  branchId: Uuid,
+  items: List<Cli.Review.Item>)
+  : Cli.Review.Walk.State =
+  let s =
+    Cli.Review.Walk.State
+      { branchId = branchId
+        branchRef = "fx"
+        record = record(items)
+        slots = Cli.Review.Walk.slotsOf(List.map(items, card))
+        at = 0
+        verdicts = SCM.Reviews.forBranch(branchId)
+        me = "ana"
+        expanded = false
+        noting = None
+        undo = []
+        help = false
+        canEdit = false }
+
+  Cli.Review.Walk.showing(s, Cli.Review.Walk.firstOpen(s))
+
+
+/// Me.cents, then Me.total, which calls it.
+let walkOn(branchId: Uuid, totalHash: String): Cli.Review.Walk.State =
+  walkOf(
+    branchId,
+    [ item("Me.cents", "c1", [], "low")
+      item("Me.total", totalHash, [ "Me.cents" ], "high") ])
+
+
+let walk(totalHash: String): Cli.Review.Walk.State =
+  walkOn(Uuid.generate(), totalHash)
+
+
+let none(): Cli.Stdin.Modifiers.Modifiers =
+  Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+
+
+let press(s: Cli.Review.Walk.State, c: String): Cli.Review.Walk.State =
+  let key =
+    match c with
+    | "\n" -> Cli.Stdin.Key.Key.Enter
+    | " " -> Cli.Stdin.Key.Key.Spacebar
+    | _ -> Cli.Stdin.Key.Key.A
+
+  match Cli.Review.Walk.onKey(s, key, none(), Some(c)) with
+  | Stay(next) | Save(next) | Exit(next) | Pass(next) -> next
+  | Launch(next, _) -> next
+
+
+let pressAll(
+  s: Cli.Review.Walk.State,
+  keys: List<String>)
+  : Cli.Review.Walk.State =
+  List.fold(keys, s, fun(acc, k) -> press(acc, k))
+
+
+let text(s: Cli.Review.Walk.State): String =
+  let v = Cli.Review.Walk.view(s, Cli.Tui.Size { width = 100, height = 30 })
+  v.rows
+  |> List.map(Cli.Tui.Text.stripSgr)
+  |> String.join("\n")
+
+
+test yApprovesAndMovesOn =
+  let s = press(walk("t1"), "y")
+  Test.all(
+    [ s.at |> Test.equal(1)
+
+      s.verdicts
+      |> List.map(fun v -> (v.name, v.hash, v.reviewer, v.verdict))
+      |> Test.equal([ ("Me.cents", "c1", "ana", "yes") ])
+
+      Test.expect(
+        String.contains(text(s), "✓ Me.cents"),
+        "the caller's card shows its approved callee") ])
+
+
+test verdictsStayWithTheBranch =
+  let branch = Uuid.generate()
+  let _ = pressAll(walkOn(branch, "t1"), [ "y", "n", "t", "o", "o", "\n" ])
+  let again = walkOn(branch, "t1")
+  Test.all(
+    [ SCM.Reviews.forBranch(branch)
+      |> List.map(fun v -> (v.name, v.verdict, v.note))
+      |> Test.equal([ ("Me.cents", "yes", ""), ("Me.total", "no", "too") ])
+
+      again.at |> Test.equal(2)
+      Test.expect(
+        String.contains(text(again), "Me.total: too"),
+        "the summary lists it with its note")
+
+      SCM.Reviews.forBranch(Uuid.generate()) |> Test.equal([]) ])
+
+
+test aRejectedItemEditedIsAskedAgainWithTheNote =
+  let branch = Uuid.generate()
+  let _ = pressAll(walkOn(branch, "t1"), [ "y", "n", "t", "o", "o", "\n" ])
+  let edited = walkOn(branch, "t2")
+  Test.all(
+    [ edited.at |> Test.equal(1)
+      Test.expect(
+        String.contains(text(edited), "✗ ana, on an earlier version: too"),
+        "the note, on the card again") ])
+
+
+test uUndoesAndGoesBack =
+  let branch = Uuid.generate()
+  let s = pressAll(walkOn(branch, "t1"), [ "y", "r", "u" ])
+  Test.all(
+    [ s.at |> Test.equal(1)
+
+      SCM.Reviews.forBranch(branch)
+      |> List.map(fun v -> v.verdict)
+      |> Test.equal([ "yes" ]) ])
+
+
+test otherReviewersAreShownByName =
+  let branch = Uuid.generate()
+  let _ =
+    SCM.Reviews.set(
+      branch,
+      SCM.Reviews.Verdict
+        { name = "Me.cents"
+          hash = "c1"
+          reviewer = "bo"
+          verdict = "no"
+          note = "slow" })
+
+  let s = walkOn(branch, "t1")
+  Test.all(
+    [ s.at |> Test.equal(0)
+      Test.expect(
+        String.contains(text(s), "✗ bo: slow"),
+        "bo's verdict, by name") ])
+
+
+test mechanicalChangesAreOneCardFirst =
+  let renamed =
+    { item("Me.salesTax", "r1", [], "low") with
+        change = "renamed"
+        was = "Me.tax" }
+
+  let followed = { item("Me.label", "f1", [], "low") with change = "followed" }
+  let s =
+    walkOf(
+      Uuid.generate(),
+      [ item("Me.cents", "c1", [], "high"), renamed, followed ])
+
+  let opened = press(s, "\n")
+  let approved = press(s, "y")
+  Test.all(
+    [ List.length(s.slots) |> Test.equal(2)
+      Test.expect(
+        String.contains(text(s), "2 mechanical changes"),
+        "one card for both")
+
+      Test.expect(
+        String.contains(text(opened), "Me.salesTax  (was Me.tax)"),
+        "⏎ lists them")
+
+      approved.verdicts
+      |> List.map(fun v -> v.name)
+      |> Test.equal([ "Me.salesTax", "Me.label" ])
+
+      Test.expect(
+        String.contains(text(approved), "Me.cents"),
+        "then the real change") ])
+
+
+test keysTypedFastEachCount =
+  let s = press(walk("t1"), "yy")
+  s.verdicts
+  |> List.map(fun v -> v.name)
+  |> Test.equal([ "Me.cents", "Me.total" ])
+
+
+test riskyCardsOpenOnTheirDiff =
+  let s = walk("t1")
+  let risky = Cli.Review.Walk.showing(s, 1)
+  Test.all(
+    [ Test.expect(
+        Bool.not(String.contains(text(s), "+ new")),
+        "low risk: just the signature")
+
+      Test.expect(String.contains(text(risky), "+ new"), "high risk: the diff")
+
+      Test.expect(
+        String.contains(text(press(s, " ")), "+ new"),
+        "space shows it") ])
+
+
+test editIsOfferedOnlyOnTheCurrentBranch =
+  let s = walk("t1")
+  Test.all(
+    [ Test.expect(
+        Bool.not(String.contains(text(s), "e edit")),
+        "another branch")
+
+      Test.expect(
+        String.contains(text({ s with canEdit = true }), "e edit"),
+        "this one") ])

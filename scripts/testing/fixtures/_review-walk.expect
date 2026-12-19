@@ -1,0 +1,54 @@
+#!/usr/bin/expect -f
+# Driven by the review-walk gate (scripts/testing/gates.d/review-walk): branch rgate renames
+# RGate.T.old, and edits RGate.T.cents and RGate.T.total, which calls it.
+set timeout 45
+log_user 0
+
+proc fail {msg} { puts "FAIL: $msg"; exit 1 }
+proc want {pattern what} {
+  expect {
+    -re $pattern { puts "  ok: $what"; return $expect_out(buffer) }
+    timeout { fail "timed out waiting for $what" }
+    eof { fail "process exited while waiting for $what" }
+  }
+}
+proc press {key} { sleep 1; send $key }
+
+set exe [lindex $argv 0]
+set env(HOME) [file dirname [lindex $argv 1]]
+
+spawn $exe review walk rgate
+want "1/3" "opens on the first card"
+want "1 mechanical change" "the rename, folded"
+want "q quit" "the keys"
+press "\r"
+want "RGate.T.seven" "enter lists it"
+press "y"
+want "2/3" "y approves it"
+want "RGate.T.cents" "what total calls comes next"
+press "y"
+want "3/3" "y moves on"
+want "RGate.T.total" "to the caller"
+want "RGate.T.cents" "which names the approved callee"
+press "n"
+want "note:" "n asks for a note"
+# all at once, as a fast typist's keys arrive
+send "too clever\r"
+want "1 rejected" "the summary"
+want "too clever" "with the note"
+press "q"
+expect {
+  eof { puts "  ok: q quits" }
+  timeout { fail "q did not exit" }
+}
+wait
+
+spawn $exe review walk rgate
+want "done" "the verdicts were kept"
+send "\033\[D"
+want "3/3" "left goes back a card"
+want "too clever" "which shows what you said"
+press "q"
+expect eof
+wait
+puts "review walk: ok"
