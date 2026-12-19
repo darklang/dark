@@ -646,7 +646,8 @@ module DictKeyOrdering =
       "DDecimal", RT.DDecimal 1.5m
       "DChar", RT.DChar "c"
       "DString", RT.DString "s"
-      "DDateTime", RT.DDateTime(LibExecution.DarkDateTime.T(2026, 8, 31, 0, 0, 0))
+      "DDateTime",
+      RT.DDateTime(LibExecution.DarkDateTime.parseIso "2026-08-31" |> Option.get)
       "DUuid", RT.DUuid(System.Guid.NewGuid())
       "DList", RT.DList(VT.unknown, RT.Items([]))
       "DTuple", RT.DTuple(RT.DUnit, RT.DUnit, [])

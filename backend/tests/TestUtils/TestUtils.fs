@@ -467,11 +467,7 @@ module Expect =
       | DDecimal l, DDecimal r ->
         check path (System.Decimal.GetBits l) (System.Decimal.GetBits r)
 
-      | DDateTime l, DDateTime r ->
-        // Two dates can be the same millisecond and not be equal if they don't
-        // have the same number of ticks. For testing, we shall consider them
-        // equal if they print the same string.
-        check path (string l) (string r)
+      | DDateTime l, DDateTime r -> check path l r
 
       | DList(lType, Items(ls)), DList(rType, Items(rs)) ->
         checkValueType ("Type" :: path) lType rType
@@ -1151,9 +1147,7 @@ let interestingDvals () : List<string * RT.Dval * RT.TypeReference> =
          (Dval.bigInt (bigint 2), DString "two") ],
      TDict(TBigInt, TString))
     ("date",
-     DDateTime(
-       DarkDateTime.fromInstant (NodaTime.Instant.ofIsoString "2018-09-14T00:31:41Z")
-     ),
+     DDateTime(DarkDateTime.parseIso "2018-09-14T00:31:41Z" |> Option.get),
      TDateTime)
     ("uuid", DUuid(System.Guid.Parse "7d9e5495-b068-4364-a2cc-3633ab4d13e6"), TUuid)
     ("secret",

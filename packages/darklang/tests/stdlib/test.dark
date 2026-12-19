@@ -117,11 +117,11 @@ test sleepTakesNoRealTime =
 /// `onRealClock` sleeps for real, which always takes a little longer than asked.
 test onRealClockTakesRealTime =
   let elapsed = Stdlib.Test.onRealClock(fun () ->
-    let before = Stdlib.DateTime.__ticks(Stdlib.DateTime.now())
+    let before = Stdlib.DateTime.__micros(Stdlib.DateTime.now())
     let _ = Stdlib.Cli.Posix.sleep(10.0)
-    Stdlib.DateTime.__ticks(Stdlib.DateTime.now()) - before)
+    Stdlib.DateTime.__micros(Stdlib.DateTime.now()) - before)
 
-  Stdlib.Test.expect(elapsed > 100000, $"slept {display(elapsed)} ticks")
+  Stdlib.Test.expect(elapsed > 10000, $"slept {display(elapsed)} microseconds")
 
 
 // A body for `failureLines` below to read: what `dark test run` prints for a

@@ -904,13 +904,11 @@ let parse
         raiseCantMatchWithType TUuid j pathSoFar
 
     | TDateTime, JsonValueKind.String ->
-      try
-        j.GetString()
-        |> NodaTime.Instant.ofIsoString
-        |> DarkDateTime.fromInstant
-        |> DDateTime
-      with _ ->
-        raiseCantMatchWithType TDateTime j pathSoFar
+      // a full timestamp in UTC, as serialize writes it
+      let s = j.GetString()
+      match if s.EndsWith "Z" then DarkDateTime.parseIso s else None with
+      | Some micros -> DDateTime micros
+      | None -> raiseCantMatchWithType TDateTime j pathSoFar
 
 
     // Nested types

@@ -28,9 +28,7 @@ module BigInts =
     | ShiftCount(max: Int64)
     | Exponent(max: Int64)
     | RepeatCount(max: Int64)
-    | DateTimeSeconds
-    | DateTimeMilliseconds
-    | DateTimeTicks
+    | DateTime
     | Port(min: Int64, max: Int64)
     | NegativeMaxBodyBytes
     | Int64ToInt32(min: Int64, max: Int64)

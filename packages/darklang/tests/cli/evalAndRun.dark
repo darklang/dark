@@ -527,30 +527,33 @@ test internalNamesHiddenUntilAsked = Instance.withInstance(fun i ->
   let lsAll =
     Instance.said(i, [ "ls", "Stdlib.DateTime", "--include-internal" ])
 
-  let search = Instance.said(i, [ "search", "fromTicks" ])
+  let search = Instance.said(i, [ "search", "fromMicros" ])
 
   let searchAll =
-    Instance.said(i, [ "search", "fromTicks", "--include-internal" ])
+    Instance.said(i, [ "search", "fromMicros", "--include-internal" ])
 
-  let view = Instance.said(i, [ "view", "Stdlib.DateTime.__fromTicks" ])
+  let view = Instance.said(i, [ "view", "Stdlib.DateTime.__fromMicros" ])
 
   let call =
     Instance.said(
       i,
-      [ "eval", "Stdlib.DateTime.__ticks(Stdlib.DateTime.__fromTicks(5))" ])
+      [ "eval", "Stdlib.DateTime.__micros(Stdlib.DateTime.__fromMicros(5))" ])
 
-  let deps = Instance.said(i, [ "deps", "Stdlib.DateTime.__fromTicks" ])
+  let deps = Instance.said(i, [ "deps", "Stdlib.DateTime.__fromMicros" ])
   Test.all(
     [ Instance.says(ls, "toString", "ls: a public fn")
-      Instance.doesNotSay(ls, "__fromTicks", "ls hides an internal fn")
-      Instance.says(lsAll, "__fromTicks", "ls --include-internal shows it")
-      Instance.doesNotSay(search, "__fromTicks", "search hides it")
+      Instance.doesNotSay(ls, "__fromMicros", "ls hides an internal fn")
+      Instance.says(lsAll, "__fromMicros", "ls --include-internal shows it")
+      Instance.doesNotSay(search, "__fromMicros", "search hides it")
       Instance.says(
         searchAll,
-        "__fromTicks",
+        "__fromMicros",
         "search --include-internal shows it")
 
-      Instance.says(view, "__fromOffset", "view by name shows its body")
+      Instance.says(
+        view,
+        "dateTimeFromMicroseconds",
+        "view by name shows its body")
 
       Instance.says(call, "5", "a call by name runs it")
 
