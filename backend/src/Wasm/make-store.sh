@@ -16,6 +16,8 @@
 #                    captured Dvals and all. Nothing in the browser reads them, and they are
 #                    what mints most of the orphan blobs the sweep below reclaims.
 #   test results     `package_test_results`, this clone's own runs.
+#   package tests    the tests, their names, their dependency edges and the ops that made them:
+#                    nothing in the browser runs them, and they were 40 MB of the 148.
 #
 # Also: journal_mode back to DELETE (WAL needs shared memory the browser's in-memory
 # filesystem does not have), a blob sweep, and VACUUM, which is what makes the file worth
@@ -40,6 +42,12 @@ sqlite3 "$TMP" <<'SQL'
 DELETE FROM config_v0;
 DELETE FROM accounts_v0;
 DELETE FROM package_test_results;
+DELETE FROM package_ops
+WHERE op_kind = 'add-test'
+   OR id IN (SELECT op_id FROM locations WHERE item_type = 'test');
+DELETE FROM package_dependencies WHERE item_hash IN (SELECT hash FROM package_tests);
+DELETE FROM locations WHERE item_type = 'test';
+DELETE FROM package_tests;
 SQL
 
 # Every `trace%` table, FOUND rather than listed. This was a list of two, and two more
