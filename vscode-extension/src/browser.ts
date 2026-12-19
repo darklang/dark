@@ -92,12 +92,15 @@ function startClient(runtime: Runtime, terminal: Terminal, tests: Tests, onStore
       const out = await runtime.lsp(JSON.stringify(data));
       for (const message of frames(out)) channel.port2.postMessage(message);
       // the store is kept in the tab's own storage after anything that may have written to it
-      if (data.method === "dark/fs/write" || data.method === "workspace/executeCommand") {
+      if (["dark/fs/write", "dark/fs/delete", "dark/fs/rename", "workspace/executeCommand"].includes(data.method)) {
         await runtime.save();
         onStoreChanged();
       }
     } catch (e) {
       console.warn("[dark] the language server failed: " + e);
+      // a request the server could not answer still gets an answer, or the editor waits forever
+      if (data.id !== undefined && data.method !== undefined)
+        channel.port2.postMessage({ jsonrpc: "2.0", id: data.id, error: { code: -32603, message: `the language server failed: ${e}` } });
     }
   };
   const client = new LanguageClient(
@@ -247,7 +250,8 @@ export function activate(context: vscode.ExtensionContext) {
   const viewDocs = new ViewDocuments(() => client);
   const tree = new PackagesTree(() => client);
   const changes = new Changes(() => client);
-  const tests = new Tests(() => client);
+  // The tab runs one thing at a time, so Run All runs your tests; the bundled ones run from their row.
+  const tests = new Tests(() => client, ["Darklang"]);
   const views = new Map(
     [
       ["darklangReview", "review"],
