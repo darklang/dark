@@ -121,21 +121,28 @@ let __below(span: Int64): Int64 =
     let mask = mask * 2 + 1
     // only the bytes the mask covers
     let size =
-      if mask < 256 then 1
-      else if mask < 65536 then 2
-      else if mask < 16777216 then 3
-      else if mask < 4294967296 then 4
-      else if mask < 1099511627776 then 5
-      else if mask < 281474976710656 then 6
-      else 7
+      if mask < 256 then
+        1
+      else if mask < 65536 then
+        2
+      else if mask < 16777216 then
+        3
+      else if mask < 4294967296 then
+        4
+      else if mask < 1099511627776 then
+        5
+      else if mask < 281474976710656 then
+        6
+      else
+        7
+
     __drawBelow(span, mask, size)
 
 
 let __drawBelow(span: Int64, mask: Int64, size: Int64): Int64 =
   match Builtin.syscallGetentropy(size) with
   | Ok(bytes) ->
-    let value =
-      Bytes.toList(bytes) |> List.fold(0, fun(acc, b) -> acc * 256 + fromUInt8(b))
+    let value = Bytes.toList(bytes) |> List.fold(0, fun(acc, b) -> acc * 256 + fromUInt8(b))
     let value = value & mask
     if value <= span then value else __drawBelow(span, mask, size)
   | Error(4) -> __drawBelow(span, mask, size)
