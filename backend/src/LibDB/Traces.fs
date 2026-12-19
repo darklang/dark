@@ -601,35 +601,33 @@ module Foreground =
       flush : unit -> unit
     }
 
-  let mutable private current : Option<T> = None
-  let private sync = obj ()
+  /// The runs in the foreground of each store's process, by id: one for a `dark`, one per
+  /// instance a test runs commands in.
+  let private runs =
+    Store.Slot(fun _ ->
+      System.Collections.Concurrent.ConcurrentDictionary<System.Guid, T>())
 
-  let set (t : T) : unit = lock sync (fun () -> current <- Some t)
+  let set (store : Store) (t : T) : unit = (runs.Get store)[t.id] <- t
 
-  let active () : bool = lock sync (fun () -> Option.isSome current)
+  let active (store : Store) : bool = not (runs.Get store).IsEmpty
 
   /// Unregister `id` at the end of its run. False when it was not registered any more: a
   /// suspend took it, and the run's own ending must then leave the row and the stored log as
   /// the suspend left them (the CLI has exited by then; a test's run goes on).
-  let clear (id : System.Guid) : bool =
-    lock sync (fun () ->
-      match current with
-      | Some t when t.id = id ->
-        current <- None
-        true
-      | _ -> false)
+  let clear (store : Store) (id : System.Guid) : bool =
+    (runs.Get store).TryRemove id |> fst
 
   /// Suspend the foreground run, if there is one: its log so far is stored and it is marked
   /// suspended, so `dark traces resume <id>` can take it from there. Answers the id.
   let suspend (store : Store) : Option<System.Guid> =
-    match lock sync (fun () -> current) with
+    match Seq.tryHead (runs.Get store).Values with
     | None -> None
     | Some t ->
       // Marked before the store, so retention sees a suspended run's trace as one it must
       // keep even on the pass the store itself triggers.
       setStatus store t.id Suspended
       t.flush ()
-      lock sync (fun () -> current <- None)
+      clear store t.id |> ignore<bool>
       Some t.id
 
 

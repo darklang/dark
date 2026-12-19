@@ -537,7 +537,7 @@ module Cli =
     lazy
       (LibExecution.Builtin.combine
         // `builtinsToUse` is the CLI's whole table already.
-        [ Builtins.CliHost.Libs.Cli.builtinsToUse store
+        [ Builtins.CliHost.Libs.Cli.builtinsToUse ()
           // Last, so the browser's stdin/terminal answers win over Builtins.Cli's.
           BrowserBuiltins.builtins () ]
         [])

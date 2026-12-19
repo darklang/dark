@@ -184,7 +184,7 @@ let builtins (pm : PT.PackageManager) : RT.Builtins =
           Builtins.Pure.Builtin.builtins ()
           Builtins.Http.Client.Builtin.builtins ()
           Builtins.Language.Builtin.builtins ()
-          Builtins.Matter.Builtin.builtins pm
+          Builtins.Matter.Builtin.builtins (fun _ -> pm)
           Builtins.Matter.Builtin.testBuiltins ()
           Builtins.Http.Server.Builtin.builtins ()
           Builtins.Cli.Builtin.builtins () ]

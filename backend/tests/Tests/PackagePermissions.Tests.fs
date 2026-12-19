@@ -1102,7 +1102,7 @@ let cliRaiseSitesAreListed =
         "backend/tests/cli-raise-sites.txt"
       )
     let effects =
-      (TestUtils.TestUtils.builtins TestUtils.TestUtils.pmPT).fns
+      (TestUtils.TestUtils.builtins ()).fns
       |> Seq.map (fun (KeyValue(k, b)) -> (k.name, k.version), b.callEffects)
       |> Map.ofSeq
     let names = LibDB.Raises.allFnNames store
@@ -1139,8 +1139,7 @@ let kernelAndStoreAgree =
   testTask "the store binds every kernel ref and the kernel has every called builtin" {
     // the test set leaves out CliHost: `dark eval`, scripts, the CLI's own entry points
     let registered =
-      [ TestUtils.TestUtils.builtins TestUtils.TestUtils.pmPT
-        Builtins.CliHost.Builtin.builtins () ]
+      [ TestUtils.TestUtils.builtins (); Builtins.CliHost.Builtin.builtins () ]
       |> Seq.collect (fun b -> b.fns.Keys)
       |> Seq.map (fun (k : RT.FQFnName.Builtin) -> $"{k.name}_v{k.version}")
       |> Set.ofSeq

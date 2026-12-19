@@ -230,7 +230,7 @@ let repoint
 /// 1. the names the branch binds it at, main's first;
 /// 2. a name it USED to have. Reached when viewing a superseded version, whose live name has moved
 ///    on to the newer one.
-let private locationsFn (pm : PT.PackageManager) : BuiltInFn =
+let private locationsFn (pmOf : ExecutionState -> PT.PackageManager) : BuiltInFn =
   { name = fn "pmLocations" 0
     typeParams = []
     parameters =
@@ -243,6 +243,7 @@ let private locationsFn (pm : PT.PackageManager) : BuiltInFn =
     fn =
       (function
       | exeState, _, _, [| DUuid branchId; kindDval; hashDval |] ->
+        let pm = pmOf exeState
         let branch = branchOfParam branchId
         let kind = PT2DT.ItemKind.fromDT kindDval
         let hash = PT2DT.Hash.fromDT hashDval
@@ -403,7 +404,7 @@ let private foundItem
 
 
 /// `pmGet`: hash -> the stored item of <param kind>, decoded to its Dark-side type.
-let private getFn (pm : PT.PackageManager) : BuiltInFn =
+let private getFn (pmOf : ExecutionState -> PT.PackageManager) : BuiltInFn =
   { name = fn "pmGet" 0
     typeParams = [ "a" ]
     parameters =
@@ -414,7 +415,8 @@ let private getFn (pm : PT.PackageManager) : BuiltInFn =
     description = "Returns a package item of the given kind, by hash, if it exists"
     fn =
       (function
-      | _, _, _, [| kindDval; hashDval |] ->
+      | exeState, _, _, [| kindDval; hashDval |] ->
+        let pm = pmOf exeState
         let hash = PT2DT.Hash.fromDT hashDval
         match PT2DT.ItemKind.fromDT kindDval with
         | PT.ItemKind.Type ->
@@ -449,13 +451,13 @@ let private toDList (xs : List<string>) : Dval =
   xs |> List.map DString |> Dval.list KTString
 
 
-let fns (pm : PT.PackageManager) : List<BuiltInFn> =
+let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
   [ // location -> hash, hash -> every location, and hash -> item, for any item kind
     findFn ()
     bindingsNamedFn ()
     resolveFn ()
-    locationsFn pm
-    getFn pm
+    locationsFn pmOf
+    getFn pmOf
 
     { name = fn "pmFindValuesByValueType" 0
       typeParams = []
@@ -640,8 +642,8 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         "Returns a package function, without its body, by hash, if it exists"
       fn =
         (function
-        | _, _, _, [| hashDval |] ->
-          let item = pm.getFn (PT2DT.Hash.fromDT hashDval)
+        | exeState, _, _, [| hashDval |] ->
+          let item = (pmOf exeState).getFn (PT2DT.Hash.fromDT hashDval)
           foundItem
             (PT2DT.PackageFn.typeName ())
             (fun fn -> PT2DT.PackageFn.toDT { fn with body = PT.EUnit 0UL })
@@ -671,10 +673,10 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "as a Result -- Error if no function has that hash."
       fn =
         (function
-        | _, _, _, [| DString hash; DString entryName |] ->
+        | exeState, _, _, [| DString hash; DString entryName |] ->
           let okKT = KTFn(NEList.singleton ValueType.Unknown, ValueType.Unknown)
           let err (msg : string) = Dval.resultError okKT KTString (DString msg)
-          match pm.getFn (PT.Hash hash) with
+          match (pmOf exeState).getFn (PT.Hash hash) with
           | Some _ ->
             let namedFn : ApplicableNamedFn =
               { name = FQFnName.Package(Hash hash)
@@ -1306,7 +1308,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           let result =
             repoint
               exeState.store
-              (TraitCalls.retype exeState branch pm)
+              (TraitCalls.retype exeState branch (pmOf exeState))
               branch
               sourceLocation
               sourceItemKind
@@ -1530,4 +1532,4 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       deprecated = NotDeprecated } ]
 
 
-let builtins ptPM = LibExecution.Builtin.make [] (fns ptPM)
+let builtins pmOf = LibExecution.Builtin.make [] (fns pmOf)

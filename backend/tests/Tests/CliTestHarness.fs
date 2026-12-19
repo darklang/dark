@@ -25,7 +25,7 @@ open TestUtils.TestUtils
 /// thousand builtins every time it is called. Nothing here varies between tests: they all
 /// drive the same store through `LibDB.PackageManager.pt`, which is itself a singleton.
 let private cliBuiltins : Lazy<RT.Builtins> =
-  lazy (Builtins.CliHost.Libs.Cli.builtinsToUse store)
+  lazy (Builtins.CliHost.Libs.Cli.builtinsToUse ())
 
 let private buildState (policyDirectory : string) : Task<RT.ExecutionState> =
   task {
