@@ -87,7 +87,7 @@ let roundTowardsZero(a: Float64): Int64 =
 /// Discard the fractional portion of the float, rounding towards zero. Raises for NaN,
 /// infinity, or a result past Int64; <fn Int64.fromFloat64> returns an {{Error}} instead.
 let truncate(a: Float64): Int64 =
-  Builtin.float64Truncate(a)
+  if a < 0.0 then ceiling(a) else floor(a)
 
 
 impl Negate for Float64 =
