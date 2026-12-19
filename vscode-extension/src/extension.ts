@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, ServerOptions, State, TransportKind } from "vscode-languageclient/node";
 import { nameOf, openItem, terminalLinks, terminalProfile, testsOfActive, updateRunnable } from "./commands";
-import { DarkFileSystem, showTraces, TraceDocuments } from "./fs";
+import { DarkFileSystem, showTraces, showView, TraceDocuments, ViewDocuments } from "./fs";
 import { Changes, pickBranch } from "./scm";
 import { Tests } from "./tests";
 import { PackagesTree } from "./tree";
@@ -71,6 +71,7 @@ function typeInTerminal(args: string[]) {
 
 export function activate(context: vscode.ExtensionContext) {
   const fs = new DarkFileSystem(() => client);
+  const viewDocs = new ViewDocuments(() => client);
   const tree = new PackagesTree(() => client);
   const changes = new Changes(() => client);
   // Review, Secrets and Recent runs are drawn from the server's description of them.
@@ -85,6 +86,7 @@ export function activate(context: vscode.ExtensionContext) {
   tests = new Tests(() => client);
   const onStoreChanged = () => {
     fs.storeChanged();
+    viewDocs.storeChanged();
     tests?.controller.invalidateTestResults();
     tree.refresh();
     changes.refresh();
@@ -126,6 +128,8 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.registerFileSystemProvider("darkfs", fs, { isCaseSensitive: true }),
     vscode.workspace.registerTextDocumentContentProvider("darktrace", new TraceDocuments(() => client)),
+    vscode.workspace.registerTextDocumentContentProvider("darkview", viewDocs),
+    vscode.commands.registerCommand("darklang.showView", () => showView(viewDocs)),
     vscode.window.createTreeView("darklangPackages", { treeDataProvider: tree, showCollapseAll: true }),
     vscode.window.createTreeView("darklangChanges", { treeDataProvider: changes }),
     ...[...views].map(([id, tree]) => vscode.window.createTreeView(id, { treeDataProvider: tree })),

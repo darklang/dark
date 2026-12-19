@@ -935,7 +935,7 @@ let runSelected(
     | None ->
       // Progress, not a result: stderr, so the answer on stdout is the PASS/FAIL lines and the verdict.
       if Bool.not(options.brief) then printErrorLine($"Running: {shownName(item)}")
-      let handle = Exec.spawn(fun () ->
+      let runOne(): FinishedTest =
         let started = DateTime.__monotonicMilliseconds()
         let outcome = runFresh(run, branchId, item)
         // Asked after the run: a test stopped at an `Impure` call ran again in a worker.
@@ -947,9 +947,21 @@ let runSelected(
             outcome = outcome
             wasCached = false
             inProcess = placement != LanguageTools.PackageManager.Test.Placement.Worker
-            ms = DateTime.__monotonicMilliseconds() - started })
+            ms = DateTime.__monotonicMilliseconds() - started }
 
-      runSelected(run, branchId, options, cache, rest, List.prepend(running, handle), counts)
+      // A browser tab has one thread, so its tests run one after another, here.
+      if Cli.OS.inBrowser() then
+        runSelected(
+          run,
+          branchId,
+          options,
+          cache,
+          rest,
+          running,
+          finishTest(cache, options, counts, runOne()))
+      else
+        let handle = Exec.spawn(runOne)
+        runSelected(run, branchId, options, cache, rest, List.prepend(running, handle), counts)
   | _ ->
     if List.isEmpty(running) then
       counts

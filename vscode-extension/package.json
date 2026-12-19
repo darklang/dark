@@ -122,6 +122,11 @@
         "icon": "$(history)"
       },
       {
+        "command": "darklang.showView",
+        "title": "Show a Command's Output…",
+        "category": "Darklang"
+      },
+      {
         "command": "darklang.copyName",
         "title": "Copy Item Name",
         "category": "Darklang",

@@ -18,7 +18,9 @@ export class DarkFileSystem implements vscode.FileSystemProvider {
     const open = vscode.workspace.textDocuments
       .filter((d) => d.uri.scheme === "darkfs")
       .map((d) => ({ type: vscode.FileChangeType.Changed, uri: d.uri }));
-    this.changed.fire([{ type: vscode.FileChangeType.Changed, uri: vscode.Uri.parse("darkfs:/") }, ...open]);
+    if (open.length > 0) this.changed.fire(open);
+    // A change event does not make the Explorer list a folder again, and new items need it to.
+    vscode.commands.executeCommand("workbench.files.action.refreshFilesExplorer");
   }
 
   // A module is a directory, and every item and module a `.dark` document, so the store can be
@@ -112,6 +114,42 @@ export class TraceDocuments implements vscode.TextDocumentContentProvider {
     const text: string | null = await c.sendRequest("dark/fs/read", { uri: `${fn}?trace=${run}` });
     return text ?? "// this run is gone";
   }
+}
+
+// What a read-only `dark` command prints, as a document: `darkview:/help/secrets` is
+// `dark help secrets`. The server decides which commands may show.
+export class ViewDocuments implements vscode.TextDocumentContentProvider {
+  private changed = new vscode.EventEmitter<vscode.Uri>();
+  readonly onDidChange = this.changed.event;
+
+  constructor(private client: () => LanguageClient | undefined) {}
+
+  static uri(line: string): vscode.Uri {
+    const words = line.trim().replace(/^dark\s+/, "").split(/\s+/).filter((w) => w !== "");
+    return vscode.Uri.from({ scheme: "darkview", path: "/" + words.map(encodeURIComponent).join("/") });
+  }
+
+  storeChanged() {
+    for (const d of vscode.workspace.textDocuments) if (d.uri.scheme === "darkview") this.changed.fire(d.uri);
+  }
+
+  async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+    const c = this.client();
+    if (!c) return "";
+    const text: string | null = await c.sendRequest("dark/fs/read", { uri: uri.toString(true) });
+    return text ?? `// \`dark ${uri.path.split("/").filter((w) => w).map(decodeURIComponent).join(" ")}\` is not a command this view shows`;
+  }
+}
+
+// Show a read-only command's output as a document beside the editor.
+export async function showView(views: ViewDocuments) {
+  const line = await vscode.window.showInputBox({
+    prompt: "A dark command that only reads",
+    placeHolder: "help secrets · status · diff Darklang.Stdlib.List.head · docs",
+  });
+  if (!line?.trim()) return;
+  const doc = await vscode.workspace.openTextDocument(ViewDocuments.uri(line));
+  await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
 }
 
 interface Run {

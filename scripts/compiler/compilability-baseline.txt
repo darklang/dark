@@ -173,6 +173,7 @@ Darklang.LanguageTools.LanguageServer.Store.methods
 Darklang.LanguageTools.LanguageServer.Store.read
 Darklang.LanguageTools.LanguageServer.Store.traces
 Darklang.LanguageTools.LanguageServer.Store.tree
+Darklang.LanguageTools.LanguageServer.Store.view
 Darklang.LanguageTools.LanguageServer.Store.write
 Darklang.LanguageTools.LanguageServer.Surface.cliJson
 Darklang.LanguageTools.LanguageServer.Surface.methods

@@ -1,12 +1,13 @@
 // The extension in a browser tab (VS Code for the Web). The Dark runtime runs in a worker in the
 // tab, and the language server in it, one message at a time; above that transport this is the
-// desktop extension: the same store folder, run documents, views and commands. What needs a
-// process of its own (the Test Explorer, a shell) is a terminal command here instead.
+// desktop extension: the same store folder, run documents, views, tests and commands. The
+// terminal takes `dark` commands, one at a time, instead of a shell.
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/browser";
 import { nameOf, openItem, terminalLinks, testsOfActive, updateRunnable } from "./commands";
-import { DarkFileSystem, showTraces, TraceDocuments } from "./fs";
+import { DarkFileSystem, showTraces, showView, TraceDocuments, ViewDocuments } from "./fs";
 import { Changes, pickBranch } from "./scm";
+import { Tests } from "./tests";
 import { PackagesTree } from "./tree";
 import { DarkTree, perform } from "./ui";
 
@@ -84,7 +85,7 @@ function frames(out: string): unknown[] {
   return found;
 }
 
-function startClient(runtime: Runtime, terminal: Terminal, onStoreChanged: () => void, onUiChanged: () => void): LanguageClient {
+function startClient(runtime: Runtime, terminal: Terminal, tests: Tests, onStoreChanged: () => void, onUiChanged: () => void): LanguageClient {
   const channel = new MessageChannel();
   channel.port2.onmessage = async ({ data }) => {
     try {
@@ -109,7 +110,7 @@ function startClient(runtime: Runtime, terminal: Terminal, onStoreChanged: () =>
         executeCommand: async (command, args, next) => {
           if (command === "dark.approve") return terminal.type(`permissions approve --for ${args[0]} ${args[1]}`, false);
           if (command === "dark.setSecret") return terminal.type(`secrets set ${args[0]}`, false);
-          if (command === "dark.runTests") return terminal.type(["test", "run", ...(args as string[])].join(" "), true);
+          if (command === "dark.runTests") return tests.runNames(args as string[]);
           return next(command, args);
         },
       },
@@ -148,6 +149,8 @@ function splitArgv(text: string): string[] {
 interface Terminal {
   // Put a command on the prompt; run it too when <enter>.
   type(line: string, enter: boolean): void;
+  // Open it, with the keyboard in it.
+  focus(): void;
 }
 
 function terminal(runtime: Runtime, onStoreChanged: () => void): Terminal {
@@ -179,9 +182,9 @@ function terminal(runtime: Runtime, onStoreChanged: () => void): Terminal {
     }
     write.fire(prompt);
   };
-  const reveal = () => {
+  const reveal = (focus = false) => {
     if (open && vscode.window.terminals.includes(open)) {
-      open.show(true);
+      open.show(!focus);
       return ready!;
     }
     let opened: () => void = () => {};
@@ -214,10 +217,11 @@ function terminal(runtime: Runtime, onStoreChanged: () => void): Terminal {
       },
     };
     open = vscode.window.createTerminal({ name: "Darklang", pty });
-    open.show(true);
+    open.show(!focus);
     return ready;
   };
   return {
+    focus: () => void reveal(true),
     type: async (text, run) => {
       await reveal();
       if (busy) return;
@@ -240,8 +244,10 @@ export function activate(context: vscode.ExtensionContext) {
   });
   let client: LanguageClient | undefined = undefined;
   const fs = new DarkFileSystem(() => client);
+  const viewDocs = new ViewDocuments(() => client);
   const tree = new PackagesTree(() => client);
   const changes = new Changes(() => client);
+  const tests = new Tests(() => client);
   const views = new Map(
     [
       ["darklangReview", "review"],
@@ -252,6 +258,8 @@ export function activate(context: vscode.ExtensionContext) {
   const onUiChanged = () => views.forEach((v) => v.refresh());
   const onStoreChanged = () => {
     fs.storeChanged();
+    tests.controller.invalidateTestResults();
+    viewDocs.storeChanged();
     tree.refresh();
     changes.refresh();
     onUiChanged();
@@ -262,7 +270,7 @@ export function activate(context: vscode.ExtensionContext) {
   setContext("darklang.serverRunning", true);
 
   // Its messages wait for the runtime, so the folder and views can ask from the start.
-  client = startClient(runtime, term, onStoreChanged, onUiChanged);
+  client = startClient(runtime, term, tests, onStoreChanged, onUiChanged);
   Promise.all([runtime.booted, client.start()]).then(
     () => {
       setContext("darklang.serverReady", true);
@@ -284,6 +292,8 @@ export function activate(context: vscode.ExtensionContext) {
     { dispose: () => void client?.stop() },
     vscode.workspace.registerFileSystemProvider("darkfs", fs, { isCaseSensitive: true }),
     vscode.workspace.registerTextDocumentContentProvider("darktrace", new TraceDocuments(() => client)),
+    vscode.workspace.registerTextDocumentContentProvider("darkview", viewDocs),
+    vscode.commands.registerCommand("darklang.showView", () => showView(viewDocs)),
     vscode.window.createTreeView("darklangPackages", { treeDataProvider: tree, showCollapseAll: true }),
     vscode.window.createTreeView("darklangChanges", { treeDataProvider: changes }),
     ...[...views].map(([id, v]) => vscode.window.createTreeView(id, { treeDataProvider: v })),
@@ -314,14 +324,15 @@ export function activate(context: vscode.ExtensionContext) {
       const uri = vscode.window.activeTextEditor?.document.uri;
       if (uri?.scheme === "darkfs") run(["eval", `${nameOf(uri)}()`]);
     }),
-    vscode.commands.registerCommand("darklang.runTests", (...names: string[]) => run(["test", "run", ...names])),
+    tests,
+    vscode.commands.registerCommand("darklang.runTests", (...names: string[]) => tests.runNames(names)),
     vscode.commands.registerCommand("darklang.runTestsHere", async () => {
       const names = await testsOfActive(() => client);
       if (names.length === 0) vscode.window.showInformationMessage("No test uses this function yet.");
-      else run(["test", "run", ...names]);
+      else tests.runNames(names);
     }),
     vscode.commands.registerCommand("darklang.runModuleTests", (node?: { path: string[] }) => {
-      if (node) run(["test", "run", node.path.join(".")]);
+      if (node) tests.runNames([node.path.join(".")]);
     }),
     vscode.commands.registerCommand("darklang.copyName", async (node?: { path: string[] }) => {
       const uri = vscode.window.activeTextEditor?.document.uri;
@@ -335,7 +346,7 @@ export function activate(context: vscode.ExtensionContext) {
       const uri = fnUri ?? vscode.window.activeTextEditor?.document.uri.toString(true);
       if (uri) return showTraces(() => client, uri);
     }),
-    vscode.commands.registerCommand("darklang.openTerminal", () => term.type("", false)),
+    vscode.commands.registerCommand("darklang.openTerminal", () => term.focus()),
     vscode.commands.registerCommand("darklang.newFunction", async () => {
       const name = await vscode.window.showInputBox({ prompt: "The new function's full name", placeHolder: "Owner.Module.name" });
       if (!name || !name.includes(".")) return;
