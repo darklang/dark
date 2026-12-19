@@ -67,21 +67,6 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    { name = fn "float64Truncate" 0
-      typeParams = []
-      parameters = [ Param.make "a" TFloat64 "" ]
-      returnType = TInt64
-      description =
-        "Discard the fractional portion of the float, rounding towards zero"
-      fn =
-        (function
-        | _, _, _, [| DFloat64 a |] -> a |> System.Math.Truncate |> roundedToInt64
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = set [ LibExecution.Effects.Effect.Raise ]
-      deprecated = NotDeprecated }
-
-
     { name = fn "float64Sqrt" 0
       typeParams = []
       parameters = [ Param.make "a" TFloat64 "" ]
