@@ -320,10 +320,6 @@ module NEList =
 
 
 module DarkDateTime =
-  let write (w : BinaryWriter) (dt : LibExecution.DarkDateTime.T) =
-    let instant = LibExecution.DarkDateTime.toInstant dt
-    DateTime.write w instant
+  let write (w : BinaryWriter) (dt : LibExecution.DarkDateTime.T) = w.Write dt
 
-  let read (r : BinaryReader) : LibExecution.DarkDateTime.T =
-    let instant = DateTime.read r
-    instant.InUtc().LocalDateTime
+  let read (r : BinaryReader) : LibExecution.DarkDateTime.T = r.ReadInt64()

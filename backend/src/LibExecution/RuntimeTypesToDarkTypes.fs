@@ -1111,9 +1111,6 @@ module RuntimeError =
           | RuntimeError.BigInts.ShiftCount max -> "ShiftCount", [ DInt64 max ]
           | RuntimeError.BigInts.Exponent max -> "Exponent", [ DInt64 max ]
           | RuntimeError.BigInts.RepeatCount max -> "RepeatCount", [ DInt64 max ]
-          | RuntimeError.BigInts.DateTimeSeconds -> "DateTimeSeconds", []
-          | RuntimeError.BigInts.DateTimeMilliseconds -> "DateTimeMilliseconds", []
-          | RuntimeError.BigInts.DateTimeTicks -> "DateTimeTicks", []
           | RuntimeError.BigInts.Port(min, max) -> "Port", [ DInt64 min; DInt64 max ]
           | RuntimeError.BigInts.NegativeMaxBodyBytes -> "NegativeMaxBodyBytes", []
           | RuntimeError.BigInts.Int64ToInt32(min, max) ->
@@ -1137,11 +1134,6 @@ module RuntimeError =
           RuntimeError.BigInts.Exponent max
         | DEnum(_, _, [], "RepeatCount", [ DInt64 max ]) ->
           RuntimeError.BigInts.RepeatCount max
-        | DEnum(_, _, [], "DateTimeSeconds", []) ->
-          RuntimeError.BigInts.DateTimeSeconds
-        | DEnum(_, _, [], "DateTimeMilliseconds", []) ->
-          RuntimeError.BigInts.DateTimeMilliseconds
-        | DEnum(_, _, [], "DateTimeTicks", []) -> RuntimeError.BigInts.DateTimeTicks
         | DEnum(_, _, [], "Port", [ DInt64 min; DInt64 max ]) ->
           RuntimeError.BigInts.Port(min, max)
         | DEnum(_, _, [], "NegativeMaxBodyBytes", []) ->

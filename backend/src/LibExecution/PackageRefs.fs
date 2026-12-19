@@ -245,7 +245,6 @@ module Type =
     let compressionGzipState = p [ "Compression"; "Gzip" ] "State"
     let compressionGzipStage = p [ "Compression"; "Gzip" ] "Stage"
     let uuidParseError = p [ "Uuid" ] "ParseError"
-    let dateTimeParseError = p [ "DateTime" ] "ParseError"
 
     module Http =
       let request = p [ "Http" ] "Request"

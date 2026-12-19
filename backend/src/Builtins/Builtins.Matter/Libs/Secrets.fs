@@ -88,9 +88,7 @@ let private resultOf (okType : KnownType) (result : Result<Dval, string>) : Dval
 let private now () = System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
 
 let private dateOf (unixMs : int64) : Dval =
-  System.DateTimeOffset.FromUnixTimeMilliseconds(unixMs).UtcDateTime
-  |> LibExecution.DarkDateTime.fromDateTime
-  |> DDateTime
+  DDateTime(LibExecution.DarkDateTime.fromUnixMilliseconds unixMs)
 
 let private versionKT = KTTuple(VT.int64, VT.dateTime, [ VT.string ])
 let private useKT = KTTuple(VT.dateTime, VT.int64, [ VT.string; VT.string ])

@@ -345,8 +345,7 @@ test parseFailInBoth =
       p("1999-03-22+01:00")
       |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
 
-      p("+2006-06-09")
-      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
+      p("+2006-06-09") |> Stdlib.Test.equal(Ok("2006-06-09T00:00:00Z"))
 
       p("+2006-06-09T10:20:30.040")
       |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
@@ -508,8 +507,7 @@ test parseDateOnly =
       p("2026-12-00")
       |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidDate))
 
-      p("0000-01-01")
-      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidDate))
+      p("0000-01-01") |> Stdlib.Test.equal(Ok("0000-01-01T00:00:00Z"))
 
       p("26-12-25")
       |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
@@ -760,28 +758,24 @@ test toSeconds =
       |> Stdlib.Test.equal(3340954895) ])
 
 
-// Every field padded, milliseconds only when there are some and truncated, never rounded, and the
-// ends of the range.
+// Every field padded, a fraction only when there is one, as milliseconds when it is whole ones
 test toStringEdges =
-  let t(ticks: Int64): DateTime = Stdlib.DateTime.__fromTicks(ticks)
+  let t(micros: Int64): DateTime = Stdlib.DateTime.__fromMicros(micros)
   Stdlib.Test.all(
     [ Stdlib.display(t(0)) |> Stdlib.Test.equal("1970-01-01T00:00:00Z")
 
-      Stdlib.display(t(9999)) |> Stdlib.Test.equal("1970-01-01T00:00:00Z")
+      Stdlib.display(t(1000)) |> Stdlib.Test.equal("1970-01-01T00:00:00.001Z")
 
-      Stdlib.display(t(10000)) |> Stdlib.Test.equal("1970-01-01T00:00:00.001Z")
+      Stdlib.display(t(999)) |> Stdlib.Test.equal("1970-01-01T00:00:00.000999Z")
 
-      Stdlib.display(t(9999999))
-      |> Stdlib.Test.equal("1970-01-01T00:00:00.999Z")
+      Stdlib.display(t(999999))
+      |> Stdlib.Test.equal("1970-01-01T00:00:00.999999Z")
 
-      Stdlib.display(t(-1)) |> Stdlib.Test.equal("1969-12-31T23:59:59.999Z")
+      Stdlib.display(t(-1)) |> Stdlib.Test.equal("1969-12-31T23:59:59.999999Z")
 
-      Stdlib.display(t(-10000000)) |> Stdlib.Test.equal("1969-12-31T23:59:59Z")
+      Stdlib.display(t(-1000000)) |> Stdlib.Test.equal("1969-12-31T23:59:59Z")
 
-      Stdlib.display(t(2534023007999999999))
-      |> Stdlib.Test.equal("9999-12-31T23:59:59.999Z")
-
-      Stdlib.display(t(-621355968000000000))
+      Stdlib.display(t(-62135596800000000))
       |> Stdlib.Test.equal("0001-01-01T00:00:00Z")
 
       Stdlib.display(d("2000-02-29T05:06:07.080Z"))
@@ -790,17 +784,61 @@ test toStringEdges =
       Stdlib.DateTime.toStringISO8601BasicDateTime(t(-1))
       |> Stdlib.Test.equal("19691231T235959Z")
 
-      Stdlib.DateTime.toStringISO8601BasicDateTime(t(-621355968000000000))
+      Stdlib.DateTime.toStringISO8601BasicDateTime(t(-62135596800000000))
       |> Stdlib.Test.equal("00010101T000000Z")
-
-      Stdlib.DateTime.toStringISO8601BasicDateTime(t(2534023007999999999))
-      |> Stdlib.Test.equal("99991231T235959Z")
 
       Stdlib.DateTime.toStringISO8601BasicDate(t(-1))
       |> Stdlib.Test.equal("19691231")
 
-      Stdlib.DateTime.toStringISO8601BasicDate(t(-621355968000000000))
+      Stdlib.DateTime.toStringISO8601BasicDate(t(-62135596800000000))
       |> Stdlib.Test.equal("00010101") ])
+
+
+// The first and last DateTimes are the smallest and largest Int64 of microseconds
+let first(): DateTime =
+  Stdlib.DateTime.__fromMicros(-9223372036854775808)
+
+
+let last(): DateTime =
+  Stdlib.DateTime.__fromMicros(9223372036854775807)
+
+
+test endsOfTheRange =
+  Stdlib.Test.all(
+    [ Stdlib.display(first())
+      |> Stdlib.Test.equal("-290308-12-21T19:59:05.224192Z")
+
+      Stdlib.display(last())
+      |> Stdlib.Test.equal("+294247-01-10T04:00:54.775807Z")
+
+      p("-290308-12-21T19:59:05.224192Z")
+      |> Stdlib.Test.equal(Ok(Stdlib.display(first())))
+
+      p("+294247-01-10T04:00:54.775807Z")
+      |> Stdlib.Test.equal(Ok(Stdlib.display(last())))
+
+      p("-290308-12-21T19:59:05.224191Z")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidDate))
+
+      p("+294247-01-10T04:00:54.775808Z")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidDate))
+
+      p("+999999-01-01")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidDate))
+
+      Stdlib.DateTime.year(first()) |> Stdlib.Test.equal(-290308)
+
+      Stdlib.DateTime.year(last()) |> Stdlib.Test.equal(294247)
+
+      Stdlib.DateTime.toStringISO8601BasicDate(last())
+      |> Stdlib.Test.equal("+2942470110")
+
+      Stdlib.DateTime.subtract(last(), first())
+      |> Stdlib.Test.equal(
+        Stdlib.Duration.Duration { seconds = 18446744073710 })
+
+      Stdlib.DateTime.subtractMs(first(), last())
+      |> Stdlib.Test.equal(-18446744073709552) ])
 
 
 // Before year 1 the year is signed, as `format` writes it.
@@ -811,6 +849,121 @@ test basicFormatsBeforeYearOne =
 
       Stdlib.DateTime.toStringISO8601BasicDate(civil(-1, 6, 15))
       |> Stdlib.Test.equal("-00010615") ])
+
+
+// Years before 1 and after 9999 are written with a sign and read back
+test expandedYears =
+  let roundTrip = fun text -> p(text) |> Stdlib.Test.equal(Ok(text))
+  Stdlib.Test.all(
+    [ roundTrip("-0001-06-15T00:00:00Z")
+      roundTrip("0000-01-01T00:00:00Z")
+      roundTrip("+10000-01-01T00:00:00Z")
+      roundTrip("+12345-06-07T08:09:10.111Z")
+      roundTrip("-12345-06-07T08:09:10.000001Z")
+      roundTrip("9999-12-31T23:59:59.999999Z")
+      p("-0001-06-15") |> Stdlib.Test.equal(Ok("-0001-06-15T00:00:00Z"))
+
+      p("+12345-01-01") |> Stdlib.Test.equal(Ok("+12345-01-01T00:00:00Z"))
+
+      // a year past four digits needs its sign, and at most six digits
+      p("12345-01-01")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
+
+      p("+1234567-01-01")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
+
+      p("+123-01-01")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
+
+      // year 0 is 1 BC, a leap year; -1 (2 BC) is not, and -4 (5 BC) is
+      p("0000-02-29") |> Stdlib.Test.equal(Ok("0000-02-29T00:00:00Z"))
+
+      p("-0001-02-29")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidDate))
+
+      p("-0004-02-29") |> Stdlib.Test.equal(Ok("-0004-02-29T00:00:00Z"))
+
+      // what arithmetic makes, parse reads back
+      Stdlib.DateTime.addDays(d("0001-01-01"), -1)
+      |> Stdlib.display
+      |> Stdlib.Test.equal("0000-12-31T00:00:00Z")
+
+      Stdlib.DateTime.addSeconds(d("9999-12-31T23:59:59Z"), 1)
+      |> Stdlib.display
+      |> Stdlib.Test.equal("+10000-01-01T00:00:00Z")
+
+      Stdlib.DateTime.addMonths(d("-0001-01-31"), 1)
+      |> Stdlib.Test.equal(d("-0001-02-28"))
+
+      Stdlib.DateTime.year(d("-0044-03-15")) |> Stdlib.Test.equal(-44)
+
+      Stdlib.DateTime.weekday(d("0000-01-01"))
+      |> Stdlib.Test.equal(Stdlib.DateTime.Weekday.Saturday)
+
+      Stdlib.DateTime.weekday(d("+100000-01-01"))
+      |> Stdlib.Test.equal(Stdlib.DateTime.Weekday.Saturday)
+
+      Stdlib.DateTime.toStringISO8601BasicDateTime(d("+12345-01-02T03:04:05Z"))
+      |> Stdlib.Test.equal("+123450102T030405Z")
+
+      Stdlib.DateTime.format(d("+12345-01-02"), "%Y/%m/%d")
+      |> Stdlib.Test.equal(Ok("+12345/01/02"))
+
+      Stdlib.DateTime.daysBetween(d("2000-01-01"), d("0000-01-01"))
+      |> Stdlib.Test.equal(730485) ])
+
+
+// Every leap-year rule, through parse and arithmetic
+test leapYears =
+  Stdlib.Test.all(
+    [ p("1900-02-29")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidDate))
+
+      p("2000-02-29") |> Stdlib.Test.equal(Ok("2000-02-29T00:00:00Z"))
+
+      p("2100-02-29")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidDate))
+
+      p("2400-02-29") |> Stdlib.Test.equal(Ok("2400-02-29T00:00:00Z"))
+
+      p("1600-02-29") |> Stdlib.Test.equal(Ok("1600-02-29T00:00:00Z"))
+
+      Stdlib.DateTime.daysBetween(d("1901-01-01"), d("1900-01-01"))
+      |> Stdlib.Test.equal(365)
+
+      Stdlib.DateTime.daysBetween(d("2001-01-01"), d("2000-01-01"))
+      |> Stdlib.Test.equal(366)
+
+      // 400 years always hold 146097 days, before 0 too
+      Stdlib.DateTime.daysBetween(d("2000-01-01"), d("1600-01-01"))
+      |> Stdlib.Test.equal(146097)
+
+      Stdlib.DateTime.daysBetween(d("0000-01-01"), d("-0400-01-01"))
+      |> Stdlib.Test.equal(146097)
+
+      Stdlib.DateTime.isLeapYear(0) |> Stdlib.Test.equal(true)
+
+      Stdlib.DateTime.isLeapYear(-1) |> Stdlib.Test.equal(false)
+
+      Stdlib.DateTime.isLeapYear(-4) |> Stdlib.Test.equal(true)
+
+      Stdlib.DateTime.isLeapYear(-100) |> Stdlib.Test.equal(false) ])
+
+
+// UTC has no daylight saving: every day is 86400 seconds, around any DST change
+test noDaylightSaving =
+  Stdlib.Test.all(
+    [ Stdlib.DateTime.subtract(d("2026-03-30"), d("2026-03-29"))
+      |> Stdlib.Test.equal(Stdlib.Duration.Duration { seconds = 86400 })
+
+      Stdlib.DateTime.subtract(d("2026-11-02"), d("2026-11-01"))
+      |> Stdlib.Test.equal(Stdlib.Duration.Duration { seconds = 86400 })
+
+      a("2026-03-08T01:30:00Z", 3600)
+      |> Stdlib.Test.equal(d("2026-03-08T02:30:00Z"))
+
+      Stdlib.DateTime.hour(d("2026-10-25T02:30:00+01:00"))
+      |> Stdlib.Test.equal(1) ])
 
 
 test toStringISO8601BasicDateTime =
@@ -845,41 +998,20 @@ test secondsRoundTrip =
       |> Stdlib.Test.equal("2019-07-28T22:42:36Z") ])
 
 
-// seconds whose ticks are past Int64 can't be represented; surface a Dark error
-test fromSecondsPastInt64Raises =
+// a count past the DateTime range raises
+test fromSecondsPastTheRangeRaises =
   2 ** 62 |> Stdlib.DateTime.fromSeconds
-  => raises "Seconds out of DateTime range (-9998-01-01 to 9999-12-31): 4611686018427387904"
+  => raises "Cannot unwrap Error: Stdlib.Math.Overflow.Overflow. Handle it with `match`, or give a default with `Stdlib.Result.withDefault`"
 
 
-// Int64.MaxValue fits int64 but is past NodaTime's instant range; the host
-// exception is turned into a Dark error rather than escaping
-test fromSecondsPastInstantRangeRaises =
-  9223372036854775807 |> Stdlib.DateTime.fromSeconds
-  => raises "Seconds out of DateTime range (-9998-01-01 to 9999-12-31): 9223372036854775807"
-
-
-test addSecondsPastInstantRangeRaises =
+test addSecondsPastTheRangeRaises =
   Stdlib.DateTime.addSeconds(Stdlib.DateTime.fromSeconds(0), 9223372036854775807)
-  => raises "Seconds out of DateTime range (-9998-01-01 to 9999-12-31): 9223372036854775807"
+  => raises "Cannot unwrap Error: Stdlib.Math.Overflow.Overflow. Handle it with `match`, or give a default with `Stdlib.Result.withDefault`"
 
 
-test fromMillisecondsPastInstantRangeRaises =
+test fromMillisecondsPastTheRangeRaises =
   Stdlib.DateTime.fromMilliseconds(-9223372036854775807)
-  => raises "Milliseconds out of DateTime range (-9998-01-01 to 9999-12-31): -9223372036854775807"
-
-
-test fromTicksPastInstantRangeRaises =
-  Stdlib.DateTime.__fromTicks(9223372036854775807)
-  => raises "Ticks out of DateTime range (-9998-01-01 to 9999-12-31): 9223372036854775807"
-
-
-// The first and last DateTimes: -9998-01-01T00:00:00Z and 9999-12-31T23:59:59.9999999Z
-let first(): DateTime =
-  Stdlib.DateTime.__fromTicks(-3776735808000000000)
-
-
-let last(): DateTime =
-  Stdlib.DateTime.__fromTicks(2534023007999999999)
+  => raises "Cannot unwrap Error: Stdlib.Math.Overflow.Overflow. Handle it with `match`, or give a default with `Stdlib.Result.withDefault`"
 
 
 let ok(date: DateTime): Stdlib.Result.Result<DateTime, Stdlib.Math.Overflow> =
@@ -915,18 +1047,19 @@ test checkedInRange =
       |> Stdlib.Test.equal(ok(Stdlib.DateTime.fromMilliseconds(1095379198123)))
 
       // the edges themselves
-      Stdlib.DateTime.checkedFromSeconds(-377673580800)
-      |> Stdlib.Test.equal(ok(first()))
+      Stdlib.DateTime.checkedFromSeconds(-9223372036854)
+      |> Stdlib.Test.equal(ok(Stdlib.DateTime.fromSeconds(-9223372036854)))
 
-      Stdlib.DateTime.checkedFromSeconds(253402300799)
-      |> Stdlib.Test.equal(ok(Stdlib.DateTime.fromSeconds(253402300799)))
+      Stdlib.DateTime.checkedFromSeconds(9223372036854)
+      |> Stdlib.Test.equal(ok(Stdlib.DateTime.fromSeconds(9223372036854)))
 
-      Stdlib.DateTime.checkedFromMilliseconds(-377673580800000)
-      |> Stdlib.Test.equal(ok(first()))
-
-      Stdlib.DateTime.checkedFromMilliseconds(253402300799999)
+      Stdlib.DateTime.checkedFromMilliseconds(-9223372036854775)
       |> Stdlib.Test.equal(
-        ok(Stdlib.DateTime.fromMilliseconds(253402300799999)))
+        ok(Stdlib.DateTime.fromMilliseconds(-9223372036854775)))
+
+      Stdlib.DateTime.checkedFromMilliseconds(9223372036854775)
+      |> Stdlib.Test.equal(
+        ok(Stdlib.DateTime.fromMilliseconds(9223372036854775)))
 
       Stdlib.DateTime.checkedAddSeconds(first(), 0)
       |> Stdlib.Test.equal(ok(first()))
@@ -941,10 +1074,10 @@ test checkedPastTheRange =
   let biggest = 9223372036854775807
   let smallest = -9223372036854775808
   Stdlib.Test.all(
-    [ Stdlib.DateTime.checkedFromSeconds(-377673580801)
+    [ Stdlib.DateTime.checkedFromSeconds(-9223372036855)
       |> Stdlib.Test.equal(overflow)
 
-      Stdlib.DateTime.checkedFromSeconds(253402300800)
+      Stdlib.DateTime.checkedFromSeconds(9223372036855)
       |> Stdlib.Test.equal(overflow)
 
       Stdlib.DateTime.checkedFromSeconds(2 ** 62) |> Stdlib.Test.equal(overflow)
@@ -954,10 +1087,10 @@ test checkedPastTheRange =
       Stdlib.DateTime.checkedFromSeconds(smallest)
       |> Stdlib.Test.equal(overflow)
 
-      Stdlib.DateTime.checkedFromMilliseconds(-377673580800001)
+      Stdlib.DateTime.checkedFromMilliseconds(-9223372036854776)
       |> Stdlib.Test.equal(overflow)
 
-      Stdlib.DateTime.checkedFromMilliseconds(253402300800000)
+      Stdlib.DateTime.checkedFromMilliseconds(9223372036854776)
       |> Stdlib.Test.equal(overflow)
 
       Stdlib.DateTime.checkedFromMilliseconds(biggest)
@@ -971,6 +1104,9 @@ test checkedPastTheRange =
 
       Stdlib.DateTime.checkedAddSeconds(first(), -1)
       |> Stdlib.Test.equal(overflow)
+
+      Stdlib.DateTime.checkedAddMilliseconds(last(), 0)
+      |> Stdlib.Test.equal(ok(last()))
 
       Stdlib.DateTime.checkedAddSeconds(Stdlib.DateTime.fromSeconds(0), biggest)
       |> Stdlib.Test.equal(overflow)
@@ -1125,9 +1261,9 @@ test daysBetween =
 
 
 test daysBetweenAtMidnight =
-  // Ticks are 100ns since 1970-01-01: check both sides of UTC midnight, including before 1970.
-  let day = 864000000000
-  let at(ticks: Int64): DateTime = Stdlib.DateTime.__fromTicks(ticks)
+  // Microseconds since 1970-01-01: check both sides of UTC midnight, including before 1970.
+  let day = 86400000000
+  let at(micros: Int64): DateTime = Stdlib.DateTime.__fromMicros(micros)
   let days(first: Int64, second: Int64): Int64 =
     Stdlib.DateTime.daysBetween(at(first), at(second))
 
@@ -1157,7 +1293,13 @@ test parseMilliseconds =
       p("2019-07-28T22:42:36.999Z")
       |> Stdlib.Test.equal(Ok("2019-07-28T22:42:36.999Z"))
 
-      // Fractional seconds with wrong digit count still rejected
+      p("2019-07-28T22:42:36.123456Z")
+      |> Stdlib.Test.equal(Ok("2019-07-28T22:42:36.123456Z"))
+
+      p("2019-07-28T22:42:36.123000Z")
+      |> Stdlib.Test.equal(Ok("2019-07-28T22:42:36.123Z"))
+
+      // Fractional seconds with another digit count still rejected
       p("2019-07-28T22:42:36.1Z")
       |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
 
@@ -1165,6 +1307,9 @@ test parseMilliseconds =
       |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
 
       p("2019-07-28T22:42:36.1234Z")
+      |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat))
+
+      p("2019-07-28T22:42:36.1234567Z")
       |> Stdlib.Test.equal(Error(Stdlib.DateTime.ParseError.InvalidFormat)) ])
 
 
@@ -1277,19 +1422,24 @@ test subtractMs =
       |> Stdlib.Test.equal(31622400000)
 
       Stdlib.DateTime.subtractMs(
-        Stdlib.DateTime.__fromTicks(25000),
-        Stdlib.DateTime.__fromTicks(0))
+        Stdlib.DateTime.__fromMicros(2500),
+        Stdlib.DateTime.__fromMicros(0))
       |> Stdlib.Test.equal(2)
 
       Stdlib.DateTime.subtractMs(
-        Stdlib.DateTime.__fromTicks(35000),
-        Stdlib.DateTime.__fromTicks(0))
+        Stdlib.DateTime.__fromMicros(3500),
+        Stdlib.DateTime.__fromMicros(0))
       |> Stdlib.Test.equal(4)
 
       Stdlib.DateTime.subtractMs(
-        Stdlib.DateTime.__fromTicks(-25000),
-        Stdlib.DateTime.__fromTicks(0))
-      |> Stdlib.Test.equal(-2) ])
+        Stdlib.DateTime.__fromMicros(-2500),
+        Stdlib.DateTime.__fromMicros(0))
+      |> Stdlib.Test.equal(-2)
+
+      Stdlib.DateTime.subtractMs(
+        Stdlib.DateTime.__fromMicros(-2501),
+        Stdlib.DateTime.__fromMicros(0))
+      |> Stdlib.Test.equal(-3) ])
 
 
 let f(date: DateTime): String =
@@ -1297,9 +1447,9 @@ let f(date: DateTime): String =
 
 
 let civil(year: Int64, month: Int64, day: Int64): DateTime =
-  Stdlib.DateTime.__fromTicks(
+  Stdlib.DateTime.__fromMicros(
     Stdlib.DateTime.__daysFromCivil(year, month, day)
-    * Stdlib.DateTime.__ticksPerDay())
+    * Stdlib.DateTime.__microsPerDay())
 
 
 test format =
@@ -1344,7 +1494,7 @@ test formatPadsEveryField =
       |> Stdlib.Test.equal("-0001-06-15T00:00:00Z")
 
       // the fraction is truncated to milliseconds, never rounded up into the next second
-      f(Stdlib.DateTime.__fromTicks(9999999))
+      f(Stdlib.DateTime.__fromMicros(999999))
       |> Stdlib.Test.equal("1970-01-01 00:00:00.999") ])
 
 
@@ -1539,19 +1689,25 @@ test fromParts =
 
 test fromPartsAtTheEndsOfTheRange =
   Stdlib.Test.all(
-    [ Stdlib.DateTime.fromParts(-9998, 1, 1, 0, 0, 0)
-      |> Stdlib.Test.equal(Ok(first()))
+    [ parts(-290307, 1, 1, 0, 0, 0)
+      |> Stdlib.Test.equal(Ok("-290307-01-01T00:00:00Z"))
 
-      parts(9999, 12, 31, 23, 59, 59)
-      |> Stdlib.Test.equal(Ok("9999-12-31T23:59:59Z"))
+      parts(294246, 12, 31, 23, 59, 59)
+      |> Stdlib.Test.equal(Ok("+294246-12-31T23:59:59Z"))
 
-      parts(-9999, 12, 31, 23, 59, 59)
+      parts(-1, 6, 15, 0, 0, 0)
+      |> Stdlib.Test.equal(Ok("-0001-06-15T00:00:00Z"))
+
+      parts(12345, 1, 1, 0, 0, 0)
+      |> Stdlib.Test.equal(Ok("+12345-01-01T00:00:00Z"))
+
+      parts(-290308, 12, 31, 23, 59, 59)
       |> Stdlib.Test.equal(
-        outOfRange(Stdlib.DateTime.Part.Year, -9999, -9998, 9999))
+        outOfRange(Stdlib.DateTime.Part.Year, -290308, -290307, 294246))
 
-      parts(10000, 1, 1, 0, 0, 0)
+      parts(294247, 1, 1, 0, 0, 0)
       |> Stdlib.Test.equal(
-        outOfRange(Stdlib.DateTime.Part.Year, 10000, -9998, 9999)) ])
+        outOfRange(Stdlib.DateTime.Part.Year, 294247, -290307, 294246)) ])
 
 
 test fromPartsErrorDisplay =
@@ -1706,9 +1862,9 @@ test parseWithFraction =
       pw("22:42:36.123456789", "%H:%M:%S.%f")
       |> Stdlib.Result.map(fun date ->
         Stdlib.DateTime.__mod(
-          Stdlib.DateTime.__ticks(date),
-          Stdlib.DateTime.__ticksPerSecond()))
-      |> Stdlib.Test.equal(Ok(1234567)) ])
+          Stdlib.DateTime.__micros(date),
+          Stdlib.DateTime.__microsPerSecond()))
+      |> Stdlib.Test.equal(Ok(123456)) ])
 
 
 test parseWithRoundTripsFormat =
@@ -1796,11 +1952,18 @@ test parseWithErrors =
       |> Stdlib.Test.equal(
         mismatchAt(15, Stdlib.DateTime.PatternMismatch.TrailingText('0')))
 
-      // in range as written, past 9999-12-31 once the offset is applied
+      // an offset can move a date past 9999
       pw("9999-12-31T23:00:00-0200", "%Y-%m-%dT%H:%M:%S%z")
-      |> Stdlib.Test.equal(invalidDate())
+      |> Stdlib.Test.equal(parsedAs("+10000-01-01T01:00:00Z"))
 
-      pw("-9999-12-31", "%Y-%m-%d") |> Stdlib.Test.equal(invalidDate())
+      pw("-9999-12-31", "%Y-%m-%d")
+      |> Stdlib.Test.equal(parsedAs("-9999-12-31"))
+
+      pw("+12345-12-31", "%Y-%m-%d")
+      |> Stdlib.Test.equal(parsedAs("+12345-12-31"))
+
+      // past the DateTime range
+      pw("+999999-01-01", "%Y-%m-%d") |> Stdlib.Test.equal(invalidDate())
 
       Stdlib.display(Stdlib.DateTime.PatternParseError.RepeatedDirective("%d"))
       |> Stdlib.Test.equal("The pattern uses %d more than once") ])

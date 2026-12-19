@@ -3779,9 +3779,6 @@ module RuntimeError =
       | ShiftCount of max : int64
       | Exponent of max : int64
       | RepeatCount of max : int64
-      | DateTimeSeconds
-      | DateTimeMilliseconds
-      | DateTimeTicks
       | Port of min : int64 * max : int64
       | NegativeMaxBodyBytes
       | Int64ToInt32 of min : int64 * max : int64
