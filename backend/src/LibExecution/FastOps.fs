@@ -40,7 +40,6 @@ let strRepeat = 15
 let listContains = 16
 /// `Display.display`, one argument; only reached as a trait method.
 let display = 17
-let listIsEmpty = 19
 /// `Multiply.multiply`; only reached as a trait method. This and the rest of the numeric
 /// operators' tags are `NumOps`' own numbers for them.
 let multiply = NumOps.multiply
@@ -172,10 +171,6 @@ let eval1 (tag : int) (arg : Dval) : Dval voption =
   elif tag = listLength then
     match arg with
     | DList(_, l) -> ValueSome(Dval.dint64 (int64 (DvalList.length l)))
-    | _ -> ValueNone
-  elif tag = listIsEmpty then
-    match arg with
-    | DList(_, l) -> ValueSome(Dval.bool (DvalList.isEmpty l))
     | _ -> ValueNone
   elif tag = strDisplayWidth then
     match arg with
@@ -372,7 +367,6 @@ let byName : Dictionary<FQFnName.Builtin, int> =
   put "dictSet" dictSet
   put "stringRepeat" strRepeat
   put "listContains" listContains
-  put "listIsEmpty" listIsEmpty
   put "listPrepend" listPrepend
   put "stringDisplayWidth" strDisplayWidth
   d
