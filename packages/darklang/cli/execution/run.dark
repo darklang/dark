@@ -155,7 +155,7 @@ let executeStdinScript(
   options: Options,
   stats: Bool)
   : AppState =
-  match Cli.Stdin.readAll() with
+  match readStdin(state) with
   | Error(message) ->
     printError(message)
     failed(state)
