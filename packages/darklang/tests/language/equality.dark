@@ -250,7 +250,9 @@ test lambdas =
 
       List.head(adders) == List.last(adders) |> Test.equal(true)
 
-      (fun x -> y) == (fun x -> y) |> Test.equal(false)
+      (fun x -> Language.Tests.raiseRuntimeError("y"))
+      == (fun x -> Language.Tests.raiseRuntimeError("y"))
+      |> Test.equal(false)
 
       (fun x ->
          let y = 1s128

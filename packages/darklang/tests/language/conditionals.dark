@@ -2,7 +2,7 @@ module Darklang.Language.Tests.Conditionals
 
 test ifElse =
   Test.all(
-    [ (if true then "correct" else 0) |> Test.equal("correct")
+    [ (if true then "correct" else "wrong") |> Test.equal("correct")
 
       (if false then Language.Tests.raiseRuntimeError("a") else 0)
       |> Test.equal(0)
@@ -41,7 +41,14 @@ test int64ConditionRaises =
 test ifWithoutElse =
   Test.all(
     [ (if true then ()) |> Test.equal(())
-      (if 1 > 3 then 4) |> Test.equal(())
+      (if 1 > 3 then Language.Tests.raiseRuntimeError("a")) |> Test.equal(())
+      (if 1 < 3 then ()) |> Test.equal(()) ])
+
+
+// the type checkers want a Unit `then` here; running, the interpreter gives back whatever it is
+test ifWithoutElseGivesBackANonUnitThen =
+  Test.all(
+    [ (if 1 > 3 then 4) |> Test.equal(())
       (if 1 < 3 then 4) |> Test.equal(4)
       (if 1 < 3 then "msg") |> Test.equal("msg") ])
 

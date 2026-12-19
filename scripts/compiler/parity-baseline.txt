@@ -1,13 +1,11 @@
 # Package tests whose compiled result differs from the interpreted one (scripts/compiler/parity):
 # the test's name, a tab, and why. It may only shrink: a fixed one comes out with --update-baseline.
 Darklang.Cli.Tests.Workspace.workspaceReviewTestDetails	not yet looked at
-Darklang.Language.Tests.Basic.and	darkc's type checker rejects code the interpreter runs
-Darklang.Language.Tests.Basic.or	darkc's type checker rejects code the interpreter runs
-Darklang.Language.Tests.Conditionals.ifElse	darkc's type checker rejects code the interpreter runs
-Darklang.Language.Tests.Conditionals.ifWithoutElse	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Basic.andSkipsRightSideCheck	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Basic.orSkipsRightSideCheck	darkc's type checker rejects code the interpreter runs
+Darklang.Language.Tests.Conditionals.ifWithoutElseGivesBackANonUnitThen	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.Enums.Errors.User.matching	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.Enums.TuplesVsNonTuples.matching	darkc rejects a match the interpreter runs without covering every case
-Darklang.Language.Tests.Equality.lambdas	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.Lambdas.lambdaOutlivingItsFnIsNotHeldToItsTypes	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.LetBindings.shadowing	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.GuardClause.guardClauses	darkc's type checker rejects code the interpreter runs

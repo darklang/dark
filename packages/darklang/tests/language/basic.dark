@@ -30,11 +30,14 @@ test and =
       true && false |> Test.equal(false)
       false && true |> Test.equal(false)
       false && false |> Test.equal(false)
-      false && 5 |> Test.equal(false)
       (true |> (fun v -> v && true)) |> Test.equal(true)
       (true |> (fun v -> v && false)) |> Test.equal(false)
       (false |> (fun v -> v && true)) |> Test.equal(false)
       (false |> (fun v -> v && false)) |> Test.equal(false) ])
+
+
+// a skipped right side is never checked, so even a non-Bool one is fine
+test andSkipsRightSideCheck = false && 5 |> Test.equal(false)
 
 
 test andShortCircuits =
@@ -76,11 +79,14 @@ test or =
       true || false |> Test.equal(true)
       false || true |> Test.equal(true)
       false || false |> Test.equal(false)
-      true || 5 |> Test.equal(true)
       (true |> (fun v -> v || true)) |> Test.equal(true)
       (true |> (fun v -> v || false)) |> Test.equal(true)
       (false |> (fun v -> v || true)) |> Test.equal(true)
       (false |> (fun v -> v || false)) |> Test.equal(false) ])
+
+
+// a skipped right side is never checked, so even a non-Bool one is fine
+test orSkipsRightSideCheck = true || 5 |> Test.equal(true)
 
 
 test orRejectsNonBooleanRight =
