@@ -118,39 +118,43 @@ let tabShown(state: State, tabs: List<Peek>, at: Int64): State =
     { state.onboarding.workspace with tabs = tabs, tabAt = index, folded = false })
 
 
-/// Escape character that starts a terminal styling sequence.
-val handleEsc = "\e"
-
-
-/// Find where <param n> visible characters end, keeping each escape sequence together, and where the
-/// last escape sequence before that point starts and ends.
-let splitAt(
-  chars: List<Char>,
-  n: Int64,
-  i: Int64,
-  seen: Int64,
-  escStart: Option<Int64>,
-  last: (Int64 * Int64))
-  : (Int64 * (Int64 * Int64)) =
-  match escStart, chars with
-  | None, _ when seen >= n -> (i, last)
-  | _, [] -> (i, last)
-  | Some(from), [c, ...rest] ->
-    if Char.isLetter(c) then
-      splitAt(rest, n, i + 1, seen, None, (from, i + 1))
-    else
-      splitAt(rest, n, i + 1, seen, escStart, last)
-  | None, [c, ...rest] ->
-    if String.fromChar(c) == handleEsc then
-      splitAt(rest, n, i + 1, seen, Some(i), last)
-    else
-      splitAt(rest, n, i + 1, seen + 1, None, last)
+/// An escape sequence as the wrap reads one: the escape character, then everything up to and
+/// including the first letter, or to the end of the text if no letter comes.
+val handleEscape = Regex.ofPattern("\e\\P{L}*(\\p{L})?")
 
 
 /// Split <param styled> after <param n> visible characters and return both parts
-/// along with the last color before the split.
+/// along with the last color before the split. Escape sequences stay whole and do not count.
 let splitStyled(styled: String, n: Int64): (String * String * String) =
-  let (cut, (colorFrom, colorTo)) = splitAt(String.toList(styled), n, 0, 0, None, (0, 0))
+  let escapes =
+    match Regex.scan(styled, handleEscape, Regex.Limit.All, Regex.Collect.Matches) with
+    | Ok((_, matches)) -> matches
+    | Error(_) -> []
+
+  // (where the cut is, once found; visible characters so far; where the last escape ended; the
+  // last complete escape)
+  let (found, seen, at, (colorFrom, colorTo)) =
+    escapes
+    |> List.fold((None, 0, 0, (0, 0)), fun((found, seen, at, last), m) ->
+      match found with
+      | Some(_) -> (found, seen, at, last)
+      | None ->
+        let visible = m.range.start - at
+        if seen + visible >= n then
+          (Some(at + n - seen), seen, at, last)
+        else
+          let complete =
+            match m.captures with
+            | [Some(_)] -> (m.range.start, m.range.end)
+            | _ -> last
+
+          (None, seen + visible, m.range.end, complete))
+
+  let cut =
+    match found with
+    | Some(c) -> c
+    | None -> min(String.length(styled), at + n - seen)
+
   let color = String.slice(styled, colorFrom, colorTo) |> Result.withDefault("")
   (String.first(styled, cut), String.dropFirst(styled, cut), color)
 
