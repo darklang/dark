@@ -349,7 +349,9 @@ module Fn =
     // `GetOrAdd` runs its factory once per racing caller, so the lookup is a Lazy.
     let known =
       System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<bool>>()
-    fun hash -> known.GetOrAdd(hash, (fun h -> lazy (ask.Invoke h))).Value
+    // one factory for every call: a lambda here would be a new delegate per call
+    let factory = System.Func<string, Lazy<bool>>(fun h -> lazy (ask.Invoke h))
+    fun hash -> known.GetOrAdd(hash, factory).Value
 
 module Test =
   let find (store : Store) branch = findItem store branch "test"
