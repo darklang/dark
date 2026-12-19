@@ -222,21 +222,48 @@ let typeKey(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): String
     | Ok(Package(hash)) -> $"{LanguageTools.RuntimeTypes.hashToString(hash)}<{keys(args)}>"
     | Error(_) -> PrettyPrinter.RuntimeTypes.typeReference(branchId, t)
   | TFn(args, ret) -> $"({keys(args)}) -> {typeKey(branchId, ret)}"
-  | other -> PrettyPrinter.RuntimeTypes.typeReference(branchId, other)
+  | TVariable(name) -> "'" + name
+  // Spelled out rather than printed: most self types are these, and the key is compared, not shown.
+  | TUnit -> "Unit"
+  | TBool -> "Bool"
+  | TInt8 -> "Int8"
+  | TUInt8 -> "UInt8"
+  | TInt16 -> "Int16"
+  | TUInt16 -> "UInt16"
+  | TInt32 -> "Int32"
+  | TUInt32 -> "UInt32"
+  | TInt64 -> "Int64"
+  | TUInt64 -> "UInt64"
+  | TInt128 -> "Int128"
+  | TUInt128 -> "UInt128"
+  | TBigInt -> "BigInt"
+  | TFloat64 -> "Float64"
+  | TFloat32 -> "Float32"
+  | TDecimal -> "Decimal"
+  | TChar -> "Char"
+  | TString -> "String"
+  | TUuid -> "Uuid"
+  | TDateTime -> "DateTime"
+  | TBytes -> "Bytes"
+  | TSecret -> "Secret"
 
 
 /// Pairs of candidates with the same self-type key, in input order, earlier first.
 /// Keep later candidates by key so unrelated implementations are never compared.
 let rivalPairs(candidates: List<(String * 'a)>): List<('a * 'a)> =
-  let (_groups, pairs) =
-    candidates
-    |> List.reverse
-    |> List.fold((Dict {}, []), fun((groups, pairs), (key, candidate)) ->
-      let later = Dict.get(groups, key) |> Option.withDefault([])
-      let nextPairs = List.map(later, fun other -> (candidate, other))
-      (Dict.set(groups, key, List.prepend(later, candidate)), List.concat(nextPairs, pairs)))
+  // Almost always every key differs, and then there is nothing to pair.
+  if Dict.size(Dict.fromEntries(candidates)) == List.length(candidates) then
+    []
+  else
+    let (_groups, pairs) =
+      candidates
+      |> List.reverse
+      |> List.fold((Dict {}, []), fun((groups, pairs), (key, candidate)) ->
+        let later = Dict.get(groups, key) |> Option.withDefault([])
+        let nextPairs = List.map(later, fun other -> (candidate, other))
+        (Dict.set(groups, key, List.prepend(later, candidate)), List.concat(nextPairs, pairs)))
 
-  pairs
+    pairs
 
 
 let detectRivalImplementations(branchId: Uuid): List<Finding> =
