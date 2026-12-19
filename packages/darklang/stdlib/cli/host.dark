@@ -14,6 +14,11 @@ module OS =
     | _ -> Error("Unsupported operating system")
 
 
+  /// Whether this runtime is the one in a browser tab: one thread, no processes.
+  let inBrowser(): Bool =
+    Builtin.runtimeTargetOS() == "browser"
+
+
 module Architecture =
   type Architecture =
     | X86_64

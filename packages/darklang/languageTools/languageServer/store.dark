@@ -6,11 +6,13 @@ type Json = AltJson.Json
 
 
 /// A store document's text. `?trace=<id>` on a function's URI asks for that run's document: the
-/// function with the value each call gave beside it.
+/// function with the value each call gave beside it. A `darkview:` URI is what a read-only `dark`
+/// command prints (<fn view>).
 let read(branchId: Uuid, params: Json): Json =
   let text =
     match Lsp.Read.string(params, [ "uri" ])
           |> Option.map(fun uri -> String.split(uri, "?trace=")) with
+    | Some([uri]) when String.startsWith(uri, "darkview:") -> view(uri)
     | Some([uri]) -> Names.source(branchId, uri)
     | Some([uri, traceId]) ->
       Names.storeFn(uri) |> Option.andThen(fun loc -> Lens.traceDocument(branchId, loc, traceId))
@@ -19,6 +21,28 @@ let read(branchId: Uuid, params: Json): Json =
   match text with
   | Some(text) -> Json.String(text)
   | None -> Json.Null
+
+
+/// The commands a `darkview:` document may show: they only read, and ask nothing.
+val viewable = [ "help", "docs", "status", "log", "diff", "view", "deps", "effects" ]
+
+
+/// `darkview:/help/secrets` is what `dark help secrets` prints, as a read-only document.
+let view(uri: String): Option<String> =
+  let words =
+    uri
+    |> String.dropFirst(String.length("darkview:"))
+    |> String.split("/")
+    |> List.filter(fun w -> w != "")
+    |> List.map(Url.percentDecode)
+
+  match words with
+  | [command, ...] when List.contains(viewable, command) ->
+    let (_, printed) =
+      Cli.Output.capture(Cli.Output.Echo.Hidden, fun () -> Cli.executeCliCommand(words))
+
+    Some(Edits.withoutColour(printed))
+  | _ -> None
 
 
 let tree(branchId: Uuid, params: Json): Json =
@@ -69,7 +93,7 @@ let methods(): List<Lsp.Method<State, Analysis.Analysis>> =
 
 /// The schemes whose documents the server serves: a store item or module, and a run of one
 /// (`?trace=`).
-val schemes = [ "darkfs" ]
+val schemes = [ "darkfs", "darkview" ]
 
 
 /// `workspace/textDocumentContent` (LSP 3.18): the same text as `dark/fs/read`, so any editor that

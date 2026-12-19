@@ -518,12 +518,21 @@ def run(cli):
         checked.append("tests: listed by module, run by a command with each result, and a lens over the function")
 
         # LSP 3.18 `workspace/textDocumentContent`: any 3.18 editor reads store documents.
-        check(caps.get("workspace", {}).get("textDocumentContent", {}).get("schemes") == ["darkfs"], f"textDocumentContent: {caps.get('workspace')}")
+        check(caps.get("workspace", {}).get("textDocumentContent", {}).get("schemes") == ["darkfs", "darkview"], f"textDocumentContent: {caps.get('workspace')}")
         got = s.request("workspace/textDocumentContent", {"uri": "darkfs:/LspGate/T/inc.fn.dark"})["result"]
         check("let inc(x: Int64): Int64" in got["text"], f"textDocumentContent: {got}")
         missing = s.request("workspace/textDocumentContent", {"uri": "darkfs:/LspGate/T/nope.fn.dark"})
         check("error" in missing, f"a missing document: {missing}")
         checked.append("workspace/textDocumentContent serves store documents to any 3.18 editor")
+
+        # `darkview:` documents: what a read-only command prints; any other command is not shown.
+        helped = s.request("dark/fs/read", {"uri": "darkview:/help/secrets"})["result"]
+        check(isinstance(helped, str) and "secrets set" in helped and "\x1b[" not in helped, f"darkview help: {helped!r}"[:300])
+        status = s.request("workspace/textDocumentContent", {"uri": "darkview:/status"})["result"]
+        check("main" in status["text"], f"darkview status: {status}")
+        refused = s.request("dark/fs/read", {"uri": "darkview:/eval/1%20%2B%202"})["result"]
+        check(refused is None, f"darkview runs only reading commands: {refused!r}")
+        checked.append("darkview: documents show what a read-only command prints, and only those")
 
         # A function whose access is not approved says so on its name, and the fix only shows the
         # line that approves it: nothing is granted.
