@@ -66,7 +66,9 @@ type Request =
   private
   | Http of HttpRequest
   | HttpServer of address : string * port : int
-  | File of access : AccessKind * path : string
+  /// <param path> is checked; <param shown> is the path as the program wrote it, made absolute,
+  /// which a denial names and a suggested rule grants. A rule matches either spelling.
+  | File of access : AccessKind * path : string * shown : string
   | Env of access : AccessKind * name : string
   | EnvList
   | Stdin
@@ -141,8 +143,8 @@ module Request =
     match request with
     | Request.Http _ -> Effect.Effect.Http
     | Request.HttpServer _ -> Effect.Effect.HttpServer
-    | Request.File(AccessKind.Read, _) -> Effect.Effect.FileRead
-    | Request.File(AccessKind.Write, _) -> Effect.Effect.FileWrite
+    | Request.File(AccessKind.Read, _, _) -> Effect.Effect.FileRead
+    | Request.File(AccessKind.Write, _, _) -> Effect.Effect.FileWrite
     | Request.Env(AccessKind.Read, _) -> Effect.Effect.EnvRead
     | Request.Env(AccessKind.Write, _) -> Effect.Effect.EnvWrite
     | Request.EnvList -> Effect.Effect.EnvRead
@@ -172,9 +174,10 @@ module Request =
       let url = $"{r.scheme}://{host}:{r.port}{r.path}{r.query}"
       Some $"http {r.method} {quoteRuleToken url}"
     | Request.HttpServer(address, port) -> Some $"http-server {address} {port}"
-    | Request.File(AccessKind.Read, path) -> Some $"file read {quoteRuleToken path}"
-    | Request.File(AccessKind.Write, path) ->
-      Some $"file write {quoteRuleToken path}"
+    | Request.File(AccessKind.Read, _, shown) ->
+      Some $"file read {quoteRuleToken shown}"
+    | Request.File(AccessKind.Write, _, shown) ->
+      Some $"file write {quoteRuleToken shown}"
     | Request.Env(AccessKind.Read, name) -> Some $"env read {quoteRuleToken name}"
     | Request.Env(AccessKind.Write, name) -> Some $"env write {quoteRuleToken name}"
     | Request.EnvList -> Some "env read"
@@ -201,7 +204,7 @@ module Request =
   /// does not allow every command that shell can run.
   let suggestRule (request : Request) : Suggestion =
     match request with
-    | Request.File(access, path) ->
+    | Request.File(access, _, path) ->
       // A read is offered the read-only profile, a write local-dev, which also writes.
       let kind, profile =
         match access with
@@ -280,14 +283,22 @@ module Request =
       )
     | _ -> Error $"Invalid HTTP request: {method} {url}"
 
-  /// A host path already resolved for an open or retained on a descriptor.
-  /// Validate its spelling without following links again: it names a captured resource.
+  /// A host path already resolved for an open or retained on a descriptor, which the program
+  /// wrote as <param shown>. Validate its spelling without following links again: it names a
+  /// captured resource.
   let internal fileAtResolvedPath
     (access : AccessKind)
+    (shown : string)
     (path : string)
     : Result<Request, string> =
     try
-      Ok(Request.File(access, System.IO.Path.GetFullPath path))
+      Ok(
+        Request.File(
+          access,
+          System.IO.Path.GetFullPath path,
+          System.IO.Path.GetFullPath shown
+        )
+      )
     with _ ->
       Error $"Invalid file path: {path}"
 
@@ -295,7 +306,13 @@ module Request =
   /// final symlink checks when it opens or changes the path.
   let file (access : AccessKind) (path : string) : Result<Request, string> =
     try
-      Ok(Request.File(access, HostSecurity.FilePath.canonicalAncestors path))
+      Ok(
+        Request.File(
+          access,
+          HostSecurity.FilePath.canonicalAncestors path,
+          System.IO.Path.GetFullPath path
+        )
+      )
     with _ ->
       Error $"Invalid file path: {path}"
 
@@ -508,7 +525,7 @@ module Rule =
           query = if r.query = "" then Scope.All else Scope.Only r.query }
     | Request.HttpServer(address, port) ->
       Rule.HttpServer(Scope.Only address, Scope.Only port)
-    | Request.File(access, path) -> Rule.File(access, Scope.Only path)
+    | Request.File(access, _, shown) -> Rule.File(access, Scope.Only shown)
     | Request.Env(access, name) -> Rule.Env(access, Scope.Only name)
     | Request.EnvList -> Rule.Env(AccessKind.Read, Scope.All)
     | Request.Process(executable, args) ->
@@ -640,7 +657,9 @@ module Rule =
     | Rule.HttpServer(addresses, ports), Request.HttpServer(address, port) ->
       Scope.covers serverAddressMatches addresses address
       && Scope.covers same ports port
-    | Rule.File(expected, roots), Request.File(actual, path) when expected = actual ->
+    | Rule.File(expected, roots), Request.File(actual, path, _) when
+      expected = actual
+      ->
       Scope.covers (pathUnder comparison) roots path
     | Rule.Env(expected, names), Request.Env(actual, name) when expected = actual ->
       Scope.covers envNameMatches names name
