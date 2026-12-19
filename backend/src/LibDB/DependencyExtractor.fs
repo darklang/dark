@@ -360,7 +360,10 @@ type private SameDependency() =
             System.String.Equals(l.name, m.name)
             && System.String.Equals(l.owner, m.owner)
             && l.modules.Length = m.modules.Length
-            && List.forall2 (fun (p : string) q -> System.String.Equals(p, q)) l.modules m.modules
+            && List.forall2
+              (fun (p : string) q -> System.String.Equals(p, q))
+              l.modules
+              m.modules
           | _ -> false)
     member _.GetHashCode d =
       let (Hash x) = d.hash

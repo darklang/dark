@@ -49,14 +49,14 @@ let disposeCtx (ctx : Ctx) : unit =
   ctx.raws.Clear()
 
 
-/// Get the prepared command for this SQL, building and preparing it on first sight.
+/// Get the command for this SQL, building it on first sight. It prepares itself the first time it
+/// runs, which a statement that runs directly never does.
 let command (ctx : Ctx) (sql : string) : SqliteCommand =
   match ctx.cmds.TryGetValue(sql) with
   | true, cmd -> cmd
   | false, _ ->
     let cmd = ctx.conn.CreateCommand()
     cmd.CommandText <- sql
-    cmd.Prepare()
     ctx.cmds[sql] <- cmd
     cmd
 
@@ -83,7 +83,11 @@ let private rawOf (ctx : Ctx) (sql : string) : Option<Raw> =
 
 /// Bind the command's parameters to <param raw>, as the command would have. False, binding
 /// nothing more, at a value with no rule here.
-let private bindFrom (db : SQLitePCL.sqlite3) (raw : Raw) (cmd : SqliteCommand) : bool =
+let private bindFrom
+  (db : SQLitePCL.sqlite3)
+  (raw : Raw)
+  (cmd : SqliteCommand)
+  : bool =
   let stmt = raw.stmt
   let mutable ok = true
   let mutable bound = 0
@@ -116,9 +120,12 @@ let private bindFrom (db : SQLitePCL.sqlite3) (raw : Raw) (cmd : SqliteCommand) 
         | :? string as v -> SQLitePCL.raw.sqlite3_bind_text (stmt, index, v)
         | :? int64 as v -> SQLitePCL.raw.sqlite3_bind_int64 (stmt, index, v)
         | :? int as v -> SQLitePCL.raw.sqlite3_bind_int64 (stmt, index, int64 v)
-        | :? bool as v -> SQLitePCL.raw.sqlite3_bind_int64 (stmt, index, (if v then 1L else 0L))
-        | :? (byte[]) as v when v.Length = 0 -> SQLitePCL.raw.sqlite3_bind_zeroblob (stmt, index, 0)
-        | :? (byte[]) as v -> SQLitePCL.raw.sqlite3_bind_blob (stmt, index, System.ReadOnlySpan v)
+        | :? bool as v ->
+          SQLitePCL.raw.sqlite3_bind_int64 (stmt, index, (if v then 1L else 0L))
+        | :? (byte[]) as v when v.Length = 0 ->
+          SQLitePCL.raw.sqlite3_bind_zeroblob (stmt, index, 0)
+        | :? (byte[]) as v ->
+          SQLitePCL.raw.sqlite3_bind_blob (stmt, index, System.ReadOnlySpan v)
         | :? float as v -> SQLitePCL.raw.sqlite3_bind_double (stmt, index, v)
         | :? System.DBNull -> SQLitePCL.raw.sqlite3_bind_null (stmt, index)
         | _ ->
@@ -135,7 +142,8 @@ let private bindFrom (db : SQLitePCL.sqlite3) (raw : Raw) (cmd : SqliteCommand) 
 let private step (db : SQLitePCL.sqlite3) (stmt : SQLitePCL.sqlite3_stmt) : int =
   let mutable rc = SQLitePCL.raw.sqlite3_step stmt
   let mutable waited = 0
-  while (rc = SQLitePCL.raw.SQLITE_BUSY || rc = SQLitePCL.raw.SQLITE_LOCKED) && waited < 30000 do
+  while (rc = SQLitePCL.raw.SQLITE_BUSY || rc = SQLitePCL.raw.SQLITE_LOCKED)
+        && waited < 30000 do
     SQLitePCL.raw.sqlite3_reset stmt |> ignore<int>
     System.Threading.Thread.Sleep 150
     waited <- waited + 150
@@ -171,19 +179,31 @@ let private run
 
 let private columnValue (stmt : SQLitePCL.sqlite3_stmt) (i : int) : obj =
   match SQLitePCL.raw.sqlite3_column_type (stmt, i) with
-  | t when t = SQLitePCL.raw.SQLITE_INTEGER -> box (SQLitePCL.raw.sqlite3_column_int64 (stmt, i))
-  | t when t = SQLitePCL.raw.SQLITE_FLOAT -> box (SQLitePCL.raw.sqlite3_column_double (stmt, i))
-  | t when t = SQLitePCL.raw.SQLITE_TEXT -> box (SQLitePCL.raw.sqlite3_column_text(stmt, i).utf8_to_string ())
-  | t when t = SQLitePCL.raw.SQLITE_BLOB -> box (SQLitePCL.raw.sqlite3_column_blob(stmt, i).ToArray())
+  | t when t = SQLitePCL.raw.SQLITE_INTEGER ->
+    box (SQLitePCL.raw.sqlite3_column_int64 (stmt, i))
+  | t when t = SQLitePCL.raw.SQLITE_FLOAT ->
+    box (SQLitePCL.raw.sqlite3_column_double (stmt, i))
+  | t when t = SQLitePCL.raw.SQLITE_TEXT ->
+    box (SQLitePCL.raw.sqlite3_column_text(stmt, i).utf8_to_string ())
+  | t when t = SQLitePCL.raw.SQLITE_BLOB ->
+    box (SQLitePCL.raw.sqlite3_column_blob(stmt, i).ToArray())
   | _ -> null
 
 /// The first column of the first row, as `ExecuteScalar` gives it: null for no row or NULL.
-let private scalar (ctx : Ctx) (sql : string) (setParams : SqliteCommand -> unit) : obj =
+let private scalar
+  (ctx : Ctx)
+  (sql : string)
+  (setParams : SqliteCommand -> unit)
+  : obj =
   run
     ctx
     sql
     setParams
-    (fun stmt -> if step ctx.conn.Handle stmt = SQLitePCL.raw.SQLITE_ROW then columnValue stmt 0 else null)
+    (fun stmt ->
+      if step ctx.conn.Handle stmt = SQLitePCL.raw.SQLITE_ROW then
+        columnValue stmt 0
+      else
+        null)
     (fun cmd -> cmd.ExecuteScalar())
 
 
@@ -269,7 +289,9 @@ let pairOption
       if step ctx.conn.Handle stmt = SQLitePCL.raw.SQLITE_ROW then
         let text i = SQLitePCL.raw.sqlite3_column_text(stmt, i).utf8_to_string ()
         let second =
-          if SQLitePCL.raw.sqlite3_column_type (stmt, 1) = SQLitePCL.raw.SQLITE_NULL then
+          if
+            SQLitePCL.raw.sqlite3_column_type (stmt, 1) = SQLitePCL.raw.SQLITE_NULL
+          then
             None
           else
             Some(text 1)

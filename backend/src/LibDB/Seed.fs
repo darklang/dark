@@ -210,7 +210,8 @@ let private filledByColdStart : List<string * List<string>> =
     // Every name op looks up what its layer already binds at that name, and a doc op reads
     // the layered view, whose shadow set starts from `idx_locations_layer`: without it every
     // doc op builds an index over the whole table.
-    "locations", [ "idx_locations_name"; "idx_locations_history"; "idx_locations_layer" ]
+    "locations",
+    [ "idx_locations_name"; "idx_locations_history"; "idx_locations_layer" ]
     "package_functions", []
     "package_tests", [] ]
 
