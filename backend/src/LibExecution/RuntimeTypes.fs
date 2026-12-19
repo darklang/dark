@@ -4445,7 +4445,10 @@ module Dval =
           | [] -> ValueType.Unknown
           | patterns ->
             let arity = List.length patterns
-            if arity <= lambdaVTs.Length then lambdaVTs[arity - 1] else lambdaVT arity
+            if arity <= lambdaVTs.Length then
+              lambdaVTs[arity - 1]
+            else
+              lambdaVT arity
         // a lambda read back from storage has no code, so no arity either
         | NoCode -> ValueType.Unknown
 
@@ -6907,8 +6910,10 @@ module Types =
       let t1' = substituteIn typeParams typeArguments t1
       let t2' = substituteIn typeParams typeArguments t2
       let rest' = substituteAll typeParams typeArguments rest
-      if same t1 t1' && same t2 t2' && same rest rest' then typ
-      else TTuple(t1', t2', rest')
+      if same t1 t1' && same t2 t2' && same rest rest' then
+        typ
+      else
+        TTuple(t1', t2', rest')
     | TList t ->
       let t' = substituteIn typeParams typeArguments t
       if same t t' then typ else TList t'
@@ -6925,8 +6930,10 @@ module Types =
       let head' = substituteIn typeParams typeArguments args.head
       let tail' = substituteAll typeParams typeArguments args.tail
       let ret' = substituteIn typeParams typeArguments ret
-      if same args.head head' && same args.tail tail' && same ret ret' then typ
-      else TFn({ head = head'; tail = tail' }, ret')
+      if same args.head head' && same args.tail tail' && same ret ret' then
+        typ
+      else
+        TFn({ head = head'; tail = tail' }, ret')
 
     | TVariable v ->
       if typeParams.Length = typeArguments.Length then
@@ -6961,8 +6968,10 @@ module Types =
     | t :: rest ->
       let t' = substituteIn typeParams typeArguments t
       let rest' = substituteAll typeParams typeArguments rest
-      if obj.ReferenceEquals(t, t') && obj.ReferenceEquals(rest, rest') then types
-      else t' :: rest'
+      if obj.ReferenceEquals(t, t') && obj.ReferenceEquals(rest, rest') then
+        types
+      else
+        t' :: rest'
 
 
 module TypeReference =

@@ -129,7 +129,10 @@ let requireBuiltinEffectsWithAccess
   : unit =
   // not permissionEffects: that builds a new set on every impure call
   for effect in effects do
-    if not (Set.contains effect Effect.informationOnly) && not (Effect.isScoped effect) then
+    if
+      not (Set.contains effect Effect.informationOnly)
+      && not (Effect.isScoped effect)
+    then
       checkRequestWithAccess
         state
         vm

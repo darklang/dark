@@ -903,7 +903,7 @@ let private onStackAt (vm : VMState) (depth : int) (id : uuid) : bool =
 /// types no longer apply, so a lambda kept and called later is not checked.
 let inline private isLive (vm : VMState) (x : LambdaReturnExpectation) : bool =
   x.runId = vm.runId
-  && (x.frameId = wholeRun || onStackAt vm x.frameDepth x.frameId)
+  && (x.frameId.Equals wholeRun || onStackAt vm x.frameDepth x.frameId)
 
 /// Drops the checks whose fn has already returned, and gives back the rest.
 let rec private liveExpectation
@@ -2988,7 +2988,7 @@ let private isHarmfulHere
   let struct (branch, generation, harmful) = callData.harmful
   if
     // By value: a state for the same branch can hold its own copy of the id.
-    branch.Guid = exeState.branchId.Guid
+    branch.Guid.Equals exeState.branchId.Guid
     && generation = exeState.fns.implGeneration ()
   then
     harmful
