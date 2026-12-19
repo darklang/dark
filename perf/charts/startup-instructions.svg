@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="236" viewBox="0 0 760 236">
 <style>text{font:12px -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#666}.t{font-size:14px;font-weight:600;fill:#191919}.v{fill:#191919}.g{stroke:#e5e5e5}.a{stroke:#bbb}.w{stroke:#999;stroke-dasharray:2 3}.s0{stroke:#257de0}.f0{fill:#257de0}.s1{stroke:#f47230}.f1{fill:#f47230}.s2{stroke:#00b894}.f2{fill:#00b894}.s3{stroke:#f2a600}.f3{fill:#f2a600}.s4{stroke:#ee7fac}.f4{fill:#ee7fac}.s5{stroke:#008a17}.f5{fill:#008a17}.s6{stroke:#6a4ce2}.f6{fill:#6a4ce2}@media (prefers-color-scheme:dark){text{fill:#9c9c9c}.t,.v{fill:#efefef}.g{stroke:#333}.a{stroke:#555}.w{stroke:#777}.s0{stroke:#338ced}.f0{fill:#338ced}.s1{stroke:#e76624}.f1{fill:#e76624}.s2{stroke:#00a888}.f2{fill:#00a888}.s3{stroke:#d28e05}.f3{fill:#d28e05}.s4{stroke:#e24d8b}.f4{fill:#e24d8b}.s5{stroke:#0aac23}.f5{fill:#0aac23}.s6{stroke:#9887ef}.f6{fill:#9887ef}}</style>
 <text class="t" x="64" y="20">Warm run of a one-line script, CPU instructions</text>
-<text x="64" y="38">104M in v0.0.124, -92% since v0.0.8</text>
+<text x="64" y="38">114M in v0.0.126, -91% since v0.0.8</text>
 <line class="a" x1="64" x2="736" y1="196.0" y2="196.0"/>
 <text x="56" y="200.0" text-anchor="end">0</text>
 <line class="g" x1="64" x2="736" y1="148.0" y2="148.0"/>
@@ -10,18 +10,18 @@
 <text x="56" y="104.0" text-anchor="end">1.00B</text>
 <line class="g" x1="64" x2="736" y1="52.0" y2="52.0"/>
 <text x="56" y="56.0" text-anchor="end">1.50B</text>
-<path class="s0" d="M64.0,68.9 L71.7,69.1 L79.4,68.9 L87.2,68.9 L94.9,66.5 L102.6,67.8 L110.3,67.8 L118.1,67.7 L125.8,67.6 L133.5,67.7 L141.2,73.2 L149.0,72.9 L156.7,72.9 L164.4,72.9 L172.1,94.7 L179.9,94.7 L187.6,109.3 L195.3,186.2 L203.0,181.3 L210.8,181.2 L218.5,181.2 L226.2,181.2 L233.9,181.2 L241.7,181.2 L249.4,181.1 L257.1,181.2 L264.8,179.5 L272.6,179.5 L280.3,179.5 L288.0,179.5 L295.7,179.5 L303.4,179.5 L311.2,179.5 L318.9,179.5 L326.6,179.5 L334.3,179.4 L342.1,179.4 L349.8,179.5 L357.5,179.4 L365.2,179.4 L373.0,179.3 L380.7,179.2 L388.4,179.3 L396.1,179.3 L403.9,179.3 L411.6,179.3 L419.3,179.3 L427.0,179.3 L434.8,179.4 L442.5,179.4 L450.2,179.4 L457.9,179.4 L465.7,179.4 L473.4,179.2 L481.1,179.1 L488.8,179.1 L496.6,179.1 L504.3,179.1 L512.0,180.0 L519.7,180.0 L527.4,180.0 L535.2,180.0 L542.9,180.0 L550.6,179.9 L558.3,179.9 L566.1,179.9 L573.8,180.0 L581.5,180.0 L589.2,180.0 L597.0,180.0 L604.7,179.9 L612.4,179.9 L620.1,179.9 L627.9,179.9 L635.6,179.9 L643.3,179.9 L651.0,180.0 L658.8,178.1 L666.5,177.7 L674.2,183.4 L681.9,185.6 L689.7,185.6 L697.4,185.5 L705.1,185.2 L712.8,185.4 L720.6,186.8 L728.3,186.4 L736.0,186.0" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle class="f0" cx="736.0" cy="186.0" r="3.5"/>
+<path class="s0" d="M64.0,68.9 L71.6,69.1 L79.3,68.9 L86.9,68.9 L94.5,66.5 L102.2,67.8 L109.8,67.8 L117.5,67.7 L125.1,67.6 L132.7,67.7 L140.4,73.2 L148.0,72.9 L155.6,72.9 L163.3,72.9 L170.9,94.7 L178.5,94.7 L186.2,109.3 L193.8,186.2 L201.5,181.3 L209.1,181.2 L216.7,181.2 L224.4,181.2 L232.0,181.2 L239.6,181.2 L247.3,181.1 L254.9,181.2 L262.5,179.5 L270.2,179.5 L277.8,179.5 L285.5,179.5 L293.1,179.5 L300.7,179.5 L308.4,179.5 L316.0,179.5 L323.6,179.5 L331.3,179.4 L338.9,179.4 L346.5,179.5 L354.2,179.4 L361.8,179.4 L369.5,179.3 L377.1,179.2 L384.7,179.3 L392.4,179.3 L400.0,179.3 L407.6,179.3 L415.3,179.3 L422.9,179.3 L430.5,179.4 L438.2,179.4 L445.8,179.4 L453.5,179.4 L461.1,179.4 L468.7,179.2 L476.4,179.1 L484.0,179.1 L491.6,179.1 L499.3,179.1 L506.9,180.0 L514.5,180.0 L522.2,180.0 L529.8,180.0 L537.5,180.0 L545.1,179.9 L552.7,179.9 L560.4,179.9 L568.0,180.0 L575.6,180.0 L583.3,180.0 L590.9,180.0 L598.5,179.9 L606.2,179.9 L613.8,179.9 L621.5,179.9 L629.1,179.9 L636.7,179.9 L644.4,180.0 L652.0,178.1 L659.6,177.7 L667.3,183.4 L674.9,185.6 L682.5,185.6 L690.2,185.5 L697.8,185.2 L705.5,185.4 L713.1,186.8 L720.7,186.4 L728.4,186.0 L736.0,185.0" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle class="f0" cx="736.0" cy="185.0" r="3.5"/>
 <text x="64.0" y="214" text-anchor="start">v0.0.8</text>
 <text x="64.0" y="228" text-anchor="start">2026-05-10</text>
-<text x="195.3" y="214" text-anchor="middle">v0.0.34</text>
-<text x="195.3" y="228" text-anchor="middle">2026-08-09</text>
-<text x="334.3" y="214" text-anchor="middle">v0.0.60</text>
-<text x="334.3" y="228" text-anchor="middle">2026-10-06</text>
-<text x="465.7" y="214" text-anchor="middle">v0.0.77</text>
-<text x="465.7" y="228" text-anchor="middle">2026-10-10</text>
-<text x="604.7" y="214" text-anchor="middle">v0.0.98</text>
-<text x="604.7" y="228" text-anchor="middle">2026-10-16</text>
-<text x="736.0" y="214" text-anchor="end">v0.0.124</text>
-<text x="736.0" y="228" text-anchor="end">2026-12-13</text>
+<text x="201.5" y="214" text-anchor="middle">v0.0.35</text>
+<text x="201.5" y="228" text-anchor="middle">2026-09-12</text>
+<text x="331.3" y="214" text-anchor="middle">v0.0.60</text>
+<text x="331.3" y="228" text-anchor="middle">2026-10-06</text>
+<text x="468.7" y="214" text-anchor="middle">v0.0.78</text>
+<text x="468.7" y="228" text-anchor="middle">2026-10-11</text>
+<text x="598.5" y="214" text-anchor="middle">v0.0.98</text>
+<text x="598.5" y="228" text-anchor="middle">2026-10-16</text>
+<text x="736.0" y="214" text-anchor="end">v0.0.126</text>
+<text x="736.0" y="228" text-anchor="end">2026-12-19</text>
 </svg>

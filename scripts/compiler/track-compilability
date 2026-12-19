@@ -10,6 +10,9 @@ results. Writes compilability/history.jsonl and redraws compilability/README.md 
 For each release, a fresh copy of its binary in throwaway HOMEs (the store comes from its seed):
 
   - builtins: `dark builtins --with-purity`, the fns it tags [impure] and all of them;
+  - grants: the impure builtins per grant kind, from the effects each declares
+    (`Builtin.getAllBuiltinFns`); one that needs n kinds counts 1/n to each, and
+    `builtins.grant.none` counts those no grant gates;
   - compile: package fns `dark compile --check` finds nothing in the way of
     (scripts/compiler/compilability), from the first release whose check covers the store;
   - parity: package tests compared by scripts/compiler/parity, the full run, with the darkc the
@@ -75,6 +78,41 @@ def builtins(exe, scratch):
     return {"builtins.total": impure + pure, "builtins.impure": impure} if impure + pure else {}
 
 
+# Each builtin's name, purity and declared effects, one per line.
+GRANTS_SCRIPT = """
+let purity(p: Darklang.LanguageTools.BuiltinFunctionPurity): String =
+  match p with
+  | Pure -> "pure"
+  | Impure -> "impure"
+
+let lines =
+  Stdlib.List.map(Darklang.LanguageTools.allBuiltinFns(), fun f ->
+    let effects = Stdlib.List.map(f.effects, fun e -> Darklang.LanguageTools.Permissions.effectName(e))
+    $"{f.name.name} {purity(f.purity)} {Stdlib.String.join(effects, ",")}")
+
+Stdlib.printLine(Stdlib.String.join(lines, "\\n"))
+"""
+NOT_GRANTS = {"raise", "concurrency"}  # information only: no rule grants or denies them
+
+
+def grants(exe, scratch):
+    dark, home = fresh_home(exe, scratch, "grants")
+    with open(os.path.join(home, "grants.dark"), "w") as f:
+        f.write(GRANTS_SCRIPT)
+    rows = re.findall(r"^\S+ (pure|impure) ?(\S*)$", run([dark, "run", "grants.dark"], home).stdout, re.M)
+    kinds = [[e for e in effects.split(",") if e and e not in NOT_GRANTS]
+             for purity, effects in rows if purity == "impure"]
+    if not kinds:
+        return {}
+    counts = {"none": sum(1 for k in kinds if not k)}
+    for k in kinds:
+        for kind in k:
+            counts[kind] = counts.get(kind, 0) + 1 / len(k)
+    readings = {f"builtins.grant.{kind}": round(n, 2) for kind, n in sorted(counts.items())}
+    readings["builtins.multiGrant"] = sum(1 for k in kinds if len(k) > 1)
+    return readings
+
+
 def compile_counts(exe, scratch):
     dark, home = fresh_home(exe, scratch, "compile")
     got = run([os.path.join(ROOT, "scripts", "compiler", "compilability"), "--cli", dark, "--json"], home)
@@ -131,6 +169,7 @@ def measure(tag, jobs):
         readings, missing = {}, []
         with tempfile.TemporaryDirectory(prefix="track-compilability-") as scratch:
             for section, take in [("builtins", lambda: builtins(exe, scratch)),
+                                  ("grants", lambda: grants(exe, scratch)),
                                   ("compile", lambda: compile_counts(exe, scratch))]:
                 got = take()
                 readings.update(got)

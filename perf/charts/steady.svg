@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="236" viewBox="0 0 760 236">
 <style>text{font:12px -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#666}.t{font-size:14px;font-weight:600;fill:#191919}.v{fill:#191919}.g{stroke:#e5e5e5}.a{stroke:#bbb}.w{stroke:#999;stroke-dasharray:2 3}.s0{stroke:#257de0}.f0{fill:#257de0}.s1{stroke:#f47230}.f1{fill:#f47230}.s2{stroke:#00b894}.f2{fill:#00b894}.s3{stroke:#f2a600}.f3{fill:#f2a600}.s4{stroke:#ee7fac}.f4{fill:#ee7fac}.s5{stroke:#008a17}.f5{fill:#008a17}.s6{stroke:#6a4ce2}.f6{fill:#6a4ce2}@media (prefers-color-scheme:dark){text{fill:#9c9c9c}.t,.v{fill:#efefef}.g{stroke:#333}.a{stroke:#555}.w{stroke:#777}.s0{stroke:#338ced}.f0{fill:#338ced}.s1{stroke:#e76624}.f1{fill:#e76624}.s2{stroke:#00a888}.f2{fill:#00a888}.s3{stroke:#d28e05}.f3{fill:#d28e05}.s4{stroke:#e24d8b}.f4{fill:#e24d8b}.s5{stroke:#0aac23}.f5{fill:#0aac23}.s6{stroke:#9887ef}.f6{fill:#9887ef}}</style>
 <text class="t" x="64" y="20">steady.dark, net of startup, allocated</text>
-<text x="64" y="38">1.97 MB in v0.0.124, -46% since v0.0.50</text>
+<text x="64" y="38">1.90 MB in v0.0.126, -48% since v0.0.50</text>
 <line class="a" x1="64" x2="736" y1="196.0" y2="196.0"/>
 <text x="56" y="200.0" text-anchor="end">0 B</text>
 <line class="g" x1="64" x2="736" y1="148.0" y2="148.0"/>
@@ -10,21 +10,21 @@
 <text x="56" y="104.0" text-anchor="end">4.00 MB</text>
 <line class="g" x1="64" x2="736" y1="52.0" y2="52.0"/>
 <text x="56" y="56.0" text-anchor="end">6.00 MB</text>
-<line class="w" x1="620.3" x2="620.3" y1="52" y2="196"><title>workload changed in v0.0.106</title></line>
-<line class="w" x1="664.4" x2="664.4" y1="52" y2="196"><title>workload changed in v0.0.112</title></line>
-<line class="w" x1="675.4" x2="675.4" y1="52" y2="196"><title>workload changed in v0.0.113</title></line>
-<path class="s0" d="M64.0,108.5 L75.0,108.4 L86.0,109.0 L97.0,110.0 L108.1,108.4 L119.1,108.8 L130.1,109.2 L141.1,109.2 L152.1,108.6 L163.1,109.2 L174.2,109.7 L185.2,109.0 L196.2,108.4 L207.2,108.0 L218.2,109.2 L229.2,108.0 L240.3,109.6 L251.3,108.6 L262.3,108.1 L273.3,109.2 L284.3,108.1 L295.3,108.7 L306.4,108.3 L317.4,108.9 L328.4,108.5 L339.4,108.5 L350.4,107.9 L361.4,108.8 L372.5,108.4 L383.5,108.8 L394.5,108.9 L405.5,108.7 L416.5,99.3 L427.5,99.4 L438.6,99.8 L449.6,98.7 L460.6,98.5 L471.6,99.2 L482.6,99.6 L493.6,99.2 L504.7,99.2 L515.7,99.8 L526.7,99.5 L537.7,99.0 L548.7,99.2 L559.7,98.9 L570.8,99.4 L581.8,98.2 L592.8,100.3 L603.8,99.1 L614.8,98.9 L625.8,117.4 L636.9,117.2 L647.9,116.0 L658.9,133.7 L669.9,132.1 L680.9,148.5 L691.9,149.7 L703.0,148.7 L714.0,154.3 L725.0,152.1 L736.0,148.7" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle class="f0" cx="736.0" cy="148.7" r="3.5"/>
+<line class="w" x1="611.4" x2="611.4" y1="52" y2="196"><title>workload changed in v0.0.106</title></line>
+<line class="w" x1="654.7" x2="654.7" y1="52" y2="196"><title>workload changed in v0.0.112</title></line>
+<line class="w" x1="665.5" x2="665.5" y1="52" y2="196"><title>workload changed in v0.0.113</title></line>
+<path class="s0" d="M64.0,108.5 L74.8,108.4 L85.7,109.0 L96.5,110.0 L107.4,108.4 L118.2,108.8 L129.0,109.2 L139.9,109.2 L150.7,108.6 L161.5,109.2 L172.4,109.7 L183.2,109.0 L194.1,108.4 L204.9,108.0 L215.7,109.2 L226.6,108.0 L237.4,109.6 L248.3,108.6 L259.1,108.1 L269.9,109.2 L280.8,108.1 L291.6,108.7 L302.5,108.3 L313.3,108.9 L324.1,108.5 L335.0,108.5 L345.8,107.9 L356.6,108.8 L367.5,108.4 L378.3,108.8 L389.2,108.9 L400.0,108.7 L410.8,99.3 L421.7,99.4 L432.5,99.8 L443.4,98.7 L454.2,98.5 L465.0,99.2 L475.9,99.6 L486.7,99.2 L497.5,99.2 L508.4,99.8 L519.2,99.5 L530.1,99.0 L540.9,99.2 L551.7,98.9 L562.6,99.4 L573.4,98.2 L584.3,100.3 L595.1,99.1 L605.9,98.9 L616.8,117.4 L627.6,117.2 L638.5,116.0 L649.3,133.7 L660.1,132.1 L671.0,148.5 L681.8,149.7 L692.6,148.7 L703.5,154.3 L714.3,152.1 L725.2,148.7 L736.0,150.4" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle class="f0" cx="736.0" cy="150.4" r="3.5"/>
 <text x="64.0" y="214" text-anchor="start">v0.0.50</text>
 <text x="64.0" y="228" text-anchor="start">2026-10-05</text>
-<text x="196.2" y="214" text-anchor="middle">v0.0.63</text>
-<text x="196.2" y="228" text-anchor="middle">2026-10-07</text>
-<text x="328.4" y="214" text-anchor="middle">v0.0.75</text>
-<text x="328.4" y="228" text-anchor="middle">2026-10-10</text>
-<text x="471.6" y="214" text-anchor="middle">v0.0.91</text>
-<text x="471.6" y="228" text-anchor="middle">2026-10-14</text>
-<text x="603.8" y="214" text-anchor="middle">v0.0.103</text>
-<text x="603.8" y="228" text-anchor="middle">2026-10-19</text>
-<text x="736.0" y="214" text-anchor="end">v0.0.124</text>
-<text x="736.0" y="228" text-anchor="end">2026-12-13</text>
+<text x="194.1" y="214" text-anchor="middle">v0.0.63</text>
+<text x="194.1" y="228" text-anchor="middle">2026-10-07</text>
+<text x="335.0" y="214" text-anchor="middle">v0.0.76</text>
+<text x="335.0" y="228" text-anchor="middle">2026-10-10</text>
+<text x="465.0" y="214" text-anchor="middle">v0.0.91</text>
+<text x="465.0" y="228" text-anchor="middle">2026-10-14</text>
+<text x="605.9" y="214" text-anchor="middle">v0.0.104</text>
+<text x="605.9" y="228" text-anchor="middle">2026-10-19</text>
+<text x="736.0" y="214" text-anchor="end">v0.0.126</text>
+<text x="736.0" y="228" text-anchor="end">2026-12-19</text>
 </svg>
