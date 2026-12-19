@@ -12,7 +12,9 @@ For each release, a fresh copy of its binary in throwaway HOMEs (the store comes
   - builtins: `dark builtins --with-purity`, the fns it tags [impure] and all of them;
   - grants: the impure builtins per grant kind, from the effects each declares
     (`Builtin.getAllBuiltinFns`); one that needs n kinds counts 1/n to each, and
-    `builtins.grant.none` counts those no grant gates;
+    `builtins.grant.none` counts those no grant gates; also the builtins that may raise;
+  - raise: the calls and matches that may raise in what the CLI reaches outside the stdlib
+    (`dark effects Darklang.Cli.executeCliCommand raise`), from the first release that has it;
   - compile: package fns `dark compile --check` finds nothing in the way of
     (scripts/compiler/compilability), from the first release whose check covers the store;
   - parity: package tests compared by scripts/compiler/parity, the full run, with the darkc the
@@ -52,8 +54,17 @@ track = load_script("perf_track", "scripts/perf/track")
 CHARTS = [
     ("compile", "Package fns that compile", "pct", [("compile.share", None)]),
     ("parity", "Package tests: compiled gives the interpreted result", "pct", [("parity.share", None)]),
-    ("builtins", "Builtin fns", "count", [("builtins.total", "all"), ("builtins.impure", "impure")]),
+    ("builtins", "Builtin fns", "count", [("builtins.total", "all"), ("builtins.impure", "impure"),
+                                          ("builtins.grant.none", "impure, no grant"),
+                                          ("builtins.raise", "may raise")]),
+    ("raise", "What the CLI reaches that may raise, outside the stdlib", "count",
+     [("raise.calls", "calls"), ("raise.matches", "matches"), ("raise.fns", "fns")]),
 ]
+# The columns a release is marked for, when one moved more than track.MOVE since the release before.
+FLAGGED = [("compile.share", "compile"), ("parity.share", "same result"), ("builtins.impure", "impure"),
+           ("builtins.grant.none", "no grant"), ("builtins.total", "builtins"), ("builtins.raise", "may raise"),
+           ("raise.calls", "CLI raise calls")]
+GRANT_COLUMNS = 4
 
 
 def run(argv, home, timeout=3600):
@@ -110,7 +121,24 @@ def grants(exe, scratch):
             counts[kind] = counts.get(kind, 0) + 1 / len(k)
     readings = {f"builtins.grant.{kind}": round(n, 2) for kind, n in sorted(counts.items())}
     readings["builtins.multiGrant"] = sum(1 for k in kinds if len(k) > 1)
+    readings["builtins.raise"] = sum(1 for _, effects in rows if "raise" in effects.split(","))
     return readings
+
+
+RAISE_SUMMARY = re.compile(r"^(?:(\d+) calls?)?(?: and )?(?:(\d+) match(?:es)?)? in (\d+) functions? may raise$", re.M)
+
+
+def raises(exe, scratch):
+    """What `dark effects <the CLI's entry> raise` finds may raise outside the stdlib."""
+    dark, home = fresh_home(exe, scratch, "raise")
+    out = run([dark, "effects", "Darklang.Cli.executeCliCommand", "raise"], home).stdout
+    if "nothing it reaches may raise" in out:
+        return {"raise.calls": 0, "raise.matches": 0, "raise.fns": 0}
+    m = RAISE_SUMMARY.search(out)
+    if not m:
+        return {}
+    calls, matches, fns = (int(g or 0) for g in m.groups())
+    return {"raise.calls": calls, "raise.matches": matches, "raise.fns": fns}
 
 
 def compile_counts(exe, scratch):
@@ -170,6 +198,7 @@ def measure(tag, jobs):
         with tempfile.TemporaryDirectory(prefix="track-compilability-") as scratch:
             for section, take in [("builtins", lambda: builtins(exe, scratch)),
                                   ("grants", lambda: grants(exe, scratch)),
+                                  ("raise", lambda: raises(exe, scratch)),
                                   ("compile", lambda: compile_counts(exe, scratch))]:
                 got = take()
                 readings.update(got)
@@ -202,22 +231,49 @@ def render(history):
           "them in a fresh store (`scripts/compiler/compilability`).",
           "- **Same result**: package tests whose compiled result equals the interpreted one, of the "
           "tests compared: those that compile and don't sleep (`scripts/compiler/parity`, full run).",
-          "- **Builtins**: what `dark builtins --with-purity` lists, and how many it tags impure.", "",
+          "- **Builtins**: what `dark builtins --with-purity` lists, how many it tags impure, how many "
+          "of those no grant gates, and how many declare they may raise.",
+          "- **CLI may raise**: the calls and matches that may raise in what the CLI reaches outside "
+          "the stdlib, and the fns they are in (`dark effects Darklang.Cli.executeCliCommand raise`).",
+          f"- **Moved**: a column that moved more than {track.MOVE * 100:.0f}% since the release before.", "",
           "A dash is a release that can't be measured that way: older ones have no darkc pin, a "
-          "`compile --check` that doesn't cover the store, or no parity fns.", "",
+          "`compile --check` that doesn't cover the store, no parity fns, or no `effects ... raise`.", "",
           "After a release is published, refresh this page and commit `compilability/`:",
           "", "```bash", "scripts/compiler/track-compilability", "```", "",
-          "| release | date | darkc | compile | same result | impure builtins | builtins |",
-          "|---|---|---|---:|---:|---:|---:|"]
+          "| release | date | darkc | compile | same result | impure builtins | no grant | builtins "
+          "| may raise | CLI may raise | moved |",
+          "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|"]
+    flags = dict((r["tag"], got) for r, got in track.moves(measured, [k for k, _ in FLAGGED]))
+    label = dict(FLAGGED)
+    num = lambda r, k: "-" if value(r, k) is None else f"{value(r, k):,}"
     for r in reversed(measured):
         ok, fns = value(r, "compile.compiles"), value(r, "compile.fns")
         same, compared = value(r, "parity.same"), value(r, "parity.compared")
+        calls = value(r, "raise.calls")
+        moved = ", ".join(f"**{label[k]} {m}**" if m.endswith("worse") else f"{label[k]} {m}"
+                          for k, m in flags[r["tag"]])
         md.append(" | ".join([
             f"| {r['tag']}", r["publishedAt"][:10], r.get("darkc") or "-",
             f"{ok:,} / {fns:,} ({value(r, 'compile.share')}%)" if fns else "-",
             f"{same:,} / {compared:,} ({value(r, 'parity.share')}%)" if compared else "-",
-            str(value(r, "builtins.impure") or "-"), str(value(r, "builtins.total") or "-")]) + " |")
+            num(r, "builtins.impure"), num(r, "builtins.grant.none"), num(r, "builtins.total"),
+            num(r, "builtins.raise"),
+            f"{calls:,} calls, {value(r, 'raise.matches'):,} matches in {value(r, 'raise.fns'):,} fns"
+            if calls is not None else "-",
+            moved or "-"]) + " |")
     md.append("")
+    # Impure builtins per grant kind, the newest few releases that have them.
+    with_grants = [r for r in measured if value(r, "builtins.grant.none") is not None][-GRANT_COLUMNS:][::-1]
+    if with_grants:
+        kinds = sorted({k[len("builtins.grant."):] for r in with_grants for k in r["readings"]
+                        if k.startswith("builtins.grant.")}, key=lambda k: (k == "none", k))
+        md += ["Impure builtins per grant kind (one that needs n kinds counts 1/n to each):", "",
+               "| grant | " + " | ".join(r["tag"] for r in with_grants) + " |",
+               "|---|" + "---:|" * len(with_grants)]
+        for kind in kinds:
+            cells = [f"{v:g}" if (v := value(r, f"builtins.grant.{kind}")) is not None else "-" for r in with_grants]
+            md.append(f"| {'no grant' if kind == 'none' else kind} | " + " | ".join(cells) + " |")
+        md.append("")
     for file, title, kind, series in CHARTS:
         keys = [k for k, _ in series]
         have = [i for i, r in enumerate(history) if any(value(r, k) is not None for k in keys)]

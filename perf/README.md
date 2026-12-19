@@ -3,7 +3,7 @@
 
 Every point is one published release, measured by `scripts/perf/measure-release`: 103 releases so far, the newest v0.0.126 (2026-12-19).
 
-Charted are counts that repeat run to run and do not depend on the machine: bytes allocated, VM instructions (the interpreter's own count), CPU instructions (user space, from `perf stat`), SQL statements, and sizes. Wall time, CPU time against a reference release, and peak memory are kept in [history.jsonl](history.jsonl) but not drawn. A dotted rule marks a release where the workload behind a chart changed, so a step there may be the workload rather than the release. The workloads are in [scripts/perf/workloads](../scripts/perf/workloads).
+Charted are counts that repeat run to run and do not depend on the machine: bytes allocated, VM instructions (the interpreter's own count), CPU instructions (user space, from `perf stat`), SQL statements, and sizes, and also peak memory, which moves a few percent run to run. Wall time and CPU time against a reference release are kept in [history.jsonl](history.jsonl) but not drawn. A dotted rule marks a release where the workload behind a chart changed, so a step there may be the workload rather than the release. The workloads are in [scripts/perf/workloads](../scripts/perf/workloads).
 
 After a release is published, refresh this page and commit `perf/`:
 
@@ -13,60 +13,83 @@ scripts/perf/track
 
 It runs on a Linux x64 host with `perf` installed, not in the dev container.
 
-| | first | newest | change |
-|---|---:|---:|---:|
-| Download (gzipped binary) | 27.4 MB (v0.0.18) | 32.1 MB | +17% |
-| Binary | 72.2 MB (v0.0.18) | 50.2 MB | -30% |
-| Store after the first run | 51.9 MB (v0.0.35) | 154 MB | +197% |
-| Package fns in a fresh store | 5.03K (v0.0.35) | 7.34K | +46% |
-| First run on an empty HOME, CPU instructions | 14.3B (v0.0.8) | 39.8B | +179% |
-| First run of steady.dark on an empty HOME, allocated | 772 MB (v0.0.50) | 803 MB | +4% |
-| Warm run of a one-line script, CPU instructions | 1.32B (v0.0.8) | 114M | -91% |
-| Warm run of a one-line script, allocated | 7.26 MB (v0.0.50) | 5.32 MB | -27% |
-| steady.dark, net of startup, allocated | 3.64 MB (v0.0.50) | 1.90 MB | -48% |
-| Allocated per iteration: containers | 3.37 KB (v0.0.50) | 2.00 KB | -41% |
-| Allocated per iteration: dicts | 63.9 KB (v0.0.50) | 9.80 KB | -85% |
-| Allocated per iteration: json | 12.1 KB (v0.0.50) | 8.68 KB | -28% |
-| Allocated per iteration: lists | 10.3 KB (v0.0.50) | 3.70 KB | -64% |
-| Allocated per iteration: records | 4.83 KB (v0.0.50) | 2.52 KB | -48% |
-| Allocated per iteration: recursion | 788 B (v0.0.50) | 585 B | -26% |
-| Allocated per iteration: strings | 28.1 KB (v0.0.50) | 5.62 KB | -80% |
-| CPU instructions per iteration: containers | 128K (v0.0.35) | 64.0K | -50% |
-| CPU instructions per iteration: dicts | 2.51M (v0.0.31) | 267K | -89% |
-| CPU instructions per iteration: json | 284K (v0.0.31) | 107K | -62% |
-| CPU instructions per iteration: lists | 4.95M (v0.0.31) | 117K | -98% |
-| CPU instructions per iteration: records | 462K (v0.0.31) | 67.2K | -85% |
-| CPU instructions per iteration: recursion | 17.3M (v0.0.31) | 1.96M | -89% |
-| CPU instructions per iteration: strings | 1.34M (v0.0.31) | 120K | -91% |
-| First frame, VM instructions | 85.8K (v0.0.109) | 57.9K | -33% |
-| One key, VM instructions | 102K (v0.0.109) | 51.1K | -50% |
-| One key, allocated | 34.4 MB (v0.0.109) | 1.27 MB | -96% |
-| SQL statements per key: Down/Up | 3 (v0.0.113) | 1 | -67% |
-| SQL statements per key: Down through List | 39 (v0.0.113) | 1 | -97% |
-| SQL statements per key: on Home | 1 (v0.0.113) | 1 | +0% |
-| SQL statements per key: through modules | 20 (v0.0.113) | 1 | -95% |
-| SQL statements per key: typing | 1 (v0.0.126) | 1 | - |
-| SQL statements per key: side panel | 11 (v0.0.126) | 11 | - |
-| SQL statements per key: review | 12 (v0.0.126) | 12 | - |
-| Importing a 640-line module, CPU instructions | 9.46B (v0.0.122) | 3.73B | -61% |
-| A small program from `dark compile`, executable size | 361 KB (v0.0.122) | 299 KB | -17% |
-| The same program, one run, CPU instructions | 139M (v0.0.122) | 46.4M | -67% |
-| Package fns that compile: every fn | 67.5% (v0.0.124) | 73.2% | +8% |
-| Package fns that compile: Stdlib | 90.7% (v0.0.124) | 98.2% | +8% |
-| Package fns that compile: LanguageTools | 69.1% (v0.0.124) | 69% | -0% |
-| Package fns that compile: Cli | 50.6% (v0.0.124) | 57% | +13% |
-| Package fns that compile: PrettyPrinter | 52.9% (v0.0.124) | 53.4% | +1% |
-| Package fns that compile: SCM | 25.9% (v0.0.124) | 26% | +0% |
+A reading that moved more than 10% since the release before is marked worse, better, or moved (where neither is better); the releases with one are listed under [Moves](#moves).
+
+| | first | newest | change | since the release before |
+|---|---:|---:|---:|---:|
+| Download (gzipped binary) | 27.4 MB (v0.0.18) | 32.1 MB | +17% | +7% |
+| Download per platform: Linux x64 | 27.4 MB (v0.0.18) | 32.1 MB | +17% | +7% |
+| Download per platform: Linux x64 (glibc) | 27.4 MB (v0.0.18) | 17.5 MB | -36% | - |
+| Download per platform: Linux arm64 | 22.8 MB (v0.0.109) | 32.3 MB | +42% | +7% |
+| Download per platform: Linux arm | 26.2 MB (v0.0.18) | 29.0 MB | +10% | +6% |
+| Download per platform: macOS arm64 | 25.8 MB (v0.0.18) | 30.5 MB | +18% | +8% |
+| Download per platform: macOS x64 | 27.3 MB (v0.0.18) | 31.7 MB | +16% | +6% |
+| Binary | 72.2 MB (v0.0.18) | 50.2 MB | -30% | +6% |
+| Store after the first run | 51.9 MB (v0.0.35) | 154 MB | +197% | **+18%, worse** |
+| Package items in a fresh store: fns | 5.03K (v0.0.35) | 7.34K | +46% | +17%, moved |
+| Package items in a fresh store: types | 707 (v0.0.106) | 1.03K | +45% | +14%, moved |
+| Package items in a fresh store: values | 231 (v0.0.106) | 559 | +142% | +21%, moved |
+| Package items in a fresh store: tests | 2.64K (v0.0.106) | 4.11K | +56% | +7% |
+| First run on an empty HOME, CPU instructions | 14.3B (v0.0.8) | 39.8B | +179% | **+305%, worse** |
+| First run of steady.dark on an empty HOME, allocated | 772 MB (v0.0.50) | 803 MB | +4% | +7% |
+| Warm run of a one-line script, CPU instructions | 1.32B (v0.0.8) | 114M | -91% | +9% |
+| Warm run of a one-line script, allocated | 7.26 MB (v0.0.50) | 5.32 MB | -27% | **+15%, worse** |
+| steady.dark, net of startup, allocated | 3.64 MB (v0.0.50) | 1.90 MB | -48% | -4% |
+| Peak memory: first run | 318 MB (v0.0.106) | 112 MB | -65% | -6% |
+| Peak memory: first run, steady.dark | 173 MB (v0.0.50) | 117 MB | -32% | -8% |
+| Peak memory: warm run | 48.2 MB (v0.0.106) | 38.5 MB | -20% | +8% |
+| Allocated per iteration: containers | 3.37 KB (v0.0.50) | 2.00 KB | -41% | +0% |
+| Allocated per iteration: dicts | 63.9 KB (v0.0.50) | 9.80 KB | -85% | -0% |
+| Allocated per iteration: json | 12.1 KB (v0.0.50) | 8.68 KB | -28% | +0% |
+| Allocated per iteration: lists | 10.3 KB (v0.0.50) | 3.70 KB | -64% | +0% |
+| Allocated per iteration: records | 4.83 KB (v0.0.50) | 2.52 KB | -48% | +3% |
+| Allocated per iteration: recursion | 788 B (v0.0.50) | 585 B | -26% | **+34%, worse** |
+| Allocated per iteration: strings | 28.1 KB (v0.0.50) | 5.62 KB | -80% | -0% |
+| CPU instructions per iteration: containers | 128K (v0.0.35) | 64.0K | -50% | +1% |
+| CPU instructions per iteration: dicts | 2.51M (v0.0.31) | 267K | -89% | -0% |
+| CPU instructions per iteration: json | 284K (v0.0.31) | 107K | -62% | +0% |
+| CPU instructions per iteration: lists | 4.95M (v0.0.31) | 117K | -98% | -1% |
+| CPU instructions per iteration: records | 462K (v0.0.31) | 67.2K | -85% | +1% |
+| CPU instructions per iteration: recursion | 17.3M (v0.0.31) | 1.96M | -89% | +0% |
+| CPU instructions per iteration: strings | 1.34M (v0.0.31) | 120K | -91% | +0% |
+| First frame, VM instructions | 85.8K (v0.0.109) | 57.9K | -33% | -87%, moved (workload changed) |
+| One key, VM instructions | 102K (v0.0.109) | 51.1K | -50% | +14%, moved (workload changed) |
+| One key, allocated | 34.4 MB (v0.0.109) | 1.27 MB | -96% | -11%, moved (workload changed) |
+| SQL statements per key: Down/Up | 3 (v0.0.113) | 1 | -67% | -75%, moved (workload changed) |
+| SQL statements per key: Down through List | 39 (v0.0.113) | 1 | -97% | -96%, moved (workload changed) |
+| SQL statements per key: on Home | 1 (v0.0.113) | 1 | +0% | - |
+| SQL statements per key: through modules | 20 (v0.0.113) | 1 | -95% | -96%, moved (workload changed) |
+| SQL statements per key: typing | 1 (v0.0.126) | 1 | - | - |
+| SQL statements per key: side panel | 11 (v0.0.126) | 11 | - | - |
+| SQL statements per key: review | 12 (v0.0.126) | 12 | - | - |
+| Importing a 640-line module, CPU instructions | 9.46B (v0.0.122) | 3.73B | -61% | **+13%, worse** |
+| A small program from `dark compile`, executable size | 361 KB (v0.0.122) | 299 KB | -17% | **+29%, worse** |
+| The same program, one run, CPU instructions | 139M (v0.0.122) | 46.4M | -67% | -67%, better |
+| The first compile, which prepares darkc's stdlib, CPU instructions | 472B (v0.0.122) | 301B | -36% | **+46%, worse** |
+| Then compiling hello.dark, CPU instructions | 6.56B (v0.0.122) | 5.38B | -18% | **+25%, worse** |
+| Peak memory of a compile: first compile | 1.16 GB (v0.0.122) | 1.42 GB | +23% | **+86%, worse** |
+| Peak memory of a compile: hello.dark | 474 MB (v0.0.122) | 524 MB | +11% | **+34%, worse** |
+| hello.dark from `dark compile`, executable size | 360 KB (v0.0.122) | 294 KB | -18% | **+29%, worse** |
+| The compiler on disk: darkc | 27.7 MB (v0.0.122) | 29.4 MB | +6% | +3% |
+| The compiler on disk: its prepared stdlib | 61.7 MB (v0.0.122) | 71.4 MB | +16% | **+40%, worse** |
+| Package fns that compile: every fn | 67.5% (v0.0.124) | 73.2% | +8% | +8% |
+| Package fns that compile: Stdlib | 90.7% (v0.0.124) | 98.2% | +8% | +8% |
+| Package fns that compile: LanguageTools | 69.1% (v0.0.124) | 69% | -0% | -0% |
+| Package fns that compile: Cli | 50.6% (v0.0.124) | 57% | +13% | +13%, better |
+| Package fns that compile: PrettyPrinter | 52.9% (v0.0.124) | 53.4% | +1% | +1% |
+| Package fns that compile: SCM | 25.9% (v0.0.124) | 26% | +0% | +0% |
 
 ## Size
 
 ![Download (gzipped binary)](charts/binary-gz.svg)
 
+![Download per platform](charts/downloads.svg)
+
 ![Binary](charts/binary.svg)
 
 ![Store after the first run](charts/store.svg)
 
-![Package fns in a fresh store](charts/package-fns.svg)
+![Package items in a fresh store](charts/package-fns.svg)
 
 ## First run and startup
 
@@ -79,6 +102,8 @@ It runs on a Linux x64 host with `perf` installed, not in the dev container.
 ![Warm run of a one-line script, allocated](charts/startup.svg)
 
 ![steady.dark, net of startup, allocated](charts/steady.svg)
+
+![Peak memory](charts/peak-memory.svg)
 
 ## Interpreter, per iteration
 
@@ -104,4 +129,32 @@ It runs on a Linux x64 host with `perf` installed, not in the dev container.
 
 ![The same program, one run, CPU instructions](charts/compiled-instructions.svg)
 
+![The first compile, which prepares darkc's stdlib, CPU instructions](charts/first-compile.svg)
+
+![Then compiling hello.dark, CPU instructions](charts/hello-compile.svg)
+
+![Peak memory of a compile](charts/compile-memory.svg)
+
+![hello.dark from `dark compile`, executable size](charts/hello-bytes.svg)
+
+![The compiler on disk](charts/darkc-bytes.svg)
+
 ![Package fns that compile](charts/compilable.svg)
+
+## Moves
+
+Readings that moved more than 10% since the release before, in the newest 12 releases.
+
+| release | worse | better or moved |
+|---|---|---|
+| v0.0.126 | Store after the first run +18%, First run on an empty HOME, CPU instructions +305%, Warm run of a one-line script, allocated +15%, Allocated per iteration: recursion +34%, Importing a 640-line module, CPU instructions +13%, A small program from `dark compile`, executable size +29%, The first compile, which prepares darkc's stdlib, CPU instructions +46%, Then compiling hello.dark, CPU instructions +25%, Peak memory of a compile: first compile +86%, Peak memory of a compile: hello.dark +34%, hello.dark from `dark compile`, executable size +29%, The compiler on disk: its prepared stdlib +40% | Package items in a fresh store: fns +17%, Package items in a fresh store: types +14%, Package items in a fresh store: values +21%, First frame, VM instructions -87% (workload changed), One key, VM instructions +14% (workload changed), One key, allocated -11% (workload changed), SQL statements per key: Down/Up -75% (workload changed), SQL statements per key: Down through List -96% (workload changed), SQL statements per key: through modules -96% (workload changed), The same program, one run, CPU instructions -67%, Package fns that compile: Cli +13% |
+| v0.0.124 | First run on an empty HOME, CPU instructions +13%, First run of steady.dark on an empty HOME, allocated +18%, Peak memory: first run +13%, Peak memory: first run, steady.dark +24%, First frame, VM instructions +827% | Package items in a fresh store: values +23%, CPU instructions per iteration: dicts -24%, One key, VM instructions -25%, One key, allocated -29%, Importing a 640-line module, CPU instructions -65%, A small program from `dark compile`, executable size -36%, The first compile, which prepares darkc's stdlib, CPU instructions -56%, Then compiling hello.dark, CPU instructions -35%, Peak memory of a compile: first compile -34%, Peak memory of a compile: hello.dark -17%, hello.dark from `dark compile`, executable size -37%, The compiler on disk: its prepared stdlib -17% |
+| v0.0.122 | Download (gzipped binary) +43%, Download per platform: Linux x64 +43%, Download per platform: Linux arm64 +48%, Download per platform: macOS arm64 +61%, Binary +24%, Store after the first run +14%, First run on an empty HOME, CPU instructions +17%, First run of steady.dark on an empty HOME, allocated +13%, Peak memory: first run +10%, Allocated per iteration: json +18%, SQL statements per key: Down/Up +33%, SQL statements per key: through modules +26% | Package items in a fresh store: fns +10%, Package items in a fresh store: values +33%, Package items in a fresh store: tests +15%, CPU instructions per iteration: dicts -22% |
+| v0.0.116 | - | Warm run of a one-line script, CPU instructions -13%, Warm run of a one-line script, allocated -10%, steady.dark, net of startup, allocated -12%, Peak memory: warm run -11%, CPU instructions per iteration: containers -15%, CPU instructions per iteration: lists -13%, CPU instructions per iteration: records -27%, CPU instructions per iteration: recursion -50%, SQL statements per key: through modules -39% |
+| v0.0.115 | - | Allocated per iteration: dicts -12%, Allocated per iteration: strings -16% |
+| v0.0.114 | Allocated per iteration: dicts +13%, Allocated per iteration: strings +19%, SQL statements per key: through modules +55% | Allocated per iteration: containers -16%, CPU instructions per iteration: containers -16%, SQL statements per key: Down through List -28% |
+| v0.0.113 | Download (gzipped binary) +14%, Binary +19%, First run on an empty HOME, CPU instructions +15% | steady.dark, net of startup, allocated -26% (workload changed), Allocated per iteration: containers -23% (workload changed), Allocated per iteration: dicts -30% (workload changed), Allocated per iteration: json -20% (workload changed), Allocated per iteration: lists -30% (workload changed), Allocated per iteration: records -14% (workload changed), Allocated per iteration: recursion +58% (workload changed), Allocated per iteration: strings -20% (workload changed), CPU instructions per iteration: containers -22% (workload changed), CPU instructions per iteration: dicts -27% (workload changed), CPU instructions per iteration: json -20% (workload changed), CPU instructions per iteration: lists -14% (workload changed), CPU instructions per iteration: records -15% (workload changed), CPU instructions per iteration: recursion -31% (workload changed), CPU instructions per iteration: strings -36% (workload changed), One key, VM instructions -41%, One key, allocated -94% |
+| v0.0.111 | Store after the first run +12% | Download (gzipped binary) -14%, Download per platform: Linux x64 -13%, Download per platform: Linux x64 (glibc) -14%, Download per platform: Linux arm64 -13%, Download per platform: macOS arm64 -14%, Binary -13%, First run on an empty HOME, CPU instructions -26%, First run of steady.dark on an empty HOME, allocated -17%, Warm run of a one-line script, CPU instructions -17%, Warm run of a one-line script, allocated -18%, steady.dark, net of startup, allocated -22%, Peak memory: first run -52%, Peak memory: first run, steady.dark -62%, Peak memory: warm run -12%, Allocated per iteration: containers -13%, Allocated per iteration: lists -32%, Allocated per iteration: records -16%, Allocated per iteration: recursion -62%, CPU instructions per iteration: dicts -13%, CPU instructions per iteration: lists -35%, CPU instructions per iteration: records -11%, CPU instructions per iteration: strings -11%, First frame, VM instructions -44% |
+| v0.0.110 | CPU instructions per iteration: json +12% | Warm run of a one-line script, CPU instructions -31%, Warm run of a one-line script, allocated -23% |
+| v0.0.109 | - | Package items in a fresh store: values +10%, First run on an empty HOME, CPU instructions -19%, First run of steady.dark on an empty HOME, allocated -27%, Peak memory: first run -27%, Peak memory: first run, steady.dark -37%, CPU instructions per iteration: containers -39%, CPU instructions per iteration: dicts -40%, CPU instructions per iteration: json -26%, CPU instructions per iteration: lists -40%, CPU instructions per iteration: records -43%, CPU instructions per iteration: recursion -57%, CPU instructions per iteration: strings -45% |
+| v0.0.106 | Download per platform: Linux x64 +22%, Download per platform: macOS arm64 +10%, Store after the first run +30%, First run on an empty HOME, CPU instructions +19%, Warm run of a one-line script, CPU instructions +12% | First run of steady.dark on an empty HOME, allocated +21% (workload changed), steady.dark, net of startup, allocated -19% (workload changed), Peak memory: first run, steady.dark +36% (workload changed), Allocated per iteration: containers +33% (workload changed), Allocated per iteration: dicts -16% (workload changed), Allocated per iteration: json -12% (workload changed), Allocated per iteration: lists -28% (workload changed), Allocated per iteration: records -22% (workload changed), CPU instructions per iteration: containers +56% (workload changed) |

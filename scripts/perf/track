@@ -11,9 +11,9 @@ perf/charts/ and perf/README.md from all of it.
 
 Each release is one `scripts/perf/measure-release <tag>`, its JSON line kept in the history (a
 failed one too, so it is not retried every run; delete its line to retry). Charted are only the
-counts that repeat run to run and do not depend on the machine; wall time and peak memory stay
-in the history. Nothing in CI measures performance; this is all of it. Runs on the host; see
-measure-release for why.
+counts that repeat run to run and do not depend on the machine, and peak memory; wall time stays
+in the history. A reading that moved more than MOVE since the release before is marked. Nothing
+in CI measures performance; this is all of it. Runs on the host; see measure-release for why.
 """
 
 import argparse
@@ -30,6 +30,9 @@ RUNTIMES = ["linux-x64", "linux-musl-x64"]  # newer releases ship only the musl 
 SUITE = ["containers", "dicts", "json", "lists", "records", "recursion", "strings"]
 COMPILE_NAMESPACES = [("all", "every fn"), ("Stdlib", "Stdlib"), ("LanguageTools", "LanguageTools"),
                       ("Cli", "Cli"), ("PrettyPrinter", "PrettyPrinter"), ("SCM", "SCM")]
+PLATFORMS = [("linux-musl-x64", "Linux x64"), ("linux-x64", "Linux x64 (glibc)"),
+             ("linux-musl-arm64", "Linux arm64"), ("linux-arm", "Linux arm"), ("osx-arm64", "macOS arm64"),
+             ("osx-x64", "macOS x64")]
 UI_KEYS = [("keypress", "Down/Up"), ("keyWalk", "Down through List"), ("homeKey", "on Home"),
            ("moduleKey", "through modules"), ("typeKey", "typing"), ("panelKey", "side panel"),
            ("reviewKey", "review")]
@@ -39,9 +42,13 @@ UI_KEYS = [("keypress", "Down/Up"), ("keyWalk", "Down through List"), ("homeKey"
 CHARTS = [
     ("Size", [
         ("binary-gz", "Download (gzipped binary)", "bytes", [("binary.gzBytes", None)], False),
+        ("downloads", "Download per platform", "bytes",
+         [(f"binary.gzBytes.{p}", label) for p, label in PLATFORMS], False),
         ("binary", "Binary", "bytes", [("binary.bytes", None)], False),
         ("store", "Store after the first run", "bytes", [("install.storeBytes", None)], False),
-        ("package-fns", "Package fns in a fresh store", "count", [("install.packageFns", None)], False),
+        ("package-fns", "Package items in a fresh store", "count",
+         [("install.packageFns", "fns"), ("install.packageTypes", "types"), ("install.packageValues", "values"),
+          ("install.packageTests", "tests")], False),
     ]),
     ("First run and startup", [
         ("install-instructions", "First run on an empty HOME, CPU instructions", "count",
@@ -52,6 +59,9 @@ CHARTS = [
          [("startup.instructions", None)], False),
         ("startup", "Warm run of a one-line script, allocated", "bytes", [("startup", None)], False),
         ("steady", "steady.dark, net of startup, allocated", "bytes", [("steady", None)], False),
+        ("peak-memory", "Peak memory", "mb",
+         [("install.peakRssMB", "first run"), ("cold.peakRssMB", "first run, steady.dark"),
+          ("startup.peakRssMB", "warm run")], False),
     ]),
     ("Interpreter, per iteration", [
         ("suite-allocated", "Allocated per iteration, first release = 100", "index",
@@ -74,10 +84,25 @@ CHARTS = [
          [("compiled.bytes", None)], False),
         ("compiled-instructions", "The same program, one run, CPU instructions", "count",
          [("compiled.instructions", None)], False),
+        ("first-compile", "The first compile, which prepares darkc's stdlib, CPU instructions", "count",
+         [("darkc.firstCompile.instructions", None)], False),
+        ("hello-compile", "Then compiling hello.dark, CPU instructions", "count",
+         [("darkc.hello.instructions", None)], False),
+        ("compile-memory", "Peak memory of a compile", "mb",
+         [("darkc.firstCompile.peakRssMB", "first compile"), ("darkc.hello.peakRssMB", "hello.dark")], False),
+        ("hello-bytes", "hello.dark from `dark compile`, executable size", "bytes",
+         [("compiled.helloBytes", None)], False),
+        ("darkc-bytes", "The compiler on disk", "bytes",
+         [("darkc.bytes", "darkc"), ("darkc.stdlibBytes", "its prepared stdlib")], False),
         ("compilable", "Package fns that compile", "pct",
          [(f"compile.share.{ns}", label) for ns, label in COMPILE_NAMESPACES], False),
     ]),
 ]
+
+# One reading per section of measure-release's extras, and the section's name in `missing`: a row
+# without the reading, and without the section in `missing`, is measured again by --fill.
+FILL = [("binary.bytes", None), ("compile.fns", "compilability"), ("install.peakRssMB", "install"),
+        ("startup.peakRssMB", "startup"), ("darkc.hello.instructions", "hello")]
 
 # Light and dark, each its own steps (the series hues in a fixed order, never cycled).
 LIGHT = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
@@ -95,7 +120,8 @@ def get(url):
 
 
 def releases():
-    """Every release with a linux-x64 or linux-musl-x64 binary, oldest first."""
+    """Every release with a linux-x64 or linux-musl-x64 binary, oldest first, with each platform's
+    download size (darklang-alpha-<commit>-<platform>.gz)."""
     out, page = [], 1
     while True:
         batch = get(RELEASES.format(page))
@@ -104,7 +130,9 @@ def releases():
         for r in batch:
             names = [a["name"] for a in r["assets"]]
             if not r.get("draft") and any(n.endswith(f"-{rt}.gz") for rt in RUNTIMES for n in names):
-                out.append({"tag": r["tag_name"], "publishedAt": r["published_at"]})
+                gz = {a["name"].split("-", 3)[3][:-3]: a["size"] for a in r["assets"]
+                      if a["name"].endswith(".gz") and a["name"].count("-") >= 3}
+                out.append({"tag": r["tag_name"], "publishedAt": r["published_at"], "gzBytes": gz})
         page += 1
     return sorted(out, key=lambda r: r["publishedAt"])
 
@@ -151,14 +179,64 @@ def workload_of(key):
         return ["steady.dark", "startup.dark"]
     if key.startswith("import."):
         return ["import/module.dark"]
-    if key.startswith("compiled."):
-        return ["compile/program.dark"]
+    if key in ("darkc.bytes", "darkc.stdlibBytes"):
+        return []
+    if key.startswith(("compiled.", "darkc.")):
+        return ["compile/hello.dark"] if "hello" in key.lower() else ["compile/program.dark"]
     return []
+
+
+# A reading that moved more than this since the release before is marked in the README.
+MOVE = 0.10
+RECENT = 12
+
+
+def direction(key):
+    """+1 where more is better, 0 where neither is, -1 where less is (most: bytes, instructions)."""
+    if key.startswith(("compile.share", "compile.compiles", "parity.share", "parity.same")):
+        return 1
+    if key.startswith(("install.package", "compile.fns", "parity.tests", "parity.compared",
+                       "builtins.multiGrant")) or \
+            (key.startswith("builtins.grant.") and key != "builtins.grant.none"):
+        return 0
+    return -1
+
+
+def moved(key, before, after):
+    """`+24%, worse` when <param after> is more than MOVE from <param before>, else None."""
+    if not before or after is None or abs(after / before - 1) <= MOVE:
+        return None
+    change, d = after / before - 1, direction(key)
+    word = "moved" if d == 0 else "better" if change * d > 0 else "worse"
+    return f"{change * 100:+.0f}%, {word}"
+
+
+def moves(history, keys):
+    """For each release, newest first: [(key, `+24%, worse`)] for the keys that moved more than MOVE
+    since the release before that has them; `moved` alone where the workload behind it changed."""
+    out, last, last_sig = [], {}, {}
+    for r in history:
+        got = []
+        for key in keys:
+            v = r.get("readings", {}).get(key, {}).get("value")
+            if v is None:
+                continue
+            sig = tuple(r.get("workloads", {}).get(f) for f in workload_of(key))
+            m = moved(key, last.get(key), v)
+            if m and last_sig.get(key, sig) != sig:
+                m = m.split(",")[0] + ", moved (workload changed)"
+            if m:
+                got.append((key, m))
+            last[key], last_sig[key] = v, sig
+        out.append((r, got))
+    return list(reversed(out))
 
 
 def fmt(v, kind):
     if v is None:
         return "-"
+    if kind == "mb":
+        return fmt(v * 1e6, "bytes")
     if kind == "index":
         return f"{v:.0f}"
     if kind == "pct":
@@ -275,8 +353,9 @@ def render(history, out_dir):
           "",
           "Charted are counts that repeat run to run and do not depend on the machine: bytes "
           "allocated, VM instructions (the interpreter's own count), CPU instructions (user space, "
-          "from `perf stat`), SQL statements, and sizes. Wall time, CPU time against a reference "
-          "release, and peak memory are kept in [history.jsonl](history.jsonl) but not drawn. "
+          "from `perf stat`), SQL statements, and sizes, and also peak memory, which moves a few "
+          "percent run to run. Wall time and CPU time against a reference release are kept in "
+          "[history.jsonl](history.jsonl) but not drawn. "
           "A dotted rule marks a release where the workload behind a chart changed, so a step "
           "there may be the workload rather than the release. The workloads are in "
           "[scripts/perf/workloads](../scripts/perf/workloads).",
@@ -284,7 +363,15 @@ def render(history, out_dir):
           "After a release is published, refresh this page and commit `perf/`:",
           "", "```bash", "scripts/perf/track", "```", "",
           "It runs on a Linux x64 host with `perf` installed, not in the dev container.", ""]
-    md += ["| | first | newest | change |", "|---|---:|---:|---:|"]
+    names = {key: esc(f"{title.split(',')[0]}: {label}" if label else title)
+             for _, charts in CHARTS for _, title, _, series, _ in charts for key, label in series}
+    every = moves(measured, list(names))
+    latest = dict(every[0][1])
+    recent = [(r, got) for r, got in every[:RECENT] if got]
+    md += [f"A reading that moved more than {MOVE * 100:.0f}% since the release before is marked "
+           "worse, better, or moved (where neither is better); "
+           "the releases with one are listed under [Moves](#moves).", ""]
+    md += ["| | first | newest | change | since the release before |", "|---|---:|---:|---:|---:|"]
     for _, charts in CHARTS:
         for _, title, kind, series, indexed in charts:
             for key, label in series:
@@ -292,9 +379,12 @@ def render(history, out_dir):
                 if not pts:
                     continue
                 k = "count" if indexed and key.endswith(".instructions") else "bytes" if indexed else kind
-                name = f"{title.split(',')[0]}: {label}" if label else title
                 change = f"{(pts[-1][1] / pts[0][1] - 1) * 100:+.0f}%" if len(pts) > 1 and pts[0][1] else "-"
-                md.append(f"| {esc(name)} | {fmt(pts[0][1], k)} ({pts[0][0]}) | {fmt(pts[-1][1], k)} | {change} |")
+                last = "-"
+                if len(pts) > 1 and pts[-1][0] == newest["tag"] and pts[-2][1]:
+                    last = latest.get(key) or f"{(pts[-1][1] / pts[-2][1] - 1) * 100:+.0f}%"
+                    last = f"**{last}**" if last.endswith("worse") else last
+                md.append(f"| {names[key]} | {fmt(pts[0][1], k)} ({pts[0][0]}) | {fmt(pts[-1][1], k)} | {change} | {last} |")
     md.append("")
     for section, charts in CHARTS:
         drawn = []
@@ -309,6 +399,16 @@ def render(history, out_dir):
             drawn.append(f"![{esc(title)}](charts/{file}.svg)")
         if drawn:
             md += [f"## {section}", ""] + [line for d in drawn for line in (d, "")]
+    if recent:
+        md += ["## Moves", "",
+               f"Readings that moved more than {MOVE * 100:.0f}% since the release before, "
+               f"in the newest {RECENT} releases.", "",
+               "| release | worse | better or moved |", "|---|---|---|"]
+        for r, got in recent:
+            cells = [", ".join(f"{names[k]} {m.split(',')[0]}{' (workload changed)' if 'workload' in m else ''}"
+                                for k, m in got if m.endswith("worse") == worse) or "-"
+                     for worse in (True, False)]
+            md.append(f"| {r['tag']} | {cells[0]} | {cells[1]} |")
     path = os.path.join(out_dir, "README.md")
     with open(path, "w") as f:
         f.write("\n".join(md).rstrip() + "\n")
@@ -331,8 +431,9 @@ def main():
     os.makedirs(args.dir, exist_ok=True)
     history = load(path)
     if not args.render_only:
+        published = releases()
         seen = {r["tag"] for r in history}
-        todo = [r for r in releases() if r["tag"] not in seen][-args.max:]
+        todo = [r for r in published if r["tag"] not in seen][-args.max:]
         log(f"{len(seen)} release(s) already in the history; measuring {len(todo)}")
         for rel in todo:
             row = measure(rel["tag"]) or {"tag": rel["tag"], "publishedAt": rel["publishedAt"],
@@ -340,10 +441,16 @@ def main():
             log(f"{rel['tag']}: {row['status']}" + ("" if row["status"] == "ok" else f" {row.get('why', [])[-1:]}"))
             history = sorted([r for r in history if r["tag"] != row["tag"]] + [row], key=lambda r: r["publishedAt"])
             save(path, history)
+        # each platform's download, from the release itself, back to the first
+        sizes = {r["tag"]: r["gzBytes"] for r in published}
+        for row in history:
+            for platform, n in sizes.get(row["tag"], {}).items():
+                row.setdefault("readings", {}).setdefault(f"binary.gzBytes.{platform}", {"value": n})
+        save(path, history)
     if args.fill:
         # a section a release could not take is in its `missing`, and not tried again
-        lacking = [r for r in history if "binary.bytes" not in r.get("readings", {}) or
-                   ("compile.fns" not in r.get("readings", {}) and "compilability" not in r.get("missing", []))]
+        lacking = [r for r in history if any(key not in r.get("readings", {}) and section not in r.get("missing", [])
+                                             for key, section in FILL)]
         for row in lacking[-args.max:]:
             more = measure(row["tag"], extras_only=True)
             if not more or not more.get("readings"):

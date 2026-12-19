@@ -15,10 +15,18 @@
 <circle class="f0" cx="570.0" cy="129.0" r="3.5"/>
 <path class="s1" d="M64.0,160.9 L110.0,161.3 L156.0,161.3 L202.0,162.0 L248.0,161.8 L294.0,161.1 L340.0,160.5 L386.0,160.4 L432.0,160.2 L478.0,161.1 L524.0,162.0 L570.0,164.3" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
 <circle class="f1" cx="570.0" cy="164.3" r="3.5"/>
+<path class="s2" d="M524.0,185.9 L570.0,186.6" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle class="f2" cx="570.0" cy="186.6" r="3.5"/>
+<path class="s3" d="M524.0,185.4 L570.0,186.6" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle class="f3" cx="570.0" cy="186.6" r="3.5"/>
 <line class="s0" x1="584" x2="600" y1="56.0" y2="56.0" stroke-width="3" stroke-linecap="round"/>
 <text class="v" x="606" y="60.0">all 372</text>
 <line class="s1" x1="584" x2="600" y1="74.0" y2="74.0" stroke-width="3" stroke-linecap="round"/>
 <text class="v" x="606" y="78.0">impure 176</text>
+<line class="s2" x1="584" x2="600" y1="92.0" y2="92.0" stroke-width="3" stroke-linecap="round"/>
+<text class="v" x="606" y="96.0">impure, no grant 52</text>
+<line class="s3" x1="584" x2="600" y1="110.0" y2="110.0" stroke-width="3" stroke-linecap="round"/>
+<text class="v" x="606" y="114.0">may raise 52</text>
 <text x="64.0" y="214" text-anchor="start">v0.0.106</text>
 <text x="64.0" y="228" text-anchor="start">2026-11-07</text>
 <text x="156.0" y="214" text-anchor="middle">v0.0.110</text>
