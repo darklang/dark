@@ -833,7 +833,7 @@ let parse
   let tst = TST.empty
 
   /// While collecting, a placeholder: only the holes are wanted.
-  let build (f : unit -> Dval) : Dval =
+  let inline build (f : unit -> Dval) : Dval =
     if reading.collecting.IsSome then DUnit else f ()
 
   let rec convert
@@ -908,11 +908,13 @@ let parse
     // Nested types
 
     | TList nested, JsonValueKind.Array ->
-      j.EnumerateArray()
-      |> Seq.mapi (fun i v -> convert nested (JsonPath.Part.Index i :: pathSoFar) v)
-      |> Seq.toList
-      |> (fun items ->
-        build (fun () -> TypeChecker.DvalCreator.list threadID VT.unknownTODO items))
+      let items = Array.zeroCreate (j.GetArrayLength())
+      let mutable i = 0
+      for v in j.EnumerateArray() do
+        items[i] <- convert nested (JsonPath.Part.Index i :: pathSoFar) v
+        i <- i + 1
+      build (fun () ->
+        TypeChecker.DvalCreator.list threadID VT.unknownTODO (List.ofArray items))
 
     | TTuple(t1, t2, rest), JsonValueKind.Array ->
       let values = j.EnumerateArray() |> Seq.toList
@@ -1119,30 +1121,36 @@ let parse
           if jsonValueKind <> JsonValueKind.Object then
             raiseCantMatchWithType typ j pathSoFar
 
-          let enumerated = j.EnumerateObject() |> Seq.toList
+          // The JSON value of a declared field, if there is one. A name given twice
+          // can't be read.
+          let find (name : string) : JsonElement voption =
+            let mutable found = ValueNone
+            for prop in j.EnumerateObject() do
+              if prop.NameEquals name then
+                if found.IsSome then
+                  raiseError (ParseError.RecordDuplicateField(name, pathSoFar))
+                found <- ValueSome prop.Value
+            found
 
           // Extra fields are allowed, and so is leaving out an `Option` field, which
           // parses as `None`. Any other field has to be there, so go by the
           // definition's fields and look each one up in the JSON.
-          let fields =
-            fields
-            |> NEList.toList
-            |> List.map (fun def ->
-              let typ = Types.substitute decl.typeParams typeArgs def.typ
-              let path = JsonPath.Part.Field def.name :: pathSoFar
-              let optionArg = optionOf types typ
-              let converted =
-                match
-                  enumerated |> List.filter (fun v -> v.Name = def.name), optionArg
-                with
-                | [], Some inner -> option inner "None" []
-                | [], None ->
-                  raiseError (ParseError.RecordMissingField(def.name, pathSoFar))
-                | [ field ], Some inner -> optionField typ inner path field.Value
-                | [ field ], None -> convert typ path field.Value
-                | _ ->
-                  raiseError (ParseError.RecordDuplicateField(def.name, pathSoFar))
-              (def.name, converted))
+          let entries = Array.zeroCreate (NEList.length fields)
+          let read (i : int) (def : TypeDeclaration.RecordField) =
+            let typ = Types.substitute decl.typeParams typeArgs def.typ
+            let optionArg = optionOf types typ
+            let converted =
+              match find def.name, optionArg with
+              | ValueNone, Some inner -> option inner "None" []
+              | ValueNone, None ->
+                raiseError (ParseError.RecordMissingField(def.name, pathSoFar))
+              | ValueSome field, Some inner ->
+                optionField typ inner (JsonPath.Part.Field def.name :: pathSoFar) field
+              | ValueSome field, None ->
+                convert typ (JsonPath.Part.Field def.name :: pathSoFar) field
+            entries[i] <- struct (def.name, converted)
+          read 0 fields.head
+          fields.tail |> List.iteri (fun i def -> read (i + 1) def)
 
           build (fun () ->
             TypeChecker.DvalCreator.record
@@ -1151,7 +1159,7 @@ let parse
               tst
               typeName
               typeArgsVT
-              (fields |> List.map (fun (n, v) -> struct (n, v)) |> Array.ofList))
+              entries)
     | _ -> raiseCantMatchWithType typ j pathSoFar
 
   and option
