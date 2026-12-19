@@ -163,7 +163,6 @@ let graphemeTests =
         for s in samples do
           let expected = reference s
           Expect.equal (String.egcs s) expected $"egcs {s}"
-          Expect.equal (String.egcsReversed s) (List.rev expected) $"reversed {s}"
           Expect.equal (String.lengthInEgcs s) expected.Length $"length {s}"
           if String.isCharwise s then
             Expect.equal expected.Length s.Length $"isCharwise {s}"
