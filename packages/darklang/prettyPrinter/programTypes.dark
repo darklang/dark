@@ -1991,10 +1991,10 @@ let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Pretty.Do
 /// long line, so an enclosing group could decide it fits and then emit something several lines tall.
 /// As `hardLine`s, the group is forced to break, which is the truth.
 let docOfText(s: String): Pretty.Doc =
-  if Builtin.stringIndexOf(s, "\n") >= 0 then
+  if String.__indexOf(s, "\n") >= 0 then
     docOfLines(s)
   else
-    Pretty.Doc.Text(s, Builtin.stringDisplayWidth(s))
+    Pretty.Doc.Text(s, String.displayWidth(s))
 
 
 let docOfLines(s: String): Pretty.Doc =

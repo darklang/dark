@@ -99,11 +99,11 @@ val softLine = Doc.SoftLine
 
 
 let text(s: String): Doc =
-  // the builtin, not String.contains: every piece of printed text comes through here
-  if Builtin.stringIndexOf(s, "\n") >= 0 then
+  // __indexOf forwards straight to the builtin: every piece of printed text comes through here
+  if String.__indexOf(s, "\n") >= 0 then
     Doc.Text(s, -1)
   else
-    Doc.Text(s, Builtin.stringDisplayWidth(s))
+    Doc.Text(s, String.displayWidth(s))
 
 
 /// A label that spells its own target.
