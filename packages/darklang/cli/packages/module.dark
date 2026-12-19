@@ -583,7 +583,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
 let readAndSave(state: AppState, modulePath: String, sourcePath: String, mode: SaveMode): AppState =
   let input =
     if sourcePath == "-" then
-      Cli.Stdin.readAll()
+      readStdin(state)
     else
       Cli.File.readText(sourcePath)
       |> Result.mapError(fun err -> $"Could not read '{sourcePath}': {display(err)}")

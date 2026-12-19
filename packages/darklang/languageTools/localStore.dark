@@ -48,6 +48,11 @@ let configKeys(): List<String> =
   Builtin.configKeys()
 
 
+/// The keys stored under <param prefix>: `session.`, `request.` or `approval.`.
+let configKeysUnder(prefix: String): List<String> =
+  Builtin.configKeysUnder(prefix)
+
+
 /// One copy of the store: a backup in the folder beside it, or a snapshot written elsewhere.
 /// The path is for showing; an action names a backup by its name.
 type Backup =

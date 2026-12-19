@@ -1,0 +1,403 @@
+/// The Anthropic Messages API, streamed: the request, the SSE stream folded into a `Reply`, and the
+/// call. The fold is pure, so recorded streams test it with no network.
+module Darklang.Agent.Anthropic
+
+type Config =
+  { baseUrl: String
+
+    apiKey: String
+
+    model: String
+
+    maxTokens: Int64
+
+    /// low, medium, high, xhigh or max
+    effort: String }
+
+
+/// What the model is told about one tool.
+type ToolSpec =
+  { name: String
+    description: String
+    schema: AltJson.Json }
+
+
+/// Nano-dollars per token (dollars per billion): input, output, cache read, cache write (1.25
+/// times input, the five-minute cache). Anthropic's list prices as of December 2026. Integers, so
+/// the sums cannot go wrong the way rounding a float can. Haiku's are for prompts up to 100k
+/// tokens, which is where it is used.
+val prices =
+  [ ("claude-fable-5-2", (8000, 40000, 200, 10000))
+    ("claude-opus-5-5", (4000, 20000, 200, 5000))
+    ("claude-sonnet-5-5", (2000, 10000, 100, 2500))
+    ("claude-haiku-5-5", (100, 500, 10, 125)) ]
+
+
+/// What <param usage> cost on <param model>, in nano-dollars, side calls included; None for a
+/// model not in `prices`.
+let costNanos(model: String, usage: Usage): Option<Int64> =
+  prices
+  |> List.findFirst(fun((m, _p)) -> m == model)
+  |> Option.map(fun((_m, p)) ->
+    let (input, output, read, write) = p
+    usage.input * input
+    + usage.output * output
+    + usage.cacheRead * read
+    + usage.cacheWrite * write
+    + usage.elsewhere)
+
+
+/// <fn costNanos> in dollars.
+let cost(model: String, usage: Usage): Option<Float64> =
+  costNanos(model, usage) |> Option.map(fun n -> Int64.toFloat64(n) / 1000000000.0)
+
+
+let str(s: String): AltJson.Json =
+  AltJson.Json.String(s)
+
+
+let obj(fields: List<(String * AltJson.Json)>): AltJson.Json =
+  AltJson.Json.Object(fields)
+
+
+let ephemeral(): AltJson.Json =
+  obj([ ("type", str("ephemeral")) ])
+
+
+let blockToJson(b: Block): AltJson.Json =
+  match b with
+  | Text(t) -> obj([ ("type", str("text")), ("text", str(t)) ])
+  | ToolUse(id, name, input) ->
+    obj([ ("type", str("tool_use")), ("id", str(id)), ("name", str(name)), ("input", input) ])
+  | ToolResult(id, content, isError) ->
+    obj(
+      [ ("type", str("tool_result"))
+        ("tool_use_id", str(id))
+        ("content", str(content))
+        ("is_error", AltJson.Json.Bool(isError)) ])
+  | Thinking(thinking, signature) ->
+    obj([ ("type", str("thinking")), ("thinking", str(thinking)), ("signature", str(signature)) ])
+  | RedactedThinking(data) -> obj([ ("type", str("redacted_thinking")), ("data", str(data)) ])
+
+
+let roleText(r: Role): String =
+  match r with
+  | User -> "user"
+  | Assistant -> "assistant"
+
+
+let withCache(j: AltJson.Json): AltJson.Json =
+  match j with
+  | Object(fields) -> AltJson.Json.Object(List.append(fields, ("cache_control", ephemeral())))
+  | other -> other
+
+
+/// Whether a message carries a cache breakpoint on its last block.
+type Breakpoint =
+  | CacheLast
+  | NoBreakpoint
+
+
+let messageToJson(m: Message, breakpoint: Breakpoint): AltJson.Json =
+  let n = List.length(m.content)
+  let blocks =
+    m.content
+    |> List.indexedMap(fun(i, b) ->
+      let j = blockToJson(b)
+      if breakpoint == Breakpoint.CacheLast && i == n - 1 then withCache(j) else j)
+
+  obj([ ("role", str(roleText(m.role))), ("content", AltJson.Json.Array(blocks)) ])
+
+
+/// The conversation, with a cache breakpoint on the last message so the next call reads the whole
+/// prefix from the cache.
+let messagesToJson(messages: List<Message>): AltJson.Json =
+  let n = List.length(messages)
+  messages
+  |> List.indexedMap(fun(i, m) ->
+    messageToJson(m, if i == n - 1 then Breakpoint.CacheLast else Breakpoint.NoBreakpoint))
+  |> AltJson.Json.Array
+
+
+let toolToJson(t: ToolSpec, breakpoint: Breakpoint): AltJson.Json =
+  let j =
+    obj([ ("name", str(t.name)), ("description", str(t.description)), ("input_schema", t.schema) ])
+
+  match breakpoint with
+  | CacheLast -> withCache(j)
+  | NoBreakpoint -> j
+
+
+/// The system prompt's blocks: the shared part with the cache mark, then the session's own part.
+let systemBlocks(system: String): List<AltJson.Json> =
+  let text(t: String): AltJson.Json = obj([ ("type", str("text")), ("text", str(t)) ])
+  match String.split(system, Prompt.cacheSplit) with
+  | [shared, own] -> [ withCache(text(shared)), text(own) ]
+  | _ -> [ withCache(text(Prompt.plain(system))) ]
+
+
+/// The request body. Cache breakpoints on the system prompt, the last tool and the last message.
+let request(
+  config: Config,
+  system: String,
+  tools: List<ToolSpec>,
+  messages: List<Message>)
+  : AltJson.Json =
+  let n = List.length(tools)
+  // a declined request is re-run on a fallback model chosen by the API; Haiku has none
+  let fallbacks =
+    if String.startsWith(config.model, "claude-haiku") then
+      []
+    else
+      [ ("fallbacks", str("default")) ]
+
+  let fields =
+    [ ("model", str(config.model))
+      ("max_tokens", AltJson.Json.Integer(config.maxTokens))
+      ("stream", AltJson.Json.Bool(true))
+      // thinking is adaptive and always on for this model; effort is the dial (its default is medium)
+      ("output_config", obj([ ("effort", str(config.effort)) ])) ]
+
+  let rest =
+    [ ("system", AltJson.Json.Array(systemBlocks(system)))
+      (
+        "tools",
+        AltJson.Json.Array(
+          tools
+          |> List.indexedMap(fun(i, t) ->
+            toolToJson(t, if i == n - 1 then Breakpoint.CacheLast else Breakpoint.NoBreakpoint))))
+
+      ("messages", messagesToJson(messages)) ]
+
+  obj(List.flatten([ fields, fallbacks, rest ]))
+
+
+let blockFromJson(j: AltJson.Json): Option<Block> =
+  match j with
+  | Object(fields) ->
+    let get(k: String): String = AltJson.Helpers.getString(k, fields) |> Option.withDefault("")
+    match get("type") with
+    | "text" -> Some(Block.Text(get("text")))
+    | "tool_use" ->
+      let input = AltJson.Helpers.getValue("input", fields) |> Option.withDefault(obj([]))
+      Some(Block.ToolUse(get("id"), get("name"), input))
+    | "tool_result" ->
+      let isError = AltJson.Helpers.getBool("is_error", fields) |> Option.withDefault(false)
+      Some(Block.ToolResult(get("tool_use_id"), get("content"), isError))
+    | "thinking" -> Some(Block.Thinking(get("thinking"), get("signature")))
+    | "redacted_thinking" -> Some(Block.RedactedThinking(get("data")))
+    | _ -> None
+  | _ -> None
+
+
+let messageFromJson(j: AltJson.Json): Option<Message> =
+  match j with
+  | Object(fields) ->
+    let role =
+      match AltJson.Helpers.getString("role", fields) with
+      | Some("assistant") -> Role.Assistant
+      | _ -> Role.User
+
+    let content = AltJson.Helpers.getArray("content", fields) |> List.filterMap(blockFromJson)
+    Some(Message { role = role, content = content })
+  | _ -> None
+
+
+let messagesFromJson(j: AltJson.Json): List<Message> =
+  match j with
+  | Array(items) -> items |> List.filterMap(messageFromJson)
+  | _ -> []
+
+
+/// A block while its stream is still arriving. A tool's input arrives as JSON text in pieces.
+type Partial =
+  | PText(String)
+
+  | PTool(id: String, name: String, json: String)
+
+  | PThinking(thinking: String, signature: String)
+
+  | PRedacted(data: String)
+
+  /// a block this client does not keep (thinking), held so the indexes still line up
+  | PSkip
+
+
+type Acc =
+  { blocks: List<Partial>
+    stop: StopReason
+    usage: Usage
+    error: Option<String> }
+
+
+let emptyAcc(): Acc =
+  Acc { blocks = [], stop = StopReason.EndTurn, usage = noUsage(), error = None }
+
+
+let usageFrom(fields: List<(String * AltJson.Json)>, base: Usage): Usage =
+  let u = AltJson.Helpers.getObject("usage", fields)
+  let int(k: String, d: Int64): Int64 =
+    AltJson.Helpers.getInt64Option(k, u) |> Option.withDefault(d)
+
+  Usage
+    { input = int("input_tokens", base.input)
+      output = int("output_tokens", base.output)
+      cacheRead = int("cache_read_input_tokens", base.cacheRead)
+      cacheWrite = int("cache_creation_input_tokens", base.cacheWrite)
+      elsewhere = base.elsewhere }
+
+
+let stopFrom(s: String): StopReason =
+  match s with
+  | "end_turn" -> StopReason.EndTurn
+  | "tool_use" -> StopReason.ToolUseStop
+  | "max_tokens" -> StopReason.MaxTokens
+  | "refusal" -> StopReason.Refusal
+  | other -> StopReason.OtherStop(other)
+
+
+let updateAt(blocks: List<Partial>, index: Int64, f: Partial -> Partial): List<Partial> =
+  blocks |> List.indexedMap(fun(i, b) -> if i == index then f(b) else b)
+
+
+/// The text a delta adds, for showing as it arrives; "" for anything else.
+let deltaText(e: HttpClient.Sse.Event): String =
+  if e.eventType != "content_block_delta" then
+    ""
+  else
+    match AltJson.parse(e.data) with
+    | Ok(Object(fields)) ->
+      let d = AltJson.Helpers.getObject("delta", fields)
+      AltJson.Helpers.getString("text", d) |> Option.withDefault("")
+    | _ -> ""
+
+
+/// Fold one SSE event into the reply so far.
+let accumulate(acc: Acc, e: HttpClient.Sse.Event): Acc =
+  match AltJson.parse(e.data) with
+  | Ok(Object(fields)) ->
+    let index = AltJson.Helpers.getInt64Option("index", fields) |> Option.withDefault(0)
+    match e.eventType with
+    | "message_start" ->
+      let message = AltJson.Helpers.getObject("message", fields)
+      { acc with usage = usageFrom(message, acc.usage) }
+    | "content_block_start" ->
+      let b = AltJson.Helpers.getObject("content_block", fields)
+      let get(k: String): String = AltJson.Helpers.getString(k, b) |> Option.withDefault("")
+      let partial =
+        match get("type") with
+        | "text" -> Partial.PText(get("text"))
+        | "tool_use" -> Partial.PTool(get("id"), get("name"), "")
+        | "thinking" -> Partial.PThinking(get("thinking"), get("signature"))
+        | "redacted_thinking" -> Partial.PRedacted(get("data"))
+        | _ -> Partial.PSkip
+
+      { acc with blocks = List.append(acc.blocks, partial) }
+    | "content_block_delta" ->
+      let d = AltJson.Helpers.getObject("delta", fields)
+      let get(k: String): String = AltJson.Helpers.getString(k, d) |> Option.withDefault("")
+      let blocks = updateAt(acc.blocks, index, fun p ->
+        match p, get("type") with
+        | PText(t), "text_delta" -> Partial.PText(t + get("text"))
+        | PTool(id, name, json), "input_json_delta" ->
+          Partial.PTool(id, name, json + get("partial_json"))
+        | PThinking(t, sig), "thinking_delta" -> Partial.PThinking(t + get("thinking"), sig)
+        | PThinking(t, sig), "signature_delta" -> Partial.PThinking(t, sig + get("signature"))
+        | other, _ -> other)
+
+      { acc with blocks = blocks }
+    | "message_delta" ->
+      let d = AltJson.Helpers.getObject("delta", fields)
+      let stop =
+        match AltJson.Helpers.getString("stop_reason", d) with
+        | Some(s) -> stopFrom(s)
+        | None -> acc.stop
+
+      { acc with stop = stop, usage = usageFrom(fields, acc.usage) }
+    | "error" ->
+      let err = AltJson.Helpers.getObject("error", fields)
+      let message = AltJson.Helpers.getString("message", err) |> Option.withDefault(e.data)
+      { acc with error = Some(message) }
+    | _ -> acc
+  | _ -> acc
+
+
+let finishBlock(p: Partial): Option<Block> =
+  match p with
+  | PText(t) -> if t == "" then None else Some(Block.Text(t))
+  | PTool(id, name, json) ->
+    let input =
+      if String.trim(json) == "" then
+        obj([])
+      else
+        AltJson.parse(json) |> Result.withDefault(obj([]))
+
+    Some(Block.ToolUse(id, name, input))
+  | PThinking(t, sig) -> Some(Block.Thinking(t, sig))
+  | PRedacted(d) -> Some(Block.RedactedThinking(d))
+  | PSkip -> None
+
+
+let toReply(acc: Acc): Result<Reply, String> =
+  match acc.error with
+  | Some(message) -> Error(message)
+  | None ->
+    Ok(
+      Reply
+        { content = acc.blocks |> List.filterMap(finishBlock), stop = acc.stop, usage = acc.usage })
+
+
+/// A whole recorded stream, as the provider would read it.
+let fromEvents(events: List<HttpClient.Sse.Event>): Result<Reply, String> =
+  events
+  |> List.fold(emptyAcc(), accumulate)
+  |> toReply
+
+
+/// Read a streamed reply's events to its end, showing each text delta through <param onText>.
+let fromStream(
+  events: Stream<Result<HttpClient.Sse.Event, HttpClient.RequestError>>,
+  onText: String -> Unit,
+  acc: List<HttpClient.Sse.Event>)
+  : Result<Reply, String> =
+  match Stream.next(events) with
+  | Some((Ok(e), rest)) ->
+    let _ = onText(deltaText(e))
+    fromStream(rest, onText, [ e, ...acc ])
+  | Some((Error(e), _)) -> Error($"the model's reply broke off: {HttpClient.toString(e)}")
+  | None -> fromEvents(List.reverse(acc))
+
+
+/// Parse SSE text (a recorded response) into a reply, showing each text delta through <param onText>.
+let fromSseText(text: String, onText: String -> Unit): Result<Reply, String> =
+  let body = Stream.fromList([ Ok(Utf8.encode(text)) ])
+  fromStream(HttpClient.Sse.parse(body), onText, [])
+
+
+/// Call the model, streaming: each text delta goes to <param onText> as it arrives.
+let call(
+  config: Config,
+  system: String,
+  tools: List<ToolSpec>,
+  messages: List<Message>,
+  onText: String -> Unit)
+  : Result<Reply, String> =
+  let body = Utf8.encode(AltJson.format(request(config, system, tools, messages)))
+  let headers =
+    [ ("content-type", "application/json")
+      ("x-api-key", config.apiKey)
+      ("anthropic-version", "2026-10-21")
+      ("anthropic-beta", "server-side-fallback-2026-07-01") ]
+
+  match HttpClient.stream("POST", config.baseUrl + "/v1/messages", headers, body) with
+  | Error(e) -> Error($"could not reach the model: {HttpClient.toString(e)}")
+  | Ok(r) ->
+    if r.statusCode != 200 then
+      let text =
+        HttpClient.readBody(r.body)
+        |> Result.map(fun b -> Utf8.decodeWithReplacement(b))
+        |> Result.withDefault("")
+
+      Error($"the model answered {display(r.statusCode)}: {text}")
+    else
+      fromStream(HttpClient.Sse.parse(r.body), onText, [])

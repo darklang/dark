@@ -158,7 +158,7 @@ let executeUnder(state: AppState, args: List<String>, harmful: Harmful, wantStat
     // callers can pipe multi-line expressions via heredoc without quoting.
     let expr =
       match args with
-      | ["-"] -> Cli.Stdin.readAll()
+      | ["-"] -> readStdin(state)
       | parts -> Ok(String.join(parts, " "))
 
     match expr with
