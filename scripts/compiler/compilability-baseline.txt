@@ -136,7 +136,6 @@ Darklang.LanguageTools.LocalStore.configGet
 Darklang.LanguageTools.LocalStore.configKeys
 Darklang.LanguageTools.LocalStore.configSet
 Darklang.LanguageTools.LocalStore.configUnset
-Darklang.LanguageTools.LocalStore.path
 Darklang.LanguageTools.LocalStore.snapshotTo
 Darklang.LanguageTools.NameResolver.FnName.resolve
 Darklang.LanguageTools.NameResolver.FnName.tryResolve
@@ -254,8 +253,6 @@ Darklang.LanguageTools.allBuiltinValues
 Darklang.LanguageTools.findBuiltinFn
 Darklang.LanguageTools.findBuiltinValue
 Darklang.Stdlib.Cli.Process.runWithSecrets
-Darklang.Stdlib.Compression.Gzip.decodeChunk
-Darklang.Stdlib.Compression.gunzip
 Darklang.Stdlib.Exec.await
 Darklang.Stdlib.Exec.awaitWithin
 Darklang.Stdlib.Exec.cancel
@@ -271,10 +268,6 @@ Darklang.Stdlib.HttpClient.Exchange.__open
 Darklang.Stdlib.HttpClient.Exchange.__openWithSecrets
 Darklang.Stdlib.HttpClient.Exchange.__send
 Darklang.Stdlib.HttpClient.Exchange.__sendWithSecrets
-Darklang.Stdlib.HttpClient.Exchange.buffered
-Darklang.Stdlib.HttpClient.Exchange.decoded
-Darklang.Stdlib.HttpClient.Exchange.gunzipStream
-Darklang.Stdlib.HttpClient.Exchange.streamed
 Darklang.Stdlib.HttpClient.client
 Darklang.Stdlib.HttpClient.delete
 Darklang.Stdlib.HttpClient.get
