@@ -47,17 +47,19 @@ let toIsoString (d : T) : string =
   let within = d - days * microsPerDay
   let year, month, day = civilFromDays days
   let yearText =
-    if year < 0L then $"-%04d{-year}"
+    if year < 0L then "-" + (-year).ToString "D4"
     elif year > 9999L then $"+{year}"
-    else $"%04d{year}"
+    else year.ToString "D4"
   let fraction = within % 1000000L
   let fractionText =
     if fraction = 0L then ""
-    elif fraction % 1000L = 0L then $".%03d{fraction / 1000L}"
-    else $".%06d{fraction}"
+    elif fraction % 1000L = 0L then "." + (fraction / 1000L).ToString "D3"
+    else "." + fraction.ToString "D6"
   let hour, minute, second =
     within / 3600000000L, within / 60000000L % 60L, within / 1000000L % 60L
-  $"{yearText}-%02d{month}-%02d{day}T%02d{hour}:%02d{minute}:%02d{second}{fractionText}Z"
+  // .ToString, not printf-style formats, which NativeAOT cannot build
+  let two (n : int64) = n.ToString "D2"
+  $"{yearText}-{two month}-{two day}T{two hour}:{two minute}:{two second}{fractionText}Z"
 
 let private isoPattern =
   System.Text.RegularExpressions.Regex
