@@ -68,10 +68,8 @@ the rest back: each builtin in the way, by how many of the module's fns reach it
 against everything it reaches, so the counts overlap; `--json` gives the whole report.
 
 `scripts/compiler/compilability` counts the whole store by namespace. The `compilability`
-gate fails a change that makes a Stdlib or LanguageTools fn stop compiling, unless
-`scripts/compiler/compilability-baseline.txt` lists it. A change that makes fns compile leaves
-the list alone; now and then a commit of its own runs `scripts/compiler/compilability --prune`
-to drop the fns that compile now. `perf/README.md` charts the counts per release.
+gate fails a change that makes a Stdlib or LanguageTools fn stop compiling that compiled on
+main: CI keeps main's result in a cache. `perf/README.md` charts the counts per release.
 
 ## The command
 

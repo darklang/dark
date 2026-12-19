@@ -468,6 +468,25 @@ jobs:
             mkdir -p rundir/compiler
             cp -r /tmp/darkc-ci "rundir/compiler/$(cut -c1-9 ../darkc-pin)" 2> /dev/null \
               || echo "no darkc for this pin yet; the compilability gate checks access only"
+      # What the compilability gate compares with: main's result at this branch's base, which
+      # every build keeps in a cache under its tree (a proven merge has its branch's tree).
+      - run:
+          name: Find main's compilability result
+          command: |
+            git fetch -q --depth=200 origin +refs/heads/main:refs/remotes/origin/main || true
+            git fetch -q --deepen=200 origin "$CIRCLE_SHA1" 2> /dev/null || true
+            base=$(git merge-base refs/remotes/origin/main HEAD 2> /dev/null || git rev-parse HEAD)
+            git rev-parse "$base^{tree}" > ../compilability-base
+            git rev-parse "HEAD^{tree}" > ../compilability-self
+      - restore_cache:
+          keys:
+            - compilability-v1-{{ checksum "../compilability-base" }}
+      - run:
+          name: Hand main's result to the gate
+          command: |
+            mkdir -p rundir/compilability-main
+            cp /tmp/compilability-results/compilability.tsv rundir/compilability-main/ 2> /dev/null \
+              || echo "no compilability result from main at this branch's base"
       - run:
           name: Dark package tests and gate scripts (the CI subset, then first-day)
           command: |
@@ -494,6 +513,15 @@ jobs:
             echo; echo "package tests exited $package_tests, gate scripts exited $gates_status"
             [[ "$package_tests" -eq 0 && "$gates_status" -eq 0 ]]
 
+      - run:
+          name: Keep this build's compilability result
+          command: |
+            rm -rf /tmp/compilability-results
+            cp -r rundir/compilability-results /tmp/compilability-results
+      - save_cache:
+          key: compilability-v1-{{ checksum "../compilability-self" }}
+          paths:
+            - /tmp/compilability-results
       - run:
           name: Wait for the browser build's lock file check
           command: .circleci/beside wait wasm-restore

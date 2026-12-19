@@ -55,7 +55,7 @@ check "Test the check for a superseded main commit" python3 .circleci/test_ci_su
 check "Test the check for an already-proven tree" python3 .circleci/test_ci_proven.py
 check "Test the check for a prose-only change" python3 .circleci/test_ci_docs_only.py
 check "Test running steps beside each other" python3 .circleci/test_beside.py
-check "Test the compilability count and its baseline" python3 scripts/compiler/test-compilability.py
+check "Test the compilability count and its comparison with main" python3 scripts/compiler/test-compilability.py
 check "Check NormalizationData.fs is what its generator writes" scripts/build/generate-normalization-data --check
 
 if [[ "${#failed[@]}" -ne 0 ]]; then
