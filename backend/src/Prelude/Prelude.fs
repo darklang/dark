@@ -502,5 +502,8 @@ type Store =
     runDir : string
     /// The SQLite file.
     path : string
+    /// A layer over this file that only this process opens (`LibDB.Sqlite.Private`): a test
+    /// instance's store, which costs no copy of the file it starts as.
+    layerOver : Option<string>
     slots : System.Collections.Concurrent.ConcurrentDictionary<obj, Lazy<obj>>
   }

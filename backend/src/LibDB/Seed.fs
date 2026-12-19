@@ -295,7 +295,7 @@ let foldRead
     // Opened at the first op that deserializes, so a store holding only ops this build cannot
     // read never takes the write lock.
     let mutable conn : SqliteConnection = null
-    let mutable tx : SqliteTransaction = null
+    let mutable tx : LibDB.Sqlite.Transaction = null
     let mutable droppedIndexes : List<string> = []
     let runRaw (conn : SqliteConnection) (sql : string) : unit =
       use cmd = conn.CreateCommand()
@@ -332,7 +332,7 @@ let foldRead
           if isNull conn then
             // All ops + the mark in ONE transaction: for 9000+ ops that collapses ~20k WAL commits
             // into one.
-            conn <- LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
+            conn <- LibDB.Sqlite.connect store
             // synchronous=NORMAL, not OFF: OFF lets the writer skip syncing the change-counter
             // update, which poisons the page cache of a concurrent reader on another connection.
             //
@@ -343,7 +343,7 @@ let foldRead
               conn
               "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
                PRAGMA cache_size=-16384;"
-            tx <- conn.BeginTransaction()
+            tx <- new LibDB.Sqlite.Transaction(conn)
             // Before the first chunk folds, so the check sees the table as the fold found it.
             let dropped = dropIndexesOfEmptyTables conn
             droppedIndexes <- dropped
@@ -400,7 +400,7 @@ let foldRead
         let _ = mark.ExecuteNonQuery()
         tx.Commit()
     finally
-      if not (isNull tx) then tx.Dispose()
+      if not (isNull tx) then (tx :> System.IDisposable).Dispose()
       if not (isNull conn) then conn.Dispose()
 
     // ONE line, not one per op: these are re-examined on every startup.

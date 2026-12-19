@@ -253,13 +253,13 @@ let storeAndFoldOn
 /// Run <param f> in one transaction on a connection of its own.
 let inTransaction (store : Store) (f : Ctx -> 'a) : 'a =
   WriteGate.hold store (fun () ->
-    use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
+    use conn = LibDB.Sqlite.connect store
     do
       use pragma = conn.CreateCommand()
       pragma.CommandText <- "PRAGMA busy_timeout=5000;"
       Telemetry.count "sql.init"
       pragma.ExecuteNonQuery() |> ignore<int>
-    use tx = conn.BeginTransaction()
+    use tx = new LibDB.Sqlite.Transaction(conn)
     let ctx = newCtx conn
     try
       let r = f ctx

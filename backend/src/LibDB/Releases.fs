@@ -244,7 +244,7 @@ let private runStatements
     |> Array.filter (fun st -> keep (st.ToUpperInvariant()))
 
   if not (Array.isEmpty statements) then
-    use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
+    use conn = LibDB.Sqlite.connect store
 
     Telemetry.countBy "sql.schema" (int64 statements.Length)
     for st in statements do

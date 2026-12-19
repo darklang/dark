@@ -886,8 +886,8 @@ let applyOps
   (ops : List<PT.PackageOp>)
   : unit =
   LibDB.Sqlite.WriteGate.hold store (fun () ->
-    use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
-    use tx = conn.BeginTransaction()
+    use conn = LibDB.Sqlite.connect store
+    use tx = new LibDB.Sqlite.Transaction(conn)
     applyOpsOnConnection store conn branch ops
     tx.Commit())
 

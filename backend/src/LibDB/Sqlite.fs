@@ -51,12 +51,104 @@ let openConnection (connectionString : string) : SqliteConnection =
     neverCheckpoint conn
   conn
 
+/// A layer (`isLayer`) that only this process opens: a hard link to a file nothing writes, with its
+/// changes in a WAL of its own. Opened without locks (`unix-none`) and in exclusive mode, which keeps
+/// its WAL index in this connection's memory, so it shares nothing with another link to the same
+/// file in this process, as an ordinary layer would. One connection, which every query on the store
+/// shares (`connect`).
+module Private =
+  /// The one connection; disposing it does nothing, so a caller's `use` leaves it open.
+  type Connection(path : string) =
+    inherit SqliteConnection($"Data Source=file:{path}?vfs=unix-none;Pooling=False")
+    override _.Dispose(_ : bool) = ()
+
+    /// Close it.
+    member this.Release() : unit = base.Dispose(true)
+
+  let private hardLink (source : string) (target : string) : unit =
+    let psi = System.Diagnostics.ProcessStartInfo("ln")
+    psi.ArgumentList.Add source
+    psi.ArgumentList.Add target
+    psi.UseShellExecute <- false
+    psi.RedirectStandardError <- true
+    use p = System.Diagnostics.Process.Start psi
+    let err = p.StandardError.ReadToEnd()
+    p.WaitForExit()
+    if p.ExitCode <> 0 then
+      Exception.raiseInternal
+        "could not link a store"
+        [ "file", source; "error", err ]
+
+  /// A connection to a new layer at <param path> over <param file>.
+  let openLayer (file : string) (path : string) : Connection =
+    System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName path)
+    |> ignore<System.IO.DirectoryInfo>
+    for stale in [ path; path + "-wal"; path + "-shm" ] do
+      System.IO.File.Delete stale
+    hardLink file path
+    System.IO.File.WriteAllText(path + "-layer", file)
+    let conn = new Connection(path)
+    conn.Open()
+    // before anything reads it: in exclusive mode the WAL index is kept in memory, not in `-shm`
+    use cmd = conn.CreateCommand()
+    cmd.CommandText <- "PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=OFF"
+    cmd.ExecuteNonQuery() |> ignore<int>
+    neverCheckpoint conn
+    conn
+
+  let private connections =
+    Store.Slot(fun store ->
+      match store.layerOver with
+      | Some file -> openLayer file store.path
+      | None -> Exception.raiseInternal "not a private layer" [ "path", store.path ])
+
+  let connection (store : Store) : Connection = connections.Get store
+
+  /// Close <param store>. Nothing may use it after.
+  let release (store : Store) : unit =
+    match store.layerOver with
+    | Some _ -> (connection store).Release()
+    | None -> ()
+
+/// A connection to <param store>. A store on disk gets one of its own, which the caller disposes; a
+/// private layer (`Private`) has only one, which disposing leaves open.
+let connect (store : Store) : SqliteConnection =
+  match store.layerOver with
+  | Some _ -> Private.connection store
+  | None -> openConnection (connString store)
+
+/// A write transaction on <param conn>, begun in SQL rather than through `BeginTransaction`: a
+/// private layer shares its connection with every query, and a command made without the ADO
+/// transaction could not run on it while one was open. `IMMEDIATE`: the write lock is taken at the
+/// start, so what is read inside is what is written against. Rolled back unless committed.
+[<AllowNullLiteral>]
+type Transaction(conn : SqliteConnection) =
+  let run (sql : string) =
+    use cmd = conn.CreateCommand()
+    cmd.CommandText <- sql
+    cmd.ExecuteNonQuery() |> ignore<int>
+  do run "BEGIN IMMEDIATE"
+
+  member _.Commit() : unit = run "COMMIT"
+
+  member _.Rollback() : unit = run "ROLLBACK"
+
+  interface System.IDisposable with
+    member _.Dispose() =
+      if SQLitePCL.raw.sqlite3_get_autocommit conn.Handle = 0 then run "ROLLBACK"
+
 /// this process's writers to a store queue here, not in SQLite. SQLite's waiters poll (busy handler
 /// up to 100 ms apart, Microsoft.Data.Sqlite's retry 150 ms) and a newcomer tries at once, so under
 /// the parallel tests' stream of short writes a waiter could lose every round for 30 s and fail
 /// with "database is locked". reentrant, so a write inside a turn goes ahead
+///
+/// A private layer's gate is its connection, so no query runs on it while a writer has it.
 module WriteGate =
-  let private gate = Store.Slot(fun _ -> obj ())
+  let private gate =
+    Store.Slot(fun store ->
+      match store.layerOver with
+      | Some _ -> box (Private.connection store)
+      | None -> obj ())
 
   let hold (store : Store) (f : unit -> 'a) : 'a = lock (gate.Get store) f
 
@@ -138,10 +230,14 @@ module DataVersion =
       cmd.Prepare()
       cmd)
 
+  /// A private layer has one connection, so nothing else ever writes it.
   let current (store : Store) : int64 =
     Telemetry.count "sql.dataVersion"
-    let cmd = command.Get store
-    lock cmd (fun () -> cmd.ExecuteScalar() |> unbox<int64>)
+    match store.layerOver with
+    | Some _ -> 0L
+    | None ->
+      let cmd = command.Get store
+      lock cmd (fun () -> cmd.ExecuteScalar() |> unbox<int64>)
 
 
 /// A store file this process may not write.
@@ -190,26 +286,38 @@ module Sql =
 
   let private connection =
     Store.Slot(fun (store : Store) ->
-      let layered = isLayer store.path
-      let props =
-        if layered then
-          Sql.existingConnection (openConnection (connString store))
-        else
-          Sql.connect (connString store) |> initializeConnection store.path
-      let heldOpen =
-        lazy
-          (let conn =
-            openConnection (
-              SqliteConnectionStringBuilder(connString store, Pooling = false)
-                .ToString()
-            )
-           // in WAL mode the shared lock is taken by the first read and kept until close
-           use cmd = conn.CreateCommand()
-           cmd.CommandText <- "PRAGMA user_version"
-           cmd.ExecuteScalar() |> ignore<obj>
-           conn)
-      ({ props = props; layered = layered; layerGate = obj (); heldOpen = heldOpen }
-      : Connection))
+      match store.layerOver with
+      | Some _ ->
+        let conn = Private.connection store
+        ({ props = Sql.existingConnection conn
+           layered = true
+           layerGate = conn
+           heldOpen = lazy (conn :> SqliteConnection) }
+        : Connection)
+      | None ->
+        let layered = isLayer store.path
+        let props =
+          if layered then
+            Sql.existingConnection (openConnection (connString store))
+          else
+            Sql.connect (connString store) |> initializeConnection store.path
+        let heldOpen =
+          lazy
+            (let conn =
+              openConnection (
+                SqliteConnectionStringBuilder(connString store, Pooling = false)
+                  .ToString()
+              )
+             // in WAL mode the shared lock is taken by the first read and kept until close
+             use cmd = conn.CreateCommand()
+             cmd.CommandText <- "PRAGMA user_version"
+             cmd.ExecuteScalar() |> ignore<obj>
+             conn)
+        ({ props = props
+           layered = layered
+           layerGate = obj ()
+           heldOpen = heldOpen }
+        : Connection))
 
   /// A statement on a store: Fumble's props, and the store they run on.
   type SqlProps = { store : Store; props : Fumble.Sql.SqlProps }
@@ -385,14 +493,13 @@ module Sql =
     try
       timedSync store "sql.transactionSync" (fun () ->
         WriteGate.hold store (fun () ->
-          use conn = openConnection (connString store)
+          use conn = connect store
           use pragma = conn.CreateCommand()
           pragma.CommandText <- "PRAGMA busy_timeout=5000;"
           pragma.ExecuteNonQuery() |> ignore<int>
-          use tx = conn.BeginTransaction(deferred = false)
+          use tx = new Transaction(conn)
           let run (sql : string) (ps : List<string * SqliteParameter>) : int =
             use cmd = conn.CreateCommand()
-            cmd.Transaction <- tx
             cmd.CommandText <- sql
             for (name, p) in ps do
               let copy = SqliteParameter(name, p.Value)
