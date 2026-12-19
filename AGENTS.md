@@ -361,6 +361,9 @@ test fails on a new one.
 - Terminal and code samples are images of real runs, made with `scripts/docs/render-terminal`;
   the source text goes only in the image's `alt` and `title` (it shows on hover), never as a
   visible text dump.
+- List lasting changes under **Changes to**: language types, syntax, SQL schema,
+  stored/serialized formats, builtins added/removed, CLI commands and flags, config keys,
+  permissions/effects, the darkc pin. Only the ones that apply.
 - Images live on a `<branch>-shots` branch and are embedded by raw URL.
 - The renderer writes a dark and a light PNG; embed both, so GitHub shows the one matching
   the reader's theme, with `alt` and `title` on the `img`:
