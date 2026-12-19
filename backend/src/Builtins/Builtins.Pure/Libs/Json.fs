@@ -240,35 +240,18 @@ let private caseFieldTypes
   declaredFields
   |> Option.defaultWith (fun () -> fields |> List.map (fun _ -> unknownType))
 
-/// The declared type of a record's field, or an unknown one.
-let private recordFieldType
+/// A record type's declaration and type arguments, when <param typ> is a known record.
+let private recordDecl
   (types : Types)
   (typ : TypeReference)
-  : string -> TypeReference =
+  : (struct (TypeDeclaration.T * NEList<TypeDeclaration.RecordField> * List<TypeReference>)) voption =
   match typ with
   | TCustomType({ resolved = Ok typeName }, typeArgs) ->
     match Types.find types typeName with
     | Some({ definition = TypeDeclaration.Record defs } as decl) ->
-      fun name ->
-        match defs |> NEList.find (fun d -> d.name = name) with
-        | Some d -> Types.substitute decl.typeParams typeArgs d.typ
-        | None -> unknownType
-    | _ -> fun _ -> unknownType
-  | _ -> fun _ -> unknownType
-
-/// A record's field names in the order its type declares them, or None when the type is not
-/// known; JSON objects are written in that order, as a reader of the type expects.
-let private recordFieldOrder
-  (types : Types)
-  (typ : TypeReference)
-  : Option<List<string>> =
-  match typ with
-  | TCustomType({ resolved = Ok typeName }, _) ->
-    match Types.find types typeName with
-    | Some({ definition = TypeDeclaration.Record defs }) ->
-      defs |> NEList.toList |> List.map (fun d -> d.name) |> Some
-    | _ -> None
-  | _ -> None
+      ValueSome(struct (decl, defs, typeArgs))
+    | _ -> ValueNone
+  | _ -> ValueNone
 
 /// A value whose type has a `ToJson` impl. `serialize` writes the one byte `0` for it, at
 /// <c>at</c>, and what the impl returns replaces that.
@@ -430,10 +413,9 @@ and private writeValue
     match RangedInt.valueOf typeName fields with
     | ValueSome n -> w.WriteNumberValue n
     | ValueNone ->
-      let fieldType = recordFieldType types typ
       // See `DDict` above.
-      let field fieldName dval =
-        let t = declared types (fieldType fieldName) dval
+      let field (fieldName : string) (typ : TypeReference) (dval : Dval) =
+        let t = declared types typ dval
         match optionOf types t, dval with
         | Some inner, DEnum(_, _, _, "None", _) when
           not noneAsNull || writesNull types inner
@@ -446,14 +428,26 @@ and private writeValue
           w.WritePropertyName fieldName
           r t dval
       w.writeObject (fun () ->
-        match recordFieldOrder types typ with
-        | Some names when List.length names = RecordFields.count fields ->
-          names
-          |> List.iter (fun name ->
-            match RecordFields.tryFind name fields with
-            | Some dval -> field name dval
-            | None -> raise (CannotSerialize dv))
-        | _ -> fields |> RecordFields.iter field)
+        match recordDecl types typ with
+        // in the order the type declares them, as a reader of the type expects
+        | ValueSome(struct (decl, defs, typeArgs)) when
+          NEList.length defs = RecordFields.count fields
+          ->
+          defs
+          |> NEList.iter (fun def ->
+            let i = RecordFields.indexOf fields.Entries def.name
+            if i < 0 then raise (CannotSerialize dv)
+            let struct (_, dval) = fields.Entries[i]
+            field def.name (Types.substitute decl.typeParams typeArgs def.typ) dval)
+        | ValueSome(struct (decl, defs, typeArgs)) ->
+          fields
+          |> RecordFields.iter (fun name dval ->
+            let t =
+              match defs |> NEList.find (fun d -> d.name = name) with
+              | Some d -> Types.substitute decl.typeParams typeArgs d.typ
+              | None -> unknownType
+            field name t dval)
+        | ValueNone -> fields |> RecordFields.iter (fun name dval -> field name unknownType dval))
 
   // Not supported
   | DApplicable _
