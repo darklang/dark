@@ -30,7 +30,7 @@ let parseJson (s : string) : JsonElement =
 
 
 // serialization
-let writeJsonBytes (f : Utf8JsonWriter -> unit) : byte[] =
+let private writeJsonStream (f : Utf8JsonWriter -> unit) : System.IO.MemoryStream =
   let options =
     new JsonWriterOptions(
       Indented = false,
@@ -43,10 +43,13 @@ let writeJsonBytes (f : Utf8JsonWriter -> unit) : byte[] =
   let w = new Utf8JsonWriter(stream, options)
   f w
   w.Flush()
-  stream.ToArray()
+  stream
 
-let writeJson (f : Utf8JsonWriter -> unit) : string =
-  UTF8.ofBytesUnsafe (writeJsonBytes f)
+// read from the stream's own buffer, skipping the copy `ToArray` makes
+let private streamText (stream : System.IO.MemoryStream) : string =
+  UTF8.utf8EncodingWithExceptions.GetString(stream.GetBuffer(), 0, int stream.Length)
+
+let writeJson (f : Utf8JsonWriter -> unit) : string = streamText (writeJsonStream f)
 
 type Utf8JsonWriter with
 
@@ -1305,11 +1308,12 @@ let private serializeThen
       noneAsNull = noneAsNull
       toJson = toJson
       holes = ResizeArray() }
-  let bytes = writeJsonBytes (fun w -> serialize ctx w typ arg)
+  let stream = writeJsonStream (fun w -> serialize ctx w typ arg)
+  let bytes = if ctx.holes.Count = 0 then [||] else stream.ToArray()
   let rec fill (holes : List<Hole>) (from : int64) (parts : List<string>) : Dval =
     System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match holes with
-    | [] when from = 0L -> next (UTF8.ofBytesUnsafe bytes)
+    | [] when from = 0L -> next (streamText stream)
     | [] ->
       let last = UTF8.ofBytesUnsafe bytes[int from ..]
       next (String.concat "" (List.rev (last :: parts)))
