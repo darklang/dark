@@ -25,10 +25,21 @@ let nearestKey(key: String): Option<String> =
 /// when it starts.
 type Setting =
   { key: String
+
     name: String
+
     group: String
+
     what: String
+
+    /// The settings page's explanation, under the value.
+    note: String
+
+    /// The values the settings page cycles through, or none for typed input.
+    choices: List<String>
+
     byDefault: String
+
     atStart: Bool }
 
 
@@ -45,6 +56,8 @@ let settings(): List<Setting> =
         name = "Worker threads"
         group = "running code"
         what = "Scheduler worker threads"
+        note = "Set how many threads can run Dark code at once."
+        choices = []
         byDefault = "one per core"
         atStart = true }
 
@@ -53,6 +66,8 @@ let settings(): List<Setting> =
         name = "Scheduling policy"
         group = "expert"
         what = "Expert: a Dark fn picking the next process"
+        note = "Name a Dark function that chooses which process runs next."
+        choices = []
         byDefault = "round robin"
         atStart = true }
 
@@ -61,6 +76,8 @@ let settings(): List<Setting> =
         name = "Instructions per process"
         group = "expert"
         what = "Expert: stop a process past this many instructions"
+        note = "Stop a process once it runs more than this many instructions."
+        choices = []
         byDefault = "none"
         atStart = false }
 
@@ -69,6 +86,8 @@ let settings(): List<Setting> =
         name = "Memory per process"
         group = "expert"
         what = "Expert: stop a process past this many bytes allocated"
+        note = "Stop a process once it allocates more than this many bytes."
+        choices = []
         byDefault = "none"
         atStart = false }
 
@@ -77,6 +96,8 @@ let settings(): List<Setting> =
         name = "Spread list work"
         group = "running code"
         what = "Spread list work across idle cores, on or off"
+        note = "Use idle CPU cores to process lists in parallel."
+        choices = [ "off", "on" ]
         byDefault = "on"
         atStart = false }
 
@@ -85,6 +106,8 @@ let settings(): List<Setting> =
         name = "Live view refresh (ms)"
         group = "running code"
         what = "How often the workspace and live views look for a store change, in ms, at least 10"
+        note = "How often to look for edits saved elsewhere, in ms: 10 or more."
+        choices = []
         byDefault = "25"
         atStart = true }
 
@@ -93,6 +116,8 @@ let settings(): List<Setting> =
         name = "Handler time limit (ms)"
         group = "serving and the web"
         what = "serve cancels a handler past this many ms and answers 504; 0 = none"
+        note = "Cancel slower requests with a 504 response. Use 0 for no timeout."
+        choices = []
         byDefault = "30000"
         atStart = false }
 
@@ -101,6 +126,8 @@ let settings(): List<Setting> =
         name = "Connections per host"
         group = "serving and the web"
         what = "How many connections your code's requests keep open to one host at once"
+        note = "Limit simultaneous connections to each host."
+        choices = []
         byDefault = "50"
         atStart = true }
 
@@ -109,6 +136,8 @@ let settings(): List<Setting> =
         name = "Record every run"
         group = "traces"
         what = "Keep a record of every run, on or off"
+        note = "Save run details locally for debugging. This uses disk space."
+        choices = [ "off", "on" ]
         byDefault = "off"
         atStart = false }
 
@@ -117,6 +146,9 @@ let settings(): List<Setting> =
         name = "Reach this machine"
         group = "serving and the web"
         what = "let any grant reach 127.0.0.1, not only one naming it, on or off"
+        note =
+          "Let broad URL grants reach this machine (127.0.0.1). URL permission is still required."
+        choices = [ "off", "on" ]
         byDefault = "off"
         atStart = false }
 
@@ -125,6 +157,8 @@ let settings(): List<Setting> =
         name = "Reach private networks"
         group = "serving and the web"
         what = "let your code reach private network addresses, on or off"
+        note = "Allow access to private networks. URL permission is still required."
+        choices = [ "off", "on" ]
         byDefault = "off"
         atStart = false }
 
@@ -133,14 +167,18 @@ let settings(): List<Setting> =
         name = "Calls kept per trace"
         group = "traces"
         what = "How many calls one trace keeps; past it they are counted, not kept; 0 = all"
+        note = "Count calls past this limit without saving their details. Use 0 for all."
+        choices = []
         byDefault = "10000"
         atStart = false }
 
     Setting
       { key = "trace.keep"
-        name = "Traces kept"
+        name = "Keep recent traces"
         group = "traces"
         what = "How many traces to keep, a served request being one; 0 = all"
+        note = "Keep the newest traces. Use 0 to keep them all."
+        choices = []
         byDefault = "200"
         atStart = false }
 
@@ -149,14 +187,18 @@ let settings(): List<Setting> =
         name = "Trace storage (MB)"
         group = "traces"
         what = "How many MB traces may hold, logs and captured bodies; 0 = all"
+        note = "Limit space for traces, logs and captured bodies. Use 0 for no size limit."
+        choices = []
         byDefault = "256"
         atStart = false }
 
     Setting
       { key = "backups.daily"
-        name = "Daily backup"
+        name = "Daily backups"
         group = "backups"
         what = "Copy the store aside once a day, keeping the newest 3, on or off"
+        note = "Back up the local store daily and keep the three newest copies."
+        choices = [ "off", "on" ]
         byDefault = "on"
         atStart = false }
 
@@ -165,22 +207,28 @@ let settings(): List<Setting> =
         name = "Types in listings"
         group = "display"
         what = "Types in piped `docs signatures` and `view <module>`: names, short or full"
+        note = "Choose how much type detail to show when piping docs or module listings."
+        choices = [ "names", "short", "full" ]
         byDefault = "short"
         atStart = false }
 
     Setting
       { key = "instance.name"
-        name = "Name in the header"
+        name = "Instance name"
         group = "display"
         what = "The name in the header of `dark`'s screen"
+        note = "Shown in the header, on every branch of this instance."
+        choices = []
         byDefault = "this machine's hostname"
         atStart = false }
 
     Setting
       { key = "ai.agent"
-        name = "Agent for \"try with ai\""
+        name = "AI agent"
         group = "AI"
         what = "The agent the tour's \"try with ai\" runs: claude or codex"
+        note = "Choose which agent opens when you try AI in the tour."
+        choices = [ "claude", "codex" ]
         byDefault = "claude"
         atStart = false } ]
 

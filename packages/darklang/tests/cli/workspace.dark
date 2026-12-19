@@ -113,7 +113,7 @@ test groupedTraceRowsKeepTheirIds =
       { id = id
         mark = "✓"
         failed = false
-        ago = "11 hours ago"
+        ago = "11h ago"
         what = "eval  expression"
         input = "expression"
         result = "answer"
@@ -182,11 +182,20 @@ test groupedTraceRowsKeepTheirIds =
 
       Cli.Workspace.runsBehind(moved) |> Test.equal(Some((ref, 2)))
 
-      List.length(only) |> Test.equal(3)
+      List.length(only) |> Test.equal(3) ])
 
-      Cli.Workspace.runAge("just now") |> Test.equal("just now")
 
-      Cli.Workspace.runAge("1 month ago") |> Test.equal("1mo ago") ])
+// The workspace says how old a run or commit is the same short way everywhere.
+test workspaceAgesAreShort =
+  let before(seconds: Int64): String =
+    Cli.RelativeTime.short(DateTime.subtractSeconds(DateTime.now(), seconds))
+
+  Test.all(
+    [ before(5) |> Test.equal("just now")
+      before(130) |> Test.equal("2m ago")
+      before(7300) |> Test.equal("2h ago")
+      before(3 * 86400 + 5) |> Test.equal("3d ago")
+      before(40 * 86400) |> Test.equal("1mo ago") ])
 
 
 // Changed items keep their tree positions. Their ancestors inherit the change category and
@@ -439,9 +448,9 @@ test promptCommitStaysAtThePrompt =
       |> Test.equal(Some(("", Cli.Workspace.Ux.Workspace))) ])
 
 
-// The workspace's empty prompt offers the tour to someone new, then a way past each failure.
-// Checked in a fresh instance with no onboarding records, and the starter set (which instances
-// answer no) unanswered again, so what ran before in this store can't change it.
+// The workspace's empty prompt offers a way past each failure. Checked in a fresh instance with
+// the starter set (which instances answer no) unanswered again, so what ran before in this store
+// can't change it.
 test workspaceNextStep = Instance.withInstance(fun i ->
   GrantSets.unasked(i)
   let out =
@@ -491,13 +500,8 @@ let nextStepChecks(_u: Unit): Test.Result =
         retry = "Me.fetch()" }
 
   Test.all(
-    [ // Nothing recorded yet, so the tour is offered, and ⏎ on the empty prompt would run it.
-      (Cli.Workspace.welcomed(there)).onboarding.workspace.next
-      |> Test.equal(Some(Cli.Workspace.welcome))
-
-      Cli.Workspace.onboardingSuggestion(
-        (offering(Cli.Workspace.welcome)).onboarding)
-      |> Test.equal("tour")
+    [ Cli.Workspace.onboardingSuggestion((offering(grant)).onboarding)
+      |> Test.equal("permissions allow starter")
 
       // A refusal the starter set covers offers the set; another offers its own rule. Either way,
       // the refused line comes after.
@@ -2091,7 +2095,7 @@ test workspaceSettingsPage =
   let find = typeText(opened, "/")
   let advanced = typeText(opened, "a")
   let search = typeText(typeText(advanced, "/"), "privacy")
-  let filtered = typeText(typeText(find, "?"), "TRACE.keep")
+  let filtered = typeText(typeText(typeText(opened, "c"), "/"), "TRACE.keep")
   let editing = typeText(enter(filtered), "500")
   let cancelled = esc(editing)
   let toggle = enter(typeText(find, "backups.daily"))
@@ -2227,6 +2231,9 @@ test workspaceSettingsMouseAndReview =
       Cli.Workspace.settingsReviewLines("remove", "traces", 42)
       |> String.join(" ")
 
+    let recordingOn =
+      LanguageTools.LocalStore.configGet("trace.record") == Some("on")
+
     let search = Cli.Workspace.settingsClicked(opened, page, region, 1, 47)
     let compact = { region with rows = 8 }
     let compactSearch =
@@ -2253,8 +2260,9 @@ test workspaceSettingsMouseAndReview =
 
         Cli.Workspace.settingsListRows(compact) |> Test.equal(1)
 
+        // the confirm screen only says recording changes when it does
         String.contains(removal, "Turn off recording for every run")
-        |> Test.equal(true)
+        |> Test.equal(recordingOn)
 
         click(0) |> Test.equal(Some(page))
 
@@ -2286,7 +2294,7 @@ test workspaceSettingsMouseAndReview =
         |> Test.equal(true)
 
         String.contains(lines, "Turn on recording for every run")
-        |> Test.equal(true) ])
+        |> Test.equal(Bool.not(recordingOn)) ])
 
 
 // Each setting appears on one page and can be found by its key.
@@ -4005,8 +4013,8 @@ test workspaceCtrlYWithoutTests =
       after |> Test.equal(Some("no tests reach maxPowerBits directly")) ])
 
 
-// Ctrl+T opens the trace list even when it's empty. Escape or Ctrl+T closes it.
-test workspaceCtrlTListsTraces =
+// Ctrl+T on a function with no runs says so instead of opening an empty list.
+test workspaceCtrlTWithoutRunsSaysSo =
   let there =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
@@ -4021,9 +4029,6 @@ test workspaceCtrlTListsTraces =
   let ctrl =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 
-  let plain =
-    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
-
   let press(
     s: Cli.Workspace.State,
     key: Cli.Stdin.Key.Key,
@@ -4033,37 +4038,11 @@ test workspaceCtrlTListsTraces =
     | Continue(next) -> next
     | _ -> s
 
-  let listed = press(page, Cli.Stdin.Key.Key.T, ctrl)
-  let first =
-    listed.onboarding.workspace.help
-    |> Option.andThen(fun h -> List.head(h.lines))
-    |> Option.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
-
+  // no runs: ^t says so rather than opening an empty list
+  let pressed = press(page, Cli.Stdin.Key.Key.T, ctrl)
   Test.all(
-    [ (listed.onboarding.workspace.help |> Option.map(fun h -> h.kind))
-      |> Test.equal(Some("traces"))
-
-      (Cli.Workspace.runsPage(listed) |> Option.map(fun((r, _)) -> r.name))
-      |> Test.equal(Some("swap"))
-
-      first
-      |> Test.equal(
-        Some("  no runs yet: call it from the prompt and its traces show here"))
-
-      Option.isNone(
-        (press(
-           listed,
-           Cli.Stdin.Key.Key.Escape,
-           plain)).onboarding.workspace.help)
-      |> Test.equal(true)
-
-      Option.isNone(
-        (press(listed, Cli.Stdin.Key.Key.T, ctrl)).onboarding.workspace.help)
-      |> Test.equal(true)
-
-      // Clicking the empty list message leaves the list open.
-      (Cli.Workspace.pressPanelRow(listed, 80, 0, 4)).onboarding.workspace.help
-      |> Test.equal(listed.onboarding.workspace.help) ])
+    [ Option.isNone(pressed.onboarding.workspace.help) |> Test.equal(true)
+      pressed.message |> Test.equal("no runs yet: call swap from the prompt") ])
 
 
 // Hide the splash screen as soon as the user types or the workspace prints output.
@@ -4106,10 +4085,16 @@ test splashShowsUntilSomethingIsPrinted =
       String.contains(screen(typed, 40), "▸ tour") |> Test.equal(false) ])
 
 
-// Arrow keys wrap around the command list. Enter runs the selected command.
+// ↓ moves through the command list and wraps; ↑ from the first command recalls an earlier line.
+// Enter runs the selected command.
 test splashArrowsPickAndEnterRuns =
-  let start =
+  let opened =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let start =
+    Cli.Workspace.withWorkspace(
+      opened,
+      { opened.onboarding.workspace with history = [ "1 + 2" ] })
 
   let plain =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -4123,13 +4108,22 @@ test splashArrowsPickAndEnterRuns =
     | _ -> s
 
   let down = press(start, Cli.Stdin.Key.Key.DownArrow)
-  let wrapped = press(start, Cli.Stdin.Key.Key.UpArrow)
+  let last =
+    press(press(down, Cli.Stdin.Key.Key.DownArrow), Cli.Stdin.Key.Key.DownArrow)
+
+  let wrapped = press(last, Cli.Stdin.Key.Key.DownArrow)
+  let recalled = press(start, Cli.Stdin.Key.Key.UpArrow)
   let ran = press(down, Cli.Stdin.Key.Key.Enter)
-  let made = press(wrapped, Cli.Stdin.Key.Key.Enter)
+  let made = press(last, Cli.Stdin.Key.Key.Enter)
   Test.all(
     [ Cli.Workspace.splashLine(down) |> Test.equal("docs")
 
-      Cli.Workspace.splashLine(wrapped) |> Test.equal("fn")
+      Cli.Workspace.splashLine(wrapped) |> Test.equal("tour")
+
+      Cli.Workspace.splashLine(press(down, Cli.Stdin.Key.Key.UpArrow))
+      |> Test.equal("tour")
+
+      recalled.onboarding.field.text |> Test.equal("1 + 2")
 
       (ran.onboarding.workspace.browser |> Option.map(fun page -> page.section))
       |> Test.equal(Some(Cli.Workspace.BrowserSection.Documentation))
@@ -4716,3 +4710,229 @@ test slashSearchesOnlyOnAnEmptyLine =
     [ (slash(start)).onboarding.workspace.searching |> Test.equal(true)
       afterTyping.onboarding.workspace.searching |> Test.equal(false)
       afterTyping.onboarding.field.text |> Test.equal("1 /") ])
+
+
+// ── review: footer, keys and commit ──
+
+let reviewModeOf(
+  changes: List<Cli.Workspace.ReviewChange>)
+  : Cli.Workspace.ReviewMode =
+  Cli.Workspace.ReviewMode
+    { changes = changes
+      collapsed = []
+      filter = Cli.Workspace.ReviewFilter.AllChanges
+      testResults = Dict.empty
+      failureView = Cli.Workspace.ReviewFailureView.Closed
+      at = 0
+      conflicts = []
+      commits = []
+      other = None
+      otherLines = []
+      scroll = 0
+      confirming = Cli.Workspace.ReviewAsk.Nothing
+      message = None
+      note = "" }
+
+
+let reviewEditOf(
+  name: String,
+  tests: List<String>)
+  : Cli.Workspace.ReviewChange =
+  Cli.Workspace.ReviewChange
+    { name = name
+      group = Cli.Workspace.ReviewGroup.Separate
+      kind = "fn"
+      change = "edited"
+      was = ""
+      isNew = false
+      followsOnly = false
+      diff = [ "+1" ]
+      diffText = "+1"
+      usedBy = []
+      tests = tests
+      folded = []
+      results = [] }
+
+
+let reviewPressed(
+  s: Cli.Workspace.State,
+  key: Cli.Stdin.Key.Key,
+  char: Option<String>)
+  : Cli.Workspace.State =
+  let plain =
+    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+
+  match Cli.Workspace.handleReviewKey(s, key, plain, char) with
+  | Some(Continue(next)) -> next
+  | _ -> s
+
+
+let reviewOpenWith(mode: Cli.Workspace.ReviewMode): Cli.Workspace.State =
+  let there =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  Cli.Workspace.withReview(there, mode)
+
+
+// The footer keeps esc and ? at 80 columns; the rest of the keys are behind ?.
+test reviewFooterFitsAndKeepsEsc =
+  let footer =
+    Cli.Tui.Text.stripSgr(
+      Cli.Workspace.reviewHints(
+        reviewOpenWith(
+          reviewModeOf([ reviewEditOf("Me.a", [ "Me.Tests.a" ]) ]))))
+
+  let empty =
+    Cli.Tui.Text.stripSgr(
+      Cli.Workspace.reviewHints(reviewOpenWith(reviewModeOf([]))))
+
+  let onCommit =
+    Cli.Tui.Text.stripSgr(
+      Cli.Workspace.reviewHints(
+        reviewOpenWith(
+          { reviewModeOf([ reviewEditOf("Me.a", []) ]) with
+              other = Some(Cli.Workspace.ReviewOther.OnCommit(0)) })))
+
+  Test.all(
+    [ String.contains(footer, "looks good") |> Test.equal(true)
+
+      String.contains(footer, "t run its tests") |> Test.equal(true)
+
+      String.endsWith(footer, "? keys · esc leave") |> Test.equal(true)
+
+      String.displayWidth(footer) <= 77 |> Test.equal(true)
+
+      String.contains(footer, "resize") |> Test.equal(false)
+
+      onCommit
+      |> Test.equal("↑↓ pick · ⏎ all history · c commit · ? keys · esc leave")
+
+      // nothing to commit, so no commit key
+      String.contains(empty, "commit") |> Test.equal(false) ])
+
+
+// ? shows every review key in place of the details, and the next key goes back.
+test reviewQuestionMarkListsKeys =
+  let opened = reviewOpenWith(reviewModeOf([ reviewEditOf("Me.a", []) ]))
+  let asked = reviewPressed(opened, Cli.Stdin.Key.Key.Oem1, Some("?"))
+  let back = reviewPressed(asked, Cli.Stdin.Key.Key.Escape, None)
+  let confirming(s: Cli.Workspace.State): Option<Cli.Workspace.ReviewAsk> =
+    s.onboarding.workspace.review |> Option.map(fun m -> m.confirming)
+
+  Test.all(
+    [ confirming(asked) |> Test.equal(Some(Cli.Workspace.ReviewAsk.Keys))
+
+      // esc closes the keys, not the review
+      confirming(back) |> Test.equal(Some(Cli.Workspace.ReviewAsk.Nothing))
+
+      List.any(Cli.Workspace.reviewKeyRows(), fun((k, _)) -> k == "D")
+      |> Test.equal(true) ])
+
+
+// c with nothing to commit says so instead of doing nothing.
+test reviewCommitOnEmptyDraftSaysSo =
+  let opened = reviewOpenWith(reviewModeOf([]))
+  let pressed = reviewPressed(opened, Cli.Stdin.Key.Key.C, Some("c"))
+  (pressed.onboarding.workspace.review |> Option.map(fun m -> m.note))
+  |> Test.equal(Some("Nothing to commit: the draft is empty."))
+
+
+// Code only with no test rows says nothing about hidden tests, and rows keep their column.
+test reviewCodeOnlyWithNoTestsHidesNothing =
+  let mode = reviewModeOf([ reviewEditOf("Me.a", []) ])
+  let opened = reviewOpenWith(mode)
+  let rowsOf(m: Cli.Workspace.ReviewMode): List<String> =
+    Cli.Workspace.reviewListRows(opened, m, 60)
+    |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+
+  let all = rowsOf(mode)
+  let codeOnly =
+    rowsOf({ mode with filter = Cli.Workspace.ReviewFilter.CodeOnly })
+
+  let rowOf(rows: List<String>): Option<String> =
+    rows |> List.findFirst(fun l -> String.contains(l, "Me.a"))
+
+  Test.all(
+    [ List.any(codeOnly, fun l -> String.contains(l, "hidden"))
+      |> Test.equal(false)
+
+      rowOf(codeOnly) |> Test.equal(rowOf(all)) ])
+
+
+// The splash stays off while a page is open, and its key row fits a narrow screen.
+test splashStaysOffPagesAndFits =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let paged = Cli.Workspace.showTextIn(start, [], "notes", "help", [])
+  let keyRow =
+    (Cli.Workspace.viewAtSize(
+       start,
+       Cli.Tui.Size { width = 80, height = 24 })).rows
+    |> List.map(Cli.Tui.Text.stripSgr)
+    |> List.findFirst(fun l -> String.contains(l, "^k actions"))
+    |> Option.map(String.trimEnd)
+    |> Option.withDefault("")
+
+  Test.all(
+    [ Cli.Workspace.splashShown(start) |> Test.equal(true)
+      Cli.Workspace.splashShown(paged) |> Test.equal(false)
+      keyRow != "" |> Test.equal(true)
+      String.endsWith(keyRow, "·") |> Test.equal(false) ])
+
+
+// Each search starts empty, and a closed search shows no old query.
+test searchStartsFresh =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let searched =
+    Cli.Workspace.withWorkspace(
+      start,
+      { start.onboarding.workspace with
+          search = Cli.UI.TextField.fromText("unused") })
+
+  let again = Cli.Workspace.searchOpened(searched)
+  Test.all(
+    [ again.onboarding.workspace.search.text |> Test.equal("")
+
+      String.contains(
+        Cli.Tui.Text.stripSgr(Cli.Workspace.columnSearchLine(searched, 40)),
+        "unused")
+      |> Test.equal(false) ])
+
+
+// In settings, ? is the keys page as everywhere, and the keys that open a screen open it.
+test settingsLetsScreenKeysThrough =
+  let opened =
+    Cli.Workspace.settingsOpened(
+      Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace))
+
+  let key(
+    ch: Option<String>,
+    k: Cli.Stdin.Key.Key,
+    ctrl: Bool)
+    : Cli.Workspace.State =
+    match Cli.Workspace.handleWorkspaceKey(
+            opened,
+            k,
+            { Cli.Workspace.noModifiers with ctrl = ctrl },
+            ch) with
+    | Some(Continue(next)) -> next
+    | _ -> opened
+
+  let keys = key(Some("?"), Cli.Stdin.Key.Key.Oem1, false)
+  let palette = key(None, Cli.Stdin.Key.Key.K, true)
+  let command = key(Some("c"), Cli.Stdin.Key.Key.C, false)
+  Test.all(
+    [ Option.isNone(keys.onboarding.workspace.settings) |> Test.equal(true)
+
+      Option.isSome(keys.onboarding.workspace.help) |> Test.equal(true)
+
+      Option.isNone(palette.onboarding.workspace.settings) |> Test.equal(true)
+
+      Option.isSome(palette.onboarding.workspace.palette) |> Test.equal(true)
+
+      (command.onboarding.workspace.settings
+       |> Option.map(fun p -> p.showCommand))
+      |> Test.equal(Some(true)) ])

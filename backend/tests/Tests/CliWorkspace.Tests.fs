@@ -2318,7 +2318,8 @@ let private pipeStagesCarryTheirValues =
 
 
 /// A replay re-runs the whole recorded run, so a run past the limits is refused rather than
-/// replayed on a keystroke.
+/// replayed on a keystroke. The time that counts is the time spent in package code: a one-line
+/// eval spends most of its wall clock starting up.
 let private liveValuesStayBounded =
   cliTestWithFreshTraces "live values refuse a run past the limits" (fun target ->
     task {
@@ -2327,8 +2328,13 @@ let private liveValuesStayBounded =
       do! author target "Tests.LiveBound.dec" "(n: Int64): Int64 = (n - 1)"
       let! out = runCli target [ "eval"; "Tests.LiveBound.inc(41)" ]
       Expect.stringContains out "42" "the call ran"
-      // pin the recorded duration: the limits are the point, not how fast this box ran it
-      Sql.query store "UPDATE traces SET duration_ms = 10" |> Sql.executeStatement
+      // pin the recorded times: the limits are the point, not how fast this box ran it
+      let pin (wallMs : int) (codeUs : int) =
+        Sql.query store $"UPDATE traces SET duration_ms = {wallMs}"
+        |> Sql.executeStatement
+        Sql.query store $"UPDATE trace_fns SET total_us = {codeUs}"
+        |> Sql.executeStatement
+      pin 10 10_000
 
       let within (ms : string) (fns : string) =
         $"""match Darklang.LanguageTools.Live.Values.newestRun(Darklang.SCM.Branch.mainBranchId, Darklang.LanguageTools.ProgramTypes.ItemLocation {{ owner = "Tests", modules = ["LiveBound"], name = "inc" }}) with
@@ -2353,6 +2359,14 @@ let private liveValuesStayBounded =
       | other -> failtest $"expected (n, \"\"), got {other}"
       do! expectSkipped "over the time limit" "9" "500"
       do! expectSkipped "over the fn limit" "1000" "0"
+      // a slow start alone does not stop a replay, but a run that looped in builtins does
+      pin 200 1_000
+      match! evalUnder state (within "75" "500") with
+      | RT.DTuple(RT.DInt64 n, RT.DString "", []) ->
+        Expect.isGreaterThan n 0L "a quick run with a slow start is replayed"
+      | other -> failtest $"expected (n, \"\"), got {other}"
+      pin 2000 1_000
+      do! expectSkipped "over the wall clock cap" "75" "500"
     })
 
 

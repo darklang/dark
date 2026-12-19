@@ -33,6 +33,26 @@ let ago(then_: DateTime): String =
     plural(Int64.checkedDivide(seconds, 31536000) |> Result.withDefault(0), "year")
 
 
+/// "just now", "5m ago", "3h ago", "2d ago", "4mo ago", "2y ago": `ago` for a narrow column.
+let short(then_: DateTime): String =
+  let seconds = DateTime.toSeconds(DateTime.now()) - DateTime.toSeconds(then_)
+  let per(n: Int64, unit: String): String =
+    display(Int64.checkedDivide(seconds, n) |> Result.withDefault(0)) + unit + " ago"
+
+  if seconds < 60 then
+    "just now"
+  else if seconds < 3600 then
+    per(60, "m")
+  else if seconds < 86400 then
+    per(3600, "h")
+  else if seconds < 2592000 then
+    per(86400, "d")
+  else if seconds < 31536000 then
+    per(2592000, "mo")
+  else
+    per(31536000, "y")
+
+
 /// The relative form, or the exact stamp when `long` is set.
 let stamp(long: Bool, t: DateTime): String =
   if long then display(t) else ago(t)

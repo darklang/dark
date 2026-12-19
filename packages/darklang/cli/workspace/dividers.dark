@@ -13,40 +13,48 @@ let paneWidth(wanted: Int64, minimum: Int64, cols: Int64, opposite: Int64): Int6
 val paneSizesKey = "workspace.panes"
 
 
+/// Whether the review list hides tests, kept beside the widths.
+val reviewTestsKey = "workspace.reviewTests"
+
+
 let paneSizesLoaded(state: State): State =
-  match LanguageTools.LocalStore.configGet(paneSizesKey) with
-  | Some(text) ->
-    match Json.parse<PaneSizes>(text) with
-    | Ok(sizes) ->
-      withWorkspace(
-        state,
-        { state.onboarding.workspace with
-            treeCols = sizes.tree
-            panelCols = sizes.panel
-            reviewCols = sizes.review
-            reviewFilter =
-              if sizes.hideTests == Some(true) then
-                ReviewFilter.CodeOnly
-              else
-                ReviewFilter.AllChanges })
-    | Error(_) -> state
-  | None -> state
+  let w = state.onboarding.workspace
+  let filter =
+    if LanguageTools.LocalStore.configGet(reviewTestsKey) == Some("hidden") then
+      ReviewFilter.CodeOnly
+    else
+      ReviewFilter.AllChanges
+
+  let sizes =
+    LanguageTools.LocalStore.configGet(paneSizesKey)
+    |> Option.andThen(fun text -> Json.parse<PaneSizes>(text) |> Result.toOption)
+
+  match sizes with
+  | Some(sizes) ->
+    withWorkspace(
+      state,
+      { w with
+          treeCols = sizes.tree
+          panelCols = sizes.panel
+          reviewCols = sizes.review
+          reviewFilter = filter })
+  | None -> withWorkspace(state, { w with reviewFilter = filter })
 
 
 let paneSizesKept(state: State): State =
   let w = state.onboarding.workspace
-  let sizes =
-    PaneSizes
-      { tree = w.treeCols
-        panel = w.panelCols
-        review = w.reviewCols
-        hideTests = Some(w.reviewFilter == ReviewFilter.CodeOnly) }
-
+  let sizes = PaneSizes { tree = w.treeCols, panel = w.panelCols, review = w.reviewCols }
   match Json.checkedSerialize<PaneSizes>(sizes) with
   | Ok(text) ->
     let _ = LanguageTools.LocalStore.configSet(paneSizesKey, text)
     state
   | Error(_) -> state
+
+
+let reviewFilterKept(state: State): State =
+  let hidden = state.onboarding.workspace.reviewFilter == ReviewFilter.CodeOnly
+  let _ = LanguageTools.LocalStore.configSet(reviewTestsKey, if hidden then "hidden" else "shown")
+  state
 
 
 /// Clamp for this frame only, so a wider terminal restores the preferred widths.

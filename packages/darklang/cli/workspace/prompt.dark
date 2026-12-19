@@ -307,6 +307,14 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
       Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ")
       + Cli.UI.Colors.boldText("y")
       + Cli.UI.Colors.dimText(" commits · any other key leaves it a draft")
+    else if Option.isSome(o.workspace.settings) then
+      // settings has the keyboard: no cursor here
+      Cli.UI.Colors.dimText("› ")
+      + Cli.UI.TextField.renderMaybeFocused(
+        o.field,
+        Cli.UI.Focus.Unfocused,
+        "",
+        onboardingFieldWidth(inner))
     else
       Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ")
       + Cli.UI.TextField.renderInline(o.field, onboardingFieldWidth(inner))
@@ -338,7 +346,7 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
             inner.cols))
 
         Cli.UI.Layout.at(inner, promptRow, 0, prompt)
-        renderSplash(state, region, inner, promptRow) ])
+        renderSplash(state, inner, promptRow) ])
 
   match treeRegion with
   | Some(tree) ->

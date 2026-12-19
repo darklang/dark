@@ -268,8 +268,7 @@ type Divider =
 type PaneSizes =
   { tree: Option<Int64>
     panel: Option<Int64>
-    review: Option<Int64>
-    hideTests: Option<Bool> }
+    review: Option<Int64> }
 
 
 /// How much of the body the workspace's side panel covers.
@@ -518,8 +517,13 @@ type ReviewChange =
 /// What review is asking before it discards.
 type ReviewAsk =
   | Nothing
+
   | DiscardIt
+
   | DiscardAll
+
+  /// Every review key, in place of the details; any key closes it.
+  | Keys
 
 
 /// Cursor position when a conflict or commit is selected.
@@ -590,7 +594,7 @@ type ReviewMode =
 
     scroll: Int64
 
-    /// Pending discard confirmation.
+    /// A pending discard confirmation, or the keys list.
     confirming: ReviewAsk
 
     /// Commit message field, present while entering a message.

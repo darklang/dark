@@ -215,7 +215,7 @@ let launch(cliState: AppState, _args: List<String>, startIn: Ux, layout: ScreenL
     let state = initialStateFrom(branchId, cliState.accountID, instanceName, draft)
     let state = paneSizesLoaded(switchUx(withLayout(state, layout), startIn))
     // only reached with a terminal, so scripts and agents never see the hint
-    let state = if startIn == Ux.Workspace then welcomed(tourHinted(state)) else state
+    let state = if startIn == Ux.Workspace then tourHinted(state) else state
 
     // Launching is what enters the alternate screen and paints the first frame; from here on the renderer
     // diffs, so a keystroke rewrites the rows that changed rather than clearing and repainting.

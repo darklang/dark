@@ -1,8 +1,23 @@
 module Darklang.Cli.Workspace
 
-/// Skip housekeeping commits and commits left empty after a package reload.
+/// Skip housekeeping commits (archives, package reloads) and commits left empty.
 let commitShown(c: SCM.Commits.Commit): Bool =
-  Bool.not(c.housekeeping) && SCM.PackageOps.opCountIn(c.hash) > 0
+  // a package reload records the whole tree, not work anyone did
+  Bool.not(c.housekeeping)
+  && c.message != "package reload (baseline)"
+  && SCM.PackageOps.opCountIn(c.hash) > 0
+
+
+/// The first <param n> of <param commits> that <fn commitShown> keeps, checking no more than that.
+let commitsShown(commits: List<SCM.Commits.Commit>, n: Int64): List<SCM.Commits.Commit> =
+  match commits with
+  | _ when n <= 0 -> []
+  | [] -> []
+  | [c, ...rest] ->
+    if commitShown(c) then
+      List.prepend(commitsShown(rest, n - 1), c)
+    else
+      commitsShown(rest, n)
 
 
 /// Identify each row by its hash. Show the age and message in the list and the hash in the details.
@@ -10,7 +25,7 @@ let commitRow(c: SCM.Commits.Commit): BodyItem =
   let message = if c.message == "" then "(no message)" else Text.oneLineAt(120, c.message)
   BodyItem
     { name = c.hash
-      desc = Text.padEndToWidth(commitAgoShort(c), 5) + message
+      desc = Text.padEndToWidth(commitAgo(c), 9) + message
       kind = "commit"
       isModule = false }
 
@@ -22,11 +37,7 @@ let browserRows(branchId: Uuid, section: BrowserSection): List<BodyItem> =
     BodyItem { name = id, desc = label, kind = kind, isModule = false }
 
   match section with
-  | History ->
-    SCM.Commits.recent(60)
-    |> List.filter(fun c -> commitShown(c))
-    |> List.take(30)
-    |> List.map(fun c -> commitRow(c))
+  | History -> commitsShown(SCM.Commits.recent(60), 30) |> List.map(fun c -> commitRow(c))
   | Conflicts ->
     SCM.Conflicts.pending(branchId)
     |> List.map(fun c ->

@@ -58,22 +58,22 @@ let reviewSourceOf(lines: List<Diff.DiffLine>): List<String> =
 /// Dim the label when only a dependency changed.
 let reviewChangeTag(change: String): String =
   match change with
-  | "new" -> Cli.UI.Colors.colorize("\e[38;5;114m", "new")
-  | "edited" -> Cli.UI.Colors.colorize("\e[38;5;179m", "edited")
-  | "renamed" -> Cli.UI.Colors.colorize("\e[38;5;117m", "renamed")
+  | "new" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeNew, "new")
+  | "edited" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeEdited, "edited")
+  | "renamed" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeRenamed, "renamed")
   | "removed" -> Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "removed")
   | "followed" -> Cli.UI.Colors.dimText("follows")
-  | "restored" -> Cli.UI.Colors.colorize("\e[38;5;117m", "restored")
+  | "restored" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeRenamed, "restored")
   | other -> Cli.UI.Colors.dimText(other)
 
 
 /// Use the same change symbols as `dark status`. Renames and restores count as edits.
 let reviewChangeMark(change: String): String =
   match change with
-  | "new" -> Cli.UI.Colors.colorize("\e[38;5;114m", "+")
-  | "edited" -> Cli.UI.Colors.colorize("\e[38;5;179m", "~")
-  | "renamed" -> Cli.UI.Colors.colorize("\e[38;5;179m", "~")
-  | "restored" -> Cli.UI.Colors.colorize("\e[38;5;179m", "~")
+  | "new" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeNew, "+")
+  | "edited" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeEdited, "~")
+  | "renamed" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeEdited, "~")
+  | "restored" -> Cli.UI.Colors.colorize(Cli.UI.Colors.changeEdited, "~")
   | "removed" -> Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "-")
   | _ -> Cli.UI.Colors.dimText(">")
 
@@ -82,13 +82,13 @@ let reviewChangeMark(change: String): String =
 let reviewKindGlyph(kind: String): String =
   let ink =
     match String.toLowercase(kind) with
-    | "fn" -> "\e[38;5;183m"
-    | "function" -> "\e[38;5;183m"
-    | "type" -> "\e[38;5;151m"
-    | "value" -> "\e[38;5;218m"
-    | "val" -> "\e[38;5;218m"
-    | "trait" -> "\e[38;5;153m"
-    | _ -> "\e[38;5;250m"
+    | "fn" -> Cli.UI.Colors.kindFn
+    | "function" -> Cli.UI.Colors.kindFn
+    | "type" -> Cli.UI.Colors.kindType
+    | "value" -> Cli.UI.Colors.kindValue
+    | "val" -> Cli.UI.Colors.kindValue
+    | "trait" -> Cli.UI.Colors.kindTrait
+    | _ -> Cli.UI.Colors.kindOther
 
   Cli.UI.Colors.colorize(ink, changeIcon(kind))
 
@@ -192,9 +192,7 @@ let reviewOpened(state: State): State =
   let conflicts = browserRows(state.branchId, BrowserSection.Conflicts)
   // Review shows commits on this branch. History includes all branches.
   let commits =
-    SCM.PackageOps.commitsOnBranch(state.branchId, 30)
-    |> List.filter(fun c -> commitShown(c))
-    |> List.take(reviewCommitsShown)
+    commitsShown(SCM.PackageOps.commitsOnBranch(state.branchId, 30), reviewCommitsShown)
     |> List.map(fun c -> commitRow(c))
 
   let other = if List.isEmpty(conflicts) then None else Some(ReviewOther.OnConflict(0))
@@ -229,13 +227,64 @@ let reviewOtherLines(state: State, mode: ReviewMode): List<String> =
   match mode.other with
   | Some(OnConflict(i)) ->
     match List.getAt(mode.conflicts, i) with
-    | Some(row) -> outputOf(state, "conflicts", [ "show", row.name ])
+    | Some(row) -> reviewConflictLines(state.branchId, row.name)
     | None -> []
   | Some(OnCommit(i)) ->
     match List.getAt(mode.commits, i) with
     | Some(row) -> commitLines(state.branchId, row.name)
     | None -> []
   | None -> []
+
+
+/// Both sides of a conflict as code, named by the keys that keep them.
+let reviewConflictLines(branchId: Uuid, id: String): List<String> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  match SCM.Conflicts.pending(branchId) |> List.findFirst(fun c -> c.id == id) with
+  | None -> [ dim("That conflict is settled.") ]
+  | Some(c) ->
+    let binding = SCM.Conflicts.aboutABinding(c.kind)
+    let what = if binding then "two versions" else "two wordings of its " + c.part
+    let why =
+      match c.reason with
+      | "later-origin-ts" -> "the later edit"
+      | "edit-over-followed" -> "the edit, over a version that only followed one"
+      | "tie-break-by-hash" -> "a tie-break, as both were made at once"
+      | other -> other
+
+    let side(cand: SCM.Conflicts.Candidate): List<String> =
+      let ours = cand.side == "local"
+      let label = if ours then "ours" else "theirs"
+
+      let from = if ours || cand.author == "" then "" else dim(" · from " + cand.author)
+
+      let inUse =
+        if cand.hash == c.autoResolvedTo then
+          Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " · in use now")
+        else
+          ""
+
+      let body =
+        if cand.removed then
+          dim("removes the name")
+        else if binding then
+          Conflicts.renderItem(branchId, c.itemType, cand.hash, c.name)
+        else
+          cand.text
+
+      List.concat(
+        [ "", Cli.UI.Colors.boldText(label) + from + inUse ],
+        String.splitOnNewline(String.trimEnd(body)) |> List.map(fun l -> "  " + l))
+
+    List.flatten(
+      [ [ Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "⚠ ")
+          + Cli.UI.Colors.boldText(SCM.Conflicts.fqn(c.owner, c.modules, c.name))
+          + dim("  " + what) ]
+
+        c.candidates
+        |> List.map(side)
+        |> List.flatten
+
+        [ "", dim("In use by " + why + ". o or t keeps a side, a keeps what is in use.") ] ])
 
 
 let reviewFilterToggled(state: State, mode: ReviewMode): State =
@@ -247,7 +296,7 @@ let reviewFilterToggled(state: State, mode: ReviewMode): State =
 
   let at = reviewSelection(mode.changes, filter, mode.at)
   let next = { mode with filter = filter, at = at, scroll = 0, note = "" }
-  paneSizesKept(
+  reviewFilterKept(
     withWorkspace(
       state,
       { state.onboarding.workspace with reviewFilter = filter, review = Some(next) }))
@@ -334,7 +383,25 @@ let reviewRefreshed(state: State): State =
           Some(ReviewOther.OnConflict(i))
         | _ -> if Option.isSome(picked) then None else fresh.other
 
-      let kept = reviewReveal({ fresh with collapsed = mode.collapsed, other = other }, at)
+      // results stay, except for tests reaching a change whose code moved since they ran
+      let moved =
+        fresh.changes
+        |> List.filter(fun c ->
+          Bool.not(
+            List.any(mode.changes, fun was -> was.name == c.name && was.diffText == c.diffText)))
+        |> List.map(fun c -> c.tests)
+        |> List.flatten
+
+      let still = reviewTestNames(fresh)
+      let results =
+        Dict.filter(mode.testResults, fun(name, _) ->
+          List.contains(still, name) && Bool.not(List.contains(moved, name)))
+
+      let kept =
+        reviewReveal(
+          { reviewResults(fresh, results) with collapsed = mode.collapsed, other = other },
+          at)
+
       withWorkspace(
         reopened,
         { reopened.onboarding.workspace with
@@ -514,7 +581,7 @@ let reviewCommitted(state: State, mode: ReviewMode, message: String): State =
 /// Prompt for a commit message below the list.
 let reviewAsksMessage(state: State, mode: ReviewMode): State =
   if List.isEmpty(mode.changes) then
-    state
+    withReview(state, { mode with note = "Nothing to commit: the draft is empty." })
   else
     withReview(state, { mode with message = Some(Cli.UI.TextField.empty), note = "" })
 
@@ -739,7 +806,7 @@ let handleReviewKey(
     | None ->
       if mode.confirming != ReviewAsk.Nothing then
         // Only y or Y confirms a discard.
-        if keyChar != Some("y") && keyChar != Some("Y") then
+        if mode.confirming == ReviewAsk.Keys || keyChar != Some("y") && keyChar != Some("Y") then
           continue(
             withWorkspace(
               state,
@@ -757,6 +824,8 @@ let handleReviewKey(
         | _ when mode.failureView != ReviewFailureView.Closed ->
           continue(reviewFailureKey(state, mode, key, keyChar))
         | Escape -> continue(reviewClosed(state))
+        | _ when keyChar == Some("?") ->
+          continue(withReview(state, { mode with confirming = ReviewAsk.Keys }))
         | _ when keyChar == Some("v") -> continue(reviewFailuresToggled(state, mode))
         | _ when keyChar == Some("h") -> continue(browserOpened(state, BrowserSection.History))
         | _ when keyChar == Some("f") -> continue(reviewFilterToggled(state, mode))
@@ -796,6 +865,7 @@ let handleReviewKey(
             | None -> continue(opened)
           | _, Some("c") -> continue(reviewAsksMessage(state, mode))
           | _ -> continue(state)
+        | _ when keyChar == Some("c") -> continue(reviewAsksMessage(state, mode))
         | _ when mode.at >= List.length(mode.changes) -> continue(state)
         | LeftArrow | RightArrow -> continue(reviewGroupKey(state, mode, key))
         | Enter ->
@@ -817,7 +887,6 @@ let handleReviewKey(
               withWorkspace(
                 state,
                 { workspace with review = Some({ mode with confirming = ReviewAsk.DiscardAll }) }))
-          | Some("c") -> continue(reviewAsksMessage(state, mode))
           | Some("a") -> continue(reviewAllMarked(state, mode))
           | Some("t") ->
             let names =
@@ -1005,7 +1074,7 @@ let reviewListRows(
       List.flatten(
         [ [ plain(
               Cli.UI.Colors.colorize(Cli.UI.Colors.pink, " ⚠ Conflicts")
-              + dim(" · " + display(conflictCount) + " to settle before a commit")) ]
+              + dim(" · " + display(conflictCount) + " picked automatically, check")) ]
 
           mode.conflicts
           |> List.indexedMap(fun(i, c) ->
@@ -1042,7 +1111,7 @@ let reviewListRows(
 
       let (indent, tail) =
         match c.group with
-        | _ when mode.filter == ReviewFilter.CodeOnly -> (" ", "")
+        | _ when mode.filter == ReviewFilter.CodeOnly -> ("   ", "")
         | WithTests(n) when List.contains(mode.collapsed, c.name) ->
           (" ▸ ", dim(" · " + Text.plural(n, "test")))
         | WithTests(_) -> (" ▾ ", "")
@@ -1078,8 +1147,8 @@ let reviewListRows(
 
   let summary = reviewSummary(mode, listCols)
   let filterLines =
-    if mode.filter == ReviewFilter.CodeOnly then
-      let hidden = count - List.length(visible)
+    let hidden = count - List.length(visible)
+    if mode.filter == ReviewFilter.CodeOnly && hidden > 0 then
       [ dim(" Code only · " + Text.plural(hidden, "test") + " hidden") ]
     else
       []
@@ -1103,7 +1172,29 @@ let reviewListRows(
           Cli.UI.Colors.boldText(" commit " + display(picked) + " reviewed")
           + dim(" · " + display(count - picked) + " stay")
 
-      [ "", said, " › " + Cli.UI.TextField.renderInline(field, max(4, listCols - 4)) ]
+      let failing =
+        Dict.values(mode.testResults)
+        |> List.flatten
+        |> Review.failing
+        |> List.length
+
+      let warnings =
+        List.flatten(
+          [ if failing > 0 then
+              [ traceNote(" ✗ " + Text.plural(failing, "test") + " failing") ]
+            else
+              []
+
+            if conflictCount > 0 then
+              [ Cli.UI.Colors.colorize(
+                  Cli.UI.Colors.pink,
+                  " ⚠ " + Text.plural(conflictCount, "conflict") + " not checked yet") ]
+            else
+              [] ])
+
+      List.concat(
+        [ "", said ],
+        List.append(warnings, " › " + Cli.UI.TextField.renderInline(field, max(4, listCols - 4))))
     | None ->
       if mode.confirming == ReviewAsk.DiscardAll then
         [ ""
@@ -1228,6 +1319,13 @@ let renderReview(
   let rightLines =
     match state.onboarding.workspace.edit, mode.other, List.getAt(mode.changes, mode.at) with
     | Some(_), _, _ -> []
+    | None, _, _ when mode.confirming == ReviewAsk.Keys ->
+      reviewKeyRows()
+      |> List.map(fun((k, what)) ->
+        Frame.keyChip(k)
+        + (String.checkedRepeat(" ", max(1, 14 - String.displayWidth(k)))
+           |> Result.withDefault(" "))
+        + what)
     | None, _, _ when mode.failureView != ReviewFailureView.Closed ->
       reviewFailurePane(mode, detail)
     | None, Some(_), _ -> mode.otherLines |> List.drop(mode.scroll)
@@ -1236,8 +1334,10 @@ let renderReview(
       [ dim("Only tests changed. Press f to show them.") ]
     | None, None, None -> [ dim("Nothing to review: everything is committed.") ]
 
+  let keysHint = Frame.keyChip("?") + dim(" keys")
   List.flatten(
     [ Cli.UI.Layout.clearRegion(region)
+      Cli.UI.Layout.at(region, 0, max(0, region.cols - 8), keysHint)
       if pinned == "" then
         []
       else
@@ -1367,88 +1467,84 @@ let handleReviewMouse(
 
 
 let reviewHints(state: State): String =
+  let review = state.onboarding.workspace.review
   let (typing, selected) =
-    match state.onboarding.workspace.review with
+    match review with
     | Some(mode) -> (Option.isSome(mode.message), List.getAt(mode.changes, mode.at))
     | None -> (false, None)
 
-  let review = state.onboarding.workspace.review
   let other = review |> Option.andThen(fun mode -> mode.other)
-  let codeOnly =
-    review
-    |> Option.map(fun m -> m.filter == ReviewFilter.CodeOnly)
-    |> Option.withDefault(false)
-
-  let testKeys =
+  let commit =
     match review with
-    | Some(m) when Bool.not(List.isEmpty(m.changes)) ->
-      [ ("f", if codeOnly then "show tests" else "hide tests"), ("T", "run all affected") ]
+    | Some(m) when Bool.not(List.isEmpty(m.changes)) -> [ ("c", "commit") ]
     | _ -> []
 
   let view =
     Option.map(review, fun m -> m.failureView) |> Option.withDefault(ReviewFailureView.Closed)
 
+  let keysUp =
+    review
+    |> Option.map(fun m -> m.confirming == ReviewAsk.Keys)
+    |> Option.withDefault(false)
+
   if view != ReviewFailureView.Closed then
     reviewFailureHints(view)
   else if typing then
     Frame.formatHints([ ("type", "the commit's message"), ("⏎", "commit"), ("esc", "back") ])
+  else if keysUp then
+    Frame.formatHints([ ("any key", "back to the review") ])
   else
-    match other with
-    | Some(OnConflict(_)) ->
-      Frame.formatHints(
-        [ ("↑↓", "pick")
-          ("o", "keep ours")
-          ("t", "keep theirs")
-          ("a", "acknowledge")
-          ("PgUp/PgDn", "scroll")
-          ("esc", "leave") ])
-    | Some(OnCommit(_)) ->
-      Frame.formatHints(
-        List.concat(
-          [ ("↑↓", "pick"), ("⏎", "all history"), ("c", "commit"), ("esc", "leave") ],
-          testKeys))
-    | None -> reviewChangeHints(selected, state.onboarding.workspace.reviewFilter, testKeys)
+    let pairs =
+      match other with
+      | Some(OnConflict(_)) ->
+        [ ("↑↓", "pick"), ("o", "keep ours"), ("t", "keep theirs"), ("a", "acknowledge") ]
+      | Some(OnCommit(_)) -> List.concat([ ("↑↓", "pick"), ("⏎", "all history") ], commit)
+      | None -> reviewChangeHints(selected, commit)
+
+    Frame.formatHints(List.concat(pairs, [ ("?", "keys"), ("esc", "leave") ]))
 
 
+/// The few keys the footer has room for; ? lists the rest.
 let reviewChangeHints(
   selected: Option<ReviewChange>,
-  filter: ReviewFilter,
-  testKeys: List<(String * String)>)
-  : String =
+  commit: List<(String * String)>)
+  : List<(String * String)> =
   match selected with
-  | None ->
-    Frame.formatHints(
-      List.concat(testKeys, [ ("↑↓", "pick"), ("h", "all history"), ("esc", "leave") ]))
+  | None -> [ ("↑↓", "pick"), ("h", "all history") ]
   | Some(change) ->
     let run =
-      if change.kind != "test" then
-        [ ("t", "tests") ]
-      else if List.isEmpty(change.tests) then
+      if List.isEmpty(change.tests) then
         []
+      else if change.kind == "test" then
+        [ ("t", "run it") ]
       else
-        [ ("t", "run test") ]
+        [ ("t", "run its tests") ]
 
-    let group =
-      match change.group with
-      | _ when filter == ReviewFilter.CodeOnly -> []
-      | WithTests(_) -> [ ("←→", "fold/open") ]
-      | UnderChange(_) -> [ ("←", "parent") ]
-      | Separate -> []
+    List.flatten([ [ ("↑↓", "pick"), ("⏎", "looks good") ], run, commit ])
 
-    Frame.formatHints(
-      List.flatten(
-        [ [ ("↑↓", "pick"), ("⏎", "looks good") ]
-          run
-          testKeys
-          group
-          [ ("c", "commit"), ("e", "edit") ]
-          [ ("⌥⇧←→", "resize") ]
-          [ ("d", "discard")
-            ("a", if filter == ReviewFilter.CodeOnly then "mark code" else "mark all")
-            ("D", "discard all")
-            ("h", "all history")
-            ("PgUp/PgDn", "scroll")
-            ("esc", "leave") ] ]))
+
+/// Every review key, for ? on the review and for the keys page.
+let reviewKeyRows(): List<(String * String)> =
+  [ ("↑↓", "pick a conflict, change or commit")
+    ("⏎", "looks good: mark it and go on")
+    ("space", "mark or unmark it without moving")
+    ("a", "mark everything shown, or clear the marks")
+    ("t", "run its tests")
+    ("T", "run every test the draft affects")
+    ("f", "hide or show tests in the list")
+    ("←→", "fold or open a change's tests")
+    ("v", "browse failed cases, then ⏎ to inspect one")
+    ("tab", "in a failure, switch between the test and related code")
+    ("←→", "in a failure, cycle through related declarations")
+    ("e", "edit it")
+    ("d", "discard it, after asking")
+    ("D", "discard everything uncommitted, after asking")
+    ("c", "commit what is marked, or everything")
+    ("o t a", "on a conflict: keep ours, keep theirs or acknowledge")
+    ("h", "commit history")
+    ("PgUp PgDn", "scroll the details")
+    ("alt+shift+←→", "move the edge between the list and the details")
+    ("esc ^r", "leave") ]
 
 
 /// Refresh draft information after a confirmation that may have changed it.

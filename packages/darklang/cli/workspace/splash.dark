@@ -48,16 +48,11 @@ val splashMarkSmall =
     ".b......pp." ]
 
 
-/// Logo colours.
-val splashPurple = "\e[38;2;143;94;161m"
-
-
-val splashBlue = "\e[38;2;109;116;197m"
-
-
 /// Draw two pixels in one terminal cell using a full or half block.
 let splashCell(top: Char, bottom: Char): String =
-  let ink(pixel: Char): String = if pixel == 'b' then splashBlue else splashPurple
+  let ink(pixel: Char): String =
+    if pixel == 'b' then Cli.UI.Colors.logoBlue else Cli.UI.Colors.logoPurple
+
   match top == '.', bottom == '.' with
   | true, true -> " "
   | false, true -> Cli.UI.Colors.colorize(ink(top), "▀")
@@ -108,6 +103,7 @@ let splashShown(state: State): Bool =
   let w = o.workspace
   state.ux == Ux.Workspace
   && Bool.not(isExperiment(state))
+  && Bool.not(panelUp(state))
   && List.isEmpty(o.log)
   && o.field.text == ""
   && o.confirm == ""
@@ -137,33 +133,29 @@ let splashLine(state: State): String =
   | None -> "tour"
 
 
-/// Highlight the selected command and align its description to the right if it fits.
+/// Highlight the selected command and align its description to the right. Descriptions show on
+/// every row or on none.
 let splashItemText(i: Int64, pick: Int64, cols: Int64): String =
   let (line, why) = List.getAt(splashItems, i) |> Option.withDefault(("", ""))
   let picked = i == pick
   let lead = if picked then Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "▸ ") else "  "
   let name = if picked then Cli.UI.Colors.boldText(line) else line
   let used = 2 + String.displayWidth(line)
-  let whyShown = if cols - used - 2 >= String.displayWidth(why) then why else ""
+  let widest =
+    splashItems
+    |> List.map(fun((l, w)) -> String.displayWidth(l) + String.displayWidth(w))
+    |> List.fold(0, fun(a, b) -> max(a, b))
+
+  let whyShown = if cols - 4 >= widest then why else ""
   let gap = max(1, cols - used - String.displayWidth(whyShown))
   let text = lead + name + String.padEnd("", ' ', gap) + Cli.UI.Colors.dimText(whyShown)
   if picked then withShade(backgroundShade, text, cols) else text
 
 
-/// Use the same layout for drawing and clicks. Centre the commands below the prompt
-/// and beside any open panel. On short screens, drop the logo before the keyboard hints.
-let splashRows(
-  state: State,
-  region: Cli.UI.Layout.Region,
-  inner: Cli.UI.Layout.Region,
-  promptRow: Int64)
-  : List<SplashRow> =
-  let cols =
-    if panelUp(state) then
-      min(inner.cols, (panelRegion(state, region)).left - inner.left - 1)
-    else
-      inner.cols
-
+/// Use the same layout for drawing and clicks. Centre the commands below the prompt. On short
+/// screens, drop the logo before the keyboard hints.
+let splashRows(state: State, inner: Cli.UI.Layout.Region, promptRow: Int64): List<SplashRow> =
+  let cols = inner.cols
   let width = min(cols, splashListCols)
   if Bool.not(splashShown(state)) || width < 20 then
     []
@@ -177,19 +169,28 @@ let splashRows(
     let mark(pixels: List<String>): List<(String * Int64 * Option<Int64>)> =
       splashMarkRows(pixels) |> List.map(fun l -> centred(l))
 
-    let label = (Cli.UI.Colors.dimText("  Start here   ↑↓ choose · ⏎ runs it"), listLeft, None)
+    let label =
+      (
+        Cli.Tui.Text.clipMarked(
+          Cli.UI.Colors.dimText("  Start here   ↑↓ choose · ⏎ runs it"),
+          width),
+        listLeft,
+        None)
+
     let items =
       splashItems
       |> List.indexedMap(fun(i, _) -> (splashItemText(i, pick, width), listLeft, Some(i)))
 
     let keys =
       centred(
-        Frame.formatHints(
-          [ ("^k", "actions")
-            ("/", "search")
-            ("^p", "packages")
-            ("^r", "review")
-            ("?", "every key") ]))
+        Frame.fitFormatted(
+          Frame.formatHints(
+            [ ("^k", "actions")
+              ("/", "search")
+              ("^p", "packages")
+              ("^r", "review")
+              ("?", "every key") ]),
+          cols))
 
     let rest = List.flatten([ [ label ], items, [ blank, keys ] ])
     let large = List.flatten([ mark(splashMarkLarge), [ blank ], rest ])
@@ -217,11 +218,10 @@ let splashRows(
 
 let renderSplash(
   state: State,
-  region: Cli.UI.Layout.Region,
   inner: Cli.UI.Layout.Region,
   promptRow: Int64)
   : List<Cli.UI.Layout.Span> =
-  splashRows(state, region, inner, promptRow)
+  splashRows(state, inner, promptRow)
   |> List.map(fun r -> Cli.UI.Layout.at(inner, r.row, r.col, r.text))
   |> List.flatten
 
@@ -236,7 +236,7 @@ let splashClicked(
   let (_shown, _guidance, promptRow) = onboardingLayout(state, inner)
   match cellIn(inner, ev) with
   | Some((row, column)) ->
-    splashRows(state, body, inner, promptRow)
+    splashRows(state, inner, promptRow)
     |> List.findFirst(fun r -> r.row == row && column >= r.col && column < r.col + r.cols)
     |> Option.andThen(fun r -> r.item)
     |> Option.andThen(fun i -> List.getAt(splashItems, i))

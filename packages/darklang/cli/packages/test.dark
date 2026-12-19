@@ -842,6 +842,9 @@ let finishTest(
     | _, RuntimeFailed(_) -> ()
     | Some(context), _ when isCacheable(finished.test, finished.cacheSafe) ->
       storeOutcome(context, finished.test.hash, finished.outcome)
+    // never reused, so stored even from outside the runner: views show the latest failure
+    | Some(context), Failed(_) when mayCache(finished.test) ->
+      storeOutcome(context, finished.test.hash, finished.outcome)
     | _ -> ()
 
   let tests =

@@ -107,7 +107,8 @@ let private internalKeys =
     "permissions.grants"
     "permissions.starter"
     "onboarding"
-    "workspace.panes" ]
+    "workspace.panes"
+    "workspace.reviewTests" ]
 
 /// Scratch keys for tests. Nothing in the product reads a key under this prefix.
 let private testPrefix = "test."
@@ -139,7 +140,7 @@ let check
       "http.private"
       "exec.spread"
       "exec.spreadPredict" ]
-  let wholeNumber () = Error $"{key} takes a whole number (0 = none), not {value}"
+  let wholeNumber () = Error $"{key} takes a whole number, not {value}"
   if value = "" && List.contains key settings then
     Error $"{key} needs a value; `dark config unset {key}` goes back to the default"
   elif List.contains key int32Keys then
