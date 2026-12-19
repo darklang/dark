@@ -247,7 +247,10 @@ let private caseFieldTypes
 let private recordDecl
   (types : Types)
   (typ : TypeReference)
-  : (struct (TypeDeclaration.T * NEList<TypeDeclaration.RecordField> * List<TypeReference>)) voption =
+  : (struct (TypeDeclaration.T *
+    NEList<TypeDeclaration.RecordField> *
+    List<TypeReference>)) voption
+  =
   match typ with
   | TCustomType({ resolved = Ok typeName }, typeArgs) ->
     match Types.find types typeName with
@@ -451,7 +454,8 @@ and private writeValue
               | Some d -> Types.substitute decl.typeParams typeArgs d.typ
               | None -> unknownType
             field name t dval)
-        | ValueNone -> fields |> RecordFields.iter (fun name dval -> field name unknownType dval))
+        | ValueNone ->
+          fields |> RecordFields.iter (fun name dval -> field name unknownType dval))
 
   // Not supported
   | DApplicable _
@@ -1151,7 +1155,11 @@ let parse
               | ValueNone, None ->
                 raiseError (ParseError.RecordMissingField(def.name, pathSoFar))
               | ValueSome field, Some inner ->
-                optionField typ inner (JsonPath.Part.Field def.name :: pathSoFar) field
+                optionField
+                  typ
+                  inner
+                  (JsonPath.Part.Field def.name :: pathSoFar)
+                  field
               | ValueSome field, None ->
                 convert typ (JsonPath.Part.Field def.name :: pathSoFar) field
             entries[i] <- struct (def.name, converted)
@@ -1325,8 +1333,10 @@ let private serializeThen
         let before = UTF8.ofBytesUnsafe bytes[int from .. int hole.at - 1]
         let written = writeJson (fun w -> writeTree w tree)
         fill rest (hole.at + 1L) (written :: before :: parts))
-  if ctx.holes.Count = 0 then next (streamText stream)
-  else fill (List.ofSeq ctx.holes) 0L []
+  if ctx.holes.Count = 0 then
+    next (streamText stream)
+  else
+    fill (List.ofSeq ctx.holes) 0L []
 
 /// <param root> read as <param typ>, handed to <param next> once each `FromJson` impl it
 /// reaches has answered. A read that reaches an impl not yet asked starts over with its

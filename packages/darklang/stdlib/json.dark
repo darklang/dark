@@ -5,7 +5,7 @@ module Darklang.Stdlib.Json
 /// record field is left out: `{"host":"a1","cpu":38.5}`.
 /// Record fields are written in the order the type declares them; dict keys are sorted.
 let serialize(value: 'a): String =
-  serializeWith<'a>(Options.defaults(), value)
+  Builtin.jsonSerialize<'a>(Options.defaults(), value)
 
 
 /// Serializes a Dark value to a JSON string, as <param options> say.
