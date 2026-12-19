@@ -27,7 +27,11 @@ export class Tests implements vscode.Disposable {
   private items = new Map<string, vscode.TestItem>();
   private tests = new Set<string>();
 
-  constructor(private client: () => LanguageClient | undefined) {
+  // <param apart>: owners whose tests run from their own row, not in a run of everything.
+  constructor(
+    private client: () => LanguageClient | undefined,
+    private apart: string[] = [],
+  ) {
     this.controller.resolveHandler = async (item) => {
       // a run from a lens may have loaded the owners already; replacing them would orphan
       // what is loaded under them
@@ -52,6 +56,7 @@ export class Tests implements vscode.Disposable {
       .map((e) => {
         const owner = this.controller.createTestItem(e.name, e.name);
         owner.canResolveChildren = true;
+        if (this.apart.includes(e.name)) owner.description = "not in Run All here: run it from this row";
         this.items.set(e.name, owner);
         return owner;
       });
@@ -107,7 +112,7 @@ export class Tests implements vscode.Disposable {
     if (!c) return;
     const roots: vscode.TestItem[] = [];
     if (request.include) roots.push(...request.include);
-    else this.controller.items.forEach((i) => roots.push(i));
+    else this.controller.items.forEach((i) => this.apart.includes(i.id) || roots.push(i));
     for (const r of roots) if (r.canResolveChildren) await this.load(r);
 
     const leaves: vscode.TestItem[] = [];
@@ -122,7 +127,7 @@ export class Tests implements vscode.Disposable {
     const run = this.controller.createTestRun(request);
     leaves.forEach((t) => run.started(t));
     try {
-      const filters = request.include ? request.include.map((i) => i.id) : [];
+      const filters = request.include ? request.include.map((i) => i.id) : this.apart.length ? roots.map((i) => i.id) : [];
       const result: { tests: Result[] } = await c.sendRequest(
         "workspace/executeCommand",
         { command: "dark.runTests", arguments: filters },

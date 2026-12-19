@@ -882,6 +882,77 @@ let finishTest(
       results = results }
 
 
+/// A test's result without running it, when a cached pass may stand in for a run.
+let cachedResult(
+  options: RunOptions,
+  cache: Option<CacheContext>,
+  item: LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>,
+  cacheSafe: Bool)
+  : Option<FinishedTest> =
+  if options.force then
+    None
+  else
+    match cache with
+    | Some(context) when mayCache(item.entity) ->
+      match storedOutcome(context, item.entity.hash) with
+      | Some(outcome) when isPassed(outcome) && isCacheable(item.entity, cacheSafe) ->
+        Some(
+          FinishedTest
+            { name = shownName(item)
+              test = item.entity
+              cacheSafe = cacheSafe
+              outcome = outcome
+              wasCached = true
+              inProcess = false
+              ms = 0 })
+      | _ -> None
+    | _ -> None
+
+
+/// Run one test now.
+let runOne(
+  run: LanguageTools.PackageManager.Test.Run,
+  branchId: Uuid,
+  options: RunOptions,
+  item: LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>)
+  : FinishedTest =
+  // Progress, not a result: stderr, so the answer on stdout is the PASS/FAIL lines and the verdict.
+  if Bool.not(options.brief) then printErrorLine($"Running: {shownName(item)}")
+  let started = DateTime.__monotonicMilliseconds()
+  let outcome = runFresh(run, branchId, item)
+  // Asked after the run: a test stopped at an `Impure` call ran again in a worker.
+  let placement = LanguageTools.PackageManager.Test.placement(item.entity.hash)
+  FinishedTest
+    { name = shownName(item)
+      test = item.entity
+      cacheSafe = placement == LanguageTools.PackageManager.Test.Placement.Runner
+      outcome = outcome
+      wasCached = false
+      inProcess = placement != LanguageTools.PackageManager.Test.Placement.Worker
+      ms = DateTime.__monotonicMilliseconds() - started }
+
+
+/// Run the tests one after another in this thread: a browser tab has only the one.
+let runInTurn(
+  run: LanguageTools.PackageManager.Test.Run,
+  branchId: Uuid,
+  options: RunOptions,
+  cache: Option<CacheContext>,
+  remaining:
+    List<
+      (LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest> *
+       Bool)>,
+  counts: Counts)
+  : Counts =
+  List.fold(remaining, counts, fun(counts, (item, cacheSafe)) ->
+    let finished =
+      match cachedResult(options, cache, item, cacheSafe) with
+      | Some(f) -> f
+      | None -> runOne(run, branchId, options, item)
+
+    finishTest(cache, options, counts, finished))
+
+
 /// Run up to `jobs` tests at once. Start the next whenever one finishes.
 /// Wait for all tests before closing the shared snapshot. A test the analysis
 /// proves pure runs inside this process; the rest get a worker and a store copy.
@@ -900,30 +971,8 @@ let runSelected(
   : Counts =
   match remaining with
   | [(item, cacheSafe), ...rest] when List.length(running) < options.jobs ->
-    let cachedResult =
-      if options.force then
-        None
-      else
-        match cache with
-        | Some(context) when mayCache(item.entity) ->
-          match storedOutcome(context, item.entity.hash) with
-          | Some(outcome) when isPassed(outcome) && isCacheable(item.entity, cacheSafe) ->
-            Some(outcome)
-          | _ -> None
-        | _ -> None
-
-    match cachedResult with
-    | Some(outcome) ->
-      let finished =
-        FinishedTest
-          { name = shownName(item)
-            test = item.entity
-            cacheSafe = cacheSafe
-            outcome = outcome
-            wasCached = true
-            inProcess = false
-            ms = 0 }
-
+    match cachedResult(options, cache, item, cacheSafe) with
+    | Some(finished) ->
       runSelected(
         run,
         branchId,
@@ -933,35 +982,8 @@ let runSelected(
         running,
         finishTest(cache, options, counts, finished))
     | None ->
-      // Progress, not a result: stderr, so the answer on stdout is the PASS/FAIL lines and the verdict.
-      if Bool.not(options.brief) then printErrorLine($"Running: {shownName(item)}")
-      let runOne(): FinishedTest =
-        let started = DateTime.__monotonicMilliseconds()
-        let outcome = runFresh(run, branchId, item)
-        // Asked after the run: a test stopped at an `Impure` call ran again in a worker.
-        let placement = LanguageTools.PackageManager.Test.placement(item.entity.hash)
-        FinishedTest
-          { name = shownName(item)
-            test = item.entity
-            cacheSafe = placement == LanguageTools.PackageManager.Test.Placement.Runner
-            outcome = outcome
-            wasCached = false
-            inProcess = placement != LanguageTools.PackageManager.Test.Placement.Worker
-            ms = DateTime.__monotonicMilliseconds() - started }
-
-      // A browser tab has one thread, so its tests run one after another, here.
-      if Cli.OS.inBrowser() then
-        runSelected(
-          run,
-          branchId,
-          options,
-          cache,
-          rest,
-          running,
-          finishTest(cache, options, counts, runOne()))
-      else
-        let handle = Exec.spawn(runOne)
-        runSelected(run, branchId, options, cache, rest, List.prepend(running, handle), counts)
+      let handle = Exec.spawn(fun () -> runOne(run, branchId, options, item))
+      runSelected(run, branchId, options, cache, rest, List.prepend(running, handle), counts)
   | _ ->
     if List.isEmpty(running) then
       counts
@@ -1131,7 +1153,12 @@ let runCounted(
   let initial =
     Counts { passed = 0, failed = 0, cached = 0, ran = 0, isolated = 0, timings = [], results = [] }
 
-  let counts = runSelected(run, branchId, options, cacheContext(branchId), cacheSafe(), [], initial)
+  let counts =
+    if Cli.OS.inBrowser() then
+      runInTurn(run, branchId, options, cacheContext(branchId), cacheSafe(), initial)
+    else
+      runSelected(run, branchId, options, cacheContext(branchId), cacheSafe(), [], initial)
+
   let couldCache = cacheSafe() |> List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
   (counts, couldCache)
 
