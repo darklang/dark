@@ -57,8 +57,6 @@ Darklang.Stdlib.List.Tests.filter	darkc rejects a match the interpreter runs wit
 Darklang.Stdlib.List.Tests.filterMap	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.List.Tests.fold	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.List.Tests.partition	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.Option.Tests.mapWithDefault	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.Regex.Tests.codepointRangeIsExact	darkc uses its own older copy of a definition the test uses
 Darklang.Stdlib.Regex.Tests.invalidUnicodeMatch	the compiled program computes a different result
-Darklang.Stdlib.Result.Tests.mapWithDefault	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.String.Tests.slugify	the compiled program computes a different result
