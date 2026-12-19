@@ -345,6 +345,39 @@ let private boundDeps (bounds : List<PT.Bound>) : List<Dependency> =
   bounds |> List.collect (fun b -> traitRefDeps b.trait_)
 
 
+/// Field-by-field equality for `distinct`: what F#'s structural equality decides, without its
+/// generic dispatch on every field.
+type private SameDependency() =
+  interface System.Collections.Generic.IEqualityComparer<Dependency> with
+    member _.Equals(a, b) =
+      let (Hash x) = a.hash
+      let (Hash y) = b.hash
+      System.String.Equals(x, y)
+      && a.itemKind.Equals b.itemKind
+      && (match a.location, b.location with
+          | None, None -> true
+          | Some l, Some m ->
+            System.String.Equals(l.name, m.name)
+            && System.String.Equals(l.owner, m.owner)
+            && l.modules.Length = m.modules.Length
+            && List.forall2
+              (fun (p : string) q -> System.String.Equals(p, q))
+              l.modules
+              m.modules
+          | _ -> false)
+    member _.GetHashCode d =
+      let (Hash x) = d.hash
+      match d.location with
+      | Some l -> System.HashCode.Combine(x, l.name)
+      | None -> x.GetHashCode()
+
+/// <param deps> without repeats, first of each kept: `List.distinct`, which a cold start's fold ran
+/// for every item it wrote, through structural hashing.
+let private distinct (deps : List<Dependency>) : List<Dependency> =
+  let seen = System.Collections.Generic.HashSet<Dependency>(SameDependency())
+  deps |> List.filter seen.Add
+
+
 /// Extract all references from a function definition
 let extractFromFn (fn : PT.PackageFn.PackageFn) : List<Dependency> =
   // Deduplicate references
@@ -356,19 +389,19 @@ let extractFromFn (fn : PT.PackageFn.PackageFn) : List<Dependency> =
     @ [ TypeRef fn.returnType ]
   )
   @ boundDeps fn.bounds
-  |> List.distinct
+  |> distinct
 
 
 /// Extract all references from a value definition
 let extractFromValue (value : PT.PackageValue.PackageValue) : List<Dependency> =
   extract (Expr value.body :: (value.typ |> Option.map TypeRef |> Option.toList))
-  |> List.distinct
+  |> distinct
 
 
 /// Everything a test's body refers to. Nothing can refer to a test, so a
 /// test only ever depends on things; it is never a dependency itself.
 let extractFromTest (test : PT.PackageTest.PackageTest) : List<Dependency> =
-  extract [ Expr test.body ] |> List.distinct
+  extract [ Expr test.body ] |> distinct
 
 
 /// Extract all references from a type definition
@@ -384,7 +417,7 @@ let extractFromType (typ : PT.PackageType.PackageType) : List<Dependency> =
       |> List.collect (fun case ->
         case.fields |> List.map (fun field -> TypeRef field.typ))
 
-  extract roots @ boundDeps typ.declaration.bounds |> List.distinct
+  extract roots @ boundDeps typ.declaration.bounds |> distinct
 
 
 /// A trait references the types in its method signatures, its supertraits, and the
@@ -399,7 +432,7 @@ let extractFromTrait (t : PT.Trait.Trait) : List<Dependency> =
   extract roots
   @ boundDeps t.bounds
   @ (t.methods |> NEList.toList |> List.collect (fun m -> boundDeps m.bounds))
-  |> List.distinct
+  |> distinct
 
 
 /// An impl references its trait (this edge is how a trait finds its impls), its self
@@ -411,4 +444,4 @@ let extractFromImpl (i : PT.TraitImpl.TraitImpl) : List<Dependency> =
      |> List.collect (fun (_, nr) ->
        extractFromNameResolution nr PT.ItemKind.Fn PackageItem.fnPackageHash))
   @ boundDeps i.bounds
-  |> List.distinct
+  |> distinct
