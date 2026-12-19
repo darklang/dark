@@ -46,26 +46,37 @@ let tests(branchId: Uuid, prefix: List<String>): Json =
   |> Json.Array
 
 
+/// Whether `dark.runTests` also says how the run went as a message.
+type Report =
+  | AsMessage
+
+  /// An editor running a batch at a time shows its own.
+  | Quietly
+
+
 /// `dark.runTests`: run the tests <param names> select, as `dark test run` does, and say how they
-/// went. The result is `test run --json`'s.
-let runTests(branchId: Uuid, names: List<String>): Result<Json, String> =
+/// went as <param report> asks. The result is `test run --json`'s.
+let runTests(branchId: Uuid, names: List<String>, report: Report): Result<Json, String> =
   match cliJson(branchId, "test", List.concat([ "run", "--json" ], names)) with
   | Ok(result) ->
     let count(key: String): Int64 = Lsp.Read.int(result, [ key ]) |> Option.withDefault(0)
     let failed = count("failed")
     let passed = count("passed")
-    if failed > 0 then
-      let first =
-        Lsp.Read.list(result, [ "tests" ])
-        |> List.findFirst(fun t -> Lsp.Read.string(t, [ "status" ]) != Some("passed"))
-        |> Option.andThen(fun t -> Lsp.Read.string(t, [ "name" ]))
-        |> Option.withDefault("")
+    match report with
+    | Quietly -> ()
+    | AsMessage ->
+      if failed > 0 then
+        let first =
+          Lsp.Read.list(result, [ "tests" ])
+          |> List.findFirst(fun t -> Lsp.Read.string(t, [ "status" ]) != Some("passed"))
+          |> Option.andThen(fun t -> Lsp.Read.string(t, [ "name" ]))
+          |> Option.withDefault("")
 
-      Lsp.showMessage(
-        Lsp.MessageKind.Problem,
-        $"{display(failed)} failed, {display(passed)} passed: {first}")
-    else
-      Lsp.showMessage(Lsp.MessageKind.Note, $"{display(passed)} passed")
+        Lsp.showMessage(
+          Lsp.MessageKind.Problem,
+          $"{display(failed)} failed, {display(passed)} passed: {first}")
+      else
+        Lsp.showMessage(Lsp.MessageKind.Note, $"{display(passed)} passed")
 
     Ok(result)
   | Error(e) -> Error(e)
@@ -196,7 +207,8 @@ val commandNames = [ "dark.runTests", "dark.approve", "dark.setSecret", "dark.re
 let runCommand(session: Session, name: String, args: List<Json>): Result<Json, String> =
   let branchId = session.state.branchId
   match name, stringArgs(args) with
-  | "dark.runTests", names -> runTests(branchId, names)
+  | "dark.runTests", ["--quiet", ...names] -> runTests(branchId, names, Report.Quietly)
+  | "dark.runTests", names -> runTests(branchId, names, Report.AsMessage)
   | "dark.approve", [fn, rules] -> say($"dark permissions approve --for {fn} '{rules}'")
   | "dark.setSecret", [secret] -> say($"dark secrets set {secret}")
   | "dark.review", [] -> review(branchId, None)

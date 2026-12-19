@@ -885,7 +885,10 @@ let finishTest(
       results = results }
 
 
-/// A test's result without running it, when a cached pass may stand in for a run.
+/// A test's result without running it, when a cached pass may stand in for a run. A pass is
+/// stored only from a run that ended placed `Runner` (<fn finishTest>): it reached no `Impure`
+/// builtin, so the same code gives the same pass. The key covers the test's code and what it
+/// calls, the runtime, the branch and its result type, so a stored pass is reused as it is.
 let cachedResult(
   options: RunOptions,
   cache: Option<CacheContext>,
@@ -898,7 +901,7 @@ let cachedResult(
     match cache with
     | Some(context) when mayCache(item.entity) ->
       match storedOutcome(context, item.entity.hash) with
-      | Some(outcome) when isPassed(outcome) && isCacheable(item.entity, cacheSafe) ->
+      | Some(outcome) when isPassed(outcome) ->
         Some(
           FinishedTest
             { name = shownName(item)

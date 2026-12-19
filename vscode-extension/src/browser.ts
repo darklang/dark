@@ -7,7 +7,7 @@ import { LanguageClient } from "vscode-languageclient/browser";
 import { nameOf, openItem, terminalLinks, testsOfActive, updateRunnable } from "./commands";
 import { DarkFileSystem, showTraces, showView, TraceDocuments, ViewDocuments } from "./fs";
 import { Changes, pickBranch } from "./scm";
-import { Tests } from "./tests";
+import { Result, Tests } from "./tests";
 import { PackagesTree } from "./tree";
 import { DarkTree, perform } from "./ui";
 
@@ -18,12 +18,18 @@ interface Runtime {
   run(argv: string[]): Promise<{ output: string; code: string }>;
   lsp(body: string): Promise<string>;
   save(): Promise<unknown>;
+  // A copy of the store's files, for a test worker; how many times the store was written to.
+  exportStore(): Promise<Record<string, Uint8Array>>;
+  generation(): number;
+  wrote(): void;
+  keepTestResults(json: string): Promise<unknown>;
 }
 
 // ---- the runtime ----
 
 // VS Code starts a nested worker as a classic script, so ext-worker.js loads the module worker.
-function startRuntime(siteBase: string, onStatus: (s: string) => void): Runtime {
+// A runtime worker, as `call(name, ...args)`.
+function startWorker(siteBase: string, onStatus: (s: string) => void) {
   const worker = new Worker(new URL("ext-worker.js", siteBase).href);
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   let nextId = 0;
@@ -42,6 +48,11 @@ function startRuntime(siteBase: string, onStatus: (s: string) => void): Runtime 
       pending.set(id, { resolve, reject });
       worker.postMessage({ id, call: name, args });
     });
+  return { worker, call };
+}
+
+function startRuntime(siteBase: string, onStatus: (s: string) => void): Runtime {
+  const { call } = startWorker(siteBase, onStatus);
   const booted = call("boot", { base: siteBase, fresh: false, back: null });
 
   // One thing at a time: the runtime runs one, a save must follow the command it keeps, and a
@@ -63,7 +74,62 @@ function startRuntime(siteBase: string, onStatus: (s: string) => void): Runtime 
       return { output: res.slice(0, i).replace(/\x1b\[[0-9;]*[A-Za-z]/g, ""), code: res.slice(i + 7, -1) };
     });
   const lsp = (body: string) => inTurn(async () => (await call("LspStep", body)) as string);
-  return { booted, run, lsp, save: () => call("save") };
+  let writes = 0;
+  return {
+    booted,
+    run: (argv) => {
+      writes++;
+      return run(argv);
+    },
+    lsp,
+    save: () => call("save"),
+    exportStore: () => inTurn(async () => (await call("exportStore")) as Record<string, Uint8Array>),
+    generation: () => writes,
+    wrote: () => void writes++,
+    keepTestResults: (json) => inTurn(() => call("KeepTestResults", json)),
+  };
+}
+
+// ---- tests, in a worker of their own ----
+
+// Tests run in a second runtime worker against a copy of the store, so the language server's
+// worker never waits on them. A stop ends the worker; the next run starts another. What it finds
+// is kept in the tab's store, so the next run reuses each pass whose test has not changed.
+function testWorker(siteBase: string, runtime: Runtime) {
+  let current: { call: Call; worker: Worker; copied: number } | undefined;
+  const ready = async () => {
+    const generation = runtime.generation();
+    if (!current) {
+      const files = await runtime.exportStore();
+      const { worker, call } = startWorker(siteBase, () => {});
+      await call("bootCopy", { base: siteBase, files });
+      current = { worker, call, copied: generation };
+    } else if (current.copied !== generation) {
+      await current.call("putFiles", await runtime.exportStore());
+      current.copied = generation;
+    }
+    return current;
+  };
+  return async (names: string[], token: vscode.CancellationToken): Promise<{ tests: Result[] }> => {
+    const w = await ready();
+    const stop = token.onCancellationRequested(() => {
+      w.worker.terminate();
+      if (current === w) current = undefined;
+    });
+    try {
+      const out = (await Promise.race([
+        w.call("RunCommand", ["test", "run", "--json", ...names]),
+        new Promise((_, reject) => token.onCancellationRequested(() => reject(new Error("stopped")))),
+      ])) as string;
+      await runtime.keepTestResults((await w.call("TestResults")) as string);
+      return JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
+    } catch (e) {
+      console.warn(`[dark] tests: a batch failed: ${e}`);
+      throw e;
+    } finally {
+      stop.dispose();
+    }
+  };
 }
 
 // ---- the language server, one message at a time ----
@@ -93,6 +159,7 @@ function startClient(runtime: Runtime, terminal: Terminal, tests: Tests, onStore
       for (const message of frames(out)) channel.port2.postMessage(message);
       // the store is kept in the tab's own storage after anything that may have written to it
       if (["dark/fs/write", "dark/fs/delete", "dark/fs/rename", "workspace/executeCommand"].includes(data.method)) {
+        runtime.wrote();
         await runtime.save();
         onStoreChanged();
       }
@@ -250,8 +317,8 @@ export function activate(context: vscode.ExtensionContext) {
   const viewDocs = new ViewDocuments(() => client);
   const tree = new PackagesTree(() => client);
   const changes = new Changes(() => client);
-  // The tab runs one thing at a time, so Run All runs your tests; the bundled ones run from their row.
-  const tests = new Tests(() => client, ["Darklang"]);
+  // the tab runs tests one after another, so smaller batches show progress sooner
+  const tests = new Tests(() => client, testWorker(siteBase, runtime), 20);
   const views = new Map(
     [
       ["darklangReview", "review"],

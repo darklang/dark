@@ -71,3 +71,16 @@ let put (store : Store) (key : Key) (outcome : string) : unit =
      DO UPDATE SET outcome_json = excluded.outcome_json"
   |> Sql.parameters (("outcome", Sql.string outcome) :: keyParams key)
   |> Sql.executeStatement
+
+/// Every stored result, with its key: a browser tab's test worker hands them to the tab's store.
+let all (store : Store) : List<Key * string> =
+  Sql.query
+    store
+    "SELECT test_hash, runtime_hash, branch_id, result_type_hash, outcome_json
+     FROM package_test_results"
+  |> Sql.executeRows (fun read ->
+    ({ test = read.string "test_hash"
+       runtime = read.string "runtime_hash"
+       branch = read.string "branch_id"
+       resultType = read.string "result_type_hash" },
+     read.string "outcome_json"))

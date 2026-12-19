@@ -282,6 +282,36 @@ async function boot({ base, fresh, back }) {
   return { restored: restoreOutcome, notice };
 }
 
+// ---- A test worker ----
+//
+// The editor runs tests in a second worker, so the language server's never waits on them. It runs
+// against a copy of this worker's store (`exportStore`), saves nothing, and gives its results back
+// to be kept here (`TestResults`, `KeepTestResults`).
+function exportStore() {
+  const files = {};
+  for (const [path, bytes] of Object.entries(liveFiles("/.darklang", {}))) files[path] = bytes.slice();
+  return files;
+}
+
+function putFiles(files) {
+  for (const [path, bytes] of Object.entries(files)) {
+    let dir = "";
+    for (const part of path.split("/").slice(1, -1)) { dir += "/" + part; try { fs().mkdir(dir); } catch (e) {} }
+    fs().writeFile(path, bytes);
+  }
+}
+
+async function bootCopy({ base, files }) {
+  const runtime = await dotnet.create();
+  FS = runtime.Module.FS;
+  dotnetExports = (await runtime.getAssemblyExports("Darklang.Wasm")).Exports;
+  await runtime.runMain();
+  putFiles(files);
+  const manifest = await (await fetch(new URL("store.json", base))).json();
+  await dotnetExports.Boot(new URL(manifest.file, base).href);
+  return true;
+}
+
 self.onmessage = async ({ data: { id, call, args } }) => {
   try {
     let value;
@@ -289,6 +319,9 @@ self.onmessage = async ({ data: { id, call, args } }) => {
     else if (call === "save") value = await save();
     // A file for a command to read, as `edit <name> <file>` does when the editor saves.
     else if (call === "writeFile") value = FS.writeFile(args[0], args[1]);
+    else if (call === "exportStore") { const files = exportStore(); return self.postMessage({ id, value: files }, Object.values(files).map((b) => b.buffer)); }
+    else if (call === "bootCopy") value = await (booted ||= bootCopy(args[0]));
+    else if (call === "putFiles") value = putFiles(args[0]);
     else value = await dotnetExports[call](...args);
     post({ id, value });
   } catch (e) {

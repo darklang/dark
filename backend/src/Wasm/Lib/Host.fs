@@ -812,6 +812,34 @@ module Cli =
   /// it to wait on, so the host keeps it and hands it each message.
   let mutable private lspLoop : Option<RT.Dval> = None
 
+  /// The test result cache, as JSON rows: a tab's test worker runs tests against a copy of the
+  /// store, and the tab's own store keeps what it found (`KeepTestResults`).
+  let TestResults () : string =
+    use stream = new System.IO.MemoryStream()
+    use w = new System.Text.Json.Utf8JsonWriter(stream)
+    w.WriteStartArray()
+    for (k, outcome) in LibDB.TestResults.all store do
+      w.WriteStartArray()
+      for v in [ k.test; k.runtime; k.branch; k.resultType; outcome ] do
+        w.WriteStringValue(v)
+      w.WriteEndArray()
+    w.WriteEndArray()
+    w.Flush()
+    System.Text.Encoding.UTF8.GetString(stream.ToArray())
+
+  /// Keep results from <fn TestResults>; how many.
+  let KeepTestResults (json : string) : int =
+    use doc = System.Text.Json.JsonDocument.Parse(json)
+    let rows =
+      [ for row in doc.RootElement.EnumerateArray() ->
+          [| for v in row.EnumerateArray() -> v.GetString() |] ]
+    for r in rows do
+      LibDB.TestResults.put
+        store
+        { test = r[0]; runtime = r[1]; branch = r[2]; resultType = r[3] }
+        r[4]
+    rows.Length
+
   /// One JSON-RPC message from the editor in, and everything the server sends because of it out,
   /// framed (`Content-Length`), as the CLI's stdout would carry it.
   let LspStep (body : string) : Task<string> =
