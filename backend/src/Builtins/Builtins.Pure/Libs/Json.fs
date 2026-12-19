@@ -30,7 +30,7 @@ let parseJson (s : string) : JsonElement =
 
 
 // serialization
-let writeJsonBytes (f : Utf8JsonWriter -> unit) : byte[] =
+let private writeJsonStream (f : Utf8JsonWriter -> unit) : System.IO.MemoryStream =
   let options =
     new JsonWriterOptions(
       Indented = false,
@@ -43,10 +43,13 @@ let writeJsonBytes (f : Utf8JsonWriter -> unit) : byte[] =
   let w = new Utf8JsonWriter(stream, options)
   f w
   w.Flush()
-  stream.ToArray()
+  stream
 
-let writeJson (f : Utf8JsonWriter -> unit) : string =
-  UTF8.ofBytesUnsafe (writeJsonBytes f)
+// read from the stream's own buffer, skipping the copy `ToArray` makes
+let private streamText (stream : System.IO.MemoryStream) : string =
+  UTF8.utf8EncodingWithExceptions.GetString(stream.GetBuffer(), 0, int stream.Length)
+
+let writeJson (f : Utf8JsonWriter -> unit) : string = streamText (writeJsonStream f)
 
 type Utf8JsonWriter with
 
@@ -240,35 +243,21 @@ let private caseFieldTypes
   declaredFields
   |> Option.defaultWith (fun () -> fields |> List.map (fun _ -> unknownType))
 
-/// The declared type of a record's field, or an unknown one.
-let private recordFieldType
+/// A record type's declaration and type arguments, when <param typ> is a known record.
+let private recordDecl
   (types : Types)
   (typ : TypeReference)
-  : string -> TypeReference =
+  : (struct (TypeDeclaration.T *
+    NEList<TypeDeclaration.RecordField> *
+    List<TypeReference>)) voption
+  =
   match typ with
   | TCustomType({ resolved = Ok typeName }, typeArgs) ->
     match Types.find types typeName with
     | Some({ definition = TypeDeclaration.Record defs } as decl) ->
-      fun name ->
-        match defs |> NEList.find (fun d -> d.name = name) with
-        | Some d -> Types.substitute decl.typeParams typeArgs d.typ
-        | None -> unknownType
-    | _ -> fun _ -> unknownType
-  | _ -> fun _ -> unknownType
-
-/// A record's field names in the order its type declares them, or None when the type is not
-/// known; JSON objects are written in that order, as a reader of the type expects.
-let private recordFieldOrder
-  (types : Types)
-  (typ : TypeReference)
-  : Option<List<string>> =
-  match typ with
-  | TCustomType({ resolved = Ok typeName }, _) ->
-    match Types.find types typeName with
-    | Some({ definition = TypeDeclaration.Record defs }) ->
-      defs |> NEList.toList |> List.map (fun d -> d.name) |> Some
-    | _ -> None
-  | _ -> None
+      ValueSome(struct (decl, defs, typeArgs))
+    | _ -> ValueNone
+  | _ -> ValueNone
 
 /// A value whose type has a `ToJson` impl. `serialize` writes the one byte `0` for it, at
 /// <c>at</c>, and what the impl returns replaces that.
@@ -279,7 +268,7 @@ type Writing =
     types : Types
     noneAsNull : bool
     /// The `ToJson` impl for a value, when its type has one.
-    toJson : Dval -> Hash voption
+    toJson : (Dval -> Hash voption) voption
     holes : ResizeArray<Hole>
   }
 
@@ -305,7 +294,8 @@ let rec serialize
   let impl =
     match dv with
     | DRecord _
-    | DEnum _ when (optionOf ctx.types typ).IsNone -> ctx.toJson dv
+    | DEnum _ when ctx.toJson.IsSome && (optionOf ctx.types typ).IsNone ->
+      ctx.toJson.Value dv
     | _ -> ValueNone
   match impl with
   | ValueSome impl ->
@@ -430,10 +420,9 @@ and private writeValue
     match RangedInt.valueOf typeName fields with
     | ValueSome n -> w.WriteNumberValue n
     | ValueNone ->
-      let fieldType = recordFieldType types typ
       // See `DDict` above.
-      let field fieldName dval =
-        let t = declared types (fieldType fieldName) dval
+      let field (fieldName : string) (typ : TypeReference) (dval : Dval) =
+        let t = declared types typ dval
         match optionOf types t, dval with
         | Some inner, DEnum(_, _, _, "None", _) when
           not noneAsNull || writesNull types inner
@@ -446,14 +435,27 @@ and private writeValue
           w.WritePropertyName fieldName
           r t dval
       w.writeObject (fun () ->
-        match recordFieldOrder types typ with
-        | Some names when List.length names = RecordFields.count fields ->
-          names
-          |> List.iter (fun name ->
-            match RecordFields.tryFind name fields with
-            | Some dval -> field name dval
-            | None -> raise (CannotSerialize dv))
-        | _ -> fields |> RecordFields.iter field)
+        match recordDecl types typ with
+        // in the order the type declares them, as a reader of the type expects
+        | ValueSome(struct (decl, defs, typeArgs)) when
+          NEList.length defs = RecordFields.count fields
+          ->
+          defs
+          |> NEList.iter (fun def ->
+            let i = RecordFields.indexOf fields.Entries def.name
+            if i < 0 then raise (CannotSerialize dv)
+            let struct (_, dval) = fields.Entries[i]
+            field def.name (Types.substitute decl.typeParams typeArgs def.typ) dval)
+        | ValueSome(struct (decl, defs, typeArgs)) ->
+          fields
+          |> RecordFields.iter (fun name dval ->
+            let t =
+              match defs |> NEList.find (fun d -> d.name = name) with
+              | Some d -> Types.substitute decl.typeParams typeArgs d.typ
+              | None -> unknownType
+            field name t dval)
+        | ValueNone ->
+          fields |> RecordFields.iter (fun name dval -> field name unknownType dval))
 
   // Not supported
   | DApplicable _
@@ -816,7 +818,7 @@ exception NeedsFromJson of FromJsonHole
 type Reading =
   {
     /// The `FromJson` impl for a type, when it has one.
-    fromJson : TypeReference -> Hash voption
+    fromJson : (TypeReference -> Hash voption) voption
     /// What each impl answered, by `holeKey`.
     answers : Map<string * string, Result<Dval, string>>
     /// While collecting, every hole without an answer goes here, and nothing is built.
@@ -839,7 +841,7 @@ let parse
   let tst = TST.empty
 
   /// While collecting, a placeholder: only the holes are wanted.
-  let build (f : unit -> Dval) : Dval =
+  let inline build (f : unit -> Dval) : Dval =
     if reading.collecting.IsSome then DUnit else f ()
 
   let rec convert
@@ -914,11 +916,13 @@ let parse
     // Nested types
 
     | TList nested, JsonValueKind.Array ->
-      j.EnumerateArray()
-      |> Seq.mapi (fun i v -> convert nested (JsonPath.Part.Index i :: pathSoFar) v)
-      |> Seq.toList
-      |> (fun items ->
-        build (fun () -> TypeChecker.DvalCreator.list threadID VT.unknownTODO items))
+      let items = Array.zeroCreate (j.GetArrayLength())
+      let mutable i = 0
+      for v in j.EnumerateArray() do
+        items[i] <- convert nested (JsonPath.Part.Index i :: pathSoFar) v
+        i <- i + 1
+      build (fun () ->
+        TypeChecker.DvalCreator.list threadID VT.unknownTODO (List.ofArray items))
 
     | TTuple(t1, t2, rest), JsonValueKind.Array ->
       let values = j.EnumerateArray() |> Seq.toList
@@ -944,8 +948,10 @@ let parse
         build (fun () ->
           TypeChecker.DvalCreator.dict threadID VT.string VT.unknownTODO entries))
 
-    | TCustomType({ resolved = Ok _ }, _), _ when (reading.fromJson typ).IsSome ->
-      let hole = { impl = (reading.fromJson typ).Value; json = j }
+    | TCustomType({ resolved = Ok _ }, _), _ when
+      reading.fromJson.IsSome && (reading.fromJson.Value typ).IsSome
+      ->
+      let hole = { impl = (reading.fromJson.Value typ).Value; json = j }
       match Map.tryFind (holeKey hole) reading.answers, reading.collecting with
       | Some(Ok v), _ -> v
       | Some(Error message), _ ->
@@ -1125,30 +1131,40 @@ let parse
           if jsonValueKind <> JsonValueKind.Object then
             raiseCantMatchWithType typ j pathSoFar
 
-          let enumerated = j.EnumerateObject() |> Seq.toList
+          // The JSON value of a declared field, if there is one. A name given twice
+          // can't be read.
+          let find (name : string) : JsonElement voption =
+            let mutable found = ValueNone
+            for prop in j.EnumerateObject() do
+              if prop.NameEquals name then
+                if found.IsSome then
+                  raiseError (ParseError.RecordDuplicateField(name, pathSoFar))
+                found <- ValueSome prop.Value
+            found
 
           // Extra fields are allowed, and so is leaving out an `Option` field, which
           // parses as `None`. Any other field has to be there, so go by the
           // definition's fields and look each one up in the JSON.
-          let fields =
-            fields
-            |> NEList.toList
-            |> List.map (fun def ->
-              let typ = Types.substitute decl.typeParams typeArgs def.typ
-              let path = JsonPath.Part.Field def.name :: pathSoFar
-              let optionArg = optionOf types typ
-              let converted =
-                match
-                  enumerated |> List.filter (fun v -> v.Name = def.name), optionArg
-                with
-                | [], Some inner -> option inner "None" []
-                | [], None ->
-                  raiseError (ParseError.RecordMissingField(def.name, pathSoFar))
-                | [ field ], Some inner -> optionField typ inner path field.Value
-                | [ field ], None -> convert typ path field.Value
-                | _ ->
-                  raiseError (ParseError.RecordDuplicateField(def.name, pathSoFar))
-              (def.name, converted))
+          let entries = Array.zeroCreate (NEList.length fields)
+          let read (i : int) (def : TypeDeclaration.RecordField) =
+            let typ = Types.substitute decl.typeParams typeArgs def.typ
+            let optionArg = optionOf types typ
+            let converted =
+              match find def.name, optionArg with
+              | ValueNone, Some inner -> option inner "None" []
+              | ValueNone, None ->
+                raiseError (ParseError.RecordMissingField(def.name, pathSoFar))
+              | ValueSome field, Some inner ->
+                optionField
+                  typ
+                  inner
+                  (JsonPath.Part.Field def.name :: pathSoFar)
+                  field
+              | ValueSome field, None ->
+                convert typ (JsonPath.Part.Field def.name :: pathSoFar) field
+            entries[i] <- struct (def.name, converted)
+          read 0 fields.head
+          fields.tail |> List.iteri (fun i def -> read (i + 1) def)
 
           build (fun () ->
             TypeChecker.DvalCreator.record
@@ -1157,7 +1173,7 @@ let parse
               tst
               typeName
               typeArgsVT
-              (fields |> List.map (fun (n, v) -> struct (n, v)) |> Array.ofList))
+              entries)
     | _ -> raiseCantMatchWithType typ j pathSoFar
 
   and option
@@ -1292,22 +1308,23 @@ let private serializeThen
   : Dval =
   let toJson =
     match implFinder exeState (PackageRefs.Trait.Stdlib.Json.toJson ()) "toJson" with
-    | ValueNone -> fun _ -> ValueNone
+    | ValueNone -> ValueNone
     | ValueSome find ->
-      fun dv ->
+      ValueSome(fun dv ->
         match LibExecution.RuntimeTypes.Dval.toValueType dv with
         | ValueType.Known self -> find self
-        | ValueType.Unknown -> ValueNone
+        | ValueType.Unknown -> ValueNone)
   let ctx =
     { types = exeState.types
       noneAsNull = noneAsNull
       toJson = toJson
       holes = ResizeArray() }
-  let bytes = writeJsonBytes (fun w -> serialize ctx w typ arg)
+  let stream = writeJsonStream (fun w -> serialize ctx w typ arg)
+  let bytes = if ctx.holes.Count = 0 then [||] else stream.ToArray()
   let rec fill (holes : List<Hole>) (from : int64) (parts : List<string>) : Dval =
     System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match holes with
-    | [] when from = 0L -> next (UTF8.ofBytesUnsafe bytes)
+    | [] when from = 0L -> next (streamText stream)
     | [] ->
       let last = UTF8.ofBytesUnsafe bytes[int from ..]
       next (String.concat "" (List.rev (last :: parts)))
@@ -1316,7 +1333,10 @@ let private serializeThen
         let before = UTF8.ofBytesUnsafe bytes[int from .. int hole.at - 1]
         let written = writeJson (fun w -> writeTree w tree)
         fill rest (hole.at + 1L) (written :: before :: parts))
-  fill (List.ofSeq ctx.holes) 0L []
+  if ctx.holes.Count = 0 then
+    next (streamText stream)
+  else
+    fill (List.ofSeq ctx.holes) 0L []
 
 /// <param root> read as <param typ>, handed to <param next> once each `FromJson` impl it
 /// reaches has answered. A read that reaches an impl not yet asked starts over with its
@@ -1332,12 +1352,12 @@ let private parseThen
     match
       implFinder exeState (PackageRefs.Trait.Stdlib.Json.fromJson ()) "fromJson"
     with
-    | ValueNone -> fun _ -> ValueNone
+    | ValueNone -> ValueNone
     | ValueSome find ->
-      fun typ ->
+      ValueSome(fun typ ->
         match TypeReference.toVT exeState.types TST.empty typ with
         | ValueType.Known self -> find self
-        | ValueType.Unknown -> ValueNone
+        | ValueType.Unknown -> ValueNone)
   let read answers collecting =
     parse
       vm.threadID
