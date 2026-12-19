@@ -84,7 +84,7 @@ type Session(close : int -> Result<unit, int * string>) =
         close entry.fd |> ignore<Result<unit, int * string>>
         invalidOp "descriptor session is disposed"
       let rec fresh () =
-        let bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes 16
+        let bytes = HostPosix.secureBytes 16
         let token = tokenFloor + System.Numerics.BigInteger(bytes, true, true)
         if entries.ContainsKey token || children.ContainsKey token then
           fresh ()
@@ -111,7 +111,7 @@ type Session(close : int -> Result<unit, int * string>) =
               reads = i <> 0
               writes = i = 0 })
       let rec fresh () =
-        let bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes 16
+        let bytes = HostPosix.secureBytes 16
         let token = tokenFloor + System.Numerics.BigInteger(bytes, true, true)
         if entries.ContainsKey token || children.ContainsKey token then
           fresh ()
