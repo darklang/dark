@@ -153,7 +153,7 @@ let loadChangedItems(branchId: Uuid): List<BodyItem> =
           desc = change + (if stat == "" then "" else "  " + stat) + newEffects })
 
   let removed =
-    (SCM.Draft.read(branchId)).removed
+    SCM.Draft.removed(branchId)
     |> List.map(fun fqn ->
       BodyItem
         { name = fqn
