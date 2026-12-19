@@ -15,6 +15,7 @@ let all () : RT.Builtins =
       Builtins.Matter.Builtin.builtins Builtins.Matter.Builtin.fromStore
       Builtins.Matter.Builtin.testBuiltins ()
       Builtins.CliHost.Builtin.builtins ()
+      Builtins.CliHost.Builtin.testBuiltins ()
       Builtins.Http.Server.Builtin.builtins ()
       TestUtils.LibTest.builtins () ]
     []

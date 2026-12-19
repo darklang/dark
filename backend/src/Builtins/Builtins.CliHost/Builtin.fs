@@ -12,3 +12,6 @@ let fnRenames : Builtin.FnRenames =
   []
 
 let builtins () = Builtin.combine [ Libs.Cli.builtins () ] fnRenames
+
+/// Builtins only our own package tests call.
+let testBuiltins () = Libs.Instances.testBuiltins ()

@@ -30,15 +30,14 @@ test moduleSaveDoesNotReprint = Instance.withInstance(fun i ->
       Instance.doesNotSay(out, "x + 3", "nor in a submodule") ]))
 
 
-test aPatchWithATypeErrorShowsTheDeclarationOnce =
-  Instance.withInstance(fun i ->
-    let _ = Instance.ran(i, [ "fn", "Me.Fmt.inc", "(x: Int64): Int64 = x + 1" ])
-    let patch = "@@\n let inc(x: Int64): Int64 =\n-  x + 1\n+  (x + \"one\")\n"
-    let (code, out) =
-      Instance.runWithStdin(i, [ "edit", "Me.Fmt.inc", "--patch", "-" ], patch)
+test aPatchWithATypeErrorShowsTheDeclarationOnce = Instance.withProcess(fun i ->
+  let _ = Instance.ran(i, [ "fn", "Me.Fmt.inc", "(x: Int64): Int64 = x + 1" ])
+  let patch = "@@\n let inc(x: Int64): Int64 =\n-  x + 1\n+  (x + \"one\")\n"
+  let (code, out) =
+    Instance.runWithStdin(i, [ "edit", "Me.Fmt.inc", "--patch", "-" ], patch)
 
-    let shown = String.split(out, "let inc(x: Int64): Int64 =") |> List.length
-    Test.all(
-      [ Instance.exitedWith(code, 1, out)
-        Instance.says(out, "x + \"one\"", "the stored declaration")
-        shown |> Test.equal(2) ]))
+  let shown = String.split(out, "let inc(x: Int64): Int64 =") |> List.length
+  Test.all(
+    [ Instance.exitedWith(code, 1, out)
+      Instance.says(out, "x + \"one\"", "the stored declaration")
+      shown |> Test.equal(2) ]))

@@ -12,6 +12,7 @@
     <Compile Include="Utils.fs" />
     <Compile Include="Libs/Cli.fs" />
     <Compile Include="Command.fs" />
+    <Compile Include="Libs/Instances.fs" />
     <Compile Include="Builtin.fs" />
   </ItemGroup>
   <ItemGroup>

@@ -52,7 +52,7 @@ test dashDashOnTheCommandLine = Instance.withInstance(fun i ->
       Instance.doesNotSay(help, "Usage:", "--help after -- is not help") ]))
 
 
-test runReadsTheScriptFromStdin = Instance.withInstance(fun i ->
+test runReadsTheScriptFromStdin = Instance.withProcess(fun i ->
   let source =
     "Stdlib.printLine(\"from stdin: \" + Stdlib.String.join(args, \",\"))\n3"
 

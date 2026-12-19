@@ -63,7 +63,9 @@ let private builtins : Lazy<RT.Builtins> =
     (let shipped = Builtins.CliHost.Libs.Cli.builtinsToUse ()
      if runsPackageTests (System.Environment.GetCommandLineArgs()) then
        LibExecution.Builtin.combine
-         [ shipped; Builtins.Matter.Builtin.testBuiltins () ]
+         [ shipped
+           Builtins.Matter.Builtin.testBuiltins ()
+           Builtins.CliHost.Builtin.testBuiltins () ]
          []
      else
        shipped)

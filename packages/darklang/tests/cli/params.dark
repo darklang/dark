@@ -11,7 +11,7 @@ let source(): String =
   |> String.join("\n")
 
 
-test reorderedParametersReachEveryCall = Instance.withInstance(fun i ->
+test reorderedParametersReachEveryCall = Instance.withProcess(fun i ->
   let (imported, out) =
     Instance.runWithStdin(i, [ "import", "-", "/Me.P" ], source())
 
@@ -60,7 +60,7 @@ test reorderedParametersReachEveryCall = Instance.withInstance(fun i ->
       Instance.says(eval("Me.P.sumTo(0, 3)"), "6", "recursion runs") ]))
 
 
-test anAddedParameterGetsItsValueAtEveryCall = Instance.withInstance(fun i ->
+test anAddedParameterGetsItsValueAtEveryCall = Instance.withProcess(fun i ->
   let (imported, out) =
     Instance.runWithStdin(i, [ "import", "-", "/Me.P" ], source())
 
@@ -92,7 +92,7 @@ test anAddedParameterGetsItsValueAtEveryCall = Instance.withInstance(fun i ->
         "its test passes") ]))
 
 
-test parameterChangesRefuseWhatTheyCannotDo = Instance.withInstance(fun i ->
+test parameterChangesRefuseWhatTheyCannotDo = Instance.withProcess(fun i ->
   let (imported, out) =
     Instance.runWithStdin(i, [ "import", "-", "/Me.P" ], source())
 

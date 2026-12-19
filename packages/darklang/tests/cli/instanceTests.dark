@@ -44,7 +44,7 @@ test instancesAreIsolated =
 
 /// Disposing an instance takes its store with it.
 test disposeRemovesTheStore =
-  match Instance.create() with
+  match Instance.createProcess() with
   | Error(e) -> Test.fail(e)
   | Ok(i) ->
     let store = $"{i.dir}/data.db"
@@ -68,7 +68,7 @@ test workspacePaints =
   if Bool.not(Interactive.available()) then
     Test.fail("expect is not installed, so the interactive tests cannot run")
   else
-    Instance.withInstance(fun i ->
+    Instance.withProcess(fun i ->
       Interactive.expectSteps(
         i,
         [],
@@ -84,7 +84,7 @@ test aSwitchMovesTheSession =
   if Bool.not(Interactive.available()) then
     Test.fail("expect is not installed, so the interactive tests cannot run")
   else
-    Instance.withInstance(fun i ->
+    Instance.withProcess(fun i ->
       Interactive.expectSteps(
         i,
         [],
@@ -104,7 +104,7 @@ test aSwitchedSessionPrintsWithTheBranchsImpl =
   if Bool.not(Interactive.available()) then
     Test.fail("expect is not installed, so the interactive tests cannot run")
   else
-    Instance.withInstance(fun i ->
+    Instance.withProcess(fun i ->
       let source =
         [ "type Price = { cents: Int64 }"
           "impl Stdlib.Inspect for Price ="
@@ -139,7 +139,7 @@ test interactiveSeesWhetherTheChildIsRunning =
   if Bool.not(Interactive.available()) then
     Test.fail("expect is not installed, so the interactive tests cannot run")
   else
-    Instance.withInstance(fun i ->
+    Instance.withProcess(fun i ->
       let script =
         [ Interactive.childGone
           "spawn sleep 30"

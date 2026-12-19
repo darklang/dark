@@ -12,7 +12,7 @@ let expectFailure(
 
 
 test missingMarkerTimesOut =
-  Instance.withInstance(fun i ->
+  Instance.withProcess(fun i ->
     Interactive.drive(
       i,
       [],
@@ -22,7 +22,7 @@ test missingMarkerTimesOut =
 
 
 test exitBeforeMarkerFails =
-  Instance.withInstance(fun i ->
+  Instance.withProcess(fun i ->
     Interactive.drive(
       i,
       [ "help" ],
@@ -32,7 +32,7 @@ test exitBeforeMarkerFails =
 
 
 test literalTextAndArgumentsArePreserved =
-  Instance.withInstance(fun i ->
+  Instance.withProcess(fun i ->
     Interactive.expectSteps(
       i,
       [ "eval", "\"literal [brackets] $variable * ?\"" ],
@@ -41,7 +41,7 @@ test literalTextAndArgumentsArePreserved =
 
 
 test nonzeroExitFailsAfterMatching =
-  Instance.withInstance(fun i ->
+  Instance.withProcess(fun i ->
     Interactive.drive(
       i,
       [ "eval", "1 / 0" ],

@@ -84,5 +84,6 @@
     <Compile Include="Tracing.fs" />
     <Compile Include="Traces.fs" />
     <Compile Include="RunSettings.fs" />
+    <Compile Include="TestInstances.fs" />
   </ItemGroup>
 </Project>

@@ -23,7 +23,9 @@ open TestUtils.TestUtils
 /// running, the CLI's own entry points -- so the checks below would otherwise
 /// ignore that whole library.
 let private allBuiltinSets () : List<RT.Builtins> =
-  [ localBuiltIns PT.PackageManager.empty; Builtins.CliHost.Builtin.builtins () ]
+  [ localBuiltIns PT.PackageManager.empty
+    Builtins.CliHost.Builtin.builtins ()
+    Builtins.CliHost.Builtin.testBuiltins () ]
 
 
 let oldFunctionsAreDeprecated =

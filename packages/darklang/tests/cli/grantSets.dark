@@ -158,7 +158,7 @@ test setsAreNotRules =
 /// A refusal the starter set would allow gives only its exact rule: no set, no question, at a
 /// terminal or not.
 test aRefusalNamesOnlyItsRule = interactive(fun () ->
-  Instance.withInstance(fun i ->
+  Instance.withProcess(fun i ->
     unasked(i)
     let refused = Instance.said(i, readTraces)
     let atTerminal =

@@ -82,7 +82,7 @@ test patchesKeepStringLiteralsExact =
         "  g\n") ])
 
 
-test stdinAndPatchRoundTrip = Instance.withInstance(fun instance ->
+test stdinAndPatchRoundTrip = Instance.withProcess(fun instance ->
   let name = "Me.AgentEdit.greeting"
   let before = "let greeting(name: String): String =\n  \"Hello, \" + name\n"
   let (createExitCode, _) =
@@ -136,45 +136,44 @@ test stdinAndPatchRoundTrip = Instance.withInstance(fun instance ->
         "interactive path remains") ]))
 
 
-test failedPatchesLeaveRawSourceUnchanged =
-  Instance.withInstance(fun instance ->
-    let name = "Me.AgentFailure.f"
-    let _ =
+test failedPatchesLeaveRawSourceUnchanged = Instance.withProcess(fun instance ->
+  let name = "Me.AgentFailure.f"
+  let _ =
+    Instance.runWithStdin(
+      instance,
+      [ "import", "-", "/Me.AgentFailure" ],
+      "let f(): String =\n  \"kept\"\n")
+
+  let before = Instance.said(instance, [ "view", name, "--raw" ])
+  let cases =
+    [ ("@@\n-  \"missing\"\n+  \"changed\"\n", "does not match")
+      ("@@\n-  \"kept\"\n+  (\n", "The edit reported errors")
+      (
+        "@@\n-  \"kept\"\n+  \"changed\"\n@@\n-missing\n+later\n",
+        "does not match") ]
+
+  cases
+  |> List.map(fun((patchText, reason)) ->
+    let (exitCode, output) =
       Instance.runWithStdin(
         instance,
-        [ "import", "-", "/Me.AgentFailure" ],
-        "let f(): String =\n  \"kept\"\n")
+        [ "edit", name, "--patch", "-" ],
+        patchText)
 
-    let before = Instance.said(instance, [ "view", name, "--raw" ])
-    let cases =
-      [ ("@@\n-  \"missing\"\n+  \"changed\"\n", "does not match")
-        ("@@\n-  \"kept\"\n+  (\n", "The edit reported errors")
-        (
-          "@@\n-  \"kept\"\n+  \"changed\"\n@@\n-missing\n+later\n",
-          "does not match") ]
-
-    cases
-    |> List.map(fun((patchText, reason)) ->
-      let (exitCode, output) =
-        Instance.runWithStdin(
-          instance,
-          [ "edit", name, "--patch", "-" ],
-          patchText)
-
-      let after = Instance.said(instance, [ "view", name, "--raw" ])
-      Test.all(
-        [ Instance.exitedWith(exitCode, 1, reason)
-          Instance.says(output, reason, "failure explained")
-          Instance.says(output, String.trim(before), "raw source returned")
-          if after == before then
-            Test.pass()
-          else
-            Test.fail("failure changed source") ]))
-    |> Test.all)
+    let after = Instance.said(instance, [ "view", name, "--raw" ])
+    Test.all(
+      [ Instance.exitedWith(exitCode, 1, reason)
+        Instance.says(output, reason, "failure explained")
+        Instance.says(output, String.trim(before), "raw source returned")
+        if after == before then
+          Test.pass()
+        else
+          Test.fail("failure changed source") ]))
+  |> Test.all)
 
 
 /// Ambiguous patches leave the declaration unchanged and return its raw source.
-test ambiguousPatchDoesNotSave = Instance.withInstance(fun instance ->
+test ambiguousPatchDoesNotSave = Instance.withProcess(fun instance ->
   let name = "Me.AgentAmbiguous.f"
   let _ =
     Instance.runWithStdin(
@@ -201,7 +200,7 @@ test ambiguousPatchDoesNotSave = Instance.withInstance(fun instance ->
 
 
 /// Matched patches save type errors as drafts, just like full-declaration edits.
-test matchedPatchesFollowNormalEditRules = Instance.withInstance(fun instance ->
+test matchedPatchesFollowNormalEditRules = Instance.withProcess(fun instance ->
   let source = "let f(): String =\n  \"kept\"\n"
   let _ =
     Instance.runWithStdin(instance, [ "import", "-", "/Me.PatchRules" ], source)
@@ -259,7 +258,7 @@ test matchedPatchesFollowNormalEditRules = Instance.withInstance(fun instance ->
 
 
 /// Read the saved code before patching it, since printed names can change.
-test patchRetryUsesStoredSource = Instance.withInstance(fun instance ->
+test patchRetryUsesStoredSource = Instance.withProcess(fun instance ->
   let name = "Me.PatchNormalization.f"
   let (createExitCode, _) =
     Instance.runWithStdin(
@@ -326,7 +325,7 @@ test patchRetryUsesStoredSource = Instance.withInstance(fun instance ->
 
 
 /// A module saved again without some of its names says which are still there.
-test importNamesWhatItLeftBehind = Instance.withInstance(fun instance ->
+test importNamesWhatItLeftBehind = Instance.withProcess(fun instance ->
   let _ =
     Instance.runWithStdin(
       instance,
@@ -352,7 +351,7 @@ test importNamesWhatItLeftBehind = Instance.withInstance(fun instance ->
 
 
 /// A file whose `module` line names the module it is imported into is that module.
-test importDropsItsOwnModuleLine = Instance.withInstance(fun instance ->
+test importDropsItsOwnModuleLine = Instance.withProcess(fun instance ->
   let (code, _) =
     Instance.runWithStdin(
       instance,
@@ -370,7 +369,7 @@ test importDropsItsOwnModuleLine = Instance.withInstance(fun instance ->
 
 
 /// `run` with a name that differs only in case suggests the real one.
-test runSuggestsCaseMismatch = Instance.withInstance(fun instance ->
+test runSuggestsCaseMismatch = Instance.withProcess(fun instance ->
   let _ =
     Instance.runWithStdin(
       instance,
@@ -384,7 +383,7 @@ test runSuggestsCaseMismatch = Instance.withInstance(fun instance ->
 
 
 /// Past a few, the names left behind are counted, not listed.
-test importCountsManyLeftBehind = Instance.withInstance(fun instance ->
+test importCountsManyLeftBehind = Instance.withProcess(fun instance ->
   let six =
     [ "a", "b", "c", "d", "e", "f" ]
     |> List.map(fun n -> $"let {n}(): Int64 = 1\n")
@@ -409,7 +408,7 @@ test importCountsManyLeftBehind = Instance.withInstance(fun instance ->
 
 
 /// Editing one declaration does not list the module's other names as left behind.
-test editDoesNotListSiblingsAsLeftBehind = Instance.withInstance(fun instance ->
+test editDoesNotListSiblingsAsLeftBehind = Instance.withProcess(fun instance ->
   let _ =
     Instance.runWithStdin(
       instance,
@@ -432,7 +431,7 @@ test editDoesNotListSiblingsAsLeftBehind = Instance.withInstance(fun instance ->
 
 /// A single-item edit names the updated function before its dependents.
 test editReportsUpdatedFunctionAndDependents =
-  Instance.withInstance(fun instance ->
+  Instance.withProcess(fun instance ->
     let (_, _) =
       Instance.runWithStdin(
         instance,
@@ -477,7 +476,7 @@ test editReportsUpdatedFunctionAndDependents =
 
 
 /// A save runs the tests that reach what it changed, failures first, and ends with how they went.
-test saveRunsTouchedTests = Instance.withInstance(fun instance ->
+test saveRunsTouchedTests = Instance.withProcess(fun instance ->
   let (setupCode, setup) =
     Instance.runWithStdin(
       instance,
@@ -523,7 +522,7 @@ test saveRunsTouchedTests = Instance.withInstance(fun instance ->
 
 
 /// A return type change saves the new version and reports each incompatible caller.
-test editReportsBrokenCallers = Instance.withInstance(fun instance ->
+test editReportsBrokenCallers = Instance.withProcess(fun instance ->
   let (setupCode, setup) =
     Instance.runWithStdin(
       instance,
@@ -573,7 +572,7 @@ test editReportsBrokenCallers = Instance.withInstance(fun instance ->
 
 
 /// After a save that broke callers, `status` still says which ones don't type-check.
-test statusKeepsSayingWhatBroke = Instance.withInstance(fun instance ->
+test statusKeepsSayingWhatBroke = Instance.withProcess(fun instance ->
   let (setupCode, setup) =
     Instance.runWithStdin(
       instance,

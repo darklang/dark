@@ -514,37 +514,36 @@ test typecheckBlocksCompareDiagnostics =
         [ $"typecheck example `let f(x: Option<Int64>): Int64 =` produced different diagnostics.\n    expected: (no diagnostics)\n    actual:   {right}" ]) ])
 
 
-test docTypecheckingUsesTheSelectedBranch =
-  Instance.withInstance(fun instance ->
-    let (branchCode, branchOut) =
-      Instance.ran(instance, [ "branch", "create", "docs-impl" ])
+test docTypecheckingUsesTheSelectedBranch = Instance.withProcess(fun instance ->
+  let (branchCode, branchOut) =
+    Instance.ran(instance, [ "branch", "create", "docs-impl" ])
 
-    let source =
-      "type Vec = { x: Int64 }\nimpl Stdlib.Add for Vec =\n  let add(a: Vec, b: Vec): Vec = Vec { x = a.x + b.x }"
+  let source =
+    "type Vec = { x: Int64 }\nimpl Stdlib.Add for Vec =\n  let add(a: Vec, b: Vec): Vec = Vec { x = a.x + b.x }"
 
-    let (importCode, importOut) =
-      Instance.runWithStdin(
-        instance,
-        [ "--branch", "docs-impl", "import", "-", "/Me.DocsImpl" ],
-        source)
+  let (importCode, importOut) =
+    Instance.runWithStdin(
+      instance,
+      [ "--branch", "docs-impl", "import", "-", "/Me.DocsImpl" ],
+      source)
 
-    let declaration =
-      "let add(a: Me.DocsImpl.Vec, b: Me.DocsImpl.Vec): Me.DocsImpl.Vec = a + b"
+  let declaration =
+    "let add(a: Me.DocsImpl.Vec, b: Me.DocsImpl.Vec): Me.DocsImpl.Vec = a + b"
 
-    let expr =
-      [ "let branch = Darklang.SCM.PackageOps.currentBranch()"
-        $"let diagnostics = Darklang.Cli.Docs.RenderAndCheckPages.typecheckDiagnostics(branch, {inspect(declaration)})"
-        "match diagnostics with | Ok([]) -> true | _ -> false" ]
-      |> String.join("\n")
+  let expr =
+    [ "let branch = Darklang.SCM.PackageOps.currentBranch()"
+      $"let diagnostics = Darklang.Cli.Docs.RenderAndCheckPages.typecheckDiagnostics(branch, {inspect(declaration)})"
+      "match diagnostics with | Ok([]) -> true | _ -> false" ]
+    |> String.join("\n")
 
-    let (checkCode, checks) =
-      Instance.ran(instance, [ "--branch", "docs-impl", "eval", expr ])
+  let (checkCode, checks) =
+    Instance.ran(instance, [ "--branch", "docs-impl", "eval", expr ])
 
-    Test.all(
-      [ Instance.exitedWith(branchCode, 0, branchOut)
-        Instance.exitedWith(importCode, 0, importOut)
-        Instance.exitedWith(checkCode, 0, checks)
-        Test.equal(String.trim(checks), "true") ]))
+  Test.all(
+    [ Instance.exitedWith(branchCode, 0, branchOut)
+      Instance.exitedWith(importCode, 0, importOut)
+      Instance.exitedWith(checkCode, 0, checks)
+      Test.equal(String.trim(checks), "true") ]))
 
 
 /// `dark docs cli` lists every command the CLI registers, so a new command has to be added to it.
@@ -823,7 +822,7 @@ test pageNoticesChanges = Instance.withInstance(fun instance ->
 
 
 test exampleOnlyReferencesStayQuietWhenFunctionsAreSaved =
-  Instance.withInstance(fun instance ->
+  Instance.withProcess(fun instance ->
     // A local binding shadows the bundled spelling in the operators page's example.
     let name = "Stdlib.Int64.parse"
     let signature = "(n: Int64): Int64 = "

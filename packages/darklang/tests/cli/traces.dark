@@ -32,6 +32,11 @@ let withTraces(f: Instance.T -> Test.Result): Test.Result =
   Instance.withInstance(fun i -> recording(i, f))
 
 
+/// `withTraces`, with each command in a `dark` of its own (`Instance.withProcess`).
+let withProcessTraces(f: Instance.T -> Test.Result): Test.Result =
+  Instance.withProcess(fun i -> recording(i, f))
+
+
 /// `withTraces`, for a test about the store file itself.
 let withTracesInOwnFile(f: Instance.T -> Test.Result): Test.Result =
   Instance.withOwnFile(fun i -> recording(i, f))
@@ -1142,7 +1147,7 @@ test exitCodesSayWhetherItWorked = Instance.withInstance(fun i ->
 
 
 // A run whose process is killed never gets to say it stopped. Shown as `lost`, not `running`.
-test aKilledRunShowsAsLost = withTraces(fun i ->
+test aKilledRunShowsAsLost = withProcessTraces(fun i ->
   let env =
     Instance.env(i)
     |> List.map(fun((k, v)) -> $"{k}={v}")
@@ -1161,7 +1166,7 @@ test aKilledRunShowsAsLost = withTraces(fun i ->
 
 
 // `find` over a run that has not finished: listed as running, beside the finished ones.
-test findListsARunStillGoing = withTraces(fun i ->
+test findListsARunStillGoing = withProcessTraces(fun i ->
   let _ = step(i, [ "eval", "Stdlib.Cli.Posix.sleep(1.0)" ])
   // Search while the run is still going, then stop it.
   let out =
@@ -1181,7 +1186,7 @@ test findListsARunStillGoing = withTraces(fun i ->
 // ─── the trace id, long runs, fields, tests ─────────────────────────────────
 // While recording, a run at a terminal that takes more than a second says how to follow it,
 // once. A quick one, or one into a pipe, prints only what it prints.
-test aSlowRunAtATerminalSaysHowToFollowIt = withTraces(fun i ->
+test aSlowRunAtATerminalSaysHowToFollowIt = withProcessTraces(fun i ->
   let quick = inShell(i, "script -qec \"$darkcmd eval '1 + 2'\" /dev/null")
 
   let slow =
@@ -1207,7 +1212,7 @@ test aSlowRunAtATerminalSaysHowToFollowIt = withTraces(fun i ->
 
 
 // A terminal UI that holds the screen by the first second gets no notice in its frame.
-test theSlowRunNoticeStaysOutOfATerminalUI = withTraces(fun i ->
+test theSlowRunNoticeStaysOutOfATerminalUI = withProcessTraces(fun i ->
   let path = $"{i.dir}/slow-tui.dark"
   let _ =
     Cli.File.writeText(
@@ -1220,7 +1225,7 @@ test theSlowRunNoticeStaysOutOfATerminalUI = withTraces(fun i ->
   Instance.doesNotSay(out, "taking more than", $"no notice: {out}"))
 
 
-test anUnrecordedRunSaysNothingAboutTraces = Instance.withInstance(fun i ->
+test anUnrecordedRunSaysNothingAboutTraces = Instance.withProcess(fun i ->
   let out =
     inShell(
       i,
@@ -1231,7 +1236,7 @@ test anUnrecordedRunSaysNothingAboutTraces = Instance.withInstance(fun i ->
 
 // A run the type check refused never started, so even at a terminal it says nothing about
 // traces.
-test aRefusedRunSaysNothingAboutTraces = Instance.withInstance(fun i ->
+test aRefusedRunSaysNothingAboutTraces = Instance.withProcess(fun i ->
   let script = $"{i.dir}/refused.dark"
   let out =
     inShell(
@@ -1268,7 +1273,7 @@ test aFailedRunSaysHowToRecordOnce = Instance.withInstance(fun i ->
 // A run's log is written as it goes: while it runs, `inspect` reads the calls it has made so far,
 // `show` reads the code that far, and `follow` prints its calls until it ends. The run waits on
 // its stdin, a fifo the test writes to once `inspect` and `show` have read it.
-test aLongRunCanBeReadWhileItGoes = withTraces(fun i ->
+test aLongRunCanBeReadWhileItGoes = withProcessTraces(fun i ->
   let made =
     step(
       i,
@@ -1330,7 +1335,7 @@ test aLongRunCanBeReadWhileItGoes = withTraces(fun i ->
 
 // A run that polls an effect: `show` while it goes stops where its log ends, instead of
 // answering the poll with its last answer forever.
-test showOfARunStillPollingStopsAtItsLog = withTraces(fun i ->
+test showOfARunStillPollingStopsAtItsLog = withProcessTraces(fun i ->
   let made =
     step(
       i,
@@ -1439,7 +1444,7 @@ test filteredListsPlainLeadWithTheWholeId = withTraces(fun i ->
 
 // A run that failed below its entry shows the calls down to where it stopped, with what each was
 // given, then the code of the last two of your own.
-test showOfAFailedRunFollowsThePath = withTraces(fun i ->
+test showOfAFailedRunFollowsThePath = withProcessTraces(fun i ->
   let source =
     "let half(n: Int64): Int64 = 10 / n\n"
     + "let outer(n: Int64): Int64 =\n"
@@ -1493,7 +1498,7 @@ test testFromTraceWritesAPassingTest = withTraces(fun i ->
 
 // A router called with `dark request` becomes a test that sends it the same request and expects
 // the same status and body. A router with effects is refused.
-test testFromTraceOfARequest = withTraces(fun i ->
+test testFromTraceOfARequest = withProcessTraces(fun i ->
   let source =
     "let router(req: Stdlib.Http.Request): Stdlib.Http.Response =\n"
     + "  match Stdlib.Http.Request.header(req, \"x-who\") with\n"
@@ -1544,7 +1549,7 @@ test testFromTraceNeedsAName = withTraces(fun i ->
         out) ]))
 
 
-test testFromTraceReadsAnIdFromAPipe = withTraces(fun i ->
+test testFromTraceReadsAnIdFromAPipe = withProcessTraces(fun i ->
   let made =
     step(i, [ "fn", "Tests.Piped.inc", "(n: Int64): Int64 = n + 1001" ])
 

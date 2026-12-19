@@ -2,13 +2,13 @@ module Darklang.Cli.Tests.Telemetry
 
 // `logFilePath` must be worked out per process, not baked in when the package store is built.
 test telemetryLogsToTheRunningCLIsLogDir =
-  Instance.withInstance(fun i ->
+  Instance.withProcess(fun i ->
     Instance.output(i, [ "eval", "Darklang.Cli.Telemetry.logFilePath()" ])
     |> Test.equal($"{i.dir}/logs/telemetry.jsonl"))
 
 
 // Past 64 MB the log moves to telemetry.jsonl.1, replacing the one there, and starts again.
-test telemetryLogRotatesPast64MB = Instance.withInstance(fun i ->
+test telemetryLogRotatesPast64MB = Instance.withProcess(fun i ->
   let log = i.dir + "/logs/telemetry.jsonl"
   let sizeOf(path: String): String =
     (Cli.Unix.executeInDirectoryWithOutput(
@@ -49,7 +49,7 @@ test telemetryLogRotatesPast64MB = Instance.withInstance(fun i ->
 
 
 // Under telemetry the run says at exit how much list work spread, as a `spread` event.
-test telemetrySaysWhatSpread = Instance.withInstance(fun i ->
+test telemetrySaysWhatSpread = Instance.withProcess(fun i ->
   let envArgs =
     Instance.env(i)
     |> List.map(fun pair ->
@@ -101,7 +101,7 @@ val deniedRead =
 
 
 // The audit log keeps what was refused or went wrong, not every allowed access.
-test hostAuditLogKeepsDenialsOnly = Instance.withInstance(fun i ->
+test hostAuditLogKeepsDenialsOnly = Instance.withProcess(fun i ->
   let (okCode, okOut) = Instance.ran(i, [ "eval", "1" ])
 
   let (deniedCode, deniedOut) =
@@ -119,7 +119,7 @@ test hostAuditLogKeepsDenialsOnly = Instance.withInstance(fun i ->
 
 
 // The host audit log keeps its newest 64 MB the same way: a job polling for days wrote 40 GB.
-test hostAuditLogRotatesPast64MB = Instance.withInstance(fun i ->
+test hostAuditLogRotatesPast64MB = Instance.withProcess(fun i ->
   let log = i.dir + "/logs/host-audit.jsonl"
   let sizeOf(path: String): String =
     (Cli.Unix.executeInDirectoryWithOutput(
