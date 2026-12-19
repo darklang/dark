@@ -4347,6 +4347,18 @@ module Dval =
 
   let private customVTs = Cache<FQTypeName.FQTypeName, ValueType>()
 
+  /// A lambda's type by its arity: a fn of that many unknown parameters.
+  let private lambdaVT (arity : int) : ValueType =
+    KTFn(
+      { head = ValueType.Unknown
+        tail = List.replicate (arity - 1) ValueType.Unknown },
+      ValueType.Unknown
+    )
+    |> ValueType.Known
+
+  // built once: a lambda is checked against a parameter type each time it's passed
+  let private lambdaVTs : ValueType[] = Array.init 8 (fun i -> lambdaVT (i + 1))
+
   let rec toValueType (dv : Dval) : ValueType =
     match dv with
     | DUnit -> vtUnit
@@ -4431,13 +4443,12 @@ module Dval =
         | HasCode impl ->
           match impl.patterns with
           | [] -> ValueType.Unknown
-          | _ :: rest ->
-            KTFn(
-              { head = ValueType.Unknown
-                tail = List.map (fun _ -> ValueType.Unknown) rest },
-              ValueType.Unknown
-            )
-            |> ValueType.Known
+          | patterns ->
+            let arity = List.length patterns
+            if arity <= lambdaVTs.Length then
+              lambdaVTs[arity - 1]
+            else
+              lambdaVT arity
         // a lambda read back from storage has no code, so no arity either
         | NoCode -> ValueType.Unknown
 
@@ -6860,17 +6871,14 @@ module Types =
         if Option.isSome decl then cache[name] <- decl
         decl
 
-  /// Swap concrete types for type parameters
+  /// Swap concrete types for type parameters. A part with nothing to swap is returned as
+  /// is rather than rebuilt.
   let rec substitute
     (typeParams : List<string>)
     (typeArguments : List<TypeReference>)
     (typ : TypeReference)
     : TypeReference =
-    // Check each recursive descent; an outer check cannot protect a deep type.
-    // Leaf types and parameter replacements need no check.
-    let r typ =
-      System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
-      substitute typeParams typeArguments typ
+    let inline same (a : 'a) (b : 'a) = obj.ReferenceEquals(a, b)
     match typ with
     | TUnit
     | TBool
@@ -6895,27 +6903,72 @@ module Types =
     | TBytes
     | TSecret -> typ
 
-    | TStream t -> TStream(r t)
-    | TTuple(t1, t2, rest) -> TTuple(r t1, r t2, List.map r rest)
-    | TList t -> TList(r t)
-    | TDict(k, v) -> TDict(r k, r v)
+    | TStream t ->
+      let t' = substituteIn typeParams typeArguments t
+      if same t t' then typ else TStream t'
+    | TTuple(t1, t2, rest) ->
+      let t1' = substituteIn typeParams typeArguments t1
+      let t2' = substituteIn typeParams typeArguments t2
+      let rest' = substituteAll typeParams typeArguments rest
+      if same t1 t1' && same t2 t2' && same rest rest' then
+        typ
+      else
+        TTuple(t1', t2', rest')
+    | TList t ->
+      let t' = substituteIn typeParams typeArguments t
+      if same t t' then typ else TList t'
+    | TDict(k, v) ->
+      let k' = substituteIn typeParams typeArguments k
+      let v' = substituteIn typeParams typeArguments v
+      if same k k' && same v v' then typ else TDict(k', v')
 
-    | TCustomType(typ, args) -> TCustomType(typ, List.map r args)
+    | TCustomType(name, args) ->
+      let args' = substituteAll typeParams typeArguments args
+      if same args args' then typ else TCustomType(name, args')
 
-    | TFn(args, ret) -> TFn(NEList.map r args, r ret)
+    | TFn(args, ret) ->
+      let head' = substituteIn typeParams typeArguments args.head
+      let tail' = substituteAll typeParams typeArguments args.tail
+      let ret' = substituteIn typeParams typeArguments ret
+      if same args.head head' && same args.tail tail' && same ret ret' then
+        typ
+      else
+        TFn({ head = head'; tail = tail' }, ret')
 
     | TVariable v ->
       if typeParams.Length = typeArguments.Length then
-        List.zip typeParams typeArguments
-        |> List.find (fun (param, _) -> param = v)
-        |> Option.map snd
-        |> Exception.unwrapOptionInternal
-          "No type argument found for type parameter"
-          []
+        match List.tryFindIndex (fun p -> p = v) typeParams with
+        | Some i -> List.item i typeArguments
+        | None ->
+          Exception.raiseInternal "No type argument found for type parameter" []
       else
         Exception.raiseInternal
           $"typeParams and typeArguments have different lengths"
           [ "typeParams", typeParams; "typeArguments", typeArguments ]
+
+  // Check each recursive descent; an outer check cannot protect a deep type.
+  and private substituteIn
+    (typeParams : List<string>)
+    (typeArguments : List<TypeReference>)
+    (typ : TypeReference)
+    : TypeReference =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
+    substitute typeParams typeArguments typ
+
+  and private substituteAll
+    (typeParams : List<string>)
+    (typeArguments : List<TypeReference>)
+    (types : List<TypeReference>)
+    : List<TypeReference> =
+    match types with
+    | [] -> types
+    | t :: rest ->
+      let t' = substituteIn typeParams typeArguments t
+      let rest' = substituteAll typeParams typeArguments rest
+      if obj.ReferenceEquals(t, t') && obj.ReferenceEquals(rest, rest') then
+        types
+      else
+        t' :: rest'
 
 
 module TypeReference =

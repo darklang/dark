@@ -127,8 +127,12 @@ let requireBuiltinEffectsWithAccess
   (effects : Set<Effect.Effect>)
   (builtinName : string)
   : unit =
-  for effect in Effect.permissionEffects effects do
-    if not (Effect.isScoped effect) then
+  // not permissionEffects: that builds a new set on every impure call
+  for effect in effects do
+    if
+      not (Set.contains effect Effect.informationOnly)
+      && not (Effect.isScoped effect)
+    then
       checkRequestWithAccess
         state
         vm
