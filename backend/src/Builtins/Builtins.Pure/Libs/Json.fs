@@ -265,7 +265,7 @@ type Writing =
     types : Types
     noneAsNull : bool
     /// The `ToJson` impl for a value, when its type has one.
-    toJson : Dval -> Hash voption
+    toJson : (Dval -> Hash voption) voption
     holes : ResizeArray<Hole>
   }
 
@@ -291,7 +291,8 @@ let rec serialize
   let impl =
     match dv with
     | DRecord _
-    | DEnum _ when (optionOf ctx.types typ).IsNone -> ctx.toJson dv
+    | DEnum _ when ctx.toJson.IsSome && (optionOf ctx.types typ).IsNone ->
+      ctx.toJson.Value dv
     | _ -> ValueNone
   match impl with
   | ValueSome impl ->
@@ -813,7 +814,7 @@ exception NeedsFromJson of FromJsonHole
 type Reading =
   {
     /// The `FromJson` impl for a type, when it has one.
-    fromJson : TypeReference -> Hash voption
+    fromJson : (TypeReference -> Hash voption) voption
     /// What each impl answered, by `holeKey`.
     answers : Map<string * string, Result<Dval, string>>
     /// While collecting, every hole without an answer goes here, and nothing is built.
@@ -943,8 +944,10 @@ let parse
         build (fun () ->
           TypeChecker.DvalCreator.dict threadID VT.string VT.unknownTODO entries))
 
-    | TCustomType({ resolved = Ok _ }, _), _ when (reading.fromJson typ).IsSome ->
-      let hole = { impl = (reading.fromJson typ).Value; json = j }
+    | TCustomType({ resolved = Ok _ }, _), _ when
+      reading.fromJson.IsSome && (reading.fromJson.Value typ).IsSome
+      ->
+      let hole = { impl = (reading.fromJson.Value typ).Value; json = j }
       match Map.tryFind (holeKey hole) reading.answers, reading.collecting with
       | Some(Ok v), _ -> v
       | Some(Error message), _ ->
@@ -1297,12 +1300,12 @@ let private serializeThen
   : Dval =
   let toJson =
     match implFinder exeState (PackageRefs.Trait.Stdlib.Json.toJson ()) "toJson" with
-    | ValueNone -> fun _ -> ValueNone
+    | ValueNone -> ValueNone
     | ValueSome find ->
-      fun dv ->
+      ValueSome(fun dv ->
         match LibExecution.RuntimeTypes.Dval.toValueType dv with
         | ValueType.Known self -> find self
-        | ValueType.Unknown -> ValueNone
+        | ValueType.Unknown -> ValueNone)
   let ctx =
     { types = exeState.types
       noneAsNull = noneAsNull
@@ -1322,7 +1325,8 @@ let private serializeThen
         let before = UTF8.ofBytesUnsafe bytes[int from .. int hole.at - 1]
         let written = writeJson (fun w -> writeTree w tree)
         fill rest (hole.at + 1L) (written :: before :: parts))
-  fill (List.ofSeq ctx.holes) 0L []
+  if ctx.holes.Count = 0 then next (streamText stream)
+  else fill (List.ofSeq ctx.holes) 0L []
 
 /// <param root> read as <param typ>, handed to <param next> once each `FromJson` impl it
 /// reaches has answered. A read that reaches an impl not yet asked starts over with its
@@ -1338,12 +1342,12 @@ let private parseThen
     match
       implFinder exeState (PackageRefs.Trait.Stdlib.Json.fromJson ()) "fromJson"
     with
-    | ValueNone -> fun _ -> ValueNone
+    | ValueNone -> ValueNone
     | ValueSome find ->
-      fun typ ->
+      ValueSome(fun typ ->
         match TypeReference.toVT exeState.types TST.empty typ with
         | ValueType.Known self -> find self
-        | ValueType.Unknown -> ValueNone
+        | ValueType.Unknown -> ValueNone)
   let read answers collecting =
     parse
       vm.threadID
