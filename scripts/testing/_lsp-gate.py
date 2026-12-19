@@ -459,6 +459,21 @@ def run(cli):
         check("x * 4" in s.request("dark/fs/read", {"uri": uri})["result"], "a refused save changed the store")
         checked.append("saving a store document applies it; a broken one is refused with the reason")
 
+        # Rename and delete through the store, as `dark rename` and `dark delete` do them.
+        moved = "darkfs:/LspGate/Moved/helper.fn.dark"
+        s.request("dark/fs/write", {"uri": "darkfs:/LspGate/Doomed/helper.fn.dark", "text": "let helper(x: Int64): Int64 =\n  x + 1\n"})
+        renamed = s.request("dark/fs/rename", {"uri": "darkfs:/LspGate/Doomed/helper.fn.dark", "newUri": moved})["result"]
+        check(renamed["saved"] and "x + 1" in (s.request("dark/fs/read", {"uri": moved})["result"] or ""), f"rename: {renamed}")
+        check(s.request("dark/fs/read", {"uri": "darkfs:/LspGate/Doomed/helper.fn.dark"})["result"] is None, "the old name still reads")
+        kinds = s.request("dark/fs/rename", {"uri": moved, "newUri": "darkfs:/LspGate/Moved/helper.type.dark"})["result"]
+        check(not kinds["saved"] and ".fn.dark" in kinds["message"], f"a rename that changes the kind: {kinds}")
+        deleted = s.request("dark/fs/delete", {"uri": moved, "folder": False})["result"]
+        listed = [e["name"] for e in s.request("dark/tree", {"path": ["LspGate", "Moved"]})["result"]]
+        check(deleted["saved"] and "helper" not in listed, f"delete: {deleted} {listed}")
+        whole = s.request("dark/fs/delete", {"uri": "darkfs:/LspGate/Moved.dark", "folder": False})["result"]
+        check(not whole["saved"] and "folder" in whole["message"], f"a module document alone: {whole}")
+        checked.append("rename moves an item and keeps its kind; delete retires it; a module goes with its folder")
+
         # Quick fixes: qualify an unresolved name, add the case a match misses.
         uri = "file:///tmp/lsp-gate/fixes.dark"
         s.open(uri, "let pad(s: String): String = padStart(s, ' ', 3)\nlet f(o: Stdlib.Option.Option<Int64>): Int64 =\n  match o with\n  | Some(x) -> x\n")

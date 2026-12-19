@@ -125,11 +125,13 @@ Darklang.LanguageTools.LanguageServer.Completion.fnItem
 Darklang.LanguageTools.LanguageServer.Completion.inModule
 Darklang.LanguageTools.LanguageServer.Completion.resolve
 Darklang.LanguageTools.LanguageServer.Completion.signature
+Darklang.LanguageTools.LanguageServer.Edits.deleteDocument
 Darklang.LanguageTools.LanguageServer.Edits.format
 Darklang.LanguageTools.LanguageServer.Edits.formatting
 Darklang.LanguageTools.LanguageServer.Edits.prepareRename
 Darklang.LanguageTools.LanguageServer.Edits.quietly
 Darklang.LanguageTools.LanguageServer.Edits.rename
+Darklang.LanguageTools.LanguageServer.Edits.renameDocument
 Darklang.LanguageTools.LanguageServer.Edits.renameItem
 Darklang.LanguageTools.LanguageServer.Edits.save
 Darklang.LanguageTools.LanguageServer.Examples.TodoHover.hover

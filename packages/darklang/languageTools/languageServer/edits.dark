@@ -47,6 +47,48 @@ let save(branchId: Uuid, uri: String, text: String): Json =
       [ ("saved", Json.Bool(false)), ("message", Json.String($"{uri} is not a store document")) ])
 
 
+/// `dark delete` for a store document or folder: its dependents check, and what it says when it
+/// refuses. A module's own document (`Owner/Module.dark`) is not deleted on its own: deleting its
+/// folder deletes the module.
+let deleteDocument(branchId: Uuid, uri: String, folder: Bool): Json =
+  let state = { Cli.initState() with currentBranchId = branchId, nonInteractive = true }
+  let args =
+    match folder, Names.parseUri(uri) with
+    | false, Some(Item(loc, kind)) ->
+      Some([ ProgramTypes.ItemKind.toString(kind), dotted(loc), "--yes" ])
+    | true, Some(Module(path)) -> Some([ String.join(path, "."), "--yes" ])
+    | _ -> None
+
+  match args with
+  | Some(args) -> outcome(quietly(fun () -> Cli.Packages.Delete.execute(state, args)))
+  | None ->
+    outcome((false, $"{uri} is a module's document: delete its folder to delete the module"))
+
+
+/// `dark rename` for a store document: another name, or another module too. Callers follow.
+let renameDocument(branchId: Uuid, uri: String, newUri: String): Json =
+  let state = { Cli.initState() with currentBranchId = branchId, nonInteractive = true }
+  match Names.parseUri(uri), Names.parseUri(newUri) with
+  | Some(Item(from, kind)), Some(Item(to, newKind)) when kind == newKind ->
+    outcome(quietly(fun () -> Cli.Packages.Rename.execute(state, [ dotted(from), dotted(to) ])))
+  | Some(Item(_, kind)), Some(Item(_, _)) ->
+    outcome(
+      (
+        false,
+        $"a rename keeps what the item is: the new name must end in .{ProgramTypes.ItemKind.toString(kind)}.dark"))
+  | _ ->
+    outcome((false, "only an item is renamed here; `dark rename` in a terminal renames the rest"))
+
+
+let dotted(loc: ProgramTypes.ItemLocation): String =
+  PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
+
+
+let outcome(result: (Bool * String)): Json =
+  let (done, said) = result
+  Json.Object([ ("saved", Json.Bool(done)), ("message", Json.String(said)) ])
+
+
 // --- formatting ---
 
 /// <param text> laid out as `dark format` lays out a module file. `dark format` keeps loose
