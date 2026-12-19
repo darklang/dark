@@ -276,7 +276,7 @@ let errorLines(lines: List<String>): List<String> =
       else
         first
 
-    List.prepend(rest, "error: " + first)
+    List.prepend(rest, Message.errorMarker + first)
   | [] -> [ "error" ]
 
 
@@ -373,7 +373,8 @@ let runCommand(
         n,
         "command",
         "error",
-        [ $"error: `{name}` asks a question here; add -y, or run it outside the session" ]),
+        [ Message.errorMarker
+          + $"`{name}` asks a question here; add -y, or run it outside the session" ]),
       None)
   else
     let here = Packages.modulePathOf(state.packageData.currentLocation)
@@ -390,7 +391,7 @@ let runCommand(
       | true, _ when exited -> List.prepend(lines, $"exit {display(after.exitCode)}")
       | true, [] -> [ "ok" ]
       | true, [first, ...rest] -> List.prepend(rest, "ok " + first)
-      | false, [] -> [ $"error: `{name}` exited {display(after.exitCode)}" ]
+      | false, [] -> [ Message.errorMarker + $"`{name}` exited {display(after.exitCode)}" ]
       | false, _ -> errorLines(lines)
 
     // a run leaves a trace: say which, so the next question is one command away
@@ -433,13 +434,13 @@ let runStatement(
   | WatchRemove(expr) ->
     let watches = r.watches |> List.filter(fun w -> w.expr != expr)
     if List.length(watches) == List.length(r.watches) then
-      (state, r, reply(n, "watch", "error", [ "error: not watching " + expr ]), None)
+      (state, r, reply(n, "watch", "error", [ Message.errorMarker + "not watching " + expr ]), None)
     else
       (state, { r with watches = watches }, reply(n, "watch", "ok", [ "ok" ]), None)
   | Command(name, args, stdin) ->
     let (s2, rep, touched) = runCommand(state, n, name, args, stdin)
     (s2, r, rep, touched)
-  | Refused(why) -> (state, r, reply(n, "command", "error", [ "error: " + why ]), None)
+  | Refused(why) -> (state, r, reply(n, "command", "error", [ Message.errorMarker + why ]), None)
 
 
 let checkModule(branchId: Uuid, name: String): ModuleCheck =

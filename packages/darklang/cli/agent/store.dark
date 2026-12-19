@@ -199,7 +199,7 @@ let crashed(r: Sessions.Reply): Bool =
     let l = String.trim(l)
     String.startsWith(l, "Call stack")
     || String.startsWith(l, "Script error")
-    || String.startsWith(l, "hint: dark traces show "))
+    || String.startsWith(l, String.trimStart(Message.hintMarker) + "dark traces show "))
 
 
 /// The trace ids a failed `run` reply names.
@@ -302,7 +302,7 @@ let rerunProbes(ctx: Tools.Context): (Tools.Context * Option<String>) =
           match outcome.replies with
           | [r] ->
             let text = String.join(r.lines, "\n")
-            if r.status == "ok" then text else "error: " + text
+            if r.status == "ok" then text else Message.errorMarker + text
           | _ -> "error"
 
         (expression, was, now))

@@ -199,7 +199,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
     state
   | _ ->
-    printError("Usage: sessions [--watch]")
+    Stderr.usage("sessions [--watch]")
     failed(state)
 
 

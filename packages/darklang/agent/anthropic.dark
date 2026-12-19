@@ -354,15 +354,24 @@ let fromEvents(events: List<HttpClient.Sse.Event>): Result<Reply, String> =
   |> toReply
 
 
+/// Read a streamed reply's events to its end, showing each text delta through <param onText>.
+let fromStream(
+  events: Stream<Result<HttpClient.Sse.Event, HttpClient.RequestError>>,
+  onText: String -> Unit,
+  acc: List<HttpClient.Sse.Event>)
+  : Result<Reply, String> =
+  match Stream.next(events) with
+  | Some((Ok(e), rest)) ->
+    let _ = onText(deltaText(e))
+    fromStream(rest, onText, [ e, ...acc ])
+  | Some((Error(e), _)) -> Error($"the model's reply broke off: {HttpClient.toString(e)}")
+  | None -> fromEvents(List.reverse(acc))
+
+
 /// Parse SSE text (a recorded response) into a reply, showing each text delta through <param onText>.
 let fromSseText(text: String, onText: String -> Unit): Result<Reply, String> =
-  Stream.fromList([ Utf8.encode(text) ])
-  |> HttpClient.Sse.parse
-  |> Stream.map(fun e ->
-    let _ = onText(deltaText(e))
-    e)
-  |> Stream.toList
-  |> fromEvents
+  let body = Stream.fromList([ Ok(Utf8.encode(text)) ])
+  fromStream(HttpClient.Sse.parse(body), onText, [])
 
 
 /// Call the model, streaming: each text delta goes to <param onText> as it arrives.
@@ -384,12 +393,11 @@ let call(
   | Error(e) -> Error($"could not reach the model: {HttpClient.toString(e)}")
   | Ok(r) ->
     if r.statusCode != 200 then
-      let text = Utf8.decode(Stream.toBytes(r.body)) |> Result.withDefault("")
+      let text =
+        HttpClient.readBody(r.body)
+        |> Result.map(fun b -> Utf8.decodeWithReplacement(b))
+        |> Result.withDefault("")
+
       Error($"the model answered {display(r.statusCode)}: {text}")
     else
-      HttpClient.Sse.parse(r.body)
-      |> Stream.map(fun e ->
-        let _ = onText(deltaText(e))
-        e)
-      |> Stream.toList
-      |> fromEvents
+      fromStream(HttpClient.Sse.parse(r.body), onText, [])

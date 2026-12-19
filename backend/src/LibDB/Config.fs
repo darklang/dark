@@ -122,9 +122,10 @@ let private internalKeys =
 let private internalPrefixes = [ "session."; "request."; "approval." ]
 
 /// The keys stored under <param prefix>, one of the namespaces above; none for any other prefix.
-let keysUnder (prefix : string) : List<string> =
+let keysUnder (store : Store) (prefix : string) : List<string> =
   if List.contains prefix internalPrefixes then
     Sql.query
+      store
       "SELECT key FROM config_v0 WHERE substr(key, 1, @n) = @prefix ORDER BY key"
     |> Sql.parameters
       [ "n", Sql.int (String.length prefix); "prefix", Sql.string prefix ]

@@ -232,8 +232,10 @@ let fns () : List<BuiltInFn> =
         + "under (`session.`, `request.`, `approval.`); none for any other prefix."
       fn =
         (function
-        | _, _, _, [| DString prefix |] ->
-          LibDB.Config.keysUnder prefix |> List.map DString |> Dval.list KTString
+        | exeState, _, _, [| DString prefix |] ->
+          LibDB.Config.keysUnder exeState.store prefix
+          |> List.map DString
+          |> Dval.list KTString
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead ]

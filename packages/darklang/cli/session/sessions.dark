@@ -537,8 +537,8 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["attach", id] -> executeAttach(state, id)
   | ["say", id, ...words] when Bool.not(List.isEmpty(words)) -> executeSay(state, id, words)
   | _ ->
-    printError(
-      "Usage: session new [--branch <name>] | ls | use <id> | fork <id> | end <id> | show <id> [<n>] | watch <id> | attach <id> | say <id> <words>")
+    Stderr.usage(
+      "session new [--branch <name>] | ls | use <id> | fork <id> | end <id> | show <id> [<n>] | watch <id> | attach <id> | say <id> <words>")
 
     failed(state)
 

@@ -264,7 +264,7 @@ let execute(state: AppState, args: List<String>): AppState =
         printError(e)
         failed(state)
   | _ ->
-    printError("Usage: approve <session> [<name>...]")
+    Stderr.usage("approve <session> [<name>...]")
     failed(state)
 
 
