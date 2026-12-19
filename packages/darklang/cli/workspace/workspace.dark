@@ -254,8 +254,7 @@ let panelRowsWith(peek: Peek, width: Int64, project: (PanelLine, String, Int64) 
   let cols = max(20, width - 3)
   peek.lines
   |> listFlatMap(fun line ->
-    panelLineRows(peek, cols, line)
-    |> List.map(fun((text, offset)) -> project(line, text, offset)))
+    panelLineRows(peek, cols, line) |> List.map(fun((text, offset)) -> project(line, text, offset)))
 
 
 let panelRowsAt(peek: Peek, width: Int64): List<String> =
@@ -271,7 +270,10 @@ let panelRowsUpTo(peek: Peek, width: Int64, want: Int64): List<String> =
     | [line, ...rest] when count < want ->
       let rows = panelLineRows(peek, cols, line) |> List.map(fun((text, _)) -> text)
       take(rest, List.prepend(taken, rows), count + List.length(rows))
-    | _ -> taken |> List.reverse |> List.flatten
+    | _ ->
+      taken
+      |> List.reverse
+      |> List.flatten
 
   take(peek.lines, [], 0)
 

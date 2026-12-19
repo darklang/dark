@@ -377,6 +377,7 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
             []
           else
             renderTree(state, tree)
+
           repl ])
   | None ->
     // Show a tab for the hidden tree only when the draft has changes.

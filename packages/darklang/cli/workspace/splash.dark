@@ -79,6 +79,7 @@ let splashMarkRows(pixels: List<String>): List<String> =
 /// The logos as terminal rows. They never change, so they are built once, not per frame.
 val splashLogoLarge = splashMarkRows(splashMarkLarge)
 
+
 val splashLogoSmall = splashMarkRows(splashMarkSmall)
 
 
