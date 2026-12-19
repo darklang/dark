@@ -1,1 +1,3 @@
 ** binary
+package-ops.golden text diff merge linguist-generated
+package-ops.readable.txt text diff merge linguist-generated

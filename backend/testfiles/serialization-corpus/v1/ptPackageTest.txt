@@ -1,0 +1,11 @@
+## ptPackageTest[0]
+{ hash = Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+  body = EBool (123UL, true)
+  description = "native test"
+  expectedError = Some (RuntimeError "expected failure") }
+
+## ptPackageTest[1]
+{ hash = Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+  body = EBool (123UL, true)
+  description = "native test"
+  expectedError = None }

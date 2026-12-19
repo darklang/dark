@@ -1,0 +1,1028 @@
+## packageOp[0]
+AddType
+  { hash =
+     Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+    declaration =
+     { typeParams = ["a"]
+       bounds = []
+       definition =
+        Enum
+          { head = { name = "caseA"
+                     fields = []
+                     description = "" }
+            tail =
+             [{ name = "caseB"
+                fields =
+                 [{ typ =
+                     TTuple
+                       (TInt64, TFloat64,
+                        [TFloat32; TBool; TUnit; TUInt64; TInt8; TUInt8; TInt16;
+                         TUInt16; TInt32; TUInt32; TInt128; TUInt128; TBigInt;
+                         TString; TList TInt64; TTuple (TBool, TBool, [TBool]);
+                         TDict (TString, TBool);
+                         TCustomType
+                           ({ originalName = []
+                              resolved =
+                               Ok
+                                 { name =
+                                    Package
+                                      (Hash
+                                         "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                   location = None } }, [TBool]);
+                         TCustomType
+                           ({ originalName = []
+                              resolved =
+                               Ok
+                                 { name =
+                                    Package
+                                      (Hash
+                                         "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                   location = None } }, [TBool]);
+                         TVariable "test"; TFn ({ head = TBool
+                                                  tail = [] }, TBool)])
+                    label = Some "i"
+                    description = "" }]
+                description = "" }] } }
+    description = "test" }
+
+## packageOp[1]
+AddType
+  { hash = Hash "bounded-type"
+    declaration =
+     { typeParams = ["a"]
+       bounds =
+        [{ param = "a"
+           trait_ =
+            { trait_ = { originalName = []
+                         resolved = Ok { name = Package (Hash "trait-ord")
+                                         location = None } }
+              typeArgs = [] } }]
+       definition = Alias (TList (TVariable "a")) }
+    description = "bounded" }
+
+## packageOp[2]
+AddFn
+  { hash = Hash "bounded-fn"
+    body =
+     EApply
+       (901UL,
+        EFnName
+          (902UL,
+           { originalName = []
+             resolved =
+              Ok
+                { name =
+                   TraitMethod
+                     { trait_ = Hash "trait-show"
+                       method_ = "show"
+                       implFn = Chosen { name = Hash "impl-show-fn"
+                                         location = Some { owner = "Tests"
+                                                           modules = ["Show"]
+                                                           name = "show" } } }
+                  location = None } },
+           [{ param = "a"
+              trait_ = Hash "trait-show"
+              method_ = "show"
+              choice = Chosen { name = Hash "impl-show-fn"
+                                location = Some { owner = "Tests"
+                                                  modules = ["Show"]
+                                                  name = "show" } } }], []), [],
+        { head = EArg (903UL, 0)
+          tail = [] })
+    typeParams = ["a"]
+    parameters = { head = { name = "value"
+                            typ = TVariable "a"
+                            description = "" }
+                   tail = [] }
+    returnType = TString
+    description = "bounded"
+    bounds =
+     [{ param = "a"
+        trait_ = { trait_ = { originalName = []
+                              resolved = Ok { name = Package (Hash "trait-show")
+                                              location = None } }
+                   typeArgs = [] } };
+      { param = "a"
+        trait_ = { trait_ = { originalName = []
+                              resolved = Ok { name = Package (Hash "trait-eq")
+                                              location = None } }
+                   typeArgs = [TBigInt] } }] }
+
+## packageOp[3]
+AddValue
+  { hash = Hash ""
+    description = "test"
+    typ = None
+    body =
+     ETuple
+       (123UL, EInt64 (123UL, 314L), EBool (123UL, true),
+        [EString (123UL, [StringText "string"]); EUnit 123UL;
+         EFloat64 (123UL, Positive, "3", "14");
+         EFloat32 (123UL, Positive, "3", "14"); EDecimal (123UL, -0.050M);
+         EChar (123UL, "c"); EUnit 123UL; EUInt64 (123UL, 3UL);
+         EInt8 (123UL, 4y); EUInt8 (123UL, 3uy); EInt16 (123UL, 4s);
+         EUInt16 (123UL, 3us); EInt32 (123UL, 4); EUInt32 (123UL, 3u);
+         EInt128 (123UL, -1); EUInt128 (123UL, 1); EBigInt (123UL, 5);
+         EBigInt (123UL, 123456789012345678901234567890)]) }
+
+## packageOp[4]
+AddFn
+  { hash =
+     Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+    body =
+     ELet
+       (123UL,
+        LPTuple
+          (123UL, LPVariable (123UL, "x0"),
+           LPTuple
+             (123UL, LPVariable (123UL, "x1"), LPVariable (123UL, "x2"), []),
+           [LPTuple
+              (123UL, LPVariable (123UL, "x3"), LPVariable (123UL, "x4"), [])]),
+        None, EInt64 (123UL, 5L),
+        ELet
+          (123UL, LPVariable (123UL, "x2"), Some (TList TUInt8),
+           EInt64 (123UL, 9223372036854775807L),
+           ELet
+             (123UL, LPVariable (123UL, "bool"), None, EBool (123UL, true),
+              ELet
+                (123UL, LPVariable (123UL, "bool"), None, EBool (123UL, false),
+                 ELet
+                   (123UL, LPVariable (123UL, "str"), None,
+                    EString
+                      (123UL,
+                       [StringText "a string";
+                        StringInterpolation (EVariable (123UL, "var"))]),
+                    ELet
+                      (123UL, LPVariable (123UL, "char"), None,
+                       EChar (123UL, "a"),
+                       ELet
+                         (123UL, LPVariable (123UL, "float"), None,
+                          EFloat64 (123UL, Negative, "6", "5"),
+                          ELet
+                            (123UL, LPVariable (123UL, "n"), None,
+                             ELet
+                               (123UL, LPVariable (123UL, "specialised"), None,
+                                EFnName
+                                  (123UL,
+                                   { originalName = []
+                                     resolved =
+                                      Ok
+                                        { name =
+                                           Builtin { name = "int64ToString"
+                                                     version = 0 }
+                                          location = None } }, [],
+                                   [TTuple
+                                      (TInt64, TFloat64,
+                                       [TFloat32; TBool; TUnit; TUInt64; TInt8;
+                                        TUInt8; TInt16; TUInt16; TInt32; TUInt32;
+                                        TInt128; TUInt128; TBigInt; TString;
+                                        TList TInt64;
+                                        TTuple (TBool, TBool, [TBool]);
+                                        TDict (TString, TBool);
+                                        TCustomType
+                                          ({ originalName = []
+                                             resolved =
+                                              Ok
+                                                { name =
+                                                   Package
+                                                     (Hash
+                                                        "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                                  location = None } }, [TBool]);
+                                        TCustomType
+                                          ({ originalName = []
+                                             resolved =
+                                              Ok
+                                                { name =
+                                                   Package
+                                                     (Hash
+                                                        "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                                  location = None } }, [TBool]);
+                                        TVariable "test";
+                                        TFn ({ head = TBool
+                                               tail = [] }, TBool)])]),
+                                EUnit 123UL),
+                             ELet
+                               (123UL, LPVariable (123UL, "i"), None,
+                                EIf
+                                  (123UL,
+                                   EApply
+                                     (123UL,
+                                      EFnName
+                                        (123UL,
+                                         { originalName = []
+                                           resolved =
+                                            Ok
+                                              { name =
+                                                 Builtin
+                                                   { name = "int64ToString"
+                                                     version = 0 }
+                                                location = None } }, [], []),
+                                      [TTuple
+                                         (TInt64, TFloat64,
+                                          [TFloat32; TBool; TUnit; TUInt64;
+                                           TInt8; TUInt8; TInt16; TUInt16;
+                                           TInt32; TUInt32; TInt128; TUInt128;
+                                           TBigInt; TString; TList TInt64;
+                                           TTuple (TBool, TBool, [TBool]);
+                                           TDict (TString, TBool);
+                                           TCustomType
+                                             ({ originalName = []
+                                                resolved =
+                                                 Ok
+                                                   { name =
+                                                      Package
+                                                        (Hash
+                                                           "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                                     location = None } },
+                                              [TBool]);
+                                           TCustomType
+                                             ({ originalName = []
+                                                resolved =
+                                                 Ok
+                                                   { name =
+                                                      Package
+                                                        (Hash
+                                                           "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                                     location = None } },
+                                              [TBool]); TVariable "test";
+                                           TFn ({ head = TBool
+                                                  tail = [] }, TBool)])],
+                                      { head = EInt64 (123UL, 6L)
+                                        tail = [] }),
+                                   EIf
+                                     (123UL,
+                                      EInfix
+                                        (123UL, InfixFnCall ComparisonNotEquals,
+                                         EInt64 (123UL, 5L), EInt64 (123UL, 6L),
+                                         Unknown),
+                                      EInfix
+                                        (123UL, InfixFnCall ArithmeticPlus,
+                                         EInt64 (123UL, 5L), EInt64 (123UL, 2L),
+                                         Unknown),
+                                      Some
+                                        (ELambda
+                                           (123UL,
+                                            { head = LPVariable (123UL, "y")
+                                              tail = [] },
+                                            EInfix
+                                              (123UL, InfixFnCall ArithmeticPlus,
+                                               EVariable (123UL, "y"),
+                                               EArg (123UL, 0), Unknown)))),
+                                   Some
+                                     (EInfix
+                                        (123UL, InfixFnCall ArithmeticPlus,
+                                         EInfix
+                                           (123UL, InfixFnCall ArithmeticPlus,
+                                            ERecordFieldAccess
+                                              (123UL, EVariable (123UL, "x"),
+                                               "y"),
+                                            EApply
+                                              (123UL,
+                                               EFnName
+                                                 (123UL,
+                                                  { originalName = []
+                                                    resolved =
+                                                     Ok
+                                                       { name =
+                                                          Builtin
+                                                            { name = "int64Add"
+                                                              version = 0 }
+                                                         location = None } }, [],
+                                                  []), [],
+                                               { head = EInt64 (123UL, 6L)
+                                                 tail = [EInt64 (123UL, 2L)] }),
+                                            Unknown),
+                                         EList
+                                           (123UL,
+                                            [EInt64 (123UL, 5L);
+                                             EInt64 (123UL, 6L);
+                                             EInt64 (123UL, 7L)]), Unknown))),
+                                ELet
+                                  (123UL, LPVariable (123UL, "r"), None,
+                                   ERecord
+                                     (123UL,
+                                      { originalName = []
+                                        resolved =
+                                         Ok
+                                           { name =
+                                              Package
+                                                (Hash
+                                                   "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                             location = None } }, [TUnit],
+                                      [("field",
+                                        EPipe
+                                          (123UL, EInt64 (123UL, 5L),
+                                           [EPipeVariable
+                                              (123UL, "fn",
+                                               [EVariable (123UL, "x")]);
+                                            EPipeLambda
+                                              (123UL,
+                                               { head = LPVariable (123UL, "y")
+                                                 tail = [] },
+                                               EInfix
+                                                 (123UL,
+                                                  InfixFnCall ArithmeticPlus,
+                                                  EInt64 (123UL, 2L),
+                                                  EVariable (123UL, "y"),
+                                                  Unknown));
+                                            EPipeInfix
+                                              (123UL, InfixFnCall ArithmeticPlus,
+                                               EInt64 (123UL, 2L), Unknown);
+                                            EPipeFnCall
+                                              (123UL,
+                                               { originalName = []
+                                                 resolved =
+                                                  Ok
+                                                    { name =
+                                                       Builtin
+                                                         { name = "int64Add"
+                                                           version = 0 }
+                                                      location = None } }, [],
+                                               [EInt64 (123UL, 6L);
+                                                EInt64 (123UL, 2L)], [])]));
+                                       ("enum",
+                                        EEnum
+                                          (123UL,
+                                           { originalName = []
+                                             resolved =
+                                              Ok
+                                                { name =
+                                                   Package
+                                                     (Hash
+                                                        "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                                                  location = None } }, [TUnit],
+                                           "Error", []))]),
+                                   ELet
+                                     (123UL, LPVariable (123UL, "updatedR"),
+                                      None,
+                                      ERecordUpdate
+                                        (123UL, EVariable (123UL, "r"),
+                                         { head = ("field", EInt64 (123UL, 42L))
+                                           tail = [] }),
+                                      ELet
+                                        (123UL, LPVariable (123UL, "m"), None,
+                                         EMatch
+                                           (123UL,
+                                            EApply
+                                              (123UL,
+                                               EFnName
+                                                 (123UL,
+                                                  { originalName = []
+                                                    resolved =
+                                                     Ok
+                                                       { name =
+                                                          Builtin
+                                                            { name =
+                                                               "modFunction"
+                                                              version = 2 }
+                                                         location = None } }, [],
+                                                  []), [],
+                                               { head = EInt64 (123UL, 5L)
+                                                 tail = [] }),
+                                            [{ pat =
+                                                MPEnum
+                                                  (123UL, "Ok",
+                                                   [MPVariable (123UL, "x")])
+                                               whenCondition = None
+                                               rhs = EVariable (123UL, "v") };
+                                             { pat = MPInt64 (123UL, 5L)
+                                               whenCondition = None
+                                               rhs =
+                                                EInt64
+                                                  (123UL, -9223372036854775808L) };
+                                             { pat = MPBool (123UL, true)
+                                               whenCondition = None
+                                               rhs = EInt64 (123UL, 7L) };
+                                             { pat = MPChar (123UL, "c")
+                                               whenCondition = None
+                                               rhs = EChar (123UL, "c") };
+                                             { pat =
+                                                MPList
+                                                  (123UL, [MPBool (123UL, true)])
+                                               whenCondition = None
+                                               rhs =
+                                                EList
+                                                  (123UL, [EBool (123UL, true)]) };
+                                             { pat =
+                                                MPListCons
+                                                  (123UL,
+                                                   MPString (123UL, "val1"),
+                                                   MPListCons
+                                                     (123UL,
+                                                      MPString (123UL, "val2"),
+                                                      MPList
+                                                        (123UL,
+                                                         [MPString
+                                                            (123UL, "val3")])))
+                                               whenCondition = None
+                                               rhs =
+                                                EList
+                                                  (123UL, [EBool (123UL, true)]) };
+                                             { pat = MPString (123UL, "string")
+                                               whenCondition = None
+                                               rhs =
+                                                EString
+                                                  (123UL,
+                                                   [StringText "string";
+                                                    StringInterpolation
+                                                      (EVariable (123UL, "var"))]) };
+                                             { pat = MPUnit 123UL
+                                               whenCondition = None
+                                               rhs = EUnit 123UL };
+                                             { pat = MPVariable (123UL, "var")
+                                               whenCondition = None
+                                               rhs =
+                                                EInfix
+                                                  (123UL,
+                                                   InfixFnCall ArithmeticPlus,
+                                                   EInt64 (123UL, 6L),
+                                                   EVariable (123UL, "var"),
+                                                   Unknown) };
+                                             { pat =
+                                                MPFloat64
+                                                  (123UL, Positive, "5", "6")
+                                               whenCondition = None
+                                               rhs =
+                                                EFloat64
+                                                  (123UL, Positive, "5", "6") };
+                                             { pat =
+                                                MPTuple
+                                                  (123UL,
+                                                   MPVariable (123UL, "a"),
+                                                   MPVariable (123UL, "b"),
+                                                   [MPVariable (123UL, "c")])
+                                               whenCondition = None
+                                               rhs = EBool (123UL, true) };
+                                             { pat =
+                                                MPTuple
+                                                  (123UL,
+                                                   MPVariable (123UL, "a"),
+                                                   MPVariable (123UL, "b"),
+                                                   [MPVariable (123UL, "c")])
+                                               whenCondition =
+                                                Some (EBool (123UL, true))
+                                               rhs = EBool (123UL, true) };
+                                             { pat =
+                                                MPOr
+                                                  (123UL,
+                                                   { head = MPBool (123UL, true)
+                                                     tail =
+                                                      [MPBool (123UL, false)] })
+                                               whenCondition = None
+                                               rhs = EBool (123UL, true) };
+                                             { pat =
+                                                MPAs
+                                                  (123UL,
+                                                   MPVariable (123UL, "_"),
+                                                   "whole")
+                                               whenCondition = None
+                                               rhs = EBool (123UL, true) };
+                                             { pat =
+                                                MPRecord
+                                                  (123UL,
+                                                   [("x",
+                                                     MPVariable (123UL, "x"))])
+                                               whenCondition = None
+                                               rhs = EBool (123UL, true) }]),
+                                         ELet
+                                           (123UL, LPVariable (123UL, "f"), None,
+                                            EIf
+                                              (123UL, EBool (123UL, true),
+                                               EInt64 (123UL, 5L),
+                                               Some (EInt64 (123UL, 6L))),
+                                            ELet
+                                              (123UL,
+                                               LPVariable (123UL, "partials"),
+                                               None, EList (123UL, []),
+                                               ELet
+                                                 (123UL,
+                                                  LPVariable (123UL, "tuples"),
+                                                  None,
+                                                  ETuple
+                                                    (123UL,
+                                                     EUnwrap
+                                                       (123UL,
+                                                        EInt64 (123UL, 5L)),
+                                                     EUnwrap
+                                                       (123UL,
+                                                        EInt64 (123UL, 5L)),
+                                                     [EUnwrap
+                                                        (123UL,
+                                                         EInt64 (123UL, 5L))]),
+                                                  ELet
+                                                    (123UL,
+                                                     LPVariable
+                                                       (123UL, "binopAnd"), None,
+                                                     EInfix
+                                                       (123UL, BinOp BinOpAnd,
+                                                        EBool (123UL, true),
+                                                        EBool (123UL, false),
+                                                        Unknown),
+                                                     ELet
+                                                       (123UL,
+                                                        LPVariable
+                                                          (123UL, "dict"), None,
+                                                        EDict
+                                                          (123UL,
+                                                           [(EString
+                                                               (123UL,
+                                                                [StringText
+                                                                   "a string"]),
+                                                             EInt64 (123UL, 2L))]),
+                                                        ELet
+                                                          (123UL,
+                                                           LPVariable
+                                                             (123UL, "int8"),
+                                                           None,
+                                                           EInt8 (123UL, 127y),
+                                                           ELet
+                                                             (123UL,
+                                                              LPVariable
+                                                                (123UL, "uint8"),
+                                                              None,
+                                                              EUInt8
+                                                                (123UL, 255uy),
+                                                              ELet
+                                                                (123UL,
+                                                                 LPVariable
+                                                                   (123UL,
+                                                                    "int16"),
+                                                                 None,
+                                                                 EInt16
+                                                                   (123UL,
+                                                                    32767s),
+                                                                 ELet
+                                                                   (123UL,
+                                                                    LPVariable
+                                                                      (123UL,
+                                                                       "uint16"),
+                                                                    None,
+                                                                    EUInt16
+                                                                      (123UL,
+                                                                       65535us),
+                                                                    ELet
+                                                                      (123UL,
+                                                                       LPVariable
+                                                                         (123UL,
+                                                                          "int32"),
+                                                                       None,
+                                                                       EInt32
+                                                                         (123UL,
+                                                                          2147483647),
+                                                                       ELet
+                                                                         (123UL,
+                                                                          LPVariable
+                                                                            (123UL,
+                                                                             "uint32"),
+                                                                          None,
+                                                                          EUInt32
+                                                                            (123UL,
+                                                                             4294967295u),
+                                                                          ELet
+                                                                            (123UL,
+                                                                             LPVariable
+                                                                               (123UL,
+                                                                                "int128"),
+                                                                             None,
+                                                                             EInt128
+                                                                               (123UL,
+                                                                                170141183460469231731687303715884105727),
+                                                                             ELet
+                                                                               (123UL,
+                                                                                LPVariable
+                                                                                  (123UL,
+                                                                                   "uint128"),
+                                                                                None,
+                                                                                EUInt128
+                                                                                  (123UL,
+                                                                                   340282366920938463463374607431768211455),
+                                                                                ELet
+                                                                                  (123UL,
+                                                                                   LPVariable
+                                                                                     (123UL,
+                                                                                      "uint64"),
+                                                                                   None,
+                                                                                   EUInt64
+                                                                                     (123UL,
+                                                                                      18446744073709551615UL),
+                                                                                   ELet
+                                                                                     (123UL,
+                                                                                      LPVariable
+                                                                                        (123UL,
+                                                                                         "statement"),
+                                                                                      None,
+                                                                                      EStatement
+                                                                                        (123UL,
+                                                                                         EUnit
+                                                                                           123UL,
+                                                                                         EInt64
+                                                                                           (123UL,
+                                                                                            1L)),
+                                                                                      EUnwrap
+                                                                                        (123UL,
+                                                                                         EInt64
+                                                                                           (123UL,
+                                                                                            5L)))))))))))))))))))))))))))))
+    typeParams = ["a"]
+    parameters =
+     { head =
+        { name = "param"
+          typ =
+           TTuple
+             (TInt64, TFloat64,
+              [TFloat32; TBool; TUnit; TUInt64; TInt8; TUInt8; TInt16; TUInt16;
+               TInt32; TUInt32; TInt128; TUInt128; TBigInt; TString;
+               TList TInt64; TTuple (TBool, TBool, [TBool]);
+               TDict (TString, TBool);
+               TCustomType
+                 ({ originalName = []
+                    resolved =
+                     Ok
+                       { name =
+                          Package
+                            (Hash
+                               "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                         location = None } }, [TBool]);
+               TCustomType
+                 ({ originalName = []
+                    resolved =
+                     Ok
+                       { name =
+                          Package
+                            (Hash
+                               "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                         location = None } }, [TBool]); TVariable "test";
+               TFn ({ head = TBool
+                      tail = [] }, TBool)])
+          description = "desc" }
+       tail = [] }
+    returnType =
+     TTuple
+       (TInt64, TFloat64,
+        [TFloat32; TBool; TUnit; TUInt64; TInt8; TUInt8; TInt16; TUInt16; TInt32;
+         TUInt32; TInt128; TUInt128; TBigInt; TString; TList TInt64;
+         TTuple (TBool, TBool, [TBool]); TDict (TString, TBool);
+         TCustomType
+           ({ originalName = []
+              resolved =
+               Ok
+                 { name =
+                    Package
+                      (Hash
+                         "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                   location = None } }, [TBool]);
+         TCustomType
+           ({ originalName = []
+              resolved =
+               Ok
+                 { name =
+                    Package
+                      (Hash
+                         "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+                   location = None } }, [TBool]); TVariable "test";
+         TFn ({ head = TBool
+                tail = [] }, TBool)])
+    description = "test"
+    bounds = [] }
+
+## packageOp[5]
+AddTrait
+  { hash = Hash "trait-convert"
+    typeParams = { head = "a"
+                   tail = ["b"] }
+    bounds =
+     [{ param = "b"
+        trait_ = { trait_ = { originalName = []
+                              resolved = Ok { name = Package (Hash "trait-eq")
+                                              location = None } }
+                   typeArgs = [] } }]
+    methods =
+     { head =
+        { name = "convert"
+          typeParams = []
+          bounds =
+           [{ param = "b"
+              trait_ =
+               { trait_ = { originalName = []
+                            resolved = Ok { name = Package (Hash "trait-equal")
+                                            location = None } }
+                 typeArgs = [] } }]
+          parameters = { head = { name = "v"
+                                  typ = TVariable "a"
+                                  description = "" }
+                         tail = [] }
+          returnType = TVariable "b"
+          description = "the method" }
+       tail = [] }
+    description = "a trait" }
+
+## packageOp[6]
+AddTraitImpl
+  { hash = Hash "impl-convert-list"
+    trait_ = { originalName = []
+               resolved = Ok { name = Package (Hash "trait-convert")
+                               location = None } }
+    traitTypeArgs = [TBigInt]
+    self = TList (TVariable "a")
+    typeParams = ["a"]
+    bounds =
+     [{ param = "a"
+        trait_ = { trait_ = { originalName = []
+                              resolved = Ok { name = Package (Hash "trait-show")
+                                              location = None } }
+                   typeArgs = [] } }]
+    methods = [("convert", { originalName = []
+                             resolved = Ok { name = Package (Hash "fn-convert")
+                                             location = None } })]
+    description = "an impl" }
+
+## packageOp[7]
+AddTest
+  { hash =
+     Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+    body = EBool (123UL, true)
+    description = "native test"
+    expectedError = Some (RuntimeError "expected failure") }
+
+## packageOp[8]
+SetName
+  ({ owner = "Darklang"
+     modules = ["Stdlib"; "List"]
+     name = "map" },
+   PackageFn
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   None)
+
+## packageOp[9]
+SetName
+  ({ owner = "MyOrg"
+     modules = []
+     name = "helper" },
+   PackageTrait
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   None)
+
+## packageOp[10]
+SetName
+  ({ owner = "MyOrg"
+     modules = []
+     name = "helper" }, PackageTraitImpl (Hash "beef"),
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"))
+
+## packageOp[11]
+SetName
+  ({ owner = "Darklang"
+     modules = ["Stdlib"; "List"]
+     name = "map" },
+   PackageFn
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"))
+
+## packageOp[12]
+SetName
+  ({ owner = "MyOrg"
+     modules = []
+     name = "helper" },
+   PackageType
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   Some (Hash "beef"))
+
+## packageOp[13]
+SetName ({ owner = "MyOrg"
+           modules = []
+           name = "helper" }, PackageValue (Hash "beef"), None)
+
+## packageOp[14]
+SetName
+  ({ owner = "MyOrg"
+     modules = []
+     name = "helper" },
+   PackageTest
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   None)
+
+## packageOp[15]
+Unbind (Fn { owner = "Darklang"
+             modules = ["Stdlib"; "List"]
+             name = "map" }, None)
+
+## packageOp[16]
+Unbind
+  (Trait { owner = "MyOrg"
+           modules = []
+           name = "helper" },
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"))
+
+## packageOp[17]
+Unbind (Test { owner = "MyOrg"
+               modules = []
+               name = "helper" }, None)
+
+## packageOp[18]
+Deprecate
+  (Fn { owner = "Darklang"
+        modules = ["Stdlib"; "List"]
+        name = "map" },
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   Deprecated, "gone", None)
+
+## packageOp[19]
+Deprecate
+  (Fn { owner = "Darklang"
+        modules = ["Stdlib"; "List"]
+        name = "map" },
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   Harmful, "", None)
+
+## packageOp[20]
+Deprecate
+  (Type { owner = "MyOrg"
+          modules = []
+          name = "helper" },
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   WithReplacement (PackageType (Hash "beef")), "use the other one", None)
+
+## packageOp[21]
+Deprecate
+  (Fn { owner = "Darklang"
+        modules = ["Stdlib"; "List"]
+        name = "map" },
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   Deprecated, "gone", Some "2026-01-01T00:00:00.000Z-0001")
+
+## packageOp[22]
+Undeprecate
+  (Value { owner = "Darklang"
+           modules = ["Stdlib"; "List"]
+           name = "map" },
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   None)
+
+## packageOp[23]
+Undeprecate
+  (Value { owner = "Darklang"
+           modules = ["Stdlib"; "List"]
+           name = "map" },
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   Some "2026-01-01T00:00:00.000Z-0002")
+
+## packageOp[24]
+Deprecate (Module { owner = "MyOrg"
+                    modules = ["A"; "B"] }, None, Deprecated, "moved", None)
+
+## packageOp[25]
+Undeprecate (Module { owner = "MyOrg"
+                      modules = [] }, None, None)
+
+## packageOp[26]
+UpdateDoc
+  (Module { owner = "MyOrg"
+            modules = ["A"; "B"] }, WholeItem, "What the module is for.", None,
+   None)
+
+## packageOp[27]
+UpdateDoc (Module { owner = "MyOrg"
+                    modules = [] }, WholeItem, "", Some (Hash "beef"), None)
+
+## packageOp[28]
+Rename
+  ({ owner = "Darklang"
+     modules = ["Stdlib"; "List"]
+     name = "map" }, { owner = "MyOrg"
+                       modules = []
+                       name = "helper" },
+   PackageFn
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   [{ location = { owner = "MyOrg"
+                   modules = []
+                   name = "helper" }
+      target =
+       PackageFn
+         (Hash
+            "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")
+      names =
+       [(PackageFn
+           (Hash
+              "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+         Some { owner = "MyOrg"
+                modules = []
+                name = "helper" })]
+      restating = None }], "rename-stamp")
+
+## packageOp[29]
+SetReferenceNames
+  ({ owner = "Darklang"
+     modules = ["Stdlib"; "List"]
+     name = "map" },
+   PackageFn
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   [], None)
+
+## packageOp[30]
+SetReferenceNames
+  ({ owner = "Darklang"
+     modules = ["Stdlib"; "List"]
+     name = "map" },
+   PackageFn
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   [(PackageFn (Hash "beef"), Some { owner = "MyOrg"
+                                     modules = []
+                                     name = "helper" });
+    (PackageFn (Hash "beef"), Some { owner = "Darklang"
+                                     modules = ["Stdlib"; "List"]
+                                     name = "map" });
+    (PackageType
+       (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+     None)], Some "restated")
+
+## packageOp[31]
+AddSecret
+  { hash =
+     Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+    description = "the deploy token"
+    key = 31d72f73-0f99-5a9b-949c-b95705ae7c4d
+    kind = Json }
+
+## packageOp[32]
+UpdateDoc
+  (Fn { owner = "Darklang"
+        modules = ["Stdlib"; "List"]
+        name = "map" }, WholeItem, "What it says about itself.", None, None)
+
+## packageOp[33]
+UpdateDoc (Fn { owner = "Darklang"
+                modules = ["Stdlib"; "List"]
+                name = "map" }, WholeItem, "", Some (Hash "beef"), None)
+
+## packageOp[34]
+UpdateDoc
+  (Fn { owner = "Darklang"
+        modules = ["Stdlib"; "List"]
+        name = "map" }, WholeItem, "What it says about itself.", None,
+   Some "2026-09-08T22:00:00.000Z")
+
+## packageOp[35]
+UpdateDoc
+  (Fn { owner = "Darklang"
+        modules = ["Stdlib"; "List"]
+        name = "map" }, RecordField "theField", "what the field is for",
+   Some
+     (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+   None)
+
+## packageOp[36]
+UpdateDoc
+  (Fn { owner = "Darklang"
+        modules = ["Stdlib"; "List"]
+        name = "map" }, EnumCase "TheCase", "when this case applies", None, None)
+
+## packageOp[37]
+UpdateDoc
+  (Fn { owner = "Darklang"
+        modules = ["Stdlib"; "List"]
+        name = "map" }, Parameter 2, "what to pass", Some (Hash "beef"), None)
+
+## packageOp[38]
+UpdateDoc (Fn { owner = "Darklang"
+                modules = ["Stdlib"; "List"]
+                name = "map" }, ParameterName 1, "count", None, None)
+
+## packageOp[39]
+Decision
+  ("d1", { owner = "Darklang"
+           modules = ["Stdlib"; "List"]
+           name = "map" }, "kept mine",
+   Override
+     (PackageFn
+        (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890")))
+
+## packageOp[40]
+Decision ("d2", { owner = "Darklang"
+                  modules = ["Stdlib"; "List"]
+                  name = "map" }, "", Ack "finding-7")
+
+## packageOp[41]
+Decision
+  ("d3", { owner = "Darklang"
+           modules = ["Stdlib"; "List"]
+           name = "map" }, "undo",
+   Restore
+     (7c9e6679-7425-40de-944b-e07fc1f90ae7,
+      PackageFn
+        (Hash "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+      [(PackageFn (Hash "beef"), Some { owner = "MyOrg"
+                                        modules = []
+                                        name = "helper" });
+       (PackageType
+          (Hash
+             "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
+        None)]))

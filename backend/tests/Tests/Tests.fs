@@ -179,6 +179,7 @@ let main (args : string array) : int =
         // serialization
         Tests.BinarySerialization.tests
         Tests.DarkTypesSerialization.tests
+        Tests.PersistedFormats.tests
 
         // http server
         Tests.HttpServer.tests

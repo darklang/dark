@@ -1,25 +1,13 @@
 /// SQLite schema bootstrap.
 ///
-/// `backend/migrations/schema/*.sql` is the canonical from-scratch shape of every table,
-/// concatenated in FILENAME ORDER. Today that is one file, `00-initial-schema.sql`, edited in
-/// place; the glob and the ordering stay because a later change may add a stamped file beside it. We hash that concatenation and compare against
-/// `schema_state_v0.hash`; if they differ (or the table is missing), drop the REGENERABLE
-/// PROJECTION tables only (`Seed.projectionTables`) and replay. The canonical op log, blobs,
-/// branches and commits survive, and the log re-folds into the fresh projections at startup -- so a
-/// schema change costs CPU, not your authored work.
+/// `backend/migrations/schema/*.sql` is the shape of every table, concatenated in FILENAME ORDER. We
+/// hash that concatenation and compare against `schema_state_v0.hash`; if they differ (or the table
+/// is missing), drop the REGENERABLE PROJECTION tables only (`Seed.projectionTables`) and replay. The
+/// canonical op log, blobs, branches and commits survive, and the log re-folds into the fresh
+/// projections at startup -- so a schema change to a projection costs CPU, not your authored work.
 ///
-/// The corollary is the trap: because the canonical tables are NOT dropped, `CREATE TABLE IF NOT
-/// EXISTS` no-ops on them, and a change to a canonical table's SHAPE (a new column, a new PK) NEVER
-/// reaches an existing store from these files. That belongs in a step in `LibDB.Releases`, which is
-/// the ONLY other mechanism -- there used to be a second one (`migrations/incremental/*.sql`) and
-/// the rule for choosing between them was nowhere, which is how the same migration got written
-/// twice and failed in both directions. A `.sql` file cannot look at the store before acting, and
-/// every shape change has to.
-///
-/// So: `schema/` DECLARES the shape a new store is born with; `LibDB.Releases` is how any change
-/// reaches a store that already exists.
-///
-/// Synchronous on purpose: the bootstrap and the release steps run strictly in order.
+/// A change to a canonical table's shape reaches an existing store only through a numbered step in
+/// `LibDB.Releases`; a store whose tables still differ is refused.
 module LocalExec.Migrations
 
 open System.IO
@@ -128,11 +116,24 @@ let private writeHash (store : Store) (hash : string) : unit =
   |> Sql.executeStatement
 
 
-/// The TABLES from the schema, and the hash dance around them. Indexes are NOT applied here:
-/// they go in a pass of their own after the release steps, because an index may name a column a
-/// step has just added. `Releases` splits the file for exactly this, and the shipped CLI's
-/// bootstrap (`Cli/EmbeddedResources.fs`) has always done it in three passes; this one used to
-/// run the whole file at once, which made a schema file unable to index anything the steps own.
+/// Stop at a canonical table whose shape the schema changed: it cannot be carried in place.
+let private refuseMismatch (store : Store) (sql : string) (ops : int) : unit =
+  match LibDB.StoreSchema.mismatch store sql with
+  | None -> ()
+  | Some reason ->
+    print $"this store's tables don't match the schema: {reason}."
+    print
+      $"  Delete rundir/data.db and build again; its {ops} op(s) are not carried across."
+    Exception.raiseInternal "store schema mismatch" [ "reason", reason ]
+
+/// Tables, then the release steps, then indexes, as the shipped CLI does on open.
+let private upgrade (store : Store) (sql : string) (ops : int) : unit =
+  LibDB.StoreSchema.applyTables store sql
+  LibDB.Releases.runPending store
+  LibDB.Seed.upgradeBlobFormat store print |> ignore<int>
+  LibDB.StoreSchema.applyIndexes store sql
+  refuseMismatch store sql ops
+
 let private runSchemaBootstrap (store : Store) (sql : string) : unit =
   let want = computeHash sql
 
@@ -140,32 +141,17 @@ let private runSchemaBootstrap (store : Store) (sql : string) : unit =
   | Some have when have = want -> ()
   | Some have ->
     // Preserve-and-refold: drop only regenerable projections, replay the schema,
-    // mark ops unapplied for the next `growIfNeeded`. Shape changes to canonical
-    // tables can't take this path -- see the module doc.
+    // mark ops unapplied for the next `growIfNeeded`.
     let ops = opCount store
     print
       $"the schema changed (hash {have[0..7]} → {want[0..7]}); preserving {ops} op(s), \
         rebuilding projections."
     dropProjectionTables store
-    // A canonical-table shape change surfaces here as a raw SQLite error; say what
-    // it means and how to recover instead of the bare error.
-    try
-      LibDB.Releases.applySchemaTables store sql
-    with e ->
-      print
-        "the schema changed the SHAPE of a canonical table, which this bootstrap can't apply in place."
-      print
-        $"  Your {ops} op(s) are intact. Take a copy of rundir/data.db, delete it,"
-      print
-        "  then start again. (A data-preserving migrator is designed and not built, and there is"
-      print "  no import command to bring the old ops across.)"
-      reraise ()
+    upgrade store sql ops
     markOpsUnapplied store
     writeHash store want
   | None ->
-    // A store with no schema-hash stamp (fresh, or predates hash tracking): create the missing
-    // tables (`IF NOT EXISTS` no-ops the ones already there), then stamp.
-    LibDB.Releases.applySchemaTables store sql
+    upgrade store sql (opCount store)
     writeHash store want
 
 
@@ -175,10 +161,16 @@ let private runSchemaBootstrap (store : Store) (sql : string) : unit =
 
 let run (store : Store) : unit =
   let sql = schemaSql ()
-  let _ = LibDB.Releases.resetIfOlderShape store
-  // Three passes, and the order is the whole point. Tables first, so everything exists. Then the
-  // release steps, which are the only thing that can add a COLUMN to a table that already exists.
-  // Then the indexes, which may name a column a step has just added.
+  match LibDB.Releases.refusal store with
+  | Some LibDB.Releases.PreStable ->
+    print
+      "this store was made by a pre-stable dark. Delete rundir/data.db and build again."
+    Exception.raiseInternal "pre-stable store" []
+  | Some(LibDB.Releases.Newer why) ->
+    print $"a newer dark has used this store: {why}"
+    Exception.raiseInternal "newer store" []
+  | None -> ()
+  if LibDB.Releases.isFresh store then
+    LibDB.StoreSchema.apply store sql
+    LibDB.Releases.recordFresh store
   runSchemaBootstrap store sql
-  LibDB.Releases.runPending store
-  LibDB.Releases.applySchemaIndexes store sql

@@ -47,7 +47,6 @@ CHECK_DATABASES = {
   "gate-review-walk": homes("review-walk-test"),
   "gate-first-day": homes("first-day/home.*", "first-day/installed.*"),
   "gate-backups-restore": homes("backups-test"),
-  "gate-old-store-resets": homes("old-store-test"),
   "gate-upgrade-from-release": homes("upgrade-from-release"),
   "gate-crash-mid-write": homes("crash-mid-write/home", "crash-mid-write/home.*"),
   "gate-reload-is-reproducible": homes("reload-reproducible"),

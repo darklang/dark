@@ -906,9 +906,9 @@ module ProgramTypes =
         typeArgs = [ TBigInt ] }
     let traitCall =
       EApply(
-        gid (),
+        901UL,
         EFnName(
-          gid (),
+          902UL,
           NameResolution.ok (
             // With an implementation chosen, which is what a saved call carries.
             FQFnName.TraitMethod
@@ -932,7 +932,7 @@ module ProgramTypes =
           []
         ),
         [],
-        NEList.singleton (EArg(gid (), 0))
+        NEList.singleton (EArg(903UL, 0))
       )
     { hash = Hash "bounded-fn"
       body = traitCall
@@ -1035,6 +1035,14 @@ module ProgramTypes =
       expectedError = Some(PT.ExpectedError.RuntimeError "expected failure") }
 
   let packageTests = [ packageTest; { packageTest with expectedError = None } ]
+
+  let packageSecret : PT.PackageSecret.PackageSecret =
+    { hash = hashPT
+      description = "the deploy token"
+      key = uuid
+      kind = LibExecution.HostSecrets.Json }
+
+  let packageSecrets = [ packageSecret ]
 
   let itemLocation : ItemLocation =
     { owner = "Darklang"; modules = [ "Stdlib"; "List" ]; name = "map" }
@@ -1142,6 +1150,7 @@ module ProgramTypes =
           Reference.PackageType hashPT, None ],
         Some "restated"
       )
+      AddSecret packageSecret
       UpdateDoc(fnAt, DocPart.WholeItem, "What it says about itself.", None, None)
       // The empty text is a real op: it is how a doc is cleared.
       UpdateDoc(fnAt, DocPart.WholeItem, "", Some shortHash, None)

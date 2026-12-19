@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Check that this build reads real stores: every op decodes and is at its hash, and every stored
+# item reads. Local only, never in CI: the stores are private.
+#
+#   scripts/testing/check-real-stores <data.db>...      e.g. a copy of someone's ~/.darklang/data.db
+#   CLI=clis/darklang-alpha-<sha>-linux-x64 scripts/testing/check-real-stores <data.db>...
+#
+# Each store is copied (SQLite's backup, so its WAL comes along) into rundir/check-real-stores/ and
+# only the copy is opened; the file you name is only read. Never point HOME at a real ~/.darklang
+# here. With CLI set, the copy is also opened with that dark, which runs the upgrade (or refuses
+# the store, as it does a pre-stable one), and checked again after.
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+set -uo pipefail
+
+[[ $# -gt 0 ]] || { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+root=$(realpath -m rundir/check-real-stores)
+cli=${CLI:+$(realpath "$CLI")}
+rm -rf "$root"
+failed=0
+n=0
+for db in "$@"; do
+  n=$((n + 1))
+  home="$root/$n"
+  mkdir -p "$home/.darklang"
+  echo "== $db"
+  sqlite3 "file:$db?mode=ro" ".backup '$home/.darklang/data.db'" ||
+    { echo "  could not copy it"; failed=1; continue; }
+  scripts/run-local-exec check-store "$home" || failed=1
+  if [[ -n "$cli" ]]; then
+    echo "-- opened with $(basename "$cli")"
+    (cd "$home" && HOME="$home" "$cli" eval 1 </dev/null 2>&1) | head -20
+    scripts/run-local-exec check-store "$home" || failed=1
+  fi
+done
+exit "$failed"

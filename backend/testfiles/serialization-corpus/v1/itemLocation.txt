@@ -1,0 +1,14 @@
+## itemLocation[0]
+{ owner = "Darklang"
+  modules = ["Stdlib"; "List"]
+  name = "map" }
+
+## itemLocation[1]
+{ owner = "MyOrg"
+  modules = []
+  name = "helper" }
+
+## itemLocation[2]
+{ owner = "Test"
+  modules = ["Nested"; "Module"]
+  name = "value" }

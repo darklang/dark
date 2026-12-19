@@ -1,25 +1,40 @@
 #!/usr/bin/env bash
-# description: the newest release makes a store; this build opens it and keeps all of it
+# description: the newest stable release makes a store; this build opens it and keeps all of it
 # ci: yes
 # shellcheck disable=SC2329  # scripts/testing/gates calls the function
 #
 # Every other upgrade check fakes the old store by hand, so it only knows the changes someone thought
-# of. This makes a real one: the newest release (or `--from <tag>`) authors, commits, branches, keeps
-# a draft and records traces, then this build opens that store and must keep all of it -- the same
-# bindings at the same hashes, the same authored ops -- and keep working on it. A schema change that
-# needs a release step and has none fails here, before it ships.
+# of. This makes a real one: the newest stable release (backend/testfiles/stable-releases.txt, or
+# `--from <tag>`) authors, commits, branches, keeps a draft, records traces, sets a setting and a
+# policy rule; then this build opens that store and must keep all of it -- the same bindings at the
+# same hashes, the same authored ops -- and keep working on it. A schema change that needs a release
+# step and has none fails here, before it ships.
+#
+# A pre-stable release's store (any, until the first stable one is listed) must be refused, untouched.
 #
 # Gate, not an F# test: the old store has to come from the old binary, a process from another commit.
 gate_upgrade_from_release() {
   set -uo pipefail
 
-  local from="" CLI=""
+  local from="" CLI="" all=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --from) from="${2:-}"; shift 2 ;;
+      --all-stable) all=1; shift ;;
       *) CLI="$1"; shift ;;
     esac
   done
+  # every stable release in turn, each in its own process (nightly)
+  if [[ -n "$all" ]]; then
+    local t failed=""
+    while read -r t; do
+      [[ -z "$t" || "$t" == \#* ]] && continue
+      echo "=== from $t"
+      ( gate_upgrade_from_release --from "$t" ${CLI:+"$CLI"} ) || failed+=" $t"
+    done < backend/testfiles/stable-releases.txt
+    [[ -z "$failed" ]] || { echo "upgrade-from-release: failed from$failed"; exit 1; }
+    exit 0
+  fi
   if [[ -z "$CLI" || "$CLI" == *Cli/Debug/* ]]; then
     # shellcheck disable=SC2012  # need mtime order; no filename here has a space
     CLI=$(ls -t clis/darklang-alpha-*-linux-x64 2>/dev/null | head -1 || true)
@@ -45,6 +60,15 @@ gate_upgrade_from_release() {
          END { for (t in commit) print t, commit[t] }' |
     grep -E '^v[0-9]+\.[0-9]+\.[0-9]+ ' | sort -rV) ||
     { echo "upgrade-from-release: could not list the release tags"; exit 1; }
+  local stable prestable=""
+  stable=$(grep -vE '^[[:space:]]*(#|$)' backend/testfiles/stable-releases.txt || true)
+  if [[ -z "$from" ]]; then
+    local picked
+    picked=$(awk 'NR == FNR { s[$1] = 1; next } ($1 in s)' <(echo "$stable") <(echo "$tags"))
+    if [[ -n "$picked" ]]; then tags=$picked; else prestable=1; fi
+  elif ! grep -qxF "$from" <<<"$stable"; then
+    prestable=1
+  fi
 
   # download and check one release's linux binary; fails when it has none (yet)
   fetch() {  # fetch <tag> <commit>
@@ -117,6 +141,8 @@ gate_upgrade_from_release() {
   step traces record on
   step run "$ROOT/s.dark"
   step eval 'Me.Mig.double(5)'
+  step config set trace.keep 150
+  step permissions allow file read /tmp/mig-kept
 
   local mine="SELECT id FROM package_ops WHERE id NOT IN (SELECT op_id FROM seed_ops) ORDER BY id"
   local names="SELECT owner, modules, name, item_hash, draft, branch_id FROM locations
@@ -124,6 +150,22 @@ gate_upgrade_from_release() {
   local ops0 names0 traces0
   ops0=$(q "$mine"); names0=$(q "$names"); traces0=$(q "SELECT COUNT(*) FROM traces")
   echo "  $(wc -l <<<"$ops0") authored ops, $(wc -l <<<"$names0") bindings, $traces0 traces"
+
+  if [[ -n "$prestable" ]]; then
+    echo "== this build refuses a pre-stable store, untouched"
+    local sum0 refused code
+    sum0=$(sha256sum "$DB" | cut -d' ' -f1)
+    refused=$(new eval '1'); code=$?
+    want "it says a pre-stable dark made it" 'a pre-stable dark made your store' "$refused"
+    want "and how to start a fresh one" "mv '.*data\.db'\*" "$refused"
+    same "it stops" 3 "$code"
+    same "the store is untouched" "$sum0" "$(sha256sum "$DB" | cut -d' ' -f1)"
+    same "no backup is taken" 0 "$(find "$ROOT/.darklang/backups" -mindepth 1 2>/dev/null | wc -l)"
+    echo
+    echo "passed: $pass   failed: $fail"
+    [[ "$fail" -eq 0 ]]
+    return
+  fi
 
   echo "== this build opens it"
   local first
@@ -140,6 +182,8 @@ gate_upgrade_from_release() {
   want "a value" '^42$' "$(new eval 'Me.Mig.answer' | tail -1)"
   want "the draft" '^7$' "$(new eval 'Me.Mig.draftOnly()' | tail -1)"
   want "the branch" '^"?branch"?$' "$(new switch mig-feature >/dev/null; new eval 'Me.Mig.onBranch()' | tail -1; new switch main >/dev/null)"
+  want "a setting" "150" "$(new config get trace.keep)"
+  want "the policy" '/tmp/mig-kept' "$(new permissions list)"
 
   echo "== and it keeps working"
   want "a script runs, recording its trace" '^42$' "$(new run "$ROOT/s.dark" | tail -1)"
@@ -151,6 +195,28 @@ gate_upgrade_from_release() {
   else ok "the next open does no upgrade work"; fi
   want "the store is sound" '^ok$' "$(q 'PRAGMA integrity_check')"
   want "it records its op format" '^[0-9]+$' "$(q "SELECT value FROM store_meta WHERE key = 'format'")"
+  want "and its highest op tag" '^[0-9]+$' "$(q "SELECT value FROM store_meta WHERE key = 'op_tag'")"
+
+  local fmt sch bound0
+  fmt=$(q "SELECT value FROM store_meta WHERE key = 'format'")
+  sch=$(q "SELECT value FROM store_meta WHERE key = 'schema'")
+  want "it records its schema" '^[0-9]+$' "$sch"
+  if (( fmt > 1 )); then
+  echo "== a store in an older blob format is rewritten in this one"
+  bound0=$(q "$names")
+  # ops keep their layout from one format to the one before, so an older header is a real older op
+  q "UPDATE package_ops SET op_blob = CAST(X'$(printf '%02x' $((fmt - 1)))000000' || substr(op_blob, 5) AS BLOB)
+     WHERE id IN (SELECT id FROM package_ops WHERE id NOT IN (SELECT op_id FROM seed_ops) LIMIT 5)"
+  q "UPDATE store_meta SET value = '$((fmt - 1))' WHERE key = 'format'; DROP TABLE IF EXISTS store_stamp_v0"
+  local rewritten
+  rewritten=$(new eval 'Me.Mig.double(4)')
+  want "it says what it rewrote" "rewrote 5 ops in format $fmt" "$rewritten"
+  want "and still runs" '^8$' "$(tail -1 <<<"$rewritten")"
+  same "every op is in this format" 0 "$(q "SELECT COUNT(*) FROM package_ops WHERE substr(op_blob, 1, 4) <> substr((SELECT op_blob FROM package_ops LIMIT 1), 1, 4)")"
+  same "the same ops" "$ops0" "$(q "$mine" | grep -Fx -f <(echo "$ops0"))"
+  same "every binding, at the same hash" "$bound0" "$(q "$names")"
+  same "it records the format" "$fmt" "$(q "SELECT value FROM store_meta WHERE key = 'format'")"
+  fi
 
   echo "== it leaves a store a newer dark has written to alone"
   local format backups refused code
@@ -159,7 +225,7 @@ gate_upgrade_from_release() {
   newer() {  # newer <label>: a newer build's stamp is on the store; this build must refuse it
     q "UPDATE store_stamp_v0 SET build = 'a-newer-build'"
     refused=$(new eval '1'); code=$?
-    want "$1: it says why" 'a newer dark has used it' "$refused"
+    want "$1: it says why" 'a newer dark has used your store' "$refused"
     same "$1: and stops" 3 "$code"
     same "$1: the stamp stays" a-newer-build "$(q 'SELECT build FROM store_stamp_v0')"
     same "$1: no backup is taken" "$backups" "$(find "$ROOT/.darklang/backups" -mindepth 1 | wc -l)"
@@ -167,8 +233,13 @@ gate_upgrade_from_release() {
   q "UPDATE store_meta SET value = '$((format + 1))' WHERE key = 'format'"
   newer "a newer op format"
   q "UPDATE store_meta SET value = '$format' WHERE key = 'format'"
-  q "INSERT INTO system_migrations_v0 (name, execution_date, sql) VALUES ('a-newer-step', '2099-01-01', '')"
-  newer "a release step it doesn't know"
+  local tag
+  tag=$(q "SELECT value FROM store_meta WHERE key = 'op_tag'")
+  q "UPDATE store_meta SET value = '$((tag + 1))' WHERE key = 'op_tag'"
+  newer "a newer kind of op"
+  q "UPDATE store_meta SET value = '$tag' WHERE key = 'op_tag'"
+  q "UPDATE store_meta SET value = '$((sch + 1))' WHERE key = 'schema'"
+  newer "a newer schema"
 
   echo
   echo "passed: $pass   failed: $fail"

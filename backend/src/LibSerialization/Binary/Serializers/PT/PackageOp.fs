@@ -188,6 +188,10 @@ let private readSnapshot (r : BinaryReader) : ReferenceNamesSnapshot =
 
 
 
+/// The highest tag `write` uses. A new op kind takes the next tag and moves this up; stores record
+/// it (`store_meta.op_tag`), so an older dark refuses a store holding kinds it can't read.
+let highestTag : byte = 22uy
+
 let write (w : BinaryWriter) (op : PackageOp) : unit =
   match op with
   | PackageOp.AddType typ ->

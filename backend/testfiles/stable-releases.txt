@@ -1,0 +1,2 @@
+# Every stable release, one tag a line. `gates upgrade-from-release --all-stable` opens a store each
+# one made with this build. The first line goes in with the cut (docs/upgrades.md).

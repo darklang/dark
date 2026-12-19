@@ -1,0 +1,8 @@
+# Every format dark persists: its name, version, and a fingerprint of what this build writes in it.
+# Checked by backend/tests/Tests/PersistedFormats.Tests.fs. A change in what is written needs the
+# next version and a migration from the one before (docs/upgrades.md); then copy the line the test
+# prints, or move persisted-formats.actual over this file.
+store-schema 1 db47c372439bd325
+blob 1 4d23c11f3d0de9d4
+policy 13 05042bd7df26968d
+secrets 3 544c0ae2bc0d7c10
