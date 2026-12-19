@@ -4347,6 +4347,18 @@ module Dval =
 
   let private customVTs = Cache<FQTypeName.FQTypeName, ValueType>()
 
+  /// A lambda's type by its arity: a fn of that many unknown parameters.
+  let private lambdaVT (arity : int) : ValueType =
+    KTFn(
+      { head = ValueType.Unknown
+        tail = List.replicate (arity - 1) ValueType.Unknown },
+      ValueType.Unknown
+    )
+    |> ValueType.Known
+
+  // built once: a lambda is checked against a parameter type each time it's passed
+  let private lambdaVTs : ValueType[] = Array.init 8 (fun i -> lambdaVT (i + 1))
+
   let rec toValueType (dv : Dval) : ValueType =
     match dv with
     | DUnit -> vtUnit
@@ -4431,13 +4443,9 @@ module Dval =
         | HasCode impl ->
           match impl.patterns with
           | [] -> ValueType.Unknown
-          | _ :: rest ->
-            KTFn(
-              { head = ValueType.Unknown
-                tail = List.map (fun _ -> ValueType.Unknown) rest },
-              ValueType.Unknown
-            )
-            |> ValueType.Known
+          | patterns ->
+            let arity = List.length patterns
+            if arity <= lambdaVTs.Length then lambdaVTs[arity - 1] else lambdaVT arity
         // a lambda read back from storage has no code, so no arity either
         | NoCode -> ValueType.Unknown
 
