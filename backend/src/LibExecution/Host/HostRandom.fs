@@ -24,6 +24,5 @@ let seeded (seed : int64) (test : string) : Random =
 
 let fill (random : Random) (bytes : byte[]) : unit =
   match random with
-  | Real ->
-    System.Security.Cryptography.RandomNumberGenerator.Fill(System.Span bytes)
+  | Real -> HostPosix.fillSecure bytes
   | Seeded s -> s.Fill bytes

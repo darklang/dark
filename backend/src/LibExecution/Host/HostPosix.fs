@@ -336,10 +336,38 @@ let readlinkBytes (path : string) (count : int) : Result<byte[], int * string> =
       let len = readlinkat_raw (d, n, buf, count)
       if len < 0 then failed () else Ok(Array.take len buf))
 
+/// Fill <param bytes> from the kernel's CSPRNG. Straight from the syscall rather than through
+/// `RandomNumberGenerator`, whose first use initialises OpenSSL: most of what a warm `dark run`
+/// spent outside the interpreter.
+let fillSecure (bytes : byte[]) : unit =
+  let rec go (offset : int) =
+    if offset < bytes.Length then
+      let count = min 256 (bytes.Length - offset)
+      let chunk = Array.zeroCreate<byte> count
+      let rc = entropy_raw (chunk, count)
+      // getrandom answers with the count it filled, getentropy with 0 for all of it
+      let filled = if rc = 0 then count else rc
+      if rc < 0 || filled > count then
+        System.Security.Cryptography.RandomNumberGenerator.Fill(
+          System.Span(bytes, offset, bytes.Length - offset)
+        )
+      else
+        System.Array.Copy(chunk, 0, bytes, offset, filled)
+        go (offset + filled)
+  if isWasm then
+    System.Security.Cryptography.RandomNumberGenerator.Fill(System.Span bytes)
+  else
+    go 0
+
+let secureBytes (count : int) : byte[] =
+  let bytes = Array.zeroCreate<byte> count
+  fillSecure bytes
+  bytes
+
 /// Six random name characters, as mkstemp uses.
 let private randomSuffix () : string =
   let alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-  System.Security.Cryptography.RandomNumberGenerator.GetBytes 6
+  secureBytes 6
   |> Array.map (fun b -> alphabet[int b % alphabet.Length])
   |> String
 

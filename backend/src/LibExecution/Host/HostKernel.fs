@@ -42,6 +42,10 @@ let private withBytes (bytes : byte[]) (f : int64 -> 'a) : 'a =
   finally
     pinned.Free()
 
+/// getrandom(buf, count, 0) on Linux, getentropy(buf, count) on macOS: at most 256 bytes.
+let entropy_raw (bytes : byte[], count : int) =
+  withBytes bytes (fun p -> int (call 34 p (int64 count) 0L 0L 0L 0L))
+
 // Only the fresh worker launcher uses these; they are not guest primitives.
 let setsid_raw () = int (call 49 0L 0L 0L 0L 0L 0L)
 
