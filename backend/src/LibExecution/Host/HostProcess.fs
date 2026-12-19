@@ -143,9 +143,8 @@ let killChild (child : Child) : unit =
 let currentExecutablePath () : string =
   System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName
 
-/// Hash the executable and those of its installed runtime dependencies <param keep> accepts.
-/// This works for both a single NativeAOT binary and a managed build with DLLs.
-let private hashRuntime (keep : string -> bool) : string =
+/// The executable and those of its installed runtime dependencies <param keep> accepts.
+let private runtimeFiles (keep : string -> bool) : string[] =
   let executable = currentExecutablePath ()
   let directory = Path.GetDirectoryName executable
   let dependencies =
@@ -158,6 +157,11 @@ let private hashRuntime (keep : string -> bool) : string =
        || (Path.GetFileName path).Contains(".so"))
       && keep path)
     |> Array.sort
+  Array.append [| executable |] dependencies
+
+/// Hash the executable and those of its installed runtime dependencies <param keep> accepts.
+/// This works for both a single NativeAOT binary and a managed build with DLLs.
+let private hashRuntime (keep : string -> bool) : string =
   use hash =
     System.Security.Cryptography.IncrementalHash.CreateHash(
       System.Security.Cryptography.HashAlgorithmName.SHA256
@@ -165,7 +169,7 @@ let private hashRuntime (keep : string -> bool) : string =
   hash.AppendData(
     System.Text.Encoding.UTF8.GetBytes RuntimeInformation.FrameworkDescription
   )
-  for path in Array.append [| executable |] dependencies do
+  for path in runtimeFiles keep do
     use file = File.OpenRead path
     hash.AppendData(System.Security.Cryptography.SHA256.HashData file)
   System.Convert.ToHexStringLower(hash.GetHashAndReset())
@@ -174,6 +178,42 @@ let private hashRuntime (keep : string -> bool) : string =
 let private runtimeHashValue = lazy (hashRuntime (fun _ -> true))
 
 let runtimeHash () : string = runtimeHashValue.Value
+
+/// `runtimeHash`, kept in <param dir> beside what each file's path, size and modified time were
+/// when it was hashed: reading every byte of a 50 MB binary was a fifth of a `dark test run`. A
+/// file that changed reads as another key, and anything unreadable hashes afresh.
+let runtimeHashIn (dir : Option<string>) : string =
+  match dir with
+  | None -> runtimeHash ()
+  | Some dir ->
+    let key =
+      runtimeFiles (fun _ -> true)
+      |> Array.map (fun path ->
+        let info = FileInfo path
+        $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}")
+      |> Array.append [| RuntimeInformation.FrameworkDescription |]
+      |> String.concat "\n"
+    let path = Path.Combine(dir, "cache", "runtime-hash")
+    let kept =
+      try
+        match File.ReadAllText(path).Split('\u0000') with
+        | [| k; hash |] when k = key -> Some hash
+        | _ -> None
+      with _ ->
+        None
+    match kept with
+    | Some hash -> hash
+    | None ->
+      let hash = runtimeHash ()
+      try
+        Directory.CreateDirectory(Path.GetDirectoryName path)
+        |> ignore<DirectoryInfo>
+        let temp = $"{path}.{System.Environment.ProcessId}"
+        File.WriteAllText(temp, key + "\u0000" + hash)
+        File.Move(temp, path, true)
+      with _ ->
+        ()
+      hash
 
 /// `runtimeHash` with the DLLs of <param assemblies> left out, each named without `.dll`.
 let runtimeHashWithout (assemblies : Set<string>) : string =

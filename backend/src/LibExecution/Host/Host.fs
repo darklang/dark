@@ -1269,7 +1269,10 @@ let private resolve
   | Operation.RuntimeHash ->
     // Public runtime identity, like the build hash or CPU count. Callers cannot
     // choose a path or read file contents through this operation.
-    unchecked (attempt (fun () -> Ok(Response.Text(HostProcess.runtimeHash ()))))
+    unchecked (
+      attempt (fun () ->
+        Ok(Response.Text(HostProcess.runtimeHashIn config.registry)))
+    )
   | Operation.EnvGet name when terminalConventions.Contains name ->
     unchecked (produce (fun () -> Response.EnvValue(envValue config name)))
   | Operation.EnvGet name ->
