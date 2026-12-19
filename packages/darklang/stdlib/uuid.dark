@@ -23,8 +23,13 @@ let generateV7(): Uuid =
   __fromBits(ms << 16 | __random() & 4095 | 28672, __random())
 
 
+/// 64 random bits, straight from the host's entropy.
 let __random(): Int64 =
-  Int64.random(Int64.minValue, Int64.maxValue)
+  match Builtin.syscallGetentropy(8) with
+  | Ok(bytes) -> Bytes.toList(bytes) |> List.fold(0, fun(bits, b) -> bits << 8 | Int64.fromUInt8(b))
+  | Error(4) -> __random()
+  // never on a supported host
+  | Error(_) -> 0
 
 
 val __hexDigits = [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f" ]
