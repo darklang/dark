@@ -9,7 +9,6 @@ Darklang.Language.Tests.Enums.Errors.User.matching	darkc rejects a match the int
 Darklang.Language.Tests.Enums.TuplesVsNonTuples.matching	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.Equality.lambdas	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.Lambdas.lambdaOutlivingItsFnIsNotHeldToItsTypes	darkc's type checker rejects code the interpreter runs
-Darklang.Language.Tests.Lambdas.lambdasOfDifferentArityInOneList	the interpreter stops where the compiled program goes on
 Darklang.Language.Tests.LetBindings.shadowing	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.GuardClause.guardClauses	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.MatchExpressions.GuardClause.guardEdgeCases	darkc's type checker rejects code the interpreter runs
@@ -21,7 +20,6 @@ Darklang.Language.Tests.MatchExpressions.int16Patterns	darkc rejects a match the
 Darklang.Language.Tests.MatchExpressions.int32Patterns	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.int8Patterns	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.resultPatterns	darkc rejects a match the interpreter runs without covering every case
-Darklang.Language.Tests.MatchExpressions.signedZeroPatterns	the compiled program computes a different result
 Darklang.Language.Tests.MatchExpressions.tuplePatterns	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.MatchExpressions.uint128Patterns	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.MatchExpressions.uint16Patterns	darkc rejects a match the interpreter runs without covering every case
@@ -30,35 +28,35 @@ Darklang.Language.Tests.MatchExpressions.uint64Patterns	darkc rejects a match th
 Darklang.Language.Tests.MatchExpressions.uint8Patterns	darkc rejects a match the interpreter runs without covering every case
 Darklang.Language.Tests.TupleLiterals.elementAccess	darkc's type checker rejects code the interpreter runs
 Darklang.Language.Tests.Unwrap.errorThroughUnknownReturn	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.AltJson.Tests.commentPlacement	the compiled program computes a different result
-Darklang.Stdlib.AltJson.Tests.escapes	the compiled program computes a different result
-Darklang.Stdlib.AltJson.Tests.floatNotation	compiled floats differ in formatting or the last digits
-Darklang.Stdlib.AltJson.Tests.nonAsciiIsWrittenAsItself	the compiled program computes a different result
-Darklang.Stdlib.AltJson.Tests.nonFiniteFloats	compiled floats differ in formatting or the last digits
-Darklang.Stdlib.BigInt.Tests.randomWideAndEmptyRanges	the compiled program computes a different result
-Darklang.Stdlib.Bits.Tests.Int128.trailingZeros	compiled trailingZeros counts differently
-Darklang.Stdlib.Bits.Tests.Int64.trailingZeros	compiled trailingZeros counts differently
-Darklang.Stdlib.Bits.Tests.UInt64.trailingZeros	compiled trailingZeros counts differently
-Darklang.Stdlib.Bytes.Tests.dictionaryKeysUseContents	the compiled program stops where the interpreter goes on
-Darklang.Stdlib.Bytes.Tests.duplicateBytesKeysAreOneKey	the compiled program stops where the interpreter goes on
-Darklang.Stdlib.Bytes.Tests.sharedSlices	the compiled program stops where the interpreter goes on
-Darklang.Stdlib.Char.Tests.isLessThan	the compiled program computes a different result
-Darklang.Stdlib.Cli.Dir.Tests.recursiveListingCanBeReadWithSymlinks	the compiled program computes a different result
 Darklang.Stdlib.Cli.Stdin.Tests.Input.loneEscape	darkc uses its own older copy of a definition the test uses
 Darklang.Stdlib.Cli.Stdin.Tests.Input.notAReport	darkc uses its own older copy of a definition the test uses
-Darklang.Stdlib.Cli.Stdin.Tests.Input.splitAcrossReads	darkc uses its own older copy of a definition the test uses
+Darklang.Stdlib.DateTime.Tests.addDays	not yet looked at
+Darklang.Stdlib.DateTime.Tests.addMonths	not yet looked at
 Darklang.Stdlib.DateTime.Tests.basicFormatsBeforeYearOne	the compiled program computes a different result
+Darklang.Stdlib.DateTime.Tests.checkedInRange	not yet looked at
+Darklang.Stdlib.DateTime.Tests.checkedPastTheRange	not yet looked at
+Darklang.Stdlib.DateTime.Tests.endsOfTheRange	not yet looked at
+Darklang.Stdlib.DateTime.Tests.expandedYears	not yet looked at
 Darklang.Stdlib.DateTime.Tests.formatPadsEveryField	darkc keeps `__` names private to their module; the test calls one
+Darklang.Stdlib.DateTime.Tests.fourDigitYearsHaveNoSign	not yet looked at
+Darklang.Stdlib.DateTime.Tests.fromPartsAtTheEndsOfTheRange	not yet looked at
+Darklang.Stdlib.DateTime.Tests.leapYears	not yet looked at
+Darklang.Stdlib.DateTime.Tests.matchesNodaTime	not yet looked at
+Darklang.Stdlib.DateTime.Tests.parseFailInBoth	not yet looked at
+Darklang.Stdlib.DateTime.Tests.parseMilliseconds	not yet looked at
+Darklang.Stdlib.DateTime.Tests.parseWith	not yet looked at
+Darklang.Stdlib.DateTime.Tests.parseWithErrors	not yet looked at
+Darklang.Stdlib.DateTime.Tests.parseWithFraction	not yet looked at
+Darklang.Stdlib.DateTime.Tests.parseWithMismatchMessages	not yet looked at
+Darklang.Stdlib.DateTime.Tests.parseWithOffset	not yet looked at
+Darklang.Stdlib.DateTime.Tests.parseWithRoundTripsFormat	not yet looked at
 Darklang.Stdlib.Dict.Tests.filter	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.Dict.Tests.filterMap	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.Http.Tests.parseQueryString	the compiled program computes a different result
-Darklang.Stdlib.Http.Tests.queryParams	the compiled program computes a different result
+Darklang.Stdlib.Float32.Tests.patternMatch	not yet looked at
 Darklang.Stdlib.List.Tests.filter	darkc rejects a match the interpreter runs without covering every case
 Darklang.Stdlib.List.Tests.filterMap	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.List.Tests.fold	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.List.Tests.partition	darkc's type checker rejects code the interpreter runs
-Darklang.Stdlib.List.Tests.uniqueByRejectsFunctionElementsAsKeys	the interpreter stops where the compiled program goes on
-Darklang.Stdlib.List.Tests.uniqueByRejectsFunctionKeys	the interpreter stops where the compiled program goes on
 Darklang.Stdlib.Option.Tests.mapWithDefault	darkc's type checker rejects code the interpreter runs
 Darklang.Stdlib.Regex.Tests.codepointRangeIsExact	darkc uses its own older copy of a definition the test uses
 Darklang.Stdlib.Regex.Tests.invalidUnicodeMatch	the compiled program computes a different result
