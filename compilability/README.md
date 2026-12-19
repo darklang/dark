@@ -17,6 +17,7 @@ scripts/compiler/track-compilability
 
 | release | date | darkc | compile | same result | impure builtins | builtins |
 |---|---|---|---:|---:|---:|---:|
+| v0.0.126 | 2026-12-19 | 581313d3d | 5,479 / 7,481 (73.2%) | 2,500 / 2,563 (97.5%) | 176 | 372 |
 | v0.0.124 | 2026-12-13 | 81a011b28 | 4,327 / 6,411 (67.5%) | - | 189 | 413 |
 | v0.0.122 | 2026-11-30 | 3f9bed7dc | - | - | 194 | 422 |
 | v0.0.116 | 2026-11-16 | - | - | - | 199 | 422 |
@@ -28,5 +29,7 @@ scripts/compiler/track-compilability
 | v0.0.110 | 2026-11-09 | - | - | - | 193 | 594 |
 | v0.0.109 | 2026-11-08 | - | - | - | 193 | 605 |
 | v0.0.106 | 2026-11-07 | - | - | - | 195 | 610 |
+
+![Package fns that compile](charts/compile.svg)
 
 ![Builtin fns](charts/builtins.svg)
