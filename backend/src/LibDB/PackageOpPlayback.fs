@@ -85,8 +85,18 @@ let private dependencyInsert =
 /// these, and writing them in the order the ops came, through a command that binds each column by
 /// name, was about a fifth of its work.
 let writeDependencies (conn : SqliteConnection) (rows : List<DependencyRow>) : unit =
+  // field by field, ordinally: the same order as `List.sort`, without its generic comparison
+  let compare (a : DependencyRow) (b : DependencyRow) =
+    let inline (|.) c (x : string, y : string) =
+      if c <> 0 then c else System.String.CompareOrdinal(x, y)
+    System.String.CompareOrdinal(a.itemHash, b.itemHash)
+    |. (a.hash, b.hash)
+    |. (a.kind, b.kind)
+    |. (a.owner, b.owner)
+    |. (a.modules, b.modules)
+    |. (a.name, b.name)
   rows
-  |> List.sort
+  |> List.sortWith compare
   |> insertRows conn dependencyInsert (fun r ->
     [| r.itemHash; r.hash; r.kind; r.owner; r.modules; r.name |])
 
