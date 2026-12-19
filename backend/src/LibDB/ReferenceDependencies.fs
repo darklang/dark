@@ -351,9 +351,13 @@ let reviewGraph
   stale, List.rev result
 
 /// The dependency index narrows the graph before any edges cross out of SQLite: only callers of a name
-/// whose version in <param branch>'s view is not the one the edge recorded. Saved names and ambiguous
-/// hashes are exceptions: read those callers even when their indexed names look current, because their
-/// effective names may be stale.
+/// whose version in <param branch>'s view is not the one the edge recorded. Saved names are the
+/// exception: read those callers even when their indexed names look current, because their effective
+/// names may be stale.
+///
+/// A caller the index names one target under two names needs nothing more. Its body's names are
+/// among its indexed ones, so a stale one of them is a name bound to another version, which the
+/// first read already finds; and a review that follows a changed name reads its callers anyway.
 let private reviewIndexed
   (store : Store)
   (branch : PT.BranchId)
@@ -372,12 +376,7 @@ let private reviewIndexed
              ON d.depends_on_owner = l.owner AND d.depends_on_modules = l.modules
             AND d.depends_on_name = l.name
            WHERE d.depends_on_hash <> l.item_hash AND l.item_hash <> ''
-             AND EXISTS (SELECT 1 FROM locations x WHERE x.item_hash = d.item_hash AND x.live = 1)
-           UNION
-           SELECT item_hash FROM package_dependencies
-           WHERE depends_on_owner <> ''
-           GROUP BY item_hash, depends_on_hash, depends_on_item_type
-           HAVING COUNT(*) > 1""")
+             AND EXISTS (SELECT 1 FROM locations x WHERE x.item_hash = d.item_hash AND x.live = 1)""")
     |> Sql.parameters (Layers.sqlParams store branch true)
     |> Sql.executeRows (fun row -> Hash(row.string "item_hash"))
   // Each hash's names in the view, in name order. Read for just these hashes: the review never

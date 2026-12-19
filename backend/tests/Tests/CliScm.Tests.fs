@@ -1109,8 +1109,9 @@ let private aDependentsReadThatFailsIsReported =
 
 
 /// A dependency review that cannot read what it needs is reported, rather than raising. Here a
-/// second indexed name for the callee makes the caller's names ambiguous, so the review reads the
-/// caller's stored body, and the body is gone.
+/// second indexed name for the callee makes the caller's names ambiguous, and binding that name to
+/// another version makes one of them look stale, so the review reads the caller's stored body to
+/// see which name it uses, and the body is gone.
 let private aDependencyReviewThatFailsIsReported =
   damagedTest "constraints reports a dependency review that fails" (fun state ->
     task {
@@ -1135,6 +1136,14 @@ let private aDependencyReviewThatFailsIsReported =
                   depends_on_modules, 'calleeAlias'
            FROM package_dependencies
            WHERE item_hash IN (SELECT item_hash FROM caller) AND depends_on_name = 'callee';
+         INSERT INTO locations
+           (branch_id, draft, owner, modules, name, item_hash, item_type, live, origin_ts, source,
+            op_id)
+           SELECT branch_id, draft, owner, modules, 'calleeAlias', item_hash, item_type, 1,
+                  origin_ts, source, op_id
+           FROM locations
+           WHERE owner = 'Tests' AND modules = 'DepFail' AND name = 'caller' AND live = 1
+             AND item_hash <> '';
          DELETE FROM package_functions WHERE hash IN
            (SELECT item_hash FROM locations
             WHERE owner = 'Tests' AND modules = 'DepFail' AND name = 'caller')"
