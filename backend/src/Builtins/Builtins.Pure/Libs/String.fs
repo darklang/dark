@@ -228,26 +228,6 @@ let fns () : List<BuiltInFn> =
 
 
 
-    { name = fn "stringReverse" 0
-      typeParams = []
-      parameters = [ Param.make "string" TString "" ]
-      returnType = TString
-      description = "Reverses <param string>"
-      fn =
-        (function
-        | _, _, _, [| DString s |] ->
-          if String.isCharwise s then
-            let chars = s.ToCharArray()
-            System.Array.Reverse chars
-            (DString(System.String chars))
-          else
-            String.egcsReversed s |> String.concat "" |> DString
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
     { name = fn "stringSplit" 0
       typeParams = []
       parameters = [ Param.make "s" TString ""; Param.make "separator" TString "" ]

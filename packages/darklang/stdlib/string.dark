@@ -180,7 +180,7 @@ let slugify(s: String): String =
 
 /// Reverses <param string>
 let reverse(string: String): String =
-  Builtin.stringReverse(string)
+  fromList(List.reverse(toList(string)))
 
 
 /// Splits a string at the separator, returning a list of strings without the separator.

@@ -129,9 +129,6 @@ let mapEgcs (f : string -> 'a) (s : string) : List<'a> =
 /// The extended grapheme clusters of `s`, in order.
 let egcs (s : string) : List<string> = mapEgcs id s
 
-/// The extended grapheme clusters of `s`, last first.
-let egcsReversed (s : string) : List<string> = mapEgcsReversed id s
-
 /// Return Some(c) if the string is a single EGC character, otherwise None
 let toEgcChar (str : string) : Option<string> =
   if str <> "" && clusterEnd str 0 = str.Length then Some str else None
