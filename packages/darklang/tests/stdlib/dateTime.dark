@@ -966,6 +966,16 @@ test noDaylightSaving =
       |> Stdlib.Test.equal(1) ])
 
 
+// Years 0 to 9999 are always four plain digits, with no sign
+test fourDigitYearsHaveNoSign =
+  Stdlib.List.range(0, 9999)
+  |> Stdlib.List.filter(fun year ->
+    let prefix = Stdlib.DateTime.zeroPadded(year, 4) + "-"
+    Stdlib.Bool.not(
+      Stdlib.String.startsWith(Stdlib.display(civil(year, 1, 1)), prefix)))
+  |> Stdlib.Test.equal([])
+
+
 test toStringISO8601BasicDateTime =
   Stdlib.Test.all(
     [ Stdlib.DateTime.toStringISO8601BasicDateTime(d("2019-07-28T22:42:36Z"))
@@ -1001,17 +1011,17 @@ test secondsRoundTrip =
 // a count past the DateTime range raises
 test fromSecondsPastTheRangeRaises =
   2 ** 62 |> Stdlib.DateTime.fromSeconds
-  => raises "Cannot unwrap Error: Stdlib.Math.Overflow.Overflow. Handle it with `match`, or give a default with `Stdlib.Result.withDefault`"
+  => raises "DateTime out of range (years -290308 to 294247): 4611686018427387904"
 
 
 test addSecondsPastTheRangeRaises =
   Stdlib.DateTime.addSeconds(Stdlib.DateTime.fromSeconds(0), 9223372036854775807)
-  => raises "Cannot unwrap Error: Stdlib.Math.Overflow.Overflow. Handle it with `match`, or give a default with `Stdlib.Result.withDefault`"
+  => raises "DateTime out of range (years -290308 to 294247): 9223372036854775807"
 
 
 test fromMillisecondsPastTheRangeRaises =
   Stdlib.DateTime.fromMilliseconds(-9223372036854775807)
-  => raises "Cannot unwrap Error: Stdlib.Math.Overflow.Overflow. Handle it with `match`, or give a default with `Stdlib.Result.withDefault`"
+  => raises "DateTime out of range (years -290308 to 294247): -9223372036854775807"
 
 
 let ok(date: DateTime): Stdlib.Result.Result<DateTime, Stdlib.Math.Overflow> =
@@ -1992,3 +2002,198 @@ test parseWithMismatchMessages =
       pw("100\n", "100%%")
       |> Stdlib.Result.mapError(Stdlib.display)
       |> Stdlib.Test.equal(Error("Expected '%' at character 4, found '\\n'")) ])
+
+
+// Seeded random cases from a comparison with the NodaTime-backed DateTime this replaced (1,508
+// values from -9998 to 9999, all matching): its display and components, which parse reads back.
+let nodaTimeCase(
+  micros: Int64,
+  text: String,
+  fields: List<Int64>)
+  : Stdlib.Test.Result =
+  let date = Stdlib.DateTime.__fromMicros(micros)
+  Stdlib.Test.all(
+    [ Stdlib.display(date) |> Stdlib.Test.equal(text)
+
+      [ Stdlib.DateTime.year(date)
+        Stdlib.UInt8.toInt64(
+          Stdlib.DateTime.Month.toNumber(Stdlib.DateTime.month(date)))
+
+        Stdlib.UInt8.toInt64(Stdlib.DateTime.day(date))
+
+        Stdlib.UInt8.toInt64(Stdlib.DateTime.hour(date))
+
+        Stdlib.UInt8.toInt64(Stdlib.DateTime.minute(date))
+
+        Stdlib.UInt8.toInt64(Stdlib.DateTime.second(date))
+        Stdlib.UInt16.toInt64(Stdlib.DateTime.millisecond(date))
+        Stdlib.UInt8.toInt64(
+          Stdlib.DateTime.Weekday.toNumber(Stdlib.DateTime.weekday(date))) ]
+      |> Stdlib.Test.equal(fields)
+
+      Stdlib.DateTime.parse(text) |> Stdlib.Test.equal(Ok(date)) ])
+
+
+test matchesNodaTime =
+  Stdlib.Test.all(
+    [ nodaTimeCase(
+        -361063214034694000,
+        "-9472-05-12T14:46:05.306Z",
+        [ -9472, 5, 12, 14, 46, 5, 306, 3 ])
+
+      nodaTimeCase(
+        143683537836478000,
+        "6523-02-24T21:50:36.478Z",
+        [ 6523, 2, 24, 21, 50, 36, 478, 3 ])
+
+      nodaTimeCase(
+        -223033530178539000,
+        "-5098-05-08T09:37:01.461Z",
+        [ -5098, 5, 8, 9, 37, 1, 461, 1 ])
+
+      nodaTimeCase(
+        251009501503255000,
+        "9924-03-05T13:31:43.255Z",
+        [ 9924, 3, 5, 13, 31, 43, 255, 3 ])
+
+      nodaTimeCase(
+        -294366657724254000,
+        "-7359-11-22T11:57:55.746Z",
+        [ -7359, 11, 22, 11, 57, 55, 746, 1 ])
+
+      nodaTimeCase(
+        93550563221309000,
+        "4934-07-02T03:33:41.309Z",
+        [ 4934, 7, 2, 3, 33, 41, 309, 5 ])
+
+      nodaTimeCase(
+        115302154524664000,
+        "5623-10-12T16:15:24.664Z",
+        [ 5623, 10, 12, 16, 15, 24, 664, 4 ])
+
+      nodaTimeCase(
+        233462730769617000,
+        "9368-02-20T22:32:49.617Z",
+        [ 9368, 2, 20, 22, 32, 49, 617, 6 ])
+
+      nodaTimeCase(
+        40980977795556000,
+        "3268-08-19T20:56:35.556Z",
+        [ 3268, 8, 19, 20, 56, 35, 556, 7 ])
+
+      nodaTimeCase(
+        -146520538645353000,
+        "-2674-12-13T10:22:34.647Z",
+        [ -2674, 12, 13, 10, 22, 34, 647, 5 ])
+
+      nodaTimeCase(
+        -75538367071873000,
+        "-0424-04-14T08:15:28.127Z",
+        [ -424, 4, 14, 8, 15, 28, 127, 3 ])
+
+      nodaTimeCase(
+        -186894817334261000,
+        "-3953-07-16T12:57:45.739Z",
+        [ -3953, 7, 16, 12, 57, 45, 739, 2 ])
+
+      nodaTimeCase(
+        -10133075001871000,
+        "1648-11-23T00:56:38.129Z",
+        [ 1648, 11, 23, 0, 56, 38, 129, 1 ])
+
+      nodaTimeCase(
+        -307320133621673000,
+        "-7769-06-01T00:12:58.327Z",
+        [ -7769, 6, 1, 0, 12, 58, 327, 3 ])
+
+      nodaTimeCase(
+        -337228179417741000,
+        "-8717-08-31T01:43:02.259Z",
+        [ -8717, 8, 31, 1, 43, 2, 259, 2 ])
+
+      nodaTimeCase(
+        -26579548748722000,
+        "1127-09-24T08:00:51.278Z",
+        [ 1127, 9, 24, 8, 0, 51, 278, 6 ])
+
+      nodaTimeCase(
+        144293057541262000,
+        "6542-06-19T12:52:21.262Z",
+        [ 6542, 6, 19, 12, 52, 21, 262, 2 ])
+
+      nodaTimeCase(
+        14692435780343000,
+        "2435-08-02T08:09:40.343Z",
+        [ 2435, 8, 2, 8, 9, 40, 343, 4 ])
+
+      nodaTimeCase(
+        67102306927136000,
+        "4096-05-21T01:42:07.136Z",
+        [ 4096, 5, 21, 1, 42, 7, 136, 1 ])
+
+      nodaTimeCase(
+        183202484893105000,
+        "7775-06-16T03:08:13.105Z",
+        [ 7775, 6, 16, 3, 8, 13, 105, 5 ])
+
+      nodaTimeCase(
+        90445915214674000,
+        "4836-02-12T17:20:14.674Z",
+        [ 4836, 2, 12, 17, 20, 14, 674, 2 ])
+
+      nodaTimeCase(
+        -306586547444625000,
+        "-7746-08-29T14:09:15.375Z",
+        [ -7746, 8, 29, 14, 9, 15, 375, 2 ])
+
+      nodaTimeCase(
+        27817887476423000,
+        "2851-07-07T06:57:56.423Z",
+        [ 2851, 7, 7, 6, 57, 56, 423, 5 ])
+
+      nodaTimeCase(
+        -178278534807337000,
+        "-3680-07-31T00:46:32.663Z",
+        [ -3680, 7, 31, 0, 46, 32, 663, 6 ])
+
+      nodaTimeCase(
+        25622683191329000,
+        "2781-12-13T19:59:51.329Z",
+        [ 2781, 12, 13, 19, 59, 51, 329, 7 ])
+
+      nodaTimeCase(0, "1970-01-01T00:00:00Z", [ 1970, 1, 1, 0, 0, 0, 0, 4 ])
+
+      nodaTimeCase(
+        -1000,
+        "1969-12-31T23:59:59.999Z",
+        [ 1969, 12, 31, 23, 59, 59, 999, 3 ])
+
+      nodaTimeCase(
+        -377673580800000000,
+        "-9998-01-01T00:00:00Z",
+        [ -9998, 1, 1, 0, 0, 0, 0, 2 ])
+
+      nodaTimeCase(
+        253402300799999000,
+        "9999-12-31T23:59:59.999Z",
+        [ 9999, 12, 31, 23, 59, 59, 999, 5 ])
+
+      nodaTimeCase(
+        -62135596800000000,
+        "0001-01-01T00:00:00Z",
+        [ 1, 1, 1, 0, 0, 0, 0, 1 ])
+
+      nodaTimeCase(
+        -62135683200000000,
+        "0000-12-31T00:00:00Z",
+        [ 0, 12, 31, 0, 0, 0, 0, 7 ])
+
+      nodaTimeCase(
+        951782400000000,
+        "2000-02-29T00:00:00Z",
+        [ 2000, 2, 29, 0, 0, 0, 0, 2 ])
+
+      nodaTimeCase(
+        -2208988800000000,
+        "1900-01-01T00:00:00Z",
+        [ 1900, 1, 1, 0, 0, 0, 0, 1 ]) ])

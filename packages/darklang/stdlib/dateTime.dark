@@ -153,9 +153,10 @@ let __checkedOffset(micros: Int64, count: BigInt, unit: Int64): Result<DateTime,
   | None -> Error(Math.Overflow.Overflow)
 
 
-/// As <fn __checkedOffset>, raising past either end of the range.
-let __offset(micros: Int64, count: BigInt, unit: Int64): DateTime =
-  __checkedOffset(micros, count, unit) |> Builtin.unwrap
+/// <param date> moved by <param count> units of <param unit> microseconds, raising past either end
+/// of the range.
+let __add(date: DateTime, count: Int64, unit: Int64): DateTime =
+  Builtin.dateTimeAdd(date, count, unit)
 
 
 /// `/` and `%` by a positive divisor, which every caller here passes.
@@ -179,12 +180,18 @@ let __floorDiv(value: Int64, divisor: Int64): Int64 =
   if value < 0 && quotient * divisor != value then quotient - 1 else quotient
 
 
+// The calendar maths below divides only by literals, which cannot raise, and inlines the floor
+// division, since each fn call costs more than the arithmetic.
+
 let __daysSinceEpoch(date: DateTime): Int64 =
-  __floorDiv(__micros(date), __microsPerDay())
+  let micros = __micros(date)
+  let days = micros / 86400000000
+  if micros % 86400000000 < 0 then days - 1 else days
 
 
 let __microsWithinDay(date: DateTime): Int64 =
-  __mod(__micros(date), __microsPerDay())
+  let rest = __micros(date) % 86400000000
+  if rest < 0 then rest + 86400000000 else rest
 
 
 /// A calendar or clock field, which the caller has already bounded.
@@ -195,28 +202,37 @@ let __field8(n: Int64): UInt8 =
 /// Days since 1970-01-01 of a civil date.
 let __daysFromCivil(year: Int64, month: Int64, day: Int64): Int64 =
   let y = if month <= 2 then year - 1 else year
-  let era = __floorDiv(y, 400)
+  let era = if y % 400 < 0 then y / 400 - 1 else y / 400
   let yearOfEra = y - era * 400
   let m = if month > 2 then month - 3 else month + 9
-  let dayOfYear = __div(153 * m + 2, 5) + day - 1
-  let dayOfEra = yearOfEra * 365 + __div(yearOfEra, 4) - __div(yearOfEra, 100) + dayOfYear
+  let dayOfYear = (153 * m + 2) / 5 + day - 1
+  let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
   era * 146097 + dayOfEra - 719468
 
 
 /// (year, month, day) of a count of days since 1970-01-01.
 let __civilFromDays(days: Int64): (Int64 * Int64 * Int64) =
   let shifted = days + 719468
-  let era = __floorDiv(shifted, 146097)
+  let era = if shifted % 146097 < 0 then shifted / 146097 - 1 else shifted / 146097
   let dayOfEra = shifted - era * 146097
-  let yearOfEra =
-    __div(dayOfEra - __div(dayOfEra, 1460) + __div(dayOfEra, 36524) - __div(dayOfEra, 146096), 365)
-
-  let dayOfYear = dayOfEra - (365 * yearOfEra + __div(yearOfEra, 4) - __div(yearOfEra, 100))
-  let mp = __div(5 * dayOfYear + 2, 153)
-  let day = dayOfYear - __div(153 * mp + 2, 5) + 1
+  let yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365
+  let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+  let mp = (5 * dayOfYear + 2) / 153
+  let day = dayOfYear - (153 * mp + 2) / 5 + 1
   let month = if mp < 10 then mp + 3 else mp - 9
   let year = if month <= 2 then yearOfEra + era * 400 + 1 else yearOfEra + era * 400
   (year, month, day)
+
+
+/// The days in <param month> (1 to 12) of <param year>.
+let __lastDay(year: Int64, month: Int64): Int64 =
+  match month with
+  | 2 -> if year % 4 == 0 && year % 100 != 0 || year % 400 == 0 then 29 else 28
+  | 4 -> 30
+  | 6 -> 30
+  | 9 -> 30
+  | 11 -> 30
+  | _ -> 31
 
 
 /// <param endDate> minus <param startDate> in whole units of <param microsPerUnit> microseconds,
@@ -252,14 +268,31 @@ impl Display for ParseError =
     | InvalidDate -> "Invalid calendar date"
 
 
+/// The value of the ASCII digit <param c>, or a negative number large enough that any field it is
+/// part of goes negative.
+let __digitValue(c: Char): Int64 =
+  match c with
+  | '0' -> 0
+  | '1' -> 1
+  | '2' -> 2
+  | '3' -> 3
+  | '4' -> 4
+  | '5' -> 5
+  | '6' -> 6
+  | '7' -> 7
+  | '8' -> 8
+  | '9' -> 9
+  | _ -> -1000000000
+
+
 /// Exactly <param count> ASCII digits from the front of <param chars>, and what follows.
 let __isoNumber(chars: List<Char>, count: Int64): Option<(Int64 * List<Char>)> =
   let (value, read, rest) = __readDigits(chars, count)
   if read == count then Some((value, rest)) else None
 
 
-/// A year of four digits, or of four to six after a sign.
-let __isoYear(chars: List<Char>): Option<(Int64 * List<Char>)> =
+/// A year of four to six digits after a sign.
+let __isoSignedYear(chars: List<Char>): Option<(Int64 * List<Char>)> =
   match chars with
   | [sign, ...rest] when sign == '+' || sign == '-' ->
     let (value, count, after) = __readDigits(rest, 7)
@@ -268,21 +301,7 @@ let __isoYear(chars: List<Char>): Option<(Int64 * List<Char>)> =
       Some((year, after))
     else
       None
-  | _ -> __isoNumber(chars, 4)
-
-
-/// Microseconds from {{.fff}} or {{.ffffff}}, or 0 with no fraction, and what follows.
-let __isoFraction(chars: List<Char>): Option<(Int64 * List<Char>)> =
-  match chars with
-  | ['.', ...rest] ->
-    let (digits, count, after) = __readDigits(rest, 7)
-    if count == 3 then
-      Some((digits * 1000, after))
-    else if count == 6 then
-      Some((digits, after))
-    else
-      None
-  | _ -> Some((0, chars))
+  | _ -> None
 
 
 /// Minutes east of UTC of the rest of the text: {{Z}}, or an offset such as {{+02:00}}.
@@ -290,31 +309,70 @@ let __isoOffset(chars: List<Char>): Option<Int64> =
   match chars with
   | ['Z'] -> Some(0)
   | [sign, h1, h2, ':', m1, m2] when sign == '+' || sign == '-' ->
-    match __isoNumber([ h1, h2 ], 2), __isoNumber([ m1, m2 ], 2) with
-    | Some((hours, _)), Some((minutes, _)) when hours <= 23 && minutes <= 59 ->
-      let total = hours * 60 + minutes
-      Some(if sign == '-' then 0 - total else total)
-    | _ -> None
+    let hours = __digitValue(h1) * 10 + __digitValue(h2)
+    let minutes = __digitValue(m1) * 10 + __digitValue(m2)
+    if hours < 0 || hours > 23 || minutes < 0 || minutes > 59 then
+      None
+    else if sign == '-' then
+      Some(0 - hours * 60 - minutes)
+    else
+      Some(hours * 60 + minutes)
   | _ -> None
 
 
-/// Microseconds from midnight UTC of {{hh:mm:ss}}, an optional fraction, then the offset.
+/// Microseconds from midnight UTC of {{hh:mm:ss}}, an optional {{.fff}} or {{.ffffff}}, then the
+/// offset.
 let __isoTime(chars: List<Char>): Option<Int64> =
-  match __isoNumber(chars, 2) with
-  | Some((hour, [':', ...afterHour])) when hour <= 23 ->
-    match __isoNumber(afterHour, 2) with
-    | Some((minute, [':', ...afterMinute])) when minute <= 59 ->
-      match __isoNumber(afterMinute, 2) with
-      | Some((second, afterSecond)) when second <= 59 ->
-        match __isoFraction(afterSecond) with
-        | Some((fraction, zone)) ->
-          __isoOffset(zone)
-          |> Option.map(fun offset ->
-            ((hour * 60 + minute - offset) * 60 + second) * __microsPerSecond() + fraction)
-        | None -> None
-      | _ -> None
-    | _ -> None
+  match chars with
+  | [h1, h2, ':', n1, n2, ':', s1, s2, ...rest] ->
+    let hour = __digitValue(h1) * 10 + __digitValue(h2)
+    let minute = __digitValue(n1) * 10 + __digitValue(n2)
+    let second = __digitValue(s1) * 10 + __digitValue(s2)
+    let (fraction, zone) =
+      match rest with
+      | ['.', f1, f2, f3, f4, f5, f6, ...afterSix] when __digitValue(f4) >= 0 ->
+        let millis = __digitValue(f1) * 100 + __digitValue(f2) * 10 + __digitValue(f3)
+        let micros = __digitValue(f4) * 100 + __digitValue(f5) * 10 + __digitValue(f6)
+        (millis * 1000 + micros, afterSix)
+      | ['.', f1, f2, f3, ...afterThree] ->
+        let millis = __digitValue(f1) * 100 + __digitValue(f2) * 10 + __digitValue(f3)
+        (millis * 1000, afterThree)
+      | _ -> (0, rest)
+
+    if
+      hour < 0
+      || hour > 23
+      || minute < 0
+      || minute > 59
+      || second < 0
+      || second > 59
+      || fraction < 0
+    then
+      None
+    else
+      match __isoOffset(zone) with
+      | Some(offset) -> Some(((hour * 60 + minute - offset) * 60 + second) * 1000000 + fraction)
+      | None -> None
   | _ -> None
+
+
+/// The DateTime of a parsed date and time of day, or the error for an impossible date.
+let __isoDateTime(
+  year: Int64,
+  month: Int64,
+  day: Int64,
+  time: Option<Int64>)
+  : Result<DateTime, ParseError> =
+  match time with
+  | None -> Error(ParseError.InvalidFormat)
+  | Some(micros) ->
+    if month < 1 || month > 12 || day < 1 || day > __lastDay(year, month) then
+      Error(ParseError.InvalidDate)
+    else if year >= 0 && year <= 9999 then
+      Ok(__fromMicros(__daysFromCivil(year, month, day) * 86400000000 + micros))
+    else
+      __checkedOffset(micros, BigInt.fromInt64(__daysFromCivil(year, month, day)), __microsPerDay())
+      |> Result.mapError(fun _ -> ParseError.InvalidDate)
 
 
 /// Parses an ISO 8601 date and time: {{YYYY-MM-DDTHH:mm:ssZ}}, with an optional {{.fff}} or
@@ -324,27 +382,32 @@ let __isoTime(chars: List<Char>): Option<Int64> =
 /// Returns {{Error InvalidDate}} for an impossible calendar date, or {{Error InvalidFormat}} for
 /// other rejected input.
 let parse(s: String): Result<DateTime, ParseError> =
-  let date =
-    match __isoYear(String.toList(s)) with
+  let chars = String.toList(s)
+  match chars with
+  | [y1, y2, y3, y4, '-', m1, m2, '-', d1, d2, ...rest] ->
+    let year =
+      __digitValue(y1) * 1000 + __digitValue(y2) * 100 + __digitValue(y3) * 10 + __digitValue(y4)
+
+    let month = __digitValue(m1) * 10 + __digitValue(m2)
+    let day = __digitValue(d1) * 10 + __digitValue(d2)
+    if year < 0 || month < 0 || day < 0 then
+      Error(ParseError.InvalidFormat)
+    else
+      match rest with
+      | [] -> __isoDateTime(year, month, day, Some(0))
+      | ['T', ...clock] -> __isoDateTime(year, month, day, __isoTime(clock))
+      | _ -> Error(ParseError.InvalidFormat)
+  | _ ->
+    match __isoSignedYear(chars) with
     | Some((year, ['-', ...afterYear])) ->
       match __isoNumber(afterYear, 2) with
       | Some((month, ['-', ...afterMonth])) ->
         match __isoNumber(afterMonth, 2) with
-        | Some((day, [])) -> Some((year, month, day, Some(0)))
-        | Some((day, ['T', ...clock])) -> Some((year, month, day, __isoTime(clock)))
-        | _ -> None
-      | _ -> None
-    | _ -> None
-
-  match date with
-  | Some((year, month, day, Some(micros))) ->
-    let lastDay = daysInMonth(year, month) |> Result.withDefault(0)
-    if day < 1 || day > lastDay then
-      Error(ParseError.InvalidDate)
-    else
-      __checkedOffset(micros, BigInt.fromInt64(__daysFromCivil(year, month, day)), __microsPerDay())
-      |> Result.mapError(fun _ -> ParseError.InvalidDate)
-  | _ -> Error(ParseError.InvalidFormat)
+        | Some((day, [])) -> __isoDateTime(year, month, day, Some(0))
+        | Some((day, ['T', ...clock])) -> __isoDateTime(year, month, day, __isoTime(clock))
+        | _ -> Error(ParseError.InvalidFormat)
+      | _ -> Error(ParseError.InvalidFormat)
+    | _ -> Error(ParseError.InvalidFormat)
 
 
 /// A year as ISO 8601 writes it: four digits, with a sign before 0 or after 9999.
@@ -357,46 +420,79 @@ let __yearText(year: Int64): String =
     zeroPadded(year, 4)
 
 
+/// The ASCII digit for <param n>, 0 to 9.
+let __digit(n: Int64): String =
+  match n with
+  | 0 -> "0"
+  | 1 -> "1"
+  | 2 -> "2"
+  | 3 -> "3"
+  | 4 -> "4"
+  | 5 -> "5"
+  | 6 -> "6"
+  | 7 -> "7"
+  | 8 -> "8"
+  | _ -> "9"
+
+
+/// <param n>, 0 to 99, as two digits.
+let __twoDigits(n: Int64): String =
+  __digit(n / 10) + __digit(n % 10)
+
+
+/// A year as ISO 8601 writes it, quickly for the usual four digits.
+let __fastYearText(year: Int64): String =
+  if year >= 0 && year <= 9999 then
+    __twoDigits(year / 100) + __twoDigits(year % 100)
+  else
+    __yearText(year)
+
+
 /// The date as {{YYYYMMDD}}, its year written as {{format}} writes it.
 let __basicDate(date: DateTime): String =
   let (year, month, day) = __civilFromDays(__daysSinceEpoch(date))
-  __yearText(year) + zeroPadded(month, 2) + zeroPadded(day, 2)
+  __fastYearText(year) + __twoDigits(month) + __twoDigits(day)
 
 
 /// The time of day as {{hhmmss}}.
 let __basicTime(date: DateTime): String =
-  let micros = __microsWithinDay(date)
-  zeroPadded(__div(micros, __microsPerHour()), 2)
-  + zeroPadded(__mod(__div(micros, __microsPerMinute()), 60), 2)
-  + zeroPadded(__mod(__div(micros, __microsPerSecond()), 60), 2)
+  let seconds = __microsWithinDay(date) / 1000000
+  __twoDigits(seconds / 3600) + __twoDigits(seconds / 60 % 60) + __twoDigits(seconds % 60)
 
 
 impl Display for DateTime =
   /// Stringify <param date> to the ISO 8601 format {{YYYY-MM-DD'T'hh:mm:ss'Z'}}, with
   /// {{.fff}} or {{.ffffff}} when there is a fraction of a second
   let display(date: DateTime): String =
-    let (year, month, day) = __civilFromDays(__daysSinceEpoch(date))
-    let micros = __microsWithinDay(date)
-    let fraction = __mod(micros, __microsPerSecond())
+    let micros = __micros(date)
+    let rest = micros % 86400000000
+    let days = if rest < 0 then micros / 86400000000 - 1 else micros / 86400000000
+    let within = if rest < 0 then rest + 86400000000 else rest
+    let (year, month, day) = __civilFromDays(days)
+    let seconds = within / 1000000
+    let fraction = within % 1000000
     let fractionText =
       if fraction == 0 then
         ""
-      else if __mod(fraction, 1000) == 0 then
-        "." + zeroPadded(__div(fraction, 1000), 3)
+      else if fraction % 1000 == 0 then
+        "." + __digit(fraction / 100000) + __twoDigits(fraction / 1000 % 100)
       else
-        "." + zeroPadded(fraction, 6)
+        "."
+        + __twoDigits(fraction / 10000)
+        + __twoDigits(fraction / 100 % 100)
+        + __twoDigits(fraction % 100)
 
-    __yearText(year)
+    __fastYearText(year)
     + "-"
-    + zeroPadded(month, 2)
+    + __twoDigits(month)
     + "-"
-    + zeroPadded(day, 2)
+    + __twoDigits(day)
     + "T"
-    + zeroPadded(__div(micros, __microsPerHour()), 2)
+    + __twoDigits(seconds / 3600)
     + ":"
-    + zeroPadded(__mod(__div(micros, __microsPerMinute()), 60), 2)
+    + __twoDigits(seconds / 60 % 60)
     + ":"
-    + zeroPadded(__mod(__div(micros, __microsPerSecond()), 60), 2)
+    + __twoDigits(seconds % 60)
     + fractionText
     + "Z"
 
@@ -423,12 +519,12 @@ let today(): DateTime =
 
 /// Returns a <type DateTime> <param seconds> seconds after <param d>
 let addSeconds(d: DateTime, seconds: Int64): DateTime =
-  __offset(__micros(d), BigInt.fromInt64(seconds), __microsPerSecond())
+  __add(d, seconds, __microsPerSecond())
 
 
 /// Returns a <type DateTime> <param seconds> seconds before <param d>
 let subtractSeconds(d: DateTime, seconds: Int64): DateTime =
-  __offset(__micros(d), 0 - BigInt.fromInt64(seconds), __microsPerSecond())
+  __add(d, -seconds, __microsPerSecond())
 
 
 /// Returns whether {{<param d1> > <param d2>}}
@@ -471,7 +567,7 @@ let toSeconds(date: DateTime): Int64 =
 /// Converts an <type Int64> representing seconds since the Unix epoch (a Unix timestamp) into a
 /// <type DateTime>
 let fromSeconds(seconds: Int64): DateTime =
-  __offset(0, BigInt.fromInt64(seconds), __microsPerSecond())
+  __add(__fromMicros(0), seconds, __microsPerSecond())
 
 
 /// Returns the year portion of <param date> as an <type Int64>
@@ -538,17 +634,17 @@ let toMilliseconds(date: DateTime): Int64 =
 
 /// Converts an <type Int64> representing milliseconds since the Unix epoch into a <type DateTime>
 let fromMilliseconds(milliseconds: Int64): DateTime =
-  __offset(0, BigInt.fromInt64(milliseconds), __microsPerMillisecond())
+  __add(__fromMicros(0), milliseconds, __microsPerMillisecond())
 
 
 /// Returns a <type DateTime> <param milliseconds> milliseconds after <param d>
 let addMilliseconds(d: DateTime, milliseconds: Int64): DateTime =
-  __offset(__micros(d), BigInt.fromInt64(milliseconds), __microsPerMillisecond())
+  __add(d, milliseconds, __microsPerMillisecond())
 
 
 /// Returns a <type DateTime> <param milliseconds> milliseconds before <param d>
 let subtractMilliseconds(d: DateTime, milliseconds: Int64): DateTime =
-  __offset(__micros(d), 0 - BigInt.fromInt64(milliseconds), __microsPerMillisecond())
+  __add(d, -milliseconds, __microsPerMillisecond())
 
 
 /// A part of a date and time, as <fn DateTime.fromParts> takes them.
@@ -652,7 +748,7 @@ let fromParts(
 /// Returns a <type DateTime> <param days> days after <param d>, or before it for a negative
 /// <param days>
 let addDays(d: DateTime, days: Int64): DateTime =
-  __offset(__micros(d), BigInt.fromInt64(days), __microsPerDay())
+  __add(d, days, __microsPerDay())
 
 
 /// <param d> moved by <param months> calendar months, at the same time of day, or back for a
@@ -669,9 +765,9 @@ let addMonths(d: DateTime, months: Int64): DateTime =
     | Error(_) -> 28
 
   let newDay = if day > lastDay then lastDay else day
-  __offset(
-    __microsWithinDay(d),
-    BigInt.fromInt64(__daysFromCivil(newYear, newMonth, newDay)),
+  __add(
+    __fromMicros(__microsWithinDay(d)),
+    __daysFromCivil(newYear, newMonth, newDay),
     __microsPerDay())
 
 
