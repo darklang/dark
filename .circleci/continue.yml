@@ -54,7 +54,7 @@ parameters:
   wasm-changed:
     type: boolean
     default: false
-  # Set by .circleci/config.yml on a branch or PR that moves the darkc pin or darkcBuiltins.dark. See
+  # Set by .circleci/config.yml on a branch or PR that moves the darkc pin. See
   # scripts/compiler/darkc-pin-changed.
   darkc-pin-changed:
     type: boolean
@@ -453,6 +453,21 @@ jobs:
       #
       # Each package test starts a fresh process, so they use the NativeAOT CLI built here
       # rather than paying managed-runtime startup for every test.
+      # The pinned darkc, for the compilability gate to ask which builtins it has: build-darkc
+      # keeps it, with its warm cache, when a change moves the pin.
+      - run:
+          name: Find the pinned darkc
+          command: |
+            sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p' packages/darklang/compiler/darkc.dark > ../darkc-pin
+      - restore_cache:
+          keys:
+            - darkc-ci-v1-{{ checksum "../darkc-pin" }}
+      - run:
+          name: Hand it to the gate
+          command: |
+            mkdir -p rundir/compiler
+            cp -r /tmp/darkc-ci "rundir/compiler/$(cut -c1-9 ../darkc-pin)" 2> /dev/null \
+              || echo "no darkc for this pin yet; the compilability gate checks access only"
       - run:
           name: Dark package tests and gate scripts (the CI subset, then first-day)
           command: |
@@ -605,9 +620,18 @@ jobs:
             out="darkc/darkc-linux-$(uname -m)"
             scripts/compiler/released "linux-$(uname -m)" "$out" || scripts/compiler/build-static "$out"
           no_output_timeout: 30m
+      # The darkc the compilability gate asks which builtins it has, with its cache warm.
       - run:
-          name: darkcBuiltins.dark is what the pinned darkc lists
-          command: scripts/compiler/builtins --check "darkc/darkc-linux-$(uname -m)"
+          name: Keep the pinned darkc for the compilability gate
+          command: |
+            sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p' packages/darklang/compiler/darkc.dark > /tmp/darkc-pin
+            mkdir -p /tmp/darkc-ci
+            cp "darkc/darkc-linux-$(uname -m)" /tmp/darkc-ci/darkc
+            /tmp/darkc-ci/darkc --builtins --cache-dir /tmp/darkc-ci/cache | wc -l
+      - save_cache:
+          key: darkc-ci-v1-{{ checksum "/tmp/darkc-pin" }}
+          paths:
+            - /tmp/darkc-ci
       - unless:
           condition: *main-or-tag
           steps:
@@ -1068,8 +1092,8 @@ workflows:
           requires: [build-wasm]
 
 
-  # Is darkcBuiltins.dark what the pinned darkc lists (build-darkc checks it), on a branch or PR
-  # that moves the darkc pin or that file.
+  # On a branch or PR that moves the darkc pin, build-darkc keeps the new darkc for the
+  # compilability gate.
   darkc-builtins:
     when: << pipeline.parameters.darkc-pin-changed >>
     jobs:

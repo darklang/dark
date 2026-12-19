@@ -40,7 +40,11 @@ let cases(prefix: String): List<Case> =
     |> List.unique
 
   let fnBlockers =
-    (Cli.Compile.report(branchId, "", List.map(fns, fun h -> (h, h)))).rows
+    (Cli.Compile.report(
+       branchId,
+       "",
+       List.map(fns, fun h -> (h, h)),
+       Cli.Compile.darkcBuiltins())).rows
     |> List.map(fun row -> (row.name, row.blockers))
     |> Dict.fromList
 
@@ -53,7 +57,7 @@ let cases(prefix: String): List<Case> =
       fns)
     |> Dict.filter(fun(_, found) -> Bool.not(Dict.isEmpty(found)))
 
-  let blocked = Cli.Compile.blockedBuiltins()
+  let blocked = Cli.Compile.blockedBuiltins(Cli.Compile.darkcBuiltins())
   let ctx =
     { PrettyPrinter.ProgramTypes.Context.forBranch(branchId) with
         fullNames = true }

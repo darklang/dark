@@ -701,10 +701,10 @@ let typeErrors(branchId: Uuid, hashes: List<String>): List<String> =
 
 
 /// <param row>, failed when it reaches something that keeps it from compiling.
-let withBlockers(branchId: Uuid, row: CheckRow): CheckRow =
+let withBlockers(branchId: Uuid, compiled: Option<List<String>>, row: CheckRow): CheckRow =
   match row.verdict, row.hash with
   | Compiles, Some(hash) ->
-    match (report(branchId, row.name, [ (row.name, hash) ])).blockers with
+    match (report(branchId, row.name, [ (row.name, hash) ], compiled)).blockers with
     | [] -> row
     | blockers ->
       let message =
@@ -836,12 +836,31 @@ let moduleFns(branchId: Uuid, name: String): (String * List<(String * String)>) 
   | _ -> (name, fnsUnder(branchId, path))
 
 
-/// The builtins an executable can't call, by name, each with why.
-let blockedBuiltins(): Dict<String, String> =
+/// The builtins the pinned darkc has, as `darkc --builtins` lists them: a few seconds once
+/// darkc has its own cache. None with no darkc.
+let darkcBuiltins(): Option<List<String>> =
+  let path = Compiler.Darkc.path()
+  match locate(Cli.File.exists(path), fun () -> unpackEmbedded(path)) with
+  | Error(_) -> None
+  | Ok(_) ->
+    match Cli.Process.run(path, [ "--builtins", "--cache-dir", Compiler.Darkc.cacheDir() ]) with
+    | Ok(output) when output.exitCode == 0 ->
+      output.stdout
+      |> String.split("\n")
+      |> List.filter(fun line -> String.trim(line) != "")
+      |> Option.Some
+    | _ -> None
+
+
+/// The builtins an executable can't call, by name, each with why. <param compiled> is what
+/// darkc has (<fn darkcBuiltins>); with None, only access is checked.
+let blockedBuiltins(compiled: Option<List<String>>): Dict<String, String> =
   let compiled =
-    Compiler.Darkc.builtins
-    |> List.map(fun name -> (name, ()))
-    |> Dict.fromList
+    compiled
+    |> Option.map(fun names ->
+      names
+      |> List.map(fun name -> (name, ()))
+      |> Dict.fromList)
 
   LanguageTools.allBuiltinFns()
   |> List.filterMap(fun b ->
@@ -854,10 +873,10 @@ let blockedBuiltins(): Dict<String, String> =
       | Some(e), _ -> Some($"needs the store: {Compiler.Access.describe(e)}")
       | None, Some(_) -> Some("not yet compiled: HTTPS needs a vetted TLS")
       | None, None ->
-        if Dict.containsKey(compiled, b.name.name) then
-          None
-        else
+        match compiled with
+        | Some(names) when Bool.not(Dict.containsKey(names, b.name.name)) ->
           Some("not yet: compiled code doesn't have it")
+        | _ -> None
 
     why |> Option.map(fun w -> (b.name.name, w)))
   |> Dict.fromList
@@ -1040,11 +1059,17 @@ let summarize(
 
 
 /// Whether each of the module <param scope>'s <param fns> compiles, and what holds the rest
-/// back, read from their code and what it calls.
-let report(branchId: Uuid, scope: String, fns: List<(String * String)>): Report =
+/// back, read from their code and what it calls. <param compiled> is what darkc has
+/// (<fn darkcBuiltins>).
+let report(
+  branchId: Uuid,
+  scope: String,
+  fns: List<(String * String)>,
+  compiled: Option<List<String>>)
+  : Report =
   let roots = List.map(fns, fun((_, hash)) -> hash)
   let graph = walk(roots, Dict.empty)
-  let blocked = blockedBuiltins()
+  let blocked = blockedBuiltins(compiled)
   let reached = reach(graph, (fun h -> ownBlockers(graph, blocked, h)), roots)
 
   // the type checker reads only fns that reach nothing else, and one it fails stops every fn
@@ -1127,7 +1152,15 @@ let reportOutput(report: Report, json: Bool): Cli.Process.Output =
 /// Whether each package fn or value in <param names> compiles, and why not; for one module's
 /// name, or none, <fn report>. Read from the code, without starting darkc.
 let check(branchId: Uuid, names: List<String>, json: Bool): Cli.Process.Output =
-  let rows = names |> List.map(fun name -> withBlockers(branchId, precheck(branchId, name)))
+  let compiled = darkcBuiltins()
+  let note =
+    match compiled with
+    | Some(_) -> ""
+    | None -> "No darkc here to ask which builtins it has, so only access is checked.\n"
+
+  let rows =
+    names |> List.map(fun name -> withBlockers(branchId, compiled, precheck(branchId, name)))
+
   let fnRows = fun () ->
     rows
     |> List.iter(fun row ->
@@ -1139,12 +1172,12 @@ let check(branchId: Uuid, names: List<String>, json: Bool): Cli.Process.Output =
     Cli.Process.Output
       { exitCode = if List.all(rows, checkOk) then 0 else 1
         stdout = String.join(lines, "\n") + "\n"
-        stderr = "" }
+        stderr = note }
 
   let ofModule = fun scope ->
     match moduleFns(branchId, scope) with
     | _, [] when scope != "" -> fnRows()
-    | whole, fns -> reportOutput(report(branchId, whole, fns), json)
+    | whole, fns -> reportOutput(report(branchId, whole, fns, compiled), json)
 
   match names, rows with
   | [], _ -> ofModule("")

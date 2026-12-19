@@ -306,7 +306,13 @@ test checkAnswersInstanceOnlyFnsItself =
 
 test aFnThatReachesWhatCompiledCodeLacksSaysSo =
   Cli.Compile.precheck(SCM.Branch.mainBranchId, $"{fixtures}.timesCounted")
-  |> (fun row -> Cli.Compile.withBlockers(SCM.Branch.mainBranchId, row))
+  |> (fun row ->
+        let compiled =
+          LanguageTools.allBuiltinFns()
+          |> List.map(fun b -> b.name.name)
+          |> List.filter(fun name -> name != "testCounter")
+
+        Cli.Compile.withBlockers(SCM.Branch.mainBranchId, Some(compiled), row))
   |> Cli.Compile.rowColumns
   |> Test.equal(
     ("not yet", "reaches Builtin.testCounter (compiled code doesn't have it)"))
@@ -774,7 +780,7 @@ test aCallerNamesItsCalleeByHash =
 
 
 test builtinsSayWhyTheyBlock =
-  let blocked = Cli.Compile.blockedBuiltins()
+  let blocked = Cli.Compile.blockedBuiltins(Some([ "int64Add" ]))
   [ "pmFind", "parse", "int64Add" ]
   |> List.map(fun b -> Dict.get(blocked, b))
   |> Test.equal(
