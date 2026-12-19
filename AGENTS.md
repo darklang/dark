@@ -352,6 +352,20 @@ Don't take a Bool that callers pass as a bare `true`/`false`; use a two-case enu
 for what it means (see #6150). `backend/tests/bool-flag-sites.txt` lists the calls left, and a
 test fails on a new one.
 
+## PR descriptions
+
+- Lead with why, then the experience (examples), then a short "How it works".
+- Examples show their setup first: the files and commands they assume.
+- Write Stdlib names bare, as in code (`List.map`, not `Stdlib.List.map`).
+- Glanceable: the structure shows in 5 seconds, and the whole reads in a minute.
+- Terminal and code samples are images of real runs, made with `scripts/docs/render-terminal`;
+  the source text goes only in the image's `alt` and `title` (it shows on hover), never as a
+  visible text dump.
+- Images live on a `<branch>-shots` branch and are embedded by raw URL.
+- The renderer writes a dark and a light PNG; embed both, so GitHub shows the one matching
+  the reader's theme, with `alt` and `title` on the `img`:
+  `<picture><source media="(prefers-color-scheme: dark)" srcset="…-dark.png"><img src="…-light.png" alt="…" title="…"></picture>`.
+
 ## Where the rest is
 
     docs/agent-traps.md      every trap the quickstart lists, and the rest, with what each cost

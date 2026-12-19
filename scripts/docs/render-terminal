@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Render a captured terminal screen to PNGs, the way the terminal drew it: colours, bold, dim.
+
+    tmux capture-pane -t <pane> -e -p > card.ansi        # -e keeps the colours; -J joins wrapped lines
+    scripts/docs/render-terminal card.ansi                # card-dark.png, card-light.png, card.txt
+    scripts/docs/render-terminal --theme light card.ansi  # just card-light.png (and card.txt)
+
+The dark theme is for screens, the light one for paper and GitHub's light mode. card.txt is the
+plain text, for the image's alt and title. Blank-line runs collapse to one, and
+blank lines and a bare `$` prompt at either end are dropped. Runs on the host: needs Pillow
+(python3-pil) and DejaVu Sans Mono (fonts-dejavu-core).
+"""
+import re
+import sys
+
+from PIL import Image, ImageDraw, ImageFont
+
+SCALE = 2  # drawn at twice the size, so it stays sharp at `width="<half>"`
+SIZE = 14 * SCALE
+FONTS = "/usr/share/fonts/truetype/dejavu/"
+FONT = ImageFont.truetype(FONTS + "DejaVuSansMono.ttf", SIZE)
+BOLD = ImageFont.truetype(FONTS + "DejaVuSansMono-Bold.ttf", SIZE)
+# background, foreground, and the 16 base colours
+THEMES = {
+    "dark": ((29, 31, 33), (204, 204, 204),
+             [(40, 42, 46), (240, 113, 120), (166, 209, 137), (229, 200, 144), (130, 170, 255),
+              (199, 146, 234), (137, 221, 255), (204, 204, 204), (110, 115, 125),
+              (255, 140, 140), (195, 232, 141), (255, 203, 107), (150, 190, 255),
+              (220, 170, 255), (160, 230, 255), (255, 255, 255)]),
+    "light": ((255, 255, 255), (36, 41, 47),
+              [(36, 41, 47), (207, 34, 46), (26, 127, 55), (154, 103, 0), (9, 105, 218),
+               (130, 80, 223), (27, 124, 131), (87, 96, 106), (110, 119, 129), (164, 14, 38),
+               (17, 99, 41), (125, 78, 0), (33, 139, 255), (163, 113, 247), (49, 146, 170),
+               (36, 41, 47)]),
+}
+BG, FG, BASE = THEMES["dark"]
+SGR = re.compile(r"\x1b\[([0-9;:]*)m")
+OTHER = re.compile(r"\x1b\[[0-9;?]*[A-Za-ln-z]")
+
+
+def xterm(n):
+    if n < 16:
+        return BASE[n]
+    if n < 232:
+        steps = [0, 95, 135, 175, 215, 255]
+        n -= 16
+        return (steps[n // 36], steps[(n // 6) % 6], steps[n % 6])
+    v = 8 + (n - 232) * 10
+    return (v, v, v)
+
+
+def plain():
+    return {"fg": None, "bg": None, "bold": False, "dim": False}
+
+
+def spans(line):
+    """The line as (text, style) runs."""
+    line, st, out, pos = OTHER.sub("", line), plain(), [], 0
+    for m in SGR.finditer(line):
+        if m.start() > pos:
+            out.append((line[pos:m.start()], dict(st)))
+        codes = [int(c) if c else 0 for c in re.split("[;:]", m.group(1))]
+        i = 0
+        while i < len(codes):
+            c = codes[i]
+            if c == 0:
+                st = plain()
+            elif c in (1, 2):
+                st["bold" if c == 1 else "dim"] = True
+            elif c == 22:
+                st["bold"] = st["dim"] = False
+            elif 30 <= c <= 37 or 90 <= c <= 97:
+                st["fg"] = BASE[c - 30 if c < 90 else c - 82]
+            elif 40 <= c <= 47 or 100 <= c <= 107:
+                st["bg"] = BASE[c - 40 if c < 100 else c - 92]
+            elif c in (39, 49):
+                st["fg" if c == 39 else "bg"] = None
+            elif c in (38, 48) and i + 2 < len(codes):
+                key = "fg" if c == 38 else "bg"
+                if codes[i + 1] == 5:
+                    st[key], i = xterm(codes[i + 2]), i + 2
+                elif codes[i + 1] == 2 and i + 4 < len(codes):
+                    st[key], i = tuple(codes[i + 2:i + 5]), i + 4
+            i += 1
+        pos = m.end()
+    out.append((line[pos:], dict(st)))
+    return out
+
+
+def visible(line):
+    return SGR.sub("", OTHER.sub("", line)).rstrip()
+
+
+def tidy(lines):
+    out = []
+    for line in (l.rstrip("\n") for l in lines):
+        if not (visible(line) == "" and out and visible(out[-1]) == ""):
+            out.append(line)
+    while out and visible(out[-1]) in ("", "$"):
+        out.pop()
+    while out and visible(out[0]) == "":
+        out.pop(0)
+    return out
+
+
+def render(src, theme):
+    global BG, FG, BASE
+    BG, FG, BASE = THEMES[theme]
+    lines = tidy(open(src, encoding="utf-8").readlines())
+    cw, lh, pad = FONT.getlength("M"), int(SIZE * 1.4), 14 * SCALE
+    cols = max((len(visible(l)) for l in lines), default=1)
+    img = Image.new("RGB", (int(cols * cw) + 2 * pad, len(lines) * lh + 2 * pad), BG)
+    draw = ImageDraw.Draw(img)
+    for row, line in enumerate(lines):
+        x, y = pad, pad + row * lh
+        for text, st in spans(line):
+            fg = st["fg"] or FG
+            if st["dim"]:
+                fg = tuple(int(a * 0.55 + b * 0.45) for a, b in zip(fg, BG))
+            for ch in text:
+                if st["bg"]:
+                    draw.rectangle([x, y, x + cw, y + lh], fill=st["bg"])
+                draw.text((x, y + (lh - SIZE) / 2 - SCALE), ch, fill=fg,
+                          font=BOLD if st["bold"] else FONT)
+                x += cw
+    base = src.rsplit(".", 1)[0]
+    img.save(f"{base}-{theme}.png", optimize=True)
+    with open(base + ".txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(visible(l) for l in lines) + "\n")
+    print(f"{base}-{theme}.png {img.size[0]}x{img.size[1]}")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    themes = list(THEMES)
+    if args[:1] == ["--theme"] and len(args) > 1 and args[1] in THEMES:
+        themes, args = [args[1]], args[2:]
+    if not args or args[0].startswith("-"):
+        sys.exit(__doc__)
+    for path in args:
+        for theme in themes:
+            render(path, theme)
