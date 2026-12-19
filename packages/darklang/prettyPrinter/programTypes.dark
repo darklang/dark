@@ -1926,7 +1926,13 @@ let lambdaDoc(
 ///
 /// Zero columns wide for layout, so adding one never moves the code it sits after.
 let valueSuffix(ctx: Context, id: UInt64): Pretty.Doc =
-  match Dict.get(ctx.liveValues, display(id)) with
+  let value =
+    if Dict.isEmpty(ctx.liveValues) then
+      None
+    else
+      Dict.get(ctx.liveValues, display(id))
+
+  match value with
   // A line suffix, not inline text: a `)` or `,` the enclosing expression prints after this
   // call has to land before the comment, not inside it.
   | Some(value) -> Pretty.Doc.LineSuffix($" // = {value}")
@@ -1985,7 +1991,10 @@ let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Pretty.Do
 /// long line, so an enclosing group could decide it fits and then emit something several lines tall.
 /// As `hardLine`s, the group is forced to break, which is the truth.
 let docOfText(s: String): Pretty.Doc =
-  if Bool.not(String.contains(s, "\n")) then Pretty.text(s) else docOfLines(s)
+  if String.__indexOf(s, "\n") >= 0 then
+    docOfLines(s)
+  else
+    Pretty.Doc.Text(s, String.displayWidth(s))
 
 
 let docOfLines(s: String): Pretty.Doc =
@@ -2345,7 +2354,10 @@ let commentsAt(ctx: Context, id: UInt64): Option<(String * List<LanguageTools.Fo
 
 /// Whether a comment the source set off with a blank line goes above node <param id>.
 let blankBeforeComments(ctx: Context, id: UInt64): Bool =
-  blankBeforeCommentsAt(ctx, display(id))
+  if Dict.isEmpty(ctx.comments) then
+    false
+  else
+    blankBeforeCommentsAt(ctx, display(id))
 
 
 /// <fn blankBeforeComments>, by the key the comments are under.
@@ -2365,7 +2377,8 @@ let blankBeforeCommentsAt(ctx: Context, key: String): Bool =
 /// without them, so no comment prints twice. A comment no node takes is left out, and `dark format`,
 /// which checks for that, prints the declaration as written instead.
 let commented(ctx: Context, id: UInt64, build: Context -> Pretty.Doc): Pretty.Doc =
-  commentedKey(ctx, display(id), build)
+  // without comments there is no key to look up, so no id to turn into one
+  if ctx.hasComments then commentedKey(ctx, display(id), build) else build(ctx)
 
 
 /// <fn commented>, by the key the comments are under. A part of a type's body has no id, and
@@ -2403,7 +2416,10 @@ let commentedParts(
   ids: List<UInt64>,
   build: Context -> Pretty.Doc)
   : (Pretty.Doc * Pretty.Doc * Pretty.Doc) =
-  commentedPartsAt(ctx, ids |> List.map(fun id -> display(id)), build)
+  if ctx.hasComments then
+    commentedPartsAt(ctx, ids |> List.map(fun id -> display(id)), build)
+  else
+    (Pretty.Doc.Empty, build(ctx), Pretty.Doc.Empty)
 
 
 /// <fn commentedParts>, by the keys the comments are under.

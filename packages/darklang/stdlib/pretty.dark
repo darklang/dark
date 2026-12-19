@@ -99,7 +99,8 @@ val softLine = Doc.SoftLine
 
 
 let text(s: String): Doc =
-  if String.contains(s, "\n") then
+  // __indexOf forwards straight to the builtin: every piece of printed text comes through here
+  if String.__indexOf(s, "\n") >= 0 then
     Doc.Text(s, -1)
   else
     Doc.Text(s, String.displayWidth(s))

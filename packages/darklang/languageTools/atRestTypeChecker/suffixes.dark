@@ -29,12 +29,18 @@ let droppable(branchId: Uuid, ops: List<ProgramTypes.PackageOp>): Dict<String, B
         | AddTest(test) -> ProgramTypes.PackageOp.AddTest({ test with body = bare(test.body) })
         | other -> other)
 
+    // most literals are of no sized type, and need no key
+    let sizedTypes =
+      sized
+      |> Dict.values
+      |> List.unique
+
     (checkPackageOpsOn(branchId, bareOps)).items
     |> List.map(fun item -> item.resolutions)
     |> List.flatten
     |> List.fold(Dict {}, fun(found, r) ->
       match r with
-      | Literal(at, typ) ->
+      | Literal(at, typ) when List.contains(sizedTypes, typ) ->
         let key = display(at)
         if Dict.get(sized, key) == Some(typ) then Dict.set(found, key, true) else found
       | _ -> found)
