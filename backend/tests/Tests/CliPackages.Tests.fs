@@ -467,6 +467,46 @@ let newImplsRerunPasses =
       do! discardAll state
     })
 
+/// A test that only reads packages runs in a worker; its pass is reused while the store holds
+/// the same, and it runs again once anything it could read moves.
+let storeReadingPassesFollowTheStore =
+  instanceTest
+    "a test that only reads packages is reused until the store moves"
+    (fun state ->
+      task {
+        do! start state
+        let file =
+          System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"dark-store-read-{System.Guid.NewGuid():N}.dark"
+          )
+        System.IO.File.WriteAllText(
+          file,
+          "test missingValueIsNone =\n  Darklang.LanguageTools.PackageManager.Value.evaluate(\n    Darklang.LanguageTools.ProgramTypes.Hash.Hash(\n      \"0000000000000000000000000000000000000000000000000000000000000000\"))\n  |> Stdlib.Test.equal(None)\n"
+        )
+        do! run state [ "import"; file; "Tests.StoreRead" ]
+        System.IO.File.Delete file
+
+        let! _ = summaryOf state [ "test"; "run"; "Tests.StoreRead" ]
+        let! line = summaryOf state [ "test"; "run"; "Tests.StoreRead" ]
+        Expect.equal
+          line
+          "1 test: 1 passed, 0 failed; 0 ran, 1 cached"
+          "the store is the same, so its pass is reused"
+        do! fn state "Tests.StoreRead.other" "(n: Int64) : Int64 = n"
+        let! line = summaryOf state [ "test"; "run"; "Tests.StoreRead" ]
+        Expect.equal
+          line
+          "1 test: 1 passed, 0 failed; 1 ran, 0 cached; 1 isolated"
+          "an edit elsewhere moves the store, so it runs again"
+        let! line = summaryOf state [ "test"; "run"; "Tests.StoreRead" ]
+        Expect.equal
+          line
+          "1 test: 1 passed, 0 failed; 0 ran, 1 cached"
+          "then its new pass is reused"
+        do! discardAll state
+      })
+
 let assertionFailureMessagesAlwaysRun =
   instanceTest
     "assertion failure messages are never cached across a type rename"
@@ -2330,6 +2370,7 @@ let tests : List<Test> =
     passingEqualIsReused
     testsWithoutPurityProofAlwaysRun
     newImplsRerunPasses
+    storeReadingPassesFollowTheStore
     assertionFailureMessagesAlwaysRun
     groupedTestsShowTheirGroup
     tableRowsAreTests

@@ -177,6 +177,28 @@ let private provablyEffectFree
     LibExecution.CallGraph.Requirements.forExpression callEffectsFor closure body
   result.complete && not (LibExecution.Effects.performsAny result.requiredEffects)
 
+/// Whether the analysis of a test (<param closure>, <param body>) is complete and finds package
+/// reads and nothing else but raising. Any builtin counts, `Impure` ones too: everything such a
+/// test can see is in the store, so its pass holds for as long as the store holds the same.
+let private readsOnlyPackages
+  (state : ExecutionState)
+  (closure : LibExecution.CallGraph.Requirements.Closure)
+  (body : LibExecution.CallGraph.Analysis)
+  : bool =
+  let callEffectsFor (name, version) =
+    let key : FQFnName.Builtin = { name = name; version = version }
+    match state.fns.builtIn.TryGetValue key with
+    | true, builtin -> Some builtin.callEffects
+    | _ -> None
+  let result =
+    LibExecution.CallGraph.Requirements.forExpression callEffectsFor closure body
+  result.complete
+  && Set.contains LibExecution.Effects.Effect.PackageRead result.requiredEffects
+  && Set.isSubset
+    result.requiredEffects
+    (set
+      [ LibExecution.Effects.Effect.PackageRead; LibExecution.Effects.Effect.Raise ])
+
 /// In the runner, any builtin: one that is `Impure` stops the run before it is called.
 let private inRunner (_ : Previewable) = true
 
@@ -311,8 +333,10 @@ let private withImpls
     { key with runtime = $"{key.runtime} impls {digest.Substring(0, 16)}" }
   | _ -> key
 
-/// Whether a passing result of each test may be reused: it is provably effect free and every
-/// builtin on the way is `Pure`. Stricter than `runsInProcess`. Anything unknown reruns.
+/// When a passing result of each test may be reused, as the case name of
+/// `LanguageTools.PackageManager.Test.CacheSafety`: `Always` when it is provably effect free and
+/// every builtin on the way is `Pure` (stricter than `runsInProcess`); `AtStoreVersion` when all
+/// it does is read packages; `Never` otherwise. Anything unknown reruns.
 ///
 /// The tests share one closure, so a fn many of them call is analyzed once. The same walk
 /// answers `runsInProcess` for each test, which is kept rather than worked out again when the
@@ -320,7 +344,7 @@ let private withImpls
 let private areCacheSafe
   (state : ExecutionState)
   (tests : List<PT.PackageTest.PackageTest>)
-  : List<bool> =
+  : List<string> =
   let bodies, closure =
     PackagePermissions.analyzeExpressions
       (PackagePermissions.Load.fromStore state.store)
@@ -333,7 +357,9 @@ let private areCacheSafe
         provablyEffectFree inRunner state closure body
       )
       |> ignore<bool>
-      provablyEffectFree reusable state closure body)
+      if provablyEffectFree reusable state closure body then "Always"
+      elif readsOnlyPackages state closure body then "AtStoreVersion"
+      else "Never")
     tests
     bodies
 
@@ -444,6 +470,12 @@ let private executeIsolatedTest
              @ output.cleanupErrors)
         ))
 
+
+/// `LanguageTools.PackageManager.Test.CacheSafety`
+let private cacheSafetyName () =
+  FQTypeName.fqPackage (
+    PackageRefs.Type.LanguageTools.PackageManager.Test.cacheSafety ()
+  )
 
 /// `LanguageTools.PackageManager.Test.Placement`
 let private placementName () =
@@ -626,11 +658,12 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
             "testHashes"
             (TList(TCustomType(NR.ok (PT2DT.Hash.typeName ()), [])))
             "Hashes of the package tests to analyze" ]
-      returnType = TList TBool
+      returnType = TList(TCustomType(NR.ok (cacheSafetyName ()), []))
       description =
-        "Checks each test and the functions it calls to decide whether a cached pass "
-        + "can be reused, one answer per hash, in order. An answer is false if reuse "
-        + "cannot be proved safe."
+        "Checks each test and the functions it calls to decide when a cached pass "
+        + "can be reused, one answer per hash, in order: always, while the store holds "
+        + "the same (a test that only reads packages), or never, when reuse cannot be "
+        + "proved safe."
       fn =
         (function
         | state, _, _, [| DList(_, Items(hashes)) |] ->
@@ -639,11 +672,14 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
           let found = tests |> List.choose (fun test -> test)
           let safe = areCacheSafe state found
           let safe = List.zip (found |> List.map _.hash) safe |> Map.ofList
+          let answer case =
+            DEnum(cacheSafetyName (), cacheSafetyName (), [], case, [])
           tests
           |> List.map (function
-            | Some test -> DBool(Map.find test.hash safe = Some true)
-            | None -> DBool false)
-          |> Dval.list KTBool
+            | Some test ->
+              answer (Map.tryFind test.hash safe |> Option.defaultValue "Never")
+            | None -> answer "Never")
+          |> Dval.list (KTCustomType(cacheSafetyName (), []))
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead ]
