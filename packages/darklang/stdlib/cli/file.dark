@@ -55,6 +55,45 @@ let readBytes(path: String): Result<Bytes, Posix.Error> =
   | Error(e) -> Error(e)
 
 
+/// What is at a path, as <fn readRaw> sees it without following a symlink.
+type Entry =
+  /// A file, with its contents
+  | File(Bytes)
+
+  /// A symlink, with the target it stores
+  | Symlink(String)
+
+  | Directory
+
+  /// Nothing is there
+  | Missing
+
+
+/// What is at <param path>, without following a symlink there: a file's contents, a link's
+/// stored target, a directory, or nothing. <fn readBytes> follows links instead.
+let readRaw(path: String): Result<Entry, Posix.Error> =
+  match Builtin.syscallOpen(path, Posix.OpenFlags.rdonly(), 0) with
+  | Ok(fd) ->
+    let fd = Posix.Fd { __fd = fd }
+    let result = Posix.fdReadAll(fd, [])
+    let closed = Posix.fdClose(fd)
+    match result with
+    | Ok(bytes) -> closed |> Result.map(fun _ -> Entry.File(bytes))
+    | Error(e) ->
+      match Posix.Error.kind(e) with
+      | IsADirectory -> Ok(Entry.Directory)
+      | _ -> Error(e)
+  | Error(code) ->
+    let error = Posix.__fromErrno(code)
+    match Posix.Error.kind(error) with
+    | NotFound -> Ok(Entry.Missing)
+    | FilesystemLoop ->
+      match Posix.readlink(path) with
+      | Ok(target) -> Ok(Entry.Symlink(target))
+      | Error(_) -> Error(error)
+    | _ -> Error(error)
+
+
 /// Read the entire contents of a file as a string.
 let readText(path: String): Result<String, Posix.Error> =
   match Posix.openFile(path, Posix.OpenFlags.rdonly(), Posix.Modes.none) with

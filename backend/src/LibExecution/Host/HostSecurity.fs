@@ -141,9 +141,6 @@ module FilePath =
   /// means.
   let canonical (path : string) : string = (resolve FinalLink.Follow path).path
 
-  /// Resolve a read without discarding missing-component or link-loop errors.
-  let readTarget (path : string) : ReadTarget = resolve FinalLink.Follow path
-
 /// Where guest file operations must never reach: the policy that authorizes
 /// them, and the package store bundled trust is read from. Decided once at
 /// startup and carried on `Host.Config.protectedPaths`.

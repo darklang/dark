@@ -312,12 +312,32 @@ module OpenFlags =
   let append(): Int64 = __abiOpenAppend()
 
 
-/// Open a file. Read-only opens follow symlinks when the target is permitted; writes do not.
-/// Returns a file descriptor or an I/O error. Permission denials raise.
+/// Open a file, following symlinks: each link's target is opened in turn, so every target needs
+/// its own grant, and more than 40 links in a row is a FilesystemLoop error. A dangling link is
+/// NotFound. Returns a file descriptor or an I/O error. Permission denials raise.
 let openFile(path: String, flags: Int64, mode: FileMode): Result<Fd, Error> =
-  Builtin.syscallOpen(path, flags, mode.__mode)
-  |> Result.map(fun fd -> Fd { __fd = fd })
-  |> Result.mapError(__fromErrno)
+  __openFollowing(path, flags, mode, 0)
+
+
+let __openFollowing(path: String, flags: Int64, mode: FileMode, links: Int64): Result<Fd, Error> =
+  match Builtin.syscallOpen(path, flags, mode.__mode) with
+  | Ok(fd) -> Ok(Fd { __fd = fd })
+  | Error(code) ->
+    let error = __fromErrno(code)
+    let follow = fun () ->
+      match readlink(path) with
+      | Ok(target) ->
+        if links >= 40 then
+          Error(__fromErrno(if __abiMac() then 62 else 40))
+        else
+          __openFollowing(Path.join([ Path.parent(path), target ]), flags, mode, links + 1)
+      | Error(_) -> Error(error)
+
+    // the builtin never follows a link: ELOOP, or ENOTDIR when a directory was asked for
+    match Error.kind(error) with
+    | FilesystemLoop -> follow()
+    | NotADirectory when flags & __abiOpenDirectory() != 0 -> follow()
+    | _ -> Error(error)
 
 
 /// Read up to `count` bytes from an open file descriptor.

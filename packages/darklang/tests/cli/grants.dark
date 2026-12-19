@@ -101,3 +101,37 @@ module Grants =
             after,
             "dark permissions allow 'Me.Grants.notes()'",
             "and how to allow it again") ]))
+
+
+  // each link a read follows needs its own grant: one out of the folder is refused
+  test aLinkOutOfAGrantedFolderIsRefused = Instance.withInstance(fun i ->
+    let dir = $"{i.dir}/notes"
+    let outside = $"{i.dir}/outside"
+    let made =
+      [ Stdlib.Cli.Dir.create(dir)
+        Stdlib.Cli.Dir.create(outside)
+        Stdlib.Cli.File.writeText($"{outside}/secret", "private")
+        Stdlib.Cli.File.writeText($"{dir}/own", "mine")
+        Stdlib.Cli.File.createSymlink($"{outside}/secret", $"{dir}/escape")
+        Stdlib.Cli.File.createSymlink("own", $"{dir}/inside") ]
+
+    let _ = defineNotes(i, "readFolder", dir)
+    let _ =
+      Instance.said(i, [ "permissions", "allow", "Me.Grants.notes()", "--yes" ])
+
+    let read = fun name ->
+      Instance.said(
+        i,
+        [ "eval", $"Stdlib.Cli.File.readText(\"{dir}/{name}\")" ])
+
+    let escaped = read("escape")
+    let inside = read("inside")
+    Test.all(
+      [ Test.equal(made, [ Ok(), Ok(), Ok(), Ok(), Ok(), Ok() ])
+        Instance.says(
+          escaped,
+          "is not allowed",
+          "the target is outside the grant")
+
+        Instance.doesNotSay(escaped, "private", "and is not read")
+        Instance.says(inside, "mine", "a link inside the grant reads") ]))
