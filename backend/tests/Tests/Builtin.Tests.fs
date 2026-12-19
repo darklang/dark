@@ -705,7 +705,6 @@ let private raisesWithoutRaise : Map<string, string> =
       "lessThanOrEqualTo"
       "listFilterMap"
       "listFilter"
-      "listAny"
       "listContains"
       "listFindFirst"
       "stringJoin" ]

@@ -617,45 +617,6 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    { name = fn "listAny" 0
-      typeParams = []
-      parameters =
-        [ Param.moved "list" (TList varA) ""
-          Param.makeWithArgs "fn" (TFn(NEList.singleton varA, TBool)) "" [ "elem" ] ]
-      returnType = TBool
-      description =
-        "Returns true if <param fn> returns true for any value in <param list>, stopping at the "
-        + "first one that does"
-      fn =
-        (function
-        | state, vm, [], [| DList(vt, items); DApplicable app |] ->
-          // Spread as `listMap` is, as a search: a chunk is this same call over
-          // its stretch, and the first chunk in input order to answer true is the answer. A search
-          // keeps nothing as it goes, so what it has so far is `DUnit`.
-          Spread.walk
-            { new OverList<Dval>(state, vm, app, vt, "listAny") with
-                member this.Settle answer = this.Value answer
-                member _.Step(_, _, answer) =
-                  match answer with
-                  | DBool true -> Spread.Done(DBool true)
-                  | DBool false -> Spread.Next DUnit
-                  | other -> raiseRTE (predicateNotBool other)
-                member _.AnswerOf answer =
-                  match answer with
-                  | DBool true -> Spread.Found answer
-                  | DBool false -> Spread.Finished DvalList.empty
-                  | _ -> Spread.NotAnAnswer
-                member _.Absorb(nothing, _, _) = nothing
-                member _.Found _ = DBool true
-                member _.Finish _ = (DBool false) }
-            DUnit
-            items
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
     { name = fn "listContains" 0
       typeParams = []
       parameters = [ Param.make "list" (TList varA) ""; Param.make "value" varA "" ]
@@ -700,7 +661,10 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | state, vm, [], [| DList(vt, items); DApplicable app |] ->
-          // Spread as `listAny` is. A chunk's `Some` is the element its own search stopped at.
+          // Spread as `listMap` is, as a search: a chunk is this same call over its stretch, and
+          // the first chunk in input order to find one is the answer. A search keeps nothing as it
+          // goes, so what it has so far is `DUnit`. A chunk's `Some` is the element its own
+          // search stopped at.
           let option found = TypeChecker.DvalCreator.option vt found
           Spread.walk
             { new OverList<Dval>(state, vm, app, vt, "listFindFirst") with
@@ -720,20 +684,6 @@ let fns () : List<BuiltInFn> =
                 member _.Finish _ = (option None) }
             DUnit
             items
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "listIsEmpty" 0
-      typeParams = []
-      parameters = [ Param.moved "list" (TList varA) "" ]
-      returnType = TBool
-      description = "Returns true if <param list> has no values"
-      fn =
-        (function
-        | _, _, _, [| DList(_, l) |] -> (DBool(DvalList.isEmpty l))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
@@ -881,29 +831,6 @@ let fns () : List<BuiltInFn> =
               vm.threadID
               vt
               (DvalList.toList (DvalList.cons value l)))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "listAppend" 0
-      typeParams = []
-      parameters =
-        [ Param.moved "list" (TList varA) ""; Param.moved "value" varA "" ]
-      returnType = TList varA
-      description = "Adds <param value> to the back of <param list>."
-      fn =
-        (function
-        | _, vm, _, [| DList(vt, l); value |] ->
-          // Native for the same reason as `prepend`.
-          match VT.mergeDval vt value with
-          | Ok merged -> (DList(merged, DvalList.snoc l value))
-          | Error() ->
-            (TypeChecker.DvalCreator.list
-              vm.threadID
-              vt
-              (DvalList.toList (DvalList.snoc l value)))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty

@@ -51,7 +51,7 @@ let prepend(list: List<'a>, value: 'a): List<'a> =
 /// Adds <param value> to the back of <param list>. To join two lists, use <fn concat>.
 /// Takes O(n) time (O(log n) in the interpreter).
 let append(list: List<'a>, value: 'a): List<'a> =
-  Builtin.listAppend(list, value)
+  concat(list, [ value ])
 
 
 /// Returns the last value in <param list>, wrapped in an option (<paramNone> if the list is empty)
@@ -301,7 +301,7 @@ let unique(list: List<'a>): List<'a> =
 /// Returns true if <param list> has no values
 /// Takes O(1) time.
 let isEmpty(list: List<'a>): Bool =
-  Builtin.listIsEmpty(list)
+  list == []
 
 
 /// Returns a copy of <param list> with every value sorted in ascending order.
@@ -376,7 +376,9 @@ let all(list: List<'a>, fn: 'a -> Bool): Bool =
 /// Return {{true}} if any elements in the list meet the function's criteria, else {{false}}
 /// Takes O(n) time.
 let any(list: List<'a>, fn: 'a -> Bool): Bool =
-  Builtin.listAny(list, fn)
+  match findFirst(list, fn) with
+  | Some(_) -> true
+  | None -> false
 
 
 /// Calls <param f> on every <var val> in <param list>, returning a list of only
