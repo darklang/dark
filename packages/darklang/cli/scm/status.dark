@@ -51,8 +51,8 @@ let branchHandle(state: AppState): String =
 /// The draft's lines and verdict, for `status` and a bare `diff`.
 let printDraft(state: AppState): AppState =
   let mode = state.output
-  let s = SCM.Draft.counts(state.currentBranchId)
   let p = SCM.Draft.read(state.currentBranchId)
+  let s = SCM.Draft.counts(p)
   let items =
     ScmJson.changedItems(
       state.currentBranchId,

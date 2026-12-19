@@ -436,7 +436,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     | Draft ->
       SCM.PackageOps.committedBindingsOn(
         branchId,
-        (SCM.Draft.read(branchId)).removed |> List.map(fun n -> Changes.locationOf(n)))
+        SCM.Draft.removed(branchId) |> List.map(fun n -> Changes.locationOf(n)))
 
   let renamedFrom(e: SCM.PackageOps.BranchDiffEntry): String =
     if e.change == "new" then

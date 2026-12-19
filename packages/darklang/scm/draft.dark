@@ -32,6 +32,9 @@ type Picture =
     /// so a list here is something you learn to scroll past while a count points at a command.
     constraints: Int64
 
+    /// Of `constraints`, how many touch a name this draft binds.
+    constraintsFromDraft: Int64
+
     ops: Int64 }
 
 
@@ -48,20 +51,31 @@ let read(branchId: Uuid): Picture =
       branchId,
       review |> Result.map(fun((stale, _)) -> Constraints.outdatedFindings(stale)))
 
+  let draftNames = bindings |> List.map(fun b -> Conflicts.fqn(b.owner, b.modules, b.name))
+  let fromDraft =
+    pendingConstraints.findings
+    |> List.filter(fun f ->
+      List.contains(draftNames, Constraints.fqnOf(f.dependency))
+      || List.contains(draftNames, Constraints.fqnOf(f.usage)))
+
   Picture
     { bindings = bindings
       removed = PackageOps.draftRemovalsIn(rows)
-      propagated = PackageOps.propagatedNames(branchId)
+      // only ever asked about the draft's own names, and the read walks every binding in view
+      propagated = if List.isEmpty(bindings) then [] else PackageOps.propagatedNames(branchId)
       repoints = PackageOps.repointsFromReview(repoints)
       conflicts = Conflicts.pending(branchId)
       constraints = List.length(pendingConstraints.findings)
+      constraintsFromDraft = List.length(fromDraft)
       ops = PackageOps.draftOpCountFor(branchId) }
 
 
-/// Just the counts, for the hot path.
-///
-/// `dark status` runs on every invocation, so it deliberately does NOT build a `Picture`: it asks for a
-/// count where a count will do, and skips dependency details.
+/// The names the draft removes, without the rest of the picture.
+let removed(branchId: Uuid): List<String> =
+  PackageOps.draftRemovalsIn(PackageOps.draftNameRowsFor(branchId))
+
+
+/// The picture's numbers, for a summary line.
 type Counts =
   { changed: Int64
 
@@ -83,38 +97,16 @@ type Counts =
     ops: Int64 }
 
 
-let counts(branchId: Uuid): Counts =
-  let rows = PackageOps.draftNameRowsFor(branchId)
-  let bindings = PackageOps.draftChangesIn(branchId, rows)
-  let review = PackageOps.dependencyReview(branchId, bindings)
-  // A review that fails repoints nothing; `pendingConstraints.blocked` says why.
-  let (_, repoints) = review |> Result.withDefault(([], []))
-  let pendingConstraints =
-    Constraints.pendingWithOutdated(
-      branchId,
-      review |> Result.map(fun((stale, _)) -> Constraints.outdatedFindings(stale)))
-
-  let propagated = PackageOps.propagatedNames(branchId)
-  let draftNames = bindings |> List.map(fun b -> Conflicts.fqn(b.owner, b.modules, b.name))
-  let fromDraft =
-    pendingConstraints.findings
-    |> List.filter(fun f ->
-      List.contains(draftNames, Constraints.fqnOf(f.dependency))
-      || List.contains(draftNames, Constraints.fqnOf(f.usage)))
-
+let counts(p: Picture): Counts =
   Counts
-    { changed = List.length(bindings)
-      followed =
-        bindings
-        |> List.filter(fun b ->
-          List.contains(propagated, Conflicts.fqn(b.owner, b.modules, b.name)))
-        |> List.length
-      removed = List.length(PackageOps.draftRemovalsIn(rows))
-      repoints = List.length(repoints)
-      conflicts = Conflicts.pendingCount(branchId)
-      constraints = List.length(pendingConstraints.findings)
-      constraintsFromDraft = List.length(fromDraft)
-      ops = PackageOps.draftOpCountFor(branchId) }
+    { changed = List.length(p.bindings)
+      followed = followedCount(p)
+      removed = List.length(p.removed)
+      repoints = List.length(p.repoints)
+      conflicts = List.length(p.conflicts)
+      constraints = p.constraints
+      constraintsFromDraft = p.constraintsFromDraft
+      ops = p.ops }
 
 
 /// Did PROPAGATION write this name's current binding, rather than a person?
