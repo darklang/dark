@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Compilability over releases: for each published release, how much of its store compiles, how
+many of its builtins are impure, and whether its compiled package tests give the interpreter's
+results. Writes compilability/history.jsonl and redraws compilability/README.md and its charts.
+
+    scripts/compiler/track-compilability                  measure the releases newer than the history
+    scripts/compiler/track-compilability v0.0.124 ...     measure these (a new row replaces the old)
+    scripts/compiler/track-compilability --render-only    just redraw
+
+For each release, a fresh copy of its binary in throwaway HOMEs (the store comes from its seed):
+
+  - builtins: `dark builtins --with-purity`, the fns it tags [impure] and all of them;
+  - compile: package fns `dark compile --check` finds nothing in the way of
+    (scripts/compiler/compilability), from the first release whose check covers the store;
+  - parity: package tests compared by scripts/compiler/parity, the full run, with the darkc the
+    release carries (`dark --write-compiler`), from the first release with the parity fns.
+
+A section a release can't take is listed under `missing`, and the rest still counts. Runs on the
+host, like scripts/perf/measure-release, whose download and charts it shares.
+"""
+
+import argparse
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT = os.path.join(ROOT, "compilability")
+
+
+def load_script(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, os.path.join(ROOT, path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(module)
+    return module
+
+
+sys.path.insert(0, os.path.join(ROOT, "scripts", "perf"))
+measure_release = load_script("measure_release", "scripts/perf/measure-release")
+track = load_script("perf_track", "scripts/perf/track")
+
+CHARTS = [
+    ("compile", "Package fns that compile", "pct", [("compile.share", None)]),
+    ("parity", "Package tests: compiled gives the interpreted result", "pct", [("parity.share", None)]),
+    ("builtins", "Builtin fns", "count", [("builtins.total", "all"), ("builtins.impure", "impure")]),
+]
+
+
+def run(argv, home, timeout=3600):
+    env = dict(os.environ, HOME=home, NO_COLOR="1")
+    env.pop("IN_DEV_CONTAINER", None)
+    return subprocess.run(argv, env=env, cwd=home, stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, errors="replace", timeout=timeout)
+
+
+def fresh_home(exe, scratch, name):
+    home = os.path.join(scratch, name)
+    os.makedirs(os.path.join(home, "bin"))
+    dark = os.path.join(home, "bin", "dark")
+    shutil.copy2(exe, dark)
+    return dark, home
+
+
+def builtins(exe, scratch):
+    dark, home = fresh_home(exe, scratch, "builtins")
+    out = run([dark, "builtins", "--with-purity"], home).stdout
+    impure, pure = out.count("[impure]"), out.count("[pure]")
+    return {"builtins.total": impure + pure, "builtins.impure": impure} if impure + pure else {}
+
+
+def compile_counts(exe, scratch):
+    dark, home = fresh_home(exe, scratch, "compile")
+    got = run([os.path.join(ROOT, "scripts", "compiler", "compilability"), "--cli", dark, "--json"], home)
+    try:
+        c = json.loads(got.stdout)["all"]
+    except (json.JSONDecodeError, KeyError):
+        return {}
+    return {"compile.fns": c["fns"], "compile.compiles": c["compiles"],
+            "compile.share": round(c["compiles"] / c["fns"] * 100, 1)}
+
+
+def pin_of(tag):
+    """The darkc commit the release at <param tag> pins, or None before there was one."""
+    if subprocess.run(["git", "cat-file", "-e", f"{tag}^{{commit}}"], cwd=ROOT, capture_output=True).returncode:
+        subprocess.run(["git", "fetch", "-q", "origin", f"refs/tags/{tag}:refs/tags/{tag}"], cwd=ROOT,
+                       capture_output=True)
+    src = subprocess.run(["git", "show", f"{tag}:packages/darklang/compiler/darkc.dark"], cwd=ROOT,
+                         capture_output=True, text=True).stdout
+    m = re.search(r'^val pinnedCommit = "([0-9a-f]+)"$', src, re.M)
+    return m.group(1) if m else None
+
+
+def parity(exe, pin, jobs, scratch):
+    """(readings, summary line); no readings when the release has no darkc or no parity fns."""
+    dark, home = fresh_home(exe, scratch, "parity")
+    # parity takes the pin from the directory darkc is in, as `dark compile` lays it out
+    darkc = os.path.join(measure_release.CACHE, "darkc", pin[:9], "darkc")
+    if not os.path.exists(darkc):
+        os.makedirs(os.path.dirname(darkc), exist_ok=True)
+        if run([dark, "--write-compiler", darkc + ".part"], home).returncode != 0:
+            return {}, "the release carries no darkc"
+        os.rename(darkc + ".part", darkc)
+    got = run([os.path.join(ROOT, "scripts", "compiler", "parity"), "--cli", dark, "--compiler", darkc,
+               "--jobs", str(jobs)], home, timeout=4 * 3600)
+    m = re.search(r"^compiled and interpreted: (\d+) tests compared, (\d+) differ \((\d+) tests.*$",
+                  got.stdout, re.M)
+    if not m:
+        return {}, ((got.stdout + got.stderr).strip().splitlines() or ["no summary"])[-1]
+    compared, differ, tests = map(int, m.groups())
+    return {"parity.tests": tests, "parity.compared": compared, "parity.same": compared - differ,
+            "parity.share": round((compared - differ) / compared * 100, 1)}, m.group(0)
+
+
+def measure(tag, jobs):
+    row = {"tag": tag, "measuredAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+           "instrument": subprocess.run(["git", "rev-parse", "--short=10", "HEAD"], cwd=ROOT,
+                                        capture_output=True, text=True).stdout.strip()}
+    try:
+        rel = measure_release.release_info(tag)
+        row.update(publishedAt=rel["publishedAt"], commit=rel["commit"])
+        exe = measure_release.fetch(rel)
+        pin = pin_of(tag)
+        row["darkc"] = pin[:9] if pin else None
+        readings, missing = {}, []
+        with tempfile.TemporaryDirectory(prefix="track-compilability-") as scratch:
+            for section, take in [("builtins", lambda: builtins(exe, scratch)),
+                                  ("compile", lambda: compile_counts(exe, scratch))]:
+                got = take()
+                readings.update(got)
+                if not got:
+                    missing.append(section)
+            got = {}
+            if pin:
+                got, row["parityRun"] = parity(exe, pin, jobs, scratch)
+            readings.update(got)
+            if not got:
+                missing.append("parity")
+        row.update(status="ok", missing=missing, readings={k: {"value": v} for k, v in readings.items()})
+    except Exception as e:  # still a row: a gap in the record is information
+        row.update(status="failed", why=[f"{type(e).__name__}: {e}"])
+    return row
+
+
+def value(row, key):
+    return row.get("readings", {}).get(key, {}).get("value")
+
+
+def render(history):
+    os.makedirs(os.path.join(OUT, "charts"), exist_ok=True)
+    measured = [r for r in history if r.get("readings")]
+    md = ["<!-- Generated by scripts/compiler/track-compilability from history.jsonl; edits here are overwritten. -->",
+          "# Compilability over releases", "",
+          "Every row is one published release, measured by `scripts/compiler/track-compilability` "
+          "on a fresh copy of its binary, with the darkc that release pins:", "",
+          "- **Compile**: package fns `dark compile --check` finds nothing in the way of, of all of "
+          "them in a fresh store (`scripts/compiler/compilability`).",
+          "- **Same result**: package tests whose compiled result equals the interpreted one, of the "
+          "tests compared: those that compile and don't sleep (`scripts/compiler/parity`, full run).",
+          "- **Builtins**: what `dark builtins --with-purity` lists, and how many it tags impure.", "",
+          "A dash is a release that can't be measured that way: older ones have no darkc pin, a "
+          "`compile --check` that doesn't cover the store, or no parity fns.", "",
+          "After a release is published, refresh this page and commit `compilability/`:",
+          "", "```bash", "scripts/compiler/track-compilability", "```", "",
+          "| release | date | darkc | compile | same result | impure builtins | builtins |",
+          "|---|---|---|---:|---:|---:|---:|"]
+    for r in reversed(measured):
+        ok, fns = value(r, "compile.compiles"), value(r, "compile.fns")
+        same, compared = value(r, "parity.same"), value(r, "parity.compared")
+        md.append(" | ".join([
+            f"| {r['tag']}", r["publishedAt"][:10], r.get("darkc") or "-",
+            f"{ok:,} / {fns:,} ({value(r, 'compile.share')}%)" if fns else "-",
+            f"{same:,} / {compared:,} ({value(r, 'parity.share')}%)" if compared else "-",
+            str(value(r, "builtins.impure") or "-"), str(value(r, "builtins.total") or "-")]) + " |")
+    md.append("")
+    for file, title, kind, series in CHARTS:
+        keys = [k for k, _ in series]
+        have = [i for i, r in enumerate(history) if any(value(r, k) is not None for k in keys)]
+        if len(have) < 2:
+            continue
+        with open(os.path.join(OUT, "charts", f"{file}.svg"), "w") as f:
+            f.write(track.svg_chart(title, kind, history[have[0]:have[-1] + 1], series, False))
+        md += [f"![{title}](charts/{file}.svg)", ""]
+    with open(os.path.join(OUT, "README.md"), "w") as f:
+        f.write("\n".join(md).rstrip() + "\n")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("tags", nargs="*", help="releases to measure (default: those newer than the history)")
+    ap.add_argument("--jobs", type=int, default=4, help="parity workers (about 1.5 GB each)")
+    ap.add_argument("--render-only", action="store_true")
+    args = ap.parse_args()
+    if os.environ.get("IN_DEV_CONTAINER"):
+        sys.exit("track-compilability: run this on the host, not in the dev container")
+
+    path = os.path.join(OUT, "history.jsonl")
+    os.makedirs(OUT, exist_ok=True)
+    history = track.load(path)
+    if not args.render_only:
+        tags = args.tags
+        if not tags:
+            newest = max((r["publishedAt"] for r in history), default="")
+            tags = [r["tag"] for r in track.releases() if r["publishedAt"] > newest]
+        for tag in tags:
+            row = measure(tag, args.jobs)
+            print(f"track-compilability: {tag}: {row['status']} missing={row.get('missing')} "
+                  f"{row.get('why', '')}", file=sys.stderr, flush=True)
+            if "publishedAt" not in row:
+                continue
+            history = sorted([r for r in history if r["tag"] != tag] + [row], key=lambda r: r["publishedAt"])
+            track.save(path, history)
+    render(history)
+
+
+if __name__ == "__main__":
+    main()
