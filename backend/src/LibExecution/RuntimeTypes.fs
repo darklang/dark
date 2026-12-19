@@ -6937,13 +6937,10 @@ module Types =
 
     | TVariable v ->
       if typeParams.Length = typeArguments.Length then
-        let rec find (ps : List<string>) (args : List<TypeReference>) =
-          match ps, args with
-          | p :: _, arg :: _ when p = v -> arg
-          | _ :: ps, _ :: args -> find ps args
-          | _ ->
-            Exception.raiseInternal "No type argument found for type parameter" []
-        find typeParams typeArguments
+        match List.tryFindIndex (fun p -> p = v) typeParams with
+        | Some i -> List.item i typeArguments
+        | None ->
+          Exception.raiseInternal "No type argument found for type parameter" []
       else
         Exception.raiseInternal
           $"typeParams and typeArguments have different lengths"
