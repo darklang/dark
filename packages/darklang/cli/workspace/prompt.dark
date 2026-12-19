@@ -372,7 +372,11 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
             replTitle,
             ruleCol)
 
-          renderTree(state, tree)
+          // The workspace draws its own packages column over this one.
+          if state.ux == Ux.Workspace && Bool.not(isExperiment(state)) then
+            []
+          else
+            renderTree(state, tree)
           repl ])
   | None ->
     // Show a tab for the hidden tree only when the draft has changes.
