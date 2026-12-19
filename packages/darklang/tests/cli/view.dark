@@ -311,7 +311,7 @@ test anEditedValueIsFoundByTypeOnce = Instance.withInstance(fun i ->
 
 
 /// A module's listing gives each fn's signature, so calling one needs no `view` of it first.
-test viewModuleListsSignatures = Instance.withInstance(fun i ->
+test viewModuleListsSignatures = Instance.withProcess(fun i ->
   let (_, saved) =
     Instance.runWithStdin(
       i,
@@ -330,7 +330,7 @@ test viewModuleListsSignatures = Instance.withInstance(fun i ->
 
 /// `view` of a module lists its types at the `listing.types` level: piped and unset, a short type
 /// in full and a long one by name and size.
-test viewOfAModuleListsTypesAtTheListingLevel = Instance.withInstance(fun i ->
+test viewOfAModuleListsTypesAtTheListingLevel = Instance.withProcess(fun i ->
   let (imported, said) =
     Instance.runWithStdin(
       i,

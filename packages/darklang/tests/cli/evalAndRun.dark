@@ -1039,7 +1039,7 @@ test aNamedFileStillNeedsARule = Instance.withInstance(fun i ->
 
 
 /// At a terminal too: a denial offers no choice, and a key pressed grants nothing.
-test aDenialAtATerminalGrantsNothing = Instance.withInstance(fun i ->
+test aDenialAtATerminalGrantsNothing = Instance.withProcess(fun i ->
   let named = script(i, "named.txt", "from the named file")
   let out = inTerminal(i, [ "run", readerScript(i), named ], "1\\r\\r")
   let (_, listing) = Instance.ran(i, [ "permissions" ])

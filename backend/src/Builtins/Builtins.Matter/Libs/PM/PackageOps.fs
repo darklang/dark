@@ -127,8 +127,8 @@ let authorOps (store : Store) = authorOpsWith store LibDB.Inserts.insertUntruste
 
 
 let private addOpsFn
+  (pmOf : ExecutionState -> PT.PackageManager)
   (insert : Store -> PT.BranchId -> List<PT.PackageOp> -> Result<int64, string>)
-  (pm : PT.PackageManager)
   : BuiltInFn =
   { name = fn "scmAddOps" 0
     typeParams = []
@@ -154,7 +154,7 @@ let private addOpsFn
               exeState.store
               insert
               exeState
-              pm
+              (pmOf exeState)
               (PT.BranchId.Id branchId)
               ops
           with
@@ -169,11 +169,11 @@ let private addOpsFn
 
 /// `scmAddOps` as `LocalExec apply-package-edits` installs it, letting `Darklang` names change
 /// (`LibDB.Inserts.insertBundledOps`). Nothing else installs it.
-let bundledAddOps (pm : PT.PackageManager) : BuiltInFn =
-  addOpsFn LibDB.Inserts.insertBundledOps pm
+let bundledAddOps (pmOf : ExecutionState -> PT.PackageManager) : BuiltInFn =
+  addOpsFn pmOf LibDB.Inserts.insertBundledOps
 
 
-let fns (pm : PT.PackageManager) : List<BuiltInFn> =
+let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
   [ { name = fn "pmStabilizeHashes" 0
       typeParams = []
       parameters =
@@ -224,7 +224,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           TraitCalls.resolveTraitCalls
             exeState
             (PT.BranchId.Id branchId)
-            pm
+            (pmOf exeState)
             None
             ptOps
           |> LibExecution.Pending.map (fun (resolved, unresolved, clean) ->
@@ -261,7 +261,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    addOpsFn LibDB.Inserts.insertUntrustedOps pm
+    addOpsFn pmOf LibDB.Inserts.insertUntrustedOps
 
 
     // Which branch is THIS run on: the boot's `--branch` / `current_branch`.
@@ -327,5 +327,4 @@ let values () : List<BuiltInValue> =
       body = DUuid PT.BranchId.Main.Guid } ]
 
 
-let builtins (pm : PT.PackageManager) : Builtins =
-  LibExecution.Builtin.make (values ()) (fns pm)
+let builtins pmOf : Builtins = LibExecution.Builtin.make (values ()) (fns pmOf)

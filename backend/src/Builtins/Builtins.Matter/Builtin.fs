@@ -10,14 +10,20 @@ module PT = LibExecution.ProgramTypes
 
 let fnRenames : Builtin.FnRenames = []
 
-let builtins (pm : PT.PackageManager) : Builtins =
+/// The package manager a builtin answers from: the run's store's.
+let fromStore (state : ExecutionState) : PT.PackageManager =
+  LibDB.PackageManager.pt state.store
+
+/// <param pmOf> gives the package manager each builtin answers from, for a run; `fromStore` but
+/// in tests that add items of their own.
+let builtins (pmOf : ExecutionState -> PT.PackageManager) : Builtins =
   Builtin.combine
     [ // PM (package manager: packages, branches, ops)
-      Libs.PM.Packages.builtins pm
-      Libs.PM.PackageTests.builtins pm
+      Libs.PM.Packages.builtins pmOf
+      Libs.PM.PackageTests.builtins pmOf
       Libs.PM.AtRestCheckGuard.builtins ()
-      Libs.PM.PackageOps.builtins pm
-      Libs.PM.ScmActions.builtins pm
+      Libs.PM.PackageOps.builtins pmOf
+      Libs.PM.ScmActions.builtins pmOf
       Libs.PM.Permissions.builtins ()
       Libs.PM.Store.builtins ()
       Libs.PM.Scm.builtins ()

@@ -32,7 +32,7 @@ test dictionarySignatures =
 
 
 // `d` and `e` hash the same, but each calls its own callee and follows only its edits.
-test twinCallersSavedTogetherKeepTheirOwnCallee = Instance.withInstance(fun i ->
+test twinCallersSavedTogetherKeepTheirOwnCallee = Instance.withProcess(fun i ->
   let source =
     [ "let a(): Int64 = 7"
       "let a2(): Int64 = 7"

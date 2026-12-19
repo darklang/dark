@@ -1,17 +1,29 @@
 /// A throwaway Darklang install: its own store, its own home, gone when the test ends.
 ///
-/// Part of `Darklang.Cli.Tests`.
+/// Part of `Darklang.Cli.Tests`. An instance's commands run in the test's own process
+/// (`withInstance`), unless the test needs a real `dark` (`withProcess`).
 ///
 /// Native package tests invoke these helpers inside a disposable snapshot. Nested
 /// instances live beside that snapshot's store, so the isolation worker's cleanup also
 /// removes them if a runtime error interrupts an assertion.
 module Darklang.Cli.Tests.Instance
 
-/// A running instance's identity: where it lives (`dir` is its `<home>/.darklang`) and what binary
-/// drives it.
+/// Where an instance's commands run.
+type Kind =
+  /// In the test's own process, against a store only it may open. A test that reads `data.db`,
+  /// pipes stdin, wants a terminal or sets environment needs `Process`.
+  | InProcess
+
+  /// Each in a `dark` of its own, against `<dir>/data.db`.
+  | Process
+
+
+/// A running instance's identity: where it lives (`dir` is its `<home>/.darklang`), what binary
+/// drives it and where its commands run.
 type T =
   { dir: String
-    cli: String }
+    cli: String
+    kind: Kind }
 
 
 /// Keep nested instances beside the active store, inside the enclosing fixture.
@@ -105,13 +117,24 @@ let seeded(ownFile: Bool): Result.Result<T, String> =
       if copy.exitCode != 0 then
         Error($"could not seed {dir} from {src}: {copy.stderr}")
       else
-        Ok(T { dir = dir, cli = cliBinary() })
+        Ok(T { dir = dir, cli = cliBinary(), kind = Kind.Process })
   else
     Error($"no store to seed an instance from at {src}; build first")
 
 
-/// A fresh instance. Fails with a message rather than half-existing.
+/// A fresh instance whose commands run in this process (`Kind.InProcess`), starting as the run's
+/// starting store, with its config and traces cleared. Fails with a message rather than
+/// half-existing.
 let create(): Result.Result<T, String> =
+  match makeDir() with
+  | Error(e) -> Error(e)
+  | Ok(dir) ->
+    let _ = Builtin.testInstanceOpen(Cli.Path.parent(dir))
+    Ok(T { dir = dir, cli = cliBinary(), kind = Kind.InProcess })
+
+
+/// A fresh instance whose commands each run in a `dark` of their own, against a store file.
+let createProcess(): Result.Result<T, String> =
   seeded(false)
 
 
@@ -128,6 +151,11 @@ let home(i: T): String =
 /// Remove an instance and everything in it. Safe to call twice. `rm`, since a program may not
 /// delete a store file itself.
 let dispose(i: T): Unit =
+  let _ =
+    match i.kind with
+    | InProcess -> Builtin.testInstanceClose(home(i))
+    | Process -> ()
+
   let _ = Cli.Process.run("rm", [ "-rf", "--", home(i) ])
   ()
 
@@ -165,12 +193,12 @@ let command(args: List<String>): Call =
       tty = false }
 
 
-/// Run one command in this instance. `call` is the same with a failure to start folded in.
+/// Run one command in a `dark` of its own.
 ///
 /// Under a timeout, so a command that waits forever (on input, on a lock) fails as itself
 /// rather than leaving the whole suite to stop answering. A terminal is `script`, sized like a
 /// real one, so its stdout and stderr both come back as stdout.
-let tryCall(i: T, c: Call): Result.Result<Cli.Process.Output, String> =
+let tryCallProcess(i: T, c: Call): Result.Result<Cli.Process.Output, String> =
   let terminal = if c.tty then [ ("TERM", "xterm-256color") ] else []
   let envArgs =
     List.flatten([ terminal, env(i), c.env ])
@@ -203,6 +231,23 @@ let tryCall(i: T, c: Call): Result.Result<Cli.Process.Output, String> =
       $"`{cmd}` gave no answer in {seconds}s"
     else
       e)
+
+
+/// Run one command in this instance. `call` is the same with a failure to start folded in.
+let tryCall(i: T, c: Call): Result.Result<Cli.Process.Output, String> =
+  match i.kind with
+  | InProcess ->
+    if c.tty || Option.isSome(c.stdin) || c.env != [] then
+      Error(
+        "a terminal, piped stdin or extra environment needs a real process: use Instance.withProcess")
+    else
+      let (exitCode, stdout, stderr) =
+        Builtin.testInstanceCommand(home(i), c.args)
+
+      Ok(
+        Cli.Process.Output
+          { exitCode = exitCode, stdout = stdout, stderr = stderr })
+  | Process -> tryCallProcess(i, c)
 
 
 /// A command's exit code and both streams. `127`, as in a shell, with the reason on stderr,
@@ -241,9 +286,7 @@ let output(i: T, args: List<String>): String =
       if stderr == "" then "" else $"ERROR: {stderr}"
 
 
-/// Fails if the instance's store binds a name to a hash with no body, as it is or after a
-/// re-fold of its log.
-let checkBindings(i: T): Test.Result =
+let checkProcessBindings(i: T): Test.Result =
   let out =
     Cli.Unix.executeInDirectoryWithOutput(
       ".",
@@ -253,6 +296,17 @@ let checkBindings(i: T): Test.Result =
     Test.Result.Pass
   else
     Test.fail($"the store's bindings are broken: {out.stdout}{out.stderr}")
+
+
+/// Fails if the instance's store binds a name to a hash with no body, as it is or after a
+/// re-fold of its log.
+let checkBindings(i: T): Test.Result =
+  match i.kind with
+  | InProcess ->
+    match Builtin.testInstanceBrokenBindings(home(i)) with
+    | Some(broken) -> Test.fail($"the store's bindings are broken: {broken}")
+    | None -> Test.Result.Pass
+  | Process -> checkProcessBindings(i)
 
 
 let checked(
@@ -278,6 +332,12 @@ let checked(
 /// isolation worker, whose host also removes these nested instance directories.
 let withInstance(f: T -> Test.Result): Test.Result =
   checked(create(), f)
+
+
+/// `withInstance`, with each command in a `dark` of its own (`createProcess`): for a test that reads
+/// the store file, pipes stdin, wants a terminal, sets environment or checks a real exit.
+let withProcess(f: T -> Test.Result): Test.Result =
+  checked(createProcess(), f)
 
 
 /// `withInstance`, with a store file of its own (`createWithOwnFile`).

@@ -55,226 +55,22 @@ let private runsPackageTests (args : string[]) : bool =
 ///
 /// `builtinsToUse` already holds the CLI host's own fns and `Builtins.Cli`'s, so it is the whole
 /// table; combining it with those two again built both a second time to replace them with copies.
-let private builtinsOf =
-  Store.Slot(fun store ->
-    let shipped = Builtins.CliHost.Libs.Cli.builtinsToUse store
-    if runsPackageTests (System.Environment.GetCommandLineArgs()) then
-      LibExecution.Builtin.combine
-        [ shipped; Builtins.Matter.Builtin.testBuiltins () ]
-        []
-    else
-      shipped)
+///
+/// One table for the process, whatever store a run is on: every builtin reads its store from the
+/// run's state.
+let private builtins : Lazy<RT.Builtins> =
+  lazy
+    (let shipped = Builtins.CliHost.Libs.Cli.builtinsToUse ()
+     if runsPackageTests (System.Environment.GetCommandLineArgs()) then
+       LibExecution.Builtin.combine
+         [ shipped
+           Builtins.Matter.Builtin.testBuiltins ()
+           Builtins.CliHost.Builtin.testBuiltins () ]
+         []
+     else
+       shipped)
 
 
-
-let state
-  (store : Store)
-  (packageManager : RT.PackageManager)
-  (host : LibExecution.Host.Config)
-  =
-  let notify
-    (_state : RT.ExecutionState)
-    (_vm : RT.VMState)
-    (_msg : string)
-    (_metadata : Metadata)
-    =
-    ()
-
-  let sendException
-    (_ : RT.ExecutionState)
-    (_ : RT.VMState)
-    (metadata : Metadata)
-    (exn : exn)
-    =
-    // A store condition already carries a sentence written for whoever ran the command, and
-    // `printException` buries it under a stack trace. The exception still surfaces as a runtime
-    // error, which prints that sentence once.
-    match exn with
-    | :? Exception.StoreConditionException -> ()
-    | _ -> printException "internal error" metadata exn
-
-  Exe.createState
-    store
-    (builtinsOf.Get store)
-    packageManager
-    Exe.noTracing
-    sendException
-    notify
-    host
-
-
-
-
-/// The store's startup settings, read in one query (each `Config.get` is a round trip of about
-/// 8 KB, and the allocation gate counts startup): the scheduler's workers, policy and store poll
-/// and the HTTP client's connection cap, which this process keeps, and the per-run settings
-/// (`LibDB.RunSettings`), which each later run reads again.
-/// Empty when the store cannot answer. All are `dark config set`; no environment variable
-/// shadows any of them.
-let private startupSettings (store : Store) : Map<string, string> =
-  try
-    LibDB.Config.getMany
-      store
-      ([ "exec.workers"
-         "exec.policy"
-         "exec.storePollMs"
-         "http.maxConnectionsPerHost" ]
-       @ LibDB.RunSettings.keys)
-  with _ ->
-    Map.empty
-
-/// The guest HTTP client with the store's `http.maxConnectionsPerHost`, if it has one: higher for
-/// a big fan-out, lower to be polite to one host.
-let private hostFrom
-  (settings : Map<string, string>)
-  (host : LibExecution.Host.Config)
-  : LibExecution.Host.Config =
-  match Map.tryFind "http.maxConnectionsPerHost" settings with
-  | Some v ->
-    match System.Int32.TryParse v with
-    | true, n when n >= 1 ->
-      { host with
-          guestHttp =
-            LibExecution.HostHttp.profileOf
-              { host.guestHttp.config with maxConnectionsPerHost = n } }
-    | _ -> host
-  | None -> host
-
-/// The scheduler's settings for this process, from the store's `exec.*`. Workers never go below
-/// one, and a store poll under 10 ms is ignored, because a busy loop on a timer is not a setting
-/// anyone means (`config set` refuses one too).
-let private execFrom
-  (settings : Map<string, string>)
-  (defaults : RT.ExecSettings)
-  : RT.ExecSettings =
-  let atLeast (least : int) (key : string) (otherwise : int) : int =
-    match Map.tryFind key settings with
-    | Some v ->
-      match System.Int32.TryParse v with
-      | true, n when n >= least -> n
-      | _ -> otherwise
-    | None -> otherwise
-  { defaults with
-      workers = atLeast 1 "exec.workers" defaults.workers
-      storePollMs = atLeast 10 "exec.storePollMs" defaults.storePollMs }
-
-/// The scheduling policy, an expert setting: `exec.policy` names a Dark function
-/// (`Darklang.LanguageTools.Exec.Policy.youngestFirst`, say) that is asked which runnable process to
-/// step next whenever there is a choice; unset, the scheduler round-robins in F# and never
-/// asks. A name that does not resolve is said and ignored.
-let private policyFrom
-  (settings : Map<string, string>)
-  (state : RT.ExecutionState)
-  : LibExecution.Scheduler.Policy =
-  let named = Map.tryFind "exec.policy" settings |> Option.defaultValue ""
-  if named = "" then
-    LibExecution.Scheduler.RoundRobin
-  else
-    match LibDB.PackageManager.resolveFnRef state.store named with
-    | Some fn ->
-      LibExecution.Scheduler.Chooser(Builtins.Language.Libs.Exec.chooserFor state fn)
-    | None ->
-      System.Console.Error.WriteLine(
-        Builtins.Language.Libs.Exec.policyComplaint
-          named
-          "did not resolve to a function"
-      )
-      LibExecution.Scheduler.RoundRobin
-
-let execute
-  (store : Store)
-  (packageManager : RT.PackageManager)
-  (host : LibExecution.Host.Config)
-  /// `--trace` / `--no-trace`, if this run was given one.
-  (traceFlag : Option<bool>)
-  /// The branch this run starts on.
-  (branchId : PT.BranchId)
-  /// `--no-spread`.
-  (noSpread : bool)
-  /// `--test-worker <hash>`: the package test runner's worker fn (`LibDB.TestProcess`).
-  (testWorker : Option<string>)
-  /// `--no-scheduler`.
-  (noScheduler : bool)
-  (args : List<string>)
-  : Task<RT.ExecutionResult> =
-  task {
-    // The branch is resolved from the flag or the config before this runs; handing it to the
-    // execution state is what makes everything underneath -- including the pretty printers, which
-    // turn hashes back into names -- answer for this run's branch rather than for main.
-    let state =
-      Telemetry.time "cli.buildState" [] (fun () ->
-        { state store packageManager host with branchId = branchId })
-    // Bundled Darklang functions, for package-approval checks.
-    let bundled = LibDB.ProgramTypes.Fn.ownedBy store "Darklang"
-    let state =
-      // CLI control code is trusted; guest `run`/`eval` create restricted states.
-      { Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll state with
-          // CLI control code may manage the instance policy.
-          canManagePolicies = true
-          isBundledPackageFn = fun (RT.Hash h) -> bundled h
-          // What a list op asks before spreading a package fn across cores (`LibExecution.Spread`).
-          fnPurity =
-            LibDB.PackagePermissions.purity
-              (LibDB.PackagePermissions.Load.fromStore store)
-              state.fns.builtIn
-              state.spread.counts }
-    let settings = startupSettings store
-    let fnName =
-      match testWorker with
-      | None -> RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.executeCliCommand ())
-      | Some hash ->
-        if bundled hash then
-          RT.FQFnName.fqPackage hash
-        else
-          invalidOp $"Not a bundled fn: {hash}"
-    let args =
-      args |> List.map RT.DString |> Dval.list RT.KTString |> NEList.singleton
-    let state =
-      { state with traceCaps = { state.traceCaps with record = traceFlag } }
-    // The CLI's top level is a process: the scheduler runs on this thread until it finishes,
-    // stepping whatever else gets spawned meanwhile (a script under `eval`, an `apps` daemon).
-    // `--no-scheduler` is a bisect switch back to a plain run, for finding out whether an
-    // oddity is the scheduler's; not a setting, not documented for users.
-    if noScheduler then
-      let! result = Exe.executeFunction state fnName [] args
-      return result
-    else
-      // How many spreads ran and how many fell back, as a telemetry event at exit: the way to
-      // tell a run that spread from one that matched serial without spreading.
-      if Telemetry.isEnabled () then
-        let counted = state.spread.counts.Get
-        System.AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
-          Telemetry.event
-            "spread"
-            [ "spreads", string (counted RT.SpreadCount.Spreads)
-              "fallbacks", string (counted RT.SpreadCount.Fallbacks)
-              "predictedPure", string (counted RT.SpreadCount.PredictedPure)
-              "predictedImpure", string (counted RT.SpreadCount.PredictedImpure)
-              "predictedUnknown", string (counted RT.SpreadCount.PredictedUnknown)
-              "predictionFailures",
-              string (counted RT.SpreadCount.PredictionFailures)
-              "noChunks", string (counted RT.SpreadCount.NoChunks) ])
-      // `--no-spread` wins over the store, for this run and every later one in this process
-      let flagged (settings : Map<string, string>) =
-        if noSpread then Map.add "exec.spread" "off" settings else settings
-      let state =
-        { state with
-            exec = execFrom settings state.exec
-            host =
-              { hostFrom settings state.host with
-                  // the store-change source for the scheduler's poll: `LibDB.Caching.storeVersion`,
-                  // which also drops the package caches when another process wrote
-                  storeVersion = Some(fun () -> LibDB.Caching.storeVersion store)
-                  settings = Some(fun () -> flagged (LibDB.RunSettings.read store)) } }
-      let state = LibDB.RunSettings.apply (flagged settings) state
-      return
-        LibExecution.Scheduler.executeFunction
-          (policyFrom settings state)
-          state
-          fnName
-          []
-          args
-  }
 
 let initSerializers () = ()
 
@@ -328,7 +124,7 @@ let private installSuspendOnInterrupt
       let suspended =
         try
           // only for a run being suspended: a `serve` lets its requests finish instead
-          if LibDB.Traces.Foreground.active () then stopChildrenPolitely ()
+          if LibDB.Traces.Foreground.active store then stopChildrenPolitely ()
           LibDB.Traces.Foreground.suspend store
         with _ ->
           None
@@ -432,15 +228,6 @@ let private processTitle (args : string list) : string * string =
 
 /// <param args> as (dark's words, the script and its arguments). Global flags stop at the script
 /// path; later words belong to the script.
-let private splitScript (args : string[]) : string[] * string[] =
-  let split = Builtins.CliHost.Utils.ScriptArguments.split
-  let globalOptions, command = split (Array.toList args)
-  match command with
-  | ("run" | "run-script" as name) :: rest ->
-    let options, script = split rest
-    List.toArray (globalOptions @ [ name ] @ options), List.toArray script
-  | _ -> args, [||]
-
 /// Isolated tests and the store top-up work in the temp dir. Where it can't be written (a
 /// sandbox, a read-only container), point TMPDIR into the rundir, which dark writes anyway.
 let private useWritableTemp (store : Store) : unit =
@@ -490,7 +277,7 @@ let private runCli (store : Store) (args : string[]) : int =
       | "profile" :: _ -> true, Array.append flags args[flags.Length + 1 ..]
       | _ -> false, args
 
-    let bootWords, _ = splitScript args
+    let bootWords, _ = Builtins.CliHost.Command.splitScript args
 
     // `--no-input`: before anything asks about stdin.
     if Array.contains "--no-input" bootWords then
@@ -520,69 +307,13 @@ let private runCli (store : Store) (args : string[]) : int =
     let extractTicks = System.Diagnostics.Stopwatch.GetTimestamp() - extractStart
     initSerializers ()
 
-    // The policy belongs to the INSTANCE (see `ProtectedPaths.forInstance`), which is what the
-    // rundir is; for an ordinary install that is `~/.darklang`, so this is the same file it always
-    // was. The package store is protected from scoped guest file operations too.
-    let protectedPaths =
-      LibExecution.HostSecurity.ProtectedPaths.forInstance
-        (System.IO.Path.Combine(store.runDir, "policy"))
-        (Some store.path)
-
-    try
-      LibDB.PolicyStore.seedInstanceIfMissing
-        protectedPaths
-        LibExecution.Permissions.Policy.defaultInstance
-      |> List.iter (eprintfn "note: %s")
-      LibDB.PolicyStore.problem protectedPaths
-      |> Option.iter (eprintfn "warning: %s")
-    with e ->
-      eprintfn
-        "warning: could not initialize %s (%s); host effects are denied this run"
-        (System.IO.Path.Combine(store.runDir, "policy"))
-        e.Message
+    let protectedPaths = Builtins.CliHost.Command.protectedPaths store
+    Builtins.CliHost.Command.seedPolicy store |> List.iter (eprintfn "%s")
 
     use _interrupt = installSuspendOnInterrupt store
     let shortTitle, title = processTitle (List.ofArray args)
     LibExecution.HostProcess.setProcessTitle shortTitle title
     let commandLine = "dark " + String.concat " " args
-
-    // Loopback for guest HTTP, off unless asked for BY NAME. The guest default blocks loopback,
-    // RFC-1918, link-local and cloud-metadata as an SSRF guard, and a developer pointing the CLI
-    // at a server on this machine needs the first of those and nothing else; `devLoopbackConfig`
-    // widens exactly that one range and says why there.
-    //
-    // Deliberately NOT read from the instance policy, which can already express
-    // `http LOCALHOST *`. A policy may also say `all`, and guest code includes `darklang serve`
-    // handlers and package initialisation, so honouring the policy here would let a broad grant
-    // switch the guard off.
-    //
-    // Anything other than `on` leaves it off: an unreadable opt-in has not happened.
-    // `http.private` is the same shape, one range wider. Both are read when a request aims at
-    // their range, so turning one on or off reaches this process without a restart.
-    let requested (key : string) : bool =
-      let stored =
-        try
-          LibDB.Config.get store key
-        with _ ->
-          None
-      match stored with
-      | Some v -> v.Trim().ToLower() = "on"
-      | None -> false
-
-    let whenOn
-      (key : string)
-      (w : LibExecution.HostHttp.Widening)
-      : LibExecution.HostHttp.Widening =
-      { ip = fun ip -> w.ip ip && requested key
-        host = fun host -> w.host host && requested key }
-
-    let guestHttp =
-      LibExecution.HostHttp.profileOf (
-        LibExecution.HostHttp.guestConfigWidenedBy
-          [ whenOn "http.loopback" LibExecution.HostHttp.loopbackWidening
-            whenOn "http.private" LibExecution.HostHttp.privateNetworkWidening ]
-      )
-
 
     // Gated on `--telemetry`, which the Dark side gets too
     // (`executeCliCommand`), so both halves turn on together. Unconditional init would
@@ -690,10 +421,10 @@ let private runCli (store : Store) (args : string[]) : int =
 
         exit 1)
 
-    // After the grow, never before: see the comment on `builtinsOf`. Forced explicitly so its cost
+    // After the grow, never before: see the comment on `builtins`. Forced explicitly so its cost
     // lands in a span of its own rather than inside `cli.execute`.
     Telemetry.time "cli.builtinsInit" [] (fun () ->
-      (builtinsOf.Get store).fns.Count |> ignore<int>)
+      builtins.Force().fns.Count |> ignore<int>)
 
     // After the fold, and only after it: an edit of yours that the build also ships has just lost
     // the name to the build's newer stamp, and this puts it back. Said out loud, since it is a
@@ -722,8 +453,9 @@ let private runCli (store : Store) (args : string[]) : int =
               )
             )
           let state =
-            state
+            Builtins.CliHost.Command.state
               store
+              (builtins.Force())
               cliPackageManager
               (LibExecution.Host.Config.defaults protectedPaths)
           let keptEdits =
@@ -737,146 +469,25 @@ let private runCli (store : Store) (args : string[]) : int =
             System.Console.Error.WriteLine
               $"warning: kept your versions of {count} names this build also ships")
 
-    // `--branch <branch>` / `--branch=<branch>`, a name, an id or an id prefix: pick the branch for
-    // THIS process: names resolve as that branch sees them, so nothing is switched persistently. Both spellings, because every other CLI takes
-    // either. A missing value is an ERROR, not a fall-through to `current_branch`.
-    let args, scriptTail = splitScript args
-
-    let branchFlag =
-      args
-      |> Array.mapi (fun i a -> (i, a))
-      |> Array.tryPick (fun (i, a) ->
-        if a = "--branch" then
-          // The next token, unless it's another flag: `--branch --json status` must
-          // not create a branch NAMED `--json`.
-          if i + 1 < args.Length && not (args[i + 1].StartsWith "-") then
-            Some(Ok(args[i + 1]), i, 2)
-          else
-            Some(Error(), i, 1)
-        elif a.StartsWith "--branch=" then
-          let v = a.Substring "--branch=".Length
-          if v <> "" then Some(Ok v, i, 1) else Some(Error(), i, 1)
-        else
-          None)
-
-    match branchFlag with
-    | Some(Error(), _, _) ->
-      System.Console.Error.WriteLine "error: --branch needs a branch name or id"
-      System.Console.Error.WriteLine
-        "  usage: dark --branch <branch> <command>   (or `--branch=<branch>`)"
-      exit 1
-    | _ -> ()
-
-    // `--trace` / `--no-trace`: whether THIS run is recorded, whatever the store and the
-    // environment say, and touching nothing persistent. Recording is a yes or no, so these are
-    // bare flags rather than `--trace <value>`; a value is refused by name, because
-    // `--trace on run thing.dark` would otherwise try to run a command called `on`.
-    let valueAfterTrace =
-      args
-      |> Array.mapi (fun i a -> (i, a))
-      |> Array.tryPick (fun (i, a) ->
-        if a.StartsWith "--trace=" then
-          Some(a.Substring "--trace=".Length)
-        elif a = "--trace" && i + 1 < args.Length then
-          match args[i + 1] with
-          | "on"
-          | "off"
-          | "io"
-          | "complete"
-          | "all"
-          | "none" -> Some args[i + 1]
-          | _ -> None
-        else
-          None)
-
-    match valueAfterTrace with
-    | Some v ->
-      System.Console.Error.WriteLine $"error: --trace takes no value ('{v}')"
-      System.Console.Error.WriteLine
-        "  hint: `dark --trace <command>` records this one, `dark --no-trace <command>` does not,"
-      System.Console.Error.WriteLine
-        "  and `dark traces record on` changes the setting itself."
-      exit 1
-    | None -> ()
-
-    if Array.contains "--trace" args && Array.contains "--no-trace" args then
-      System.Console.Error.WriteLine
-        "error: --trace and --no-trace ask for opposite things; pick one"
-      exit 1
-
-    let traceFlag =
-      if Array.contains "--trace" args then Some true
-      elif Array.contains "--no-trace" args then Some false
-      else None
-
-    // `--no-spread`: no list op in this run spreads across cores (`LibExecution.Spread`), for
-    // ruling spreading out of a bisect in one step.
-    let noSpread = Array.contains "--no-spread" args
-
-    // `--no-scheduler`: run the entry fn as a plain unscheduled `execute` (see `execute`).
-    let noScheduler = Array.contains "--no-scheduler" args
-
-    // Which branch this process runs on: `--branch`, then the stored `current_branch`. The order
-    // lives in `LibDB.BranchSelection`, where it has a test; this is where the outcome gets SAID. A
-    // name we don't have is created and announced, because a typo would otherwise read as success;
-    // a foreign uuid or an ambiguous prefix is refused, for the same reason.
-    let flagName =
-      match branchFlag with
-      | Some(Ok name, _, _) -> Some name
-      | _ -> None
+    let boot =
+      match Builtins.CliHost.Command.boot telemetryEnabled args with
+      | Ok boot -> boot
+      | Error lines ->
+        List.iter (eprintfn "%s") lines
+        exit 1
 
     let branchId =
-      match LibDB.BranchSelection.select store flagName with
-      | Error(LibDB.BranchSelection.AmbiguousPrefix prefix) ->
-        System.Console.Error.WriteLine
-          $"error: '{prefix}' matches more than one branch; use more of the id, or its name"
+      match Builtins.CliHost.Command.branch store boot.branch with
+      | Ok(branchId, notes) ->
+        List.iter (eprintfn "%s") notes
+        branchId
+      | Error lines ->
+        List.iter (eprintfn "%s") lines
         exit 1
-      | Error(LibDB.BranchSelection.UnknownId id) ->
-        System.Console.Error.WriteLine $"error: no branch with id {id} in this store"
-        System.Console.Error.WriteLine "  hint: `dark branches` lists yours"
-        exit 1
-      | Ok selection ->
-        selection.created
-        |> Option.iter (fun name ->
-          System.Console.Error.WriteLine $"created branch '{name}'")
-        selection.goneStored
-        |> Option.iter (fun label ->
-          System.Console.Error.WriteLine
-            $"current branch '{label}' is gone (archived or merged); now on main")
-        selection.branchId
 
     // `--no-color` becomes `NO_COLOR`. Set before the console's first write, which is when it
     // reads `NO_COLOR`.
-    if Array.contains "--no-color" args then
-      System.Environment.SetEnvironmentVariable("NO_COLOR", "1")
-
-    // Strip the boot flags so none of them reaches the entry-point fn as a positional
-    // argument. `--branch` takes a value in its space form, so it goes by index and width;
-    // the rest are bare and go by name. `--json` belongs to the command, so it moves after
-    // it: `dark --json status` is `dark status --json`. `--telemetry` goes first, for
-    // `executeCliCommand` to take.
-    let args =
-      let withoutBranch =
-        match branchFlag with
-        | Some(_, i, width) ->
-          Array.append
-            (Array.sub args 0 i)
-            (Array.sub args (i + width) (args.Length - i - width))
-        | None -> args
-      let rest =
-        withoutBranch
-        |> Array.filter (fun a ->
-          a <> "--trace"
-          && a <> "--no-trace"
-          && a <> "--no-spread"
-          && a <> "--no-scheduler"
-          && a <> "--no-input"
-          && a <> "--no-color"
-          && a <> "--telemetry"
-          && a <> "--json")
-      let json = if Array.contains "--json" args then [| "--json" |] else [||]
-      let telemetry = if telemetryEnabled then [| "--telemetry" |] else [||]
-      Array.concat [ telemetry; rest; json; scriptTail ]
+    if boot.noColor then System.Environment.SetEnvironmentVariable("NO_COLOR", "1")
 
     // Listed for `dark ps` from any shell, once the branch is known; the file goes when this
     // process does. The branch is its name where one was given, else the stored id, else main.
@@ -884,7 +495,7 @@ let private runCli (store : Store) (args : string[]) : int =
       store.runDir
       title
       commandLine
-      (match flagName, branchId with
+      (match boot.branch, branchId with
        | Some name, _ -> name
        | None, Some id -> string id
        | None, None -> "")
@@ -895,22 +506,23 @@ let private runCli (store : Store) (args : string[]) : int =
     let result =
       Telemetry.time "cli.execute" [] (fun () ->
         LibExecution.HostEvents.runHere (fun () ->
-          execute
+          Builtins.CliHost.Command.execute
             store
+            (builtins.Force())
             cliPackageManager
-            { LibExecution.Host.Config.defaults protectedPaths with
-                guestHttp = guestHttp
-                cliUnderTest =
-                  cliUnderTest |> Option.map System.IO.Path.GetFullPath
-                registry = Some store.runDir
-                // record host-operation decisions at the boundary
-                audit = auditLog store }
-            traceFlag
+            (NonBlockingConsole.Console(NonBlockingConsole.Late()))
+            (Builtins.CliHost.Command.host
+              store
+              cliUnderTest
+              // record host-operation decisions at the boundary
+              (auditLog store)
+              Map.empty)
+            boot.trace
             (branchId |> Option.defaultValue PT.BranchId.Main)
-            noSpread
+            boot.noSpread
             testWorker
-            noScheduler
-            (Array.toList args)))
+            boot.noScheduler
+            boot.args))
 
     Telemetry.time "cli.consoleWait" [] NonBlockingConsole.wait
 
@@ -918,8 +530,9 @@ let private runCli (store : Store) (args : string[]) : int =
       let slices = LibExecution.Profiler.finish ()
       // The summary is written by trusted Darklang functions shipped with the CLI.
       let state =
-        state
+        Builtins.CliHost.Command.state
           store
+          (builtins.Force())
           cliPackageManager
           (LibExecution.Host.Config.defaults protectedPaths)
         |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
@@ -1032,88 +645,14 @@ let private runCli (store : Store) (args : string[]) : int =
     |> List.iter (fun (name, us) ->
       Telemetry.event name [ "us", string us; "ms", string (us / 1000L) ])
 
-    // Exit codes are bounded; narrow safely rather than letting an out-of-Int32 result throw.
-    let bigIntToExitCode (i : RT.DarkBigInt) : int =
-      match RT.DarkBigInt.toInt32 i with
-      | Some n -> n
-      | None ->
-        logError
-          store
-          $"internal error: main function returned a BigInt outside exit-code range: {RT.DarkBigInt.toBigInt i}"
-        1
-
-    match result with
-    | Error(rte, callStack) ->
-      // Error formatting uses trusted Darklang functions shipped with the CLI.
-      let state =
-        state
-          store
-          cliPackageManager
-          (LibExecution.Host.Config.defaults protectedPaths)
-        |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
-
-      let errorCallStackStr () =
-        LibExecution.HostEvents.runHere (fun () ->
-          LibExecution.Execution.callStackString state callStack)
-
-      match rte with
-      // A condition is a refusal with the sentence that resolves it: print that and nothing else,
-      // with no header calling it a runtime error and no call stack under it.
-      | RT.RuntimeError.Condition message -> logError store $"error: {message}"
-      | _ ->
-        let uncaughtError =
-          RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.Startup.uncaughtError ())
-        let frames =
-          callStack
-          |> List.map LibExecution.RuntimeTypesToDarkTypes.ExecutionPoint.toDT
-          |> Dval.list (
-            LibExecution.RuntimeTypesToDarkTypes.ExecutionPoint.knownType ()
-          )
-        let args =
-          NEList.ofList
-            (RT.DUuid state.branchId.Guid)
-            [ LibExecution.RuntimeTypesToDarkTypes.RuntimeError.toDT rte
-              frames
-              // A release binary carries its seed and brings the store up to itself on start.
-              RT.DBool(EmbeddedResources.hasEmbeddedResource "data.db.br") ]
-        match
-          LibExecution.HostEvents.runHere (fun () ->
-            Exe.executeFunction state uncaughtError [] args)
-        with
-        | Ok(RT.DString s) -> logError store s
-
-        | Ok otherVal ->
-          let rte = Exe.runtimeErrorDebugString rte
-          let otherVal = Dval.toDebugString otherVal
-          logError
-            store
-            $"internal error: Encountered a Runtime Error, stringified it, but somehow a non-string was returned.\nRuntime Error: {rte}\n'Stringified':\n{otherVal}\n{errorCallStackStr ()}"
-
-        | Error(newErr, _) ->
-          let rte = Exe.runtimeErrorDebugString rte
-          let newErr = Exe.runtimeErrorDebugString newErr
-          logError
-            store
-            $"internal error: Encountered a Runtime Error, tried to stringify it, and then _that_ failed.\nOriginal Error: {rte}\n{errorCallStackStr ()}\n\nError encountered when trying to stringify:\n{newErr}"
-
-      1
-    | Ok(RT.DUInt8 i) -> int i
-    | Ok(RT.DInt64 i) -> bigIntToExitCode (RT.DarkBigInt.Finite i)
-    | Ok(RT.DBigInt i) -> bigIntToExitCode i
-    | Ok dval ->
-      // Result formatting uses trusted Darklang functions shipped with the CLI.
-      let state =
-        state
-          store
-          cliPackageManager
-          (LibExecution.Host.Config.defaults protectedPaths)
-        |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
-      let output =
-        LibExecution.HostEvents.runHere (fun () -> Exe.dvalToRepr state dval)
-      logError
-        store
-        $"internal error: main function must return an int (returned {output})"
-      1
+    Builtins.CliHost.Command.exitCode
+      store
+      (builtins.Force())
+      cliPackageManager
+      // A release binary carries its seed and brings the store up to itself on start.
+      (EmbeddedResources.hasEmbeddedResource "data.db.br")
+      (logError store)
+      result
 
 
   with e ->

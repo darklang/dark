@@ -451,7 +451,7 @@ test promptCommitStaysAtThePrompt =
 // The workspace's empty prompt offers a way past each failure. Checked in a fresh instance with
 // the starter set (which instances answer no) unanswered again, so what ran before in this store
 // can't change it.
-test workspaceNextStep = Instance.withInstance(fun i ->
+test workspaceNextStep = Instance.withProcess(fun i ->
   GrantSets.unasked(i)
   let out =
     Instance.output(

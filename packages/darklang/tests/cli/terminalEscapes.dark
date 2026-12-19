@@ -14,7 +14,7 @@ let onTerminal(
   out.stdout + out.stderr
 
 
-test oneShotCommandsLeaveKeypadModeAlone = Instance.withInstance(fun i ->
+test oneShotCommandsLeaveKeypadModeAlone = Instance.withProcess(fun i ->
   let out = onTerminal(i, [ ("CLICOLOR_FORCE", "") ], [ "version", "--local" ])
   Test.all(
     [ Instance.says(out, "Darklang CLI", "the version is printed")
@@ -27,40 +27,36 @@ let count(out: String, needle: String): Int64 =
   List.length(String.split(out, needle)) - 1
 
 
-test parseErrorsMarkTheSourceWithOrWithoutStyles =
-  Instance.withInstance(fun i ->
-    let piped = fun(args, force) ->
-      let command = Instance.command(args)
-      (Instance.call(
-         i,
-         { command with env = [ ("CLICOLOR_FORCE", force) ] })).stderr
+test parseErrorsMarkTheSourceWithOrWithoutStyles = Instance.withProcess(fun i ->
+  let piped = fun(args, force) ->
+    let command = Instance.command(args)
+    (Instance.call(
+       i,
+       { command with env = [ ("CLICOLOR_FORCE", force) ] })).stderr
 
-    let plain = piped([ "eval", "7L" ], "0")
-    // The console treats any nonempty value except "0" as a request for styling.
-    let styled = piped([ "compile", "--run", "7L" ], "false")
-    Test.all(
-      [ Instance.says(
-          plain,
-          "error at 1:1:",
-          "the location is readable in a pipe")
+  let plain = piped([ "eval", "7L" ], "0")
+  // The console treats any nonempty value except "0" as a request for styling.
+  let styled = piped([ "compile", "--run", "7L" ], "false")
+  Test.all(
+    [ Instance.says(
+        plain,
+        "error at 1:1:",
+        "the location is readable in a pipe")
 
-        Instance.says(
-          plain,
-          "1 | 7L\n    | ^^",
-          "carets point to the invalid literal")
+      Instance.says(
+        plain,
+        "1 | 7L\n    | ^^",
+        "carets point to the invalid literal")
 
-        Instance.says(
-          styled,
-          Cli.UI.Colors.errorMark("7L"),
-          "the literal is highlighted")
+      Instance.says(
+        styled,
+        Cli.UI.Colors.errorMark("7L"),
+        "the literal is highlighted")
 
-        Instance.doesNotSay(
-          styled,
-          "^^",
-          "the highlight replaces the carets") ]))
+      Instance.doesNotSay(styled, "^^", "the highlight replaces the carets") ]))
 
 
-test parseErrorsUseWholeCharacters = Instance.withInstance(fun i ->
+test parseErrorsUseWholeCharacters = Instance.withProcess(fun i ->
   let output = fun args ->
     (Instance.call(
        i,
@@ -82,7 +78,7 @@ test parseErrorsUseWholeCharacters = Instance.withInstance(fun i ->
         "highlight the escape after the emoji") ]))
 
 
-test noColorLeavesNoStrayReset = Instance.withInstance(fun i ->
+test noColorLeavesNoStrayReset = Instance.withProcess(fun i ->
   let env = [ ("NO_COLOR", "1"), ("CLICOLOR_FORCE", "") ]
   let value = onTerminal(i, env, [ "--no-trace", "eval", "1" ])
   let status = onTerminal(i, env, [ "status" ])
@@ -96,12 +92,12 @@ test noColorLeavesNoStrayReset = Instance.withInstance(fun i ->
 
 
 /// Each argument reaches the command as one word, spaces, quotes and parentheses included.
-test argumentsReachTheTerminalIntact = Instance.withInstance(fun i ->
+test argumentsReachTheTerminalIntact = Instance.withProcess(fun i ->
   let out = onTerminal(i, [], [ "eval", "Stdlib.String.length(\"it's a b\")" ])
   Instance.says(out, "8", "the whole expression was evaluated"))
 
 
-test noColorFlagTakesTheColourOut = Instance.withInstance(fun i ->
+test noColorFlagTakesTheColourOut = Instance.withProcess(fun i ->
   let env = [ ("NO_COLOR", ""), ("CLICOLOR_FORCE", "") ]
   let _ = Instance.ran(i, [ "fn", "Me.Colour.f", "(): Int64 = 1" ])
   let plain = onTerminal(i, env, [ "status" ])
@@ -117,7 +113,7 @@ test noColorFlagTakesTheColourOut = Instance.withInstance(fun i ->
 
 /// Through a pipe `print` removes colour codes. `printAsWritten` keeps them, and so does
 /// writing the bytes.
-test stdoutBytesAreWrittenAsTheyAre = Instance.withInstance(fun i ->
+test stdoutBytesAreWrittenAsTheyAre = Instance.withProcess(fun i ->
   let piped = fun code ->
     let command = Instance.command([ "eval", code ])
     (Instance.call(i, { command with env = [ ("CLICOLOR_FORCE", "") ] })).stdout

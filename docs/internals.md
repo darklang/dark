@@ -47,7 +47,10 @@ The rules, all because the file is shared:
   A bare `sqlite3` or `SqliteConnection` checkpoints as it closes. No `PRAGMA wal_checkpoint` and no
   change of `journal_mode` on a layer.
 - One process opens one layer over a file. SQLite keeps one WAL index per file, by inode, so a
-  second link opened in the same process reads the first one's WAL. `openConnection` raises.
+  second link opened in the same process reads the first one's WAL. `openConnection` raises. The
+  exception is a private layer (`LibDB.Sqlite.Private`): one connection, no locks and its WAL
+  index in that connection's memory. A Dark test's instances are private layers in the test's
+  own process; nothing else may open one while it is open.
 - A layer and its shared file are on one filesystem (a hard link cannot cross one): `/tmp`.
 - Copy a layer with `layer-store` or `.backup`, never `cp` alone: its contents are file and WAL.
 

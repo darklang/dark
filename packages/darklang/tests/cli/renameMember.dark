@@ -26,7 +26,7 @@ let user(): String =
   |> String.join("\n")
 
 
-test aFieldRenameReachesEveryUse = Instance.withInstance(fun i ->
+test aFieldRenameReachesEveryUse = Instance.withProcess(fun i ->
   let (imported, out) =
     Instance.runWithStdin(i, [ "import", "-", "/Me.Geo" ], geo())
 
@@ -91,7 +91,7 @@ test aFieldRenameReachesEveryUse = Instance.withInstance(fun i ->
         "its test still passes") ]))
 
 
-test aCaseRenameReachesEveryUse = Instance.withInstance(fun i ->
+test aCaseRenameReachesEveryUse = Instance.withProcess(fun i ->
   let (imported, out) =
     Instance.runWithStdin(i, [ "import", "-", "/Me.Geo" ], geo())
 
@@ -126,7 +126,7 @@ test aCaseRenameReachesEveryUse = Instance.withInstance(fun i ->
         "still runs") ]))
 
 
-test aMemberRenameRefusesWhatItCannotDo = Instance.withInstance(fun i ->
+test aMemberRenameRefusesWhatItCannotDo = Instance.withProcess(fun i ->
   let (imported, out) =
     Instance.runWithStdin(i, [ "import", "-", "/Me.Geo" ], geo())
 

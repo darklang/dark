@@ -80,12 +80,9 @@ module HandleCommand =
       // checker has to read the package store to answer which implementations exist. Without this the
       // reload's own policy refuses `package-read` and 795 items come back Incomplete, with
       // the chosen implementations silently absent rather than any error.
-      //
-      // The real package manager, not `Builtins.all`'s empty one: the checker loads from the
-      // store whatever a body uses that the batch does not carry.
       { Execution.createState
           store
-          (Builtins.allWith (PM.pt store))
+          (Builtins.all ())
           (PM.rt store)
           Execution.noTracing
           reportException
@@ -278,8 +275,7 @@ module HandleCommand =
         Builtins.Http.Client.Builtin.builtins ()
         Builtins.Language.Builtin.builtins ()
         Builtins.Cli.Builtin.builtins ()
-        Builtins.Matter.Builtin.builtins
-          LibExecution.ProgramTypes.PackageManager.empty
+        Builtins.Matter.Builtin.builtins Builtins.Matter.Builtin.fromStore
         Builtins.CliHost.Builtin.builtins ()
         Builtins.Http.Server.Builtin.builtins () ]
       []

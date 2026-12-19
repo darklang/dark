@@ -522,6 +522,23 @@ let guestConfigWidenedBy (widenings : List<Widening>) : Configuration =
           List.exists (fun w -> w.host host) widenings
           || defaultConfig.allowedHost host }
 
+/// The guest profile with loopback, then the private ranges, reachable while <param asked> says
+/// so for `http.loopback`, then `http.private`. Asked when a request aims at the range, so turning
+/// one on or off needs no restart.
+let guestOptedIn (asked : string -> bool) : Profile =
+  let whenOn (key : string) (w : Widening) : Widening =
+    { ip = fun ip -> w.ip ip && asked key
+      host = fun host -> w.host host && asked key }
+  profileOf (
+    guestConfigWidenedBy
+      [ whenOn "http.loopback" loopbackWidening
+        whenOn "http.private" privateNetworkWidening ]
+  )
+
+/// <param profile> with at most <param n> connections to one host.
+let withMaxConnectionsPerHost (n : int) (profile : Profile) : Profile =
+  profileOf { profile.config with maxConnectionsPerHost = n }
+
 /// `defaultConfig` with loopback reachable and NOTHING else widened: RFC-1918, Tailscale's CGN
 /// range, GCP private endpoints, link-local, cloud-metadata and 0.0.0.0 all stay blocked. Both
 /// predicates compose with the default rather than restating its ban list, so anything added

@@ -22,7 +22,7 @@ test aGetPrintsStatusHeadersAndBody = Instance.withInstance(fun i ->
 
 
 /// The handler sees the url and Host header a default `serve` would hand it.
-test theHandlerSeesWhatServeHandsIt = Instance.withInstance(fun i ->
+test theHandlerSeesWhatServeHandsIt = Instance.withProcess(fun i ->
   let source =
     "let router(req: Stdlib.Http.Request): Stdlib.Http.Response =\n"
     + "  let host = Stdlib.Http.Request.header(req, \"Host\") |> Stdlib.Option.withDefault(\"\")\n"
@@ -40,7 +40,7 @@ test theHandlerSeesWhatServeHandsIt = Instance.withInstance(fun i ->
         "the url and Host as serve builds them") ]))
 
 
-test aPostTakesItsBodyFromStdin = Instance.withInstance(fun i ->
+test aPostTakesItsBodyFromStdin = Instance.withProcess(fun i ->
   let (code, out) =
     Instance.runWithStdin(
       i,

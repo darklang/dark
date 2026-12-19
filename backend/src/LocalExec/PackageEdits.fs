@@ -391,8 +391,10 @@ let private users
 /// The state `defineBundledOn` runs in: the CLI's builtins, with `scmAddOps` the one that lets
 /// `Darklang` names change.
 let private exeState (store : Store) : RT.ExecutionState =
-  let builtins = Builtins.allWith (PM.pt store)
-  let addOps = Builtins.Matter.Libs.PM.PackageOps.bundledAddOps (PM.pt store)
+  let builtins = Builtins.all ()
+  let addOps =
+    Builtins.Matter.Libs.PM.PackageOps.bundledAddOps
+      Builtins.Matter.Builtin.fromStore
   let notify _ _ _ _ = ()
   let reportException _ _ _ _ = ()
   let fns =

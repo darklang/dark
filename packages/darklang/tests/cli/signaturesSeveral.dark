@@ -87,7 +87,7 @@ test aliasesTakeTheSameFlags = Instance.withInstance(fun i ->
 
 
 // A module of your own lists that module, as a Stdlib one does.
-test aModuleOfYourOwnIsListed = Instance.withInstance(fun i ->
+test aModuleOfYourOwnIsListed = Instance.withProcess(fun i ->
   let (imported, said) =
     Instance.runWithStdin(
       i,
@@ -128,7 +128,7 @@ test aLongListingNamesWhatItLeftOut = Instance.withInstance(fun i ->
 
 
 // Piped, types come at the `listing.types` level, short by default.
-test typesComeAtTheListingLevel = Instance.withInstance(fun i ->
+test typesComeAtTheListingLevel = Instance.withProcess(fun i ->
   let (imported, said) =
     Instance.runWithStdin(
       i,

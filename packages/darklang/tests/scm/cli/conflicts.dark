@@ -319,7 +319,7 @@ test resolveTheirsDropsTheBranchsVersionSoMineHasNothingToKeep =
 
 // `conflicts walk` asks about each conflict between two branches, and `b` takes the other side.
 // The answer settles it on the branch and nowhere else.
-test conflictsWalkTakesTheOtherSideOnB = scenario(fun dark ->
+test conflictsWalkTakesTheOtherSideOnB = processScenario(fun dark ->
   let f = "Tests.CliWalk.f"
 
   // A shared base for the name: both sides have to move it from something.

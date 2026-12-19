@@ -24,7 +24,7 @@ test aScriptImportsAndRunsFromTheStore = Instance.withInstance(fun i ->
       Instance.says(ran, "42", "main ran") ]))
 
 
-test importReadsTheScriptFromStdin = Instance.withInstance(fun i ->
+test importReadsTheScriptFromStdin = Instance.withProcess(fun i ->
   let (code, out) =
     Instance.runWithStdin(i, [ "import", "-", "/Me.Piped" ], script)
 

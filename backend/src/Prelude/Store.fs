@@ -14,7 +14,13 @@ let at (home : string) : Prelude.Store =
   { home = home
     runDir = runDir
     path = $"{runDir}data.db"
+    layerOver = None
     slots = System.Collections.Concurrent.ConcurrentDictionary() }
+
+/// The store of the account at <param home>, a layer over the store file <param file> that only
+/// this process opens (`LibDB.Sqlite.Private`).
+let privateLayer (home : string) (file : string) : Prelude.Store =
+  { at home with layerOver = Some file }
 
 /// The store of the account running this process. The CLR's `UserProfile` ignores the
 /// environment on Windows, so `USERPROFILE` is read first there.

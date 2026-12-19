@@ -16,7 +16,7 @@ val readsCents: String =
 
 /// main has Me.Bill; branch `fx` makes `cents` read a file, and `total` follows it.
 let withBranch(f: Instance.T -> Test.Result): Test.Result =
-  Instance.withInstance(fun i ->
+  Instance.withProcess(fun i ->
     let path = Instance.home(i) + "/bill.dark"
     let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
     let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
@@ -93,7 +93,7 @@ test reviewJsonIsTheRecord = withBranch(fun i ->
         "what total follows") ]))
 
 
-test reviewWithNoBranchIsTheDraft = Instance.withInstance(fun i ->
+test reviewWithNoBranchIsTheDraft = Instance.withProcess(fun i ->
   let (code, out) = Instance.ran(i, [ "review" ])
   let path = Instance.home(i) + "/bill.dark"
   let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
@@ -124,7 +124,7 @@ test reviewWithNoBranchIsTheDraft = Instance.withInstance(fun i ->
         "what followed it, folded as the screen folds it") ]))
 
 
-test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
+test reviewExitsOneWhenATestFails = Instance.withProcess(fun i ->
   let path = Instance.home(i) + "/bill.dark"
   let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
@@ -154,7 +154,7 @@ test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
         "the verdict counts it") ]))
 
 
-test manyFollowedAreOneLine = Instance.withInstance(fun i ->
+test manyFollowedAreOneLine = Instance.withProcess(fun i ->
   let callers =
     List.range(1, 20)
     |> List.map(fun n ->
@@ -225,7 +225,7 @@ test equalValsKeepTheirOwnNames = withBranch(fun i ->
       Instance.says(out, "+ val graceDays = 30", "graceDays under its name") ]))
 
 
-test aNewFnUsingExistingReachAddsNothing = Instance.withInstance(fun i ->
+test aNewFnUsingExistingReachAddsNothing = Instance.withProcess(fun i ->
   let path = Instance.home(i) + "/io.dark"
   let _ =
     Cli.File.writeAtomic(
@@ -269,7 +269,7 @@ test aNewFnUsingExistingReachAddsNothing = Instance.withInstance(fun i ->
       Instance.says(out, "1 high risk", "only loadOwn") ]))
 
 
-test docOnlyEditShows = Instance.withInstance(fun i ->
+test docOnlyEditShows = Instance.withProcess(fun i ->
   let path = Instance.home(i) + "/bill.dark"
   let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
@@ -303,7 +303,7 @@ test docOnlyEditShows = Instance.withInstance(fun i ->
 
 /// branch `tax` adds two fns that call main's unchanged `total`.
 let withTax(f: Instance.T -> Test.Result): Test.Result =
-  Instance.withInstance(fun i ->
+  Instance.withProcess(fun i ->
     let path = Instance.home(i) + "/bill.dark"
     let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
     let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])

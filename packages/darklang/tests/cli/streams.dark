@@ -541,7 +541,7 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
     ([ "zzznope" ], 2, Stream.Silent, Stream.Says("Unknown command")) ]
 
 
-test eachCommandKeepsItsStreams = Instance.withInstance(fun i ->
+test eachCommandKeepsItsStreams = Instance.withProcess(fun i ->
   // the trace rows are about a store that records, as a dev store does
   let _ = Instance.ran(i, [ "traces", "record", "on" ])
   let faults =

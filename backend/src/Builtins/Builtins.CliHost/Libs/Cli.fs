@@ -1420,6 +1420,7 @@ let executeWith
     executionId
     |> Option.iter (fun id ->
       LibDB.Traces.Foreground.set
+        parentState.store
         { id = id; flush = fun () -> tracer.storeTraceResults state })
 
     let stopFlushing =
@@ -1517,7 +1518,7 @@ let executeWith
             let! _ = stopFlushing ()
             executionId
             |> Option.iter (fun id ->
-              if LibDB.Traces.Foreground.clear id then
+              if LibDB.Traces.Foreground.clear parentState.store id then
                 let status =
                   match
                     LibExecution.Interpreter.ReplayPolicy.takeRefusal (),
@@ -1535,7 +1536,7 @@ let executeWith
       // whole log.
       let stillOurs =
         match executionId with
-        | Some id -> LibDB.Traces.Foreground.clear id
+        | Some id -> LibDB.Traces.Foreground.clear parentState.store id
         | None -> true
       let refused = LibExecution.Interpreter.ReplayPolicy.takeRefusal ()
       if stillOurs then
@@ -2459,14 +2460,13 @@ let fns () : List<BuiltInFn> =
 /// Guest HTTP runs under `HostHttp`'s default guest configuration: SSRF
 /// guards on (loopback / RFC1918 / metadata blocked). A host that must reach
 /// private targets replaces it through `LibExecution.Host.Config.guestHttp`.
-let builtinsToUse (store : Store) : RT.Builtins =
-  let ptPM = LibDB.PackageManager.pt store
+let builtinsToUse () : RT.Builtins =
   LibExecution.Builtin.combine
     [ Builtins.Pure.Builtin.builtins ()
       Builtins.Http.Client.Builtin.builtins ()
       Builtins.Language.Builtin.builtins ()
       Builtins.Cli.Builtin.builtins ()
-      Builtins.Matter.Builtin.builtins ptPM
+      Builtins.Matter.Builtin.builtins Builtins.Matter.Builtin.fromStore
       Builtins.Http.Server.Builtin.builtins ()
       LibExecution.Builtin.make [] (fns ()) ]
     []

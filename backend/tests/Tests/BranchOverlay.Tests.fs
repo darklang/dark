@@ -857,7 +857,7 @@ let branchValueContentFoldIsolatesName =
     let onBranch = (PM.ptForBranch store b).findValue vvLoc
     Expect.isSome onBranch "and it is the branch's"
 
-    let builtins = Builtins.CliHost.Libs.Cli.builtinsToUse store
+    let builtins = Builtins.CliHost.Libs.Cli.builtinsToUse ()
     let read =
       LibExecution.Execution.packageValues
         store

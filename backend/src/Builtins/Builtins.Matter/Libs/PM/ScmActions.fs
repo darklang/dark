@@ -345,7 +345,7 @@ let private resolve
   | other -> Exception.raiseInternal "unknown Resolution" [ "got", other ]
 
 
-let fns (pm : PT.PackageManager) : List<BuiltInFn> =
+let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
   [ { name = fn "scmCommit" 0
       typeParams = []
       parameters =
@@ -435,6 +435,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       fn =
         (function
         | exeState, _, _, [| action |] ->
+          let pm = pmOf exeState
           let reconciled = outcome (kt Refs.reconciled) reconciledToDT
           // One repoint, on the branch: a whole propagation, as an edit there would make.
           let repointOn (b : System.Guid) (rp : Actions.Repoint) : unit =
@@ -509,7 +510,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       fn =
         (function
         | exeState, _, _, [| r |] ->
-          let result = resolve exeState pm r
+          let result = resolve exeState (pmOf exeState) r
           outcome KTUnit (fun () -> DUnit) result
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -555,5 +556,4 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       deprecated = NotDeprecated } ]
 
 
-let builtins (pm : PT.PackageManager) : Builtins =
-  LibExecution.Builtin.make [] (fns pm)
+let builtins pmOf : Builtins = LibExecution.Builtin.make [] (fns pmOf)

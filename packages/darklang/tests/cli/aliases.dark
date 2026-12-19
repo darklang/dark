@@ -230,7 +230,7 @@ let runAlias(i: Instance.T, name: String): (UInt8 * String) =
   | Ok(out) -> (out.exitCode, out.stdout + out.stderr)
 
 
-test aliasFollowsTheName = Instance.withInstance(fun i ->
+test aliasFollowsTheName = Instance.withProcess(fun i ->
   let (definedCode, defined) = define(i, "hello", 0)
   let (addCode, added) =
     Instance.ran(i, [ "alias", "add", "greet", "Tests.Greet.main" ])
@@ -283,7 +283,7 @@ let defineWhere(i: Instance.T, greeting: String): (UInt8 * String) =
 
 // An alias is a command on your PATH: it runs main's fn, in a process on main, whatever branch
 // the instance is on.
-test aliasRunsMainWhateverTheBranch = Instance.withInstance(fun i ->
+test aliasRunsMainWhateverTheBranch = Instance.withProcess(fun i ->
   let _ = defineWhere(i, "hello")
   let (addCode, added) =
     Instance.ran(i, [ "alias", "add", "where", "Tests.Where.main" ])
@@ -344,7 +344,7 @@ let writeGreeting(file: String, greeting: String): Unit =
 
 // A .dark file can be an alias too: it runs with its arguments and exit code, on the file as it
 // is each time; a missing file is refused.
-test scriptAliasFollowsTheFile = Instance.withInstance(fun i ->
+test scriptAliasFollowsTheFile = Instance.withProcess(fun i ->
   let file = Instance.home(i) + "/greet.dark"
   let _ = writeGreeting(file, "hello")
   let (addCode, added) = Instance.ran(i, [ "alias", "add", "greet", file ])
@@ -376,7 +376,7 @@ test scriptAliasFollowsTheFile = Instance.withInstance(fun i ->
 
 // `dark alias` says which aliases would not run, and why: the fn renamed away on main, the
 // script file deleted, the `dark` it names gone.
-test listingSaysWhatWontRun = Instance.withInstance(fun i ->
+test listingSaysWhatWontRun = Instance.withProcess(fun i ->
   let _ = define(i, "hello", 0)
   let file = Instance.home(i) + "/greet.dark"
   let _ = writeGreeting(file, "hi")
@@ -418,7 +418,7 @@ test listingSaysWhatWontRun = Instance.withInstance(fun i ->
 
 // The instance policy is the ceiling for an alias, as for `dark run`: a file read `run` refuses
 // is refused through the alias, and the grant `run` names lets it through.
-test aliasRunsUnderTheInstancePolicy = Instance.withInstance(fun i ->
+test aliasRunsUnderTheInstancePolicy = Instance.withProcess(fun i ->
   let note = Instance.home(i) + "/note.txt"
   let _ = Cli.File.writeText(note, "secret")
   let script = Instance.home(i) + "/read.dark"
@@ -457,7 +457,7 @@ test aliasRunsUnderTheInstancePolicy = Instance.withInstance(fun i ->
 
 
 // A fn only a branch has can't be what an alias runs: refused at `add`, not at the first run.
-test aliasRefusesAFnOnlyOnABranch = Instance.withInstance(fun i ->
+test aliasRefusesAFnOnlyOnABranch = Instance.withProcess(fun i ->
   let (switchCode, _) = Instance.ran(i, [ "switch", "-c", "feat" ])
   let (definedCode, _) = define(i, "hello", 0)
   let (addCode, addOut) =
@@ -471,7 +471,7 @@ test aliasRefusesAFnOnlyOnABranch = Instance.withInstance(fun i ->
       Cli.File.exists($"{bin(i)}/greet") |> Test.equal(false) ]))
 
 
-test aliasRefusesWhatItCannotRun = Instance.withInstance(fun i ->
+test aliasRefusesWhatItCannotRun = Instance.withProcess(fun i ->
   let (missing, missingOut) =
     Instance.ran(i, [ "alias", "add", "nope", "Tests.Nothing.here" ])
 
@@ -519,7 +519,7 @@ test aliasRefusesWhatItCannotRun = Instance.withInstance(fun i ->
 
 // `rm --all` takes every alias and leaves the rest of the folder; a name and --all together, or
 // neither, is refused rather than guessed at.
-test aliasRemoveAll = Instance.withInstance(fun i ->
+test aliasRemoveAll = Instance.withProcess(fun i ->
   let _ = define(i, "hello", 0)
   let _ = Cli.Dir.createRecursive(bin(i))
   let other = $"{bin(i)}/tool"
@@ -544,7 +544,7 @@ test aliasRemoveAll = Instance.withInstance(fun i ->
 
 // The folder also holds the installed `dark`: a file that is not an alias is never replaced or
 // removed by `alias`, and is not listed as one.
-test aliasLeavesOtherFilesAlone = Instance.withInstance(fun i ->
+test aliasLeavesOtherFilesAlone = Instance.withProcess(fun i ->
   let _ = define(i, "hello", 0)
   let _ = Cli.Dir.createRecursive(bin(i))
   let other = $"{bin(i)}/tool"

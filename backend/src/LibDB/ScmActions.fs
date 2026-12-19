@@ -110,10 +110,10 @@ let private transact
   : Result<'a, 'e> =
   let result =
     WriteGate.hold store (fun () ->
-      use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
+      use conn = LibDB.Sqlite.connect store
       // IMMEDIATE (the default here): the write lock is taken at BEGIN, so what the action reads
       // inside is what it writes against.
-      use tx = conn.BeginTransaction()
+      use tx = new LibDB.Sqlite.Transaction(conn)
       let r = f conn
       match r with
       | Ok _ -> tx.Commit()
@@ -975,7 +975,7 @@ type Repoint =
 
 /// The ids of <param b>'s draft, as `commit` means it.
 let private draftIds (store : Store) (b : PT.BranchId) : List<string> =
-  use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
+  use conn = LibDB.Sqlite.connect store
   let where, ps = draftWhere b
   ids conn ("SELECT p.id FROM package_ops p WHERE " + where) ps
 
@@ -1471,7 +1471,7 @@ let merge
       let name = branchName store branchId
       let frontier = ScmOps.query store (ScmOps.Own branchId) 0L
       let moved =
-        use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
+        use conn = LibDB.Sqlite.connect store
         ownIdsOn conn branchId
       let b = box (string branchId)
       try
@@ -1585,7 +1585,7 @@ let setConflictStatus
 
 /// One recorded conflict by its exact id.
 let conflictById (store : Store) (id : string) : Option<Detect.Conflict> =
-  use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString store)
+  use conn = LibDB.Sqlite.connect store
   let found = conflictsOn conn "id = @id" [ "@id", box id ]
   List.tryHead found
 

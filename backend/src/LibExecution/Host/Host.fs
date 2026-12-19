@@ -57,6 +57,9 @@ type Config =
     settings : Option<unit -> Map<string, string>>
     /// The policy directory and package store guest file operations may never touch.
     protectedPaths : HostSecurity.ProtectedPaths
+    /// Environment variables this run sees in place of the process's, and the children it starts
+    /// get: a test instance's `HOME`, when it runs in the test's process.
+    environment : Map<string, string>
   }
 
   static member defaults(protectedPaths : HostSecurity.ProtectedPaths) : Config =
@@ -67,7 +70,24 @@ type Config =
       audit = fun _ _ -> ()
       storeVersion = None
       settings = None
-      protectedPaths = protectedPaths }
+      protectedPaths = protectedPaths
+      environment = Map.empty }
+
+/// The policy directory and package store of <param store>'s instance, which guest file
+/// operations may never touch. The policy belongs to the INSTANCE (`ProtectedPaths.forInstance`),
+/// which is what the rundir is; for an ordinary install that is `~/.darklang`.
+let protectedPathsOf (store : Store) : HostSecurity.ProtectedPaths =
+  HostSecurity.ProtectedPaths.forInstance
+    (System.IO.Path.Combine(store.runDir, "policy"))
+    (Some store.path)
+
+/// <param config> with guest HTTP's opt-in ranges (`HostHttp.guestOptedIn`).
+let withGuestOptIns (asked : string -> bool) (config : Config) : Config =
+  { config with guestHttp = HostHttp.guestOptedIn asked }
+
+/// <param config> with at most <param n> guest connections to one host.
+let withMaxConnectionsPerHost (n : int) (config : Config) : Config =
+  { config with guestHttp = HostHttp.withMaxConnectionsPerHost n config.guestHttp }
 
 // ── response extractors ───────────────────────────────────────────────────────
 // A builtin knows which shape its operation produces; anything else is an
@@ -637,6 +657,12 @@ let private withChecks
 /// Environment variables readable without an `env-read` grant. Each is not a secret and is needed
 /// under deny-all: the permission prompt has to know its terminal, and whether anyone is there.
 let terminalConventions : Set<string> = Set.ofList [ "TERM"; "CI" ]
+
+/// <param name> as this run sees it: the host's own value for it, if it has one, else the process's.
+let private envValue (config : Config) (name : string) : Option<string> =
+  match Map.tryFind name config.environment with
+  | Some value -> Some value
+  | None -> System.Environment.GetEnvironmentVariable name |> Option.ofObj
 
 /// Run without further permission checks; still audited.
 let private unchecked (execute : Execute) : Result<Resolved, string> =
@@ -1231,28 +1257,22 @@ let private resolve
     // choose a path or read file contents through this operation.
     unchecked (attempt (fun () -> Ok(Response.Text(HostProcess.runtimeHash ()))))
   | Operation.EnvGet name when terminalConventions.Contains name ->
-    unchecked (
-      produce (fun () ->
-        System.Environment.GetEnvironmentVariable name
-        |> Option.ofObj
-        |> Response.EnvValue)
-    )
+    unchecked (produce (fun () -> Response.EnvValue(envValue config name)))
   | Operation.EnvGet name ->
     withChecks
       [ envCheck read name ]
-      (produce (fun () ->
-        System.Environment.GetEnvironmentVariable name
-        |> Option.ofObj
-        |> Response.EnvValue))
+      (produce (fun () -> Response.EnvValue(envValue config name)))
   | Operation.EnvList ->
     withChecks
       [ (Ok Permission.Request.envList, "reading the environment") ]
       (produce (fun () ->
-        System.Environment.GetEnvironmentVariables()
-        |> Seq.cast<System.Collections.DictionaryEntry>
-        |> Seq.map (fun kv -> (string kv.Key, string kv.Value))
-        |> Seq.toList
-        |> Response.EnvEntries))
+        let inherited =
+          System.Environment.GetEnvironmentVariables()
+          |> Seq.cast<System.Collections.DictionaryEntry>
+          |> Seq.map (fun kv -> (string kv.Key, string kv.Value))
+          |> Seq.filter (fun (k, _) -> not (Map.containsKey k config.environment))
+          |> Seq.toList
+        Response.EnvEntries(inherited @ Map.toList config.environment)))
   | Operation.HttpRequest(profile, method, url, headers, body, timeoutMs) ->
     resolveHttp
       access
@@ -1656,7 +1676,11 @@ let private performWithSession
             match
               resolveProcess program args (fun program args ->
                 blocking (fun () ->
-                  HostProcess.startChild program args inheritTerminal env
+                  HostProcess.startChild
+                    program
+                    args
+                    inheritTerminal
+                    (Map.toList config.environment @ env)
                   |> owner.RegisterChild
                   |> Response.ChildHandle
                   |> Ok))

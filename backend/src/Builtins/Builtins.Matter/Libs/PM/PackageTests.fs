@@ -68,7 +68,7 @@ let reflectOutcome (result : ExecutionResult) : Dval =
 /// Execute the serialized request under the transported permissions. Dark owns
 /// worker startup and files; this boundary preserves runtime values and errors.
 let private executeWorker
-  (pm : PT.PackageManager)
+  (pmOf : ExecutionState -> PT.PackageManager)
   (caller : ExecutionState)
   (requestBytes : byte[])
   (accessBytes : byte[])
@@ -91,7 +91,7 @@ let private executeWorker
     let! outcome =
       match request.target with
       | LibDB.TestProcess.Target.PackageTest(hash, seed) ->
-        let test = pm.getTest (PT.Hash hash)
+        let test = (pmOf caller).getTest (PT.Hash hash)
         let result =
           match test with
           | None ->
@@ -389,7 +389,7 @@ let private resultKeyFromDT (dv : Dval) : Option<LibDB.TestResults.Key> =
   | _ -> None
 
 
-let fns (pm : PT.PackageManager) : List<BuiltInFn> =
+let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
   [ { name = fn "pmTestWithStoreSnapshot" 0
       typeParams = [ "a" ]
       parameters =
@@ -460,7 +460,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         | state, vm, _, [| DBytes request; DBytes access |] ->
           let request = LibExecution.Bytes.readBytes state request
           let access = LibExecution.Bytes.readBytes state access
-          executeWorker pm { state with access = vm.activeAccess } request access
+          executeWorker pmOf { state with access = vm.activeAccess } request access
           |> Pending.ofTask
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -535,6 +535,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       fn =
         (function
         | state, _, _, [| DList(_, Items(hashes)) |] ->
+          let pm = pmOf state
           let tests = hashes |> List.map (PT2DT.Hash.fromDT >> pm.getTest)
           let found = tests |> List.choose (fun test -> test)
           let safe = areCacheSafe state found
@@ -631,7 +632,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         (function
         | state, _, _, [| hashDval |] ->
           let case =
-            match pm.getTest (PT2DT.Hash.fromDT hashDval) with
+            match (pmOf state).getTest (PT2DT.Hash.fromDT hashDval) with
             | Some test when runsInProcess state test ->
               if passNotReusable.ContainsKey test.hash then
                 "RunnerNotReused"
@@ -696,7 +697,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
                                       argsSoFar = []
                                       typeArgs = [] }) |] ->
           let (PT.Hash hashStr as hash) = PT2DT.Hash.fromDT hashDval
-          match pm.getTest hash with
+          match (pmOf exeState).getTest hash with
           | None ->
             reflectOutcome (
               Error(RuntimeError.VariableNotFound $"package test {hashStr}", [])
@@ -725,7 +726,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       deprecated = NotDeprecated } ]
 
 
-let builtins ptPM = LibExecution.Builtin.make [] (fns ptPM)
+let builtins pmOf = LibExecution.Builtin.make [] (fns pmOf)
 
 
 /// Builtins only our own package tests call. `dark test` and its workers add them; no other run

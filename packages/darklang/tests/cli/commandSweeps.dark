@@ -467,7 +467,7 @@ let firstJsonString(text: String, key: String): String =
 /// the registry: a registered command with no row and no reason fails, and so does a row for a
 /// command that is gone. The other sweeps never give a command something to DO, and a Dark call
 /// site is not type-checked until it runs.
-test everyCommandAnswersAFairQuestion = Instance.withInstance(fun i ->
+test everyCommandAnswersAFairQuestion = Instance.withProcess(fun i ->
   let branch = "cli-sweep-args"
   let fnName = "Tests.Sweep.f"
   let step = fun args ->

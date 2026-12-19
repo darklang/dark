@@ -71,7 +71,7 @@ val decoration: List<String> =
     "⚠" ]
 
 
-test everyAnswerInThreeModes = Instance.withInstance(fun i ->
+test everyAnswerInThreeModes = Instance.withProcess(fun i ->
   let _ = authored(i)
   let commands = Cli.Registry.allCommands()
   answering

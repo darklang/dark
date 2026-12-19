@@ -82,7 +82,7 @@ test helpSaysSubmodulesAreNested = Instance.withInstance(fun i ->
 
 // A whole app is modules under an owner, with nothing directly in it: --raw prints all of it,
 // and that file imports back as the same app.
-test aWholeAppRoundTrips = Instance.withInstance(fun i ->
+test aWholeAppRoundTrips = Instance.withProcess(fun i ->
   let model = "type Item = { price: Int64 }"
   let logic =
     "let total(items: List<Model.Item>): Int64 =\n  Stdlib.List.fold(items, 0, fun(acc, x) -> acc + x.price)"
@@ -141,7 +141,7 @@ test badOptionsExitWithTheReasonOnStderr = Instance.withInstance(fun i ->
 
 
 /// When `Box.Display` makes `Box` resolve to a module, `view --raw` and `edit` select the type.
-test aTypeWithAnImplIsTheType = Instance.withInstance(fun i ->
+test aTypeWithAnImplIsTheType = Instance.withProcess(fun i ->
   let source =
     [ "type Box = { n: Int64 }"
       "impl Stdlib.Display for Box ="
