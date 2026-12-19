@@ -130,7 +130,10 @@ type Record =
     conflicts: List<String>
 
     /// The whole branch's type-check verdict.
-    typeCheck: String }
+    typeCheck: String
+
+    /// What reviewers said, about every version of the branch's items.
+    verdicts: List<SCM.Reviews.Verdict> }
 
 
 /// The module part of a dotted name: `Me.Shop.total` -> `Me.Shop`.
@@ -171,21 +174,6 @@ let usersOf(branchId: Uuid, name: String, kind: String): (List<String> * List<St
 
     let reached = Deps.getTransitiveDependentsOn(branchId, [ target ]) |> Result.withDefault([])
     (shown(direct, false), shown(reached, true))
-
-
-/// Whether propagation, not a person, wrote <param name>'s binding on the branch last.
-let followedOnBranch(rows: List<SCM.PackageOps.OpRow>, name: String): Bool =
-  match SCM.Branches.parseFqn(name) with
-  | None -> false
-  | Some(key) ->
-    rows
-    |> List.filter(fun row ->
-      match row.op with
-      | Some(op) -> Option.isSome(SCM.Branches.opBindsKey(op, key))
-      | None -> false)
-    |> List.last
-    |> Option.map(fun row -> row.source == "propagation")
-    |> Option.withDefault(false)
 
 
 /// What <param e> uses, tests and Dark's own code left out; the source is read once a callee is
@@ -459,7 +447,6 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     else
       ""
 
-  let rows = SCM.Branches.ownOpRows(branchId)
   let byHash =
     entries
     |> List.map(fun e -> (e.hash, e.name))
@@ -537,13 +524,14 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
         else
           []
 
-      // the same source with a new hash only follows what it uses
+      // the same source with a new hash only follows what it uses; an edit that propagation
+      // later rewrote is still an edit
       let change =
         if was != "" then
           "renamed"
         else if e.change == "new" then
           "new"
-        else if followedOnBranch(rows, e.name) || List.isEmpty(diff) then
+        else if List.isEmpty(diff) then
           "followed"
         else
           "edited"
@@ -736,7 +724,8 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
           |> List.map(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name))
         else
           []
-      typeCheck = verdictText(report.verdict) }
+      typeCheck = verdictText(report.verdict)
+      verdicts = SCM.Reviews.forBranch(branchId) }
 
 
 let mark(item: Item): String =
@@ -939,7 +928,34 @@ let calleeLines(c: Callee): List<String> =
   List.concat(List.take(lines, calleeLinesShown), more) |> List.map(fun l -> "      " + l)
 
 
-/// The review as one tree, the page in every medium: the terminal prints it, `--html` writes it
+/// What reviewers said about <param item>: every verdict on this version, then the notes left on
+/// the versions before it, so an edit is asked again with them in view.
+let said(verdicts: List<SCM.Reviews.Verdict>, item: Item): List<String> =
+  let hash = if item.hash == "" then item.parentHash else item.hash
+  let line(v: SCM.Reviews.Verdict, older: Bool): String =
+    let mark =
+      match v.verdict with
+      | "yes" -> "✓"
+      | "no" -> "✗"
+      | _ -> "↺"
+
+    let onOlder = if older then ", on an earlier version" else ""
+    let note = if v.note == "" then "" else ": " + v.note
+    $"{mark} {v.reviewer}{onOlder}{note}"
+
+  let (now, before) =
+    verdicts
+    |> List.filter(fun v -> v.name == item.name)
+    |> List.partition(fun v -> v.hash == hash)
+
+  List.concat(
+    now |> List.map(fun v -> line(v, false)),
+    before
+    |> List.filter(fun v -> v.verdict == "no" && v.note != "")
+    |> List.map(fun v -> line(v, true)))
+
+
+/// The review as one tree, the page in every medium: the terminal prints it, `review html` writes it
 /// with a print stylesheet.
 let page(r: Record, fields: Fields): Cli.UI.Node.Node<'msg> =
   let text(s: String): Cli.UI.Node.Node<'msg> = Cli.UI.Node.text(s)
@@ -1027,6 +1043,7 @@ let page(r: Record, fields: Fields): Cli.UI.Node.Node<'msg> =
         item.hunk |> List.map(hunkLine)
         testsLine(item) |> List.map(fun l -> text("    " + l))
         fails
+        said(r.verdicts, item) |> List.map(fun l -> text("    " + l))
         reliesLines(item, seen)
         if List.isEmpty(folded) then [] else [ foldedLine(folded) ] ])
 
@@ -1100,14 +1117,14 @@ let blocks(r: Record): Bool =
   Bool.not(List.isEmpty(failing(r.tests))) || r.typeCheck == "failed"
 
 
-/// `dark review [<branch>] [--json]`
+/// `dark review [<branch>] [--json]`, `dark review html [<branch>]`, `dark review walk [<branch>]`
 let execute(state: AppState, args: List<String>): AppState =
   let refs = args |> List.filter(fun a -> Bool.not(String.startsWith(a, "-")))
-  let answer(r: Record): AppState =
+  let answer(r: Record, asHtml: Bool): AppState =
     let answered =
       match state.output with
       | Json -> Output.answer(state, (fun () -> state), fun () -> r)
-      | _ when List.contains(args, "--html") ->
+      | _ when asHtml ->
         printLine(html(r))
         state
       | output ->
@@ -1116,30 +1133,43 @@ let execute(state: AppState, args: List<String>): AppState =
 
     if blocks(r) then { answered with exitCode = 1 } else answered
 
-  match refs with
-  | [] -> answer(draftRecord(state.currentBranchId))
-  | [branchRef] ->
+  let ofBranch(branchRef: String, asHtml: Bool): AppState =
     match Branch.resolveRef(branchRef) with
     | None -> failed(state)
     | Some(branchId) when SCM.Branch.isMain(branchId) ->
       printError("main has no parent to review against.")
       failed(state)
-    | Some(branchId) -> answer(record(branchId, branchRef))
+    | Some(branchId) -> answer(record(branchId, branchRef), asHtml)
+
+  match refs with
+  | [] -> answer(draftRecord(state.currentBranchId), false)
+  | ["html"] -> answer(draftRecord(state.currentBranchId), true)
+  | ["html", branchRef] -> ofBranch(branchRef, true)
+  | ["walk"] -> Walk.execute(state, None)
+  | ["walk", branchRef] -> Walk.execute(state, Some(branchRef))
+  | [branchRef] -> ofBranch(branchRef, false)
   | _ ->
     printError("`dark review` takes one branch.")
-    Stderr.usage("review [<branch>] [--json | --html]")
+    Stderr.usage("review [html | walk] [<branch>] [--json]")
     failed(state)
 
 
 let help(_state: AppState): String =
-  [ "Usage: review [<branch>] [--json | --html]"
+  [ "Usage: review [html | walk] [<branch>] [--json]"
     "Everything needed to say yes or no to a branch, item by item, what each uses first:"
     "its source change, whether it was edited or followed an edit, a risk from the facts,"
     "the tests that use it (run, reusing cached passes), the source of the unchanged code it"
     "calls, what it newly reaches and whether a rule allows that, type errors and conflicts."
     "The last line is the verdict."
     "With no branch, the uncommitted draft, as the review screen (^r) shows it; its tests are"
-    "listed, not run. --json gives the same record; --html the same page, for a browser or paper."
+    "listed, not run. --json gives the same record."
+    ""
+    "  html   the same page as HTML, for a browser or paper"
+    "  walk   one card per item, what it uses first, renames and repoints folded into one"
+    "         card: y yes, n no (with a note), r later, s skip, u undo, space the diff,"
+    "         e edit, q quit. Verdicts stay with the branch under your name, per item"
+    "         version, so an edit asks again; they grant and merge nothing."
+    ""
     "Example: review feature" ]
   |> String.join("\n")
 

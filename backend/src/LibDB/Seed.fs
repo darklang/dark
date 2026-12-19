@@ -83,6 +83,7 @@ let exportFrom (sourcePath : string) (outputPath : string) (cutAt : string) : un
       DELETE FROM branch_name_bases;
       -- All of them: main is not a row here, so there is nothing to preserve.
       DELETE FROM branches;
+      DELETE FROM review_verdicts;
 
       -- A conflict is a finding about two versions of one name. Inheriting the builder's would be
       -- inheriting an argument you were not part of.

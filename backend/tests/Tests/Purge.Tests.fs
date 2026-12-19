@@ -108,6 +108,8 @@ let private hashCoupledSurvivors =
     // The reload's trait-call cache: what the checker answered for a body, keyed on the body's hash
     // and on everything else the answer depends on, so it stays true across a reload.
     "trait_call_resolutions"
+    // A verdict names the version it judged, so it stays true of that version across a reload.
+    "review_verdicts"
     "schema_state_v0" // describes the SCHEMA, not the log
     "trace_fn_calls" // observations of past runs; deliberately outlive their code
     // Same: a run is a trace, and `entry_hash` records which handler served a request as a

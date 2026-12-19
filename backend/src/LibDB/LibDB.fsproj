@@ -55,6 +55,7 @@
     <Compile Include="ScmCommits.fs" />
     <Compile Include="ScmConflicts.fs" />
     <Compile Include="ScmOps.fs" />
+    <Compile Include="ScmReviews.fs" />
     <Compile Include="ScmDetect.fs" />
     <Compile Include="ProgramTypes.fs" />
     <Compile Include="ReferenceNames.fs" />

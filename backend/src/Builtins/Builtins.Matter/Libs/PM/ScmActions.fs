@@ -497,6 +497,45 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
+    { name = fn "scmReviewVerdictSet" 0
+      typeParams = []
+      parameters =
+        [ Param.make "branchId" TUuid "whose item"
+          Param.make "name" TString "the item's name"
+          Param.make "hash" TString "the version judged"
+          Param.make "reviewer" TString "who says so"
+          Param.make "verdict" TString "yes, no or later; empty takes it back"
+          Param.make "note" TString "why, or empty" ]
+      returnType = TUnit
+      description =
+        "Records a reviewer's verdict on one version of a branch's item, replacing theirs on "
+        + "that version. An empty verdict takes it back."
+      fn =
+        (function
+        | exeState,
+          _,
+          _,
+          [| DUuid b
+             DString name
+             DString hash
+             DString reviewer
+             DString verdict
+             DString note |] ->
+          LibDB.ScmReviews.set
+            exeState.store
+            b
+            { name = name
+              hash = hash
+              reviewer = reviewer
+              verdict = verdict
+              note = note }
+          DUnit
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.PackageRead; Effect.PackageWrite ]
+      deprecated = NotDeprecated }
+
+
     { name = fn "scmResolve" 0
       typeParams = []
       parameters =

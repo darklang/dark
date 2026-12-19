@@ -3661,7 +3661,8 @@ test workspaceReviewListsTheReviewRecord =
         tests = [ failed ]
         reach = []
         conflicts = []
-        typeCheck = "checked" }
+        typeCheck = "checked"
+        verdicts = [] }
 
   let screen = Cli.Workspace.reviewChangesFrom(workspaceState(), r)
   let (_, text) =

@@ -138,9 +138,16 @@ let reviewGrouped(changes: List<ReviewChange>): List<ReviewChange> =
 
 
 /// Fold changes caused by dependency updates before grouping tests.
+/// What reviewers said sits above the diff.
 let reviewChangesFrom(state: State, r: Review.Record): List<ReviewChange> =
   Review.listed(r)
-  |> List.map(fun((item, folded)) -> reviewChangeOf(state, item, folded))
+  |> List.map(fun((item, folded)) ->
+    let change = reviewChangeOf(state, item, folded)
+    match Review.said(r.verdicts, item) with
+    | [] -> change
+    | lines ->
+      { change with
+          diff = List.concat(lines |> List.map(fun l -> "  " + l), List.prepend(change.diff, "")) })
   |> reviewGrouped
 
 
