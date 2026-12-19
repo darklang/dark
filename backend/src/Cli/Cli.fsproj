@@ -63,6 +63,9 @@
          method bodies across generic instantiations. -->
     <IlcGenerateStackTraceData>false</IlcGenerateStackTraceData>
     <IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
+    <!-- Dehydrated data is rebuilt on every start: about a seventh of a warm run's
+         instructions, for a few percent of binary size. -->
+    <IlcDehydrate>false</IlcDehydrate>
 
     <!-- We publish these for lots of different runtimes, so leave these empty and
          then specify them in scripts/build/build-release-cli-exes.sh. The
