@@ -29,10 +29,16 @@ let gid(): ID =
 /// marks it, the line goes in bits 37-60 and the column in 21-36, and the low bits stay
 /// random to keep ids unique. Positions past those widths get a plain <fn gid>.
 let gidAt(range: Parser.Range): ID =
-  match Int64.toUInt64(range.start.row), Int64.toUInt64(range.start.column) with
-  | Some(row), Some(column) when row < 16777216 && column < 65536 ->
-    2305843009213693952 + row * 137438953472 + column * 2097152 + UInt64.random(0, 2097151)
-  | _ -> gid()
+  let row = range.start.row
+  let column = range.start.column
+  if row >= 0 && row < 16777216 && column >= 0 && column < 65536 then
+    // all of it fits in an Int64, so only the result is converted
+    let id = 2305843009213693952 + row * 137438953472 + column * 2097152 + Int64.random(0, 2097151)
+    match Int64.toUInt64(id) with
+    | Some(id) -> id
+    | None -> gid()
+  else
+    gid()
 
 
 /// Compute a unique location-based placeholder hash for parsed items.
