@@ -220,6 +220,97 @@ let private runsInProcess
     inProcessMemo[test.hash] <- inProcess
     inProcess
 
+/// The traits a `Pure` builtin picks an impl of at run time, by the type of what it is given:
+/// what runs there is not in the hash of a test that calls it.
+let private traitsPickedBy (builtin : string) : List<string> =
+  match builtin with
+  | "jsonSerialize"
+  | "jsonCheckedSerialize" -> [ PackageRefs.Trait.Stdlib.Json.toJson () ]
+  | "jsonParse" -> [ PackageRefs.Trait.Stdlib.Json.fromJson () ]
+  | _ -> []
+
+// Shared state, like `inProcessMemo`: a test's hash covers everything it reaches.
+let private traitsPickedMemo =
+  System.Collections.Concurrent.ConcurrentDictionary<string, Set<string>>()
+
+/// Notes, for each of <param tests> (analyzed as <param bodies> over <param closure>), the traits
+/// whose impls it can pick at run time (`traitsPickedBy`), anywhere in what it calls.
+let private notePicked
+  (closure : LibExecution.CallGraph.Requirements.Closure)
+  (tests : List<PT.PackageTest.PackageTest>)
+  (bodies : List<LibExecution.CallGraph.Analysis>)
+  : unit =
+  List.iter2
+    (fun (test : PT.PackageTest.PackageTest) (body : LibExecution.CallGraph.Analysis) ->
+      let seen = System.Collections.Generic.HashSet<PT.Hash>()
+      let pending =
+        System.Collections.Generic.Stack<PT.FQFnName.FQFnName>(body.names)
+      let mutable traits = Set.empty
+      while pending.Count > 0 do
+        match pending.Pop() with
+        | PT.FQFnName.Builtin b ->
+          traits <- Set.union traits (Set.ofList (traitsPickedBy b.name))
+        | PT.FQFnName.Package h when seen.Add h ->
+          match Map.tryFind h closure with
+          | Some(_, calls) -> calls.names |> List.iter pending.Push
+          | None -> ()
+        | _ -> ()
+      let (PT.Hash hash) = test.hash
+      traitsPickedMemo[hash] <- traits)
+    tests
+    bodies
+
+/// For each of <param testHashes>, the traits whose impls the test can pick at run time.
+let private traitsPicked
+  (state : ExecutionState)
+  (pm : PT.PackageManager)
+  (testHashes : List<string>)
+  : Map<string, Set<string>> =
+  let tests =
+    testHashes
+    |> List.distinct
+    |> List.filter (fun h -> not (traitsPickedMemo.ContainsKey h))
+    |> List.choose (fun h -> pm.getTest (PT.Hash h))
+  if not tests.IsEmpty then
+    let bodies, closure =
+      PackagePermissions.analyzeExpressions
+        (PackagePermissions.Load.fromStore state.store)
+        (tests |> List.map _.body)
+    notePicked closure tests bodies
+  testHashes
+  |> List.map (fun h ->
+    match traitsPickedMemo.TryGetValue h with
+    | true, traits -> h, traits
+    | _ -> h, Set.empty)
+  |> Map.ofList
+
+/// <param key>, keyed also by the impls on its branch of the traits its test can pick (<param
+/// picked>): adding or changing one is a new key, so a pass stored before is not reused.
+let private withImpls
+  (state : ExecutionState)
+  (picked : Map<string, Set<string>>)
+  (key : LibDB.TestResults.Key)
+  : LibDB.TestResults.Key =
+  match Map.tryFind key.test picked, System.Guid.TryParse key.branch with
+  | Some traits, (true, branch) when not traits.IsEmpty ->
+    let impls =
+      traits
+      |> Set.toList
+      |> List.collect (fun t ->
+        state.fns.implCandidates (LibExecution.Branching.Id branch) (Hash t)
+        |> List.map (fun c ->
+          let (Hash source) = c.source
+          $"{t} {source} {c.stamp}"))
+      |> List.sort
+      |> String.concat "\n"
+    let digest =
+      System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes impls
+      )
+      |> System.Convert.ToHexString
+    { key with runtime = $"{key.runtime} impls {digest.Substring(0, 16)}" }
+  | _ -> key
+
 /// Whether a passing result of each test may be reused: it is provably effect free and every
 /// builtin on the way is `Pure`. Stricter than `runsInProcess`. Anything unknown reruns.
 ///
@@ -234,6 +325,7 @@ let private areCacheSafe
     PackagePermissions.analyzeExpressions
       (PackagePermissions.Load.fromStore state.store)
       (tests |> List.map _.body)
+  notePicked closure tests bodies
   List.map2
     (fun (test : PT.PackageTest.PackageTest) body ->
       inProcessMemo.TryAdd(
@@ -482,6 +574,9 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
           if keys.Length <> keyDvals.Length then
             incorrectArgs ()
           else
+            let picked =
+              traitsPicked exeState (pmOf exeState) (keys |> List.map _.test)
+            let keys = keys |> List.map (withImpls exeState picked)
             let outcomes = LibDB.TestResults.getMany exeState.store keys
             outcomes
             |> List.map (Option.map DString >> Dval.option KTString)
@@ -512,7 +607,11 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
         | exeState, _, _, [| keyDval; DString outcome |] ->
           match resultKeyFromDT keyDval with
           | Some key ->
-            LibDB.TestResults.put exeState.store key outcome
+            let picked = traitsPicked exeState (pmOf exeState) [ key.test ]
+            LibDB.TestResults.put
+              exeState.store
+              (withImpls exeState picked key)
+              outcome
             DUnit
           | None -> incorrectArgs ()
         | _ -> incorrectArgs ())
