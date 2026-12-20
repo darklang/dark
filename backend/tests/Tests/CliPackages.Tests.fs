@@ -467,6 +467,111 @@ let newImplsRerunPasses =
       do! discardAll state
     })
 
+/// A test that only reads packages runs in a worker; its pass is reused while the store holds
+/// the same, and it runs again once anything it could read moves. It reads through a fn value,
+/// which the analysis follows to the fn the test named.
+let storeReadingPassesFollowTheStore =
+  instanceTest
+    "a test that only reads packages is reused until the store moves"
+    (fun state ->
+      task {
+        do! start state
+        let file =
+          System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"dark-store-read-{System.Guid.NewGuid():N}.dark"
+          )
+        System.IO.File.WriteAllText(
+          file,
+          "test missingFnIsNone =\n  [ Darklang.LanguageTools.PackageManager.Function.get ]\n  |> Stdlib.List.map(fun get ->\n    get(\n      Darklang.LanguageTools.ProgramTypes.Hash.Hash(\n        \"0000000000000000000000000000000000000000000000000000000000000000\")))\n  |> Stdlib.Test.equal([ None ])\n"
+        )
+        do! run state [ "import"; file; "Tests.StoreRead" ]
+        System.IO.File.Delete file
+
+        let! _ = summaryOf state [ "test"; "run"; "Tests.StoreRead" ]
+        let! line = summaryOf state [ "test"; "run"; "Tests.StoreRead" ]
+        Expect.equal
+          line
+          "1 test: 1 passed, 0 failed; 0 ran, 1 cached"
+          "the store is the same, so its pass is reused"
+        do! fn state "Tests.StoreRead.other" "(n: Int64) : Int64 = n"
+        let! line = summaryOf state [ "test"; "run"; "Tests.StoreRead" ]
+        Expect.equal
+          line
+          "1 test: 1 passed, 0 failed; 1 ran, 0 cached; 1 isolated"
+          "an edit elsewhere moves the store, so it runs again"
+        let! line = summaryOf state [ "test"; "run"; "Tests.StoreRead" ]
+        Expect.equal
+          line
+          "1 test: 1 passed, 0 failed; 0 ran, 1 cached"
+          "then its new pass is reused"
+        do! discardAll state
+      })
+
+/// A setting can change without an op, so the store's version says nothing about it.
+let settingReadingPassesAlwaysRun =
+  instanceTest "a test that reads a setting is never reused" (fun state ->
+    task {
+      do! start state
+      let file =
+        System.IO.Path.Combine(
+          System.IO.Path.GetTempPath(),
+          $"dark-setting-read-{System.Guid.NewGuid():N}.dark"
+        )
+      System.IO.File.WriteAllText(
+        file,
+        "test unsetIsNone =\n  Darklang.LanguageTools.LocalStore.configGet(\"no.such.setting\")\n  |> Stdlib.Test.equal(None)\n"
+      )
+      do! run state [ "import"; file; "Tests.SettingRead" ]
+      System.IO.File.Delete file
+
+      for _ in 1..2 do
+        do!
+          runsUncached
+            state
+            [ "test"; "run"; "Tests.SettingRead" ]
+            "1 test: 1 passed, 0 failed"
+            "nothing in its key would notice the setting change"
+      do! discardAll state
+    })
+
+/// A fn the test reaches only as a value, called inside a lambda, is part of what its cached pass
+/// depends on: changing it runs the test again.
+let passesThroughFnValuesFollowTheirCode =
+  instanceTest
+    "a change to a fn called only through a lambda reruns the test"
+    (fun state ->
+      task {
+        do! start state
+        let file =
+          System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"dark-fn-value-{System.Guid.NewGuid():N}.dark"
+          )
+        System.IO.File.WriteAllText(
+          file,
+          "let inner(n: Int64): Int64 = n + 1\n\ntest viaLambda =\n  [ inner ]\n  |> Stdlib.List.map(fun f -> f(1))\n  |> Stdlib.Test.equal([ 2 ])\n"
+        )
+        do! run state [ "import"; file; "Tests.FnValue" ]
+        System.IO.File.Delete file
+
+        let! line = summaryOf state [ "test"; "run"; "Tests.FnValue" ]
+        Expect.equal
+          line
+          "1 test: 1 passed, 0 failed; 0 ran, 1 cached"
+          "the import ran it; nothing changed, so its pass is reused"
+        do! fn state "Tests.FnValue.inner" "(n: Int64) : Int64 = (n + 2)"
+        do!
+          showsAll
+            state
+            [ "test"; "run"; "Tests.FnValue" ]
+            [ "FAIL Tests.FnValue.viaLambda"
+              "expected [2], got [3]"
+              "0 passed, 1 failed" ]
+            "the fn the lambda calls changed, so the test runs again"
+        do! discardAll state
+      })
+
 let assertionFailureMessagesAlwaysRun =
   instanceTest
     "assertion failure messages are never cached across a type rename"
@@ -2330,6 +2435,9 @@ let tests : List<Test> =
     passingEqualIsReused
     testsWithoutPurityProofAlwaysRun
     newImplsRerunPasses
+    storeReadingPassesFollowTheStore
+    passesThroughFnValuesFollowTheirCode
+    settingReadingPassesAlwaysRun
     assertionFailureMessagesAlwaysRun
     groupedTestsShowTheirGroup
     tableRowsAreTests

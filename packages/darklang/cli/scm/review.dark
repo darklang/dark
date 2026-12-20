@@ -359,7 +359,7 @@ let runTests(
     let defaults = Packages.Test.defaultRunOptions()
     let options = { defaults with json = true, brief = true }
     let cacheSafe =
-      LanguageTools.PackageManager.Test.areCacheSafe(List.map(tests, fun item -> item.entity.hash))
+      LanguageTools.PackageManager.Test.cacheSafety(List.map(tests, fun item -> item.entity.hash))
 
     let counts =
       LanguageTools.PackageManager.Test.withStoreSnapshot(

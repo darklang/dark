@@ -396,10 +396,21 @@ module Test =
     Builtin.pmTestWithStoreSnapshot(branchId, fun id -> run(Run { id = id, seed = seed }))
 
 
-  /// Conservative proof that a passing result is reusable, one answer per hash,
-  /// in order. Dynamic calls and branch-dependent rendering are not treated as
-  /// cache-safe.
-  let areCacheSafe(hashes: List<ProgramTypes.Hash>): List<Bool> =
+  /// When a stored pass of a test may be reused.
+  type CacheSafety =
+    /// Whenever: the test needs nothing but what its hash covers.
+    | Always
+
+    /// While the store holds the same: all the test does is read packages.
+    | AtStoreVersion
+
+    /// Never: the analysis found another effect, or couldn't follow every call.
+    | Never
+
+
+  /// Conservative answer to when a passing result is reusable, one answer per hash,
+  /// in order. A call through a fn value is followed to the code the test made it from.
+  let cacheSafety(hashes: List<ProgramTypes.Hash>): List<CacheSafety> =
     Builtin.pmTestsAreCacheSafe(hashes)
 
 

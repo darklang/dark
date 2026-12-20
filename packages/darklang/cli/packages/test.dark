@@ -216,11 +216,32 @@ let cacheRuntime(): String =
 /// Only successful ordinary tests are reusable. Branch identity and the
 /// branch's current `Stdlib.Test.Result` binding are part of the key: neither
 /// is covered by the test's content hash. The runtime key covers the build
-/// and the judging code.
+/// and the judging code. A test that only reads packages also keys by
+/// <param storeVersion>.
 type CacheContext =
   { runtime: String
     branch: String
-    resultType: String }
+    resultType: String
+    storeVersion: String }
+
+
+/// The state of the op log, for a test that only reads packages: how many ops it holds, the newest
+/// of them, and the newest commit. The whole log, not one branch's view: a test may read any branch.
+let storeVersion(): String =
+  let filter = SCM.PackageOps.OpFilter.Recent
+  let newestOp =
+    (SCM.PackageOps.query(filter, 1)).ops
+    |> List.head
+    |> Option.map(fun op -> op.id)
+    |> Option.withDefault("")
+
+  let newestCommit =
+    SCM.Commits.recent(1)
+    |> List.head
+    |> Option.map(fun c -> c.hash)
+    |> Option.withDefault("")
+
+  $"{display(SCM.PackageOps.countOf(filter))}:{newestOp}:{newestCommit}"
 
 
 let cacheContext(branchId: Uuid): Option<CacheContext> =
@@ -229,22 +250,31 @@ let cacheContext(branchId: Uuid): Option<CacheContext> =
     CacheContext
       { runtime = cacheRuntime()
         branch = display(branchId)
-        resultType = LanguageTools.ProgramTypes.hashToString(resultType) })
+        resultType = LanguageTools.ProgramTypes.hashToString(resultType)
+        storeVersion = storeVersion() })
 
 
 let resultKey(
   cache: CacheContext,
-  testHash: LanguageTools.ProgramTypes.Hash)
+  testHash: LanguageTools.ProgramTypes.Hash,
+  safety: LanguageTools.PackageManager.Test.CacheSafety)
   : LanguageTools.PackageManager.Test.ResultKey =
   LanguageTools.PackageManager.Test.ResultKey
     { test = LanguageTools.ProgramTypes.hashToString(testHash)
-      runtime = cache.runtime
+      runtime =
+        match safety with
+        | AtStoreVersion -> $"{cache.runtime}@{cache.storeVersion}"
+        | _ -> cache.runtime
       branch = cache.branch
       resultType = cache.resultType }
 
 
-let storedOutcome(cache: CacheContext, testHash: LanguageTools.ProgramTypes.Hash): Option<Outcome> =
-  match LanguageTools.PackageManager.Test.storedResult(resultKey(cache, testHash)) with
+let storedOutcome(
+  cache: CacheContext,
+  testHash: LanguageTools.ProgramTypes.Hash,
+  safety: LanguageTools.PackageManager.Test.CacheSafety)
+  : Option<Outcome> =
+  match LanguageTools.PackageManager.Test.storedResult(resultKey(cache, testHash, safety)) with
   | Some(json) -> Json.parse<Outcome>(json) |> Result.toOption
   | None -> None
 
@@ -252,10 +282,12 @@ let storedOutcome(cache: CacheContext, testHash: LanguageTools.ProgramTypes.Hash
 let storeOutcome(
   cache: CacheContext,
   testHash: LanguageTools.ProgramTypes.Hash,
+  safety: LanguageTools.PackageManager.Test.CacheSafety,
   outcome: Outcome)
   : Unit =
   match Json.checkedSerialize<Outcome>(outcome) with
-  | Ok(json) -> LanguageTools.PackageManager.Test.storeResult(resultKey(cache, testHash), json)
+  | Ok(json) ->
+    LanguageTools.PackageManager.Test.storeResult(resultKey(cache, testHash, safety), json)
   // Not cached: the next run runs the test again.
   | Error(_) -> ()
 
@@ -264,7 +296,9 @@ let storeOutcome(
 /// A failed result is shown in views but is never reused by `dark test run`.
 let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Option<Summary> =
   match cacheContext(branchId) with
-  | Some(cache) -> storedOutcome(cache, testHash) |> Option.map(summary)
+  | Some(cache) ->
+    storedOutcome(cache, testHash, LanguageTools.PackageManager.Test.CacheSafety.Always)
+    |> Option.map(summary)
   | None -> None
 
 
@@ -280,7 +314,9 @@ let lastOutcomes(
     match cacheContext(branchId) with
     | Some(cache) ->
       LanguageTools.PackageManager.Test.storedResults(
-        testHashes |> List.map(fun h -> resultKey(cache, h)))
+        testHashes
+        |> List.map(fun h ->
+          resultKey(cache, h, LanguageTools.PackageManager.Test.CacheSafety.Always)))
       |> List.map(fun stored ->
         stored
         |> Option.andThen(fun json -> Json.parse<Outcome>(json) |> Result.toOption)
@@ -327,11 +363,15 @@ let mayCache(test: LanguageTools.ProgramTypes.PackageTest.PackageTest): Bool =
 
 
 /// <param cacheSafe>: the current cache-safety rule's answer for this test, checked
-/// before reusing or storing a result. A pass is stored only from a run that finished inside
-/// the runner, which stops at any `Impure` builtin; `Stdlib.Test.equal` renders its values
-/// only when they differ, so a passing test using it can still be reused.
-let isCacheable(test: LanguageTools.ProgramTypes.PackageTest.PackageTest, cacheSafe: Bool): Bool =
-  mayCache(test) && cacheSafe
+/// before reusing or storing a result. A pass is reused at any store only from a run that
+/// finished inside the runner, which stops at any `Impure` builtin; `Stdlib.Test.equal` renders
+/// its values only when they differ, so a passing test using it can still be reused. A test
+/// that only reads packages has its pass reused while the store holds the same.
+let isCacheable(
+  test: LanguageTools.ProgramTypes.PackageTest.PackageTest,
+  cacheSafe: LanguageTools.PackageManager.Test.CacheSafety)
+  : Bool =
+  mayCache(test) && cacheSafe != LanguageTools.PackageManager.Test.CacheSafety.Never
 
 
 let printOutcome(name: String, outcome: Outcome): Unit =
@@ -822,7 +862,7 @@ let parseRunOptions(options: RunOptions, args: List<String>): Result<RunOptions,
 type FinishedTest =
   { name: String
     test: LanguageTools.ProgramTypes.PackageTest.PackageTest
-    cacheSafe: Bool
+    cacheSafe: LanguageTools.PackageManager.Test.CacheSafety
     outcome: Outcome
     wasCached: Bool
     inProcess: Bool
@@ -840,11 +880,18 @@ let finishTest(
   if Bool.not(finished.wasCached) then
     match cache, finished.outcome with
     | _, RuntimeFailed(_) -> ()
-    | Some(context), _ when isCacheable(finished.test, finished.cacheSafe) ->
-      storeOutcome(context, finished.test.hash, finished.outcome)
+    | Some(context), _
+      when isCacheable(finished.test, finished.cacheSafe)
+           && (finished.cacheSafe == LanguageTools.PackageManager.Test.CacheSafety.Always
+               || isPassed(finished.outcome)) ->
+      storeOutcome(context, finished.test.hash, finished.cacheSafe, finished.outcome)
     // never reused, so stored even from outside the runner: views show the latest failure
     | Some(context), Failed(_) when mayCache(finished.test) ->
-      storeOutcome(context, finished.test.hash, finished.outcome)
+      storeOutcome(
+        context,
+        finished.test.hash,
+        LanguageTools.PackageManager.Test.CacheSafety.Always,
+        finished.outcome)
     | _ -> ()
 
   let tests =
@@ -897,7 +944,7 @@ let runSelected(
   remaining:
     List<
       (LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest> *
-       Bool)>,
+       LanguageTools.PackageManager.Test.CacheSafety)>,
   running: List<Exec.Handle<FinishedTest>>,
   counts: Counts)
   : Counts =
@@ -909,7 +956,7 @@ let runSelected(
       else
         match cache with
         | Some(context) when mayCache(item.entity) ->
-          match storedOutcome(context, item.entity.hash) with
+          match storedOutcome(context, item.entity.hash, cacheSafe) with
           | Some(outcome) when isPassed(outcome) && isCacheable(item.entity, cacheSafe) ->
             Some(outcome)
           | _ -> None
@@ -946,7 +993,13 @@ let runSelected(
         FinishedTest
           { name = shownName(item)
             test = item.entity
-            cacheSafe = placement == LanguageTools.PackageManager.Test.Placement.Runner
+            cacheSafe =
+              if placement == LanguageTools.PackageManager.Test.Placement.Runner then
+                LanguageTools.PackageManager.Test.CacheSafety.Always
+              else if cacheSafe == LanguageTools.PackageManager.Test.CacheSafety.AtStoreVersion then
+                cacheSafe
+              else
+                LanguageTools.PackageManager.Test.CacheSafety.Never
             outcome = outcome
             wasCached = false
             inProcess = placement != LanguageTools.PackageManager.Test.Placement.Worker
@@ -1103,21 +1156,23 @@ let runCounted(
   : (Counts * Bool) =
   // One analysis for the whole run: the tests share most of what they call.
   let proven =
-    LanguageTools.PackageManager.Test.areCacheSafe(List.map(selected, fun item -> item.entity.hash))
+    LanguageTools.PackageManager.Test.cacheSafety(List.map(selected, fun item -> item.entity.hash))
 
   // Asked again after the run, a test that called an `Impure` builtin answers false.
   let cacheSafe(
     _u: Unit)
     : List<
     (LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest> *
-     Bool)> =
+     LanguageTools.PackageManager.Test.CacheSafety)> =
     List.zipShortest(selected, proven)
     |> List.map(fun((item, safe)) ->
-      (
-        item,
-        safe
-        || LanguageTools.PackageManager.Test.placement(item.entity.hash)
-           == LanguageTools.PackageManager.Test.Placement.Runner))
+      if
+        LanguageTools.PackageManager.Test.placement(item.entity.hash)
+        == LanguageTools.PackageManager.Test.Placement.Runner
+      then
+        (item, LanguageTools.PackageManager.Test.CacheSafety.Always)
+      else
+        (item, safe))
 
   let initial =
     Counts { passed = 0, failed = 0, cached = 0, ran = 0, isolated = 0, timings = [], results = [] }

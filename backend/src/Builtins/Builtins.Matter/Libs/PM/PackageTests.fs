@@ -158,6 +158,52 @@ let private executeWorker
       DTuple(LibExecution.Bytes.newEphemeral bytes, Dval.dint64 (int64 code), [])
   }
 
+/// Whether <param builtin> can hand back code no test wrote: a value of any type while nothing it
+/// is given has a type variable to make it from (`applicableByHash`, `pmEvaluateValue`), or one
+/// its return type says is a fn. A test that reaches one can call code the analysis never saw.
+let private handsBackCode (builtin : BuiltInFn) : bool =
+  let rec variables (t : TypeReference) : List<string> =
+    match t with
+    | TVariable name -> [ name ]
+    | TStream t
+    | TList t -> variables t
+    | TDict(k, v) -> variables k @ variables v
+    | TTuple(a, b, rest) -> (a :: b :: rest) |> List.collect variables
+    | TCustomType(_, args) -> args |> List.collect variables
+    | TFn(args, ret) -> (NEList.toList args @ [ ret ]) |> List.collect variables
+    | _ -> []
+  let rec hasFn (t : TypeReference) : bool =
+    match t with
+    | TFn _ -> true
+    | TStream t
+    | TList t -> hasFn t
+    | TDict(k, v) -> hasFn k || hasFn v
+    | TTuple(a, b, rest) -> List.exists hasFn (a :: b :: rest)
+    | TCustomType(_, args) -> List.exists hasFn args
+    | _ -> false
+  let given =
+    builtin.typeParams
+    @ (builtin.parameters |> List.collect (fun p -> variables p.typ))
+  hasFn builtin.returnType
+  || (List.isEmpty given && not (List.isEmpty (variables builtin.returnType)))
+
+/// The analysis of a test (<param body>, <param closure>), counting a builtin only when
+/// <param admits> takes it. A test takes nothing in, so a call through a fn value calls code the
+/// walk has seen, unless a builtin on the way handed back code of its own: those count as unknown.
+let private testRequirements
+  (admits : BuiltInFn -> bool)
+  (state : ExecutionState)
+  (closure : LibExecution.CallGraph.Requirements.Closure)
+  (body : LibExecution.CallGraph.Analysis)
+  : LibExecution.CallGraph.Requirements.Result =
+  let callEffectsFor (name, version) =
+    let key : FQFnName.Builtin = { name = name; version = version }
+    match state.fns.builtIn.TryGetValue key with
+    | true, builtin when admits builtin && not (handsBackCode builtin) ->
+      Some builtin.callEffects
+    | _ -> None
+  LibExecution.CallGraph.Requirements.forClosedExpression callEffectsFor closure body
+
 /// Whether the analysis of a test's body and everything it calls (<param closure>) is complete
 /// and finds no effect at all (not even the clock), counting a builtin only when <param admits>
 /// takes its `previewable` and as unknown otherwise. The one walk behind running a test
@@ -168,14 +214,67 @@ let private provablyEffectFree
   (closure : LibExecution.CallGraph.Requirements.Closure)
   (body : LibExecution.CallGraph.Analysis)
   : bool =
-  let callEffectsFor (name, version) =
-    let key : FQFnName.Builtin = { name = name; version = version }
-    match state.fns.builtIn.TryGetValue key with
-    | true, builtin when admits builtin.previewable -> Some builtin.callEffects
-    | _ -> None
-  let result =
-    LibExecution.CallGraph.Requirements.forExpression callEffectsFor closure body
+  let result = testRequirements (fun b -> admits b.previewable) state closure body
   result.complete && not (LibExecution.Effects.performsAny result.requiredEffects)
+
+/// The `Impure` builtins whose answer comes from the op log, its commits or the running build and
+/// nothing else, all of which a pass kept at a store version is keyed by. Listed rather than
+/// inferred: `configGet`, `scmBranches` or `cliTerminalSize` read state that moves without an op,
+/// and their declared effects don't tell them apart.
+let private answersFromTheOpLog : Set<string> =
+  set
+    [ "formatterParse"
+      "getAllBuiltinFns"
+      "getAllBuiltinValues"
+      "getBuildHash"
+      "getBuiltinFn"
+      "getRuntimeHash"
+      "parse"
+      "pmBindingsNamed"
+      "pmCallerCounts"
+      "pmDependencyReview"
+      "pmDependents"
+      "pmDocsAt"
+      "pmFind"
+      "pmFindValuesByValueType"
+      "pmGet"
+      "pmGetCurrentDeprecation"
+      "pmGetDeprecationSets"
+      "pmGetFnSignature"
+      "pmImplCandidates"
+      "pmImplPathsBelow"
+      "pmLiveReferenceSources"
+      "pmLocations"
+      "pmNamedReferences"
+      "pmReferenceNameOverrides"
+      "pmResolve"
+      "pmRevisionOperations"
+      "pmSearch"
+      "pmSearchNamesAndHashes"
+      "pmStoredReferenceSnapshots"
+      "scmBindings"
+      "scmCommits"
+      "scmDeps"
+      "scmOps"
+      "toRepr" ]
+
+/// Whether the analysis of a test (<param closure>, <param body>) is complete and finds package
+/// reads and nothing else but raising, through builtins that are `Pure` or answer from the op log:
+/// its pass holds for as long as the log holds the same.
+let private readsOnlyPackages
+  (state : ExecutionState)
+  (closure : LibExecution.CallGraph.Requirements.Closure)
+  (body : LibExecution.CallGraph.Analysis)
+  : bool =
+  let admits (b : BuiltInFn) =
+    b.previewable = Pure || Set.contains b.name.name answersFromTheOpLog
+  let result = testRequirements admits state closure body
+  result.complete
+  && Set.contains LibExecution.Effects.Effect.PackageRead result.requiredEffects
+  && Set.isSubset
+    result.requiredEffects
+    (set
+      [ LibExecution.Effects.Effect.PackageRead; LibExecution.Effects.Effect.Raise ])
 
 /// In the runner, any builtin: one that is `Impure` stops the run before it is called.
 let private inRunner (_ : Previewable) = true
@@ -311,8 +410,10 @@ let private withImpls
     { key with runtime = $"{key.runtime} impls {digest.Substring(0, 16)}" }
   | _ -> key
 
-/// Whether a passing result of each test may be reused: it is provably effect free and every
-/// builtin on the way is `Pure`. Stricter than `runsInProcess`. Anything unknown reruns.
+/// When a passing result of each test may be reused, as the case name of
+/// `LanguageTools.PackageManager.Test.CacheSafety`: `Always` when it is provably effect free and
+/// every builtin on the way is `Pure` (stricter than `runsInProcess`); `AtStoreVersion` when all
+/// it does is read packages; `Never` otherwise. Anything unknown reruns.
 ///
 /// The tests share one closure, so a fn many of them call is analyzed once. The same walk
 /// answers `runsInProcess` for each test, which is kept rather than worked out again when the
@@ -320,7 +421,7 @@ let private withImpls
 let private areCacheSafe
   (state : ExecutionState)
   (tests : List<PT.PackageTest.PackageTest>)
-  : List<bool> =
+  : List<string> =
   let bodies, closure =
     PackagePermissions.analyzeExpressions
       (PackagePermissions.Load.fromStore state.store)
@@ -333,7 +434,9 @@ let private areCacheSafe
         provablyEffectFree inRunner state closure body
       )
       |> ignore<bool>
-      provablyEffectFree reusable state closure body)
+      if provablyEffectFree reusable state closure body then "Always"
+      elif readsOnlyPackages state closure body then "AtStoreVersion"
+      else "Never")
     tests
     bodies
 
@@ -444,6 +547,12 @@ let private executeIsolatedTest
              @ output.cleanupErrors)
         ))
 
+
+/// `LanguageTools.PackageManager.Test.CacheSafety`
+let private cacheSafetyName () =
+  FQTypeName.fqPackage (
+    PackageRefs.Type.LanguageTools.PackageManager.Test.cacheSafety ()
+  )
 
 /// `LanguageTools.PackageManager.Test.Placement`
 let private placementName () =
@@ -626,11 +735,12 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
             "testHashes"
             (TList(TCustomType(NR.ok (PT2DT.Hash.typeName ()), [])))
             "Hashes of the package tests to analyze" ]
-      returnType = TList TBool
+      returnType = TList(TCustomType(NR.ok (cacheSafetyName ()), []))
       description =
-        "Checks each test and the functions it calls to decide whether a cached pass "
-        + "can be reused, one answer per hash, in order. An answer is false if reuse "
-        + "cannot be proved safe."
+        "Checks each test and the functions it calls to decide when a cached pass "
+        + "can be reused, one answer per hash, in order: always, while the store holds "
+        + "the same (a test that only reads packages), or never, when reuse cannot be "
+        + "proved safe."
       fn =
         (function
         | state, _, _, [| DList(_, Items(hashes)) |] ->
@@ -639,11 +749,14 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
           let found = tests |> List.choose (fun test -> test)
           let safe = areCacheSafe state found
           let safe = List.zip (found |> List.map _.hash) safe |> Map.ofList
+          let answer case =
+            DEnum(cacheSafetyName (), cacheSafetyName (), [], case, [])
           tests
           |> List.map (function
-            | Some test -> DBool(Map.find test.hash safe = Some true)
-            | None -> DBool false)
-          |> Dval.list KTBool
+            | Some test ->
+              answer (Map.tryFind test.hash safe |> Option.defaultValue "Never")
+            | None -> answer "Never")
+          |> Dval.list (KTCustomType(cacheSafetyName (), []))
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead ]

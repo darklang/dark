@@ -328,12 +328,14 @@ test failsAfterObservation =
 
     let! safe =
       evalDarkExpr (
-        "Darklang.LanguageTools.PackageManager.Test.areCacheSafe(["
+        "Darklang.LanguageTools.PackageManager.Test.cacheSafety(["
         + $"Darklang.LanguageTools.ProgramTypes.Hash.Hash(\"{countHash}\"), "
         + $"Darklang.LanguageTools.ProgramTypes.Hash.Hash(\"{emptyHash}\")])"
       )
     match safe with
-    | Ok(RT.DList(_, RT.Items([ RT.DBool false; RT.DBool false ]))) -> ()
+    | Ok(RT.DList(_,
+                  RT.Items([ RT.DEnum(_, _, _, "Never", [])
+                             RT.DEnum(_, _, _, "Never", []) ]))) -> ()
     | other ->
       failtest $"test-local observation calls must not reuse cached passes: {other}"
     do! cleanup m
