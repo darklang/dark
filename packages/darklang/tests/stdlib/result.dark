@@ -194,7 +194,7 @@ test mapWithDefault =
       |> Stdlib.Test.equal(7)
 
       Stdlib.Result.mapWithDefault(Error("test1"), Error("test2"), fun x ->
-        x + 1)
+        Ok(x + 1))
       |> Stdlib.Test.equal(Error("test2")) ])
 
 

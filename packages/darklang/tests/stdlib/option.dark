@@ -205,10 +205,10 @@ test mapWithDefault =
       Stdlib.Option.mapWithDefault(None, 6, fun x -> x + 1)
       |> Stdlib.Test.equal(6)
 
-      Stdlib.Option.mapWithDefault(Some(5), None, fun x -> x + 1)
-      |> Stdlib.Test.equal(6)
+      Stdlib.Option.mapWithDefault(Some(5), None, fun x -> Some(x + 1))
+      |> Stdlib.Test.equal(Some(6))
 
-      Stdlib.Option.mapWithDefault(None, None, fun x -> x + 1)
+      Stdlib.Option.mapWithDefault(None, None, fun x -> Some(x + 1))
       |> Stdlib.Test.equal(None) ])
 
 
