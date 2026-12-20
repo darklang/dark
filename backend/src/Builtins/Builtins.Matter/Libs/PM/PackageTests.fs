@@ -217,15 +217,58 @@ let private provablyEffectFree
   let result = testRequirements (fun b -> admits b.previewable) state closure body
   result.complete && not (LibExecution.Effects.performsAny result.requiredEffects)
 
+/// The `Impure` builtins whose answer comes from the op log, its commits or the running build and
+/// nothing else, all of which a pass kept at a store version is keyed by. Listed rather than
+/// inferred: `configGet`, `scmBranches` or `cliTerminalSize` read state that moves without an op,
+/// and their declared effects don't tell them apart.
+let private answersFromTheOpLog : Set<string> =
+  set
+    [ "formatterParse"
+      "getAllBuiltinFns"
+      "getAllBuiltinValues"
+      "getBuildHash"
+      "getBuiltinFn"
+      "getRuntimeHash"
+      "parse"
+      "pmBindingsNamed"
+      "pmCallerCounts"
+      "pmDependencyReview"
+      "pmDependents"
+      "pmDocsAt"
+      "pmFind"
+      "pmFindValuesByValueType"
+      "pmGet"
+      "pmGetCurrentDeprecation"
+      "pmGetDeprecationSets"
+      "pmGetFnSignature"
+      "pmImplCandidates"
+      "pmImplPathsBelow"
+      "pmLiveReferenceSources"
+      "pmLocations"
+      "pmNamedReferences"
+      "pmReferenceNameOverrides"
+      "pmResolve"
+      "pmRevisionOperations"
+      "pmSearch"
+      "pmSearchNamesAndHashes"
+      "pmStoredReferenceSnapshots"
+      "scmBindings"
+      "scmCommits"
+      "scmDeps"
+      "scmOps"
+      "toRepr" ]
+
 /// Whether the analysis of a test (<param closure>, <param body>) is complete and finds package
-/// reads and nothing else but raising. Any builtin counts, `Impure` ones too: everything such a
-/// test can see is in the store, so its pass holds for as long as the store holds the same.
+/// reads and nothing else but raising, through builtins that are `Pure` or answer from the op log:
+/// its pass holds for as long as the log holds the same.
 let private readsOnlyPackages
   (state : ExecutionState)
   (closure : LibExecution.CallGraph.Requirements.Closure)
   (body : LibExecution.CallGraph.Analysis)
   : bool =
-  let result = testRequirements (fun _ -> true) state closure body
+  let admits (b : BuiltInFn) =
+    b.previewable = Pure || Set.contains b.name.name answersFromTheOpLog
+  let result = testRequirements admits state closure body
   result.complete
   && Set.contains LibExecution.Effects.Effect.PackageRead result.requiredEffects
   && Set.isSubset

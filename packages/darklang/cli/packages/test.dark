@@ -225,23 +225,23 @@ type CacheContext =
     storeVersion: String }
 
 
-/// What <param branchId> sees of the store, as far as a test that only reads packages can
-/// tell: how many ops it sees, the newest of them, and the newest commit. A write such a test
-/// could read moves one of them.
-let storeVersion(branchId: Uuid): String =
-  let filter = SCM.PackageOps.OpFilter.Visible(branchId)
-  let count = (SCM.PackageOps.query(filter, 0)).total
+/// The state of the op log, for a test that only reads packages: how many ops it holds, the newest
+/// of them, and the newest commit. The whole log, not one branch's view: a test may read any branch.
+let storeVersion(): String =
+  let filter = SCM.PackageOps.OpFilter.Recent
   let newestOp =
     (SCM.PackageOps.query(filter, 1)).ops
     |> List.head
     |> Option.map(fun op -> op.id)
     |> Option.withDefault("")
+
   let newestCommit =
     SCM.Commits.recent(1)
     |> List.head
     |> Option.map(fun c -> c.hash)
     |> Option.withDefault("")
-  $"{display(count)}:{newestOp}:{newestCommit}"
+
+  $"{display(SCM.PackageOps.countOf(filter))}:{newestOp}:{newestCommit}"
 
 
 let cacheContext(branchId: Uuid): Option<CacheContext> =
@@ -251,7 +251,7 @@ let cacheContext(branchId: Uuid): Option<CacheContext> =
       { runtime = cacheRuntime()
         branch = display(branchId)
         resultType = LanguageTools.ProgramTypes.hashToString(resultType)
-        storeVersion = storeVersion(branchId) })
+        storeVersion = storeVersion() })
 
 
 let resultKey(
@@ -880,11 +880,10 @@ let finishTest(
   if Bool.not(finished.wasCached) then
     match cache, finished.outcome with
     | _, RuntimeFailed(_) -> ()
-    | Some(context), _ when
-      isCacheable(finished.test, finished.cacheSafe)
-      && (finished.cacheSafe == LanguageTools.PackageManager.Test.CacheSafety.Always
-          || isPassed(finished.outcome))
-      ->
+    | Some(context), _
+      when isCacheable(finished.test, finished.cacheSafe)
+           && (finished.cacheSafe == LanguageTools.PackageManager.Test.CacheSafety.Always
+               || isPassed(finished.outcome)) ->
       storeOutcome(context, finished.test.hash, finished.cacheSafe, finished.outcome)
     // never reused, so stored even from outside the runner: views show the latest failure
     | Some(context), Failed(_) when mayCache(finished.test) ->
@@ -892,8 +891,7 @@ let finishTest(
         context,
         finished.test.hash,
         LanguageTools.PackageManager.Test.CacheSafety.Always,
-        finished.outcome
-      )
+        finished.outcome)
     | _ -> ()
 
   let tests =

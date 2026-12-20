@@ -508,6 +508,33 @@ let storeReadingPassesFollowTheStore =
         do! discardAll state
       })
 
+/// A setting can change without an op, so the store's version says nothing about it.
+let settingReadingPassesAlwaysRun =
+  instanceTest "a test that reads a setting is never reused" (fun state ->
+    task {
+      do! start state
+      let file =
+        System.IO.Path.Combine(
+          System.IO.Path.GetTempPath(),
+          $"dark-setting-read-{System.Guid.NewGuid():N}.dark"
+        )
+      System.IO.File.WriteAllText(
+        file,
+        "test unsetIsNone =\n  Darklang.LanguageTools.LocalStore.configGet(\"no.such.setting\")\n  |> Stdlib.Test.equal(None)\n"
+      )
+      do! run state [ "import"; file; "Tests.SettingRead" ]
+      System.IO.File.Delete file
+
+      for _ in 1..2 do
+        do!
+          runsUncached
+            state
+            [ "test"; "run"; "Tests.SettingRead" ]
+            "1 test: 1 passed, 0 failed"
+            "nothing in its key would notice the setting change"
+      do! discardAll state
+    })
+
 /// A fn the test reaches only as a value, called inside a lambda, is part of what its cached pass
 /// depends on: changing it runs the test again.
 let passesThroughFnValuesFollowTheirCode =
@@ -2410,6 +2437,7 @@ let tests : List<Test> =
     newImplsRerunPasses
     storeReadingPassesFollowTheStore
     passesThroughFnValuesFollowTheirCode
+    settingReadingPassesAlwaysRun
     assertionFailureMessagesAlwaysRun
     groupedTestsShowTheirGroup
     tableRowsAreTests
