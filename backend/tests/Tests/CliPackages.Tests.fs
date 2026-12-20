@@ -429,6 +429,44 @@ let testsWithoutPurityProofAlwaysRun =
       do! discardAll state
     })
 
+/// `Json.serialize` picks a type's `ToJson` impl when it runs, so the impl is not in the hash of a
+/// test that serializes the type: adding one runs the test again.
+let newImplsRerunPasses =
+  instanceTest "a new impl a test's serialize can pick reruns the test" (fun state ->
+    task {
+      do! start state
+      let importText (text : string) =
+        task {
+          let file =
+            System.IO.Path.Combine(
+              System.IO.Path.GetTempPath(),
+              $"dark-impl-pick-{System.Guid.NewGuid():N}.dark"
+            )
+          System.IO.File.WriteAllText(file, text)
+          do! run state [ "import"; file; "Tests.ImplPick" ]
+          System.IO.File.Delete file
+        }
+      do!
+        importText
+          "type PickedTemp =\n  { pickedTempK: Float64 }\n\ntest written =\n  Stdlib.Json.serialize<PickedTemp>(PickedTemp { pickedTempK = 21.5 })\n  |> Stdlib.Test.equal(\"{\\\"pickedTempK\\\":21.5}\")\n"
+
+      let! line = summaryOf state [ "test"; "run"; "Tests.ImplPick" ]
+      Expect.equal
+        line
+        "1 test: 1 passed, 0 failed; 0 ran, 1 cached"
+        "the import ran it; nothing changed, so its pass is reused"
+      do!
+        importText
+          "impl Stdlib.Json.ToJson for PickedTemp =\n  let toJson(c: PickedTemp): Stdlib.AltJson.Json =\n    Stdlib.AltJson.Json.String(Stdlib.display(c.pickedTempK) + \"K\")\n"
+      do!
+        showsAll
+          state
+          [ "test"; "run"; "Tests.ImplPick" ]
+          [ "FAIL Tests.ImplPick.written"; "0 passed, 1 failed" ]
+          "serialize now picks the new impl, so the test runs again"
+      do! discardAll state
+    })
+
 let assertionFailureMessagesAlwaysRun =
   instanceTest
     "assertion failure messages are never cached across a type rename"
@@ -2291,6 +2329,7 @@ let tests : List<Test> =
     cachedPassesStayOnTheirBranch
     passingEqualIsReused
     testsWithoutPurityProofAlwaysRun
+    newImplsRerunPasses
     assertionFailureMessagesAlwaysRun
     groupedTestsShowTheirGroup
     tableRowsAreTests
