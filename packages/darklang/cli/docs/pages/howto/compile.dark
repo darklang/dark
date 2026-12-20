@@ -69,6 +69,28 @@ the run directory, with one slice per read of stdin. `scripts/perf/fnprofile`
 reads the file. Function names include any type arguments the compiler
 specialized, as in `List.__map_i64_i64`.
 
+## Compile only code that can't raise
+
+`--checked` compiles a function only when nothing it reaches can stop it with
+a runtime error: every function type-checks, every `match` has a case for
+every value, and no call may raise. Otherwise it lists each spot and its fix:
+
+```text
+$ dark fn Me.first '(args: List<String>): Int64 =
+  match List.head(args) with
+  | Some(word) -> 100 / String.length(word)'
+$ dark compile Me.first --checked
+error: Me.first isn't compiled with --checked: 2 spots may raise.
+  Me.first, line 2, column 3: `match List.head(args)` misses None.
+    Add a `| None ->` case, or `| _ ->`.
+  Me.first, line 3, column 19: `100 / String.length(word)` may raise.
+    Use Int64.checkedDivide and handle its Result.
+Without --checked it compiles, and raises if it reaches one.
+```
+
+What it found about each function is kept by its hash, so a second
+`--checked` compile checks only code that changed.
+
 ## What an executable can do
 
 An executable can read stdin, write to the terminal, read the clock, and use

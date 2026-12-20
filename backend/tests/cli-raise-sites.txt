@@ -13,12 +13,12 @@
 1 Darklang.Cli.Compile.checkJsonLines Darklang.Stdlib.Json.serialize
 1 Darklang.Cli.Compile.executable Darklang.Stdlib.Cli.Dir.exists
 1 Darklang.Cli.Compile.executable Darklang.Stdlib.Cli.File.copy
+1 Darklang.Cli.Compile.readKept Darklang.Stdlib.Cli.File.readText
 1 Darklang.Cli.Compile.sayAbout Darklang.Stdlib.Cli.File.readBytes
 1 Darklang.Cli.Compile.startServer Darklang.Stdlib.Exec.awaitWithin
-1 Darklang.Cli.Compile.typeErrors Darklang.Stdlib.Cli.File.readText
-1 Darklang.Cli.Compile.typeErrors Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Compile.waitShowingProgress Darklang.Stdlib.Exec.await
 1 Darklang.Cli.Compile.waitShowingProgress Darklang.Stdlib.Exec.awaitWithin
+1 Darklang.Cli.Compile.writeKept Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Completion.addSlashToDirectories Darklang.Stdlib.Cli.Dir.exists
 1 Darklang.Cli.Completion.completeFilesystemPath Darklang.Stdlib.Cli.Dir.exists
 3 Darklang.Cli.Completion.completeFilesystemPath Darklang.Stdlib.Cli.Dir.list

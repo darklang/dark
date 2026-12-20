@@ -58,6 +58,23 @@ module Fixtures =
       List.fold(List.range(0, 20), x, fun(a, y) -> (a * 31 + y) % 1000003))
 
 
+/// Programs for `compile --checked`: two it refuses, and one it takes.
+module Checked =
+  let missesACase(args: List<String>): Int64 =
+    match List.head(args) with
+    | Some(word) -> String.length(word)
+
+
+  let unwraps(args: List<String>): Int64 =
+    String.length(Builtin.unwrap(List.head(args)))
+
+
+  let handlesEverything(args: List<String>): Int64 =
+    match List.head(args) with
+    | Some(word) -> String.length(word)
+    | None -> 0
+
+
 /// Fns that only an instance can run.
 module StoreOnly =
   let findsMap(): Bool =
@@ -350,9 +367,19 @@ test noOutputKeepsItInTheCacheOnly =
   [ Cli.Compile.parse([ "Me.Tools.wc" ])
     Cli.Compile.parse([ "Me.Tools.wc", "-o", "bin/wc" ]) ]
   |> Test.equal(
-    [ Ok(Cli.Compile.Request.Executable("Me.Tools.wc", None, false))
+    [ Ok(
+        Cli.Compile.Request.Executable(
+          "Me.Tools.wc",
+          None,
+          false,
+          Cli.Compile.Raising.MayRaise))
+
       Ok(
-        Cli.Compile.Request.Executable("Me.Tools.wc", Some("bin/wc"), false)) ])
+        Cli.Compile.Request.Executable(
+          "Me.Tools.wc",
+          Some("bin/wc"),
+          false,
+          Cli.Compile.Raising.MayRaise)) ])
 
 
 test profileGoesAnywhereAfterTheFn =
@@ -360,8 +387,45 @@ test profileGoesAnywhereAfterTheFn =
     Cli.Compile.parse([ "Me.Tools.wc", "--profile", "-o", "bin/wc" ])
     Cli.Compile.parse([ "--profile" ]) ]
   |> Test.equal(
-    [ Ok(Cli.Compile.Request.Executable("Me.Tools.wc", None, true))
-      Ok(Cli.Compile.Request.Executable("Me.Tools.wc", Some("bin/wc"), true))
+    [ Ok(
+        Cli.Compile.Request.Executable(
+          "Me.Tools.wc",
+          None,
+          true,
+          Cli.Compile.Raising.MayRaise))
+
+      Ok(
+        Cli.Compile.Request.Executable(
+          "Me.Tools.wc",
+          Some("bin/wc"),
+          true,
+          Cli.Compile.Raising.MayRaise))
+
+      Error(Cli.Compile.usage) ])
+
+
+test checkedGoesAnywhereAfterTheFn =
+  [ Cli.Compile.parse([ "Me.Tools.wc", "--checked" ])
+
+    Cli.Compile.parse(
+      [ "Me.Tools.wc", "--checked", "-o", "bin/wc", "--profile" ])
+
+    Cli.Compile.parse([ "--checked" ]) ]
+  |> Test.equal(
+    [ Ok(
+        Cli.Compile.Request.Executable(
+          "Me.Tools.wc",
+          None,
+          false,
+          Cli.Compile.Raising.NeverRaises))
+
+      Ok(
+        Cli.Compile.Request.Executable(
+          "Me.Tools.wc",
+          Some("bin/wc"),
+          true,
+          Cli.Compile.Raising.NeverRaises))
+
       Error(Cli.Compile.usage) ])
 
 
@@ -656,6 +720,7 @@ let withKeptHello(
         name,
         output,
         None,
+        Cli.Compile.Raising.MayRaise,
         0)
 
     let copied =
@@ -1003,3 +1068,147 @@ test bakingFollowsTheCostRule =
     Compiler.PackageServer.bakes(1000000, 1048576)
     Compiler.PackageServer.bakes(999999, 1048576) ]
   |> Test.equal([ true, false, true, false ])
+
+
+let checkedSpots(name: String): List<Cli.Compile.Spot> =
+  Cli.Compile.checkedSpots(
+    SCM.Branch.mainBranchId,
+    fnHash($"Darklang.Cli.Compile.Tests.Checked.{name}"))
+
+
+test checkedRefusesAMatchThatMissesACase =
+  checkedSpots("missesACase")
+  |> Test.equal(
+    [ Cli.Compile.Spot
+        { fn = "Cli.Compile.Tests.Checked.missesACase"
+          at = ""
+          why = "`match List.head(args)` misses None"
+          fix = "Add a `| None ->` case, or `| _ ->`." } ])
+
+
+test checkedRefusesACallThatMayRaise =
+  checkedSpots("unwraps")
+  |> Test.equal(
+    [ Cli.Compile.Spot
+        { fn = "Cli.Compile.Tests.Checked.unwraps"
+          at = ""
+          why = "`Builtin.unwrap(List.head(args))` may raise"
+          fix =
+            "Handle the case it raises on first, or call a fn that returns a Result." } ])
+
+
+test checkedTakesAFnThatCannotRaise =
+  checkedSpots("handlesEverything") |> Test.equal([])
+
+
+test checkedSaysEachSpotAndItsFix =
+  let name = "Darklang.Cli.Compile.Tests.Checked.missesACase"
+  Cli.Compile.executable(
+    SCM.Branch.mainBranchId,
+    None,
+    name,
+    None,
+    None,
+    Cli.Compile.Raising.NeverRaises,
+    0)
+  |> Result.mapError(String.splitOnNewline)
+  |> Test.equal(
+    Error(
+      [ $"{name} isn't compiled with --checked: 1 spot may raise."
+        "  Cli.Compile.Tests.Checked.missesACase: `match List.head(args)` misses None."
+        "    Add a `| None ->` case, or `| _ ->`."
+        "Without --checked it compiles, and raises if it reaches one." ]))
+
+
+test checkedRefusalExitsWith1 = Cli.Tests.Instance.withInstance(fun i ->
+  let _ =
+    Cli.Tests.Instance.ran(
+      i,
+      [ "fn"
+        "Me.Checked.first"
+        "(args: List<String>): Int64 =\nmatch List.head(args) with\n| Some(w) -> String.length(w)" ])
+
+  let _ =
+    Cli.Tests.Instance.ran(
+      i,
+      [ "fn"
+        "Me.Checked.second"
+        "(args: List<String>): Int64 =\n  Builtin.unwrap(Int64.parse(\"5\"))" ])
+
+  let (_, second) =
+    Cli.Tests.Instance.ran(i, [ "compile", "--checked", "Me.Checked.second" ])
+
+  let (code, out) =
+    Cli.Tests.Instance.ran(i, [ "compile", "--checked", "Me.Checked.first" ])
+
+  Test.all(
+    [ code |> Test.equal(1)
+      Cli.Tests.Instance.says(
+        out,
+        "error: Me.Checked.first isn't compiled with --checked: 1 spot may raise.",
+        "the refusal is an error")
+
+      Cli.Tests.Instance.says(
+        out,
+        "  Me.Checked.first: `match List.head(args)` misses None.",
+        "the spot is named")
+
+      Cli.Tests.Instance.says(
+        second,
+        "  Me.Checked.second, line 2, column 3: `Builtin.unwrap(Int64.parse(\"5\"))` may raise.",
+        "the call says where it is") ]))
+
+
+test checkedSpotsAreKeptByHash =
+  let hash = fnHash("Darklang.Cli.Compile.Tests.Checked.unwraps")
+  let _ = Cli.Compile.raiseSites(hash)
+  Cli.File.readText(Compiler.Builds.path("raises", []))
+  |> Result.toOption
+  |> Option.map(fun text -> String.contains(text, hash))
+  |> Test.equal(Some(true))
+
+
+/// <fn Cli.Compile.executable> with `--checked` and `-o` <param file>, with a build of
+/// <param name> already kept, so no compiler runs: the exit code and stdout, or why not, and
+/// what <param file> holds after.
+let checkedTo(
+  name: String,
+  file: String)
+  : (Result<(UInt8 * String), String> * Option<String>) =
+  let full = $"Darklang.Cli.Compile.Tests.Checked.{name}"
+  let result =
+    Cli.Compile.entry(SCM.Branch.mainBranchId, full)
+    |> Result.andThen(fun found ->
+      let parts = Cli.Compile.executableParts(found.hash, "")
+      let kept = Compiler.Builds.path(name, parts)
+      Compiler.Builds.ensureDirectory()
+      let _ = Cli.File.writeText(kept, "kept")
+      Compiler.Builds.recordAbout(kept, Compiler.Builds.key(parts), [])
+      let result =
+        Cli.Compile.executable(
+          SCM.Branch.mainBranchId,
+          None,
+          full,
+          Some(file),
+          None,
+          Cli.Compile.Raising.NeverRaises,
+          0)
+
+      let _ = Cli.File.delete(kept)
+      result |> Result.map(fun o -> (o.exitCode, o.stdout)))
+
+  (result, Cli.File.readText(file) |> Result.toOption)
+
+
+test checkedWritesTheFileItIsGiven =
+  Cli.Dir.withTemp(fun dir ->
+    checkedTo("handlesEverything", $"{dir}/he")
+    == (Ok((0, $"{dir}/he\n")), Some("kept")))
+  |> Test.equal(Ok(true))
+
+
+test checkedWritesNothingWhenItRefuses =
+  Cli.Dir.withTemp(fun dir ->
+    let (result, written) = checkedTo("missesACase", $"{dir}/m")
+    (Result.isError(result), written))
+  |> Test.equal(Ok((true, None)))
