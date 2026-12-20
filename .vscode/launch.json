@@ -6,6 +6,7 @@
       "name": "Run the VS Code extension",
       "type": "extensionHost",
       "request": "launch",
+      "preLaunchTask": "Build the VS Code extension",
       "args": ["--extensionDevelopmentPath=${workspaceFolder}/vscode-extension"],
       "outFiles": ["${workspaceFolder}/vscode-extension/out/**/*.js"]
     }

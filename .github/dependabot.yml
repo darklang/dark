@@ -7,15 +7,9 @@ updates:
       interval: daily
     open-pull-requests-limit: 10
 
-  # The only npm manifests are under later/, which is neither built nor shipped. Security
-  # updates ignored the ignore-all under a "/later/**" glob, so the directories are named and
-  # later/ is excluded outright.
+  # The VS Code extension. Version bumps are ignored; security updates still come.
   - package-ecosystem: npm
-    directories:
-      - "/later/vscode-extension"
-      - "/later/vscode-extension/client"
-    exclude-paths:
-      - "later/**"
+    directory: "/vscode-extension"
     schedule:
       interval: weekly
     ignore:

@@ -121,6 +121,13 @@ export function activate(context: vscode.ExtensionContext) {
       const message = await vscode.window.showInputBox({ prompt: "What the commit does" });
       if (message) inTerminal(["commit", message]);
     }],
+    ["Rebase on its parent", () => inTerminal(["rebase"])],
+    ["Merge into its parent", () => inTerminal(["merge"])],
+    ["Rename a branch…", async () => {
+      const b = await pickBranch(client);
+      const name = b && (await vscode.window.showInputBox({ prompt: `A new name for ${b}` }));
+      if (b && name) inTerminal(["branch", "rename", b, name]);
+    }],
     ["Status", () => inTerminal(["status"])],
     ["Log", () => inTerminal(["log"])],
     ["Discard the draft…", () => inTerminal(["discard"])],

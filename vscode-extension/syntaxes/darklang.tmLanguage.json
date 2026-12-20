@@ -36,8 +36,12 @@
     "keywords": {
       "patterns": [
         {
+          "name": "keyword.operator.word.darklang",
+          "match": "\\b(and|or)\\b"
+        },
+        {
           "name": "keyword.control.darklang",
-          "match": "\\b(let|val|if|then|else|type|trait|impl|for|match|with|fun|when|as|module|test)\\b"
+          "match": "\\b(let|val|in|if|then|elif|else|type|trait|impl|for|match|with|of|fun|when|as|module|test)\\b"
         },
         { "name": "constant.language.darklang", "match": "\\b(true|false)\\b" },
         { "name": "keyword.operator.darklang", "match": "\\|>|->|==|!=|<=|>=|&&|\\|\\||\\+\\+|\\.\\.\\." }
