@@ -530,6 +530,49 @@ let private liveInLayer
     pLoc cmd location
     layerParams cmd layer)
 
+/// The stamp of the last edit <param layer>'s live row at <param location> carries
+/// (`Layers.editStamp`).
+let private liveEditInLayer
+  (ctx : Ctx)
+  (layer : Layers.Layer)
+  (location : PT.ItemLocation)
+  : string =
+  textOption
+    ctx
+    ("SELECT "
+     + Layers.editStamp "l"
+     + " FROM locations l
+         WHERE owner = $owner AND modules = $modules AND name = $name
+           AND branch_id = $branch AND draft = $draft AND live = 1")
+    (fun cmd ->
+      pLoc cmd location
+      layerParams cmd layer)
+  |> Option.defaultValue ""
+
+/// `Layers.editStamp` of a naming not in `locations` yet.
+let private editStampOf
+  (ctx : Ctx)
+  (location : PT.ItemLocation)
+  (source : string)
+  (previous : Option<string>)
+  (ts : string)
+  : string =
+  if source <> "propagation" then
+    ts
+  else
+    textOption
+      ctx
+      ("SELECT "
+       + Layers.editStamp "l"
+       + " FROM (SELECT $owner AS owner, $modules AS modules, $name AS name, $source AS source,
+                        $previous AS previous, $ts AS origin_ts) l")
+      (fun cmd ->
+        pLoc cmd location
+        p cmd "$source" source
+        pOpt cmd "$previous" previous
+        p cmd "$ts" ts)
+    |> Option.defaultValue ts
+
 /// Write a row into <param layer> at <param location>: the layer's live row there, or, when
 /// <param live> is false, one that lost to a newer row and is kept for when that one leaves the
 /// layer (a commit, a discard). <param itemHash> "" for a removal.
@@ -568,8 +611,11 @@ let private writeName
 /// holds there is newer.
 ///
 /// Last-writer-wins by the ops' own stamps (`LibExecution.Lww`, shared with conflict detection), so
-/// a merge folding a branch's older edit over the parent's newer one keeps the newer one. A removal
-/// in the layer beats a binding only when it is strictly later.
+/// a merge folding a branch's older edit over the parent's newer one keeps the newer one. The stamp
+/// is the last edit's: a version that only followed a change is as new as the edit it carries, and
+/// is the newer of two that carry the same one. So an edit beats a version that only followed, and
+/// never an edit made after it that then followed something. A removal in the layer beats a binding
+/// only when it is strictly later.
 let private applySetName
   (ctx : Ctx)
   (layer : Layers.Layer)
@@ -594,9 +640,19 @@ let private applySetName
   let live =
     match current, row.ts with
     | Some("", Some removedTs), Some t ->
-      Some(not (Lww.unbindBeatsBinding removedTs t))
+      let edit = editStampOf ctx location source previousHash t
+      Some(not (Lww.unbindBeatsBinding removedTs edit))
     | Some(curHash, Some curTs), Some t when curHash <> itemHashStr ->
-      Some(not (Lww.isStale t itemHashStr curTs curHash))
+      // made on top of the live one, the usual case: newer whatever it carries
+      if previousHash = Some curHash && t > curTs then
+        Some true
+      else
+        let edit = editStampOf ctx location source previousHash t
+        let curEdit = liveEditInLayer ctx layer location
+        if edit <> curEdit then
+          Some(edit > curEdit)
+        else
+          Some(not (Lww.isStale t itemHashStr curTs curHash))
     | Some(curHash, Some curTs), Some t when curHash = itemHashStr ->
       if t >= curTs then None else Some true
     | _ -> Some true
@@ -630,8 +686,8 @@ let private applyUnbind
   let current = liveInLayer ctx layer location
   let isStale =
     match current, row.ts with
-    | Some(h, Some curTs), Some t when h <> "" ->
-      not (Lww.unbindBeatsBinding t curTs)
+    | Some(h, Some _), Some t when h <> "" ->
+      not (Lww.unbindBeatsBinding t (liveEditInLayer ctx layer location))
     | _ -> false
 
   let kind = kindInView store ctx layer.branch location

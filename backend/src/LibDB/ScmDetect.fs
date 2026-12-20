@@ -212,6 +212,12 @@ let detect
     | _ -> None)
 
 
+/// What gets recorded of <param conflicts>: not an edit kept over a version that only followed a
+/// change. Nobody chose that version, so there is nothing to settle.
+let recordable (conflicts : List<Conflict>) : List<Conflict> =
+  conflicts |> List.filter (fun c -> c.reason <> "edit-over-followed")
+
+
 /// A removal that arrives for a name you have SINCE edited. A removal of exactly what you hold
 /// records nothing. A binding beats a removal on an exact stamp tie (`Lww.unbindBeatsBinding`).
 let detectRemovals

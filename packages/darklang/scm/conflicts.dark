@@ -311,15 +311,22 @@ let pending(branchId: Uuid): List<Conflict> =
   let recorded = query(ConflictFilter.Pending(branchId)) |> List.map(conflictFromRow)
 
   // A conflict whose name has since been bound to something that is NEITHER candidate was settled by
-  // events, not by a person: an override's cascade repointed the callers, or a later edit moved on. Left
-  // pending it asks for a choice between two versions nobody runs any more. Settled here, at the point
-  // it is noticed, and recorded under what superseded it.
+  // events, not by a person: a later edit moved on. Left pending it asks for a choice between two
+  // versions nobody runs any more. Settled here, at the point it is noticed, and recorded under what
+  // superseded it. A version that only followed a change is still the candidate it carries.
+  let names =
+    recorded
+    |> List.filter(fun c -> aboutABinding(c.kind))
+    |> List.map(fun c -> (c.owner, c.modules, c.name))
+    |> List.unique
+
   let liveByName =
-    PackageOps.liveBindingsFor(
-      branchId,
-      recorded
-      |> List.filter(fun c -> aboutABinding(c.kind))
-      |> List.map(fun c -> Deps.locationOf(c.owner, c.modules, c.name)))
+    if List.isEmpty(names) then
+      Dict {}
+    else
+      Bindings.query(Bindings.BindingFilter.At(branchId, names))
+      |> List.map(fun row -> (bindingKey(row.owner, row.modules, row.name), row))
+      |> Dict.fromEntries
 
   recorded
   |> List.filter(fun c ->
@@ -332,7 +339,11 @@ let pending(branchId: Uuid): List<Conflict> =
     else
       match Dict.get(liveByName, bindingKey(c.owner, c.modules, c.name)) with
       | Some(live) ->
-        let stillACandidate = c.candidates |> List.any(fun cand -> cand.hash == live.hash)
+        let stillACandidate =
+          c.candidates
+          |> List.any(fun cand ->
+            cand.hash == live.hash || live.followed && cand.originTs == live.editedTs)
+
         if stillACandidate then
           true
         else

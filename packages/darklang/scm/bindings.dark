@@ -68,8 +68,15 @@ type BindingRow =
     /// The `origin_ts` of the op that bound it; "" when none was recorded.
     originTs: String
 
+    /// The `origin_ts` of the last edit it carries: its own, or, when `followed`, that of the edit it
+    /// follows. "" where the filter doesn't fill `followed`.
+    editedTs: String
+
     /// The hash this binding replaced, when the op said.
-    previous: Option<String> }
+    previous: Option<String>
+
+    /// Propagation wrote it: it followed a change to something it uses, nobody edited it.
+    followed: Bool }
 
 
 /// The bindings <param f> asks for.

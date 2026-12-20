@@ -1,0 +1,183 @@
+/// Edits made apart, on a branch and on main or on two branches: each is in force once they meet, or on record as
+/// a conflict. `f` calls `g` and `h` calls `f`, so an edit of one makes the next follow.
+///
+/// Part of `Darklang.Cli.Tests`.
+module Darklang.Cli.Tests.EditsMeet
+
+let fn(i: Instance.T, name: String, body: String): Unit =
+  let _ = Instance.run(i, [ "fn", $"Me.Meet.{name}", $"(): Int64 = {body}" ])
+  ()
+
+
+let commit(i: Instance.T, message: String): Unit =
+  let _ = Instance.run(i, [ "commit", message, "--yes" ])
+  ()
+
+
+let value(i: Instance.T, name: String): String =
+  Instance.output(i, [ "eval", $"Me.Meet.{name}()" ])
+
+
+/// `g` is 1, `f` is 11 and `h` is 1011, committed on main.
+let seed(i: Instance.T): Unit =
+  let _ = fn(i, "g", "1")
+  let _ = fn(i, "f", "Me.Meet.g() + 10")
+  let _ = fn(i, "h", "Me.Meet.f() + 1000")
+  commit(i, "seed")
+
+
+/// <param edits> committed on a new branch off main, then back on main.
+let onBranch(
+  i: Instance.T,
+  branch: String,
+  edits: List<(String * String)>)
+  : Unit =
+  let _ = Instance.run(i, [ "switch", "-c", branch ])
+  let _ = edits |> Stdlib.List.iter(fun((name, body)) -> fn(i, name, body))
+  let _ = commit(i, branch)
+  let _ = Instance.run(i, [ "switch", "main" ])
+  ()
+
+
+let onMain(i: Instance.T, edits: List<(String * String)>): Unit =
+  let _ = edits |> Stdlib.List.iter(fun((name, body)) -> fn(i, name, body))
+  commit(i, "on main")
+
+
+let land(i: Instance.T, branch: String): String =
+  Instance.said(i, [ "merge", branch, "--yes" ])
+
+
+/// The ids of the pending conflicts `dark conflicts list` shows.
+let pendingIds(i: Instance.T): List<String> =
+  Instance.output(i, [ "conflicts", "list" ])
+  |> Stdlib.String.split("\n")
+  |> Stdlib.List.filterMap(fun line ->
+    match Stdlib.String.split(Stdlib.String.trim(line), " ") with
+    | [id, ...] when Stdlib.String.startsWith(id, "#") -> Some(id)
+    | _ -> None)
+
+
+/// `f` edited, and then following an edit of `g`: the last naming only followed, and still carries
+/// the edit.
+val fThenG = [ ("f", "Me.Meet.g() + 100"), ("g", "2") ]
+
+
+test anEditThatThenFollowedLandsFromABranch = Instance.withProcess(fun i ->
+  let _ = seed(i)
+  let _ = onBranch(i, "a", fThenG)
+  let _ = land(i, "a")
+  Stdlib.Test.all(
+    [ Stdlib.Test.equal(value(i, "h"), "1102")
+      Stdlib.Test.equal(pendingIds(i), []) ]))
+
+
+// the branch's `f` only follows there, and must not win over main's edit of it
+test mainsEditHoldsAgainstABranchThatOnlyFollowed =
+  Instance.withProcess(fun i ->
+    let _ = seed(i)
+    let _ = onBranch(i, "a", [ ("g", "2") ])
+    let _ = onMain(i, [ ("f", "Me.Meet.g() + 100") ])
+    let _ = land(i, "a")
+    Stdlib.Test.all(
+      [ Stdlib.Test.equal(value(i, "h"), "1102")
+        Stdlib.Test.equal(pendingIds(i), []) ]))
+
+
+test aBranchsEditHoldsAgainstMainThatOnlyFollowed =
+  Instance.withProcess(fun i ->
+    let _ = seed(i)
+    let _ = onBranch(i, "a", [ ("f", "Me.Meet.g() + 100") ])
+    let _ = onMain(i, [ ("g", "2") ])
+    let _ = land(i, "a")
+    Stdlib.Test.equal(value(i, "h"), "1102"))
+
+
+// both edit `f`, and the branch's then follows `g`: one edit wins, the other is on record
+test anEditCarriedByAFollowedVersionConflicts = Instance.withProcess(fun i ->
+  let _ = seed(i)
+  let _ = onBranch(i, "a", fThenG)
+  let _ = onMain(i, [ ("f", "Me.Meet.g() + 200") ])
+  let _ = land(i, "a")
+  let pending = pendingIds(i)
+  Stdlib.Test.all(
+    [ Stdlib.Test.equal(value(i, "f"), "202")
+      Stdlib.Test.expect(
+        Stdlib.List.length(pending) == 1,
+        $"one conflict, on f: {pending}") ]))
+
+
+test threeBranchesLandInAnyOrder =
+  let landed(order: List<String>): Stdlib.Test.Result =
+    Instance.withProcess(fun i ->
+      let _ = seed(i)
+      let _ = onBranch(i, "a", [ ("f", "Me.Meet.g() + 100") ])
+      let _ = onBranch(i, "b", [ ("g", "2") ])
+      let _ = onBranch(i, "c", [ ("h", "Me.Meet.f() + 5000") ])
+      let _ = order |> Stdlib.List.map(fun b -> land(i, b))
+      Stdlib.Test.equal(value(i, "h"), "5102"))
+
+  Stdlib.Test.all(
+    [ landed([ "a", "b", "c" ])
+      landed([ "c", "b", "a" ])
+      landed([ "b", "c", "a" ])
+      landed([ "a", "c", "b" ])
+      landed([ "b", "a", "c" ])
+      landed([ "c", "a", "b" ]) ])
+
+
+// `c` is made before `a` lands, and lands between `b`'s rebase and its merge
+test aRebaseBetweenTwoMergesKeepsEveryEdit = Instance.withProcess(fun i ->
+  let _ = seed(i)
+  let _ = onBranch(i, "a", fThenG)
+  let _ = onBranch(i, "b", [ ("h", "Me.Meet.f() + 5000") ])
+  let _ = onBranch(i, "c", [ ("g", "3") ])
+  let _ = land(i, "a")
+  let _ = Instance.run(i, [ "switch", "b" ])
+  let _ = Instance.run(i, [ "rebase" ])
+  let _ = Instance.run(i, [ "switch", "main" ])
+  let _ = land(i, "c")
+  let _ = land(i, "b")
+  Stdlib.Test.equal(value(i, "h"), "5103"))
+
+
+// both edit `f`; `a`'s then follows `g`, and `b` also edits `h`
+test twoBranchesLandInEitherOrder =
+  let landed(first: String, second: String): Stdlib.Test.Result =
+    Instance.withProcess(fun i ->
+      let _ = seed(i)
+      let _ = onBranch(i, "a", fThenG)
+
+      let _ =
+        onBranch(
+          i,
+          "b",
+          [ ("f", "Me.Meet.g() + 300"), ("h", "Me.Meet.f() + 5000") ])
+
+      let _ = land(i, first)
+      let _ = land(i, second)
+      let pending = pendingIds(i)
+      Stdlib.Test.all(
+        [ Stdlib.Test.equal(value(i, "h"), "5302")
+          Stdlib.Test.expect(
+            Stdlib.List.length(pending) == 1,
+            $"one conflict, on f: {pending}") ]))
+
+  Stdlib.Test.all([ landed("a", "b"), landed("b", "a") ])
+
+
+// the rebase meets the conflict, and `f` follows `g` after that: it stays on record
+test aConflictFromARebaseStaysUntilSettled = Instance.withProcess(fun i ->
+  let _ = seed(i)
+  let _ = onBranch(i, "a", fThenG)
+  let _ = onMain(i, [ ("f", "Me.Meet.g() + 200") ])
+  let _ = Instance.run(i, [ "switch", "a" ])
+  let _ = Instance.run(i, [ "rebase" ])
+  let _ = Instance.run(i, [ "switch", "main" ])
+  let _ = land(i, "a")
+  let pending = pendingIds(i)
+  Stdlib.Test.all(
+    [ Stdlib.Test.equal(value(i, "f"), "202")
+      Stdlib.Test.expect(
+        Stdlib.List.length(pending) == 1,
+        $"one conflict, on f: {pending}") ]))
