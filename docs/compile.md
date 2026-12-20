@@ -77,6 +77,7 @@ main: CI keeps main's result in a cache. `perf/README.md` charts the counts per 
 dark compile <fn>                         build it, kept in dark's build cache; stdout is its path
 dark compile <fn> -o <file>               and write it to <file>
 dark compile <fn> --profile               each run writes a `dark profile` file to rundir/profiles
+dark compile <fn> --checked               only if nothing it reaches may raise
 dark compile --run <expression>           compile, run, print what it prints
 dark compile --check [--json] <fn>...     does each fn compile
 dark compile --check [--json] [<module>]  how many of its fns compile, and what blocks the rest
@@ -116,7 +117,9 @@ An executable also carries what made it, embedded by darkc (`--note`): the darkc
 time or host, so the same code builds the same file. On Linux it is an ELF note (`readelf -n`
 shows it, owner `Darklang`); on macOS a `__TEXT,__darklang` section, which is not yet tested
 on a Mac. `-v` prints what the executable carries, or else its `.about` file. `--check` keeps
-its answer for each fn there too, by the fn's hash.
+its answer for each fn there too, by the fn's hash. `--checked` keeps what the type checker
+says about each fn it reaches (`checked-*`), and the calls that may raise under each entry
+(`raises-*`), by hash.
 
 ## Compiled against interpreted
 

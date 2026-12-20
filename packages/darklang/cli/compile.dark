@@ -389,15 +389,25 @@ let keptLine(
   | None -> $"{what} Run it from there, or add -o <file> to write it somewhere else."
 
 
+/// Whether a compile takes code that may raise, as the interpreter runs it, or refuses it
+/// (`--checked`).
+type Raising =
+  | MayRaise
+  | NeverRaises
+
+
 /// Compile the package fn <param name> to an executable, kept in dark's build cache and copied to
 /// <param output> when there is one. stdout is where it is, and nothing else, so a script can
-/// use it. With <param profiles>, each run of it writes a `dark profile` file there.
+/// use it. With <param profiles>, each run of it writes a `dark profile` file there. With
+/// <param raising> NeverRaises, nothing is built while <fn checkedSpots> finds a spot that may
+/// raise.
 let executable(
   branchId: Uuid,
   accountID: Option<Uuid>,
   name: String,
   output: Option<String>,
   profiles: Option<String>,
+  raising: Raising,
   verbosity: Int64)
   : Result<Cli.Process.Output, String> =
   let started = Telemetry.now()
@@ -408,7 +418,13 @@ let executable(
     entry(branchId, name)
     |> Result.andThen(fun found ->
       let hash = LanguageTools.ProgramTypes.hashToString(found.hash)
-      approvedAccess(accountID, name, found)
+      let spots =
+        match raising with
+        | NeverRaises -> checkedSpots(branchId, hash)
+        | MayRaise -> []
+
+      (if List.isEmpty(spots) then Ok() else Error(checkedRefusal(name, spots)))
+      |> Result.andThen(fun _ -> approvedAccess(accountID, name, found))
       |> Result.andThen(fun access ->
         let parts =
           match profiles with
@@ -659,17 +675,58 @@ let nameOf(branchId: Uuid, hash: String): String =
   |> Option.withDefault(hash)
 
 
-/// The fns among <param hashes> that Dark's type checker fails. Its answers are kept by hash for
-/// this dark, so only code it hasn't seen is checked again.
-let typeErrors(branchId: Uuid, hashes: List<String>): List<String> =
-  let path = Compiler.Builds.path("types", [])
+/// The text `--check` and `--checked` keep at <param path>, if there is any.
+let readKept(path: String): Option<String> =
+  Cli.File.readText(path) |> Result.toOption
+
+
+let writeKept(path: String, text: String): Unit =
+  let _ = Cli.File.writeText(path, text)
+  ()
+
+
+/// A match that misses a case: its node, where it was written when that's known, and the case, as
+/// the type checker names them.
+type Miss =
+  { node: UInt64
+    at: String
+    case: String }
+
+
+/// What Dark's type checker says about one fn: whether it fails it, and each match that misses
+/// a case.
+type Checked =
+  { fails: Bool
+    misses: List<Miss> }
+
+
+let missesIn(item: LanguageTools.AtRestTypeChecker.ItemReport): List<Miss> =
+  item.warnings
+  |> List.filterMap(fun issue ->
+    match issue.code, issue.context with
+    | NonExhaustiveMatch, UncoveredPattern(witness) ->
+      Some(
+        Miss
+          { node = Option.withDefault(issue.nodeId, 0)
+            at = Packages.AtRestCheck.position(issue.nodeId) |> Option.withDefault("")
+            case = Option.withDefault(witness, "") })
+    | _ -> None)
+
+
+/// What Dark's type checker says about each fn in <param hashes>. Its answers are kept by hash
+/// for this dark, so only code it hasn't seen is checked again.
+let typeChecked(branchId: Uuid, hashes: List<String>): Dict<String, Checked> =
+  let path = Compiler.Builds.path("checked", [])
   let kept =
-    Cli.File.readText(path)
-    |> Result.toOption
-    |> Option.andThen(fun text -> Json.parse<Dict<String, Bool>>(text) |> Result.toOption)
+    readKept(path)
+    |> Option.andThen(fun text -> Json.parse<Dict<String, Checked>>(text) |> Result.toOption)
     |> Option.withDefault(Dict.empty)
 
-  let fresh = hashes |> List.filter(fun h -> Bool.not(Dict.containsKey(kept, h)))
+  let fresh =
+    hashes
+    |> List.unique
+    |> List.filter(fun h -> Bool.not(Dict.containsKey(kept, h)))
+
   let answers =
     match fresh with
     | [] -> kept
@@ -680,24 +737,49 @@ let typeErrors(branchId: Uuid, hashes: List<String>): List<String> =
           LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(h))
           |> Option.map(fun fn -> LanguageTools.ProgramTypes.PackageOp.AddFn(fn)))
 
-      let failed =
+      let found =
         (LanguageTools.AtRestTypeChecker.checkPackageOpsOn(branchId, ops)).items
         |> List.filterMap(fun item ->
-          match item.verdict, item.item with
-          | Failed, PackageFn(hash) -> Some(LanguageTools.ProgramTypes.hashToString(hash))
-          | _ -> None)
+          match item.item with
+          | PackageFn(hash) ->
+            let fails =
+              match item.verdict with
+              | Failed -> true
+              | _ -> false
 
-      let answers =
-        List.fold(fresh, kept, fun(answers, h) -> Dict.set(answers, h, List.contains(failed, h)))
+            Some(
+              (
+                LanguageTools.ProgramTypes.hashToString(hash),
+                Checked { fails = fails, misses = missesIn(item) }))
+          | _ -> None)
+        |> Dict.fromList
+
+      let answers = List.fold(fresh, kept, fun(answers, h) ->
+        let answer =
+          Dict.get(found, h) |> Option.withDefault(Checked { fails = false, misses = [] })
+
+        Dict.set(answers, h, answer))
 
       Compiler.Builds.ensureDirectory()
       let _ =
-        Json.checkedSerialize<Dict<String, Bool>>(answers)
-        |> Result.map(fun text -> Cli.File.writeText(path, text))
+        Json.checkedSerialize<Dict<String, Checked>>(answers)
+        |> Result.map(fun text -> writeKept(path, text))
 
       answers
 
-  hashes |> List.filter(fun h -> Dict.get(answers, h) == Some(true))
+  hashes
+  |> List.filterMap(fun h -> Dict.get(answers, h) |> Option.map(fun c -> (h, c)))
+  |> Dict.fromList
+
+
+/// The fns among <param hashes> that Dark's type checker fails.
+let typeErrors(branchId: Uuid, hashes: List<String>): List<String> =
+  let answers = typeChecked(branchId, hashes)
+  hashes
+  |> List.filter(fun h ->
+    match Dict.get(answers, h) with
+    | Some(c) -> c.fails
+    | None -> false)
 
 
 /// <param row>, failed when it reaches something that keeps it from compiling.
@@ -1185,10 +1267,264 @@ let check(branchId: Uuid, names: List<String>, json: Bool): Cli.Process.Output =
   | _ -> fnRows()
 
 
+/// A call that may raise, as `dark effects <fn> raise` lists it: the fn making it, and the fn or
+/// builtin it calls.
+type RaiseSite =
+  { caller: String
+    callee: String }
+
+
+/// The calls that may raise in what the fn <param hash> reaches outside the stdlib. Kept by hash
+/// for this dark, as <fn typeChecked>'s answers are.
+let raiseSites(hash: String): List<RaiseSite> =
+  let path = Compiler.Builds.path("raises", [])
+  let kept =
+    readKept(path)
+    |> Option.andThen(fun text ->
+      Json.parse<Dict<String, List<RaiseSite>>>(text) |> Result.toOption)
+    |> Option.withDefault(Dict.empty)
+
+  match Dict.get(kept, hash) with
+  | Some(sites) -> sites
+  | None ->
+    let (_, found) = LanguageTools.Permissions.raiseSites(hash)
+    let sites =
+      found
+      |> List.map(fun((caller, callee, _)) -> RaiseSite { caller = caller, callee = callee })
+      |> List.unique
+
+    Compiler.Builds.ensureDirectory()
+    let _ =
+      Json.checkedSerialize<Dict<String, List<RaiseSite>>>(Dict.set(kept, hash, sites))
+      |> Result.map(fun text -> writeKept(path, text))
+
+    sites
+
+
+/// <param name> as a person writes it: `Int64.checkedDivide`, `Cli.Compile.check`.
+let shown(name: String): String =
+  let name = String.stripPrefix(name, "Darklang.") |> Option.withDefault(name)
+  String.stripPrefix(name, "Stdlib.") |> Option.withDefault(name)
+
+
+/// One spot that may stop a program with a runtime error, and how to keep it from doing so.
+type Spot =
+  { fn: String
+    at: String
+    why: String
+    fix: String }
+
+
+/// <param e> as code, on one line and cut at 40 characters.
+let codeOf(ctx: PrettyPrinter.ProgramTypes.Context, e: LanguageTools.ProgramTypes.Expr): String =
+  let text =
+    PrettyPrinter.ProgramTypes.expr(ctx, e)
+    |> String.splitOnNewline
+    |> List.map(String.trim)
+    |> String.join(" ")
+
+  if String.length(text) > 40 then String.first(text, 40) + "…" else text
+
+
+/// The fn <param hash>'s body, and what prints code from it with its parameters' names.
+let bodyOf(
+  branchId: Uuid,
+  hash: String)
+  : Option<(PrettyPrinter.ProgramTypes.Context * LanguageTools.AtRestTypeChecker.NodeIds.Node)> =
+  LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(hash))
+  |> Option.map(fun fn ->
+    let args =
+      fn.parameters
+      |> List.indexedMap(fun(i, param) -> (param.name, i))
+      |> Dict.fromList
+
+    let ctx =
+      { PrettyPrinter.ProgramTypes.Context.forBranch(branchId) with
+          currentFunction = Some(("", args)) }
+
+    (ctx, LanguageTools.AtRestTypeChecker.NodeIds.Node.Expression(fn.body)))
+
+
+/// What the `match` with id <param node> in the syntax <param pending> matches on.
+let matchedIn(
+  node: UInt64,
+  pending: List<LanguageTools.AtRestTypeChecker.NodeIds.Node>)
+  : Option<LanguageTools.ProgramTypes.Expr> =
+  match pending with
+  | [] -> None
+  | [first, ...rest] ->
+    match first with
+    | Expression(EMatch(id, arg, _)) when id == node -> Some(arg)
+    | _ ->
+      let (_, children) = LanguageTools.AtRestTypeChecker.NodeIds.children(first)
+      matchedIn(node, List.concat(children, rest))
+
+
+/// Whether <param name> resolves to the fn or builtin <param callee>.
+let names(
+  branchId: Uuid,
+  callee: String,
+  name: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQFnName.FQFnName>)
+  : Bool =
+  match name.resolved with
+  | Ok(resolved) ->
+    match resolved.name with
+    | Package(hash) -> nameOf(branchId, LanguageTools.ProgramTypes.hashToString(hash)) == callee
+    | Builtin(b) -> $"Builtin.{b.name}" == callee
+    | _ -> false
+  | Error(_) -> false
+
+
+/// The first call to <param callee> in the syntax <param pending>: the id it was written at, and
+/// the call as code.
+let firstCall(
+  branchId: Uuid,
+  ctx: PrettyPrinter.ProgramTypes.Context,
+  callee: String,
+  pending: List<LanguageTools.AtRestTypeChecker.NodeIds.Node>)
+  : Option<(UInt64 * String)> =
+  match pending with
+  | [] -> None
+  | [node, ...rest] ->
+    let found =
+      match node with
+      | Expression(e) ->
+        match e with
+        | EApply(_, EFnName(id, name, _, _), _, _) when names(branchId, callee, name) ->
+          Some((id, codeOf(ctx, e)))
+        | EFnName(id, name, _, _) when names(branchId, callee, name) -> Some((id, codeOf(ctx, e)))
+        | EInfix(id, _, _, _, Chosen(chosen))
+          when nameOf(branchId, LanguageTools.ProgramTypes.hashToString(chosen.name)) == callee ->
+          Some((id, codeOf(ctx, e)))
+        | _ -> None
+      | Pipe(EPipeFnCall(id, name, _, _, _)) when names(branchId, callee, name) ->
+        Some((id, $"|> {shown(callee)}"))
+      | _ -> None
+
+    match found with
+    | Some(call) -> Some(call)
+    | None ->
+      let (_, children) = LanguageTools.AtRestTypeChecker.NodeIds.children(node)
+      firstCall(branchId, ctx, callee, List.concat(children, rest))
+
+
+/// Where the fn <param caller> first calls <param callee> ("line 3, column 5", or "" when that
+/// can't be told), and the call as code ("" when it can't be found).
+let callIn(branchId: Uuid, caller: String, callee: String): (String * String) =
+  LanguageTools.ProgramTypes.ItemLocation.parse(caller)
+  |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
+  |> Option.map(LanguageTools.ProgramTypes.hashToString)
+  |> Option.andThen(fun hash -> bodyOf(branchId, hash))
+  |> Option.andThen(fun((ctx, body)) -> firstCall(branchId, ctx, callee, [ body ]))
+  |> Option.map(fun((id, code)) ->
+    (Packages.AtRestCheck.position(Some(id)) |> Option.withDefault(""), code))
+  |> Option.withDefault(("", ""))
+
+
+/// How to keep a call to <param callee> from raising: its checked variant when it has one, in its
+/// module or the one above (`Int64.Divide.divide`, behind `/`, has `Int64.checkedDivide`).
+let raiseFix(branchId: Uuid, callee: String): String =
+  let candidates =
+    match String.splitLast(callee, ".") with
+    | Some((path, fnName)) ->
+      let checkedFn = $"checked{String.capitalize(fnName)}"
+      match String.splitLast(path, ".") with
+      | Some((parent, _)) -> [ $"{path}.{checkedFn}", $"{parent}.{checkedFn}" ]
+      | None -> [ $"{path}.{checkedFn}" ]
+    | None -> []
+
+  let found =
+    candidates
+    |> List.findFirst(fun name ->
+      LanguageTools.ProgramTypes.ItemLocation.parse(name)
+      |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
+      |> Option.isSome)
+
+  match found with
+  | Some(name) -> $"Use {shown(name)} and handle its Result."
+  | None -> "Handle the case it raises on first, or call a fn that returns a Result."
+
+
+/// What keeps the fn <param hash> from being compiled with `--checked`: each fn it reaches that
+/// the type checker fails, each match that misses a case, and each call that may raise.
+let checkedSpots(branchId: Uuid, hash: String): List<Spot> =
+  let reached = Dict.keys(walk([ hash ], Dict.empty))
+  let typed = typeChecked(branchId, reached)
+  let fromChecker =
+    reached
+    |> List.filterMap(fun h ->
+      match Dict.get(typed, h) with
+      | Some(c) when c.fails || Bool.not(List.isEmpty(c.misses)) ->
+        Some((shown(nameOf(branchId, h)), h, c))
+      | _ -> None)
+    |> List.sortBy(fun((fn, _, _)) -> fn)
+    |> List.map(fun((fn, h, c)) ->
+      let failing =
+        if c.fails then
+          [ Spot
+              { fn = fn
+                at = ""
+                why = "Dark's type checker fails it"
+                fix = $"`dark typecheck {fn}` shows why." } ]
+        else
+          []
+
+      let misses =
+        c.misses
+        |> List.map(fun m ->
+          let case = if m.case == "" then "a case" else m.case
+
+          let fix =
+            if m.case == "" then
+              "Add the missing case, or `| _ ->`."
+            else
+              $"Add a `| {m.case} ->` case, or `| _ ->`."
+
+          let matched =
+            bodyOf(branchId, h)
+            |> Option.andThen(fun((ctx, body)) ->
+              matchedIn(m.node, [ body ]) |> Option.map(fun arg -> $"`match {codeOf(ctx, arg)}`"))
+            |> Option.withDefault("the match")
+
+          Spot { fn = fn, at = m.at, why = $"{matched} misses {case}", fix = fix })
+
+      List.concat(failing, misses))
+    |> List.flatten
+
+  let fromCalls =
+    raiseSites(hash)
+    |> List.map(fun site ->
+      let (at, code) = callIn(branchId, site.caller, site.callee)
+      let what = if code == "" then shown(site.callee) else $"`{code}`"
+      Spot
+        { fn = shown(site.caller)
+          at = at
+          why = $"{what} may raise"
+          fix = raiseFix(branchId, site.callee) })
+
+  List.concat(fromChecker, fromCalls)
+
+
+/// Why <param name> isn't compiled with `--checked`: each of <param spots>, and its fix.
+let checkedRefusal(name: String, spots: List<Spot>): String =
+  let lines =
+    spots
+    |> List.map(fun s ->
+      let where = if s.at == "" then s.fn else $"{s.fn}, {s.at}"
+      [ $"  {where}: {s.why}.", $"    {s.fix}" ])
+    |> List.flatten
+
+  List.flatten(
+    [ [ $"{name} isn't compiled with --checked: {Text.plural(List.length(spots), "spot")} may raise." ]
+      lines
+      [ "Without --checked it compiles, and raises if it reaches one." ] ])
+  |> String.join("\n")
+
+
 /// What the command line asks for, once the verbosity flags are taken out.
 type Request =
   /// <param output> is where to copy it, besides dark's build cache
-  | Executable(name: String, output: Option<String>, profile: Bool)
+  | Executable(name: String, output: Option<String>, profile: Bool, raising: Raising)
 
   | Run(expr: String)
 
@@ -1196,7 +1532,7 @@ type Request =
 
 
 val usage =
-  "Usage: compile <fn> [-o <file>] [--profile] | compile --run <expression> | compile --check [--json] [<fn>... | <module>]"
+  "Usage: compile <fn> [-o <file>] [--profile] [--checked] | compile --run <expression> | compile --check [--json] [<fn>... | <module>]"
 
 
 let parse(args: List<String>): Result<Request, String> =
@@ -1207,15 +1543,23 @@ let parse(args: List<String>): Result<Request, String> =
     Ok(Request.Check(List.filter(rest, fun a -> a != "--json"), List.contains(rest, "--json")))
   | _ ->
     let profile = List.contains(args, "--profile")
-    match List.filter(args, fun a -> a != "--profile") with
+    let raising =
+      if List.contains(args, "--checked") then
+        Raising.NeverRaises
+      else
+        Raising.MayRaise
+
+    match List.filter(args, fun a -> a != "--profile" && a != "--checked") with
     | [name] when Bool.not(String.startsWith(name, "-")) ->
-      Ok(Request.Executable(name, None, profile))
-    | [name, "-o", output] -> Ok(Request.Executable(name, Some(output), profile))
-    | ["-o", output, name] -> Ok(Request.Executable(name, Some(output), profile))
+      Ok(Request.Executable(name, None, profile, raising))
+    | [name, "-o", output] -> Ok(Request.Executable(name, Some(output), profile, raising))
+    | ["-o", output, name] -> Ok(Request.Executable(name, Some(output), profile, raising))
     | rest ->
       match unknownFlag(rest) with
       | Some(flag) ->
-        let hint = Accepts.didYouMean(flag, [ "-o", "--profile", "--run", "--check", "--json" ])
+        let hint =
+          Accepts.didYouMean(flag, [ "-o", "--profile", "--checked", "--run", "--check", "--json" ])
+
         Error($"`dark compile` does not take `{flag}`.{hint}")
       | None -> Error(usage)
 
@@ -1270,9 +1614,16 @@ let execute(state: AppState, args: List<String>): AppState =
     |> Result.mapError(fun msg -> Failure.Message(msg))
     |> Result.andThen(fun request ->
       match request with
-      | Executable(name, output, profile) ->
+      | Executable(name, output, profile, raising) ->
         let profiles = if profile then Some(Profile.dir()) else None
-        executable(state.currentBranchId, state.accountID, name, output, profiles, verbosity)
+        executable(
+          state.currentBranchId,
+          state.accountID,
+          name,
+          output,
+          profiles,
+          raising,
+          verbosity)
         |> Result.mapError(fun msg -> Failure.Message(msg))
       | Run(expr) -> runExpression(state.currentBranchId, expr, verbosity)
       | Check(names, json) -> Ok(check(state.currentBranchId, names, json)))
@@ -1326,6 +1677,9 @@ let help(_state: AppState): String =
     "Usage: compile <fn>                         build an executable, kept in dark's build cache"
     "       compile <fn> -o <file>               and write it to <file>"
     "       compile <fn> --profile               each run writes a `dark profile` file"
+    "       compile <fn> --checked               only if nothing it reaches may raise: it"
+    "                                            type-checks, every match has every case, and"
+    "                                            no call may raise"
     "       compile --run <expression>           compile an expression, run it, print what it prints"
     "       compile --check [--json] <fn>...     does each fn compile, and if not, why not"
     "       compile --check [--json] [<module>]  how many of its fns compile, and what holds the"
@@ -1351,6 +1705,7 @@ let help(_state: AppState): String =
     "  compile Me.Tools.wc"
     "  compile Me.Tools.wc -o bin/wc"
     "  compile Me.Tools.wc --profile"
+    "  compile Me.Tools.wc --checked"
     "  compile --run 'Stdlib.English.toOrdinal(22)'"
     "  compile --check Stdlib.English.toOrdinal Stdlib.Decimal.scale"
     "  compile --check Darklang.Cli" ]
