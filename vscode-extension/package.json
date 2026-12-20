@@ -1,0 +1,500 @@
+{
+  "name": "darklang",
+  "displayName": "Darklang",
+  "description": "Darklang: diagnostics, navigation and the package store as documents, from `dark lsp`",
+  "publisher": "darklang",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/darklang/dark"
+  },
+  "icon": "static/logo-dark.png",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./out/extension.js",
+  "browser": "./out/browser.js",
+  "activationEvents": [
+    "onFileSystem:darkfs"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "darklang",
+        "aliases": [
+          "Darklang",
+          "dark"
+        ],
+        "extensions": [
+          ".dark"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./static/logo-light-transparent.svg",
+          "dark": "./static/logo-dark-transparent.svg"
+        },
+        "firstLine": "^#!.*\\bdark\\b"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "darklang",
+        "scopeName": "source.darklang",
+        "path": "./syntaxes/darklang.tmLanguage.json"
+      },
+      {
+        "scopeName": "markdown.darklang.codeblock",
+        "path": "./syntaxes/markdown-darklang.json",
+        "injectTo": [
+          "text.html.markdown"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.block.darklang": "darklang"
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Darklang",
+      "properties": {
+        "darklang.path": {
+          "type": "string",
+          "default": "dark",
+          "description": "The `dark` executable the extension starts as `dark lsp`."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "darklang.openItem",
+        "title": "Open Item…",
+        "category": "Darklang",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "darklang.newFunction",
+        "title": "New Function…",
+        "category": "Darklang"
+      },
+      {
+        "command": "darklang.openStore",
+        "title": "Open the Package Store as a Folder",
+        "category": "Darklang",
+        "icon": "$(folder-library)"
+      },
+      {
+        "command": "darklang.run",
+        "title": "Run Function",
+        "category": "Darklang",
+        "icon": "$(play)"
+      },
+      {
+        "command": "darklang.runHere",
+        "title": "Run This Function",
+        "category": "Darklang",
+        "icon": "$(play)"
+      },
+      {
+        "command": "darklang.runTests",
+        "title": "Run Tests",
+        "category": "Darklang",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "darklang.runTestsHere",
+        "title": "Run This Function's Tests",
+        "category": "Darklang",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "darklang.runModuleTests",
+        "title": "Run Module Tests",
+        "category": "Darklang",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "darklang.showTraces",
+        "title": "Show Runs of This Function",
+        "category": "Darklang",
+        "icon": "$(history)"
+      },
+      {
+        "command": "darklang.showView",
+        "title": "Show a Command's Output…",
+        "category": "Darklang"
+      },
+      {
+        "command": "darklang.copyName",
+        "title": "Copy Item Name",
+        "category": "Darklang",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "darklang.scm.actions",
+        "title": "Branch and Draft…",
+        "category": "Darklang",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "darklang.branch.switch",
+        "title": "Switch Branch…",
+        "category": "Darklang",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "darklang.scm.commit",
+        "title": "Commit…",
+        "category": "Darklang",
+        "icon": "$(check)"
+      },
+      {
+        "command": "darklang.openTerminal",
+        "title": "Open the Darklang Terminal",
+        "category": "Darklang",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "darklang.showServerLog",
+        "title": "Show Language Server Log",
+        "category": "Darklang",
+        "icon": "$(output)"
+      },
+      {
+        "command": "darklang.restartServer",
+        "title": "Restart Language Server",
+        "category": "Darklang",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "darklang.packages.refresh",
+        "title": "Refresh",
+        "category": "Darklang",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "darklang.packages.openModule",
+        "title": "Open Module",
+        "category": "Darklang"
+      },
+      {
+        "command": "darklang.scm.refresh",
+        "title": "Refresh",
+        "category": "Darklang",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "darklang.review.refresh",
+        "title": "Refresh",
+        "category": "Darklang",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "darklang.secrets.refresh",
+        "title": "Refresh",
+        "category": "Darklang",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "darklang.traces.refresh",
+        "title": "Refresh",
+        "category": "Darklang",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "darklang.secrets.set",
+        "title": "Set Value in a Terminal…",
+        "category": "Darklang",
+        "icon": "$(key)"
+      },
+      {
+        "command": "darklang.approve",
+        "title": "Approve in a Terminal…",
+        "category": "Darklang",
+        "icon": "$(shield)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "darklang",
+          "title": "Darklang",
+          "icon": "static/logo-dark-transparent.svg"
+        }
+      ]
+    },
+    "views": {
+      "darklang": [
+        {
+          "id": "darklangPackages",
+          "name": "Packages"
+        },
+        {
+          "id": "darklangChanges",
+          "name": "Changes"
+        },
+        {
+          "id": "darklangReview",
+          "name": "Review"
+        },
+        {
+          "id": "darklangSecrets",
+          "name": "Secrets"
+        },
+        {
+          "id": "darklangTraces",
+          "name": "Recent runs"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "darklang.packages.refresh",
+          "when": "view == darklangPackages",
+          "group": "navigation"
+        },
+        {
+          "command": "darklang.scm.commit",
+          "when": "view == darklangChanges",
+          "group": "navigation"
+        },
+        {
+          "command": "darklang.scm.refresh",
+          "when": "view == darklangChanges",
+          "group": "navigation"
+        },
+        {
+          "command": "darklang.review.refresh",
+          "when": "view == darklangReview",
+          "group": "navigation"
+        },
+        {
+          "command": "darklang.secrets.refresh",
+          "when": "view == darklangSecrets",
+          "group": "navigation"
+        },
+        {
+          "command": "darklang.traces.refresh",
+          "when": "view == darklangTraces",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "darklang.packages.openModule",
+          "when": "view == darklangPackages && viewItem == module"
+        },
+        {
+          "command": "darklang.runModuleTests",
+          "when": "view == darklangPackages && viewItem == module"
+        },
+        {
+          "command": "darklang.copyName",
+          "when": "view == darklangPackages"
+        },
+        {
+          "command": "darklang.secrets.set",
+          "when": "view == darklangSecrets && viewItem =~ /\\bsecret\\b/",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "darklang.packages.refresh",
+          "when": "false"
+        },
+        {
+          "command": "darklang.packages.openModule",
+          "when": "false"
+        },
+        {
+          "command": "darklang.run",
+          "when": "false"
+        },
+        {
+          "command": "darklang.runTests",
+          "when": "false"
+        },
+        {
+          "command": "darklang.runModuleTests",
+          "when": "false"
+        },
+        {
+          "command": "darklang.scm.refresh",
+          "when": "false"
+        },
+        {
+          "command": "darklang.review.refresh",
+          "when": "false"
+        },
+        {
+          "command": "darklang.secrets.refresh",
+          "when": "false"
+        },
+        {
+          "command": "darklang.traces.refresh",
+          "when": "false"
+        },
+        {
+          "command": "darklang.secrets.set",
+          "when": "false"
+        },
+        {
+          "command": "darklang.approve",
+          "when": "false"
+        },
+        {
+          "command": "darklang.showTraces",
+          "when": "resourceScheme == darkfs && resourceFilename =~ /\\.fn\\.dark$/"
+        },
+        {
+          "command": "darklang.runHere",
+          "when": "darklang.runnable"
+        },
+        {
+          "command": "darklang.runTestsHere",
+          "when": "resourceScheme == darkfs && resourceFilename =~ /\\.fn\\.dark$/"
+        },
+        {
+          "command": "darklang.copyName",
+          "when": "resourceScheme == darkfs"
+        }
+      ],
+      "editor/title/run": [
+        {
+          "command": "darklang.runHere",
+          "when": "darklang.runnable",
+          "group": "navigation"
+        }
+      ],
+      "darklang.context": [
+        {
+          "command": "darklang.runHere",
+          "when": "darklang.runnable",
+          "group": "1_run"
+        },
+        {
+          "command": "darklang.runTestsHere",
+          "when": "resourceScheme == darkfs && resourceFilename =~ /\\.fn\\.dark$/",
+          "group": "1_run"
+        },
+        {
+          "command": "darklang.showTraces",
+          "when": "resourceScheme == darkfs && resourceFilename =~ /\\.fn\\.dark$/",
+          "group": "2_look"
+        },
+        {
+          "command": "darklang.copyName",
+          "when": "resourceScheme == darkfs",
+          "group": "2_look"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "darklang.context",
+          "when": "resourceScheme == darkfs",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "submenu": "darklang.context",
+          "when": "resourceScheme == darkfs",
+          "group": "navigation"
+        }
+      ]
+    },
+    "submenus": [
+      {
+        "id": "darklang.context",
+        "label": "Darklang"
+      }
+    ],
+    "themes": [
+      {
+        "label": "Darklang Classic",
+        "uiTheme": "vs-dark",
+        "path": "./themes/darklang-classic-color-theme.json"
+      }
+    ],
+    "resourceLabelFormatters": [
+      {
+        "scheme": "darkfs",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "stripPathStartingSeparator": true,
+          "workspaceSuffix": "store"
+        }
+      }
+    ],
+    "viewsWelcome": [
+      {
+        "view": "darklangPackages",
+        "contents": "`dark` didn't start, so there is nothing to show.\n[Set the path to dark](command:workbench.action.openSettings?%5B%22darklang.path%22%5D)\n[Show the server log](command:darklang.showServerLog)",
+        "when": "!darklang.serverRunning"
+      },
+      {
+        "view": "darklangPackages",
+        "contents": "Starting `dark lsp`…",
+        "when": "darklang.serverRunning && !darklang.serverReady"
+      },
+      {
+        "view": "darklangChanges",
+        "contents": "Your draft is empty. Save a store item, or run `dark fn` in a terminal, and it shows here.\n[Open Item…](command:darklang.openItem)"
+      },
+      {
+        "view": "darklangReview",
+        "contents": "Nothing to review: your draft is empty."
+      },
+      {
+        "view": "darklangSecrets",
+        "contents": "No secret is declared. Declare one in code (`secret apiKey`), then set its value here."
+      },
+      {
+        "view": "darklangTraces",
+        "contents": "No recorded runs yet. Recording is off by default:\n[Turn it on in a terminal](command:darklang.openTerminal)\nthen run `dark config set trace.record on`."
+      }
+    ],
+    "terminal": {
+      "profiles": [
+        {
+          "id": "darklang.terminal",
+          "title": "Darklang",
+          "icon": "$(terminal)"
+        }
+      ]
+    },
+    "configurationDefaults": {
+      "[darklang]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.semanticHighlighting.enabled": true,
+        "editor.wordBasedSuggestions": "off"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=out/extension.js && esbuild src/browser.ts --bundle --platform=browser --format=cjs --external:vscode --outfile=out/browser.js",
+    "package": "tsc --noEmit && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=out/extension.js --minify && esbuild src/browser.ts --bundle --platform=browser --format=cjs --external:vscode --outfile=out/browser.js --minify && vsce package --no-dependencies --skip-license"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "20.14.10",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "2.31.1",
+    "esbuild": "0.23.0",
+    "typescript": "5.5.3"
+  },
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  }
+}

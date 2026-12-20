@@ -1,0 +1,22 @@
+filetype: darklang
+
+detect:
+  filename: "\\.dark$"
+
+rules:
+  - statement: "\\b(let|in|fun|if|then|elif|else|match|with|of|when|type|module|val|test|secret|trait|impl|for|alias|and|or)\\b"
+  - constant.bool: "\\b(true|false)\\b"
+  - type: "\\b[A-Z][A-Za-z0-9_]*\\b"
+  - constant.number: "\\b[0-9][0-9_]*(\\.[0-9]+)?([eE][+-]?[0-9]+)?(u8|u16|u32|u64|u128|s8|s16|s32|s64|s128|z|dec|f32)?\\b"
+  - symbol.operator: "(\\|>|->|==|!=|<=|>=|&&|\\|\\||\\+\\+|[-+*/%<>=|])"
+  - constant.string:
+      start: "\\$?\""
+      end: "\""
+      skip: "\\\\."
+      rules:
+        - constant.specialChar: "\\\\."
+  - comment:
+      start: "//"
+      end: "$"
+      rules:
+        - todo: "(TODO|CLEANUP|FIXME):?"

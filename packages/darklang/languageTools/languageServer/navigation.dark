@@ -1,0 +1,380 @@
+/// Where a name is defined, and who uses what: definitions, references, highlights, the call
+/// hierarchy, implementations and doc-comment links, from the parse and the store's dependency
+/// edges (`dark deps usedby`).
+module Darklang.LanguageTools.LanguageServer.Navigation
+
+type Json = AltJson.Json
+
+
+let top(): Lsp.Range =
+  let p = Lsp.Position { line = 0, character = 0 }
+  Lsp.Range { start = p, end = p }
+
+
+/// A store item's document, at its top.
+let itemLocation(loc: ProgramTypes.ItemLocation, kind: ProgramTypes.ItemKind): Lsp.Location =
+  Lsp.Location { uri = Names.uriOf(loc, kind), range = top() }
+
+
+let located(uri: String, r: Parser.Range): Lsp.Location =
+  Lsp.Location { uri = uri, range = Analysis.range(r) }
+
+
+/// The declaration in <param doc> itself that the one-segment name at <param at> names: a
+/// function, value or type written in this document, which the store may not have yet.
+let declaredHere(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.DocumentSymbol> =
+  let flatten(xs: List<Lsp.DocumentSymbol>): List<Lsp.DocumentSymbol> =
+    xs
+    |> List.map(fun x -> List.prepend(flatten(x.children), x))
+    |> List.flatten
+
+  match Names.at(doc.text, at.line, at.character) with
+  | Some(name) ->
+    match name.parts with
+    | [one] when name.whole == one ->
+      flatten(Symbols.outline(session, doc))
+      |> List.findFirst(fun sym -> sym.name == one && sym.kind != Lsp.SymbolKind.Module)
+    | _ -> None
+  | None -> None
+
+
+/// Every place <param name> is written as a whole name in <param doc>, outside strings.
+let writtenHere(doc: Document, name: String): List<Lsp.Location> =
+  doc.text
+  |> String.splitOnNewline
+  |> List.indexedMap(fun(line, text) ->
+    Names.namesOn(text)
+    |> List.filter(fun m -> m.text == name && Bool.not(Names.inStringText(text, m.range.start)))
+    |> List.map(fun m ->
+      Lsp.Location
+        { uri = doc.uri
+          range =
+            Lsp.Range
+              { start = Lsp.Position { line = line, character = m.range.start }
+                end = Lsp.Position { line = line, character = m.range.end } } }))
+  |> List.flatten
+
+
+/// A local jumps to its `let`, and a name declared in the document to its declaration; a
+/// package item opens as its own document (`Names.uriOf`).
+let definition(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Location> =
+  match Analysis.localAt(doc, at) with
+  | Some((binding, _)) -> [ located(doc.uri, binding) ]
+  | None ->
+    match declaredHere(session, doc, at) with
+    | Some(sym) -> [ Lsp.Location { uri = doc.uri, range = sym.selectionRange } ]
+    | None ->
+      Names.itemAt(session, doc, at)
+      |> Option.map(fun item -> [ itemLocation(Names.itemLocation(item), Names.itemKind(item)) ])
+      |> Option.withDefault([])
+
+
+/// At most this many answers from the store: `Stdlib.List.map` has thousands of callers.
+val limit = 500
+
+
+/// The first package type <param t> names, outside in: `Option<Int64>` is `Option`.
+let customType(t: AtRestTypeChecker.StaticType): Option<ProgramTypes.Hash> =
+  match t with
+  | TCustom(hash, _) -> Some(hash)
+  | TList(inner) | TStream(inner) -> customType(inner)
+  | TDict(_, v) -> customType(v)
+  | TTuple(a, b, rest) ->
+    List.head(List.filterMap(List.prepend(List.prepend(rest, b), a), customType))
+  | TFn(_, ret) -> customType(ret)
+  | _ -> None
+
+
+/// Where the type of a local is declared, or of a function's result.
+let typeDefinition(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Location> =
+  let branchId = session.state.branchId
+  let fromLocal =
+    Analysis.localAt(doc, at)
+    |> Option.andThen(fun((binding, _)) -> Analysis.localType(doc, binding))
+    |> Option.andThen(customType)
+
+  let hash =
+    match fromLocal with
+    | Some(h) -> Some(h)
+    | None ->
+      match Names.itemAt(session, doc, at) with
+      | Some(Fn(f)) ->
+        match f.entity.returnType with
+        | TCustomType(name, _) ->
+          match name.resolved with
+          | Ok(r) ->
+            match r.name with
+            | Package(h) -> Some(h)
+          | Error(_) -> None
+        | _ -> None
+      | _ -> None
+
+  hash
+  |> Option.andThen(fun h -> PackageManager.Type.locations(branchId, h) |> List.head)
+  |> Option.map(fun loc -> [ itemLocation(loc, ProgramTypes.ItemKind.Type) ])
+  |> Option.withDefault([])
+
+
+/// The store items that use <param item>.
+let dependents(
+  branchId: Uuid,
+  item: Names.Item)
+  : List<(ProgramTypes.Hash * ProgramTypes.ItemLocation * ProgramTypes.ItemKind)> =
+  match SCM.Deps.dependents(branchId, [ (Names.itemLocation(item), Names.itemKind(item)) ]) with
+  | Ok(found) -> List.take(found, limit)
+  | Error(e) ->
+    Lsp.log($"could not read the dependents of {(Names.itemLocation(item)).name}: {e}")
+    []
+
+
+/// Where <param item> is named in <param text>: every name on a line that resolves to it.
+let namedIn(ctx: NameResolver.NRContext, text: String, item: Names.Item): List<Parser.Range> =
+  let target = Names.itemHash(item)
+  let short = (Names.itemLocation(item)).name
+  text
+  |> String.splitOnNewline
+  |> List.indexedMap(fun(line, lineText) ->
+    Names.namesOn(lineText)
+    |> List.filter(fun m -> String.endsWith(m.text, short))
+    |> List.filter(fun m ->
+      match Names.resolve(ctx, String.split(m.text, ".")) with
+      | Some(found) -> Names.itemHash(found) == target
+      | None -> false)
+    |> List.map(fun m ->
+      Parser.Range
+        { start = Parser.Point { row = line, column = m.range.start }
+          end_ = Parser.Point { row = line, column = m.range.end } }))
+  |> List.flatten
+
+
+/// A local's every place in its document; a package item's places in the open documents, and the
+/// store items that use it.
+let references(
+  session: Session,
+  doc: Document,
+  at: Lsp.Position,
+  includeDeclaration: Bool)
+  : List<Lsp.Location> =
+  match Analysis.localAt(doc, at) with
+  | Some((binding, occurrences)) ->
+    occurrences
+    |> List.filter(fun o -> includeDeclaration || o.range != binding)
+    |> List.map(fun o -> located(doc.uri, o.range))
+  | None ->
+    // A name declared in this document: where it is written here, and, when the store has it
+    // too, everything there that uses it.
+    let here =
+      match declaredHere(session, doc, at) with
+      | Some(sym) ->
+        writtenHere(doc, sym.name)
+        |> List.filter(fun l -> includeDeclaration || l.range != sym.selectionRange)
+      | None -> []
+
+    let stored =
+      match Names.itemAt(session, doc, at) with
+      | None -> []
+      | Some(item) ->
+        let branchId = session.state.branchId
+        let inDocs =
+          Names.openDocs(session)
+          |> List.map(fun((uri, text)) ->
+            namedIn(Names.contextFor(branchId, uri, text), text, item)
+            |> List.map(fun r -> located(uri, r)))
+          |> List.flatten
+
+        let declaration =
+          if includeDeclaration then
+            [ itemLocation(Names.itemLocation(item), Names.itemKind(item)) ]
+          else
+            []
+
+        let users =
+          dependents(branchId, item) |> List.map(fun((_, loc, kind)) -> itemLocation(loc, kind))
+
+        List.flatten([ declaration, inDocs, users ])
+
+    List.concat(here, stored) |> List.unique
+
+
+/// A local where it is bound (written) and read; a package item where this document names it.
+let highlights(session: Session, doc: Document, at: Lsp.Position): List<Lsp.DocumentHighlight> =
+  match Analysis.localAt(doc, at) with
+  | Some((binding, occurrences)) ->
+    occurrences
+    |> List.map(fun o ->
+      Lsp.DocumentHighlight
+        { range = Analysis.range(o.range)
+          kind = if o.range == binding then Lsp.HighlightKind.Write else Lsp.HighlightKind.Read })
+  | None ->
+    match Names.itemAt(session, doc, at) with
+    | Some(item) ->
+      namedIn(Names.contextFor(session.state.branchId, doc.uri, doc.text), doc.text, item)
+      |> List.map(fun r ->
+        Lsp.DocumentHighlight { range = Analysis.range(r), kind = Lsp.HighlightKind.Text })
+    | None -> []
+
+
+// --- call hierarchy ---
+
+let symbolKind(kind: ProgramTypes.ItemKind): Lsp.SymbolKind =
+  match kind with
+  | Fn -> Lsp.SymbolKind.Function
+  | Type -> Lsp.SymbolKind.Struct
+  | Value -> Lsp.SymbolKind.Variable
+  | Trait -> Lsp.SymbolKind.Interface
+  | TraitImpl -> Lsp.SymbolKind.Class
+  | Test -> Lsp.SymbolKind.Method
+  | Secret -> Lsp.SymbolKind.Key
+
+
+let hierarchyItem(loc: ProgramTypes.ItemLocation, kind: ProgramTypes.ItemKind): Json =
+  Json.Object(
+    [ ("name", Json.String(loc.name))
+      ("kind", Json.Integer(Lsp.Write.symbolKind(symbolKind(kind))))
+      ("detail", Json.String(String.join(List.prepend(loc.modules, loc.owner), ".")))
+      ("uri", Json.String(Names.uriOf(loc, kind)))
+      ("range", Lsp.Write.range(top()))
+      ("selectionRange", Lsp.Write.range(top())) ])
+
+
+/// The function a call hierarchy item stands for, read back from its `darkfs:` URI.
+let itemOfUri(branchId: Uuid, uri: String): Option<Names.Item> =
+  Names.storeFn(uri)
+  |> Option.andThen(fun loc ->
+    PackageManager.Function.find(branchId, loc)
+    |> Option.andThen(fun h -> PackageManager.Function.get(h))
+    |> Option.map(fun fn ->
+      Names.Item.Fn(ProgramTypes.LocatedItem { entity = fn, location = loc })))
+
+
+let calls(direction: String, entries: List<Json>): Json =
+  entries
+  |> List.map(fun item ->
+    Json.Object([ (direction, item), ("fromRanges", Json.Array([ Lsp.Write.range(top()) ])) ]))
+  |> Json.Array
+
+
+/// What calls the function.
+let incoming(branchId: Uuid, uri: String): Json =
+  match itemOfUri(branchId, uri) with
+  | None -> Json.Array([])
+  | Some(item) ->
+    calls(
+      "from",
+      dependents(branchId, item) |> List.map(fun((_, loc, kind)) -> hierarchyItem(loc, kind)))
+
+
+/// The package functions the function calls.
+let outgoing(branchId: Uuid, uri: String): Json =
+  match itemOfUri(branchId, uri) with
+  | None -> Json.Array([])
+  | Some(item) ->
+    let called =
+      SCM.Deps.dependenciesOf(Names.itemHash(item))
+      |> List.filter(fun((_, kind)) -> kind == "fn")
+      |> List.map(fun((h, _)) -> h)
+
+    calls(
+      "to",
+      SCM.Deps.resolveLocations(branchId, called)
+      |> List.map(fun((_, loc)) -> hierarchyItem(loc, ProgramTypes.ItemKind.Fn)))
+
+
+let prepareCallHierarchy(session: Session, params: Json): Json =
+  Lsp.Methods.onPosition(session, params, Json.Null, fun(doc, at) ->
+    match Names.itemAt(session, doc, at) with
+    | Some(Fn(found)) -> Json.Array([ hierarchyItem(found.location, ProgramTypes.ItemKind.Fn) ])
+    | _ -> Json.Null)
+
+
+let uriOf(params: Json): String =
+  Lsp.Read.string(params, [ "item", "uri" ]) |> Option.withDefault("")
+
+
+/// The call hierarchy as methods: `Lsp.Handlers` has no field for it, so this is how a server
+/// answers a request the handlers do not cover.
+let callHierarchy(): List<Lsp.Method<State, Analysis.Analysis>> =
+  [ Lsp.Method
+      { name = "textDocument/prepareCallHierarchy"
+        capability = Some(("callHierarchyProvider", Json.Bool(true)))
+        answer = (fun(session, params) -> Ok(prepareCallHierarchy(session, params)))
+        writes = false }
+
+    Lsp.Method
+      { name = "callHierarchy/incomingCalls"
+        capability = None
+        answer = (fun(session, params) -> Ok(incoming(session.state.branchId, uriOf(params))))
+        writes = false }
+
+    Lsp.Method
+      { name = "callHierarchy/outgoingCalls"
+        capability = None
+        answer = (fun(session, params) -> Ok(outgoing(session.state.branchId, uriOf(params))))
+        writes = false } ]
+
+
+// --- implementations ---
+
+/// A trait's impls, or the impls written for a type.
+let implementation(session: Session, doc: Document, at: Lsp.Position): List<Lsp.Location> =
+  let branchId = session.state.branchId
+  let implAt(hash: ProgramTypes.Hash): List<Lsp.Location> =
+    PackageManager.TraitImpl.locations(branchId, hash)
+    |> List.take(1)
+    |> List.map(fun loc -> itemLocation(loc, ProgramTypes.ItemKind.TraitImpl))
+
+  match Names.itemAt(session, doc, at) with
+  | Some(Trait(t)) ->
+    PackageManager.Trait.impls(branchId, t.entity.hash)
+    |> List.map(fun c -> implAt(c.source))
+    |> List.flatten
+  | Some(Type(t)) ->
+    let loc = t.location
+    let typePath = List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
+    let (_, _, _, _, _, impls, _) =
+      PackageManager.Search.searchNames(
+        branchId,
+        ProgramTypes.Search.SearchQuery
+          { currentModule = typePath
+            text = ""
+            searchDepth = ProgramTypes.Search.SearchDepth.OnlyDirectDescendants
+            entityTypes = [ ProgramTypes.Search.EntityType.TraitImpl ]
+            exactMatch = false })
+
+    impls
+    |> List.map(fun name ->
+      itemLocation(
+        ProgramTypes.ItemLocation
+          { owner = loc.owner, modules = List.append(loc.modules, loc.name), name = name },
+        ProgramTypes.ItemKind.TraitImpl))
+  | _ -> []
+
+
+// --- links in doc comments ---
+
+/// Each `<fn X>`, `<type X>`, `<value X>` and `<trait X>` in a `///` comment, linked to the item's
+/// store document.
+let links(session: Session, doc: Document): List<Lsp.DocumentLink> =
+  let ctx = Names.contextFor(session.state.branchId, doc.uri, doc.text)
+  doc.text
+  |> String.splitOnNewline
+  |> List.indexedMap(fun(line, lineText) ->
+    if String.startsWith(String.trimStart(lineText), "///") then
+      Regex.findAllMatches(lineText, Regex.ofPattern("<(?:fn|type|value|trait) ([A-Za-z0-9_.']+)>"))
+      |> Result.withDefault([])
+      |> List.filterMap(fun m ->
+        match List.head(m.captures) with
+        | Some(Some(name)) ->
+          Names.resolve(ctx, String.split(name.text, "."))
+          |> Option.map(fun item ->
+            Lsp.DocumentLink
+              { range =
+                  Analysis.range(
+                    Parser.Range
+                      { start = Parser.Point { row = line, column = name.range.start }
+                        end_ = Parser.Point { row = line, column = name.range.end } })
+                target = Names.uriOf(Names.itemLocation(item), Names.itemKind(item)) })
+        | _ -> None)
+    else
+      [])
+  |> List.flatten

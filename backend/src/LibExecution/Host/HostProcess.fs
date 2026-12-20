@@ -159,20 +159,39 @@ let private runtimeFiles (keep : string -> bool) : string[] =
     |> Array.sort
   Array.append [| executable |] dependencies
 
+/// A browser tab has no executable or runtime directory to read; the assemblies it loaded say
+/// which build it is.
+let private browserRuntimeHash () : string =
+  let ids =
+    System.AppDomain.CurrentDomain.GetAssemblies()
+    |> Array.map (fun a -> $"{a.FullName}|{a.ManifestModule.ModuleVersionId}")
+    |> Array.sort
+    |> String.concat "\n"
+  System.Convert.ToHexStringLower(
+    System.Security.Cryptography.SHA256.HashData(
+      System.Text.Encoding.UTF8.GetBytes(
+        RuntimeInformation.FrameworkDescription + "\n" + ids
+      )
+    )
+  )
+
 /// Hash the executable and those of its installed runtime dependencies <param keep> accepts.
 /// This works for both a single NativeAOT binary and a managed build with DLLs.
 let private hashRuntime (keep : string -> bool) : string =
-  use hash =
-    System.Security.Cryptography.IncrementalHash.CreateHash(
-      System.Security.Cryptography.HashAlgorithmName.SHA256
+  if System.OperatingSystem.IsBrowser() then
+    browserRuntimeHash ()
+  else
+    use hash =
+      System.Security.Cryptography.IncrementalHash.CreateHash(
+        System.Security.Cryptography.HashAlgorithmName.SHA256
+      )
+    hash.AppendData(
+      System.Text.Encoding.UTF8.GetBytes RuntimeInformation.FrameworkDescription
     )
-  hash.AppendData(
-    System.Text.Encoding.UTF8.GetBytes RuntimeInformation.FrameworkDescription
-  )
-  for path in runtimeFiles keep do
-    use file = File.OpenRead path
-    hash.AppendData(System.Security.Cryptography.SHA256.HashData file)
-  System.Convert.ToHexStringLower(hash.GetHashAndReset())
+    for path in runtimeFiles keep do
+      use file = File.OpenRead path
+      hash.AppendData(System.Security.Cryptography.SHA256.HashData file)
+    System.Convert.ToHexStringLower(hash.GetHashAndReset())
 
 /// The executable and all its installed runtime dependencies, hashed once per process.
 let private runtimeHashValue = lazy (hashRuntime (fun _ -> true))
@@ -185,6 +204,7 @@ let runtimeHash () : string = runtimeHashValue.Value
 let runtimeHashIn (dir : Option<string>) : string =
   match dir with
   | None -> runtimeHash ()
+  | Some _ when System.OperatingSystem.IsBrowser() -> runtimeHash ()
   | Some dir ->
     let key =
       runtimeFiles (fun _ -> true)

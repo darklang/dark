@@ -1,0 +1,284 @@
+/// The package item a name in a document refers to, and the `darkfs:` documents the store is
+/// shown as.
+module Darklang.LanguageTools.LanguageServer.Names
+
+/// A dotted name in the text, cut at the segment the cursor is in: on `List` in
+/// `Stdlib.List.map` it is `Stdlib.List`. `whole` is the name as written, uncut.
+type NameAt =
+  { parts: List<String>
+    whole: String
+    line: Int64
+    start: Int64
+    end: Int64 }
+
+
+val namePattern = "[A-Za-z_][A-Za-z0-9_']*(\\.[A-Za-z_][A-Za-z0-9_']*)*"
+
+
+let lineOf(text: String, line: Int64): String =
+  text
+  |> String.splitOnNewline
+  |> List.getAt(line)
+  |> Option.withDefault("")
+
+
+/// Every dotted name on <param lineText>, with where it starts and ends.
+let namesOn(lineText: String): List<Regex.Match> =
+  Regex.findAllMatches(lineText, Regex.ofPattern(namePattern)) |> Result.withDefault([])
+
+
+/// Whether <param character> on <param lineText> is inside a string's text, where a word is not a
+/// name: `"total: "` mentions no `total`. The `{...}` of an interpolated string is code.
+let inStringText(lineText: String, character: Int64): Bool =
+  // (in a string, in its `{...}`, after a backslash, the string or the next one is a `$"`)
+  let (inString, inCode, _, _) =
+    lineText
+    |> String.toList
+    |> List.take(character)
+    |> List.map(String.fromChar)
+    |> List.fold((false, false, false, false), fun((inString, inCode, escaped, dollar), c) ->
+      if inString && Bool.not(inCode) then
+        if escaped then
+          (true, false, false, dollar)
+        else if c == "\\" then
+          (true, false, true, dollar)
+        else if c == "\"" then
+          (false, false, false, false)
+        else if c == "{" && dollar then
+          (true, true, false, false)
+        else
+          (true, false, false, dollar)
+      else if inCode then
+        if c == "}" then (true, false, false, true) else (true, true, false, false)
+      else if c == "\"" then
+        (true, false, false, dollar)
+      else
+        (false, false, false, c == "$"))
+
+  inString && Bool.not(inCode)
+
+
+/// The name under <param character> on <param line> of <param text>. None inside a string.
+let at(text: String, line: Int64, character: Int64): Option<NameAt> =
+  let lineText = lineOf(text, line)
+  let matches = if inStringText(lineText, character) then [] else namesOn(lineText)
+  match List.findFirst(matches, fun m ->
+          m.range.start <= character && character <= m.range.end) with
+  | None -> None
+  | Some(m) ->
+    // Keep the segments that start at or before the cursor.
+    let segments = String.split(m.text, ".")
+    let starts =
+      segments
+      |> List.fold(([], m.range.start), fun((acc, pos), seg) ->
+        (List.append(acc, (seg, pos)), pos + String.length(seg) + 1))
+      |> Tuple2.first
+
+    let kept = List.filter(starts, fun((_, pos)) -> pos <= character)
+    let parts = List.map(kept, fun((seg, _)) -> seg)
+    let end =
+      match List.last(kept) with
+      | Some((seg, pos)) -> pos + String.length(seg)
+      | None -> m.range.end
+
+    Some(NameAt { parts = parts, whole = m.text, line = line, start = m.range.start, end = end })
+
+
+/// What a name can be bound to.
+type Item =
+  | Fn(ProgramTypes.LocatedItem<ProgramTypes.PackageFn.PackageFn>)
+  | Type(ProgramTypes.LocatedItem<ProgramTypes.PackageType.PackageType>)
+  | Value(ProgramTypes.LocatedItem<ProgramTypes.PackageValue.PackageValue>)
+  | Trait(ProgramTypes.LocatedItem<ProgramTypes.Trait.Trait>)
+
+
+let itemLocation(item: Item): ProgramTypes.ItemLocation =
+  match item with
+  | Fn(i) -> i.location
+  | Type(i) -> i.location
+  | Value(i) -> i.location
+  | Trait(i) -> i.location
+
+
+let itemKind(item: Item): ProgramTypes.ItemKind =
+  match item with
+  | Fn(_) -> ProgramTypes.ItemKind.Fn
+  | Type(_) -> ProgramTypes.ItemKind.Type
+  | Value(_) -> ProgramTypes.ItemKind.Value
+  | Trait(_) -> ProgramTypes.ItemKind.Trait
+
+
+let itemHash(item: Item): ProgramTypes.Hash =
+  match item with
+  | Fn(i) -> i.entity.hash
+  | Type(i) -> i.entity.hash
+  | Value(i) -> i.entity.hash
+  | Trait(i) -> i.entity.hash
+
+
+/// A document the store serves: one item, `darkfs:/Owner/Module/name.fn.dark`, or every
+/// declaration directly in a module, `darkfs:/Owner/Module.dark`.
+type StoreDoc =
+  | Item(location: ProgramTypes.ItemLocation, kind: ProgramTypes.ItemKind)
+  | Module(path: List<String>)
+
+
+let uriOf(location: ProgramTypes.ItemLocation, kind: ProgramTypes.ItemKind): String =
+  let path = List.flatten([ [ location.owner ], location.modules, [ location.name ] ])
+  "darkfs:/" + String.join(path, "/") + "." + ProgramTypes.ItemKind.toString(kind) + ".dark"
+
+
+let moduleUri(path: List<String>): String =
+  "darkfs:/" + String.join(path, "/") + ".dark"
+
+
+let parseUri(uri: String): Option<StoreDoc> =
+  match String.stripPrefix(uri, "darkfs:/")
+        |> Option.andThen(fun p -> String.stripSuffix(p, ".dark")) with
+  | None -> None
+  | Some(path) ->
+    match String.splitLast(path, ".") with
+    | None ->
+      match String.split(path, "/") with
+      | [""] -> None
+      | segments -> Some(StoreDoc.Module(segments))
+    | Some((path, ext)) ->
+      match ProgramTypes.ItemKind.fromString(ext), String.split(path, "/") with
+      | Some(kind), [owner, ...rest] ->
+        match List.splitLast(rest) with
+        | Some((modules, name)) ->
+          Some(
+            StoreDoc.Item(
+              ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name },
+              kind))
+        | None -> None
+      | _ -> None
+
+
+/// The module a store document's names resolve from, owner first. An impl is stored under its
+/// type's name but written in the type's module.
+let moduleOf(doc: StoreDoc): List<String> =
+  match doc with
+  | Module(path) -> path
+  | Item(location, kind) ->
+    let path = List.prepend(location.modules, location.owner)
+    if kind == ProgramTypes.ItemKind.TraitImpl then List.dropLast(path) else path
+
+
+/// Names in a store document resolve from its own module; names in a file, from the top.
+let context(branchId: Uuid, uri: String): NameResolver.NRContext =
+  let (owner, modules) =
+    match parseUri(uri) |> Option.map(moduleOf) with
+    | Some([owner, ...modules]) -> (owner, modules)
+    | _ -> ("Script", [])
+
+  NameResolver.NRContext
+    { onMissing = NameResolver.OnMissing.Allow
+      pm = PackageManager.pm()
+      branchId = branchId
+      owner = owner
+      currentModule = modules }
+
+
+/// <fn context>, for looking names up in a document: a file that starts with a `module` line
+/// (as every file under `packages/` does) reads names from that module, as the store does.
+let contextFor(branchId: Uuid, uri: String, text: String): NameResolver.NRContext =
+  let ctx = context(branchId, uri)
+  let header =
+    text
+    |> String.splitOnNewline
+    |> List.map(String.trim)
+    |> List.filter(fun l -> l != "" && Bool.not(String.startsWith(l, "//")))
+    |> List.head
+
+  match parseUri(uri), header with
+  | None, Some(line)
+    when String.startsWith(line, "module ") && Bool.not(String.contains(line, "=")) ->
+    match String.split(String.trim(String.dropFirst(line, 7)), ".") with
+    | [owner, ...modules] when owner != "" -> { ctx with owner = owner, currentModule = modules }
+    | _ -> ctx
+  | _ -> ctx
+
+
+let located(
+  location: Option<ProgramTypes.ItemLocation>,
+  entity: Option<'a>)
+  : Option<ProgramTypes.LocatedItem<'a>> =
+  match location, entity with
+  | Some(location), Some(entity) ->
+    Some(ProgramTypes.LocatedItem { entity = entity, location = location })
+  | _ -> None
+
+
+/// The package item <param parts> names, trying a function, then a type, a value and a trait,
+/// as the parser does where a name could be any of them.
+let resolve(ctx: NameResolver.NRContext, parts: List<String>): Option<Item> =
+  let nowhere = Parser.Point { row = 0, column = 0 }
+  let name = WrittenTypes.Name.Unresolved(Parser.Range { start = nowhere, end_ = nowhere }, parts)
+  let fn =
+    match (NameResolver.FnName.resolve(ctx, name)).resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(hash) ->
+        located(r.location, PackageManager.Function.get(hash)) |> Option.map(fun i -> Item.Fn(i))
+      | _ -> None
+    | Error(_) -> None
+
+  match fn with
+  | Some(_) -> fn
+  | None ->
+    match (NameResolver.TypeName.resolve(ctx, name)).resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(hash) ->
+        located(r.location, PackageManager.Type.get(hash)) |> Option.map(fun i -> Item.Type(i))
+    | Error(_) ->
+      match (NameResolver.ValueName.resolve(ctx, name)).resolved with
+      | Ok(r) ->
+        match r.name with
+        | Package(hash) ->
+          located(r.location, PackageManager.Value.get(hash)) |> Option.map(fun i -> Item.Value(i))
+        | _ -> None
+      | Error(_) ->
+        match (NameResolver.TraitName.resolve(ctx, name)).resolved with
+        | Ok(r) ->
+          match r.name with
+          | Package(hash) ->
+            located(r.location, PackageManager.Trait.get(hash))
+            |> Option.map(fun i -> Item.Trait(i))
+        | Error(_) -> None
+
+
+/// The source of the store document at <param uri>, printed as `dark view --raw` prints it.
+let source(branchId: Uuid, uri: String): Option<String> =
+  match parseUri(uri) with
+  | None -> None
+  | Some(Module(path)) -> Cli.Packages.View.moduleSource(branchId, path) |> Result.toOption
+  | Some(Item(loc, kind)) ->
+    let path = List.prepend(loc.modules, loc.owner)
+    Cli.Packages.View.moduleDecl(
+      PrettyPrinter.ProgramTypes.Context.forModule(branchId, path),
+      path,
+      kind,
+      loc.name)
+    |> Option.map(fun d -> Pretty.render(PrettyPrinter.ProgramTypes.sourceWidth, d))
+
+
+/// The store function a document shows, when it shows one.
+let storeFn(uri: String): Option<ProgramTypes.ItemLocation> =
+  match parseUri(uri) with
+  | Some(Item(loc, Fn)) -> Some(loc)
+  | _ -> None
+
+
+/// The package item named under <param at>.
+let itemAt(session: Session, doc: Document, p: Lsp.Position): Option<Item> =
+  at(doc.text, p.line, p.character)
+  |> Option.andThen(fun name ->
+    resolve(contextFor(session.state.branchId, doc.uri, doc.text), name.parts))
+
+
+let openDocs(session: Session): List<(String * String)> =
+  session.documents
+  |> Dict.values
+  |> List.map(fun d -> (d.uri, d.text))

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no">
+  <title>Darklang in VS Code</title>
+  <link rel="preload" href="data.db.br" as="fetch" crossorigin="anonymous" />
+  <link rel="stylesheet" href="vscode/out/vs/workbench/workbench.web.main.internal.css" />
+</head>
+<body aria-label=""></body>
+<!-- VS Code for the Web, with the package store as the open folder and Dark running in the tab.
+     The workbench is VS Code's web build, fetched into vscode/ by fetch-vscode.sh; the extension
+     in extension/ answers `darkfs:` from the runtime in worker.js. -->
+<script>globalThis._VSCODE_FILE_ROOT = new URL("vscode/out/", document.baseURI).href;</script>
+<script src="vscode/out/nls.messages.js"></script>
+<script type="module">
+  import { create, URI } from "./vscode/out/vs/workbench/workbench.web.main.internal.js";
+  const here = new URL(".", document.baseURI);
+  const folderUri = URI.parse(new URLSearchParams(location.search).get("folder") || "darkfs:/");
+  create(document.body, {
+    // No webEndpointUrlTemplate: the build's own points at vscode-cdn.net, and an extension host
+    // there could not load this site's runtime. Without it the host runs same-origin.
+    productConfiguration: { nameShort: "Darklang", nameLong: "Darklang", enableTelemetry: false, webEndpointUrlTemplate: "" },
+    additionalBuiltinExtensions: [{ scheme: here.protocol.slice(0, -1), authority: here.host, path: here.pathname + "extension" }],
+    configurationDefaults: { "workbench.startupEditor": "none", "window.commandCenter": false },
+    workspaceProvider: {
+      workspace: { folderUri }, trusted: true,
+      open: async (w) => { if (w && w.folderUri) location.search = "?folder=" + encodeURIComponent(w.folderUri.toString(true)); return true; },
+    },
+  });
+</script>
+</html>

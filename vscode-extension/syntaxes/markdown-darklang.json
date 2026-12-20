@@ -1,0 +1,21 @@
+{
+  "scopeName": "markdown.darklang.codeblock",
+  "injectionSelector": "L:text.html.markdown",
+  "patterns": [{ "include": "#darklang-block" }],
+  "repository": {
+    "darklang-block": {
+      "begin": "(^|\\G)(\\s*)(`{3,}|~{3,})\\s*(?i:(dark|darklang))\\b.*$",
+      "beginCaptures": { "3": { "name": "punctuation.definition.markdown" }, "4": { "name": "fenced_code.block.language.markdown" } },
+      "end": "(^|\\G)(\\2|\\s{0,3})(\\3)\\s*$",
+      "endCaptures": { "3": { "name": "punctuation.definition.markdown" } },
+      "patterns": [
+        {
+          "begin": "(^|\\G)(\\s*)(.*)",
+          "while": "(^|\\G)(?!\\s*([`~]{3,})\\s*$)",
+          "contentName": "meta.embedded.block.darklang",
+          "patterns": [{ "include": "source.darklang" }]
+        }
+      ]
+    }
+  }
+}

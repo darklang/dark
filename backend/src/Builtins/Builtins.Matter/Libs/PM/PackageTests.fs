@@ -160,8 +160,7 @@ let private executeWorker
 
 /// Whether the analysis of a test's body and everything it calls (<param closure>) is complete
 /// and finds no effect at all (not even the clock), counting a builtin only when <param admits>
-/// takes its `previewable` and as unknown otherwise. The one walk behind running a test
-/// in-process and reusing its cached pass; the two differ only in which builtins they admit.
+/// takes its `previewable` and as unknown otherwise.
 let private provablyEffectFree
   (admits : Previewable -> bool)
   (state : ExecutionState)
@@ -177,8 +176,24 @@ let private provablyEffectFree
     LibExecution.CallGraph.Requirements.forExpression callEffectsFor closure body
   result.complete && not (LibExecution.Effects.performsAny result.requiredEffects)
 
-/// In the runner, any builtin: one that is `Impure` stops the run before it is called.
-let private inRunner (_ : Previewable) = true
+/// Whether the analysis of a test (<param closure>, <param body>) finds an effect, or a builtin
+/// this process does not have: such a test starts in a worker. Every other test starts in the
+/// runner, an incomplete analysis included (a function passed as an argument is not followed):
+/// only `Impure` builtins have effects, and the runner stops a test before it calls one, so a
+/// test that needs an effect moves to a worker from there (`executeInProcessTest`).
+let private needsWorker
+  (state : ExecutionState)
+  (closure : LibExecution.CallGraph.Requirements.Closure)
+  (body : LibExecution.CallGraph.Analysis)
+  : bool =
+  let callEffectsFor (name, version) =
+    let key : FQFnName.Builtin = { name = name; version = version }
+    match state.fns.builtIn.TryGetValue key with
+    | true, builtin -> Some builtin.callEffects
+    | _ -> Some(set [ LibExecution.Effects.Effect.Native ])
+  let result =
+    LibExecution.CallGraph.Requirements.forExpression callEffectsFor closure body
+  LibExecution.Effects.performsAny result.requiredEffects
 
 /// For a cached pass, `Pure` builtins only: it outlives the run, and an `Impure` builtin may
 /// answer differently next time (`toRepr` once a name moves).
@@ -196,14 +211,11 @@ let private inProcessMemo =
 let private passNotReusable =
   System.Collections.Concurrent.ConcurrentDictionary<PT.Hash, unit>()
 
-/// Whether <param test> starts inside the runner rather than in a worker. Only on positive
-/// evidence that it is provably effect free: it writes nothing, prints nothing and asks for no
-/// permission. An `Impure` builtin with no declared effect may still be on the way, since many
-/// sit only on a failure path (`Stdlib.Test.equal` renders with `toRepr` only when the values
-/// differ); if the run actually reaches one it stops before the call and goes to a worker
-/// (`executeInProcessTest`), so nothing `Impure` ever runs in the runner. A test's hash covers
-/// its body and everything it calls, so the answer is kept for the life of the process, and a
-/// test that was stopped is answered `false` from then on.
+/// Whether <param test> starts inside the runner rather than in a worker: unless the analysis
+/// shows it needs an effect (<fn needsWorker>). If a run reaches an `Impure` builtin it stops
+/// before the call and goes to a worker (`executeInProcessTest`), so nothing `Impure` ever runs
+/// in the runner. A test's hash covers its body and everything it calls, so the answer is kept
+/// for the life of the process, and a test that was stopped is answered `false` from then on.
 let private runsInProcess
   (state : ExecutionState)
   (test : PT.PackageTest.PackageTest)
@@ -215,8 +227,7 @@ let private runsInProcess
       PackagePermissions.analyzeExpressions
         (PackagePermissions.Load.fromStore state.store)
         [ test.body ]
-    let inProcess =
-      provablyEffectFree inRunner state closure (List.exactlyOne bodies)
+    let inProcess = not (needsWorker state closure (List.exactlyOne bodies))
     inProcessMemo[test.hash] <- inProcess
     inProcess
 
@@ -236,10 +247,7 @@ let private areCacheSafe
       (tests |> List.map _.body)
   List.map2
     (fun (test : PT.PackageTest.PackageTest) body ->
-      inProcessMemo.TryAdd(
-        test.hash,
-        provablyEffectFree inRunner state closure body
-      )
+      inProcessMemo.TryAdd(test.hash, not (needsWorker state closure body))
       |> ignore<bool>
       provablyEffectFree reusable state closure body)
     tests
@@ -711,7 +719,28 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
               else
                 Task.FromResult None
             let isolated () =
-              executeIsolatedTest exeState vm runId branchId workerHash hashStr seed
+              // a browser tab has no processes: say so, rather than copy the store for nothing
+              if System.OperatingSystem.IsBrowser() then
+                Task.FromResult(
+                  reflectOutcome (
+                    Error(
+                      RuntimeError.UncaughtException(
+                        "this test needs a process of its own, which a browser tab cannot start",
+                        []
+                      ),
+                      []
+                    )
+                  )
+                )
+              else
+                executeIsolatedTest
+                  exeState
+                  vm
+                  runId
+                  branchId
+                  workerHash
+                  hashStr
+                  seed
             task {
               match! inRunner with
               | Some outcome -> return outcome

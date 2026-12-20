@@ -1,0 +1,793 @@
+/// What a document's text means: parsed, names resolved, checked, and what the editor should
+/// underline.
+module Darklang.LanguageTools.LanguageServer.Analysis
+
+type Json = AltJson.Json
+
+
+type Analysis =
+  { parsed: Option<WrittenTypes.ParsedFile>
+
+    diagnostics: List<Lsp.Diagnostic>
+
+    /// The type the checker gave each `let` and lambda parameter, and where to show it: just
+    /// after the name.
+    typeHints: List<(Parser.Point * String)>
+
+    /// The declarations the document lowers to, and the checker's report on each, for the next
+    /// analysis to keep where a declaration's hash did not change.
+    ops: List<ProgramTypes.PackageOp>
+
+    checked: List<AtRestTypeChecker.ItemReport>
+
+    /// For a store function's document: the values its newest run gave each call.
+    live: Option<Lens.Live>
+
+    /// The text analysed, where each declaration's lowered form came from, and the document's
+    /// own names bound to those forms: what the next analysis needs to redo one function alone.
+    text: String
+
+    sources: List<ItemSource>
+
+    scope: List<ProgramTypes.PackageOp> }
+
+
+// --- positions ---
+
+let position(p: Parser.Point): Lsp.Position =
+  Lsp.Position { line = p.row, character = p.column }
+
+
+let range(r: Parser.Range): Lsp.Range =
+  Lsp.Range { start = position(r.start), end = position(r.end_) }
+
+
+let point(p: Lsp.Position): Parser.Point =
+  Parser.Point { row = p.line, column = p.character }
+
+
+let diagnostic(
+  severity: Lsp.Severity,
+  r: Parser.Range,
+  code: Option<String>,
+  message: String)
+  : Lsp.Diagnostic =
+  Lsp.Diagnostic
+    { range = range(r), severity = severity, code = code, message = message, data = None }
+
+
+// --- the checker's findings, placed on the items they are about ---
+
+/// Where one declaration's source is, by the hash its lowered form got.
+type ItemSource =
+  { hash: String
+    range: Parser.Range }
+
+
+/// One kind of declaration in a module, as the lowering lists it: the module's own first, then
+/// each submodule's, depth first.
+let rangesIn(
+  m: WrittenTypes.ModuleDeclaration.ModuleDeclaration,
+  pick: WrittenTypes.ModuleDeclaration.Declaration -> Option<Parser.Range>)
+  : List<Parser.Range> =
+  let direct = List.filterMap(m.declarations, pick)
+  let nested =
+    m.declarations
+    |> List.filterMap(fun d ->
+      match d with
+      | SubModule(sub) -> Some(rangesIn(sub, pick))
+      | _ -> None)
+    |> List.flatten
+
+  List.concat(direct, nested)
+
+
+let fnRange(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Parser.Range> =
+  match d with
+  | Function(f) -> Some(WrittenTypes.Expr.range(f.body))
+  | _ -> None
+
+
+let valueRange(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Parser.Range> =
+  match d with
+  | Value(v) -> Some(WrittenTypes.Expr.range(v.body))
+  | _ -> None
+
+
+let typeRange(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Parser.Range> =
+  match d with
+  | Type(t) -> Some(t.range)
+  | _ -> None
+
+
+/// The written declarations and their lowered forms pair up in order, kind by kind.
+let pairSources(written: List<Parser.Range>, hashes: List<ProgramTypes.Hash>): List<ItemSource> =
+  List.zipShortest(written, hashes)
+  |> List.map(fun((r, h)) -> ItemSource { hash = ProgramTypes.hashToString(h), range = r })
+
+
+let definitionSources(
+  m: WrittenTypes.ModuleDeclaration.ModuleDeclaration,
+  d: ProgramTypes.Definitions)
+  : List<ItemSource> =
+  List.flatten(
+    [ pairSources(rangesIn(m, fnRange), List.map(d.fns, fun f -> f.hash))
+      pairSources(rangesIn(m, valueRange), List.map(d.values, fun v -> v.hash))
+      pairSources(rangesIn(m, typeRange), List.map(d.types, fun t -> t.hash)) ])
+
+
+let sources(
+  written: Parser.CliScript.WTCliScriptModule,
+  program: Parser.CliScript.PTCliScriptModule)
+  : List<ItemSource> =
+  let subs =
+    List.zipShortest(written.submodules, program.submodules)
+    |> List.map(fun((m, d)) -> definitionSources(m, d))
+    |> List.flatten
+
+  List.flatten(
+    [ pairSources(
+        List.map(written.fns, fun f -> WrittenTypes.Expr.range(f.body)),
+        List.map(program.fns, fun f -> f.hash))
+
+      pairSources(
+        List.map(written.values, fun v -> WrittenTypes.Expr.range(v.body)),
+        List.map(program.values, fun v -> v.hash))
+
+      pairSources(
+        List.map(written.types, fun t -> t.range),
+        List.map(program.types, fun t -> t.hash))
+
+      subs ])
+
+
+let opsOf(program: Parser.CliScript.PTCliScriptModule): List<ProgramTypes.PackageOp> =
+  let defs(
+    types: List<ProgramTypes.PackageType.PackageType>,
+    values: List<ProgramTypes.PackageValue.PackageValue>,
+    fns: List<ProgramTypes.PackageFn.PackageFn>,
+    traits: List<ProgramTypes.Trait.Trait>,
+    impls: List<ProgramTypes.TraitImpl.TraitImpl>)
+    : List<ProgramTypes.PackageOp> =
+    List.flatten(
+      [ List.map(types, fun t -> ProgramTypes.PackageOp.AddType(t))
+        List.map(values, fun v -> ProgramTypes.PackageOp.AddValue(v))
+        List.map(fns, fun f -> ProgramTypes.PackageOp.AddFn(f))
+        List.map(traits, fun t -> ProgramTypes.PackageOp.AddTrait(t))
+        List.map(impls, fun i -> ProgramTypes.PackageOp.AddTraitImpl(i)) ])
+
+  let top = defs(program.types, program.values, program.fns, program.traits, program.impls)
+  let subs =
+    program.submodules
+    |> List.map(fun d -> defs(d.types, d.values, d.fns, d.traits, d.impls))
+    |> List.flatten
+
+  List.concat(top, subs)
+
+
+/// Unresolved names are already reported where they are written, by the name resolver.
+let reportedElsewhere(issue: AtRestTypeChecker.Issue): Bool =
+  match issue.code with
+  | UnresolvedTypeName | UnresolvedFunctionName | UnresolvedValueName | UnresolvedTraitName -> true
+  | _ -> false
+
+
+/// A checker finding as a diagnostic. A match that misses a case carries the case it misses, for
+/// the quick fix that adds it.
+let issueDiagnostic(
+  branchId: Uuid,
+  severity: Lsp.Severity,
+  r: Parser.Range,
+  issue: AtRestTypeChecker.Issue)
+  : Lsp.Diagnostic =
+  let d =
+    diagnostic(
+      severity,
+      r,
+      Some(AtRestTypeChecker.issueCodeToString(issue.code)),
+      Cli.Packages.AtRestCheck.issueMessage(branchId, [], [], issue))
+
+  match issue.context with
+  | UncoveredPattern(Some(missing)) ->
+    { d with data = Some(Json.Object([ ("missing", Json.String(missing)) ])) }
+  | _ -> d
+
+
+/// The at-rest checker's findings for the document's declarations, each on the declaration it
+/// is about (or the whole file when no declaration matches).
+let checkerDiagnostics(
+  branchId: Uuid,
+  whole: Parser.Range,
+  srcs: List<ItemSource>,
+  report: AtRestTypeChecker.Report)
+  : List<Lsp.Diagnostic> =
+  let rangesFor(reference: ProgramTypes.Reference): List<Parser.Range> =
+    let hash = ProgramTypes.hashToString(ProgramTypes.Reference.hash(reference))
+    match srcs |> List.filter(fun s -> s.hash == hash) with
+    | [] -> [ whole ]
+    | found -> List.map(found, fun s -> s.range)
+
+  let onItem(item: AtRestTypeChecker.ItemReport): List<Lsp.Diagnostic> =
+    let place(severity: Lsp.Severity, issues: List<AtRestTypeChecker.Issue>): List<Lsp.Diagnostic> =
+      issues
+      |> List.filter(fun i -> Bool.not(reportedElsewhere(i)))
+      |> List.map(fun i ->
+        rangesFor(item.item) |> List.map(fun r -> issueDiagnostic(branchId, severity, r, i)))
+      |> List.flatten
+
+    List.concat(
+      place(Lsp.Severity.Error, item.diagnostics),
+      place(Lsp.Severity.Warning, item.warnings))
+
+  let itemFindings =
+    report.items
+    |> List.map(onItem)
+    |> List.flatten
+
+  let fileWarnings =
+    if List.isEmpty(report.items) then
+      List.map(report.warnings, fun i -> issueDiagnostic(branchId, Lsp.Severity.Warning, whole, i))
+    else
+      []
+
+  List.concat(itemFindings, fileWarnings)
+
+
+// --- the types of locals ---
+
+/// A type as the editor shows it, a package type by its short name. None while the checker could
+/// not work it out.
+let typeText(branchId: Uuid, t: AtRestTypeChecker.StaticType): Option<String> =
+  let text =
+    AtRestTypeChecker.staticTypeToStringWith(
+      (fun hash ->
+         PackageManager.Type.locations(branchId, hash)
+         |> List.head
+         |> Option.map(fun l -> l.name)),
+      t)
+
+  if String.contains(text, "'") then None else Some(text)
+
+
+/// The checker's binding types placed on the written names. The two sides list a body's locals in
+/// the same order, so the n-th local named `x` in the source is the n-th the checker bound.
+let typeHints(
+  branchId: Uuid,
+  file: WrittenTypes.ParsedFile,
+  srcs: List<ItemSource>,
+  report: AtRestTypeChecker.Report)
+  : List<(Parser.Point * String)> =
+  let bodies = Syntax.bodies(file)
+  srcs
+  |> List.map(fun src ->
+    let item =
+      report.items
+      |> List.findFirst(fun i ->
+        ProgramTypes.hashToString(ProgramTypes.Reference.hash(i.item)) == src.hash)
+
+    let body = bodies |> List.findFirst(fun b -> WrittenTypes.Expr.range(b.body) == src.range)
+    match item, body with
+    | Some(item), Some(body) ->
+      let checked(name: String, n: Int64): Option<AtRestTypeChecker.StaticType> =
+        item.bindings
+        |> List.filter(fun b -> b.name == name)
+        |> List.getAt(n)
+        |> Option.map(fun b -> b.typ)
+
+      let (hints, _) =
+        Syntax.bindsIn(Syntax.Node.E(body.body))
+        |> List.fold(([], Dict.empty), fun((hints, seen), (name, r, shown)) ->
+          let n = Dict.get(seen, name) |> Option.withDefault(0)
+          let hint =
+            match shown, checked(name, n) |> Option.andThen(fun t -> typeText(branchId, t)) with
+            | Shows, Some(text) -> [ (r.end_, ": " + text) ]
+            | _ -> []
+
+          (List.concat(hints, hint), Dict.set(seen, name, n + 1)))
+
+      hints
+    | _ -> [])
+  |> List.flatten
+
+
+/// The type the checker gave the local bound at <param binding>, from the document's analysis.
+let localType(doc: Document, binding: Parser.Range): Option<AtRestTypeChecker.StaticType> =
+  match doc.analysis with
+  | Ready(a) ->
+    match a.parsed with
+    | Some(file) ->
+      let inside(r: Parser.Range): Bool =
+        Syntax.contains(r, binding.start.row, binding.start.column)
+
+      let body =
+        Syntax.bodies(file) |> List.findFirst(fun b -> inside(WrittenTypes.Expr.range(b.body)))
+
+      match body with
+      | None -> None
+      | Some(body) ->
+        let range = WrittenTypes.Expr.range(body.body)
+        let item =
+          a.sources
+          |> List.findFirst(fun src -> src.range == range)
+          |> Option.andThen(fun src ->
+            a.checked
+            |> List.findFirst(fun i ->
+              ProgramTypes.hashToString(ProgramTypes.Reference.hash(i.item)) == src.hash))
+
+        // The n-th local of a name in the source is the n-th the checker bound, as for hints.
+        let found =
+          Syntax.bindsIn(Syntax.Node.E(body.body))
+          |> List.fold((None, Dict.empty), fun((found, seen), (name, r, _)) ->
+            let n = Dict.get(seen, name) |> Option.withDefault(0)
+            let found = if r == binding then Some((name, n)) else found
+            (found, Dict.set(seen, name, n + 1)))
+          |> Tuple2.first
+
+        match item, found with
+        | Some(item), Some((name, n)) ->
+          item.bindings
+          |> List.filter(fun b -> b.name == name)
+          |> List.getAt(n)
+          |> Option.map(fun b -> b.typ)
+        | _ -> None
+    | None -> None
+  | _ -> None
+
+
+// --- checking only what changed ---
+
+let hashOf(op: ProgramTypes.PackageOp): Option<ProgramTypes.Hash> =
+  match op with
+  | AddType(t) -> Some(t.hash)
+  | AddValue(v) -> Some(v.hash)
+  | AddFn(f) -> Some(f.hash)
+  | _ -> None
+
+
+/// The checker's report on <param ops>. A declaration's hash covers its body and every name it
+/// resolved, so one whose hash is in <param previous> gets the same report again, and only the
+/// rest are checked, with the unchanged ones beside them as what they may call. A trait or an
+/// impl decides calls by more than hashes, so a document with one is checked whole.
+let check(
+  branchId: Uuid,
+  previous: Option<Analysis>,
+  ops: List<ProgramTypes.PackageOp>)
+  : AtRestTypeChecker.Report =
+  let traitsOrImpls = List.any(ops, fun op ->
+    match op with
+    | AddTrait(_) | AddTraitImpl(_) -> true
+    | _ -> false)
+
+  let known =
+    match previous with
+    | Some(p) ->
+      if traitsOrImpls then
+        Dict.empty
+      else
+        p.checked
+        |> List.map(fun i -> (ProgramTypes.hashToString(ProgramTypes.Reference.hash(i.item)), i))
+        |> Dict.fromList
+    | None -> Dict.empty
+
+  let isKnown(op: ProgramTypes.PackageOp): Bool =
+    match hashOf(op) with
+    | Some(h) -> Dict.containsKey(known, ProgramTypes.hashToString(h))
+    | None -> false
+
+  let (kept, fresh) = List.partition(ops, fun op -> isKnown(op))
+  let pool =
+    kept
+    |> List.fold(AtRestTypeChecker.Environment.emptyClosure(), fun(c, op) ->
+      match op with
+      | AddType(t) -> { c with types = Dict.set(c.types, t.hash, t) }
+      | AddValue(v) -> { c with values = Dict.set(c.values, v.hash, v) }
+      | AddFn(f) -> { c with fns = Dict.set(c.fns, f.hash, f) }
+      | _ -> c)
+
+  let report =
+    AtRestTypeChecker.guarded(
+      (fun o -> AtRestTypeChecker.Run.checkPackageOpsFrom(pool, None, branchId, o)),
+      fresh)
+
+  let keptReports =
+    kept
+    |> List.filterMap(hashOf)
+    |> List.filterMap(fun h -> Dict.get(known, ProgramTypes.hashToString(h)))
+
+  match keptReports with
+  | [] -> report
+  | _ ->
+    { AtRestTypeChecker.Run.reportItems(List.concat(keptReports, report.items)) with
+        warnings = report.warnings }
+
+
+// --- the whole analysis ---
+
+/// The live values for <param doc>, when it shows a store function; none when working them out
+/// fails.
+let live(branchId: Uuid, doc: Document): Option<Lens.Live> =
+  match Names.storeFn(doc.uri) with
+  | None -> None
+  | Some(loc) ->
+    match Live.apply((fun text -> Lens.live(branchId, loc, text)), doc.text) with
+    | Ok(live) -> live
+    | Error(e) ->
+      Lsp.log($"live values for {doc.uri} failed: {e}")
+      None
+
+
+/// Parse, resolve and check the document, with names resolved from where it is.
+///
+/// Syntax errors come from the parser; names that resolve to nothing are warnings at the name;
+/// type errors come from the at-rest checker, and only for a syntax-clean document, since the
+/// parser's recovery holes would read as errors of their own.
+let analyse(session: Session, doc: Document): Analysis =
+  match doc.previous |> Option.andThen(fun p -> analyseOneFn(session, doc, p)) with
+  | Some(a) ->
+    Lsp.log($"analysed one function of {doc.uri}")
+    a
+  | None -> analyseWhole(session, doc)
+
+
+let analyseWhole(session: Session, doc: Document): Analysis =
+  let branchId = session.state.branchId
+  let ctx = Names.context(branchId, doc.uri)
+  let (parsed, syntax) = Parser.Parse.parse(Parser.FileKind.Script, doc.text)
+  let syntaxDiagnostics = List.map(syntax, fun d ->
+    let message =
+      match d.hint with
+      | Some(hint) -> d.message + "\n" + hint
+      | None -> d.message
+
+    diagnostic(Lsp.Severity.Error, d.range, Some(d.code), message))
+
+  let empty =
+    Analysis
+      { parsed = None
+        diagnostics = syntaxDiagnostics
+        typeHints = []
+        ops = []
+        checked = []
+        live = live(branchId, doc)
+        text = doc.text
+        sources = []
+        scope = [] }
+
+  match parsed with
+  | None -> empty
+  | Some(SourceFile(sf)) ->
+    let file = WrittenTypes.ParsedFile.SourceFile(sf)
+    match Parser.CliScript.parseFromWTWithScope(ctx, "", syntax, file), Parser.CliScript.parseDecls(
+            ctx.owner,
+            "",
+            syntax,
+            file) with
+    | Ok((program, unresolved, scope)), Ok(written) ->
+      let srcs = sources(written, program)
+      let ops = opsOf(program)
+      let report = check(branchId, doc.previous, ops)
+      let names =
+        unresolved
+        |> List.map(fun((r, name, err)) ->
+          diagnostic(
+            Lsp.Severity.Warning,
+            r,
+            None,
+            PrettyPrinter.ProgramTypes.NameResolutionError.error(name, err)))
+
+      { empty with
+          parsed = Some(file)
+          diagnostics =
+            List.flatten(
+              [ syntaxDiagnostics
+                names
+                checkerDiagnostics(branchId, sf.range, srcs, report)
+                approvals(branchId, doc) ])
+          typeHints = typeHints(branchId, file, srcs, report)
+          ops = ops
+          checked = report.items
+          sources = srcs
+          scope = scope }
+    | _ -> { empty with parsed = Some(file) }
+
+
+/// On a store function whose access is not approved: what a run would be refused, on its name,
+/// with the line that approves it (the quick fix shows it). Only for the stored version, since
+/// an approval is for one version.
+let approvals(branchId: Uuid, doc: Document): List<Lsp.Diagnostic> =
+  match Names.storeFn(doc.uri) with
+  | None -> []
+  | Some(loc) ->
+    match PackageManager.Function.find(branchId, loc) with
+    | None -> []
+    | Some(hash) ->
+      let name = Live.entryName(loc)
+      match Surface.unapproved(name, ProgramTypes.hashToString(hash)) with
+      | [] -> []
+      | missing ->
+        let rules = Cli.Compile.Approval.rulesText(missing)
+        let (line, column) =
+          String.split(doc.text, "\n")
+          |> List.indexedMap(fun(i, l) -> (i, l))
+          |> List.findFirst(fun((_, l)) -> String.startsWith(l, "let " + loc.name))
+          |> Option.map(fun((i, _)) -> (i, 4))
+          |> Option.withDefault((0, 0))
+
+        let at(c: Int64): Lsp.Position = Lsp.Position { line = line, character = c }
+        [ Lsp.Diagnostic
+            { range = Lsp.Range { start = at(column), end = at(column + String.length(loc.name)) }
+              severity = Lsp.Severity.Information
+              code = Some("needs-approval")
+              message =
+                $"A run of {name} is refused until its access is approved: {rules}. To approve:\n  {Surface.approveLine(name, missing)}"
+              data =
+                Some(
+                  Json.Object(
+                    [ ("approveFor", Json.String(name)), ("rules", Json.String(rules)) ])) } ]
+
+
+// --- one function changed ---
+
+/// How many leading items of <param a> and <param b> are equal.
+let sameFromStart(a: List<String>, b: List<String>): Int64 =
+  List.zipShortest(a, b)
+  |> List.takeWhile(fun((x, y)) -> x == y)
+  |> List.length
+
+
+let rowsOf(lines: List<String>, from: Int64, to: Int64): String =
+  lines
+  |> List.drop(from)
+  |> List.take(to - from + 1)
+  |> String.join("\n")
+
+
+let shiftPoint(p: Parser.Point, rows: Int64): Parser.Point =
+  { p with row = p.row + rows }
+
+
+let shiftRange(r: Parser.Range, rows: Int64): Parser.Range =
+  { r with start = shiftPoint(r.start, rows), end_ = shiftPoint(r.end_, rows) }
+
+
+let shiftDiagnostic(d: Lsp.Diagnostic, rows: Int64): Lsp.Diagnostic =
+  let move(p: Lsp.Position): Lsp.Position = { p with line = p.line + rows }
+  { d with range = Lsp.Range { start = move(d.range.start), end = move(d.range.end) } }
+
+
+/// A top-level function, or one directly in the module a file declares with a `module` line:
+/// its name, its range and its body's.
+type Fn =
+  { name: String
+    range: Parser.Range
+    body: Parser.Range }
+
+
+/// The functions at the top of a document, or directly in the one module its `module` line
+/// declares. None when it has an impl or a trait, which the whole analysis handles.
+let functionsOf(file: WrittenTypes.ParsedFile): Option<(Option<Parser.Range> * List<Fn>)> =
+  let leaves(decls: List<WrittenTypes.ModuleDeclaration.Declaration>): Option<List<Fn>> =
+    let found =
+      decls
+      |> List.map(fun d ->
+        match d with
+        | Function(f) ->
+          Some(
+            [ Fn { name = f.name.name, range = f.range, body = WrittenTypes.Expr.range(f.body) } ])
+        // Anything else unchanged is kept as it was. An impl or a trait is not: what a call
+        // resolves to can depend on it, so those go through the whole analysis.
+        | Value(_) | Type(_) | SubModule(_) -> Some([])
+        | _ -> None)
+
+    if List.all(found, Option.isSome) then
+      Some(
+        found
+        |> List.filterMap(fun x -> x)
+        |> List.flatten)
+    else
+      None
+
+  match file with
+  | SourceFile(sf) ->
+    match List.map(sf.declarations, Parser.Parse.toModuleDeclaration) with
+    | [SubModule(m)] -> leaves(m.declarations) |> Option.map(fun fns -> (Some(m.range), fns))
+    | decls -> leaves(decls) |> Option.map(fun fns -> (None, fns))
+
+
+/// The analysis of <param doc> when the only change since <param prev> is inside one function's
+/// body: that function alone is lowered and checked, with the document's other names in scope as
+/// they were, and the rest of the previous analysis is kept, moved by the lines the edit added.
+/// None for any other change, and the whole document is analysed.
+let analyseOneFn(session: Session, doc: Document, prev: Analysis): Option<Analysis> =
+  let (parsedNew, syntax) = Parser.Parse.parse(Parser.FileKind.Script, doc.text)
+  let newLines = String.split(doc.text, "\n")
+  let oldLines = String.split(prev.text, "\n")
+  // The lines the edit touched: everything between what the two texts share at the start and
+  // what they share at the end.
+  let first = sameFromStart(newLines, oldLines)
+  let last = sameFromStart(List.reverse(newLines), List.reverse(oldLines))
+  let oldEnd = List.length(oldLines) - 1 - last
+  let newEnd = List.length(newLines) - 1 - last
+  let inside(f: Fn, end_: Int64): Bool = first > f.range.start.row && end_ <= f.range.end_.row
+  match parsedNew, prev.parsed with
+  | Some(fileNew), Some(fileOld) ->
+    match functionsOf(fileNew), functionsOf(fileOld) with
+    | Some((moduleNew, news)), Some((_, olds)) ->
+      let pairs =
+        List.zipShortest(news, olds)
+        |> List.filter(fun((n, o)) -> inside(n, newEnd) && inside(o, oldEnd))
+
+      match pairs with
+      | [(n, o)] ->
+        let ok =
+          List.isEmpty(syntax)
+          && Bool.not(List.isEmpty(prev.scope))
+          && List.length(news) == List.length(olds)
+          && n.name == o.name
+          && n.range.start.column == 0
+          && n.range.start.row == o.range.start.row
+
+        if ok then analyseFn(session, doc, prev, fileNew, moduleNew, n, o) else None
+      | _ -> None
+    | _ -> None
+  | _ -> None
+
+
+let analyseFn(
+  session: Session,
+  doc: Document,
+  prev: Analysis,
+  fileNew: WrittenTypes.ParsedFile,
+  moduleRange: Option<Parser.Range>,
+  fresh: Fn,
+  old: Fn)
+  : Option<Analysis> =
+  let branchId = session.state.branchId
+  let rows = fresh.range.end_.row - old.range.end_.row
+  let lines = String.split(doc.text, "\n")
+  // The function alone, under the document's `module` line when it has one, so its names
+  // resolve from where it is.
+  let (header, at) =
+    match moduleRange with
+    | Some(m) ->
+      ((List.getAt(lines, m.start.row) |> Option.withDefault("")) + "\n", fresh.range.start.row - 1)
+    | None -> ("", fresh.range.start.row)
+
+  let text = header + rowsOf(lines, fresh.range.start.row, fresh.range.end_.row)
+  let others =
+    prev.scope
+    |> List.filter(fun op ->
+      match op with
+      | SetName(loc, PackageFn(_), _) -> loc.name != fresh.name
+      | _ -> true)
+
+  let oldHashes =
+    prev.sources
+    |> List.filter(fun src ->
+      src.range.start.row >= old.range.start.row && src.range.end_.row <= old.range.end_.row)
+    |> List.map(fun src -> src.hash)
+
+  let base = Names.context(branchId, doc.uri)
+  let ctx = { base with pm = ProgramTypes.PackageManager.withExtraOps(base.pm, others) }
+  let (parsedFn, syntax) = Parser.Parse.parse(Parser.FileKind.Script, text)
+  match parsedFn with
+  | Some(SourceFile(sf)) ->
+    let file = WrittenTypes.ParsedFile.SourceFile(sf)
+    let lowered = Parser.CliScript.parseFromWTWithScope(ctx, "", syntax, file)
+    match lowered, Parser.CliScript.parseDecls(ctx.owner, "", syntax, file) with
+    | Ok((program, unresolved, scope)), Ok(written) ->
+      let ownSources = sources(written, program)
+      let srcs = ownSources |> List.map(fun src -> { src with range = shiftRange(src.range, at) })
+      let kept =
+        prev.ops
+        |> List.filter(fun op ->
+          match hashOf(op) with
+          | Some(h) -> Bool.not(List.contains(oldHashes, ProgramTypes.hashToString(h)))
+          | None -> true)
+
+      // Callers were checked against the old signature, so a new one needs the whole analysis.
+      let signature(
+        op: ProgramTypes.PackageOp)
+        : Option<
+        (List<ProgramTypes.PackageFn.Parameter> * ProgramTypes.TypeReference * List<String>)> =
+        match op with
+        | AddFn(f) -> Some((f.parameters, f.returnType, f.typeParams))
+        | _ -> None
+
+      let before =
+        prev.ops
+        |> List.filter(fun op ->
+          match hashOf(op) with
+          | Some(h) -> List.contains(oldHashes, ProgramTypes.hashToString(h))
+          | None -> false)
+        |> List.filterMap(signature)
+
+      let after = opsOf(program) |> List.filterMap(signature)
+      let ops = List.concat(kept, opsOf(program))
+      let report = check(branchId, Some(prev), ops)
+      let freshHashes = srcs |> List.map(fun src -> src.hash)
+      let freshReport =
+        { report with
+            items =
+              report.items
+              |> List.filter(fun i ->
+                List.contains(
+                  freshHashes,
+                  ProgramTypes.hashToString(ProgramTypes.Reference.hash(i.item)))) }
+
+      let outside(line: Int64): Option<Int64> =
+        if line < old.range.start.row then
+          Some(0)
+        else if line > old.range.end_.row then
+          Some(rows)
+        else
+          None
+
+      let names =
+        unresolved
+        |> List.map(fun((r, n, err)) ->
+          diagnostic(
+            Lsp.Severity.Warning,
+            shiftRange(r, at),
+            None,
+            PrettyPrinter.ProgramTypes.NameResolutionError.error(n, err)))
+
+      let whole =
+        match fileNew with
+        | SourceFile(all) -> all.range
+
+      let scopeFns =
+        scope
+        |> List.filter(fun op ->
+          match op with
+          | SetName(loc, PackageFn(_), _) -> loc.name == fresh.name
+          | AddFn(_) -> true
+          | _ -> false)
+
+      if before != after || List.length(after) != 1 then
+        None
+      else
+        Some(
+          Analysis
+            { parsed = Some(fileNew)
+              diagnostics =
+                List.flatten(
+                  [ prev.diagnostics
+                    |> List.filterMap(fun d ->
+                      outside(d.range.start.line) |> Option.map(fun by -> shiftDiagnostic(d, by)))
+
+                    names
+                    checkerDiagnostics(branchId, whole, srcs, freshReport) ])
+              typeHints =
+                List.concat(
+                  prev.typeHints
+                  |> List.filterMap(fun((p, t)) ->
+                    outside(p.row) |> Option.map(fun by -> (shiftPoint(p, by), t))),
+                  typeHints(branchId, file, ownSources, freshReport)
+                  |> List.map(fun((p, t)) -> (shiftPoint(p, at), t)))
+              ops = ops
+              checked = report.items
+              live = live(branchId, doc)
+              text = doc.text
+              sources =
+                List.concat(
+                  prev.sources
+                  |> List.filterMap(fun src ->
+                    outside(src.range.start.row)
+                    |> Option.map(fun by -> { src with range = shiftRange(src.range, by) })),
+                  srcs)
+              scope = List.concat(others, scopeFns) })
+    | _ -> None
+  | _ -> None
+
+
+/// The document's parse: the analysis's, or a fresh one while typing has not paused.
+let parsed(doc: Document): Option<WrittenTypes.ParsedFile> =
+  match doc.analysis with
+  | Ready(a) -> a.parsed
+  | _ -> Parser.Parse.toWrittenTypes(doc.text)
+
+
+/// The local written at <param at>: where it is bound, and every place it occurs.
+let localAt(doc: Document, at: Lsp.Position): Option<(Parser.Range * List<Syntax.Occurrence>)> =
+  parsed(doc) |> Option.andThen(fun file -> Syntax.localAt(file, at.line, at.character))

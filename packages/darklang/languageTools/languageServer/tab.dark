@@ -1,0 +1,14 @@
+/// Dark's language server in a browser tab, where there are no processes and no stdin: the host
+/// keeps the loop between messages and hands it each one (`Lsp.Loop.step`). What the server
+/// sends is printed, framed, for the host to collect.
+module Darklang.LanguageTools.LanguageServer.Tab
+
+type Loop = Lsp.Loop.Loop<State, Analysis.Analysis>
+
+
+let start(): Loop =
+  { Lsp.Loop.start(server(false)) with concurrency = Lsp.Loop.Concurrency.InLoop }
+
+
+let step(loop: Loop, body: String): Loop =
+  Lsp.Loop.step(server(false), loop, body)

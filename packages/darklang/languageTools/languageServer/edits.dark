@@ -1,0 +1,223 @@
+/// Saving a store document, formatting, and renaming.
+module Darklang.LanguageTools.LanguageServer.Edits
+
+type Json = AltJson.Json
+
+
+let withoutColour(text: String): String =
+  Regex.replaceAll(text, "\\x1b\\[[0-9;]*m", "") |> Result.withDefault(text)
+
+
+/// Run a CLI command's code in this process, with what it prints collected instead of written:
+/// stdout is the protocol channel.
+let quietly(f: Unit -> Cli.AppState): (Bool * String) =
+  let (state, printed) = Cli.Output.capture(Cli.Output.Echo.Hidden, f)
+  (
+    state.exitCode == 0,
+    printed
+    |> withoutColour
+    |> String.trim)
+
+
+/// `dark/fs/write`: save a store document the way `dark edit` (one item) or `dark module` (a
+/// module) does, with the same checks. Answers whether it saved, and what the command said.
+let save(branchId: Uuid, uri: String, text: String): Json =
+  let state = { Cli.initState() with currentBranchId = branchId, nonInteractive = true }
+  let outcome =
+    match Names.parseUri(uri) with
+    | Some(Item(loc, _)) ->
+      Some(
+        quietly(fun () ->
+          Cli.Packages.ModuleCommand.saveEdit(state, Cli.Packages.Edit.moduleArgFor(loc), text)))
+    | Some(Module(path)) ->
+      Some(
+        quietly(fun () ->
+          Cli.Packages.ModuleCommand.save(
+            state,
+            "/" + String.join(path, "."),
+            text,
+            Cli.Packages.ModuleCommand.SaveMode.Import(uri))))
+    | None -> None
+
+  match outcome with
+  | Some((saved, said)) ->
+    Json.Object([ ("saved", Json.Bool(saved)), ("message", Json.String(said)) ])
+  | None ->
+    Json.Object(
+      [ ("saved", Json.Bool(false)), ("message", Json.String($"{uri} is not a store document")) ])
+
+
+/// `dark delete` for a store document or folder: its dependents check, and what it says when it
+/// refuses. A module's own document (`Owner/Module.dark`) is not deleted on its own: deleting its
+/// folder deletes the module.
+let deleteDocument(branchId: Uuid, uri: String, folder: Bool): Json =
+  let state = { Cli.initState() with currentBranchId = branchId, nonInteractive = true }
+  let args =
+    match folder, Names.parseUri(uri) with
+    | false, Some(Item(loc, kind)) ->
+      Some([ ProgramTypes.ItemKind.toString(kind), dotted(loc), "--yes" ])
+    | true, Some(Module(path)) -> Some([ String.join(path, "."), "--yes" ])
+    | _ -> None
+
+  match args with
+  | Some(args) -> outcome(quietly(fun () -> Cli.Packages.Delete.execute(state, args)))
+  | None ->
+    outcome((false, $"{uri} is a module's document: delete its folder to delete the module"))
+
+
+/// `dark rename` for a store document: another name, or another module too. Callers follow.
+let renameDocument(branchId: Uuid, uri: String, newUri: String): Json =
+  let state = { Cli.initState() with currentBranchId = branchId, nonInteractive = true }
+  match Names.parseUri(uri), Names.parseUri(newUri) with
+  | Some(Item(from, kind)), Some(Item(to, newKind)) when kind == newKind ->
+    outcome(quietly(fun () -> Cli.Packages.Rename.execute(state, [ dotted(from), dotted(to) ])))
+  | Some(Item(_, kind)), Some(Item(_, _)) ->
+    outcome(
+      (
+        false,
+        $"a rename keeps what the item is: the new name must end in .{ProgramTypes.ItemKind.toString(kind)}.dark"))
+  | _ ->
+    outcome((false, "only an item is renamed here; `dark rename` in a terminal renames the rest"))
+
+
+let dotted(loc: ProgramTypes.ItemLocation): String =
+  PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
+
+
+let outcome(result: (Bool * String)): Json =
+  let (done, said) = result
+  Json.Object([ ("saved", Json.Bool(done)), ("message", Json.String(said)) ])
+
+
+// --- formatting ---
+
+/// <param text> laid out as `dark format` lays out a module file. `dark format` keeps loose
+/// declarations as written, so a document without a `module` header is formatted as one.
+let format(branchId: Uuid, text: String): Result<String, String> =
+  let header = "module Formatting\n\n"
+  let hasHeader =
+    match Lsp.Text.lines(text) |> List.head with
+    | Some(first) -> String.startsWith(first, "module ") && Bool.not(String.contains(first, "="))
+    | None -> false
+
+  if hasHeader then
+    Formatter.source(branchId, PrettyPrinter.ProgramTypes.sourceWidth, text)
+    |> Result.map(fun f -> f.text)
+  else
+    Formatter.source(branchId, PrettyPrinter.ProgramTypes.sourceWidth, header + text)
+    |> Result.map(fun f -> String.stripPrefix(f.text, header) |> Option.withDefault(f.text))
+
+
+/// The whole document, laid out as `dark format` lays it out: one edit, or none when it is
+/// already formatted or does not parse.
+let formatting(session: Session, doc: Document): List<Lsp.TextEdit> =
+  match format(session.state.branchId, doc.text) with
+  | Ok(formatted) ->
+    if formatted == doc.text then
+      []
+    else
+      let lineCount = List.length(Lsp.Text.lines(doc.text))
+      [ Lsp.TextEdit
+          { range =
+              Lsp.Range
+                { start = Lsp.Position { line = 0, character = 0 }
+                  end = Lsp.Position { line = lineCount, character = 0 } }
+            newText = formatted } ]
+  | Error(e) ->
+    Lsp.log($"not formatted: {e}")
+    []
+
+
+// --- rename ---
+
+let textEdit(r: Parser.Range, newText: String): Lsp.TextEdit =
+  Lsp.TextEdit { range = Analysis.range(r), newText = newText }
+
+
+/// The last segment of each place <param range> covers a dotted name: what a rename replaces.
+let lastSegment(r: Parser.Range, short: String): Parser.Range =
+  { r with
+      start = Parser.Point { row = r.end_.row, column = r.end_.column - Lsp.Text.width(short) } }
+
+
+let isIdentifier(name: String): Bool =
+  Regex.isMatch(name, "^[A-Za-z_][A-Za-z0-9_']*$") |> Result.withDefault(false)
+
+
+/// Rename the package item <param item> to <param newName>, in its own module: the store binds
+/// the new name, callers keep their hashes and follow it (`dark rename`). The open documents
+/// that name it are edited to match.
+let renameItem(
+  branchId: Uuid,
+  item: Names.Item,
+  newName: String,
+  openDocs: List<(String * String)>)
+  : Result<Lsp.WorkspaceEdit, String> =
+  let old = Names.itemLocation(item)
+  let renamed = { old with name = newName }
+  if Bool.not(isIdentifier(newName)) then
+    Error($"{newName} is not a name")
+  else
+    match Cli.Packages.Rename.referenceAt(branchId, renamed) with
+    | Some(_) -> Error($"{Live.entryName(renamed)} already names something")
+    | None ->
+      match Cli.Packages.Rename.referenceAt(branchId, old) with
+      | None -> Error($"nothing is named {Live.entryName(old)}")
+      | Some(reference) ->
+        let inDocs =
+          openDocs
+          |> List.map(fun((uri, text)) ->
+            let edits =
+              Navigation.namedIn(Names.contextFor(branchId, uri, text), text, item)
+              |> List.map(fun r -> textEdit(lastSegment(r, old.name), newName))
+
+            (uri, edits))
+
+        match SCM.PackageOps.add(
+                branchId,
+                Cli.Packages.Rename.ops(branchId, old, renamed, reference)) with
+        | Ok(_) -> Ok(Lsp.WorkspaceEdit { changes = inDocs })
+        | Error(e) -> Error($"could not rename: {e}")
+
+
+/// A local within its document, or a package item store-wide.
+let rename(
+  session: Session,
+  doc: Document,
+  at: Lsp.Position,
+  newName: String)
+  : Result<Lsp.WorkspaceEdit, String> =
+  match Analysis.localAt(doc, at) with
+  | Some((_, occurrences)) ->
+    if isIdentifier(newName) then
+      Ok(
+        Lsp.WorkspaceEdit
+          { changes = [ (doc.uri, List.map(occurrences, fun o -> textEdit(o.range, newName))) ] })
+    else
+      Error($"{newName} is not a name")
+  | None ->
+    match Names.itemAt(session, doc, at) with
+    | Some(item) -> renameItem(session.state.branchId, item, newName, Names.openDocs(session))
+    | None -> Error("there is no name here to rename")
+
+
+/// Where a rename would apply: the local or the name under the cursor, the last segment of a
+/// dotted name.
+let prepareRename(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Range> =
+  match Analysis.localAt(doc, at) with
+  | Some((_, occurrences)) ->
+    occurrences
+    |> List.findFirst(fun o -> Syntax.contains(o.range, at.line, at.character))
+    |> Option.map(fun o -> Analysis.range(o.range))
+  | None ->
+    match Names.itemAt(session, doc, at), Names.at(doc.text, at.line, at.character) with
+    | Some(item), Some(name) ->
+      let short = (Names.itemLocation(item)).name
+      if List.last(name.parts) == Some(short) then
+        Some(
+          Lsp.Range
+            { start = Lsp.Position { line = at.line, character = name.end - Lsp.Text.width(short) }
+              end = Lsp.Position { line = at.line, character = name.end } })
+      else
+        None
+    | _ -> None

@@ -4,6 +4,13 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Build the VS Code extension",
+      "type": "shell",
+      "command": "npm ci && npm run build",
+      "options": { "cwd": "${workspaceFolder}/vscode-extension" },
+      "problemMatcher": "$tsc"
+    },
+    {
       "label": "Dev DB",
       "type": "shell",
       "command": "./scripts/devcontainer/sqlite-monitor.sh",

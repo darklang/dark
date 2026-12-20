@@ -1,0 +1,266 @@
+/// What a store function's document shows from its runs: the value beside each call (inlay
+/// hints), and above it how often it ran and how long it took, what it can do to the world, and
+/// its tests (code lenses).
+module Darklang.LanguageTools.LanguageServer.Lens
+
+type Json = AltJson.Json
+
+
+/// The live values of one document: the run they come from, and each hint as (line, column,
+/// label).
+type Live =
+  { runId: String
+
+    hints: List<(Int64 * Int64 * String)>
+
+    /// Why there are no values when the run was too large to replay; empty otherwise.
+    note: String }
+
+
+/// The longest recorded run whose values are shown. A replay costs several times the run, and
+/// it happens when a document opens and when a new run lands, not on a keystroke; a run in a
+/// Debug build spends most of its time starting.
+val replayLimitMs = 1000
+
+
+let printContext(
+  branchId: Uuid,
+  loc: ProgramTypes.ItemLocation)
+  : PrettyPrinter.ProgramTypes.Context =
+  { PrettyPrinter.ProgramTypes.Context.forModule(
+      branchId,
+      List.prepend(loc.modules, loc.owner)) with
+      width = PrettyPrinter.ProgramTypes.sourceWidth
+      preferredLocation = Some(loc) }
+
+
+/// The newest run through the function at <param loc>, by id: what decides whether its
+/// values are stale.
+let newestRunId(branchId: Uuid, loc: ProgramTypes.ItemLocation): Option<String> =
+  Live.Values.newestRun(branchId, loc) |> Option.map(fun run -> run.id)
+
+
+/// The function at <param loc> printed with the values <param run> gave each call, as
+/// `// = value` comments: what a trace document shows.
+let printedWithValues(
+  branchId: Uuid,
+  loc: ProgramTypes.ItemLocation,
+  run: Tracing.Trace)
+  : Option<(String * String)> =
+  match PackageManager.Function.find(branchId, loc)
+        |> Option.andThen(fun h -> PackageManager.Function.get(h)) with
+  | None -> None
+  | Some(fn) ->
+    let values = Live.Values.replayWithin(replayLimitMs, 500, None, branchId, run)
+    let rendered =
+      Dict.map(values.byExpr, fun(_, dv) ->
+        PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 40, dv))
+
+    let ctx = printContext(branchId, loc)
+    let plain = PrettyPrinter.ProgramTypes.packageFn(ctx, fn)
+    let annotated = PrettyPrinter.ProgramTypes.packageFn({ ctx with liveValues = rendered }, fn)
+    let note =
+      match values.skipped, values.problem with
+      | Some(why), _ -> why
+      | _, Some(why) -> why
+      | None, None -> ""
+
+    Some((plain, if note == "" then annotated else annotated + "\n// " + note))
+
+
+/// The live values for the document of the function at <param loc>, when <param text> is the
+/// function as the store has it: the two prints are zipped line by line, and what the one with
+/// values adds at the end of a line becomes a hint there.
+let live(branchId: Uuid, loc: ProgramTypes.ItemLocation, text: String): Option<Live> =
+  match Live.Values.newestRun(branchId, loc) with
+  | None -> None
+  | Some(run) ->
+    match printedWithValues(branchId, loc, run) with
+    | None -> None
+    | Some((plain, annotated)) ->
+      if String.trimEnd(plain) != String.trimEnd(text) then
+        None
+      else
+        let hints =
+          List.zipShortest(Lsp.Text.lines(plain), Lsp.Text.lines(annotated))
+          |> List.indexedMap(fun(i, (before, after)) ->
+            if before != after && String.startsWith(after, before) then
+              let added = String.dropFirst(after, String.length(before)) |> String.trim
+              let label = String.stripPrefix(added, "// ") |> Option.withDefault(added)
+              [ (i, Lsp.Text.width(before), label) ]
+            else
+              [])
+          |> List.flatten
+
+        let note =
+          Lsp.Text.lines(annotated)
+          |> List.drop(List.length(Lsp.Text.lines(plain)))
+          |> String.join(" ")
+
+        let noteHint =
+          match note, Lsp.Text.lines(plain) with
+          | "", _ -> []
+          | _, [first, ...] -> [ (0, Lsp.Text.width(first), note) ]
+          | _, [] -> []
+
+        Some(Live { runId = run.id, hints = List.concat(hints, noteHint), note = note })
+
+
+/// Inlay hints: the type of each `let` and lambda parameter, and in a store function the value
+/// each call gave in its newest run.
+let inlayHints(_session: Session, doc: Document, _range: Lsp.Range): List<Lsp.InlayHint> =
+  match Lsp.analysis(doc) with
+  | None -> []
+  | Some(a) ->
+    let types =
+      a.typeHints
+      |> List.map(fun((at, label)) ->
+        Lsp.InlayHint
+          { position = Analysis.position(at)
+            label = label
+            kind = Some(Lsp.InlayHintKind.Type)
+            paddingLeft = false })
+
+    let values =
+      match a.live with
+      | Some(live) ->
+        live.hints
+        |> List.map(fun((line, column, label)) ->
+          Lsp.InlayHint
+            { position = Lsp.Position { line = line, character = column }
+              // The editor's own padding is narrow; a space keeps `* 2` and `= 40` apart.
+              label = " " + label
+              kind = None
+              paddingLeft = true })
+      | None -> []
+
+    List.concat(types, values)
+
+
+// --- code lenses ---
+
+let microsText(us: Int64): String =
+  if us < 1000 then
+    display(us) + " µs"
+  else if us < 10000 then
+    let tenths = us / 100
+    display(tenths / 10) + "." + display(tenths % 10) + " ms"
+  else
+    display(us / 1000) + " ms"
+
+
+/// "12 runs · last 1.2 ms · median 0.9 ms", from the time each recorded run spent in the
+/// function; None when nothing recorded ran it.
+let timing(branchId: Uuid, loc: ProgramTypes.ItemLocation): Option<String> =
+  let runs = Tracing.Store.timeInNamed(branchId, Live.entryName(loc), 40)
+  match runs with
+  | [] -> None
+  | [last, ...] ->
+    let sorted =
+      runs
+      |> List.sortBy(fun r -> r.totalUs)
+      |> List.map(fun r -> r.totalUs)
+
+    let median = List.getAt(sorted, List.length(sorted) / 2) |> Option.withDefault(0)
+    let count = List.length(runs)
+    let countText =
+      if count == 40 then
+        "40+ runs"
+      else if count == 1 then
+        "1 run"
+      else
+        display(count) + " runs"
+
+    Some($"{countText} · last {microsText(last.totalUs)} · median {microsText(median)}")
+
+
+/// "pure", or the effects it may have: what `dark effects` says.
+let effects(hash: ProgramTypes.Hash): String =
+  let (complete, reasons) = Permissions.effectReasons(ProgramTypes.hashToString(hash))
+  match reasons with
+  | [] -> if complete then "pure" else "no effects found"
+  | _ ->
+    let names =
+      reasons
+      |> List.map(fun((effect, _)) -> Permissions.effectName(effect))
+      |> List.unique
+      |> String.join(", ")
+
+    "effects: " + names
+
+
+let lens(title: String, command: String, arguments: List<Json>): Lsp.CodeLens =
+  Lsp.CodeLens
+    { range = Navigation.top()
+      command = Lsp.Command { title = title, command = command, arguments = arguments } }
+
+
+/// The tests that call the function, by name.
+let tests(branchId: Uuid, loc: ProgramTypes.ItemLocation): List<String> =
+  match SCM.Deps.dependents(branchId, [ (loc, ProgramTypes.ItemKind.Fn) ]) with
+  | Ok(found) ->
+    found
+    |> List.filter(fun((_, _, kind)) -> kind == ProgramTypes.ItemKind.Test)
+    |> List.map(fun((_, l, _)) -> Live.entryName(l))
+  | Error(_) -> []
+
+
+/// Over a store function: run it (when it takes no arguments), its recorded runs and their
+/// timing, its effects, and its tests.
+let codeLenses(session: Session, doc: Document): List<Lsp.CodeLens> =
+  let branchId = session.state.branchId
+  match Names.storeFn(doc.uri)
+        |> Option.andThen(fun loc ->
+          PackageManager.Function.find(branchId, loc)
+          |> Option.andThen(fun h -> PackageManager.Function.get(h))
+          |> Option.map(fun fn -> (loc, fn))) with
+  | None -> []
+  | Some((loc, fn)) ->
+    let name = Live.entryName(loc)
+    let run =
+      match fn.parameters with
+      | [] -> [ lens("▶ run", "darklang.run", [ Json.String(name) ]) ]
+      | _ -> []
+
+    let runs =
+      match timing(branchId, loc) with
+      | Some(text) -> [ lens(text, "darklang.showTraces", [ Json.String(doc.uri) ]) ]
+      | None -> []
+
+    let testLens =
+      match tests(branchId, loc) with
+      | [] -> []
+      | found ->
+        let count = List.length(found)
+        let title = if count == 1 then "▶ 1 test" else "▶ " + display(count) + " tests"
+        [ lens(title, "dark.runTests", List.map(found, fun t -> Json.String(t))) ]
+
+    List.flatten([ run, runs, [ lens(effects(fn.hash), "", []) ], testLens ])
+
+
+/// The recorded runs through the function at <param loc>, newest first, for the editor to
+/// pick one to open.
+let runs(branchId: Uuid, loc: ProgramTypes.ItemLocation): Json =
+  let times = Tracing.Store.timeInNamed(branchId, Live.entryName(loc), 40)
+  Tracing.Store.wentThroughNamed(branchId, Live.entryName(loc), 40)
+  |> List.map(fun run ->
+    let inFn =
+      times
+      |> List.findFirst(fun t -> t.traceId == run.id)
+      |> Option.map(fun t -> microsText(t.totalUs))
+      |> Option.withDefault("")
+
+    Json.Object(
+      [ ("id", Json.String(run.id))
+        ("entry", Json.String(run.entry))
+        ("created", Json.String(run.created))
+        ("inFunction", Json.String(inFn))
+        ("totalMs", Json.Integer(run.durationMs)) ]))
+  |> Json.Array
+
+
+/// The document a trace opens as: the function with each call's value from that run beside it.
+let traceDocument(branchId: Uuid, loc: ProgramTypes.ItemLocation, traceId: String): Option<String> =
+  Tracing.Store.get(traceId)
+  |> Option.andThen(fun run -> printedWithValues(branchId, loc, run))
+  |> Option.map(fun((_, annotated)) -> annotated)

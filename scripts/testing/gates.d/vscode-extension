@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# description: the VS Code extension type-checks, bundles and packs a .vsix
+# ci: yes
+# shellcheck disable=SC2329  # scripts/testing/gates calls the function
+
+# --- vscode-extension: the VS Code extension type-checks, bundles and packs ---------------------
+# Gate, not a test: it is a node build. It installs the locked dependencies, so a lockfile that
+# drifted from package.json fails here rather than on someone's machine. It runs only when the
+# change touches the extension (or this gate) against main; without a main to compare with, it runs.
+gate_vscode_extension() {
+  set -euo pipefail
+
+  # shellcheck source=scripts/formatting/_dark-format-scope
+  . scripts/formatting/_dark-format-scope
+  if changed=$(dark_format_changed_files) \
+    && ! grep -qE '^(vscode-extension/|scripts/testing/gates.d/vscode-extension$)' <<<"$changed"; then
+    echo "vscode-extension: nothing under vscode-extension/ changed against main"
+    exit "$SKIP"
+  fi
+
+  command -v npm >/dev/null || { echo "vscode-extension: no npm" >&2; exit 2; }
+  cd vscode-extension
+  rm -f ./*.vsix
+  log=$(mktemp)
+  if ! { npm ci --no-audit --no-fund --loglevel=error && npm run --silent package; } >"$log" 2>&1; then
+    cat "$log" >&2
+    exit 1
+  fi
+  vsix=$(ls ./*.vsix)
+  echo "vscode-extension: built and packed $vsix ($(du -k "$vsix" | cut -f1) KB)."
+  rm -rf node_modules out ./*.vsix
+}

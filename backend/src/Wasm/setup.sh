@@ -10,6 +10,8 @@ set -euo pipefail
 if ! grep -q "^wasm-tools " < <(dotnet workload list 2>/dev/null); then
   echo "installing the wasm-tools workload (once per container, a few minutes)"
   sudo dotnet workload install wasm-tools
+  # the install leaves root-owned NuGet locks in /tmp, and the publish, as you, then cannot take them
+  sudo rm -rf /tmp/NuGetScratch
 fi
 
 for sdk in /usr/share/dotnet/sdk/*/Sdks/Microsoft.NET.Sdk; do

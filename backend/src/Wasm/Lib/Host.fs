@@ -305,6 +305,12 @@ module BrowserBuiltins =
   module NR = LibExecution.RuntimeTypes.NameResolution
   module Pending = LibExecution.Pending
   module Dval = LibExecution.Dval
+  let private nativeRead =
+    lazy
+      (Builtins.Cli.Libs.Posix.fns ()
+       |> List.filter (fun f -> f.name = fn "syscallRead" 0)
+       |> List.exactlyOne)
+
   let private fns : List<BuiltInFn> =
     [ { name = fn "syscallPoll" 0
         typeParams = []
@@ -348,20 +354,21 @@ module BrowserBuiltins =
         typeParams = []
         parameters = [ Param.make "fd" TBigInt ""; Param.make "count" TInt64 "" ]
         returnType = TypeReference.result TBytes TInt64
-        description = "Reads the keys the page pushes in, as stdin (0)."
+        description =
+          "Reads the keys the page pushes in, as stdin (0). Any other descriptor is a file in the tab's filesystem, read as natively."
         fn =
-          (function
-          | _, _, _, [| DBigInt fd; DInt64 count |] ->
-            if fd = DarkBigInt.Finite 0L && count >= 0L then
+          (fun input ->
+            match input with
+            | _, _, _, [| DBigInt fd; DInt64 count |] when
+              fd = DarkBigInt.Finite 0L && count >= 0L
+              ->
               Browser.read (int (min count (int64 Int32.MaxValue)))
               |> Pending.map (fun bytes ->
                 Dval.resultOk
                   KTBytes
                   KTInt64
                   (LibExecution.Bytes.newEphemeral bytes))
-            else
-              Dval.resultError KTBytes KTInt64 (Dval.dint64 9L)
-          | _ -> incorrectArgs ())
+            | _ -> nativeRead.Force().fn input)
         previewable = Impure
         callEffects = set [ Effect.Stdin ]
         deprecated = NotDeprecated }
@@ -788,26 +795,94 @@ module Cli =
       notify
       (LibExecution.Host.Config.defaults (protectedPaths ()))
 
+  /// The state a command runs with in a tab. Everything in a tab's store is bundled, which is
+  /// why `isBundledPackageFn` is `true` rather than the `hashesOwnedBy "Darklang"` a native binary
+  /// uses. Natively that set separates the stdlib that shipped with the binary from code a person
+  /// authored or pulled, and only the former is trusted without an explicit `permissions
+  /// approve`. A tab has no such distinction: the store is downloaded with the build, there is
+  /// nothing in it that did not ship, and there is no way to approve anything anyway because an
+  /// approval is written to `~/.darklang`, which a browser does not have.
+  let private commandState () : RT.ExecutionState =
+    { Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll (state ()) with
+        branchId = LibDB.BranchSelection.stored store
+        canManagePolicies = true
+        isBundledPackageFn = fun _ -> true }
+
+  /// The language server's loop between messages (`LanguageServer.Tab`): a tab has no stdin for
+  /// it to wait on, so the host keeps it and hands it each message.
+  let mutable private lspLoop : Option<RT.Dval> = None
+
+  /// The test result cache, as JSON rows: a tab's test worker runs tests against a copy of the
+  /// store, and the tab's own store keeps what it found (`KeepTestResults`).
+  let TestResults () : string =
+    use stream = new System.IO.MemoryStream()
+    use w = new System.Text.Json.Utf8JsonWriter(stream)
+    w.WriteStartArray()
+    for (k, outcome) in LibDB.TestResults.all store do
+      w.WriteStartArray()
+      for v in [ k.test; k.runtime; k.branch; k.resultType; outcome ] do
+        w.WriteStringValue(v)
+      w.WriteEndArray()
+    w.WriteEndArray()
+    w.Flush()
+    System.Text.Encoding.UTF8.GetString(stream.ToArray())
+
+  /// Keep results from <fn TestResults>; how many.
+  let KeepTestResults (json : string) : int =
+    use doc = System.Text.Json.JsonDocument.Parse(json)
+    let rows =
+      [ for row in doc.RootElement.EnumerateArray() ->
+          [| for v in row.EnumerateArray() -> v.GetString() |] ]
+    for r in rows do
+      LibDB.TestResults.put
+        store
+        { test = r[0]; runtime = r[1]; branch = r[2]; resultType = r[3] }
+        r[4]
+    rows.Length
+
+  /// One JSON-RPC message from the editor in, and everything the server sends because of it out,
+  /// framed (`Content-Length`), as the CLI's stdout would carry it.
+  let LspStep (body : string) : Task<string> =
+    task {
+      let state = commandState ()
+      let call (name : RT.FQFnName.FQFnName) (args : List<RT.Dval>) =
+        Exe.executeFunction state name [] (NEList.ofList args.Head args.Tail)
+      let! (_, printed) =
+        Browser.captured (fun () ->
+          task {
+            let! loop =
+              match lspLoop with
+              | Some l -> Task.FromResult(Ok l)
+              | None ->
+                call
+                  (RT.FQFnName.fqPackage (
+                    PackageRefs.Fn.LanguageTools.LanguageServer.Tab.start ()
+                  ))
+                  [ RT.DUnit ]
+                |> Task.map (Result.mapError fst)
+            match loop with
+            | Error rte -> Browser.log $"the language server did not start: {rte}"
+            | Ok loop ->
+              match!
+                call
+                  (RT.FQFnName.fqPackage (
+                    PackageRefs.Fn.LanguageTools.LanguageServer.Tab.step ()
+                  ))
+                  [ loop; RT.DString body ]
+              with
+              | Ok next -> lspLoop <- Some next
+              | Error(rte, _) ->
+                Browser.log $"the language server failed on a message: {rte}"
+          })
+      return printed
+    }
+
   /// Run the CLI entry point with these arguments, the way `dark <args>` would, and
   /// return its exit code. With no arguments this opens the workbench and does not return
   /// until the person quits.
   let RunCli (args : string[]) : Task<int> =
     task {
-      // Everything in a tab's store is bundled, which is why this is `true` rather than the
-      // `hashesOwnedBy "Darklang"` a native binary uses. Natively that set separates the stdlib
-      // that shipped with the binary from code a person authored or pulled, and only the former
-      // is trusted without an explicit `permissions approve`. A tab has no such distinction: the
-      // store is downloaded with the build and is the same artifact, there is nothing in it that
-      // did not ship, and there is no way to approve anything anyway because an approval is
-      // written to `~/.darklang`, which a browser does not have.
-      //
-      // Without this, a demo function in the store dies with "permission denied by package
-      // policy ... To approve: `permissions approve <fn>`", naming a command a tab cannot run.
-      let state =
-        { Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll (state ()) with
-            branchId = LibDB.BranchSelection.stored store
-            canManagePolicies = true
-            isBundledPackageFn = fun _ -> true }
+      let state = commandState ()
       let fnName = RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.executeCliCommand ())
       let args =
         args
@@ -816,6 +891,7 @@ module Cli =
         |> Dval.list RT.KTString
         |> NEList.singleton
       match! Exe.executeFunction state fnName [] args with
+      | Ok(RT.DUInt8 code) -> return int code
       | Ok(RT.DInt64 code) -> return int code
       | Ok other ->
         Browser.writeToTerminal $"\r\nCLI returned {other}\r\n"
