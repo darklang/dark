@@ -90,6 +90,25 @@ let renderWithDoc(
 
   let attempts =
     match itemType with
+    | "trait" ->
+      let source =
+        LanguageTools.PackageManager.Trait.get(h)
+        |> Option.map(fun t ->
+          PrettyPrinter.ProgramTypes.packageTraitNamed(
+            ctx,
+            named,
+            { t with description = docOr(t.description) }))
+
+      [ ("trait", source) ]
+    | "impl" ->
+      let source =
+        LanguageTools.PackageManager.TraitImpl.get(h)
+        |> Option.map(fun i ->
+          PrettyPrinter.ProgramTypes.packageImpl(
+            ctx,
+            { i with description = docOr(i.description) }))
+
+      [ ("impl", source) ]
     | "secret" -> [ ("secret", asSecret()) ]
     | "fn" -> [ ("fn", asFn()), ("type", asType()), ("value", asValue()), ("test", asTest()) ]
     | "type" -> [ ("type", asType()), ("fn", asFn()), ("value", asValue()), ("test", asTest()) ]

@@ -666,6 +666,9 @@ type DiscardWhat =
   /// One name's uncommitted bindings: `SetName`s and the overrides an `undo` writes. The content
   /// stays, since dropping content needs a reachability check.
   | Name of PT.ItemLocation
+  /// Review can discard only the draft it displayed.
+  | ReviewedName of PT.ItemLocation * List<string>
+  | ReviewedAll of List<string>
   /// Superseded namings: per name, keep the binding that wrote the row the name has now.
   | Collapse
   /// Exactly these ops.
@@ -706,8 +709,11 @@ let private kept
   match what with
   // Everything, an undo's `Restore` and a conflict's `Override` alike: each is an op in the draft, and
   // a binding the log no longer holds an op for could never be rebuilt from it.
-  | All -> []
-  | Name loc -> draft |> List.filter (fun d -> not (touchesLocation branch loc d.op))
+  | All
+  | ReviewedAll _ -> []
+  | Name loc
+  | ReviewedName(loc, _) ->
+    draft |> List.filter (fun d -> not (touchesLocation branch loc d.op))
   | Ops dropIds ->
     let drop = Set.ofList dropIds
     draft |> List.filter (fun d -> not (Set.contains d.id drop))
@@ -760,10 +766,15 @@ let discard
   : Result<int, Failure> =
   try
     transact store (fun conn ->
+      let draft = draftOn conn branchId
       match what with
       | Collapse when not branchId.IsMain -> Ok 0
+      | ReviewedName(_, expected)
+      | ReviewedAll expected when
+        (draft |> List.map (fun d -> d.id) |> List.sort) <> expected
+        ->
+        Error(Refused Moved)
       | _ ->
-        let draft = draftOn conn branchId
         let keptIds = kept branchId what draft |> List.map _.id |> Set.ofList
         let dropped =
           draft

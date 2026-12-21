@@ -167,7 +167,7 @@ let showCommit(state: AppState, c: SCM.Commits.Commit): Unit =
 
   // Capped. The seed commit holds ~17k ops, and printing all of them fetches every blob to flood a
   // terminal nobody can read back.
-  let shown = SCM.PackageOps.opsInCommitLimited(c.hash, 50)
+  let shown = itemOps(c, SCM.PackageOps.opsInCommitLimited(c.hash, 50))
   let rows =
     shown
     |> List.filterMap(fun op -> changeOf(state.currentBranchId, c, op))
@@ -205,12 +205,135 @@ let showCommit(state: AppState, c: SCM.Commits.Commit): Unit =
 
 
 let kindOf(target: LanguageTools.ProgramTypes.Reference): String =
-  match LanguageTools.ProgramTypes.Reference.kind(target) with
-  | Type -> "type"
-  | Value -> "value"
-  | Test -> "test"
-  | Secret -> "secret"
-  | _ -> "fn"
+  LanguageTools.ProgramTypes.ItemKind.toString(LanguageTools.ProgramTypes.Reference.kind(target))
+
+
+/// Reduce each item's ops in commit <param c> to what the commit left: its last version, under its
+/// last name, renamed from the name it had in the parent. A name the commit created and then renamed
+/// is new. A doc edit with no other change keeps the version the item had at this commit.
+let itemOps(
+  c: SCM.Commits.Commit,
+  ops: List<LanguageTools.ProgramTypes.PackageOp>)
+  : List<LanguageTools.ProgramTypes.PackageOp> =
+  let kind(target: LanguageTools.ProgramTypes.Reference): LanguageTools.ProgramTypes.ItemKind =
+    LanguageTools.ProgramTypes.Reference.kind(target)
+
+  // Per item: where its last op is, that op, and the rename from its name in the parent, if any.
+  let folded =
+    ops
+    |> List.indexedMap(fun(i, op) -> (i, op))
+    |> List.fold(Dict.empty, fun(acc, (i, op)) ->
+      let bound(
+        loc: LanguageTools.ProgramTypes.ItemLocation,
+        k: LanguageTools.ProgramTypes.ItemKind) =
+        let was = Dict.get(acc, (loc, k))
+        let renamed = was |> Option.andThen(fun((_, _, r)) -> r)
+        // Saving the version a restore put back, say to add a doc, leaves it restored.
+        let kept =
+          match was, op with
+          | Some((_, Decision(_, _, _, Override(back)), _)), SetName(_, target, _)
+            when back == target ->
+            Some(was)
+          | Some((_, Decision(_, _, _, Restore(_, back, _)), _)), SetName(_, target, _)
+            when back == target ->
+            Some(was)
+          | _ -> None
+
+        match kept with
+        | Some(Some(entry)) -> Dict.set(acc, (loc, k), entry)
+        | _ -> Dict.set(acc, (loc, k), (i, op, renamed))
+
+      match op with
+      | SetName(loc, target, _) -> bound(loc, kind(target))
+      | Decision(_, loc, _, Override(target)) -> bound(loc, kind(target))
+      | Decision(_, loc, _, Restore(_, target, _)) -> bound(loc, kind(target))
+      | Unbind(at, _) ->
+        match LanguageTools.ProgramTypes.PackageLocation.item(at) with
+        | Some((k, loc)) -> bound(loc, k)
+        | None -> acc
+      | Rename(old, loc, target, refs, stamp) ->
+        let k = kind(target)
+        let origin =
+          match Dict.get(acc, (old, k)) with
+          | Some((_, _, Some(Rename(first, _, _, _, _)))) -> first
+          | _ -> old
+
+        let rename = LanguageTools.ProgramTypes.PackageOp.Rename(origin, loc, target, refs, stamp)
+        Dict.set(Dict.remove(acc, (old, k)), (loc, k), (i, op, Some(rename)))
+      | _ -> acc)
+
+  let targetOf(
+    op: LanguageTools.ProgramTypes.PackageOp)
+    : Option<LanguageTools.ProgramTypes.Reference> =
+    match op with
+    | SetName(_, target, _) -> Some(target)
+    | Decision(_, _, _, Override(target)) -> Some(target)
+    | Decision(_, _, _, Restore(_, target, _)) -> Some(target)
+    | Rename(_, _, target, _, _) -> Some(target)
+    | _ -> None
+
+  let existedBefore(loc: LanguageTools.ProgramTypes.ItemLocation): Bool =
+    c.parent != "" && Option.isSome(SCM.PackageOps.bindingAsOfCommit(loc, c.parent))
+
+  let items =
+    folded
+    |> Dict.toList
+    |> List.filterMap(fun(((loc, k), (i, op, renamed))) ->
+      match renamed with
+      | Some(Rename(origin, _, _, refs, stamp)) when origin != loc ->
+        match targetOf(op) with
+        | None ->
+          // Renamed, then removed: the parent's name is what went.
+          Some(
+            (
+              i,
+              LanguageTools.ProgramTypes.PackageOp.Unbind(
+                LanguageTools.ProgramTypes.PackageLocation.ofItem(k, origin),
+                None)))
+        | Some(target) ->
+          if existedBefore(origin) then
+            Some((i, LanguageTools.ProgramTypes.PackageOp.Rename(origin, loc, target, refs, stamp)))
+          else
+            Some((i, LanguageTools.ProgramTypes.PackageOp.SetName(loc, target, None)))
+      | Some(_) ->
+        // Renamed back to the name it started with.
+        targetOf(op)
+        |> Option.map(fun target ->
+          (i, LanguageTools.ProgramTypes.PackageOp.SetName(loc, target, None)))
+      | None -> Some((i, op)))
+
+  let others =
+    ops
+    |> List.indexedMap(fun(i, op) -> (i, op))
+    |> List.filterMap(fun((i, op)) ->
+      match op with
+      | SetName(_, _, _) -> None
+      | Rename(_, _, _, _, _) -> None
+      | Decision(_, _, _, Override(_)) -> None
+      | Decision(_, _, _, Restore(_, _, _)) -> None
+      | Unbind(at, _) when Option.isSome(LanguageTools.ProgramTypes.PackageLocation.item(at)) ->
+        None
+      | UpdateDoc(at, WholeItem, _, _, _) ->
+        match LanguageTools.ProgramTypes.PackageLocation.item(at) with
+        | None -> Some((i, op))
+        | Some((k, loc)) ->
+          if Option.isSome(Dict.get(folded, (loc, k))) then
+            None
+          else
+            match SCM.PackageOps.bindingAsOfCommit(loc, c.hash) with
+            | None -> Some((i, op))
+            | Some(hash) ->
+              let target =
+                LanguageTools.ProgramTypes.Reference.fromHashAndKind(
+                  LanguageTools.ProgramTypes.Hash.Hash(hash),
+                  k)
+
+              Some((i, LanguageTools.ProgramTypes.PackageOp.SetName(loc, target, None)))
+      | _ -> Some((i, op)))
+
+  List.concat(items, others)
+  |> List.sortBy(fun((i, _)) -> i)
+  |> List.map(fun((_, op)) -> op)
 
 
 /// The line for one op of commit <param c> that binds or unbinds a name, and the source lines under
@@ -220,6 +343,68 @@ let changeOf(
   c: SCM.Commits.Commit,
   op: LanguageTools.ProgramTypes.PackageOp)
   : Option<(Changes.Line * List<String>)> =
+  changeWithDiff(branchId, c, op) |> Option.map(fun((line, diff)) -> (line, SourceDiff.hunks(diff)))
+
+
+/// Render both versions under the final name so a rename alone leaves the code unchanged.
+let itemDiff(
+  branchId: Uuid,
+  c: SCM.Commits.Commit,
+  old: LanguageTools.ProgramTypes.ItemLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  target: LanguageTools.ProgramTypes.Reference)
+  : (Option<String> * List<Diff.DiffLine>) =
+  let kind = LanguageTools.ProgramTypes.Reference.kind(target)
+  let doc(hash: String, at: LanguageTools.ProgramTypes.ItemLocation) =
+    SCM.Docs.atCommit(hash, LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, at))
+
+  let before = if c.parent == "" then None else SCM.PackageOps.bindingAsOfCommit(old, c.parent)
+  let after =
+    LanguageTools.ProgramTypes.hashToString(LanguageTools.ProgramTypes.Reference.hash(target))
+
+  let diff =
+    SourceDiff.ofItem(
+      branchId,
+      kindOf(target),
+      loc,
+      before |> Option.map(fun h -> (h, doc(c.parent, old))),
+      (after, doc(c.hash, loc)))
+
+  (before, diff)
+
+
+/// Compare <param target> at <param loc> with the same location in the parent of <param c>.
+let boundChange(
+  branchId: Uuid,
+  c: SCM.Commits.Commit,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  target: LanguageTools.ProgramTypes.Reference)
+  : (Changes.Line * List<Diff.DiffLine>) =
+  let kind = kindOf(target)
+  let (before, diff) = itemDiff(branchId, c, loc, loc, target)
+  let mark =
+    if Option.isNone(before) then
+      Changes.Mark.New
+    else if SourceDiff.changed(diff) then
+      Changes.Mark.Changed
+    else
+      Changes.Mark.Followed
+
+  (
+    Changes.Line
+      { mark = mark
+        kind = Changes.kindWord(kind)
+        name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
+        notes = [] },
+    diff)
+
+
+/// Like <fn changeOf>, but includes the full diff.
+let changeWithDiff(
+  branchId: Uuid,
+  c: SCM.Commits.Commit,
+  op: LanguageTools.ProgramTypes.PackageOp)
+  : Option<(Changes.Line * List<Diff.DiffLine>)> =
   let nameOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =
     PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
 
@@ -227,33 +412,13 @@ let changeOf(
     Changes.Line { mark = mark, kind = Changes.kindWord(kind), name = name, notes = notes }
 
   match op with
-  | SetName(loc, target, _) ->
-    let kind = kindOf(target)
-    let newHash =
-      LanguageTools.ProgramTypes.hashToString(LanguageTools.ProgramTypes.Reference.hash(target))
-
-    let before = if c.parent == "" then None else SCM.PackageOps.bindingAsOfCommit(loc, c.parent)
-    let doc = SourceDiff.docOf(branchId, kind, loc, SCM.PackageOps.DraftView.WithDraft)
-    let diff =
-      SourceDiff.ofItem(
-        branchId,
-        kind,
-        loc,
-        before |> Option.map(fun h -> (h, doc)),
-        (newHash, doc))
-
-    let mark =
-      if Option.isNone(before) then
-        Changes.Mark.New
-      else if SourceDiff.changed(diff) then
-        Changes.Mark.Changed
-      else
-        Changes.Mark.Followed
-
-    Some((line(mark, kind, nameOf(loc), []), SourceDiff.hunks(diff)))
+  | SetName(loc, target, _) -> Some(boundChange(branchId, c, loc, target))
   | Rename(oldLoc, newLoc, target, _, _) ->
-    Some(
-      (line(Changes.Mark.Changed, kindOf(target), nameOf(newLoc), [ "was " + nameOf(oldLoc) ]), []))
+    let (_, diff) = itemDiff(branchId, c, oldLoc, newLoc, target)
+    let row =
+      line(Changes.Mark.Changed, kindOf(target), nameOf(newLoc), [ "was " + nameOf(oldLoc) ])
+
+    Some((row, diff))
   | Unbind(loc, _) ->
     Some(
       (

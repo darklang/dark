@@ -193,6 +193,10 @@ let private discardWhatFromDT (d : Dval) : Actions.DiscardWhat =
   match d with
   | DEnum(_, _, _, "All", []) -> Actions.All
   | DEnum(_, _, _, "Name", [ loc ]) -> Actions.Name(PT2DT.ItemLocation.fromDT loc)
+  | DEnum(_, _, _, "ReviewedName", [ loc; DList(_, Items(ids)) ]) ->
+    Actions.ReviewedName(PT2DT.ItemLocation.fromDT loc, strings ids)
+  | DEnum(_, _, _, "ReviewedAll", [ DList(_, Items(ids)) ]) ->
+    Actions.ReviewedAll(strings ids)
   | DEnum(_, _, _, "Collapse", []) -> Actions.Collapse
   | DEnum(_, _, _, "Ops", [ DList(_, Items(ids)) ]) -> Actions.Ops(strings ids)
   | other -> Exception.raiseInternal "unknown DiscardWhat" [ "got", other ]

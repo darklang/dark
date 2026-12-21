@@ -71,7 +71,8 @@ let restoreCallers(
 let dropFromDraft(
   branchId: Uuid,
   draft: List<SCM.PackageOps.DraftEntry>,
-  loc: LanguageTools.ProgramTypes.ItemLocation)
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  reviewed: Option<List<String>>)
   : Bool =
   let dotted = PropagateCmd.dotted(loc)
   let discarded =
@@ -86,7 +87,7 @@ let dropFromDraft(
       | Rename(_, location, target, _, _) when location == loc -> Some(target)
       | _ -> None)
 
-  match SCM.PackageOps.discardDraftName(branchId, loc) with
+  match SCM.PackageOps.discardDraftNameAt(branchId, loc, reviewed) with
   | Ok(n) ->
     Stderr.ok($"dropped {dotted} from your draft ({Text.plural(n, "op")}).")
     restoreCallers(branchId, loc, discarded)
@@ -171,7 +172,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
           failed(state)
         else
-          let dropped = under |> List.map(fun l -> dropFromDraft(branchId, draft, l))
+          let dropped = under |> List.map(fun l -> dropFromDraft(branchId, draft, l, None))
           if List.all(dropped, fun ok -> ok) then state else failed(state)
       else if
         List.isEmpty(inDraft)
@@ -202,7 +203,7 @@ let execute(state: AppState, args: List<String>): AppState =
             Prompt.refuseWithoutTerminal("Discard", state.currentBranchId, state.commandLine))
 
         failed(state)
-      else if dropFromDraft(branchId, draft, loc) then
+      else if dropFromDraft(branchId, draft, loc, None) then
         state
       else
         failed(state)

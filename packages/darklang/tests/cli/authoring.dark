@@ -179,17 +179,13 @@ test storeChangeReloadsTheTree = Instance.withInstance(fun i ->
     authorIn(
       i,
       workspaceCode()
-      + "let names(s: Darklang.Cli.Workspace.State): String = s.onboarding.tree.rows |> Stdlib.List.map(fun r -> r.name) |> Stdlib.String.join(\",\") in\n"
+      + "let names(s: Darklang.Cli.Workspace.State): String = s.onboarding.tree.rows |> Stdlib.List.map(fun r -> Stdlib.String.join(r.path, \".\")) |> Stdlib.List.filter(fun p -> p != \"\") |> Stdlib.String.join(\",\") in\n"
       + "let changed = Darklang.Cli.Workspace.onStoreChanged(st, Darklang.LanguageTools.Live.Change { ops = [], touched = [], unknown = true }) in\n"
       + "\"before: \" + names(st) + \" after: \" + names(changed)")
 
   Test.all(
     [ setup
-      Instance.doesNotSay(
-        rows,
-        "before: Tests.WbLive.answer",
-        "the tree starts empty")
-
+      Instance.doesNotSay(rows, "before: Tests.WbLive", "the tree starts empty")
       Instance.says(
         rows,
         "Tests.WbLive.answer",
@@ -352,3 +348,328 @@ test functionEditCarriesItsCallers = Instance.withInstance(fun i ->
         Test.equal(
           Instance.output(i, [ "eval", "Tests.WbFnEdit.f(1)" ]),
           "6") ])))
+
+
+/// Module pages omit deprecated source. If every declaration is deprecated, list the names
+/// so the page isn't blank.
+test modulePageOfDeprecatedItemsListsThem = Instance.withInstance(fun i ->
+  let setup = setUp(i, [ "fn", "/Tests.WbOld.gone", "(): Int64 = 9137" ])
+
+  let deprecated =
+    setUp(i, [ "deprecate", "Tests.WbOld.gone", "--reason", "old", "-y" ])
+
+  let page =
+    authorIn(
+      i,
+      "Darklang.Cli.Workspace.moduleLines(Darklang.SCM.Branch.mainBranchId, [\"Tests\", \"WbOld\"]) |> Stdlib.List.map(fun l -> Stdlib.Cli.Tui.Text.stripSgr(l.text)) |> Stdlib.String.join(\"|\")")
+
+  Test.all(
+    [ setup
+      deprecated
+      Instance.says(
+        page,
+        "1 declaration · deprecated|",
+        "says why there is no source")
+
+      Instance.says(page, "ƒ gone", "and names it") ]))
+
+
+/// Trace an update through an unchanged dependency to the function that was edited.
+/// The edited function still shows its diff.
+test followedPageNamesTheEdit = Instance.withInstance(fun i ->
+  let setup =
+    Test.all(
+      [ setUp(i, [ "fn", "/Tests.WbFollow.base", "(): Int64 = 9137" ])
+
+        setUp(
+          i,
+          [ "fn"
+            "/Tests.WbFollow.middle"
+            "(): Int64 = Tests.WbFollow.base() + 1" ])
+
+        setUp(
+          i,
+          [ "fn"
+            "/Tests.WbFollow.top"
+            "(): Int64 = Tests.WbFollow.middle() + 2" ])
+
+        setUp(i, [ "commit", "follow fixture", "-y" ])
+
+        setUp(i, [ "fn", "/Tests.WbFollow.base", "(): Int64 = 9138" ]) ])
+
+  let page(name: String, kind: String): String =
+    authorIn(
+      i,
+      workspaceCode()
+      + "let (tag, lines) = Darklang.Cli.Workspace.draftOnPage(st, Darklang.Cli.Workspace.Reference { modules = [\"Tests\", \"WbFollow\"], name = "
+      + darkLiteral(name)
+      + ", kind = "
+      + darkLiteral(kind)
+      + " }) in\n"
+      + "\"tag:\" + Stdlib.Cli.Tui.Text.stripSgr(tag) + \"|\" + (lines |> Stdlib.List.map(fun l -> Stdlib.Cli.Tui.Text.stripSgr(l.text) + (l.links |> Stdlib.List.map(fun k -> \"<\" + Darklang.Cli.Workspace.refName(k.target) + \">\") |> Stdlib.String.join(\"\"))) |> Stdlib.String.join(\"|\"))")
+
+  let top = page("top", "fn")
+  let base = page("base", "fn")
+  Test.all(
+    [ setup
+      Instance.says(
+        page("base", "type"),
+        "tag:|",
+        "ignore the edit to the same-named function")
+
+      Instance.says(
+        top,
+        "tag:  uncommitted|same code · updated because base changed<Tests.WbFollow.base>|",
+        "names and links the edit")
+
+      Instance.says(
+        base,
+        "tag:  uncommitted|",
+        "the edited one is tagged in its title")
+
+      Instance.says(base, "9138", "and has its diff") ]))
+
+
+test reviewDiscardChecksTheCurrentKind = Instance.withInstance(fun i ->
+  let setup = setUp(i, [ "fn", "/Tests.WbDiscard.foo", "(): Int64 = 42" ])
+  let kept =
+    Instance.output(
+      i,
+      [ "eval"
+        workspaceCode()
+        + """let fn = Darklang.Cli.Tests.Workspace.reviewEditOf("Tests.WbDiscard.foo", [])
+let mode = Darklang.Cli.Tests.Workspace.reviewModeOf([{ fn with kind = "type" }])
+let opened = Darklang.Cli.Workspace.withReview(st, mode)
+let result = Darklang.Cli.Workspace.reviewDiscarded(opened, mode)
+let kinds = Darklang.Cli.Workspace.reviewDiscardKinds(result.branchId, fn.name)
+"remaining=" + Stdlib.String.join(kinds, ",") + "."
+""" ])
+
+  let dropped = setUp(i, [ "discard", "Tests.WbDiscard.foo", "-y" ])
+  let remaining =
+    Instance.output(
+      i,
+      [ "eval"
+        workspaceCode()
+        + """Darklang.Cli.Workspace.reviewDiscardKinds(st.branchId, "Tests.WbDiscard.foo")
+|> Stdlib.List.isEmpty
+""" ])
+
+  Test.all(
+    [ setup
+      Instance.says(
+        kept,
+        "remaining=fn.",
+        "a stale type row cannot discard the function")
+
+      dropped
+      Instance.says(
+        remaining,
+        "true",
+        "discard removed the matching function") ]))
+
+
+test discardProtectsNewerEdits = Instance.withInstance(fun i ->
+  let save(value: String): Test.Result =
+    setUp(i, [ "fn", "/Tests.Newer.amount", "(): Int64 = " + value ])
+
+  let first = save("391")
+  let snapshot =
+    Instance.output(
+      i,
+      [ "eval"
+        "Darklang.SCM.PackageOps.draftOpIdsFor(Darklang.SCM.Branch.mainBranchId) |> Stdlib.String.join(\",\")" ])
+
+  let second = save("392")
+  let discard(action: String): String =
+    authorIn(
+      i,
+      workspaceCode()
+      + """let fn = Darklang.Cli.Tests.Workspace.reviewEditOf("Tests.Newer.amount", [])
+let ids = Stdlib.String.split("""
+      + darkLiteral(snapshot)
+      + """, ",")
+let mode = { Darklang.Cli.Tests.Workspace.reviewModeOf([fn]) with draftIds = ids }
+let opened = Darklang.Cli.Workspace.withReview(st, mode)
+let result = Darklang.Cli.Workspace."""
+      + action
+      + """(opened, mode)
+match result.onboarding.workspace.review with
+| Some(after) -> after.note
+| None -> "closed"
+""")
+
+  let one = discard("reviewDiscarded")
+  let all = discard("reviewAllDiscarded")
+  Test.all(
+    [ first
+      second
+      Instance.says(one, "draft changed", "one item needs a fresh review")
+
+      Instance.says(
+        all,
+        "draft changed",
+        "the whole draft needs a fresh review")
+
+      Instance.says(
+        Instance.output(i, [ "eval", "Tests.Newer.amount()" ]),
+        "392",
+        "kept the edit") ]))
+
+
+test historyUsesCommittedSource = Instance.withInstance(fun i ->
+  let save(name: String, n: String, doc: String): Test.Result =
+    let args = [ "fn", "/Tests.Past." + name, "(): Int64 = " + n ]
+    setUp(
+      i,
+      if doc == "" then args else List.concat(args, [ "--description", doc ]))
+
+  let commit(message: String): Test.Result =
+    setUp(i, [ "commit", message, "-y" ])
+
+  let page(message: String): String =
+    Instance.output(
+      i,
+      [ "eval"
+        workspaceCode()
+        + """let commits = Darklang.SCM.Commits.recent(8)
+match Stdlib.List.findFirst(commits, fun c -> c.message == """
+        + darkLiteral(message)
+        + """) with
+| None -> "missing commit"
+| Some(c) ->
+  let view = Darklang.Cli.Workspace.commitViewOf(st.branchId, c.hash)
+  match view.changes with
+  | [change] ->
+    let page = Darklang.Cli.Workspace.commitItemPage(st, view, change.ref)
+    page.lines |> Stdlib.List.map(fun l -> Stdlib.Cli.Tui.Text.stripSgr(l.text)) |> Stdlib.String.join("|")
+  | _ -> "expected one change"
+""" ])
+
+  let start = save("amount", "6123", "")
+  let base = commit("original amount")
+  let docs = save("amount", "6123", "Amount in cents")
+  let documented = commit("document amount")
+  let later = save("amount", "6123", "Only in draft")
+  let original = page("original amount")
+  let edited = page("document amount")
+  let saved = commit("later wording")
+  let rename = setUp(i, [ "rename", "Tests.Past.amount", "Tests.Past.cost" ])
+  let moved = commit("rename only")
+  let renamed = page("rename only")
+  let again = setUp(i, [ "rename", "Tests.Past.cost", "Tests.Past.total" ])
+  let update = save("total", "7123", "")
+  let both = commit("rename and edit")
+  let final = page("rename and edit")
+  Test.all(
+    [ start
+      base
+      docs
+      documented
+      later
+      Instance.says(original, "6123", "original source")
+      String.contains(original, "///") |> Test.equal(false)
+      Instance.says(edited, "+ /// Amount in cents", "the committed doc edit")
+      String.contains(edited, "Only in draft") |> Test.equal(false)
+      saved
+      rename
+      moved
+      Instance.says(renamed, "was Tests.Past.amount", "the previous name")
+      Instance.says(renamed, "6123", "the renamed source")
+      again
+      update
+      both
+      Instance.says(final, "was Tests.Past.cost", "one rename row")
+      Instance.says(final, "-   6123", "previous version")
+      Instance.says(final, "+   7123", "final version") ]))
+
+
+test historyShowsWhatACommitLeft = Instance.withInstance(fun i ->
+  let save(name: String, n: String, doc: String): Test.Result =
+    let args = [ "fn", "/Tests.Left." + name, "(): Int64 = " + n ]
+    setUp(
+      i,
+      if doc == "" then args else List.concat(args, [ "--description", doc ]))
+
+  let commit(message: String): Test.Result =
+    setUp(i, [ "commit", message, "-y" ])
+
+  let rename(from: String, to: String): Test.Result =
+    setUp(i, [ "rename", "Tests.Left." + from, "Tests.Left." + to ])
+
+  // One line per row: its name, kind and label, then its diff.
+  let rows(message: String): String =
+    Instance.output(
+      i,
+      [ "eval"
+        workspaceCode()
+        + """match Stdlib.List.findFirst(Darklang.SCM.Commits.recent(12), fun c -> c.message == """
+        + darkLiteral(message)
+        + """) with
+| None -> "missing commit"
+| Some(c) ->
+  (Darklang.Cli.Workspace.commitViewOf(st.branchId, c.hash)).changes
+  |> Stdlib.List.map(fun ch ->
+    Darklang.Cli.Workspace.refName(ch.ref) + " " + ch.ref.kind + " "
+    + Darklang.Cli.Workspace.commitChangeLabel(ch.change) + " | "
+    + Stdlib.String.join(Darklang.Cli.SourceDiff.hunks(ch.diff), " / "))
+  |> Stdlib.String.join(" ;; ")
+""" ])
+
+  let one(text: String, starts: String, what: String): Test.Result =
+    Test.all(
+      [ Instance.says(text, starts, what)
+        Test.equal(String.contains(text, " ;; "), false) ])
+
+  let setup =
+    [ save("b", "6101", "")
+      save("c", "6201", "")
+      save("keep", "6301", "")
+      commit("left base")
+      save("keep", "6302", "")
+      commit("left keep edit")
+      // edit, then rename: only the new name is listed
+      save("b", "6102", "")
+      rename("b", "b2")
+      commit("left edit then rename")
+      // two renames: one row, from the first name
+      rename("c", "c2")
+      rename("c2", "c3")
+      commit("left rename twice")
+      // created, then renamed: new under its last name
+      save("n1", "6401", "")
+      rename("n1", "n2")
+      commit("left new then rename")
+      setUp(i, [ "branch", "create", "leftFeat" ])
+      setUp(i, [ "switch", "leftFeat" ])
+      // a branch keeps every save; only the last one is what the commit left
+      save("keep", "6303", "")
+      save("keep", "6304", "")
+      commit("left twice on a branch")
+      // back to an earlier version, with a doc: one restored row. On main the draft folds a
+      // restore into a plain save, so only a branch keeps it.
+      save("keep", "6303", "")
+      save("keep", "6303", "Kept on purpose")
+      commit("left restore and doc") ]
+
+  let editRename = rows("left edit then rename")
+  let twice = rows("left rename twice")
+  let created = rows("left new then rename")
+  let restored = rows("left restore and doc")
+  let branch = rows("left twice on a branch")
+  Test.all(
+    List.concat(
+      setup,
+      [ one(
+          editRename,
+          "Tests.Left.b2 fn renamed",
+          "the rename carries the edit")
+
+        Instance.says(editRename, "+   6102", "the edited version")
+        one(twice, "Tests.Left.c3 fn renamed", "one rename")
+        one(created, "Tests.Left.n2 fn new", "new under its last name")
+        one(restored, "Tests.Left.keep fn restored", "one restored row")
+        Instance.says(restored, "+ /// Kept on purpose", "the doc edit")
+        one(branch, "Tests.Left.keep fn edited", "one row per item")
+        Instance.says(branch, "+   6304", "the last save")
+        Test.equal(String.contains(branch, "6303"), false) ])))

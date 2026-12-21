@@ -113,9 +113,19 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
         [ "Elsewhere on this machine", item.desc ]
       else
         List.prepend(processDetailLines(state.branchId, item), browserLabel(item))
-    | History -> commitLines(state.branchId, item.name)
+    // See `browserDetailed` for how to render a `CommitView`.
+    | History -> []
     | Conflicts -> outputOf(state, "conflicts", [ "show", item.name ])
     | Traces -> String.splitOnNewline(traceDetail(state.branchId, item))
+
+
+/// Add details for the selected row to <param page>.
+let browserDetailed(state: State, page: BrowserPage): BrowserPage =
+  match page.section, List.getAt(page.matches, page.at) with
+  | History, Some(item) ->
+    let view = commitViewOf(state.branchId, item.name)
+    { page with commit = Some(view), lines = commitPageLines(view) }
+  | _ -> { page with commit = None, lines = browserDetail(state, page) }
 
 
 let withBrowser(state: State, page: BrowserPage): State =
@@ -125,7 +135,7 @@ let withBrowser(state: State, page: BrowserPage): State =
 let browserPicked(state: State, page: BrowserPage, at: Int64): State =
   let index = max(0, min(at, List.length(page.matches) - 1))
   let next = { page with at = index, scroll = 0 }
-  withBrowser(state, { next with lines = browserDetail(state, next) })
+  withBrowser(state, browserDetailed(state, next))
 
 
 let browserNeedle(query: Option<Cli.UI.TextField.State>): String =
@@ -252,6 +262,7 @@ let browserOpened(state: State, section: BrowserSection): State =
         query = None
         at = 0
         lines = []
+        commit = None
         scroll = 0
         toggled = [] }
 
@@ -283,7 +294,7 @@ let browserReloaded(state: State, page: BrowserPage): State =
   let next = { fresh with scroll = if Option.isSome(at) then page.scroll else 0 }
   let index = max(0, min(List.length(next.matches) - 1, Option.withDefault(at, page.at)))
   let placed = { next with at = index }
-  withBrowser(state, { placed with lines = browserDetail(state, placed) })
+  withBrowser(state, browserDetailed(state, placed))
 
 
 let watchingProcesses(state: State): Bool =
@@ -414,9 +425,16 @@ let browserMouse(
   notches: Int64,
   region: Cli.UI.Layout.Region)
   : State =
-  let (list, _detail) = browserLayout(page.section, region)
+  let (list, detail) = browserLayout(page.section, region)
   let by = if ev.button == Cli.Stdin.Mouse.Button.WheelUp then 0 - notches else notches
   match ev.button, cellIn(list, ev) with
+  | Left, None when Option.isSome(page.commit) ->
+    match cellIn(detail, ev) with
+    | Some((row, column)) ->
+      let (_, scroll) = browserWindow(page, detail)
+      // The details start one column in.
+      commitPressed(state, commitTargetAt(state, detail.cols, scroll + row, column - 1))
+    | None -> state
   | Left, Some((row, _)) ->
     let at = browserFirst(page, list.rows) + row
     if at >= List.length(page.matches) then
@@ -439,20 +457,24 @@ let browserHints(page: BrowserPage): String =
     else
       match page.section with
       | Conflicts -> [ ("o", "ours"), ("t", "theirs"), ("a", "acknowledge"), ("^r", "review") ]
-      | History -> [ ("^r", "review") ]
+      | History -> [ ("⏎", "look inside"), ("^r", "review") ]
       | Traces -> [ ("⏎", "open trace") ]
       | Documentation -> [ ("tab", "builtins") ]
       | Builtins -> [ ("⏎", "open"), ("tab", "docs") ]
       | Processes -> []
 
-  Frame.formatHints(
-    List.concat(
-      actions,
-      [ ("/", "filter")
-        ("↑↓", "select")
-        ("PgUp/PgDn", "read")
-        ("R", "refresh")
-        ("esc", "back") ]))
+  match page.commit with
+  | Some(view) when commitFocused(view) && Bool.not(page.filtering) ->
+    Frame.formatHints(commitHints(view))
+  | _ ->
+    Frame.formatHints(
+      List.concat(
+        actions,
+        [ ("/", "filter")
+          ("↑↓", "select")
+          ("PgUp/PgDn", "read")
+          ("R", "refresh")
+          ("esc", "back") ]))
 
 
 let browserReview(state: State): State =
@@ -471,7 +493,9 @@ let handleBrowserKey(
   ch: Option<String>)
   : State =
   let item = List.getAt(page.matches, page.at)
+  let inCommit = if page.filtering || modifiers.ctrl then None else commitKey(state, key)
   match key with
+  | _ when Option.isSome(inCommit) -> Option.withDefault(inCommit, state)
   | UpArrow -> browserPicked(state, page, page.at - 1)
   | DownArrow -> browserPicked(state, page, page.at + 1)
   | PageUp -> browserScrolled(state, page, 0 - 10)
@@ -500,6 +524,7 @@ let handleBrowserKey(
         | _ -> state
       | Enter | RightArrow | LeftArrow when page.section == BrowserSection.Builtins ->
         builtinTreeKey(state, page, key)
+      | Enter | RightArrow when page.section == BrowserSection.History -> commitEntered(state)
       | Home -> browserPicked(state, page, 0)
       | End -> browserPicked(state, page, List.length(page.matches) - 1)
       | Enter when page.section == BrowserSection.Traces ->

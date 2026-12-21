@@ -253,9 +253,7 @@ type DraftEntry =
 let discardOn(branchId: Uuid, what: Actions.DiscardWhat): Result<Int64, String> =
   match Actions.discard(branchId, what) with
   | Ok(n) -> Ok(n)
-  | Error(Refused(Moved)) ->
-    Error(
-      "the draft kept changing while it was being rewritten (10 tries), usually another save, a pull, or your own editor, so nothing was changed. Run it again.")
+  | Error(Refused(Moved)) -> Error("The draft changed. Reopen review before discarding anything.")
   | Error(e) -> Error(Actions.failureMessage(e))
 
 
@@ -272,6 +270,14 @@ let discardOn(branchId: Uuid, what: Actions.DiscardWhat): Result<Int64, String> 
 let discardDraftName(
   branchId: Uuid,
   loc: LanguageTools.ProgramTypes.ItemLocation)
+  : Result<Int64, String> =
+  discardDraftNameAt(branchId, loc, None)
+
+
+let discardDraftNameAt(
+  branchId: Uuid,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  reviewed: Option<List<String>>)
   : Result<Int64, String> =
   let bound =
     draftEntriesFor(branchId)
@@ -292,7 +298,12 @@ let discardDraftName(
       |> List.any(fun((_, caller, _)) -> caller != loc)
     | None -> true
 
-  match discardOn(branchId, Actions.DiscardWhat.Name(loc)) with
+  let what =
+    match reviewed with
+    | Some(ids) -> Actions.DiscardWhat.ReviewedName(loc, ids)
+    | None -> Actions.DiscardWhat.Name(loc)
+
+  match discardOn(branchId, what) with
   | Error(e) -> Error(e)
   | Ok(n) ->
     let named = draftBindingsFor(branchId) |> List.map(fun b -> b.hash)

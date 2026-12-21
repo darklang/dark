@@ -26,6 +26,8 @@ type Filter =
   | IdPrefix of prefix : string
   /// The ops a commit holds, oldest first.
   | InCommit of hash : string
+  /// Whole-item documentation in the commit's ancestry, newest first.
+  | DocsAtCommit of hash : string * location : PT.PackageLocation
   /// The ops a branch can SEE (its own and its ancestors', up to main's), newest first.
   | Visible of branchId : PT.BranchId
   /// The ops a branch can see that landed at or after a `created_at`, oldest first: ids, with `ts`
@@ -113,6 +115,33 @@ let private shape (store : Store) (f : Filter) : Shape =
       "FROM package_ops WHERE commit_hash = @hash"
       "ORDER BY origin_ts, rowid"
       [ "hash", Sql.string hash ]
+
+  | DocsAtCommit(hash, location) ->
+    let path = PT.PackageLocation.modulePath location
+    let name =
+      match PT.PackageLocation.item location with
+      | Some(_, item) -> item.name
+      | None -> ""
+    { prefix =
+        "WITH RECURSIVE ancestry(h) AS (
+           SELECT @hash
+           UNION
+           SELECT c.parent FROM commits c JOIN ancestry a ON c.hash = a.h
+           WHERE c.parent <> ''
+         )"
+      cols = "p.id AS id, p.origin_ts AS ts, p.op_blob AS op_blob"
+      from =
+        "FROM location_docs d JOIN package_ops p ON p.id = d.op_id
+         WHERE d.owner = @owner AND d.modules = @modules AND d.name = @name
+           AND d.item_kind = @kind AND d.kind = 'item'
+           AND p.commit_hash IN (SELECT h FROM ancestry)"
+      order = "ORDER BY p.origin_ts DESC, p.seq DESC"
+      parameters =
+        [ "hash", Sql.string hash
+          "owner", Sql.string path.owner
+          "modules", Sql.string (String.concat "." path.modules)
+          "name", Sql.string name
+          "kind", Sql.string (PT.PackageLocation.kindString location) ] }
 
   | Visible b ->
     { prefix = Layers.cte "@"

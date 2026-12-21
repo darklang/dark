@@ -95,6 +95,18 @@ if {[lsearch $status SIGINT] >= 0 || [lindex $status 3] == 130} {
   fail "the workspace ended without an interrupt: $status"
 }
 
+# History groups changes by module. Press Enter twice to focus the commit and open the module.
+spawn $exe
+want "palette" "the workspace for history"
+press "history\r"
+want "look inside" "history offers the commit's changes"
+press "\r"
+want "pick" "Enter goes into the commit"
+press "\r"
+want "the module now" "Enter on a module opens all of it"
+noRuntimeError
+close; wait
+
 # ^k opens the palette. It paints for a while, so nothing is pressed after it.
 spawn $exe
 want "palette" "the workspace for the palette"

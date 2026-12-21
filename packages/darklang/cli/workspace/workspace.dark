@@ -282,6 +282,25 @@ let panelPage(state: State, peek: Peek): List<String> =
   panelRowsAt(peek, (panelRegion(state, bodyRegionNow())).cols)
 
 
+/// Below this height, the entire page scrolls, including pinned lines.
+val pinMinRows = 12
+
+
+/// Number of lines to pin in <param peek> given the height of <param region>.
+let panelPinned(peek: Peek, region: Cli.UI.Layout.Region): Int64 =
+  // The tabs and the gap under them take two rows.
+  if region.rows - 2 < pinMinRows then
+    0
+  else
+    let pinned = { peek with lines = List.take(peek.lines, peek.pinned) }
+    List.length(panelRowsAt(pinned, region.cols))
+
+
+/// Map panel row <param row> to a page row. Only rows below the pinned lines scroll.
+let panelRowShown(pinned: Int64, scroll: Int64, row: Int64): Int64 =
+  if row < pinned then row else row + scroll
+
+
 /// Move the scroll by <param delta>, kept inside the page. A width change can leave the scroll past
 /// the end, so start from the last row there is. A delta of 0 gives the first visible row.
 let panelScroll(scroll: Int64, total: Int64, delta: Int64): Int64 =
@@ -291,7 +310,8 @@ let panelScroll(scroll: Int64, total: Int64, delta: Int64): Int64 =
 
 /// Scroll the active page by <param rows>, bounded by its rows at the current width.
 let panelScrolled(state: State, peek: Peek, rows: Int64): State =
-  let scroll = panelScroll(peek.scroll, List.length(panelPage(state, peek)), rows)
+  let pinned = panelPinned(peek, panelRegion(state, bodyRegionNow()))
+  let scroll = panelScroll(peek.scroll, List.length(panelPage(state, peek)) - pinned, rows)
   { state with peek = Some({ peek with scroll = scroll }) }
 
 
@@ -371,29 +391,102 @@ let refName(ref: Reference): String =
   String.join(List.append(ref.modules, ref.name), ".")
 
 
-/// Show edits with a few lines of context above the full definition.
-/// Skip new items because the entire definition would appear twice.
-let draftDiffLines(state: State, ref: Reference): List<String> =
+/// Find the draft edits that caused <param from> to update. Follow dependencies through
+/// unchanged items until we reach the edited ones.
+let editsFollowed(
+  branchId: Uuid,
+  draft: List<SCM.PackageOps.BranchDiffEntry>,
+  from: SCM.PackageOps.BranchDiffEntry)
+  : List<SCM.PackageOps.BranchDiffEntry> =
+  let walk(
+    left: List<SCM.PackageOps.BranchDiffEntry>,
+    seen: List<(String * String)>,
+    found: List<SCM.PackageOps.BranchDiffEntry>)
+    : List<SCM.PackageOps.BranchDiffEntry> =
+    match left with
+    | [] -> List.reverse(found)
+    | [e, ...rest] ->
+      let uses =
+        SCM.Deps.query(SCM.Deps.DepQuery.Of(e.hash)) |> List.map(fun edge -> edge.dependsOnHash)
+
+      let moved =
+        draft
+        |> List.filter(fun d ->
+          List.contains(uses, d.hash) && Bool.not(List.contains(seen, (d.name, d.kind))))
+
+      let (edits, followers) =
+        moved
+        |> List.partition(fun d ->
+          d.change == "new"
+          || SourceDiff.changed(SourceDiff.ofEntry(branchId, d, Review.Scope.Draft)))
+
+      walk(
+        List.concat(rest, followers),
+        List.concat(seen, moved |> List.map(fun d -> (d.name, d.kind))),
+        List.concat(List.reverse(edits), found))
+
+  walk([ from ], [ (from.name, from.kind) ], [])
+
+
+/// Number of edits to list by name before summarising the rest.
+val followsShown = 3
+
+
+/// Explain why unchanged code was updated, with links to the edited dependencies.
+/// For example, `same code · updated because money, tax changed`.
+let followsLine(edits: List<SCM.PackageOps.BranchDiffEntry>): PanelLine =
+  let lead = "same code · updated because "
+  let plain = PanelLine { text = Cli.UI.Colors.dimText(lead), links = [] }
+  let (line, _) =
+    edits
+    |> List.take(followsShown)
+    |> List.fold((plain, String.length(lead)), fun(acc, e) ->
+      let (line, at) = acc
+      let gap = if List.isEmpty(line.links) then "" else ", "
+      let name = Review.leafOf(e.name)
+      let start = at + String.length(gap)
+      let link =
+        PanelLink
+          { start = start
+            end_ = start + String.length(name)
+            target = panelReference(List.dropLast(String.split(e.name, ".")), name, e.kind) }
+
+      (
+        PanelLine
+          { text = line.text + Cli.UI.Colors.dimText(gap) + name
+            links = List.append(line.links, link) },
+        link.end_))
+
+  let more = List.length(edits) - followsShown
+  let tail =
+    if List.isEmpty(edits) then
+      "something it uses changed"
+    else if more > 0 then
+      $", +{display(more)} more changed"
+    else
+      " changed"
+
+  { line with text = line.text + Cli.UI.Colors.dimText(tail) }
+
+
+/// Build the draft label and the summary above the source. Show a diff for edits.
+/// Skip the diff for new items because it would repeat the entire source.
+/// For unchanged code, list the dependency edits that triggered the update.
+let draftOnPage(state: State, ref: Reference): (String * List<PanelLine>) =
   let name = refName(ref)
-  let fresh = freshNames(state.branchId)
-  if Bool.not(List.contains(fresh.uncommitted, name)) then
-    []
-  else if List.contains(fresh.added, name) then
-    []
-  else
-    let diff = sourceDiffFor(state.branchId, name)
-    let rows =
-      if SourceDiff.changed(diff) then
-        SourceDiff.paintedHunks(diff)
-      else
-        [ Cli.UI.Colors.dimText("  no line changed: it moved to new versions of what it calls") ]
-
-    List.flatten(
-      [ [ sectionHeading("uncommitted")
-          + Cli.UI.Colors.dimText(" · changes since the last commit") ]
-
-        rows
-        [ "" ] ])
+  let tag = "  " + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "uncommitted")
+  let blank = PanelLine { text = "", links = [] }
+  let draft = Review.draftEntries(state.branchId)
+  let kind = if ref.kind == "val" then "value" else ref.kind
+  match draft |> List.findFirst(fun e -> e.name == name && e.kind == kind) with
+  | None -> ("", [])
+  | Some(e) when e.change == "new" -> (tag, [])
+  | Some(e) ->
+    let diff = SourceDiff.ofEntry(state.branchId, e, Review.Scope.Draft)
+    if SourceDiff.changed(diff) then
+      (tag, List.append(panelLines(SourceDiff.paintedHunks(diff)), blank))
+    else
+      (tag, [ followsLine(editsFollowed(state.branchId, draft, e)), blank ])
 
 
 /// Find the package location of a function with a known owner.
@@ -746,10 +839,14 @@ let itemBody(
     else
       []
 
+  let (draftTag, draftLines) = draftOnPage(state, ref)
+  let buttons =
+    itemButtons(ref, runs, Option.isSome(shown), parts.testNames, parts.testsOutcome, width)
+
   List.flatten(
-    [ [ itemButtons(ref, runs, Option.isSome(shown), parts.testNames, parts.testsOutcome, width) ]
-      section(panelLines([ parts.title ]))
-      panelLines(draftDiffLines(state, ref))
+    [ section([ buttons ])
+      section(panelLines([ parts.title + draftTag ]))
+      draftLines
       section(valuesStyled(parts.source, width))
       section(lastRun)
       section(parts.dependencies)
@@ -770,7 +867,18 @@ let runsBeside(state: State, runs: List<Tracing.Trace>): Bool =
 
 /// Available width for text inside the panel.
 let panelTextCols(state: State): Int64 =
-  max(20, (Cli.UI.Box.inner(panelRegion(state, bodyRegionNow()))).cols - 1)
+  max(20, (Cli.UI.Box.inner(panelRegion(panelOpening(state), bodyRegionNow()))).cols - 1)
+
+
+/// Lay out the first page with the panel already open in <param state> so we account
+/// for the space the tree needs.
+let panelOpening(state: State): State =
+  if panelUp(state) then
+    state
+  else
+    withWorkspace(
+      { state with peek = Some(newPage([], "", "", [])) },
+      { state.onboarding.workspace with folded = false })
 
 
 /// List recent runs with the selected one highlighted. Clicking a trace ID shows
@@ -909,6 +1017,11 @@ let frontRun(state: State): Option<String> =
   | _ -> None
 
 
+/// The buttons and blank line pinned above the source keep test results visible
+/// while the user scrolls.
+val itemPinned = 2
+
+
 /// Show the item and any selected run's values. Wide panels can also show the
 /// list of recent runs beside the code.
 let showItem(state: State, ref: Reference): State =
@@ -961,7 +1074,9 @@ let showItem(state: State, ref: Reference): State =
 
   panelOpened(
     { state with messageKind = MessageKind.Succeeded, message = "" },
-    { newPage(ref.modules, ref.name, ref.kind, styled) with newestRun = newest })
+    { newPage(ref.modules, ref.name, ref.kind, styled) with
+        newestRun = newest
+        pinned = itemPinned })
 
 
 /// Clicking a button performs the same action as its shortcut.
@@ -1147,8 +1262,9 @@ let keysLines(): List<String> =
     ""
     heading("The packages tree")
     row("C", "show only changed items, or the whole tree again")
-    row("↑↓ ←→", "move, fold and open")
-    row("⏎", "all about it")
+    row("↑↓ ←→", "move, fold and unfold")
+    row("⏎", "all about it: a module with code opens beside the tree")
+    row("click", "a name opens it · a module's ▸ only folds or unfolds")
     row("tab", "its name to the line")
     row("esc", "back to the line")
     ""
@@ -1360,35 +1476,120 @@ let renderHelp(state: State, help: Peek, body: Cli.UI.Layout.Region): List<Cli.U
   shadedBlock(region, backgroundShade, List.flatten([ [ title, "" ], page ]))
 
 
-/// Show the module's direct declarations together as source in the panel.
-let showModule(state: State, path: List<String>): State =
+/// Above this many declarations, a module's page lists their names instead of their source.
+val moduleSourceMax = 60
+
+
+/// Link to submodules and show this module's declarations with links in the source.
+/// Load each submodule on its own page.
+let moduleLines(branchId: Uuid, path: List<String>): List<PanelLine> =
+  let (submodules, items) =
+    loadItems(branchId, Packages.moduleAt(path)) |> List.partition(fun item -> item.isModule)
+
+  let target(item: BodyItem): Reference =
+    Reference { modules = path, name = item.name, kind = item.kind }
+
+  let submoduleRows =
+    submodules |> List.map(fun m -> panelLabel("  ", m.name, Cli.UI.Colors.dimText("/"), target(m)))
+
+  let names(note: String): List<PanelLine> =
+    let heading = sectionHeading(Text.plural(List.length(items), "declaration")) + note
+    List.concat(
+      panelLines([ heading ]),
+      items
+      |> List.map(fun item ->
+        panelLabel("  " + reviewKindGlyph(item.kind) + " ", item.name, "", target(item))))
+
+  let own =
+    if List.length(items) > moduleSourceMax then
+      names("")
+    else if List.isEmpty(items) then
+      []
+    else
+      let ctx =
+        { PrettyPrinter.ProgramTypes.Context.forModule(branchId, path) with linkNames = true }
+
+      let parts =
+        Packages.View.moduleOwnParts(ctx, Packages.Query.loadDeprecationSets(branchId), path)
+
+      match parts with
+      // Deprecated declarations are left out of a module's source.
+      | [] -> names(Cli.UI.Colors.dimText(" · deprecated"))
+      | _ ->
+        let doc = Pretty.join(parts, Pretty.concat(Pretty.hardLine, Pretty.hardLine))
+        // Highlighting must preserve character positions so links still line up.
+        panelDocLines(PrettyPrinter.ProgramTypes.sourceWidth, doc)
+        |> highlightPanelSource
+        |> List.map(fun line ->
+          { line with
+              text = String.replaceAll(line.text, Cli.UI.Colors.green, Cli.UI.Colors.purple) })
+
+  match submoduleRows, own with
+  | [], [] ->
+    let name = String.join(path, ".")
+    panelLines([ $"nothing is declared in {name}" ])
+  | [], _ -> own
+  | _, [] -> List.concat(panelLines([ sectionHeading("modules") ]), submoduleRows)
+  | _, _ ->
+    List.flatten(
+      [ panelLines([ sectionHeading("modules") ]), submoduleRows, panelLines([ "" ]), own ])
+
+
+/// Reuse the module tab when navigating between modules from the tree or a link.
+let moduleOpened(state: State, path: List<String>): State =
   let name = String.join(path, ".")
-  let ctx =
-    { PrettyPrinter.ProgramTypes.Context.forModule(state.branchId, path) with linkNames = true }
+  let isOpen = Option.isSome(tabIndex(panelTabs(state), path, name, "module"))
+  match state.peek with
+  | Some(page) when page.kind == "module" && Bool.not(isOpen) ->
+    showModule(panelClosed(state), path)
+  | _ -> showModule(state, path)
 
-  let parts =
-    Packages.View.moduleParts(ctx, Packages.Query.loadDeprecationSets(state.branchId), path)
 
-  let source =
-    match parts with
-    | [] -> panelLines([ $"nothing is declared in {name}" ])
-    | _ ->
-      let doc = Pretty.join(parts, Pretty.concat(Pretty.hardLine, Pretty.hardLine))
-      panelDocLines(PrettyPrinter.ProgramTypes.sourceWidth, doc)
-      |> List.map(fun line ->
-        if String.startsWith(String.trim(line.text), "//") then
-          { line with text = Cli.UI.Colors.dimText(line.text) }
-        else
-          line)
+/// Use the selected row's kind because a type and a function can share a path.
+let treeItemOpened(state: State, row: TreeRow): State =
+  match row.kind with
+  | "conflict" ->
+    let opened = browserOpened(state, BrowserSection.Conflicts)
+    match opened.onboarding.workspace.browser with
+    | Some(page) ->
+      let at = List.findFirstIndex(page.rows, fun r ->
+        let name = String.join(row.path, ".")
+        r.desc == name || String.startsWith(r.desc, name + "  "))
 
-  showTextIn(state, path, name, "module", source)
+      browserPicked(opened, page, Option.withDefault(at, 0))
+    | None -> state
+  | "removed" -> reviewOpened(state)
+  | "changed-module" -> moduleOpened(state, row.path)
+  | "test" -> showTest(state, row.path)
+  | kind ->
+    match List.splitLast(row.path) with
+    | Some((modules, name)) -> showItem(state, panelReference(modules, name, kind))
+    | None -> state
+
+
+/// Open and expand the selected module. If it contains only submodules, just expand
+/// or collapse it because the tree already shows everything in it.
+let treeModuleOpened(state: State, row: TreeRow): State =
+  let hasItems =
+    loadItems(state.branchId, Packages.moduleAt(row.path))
+    |> List.any(fun item -> Bool.not(item.isModule))
+
+  if Bool.not(hasItems) then
+    treeToggled(state)
+  else
+    moduleOpened((if row.expanded then state else treeToggled(state)), row.path)
+
+
+/// Show the module's page in the panel.
+let showModule(state: State, path: List<String>): State =
+  showTextIn(state, path, String.join(path, "."), "module", moduleLines(state.branchId, path))
 
 
 /// Build a test page from the draft diff, highlighted source and test command.
 let showTest(state: State, path: List<String>): State =
   let name = String.join(path, ".")
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
-  let diff = sourceDiffFor(state.branchId, name)
+  let diff = sourceDiffFor(state.branchId, name, "test")
   let diffLines =
     if SourceDiff.changed(diff) then
       List.flatten([ [ dim("changed · not committed yet") ], SourceDiff.painted(diff), [ "" ] ])
@@ -1629,6 +1830,11 @@ let newestTrace(): Option<String> =
   |> Option.map(fun t -> t.id)
 
 
+/// Use light text on #191a1b so the gaps between panes match the workspace theme.
+/// Terminals without 24-bit colour use the nearest colour in the 256-colour palette.
+val screenShade = "\e[38;5;253m\e[48;5;234m\e[48;2;25;26;27m"
+
+
 /// Background shared by the package tree and search bar.
 val backgroundShade = "\e[48;5;235m"
 
@@ -1698,9 +1904,10 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
       |> List.indexedMap(fun(i, row) ->
         let line = " " + treeLine(row, first + i == tree.selected, focus)
         let cols = (treeBlock(region)).cols - 1
-        let room = max(4, cols - String.length(row.kind) - 2)
+        let hint = treeKindWord(row.kind)
+        let room = max(4, cols - String.length(hint) - 2)
         let name = Cli.Tui.Text.clipMarked(line, room)
-        nameWithKind(name, row.kind, cols))
+        nameWithKind(name, hint, cols))
     else if workspace.left == LeftTab.BranchesTab then
       branchLines(state, region.cols) |> List.drop(branchFirst(state, region.rows))
     else if List.isEmpty(tree.rows) then
@@ -1716,12 +1923,7 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
       |> List.take(region.rows)
       |> List.indexedMap(fun(i, row) ->
         let line = " " + treeLine(row, first + i == tree.selected, focus)
-        // Match the item name's color to its kind.
-        let hint =
-          match row.kind with
-          | "value" -> "val"
-          | k -> k
-
+        let hint = treeKindWord(row.kind)
         if row.isModule || isTreeHeading(row) || hint == "" then
           line
         else
@@ -1903,7 +2105,8 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
   // One row past the window is enough to know there is more below.
   let drawn = panelRowsUpTo(peek, region.cols, peek.scroll + rows + 1)
   let total = List.length(drawn)
-  let scroll = panelScroll(peek.scroll, total, 0)
+  let pinned = panelPinned(peek, region)
+  let scroll = panelScroll(peek.scroll, total - pinned, 0)
   let above = scroll > 0
   let below = scroll + rows < total
   let cols = region.cols
@@ -1916,11 +2119,10 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
     + Cli.UI.Colors.dimText(mark)
 
   let page =
-    drawn
-    |> List.drop(scroll)
+    List.concat(List.take(drawn, pinned), List.drop(drawn, pinned + scroll))
     |> List.take(rows)
     |> List.indexedMap(fun(i, l) ->
-      if i == 0 && above then
+      if i == pinned && above then
         edged(" " + l, "↑")
       else if i == rows - 1 && below then
         edged(" " + l, "↓")
@@ -2264,11 +2466,13 @@ let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Lay
         panelShade,
         workspace.hits
         |> List.indexedMap(fun(i, h) ->
-          // Show the name first and dim the kind at the end of the row.
+          // Show the kind at the end of the row only if it has no symbol.
           let full = String.join(List.append(h.modules, h.name), ".")
-          let hint = String.trim(h.kind)
+          let kind = String.trim(h.kind)
+          let hint = treeKindWord(kind)
+          let symbol = if hint == "" then reviewKindGlyph(kind) + " " else ""
           let cols = (hitsRegion(state, region)).cols
-          let room = max(8, cols - String.length(hint) - 4)
+          let room = max(8, cols - String.length(hint) - 6)
           let name =
             Cli.Tui.Text.clipMarked(
               (if i == workspace.hit then Cli.UI.Colors.boldText(full) else full),
@@ -2280,7 +2484,7 @@ let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Lay
             else
               "   "
 
-          prefix + nameWithKind(name, hint, cols - 3)))
+          prefix + nameWithKind(symbol + name, hint, cols - 3)))
 
   // Distinguish a pending search from an empty result.
   let typed = String.length(String.trim(workspace.search.text))
@@ -2850,24 +3054,9 @@ let handleWorkspaceKeyRest(
     | Enter when o.tree.focused ->
       // Open items in the panel and expand modules in the tree.
       match List.getAt(o.tree.rows, o.tree.selected) with
-      | Some(row) when row.kind == "conflict" ->
-        let opened = browserOpened(state, BrowserSection.Conflicts)
-        match opened.onboarding.workspace.browser with
-        | Some(page) ->
-          let at =
-            List.findFirstIndex(page.rows, fun r ->
-              r.desc == row.name || String.startsWith(r.desc, row.name + "  "))
-
-          continue(browserPicked(opened, page, Option.withDefault(at, 0)))
-        | None -> continue(state)
-      | Some(row) when row.kind == "removed" -> continue(reviewOpened(state))
       | Some(row) when Bool.not(row.isModule) && Bool.not(isTreeHeading(row)) ->
-        match referenceAt(state.branchId, row.path) with
-        | Some(ref) -> continue(showItem(state, ref))
-        | None when row.kind == "test" -> continue(showTest(state, row.path))
-        | None -> None
-      // Enter on an expanded module shows its declarations together.
-      | Some(row) when row.isModule && row.expanded -> continue(showModule(state, row.path))
+        continue(treeItemOpened(state, row))
+      | Some(row) when row.isModule -> continue(treeModuleOpened(state, row))
       | _ -> None
     | Enter ->
       let typed = String.trim(o.field.text)
@@ -3023,8 +3212,8 @@ let handleWorkspaceMouseRest(
                   Some(Step.Continue(tabShown(closed, panelTabs(closed), i)))
               | None -> Some(Step.Continue(closed))
             | Some((row, column)) when row >= 2 ->
-              let width = (panelRegion(state, body)).cols
-              Some(Step.Continue(pressPanelRow(closed, width, row - 2, column - 1)))
+              let panel = panelRegion(state, body)
+              Some(Step.Continue(pressPanelRow(closed, panel, row - 2, column - 1)))
             | _ -> Some(Step.Continue(closed))
           else
             let left = withWorkspace(state, { workspace with searching = false })
@@ -3049,10 +3238,7 @@ let handleWorkspaceMouseRest(
                   withTree(left, { left.onboarding.tree with selected = index }),
                   Keys.ToPane)
 
-              match referenceAt(left.branchId, found.path) with
-              | Some(ref) -> Some(Step.Continue(showItem(picked, ref)))
-              | None when found.kind == "test" -> Some(Step.Continue(showTest(picked, found.path)))
-              | None -> Some(Step.Continue(picked))
+              Some(Step.Continue(treeItemOpened(picked, found)))
             // A click that dismisses search should not also open a trace.
             | None when Option.isSome(splashClicked(left, body, ev)) ->
               splashClicked(left, body, ev) |> Option.map(fun line -> submitLine(left, line))
@@ -3119,7 +3305,7 @@ let pageHints(state: State): String =
   else if state.onboarding.tree.focused then
     Frame.formatHints(
       [ ("↑↓", "move")
-        ("←→", "fold / open")
+        ("←→", "fold / unfold")
         ("⏎", "open")
         ("C", "changed")
         ("tab", "its name to the line")
@@ -3535,7 +3721,7 @@ let handleWorkspaceMouseOpen(
     let panel = panelRegion(state, body)
     match cellIn(panel, ev) with
     | Some((row, column)) when row >= 2 ->
-      Some(Step.Continue(pressPanelRow(state, panel.cols, row - 2, column - 1)))
+      Some(Step.Continue(pressPanelRow(state, panel, row - 2, column - 1)))
     | _ -> Some(Step.Continue(helpPageFocused(state, Keys.ToPane)))
   | Left when overHelp -> Some(Step.Continue(helpPageFocused(state, Keys.ToPane)))
   | Left when Option.isSome(workspace.help) ->

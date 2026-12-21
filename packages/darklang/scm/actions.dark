@@ -147,6 +147,11 @@ type DiscardWhat =
   /// One name's uncommitted bindings; its content stays.
   | Name(location: LanguageTools.ProgramTypes.ItemLocation)
 
+  /// Check the reviewed draft IDs in the same transaction as the discard.
+  | ReviewedName(location: LanguageTools.ProgramTypes.ItemLocation, ids: List<String>)
+
+  | ReviewedAll(ids: List<String>)
+
   /// Superseded namings, keeping the one that wrote what each name holds now. Main only.
   | Collapse
 

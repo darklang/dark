@@ -19,7 +19,7 @@ val treeAwayCols = 70
 /// Full names changed in the draft or committed only on this branch. The added subset
 /// distinguishes new items from edits.
 type FreshNames =
-  { uncommitted: List<String>
+  { uncommitted: List<(String * String)>
     onThisBranch: List<String>
     added: List<String> }
 
@@ -41,9 +41,12 @@ let freshNames(branchId: Uuid): FreshNames =
       draft |> List.map(fun b -> (b.owner, b.modules, b.name)))
     |> List.map(fun b -> dotted(b.owner, b.modules, b.name))
 
-  let draftNames = draft |> List.map(fun b -> dotted(b.owner, b.modules, b.name))
+  let items =
+    draft |> List.map(fun b -> (dotted(b.owner, b.modules, b.name), Changes.kindWord(b.itemType)))
+
+  let draftNames = List.map(items, Tuple2.first)
   FreshNames
-    { uncommitted = draftNames
+    { uncommitted = items
       onThisBranch = bases |> List.map(fun b -> dotted(b.owner, b.modules, b.name))
       added =
         List.concat(
@@ -60,7 +63,7 @@ let freshnessOf(fresh: FreshNames, path: List<String>): Freshness =
   let among(names: List<String>): Bool =
     names |> List.any(fun n -> n == name || String.startsWith(n, name + "."))
 
-  if among(fresh.uncommitted) then
+  if List.any(fresh.uncommitted, fun((n, _)) -> n == name || String.startsWith(n, name + ".")) then
     Freshness.Uncommitted
   else if among(fresh.onThisBranch) then
     Freshness.OnThisBranch
@@ -97,7 +100,8 @@ let treeRowsUnder(
             else if List.contains(fresh.added, name) then
               Change.Added
             else if
-              List.contains(fresh.uncommitted, name) || List.contains(fresh.onThisBranch, name)
+              List.contains(fresh.uncommitted, (name, item.kind))
+              || List.contains(fresh.onThisBranch, name)
             then
               Change.Edited
             else
@@ -116,42 +120,48 @@ let treeRowsUnder(
 let treeReloaded(state: State): State =
   let o = state.onboarding
   let tree = o.tree
-  let on = List.getAt(tree.rows, tree.selected) |> Option.map(fun r -> r.path)
+  // A changed module's row and the module in the tree share a path.
+  let on = List.getAt(tree.rows, tree.selected) |> Option.map(fun r -> (r.path, r.kind))
   let fresh = freshNames(state.branchId)
   let lens = if state.ux == Ux.Workspace then o.workspace.lens else Lens.WholeTree
   let rows =
     match lens with
     | WholeTree ->
       List.concat(
-        uncommittedRows(state.branchId, fresh),
+        uncommittedRows(fresh),
         treeRowsUnder(state.branchId, [], 0, tree.expanded, fresh))
     | Changed ->
-      loadChangedItems(state.branchId)
-      |> List.map(fun item ->
-        let path = String.split(item.name, ".")
-        let freshness = freshnessOf(fresh, path)
-        let change =
-          if List.contains(fresh.added, item.name) then
-            Change.Added
-          else if freshness == Freshness.Uncommitted then
-            Change.Edited
-          else
-            Change.Unchanged
+      let changed =
+        loadChangedItems(state.branchId)
+        |> List.map(fun item ->
+          let path = String.split(item.name, ".")
+          let freshness = freshnessOf(fresh, path)
+          let change =
+            if List.contains(fresh.added, item.name) then
+              Change.Added
+            else if freshness == Freshness.Uncommitted then
+              Change.Edited
+            else
+              Change.Unchanged
 
-        TreeRow
-          { path = path
-            name = item.name
-            kind = item.kind
-            isModule = false
-            depth = 0
-            expanded = false
-            freshness = freshness
-            change = change })
+          TreeRow
+            { path = path
+              name = item.name
+              kind = item.kind
+              isModule = false
+              depth = 0
+              expanded = false
+              freshness = freshness
+              change = change })
+
+      // Show conflicts first because they block the commit.
+      let (conflicts, rest) = List.partition(changed, fun row -> row.kind == "conflict")
+      List.concat(changedByModule(conflicts), changedByModule(rest))
 
   let wanted =
     match on with
-    | Some(path) ->
-      List.findFirstIndex(rows, fun r -> r.path == path && Bool.not(isTreeHeading(r)))
+    | Some(place) ->
+      List.findFirstIndex(rows, fun r -> (r.path, r.kind) == place && Bool.not(isTreeHeading(r)))
       |> Option.withDefault(min(tree.selected, List.length(rows) - 1))
     | None -> 0
 
@@ -168,6 +178,42 @@ let isTreeHeading(row: TreeRow): Bool =
   row.kind == "heading"
 
 
+/// Is this a module heading in the list of changes?
+let isChangedModule(row: TreeRow): Bool =
+  row.kind == "changed-module"
+
+
+/// Group <param rows> by <param moduleOf>, with parent modules before their submodules.
+/// Preserve the order of rows within each module.
+let byModule(rows: List<'a>, moduleOf: 'a -> List<String>): List<(List<String> * List<'a>)> =
+  rows
+  |> List.groupBy(fun row -> moduleOf(row))
+  |> List.sortBy(fun((path, _)) -> String.join(path, "."))
+
+
+/// Show each module path once as a heading, then list changed items by their short names.
+let changedByModule(rows: List<TreeRow>): List<TreeRow> =
+  byModule(rows, fun row -> List.dropLast(row.path))
+  |> listFlatMap(fun((path, inModule)) ->
+    let heading =
+      TreeRow
+        { path = path
+          name = String.join(path, ".")
+          kind = "changed-module"
+          isModule = false
+          depth = 0
+          expanded = false
+          freshness = Freshness.Uncommitted
+          change = Change.Unchanged }
+
+    let items =
+      inModule
+      |> List.map(fun row ->
+        { row with name = List.last(row.path) |> Option.withDefault(row.name) })
+
+    List.prepend(items, heading))
+
+
 /// Find a selectable row starting at <param from> in steps of <param by>. Return -1 if none
 /// exists.
 let treeSelectable(rows: List<TreeRow>, from: Int64, by: Int64): Int64 =
@@ -176,9 +222,9 @@ let treeSelectable(rows: List<TreeRow>, from: Int64, by: Int64): Int64 =
   | Some(row) -> if isTreeHeading(row) then treeSelectable(rows, from + by, by) else from
 
 
-/// List draft items by full name above the package tree. Omit both section headings when the
+/// List draft items by module above the package tree. Omit both section headings when the
 /// draft is empty.
-let uncommittedRows(branchId: Uuid, fresh: FreshNames): List<TreeRow> =
+let uncommittedRows(fresh: FreshNames): List<TreeRow> =
   let heading(text: String): TreeRow =
     TreeRow
       { path = []
@@ -195,15 +241,11 @@ let uncommittedRows(branchId: Uuid, fresh: FreshNames): List<TreeRow> =
   | names ->
     let items =
       names
-      |> List.map(fun name ->
+      |> List.map(fun((name, kind)) ->
         TreeRow
           { path = String.split(name, ".")
             name = name
-            // Use the test label for tests and the stored kind otherwise.
-            kind =
-              match referenceAt(branchId, String.split(name, ".")) with
-              | Some(ref) -> ref.kind
-              | None -> if String.contains(name, ".Tests.") then "test" else ""
+            kind = kind
             isModule = false
             depth = 0
             expanded = false
@@ -212,7 +254,7 @@ let uncommittedRows(branchId: Uuid, fresh: FreshNames): List<TreeRow> =
 
     List.flatten(
       [ [ heading("uncommitted · " + display(List.length(names))) ]
-        items
+        changedByModule(items)
         [ heading(""), heading("all packages") ] ])
 
 
@@ -276,7 +318,11 @@ let treeParentRow(tree: OnboardTree): Option<Int64> =
   match List.getAt(tree.rows, tree.selected) with
   | Some(row) ->
     let parent = List.dropLast(row.path)
-    List.findFirstIndex(tree.rows, fun r -> r.path == parent)
+    // Search upwards for the nearest match. A module can appear in both the draft and the tree.
+    List.take(tree.rows, tree.selected)
+    |> List.reverse
+    |> List.findFirstIndex(fun r -> r.path == parent && (r.isModule || isChangedModule(r)))
+    |> Option.map(fun back -> tree.selected - back - 1)
   | None -> None
 
 
@@ -342,11 +388,29 @@ let handleTreeKey(state: State, key: Cli.Stdin.Key.Key, keyChar: Option<String>)
       None
 
 
-/// Indent a tree row by depth and show the expansion marker for modules.
+/// Does the tree mark this kind with a symbol before the name? See `changeIcon`.
+let hasTreeSymbol(kind: String): Bool =
+  kind == "conflict" || kind == "removed" || Option.isSome(Glyphs.ofKind(kind))
+
+
+/// Show the kind at the right edge only if it has no symbol.
+let treeKindWord(kind: String): String =
+  if kind == "changed-module" || hasTreeSymbol(kind) then "" else kind
+
+
+/// Indent rows by depth. Align item symbols with module arrows so the names line up.
 let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
   if isTreeHeading(row) then
     // Align headings with the item names.
     if row.name == "" then "" else "  " + Cli.UI.Colors.dimText(row.name)
+  else if isCursor && focus == Cli.UI.Focus.Unfocused then
+    // When the tree loses focus, keep a grey bar beside the row and restore its usual colours.
+    selectionGutter(treeLine(row, false, focus), focus)
+  else if isChangedModule(row) then
+    if isCursor then
+      selectionBar(row.name, "", focus)
+    else
+      "  " + Cli.UI.Colors.boldText(row.name)
   else
     let indent = String.checkedRepeat(" ", row.depth) |> Result.withDefault("")
     // Mark additions and edits in flat lists. The nested tree uses color alone.
@@ -374,6 +438,20 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
       else
         Cli.UI.Colors.dimText(markPlain)
 
+    // Use the plain symbol on the selected row so it inherits the cursor colour.
+    let (symbolPlain, symbol) =
+      if hasTreeSymbol(row.kind) then
+        (changeIcon(row.kind) + " ", reviewKindGlyph(row.kind) + " ")
+      else
+        ("", "")
+
+    // If there's no change marker, use its column for the symbol.
+    let (leadPlain, lead) =
+      if change == Change.Unchanged && symbol != "" then
+        (symbolPlain, symbol)
+      else
+        (markPlain + symbolPlain, mark + symbol)
+
     if row.isModule then
       let label = (if row.expanded then "▾ " else "▸ ") + row.name + "/"
       if isCursor then
@@ -381,9 +459,9 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
       else
         "  " + indent + Cli.UI.Colors.boldText(label)
     else if isCursor then
-      selectionBar(indent + markPlain + row.name, "", focus)
+      selectionBar(indent + leadPlain + row.name, "", focus)
     else
-      "  " + indent + mark + row.name
+      "  " + indent + lead + row.name
 
 
 let renderTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
@@ -465,8 +543,8 @@ let treeTabText(state: State): Option<String> =
     Some(" ‹ packages " + display(fresh) + " · ^p opens ")
 
 
-/// Select and activate a tree row with one click.
-let clickTree(state: State, region: Cli.UI.Layout.Region, row: Int64): Step =
+/// Click a module name to open it or its arrow to expand or collapse it.
+let clickTree(state: State, region: Cli.UI.Layout.Region, row: Int64, column: Int64): Step =
   let tree = state.onboarding.tree
   let index = treeFirst(tree, region.rows) + row
   let focused = treeFocused(state, Keys.ToPane)
@@ -479,6 +557,12 @@ let clickTree(state: State, region: Cli.UI.Layout.Region, row: Int64): Step =
     Step.Continue(focused)
   else
     let picked = withTree(focused, { focused.onboarding.tree with selected = index })
-    match handleTreeKey(picked, Cli.Stdin.Key.Key.Enter, None) with
-    | Some(step) -> step
-    | None -> Step.Continue(picked)
+    match List.getAt(tree.rows, index) with
+    // The arrow follows the cursor gutter and indentation in `treeLine`.
+    | Some(found)
+      when state.ux == Ux.Workspace && found.isModule && column >= 2 + found.depth + 2 ->
+      Step.Continue(treeModuleOpened(picked, found))
+    | _ ->
+      match handleTreeKey(picked, Cli.Stdin.Key.Key.Enter, None) with
+      | Some(step) -> step
+      | None -> Step.Continue(picked)

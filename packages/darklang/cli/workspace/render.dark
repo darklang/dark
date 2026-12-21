@@ -58,12 +58,19 @@ let plural(n: Int64, noun: String): String =
 /// navbar - this reads better than a block, which would swallow the
 /// description's dimness. Pickers keep the block.
 let selectionBar(name: String, rest: String, focus: Cli.UI.Focus): String =
-  let color =
-    match focus with
-    | Focused -> Cli.UI.Colors.purple
-    | Unfocused -> Cli.UI.Colors.brightBlack
+  Cli.UI.Colors.colorize(selectionColor(focus), "┃ " + name) + rest
 
-  Cli.UI.Colors.colorize(color, "┃ " + name) + rest
+
+let selectionColor(focus: Cli.UI.Focus): String =
+  match focus with
+  | Focused -> Cli.UI.Colors.purple
+  | Unfocused -> Cli.UI.Colors.brightBlack
+
+
+/// Draw the cursor bar in the two-column gutter at the start of <param line>.
+/// Keep the row's original colours.
+let selectionGutter(line: String, focus: Cli.UI.Focus): String =
+  Cli.UI.Colors.colorize(selectionColor(focus), "┃ ") + String.dropFirst(line, 2)
 
 
 /// The columns a column's content is inset from the frame's left edge: the
