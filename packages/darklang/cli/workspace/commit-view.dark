@@ -1,0 +1,590 @@
+/// History and review group changes by module. Opening a module shows its current contents.
+/// Opening a changed item shows its version from the commit. The details pane remembers
+/// the selection and scroll position on each page.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// A row on a commit page and the link it opens, if any.
+type CommitRow =
+  { line: PanelLine
+    opens: Option<Reference> }
+
+
+let commitText(text: String): CommitRow =
+  CommitRow { line = PanelLine { text = text, links = [] }, opens = None }
+
+
+let commitPageOf(rows: List<CommitRow>): CommitPage =
+  CommitPage
+    { lines = rows |> List.map(fun r -> r.line)
+      picks =
+        rows
+        |> List.indexedMap(fun(i, r) -> r.opens |> Option.map(fun ref -> (i, ref)))
+        |> List.filterMap(fun pick -> pick)
+      picked = None
+      scroll = 0 }
+
+
+/// A link to the item's module.
+let commitModuleRef(modules: List<String>): Reference =
+  match List.splitLast(modules) with
+  | Some((above, name)) -> Reference { modules = above, name = name, kind = "module" }
+  | None -> Reference { modules = [], name = "", kind = "module" }
+
+
+/// The change made by <param op>, or None if the operation binds no name.
+let commitChangeOf(
+  branchId: Uuid,
+  c: SCM.Commits.Commit,
+  op: LanguageTools.ProgramTypes.PackageOp)
+  : Option<CommitChange> =
+  let made(line: Changes.Line, change: CommitChangeKind, diff: List<Diff.DiffLine>) =
+    let path = String.split(line.name, ".")
+    let name = List.last(path) |> Option.withDefault(line.name)
+    let kind = if change == CommitChangeKind.Removed then "removed" else line.kind
+    CommitChange
+      { ref = panelReference(List.dropLast(path), name, kind)
+        line = line
+        change = change
+        diff = diff }
+
+  let restored(
+    loc: LanguageTools.ProgramTypes.ItemLocation,
+    target: LanguageTools.ProgramTypes.Reference) =
+    // A restored name counts as new if it was absent from the parent commit.
+    let (line, diff) = Commits.boundChange(branchId, c, loc, target)
+    if line.mark == Changes.Mark.New then
+      Some(made(line, CommitChangeKind.New, diff))
+    else
+      Some(made({ line with mark = Changes.Mark.Changed }, CommitChangeKind.Restored, diff))
+
+  match op with
+  | Decision(_, loc, _, Override(target)) -> restored(loc, target)
+  | Decision(_, loc, _, Restore(_, target, _)) -> restored(loc, target)
+  | _ ->
+    Commits.changeWithDiff(branchId, c, op)
+    |> Option.map(fun((line, diff)) ->
+      let change =
+        match line.mark with
+        | New -> CommitChangeKind.New
+        | Changed ->
+          match List.findFirst(line.notes, fun n -> String.startsWith(n, "was ")) with
+          | Some(note) -> CommitChangeKind.Renamed(String.dropFirst(note, 4))
+          | None -> CommitChangeKind.Edited
+        | Removed -> CommitChangeKind.Removed
+        | Followed -> CommitChangeKind.Followed
+
+      made(line, change, diff))
+
+
+/// Use the same labels and symbols as draft review.
+let commitChangeLabel(change: CommitChangeKind): String =
+  match change with
+  | New -> "new"
+  | Edited -> "edited"
+  | Renamed(_) -> "renamed"
+  | Restored -> "restored"
+  | Removed -> "removed"
+  | Followed -> "followed"
+
+
+/// Show the item's short name and how it changed.
+let commitChangeRow(change: CommitChange): CommitRow =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let note =
+    match change.change with
+    | Edited -> diffStat(change.diff)
+    | Renamed(was) -> dim("was ") + reviewName(was, Cli.UI.Focus.Unfocused)
+    | Restored -> dim("back to an earlier version")
+    | Followed -> dim("follows")
+    | New | Removed -> ""
+
+  CommitRow
+    { line =
+        PanelLine
+          { text =
+              "    "
+              + reviewChangeMark(commitChangeLabel(change.change))
+              + " "
+              + reviewKindGlyph(change.ref.kind)
+              + " "
+              + change.ref.name
+              + (if note == "" then "" else "  " + note)
+            links = [] }
+      opens = Some(change.ref) }
+
+
+/// Group changes under module headings so each path appears only once.
+let commitModuleRows(changes: List<CommitChange>): List<CommitRow> =
+  byModule(changes, fun c -> c.ref.modules)
+  |> listFlatMap(fun((path, inModule)) ->
+    let heading =
+      CommitRow
+        { line =
+            PanelLine { text = "  " + Cli.UI.Colors.boldText(String.join(path, ".")), links = [] }
+          opens = Some(commitModuleRef(path)) }
+
+    List.append(List.prepend(List.map(inModule, commitChangeRow), heading), commitText("")))
+
+
+/// Build the commit page and keep the changes for the module and item pages.
+/// Like `dark show`, read only the first 50 operations.
+let commitViewOf(branchId: Uuid, hash: String): CommitView =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let view(
+    title: String,
+    omittedOps: Int64,
+    changes: List<CommitChange>,
+    rows: List<CommitRow>)
+    : CommitView =
+    CommitView
+      { title = title, omittedOps = omittedOps, changes = changes, pages = [ commitPageOf(rows) ] }
+
+  match SCM.Commits.byHashPrefix(hash) with
+  | None -> view("", 0, [], [ commitText(dim("That commit is no longer in the store.")) ])
+  | Some(c) ->
+    let opCount = SCM.PackageOps.opCountIn(c.hash)
+    let ops = SCM.PackageOps.opsInCommitLimited(c.hash, 50)
+    let read = Commits.itemOps(c, ops) |> List.map(fun op -> (op, commitChangeOf(branchId, c, op)))
+    let changes =
+      read
+      |> List.filterMap(Tuple2.second)
+      |> (fun changes -> Changes.sortedBy(changes, fun ch -> ch.line))
+
+    // Operations such as documentation changes bind no name. A new version already appears
+    // under its name.
+    let others =
+      read
+      |> List.filterMap(fun((op, change)) ->
+        match op, change with
+        | _, Some(_) -> None
+        | AddFn(_), _ -> None
+        | AddType(_), _ -> None
+        | AddValue(_), _ -> None
+        | AddTest(_), _ -> None
+        | AddSecret(_), _ -> None
+        | AddTrait(_), _ -> None
+        | AddTraitImpl(_), _ -> None
+        | _ -> Some(PrettyPrinter.ProgramTypes.PackageOp.packageOp(branchId, op)))
+
+    let counts = Changes.counts(changes |> List.map(fun ch -> ch.line))
+    let meta =
+      [ SCM.Conflicts.shortHash(c.hash), commitAgo(c), String.join(counts, ", ") ]
+      |> List.filter(fun part -> part != "")
+      |> String.join(" · ")
+
+    let (followed, moved) =
+      List.partition(changes, fun ch -> ch.change == CommitChangeKind.Followed)
+
+    let followedRows =
+      match followed with
+      | [] -> []
+      | _ ->
+        let first =
+          followed
+          |> List.take(3)
+          |> List.map(fun ch -> ch.ref.name)
+          |> String.join(", ")
+
+        let rest = List.length(followed) - 3
+        let more = if rest > 0 then $", +{display(rest)} more" else ""
+        [ commitText(
+            "  "
+            + reviewChangeMark("followed")
+            + dim($" {display(List.length(followed))} followed: {first}{more}"))
+
+          commitText("") ]
+
+    let otherRows =
+      match others with
+      | [] -> []
+      | _ ->
+        let count = List.length(others)
+        let more = count - 8
+        List.flatten(
+          [ [ commitText(
+                dim("  " + display(count) + (if count == 1 then " other op" else " other ops"))) ]
+
+            others
+            |> List.take(8)
+            |> List.map(fun o -> commitText(dim("  " + o)))
+
+            if more > 0 then [ commitText(dim($"  +{display(more)} more")) ] else []
+            [ commitText("") ] ])
+
+    let omittedOps = max(0, opCount - List.length(ops))
+    let capped =
+      if omittedOps > 0 then
+        [ commitText(
+            dim(
+              $"  read from the first 50 of {display(opCount)} ops · `dark ops` shows the full log")) ]
+      else
+        []
+
+    let title = if c.message == "" then "(no message)" else Text.oneLineAt(120, c.message)
+    view(
+      title,
+      omittedOps,
+      changes,
+      List.flatten(
+        [ [ commitText(Cli.UI.Colors.boldText(if c.message == "" then title else c.message))
+            commitText(dim(meta))
+            commitText("") ]
+
+          commitModuleRows(moved)
+          followedRows
+          otherRows
+          capped ]))
+
+
+/// A clickable back link at the top of a module or item page.
+let commitBackRow(view: CommitView): CommitRow =
+  let label = "‹ " + view.title
+  CommitRow
+    { line =
+        PanelLine
+          { text = Cli.UI.Colors.dimText(label)
+            links =
+              [ PanelLink
+                  { start = 0
+                    end_ = String.length(label)
+                    target = Reference { modules = [], name = "", kind = "back" } } ] }
+      opens = None }
+
+
+/// Show the changes in this module, followed by its current contents.
+let commitModulePage(state: State, view: CommitView, ref: Reference): CommitPage =
+  let path = List.append(ref.modules, ref.name)
+  let here = view.changes |> List.filter(fun c -> c.ref.modules == path)
+  commitPageOf(
+    List.flatten(
+      [ [ commitBackRow(view)
+          commitText("")
+          commitText(Cli.UI.Colors.boldText(refName(ref)))
+          commitText("") ]
+
+        if List.isEmpty(here) then
+          []
+        else
+          List.flatten(
+            [ [ commitText(sectionHeading("changed in this commit")) ]
+              List.map(here, commitChangeRow)
+              [ commitText("") ] ])
+
+        [ commitText(sectionHeading("the module now")), commitText("") ]
+        moduleLines(state.branchId, path)
+        |> List.map(fun l -> CommitRow { line = l, opens = None }) ]))
+
+
+/// Match <param ref> by kind as well as name because a type and a function can share a name.
+let commitChangeAt(view: CommitView, ref: Reference): Option<CommitChange> =
+  view.changes |> List.findFirst(fun c -> c.ref == ref)
+
+
+/// Show the committed version with changed lines highlighted. For links to items the commit
+/// didn't change, show the current version.
+let commitItemPage(state: State, view: CommitView, ref: Reference): CommitPage =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let top = [ commitBackRow(view), commitText("") ]
+  match commitChangeAt(view, ref) with
+  | Some(change) ->
+    let title =
+      reviewKindGlyph(change.ref.kind)
+      + " "
+      + Cli.UI.Colors.boldText(refName(change.ref))
+      + "   "
+      + reviewChangeTag(commitChangeLabel(change.change))
+
+    let body =
+      match change.change with
+      | Edited -> SourceDiff.painted(change.diff)
+      | Restored -> SourceDiff.painted(change.diff)
+      | Removed -> [ dim("This commit removed it.") ]
+      | Renamed(was) ->
+        let label = dim("was ") + reviewName(was, Cli.UI.Focus.Unfocused)
+        let (note, source) =
+          if SourceDiff.changed(change.diff) then
+            (label, SourceDiff.painted(change.diff))
+          else
+            (label + dim(" · same code"), reviewSourceOf(change.diff))
+
+        List.concat([ note, "" ], source)
+      | Followed ->
+        List.concat(
+          [ dim("Its source did not change. It moved to the new version of something it calls.")
+            "" ],
+          reviewSourceOf(change.diff))
+      | New -> reviewSourceOf(change.diff)
+
+    commitPageOf(
+      List.flatten(
+        [ top, [ commitText(title), commitText("") ], body |> List.map(fun l -> commitText(l)) ]))
+  | None ->
+    let page =
+      { itemPageFor(state, ref, Dict.empty) with width = max(20, (commitPane(state)).cols - 2) }
+
+    let note =
+      if view.omittedOps > 0 then
+        "showing current source · only part of this commit was loaded"
+      else
+        "not changed in this commit · as it is now"
+
+    let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
+    commitPageOf(
+      List.concat(
+        List.append(top, commitText(dim(note))),
+        inspectPage(page, item) |> List.map(fun l -> CommitRow { line = l, opens = None })))
+
+
+// ── rendering and navigating commit pages ──
+
+let commitPage(view: CommitView): CommitPage =
+  List.head(view.pages) |> Option.withDefault(commitPageOf([]))
+
+
+/// Mark the selected row with a vertical bar.
+let commitPageLines(view: CommitView): List<String> =
+  let page = commitPage(view)
+  let at =
+    page.picked
+    |> Option.andThen(fun i -> List.getAt(page.picks, i))
+    |> Option.map(Tuple2.first)
+
+  page.lines
+  |> List.indexedMap(fun(i, line) ->
+    if at == Some(i) then
+      // Each selectable row starts with a two-column gutter.
+      selectionGutter(line.text, Cli.UI.Focus.Focused)
+    else
+      line.text)
+
+
+/// The commit in the details pane, in History or in review.
+let commitShowing(state: State): Option<CommitView> =
+  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
+  | Some(page), _ -> page.commit
+  | None, Some(mode)
+    when mode.failureView == ReviewFailureView.Closed && mode.confirming == ReviewAsk.Nothing ->
+    mode.commit
+  | _ -> None
+
+
+/// Does the commit page have keyboard focus?
+let commitFocused(view: CommitView): Bool =
+  List.length(view.pages) > 1 || Option.isSome((commitPage(view)).picked)
+
+
+let commitScroll(state: State): Int64 =
+  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
+  | Some(page), _ -> page.scroll
+  | None, Some(mode) -> mode.scroll
+  | _ -> 0
+
+
+let withCommit(state: State, view: CommitView, scroll: Int64): State =
+  let lines = commitPageLines(view)
+  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
+  | Some(page), _ ->
+    withBrowser(state, { page with commit = Some(view), lines = lines, scroll = scroll })
+  | None, Some(mode) ->
+    withReview(state, { mode with commit = Some(view), otherLines = lines, scroll = scroll })
+  | _ -> state
+
+
+/// The details pane the commit is drawn in.
+let commitPane(state: State): Cli.UI.Layout.Region =
+  let region = bodyRegionNow()
+  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
+  | Some(page), _ -> Tuple2.second(browserLayout(page.section, region))
+  | None, Some(mode) ->
+    let (window, _, _) = reviewWindow(state, mode, region)
+    reviewDetailRegion(region, reviewListCols(state, region), List.length(window))
+  | _ -> region
+
+
+/// Split a line into display rows. History wraps long lines and review clips them.
+let commitLineRows(state: State, cols: Int64, line: String): List<String> =
+  if Option.isSome(state.onboarding.workspace.browser) then
+    wrapRow(max(1, cols - 1), line)
+  else
+    [ line ]
+
+
+let commitScrolled(state: State, by: Int64): State =
+  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
+  | Some(page), _ -> browserScrolled(state, page, by)
+  | None, Some(mode) ->
+    let last = max(0, List.length(mode.otherLines) - (commitPane(state)).rows)
+    withReview(state, { mode with scroll = max(0, min(last, mode.scroll + by)) })
+  | _ -> state
+
+
+/// The scroll offset counts screen rows, including wrapped lines in History.
+let commitLineStart(state: State, page: CommitPage, cols: Int64, line: Int64): Int64 =
+  page.lines
+  |> List.take(line)
+  |> List.fold(0, fun(sum, l) -> sum + List.length(commitLineRows(state, cols, l.text)))
+
+
+/// Select row <param at> and scroll just enough to bring it into view.
+let commitPicked(state: State, view: CommitView, at: Int64): State =
+  let page = commitPage(view)
+  match List.getAt(page.picks, at) with
+  | None -> state
+  | Some((line, _)) ->
+    let pane = commitPane(state)
+    let above = commitLineStart(state, page, pane.cols, line)
+    let was = commitScroll(state)
+    let scroll =
+      if at == 0 && above < pane.rows then
+        0
+      else if above < was then
+        above
+      else if above >= was + pane.rows then
+        above - pane.rows + 1
+      else
+        was
+
+    let pages = List.prepend(List.drop(view.pages, 1), { page with picked = Some(at) })
+    withCommit(state, { view with pages = pages }, scroll)
+
+
+/// Open <param ref> and save the current page's position for when the user goes back.
+let commitOpened(state: State, view: CommitView, ref: Reference): State =
+  let opened =
+    match ref.kind with
+    | "back" -> None
+    | "primitive" -> None
+    | "builtin" -> None
+    | "action" -> None
+    | "module" -> Some(commitModulePage(state, view, ref))
+    | _ -> Some(commitItemPage(state, view, ref))
+
+  match opened with
+  | None -> if ref.kind == "back" then commitBack(state, view) else state
+  | Some(page) ->
+    let was = commitPage(view)
+    let at = List.findFirstIndex(was.picks, fun((_, target)) -> target == ref)
+    let kept =
+      { was with
+          scroll = commitScroll(state)
+          picked = if Option.isSome(at) then at else was.picked }
+
+    let first = if List.isEmpty(page.picks) then None else Some(0)
+    let pages = [ { page with picked = first }, kept, ...List.drop(view.pages, 1) ]
+    withCommit(state, { view with pages = pages }, 0)
+
+
+/// Return to the previous page, or to the list if we're on the commit overview.
+let commitBack(state: State, view: CommitView): State =
+  match view.pages with
+  | [_, before, ...rest] ->
+    withCommit(state, { view with pages = List.prepend(rest, before) }, before.scroll)
+  | [only] -> withCommit(state, { view with pages = [ { only with picked = None } ] }, 0)
+  | [] -> state
+
+
+/// Handle arrow keys, Enter and Esc on the commit page. Leave other keys to the caller.
+let commitKey(state: State, key: Cli.Stdin.Key.Key): Option<State> =
+  match commitShowing(state) with
+  | Some(view) when commitFocused(view) ->
+    let page = commitPage(view)
+    let at = Option.withDefault(page.picked, 0)
+    match key with
+    | Escape -> Some(commitBack(state, view))
+    | LeftArrow -> Some(commitBack(state, view))
+    // Keep scrolling after the last selectable row.
+    | DownArrow ->
+      if at + 1 < List.length(page.picks) then
+        Some(commitPicked(state, view, at + 1))
+      else
+        Some(commitScrolled(state, 1))
+    | UpArrow ->
+      let hidden =
+        match List.getAt(page.picks, at) with
+        | Some((line, _)) ->
+          commitLineStart(state, page, (commitPane(state)).cols, line) < commitScroll(state)
+        | None -> true
+
+      if hidden || at == 0 then
+        Some(commitScrolled(state, 0 - 1))
+      else
+        Some(commitPicked(state, view, at - 1))
+    | Enter | RightArrow ->
+      match List.getAt(page.picks, at) with
+      | Some((line, ref)) ->
+        // Scrolling can leave the selection off screen. Show it before opening it.
+        let pane = commitPane(state)
+        let start = commitLineStart(state, page, pane.cols, line)
+        let scroll = commitScroll(state)
+        if start < scroll || start >= scroll + pane.rows then
+          Some(commitPicked(state, view, at))
+        else
+          Some(commitOpened(state, view, ref))
+      | None -> Some(state)
+    | _ -> None
+  | _ -> None
+
+
+/// Move focus from the list to the commit page.
+let commitEntered(state: State): State =
+  match commitShowing(state) with
+  | Some(view) -> commitPicked(state, view, 0)
+  | None -> state
+
+
+/// The link at <param row> and <param column> in the details pane.
+let commitTargetAt(state: State, cols: Int64, row: Int64, column: Int64): Option<Reference> =
+  match commitShowing(state) with
+  | None -> None
+  | Some(view) ->
+    let page = commitPage(view)
+    let find(
+      lines: List<PanelLine>,
+      line: Int64,
+      left: Int64)
+      : Option<(Int64 * PanelLine * Int64)> =
+      match lines with
+      | [] -> None
+      | [first, ...rest] ->
+        let rows = commitLineRows(state, cols, first.text)
+        if left >= List.length(rows) then
+          find(rest, line + 1, left - List.length(rows))
+        else
+          let widths = rows |> List.map(fun r -> String.length(Cli.Tui.Text.stripSgr(r)))
+          let before = List.take(widths, left) |> List.fold(0, fun(sum, n) -> sum + n)
+          // continuation rows are indented two columns
+          let indents = 2 * left
+          let shown =
+            List.getAt(rows, left)
+            |> Option.withDefault("")
+            |> Cli.Tui.Text.stripSgr
+
+          let index = Cli.Tui.Text.indexAtColumn(shown, column)
+          if column < 0 || index >= String.length(shown) then
+            Some((line, first, -1))
+          else
+            Some((line, first, before + index - indents))
+
+    match find(page.lines, 0, row) with
+    | None -> None
+    | Some((line, shown, index)) ->
+      match List.findFirst(page.picks, fun((i, _)) -> i == line) with
+      | Some((_, ref)) -> Some(ref)
+      | None -> linkAt(shown, index)
+
+
+/// Save the target until mouse release. Dragging selects text and cancels the click.
+let commitPressed(state: State, target: Option<Reference>): State =
+  match state.selection with
+  | Some(sel) -> { state with selection = Some({ sel with panelLink = target }) }
+  | None -> state
+
+
+/// Item pages have no selectable rows, so the arrow keys only scroll.
+let commitHints(view: CommitView): List<(String * String)> =
+  if List.isEmpty((commitPage(view)).picks) then
+    [ ("↑↓", "read"), ("esc", "back") ]
+  else
+    [ ("↑↓", "pick"), ("⏎", "open"), ("PgUp/PgDn", "read"), ("esc", "back") ]

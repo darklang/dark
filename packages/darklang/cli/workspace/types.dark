@@ -131,6 +131,9 @@ type Peek =
 
     lines: List<PanelLine>
 
+    /// Number of lines that stay visible at the top while scrolling.
+    pinned: Int64
+
     scroll: Int64
 
     /// Fold the pane into a tab without losing its page or scroll position.
@@ -156,6 +159,7 @@ let newPage(modules: List<String>, name: String, kind: String, lines: List<Panel
       name = name
       kind = kind
       lines = lines
+      pinned = 0
       scroll = 0
       collapsed = false
       focused = false
@@ -466,11 +470,61 @@ type EditSession =
     suggestions: List<(String * String)> }
 
 
+/// How a commit changed an item. Renames carry the previous name.
+type CommitChangeKind =
+  | New
+  | Edited
+  | Renamed(String)
+  | Restored
+  | Removed
+  | Followed
+
+
+/// One name a commit changed.
+type CommitChange =
+  { /// Its kind is `removed` once the name is gone.
+    ref: Reference
+
+    /// The same line `dark show` prints, for counting and sorting.
+    line: Changes.Line
+
+    change: CommitChangeKind
+
+    /// Diff against the parent commit. For a new item, every line is an addition.
+    diff: List<Diff.DiffLine> }
+
+
+/// A commit overview, module page or item page.
+type CommitPage =
+  { lines: List<PanelLine>
+
+    /// Line and target of each row the arrow keys stop on.
+    picks: List<(Int64 * Reference)>
+
+    /// Index in `picks`, or None when the adjacent list has focus.
+    picked: Option<Int64>
+
+    /// Scroll position to restore when the user returns to this page.
+    scroll: Int64 }
+
+
+/// Commit pages in navigation order, with the current page first.
+type CommitView =
+  { title: String
+    omittedOps: Int64
+    changes: List<CommitChange>
+    pages: List<CommitPage> }
+
+
+/// A name and its kind identify one row even when several kinds share a name.
+type ReviewItemKey = (String * String)
+
+
 /// Grouping only affects the layout. Each test keeps its own review mark and diff.
 type ReviewGroup =
   | Separate
   | WithTests(Int64)
-  | UnderChange(String)
+  | UnderChange(ReviewItemKey)
 
 
 /// An uncommitted change loaded when the review opens.
@@ -564,7 +618,10 @@ type ReviewFailureView =
 
 
 type ReviewMode =
-  { changes: List<ReviewChange>
+  { /// The draft currently shown. A later save invalidates discard.
+    draftIds: List<String>
+
+    changes: List<ReviewChange>
 
     filter: ReviewFilter
 
@@ -575,7 +632,7 @@ type ReviewMode =
     failureView: ReviewFailureView
 
     /// Changes whose nested tests are collapsed.
-    collapsed: List<String>
+    collapsed: List<ReviewItemKey>
 
     /// Index of the most recently selected change, even while viewing a conflict or commit.
     at: Int64
@@ -592,6 +649,9 @@ type ReviewMode =
     /// Details loaded when the cursor moves to a conflict or commit.
     otherLines: List<String>
 
+    /// The selected commit, whose open page is in `otherLines`.
+    commit: Option<CommitView>
+
     scroll: Int64
 
     /// A pending discard confirmation, or the keys list.
@@ -599,6 +659,9 @@ type ReviewMode =
 
     /// Commit message field, present while entering a message.
     message: Option<Cli.UI.TextField.State>
+
+    /// Resume typing with c after an external edit changed the commit selection.
+    pausedMessage: Option<Cli.UI.TextField.State>
 
     /// Result of the last commit attempt.
     note: String }
@@ -699,13 +762,24 @@ type BrowserSection =
 /// `toggled` holds the builtin groups flipped from their default: closed, or open under a filter.
 type BrowserPage =
   { section: BrowserSection
+
     rows: List<BodyItem>
+
     matches: List<BodyItem>
+
     filtering: Bool
+
     query: Option<Cli.UI.TextField.State>
+
     at: Int64
+
     lines: List<String>
+
+    /// The selected commit in History, whose open page is in `lines`.
+    commit: Option<CommitView>
+
     scroll: Int64
+
     toggled: List<String> }
 
 
@@ -820,8 +894,8 @@ type WorkspaceState =
 
     dialog: Option<Dialog>
 
-    /// Store each reviewed name with its diff so later edits clear the mark.
-    reviewed: List<(String * String)>
+    /// Keep the diff with each name and kind so later edits clear the mark.
+    reviewed: List<(ReviewItemKey * String)>
 
     /// Active tab in the left column.
     left: LeftTab

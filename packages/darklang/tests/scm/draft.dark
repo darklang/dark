@@ -34,6 +34,30 @@ let discardName(m: String, name: String): Result.Result<Int64, String> =
   SCM.Draft.discardName("Tests", [ m ], name)
 
 
+/// Some([]) describes an empty draft. It must still guard a discard if a new edit arrives.
+test discardChecksTheExpectedDraft =
+  let branch = Authoring.main()
+  let setup = Authoring.author("DraftTestGuard", "let keep(): Int64 = 4017")
+  let ids = SCM.PackageOps.draftOpIdsFor(branch)
+  let all = SCM.Actions.DiscardWhat.All
+  let stale = SCM.Actions.discard(branch, all, Some([]))
+  let after = SCM.PackageOps.draftOpIdsFor(branch)
+  let current = SCM.Actions.discard(branch, all, Some(ids))
+  Test.all(
+    [ Authoring.ok(setup)
+      List.isEmpty(ids) |> Test.equal(false)
+
+      stale
+      |> Test.equal(
+        Error(SCM.Actions.Failure.Refused(SCM.Actions.Refusal.Moved)))
+
+      after |> Test.equal(ids)
+
+      current |> Test.equal(Ok(List.length(ids)))
+
+      draftCount() |> Test.equal(0) ])
+
+
 test discardDropsTheDraftAndLeavesCommittedOpsAlone =
   let m = "DraftTestOnly"
   let setup = Authoring.author(m, "let keep(): Int64 = 4001")

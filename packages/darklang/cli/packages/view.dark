@@ -148,37 +148,7 @@ let moduleParts(
   depSets: Query.DeprecationSets,
   path: List<String>)
   : List<Pretty.Doc> =
-  let branchId = ctx.branchId
-  let decls(
-    at: List<String>,
-    pairs: List<(String * LanguageTools.ProgramTypes.Hash)>,
-    kind: LanguageTools.ProgramTypes.ItemKind)
-    : List<Pretty.Doc> =
-    pairs
-    |> List.filter(fun((name, hash)) -> Bool.not(Query.isDeprecatedAt(depSets, at, name, hash)))
-    |> List.filterMap(fun((name, _)) -> moduleDecl(ctx, at, kind, name))
-
-  let (submodules, types, values, fns, traits, _, tests) =
-    Query.allDirectDescendantNamesAndHashes(branchId, path)
-
-  let impls =
-    types
-    |> List.map(fun((typeName, _)) ->
-      let at = List.append(path, typeName)
-      let (_, _, _, _, _, typeImpls, _) = Query.allDirectDescendantNamesAndHashes(branchId, at)
-      decls(at, typeImpls, LanguageTools.ProgramTypes.ItemKind.TraitImpl))
-    |> List.flatten
-
-  let all =
-    List.flatten(
-      [ decls(path, types, LanguageTools.ProgramTypes.ItemKind.Type)
-        decls(path, traits, LanguageTools.ProgramTypes.ItemKind.Trait)
-        decls(path, values, LanguageTools.ProgramTypes.ItemKind.Value)
-        decls(path, fns, LanguageTools.ProgramTypes.ItemKind.Fn)
-        impls
-        decls(path, tests, LanguageTools.ProgramTypes.ItemKind.Test)
-        decls(path, Query.secretsIn(branchId, path), LanguageTools.ProgramTypes.ItemKind.Secret) ])
-
+  let (submodules, _, _, _, _, _, _) = Query.allDirectDescendantNamesAndHashes(ctx.branchId, path)
   let nested =
     submodules
     |> List.filterMap(fun sub ->
@@ -191,7 +161,44 @@ let moduleParts(
 
         Some(PrettyPrinter.ProgramTypes.below(Pretty.text($"module {sub} ="), fixed)))
 
-  List.concat(all, nested)
+  List.concat(moduleOwnParts(ctx, depSets, path), nested)
+
+
+/// Declarations in the module at <param path>, excluding submodules.
+let moduleOwnParts(
+  ctx: PrettyPrinter.ProgramTypes.Context,
+  depSets: Query.DeprecationSets,
+  path: List<String>)
+  : List<Pretty.Doc> =
+  let branchId = ctx.branchId
+  let decls(
+    at: List<String>,
+    pairs: List<(String * LanguageTools.ProgramTypes.Hash)>,
+    kind: LanguageTools.ProgramTypes.ItemKind)
+    : List<Pretty.Doc> =
+    pairs
+    |> List.filter(fun((name, hash)) -> Bool.not(Query.isDeprecatedAt(depSets, at, name, hash)))
+    |> List.filterMap(fun((name, _)) -> moduleDecl(ctx, at, kind, name))
+
+  let (_, types, values, fns, traits, _, tests) =
+    Query.allDirectDescendantNamesAndHashes(branchId, path)
+
+  let impls =
+    types
+    |> List.map(fun((typeName, _)) ->
+      let at = List.append(path, typeName)
+      let (_, _, _, _, _, typeImpls, _) = Query.allDirectDescendantNamesAndHashes(branchId, at)
+      decls(at, typeImpls, LanguageTools.ProgramTypes.ItemKind.TraitImpl))
+    |> List.flatten
+
+  List.flatten(
+    [ decls(path, types, LanguageTools.ProgramTypes.ItemKind.Type)
+      decls(path, traits, LanguageTools.ProgramTypes.ItemKind.Trait)
+      decls(path, values, LanguageTools.ProgramTypes.ItemKind.Value)
+      decls(path, fns, LanguageTools.ProgramTypes.ItemKind.Fn)
+      impls
+      decls(path, tests, LanguageTools.ProgramTypes.ItemKind.Test)
+      decls(path, Query.secretsIn(branchId, path), LanguageTools.ProgramTypes.ItemKind.Secret) ])
 
 
 /// Print `rawSource`, or say why there is none.

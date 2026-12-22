@@ -40,22 +40,24 @@ val secret = "⚿"
 /// Accepts the spellings the various callers use: the tree loaders say "fn"/"type"/"val", the backend's
 /// display kinds are "Fn"/"Type"/"Value", and the package listings say "function"/"value"/"submodule".
 let forKind(kind: String): String =
-  let glyph =
-    match String.toLowercase(kind) with
-    | "module" -> module_
-    | "submodule" -> module_
-    | "fn" -> fn
-    | "function" -> fn
-    | "type" -> type_
-    | "val" -> value
-    | "value" -> value
-    | "trait" -> trait_
-    | "impl" -> impl_
-    | "test" -> test
-    | "secret" -> secret
-    | _ -> value
+  Cli.Tui.Text.fitToWidth(ofKind(kind) |> Option.withDefault(value), 2)
 
-  Cli.Tui.Text.fitToWidth(glyph, 2)
+
+/// The glyph for this kind, or None if it has no glyph.
+let ofKind(kind: String): Option<String> =
+  match String.toLowercase(kind) with
+  | "module" -> Some(module_)
+  | "submodule" -> Some(module_)
+  | "fn" -> Some(fn)
+  | "function" -> Some(fn)
+  | "type" -> Some(type_)
+  | "val" -> Some(value)
+  | "value" -> Some(value)
+  | "trait" -> Some(trait_)
+  | "impl" -> Some(impl_)
+  | "test" -> Some(test)
+  | "secret" -> Some(secret)
+  | _ -> None
 
 
 /// The order a listing shows kinds in: what a module IS, then what it does, then the traits

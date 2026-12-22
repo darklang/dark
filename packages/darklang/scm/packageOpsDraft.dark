@@ -250,12 +250,14 @@ type DraftEntry =
 
 
 /// Drop <param what> from <param branchId>'s draft. Returns how many ops went.
-let discardOn(branchId: Uuid, what: Actions.DiscardWhat): Result<Int64, String> =
-  match Actions.discard(branchId, what) with
+let discardOn(
+  branchId: Uuid,
+  what: Actions.DiscardWhat,
+  expectedIds: Option<List<String>>)
+  : Result<Int64, String> =
+  match Actions.discard(branchId, what, expectedIds) with
   | Ok(n) -> Ok(n)
-  | Error(Refused(Moved)) ->
-    Error(
-      "the draft kept changing while it was being rewritten (10 tries), usually another save, a pull, or your own editor, so nothing was changed. Run it again.")
+  | Error(Refused(Moved)) -> Error("The draft changed. Reopen review before discarding anything.")
   | Error(e) -> Error(Actions.failureMessage(e))
 
 
@@ -272,6 +274,14 @@ let discardOn(branchId: Uuid, what: Actions.DiscardWhat): Result<Int64, String> 
 let discardDraftName(
   branchId: Uuid,
   loc: LanguageTools.ProgramTypes.ItemLocation)
+  : Result<Int64, String> =
+  discardDraftNameAt(branchId, loc, None)
+
+
+let discardDraftNameAt(
+  branchId: Uuid,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  reviewed: Option<List<String>>)
   : Result<Int64, String> =
   let bound =
     draftEntriesFor(branchId)
@@ -292,7 +302,7 @@ let discardDraftName(
       |> List.any(fun((_, caller, _)) -> caller != loc)
     | None -> true
 
-  match discardOn(branchId, Actions.DiscardWhat.Name(loc)) with
+  match discardOn(branchId, Actions.DiscardWhat.Name(loc), reviewed) with
   | Error(e) -> Error(e)
   | Ok(n) ->
     let named = draftBindingsFor(branchId) |> List.map(fun b -> b.hash)
@@ -319,12 +329,12 @@ let discardDraftName(
 let dropBranchOps(branchId: Uuid, ids: List<String>): Result<Int64, String> =
   match ids with
   | [] -> Ok(0)
-  | ids -> discardOn(branchId, Actions.DiscardWhat.Ops(ids))
+  | ids -> discardOn(branchId, Actions.DiscardWhat.Ops(ids), None)
 
 
 /// Drop <param branchId>'s whole draft.
 let discardDraft(branchId: Uuid): Result<Int64, String> =
-  discardOn(branchId, Actions.DiscardWhat.All)
+  discardOn(branchId, Actions.DiscardWhat.All, None)
 
 
 /// Drop from <param branchId>'s draft each name that is back on its committed version: an edit

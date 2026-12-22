@@ -10,6 +10,7 @@ open LibExecution.Effects
 open LibExecution.Builtin.Shortcuts
 
 module Dval = LibExecution.Dval
+module D = LibExecution.DvalDecoder
 module PackageRefs = LibExecution.PackageRefs
 module NR = LibExecution.RuntimeTypes.NameResolution
 module PT = LibExecution.ProgramTypes
@@ -478,7 +479,11 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
       typeParams = []
       parameters =
         [ Param.make "branchId" TUuid "whose draft"
-          Param.make "what" (tref Refs.discardWhat) "which part of it goes" ]
+          Param.make "what" (tref Refs.discardWhat) "which part of it goes"
+          Param.make
+            "expectedIds"
+            (TypeReference.option (TList TString))
+            "if present, the sorted draft op IDs required for discard" ]
       returnType = resultType TInt64
       description =
         "Drops ops from a draft and answers how many went. On main it deletes the rows the "
@@ -488,8 +493,13 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
         + "branch's tags on them. Either way in one transaction."
       fn =
         (function
-        | exeState, _, _, [| DUuid b; what |] ->
-          let r = Actions.discard exeState.store (branch b) (discardWhatFromDT what)
+        | exeState, _, _, [| DUuid b; what; expectedIds |] ->
+          let ids =
+            LibExecution.CommonToDarkTypes.Option.fromDT
+              (D.list D.string)
+              expectedIds
+          let r =
+            Actions.discard exeState.store (branch b) (discardWhatFromDT what) ids
           outcome KTInt64 (fun n -> DInt64(int64 n)) r
         | _ -> incorrectArgs ())
       previewable = Impure

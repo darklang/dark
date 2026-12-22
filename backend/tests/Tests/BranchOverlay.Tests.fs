@@ -1123,6 +1123,7 @@ let mainRetakesABranchsOp =
         store
         PT.BranchId.Main
         (LibDB.ScmActions.Ops(Set.difference now before |> Set.toList))
+        None
     do! cleanupBranch branchId
   }
 
@@ -1149,6 +1150,7 @@ let aBranchNeverTagsWhatMainRuns =
         store
         PT.BranchId.Main
         (LibDB.ScmActions.Ops(Set.difference now before |> Set.toList))
+        None
     do! cleanupBranch branchId
   }
 
@@ -1649,7 +1651,7 @@ let interruptedBranchDiscardKeepsRowsWithTheirOps =
     let! _ = author b ops
     let! opIds = branchOpIds b
     let footprint () = actionFootprint b opIds "" modName
-    let discard () = LibDB.ScmActions.discard store b LibDB.ScmActions.All
+    let discard () = LibDB.ScmActions.discard store b LibDB.ScmActions.All None
 
     do! stoppedAt "drop.rows" footprint discard
 

@@ -201,8 +201,13 @@ let merge(action: MergeAction): Result<Reconciled, Failure> =
 
 
 /// Drop part of <param branchId>'s draft. Ok is how many ops went.
-let discard(branchId: Uuid, what: DiscardWhat): Result<Int64, Failure> =
-  Builtin.scmDiscard(branchId, what)
+/// With <param expectedIds>, refuse if the draft's sorted op IDs changed before the transaction.
+let discard(
+  branchId: Uuid,
+  what: DiscardWhat,
+  expectedIds: Option<List<String>>)
+  : Result<Int64, Failure> =
+  Builtin.scmDiscard(branchId, what, expectedIds)
 
 
 let resolve(resolution: Resolution): Result<Unit, Failure> =

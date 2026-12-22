@@ -210,7 +210,9 @@ let selectionMouse(
       let next =
         match sel.panelLink with
         | Some(link) when sel.anchorRow == ev.row && sel.anchorCol == ev.column ->
-          followPanelLink(cleared, link)
+          match commitShowing(cleared) with
+          | Some(view) -> commitOpened(cleared, view, link)
+          | None -> followPanelLink(cleared, link)
         | _ -> cleared
 
       (Some(Step.Continue(next)), state)

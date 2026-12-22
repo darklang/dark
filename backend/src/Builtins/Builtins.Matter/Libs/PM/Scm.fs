@@ -264,6 +264,8 @@ let private opFilterFromDT (f : Dval) : Ops.Filter =
   | DEnum(_, _, _, "Recent", []) -> Ops.Recent
   | DEnum(_, _, _, "IdPrefix", [ DString p ]) -> Ops.IdPrefix p
   | DEnum(_, _, _, "InCommit", [ DString h ]) -> Ops.InCommit h
+  | DEnum(_, _, _, "DocsAtCommit", [ DString h; loc ]) ->
+    Ops.DocsAtCommit(h, PT2DT.PackageLocation.fromDT loc)
   | DEnum(_, _, _, "Visible", [ DUuid g ]) -> Ops.Visible(b g)
   | DEnum(_, _, _, "LandedSince", [ DUuid g; DString since ]) ->
     Ops.LandedSince(b g, since)

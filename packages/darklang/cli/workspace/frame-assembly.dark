@@ -166,6 +166,6 @@ let viewAtSize(state: State, size: Cli.Tui.Size): Cli.Tui.View =
     if isExperiment(state) && size.width >= 56 then
       experimentTheme(view, size.width)
     else
-      view
+      { view with rows = view.rows |> List.map(fun row -> withShade(screenShade, row, size.width)) }
 
   selectionOverView(state, themed)

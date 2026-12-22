@@ -176,6 +176,7 @@ let aFailedRewriteLeavesTheDraftIntact =
               store
               PT.BranchId.Main
               (LibDB.ScmActions.Ops ids)
+              None
         finally
           LibDB.ScmActions.Testing.failAt.Value <- null
       }
@@ -192,7 +193,7 @@ let aFailedRewriteLeavesTheDraftIntact =
 
     // And the same discard without the stop does its job, so the test is not passing on a no-op.
     let dropped =
-      LibDB.ScmActions.discard store PT.BranchId.Main (LibDB.ScmActions.Ops ids)
+      LibDB.ScmActions.discard store PT.BranchId.Main (LibDB.ScmActions.Ops ids) None
     Expect.equal dropped (Ok(List.length ids)) "a clean discard drops them"
     let! again = liveHash m "a"
     Expect.isNone again "and the name goes with them"

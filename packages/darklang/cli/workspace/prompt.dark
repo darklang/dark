@@ -579,7 +579,7 @@ let reviewCommit(state: State, typed: String, line: String): Step =
   | names ->
     let changed =
       names
-      |> List.map(fun name ->
+      |> List.map(fun((name, _)) ->
         let mark = if List.contains(fresh.added, name) then "+ " else "~ "
         "    " + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, mark) + name)
 
@@ -962,8 +962,11 @@ let handleOnboardingMouse(
         | None -> false
 
       match onTree with
-      | Some((tree, (row, _column))) ->
-        if o.byMenu then clickTour(state, tree, row) else clickTree(state, tree, row)
+      | Some((tree, (row, column))) ->
+        if o.byMenu then
+          clickTour(state, tree, row)
+        else
+          clickTree(state, tree, row, column)
       | None ->
         if onTab then
           Step.Continue(treeShown(state, Pane.Open))

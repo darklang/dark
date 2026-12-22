@@ -272,6 +272,9 @@ type OpFilter =
   /// The ops a commit holds, oldest first.
   | InCommit(hash: String)
 
+  /// Whole-item doc edits through this commit, newest first.
+  | DocsAtCommit(hash: String, location: LanguageTools.ProgramTypes.PackageLocation)
+
   /// The ops a branch can SEE (its own and its ancestors', up to main's), newest first.
   | Visible(branchId: Uuid)
 

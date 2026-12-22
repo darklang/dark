@@ -82,7 +82,7 @@ let commitDraft(branchId: Uuid, message: String): Result<String, String> =
 
 /// Drop the draft for <param branchId>, whichever kind of draft that is. Returns how many ops went.
 let discardDraftFor(branchId: Uuid): Int64 =
-  match discardOn(branchId, Actions.DiscardWhat.All) with
+  match discardOn(branchId, Actions.DiscardWhat.All, None) with
   | Ok(n) -> n
   | Error(_) -> 0
 

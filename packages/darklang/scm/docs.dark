@@ -22,6 +22,14 @@ let inView(
   Builtin.pmDocsAt(branchId, location, withDraft)
 
 
+/// The last whole-item doc edit on this commit's line of history.
+let atCommit(hash: String, location: LanguageTools.ProgramTypes.PackageLocation): Option<String> =
+  let page = PackageOps.query(PackageOps.OpFilter.DocsAtCommit(hash, location), 1)
+  match PackageOps.decodeOpRows(page.ops) with
+  | [UpdateDoc(_, WholeItem, text, _, _)] -> Some(text)
+  | _ -> None
+
+
 /// <fn inView>, draft included.
 let at(
   branchId: Uuid,
