@@ -114,6 +114,8 @@ let private bindingRowToDT (b : Bindings.Binding) : Dval =
         "itemType", DString b.itemType
         "hash", DString b.hash
         "originTs", DString b.originTs
+        "editedTs", DString b.editedTs
+        "followed", DBool b.followed
         "previous", Dval.option KTString (Option.map DString b.previous) ]
   )
 

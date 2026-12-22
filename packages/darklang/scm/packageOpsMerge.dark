@@ -143,11 +143,24 @@ let mergeErrorMessage(e: MergeError): String =
 /// merged, author the event that tells other machines, commit what landed, and record the conflicts.
 /// Into a branch-off-a-branch the frontier is retagged onto the parent instead of folded.
 ///
+/// Where the parent moved a name the branch also touched, the branch is rebased first: each edit made
+/// on one side then calls what the other side's edits made of the names it uses.
+///
 /// Conflicts do not BLOCK the merge. They are auto-resolved by origin_ts LWW and recorded against the
 /// parent, so the loser is reviewable rather than silently gone. Conflicts still pending on the branch
 /// (a rebase records them there) move to the parent too.
 let mergeBranch(branchId: Uuid): Result<MergeOutcome, MergeError> =
-  match Branches.outdatedRepoints(branchId) with
+  let current =
+    match Branches.canMerge(branchId) with
+    // the merge below refuses, and says why
+    | Error(_) -> Ok([])
+    | Ok(_) ->
+      if List.isEmpty(Branches.nameConflicts(branchId)) then
+        Ok([])
+      else
+        Branches.rebaseDetailed(branchId) |> Result.map(fun r -> r.repointed)
+
+  match current |> Result.andThen(fun _ -> Branches.outdatedRepoints(branchId)) with
   | Error(e) -> Error(MergeError.Mechanism(e))
   | Ok(repoints) ->
     match Actions.merge(Actions.MergeAction.IntoParent(branchId, repoints)) with

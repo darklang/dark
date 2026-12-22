@@ -48,6 +48,8 @@ type Query =
   /// Every hash the branch and its ancestors below main bound by an op or by propagation, per name,
   /// oldest first: a branch's own authoring history, which main's rows do not hold.
   | BranchHistory of branch : PT.BranchId
+  /// Each of these (name, hash) pairs this store has a naming for, on any branch: the newest one.
+  | Versions of List<Name * string>
   /// The names the branch's view shows as removed by a branch below main -- the branch itself or an
   /// ancestor -- with the removal's stamp. Main's own removals are not among them: a merge compares
   /// against those as main's bindings, not as removals.
@@ -71,6 +73,9 @@ type Binding =
     hash : string
     /// The `origin_ts` of the op that bound it; "" when none was recorded.
     originTs : string
+    /// The `origin_ts` of the last edit it carries: its own, or, when `followed`, that of the edit it
+    /// follows (`Layers.editStamp`). Filled where `followed` is.
+    editedTs : string
     /// The hash this binding replaced, when the op said.
     previous : Option<string>
     /// Propagation wrote it: it followed a change to something it uses, nobody edited it.
@@ -84,6 +89,7 @@ let private empty : Binding =
     itemType = ""
     hash = ""
     originTs = ""
+    editedTs = ""
     previous = None
     followed = false }
 
@@ -127,6 +133,7 @@ let private fullBinding (read : RowReader) : Option<Binding> =
         itemType = orEmpty read "item_type"
         hash = h
         originTs = orEmpty read "ts"
+        editedTs = orEmpty read "edited"
         previous = read.stringOrNone "previous"
         followed = read.int64OrNone "followed" = Some 1L }
   | _ -> None
@@ -143,10 +150,16 @@ let private nameOnly (read : RowReader) : Option<Binding> =
 let private visibleSql (select : string) : string =
   Layers.view "@" Layers.locations + " " + select
 
-let private fullCols =
+/// A whole binding's columns, from <param x>, an alias over `locations`' rows.
+let private fullCols (x : string) =
   "owner, modules, name, item_type, item_hash, COALESCE(origin_ts,'') AS ts, previous,
    (source = 'propagation' OR EXISTS (SELECT 1 FROM package_ops fp
-                                      WHERE fp.id = op_id AND fp.source = 'propagation')) AS followed"
+                                      WHERE fp.id = op_id AND fp.source = 'propagation')) AS followed, "
+  + Layers.editStamp x
+  + " AS edited"
+
+let private visibleCols = fullCols "visible"
+let private rowCols = fullCols "l"
 
 let private view (store : Store) (b : PT.BranchId) = Layers.sqlParams store b true
 
@@ -169,7 +182,7 @@ let query (store : Store) (q : Query) : List<Binding> =
       run
         store
         (visibleSql (
-          $"SELECT {fullCols} FROM visible
+          $"SELECT {visibleCols} FROM visible
             WHERE item_hash <> '' AND name IN (SELECT value FROM json_each(@names))"
         ))
         (("names", Sql.string (jsonStrings names)) :: view store b)
@@ -189,7 +202,7 @@ let query (store : Store) (q : Query) : List<Binding> =
         (visibleSql (
           // From the names, then their rows: joined the other way round, SQLite builds the whole view
           // and filters it.
-          $"SELECT {fullCols} FROM json_each(@names) j
+          $"SELECT {rowCols} FROM json_each(@names) j
             CROSS JOIN visible l
               ON l.owner = json_extract(j.value, '$[0]')
              AND l.modules = json_extract(j.value, '$[1]')
@@ -291,7 +304,7 @@ let query (store : Store) (q : Query) : List<Binding> =
     // The branch's own two layers only: its draft over its committed work.
     run
       store
-      $"SELECT {fullCols} FROM locations l
+      $"SELECT {rowCols} FROM locations l
         WHERE l.branch_id = @b AND l.branch_id <> @main AND l.live = 1
           AND (l.draft = 1 OR NOT EXISTS (
             SELECT 1 FROM locations d
@@ -307,6 +320,7 @@ let query (store : Store) (q : Query) : List<Binding> =
                 itemType = orEmpty read "item_type"
                 hash = orEmpty read "item_hash"
                 originTs = orEmpty read "ts"
+                editedTs = orEmpty read "edited"
                 previous = read.stringOrNone "previous"
                 followed = read.int64OrNone "followed" = Some 1L }
         | None -> None)
@@ -329,7 +343,7 @@ let query (store : Store) (q : Query) : List<Binding> =
     run
       store
       (visibleSql (
-        $"SELECT {fullCols} FROM visible WHERE item_hash = '' AND branch_id <> @vm"
+        $"SELECT {visibleCols} FROM visible WHERE item_hash = '' AND branch_id <> @vm"
       ))
       (view store b)
       (fun read ->
@@ -371,3 +385,26 @@ let query (store : Store) (q : Query) : List<Binding> =
         match nameOnly read with
         | Some r -> Some { r with hash = orEmpty read "item_hash" }
         | None -> None)
+
+  | Versions keys ->
+    if List.isEmpty keys then
+      []
+    else
+      run
+        store
+        $"SELECT {rowCols}
+          FROM json_each(@keys) j
+          CROSS JOIN locations l ON l.rowid = (
+            SELECT v.rowid FROM locations v
+            WHERE v.owner = json_extract(j.value, '$[0]')
+              AND v.modules = json_extract(j.value, '$[1]')
+              AND v.name = json_extract(j.value, '$[2]')
+              AND v.item_hash = json_extract(j.value, '$[3]')
+            ORDER BY v.origin_ts DESC, v.rowid DESC LIMIT 1)"
+        [ "keys",
+          Sql.string (
+            keys
+            |> List.map (fun (n, h) -> [ n.owner; n.modules; n.name; h ])
+            |> jsonRows
+          ) ]
+        fullBinding

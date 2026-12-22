@@ -368,13 +368,14 @@ let private endedOf (w : Word) : Option<Detect.Removal> =
   | Ended r -> Some r
   | Bound _ -> None
 
+/// As the detector compares it: stamped with the last edit it carries, as the fold goes by.
 let private bindingOfRow (row : ScmBindings.Binding) : Detect.Binding =
   { Detect.Binding.owner = row.owner
     modules = row.modules
     name = row.name
     itemType = row.itemType
     hash = row.hash
-    originTs = row.originTs
+    originTs = row.editedTs
     author = ""
     previous = row.previous
     followed = row.followed }
@@ -449,6 +450,23 @@ let preview (store : Store) (b : PT.BranchId) : List<Detect.Conflict> =
     |> List.tryFind (fun nb ->
       nb.owner = owner && nb.modules = modules && nb.name = n)
     |> Option.map _.baseHash
+  // A version propagation wrote still carries the edit it followed on from. One made since the base is
+  // that side's work, so only a version whose last edit the base already had merely followed.
+  let editAtBase =
+    let keys =
+      bases
+      |> List.filter (fun nb -> nb.baseHash <> "")
+      |> List.map (fun nb ->
+        ({ owner = nb.owner; modules = nb.modules; name = nb.name }
+        : ScmBindings.Name),
+        nb.baseHash)
+    ScmBindings.query store (ScmBindings.Versions keys)
+    |> List.map (fun b -> (b.owner, b.modules, b.name), b.editedTs)
+    |> Map.ofList
+  let onlyFollowed (b : Detect.Binding) : Detect.Binding =
+    let before = Map.tryFind (b.owner, b.modules, b.name) editAtBase
+    { b with
+        followed = b.followed && before |> Option.exists (fun ts -> b.originTs <= ts) }
   // What a branch edit replaced, as the PARENT sees it, is what the parent held at the branch's base.
   // The op says what the parent held when it was made (`SCM.Lineage`), and once the parent has moved
   // that is a version the branch never saw: read as written, a branch's second edit after the parent
@@ -458,6 +476,7 @@ let preview (store : Store) (b : PT.BranchId) : List<Detect.Conflict> =
     words
     |> List.choose boundOf
     |> List.map (fun (inc : Detect.Binding) ->
+      let inc = onlyFollowed inc
       match baseOf inc.owner inc.modules inc.name with
       | Some "" -> { inc with previous = None }
       | Some baseHash -> { inc with previous = Some baseHash }
@@ -469,6 +488,7 @@ let preview (store : Store) (b : PT.BranchId) : List<Detect.Conflict> =
       store
       parent
       ((incoming |> List.map _.name) @ (removals |> List.map _.name))
+    |> List.map onlyFollowed
   let parentEnded =
     if parent.IsMain then
       []
@@ -503,7 +523,7 @@ let private recordConflictsOn
   (branchId : PT.BranchId)
   (conflicts : List<Detect.Conflict>)
   : unit =
-  for c in conflicts do
+  for c in Detect.recordable conflicts do
     let _ =
       exec
         conn
@@ -637,7 +657,14 @@ type Failure =
 // ---------------------------------------------------------------------------------------------
 
 /// One op in a draft.
-type private DraftOp = { id : string; ts : string; op : PT.PackageOp }
+type private DraftOp =
+  {
+    id : string
+    ts : string
+    /// Propagation wrote it.
+    followed : bool
+    op : PT.PackageOp
+  }
 
 /// <param b>'s draft, oldest first, on the given connection. An op this build cannot decode is not in
 /// it: nothing here may drop what it could not read.
@@ -646,17 +673,19 @@ let private draftOn (conn : SqliteConnection) (b : PT.BranchId) : List<DraftOp> 
   let found =
     rows
       conn
-      ("SELECT p.id, p.origin_ts, p.op_blob FROM package_ops p WHERE "
+      ("SELECT p.id, p.origin_ts, p.op_blob, p.source FROM package_ops p WHERE "
        + where
        + " ORDER BY p.origin_ts, p.rowid")
       ps
-      (fun r -> (r.GetString 0, textOr r 1, r.GetFieldValue<byte[]> 2))
+      (fun r ->
+        (r.GetString 0, textOr r 1, r.GetFieldValue<byte[]> 2, r.GetString 3))
   found
-  |> List.choose (fun (id, ts, blob) ->
+  |> List.choose (fun (id, ts, blob, source) ->
     match System.Guid.TryParse id with
     | true, g ->
       BS.PT.PackageOp.tryDeserialize g blob
-      |> Option.map (fun op -> { id = id; ts = ts; op = op })
+      |> Option.map (fun op ->
+        { id = id; ts = ts; followed = (source = "propagation"); op = op })
     | _ -> None)
 
 /// Which draft ops a discard drops.
@@ -717,17 +746,25 @@ let private kept
     // changes: A -> A keeps the first, A -> B -> A the third.
     let key (loc : PT.ItemLocation) =
       loc.owner + "|" + modulesOf loc + "|" + loc.name
-    let keeper =
+    // One that only followed a change keeps what it follows on from too, back to the last edit: that
+    // chain is how the fold tells it from an edit (`Layers.editStamp`).
+    let keepers =
       draft
       |> List.fold
-        (fun (acc : Map<string, string * string>) d ->
+        (fun (acc : Map<string, List<string * string>>) d ->
           match d.op with
-          | PT.PackageOp.SetName(loc, target, _) ->
+          | PT.PackageOp.SetName(loc, target, previous) ->
             let k = key loc
             let h = hashText target.hash
             match Map.tryFind k acc with
-            | Some(_, standing) when standing = h -> acc
-            | _ -> Map.add k (d.id, h) acc
+            | Some((_, standing) :: _) when standing = h -> acc
+            | standing ->
+              let before =
+                match previous, standing with
+                | Some p, Some chain when d.followed ->
+                  chain |> List.skipWhile (fun (_, h) -> h <> hashText p)
+                | _ -> []
+              Map.add k ((d.id, h) :: before) acc
           | _ -> acc)
         Map.empty
     // A `Restore` names the revision it went back to, by op id. Keep that revision so undo can still
@@ -744,9 +781,10 @@ let private kept
     |> List.filter (fun d ->
       match d.op with
       | PT.PackageOp.SetName(loc, _, _) ->
-        match Map.tryFind (key loc) keeper with
-        | Some(keeperId, _) ->
-          keeperId = d.id || Set.contains d.id restoredRevisions
+        match Map.tryFind (key loc) keepers with
+        | Some chain ->
+          List.exists (fun (id, _) -> id = d.id) chain
+          || Set.contains d.id restoredRevisions
         | None -> true
       | _ -> true)
 
@@ -1062,16 +1100,44 @@ let private movesKey
       | PT.PackageOp.Decision(_, loc, _, PT.DecisionKind.Override _) -> isKey loc
       | _ -> false)
 
-/// The parent's side won <param c>: the version a reconciliation keeps is the local candidate's.
-/// Would the fold, which goes by stamp alone, keep the parent's version of <param c>'s name?
-let private foldPicksParent (c : Detect.Conflict) : bool =
-  let side (name : string) =
-    c.candidates |> List.tryFind (fun cand -> cand.side = name)
-  match side "incoming", side "local" with
-  | Some inc, Some loc when inc.hash <> "" && loc.hash <> "" ->
-    not (LibExecution.Lww.incomingWins inc.originTs inc.hash loc.originTs loc.hash)
-  | _ -> false
+/// Bind again, on <param b>, each name that a rename among <param dropped> gave its item: the old
+/// name went to the parent's version, and the new one is still the branch's. Same stamp and commit.
+let private keepNewNamesOn
+  (store : Store)
+  (conn : SqliteConnection)
+  (b : PT.BranchId)
+  (dropped : List<string * Option<string> * PT.PackageOp>)
+  (parentsNames : Set<string>)
+  : unit =
+  let ctx = PreparedBatch.newCtx conn
+  try
+    for (ts, commit, op) in dropped do
+      match op with
+      | PT.PackageOp.Rename _ ->
+        for effect in PT.packageOpBindingEffects op do
+          match effect with
+          | PT.PackageOp.SetName(loc, _, _) when
+            not (
+              Set.contains
+                (Detect.fqn loc.owner (modulesOf loc) loc.name)
+                parentsNames
+            )
+            ->
+            Inserts.storeAndFoldOn
+              store
+              ctx
+              b
+              "op"
+              (fun _ -> ts)
+              (fun _ -> commit)
+              [ effect ]
+            |> ignore<_>
+          | _ -> ()
+      | _ -> ()
+  finally
+    PreparedBatch.disposeCtx ctx
 
+/// The parent's side won <param c>: the version a reconciliation keeps is the local candidate's.
 let private parentWon (c : Detect.Conflict) : bool =
   c.candidates
   |> List.exists (fun cand -> cand.side = "local" && cand.hash = c.autoResolvedTo)
@@ -1095,7 +1161,8 @@ let pointerOfConflict (c : Detect.Conflict) : PT.PackageLocation =
     PT.PackageLocation.ofItem (itemKindOf c.itemType) location
 
 /// The conflicts of <param conflicts> whose name <param branchId> still binds to one of the
-/// candidates. The rest were settled by what followed, and are closed as superseded.
+/// candidates, or to a version that only followed on from one. The rest were settled by what came
+/// after, and are closed as superseded.
 let private stillOpen
   (store : Store)
   (branchId : PT.BranchId)
@@ -1112,7 +1179,13 @@ let private stillOpen
         ))
       |> List.tryFind (fun b -> b.itemType = c.itemType)
     match now with
-    | Some n when not (c.candidates |> List.exists (fun cand -> cand.hash = n.hash)) ->
+    | Some n when
+      not (
+        c.candidates
+        |> List.exists (fun cand ->
+          cand.hash = n.hash || (n.followed && cand.originTs = n.editedTs))
+      )
+      ->
       let _ =
         transact store (fun conn ->
           let _ =
@@ -1152,10 +1225,16 @@ let rebase
     let current (nb : Detect.NameBase) =
       Map.tryFind (nb.owner + "\n" + nb.modules + "\n" + nb.name) parentHashes
       |> Option.defaultValue ""
+    // a name that only followed on one side is not one a person settles
+    let fqnsOf (cs : List<Detect.Conflict>) =
+      cs |> List.map (fun c -> Detect.fqn c.owner c.modules c.name) |> Set.ofList
+    let quiet =
+      Set.difference (fqnsOf conflicts) (fqnsOf (Detect.recordable conflicts))
     let diverged =
       bases
       |> List.filter (fun nb -> current nb <> nb.baseHash)
       |> List.map (fun nb -> Detect.fqn nb.owner nb.modules nb.name)
+      |> List.filter (fun n -> not (Set.contains n quiet))
     // A caller whose name goes to the parent's version is dropped below, not repointed.
     let parentsNames =
       conflicts
@@ -1223,14 +1302,32 @@ let rebase
               && (PT.declaredReference op
                   |> Option.exists (fun r -> Set.contains r unnamed)))
             |> List.map fst
+          let renames =
+            let stamps =
+              rows
+                conn
+                "SELECT id, origin_ts, commit_hash FROM package_ops
+                 WHERE branch_id = @b AND op_kind = 'rename'"
+                [ "@b", box (string branchId) ]
+                (fun r ->
+                  (r.GetString 0,
+                   (r.GetString 1,
+                    if r.IsDBNull 2 then None else Some(r.GetString 2))))
+              |> Map.ofList
+            own
+            |> List.filter (fun (id, _) -> Set.contains id takenIds)
+            |> List.choose (fun (id, op) ->
+              Map.tryFind id stamps
+              |> Option.map (fun (ts, commit) -> (ts, commit, op)))
           let _ = dropOpsOn conn branchId (List.distinct (taken @ orphans))
+          keepNewNamesOn store conn branchId renames parentsNames
           step "rebase.took-parents"
           // The mirror of merge: a rebase folds the PARENT's work into the branch, so the
           // conflict is the branch's to answer.
           recordConflictsOn conn branchId conflicts
           Ok
             { moved = 0L
-              conflicts = conflicts
+              conflicts = Detect.recordable conflicts
               diverged = diverged
               repointed = repointed
               commit = "" })
@@ -1398,24 +1495,6 @@ let keepMine
   with e ->
     Error(Failed e.Message)
 
-/// The fold picks by stamp, and an edit beats a followed version however late that was stamped. Where
-/// the parent's followed version is the later one, the branch's edit is kept past it (`keepMine`), so
-/// the fold lands it. The conflicts settled so.
-let private keepEdits
-  (store : Store)
-  (branchId : PT.BranchId)
-  : Result<List<Detect.Conflict>, Failure> =
-  let settled =
-    preview store branchId
-    |> List.filter (fun c -> c.reason = "edit-over-followed" && foldPicksParent c)
-  settled
-  |> List.fold
-    (fun acc c ->
-      acc
-      |> Result.bind (fun () -> keepMine store branchId c.owner c.modules c.name))
-    (Ok())
-  |> Result.map (fun () -> settled)
-
 /// MERGE <param branchId> into its parent.
 ///
 /// One transaction: into MAIN, commit what is uncommitted under one merge commit (a commit of its own
@@ -1462,16 +1541,11 @@ let merge
             let c =
               commit store branchId $"followed \"{parentName}\"" (Only added) false
             c |> Result.map (fun (_ : Committed) -> ())
-    match followed |> Result.bind (fun () -> keepEdits store branchId) with
+    match followed with
     | Error e -> Error e
-    | Ok kept ->
+    | Ok() ->
       let repointed = repoints |> List.map _.usage |> List.distinct
-      let conflicts =
-        let now = preview store branchId
-        now
-        @ (kept
-           |> List.filter (fun k ->
-             not (List.exists (fun (c : Detect.Conflict) -> c.id = k.id) now)))
+      let conflicts = preview store branchId
       let name = branchName store branchId
       let frontier = ScmOps.query store (ScmOps.Own branchId) 0L
       let moved =
@@ -1531,7 +1605,7 @@ let merge
             let carried = carryPendingOn conn branchId parent
             Ok
               { moved = frontier.total
-                conflicts = withCarried conflicts carried
+                conflicts = withCarried (Detect.recordable conflicts) carried
                 diverged = []
                 repointed = repointed
                 commit = commitHash |> Option.defaultValue "" })

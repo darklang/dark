@@ -190,12 +190,32 @@ let pick (chain : List<PT.BranchId>) (rows : List<string * bool * 'a>) : Option<
 /// winning row first (rows aliased `x`): the fold's own rule, so a recompute agrees with the fold.
 type Table = { name : string; key : List<string>; newestFirst : string }
 
-/// `Lww`: the newer stamp, then a binding over a removal, then the higher hash.
+/// The stamp of the last edit the naming <param x> (an alias over `locations`' columns) carries: its
+/// own, or, for one propagation wrote, that of the edit it follows, found back through `previous`.
+/// A naming whose predecessor isn't here counts as an edit itself: what it carries can't be told,
+/// and an edit taken for a followed version would be lost without a word.
+let editStamp (x : string) : string =
+  $"(CASE WHEN {x}.source <> 'propagation' THEN COALESCE({x}.origin_ts, '') ELSE (
+      WITH RECURSIVE back(source, previous, ts) AS (
+        SELECT {x}.source, {x}.previous, COALESCE({x}.origin_ts, '')
+        UNION ALL
+        SELECT p.source, p.previous, p.origin_ts
+        FROM back b JOIN locations p ON p.rowid = (
+          SELECT q.rowid FROM locations q
+          WHERE q.owner = {x}.owner AND q.modules = {x}.modules AND q.name = {x}.name
+            AND q.item_hash = b.previous AND q.origin_ts < b.ts
+          ORDER BY q.origin_ts DESC, q.rowid DESC LIMIT 1)
+        WHERE b.source = 'propagation')
+      SELECT MIN(ts) FROM back) END)"
+
+/// The later edit, then `Lww`: the newer stamp, then a binding over a removal, then the higher hash.
 let locations =
   { name = "locations"
     key = [ "owner"; "modules"; "name" ]
     newestFirst =
-      "COALESCE(x.origin_ts, '') DESC, (x.item_hash <> '') DESC, x.item_hash DESC, x.rowid DESC" }
+      editStamp "x"
+      + " DESC, COALESCE(x.origin_ts, '') DESC, (x.item_hash <> '') DESC, x.item_hash DESC,
+         x.rowid DESC" }
 
 /// The newer statement, and on a tie the later arrival.
 let deprecations =
