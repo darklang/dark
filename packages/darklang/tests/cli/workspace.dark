@@ -2556,6 +2556,7 @@ test workspaceReviewMarksAndMovesOn =
         scroll = 0
         confirming = Cli.Workspace.ReviewAsk.Nothing
         message = None
+        pausedMessage = None
         note = "" }
 
   let opened =
@@ -4229,6 +4230,7 @@ test reviewOneListConflictsChangesCommits =
         scroll = 0
         confirming = Cli.Workspace.ReviewAsk.Nothing
         message = None
+        pausedMessage = None
         note = "" }
 
   let opened =
@@ -4336,6 +4338,7 @@ test reviewGroupsAndDivider =
         scroll = 0
         confirming = Cli.Workspace.ReviewAsk.Nothing
         message = None
+        pausedMessage = None
         note = "" }
 
   let opened = Cli.Workspace.withReview(there, mode)
@@ -4472,6 +4475,7 @@ test reviewFilterAndRuns =
         scroll = 0
         confirming = Cli.Workspace.ReviewAsk.Nothing
         message = None
+        pausedMessage = None
         note = "" }
 
   let opened = Cli.Workspace.withReview(st, mode)
@@ -4773,6 +4777,7 @@ let reviewModeOf(
       scroll = 0
       confirming = Cli.Workspace.ReviewAsk.Nothing
       message = None
+      pausedMessage = None
       note = "" }
 
 
@@ -4870,6 +4875,25 @@ test reviewKeepsAmbiguousDiscard =
       [ m.confirming |> Test.equal(Cli.Workspace.ReviewAsk.Nothing)
         String.contains(m.note, "Kept Me.Foo") |> Test.equal(true)
         m.changes |> Test.equal(mode.changes) ])
+
+
+test reviewChangedItemKeepsItsCircle =
+  let fn = reviewEditOf("Me.amount", [])
+  let original = reviewModeOf([ fn ])
+  let marked = Cli.Workspace.reviewMarked(reviewOpenWith(original), original)
+  let changed = reviewModeOf([ { fn with diffText = "+2" } ])
+  let refreshed = Cli.Workspace.withReview(marked, changed)
+  let again = Cli.Workspace.reviewMarked(refreshed, changed)
+  let row(state: Cli.Workspace.State): String =
+    Cli.Workspace.reviewListRows(state, changed, 60)
+    |> List.findFirst(fun((_, spot)) -> spot == Some(0))
+    |> Option.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+    |> Option.withDefault("")
+
+  Test.all(
+    [ String.contains(row(refreshed), "⚠ ○") |> Test.equal(true)
+      String.contains(row(again), "✓") |> Test.equal(true)
+      String.contains(row(again), "⚠") |> Test.equal(false) ])
 
 
 test reviewMarksDistinguishKinds =

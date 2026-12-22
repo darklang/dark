@@ -137,7 +137,7 @@ let needsYouCount(p: Picture): Int64 =
 
 /// Drop main's draft entirely. Returns how many ops went.
 let discardAll(): Result<Int64, String> =
-  PackageOps.discardOn(Branch.mainBranchId, Actions.DiscardWhat.All)
+  PackageOps.discardOn(Branch.mainBranchId, Actions.DiscardWhat.All, None)
 
 
 /// Drop ONE name's uncommitted bindings from main's draft, leaving the rest alone. The content stays.
@@ -145,13 +145,14 @@ let discardName(owner: String, modules: List<String>, name: String): Result<Int6
   PackageOps.discardOn(
     Branch.mainBranchId,
     Actions.DiscardWhat.Name(
-      LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }))
+      LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }),
+    None)
 
 
 /// Collapse main's draft's superseded NAMINGS: for each name keep the binding that wrote the row the
 /// name has now, drop the earlier ones. Content stays, so a re-fold produces the same store.
 let collapse(): Result<Int64, String> =
-  PackageOps.discardOn(Branch.mainBranchId, Actions.DiscardWhat.Collapse)
+  PackageOps.discardOn(Branch.mainBranchId, Actions.DiscardWhat.Collapse, None)
 
 
 /// The content hash a reference points at, as text.

@@ -469,6 +469,118 @@ let kinds = Darklang.Cli.Workspace.reviewDiscardKinds(result.branchId, fn.name)
         "discard removed the matching function") ]))
 
 
+/// Run inside the test instance so the review and the edit use the same store.
+let syncOpenReview(st: Cli.Workspace.State): String =
+  let opened = Cli.Workspace.reviewOpened(st)
+  match opened.onboarding.workspace.review with
+  | None -> "review did not open"
+  | Some(mode) ->
+    let marked = Cli.Workspace.reviewAllMarked(opened, mode)
+    let waiting =
+      Cli.Workspace.withReview(
+        marked,
+        { mode with confirming = Cli.Workspace.ReviewAsk.DiscardAll })
+
+    let change = LanguageTools.Live.unknownChange()
+    let same = Cli.Workspace.onStoreChanged(waiting, change)
+    let _ =
+      Cli.Registry.executeCommand(
+        "fn",
+        Cli.Workspace.classicState(st),
+        [ "/Tests.WbRefresh.amount", "(): Int64 = 392" ])
+
+    let rows(
+      state: Cli.Workspace.State,
+      mode: Cli.Workspace.ReviewMode)
+      : String =
+      let (window, _, _) =
+        Cli.Workspace.reviewWindow(state, mode, Workspace.panelOf47)
+
+      window
+      |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+      |> String.join("|")
+
+    let ordinary = Cli.Workspace.onStoreChanged(opened, change)
+    let quiet =
+      match ordinary.onboarding.workspace.review with
+      | Some(m) ->
+        m.note == ""
+        && Bool.not(String.contains(rows(ordinary, m), "Changed since review"))
+        && m.draftIds != mode.draftIds
+      | None -> false
+
+    let refreshed = Cli.Workspace.onStoreChanged(same, change)
+    let field = Cli.UI.TextField.fromText("save amount")
+    let typing =
+      Cli.Workspace.withReview(marked, { mode with message = Some(field) })
+
+    let tick = (Cli.Workspace.component()).onTick
+    let ticked = tick(typing)
+    let initial = same.onboarding.workspace.review
+    match initial, refreshed.onboarding.workspace.review, ticked.onboarding.workspace.review with
+    | Some(before), Some(after), Some(paused) ->
+      let resumed = Cli.Workspace.reviewAsksMessage(ticked, paused)
+      let message =
+        resumed.onboarding.workspace.review
+        |> Option.andThen(fun m -> m.message)
+        |> Option.map(fun f -> f.text)
+        |> Option.withDefault("lost")
+
+      let listing = rows(refreshed, after)
+      let picks = Cli.Workspace.reviewPicks(refreshed, after)
+      let current =
+        List.any(after.changes, fun c -> String.contains(c.diffText, "392"))
+
+      let stopped =
+        Option.isNone(paused.message) && paused.draftIds == after.draftIds
+
+      let kept = String.join(picks, ",")
+      let canceled =
+        before.confirming == Cli.Workspace.ReviewAsk.DiscardAll
+        && after.confirming == Cli.Workspace.ReviewAsk.Nothing
+
+      $"quiet {quiet}, canceled {canceled}, current {current}, "
+      + $"paused {stopped}, message {message}, picks {kept}, {listing}"
+    | _ -> "review closed"
+
+
+test storeChangeRefreshesReview = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "permissions", "allow", "native" ])
+  let amount = setUp(i, [ "fn", "/Tests.WbRefresh.amount", "(): Int64 = 391" ])
+  let total = setUp(i, [ "fn", "/Tests.WbRefresh.total", "(): Int64 = 500" ])
+  let result =
+    authorIn(
+      i,
+      workspaceCode() + "Darklang.Cli.Tests.Authoring.syncOpenReview(st)")
+
+  Test.all(
+    [ amount
+      total
+      Instance.says(result, "quiet true", "unreviewed edits refresh silently")
+
+      Instance.says(
+        result,
+        "canceled true",
+        "only a changed draft cancels discard")
+
+      Instance.says(result, "current true", "the refreshed diff has the edit")
+
+      Instance.says(
+        result,
+        "picks Tests.WbRefresh.total,",
+        "only the unchanged item stays marked")
+
+      Instance.says(
+        result,
+        "|| ⚠ Changed since review||",
+        "space the warning below Uncommitted")
+
+      Instance.says(
+        result,
+        "paused true, message save amount",
+        "the idle check saves the message") ]))
+
+
 test discardProtectsNewerEdits = Instance.withInstance(fun i ->
   let save(value: String): Test.Result =
     setUp(i, [ "fn", "/Tests.Newer.amount", "(): Int64 = " + value ])

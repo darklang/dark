@@ -659,16 +659,13 @@ let private draftOn (conn : SqliteConnection) (b : PT.BranchId) : List<DraftOp> 
       |> Option.map (fun op -> { id = id; ts = ts; op = op })
     | _ -> None)
 
-/// Which draft ops a discard keeps.
+/// Which draft ops a discard drops.
 type DiscardWhat =
   /// The whole draft.
   | All
   /// One name's uncommitted bindings: `SetName`s and the overrides an `undo` writes. The content
   /// stays, since dropping content needs a reachability check.
   | Name of PT.ItemLocation
-  /// Review can discard only the draft it displayed.
-  | ReviewedName of PT.ItemLocation * List<string>
-  | ReviewedAll of List<string>
   /// Superseded namings: per name, keep the binding that wrote the row the name has now.
   | Collapse
   /// Exactly these ops.
@@ -709,11 +706,8 @@ let private kept
   match what with
   // Everything, an undo's `Restore` and a conflict's `Override` alike: each is an op in the draft, and
   // a binding the log no longer holds an op for could never be rebuilt from it.
-  | All
-  | ReviewedAll _ -> []
-  | Name loc
-  | ReviewedName(loc, _) ->
-    draft |> List.filter (fun d -> not (touchesLocation branch loc d.op))
+  | All -> []
+  | Name loc -> draft |> List.filter (fun d -> not (touchesLocation branch loc d.op))
   | Ops dropIds ->
     let drop = Set.ofList dropIds
     draft |> List.filter (fun d -> not (Set.contains d.id drop))
@@ -758,22 +752,21 @@ let private kept
 
 /// Drop what <param what> names from <param branchId>'s draft, in one transaction: the ops and what
 /// they wrote. What their draft rows had superseded is live again, since a draft never touches the
-/// committed layer underneath it. Returns how many ops went.
+/// committed layer underneath it. If supplied, <param expectedIds> must match the sorted draft
+/// op IDs in the same transaction. Returns how many ops went.
 let discard
   (store : Store)
   (branchId : PT.BranchId)
   (what : DiscardWhat)
+  (expectedIds : Option<List<string>>)
   : Result<int, Failure> =
   try
     transact store (fun conn ->
       let draft = draftOn conn branchId
-      match what with
-      | Collapse when not branchId.IsMain -> Ok 0
-      | ReviewedName(_, expected)
-      | ReviewedAll expected when
-        (draft |> List.map (fun d -> d.id) |> List.sort) <> expected
-        ->
+      match expectedIds, what with
+      | Some ids, _ when (draft |> List.map _.id |> List.sort) <> ids ->
         Error(Refused Moved)
+      | _, Collapse when not branchId.IsMain -> Ok 0
       | _ ->
         let keptIds = kept branchId what draft |> List.map _.id |> Set.ofList
         let dropped =
@@ -851,7 +844,7 @@ let commit
   if collapse && branchId.IsMain then
     // A collapse that fails is not a reason to refuse the commit: the draft is left uncollapsed
     // and still commits, with every naming in it.
-    let _ = discard store branchId Collapse
+    let _ = discard store branchId Collapse None
     ()
   try
     transact store (fun conn ->

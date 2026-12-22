@@ -147,11 +147,6 @@ type DiscardWhat =
   /// One name's uncommitted bindings; its content stays.
   | Name(location: LanguageTools.ProgramTypes.ItemLocation)
 
-  /// Check the reviewed draft IDs in the same transaction as the discard.
-  | ReviewedName(location: LanguageTools.ProgramTypes.ItemLocation, ids: List<String>)
-
-  | ReviewedAll(ids: List<String>)
-
   /// Superseded namings, keeping the one that wrote what each name holds now. Main only.
   | Collapse
 
@@ -206,8 +201,13 @@ let merge(action: MergeAction): Result<Reconciled, Failure> =
 
 
 /// Drop part of <param branchId>'s draft. Ok is how many ops went.
-let discard(branchId: Uuid, what: DiscardWhat): Result<Int64, Failure> =
-  Builtin.scmDiscard(branchId, what)
+/// With <param expectedIds>, refuse if the draft's sorted op IDs changed before the transaction.
+let discard(
+  branchId: Uuid,
+  what: DiscardWhat,
+  expectedIds: Option<List<String>>)
+  : Result<Int64, Failure> =
+  Builtin.scmDiscard(branchId, what, expectedIds)
 
 
 let resolve(resolution: Resolution): Result<Unit, Failure> =

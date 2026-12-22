@@ -618,7 +618,7 @@ type ReviewFailureView =
 
 
 type ReviewMode =
-  { /// The draft shown when review opened. A later save invalidates discard.
+  { /// The draft currently shown. A later save invalidates discard.
     draftIds: List<String>
 
     changes: List<ReviewChange>
@@ -659,6 +659,9 @@ type ReviewMode =
 
     /// Commit message field, present while entering a message.
     message: Option<Cli.UI.TextField.State>
+
+    /// Resume typing with c after an external edit changed the commit selection.
+    pausedMessage: Option<Cli.UI.TextField.State>
 
     /// Result of the last commit attempt.
     note: String }

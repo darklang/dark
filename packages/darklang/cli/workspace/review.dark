@@ -160,6 +160,13 @@ let reviewIsReviewed(state: State, change: ReviewChange): Bool =
   List.contains(state.onboarding.workspace.reviewed, (reviewItemKey(change), change.diffText))
 
 
+/// A different diff under the same name and kind needs another review.
+let reviewChangedSince(state: State, change: ReviewChange): Bool =
+  let key = reviewItemKey(change)
+  List.any(state.onboarding.workspace.reviewed, fun((k, text)) ->
+    k == key && text != change.diffText)
+
+
 /// Maximum number of recent commits to show below the changes.
 val reviewCommitsShown = 5
 
@@ -225,6 +232,7 @@ let reviewOpened(state: State): State =
         scroll = 0
         confirming = ReviewAsk.Nothing
         message = None
+        pausedMessage = None
         note = "" }
 
   withWorkspace(
@@ -418,7 +426,10 @@ let reviewRefreshed(state: State): State =
 
       let kept =
         reviewReveal(
-          { reviewResults(fresh, results) with collapsed = mode.collapsed, other = other },
+          { reviewResults(fresh, results) with
+              collapsed = mode.collapsed
+              pausedMessage = mode.pausedMessage
+              other = other },
           at)
 
       withWorkspace(
@@ -426,6 +437,34 @@ let reviewRefreshed(state: State): State =
         { reopened.onboarding.workspace with review = Some(reviewOtherLoaded(reopened, kept)) })
     | None -> reopened
   | None -> state
+
+
+/// Only rebuild review when its draft moves. Reopening cancels any discard prompt.
+/// Pause a commit in progress since losing the last review mark would select the whole draft.
+let reviewSyncDraft(state: State): State =
+  match state.onboarding.workspace.review with
+  | Some(mode) when mode.draftIds != SCM.PackageOps.draftOpIdsFor(state.branchId) ->
+    let next = reviewRefreshed(state)
+    match next.onboarding.workspace.review with
+    | Some(fresh) ->
+      let paused =
+        match mode.message with
+        | Some(_) -> mode.message
+        | None -> mode.pausedMessage
+
+      let note =
+        if Option.isSome(paused) then
+          "Draft changed. Press c to resume your message."
+        else if
+          mode.confirming == ReviewAsk.DiscardIt || mode.confirming == ReviewAsk.DiscardAll
+        then
+          "Draft changed. Discard canceled."
+        else
+          ""
+
+      withReview(next, { fresh with pausedMessage = paused, note = note })
+    | None -> next
+  | _ -> state
 
 
 /// Expand the parent when jumping to an unreviewed test.
@@ -622,7 +661,9 @@ let reviewAsksMessage(state: State, mode: ReviewMode): State =
       withReview(
         state,
         { mode with note = $"Items named {c.name} commit together. Mark all of them or none." })
-    | None -> withReview(state, { mode with message = Some(Cli.UI.TextField.empty), note = "" })
+    | None ->
+      let field = Option.withDefault(mode.pausedMessage, Cli.UI.TextField.empty)
+      withReview(state, { mode with message = Some(field), pausedMessage = None, note = "" })
 
 
 /// Discard works by name. Check every operation because the draft summary only keeps
@@ -676,8 +717,8 @@ let reviewDiscarded(state: State, mode: ReviewMode): State =
 
 /// Discard only the draft that was on screen when the user confirmed.
 let reviewAllDiscarded(state: State, mode: ReviewMode): State =
-  let what = SCM.Actions.DiscardWhat.ReviewedAll(mode.draftIds)
-  match SCM.PackageOps.discardOn(state.branchId, what) with
+  let what = SCM.Actions.DiscardWhat.All
+  match SCM.PackageOps.discardOn(state.branchId, what, Some(mode.draftIds)) with
   | Error(e) -> withReview(state, { mode with confirming = ReviewAsk.Nothing, note = e })
   | Ok(n) ->
     let said = $"Discarded {Text.plural(n, "op")}."
@@ -865,7 +906,13 @@ let handleReviewKey(
     | Some(field) ->
       // Enter submits the message and Esc returns to review.
       match key with
-      | Enter -> continue(reviewCommitted(state, mode, field.text))
+      | Enter ->
+        // A key can arrive before the notification about a concurrent edit.
+        let synced = reviewSyncDraft(state)
+        match synced.onboarding.workspace.review with
+        | Some(current) when Option.isSome(current.message) ->
+          continue(reviewCommitted(synced, current, field.text))
+        | _ -> continue(synced)
       | Escape -> continue(withReview(state, { mode with message = None, note = "" }))
       | _ ->
         match Cli.UI.TextField.handleTextKey(
@@ -1188,6 +1235,8 @@ let reviewListRows(
       let mark =
         if reviewIsReviewed(state, c) then
           Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ ")
+        else if reviewChangedSince(state, c) then
+          traceNote("⚠ ") + dim("○ ")
         else
           dim("○ ")
 
@@ -1313,6 +1362,11 @@ let reviewListRows(
   List.flatten(
     [ conflicts
       [ plain(heading), plain("") ]
+      if List.any(mode.changes, fun c -> reviewChangedSince(state, c)) then
+        [ plain(traceNote(" ⚠ Changed since review")), plain("") ]
+      else
+        []
+
       if summary == "" then [] else [ plain(summary) ]
       filterLines |> List.map(plain)
       if summary == "" && List.isEmpty(filterLines) then [] else [ plain("") ]

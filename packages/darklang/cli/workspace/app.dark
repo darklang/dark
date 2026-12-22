@@ -88,9 +88,9 @@ let onMouse(
 /// pull). Re-read the tree, the header's SCM picture and a fn open in the panel. The prompt and
 /// the editor are left alone, so typing is never moved or lost.
 ///
-/// Quiet: the tree's marks show what moved, and a footer message would cover your own last result.
+/// Review also follows the draft, keeping review marks only for matching diffs.
 let onStoreChanged(state: State, _change: LanguageTools.Live.Change): State =
-  frontRebuilt(treeReloaded(forceScmRefresh(state)))
+  frontRebuilt(treeReloaded(forceScmRefresh(reviewSyncDraft(state))))
 
 
 /// A FUNCTION, not a `val`: a component holds lambdas, and a lambda cannot be stored. Its
@@ -113,6 +113,9 @@ let component(): Component.Component<State> =
            else if state.ux == Ux.Workspace && state.onboarding.workspace.pending then
              // Wait for a pause in typing before searching the store.
              Some(searchPauseMs)
+           else if state.ux == Ux.Workspace && Option.isSome(state.onboarding.workspace.review) then
+             // Committing or discarding can remove draft ops without landing a new one.
+             Some(1000)
            else if state.ux == Ux.Workspace && Option.isSome(frontRef(state)) then
              // Watch the visible function for new runs from any process using this store.
              Some(runsWatchMs)
@@ -127,7 +130,7 @@ let component(): Component.Component<State> =
            if state.ux == Ux.Workspace then
              match state.onboarding.workspace.browser with
              | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
-             | _ -> runsTick(searchTick(state))
+             | _ -> runsTick(searchTick(reviewSyncDraft(state)))
            else
              aiTick(state))
       save = Component.noSave
