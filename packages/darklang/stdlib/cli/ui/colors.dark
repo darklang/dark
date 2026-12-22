@@ -159,6 +159,11 @@ val kindTrait = "\e[38;5;153m"
 
 val kindOther = "\e[38;5;250m"
 
+// Workspace tabs share the pane background.
+val tabStyle = "\e[38;5;248m"
+
+val tabActiveStyle = "\e[1;97m"
+
 // Workspace: the logo, the picked row and the search field, and the focused settings row
 val logoPurple = "\e[38;2;143;94;161m"
 

@@ -441,7 +441,7 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
     // Use the plain symbol on the selected row so it inherits the cursor colour.
     let (symbolPlain, symbol) =
       if hasTreeSymbol(row.kind) then
-        (changeIcon(row.kind) + " ", reviewKindGlyph(row.kind) + " ")
+        (changeIcon(row.kind) + " ", itemKindGlyph(row.kind) + " ")
       else
         ("", "")
 
@@ -527,8 +527,9 @@ let onboardingPanes(
     else if isExperiment(state) then
       (Some(list), experimentColumn(state, detail))
     else if state.ux == Ux.Workspace then
-      // Make room for the search field and the gap below it.
-      (Some({ list with top = list.top + 2, rows = max(0, list.rows - 2) }), center(detail))
+      // The package header belongs to the sidebar. paneGeometry already inset it one row.
+      let inset = columnHeaderRows(state) - 1
+      (Some({ list with top = list.top + inset, rows = max(0, list.rows - inset) }), center(detail))
     else
       (Some(list), center(detail))
 

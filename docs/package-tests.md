@@ -240,6 +240,26 @@ the group like a module, as `Demo.Tests.parsing` or `Demo.Tests › parsing`, an
 `dark test count` counts a group as a row of its own, marked `› parsing`. The group is read from the
 stored body, so a cached test keeps it.
 
+## Running tests in the workspace
+
+Press `^y` to run the tests listed on an item page. On a test page it runs
+that test. On a module page it runs every test in the module and its submodules.
+
+For example, the page for `List.all` lists `allStopsAtTheFirstFalse`. Many
+other tests call `List.all` just to check their results. The workspace uses
+the test's location and name to tell these cases apart.
+
+It first looks for direct calls in the function's module and test suite.
+Suites can live under the module (`Foo.Tests`) or mirror its path
+(`Cli.Tests.Foo` for `Cli.Foo`). A test qualifies if its name starts with
+the function name as a whole word or if it calls only that function from
+the module.
+
+If there are no direct calls there, the workspace looks elsewhere for tests
+that call only this function and `Stdlib.Test` helpers. This can miss tests
+that exercise several functions together. Review includes tests affected
+through other code, even when the changed function is a helper.
+
 ## Counting tests
 
 `dark test count [module]` prints how many tests are under a module and in each
@@ -284,14 +304,14 @@ F# checks the test, the functions it calls and the values it uses. If it finds
 effects, changing state or behavior that depends on the branch or cannot finish
 the analysis, the test runs again. Tests with expected errors always rerun.
 
-Only passing results can skip a run. Failed assertions are saved for display,
-but the test runs again next time. Runtime errors are not cached.
+The workspace and `dark view --include-tests` show the latest result for this
+build, including failures and runtime errors. A check mark means the test
+passed last time. It can still run again.
 
-Tests using `equal` or `notEqual` currently aren't cached. These helpers can call
-`inspect` to build a failure message, and that formatting can depend on the branch.
-
-The analyzer flags that possible call even when the test passes and no message is
-needed. Better analysis could allow those passing results to be cached.
+The runner saves the reuse rule with the result. It can skip a passing test
+only when the current analysis agrees with the saved rule. For example, a
+test that only reads packages can reuse its pass while the store version
+matches. After a store change, the pass stays visible and the test runs again.
 
 Reusing a cached result avoids starting a process or copying the store.
 `dark test run --force` runs tests even if their results are cached. CI uses this flag

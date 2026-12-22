@@ -901,6 +901,11 @@ test workspaceTab =
   let completed = key(completing, Cli.Stdin.Key.Key.Tab, None)
   let region = Cli.UI.Layout.Region { top = 2, left = 1, rows = 30, cols = 100 }
   let withPanel = Cli.Workspace.showText(there, "trace abc", "trace", [ "one" ])
+  let body = Cli.Workspace.bodyArea(withPanel, region)
+  let (tree, prompt) = Cli.Workspace.onboardingPanes(withPanel, body)
+  let panel = Cli.Workspace.panelRegion(withPanel, body)
+  let folded = Cli.Workspace.treeShown(withPanel, Cli.Workspace.Pane.PutAway)
+  let foldedBody = Cli.Workspace.bodyArea(folded, region)
   Test.all(
     [ there.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
 
@@ -932,8 +937,24 @@ test workspaceTab =
       (completed |> Option.map(fun s -> s.onboarding.field.text))
       |> Test.equal(Some("branch "))
 
-      // Only the workspace reserves space for the search bar.
-      (Cli.Workspace.bodyArea(there, region)).top |> Test.equal(4)
+      // Sidebar search, prompt and tabs start together, one row below the header.
+      body |> Test.equal(region)
+
+      (prompt.top, panel.top + Cli.Workspace.paneHeaderRow(panel))
+      |> Test.equal((3, 3))
+
+      tree
+      |> Option.map(fun t -> (Cli.Workspace.columnSearchRow(t)).top)
+      |> Test.equal(Some(3))
+
+      (Cli.Workspace.settingsIcon(withPanel, body)).top |> Test.equal(1)
+
+      // With no sidebar the top search bar still has its own space.
+      foldedBody.top |> Test.equal(4)
+
+      (Cli.Workspace.searchBar(folded, foldedBody)).top |> Test.equal(3)
+
+      (Cli.Workspace.settingsIcon(folded, foldedBody)).top |> Test.equal(1)
 
       (Cli.Workspace.bodyArea(
          Cli.Workspace.switchUx(there, Cli.Workspace.Ux.Tour),
@@ -1074,6 +1095,15 @@ test workspaceSearchWaitsAndNarrows =
   let narrowed =
     Cli.Workspace.afterTyping(answered, answered.onboarding.workspace)
 
+  let picked = Cli.Workspace.hitPicked(narrowed)
+  let size = Cli.Tui.Size { width = 120, height = 30 }
+  let click(s: Cli.Workspace.State, row: Int64): Cli.Workspace.State =
+    match Cli.Workspace.mouseAtSize(s, leftClick(row, 6), 1, size) with
+    | Continue(next) -> next
+    | _ -> s
+
+  let reopened = click(picked, 2)
+  let clicked = click(narrowed, 6)
   let names(st: Cli.Workspace.State): List<String> =
     st.onboarding.workspace.hits |> List.map(fun h -> h.name)
 
@@ -1081,6 +1111,9 @@ test workspaceSearchWaitsAndNarrows =
   Test.all(
     [ // A new query schedules a search on the next tick.
       asked.onboarding.workspace.pending |> Test.equal(true)
+
+      (Cli.Workspace.searchOpened(asked)).onboarding.workspace.pending
+      |> Test.equal(false)
 
       (tick(opened), tick(asked))
       |> Test.equal((None, Some(Cli.Workspace.searchPauseMs)))
@@ -1102,8 +1135,20 @@ test workspaceSearchWaitsAndNarrows =
 
       (Cli.Workspace.hitMoved(narrowed, 1)).peek |> Test.equal(None)
 
-      (Cli.Workspace.hitPicked(narrowed)).onboarding.workspace.searching
-      |> Test.equal(false) ])
+      picked.onboarding.workspace.searching |> Test.equal(false)
+
+      reopened.onboarding.workspace.searching |> Test.equal(true)
+
+      reopened.onboarding.workspace.search |> Test.equal(Cli.UI.TextField.empty)
+
+      names(reopened) |> Test.equal([])
+
+      clicked.peek
+      |> Option.map(fun page -> page.name)
+      |> Test.equal(Some("toUppercase"))
+
+      (click(clicked, 2)).onboarding.workspace.search
+      |> Test.equal(Cli.UI.TextField.empty) ])
 
 
 // A declaration keyword opens a form that generates source from its fields.
@@ -1391,6 +1436,9 @@ test workspacePanelTabs =
   let roundAndBack =
     Cli.Workspace.tabStepped(Cli.Workspace.tabStepped(scrolled, 1), 1)
 
+  let (labels, underline) = Cli.Workspace.tabStrip(two, 80)
+  let (partial, narrow) = Cli.Workspace.tabStrip(two, 26)
+  let firstOfThree = Cli.Workspace.tabStepped(open(two, "status"), 1)
   Test.all(
     [ names(two) |> Test.equal([ "help", "help branch" ])
 
@@ -1415,13 +1463,91 @@ test workspacePanelTabs =
 
       names(Cli.Workspace.tabClosed(two, 0)) |> Test.equal([ "help branch" ])
 
-      // Check each tab's start, close button and end columns.
-      Cli.Workspace.tabSpots(two)
-      |> Test.equal([ (0, 1, 5, 8), (1, 10, 21, 24) ])
+      Cli.Tui.Text.stripSgr(labels) |> Test.equal(" help ✕ │ help branch ✕ ")
+
+      Cli.Tui.Text.stripSgr(underline) |> Test.equal("          ▔▔▔▔▔▔▔▔▔▔▔▔▔")
+
+      Cli.Tui.Text.stripSgr(partial) |> Test.equal("‹p ✕ │ help branch ✕ ")
+
+      Cli.Tui.Text.stripSgr(narrow) |> Test.equal("       ▔▔▔▔▔▔▔▔▔▔▔▔▔")
+
+      // Both the visible fragment of a name and its close button still work.
+      shown(Cli.Workspace.tabClicked(two, 26, 2)) |> Test.equal(Some("help"))
+
+      names(Cli.Workspace.tabClicked(two, 26, 4))
+      |> Test.equal([ "help branch" ])
+
+      // Both tabs fit exactly at 28 columns. In a narrower strip the second ✕ is clipped.
+      names(Cli.Workspace.tabClicked(two, 28, 23)) |> Test.equal([ "help" ])
+
+      shown(Cli.Workspace.tabClicked(firstOfThree, 27, 22))
+      |> Test.equal(Some("help branch"))
 
       // Handle view in the panel and pass ordinary commands through.
       Option.isNone(Cli.Workspace.runInPanel(there, "status"))
       |> Test.equal(true) ])
+
+
+test tabIconsAndCloseButtons =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let fnTab = Cli.Workspace.showText(start, "all", "fn", [])
+  let typeTab = Cli.Workspace.showText(fnTab, "Item", "type", [])
+  let valueTab = Cli.Workspace.showText(typeTab, "empty", "val", [])
+  let tabs = Cli.Workspace.showText(valueTab, "List", "module", [])
+  let (labels, _) = Cli.Workspace.tabStrip(tabs, 80)
+  let picked = Cli.Workspace.tabClicked(tabs, 80, 2)
+  let (_, rule) = Cli.Workspace.tabStrip(picked, 80)
+  let closed = Cli.Workspace.tabClicked(picked, 80, 8)
+  Test.all(
+    [ Cli.Tui.Text.stripSgr(labels)
+      |> Test.equal(" ƒ all ✕ │ # Item ✕ │ • empty ✕ │ ▤ List ✕ ")
+
+      List.all([ "fn", "type", "val", "module" ], fun kind ->
+        String.contains(labels, Cli.Workspace.itemKindGlyph(kind)))
+      |> Test.equal(true)
+
+      picked.peek
+      |> Option.map(fun page -> page.name)
+      |> Test.equal(Some("all"))
+
+      (Cli.Workspace.tabWindow(picked, 24)).left |> Test.equal(1)
+
+      Cli.Tui.Text.stripSgr(rule) |> Test.equal(" ▔▔▔▔▔▔▔")
+
+      Cli.Workspace.panelTabs(closed)
+      |> List.map(fun t -> t.name)
+      |> Test.equal([ "Item", "empty", "List" ]) ])
+
+
+test tabUnderlineHasSpaceBeforeContent =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let open(s: Cli.Workspace.State, name: String): Cli.Workspace.State =
+    Cli.Workspace.showText(s, name, "help", List.repeat(40, "content"))
+
+  let first = open(start, "Darklang.Compiler.Builds")
+  let second = open(first, "Darklang.Cli.Workspace")
+  let third = open(second, "Darklang.Stdlib.List")
+  let size = Cli.Tui.Size { width = 106, height = 30 }
+  let body = Cli.Workspace.bodyArea(third, Cli.Workspace.onboardingRegion(size))
+  let panel = Cli.Workspace.panelRegion(third, body)
+  let header = panel.top - 1 + Cli.Workspace.paneHeaderRow(panel)
+  let rows =
+    third.peek
+    |> Option.map(fun page -> Cli.Workspace.renderPanel(third, page, body))
+    |> Option.withDefault([])
+    |> List.map(fun span ->
+      (span.row, String.trim(Cli.Tui.Text.stripSgr(span.text))))
+
+  let switched = Cli.Workspace.tabStepped(third, 1)
+  Test.all(
+    [ List.contains(rows, (header + 2, "")) |> Test.equal(true)
+      List.contains(rows, (header + 3, "content")) |> Test.equal(true)
+      (Cli.Workspace.tabWindow(switched, panel.cols)).offset |> Test.equal(0)
+      switched.peek |> Test.equal(first.peek) ])
 
 
 // Folding preserves tabs and exposes a handle for reopening the panel.
@@ -2553,6 +2679,7 @@ test workspaceReviewMarksAndMovesOn =
         other = None
         otherLines = []
         commit = None
+        find = None
         scroll = 0
         confirming = Cli.Workspace.ReviewAsk.Nothing
         message = None
@@ -2759,13 +2886,18 @@ let paneMouse(
   column: Int64)
   : Cli.Workspace.State =
   let size = Cli.Tui.Size { width = 200, height = 24 }
-  let ev = Cli.Stdin.Mouse.Event { button = button, row = 8, column = column }
+  let body = Cli.Workspace.bodyArea(state, Cli.Workspace.onboardingRegion(size))
+  let content = Cli.Workspace.tabBody(Cli.Workspace.panelRegion(state, body))
+  // The sample links are on the third line. Mouse coordinates start at zero.
+  let ev =
+    Cli.Stdin.Mouse.Event
+      { button = button, row = content.top + 1, column = column }
+
   match Cli.Workspace.mouseAtSize(state, ev, 1, size) with
   | Continue(next) -> next
   | _ -> state
 
 
-/// Row eight is the fourth content row. At 200 columns the text starts at column 111.
 let clickPanelName(
   state: Cli.Workspace.State,
   column: Int64)
@@ -2789,7 +2921,7 @@ test workspaceReferenceTabs =
       [],
       "Me",
       "module",
-      List.concat(Cli.Workspace.panelLines([ "", "", "" ]), rows))
+      List.concat(Cli.Workspace.panelLines([ "", "" ]), rows))
 
   let target(s: Cli.Workspace.State): Option<(String * String)> =
     s.peek |> Option.map(fun p -> (p.kind, p.name))
@@ -2884,14 +3016,14 @@ test workspaceReferenceInItem =
         String.contains(Cli.Tui.Text.stripSgr(line), prefix))
       |> Option.andThen(fun row ->
         let scrolled =
-          { shown with peek = Some({ page with scroll = row - 3 }) }
+          { shown with peek = Some({ page with scroll = row - 2 }) }
 
         (clickPanelName(scrolled, column)).peek
         |> Option.map(fun p ->
           String.join(List.append(p.modules, p.name), "."))))
 
   Test.all(
-    [ follow("List", "last", "ƒ length", 128)
+    [ follow("List", "last", "ƒ length", 119)
       |> Test.equal(Some("Darklang.Stdlib.List.length"))
 
       // The local binding in List.shuffle shadows List.last.
@@ -2902,7 +3034,7 @@ test workspaceReferenceInItem =
       follow("String", "random", "let random(length", 122)
       |> Test.equal(Some("Darklang.Stdlib.String.random"))
 
-      follow("String", "random", "ƒ length", 128)
+      follow("String", "random", "ƒ length", 119)
       |> Test.equal(Some("Darklang.Stdlib.String.length")) ])
 
 
@@ -2988,6 +3120,27 @@ test workspaceModuleLinks =
   List.contains(links, "Darklang.Stdlib.Tuple2.swap") |> Test.equal(true)
 
 
+test wideLinksWrapAtThePanelEdge =
+  let ref = Cli.Workspace.panelReference([ "Me" ], "total", "fn")
+  let wide = String.repeat("界", 11)
+  let line = Cli.Workspace.panelLabel("", wide + "total", "", ref)
+  // At 23 columns the pane has 20 columns for text, enough for ten wide characters.
+  match Cli.Workspace.panelLineRows("commit", 23, line) with
+  | [(first, _), (second, offset)] ->
+    let hit(col: Int64): Option<Cli.Workspace.Reference> =
+      Cli.Workspace.rowLinkAt(line, second, offset, col)
+
+    Test.all(
+      [ Cli.Tui.Text.stripSgr(first) |> Test.equal(String.repeat("界", 10))
+        Cli.Tui.Text.stripSgr(second) |> Test.equal("  界total")
+        hit(1) |> Test.equal(None)
+        hit(2) |> Test.equal(Some(ref))
+        hit(3) |> Test.equal(Some(ref))
+        hit(8) |> Test.equal(Some(ref))
+        hit(9) |> Test.equal(None) ])
+  | _ -> Test.fail("Expected a continuation row for the end of the link")
+
+
 test workspaceLinkAcrossWrappedRows =
   let start =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
@@ -3006,7 +3159,7 @@ test workspaceLinkAcrossWrappedRows =
       "Me",
       "module",
       List.concat(
-        Cli.Workspace.panelLines([ "", "", "", "" ]),
+        Cli.Workspace.panelLines([ "", "", "" ]),
         Cli.Workspace.panelDocLines(87, doc)))
 
   let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 109)
@@ -3375,6 +3528,7 @@ test workspaceBuiltinsTree =
           at = 0
           lines = []
           commit = None
+          find = None
           scroll = 0
           toggled = [] })
 
@@ -3717,7 +3871,8 @@ test workspaceReviewTestDetails =
         results = [] }
 
   let detail(item: Cli.Workspace.ReviewChange): String =
-    Cli.Workspace.reviewDetailLines(item)
+    let pane = Cli.Workspace.reviewPane(reviewModeOf([ item ]))
+    List.prepend(List.map(pane.lines, fun l -> l.text), pane.name)
     |> List.map(Cli.Tui.Text.stripSgr)
     |> String.join("\n")
 
@@ -3878,6 +4033,79 @@ test workspaceSplitStyledKeepsColors =
       Cli.Workspace.splitStyled("ab", 0) |> Test.equal(("", "ab", "")) ])
 
 
+test syntaxColorsKeepCommentsOutsideStrings =
+  let source =
+    "/// The link.\nlet link(tag: String): String =\n  $\"https://example.org/{tag}\" // note"
+
+  let shown = Cli.SyntaxHighlighting.highlightCode(source)
+  let painted(color: String, text: String): Bool =
+    String.contains(shown, Cli.UI.Colors.colorize(color, text))
+
+  Test.all(
+    [ String.split(shown, "\n")
+      |> List.map(Cli.Tui.Text.stripSgr)
+      |> Test.equal(String.split(source, "\n"))
+
+      painted(Cli.SyntaxHighlighting.comment, "/// The link.")
+      |> Test.equal(true)
+
+      painted(Cli.SyntaxHighlighting.comment, "// note") |> Test.equal(true)
+
+      painted(Cli.SyntaxHighlighting.stringLiteral, "https://example.org/")
+      |> Test.equal(true)
+
+      painted(Cli.SyntaxHighlighting.bracket, "{") |> Test.equal(true)
+
+      painted(Cli.SyntaxHighlighting.bracket, "}") |> Test.equal(true)
+
+      painted(Cli.SyntaxHighlighting.variable, "tag") |> Test.equal(true) ])
+
+
+test syntaxDistinguishesFunctionsFromArguments =
+  let shown =
+    Cli.SyntaxHighlighting.highlightCode(
+      "let label(host: String): String = display(host)")
+
+  let fn = Cli.SyntaxHighlighting.functionName
+  let arg = Cli.SyntaxHighlighting.variable
+  Test.all(
+    [ fn != arg |> Test.equal(true)
+
+      String.contains(shown, Cli.UI.Colors.colorize(fn, "label"))
+      |> Test.equal(true)
+
+      String.contains(shown, Cli.UI.Colors.colorize(fn, "display"))
+      |> Test.equal(true)
+
+      // Both the parameter declaration and the argument at the call site.
+      List.length(String.split(shown, Cli.UI.Colors.colorize(arg, "host")))
+      |> Test.equal(3) ])
+
+
+test matchArmWrapsAfterArrow =
+  let head = "  | ReleaseNotFound(tag) ->"
+  let result = "$\"No release is tagged {tag}\""
+  let source = head + " " + result
+  let rows = Cli.Workspace.wrapLineUnder(source, 52, None)
+  let longer =
+    "  | BadStatus(code) -> $\"The GitHub API answered with status {display(code)}\""
+
+  let wrapped = Cli.Workspace.wrapLineUnder(longer, 54, None)
+  Test.all(
+    [ rows
+      |> List.map(fun((s, _)) -> Cli.Tui.Text.stripSgr(s))
+      |> Test.equal([ head, "    " + result ])
+
+      rows
+      |> List.map(Tuple2.second)
+      |> Test.equal([ 0, String.length(head) + 1 - 4 ])
+
+      wrapped
+      |> List.map(fun((s, _)) -> Cli.Tui.Text.stripSgr(s))
+      |> List.last
+      |> Test.equal(Some("    status {display(code)}\"")) ])
+
+
 // The panel wraps only the lines it draws, and the rows it wraps match the whole page's.
 test workspacePanelRowsUpToMatchesThePage =
   let start =
@@ -3971,7 +4199,6 @@ test workspaceItemPageButtons =
       fn,
       [],
       false,
-      [ "Darklang.Stdlib.List.Tests.map" ],
       Cli.Workspace.TestsOutcome.NotRun,
       30)
 
@@ -3980,8 +4207,7 @@ test workspaceItemPageButtons =
       { fn with kind = "type" },
       [],
       false,
-      [],
-      Cli.Workspace.TestsOutcome.NotRun,
+      Cli.Workspace.TestsOutcome.NoTests,
       30)
 
   let failing =
@@ -3989,7 +4215,6 @@ test workspaceItemPageButtons =
       { fn with kind = "type" },
       [],
       false,
-      [ "Darklang.Stdlib.List.Tests.map" ],
       Cli.Workspace.TestsOutcome.SomeFailed(2),
       30)
 
@@ -4000,8 +4225,8 @@ test workspaceItemPageButtons =
       // Without recorded runs, only the tests button is active.
       clicks(noRuns) |> Test.equal([ (19, 30, "tests") ])
 
-      // Types have no traces button. The tests button is disabled when no tests apply.
-      plain(forType) |> Test.equal("                    tests  ^y ")
+      // Types without tests have no buttons.
+      plain(forType) |> Test.equal("")
       clicks(forType) |> Test.equal([])
 
       // Show the failure count on a red button.
@@ -4039,7 +4264,7 @@ test workspaceCtrlYWithoutTests =
     [ (Cli.Workspace.itemRef(page) |> Option.map(fun r -> r.kind))
       |> Test.equal(Some("val"))
 
-      after |> Test.equal(Some("no tests reach maxPowerBits directly")) ])
+      after |> Test.equal(Some("no dedicated tests found for maxPowerBits")) ])
 
 
 // Ctrl+T on a function with no runs says so instead of opening an empty list.
@@ -4100,10 +4325,13 @@ test splashShowsUntilSomethingIsPrinted =
       String.contains(screen(start, 40), "every command, and what it does")
       |> Test.equal(true)
 
-      // Shrink the logo first, then hide it when space runs out.
-      String.contains(screen(start, 26), "▀████▀") |> Test.equal(false)
+      // Sidebar search leaves room for the large logo even at 26 rows.
+      String.contains(screen(start, 26), "▀████▀") |> Test.equal(true)
 
-      String.contains(screen(start, 26), "▀██▀") |> Test.equal(true)
+      // Shrink the logo first, then hide it when space runs out.
+      String.contains(screen(start, 24), "▀████▀") |> Test.equal(false)
+
+      String.contains(screen(start, 24), "▀██▀") |> Test.equal(true)
 
       String.contains(screen(start, 20), "▀██▀") |> Test.equal(false)
 
@@ -4227,6 +4455,7 @@ test reviewOneListConflictsChangesCommits =
         other = Some(Cli.Workspace.ReviewOther.OnConflict(0))
         otherLines = []
         commit = None
+        find = None
         scroll = 0
         confirming = Cli.Workspace.ReviewAsk.Nothing
         message = None
@@ -4335,6 +4564,7 @@ test reviewGroupsAndDivider =
         other = None
         otherLines = []
         commit = None
+        find = None
         scroll = 0
         confirming = Cli.Workspace.ReviewAsk.Nothing
         message = None
@@ -4472,6 +4702,7 @@ test reviewFilterAndRuns =
         other = None
         otherLines = []
         commit = None
+        find = None
         scroll = 0
         confirming = Cli.Workspace.ReviewAsk.Nothing
         message = None
@@ -4683,7 +4914,10 @@ test reviewFilterAndRuns =
 
       String.contains(
         reportLines,
-        Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "✗") + " " + other)
+        Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "✗"))
+      |> Test.equal(true)
+
+      String.contains(Cli.Tui.Text.stripSgr(reportLines), "✗ " + other)
       |> Test.equal(true)
 
       String.contains(reportLines, "wrong total") |> Test.equal(true)
@@ -4725,6 +4959,160 @@ test reviewFilterAndRuns =
       List.getAt(only.changes, (current(testsHidden)).at) |> Test.equal(None)
 
       (current(testsShown)).at |> Test.equal(0) ])
+
+
+// Slash searches the displayed module, even when opened from the tree.
+test panelFindNavigatesAndCloses =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let source =
+    [ "/// Foo foo", "let " + Cli.UI.Colors.boldText("foo") + "() = 1" ]
+
+  let opened = Cli.Workspace.showText(start, "Me.Shop", "module", source)
+  let key(
+    state: Cli.Workspace.State,
+    key: Cli.Stdin.Key.Key,
+    mods: Cli.Stdin.Modifiers.Modifiers,
+    text: Option<String>)
+    : Cli.Workspace.State =
+    match Cli.Workspace.handleKey(state, key, mods, text) with
+    | Continue(next) -> next
+    | _ -> state
+
+  let plain = Cli.Workspace.noModifiers
+  let enter = Cli.Stdin.Key.Key.Enter
+  let slash = key(opened, Cli.Stdin.Key.Key.Divide, plain, Some("/"))
+  let found = key(slash, Cli.Stdin.Key.Key.F, plain, Some("foo"))
+  let second = key(found, enter, plain, None)
+  let last = key(found, enter, { plain with shift = true }, None)
+  let first = key(last, enter, plain, None)
+  let missing = key(first, Cli.Stdin.Key.Key.Z, plain, Some("z"))
+  let closed = key(last, Cli.Stdin.Key.Key.Escape, plain, None)
+  let global = key(found, Cli.Stdin.Key.Key.F, { plain with ctrl = true }, None)
+  let bar(state: Cli.Workspace.State): String =
+    state.peek
+    |> Option.andThen(fun p -> p.find)
+    |> Option.map(fun f -> Cli.Workspace.panelFindBar(f, 40, "module"))
+    |> Option.withDefault("")
+
+  Test.all(
+    [ (Cli.Workspace.tabWindow(opened, 80)).tabs
+      |> List.map(fun t -> (t.start, t.end_))
+      |> Test.equal([ (1, 14) ])
+
+      String.contains(bar(slash), "Find in module") |> Test.equal(true)
+
+      String.contains(bar(second), "2 of 3") |> Test.equal(true)
+
+      String.contains(bar(last), "3 of 3") |> Test.equal(true)
+
+      String.contains(bar(first), "1 of 3") |> Test.equal(true)
+
+      String.contains(bar(missing), "No matches") |> Test.equal(true)
+
+      bar(closed) |> Test.equal("")
+
+      closed.peek
+      |> Option.map(fun p -> p.scroll)
+      |> Test.equal(last.peek |> Option.map(fun p -> p.scroll))
+
+      Cli.Workspace.panelUp(closed) |> Test.equal(true)
+
+      closed.onboarding.field.text |> Test.equal("")
+
+      global.onboarding.workspace.searching |> Test.equal(true)
+
+      bar(global) |> Test.equal("") ])
+
+
+test testResultsRefreshOnlyTheOriginalTab =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let path = [ "Darklang", "Stdlib", "Bool" ]
+  let ref = Cli.Workspace.panelReference(path, "and", "fn")
+  let lines = Cli.Workspace.panelLines([ "old text" ])
+  let find =
+    Cli.Workspace.PanelFind
+      { field = Cli.UI.TextField.fromText("and"), matches = [], at = 0 }
+
+  let page =
+    { Cli.Workspace.newPage(path, ref.name, ref.kind, lines) with
+        find = Some(find)
+        focused = true }
+
+  let opened = Cli.Workspace.panelOpened(start, page)
+  let folded =
+    Cli.Workspace.withWorkspace(
+      opened,
+      { opened.onboarding.workspace with folded = true })
+
+  let refreshed = Cli.Workspace.testedPageRebuilt(folded, ref)
+  let other = Cli.Workspace.showTextIn(opened, path, "or", "fn", lines)
+  let background = Cli.Workspace.testedPageRebuilt(other, ref)
+  let closed = Cli.Workspace.showTextIn(start, path, "or", "fn", lines)
+  let afterClose = Cli.Workspace.testedPageRebuilt(closed, ref)
+  let found =
+    refreshed.peek
+    |> Option.andThen(fun p -> p.find)
+    |> Option.map(fun f -> (f.field.text, List.isEmpty(f.matches)))
+
+  Test.all(
+    [ Cli.Workspace.panelUp(refreshed) |> Test.equal(false)
+
+      refreshed.peek
+      |> Option.map(fun p -> p.focused)
+      |> Test.equal(Some(true))
+
+      found |> Test.equal(Some(("and", false)))
+
+      background.peek |> Test.equal(other.peek)
+
+      List.head(Cli.Workspace.panelTabs(background))
+      |> Test.equal(refreshed.peek)
+
+      afterClose.peek |> Test.equal(closed.peek) ])
+
+
+test panelFindUsesSourceOffsets =
+  let text = "let " + Cli.UI.Colors.boldText("amount") + " = amount + 1"
+  let lines = Cli.Workspace.panelLines([ text ])
+  let page = Cli.Workspace.newPage([], "Me.Shop", "module", lines)
+  let hits = Cli.Workspace.panelFindMatches(lines, "amount")
+  let find =
+    Cli.Workspace.PanelFind
+      { field = Cli.UI.TextField.fromText("amount"), matches = hits, at = 1 }
+
+  let painted = Cli.Workspace.panelFindPaint(page, find)
+  let shown = Cli.Workspace.panelRowsAt(painted, 80) |> String.join("")
+  let long = String.repeat("x", 70) + "amount"
+  let wrapped = { page with lines = Cli.Workspace.panelLines([ long ]) }
+  let region = Cli.UI.Layout.Region { top = 1, left = 1, rows = 4, cols = 24 }
+  let moved =
+    Cli.Workspace.panelFindReveal(
+      wrapped,
+      { find with
+          at = 0
+          matches = Cli.Workspace.panelFindMatches(wrapped.lines, "amount") },
+      Cli.Workspace.tabBody(region))
+
+  Test.all(
+    [ hits |> Test.equal([ (0, 4), (0, 13) ])
+
+      Cli.Workspace.panelFindMatches(lines, "") |> Test.equal([])
+
+      Cli.Workspace.panelFindMatches(lines, "Amount") |> Test.equal([])
+
+      Cli.Tui.Text.stripSgr(shown) |> Test.equal("let amount = amount + 1")
+
+      String.contains(shown, Cli.UI.Colors.selection + "amount")
+      |> Test.equal(true)
+
+      String.contains(shown, Cli.UI.Colors.completionSelection + "amount")
+      |> Test.equal(true)
+
+      moved.scroll > 0 |> Test.equal(true) ])
 
 
 // A slash starts a search at an empty prompt. After typing, it stays in the input.
@@ -4774,6 +5162,7 @@ let reviewModeOf(
       other = None
       otherLines = []
       commit = None
+      find = None
       scroll = 0
       confirming = Cli.Workspace.ReviewAsk.Nothing
       message = None
@@ -5169,6 +5558,7 @@ let commitInHistory(): Cli.Workspace.State =
         at = 0
         lines = []
         commit = Some(view)
+        find = None
         scroll = 0
         toggled = [] }
 
@@ -5179,7 +5569,7 @@ let commitLinesOf(s: Cli.Workspace.State): List<String> =
   match Cli.Workspace.commitShowing(s) with
   | Some(view) ->
     Cli.Workspace.commitPageLines(view)
-    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l))
+    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
   | None -> []
 
 
@@ -5376,8 +5766,7 @@ test commitClicksOpenModulesAndFunctions =
       commitLinesOf(dragged) |> Test.equal(commitLinesOf(start)) ])
 
 
-// In review, Right moves focus to the commit. Esc returns to the list before exiting review.
-test commitOpensInReview =
+let commitInReview(): Cli.Workspace.State =
   let row =
     Cli.Workspace.BodyItem
       { name = "0000000000000000"
@@ -5391,11 +5780,100 @@ test commitOpensInReview =
           commits = [ row ]
           other = Some(Cli.Workspace.ReviewOther.OnCommit(0)) })
 
-  let shown =
-    match Cli.Workspace.commitShowing(commitInHistory()) with
-    | Some(view) -> Cli.Workspace.withCommit(there, view, 0)
-    | None -> there
+  match Cli.Workspace.commitShowing(commitInHistory()) with
+  | Some(view) -> Cli.Workspace.withCommit(there, view, 0)
+  | None -> there
 
+
+test reviewKeepsOpenCommitWhenAnotherArrives =
+  let inside = commitPress(commitInReview(), Cli.Stdin.Key.Key.RightArrow)
+  let next = commitPress(inside, Cli.Stdin.Key.Key.DownArrow)
+  let page = commitPress(next, Cli.Stdin.Key.Key.Enter)
+  let opened = reviewPressed(page, Cli.Stdin.Key.Key.Divide, Some("/"))
+  let searching = reviewPressed(opened, Cli.Stdin.Key.Key.F, Some("first"))
+  let mode =
+    Option.withDefault(searching.onboarding.workspace.review, reviewModeOf([]))
+
+  let newer =
+    Cli.Workspace.BodyItem
+      { name = "1111111111111111"
+        desc = "newer"
+        kind = "commit"
+        isModule = false }
+
+  let fresh =
+    { reviewModeOf([]) with commits = List.prepend(mode.commits, newer) }
+
+  let kept = Cli.Workspace.reviewSelectionKept(searching, mode, fresh)
+
+  let gone =
+    Cli.Workspace.reviewSelectionKept(searching, mode, reviewModeOf([]))
+
+  Test.all(
+    [ kept.other |> Test.equal(Some(Cli.Workspace.ReviewOther.OnCommit(1)))
+
+      kept.find
+      |> Option.map(fun f -> f.field.text)
+      |> Test.equal(Some("first"))
+
+      kept.commit |> Test.equal(mode.commit)
+
+      gone.commit |> Test.equal(None)
+
+      gone.find |> Test.equal(None) ])
+
+
+test reviewReloadsTheSameConflictAfterReordering =
+  let row =
+    Cli.Workspace.BodyItem
+      { name = "original"
+        desc = "Me.amount"
+        kind = "conflict"
+        isModule = false }
+
+  let before =
+    { reviewModeOf([]) with
+        conflicts = [ row ]
+        other = Some(Cli.Workspace.ReviewOther.OnConflict(0))
+        otherLines = [ "old versions" ] }
+
+  let fresh = { before with conflicts = [ { row with name = "new" }, row ] }
+  let kept =
+    Cli.Workspace.reviewSelectionKept(reviewOpenWith(before), before, fresh)
+
+  Test.all(
+    [ kept.other |> Test.equal(Some(Cli.Workspace.ReviewOther.OnConflict(1)))
+      kept.otherLines != before.otherLines |> Test.equal(true) ])
+
+
+test reviewFollowsSearchMatchAfterEdit =
+  let change =
+    { reviewEditOf("Me.amount", []) with diff = [ "+ let total = 1" ] }
+
+  let state = reviewOpenWith(reviewModeOf([ change ]))
+  let opened = reviewPressed(state, Cli.Stdin.Key.Key.Divide, Some("/"))
+  let searching = reviewPressed(opened, Cli.Stdin.Key.Key.T, Some("total"))
+  let before =
+    Option.withDefault(searching.onboarding.workspace.review, reviewModeOf([]))
+
+  let added = List.repeat((Cli.Workspace.commitPane(state)).rows + 5, "+ more")
+  let diff = List.concat(added, change.diff)
+  let edited = { change with diff = diff, diffText = String.join(diff, "\n") }
+  let fresh = reviewModeOf([ reviewEditOf("Me.a", []), edited ])
+  let kept = Cli.Workspace.reviewSelectionKept(searching, before, fresh)
+  Test.all(
+    [ kept.at |> Test.equal(1)
+
+      kept.find
+      |> Option.map(fun f -> List.length(f.matches))
+      |> Test.equal(Some(1))
+
+      kept.scroll > 0 |> Test.equal(true) ])
+
+
+// In review, Right moves focus to the commit. Esc returns to the list before exiting review.
+test commitOpensInReview =
+  let shown = commitInReview()
   let hints(s: Cli.Workspace.State): String =
     Cli.Tui.Text.stripSgr(Cli.Workspace.reviewHints(s))
 
@@ -5424,6 +5902,68 @@ test commitOpensInReview =
       Option.isSome(left.onboarding.workspace.review) |> Test.equal(true)
 
       Option.isNone(gone.onboarding.workspace.review) |> Test.equal(true) ])
+
+
+// The same search field and keys work across tabs, changes and entered commits.
+test rightPaneFindAcrossViews =
+  let size = Cli.Tui.Size { width = 140, height = 28 }
+  let start = commitInHistory()
+  let history = commitPress(start, Cli.Stdin.Key.Key.Enter)
+  let change =
+    { reviewEditOf("Me.amount", []) with diff = [ "+ let total = 1" ] }
+
+  let review = reviewOpenWith(reviewModeOf([ change ]))
+  let item =
+    Cli.Workspace.showText(
+      Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace),
+      "amount",
+      "fn",
+      [ "let total = 1" ])
+
+  let key(
+    s: Cli.Workspace.State,
+    k: Cli.Stdin.Key.Key,
+    ch: Option<String>)
+    : Cli.Workspace.State =
+    match Cli.Workspace.handleKey(s, k, Cli.Workspace.noModifiers, ch) with
+    | Continue(next) -> next
+    | _ -> s
+
+  let slash(s: Cli.Workspace.State): Cli.Workspace.State =
+    key(s, Cli.Stdin.Key.Key.Divide, Some("/"))
+
+  let shows(s: Cli.Workspace.State, text: String): Bool =
+    List.any(plainRows(s, size), fun l -> String.contains(l, text))
+
+  let works(s: Cli.Workspace.State, label: String): Bool =
+    let opened = slash(s)
+    let found = key(opened, Cli.Stdin.Key.Key.T, Some("total"))
+    let closed = key(found, Cli.Stdin.Key.Key.Escape, None)
+    shows(s, "/ find in " + label)
+    && shows(opened, "Find in " + label)
+    && shows(found, "1 of 1")
+    && shows(closed, "/ find in " + label)
+
+  let filtering =
+    (slash(start)).onboarding.workspace.browser
+    |> Option.map(fun p -> p.filtering)
+
+  let inReview =
+    match Cli.Workspace.commitShowing(start) with
+    | Some(view) -> Cli.Workspace.withCommit(review, view, 0)
+    | None -> review
+
+  let clicked = clickText(inReview, size, "total", 1)
+  let narrow = Cli.Tui.Size { width = 74, height = 27 }
+  let stacked = clickText(inReview, narrow, "total", 1)
+  Test.all(
+    [ works(item, "item") |> Test.equal(true)
+      works(review, "change") |> Test.equal(true)
+      works(history, "commit") |> Test.equal(true)
+      works(inReview, "commit") |> Test.equal(true)
+      filtering |> Test.equal(Some(true))
+      shows(clicked, "let total") |> Test.equal(true)
+      shows(stacked, "let total") |> Test.equal(true) ])
 
 
 // ── opening a module from the tree ──
@@ -5535,6 +6075,773 @@ test treeSymbolsBeforeNames =
       Cli.Workspace.treeKindWord("fn") |> Test.equal("")
       // Keep the label for kinds without a symbol.
       Cli.Workspace.treeKindWord("builtin") |> Test.equal("builtin") ])
+
+
+test itemTestStatusStaysWithTheName =
+  let mark = Cli.UI.Colors.success("✓")
+  let path = "Darklang.Cli.Tests.ReleaseAssets.ReleaseErrors.messages"
+  let rows = Cli.Workspace.wrapLineUnder("  " + mark + " " + path, 54, None)
+  let label = "  ✓ Darklang.Cli.Tests.ReleaseAssets.ReleaseErrors."
+  Test.all(
+    [ rows
+      |> List.map(fun((s, _)) -> Cli.Tui.Text.stripSgr(s))
+      |> Test.equal([ label, "    messages" ])
+
+      rows
+      |> List.map(Tuple2.second)
+      |> Test.equal([ 0, String.length(label) - 4 ]) ])
+
+
+test itemTestsGroupNamesAndKeepTheirLinks =
+  let target(modules: List<String>, name: String): Cli.Workspace.Reference =
+    Cli.Workspace.Reference { modules = modules, name = name, kind = "test" }
+
+  let current = [ "Darklang", "Cli", "Tests" ]
+  let first =
+    target(List.append(current, "ConfigList"), "listShowsValueAndSource")
+
+  let docs = List.append(current, "DocsText")
+  let second = target(docs, "exhaustiveMatchesShowTheirWarning")
+  let third = target(docs, first.name)
+  let other = target([ "Darklang", "Stdlib", "List", "Tests" ], "any")
+  let tests = [ first, second, third, other ]
+  let passed = Some(Cli.Packages.Test.Summary.Passed)
+  let rows =
+    Cli.Workspace.itemTestRows(
+      tests,
+      [ passed
+        None
+        Some(Cli.Packages.Test.Summary.Failed([ "expected true" ]))
+        None ],
+      current)
+
+  let local =
+    Cli.Workspace.itemTestRows([ second, third ], [ passed, passed ], docs)
+
+  let single = Cli.Workspace.itemTestRows([ second ], [ passed ], docs)
+  let text(lines: List<Cli.Workspace.PanelLine>): List<String> =
+    List.map(lines, fun line -> Cli.Tui.Text.stripSgr(line.text))
+
+  let at(column: Int64): Option<Cli.Workspace.Reference> =
+    List.getAt(rows, 2)
+    |> Option.andThen(fun line -> Cli.Workspace.linkAt(line, column))
+
+  Test.all(
+    [ text(rows)
+      |> Test.equal(
+        [ ""
+          "tests · 1 failed · 2 not run · 1 passed"
+          "  ✓ ConfigList.listShowsValueAndSource"
+          "  DocsText"
+          "    ○ exhaustiveMatchesShowTheirWarning"
+          "    ✗ listShowsValueAndSource"
+          "      expected true"
+          ""
+          "  ○ Stdlib.List.Tests.any" ])
+
+      List.any(rows, Cli.Workspace.hasTestAction) |> Test.equal(false)
+
+      List.filterMap(rows, fun row -> Cli.Workspace.linkAt(row, 6))
+      |> Test.equal(tests)
+
+      at(3) |> Test.equal(None)
+
+      at(4) |> Test.equal(Some(first))
+
+      at(String.length("  ✓ ConfigList.listShowsValueAndSource") - 1)
+      |> Test.equal(Some(first))
+
+      at(String.length("  ✓ ConfigList.listShowsValueAndSource"))
+      |> Test.equal(None)
+
+      text(local)
+      |> Test.equal(
+        [ ""
+          "tests · 2 passed"
+          "  ✓ exhaustiveMatchesShowTheirWarning"
+          "  ✓ listShowsValueAndSource" ])
+
+      text(single)
+      |> Test.equal(
+        [ "", "tests · 1 passed", "  ✓ exhaustiveMatchesShowTheirWarning" ]) ])
+
+
+test itemTestsShowSharedPathsOnce =
+  let current = [ "Darklang", "Stdlib", "List" ]
+  let cli = [ "Darklang", "Cli", "Tests" ]
+  let target(modules: List<String>, name: String): Cli.Workspace.Reference =
+    Cli.Workspace.Reference { modules = modules, name = name, kind = "test" }
+
+  let grammar = List.concat(cli, [ "PermissionsGrammar", "PermissionsGrammar" ])
+  let docs = target(List.append(cli, "DocsForAI"), "listedFunctionsExist")
+  let first = target(grammar, "bareEffectNames")
+  let second = target(grammar, "relativeExecutableRejected")
+  let local = target(List.append(current, "Tests"), "all")
+  let passed = Some(Cli.Packages.Test.Summary.Passed)
+  let rows =
+    Cli.Workspace.itemTestRows(
+      [ docs, first, second, local ],
+      [ passed, None, passed, None ],
+      current)
+
+  Test.all(
+    [ List.map(rows, fun row -> Cli.Tui.Text.stripSgr(row.text))
+      |> Test.equal(
+        [ ""
+          "tests · 2 not run · 2 passed"
+          "  ○ all"
+          ""
+          "  Cli.Tests"
+          "    ✓ DocsForAI.listedFunctionsExist"
+          "    PermissionsGrammar"
+          "      ○ bareEffectNames"
+          "      ✓ relativeExecutableRejected" ])
+
+      rows
+      |> List.map(fun row -> List.map(row.links, fun link -> link.target))
+      |> List.flatten
+      |> Test.equal([ local, docs, first, second ]) ])
+
+
+test itemTestsOmitTheLocalTestsModule =
+  let current = [ "Darklang", "Stdlib", "List" ]
+  let tests =
+    [ "insertAt", "removeAt", "setAt" ]
+    |> List.map(fun name ->
+      Cli.Workspace.Reference
+        { modules = List.append(current, "Tests"), name = name, kind = "test" })
+
+  let rows = Cli.Workspace.itemTestRows(tests, [ None, None, None ], current)
+
+  let single =
+    Cli.Workspace.itemTestRows(List.take(tests, 1), [ None ], current)
+
+  Test.all(
+    [ List.map(rows, fun row -> Cli.Tui.Text.stripSgr(row.text))
+      |> Test.equal(
+        [ ""
+          "tests · 3 not run"
+          "  ○ insertAt"
+          "  ○ removeAt"
+          "  ○ setAt" ])
+
+      List.map(single, fun row -> Cli.Tui.Text.stripSgr(row.text))
+      |> Test.equal([ "", "tests · 1 not run", "  ○ insertAt" ])
+
+      List.filterMap(rows, fun row -> Cli.Workspace.linkAt(row, 4))
+      |> Test.equal(tests) ])
+
+
+test itemSuitesStayWithinTheirModule =
+  let item =
+    LanguageTools.ProgramTypes.ItemLocation
+      { owner = "Me", modules = [ "Cli", "Foo" ], name = "all" }
+
+  let local(modules: List<String>): Bool =
+    Cli.Workspace.inItemSuite(item, { item with modules = modules })
+
+  Test.all(
+    [ local([ "Cli", "Foo" ]) |> Test.equal(true)
+
+      local([ "Cli", "Foo", "Tests", "Checks" ]) |> Test.equal(true)
+
+      local([ "Cli", "Tests", "Foo", "Checks" ]) |> Test.equal(true)
+
+      local([ "Cli", "Foo", "Child", "Tests" ]) |> Test.equal(false)
+
+      local([ "Cli", "Tests", "Other" ]) |> Test.equal(false)
+
+      Cli.Workspace.inItemSuite(item, { item with owner = "Other" })
+      |> Test.equal(false)
+
+      Cli.Workspace.testNamesFunction("allRows", "all") |> Test.equal(true)
+
+      Cli.Workspace.testNamesFunction("allocate", "all") |> Test.equal(false) ])
+
+
+test itemPageRunsOnlyDedicatedTests =
+  let state = workspaceState()
+  let ref =
+    Cli.Workspace.Reference
+      { modules = [ "Darklang", "Stdlib", "List" ], name = "all", kind = "fn" }
+
+  let selected(item: Cli.Workspace.Reference): List<String> =
+    Cli.Workspace.pageTests(state.branchId, item)
+    |> List.map(Cli.Packages.Test.fullPath)
+
+  let listed =
+    (Cli.Workspace.showItem(state, ref)).peek
+    |> Option.map(fun page ->
+      page.lines
+      |> List.map(fun line -> line.links)
+      |> List.flatten
+      |> List.filterMap(fun link ->
+        if link.target.kind == "test" then
+          Some(Cli.Workspace.refName(link.target))
+        else
+          None))
+
+  let names(tests: List<String>): List<String> =
+    tests |> List.map(fun name -> "Darklang.Stdlib.List.Tests." + name)
+
+  let expected =
+    names([ "all", "allRejectsStringCondition", "allStopsAtTheFirstFalse" ])
+
+  Test.all(
+    [ listed |> Test.equal(Some(expected))
+
+      selected(ref) |> Test.equal(expected)
+
+      selected({ ref with name = "any" })
+      |> Test.equal(names([ "any", "anyStopsAtTheFirstTrue" ]))
+
+      // Other List tests also use length to check their results.
+      selected({ ref with name = "length" }) |> Test.equal(names([ "length" ]))
+
+      selected({ ref with name = "IndexError", kind = "type" })
+      |> Test.equal(names([ "insertAt", "removeAt", "setAt" ])) ])
+
+
+test itemTestShortcutOnlyOnPinnedButton =
+  let ref =
+    Cli.Workspace.Reference
+      { modules = [ "Darklang", "GitHub" ]
+        name = "releaseErrorMessage"
+        kind = "fn" }
+
+  match (Cli.Workspace.showItem(workspaceState(), ref)).peek with
+  | None -> Test.fail("expected the function page")
+  | Some(page) ->
+    let pinned = List.take(page.lines, page.pinned)
+    let body = List.drop(page.lines, page.pinned)
+    Test.all(
+      [ List.any(pinned, Cli.Workspace.hasTestAction) |> Test.equal(true)
+
+        List.any(pinned, fun line -> String.contains(line.text, "^y"))
+        |> Test.equal(true)
+
+        List.any(body, fun line -> String.contains(line.text, "^y"))
+        |> Test.equal(false) ])
+
+
+/// Let the worker finish before simulating the next workspace tick.
+let waitForTestRun(state: Cli.Workspace.State, ms: Int64): Cli.Workspace.State =
+  match state.testRun with
+  | None -> state
+  | Some(run) ->
+    let _ =
+      Stdlib.Host.wait(
+        Cli.Stdin.Input.nothing(),
+        [ Stdlib.Host.EventSpec.ExecDone(run.handle.id)
+          Stdlib.Host.EventSpec.Timer(ms) ])
+
+    Cli.Workspace.testsTick(state)
+
+
+// The footer shows progress while the tests run and totals when they finish.
+test pageTestsRunInTheBackground =
+  let ref =
+    Cli.Workspace.Reference
+      { modules = [ "Darklang", "Stdlib", "Bool" ], name = "and", kind = "fn" }
+
+  let start = Cli.Workspace.showItem(workspaceState(), ref)
+  let counts =
+    Cli.Packages.Test.Counts
+      { passed = 124
+        failed = 0
+        cached = 0
+        ran = 124
+        isolated = 0
+        timings = []
+        results = [] }
+
+  let runOf(work: Unit -> Cli.Packages.Test.Counts): Cli.Workspace.State =
+    { start with
+        testRun =
+          Some(
+            Cli.Workspace.TestRun
+              { handle = Exec.spawn(work)
+                branchId = start.branchId
+                startedFrom = Cli.Workspace.TestsFor.ItemPageTests(ref)
+                tests = 124
+                started = 0
+                ticks = 0 }) }
+
+  let slow = runOf(fun () ->
+    let _ = Cli.Posix.sleep(60000.0)
+    counts)
+
+  let ticked = Cli.Workspace.testsTick(slow)
+  let again = Cli.Workspace.pageTestsRun(ticked)
+  let footer =
+    plainRows(ticked, Cli.Tui.Size { width = 120, height = 30 })
+    |> String.join("\n")
+
+  let _ = slow.testRun |> Option.map(fun run -> Exec.kill(run.handle))
+  let passed = waitForTestRun(runOf(fun () -> counts), 20000)
+  let switched =
+    { runOf(fun () -> counts) with
+        branchId = Uuid.generate()
+        message = "switched branches" }
+
+  let afterSwitch = waitForTestRun(switched, 20000)
+
+  let failed =
+    waitForTestRun(
+      runOf(fun () -> { counts with passed = 121, failed = 3 }),
+      20000)
+
+  let text(ticks: Int64, now: Int64): Option<String> =
+    slow.testRun
+    |> Option.map(fun run ->
+      Cli.Workspace.testRunText({ run with ticks = ticks }, now))
+
+  Test.all(
+    [ text(0, 500) |> Test.equal(Some("⠋ running 124 tests"))
+
+      text(12, 3200) |> Test.equal(Some("⠹ running 124 tests · 3s"))
+
+      ticked.testRun
+      |> Option.map(fun run -> run.ticks)
+      |> Test.equal(Some(1))
+
+      String.contains(footer, "⠙ running 124 tests") |> Test.equal(true)
+
+      again.testRun |> Test.equal(ticked.testRun)
+
+      (passed.message, passed.messageKind)
+      |> Test.equal(("124 tests passed", Cli.Workspace.MessageKind.Succeeded))
+
+      Option.isNone(passed.testRun) |> Test.equal(true)
+
+      Option.isNone(afterSwitch.testRun) |> Test.equal(true)
+
+      afterSwitch.message |> Test.equal(switched.message)
+
+      afterSwitch.peek |> Test.equal(switched.peek)
+
+      (failed.message, failed.messageKind)
+      |> Test.equal(
+        ("3 of 124 tests failed", Cli.Workspace.MessageKind.Failed)) ])
+
+
+// Stopping a test run from `ps` leaves the workspace open.
+test stoppedPageTestsAreReported =
+  let handle = Exec.spawn(fun () ->
+    let _ = Cli.Posix.sleep(60000.0)
+    Cli.Packages.Test.Counts
+      { passed = 0
+        failed = 0
+        cached = 0
+        ran = 0
+        isolated = 0
+        timings = []
+        results = [] })
+
+  let run =
+    Cli.Workspace.TestRun
+      { handle = handle
+        branchId = SCM.Branch.mainBranchId
+        startedFrom =
+          Cli.Workspace.TestsFor.ItemPageTests(
+            Cli.Workspace.Reference
+              { modules = [ "Me" ], name = "gone", kind = "fn" })
+        tests = 1
+        started = 0
+        ticks = 0 }
+
+  let _ = Exec.kill(handle)
+  let after =
+    waitForTestRun({ workspaceState() with testRun = Some(run) }, 20000)
+
+  (Option.isNone(after.testRun), after.message)
+  |> Test.equal((true, "the tests stopped before they finished"))
+
+
+// Pressing T updates the change that started the run.
+test reviewTestsRunInTheBackground =
+  let path = "Darklang.Stdlib.Bool.Tests.andTruthTable"
+  let mode =
+    reviewModeOf([ reviewEditOf("Darklang.Stdlib.Bool.and", [ path ]) ])
+
+  let pressed =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.T, Some("T"))
+
+  let done = waitForTestRun(pressed, 60000)
+  let result =
+    done.onboarding.workspace.review
+    |> Option.map(fun m ->
+      let cases = Dict.get(m.testResults, path) |> Option.withDefault([])
+      (List.isEmpty(cases), Cli.Review.failing(cases), m.note))
+
+  Test.all(
+    [ Option.isNone(done.testRun) |> Test.equal(true)
+      done.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
+      String.endsWith(done.message, " passed") |> Test.equal(true)
+      result |> Test.equal(Some((false, [], ""))) ])
+
+
+test reviewSearchTracksTestResults =
+  let name = "Me.Tests.foo"
+  let mode = reviewModeOf([ reviewEditOf("Me.foo", [ name ]) ])
+  let opened =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.Divide, Some("/"))
+
+  let searched = reviewPressed(opened, Cli.Stdin.Key.Key.N, Some("not run yet"))
+  let matches(state: Cli.Workspace.State): Option<Int64> =
+    state.onboarding.workspace.review
+    |> Option.andThen(fun m -> m.find)
+    |> Option.map(fun find -> List.length(find.matches))
+
+  let pass =
+    Cli.Packages.Test.TestJson
+      { name = name, status = "passed", messages = [], cached = false }
+
+  let counts =
+    Cli.Packages.Test.Counts
+      { passed = 1
+        failed = 0
+        cached = 0
+        ran = 1
+        isolated = 0
+        timings = []
+        results = [ pass ] }
+
+  let done =
+    Cli.Workspace.reviewTestsFinished(searched, [ (name, name) ], [], counts)
+
+  (matches(searched), matches(done)) |> Test.equal((Some(1), Some(0)))
+
+
+test reviewInvalidatesSharedResultsAfterDiscard =
+  let shared = "Me.Tests.checkout"
+  let local = "Me.Tests.prices"
+  let prices = reviewEditOf("Me.prices", [ local, shared ])
+  let tax = reviewEditOf("Me.tax", [ shared ])
+  let pass(name: String): Cli.Packages.Test.TestJson =
+    Cli.Packages.Test.TestJson
+      { name = name, status = "passed", messages = [], cached = false }
+
+  let before =
+    Cli.Workspace.reviewResults(
+      reviewModeOf([ prices, tax ]),
+      Dict.fromEntries(
+        [ (shared, [ pass(shared) ]), (local, [ pass(local) ]) ]))
+
+  let refreshed(
+    changes: List<Cli.Workspace.ReviewChange>)
+    : Cli.Workspace.ReviewMode =
+    Cli.Workspace.reviewResultsKept(before, reviewModeOf(changes))
+
+  let kept = refreshed([ prices ])
+  let rows =
+    (Cli.Workspace.reviewPane(kept)).lines
+    |> List.map(fun line -> Cli.Tui.Text.stripSgr(line.text))
+
+  Test.all(
+    [ (refreshed([ tax, prices ])).testResults |> Test.equal(before.testResults)
+
+      (refreshed([ prices, { tax with diffText = "+2" } ])).testResults
+      |> Test.equal(kept.testResults)
+
+      kept.testResults |> Test.equal(Dict.singleton(local, [ pass(local) ]))
+
+      List.contains(rows, "  ✓ " + local) |> Test.equal(true)
+
+      List.contains(rows, "  · " + shared) |> Test.equal(true)
+
+      List.contains(rows, "  not run yet · t runs them") |> Test.equal(true)
+
+      (refreshed([ prices, { tax with kind = "type" } ])).testResults
+      |> Test.equal(kept.testResults) ])
+
+
+test reviewResultsRespectTheCurrentDraftAndSelection =
+  let case(name: String, status: String): Cli.Packages.Test.TestJson =
+    Cli.Packages.Test.TestJson
+      { name = name, status = status, messages = [], cached = false }
+
+  let counts(rows: List<Cli.Packages.Test.TestJson>): Cli.Packages.Test.Counts =
+    Cli.Packages.Test.Counts
+      { passed = 0
+        failed = 0
+        cached = 0
+        ran = 0
+        isolated = 0
+        timings = []
+        results = rows }
+
+  let mode =
+    { reviewModeOf([ reviewEditOf("Me.foo", [ "Me.a", "Me.b" ]) ]) with
+        testResults =
+          Dict.fromEntries(
+            [ ("Me.a", [ case("Me.a", "failed") ])
+              ("Me.b", [ case("Me.b", "failed") ]) ])
+        failureView = Cli.Workspace.ReviewFailureView.Report(1) }
+
+  let after(
+    names: List<(String * String)>,
+    draftIds: List<String>,
+    rows: List<Cli.Packages.Test.TestJson>)
+    : Option<(Cli.Workspace.ReviewFailureView * List<String> * String)> =
+    (Cli.Workspace.reviewTestsFinished(
+       reviewOpenWith(mode),
+       names,
+       draftIds,
+       counts(rows))).onboarding.workspace.review
+    |> Option.map(fun m ->
+      (
+        m.failureView,
+        Cli.Workspace.reviewFailures(m)
+        |> List.map(Tuple2.first)
+        |> List.sort,
+        m.note))
+
+  let both = [ ("Me.a", "Me.a"), ("Me.b", "Me.b") ]
+  let passedA = case("Me.a", "passed")
+  let passedB = case("Me.b", "passed")
+  Test.all(
+    [ // Keep the report open on the remaining failure.
+      after([ ("Me.b", "Me.b") ], [], [ passedB ])
+      |> Test.equal(
+        Some((Cli.Workspace.ReviewFailureView.Report(0), [ "Me.a" ], "")))
+
+      after(both, [], [ passedB, passedA ])
+      |> Test.equal(Some((Cli.Workspace.ReviewFailureView.Closed, [], "")))
+
+      // Ignore results from an older draft.
+      after(both, [ "older" ], [ passedB, passedA ])
+      |> Test.equal(
+        Some(
+          (
+            Cli.Workspace.ReviewFailureView.Report(1),
+            [ "Me.a", "Me.b" ],
+            "Draft changed while the tests ran. T runs them again."))) ])
+
+
+test dependencyRowsEndAtTheLinkedName =
+  let ref =
+    Cli.Workspace.panelReference([ "Darklang", "Stdlib", "List" ], "all", "fn")
+
+  let item =
+    Cli.Workspace.BodyItem
+      { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
+
+  let page = Cli.Workspace.itemPageFor(workspaceState(), ref, Dict.empty)
+  let parts(width: Int64): Cli.Workspace.ItemSections =
+    Cli.Workspace.itemSections(
+      { page with width = width },
+      item,
+      Some([ "uses", "used by" ]))
+
+  let wide = parts(100)
+  let rows =
+    wide.dependencies |> List.map(fun line -> Cli.Tui.Text.stripSgr(line.text))
+
+  Test.all(
+    [ Regex.isMatch(Cli.Tui.Text.stripSgr(wide.title), "  [0-9a-f]{8}$")
+      |> Test.equal(Ok(true))
+
+      List.contains(rows, "    ƒ any") |> Test.equal(true)
+
+      wide.dependencies |> Test.equal((parts(39)).dependencies)
+
+      List.all(wide.dependencies, fun line ->
+        List.all(line.links, fun link ->
+          link.end_ == String.length(Cli.Tui.Text.stripSgr(line.text))))
+      |> Test.equal(true) ])
+
+
+test dependencyHeadingsAboveNames =
+  let state = workspaceState()
+  let ref =
+    Cli.Workspace.panelReference([ "Darklang", "Stdlib", "List" ], "all", "fn")
+
+  let page =
+    { Cli.Workspace.itemPageFor(state, ref, Dict.empty) with width = 47 }
+
+  let item =
+    Cli.Workspace.BodyItem
+      { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
+
+  let lines = (Cli.Workspace.itemSections(page, item, Some([]))).dependencies
+  let below(label: String): Option<String> =
+    lines
+    |> List.findFirstIndex(fun line ->
+      String.contains(line.text, Cli.UI.Colors.grayBg)
+      && Cli.Tui.Text.stripSgr(line.text) == "  " + label + " ")
+    |> Option.andThen(fun i -> List.getAt(lines, i + 1))
+    |> Option.map(fun line -> String.first(Cli.Tui.Text.stripSgr(line.text), 6))
+
+  let wrapped =
+    Cli.Workspace.wrapLineUnder(
+      "    ƒ Cli.ConstraintsCmd.executeResolve",
+      32,
+      None)
+    |> List.map(Tuple2.first)
+    |> List.map(Cli.Tui.Text.stripSgr)
+
+  Test.all(
+    [ List.take(lines, 2)
+      |> List.map(fun line -> Cli.Tui.Text.stripSgr(line.text))
+      |> Test.equal([ "dependencies", "" ])
+
+      below("uses") |> Test.equal(Some("    ƒ "))
+
+      below("used by") |> Test.equal(Some("    ƒ "))
+
+      wrapped
+      |> Test.equal([ "    ƒ Cli.ConstraintsCmd.", "      executeResolve" ]) ])
+
+
+test expandItemCallersInPlace =
+  let ref =
+    Cli.Workspace.Reference
+      { modules = [ "Darklang", "Stdlib", "List" ], name = "all", kind = "fn" }
+
+  let start = Cli.Workspace.showItem(workspaceState(), ref)
+  let toggle = Cli.Workspace.pageAction("used by")
+  let isToggle(line: Cli.Workspace.PanelLine): Bool =
+    List.any(line.links, fun link -> link.target == toggle)
+
+  match start.peek with
+  | None -> Test.fail("expected the item page")
+  | Some(page) ->
+    match List.findFirst(page.lines, isToggle) with
+    | None -> Test.fail("expected a link to show more callers")
+    | Some(row) ->
+      let scrolled =
+        { start with peek = Some({ page with scroll = 4, focused = true }) }
+
+      let expanded = Cli.Workspace.followPanelLink(scrolled, toggle)
+      let refreshed = Cli.Workspace.frontRebuilt(expanded)
+      let collapsed = Cli.Workspace.followPanelLink(refreshed, toggle)
+      match refreshed.peek, collapsed.peek with
+      | Some(full), Some(back) ->
+        let extra = List.length(full.lines) - List.length(page.lines)
+        let label(line: Cli.Workspace.PanelLine): String =
+          String.trim(Cli.Tui.Text.stripSgr(line.text))
+
+        Test.all(
+          [ extra > 0 |> Test.equal(true)
+
+            label(row) |> Test.equal("Show " + display(extra) + " more  ^e")
+
+            List.findFirst(full.lines, isToggle)
+            |> Option.map(label)
+            |> Test.equal(Some("Show fewer  ^e"))
+
+            List.findFirstIndex(full.lines, isToggle)
+            |> Test.equal(List.findFirstIndex(page.lines, isToggle))
+
+            back.lines |> Test.equal(page.lines)
+
+            (back.scroll, back.focused) |> Test.equal((4, true))
+
+            List.length(Cli.Workspace.panelTabs(collapsed)) |> Test.equal(1) ])
+      | _ -> Test.fail("expected the item tab to stay open")
+
+
+test dependencyShortcutRespectsPrompt =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let ref =
+    Cli.Workspace.panelReference([ "Darklang", "Stdlib", "List" ], "all", "fn")
+
+  let start = Cli.Workspace.showItem(state, ref)
+  let press(s: Cli.Workspace.State): Cli.Workspace.State =
+    let ctrl =
+      Cli.Stdin.Modifiers.Modifiers { ctrl = true, alt = false, shift = false }
+
+    match Cli.Workspace.handleKey(s, Cli.Stdin.Key.Key.E, ctrl, None) with
+    | Continue(next) -> next
+    | _ -> s
+
+  let expanded(s: Cli.Workspace.State): Option<List<String>> =
+    s.peek |> Option.map(fun page -> page.expandedReferences)
+
+  let opened = press(start)
+  let field = Cli.UI.TextField.fromText("abc")
+  let typed =
+    press(
+      { start with
+          onboarding =
+            { start.onboarding with
+                field = Cli.UI.TextField.moveToStart(field) } })
+
+  Test.all(
+    [ expanded(opened) |> Test.equal(Some([ "used by" ]))
+      expanded(press(opened)) |> Test.equal(Some([]))
+      expanded(typed) |> Test.equal(Some([]))
+      typed.onboarding.field |> Test.equal(field) ])
+
+
+test moduleAndSingleTestShortcuts =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let path = [ "Darklang", "Cli", "Tests", "ReleaseAssets" ]
+  let errors = List.append(path, "ReleaseErrors")
+  let testPath = List.append(errors, "messages")
+  let actions(s: Cli.Workspace.State): List<String> =
+    match s.peek with
+    | None -> []
+    | Some(page) ->
+      page.lines
+      |> List.filter(Cli.Workspace.hasTestAction)
+      |> List.map(fun line -> Cli.Tui.Text.stripSgr(line.text))
+
+  let names(s: Cli.Workspace.State): List<String> =
+    match Cli.Workspace.itemRef(s) with
+    | None -> []
+    | Some(ref) ->
+      Cli.Workspace.pageTests(s.branchId, ref)
+      |> List.map(Cli.Packages.Test.fullPath)
+
+  let parent = Cli.Workspace.showModule(start, path)
+
+  let child = Cli.Workspace.showModule(start, errors)
+
+  let empty =
+    Cli.Workspace.showModule(
+      start,
+      [ "Darklang", "Cli", "Compile", "Tests", "Fixtures" ])
+
+  let shorthand = Cli.Workspace.runInPanel(start, "view Stdlib.Bool")
+  match Cli.Workspace.referenceAt(start.branchId, testPath) with
+  | None -> Test.fail("the test should open by name")
+  | Some(ref) ->
+    let single = Cli.Workspace.followPanelLink(child, ref)
+    Test.all(
+      [ List.any(actions(parent), fun line ->
+          String.contains(line, "^y run all tests"))
+        |> Test.equal(true)
+
+        List.contains(names(parent), String.join(testPath, "."))
+        |> Test.equal(true)
+
+        List.length(names(parent)) > List.length(names(child))
+        |> Test.equal(true)
+
+        List.all(names(child), fun name ->
+          String.startsWith(name, String.join(errors, ".") + "."))
+        |> Test.equal(true)
+
+        shorthand
+        |> Option.map(names)
+        |> Option.map(fun ns ->
+          List.contains(ns, "Darklang.Stdlib.Bool.Tests.andTruthTable"))
+        |> Test.equal(Some(true))
+
+        names(single) |> Test.equal([ String.join(testPath, ".") ])
+
+        List.any(actions(single), fun line -> String.contains(line, "^y"))
+        |> Test.equal(true)
+
+        actions(empty) |> Test.equal([])
+
+        names(empty) |> Test.equal([]) ])
 
 
 // Module pages use the same highlighting as item pages, and links still match the text.

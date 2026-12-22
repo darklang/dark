@@ -110,40 +110,6 @@ let reviewAfterEdit(state: State, name: String): State =
   | _ -> refreshed
 
 
-/// Rerun the whole test, including every table row. Keep the same case selected
-/// if it still fails. Otherwise show the first remaining failure.
-let reviewRerun(state: State, mode: ReviewMode, name: String): State =
-  let ran = reviewTestsRun(state, mode, [ name ])
-  match ran.onboarding.workspace.review with
-  | None -> ran
-  | Some(next) ->
-    let cases = Dict.get(next.testResults, name) |> Option.withDefault([])
-    let failed = Review.failing(cases)
-    let remaining = reviewFailures(next)
-    let view =
-      match mode.failureView with
-      | Inspect(item) when Bool.not(List.isEmpty(failed)) ->
-        let result =
-          match List.findFirst(failed, fun r ->
-                  Some(r.name) == Option.map(item.result, fun old -> old.name)) with
-          | Some(r) -> Some(r)
-          | None -> List.head(failed)
-
-        ReviewFailureView.Inspect({ item with result = result })
-      | Report(i) when Bool.not(List.isEmpty(remaining)) ->
-        ReviewFailureView.Report(min(i, List.length(remaining) - 1))
-      | _ when Bool.not(List.isEmpty(remaining)) -> ReviewFailureView.Report(0)
-      | _ -> ReviewFailureView.Closed
-
-    if next.note != "" || List.isEmpty(cases) then
-      withReview(
-        ran,
-        { next with failureView = mode.failureView, note = "Could not rerun " + name })
-    else
-      let note = if List.isEmpty(failed) then "✓ " + name + " passed" else ""
-      withReview(ran, { next with failureView = view, scroll = 0, note = note })
-
-
 let reviewFailureKey(
   state: State,
   mode: ReviewMode,
@@ -174,7 +140,7 @@ let reviewFailureKey(
       | Escape -> show(ReviewFailureView.Closed)
       | _ when keyChar == Some("t") ->
         match List.getAt(failures, at) with
-        | Some((name, _)) -> reviewRerun(state, mode, name)
+        | Some((name, _)) -> reviewTestsRun(state, mode, [ name ])
         | None -> state
       | _ -> state
     | Inspect(item) ->
@@ -222,7 +188,7 @@ let reviewFailureKey(
         match reviewFocusedName(item) |> Option.andThen(fun n -> editableAt(state, n)) with
         | Some(ref) -> editOpened(state, ref)
         | None -> withReview(state, { mode with note = "Source is no longer available." })
-      | _ when keyChar == Some("t") -> reviewRerun(state, mode, item.testName)
+      | _ when keyChar == Some("t") -> reviewTestsRun(state, mode, [ item.testName ])
       | _ -> state
 
 

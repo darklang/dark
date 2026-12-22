@@ -215,6 +215,45 @@ test viewIncludeTestsListsTheTestsThatCallAFunction =
           "a function no test calls has no tests section") ]))
 
 
+/// A pass can appear on the function page while the test still has to run again.
+test viewShowsPassesThatCannotBeReused = Instance.withInstance(fun i ->
+  let name = "Tests.ViewResults.tokenLength"
+  let _ =
+    Instance.said(
+      i,
+      [ "fn"
+        "/Tests.ViewResults.token"
+        "() : String = display(Uuid.generate())" ])
+
+  let _ =
+    Instance.said(
+      i,
+      [ "test"
+        "add"
+        name
+        "Tests.ViewResults.token() |> String.length |> Test.equal(36)" ])
+
+  let args = [ "test", "run", "--json", name ]
+  let first = Instance.output(i, args)
+  let page =
+    Instance.said(i, [ "view", "Tests.ViewResults.token", "--include-tests" ])
+    |> Cli.Tui.Text.stripSgr
+
+  Test.all(
+    [ Instance.says(first, "\"passed\":1", "the first run passed")
+
+      Instance.says(
+        Instance.output(i, args),
+        "\"ran\":1",
+        "a fresh UUID requires another run")
+
+      Instance.says(page, "✓ " + name, "the last pass is visible")
+      Instance.doesNotSay(
+        page,
+        "no result for this build",
+        "the test has run") ]))
+
+
 /// `deps` names what an item uses.
 test depsNamesWhatAnItemUses =
   Instance.withInstance(fun i ->

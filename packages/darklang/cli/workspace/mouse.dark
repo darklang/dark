@@ -55,6 +55,16 @@ let mouseAtSize(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: C
     let resized = panelRelaid(settingsRefreshed(resizePane(state, body, edge, ev.column - offset)))
     Step.Continue(paneSizesKept({ resized with resizing = None }))
   | Left, _ ->
+    // Clicking away from the panel search field returns the keyboard to the clicked pane.
+    let state =
+      match activePanelFind(state) with
+      | Some((page, _)) ->
+        let panel = panelRegion(state, body)
+        match cellIn(panel, ev) with
+        | Some((row, _)) when row == paneHeaderRow(panel) + 1 -> state
+        | _ -> { state with peek = Some({ page with find = None }) }
+      | None -> state
+
     let fresh = { state with selection = None, resizing = None }
     match dividerAt(fresh, body, ev) with
     | Some(grab) -> Step.Continue({ fresh with resizing = Some(grab) })

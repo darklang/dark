@@ -4,10 +4,10 @@ module Darklang.Cli.Workspace
 /// Only the label is clickable, even when it shares a row with a status or a hint.
 let panelLabel(before: String, label: String, after: String, target: Reference): PanelLine =
   let start = String.length(Cli.Tui.Text.stripSgr(before))
+  let length = String.length(Cli.Tui.Text.stripSgr(label))
   PanelLine
     { text = before + label + after
-      links =
-        [ PanelLink { start = start, end_ = start + String.length(label), target = target } ] }
+      links = [ PanelLink { start = start, end_ = start + length, target = target } ] }
 
 
 /// Workspace tabs use the source keyword for values.
@@ -67,34 +67,32 @@ let linkAt(line: PanelLine, index: Int64): Option<Reference> =
   |> Option.map(fun link -> link.target)
 
 
+/// Continuation rows add indentation that has no corresponding link in the source.
+let rowLinkAt(line: PanelLine, text: String, offset: Int64, column: Int64): Option<Reference> =
+  let plain = Cli.Tui.Text.stripSgr(text)
+  let index = Cli.Tui.Text.indexAtColumn(plain, column)
+  let indent = String.length(plain) - String.length(String.trimStart(plain))
+  if column < 0 || index < indent || index >= String.length(plain) then
+    None
+  else
+    linkAt(line, offset + index)
+
+
 /// Handle a click on the item page beneath the trace list.
 let pressItemRow(state: State, region: Cli.UI.Layout.Region, row: Int64, column: Int64): State =
   let width = region.cols
   match state.peek with
   | None -> state
   | Some(page) ->
-    let rows = panelRowsWith(page, width, fun(line, text, offset) -> (line, text, offset))
-    let pinned = panelPinned(page, region)
-    let scroll = panelScroll(page.scroll, List.length(rows) - pinned, 0)
-    match List.getAt(rows, panelRowShown(pinned, scroll, row)) with
+    match paneRowAt(page, region, row) with
     | None -> state
-    | Some((line, text, offset)) ->
+    | Some((_, line, text, offset)) ->
       match traceIn(text), state.selection with
       | Some(id), _ ->
         // A click in the wide run list shows values in the code. Elsewhere it opens the trace.
         runPicked(state, id) |> Option.withDefault(showTrace(state, id))
       | None, Some(sel) when column >= 0 && column < width - 2 ->
-        let plain = Cli.Tui.Text.stripSgr(text)
-        let i = Cli.Tui.Text.indexAtColumn(plain, column)
-        let link =
-          if
-            i >= String.length(plain)
-            || i < String.length(plain) - String.length(String.trimStart(plain))
-          then
-            None
-          else
-            linkAt(line, i + offset)
-
+        let link = rowLinkAt(line, text, offset, column)
         { state with selection = Some({ sel with panelLink = link }) }
       | _ -> state
 
@@ -170,7 +168,6 @@ let followPanelLink(state: State, ref: Reference): State =
     match ref.kind with
     | "primitive" -> showPrimitive(state, ref.name)
     | "builtin" -> showBuiltin(state, ref.name)
-    | "test" -> showTest(state, List.append(ref.modules, ref.name))
     | "module" -> moduleOpened(state, List.append(ref.modules, ref.name))
     | "action" -> pageActionDone(state, ref.name)
     | _ -> showItem(state, ref)

@@ -107,7 +107,7 @@ let commitChangeRow(change: CommitChange): CommitRow =
               "    "
               + reviewChangeMark(commitChangeLabel(change.change))
               + " "
-              + reviewKindGlyph(change.ref.kind)
+              + itemKindGlyph(change.ref.kind)
               + " "
               + change.ref.name
               + (if note == "" then "" else "  " + note)
@@ -290,7 +290,7 @@ let commitItemPage(state: State, view: CommitView, ref: Reference): CommitPage =
   match commitChangeAt(view, ref) with
   | Some(change) ->
     let title =
-      reviewKindGlyph(change.ref.kind)
+      itemKindGlyph(change.ref.kind)
       + " "
       + Cli.UI.Colors.boldText(refName(change.ref))
       + "   "
@@ -344,7 +344,7 @@ let commitPage(view: CommitView): CommitPage =
 
 
 /// Mark the selected row with a vertical bar.
-let commitPageLines(view: CommitView): List<String> =
+let commitPageLines(view: CommitView): List<PanelLine> =
   let page = commitPage(view)
   let at =
     page.picked
@@ -355,9 +355,9 @@ let commitPageLines(view: CommitView): List<String> =
   |> List.indexedMap(fun(i, line) ->
     if at == Some(i) then
       // Each selectable row starts with a two-column gutter.
-      selectionGutter(line.text, Cli.UI.Focus.Focused)
+      { line with text = selectionGutter(line.text, Cli.UI.Focus.Focused) }
     else
-      line.text)
+      line)
 
 
 /// The commit in the details pane, in History or in review.
@@ -383,13 +383,18 @@ let commitScroll(state: State): Int64 =
 
 
 let withCommit(state: State, view: CommitView, scroll: Int64): State =
-  let lines = commitPageLines(view)
   match state.onboarding.workspace.browser, state.onboarding.workspace.review with
   | Some(page), _ ->
-    withBrowser(state, { page with commit = Some(view), lines = lines, scroll = scroll })
+    withBrowser(state, { page with commit = Some(view), find = None, scroll = scroll })
   | None, Some(mode) ->
-    withReview(state, { mode with commit = Some(view), otherLines = lines, scroll = scroll })
+    withReview(state, { mode with commit = Some(view), find = None, scroll = scroll })
   | _ -> state
+
+
+/// Both History and Review present the same commit page in the shared right pane.
+let commitDetail(view: CommitView, scroll: Int64, find: Option<PanelFind>): Peek =
+  let title = Cli.UI.Colors.boldText("Commit")
+  { newPage([], title, "commit", commitPageLines(view)) with scroll = scroll, find = find }
 
 
 /// The details pane the commit is drawn in.
@@ -403,28 +408,20 @@ let commitPane(state: State): Cli.UI.Layout.Region =
   | _ -> region
 
 
-/// Split a line into display rows. History wraps long lines and review clips them.
-let commitLineRows(state: State, cols: Int64, line: String): List<String> =
-  if Option.isSome(state.onboarding.workspace.browser) then
-    wrapRow(max(1, cols - 1), line)
-  else
-    [ line ]
-
-
 let commitScrolled(state: State, by: Int64): State =
-  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
-  | Some(page), _ -> browserScrolled(state, page, by)
-  | None, Some(mode) ->
-    let last = max(0, List.length(mode.otherLines) - (commitPane(state)).rows)
-    withReview(state, { mode with scroll = max(0, min(last, mode.scroll + by)) })
-  | _ -> state
+  match commitShowing(state) with
+  | None -> state
+  | Some(view) ->
+    let page = commitDetail(view, commitScroll(state), None)
+    let scroll = paneScrolled(page, commitPane(state), by)
+    withCommit(state, view, scroll)
 
 
-/// The scroll offset counts screen rows, including wrapped lines in History.
-let commitLineStart(state: State, page: CommitPage, cols: Int64, line: Int64): Int64 =
+/// The scroll offset counts wrapped screen rows in both views.
+let commitLineStart(page: CommitPage, cols: Int64, line: Int64): Int64 =
   page.lines
   |> List.take(line)
-  |> List.fold(0, fun(sum, l) -> sum + List.length(commitLineRows(state, cols, l.text)))
+  |> List.fold(0, fun(sum, l) -> sum + List.length(panelLineRows("commit", cols, l)))
 
 
 /// Select row <param at> and scroll just enough to bring it into view.
@@ -433,8 +430,8 @@ let commitPicked(state: State, view: CommitView, at: Int64): State =
   match List.getAt(page.picks, at) with
   | None -> state
   | Some((line, _)) ->
-    let pane = commitPane(state)
-    let above = commitLineStart(state, page, pane.cols, line)
+    let pane = paneBody(commitPane(state))
+    let above = commitLineStart(page, pane.cols, line)
     let was = commitScroll(state)
     let scroll =
       if at == 0 && above < pane.rows then
@@ -504,7 +501,7 @@ let commitKey(state: State, key: Cli.Stdin.Key.Key): Option<State> =
       let hidden =
         match List.getAt(page.picks, at) with
         | Some((line, _)) ->
-          commitLineStart(state, page, (commitPane(state)).cols, line) < commitScroll(state)
+          commitLineStart(page, (commitPane(state)).cols, line) < commitScroll(state)
         | None -> true
 
       if hidden || at == 0 then
@@ -515,8 +512,8 @@ let commitKey(state: State, key: Cli.Stdin.Key.Key): Option<State> =
       match List.getAt(page.picks, at) with
       | Some((line, ref)) ->
         // Scrolling can leave the selection off screen. Show it before opening it.
-        let pane = commitPane(state)
-        let start = commitLineStart(state, page, pane.cols, line)
+        let pane = paneBody(commitPane(state))
+        let start = commitLineStart(page, pane.cols, line)
         let scroll = commitScroll(state)
         if start < scroll || start >= scroll + pane.rows then
           Some(commitPicked(state, view, at))
@@ -534,45 +531,27 @@ let commitEntered(state: State): State =
   | None -> state
 
 
-/// The link at <param row> and <param column> in the details pane.
-let commitTargetAt(state: State, cols: Int64, row: Int64, column: Int64): Option<Reference> =
-  match commitShowing(state) with
-  | None -> None
-  | Some(view) ->
-    let page = commitPage(view)
-    let find(
-      lines: List<PanelLine>,
-      line: Int64,
-      left: Int64)
-      : Option<(Int64 * PanelLine * Int64)> =
-      match lines with
-      | [] -> None
-      | [first, ...rest] ->
-        let rows = commitLineRows(state, cols, first.text)
-        if left >= List.length(rows) then
-          find(rest, line + 1, left - List.length(rows))
-        else
-          let widths = rows |> List.map(fun r -> String.length(Cli.Tui.Text.stripSgr(r)))
-          let before = List.take(widths, left) |> List.fold(0, fun(sum, n) -> sum + n)
-          // continuation rows are indented two columns
-          let indents = 2 * left
-          let shown =
-            List.getAt(rows, left)
-            |> Option.withDefault("")
-            |> Cli.Tui.Text.stripSgr
+/// Commit picks span the whole row. Other links cover only their label.
+let commitPaneClick(
+  state: State,
+  view: CommitView,
+  region: Cli.UI.Layout.Region,
+  ev: Cli.Stdin.Mouse.Event)
+  : State =
+  let body = paneBody(region)
+  match cellIn(body, ev) with
+  | Some((row, column)) ->
+    let page = commitDetail(view, commitScroll(state), None)
+    let target =
+      match paneRowAt(page, body, row) with
+      | None -> None
+      | Some((i, line, text, offset)) ->
+        match List.findFirst((commitPage(view)).picks, fun((n, _)) -> n == i) with
+        | Some((_, ref)) -> Some(ref)
+        | None -> rowLinkAt(line, text, offset, column - 1)
 
-          let index = Cli.Tui.Text.indexAtColumn(shown, column)
-          if column < 0 || index >= String.length(shown) then
-            Some((line, first, -1))
-          else
-            Some((line, first, before + index - indents))
-
-    match find(page.lines, 0, row) with
-    | None -> None
-    | Some((line, shown, index)) ->
-      match List.findFirst(page.picks, fun((i, _)) -> i == line) with
-      | Some((_, ref)) -> Some(ref)
-      | None -> linkAt(shown, index)
+    commitPressed(state, target)
+  | None -> state
 
 
 /// Save the target until mouse release. Dragging selects text and cancels the click.

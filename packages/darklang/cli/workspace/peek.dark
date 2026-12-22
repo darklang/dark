@@ -23,7 +23,7 @@ type Reference =
     kind: String }
 
 
-/// The item at exactly <param path>, if it is a fn, type, value or trait.
+/// The item at exactly <param path>, including individual tests.
 let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
   match List.reverse(path) with
   | [] -> None
@@ -39,6 +39,8 @@ let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
         "val"
       else if Bool.not(List.isEmpty(found.traits)) then
         "trait"
+      else if Bool.not(List.isEmpty(found.tests)) then
+        "test"
       else if Bool.not(List.isEmpty(found.secrets)) then
         "secret"
       else

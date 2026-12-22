@@ -93,33 +93,28 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
 
   let hints = Cli.UI.Layout.fixedSize(1, fun r ->
     let h = Frame.fitFormatted(onboardingHints(state), r.cols)
-    let bad =
-      match state.messageKind with
-      | Succeeded -> false
-      | Refused -> true
-      | Failed -> true
-
-    let toastPlain =
-      if state.message == "" then
-        ""
+    let (toastPlain, style) =
+      if state.message != "" then
+        match state.messageKind with
+        | Succeeded -> (" ✓ " + state.message + " ", Cli.UI.Colors.greenBg + Cli.UI.Colors.black)
+        | Refused | Failed ->
+          (" ✗ " + state.message + " ", Cli.UI.Colors.pinkBg + Cli.UI.Colors.black)
       else
-        (if bad then " ✗ " else " ✓ ") + state.message + " "
+        match state.testRun with
+        | Some(run) when run.ticks > 0 ->
+          let progress = testRunText(run, DateTime.__monotonicMilliseconds())
+          (" " + progress + " ", Cli.UI.Colors.cyan)
+        | _ -> ("", "")
 
     let toastWidth = String.displayWidth(toastPlain)
     let toast =
       if toastPlain == "" then
         []
       else
-        let colored =
-          Cli.UI.Colors.colorize(
-            (if bad then Cli.UI.Colors.pinkBg else Cli.UI.Colors.greenBg) + Cli.UI.Colors.black,
-            toastPlain)
-
+        let colored = Cli.UI.Colors.colorize(style, toastPlain)
         Cli.UI.Layout.at(r, 0, max(0, r.cols - toastWidth - 1), colored)
 
-    // Clip the hints to stop short of the toast rather than letting the toast overwrite them. Canvas lets a
-    // later span truncate an earlier one, but that leaves the two abutting with no gap on a long hint row,
-    // which reads as a collision rather than two things sharing a line.
+    // Leave a gap between the shortcuts and the status message.
     let hintRoom = if toastPlain == "" then r.cols else max(0, r.cols - toastWidth - 8)
 
     // An ellipsis where the row was cut, so a hint list that lost its tail reads as truncated rather than

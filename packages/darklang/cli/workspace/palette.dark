@@ -132,7 +132,7 @@ let paletteRows(state: State): List<PaletteRow> =
       row(
         "run its tests",
         "^y",
-        "the tests that reach the item in front",
+        "run this test, the item’s tests or all tests under the open module",
         paletteCtrl(Cli.Stdin.Key.Key.Y))
 
       row(
@@ -171,7 +171,12 @@ let paletteRows(state: State): List<PaletteRow> =
           "try the docked prompt; to be removed",
           PaletteDo.SetLayout(ScreenLayout.Experiment)) ]
 
-  List.flatten([ actions, layout, commands ])
+  let available =
+    match state.peek with
+    | Some(page) when panelUp(state) && List.any(page.lines, hasTestAction) -> actions
+    | _ -> List.filter(actions, fun action -> action.keys != "^y")
+
+  List.flatten([ available, layout, commands ])
 
 
 /// Match every query word against the label or detail. Rank label prefixes first, then other

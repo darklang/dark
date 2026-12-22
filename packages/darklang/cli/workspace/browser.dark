@@ -124,7 +124,7 @@ let browserDetailed(state: State, page: BrowserPage): BrowserPage =
   match page.section, List.getAt(page.matches, page.at) with
   | History, Some(item) ->
     let view = commitViewOf(state.branchId, item.name)
-    { page with commit = Some(view), lines = commitPageLines(view) }
+    { page with commit = Some(view), lines = [] }
   | _ -> { page with commit = None, lines = browserDetail(state, page) }
 
 
@@ -134,7 +134,7 @@ let withBrowser(state: State, page: BrowserPage): State =
 
 let browserPicked(state: State, page: BrowserPage, at: Int64): State =
   let index = max(0, min(at, List.length(page.matches) - 1))
-  let next = { page with at = index, scroll = 0 }
+  let next = { page with at = index, scroll = 0, find = None }
   withBrowser(state, browserDetailed(state, next))
 
 
@@ -263,6 +263,7 @@ let browserOpened(state: State, section: BrowserSection): State =
         at = 0
         lines = []
         commit = None
+        find = None
         scroll = 0
         toggled = [] }
 
@@ -343,8 +344,13 @@ let browserScrolled(state: State, page: BrowserPage, by: Int64): State =
   let (_list, detail) =
     browserLayout(page.section, onboardingRegion(Cli.Tui.Size { width = w, height = h }))
 
-  let (_, scroll) = browserWindow({ page with scroll = max(0, page.scroll + by) }, detail)
-  withBrowser(state, { page with scroll = scroll })
+  match page.commit with
+  | Some(view) ->
+    let scroll = paneScrolled(commitDetail(view, page.scroll, page.find), detail, by)
+    withBrowser(state, { page with scroll = scroll })
+  | None ->
+    let (_, scroll) = browserWindow({ page with scroll = max(0, page.scroll + by) }, detail)
+    withBrowser(state, { page with scroll = scroll })
 
 
 /// The review screen and both browsers share the same tabs, each with its key.
@@ -411,11 +417,19 @@ let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.
       else
         " / filter    ↑↓ select    PgUp/PgDn read"
 
-  let (visible, _) = browserWindow(page, detail)
   List.flatten(
     [ shadedBlock({ region with rows = min(2, region.rows) }, backgroundShade, [ title, filter ])
       shadedBlock(list, panelShade, labels)
-      shadedBlock(detail, "", visible |> List.map(fun l -> " " + l)) ])
+      match page.commit with
+      | Some(view) ->
+        let pane = commitDetail(view, page.scroll, page.find)
+        if commitFocused(view) then
+          renderDetailPane(pane, detail)
+        else
+          renderRightPane(pane, detail, None, "")
+      | None ->
+        let (visible, _) = browserWindow(page, detail)
+        shadedBlock(detail, "", visible |> List.map(fun l -> " " + l)) ])
 
 
 let browserMouse(
@@ -429,11 +443,8 @@ let browserMouse(
   let by = if ev.button == Cli.Stdin.Mouse.Button.WheelUp then 0 - notches else notches
   match ev.button, cellIn(list, ev) with
   | Left, None when Option.isSome(page.commit) ->
-    match cellIn(detail, ev) with
-    | Some((row, column)) ->
-      let (_, scroll) = browserWindow(page, detail)
-      // The details start one column in.
-      commitPressed(state, commitTargetAt(state, detail.cols, scroll + row, column - 1))
+    match page.commit with
+    | Some(view) -> commitPaneClick(state, view, detail, ev)
     | None -> state
   | Left, Some((row, _)) ->
     let at = browserFirst(page, list.rows) + row
@@ -464,6 +475,7 @@ let browserHints(page: BrowserPage): String =
       | Processes -> []
 
   match page.commit with
+  | _ when Option.isSome(page.find) -> paneFindHints()
   | Some(view) when commitFocused(view) && Bool.not(page.filtering) ->
     Frame.formatHints(commitHints(view))
   | _ ->
@@ -485,7 +497,7 @@ let browserReview(state: State): State =
     reviewOpened(closed)
 
 
-let handleBrowserKey(
+let handleBrowserNavigation(
   state: State,
   page: BrowserPage,
   key: Cli.Stdin.Key.Key,
@@ -550,3 +562,23 @@ let handleBrowserKey(
             askDialog(state, Dialog.Resolve(row.name, row.desc, choice))
           | None -> state
         | _ -> state
+
+
+/// Slash filters the list until the user enters a commit. Inside, it finds page text.
+let handleBrowserKey(
+  state: State,
+  page: BrowserPage,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
+  ch: Option<String>)
+  : State =
+  match page.commit, page.find with
+  | Some(view), Some(find) ->
+    let pane = commitDetail(view, page.scroll, page.find)
+    let next =
+      panelFindKey(pane, find, paneBody(commitPane(state)), Cli.UI.Widget.press(key, modifiers, ch))
+
+    withBrowser(state, { page with scroll = next.scroll, find = next.find })
+  | Some(view), None when ch == Some("/") && commitFocused(view) && Bool.not(page.filtering) ->
+    withBrowser(state, { page with find = Some(emptyPanelFind) })
+  | _ -> handleBrowserNavigation(state, page, key, modifiers, ch)

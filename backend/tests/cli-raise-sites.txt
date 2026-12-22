@@ -83,9 +83,9 @@
 3 Darklang.Cli.Workspace.renderExperimentPalette Darklang.Stdlib.String.repeat
 2 Darklang.Cli.Workspace.renderExperimentPrompt Darklang.Stdlib.String.repeat
 1 Darklang.Cli.Workspace.renderPalette Darklang.Stdlib.String.repeat
-1 Darklang.Cli.Workspace.renderPanel Darklang.Stdlib.String.repeat
 1 Darklang.Cli.Workspace.renderReview Darklang.Stdlib.String.repeat
 1 Darklang.Cli.Workspace.servingTick Darklang.Stdlib.Cli.File.readText
+1 Darklang.Cli.Workspace.testsTick Darklang.Stdlib.Exec.await
 1 Darklang.Cli.Workspace.workspaceInstanceName Darklang.Stdlib.Cli.Sys.hostname
 1 Darklang.Cli.runInteractiveLoop Darklang.Stdlib.Host.await
 1 Darklang.Compiler.Builds.about Darklang.Stdlib.Cli.File.readText
