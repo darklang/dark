@@ -1,0 +1,157 @@
+/// The right pane used by workspace tabs, review and commit history. Each caller
+/// supplies a title and page. Rendering and hit testing use the same body region.
+module Darklang.Cli.Workspace
+
+val paneHeaderInset = 3
+
+
+/// Tabs already have a space before the icon inside the click target.
+val tabHeaderInset = 1
+
+
+let tabHeaderWidth(cols: Int64): Int64 =
+  max(1, cols - tabHeaderInset - paneHeaderInset)
+
+
+let paneHeaderRow(region: Cli.UI.Layout.Region): Int64 =
+  if region.rows > 3 then 1 else 0
+
+
+/// The row after the header holds the search field, tab underline or a gap.
+let paneBody(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let offset = paneHeaderRow(region) + 2
+  { region with top = region.top + offset, rows = max(0, region.rows - offset) }
+
+
+/// Leave one blank row below the tab underline when there is room for content.
+let tabBody(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let body = paneBody(region)
+  if body.rows > 1 then
+    { body with top = body.top + 1, rows = body.rows - 1 }
+  else
+    body
+
+
+/// Keep the final page of a list selection visible, including after a resize.
+let paneScrolled(page: Peek, region: Cli.UI.Layout.Region, by: Int64): Int64 =
+  let height = (paneBody(region)).rows
+  let wanted = max(0, page.scroll + by)
+  let rows = panelRowsUpTo(page, region.cols, wanted + height)
+  max(0, min(wanted, List.length(rows) - height))
+
+
+/// Use the current pane width for both drawing and hit testing.
+let footerLine(footer: PanelFooter, cols: Int64): PanelLine =
+  let width = panelLineWidth(cols)
+  match footer with
+  | Buttons(buttons) -> pageButtons(buttons, width)
+  | ModuleTests(title) -> testHeading(width, title, "run all tests")
+
+
+/// Leave one blank row below the buttons when space allows.
+let paneFooterRow(body: Cli.UI.Layout.Region): Int64 =
+  max(1, body.rows - 2)
+
+
+/// If space is tight, keep one line of content and skip the gap above the buttons.
+let paneContentRows(page: Peek, body: Cli.UI.Layout.Region): Int64 =
+  if Option.isNone(page.footer) || body.rows < 2 then
+    body.rows
+  else
+    max(1, paneFooterRow(body) - 1)
+
+
+/// A click on the footer returns the index just past the last content line.
+let paneRowAt(
+  page: Peek,
+  region: Cli.UI.Layout.Region,
+  row: Int64)
+  : Option<(Int64 * PanelLine * String * Int64)> =
+  if row >= paneContentRows(page, region) then
+    match page.footer with
+    | Some(footer) when row == paneFooterRow(region) ->
+      let line = footerLine(footer, region.cols)
+      Some((List.length(page.lines), line, line.text, 0))
+    | _ -> None
+  else
+    let rows =
+      panelRowsThrough(page, region.cols, page.scroll + row + 1, fun(i, line, text, offset) ->
+        (i, line, text, offset))
+
+    let scroll = panelScroll(page.scroll, List.length(rows), 0)
+    List.getAt(rows, row + scroll)
+
+
+/// Wrap through the bottom of the window, plus one row for the down arrow.
+let paneWindow(page: Peek, body: Cli.UI.Layout.Region): List<String> =
+  let rows = paneContentRows(page, body)
+  let drawn = panelRowsUpTo(page, body.cols, page.scroll + rows + 1)
+  let total = List.length(drawn)
+  let scroll = panelScroll(page.scroll, total, 0)
+  let above = scroll > 0
+  let below = scroll + rows < total
+  let cols = body.cols
+  // Leave the last column free for scroll indicators.
+  let edged(line: String, mark: String): String =
+    let text = Cli.Tui.Text.clipMarked(line, cols - 2)
+    let width = Cli.Tui.Text.styledWidth(text)
+    text
+    + (String.checkedRepeat(" ", max(0, cols - 2 - width)) |> Result.withDefault(""))
+    + Cli.UI.Colors.dimText(mark)
+
+  let content =
+    List.drop(drawn, scroll)
+    |> List.take(rows)
+    |> List.indexedMap(fun(i, l) ->
+      if i == 0 && above then
+        edged(" " + l, "↑")
+      else if i == rows - 1 && below then
+        edged(" " + l, "↓")
+      else
+        " " + l)
+
+  match page.footer with
+  | Some(actions) when rows < body.rows ->
+    let line = footerLine(actions, body.cols)
+    List.append(Cli.Tui.Layout.fitRows(paneFooterRow(body), content), " " + line.text)
+  | _ -> content
+
+
+let renderRightPane(
+  page: Peek,
+  region: Cli.UI.Layout.Region,
+  tabs: Option<(String * String)>,
+  hint: String)
+  : List<Cli.UI.Layout.Span> =
+  let tabbed = Option.isSome(tabs)
+  let (title, underline) = Option.withDefault(tabs, (page.name, ""))
+  let fieldWidth = max(1, region.cols - 2 * paneHeaderInset)
+  let width = if tabbed then tabHeaderWidth(region.cols) else fieldWidth
+  let margin = String.padEnd("", ' ', if tabbed then tabHeaderInset else paneHeaderInset)
+  let (bar, shown) =
+    match page.find with
+    | Some(find) ->
+      let field =
+        String.padEnd("", ' ', paneHeaderInset)
+        + panelFindBar(find, fieldWidth, paneFindLabel(page))
+
+      (field, panelFindPaint(page, find))
+    | None -> (margin + Cli.Tui.Text.clipMarked(underline, width), page)
+
+  let body = if tabbed then tabBody(region) else paneBody(region)
+  let spacing = Cli.Tui.Layout.blankRows(body.top - (paneBody(region)).top)
+  let content = paneWindow(shown, body)
+  let padding = Cli.Tui.Layout.blankRows(paneHeaderRow(region))
+  let gap = width - Cli.Tui.Text.styledWidth(title) - Cli.Tui.Text.styledWidth(hint)
+  let header =
+    if gap > 0 && hint != "" then
+      margin + title + String.padEnd("", ' ', gap) + hint
+    else
+      margin + Cli.Tui.Text.clipMarked(title, width)
+
+  shadedBlock(region, backgroundShade, List.flatten([ padding, [ header, bar ], spacing, content ]))
+
+
+/// Review and History select a single page from a list instead of opening tabs.
+let renderDetailPane(page: Peek, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  renderRightPane(page, region, None, Cli.UI.Colors.dimText(paneFindHint(page)))

@@ -39,16 +39,21 @@ let factNote(note: String): String =
   "             " + Cli.UI.Colors.dimText(note)
 
 
-/// The function's effects and approval status, without instance-wide rules.
-/// The line the access block opens with; `inspectPageLines` splits on it.
+/// Syntax highlighting stops at the access or value heading.
 val accessHeading = sectionHeading("access")
 
 
+val valueHeading = sectionHeading("value")
+
+
 let accessSummaryLines(accountId: Option<Uuid>, hash: String): List<String> =
+  let accessRow(label: String, value: String): String =
+    " " + Cli.UI.Colors.dimText(Text.padEndToWidth(label, 12)) + value
+
   let facts = Permissions.Command.accessFacts(accountId, hash)
   let requires =
     List.flatten(
-      [ [ factRow(
+      [ [ accessRow(
             "requires",
             effectsText(
               Permissions.Command.describeRequirements((facts.effects, facts.complete)))) ]
@@ -60,18 +65,18 @@ let accessSummaryLines(accountId: Option<Uuid>, hash: String): List<String> =
 
   let approval =
     if facts.bundled then
-      [ factRow(
+      [ accessRow(
           "approval",
           Cli.UI.Colors.colorize(Cli.UI.Colors.green, "none needed")
           + Cli.UI.Colors.dimText(" · bundled Darklang code")) ]
     else if Bool.not(List.isEmpty(facts.approvedAs)) then
-      [ factRow(
+      [ accessRow(
           "approval",
           Cli.UI.Colors.colorize(
             Cli.UI.Colors.green,
             "approved as " + String.join(facts.approvedAs, ", "))) ]
     else
-      [ factRow("approval", Cli.UI.Colors.dimText("uses instance defaults")) ]
+      [ accessRow("approval", Cli.UI.Colors.dimText("uses instance defaults")) ]
 
   List.flatten([ [ accessHeading ], requires, approval ])
 
@@ -85,46 +90,145 @@ let testOutcomeLines(branchId: Uuid, hash: LanguageTools.ProgramTypes.Hash): Lis
       Cli.UI.Colors.error("✗ failed (this build)"))
   | Some(RuntimeFailed(message)) ->
     [ Cli.UI.Colors.error("✗ error (this build)"), Cli.UI.Colors.dimText("  " + message) ]
-  | None -> [ Cli.UI.Colors.dimText("no result for this build -- `:test run` runs it") ]
+  | None -> [ Cli.UI.Colors.dimText("not run this build") ]
 
 
-/// Link each test to its page and show its latest result.
+/// Keep the shortcut at the right edge of the heading, with the whole action clickable.
+let testHeading(width: Int64, title: String, action: String): PanelLine =
+  let room = width - Cli.Tui.Text.styledWidth(title) - 2
+  let hint = "^y " + action
+  let label = if String.length(hint) <= room then hint else "^y"
+  let gap = max(2, room + 2 - String.length(label))
+  let before = title + String.padEnd("", ' ', gap)
+  panelLabel(before, Cli.UI.Colors.dimText(label), "", pageAction("tests"))
+
+
+/// Show failures first and omit counts of zero.
+let itemTestCounts(outcomes: List<Option<Packages.Test.Summary>>): String =
+  let passed = List.length(List.filter(outcomes, fun o -> o == Some(Packages.Test.Summary.Passed)))
+  let notRun = List.length(List.filter(outcomes, Option.isNone))
+  let failed = List.length(outcomes) - passed - notRun
+  let part(n: Int64, label: String, paint: String -> String): List<String> =
+    if n == 0 then [] else [ paint(display(n) + " " + label) ]
+
+  List.flatten(
+    [ part(failed, "failed", Cli.UI.Colors.error)
+      part(notRun, "not run", Cli.UI.Colors.dimText)
+      part(passed, "passed", Cli.UI.Colors.success) ])
+  |> List.map(fun text -> Cli.UI.Colors.dimText(" · ") + text)
+  |> String.join("")
+
+
 let itemTestRows(
-  tests:
-    List<
-      (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.ItemLocation *
-       LanguageTools.ProgramTypes.ItemKind)>,
-  outcomes: List<Option<Packages.Test.Summary>>)
+  title: String,
+  tests: List<Reference>,
+  outcomes: List<Option<Packages.Test.Summary>>,
+  currentModule: List<String>)
   : List<PanelLine> =
-  // ":" not "dark ": the workspace owns the terminal, and its command
-  // bar runs registered commands in-frame.
-  Packages.View.testRowsFor(
-    tests,
-    outcomes,
-    ":",
-    sectionHeading("tests"),
-    (fun text -> PanelLine { text = text, links = [] }),
-    fun(before, label, after, loc) ->
-      panelLabel(before, label, after, panelItem(loc, LanguageTools.ProgramTypes.ItemKind.Test)))
+  if List.isEmpty(tests) then
+    []
+  else
+    let heading = sectionHeading(title) + itemTestCounts(outcomes)
+    List.concat(panelLines([ "", heading ]), itemTestLinks(tests, outcomes, currentModule))
 
 
-/// Names of the tests among <param dependents>, deprecated ones left out, so the button runs
-/// exactly the tests listed on the page.
-let testNamesIn(
-  branchId: Uuid,
-  dependents:
-    List<
-      (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.ItemLocation *
-       LanguageTools.ProgramTypes.ItemKind)>)
-  : List<String> =
-  Packages.View.liveTests(branchId, dependents)
-  |> List.map(fun((_, loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
+/// Group by the full module path, then shorten it relative to the open item.
+/// Single tests share a line with their module. A group shares one heading.
+let itemTestLinks(
+  tests: List<Reference>,
+  outcomes: List<Option<Packages.Test.Summary>>,
+  currentModule: List<String>)
+  : List<PanelLine> =
+  match tests with
+  | [] -> []
+  | _ ->
+    let dim(s: String): String = Cli.UI.Colors.dimText(s)
+    let row(
+      indent: String,
+      prefix: String,
+      ref: Reference,
+      outcome: Option<Packages.Test.Summary>)
+      : List<PanelLine> =
+      let (mark, details) = Packages.View.testResult(outcome)
+      let shownMark = if Option.isNone(outcome) then dim("○") else mark
+      let link = panelLabel($"{indent}{shownMark} ", prefix + ref.name, "", ref)
+      List.prepend(panelLines(details), link)
+
+    let groups = List.zipShortest(tests, outcomes) |> List.groupBy(fun((ref, _)) -> ref.modules)
+
+    // A module can repeat its file's name, as in PermissionsGrammar.PermissionsGrammar.
+    // Keep both segments if the parent has tests of its own in this list.
+    let relative(modules: List<String>): List<String> =
+      let shared = LanguageTools.PackageManager.countMatchingPrefix(currentModule, modules)
+      let path = List.drop(modules, shared)
+      if modules == List.append(currentModule, "Tests") then
+        []
+      else
+        match List.reverse(path) with
+        | [leaf, parent, ...] when leaf == parent ->
+          let above = List.dropLast(modules)
+          if List.any(groups, fun((m, _)) -> m == above) then
+            path
+          else
+            List.dropLast(path)
+        | _ -> path
+
+    let groupRows(
+      indent: String,
+      path: List<String>,
+      group: List<(Reference * Option<Packages.Test.Summary>)>)
+      : List<PanelLine> =
+      let name = String.join(path, ".")
+      match group with
+      | [(ref, outcome)] ->
+        let prefix = if name == "" then "" else dim(name + ".")
+        row(indent, prefix, ref, outcome)
+      | _ ->
+        let heading = if name == "" then [] else panelLines([ dim(indent + name) ])
+        let inset = if name == "" then indent else indent + "  "
+        let names =
+          group
+          |> List.map(fun((ref, outcome)) -> row(inset, "", ref, outcome))
+          |> List.flatten
+
+        List.concat(heading, names)
+
+    // Put the open module's tests first. Siblings share a heading such as Cli.Tests.
+    let (local, others) =
+      groups
+      |> List.map(fun((modules, group)) -> (relative(modules), group))
+      |> List.partition(fun((path, _)) -> List.isEmpty(path))
+
+    let direct = local |> List.map(fun((path, group)) -> groupRows("  ", path, group))
+
+    let sections =
+      others
+      |> List.groupBy(fun((path, _)) -> List.dropLast(path))
+      |> List.map(fun((parent, children)) ->
+        if List.isEmpty(parent) || List.length(children) == 1 then
+          children
+          |> List.map(fun((path, group)) -> groupRows("  ", path, group))
+          |> List.flatten
+        else
+          let heading = "  " + sectionHeading(String.join(parent, "."))
+          let nested =
+            children
+            |> List.map(fun((path, group)) ->
+              groupRows("    ", List.drop(path, List.length(parent)), group))
+            |> List.flatten
+
+          List.concat(panelLines([ heading ]), nested))
+
+    List.concat(direct, sections)
+    |> List.indexedMap(fun(i, lines) ->
+      if i == 0 then lines else List.concat(panelLines([ "" ]), lines))
+    |> List.flatten
 
 
 /// Summary shown on the tests button.
 type TestsOutcome =
+  | NoTests
+
   /// No failures were recorded, but the results are incomplete.
   | NotRun
 
@@ -134,7 +238,7 @@ type TestsOutcome =
   | SomeFailed(Int64)
 
 
-/// Summarise the results saved for this build, from the live tests' last outcomes.
+/// A missing result keeps the button neutral unless another test failed.
 let testsOutcomeOf(outcomes: List<Option<Packages.Test.Summary>>): TestsOutcome =
   let failed =
     outcomes
@@ -144,23 +248,83 @@ let testsOutcomeOf(outcomes: List<Option<Packages.Test.Summary>>): TestsOutcome 
       | _ -> false)
     |> List.length
 
-  if failed > 0 then
+  if List.isEmpty(outcomes) then
+    TestsOutcome.NoTests
+  else if failed > 0 then
     TestsOutcome.SomeFailed(failed)
-  else if Bool.not(List.isEmpty(outcomes)) && List.all(outcomes, fun o -> Option.isSome(o)) then
-    TestsOutcome.AllPassed
-  else
+  else if List.any(outcomes, Option.isNone) then
     TestsOutcome.NotRun
+  else
+    TestsOutcome.AllPassed
 
 
-/// Full names of tests that reference <param ref> directly.
-let testsReaching(branchId: Uuid, ref: Reference): List<String> =
-  let results = Packages.Query.searchExactMatch(branchId, ref.modules, ref.name)
-  testNamesIn(branchId, itemDependents(branchId, ref.kind, results))
+/// Tests can live beside the item, under Foo.Tests, or in a mirrored suite like Cli.Tests.Foo.
+let inItemSuite(
+  item: LanguageTools.ProgramTypes.ItemLocation,
+  test: LanguageTools.ProgramTypes.ItemLocation)
+  : Bool =
+  // Foo.Tests.Bar belongs to Foo's suite. Foo.Bar.Tests belongs to the child module.
+  let prefix = List.take(test.modules, List.length(item.modules) + 1)
+  item.owner == test.owner
+  && (test.modules == item.modules || List.remove(prefix, "Tests") == item.modules)
 
 
-/// The line a secret's block opens with; `highlightSourceLines` splits on it, as on the access
-/// block.
-val valueHeading = sectionHeading("value")
+/// Match `allStopsAtTheFirstFalse` to `all`, but keep `allocate` separate.
+let testNamesFunction(test: String, fn: String): Bool =
+  test == fn
+  || String.startsWith(test, fn)
+     && (String.charAt(test, String.length(fn))
+         |> Option.map(fun c -> Char.isUppercase(c) || c == '_')
+         |> Option.withDefault(false))
+
+
+/// Split direct references in the item's suite into the tests run by Ctrl+Y and other uses.
+let itemTests(
+  branchId: Uuid,
+  kind: String,
+  results: LanguageTools.ProgramTypes.Search.SearchResults,
+  dependents: List<ItemMatch>)
+  : (List<ItemMatch> * List<ItemMatch>) =
+  match pickedItem(kind, results) with
+  | None -> ([], [])
+  | Some(picked) when kind == "test" -> (Packages.View.liveTests(branchId, [ picked ]), [])
+  | Some((_, item, _)) ->
+    let local =
+      Packages.View.liveTests(branchId, dependents)
+      |> List.filter(fun((_, test, _)) -> inItemSuite(item, test))
+
+    if kind != "fn" then
+      (local, [])
+    else
+      let (named, rest) =
+        List.partition(local, fun((_, test, _)) -> testNamesFunction(test.name, item.name))
+
+      // An empty source list asks for the entire graph.
+      if List.isEmpty(rest) then
+        (named, [])
+      else
+        let sources =
+          rest
+          |> List.map(fun((hash, test, _)) ->
+            (test, LanguageTools.ProgramTypes.Reference.PackageTest(hash)))
+
+        let calls =
+          SCM.Deps.namedReferencesFor(branchId, sources)
+          |> Result.withDefault([])
+          |> List.filterMap(fun((test, _, target, loc)) ->
+            match target with
+            | PackageFn(_) when loc.owner == item.owner && loc.modules == item.modules ->
+              Some((test, loc))
+            | _ -> None)
+          |> List.unique
+          |> List.groupBy(Tuple2.first)
+          |> Dict.fromEntries
+
+        // A test with a different name can still exercise just this function in the module.
+        let (exclusive, other) =
+          List.partition(rest, fun((_, test, _)) -> Dict.get(calls, test) == Some([ (test, item) ]))
+
+        (List.concat(named, exclusive), other)
 
 
 /// A secret's value here, who may use it, what uses it and where its values went, and the
@@ -425,15 +589,8 @@ let itemFacts(
   (kindLabel, short, deprecation)
 
 
-/// `detailLines` with only its source highlighted, for the Inspect pane and the item reader.
-///
-/// Highlight only the source portion (the page mixes code with colored ref/meta lines, so
-/// nothing can blanket-highlight it). `detailLines` is the source followed, for a fn, by the
-/// access block, which is already coloured. Re-lexing a coloured line strips its escapes down
-/// to literal `[36m`, so the block is split off at its heading and only the source above it is
-/// highlighted. Guard on line count: highlighting re-lexes the text, and a changed line count
-/// would land colors on the wrong rows -- fall back to plain source, and say so rather than
-/// silently losing highlighting.
+/// The access and value sections already contain terminal colours. Highlight only the
+/// source above them and keep the original lines if highlighting changes the row count.
 let highlightSourceLines(page: List<String>): List<String> =
   let srcCount =
     List.findFirstIndex(page, fun l -> l == accessHeading || l == valueHeading)
@@ -463,6 +620,41 @@ let highlightPanelSource(lines: List<PanelLine>): List<PanelLine> =
     List.zipShortest(lines, styled) |> List.map(fun((line, text)) -> { line with text = text })
 
 
+let itemTestResults(
+  branchId: Uuid,
+  tests: List<ItemMatch>)
+  : (List<Reference> * List<Option<Packages.Test.Summary>>) =
+  let targets = List.map(tests, fun((_, loc, kind)) -> panelItem(loc, kind))
+  let hashes = List.map(tests, fun((hash, _, _)) -> hash)
+  (targets, Packages.Test.lastOutcomes(branchId, hashes))
+
+
+let otherTestRows(
+  page: ItemPage,
+  name: String,
+  tests: List<ItemMatch>,
+  expanded: Option<List<String>>)
+  : List<PanelLine> =
+  match tests, expanded with
+  | ([], _) | (_, None) -> []
+  | _, Some(sections) ->
+    let action = "other tests"
+    let open = List.contains(sections, action)
+    let arrow = if open then "▾ " else "▸ "
+    let title = arrow + "other tests using " + name + " · " + display(List.length(tests))
+    let toggle =
+      panelLabel("", sectionHeading(title) + Cli.UI.Colors.dimText("  t"), "", pageAction(action))
+
+    let rows =
+      if open then
+        let (targets, outcomes) = itemTestResults(page.branchId, tests)
+        itemTestLinks(targets, outcomes, page.modules)
+      else
+        []
+
+    List.concat(panelLines([ "" ]), List.prepend(rows, toggle))
+
+
 /// Sections of an item page built from a single lookup.
 type ItemSections =
   { meta: String
@@ -478,38 +670,42 @@ type ItemSections =
 
     tests: List<PanelLine>
 
-    /// Full names used to run the tests in <field tests>.
-    testNames: List<String>
-
-    /// Latest results for the listed tests.
+    /// Latest results for the tests run by Ctrl+Y.
     testsOutcome: TestsOutcome }
 
 
-let itemSections(page: ItemPage, item: BodyItem): ItemSections =
-  // One lookup for the whole page: the source, the meta line and the references all want it.
+/// Pass the tab's expanded sections, or None for a static inspection in a commit.
+let itemSections(page: ItemPage, item: BodyItem, expanded: Option<List<String>>): ItemSections =
   let results = Packages.Query.searchExactMatch(page.branchId, page.modules, item.name)
   let dependents = itemDependents(page.branchId, item.kind, results)
-  // The tests section, its run button and its outcome share one reading of the tests.
-  let tests = Packages.View.liveTests(page.branchId, dependents)
-  let outcomes =
-    Packages.Test.lastOutcomes(page.branchId, tests |> List.map(fun((hash, _, _)) -> hash))
-
+  let (tests, other) = itemTests(page.branchId, item.kind, results, dependents)
+  let (targets, outcomes) = itemTestResults(page.branchId, tests)
   ItemSections
     { meta = itemMeta(page.branchId, item, results)
       title = itemTitle(page.branchId, page.modules, item, results)
       source = highlightPanelSource(itemDefinition(page, item, results))
       report = itemReport(page, item, results)
-      dependencies = referencesFrom(page, item.name, item.kind, results, dependents)
-      tests = itemTestRows(tests, outcomes)
-      testNames =
-        tests
-        |> List.map(fun((_, loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
+      dependencies = referencesFrom(page, expanded, item.kind, results, dependents)
+      tests =
+        if item.kind == "test" then
+          []
+        else
+          let title = if item.kind == "fn" then "tests for " + item.name else "tests"
+
+          let primary =
+            if List.isEmpty(tests) && Option.isSome(expanded) then
+              panelLines(
+                [ sectionHeading(title), Cli.UI.Colors.dimText("  (no dedicated tests found)") ])
+            else
+              itemTestRows(title, targets, outcomes, page.modules)
+
+          List.concat(primary, otherTestRows(page, item.name, other, expanded))
       testsOutcome = testsOutcomeOf(outcomes) }
 
 
 /// Build the inspection view. Only function pages include a test list here.
 let inspectPage(page: ItemPage, item: BodyItem): List<PanelLine> =
-  let parts = itemSections(page, item)
+  let parts = itemSections(page, item, None)
   let report =
     match parts.report with
     | [] -> []

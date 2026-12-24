@@ -17,19 +17,24 @@ let branchesOpened(state: State): State =
     |> List.findFirstIndex(fun b -> b.id == state.branchId)
     |> Option.withDefault(0)
 
-  let shown = treeShown(state, Pane.Open)
-  treeFocused(
-    withWorkspace(
-      shown,
-      { shown.onboarding.workspace with left = LeftTab.BranchesTab, branchAt = at }),
-    Keys.ToPane)
+  let workspace =
+    { state.onboarding.workspace with left = LeftTab.BranchesTab, branchAt = at, searching = false }
+
+  treeShown(withWorkspace(state, workspace), Pane.Open)
+
+
+let branchesToggled(state: State): State =
+  let workspace = state.onboarding.workspace
+  if workspace.left == LeftTab.BranchesTab && treeHasFocus(state) then
+    focusPane(withWorkspace(state, { workspace with left = LeftTab.PackagesTab }), PaneFocus.Prompt)
+  else
+    branchesOpened(state)
 
 
 /// Return focus to the package tree.
 let packagesOpened(state: State): State =
-  treeFocused(
-    withWorkspace(state, { state.onboarding.workspace with left = LeftTab.PackagesTab }),
-    Keys.ToPane)
+  let workspace = { state.onboarding.workspace with left = LeftTab.PackagesTab, searching = false }
+  treeShown(withWorkspace(state, workspace), Pane.Open)
 
 
 /// Switch to the branch at <param at>. The last row starts a switch -c command at the prompt.
@@ -37,7 +42,7 @@ let branchTaken(state: State, at: Int64): State =
   let rows = branchListRows(state)
   match List.getAt(rows, at) with
   | Some(choice) when choice.detail == "new" ->
-    let away = treeFocused(state, Keys.Away)
+    let away = focusPane(state, PaneFocus.Prompt)
     { away with
         onboarding = { away.onboarding with field = Cli.UI.TextField.fromText("switch -c ") } }
   | Some(choice) when choice.id == state.branchId -> state
@@ -50,33 +55,25 @@ let branchTaken(state: State, at: Int64): State =
   | None -> state
 
 
-/// Handle keys when the branch list has focus.
-let handleBranchesKey(
-  state: State,
-  key: Cli.Stdin.Key.Key,
-  modifiers: Cli.Stdin.Modifiers.Modifiers)
-  : Option<Step> =
-  let workspace = state.onboarding.workspace
+let branchMoved(state: State, by: Int64): State =
+  let w = state.onboarding.workspace
   let last = List.length(branchListRows(state)) - 1
-  let moved(by: Int64): Option<Step> =
-    Some(
-      Step.Continue(
-        withWorkspace(
-          state,
-          { workspace with branchAt = max(0, min(last, workspace.branchAt + by)) })))
+  withWorkspace(state, { w with branchAt = max(0, min(last, w.branchAt + by)) })
 
-  if modifiers.ctrl then
-    None
-  else
-    match key with
-    | UpArrow -> moved(0 - 1)
-    | DownArrow -> moved(1)
-    | M -> Some(Step.Continue(branchAsk(state, BranchOperation.Merge)))
-    | R -> Some(Step.Continue(branchAsk(state, BranchOperation.Rebase)))
-    | X | Delete -> Some(Step.Continue(branchAsk(state, BranchOperation.Archive)))
-    | Enter -> Some(Step.Continue(branchTaken(state, workspace.branchAt)))
-    | Escape -> Some(Step.Continue(treeFocused(state, Keys.Away)))
-    | _ -> None
+
+let handleBranchesKey(state: State, key: Cli.Stdin.Key.Key): Option<Step> =
+  let move(by: Int64): Option<Step> = Some(Step.Continue(branchMoved(state, by)))
+  match key with
+  | UpArrow -> move(0 - 1)
+  | DownArrow -> move(1)
+  | PageUp -> move(0 - treeRowsNow(state))
+  | PageDown -> move(treeRowsNow(state))
+  | M -> Some(Step.Continue(branchAsk(state, BranchOperation.Merge)))
+  | R -> Some(Step.Continue(branchAsk(state, BranchOperation.Rebase)))
+  | X | Delete -> Some(Step.Continue(branchAsk(state, BranchOperation.Archive)))
+  | Enter -> Some(Step.Continue(branchTaken(state, state.onboarding.workspace.branchAt)))
+  | Escape | Tab -> Some(Step.Continue(focusPane(state, PaneFocus.Prompt)))
+  | _ -> None
 
 
 let branchFirst(state: State, rows: Int64): Int64 =
@@ -84,10 +81,13 @@ let branchFirst(state: State, rows: Int64): Int64 =
 
 
 /// Mark the current branch with ●. Highlight the selection while the list has focus.
-let branchLines(state: State, cols: Int64): List<String> =
-  let workspace = state.onboarding.workspace
-  let focused = state.onboarding.tree.focused
+let branchLines(state: State, region: Cli.UI.Layout.Region): List<String> =
+  let first = branchFirst(state, region.rows)
+  let selected = state.onboarding.workspace.branchAt - first
+  let focused = treeHasFocus(state)
   branchListRows(state)
+  |> List.drop(first)
+  |> List.take(region.rows)
   |> List.indexedMap(fun(i, b) ->
     let here = b.id == state.branchId && b.detail != "new"
     let mark = if here then Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "● ") else "  "
@@ -101,18 +101,17 @@ let branchLines(state: State, cols: Int64): List<String> =
         b.name
 
     let line = "   " + mark + name
-    if i == workspace.branchAt && focused then
-      withShade(panelShade, line, cols)
+    if i == selected && focused then
+      withShade(panelShade, line, region.cols)
     else
       line)
 
 
 /// Highlight the active tab in the left column header.
 let leftTitle(state: State): String =
-  let tree = state.onboarding.tree
   let tab(label: String, key: String, on: Bool): String =
     let word =
-      if on && tree.focused then
+      if on && treeHasFocus(state) then
         Cli.UI.Colors.colorize(Cli.UI.Colors.purple, label)
       else if on then
         Cli.UI.Colors.boldText(label)
@@ -131,37 +130,14 @@ let leftTitle(state: State): String =
   " " + tab(label, "^p", Bool.not(onBranches)) + "  " + tab("branches", "^b", onBranches)
 
 
-/// Return the package and branch tab positions relative to the left column.
-let leftTitleSpots(): ((Int64 * Int64) * (Int64 * Int64)) =
-  ((1, 12), (14, 26))
-
-
-/// Handle clicks on the tab labels and branch rows.
-let handleBranchesMouse(
-  state: State,
-  ev: Cli.Stdin.Mouse.Event,
-  body: Cli.UI.Layout.Region)
-  : Option<Step> =
-  let (tree, _inner) = onboardingPanes(state, body)
-  match tree, ev.button with
-  | Some(region), Left ->
-    let block = columnBlock(state, region)
-    let header = columnHeaderRows(state)
-    match cellIn(block, ev) with
-    | Some((row, column)) when row == columnTitleRow(state) ->
-      let ((_pFrom, pTo), (bFrom, bTo)) = leftTitleSpots()
-      if column <= pTo then
-        Some(Step.Continue(packagesOpened(state)))
-      else if column >= bFrom && column <= bTo then
-        Some(Step.Continue(branchesOpened(state)))
-      else
-        None
-    | Some((row, _column))
-      when state.onboarding.workspace.left == LeftTab.BranchesTab && row >= header ->
-      let opened = treeFocused(state, Keys.ToPane)
-      Some(Step.Continue(branchTaken(opened, branchFirst(state, region.rows) + row - header)))
-    | _ -> None
-  | _ -> None
+/// The two labels and their shortcuts occupy fixed columns in leftTitle.
+let leftTabClicked(state: State, column: Int64): State =
+  if column <= 12 then
+    packagesOpened(state)
+  else if column >= 14 && column <= 26 then
+    branchesOpened(state)
+  else
+    state
 
 
 /// Main and every open branch; this list is deliberately not Home's capped summary.

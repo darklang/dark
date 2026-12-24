@@ -273,59 +273,44 @@ let terminalContext(branchId: Uuid, modulePath: List<String>): PrettyPrinter.Pro
   { PrettyPrinter.ProgramTypes.Context.forModule(branchId, modulePath) with width = width }
 
 
-/// The tests that call <param location> directly, each with its last stored
-/// result. Read-only: nothing runs here, and a test with no stored result for
-/// this build says so. Deprecated (deleted) tests are left out, as `dark test run`
-/// leaves them out.
-///
-/// <param cmdPrefix> is how the reader runs a command where these rows are
-/// shown: "dark " in a shell, ":" in the workspace's command bar.
-let testRows(
-  branchId: Uuid,
-  location: LanguageTools.ProgramTypes.ItemLocation,
-  kind: LanguageTools.ProgramTypes.ItemKind,
-  cmdPrefix: String,
-  heading: String)
-  : List<String> =
-  testRowsFrom(branchId, SCM.Deps.dependentsFor(branchId, [ (location, kind) ]), cmdPrefix, heading)
+/// Show the last results for a function's direct tests without running them.
+let testRows(branchId: Uuid, location: LanguageTools.ProgramTypes.ItemLocation): List<String> =
+  let dependents =
+    SCM.Deps.dependentsFor(branchId, [ (location, LanguageTools.ProgramTypes.ItemKind.Fn) ])
 
-
-/// <fn testRows>, from the item's dependents the caller already read.
-let testRowsFrom(
-  branchId: Uuid,
-  dependents:
-    List<
-      (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.ItemLocation *
-       LanguageTools.ProgramTypes.ItemKind)>,
-  cmdPrefix: String,
-  heading: String)
-  : List<String> =
-  testRowsWith(
-    branchId,
-    dependents,
-    cmdPrefix,
-    heading,
-    (fun line -> line),
-    fun(before, name, after, _loc) -> before + name + after)
-
-
-/// Give the item reader each test's location alongside the status and name.
-let testRowsWith(
-  branchId: Uuid,
-  dependents:
-    List<
-      (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.ItemLocation *
-       LanguageTools.ProgramTypes.ItemKind)>,
-  cmdPrefix: String,
-  heading: String,
-  plain: String -> 'a,
-  linked: (String, String, String, LanguageTools.ProgramTypes.ItemLocation) -> 'a)
-  : List<'a> =
   let tests = liveTests(branchId, dependents)
   let outcomes = Test.lastOutcomes(branchId, tests |> List.map(fun((hash, _, _)) -> hash))
-  testRowsFor(tests, outcomes, cmdPrefix, heading, plain, linked)
+  let modules =
+    tests
+    |> List.map(fun((_, loc, _)) -> String.join(List.prepend(loc.modules, loc.owner), "."))
+    |> List.unique
+
+  let hint =
+    match modules with
+    | [only] -> $"`dark test run {only}` runs them"
+    | _ -> "`dark test run` runs them"
+
+  match tests with
+  | [] -> []
+  | _ ->
+    let rows =
+      List.zipShortest(tests, outcomes)
+      |> List.map(fun(((_, loc, _), outcome)) ->
+        let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
+        let (mark, details) = testResult(outcome)
+        let note =
+          if Option.isNone(outcome) then
+            Cli.UI.Colors.dimText("  no result for this build")
+          else
+            ""
+
+        List.prepend(details, $"  {mark} {name}{note}"))
+      |> List.flatten
+
+    List.flatten(
+      [ [ "", Display.getSectionHeader("test") ]
+        Listing.capped(rows, Listing.defaultLimit, Listing.shouldCap(false), "tests")
+        [ Cli.UI.Colors.dimText($"  {hint}") ] ])
 
 
 /// The tests among <param dependents>, deprecated ones left out, by name.
@@ -348,64 +333,16 @@ let liveTests(
   |> List.sortBy(fun((_, loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
 
 
-/// <fn testRowsWith>, from <fn liveTests> and their last outcomes, which the caller already read.
-let testRowsFor(
-  tests:
-    List<
-      (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.ItemLocation *
-       LanguageTools.ProgramTypes.ItemKind)>,
-  outcomes: List<Option<Test.Summary>>,
-  cmdPrefix: String,
-  heading: String,
-  plain: String -> 'a,
-  linked: (String, String, String, LanguageTools.ProgramTypes.ItemLocation) -> 'a)
-  : List<'a> =
-  match tests with
-  | [] -> []
-  | _ ->
-    let passMark = Cli.UI.Colors.success("✓")
-    let failMark = Cli.UI.Colors.error("✗")
-    let noResult = Cli.UI.Colors.dimText("no result for this build")
-    let rows =
-      List.zipShortest(tests, outcomes)
-      |> List.map(fun(((_, loc, _), outcome)) ->
-        let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
-        let result =
-          match outcome with
-          | Some(Passed) -> [ linked($"  {passMark} ", name, "", loc) ]
-          | Some(Failed(messages)) ->
-            let first = Option.withDefault(List.head(messages), "")
-            [ linked($"  {failMark} ", name, "", loc)
-              plain(Cli.UI.Colors.dimText($"      {first}")) ]
-          | Some(RuntimeFailed(message)) ->
-            [ linked($"  {failMark} ", name, "", loc)
-              plain(Cli.UI.Colors.dimText($"      {message}")) ]
-          | None -> [ linked("  · ", name, "  " + noResult, loc) ]
+/// The status mark and first failure message shared by the shell and the workspace.
+let testResult(outcome: Option<Test.Summary>): (String * List<String>) =
+  let failure(message: String): (String * List<String>) =
+    (Cli.UI.Colors.error("✗"), [ Cli.UI.Colors.dimText("      " + message) ])
 
-        result)
-      |> List.flatten
-
-    // One module holds them all (the usual case): name it, so the hint runs
-    // exactly these.
-    let modules =
-      tests
-      |> List.map(fun((_, loc, _)) -> String.join(List.prepend(loc.modules, loc.owner), "."))
-      |> List.unique
-
-    let runHint =
-      match modules with
-      | [only] -> $"`{cmdPrefix}test run {only}` runs them"
-      | _ -> $"`{cmdPrefix}test run` runs them"
-
-    let (shown, left) =
-      Listing.cut(rows, Listing.defaultLimit, Listing.shouldCap(false), (fun _ -> 1), fun _ -> 1)
-
-    List.flatten(
-      [ [ plain(""), plain(heading) ]
-        shown
-        Listing.withFooter([], left, "tests") |> List.map(plain)
-        [ plain(Cli.UI.Colors.dimText($"  {runHint}")) ] ])
+  match outcome with
+  | Some(Passed) -> (Cli.UI.Colors.success("✓"), [])
+  | Some(Failed(messages)) -> failure(Option.withDefault(List.head(messages), ""))
+  | Some(RuntimeFailed(message)) -> failure(message)
+  | None -> ("·", [])
 
 
 /// Whether viewing a function also shows its tests. `--include-tests` asks for them.
@@ -612,15 +549,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
           sourceRows(highlighted)
           [ "" ]
           permissionLines |> List.map(Cli.UI.Colors.dimText)
-          if tests == Tests.Show then
-            testRows(
-              branchId,
-              name,
-              LanguageTools.ProgramTypes.ItemKind.Fn,
-              "dark ",
-              Display.getSectionHeader("test"))
-          else
-            [] ])
+          if tests == Tests.Show then testRows(branchId, name) else [] ])
   | At(Value(name)) ->
     let modulePath = List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)

@@ -109,17 +109,35 @@ type PanelLink =
     target: Reference }
 
 
+type PageButton =
+  { label: String
+    key: String
+    colors: ButtonColors
+    action: Option<String> }
+
+
 type PanelLine =
   { text: String
     links: List<PanelLink> }
+
+
+type PanelFooter =
+  | Buttons(List<PageButton>)
+  | ModuleTests(String)
 
 
 let panelLines(lines: List<String>): List<PanelLine> =
   List.map(lines, fun text -> PanelLine { text = text, links = [] })
 
 
-/// An item or trace page over the right side of the body. The view underneath keeps its layout
-/// and cursor when the pane opens or folds.
+/// Non-overlapping matches as (line, character) pairs in the unwrapped pane content.
+type PanelFind =
+  { field: Cli.UI.TextField.State
+    matches: List<(Int64 * Int64)>
+    at: Int64 }
+
+
+/// The right pane displays a workspace tab, a reviewed change or a commit page.
 type Peek =
   { /// Module path, owner first.
     modules: List<String>
@@ -131,16 +149,15 @@ type Peek =
 
     lines: List<PanelLine>
 
-    /// Number of lines that stay visible at the top while scrolling.
-    pinned: Int64
+    /// Sections expanded in this tab.
+    expandedReferences: List<String>
+
+    find: Option<PanelFind>
+
+    /// The footer stays in place when you scroll. Search skips it.
+    footer: Option<PanelFooter>
 
     scroll: Int64
-
-    /// Fold the pane into a tab without losing its page or scroll position.
-    collapsed: Bool
-
-    /// The pane has keyboard focus. A folded pane cannot take focus.
-    focused: Bool
 
     /// Compare this short trace ID with the newest run to detect when the page needs
     /// a refresh. Leave it empty if there is no run.
@@ -159,10 +176,10 @@ let newPage(modules: List<String>, name: String, kind: String, lines: List<Panel
       name = name
       kind = kind
       lines = lines
-      pinned = 0
+      expandedReferences = []
+      find = None
+      footer = None
       scroll = 0
-      collapsed = false
-      focused = false
       newestRun = ""
       traceRows = []
       picked = 0 }
@@ -228,11 +245,8 @@ type OnboardTree =
   { /// Whether the package column is open.
     shown: Bool
 
-    /// The tree has keyboard focus.
-    focused: Bool
-
-    /// Dotted paths of expanded modules.
-    expanded: List<String>
+    /// Dotted paths of owners the user closed and modules they opened.
+    toggled: List<String>
 
     /// Cache the visible tree when modules open or fold so rendering never reads the store.
     rows: List<TreeRow>
@@ -244,10 +258,10 @@ type OnboardTree =
     top: Int64 }
 
 
-/// Whether the side pane or the main view has keyboard focus.
-type Keys =
-  | ToPane
-  | Away
+type PaneFocus =
+  | Prompt
+  | Tree
+  | RightPane
 
 
 /// Whether the pane is visible.
@@ -347,6 +361,8 @@ type Onboarding =
     /// Command to run on confirmation, or an empty string if none is pending. Confirm here so
     /// the command can run without taking over the terminal.
     confirm: String
+
+    focus: PaneFocus
 
     tree: OnboardTree
 
@@ -646,11 +662,13 @@ type ReviewMode =
     /// The selected conflict or commit, if any.
     other: Option<ReviewOther>
 
-    /// Details loaded when the cursor moves to a conflict or commit.
+    /// Details loaded when the cursor moves to a conflict.
     otherLines: List<String>
 
-    /// The selected commit, whose open page is in `otherLines`.
+    /// The selected commit and its navigation history.
     commit: Option<CommitView>
+
+    find: Option<PanelFind>
 
     scroll: Int64
 
@@ -775,8 +793,10 @@ type BrowserPage =
 
     lines: List<String>
 
-    /// The selected commit in History, whose open page is in `lines`.
+    /// History renders the selected commit instead of the plain detail lines.
     commit: Option<CommitView>
+
+    find: Option<PanelFind>
 
     scroll: Int64
 
@@ -1041,6 +1061,32 @@ type ItemPage =
     width: Int64 }
 
 
+/// Where to show the results when a background run finishes.
+type TestsFor =
+  | ItemPageTests(Reference)
+
+  /// Pair each test path with its display name so review can match results to changes.
+  | ReviewTests(names: List<(String * String)>, draftIds: List<String>)
+
+
+/// Tests running in the background.
+type TestRun =
+  { handle: Exec.Handle<Packages.Test.Counts>
+
+    branchId: Uuid
+
+    startedFrom: TestsFor
+
+    /// How many tests were selected.
+    tests: Int64
+
+    /// Milliseconds on the monotonic clock.
+    started: Int64
+
+    /// Drives the spinner and periodic refreshes.
+    ticks: Int64 }
+
+
 type State =
   { /// When Some, the multiline editor is open (authoring a fn body).
     editing: Option<EditingState>
@@ -1057,6 +1103,8 @@ type State =
 
     /// What <field message> reports, which decides its mark in the footer.
     messageKind: MessageKind
+
+    testRun: Option<TestRun>
 
     /// The whole SCM picture, read once per transition rather than per surface.
     scmStatus: ScmStatus

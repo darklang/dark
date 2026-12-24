@@ -24,10 +24,9 @@ let emptyOnboarding(): Onboarding =
       field = Cli.UI.TextField.empty
       scroll = 0
       confirm = ""
+      focus = PaneFocus.Prompt
       // Load the tree when Ctrl+P first opens it.
-      tree =
-        OnboardTree
-          { shown = false, focused = false, expanded = [], rows = [], selected = 0, top = 0 }
+      tree = OnboardTree { shown = false, toggled = [], rows = [], selected = 0, top = 0 }
       byMenu = false
       menu = TourMenu { selected = 0, done = [], loaded = false, topics = [] }
       workspace = emptyWorkspace()
@@ -55,12 +54,6 @@ let onboardingSuggestion(o: Onboarding): String =
       tourSuggestion(o.menu)
   else
     ""
-
-
-/// The branch name, clipped to fit the header.
-let uxBranchLabel(state: State, width: Int64): String =
-  let room = max(1, width - 6)
-  Cli.Tui.Text.clipMarked(state.scmStatus.branchName, room)
 
 
 /// Switch between the workspace and the tour. Refresh the tree on return because a prompt command may have
@@ -112,59 +105,57 @@ let switchUxTo(state: State, ux: Ux): State =
           choosing = false
           historyAt = 0 }
 
+    let tree = { o.tree with shown = true }
     let there =
       { state with
           ux = Ux.Workspace
           // Restore the active panel tab.
           peek = List.getAt(kept.tabs, kept.tabAt)
-          onboarding = { o with byMenu = false, workspace = kept } }
+          onboarding =
+            { o with byMenu = false, focus = PaneFocus.Prompt, workspace = kept, tree = tree } }
 
-    // Open the tree with focus on the prompt.
-    treeFocused(treeReloaded(treeShown(there, Pane.Open)), Keys.Away)
+    treeReloaded(there)
   | Tour ->
     // Restore checklist progress and focus the prompt.
     let o = state.onboarding
     tourLoaded(
-      { state with
-          ux = Ux.Tour
-          onboarding = { o with byMenu = true, tree = { o.tree with focused = false } } },
+      { state with ux = Ux.Tour, onboarding = { o with byMenu = true, focus = PaneFocus.Prompt } },
       tourTopics)
 
 
-/// Return the visible scrollback and the guidance and prompt rows within <param inner>. The
-/// prompt follows the output until it reaches the bottom of the pane.
-let onboardingLayout(state: State, inner: Cli.UI.Layout.Region): (List<String> * Int64 * Int64) =
-  let o = state.onboarding
-  let maxFit = max(1, inner.cols - 1)
-  let wrapped =
-    if isExperiment(state) then
-      o.log |> listFlatMap(fun line -> experimentTranscript(line, inner.cols))
+/// The visible scrollback and the row where the prompt follows it.
+let promptLayout(
+  state: State,
+  layout: PaneLayout,
+  inner: Cli.UI.Layout.Region)
+  : (List<String> * Int64) =
+  if isExperiment(state) && experimentHome(state) then
+    ([], experimentPromptRow(state, inner))
+  else if layout != PaneLayout.Columns && Bool.not(isExperiment(state)) then
+    ([], inner.rows - 1)
+  else
+    let o = state.onboarding
+    let maxFit = max(1, inner.cols - 1)
+    let wrapped =
+      if isExperiment(state) then
+        o.log |> listFlatMap(fun line -> experimentTranscript(line, inner.cols))
+      else
+        o.log |> listFlatMap(fun l -> wrapRow(maxFit, l))
+
+    // Reserve one row each for guidance and input.
+    let room = max(0, inner.rows - 2)
+    let total = List.length(wrapped)
+    let scroll = max(0, min(o.scroll, total - room))
+    let shown =
+      wrapped
+      |> List.drop(max(0, total - room - scroll))
+      |> List.take(room)
+
+    if Bool.not(isExperiment(state)) then
+      (shown, List.length(shown) + 1)
     else
-      o.log |> listFlatMap(fun l -> wrapRow(maxFit, l))
-
-  // Reserve one row each for guidance and input.
-  let room = max(0, inner.rows - 2)
-  let total = List.length(wrapped)
-  let scroll = max(0, min(o.scroll, total - room))
-  let shown =
-    wrapped
-    |> List.drop(max(0, total - room - scroll))
-    |> List.take(room)
-
-  let tourRow =
-    if isExperiment(state) then
-      experimentPromptRow(state, inner) - 1
-    else
-      List.length(shown)
-
-  let output =
-    if isExperiment(state) && Bool.not(experimentHome(state)) then
-      // Keep the last answer beside the input. Padding is part of the clickable trace layout.
-      List.concat(List.repeat(room - List.length(shown), ""), shown)
-    else
-      shown
-
-  (output, tourRow, tourRow + 1)
+      // Keep the last answer beside the input.
+      (List.concat(Cli.Tui.Layout.blankRows(room - List.length(shown)), shown), inner.rows - 1)
 
 
 /// Input width after the prompt symbol and space.
@@ -193,106 +184,66 @@ let renderOnboardingPanes(state: State, whole: Cli.UI.Layout.Region): List<Cli.U
 
 
 let renderWorkspacePanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let workspace = state.onboarding.workspace
-  let panes =
-    if Bool.not(isExperiment(state)) then
-      renderPromptPanes(state, region)
-    else if
-      Option.isSome(workspace.edit)
-      || Option.isSome(workspace.review)
-      || Option.isSome(workspace.form)
-    then
-      []
-    else
-      renderExperimentPrompt(state, region)
-
-  if state.ux != Ux.Workspace then
-    panes
-  else
-    // Draw the search bar and results above completions and the side panel.
-    let search = if Bool.not(barVisible(state)) then [] else renderSearch(state, region)
-    let (tree, inner) = onboardingPanes(state, region)
-    let promptRow =
-      if isExperiment(state) then
-        experimentPromptRow(state, inner)
+  let w = state.onboarding.workspace
+  let layout = paneLayout(state, region.cols)
+  let (tree, inner) = onboardingPanes(state, region)
+  let (shown, promptRow) = promptLayout(state, layout, inner)
+  let prompt =
+    if isExperiment(state) then
+      if Option.isSome(w.edit) || Option.isSome(w.form) then
+        []
       else
-        let (_shown, _tourRow, row) = onboardingLayout(state, inner)
-        row
+        renderExperimentPrompt(state, inner, shown, promptRow)
+    else
+      match layout with
+      | PanelAbovePrompt -> Cli.UI.Layout.at(inner, promptRow, 0, promptLine(state, inner))
+      | PanelBesideTree -> []
+      | Columns -> renderPrompt(state, inner, shown, promptRow)
 
-    // Give the editor both columns. Saving refreshes the panel.
-    let wide = { inner with cols = max(inner.cols, region.left + region.cols - inner.left - 1) }
-    match state.onboarding.workspace.edit with
-    | Some(editing) ->
-      List.flatten(
-        [ panes
-          match tree with
-          | Some(treeRegion) -> renderPackageTree(state, treeRegion)
-          | None -> []
-
-          renderEdit(editing, wide)
-          renderDividers(state, region)
-          search ])
-    | None ->
-      List.flatten(
-        [ panes
-          match tree with
-          | Some(treeRegion) -> renderPackageTree(state, treeRegion)
-          | None -> []
-
-          match state.onboarding.workspace.edit, state.onboarding.workspace.form with
-          | Some(editing), _ -> renderEdit(editing, inner)
-          | None, Some(form) when isExperiment(state) ->
-            renderExperimentForm(form, inner, promptRow)
-          | None, Some(form) -> renderForm(form, inner, promptRow)
-          | None, None when isExperiment(state) -> []
-          | None, None -> renderCompletions(state, inner, promptRow)
-
-          match state.peek with
-          | Some(_) when isExperiment(state) && Option.isSome(state.onboarding.workspace.form) -> []
-          | Some(peek) ->
-            if state.onboarding.workspace.folded then
-              renderHandle(state, region)
-            else
-              renderPanel(state, peek, region)
-          | None -> []
-
-          match state.onboarding.workspace.help with
-          | Some(help) -> renderHelp(state, help, region)
-          | None -> []
-
-          match state.onboarding.workspace.settings with
-          | Some(page) -> renderSettings(page, settingsRegion(state, region))
-          | None -> []
-
-          if isExperiment(state) && experimentCompleting(state) then
-            let (menu, anchor) = experimentSuggestions(state, inner)
-            renderCompletions(state, menu, anchor)
-          else
-            []
-
-          renderDividers(state, region)
-          search ])
-
-
-/// Frame prompt panes outside the workspace, which uses shading to separate them.
-let promptFrame(
-  state: State,
-  region: Cli.UI.Layout.Region,
-  titleFirst: String,
-  titleSecond: String,
-  ruleCol: Int64)
-  : List<Cli.UI.Layout.Span> =
-  if state.ux == Ux.Workspace then
-    []
+  if state.ux == Ux.Tour then
+    List.concat(renderTourFrame(state, region, tree, inner), prompt)
   else
-    frameWithTitles(region, titleFirst, titleSecond, ruleCol)
+    List.flatten(
+      [ prompt
+        match tree with
+        | Some(column) -> renderPackageTree(state, column)
+        | None when layout == PaneLayout.Columns ->
+          match treeTabText(state) with
+          | Some(text) -> renderTab(region, text)
+          | None -> []
+        | None -> []
+
+        match w.edit, w.form with
+        | Some(editing), _ -> renderEdit(editing, editRegion(state, region))
+        | _, Some(form) when isExperiment(state) -> renderExperimentForm(form, inner, promptRow)
+        | _, Some(form) ->
+          renderForm(form, inner, promptRow, Cli.UI.Focus.fromBool(formHasFocus(state)))
+        | _ when isExperiment(state) || layout == PaneLayout.PanelBesideTree -> []
+        | _ when layout == PaneLayout.PanelAbovePrompt && rightHasFocus(state) -> []
+        | _ -> renderCompletions(state, inner, promptRow)
+
+        match panelView(state, region.cols) with
+        | Hidden -> []
+        | Handle -> renderHandle(state, region)
+        | TabPage(page) -> renderPanel(state, page, region)
+        | Overlay(page) -> renderHelp(state, page, region)
+
+        match w.settings with
+        | Some(page) -> renderSettings(page, settingsRegion(state, region))
+        | None -> []
+
+        if isExperiment(state) && experimentCompleting(state) then
+          let (menu, anchor) = experimentSuggestions(state, inner)
+          renderCompletions(state, menu, anchor)
+        else
+          []
+
+        renderDividers(state, region)
+        if barVisible(state) then renderSearch(state, region) else [] ])
 
 
-/// Draw the left column and prompt for the current mode.
-let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+let promptLine(state: State, inner: Cli.UI.Layout.Region): String =
   let o = state.onboarding
-  let (treeRegion, inner) = onboardingPanes(state, region)
-  let (shown, tourRow, promptRow) = onboardingLayout(state, inner)
   let suggestion = onboardingSuggestion(o)
   let ghost =
     // Hide prompt suggestions while the splash screen offers commands.
@@ -301,92 +252,69 @@ let renderPromptPanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
     else
       ""
 
-  let prompt =
-    if o.confirm != "" then
-      // Replace the input line with the confirmation question.
-      Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ")
-      + Cli.UI.Colors.boldText("y")
-      + Cli.UI.Colors.dimText(" commits · any other key leaves it a draft")
-    else if Option.isSome(o.workspace.settings) then
-      // settings has the keyboard: no cursor here
-      Cli.UI.Colors.dimText("› ")
-      + Cli.UI.TextField.renderMaybeFocused(
-        o.field,
-        Cli.UI.Focus.Unfocused,
-        "",
-        onboardingFieldWidth(inner))
-    else
-      Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ")
-      + Cli.UI.TextField.renderInline(o.field, onboardingFieldWidth(inner))
-      + ghost
+  if o.confirm != "" then
+    // Replace the input line with the confirmation question.
+    Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ")
+    + Cli.UI.Colors.boldText("y")
+    + Cli.UI.Colors.dimText(" commits · any other key leaves it a draft")
+  else if
+    Option.isSome(o.workspace.settings) || state.ux == Ux.Workspace && o.focus != PaneFocus.Prompt
+  then
+    Cli.UI.Colors.dimText("› ")
+    + Cli.UI.TextField.renderMaybeFocused(
+      o.field,
+      Cli.UI.Focus.Unfocused,
+      "",
+      onboardingFieldWidth(inner))
+  else
+    Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ")
+    + Cli.UI.TextField.renderInline(o.field, onboardingFieldWidth(inner))
+    + ghost
 
-  let replFocus = Cli.UI.Focus.fromBool(Bool.not(o.tree.focused))
-  let replTitle =
-    if state.ux == Ux.Workspace then
-      paneTitle("Run", [ "a command or an expression · tab completes" ], replFocus)
-    else
-      paneTitle("Start here", [ "a REPL for commands and expressions" ], replFocus)
 
-  let repl =
-    List.flatten(
-      [ shown
-        |> List.indexedMap(fun(i, l) ->
-          Cli.UI.Layout.at(inner, i, 0, Cli.Tui.Text.clipMarked(l, inner.cols)))
-        |> List.flatten
+let renderPrompt(
+  state: State,
+  inner: Cli.UI.Layout.Region,
+  shown: List<String>,
+  promptRow: Int64)
+  : List<Cli.UI.Layout.Span> =
+  let o = state.onboarding
+  List.flatten(
+    [ shown
+      |> List.indexedMap(fun(i, l) ->
+        Cli.UI.Layout.at(inner, i, 0, Cli.Tui.Text.clipMarked(l, inner.cols)))
+      |> List.flatten
 
-        Cli.UI.Layout.at(
-          inner,
-          tourRow,
-          0,
-          Cli.Tui.Text.clipMarked(
-            (if o.confirm != "" then
-               Cli.UI.Colors.boldText("Commit this change?")
-             else
-               onboardingGuidance(o)),
-            inner.cols))
+      Cli.UI.Layout.at(
+        inner,
+        promptRow - 1,
+        0,
+        Cli.Tui.Text.clipMarked(
+          (if o.confirm != "" then
+             Cli.UI.Colors.boldText("Commit this change?")
+           else
+             onboardingGuidance(o)),
+          inner.cols))
 
-        Cli.UI.Layout.at(inner, promptRow, 0, prompt)
-        renderSplash(state, inner, promptRow) ])
+      Cli.UI.Layout.at(inner, promptRow, 0, promptLine(state, inner))
+      renderSplash(state, inner, promptRow) ])
 
-  match treeRegion with
-  | Some(tree) ->
+
+let renderTourFrame(
+  state: State,
+  region: Cli.UI.Layout.Region,
+  tree: Option<Cli.UI.Layout.Region>,
+  inner: Cli.UI.Layout.Region)
+  : List<Cli.UI.Layout.Span> =
+  let focus = Cli.UI.Focus.fromBool(treeHasFocus(state))
+  let repl = Cli.UI.Focus.fromBool(state.onboarding.focus == PaneFocus.Prompt)
+  let title = paneTitle("Start here", [ "a REPL for commands and expressions" ], repl)
+  match tree with
+  | None -> frameWithTitles(region, title, "", 0 - 1)
+  | Some(column) ->
     let ruleCol = inner.left - region.left - paneInset
-    if o.byMenu then
-      List.flatten(
-        [ promptFrame(
-            state,
-            region,
-            paneTitle("try these", [ "↑↓ choose" ], Cli.UI.Focus.fromBool(o.tree.focused)),
-            replTitle,
-            ruleCol)
-
-          renderTourMenu(state, tree)
-          repl ])
-    else
-      List.flatten(
-        [ promptFrame(
-            state,
-            region,
-            // Click the expanded module marker to fold it.
-            paneTitle("▾ packages", [ "^p" ], Cli.UI.Focus.fromBool(o.tree.focused)),
-            replTitle,
-            ruleCol)
-
-          // The workspace draws its own packages column over this one.
-          if state.ux == Ux.Workspace && Bool.not(isExperiment(state)) then
-            []
-          else
-            renderTree(state, tree)
-
-          repl ])
-  | None ->
-    // Show a tab for the hidden tree only when the draft has changes.
-    let tab =
-      match treeTabText(state) with
-      | Some(text) -> renderTab(region, text)
-      | None -> []
-
-    List.flatten([ promptFrame(state, region, replTitle, "", 0 - 1), repl, tab ])
+    let menu = paneTitle("try these", [ "↑↓ choose" ], focus)
+    List.concat(frameWithTitles(region, menu, title, ruleCol), renderTourMenu(state, column))
 
 
 /// Prompt keyboard shortcuts.
@@ -406,7 +334,7 @@ let onboardingHintsRest(state: State): String =
     footerHints(state)
   else if state.onboarding.byMenu then
     tourHints(state)
-  else if state.onboarding.tree.focused then
+  else if treeHasFocus(state) then
     Frame.formatHints(
       [ ("↑↓", "move")
         ("←→", "fold / open")
@@ -772,16 +700,23 @@ let handleOnboardingKey(
     // Let the focused tree handle navigation before routing text to the prompt.
     let treeStep =
       // Require a complete quit command so typing q in the tree cannot end the session.
-      if o.tree.focused && Bool.not(modifiers.ctrl) then
+      if treeHasFocus(state) && Bool.not(modifiers.ctrl) then
         // The checklist menu shares the tree's column.
         if o.byMenu then
           handleTourKey(state, key)
-        else
+        else if o.workspace.left == LeftTab.PackagesTab then
           handleTreeKey(state, key, keyChar)
+        else
+          None
       else
         None
 
-    let state = if Option.isNone(treeStep) then treeFocused(state, Keys.Away) else state
+    let state =
+      if treeHasFocus(state) && Option.isNone(treeStep) then
+        focusPane(state, PaneFocus.Prompt)
+      else
+        state
+
     let o = state.onboarding
     let withField(field: Cli.UI.TextField.State): Step =
       Step.Continue({ state with onboarding = { o with field = field } })
@@ -816,7 +751,7 @@ let handleOnboardingKey(
         // column.
         | UpArrow | DownArrow ->
           if o.tree.shown || o.byMenu then
-            Step.Continue(treeFocused(state, Keys.ToPane))
+            Step.Continue(focusPane(state, PaneFocus.Tree))
           else
             Step.Continue(state)
         | Escape ->
@@ -856,40 +791,42 @@ let handleOnboardingKey(
             Step.Continue(state)
         | PageUp -> scrolled(page)
         | PageDown -> scrolled(0 - page)
-        | _ ->
-          // A paste containing a newline submits the first line and drops the rest.
-          let pasted = Option.withDefault(keyChar, "")
-          if String.contains(pasted, "\n") then
-            let first =
-              String.split(pasted, "\n")
-              |> List.head
-              |> Option.withDefault("")
-
-            let line = String.trim((Cli.UI.TextField.insert(o.field, first)).text)
-            if line == "" then
-              Step.Continue(state)
-            else if line == "q" || line == "quit" || line == "exit" then
-              // A pasted quit, or `q` and Enter arriving together, asks as typing them does.
-              Step.Continue(
-                quitAsked({ state with onboarding = { o with field = Cli.UI.TextField.empty } }))
-            else if state.ux == Ux.Workspace then
-              // A terminal can deliver the typed text and Enter as one paste event, so a pasted
-              // line takes the same path as a typed one: `conflicts` opens the list, `let` a form.
-              let typed =
-                { state with onboarding = { o with field = Cli.UI.TextField.fromText(line) } }
-
-              submitLine(typed, line)
-            else
-              runOnboardingLine(state, line)
-          else
-            match Cli.UI.TextField.handleTextKey(
-                    o.field,
-                    Cli.UI.Widget.press(key, modifiers, keyChar)) with
-            | Some(next) -> withField(next)
-            | None -> Step.Continue(state)
+        | _ -> promptInput(state, key, modifiers, keyChar)
 
 
-/// Handle tab switches, cursor placement and scrolling on prompt tabs.
+let promptInput(
+  state: State,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Step =
+  let o = state.onboarding
+  // A paste containing a newline submits the first line and drops the rest.
+  let pasted = Option.withDefault(keyChar, "")
+  if String.contains(pasted, "\n") then
+    let first =
+      String.split(pasted, "\n")
+      |> List.head
+      |> Option.withDefault("")
+
+    let line = String.trim((Cli.UI.TextField.insert(o.field, first)).text)
+    if line == "" then
+      Step.Continue(state)
+    else if line == "q" || line == "quit" || line == "exit" then
+      Step.Continue(
+        quitAsked({ state with onboarding = { o with field = Cli.UI.TextField.empty } }))
+    else if state.ux == Ux.Workspace then
+      let typed = { state with onboarding = { o with field = Cli.UI.TextField.fromText(line) } }
+      submitLine(typed, line)
+    else
+      runOnboardingLine(state, line)
+  else
+    match Cli.UI.TextField.handleTextKey(o.field, Cli.UI.Widget.press(key, modifiers, keyChar)) with
+    | Some(next) -> Step.Continue({ state with onboarding = { o with field = next } })
+    | None -> Step.Continue(state)
+
+
+/// Give overlays the first chance to handle a click or scroll.
 let handleOnboardingMouse(
   state: State,
   ev: Cli.Stdin.Mouse.Event,
@@ -904,84 +841,92 @@ let handleOnboardingMouse(
       let back = experimentBack(state)
       if ev.column >= 2 && ev.column < 2 + Cli.Tui.Text.styledWidth(back) then
         // Use the keyboard path so the same nested views and unsaved changes are respected.
-        Some(
-          handleKey(
-            state,
-            Cli.Stdin.Key.Key.Escape,
-            Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false },
-            None))
+        Some(handleKey(state, Cli.Stdin.Key.Key.Escape, noModifiers, None))
       else
         Some(Step.Continue(state))
+    else if o.confirm != "" && ev.button == Cli.Stdin.Mouse.Button.Left then
+      // Keep the commit on the branch whose changes the user is reviewing.
+      Some(Step.Continue(state))
     else if state.ux == Ux.Workspace then
       handleWorkspaceMouse(state, ev, notches, onboardingRegion(size))
     else
       None
 
-  if Option.isSome(workspaceStep) then
-    Option.withDefault(workspaceStep, Step.Continue(state))
-  else
+  match workspaceStep with
+  | Some(step) -> step
+  | None ->
+    let body = bodyArea(state, onboardingRegion(size))
+    let (tree, inner) = onboardingPanes(state, body)
+    let onTree =
+      tree |> Option.andThen(fun column -> cellIn(column, ev) |> Option.map(fun c -> (column, c)))
+
+    let w = o.workspace
     match ev.button with
     | WheelUp | WheelDown ->
-      let down = ev.button == Cli.Stdin.Mouse.Button.WheelDown
-      let (treeRegion, _inner) = onboardingPanes(state, bodyArea(state, onboardingRegion(size)))
-      let overTree =
-        match treeRegion with
-        | Some(tree) -> Option.isSome(cellIn(tree, ev))
-        | None -> false
+      let by = if ev.button == Cli.Stdin.Mouse.Button.WheelDown then notches else 0 - notches
+      let next =
+        match onTree with
+        | None -> { state with onboarding = { o with scroll = max(0, o.scroll - by * wheelRows) } }
+        | Some(_) when o.byMenu -> tourMoved(state, by)
+        | Some(_) when w.left == LeftTab.BranchesTab -> branchMoved(state, by)
+        | Some(_) -> treeMoved(state, by)
 
-      if overTree then
-        // Move the tree cursor without changing keyboard focus.
-        if o.byMenu then
-          Step.Continue(tourMoved(state, if down then notches else 0 - notches))
-        else
-          Step.Continue(treeMoved(state, if down then notches else 0 - notches))
-      else
-        let by = if down then 0 - notches * wheelRows else notches * wheelRows
-        Step.Continue({ state with onboarding = { o with scroll = max(0, o.scroll + by) } })
-    | Middle | Right | Drag | Release | Move -> Step.Continue(state)
+      Step.Continue(next)
     | Left ->
-      let region = bodyArea(state, onboardingRegion(size))
-      let (treeRegion, inner) = onboardingPanes(state, region)
-      let onTree =
-        match treeRegion with
-        | Some(tree) -> cellIn(tree, ev) |> Option.map(fun cell -> (tree, cell))
-        | None -> None
-
-      // Click the title to fold the pane.
-      let onEdge = ev.row == region.top - 1
-      let ruleCol = inner.left - region.left - paneInset
-      let onTitle =
-        onEdge
-        && Bool.not(o.byMenu)
-        && Option.isSome(treeRegion)
-        && ev.column < region.left - 1 + ruleCol
-
-      let onTab =
-        match treeTabText(state) with
-        | Some(text) -> Option.isSome(cellIn(tabRegion(region, text), ev))
-        | None -> false
+      let closed =
+        if w.searching then
+          withWorkspace(state, { w with searching = false })
+        else
+          state
 
       match onTree with
-      | Some((tree, (row, column))) ->
-        if o.byMenu then
-          clickTour(state, tree, row)
-        else
-          clickTree(state, tree, row, column)
+      | Some((column, (row, _))) when o.byMenu -> clickTour(state, column, row)
+      | Some((column, (row, _))) when w.left == LeftTab.BranchesTab ->
+        let at = branchFirst(state, column.rows) + row
+        Step.Continue(branchTaken(focusPane(closed, PaneFocus.Tree), at))
+      | Some((column, (row, col))) -> clickTree(closed, column, row, col)
       | None ->
-        if onTab then
-          Step.Continue(treeShown(state, Pane.Open))
-        else if onTitle then
-          Step.Continue(treeShown(state, Pane.PutAway))
-        else
-          // Return focus to the prompt.
-          let state = treeFocused(state, Keys.Away)
-          let o = state.onboarding
-          let (_shown, _tourRow, promptRow) = onboardingLayout(state, inner)
-          match cellIn(inner, ev) with
-          | Some((row, column)) when row == promptRow ->
-            let field = Cli.UI.TextField.clickAt(o.field, onboardingFieldWidth(inner), column - 2)
-            Step.Continue({ state with onboarding = { o with field = field } })
-          | _ -> Step.Continue(state)
+        match tree |> Option.andThen(fun t -> cellIn(columnBlock(state, t), ev)) with
+        | Some((row, col)) when state.ux == Ux.Workspace && row == columnTitleRow(state) ->
+          Step.Continue(leftTabClicked(state, col))
+        | _ when w.searching -> Step.Continue(closed)
+        | _ -> clickPrompt(state, body, inner, ev)
+    | _ -> Step.Continue(state)
+
+
+let clickPrompt(
+  state: State,
+  body: Cli.UI.Layout.Region,
+  inner: Cli.UI.Layout.Region,
+  ev: Cli.Stdin.Mouse.Event)
+  : Step =
+  let layout = paneLayout(state, body.cols)
+  let tab =
+    match treeTabText(state) with
+    | Some(text) when layout == PaneLayout.Columns ->
+      Option.isSome(cellIn(tabRegion(body, text), ev))
+    | _ -> false
+
+  let focused = focusPane(state, PaneFocus.Prompt)
+  if tab then
+    Step.Continue(treeShown(state, Pane.Open))
+  else
+    match cellIn(inner, ev) with
+    | None -> Step.Continue(focused)
+    | Some((row, column)) ->
+      let (shown, promptRow) = promptLayout(state, layout, inner)
+      let o = focused.onboarding
+      if row == promptRow then
+        let field = Cli.UI.TextField.clickAt(o.field, onboardingFieldWidth(inner), column - 2)
+        Step.Continue({ focused with onboarding = { o with field = field } })
+      else if state.ux == Ux.Workspace && splashShown(state) then
+        match splashClicked(state, inner, promptRow, row, column) with
+        | Some(line) -> submitLine(state, line)
+        | None -> Step.Continue(focused)
+      else
+        match List.getAt(shown, row) |> Option.andThen(traceIn) with
+        | Some(id) when state.ux == Ux.Workspace -> Step.Continue(showTrace(state, id))
+        | _ -> Step.Continue(focused)
 
 
 /// Body between header and footer. Prompt tabs reserve no navigation row.

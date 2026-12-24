@@ -23,7 +23,7 @@ type Reference =
     kind: String }
 
 
-/// The item at exactly <param path>, if it is a fn, type, value or trait.
+/// The item at exactly <param path>, including individual tests.
 let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
   match List.reverse(path) with
   | [] -> None
@@ -39,6 +39,8 @@ let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
         "val"
       else if Bool.not(List.isEmpty(found.traits)) then
         "trait"
+      else if Bool.not(List.isEmpty(found.tests)) then
+        "test"
       else if Bool.not(List.isEmpty(found.secrets)) then
         "secret"
       else
@@ -50,6 +52,10 @@ let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
       Some(Reference { modules = modules, name = name, kind = kind })
 
 
+let panelStacked(width: PanelWidth, cols: Int64): Bool =
+  cols < peekStackCols || width == PanelWidth.Full
+
+
 /// Position the pane along the right edge of the body.
 let peekRegion(body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
   peekRegionAt(body, PanelWidth.Side)
@@ -57,7 +63,7 @@ let peekRegion(body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
 
 /// Position the pane at <param width>: along the right edge, or across the whole body.
 let peekRegionAt(body: Cli.UI.Layout.Region, width: PanelWidth): Cli.UI.Layout.Region =
-  if body.cols < peekStackCols || width == PanelWidth.Full then
+  if panelStacked(width, body.cols) then
     // Give the pane the full width on narrow screens, or when it was widened.
     Cli.UI.Layout.Region
       { top = body.top, left = body.left + 1, rows = body.rows, cols = max(1, body.cols - 2) }
@@ -81,11 +87,6 @@ let bodyRegionNow(): Cli.UI.Layout.Region =
   onboardingRegion(Cli.Tui.Size { width = w, height = h })
 
 
-/// The pane's text region, inside its border.
-let peekInner(body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  Cli.UI.Box.inner(peekRegion(body))
-
-
 /// Draw a tab for a folded pane or available traces.
 let renderTab(body: Cli.UI.Layout.Region, text: String): List<Cli.UI.Layout.Span> =
   Cli.UI.Layout.at(
@@ -98,10 +99,15 @@ let renderTab(body: Cli.UI.Layout.Region, text: String): List<Cli.UI.Layout.Span
 
 /// The page context for showing <param ref> in the side pane, with any recorded run
 /// <param values> beside its calls.
-let itemPageFor(state: State, ref: Reference, values: Dict<String, String>): ItemPage =
+let itemPageFor(
+  state: State,
+  ref: Reference,
+  values: Dict<String, String>,
+  width: Int64)
+  : ItemPage =
   ItemPage
     { branchId = state.branchId
       accountId = state.accountId
       modules = ref.modules
       values = values
-      width = max(1, (peekInner(bodyRegionNow())).cols - 1) }
+      width = width }

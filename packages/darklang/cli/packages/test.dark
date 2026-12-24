@@ -5,8 +5,7 @@ module Darklang.Cli.Packages.Test
 
 /// How one run of a test went, as the runner sees it: what the test returned
 /// (`Stdlib.Test.Result`), or `RuntimeFailed` when it could not be judged at
-/// all. Passing ordinary tests can be reused; test failures are stored
-/// for display, while runtime failures are never stored.
+/// all. Views show the latest outcome even when the next run must execute the test.
 type Outcome =
   | Passed
 
@@ -216,8 +215,8 @@ let cacheRuntime(): String =
 /// Only successful ordinary tests are reusable. Branch identity and the
 /// branch's current `Stdlib.Test.Result` binding are part of the key: neither
 /// is covered by the test's content hash. The runtime key covers the build
-/// and the judging code. A test that only reads packages also keys by
-/// <param storeVersion>.
+/// and the judging code. A test that only reads packages can reuse its
+/// pass while <param storeVersion> is unchanged.
 type CacheContext =
   { runtime: String
     branch: String
@@ -254,29 +253,37 @@ let cacheContext(branchId: Uuid): Option<CacheContext> =
         storeVersion = storeVersion() })
 
 
+/// A store change can force a rerun while the previous result stays visible.
+type ResultReuse =
+  | SameBuild
+  | SameStore(version: String)
+  | DisplayOnly
+
+
+type StoredResult =
+  { outcome: Outcome
+    reuse: ResultReuse }
+
+
 let resultKey(
   cache: CacheContext,
-  testHash: LanguageTools.ProgramTypes.Hash,
-  safety: LanguageTools.PackageManager.Test.CacheSafety)
+  testHash: LanguageTools.ProgramTypes.Hash)
   : LanguageTools.PackageManager.Test.ResultKey =
   LanguageTools.PackageManager.Test.ResultKey
     { test = LanguageTools.ProgramTypes.hashToString(testHash)
-      runtime =
-        match safety with
-        | AtStoreVersion -> $"{cache.runtime}@{cache.storeVersion}"
-        | _ -> cache.runtime
+      runtime = cache.runtime
       branch = cache.branch
       resultType = cache.resultType }
 
 
-let storedOutcome(
-  cache: CacheContext,
-  testHash: LanguageTools.ProgramTypes.Hash,
-  safety: LanguageTools.PackageManager.Test.CacheSafety)
-  : Option<Outcome> =
-  match LanguageTools.PackageManager.Test.storedResult(resultKey(cache, testHash, safety)) with
-  | Some(json) -> Json.parse<Outcome>(json) |> Result.toOption
-  | None -> None
+let readStoredResult(json: String): Option<StoredResult> =
+  match Json.parse<StoredResult>(json) with
+  | Ok(run) -> Some(run)
+  | Error(_) ->
+    // Older builds wrote plain outcomes here. Store-dependent passes used a separate key.
+    Json.parse<Outcome>(json)
+    |> Result.toOption
+    |> Option.map(fun outcome -> StoredResult { outcome = outcome, reuse = ResultReuse.SameBuild })
 
 
 let storeOutcome(
@@ -285,25 +292,35 @@ let storeOutcome(
   safety: LanguageTools.PackageManager.Test.CacheSafety,
   outcome: Outcome)
   : Unit =
-  match Json.checkedSerialize<Outcome>(outcome) with
-  | Ok(json) ->
-    LanguageTools.PackageManager.Test.storeResult(resultKey(cache, testHash, safety), json)
-  // Not cached: the next run runs the test again.
+  let reuse =
+    match safety with
+    | Always -> ResultReuse.SameBuild
+    | AtStoreVersion -> ResultReuse.SameStore(cache.storeVersion)
+    | Never -> ResultReuse.DisplayOnly
+
+  match Json.checkedSerialize<StoredResult>(StoredResult { outcome = outcome, reuse = reuse }) with
+  | Ok(json) -> LanguageTools.PackageManager.Test.storeResult(resultKey(cache, testHash), json)
   | Error(_) -> ()
 
 
-/// The last result for this test on this branch, read without writing anything.
-/// A failed result is shown in views but is never reused by `dark test run`.
-let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Option<Summary> =
-  match cacheContext(branchId) with
-  | Some(cache) ->
-    storedOutcome(cache, testHash, LanguageTools.PackageManager.Test.CacheSafety.Always)
-    |> Option.map(summary)
-  | None -> None
+/// Reuse a pass only if the saved rule still matches the current analysis.
+let cachedPass(
+  cache: CacheContext,
+  testHash: LanguageTools.ProgramTypes.Hash,
+  safety: LanguageTools.PackageManager.Test.CacheSafety)
+  : Option<Outcome> =
+  LanguageTools.PackageManager.Test.storedResult(resultKey(cache, testHash))
+  |> Option.andThen(readStoredResult)
+  |> Option.andThen(fun run ->
+    match run.reuse, safety with
+    | SameBuild, Always when isPassed(run.outcome) -> Some(run.outcome)
+    | SameStore(version), AtStoreVersion
+      when version == cache.storeVersion && isPassed(run.outcome) ->
+      Some(run.outcome)
+    | _ -> None)
 
 
-/// <fn lastOutcome> for each of <param testHashes>, in order, for a listing: the cache key is
-/// worked out once (it looks up a type and hashes the runtime) and the results read in one go.
+/// Fetch the latest results for the whole listing in one read, including display-only runs.
 let lastOutcomes(
   branchId: Uuid,
   testHashes: List<LanguageTools.ProgramTypes.Hash>)
@@ -314,14 +331,18 @@ let lastOutcomes(
     match cacheContext(branchId) with
     | Some(cache) ->
       LanguageTools.PackageManager.Test.storedResults(
-        testHashes
-        |> List.map(fun h ->
-          resultKey(cache, h, LanguageTools.PackageManager.Test.CacheSafety.Always)))
+        testHashes |> List.map(fun h -> resultKey(cache, h)))
       |> List.map(fun stored ->
         stored
-        |> Option.andThen(fun json -> Json.parse<Outcome>(json) |> Result.toOption)
-        |> Option.map(summary))
+        |> Option.andThen(readStoredResult)
+        |> Option.map(fun run -> summary(run.outcome)))
     | None -> testHashes |> List.map(fun _ -> None)
+
+
+let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Option<Summary> =
+  lastOutcomes(branchId, [ testHash ])
+  |> List.head
+  |> Option.join
 
 
 /// Run <param test> now, ignoring the cache, and say how it went.
@@ -877,22 +898,16 @@ let finishTest(
   counts: Counts,
   finished: FinishedTest)
   : Counts =
-  if Bool.not(finished.wasCached) then
-    match cache, finished.outcome with
-    | _, RuntimeFailed(_) -> ()
-    | Some(context), _
-      when isCacheable(finished.test, finished.cacheSafe)
-           && (finished.cacheSafe == LanguageTools.PackageManager.Test.CacheSafety.Always
-               || isPassed(finished.outcome)) ->
-      storeOutcome(context, finished.test.hash, finished.cacheSafe, finished.outcome)
-    // never reused, so stored even from outside the runner: views show the latest failure
-    | Some(context), Failed(_) when mayCache(finished.test) ->
-      storeOutcome(
-        context,
-        finished.test.hash,
-        LanguageTools.PackageManager.Test.CacheSafety.Always,
-        finished.outcome)
-    | _ -> ()
+  match cache with
+  | Some(context) when Bool.not(finished.wasCached) ->
+    let safety =
+      if isPassed(finished.outcome) && isCacheable(finished.test, finished.cacheSafe) then
+        finished.cacheSafe
+      else
+        LanguageTools.PackageManager.Test.CacheSafety.Never
+
+    storeOutcome(context, finished.test.hash, safety, finished.outcome)
+  | _ -> ()
 
   let tests =
     reported(finished.name, finished.outcome)
@@ -955,11 +970,8 @@ let runSelected(
         None
       else
         match cache with
-        | Some(context) when mayCache(item.entity) ->
-          match storedOutcome(context, item.entity.hash, cacheSafe) with
-          | Some(outcome) when isPassed(outcome) && isCacheable(item.entity, cacheSafe) ->
-            Some(outcome)
-          | _ -> None
+        | Some(context) when isCacheable(item.entity, cacheSafe) ->
+          cachedPass(context, item.entity.hash, cacheSafe)
         | _ -> None
 
     match cachedResult with

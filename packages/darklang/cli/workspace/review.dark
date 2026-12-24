@@ -78,21 +78,6 @@ let reviewChangeMark(change: String): String =
   | _ -> Cli.UI.Colors.dimText(">")
 
 
-/// Match the item icons and colours on the item page.
-let reviewKindGlyph(kind: String): String =
-  let ink =
-    match String.toLowercase(kind) with
-    | "fn" -> Cli.UI.Colors.kindFn
-    | "function" -> Cli.UI.Colors.kindFn
-    | "type" -> Cli.UI.Colors.kindType
-    | "value" -> Cli.UI.Colors.kindValue
-    | "val" -> Cli.UI.Colors.kindValue
-    | "trait" -> Cli.UI.Colors.kindTrait
-    | _ -> Cli.UI.Colors.kindOther
-
-  Cli.UI.Colors.colorize(ink, changeIcon(kind))
-
-
 /// Dim the module path to emphasise the item name.
 let reviewName(name: String, focus: Cli.UI.Focus): String =
   let parts = String.split(name, ".")
@@ -229,6 +214,7 @@ let reviewOpened(state: State): State =
         other = other
         otherLines = []
         commit = None
+        find = None
         scroll = 0
         confirming = ReviewAsk.Nothing
         message = None
@@ -246,7 +232,7 @@ let reviewOpened(state: State): State =
 
 /// Load details for a conflict or commit. Changes already have their own diff.
 let reviewOtherLoaded(state: State, mode: ReviewMode): ReviewMode =
-  let blank = { mode with otherLines = [], commit = None }
+  let blank = { mode with otherLines = [], commit = None, find = None }
   match mode.other with
   | Some(OnConflict(i)) ->
     match List.getAt(mode.conflicts, i) with
@@ -256,7 +242,7 @@ let reviewOtherLoaded(state: State, mode: ReviewMode): ReviewMode =
     match List.getAt(mode.commits, i) with
     | Some(row) ->
       let view = commitViewOf(state.branchId, row.name)
-      { blank with commit = Some(view), otherLines = commitPageLines(view) }
+      { blank with commit = Some(view) }
     | None -> blank
   | None -> blank
 
@@ -387,54 +373,107 @@ let reviewClosed(state: State): State =
   withWorkspace(state, { state.onboarding.workspace with review = None })
 
 
+let reviewSelectedKey(mode: ReviewMode): Option<ReviewItemKey> =
+  List.getAt(mode.changes, mode.at) |> Option.map(reviewItemKey)
+
+
+/// The diff or test results may have moved the selected match off screen.
+let reviewPositionKept(state: State, before: ReviewMode, after: ReviewMode): ReviewMode =
+  if
+    before.failureView != ReviewFailureView.Closed
+    || before.scroll == 0 && Option.isNone(before.find)
+  then
+    after
+  else
+    let region = commitPane(withReview(state, after))
+    let page = reviewPane({ after with scroll = before.scroll })
+    let next =
+      match before.find with
+      | None -> page
+      | Some(find) -> panelFindReveal(page, panelFindRefreshed(page.lines, find), paneBody(region))
+
+    { after with find = next.find, scroll = paneScrolled(next, region, 0) }
+
+
+/// A shared test can still be listed after one of the changes it covers is discarded.
+/// Keep its result only if it covers the same set of diffs.
+let reviewResultsKept(before: ReviewMode, fresh: ReviewMode): ReviewMode =
+  let covered(mode: ReviewMode): Dict<String, Dict<ReviewItemKey, String>> =
+    mode.changes
+    |> listFlatMap(fun c -> List.map(c.tests, fun name -> (name, (reviewItemKey(c), c.diffText))))
+    |> List.groupBy(Tuple2.first)
+    |> Dict.fromEntries
+    |> Dict.map(fun(_, entries) -> List.map(entries, Tuple2.second) |> Dict.fromEntries)
+
+  if Dict.isEmpty(before.testResults) then
+    fresh
+  else
+    let old = covered(before)
+    let current = covered(fresh)
+    let kept = Dict.filter(before.testResults, fun(name, _) ->
+      match Dict.get(current, name) with
+      | None -> false
+      | Some(diffs) -> Dict.get(old, name) == Some(diffs))
+
+    reviewResults(fresh, kept)
+
+
+/// A new commit or conflict can push the row we're reading down the list.
+let reviewSelectionKept(state: State, mode: ReviewMode, fresh: ReviewMode): ReviewMode =
+  let picked = reviewSelectedKey(mode)
+  let at =
+    picked
+    |> Option.andThen(fun key ->
+      List.findFirstIndex(fresh.changes, fun c -> reviewItemKey(c) == key))
+    |> Option.withDefault(min(mode.at, max(0, List.length(fresh.changes) - 1)))
+
+  let kept =
+    reviewReveal(
+      { reviewResultsKept(mode, fresh) with
+          collapsed = mode.collapsed
+          pausedMessage = mode.pausedMessage },
+      at)
+
+  let newIndex(rows: List<BodyItem>, i: Int64, current: List<BodyItem>): Option<Int64> =
+    List.getAt(rows, i)
+    |> Option.andThen(fun row -> List.findFirstIndex(current, fun r -> r.name == row.name))
+
+  let other =
+    match mode.other with
+    | Some(OnCommit(i)) ->
+      newIndex(mode.commits, i, fresh.commits) |> Option.map(fun j -> ReviewOther.OnCommit(j))
+    | Some(OnConflict(i)) ->
+      newIndex(mode.conflicts, i, fresh.conflicts) |> Option.map(fun j -> ReviewOther.OnConflict(j))
+    | None -> None
+
+  match other with
+  | Some(OnCommit(_)) ->
+    // The commit hasn't changed. Keep the pages opened inside it.
+    let scroll = if mode.failureView == ReviewFailureView.Closed then mode.scroll else 0
+    { kept with
+        other = other
+        otherLines = []
+        commit = mode.commit
+        find = mode.find
+        scroll = scroll }
+  | Some(OnConflict(_)) ->
+    reviewPositionKept(state, mode, reviewOtherLoaded(state, { kept with other = other }))
+  | None when Option.isNone(picked) || Option.isSome(mode.other) -> kept
+  | None ->
+    let change = { kept with other = None, otherLines = [] }
+    if picked == reviewSelectedKey(change) then
+      reviewPositionKept(state, mode, change)
+    else
+      change
+
+
 /// Reload the draft, keeping the selected change if it still exists.
 let reviewRefreshed(state: State): State =
   match state.onboarding.workspace.review with
   | Some(mode) ->
-    let picked = List.getAt(mode.changes, mode.at) |> Option.map(reviewItemKey)
     let reopened = reviewOpened(state)
     match reopened.onboarding.workspace.review with
-    | Some(fresh) ->
-      let at =
-        picked
-        |> Option.andThen(fun key ->
-          List.findFirstIndex(fresh.changes, fun c -> reviewItemKey(c) == key))
-        |> Option.withDefault(min(mode.at, max(0, List.length(fresh.changes) - 1)))
-
-      // Keep the cursor at the same index if the refreshed list still has that row.
-      let other =
-        match mode.other with
-        | Some(OnCommit(i)) when i < List.length(fresh.commits) -> Some(ReviewOther.OnCommit(i))
-        | Some(OnConflict(i)) when i < List.length(fresh.conflicts) ->
-          Some(ReviewOther.OnConflict(i))
-        | _ -> if Option.isSome(picked) then None else fresh.other
-
-      // results stay, except for tests reaching a change whose code moved since they ran
-      let moved =
-        fresh.changes
-        |> List.filter(fun c ->
-          Bool.not(
-            List.any(mode.changes, fun was ->
-              reviewItemKey(was) == reviewItemKey(c) && was.diffText == c.diffText)))
-        |> List.map(fun c -> c.tests)
-        |> List.flatten
-
-      let still = reviewTestNames(fresh)
-      let results =
-        Dict.filter(mode.testResults, fun(name, _) ->
-          List.contains(still, name) && Bool.not(List.contains(moved, name)))
-
-      let kept =
-        reviewReveal(
-          { reviewResults(fresh, results) with
-              collapsed = mode.collapsed
-              pausedMessage = mode.pausedMessage
-              other = other },
-          at)
-
-      withWorkspace(
-        reopened,
-        { reopened.onboarding.workspace with review = Some(reviewOtherLoaded(reopened, kept)) })
+    | Some(fresh) -> withReview(reopened, reviewSelectionKept(reopened, mode, fresh))
     | None -> reopened
   | None -> state
 
@@ -493,6 +532,7 @@ let reviewPicked(state: State, mode: ReviewMode, at: Int64): State =
                 other = None
                 otherLines = []
                 commit = None
+                find = None
                 scroll = 0
                 confirming = ReviewAsk.Nothing }) })
 
@@ -564,9 +604,8 @@ let withReview(state: State, mode: ReviewMode): State =
 
 
 let reviewScrolled(state: State, mode: ReviewMode, by: Int64): State =
-  match commitShowing(state) with
-  | Some(_) -> commitScrolled(state, by)
-  | None -> withReview(state, { mode with scroll = max(0, mode.scroll + by) })
+  let scroll = paneScrolled(reviewPane(mode), commitPane(state), by)
+  withReview(state, { mode with scroll = scroll })
 
 
 /// Return the reviewed names for a partial commit. If all or none are reviewed, return an empty
@@ -725,21 +764,23 @@ let reviewAllDiscarded(state: State, mode: ReviewMode): State =
     treeReloaded(frontRebuilt(reviewRefreshed(onboardingLogged(state, [ said, "" ]))))
 
 
-/// Rerun the named tests without using cached results. Return None if the runner
-/// produces no JSON report.
-let testsRunJson(state: State, names: List<String>): Option<Packages.Test.RunJson> =
-  let (_ran, output) =
+/// Run the exact declarations selected by review or the open page. Name filters can also
+/// match unrelated modules, and an empty filter would run the entire store.
+let runWorkspaceTests(
+  branchId: Uuid,
+  selected:
+    List<
+      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
+  : Packages.Test.Counts =
+  let options = { Packages.Test.defaultRunOptions() with force = true, json = true, brief = true }
+  let ((counts, _), _) =
     captureOutputAnd(fun () ->
-      Registry.executeCommand(
-        "test",
-        classicState(state),
-        List.concat([ "run", "--json", "--force" ], names)))
+      LanguageTools.PackageManager.Test.withStoreSnapshot(
+        branchId,
+        Packages.Test.freshSeed(),
+        fun run -> Packages.Test.runCounted(run, branchId, options, selected)))
 
-  // Tests can print output before the JSON report.
-  String.split(output, "\n")
-  |> List.filter(fun l -> String.startsWith(l, "{"))
-  |> List.last
-  |> Option.andThen(fun line -> Json.parse<Packages.Test.RunJson>(line) |> Result.toOption)
+  counts
 
 
 /// Collect the affected test names without duplicates.
@@ -756,7 +797,10 @@ let reviewResults(
   mode: ReviewMode,
   results: Dict<String, List<Packages.Test.TestJson>>)
   : ReviewMode =
-  let latest = Dict.merge(mode.testResults, results)
+  let latest =
+    Dict.merge(mode.testResults, results)
+    |> Dict.filter(fun(_, cases) -> Bool.not(List.isEmpty(cases)))
+
   let changes =
     mode.changes
     |> List.map(fun c ->
@@ -780,8 +824,6 @@ let reviewTestsRun(state: State, mode: ReviewMode, names: List<String>): State =
   if List.isEmpty(targets) then
     note("No affected tests to run.")
   else
-    // Resolve test names before running. An empty filter runs every test, and a
-    // name can also match a module.
     match Packages.Test.touching(state.branchId, targets) with
     | Error(problem) -> note(problem)
     | Ok(items) ->
@@ -789,32 +831,77 @@ let reviewTestsRun(state: State, mode: ReviewMode, names: List<String>): State =
       if List.isEmpty(selected) then
         note("No live tests to run.")
       else
-        let options =
-          { Packages.Test.defaultRunOptions() with force = true, json = true, brief = true }
+        let named =
+          selected |> List.map(fun t -> (Packages.Test.fullPath(t), Packages.Test.shownName(t)))
 
-        let (counts, _) =
-          LanguageTools.PackageManager.Test.withStoreSnapshot(
-            state.branchId,
-            Packages.Test.freshSeed(),
-            fun run -> Packages.Test.runCounted(run, state.branchId, options, selected))
+        testsStarted(
+          withReview(state, { mode with note = "" }),
+          TestsFor.ReviewTests(named, mode.draftIds),
+          selected)
 
-        let rows = List.reverse(counts.results)
-        let results =
-          selected
-          |> List.map(fun item ->
-            let shown = Packages.Test.shownName(item)
-            let cases =
-              List.filter(rows, fun r ->
-                r.name == shown || String.startsWith(r.name, shown + " › "))
 
-            (Packages.Test.fullPath(item), cases))
-          |> Dict.fromEntries
+/// Keep the same case open if it still fails. Otherwise show the remaining failures.
+let reviewViewAfterRun(view: ReviewFailureView, next: ReviewMode): ReviewFailureView =
+  let remaining = reviewFailures(next)
+  let left(at: Int64): ReviewFailureView =
+    if List.isEmpty(remaining) then
+      ReviewFailureView.Closed
+    else
+      ReviewFailureView.Report(min(at, List.length(remaining) - 1))
 
-        let updated = reviewResults(mode, results)
-        if List.isEmpty(rows) then
-          withReview(state, { updated with note = "No test cases ran." })
+  match view with
+  | Closed -> ReviewFailureView.Closed
+  | Report(at) -> left(at)
+  | Inspect(item) ->
+    match Dict.get(next.testResults, item.testName) with
+    | None | Some([]) -> view
+    | Some(cases) ->
+      let failed = Review.failing(cases)
+      match failed with
+      | [] -> left(0)
+      | [first, ...] ->
+        let same =
+          List.findFirst(failed, fun r ->
+            Some(r.name) == Option.map(item.result, fun old -> old.name))
+
+        ReviewFailureView.Inspect({ item with result = Some(Option.withDefault(same, first)) })
+
+
+/// Results belong to the draft that was tested. The selection can change during a run.
+let reviewTestsFinished(
+  state: State,
+  names: List<(String * String)>,
+  draftIds: List<String>,
+  counts: Packages.Test.Counts)
+  : State =
+  let state = reviewSyncDraft(state)
+  match state.onboarding.workspace.review with
+  | None -> state
+  | Some(mode) when mode.draftIds != draftIds ->
+    withReview(state, { mode with note = "Draft changed while the tests ran. T runs them again." })
+  | Some(mode) ->
+    let rows = List.reverse(counts.results)
+    let results =
+      names
+      |> List.map(fun((path, shown)) ->
+        (
+          path,
+          List.filter(rows, fun r -> r.name == shown || String.startsWith(r.name, shown + " › "))))
+      |> Dict.fromEntries
+
+    if List.isEmpty(rows) then
+      withReview(state, { mode with note = "No test cases ran." })
+    else
+      let updated = reviewResults(mode, results)
+      let next =
+        if Option.isNone(mode.other) then
+          reviewPositionKept(state, mode, updated)
         else
-          withReview(state, updated)
+          updated
+
+      let view = reviewViewAfterRun(mode.failureView, next)
+      let scroll = if view == mode.failureView then next.scroll else 0
+      withReview(state, { next with failureView = view, scroll = scroll })
 
 
 let reviewFailureLines(label: String, messages: List<String>): List<String> =
@@ -873,7 +960,9 @@ let reviewFailuresToggled(state: State, mode: ReviewMode): State =
   else if mode.failureView != ReviewFailureView.Closed then
     withReview(state, { mode with failureView = ReviewFailureView.Closed, scroll = 0 })
   else if Bool.not(List.isEmpty(reviewFailures(mode))) then
-    withReview(state, { mode with failureView = ReviewFailureView.Report(0), scroll = 0 })
+    withReview(
+      state,
+      { mode with failureView = ReviewFailureView.Report(0), scroll = 0, find = None })
   else
     state
 
@@ -902,8 +991,12 @@ let handleReviewKey(
     None
   | Some(mode) ->
     let continue(st: State): Option<Step> = Some(Step.Continue(st))
-    match mode.message with
-    | Some(field) ->
+    match mode.find, mode.message with
+    | Some(find), _ ->
+      let press = Cli.UI.Widget.press(key, modifiers, keyChar)
+      let next = panelFindKey(reviewPane(mode), find, paneBody(commitPane(state)), press)
+      continue(withReview(state, { mode with scroll = next.scroll, find = next.find }))
+    | None, Some(field) ->
       // Enter submits the message and Esc returns to review.
       match key with
       | Enter ->
@@ -920,7 +1013,7 @@ let handleReviewKey(
                 Cli.UI.Widget.press(key, modifiers, keyChar)) with
         | Some(next) -> continue(withReview(state, { mode with message = Some(next) }))
         | None -> continue(state)
-    | None ->
+    | None, None ->
       if mode.confirming != ReviewAsk.Nothing then
         // Only y or Y confirms a discard.
         if mode.confirming == ReviewAsk.Keys || keyChar != Some("y") && keyChar != Some("Y") then
@@ -943,6 +1036,8 @@ let handleReviewKey(
         | _ when mode.failureView != ReviewFailureView.Closed ->
           continue(reviewFailureKey(state, mode, key, keyChar))
         | Escape -> continue(reviewClosed(state))
+        | _ when keyChar == Some("/") && paneSearchable(reviewPane(mode)) ->
+          continue(withReview(state, { mode with find = Some(emptyPanelFind) }))
         | _ when keyChar == Some("?") ->
           continue(withReview(state, { mode with confirming = ReviewAsk.Keys }))
         | _ when keyChar == Some("v") -> continue(reviewFailuresToggled(state, mode))
@@ -1040,12 +1135,18 @@ let reviewResized(state: State, region: Cli.UI.Layout.Region, wanted: Int64): St
     withWorkspace(state, { state.onboarding.workspace with reviewCols = Some(width) })
 
 
+let reviewChangeTitle(change: ReviewChange): String =
+  itemKindGlyph(change.kind)
+  + " "
+  + Cli.UI.Colors.boldText(change.name)
+  + "   "
+  + reviewChangeTag(change.change)
+  + Cli.UI.Colors.dimText(" " + String.toLowercase(change.kind))
+
+
 /// Show the selected diff, callers and tests.
-let reviewDetailLines(change: ReviewChange): List<String> =
-  reviewDetailsFor(change, ReviewFilter.AllChanges)
-
-
-let reviewDetailsFor(change: ReviewChange, filter: ReviewFilter): List<String> =
+let reviewChangeBody(change: ReviewChange, mode: ReviewMode): List<String> =
+  let filter = mode.filter
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let heading(label: String, n: Int64): String = sectionHeading(label) + dim(" · " + display(n))
   let isTest = change.kind == "test"
@@ -1075,39 +1176,44 @@ let reviewDetailsFor(change: ReviewChange, filter: ReviewFilter): List<String> =
       [ dim("  t  run this test") ]
     else if List.isEmpty(change.tests) then
       [ dim("  no tests reach it yet") ]
-    else if List.isEmpty(change.results) then
-      List.append(
-        change.tests |> List.map(fun n -> dim("  · ") + n),
-        dim("  not run yet · t runs them"))
     else
       let (failed, passed) = List.partition(change.results, fun r -> r.status != "passed")
-      (if filter == ReviewFilter.CodeOnly then failed else List.concat(failed, passed))
-      |> List.map(fun r ->
-        let label =
-          if isTest && r.name == change.name then
-            r.status
-          else if isTest then
-            String.stripPrefix(r.name, change.name + " › ") |> Option.withDefault(r.name)
-          else
-            r.name
+      let cases = if filter == ReviewFilter.CodeOnly then failed else List.concat(failed, passed)
+      let rows =
+        cases
+        |> listFlatMap(fun r ->
+          let label =
+            if isTest && r.name == change.name then
+              r.status
+            else if isTest then
+              String.stripPrefix(r.name, change.name + " › ") |> Option.withDefault(r.name)
+            else
+              r.name
 
-        if r.status == "passed" then
-          [ "  " + Cli.UI.Colors.success("✓") + " " + label ]
+          if r.status == "passed" then
+            [ "  " + Cli.UI.Colors.success("✓") + " " + label ]
+          else
+            reviewFailureLines(label, r.messages))
+
+      // Running a shared test from another change can leave part of this list untested.
+      let missing =
+        if isTest || filter == ReviewFilter.CodeOnly then
+          []
         else
-          reviewFailureLines(label, r.messages))
-      |> List.flatten
+          change.tests
+          |> List.filterMap(fun name ->
+            if Dict.containsKey(mode.testResults, name) then
+              None
+            else
+              Some(dim("  · ") + name))
+
+      if List.isEmpty(missing) then
+        rows
+      else
+        List.concat(rows, List.append(missing, dim("  not run yet · t runs them")))
 
   List.flatten(
-    [ [ reviewKindGlyph(change.kind)
-        + " "
-        + Cli.UI.Colors.boldText(change.name)
-        + "   "
-        + reviewChangeTag(change.change)
-        + dim(" " + String.toLowercase(change.kind))
-
-        "" ]
-
-      if change.followsOnly then
+    [ if change.followsOnly then
         List.concat(
           [ dim("Its source is as committed. It changed only to use the new version of")
             dim("something it calls.")
@@ -1249,7 +1355,7 @@ let reviewListRows(
         | UnderChange(_) -> ("     ", "")
         | Separate -> ("   ", "")
 
-      let prefix = indent + mark + reviewChangeMark(c.change) + " " + reviewKindGlyph(c.kind) + " "
+      let prefix = indent + mark + reviewChangeMark(c.change) + " " + itemKindGlyph(c.kind) + " "
       let leaf = Review.leafOf(c.name)
       let name = if picked then Cli.UI.Colors.boldText(leaf) else leaf
       let label = prefix + name + tail
@@ -1259,11 +1365,7 @@ let reviewListRows(
           reviewWithResult(label, traceNote("✗ " + display(failed)), listCols)
         else if
           Bool.not(List.isEmpty(c.results))
-          && List.all(c.tests, fun n ->
-            Dict.get(mode.testResults, n)
-            |> Option.withDefault([])
-            |> List.isEmpty
-            |> Bool.not)
+          && List.all(c.tests, fun n -> Dict.containsKey(mode.testResults, n))
         then
           reviewWithResult(label, Cli.UI.Colors.success("✓"), listCols)
         else
@@ -1393,7 +1495,9 @@ let reviewListFirst(
 /// Number of list rows that fit in <param region>.
 let reviewListShown(region: Cli.UI.Layout.Region, listRows: List<(String * Option<Int64>)>): Int64 =
   if reviewStacked(region) then
-    min(List.length(listRows), reviewStackedShown)
+    // Keep room for the pane header and at least two lines of the change.
+    let room = max(1, region.rows - reviewBodyRow - 1 - 5)
+    min(List.length(listRows), min(room, reviewStackedShown))
   else
     max(1, region.rows - reviewBodyRow)
 
@@ -1446,6 +1550,26 @@ let reviewDetailRegion(
         cols = max(10, region.cols - listCols - 4) }
 
 
+/// Build the right pane for the selected change, conflict or commit.
+let reviewPane(mode: ReviewMode): Peek =
+  let page(title: String, kind: String, lines: List<String>): Peek =
+    { newPage([], title, kind, panelLines(lines)) with scroll = mode.scroll, find = mode.find }
+
+  match mode.commit, mode.other, List.getAt(mode.changes, mode.at) with
+  | Some(view), _, _ -> commitDetail(view, mode.scroll, mode.find)
+  | None, Some(_), _ -> page("Conflict", "conflict", mode.otherLines)
+  | None, None, Some(change) ->
+    page(reviewChangeTitle(change), "change", reviewChangeBody(change, mode))
+  | _ ->
+    let message =
+      if List.isEmpty(mode.changes) then
+        "Nothing to review: everything is committed."
+      else
+        "Only tests changed. Press f to show them."
+
+    page("Uncommitted", "empty", [ Cli.UI.Colors.dimText(message) ])
+
+
 /// Draw the review below the workspace header.
 let renderReview(
   state: State,
@@ -1458,23 +1582,22 @@ let renderReview(
   let (window, _, pinned) = reviewWindow(state, mode, region)
   let shown = List.length(window)
   let detail = reviewDetailRegion(region, listCols, shown)
-  let rightLines =
-    match state.onboarding.workspace.edit, mode.other, List.getAt(mode.changes, mode.at) with
-    | Some(_), _, _ -> []
-    | None, _, _ when mode.confirming == ReviewAsk.Keys ->
-      reviewKeyRows()
-      |> List.map(fun((k, what)) ->
-        Frame.keyChip(k)
-        + (String.checkedRepeat(" ", max(1, 14 - String.displayWidth(k)))
-           |> Result.withDefault(" "))
-        + what)
-    | None, _, _ when mode.failureView != ReviewFailureView.Closed ->
-      reviewFailurePane(mode, detail)
-    | None, Some(_), _ -> mode.otherLines |> List.drop(mode.scroll)
-    | None, None, Some(change) -> reviewDetailsFor(change, mode.filter) |> List.drop(mode.scroll)
-    | None, None, None when Bool.not(List.isEmpty(mode.changes)) ->
-      [ dim("Only tests changed. Press f to show them.") ]
-    | None, None, None -> [ dim("Nothing to review: everything is committed.") ]
+  let right =
+    match state.onboarding.workspace.edit with
+    | Some(editing) -> renderEdit(editing, detail)
+    | None when mode.confirming == ReviewAsk.Keys ->
+      let keys =
+        reviewKeyRows()
+        |> List.map(fun((k, what)) ->
+          Frame.keyChip(k)
+          + (String.checkedRepeat(" ", max(1, 14 - String.displayWidth(k)))
+             |> Result.withDefault(" "))
+          + what)
+
+      shadedBlock(detail, backgroundShade, keys)
+    | None when mode.failureView != ReviewFailureView.Closed ->
+      shadedBlock(detail, backgroundShade, reviewFailurePane(mode, detail))
+    | None -> renderDetailPane(reviewPane(mode), detail)
 
   let keysHint = Frame.keyChip("?") + dim(" keys")
   List.flatten(
@@ -1509,15 +1632,7 @@ let renderReview(
         |> List.map(fun i -> Cli.UI.Layout.at(region, i, listCols + 1, rule))
         |> List.flatten
 
-      match state.onboarding.workspace.edit with
-      | Some(editing) -> renderEdit(editing, detail)
-      | None -> []
-
-      rightLines
-      |> List.take(detail.rows)
-      |> List.indexedMap(fun(i, line) ->
-        Cli.UI.Layout.at(detail, i, 0, Cli.Tui.Text.clipMarked(line, detail.cols)))
-      |> List.flatten ])
+      right ])
 
 
 /// Select the row under a click or scroll the details under the pointer.
@@ -1544,10 +1659,10 @@ let handleReviewMouse(
       Some(Step.Continue(reviewFailureKey(state, mode, Cli.Stdin.Key.Key.DownArrow, None)))
     | _, Report(_), _ when ev.button == Cli.Stdin.Mouse.Button.WheelUp ->
       Some(Step.Continue(reviewFailureKey(state, mode, Cli.Stdin.Key.Key.UpArrow, None)))
-    | _, _, Some((row, column))
+    | _, _, Some(_)
       when ev.button == Cli.Stdin.Mouse.Button.Left && Option.isSome(commitShowing(state)) ->
-      let target = commitTargetAt(state, detail.cols, mode.scroll + row, column)
-      Some(Step.Continue(commitPressed(state, target)))
+      commitShowing(state)
+      |> Option.map(fun view -> Step.Continue(commitPaneClick(state, view, detail, ev)))
     | Some((row, column)), _, _ ->
       match ev.button with
       | Left when column < listCols && row == 0 && pinned != "" ->
@@ -1626,7 +1741,9 @@ let reviewHints(state: State): String =
     |> Option.map(fun m -> m.confirming == ReviewAsk.Keys)
     |> Option.withDefault(false)
 
-  if view != ReviewFailureView.Closed then
+  if Option.isSome(review |> Option.andThen(fun m -> m.find)) then
+    paneFindHints()
+  else if view != ReviewFailureView.Closed then
     reviewFailureHints(view)
   else if typing then
     Frame.formatHints([ ("type", "the commit's message"), ("⏎", "commit"), ("esc", "back") ])

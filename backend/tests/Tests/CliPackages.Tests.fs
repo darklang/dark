@@ -495,6 +495,14 @@ let storeReadingPassesFollowTheStore =
           "1 test: 1 passed, 0 failed; 0 ran, 1 cached"
           "the store is the same, so its pass is reused"
         do! fn state "Tests.StoreRead.other" "(n: Int64) : Int64 = n"
+        do!
+          shows
+            state
+            [ "view"
+              "Darklang.LanguageTools.PackageManager.Function.get"
+              "--include-tests" ]
+            "✓ Tests.StoreRead.missingFnIsNone"
+            "the last pass stays visible after the store changes"
         let! line = summaryOf state [ "test"; "run"; "Tests.StoreRead" ]
         Expect.equal
           line
@@ -1731,9 +1739,12 @@ let workspaceShowsTests =
         evals
           state
           ((pageIn [ "Darklang"; "Stdlib"; "Float64" ])
-           + $"Stdlib.String.join(Darklang.Cli.Workspace.inspectPageLines(page, {fnItem}), \"\\n\")")
+           + $"Darklang.Cli.Workspace.inspectPage(page, {fnItem}) "
+           + "|> Stdlib.List.map(fun line -> line.links) |> Stdlib.List.flatten "
+           + "|> Stdlib.List.filter(fun link -> link.target.kind == \"test\") "
+           + "|> Stdlib.List.map(fun link -> Darklang.Cli.Workspace.refName(link.target))")
           "Darklang.Stdlib.Float64.Tests.ceiling"
-          "a function's page lists the tests that call it"
+          "a function's page links to the tests that call it"
     })
 
 

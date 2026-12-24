@@ -1,62 +1,77 @@
 module Darklang.Cli.SyntaxHighlighting
 
-/// Maps semantic token types to CLI colors.
-let tokenTypeToCliColor(tokenType: LanguageTools.SemanticTokens.TokenType): String =
+// Fixed foreground colours for source code on the workspace's dark background.
+val punctuation = "\e[38;2;253;125;116m"
+
+val bracket = "\e[38;2;255;220;70m"
+
+val comment = "\e[38;2;139;148;158m"
+
+val stringLiteral = "\e[38;2;166;215;254m"
+
+val functionName = "\e[38;2;254;166;93m"
+
+val variable = "\e[38;2;222;224;231m"
+
+val identifier = "\e[38;2;187;190;191m"
+
+
+let symbolColor(text: String): String =
+  match text with
+  | "\"" | "\"\"\"" | "'" | "$" -> stringLiteral
+  | "(" | ")" | "()" | "[" | "]" | "{" | "}" -> bracket
+  | "." -> identifier
+  | _ -> punctuation
+
+
+let tokenColor(tokenType: LanguageTools.SemanticTokens.TokenType, text: String): String =
   match tokenType with
-  | Symbol -> Cli.UI.Colors.blue
-  | Keyword -> Cli.UI.Colors.magenta
-  | ModuleName -> Cli.UI.Colors.brightBlack
-  | TypeName -> Cli.UI.Colors.brightBlue
-  | Operator -> Cli.UI.Colors.brightMagenta
-  | String -> Cli.UI.Colors.stringColor
-  | EscapeSequence -> Cli.UI.Colors.brightYellow
-  | Number -> Cli.UI.Colors.numberColor
-  | ParameterName -> Cli.UI.Colors.brightBlue
-  | VariableName -> Cli.UI.Colors.white
-  | FunctionName -> Cli.UI.Colors.brightBlue
-  | Comment -> Cli.UI.Colors.commentColor
-  | TypeParameter -> Cli.UI.Colors.magenta
-  | EnumMember -> Cli.UI.Colors.magenta
-  | Property -> Cli.UI.Colors.white
-  | Method -> Cli.UI.Colors.blue
-  | RegularExpression -> Cli.UI.Colors.stringColor
+  | Symbol -> symbolColor(text)
+  | Keyword when List.contains([ "match", "with", "if", "then", "else" ], text) ->
+    "\e[38;2;196;136;191m"
+  | Keyword | Operator -> punctuation
+  | ModuleName | TypeName | TypeParameter -> "\e[38;2;187;166;243m"
+  | EnumMember -> identifier
+  | FunctionName | Method -> functionName
+  | ParameterName | VariableName | Property -> variable
+  | String | RegularExpression -> stringLiteral
+  | EscapeSequence | Number -> "\e[38;2;122;193;253m"
+  | Comment -> comment
 
 
-/// Highlights one line by inserting color codes at token boundaries.
+/// The parser omits comments and some punctuation, including call parentheses.
+/// Look for comments only in gaps between tokens so URLs and raw strings keep their colour.
+let highlightGap(text: String): String =
+  let symbols(s: String): String =
+    let trimmed = String.trim(s)
+    if trimmed == "" then s else Cli.UI.Colors.colorize(symbolColor(trimmed), s)
+
+  match String.indexOf(text, "//") with
+  | None -> symbols(text)
+  | Some(at) ->
+    symbols(String.first(text, at)) + Cli.UI.Colors.colorize(comment, String.dropFirst(text, at))
+
+
+/// Paint sorted token ranges once, keeping every source character at its original offset.
 let highlightLine(
   line: String,
   lineTokens: List<LanguageTools.SemanticTokens.SemanticToken>)
   : String =
-  let insertions =
-    lineTokens
-    |> List.map(fun token ->
-      [ (token.range.start.column, tokenTypeToCliColor(token.tokenType))
-        (token.range.end_.column, Cli.UI.Colors.reset) ])
-    |> List.flatten
-    // stable sort keeps a token's end before the next token's start at a shared
-    // column, so adjacent tokens render as `…reset<next-color>…`
-    |> List.sortBy(fun((pos, _)) -> pos)
-
-  // Built left to right from slices of the line as it came, so each piece is cut once rather than
-  // the growing line being measured and split again per insertion. A position outside the line is
-  // dropped.
   let length = String.length(line)
   let (built, upTo) =
-    insertions
-    |> List.fold(("", 0), fun((out, prev), (pos, colorCode)) ->
-      if pos >= prev && pos <= length then
-        let piece = String.slice(line, prev, pos) |> Result.withDefault("")
-        (out + piece + colorCode, pos)
+    lineTokens
+    |> List.fold(("", 0), fun((out, prev), token) ->
+      let start = max(prev, token.range.start.column)
+      let finish = min(length, token.range.end_.column)
+      if finish <= start then
+        (out, prev)
       else
-        (out, prev))
+        let gap = String.slice(line, prev, start) |> Result.withDefault("")
+        let text = String.slice(line, start, finish) |> Result.withDefault("")
+        let color = tokenColor(token.tokenType, text)
+        (out + highlightGap(gap) + Cli.UI.Colors.colorize(color, text), finish))
 
-  let highlighted = built + String.dropFirst(line, upTo)
-
-  // Close every line with a reset. Overlapping tokens (a Symbol range inside a String range) can leave a
-  // color opened but not closed at line end, which then bleeds into whatever prints next. This kills the
-  // bleed; it doesn't fix the overlap itself (that needs token de-overlap) — the token colors within the
-  // line are still whatever the overlap produced.
-  highlighted + Cli.UI.Colors.reset
+  built + highlightGap(String.dropFirst(line, upTo))
 
 
 /// Splits a token that spans multiple rows into one single-line token per row it
@@ -118,6 +133,8 @@ let applyTokenColors(
   |> List.indexedMap(fun(lineIndex, line) ->
     match Dict.get(byRow, lineIndex) with
     | Some(lineTokens) -> highlightLine(line, lineTokens)
+    | None when String.startsWith(String.trimStart(line), "//") ->
+      Cli.UI.Colors.colorize(comment, line)
     | None -> line)
   |> String.join("\n")
 

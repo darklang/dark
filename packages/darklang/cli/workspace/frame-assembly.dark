@@ -4,6 +4,44 @@
 /// Part of `Darklang.Cli.Workspace`.
 module Darklang.Cli.Workspace
 
+/// Space for the settings and help icons.
+let headerIconCols(state: State): Int64 =
+  if columnHasSearch(state) then 10 else 0
+
+
+let branchButtonShown(state: State): Bool =
+  let w = state.onboarding.workspace
+  columnHasSearch(state)
+  && state.onboarding.confirm == ""
+  && Option.isNone(w.dialog)
+  && Option.isNone(w.browser)
+  && Option.isNone(w.palette)
+  && Option.isNone(w.review)
+  && Option.isNone(w.edit)
+  && Option.isNone(w.form)
+  && Option.isNone(w.settings)
+  && Option.isNone(w.help)
+  && Bool.not(w.searching)
+
+
+/// The leading space aligns the branch name with the package tabs.
+let uxBranchLabel(state: State, width: Int64): String =
+  let room = width - headerIconCols(state) - 4
+  let name = state.scmStatus.branchName
+  if branchButtonShown(state) then
+    let open = state.onboarding.workspace.left == LeftTab.BranchesTab && treeHasFocus(state)
+    " " + Cli.Tui.Text.clipMarked(name, max(1, room - 5)) + (if open then " ▴ " else " ▾ ")
+  else
+    Cli.Tui.Text.clipMarked(name, max(1, room - 2))
+
+
+let onBranchButton(state: State, ev: Cli.Stdin.Mouse.Event, width: Int64): Bool =
+  ev.row == 0
+  && ev.column >= 1
+  && branchButtonShown(state)
+  && ev.column <= String.displayWidth(uxBranchLabel(state, width))
+
+
 let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
   // Clamp to sane minimums - mid-resize the terminal reports 0/tiny sizes; without this the region math
   // goes negative and the whole view crashes back to the prompt. A safe default renders one off frame; the
@@ -41,20 +79,28 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
     // measured in columns, not graphemes: `⚠` is one grapheme and would otherwise right-align
     // past the edge of the row.
     let dim(s: String): String = Cli.UI.Colors.dimText(s)
-    let branchStyled = Cli.UI.Colors.colorize(Cli.UI.Colors.bold + Cli.UI.Colors.purple, branch)
+    let button = branchButtonShown(state)
+    let inset = if button then " " else "  "
+
+    let style =
+      if button then
+        Cli.UI.Colors.bold + Cli.UI.Colors.purpleBg + Cli.UI.Colors.brightWhite
+      else
+        Cli.UI.Colors.bold + Cli.UI.Colors.purple
+
+    let branchOnly = inset + Cli.UI.Colors.colorize(style, branch)
+    let branchOnlyPlain = inset + branch
 
     // Drop the instance name first on narrow terminals.
-    let wherePlain = "    " + state.instanceName
-    let fullLeftPlain = "  " + branch + wherePlain
-    let fullLeft = "  " + branchStyled + dim(wherePlain)
-    let branchOnlyPlain = "  " + branch
-    let branchOnly = "  " + branchStyled
+    let wherePlain = (if button then "  " else "    ") + state.instanceName
+    let fullLeftPlain = branchOnlyPlain + wherePlain
+    let fullLeft = branchOnly + dim(wherePlain)
 
     // Narrow terminals drop whole segments in priority order rather than letting the row
     // overwrite itself: the instance goes first, then the glance; the branch survives as long
     // as anything does.
     // Reserve space for settings and help when search moves to the packages column.
-    let iconRoom = if columnHasSearch(state) then 10 else 0
+    let iconRoom = headerIconCols(state)
     let fits(l: String, rt: String): Bool =
       String.displayWidth(l) + String.displayWidth(rt) + 4 + iconRoom <= r.cols
 
@@ -93,33 +139,28 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
 
   let hints = Cli.UI.Layout.fixedSize(1, fun r ->
     let h = Frame.fitFormatted(onboardingHints(state), r.cols)
-    let bad =
-      match state.messageKind with
-      | Succeeded -> false
-      | Refused -> true
-      | Failed -> true
-
-    let toastPlain =
-      if state.message == "" then
-        ""
+    let (toastPlain, style) =
+      if state.message != "" then
+        match state.messageKind with
+        | Succeeded -> (" ✓ " + state.message + " ", Cli.UI.Colors.greenBg + Cli.UI.Colors.black)
+        | Refused | Failed ->
+          (" ✗ " + state.message + " ", Cli.UI.Colors.pinkBg + Cli.UI.Colors.black)
       else
-        (if bad then " ✗ " else " ✓ ") + state.message + " "
+        match state.testRun with
+        | Some(run) when run.ticks > 0 ->
+          let progress = testRunText(run, DateTime.__monotonicMilliseconds())
+          (" " + progress + " ", Cli.UI.Colors.cyan)
+        | _ -> ("", "")
 
     let toastWidth = String.displayWidth(toastPlain)
     let toast =
       if toastPlain == "" then
         []
       else
-        let colored =
-          Cli.UI.Colors.colorize(
-            (if bad then Cli.UI.Colors.pinkBg else Cli.UI.Colors.greenBg) + Cli.UI.Colors.black,
-            toastPlain)
-
+        let colored = Cli.UI.Colors.colorize(style, toastPlain)
         Cli.UI.Layout.at(r, 0, max(0, r.cols - toastWidth - 1), colored)
 
-    // Clip the hints to stop short of the toast rather than letting the toast overwrite them. Canvas lets a
-    // later span truncate an earlier one, but that leaves the two abutting with no gap on a long hint row,
-    // which reads as a collision rather than two things sharing a line.
+    // Leave a gap between the shortcuts and the status message.
     let hintRoom = if toastPlain == "" then r.cols else max(0, r.cols - toastWidth - 8)
 
     // An ellipsis where the row was cut, so a hint list that lost its tail reads as truncated rather than
@@ -135,13 +176,16 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
   Cli.UI.Layout.vstack(screen, [ context, body, hints ])
 
 
+let frameTooSmall(size: Cli.Tui.Size): Bool =
+  size.width >= 24 && size.width < 56 || size.height >= 8 && size.height < 12
+
+
 /// Render the workspace. Below a usable size, show an explicit "too small" hint instead of a garbled frame
 /// (per the TUI rule: degrade with a message, never render garbage). A real 0/tiny size mid-resize still falls
 /// through to renderFull's clamp, which draws one safe frame until the next keypress.
 let viewAtSize(state: State, size: Cli.Tui.Size): Cli.Tui.View =
-  let tooSmall = size.width >= 24 && size.width < 56 || size.height >= 8 && size.height < 12
   let spans =
-    if tooSmall then
+    if frameTooSmall(size) then
       // Two lines, because one would be 44 columns wide and the guard fires from 24. The canvas clips at the
       // width, and the tail is the size you need, which is the only thing the message is for. Both lines fit
       // in 24.

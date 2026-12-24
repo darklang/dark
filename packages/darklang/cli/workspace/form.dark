@@ -43,6 +43,18 @@ let formOpened(kind: FormKind, inModule: String): DeclarationForm =
       leaving = false }
 
 
+let formStarted(state: State, kind: FormKind): State =
+  let w = state.onboarding.workspace
+  withWorkspace(
+    focusPane(state, PaneFocus.Prompt),
+    { w with
+        form = Some(formOpened(kind, w.inModule))
+        completions = []
+        searching = false
+        help = None
+        settings = None })
+
+
 /// Has the user changed the initial form?
 let formTouched(form: DeclarationForm): Bool =
   let name = form.name.text
@@ -250,7 +262,7 @@ let formCreate(state: State, form: DeclarationForm): State =
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let done(st: State, lines: List<String>): State =
     let closed = withWorkspace(st, { st.onboarding.workspace with form = None })
-    treeReloaded(onboardingLogged(closed, List.append(lines, "")))
+    treeReloaded(onboardingLogged(revealOutput(closed), List.append(lines, "")))
 
   match formSource(form, leaf) with
   | Error(why) -> staying(why)
@@ -520,13 +532,14 @@ let formTop(form: DeclarationForm, inner: Cli.UI.Layout.Region, promptRow: Int64
 let renderForm(
   form: DeclarationForm,
   inner: Cli.UI.Layout.Region,
-  promptRow: Int64)
+  promptRow: Int64,
+  focus: Cli.UI.Focus)
   : List<Cli.UI.Layout.Span> =
   let top = formTop(form, inner, promptRow)
   // Preserve the scrollback above the form.
   let from = max(0, top - 1)
   let under = { inner with top = inner.top + from, rows = max(0, inner.rows - from) }
-  let cursor = formCursor(form)
+  let cursor = if focus == Cli.UI.Focus.Focused then formCursor(form) else None
   let lines =
     formRows(form)
     |> List.indexedMap(fun(r, pieces) ->
@@ -784,6 +797,15 @@ let handleFormKey(
                   Cli.UI.Widget.press(key, modifiers, keyChar)) with
           | Some(next) -> keep(formWithField({ form with err = "" }, slot, next))
           | None -> Step.Continue(state)
+
+
+let handleFormClick(state: State, ev: Cli.Stdin.Mouse.Event, body: Cli.UI.Layout.Region): State =
+  let (_, inner) = onboardingPanes(state, body)
+  match state.onboarding.workspace.form, cellIn(inner, ev) with
+  | Some(form), Some((row, column)) ->
+    let (_, prompt) = promptLayout(state, paneLayout(state, body.cols), inner)
+    clickForm(helpClosed(state), form, row - formTop(form, inner, prompt), column)
+  | _ -> state
 
 
 /// Focus the clicked field or the nearest preceding one on the same row. Clicking a type shape

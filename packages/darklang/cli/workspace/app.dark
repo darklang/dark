@@ -103,10 +103,12 @@ let component(): Component.Component<State> =
         (fun(state, key, modifiers, keyChar) ->
            onKey(lateOutputLogged(state), key, modifiers, keyChar))
       onMouse = (fun(state, ev, notches) -> onMouse(state, ev, notches))
-      // Choose the idle timeout for the active task. Every tick also checks the server log.
+      // Choose the idle timeout for the active task.
       tickMs =
         (fun state ->
-           if state.ux == Ux.Tour && state.onboarding.ai.running then
+           if Option.isSome(state.testRun) then
+             Some(testsTickMs)
+           else if state.ux == Ux.Tour && state.onboarding.ai.running then
              Some(aiTickMs)
            else if state.ux == Ux.Workspace && watchingProcesses(state) then
              Some(1000)
@@ -126,8 +128,17 @@ let component(): Component.Component<State> =
              None)
       onTick =
         (fun state ->
-           let state = lateOutputLogged(servingTick(state))
-           if state.ux == Ux.Workspace then
+           let state = testsTick(state)
+           // Poll the store about once a second while the spinner animates.
+           let spinning =
+             match state.testRun with
+             | Some(run) -> Int64.checkedMod(run.ticks, testsTicksPerRefresh) != Ok(0)
+             | None -> false
+
+           let state = if spinning then state else lateOutputLogged(servingTick(state))
+           if spinning then
+             searchTick(state)
+           else if state.ux == Ux.Workspace then
              match state.onboarding.workspace.browser with
              | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
              | _ -> runsTick(searchTick(reviewSyncDraft(state)))
@@ -173,6 +184,7 @@ let initialStateFrom(
       instanceName = instanceName
       message = ""
       messageKind = MessageKind.Succeeded
+      testRun = None
       scmStatus = scmStatusFrom(branchId, draft)
       repl = emptyRepl()
       ux = Ux.Workspace

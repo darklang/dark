@@ -30,7 +30,7 @@ let rendered(
 test promptSurvivesResizeAndPages =
   let start = opened()
   let page = Cli.Workspace.showKeys(start)
-  let console = Cli.Workspace.helpPageFocused(page, Cli.Workspace.Keys.Away)
+  let console = Cli.Workspace.focusPane(page, Cli.Workspace.PaneFocus.Prompt)
   let check(w: Int64, h: Int64): Test.Result =
     let rows = rendered(console, w, h)
     let prompt = List.getAt(rows, h - 3) |> Option.withDefault("")
@@ -188,7 +188,7 @@ test explorerIsOnDemand =
   Test.all(
     [ String.contains(page(tree), "branches ^b") |> Test.equal(true)
       String.contains(page(tree), "╯") |> Test.equal(true)
-      closed.onboarding.tree.focused |> Test.equal(false)
+      Cli.Workspace.treeHasFocus(closed) |> Test.equal(false)
       page(closed) |> Test.equal(page(start)) ])
 
 
@@ -203,18 +203,15 @@ test transcriptKeepsTraceTarget =
     List.findFirstIndex(rows, fun r -> String.contains(r, "abcdef12"))
     |> Option.withDefault(0)
 
-  let body = Cli.Workspace.bodyArea(ran, Cli.Workspace.onboardingRegion(size))
+  let clicked =
+    Workspace.mouseIn(ran, size, Cli.Stdin.Mouse.Button.Left, trace, 12)
+
   let cleared = press(ran, Cli.Stdin.Key.Key.None, Some("clear\n"))
   Test.all(
     [ String.contains(page, "❯ 20 + 22") |> Test.equal(true)
-
       String.contains(page, "┃   42") |> Test.equal(true)
-
-      Cli.Workspace.traceClicked(ran, body, Workspace.leftClick(trace, 12))
-      |> Test.equal(Some("abcdef12"))
-
+      Cli.Workspace.traceShown(clicked) |> Test.equal(Some("abcdef12"))
       ran.onboarding.log |> Test.equal(log)
-
       Cli.Workspace.experimentHome(cleared) |> Test.equal(true) ])
 
 

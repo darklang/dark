@@ -64,15 +64,7 @@ let selectionPane(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): 
   | _ ->
     let body = bodyArea(state, screen)
     let (tree, inner) = onboardingPanes(state, body)
-    let panel =
-      if
-        state.ux == Ux.Workspace
-        && (panelUp(state) || Option.isSome(state.onboarding.workspace.help))
-      then
-        [ panelRegion(state, body) ]
-      else
-        []
-
+    let panel = if panelVisible(state, body.cols) then [ panelRegion(state, body) ] else []
     firstHolding(List.flatten([ panel, List.filterMap([ tree ], fun r -> r), [ inner ] ]))
 
 

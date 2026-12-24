@@ -37,24 +37,6 @@ let isExperiment(state: State): Bool =
   state.ux == Ux.Workspace && state.onboarding.workspace.layout == ScreenLayout.Experiment
 
 
-/// Keep the status and input accessible even when a page fills the width.
-let panelBody(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  if Bool.not(isExperiment(state)) then
-    body
-  else
-    let above = { body with rows = max(0, body.rows - 3) }
-    let (tree, inner) = onboardingPanes(state, body)
-    // A stacked page should leave the navigation column available.
-    if
-      body.cols < peekStackCols
-      && Option.isSome(tree)
-      && state.onboarding.workspace.panelWidth == PanelWidth.Side
-    then
-      { above with left = inner.left - 1, cols = inner.cols + 2 }
-    else
-      above
-
-
 /// The experiment uses terminal colors and text glyphs so every action is legible in monochrome.
 val experimentHighlight = "\e[48;2;67;46;81m"
 
@@ -94,7 +76,7 @@ let experimentIdle(state: State): Bool =
   let o = state.onboarding
   let s = o.workspace
   o.confirm == ""
-  && Bool.not(o.tree.focused || s.searching)
+  && Bool.not(treeHasFocus(state) || s.searching)
   && Option.isNone(s.form)
   && Option.isNone(s.edit)
   && Option.isNone(s.review)
@@ -340,12 +322,7 @@ let renderExperimentStart(state: State, inner: Cli.UI.Layout.Region): List<Cli.U
 let experimentConsoleFocused(state: State): Bool =
   let o = state.onboarding
   let s = o.workspace
-  let pageFocused =
-    s.help
-    |> Option.map(fun p -> p.focused)
-    |> Option.withDefault(false)
-
-  Bool.not(o.tree.focused || s.searching || pageFocused) && Option.isNone(s.settings)
+  o.focus == PaneFocus.Prompt && Bool.not(s.searching) && Option.isNone(s.settings)
 
 
 /// A position indicator for the current input destination, independent of color.
@@ -358,11 +335,11 @@ let experimentFocus(state: State): String =
     "Search"
   else if Option.isSome(s.settings) then
     "Settings"
-  else if o.tree.focused then
+  else if treeHasFocus(state) then
     if s.left == LeftTab.BranchesTab then "Branches" else "Packages"
   else
     match s.help with
-    | Some(page) when page.focused -> page.name
+    | Some(page) when rightHasFocus(state) -> page.name
     | _ -> "Console"
 
 
@@ -390,10 +367,13 @@ let experimentTranscript(line: String, cols: Int64): List<String> =
     wrapRow(cols - 3, line) |> List.map(fun part -> experimentInk(tint, " ┃ ") + part)
 
 
-let renderExperimentPrompt(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+let renderExperimentPrompt(
+  state: State,
+  inner: Cli.UI.Layout.Region,
+  shown: List<String>,
+  promptRow: Int64)
+  : List<Cli.UI.Layout.Span> =
   let o = state.onboarding
-  let (_tree, inner) = onboardingPanes(state, region)
-  let (shown, guide, prompt) = onboardingLayout(state, inner)
   let active = experimentConsoleFocused(state)
   let home = experimentHome(state)
   let field =
@@ -423,7 +403,11 @@ let renderExperimentPrompt(state: State, region: Cli.UI.Layout.Region): List<Cli
       |> List.flatten
 
   let box =
-    { inner with top = inner.top + guide, left = inner.left - 2, rows = 3, cols = inner.cols + 4 }
+    { inner with
+        top = inner.top + promptRow - 1
+        left = inner.left - 2
+        rows = 3
+        cols = inner.cols + 4 }
 
   let tint = if active then experimentPink else experimentMuted
   let edge(text: String): String = experimentInk(tint, text)
@@ -528,7 +512,7 @@ let experimentClick(
     else
       match experimentStart(state, inner)
             |> List.findFirst(fun((r, _)) -> Option.isSome(cellIn(r, ev))) with
-      | Some((_, action)) -> paletteDone(treeFocused(state, Keys.Away), action)
+      | Some((_, action)) -> paletteDone(focusPane(state, PaneFocus.Prompt), action)
       | None ->
         match experimentOpenPages(state, inner)
               |> List.findFirst(fun((r, _, _)) -> Option.isSome(cellIn(r, ev))) with
@@ -619,7 +603,7 @@ let experimentHints(state: State): String =
       [ ("type", "to search")
         ("↑↓", "choose")
         ("Enter", if Option.isSome(s.edit) then "insert" else "open") ])
-  else if o.tree.focused && s.left == LeftTab.PackagesTab then
+  else if treeHasFocus(state) && s.left == LeftTab.PackagesTab then
     Frame.formatHints(
       [ ("↑↓", "move"), ("Enter", "open"), ("←→", "fold / expand"), ("Tab", "insert name") ])
   else if
@@ -627,7 +611,7 @@ let experimentHints(state: State): String =
     || Option.isSome(s.review)
     || Option.isSome(s.settings)
     || Option.isSome(s.help)
-    || o.tree.focused
+    || treeHasFocus(state)
   then
     pageHints(state)
   else if experimentHome(state) && o.field.text == "" then
@@ -817,4 +801,4 @@ let renderExperimentForm(
         0,
         experimentInk(experimentMuted, Cli.Tui.Text.clipMarked(guide, inner.cols)))
 
-      renderForm(form, inner, prompt) ])
+      renderForm(form, inner, prompt, Cli.UI.Focus.Focused) ])

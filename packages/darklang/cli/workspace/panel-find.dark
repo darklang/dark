@@ -1,0 +1,175 @@
+/// Find text on the open page. Match positions are in the original lines so
+/// wrapping, syntax highlighting and links all use the same character offsets.
+module Darklang.Cli.Workspace
+
+let activePanelFind(state: State): Option<(Peek * PanelFind)> =
+  match state.peek with
+  | Some(page) when panelUp(state) -> page.find |> Option.map(fun find -> (page, find))
+  | _ -> None
+
+
+let panelFindMatches(lines: List<PanelLine>, query: String): List<(Int64 * Int64)> =
+  if query == "" then
+    []
+  else
+    // Like grep, a lowercase query matches any case.
+    let ignoreCase = String.toLowercase(query) == query
+    let size = String.length(query)
+    lines
+    |> List.indexedMap(fun(i, line) ->
+      let plain = Cli.Tui.Text.stripSgr(line.text)
+      let scan(rest: String, offset: Int64, found: List<(Int64 * Int64)>): List<(Int64 * Int64)> =
+        match String.indexOf(rest, query) with
+        | None -> List.reverse(found)
+        | Some(at) ->
+          let next = at + size
+          scan(String.dropFirst(rest, next), offset + next, List.prepend(found, (i, offset + at)))
+
+      scan((if ignoreCase then String.toLowercase(plain) else plain), 0, []))
+    |> List.flatten
+
+
+/// A refresh can move or remove matches while the search field is open.
+/// Keep the selected match if it still exists, otherwise keep its place in the list.
+let panelFindRefreshed(lines: List<PanelLine>, find: PanelFind): PanelFind =
+  let matches = panelFindMatches(lines, find.field.text)
+  let at =
+    List.getAt(find.matches, find.at)
+    |> Option.andThen(fun hit -> List.findFirstIndex(matches, fun m -> m == hit))
+    |> Option.withDefault(max(0, min(find.at, List.length(matches) - 1)))
+
+  { find with matches = matches, at = at }
+
+
+/// Paint from right to left so adding styles never moves a later match.
+/// Keep the original lines for link lookup, copying and closing the search.
+let panelFindPaint(page: Peek, find: PanelFind): Peek =
+  let current = List.getAt(find.matches, find.at)
+  let size = String.length(find.field.text)
+  let grouped = List.groupBy(find.matches, fun pair -> Tuple2.first(pair)) |> Dict.fromList
+  let lines =
+    page.lines
+    |> List.indexedMap(fun(i, line) ->
+      match Dict.get(grouped, i) with
+      | None -> line
+      | Some(hits) ->
+        let text =
+          List.reverse(hits)
+          |> List.fold(line.text, fun(text, hit) ->
+            let (before, rest, color) = splitStyled(text, Tuple2.second(hit))
+            let (picked, after, last) = splitStyled(rest, size)
+            let resume = if last == "" then color else last
+
+            let style =
+              if current == Some(hit) then
+                Cli.UI.Colors.selection
+              else
+                Cli.UI.Colors.completionSelection
+
+            before + Cli.UI.Colors.colorize(style, Cli.Tui.Text.stripSgr(picked)) + resume + after)
+
+        { line with text = text })
+
+  { page with lines = lines }
+
+
+let panelFindBar(find: PanelFind, width: Int64, label: String): String =
+  let count = List.length(find.matches)
+  let status =
+    if find.field.text == "" then
+      "Find in " + label
+    else if count == 0 then
+      "No matches"
+    else
+      display(find.at + 1) + " of " + display(count)
+
+  let room = max(1, width - String.length(status) - 4)
+  "/ "
+  + Cli.Tui.Text.fitToWidth(Cli.UI.TextField.renderInline(find.field, room), room)
+  + "  "
+  + Cli.UI.Colors.dimText(status)
+
+
+/// Reveal the selected occurrence, including one on a continuation row.
+let panelFindReveal(page: Peek, find: PanelFind, region: Cli.UI.Layout.Region): Peek =
+  let next = { page with find = Some(find) }
+  match List.getAt(find.matches, find.at) with
+  | None -> next
+  | Some((i, column)) ->
+    let above = { page with lines = List.take(page.lines, i) }
+    let first = List.length(panelRowsAt(above, region.cols))
+    let within =
+      List.getAt(page.lines, i)
+      |> Option.andThen(fun line ->
+        panelLineRows(page.kind, region.cols, line)
+        |> List.findFirstIndex(fun((text, offset)) ->
+          offset + String.length(Cli.Tui.Text.stripSgr(text)) > column))
+      |> Option.withDefault(0)
+
+    let row = first + within
+    let height = max(1, paneContentRows(page, region))
+    if row >= page.scroll && row < page.scroll + height then
+      next
+    else
+      { next with scroll = max(0, row - height / 3) }
+
+
+let panelFindKey(
+  page: Peek,
+  find: PanelFind,
+  region: Cli.UI.Layout.Region,
+  press: Cli.UI.Widget.KeyPress)
+  : Peek =
+  let close = { page with find = None }
+  let reveal(f: PanelFind): Peek = panelFindReveal(page, f, region)
+  match press.key with
+  | Escape -> close
+  | F when press.modifiers.ctrl -> close
+  | Enter | UpArrow | DownArrow ->
+    let count = List.length(find.matches)
+    if count == 0 then
+      page
+    else
+      let backwards =
+        press.key == Cli.Stdin.Key.Key.UpArrow
+        || press.key == Cli.Stdin.Key.Key.Enter && press.modifiers.shift
+
+      let by = if backwards then 0 - 1 else 1
+      let at = Int64.checkedMod(find.at + by, count) |> Result.withDefault(0)
+      reveal({ find with at = at })
+  | _ ->
+    match Cli.UI.TextField.handleTextKey(find.field, press) with
+    | None -> page
+    | Some(field) when field.text == find.field.text ->
+      { page with find = Some({ find with field = field }) }
+    | Some(field) ->
+      reveal(
+        PanelFind { field = field, matches = panelFindMatches(page.lines, field.text), at = 0 })
+
+
+val emptyPanelFind = PanelFind { field = Cli.UI.TextField.empty, matches = [], at = 0 }
+
+
+let paneFindHints(): String =
+  Frame.formatHints([ ("⏎", "next"), ("shift+⏎", "previous"), ("↑↓", "matches"), ("esc", "close") ])
+
+
+let paneSearchable(page: Peek): Bool =
+  List.contains(
+    [ "module", "fn", "type", "test", "val", "value", "trait", "impl", "commit", "change" ],
+    page.kind)
+
+
+let paneFindLabel(page: Peek): String =
+  match page.kind with
+  | "module" -> "module"
+  | "commit" -> "commit"
+  | "change" -> "change"
+  | _ -> "item"
+
+
+let paneFindHint(page: Peek): String =
+  if paneSearchable(page) && Option.isNone(page.find) then
+    "/ find in " + paneFindLabel(page)
+  else
+    ""

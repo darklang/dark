@@ -17,9 +17,9 @@ test borderKeys =
         "test-instance"),
       Cli.Workspace.Ux.Workspace)
 
-  let alone = Cli.Workspace.treeFocused(start, Cli.Workspace.Keys.Away)
+  let alone = Cli.Workspace.focusPane(start, Cli.Workspace.PaneFocus.Prompt)
   let shown = Cli.Workspace.showText(alone, "Me", "module", [ "let x = 1" ])
-  let inTree = Cli.Workspace.treeFocused(shown, Cli.Workspace.Keys.ToPane)
+  let inTree = Cli.Workspace.focusPane(shown, Cli.Workspace.PaneFocus.Tree)
   Test.all(
     [ nudged(alone, 4) |> Test.equal((60, 0))
 
