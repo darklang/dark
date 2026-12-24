@@ -277,14 +277,17 @@ let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
 val referenceCap = 12
 
 
+type ItemMatch =
+  (LanguageTools.ProgramTypes.Hash *
+   LanguageTools.ProgramTypes.ItemLocation *
+   LanguageTools.ProgramTypes.ItemKind)
+
+
 /// The item of <param kind> a lookup found, with its kind as the store names it.
 let pickedItem(
   kind: String,
   results: LanguageTools.ProgramTypes.Search.SearchResults)
-  : Option<
-  (LanguageTools.ProgramTypes.Hash *
-   LanguageTools.ProgramTypes.ItemLocation *
-   LanguageTools.ProgramTypes.ItemKind)> =
+  : Option<ItemMatch> =
   if kind == "fn" then
     results.fns
     |> List.head
@@ -322,10 +325,7 @@ let itemDependents(
   branchId: Uuid,
   kind: String,
   results: LanguageTools.ProgramTypes.Search.SearchResults)
-  : List<
-  (LanguageTools.ProgramTypes.Hash *
-   LanguageTools.ProgramTypes.ItemLocation *
-   LanguageTools.ProgramTypes.ItemKind)> =
+  : List<ItemMatch> =
   match pickedItem(kind, results) with
   | Some((_hash, loc, itemKind)) -> SCM.Deps.dependentsFor(branchId, [ (loc, itemKind) ])
   | None -> []
@@ -338,11 +338,7 @@ let referencesFrom(
   expanded: Option<List<String>>,
   kind: String,
   results: LanguageTools.ProgramTypes.Search.SearchResults,
-  dependents:
-    List<
-      (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.ItemLocation *
-       LanguageTools.ProgramTypes.ItemKind)>)
+  dependents: List<ItemMatch>)
   : List<PanelLine> =
   match pickedItem(kind, results) with
   | None -> panelLines([ "(not found)" ])
@@ -388,13 +384,12 @@ let referencesFrom(
         match expanded with
         | None -> List.append(rows, PanelLine { text = indent + dim("+ " + more), links = [] })
         | Some(_) ->
-          // Keep the toggle under the pointer while the extra rows open below it.
           let text = if open then "Show fewer" else "Show " + more
+          let key = if label == "uses" then "u" else "b"
           let link =
-            Cli.UI.Colors.colorize(Cli.UI.Colors.purple, text) + Cli.UI.Colors.dimText("  ^e")
+            Cli.UI.Colors.colorize(Cli.UI.Colors.purple, text) + Cli.UI.Colors.dimText("  " + key)
 
-          let toggle = panelLabel(indent, link, "", pageAction(label))
-          List.flatten([ List.take(rows, referenceCap), [ toggle ], List.drop(rows, referenceCap) ])
+          List.append(rows, panelLabel(indent, link, "", pageAction(label)))
 
     let source = LanguageTools.ProgramTypes.Reference.fromHashAndKind(hash, itemKind)
     let uses =
@@ -449,7 +444,14 @@ let refreshScmStatus(previous: State, next: State): State =
   if unchanged then
     next
   else
-    { next with scmStatus = readScmStatus(next.branchId) }
+    let fresh = forceScmRefresh(next)
+    // Another terminal can commit or discard the draft without triggering an edit event.
+    let tree = next.onboarding.tree
+    let cached = tree.shown || Bool.not(List.isEmpty(tree.rows))
+    if cached && fresh.scmStatus.ops != next.scmStatus.ops then
+      treeReloaded(fresh)
+    else
+      fresh
 
 
 /// Re-read the SCM picture whatever the counts say. For the actions that change it without moving an op

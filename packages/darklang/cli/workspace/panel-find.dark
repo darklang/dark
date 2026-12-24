@@ -107,12 +107,11 @@ let panelFindReveal(page: Peek, find: PanelFind, region: Cli.UI.Layout.Region): 
       |> Option.withDefault(0)
 
     let row = first + within
-    let height = max(1, region.rows)
-    let pinned = panelPinned(page, region)
-    if row < pinned || row >= page.scroll + pinned && row < page.scroll + height then
+    let height = max(1, paneContentRows(page, region))
+    if row >= page.scroll && row < page.scroll + height then
       next
     else
-      { next with scroll = max(0, row - max(pinned, height / 3)) }
+      { next with scroll = max(0, row - height / 3) }
 
 
 let panelFindKey(

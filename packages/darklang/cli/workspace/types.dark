@@ -109,9 +109,21 @@ type PanelLink =
     target: Reference }
 
 
+type PageButton =
+  { label: String
+    key: String
+    colors: ButtonColors
+    action: Option<String> }
+
+
 type PanelLine =
   { text: String
     links: List<PanelLink> }
+
+
+type PanelFooter =
+  | Buttons(List<PageButton>)
+  | ModuleTests(String)
 
 
 let panelLines(lines: List<String>): List<PanelLine> =
@@ -137,21 +149,15 @@ type Peek =
 
     lines: List<PanelLine>
 
-    /// Dependency sections expanded in this tab ("uses" and "used by").
+    /// Sections expanded in this tab.
     expandedReferences: List<String>
 
     find: Option<PanelFind>
 
-    /// Number of lines that stay visible at the top while scrolling.
-    pinned: Int64
+    /// The footer stays in place when you scroll. Search skips it.
+    footer: Option<PanelFooter>
 
     scroll: Int64
-
-    /// Fold the pane into a tab without losing its page or scroll position.
-    collapsed: Bool
-
-    /// The pane has keyboard focus. A folded pane cannot take focus.
-    focused: Bool
 
     /// Compare this short trace ID with the newest run to detect when the page needs
     /// a refresh. Leave it empty if there is no run.
@@ -172,10 +178,8 @@ let newPage(modules: List<String>, name: String, kind: String, lines: List<Panel
       lines = lines
       expandedReferences = []
       find = None
-      pinned = 0
+      footer = None
       scroll = 0
-      collapsed = false
-      focused = false
       newestRun = ""
       traceRows = []
       picked = 0 }
@@ -241,11 +245,8 @@ type OnboardTree =
   { /// Whether the package column is open.
     shown: Bool
 
-    /// The tree has keyboard focus.
-    focused: Bool
-
-    /// Dotted paths of expanded modules.
-    expanded: List<String>
+    /// Dotted paths of owners the user closed and modules they opened.
+    toggled: List<String>
 
     /// Cache the visible tree when modules open or fold so rendering never reads the store.
     rows: List<TreeRow>
@@ -257,10 +258,10 @@ type OnboardTree =
     top: Int64 }
 
 
-/// Whether the side pane or the main view has keyboard focus.
-type Keys =
-  | ToPane
-  | Away
+type PaneFocus =
+  | Prompt
+  | Tree
+  | RightPane
 
 
 /// Whether the pane is visible.
@@ -360,6 +361,8 @@ type Onboarding =
     /// Command to run on confirmation, or an empty string if none is pending. Confirm here so
     /// the command can run without taking over the terminal.
     confirm: String
+
+    focus: PaneFocus
 
     tree: OnboardTree
 

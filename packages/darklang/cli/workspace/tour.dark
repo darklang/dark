@@ -362,7 +362,7 @@ let tourRowOf(menu: TourMenu, index: Int64): Int64 =
 let renderTourMenu(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let o = state.onboarding
   let menu = o.menu
-  let focus = Cli.UI.Focus.fromBool(o.tree.focused)
+  let focus = Cli.UI.Focus.fromBool(treeHasFocus(state))
   let lines =
     tourRows(menu)
     |> List.map(fun row ->
@@ -415,7 +415,7 @@ let handleTourKey(state: State, key: Cli.Stdin.Key.Key): Option<Step> =
   | DownArrow -> Some(Step.Continue(tourMoved(state, 1)))
   | PageUp -> Some(Step.Continue(tourMoved(state, 0 - 5)))
   | PageDown -> Some(Step.Continue(tourMoved(state, 5)))
-  | Enter | Tab | Escape | RightArrow -> Some(Step.Continue(treeFocused(state, Keys.Away)))
+  | Enter | Tab | Escape | RightArrow -> Some(Step.Continue(focusPane(state, PaneFocus.Prompt)))
   | _ -> None
 
 
@@ -426,15 +426,15 @@ let clickTour(state: State, region: Cli.UI.Layout.Region, row: Int64): Step =
   match List.getAt(tourRows(o.menu), first + row) with
   | Some(Step(index)) ->
     Step.Continue(
-      treeFocused(
+      focusPane(
         { state with onboarding = { o with menu = { o.menu with selected = index } } },
-        Keys.Away))
+        PaneFocus.Prompt))
   | _ -> Step.Continue(state)
 
 
 /// Checklist keyboard shortcuts.
 let tourHints(state: State): String =
-  if state.onboarding.tree.focused then
+  if treeHasFocus(state) then
     Frame.formatHints(
       [ ("↑↓", "choose"), ("⏎", "take it to the prompt"), ("esc", "the prompt"), ("q⏎", "quit") ])
   else if tourOnAi(state.onboarding.menu) then

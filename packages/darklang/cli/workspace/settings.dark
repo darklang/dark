@@ -317,7 +317,7 @@ let settingsScroll(page: SettingsPage, region: Cli.UI.Layout.Region): Int64 =
 
 
 let withSettings(state: State, page: SettingsPage): State =
-  let scroll = settingsScroll(page, settingsRegion(state, bodyRegionNow()))
+  let scroll = settingsScroll(page, settingsRegion(state, bodyArea(state, bodyRegionNow())))
   withWorkspace(
     state,
     { state.onboarding.workspace with settings = Some({ page with scroll = scroll }) })
@@ -453,7 +453,7 @@ let settingsChosen(state: State, page: SettingsPage): State =
     if state.onboarding.field.text != "" then
       withSettings(state, { page with notice = "Finish the command on the prompt first." })
     else
-      let closed = treeFocused(settingsClosed(state), Keys.Away)
+      let closed = focusPane(settingsClosed(state), PaneFocus.Prompt)
       { closed with
           onboarding = { closed.onboarding with field = Cli.UI.TextField.fromText(command) } }
 
@@ -625,7 +625,7 @@ let handleSettingsKey(state: State, page: SettingsPage, press: Cli.UI.Widget.Key
     withSettings(state, { page with showCommand = Bool.not(page.showCommand) })
   | _, ConfirmSet ->
     let (cols, rows) = Terminal.getSize()
-    let region = settingsRegion(state, bodyRegionNow())
+    let region = settingsRegion(state, bodyArea(state, bodyRegionNow()))
     match settingsAction(page) with
     | ReviewSet(verb, name)
       when cols >= 56

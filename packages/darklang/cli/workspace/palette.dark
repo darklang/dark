@@ -173,7 +173,8 @@ let paletteRows(state: State): List<PaletteRow> =
 
   let available =
     match state.peek with
-    | Some(page) when panelUp(state) && List.any(page.lines, hasTestAction) -> actions
+    | Some(page) when panelUp(state) && List.any(Option.toList(page.footer), hasTestAction) ->
+      actions
     | _ -> List.filter(actions, fun action -> action.keys != "^y")
 
   List.flatten([ available, layout, commands ])
@@ -286,17 +287,7 @@ let paletteDone(state: State, row: PaletteRow): Option<Step> =
   | OpenHistory -> Some(Step.Continue(historyOpened(closed)))
   | SetLayout(layout) -> Some(Step.Continue(withLayout(closed, layout)))
   | Browse(section) -> Some(Step.Continue(browserOpened(closed, section)))
-  | Create(kind) ->
-    let workspace = closed.onboarding.workspace
-    Some(
-      Step.Continue(
-        withWorkspace(
-          treeFocused(closed, Keys.Away),
-          { workspace with
-              form = Some(formOpened(kind, workspace.inModule))
-              searching = false
-              help = None
-              settings = None })))
+  | Create(kind) -> Some(Step.Continue(formStarted(closed, kind)))
   | Press(key, modifiers) ->
     match handleWorkspaceKey(closed, key, modifiers, None) with
     | Some(step) -> Some(step)
@@ -312,7 +303,7 @@ let paletteDone(state: State, row: PaletteRow): Option<Step> =
       Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false },
       None)
   | Line(text) when historyPalette(state) ->
-    let ready = treeFocused(helpClosed(settingsClosed(closed)), Keys.Away)
+    let ready = focusPane(helpClosed(settingsClosed(closed)), PaneFocus.Prompt)
     let o = ready.onboarding
     Some(
       Step.Continue(

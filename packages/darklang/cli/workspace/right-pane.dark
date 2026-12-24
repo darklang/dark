@@ -40,28 +40,54 @@ let paneScrolled(page: Peek, region: Cli.UI.Layout.Region, by: Int64): Int64 =
   max(0, min(wanted, List.length(rows) - height))
 
 
-/// Hit testing uses the same wrapping, pinned lines and scroll limit as drawing.
+/// Use the current pane width for both drawing and hit testing.
+let footerLine(footer: PanelFooter, cols: Int64): PanelLine =
+  let width = panelLineWidth(cols)
+  match footer with
+  | Buttons(buttons) -> pageButtons(buttons, width)
+  | ModuleTests(title) -> testHeading(width, title, "run all tests")
+
+
+/// Leave one blank row below the buttons when space allows.
+let paneFooterRow(body: Cli.UI.Layout.Region): Int64 =
+  max(1, body.rows - 2)
+
+
+/// If space is tight, keep one line of content and skip the gap above the buttons.
+let paneContentRows(page: Peek, body: Cli.UI.Layout.Region): Int64 =
+  if Option.isNone(page.footer) || body.rows < 2 then
+    body.rows
+  else
+    max(1, paneFooterRow(body) - 1)
+
+
+/// A click on the footer returns the index just past the last content line.
 let paneRowAt(
   page: Peek,
   region: Cli.UI.Layout.Region,
   row: Int64)
   : Option<(Int64 * PanelLine * String * Int64)> =
-  let rows =
-    panelRowsThrough(page, region.cols, page.scroll + row + 1, fun(i, line, text, offset) ->
-      (i, line, text, offset))
+  if row >= paneContentRows(page, region) then
+    match page.footer with
+    | Some(footer) when row == paneFooterRow(region) ->
+      let line = footerLine(footer, region.cols)
+      Some((List.length(page.lines), line, line.text, 0))
+    | _ -> None
+  else
+    let rows =
+      panelRowsThrough(page, region.cols, page.scroll + row + 1, fun(i, line, text, offset) ->
+        (i, line, text, offset))
 
-  let pinned = panelPinned(page, region)
-  let scroll = panelScroll(page.scroll, List.length(rows) - pinned, 0)
-  List.getAt(rows, panelRowShown(pinned, scroll, row))
+    let scroll = panelScroll(page.scroll, List.length(rows), 0)
+    List.getAt(rows, row + scroll)
 
 
 /// Wrap through the bottom of the window, plus one row for the down arrow.
 let paneWindow(page: Peek, body: Cli.UI.Layout.Region): List<String> =
-  let rows = body.rows
+  let rows = paneContentRows(page, body)
   let drawn = panelRowsUpTo(page, body.cols, page.scroll + rows + 1)
   let total = List.length(drawn)
-  let pinned = panelPinned(page, body)
-  let scroll = panelScroll(page.scroll, total - pinned, 0)
+  let scroll = panelScroll(page.scroll, total, 0)
   let above = scroll > 0
   let below = scroll + rows < total
   let cols = body.cols
@@ -73,15 +99,22 @@ let paneWindow(page: Peek, body: Cli.UI.Layout.Region): List<String> =
     + (String.checkedRepeat(" ", max(0, cols - 2 - width)) |> Result.withDefault(""))
     + Cli.UI.Colors.dimText(mark)
 
-  List.concat(List.take(drawn, pinned), List.drop(drawn, pinned + scroll))
-  |> List.take(rows)
-  |> List.indexedMap(fun(i, l) ->
-    if i == pinned && above then
-      edged(" " + l, "↑")
-    else if i == rows - 1 && below then
-      edged(" " + l, "↓")
-    else
-      " " + l)
+  let content =
+    List.drop(drawn, scroll)
+    |> List.take(rows)
+    |> List.indexedMap(fun(i, l) ->
+      if i == 0 && above then
+        edged(" " + l, "↑")
+      else if i == rows - 1 && below then
+        edged(" " + l, "↓")
+      else
+        " " + l)
+
+  match page.footer with
+  | Some(actions) when rows < body.rows ->
+    let line = footerLine(actions, body.cols)
+    List.append(Cli.Tui.Layout.fitRows(paneFooterRow(body), content), " " + line.text)
+  | _ -> content
 
 
 let renderRightPane(

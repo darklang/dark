@@ -308,7 +308,6 @@ test freshRowsAreMarkedAndListedFirst =
              Cli.UI.Focus.Unfocused))))
       |> Test.equal([ "  + ƒ greet", "  ~ ƒ greet", "  ƒ greet" ])
 
-      // One column per level, so deep trees stay readable.
       Cli.Tui.Text.stripSgr(
         Cli.Workspace.treeLine(
           Cli.Workspace.TreeRow
@@ -322,7 +321,29 @@ test freshRowsAreMarkedAndListedFirst =
               change = Cli.Workspace.Change.Unchanged },
           false,
           Cli.UI.Focus.Unfocused))
-      |> Test.equal("    ▸ B/") ])
+      |> Test.equal("      ▸ B/") ])
+
+
+test workspaceRefreshClearsCommittedTreeRows =
+  let state = Cli.Workspace.treeReloaded(workspaceState())
+  let draft =
+    Cli.Workspace.uncommittedRows(
+      Cli.Workspace.FreshNames
+        { uncommitted = [ ("Me.Signal.double", "fn") ]
+          onThisBranch = []
+          added = [] })
+
+  let tree = state.onboarding.tree
+  let stale =
+    Cli.Workspace.withTree(
+      { state with
+          scmStatus = { state.scmStatus with ops = state.scmStatus.ops + 1 } },
+      { tree with rows = List.concat(draft, tree.rows) })
+
+  let fresh = Cli.Workspace.refresh(stale, stale)
+  Test.all(
+    [ fresh.scmStatus.ops |> Test.equal(state.scmStatus.ops)
+      fresh.onboarding.tree.rows |> Test.equal(tree.rows) ])
 
 
 // Show a count on the folded tree only when the draft has changes.
@@ -740,9 +761,9 @@ test promptTabsCanBeQuit =
 
   let enter(line: String): Bool = quitsOnY(enterIn(there, line))
   let inMenu =
-    Cli.Workspace.treeFocused(
+    Cli.Workspace.focusPane(
       { there with onboarding = { there.onboarding with byMenu = true } },
-      Cli.Workspace.Keys.ToPane)
+      Cli.Workspace.PaneFocus.Tree)
 
   let tour = Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Tour)
   let fromTour = after(enterIn(tour, "q"))
@@ -871,6 +892,732 @@ test agentCallIsBuilt =
       |> Test.equal(true) ])
 
 
+test treeFocusRequiresAVisibleColumn =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let focused(width: Int64, height: Int64): Bool =
+    Cli.Workspace.focusTreeAtSize(
+      start,
+      Cli.Tui.Size { width = width, height = height })
+    |> Cli.Workspace.treeHasFocus
+
+  Test.all(
+    [ focused(45, 24) |> Test.equal(false)
+      focused(55, 24) |> Test.equal(false)
+      focused(56, 11) |> Test.equal(false)
+      focused(56, 12) |> Test.equal(true) ])
+
+
+test packagesTakeFocusFromHelp =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let help = Cli.Workspace.showHelp(start, [])
+  let plain = Cli.Workspace.noModifiers
+  let packages =
+    match Cli.Workspace.handleKey(
+            help,
+            Cli.Stdin.Key.Key.P,
+            { plain with ctrl = true },
+            None) with
+    | Continue(next) -> next
+    | _ -> help
+
+  match Cli.Workspace.handleKey(
+          packages,
+          Cli.Stdin.Key.Key.DownArrow,
+          plain,
+          None) with
+  | Continue(down) ->
+    Test.all(
+      [ Cli.Workspace.rightHasFocus(help) |> Test.equal(true)
+
+        Cli.Workspace.treeHasFocus(packages) |> Test.equal(true)
+
+        Cli.Workspace.rightHasFocus(packages) |> Test.equal(false)
+
+        down.onboarding.workspace.help
+        |> Test.equal(help.onboarding.workspace.help)
+
+        down.onboarding.tree.selected > packages.onboarding.tree.selected
+        |> Test.equal(true) ])
+  | _ -> Test.fail("expected Down to move the package selection")
+
+
+let workspacePress(
+  state: Cli.Workspace.State,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
+  ch: Option<String>)
+  : Cli.Workspace.State =
+  match Cli.Workspace.handleKey(state, key, modifiers, ch) with
+  | Continue(next) -> next
+  | _ -> state
+
+
+test coveredSidebarIgnoresClicks =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let page =
+    Cli.Workspace.showText(
+      start,
+      "Example",
+      "text",
+      [ "First", "Second", "Third", "Fourth" ])
+
+  let plain = Cli.Workspace.noModifiers
+  let ctrl = { plain with ctrl = true }
+  let branches = workspacePress(page, Cli.Stdin.Key.Key.B, ctrl, None)
+  let back = workspacePress(branches, Cli.Stdin.Key.Key.Escape, plain, None)
+  let packages = workspacePress(back, Cli.Stdin.Key.Key.P, ctrl, None)
+  let size = Cli.Tui.Size { width = 80, height = 24 }
+  let covered(s: Cli.Workspace.State, at: Cli.Tui.Size): Test.Result =
+    let body = Cli.Workspace.bodyArea(s, Cli.Workspace.onboardingRegion(at))
+    let (tree, _) = Cli.Workspace.onboardingPanes(s, body)
+    let tab = clickText(s, at, "Example", 1)
+    let line = clickText(s, at, "First", 1)
+    let search = clickText(s, at, "search packages", 1)
+    Test.all(
+      [ tree |> Test.equal(None)
+
+        List.any(plainRows(s, at), fun row -> String.contains(row, "First"))
+        |> Test.equal(true)
+
+        tab.onboarding.workspace.searching |> Test.equal(false)
+
+        Cli.Workspace.rightHasFocus(tab) |> Test.equal(true)
+
+        line.onboarding.field.text |> Test.equal("")
+
+        Cli.Workspace.rightHasFocus(line) |> Test.equal(true)
+
+        search.onboarding.workspace.searching |> Test.equal(true) ])
+
+  let full = Cli.Workspace.panelWidened(back, Cli.Workspace.PanelWidth.Full)
+  Test.all(
+    [ covered(page, size)
+      covered(back, size)
+      covered(full, { size with width = 140 })
+      packages.onboarding.workspace.left
+      |> Test.equal(Cli.Workspace.LeftTab.PackagesTab)
+
+      Cli.Workspace.treeHasFocus(packages) |> Test.equal(true)
+
+      (workspacePress(
+         packages,
+         Cli.Stdin.Key.Key.P,
+         ctrl,
+         None)).onboarding.tree.shown
+      |> Test.equal(false) ])
+
+
+test stackedPanelKeepsInputVisible =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let page =
+    Cli.Workspace.showText(start, "Example", "text", [ "First", "Second" ])
+
+  let plain = Cli.Workspace.noModifiers
+  let check(s: Cli.Workspace.State, size: Cli.Tui.Size): Test.Result =
+    let right = workspacePress(s, Cli.Stdin.Key.Key.RightArrow, plain, None)
+
+    let prompt = workspacePress(right, Cli.Stdin.Key.Key.Escape, plain, None)
+
+    let typed = workspacePress(prompt, Cli.Stdin.Key.Key.Z, plain, Some("z"))
+
+    let first = workspacePress(prompt, Cli.Stdin.Key.Key.B, plain, Some("b"))
+
+    let completing =
+      workspacePress(first, Cli.Stdin.Key.Key.R, plain, Some("r"))
+
+    let f =
+      workspacePress(s, Cli.Stdin.Key.Key.F, { plain with ctrl = true }, None)
+
+    let search =
+      Cli.Workspace.withWorkspace(
+        f,
+        { f.onboarding.workspace with
+            search = Cli.UI.TextField.fromText("swap")
+            hits =
+              [ Cli.Workspace.SearchHit
+                  { modules = [ "Darklang", "Stdlib", "Tuple2" ]
+                    name = "swap"
+                    kind = "fn"
+                    display = "Darklang.Stdlib.Tuple2.swap" } ] })
+
+    let visible(st: Cli.Workspace.State, text: String): Bool =
+      List.any(plainRows(st, size), fun line -> String.contains(line, text))
+
+    let picked = clickText(search, size, "Tuple2", 1)
+    let fromSearch =
+      workspacePress(
+        search,
+        Cli.Stdin.Key.Key.B,
+        { plain with ctrl = true },
+        None)
+
+    Test.all(
+      [ visible(typed, "› z") |> Test.equal(true)
+
+        visible(typed, "Example") |> Test.equal(true)
+
+        visible(completing, "› br") |> Test.equal(true)
+
+        visible(completing, "branch ") |> Test.equal(true)
+
+        visible(search, "⌕ swap") |> Test.equal(true)
+
+        visible(search, "Tuple2") |> Test.equal(true)
+
+        visible(search, "Example") |> Test.equal(true)
+
+        fromSearch.onboarding.workspace.searching |> Test.equal(false)
+
+        fromSearch.onboarding.workspace.left
+        |> Test.equal(Cli.Workspace.LeftTab.BranchesTab)
+
+        (picked.peek |> Option.map(fun p -> p.name))
+        |> Test.equal(Some("swap")) ])
+
+  Test.all(
+    [ check(page, Cli.Tui.Size { width = 56, height = 12 })
+      check(page, Cli.Tui.Size { width = 80, height = 24 })
+      check(page, Cli.Tui.Size { width = 140, height = 24 })
+      check(
+        Cli.Workspace.panelWidened(page, Cli.Workspace.PanelWidth.Full),
+        Cli.Tui.Size { width = 140, height = 24 }) ])
+
+
+test openingFromTreeReplacesHelp =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let helped = Cli.Workspace.showKeys(start)
+  let packages = Cli.Workspace.packagesOpened(helped)
+  let size = Cli.Tui.Size { width = 80, height = 40 }
+  let clicked = clickText(packages, size, "Stdlib/", 2)
+  let target =
+    List.findFirstIndex(packages.onboarding.tree.rows, fun row ->
+      row.path == [ "Darklang", "Stdlib" ])
+    |> Option.withDefault(0)
+
+  let selected =
+    Cli.Workspace.treeMoved(
+      packages,
+      target - packages.onboarding.tree.selected)
+
+  let entered =
+    workspacePress(
+      selected,
+      Cli.Stdin.Key.Key.Enter,
+      Cli.Workspace.noModifiers,
+      None)
+
+  let opened(s: Cli.Workspace.State): Test.Result =
+    Test.all(
+      [ s.onboarding.workspace.help |> Test.equal(None)
+
+        (s.peek |> Option.map(fun page -> page.name))
+        |> Test.equal(Some("Darklang.Stdlib"))
+
+        List.any(plainRows(s, size), fun row ->
+          String.contains(row, "Darklang.Stdlib"))
+        |> Test.equal(true) ])
+
+  Test.all([ opened(clicked), opened(entered) ])
+
+
+test formStaysVisibleOverPage =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let page =
+    Cli.Workspace.showText(start, "Example", "text", [ "Page content" ])
+
+  let plain = Cli.Workspace.noModifiers
+  let pressed(
+    s: Cli.Workspace.State,
+    key: Cli.Stdin.Key.Key,
+    ch: Option<String>) =
+    workspacePress(s, key, plain, ch)
+
+  let command = pressed(page, Cli.Stdin.Key.Key.None, Some("fn"))
+  let form = pressed(command, Cli.Stdin.Key.Key.Enter, None)
+  let typed = pressed(form, Cli.Stdin.Key.Key.Z, Some("z"))
+  let full = Cli.Workspace.panelWidened(typed, Cli.Workspace.PanelWidth.Full)
+  let narrow = Cli.Tui.Size { width = 80, height = 24 }
+  let wide = { narrow with width = 140 }
+  let visible(s: Cli.Workspace.State, size: Cli.Tui.Size, text: String): Bool =
+    List.any(plainRows(s, size), fun row -> String.contains(row, text))
+
+  let param = clickText(typed, narrow, "___:", 1)
+  let closed = clickText(typed, wide, "✕", 0)
+  let cancelled = pressed(form, Cli.Stdin.Key.Key.Escape, None)
+  Test.all(
+    [ visible(typed, narrow, "let z(") |> Test.equal(true)
+
+      visible(typed, narrow, "Page content") |> Test.equal(false)
+
+      visible(typed, wide, "let z(") |> Test.equal(true)
+
+      visible(typed, wide, "Page content") |> Test.equal(true)
+
+      visible(full, wide, "let z(") |> Test.equal(true)
+
+      visible(full, wide, "Page content") |> Test.equal(false)
+
+      param.onboarding.workspace.form
+      |> Option.map(fun f -> f.at)
+      |> Test.equal(Some(1))
+
+      closed.peek |> Test.equal(None)
+
+      visible(closed, wide, "let z(") |> Test.equal(true)
+
+      visible(cancelled, narrow, "Page content") |> Test.equal(true) ])
+
+
+test tracesReturnToUnfinishedForm =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let ref =
+    Cli.Workspace.Reference { modules = [ "Me" ], name = "double", kind = "fn" }
+
+  let page =
+    Cli.Workspace.showText(
+      start,
+      "double",
+      "fn",
+      [ Cli.Workspace.traceNoteLine("12345678") ])
+
+  let press(
+    s: Cli.Workspace.State,
+    key: Cli.Stdin.Key.Key)
+    : Cli.Workspace.State =
+    workspacePress(s, key, Cli.Workspace.noModifiers, None)
+
+  let form = Cli.Workspace.formStarted(page, Cli.Workspace.FormKind.NewFn)
+  let draft =
+    workspacePress(
+      form,
+      Cli.Stdin.Key.Key.A,
+      Cli.Workspace.noModifiers,
+      Some("a"))
+
+  let size = Cli.Tui.Size { width = 140, height = 24 }
+  let trace = clickText(draft, size, "trace 12345678", 2)
+  let list =
+    Cli.Workspace.runsListPage(
+      ref,
+      [ ("first", Some("12345678")), ("second", Some("23456789")) ])
+
+  let opened = Cli.Workspace.pickRun(draft, list, 0)
+  let narrow = { size with width = 80 }
+  let ctrl = { Cli.Workspace.noModifiers with ctrl = true }
+  let save = workspacePress(opened, Cli.Stdin.Key.Key.S, ctrl, None)
+  let moved = press(opened, Cli.Stdin.Key.Key.DownArrow)
+  let detail = press(moved, Cli.Stdin.Key.Key.Enter)
+  let back = press(detail, Cli.Stdin.Key.Key.Escape)
+  let closed = press(back, Cli.Stdin.Key.Key.Escape)
+  let clicked = clickText(opened, size, "___:", 1)
+  let resumed =
+    workspacePress(
+      closed,
+      Cli.Stdin.Key.Key.B,
+      Cli.Workspace.noModifiers,
+      Some("b"))
+
+  let restored(s: Cli.Workspace.State): Bool =
+    s.onboarding.focus == Cli.Workspace.PaneFocus.Prompt
+    && Option.isNone(s.onboarding.workspace.help)
+    && s.onboarding.workspace.form == draft.onboarding.workspace.form
+
+  Test.all(
+    [ Cli.Workspace.traceFocused(trace) |> Test.equal(true)
+
+      restored(press(trace, Cli.Stdin.Key.Key.Escape)) |> Test.equal(true)
+
+      String.contains(Cli.Workspace.pageHints(opened), "details")
+      |> Test.equal(true)
+
+      List.any(plainRows(opened, narrow), fun row ->
+        String.contains(row, "traces · double"))
+      |> Test.equal(true)
+
+      save.onboarding.workspace.form
+      |> Test.equal(draft.onboarding.workspace.form)
+
+      Cli.Workspace.traceShown(detail) |> Test.equal(Some("23456789"))
+
+      Option.isSome(Cli.Workspace.runsPage(back)) |> Test.equal(true)
+
+      restored(closed) |> Test.equal(true)
+
+      resumed.onboarding.workspace.form
+      |> Option.map(fun f -> f.name.text)
+      |> Test.equal(Some("ab"))
+
+      clicked.onboarding.focus |> Test.equal(Cli.Workspace.PaneFocus.Prompt)
+
+      clicked.onboarding.workspace.form
+      |> Option.map(fun f -> f.at)
+      |> Test.equal(Some(1)) ])
+
+
+test viewCommandReplacesHelp =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let plain = Cli.Workspace.noModifiers
+  let prompt =
+    workspacePress(
+      Cli.Workspace.showKeys(start),
+      Cli.Stdin.Key.Key.Escape,
+      plain,
+      None)
+
+  let check(name: String, expected: String): Test.Result =
+    let line =
+      workspacePress(
+        prompt,
+        Cli.Stdin.Key.Key.None,
+        plain,
+        Some("view " + name))
+
+    let opened = workspacePress(line, Cli.Stdin.Key.Key.Enter, plain, None)
+    Test.all(
+      [ Option.isNone(opened.onboarding.workspace.help) |> Test.equal(true)
+
+        opened.peek
+        |> Option.map(fun page -> page.name)
+        |> Test.equal(Some(expected)) ])
+
+  Test.all(
+    [ check("Stdlib.Tuple2.swap", "swap"), check("Stdlib", "Darklang.Stdlib") ])
+
+
+test pastedCommandFromPage =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let page =
+    Cli.Workspace.showText(start, "Example", "text", [ "Page content" ])
+
+  let plain = Cli.Workspace.noModifiers
+  let right = workspacePress(page, Cli.Stdin.Key.Key.RightArrow, plain, None)
+  let paste(s: Cli.Workspace.State): Test.Result =
+    let next =
+      workspacePress(s, Cli.Stdin.Key.Key.None, plain, Some("keys\nignored"))
+
+    Test.all(
+      [ next.onboarding.workspace.history |> Test.equal([ "keys" ])
+
+        next.onboarding.field.text |> Test.equal("")
+
+        next.onboarding.workspace.help
+        |> Option.map(fun p -> p.name)
+        |> Test.equal(Some("keys")) ])
+
+  Test.all([ paste(right), paste(Cli.Workspace.showHelp(page, [])) ])
+
+
+test searchResultsAboveHelp =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let help =
+    Cli.Workspace.showKeys(
+      Cli.Workspace.treeShown(start, Cli.Workspace.Pane.PutAway))
+
+  let size = Cli.Tui.Size { width = 80, height = 24 }
+  let searching = clickText(help, size, "search packages", 1)
+  let hit(name: String): Cli.Workspace.SearchHit =
+    Cli.Workspace.SearchHit
+      { modules = [ "Darklang", "Stdlib", "Tuple2" ]
+        name = name
+        kind = "fn"
+        display = "Darklang.Stdlib.Tuple2." + name }
+
+  let results =
+    Cli.Workspace.withWorkspace(
+      searching,
+      { searching.onboarding.workspace with
+          search = Cli.UI.TextField.fromText("Tuple2")
+          hits = [ hit("swap"), hit("first") ] })
+
+  let body =
+    Cli.Workspace.bodyArea(results, Cli.Workspace.onboardingRegion(size))
+
+  let hits = Cli.Workspace.hitsRegion(results, body)
+  let moved =
+    mouseIn(
+      results,
+      size,
+      Cli.Stdin.Mouse.Button.WheelDown,
+      hits.top - 1,
+      hits.left + 3)
+
+  let picked = clickText(results, size, "Tuple2.first", 2)
+  Test.all(
+    [ searching.onboarding.workspace.searching |> Test.equal(true)
+
+      moved.onboarding.workspace.hit |> Test.equal(1)
+
+      picked.onboarding.workspace.searching |> Test.equal(false)
+
+      Option.isNone(picked.onboarding.workspace.help) |> Test.equal(true)
+
+      picked.peek
+      |> Option.map(fun p -> p.name)
+      |> Test.equal(Some("first")) ])
+
+
+test branchListNavigation =
+  let _ = SCM.Branch.create("alpha", SCM.Branch.mainBranchId)
+  let _ = SCM.Branch.create("beta", SCM.Branch.mainBranchId)
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let branches = Cli.Workspace.branchesOpened(start)
+  let size = Cli.Tui.Size { width = 80, height = 12 }
+  let press(
+    s: Cli.Workspace.State,
+    key: Cli.Stdin.Key.Key)
+    : Cli.Workspace.State =
+    workspacePress(s, key, Cli.Workspace.noModifiers, None)
+
+  let tab = press(branches, Cli.Stdin.Key.Key.Tab)
+  let down = press(branches, Cli.Stdin.Key.Key.PageDown)
+  let up = press(down, Cli.Stdin.Key.Key.PageUp)
+  let newBranch = clickText(down, size, "+ new branch", 2)
+  Test.all(
+    [ tab.onboarding.focus |> Test.equal(Cli.Workspace.PaneFocus.Prompt)
+
+      tab.onboarding.field.text |> Test.equal("")
+
+      down.onboarding.tree.selected
+      |> Test.equal(branches.onboarding.tree.selected)
+
+      down.onboarding.workspace.branchAt |> Test.equal(3)
+
+      up.onboarding.workspace.branchAt |> Test.equal(0)
+
+      List.any(plainRows(branches, size), fun row ->
+        String.contains(row, "+ new branch"))
+      |> Test.equal(false)
+
+      newBranch.onboarding.field.text |> Test.equal("switch -c ") ])
+
+
+test pendingCommitKeepsItsBranch =
+  let _ = SCM.Branch.create("alpha", SCM.Branch.mainBranchId)
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let asking =
+    { start with
+        onboarding = { start.onboarding with confirm = "commit add greet -y" } }
+
+  let size = Cli.Tui.Size { width = 100, height = 24 }
+  let header = clickText(asking, size, "main", 1)
+  let branches = Cli.Workspace.branchesOpened(asking)
+  let clicked = clickText(branches, size, "alpha", 1)
+  Test.all(
+    [ Cli.Workspace.branchButtonShown(asking) |> Test.equal(false)
+
+      header.onboarding.workspace.left
+      |> Test.equal(Cli.Workspace.LeftTab.PackagesTab)
+
+      clicked.branchId |> Test.equal(start.branchId)
+
+      clicked.onboarding.confirm |> Test.equal(asking.onboarding.confirm) ])
+
+
+test branchListHandlesSearchAndWheel =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let page =
+    Cli.Workspace.showText(start, "Example", "text", [ "Page content" ])
+
+  let ctrl = { Cli.Workspace.noModifiers with ctrl = true }
+  let branches = workspacePress(page, Cli.Stdin.Key.Key.B, ctrl, None)
+  let size = Cli.Tui.Size { width = 80, height = 24 }
+  let body =
+    Cli.Workspace.bodyArea(branches, Cli.Workspace.onboardingRegion(size))
+
+  let (column, _) = Cli.Workspace.onboardingPanes(branches, body)
+  match column with
+  | None -> Test.fail("Expected the branch list")
+  | Some(tree) ->
+    let moved =
+      mouseIn(
+        branches,
+        size,
+        Cli.Stdin.Mouse.Button.WheelDown,
+        tree.top - 1,
+        tree.left)
+
+    let search = workspacePress(branches, Cli.Stdin.Key.Key.F, ctrl, None)
+    let newBranch = clickText(search, size, "+ new branch", 2)
+    let typed =
+      workspacePress(
+        newBranch,
+        Cli.Stdin.Key.Key.None,
+        Cli.Workspace.noModifiers,
+        Some("topic"))
+
+    Test.all(
+      [ moved.onboarding.workspace.branchAt
+        |> Test.equal(branches.onboarding.workspace.branchAt + 1)
+
+        moved.onboarding.tree.selected
+        |> Test.equal(branches.onboarding.tree.selected)
+
+        typed.onboarding.workspace.searching |> Test.equal(false)
+
+        typed.onboarding.field.text |> Test.equal("switch -c topic")
+
+        List.any(plainRows(typed, size), fun row ->
+          String.contains(row, "switch -c topic"))
+        |> Test.equal(true) ])
+
+
+test savedFormRevealsResult =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let page =
+    Cli.Workspace.showText(start, "Example", "text", [ "Page content" ])
+
+  let full = Cli.Workspace.panelWidened(page, Cli.Workspace.PanelWidth.Full)
+  let plain = Cli.Workspace.noModifiers
+  let form =
+    workspacePress(full, Cli.Stdin.Key.Key.None, plain, Some("module\n"))
+
+  let named =
+    workspacePress(form, Cli.Stdin.Key.Key.None, plain, Some("Me.Shop"))
+
+  let done = workspacePress(named, Cli.Stdin.Key.Key.Enter, plain, None)
+  let size = Cli.Tui.Size { width = 80, height = 24 }
+  Test.all(
+    [ done.onboarding.workspace.inModule |> Test.equal("Me.Shop")
+
+      List.any(plainRows(done, size), fun row ->
+        String.contains(row, "Working in Me.Shop"))
+      |> Test.equal(true)
+
+      done.peek
+      |> Option.map(fun p -> p.name)
+      |> Test.equal(Some("Example")) ])
+
+
+test emptyPromptArrowsFocusPanes =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let opened =
+    Cli.Workspace.showText(start, "Me", "module", [ "one", "two", "three" ])
+
+  let left = Cli.Stdin.Key.Key.LeftArrow
+  let right = Cli.Stdin.Key.Key.RightArrow
+  let esc = Cli.Stdin.Key.Key.Escape
+  let press(
+    s: Cli.Workspace.State,
+    key: Cli.Stdin.Key.Key)
+    : Cli.Workspace.State =
+    match Cli.Workspace.handleKey(s, key, Cli.Workspace.noModifiers, None) with
+    | Continue(next) -> next
+    | _ -> s
+
+  let tree = press(opened, left)
+  let narrow = Cli.UI.Layout.Region { top = 2, left = 1, rows = 24, cols = 80 }
+  let (column, _) = Cli.Workspace.onboardingPanes(tree, narrow)
+  let beside = Cli.Workspace.panelRegion(tree, narrow)
+  let prompt = press(tree, esc)
+  let panel = press(prompt, right)
+  let scrolled = press(panel, Cli.Stdin.Key.Key.DownArrow)
+  let back = press(scrolled, esc)
+  let folded = press(back, esc)
+  let two = Cli.Workspace.showText(prompt, "Other", "module", [ "more" ])
+  let shift = { Cli.Workspace.noModifiers with shift = true }
+  let previous(s: Cli.Workspace.State): Cli.Workspace.State =
+    match Cli.Workspace.handleKey(s, left, shift, None) with
+    | Continue(next) -> next
+    | _ -> s
+
+  let letter(s: Cli.Workspace.State): Cli.Workspace.State =
+    workspacePress(s, Cli.Stdin.Key.Key.A, Cli.Workspace.noModifiers, Some("a"))
+
+  let typed = letter(panel)
+  let missing =
+    workspacePress(
+      typed,
+      Cli.Stdin.Key.Key.T,
+      Cli.Workspace.noModifiers,
+      Some("t"))
+
+  let draft =
+    { opened with
+        onboarding =
+          { opened.onboarding with field = Cli.UI.TextField.fromText(" ") } }
+
+  let first = press(draft, left)
+  let last = press(first, right)
+  Test.all(
+    [ Cli.Workspace.treeHasFocus(tree) |> Test.equal(true)
+
+      column
+      |> Option.map(fun region -> region.left + region.cols <= beside.left)
+      |> Test.equal(Some(true))
+
+      Cli.Workspace.treeHasFocus(press(tree, right)) |> Test.equal(true)
+
+      Cli.Workspace.treeHasFocus(prompt) |> Test.equal(false)
+
+      Cli.Workspace.panelUp(prompt) |> Test.equal(true)
+
+      Cli.Workspace.rightHasFocus(panel) |> Test.equal(true)
+
+      scrolled.peek
+      |> Option.map(fun page -> page.scroll)
+      |> Test.equal(Some(1))
+
+      Cli.Workspace.rightHasFocus(back) |> Test.equal(false)
+
+      Cli.Workspace.panelUp(back) |> Test.equal(true)
+
+      Cli.Workspace.panelUp(press(folded, right)) |> Test.equal(false)
+
+      Cli.Workspace.rightHasFocus(press(start, right)) |> Test.equal(false)
+
+      (previous(two)).onboarding.workspace.tabAt |> Test.equal(0)
+
+      Cli.Workspace.treeHasFocus(previous(two)) |> Test.equal(false)
+
+      Cli.Workspace.rightHasFocus(previous(press(two, right)))
+      |> Test.equal(true)
+
+      (Cli.Workspace.rightHasFocus(typed), typed.onboarding.field.text)
+      |> Test.equal((true, ""))
+
+      (Cli.Workspace.rightHasFocus(missing), missing.onboarding.field.text)
+      |> Test.equal((true, ""))
+
+      (letter(press(missing, esc))).onboarding.field.text |> Test.equal("a")
+
+      (first.onboarding.field.cursor, last.onboarding.field.cursor)
+      |> Test.equal((0, 1))
+
+      Cli.Workspace.treeHasFocus(press(first, left)) |> Test.equal(false)
+
+      Cli.Workspace.rightHasFocus(press(last, right)) |> Test.equal(false) ])
+
+
 // Check the workspace's initial layout, prompt completions and focus changes.
 test workspaceTab =
   let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
@@ -910,7 +1657,7 @@ test workspaceTab =
     [ there.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
 
       // The package tree opens with focus on the prompt.
-      (there.onboarding.tree.shown, there.onboarding.tree.focused)
+      (there.onboarding.tree.shown, Cli.Workspace.treeHasFocus(there))
       |> Test.equal((true, false))
 
       // The workspace has no tour suggestion.
@@ -937,22 +1684,21 @@ test workspaceTab =
       (completed |> Option.map(fun s -> s.onboarding.field.text))
       |> Test.equal(Some("branch "))
 
-      // Sidebar search, prompt and tabs start together, one row below the header.
-      body |> Test.equal(region)
+      body |> Test.equal({ region with top = 3, rows = 29 })
 
       (prompt.top, panel.top + Cli.Workspace.paneHeaderRow(panel))
-      |> Test.equal((3, 3))
+      |> Test.equal((4, 4))
 
       tree
       |> Option.map(fun t -> (Cli.Workspace.columnSearchRow(t)).top)
-      |> Test.equal(Some(3))
+      |> Test.equal(Some(4))
 
       (Cli.Workspace.settingsIcon(withPanel, body)).top |> Test.equal(1)
 
       // With no sidebar the top search bar still has its own space.
-      foldedBody.top |> Test.equal(4)
+      foldedBody.top |> Test.equal(5)
 
-      (Cli.Workspace.searchBar(folded, foldedBody)).top |> Test.equal(3)
+      (Cli.Workspace.searchBar(folded, foldedBody)).top |> Test.equal(4)
 
       (Cli.Workspace.settingsIcon(folded, foldedBody)).top |> Test.equal(1)
 
@@ -1097,13 +1843,8 @@ test workspaceSearchWaitsAndNarrows =
 
   let picked = Cli.Workspace.hitPicked(narrowed)
   let size = Cli.Tui.Size { width = 120, height = 30 }
-  let click(s: Cli.Workspace.State, row: Int64): Cli.Workspace.State =
-    match Cli.Workspace.mouseAtSize(s, leftClick(row, 6), 1, size) with
-    | Continue(next) -> next
-    | _ -> s
-
-  let reopened = click(picked, 2)
-  let clicked = click(narrowed, 6)
+  let reopened = clickText(picked, size, "search packages", 1)
+  let clicked = clickText(narrowed, size, "toUppercase", 1)
   let names(st: Cli.Workspace.State): List<String> =
     st.onboarding.workspace.hits |> List.map(fun h -> h.name)
 
@@ -1147,7 +1888,11 @@ test workspaceSearchWaitsAndNarrows =
       |> Option.map(fun page -> page.name)
       |> Test.equal(Some("toUppercase"))
 
-      (click(clicked, 2)).onboarding.workspace.search
+      (clickText(
+         clicked,
+         size,
+         "search packages",
+         1)).onboarding.workspace.search
       |> Test.equal(Cli.UI.TextField.empty) ])
 
 
@@ -2011,7 +2756,7 @@ test workspaceCtrlTStepsBack =
       Cli.Workspace.tracePlace(twice)
       |> Test.equal("2 of 3 · ← older  → newer · ")
 
-      // At an empty prompt, Left and Right cycle through older and newer traces.
+      // Left and Right cycle through traces while the trace page has focus.
       shown(arrow(once, Cli.Stdin.Key.Key.LeftArrow))
       |> Test.equal(Some("bbbb2222"))
 
@@ -2021,12 +2766,13 @@ test workspaceCtrlTStepsBack =
       shown(arrow(once, Cli.Stdin.Key.Key.RightArrow))
       |> Test.equal(Some("cccc3333"))
 
-      // Check the same shortcuts with the tree focused.
-      shown(
-        arrow(
-          Cli.Workspace.treeFocused(once, Cli.Workspace.Keys.ToPane),
-          Cli.Stdin.Key.Key.LeftArrow))
-      |> Test.equal(Some("bbbb2222"))
+      // The trace overlay must leave Left for the tree.
+      Cli.Workspace.handleWorkspaceKey(
+        Cli.Workspace.packagesOpened(once),
+        Cli.Stdin.Key.Key.LeftArrow,
+        plain,
+        None)
+      |> Test.equal(None)
 
       Cli.Workspace.traceList(ran) |> Test.equal([ "eeee5555", "dddd4444" ])
 
@@ -2483,9 +3229,8 @@ test workspaceSettingsKnowsMore =
 
       String.contains(pageText, Cli.UI.Colors.green) |> Test.equal(false)
 
-      // The tab uses the short name. The page title shows the full name.
       (item.peek
-       |> Option.andThen(fun p -> List.getAt(p.lines, 2))
+       |> Option.andThen(fun p -> List.head(p.lines))
        |> Option.map(fun line ->
          String.contains(plain(line.text), " Darklang.Stdlib.Tuple2.swap  ")))
       |> Test.equal(Some(true)) ])
@@ -3237,6 +3982,11 @@ test workspaceDragBothDividers =
 
       String.slice(line, 38, 39) |> Test.equal(Ok(" "))
 
+      Cli.Workspace.renderDividers(
+        { done with hovering = Some(Cli.Workspace.Divider.TreeEdge) },
+        body)
+      |> Test.equal([])
+
       String.slice(line, 140, 141) |> Test.equal(Ok(" "))
 
       String.slice(during, 140, 141) |> Test.equal(Ok("┃"))
@@ -3948,6 +4698,20 @@ test keysReachWhatClicksDo =
 
   let branches = press(there, Cli.Stdin.Key.Key.B, ctrl, None)
   let again = press(branches, Cli.Stdin.Key.Key.B, ctrl, None)
+  let size = Cli.Tui.Size { width = 100, height = 24 }
+  let clicked = clickText(there, size, "main ▾", 5)
+  let closed = clickText(clicked, size, "main ▴", 1)
+  let wideName =
+    { there with
+        scmStatus =
+          { there.scmStatus with branchName = String.repeat("界", 60) } }
+
+  let narrow = Cli.Tui.Size { width = 56, height = 20 }
+  let header =
+    plainRows(wideName, narrow)
+    |> List.head
+    |> Option.withDefault("")
+
   let history =
     Cli.Workspace.browserOpened(there, Cli.Workspace.BrowserSection.History)
 
@@ -3956,11 +4720,21 @@ test keysReachWhatClicksDo =
   let allHistory = press(review, Cli.Stdin.Key.Key.H, plain, Some("h"))
   let back = press(allHistory, Cli.Stdin.Key.Key.Escape, plain, None)
   Test.all(
-    [ (branches.onboarding.workspace.left, branches.onboarding.tree.focused)
+    [ (branches.onboarding.workspace.left, Cli.Workspace.treeHasFocus(branches))
       |> Test.equal((Cli.Workspace.LeftTab.BranchesTab, true))
 
-      (again.onboarding.workspace.left, again.onboarding.tree.focused)
+      (again.onboarding.workspace.left, Cli.Workspace.treeHasFocus(again))
       |> Test.equal((Cli.Workspace.LeftTab.PackagesTab, false))
+
+      (clicked.onboarding.workspace.left, Cli.Workspace.treeHasFocus(clicked))
+      |> Test.equal((Cli.Workspace.LeftTab.BranchesTab, true))
+
+      (closed.onboarding.workspace.left, Cli.Workspace.treeHasFocus(closed))
+      |> Test.equal((Cli.Workspace.LeftTab.PackagesTab, false))
+
+      String.contains(header, "… ▾") |> Test.equal(true)
+
+      String.contains(header, "⚙") |> Test.equal(true)
 
       (section(review), Option.isSome(review.onboarding.workspace.review))
       |> Test.equal((None, true))
@@ -4194,29 +4968,20 @@ test workspaceItemPageButtons =
   let clicks(line: Cli.Workspace.PanelLine): List<(Int64 * Int64 * String)> =
     line.links |> List.map(fun k -> (k.start, k.end_, k.target.name))
 
-  let noRuns =
-    Cli.Workspace.itemButtons(
-      fn,
-      [],
-      false,
-      Cli.Workspace.TestsOutcome.NotRun,
+  let buttons(
+    ref: Cli.Workspace.Reference,
+    outcome: Cli.Workspace.TestsOutcome)
+    : Cli.Workspace.PanelLine =
+    Cli.Workspace.pageButtons(
+      Cli.Workspace.itemButtons(ref, [], false, outcome),
       30)
 
+  let noRuns = buttons(fn, Cli.Workspace.TestsOutcome.NotRun)
   let forType =
-    Cli.Workspace.itemButtons(
-      { fn with kind = "type" },
-      [],
-      false,
-      Cli.Workspace.TestsOutcome.NoTests,
-      30)
+    buttons({ fn with kind = "type" }, Cli.Workspace.TestsOutcome.NoTests)
 
   let failing =
-    Cli.Workspace.itemButtons(
-      { fn with kind = "type" },
-      [],
-      false,
-      Cli.Workspace.TestsOutcome.SomeFailed(2),
-      30)
+    buttons({ fn with kind = "type" }, Cli.Workspace.TestsOutcome.SomeFailed(2))
 
   Test.all(
     // Align the buttons to the right edge of the page.
@@ -4325,11 +5090,10 @@ test splashShowsUntilSomethingIsPrinted =
       String.contains(screen(start, 40), "every command, and what it does")
       |> Test.equal(true)
 
-      // Sidebar search leaves room for the large logo even at 26 rows.
-      String.contains(screen(start, 26), "▀████▀") |> Test.equal(true)
+      String.contains(screen(start, 27), "▀████▀") |> Test.equal(true)
 
       // Shrink the logo first, then hide it when space runs out.
-      String.contains(screen(start, 24), "▀████▀") |> Test.equal(false)
+      String.contains(screen(start, 26), "▀████▀") |> Test.equal(false)
 
       String.contains(screen(start, 24), "▀██▀") |> Test.equal(true)
 
@@ -5039,15 +5803,14 @@ test testResultsRefreshOnlyTheOriginalTab =
 
   let page =
     { Cli.Workspace.newPage(path, ref.name, ref.kind, lines) with
-        find = Some(find)
-        focused = true }
+        find = Some(find) }
 
-  let opened = Cli.Workspace.panelOpened(start, page)
-  let folded =
-    Cli.Workspace.withWorkspace(
-      opened,
-      { opened.onboarding.workspace with folded = true })
+  let opened =
+    Cli.Workspace.focusPane(
+      Cli.Workspace.panelOpened(start, page),
+      Cli.Workspace.PaneFocus.RightPane)
 
+  let folded = Cli.Workspace.panelFolded(opened, Cli.Workspace.Pane.PutAway)
   let refreshed = Cli.Workspace.testedPageRebuilt(folded, ref)
   let other = Cli.Workspace.showTextIn(opened, path, "or", "fn", lines)
   let background = Cli.Workspace.testedPageRebuilt(other, ref)
@@ -5061,9 +5824,10 @@ test testResultsRefreshOnlyTheOriginalTab =
   Test.all(
     [ Cli.Workspace.panelUp(refreshed) |> Test.equal(false)
 
-      refreshed.peek
-      |> Option.map(fun p -> p.focused)
-      |> Test.equal(Some(true))
+      Cli.Workspace.rightHasFocus(refreshed) |> Test.equal(false)
+
+      Cli.Workspace.rightHasFocus(Cli.Workspace.testedPageRebuilt(opened, ref))
+      |> Test.equal(true)
 
       found |> Test.equal(Some(("and", false)))
 
@@ -5446,13 +6210,25 @@ test searchStartsFresh =
           search = Cli.UI.TextField.fromText("unused") })
 
   let again = Cli.Workspace.searchOpened(searched)
+  let idle = Cli.Workspace.columnSearchLine(searched, 40)
+  let focused = Cli.Workspace.columnSearchLine(again, 40)
   Test.all(
     [ again.onboarding.workspace.search.text |> Test.equal("")
 
-      String.contains(
-        Cli.Tui.Text.stripSgr(Cli.Workspace.columnSearchLine(searched, 40)),
-        "unused")
-      |> Test.equal(false) ])
+      String.contains(Cli.Tui.Text.stripSgr(idle), "unused")
+      |> Test.equal(false)
+
+      String.contains(idle, Cli.Workspace.searchShade) |> Test.equal(true)
+
+      String.contains(idle, Cli.UI.Colors.purple + "/") |> Test.equal(true)
+
+      String.contains(focused, Cli.Workspace.searchFocusShade)
+      |> Test.equal(true)
+
+      String.contains(Cli.Tui.Text.stripSgr(focused), "/") |> Test.equal(false)
+
+      Cli.Tui.Text.styledWidth(focused)
+      |> Test.equal(Cli.Tui.Text.styledWidth(idle)) ])
 
 
 // In settings, ? is the keys page as everywhere, and the keys that open a screen open it.
@@ -5987,13 +6763,13 @@ test treeModuleNameOpensArrowFolds =
     s.peek |> Option.map(fun p -> p.name)
 
   let unfolded(s: Cli.Workspace.State): Bool =
-    List.any(rowsOf(s), fun l -> String.contains(l, "▾ Darklang/"))
+    List.any(rowsOf(s), fun l -> String.contains(l, "▾ @ Darklang/"))
 
-  let arrow = click(start, "▸ Darklang/", 0)
-  let arrowAgain = click(arrow, "▾ Darklang/", 0)
-  let named = click(start, "▸ Darklang/", 3)
-  let namedAgain = click(named, "▾ Darklang/", 3)
-  let deeper = click(named, "▸ Stdlib/", 3)
+  let arrow = click(start, "▾ @ Darklang/", 0)
+  let arrowAgain = click(Cli.Workspace.treeReloaded(arrow), "▸ @ Darklang/", 0)
+  let named = click(start, "▾ @ Darklang/", 5)
+  let namedAgain = click(named, "▸ @ Darklang/", 5)
+  let deeper = click(start, "▸ Stdlib/", 3)
   let deeperAgain = click(deeper, "▾ Stdlib/", 3)
   let viaLink =
     Cli.Workspace.followPanelLink(
@@ -6004,14 +6780,19 @@ test treeModuleNameOpensArrowFolds =
           kind = "module" })
 
   Test.all(
-    [ (front(arrow), unfolded(arrow)) |> Test.equal((None, true))
+    [ unfolded(start) |> Test.equal(true)
 
-      (front(arrowAgain), unfolded(arrowAgain)) |> Test.equal((None, false))
+      List.any(rowsOf(start), fun l -> String.contains(l, "▸ Stdlib/"))
+      |> Test.equal(true)
+
+      (front(arrow), unfolded(arrow)) |> Test.equal((None, false))
+
+      (front(arrowAgain), unfolded(arrowAgain)) |> Test.equal((None, true))
 
       // Darklang holds only submodules, so its name works like its arrow
-      (front(named), unfolded(named)) |> Test.equal((None, true))
+      (front(named), unfolded(named)) |> Test.equal((None, false))
 
-      (front(namedAgain), unfolded(namedAgain)) |> Test.equal((None, false))
+      (front(namedAgain), unfolded(namedAgain)) |> Test.equal((None, true))
 
       front(deeper) |> Test.equal(Some("Darklang.Stdlib"))
 
@@ -6069,9 +6850,9 @@ test treeSymbolsBeforeNames =
         Cli.UI.Focus.Unfocused))
 
   Test.all(
-    [ row("total", "fn") |> Test.equal("    ƒ total")
-      row("Item", "type") |> Test.equal("    # Item")
-      row("rate", "val") |> Test.equal("    • rate")
+    [ row("total", "fn") |> Test.equal("      ƒ total")
+      row("Item", "type") |> Test.equal("      # Item")
+      row("rate", "val") |> Test.equal("      • rate")
       Cli.Workspace.treeKindWord("fn") |> Test.equal("")
       // Keep the label for kinds without a symbol.
       Cli.Workspace.treeKindWord("builtin") |> Test.equal("builtin") ])
@@ -6108,6 +6889,7 @@ test itemTestsGroupNamesAndKeepTheirLinks =
   let passed = Some(Cli.Packages.Test.Summary.Passed)
   let rows =
     Cli.Workspace.itemTestRows(
+      "tests",
       tests,
       [ passed
         None
@@ -6116,9 +6898,13 @@ test itemTestsGroupNamesAndKeepTheirLinks =
       current)
 
   let local =
-    Cli.Workspace.itemTestRows([ second, third ], [ passed, passed ], docs)
+    Cli.Workspace.itemTestRows(
+      "tests",
+      [ second, third ],
+      [ passed, passed ],
+      docs)
 
-  let single = Cli.Workspace.itemTestRows([ second ], [ passed ], docs)
+  let single = Cli.Workspace.itemTestRows("tests", [ second ], [ passed ], docs)
   let text(lines: List<Cli.Workspace.PanelLine>): List<String> =
     List.map(lines, fun line -> Cli.Tui.Text.stripSgr(line.text))
 
@@ -6139,7 +6925,10 @@ test itemTestsGroupNamesAndKeepTheirLinks =
           ""
           "  ○ Stdlib.List.Tests.any" ])
 
-      List.any(rows, Cli.Workspace.hasTestAction) |> Test.equal(false)
+      List.any(rows, fun row ->
+        List.any(row.links, fun link ->
+          link.target == Cli.Workspace.pageAction("tests")))
+      |> Test.equal(false)
 
       List.filterMap(rows, fun row -> Cli.Workspace.linkAt(row, 6))
       |> Test.equal(tests)
@@ -6180,6 +6969,7 @@ test itemTestsShowSharedPathsOnce =
   let passed = Some(Cli.Packages.Test.Summary.Passed)
   let rows =
     Cli.Workspace.itemTestRows(
+      "tests",
       [ docs, first, second, local ],
       [ passed, None, passed, None ],
       current)
@@ -6211,10 +7001,15 @@ test itemTestsOmitTheLocalTestsModule =
       Cli.Workspace.Reference
         { modules = List.append(current, "Tests"), name = name, kind = "test" })
 
-  let rows = Cli.Workspace.itemTestRows(tests, [ None, None, None ], current)
+  let rows =
+    Cli.Workspace.itemTestRows("tests", tests, [ None, None, None ], current)
 
   let single =
-    Cli.Workspace.itemTestRows(List.take(tests, 1), [ None ], current)
+    Cli.Workspace.itemTestRows(
+      "tests for insertAt",
+      List.take(tests, 1),
+      [ None ],
+      current)
 
   Test.all(
     [ List.map(rows, fun row -> Cli.Tui.Text.stripSgr(row.text))
@@ -6226,7 +7021,7 @@ test itemTestsOmitTheLocalTestsModule =
           "  ○ setAt" ])
 
       List.map(single, fun row -> Cli.Tui.Text.stripSgr(row.text))
-      |> Test.equal([ "", "tests · 1 not run", "  ○ insertAt" ])
+      |> Test.equal([ "", "tests for insertAt · 1 not run", "  ○ insertAt" ])
 
       List.filterMap(rows, fun row -> Cli.Workspace.linkAt(row, 4))
       |> Test.equal(tests) ])
@@ -6298,29 +7093,126 @@ test itemPageRunsOnlyDedicatedTests =
       // Other List tests also use length to check their results.
       selected({ ref with name = "length" }) |> Test.equal(names([ "length" ]))
 
+      // The only direct references are in Cli.Tests.ReleaseAssets.
+      selected(
+        Cli.Workspace.panelReference(
+          [ "Darklang", "GitHub" ],
+          "releaseErrorMessage",
+          "fn"))
+      |> Test.equal([])
+
       selected({ ref with name = "IndexError", kind = "type" })
       |> Test.equal(names([ "insertAt", "removeAt", "setAt" ])) ])
 
 
+test otherTestsStaySeparate =
+  let ref =
+    Cli.Workspace.panelReference(
+      [ "Darklang", "Stdlib", "List" ],
+      "length",
+      "fn")
+
+  let start =
+    Cli.Workspace.showItem(
+      Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace),
+      ref)
+
+  let links(s: Cli.Workspace.State): List<Cli.Workspace.Reference> =
+    Option.toList(s.peek)
+    |> List.map(fun page -> page.lines)
+    |> List.flatten
+    |> List.map(fun line -> line.links)
+    |> List.flatten
+    |> List.map(fun link -> link.target)
+
+  let local = [ "Darklang", "Stdlib", "List", "Tests" ]
+  let check =
+    Cli.Workspace.panelReference(local, "uniqueUsesEqualityNotDictKeys", "test")
+
+  match start.peek with
+  | None -> Test.fail("expected the function page")
+  | Some(page) ->
+    let toggle = Cli.Workspace.pageAction("other tests")
+    let bottom =
+      Cli.Workspace.panelScrolled(
+        start,
+        page,
+        List.length(Cli.Workspace.panelPage(start, page)))
+
+    let plain = Cli.Workspace.noModifiers
+    let panel =
+      workspacePress(bottom, Cli.Stdin.Key.Key.RightArrow, plain, None)
+
+    let deps = workspacePress(panel, Cli.Stdin.Key.Key.B, plain, Some("b"))
+
+    let opened = workspacePress(panel, Cli.Stdin.Key.Key.T, plain, Some("t"))
+    let closed = Cli.Workspace.followPanelLink(opened, toggle)
+    let hasHeading(s: Cli.Workspace.State, prefix: String): Bool =
+      Option.toList(s.peek)
+      |> List.any(fun p ->
+        List.any(p.lines, fun line ->
+          String.startsWith(Cli.Tui.Text.stripSgr(line.text), prefix)))
+
+    let tests =
+      links(opened) |> List.filter(fun target -> target.kind == "test")
+
+    Test.all(
+      [ hasHeading(start, "tests for length · ") |> Test.equal(true)
+
+        hasHeading(start, "▸ other tests using length · ") |> Test.equal(true)
+
+        hasHeading(opened, "▾ other tests using length · ") |> Test.equal(true)
+
+        List.contains(links(start), toggle) |> Test.equal(true)
+
+        List.contains(links(start), check) |> Test.equal(false)
+
+        deps.peek
+        |> Option.map(fun p -> p.expandedReferences)
+        |> Test.equal(Some([ "used by" ]))
+
+        opened.peek
+        |> Option.map(fun p -> p.expandedReferences)
+        |> Test.equal(Some([ "other tests" ]))
+
+        List.contains(tests, check) |> Test.equal(true)
+
+        List.all(tests, fun t -> t.modules == local) |> Test.equal(true)
+
+        opened.peek
+        |> Option.map(fun p -> p.footer)
+        |> Test.equal(Some(page.footer))
+
+        links(closed) |> Test.equal(links(start))
+
+        Cli.Workspace.pageTests(opened.branchId, ref)
+        |> List.map(fun t -> t.location.name)
+        |> Test.equal([ "length" ])
+
+        Cli.Workspace.pageTests(opened.branchId, check)
+        |> List.map(fun t -> t.location.name)
+        |> Test.equal([ check.name ]) ])
+
+
 test itemTestShortcutOnlyOnPinnedButton =
   let ref =
-    Cli.Workspace.Reference
-      { modules = [ "Darklang", "GitHub" ]
-        name = "releaseErrorMessage"
-        kind = "fn" }
+    Cli.Workspace.panelReference(
+      [ "Darklang", "Stdlib", "List" ],
+      "length",
+      "fn")
 
   match (Cli.Workspace.showItem(workspaceState(), ref)).peek with
   | None -> Test.fail("expected the function page")
   | Some(page) ->
-    let pinned = List.take(page.lines, page.pinned)
-    let body = List.drop(page.lines, page.pinned)
+    let buttons = Option.toList(page.footer)
     Test.all(
-      [ List.any(pinned, Cli.Workspace.hasTestAction) |> Test.equal(true)
+      [ List.any(buttons, Cli.Workspace.hasTestAction) |> Test.equal(true)
 
-        List.any(pinned, fun line -> String.contains(line.text, "^y"))
+        List.any(buttons, fun footer ->
+          String.contains((Cli.Workspace.footerLine(footer, 80)).text, "^y"))
         |> Test.equal(true)
 
-        List.any(body, fun line -> String.contains(line.text, "^y"))
+        List.any(page.lines, fun line -> String.contains(line.text, "^y"))
         |> Test.equal(false) ])
 
 
@@ -6627,10 +7519,10 @@ test dependencyRowsEndAtTheLinkedName =
     Cli.Workspace.BodyItem
       { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
 
-  let page = Cli.Workspace.itemPageFor(workspaceState(), ref, Dict.empty)
+  let state = workspaceState()
   let parts(width: Int64): Cli.Workspace.ItemSections =
     Cli.Workspace.itemSections(
-      { page with width = width },
+      Cli.Workspace.itemPageFor(state, ref, Dict.empty, width),
       item,
       Some([ "uses", "used by" ]))
 
@@ -6657,9 +7549,7 @@ test dependencyHeadingsAboveNames =
   let ref =
     Cli.Workspace.panelReference([ "Darklang", "Stdlib", "List" ], "all", "fn")
 
-  let page =
-    { Cli.Workspace.itemPageFor(state, ref, Dict.empty) with width = 47 }
-
+  let page = Cli.Workspace.itemPageFor(state, ref, Dict.empty, 47)
   let item =
     Cli.Workspace.BodyItem
       { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
@@ -6710,33 +7600,61 @@ test expandItemCallersInPlace =
     match List.findFirst(page.lines, isToggle) with
     | None -> Test.fail("expected a link to show more callers")
     | Some(row) ->
+      let toggleRow(p: Cli.Workspace.Peek): Int64 =
+        let i = List.findFirstIndex(p.lines, isToggle) |> Option.withDefault(0)
+        List.length(
+          Cli.Workspace.panelPage(
+            start,
+            { p with lines = List.take(p.lines, i) }))
+
+      let anchor = toggleRow(page)
       let scrolled =
-        { start with peek = Some({ page with scroll = 4, focused = true }) }
+        Cli.Workspace.focusPane(
+          { start with peek = Some({ page with scroll = anchor }) },
+          Cli.Workspace.PaneFocus.RightPane)
 
       let expanded = Cli.Workspace.followPanelLink(scrolled, toggle)
       let refreshed = Cli.Workspace.frontRebuilt(expanded)
-      let collapsed = Cli.Workspace.followPanelLink(refreshed, toggle)
+      let bottom =
+        { refreshed with
+            peek =
+              refreshed.peek
+              |> Option.map(fun p -> { p with scroll = toggleRow(p) }) }
+
+      let collapsed = Cli.Workspace.followPanelLink(bottom, toggle)
       match refreshed.peek, collapsed.peek with
       | Some(full), Some(back) ->
         let extra = List.length(full.lines) - List.length(page.lines)
+        let height =
+          Cli.Workspace.paneContentRows(
+            back,
+            Cli.Workspace.tabBodyNow(collapsed))
+
         let label(line: Cli.Workspace.PanelLine): String =
           String.trim(Cli.Tui.Text.stripSgr(line.text))
 
         Test.all(
           [ extra > 0 |> Test.equal(true)
 
-            label(row) |> Test.equal("Show " + display(extra) + " more  ^e")
+            label(row) |> Test.equal("Show " + display(extra) + " more  b")
 
             List.findFirst(full.lines, isToggle)
             |> Option.map(label)
-            |> Test.equal(Some("Show fewer  ^e"))
+            |> Test.equal(Some("Show fewer  b"))
 
             List.findFirstIndex(full.lines, isToggle)
-            |> Test.equal(List.findFirstIndex(page.lines, isToggle))
+            |> Test.equal(
+              List.findFirstIndex(page.lines, isToggle)
+              |> Option.map(fun i -> i + extra))
+
+            full.scroll |> Test.equal(anchor)
 
             back.lines |> Test.equal(page.lines)
 
-            (back.scroll, back.focused) |> Test.equal((4, true))
+            back.scroll <= anchor && anchor < back.scroll + height
+            |> Test.equal(true)
+
+            Cli.Workspace.rightHasFocus(collapsed) |> Test.equal(true)
 
             List.length(Cli.Workspace.panelTabs(collapsed)) |> Test.equal(1) ])
       | _ -> Test.fail("expected the item tab to stay open")
@@ -6750,30 +7668,60 @@ test dependencyShortcutRespectsPrompt =
     Cli.Workspace.panelReference([ "Darklang", "Stdlib", "List" ], "all", "fn")
 
   let start = Cli.Workspace.showItem(state, ref)
-  let press(s: Cli.Workspace.State): Cli.Workspace.State =
-    let ctrl =
-      Cli.Stdin.Modifiers.Modifiers { ctrl = true, alt = false, shift = false }
+  let plain = Cli.Workspace.noModifiers
+  let focus(s: Cli.Workspace.State): Cli.Workspace.State =
+    workspacePress(s, Cli.Stdin.Key.Key.RightArrow, plain, None)
 
-    match Cli.Workspace.handleKey(s, Cli.Stdin.Key.Key.E, ctrl, None) with
-    | Continue(next) -> next
-    | _ -> s
+  let pressB(s: Cli.Workspace.State): Cli.Workspace.State =
+    workspacePress(s, Cli.Stdin.Key.Key.B, plain, Some("b"))
 
   let expanded(s: Cli.Workspace.State): Option<List<String>> =
     s.peek |> Option.map(fun page -> page.expandedReferences)
 
-  let opened = press(start)
+  let panel = focus(start)
+  let opened = pressB(panel)
+  let search = workspacePress(panel, Cli.Stdin.Key.Key.Divide, plain, Some("/"))
+  let searched = pressB(search)
+  let withUses =
+    Cli.Workspace.showItem(
+      state,
+      Cli.Workspace.panelReference(
+        [ "Darklang", "Cli", "Workspace" ],
+        "showItem",
+        "fn"))
+
+  let uses =
+    workspacePress(focus(withUses), Cli.Stdin.Key.Key.U, plain, Some("u"))
+
+  let ctrl = { plain with ctrl = true }
   let field = Cli.UI.TextField.fromText("abc")
   let typed =
-    press(
+    workspacePress(
       { start with
           onboarding =
             { start.onboarding with
-                field = Cli.UI.TextField.moveToStart(field) } })
+                field = Cli.UI.TextField.moveToStart(field) } },
+      Cli.Stdin.Key.Key.E,
+      ctrl,
+      None)
 
   Test.all(
     [ expanded(opened) |> Test.equal(Some([ "used by" ]))
-      expanded(press(opened)) |> Test.equal(Some([]))
+
+      expanded(pressB(opened)) |> Test.equal(Some([]))
+
+      (pressB(start)).onboarding.field.text |> Test.equal("b")
+
+      expanded(searched) |> Test.equal(Some([]))
+
+      Cli.Workspace.activePanelFind(searched)
+      |> Option.map(fun((_, find)) -> find.field.text)
+      |> Test.equal(Some("b"))
+
+      expanded(uses) |> Test.equal(Some([ "uses" ]))
+
       expanded(typed) |> Test.equal(Some([]))
+
       typed.onboarding.field |> Test.equal(field) ])
 
 
@@ -6788,9 +7736,10 @@ test moduleAndSingleTestShortcuts =
     match s.peek with
     | None -> []
     | Some(page) ->
-      page.lines
+      Option.toList(page.footer)
       |> List.filter(Cli.Workspace.hasTestAction)
-      |> List.map(fun line -> Cli.Tui.Text.stripSgr(line.text))
+      |> List.map(fun footer ->
+        Cli.Tui.Text.stripSgr((Cli.Workspace.footerLine(footer, 80)).text))
 
   let names(s: Cli.Workspace.State): List<String> =
     match Cli.Workspace.itemRef(s) with
@@ -6961,6 +7910,28 @@ test workspacePaintsItsBackground =
 
       List.filter(rows, fun row -> Bool.not(covered(row))) |> Test.equal([])
 
+      // The blank row below the branch button uses the screen background.
+      List.getAt(rows, 1)
+      |> Option.map(fun row ->
+        (
+          String.trim(Cli.Tui.Text.stripSgr(row)),
+          String.contains(row, Cli.Workspace.backgroundShade)))
+      |> Test.equal(Some(("", false)))
+
+      // The top and bottom padding use the package pane background.
+      [ 2, size.height - 2 ]
+      |> List.all(fun i ->
+        let row = List.getAt(rows, i) |> Option.withDefault("")
+        String.contains(
+          row,
+          Cli.Workspace.backgroundShade + String.repeat(" ", 35))
+        && String.trim(Cli.Tui.Text.stripSgr(row)) == "")
+      |> Test.equal(true)
+
+      List.getAt(rows, 3)
+      |> Option.map(fun row -> String.contains(row, Cli.Workspace.searchShade))
+      |> Test.equal(Some(true))
+
       List.any(rows, fun row ->
         String.contains(row, Cli.Workspace.backgroundShade))
       |> Test.equal(true) ])
@@ -7052,8 +8023,7 @@ test treeCursorKeepsItsColorsUnfocused =
       |> Test.equal(Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "┃ Shop"))))
 
 
-// Buttons stay visible as the source scrolls, and clicks still hit the right links.
-// In a short panel the whole page scrolls.
+// Leave one blank row between the buttons and the workspace footer.
 test itemButtonsStayWhileCodeScrolls =
   let size = Cli.Tui.Size { width = 200, height = 40 }
   let there =
@@ -7072,15 +8042,31 @@ test itemButtonsStayWhileCodeScrolls =
                     { modules = [], name = name, kind = "action" } } ] }
 
   let numbers = List.checkedRange(1, 100) |> Result.withDefault([])
+  let buttons =
+    Cli.Workspace.PanelFooter.Buttons(
+      [ Cli.Workspace.PageButton
+          { label = "traces"
+            key = "^t"
+            colors = Cli.Workspace.traceColors
+            action = Some("trace") }
+
+        Cli.Workspace.PageButton
+          { label = "tests"
+            key = "^y"
+            colors = Cli.Workspace.testsColors
+            action = Some("tests") } ])
+
   let page =
     { Cli.Workspace.newPage(
         [ "Me" ],
         "long",
         "text",
-        List.concat(
-          Cli.Workspace.panelLines([ "BUTTONS", "" ]),
-          List.map(numbers, line))) with
-        pinned = Cli.Workspace.itemPinned }
+        List.map(numbers, line)) with
+        footer = Some(buttons) }
+
+  let footerRow(s: Cli.Workspace.State, at: Cli.Tui.Size): Option<Int64> =
+    List.findFirstIndex(plainRows(s, at), fun l ->
+      String.contains(l, "traces  ^t    tests  ^y"))
 
   let scrolledTo(n: Int64): Cli.Workspace.State =
     Cli.Workspace.panelOpened(there, { page with scroll = n })
@@ -7089,7 +8075,11 @@ test itemButtonsStayWhileCodeScrolls =
     List.any(plainRows(s, at), fun l -> String.contains(l, text))
 
   /// The link a click on <param text> would open.
-  let pressed(s: Cli.Workspace.State, text: String): Option<String> =
+  let pressed(
+    s: Cli.Workspace.State,
+    size: Cli.Tui.Size,
+    text: String)
+    : Option<String> =
     let rows = plainRows(s, size)
     let row =
       List.findFirstIndex(rows, fun l -> String.contains(l, text))
@@ -7107,28 +8097,62 @@ test itemButtonsStayWhileCodeScrolls =
   let top = scrolledTo(0)
   let down = scrolledTo(20)
   let end_ = scrolledTo(1000)
+  let narrow = Cli.Tui.Size { width = 80, height = 24 }
+  let smallest = Cli.Tui.Size { width = 56, height = 12 }
+  let beside = Cli.Workspace.packagesOpened(top)
   let short = Cli.Tui.Size { width = 200, height = 14 }
+  let body = Cli.UI.Layout.Region { top = 1, left = 1, rows = 8, cols = 60 }
+  let find =
+    Cli.Workspace.PanelFind
+      { field = Cli.UI.TextField.fromText("item7.")
+        matches = [ (6, 0) ]
+        at = 0 }
+
+  let found = Cli.Workspace.panelFindReveal(page, find, body)
   Test.all(
-    [ (shows(top, size, "BUTTONS"), shows(top, size, "item1."))
-      |> Test.equal((true, true))
+    [ footerRow(top, size) |> Test.equal(Some(size.height - 3))
 
-      (
-        shows(down, size, "BUTTONS"),
-        shows(down, size, "item1."),
-        shows(down, size, "item21."))
-      |> Test.equal((true, false, true))
+      footerRow(down, size) |> Test.equal(Some(size.height - 3))
 
-      // Scrolling stops at the end of the page.
-      (shows(end_, size, "BUTTONS"), shows(end_, size, "item100."))
-      |> Test.equal((true, true))
+      footerRow(end_, size) |> Test.equal(Some(size.height - 3))
 
-      pressed(top, "item3.") |> Test.equal(Some("item3."))
+      footerRow(down, short) |> Test.equal(Some(short.height - 3))
 
-      pressed(down, "item21.") |> Test.equal(Some("item21."))
+      shows(top, size, "item1.") |> Test.equal(true)
 
-      pressed(down, "item30.") |> Test.equal(Some("item30."))
+      shows(down, size, "item1.") |> Test.equal(false)
 
-      shows(down, short, "BUTTONS") |> Test.equal(false) ])
+      shows(down, short, "item21.") |> Test.equal(true)
+
+      shows(end_, size, "item100.") |> Test.equal(true)
+
+      pressed(top, size, "item3.") |> Test.equal(Some("item3."))
+
+      pressed(down, size, "item21.") |> Test.equal(Some("item21."))
+
+      pressed(down, size, "item30.") |> Test.equal(Some("item30."))
+
+      pressed(down, size, "traces  ^t") |> Test.equal(Some("trace"))
+
+      pressed(end_, size, "tests  ^y") |> Test.equal(Some("tests"))
+
+      pressed(top, narrow, "tests  ^y") |> Test.equal(Some("tests"))
+
+      pressed(beside, narrow, "traces  ^t") |> Test.equal(Some("trace"))
+
+      pressed(beside, narrow, "tests  ^y") |> Test.equal(Some("tests"))
+
+      pressed(beside, smallest, "traces") |> Test.equal(Some("trace"))
+
+      pressed(beside, smallest, "tests") |> Test.equal(Some("tests"))
+
+      Cli.Workspace.paneRowAt(page, body, 5) |> Test.equal(None)
+
+      Cli.Workspace.paneRowAt(page, body, 7) |> Test.equal(None)
+
+      Cli.Workspace.paneWindow(found, body)
+      |> List.any(fun row -> String.contains(row, "item7."))
+      |> Test.equal(true) ])
 
 
 // The first page uses the panel's actual width so the rightmost buttons fit even with

@@ -71,30 +71,33 @@ let freshnessOf(fresh: FreshNames, path: List<String>): Freshness =
     Freshness.Settled
 
 
-/// List rows under <param path> in store order, descending into modules in <param expanded>. A
-/// separate section above the tree lists uncommitted changes.
+/// Owners start open and modules start folded.
 let treeRowsUnder(
   branchId: Uuid,
   path: List<String>,
   depth: Int64,
-  expanded: List<String>,
+  toggled: List<String>,
   fresh: FreshNames)
   : List<TreeRow> =
+  let isExpanded(name: String): Bool =
+    let changed = List.contains(toggled, name)
+    if List.isEmpty(path) then Bool.not(changed) else changed
+
   let rows =
     loadItems(branchId, Packages.moduleAt(path))
     |> List.map(fun item ->
       let here = List.append(path, item.name)
+      let name = String.join(here, ".")
       TreeRow
         { path = here
           name = item.name
           kind = item.kind
           isModule = item.isModule
           depth = depth
-          expanded = item.isModule && List.contains(expanded, String.join(here, "."))
+          expanded = item.isModule && isExpanded(name)
           freshness = freshnessOf(fresh, here)
           // A new item leaves the containing module's own mark unchanged.
           change =
-            let name = String.join(here, ".")
             if item.isModule then
               Change.Unchanged
             else if List.contains(fresh.added, name) then
@@ -110,7 +113,7 @@ let treeRowsUnder(
   rows
   |> listFlatMap(fun row ->
     if row.expanded then
-      List.prepend(treeRowsUnder(branchId, row.path, depth + 1, expanded, fresh), row)
+      List.prepend(treeRowsUnder(branchId, row.path, depth + 1, toggled, fresh), row)
     else
       [ row ])
 
@@ -127,9 +130,7 @@ let treeReloaded(state: State): State =
   let rows =
     match lens with
     | WholeTree ->
-      List.concat(
-        uncommittedRows(fresh),
-        treeRowsUnder(state.branchId, [], 0, tree.expanded, fresh))
+      List.concat(uncommittedRows(fresh), treeRowsUnder(state.branchId, [], 0, tree.toggled, fresh))
     | Changed ->
       let changed =
         loadChangedItems(state.branchId)
@@ -279,8 +280,7 @@ let treeFirst(tree: OnboardTree, rows: Int64): Int64 =
 
 /// Current height of the left column in rows.
 let treeRowsNow(state: State): Int64 =
-  let (w, h) = Terminal.getSize()
-  let screen = onboardingRegion(Cli.Tui.Size { width = w, height = h })
+  let screen = bodyRegionNow()
   match onboardingPanes(state, bodyArea(state, screen)) with
   | Some(tree), _ -> tree.rows
   | None, _ -> max(1, screen.rows - 4)
@@ -292,14 +292,12 @@ let treeToggled(state: State): State =
   match List.getAt(tree.rows, tree.selected) with
   | Some(row) when row.isModule ->
     let key = String.join(row.path, ".")
-    let expanded =
-      if row.expanded then
-        // Collapse descendants too so they stay closed when the parent reopens.
-        tree.expanded |> List.filter(fun k -> k != key && Bool.not(String.startsWith(k, key + ".")))
-      else
-        List.append(tree.expanded, key)
+    // When you reopen a parent, its children stay folded.
+    let others =
+      tree.toggled |> List.filter(fun k -> k != key && Bool.not(String.startsWith(k, key + ".")))
 
-    treeReloaded(withTree(state, { tree with expanded = expanded }))
+    let toggled = if List.contains(tree.toggled, key) then others else List.append(others, key)
+    treeReloaded(withTree(state, { tree with toggled = toggled }))
   | _ -> state
 
 
@@ -328,19 +326,23 @@ let treeParentRow(tree: OnboardTree): Option<Int64> =
 
 /// Open and focus the tree or hide it.
 let treeShown(state: State, pane: Pane): State =
-  let tree = state.onboarding.tree
-  let shown = pane == Pane.Open
-  let opened = withTree(state, { tree with shown = shown, focused = shown })
-  // Load rows only when the tree first opens.
-  if shown && List.isEmpty(tree.rows) then treeReloaded(opened) else opened
+  let o = state.onboarding
+  let tree = { o.tree with shown = pane == Pane.Open }
+  let next = { state with onboarding = { o with tree = tree } }
+  if tree.shown then
+    let loaded = if List.isEmpty(tree.rows) then treeReloaded(next) else next
+    focusPane(loaded, PaneFocus.Tree)
+  else if treeHasFocus(state) then
+    focusPane(next, PaneFocus.Prompt)
+  else
+    next
 
 
-let treeFocused(state: State, keys: Keys): State =
-  let tree = state.onboarding.tree
-  // The same column holds the checklist or the package tree.
-  withTree(
-    state,
-    { tree with focused = keys == Keys.ToPane && (tree.shown || state.onboarding.byMenu) })
+let treeRowOpened(state: State, row: TreeRow): State =
+  if row.isModule then
+    treeModuleOpened(state, row)
+  else
+    treeItemOpened(state, row)
 
 
 /// Handle keys while the tree has focus. Return None to let typing resume at the prompt.
@@ -367,19 +369,18 @@ let handleTreeKey(state: State, key: Cli.Stdin.Key.Key, keyChar: Option<String>)
       | None -> Some(Step.Continue(state))
   | Enter ->
     match selected with
-    | Some(row) when row.isModule -> Some(Step.Continue(treeToggled(state)))
-    // Run view through the prompt so its output appears in scrollback.
-    | Some(row) -> Some(runOnboardingLine(state, "view " + String.join(row.path, ".")))
-    | None -> Some(Step.Continue(state))
+    | Some(row) when Bool.not(isTreeHeading(row)) -> Some(Step.Continue(treeRowOpened(state, row)))
+    | _ -> Some(Step.Continue(state))
   | Tab ->
     // Insert the full name at the cursor and return focus to the prompt.
     match selected with
     | Some(row) ->
       let field = Cli.UI.TextField.insert(o.field, String.join(row.path, "."))
       Some(
-        Step.Continue(treeFocused({ state with onboarding = { o with field = field } }, Keys.Away)))
+        Step.Continue(
+          focusPane({ state with onboarding = { o with field = field } }, PaneFocus.Prompt)))
     | None -> Some(Step.Continue(state))
-  | Escape -> Some(Step.Continue(treeFocused(state, Keys.Away)))
+  | Escape -> Some(Step.Continue(focusPane(state, PaneFocus.Prompt)))
   | _ ->
     // Backslash folds the focused tree. At the prompt it inserts text, so use Ctrl+P there.
     if keyChar == Some("\\") then
@@ -398,6 +399,11 @@ let treeKindWord(kind: String): String =
   if kind == "changed-module" || hasTreeSymbol(kind) then "" else kind
 
 
+/// Allow two columns for the @ and the space after it.
+let treeIndent(depth: Int64): Int64 =
+  if depth == 0 then 0 else depth + 2
+
+
 /// Indent rows by depth. Align item symbols with module arrows so the names line up.
 let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
   if isTreeHeading(row) then
@@ -412,7 +418,7 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
     else
       "  " + Cli.UI.Colors.boldText(row.name)
   else
-    let indent = String.checkedRepeat(" ", row.depth) |> Result.withDefault("")
+    let indent = String.checkedRepeat(" ", treeIndent(row.depth)) |> Result.withDefault("")
     // Mark additions and edits in flat lists. The nested tree uses color alone.
     let uncommitted = row.freshness == Freshness.Uncommitted
     let inChanges = row.depth == 0 && Bool.not(row.isModule)
@@ -453,32 +459,19 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
         (markPlain + symbolPlain, mark + symbol)
 
     if row.isModule then
-      let label = (if row.expanded then "▾ " else "▸ ") + row.name + "/"
+      let arrow = if row.expanded then "▾ " else "▸ "
+      let label = row.name + "/"
       if isCursor then
-        selectionBar(indent + label, "", focus)
+        selectionBar(indent + arrow + (if row.depth == 0 then "@ " else "") + label, "", focus)
+      else if row.depth == 0 then
+        let owner = Cli.UI.Colors.colorize(Cli.UI.Colors.dim + Cli.UI.Colors.purple, "@ ")
+        "  " + Cli.UI.Colors.boldText(arrow) + owner + Cli.UI.Colors.boldText(label)
       else
-        "  " + indent + Cli.UI.Colors.boldText(label)
+        "  " + indent + Cli.UI.Colors.boldText(arrow + label)
     else if isCursor then
       selectionBar(indent + leadPlain + row.name, "", focus)
     else
       "  " + indent + lead + row.name
-
-
-let renderTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let tree = state.onboarding.tree
-  let focus = Cli.UI.Focus.fromBool(tree.focused)
-  if List.isEmpty(tree.rows) then
-    Cli.UI.Layout.at(region, 0, 0, Cli.UI.Colors.dimText("(no packages)"))
-  else
-    // Style only the visible rows. Use treeFirst for the scroll position.
-    let first = treeFirst(tree, region.rows)
-    let lines =
-      tree.rows
-      |> List.drop(first)
-      |> List.take(region.rows)
-      |> List.indexedMap(fun(i, row) -> treeLine(row, first + i == tree.selected, focus))
-
-    Cli.UI.ListView.render(region, lines, tree.selected - first)
 
 
 /// Compute tree and prompt regions for both drawing and mouse input.
@@ -492,7 +485,9 @@ let onboardingPanes(
   let center(r: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
     { r with cols = max(0, r.cols - panelCols) }
 
-  if isExperiment(state) && Bool.not(o.tree.focused) then
+  if paneLayout(state, region.cols) == PaneLayout.PanelAbovePrompt then
+    (None, dockedPrompt(state, region))
+  else if isExperiment(state) && Bool.not(treeHasFocus(state)) then
     (None, experimentColumn(state, paneContent(region)))
   else if Bool.not(o.tree.shown || o.byMenu) then
     (None, center(paneContent(region)))
@@ -519,7 +514,7 @@ let onboardingPanes(
 
     let (list, detail, _rule, collapsed0) = paneGeometry(region, rule)
     // Keep the packages column open during search so the search field stays visible.
-    let collapsed = collapsed0 || narrow && Bool.not(o.tree.focused || o.workspace.searching)
+    let collapsed = collapsed0 || narrow && Bool.not(treeHasFocus(state) || o.workspace.searching)
 
     // Give the prompt the available space if both columns cannot fit.
     if collapsed then
@@ -548,22 +543,12 @@ let treeTabText(state: State): Option<String> =
 let clickTree(state: State, region: Cli.UI.Layout.Region, row: Int64, column: Int64): Step =
   let tree = state.onboarding.tree
   let index = treeFirst(tree, region.rows) + row
-  let focused = treeFocused(state, Keys.ToPane)
-  let onHeading =
-    match List.getAt(tree.rows, index) with
-    | Some(row) -> isTreeHeading(row)
-    | None -> false
-
-  if index >= List.length(tree.rows) || onHeading then
-    Step.Continue(focused)
-  else
+  let focused = focusPane(state, PaneFocus.Tree)
+  match List.getAt(tree.rows, index) with
+  | Some(found) when Bool.not(isTreeHeading(found)) ->
     let picked = withTree(focused, { focused.onboarding.tree with selected = index })
-    match List.getAt(tree.rows, index) with
-    // The arrow follows the cursor gutter and indentation in `treeLine`.
-    | Some(found)
-      when state.ux == Ux.Workspace && found.isModule && column >= 2 + found.depth + 2 ->
-      Step.Continue(treeModuleOpened(picked, found))
-    | _ ->
-      match handleTreeKey(picked, Cli.Stdin.Key.Key.Enter, None) with
-      | Some(step) -> step
-      | None -> Step.Continue(picked)
+    if found.isModule && column < treeIndent(found.depth) + 4 then
+      Step.Continue(treeToggled(picked))
+    else
+      Step.Continue(treeRowOpened(picked, found))
+  | _ -> Step.Continue(focused)

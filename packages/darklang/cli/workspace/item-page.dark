@@ -119,9 +119,22 @@ let itemTestCounts(outcomes: List<Option<Packages.Test.Summary>>): String =
   |> String.join("")
 
 
+let itemTestRows(
+  title: String,
+  tests: List<Reference>,
+  outcomes: List<Option<Packages.Test.Summary>>,
+  currentModule: List<String>)
+  : List<PanelLine> =
+  if List.isEmpty(tests) then
+    []
+  else
+    let heading = sectionHeading(title) + itemTestCounts(outcomes)
+    List.concat(panelLines([ "", heading ]), itemTestLinks(tests, outcomes, currentModule))
+
+
 /// Group by the full module path, then shorten it relative to the open item.
 /// Single tests share a line with their module. A group shares one heading.
-let itemTestRows(
+let itemTestLinks(
   tests: List<Reference>,
   outcomes: List<Option<Packages.Test.Summary>>,
   currentModule: List<String>)
@@ -206,13 +219,10 @@ let itemTestRows(
 
           List.concat(panelLines([ heading ]), nested))
 
-    let rows =
-      List.concat(direct, sections)
-      |> List.indexedMap(fun(i, lines) ->
-        if i == 0 then lines else List.concat(panelLines([ "" ]), lines))
-      |> List.flatten
-
-    List.concat(panelLines([ "", sectionHeading("tests") + itemTestCounts(outcomes) ]), rows)
+    List.concat(direct, sections)
+    |> List.indexedMap(fun(i, lines) ->
+      if i == 0 then lines else List.concat(panelLines([ "" ]), lines))
+    |> List.flatten
 
 
 /// Summary shown on the tests button.
@@ -268,71 +278,53 @@ let testNamesFunction(test: String, fn: String): Bool =
          |> Option.withDefault(false))
 
 
-/// A test page runs itself. For other items, start with live direct references, then
-/// distinguish tests of the item from tests that merely use it as a helper.
+/// Split direct references in the item's suite into the tests run by Ctrl+Y and other uses.
 let itemTests(
   branchId: Uuid,
   kind: String,
   results: LanguageTools.ProgramTypes.Search.SearchResults,
-  dependents:
-    List<
-      (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.ItemLocation *
-       LanguageTools.ProgramTypes.ItemKind)>)
-  : List<
-  (LanguageTools.ProgramTypes.Hash *
-   LanguageTools.ProgramTypes.ItemLocation *
-   LanguageTools.ProgramTypes.ItemKind)> =
+  dependents: List<ItemMatch>)
+  : (List<ItemMatch> * List<ItemMatch>) =
   match pickedItem(kind, results) with
-  | None -> []
-  | Some(picked) when kind == "test" -> Packages.View.liveTests(branchId, [ picked ])
+  | None -> ([], [])
+  | Some(picked) when kind == "test" -> (Packages.View.liveTests(branchId, [ picked ]), [])
   | Some((_, item, _)) ->
-    let direct = Packages.View.liveTests(branchId, dependents)
-    let local = List.filter(direct, fun((_, test, _)) -> inItemSuite(item, test))
-    let testHelper(loc: LanguageTools.ProgramTypes.ItemLocation): Bool =
-      loc.owner == "Darklang" && loc.modules == [ "Stdlib", "Test" ]
+    let local =
+      Packages.View.liveTests(branchId, dependents)
+      |> List.filter(fun((_, test, _)) -> inItemSuite(item, test))
 
-    if kind != "fn" || testHelper(item) then
-      local
+    if kind != "fn" then
+      (local, [])
     else
-      // Within the suite, look for the only function called from the item's module.
-      // Elsewhere require a single function across all modules, excluding test helpers.
-      let outside = List.isEmpty(local)
-      let candidates = if outside then direct else local
-      let named(test: LanguageTools.ProgramTypes.ItemLocation): Bool =
-        Bool.not(outside) && testNamesFunction(test.name, item.name)
-
-      let relevant(loc: LanguageTools.ProgramTypes.ItemLocation): Bool =
-        if outside then
-          Bool.not(testHelper(loc))
-        else
-          loc.owner == item.owner && loc.modules == item.modules
-
-      let sources =
-        candidates
-        |> List.filterMap(fun((hash, test, _)) ->
-          if named(test) then
-            None
-          else
-            Some((test, LanguageTools.ProgramTypes.Reference.PackageTest(hash))))
+      let (named, rest) =
+        List.partition(local, fun((_, test, _)) -> testNamesFunction(test.name, item.name))
 
       // An empty source list asks for the entire graph.
-      if List.isEmpty(sources) then
-        candidates
+      if List.isEmpty(rest) then
+        (named, [])
       else
+        let sources =
+          rest
+          |> List.map(fun((hash, test, _)) ->
+            (test, LanguageTools.ProgramTypes.Reference.PackageTest(hash)))
+
         let calls =
           SCM.Deps.namedReferencesFor(branchId, sources)
           |> Result.withDefault([])
           |> List.filterMap(fun((test, _, target, loc)) ->
             match target with
-            | PackageFn(_) when relevant(loc) -> Some((test, loc))
+            | PackageFn(_) when loc.owner == item.owner && loc.modules == item.modules ->
+              Some((test, loc))
             | _ -> None)
           |> List.unique
           |> List.groupBy(Tuple2.first)
           |> Dict.fromEntries
 
-        List.filter(candidates, fun((_, test, _)) ->
-          named(test) || Dict.get(calls, test) == Some([ (test, item) ]))
+        // A test with a different name can still exercise just this function in the module.
+        let (exclusive, other) =
+          List.partition(rest, fun((_, test, _)) -> Dict.get(calls, test) == Some([ (test, item) ]))
+
+        (List.concat(named, exclusive), other)
 
 
 /// A secret's value here, who may use it, what uses it and where its values went, and the
@@ -628,6 +620,41 @@ let highlightPanelSource(lines: List<PanelLine>): List<PanelLine> =
     List.zipShortest(lines, styled) |> List.map(fun((line, text)) -> { line with text = text })
 
 
+let itemTestResults(
+  branchId: Uuid,
+  tests: List<ItemMatch>)
+  : (List<Reference> * List<Option<Packages.Test.Summary>>) =
+  let targets = List.map(tests, fun((_, loc, kind)) -> panelItem(loc, kind))
+  let hashes = List.map(tests, fun((hash, _, _)) -> hash)
+  (targets, Packages.Test.lastOutcomes(branchId, hashes))
+
+
+let otherTestRows(
+  page: ItemPage,
+  name: String,
+  tests: List<ItemMatch>,
+  expanded: Option<List<String>>)
+  : List<PanelLine> =
+  match tests, expanded with
+  | ([], _) | (_, None) -> []
+  | _, Some(sections) ->
+    let action = "other tests"
+    let open = List.contains(sections, action)
+    let arrow = if open then "▾ " else "▸ "
+    let title = arrow + "other tests using " + name + " · " + display(List.length(tests))
+    let toggle =
+      panelLabel("", sectionHeading(title) + Cli.UI.Colors.dimText("  t"), "", pageAction(action))
+
+    let rows =
+      if open then
+        let (targets, outcomes) = itemTestResults(page.branchId, tests)
+        itemTestLinks(targets, outcomes, page.modules)
+      else
+        []
+
+    List.concat(panelLines([ "" ]), List.prepend(rows, toggle))
+
+
 /// Sections of an item page built from a single lookup.
 type ItemSections =
   { meta: String
@@ -643,7 +670,7 @@ type ItemSections =
 
     tests: List<PanelLine>
 
-    /// Latest results for the listed tests.
+    /// Latest results for the tests run by Ctrl+Y.
     testsOutcome: TestsOutcome }
 
 
@@ -651,11 +678,8 @@ type ItemSections =
 let itemSections(page: ItemPage, item: BodyItem, expanded: Option<List<String>>): ItemSections =
   let results = Packages.Query.searchExactMatch(page.branchId, page.modules, item.name)
   let dependents = itemDependents(page.branchId, item.kind, results)
-  let tests = itemTests(page.branchId, item.kind, results, dependents)
-  let outcomes =
-    Packages.Test.lastOutcomes(page.branchId, tests |> List.map(fun((hash, _, _)) -> hash))
-
-  let targets = tests |> List.map(fun((_, loc, kind)) -> panelItem(loc, kind))
+  let (tests, other) = itemTests(page.branchId, item.kind, results, dependents)
+  let (targets, outcomes) = itemTestResults(page.branchId, tests)
   ItemSections
     { meta = itemMeta(page.branchId, item, results)
       title = itemTitle(page.branchId, page.modules, item, results)
@@ -666,7 +690,16 @@ let itemSections(page: ItemPage, item: BodyItem, expanded: Option<List<String>>)
         if item.kind == "test" then
           []
         else
-          itemTestRows(targets, outcomes, page.modules)
+          let title = if item.kind == "fn" then "tests for " + item.name else "tests"
+
+          let primary =
+            if List.isEmpty(tests) && Option.isSome(expanded) then
+              panelLines(
+                [ sectionHeading(title), Cli.UI.Colors.dimText("  (no dedicated tests found)") ])
+            else
+              itemTestRows(title, targets, outcomes, page.modules)
+
+          List.concat(primary, otherTestRows(page, item.name, other, expanded))
       testsOutcome = testsOutcomeOf(outcomes) }
 
 

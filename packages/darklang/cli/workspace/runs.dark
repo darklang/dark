@@ -507,7 +507,7 @@ let traceSteps(
   // afterward and wrap them under their calls.
   let keys = values |> Dict.map(fun(id, _value) -> id)
   // Allow for the pane's indentation.
-  let standing = { itemPageFor(state, ref, keys) with width = width + 2 }
+  let standing = itemPageFor(state, ref, keys, width + 2)
   let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
   let found = Packages.Query.searchExactMatch(state.branchId, ref.modules, ref.name)
   let source =

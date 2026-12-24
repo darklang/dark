@@ -248,16 +248,13 @@ let renderSplash(
 /// The command at the click position, if any.
 let splashClicked(
   state: State,
-  body: Cli.UI.Layout.Region,
-  ev: Cli.Stdin.Mouse.Event)
+  inner: Cli.UI.Layout.Region,
+  promptRow: Int64,
+  row: Int64,
+  column: Int64)
   : Option<String> =
-  let (_tree, inner) = onboardingPanes(state, body)
-  let (_shown, _guidance, promptRow) = onboardingLayout(state, inner)
-  match cellIn(inner, ev) with
-  | Some((row, column)) ->
-    splashRows(state, inner, promptRow)
-    |> List.findFirst(fun r -> r.row == row && column >= r.col && column < r.col + r.cols)
-    |> Option.andThen(fun r -> r.item)
-    |> Option.andThen(fun i -> List.getAt(splashItems, i))
-    |> Option.map(fun((line, _)) -> line)
-  | None -> None
+  splashRows(state, inner, promptRow)
+  |> List.findFirst(fun r -> r.row == row && column >= r.col && column < r.col + r.cols)
+  |> Option.andThen(fun r -> r.item)
+  |> Option.andThen(fun i -> List.getAt(splashItems, i))
+  |> Option.map(fun((line, _)) -> line)

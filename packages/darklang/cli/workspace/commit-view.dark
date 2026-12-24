@@ -321,9 +321,7 @@ let commitItemPage(state: State, view: CommitView, ref: Reference): CommitPage =
       List.flatten(
         [ top, [ commitText(title), commitText("") ], body |> List.map(fun l -> commitText(l)) ]))
   | None ->
-    let page =
-      { itemPageFor(state, ref, Dict.empty) with width = max(20, (commitPane(state)).cols - 2) }
-
+    let page = itemPageFor(state, ref, Dict.empty, max(20, (commitPane(state)).cols - 2))
     let note =
       if view.omittedOps > 0 then
         "showing current source · only part of this commit was loaded"

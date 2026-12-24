@@ -82,12 +82,13 @@ let historyRecalled(state: State, by: Int64): State =
               workspace = { workspace with historyAt = to, draft = draft, completions = [] } } }
 
 
-/// Only a search bar spanning the workspace needs space above the prompt and tabs.
+/// Full-width search needs two extra rows below the header.
 let searchRowsAboveBody(state: State, region: Cli.UI.Layout.Region): Int64 =
+  let gap = if columnHasSearch(state) then 1 else 0
   if state.ux == Ux.Workspace && Option.isNone(searchColumn(state, region)) then
-    2
+    gap + 2
   else
-    0
+    gap
 
 
 let bodyArea(state: State, region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
@@ -101,7 +102,47 @@ let searchRow(region: Cli.UI.Layout.Region): Int64 =
 
 
 let withWorkspace(state: State, workspace: WorkspaceState): State =
-  { state with onboarding = { state.onboarding with workspace = workspace } }
+  let next = { state with onboarding = { state.onboarding with workspace = workspace } }
+  let lostPage =
+    Option.isNone(workspace.help)
+    && (Option.isSome(state.onboarding.workspace.help) || Bool.not(panelUp(next)))
+
+  if rightHasFocus(state) && lostPage then
+    focusPane(next, PaneFocus.Prompt)
+  else
+    next
+
+
+let treeHasFocus(state: State): Bool =
+  state.onboarding.focus == PaneFocus.Tree
+
+
+let rightHasFocus(state: State): Bool =
+  state.onboarding.focus == PaneFocus.RightPane
+
+
+let formHasFocus(state: State): Bool =
+  Option.isSome(state.onboarding.workspace.form) && Bool.not(rightHasFocus(state))
+
+
+/// The tree can appear on focus, so check its layout with focus already applied.
+let focusTreeAtSize(state: State, size: Cli.Tui.Size): State =
+  let o = state.onboarding
+  let next = { state with onboarding = { o with focus = PaneFocus.Tree } }
+  let body = bodyArea(next, onboardingRegion(size))
+  match onboardingPanes(next, body) with
+  | Some(region), _ when region.rows > 0 && Bool.not(frameTooSmall(size)) ->
+    let tree = { o.tree with top = treeFirst(o.tree, region.rows) }
+    { next with onboarding = { next.onboarding with tree = tree } }
+  | _ -> state
+
+
+let focusPane(state: State, focus: PaneFocus): State =
+  match focus with
+  | Tree -> focusTreeAtSize(state, Cli.Tui.TerminalSession.currentSize())
+  | RightPane when Option.isNone(state.onboarding.workspace.help) && Bool.not(panelUp(state)) ->
+    state
+  | _ -> { state with onboarding = { state.onboarding with focus = focus } }
 
 
 // ── the panel on the right ──
@@ -283,6 +324,83 @@ let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<(String 
       rec(line, true, 50)
 
 
+type PanelView =
+  | Hidden
+  | Handle
+  | TabPage(Peek)
+  | Overlay(Peek)
+
+
+/// Keep the tab open while a form needs its space. Resizing can make room for both.
+let panelView(state: State, cols: Int64): PanelView =
+  let w = state.onboarding.workspace
+  if
+    state.ux != Ux.Workspace
+    || Option.isSome(w.edit)
+    || Option.isSome(w.review)
+    || formHasFocus(state) && (isExperiment(state) || panelStacked(w.panelWidth, cols))
+  then
+    PanelView.Hidden
+  else
+    match w.help, state.peek with
+    | Some(page), _ -> PanelView.Overlay(page)
+    | None, Some(_) when w.folded -> PanelView.Handle
+    | None, Some(page) -> PanelView.TabPage(page)
+    | None, None -> PanelView.Hidden
+
+
+let panelVisible(state: State, cols: Int64): Bool =
+  match panelView(state, cols) with
+  | TabPage(_) | Overlay(_) -> true
+  | Hidden | Handle -> false
+
+
+type PaneLayout =
+  | Columns
+  | PanelBesideTree
+  | PanelAbovePrompt
+
+
+/// A full-width page shares the screen with the pane taking input.
+let paneLayout(state: State, cols: Int64): PaneLayout =
+  let w = state.onboarding.workspace
+  if isExperiment(state) then
+    if treeHasFocus(state) && w.panelWidth == PanelWidth.Side && cols < peekStackCols then
+      PaneLayout.PanelBesideTree
+    else
+      PaneLayout.Columns
+  else if
+    Bool.not(panelStacked(w.panelWidth, cols))
+    || Option.isSome(w.settings)
+    || Option.isSome(w.form)
+    || Bool.not(panelVisible(state, cols))
+  then
+    PaneLayout.Columns
+  else if treeHasFocus(state) || w.searching then
+    PaneLayout.PanelBesideTree
+  else
+    PaneLayout.PanelAbovePrompt
+
+
+/// Keep the input on the last row, with room for the completion list just above it.
+let dockedPrompt(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let count = List.length(state.onboarding.workspace.completions)
+  let choices = if rightHasFocus(state) then 0 else min(count, completionsShown + 1)
+  let rows = min(max(0, body.rows - 1), 1 + choices)
+  { paneContent(body) with top = body.top + body.rows - rows, rows = rows }
+
+
+let panelBody(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let above = if isExperiment(state) then { body with rows = max(0, body.rows - 3) } else body
+  match paneLayout(state, body.cols) with
+  | Columns -> above
+  | PanelAbovePrompt -> { body with rows = body.rows - (dockedPrompt(state, body)).rows }
+  | PanelBesideTree ->
+    match onboardingPanes(state, body) with
+    | Some(_), inner -> { above with left = inner.left - 1, cols = inner.cols + 2 }
+    | None, _ -> above
+
+
 /// The panel's region at its current width (see `PanelWidth`).
 let panelRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
   let region = peekRegionAt(panelBody(state, body), state.onboarding.workspace.panelWidth)
@@ -293,9 +411,14 @@ let panelRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region 
     { region with left = body.left + body.cols - cols, cols = cols }
 
 
+/// Reserve one column on the left and two on the right.
+let panelLineWidth(cols: Int64): Int64 =
+  max(20, cols - 3)
+
+
 /// The rows one line of a page wraps to at <param cols>, each with its offset into the line.
 let panelLineRows(kind: String, width: Int64, line: PanelLine): List<(String * Int64)> =
-  let cols = max(20, width - 3)
+  let cols = panelLineWidth(width)
   if Cli.Tui.Text.styledWidth(line.text) <= cols then
     [ (line.text, 0) ]
   else if kind == "help" then
@@ -344,24 +467,6 @@ let panelPage(state: State, peek: Peek): List<String> =
   panelRowsAt(peek, (tabBodyNow(state)).cols)
 
 
-/// Below this height, the entire page scrolls, including pinned lines.
-val pinMinRows = 12
-
-
-/// Number of lines to pin in the visible content area.
-let panelPinned(peek: Peek, body: Cli.UI.Layout.Region): Int64 =
-  if body.rows < pinMinRows then
-    0
-  else
-    let pinned = { peek with lines = List.take(peek.lines, peek.pinned) }
-    List.length(panelRowsAt(pinned, body.cols))
-
-
-/// Map panel row <param row> to a page row. Only rows below the pinned lines scroll.
-let panelRowShown(pinned: Int64, scroll: Int64, row: Int64): Int64 =
-  if row < pinned then row else row + scroll
-
-
 /// Move the scroll by <param delta>, kept inside the page. A width change can leave the scroll past
 /// the end, so start from the last row there is. A delta of 0 gives the first visible row.
 let panelScroll(scroll: Int64, total: Int64, delta: Int64): Int64 =
@@ -372,9 +477,8 @@ let panelScroll(scroll: Int64, total: Int64, delta: Int64): Int64 =
 /// Scroll the active page by <param rows>, bounded by its rows at the current width.
 let panelScrolled(state: State, peek: Peek, rows: Int64): State =
   let body = tabBodyNow(state)
-  let pinned = panelPinned(peek, body)
   let total = List.length(panelRowsAt(peek, body.cols))
-  let scroll = panelScroll(peek.scroll, total - pinned, rows)
+  let scroll = panelScroll(peek.scroll, total, rows)
   { state with peek = Some({ peek with scroll = scroll }) }
 
 
@@ -730,13 +834,6 @@ let valuesStyled(lines: List<PanelLine>, width: Int64): List<PanelLine> =
   |> List.flatten
 
 
-/// Display state of an item page button.
-type ButtonLook =
-  | Ready
-  | Active
-  | Unavailable
-
-
 /// Background and text colours for a button.
 type ButtonColors =
   { shade: String
@@ -763,65 +860,62 @@ val testsFailedColors = ButtonColors { shade = "\e[48;5;88m", ink = "\e[38;5;224
 val unavailableColors = ButtonColors { shade = "\e[48;5;237m", ink = "\e[38;5;243m" }
 
 
-/// Dim the shortcut without resetting the button's background.
-let pageButton(label: String, key: String, colors: ButtonColors): String =
-  colors.shade + colors.ink + " " + label + "  \e[22m\e[2m" + key + "\e[22m " + Cli.UI.Colors.reset
-
-
 /// Link a button to the action handled by <fn pageActionDone>.
 let pageAction(name: String): Reference =
   Reference { modules = [], name = name, kind = "action" }
 
 
-/// Lay out the buttons in one row. Disabled buttons have no clickable link.
-let pageButtons(buttons: List<(String * String * ButtonLook * ButtonColors * String)>): PanelLine =
-  let (text, links, _) = List.fold(
-    buttons,
-    ("", [], 0),
-    fun((text, links, at), (label, key, look, colors, action)) ->
-      let chip =
-        pageButton(label, key, if look == ButtonLook.Unavailable then unavailableColors else colors)
+/// Keep the labels and drop the shortcuts when the full buttons won't fit.
+let pageButtons(buttons: List<PageButton>, width: Int64): PanelLine =
+  let chip(button: PageButton, hint: String): (String * Option<String>) =
+    let colors = if Option.isNone(button.action) then unavailableColors else button.colors
+    let text = colors.shade + colors.ink + " " + button.label + hint + " " + Cli.UI.Colors.reset
+    (text, button.action)
 
-      let width = String.length(Cli.Tui.Text.stripSgr(chip))
-      let gap = if text == "" then "" else "  "
-      let start = at + String.length(gap)
-      let link =
-        if look == ButtonLook.Unavailable then
-          []
-        else
-          [ PanelLink { start = start, end_ = start + width, target = pageAction(action) } ]
+  let labelled = List.map(buttons, fun b -> chip(b, "  \e[22m\e[2m" + b.key + "\e[22m"))
+  let full = String.join(List.map(labelled, Tuple2.first), "  ")
+  let (chips, text, gap) =
+    if Cli.Tui.Text.styledWidth(full) <= width then
+      (labelled, full, 2)
+    else
+      let short = List.map(buttons, fun b -> chip(b, ""))
+      (short, String.join(List.map(short, Tuple2.first), " "), 1)
 
-      (text + gap + chip, List.concat(links, link), start + width))
+  let pad = if text == "" then 0 else max(0, width - Cli.Tui.Text.styledWidth(text))
+  let (links, _) = List.fold(chips, ([], pad), fun((links, start), (label, action)) ->
+    let end_ = start + String.length(Cli.Tui.Text.stripSgr(label))
+    let links =
+      match action with
+      | Some(action) ->
+        let link = PanelLink { start = start, end_ = end_, target = pageAction(action) }
+        List.append(links, link)
+      | None -> links
 
-  PanelLine { text = text, links = links }
+    (links, end_ + gap))
+
+  PanelLine { text = String.padEnd("", ' ', pad) + text, links = links }
 
 
-/// Show the tests button when tests apply and the traces button on functions.
-/// Use the latest test results to choose the tests button's colour.
 let itemButtons(
   ref: Reference,
   runs: List<Tracing.Trace>,
   valuesUp: Bool,
-  outcome: TestsOutcome,
-  width: Int64)
-  : PanelLine =
+  outcome: TestsOutcome)
+  : List<PageButton> =
   let trace =
     if ref.kind != "fn" then
       []
-    else if List.isEmpty(runs) then
-      [ ("traces", "^t", ButtonLook.Unavailable, traceColors, "trace") ]
-    else if valuesUp then
-      [ ("traces", "^t", ButtonLook.Active, traceActiveColors, "trace") ]
     else
-      [ ("traces", "^t", ButtonLook.Ready, traceColors, "trace") ]
+      [ PageButton
+          { label = "traces"
+            key = "^t"
+            colors = if valuesUp then traceActiveColors else traceColors
+            action = if List.isEmpty(runs) then None else Some("trace") } ]
 
   let tests =
-    let button(
-      suffix: String,
-      colors: ButtonColors)
-      : List<(String * String * ButtonLook * ButtonColors * String)> =
+    let button(suffix: String, colors: ButtonColors): List<PageButton> =
       let label = if ref.kind == "test" then "run test" else "tests"
-      [ (label + suffix, "^y", ButtonLook.Ready, colors, "tests") ]
+      [ PageButton { label = label + suffix, key = "^y", colors = colors, action = Some("tests") } ]
 
     match outcome with
     | NoTests -> []
@@ -829,13 +923,7 @@ let itemButtons(
     | SomeFailed(n) -> button(" ✗ " + display(n), testsFailedColors)
     | NotRun -> button("", testsColors)
 
-  let row = pageButtons(List.concat(trace, tests))
-  // Shift the links along with the buttons when aligning them to the right.
-  let pad = if row.text == "" then 0 else max(0, width - Cli.Tui.Text.styledWidth(row.text))
-  PanelLine
-    { text = (String.checkedRepeat(" ", pad) |> Result.withDefault("")) + row.text
-      links =
-        row.links |> List.map(fun l -> { l with start = l.start + pad, end_ = l.end_ + pad }) }
+  List.concat(trace, tests)
 
 
 /// Summarise the latest run or show details of the run supplying values on the page.
@@ -893,13 +981,6 @@ let itemBody(
     else
       List.append(trimmed, PanelLine { text = "", links = [] })
 
-  let tests =
-    match parts.tests with
-    | [] when ref.kind == "test" -> []
-    | [] ->
-      panelLines([ sectionHeading("tests"), Cli.UI.Colors.dimText("  (no dedicated tests found)") ])
-    | rows -> rows
-
   let lastRun =
     if ref.kind == "fn" && Bool.not(List.isEmpty(runs)) then
       panelLines(lastRunLines(state, ref, runs, shown, keys, width))
@@ -907,15 +988,13 @@ let itemBody(
       []
 
   let (draftTag, draftLines) = draftOnPage(state, ref)
-  let buttons = itemButtons(ref, runs, Option.isSome(shown), parts.testsOutcome, width)
   List.flatten(
-    [ section([ buttons ])
-      section(panelLines([ parts.title + draftTag ]))
+    [ section(panelLines([ parts.title + draftTag ]))
       draftLines
       section(valuesStyled(parts.source, width))
       section(lastRun)
       section(parts.dependencies)
-      section(tests)
+      section(parts.tests)
       panelLines(parts.report) ])
 
 
@@ -924,15 +1003,13 @@ val runsBesideCols = 100
 
 
 /// Show runs beside the code only when the expanded panel has enough room.
-let runsBeside(state: State, runs: List<Tracing.Trace>): Bool =
-  state.onboarding.workspace.panelWidth == PanelWidth.Full
-  && Bool.not(List.isEmpty(runs))
-  && panelTextCols(state) >= runsBesideCols
+let runsBeside(width: PanelWidth, runs: List<Tracing.Trace>, cols: Int64): Bool =
+  width == PanelWidth.Full && Bool.not(List.isEmpty(runs)) && cols >= runsBesideCols
 
 
 /// Available width for text inside the panel.
 let panelTextCols(state: State): Int64 =
-  max(20, (Cli.UI.Box.inner(panelRegion(panelOpening(state), bodyRegionNow()))).cols - 1)
+  panelLineWidth((panelRegion(panelOpening(state), bodyRegionNow())).cols)
 
 
 /// Lay out the first page with the panel already open in <param state> so we account
@@ -1053,7 +1130,7 @@ let frontRebuilt(state: State): State =
     match rebuilt.peek with
     | Some(now) ->
       let find = Option.map(was.find, fun f -> panelFindRefreshed(now.lines, f))
-      let page = { now with scroll = was.scroll, focused = was.focused, find = find }
+      let page = { now with scroll = was.scroll, find = find }
       { rebuilt with peek = Some(page) }
     | None -> rebuilt
   | _ -> state
@@ -1091,11 +1168,6 @@ let frontRun(state: State): Option<String> =
   | _ -> None
 
 
-/// The buttons and blank line pinned above the source keep test results visible
-/// while the user scrolls.
-val itemPinned = 2
-
-
 /// Show the item and any selected run's values. Wide panels can also show the
 /// list of recent runs beside the code.
 let showItem(state: State, ref: Reference): State =
@@ -1118,31 +1190,29 @@ let showItem(state: State, ref: Reference): State =
     | None -> Dict.empty
 
   let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
+  let cols = panelTextCols(state)
+  let beside = runsBeside(state.onboarding.workspace.panelWidth, runs, cols)
+  let leftCols = min(46, max(30, cols / 3))
+  let width = if beside then cols - leftCols - 3 else cols
+  let page = itemPageFor(state, ref, values, width)
+  let parts = itemSections(page, item, Some(expanded))
+  let buttons = itemButtons(ref, runs, Option.isSome(shown), parts.testsOutcome)
+  let keys =
+    if beside then
+      "^t older · ^l or esc back to the side"
+    else
+      "^t an older run · esc hides values · ^l every run beside the code"
+
+  let body = itemBody(state, ref, parts, runs, shown, keys, width)
   let lines =
-    if runsBeside(state, runs) then
-      let cols = panelTextCols(state)
-      let leftCols = min(46, max(30, cols / 3))
-      let rightCols = cols - leftCols - 3
-      let page = { itemPageFor(state, ref, values) with width = rightCols }
-      let parts = itemSections(page, item, Some(expanded))
+    if beside then
       besideColumns(
         runsColumn(state, ref, runs, Option.map(shown, fun((t, _)) -> t.id), leftCols),
-        itemBody(
-          state,
-          ref,
-          parts,
-          runs,
-          shown,
-          "^t older · ^l or esc back to the side",
-          rightCols),
+        body,
         leftCols,
-        rightCols)
+        width)
     else
-      // Use the full text width so the buttons align with the edge of the panel.
-      let page = { itemPageFor(state, ref, values) with width = panelTextCols(state) }
-      let keys = "^t an older run · esc hides values · ^l every run beside the code"
-      let parts = itemSections(page, item, Some(expanded))
-      itemBody(state, ref, parts, runs, shown, keys, page.width)
+      body
 
   // Remember the newest run so polling can detect new traces.
   let newest =
@@ -1160,39 +1230,55 @@ let showItem(state: State, ref: Reference): State =
     { newPage(ref.modules, ref.name, ref.kind, styled) with
         newestRun = newest
         expandedReferences = expanded
-        pinned = if ref.kind == "fn" || List.any(styled, hasTestAction) then itemPinned else 0 })
+        footer = if List.isEmpty(buttons) then None else Some(PanelFooter.Buttons(buttons)) })
 
 
-/// Ctrl+E acts on the first visible dependency toggle. If both are off screen,
-/// bring the closer one into view so a second press reverses the same action.
-let togglePageReferences(state: State, page: Peek): State =
-  let body = tabBodyNow(state)
-  let pinned = panelPinned(page, body)
-  let height = max(1, body.rows)
-  let top = page.scroll + pinned
-  let bottom = page.scroll + height - 1
-  let toggles =
-    page.lines
-    |> List.indexedMap(fun(i, line) -> (i, line))
-    |> List.filterMap(fun((i, line)) ->
-      line.links
-      |> List.findFirst(fun link ->
-        link.target.kind == "action" && List.contains([ "uses", "used by" ], link.target.name))
-      |> Option.map(fun link ->
-        let above = { page with lines = List.take(page.lines, i) }
-        (List.length(panelRowsAt(above, body.cols)), link.target.name)))
+/// Use the collapsed row as the anchor in both directions. The expanded list can be thousands
+/// of rows long, with "Show fewer" at the very end.
+let togglePageSection(state: State, action: String): State =
+  let toggle = pageAction(action)
+  let index(page: Peek): Option<Int64> =
+    List.findFirstIndex(page.lines, fun line ->
+      List.any(line.links, fun link -> link.target == toggle))
 
-  let distance(row: Int64): Int64 = max(0, max(top - row, row - bottom))
-  match List.head(List.sortBy(toggles, fun((row, _)) -> distance(row))) with
+  match state.peek with
   | None -> state
-  | Some((row, action)) ->
-    let scroll =
-      if distance(row) == 0 then
-        page.scroll
-      else
-        max(0, row - max(pinned, min(4, height / 3)))
+  | Some(page) ->
+    let sections = page.expandedReferences
+    let closing = List.contains(sections, action)
+    let anchor = if closing then None else index(page)
+    if Bool.not(closing) && Option.isNone(anchor) then
+      state
+    else
+      let expanded =
+        if closing then
+          List.remove(sections, action)
+        else
+          List.prepend(sections, action)
 
-    pageActionDone({ state with peek = Some({ page with scroll = scroll }) }, action)
+      let next =
+        frontRebuilt({ state with peek = Some({ page with expandedReferences = expanded }) })
+
+      match next.peek with
+      | None -> next
+      | Some(shown) ->
+        let at = if closing then index(shown) else anchor
+        match at with
+        | None -> next
+        | Some(i) ->
+          let body = tabBodyNow(next)
+          let height = max(1, paneContentRows(shown, body))
+          let above = { shown with lines = List.take(shown.lines, i) }
+          let row = List.length(panelRowsAt(above, body.cols))
+          let scroll =
+            if row < page.scroll || row >= page.scroll + height then
+              max(0, row - min(4, height / 3))
+            else if closing then
+              page.scroll
+            else
+              max(page.scroll, row + min(4, height) - height)
+
+          { next with peek = Some({ shown with scroll = scroll }) }
 
 
 /// Clicking a button performs the same action as its shortcut.
@@ -1203,18 +1289,7 @@ let pageActionDone(state: State, action: String): State =
     | Some(ref) -> runsOpened(state, ref)
     | None -> state
   | "tests" -> pageTestsRun(state)
-  | "uses" | "used by" ->
-    match state.peek with
-    | None -> state
-    | Some(page) ->
-      let sections = page.expandedReferences
-      let expanded =
-        if List.contains(sections, action) then
-          List.remove(sections, action)
-        else
-          List.prepend(sections, action)
-
-      frontRebuilt({ state with peek = Some({ page with expandedReferences = expanded }) })
+  | "uses" | "used by" | "other tests" -> togglePageSection(state, action)
   | _ -> state
 
 
@@ -1253,15 +1328,18 @@ let pageTests(
   else
     let results = Packages.Query.searchExactMatch(branchId, ref.modules, ref.name)
     let dependents = itemDependents(branchId, ref.kind, results)
-    itemTests(branchId, ref.kind, results, dependents)
+    let (tests, _) = itemTests(branchId, ref.kind, results, dependents)
+    tests
     |> List.filterMap(fun((hash, loc, _)) ->
       LanguageTools.PackageManager.Test.get(hash)
       |> Option.map(fun test ->
         LanguageTools.ProgramTypes.LocatedItem { location = loc, entity = test }))
 
 
-let hasTestAction(line: PanelLine): Bool =
-  List.any(line.links, fun link -> link.target == pageAction("tests"))
+let hasTestAction(footer: PanelFooter): Bool =
+  match footer with
+  | ModuleTests(_) -> true
+  | Buttons(buttons) -> List.any(buttons, fun b -> b.action == Some("tests"))
 
 
 /// Milliseconds between the spinner's frames.
@@ -1424,7 +1502,7 @@ let runPicked(state: State, short: String): Option<State> =
   match frontRef(state) with
   | Some(ref) ->
     let runs = runsOf(state, ref)
-    if runsBeside(state, runs) then
+    if runsBeside(state.onboarding.workspace.panelWidth, runs, panelTextCols(state)) then
       runs
       |> List.findFirst(fun t -> Text.shortIdText(t.id) == short)
       |> Option.map(fun t -> valuesShown(state, Some(t.id)))
@@ -1450,8 +1528,12 @@ let showTextIn(
 
 /// Show help or a trace over the open tabs, with keyboard focus.
 let showOverlay(state: State, name: String, kind: String, lines: List<String>): State =
-  let page = { newPage([], name, kind, panelLines(lines)) with focused = true }
-  withWorkspace(state, { state.onboarding.workspace with help = Some(page) })
+  showOverlayPage(state, newPage([], name, kind, panelLines(lines)))
+
+
+let showOverlayPage(state: State, page: Peek): State =
+  let shown = withWorkspace(state, { state.onboarding.workspace with help = Some(page) })
+  focusPane(shown, PaneFocus.RightPane)
 
 
 /// Capture command output as lines without writing to the terminal.
@@ -1500,6 +1582,7 @@ let keysLines(): List<String> =
     row("⏎", "run it")
     row("tab", "complete; ↑↓ then ⏎ picks one")
     row("↑↓", "earlier lines")
+    row("← →", "on an empty line, focus packages or the open panel · esc returns")
     row("PgUp PgDn", "scroll what has been printed")
     row("alt+k", "clear the output and keep your current input")
     row("^a ^e", "start and end of the line (cmd+←→ on a Mac)")
@@ -1510,7 +1593,7 @@ let keysLines(): List<String> =
     heading("The panel on the right")
     row("click", "open a reference in a tab · drag to select text")
     row("shift+↑↓", "scroll it")
-    row("^e", "expand or collapse dependencies with an empty prompt")
+    row("u b t", "with the panel focused, toggle uses, used by or other tests")
     row("^o", "fold it to a handle, or open it")
     row("^w", "close its tab")
     row("^l", "widen it to the whole screen, or put it back")
@@ -1549,16 +1632,6 @@ let showKeys(state: State): State =
       keysLines()
 
   showOverlay(state, "keys", "help", lines)
-
-
-/// Move keyboard focus between the prompt and the help or trace page.
-let helpPageFocused(state: State, keys: Keys): State =
-  match state.onboarding.workspace.help with
-  | Some(page) ->
-    withWorkspace(
-      state,
-      { state.onboarding.workspace with help = Some({ page with focused = keys == Keys.ToPane }) })
-  | None -> state
 
 
 let helpClosed(state: State): State =
@@ -1636,16 +1709,10 @@ let secretInFront(state: State): Option<String> =
 
 /// <fn secretInFront>, when its page has keyboard focus.
 let secretShown(state: State): Option<String> =
-  match state.peek with
-  | Some(peek) when peek.focused -> secretInFront(state)
-  | _ -> None
-
-
-/// Give the page in front keyboard focus, or hand it back to the prompt.
-let peekFocused(state: State, keys: Keys): State =
-  match state.peek with
-  | Some(peek) -> { state with peek = Some({ peek with focused = keys == Keys.ToPane }) }
-  | None -> state
+  if rightHasFocus(state) && Option.isNone(state.onboarding.workspace.help) then
+    secretInFront(state)
+  else
+    None
 
 
 /// Short ID of the open trace, if any.
@@ -1709,11 +1776,11 @@ let renderHelp(state: State, help: Peek, body: Cli.UI.Layout.Region): List<Cli.U
     + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, if help.kind == "help" then "? " else "◦ ")
     + Cli.UI.Colors.boldText(help.name)
     + Cli.UI.Colors.dimText(
-      if help.focused && help.kind == "traces" && List.isEmpty(help.traceRows) then
+      if rightHasFocus(state) && help.kind == "traces" && List.isEmpty(help.traceRows) then
         "   esc close"
-      else if help.focused && help.kind == "traces" then
+      else if rightHasFocus(state) && help.kind == "traces" then
         "   ↑↓ choose · ⏎ details · esc close"
-      else if help.focused then
+      else if rightHasFocus(state) then
         let back = if Option.isSome(runsBehind(state)) then "list" else "line"
         "   " + place + "↑↓ scroll · esc back to the " + back
       else
@@ -1723,7 +1790,7 @@ let renderHelp(state: State, help: Peek, body: Cli.UI.Layout.Region): List<Cli.U
     match List.getAt(help.traceRows, help.picked) with
     | None -> panelRowsAt(help, region.cols)
     | Some((line, _)) ->
-      let width = max(20, region.cols - 3)
+      let width = panelLineWidth(region.cols)
       help.lines
       |> List.indexedMap(fun(i, row) ->
         if i == line then
@@ -1811,6 +1878,7 @@ let moduleOpened(state: State, path: List<String>): State =
 
 /// Use the selected row's kind because a type and a function can share a path.
 let treeItemOpened(state: State, row: TreeRow): State =
+  let state = helpClosed(state)
   match row.kind with
   | "conflict" ->
     let opened = browserOpened(state, BrowserSection.Conflicts)
@@ -1840,7 +1908,8 @@ let treeModuleOpened(state: State, row: TreeRow): State =
   if Bool.not(hasItems) then
     treeToggled(state)
   else
-    moduleOpened((if row.expanded then state else treeToggled(state)), row.path)
+    let expanded = if row.expanded then state else treeToggled(state)
+    moduleOpened(helpClosed(expanded), row.path)
 
 
 /// Show the module's page in the panel.
@@ -1859,9 +1928,8 @@ let showModule(state: State, path: List<String>): State =
       | SomeFailed(n) -> Cli.UI.Colors.error(" ✗ " + display(n))
       | NoTests | NotRun -> ""
 
-    let heading = testHeading(panelTextCols(state), sectionHeading("tests") + mark, "run all tests")
-    let body = List.flatten([ [ heading ], panelLines([ "" ]), lines ])
-    panelOpened(state, { newPage(path, name, "module", body) with pinned = itemPinned })
+    let heading = PanelFooter.ModuleTests(sectionHeading("tests") + mark)
+    panelOpened(state, { newPage(path, name, "module", lines) with footer = Some(heading) })
 
 
 /// Maximum number of traces to show for a function.
@@ -1879,7 +1947,7 @@ let showRuns(state: State, ref: Reference, picked: Int64): State =
       List.findFirstIndex(page.traceRows, fun((_, full)) -> Text.shortIdText(full) == id))
     |> Option.withDefault(picked)
 
-  pickRun(treeFocused(state, Keys.Away), page, at)
+  pickRun(state, page, at)
 
 
 /// The trace list's rows, grouped, each run's row with its trace ID.
@@ -1916,7 +1984,6 @@ let runsListPage(ref: Reference, rows: List<(String * Option<String>)>): Peek =
       "traces · " + ref.name,
       "traces",
       panelLines(lines)) with
-      focused = true
       traceRows = ids }
 
 
@@ -1927,10 +1994,10 @@ let pickRun(state: State, page: Peek, picked: Int64): State =
     |> Option.map(Tuple2.first)
     |> Option.withDefault(0)
 
-  let height = max(1, (panelRegion(state, bodyRegionNow())).rows - 2)
+  let height = max(1, (panelRegion(state, bodyArea(state, bodyRegionNow()))).rows - 2)
   let scroll = max(0, min(line - min(8, height - 1), List.length(page.lines) - height))
   let shown = { page with picked = at, scroll = scroll }
-  withWorkspace(state, { state.onboarding.workspace with help = Some(shown) })
+  showOverlayPage(state, shown)
 
 
 /// Rebuild the active item page and any open trace list when the panel width changes.
@@ -1947,8 +2014,7 @@ let runsRelaid(state: State): State =
     | Some(now) ->
       withWorkspace(
         state,
-        { shown.onboarding.workspace with
-            help = Some({ now with scroll = was.scroll, focused = was.focused }) })
+        { shown.onboarding.workspace with help = Some({ now with scroll = was.scroll }) })
     | None -> state
   | _ -> state
 
@@ -2037,9 +2103,7 @@ let showTrace(state: State, traceId: String): State =
       BodyItem { name = traceId, kind = "trace", isModule = false, desc = "" },
       width)
 
-  let shown =
-    showOverlay(treeFocused(state, Keys.Away), "trace " + Text.shortIdText(traceId), "trace", lines)
-
+  let shown = showOverlay(state, "trace " + Text.shortIdText(traceId), "trace", lines)
   match runsBehind(state) with
   | Some((ref, at)) -> traceFromList(shown, ref, at)
   | None -> shown
@@ -2047,7 +2111,7 @@ let showTrace(state: State, traceId: String): State =
 
 let traceFocused(state: State): Bool =
   match state.onboarding.workspace.help with
-  | Some(page) -> page.kind == "trace" && page.focused
+  | Some(page) -> page.kind == "trace" && rightHasFocus(state)
   | None -> false
 
 
@@ -2136,7 +2200,7 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
     else
       state.onboarding.tree
 
-  let focus = Cli.UI.Focus.fromBool(tree.focused || filtered)
+  let focus = Cli.UI.Focus.fromBool(treeHasFocus(state) || filtered)
   let first = if filtered then hitsFirst(state, region.rows) else treeFirst(tree, region.rows)
   let title = leftTitle(state)
   let rows =
@@ -2154,7 +2218,7 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
         let name = Cli.Tui.Text.clipMarked(line, room)
         nameWithKind(name, hint, cols))
     else if workspace.left == LeftTab.BranchesTab then
-      branchLines(state, region.cols) |> List.drop(branchFirst(state, region.rows))
+      branchLines(state, region)
     else if List.isEmpty(tree.rows) then
       let empty =
         match state.onboarding.workspace.lens with
@@ -2179,7 +2243,7 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
 
   let block = columnBlock(state, region)
   let lines =
-    if isExperiment(state) && tree.focused then
+    if isExperiment(state) && treeHasFocus(state) then
       let selected =
         if state.onboarding.workspace.left == LeftTab.BranchesTab then
           state.onboarding.workspace.branchAt - branchFirst(state, region.rows)
@@ -2301,7 +2365,14 @@ let tabStrip(state: State, cols: Int64): (String * String) =
       let start = max(window.left, tab.start)
       let width = min(window.right, tab.end_) - start
       let active = tab.index == state.onboarding.workspace.tabAt
-      let style = if active then Cli.UI.Colors.tabActiveStyle else Cli.UI.Colors.tabStyle
+      let style =
+        if active && rightHasFocus(state) then
+          Cli.UI.Colors.bold + Cli.UI.Colors.purple
+        else if active then
+          Cli.UI.Colors.tabActiveStyle
+        else
+          Cli.UI.Colors.tabStyle
+
       let text = tabLabel(tab, start - tab.start, width, style)
       let gap =
         if start == cursor then
@@ -2560,8 +2631,8 @@ let hitPicked(state: State): State =
               { editing with
                   buf = Cli.UI.Editor.insertChar(editing.buf, name)
                   suggestions = [] }) })
-  | Some(found), None when found.kind == "builtin" -> showBuiltin(closed, found.display)
-  | Some(found), None -> showItem(closed, hitRef(found))
+  | Some(found), None when found.kind == "builtin" -> showBuiltin(helpClosed(closed), found.display)
+  | Some(found), None -> showItem(helpClosed(closed), hitRef(found))
   | None, _ -> closed
 
 
@@ -2577,9 +2648,9 @@ let searchOpened(state: State): State =
     else
       treeShown(state, Pane.Open)
 
-  treeFocused(
+  focusPane(
     withWorkspace(shown, { clearSearch(shown.onboarding.workspace) with searching = true }),
-    Keys.Away)
+    PaneFocus.Prompt)
 
 
 /// Return the packages column if it contains the search field, or None for the top bar.
@@ -2651,22 +2722,26 @@ let hitTreeRows(state: State): List<TreeRow> =
         change = Change.Unchanged })
 
 
+val searchShade = "\e[48;5;235m\e[48;2;38;40;46m"
+
+val searchFocusShade = "\e[48;5;237m\e[48;2;55;44;74m"
+
+
 /// Draw the search field with a margin on both sides. Show its shortcut until it has focus.
 let columnSearchLine(state: State, cols: Int64): String =
   let workspace = state.onboarding.workspace
   let width = max(10, cols - 2)
-  let content =
+  let purple(text: String): String = Cli.UI.Colors.colorize(Cli.UI.Colors.purple, text)
+  let (shade, content) =
     if workspace.searching then
-      Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ⌕ ")
-      + Cli.UI.TextField.renderInline(workspace.search, max(1, width - 4))
+      (searchFocusShade, purple(" ⌕ ") + Cli.UI.TextField.renderInline(workspace.search, width - 4))
     else
-      let left =
-        Cli.Tui.Text.clipMarked(Cli.UI.Colors.dimText(" ⌕ search packages"), max(4, width - 4))
-
+      let hint = Cli.UI.Colors.colorize("\e[38;5;248m", " ⌕ search packages")
+      let left = Cli.Tui.Text.clipMarked(hint, width - 4)
       let gap = max(1, width - Cli.Tui.Text.styledWidth(left) - 3)
-      left + String.padEnd("", ' ', gap) + Frame.keyChip("/")
+      (searchShade, left + String.padEnd("", ' ', gap) + purple("/"))
 
-  " " + withShade(Cli.UI.Colors.pickedBg, content, width)
+  " " + withShade(shade, content, width)
 
 
 /// Search bar across the top of <param body>.
@@ -2987,7 +3062,11 @@ let renderCompletions(
       if isExperiment(state) then
         experimentCompletionWindow(workspace, inner)
       else
-        completionWindow(workspace)
+        let room = max(promptRow, inner.rows - promptRow - 1)
+        if count > room then
+          completionSlice(workspace, min(completionsShown, max(1, room - 1)))
+        else
+          completionWindow(workspace)
 
     let width = completionWidth(inner)
     let rows =
@@ -3191,13 +3270,14 @@ let runInPanel(state: State, line: String): Option<State> =
       | ["Stdlib", ...rest] -> List.concat([ "Darklang", "Stdlib" ], rest)
       | parts -> parts
 
+    let ready = helpClosed(entered)
     match referenceAt(state.branchId, path) with
-    | Some(ref) -> Some(showItem(entered, ref))
-    | None -> Some(showModule(entered, path))
+    | Some(ref) -> Some(showItem(ready, ref))
+    | None -> Some(showModule(ready, path))
   | _ -> None
 
 
-/// Handle remaining the workspace shortcuts before dispatching to the prompt or tree.
+/// Handle the remaining workspace shortcuts before dispatching to the prompt or tree.
 let handleWorkspaceKeyRest(
   state: State,
   key: Cli.Stdin.Key.Key,
@@ -3207,12 +3287,7 @@ let handleWorkspaceKeyRest(
   let o = state.onboarding
   let workspace = o.workspace
   let continue(st: State): Option<Step> = Some(Step.Continue(st))
-  if Option.isSome(workspace.form) then
-    // Route input to the open form.
-    match workspace.form with
-    | Some(form) -> Some(handleFormKey(state, form, key, modifiers, keyChar))
-    | None -> None
-  else if workspace.searching then
+  if workspace.searching then
     match key with
     | Escape -> continue(withWorkspace(state, { workspace with searching = false }))
     | Enter -> continue(hitPicked(state))
@@ -3245,11 +3320,6 @@ let handleWorkspaceKeyRest(
       let find = emptyPanelFind
       continue({ state with peek = Some({ page with find = Some(find) }) })
     | _ -> continue(searchOpened(state))
-  else if
-    modifiers.ctrl && key == Cli.Stdin.Key.Key.P && o.tree.shown && Bool.not(o.tree.focused)
-  then
-    // Ctrl+P focuses or hides the tree, leaving the arrows for history.
-    continue(treeFocused(state, Keys.ToPane))
   else if modifiers.ctrl && key == Cli.Stdin.Key.Key.T && Option.isSome(runsPage(state)) then
     continue(helpClosed(state))
   else if
@@ -3269,16 +3339,6 @@ let handleWorkspaceKeyRest(
     && Option.isNone(workspace.help)
   then
     continue(pageTestsRun(state))
-  else if
-    modifiers.ctrl
-    && key == Cli.Stdin.Key.Key.E
-    && o.field.text == ""
-    && panelUp(state)
-    && Option.isNone(workspace.help)
-  then
-    match state.peek with
-    | Some(page) -> continue(togglePageReferences(state, page))
-    | None -> None
   else if
     modifiers.ctrl && key == Cli.Stdin.Key.Key.T && Bool.not(List.isEmpty(traceList(state)))
   then
@@ -3316,10 +3376,10 @@ let handleWorkspaceKeyRest(
   else if modifiers.ctrl then
     None
   else
-    let completing = Bool.not(List.isEmpty(workspace.completions)) && Bool.not(o.tree.focused)
+    let completing = Bool.not(List.isEmpty(workspace.completions)) && Bool.not(treeHasFocus(state))
     let count = List.length(workspace.completions)
     match key with
-    | Escape when isExperiment(state) && o.tree.focused -> continue(treeFocused(state, Keys.Away))
+    | Escape when treeHasFocus(state) -> continue(focusPane(state, PaneFocus.Prompt))
     | Escape ->
       // Dismiss completions before folding the panel.
       if completing then
@@ -3352,20 +3412,15 @@ let handleWorkspaceKeyRest(
           state,
           { workspace with completion = max(0, workspace.completion - 1), choosing = true }))
     // On the splash screen, arrow keys select a command; ↑ from the first one browses history.
-    | UpArrow when splashShown(state) && Bool.not(o.tree.focused) && workspace.splashPick > 0 ->
+    | UpArrow
+      when splashShown(state) && Bool.not(treeHasFocus(state)) && workspace.splashPick > 0 ->
       continue(splashMoved(state, 0 - 1))
-    | DownArrow when splashShown(state) && Bool.not(o.tree.focused) ->
+    | DownArrow when splashShown(state) && Bool.not(treeHasFocus(state)) ->
       continue(splashMoved(state, 1))
     // Navigate history when there are no completions.
-    | UpArrow when Bool.not(o.tree.focused) -> continue(historyRecalled(state, 1))
-    | DownArrow when Bool.not(o.tree.focused) -> continue(historyRecalled(state, 0 - 1))
-    | Enter when o.tree.focused ->
-      // Open items in the panel and expand modules in the tree.
-      match List.getAt(o.tree.rows, o.tree.selected) with
-      | Some(row) when Bool.not(row.isModule) && Bool.not(isTreeHeading(row)) ->
-        continue(treeItemOpened(state, row))
-      | Some(row) when row.isModule -> continue(treeModuleOpened(state, row))
-      | _ -> None
+    | UpArrow when Bool.not(treeHasFocus(state)) -> continue(historyRecalled(state, 1))
+    | DownArrow when Bool.not(treeHasFocus(state)) -> continue(historyRecalled(state, 0 - 1))
+    | Enter when treeHasFocus(state) -> handleTreeKey(state, key, keyChar)
     | Enter ->
       let typed = String.trim(o.field.text)
       if typed == "" && splashShown(state) then
@@ -3379,73 +3434,47 @@ let handleWorkspaceKeyRest(
     | _ -> None
 
 
+/// Keep the current tab, but uncover the output of a command or a saved declaration.
+let revealOutput(state: State): State =
+  if paneLayout(state, (bodyRegionNow()).cols) == PaneLayout.PanelAbovePrompt then
+    panelFolded(helpClosed(state), Pane.PutAway)
+  else if isExperiment(state) && panelUp(state) then
+    panelFolded(state, Pane.PutAway)
+  else
+    state
+
+
 /// Dispatch a nonempty workspace prompt after Enter or a paste ending in a newline.
 let submitLine(state: State, typed: String): Step =
   let offered = state.onboarding.workspace.next
   let state = nextCleared(state)
   let o = state.onboarding
-  let workspace = o.workspace
   match formKindOf(typed) with
   | Some(kind) ->
     let cleared = { state with onboarding = { o with field = Cli.UI.TextField.empty } }
-    Step.Continue(
-      withWorkspace(
-        cleared,
-        { workspace with form = Some(formOpened(kind, workspace.inModule)), completions = [] }))
+    Step.Continue(formStarted(cleared, kind))
   | None ->
     match runInPanel(state, typed) with
     | Some(shown) -> Step.Continue(shown)
     | None ->
-      // Reveal the result even when a full-width page was covering scrollback.
-      let ready =
-        if isExperiment(state) && panelUp(state) then
-          panelFolded(state, Pane.PutAway)
-        else
-          state
-
-      match runLine(ready, typed) with
+      match runLine(revealOutput(state), typed) with
       | Continue(ran) -> Step.Continue(nextAfter(ran, offered, typed))
       | other -> other
 
 
-/// Find the trace ID on the clicked scrollback line, if present.
-let traceClicked(
-  state: State,
-  body: Cli.UI.Layout.Region,
-  ev: Cli.Stdin.Mouse.Event)
-  : Option<String> =
-  let (_tree, inner) = onboardingPanes(state, body)
-  let (shown, _tourRow, _promptRow) = onboardingLayout(state, inner)
-  match cellIn(inner, ev) with
-  | Some((row, _column)) -> List.getAt(shown, row) |> Option.andThen(fun line -> traceIn(line))
-  | None -> None
-
-
-/// Handle clicks and scrolling in search, the tree, the panel and scrollback.
-let handleWorkspaceMouseRest(
+/// Search results are drawn above both the active tab and Help.
+let handleSearchMouse(
   state: State,
   ev: Cli.Stdin.Mouse.Event,
   notches: Int64,
-  region: Cli.UI.Layout.Region)
+  body: Cli.UI.Layout.Region)
   : Option<Step> =
   let workspace = state.onboarding.workspace
-  let body = bodyArea(state, region)
-  let panel = panelRegion(state, body)
-  let panelCell = cellIn(panel, ev)
-  let overPanel = panelUp(state) && Option.isSome(panelCell)
-  let onHandle =
-    Option.isSome(state.peek)
-    && workspace.folded
-    && Option.isSome(cellIn(handleRegion(state, body), ev))
-
   let column = searchColumn(state, body)
-  // Check clicks in the same place the results were drawn.
   let onHit =
     match column with
     | Some(tree) when columnFiltered(state) ->
-      cellIn(tree, ev)
-      |> Option.map(fun((row, _)) -> hitsFirst(state, tree.rows) + row)
-      |> Option.andThen(fun at -> if at < List.length(workspace.hits) then Some(at) else None)
+      cellIn(tree, ev) |> Option.map(fun((row, _)) -> hitsFirst(state, tree.rows) + row)
     | Some(_) -> None
     | None ->
       if workspace.searching then
@@ -3458,97 +3487,59 @@ let handleWorkspaceMouseRest(
     | Some(tree) -> Option.isSome(cellIn(columnSearchRow(tree), ev))
     | None -> barVisible(state) && Option.isSome(cellIn(searchBar(state, body), ev))
 
-  let (_treeRegion, formInner) = onboardingPanes(state, body)
-  let onForm =
-    match workspace.form with
-    | Some(form) -> cellIn(formInner, ev) |> Option.map(fun cell -> (form, cell))
-    | None -> None
+  match ev.button, onHit with
+  | Left, Some(row) when row >= List.length(workspace.hits) ->
+    Some(Step.Continue(withWorkspace(state, { workspace with searching = false })))
+  | Left, Some(row) ->
+    Some(Step.Continue(hitPicked(withWorkspace(state, { workspace with hit = row }))))
+  | WheelUp, Some(_) -> Some(Step.Continue(hitMoved(state, 0 - notches)))
+  | WheelDown, Some(_) -> Some(Step.Continue(hitMoved(state, notches)))
+  | Left, _ when onSearchField ->
+    let search = if Option.isSome(workspace.edit) then clearSearch(workspace) else workspace
+    let next = withWorkspace(state, { search with searching = true })
+    Some(Step.Continue(focusPane(next, PaneFocus.Prompt)))
+  | _ -> handlePanelMouse(state, ev, notches, body)
 
-  if onHandle && ev.button == Cli.Stdin.Mouse.Button.Left then
-    Some(Step.Continue(panelFolded(state, Pane.Open)))
-  else if Option.isSome(onForm) && ev.button == Cli.Stdin.Mouse.Button.Left then
-    match onForm with
-    | Some((form, (row, column))) ->
-      let (_shown, _tourRow, promptRow) = onboardingLayout(state, formInner)
-      Some(Step.Continue(clickForm(state, form, row - formTop(form, formInner, promptRow), column)))
-    | None -> None
-  else
-    match ev.button with
-    | WheelUp | WheelDown ->
-      let down = ev.button == Cli.Stdin.Mouse.Button.WheelDown
-      if Option.isSome(onHit) then
-        // Scroll through results under the pointer.
-        Some(Step.Continue(hitMoved(state, if down then notches else 0 - notches)))
-      else
-        match state.peek with
-        | Some(peek) when overPanel ->
-          Some(
-            Step.Continue(
-              panelScrolled(
-                state,
-                peek,
-                if down then notches * wheelRows else 0 - notches * wheelRows)))
-        | _ -> None
-    | Left ->
-      if onSearchField then
-        // Clear old search results before searching from the editor.
-        let searching =
-          if Option.isSome(workspace.edit) then
-            { clearSearch(workspace) with searching = true }
-          else
-            { workspace with searching = true }
 
-        Some(Step.Continue(treeFocused(withWorkspace(state, searching), Keys.Away)))
-      else
-        match onHit with
-        | Some(row) ->
-          // Open the selected result.
-          Some(Step.Continue(hitPicked(withWorkspace(state, { workspace with hit = row }))))
-        | None ->
-          if overPanel then
-            // A tab click activates it unless the click landed on its close button.
-            let closed = withWorkspace(state, { workspace with searching = false })
-            match panelCell with
-            | Some((row, column)) when row == paneHeaderRow(panel) ->
-              Some(Step.Continue(tabClicked(closed, panel.cols, column)))
-            | _ ->
-              let content = tabBody(panel)
-              match cellIn(content, ev) with
-              | Some((row, column)) ->
-                Some(Step.Continue(pressPanelRow(closed, content, row, column - 1)))
-              | None -> Some(Step.Continue(closed))
-          else
-            let left = withWorkspace(state, { workspace with searching = false })
-            let (treeRegion, _inner) = onboardingPanes(left, body)
-            let onItem =
-              match treeRegion with
-              | Some(tree) ->
-                match cellIn(tree, ev) with
-                | Some((row, _column)) ->
-                  let index = treeFirst(left.onboarding.tree, tree.rows) + row
-                  match List.getAt(left.onboarding.tree.rows, index) with
-                  | Some(found) when Bool.not(found.isModule) && Bool.not(isTreeHeading(found)) ->
-                    Some((index, found))
-                  | _ -> None
-                | None -> None
-              | None -> None
-
-            match onItem with
-            | Some((index, found)) ->
-              let picked =
-                treeFocused(
-                  withTree(left, { left.onboarding.tree with selected = index }),
-                  Keys.ToPane)
-
-              Some(Step.Continue(treeItemOpened(picked, found)))
-            // A click that dismisses search should not also open a trace.
-            | None when Option.isSome(splashClicked(left, body, ev)) ->
-              splashClicked(left, body, ev) |> Option.map(fun line -> submitLine(left, line))
-            | None ->
-              match traceClicked(left, body, ev) with
-              | Some(id) -> Some(Step.Continue(showTrace(left, id)))
-              | None -> if workspace.searching then Some(Step.Continue(left)) else None
+let handlePanelMouse(
+  state: State,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  body: Cli.UI.Layout.Region)
+  : Option<Step> =
+  let panel = panelRegion(state, body)
+  let view = panelView(state, body.cols)
+  let cell = cellIn(panel, ev)
+  let scroll(by: Int64): Option<Step> =
+    match view, cell with
+    | Overlay(_), Some(_) -> Some(Step.Continue(helpScrolled(state, by)))
+    | TabPage(page), Some(_) -> Some(Step.Continue(panelScrolled(state, page, by)))
     | _ -> None
+
+  match ev.button with
+  | WheelUp -> scroll(0 - notches * wheelRows)
+  | WheelDown -> scroll(notches * wheelRows)
+  | Left ->
+    let closed = withWorkspace(state, { state.onboarding.workspace with searching = false })
+    match view, cell with
+    | Handle, _ when Option.isSome(cellIn(handleRegion(state, body), ev)) ->
+      Some(Step.Continue(panelFolded(closed, Pane.Open)))
+    | Overlay(_), Some((row, column)) when row >= 2 && Option.isSome(runsPage(state)) ->
+      Some(Step.Continue(pressPanelRow(closed, panel, row - 2, column - 1)))
+    | Overlay(_), Some(_) -> Some(Step.Continue(focusPane(closed, PaneFocus.RightPane)))
+    | TabPage(_), Some((row, column)) ->
+      let focused = focusPane(closed, PaneFocus.RightPane)
+      if row == paneHeaderRow(panel) then
+        Some(Step.Continue(tabClicked(focused, panel.cols, column)))
+      else
+        let content = tabBody(panel)
+        match cellIn(content, ev) with
+        | Some((r, c)) -> Some(Step.Continue(pressPanelRow(focused, content, r, c - 1)))
+        | None -> Some(Step.Continue(focused))
+    | _ when Option.isSome(state.onboarding.workspace.form) ->
+      Some(Step.Continue(handleFormClick(state, ev, body)))
+    | _ -> None
+  | _ -> None
 
 
 let footerHints(state: State): String =
@@ -3568,7 +3559,7 @@ let pageHints(state: State): String =
     editHints()
   else if Option.isSome(workspace.review) then
     reviewHints(state)
-  else if Option.isSome(workspace.form) then
+  else if formHasFocus(state) then
     match workspace.form with
     | Some(form) -> formHints(form)
     | None -> ""
@@ -3584,9 +3575,9 @@ let pageHints(state: State): String =
         ("esc", "back") ])
   else if Option.isSome(activePanelFind(state)) then
     paneFindHints()
-  else if Option.isSome(runsPage(state)) && runsListEmpty(state) then
+  else if rightHasFocus(state) && runsListEmpty(state) then
     Frame.formatHints([ ("esc", "close") ])
-  else if Option.isSome(runsPage(state)) then
+  else if rightHasFocus(state) && Option.isSome(runsPage(state)) then
     Frame.formatHints(
       [ ("↑↓", "choose"), ("⏎", "details"), ("v", "values in the code"), ("esc", "close") ])
   else if traceFocused(state) && Option.isSome(runsBehind(state)) then
@@ -3598,7 +3589,9 @@ let pageHints(state: State): String =
   else if Option.isSome(secretShown(state)) then
     Frame.formatHints(
       [ ("s", "set"), ("v", "reveal"), ("c", "copy"), ("d", "drop the older"), ("esc", "prompt") ])
-  else if state.onboarding.tree.focused && workspace.left == LeftTab.BranchesTab then
+  else if rightHasFocus(state) then
+    Frame.formatHints([ ("↑↓", "scroll"), ("PgUp PgDn", "page"), ("esc", "prompt") ])
+  else if treeHasFocus(state) && workspace.left == LeftTab.BranchesTab then
     Frame.formatHints(
       [ ("⏎", "switch")
         ("m", "merge")
@@ -3606,7 +3599,7 @@ let pageHints(state: State): String =
         ("x", "archive")
         ("^p", "packages")
         ("esc", "prompt") ])
-  else if state.onboarding.tree.focused then
+  else if treeHasFocus(state) then
     Frame.formatHints(
       [ ("↑↓", "move")
         ("←→", "fold / unfold")
@@ -3637,11 +3630,15 @@ let pageHints(state: State): String =
           [ ("↑↓", "scroll it"), ("esc", "close it") ]
       else if Option.isSome(secretInFront(state)) then
         [ ("tab", "its keys"), ("esc", "fold it") ]
+      else if
+        panelUp(state) && state.onboarding.field.text == "" && Bool.not(isExperiment(state))
+      then
+        [ ("→", "focus panel"), ("shift+↑↓", "scroll it") ]
       else if panelUp(state) then
         [ ("shift+↑↓", "scroll it"), ("esc", "fold it") ]
       else if Option.isSome(state.peek) then
         [ ("^o", "open the panel") ]
-      else if (bodyRegionNow()).cols < treeAwayCols && Bool.not(state.onboarding.tree.focused) then
+      else if (bodyRegionNow()).cols < treeAwayCols && Bool.not(treeHasFocus(state)) then
         [ ("^p", "packages") ]
       else
         []
@@ -3651,20 +3648,6 @@ let pageHints(state: State): String =
         [ [ ("⏎", "run"), ("^k", "palette"), ("?", "keys") ]
           List.concat(traceKey, panelKeys) |> List.take(2)
           [ ("q⏎", "quit") ] ]))
-
-
-/// Put a key typed on a focused page into the prompt.
-let typedToPrompt(
-  state: State,
-  key: Cli.Stdin.Key.Key,
-  modifiers: Cli.Stdin.Modifiers.Modifiers,
-  keyChar: Option<String>)
-  : State =
-  match Cli.UI.TextField.handleTextKey(
-          state.onboarding.field,
-          Cli.UI.Widget.press(key, modifiers, keyChar)) with
-  | Some(field) -> { state with onboarding = { state.onboarding with field = field } }
-  | None -> state
 
 
 /// Handle dialogs and browsers before the workspace shortcuts.
@@ -3717,7 +3700,7 @@ let handleWorkspaceShortcuts(
     && Option.isNone(workspace.form)
     && Option.isNone(workspace.review)
 
-  let onBranches = workspace.left == LeftTab.BranchesTab && state.onboarding.tree.focused
+  let onBranches = workspace.left == LeftTab.BranchesTab && treeHasFocus(state)
   match workspace.palette with
   | Some(palette) -> handlePaletteKey(state, palette, key, modifiers, keyChar)
   | None
@@ -3755,7 +3738,7 @@ let handleWorkspaceShortcuts(
     Some(Step.Continue(historyOpened(state)))
   | None
     when free
-         && state.onboarding.tree.focused
+         && treeHasFocus(state)
          && workspace.left == LeftTab.PackagesTab
          && Bool.not(modifiers.ctrl || modifiers.alt || workspace.searching)
          && keyChar == Some("C") ->
@@ -3763,16 +3746,7 @@ let handleWorkspaceShortcuts(
     let lens = if workspace.lens == Lens.Changed then Lens.WholeTree else Lens.Changed
     Some(Step.Continue(treeReloaded(withWorkspace(state, { workspace with lens = lens }))))
   | None when free && modifiers.ctrl && key == Cli.Stdin.Key.Key.B ->
-    // The key that opens a screen closes it: a second Ctrl+B puts the packages back and returns
-    // to the prompt.
-    if onBranches then
-      Some(
-        Step.Continue(
-          treeFocused(
-            withWorkspace(state, { workspace with left = LeftTab.PackagesTab }),
-            Keys.Away)))
-    else
-      Some(Step.Continue(branchesOpened(state)))
+    Some(Step.Continue(branchesToggled(state)))
   | None
     when free && Bool.not(workspace.searching) && modifiers.ctrl && key == Cli.Stdin.Key.Key.K ->
     // Ctrl+K opens the palette; the keys page is one of its rows.
@@ -3787,22 +3761,22 @@ let handleWorkspaceShortcuts(
     // The terminal handles its own clear shortcut. Alt+K lets the workspace clear
     // the output while preserving the current input.
     Some(Step.Continue(outputCleared(state)))
-  | None
-    when free
-         && isExperiment(state)
-         && modifiers.ctrl
-         && key == Cli.Stdin.Key.Key.P
-         && Bool.not(workspace.searching) ->
-    if state.onboarding.tree.focused && Bool.not(onBranches) then
-      Some(Step.Continue(treeFocused(state, Keys.Away)))
-    else
-      Some(Step.Continue(packagesOpened(treeShown(state, Pane.Open))))
-  | None when free && onBranches && modifiers.ctrl && key == Cli.Stdin.Key.Key.P ->
-    Some(Step.Continue(packagesOpened(state)))
+  | None when free && modifiers.ctrl && key == Cli.Stdin.Key.Key.P ->
+    let next =
+      if Bool.not(treeHasFocus(state)) || onBranches then
+        packagesOpened(state)
+      else if isExperiment(state) then
+        focusPane(state, PaneFocus.Prompt)
+      else
+        treeShown(state, Pane.PutAway)
+
+    Some(Step.Continue(next))
+  | None when formHasFocus(state) ->
+    workspace.form |> Option.map(fun form -> handleFormKey(state, form, key, modifiers, keyChar))
   | None when free && onBranches && Bool.not(modifiers.ctrl || workspace.searching) ->
-    match handleBranchesKey(state, key, modifiers) with
+    match handleBranchesKey(state, key) with
     | Some(step) -> Some(step)
-    | None -> handleWorkspaceKeyLayers(treeFocused(state, Keys.Away), key, modifiers, keyChar)
+    | None -> handleWorkspaceKeyLayers(focusPane(state, PaneFocus.Prompt), key, modifiers, keyChar)
   | None -> handleWorkspaceKeyLayers(state, key, modifiers, keyChar)
 
 
@@ -3815,24 +3789,28 @@ let handleWorkspaceKeyLayers(
   : Option<Step> =
   let o = state.onboarding
   let workspace = o.workspace
-  let free =
-    Option.isNone(workspace.form) && Bool.not(workspace.searching) && Bool.not(modifiers.ctrl)
-
+  let unbusy = Bool.not(workspace.searching)
+  let free = unbusy && Bool.not(modifiers.ctrl)
   let editorStep =
     match handleEditKey(state, key, modifiers, keyChar) with
     | Some(step) -> Some(step)
     | None -> handleReviewKey(state, key, modifiers, keyChar)
 
   let helpOpen = Option.isSome(workspace.help)
-  let helpFocused =
-    match workspace.help with
-    | Some(page) -> page.focused
-    | None -> false
+  let rightFocused = rightHasFocus(state)
+  let helpFocused = helpOpen && rightFocused
+  let fromEmptyPrompt =
+    free
+    && modifiers == noModifiers
+    && o.field.text == ""
+    && o.focus == PaneFocus.Prompt
+    && Bool.not(isExperiment(state))
 
-  let unbusy = Option.isNone(workspace.form) && Bool.not(workspace.searching)
   let isTrace = Option.isSome(traceShown(state))
   if Option.isSome(editorStep) then
     editorStep
+  else if helpFocused && Option.isSome(workspace.form) && modifiers.ctrl then
+    Some(Step.Continue(if key == Cli.Stdin.Key.Key.T then helpClosed(state) else state))
   else if helpFocused && free && Option.isSome(runsPage(state)) then
     match runsPage(state) with
     | Some((ref, at)) -> Some(runsKey(state, ref, at, key, keyChar))
@@ -3858,22 +3836,20 @@ let handleWorkspaceKeyLayers(
     match secretShown(state), keyChar with
     | Some(name), Some(action) -> Some(secretAction(state, name, action))
     | _ -> Some(Step.Continue(state))
-  else if free && Option.isSome(secretShown(state)) then
-    // A focused secret page: arrows scroll it; Esc, Tab or typing go back to the prompt.
+  else if
+    modifiers.shift
+    && unbusy
+    && Bool.not(helpFocused)
+    && panelUp(state)
+    && (key == Cli.Stdin.Key.Key.LeftArrow || key == Cli.Stdin.Key.Key.RightArrow)
+  then
+    Some(Step.Continue(tabStepped(state, if key == Cli.Stdin.Key.Key.LeftArrow then 0 - 1 else 1)))
+  else if rightFocused && free then
     match key with
     | UpArrow -> Some(Step.Continue(frontScrolled(state, 0 - 1)))
     | DownArrow -> Some(Step.Continue(frontScrolled(state, 1)))
-    | Escape | Tab -> Some(Step.Continue(peekFocused(state, Keys.Away)))
-    | _ ->
-      Some(Step.Continue(typedToPrompt(peekFocused(state, Keys.Away), key, modifiers, keyChar)))
-  else if helpFocused && free then
-    // Arrows scroll a focused page. Esc or typing returns focus to the prompt without closing
-    // the page.
-    match key with
-    | UpArrow -> Some(Step.Continue(helpScrolled(state, 0 - 1)))
-    | DownArrow -> Some(Step.Continue(helpScrolled(state, 1)))
-    | PageUp -> Some(Step.Continue(helpScrolled(state, 0 - 10)))
-    | PageDown -> Some(Step.Continue(helpScrolled(state, 10)))
+    | PageUp -> Some(Step.Continue(frontScrolled(state, 0 - 10)))
+    | PageDown -> Some(Step.Continue(frontScrolled(state, 10)))
     // from the list, → is the next row down; otherwise ← is older, as time reads
     | LeftArrow when isTrace ->
       let by = if Option.isSome(runsBehind(state)) then 0 - 1 else 1
@@ -3885,53 +3861,56 @@ let handleWorkspaceKeyLayers(
       match traceMoved(state, by) with
       | Some(id) -> Some(Step.Continue(showTrace(state, id)))
       | None -> Some(Step.Continue(state))
-    | Escape | Tab -> Some(Step.Continue(helpPageFocused(state, Keys.Away)))
+    | Escape | Tab when Option.isSome(workspace.form) -> Some(Step.Continue(helpClosed(state)))
+    | Escape | Tab -> Some(Step.Continue(focusPane(state, PaneFocus.Prompt)))
+    | _ when Option.isSome(workspace.form) -> Some(Step.Continue(state))
+    | _ when String.contains(Option.withDefault(keyChar, ""), "\n") ->
+      Some(promptInput(focusPane(state, PaneFocus.Prompt), key, modifiers, keyChar))
+    | _ when Bool.not(helpOpen) && keyChar == Some("/") ->
+      handleWorkspaceKeyRest(state, key, modifiers, keyChar)
+    | _ when Bool.not(helpOpen) && keyChar == Some("?") && o.field.text == "" ->
+      Some(Step.Continue(showKeys(state)))
     // Toggle help with the question mark shortcut.
     | _ when keyChar == Some("?") && o.field.text == "" && helpIsUp(state) ->
       Some(Step.Continue(helpClosed(state)))
-    | _ ->
-      match keyChar with
-      | Some(ch) when ch != "" ->
-        Some(
-          Step.Continue(typedToPrompt(helpPageFocused(state, Keys.Away), key, modifiers, keyChar)))
-      | _ -> Some(Step.Continue(state))
+    | _ when Bool.not(helpOpen) && modifiers == noModifiers ->
+      let next =
+        match keyChar with
+        | Some("u") -> togglePageSection(state, "uses")
+        | Some("b") -> togglePageSection(state, "used by")
+        | Some("t") -> togglePageSection(state, "other tests")
+        | _ -> state
+
+      Some(Step.Continue(next))
+    | _ -> Some(Step.Continue(state))
+  else if fromEmptyPrompt && key == Cli.Stdin.Key.Key.LeftArrow then
+    Some(Step.Continue(packagesOpened(state)))
+  else if fromEmptyPrompt && key == Cli.Stdin.Key.Key.RightArrow then
+    Some(Step.Continue(focusPane(state, PaneFocus.RightPane)))
   else if
-    helpOpen && free && key == Cli.Stdin.Key.Key.Escape && List.isEmpty(workspace.completions)
+    helpOpen
+    && free
+    && key == Cli.Stdin.Key.Key.Escape
+    && Bool.not(treeHasFocus(state))
+    && List.isEmpty(workspace.completions)
   then
     // With the prompt focused, Esc closes the page.
     Some(Step.Continue(helpClosed(state)))
   else if
-    helpOpen
-    && free
-    && key == Cli.Stdin.Key.Key.Tab
-    && o.field.text == ""
-    && List.isEmpty(workspace.completions)
-  then
-    // Tab returns to the page if no completion is available.
-    Some(Step.Continue(helpPageFocused(state, Keys.ToPane)))
-  else if
     free
     && key == Cli.Stdin.Key.Key.Tab
+    && o.focus == PaneFocus.Prompt
     && o.field.text == ""
     && List.isEmpty(workspace.completions)
-    && Option.isSome(secretInFront(state))
+    && (helpOpen || Option.isSome(secretInFront(state)))
   then
-    // Tab moves to a secret's page, where its keys act on it.
-    Some(Step.Continue(peekFocused(state, Keys.ToPane)))
-  else if
-    modifiers.shift
-    && unbusy
-    && panelUp(state)
-    && (key == Cli.Stdin.Key.Key.LeftArrow || key == Cli.Stdin.Key.Key.RightArrow)
-  then
-    // Shift+Left and Shift+Right switch tabs.
-    Some(Step.Continue(tabStepped(state, if key == Cli.Stdin.Key.Key.LeftArrow then 0 - 1 else 1)))
+    Some(Step.Continue(focusPane(state, PaneFocus.RightPane)))
   else if modifiers.shift && unbusy && key == Cli.Stdin.Key.Key.UpArrow then
     // Shift+Up and Shift+Down scroll the panel independently of prompt history.
     Some(Step.Continue(frontScrolled(state, 0 - 1)))
   else if modifiers.shift && unbusy && key == Cli.Stdin.Key.Key.DownArrow then
     Some(Step.Continue(frontScrolled(state, 1)))
-  else if free && keyChar == Some("?") && o.field.text == "" && Bool.not(o.tree.focused) then
+  else if free && keyChar == Some("?") && o.field.text == "" && Bool.not(treeHasFocus(state)) then
     // Toggle the keys page at an empty prompt.
     if helpIsUp(state) then
       Some(Step.Continue(helpClosed(state)))
@@ -3941,71 +3920,49 @@ let handleWorkspaceKeyLayers(
     handleWorkspaceKeyRest(state, key, modifiers, keyChar)
 
 
-/// Offer mouse events to the palette, review, editor and branch list in order before handling
-/// the rest of the workspace.
 let handleWorkspaceMouse(
   state: State,
   ev: Cli.Stdin.Mouse.Event,
   notches: Int64,
   region: Cli.UI.Layout.Region)
   : Option<Step> =
-  match state.onboarding.workspace.dialog, state.onboarding.workspace.browser with
+  let w = state.onboarding.workspace
+  let body = bodyArea(state, region)
+  match w.dialog, w.browser with
   | Some(_), _ -> Some(Step.Continue(state))
   | _, Some(page) -> Some(Step.Continue(browserMouse(state, page, ev, notches, region)))
-  | _ when Option.isSome(state.onboarding.workspace.settings) ->
-    handleWorkspaceMouseOpen(state, ev, notches, region)
+  | _ when ev.button == Cli.Stdin.Mouse.Button.Left && onBranchButton(state, ev, region.cols) ->
+    Some(Step.Continue(branchesToggled(state)))
+  | _ when Option.isSome(w.palette) -> handlePaletteMouse(state, ev, region)
+  | _ when Option.isSome(w.review) -> handleReviewMouse(state, ev, notches, region)
+  | _ when Option.isSome(w.form) -> handlePanelMouse(state, ev, notches, body)
+  | _ when Option.isSome(w.settings) -> handleWorkspaceBar(state, ev, notches, body)
   | _ ->
     let editor =
-      if
-        isExperiment(state)
-        && experimentIdle(state)
-        && Option.isNone(state.onboarding.workspace.palette)
-      then
+      if isExperiment(state) && experimentIdle(state) then
         experimentEditorMouse(state, ev, notches, region)
       else
-        None
+        handleEditMouse(state, ev, body)
 
-    let picked = if Option.isSome(editor) then editor else experimentClick(state, ev, region)
-    match picked with
-    | Some(step) -> Some(step)
-    | None -> handleWorkspaceMouseLayers(state, ev, notches, region)
-
-
-let handleWorkspaceMouseLayers(
-  state: State,
-  ev: Cli.Stdin.Mouse.Event,
-  notches: Int64,
-  region: Cli.UI.Layout.Region)
-  : Option<Step> =
-  match handlePaletteMouse(state, ev, region) with
-  | Some(step) -> Some(step)
-  | None ->
-    match handleReviewMouse(state, ev, notches, region) with
+    match editor with
     | Some(step) -> Some(step)
     | None ->
-      match handleEditMouse(state, ev, bodyArea(state, region)) with
+      match experimentClick(state, ev, region) with
       | Some(step) -> Some(step)
-      | None ->
-        match handleBranchesMouse(state, ev, bodyArea(state, region)) with
-        | Some(step) -> Some(step)
-        | None -> handleWorkspaceMouseOpen(state, ev, notches, region)
+      | None -> handleWorkspaceBar(state, ev, notches, body)
 
 
-let handleWorkspaceMouseOpen(
+let handleWorkspaceBar(
   state: State,
   ev: Cli.Stdin.Mouse.Event,
   notches: Int64,
-  region: Cli.UI.Layout.Region)
+  body: Cli.UI.Layout.Region)
   : Option<Step> =
   let workspace = state.onboarding.workspace
-  let body = bodyArea(state, region)
   let onIcon = barVisible(state) && Option.isSome(cellIn(helpIcon(state, body), ev))
-  let overHelp =
-    Option.isSome(workspace.help) && Option.isSome(cellIn(panelRegion(state, body), ev))
-
   let onGear = barVisible(state) && Option.isSome(cellIn(settingsIcon(state, body), ev))
   match ev.button with
-  | Left when onGear && Option.isNone(workspace.form) && Bool.not(workspace.searching) ->
+  | Left when onGear && Bool.not(workspace.searching) ->
     if Option.isSome(workspace.settings) then
       Some(Step.Continue(settingsClosed(state)))
     else
@@ -4026,20 +3983,4 @@ let handleWorkspaceMouseOpen(
       Some(Step.Continue(helpClosed(state)))
     else
       Some(Step.Continue(showHelp(state, [])))
-  | WheelDown when overHelp -> Some(Step.Continue(helpScrolled(state, notches * wheelRows)))
-  | WheelUp when overHelp -> Some(Step.Continue(helpScrolled(state, 0 - notches * wheelRows)))
-  // Click the page to focus it or click outside to return focus to the prompt.
-  | Left when overHelp && Option.isSome(runsPage(state)) ->
-    // Clicking a run opens it. Clicking the title only focuses the list.
-    let panel = panelRegion(state, body)
-    match cellIn(panel, ev) with
-    | Some((row, column)) when row >= 2 ->
-      Some(Step.Continue(pressPanelRow(state, panel, row - 2, column - 1)))
-    | _ -> Some(Step.Continue(helpPageFocused(state, Keys.ToPane)))
-  | Left when overHelp -> Some(Step.Continue(helpPageFocused(state, Keys.ToPane)))
-  | Left when Option.isSome(workspace.help) ->
-    let away = helpPageFocused(state, Keys.Away)
-    match handleWorkspaceMouseRest(away, ev, notches, region) with
-    | Some(step) -> Some(step)
-    | None -> Some(Step.Continue(away))
-  | _ -> handleWorkspaceMouseRest(state, ev, notches, region)
+  | _ -> handleSearchMouse(state, ev, notches, body)
