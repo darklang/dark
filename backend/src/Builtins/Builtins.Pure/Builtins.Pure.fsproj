@@ -13,6 +13,7 @@
     <Compile Include="Libs/Bool.fs" />
 
     <Compile Include="Libs/Int64.fs" />
+    <Compile Include="Libs/FixedWidthInt.fs" />
     <Compile Include="Libs/BigInt.fs" />
 
     <Compile Include="Libs/Float64.fs" />

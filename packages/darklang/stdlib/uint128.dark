@@ -105,47 +105,47 @@ let parse(s: String): Result<UInt128, ParseError> =
 
 /// Converts a <type UInt8> to an <type UInt128>.
 let fromUInt8(i: UInt8): UInt128 =
-  BigInt.toUInt128(BigInt.fromUInt8(i)) |> Builtin.unwrap
+  Builtin.uint128FromUInt8(i)
 
 
 /// Converts a <type UInt16> to an <type UInt128>.
 let fromUInt16(i: UInt16): UInt128 =
-  BigInt.toUInt128(BigInt.fromUInt16(i)) |> Builtin.unwrap
+  Builtin.uint128FromUInt16(i)
 
 
 /// Converts a <type UInt32> to an <type UInt128>.
 let fromUInt32(i: UInt32): UInt128 =
-  BigInt.toUInt128(BigInt.fromUInt32(i)) |> Builtin.unwrap
+  Builtin.uint128FromUInt32(i)
 
 
 /// Converts a <type UInt64> to an <type UInt128>.
 let fromUInt64(i: UInt64): UInt128 =
-  BigInt.toUInt128(BigInt.fromUInt64(i)) |> Builtin.unwrap
+  Builtin.uint128FromUInt64(i)
 
 
 /// Converts an <type Int8> to a <type UInt128>. Returns {{None}} if it doesn't fit.
 let fromInt8(i: Int8): Option<UInt128> =
-  BigInt.toUInt128(BigInt.fromInt8(i))
+  Builtin.uint128FromInt8(i)
 
 
 /// Converts an <type Int16> to a <type UInt128>. Returns {{None}} if it doesn't fit.
 let fromInt16(i: Int16): Option<UInt128> =
-  BigInt.toUInt128(BigInt.fromInt16(i))
+  Builtin.uint128FromInt16(i)
 
 
 /// Converts an <type Int32> to a <type UInt128>. Returns {{None}} if it doesn't fit.
 let fromInt32(i: Int32): Option<UInt128> =
-  BigInt.toUInt128(BigInt.fromInt32(i))
+  Builtin.uint128FromInt32(i)
 
 
 /// Converts an <type Int64> to a <type UInt128>. Returns {{None}} if it doesn't fit.
 let fromInt64(i: Int64): Option<UInt128> =
-  BigInt.toUInt128(BigInt.fromInt64(i))
+  Builtin.uint128FromInt64(i)
 
 
 /// Converts an <type Int128> to a <type UInt128>. Returns {{None}} if it doesn't fit.
 let fromInt128(i: Int128): Option<UInt128> =
-  BigInt.toUInt128(BigInt.fromInt128(i))
+  Builtin.uint128FromInt128(i)
 
 
 /// Converts a <type UInt128> to an <type Int8>. Returns {{None}} if it doesn't fit.

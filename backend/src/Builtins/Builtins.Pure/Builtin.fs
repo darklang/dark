@@ -13,6 +13,7 @@ let builtins () : Builtins =
       Libs.Bool.builtins ()
 
       Libs.Int64.builtins ()
+      Libs.FixedWidthInt.builtins ()
       Libs.BigInt.builtins ()
 
       Libs.Float64.builtins ()
