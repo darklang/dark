@@ -90,6 +90,8 @@ let private bindingFilterFromDT (f : Dval) : Bindings.Query =
         | other ->
           Exception.raiseInternal "expected a (name, kind) tuple" [ "got", other ])
     Bindings.EverBound(br g, keys)
+  | DEnum(_, _, _, "TestsFromTrace", [ DUuid g; DString id ]) ->
+    Bindings.TestsFromTrace(br g, id)
   | DEnum(_, _, _, "ByHash", [ DUuid g; DString h; DString k ]) ->
     Bindings.ByHash(br g, h, k)
   | DEnum(_, _, _, "ByHashes", [ DUuid g; DList(_, Items(hs)) ]) ->

@@ -865,6 +865,12 @@ test inspectCallsAndShowAnswerInJson = withTraces(fun i ->
         id,
         "calls --json lists the trace that went through it")
 
+      Instance.says(calls, "\"inFn\"", calls)
+
+      Instance.says(String.replaceAll(calls, " ", ""), "\"calls\":1", calls)
+
+      Instance.says(calls, "\"slowestUs\"", calls)
+
       Instance.says(values, "\"values\"", "show --json")
       Instance.doesNotSay(values, "\"problem\"", "no problem, no field")
       Instance.says(values, "\"fn\"", "show --json") ]))
@@ -1468,122 +1474,3 @@ test showOfAFailedRunFollowsThePath = withProcessTraces(fun i ->
       Instance.says(out, "let outer(n: Int64): Int64 =", out)
 
       Instance.says(out, "let half(n: Int64): Int64 =", out) ]))
-
-
-// A recorded eval of one pure call becomes a test expecting the same answer, under the name given.
-test testFromTraceWritesAPassingTest = withTraces(fun i ->
-  let made =
-    step(i, [ "fn", "Tests.FromTrace.triple", "(n: Int64): Int64 = n * 3003" ])
-
-  let (ran, id) = ranTrace(i, [ "eval", "Tests.FromTrace.triple(5)" ])
-  let created =
-    Instance.said(i, [ "test", "from-trace", id, "Tests.FromTrace.tripleOf5" ])
-
-  let (againCode, againOut) =
-    Instance.ran(i, [ "test", "from-trace", id, "Tests.FromTrace.tripleOf5" ])
-
-  let tests = Instance.said(i, [ "test", "run", "Tests.FromTrace" ])
-  Test.all(
-    [ made
-      ran
-      Instance.says(
-        created,
-        "Tests.FromTrace.tripleOf5",
-        $"it names the test: {created}")
-
-      Instance.exitedWith(againCode, 1, "a taken name is refused")
-      Instance.says(againOut, "already names something", againOut)
-      Instance.says(tests, "1 passed", $"and the test passes: {tests}") ]))
-
-
-// A router called with `dark request` becomes a test that sends it the same request and expects
-// the same status and body. A router with effects is refused.
-test testFromTraceOfARequest = withProcessTraces(fun i ->
-  let source =
-    "let router(req: Stdlib.Http.Request): Stdlib.Http.Response =\n"
-    + "  match Stdlib.Http.Request.header(req, \"x-who\") with\n"
-    + "  | Some(who) -> Stdlib.Http.responseWithText(200, \"hi \" + who)\n"
-    + "  | None -> Stdlib.Http.responseWithText(401, \"who?\")\n"
-    + "let fileRouter(req: Stdlib.Http.Request): Stdlib.Http.Response =\n"
-    + "  if Stdlib.Cli.File.exists(req.url) then Stdlib.Http.responseWithText(200, \"yes\")\n"
-    + "  else Stdlib.Http.responseWithText(404, \"no\")\n"
-
-  let _ = Instance.runWithStdin(i, [ "import", "-", "/Me.Site" ], source)
-  let (ran, id) =
-    ranTrace(
-      i,
-      [ "request"
-        "Me.Site.router"
-        "GET"
-        "/hi?x=1"
-        "--header"
-        "x-who:ada" ])
-
-  let created =
-    Instance.said(i, [ "test", "from-trace", id, "Me.Site.Tests.hiAda" ])
-
-  let tests = Instance.said(i, [ "test", "run", "Me.Site.Tests" ])
-  let (_, fileId) =
-    ranTrace(i, [ "request", "Me.Site.fileRouter", "GET", "/x" ])
-
-  let (refusedCode, refused) =
-    Instance.ran(i, [ "test", "from-trace", fileId, "Me.Site.Tests.file" ])
-
-  Test.all(
-    [ ran
-      Instance.says(created, "Me.Site.Tests.hiAda", created)
-      Instance.says(tests, "1 passed", $"and the test passes: {tests}")
-      Instance.exitedWith(refusedCode, 1, "a router with effects is refused")
-      Instance.says(refused, "Me.Site.fileRouter has effects", refused) ]))
-
-
-test testFromTraceNeedsAName = withTraces(fun i ->
-  let (ran, id) = ranTrace(i, [ "eval", "1 + 1" ])
-  let (code, out) = Instance.ran(i, [ "test", "from-trace", id ])
-  Test.all(
-    [ ran
-      Instance.exitedWith(code, 1, "refused")
-      Instance.says(
-        out,
-        "  usage: dark test from-trace <trace> <name>",
-        out) ]))
-
-
-test testFromTraceReadsAnIdFromAPipe = withProcessTraces(fun i ->
-  let made =
-    step(i, [ "fn", "Tests.Piped.inc", "(n: Int64): Int64 = n + 1001" ])
-
-  let ran =
-    Test.all(
-      [ step(i, [ "eval", "Tests.Piped.inc(1)" ])
-        step(i, [ "eval", "Tests.Piped.inc(2)" ]) ])
-
-  let one =
-    inShell(
-      i,
-      "dark traces list --plain 1 | dark test from-trace - Tests.Piped.incOf2 2>&1; echo \"exit $?\"")
-
-  let two =
-    inShell(
-      i,
-      "dark traces list --plain 2 | dark test from-trace - Tests.Piped.both 2>&1; echo \"exit $?\"")
-
-  let tests = Instance.said(i, [ "test", "run", "Tests.Piped" ])
-  Test.all(
-    [ made
-      ran
-      Instance.says(one, "exit 0", $"one id became a test: {one}")
-      Instance.says(two, "exit 1", $"two ids are refused: {two}")
-      Instance.says(two, "takes one trace", two)
-      Instance.says(tests, "1 passed", $"and the test passes: {tests}") ]))
-
-
-test testFromTraceRefusesARunWithEffects = withTraces(fun i ->
-  let (ran, id) = ranTrace(i, [ "eval", "Stdlib.printLine(\"x\")" ])
-  let (code, out) =
-    Instance.ran(i, [ "test", "from-trace", id, "Tests.FromTrace.printsX" ])
-
-  Test.all(
-    [ ran
-      Instance.exitedWith(code, 1, "refused")
-      Instance.says(out, "made impure calls (consoleWrite first)", out) ]))

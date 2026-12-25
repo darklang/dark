@@ -10,7 +10,29 @@ let ops(
   newLocation: LanguageTools.ProgramTypes.ItemLocation,
   reference: LanguageTools.ProgramTypes.Reference)
   : List<LanguageTools.ProgramTypes.PackageOp> =
-  SCM.PackageOps.prepareRename(branchId, oldLocation, newLocation, reference)
+  let rename = SCM.PackageOps.prepareRename(branchId, oldLocation, newLocation, reference)
+  // The hash carries the declaration's original docs. Preserve the words this
+  // name actually showed, even when the destination has older overrides.
+  let kind = LanguageTools.ProgramTypes.Reference.kind(reference)
+  let hash = LanguageTools.ProgramTypes.Reference.hash(reference)
+  let target = LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, newLocation)
+  let destination = currentDocs(branchId, newLocation, kind, hash)
+  let docs =
+    currentDocs(branchId, oldLocation, kind, hash)
+    |> List.filterMap(fun((part, text)) ->
+      let before = SCM.Docs.find(destination, part) |> Option.withDefault("")
+      if text == before then
+        None
+      else
+        let previous =
+          if before == "" then
+            None
+          else
+            Some(LanguageTools.ProgramTypes.hashOfText(before))
+
+        Some(LanguageTools.ProgramTypes.PackageOp.UpdateDoc(target, part, text, previous, None)))
+
+  List.concat(rename, docs)
 
 
 /// What lives at <param location> right now, as the reference a rename rebinds. `None` when the

@@ -30,6 +30,9 @@ type BindingFilter =
   /// Every hash ever bound at each (owner, modules, name, kind), removals left out, the live one first.
   | EverBound(branchId: Uuid, keys: List<(String * String * String * String)>)
 
+  /// Tests linked to this trace, including edits on the current branch.
+  | TestsFromTrace(branchId: Uuid, traceId: String)
+
   /// Every name the branch binds this content at. Fills owner, modules, name.
   | ByHash(branchId: Uuid, hash: String, kind: String)
 

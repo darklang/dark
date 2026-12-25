@@ -88,6 +88,17 @@ let setUp(i: Instance.T, args: List<String>): Test.Result =
   Instance.expectExit(i, args, 0)
 
 
+test testAddKeepsParserDiagnostic = Instance.withInstance(fun i ->
+  let (code, output) =
+    Instance.ran(i, [ "test", "add", "Me.Tests.broken", "1 +" ])
+
+  Test.all(
+    [ Instance.exitedWith(code, 1, output)
+      Instance.says(output, "expected an expression", output)
+      Instance.doesNotSay(output, "error: error", output)
+      Instance.doesNotSay(output, "usage:", output) ]))
+
+
 /// Authoring refusals say what is wrong, as the CLI's do.
 test refusalsNameTheProblem = Instance.withInstance(fun i ->
   let unresolved =

@@ -1,0 +1,606 @@
+/// Trace actions and the dialogs for adding and opening tests.
+module Darklang.Cli.Tests.Workspace
+
+test traceDetailActions =
+  let base =
+    Cli.Tests.TracesRendering.Input.trace(
+      LanguageTools.RuntimeTypes.Dval.DString("1 + 2"))
+
+  let run =
+    { base with
+        id = "01234567-0000-0000-0000-000000000000"
+        scriptOrEvalInput = Some(Tracing.ScriptOrEvalInput.Eval("1 + 2", false))
+        result = Some(LanguageTools.RuntimeTypes.Dval.DInt64(3)) }
+
+  let suspended = { run with status = Tracing.Status.Suspended, result = None }
+  let keys = Cli.Workspace.traceKeys(run, [])
+  let detail =
+    Cli.Workspace.TraceDetail { id = run.id, pinned = false, keys = keys }
+
+  let lines = Cli.Workspace.panelLines(List.repeat(40, "trace content"))
+  let page =
+    { Cli.Workspace.newPage([], "trace 01234567", "trace", lines) with
+        trace = Some(detail) }
+
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let shown = Cli.Workspace.showOverlayPage(start, page)
+  let preview = Cli.Workspace.previewTraceTest(shown, run)
+  let plain = Cli.Workspace.noModifiers
+  let edited = workspacePress(preview, Cli.Stdin.Key.Key.Y, plain, Some("y"))
+  let cancel = workspacePress(edited, Cli.Stdin.Key.Key.Escape, plain, None)
+  let resume = ("r", "resume")
+  let size = Cli.Tui.Size { width = 148, height = 24 }
+  let footer(s: Cli.Workspace.State): String =
+    plainRows(s, size)
+    |> List.getAt(size.height - 2)
+    |> Option.withDefault("")
+
+  let actions = "t add as test · r resume · p pin · x delete · esc back"
+  let scrolled = Cli.Workspace.helpScrolled(shown, 10)
+  let prompt = Cli.Workspace.focusPane(scrolled, Cli.Workspace.PaneFocus.Prompt)
+  let back = clickText(scrolled, size, "esc back", 2)
+  let pinned =
+    { detail with
+        pinned = true
+        keys = Cli.Workspace.traceKeys({ run with pinned = true }, []) }
+
+  let kept =
+    Cli.Workspace.showOverlayPage(start, { page with trace = Some(pinned) })
+
+  let notes =
+    [ Cli.Workspace.traceNoteLine("89abcdef")
+      Cli.Workspace.traceNoteLine("01234567") ]
+
+  let listed =
+    Cli.Workspace.traceFromList(
+      { kept with onboarding = { kept.onboarding with log = notes } },
+      Cli.Workspace.Reference
+        { modules = [ "Me", "Shop" ], name = "total", kind = "fn" },
+      0)
+
+  let header(s: Cli.Workspace.State): String =
+    let body = Cli.Workspace.bodyArea(s, Cli.Workspace.onboardingRegion(size))
+    plainRows(s, size)
+    |> List.getAt(body.top)
+    |> Option.withDefault("")
+
+  let narrow =
+    Cli.Workspace.traceFooter(kept, pinned, Cli.Workspace.peekMinCols)
+
+  Test.all(
+    [ String.contains(
+        header(listed),
+        " 📌  trace 01234567  ← 1 of 2 → · ↑↓ scroll")
+      |> Test.equal(true)
+
+      header(kept)
+      |> Test.equal(String.replaceAll(header(shown), "  ◦  ", " 📌  "))
+
+      Cli.Workspace.traceShown(kept) |> Test.equal(Some("01234567"))
+
+      String.contains(footer(kept), "p unpin") |> Test.equal(true)
+
+      String.indexOf(footer(shown), actions)
+      |> Option.map(fun at -> at > size.width / 2)
+      |> Test.equal(Some(true))
+
+      String.contains(footer(scrolled), actions) |> Test.equal(true)
+
+      String.contains(footer(prompt), actions) |> Test.equal(true)
+
+      Cli.Workspace.traceFocused(back) |> Test.equal(false)
+
+      String.contains(Cli.Workspace.footerHints(shown), "add as test")
+      |> Test.equal(false)
+
+      Cli.Tui.Text.styledWidth(narrow.text) <= Cli.Workspace.peekMinCols
+      |> Test.equal(true)
+
+      Cli.Workspace.linkAt(narrow, 5)
+      |> Option.map(fun ref -> ref.name)
+      |> Test.equal(Some("t"))
+
+      Cli.Workspace.linkAt(narrow, 7) |> Test.equal(None)
+
+      Cli.Workspace.linkAt(narrow, 8)
+      |> Option.map(fun ref -> ref.name)
+      |> Test.equal(Some("r"))
+
+      Cli.Workspace.traceKeys(run, [ "Me.Shop.Tests.saved" ])
+      |> Test.equal(
+        [ ("t", "saved test"), resume, ("p", "pin"), ("x", "delete") ])
+
+      Cli.Workspace.traceKeys({ suspended with pinned = true }, [])
+      |> Test.equal([ resume, ("p", "unpin"), ("x", "delete") ])
+
+      Cli.Workspace.traceCanResume({ suspended with scriptOrEvalInput = None })
+      |> Test.equal(false)
+
+      Cli.Workspace.traceCanResume({ run with status = Tracing.Status.Failed })
+      |> Test.equal(true)
+
+      Cli.Workspace.traceCanResume(
+        { suspended with status = Tracing.Status.Lost })
+      |> Test.equal(true)
+
+      Cli.Workspace.traceCanResume(
+        { suspended with status = Tracing.Status.Running })
+      |> Test.equal(false)
+
+      Cli.Packages.TestFromTrace.suggestedName(Some("Me.Shop.total"), run.id)
+      |> Test.equal("Me.Shop.Tests.totalFromTrace01234567")
+
+      (match edited.onboarding.workspace.dialog with
+       | Some(AddTraceTest(draft)) -> Some((draft.name.text, draft.body))
+       | _ -> None)
+      |> Test.equal(
+        Some(
+          ("Me.Tests.fromTrace01234567y", "(1 + 2) |> Stdlib.Test.equal(3)")))
+
+      cancel.onboarding.workspace.dialog |> Test.equal(None)
+
+      cancel.onboarding.workspace.help |> Test.equal(Some(page)) ])
+
+
+/// Save against the same code, a changed answer or a changed return type.
+let traceAfterEdit(definition: String, expected: String): Test.Result =
+  Cli.Tests.Traces.withProcessTraces(fun i ->
+    let fn = "Me.TraceDraft.double"
+    let made =
+      Cli.Tests.Traces.step(i, [ "fn", fn, "(n: Int64): Int64 = n + n" ])
+
+    let ran = Cli.Tests.Traces.step(i, [ "eval", fn + "(2)" ])
+    let id = Cli.Tests.Traces.latestId(i)
+    let edited =
+      if definition == "" then
+        Test.Result.Pass
+      else
+        Cli.Tests.Traces.step(i, [ "fn", fn, definition ])
+
+    let allowed =
+      Cli.Tests.Traces.step(i, [ "permissions", "allow", "trace-read" ])
+
+    // Running the saved test takes a store snapshot inside this instance's eval.
+    let snapshot =
+      Cli.Tests.Traces.step(i, [ "permissions", "allow", "native" ])
+
+    let out =
+      Cli.Tests.Authoring.authorIn(
+        i,
+        $"Darklang.Cli.Tests.Workspace.saveTraceDraft(\"{id}\", \"{expected}\")")
+
+    let saved = Test.expect(out == "Pass" || String.endsWith(out, ".Pass"), out)
+    Test.all([ made, ran, edited, allowed, snapshot, saved ]))
+
+
+test traceTestWithTypeErrorIsAlreadySaved =
+  traceAfterEdit(
+    "(n: Int64): String = display(n)",
+    "Saved draft with a type error")
+
+
+test traceTestWithChangedAnswerIsSavedButFails =
+  traceAfterEdit("(n: Int64): Int64 = n + n + 1", "but the test failed")
+
+
+test traceTestSavesWithoutLoggingCommandOutput =
+  traceAfterEdit("", "Added Me.TraceDraft.Tests.")
+
+
+let saveTraceDraft(id: String, expected: String): Test.Result =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  match Tracing.Store.get(id) with
+  | None -> Test.fail("the eval should have recorded a trace")
+  | Some(run) ->
+    let preview = Cli.Workspace.previewTraceTest(state, run)
+    let enter(s: Cli.Workspace.State): Cli.Workspace.State =
+      workspacePress(
+        s,
+        Cli.Stdin.Key.Key.Enter,
+        Cli.Workspace.noModifiers,
+        None)
+
+    let app = Cli.Workspace.classicState(state)
+    let prepared =
+      match preview.onboarding.workspace.dialog with
+      | Some(AddTraceTest(draft)) ->
+        Cli.Packages.TestFromTrace.prepare(app, id, draft.name.text)
+      | _ -> Error("expected a preview")
+
+    let saved = enter(preview)
+    // The losing writer already passed prepare before the winner committed.
+    let stale =
+      match prepared with
+      | Error(why) -> Test.fail(why)
+      | Ok(test) ->
+        let (result, _) =
+          Cli.Workspace.captureOutputAnd(fun () ->
+            Cli.Packages.TestFromTrace.savePrepared(app, test))
+
+        match result with
+        | Refused(why) ->
+          Test.expect(String.contains(why, "already names something"), why)
+        | _ -> Test.fail("the second writer must not replace the saved test")
+
+    // Another save took this name while the dialog was open.
+    let refused =
+      match preview.onboarding.workspace.dialog with
+      | Some(AddTraceTest(draft)) ->
+        Cli.Workspace.saveTraceTest(state, draft, draft.name.text)
+      | _ -> state
+
+    let name =
+      Cli.Packages.TestFromTrace.suggestedName(
+        Some("Me.TraceDraft.double"),
+        run.id)
+
+    let success = String.startsWith(expected, "Added")
+    let kind =
+      if success then
+        Cli.Workspace.MessageKind.Succeeded
+      else
+        Cli.Workspace.MessageKind.Failed
+
+    Test.all(
+      [ stale
+        saved.onboarding.workspace.dialog |> Test.equal(None)
+        saved.messageKind |> Test.equal(kind)
+        Test.expect(String.contains(saved.message, expected), saved.message)
+
+        Test.expect(
+          Bool.not(success) || saved.onboarding.log == state.onboarding.log,
+          "quiet success")
+
+        Cli.Packages.TestFromTrace.savedTests(state.branchId, run.id)
+        |> Test.equal([ name ])
+
+        match refused.onboarding.workspace.dialog with
+        | Some(AddTraceTest(draft)) ->
+          Test.expect(
+            draft.name.text == name
+            && String.contains(draft.error, "already names something"),
+            draft.error)
+        | _ -> Test.fail("a taken name should leave the draft open") ])
+
+
+test traceTestDialogs =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let wide = Cli.Tui.Size { width = 220, height = 36 }
+  let small = Cli.Tui.Size { width = 56, height = 12 }
+  let names =
+    [ "Darklang.Stdlib.List.Tests.empty"
+      "Darklang.Stdlib.List.Tests.singleton" ]
+
+  let draft =
+    Cli.Workspace.TraceTestDraft
+      { traceId = "01234567"
+        name = Cli.UI.TextField.fromText("")
+        body = String.join(List.repeat(30, "long test preview"), "\n")
+        scroll = Some(0)
+        shownTestNames = []
+        error = "" }
+
+  let picker =
+    Cli.Workspace.TraceTestPicker
+      { traceId = draft.traceId
+        linked = names
+        names = names
+        selected = 0
+        body = "List.empty"
+        draft = Some(draft) }
+
+  let saved = Cli.Workspace.Dialog.SavedTraceTests(picker)
+  let shown = Cli.Workspace.askDialog(state, saved)
+  let chosen = clickText(shown, wide, "Tests.singleton", 4)
+  let single =
+    Cli.Workspace.showSavedTraceTests(
+      state,
+      draft.traceId,
+      [],
+      List.take(names, 1),
+      Some(draft))
+
+  let add = Cli.Workspace.Dialog.AddTraceTest(draft)
+  let preview = Cli.Workspace.askDialog(state, add)
+  let invalid = clickText(preview, small, "save test", 1)
+  let bounds(
+    dialog: Cli.Workspace.Dialog,
+    size: Cli.Tui.Size)
+    : (Int64 * Int64 * Int64) =
+    let region = Cli.Workspace.onboardingRegion(size)
+    let spans = Cli.Workspace.renderDialog(dialog, region)
+    List.head(spans)
+    |> Option.map(fun span -> (span.col, span.row, span.width))
+    |> Option.withDefault((0, 0, 0))
+
+  let text(s: Cli.Workspace.State): String =
+    String.join(plainRows(s, small), "\n")
+
+  let narrow = Cli.Tui.Size { width = 32, height = 12 }
+  let region = Cli.Workspace.onboardingRegion(narrow)
+  let (box, lines) = Cli.Workspace.traceTestLayout(saved, region)
+  let rows = List.map(lines, fun line -> Cli.Tui.Text.stripSgr(line.text))
+  let buttonRows =
+    rows
+    |> List.filter(fun row ->
+      List.any([ "cancel", "add another", "open test" ], fun label ->
+        String.contains(row, label)))
+
+  let clickButton(label: String): Cli.Workspace.State =
+    let row =
+      List.findFirstIndex(rows, fun line -> String.contains(line, label))
+      |> Option.withDefault(-1)
+
+    let click = leftClick(box.top - 1 + row, box.left + box.cols - 6)
+    Cli.Workspace.traceTestClick(shown, saved, region, click)
+
+  Test.all(
+    [ bounds(saved, wide) |> Test.equal((76, 13, 68))
+
+      bounds(add, small) |> Test.equal((2, 1, 52))
+
+      String.contains(text(single), "▸ Darklang.Stdlib.List.Tests.empty")
+      |> Test.equal(false)
+
+      String.contains(text(single), "Test.equal([])") |> Test.equal(true)
+
+      String.contains(text(chosen), "▸ Darklang.Stdlib.List.Tests.singleton")
+      |> Test.equal(true)
+
+      String.contains(text(chosen), "singleton(1)") |> Test.equal(true)
+
+      String.contains(text(chosen), "add another") |> Test.equal(true)
+
+      String.contains(text(chosen), "open test") |> Test.equal(true)
+
+      List.length(buttonRows) |> Test.equal(3)
+
+      String.contains(String.join(rows, "\n"), "01234567") |> Test.equal(true)
+
+      List.all(rows, fun line -> String.displayWidth(line) <= box.cols - 4)
+      |> Test.equal(true)
+
+      (clickButton("add another")).onboarding.workspace.dialog
+      |> Test.equal(Some(add))
+
+      (clickButton("cancel")).onboarding.workspace.dialog |> Test.equal(None)
+
+      (clickText(chosen, small, "cancel", 2)).onboarding.workspace.dialog
+      |> Test.equal(None)
+
+      String.contains(text(invalid), "Give the test a name.")
+      |> Test.equal(true)
+
+      (clickText(invalid, small, "cancel", 2)).onboarding.workspace.dialog
+      |> Test.equal(None) ])
+
+
+test traceTestDetectsExistingBody =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let source = "Stdlib.List.singleton(1)"
+  let base =
+    Cli.Tests.TracesRendering.Input.trace(
+      LanguageTools.RuntimeTypes.Dval.DString(source))
+
+  let run =
+    { base with
+        id = "01234567-0000-0000-0000-000000000000"
+        scriptOrEvalInput = Some(Tracing.ScriptOrEvalInput.Eval(source, false))
+        result =
+          Some(
+            LanguageTools.RuntimeTypes.Dval.DList(
+              LanguageTools.RuntimeTypes.ValueType.Unknown,
+              [ LanguageTools.RuntimeTypes.Dval.DInt64(1) ])) }
+
+  let shown = Cli.Workspace.previewTraceTest(state, run)
+  let another =
+    workspacePress(
+      shown,
+      Cli.Stdin.Key.Key.A,
+      Cli.Workspace.noModifiers,
+      Some("a"))
+
+  let name = "Darklang.Stdlib.List.Tests.singleton"
+  Test.all(
+    [ (match shown.onboarding.workspace.dialog with
+       | Some(SavedTraceTests(p)) ->
+         List.contains(p.names, name)
+         && Cli.Workspace.dialogTitle(Cli.Workspace.Dialog.SavedTraceTests(p))
+            == "Same test body"
+       | _ -> false)
+      |> Test.equal(true)
+
+      (match another.onboarding.workspace.dialog with
+       | Some(AddTraceTest(d)) -> List.contains(d.shownTestNames, name)
+       | _ -> false)
+      |> Test.equal(true)
+
+      another.onboarding.log |> Test.equal(state.onboarding.log) ])
+
+
+test traceTestPreviewKeepsSourceLines =
+  Cli.Workspace.traceTestBody("\n  let x = 2\n  x |> Test.equal(2)", 64, 5)
+  |> Test.equal([ "    let x = 2", "    x |> Test.equal(2)" ])
+
+
+test savedTraceTestMarksClippedBody =
+  Cli.Workspace.traceTestBody("first\nsecond\nthird", 64, 2)
+  |> Test.equal([ "  first", "… second" ])
+
+
+/// Simulate an open dialog from before another command resumed the trace.
+let confirmChangedDraft(id: String): Test.Result =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let name = "Me.Recheck.Tests.answer"
+  let draft =
+    Cli.Workspace.TraceTestDraft
+      { traceId = id
+        name = Cli.UI.TextField.fromText(name)
+        body = "(Me.Recheck.answer(2)) |> Stdlib.Test.equal(12)"
+        scroll = Some(0)
+        shownTestNames = []
+        error = "" }
+
+  let enter(s: Cli.Workspace.State): Cli.Workspace.State =
+    workspacePress(s, Cli.Stdin.Key.Key.Enter, Cli.Workspace.noModifiers, None)
+
+  let first =
+    enter(
+      Cli.Workspace.askDialog(state, Cli.Workspace.Dialog.AddTraceTest(draft)))
+
+  let before = Cli.Packages.TestFromTrace.savedTests(state.branchId, id)
+  match first.onboarding.workspace.dialog with
+  | Some(AddTraceTest(next)) ->
+    let confirmed = enter(first)
+    Test.all(
+      [ before |> Test.equal([])
+
+        next.name.text |> Test.equal(name)
+
+        next.body
+        |> Test.equal("(Me.Recheck.answer(2)) |> Stdlib.Test.equal(17)")
+
+        Test.expect(String.contains(next.error, "trace changed"), next.error)
+        next.scroll |> Test.equal(None)
+
+        confirmed.onboarding.workspace.dialog |> Test.equal(None)
+
+        confirmed.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
+
+        Cli.Packages.TestFromTrace.savedTests(state.branchId, id)
+        |> Test.equal([ name ]) ])
+  | _ -> Test.fail("a changed answer requires a fresh confirmation")
+
+
+test resumedTraceNeedsConfirmation = Cli.Tests.Traces.withProcessTraces(fun i ->
+  let run(args: List<String>): Test.Result = Cli.Tests.Traces.step(i, args)
+  let fn = "Me.Recheck.answer"
+  let made = run([ "fn", fn, "(n: Int64): Int64 = n + 10" ])
+  let ran = run([ "eval", fn + "(2)" ])
+  let id = Cli.Tests.Traces.latestId(i)
+  let changed = run([ "fn", fn, "(n: Int64): Int64 = n + 15" ])
+  let resumed = run([ "traces", "resume", id ])
+  let read = run([ "permissions", "allow", "trace-read" ])
+  let snapshot = run([ "permissions", "allow", "native" ])
+  let out =
+    Cli.Tests.Authoring.authorIn(
+      i,
+      $"Darklang.Cli.Tests.Workspace.confirmChangedDraft(\"{id}\")")
+
+  Test.all(
+    [ made
+      ran
+      changed
+      resumed
+      read
+      snapshot
+      Test.expect(out == "Pass" || String.endsWith(out, ".Pass"), out) ]))
+
+
+test savedPreviewUsesRenamedBinding = Cli.Tests.Traces.withTraces(fun i ->
+  let run(args: List<String>): Test.Result = Cli.Tests.Traces.step(i, args)
+  let first = "Me.Preview.initial"
+  let alias = "Me.Preview.duplicate"
+  let definition = "(n: Int64): Int64 = n * 68974"
+  let record(fn: String, name: String): Test.Result =
+    let (ran, id) = Cli.Tests.Traces.ranTrace(i, [ "eval", fn + "(858)" ])
+    Test.all([ ran, run([ "test", "from-trace", id, name ]) ])
+
+  let setup =
+    Test.all(
+      [ run([ "fn", first, definition ])
+        run([ "fn", alias, definition ])
+        record(first, "Me.Preview.Tests.first")
+        record(alias, "Me.Preview.Tests.second")
+        run([ "rename", alias, "Me.Preview.moved" ])
+        run([ "fn", first, "(n: Int64): Int64 = n * 6542" ]) ])
+
+  let code =
+    "match (Darklang.Cli.Workspace.showSavedTraceTests(Darklang.Cli.Tests.Workspace.workspaceState(), \"123\", [], [\"Me.Preview.Tests.second\"], None)).onboarding.workspace.dialog with\n"
+    + "| Some(SavedTraceTests(p)) -> p.body\n| _ -> \"missing\""
+
+  let out = Instance.said(i, [ "eval", code ])
+  Test.all(
+    [ setup
+      Instance.says(out, "moved(858)", out)
+      Instance.doesNotSay(out, "initial(858)", out) ]))
+
+
+test traceTestSmallPreviewShowsChangedAnswer =
+  let draft =
+    Cli.Workspace.TraceTestDraft
+      { traceId = "01234567"
+        name = Cli.UI.TextField.fromText("Me.Tests.answer")
+        body =
+          "(List.length(["
+          + String.join(List.repeat(40, "1234567"), ", ")
+          + "]))"
+          + " |> Stdlib.Test.equal(40)"
+        scroll = None
+        shownTestNames = []
+        error =
+          "The trace changed. Review the new test and press Enter to save." }
+
+  let region =
+    Cli.Workspace.onboardingRegion(Cli.Tui.Size { width = 56, height = 12 })
+
+  let dialog = Cli.Workspace.Dialog.AddTraceTest(draft)
+  let (_, lines) = Cli.Workspace.traceTestLayout(dialog, region)
+  let (width, height, _, _) = Cli.Workspace.traceTestDimensions(dialog, region)
+  let (_, endRow) = Cli.Workspace.traceTestPreview(draft, width, height, 0)
+
+  let (_, previous) = Cli.Workspace.traceTestPreview(draft, width, height, -1)
+
+  let (start, first) =
+    Cli.Workspace.traceTestPreview(draft, width, height, -100)
+
+  let text(rows: List<Cli.Workspace.PanelLine>): String =
+    String.join(
+      List.map(rows, fun line -> Cli.Tui.Text.stripSgr(line.text)),
+      "\n")
+
+  Test.all(
+    [ String.contains(text(lines), "40)") |> Test.equal(true)
+      previous |> Test.equal(endRow - 1)
+      first |> Test.equal(0)
+      String.contains(text(start), "List.length") |> Test.equal(true) ])
+
+
+test requestCredentialsNeverReachPreview =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let source =
+    Cli.Http.Request.callExpression(
+      "Me.Site.router",
+      "POST",
+      "/x",
+      [ ("Cookie", "private-example") ],
+      "")
+
+  let base =
+    Cli.Tests.TracesRendering.Input.trace(
+      LanguageTools.RuntimeTypes.Dval.DString(source))
+
+  let run =
+    { base with
+        id = "01234567-0000-0000-0000-000000000000"
+        scriptOrEvalInput =
+          Some(Tracing.ScriptOrEvalInput.Eval(source, false)) }
+
+  let next = Cli.Workspace.previewTraceTest(state, run)
+  Test.all(
+    [ next.onboarding.workspace.dialog |> Test.equal(None)
+      next.messageKind |> Test.equal(Cli.Workspace.MessageKind.Refused)
+      String.contains(next.message, "credential") |> Test.equal(true)
+      String.contains(next.message, "private-example") |> Test.equal(false) ])

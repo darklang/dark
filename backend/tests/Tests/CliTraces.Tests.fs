@@ -107,14 +107,14 @@ let private testRecordingSettings =
             LibDB.Config.set store "trace.record" "off"
             let! _ = runCli state [ "traces"; "delete"; "--all"; "--yes" ]
             do! run ()
-            let afterOff = Traces.list store 10
+            let afterOff, _ = Traces.list store 10L
             Expect.isEmpty afterOff "off records nothing"
 
             // `on`: the row with its input and its answer, plus the impure call.
             LibDB.Config.set store "trace.record" "on"
             let! _ = runCli state [ "traces"; "delete"; "--all"; "--yes" ]
             do! run ()
-            let afterOn = Traces.list store 10
+            let afterOn, _ = Traces.list store 10L
             match afterOn with
             | [ (only : Traces.Trace) ] ->
               Expect.isSome only.result "on records what the run answered"
@@ -267,7 +267,7 @@ let private testReplayGivesBackTheRecordedAnswer =
           System.IO.File.Delete file
           origin.Stop()
           answering.Wait()
-        let recorded = Traces.list store 50
+        let recorded, _ = Traces.list store 50L
         Expect.equal
           (List.length recorded)
           (List.length runs)
@@ -348,6 +348,336 @@ let private testTracesLargeTraceListSurvives =
         Expect.stringContains findOut "what ran" "find returns the run table"
       })
 
+let private testUnreadableTraces =
+  cliTestWithFreshTraces "unreadable traces do not hide readable runs" (fun state ->
+    task {
+      let record (label : string) =
+        task {
+          let! _ = runCli state [ "eval"; $"Stdlib.printLine(\"{label}\")" ]
+          let! json = runCli state [ "traces"; "list"; "1"; "--json" ]
+          return parseTraceID json
+        }
+      let! good = record "kept"
+      let! broken = record "broken"
+      let! unknown = record "unknown"
+      let! old = record "old"
+      let _ =
+        Sql.executeTransactionSync
+          store
+          [ "UPDATE traces SET parent_id = 'bad-parent', parent_seq = 2,
+                               branch_id = 'bad-branch' WHERE id = @id",
+            [ [ "id", Sql.string good ] ]
+            "UPDATE traces SET status = 'unknown' WHERE id = @id",
+            [ [ "id", Sql.string unknown ] ]
+            "UPDATE traces SET input_value = x'0600000000000000' WHERE id = @id",
+            [ [ "id", Sql.string old ] ]
+            "UPDATE traces SET result_value = x'01' WHERE id = @id",
+            [ [ "id", Sql.string broken ] ] ]
+      for args in
+        [ [ "list"; "1" ]
+          [ "list"; "--route"; "eval" ]
+          [ "list"; "--fn"; "consoleWrite"; "1" ]
+          [ "calls"; "Stdlib.printLine" ]
+          [ "find"; "kept" ] ] do
+        let! json, err, code =
+          runCliStreams state ([ "traces" ] @ args @ [ "--json" ])
+        Expect.equal code 0 json
+        Expect.equal
+          (Tests.CliDsl.plain err)
+          "warning: skipped 3 unreadable traces"
+          $"one warning for {args}"
+        use _parsed = System.Text.Json.JsonDocument.Parse json
+        Expect.stringContains json good $"readable run for {args}"
+        Expect.isFalse
+          (json.Contains old || json.Contains broken || json.Contains unknown)
+          json
+      let! shown = runCli state [ "traces"; "inspect"; good ]
+      Expect.stringContains shown "consoleWrite" shown
+      Expect.isFalse (shown.Contains "forked") shown
+
+      let! panels =
+        evalUnder
+          (executionState state)
+          """let state = Darklang.Cli.Tests.Workspace.workspaceState()
+let ref =
+  Darklang.Cli.Workspace.Reference
+    { modules = ["Darklang", "Stdlib"], name = "printLine", kind = "fn" }
+let rows = Darklang.Cli.Workspace.runsListRows(state, ref)
+let page = Darklang.Cli.Workspace.runsListPage(ref, rows)
+let section = Darklang.Cli.Workspace.BrowserSection.Traces
+let (recent, notice) = Darklang.Cli.Workspace.browserRows(state.branchId, section)
+let last = List.last(rows) |> Option.withDefault(("", None))
+(List.length(page.traceRows), List.length(recent), notice, last == (notice, None))"""
+      match panels with
+      | RT.DTuple(RT.DInt64 1L, RT.DInt64 1L, [ RT.DString notice; RT.DBool true ]) ->
+        Expect.stringContains notice "3 unreadable traces" "notice below both lists"
+      | _ -> failtestf "only the readable trace should be selectable: %A" panels
+
+      // Give the readable runs distinct timings on either side of the damaged rows.
+      let! newest = record "newest"
+      let! one, err, _ = runCliStreams state [ "traces"; "list"; "1"; "--json" ]
+      Expect.equal err "" "skip nothing after the requested number of runs"
+      Expect.equal (parseTraceID one) newest "newest readable trace"
+      let _ =
+        Sql.executeTransactionSync
+          store
+          [ "UPDATE trace_fns SET calls = @calls, total_us = @us, slowest_us = @max
+             WHERE trace_id = @id",
+            [ [ "id", Sql.string good
+                "calls", Sql.int64 3L
+                "us", Sql.int64 21000L
+                "max", Sql.int64 11000L ]
+              [ "id", Sql.string newest
+                "calls", Sql.int64 1L
+                "us", Sql.int64 7000L
+                "max", Sql.int64 7000L ] ] ]
+      let calls = [ "traces"; "calls"; "Stdlib.printLine" ]
+      let! json, err, _ = runCliStreams state (calls @ [ "--json" ])
+      Expect.equal
+        (Tests.CliDsl.plain err)
+        "warning: skipped 3 unreadable traces"
+        "skipped runs"
+      use doc = System.Text.Json.JsonDocument.Parse json
+      let rows =
+        doc.RootElement.EnumerateArray()
+        |> Seq.map (fun row ->
+          let time = row.GetProperty("inFn")
+          row.GetProperty("trace").GetProperty("id").GetString(),
+          time.GetProperty("calls").GetInt64(),
+          time.GetProperty("totalUs").GetInt64(),
+          time.GetProperty("slowestUs").GetInt64())
+        |> Seq.toList
+      Expect.equal
+        rows
+        [ newest, 1L, 7000L, 7000L; good, 3L, 21000L, 11000L ]
+        "each readable run keeps its own timings"
+      let! table = runCli state calls
+      Expect.stringContains table "7.0 ms" table
+      Expect.stringContains table "21 ms" table
+
+      for id in [ old; broken; unknown ] do
+        for verb in [ "inspect"; "show" ] do
+          let! output, code = runCliWithExit state [ "traces"; verb; id ]
+          Expect.equal code 1L output
+          Expect.stringContains output $"cannot read trace {id}" output
+        Expect.equal (Traces.idsStartingWith store id 1) [ id ] "row kept"
+
+      let _ =
+        Sql.executeTransactionSync
+          store
+          [ "UPDATE traces SET status = 'unknown' WHERE id = @id",
+            [ [ "id", Sql.string newest ]; [ "id", Sql.string good ] ] ]
+      let! out, err, code = runCliStreams state [ "traces"; "list" ]
+      Expect.equal code 0 "the query succeeded"
+      Expect.equal out "" "no readable traces"
+      Expect.equal
+        (Tests.CliDsl.plain err)
+        "warning: skipped 5 unreadable traces"
+        "avoid the empty-store hint"
+    })
+
+let private testRouteAndTail =
+  cliTestWithFreshTraces "list and tail count unreadable runs by route" (fun state ->
+    task {
+      let record entry =
+        let id = System.Guid.NewGuid()
+        Traces.create
+          store
+          id
+          PT.BranchId.Main
+          entry
+          "input"
+          RT.DUnit
+          None
+          Traces.Done
+          None
+        string id
+      let oldest = record "GET /Straße"
+      let other = record "GET /other"
+      let broken = record "GET /Straße"
+      let _ =
+        Sql.executeTransactionSync
+          store
+          [ "UPDATE traces SET result_value = x'01' WHERE id = @id",
+            [ [ "id", Sql.string broken ] ] ]
+
+      let listRoute route =
+        runCliStreams state [ "traces"; "list"; "--route"; route; "1"; "--json" ]
+      let! out, err, code = listRoute "other"
+      Expect.equal code 0 err
+      Expect.equal err "" "unrelated unreadable runs do not trigger warnings"
+      Expect.equal (parseTraceID out) other "the matching route"
+      let! out, err, code = listRoute "STRASSE"
+      Expect.equal code 0 err
+      Expect.equal
+        (Tests.CliDsl.plain err)
+        "warning: skipped 1 unreadable trace"
+        err
+      Expect.equal (parseTraceID out) oldest "the newest readable match"
+
+      for filter, second in [ [], other; [ "--route"; "STRASSE" ], oldest ] do
+        let! out, err, code = runCliStreams state ([ "traces"; "tail" ] @ filter)
+        Expect.equal code 1 err
+        Expect.stringContains err $"cannot read trace {broken}" err
+        Expect.equal out "" "no fallback to an older run"
+
+        let! out, err, code =
+          runCliStreams state ([ "traces"; "tail"; "2" ] @ filter)
+        Expect.equal code 0 err
+        Expect.isFalse (err.Contains "unreadable") err
+        Expect.stringContains out second "second matching run"
+
+      let newest = record "GET /Straße"
+      let! out, err, code = listRoute "STRASSE"
+      Expect.equal code 0 err
+      Expect.equal
+        err
+        ""
+        "stop warning once the requested number of matches is found"
+      Expect.equal (parseTraceID out) newest "the newest matching trace"
+
+      let whole = record "GET /👍"
+      let _ = record "GET /👍🏽"
+      let! out, err, code = listRoute "👍"
+      Expect.equal code 0 err
+      Expect.equal (parseTraceID out) whole "match only whole characters"
+      let! out, err, code =
+        runCliStreams state [ "traces"; "tail"; "--route"; "👍" ]
+      Expect.equal code 0 err
+      Expect.stringContains out whole "list and tail match the same route"
+    })
+
+let private testTraceTimingOverlap =
+  cliTestWithFreshTraces
+    "timings prefer the name when a hash matches too"
+    (fun state ->
+      task {
+        let record label =
+          task {
+            let! _ = runCli state [ "eval"; label ]
+            let! json = runCli state [ "traces"; "list"; "1"; "--json" ]
+            return parseTraceID json
+          }
+        let! older = record "123"
+        let! newest = record "456"
+        let _ =
+          Sql.executeTransactionSync
+            store
+            [ "INSERT INTO trace_fns (trace_id, fn_name, fn_hash, calls)
+             VALUES (@id, @name, @hash, @calls)",
+              [ for id, name, hash, calls in
+                  [ older, "Me.alias", "current", 3L
+                    newest, "Me.alias", "current", 2L
+                    newest, "Me.named", "old", 1L ] do
+                  [ "id", Sql.string id
+                    "name", Sql.string name
+                    "hash", Sql.string hash
+                    "calls", Sql.int64 calls ] ] ]
+        let rows =
+          Traces.wentThrough store "Me.named" "current" 2L
+          |> fst
+          |> List.map (fun (run, calls, _, _) -> string run.id, calls)
+        Expect.equal rows [ newest, 1L; older, 3L ] "one slot per run"
+      })
+
+/// Insert a row through another connection while the reader skips a row.
+let private testTraceReadSnapshot =
+  cliTestWithFreshTraces "skipping a trace keeps one snapshot" (fun _ ->
+    task {
+      let record name =
+        Traces.create
+          store
+          (System.Guid.NewGuid())
+          PT.BranchId.Main
+          name
+          "input"
+          RT.DUnit
+          None
+          Traces.Done
+          None
+      record "older"
+      record "skip"
+      record "unrelated"
+      record "newest"
+      let rows, skipped =
+        Sql.chooseRows
+          store
+          "SELECT handler_desc FROM traces ORDER BY rowid DESC"
+          []
+          2L
+          (fun row -> row.string "handler_desc" <> "unrelated")
+          (fun row ->
+            match row.string "handler_desc" with
+            | "skip" ->
+              record "arrived"
+              None
+            | name -> Some name)
+      Expect.equal rows [ "newest"; "older" ] "no duplicate or missing runs"
+      Expect.equal skipped 1L "only rows skipped before reaching the limit count"
+      let entries n = Traces.list store n |> fst |> List.map _.entry
+      Expect.equal (entries 0L) [] "zero runs requested"
+      Expect.equal (entries 1L) [ "arrived" ] "a fresh read sees the insert"
+    })
+
+let private testDamagedEffectCannotBecomeATest =
+  cliTestWithFreshTraces
+    "test from-trace checks effects even with unreadable values"
+    (fun state ->
+      task {
+        let check sql expected (unreadable, truncated) =
+          task {
+            // Each failure mode must refuse replay on its own.
+            let! _ = runCli state [ "eval"; "Stdlib.printLine(\"kept\")" ]
+            let! listJson = runCli state [ "traces"; "list"; "1"; "--json" ]
+            let id = parseTraceID listJson
+            let _ =
+              Sql.executeTransactionSync store [ sql, [ [ "id", Sql.string id ] ] ]
+            let! output, code =
+              runCliWithExit
+                state
+                [ "test"; "from-trace"; id; "Tests.FromTrace.damagedEffect" ]
+            Expect.equal code 1L output
+            Expect.stringContains output expected output
+
+            let! output, code = runCliWithExit state [ "traces"; "resume"; id ]
+            Expect.equal code 1L output
+            Expect.stringContains output "cannot resume an incomplete log" output
+
+            let! text = runCli state [ "traces"; "inspect"; id ]
+            Expect.stringContains text "incomplete" text
+            Expect.isFalse
+              (text.Contains "every call this trace made was pure")
+              text
+            let! json = runCli state [ "traces"; "inspect"; id; "--json" ]
+            use doc = System.Text.Json.JsonDocument.Parse json
+            let root = doc.RootElement
+            Expect.equal
+              (root.GetProperty("trace").GetProperty("status").GetString())
+              "done"
+              json
+            Expect.equal
+              (root.GetProperty("unreadableCalls").GetInt64())
+              unreadable
+              json
+            Expect.equal (root.GetProperty("truncated").GetBoolean()) truncated json
+          }
+        let impure = "made impure calls (consoleWrite first)"
+        do!
+          check
+            "UPDATE trace_fn_calls SET args = x'01' WHERE trace_id = @id"
+            impure
+            (1L, false)
+        do! check "DELETE FROM trace_blobs WHERE trace_id = @id" impure (1L, false)
+        let marker =
+          "UPDATE trace_fn_calls SET ord = -1, fn_hash = 'trace truncated'"
+        do! check (marker + " WHERE trace_id = @id") "incomplete log" (0L, true)
+        do!
+          check
+            (marker + ", args = x'01' WHERE trace_id = @id")
+            "incomplete log"
+            (1L, true)
+      })
+
 let private testTracesViewToleratesCorruptedRow =
   cliTestWithFreshTraces
     "traces inspect <id> renders the rest of the log on a corrupted row"
@@ -387,6 +717,23 @@ let private testTracesViewToleratesCorruptedRow =
         // `->` is the row separator and appears nowhere else in this output; "Stdlib" was
         // satisfied by the `input` line whether or not a single row rendered.
         Expect.stringContains out "->" "non-corrupt rows still render"
+        Expect.stringContains out "incomplete" "a partial log explains the omission"
+        let! found, code =
+          runCliWithExit state [ "traces"; "find"; "absent"; "--json" ]
+        Expect.equal code 0L found
+        Expect.equal found "[]" "search skips corrupt call values"
+
+        // Only the consoleWrite arguments contain false.
+        let _ =
+          Sql.executeTransactionSync
+            store
+            [ "UPDATE trace_fn_calls SET result = 'missing' WHERE trace_id = @id",
+              [ [ "id", Sql.string tid ] ] ]
+        let! byArgument = runCli state [ "traces"; "find"; "false"; "--json" ]
+        Expect.stringContains
+          byArgument
+          tid
+          "a missing result preserves searchable arguments"
       })
 
 /// A trace that hits the event cap must still be a walkable tree.
@@ -618,6 +965,11 @@ let tests =
          testTracesIdPrefixIsPlainText
          testPsShowTakesAPid
          testTracesLargeTraceListSurvives
+         testUnreadableTraces
+         testRouteAndTail
+         testTraceTimingOverlap
+         testTraceReadSnapshot
+         testDamagedEffectCannotBecomeATest
          testTracesViewToleratesCorruptedRow
          testTracesTruncatedStillShowsRoot
          testPermissionProfiles ])

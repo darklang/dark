@@ -24,11 +24,16 @@ module Traces = LibDB.Traces
 
 let private latest () : Task<Traces.Trace> =
   task {
-    let rows = Traces.list store 1
+    let rows, _ = Traces.list store 1L
     match rows with
     | e :: _ -> return e
     | [] -> return failtest "no execution was recorded"
   }
+
+let private readLog id =
+  match Traces.log store id with
+  | Ok calls -> calls
+  | Error why -> failtest why
 
 /// A run's id, longer than `dark traces` shows it: the first twelve characters (eight is what
 /// the CLI prints; twelve keeps the tests clear of a chance collision).
@@ -313,6 +318,74 @@ let private rerunIsIndependentOfResult =
       })
 
 
+let private resumeNeedsEveryPosition =
+  cliTestWithFreshTraces
+    "resume refuses gaps and duplicate positions before performing effects"
+    (fun state ->
+      task {
+        let check change =
+          task {
+            let! _ =
+              runCli
+                state
+                [ "eval"
+                  "List.iter([\"one\", \"two\", \"three\"], fun s -> printLine(s))" ]
+            let! run = latest ()
+            let id = string run.id
+            let mutate sql =
+              Sql.query store (sql + " WHERE trace_id = @id AND seq = 1")
+              |> Sql.parameters [ "id", Sql.uuid run.id ]
+              |> Sql.executeStatement
+            mutate change
+            let! output, code = runCliWithExit state [ "traces"; "resume"; id ]
+            Expect.equal code 1L output
+            Expect.stringContains output "cannot resume an incomplete log" output
+            let! after = latest ()
+            Expect.equal after.status run.status "the run stayed done"
+            Expect.equal after.updated run.updated "no claim was made"
+            let! text = runCli state [ "traces"; "inspect"; id ]
+            Expect.stringContains text "missing or duplicate call positions" text
+            let! json = runCli state [ "traces"; "inspect"; id; "--json" ]
+            use doc = System.Text.Json.JsonDocument.Parse json
+            Expect.isTrue
+              (doc.RootElement.GetProperty("invalidOrder").GetBoolean())
+              json
+          }
+        do! check "DELETE FROM trace_fn_calls"
+        do! check "UPDATE trace_fn_calls SET ord = 3"
+        do! check "UPDATE trace_fn_calls SET ord = 0"
+        do! check "UPDATE trace_fn_calls SET seq = 0"
+      })
+
+
+let private resumeHasOneOwner =
+  cliTestWithFreshTraces
+    "only one resume can claim a run, even with an empty log"
+    (fun state ->
+      task {
+        let id = storeInvocation (Some(Traces.EvalExpression("42", false)))
+        let missing = Traces.Replay.tryStart store (System.Guid.NewGuid())
+        Expect.isError missing "a missing resume must never start a fresh run"
+        let start () = Task.Run(fun () -> Traces.Replay.tryStart store id)
+        let! attempts = Task.WhenAll [| start (); start () |]
+        let claimed = attempts |> Array.filter Result.isOk
+        Expect.equal claimed.Length 1 "exactly one owner"
+        let! running = latest ()
+        Expect.equal running.status Traces.Running "the claim owns the run"
+        let! output, code = runCliWithExit state [ "traces"; "resume"; string id ]
+        Expect.equal code 1L output
+        Expect.stringContains output "already running" output
+        Expect.isFalse (output.Contains "resuming ") output
+        let! after = latest ()
+        Expect.equal after.status Traces.Running "the owner is still running"
+        Expect.equal
+          after.updated
+          running.updated
+          "the second resume changed nothing"
+        Traces.setStatus store id Traces.Done
+      })
+
+
 let private suspendThenResume =
   cliTestWithFreshTraces
     "a run suspended midway resumes with its first effects answered from the log"
@@ -348,7 +421,7 @@ let private suspendThenResume =
           Expect.isSome suspended "the foreground run was suspended"
           let! e = latest ()
           Expect.equal e.status Traces.Suspended "and marked so"
-          let log = Traces.log store e.id
+          let log = readLog e.id
           Expect.equal
             (log
              |> List.filter (fun (_, _, _, call) ->
@@ -474,7 +547,7 @@ let private replayRefusesADivergedEffect =
         let! _ =
           runCli state [ "eval"; "Stdlib.printLine(\"to \" + Tests.Exec.target())" ]
         let! recorded = latest ()
-        let logBefore = Traces.log store recorded.id
+        let logBefore = readLog recorded.id
         do! fn state "Tests.Exec.target" "() : String = \"divergeProd\""
         do! commit state "target v2"
         let! refused = runCli state [ "exec"; "resume"; prefixOf recorded ]
@@ -496,7 +569,7 @@ let private replayRefusesADivergedEffect =
           (after |> Option.map (fun e -> e.status))
           (Some recorded.status)
           "the run is left with the status it had"
-        let logAfter = Traces.log store recorded.id
+        let logAfter = readLog recorded.id
         Expect.equal
           (List.length logAfter)
           (List.length logBefore)
@@ -534,7 +607,7 @@ let private retentionKeepsTheNewestAndTheSuspended =
           (List.length traces)
           3
           "at most the cap plus the exempt one"
-        let rows = Traces.list store 10
+        let rows, _ = Traces.list store 10L
         Expect.isTrue
           (rows |> List.exists (fun e -> e.id = first.id))
           "the suspended execution is still listed"
@@ -1052,7 +1125,7 @@ let private replayEchoesAndRefuses =
               [ "eval"
                 "let h = Stdlib.Cli.Process.spawn(\"sleep 0\")\nStdlib.Cli.Process.terminate(h)" ]
           let! spawned = latest ()
-          let logBefore = Traces.log store spawned.id
+          let logBefore = readLog spawned.id
           let! refused = runCli state [ "exec"; "resume"; prefixOf spawned ]
           Expect.stringContains refused "cannot resume past step" "the resume stops"
           Expect.stringContains refused "runtimeChildStart" "naming the call"
@@ -1061,7 +1134,7 @@ let private replayEchoesAndRefuses =
             (after |> Option.map (fun e -> e.status))
             (Some spawned.status)
             "and the run is left with the status it had"
-          let logAfter = Traces.log store spawned.id
+          let logAfter = readLog spawned.id
           Expect.equal
             (List.length logAfter)
             (List.length logBefore)
@@ -1614,6 +1687,8 @@ let tests =
     resumeNamesServedRequests
     invocationCountsTowardsTraceWeight
     rerunIsIndependentOfResult
+    resumeNeedsEveryPosition
+    resumeHasOneOwner
     suspendThenResume
     aChildLoggedBeforeItsSpawnStillReplays
     aResumeComesOutOfARaceAsTheRunDid

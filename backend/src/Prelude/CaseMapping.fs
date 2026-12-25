@@ -15,7 +15,7 @@
 /// This is F# rather than Dark for speed: in Dark, every read of the table as a package
 /// `val` copies it whole, and each call costs more. Revisit once the VM is within about
 /// 10x of this.
-module Builtins.Pure.CaseMapping
+module CaseMapping
 
 open System.Text
 open System.Globalization

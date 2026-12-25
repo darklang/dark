@@ -199,15 +199,35 @@ let selectionMouse(
         (Some(Step.Continue({ state with selection = Some({ sel with copied = lines }) })), state)
     | Some(sel) ->
       let cleared = { state with selection = None }
-      let next =
-        match sel.panelLink with
-        | Some(link) when sel.anchorRow == ev.row && sel.anchorCol == ev.column ->
+      let sameCell = sel.anchorRow == ev.row && sel.anchorCol == ev.column
+      let click = if sameCell then sel.panelLink else None
+      let step =
+        match click with
+        | Some(link) when link.kind == "trace-action" ->
+          match link.name with
+          | "↑" -> handleKey(cleared, Cli.Stdin.Key.Key.UpArrow, noModifiers, None)
+          | "↓" -> handleKey(cleared, Cli.Stdin.Key.Key.DownArrow, noModifiers, None)
+          | "⏎" -> handleKey(cleared, Cli.Stdin.Key.Key.Enter, noModifiers, None)
+          | "esc" -> handleKey(cleared, Cli.Stdin.Key.Key.Escape, noModifiers, None)
+          | "v" -> handleKey(cleared, Cli.Stdin.Key.Key.V, noModifiers, Some("v"))
+          | _ ->
+            match traceDetailShown(cleared) with
+            | Some(detail) -> traceAction(cleared, detail.id, link.name)
+            | None -> Step.Continue(cleared)
+        | Some(link) ->
           match commitShowing(cleared) with
-          | Some(view) -> commitOpened(cleared, view, link)
-          | None -> followPanelLink(cleared, link)
-        | _ -> cleared
+          | Some(view) -> Step.Continue(commitOpened(cleared, view, link))
+          | None -> Step.Continue(followPanelLink(cleared, link))
+        | None ->
+          match cleared.onboarding.workspace.dialog with
+          | Some(dialog) when sameCell ->
+            match dialog with
+            | AddTraceTest(_) | SavedTraceTests(_) ->
+              Step.Continue(traceTestClick(cleared, dialog, onboardingRegion(size), ev))
+            | _ -> Step.Continue(cleared)
+          | _ -> Step.Continue(cleared)
 
-      (Some(Step.Continue(next)), state)
+      (Some(step), state)
     | None -> (Some(Step.Continue(state)), state)
   | Left ->
     // A press can both activate an item and start a drag.

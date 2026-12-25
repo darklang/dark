@@ -191,14 +191,14 @@ module Status =
     | Suspended -> "suspended"
     | Lost -> "lost"
 
-  let parse (s : string) : Status =
+  let tryParse (s : string) : Option<Status> =
     match s with
-    | "running" -> Running
-    | "done" -> Done
-    | "failed" -> Failed
-    | "suspended" -> Suspended
-    | "lost" -> Lost
-    | other -> Exception.raiseInternal "unknown run status" [ "status", other ]
+    | "running" -> Some Running
+    | "done" -> Some Done
+    | "failed" -> Some Failed
+    | "suspended" -> Some Suspended
+    | "lost" -> Some Lost
+    | _ -> None
 
 type Trace =
   {
@@ -237,27 +237,58 @@ type Trace =
 let private now () : string =
   NodaTime.Text.InstantPattern.ExtendedIso.Format(NodaTime.Instant.now ())
 
-let private readRow (read : RowReader) : Trace =
-  { id = System.Guid.Parse(read.string "id")
-    entry = read.string "handler_desc"
-    inputName = read.string "input_name"
-    input =
-      BinarySer.RT.Dval.deserialize "traces.input_value" (read.bytes "input_value")
-    cli = ScriptOrEvalInput.fromColumns read
-    status = Status.parse (read.string "status")
-    parent =
-      match read.uuidOrNone "parent_id", read.int64OrNone "parent_seq" with
-      | Some p, Some seq -> Some(p, seq)
-      | _ -> None
-    pinned = read.int "pinned" = 1
-    result =
-      read.bytesOrNone "result_value"
-      |> Option.map (BinarySer.RT.Dval.deserialize "traces.result_value")
-    durationMs = read.int64 "duration_ms"
-    entryHash = read.stringOrNone "entry_hash"
-    branch = read.uuidOrNone "branch_id"
-    created = read.string "timestamp"
-    updated = read.string "updated" }
+/// Catch only decoding errors so database errors still surface.
+let private tryReadValue
+  (id : string)
+  (column : string)
+  (bytes : byte[])
+  : Option<RT.Dval> =
+  try
+    Some(BinarySer.RT.Dval.deserialize column bytes)
+  with :? Exception.InternalException as e ->
+    Telemetry.event
+      "trace.row.parseFailed"
+      [ "traceId", id
+        "column", column
+        "error", e.GetBaseException().GetType().Name ]
+    None
+
+/// A run can have no result. If a recorded input or result is unreadable,
+/// skip the run. Replay needs the original values.
+let private readRow (read : RowReader) : Option<Trace> =
+  let id = read.string "id"
+  let input = tryReadValue id "traces.input_value" (read.bytes "input_value")
+  let result =
+    match read.bytesOrNone "result_value" with
+    | None -> Some None
+    | Some bytes -> tryReadValue id "traces.result_value" bytes |> Option.map Some
+  // Optional metadata can be absent or malformed without losing the run.
+  let guid (s : string) =
+    match System.Guid.TryParse s with
+    | true, g -> Some g
+    | _ -> None
+  let optionalId column = read.stringOrNone column |> Option.bind guid
+  match guid id, Status.tryParse (read.string "status"), input, result with
+  | Some traceId, Some status, Some input, Some result ->
+    Some
+      { id = traceId
+        entry = read.string "handler_desc"
+        inputName = read.string "input_name"
+        input = input
+        cli = ScriptOrEvalInput.fromColumns read
+        status = status
+        parent =
+          match optionalId "parent_id", read.int64OrNone "parent_seq" with
+          | Some p, Some seq -> Some(p, seq)
+          | _ -> None
+        pinned = read.int "pinned" = 1
+        result = result
+        durationMs = read.int64 "duration_ms"
+        entryHash = read.stringOrNone "entry_hash"
+        branch = optionalId "branch_id"
+        created = read.string "timestamp"
+        updated = read.string "updated" }
+  | _ -> None
 
 let private columns =
   [ "id"
@@ -368,17 +399,332 @@ let get (store : Store) (id : System.Guid) : Option<Trace> =
   Sql.query store $"SELECT {columns} {fromTraces} WHERE traces.id = @id"
   |> Sql.parameters [ "id", Sql.uuid id ]
   |> Sql.executeRowOption readRow
+  |> Option.flatten
 
-/// The most recent `limit`, newest first.
-let list (store : Store) (limit : int) : List<Trace> =
+/// A single reader keeps the ordering stable while new traces arrive. Only
+/// readable runs count toward the limit.
+let private readableRuns
+  (store : Store)
+  (limit : int64)
+  (sql : string)
+  parameters
+  (project : RowReader -> Trace -> 'a)
+  : List<'a> * int64 =
+  Sql.chooseRows
+    store
+    $"{sql} ORDER BY traces.timestamp DESC, traces.rowid DESC"
+    parameters
+    limit
+    (fun _ -> true)
+    (fun read -> readRow read |> Option.map (project read))
+
+let list (store : Store) (limit : int64) : List<Trace> * int64 =
+  readableRuns store limit $"SELECT {columns} {fromTraces}" [] (fun _ -> identity)
+
+/// Check the route before decoding values, in the same snapshot as the run.
+let byRoute
+  (store : Store)
+  (matches : string -> bool)
+  (window : int64)
+  (limit : int64)
+  : List<Trace> * int64 =
+  Sql.chooseRows
+    store
+    $"SELECT {columns} {fromTraces}
+      ORDER BY traces.timestamp DESC, traces.rowid DESC LIMIT @window"
+    [ "window", Sql.int64 window ]
+    limit
+    (fun read -> matches (read.string "handler_desc"))
+    readRow
+
+/// Tail counts unreadable runs too. Route searches cover the latest 500 entries.
+let nthRunId
+  (store : Store)
+  (n : int64)
+  (route : Option<string -> bool>)
+  : Option<string> =
+  match route with
+  | _ when n < 1L -> None
+  | None ->
+    Sql.query
+      store
+      "SELECT id FROM traces ORDER BY timestamp DESC, rowid DESC LIMIT 1 OFFSET @offset"
+    |> Sql.parameters [ "offset", Sql.int64 (n - 1L) ]
+    |> Sql.executeRowOption (fun read -> read.string "id")
+  | Some _ when n > 500L -> None
+  | Some matches ->
+    let ids, _ =
+      Sql.chooseRows
+        store
+        "SELECT id, handler_desc FROM traces ORDER BY timestamp DESC, rowid DESC LIMIT 500"
+        []
+        n
+        (fun read -> matches (read.string "handler_desc"))
+        (fun read -> Some(read.string "id"))
+    List.tryItem (int n - 1) ids
+
+/// Count unreadable rows toward the 2,000-row search window.
+let searchWindow (store : Store) : List<Option<Trace>> =
   Sql.query
     store
     $"SELECT {columns} {fromTraces}
-      ORDER BY traces.timestamp DESC, traces.rowid DESC LIMIT @limit"
-  |> Sql.parameters [ "limit", Sql.int limit ]
+      ORDER BY traces.timestamp DESC, traces.rowid DESC LIMIT 2000"
   |> Sql.executeRows readRow
 
-/// Which handler served a request, recorded once the response is known.
+/// Find runs that called an effect whose name contains the given text.
+/// Escape SQL wildcards so names with underscores match literally.
+let calling (store : Store) (fnName : string) (limit : int64) : List<Trace> * int64 =
+  let escaped = fnName.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_")
+  readableRuns
+    store
+    limit
+    $"SELECT DISTINCT {columns} {fromTraces}
+      JOIN trace_fn_calls c ON traces.id = c.trace_id
+      WHERE c.fn_hash LIKE @pattern ESCAPE '\\'"
+    [ "pattern", Sql.string $"%%{escaped}%%" ]
+    (fun _ -> identity)
+
+/// Read each run and its function timings together so they stay paired
+/// when we skip an unreadable run. Prefer the recorded name over an alias
+/// matching today's hash. Rank before limiting so each run takes one slot.
+let wentThrough
+  (store : Store)
+  (fnName : string)
+  (fnHash : string)
+  (limit : int64)
+  : List<Trace * int64 * int64 * int64> * int64 =
+  readableRuns
+    store
+    limit
+    $"SELECT {columns}, f.calls, f.total_us, f.slowest_us {fromTraces}
+      JOIN (
+        SELECT trace_id, calls, total_us, slowest_us,
+               ROW_NUMBER() OVER (
+                 PARTITION BY trace_id ORDER BY (fn_name = @fn) DESC, fn_name
+               ) AS preference
+        FROM trace_fns
+        WHERE fn_name = @fn OR (@hash <> '' AND fn_hash = @hash)
+      ) f ON f.trace_id = traces.id AND f.preference = 1"
+    [ "fn", Sql.string fnName; "hash", Sql.string fnHash ]
+    (fun read trace ->
+      trace, read.int64 "calls", read.int64 "total_us", read.int64 "slowest_us")
+
+type CallEvent =
+  { callId : string
+    fnName : string
+    args : List<RT.Dval>
+    result : RT.Dval
+    durationMs : int64
+    processId : Option<System.Guid>
+    seq : int64
+    ord : int64 }
+
+/// A damaged or missing value must not hide an effect from the test generator.
+let callOrdinals (store : Store) (traceId : string) =
+  Sql.query
+    store
+    "SELECT fn_hash, ord FROM trace_fn_calls
+     WHERE trace_id = @traceId ORDER BY seq, rowid"
+  |> Sql.parameters [ "traceId", Sql.string traceId ]
+  |> Sql.executeRows (fun read ->
+    (read.stringOrNone "fn_hash" |> Option.defaultValue "(unknown)"),
+    read.int64 "ord")
+
+type CallLog =
+  { events : List<CallEvent>
+    unreadableCalls : int64
+    truncated : bool
+    invalidOrder : bool }
+
+/// Calls finish in global sequence order. Each process numbers its own
+/// effects when they start, so check those positions independently.
+let private hasValidCallPositions (events : List<CallEvent>) =
+  let seen = System.Collections.Generic.HashSet<struct (System.Guid * int64)>()
+  let inSequence =
+    events
+    |> List.forall (fun event ->
+      let pid = Option.defaultValue System.Guid.Empty event.processId
+      event.seq = int64 seen.Count && seen.Add(struct (pid, event.ord)))
+  inSequence
+  && (seen
+      |> Seq.forall (fun struct (pid, ord) ->
+        ord = 0L || seen.Contains(struct (pid, ord - 1L))))
+
+/// Keep the marker even if its payload was damaged. Replay and inspection
+/// must agree on whether this snapshot contains a complete log.
+let readCallLog (store : Store) (traceId : string) : CallLog =
+  let rows =
+    Sql.query
+      store
+      "SELECT c.call_id, c.fn_hash, c.args, r.bytes AS result,
+              c.duration_ms, c.process_id, c.seq, c.ord
+       FROM trace_fn_calls c
+       LEFT JOIN trace_blobs r ON r.trace_id = c.trace_id AND r.hash = c.result
+       WHERE c.trace_id = @traceId
+       ORDER BY c.seq, c.rowid"
+    |> Sql.parameters [ "traceId", Sql.string traceId ]
+    |> Sql.executeRows (fun read ->
+      let args = tryReadValue traceId "trace_fn_calls.args" (read.bytes "args")
+      let result =
+        read.bytesOrNone "result"
+        |> Option.bind (tryReadValue traceId "trace_fn_calls.result")
+      let ord = read.int64 "ord"
+      let processText = read.string "process_id"
+      let processId =
+        if processText = "" then
+          Some System.Guid.Empty
+        else
+          match System.Guid.TryParse processText with
+          | true, guid -> Some guid
+          | _ -> None
+      ord,
+      match args, result, processId with
+      | Some(RT.DList(_, RT.Items items)), Some value, Some pid ->
+        Some
+          { callId = read.string "call_id"
+            fnName = read.stringOrNone "fn_hash" |> Option.defaultValue "(unknown)"
+            args = items
+            result = value
+            durationMs = read.int64 "duration_ms"
+            processId = if pid = System.Guid.Empty then None else Some pid
+            seq = read.int64 "seq"
+            ord = ord }
+      | _ -> None)
+  let events = List.choose snd rows
+  let unreadableCalls = int64 (List.length rows - List.length events)
+  let truncated = List.exists (fun (ord, _) -> ord < 0L) rows
+  { events = events
+    unreadableCalls = unreadableCalls
+    truncated = truncated
+    invalidOrder =
+      unreadableCalls = 0L && not truncated && not (hasValidCallPositions events) }
+
+/// Search the run itself first. Only load its calls if we still need a match.
+/// A readable result can match even if the arguments are damaged, and vice versa.
+let searchValues (store : Store) (trace : Trace) : seq<RT.Dval> =
+  seq {
+    yield trace.input
+    yield! Option.toList trace.result
+    let id = string trace.id
+    let calls =
+      Sql.query
+        store
+        "SELECT c.args, r.bytes AS result
+         FROM trace_fn_calls c
+         LEFT JOIN trace_blobs r ON r.trace_id = c.trace_id AND r.hash = c.result
+         WHERE c.trace_id = @traceId"
+      |> Sql.parameters [ "traceId", Sql.string id ]
+      |> Sql.executeRows (fun read -> read.bytes "args", read.bytesOrNone "result")
+    for args, result in calls do
+      yield! tryReadValue id "trace_fn_calls.args" args |> Option.toList
+      yield!
+        result
+        |> Option.bind (tryReadValue id "trace_fn_calls.result")
+        |> Option.toList
+  }
+
+/// Use the run's own duration so time spent in pure code counts too.
+let statsByHandler (store : Store) (traceLimit : int64) =
+  Sql.query
+    store
+    "SELECT handler_desc, COUNT(*) AS runs,
+            COALESCE(SUM(duration_ms), 0) AS total_ms,
+            COALESCE(MAX(duration_ms), 0) AS max_ms
+     FROM (
+       SELECT handler_desc, duration_ms FROM traces
+       ORDER BY rowid DESC LIMIT @traceLimit
+     )
+     GROUP BY handler_desc
+     ORDER BY runs DESC, handler_desc"
+  |> Sql.parameters [ "traceLimit", Sql.int64 traceLimit ]
+  |> Sql.executeRows (fun read ->
+    read.string "handler_desc",
+    read.int64 "runs",
+    read.int64 "total_ms",
+    read.int64 "max_ms")
+
+/// The 50 named effects with the most total time across recent runs.
+let hotspots (store : Store) (traceLimit : int64) =
+  Sql.query
+    store
+    "SELECT fn_hash, COUNT(*) AS calls,
+            SUM(duration_ms) AS total_ms, MAX(duration_ms) AS max_ms
+     FROM trace_fn_calls
+     WHERE trace_id IN (
+       SELECT id FROM traces ORDER BY rowid DESC LIMIT @traceLimit
+     )
+     AND fn_hash IS NOT NULL
+     GROUP BY fn_hash
+     ORDER BY total_ms DESC, calls DESC
+     LIMIT 50"
+  |> Sql.parameters [ "traceLimit", Sql.int64 traceLimit ]
+  |> Sql.executeRows (fun read ->
+    read.string "fn_hash",
+    read.int64 "calls",
+    read.int64 "total_ms",
+    read.int64 "max_ms")
+
+/// Call count, total time and slowest call for each function, in microseconds.
+let costIn (store : Store) (traceID : string) =
+  Sql.query
+    store
+    "SELECT fn_name, calls, total_us, slowest_us FROM trace_fns WHERE trace_id = @t
+     ORDER BY fn_name"
+  |> Sql.parameters [ "t", Sql.string traceID ]
+  |> Sql.executeRows (fun read ->
+    read.string "fn_name",
+    read.int64 "calls",
+    read.int64 "total_us",
+    read.int64 "slowest_us")
+
+/// Keep the recorded hash so we can tell if the function has changed since the run.
+let fnsOf (store : Store) (traceID : string) =
+  Sql.query
+    store
+    "SELECT fn_name, fn_hash FROM trace_fns WHERE trace_id = @t ORDER BY fn_name"
+  |> Sql.parameters [ "t", Sql.string traceID ]
+  |> Sql.executeRows (fun read -> read.string "fn_name", read.string "fn_hash")
+
+/// Count each run once per function, even if it called the function several times.
+let fnCounts (store : Store) (traceLimit : int64) =
+  Sql.query
+    store
+    "SELECT f.fn_name, COUNT(DISTINCT f.trace_id) AS runs
+     FROM trace_fns f
+     WHERE f.trace_id IN
+       (SELECT id FROM traces ORDER BY rowid DESC LIMIT @traceLimit)
+     GROUP BY f.fn_name
+     ORDER BY runs DESC, f.fn_name"
+  |> Sql.parameters [ "traceLimit", Sql.int64 traceLimit ]
+  |> Sql.executeRows (fun read -> read.string "fn_name", read.int64 "runs")
+
+/// Use recorded counts because replay can stop partway through a loop.
+let loopPasses (store : Store) (traceID : string) =
+  Sql.query store "SELECT call_site, passes FROM trace_loops WHERE trace_id = @t"
+  |> Sql.parameters [ "t", Sql.string traceID ]
+  |> Sql.executeRows (fun read -> read.string "call_site", read.int64 "passes")
+
+[<RequireQualifiedAccess>]
+type Selection =
+  | One of traceID : string
+  | All
+  | Before of cutoff : string
+
+/// Deletion only needs IDs, so a damaged trace can still be removed.
+let selectedIds (store : Store) (selection : Selection) : List<string> =
+  let ids sql parameters =
+    Sql.query store sql
+    |> Sql.parameters parameters
+    |> Sql.executeRows (fun read -> read.string "id")
+  match selection with
+  | Selection.One id ->
+    ids "SELECT id FROM traces WHERE id = @id" [ "id", Sql.string id ]
+  | Selection.All -> ids "SELECT id FROM traces" []
+  | Selection.Before cutoff ->
+    ids
+      "SELECT id FROM traces WHERE timestamp < @cutoff"
+      [ "cutoff", Sql.string cutoff ]
+
 /// What the run answered. Written once, when the run ends well; a run that failed or was
 /// suspended leaves it alone, because there is no answer to record.
 /// The run's answer, counted in what the trace weighs (`bytes`): replacing an earlier answer
@@ -396,6 +742,7 @@ let setResult (store : Store) (id : System.Guid) (result : RT.Dval) : unit =
           "updated", Sql.string (now ()) ] ] ]
   |> ignore<List<int>>
 
+/// Record which handler served the request.
 let setEntryHash (store : Store) (id : System.Guid) (hash : string) : unit =
   Sql.executeTransactionSync
     store
@@ -445,79 +792,35 @@ let rec recordedAt (store : Store) (e : Trace) : string =
 /// read, whose result is the secret; a spawn, whose result is a handle to a process that no
 /// longer exists) answers `PerformOnce`, so the replay performs that one call again for real
 /// and goes on replaying.
-let log
-  (store : Store)
-  (id : System.Guid)
-  : List<System.Guid * int64 * RT.Tracing.ReplayStep * Tracing.RecordedCall> =
-  let rows =
-    Sql.query
-      store
-      "SELECT c.process_id, c.ord, c.fn_hash, c.args, r.bytes AS result
-       FROM trace_fn_calls c
-       JOIN trace_blobs r ON r.trace_id = c.trace_id AND r.hash = c.result
-       WHERE c.trace_id = @t AND c.ord >= 0 ORDER BY c.seq"
-    |> Sql.parameters [ "t", Sql.uuid id ]
-    |> Sql.executeRows (fun read ->
-      read.string "process_id",
-      read.int64 "ord",
-      (read.stringOrNone "fn_hash" |> Option.defaultValue ""),
-      read.bytes "args",
-      read.bytes "result")
-  rows
-  |> List.choose (fun (pid, ord, builtin, argBytes, bytes) ->
-    // '' is a run nobody scheduled (a plain `execute`): its process is `Guid.Empty`.
-    let g =
-      match System.Guid.TryParse pid with
-      | true, g -> g
-      | _ -> System.Guid.Empty
-    // Arguments that cannot be read back still leave the builtin's name to check; the
-    // check is weaker there and nothing is refused for it.
-    let args =
-      try
-        match BinarySer.RT.Dval.deserialize "trace_fn_calls.args" argBytes with
-        | RT.DList(_, RT.Items(items)) -> Some items
-        | _ -> None
-      with _ ->
-        None
-    // A spawn is performed again rather than answered, but the handle it returned names the
-    // recorded child, which is how a resume finds that child's rows for the new one.
-    let spawned =
-      if builtin = "execSpawn" then
-        try
-          match BinarySer.RT.Dval.deserialize "trace_fn_calls.result" bytes with
-          | RT.DRecord(_, _, _, fields) ->
-            match RT.RecordFields.tryFind "id" fields with
-            | Some(RT.DUuid child) -> Some child
-            | _ -> None
+let log (store : Store) (id : System.Guid) =
+  let calls = readCallLog store (string id)
+  // A hole would end replay early and repeat the remaining effects live.
+  if calls.truncated then
+    Error "cannot resume an incomplete log: recording was truncated"
+  elif calls.unreadableCalls > 0L then
+    Error "cannot resume an incomplete log: recorded calls are missing or unreadable"
+  elif calls.invalidOrder then
+    Error "cannot resume an incomplete log: missing or duplicate call positions"
+  else
+    calls.events
+    |> List.map (fun event ->
+      let builtin = event.fnName
+      let spawned =
+        match builtin, event.result with
+        | "execSpawn", RT.DRecord(_, _, _, fields) ->
+          match RT.RecordFields.tryFind "id" fields with
+          | Some(RT.DUuid child) -> Some child
           | _ -> None
-        with _ ->
-          None
-      else
-        None
-    let call : Tracing.RecordedCall =
-      { builtin = builtin; args = args; spawned = spawned }
-    if Set.contains builtin Tracing.Redact.performAgain then
-      Some(g, ord, RT.Tracing.ReplayStep.PerformOnce, call)
-    else
-      try
-        Some(
-          g,
-          ord,
-          RT.Tracing.ReplayStep.Serve(
-            BinarySer.RT.Dval.deserialize "trace_fn_calls.result" bytes
-          ),
-          call
-        )
-      with e ->
-        // Dropping the row quietly is what makes this dangerous: the ordinal then has no
-        // answer, which ends the replay for that process and takes the rest of the log
-        // with it, so the run goes live and performs the remaining effects for real. Say
-        // it once, with the position, rather than leaving that a mystery.
-        System.Console.Error.WriteLine(
-          $"warning: step {ord} of this run could not be read back ({e.Message}); "
-          + "the resume goes live from there"
-        )
-        None)
+        | _ -> None
+      let call : Tracing.RecordedCall =
+        { builtin = builtin; args = Some event.args; spawned = spawned }
+      let answer =
+        if Set.contains builtin Tracing.Redact.performAgain then
+          RT.Tracing.ReplayStep.PerformOnce
+        else
+          RT.Tracing.ReplayStep.Serve event.result
+      Option.defaultValue System.Guid.Empty event.processId, event.ord, answer, call)
+    |> Ok
 
 /// A new run branched from `id`: the same input, holding the parent's log up to `at` (a `seq`;
 /// the whole log when `None`), suspended, so `resume` picks it up and it diverges from there.
@@ -622,13 +925,12 @@ module Foreground =
   let suspend (store : Store) : Option<System.Guid> =
     match Seq.tryHead (runs.Get store).Values with
     | None -> None
-    | Some t ->
-      // Marked before the store, so retention sees a suspended run's trace as one it must
-      // keep even on the pass the store itself triggers.
-      setStatus store t.id Suspended
+    | Some t when clear store t.id ->
+      // Keep the run protected as running until its log is ready to resume.
       t.flush ()
-      clear store t.id |> ignore<bool>
+      setStatus store t.id Suspended
       Some t.id
+    | Some _ -> None
 
 
 /// The recorded log of a run, as a view answers from: the name of each effectful call, the
@@ -675,8 +977,32 @@ module Replay =
       recordedAt : string
     }
 
-  /// A resume of `id`, when a run has that id.
-  let load (store : Store) (id : System.Guid) : Option<T> =
-    get store id
-    |> Option.map (fun run ->
-      { run = run; log = log store run.id; recordedAt = recordedAt store run })
+  /// Claim only the version whose log we checked. Another resume may have
+  /// started and finished while we were reading it.
+  let private claim (store : Store) (run : Trace) =
+    Sql.executeTransactionSync
+      store
+      [ "UPDATE traces
+         SET status = 'running', updated = @now, owner_pid = @ownerPid,
+             owner_start = @ownerStart
+         WHERE id = @id AND status = @prior AND updated = @updated",
+        [ [ "id", Sql.uuid run.id
+            "prior", Sql.string (Status.name run.status)
+            "updated", Sql.string run.updated
+            "now", Sql.string (now ()) ]
+          @ Tracing.Owner.params' () ] ]
+    |> (=) [ 1 ]
+
+  let tryStart (store : Store) (id : System.Guid) : Result<T, string> =
+    match get store id with
+    | None -> Error "cannot resume: the trace is missing or unreadable"
+    | Some run when run.status = Running ->
+      Error "cannot resume: this run is already running"
+    | Some run ->
+      log store run.id
+      |> Result.bind (fun calls ->
+        let replay = { run = run; log = calls; recordedAt = recordedAt store run }
+        if claim store run then
+          Ok replay
+        else
+          Error "cannot resume: the run changed while loading its log")

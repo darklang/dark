@@ -40,8 +40,10 @@ gate_workspace() {
   run branch create sgate-open
   run switch main
 
-  # an uncommitted draft, for review
-  run fn /SGate.T.draft '() : Int64 = 9'
+  # Keep a trace of the previous answer so Resume has a visible change to show.
+  run fn /SGate.T.draft '() : Int64 = 8123'
+  run --trace eval 'SGate.T.draft()'
+  run fn /SGate.T.draft '() : Int64 = 9172'
 
   # a secret with a value here, for the keys on its page
   printf 'sgate-first-1111' | "$PWD/$CLI" secrets set SGate.T.token >/dev/null 2>&1 || true

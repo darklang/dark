@@ -71,6 +71,7 @@
 1 Darklang.Cli.Telemetry.logWithContext Darklang.Stdlib.Cli.File.appendText
 2 Darklang.Cli.Workspace.aiAsk Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Workspace.aiTick Darklang.Stdlib.Cli.File.readText
+1 Darklang.Cli.Workspace.backgroundResult Darklang.Stdlib.Exec.await
 1 Darklang.Cli.Workspace.editIndentAfter Darklang.Stdlib.String.repeat
 3 Darklang.Cli.Workspace.experimentNavigate Darklang.Stdlib.Int64.Modulo.modulo
 1 Darklang.Cli.Workspace.experimentPad Darklang.Stdlib.String.repeat
@@ -84,7 +85,6 @@
 1 Darklang.Cli.Workspace.renderPalette Darklang.Stdlib.String.repeat
 1 Darklang.Cli.Workspace.renderReview Darklang.Stdlib.String.repeat
 1 Darklang.Cli.Workspace.servingTick Darklang.Stdlib.Cli.File.readText
-1 Darklang.Cli.Workspace.testsTick Darklang.Stdlib.Exec.await
 1 Darklang.Cli.Workspace.workspaceInstanceName Darklang.Stdlib.Cli.Sys.hostname
 1 Darklang.Cli.runInteractiveLoop Darklang.Stdlib.Host.await
 1 Darklang.Compiler.Builds.about Darklang.Stdlib.Cli.File.readText

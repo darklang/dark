@@ -149,8 +149,7 @@ let fns () : List<BuiltInFn> =
         + "make it longer"
       fn =
         (function
-        | _, _, _, [| DString s |] ->
-          (DString(Builtins.Pure.CaseMapping.toUppercase s))
+        | _, _, _, [| DString s |] -> (DString(CaseMapping.toUppercase s))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
@@ -166,8 +165,7 @@ let fns () : List<BuiltInFn> =
         + "make it longer"
       fn =
         (function
-        | _, _, _, [| DString s |] ->
-          (DString(Builtins.Pure.CaseMapping.toLowercase s))
+        | _, _, _, [| DString s |] -> (DString(CaseMapping.toLowercase s))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty

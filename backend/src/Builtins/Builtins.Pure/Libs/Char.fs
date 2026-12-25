@@ -39,8 +39,7 @@ let fns () : List<BuiltInFn> =
         + "to one"
       fn =
         (function
-        | _, _, _, [| DChar c |] ->
-          (Dval.char (Builtins.Pure.CaseMapping.charToUppercase c))
+        | _, _, _, [| DChar c |] -> (Dval.char (CaseMapping.charToUppercase c))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
@@ -56,8 +55,7 @@ let fns () : List<BuiltInFn> =
         + "to one"
       fn =
         (function
-        | _, _, _, [| DChar c |] ->
-          (Dval.char (Builtins.Pure.CaseMapping.charToLowercase c))
+        | _, _, _, [| DChar c |] -> (Dval.char (CaseMapping.charToLowercase c))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty

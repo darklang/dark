@@ -32,27 +32,32 @@ let commitRow(c: SCM.Commits.Commit): BodyItem =
 
 /// Keep row identities separate from their labels. Filtering or refreshing the list must
 /// never change which commit, conflict or process a preview refers to.
-let browserRows(branchId: Uuid, section: BrowserSection): List<BodyItem> =
+let browserRows(branchId: Uuid, section: BrowserSection): (List<BodyItem> * String) =
   let row(id: String, label: String, kind: String): BodyItem =
     BodyItem { name = id, desc = label, kind = kind, isModule = false }
 
   match section with
-  | History -> commitsShown(SCM.Commits.recent(60), 30) |> List.map(fun c -> commitRow(c))
+  | History -> (commitsShown(SCM.Commits.recent(60), 30) |> List.map(commitRow), "")
   | Conflicts ->
-    SCM.Conflicts.pending(branchId)
-    |> List.map(fun c ->
-      let name = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
-      row(c.id, (if c.part == "" then name else name + "  " + c.part), "conflict"))
-  | Documentation -> loadDocBodyItems(branchId)
-  | Builtins -> loadBuiltinItems()
-  | Traces -> loadTraceBodyItems()
+    let conflicts =
+      SCM.Conflicts.pending(branchId)
+      |> List.map(fun c ->
+        let name = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
+        row(c.id, (if c.part == "" then name else name + "  " + c.part), "conflict"))
+
+    (conflicts, "")
+  | Documentation -> (loadDocBodyItems(branchId), "")
+  | Builtins -> (loadBuiltinItems(), "")
+  | Traces ->
+    let answer = Tracing.Store.query(Tracing.TraceQuery.Newest(30))
+    (loadTraceBodyItems(answer.runs), traceListNotice(answer.unreadableRuns))
   | Processes ->
     let local = loadProcessItems(branchId)
     let others =
       Ps.machineEntries()
       |> List.map(fun((id, cells)) -> row(display(id), String.join(cells, "  "), "machine"))
 
-    List.concat(local, others)
+    (List.concat(local, others), "")
 
 
 let browserTitle(section: BrowserSection): String =
@@ -252,10 +257,11 @@ let builtinTreeKey(state: State, page: BrowserPage, key: Cli.Stdin.Key.Key): Sta
 
 
 let browserOpened(state: State, section: BrowserSection): State =
-  let rows = browserRows(state.branchId, section)
+  let (rows, notice) = browserRows(state.branchId, section)
   let page =
     BrowserPage
       { section = section
+        notice = notice
         rows = rows
         matches = rows
         filtering = false
@@ -284,9 +290,8 @@ let browserClosed(state: State): State =
 
 let browserReloaded(state: State, page: BrowserPage): State =
   let current = List.getAt(page.matches, page.at)
-  let fresh =
-    browserFiltered({ page with rows = browserRows(state.branchId, page.section) }, page.query)
-
+  let (rows, notice) = browserRows(state.branchId, page.section)
+  let fresh = browserFiltered({ page with rows = rows, notice = notice }, page.query)
   let at =
     current
     |> Option.andThen(fun old ->
@@ -321,6 +326,10 @@ let browserLayout(
         min(46, area.cols / 3)
 
     ({ area with cols = width }, { area with left = area.left + width, cols = area.cols - width })
+
+
+let browserListHeight(page: BrowserPage, rows: Int64): Int64 =
+  if page.notice != "" && rows > 1 then rows - 1 else rows
 
 
 let browserFirst(page: BrowserPage, rows: Int64): Int64 =
@@ -375,11 +384,12 @@ let builtinRowLabel(page: BrowserPage, at: Int64, row: BodyItem): String =
 
 let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let (list, detail) = browserLayout(page.section, region)
-  let first = browserFirst(page, list.rows)
+  let height = browserListHeight(page, list.rows)
+  let first = browserFirst(page, height)
   let labels =
     page.matches
     |> List.drop(first)
-    |> List.take(list.rows)
+    |> List.take(height)
     |> List.indexedMap(fun(i, item) ->
       if page.section == BrowserSection.Builtins then
         builtinRowLabel(page, i + first, item)
@@ -419,7 +429,12 @@ let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.
 
   List.flatten(
     [ shadedBlock({ region with rows = min(2, region.rows) }, backgroundShade, [ title, filter ])
-      shadedBlock(list, panelShade, labels)
+
+      shadedBlock(
+        list,
+        panelShade,
+        if page.notice == "" then labels else List.append(labels, page.notice))
+
       match page.commit with
       | Some(view) ->
         let pane = commitDetail(view, page.scroll, page.find)
@@ -447,8 +462,9 @@ let browserMouse(
     | Some(view) -> commitPaneClick(state, view, detail, ev)
     | None -> state
   | Left, Some((row, _)) ->
-    let at = browserFirst(page, list.rows) + row
-    if at >= List.length(page.matches) then
+    let height = browserListHeight(page, list.rows)
+    let at = browserFirst(page, height) + row
+    if row >= height || at >= List.length(page.matches) then
       state
     else if page.section == BrowserSection.Builtins then
       match List.getAt(page.matches, at) with

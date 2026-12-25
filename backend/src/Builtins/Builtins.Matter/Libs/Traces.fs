@@ -5,16 +5,13 @@ module Builtins.Matter.Libs.Traces
 open Prelude
 open LibExecution.RuntimeTypes
 open LibExecution.Builtin.Shortcuts
-open Fumble
-open LibDB.Sqlite
 open LibExecution.Effects
 
+module Traces = LibDB.Traces
 module Dval = LibExecution.Dval
-module BinarySer = LibSerialization.Binary.Serialization
 module RT2DT = LibExecution.RuntimeTypesToDarkTypes
 module NR = LibExecution.RuntimeTypes.NameResolution
 module VT = LibExecution.ValueType
-module PT = LibExecution.ProgramTypes
 module Execution = LibExecution.Execution
 module TracesRefs = LibExecution.PackageRefs.Type.Tracing
 
@@ -28,208 +25,89 @@ let inputVarTypeName () = FQTypeName.fqPackage (TracesRefs.inputVar ())
 let fnCallTypeName () = FQTypeName.fqPackage (TracesRefs.fnCall ())
 let traceDataTypeName () = FQTypeName.fqPackage (TracesRefs.traceData ())
 let traceQueryTypeName () = FQTypeName.fqPackage (TracesRefs.traceQuery ())
+let functionRunTypeName () = FQTypeName.fqPackage (TracesRefs.functionRun ())
 let traceAnswerTypeName () = FQTypeName.fqPackage (TracesRefs.traceAnswer ())
 let traceSelectionTypeName () = FQTypeName.fqPackage (TracesRefs.traceSelection ())
 
 
-/// Columns read by traceRowToDT, qualified to avoid ambiguous names in joins.
-let private traceColumns : string =
-  [ "id"
-    "handler_desc"
-    "input_name"
-    "input_value"
-    "status"
-    "parent_id"
-    "parent_seq"
-    "pinned"
-    "timestamp"
-    "updated"
-    "result_value"
-    "entry_hash"
-    "duration_ms"
-    "branch_id" ]
-  |> List.map (fun c -> $"t.{c}")
-  |> String.concat ", "
-  |> fun cs -> $"{cs}, {LibDB.Traces.ScriptOrEvalInput.selectColumns}"
-
-let private fromTraces : string =
-  let join = LibDB.Traces.ScriptOrEvalInput.join "t"
-  $"FROM traces t {join}"
-
-let private statusToDT (status : string) : Dval =
-  let tn = statusTypeName ()
-  let case =
-    match status with
-    | "running" -> "Running"
-    | "failed" -> "Failed"
-    | "suspended" -> "Suspended"
-    | "lost" -> "Lost"
-    | "done" -> "Done"
-    | other ->
-      // `LibDB.Traces.Status.parse` raises on an unknown status; reading it as a finished run
-      // here would be the two halves of one column disagreeing.
-      Exception.raiseInternal "unknown run status" [ "status", other ]
-  DEnum(tn, tn, [], case, [])
-
-let private traceRowToDT (read : RowReader) : Dval =
+let private traceToDT (trace : Traces.Trace) : Dval =
   let tn = traceTypeName ()
-  let inputValue =
-    BinarySer.RT.Dval.deserialize "traces.input_value" (read.bytes "input_value")
-  let scriptOrEvalInput = LibDB.Traces.ScriptOrEvalInput.fromColumns read
+  let status =
+    match trace.status with
+    | Traces.Running -> "Running"
+    | Traces.Failed -> "Failed"
+    | Traces.Suspended -> "Suspended"
+    | Traces.Lost -> "Lost"
+    | Traces.Done -> "Done"
+  let statusName = statusTypeName ()
   let parentKT = KTTuple(ValueType.Known KTString, ValueType.Known KTInt64, [])
   let parent =
-    match read.stringOrNone "parent_id", read.int64OrNone "parent_seq" with
-    | Some p, Some seq ->
-      Dval.optionSome parentKT (DTuple(DString p, DInt64 seq, []))
-    | _ -> Dval.optionNone parentKT
+    trace.parent
+    |> Option.map (fun (p, seq) -> DTuple(DString(string p), DInt64 seq, []))
   DRecord(
     tn,
     tn,
     [],
     RecordFields.ofList
-      [ "id", DString(read.string "id")
-        "entry", DString(read.string "handler_desc")
-        "input", RT2DT.Dval.toDT inputValue
-        "servedRequest",
-        DBool(LibDB.Traces.isServedRequest (read.string "input_name"))
+      [ "id", DString(string trace.id)
+        "entry", DString trace.entry
+        "input", RT2DT.Dval.toDT trace.input
+        "servedRequest", DBool(Traces.isServedRequest trace.inputName)
         "scriptOrEvalInput",
-        (let kt = KTCustomType(LibDB.Traces.ScriptOrEvalInput.typeName (), [])
-         Dval.option
-           kt
-           (Option.map LibDB.Traces.ScriptOrEvalInput.toDT scriptOrEvalInput))
-        // The value itself, not a rendering of it: Dark formats it, the way it formats a
-        // recorded call's result.
+        Dval.option
+          (KTCustomType(Traces.ScriptOrEvalInput.typeName (), []))
+          (Option.map Traces.ScriptOrEvalInput.toDT trace.cli)
         "result",
-        (let kt = KTCustomType(dvalTypeName (), [])
-         match read.bytesOrNone "result_value" with
-         | Some bytes ->
-           Dval.optionSome
-             kt
-             (bytes
-              |> BinarySer.RT.Dval.deserialize "traces.result_value"
-              |> RT2DT.Dval.toDT)
-         | None -> Dval.optionNone kt)
-        "status", statusToDT (read.string "status")
-        "parent", parent
-        "pinned", DBool(read.int "pinned" = 1)
-        "created", DString(read.string "timestamp")
-        "updated", DString(read.string "updated")
-        // Wall clock for the whole run. Dark decides how to say it; a `0` means a run that is
-        // still going, or one recorded before the column existed.
-        "durationMs", DInt64(read.int64 "duration_ms")
-        // Which handler served a request. The only thing that names the ROOT of a served
-        // trace, which is what `traces show <trace>` wants to open.
-        "entryHash",
-        (match read.stringOrNone "entry_hash" with
-         | Some h -> Dval.optionSome KTString (DString h)
-         | None -> Dval.optionNone KTString)
-        // The branch it ran on; None for a run recorded before this was kept.
-        "branchId",
-        (match read.uuidOrNone "branch_id" with
-         | Some g -> Dval.optionSome KTUuid (DUuid g)
-         | None -> Dval.optionNone KTUuid) ]
+        Dval.option
+          (KTCustomType(dvalTypeName (), []))
+          (Option.map RT2DT.Dval.toDT trace.result)
+        "status", DEnum(statusName, statusName, [], status, [])
+        "parent", Dval.option parentKT parent
+        "pinned", DBool trace.pinned
+        "created", DString trace.created
+        "updated", DString trace.updated
+        "durationMs", DInt64 trace.durationMs
+        "entryHash", Dval.option KTString (Option.map DString trace.entryHash)
+        "branchId", Dval.option KTUuid (Option.map DUuid trace.branch) ]
   )
 
-/// Read a binary-serialized dval back into a darklang-typed Dval (the
-/// custom type produced by RT2DT.Dval.toDT) so the trace-view fn-call
-/// records carry the right shape. The binary format is the same one
-/// LibDB/Tracing.fs writes via `BinarySer.RT.Dval.serialize`.
-let private parseDvalBytes (bytes : byte[]) : Dval =
-  bytes
-  |> BinarySer.RT.Dval.deserialize "trace_fn_calls.result"
-  |> RT2DT.Dval.toDT
+let private getTrace (store : Store) (traceID : string) : Option<Traces.Trace> =
+  match System.Guid.TryParse traceID with
+  | true, id -> Traces.get store id
+  | _ -> None
 
-/// Args are stored as a single `DList(Unknown, …)` blob (see
-/// `LibDB/Tracing.fs::serializeArgs`). Unwrap the list and convert
-/// each element through the darklang-typed Dval pipeline.
-let private parseArgsBytes (bytes : byte[]) : List<Dval> =
-  match BinarySer.RT.Dval.deserialize "trace_fn_calls.args" bytes with
-  | DList(_, Items(items)) -> items |> List.map RT2DT.Dval.toDT
-  | other ->
-    Exception.raiseInternal "trace_fn_calls.args was not a DList" [ "actual", other ]
-
-
-/// Load call events for a trace, ordered by rowid (= execution order).
-/// Args/result are stored as binary RT.Dval blobs; deserialize per row.
-/// The display name was resolved at write time and lives in fn_hash, so
-/// reads are a flat SELECT — lambdas have NULL fn_hash and render as
-/// "(lambda)".
-let private loadFnCalls (store : Store) (traceId : string) : Dval =
+let private callsToDT (events : List<Traces.CallEvent>) : Dval =
   let typeName = fnCallTypeName ()
   let dvalKT = KTCustomType(dvalTypeName (), [])
-  let events =
-    Sql.query
-      store
-      "SELECT c.call_id, c.fn_hash,
-              c.args, r.bytes AS result, c.duration_ms, c.process_id, c.seq, c.ord
-       FROM trace_fn_calls c
-       JOIN trace_blobs r ON r.trace_id = c.trace_id AND r.hash = c.result
-       WHERE c.trace_id = @traceId
-       ORDER BY c.seq, c.rowid"
-    |> Sql.parameters [ "traceId", Sql.string traceId ]
-    |> Sql.executeRows (fun read ->
-      {| callId = read.string "call_id"
-         fnHash = read.stringOrNone "fn_hash"
-         argsBytes = read.bytes "args"
-         resultBytes = read.bytes "result"
-         durationMs = read.int64 "duration_ms"
-         processId = read.string "process_id"
-         seq = read.int64 "seq"
-         ord = read.int64 "ord" |})
+  events
+  |> List.map (fun ev ->
+    let fields =
+      RecordFields.ofList
+        [ "callId", DString ev.callId
+          "fnName", DString ev.fnName
+          "args", Dval.list dvalKT (List.map RT2DT.Dval.toDT ev.args)
+          "result", RT2DT.Dval.toDT ev.result
+          "durationMs", DInt64 ev.durationMs
+          "processId", Dval.option KTUuid (Option.map DUuid ev.processId)
+          "seq", DInt64 ev.seq
+          "ord", DInt64 ev.ord ]
+    DRecord(typeName, typeName, [], fields))
+  |> Dval.list (KTCustomType(typeName, []))
 
-  // A row whose args / result will not deserialize is logged and dropped, not stood in for:
-  // the renderer wants each `FnCall`'s `args` / `result` as the canonical Dval custom type,
-  // so a placeholder `DString` fails the type check at apply time instead. Dropping keeps
-  // the rest of the trace readable; a raise here would lose all of it.
-  let enriched =
-    events
-    |> List.choose (fun ev ->
-      try
-        // `kind` is not read: the writer puts 'builtin' on every row, because the log is a
-        // sequence of impure builtin calls. Nor are `parent_call_id` and `lambda_expr_id`,
-        // which are NULL on every row of every trace. The columns stay in the schema, which
-        // has merged; the reader stops pretending they carry anything.
-        let displayName =
-          match ev.fnHash with
-          | Some name -> name
-          | None -> "(unknown)"
-        let args = parseArgsBytes ev.argsBytes
-        let result = parseDvalBytes ev.resultBytes
-        let fields =
-          RecordFields.ofList
-            [ "callId", DString ev.callId
-              "fnName", DString displayName
-              "args", Dval.list dvalKT args
-              "result", result
-              "durationMs", Dval.dint64 (int64 ev.durationMs)
-              "processId",
-              (match System.Guid.TryParse ev.processId with
-               | true, g when g <> System.Guid.Empty ->
-                 Dval.optionSome KTUuid (DUuid g)
-               | _ -> Dval.optionNone KTUuid)
-              "seq", DInt64 ev.seq
-              "ord", DInt64 ev.ord ]
-        Some(DRecord(typeName, typeName, [], fields))
-      with ex ->
-        printErr $"[tracing] dropping corrupt fn_call row: {ex.Message}"
-        Telemetry.event
-          "trace.row.parseFailed"
-          [ "callId", ev.callId; "message", ex.Message ]
-        None)
-
-  enriched |> Dval.list (KTCustomType(typeName, []))
 
 // ───────── reads: one query, one answer ─────────
 
 /// `Tracing.TraceQuery`, read off its Dval. One case per question Dark asks of the store.
 type private Query =
   | Newest of limit : int64
+  | NthRun of n : int64 * route : Option<string>
   | Calling of fnName : string * limit : int64
   | WentThrough of fnName : string * fnHash : string * limit : int64
-  | TimeIn of fnName : string * fnHash : string * limit : int64
   | ById of traceID : string
+  | ByRoute of route : string * window : int64 * limit : int64
   | Containing of pattern : string * limit : int64
   | Detail of traceID : string
+  | CallOrdinals of traceID : string
   | IdsStartingWith of prefix : string
   | SavedInput of traceID : string
   | FnsOf of traceID : string
@@ -242,16 +120,24 @@ type private Query =
 let private queryFromDT (q : Dval) : Query =
   match q with
   | DEnum(_, _, _, "Newest", [ DInt64 limit ]) -> Newest limit
+  | DEnum(_, _, _, "NthRun", [ DInt64 n; route ]) ->
+    NthRun(
+      n,
+      LibExecution.CommonToDarkTypes.Option.fromDT
+        LibExecution.DvalDecoder.string
+        route
+    )
   | DEnum(_, _, _, "Calling", [ DString fnName; DInt64 limit ]) ->
     Calling(fnName, limit)
   | DEnum(_, _, _, "WentThrough", [ DString fnName; DString fnHash; DInt64 limit ]) ->
     WentThrough(fnName, fnHash, limit)
-  | DEnum(_, _, _, "TimeIn", [ DString fnName; DString fnHash; DInt64 limit ]) ->
-    TimeIn(fnName, fnHash, limit)
   | DEnum(_, _, _, "ById", [ DString traceID ]) -> ById traceID
+  | DEnum(_, _, _, "ByRoute", [ DString route; DInt64 window; DInt64 limit ]) ->
+    ByRoute(route, window, limit)
   | DEnum(_, _, _, "Containing", [ DString pattern; DInt64 limit ]) ->
     Containing(pattern, limit)
   | DEnum(_, _, _, "Detail", [ DString traceID ]) -> Detail traceID
+  | DEnum(_, _, _, "CallOrdinals", [ DString traceID ]) -> CallOrdinals traceID
   | DEnum(_, _, _, "IdsStartingWith", [ DString prefix ]) -> IdsStartingWith prefix
   | DEnum(_, _, _, "SavedInput", [ DString traceID ]) -> SavedInput traceID
   | DEnum(_, _, _, "FnsOf", [ DString traceID ]) -> FnsOf traceID
@@ -262,41 +148,6 @@ let private queryFromDT (q : Dval) : Query =
   | DEnum(_, _, _, "StatsByHandler", [ DInt64 traceLimit ]) ->
     StatsByHandler traceLimit
   | _ -> Exception.raiseInternal "not a Tracing.TraceQuery" [ "query", q ]
-
-
-/// The rows a run query asks for, as SQL with its parameters. Every value is bound, none
-/// spliced, so nothing a person typed can change the statement.
-let private runsSql (query : Query) =
-  let newestFirst = "ORDER BY t.timestamp DESC, t.rowid DESC LIMIT @limit"
-  match query with
-  | Newest limit ->
-    $"SELECT {traceColumns} {fromTraces} {newestFirst}", [ "limit", Sql.int64 limit ]
-
-  | Calling(fnName, limit) ->
-    // Both builtins and package fns store their display name in fn_hash (resolved at write
-    // time), so one LIKE matches either. `%` and `_` are escaped so a literal one in the name
-    // matches itself rather than any string.
-    let escaped = fnName.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_")
-    $"SELECT DISTINCT {traceColumns} {fromTraces}
-      JOIN trace_fn_calls c ON t.id = c.trace_id
-      WHERE c.fn_hash LIKE @pattern ESCAPE '\\'
-      {newestFirst}",
-    [ "pattern", Sql.string $"%%{escaped}%%"; "limit", Sql.int64 limit ]
-
-  | WentThrough(fnName, fnHash, limit) ->
-    // By name OR by hash: see `Tracing.Store.wentThrough` for why it takes both.
-    $"SELECT {traceColumns} {fromTraces}
-      JOIN trace_fns f ON f.trace_id = t.id
-      WHERE f.fn_name = @fn
-         OR (@hash <> '' AND f.fn_hash = @hash)
-      {newestFirst}",
-    [ "fn", Sql.string fnName; "hash", Sql.string fnHash; "limit", Sql.int64 limit ]
-
-  | ById traceID ->
-    $"SELECT {traceColumns} {fromTraces} WHERE t.id = @id {newestFirst}",
-    [ "id", Sql.string traceID; "limit", Sql.int64 1L ]
-
-  | _ -> Exception.raiseInternal "not a run query" []
 
 
 /// Whether any of <param items> passes <param pred>, asking in order and stopping at the first.
@@ -313,106 +164,56 @@ let private anyAsync
     return found
   }
 
-// TODO (perf, foot-gun): we walk every trace + its fn_calls in
-// F#-land, deserialize each Dval to a string repr, then substring-
-// match. The previous shape was SQL `LIKE` over JSON columns —
-// dropped when trace storage went binary. Fine on small dev DBs,
-// O(N×M) on a populated store. Possible mitigations: cache a
-// searchable text repr alongside each row, or use FTS5 over a
-// computed/text-shadow column.
-/// The runs whose recorded input, result, or any logged call's args or result contains the
-/// substring (case-sensitive), matched against the developer-repr form of each Dval. Searches
-/// the newest 2000 runs and stops at `limit` matches.
+/// Search the newest 2,000 runs for a case-sensitive match in the text of
+/// recorded inputs, results and call arguments. Stop after `limit` matches.
 let private containing
   (exeState : ExecutionState)
   (pattern : string)
   (limit : int64)
-  : System.Threading.Tasks.Task<List<Dval>> =
-  // Newest-first, deserializing each run's input and then, only if that misses, its
-  // calls; stop at `limit` matches. Bounded at both ends on purpose: the scan window
-  // keeps a store with retention turned off from loading every input blob it has, and
-  // `limit` keeps the deserializing short. A match older than the window is not found,
-  // which is what the description says.
+  : System.Threading.Tasks.Task<List<Dval> * int64> =
   let containsPattern (dv : Dval) : System.Threading.Tasks.Task<bool> =
     task {
       let! repr = Execution.dvalToRepr exeState dv
       return repr.Contains(pattern)
     }
 
-  let callsOf (traceId : string) =
-    Sql.query
-      exeState.store
-      "SELECT c.args, r.bytes AS result
-       FROM trace_fn_calls c
-       JOIN trace_blobs r
-         ON r.trace_id = c.trace_id AND r.hash = c.result
-       WHERE c.trace_id = @traceId"
-    |> Sql.parameters [ "traceId", Sql.string traceId ]
-    |> Sql.executeRows (fun read -> read.bytes "args", read.bytes "result")
-
-  // The run's input, what it answered (a pure computation logs no calls, so its result is
-  // the only place its value appears), then each logged call's args and result. Lazy, so
-  // the calls are only read when the input and result miss.
-  let valuesOf (id : string, inputBytes : byte[], resultBytes : Option<byte[]>) =
-    seq {
-      yield BinarySer.RT.Dval.deserialize "traces.input_value" inputBytes
-      match resultBytes with
-      | Some bytes -> yield BinarySer.RT.Dval.deserialize "traces.result_value" bytes
-      | None -> ()
-      for (args, result) in callsOf id do
-        yield BinarySer.RT.Dval.deserialize "trace_fn_calls.args" args
-        yield BinarySer.RT.Dval.deserialize "trace_fn_calls.result" result
-    }
-
-  let traces =
-    Sql.query
-      exeState.store
-      $"SELECT {traceColumns} {fromTraces}
-        ORDER BY t.timestamp DESC, t.rowid DESC LIMIT 2000"
-    |> Sql.executeRows (fun read ->
-      traceRowToDT read,
-      (read.string "id", read.bytes "input_value", read.bytesOrNone "result_value"))
-
+  let traces = Traces.searchWindow exeState.store
   task {
     let hits = ResizeArray<Dval>()
+    let mutable unreadable = 0L
     use e = (traces :> seq<_>).GetEnumerator()
     while int64 hits.Count < limit && e.MoveNext() do
-      let (row, stored) = e.Current
-      let! hit = anyAsync containsPattern (valuesOf stored)
-      if hit then hits.Add row
-    return List.ofSeq hits
+      match e.Current with
+      | None -> unreadable <- unreadable + 1L
+      | Some trace ->
+        let! hit =
+          anyAsync containsPattern (Traces.searchValues exeState.store trace)
+        if hit then hits.Add(traceToDT trace)
+    return List.ofSeq hits, unreadable
   }
 
 
 /// One run with its inputs and its calls, as a `Tracing.TraceData`.
 let private detail (store : Store) (traceID : string) : Option<Dval> =
-  // One SELECT covers metadata + input — both live on the trace row.
-  let row =
-    Sql.query
-      store
-      $"SELECT {traceColumns} {fromTraces}
-        WHERE t.id = @traceId"
-    |> Sql.parameters [ "traceId", Sql.string traceID ]
-    |> Sql.executeRowOption (fun read ->
-      {| id = read.string "id"
-         trace = traceRowToDT read
-         inputName = read.string "input_name"
-         inputValueBytes = read.bytes "input_value" |})
-
-  match row with
-  | Some r ->
-    let fnCalls = loadFnCalls store r.id
+  match getTrace store traceID with
+  | Some trace ->
+    let calls = Traces.readCallLog store (string trace.id)
     let inputVarType = inputVarTypeName ()
     let inputFields =
       RecordFields.ofList
-        [ "name", DString r.inputName; "value", parseDvalBytes r.inputValueBytes ]
+        [ "name", DString trace.inputName; "value", RT2DT.Dval.toDT trace.input ]
     let inputs =
       [ DRecord(inputVarType, inputVarType, [], inputFields) ]
       |> Dval.list (KTCustomType(inputVarType, []))
     let typeName = traceDataTypeName ()
     let fields =
       RecordFields.ofList
-        [ "trace", r.trace; "inputs", inputs; "functionCalls", fnCalls ]
+        [ "trace", traceToDT trace
+          "inputs", inputs
+          "functionCalls", callsToDT calls.events
+          "unreadableCalls", DInt64 calls.unreadableCalls
+          "invalidOrder", DBool calls.invalidOrder
+          "truncated", DBool calls.truncated ]
     Some(DRecord(typeName, typeName, [], fields))
   | None -> None
 
@@ -427,190 +228,45 @@ let private savedInput (store : Store) (traceID : string) : Option<Dval> =
     Option.map LibDB.Traces.ScriptOrEvalInput.toDT input
 
 
-/// Per-entry aggregate over the last N traces: (entry, traceCount, totalMs, maxMs). The ms are
-/// each TRACE's own wall clock, which is the number a person reading "how long does this take"
-/// is asking for.
-let private statsByHandler (store : Store) (traceLimit : int64) : List<Dval> =
-  // The TRACE's own duration, not the sum of its impure calls.
-  //
-  // It used to join `trace_fn_calls` and sum those, and its own description said
-  // per-trace latency "would need a separate column on `traces`". That column exists
-  // now. Summing the calls meant a pure `eval` that took 69 ms reported 0, which is a
-  // number nobody can act on and everybody notices.
-  //
-  // No join, so no double counting: the aggregate is over the traces themselves.
-  let rows =
-    Sql.query
-      store
-      "SELECT handler_desc AS handler,
-              COUNT(*) AS trace_count,
-              COALESCE(SUM(duration_ms), 0) AS total_ms,
-              COALESCE(MAX(duration_ms), 0) AS max_ms
-       FROM (
-         SELECT handler_desc, duration_ms FROM traces ORDER BY rowid DESC LIMIT @traceLimit
-       )
-       GROUP BY handler_desc
-       ORDER BY trace_count DESC, handler"
-    |> Sql.parameters [ "traceLimit", Sql.int64 traceLimit ]
-    |> Sql.executeRows (fun read ->
-      DTuple(
-        DString(read.string "handler"),
-        Dval.dint64 (read.int64 "trace_count"),
-        [ Dval.dint64 (read.int64 "total_ms"); Dval.dint64 (read.int64 "max_ms") ]
-      ))
-  rows
+let private functionRunToDT (run, calls, total, slowest) =
+  let tn = functionRunTypeName ()
+  DRecord(
+    tn,
+    tn,
+    [],
+    RecordFields.ofList
+      [ "trace", traceToDT run
+        "calls", DInt64 calls
+        "totalUs", DInt64 total
+        "slowestUs", DInt64 slowest ]
+  )
 
+let private totalToDT (name, calls, total, slowest) =
+  DTuple(DString name, DInt64 calls, [ DInt64 total; DInt64 slowest ])
 
-/// Fn-call timing across the last N traces: (fnName, callCount, totalMs, maxMs), most total time
-/// first. Lambdas are excluded (no fn_hash to bucket by); builtins included, with their measured
-/// duration.
-let private hotspots (store : Store) (traceLimit : int64) : List<Dval> =
-  // Subquery: the last N trace IDs by recency.
-  // Outer GROUP BY rolls duration up per fn_hash.
-  // WHERE fn_hash IS NOT NULL drops lambda rows.
-  let rows =
-    Sql.query
-      store
-      "SELECT fn_hash AS name,
-              COUNT(*) AS call_count,
-              SUM(duration_ms) AS total_ms,
-              MAX(duration_ms) AS max_ms
-       FROM trace_fn_calls
-       WHERE trace_id IN (
-         SELECT id FROM traces ORDER BY rowid DESC LIMIT @traceLimit
-       )
-       AND fn_hash IS NOT NULL
-       GROUP BY fn_hash
-       ORDER BY total_ms DESC, call_count DESC
-       LIMIT 50"
-    |> Sql.parameters [ "traceLimit", Sql.int64 traceLimit ]
-    |> Sql.executeRows (fun read ->
-      DTuple(
-        DString(read.string "name"),
-        Dval.dint64 (read.int64 "call_count"),
-        [ Dval.dint64 (read.int64 "total_ms"); Dval.dint64 (read.int64 "max_ms") ]
-      ))
-  rows
+let private countToDT (name, count) = DTuple(DString name, DInt64 count, [])
 
-
-/// What each of the runs `WentThrough` finds spent in that function: (trace id, calls, total
-/// microseconds, slowest call's microseconds), newest first. The same runs in the same order,
-/// so a caller can lay the two side by side.
-let private timeIn
-  (store : Store)
-  (fnName : string)
-  (fnHash : string)
-  (limit : int64)
-  : List<Dval> =
-  let rows =
-    Sql.query
-      store
-      "SELECT t.id AS id, f.calls AS calls, f.total_us AS total_us,
-              f.slowest_us AS slowest_us
-       FROM traces t
-       JOIN trace_fns f ON f.trace_id = t.id
-       WHERE f.fn_name = @fn
-          OR (@hash <> '' AND f.fn_hash = @hash)
-       ORDER BY t.timestamp DESC, t.rowid DESC LIMIT @limit"
-    |> Sql.parameters
-      [ "fn", Sql.string fnName
-        "hash", Sql.string fnHash
-        "limit", Sql.int64 limit ]
-    |> Sql.executeRows (fun read ->
-      DTuple(
-        DString(read.string "id"),
-        Dval.dint64 (read.int64 "calls"),
-        [ Dval.dint64 (read.int64 "total_us")
-          Dval.dint64 (read.int64 "slowest_us") ]
-      ))
-  rows
-
-
-/// What one run spent in each package function it went through: (name, calls, total
-/// microseconds, slowest call's microseconds).
-let private costIn (store : Store) (traceID : string) : List<Dval> =
-  Sql.query
-    store
-    "SELECT fn_name, calls, total_us, slowest_us FROM trace_fns WHERE trace_id = @t
-     ORDER BY fn_name"
-  |> Sql.parameters [ "t", Sql.string traceID ]
-  |> Sql.executeRows (fun read ->
-    DTuple(
-      DString(read.string "fn_name"),
-      Dval.dint64 (read.int64 "calls"),
-      [ Dval.dint64 (read.int64 "total_us"); Dval.dint64 (read.int64 "slowest_us") ]
-    ))
-
-
-/// The package functions one run went through: each one's name, and the hash the run actually
-/// went through. The names are what lets `traces show <run>` offer the code the run ran; the
-/// hashes are how a resume tells you which of them have been edited since.
-let private fnsOf (store : Store) (traceID : string) : List<Dval> =
-  let rows =
-    Sql.query
-      store
-      "SELECT fn_name, fn_hash FROM trace_fns WHERE trace_id = @t ORDER BY fn_name"
-    |> Sql.parameters [ "t", Sql.string traceID ]
-    |> Sql.executeRows (fun read ->
-      DTuple(DString(read.string "fn_name"), DString(read.string "fn_hash"), []))
-  rows
-
-
-/// Which package functions recent runs went through, and how many runs went through each, most
-/// first. `Hotspots` cannot answer it: it reads the effect log, which holds only the impure
-/// calls, so it can only ever name builtins.
-let private fnCounts (store : Store) (traceLimit : int64) : List<Dval> =
-  let rows =
-    Sql.query
-      store
-      "SELECT f.fn_name AS name, COUNT(DISTINCT f.trace_id) AS runs
-       FROM trace_fns f
-       WHERE f.trace_id IN
-         (SELECT id FROM traces ORDER BY rowid DESC LIMIT @traceLimit)
-       GROUP BY f.fn_name
-       ORDER BY runs DESC, name ASC"
-    |> Sql.parameters [ "traceLimit", Sql.int64 traceLimit ]
-    |> Sql.executeRows (fun read ->
-      DTuple(DString(read.string "name"), DInt64(read.int64 "runs"), []))
-  rows
-
-
-/// How many times each loop in a recorded run actually went round, as it was RECORDED: the
-/// lambda's expression id, and the number of passes.
-///
-/// Read rather than replayed, which is the point. A view recomputes values by re-running the
-/// code with its effects answered from the log, so it can only show what it reaches: a run
-/// suspended mid-loop, or one whose replay stops at an effect the log cannot answer, has passes
-/// that happened and that no re-running will show. Without this a view says "pass 3 of 3" about
-/// a loop that went round seven times, which is a confident lie in a debugging tool.
-///
-/// One row per loop, counted as the run went. Every pass is counted, including the ones that
-/// made no impure call. Empty for a run recorded before counts were kept.
-let private loopPasses (store : Store) (traceID : string) : List<Dval> =
-  let rows =
-    Sql.query store "SELECT call_site, passes FROM trace_loops WHERE trace_id = @t"
-    |> Sql.parameters [ "t", Sql.string traceID ]
-    |> Sql.executeRows (fun read ->
-      DTuple(DString(read.string "call_site"), DInt64(read.int64 "passes"), []))
-  rows
-
-
-/// A `Tracing.TraceAnswer`: the field the query asked for, every other one empty.
 type private Answer =
   { runs : List<Dval>
+    functionRuns : List<Dval>
+    unreadableRuns : int64
     detail : Option<Dval>
     ids : List<string>
     savedInput : Option<Dval>
     fns : List<Dval>
+    callOrdinals : List<Dval>
     counts : List<Dval>
     totals : List<Dval> }
 
 let private noAnswer : Answer =
   { runs = []
+    functionRuns = []
+    unreadableRuns = 0L
     detail = None
     ids = []
     savedInput = None
     fns = []
+    callOrdinals = []
     counts = []
     totals = [] }
 
@@ -623,6 +279,9 @@ let private answerToDT (a : Answer) : Dval =
     [],
     RecordFields.ofList
       [ "runs", Dval.list (KTCustomType(traceTypeName (), [])) a.runs
+        "functionRuns",
+        Dval.list (KTCustomType(functionRunTypeName (), [])) a.functionRuns
+        "unreadableRuns", DInt64 a.unreadableRuns
         "detail", Dval.option (KTCustomType(traceDataTypeName (), [])) a.detail
         "ids", a.ids |> List.map DString |> Dval.list KTString
         "savedInput",
@@ -630,25 +289,49 @@ let private answerToDT (a : Answer) : Dval =
           (KTCustomType(LibDB.Traces.ScriptOrEvalInput.typeName (), []))
           a.savedInput
         "fns", Dval.list (KTTuple(VT.string, VT.string, [])) a.fns
+        "callOrdinals", Dval.list (KTTuple(VT.string, VT.int64, [])) a.callOrdinals
         "counts", Dval.list (KTTuple(VT.string, VT.int64, [])) a.counts
         "totals", Dval.list totalsKT a.totals ]
   )
 
+/// Match whole characters with the same case mapping as Dark's String.toUppercase.
+let private matchesRoute (route : string) =
+  let upper = CaseMapping.toUppercase
+  let pattern = upper route
+  fun entry -> pattern = "" || String.egcIndexOf (upper entry) pattern >= 0
+
 let private answer (store : Store) (query : Query) : Answer =
   match query with
-  | Newest _
-  | Calling _
-  | WentThrough _
-  | ById _ ->
-    let sql, ps = runsSql query
-    let rows =
-      Sql.query store sql |> Sql.parameters ps |> Sql.executeRows traceRowToDT
-    { noAnswer with runs = rows }
+  | Newest limit ->
+    let runs, skipped = Traces.list store limit
+    { noAnswer with runs = List.map traceToDT runs; unreadableRuns = skipped }
+  | NthRun(n, route) ->
+    let id = Traces.nthRunId store n (Option.map matchesRoute route)
+    { noAnswer with ids = Option.toList id }
+  | Calling(fnName, limit) ->
+    let runs, skipped = Traces.calling store fnName limit
+    { noAnswer with runs = List.map traceToDT runs; unreadableRuns = skipped }
+  | WentThrough(fnName, fnHash, limit) ->
+    let rows, skipped = Traces.wentThrough store fnName fnHash limit
+    { noAnswer with
+        functionRuns = List.map functionRunToDT rows
+        unreadableRuns = skipped }
+  | ById traceID ->
+    let runs = getTrace store traceID |> Option.map traceToDT |> Option.toList
+    { noAnswer with runs = runs }
+  | ByRoute(route, window, limit) ->
+    let runs, skipped = Traces.byRoute store (matchesRoute route) window limit
+    { noAnswer with runs = List.map traceToDT runs; unreadableRuns = skipped }
   | Containing _ ->
     Exception.raiseInternal "a search waits, so tracesQuery answers it" []
   | Detail traceID ->
     let d = detail store traceID
     { noAnswer with detail = d }
+  | CallOrdinals traceID ->
+    let ordinals =
+      Traces.callOrdinals store traceID
+      |> List.map (fun (name, ordinal) -> DTuple(DString name, DInt64 ordinal, []))
+    { noAnswer with callOrdinals = ordinals }
   | IdsStartingWith prefix ->
     // Six, not five: enough for the caller to tell "one more" from "several more".
     let ids = LibDB.Traces.idsStartingWith store prefix 6
@@ -657,43 +340,28 @@ let private answer (store : Store) (query : Query) : Answer =
     let input = savedInput store traceID
     { noAnswer with savedInput = input }
   | FnsOf traceID ->
-    let rows = fnsOf store traceID
+    let rows =
+      Traces.fnsOf store traceID
+      |> List.map (fun (name, hash) -> DTuple(DString name, DString hash, []))
     { noAnswer with fns = rows }
-  | TimeIn(fnName, fnHash, limit) ->
-    let rows = timeIn store fnName fnHash limit
-    { noAnswer with totals = rows }
   | CostIn traceID ->
-    let rows = costIn store traceID
-    { noAnswer with totals = rows }
+    { noAnswer with totals = Traces.costIn store traceID |> List.map totalToDT }
   | LoopPasses traceID ->
-    let rows = loopPasses store traceID
-    { noAnswer with counts = rows }
-  | FnCounts traceLimit ->
-    let rows = fnCounts store traceLimit
-    { noAnswer with counts = rows }
-  | Hotspots traceLimit ->
-    let rows = hotspots store traceLimit
-    { noAnswer with totals = rows }
-  | StatsByHandler traceLimit ->
-    let rows = statsByHandler store traceLimit
-    { noAnswer with totals = rows }
+    { noAnswer with counts = Traces.loopPasses store traceID |> List.map countToDT }
+  | FnCounts limit ->
+    { noAnswer with counts = Traces.fnCounts store limit |> List.map countToDT }
+  | Hotspots limit ->
+    { noAnswer with totals = Traces.hotspots store limit |> List.map totalToDT }
+  | StatsByHandler limit ->
+    { noAnswer with
+        totals = Traces.statsByHandler store limit |> List.map totalToDT }
 
 
-/// The ids a `Tracing.TraceSelection` names, for the cases that delete by id.
-let private selectedIds (store : Store) (selection : Dval) : List<string> =
-  let ids (sql : string) ps =
-    Sql.query store sql
-    |> Sql.parameters ps
-    |> Sql.executeRows (fun read -> read.string "id")
+let private selectionFromDT (selection : Dval) : Traces.Selection =
   match selection with
-  | DEnum(_, _, _, "One", [ DString traceID ]) ->
-    ids "SELECT id FROM traces WHERE id = @id" [ "id", Sql.string traceID ]
-  | DEnum(_, _, _, "All", []) -> ids "SELECT id FROM traces" []
-  | DEnum(_, _, _, "Before", [ DString cutoff ]) ->
-    // The timestamp column is ISO 8601, which sorts as text the way it sorts as time.
-    ids
-      "SELECT id FROM traces WHERE timestamp < @cutoff"
-      [ "cutoff", Sql.string cutoff ]
+  | DEnum(_, _, _, "One", [ DString id ]) -> Traces.Selection.One id
+  | DEnum(_, _, _, "All", []) -> Traces.Selection.All
+  | DEnum(_, _, _, "Before", [ DString cutoff ]) -> Traces.Selection.Before cutoff
   | _ ->
     Exception.raiseInternal "not a Tracing.TraceSelection" [ "selection", selection ]
 
@@ -718,6 +386,21 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
+    { name = fn "tracesIsSecretName" 0
+      typeParams = []
+      parameters = [ Param.make "name" TString "A header or query parameter name" ]
+      returnType = TBool
+      description = "Whether the HTTP trace recorder redacts this field."
+      fn =
+        (function
+        | _, _, _, [| DString name |] ->
+          DBool(LibDB.Tracing.Redact.isSecretName name)
+        | _ -> incorrectArgs ())
+      previewable = Pure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
     { name = fn "tracesQuery" 0
       typeParams = []
       parameters =
@@ -727,9 +410,7 @@ let fns () : List<BuiltInFn> =
             "what to read: runs, one run's detail, an id prefix, a run's saved input, the functions or loops one run went through, or totals over recent runs" ]
       returnType = TCustomType(NR.ok (traceAnswerTypeName ()), [])
       description =
-        "Read the trace store: a `Tracing.TraceAnswer` with the field <param query> asks for "
-        + "filled and the rest empty. Every trace read Dark makes comes through here, so the "
-        + "tables' layout stays an F# matter. Runs come newest first."
+        "Read the trace store. Runs come newest first. WentThrough pairs each run with its timing."
       fn =
         (function
         | exeState, _, _, [| q |] ->
@@ -738,8 +419,9 @@ let fns () : List<BuiltInFn> =
           // Printing each stored value runs the printer, which can wait like any other run.
           | Containing(pattern, limit) ->
             task {
-              let! rows = containing exeState pattern limit
-              return answerToDT { noAnswer with runs = rows }
+              let! rows, skipped = containing exeState pattern limit
+              return
+                answerToDT { noAnswer with runs = rows; unreadableRuns = skipped }
             }
             |> LibExecution.Pending.ofTask
           | query -> answerToDT (answer exeState.store query)
@@ -771,7 +453,7 @@ let fns () : List<BuiltInFn> =
           LibDB.Tracing.TraceRetention.vacuumIfMostlyFree exeState.store
           Dval.dint64 (int64 deleted)
         | exeState, _, _, [| (DEnum _ as which) |] ->
-          let ids = selectedIds exeState.store which
+          let ids = Traces.selectedIds exeState.store (selectionFromDT which)
           match which, ids with
           // One id nobody has: nothing to do, and no sweep either.
           | DEnum(_, _, _, "One", _), [] -> ()

@@ -12,6 +12,15 @@ type FnCall = Darklang.Tracing.FnCall
 type TraceData = Darklang.Tracing.TraceData
 
 
+/// Report skipped runs once, keeping stdout available for JSON and pipes.
+let runQuery(query: Tracing.TraceQuery): Tracing.TraceAnswer =
+  let answer = Tracing.Store.query(query)
+  if answer.unreadableRuns > 0 then
+    printWarning(TraceVerbs.skippedTraces(answer.unreadableRuns))
+
+  answer
+
+
 /// Print <param msg> as an error and exit 1.
 let refuse(state: AppState, msg: String): AppState =
   printError(msg)
@@ -317,12 +326,12 @@ let recordedRoot(
 /// What a recorded `eval` or `run` at a terminal prints once it has gone a second without
 /// finishing: how to follow it. A quick run prints nothing; a pipe or a script gets the id from
 /// a failure, or from `traces list`.
-let slowNotice(traceId: Uuid): Option<String> =
-  if Tracing.Store.enabled() && Cli.Sys.isTerminal(2) then
+let slowNotice(recording: Tracing.Recording): Option<String> =
+  match recording with
+  | Fresh(traceId) when Tracing.Store.enabled() && Cli.Sys.isTerminal(2) ->
     let short = Text.shortIdText(display(traceId))
     Some(Message.hint($"taking more than 1s; follow with: dark traces follow {short}"))
-  else
-    None
+  | _ -> None
 
 
 /// Under a failed `eval` or `run`: the command that shows the trace it left. With recording
@@ -463,35 +472,21 @@ let showFromTrace(
 
   wantsFull: Bool)
   : AppState =
-  match Tracing.Store.resolveID(arg) with
-  | Error(_) ->
-    refuse(
-      state,
-      $"{arg} is neither a function on this branch nor a trace; `dark traces` lists the traces")
-  | Ok(id) ->
+  match TraceVerbs.find(arg) with
+  | Error(e) -> refuse(state, e)
+  | Ok(trace) ->
+    let id = trace.id
     // The ROOT first, when we can name it. A trace that went through eight functions has one
     // top-level thing that was called, and that is what you asked to see; a list of eight
     // commands makes you pick before you have looked at anything.
-    let root =
-      match Tracing.Store.get(id) with
-      | None -> None
-      | Some(trace) -> rootFn(state.currentBranchId, trace)
-
+    let root = rootFn(state.currentBranchId, trace)
     let show(state: AppState, fn: String): AppState =
       showCode(state, fn, Some(arg), iteration, wantsJson, wantsFull)
 
-    let failedTrace =
-      match Tracing.Store.get(id) with
-      | Some(trace) ->
-        match trace.status with
-        | Failed -> Some(trace)
-        | _ -> None
-      | None -> None
-
-    match root, failedTrace with
+    match root, trace.status with
     // A run that failed below its entry: the path down to where it stopped, then the last two
     // pages of it, the caller and the fn that failed, rather than the entry it went through.
-    | Some(fn), Some(trace) when iteration == None && Bool.not(wantsJson) ->
+    | Some(fn), Failed when iteration == None && Bool.not(wantsJson) ->
       let path = failingPath(state, trace)
       // the pages are of your own code: a Stdlib fn on the path is named, not shown
       let own =
@@ -798,22 +793,19 @@ let execute(state: AppState, args: List<String>): AppState =
       | ["unpin", prefix] -> exitWith(state, TraceVerbs.pin(prefix, TraceVerbs.Pinning.Unpin))
       // The call inbox: one function's recorded calls, and the code with that call's values.
       | ["calls", typed] ->
-        let fnName = TraceVerbs.canonicalFnName(state.currentBranchId, typed)
+        let (fnName, hash) = TraceVerbs.canonicalFnNameAndHash(state.currentBranchId, typed)
+        let answer = runQuery(Tracing.TraceQuery.WentThrough(fnName, hash, 25))
+        let runs = answer.functionRuns
 
-        // No traces is an answer about a function; no function, and nothing that ever ran under the
-        // name, is a typo, and refused the way `traces show` refuses it.
-        if
-          (LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
-           |> Option.andThen(fun l ->
-             LanguageTools.PackageManager.Function.find(state.currentBranchId, l))
-           |> Option.isNone)
-          && List.isEmpty(Tracing.Store.wentThrough(fnName, "", 1))
-        then
+        // A missing function can still have runs recorded under its old name.
+        if hash == "" && List.isEmpty(runs) && answer.unreadableRuns == 0 then
           refuse(state, $"no function named {fnName} on this branch")
         else if wantsJson then
-          exitWith(state, TraceVerbs.printCallsJson(state.currentBranchId, fnName))
+          exitWith(state, TraceVerbs.printCallsJson(state.currentBranchId, runs))
         else
-          TraceVerbs.printCalls(state.currentBranchId, fnName)
+          if answer.unreadableRuns == 0 || Bool.not(List.isEmpty(runs)) then
+            TraceVerbs.printCalls(fnName, runs)
+
           state
       // The watching form of the same thing: the traces to pick from, and the code repainting as you
       // move between them or save an edit.
@@ -1023,9 +1015,11 @@ let executeList(state: AppState, limit: Int64): AppState =
   if limit < 1 then
     refuse(state, limitTooSmall)
   else
-    let traces = Tracing.Store.list(limit)
-    answerTraces(state, traces, fun () ->
-      printMatches("", traces)
+    let answer = runQuery(Tracing.TraceQuery.Newest(limit))
+    answerTraces(state, answer.runs, fun () ->
+      if answer.unreadableRuns == 0 || Bool.not(List.isEmpty(answer.runs)) then
+        printMatches("", answer.runs)
+
       state)
 
 
@@ -1045,7 +1039,8 @@ let executeListByFn(state: AppState, typed: String, limit: Int64): AppState =
     // A no-op on a PARTIAL name, which this verb also takes: nothing resolves it, so
     // it is handed on as typed and the substring match does its job.
     let fnName = TraceVerbs.canonicalFnName(state.currentBranchId, typed)
-    let rows = Tracing.Store.listByFn(fnName, limit)
+    let answer = runQuery(Tracing.TraceQuery.Calling(fnName, limit))
+    let rows = answer.runs
     answerTraces(state, rows, fun () ->
       // `--fn` searches the effect LOG, and the log holds only the impure calls, so
       // a pure function is never in it. "No kept trace went through it" is the OTHER
@@ -1053,6 +1048,7 @@ let executeListByFn(state: AppState, typed: String, limit: Int64): AppState =
       // asks it, and if it has an answer this says so rather than leaving a person
       // with a flat no.
       match rows with
+      | [] when answer.unreadableRuns > 0 -> state
       | [] ->
         printErrorLine($"no kept trace made an effectful call matching {fnName}")
         match Tracing.Store.wentThroughNamed(state.currentBranchId, fnName, 1) with
@@ -1251,7 +1247,7 @@ let executeFind(state: AppState, pattern: String, limit: Int64): AppState =
   else if limit < 1 then
     refuse(state, limitTooSmall)
   else
-    let rows = Tracing.Store.find(pattern, limit)
+    let rows = (runQuery(Tracing.TraceQuery.Containing(pattern, limit))).runs
     answerTraces(state, rows, fun () ->
       printMatches($"no kept trace matches {pattern}", rows)
       state)
@@ -1264,7 +1260,7 @@ let executeFindInspect(state: AppState, pattern: String): AppState =
   if pattern == "" then
     refuse(state, findTakesPattern)
   else
-    let rows = Tracing.Store.find(pattern, 1)
+    let rows = (runQuery(Tracing.TraceQuery.Containing(pattern, 1))).runs
     match rows with
     | [] ->
       printError($"no kept trace matches {pattern}")
@@ -1291,26 +1287,9 @@ let executeTail(state: AppState, routeFilter: Option<String>, n: Int64): AppStat
   else if routeIsEmpty then
     refuse(state, "--route takes part of a path or a method, like /orders or GET")
   else
-    // Over-fetch so route-filtered Nth candidate is reachable; the
-    // unfiltered case picks straight from the first N rows.
-    let fetch =
-      match routeFilter with
-      | Some(_) -> 500
-      | None -> n
-
-    let allRows = Tracing.Store.list(fetch)
-    let candidates =
-      match routeFilter with
-      | Some(route) ->
-        let routeUpper = String.toUppercase(route)
-        allRows
-        |> List.filter(fun row -> String.contains(String.toUppercase(row.entry), routeUpper))
-      | None -> allRows
-
-    // Drop the first (n-1) — the Nth-most-recent is what's left at head.
-    let after = List.drop(candidates, n - 1)
-    match after with
-    | [] ->
+    match Tracing.Store.nthRunID(n, routeFilter) with
+    | Some(id) -> executeInspect(state, id, defaultViewOptions)
+    | None ->
       let suffix =
         match routeFilter with
         | Some(r) -> $" matching '{r}'"
@@ -1325,7 +1304,6 @@ let executeTail(state: AppState, routeFilter: Option<String>, n: Int64): AppStat
           $"there is no {nStr}{ordinalSuffix(n)}-most-recent trace{suffix}"
 
       refuse(state, msg)
-    | [row, ...] -> executeInspect(state, row.id, defaultViewOptions)
 
 
 /// `traces stats` — per-handler aggregate over the last N traces:
@@ -1497,6 +1475,10 @@ let followTrace(branchId: Uuid, traceId: String, after: Int64, jsonMode: Bool): 
       followTrace(branchId, traceId, last, jsonMode)
     | _ ->
       let t = data.trace
+      TraceVerbs.incompleteLogReason(data)
+      |> Option.toList
+      |> List.iter(printWarning)
+
       if jsonMode then
         let _ =
           printJson(Json.checkedSerialize<TraceVerbs.TraceJson>(TraceVerbs.traceJson(branchId, t)))
@@ -1522,19 +1504,12 @@ let executeListByRoute(state: AppState, route: String, limit: Int64): AppState =
   else if limit < 1 then
     refuse(state, limitTooSmall)
   else
-    // Over-fetch then filter; Store.list returns the most-recent N rows
-    // unfiltered, so to find N matching we may need to pull more. Cap at
-    // 500 to bound the fetch.
-    let overFetch = if limit < 50 then 500 else limit * 10
-    let allRows = Tracing.Store.list(overFetch)
-    let routeUpper = String.toUppercase(route)
-    let matching =
-      allRows
-      |> List.filter(fun row -> String.contains(String.toUppercase(row.entry), routeUpper))
-      |> List.take(limit)
+    let window = if limit < 50 then 500 else limit * 10
+    let answer = runQuery(Tracing.TraceQuery.ByRoute(route, window, limit))
+    answerTraces(state, answer.runs, fun () ->
+      if answer.unreadableRuns == 0 || Bool.not(List.isEmpty(answer.runs)) then
+        printMatches($"no kept trace served a request matching {route}", answer.runs)
 
-    answerTraces(state, matching, fun () ->
-      printMatches($"no kept trace served a request matching {route}", matching)
       state)
 
 
@@ -1747,11 +1722,13 @@ let executeInspect(state: AppState, prefix: String, opts: ViewOptions): AppState
       let logged =
         data.functionCalls |> List.filter(fun c -> c.ord >= 0 && c.fnName != TraceVerbs.logBuiltin)
 
-      // An empty log is its own answer and gets ONE line. Saying "0 calls with
-      // effects" and then "(it touched nothing outside itself)" underneath is the
-      // same sentence twice, and the second one is the better sentence: it says WHY
-      // there is nothing here.
+      let incomplete = TraceVerbs.incompleteLogReason(data)
+      incomplete
+      |> Option.toList
+      |> List.iter(printWarning)
+
       match logged with
+      | [] when Option.isSome(incomplete) -> printLine("  did       no readable effect calls")
       | [] ->
         printLine("  did       nothing: every call this trace made was pure")
         printErrorLine(
@@ -1805,7 +1782,9 @@ let executeReplay(state: AppState, traceID: String): AppState =
 
     Stderr.line($"rerunning {Text.shortIdText(traceID)}: {Text.oneLine(source)}")
     Stderr.line("")
-    let result = TraceVerbs.executeScriptOrEval(state, input, None)
+    let result =
+      TraceVerbs.executeScriptOrEval(state, input, Tracing.Recording.Fresh(Uuid.generate()))
+
     if result.exitCode == 0 then
       Stderr.line("")
       Stderr.line("rerun complete; it was kept as a trace of its own (`dark traces` lists it)")
@@ -1980,6 +1959,7 @@ let help(_state: AppState): String =
     "                                world, in order"
     "  resume <trace>                carry on where it stopped: the log answers what already"
     "                                happened, then the trace goes live"
+    "                                refuses a truncated log or unreadable calls"
     "  fork <trace> [--at <n>]       a new trace branching from any position of an old one"
     "  rerun <trace>                 run the input again, performing every effect for real"
     "  pin <trace> | unpin <trace>   keep it whatever retention says"
@@ -1993,6 +1973,7 @@ let help(_state: AppState): String =
     "  find <pattern> [n]            ... only the ones whose recorded values contain it"
     "  find <pattern> --inspect      ... and open the newest of them"
     "  tail [n] [--route <s>]        the nth-most-recent trace, shown (default 1)"
+    "                                unreadable runs keep their place"
     "  follow [--route <s>]          print traces as they arrive"
     "  follow <trace>                one trace's calls as it makes them, until it ends"
     "  fns [n] [--all] [--json]      which functions recent runs went through, most first"
@@ -2033,6 +2014,9 @@ let help(_state: AppState): String =
     "  everything else an effect saw is in it."
     "  The oldest go once there are more than `trace.keep` traces or `trace.maxMb` of log,"
     "  except a pinned one, a suspended one, and the newest of each entry."
+    "  Lists and searches skip traces whose saved input or result cannot be read."
+    "  Looking them up by id reports the problem and leaves the recorded data in place."
+    "  Inspect reports incomplete logs. Its JSON includes unreadableCalls, invalidOrder and truncated."
     ""
     "  Recording is off until you ask for it, and there are three ways to ask:"
     "    dark traces record on       this instance, until you change it"

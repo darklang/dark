@@ -2101,6 +2101,7 @@ module DocPart =
       | PT.EnumCase name -> "EnumCase", [ DString name ]
       | PT.Parameter index -> "Parameter", [ DInt64(int64 index) ]
       | PT.ParameterName index -> "ParameterName", [ DInt64(int64 index) ]
+      | PT.TestTraceId -> "TestTraceId", []
     DEnum(typeName (), typeName (), [], caseName, fields)
 
   let fromDT (d : Dval) : PT.DocPart =
@@ -2116,6 +2117,7 @@ module DocPart =
     | DEnum(_, _, [], "Parameter", [ DInt64 index ]) -> PT.Parameter(position index)
     | DEnum(_, _, [], "ParameterName", [ DInt64 index ]) ->
       PT.ParameterName(position index)
+    | DEnum(_, _, [], "TestTraceId", []) -> PT.TestTraceId
     | _ -> Exception.raiseInternal "Invalid DocPart" []
 
 

@@ -27,13 +27,16 @@ let private checkerFiles () : Task<Set<string>> =
 let tests =
   testList
     "TraitCallCache"
-    [ testTask "the checker's files take in what it calls, and its helpers" {
+    [ testTask "the cache covers the checker's builtins and their helpers" {
         let! (files : Set<string>) = checkerFiles ()
         Expect.contains files (pureLib "Dict") "the checker calls Dict.get"
         Expect.contains
           files
-          "backend/src/Builtins/Builtins.Pure/CaseMapping.fs"
-          "String.toLowercase calls CaseMapping, which defines no builtin"
+          (pureLib "String")
+          "the checker calls String.toLowercase"
+        Expect.isFalse
+          (outside.Contains "Prelude")
+          "the build hash covers CaseMapping through Prelude"
         Expect.isFalse
           (files.Contains(pureLib "X509"))
           "the checker calls no X509 builtin"

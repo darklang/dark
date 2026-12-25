@@ -11,6 +11,7 @@ open Fumble
 open LibDB.Sqlite
 
 module Dval = LibExecution.Dval
+module EffectsToDT = LibExecution.EffectsToDarkTypes
 module PT = LibExecution.ProgramTypes
 module PT2RT = LibExecution.ProgramTypesToRuntimeTypes
 module PT2DT = LibExecution.ProgramTypesToDarkTypes
@@ -726,6 +727,37 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead; Effect.PackageWrite ]
+      deprecated = NotDeprecated }
+
+    { name = fn "pmExpressionEffects" 0
+      typeParams = []
+      parameters =
+        [ Param.make
+            "body"
+            (TCustomType(NR.ok (PT2DT.Expr.typeName ()), []))
+            "A resolved expression with no free variables" ]
+      returnType =
+        TTuple(
+          TList(TCustomType(NR.ok (EffectsToDT.Effect.typeName ()), [])),
+          TBool,
+          []
+        )
+      description =
+        "Reports the effects of an expression and whether analysis followed every "
+        + "call, without saving or running the expression."
+      fn =
+        (function
+        | state, _, _, [| body |] ->
+          let bodies, closure =
+            PackagePermissions.analyzeExpressions
+              (PackagePermissions.Load.fromStore state.store)
+              [ PT2DT.Expr.fromDT body ]
+          let result =
+            testRequirements (fun _ -> true) state closure (List.exactlyOne bodies)
+          DTuple(EffectsToDT.toDT result.requiredEffects, DBool result.complete, [])
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated }
 
     { name = fn "pmTestsAreCacheSafe" 0

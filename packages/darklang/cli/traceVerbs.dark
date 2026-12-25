@@ -4,24 +4,23 @@
 /// same rows. What is running right now is `dark ps`; this is what ran, kept.
 module Darklang.Cli.TraceVerbs
 
-/// The name the trace index would have recorded, given what a person typed.
-///
-/// `Stdlib.List.map` is how everyone writes it and how the rest of the CLI accepts
-/// it, but the index stores the name a hash resolves to, which is owner-first:
-/// `Darklang.Stdlib.List.map`. Without this, `traces calls Stdlib.List.map` would answer
-/// "no recorded trace went through Stdlib.List.map" about a function with plenty of
-/// traces. `dark view` takes the short form, so these should too.
-let canonicalFnName(branchId: Uuid, typed: String): String =
-  let resolves(name: String): Bool =
-    LanguageTools.ProgramTypes.ItemLocation.parse(name)
-    |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
-    |> Option.isSome
+let skippedTraces(count: Int64): String =
+  $"skipped {Text.plural(count, "unreadable trace")}"
 
-  if resolves(typed) then
-    typed
+
+/// The trace index stores Stdlib names with the Darklang prefix.
+let canonicalFnNameAndHash(branchId: Uuid, typed: String): (String * String) =
+  let hash = Tracing.Store.hashNamed(branchId, typed)
+  if hash != "" then
+    (typed, hash)
   else
     let qualified = $"Darklang.{typed}"
-    if resolves(qualified) then qualified else typed
+    let found = Tracing.Store.hashNamed(branchId, qualified)
+    if found == "" then (typed, "") else (qualified, found)
+
+
+let canonicalFnName(branchId: Uuid, typed: String): String =
+  Tuple2.first(canonicalFnNameAndHash(branchId, typed))
 
 
 /// Why a trace question came back empty, as the line or two that goes under the
@@ -73,7 +72,7 @@ let find(prefix: String): Result<Tracing.Trace, String> =
   | Ok(id) ->
     match Tracing.Store.get(id) with
     | Some(t) -> Ok(t)
-    | None -> Error($"no trace has the id {id}")
+    | None -> Error($"cannot read trace {id}. The saved data may be damaged or incompatible.")
 
 
 /// "22 minutes ago", from the stamp the store keeps (ISO with fractional seconds, which the
@@ -202,7 +201,10 @@ type LoggedJson =
 type TraceWithCallsJson =
   { trace: TraceJson
     logged: List<LoggedJson>
-    calls: List<CallJson> }
+    calls: List<CallJson>
+    unreadableCalls: Int64
+    invalidOrder: Bool
+    truncated: Bool }
 
 
 /// The builtin behind `Stdlib.Tracing.log`, as the log names it.
@@ -388,6 +390,18 @@ let callJson(branchId: Uuid, call: Darklang.Tracing.FnCall): CallJson =
       process = call.processId |> Option.map(fun p -> display(p)) }
 
 
+/// A damaged row is missing from the display, but may have performed an effect.
+let incompleteLogReason(data: Darklang.Tracing.TraceData): Option<String> =
+  if data.unreadableCalls > 0 then
+    Some($"incomplete log, could not read {Text.plural(data.unreadableCalls, "call")}")
+  else if data.invalidOrder then
+    Some("incomplete log, missing or duplicate call positions")
+  else if data.truncated then
+    Some("incomplete log, recording was truncated")
+  else
+    None
+
+
 /// One run and its log, as JSON.
 let printInspectJson(branchId: Uuid, prefix: String): Bool =
   match find(prefix) with
@@ -395,10 +409,10 @@ let printInspectJson(branchId: Uuid, prefix: String): Bool =
     printError(e)
     false
   | Ok(trace) ->
-    let all =
+    let (all, unreadable, invalidOrder, truncated) =
       match Tracing.Store.view(trace.id) with
-      | Some(data) -> data.functionCalls
-      | None -> []
+      | Some(data) -> (data.functionCalls, data.unreadableCalls, data.invalidOrder, data.truncated)
+      | None -> ([], 0, false, false)
 
     let calls =
       all
@@ -410,7 +424,10 @@ let printInspectJson(branchId: Uuid, prefix: String): Bool =
         TraceWithCallsJson
           { trace = traceJson(branchId, trace)
             logged = loggedFields(branchId, all)
-            calls = calls }))
+            calls = calls
+            unreadableCalls = unreadable
+            invalidOrder = invalidOrder
+            truncated = truncated }))
 
 
 /// Run the trace's input again, replaying its log. `eval` and `run <file>` go through the paths
@@ -444,17 +461,16 @@ let movedSince(branchId: Uuid, traceID: String): List<String> =
     | None -> None)
 
 
-/// Run saved CLI input. Under the id of a run that exists (<param resumes>), it resumes that run:
-/// recorded results answer what it already did. Otherwise it is a rerun that performs effects again.
+/// Resume uses recorded results for completed effects. Rerun executes them again.
 let executeScriptOrEval(
   state: AppState,
   input: Tracing.ScriptOrEvalInput,
-  resumes: Option<Uuid>)
+  recording: Tracing.Recording)
   : AppState =
   match input with
   | Eval(source, allowHarmful) ->
     let harmful = if allowHarmful then Eval.Harmful.Allow else Eval.Harmful.Halt
-    match Eval.evaluateUnder(state, source, harmful, resumes) with
+    match Eval.evaluateUnder(state, source, harmful, recording) with
     | Ok(Some(s)) ->
       printLine(s)
       state
@@ -463,14 +479,16 @@ let executeScriptOrEval(
       printErrorLine(message)
       failed(state)
   | Script(filename, source, args, options) ->
-    let traceId = resumes |> Option.withDefault(Uuid.generate())
-    Run.runScript(state, filename, source, args, options, Run.Approval.Skip, traceId)
+    Run.runScript(state, filename, source, args, options, recording)
 
 
 let resume(state: AppState, prefix: String): AppState =
   match find(prefix) with
   | Error(e) ->
     printError(e)
+    failed(state)
+  | Ok(e) when e.status == Tracing.Status.Running ->
+    printError($"Cannot resume {Text.shortIdText(e.id)} because it is already running.")
     failed(state)
   | Ok(e) ->
     match e.scriptOrEvalInput with
@@ -505,7 +523,11 @@ let resume(state: AppState, prefix: String): AppState =
           Cli.UI.Colors.dimText(
             "  the log answers what already happened; everything after it runs the new code"))
 
-      executeScriptOrEval(state, input, Uuid.parse(e.id) |> Result.toOption)
+      match Uuid.parse(e.id) with
+      | Ok(id) -> executeScriptOrEval(state, input, Tracing.Recording.Resume(id))
+      | Error(_) ->
+        printError("Cannot resume a trace with an invalid ID.")
+        failed(state)
 
 
 let fork(prefix: String, at: Option<Int64>): Bool =
@@ -563,48 +585,25 @@ let pin(prefix: String, pinning: Pinning): Bool =
 // performs none of them. Looking at code never touches the world. A call the log cannot answer
 // stops the view and says which one it was, rather than going and doing it.
 
-/// "12 minutes ago  GET /orders  a1b2c3d4", one line per trace that went through the function.
-/// The branch is not a parameter: the index records the name a trace went through, so a run
-/// recorded against another branch's version of the function is still a trace that went through
-/// this name. `values` resolves the CODE on the branch you are standing on.
-/// Unit, not Bool, unlike its neighbours: "no recorded trace went through this function" is an
-/// ANSWER, not a refusal. A command that was asked a question and answered it truthfully
-/// succeeded, however empty the answer. Naming something that does not exist is the other
-/// thing, and that is what exits non-zero.
-let printCalls(branchId: Uuid, typed: String): Unit =
-  let fnName = canonicalFnName(branchId, typed)
-  match Tracing.Store.wentThroughNamed(branchId, fnName, 25) with
+let printCalls(fnName: String, rows: List<Tracing.FunctionRun>): Unit =
+  match rows with
   | [] ->
     printErrorLine(Cli.UI.Colors.dimText($"no recorded trace went through {fnName}"))
     whyEmpty("run something that calls it")
     |> List.iter(fun line -> printErrorLine(Cli.UI.Colors.dimText(line)))
-  | traces ->
-    let costs = Tracing.Store.timeInNamed(branchId, fnName, 25)
-    let width = idWidth(traces |> List.map(fun e -> e.id))
+  | runs ->
+    let width = idWidth(runs |> List.map(fun run -> run.trace.id))
     Cli.UI.Table.print(
       [ " id", "status", "when", "branch", "what ran", "input", "calls", "time in it" ],
-      traces
-      |> List.map(fun e ->
-        let (calls, time) =
-          match timeInFor(costs, e.id) with
-          | Some(c) -> (display(c.calls), microsText(c.totalUs))
-          | None -> ("", "")
-
-        List.flatten([ row(width, e), [ calls, time ] ])))
+      runs
+      |> List.map(fun run ->
+        List.concat(row(width, run.trace), [ display(run.calls), microsText(run.totalUs) ])))
 
     printErrorLine("")
 
     printErrorLine(
       Cli.UI.Colors.dimText(
         "  dark traces show <fn> <trace>  the code, with that trace's values beside it"))
-
-
-/// What one run spent in the function, from `timeInNamed`'s rows.
-let timeInFor(
-  costs: List<Tracing.Store.TimeInFn>,
-  traceId: String)
-  : Option<Tracing.Store.TimeInFn> =
-  costs |> List.findFirst(fun c -> c.traceId == traceId)
 
 
 /// Microseconds as a person reads them: `640 µs`, `4.2 ms`, `37 ms`, `1.8 s`. "" for 0, which
@@ -644,17 +643,12 @@ type TraceInFnJson =
 
 
 /// `traces calls <fn> --json`.
-let printCallsJson(branchId: Uuid, fnName: String): Bool =
-  let costs = Tracing.Store.timeInNamed(branchId, fnName, 25)
+let printCallsJson(branchId: Uuid, runs: List<Tracing.FunctionRun>): Bool =
   let rows =
-    Tracing.Store.wentThroughNamed(branchId, fnName, 25)
-    |> List.map(fun t ->
-      let inFn =
-        match timeInFor(costs, t.id) with
-        | Some(c) -> TimeInJson { calls = c.calls, totalUs = c.totalUs, slowestUs = c.slowestUs }
-        | None -> TimeInJson { calls = 0, totalUs = 0, slowestUs = 0 }
-
-      TraceInFnJson { trace = traceJson(branchId, t), inFn = inFn })
+    runs
+    |> List.map(fun run ->
+      let inFn = TimeInJson { calls = run.calls, totalUs = run.totalUs, slowestUs = run.slowestUs }
+      TraceInFnJson { trace = traceJson(branchId, run.trace), inFn = inFn })
 
   printJson(Json.checkedSerialize<List<TraceInFnJson>>(rows))
 

@@ -74,7 +74,15 @@ let landDocEdits(
     | AddValue(v) -> v.hash == h
     | AddTrait(t) -> t.hash == h
     | AddTraitImpl(i) -> i.hash == h
+    | AddTest(t) -> t.hash == h
     | _ -> false
+
+  let docUpdates =
+    ops
+    |> List.filterMap(fun op ->
+      match op with
+      | UpdateDoc(target, _, _, _, _) -> Some((target, op))
+      | _ -> None)
 
   List.zipShortest(ops, List.drop(ops, 1))
   |> List.filterMap(fun pair ->
@@ -92,14 +100,19 @@ let landDocEdits(
             |> Option.map(fun u -> u.previous)
             |> Option.withDefault([])
 
+          let kind = LanguageTools.ProgramTypes.Reference.kind(reference)
+          let target = LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location)
+          let edits =
+            List.filterMap(docUpdates, fun((at, edit)) -> if at == target then Some(edit) else None)
+
           let docParts =
             updateDocsThatChanged(
               branchId,
               location,
-              LanguageTools.ProgramTypes.Reference.kind(reference),
+              kind,
               LanguageTools.ProgramTypes.Reference.hash(bound),
               before,
-              [ add ])
+              [ add, ...edits ])
             |> List.filter(fun part ->
               match part with
               | ParameterName(_) -> false
@@ -311,6 +324,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
               currentModule = baseLocation.modules }
 
         let (ops, unresolvedNames) = LanguageTools.Parser.Parse.moduleToPackageOps(ctx, rootModule)
+        let ops = if bundled then ops else TestFromTrace.clearReusedTraceOrigins(branchId, ops)
         let updates = Propagate.updatedItems(branchId, ops)
         let home = LanguageTools.ProgramTypes.ModulePath.toNamePath(baseLocation)
         let refused =
@@ -568,7 +582,8 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                   | _ -> None)
                 |> List.iter(fun hint -> printLine(Cli.UI.Colors.hint(hint)))
 
-                Test.runTouched(branchId, changed)
+                let _ = Test.runTouched(branchId, changed)
+                ()
 
               state
             else

@@ -1,0 +1,411 @@
+/// Preview, open and save tests from a trace in the workspace.
+module Darklang.Cli.Workspace
+
+val traceDialogShade = "\e[48;5;235m\e[48;2;32;38;49m"
+
+
+let traceTestButtons(dialog: Dialog, width: Int64): List<PanelLine> =
+  let secondary = ButtonColors { shade = "\e[48;5;239m\e[48;2;56;66;83m", ink = "\e[38;5;255m" }
+  let buttons =
+    dialogKeys(dialog)
+    |> List.filter(fun((key, _)) -> key != "↑↓")
+    |> List.reverse
+    |> List.map(fun((key, label)) ->
+      let colors = if key == "⏎" then traceActiveColors else secondary
+      PageButton { label = label, key = key, colors = colors, action = Some(key) })
+
+  let row = pageButtons(buttons, width)
+  if Cli.Tui.Text.styledWidth(row.text) <= width then
+    [ row ]
+  else
+    List.map(buttons, fun button -> pageButtons([ button ], width))
+
+
+/// Wrap only as far as the requested window when reading from the start.
+let traceTestWindow(
+  source: String,
+  width: Int64,
+  room: Int64,
+  scroll: Option<Int64>,
+  scrollBy: Int64,
+  moreBelow: String)
+  : (List<String> * Int64) =
+  let cols = max(4, width - 2)
+  let prefix =
+    match scroll with
+    | None -> source
+    | Some(at) -> String.first(source, (at + max(0, scrollBy) + room + 2) * (cols + 1))
+
+  let body =
+    prefix
+    |> String.splitOnNewline
+    |> List.map(fun line -> Cli.Tui.Text.wrapAtColumn(Cli.Tui.Text.stripSgr(line), cols))
+    |> List.flatten
+    |> List.dropWhile(fun line -> line == "")
+
+  let last = max(0, List.length(body) - room)
+  let current = min(last, Option.withDefault(scroll, last))
+  let start = max(0, min(last, current + scrollBy))
+  let lines =
+    body
+    |> List.drop(start)
+    |> List.take(room)
+    |> List.indexedMap(fun(i, line) ->
+      // Keep scroll indicators in the gutter so even a one-row window
+      // can show every character of the assertion.
+      let above = i == 0 && start > 0
+      let below = i == room - 1 && start < last
+      let lead =
+        if above && below then
+          "↕ "
+        else if above then
+          "↑ "
+        else if below then
+          moreBelow + " "
+        else
+          "  "
+
+      lead + line)
+
+  (lines, start)
+
+
+let traceTestBody(source: String, width: Int64, room: Int64): List<String> =
+  Tuple2.first(traceTestWindow(source, width, room, Some(0), 0, "…"))
+
+
+let traceTestPreview(
+  draft: TraceTestDraft,
+  width: Int64,
+  height: Int64,
+  scrollBy: Int64)
+  : (List<PanelLine> * Int64) =
+  let field = Cli.UI.TextField.renderInline(draft.name, width - 7)
+  let input = withShade(backgroundShade, "test " + field + " =", width)
+  let error =
+    if draft.error == "" then
+      []
+    else
+      wrapRow(width, draft.error)
+      |> List.take(max(1, height - 2))
+      |> List.map(fun line -> Cli.UI.Colors.error(line))
+
+  let room = max(0, height - List.length(error) - 1)
+  let (lines, start) = traceTestWindow(draft.body, width, room, draft.scroll, scrollBy, "↓")
+  (panelLines(List.flatten([ [ input ], lines, error ])), start)
+
+
+let savedTraceTestRows(picker: TraceTestPicker, width: Int64, height: Int64): List<PanelLine> =
+  let rows = max(1, min(height / 2, List.length(picker.names)))
+  let start = max(0, picker.selected - rows + 1)
+  let item(i: Int64, name: String): PanelLine =
+    let text =
+      if String.displayWidth(name) <= width - 2 then
+        name
+      else
+        "…" + String.reverse(Cli.Tui.Text.clipToWidth(String.reverse(name), width - 3))
+
+    if List.length(picker.names) == 1 then
+      PanelLine { text = text, links = [] }
+    else
+      let row =
+        if start + i == picker.selected then
+          withShade((traceColors).shade, "▸ " + Cli.UI.Colors.boldText(text), width)
+        else
+          Cli.Tui.Text.fitToWidth("  " + text, width)
+
+      panelLabel("", row, "", panelReference([], name, "test"))
+
+  let names =
+    picker.names
+    |> List.drop(start)
+    |> List.take(rows)
+    |> List.indexedMap(item)
+
+  let gap = if height - rows > 1 then [ "" ] else []
+  let room = height - rows - List.length(gap)
+  let body = traceTestBody(picker.body, width, room) |> List.map(Cli.UI.Colors.dimText)
+  List.concat(names, panelLines(List.concat(gap, body)))
+
+
+let traceTestDimensions(
+  dialog: Dialog,
+  region: Cli.UI.Layout.Region)
+  : (Int64 * Int64 * List<PanelLine> * List<PanelLine>) =
+  let cols = min(68, region.cols - 4)
+  let width = cols - 4
+  let buttons = traceTestButtons(dialog, width)
+  let available = region.rows - List.length(buttons) - 1
+  let padding = if available >= 7 then panelLines([ "" ]) else []
+  let height = min(12, available - 4 * List.length(padding))
+  (width, height, buttons, padding)
+
+
+let traceTestLayout(
+  dialog: Dialog,
+  region: Cli.UI.Layout.Region)
+  : (Cli.UI.Layout.Region * List<PanelLine>) =
+  let (width, height, buttons, padding) = traceTestDimensions(dialog, region)
+  let cols = width + 4
+  let preview =
+    match dialog with
+    | SavedTraceTests(picker) -> savedTraceTestRows(picker, width, height)
+    | AddTraceTest(draft) -> Tuple2.first(traceTestPreview(draft, width, height, 0))
+    | _ -> []
+
+  let title = dialogTitle(dialog)
+  let short =
+    match dialog with
+    | AddTraceTest(draft) -> "Add " + Text.shortIdText(draft.traceId)
+    | SavedTraceTests(picker) -> "Saved " + Text.shortIdText(picker.traceId)
+    | _ -> title
+
+  let hint =
+    match dialog with
+    | AddTraceTest(_) when width >= String.displayWidth(short) + 10 -> "↑↓ scroll"
+    | SavedTraceTests(picker) when List.length(picker.names) > 1 ->
+      if width >= String.displayWidth(short) + 10 then "↑↓ choose" else ""
+    | _ -> ""
+
+  let room = width - String.displayWidth(hint)
+  let label = if String.displayWidth(title) < room then title else short
+  let heading =
+    Cli.Tui.Text.fitToWidth(Cli.UI.Colors.boldText(label), room) + Cli.UI.Colors.dimText(hint)
+
+  let lines =
+    List.flatten([ padding, panelLines([ heading ]), padding, preview, padding, buttons, padding ])
+
+  let rows = List.length(lines)
+  let box =
+    { region with
+        left = region.left + (region.cols - cols) / 2
+        top = region.top + (region.rows - rows) / 2
+        cols = cols
+        rows = rows }
+
+  (box, lines)
+
+
+/// Reload the selected test so the preview includes edits made since the trace.
+let selectTraceTest(state: State, picker: TraceTestPicker, index: Int64): State =
+  let at = max(0, min(index, List.length(picker.names) - 1))
+  let body =
+    List.getAt(picker.names, at)
+    |> Option.andThen(LanguageTools.ProgramTypes.ItemLocation.parse)
+    |> Option.andThen(fun loc ->
+      // A hash alone loses the reference names saved for this binding.
+      let path = List.prepend(loc.modules, loc.owner)
+      (Packages.Query.searchExactMatch(state.branchId, path, loc.name)).tests
+      |> List.findFirst(fun test -> test.location == loc)
+      |> Option.map(fun test ->
+        let item = test.entity
+        let ctx =
+          { PrettyPrinter.ProgramTypes.Context.forModule(state.branchId, path) with
+              preferredLocation = Some(loc) }
+
+        let source =
+          PrettyPrinter.ProgramTypes.withBareNumbers(
+            ctx,
+            LanguageTools.ProgramTypes.PackageOp.AddTest(item))
+
+        let locals =
+          PrettyPrinter.ProgramTypes.nameSet(PrettyPrinter.ProgramTypes.boundNames(item.body))
+
+        let code =
+          PrettyPrinter.ProgramTypes.expr(
+            { source with width = 62, localNames = locals },
+            item.body)
+
+        match item.expectedError with
+        | None -> code
+        | Some(RuntimeError(message)) ->
+          code + "\n=> raises \"" + PrettyPrinter.escapeSpecialCharacters(message) + "\""))
+    |> Option.withDefault("That test is no longer available.")
+
+  askDialog(state, Dialog.SavedTraceTests({ picker with selected = at, body = body }))
+
+
+let showSavedTraceTests(
+  state: State,
+  traceId: String,
+  linked: List<String>,
+  names: List<String>,
+  draft: Option<TraceTestDraft>)
+  : State =
+  let picker =
+    TraceTestPicker
+      { traceId = traceId, linked = linked, names = names, selected = 0, body = "", draft = draft }
+
+  selectTraceTest(state, picker, 0)
+
+
+let previewTraceTest(state: State, run: Tracing.Trace): State =
+  let prepared =
+    Packages.TestFromTrace.generate(state.branchId, run)
+    |> Result.andThen(fun((root, body)) ->
+      let suggested = Packages.TestFromTrace.suggestedName(root, run.id)
+      Packages.Location.parseRelativeTo(Packages.moduleAt([]), suggested)
+      |> Result.andThen(fun loc ->
+        Packages.TestFromTrace.prepareBody(state.branchId, run.id, loc, body))
+      |> Result.map(fun test -> (suggested, test)))
+
+  match prepared with
+  | Error(why) ->
+    match Packages.TestFromTrace.savedTests(state.branchId, run.id) with
+    | [] -> showNotice(state, why, MessageKind.Refused)
+    | linked -> showSavedTraceTests(state, run.id, linked, linked, None)
+  | Ok((suggested, test)) ->
+    let names = Packages.TestFromTrace.matchingNames(test)
+    let name =
+      if List.contains(names, suggested) then
+        suggested + "Case" + display(List.length(names) + 1)
+      else
+        suggested
+
+    let draft =
+      TraceTestDraft
+        { traceId = run.id
+          name = Cli.UI.TextField.fromText(name)
+          body = test.body
+          scroll = Some(0)
+          shownTestNames = names
+          error = "" }
+
+    if List.isEmpty(names) then
+      askDialog(state, Dialog.AddTraceTest(draft))
+    else
+      showSavedTraceTests(state, run.id, test.linked, names, Some(draft))
+
+
+/// Run the same authoring checks as the command. Keep diagnostics in scrollback
+/// when the declaration or the test failed, and use the save result for the dialog.
+let saveTraceTest(state: State, draft: TraceTestDraft, name: String): State =
+  match Packages.TestFromTrace.prepare(classicState(state), draft.traceId, name) with
+  | Error(reason) ->
+    askDialog(state, Dialog.AddTraceTest({ draft with error = Cli.Tui.Text.stripSgr(reason) }))
+  | Ok(test) when test.body != draft.body ->
+    let changed =
+      { draft with
+          body = test.body
+          scroll = None
+          shownTestNames = []
+          error = "The trace changed. Review the new test and press Enter to save." }
+
+    askDialog(state, Dialog.AddTraceTest(changed))
+  | Ok(test) ->
+    let matches = Packages.TestFromTrace.matchingNames(test)
+    if List.any(matches, fun n -> Bool.not(List.contains(draft.shownTestNames, n))) then
+      showSavedTraceTests(
+        state,
+        draft.traceId,
+        test.linked,
+        matches,
+        Some({ draft with shownTestNames = matches }))
+    else
+      saveReviewedTest(state, draft, test)
+
+
+let saveReviewedTest(
+  state: State,
+  draft: TraceTestDraft,
+  test: Packages.TestFromTrace.PreparedTest)
+  : State =
+  let (outcome, output) =
+    captureOutputAnd(fun () -> Packages.TestFromTrace.savePrepared(classicState(state), test))
+
+  let refreshed(s: State): State = showTrace(refreshAfterCommand(s), draft.traceId)
+  let withDetails(): State =
+    onboardingLogged(state, List.append(String.splitOnNewline(String.trimEnd(output)), ""))
+
+  match outcome with
+  | Refused(reason) ->
+    askDialog(state, Dialog.AddTraceTest({ draft with error = Cli.Tui.Text.stripSgr(reason) }))
+  | SavedAsDraft(path, _) ->
+    showNotice(
+      refreshed(withDetails()),
+      $"Saved draft with a type error · {path}",
+      MessageKind.Failed)
+  | SavedButTestsFailed(path) ->
+    showNotice(refreshed(withDetails()), $"Added {path} but the test failed", MessageKind.Failed)
+  | Saved(path) -> showNotice(refreshed(state), "Added " + path, MessageKind.Succeeded)
+  | Unchanged(path) -> showNotice(state, path + " is unchanged", MessageKind.Refused)
+
+
+let traceTestKey(closed: State, draft: TraceTestDraft, press: Cli.UI.Widget.KeyPress): State =
+  let keep(next: TraceTestDraft): State = askDialog(closed, Dialog.AddTraceTest(next))
+  match press.key with
+  | Escape -> closed
+  | UpArrow | DownArrow ->
+    let (width, height, _, _) = traceTestDimensions(Dialog.AddTraceTest(draft), bodyRegionNow())
+    let scrollBy = if press.key == Cli.Stdin.Key.Key.UpArrow then -1 else 1
+    let (_, at) = traceTestPreview(draft, width, height, scrollBy)
+    keep({ draft with scroll = Some(at) })
+  | Enter ->
+    let name = String.trim(draft.name.text)
+    if name == "" then
+      keep({ draft with error = "Give the test a name." })
+    else
+      match Accepts.check(
+              "test",
+              Registry.acceptsTest(),
+              [ "from-trace", draft.traceId, name ]) with
+      | Some(why) -> keep({ draft with error = why })
+      | None -> saveTraceTest(closed, draft, name)
+  | _ ->
+    let name = Cli.UI.TextField.handleTextKey(draft.name, press) |> Option.withDefault(draft.name)
+    keep({ draft with name = name, error = "" })
+
+
+let savedTraceTestKey(
+  closed: State,
+  picker: TraceTestPicker,
+  press: Cli.UI.Widget.KeyPress)
+  : State =
+  match press.key with
+  | Escape -> closed
+  | UpArrow -> selectTraceTest(closed, picker, picker.selected - 1)
+  | DownArrow -> selectTraceTest(closed, picker, picker.selected + 1)
+  | Enter ->
+    let selected =
+      List.getAt(picker.names, picker.selected)
+      |> Option.andThen(fun name -> referenceAt(closed.branchId, String.split(name, ".")))
+
+    match selected with
+    | Some(ref) when ref.kind == "test" -> showItem(helpClosed(closed), ref)
+    | _ -> showNotice(closed, "That test is no longer available.", MessageKind.Refused)
+  | _ ->
+    match press.char, picker.draft with
+    | Some("a"), Some(draft) -> askDialog(closed, Dialog.AddTraceTest(draft))
+    | _ -> askDialog(closed, Dialog.SavedTraceTests(picker))
+
+
+let traceTestClick(
+  state: State,
+  dialog: Dialog,
+  region: Cli.UI.Layout.Region,
+  ev: Cli.Stdin.Mouse.Event)
+  : State =
+  let (box, lines) = traceTestLayout(dialog, region)
+  let target =
+    cellIn(box, ev)
+    |> Option.andThen(fun((row, col)) ->
+      List.getAt(lines, row)
+      |> Option.andThen(fun line ->
+        let plain = Cli.Tui.Text.stripSgr(line.text)
+        if col < 2 then
+          None
+        else
+          linkAt(line, Cli.Tui.Text.indexAtColumn(plain, col - 2))))
+
+  match target, dialog with
+  | Some(link), SavedTraceTests(picker) when link.kind == "test" ->
+    match List.findFirstIndex(picker.names, fun name -> name == link.name) with
+    | Some(at) -> selectTraceTest(state, picker, at)
+    | None -> state
+  | Some(link), _ ->
+    match link.name with
+    | "⏎" -> handleWorkspaceDialog(state, dialog, Cli.Stdin.Key.Key.Enter, noModifiers, None)
+    | "a" -> handleWorkspaceDialog(state, dialog, Cli.Stdin.Key.Key.A, noModifiers, Some("a"))
+    | "esc" -> handleWorkspaceDialog(state, dialog, Cli.Stdin.Key.Key.Escape, noModifiers, None)
+    | _ -> state
+  | _ -> state
