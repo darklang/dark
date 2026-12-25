@@ -137,6 +137,13 @@ type PanelFind =
     at: Int64 }
 
 
+/// Keep the full trace ID for actions even though the title shows a short ID.
+type TraceDetail =
+  { id: String
+    pinned: Bool
+    keys: List<(String * String)> }
+
+
 /// The right pane displays a workspace tab, a reviewed change or a commit page.
 type Peek =
   { /// Module path, owner first.
@@ -166,6 +173,8 @@ type Peek =
     /// Display line and full ID of each selectable trace, in keyboard order.
     traceRows: List<(Int64 * String)>
 
+    trace: Option<TraceDetail>
+
     /// Index of the selected list item, excluding headings and blank lines.
     picked: Int64 }
 
@@ -182,6 +191,7 @@ let newPage(modules: List<String>, name: String, kind: String, lines: List<Panel
       scroll = 0
       newestRun = ""
       traceRows = []
+      trace = None
       picked = 0 }
 
 
@@ -781,6 +791,8 @@ type BrowserSection =
 type BrowserPage =
   { section: BrowserSection
 
+    notice: String
+
     rows: List<BodyItem>
 
     matches: List<BodyItem>
@@ -816,12 +828,41 @@ type ConflictChoice =
   | Acknowledge
 
 
+type TraceTestDraft =
+  { traceId: String
+
+    name: Cli.UI.TextField.State
+
+    body: String
+
+    /// First visible source row. None opens a changed test at its assertion.
+    scroll: Option<Int64>
+
+    /// Tests the user already saw before choosing "Add another".
+    shownTestNames: List<String>
+
+    error: String }
+
+
+type TraceTestPicker =
+  { traceId: String
+    linked: List<String>
+    names: List<String>
+    selected: Int64
+    body: String
+    draft: Option<TraceTestDraft> }
+
+
 type Dialog =
   | BranchAction(BranchOperation, BranchChoice)
 
   | Resolve(String, String, ConflictChoice)
 
   | DeleteTrace(String)
+
+  | AddTraceTest(TraceTestDraft)
+
+  | SavedTraceTests(TraceTestPicker)
 
   /// Quit dark, from a sub-app (`the tour`) or from the workspace ("").
   | Quit(String)
@@ -970,6 +1011,8 @@ type RunRow =
   { /// The trace's id.
     id: String
 
+    pinned: Bool
+
     /// ✓ completed, ✗ failed or lost, … running or suspended.
     mark: String
 
@@ -1087,6 +1130,12 @@ type TestRun =
     ticks: Int64 }
 
 
+type TraceResume =
+  { traceId: String
+    branchId: Uuid
+    handle: Exec.Handle<(UInt8 * String)> }
+
+
 type State =
   { /// When Some, the multiline editor is open (authoring a fn body).
     editing: Option<EditingState>
@@ -1105,6 +1154,8 @@ type State =
     messageKind: MessageKind
 
     testRun: Option<TestRun>
+
+    traceResume: Option<TraceResume>
 
     /// The whole SCM picture, read once per transition rather than per surface.
     scmStatus: ScmStatus

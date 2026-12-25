@@ -32,6 +32,36 @@ test invalidResultKeepsValue =
   | _ -> Test.fail("Expected a script result error with the returned value")
 
 
+// The run can disappear between the CLI lookup and execution.
+test missingResumeCannotStartANewRun =
+  let recording = Tracing.Recording.Resume(Uuid.generate())
+  let branch = SCM.Branch.mainBranchId
+  let expr =
+    Cli.Eval.evaluateRawUnder(
+      None,
+      branch,
+      "42",
+      [],
+      Cli.Eval.Harmful.Halt,
+      recording)
+
+  let script =
+    Cli.Run.parseAndExecute(
+      None,
+      branch,
+      "resume.dark",
+      "42",
+      [],
+      Cli.Run.Options { allowHarmful = false },
+      recording)
+
+  match expr, script with
+  | Error(Runtime(Condition(a), _, _)), Error(Runtime(Condition(b), _, _)) ->
+    Test.all(
+      [ Test.expect(String.contains(a, "cannot resume"), a), Test.equal(b, a) ])
+  | _ -> Test.fail("Both eval and script must refuse a missing resume")
+
+
 module Eval =
   let evaluate(
     source: String)

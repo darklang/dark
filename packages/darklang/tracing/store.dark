@@ -9,6 +9,11 @@
 /// and write of them is a builtin.
 module Darklang.Tracing.Store
 
+/// Whether the HTTP recorder redacts a header or query parameter with this name.
+let isSecretName(name: String): Bool =
+  Builtin.tracesIsSecretName(name)
+
+
 /// Is this trace being recorded? Worth asking before reporting an empty result: with recording
 /// off, every query returns empty whatever ran.
 let enabled(): Bool =
@@ -39,12 +44,20 @@ let query(q: TraceQuery): TraceAnswer =
 /// The runs <param q> asks for, newest first. `list`, `listByFn`, `find`, `get` and
 /// `wentThrough` are the names callers use.
 let read(q: TraceQuery): List<Trace> =
-  (query(q)).runs
+  let answer = query(q)
+  match q with
+  | WentThrough(_, _, _) -> List.map(answer.functionRuns, fun run -> run.trace)
+  | _ -> answer.runs
 
 
 /// The most recent <param limit> traces, newest first.
 let list(limit: Int64): List<Trace> =
   read(TraceQuery.Newest(limit))
+
+
+/// Count from the newest run, including unreadable ones.
+let nthRunID(n: Int64, route: Option<String>): Option<String> =
+  (query(TraceQuery.NthRun(n, route))).ids |> List.head
 
 
 /// The most recent <param limit> traces that called <param fnName>.
@@ -61,6 +74,11 @@ let find(pattern: String, limit: Int64): List<Trace> =
 /// Full payload for one trace: its row, its inputs and its calls.
 let view(traceID: String): Option<TraceData> =
   (query(TraceQuery.Detail(traceID))).detail
+
+
+/// Includes calls even when their arguments or results cannot be read.
+let callOrdinals(traceID: String): List<(String * Int64)> =
+  (query(TraceQuery.CallOrdinals(traceID))).callOrdinals
 
 
 /// Read saved CLI input without loading the result.
@@ -113,8 +131,6 @@ let fnsOf(traceID: String): List<String> =
   fnsWithHashes(traceID) |> List.map(fun pair -> Tuple2.first(pair))
 
 
-/// The traces that went through <param fnName>, newest first. Answers at the shipped recording
-/// level: it reads the names-only index every recorded trace writes, not the call rows.
 /// Which package functions recent runs went through, and how many runs each, most first.
 ///
 /// The other direction from `wentThrough`: that one answers "show me the runs for this
@@ -176,12 +192,16 @@ type TimeInFn =
     slowestUs: Int64 }
 
 
-/// What each of the runs `wentThroughNamed` finds spent in that function, in the same order.
+/// Timings for the runs returned by `wentThroughNamed`, in the same order.
 let timeInNamed(branchId: Uuid, fnName: String, limit: Int64): List<TimeInFn> =
-  (query(TraceQuery.TimeIn(fnName, hashNamed(branchId, fnName), limit))).totals
-  |> List.map(fun row ->
-    let (traceId, calls, totalUs, slowestUs) = row
-    TimeInFn { traceId = traceId, calls = calls, totalUs = totalUs, slowestUs = slowestUs })
+  let hash = hashNamed(branchId, fnName)
+  (query(TraceQuery.WentThrough(fnName, hash, limit))).functionRuns
+  |> List.map(fun run ->
+    TimeInFn
+      { traceId = run.trace.id
+        calls = run.calls
+        totalUs = run.totalUs
+        slowestUs = run.slowestUs })
 
 
 /// One frame the replay walked. `parent` is "" at the entry. A loop's passes are the frames

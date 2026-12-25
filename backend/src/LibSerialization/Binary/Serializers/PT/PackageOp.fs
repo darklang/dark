@@ -133,6 +133,7 @@ module DocPart =
     | DocPart.ParameterName index ->
       w.Write(4uy)
       w.Write(index)
+    | DocPart.TestTraceId -> w.Write(5uy)
 
   let read (r : BinaryReader) : DocPart =
     match r.ReadByte() with
@@ -141,6 +142,7 @@ module DocPart =
     | 2uy -> DocPart.EnumCase(String.read r)
     | 3uy -> DocPart.Parameter(r.ReadInt32())
     | 4uy -> DocPart.ParameterName(r.ReadInt32())
+    | 5uy -> DocPart.TestTraceId
     | b -> raiseFormatError $"Invalid DocPart tag: {b}"
 
 

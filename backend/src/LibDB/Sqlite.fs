@@ -456,6 +456,37 @@ module Sql =
     timedSync q.store "sql.rows" (fun () -> Sql.execute rr q.props)
     |> unwrapDb q (fun err -> $"SQL query failed: {err}")
 
+  /// Count only matching rows that failed to decode. Stop after <param limit>
+  /// successful reads. A negative limit is unbounded, like SQLite LIMIT.
+  let chooseRows
+    (store : Store)
+    (sql : string)
+    (parameters : List<string * SqliteParameter>)
+    (limit : int64)
+    (matches : RowReader -> bool)
+    (decode : RowReader -> Option<'a>)
+    : List<'a> * int64 =
+    timedSync store "sql.rows" (fun () ->
+      try
+        use conn = connect store
+        use cmd = conn.CreateCommand()
+        cmd.CommandText <- sql
+        for name, param in parameters do
+          cmd.Parameters.AddWithValue(name, param.Value) |> ignore<SqliteParameter>
+        use reader = cmd.ExecuteReader()
+        let row = RowReader(reader)
+        let results = ResizeArray<'a>()
+        let mutable skipped = 0L
+        while (limit < 0L || int64 results.Count < limit) && reader.Read() do
+          if matches row then
+            match decode row with
+            | Some item -> results.Add item
+            | None -> skipped <- skipped + 1L
+        List.ofSeq results, skipped
+      with :? SqliteException as e ->
+        raiseIfStoreCondition store.path e
+        Exception.raiseInternal $"SQL query failed: {e}" [ "err", e ])
+
   let executeExists (q : SqlProps) : bool =
     match
       timedSync q.store "sql.exists" (fun () ->

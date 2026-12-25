@@ -82,23 +82,33 @@ val authority = "127.0.0.1:" + display(Net.Port.httpAlt)
 
 
 /// `Stdlib.Http.Request.make(...)` of these, as code: the request a test or a call hands a router.
-/// A body that is not empty is UTF-8 text.
 let requestExpression(
   method: String,
   url: String,
   headers: List<(String * String)>,
   body: String)
   : String =
+  requestWithBodyExpression(method, url, headers, textBodyExpression(body))
+
+
+let textBodyExpression(body: String): String =
+  if body == "" then
+    "Stdlib.Bytes.empty"
+  else
+    "Stdlib.Utf8.encode(" + literal(body) + ")"
+
+
+/// A recorded request may need to spell its body as bytes to preserve the exact input.
+let requestWithBodyExpression(
+  method: String,
+  url: String,
+  headers: List<(String * String)>,
+  bodyExpression: String)
+  : String =
   let headerList =
     headers
     |> List.map(fun((name, value)) -> "(" + literal(name) + ", " + literal(value) + ")")
     |> String.join(", ")
-
-  let bodyBytes =
-    if body == "" then
-      "Stdlib.Bytes.empty"
-    else
-      "Stdlib.Utf8.encode(" + literal(body) + ")"
 
   "Stdlib.Http.Request.make("
   + literal(method)
@@ -107,7 +117,7 @@ let requestExpression(
   + ", ["
   + headerList
   + "], "
-  + bodyBytes
+  + bodyExpression
   + ")"
 
 
@@ -134,6 +144,26 @@ let callExpression(
 let calledWith(source: String): Option<(String * String)> =
   match String.splitFirst(source, handleCall) with
   | Some((router, rest)) when String.endsWith(rest, ")") -> Some((router, String.dropLast(rest, 1)))
+  | _ -> None
+
+
+/// Read the literal URL and header names from a recorded request without running it.
+/// Old recordings contain the eval source, including any credentials passed to the CLI.
+let requestUrlAndHeaderNames(source: String): Option<(String * List<String>)> =
+  let headerName(pair: LanguageTools.WrittenTypes.Expr): Option<String> =
+    match pair with
+    | ETuple(_, EString(_, None, [StringText(_, name)], _, _), _, _, [], _, _) -> Some(name)
+    | _ -> None
+
+  match LanguageTools.Parser.Parse.initialParse(source) with
+  | Ok(SourceFile(file)) ->
+    match file.exprsToEval with
+    | [EApply(_, _, _, [_, EString(_, None, [StringText(_, url)], _, _), EList(_, pairs, _, _), _])] ->
+      pairs
+      |> List.map(fun((pair, _)) -> headerName(pair))
+      |> Option.combine
+      |> Option.map(fun names -> (url, names))
+    | _ -> None
   | _ -> None
 
 
@@ -182,12 +212,11 @@ let execute(state: AppState, args: List<String>): AppState =
         failed(state)
       | Some(_) ->
         let expr = callExpression(router, method, path, parsed.headers, parsed.body)
-        match Eval.evaluateValueUnder(
+        match Eval.evaluateValue(
                 state.accountID,
                 state.currentBranchId,
                 expr,
-                Eval.Harmful.Halt,
-                None) with
+                Eval.Harmful.Halt) with
         | Ok(response) ->
           printLines(responseLines(response))
           state

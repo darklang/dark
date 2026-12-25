@@ -108,6 +108,8 @@ let component(): Component.Component<State> =
         (fun state ->
            if Option.isSome(state.testRun) then
              Some(testsTickMs)
+           else if Option.isSome(state.traceResume) then
+             Some(resumeTickMs)
            else if state.ux == Ux.Tour && state.onboarding.ai.running then
              Some(aiTickMs)
            else if state.ux == Ux.Workspace && watchingProcesses(state) then
@@ -128,7 +130,7 @@ let component(): Component.Component<State> =
              None)
       onTick =
         (fun state ->
-           let state = testsTick(state)
+           let state = resumeTick(testsTick(state))
            // Poll the store about once a second while the spinner animates.
            let spinning =
              match state.testRun with
@@ -185,6 +187,7 @@ let initialStateFrom(
       message = ""
       messageKind = MessageKind.Succeeded
       testRun = None
+      traceResume = None
       scmStatus = scmStatusFrom(branchId, draft)
       repl = emptyRepl()
       ux = Ux.Workspace

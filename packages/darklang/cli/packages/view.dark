@@ -638,6 +638,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
             item.entity.hash,
             LanguageTools.ProgramTypes.ItemKind.Test)
 
+          TestFromTrace.originRows(branchId, name)
           sourceRows(highlighted) ])
   | At(Secret(name)) ->
     match LanguageTools.PackageManager.Secret.find(branchId, name)

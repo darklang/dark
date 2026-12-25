@@ -115,6 +115,23 @@ want "declare a trait" "the palette lists its actions"
 noRuntimeError
 close; wait
 
+set stty_init "rows 40 cols 160"
+spawn $exe
+want "Run code or a command" "the workspace for a trace"
+press "view SGate.T.draft\r"
+want "last run" "the function has a recorded call"
+press "\x14"
+want "Direct calls" "Ctrl+T opens its traces"
+press "\r"
+want "8123" "the trace shows the original answer"
+press "r"
+want "Resuming" "the trace stays open while resuming"
+want {Trace [a-f0-9]+ resumed} "resume finishes without a terminal hand-off"
+press "\033"
+want {Direct calls.*9172} "Escape returns to the list with the new answer"
+close; wait
+set stty_init ""
+
 # A command that takes the terminal leaves what it printed in the scrollback. `delete` asks first, so
 # it runs on the real terminal; its confirmation is still there once the workspace is back.
 spawn $exe

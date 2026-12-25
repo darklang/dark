@@ -676,13 +676,16 @@ let private searchKinds : List<string * string * PT.Search.EntityType> =
     "test", "package_tests", PT.Search.EntityType.Test
     "secret", "package_secrets", PT.Search.EntityType.Secret ]
 
-/// Whether the item at `l` has a doc comment matching <param pattern>.
+/// Prefer the name's own doc, even when it is empty. Two tests with identical
+/// bodies can have different descriptions, such as the trace each came from.
 ///
 /// Asked of the hashes whose description matches, rather than of the joined content row: the
 /// description sits after the definition in that row, so reading it read every item's whole
 /// definition, while `idx_{table}_description` holds just the hash and the description.
 let private describedAs (contentTable : string) (pattern : string) : string =
-  $"l.item_hash IN (SELECT d.hash FROM {contentTable} d WHERE d.description LIKE '%%' || {pattern} || '%%')"
+  $"CASE WHEN l.doc IS NOT NULL THEN l.doc LIKE '%%' || {pattern} || '%%'
+         ELSE l.item_hash IN (SELECT d.hash FROM {contentTable} d
+                              WHERE d.description LIKE '%%' || {pattern} || '%%') END"
 
 /// The live rows any of <param conditions> picks (each a condition on `locations l`, picking rows
 /// no other one does), ranked per name for <param branch>: by kind, then by name.
@@ -888,6 +891,7 @@ let private viewRows
   // more characters, the query also matches doc comments.
   let tokens = tokenizeQuery query.text
   let useTokenSearch = (not query.exactMatch) && (List.length tokens > 1)
+  let searchDocs = not query.exactMatch && (useTokenSearch || query.text.Length > 2)
 
   // Ignore short filler tokens in multi-token searches, unless every token is short.
   let matchTokens =
@@ -913,7 +917,7 @@ let private viewRows
         "l.name = @searchText"
     else if isQualified then
       $"{ItemLocation.qualifiedNameSql} LIKE '%%' || @searchText || '%%'"
-    else if String.length query.text > 2 then
+    else if searchDocs then
       let described = describedAs contentTable "@searchText"
       $"({ItemLocation.qualifiedNameSql} LIKE '%%' || @searchText || '%%'
         OR {described})"
@@ -980,10 +984,23 @@ let private viewRows
         + $"  AND {nameCondition contentTable}\n")
       |> String.concat "UNION ALL\n"
 
+    // Resolve the branch's whole-item docs once, before filtering on any token.
+    let docColumn, docJoin =
+      if searchDocs then
+        let docs = Layers.view "@" Layers.docs
+        ", doc.text AS doc",
+        $"LEFT JOIN ({docs}
+                     SELECT owner, modules, name, item_kind, text FROM visible
+                     WHERE kind = 'item' AND within = '') doc
+            ON doc.owner = l.owner AND doc.modules = l.modules AND doc.name = l.name
+           AND doc.item_kind = l.item_type"
+      else
+        "", ""
+
     overVisible ""
     + ",\n  found AS MATERIALIZED (\n"
-    + "    SELECT l.item_type, l.item_hash, l.owner, l.modules, l.name\n"
-    + "    FROM visible l\n"
+    + $"    SELECT l.item_type, l.item_hash, l.owner, l.modules, l.name{docColumn}\n"
+    + $"    FROM visible l {docJoin}\n"
     + "    WHERE l.item_hash <> ''\n"
     + $"      AND l.item_type IN ({itemTypes})\n"
     + $"      AND ({locationCondition}))\n"

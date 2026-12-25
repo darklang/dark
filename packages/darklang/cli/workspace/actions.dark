@@ -29,6 +29,12 @@ let dialogTitle(dialog: Dialog): String =
     | KeepTheirs -> $"Keep their version of {name}?"
     | Acknowledge -> $"Accept the current resolution for {name}?"
   | DeleteTrace(id) -> $"Permanently delete trace {Text.shortIdText(id)}?"
+  | AddTraceTest(draft) -> $"Add test from trace {Text.shortIdText(draft.traceId)}"
+  | SavedTraceTests(picker) ->
+    match List.getAt(picker.names, picker.selected) with
+    | Some(name) when List.contains(picker.linked, name) ->
+      $"Saved from trace {Text.shortIdText(picker.traceId)}"
+    | _ -> "Same test body"
   | Quit("") -> "Quit dark?"
   | Quit(from) -> $"Quit dark, or just leave {from}?"
 
@@ -38,6 +44,11 @@ let dialogKeys(dialog: Dialog): List<(String * String)> =
   match dialog with
   | Quit("") -> [ ("y", "quit dark"), ("esc", "stay") ]
   | Quit(_) -> [ ("y", "quit dark"), ("w", "back to the workspace"), ("esc", "stay") ]
+  | AddTraceTest(_) -> [ ("⏎", "save test"), ("esc", "cancel") ]
+  | SavedTraceTests(picker) ->
+    let choose = if List.length(picker.names) > 1 then [ ("↑↓", "choose") ] else []
+    let add = if Option.isSome(picker.draft) then [ ("a", "add another") ] else []
+    List.flatten([ choose, [ ("⏎", "open test") ], add, [ ("esc", "cancel") ] ])
   | _ -> [ ("y", "confirm"), ("esc", "cancel") ]
 
 
@@ -69,21 +80,31 @@ let quitAnswered(state: State, from: String, ch: Option<String>): Step =
 
 
 let renderDialog(dialog: Dialog, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let width = max(1, region.cols - 4)
-  let title = wrapRow(width, dialogTitle(dialog))
-  let action =
-    "  "
-    + (dialogKeys(dialog)
-       |> List.map(fun((k, what)) -> k + " " + what)
-       |> String.join("    "))
+  match dialog with
+  | AddTraceTest(_) | SavedTraceTests(_) ->
+    let (box, lines) = traceTestLayout(dialog, region)
+    shadedBlock(box, traceDialogShade, List.map(lines, fun line -> "  " + line.text))
+  | _ ->
+    let title = wrapRow(max(1, region.cols - 4), dialogTitle(dialog))
+    let action =
+      "  "
+      + (dialogKeys(dialog)
+         |> List.map(fun((k, what)) -> k + " " + what)
+         |> String.join("    "))
 
-  let rows = min(region.rows, List.length(title) + 3)
-  let box = { region with top = region.top + (region.rows - rows) / 2, rows = rows }
-  shadedBlock(
-    box,
-    panelShade,
-    List.flatten(
-      [ [ "" ], title |> List.map(fun line -> "  " + Cli.UI.Colors.boldText(line)), [ action ] ]))
+    let rows = min(region.rows, List.length(title) + 3)
+    let box = { region with top = region.top + (region.rows - rows) / 2, rows = rows }
+    shadedBlock(
+      box,
+      panelShade,
+      List.flatten(
+        [ [ "" ], title |> List.map(fun line -> "  " + Cli.UI.Colors.boldText(line)), [ action ] ]))
+
+
+let refreshAfterCommand(state: State): State =
+  let workspace = state.onboarding.workspace
+  let cleared = withWorkspace(state, { workspace with pool = [], poolFor = "", hits = [] })
+  treeReloaded(frontRebuilt(reviewRefreshed(forceScmRefresh(cleared))))
 
 
 /// Use the same validation and branch switching as a command typed at the prompt.
@@ -107,14 +128,7 @@ let commandAction(state: State, command: String, args: List<String>): (State * U
     else
       branchSwitched(logged, ran.currentBranchId, SCM.PackageOps.branchName(ran.currentBranchId))
 
-  let next =
-    if ok then
-      let workspace = moved.onboarding.workspace
-      let cleared = withWorkspace(moved, { workspace with pool = [], poolFor = "", hits = [] })
-      treeReloaded(frontRebuilt(reviewRefreshed(forceScmRefresh(cleared))))
-    else
-      moved
-
+  let next = if ok then refreshAfterCommand(moved) else moved
   (showNotice(next, note, if ok then MessageKind.Succeeded else MessageKind.Failed), ran.exitCode)
 
 
@@ -222,6 +236,9 @@ let handleWorkspaceDialog(
   : State =
   let closed = withWorkspace(state, { state.onboarding.workspace with dialog = None })
   match dialog with
+  | SavedTraceTests(picker) ->
+    savedTraceTestKey(closed, picker, Cli.UI.Widget.press(key, modifiers, ch))
+  | AddTraceTest(draft) -> traceTestKey(closed, draft, Cli.UI.Widget.press(key, modifiers, ch))
   | _ when ch != Some("y") && ch != Some("Y") -> closed
   | BranchAction(op, branch) -> branchConfirmed(closed, op, branch)
   | DeleteTrace(id) -> traceDeleted(closed, id)
@@ -261,13 +278,61 @@ let secretAction(state: State, name: String, action: String): Step =
   | _ -> Step.Continue(state)
 
 
+val resumeTickMs = 250
+
+
+let startTraceResume(state: State, id: String): State =
+  let app = classicState(state)
+  let handle =
+    Exec.spawn(fun () -> captureOutputAnd(fun () -> (TraceVerbs.resume(app, id)).exitCode))
+
+  let run = TraceResume { traceId = id, branchId = state.branchId, handle = handle }
+  { state with traceResume = Some(run), message = "" }
+
+
+/// Resume updates the existing trace, so the newest-ID check won't see the change.
+let refreshTraceDetail(state: State, id: String): State =
+  let workspace = state.onboarding.workspace
+  match workspace.help, traceDetailShown(state) with
+  | Some(was), Some(detail) when detail.id == id ->
+    let page = traceForPanel(state, id)
+    let scroll = panelScroll(was.scroll, List.length(page.lines), 0)
+    let next = { page with modules = was.modules, picked = was.picked, scroll = scroll }
+    withWorkspace(state, { workspace with help = Some(next) })
+  | _ -> state
+
+
+let resumeTick(state: State): State =
+  match state.traceResume with
+  | None -> state
+  | Some(run) ->
+    let ended = { state with traceResume = None }
+    match backgroundResult(run.handle) with
+    | Running -> state
+    | _ when run.branchId != state.branchId -> ended
+    | Stopped ->
+      showNotice(refreshTraceDetail(ended, run.traceId), "Trace resume stopped", MessageKind.Failed)
+    | Finished((code, output)) ->
+      let logged = commandOutputLogged(ended, output)
+      let next = refreshTraceDetail(panelRelaid(logged), run.traceId)
+      let trace = "Trace " + Text.shortIdText(run.traceId)
+      if code == 0 then
+        showNotice(next, trace + " resumed", MessageKind.Succeeded)
+      else
+        showNotice(next, trace + " failed. See the prompt for details.", MessageKind.Failed)
+
+
 let traceAction(state: State, id: String, action: String): Step =
   match TraceVerbs.find(id) with
   | Error(why) -> Step.Continue(showNotice(state, why, MessageKind.Refused))
+  | Ok(run) when traceResuming(state, run.id) -> Step.Continue(state)
+  | Ok(_) when action == "r" && Option.isSome(state.traceResume) ->
+    Step.Continue(showNotice(state, "Already resuming a trace.", MessageKind.Refused))
   | Ok(run) ->
     match action with
+    | "t" -> Step.Continue(previewTraceTest(state, run))
     | "x" -> Step.Continue(askDialog(state, Dialog.DeleteTrace(run.id)))
-    | "r" -> Step.Launch(state, "traces resume " + run.id)
+    | "r" when traceCanResume(run) -> Step.Continue(startTraceResume(state, run.id))
     | "p" ->
       let wanted = Bool.not(run.pinned)
       if Tracing.Store.setPinned(run.id, wanted) then

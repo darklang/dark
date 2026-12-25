@@ -417,224 +417,106 @@ let isPassed(outcome: Outcome): Bool =
 val addUsage = "Usage: test add <location> <body> | <source-file> | - [--description <text>]"
 
 
-/// Print why `test add` saved nothing, with its usage, and fail the command.
-let addFailed(state: AppState, message: String): AppState =
+/// Report a refused test definition with the command's usage.
+let refuseTestAdd(message: String): SaveOutcome =
   printError(message)
   Stderr.usage(addUsage)
-  failed(state)
+  SaveOutcome.Refused(message)
 
 
-/// `test add`: author one test at <param locationStr>. <param definition> is
-/// the body alone (`Foo.double 4 |> Stdlib.Test.equal 8`) or a whole
-/// declaration, `test name = ...` with an optional doc comment, which is what
-/// a file or stdin usually holds.
-let addTest(
-  state: AppState,
-  locationStr: String,
+type DefinitionError =
+  | Syntax(diagnostic: String)
+  | Invalid(message: String)
+
+
+/// Reject partial parses before resolving or saving a test.
+let parseDefinition(
+  location: LanguageTools.ProgramTypes.ItemLocation,
   definition: String,
   description: Option<String>)
-  : AppState =
-  match Location.parseFrom(
-          state.currentBranchId,
-          state.packageData.currentLocation,
-          locationStr) with
-  | Error(msg) -> addFailed(state, $"Invalid location: {msg}")
-  | Ok(location) ->
-    let trimmed = String.trim(definition)
-    let isFullDeclaration = String.startsWith(codeAfterComments(definition), "test ")
-    let fullSource =
-      if isFullDeclaration then definition else $"test {location.name} = {definition}"
+  : Result<LanguageTools.WrittenTypes.TestDeclaration.TestDeclaration, DefinitionError> =
+  let fullSource =
+    if String.startsWith(codeAfterComments(definition), "test ") then
+      definition
+    else
+      $"test {location.name} = {definition}"
 
-    let (tree, diagnostics) =
-      LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, fullSource)
+  let (tree, diagnostics) =
+    LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, fullSource)
 
-    match tree with
-    | None -> addFailed(state, "Failed to parse the test")
-    | Some(SourceFile(sourceFile)) ->
-      // The parser may recover a tree after errors; do not save it.
-      if Errors.reportParseErrors(fullSource, diagnostics) then
-        failed(state)
-      else
-        match sourceFile.declarations with
-        | [Test(written)] ->
-          let written =
-            { written with description = Option.withDefault(description, written.description) }
-
-          if written.name.name != location.name then
-            addFailed(
-              state,
-              $"Test name `{written.name.name}` does not match target `{location.name}`")
-          else
-            saveAuthored(
-              state,
-              location,
-              LanguageTools.ProgramTypes.ItemKind.Test,
-              "test",
-              0,
-              fun ctx ->
-                let (packageTest, unresolvedNames) =
-                  LanguageTools.WrittenTypesToProgramTypes.TestDeclaration.toTestPT(ctx, written)
-
-                // Tests use the test instance policy, with no extra restriction of
-                // their own.
-                let ops =
-                  [ LanguageTools.ProgramTypes.PackageOp.AddTest(packageTest)
-                    LanguageTools.ProgramTypes.PackageOp.SetName(
-                      location,
-                      LanguageTools.ProgramTypes.Reference.PackageTest(packageTest.hash),
-                      None) ]
-
-                Some((ops, packageTest.hash, unresolvedNames)))
-        | _ -> addFailed(state, "Expected exactly one test declaration")
-
-
-/// The router <param trace> went to and the request it was handed, as code: a served request,
-/// or a `dark request`, whose source is that call. `None` for any other run.
-let routerRequest(branchId: Uuid, trace: Tracing.Trace): Option<Result<(String * String), String>> =
-  let short = Text.shortIdText(trace.id)
-  match trace.scriptOrEvalInput with
-  | Some(Eval(source, _)) -> Http.Request.calledWith(source) |> Option.map(fun r -> Ok(r))
-  | Some(Script(_, _, _, _)) -> None
-  | None ->
-    match Tracing.rootFn(branchId, trace), trace.input with
-    | Some(router), DRecord(_, _, _, fields) ->
-      let headers =
-        match Dict.get(fields, "headers") with
-        | Some(DList(_, pairs)) ->
-          pairs
-          |> List.filterMap(fun pair ->
-            match pair with
-            | DTuple(DString(k), DString(v), []) -> Some((k, v))
-            | _ -> None)
-        | _ -> []
-
-      match Dict.get(fields, "method"), Dict.get(fields, "url"), Dict.get(fields, "body") with
-      | Some(DString(method)), Some(DString(url)), Some(DBytes(body)) ->
-        match Utf8.decode(body) with
-        | Ok(text) -> Some(Ok((router, Http.Request.requestExpression(method, url, headers, text))))
-        | Error(_) -> Some(Error($"{short} was sent a body that is not text"))
-      | _ -> Some(Error($"{short} has no request to send again"))
-    | None, _ -> Some(Error($"{short} was a served request whose router is gone"))
-    | _ -> None
-
-
-/// The test `test from-trace` writes for a request <param router> answered: the same request,
-/// expected to get the same status and body. A router with effects is refused, as an impure
-/// `eval` is.
-let testFromRequest(
-  branchId: Uuid,
-  trace: Tracing.Trace,
-  router: String,
-  request: String)
-  : Result<String, String> =
-  let short = Text.shortIdText(trace.id)
-  let effects =
-    match LanguageTools.ProgramTypes.ItemLocation.parse(router) with
-    | Some(location) ->
-      match LanguageTools.PackageManager.Function.find(branchId, location) with
-      | Some(hash) ->
-        let (names, _) = Effects.namesOf(LanguageTools.ProgramTypes.hashToString(hash))
-        Effects.without(names, [ "raise" ])
-      | None -> []
-    | None -> []
-
-  match trace.status, trace.result, effects with
-  | Done, Some(DRecord(_, _, _, fields)), [] ->
-    match Dict.get(fields, "statusCode"), Dict.get(fields, "body") with
-    | Some(DInt64(status)), Some(DBytes(body)) ->
-      match Utf8.decode(body) with
-      | Ok(text) ->
-        Ok(
-          $"\n  let response = {router}({request})\n  (response.statusCode, Stdlib.Utf8.decodeWithReplacement(response.body))\n  |> Stdlib.Test.equal(({display(status)}, {Http.Request.literal(text)}))")
-      | Error(_) -> Error($"{short} answered a body that is not text")
-    | _ -> Error($"{short} answered something that is not a response")
-  | _, _, [first, ...] ->
-    Error($"{router} has effects ({first} first), so a test of it would have them again")
-  | Done, _, [] -> Error($"{short} answered nothing to check")
-  | status, _, [] ->
-    Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
-
-
-/// The body of the test `test from-trace` writes for <param trace>. The trace has to be an `eval`
-/// of one line that finished, made no impure call and answered a value with a literal form; the
-/// test is that line, expected to answer the same again.
-let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<String, String> =
-  let short = Text.shortIdText(trace.id)
-  let effects =
-    match Tracing.Store.view(trace.id) with
-    | Some(data) ->
-      data.functionCalls |> List.filter(fun c -> c.ord >= 0 && c.fnName != TraceVerbs.logBuiltin)
-    | None -> []
-
-  match trace.scriptOrEvalInput, trace.status, trace.result with
-  | Some(Eval(source, _)), Done, Some(answer) ->
-    match effects with
-    | [first, ...] ->
+  match tree with
+  | None -> Error(DefinitionError.Invalid("Failed to parse the test"))
+  | Some(_) when Bool.not(List.isEmpty(diagnostics)) ->
+    Error(DefinitionError.Syntax(Stderr.diagnostic(fullSource, diagnostics)))
+  | Some(SourceFile(sourceFile)) ->
+    match sourceFile.declarations with
+    | [Test(written)] when written.name.name == location.name ->
+      Ok({ written with description = Option.withDefault(description, written.description) })
+    | [Test(written)] ->
       Error(
-        $"{short} made impure calls ({first.fnName} first), so a test of it would make them again")
-    | [] ->
-      if String.contains(String.trim(source), "\n") then
-        Error($"{short} evaluated more than one line; a test takes one call")
-      else
-        match LanguageTools.RuntimeTypesToProgramTypes.dvalToExpr(branchId, answer) with
-        | Error(why) -> Error($"{short} answered a value with no literal form: {why}")
-        | Ok(expr) ->
-          let expected =
-            PrettyPrinter.ProgramTypes.expr(
-              PrettyPrinter.ProgramTypes.Context.forBranch(branchId),
-              expr)
-
-          Ok($"({String.trim(source)}) |> Stdlib.Test.equal({expected})")
-  | Some(Eval(_, _)), Done, None -> Error($"{short} answered nothing to check")
-  | Some(Eval(_, _)), status, _ ->
-    Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
-  | Some(Script(_, _, _, _)), _, _ ->
-    Error($"{short} ran a script; a test is made from an `eval` of one call")
-  | None, _, _ -> Error($"{short} was a served request with no router to call")
+        DefinitionError.Invalid(
+          $"Test name `{written.name.name}` does not match target `{location.name}`"))
+    | _ -> Error(DefinitionError.Invalid("Expected exactly one test declaration"))
 
 
-/// `test from-trace <id> <name>`: one trace, as a test called <param name>.
-let addFromTrace(state: AppState, ref: String, name: String): AppState =
-  let found =
-    Location.parseFrom(state.currentBranchId, state.packageData.currentLocation, name)
-    |> Result.mapError(fun msg -> $"Invalid location: {msg}")
-    |> Result.andThen(fun location ->
-      match Rename.referenceAt(state.currentBranchId, location) with
-      | Some(_) ->
-        let shown = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
-        Error($"{shown} already names something; pick another name")
-      | None -> TraceVerbs.find(ref))
-    |> Result.andThen(fun trace ->
-      let made =
-        match routerRequest(state.currentBranchId, trace) with
-        | Some(Ok((router, request))) ->
-          testFromRequest(state.currentBranchId, trace, router, request)
-        | Some(Error(e)) -> Error(e)
-        | None -> testFromTrace(state.currentBranchId, trace)
+let testOps(
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  test: LanguageTools.ProgramTypes.PackageTest.PackageTest)
+  : List<LanguageTools.ProgramTypes.PackageOp> =
+  [ LanguageTools.ProgramTypes.PackageOp.AddTest(test)
+    LanguageTools.ProgramTypes.PackageOp.SetName(
+      location,
+      LanguageTools.ProgramTypes.Reference.PackageTest(test.hash),
+      None) ]
 
-      made |> Result.map(fun t -> (trace, t)))
 
-  match found with
-  | Error(e) ->
-    printError(e)
-    failed(state)
-  | Ok((trace, body)) -> addTest(state, name, body, Some($"From trace {trace.id}."))
+let addTest(
+  state: AppState,
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  definition: String,
+  description: Option<String>)
+  : SaveOutcome =
+  match parseDefinition(location, definition, description) with
+  | Error(Syntax(diagnostic)) ->
+    printErrorLine(diagnostic)
+    SaveOutcome.Refused(diagnostic)
+  | Error(Invalid(reason)) -> refuseTestAdd(reason)
+  | Ok(written) ->
+    saveAuthoredWithOutcome(
+      state,
+      location,
+      LanguageTools.ProgramTypes.ItemKind.Test,
+      "test",
+      0,
+      fun ctx ->
+        let (test, unresolved) =
+          LanguageTools.WrittenTypesToProgramTypes.TestDeclaration.toTestPT(ctx, written)
+
+        Ok((testOps(location, test), test.hash, unresolved)))
 
 
 let execute(state: AppState, args: List<String>): AppState =
   match args with
-  | ["add"] -> addFailed(state, "test add needs a location and a body")
-  | ["add", location, ...definitionParts] ->
-    match definitionAndDescription(definitionParts) with
-    | Error(message) -> addFailed(state, message)
-    | Ok((definition, description)) ->
-      if String.isEmpty(String.trim(definition)) then
-        addFailed(state, "test add needs a body after the location")
-      else
-        addTest(state, location, definition, description)
+  | ["add"] -> afterSave(state, refuseTestAdd("test add needs a location and a body"))
+  | ["add", name, ...definitionParts] ->
+    let outcome =
+      match definitionAndDescription(definitionParts) with
+      | Error(message) -> refuseTestAdd(message)
+      | Ok((definition, description)) ->
+        if String.isEmpty(String.trim(definition)) then
+          refuseTestAdd("test add needs a body after the location")
+        else
+          match Location.parseFrom(
+                  state.currentBranchId,
+                  state.packageData.currentLocation,
+                  name) with
+          | Error(msg) -> refuseTestAdd($"Invalid location: {msg}")
+          | Ok(location) -> addTest(state, location, definition, description)
+
+    afterSave(state, outcome)
   | ["from-trace", ref, name] ->
     match References.read([ ref ]) with
-    | Ok([id]) -> addFromTrace(state, id, name)
+    | Ok([id]) -> afterSave(state, TestFromTrace.save(state, id, name))
     | Ok([]) ->
       printError("test from-trace was handed no trace id")
       failed(state)
@@ -1227,17 +1109,17 @@ val touchedLimit = 50
 
 
 /// After a save of <param changed>: run the tests it touches the way `test run` does, failures
-/// first, and end with one line saying how they went. Nothing when it touches none.
+/// first. Report how they went and return the number of failures from this run.
 let runTouched(
   branchId: Uuid,
   changed: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)>)
-  : Unit =
+  : Int64 =
   match touching(branchId, changed) with
-  | Error(_) -> ()
-  | Ok([]) -> ()
+  | Error(_) | Ok([]) -> 0
   | Ok(tests) when List.length(tests) > touchedLimit ->
     let count = display(List.length(tests))
     printLine(Cli.UI.Colors.hint($"  {count} tests use this; `dark test run` runs them"))
+    0
   | Ok(tests) ->
     let options = { defaultRunOptions() with brief = true }
     let (counts, _) =
@@ -1248,6 +1130,8 @@ let runTouched(
     printLine(
       Cli.UI.Colors.boldText(
         $"{total}: {display(counts.passed)} passed, {display(counts.failed)} failed"))
+
+    counts.failed
 
 
 let runTestsInRun(
@@ -1570,7 +1454,10 @@ let help(_state: AppState): String =
     "An `eval` of one line that made no impure call becomes a test of that line,"
     "expecting the answer it gave. A request a router with no effects answered,"
     "served or sent with `request`, becomes a test sending it the same request and"
-    "expecting the same status and body. The name is relative to where you are, like `fn`."
+    "expecting the same status and body. Requests with credential headers or"
+    "query parameters are refused. Before saving, the CLI checks that the"
+    "test is still pure. Calls resolve as in eval, even if the destination module"
+    "defines the same names. The test name is relative to where you are, like `fn`."
     "`-` reads the trace id from stdin, the first word of its line." ]
   |> String.join("\n")
 

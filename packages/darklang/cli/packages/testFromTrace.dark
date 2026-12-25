@@ -1,0 +1,385 @@
+/// Generate a test from a recorded run and find the tests already saved from it.
+module Darklang.Cli.Packages.TestFromTrace
+
+/// A redacted request can change the router's answer. Refuse it before building a preview.
+let checkRequestCredentials(url: String, headers: List<String>): Result<Unit, String> =
+  match Url.parseLenient(url) with
+  | Error(_) -> Error("Cannot check the recorded request URL for credentials.")
+  | Ok(parsed) ->
+    if
+      Option.isSome(parsed.userinfo)
+      || List.any(headers, Tracing.Store.isSecretName)
+      || List.any(Url.queryParams(parsed), fun((name, _)) -> Tracing.Store.isSecretName(name))
+    then
+      Error("This request has credential fields. Record a request without them to make a test.")
+    else
+      Ok()
+
+
+/// Dark strings normalize to NFC. Use a byte literal list when that changes the wire bytes.
+let bodyExpression(body: Bytes): Option<String> =
+  match Utf8.decode(body) with
+  | Error(_) -> None
+  | Ok(text) when Utf8.encode(text) == body -> Some(Http.Request.textBodyExpression(text))
+  | Ok(_) ->
+    let bytes =
+      Bytes.toList(body)
+      |> List.map(fun b -> display(b) + "u8")
+      |> String.join(", ")
+
+    Some("Stdlib.Bytes.fromList([" + bytes + "])")
+
+
+/// The router <param trace> went to and the request it was handed, as code: a served request,
+/// or a `dark request`, whose source is that call. `None` for any other run.
+let routerRequest(branchId: Uuid, trace: Tracing.Trace): Option<Result<(String * String), String>> =
+  let short = Text.shortIdText(trace.id)
+  match trace.scriptOrEvalInput with
+  | Some(Eval(source, _)) ->
+    Http.Request.calledWith(source)
+    |> Option.map(fun((router, request)) ->
+      match Http.Request.requestUrlAndHeaderNames(request) with
+      | None -> Error("Cannot check the recorded request for credentials.")
+      | Some((url, names)) ->
+        checkRequestCredentials(url, names) |> Result.map(fun () -> (router, request)))
+  | Some(Script(_, _, _, _)) -> None
+  | None ->
+    match Tracing.rootFn(branchId, trace), trace.input with
+    | Some(router), DRecord(_, _, _, fields) ->
+      let headers =
+        match Dict.get(fields, "headers") with
+        | Some(DList(_, pairs)) ->
+          pairs
+          |> List.filterMap(fun pair ->
+            match pair with
+            | DTuple(DString(k), DString(v), []) -> Some((k, v))
+            | _ -> None)
+        | _ -> []
+
+      match Dict.get(fields, "method"), Dict.get(fields, "url"), Dict.get(fields, "body") with
+      | Some(DString(method)), Some(DString(url)), Some(DBytes(body)) ->
+        Some(
+          checkRequestCredentials(url, List.map(headers, Tuple2.first))
+          |> Result.andThen(fun () ->
+            match bodyExpression(body) with
+            | Some(code) ->
+              Ok((router, Http.Request.requestWithBodyExpression(method, url, headers, code)))
+            | None -> Error($"{short} was sent a body that is not text")))
+      | _ -> Some(Error($"{short} has no request to send again"))
+    | None, _ -> Some(Error($"{short} was a served request whose router is gone"))
+    | _ -> None
+
+
+/// The test `test from-trace` writes for a request <param router> answered: the same request,
+/// expected to get the same status and body. A router with effects is refused, as an impure
+/// `eval` is.
+let fromRequest(
+  branchId: Uuid,
+  trace: Tracing.Trace,
+  router: String,
+  request: String)
+  : Result<String, String> =
+  let short = Text.shortIdText(trace.id)
+  let effects =
+    match LanguageTools.ProgramTypes.ItemLocation.parse(router) with
+    | Some(location) ->
+      match LanguageTools.PackageManager.Function.find(branchId, location) with
+      | Some(hash) ->
+        let (names, _) = Effects.namesOf(LanguageTools.ProgramTypes.hashToString(hash))
+        Effects.without(names, [ "raise" ])
+      | None -> []
+    | None -> []
+
+  match trace.status, trace.result, effects with
+  | Done, Some(DRecord(_, _, _, fields)), [] ->
+    match Dict.get(fields, "statusCode"), Dict.get(fields, "body") with
+    | Some(DInt64(status)), Some(DBytes(body)) ->
+      match bodyExpression(body) with
+      | Some(expected) ->
+        Ok(
+          $"\n  let response = {router}({request})\n  (response.statusCode, response.body)\n  |> Stdlib.Test.equal(({display(status)}, {expected}))")
+      | None -> Error($"{short} answered a body that is not text")
+    | _ -> Error($"{short} answered something that is not a response")
+  | _, _, [first, ...] ->
+    Error($"{router} has effects ({first} first), so a test of it would have them again")
+  | Done, _, [] -> Error($"{short} answered nothing to check")
+  | status, _, [] ->
+    Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
+
+
+/// The body of the test `test from-trace` writes for <param trace>. The trace has to be an `eval`
+/// of one line that finished, made no impure call and answered a value with a literal form; the
+/// test is that line, expected to answer the same again.
+let fromEval(branchId: Uuid, trace: Tracing.Trace): Result<String, String> =
+  let short = Text.shortIdText(trace.id)
+  match trace.scriptOrEvalInput, trace.status, trace.result with
+  | Some(Eval(source, _)), Done, Some(answer) ->
+    match Tracing.Store.callOrdinals(trace.id)
+          |> List.findFirst(fun((name, _)) -> name != TraceVerbs.logBuiltin) with
+    | Some((_, ord)) when ord < 0 ->
+      Error($"{short} has an incomplete log, so its effects cannot be checked")
+    | Some((first, _)) ->
+      Error($"{short} made impure calls ({first} first), so a test of it would make them again")
+    | None ->
+      if String.contains(String.trim(source), "\n") then
+        Error($"{short} evaluated more than one line; a test takes one call")
+      else
+        match LanguageTools.RuntimeTypesToProgramTypes.dvalToExpr(branchId, answer) with
+        | Error(why) -> Error($"{short} answered a value with no literal form: {why}")
+        | Ok(expr) ->
+          let expected =
+            PrettyPrinter.ProgramTypes.expr(
+              PrettyPrinter.ProgramTypes.Context.forBranch(branchId),
+              expr)
+
+          // A trailing line comment must end before the closing parenthesis.
+          let line = String.trim(source)
+          let endLine = if String.contains(line, "//") then "\n  " else ""
+          Ok($"({line}{endLine}) |> Stdlib.Test.equal({expected})")
+  | Some(Eval(_, _)), Done, None -> Error($"{short} answered nothing to check")
+  | Some(Eval(_, _)), status, _ ->
+    Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
+  | Some(Script(_, _, _, _)), _, _ ->
+    Error($"{short} ran a script; a test is made from an `eval` of one call")
+  | None, _, _ -> Error($"{short} was a served request with no router to call")
+
+
+let generate(branchId: Uuid, trace: Tracing.Trace): Result<(Option<String> * String), String> =
+  match routerRequest(branchId, trace) with
+  | Some(Ok((router, request))) ->
+    fromRequest(branchId, trace, router, request) |> Result.map(fun body -> (Some(router), body))
+  | Some(Error(e)) -> Error(e)
+  | None ->
+    fromEval(branchId, trace) |> Result.map(fun body -> (Tracing.rootFn(branchId, trace), body))
+
+
+let testLocation(
+  loc: LanguageTools.ProgramTypes.ItemLocation)
+  : LanguageTools.ProgramTypes.PackageLocation =
+  LanguageTools.ProgramTypes.PackageLocation.ofItem(LanguageTools.ProgramTypes.ItemKind.Test, loc)
+
+
+let sourceTraceId(branchId: Uuid, loc: LanguageTools.ProgramTypes.ItemLocation): Option<String> =
+  SCM.Docs.at(branchId, testLocation(loc))
+  |> SCM.Docs.find(LanguageTools.ProgramTypes.DocPart.TestTraceId)
+  |> Option.andThen(fun id -> if id == "" then None else Some(id))
+
+
+let originRows(branchId: Uuid, loc: LanguageTools.ProgramTypes.ItemLocation): List<String> =
+  match sourceTraceId(branchId, loc) with
+  | None -> []
+  | Some(id) -> [ Cli.UI.Colors.dimText($"From trace {id}.") ]
+
+
+let setOrigin(
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  traceId: String,
+  previous: Option<String>)
+  : LanguageTools.ProgramTypes.PackageOp =
+  LanguageTools.ProgramTypes.PackageOp.UpdateDoc(
+    testLocation(loc),
+    LanguageTools.ProgramTypes.DocPart.TestTraceId,
+    traceId,
+    Option.map(previous, LanguageTools.ProgramTypes.hashOfText),
+    None)
+
+
+/// A deleted or renamed test can leave its trace ID behind at the old name.
+let clearReusedTraceOrigins(
+  branchId: Uuid,
+  ops: List<LanguageTools.ProgramTypes.PackageOp>)
+  : List<LanguageTools.ProgramTypes.PackageOp> =
+  let isLive(loc: LanguageTools.ProgramTypes.ItemLocation): Bool =
+    match LanguageTools.PackageManager.Test.find(branchId, loc) with
+    | None -> false
+    | Some(hash) ->
+      let kind = LanguageTools.ProgramTypes.ItemKind.Test
+      Option.isNone(LanguageTools.PackageManager.currentDeprecation(branchId, loc, hash, kind))
+
+  let clears =
+    ops
+    |> List.filterMap(fun op ->
+      match op with
+      | SetName(loc, PackageTest(_), _) ->
+        match sourceTraceId(branchId, loc) with
+        | None -> None
+        | Some(id) ->
+          let replaced = List.any(ops, fun change ->
+            match change with
+            | UpdateDoc(target, TestTraceId, _, _, _) -> target == testLocation(loc)
+            | _ -> false)
+
+          if replaced || isLive(loc) then None else Some(setOrigin(loc, "", Some(id)))
+      | _ -> None)
+
+  List.concat(ops, clears)
+
+
+let liveTestNames(branchId: Uuid, filter: SCM.Bindings.BindingFilter): List<String> =
+  match SCM.Bindings.query(filter) with
+  | [] -> []
+  | bindings ->
+    let sets = Query.loadDeprecationSets(branchId)
+    bindings
+    |> List.filterMap(fun row ->
+      let location =
+        LanguageTools.ProgramTypes.ItemLocation
+          { owner = row.owner
+            modules = if row.modules == "" then [] else String.split(row.modules, ".")
+            name = row.name }
+
+      if
+        Query.isDeprecatedAtLocation(sets, location, LanguageTools.ProgramTypes.Hash.Hash(row.hash))
+      then
+        None
+      else
+        Some(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)))
+    |> List.sortWith(compare)
+
+
+let savedTests(branchId: Uuid, traceId: String): List<String> =
+  liveTestNames(branchId, SCM.Bindings.BindingFilter.TestsFromTrace(branchId, traceId))
+
+
+/// Use the entry function's module unless it belongs to the reserved Darklang owner.
+let suggestedName(root: Option<String>, traceId: String): String =
+  let suffix = Text.shortIdText(traceId)
+  match root |> Option.andThen(fun name -> List.splitLast(String.split(name, "."))) with
+  | None | Some(([], _)) | Some((["Darklang", ...], _)) -> "Me.Tests.fromTrace" + suffix
+  | Some((modules, fn)) -> String.join(modules, ".") + ".Tests." + fn + "FromTrace" + suffix
+
+
+/// A matching body can belong to a handwritten test or a different trace.
+type PreparedTest =
+  { location: LanguageTools.ProgramTypes.ItemLocation
+    traceId: String
+    body: String
+    declaration: LanguageTools.ProgramTypes.PackageTest.PackageTest
+    linked: List<String>
+    sameBody: List<String> }
+
+
+let matchingNames(test: PreparedTest): List<String> =
+  List.unique(List.concat(test.linked, test.sameBody))
+
+
+let checkAssertion(test: LanguageTools.ProgramTypes.PackageTest.PackageTest): Result<Unit, String> =
+  if Bool.not(LanguageTools.PackageManager.Test.endsWithTestEqual(test.body)) then
+    Error("The generated assertion must call Darklang.Stdlib.Test.equal.")
+  else
+    let (effects, complete) = LanguageTools.PackageManager.Test.bodyEffects(test.body)
+    let names = effects |> List.map(LanguageTools.Permissions.effectName)
+    match Effects.without(names, [ "raise" ]) with
+    | [first, ...] -> Error($"The generated test would have effects ({first} first).")
+    | [] when complete -> Ok()
+    | [] -> Error("Could not verify every call in the generated test.")
+
+
+/// Resolve at the root, as eval did. Use the same declaration for matching and saving.
+let prepareBody(
+  branchId: Uuid,
+  traceId: String,
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  body: String)
+  : Result<PreparedTest, String> =
+  Test.parseDefinition(location, body, None)
+  |> Result.mapError(fun problem ->
+    match problem with
+    | Syntax(diagnostic) -> "Could not parse the generated test.\n" + diagnostic
+    | Invalid(message) -> message)
+  |> Result.andThen(fun written ->
+    let ctx =
+      LanguageTools.NameResolver.NRContext
+        { onMissing = LanguageTools.NameResolver.OnMissing.Allow
+          pm = LanguageTools.PackageManager.pm()
+          branchId = branchId
+          owner = ""
+          currentModule = [] }
+
+    let (test, unresolved) =
+      LanguageTools.WrittenTypesToProgramTypes.TestDeclaration.toTestPT(ctx, written)
+
+    if Bool.not(List.isEmpty(unresolved)) then
+      Error(
+        "Cannot verify effects with unresolved references: "
+        + Errors.unresolvedNamesText(unresolved))
+    else
+      let (resolved, _, _) =
+        LanguageTools.PackageManager.resolveTraitCalls(branchId, Test.testOps(location, test))
+
+      match LanguageTools.PackageManager.stabilizeHashes(resolved) with
+      | [AddTest(declaration), SetName(_, _, _)] ->
+        checkAssertion(declaration)
+        |> Result.map(fun () ->
+          let hash = LanguageTools.ProgramTypes.hashToString(declaration.hash)
+          PreparedTest
+            { location = location
+              traceId = traceId
+              body = body
+              declaration = declaration
+              linked = savedTests(branchId, traceId)
+              sameBody =
+                liveTestNames(
+                  branchId,
+                  SCM.Bindings.BindingFilter.ByHash(branchId, hash, "test")) })
+      | _ -> Error("Expected exactly one test declaration."))
+
+
+let checkNameAvailable(
+  branchId: Uuid,
+  location: LanguageTools.ProgramTypes.ItemLocation)
+  : Result<Unit, String> =
+  match SCM.PackageOps.liveBindingFor(branchId, location) with
+  | None -> Ok()
+  | Some(_) ->
+    let shown = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
+    Error($"{shown} already names something; pick another name")
+
+
+let prepare(state: AppState, traceRef: String, name: String): Result<PreparedTest, String> =
+  Location.parseFrom(state.currentBranchId, state.packageData.currentLocation, name)
+  |> Result.mapError(fun msg -> $"Invalid location: {msg}")
+  |> Result.andThen(fun location ->
+    match checkNameAvailable(state.currentBranchId, location) with
+    | Error(reason) -> Error(reason)
+    | Ok(()) ->
+      TraceVerbs.find(traceRef)
+      |> Result.andThen(fun trace ->
+        generate(state.currentBranchId, trace)
+        |> Result.andThen(fun((_, body)) ->
+          prepareBody(state.currentBranchId, trace.id, location, body))))
+
+
+let savePrepared(state: AppState, test: PreparedTest): SaveOutcome =
+  // CLEANUP Two CLI sessions can both see the same name as available.
+  // Check the name and save the test in one transaction so only the first save succeeds.
+  match checkNameAvailable(state.currentBranchId, test.location) with
+  | Error(reason) ->
+    printError(reason)
+    SaveOutcome.Refused(reason)
+  | Ok(()) ->
+    match test.linked, test.sameBody with
+    | [first, ...], _ ->
+      printWarning($"Trace {Text.shortIdText(test.traceId)} already has a test in {first}.")
+    | [], [first, ...] -> printWarning($"{first} already has the same test body.")
+    | [], [] -> ()
+
+    let previous = sourceTraceId(state.currentBranchId, test.location)
+    let link = setOrigin(test.location, test.traceId, previous)
+    let ops = List.append(Test.testOps(test.location, test.declaration), link)
+    saveAuthoredWithOutcome(
+      state,
+      test.location,
+      LanguageTools.ProgramTypes.ItemKind.Test,
+      "test",
+      0,
+      fun _ -> Ok((ops, test.declaration.hash, [])))
+
+
+/// `test from-trace <id> <name>`: one trace, as a test called <param name>.
+let save(state: AppState, traceRef: String, name: String): SaveOutcome =
+  match prepare(state, traceRef, name) with
+  | Error(e) ->
+    printError(e)
+    SaveOutcome.Refused(e)
+  | Ok(test) -> savePrepared(state, test)

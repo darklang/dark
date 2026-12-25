@@ -971,6 +971,9 @@ type DocPart =
   /// each show the parameter names they were written with.
   | ParameterName(parameterIndex: Int64)
 
+  /// The trace that generated the test at this name, independent of its body and description.
+  | TestTraceId
+
 
 module DocPart =
   /// The part a stored key names ("item", "record-field:x", "parameter:0"), or None for one this
@@ -978,6 +981,7 @@ module DocPart =
   let fromKey(key: String): Option<DocPart> =
     match String.split(key, ":") with
     | ["item"] -> Some(DocPart.WholeItem)
+    | ["test-trace-id"] -> Some(DocPart.TestTraceId)
     | ["record-field", name] -> Some(DocPart.RecordField(name))
     | ["enum-case", name] -> Some(DocPart.EnumCase(name))
     | ["parameter", index] ->
@@ -999,6 +1003,7 @@ module DocPart =
     | EnumCase(name) -> $"case {name}"
     | Parameter(index) -> $"parameter {display(index + 1)}"
     | ParameterName(index) -> $"the name of parameter {display(index + 1)}"
+    | TestTraceId -> "the source trace of the test"
 
 
 /// Keep the reference names for one declaration at a particular package location.

@@ -15,17 +15,16 @@ let evaluateValue(
   expr: String,
   harmful: Harmful)
   : Result<'a, ExecutionError.ExecutionError> =
-  evaluateValueUnder(accountID, branchId, expr, harmful, None)
+  evaluateValueUnder(accountID, branchId, expr, harmful, Tracing.Recording.Automatic)
 
 
-/// <fn evaluateValue>, recorded as <param traceId> when recording is on (None picks an id). A
-/// run that names its trace says how to follow it once it has gone a second, at a terminal.
+/// <fn evaluateValue> with an explicit recording mode.
 let evaluateValueUnder(
   accountID: Option<Uuid>,
   branchId: Uuid,
   expr: String,
   harmful: Harmful,
-  traceId: Option<Uuid>)
+  recording: Tracing.Recording)
   : Result<'a, ExecutionError.ExecutionError> =
   let allowHarmful =
     match harmful with
@@ -37,8 +36,8 @@ let evaluateValueUnder(
     branchId,
     expr,
     allowHarmful,
-    traceId,
-    traceId |> Option.andThen(fun id -> Tracing.slowNotice(id)))
+    recording,
+    Tracing.slowNotice(recording))
 
 
 /// Evaluate an expression, keeping errors structured for the caller.
@@ -49,19 +48,19 @@ let evaluateRaw(
   currentModule: List<String>,
   harmful: Harmful)
   : Result<Option<String>, ExecutionError.ExecutionError> =
-  evaluateRawUnder(accountID, branchId, expr, currentModule, harmful, None)
+  evaluateRawUnder(accountID, branchId, expr, currentModule, harmful, Tracing.Recording.Automatic)
 
 
-/// <fn evaluateRaw>, recorded as <param traceId>.
+/// <fn evaluateRaw>, using <param recording>.
 let evaluateRawUnder(
   accountID: Option<Uuid>,
   branchId: Uuid,
   expr: String,
   currentModule: List<String>,
   harmful: Harmful,
-  traceId: Option<Uuid>)
+  recording: Tracing.Recording)
   : Result<Option<String>, ExecutionError.ExecutionError> =
-  match evaluateValueUnder(accountID, branchId, expr, harmful, traceId) with
+  match evaluateValueUnder(accountID, branchId, expr, harmful, recording) with
   | Ok(value) ->
     // Unit has no output, and a string prints without its quotes.
     match LanguageTools.RuntimeTypes.reflect(value) with
@@ -79,16 +78,17 @@ let evaluateRawUnder(
 /// what this returns, and the workspace REPL keeps it as state. Takes the whole expression as one string,
 /// so a multi-line let-chain survives.
 let evaluate(state: AppState, expr: String, harmful: Harmful): Result<Option<String>, String> =
-  evaluateUnder(state, expr, harmful, None)
+  evaluateUnder(state, expr, harmful, Tracing.Recording.Automatic)
 
 
 let evaluateUnder(
   state: AppState,
   expr: String,
   harmful: Harmful,
-  traceId: Option<Uuid>)
+  recording: Tracing.Recording)
   : Result<Option<String>, String> =
-  evaluateTracked(state, expr, harmful, traceId) |> Result.mapError(fun((message, _ran)) -> message)
+  evaluateTracked(state, expr, harmful, recording)
+  |> Result.mapError(fun((message, _ran)) -> message)
 
 
 /// <fn evaluateUnder>, with each failure saying whether anything ran.
@@ -96,9 +96,9 @@ let evaluateTracked(
   state: AppState,
   expr: String,
   harmful: Harmful,
-  traceId: Option<Uuid>)
+  recording: Tracing.Recording)
   : Result<Option<String>, (String * Bool)> =
-  evaluateDetailed(state, expr, harmful, traceId)
+  evaluateDetailed(state, expr, harmful, recording)
   |> Result.mapError(fun((message, err)) -> (message, ExecutionError.ran(err)))
 
 
@@ -108,7 +108,7 @@ let evaluateDetailed(
   state: AppState,
   expr: String,
   harmful: Harmful,
-  traceId: Option<Uuid>)
+  recording: Tracing.Recording)
   : Result<Option<String>, (String * ExecutionError.ExecutionError)> =
   // Where the user is standing, so the printed value spells names the way they would.
   let currentModule = Packages.Traversal.getCurrentModulePath(state.packageData.currentLocation)
@@ -118,7 +118,7 @@ let evaluateDetailed(
           expr,
           currentModule,
           harmful,
-          traceId) with
+          recording) with
   | Ok(result) -> Ok(result)
   | Error(err) ->
     let message =
@@ -171,11 +171,11 @@ let executeUnder(state: AppState, args: List<String>, harmful: Harmful, wantStat
         if wantStats then
           let (m, result) =
             LanguageTools.Perf.measure(1, fun () ->
-              evaluateTracked(state, expr, harmful, Some(traceId)))
+              evaluateTracked(state, expr, harmful, Tracing.Recording.Fresh(traceId)))
 
           (Some(m), result)
         else
-          (None, evaluateTracked(state, expr, harmful, Some(traceId)))
+          (None, evaluateTracked(state, expr, harmful, Tracing.Recording.Fresh(traceId)))
 
       let newState =
         match outcome with

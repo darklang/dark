@@ -634,9 +634,11 @@ module Type =
     let traceData = p [ "Tracing" ] "TraceData"
     /// What `tracesQuery` is asked, and what it answers with.
     let traceQuery = p [ "Tracing" ] "TraceQuery"
+    let functionRun = p [ "Tracing" ] "FunctionRun"
     let traceAnswer = p [ "Tracing" ] "TraceAnswer"
     /// Which runs `tracesDelete` deletes.
     let traceSelection = p [ "Tracing" ] "TraceSelection"
+    let recording = p [ "Tracing" ] "Recording"
     let replayStop = p [ "Tracing" ] "ReplayStop"
     let scriptOrEvalInput = p [ "Tracing" ] "ScriptOrEvalInput"
     let scriptOptions = p [ "Tracing" ] "ScriptOptions"

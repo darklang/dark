@@ -5,12 +5,6 @@ type Options =
   { allowHarmful: Bool }
 
 
-/// A fresh run, or a resume, which records under the trace it resumes and says so itself.
-type Approval =
-  | Offer
-  | Skip
-
-
 /// Unit succeeds; a UInt8, Int64 or BigInt supplies the script's exit code.
 let exitCode(value: LanguageTools.RuntimeTypes.Dval): Result<Int64, ExecutionError.ExecutionError> =
   match value with
@@ -44,8 +38,7 @@ let parseAndExecute(
   code: String,
   args: List<String>,
   options: Options,
-  approval: Approval,
-  traceId: Uuid)
+  recording: Tracing.Recording)
   : Result<Int64, ExecutionError.ExecutionError> =
   let result =
     Builtin.cliParseAndExecuteScript(
@@ -55,11 +48,8 @@ let parseAndExecute(
       code,
       args,
       options.allowHarmful,
-      Some(traceId),
-      (// A resume (`Skip`) records under the trace it resumes, and says so itself.
-       match approval with
-       | Offer -> Tracing.slowNotice(traceId)
-       | Skip -> None))
+      recording,
+      Tracing.slowNotice(recording))
 
   match result with
   | Ok(value) -> exitCode(value)
@@ -166,10 +156,9 @@ let executeStdinScript(
       source,
       args,
       options,
-      Approval.Offer,
       stats,
       ExecutionError.Entry.Script,
-      Uuid.generate())
+      Tracing.Recording.Fresh(Uuid.generate()))
 
 
 let isNotFound(e: Cli.Posix.Error): Bool =
@@ -203,10 +192,9 @@ let executeScript(
       scriptSourceCode,
       args,
       options,
-      Approval.Offer,
       stats,
       ExecutionError.Entry.Script,
-      Uuid.generate())
+      Tracing.Recording.Fresh(Uuid.generate()))
 
 
 /// What a package fn takes when `run` or `compile` uses it as a program's entry.
@@ -331,10 +319,9 @@ let executePackageFn(
         $"{found.name}(args)",
         args,
         options,
-        Approval.Offer,
         stats,
         ExecutionError.Entry.Call,
-        Uuid.generate())
+        Tracing.Recording.Fresh(Uuid.generate()))
 
 
 /// <fn executePackageFn> for a function that takes nothing.
@@ -354,10 +341,9 @@ let runNullary(
       $"{fnName}()",
       args,
       options,
-      Approval.Offer,
       stats,
       ExecutionError.Entry.Call,
-      Uuid.generate())
+      Tracing.Recording.Fresh(Uuid.generate()))
   | _ ->
     let got = Tracing.shellWords(args)
     printError($"{name} takes no arguments, but got {got}")
@@ -405,8 +391,7 @@ let runScript(
   code: String,
   args: List<String>,
   options: Tracing.ScriptOptions,
-  approval: Approval,
-  traceId: Uuid)
+  recording: Tracing.Recording)
   : AppState =
   let invocation = Options { allowHarmful = options.allowHarmful }
   runScriptMeasured(
@@ -415,10 +400,9 @@ let runScript(
     code,
     args,
     invocation,
-    approval,
     false,
     ExecutionError.Entry.Script,
-    traceId)
+    recording)
 
 
 /// <fn runScript>, and with <param stats> also how long the run took, as `eval --stats` says
@@ -429,10 +413,9 @@ let runScriptMeasured(
   code: String,
   args: List<String>,
   options: Options,
-  approval: Approval,
   stats: Bool,
   entry: ExecutionError.Entry,
-  traceId: Uuid)
+  recording: Tracing.Recording)
   : AppState =
   let run = fun () ->
     parseAndExecute(
@@ -442,8 +425,7 @@ let runScriptMeasured(
       code,
       args,
       options,
-      approval,
-      traceId)
+      recording)
 
   let (measurement, result) =
     if stats then
@@ -461,7 +443,9 @@ let runScriptMeasured(
       else
         Some("run " + Tracing.shellWords(List.prepend(args, scriptPath)))
 
-    Tracing.printFailedTrace(traceId, rerun)
+    match recording with
+    | Fresh(id) | Resume(id) -> Tracing.printFailedTrace(id, rerun)
+    | Automatic -> ()
   | _ -> ()
 
   match measurement with

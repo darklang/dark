@@ -29,6 +29,17 @@ test equalValsKeepTheirOwnDocsInView = Instance.withInstance(fun i ->
       Instance.doesNotSay(notice, "days a bill", "noticeDays has no doc") ]))
 
 
+test searchUsesEachNamesOwnDoc = Instance.withInstance(fun i ->
+  let _ = importTerms(i)
+  let bills = Instance.said(i, [ "search", "Terms bill" ])
+  let payments = Instance.said(i, [ "search", "Terms payment" ])
+  Test.all(
+    [ Instance.says(bills, "Me.Terms.graceDays", bills)
+      Instance.doesNotSay(bills, "Me.Terms.termsDays", bills)
+      Instance.says(payments, "Me.Terms.termsDays", payments)
+      Instance.doesNotSay(payments, "Me.Terms.graceDays", payments) ]))
+
+
 test equalValsKeepTheirOwnDocsInDiff = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "switch", "-c", "terms" ])
   let _ = importTerms(i)
@@ -53,3 +64,19 @@ test equalPackageValsKeepTheirOwnDocs = Instance.withInstance(fun i ->
   Test.all(
     [ Instance.says(out, "How many bits a", "UInt64.bitWidth has its doc")
       Instance.doesNotSay(out, "coalesced burst", "not maxKeyRepeat's doc") ]))
+
+
+test renameKeepsEachNamesOwnDoc = Instance.withInstance(fun i ->
+  let _ = importTerms(i)
+  let move(name: String, target: String): String =
+    let _ =
+      Instance.said(i, [ "rename", "Me.Terms." + name, "Me.More." + target ])
+
+    Instance.said(i, [ "view", "Me.More." + target, "--raw" ])
+
+  let terms = move("termsDays", "due")
+  let notice = move("noticeDays", "notice")
+  Test.all(
+    [ Instance.says(terms, "days until payment is due", terms)
+      Instance.says(notice, "notice", notice)
+      Instance.doesNotSay(notice, "///", notice) ]))

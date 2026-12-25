@@ -114,6 +114,7 @@ test groupedTraceRowsKeepTheirIds =
   let row(id: String): Cli.Workspace.RunRow =
     Cli.Workspace.RunRow
       { id = id
+        pinned = false
         mark = "✓"
         failed = false
         ago = "11h ago"
@@ -146,7 +147,18 @@ test groupedTraceRowsKeepTheirIds =
   let only =
     Cli.Workspace.groupedRuns(money, [ (row("12345678"), Some(receipt)) ], 40)
 
-  let clicked = Cli.Workspace.pressPanelRow(state, panelOf47, 7, 4)
+  let withPin =
+    Cli.Workspace.groupedRuns(
+      money,
+      [ ({ row("23456789") with pinned = true }, Some(money))
+        (row("56789012"), Some(receipt)) ],
+      32)
+    |> List.filterMap(fun((line, id)) ->
+      Option.map(id, fun _ -> Cli.Tui.Text.stripSgr(line)))
+
+  let size = Cli.Tui.Size { width = 148, height = 24 }
+  let body = Cli.Workspace.bodyArea(state, Cli.Workspace.onboardingRegion(size))
+  let clicked = clickText(state, size, "12345678", 4)
   let moved = Cli.Workspace.showTrace(clicked, "56789012")
   Test.all(
     [ lines
@@ -164,6 +176,13 @@ test groupedTraceRowsKeepTheirIds =
           "Unknown entry · 1"
           ""
           " ✓  11h ago  34567890  eval  expression" ])
+
+      withPin
+      |> Test.equal(
+        [ " 📌  ✓  11h ago  23456789  → an…"
+          " ✓  11h ago  56789012  via Me.S…" ])
+
+      List.map(withPin, String.displayWidth) |> Test.equal([ 32, 32 ])
 
       page.traceRows
       |> Test.equal(
@@ -185,11 +204,77 @@ test groupedTraceRowsKeepTheirIds =
          4)).onboarding.workspace.help
       |> Test.equal(state.onboarding.workspace.help)
 
+      List.findFirstIndex(plainRows(state, size), fun line ->
+        String.contains(line, "traces · money"))
+      |> Test.equal(Some(body.top))
+
       Cli.Workspace.traceShown(clicked) |> Test.equal(Some("12345678"))
 
       Cli.Workspace.runsBehind(moved) |> Test.equal(Some((ref, 2)))
 
       List.length(only) |> Test.equal(3) ])
+
+
+test traceListFooter =
+  let ref =
+    Cli.Workspace.Reference { modules = [ "Me" ], name = "total", kind = "fn" }
+
+  let page =
+    Cli.Workspace.runsListPage(
+      ref,
+      [ ("first", Some("12345678")), ("second", Some("23456789")) ])
+
+  let size = Cli.Tui.Size { width = 180, height = 24 }
+  let shown = Cli.Workspace.pickRun(workspaceState(), page, 0)
+  let keys = "↑↓ choose · ⏎ details · v view in code · esc close"
+  let footer(s: Cli.Workspace.State): String =
+    plainRows(s, size)
+    |> List.getAt(size.height - 2)
+    |> Option.withDefault("")
+
+  let down = clickText(shown, size, "↑↓ choose", 1)
+  let up = clickText(down, size, "↑↓ choose", 0)
+  let prompt = Cli.Workspace.focusPane(shown, Cli.Workspace.PaneFocus.Prompt)
+  let empty =
+    Cli.Workspace.pickRun(
+      workspaceState(),
+      Cli.Workspace.runsListPage(ref, []),
+      0)
+
+  let narrow = Cli.Workspace.runsFooter(page, Cli.Workspace.peekMinCols)
+  Test.all(
+    [ String.contains(footer(shown), keys) |> Test.equal(true)
+
+      String.contains(footer(Cli.Workspace.helpScrolled(shown, 1)), keys)
+      |> Test.equal(true)
+
+      Cli.Workspace.pageHints(shown) |> Test.equal("")
+
+      String.contains(Cli.Workspace.pageHints(prompt), "trace keys")
+      |> Test.equal(true)
+
+      List.filter(plainRows(shown, size), fun line ->
+        String.contains(line, "details"))
+      |> Test.equal([ footer(shown) ])
+
+      Cli.Tui.Text.styledWidth(narrow.text) <= Cli.Workspace.peekMinCols
+      |> Test.equal(true)
+
+      String.contains(Cli.Tui.Text.stripSgr(narrow.text), "v view in code")
+      |> Test.equal(true)
+
+      Cli.Workspace.traceShown(clickText(down, size, "⏎ details", 3))
+      |> Test.equal(Some("23456789"))
+
+      Cli.Workspace.traceShown(clickText(up, size, "⏎ details", 3))
+      |> Test.equal(Some("12345678"))
+
+      String.contains(footer(empty), "esc close") |> Test.equal(true)
+
+      String.contains(footer(empty), "choose") |> Test.equal(false)
+
+      Cli.Workspace.runsPage(clickText(empty, size, "esc close", 2))
+      |> Test.equal(None) ])
 
 
 // The workspace says how old a run or commit is the same short way everywhere.
@@ -1241,8 +1326,7 @@ test tracesReturnToUnfinishedForm =
 
       restored(press(trace, Cli.Stdin.Key.Key.Escape)) |> Test.equal(true)
 
-      String.contains(Cli.Workspace.pageHints(opened), "details")
-      |> Test.equal(true)
+      Cli.Workspace.pageHints(opened) |> Test.equal("")
 
       List.any(plainRows(opened, narrow), fun row ->
         String.contains(row, "traces · double"))
@@ -2516,6 +2600,24 @@ test workspaceHelpIsItsOwnPage =
       |> Test.equal(Some(true)) ])
 
 
+test traceSourceIsMuted =
+  let ref =
+    Cli.Workspace.panelReference([ "Darklang", "Stdlib", "List" ], "all", "fn")
+
+  let source = Cli.Workspace.traceSource(workspaceState(), ref, 52)
+  let code = String.join(source, "\n")
+  Test.all(
+    [ String.contains(code, Cli.SyntaxHighlighting.functionName)
+      |> Test.equal(false)
+
+      String.contains(code, Cli.UI.Colors.dim) |> Test.equal(true)
+
+      String.startsWith(Cli.Tui.Text.stripSgr(code), "  let all")
+      |> Test.equal(true)
+
+      String.contains(code, "///") |> Test.equal(false) ])
+
+
 // Traces share the help overlay. Page keys scroll the prompt unless the overlay has focus.
 test workspaceTraceIsItsOwnPage =
   let start = workspaceState()
@@ -2753,8 +2855,7 @@ test workspaceCtrlTStepsBack =
           Some("cccc3333"),
           Some("aaaa1111")))
 
-      Cli.Workspace.tracePlace(twice)
-      |> Test.equal("2 of 3 · ← older  → newer · ")
+      Cli.Workspace.tracePlace(twice) |> Test.equal("2 of 3 · ← older  → newer")
 
       // Left and Right cycle through traces while the trace page has focus.
       shown(arrow(once, Cli.Stdin.Key.Key.LeftArrow))
@@ -4271,6 +4372,7 @@ test workspaceBuiltinsTree =
       s.onboarding.workspace.browser,
       Cli.Workspace.BrowserPage
         { section = Cli.Workspace.BrowserSection.History
+          notice = ""
           rows = []
           matches = []
           filtering = false
@@ -6327,6 +6429,7 @@ let commitInHistory(): Cli.Workspace.State =
   let page =
     Cli.Workspace.BrowserPage
       { section = Cli.Workspace.BrowserSection.History
+        notice = ""
         rows = []
         matches = []
         filtering = false

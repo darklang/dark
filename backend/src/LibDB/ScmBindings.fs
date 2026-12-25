@@ -38,6 +38,8 @@ type Query =
   /// Every hash ever bound at each of these (name, kind) pairs in the branch's view, removals left
   /// out, the live one first.
   | EverBound of branch : PT.BranchId * List<Name * string>
+  /// Test bindings whose current name carries this trace ID.
+  | TestsFromTrace of branch : PT.BranchId * traceId : string
   /// Every name the branch binds this content at.
   | ByHash of branch : PT.BranchId * hash : string * kind : string
   /// Every name the branch binds each of these hashes at.
@@ -274,6 +276,24 @@ let query (store : Store) (q : Query) : List<Binding> =
           with
           | Some r, Some k, Some h -> Some { r with itemType = k; hash = h }
           | _ -> None)
+
+  | TestsFromTrace(b, traceId) ->
+    let docs = Layers.view "@" Layers.docs
+    run
+      store
+      (visibleSql
+        $"SELECT l.owner, l.modules, l.name, l.item_hash FROM visible l
+          JOIN ({docs}
+                SELECT owner, modules, name FROM visible
+                WHERE item_kind = 'test' AND kind = @part AND text = @id AND text <> '') d
+            ON l.owner = d.owner AND l.modules = d.modules AND l.name = d.name
+          WHERE l.item_type = 'test' AND l.item_hash <> ''")
+      ([ "id", Sql.string traceId; "part", Sql.string (Docs.kind PT.TestTraceId) ]
+       @ view store b)
+      (fun read ->
+        nameOnly read
+        |> Option.map (fun r ->
+          { r with itemType = "test"; hash = read.string "item_hash" }))
 
   | ByHash(b, hash, kind) ->
     run

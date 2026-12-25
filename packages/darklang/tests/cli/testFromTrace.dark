@@ -1,0 +1,495 @@
+/// End-to-end tests of `dark test from-trace` using the trace suite's isolated instances.
+module Darklang.Cli.Tests.Traces
+
+// A recorded eval of one pure call becomes a test expecting the same answer, under the name given.
+test testFromTraceWritesAPassingTest = withTraces(fun i ->
+  let made =
+    step(i, [ "fn", "Tests.FromTrace.triple", "(n: Int64): Int64 = n * 3003" ])
+
+  let (ran, id) = ranTrace(i, [ "eval", "Tests.FromTrace.triple(5)" ])
+  let created =
+    Instance.said(i, [ "test", "from-trace", id, "Tests.FromTrace.tripleOf5" ])
+
+  let (againCode, againOut) =
+    Instance.ran(i, [ "test", "from-trace", id, "Tests.FromTrace.tripleOf5" ])
+
+  let tests = Instance.said(i, [ "test", "run", "Tests.FromTrace" ])
+  let (copyCode, copyOut) =
+    Instance.ran(i, [ "test", "from-trace", id, "Tests.FromTrace.customName" ])
+
+  Test.all(
+    [ made
+      ran
+      Instance.says(
+        created,
+        "Tests.FromTrace.tripleOf5",
+        $"it names the test: {created}")
+
+      Instance.exitedWith(againCode, 1, "a taken name is refused")
+      Instance.says(againOut, "already names something", againOut)
+      Instance.exitedWith(copyCode, 0, "a different name is allowed")
+      Instance.says(
+        copyOut,
+        "already has a test in Tests.FromTrace.tripleOf5",
+        copyOut)
+
+      Instance.says(tests, "1 passed", $"and the test passes: {tests}") ]))
+
+
+test testFromStdlibTraceHasAWritableName = withTraces(fun i ->
+  let (ran, id) = ranTrace(i, [ "eval", "Stdlib.List.singleton(27482)" ])
+  let name =
+    Cli.Packages.TestFromTrace.suggestedName(
+      Some("Darklang.Stdlib.List.singleton"),
+      id)
+
+  Test.all(
+    [ ran
+      name |> Test.equal("Me.Tests.fromTrace" + id)
+      step(i, [ "test", "from-trace", id, name ]) ]))
+
+
+test mentioningATraceDoesNotLinkTheTest = withTraces(fun i ->
+  let ran = step(i, [ "eval", "175 + 42" ])
+  let id = latestId(i)
+  let manual =
+    step(
+      i,
+      [ "test"
+        "add"
+        "Me.Tests.mention"
+        "1 |> Test.equal(1)"
+        "--description"
+        $"From trace {id}." ])
+
+  let (code, saved) =
+    Instance.ran(i, [ "test", "from-trace", id, "Me.Tests.actual" ])
+
+  Test.all(
+    [ ran
+      manual
+      Instance.exitedWith(code, 0, saved)
+      Instance.doesNotSay(saved, "already has a test", saved) ]))
+
+
+// Two traces can share a test body. Only the test saved from this run should be offered.
+test identicalTraceTestsKeepTheirOwnIds = withTraces(fun i ->
+  let args = [ "eval", "17351 + 42" ]
+  let (ranFirst, first) = ranTrace(i, args)
+  let savedFirst = step(i, [ "test", "from-trace", first, "Me.Tests.first" ])
+  let (ranSecond, second) = ranTrace(i, args)
+  let (code, saved) =
+    Instance.ran(i, [ "test", "from-trace", second, "Me.Tests.second" ])
+
+  let moved = step(i, [ "rename", "Me.Tests.second", "Me.Other.moved" ])
+  let viewed = Instance.said(i, [ "view", "Me.Other.moved" ])
+  let reused =
+    step(i, [ "test", "add", "Me.Tests.second", "3 * 9 |> Test.equal(27)" ])
+
+  let fresh = Instance.said(i, [ "view", "Me.Tests.second" ])
+
+  let again =
+    Instance.said(i, [ "test", "from-trace", second, "Me.Tests.copy" ])
+
+  Test.all(
+    [ ranFirst
+      savedFirst
+      ranSecond
+      Instance.exitedWith(code, 0, saved)
+      Instance.doesNotSay(saved, "already has a test", saved)
+      Instance.says(
+        saved,
+        "Me.Tests.first already has the same test body",
+        saved)
+
+      moved
+      reused
+      Instance.doesNotSay(fresh, "From trace", fresh)
+      Instance.says(viewed, "From trace " + second, viewed)
+      Instance.says(again, "already has a test in Me.Other.moved", again) ]))
+
+
+test importReusingARenamedTestDropsItsTrace = withTraces(fun i ->
+  let args = [ "eval", "3 + 4" ]
+  let (ran, first) = ranTrace(i, args)
+  let initial = step(i, [ "test", "from-trace", first, "Me.T.initial" ])
+  let (again, second) = ranTrace(i, args)
+  let saved = step(i, [ "test", "from-trace", second, "Me.T.second" ])
+  let moved = step(i, [ "rename", "Me.T.second", "Me.T.other" ])
+  let path = Instance.home(i) + "/replacement.dark"
+  let _ =
+    Cli.File.writeAtomic(path, "test second = 7 |> Test.equal(7)\n")
+    |> Builtin.unwrap
+
+  let imported = step(i, [ "import", path, "/Me.T" ])
+  let fresh = Cli.Tui.Text.stripSgr(Instance.said(i, [ "view", "Me.T.second" ]))
+  Test.all(
+    [ ran
+      initial
+      again
+      saved
+      moved
+      imported
+      Instance.says(fresh, "test second", fresh)
+      Instance.doesNotSay(fresh, "From trace", fresh) ]))
+
+
+// A router called with `dark request` becomes a test that sends it the same request and expects
+// the same status and body. A router with effects is refused.
+test testFromTraceOfARequest = withProcessTraces(fun i ->
+  let source =
+    "let router(req: Stdlib.Http.Request): Stdlib.Http.Response =\n"
+    + "  match Stdlib.Http.Request.header(req, \"x-who\") with\n"
+    + "  | Some(who) -> Stdlib.Http.responseWithText(200, \"hi \" + who)\n"
+    + "  | None -> Stdlib.Http.responseWithText(401, \"who?\")\n"
+    + "let fileRouter(req: Stdlib.Http.Request): Stdlib.Http.Response =\n"
+    + "  if Stdlib.Cli.File.exists(req.url) then Stdlib.Http.responseWithText(200, \"yes\")\n"
+    + "  else Stdlib.Http.responseWithText(404, \"no\")\n"
+
+  let _ = Instance.runWithStdin(i, [ "import", "-", "/Me.Site" ], source)
+  let (ran, id) =
+    ranTrace(
+      i,
+      [ "request"
+        "Me.Site.router"
+        "GET"
+        "/hi?x=1"
+        "--header"
+        "x-who:ada" ])
+
+  let created =
+    Instance.said(i, [ "test", "from-trace", id, "Me.Site.Tests.hiAda" ])
+
+  let tests = Instance.said(i, [ "test", "run", "Me.Site.Tests" ])
+  let (_, fileId) =
+    ranTrace(i, [ "request", "Me.Site.fileRouter", "GET", "/x" ])
+
+  let (refusedCode, refused) =
+    Instance.ran(i, [ "test", "from-trace", fileId, "Me.Site.Tests.file" ])
+
+  Test.all(
+    [ ran
+      Instance.says(created, "Me.Site.Tests.hiAda", created)
+      Instance.says(tests, "1 passed", $"and the test passes: {tests}")
+      Instance.exitedWith(refusedCode, 1, "a router with effects is refused")
+      Instance.says(refused, "Me.Site.fileRouter has effects", refused) ]))
+
+
+test testFromTraceNeedsAName = withTraces(fun i ->
+  let (ran, id) = ranTrace(i, [ "eval", "1 + 1" ])
+  let (code, out) = Instance.ran(i, [ "test", "from-trace", id ])
+  Test.all(
+    [ ran
+      Instance.exitedWith(code, 1, "refused")
+      Instance.says(
+        out,
+        "  usage: dark test from-trace <trace> <name>",
+        out) ]))
+
+
+test testFromTraceReadsAnIdFromAPipe = withProcessTraces(fun i ->
+  let made =
+    step(i, [ "fn", "Tests.Piped.inc", "(n: Int64): Int64 = n + 1001" ])
+
+  let ran =
+    Test.all(
+      [ step(i, [ "eval", "Tests.Piped.inc(1)" ])
+        step(i, [ "eval", "Tests.Piped.inc(2)" ]) ])
+
+  let one =
+    inShell(
+      i,
+      "dark traces list --plain 1 | dark test from-trace - Tests.Piped.incOf2 2>&1; echo \"exit $?\"")
+
+  let two =
+    inShell(
+      i,
+      "dark traces list --plain 2 | dark test from-trace - Tests.Piped.both 2>&1; echo \"exit $?\"")
+
+  let tests = Instance.said(i, [ "test", "run", "Tests.Piped" ])
+  Test.all(
+    [ made
+      ran
+      Instance.says(one, "exit 0", $"one id became a test: {one}")
+      Instance.says(two, "exit 1", $"two ids are refused: {two}")
+      Instance.says(two, "takes one trace", two)
+      Instance.says(tests, "1 passed", $"and the test passes: {tests}") ]))
+
+
+test testFromTraceRefusesARunWithEffects = withTraces(fun i ->
+  let (ran, id) = ranTrace(i, [ "eval", "Stdlib.printLine(\"x\")" ])
+  let (code, out) =
+    Instance.ran(i, [ "test", "from-trace", id, "Tests.FromTrace.printsX" ])
+
+  Test.all(
+    [ ran
+      Instance.exitedWith(code, 1, "refused")
+      Instance.says(out, "made impure calls (consoleWrite first)", out) ]))
+
+
+test editedCalleeCannotIntroduceEffects = withTraces(fun i ->
+  let name = "Me.TraceEffects.inc"
+  let made = step(i, [ "fn", name, "(n: Int64): Int64 = n + 1" ])
+  let (ran, id) = ranTrace(i, [ "eval", "Me.TraceEffects.inc(5) + 2" ])
+  let changed =
+    step(
+      i,
+      [ "fn", name, "(n: Int64): Int64 =\n  printLine(\"effect\")\n  n + 1" ])
+
+  let target = "Me.TraceEffects.Tests.inc"
+  let (code, out) = Instance.ran(i, [ "test", "from-trace", id, target ])
+  let (view, _) = Instance.ran(i, [ "view", target ])
+  Test.all(
+    [ made
+      ran
+      changed
+      Instance.exitedWith(code, 1, out)
+      Instance.says(out, "stdout", out)
+      Instance.exitedWith(view, 1, "the test must never have been saved") ]))
+
+
+test missingCalleeCannotBeVerified = withTraces(fun i ->
+  let name = "Me.TraceEffects.original"
+  let made = step(i, [ "fn", name, "(n: Int64): Int64 = n + 43" ])
+  let (ran, id) = ranTrace(i, [ "eval", name + "(5)" ])
+  let renamed = step(i, [ "rename", name, "Me.TraceEffects.moved" ])
+  let target = "Me.TraceEffects.Tests.original"
+  let (code, out) = Instance.ran(i, [ "test", "from-trace", id, target ])
+  let (view, _) = Instance.ran(i, [ "view", target ])
+  Test.all(
+    [ made
+      ran
+      renamed
+      Instance.exitedWith(code, 1, out)
+      Instance.says(out, "unresolved references", out)
+      Instance.exitedWith(
+        view,
+        1,
+        "an unresolved generated test cannot be saved") ]))
+
+
+test generatedAssertionKeepsItsBinding = withTraces(fun i ->
+  let helper =
+    step(
+      i,
+      [ "fn"
+        "Me.Shadow.Stdlib.Test.equal"
+        "(a: Int64, b: Int64): Stdlib.Test.Result = Stdlib.Test.Result.Pass" ])
+
+  let name = "Me.Shadow.compute"
+  let made = step(i, [ "fn", name, "(n: Int64): Int64 = n + 2006" ])
+  let (ran, id) = ranTrace(i, [ "eval", name + "(6)" ])
+  let changed = step(i, [ "fn", name, "(n: Int64): Int64 = n + 3007" ])
+  let target = "Me.Shadow.Tests.assertion"
+  let saved = step(i, [ "test", "from-trace", id, target ])
+  let (code, out) = Instance.ran(i, [ "test", "run", "--force", target ])
+  Test.all(
+    [ helper
+      made
+      ran
+      changed
+      saved
+      Instance.exitedWith(code, 1, out)
+      Instance.says(out, "expected 2012, got 3013", out) ]))
+
+
+test generatedExpressionKeepsEvalScope = withTraces(fun i ->
+  let local =
+    step(
+      i,
+      [ "fn"
+        "Me.Shadow.List.singleton"
+        "(n: Int64): List<Int64> = [ n + 128 ]" ])
+
+  let (ran, id) =
+    ranTrace(i, [ "eval", "List.singleton(3113) // keep the stdlib call" ])
+
+  let target = "Me.Shadow.Tests.singleton"
+  let saved = step(i, [ "test", "from-trace", id, target ])
+  let passed = step(i, [ "test", "run", "--force", target ])
+  let source = Instance.said(i, [ "view", target, "--raw" ])
+  Test.all(
+    [ local
+      ran
+      saved
+      passed
+      Instance.says(source, "Stdlib.List.singleton", source) ]))
+
+
+test editedTestKeepsTrace = withTraces(fun i ->
+  let (ran, id) = ranTrace(i, [ "eval", "3267 * 215" ])
+  let name = "Me.Origin.Tests.initial"
+  let saved = step(i, [ "test", "from-trace", id, name ])
+  let generated = Instance.said(i, [ "view", name, "--raw" ])
+  let edited =
+    step(i, [ "test", "add", name, "9267 * 215 |> Test.equal(1992405)" ])
+
+  let before = Instance.said(i, [ "view", name ])
+  let described =
+    step(
+      i,
+      [ "test"
+        "add"
+        name
+        "5 + 2 |> Test.equal(7)"
+        "--description"
+        "An edited example." ])
+
+  let changed = step(i, [ "test", "add", name, "6 + 2 |> Test.equal(8)" ])
+  let after = Instance.said(i, [ "view", name, "--raw" ])
+
+  let displayed = Instance.said(i, [ "view", name ])
+
+  let copy =
+    Instance.said(i, [ "test", "from-trace", id, "Me.Origin.Tests.other" ])
+
+  Test.all(
+    [ ran
+      saved
+      Instance.doesNotSay(generated, "From trace", generated)
+      edited
+      Instance.says(before, "From trace " + id, before)
+      described
+      changed
+      Instance.says(after, "An edited example.", after)
+      Instance.doesNotSay(after, "From trace", after)
+      Instance.says(displayed, "From trace " + id, displayed)
+      Instance.says(displayed, "An edited example.", displayed)
+      Instance.says(copy, "already has a test in " + name, copy) ]))
+
+
+test replacedDeprecatedTestDropsTrace = withTraces(fun i ->
+  let name = "Me.Deleted.Tests.before"
+  let (ran, id) = ranTrace(i, [ "eval", "613 + 714" ])
+  let made = step(i, [ "test", "from-trace", id, name ])
+
+  let committed = step(i, [ "commit", "before", "-y" ])
+
+  let deleted = step(i, [ "delete", "test", name, "-y" ])
+
+  let replaced =
+    step(
+      i,
+      [ "test"
+        "add"
+        name
+        "412 |> Test.equal(412)"
+        "--description"
+        "Unrelated" ])
+
+  let fresh = Instance.said(i, [ "view", name ])
+
+  let again =
+    Instance.said(i, [ "test", "from-trace", id, "Me.Deleted.Tests.after" ])
+
+  Test.all(
+    [ ran
+      made
+      committed
+      deleted
+      replaced
+      Instance.says(fresh, "Unrelated", fresh)
+      Instance.doesNotSay(fresh, "From trace", fresh)
+      Instance.doesNotSay(again, "already has a test", again) ]))
+
+
+test requestTestComparesBytes = withProcessTraces(fun i ->
+  let name = "Me.Site.router"
+  let signature = "(req: Stdlib.Http.Request): Stdlib.Http.Response = "
+  let made =
+    step(
+      i,
+      [ "fn", name, signature + "Stdlib.Http.responseWithText(200, \"�\")" ])
+
+  let (ran, id) = ranTrace(i, [ "request", name, "GET", "/a" ])
+  let target = "Me.Site.Tests.body"
+  let saved = step(i, [ "test", "from-trace", id, target ])
+
+  let passed = step(i, [ "test", "run", "--force", target ])
+
+  let changed =
+    step(
+      i,
+      [ "fn"
+        name
+        signature + "Stdlib.Http.response(200, Bytes.fromList([255u8]))" ])
+
+  let (code, out) = Instance.ran(i, [ "test", "run", "--force", target ])
+  Test.all(
+    [ made
+      ran
+      saved
+      passed
+      changed
+      Instance.exitedWith(code, 1, out)
+      Instance.says(out, "1 failed", out) ]))
+
+
+// The two responses display identically, but the original response used decomposed UTF-8.
+test requestTestPreservesNonNormalizedBytes = withProcessTraces(fun i ->
+  let name = "Me.Site.decomposed"
+  let router(bytes: String): Test.Result =
+    step(
+      i,
+      [ "fn"
+        name
+        "(req: Stdlib.Http.Request): Stdlib.Http.Response = Stdlib.Http.response(200, Bytes.fromList("
+        + bytes
+        + "))" ])
+
+  let made = router("[101u8, 204u8, 129u8]")
+  let (ran, id) =
+    ranTrace(
+      i,
+      [ "request"
+        name
+        "POST"
+        "/echo?label=token"
+        "--body"
+        "Authorization" ])
+
+  let target = "Me.Site.Tests.decomposed"
+  let saved = step(i, [ "test", "from-trace", id, target ])
+  let passed = step(i, [ "test", "run", "--force", target ])
+  let changed = router("[195u8, 169u8]")
+  let (code, out) = Instance.ran(i, [ "test", "run", "--force", target ])
+  Test.all(
+    [ made, ran, saved, passed, changed, Instance.exitedWith(code, 1, out) ]))
+
+
+test requestTestRefusesCredentials = withProcessTraces(fun i ->
+  let name = "Me.Site.privateRoute"
+  let made =
+    step(
+      i,
+      [ "fn"
+        name
+        "(req: Stdlib.Http.Request): Stdlib.Http.Response = Stdlib.Http.responseWithText(200, \"ok\")" ])
+
+  let check(target: String, args: List<String>): Test.Result =
+    let (ran, id) = ranTrace(i, List.concat([ "request", name, "GET" ], args))
+    let (code, out) = Instance.ran(i, [ "test", "from-trace", id, target ])
+    let (viewed, _) = Instance.ran(i, [ "view", target ])
+    Test.all(
+      [ ran
+        Instance.exitedWith(code, 1, out)
+        Instance.says(out, "credential", out)
+        Instance.doesNotSay(out, "private-example", out)
+        Instance.exitedWith(
+          viewed,
+          1,
+          "no credential-bearing test should have been saved") ])
+
+  Test.all(
+    [ made
+      check(
+        "Me.Site.Tests.header",
+        [ "/"
+          "--header"
+          "X-Other:value"
+          "--header"
+          "aUtHoRiZaTiOn:Bearer private-example" ])
+
+      check(
+        "Me.Site.Tests.query",
+        [ "/?a=1&access_%74oken=private-example" ]) ]))

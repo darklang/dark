@@ -1195,6 +1195,9 @@ and DocPart =
   /// one body each show the parameter names they were written with.
   | ParameterName of parameterIndex : int
 
+  /// The trace a test was generated from. Tests with different names can share a body.
+  | TestTraceId
+
 
 /// What a `Decision` DID. The shared part of a decision (who, where, why) lives on the op; this is the
 /// part that varies, so that a decision which binds a name and one which only closes a finding cannot be

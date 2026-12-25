@@ -37,11 +37,13 @@ let kind (part : PT.DocPart) : string =
   | PT.EnumCase _ -> "enum-case"
   | PT.Parameter _ -> "parameter"
   | PT.ParameterName _ -> "parameter-name"
+  | PT.TestTraceId -> "test-trace-id"
 
 /// WHICH part, by its name in the declaration; "" for the declaration's own doc. With `kind`, and
 /// the location, the key.
 let within (part : PT.DocPart) : string =
   match part with
+  | PT.TestTraceId
   | PT.WholeItem -> ""
   | PT.RecordField n
   | PT.EnumCase n -> n
@@ -56,6 +58,7 @@ let describe (part : PT.DocPart) : string =
   | PT.EnumCase n -> $"case {n}"
   | PT.Parameter i -> $"parameter {i + 1}"
   | PT.ParameterName i -> $"the name of parameter {i + 1}"
+  | PT.TestTraceId -> "the source trace of the test"
 
 
 // ---------------------
@@ -89,6 +92,7 @@ let inFn (part : PT.DocPart) (fn : PT.PackageFn.PackageFn) : Option<string> =
     |> Option.map (fun p -> p.description)
   | PT.ParameterName index ->
     fn.parameters |> NEList.toList |> List.tryItem index |> Option.map _.name
+  | PT.TestTraceId
   | PT.RecordField _
   | PT.EnumCase _ -> None
 
@@ -111,6 +115,7 @@ let onFn
           fn.parameters
           |> NEList.mapWithIndex (fun i p ->
             if i = index then { p with name = text } else p) }
+  | PT.TestTraceId
   | PT.RecordField _
   | PT.EnumCase _ -> fn
 
@@ -198,6 +203,7 @@ let inTrait (part : PT.DocPart) (t : PT.Trait.Trait) : Option<string> =
     |> Option.map (fun m -> m.description)
   | PT.EnumCase _
   | PT.Parameter _
+  | PT.TestTraceId
   | PT.ParameterName _ -> None
 
 let onTrait
@@ -215,6 +221,7 @@ let onTrait
             if m.name = name then { m with description = text } else m) }
   | PT.EnumCase _
   | PT.Parameter _
+  | PT.TestTraceId
   | PT.ParameterName _ -> t
 
 let inImpl (part : PT.DocPart) (i : PT.TraitImpl.TraitImpl) : Option<string> =
@@ -353,6 +360,7 @@ let forSharedVersions (ops : List<PT.PackageOp>) : List<PT.PackageOp> =
 let partOf (kind : string) (within : string) : Option<PT.DocPart> =
   match kind with
   | "item" -> Some PT.WholeItem
+  | "test-trace-id" -> Some PT.TestTraceId
   | "record-field" -> Some(PT.RecordField within)
   | "enum-case" -> Some(PT.EnumCase within)
   | "parameter" ->
@@ -370,7 +378,8 @@ let partOf (kind : string) (within : string) : Option<PT.DocPart> =
 /// "record-field:alongwards", "parameter:0". `partFromKey` reads it back.
 let partKey (part : PT.DocPart) : string =
   match part with
-  | PT.WholeItem -> "item"
+  | PT.WholeItem
+  | PT.TestTraceId -> kind part
   | _ -> $"{kind part}:{within part}"
 
 /// The part a `partKey` names, or None for a string this build cannot read.

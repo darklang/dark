@@ -474,8 +474,7 @@ let loadDocBodyItems(branchId: Uuid): List<BodyItem> =
 /// same order; the id is the item name, so the detail pane can resolve it back with
 /// `Cli.TraceVerbs.find`. No sample rows: an empty list means nothing has run, and inventing runs
 /// to make the pane look full makes every other row in it suspect.
-let loadTraceBodyItems(): List<BodyItem> =
-  let runs = Tracing.Store.list(30)
+let loadTraceBodyItems(runs: List<Tracing.Trace>): List<BodyItem> =
   // The shortest prefix that tells THESE runs apart, as the CLI table does it: the detail pane
   // resolves the name back to a run, and a prefix two runs share resolves to neither.
   let width = TraceVerbs.idWidth(runs |> List.map(fun t -> t.id))
@@ -495,9 +494,7 @@ let loadTraceBodyItems(): List<BodyItem> =
             | Running | Suspended -> Cli.UI.Colors.dimText("… " + statusPlain)
 
           let ago = Text.padEndToWidth(TraceVerbs.whenWith(t.created, RelativeTime.short), 10)
-          // A pin is the one thing about a trace you change from this pane, so the row has to
-          // show it: `*` pinned, nothing otherwise, as the CLI table prints it.
-          let pin = if t.pinned then "* " else "  "
+          let pin = if t.pinned then tracePin else "   "
           let input = Tracing.Format.inputText(t)
           // Preserve the status color when dimming the rest of the row.
           let rest = Cli.UI.Colors.dimText($"{ago}{t.entry}  {Text.oneLine(input)}")

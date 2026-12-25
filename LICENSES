@@ -120,7 +120,7 @@ https://www.unicode.org/license.txt
 
 Covers scripts/build/unicode/, backend/testfiles/data/normalization-test.txt.gz,
 the tables generated from them in backend/src/Prelude/NormalizationData.fs, and
-the SpecialCasing entries in backend/src/Builtins/Builtins.Pure/CaseMapping.fs.
+the SpecialCasing entries in backend/src/Prelude/CaseMapping.fs.
 
 UNICODE LICENSE V3
 

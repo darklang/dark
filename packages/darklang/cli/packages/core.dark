@@ -226,7 +226,8 @@ let currentDocs(
     | Test ->
       LanguageTools.PackageManager.Test.get(hash)
       |> Option.map(fun test ->
-        [ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description) ])
+        [ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description)
+          (LanguageTools.ProgramTypes.DocPart.TestTraceId, "") ])
       |> Option.withDefault([])
     | Secret ->
       LanguageTools.PackageManager.Secret.get(hash)
@@ -276,10 +277,28 @@ let updateDocsThatChanged(
   let own = SCM.Docs.at(branchId, LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location))
   let heldBefore = List.contains(before, hash)
   let written = authoredDocs(ops)
+  // A new test must not inherit a previous test's description at the same name.
+  let newTraceBinding = List.any(ops, fun op ->
+    match op with
+    | UpdateDoc(_, TestTraceId, _, _, _) -> true
+    | _ -> false)
+
   let updates =
     written
     |> List.filterMap(fun pair ->
       let (part, text) = pair
+      // A body edit can change the hash that supplied the test's description.
+      let text =
+        match part, text, before with
+        | WholeItem, "", [previous, ...] when Bool.not(newTraceBinding) ->
+          match SCM.Docs.find(own, LanguageTools.ProgramTypes.DocPart.TestTraceId) with
+          | Some(id) when id != "" ->
+            currentDocs(branchId, location, kind, previous)
+            |> docAt(part)
+            |> Option.withDefault("")
+          | _ -> text
+        | _ -> text
+
       match docAt(current, part) with
       // A part the declaration does not have is not an edit to anything.
       | None -> None
@@ -289,7 +308,11 @@ let updateDocsThatChanged(
         // Silence is not a statement that the existing words are wrong. Clearing a doc is sayable
         // (the op takes an empty text), just not by omitting one. But words this name never had
         // are another name's, from the version it now shares, and silence says they aren't its own.
-        else if text == "" && (heldBefore || Option.isSome(SCM.Docs.find(own, part))) then
+        else if
+          text == ""
+          && (heldBefore || Option.isSome(SCM.Docs.find(own, part)))
+          && Bool.not(newTraceBinding)
+        then
           None
         else
           let previous =
@@ -365,6 +388,12 @@ let commitAuthored(
   hash: LanguageTools.ProgramTypes.Hash,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
   : Result<Committed, String> =
+  let ops =
+    if kind == LanguageTools.ProgramTypes.ItemKind.Test then
+      TestFromTrace.clearReusedTraceOrigins(branchId, ops)
+    else
+      ops
+
   let previousHashes = Propagate.getAllPreviousHashes(branchId, location, kind)
   let updates = Propagate.updatedItems(branchId, ops)
   let isUpdate = List.isEmpty(previousHashes) |> Bool.not
@@ -607,6 +636,30 @@ let deprecationSaveNote(
     | _ -> None
 
 
+/// A declaration ready for the shared authoring checks.
+type AuthoredDefinition =
+  (List<LanguageTools.ProgramTypes.PackageOp> *
+   LanguageTools.ProgramTypes.Hash *
+   List<
+     (LanguageTools.Parser.Range * List<String> * LanguageTools.ProgramTypes.NameResolutionError)>)
+
+
+/// A type error leaves a draft. A failed test leaves a valid declaration.
+type SaveOutcome =
+  | Refused(reason: String)
+  | Unchanged(name: String)
+  | SavedAsDraft(name: String, issue: String)
+  | SavedButTestsFailed(name: String)
+  | Saved(name: String)
+
+
+/// A save succeeds even if the tests it ran failed. The test runner reports those separately.
+let afterSave(state: AppState, outcome: SaveOutcome): AppState =
+  match outcome with
+  | Refused(_) | SavedAsDraft(_, _) -> failed(state)
+  | Unchanged(_) | SavedButTestsFailed(_) | Saved(_) -> state
+
+
 /// Shared tail of the authoring flow: build the name-resolution context, convert the written
 /// declaration, check unresolved names, take the previous hashes, save, report, and repoint
 /// dependents. `kindWord` fills the output lines ("function" | "type" | "value"). `convert`
@@ -617,16 +670,25 @@ let saveAuthored(
   kind: LanguageTools.ProgramTypes.ItemKind,
   kindWord: String,
   firstLineShift: Int64,
-  convert:
-    LanguageTools.NameResolver.NRContext ->
-    Option<
-      (List<LanguageTools.ProgramTypes.PackageOp> *
-       LanguageTools.ProgramTypes.Hash *
-       List<
-         (LanguageTools.Parser.Range *
-          List<String> *
-          LanguageTools.ProgramTypes.NameResolutionError)>)>)
+  convert: LanguageTools.NameResolver.NRContext -> Option<AuthoredDefinition>)
   : AppState =
+  let converted(ctx: LanguageTools.NameResolver.NRContext): Result<AuthoredDefinition, String> =
+    convert(ctx) |> Option.toResult("Could not convert the declaration.")
+
+  afterSave(
+    state,
+    saveAuthoredWithOutcome(state, location, kind, kindWord, firstLineShift, converted))
+
+
+/// Return what was saved alongside the usual CLI diagnostics.
+let saveAuthoredWithOutcome(
+  state: AppState,
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  kind: LanguageTools.ProgramTypes.ItemKind,
+  kindWord: String,
+  firstLineShift: Int64,
+  convert: LanguageTools.NameResolver.NRContext -> Result<AuthoredDefinition, String>)
+  : SaveOutcome =
   let pm = LanguageTools.PackageManager.pm()
   let ctx =
     LanguageTools.NameResolver.NRContext
@@ -637,9 +699,8 @@ let saveAuthored(
         currentModule = location.modules }
 
   match convert(ctx) with
-  | None -> failed(state)
-  | Some(converted) ->
-    // Not `Some(a, b, c)`: that pattern never matches an Option holding a 3-tuple.
+  | Error(reason) -> SaveOutcome.Refused(reason)
+  | Ok(converted) ->
     let (ops, hash, unresolvedNames) = converted
     let home = List.prepend(location.modules, location.owner)
     if
@@ -649,7 +710,7 @@ let saveAuthored(
         "nothing was saved",
         unresolvedNames)
     then
-      failed(state)
+      SaveOutcome.Refused("Invalid references: " + Errors.unresolvedNamesText(unresolvedNames))
     else
       let previouslyDeprecated = deprecatedHashBeforeSave(state.currentBranchId, location, kind)
       let previousHash = SCM.Propagation.hashOn(state.currentBranchId, location, kind)
@@ -726,23 +787,24 @@ let saveAuthored(
           printWarningWrapped("  ", $"{message}{at}"))
 
         Propagate.printFollowed(followed)
-        if Option.isSome(ownIssue) then
-          failed(state)
-        else
-          if landed && Bool.not(isUpdate) && kind == LanguageTools.ProgramTypes.ItemKind.Fn then
+        match ownIssue with
+        | Some(why) -> SaveOutcome.SavedAsDraft(fullPath, why)
+        | None when Bool.not(landed) -> SaveOutcome.Unchanged(fullPath)
+        | None ->
+          if Bool.not(isUpdate) && kind == LanguageTools.ProgramTypes.ItemKind.Fn then
             LanguageTools.PackageManager.Function.find(state.currentBranchId, location)
             |> Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
             |> Option.andThen(fun fn -> Http.Request.saveHint(fullPath, fn))
             |> Option.map(fun hint -> printLine(Cli.UI.Colors.hint(hint)))
             |> Option.withDefault(())
 
-          if landed then
-            Test.runTouched(state.currentBranchId, [ (location, kind) ])
+          let failures = Test.runTouched(state.currentBranchId, [ (location, kind) ])
+          if failures > 0 then
+            SaveOutcome.SavedButTestsFailed(fullPath)
           else
-            ()
-
-          state
+            SaveOutcome.Saved(fullPath)
       | Error(msg) ->
         let fullPath = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
-        printErrWrapped("", $"could not save {kindWord} {fullPath}: {msg}")
-        failed(state)
+        let reason = $"could not save {kindWord} {fullPath}: {msg}"
+        printErrWrapped("", reason)
+        SaveOutcome.Refused(reason)

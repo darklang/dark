@@ -396,6 +396,12 @@ module Test =
     Builtin.pmTestWithStoreSnapshot(branchId, fun id -> run(Run { id = id, seed = seed }))
 
 
+  /// Analyze the resolved body before authoring. The second result says whether
+  /// every call could be followed.
+  let bodyEffects(body: ProgramTypes.Expr): (List<Permissions.Effect> * Bool) =
+    Builtin.pmExpressionEffects(body)
+
+
   /// When a stored pass of a test may be reused.
   type CacheSafety =
     /// Whenever: the test needs nothing but what its hash covers.
@@ -500,6 +506,16 @@ module Test =
     | ELet(_, _, _, _, next) -> __resultExpr(next)
     | EStatement(_, _, next) -> __resultExpr(next)
     | _ -> e
+
+
+  /// Check the resolved binding of the assertion at the end of a generated test.
+  let endsWithTestEqual(body: ProgramTypes.Expr): Bool =
+    match __resultExpr(body) with
+    | EPipe(_, _, steps) ->
+      match List.last(steps) with
+      | Some(EPipeFnCall(_, name, _, [_], _)) -> __isTestFn(name, "equal")
+      | _ -> false
+    | _ -> false
 
 
   /// The items of <param e> when it is `Stdlib.Test.all` over a list written out in place.

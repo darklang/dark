@@ -8,6 +8,9 @@ module Darklang.Cli.Workspace
 val runsShown = 8
 
 
+val tracePin = "📌 "
+
+
 /// Build a run row during the transition so rendering never reads the clock.
 let runRow(branchId: Uuid, trace: Tracing.Trace): RunRow =
   let failed =
@@ -23,6 +26,7 @@ let runRow(branchId: Uuid, trace: Tracing.Trace): RunRow =
 
   RunRow
     { id = trace.id
+      pinned = trace.pinned
       mark = mark
       failed = failed
       ago = TraceVerbs.whenWith(trace.created, RelativeTime.short)
@@ -68,6 +72,13 @@ let runDetail(name: String, row: RunRow, root: Option<String>): String =
   | _ -> traceArrow + row.result
 
 
+let traceListNotice(unreadable: Int64): String =
+  if unreadable == 0 then
+    ""
+  else
+    Cli.UI.Colors.dimText("  " + Text.plural(unreadable, "unreadable trace"))
+
+
 /// Show results for direct calls and entry functions for indirect calls.
 /// If the entry is unknown, show the saved expression.
 let groupedRuns(
@@ -91,7 +102,7 @@ let groupedRuns(
         |> List.map(fun((row, root)) ->
           let mark = if row.failed then traceNote(row.mark) else Cli.UI.Colors.success(row.mark)
           let lead =
-            " "
+            (if row.pinned then " " + tracePin + " " else " ")
             + mark
             + "  "
             + Text.padEndToWidth(row.ago, 9)
@@ -263,17 +274,14 @@ let stopText(branchId: Uuid, stop: Option<Tracing.ReplayStop>): String =
     | None -> message
 
 
-/// Marker the printer inserts before an inline value.
-val valueMark = " // = "
-
-
-/// Format a value for the trace pane.
-let traceValue(text: String): String =
-  // Separate the value from nearby text with padding and a subtle background.
+let traceArgument(text: String): String =
   Cli.UI.Colors.colorize(Cli.UI.Colors.grayBg + Cli.UI.Colors.brightWhite, " " + text + " ")
 
 
-/// Dim the arrow to emphasize the return value.
+let traceValue(text: String): String =
+  Cli.UI.Colors.colorize(Cli.UI.Colors.grayBg + (traceColors).ink, " " + text + " ")
+
+
 val traceArrow = Cli.UI.Colors.dimText("→ ")
 
 
@@ -293,7 +301,6 @@ let traceFacts(row: RunRow, problem: String, width: Int64): List<String> =
   let plain(s: String): String = s
   let answered =
     if row.failed then
-      // Show the error when the run produced no result.
       factWrapped(
         "failed",
         (if problem == "" then "it raised an error before it could answer" else problem),
@@ -306,7 +313,7 @@ let traceFacts(row: RunRow, problem: String, width: Int64): List<String> =
 
   let took = if row.took == "" then "" else row.took + " · "
   List.flatten(
-    [ [ sectionHeading("this trace") ]
+    [ [ Cli.UI.Colors.boldText("this trace") ]
       factWrapped("ran", row.input, width, plain)
       answered
       [ factRow("took", Cli.UI.Colors.dimText(took + "id " + Text.shortIdText(row.id))) ] ])
@@ -314,7 +321,6 @@ let traceFacts(row: RunRow, problem: String, width: Int64): List<String> =
 
 /// Show the selected function's call count and first arguments.
 let traceCall(name: String, live: LiveRun, width: Int64): List<String> =
-  // Put the count in the heading.
   let often =
     if live.calls <= 1 then
       ""
@@ -325,17 +331,15 @@ let traceCall(name: String, live: LiveRun, width: Int64): List<String> =
     live.args
     |> List.map(fun pair ->
       let (parameter, value) = pair
-      factWrapped(parameter, value, width, fun s -> traceValue(s)))
+      factWrapped(parameter, value, width, traceArgument))
     |> List.flatten
 
-  // Omit the section when no arguments are available.
   if List.isEmpty(given) then
     []
   else
-    List.prepend(given, sectionHeading(name + " was called with") + often)
+    List.prepend(given, Cli.UI.Colors.boldText(name + " was called with") + often)
 
 
-/// Style a trace note distinctly from values and errors.
 let traceNote(text: String): String =
   Cli.UI.Colors.colorize(Cli.UI.Colors.pink, text)
 
@@ -350,51 +354,32 @@ let traceUnreplayed(fns: List<(Reference * LiveRun)>, width: Int64): List<String
   | Some((_ref, live)) -> factWrapped("values", live.note, width, fun s -> traceNote(s))
 
 
-/// Whether to include source code in each function's section.
-type TraceCode =
-  /// Include source in the Traces view.
-  | Shown
-
-  /// Omit source when the Code view already shows it alongside the pane.
-  | BesideIt
-
-
-/// Show the trace summary, followed by arguments, recorded calls and optional source for each
-/// entry in <param fns>. Code supplies the selected function. Traces supplies the top-level
-/// calls. Omit empty sections.
 let traceSections(
   state: State,
   row: RunRow,
   problem: String,
   fns: List<(Reference * LiveRun)>,
-  code: TraceCode,
+  saved: List<String>,
   width: Int64)
   : List<String> =
-  match fns with
-  | [_, ...] ->
-    // Group sections by function.
-    let perFn =
-      fns
-      |> List.map(fun pair ->
-        let (ref, live) = pair
-        let source =
-          match code with
-          | Shown ->
-            List.prepend(
-              traceSteps(state, ref, Dict.empty, width),
-              sectionHeading(ref.name + "'s code"))
-          | BesideIt -> []
+  let tests =
+    saved
+    |> List.map(fun name -> factWrapped("saved test", name, width, Cli.UI.Colors.plain))
+    |> List.flatten
 
-        // Separate nonempty sections with a blank line.
-        [ traceCall(ref.name, live, width), traceCalls(state, ref, live, width), source ]
-        |> List.filter(fun part -> Bool.not(List.isEmpty(part)))
-        |> List.map(fun part -> List.prepend(part, ""))
-        |> List.flatten)
-      |> List.flatten
+  let perFn =
+    fns
+    |> List.map(fun((ref, live)) ->
+      let source =
+        List.prepend(traceSource(state, ref, width), Cli.UI.Colors.boldText(ref.name + "'s code"))
 
-    List.flatten([ traceFacts(row, problem, width), traceUnreplayed(fns, width), perFn ])
-  // Expressions without function calls need only the summary.
-  | [] -> traceFacts(row, problem, width)
+      [ traceCall(ref.name, live, width), traceCalls(state, ref, live, width), source ]
+      |> List.filter(fun part -> Bool.not(List.isEmpty(part)))
+      |> List.map(fun part -> List.prepend(part, ""))
+      |> List.flatten)
+    |> List.flatten
+
+  List.flatten([ traceFacts(row, problem, width), tests, traceUnreplayed(fns, width), perFn ])
 
 
 /// Visit <param nodes> and their descendants in source order.
@@ -490,90 +475,56 @@ let traceCalls(state: State, ref: Reference, live: LiveRun, width: Int64): List<
       List.prepend(shown, "  " + Cli.Tui.Text.clipMarked(text, max(8, width - 2))))
     |> List.flatten
 
-  let heading = sectionHeading("calls inside " + ref.name + ", and what each returned")
-  // Omit the section if no calls have recorded values.
+  let heading = Cli.UI.Colors.boldText("calls inside " + ref.name)
   if List.isEmpty(rows) then [] else List.prepend(rows, heading)
 
 
-/// Render source with recorded values beneath annotated lines. Omit documentation and access
-/// details.
-let traceSteps(
-  state: State,
-  ref: Reference,
-  values: Dict<String, String>,
-  width: Int64)
-  : List<String> =
-  // Print short keys first so long values cannot change the code layout. Substitute the values
-  // afterward and wrap them under their calls.
-  let keys = values |> Dict.map(fun(id, _value) -> id)
-  // Allow for the pane's indentation.
-  let standing = itemPageFor(state, ref, keys, width + 2)
+let traceSource(state: State, ref: Reference, width: Int64): List<String> =
+  let page = itemPageFor(state, ref, Dict.empty, max(20, width - 2))
   let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
   let found = Packages.Query.searchExactMatch(state.branchId, ref.modules, ref.name)
-  let source =
-    itemLines(standing, item, found)
-    |> List.takeWhile(fun l -> l != accessHeading)
-    |> List.filter(fun l -> Bool.not(String.startsWith(String.trimStart(l), "///")))
-
-  // Remove trailing blanks left by the access block.
-  let trimmed =
-    source
-    |> List.reverse
-    |> List.dropWhile(fun l -> String.trim(l) == "")
-    |> List.reverse
-
-  let anyValue = trimmed |> List.any(fun l -> String.contains(l, valueMark))
-  let steps =
-    trimmed
-    |> List.map(fun line ->
-      match String.indexOf(line, valueMark) with
-      | None -> [ Cli.UI.Colors.dimText("  " + line) ]
-      | Some(at) ->
-        let code = String.first(line, at)
-        let key = String.dropFirst(line, at + String.length(valueMark))
-        let value = Dict.get(values, String.trim(key)) |> Option.withDefault(key)
-        let indent = String.length(code) - String.length(String.trimStart(code))
-        let pad = String.checkedRepeat(" ", indent + 2) |> Result.withDefault("")
-        let shown =
-          match Cli.Tui.Text.wrapAtWords(value, max(8, width - indent - 6)) with
-          | [] -> [ pad + traceArrow ]
-          | [first, ...rest] ->
-            List.prepend(
-              rest |> List.map(fun l -> pad + "  " + traceValue(l)),
-              pad + traceArrow + traceValue(first))
-
-        List.prepend(shown, Cli.UI.Colors.dimText(code)))
-    |> List.flatten
-
-  // Explain when no values were recorded here.
-  if anyValue || Dict.isEmpty(values) then
-    steps
-  else
-    List.append(
-      steps,
-      "  " + Cli.UI.Colors.dimText("(no call on these lines kept a value in this trace)"))
+  itemDefinition(page, item, found)
+  |> List.map(fun line -> line.text)
+  |> List.dropWhile(fun line ->
+    String.startsWith(String.trimStart(line), "///") || String.trim(line) == "")
+  |> List.map(fun line -> Cli.UI.Colors.dimText("  " + line))
 
 
-/// Build the selected trace's detail page from its summary and top-level calls. An expression
-/// with no matching functions gets just the summary.
-let tracePageLines(state: State, item: BodyItem, pageWidth: Int64): List<String> =
+let traceCanResume(trace: Tracing.Trace): Bool =
+  match trace.status, trace.scriptOrEvalInput with
+  | (Done, Some(_)) | (Failed, Some(_)) | (Suspended, Some(_)) | (Lost, Some(_)) -> true
+  | _ -> false
+
+
+let traceKeys(trace: Tracing.Trace, saved: List<String>): List<(String * String)> =
+  let tests =
+    match trace.status, trace.scriptOrEvalInput, trace.result with
+    | _ when List.length(saved) == 1 -> [ ("t", "saved test") ]
+    | _ when List.length(saved) > 1 -> [ ("t", "saved tests") ]
+    | Done, Some(Eval(_, _)), Some(_) -> [ ("t", "add as test") ]
+    | Done, None, Some(_) when trace.servedRequest -> [ ("t", "add as test") ]
+    | _ -> []
+
+  let resume = if traceCanResume(trace) then [ ("r", "resume") ] else []
+  List.flatten(
+    [ tests, resume, [ ("p", if trace.pinned then "unpin" else "pin"), ("x", "delete") ] ])
+
+
+let tracePage(state: State, id: String, pageWidth: Int64): Peek =
   let width = max(20, pageWidth - 2)
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
-  match TraceVerbs.find(item.name) with
-  | Error(e) -> [ dim(e) ]
+  let page(lines: List<String>): Peek =
+    newPage([], "trace " + Text.shortIdText(id), "trace", panelLines(lines))
+
+  match TraceVerbs.find(id) with
+  | Error(e) -> page([ dim(e) ])
   | Ok(trace) ->
     let row = runRow(state.branchId, trace)
-    let kept =
-      List.flatten(
-        [ if trace.pinned then
-            [ factRow("pinned", dim("kept, whatever else is dropped")) ]
-          else
-            []
-
-          match trace.parent with
-          | Some((parent, at)) ->
-            [ factRow("forked", dim($"from {Text.shortIdText(parent)} at position {display(at)}")) ]
-          | None -> [] ])
+    let lineage =
+      match trace.parent with
+      | Some((parent, at)) ->
+        [ "", factRow("forked", dim($"from {Text.shortIdText(parent)} at position {display(at)}")) ]
+      | None -> []
 
     // Share one replay across all the functions in the trace.
     let replayed = replayOf(state, trace)
@@ -600,5 +551,9 @@ let tracePageLines(state: State, item: BodyItem, pageWidth: Int64): List<String>
       | Ok(r) -> stopText(state.branchId, r.stop)
       | Error(_) -> ""
 
-    let keeping = if List.isEmpty(kept) then [] else List.prepend(kept, "")
-    List.flatten([ traceSections(state, row, problem, inFns, TraceCode.Shown, width), keeping ])
+    let saved = Packages.TestFromTrace.savedTests(state.branchId, trace.id)
+    let lines = List.concat(traceSections(state, row, problem, inFns, saved, width), lineage)
+    let detail =
+      TraceDetail { id = trace.id, pinned = trace.pinned, keys = traceKeys(trace, saved) }
+
+    { page(lines) with trace = Some(detail) }

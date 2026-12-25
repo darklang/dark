@@ -441,7 +441,7 @@ module Redact =
       "session"
       "credential" ]
 
-  let private isSecretName (name : string) : bool =
+  let isSecretName (name : string) : bool =
     let name = name.ToLowerInvariant()
     secretWords |> List.exists (fun word -> name.Contains word)
 
@@ -1012,10 +1012,14 @@ module TraceRetention =
       Sql.executeTransactionSync
         store
         [ "UPDATE traces SET status = 'lost', updated = @updated
-           WHERE id = @id AND status = 'running'",
+           WHERE id = @id AND status = 'running'
+             AND owner_pid = @pid AND owner_start = @start",
           gone
-          |> List.map (fun (id, _, _) ->
-            [ "id", Sql.string id; "updated", Sql.string updated ]) ]
+          |> List.map (fun (id, pid, start) ->
+            [ "id", Sql.string id
+              "updated", Sql.string updated
+              "pid", Sql.int64 pid
+              "start", Sql.string start ]) ]
       |> ignore<List<int>>
 
   /// Drop the oldest traces past `keepTraces` and `bytes` (`None`: no cap on that axis), never

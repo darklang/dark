@@ -18,6 +18,7 @@
     <Compile Include="NormalizationData.fs" />
     <Compile Include="Normalization.fs" />
     <Compile Include="String.fs" />
+    <Compile Include="CaseMapping.fs" />
     <Compile Include="TextWidth.fs" />
     <Compile Include="Lookup.fs" />
     <Compile Include="Map.fs" />

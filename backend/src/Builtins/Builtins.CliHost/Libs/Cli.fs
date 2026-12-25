@@ -1231,11 +1231,11 @@ let rec private runInOrder
 
 /// How a run is recorded: under which id, and what to print on stderr if it is still going
 /// after a second.
-type Recording = { traceID : AT.TraceID.T; slowNotice : Option<string> }
+type Recording =
+  | Fresh of id : AT.TraceID.T * slowNotice : Option<string>
+  | Resume of id : AT.TraceID.T
 
-/// A fresh id, and nothing printed.
-let unannounced () : Recording =
-  { traceID = AT.TraceID.create (); slowNotice = None }
+let unannounced () : Recording = Fresh(AT.TraceID.create (), None)
 
 /// Write a recorded run's log as it goes, once a second, so `dark traces follow` and
 /// `traces show` can read a long run before it ends, and print <param slowNotice> at the first
@@ -1278,23 +1278,20 @@ let private flushWhileRunning
     flusher
 
 
-/// `execute`, with the tracer handed in rather than chosen here.
-///
-/// A view supplies one (`cliViewTrace`): it answers every effect from a recorded trace's log,
-/// performs none, records nothing, and is not itself a run -- which is exactly what a supplied,
-/// disabled tracer gives, since `executionId` then stays `None` and the row, the foreground
-/// registration and the status updates are all skipped.
-let executeWith
+/// Run a script or expression. When viewing a trace, the supplied tracer
+/// answers effects from the log without recording a new run.
+let private executeScriptOrEval
+  (replay : Option<LibDB.Traces.Replay.T>)
   (parentState : RT.ExecutionState)
   (mod' : Utils.CliScript.PTCliScriptModule)
   (input : LibDB.Traces.ScriptOrEvalInput)
-  (recording : Recording)
+  (slowNotice : Option<string>)
+  (traceID : AT.TraceID.T)
   (suppliedTracer : Option<Tracing.T>)
   : Task<RT.ExecutionResult> =
   task {
     // a run reads the store's caps and trace settings as they are now, not as they were at start
     let parentState = LibDB.RunSettings.refreshed parentState
-    let traceID = recording.traceID
     let types =
       List.concat
         [ mod'.types |> List.map PT2RT.PackageType.toRT
@@ -1324,20 +1321,14 @@ let executeWith
 
     let (traceDesc, inputName, inputValue) = ScriptOrEvalInput.toTraceParams input
 
-    // A run IS a trace: one durable row, so it can be listed, suspended by Ctrl-C, resumed and
-    // forked (`LibDB.Traces`). A run recorded under the id of one that exists is a resume
-    // (`dark traces resume`): it replays that run's log. Anything else records afresh. Without a recording tracer (recording off) there is no log,
-    // so no row either.
+    // Fresh runs create their own row. A resume has already claimed its row.
     // `priorStatus`: what the row said before a resume set it running, put back if the resume
     // is refused at a step it cannot reproduce.
     let tracer, executionId, priorStatus =
       match suppliedTracer with
       | Some t -> t, None, None
       | None ->
-
-        match
-          LibDB.Traces.Replay.load parentState.store (AT.TraceID.toUUID traceID)
-        with
+        match replay with
         | Some resume ->
           let e = resume.run
           let recordedAt =
@@ -1360,7 +1351,6 @@ let executeWith
               inputValue
               resume.log
               recordedAt
-          LibDB.Traces.setStatus parentState.store e.id LibDB.Traces.Running
           tracer, Some e.id, Some e.status
         | None ->
           let tracer =
@@ -1425,7 +1415,7 @@ let executeWith
 
     let stopFlushing =
       match executionId with
-      | Some _ -> flushWhileRunning tracer recording.slowNotice
+      | Some _ -> flushWhileRunning tracer slowNotice
       | None -> fun () -> Task.FromResult 0
 
     match mod'.exprs with
@@ -1563,8 +1553,24 @@ let executeWith
       return result
   }
 
-/// The ordinary path: the tracer is chosen here, from whether the run's id names a run to resume
-/// and what the recording level says.
+/// Check the whole log before changing the run's status or executing any effects.
+let executeWith
+  (parentState : RT.ExecutionState)
+  (mod' : Utils.CliScript.PTCliScriptModule)
+  (input : LibDB.Traces.ScriptOrEvalInput)
+  (recording : Recording)
+  (suppliedTracer : Option<Tracing.T>)
+  : Task<RT.ExecutionResult> =
+  match recording with
+  | Fresh(id, notice) ->
+    executeScriptOrEval None parentState mod' input notice id suppliedTracer
+  | Resume id ->
+    match LibDB.Traces.Replay.tryStart parentState.store (AT.TraceID.toUUID id) with
+    | Error why -> Task.FromResult(Error(RuntimeError.Condition why, []))
+    | Ok replay ->
+      executeScriptOrEval (Some replay) parentState mod' input None id None
+
+/// Execute a new run.
 let execute
   (parentState : RT.ExecutionState)
   (mod' : Utils.CliScript.PTCliScriptModule)
@@ -1700,13 +1706,19 @@ let private runGuest
   }
 
 
-/// How a caller asked a run to be recorded: under its id or a fresh one, with its notice.
-let private recordingOf (traceID : Dval) (slowNotice : Dval) : Recording =
-  { traceID =
-      match C2DT.Option.fromDT D.uuid traceID with
-      | Some id -> AT.TraceID.fromUUID id
-      | None -> AT.TraceID.create ()
-    slowNotice = C2DT.Option.fromDT D.string slowNotice }
+let private recordingType () =
+  TCustomType(
+    NR.ok (FQTypeName.fqPackage (PackageRefs.Type.Tracing.recording ())),
+    []
+  )
+
+let private recordingOf (recording : Dval) (slowNotice : Dval) : Recording =
+  match recording with
+  | DEnum(_, _, _, "Automatic", []) -> unannounced ()
+  | DEnum(_, _, _, "Fresh", [ DUuid id ]) ->
+    Fresh(AT.TraceID.fromUUID id, C2DT.Option.fromDT D.string slowNotice)
+  | DEnum(_, _, _, "Resume", [ DUuid id ]) -> Resume(AT.TraceID.fromUUID id)
+  | _ -> incorrectArgs ()
 
 /// The body of `cliParseAndExecuteScript`.
 let private runScript
@@ -1720,7 +1732,7 @@ let private runScript
   (code : string)
   (scriptArgs : List<Dval>)
   (allowHarmful : bool)
-  (traceIDValue : Dval)
+  (recordingValue : Dval)
   (slowNoticeValue : Dval)
   : Task<Dval> =
   task {
@@ -1787,7 +1799,7 @@ let private runScript
                 input
                 resultOk
                 resultError
-                (recordingOf traceIDValue slowNoticeValue)
+                (recordingOf recordingValue slowNoticeValue)
                 mod'
           | Error pe -> return resultError (ExecutionError.toDT pe)
         })
@@ -2015,9 +2027,9 @@ let fns () : List<BuiltInFn> =
             TBool
             "Opt out of Harmful-deprecation halting (see docs/deprecation)"
           Param.make
-            "traceID"
-            (TypeReference.option TUuid)
-            "the id to record this run under; None picks one. An existing run's id resumes it"
+            "recording"
+            (recordingType ())
+            "Start a new run or resume an existing recording"
           Param.make
             "slowNotice"
             (TypeReference.option TString)
@@ -2042,7 +2054,7 @@ let fns () : List<BuiltInFn> =
              DString code
              DList(_vtTODO, Items(scriptArgs))
              DBool allowHarmful
-             traceID
+             recording
              slowNotice |] ->
           runScript
             exeState
@@ -2055,7 +2067,7 @@ let fns () : List<BuiltInFn> =
             code
             scriptArgs
             allowHarmful
-            traceID
+            recording
             slowNotice
           |> LibExecution.Pending.ofTask
         | _ -> incorrectArgs ())
@@ -2339,9 +2351,9 @@ let fns () : List<BuiltInFn> =
             TBool
             "Opt out of Harmful-deprecation halting (see docs/deprecation)"
           Param.make
-            "traceID"
-            (TypeReference.option TUuid)
-            "the id to record this run under; None picks one. An existing run's id resumes it"
+            "recording"
+            (recordingType ())
+            "Start a new run or resume an existing recording"
           Param.make
             "slowNotice"
             (TypeReference.option TString)
@@ -2371,7 +2383,7 @@ let fns () : List<BuiltInFn> =
              DUuid branchId
              DString expression
              DBool allowHarmful
-             traceID
+             recording
              slowNotice |] ->
           task {
             // Attribute the run to the calling account so the trace
@@ -2417,7 +2429,7 @@ let fns () : List<BuiltInFn> =
                         exeState
                         mod'
                         input
-                        (recordingOf traceID slowNotice)
+                        (recordingOf recording slowNotice)
                         None
                     with
                     // A bare package fn name escaped the guest's frame, so it captured the

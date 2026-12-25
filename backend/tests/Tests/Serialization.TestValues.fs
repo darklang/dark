@@ -1171,6 +1171,13 @@ module ProgramTypes =
       )
       UpdateDoc(fnAt, DocPart.Parameter 2, "what to pass", Some shortHash, None)
       UpdateDoc(fnAt, DocPart.ParameterName 1, "count", None, None)
+      UpdateDoc(
+        PackageLocation.Test loc,
+        DocPart.TestTraceId,
+        "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        None,
+        None
+      )
 
       Decision(
         "d1",
