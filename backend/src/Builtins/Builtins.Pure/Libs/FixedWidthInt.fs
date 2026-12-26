@@ -113,8 +113,8 @@ let private unsigned128 =
 
 
 /// Each pair has a monomorphic builtin with a native representation on both sides.
-let private conversion source target returnType suffix convert : BuiltInFn =
-  { name = fn ($"{target.name.ToLowerInvariant()}From{source.name}") 0
+let private conversion name source target returnType suffix convert : BuiltInFn =
+  { name = fn name 0
     typeParams = []
     parameters =
       [ Param.make "value" (TypeReference.fromKnownType source.knownType) "" ]
@@ -130,8 +130,9 @@ let private conversion source target returnType suffix convert : BuiltInFn =
 
 
 /// Every source value fits the destination.
-let private widen source target cast =
+let private widen name source target cast =
   conversion
+    name
     source
     target
     (TypeReference.fromKnownType target.knownType)
@@ -140,8 +141,9 @@ let private widen source target cast =
 
 
 /// Check the destination bounds before applying the native cast.
-let private checkedCast source target withinRange cast =
+let private checkedCast name source target withinRange cast =
   conversion
+    name
     source
     target
     (TypeReference.option (TypeReference.fromKnownType target.knownType))
@@ -156,15 +158,18 @@ let private checkedCast source target withinRange cast =
 let inline private inRange lower upper value = value >= lower && value <= upper
 
 
+/// Keep names literal so the builtin effect check can locate each registration.
 /// The six existing widenings to Int64 remain registered by Int64.fs.
 let private fns () : List<BuiltInFn> =
   [ checkedCast
+      "int8FromUInt8"
       unsigned8
       signed8
       (fun value -> value <= System.Byte.CreateTruncating System.SByte.MaxValue)
       System.SByte.CreateTruncating
 
     checkedCast
+      "int8FromInt16"
       signed16
       signed8
       (inRange
@@ -173,12 +178,14 @@ let private fns () : List<BuiltInFn> =
       System.SByte.CreateTruncating
 
     checkedCast
+      "int8FromUInt16"
       unsigned16
       signed8
       (fun value -> value <= System.UInt16.CreateTruncating System.SByte.MaxValue)
       System.SByte.CreateTruncating
 
     checkedCast
+      "int8FromInt32"
       signed32
       signed8
       (inRange
@@ -187,12 +194,14 @@ let private fns () : List<BuiltInFn> =
       System.SByte.CreateTruncating
 
     checkedCast
+      "int8FromUInt32"
       unsigned32
       signed8
       (fun value -> value <= System.UInt32.CreateTruncating System.SByte.MaxValue)
       System.SByte.CreateTruncating
 
     checkedCast
+      "int8FromInt64"
       signed64
       signed8
       (inRange
@@ -201,12 +210,14 @@ let private fns () : List<BuiltInFn> =
       System.SByte.CreateTruncating
 
     checkedCast
+      "int8FromUInt64"
       unsigned64
       signed8
       (fun value -> value <= System.UInt64.CreateTruncating System.SByte.MaxValue)
       System.SByte.CreateTruncating
 
     checkedCast
+      "int8FromInt128"
       signed128
       signed8
       (inRange
@@ -215,18 +226,21 @@ let private fns () : List<BuiltInFn> =
       System.SByte.CreateTruncating
 
     checkedCast
+      "int8FromUInt128"
       unsigned128
       signed8
       (fun value -> value <= System.UInt128.CreateTruncating System.SByte.MaxValue)
       System.SByte.CreateTruncating
 
     checkedCast
+      "uint8FromInt8"
       signed8
       unsigned8
       (fun value -> value >= 0y)
       System.Byte.CreateTruncating
 
     checkedCast
+      "uint8FromInt16"
       signed16
       unsigned8
       (fun value ->
@@ -234,12 +248,14 @@ let private fns () : List<BuiltInFn> =
       System.Byte.CreateTruncating
 
     checkedCast
+      "uint8FromUInt16"
       unsigned16
       unsigned8
       (fun value -> value <= System.UInt16.CreateTruncating System.Byte.MaxValue)
       System.Byte.CreateTruncating
 
     checkedCast
+      "uint8FromInt32"
       signed32
       unsigned8
       (fun value ->
@@ -247,12 +263,14 @@ let private fns () : List<BuiltInFn> =
       System.Byte.CreateTruncating
 
     checkedCast
+      "uint8FromUInt32"
       unsigned32
       unsigned8
       (fun value -> value <= System.UInt32.CreateTruncating System.Byte.MaxValue)
       System.Byte.CreateTruncating
 
     checkedCast
+      "uint8FromInt64"
       signed64
       unsigned8
       (fun value ->
@@ -260,12 +278,14 @@ let private fns () : List<BuiltInFn> =
       System.Byte.CreateTruncating
 
     checkedCast
+      "uint8FromUInt64"
       unsigned64
       unsigned8
       (fun value -> value <= System.UInt64.CreateTruncating System.Byte.MaxValue)
       System.Byte.CreateTruncating
 
     checkedCast
+      "uint8FromInt128"
       signed128
       unsigned8
       (fun value ->
@@ -274,22 +294,25 @@ let private fns () : List<BuiltInFn> =
       System.Byte.CreateTruncating
 
     checkedCast
+      "uint8FromUInt128"
       unsigned128
       unsigned8
       (fun value -> value <= System.UInt128.CreateTruncating System.Byte.MaxValue)
       System.Byte.CreateTruncating
 
-    widen signed8 signed16 System.Int16.CreateTruncating
+    widen "int16FromInt8" signed8 signed16 System.Int16.CreateTruncating
 
-    widen unsigned8 signed16 System.Int16.CreateTruncating
+    widen "int16FromUInt8" unsigned8 signed16 System.Int16.CreateTruncating
 
     checkedCast
+      "int16FromUInt16"
       unsigned16
       signed16
       (fun value -> value <= System.UInt16.CreateTruncating System.Int16.MaxValue)
       System.Int16.CreateTruncating
 
     checkedCast
+      "int16FromInt32"
       signed32
       signed16
       (inRange
@@ -298,12 +321,14 @@ let private fns () : List<BuiltInFn> =
       System.Int16.CreateTruncating
 
     checkedCast
+      "int16FromUInt32"
       unsigned32
       signed16
       (fun value -> value <= System.UInt32.CreateTruncating System.Int16.MaxValue)
       System.Int16.CreateTruncating
 
     checkedCast
+      "int16FromInt64"
       signed64
       signed16
       (inRange
@@ -312,12 +337,14 @@ let private fns () : List<BuiltInFn> =
       System.Int16.CreateTruncating
 
     checkedCast
+      "int16FromUInt64"
       unsigned64
       signed16
       (fun value -> value <= System.UInt64.CreateTruncating System.Int16.MaxValue)
       System.Int16.CreateTruncating
 
     checkedCast
+      "int16FromInt128"
       signed128
       signed16
       (inRange
@@ -326,26 +353,30 @@ let private fns () : List<BuiltInFn> =
       System.Int16.CreateTruncating
 
     checkedCast
+      "int16FromUInt128"
       unsigned128
       signed16
       (fun value -> value <= System.UInt128.CreateTruncating System.Int16.MaxValue)
       System.Int16.CreateTruncating
 
     checkedCast
+      "uint16FromInt8"
       signed8
       unsigned16
       (fun value -> value >= 0y)
       System.UInt16.CreateTruncating
 
-    widen unsigned8 unsigned16 System.UInt16.CreateTruncating
+    widen "uint16FromUInt8" unsigned8 unsigned16 System.UInt16.CreateTruncating
 
     checkedCast
+      "uint16FromInt16"
       signed16
       unsigned16
       (fun value -> value >= 0s)
       System.UInt16.CreateTruncating
 
     checkedCast
+      "uint16FromInt32"
       signed32
       unsigned16
       (fun value ->
@@ -353,12 +384,14 @@ let private fns () : List<BuiltInFn> =
       System.UInt16.CreateTruncating
 
     checkedCast
+      "uint16FromUInt32"
       unsigned32
       unsigned16
       (fun value -> value <= System.UInt32.CreateTruncating System.UInt16.MaxValue)
       System.UInt16.CreateTruncating
 
     checkedCast
+      "uint16FromInt64"
       signed64
       unsigned16
       (fun value ->
@@ -366,12 +399,14 @@ let private fns () : List<BuiltInFn> =
       System.UInt16.CreateTruncating
 
     checkedCast
+      "uint16FromUInt64"
       unsigned64
       unsigned16
       (fun value -> value <= System.UInt64.CreateTruncating System.UInt16.MaxValue)
       System.UInt16.CreateTruncating
 
     checkedCast
+      "uint16FromInt128"
       signed128
       unsigned16
       (fun value ->
@@ -380,26 +415,29 @@ let private fns () : List<BuiltInFn> =
       System.UInt16.CreateTruncating
 
     checkedCast
+      "uint16FromUInt128"
       unsigned128
       unsigned16
       (fun value -> value <= System.UInt128.CreateTruncating System.UInt16.MaxValue)
       System.UInt16.CreateTruncating
 
-    widen signed8 signed32 System.Int32.CreateTruncating
+    widen "int32FromInt8" signed8 signed32 System.Int32.CreateTruncating
 
-    widen unsigned8 signed32 System.Int32.CreateTruncating
+    widen "int32FromUInt8" unsigned8 signed32 System.Int32.CreateTruncating
 
-    widen signed16 signed32 System.Int32.CreateTruncating
+    widen "int32FromInt16" signed16 signed32 System.Int32.CreateTruncating
 
-    widen unsigned16 signed32 System.Int32.CreateTruncating
+    widen "int32FromUInt16" unsigned16 signed32 System.Int32.CreateTruncating
 
     checkedCast
+      "int32FromUInt32"
       unsigned32
       signed32
       (fun value -> value <= System.UInt32.CreateTruncating System.Int32.MaxValue)
       System.Int32.CreateTruncating
 
     checkedCast
+      "int32FromInt64"
       signed64
       signed32
       (inRange
@@ -408,12 +446,14 @@ let private fns () : List<BuiltInFn> =
       System.Int32.CreateTruncating
 
     checkedCast
+      "int32FromUInt64"
       unsigned64
       signed32
       (fun value -> value <= System.UInt64.CreateTruncating System.Int32.MaxValue)
       System.Int32.CreateTruncating
 
     checkedCast
+      "int32FromInt128"
       signed128
       signed32
       (inRange
@@ -422,34 +462,39 @@ let private fns () : List<BuiltInFn> =
       System.Int32.CreateTruncating
 
     checkedCast
+      "int32FromUInt128"
       unsigned128
       signed32
       (fun value -> value <= System.UInt128.CreateTruncating System.Int32.MaxValue)
       System.Int32.CreateTruncating
 
     checkedCast
+      "uint32FromInt8"
       signed8
       unsigned32
       (fun value -> value >= 0y)
       System.UInt32.CreateTruncating
 
-    widen unsigned8 unsigned32 System.UInt32.CreateTruncating
+    widen "uint32FromUInt8" unsigned8 unsigned32 System.UInt32.CreateTruncating
 
     checkedCast
+      "uint32FromInt16"
       signed16
       unsigned32
       (fun value -> value >= 0s)
       System.UInt32.CreateTruncating
 
-    widen unsigned16 unsigned32 System.UInt32.CreateTruncating
+    widen "uint32FromUInt16" unsigned16 unsigned32 System.UInt32.CreateTruncating
 
     checkedCast
+      "uint32FromInt32"
       signed32
       unsigned32
       (fun value -> value >= 0)
       System.UInt32.CreateTruncating
 
     checkedCast
+      "uint32FromInt64"
       signed64
       unsigned32
       (fun value ->
@@ -457,12 +502,14 @@ let private fns () : List<BuiltInFn> =
       System.UInt32.CreateTruncating
 
     checkedCast
+      "uint32FromUInt64"
       unsigned64
       unsigned32
       (fun value -> value <= System.UInt64.CreateTruncating System.UInt32.MaxValue)
       System.UInt32.CreateTruncating
 
     checkedCast
+      "uint32FromInt128"
       signed128
       unsigned32
       (fun value ->
@@ -471,18 +518,21 @@ let private fns () : List<BuiltInFn> =
       System.UInt32.CreateTruncating
 
     checkedCast
+      "uint32FromUInt128"
       unsigned128
       unsigned32
       (fun value -> value <= System.UInt128.CreateTruncating System.UInt32.MaxValue)
       System.UInt32.CreateTruncating
 
     checkedCast
+      "int64FromUInt64"
       unsigned64
       signed64
       (fun value -> value <= System.UInt64.CreateTruncating System.Int64.MaxValue)
       System.Int64.CreateTruncating
 
     checkedCast
+      "int64FromInt128"
       signed128
       signed64
       (inRange
@@ -491,42 +541,48 @@ let private fns () : List<BuiltInFn> =
       System.Int64.CreateTruncating
 
     checkedCast
+      "int64FromUInt128"
       unsigned128
       signed64
       (fun value -> value <= System.UInt128.CreateTruncating System.Int64.MaxValue)
       System.Int64.CreateTruncating
 
     checkedCast
+      "uint64FromInt8"
       signed8
       unsigned64
       (fun value -> value >= 0y)
       System.UInt64.CreateTruncating
 
-    widen unsigned8 unsigned64 System.UInt64.CreateTruncating
+    widen "uint64FromUInt8" unsigned8 unsigned64 System.UInt64.CreateTruncating
 
     checkedCast
+      "uint64FromInt16"
       signed16
       unsigned64
       (fun value -> value >= 0s)
       System.UInt64.CreateTruncating
 
-    widen unsigned16 unsigned64 System.UInt64.CreateTruncating
+    widen "uint64FromUInt16" unsigned16 unsigned64 System.UInt64.CreateTruncating
 
     checkedCast
+      "uint64FromInt32"
       signed32
       unsigned64
       (fun value -> value >= 0)
       System.UInt64.CreateTruncating
 
-    widen unsigned32 unsigned64 System.UInt64.CreateTruncating
+    widen "uint64FromUInt32" unsigned32 unsigned64 System.UInt64.CreateTruncating
 
     checkedCast
+      "uint64FromInt64"
       signed64
       unsigned64
       (fun value -> value >= 0L)
       System.UInt64.CreateTruncating
 
     checkedCast
+      "uint64FromInt128"
       signed128
       unsigned64
       (fun value ->
@@ -535,66 +591,73 @@ let private fns () : List<BuiltInFn> =
       System.UInt64.CreateTruncating
 
     checkedCast
+      "uint64FromUInt128"
       unsigned128
       unsigned64
       (fun value -> value <= System.UInt128.CreateTruncating System.UInt64.MaxValue)
       System.UInt64.CreateTruncating
 
-    widen signed8 signed128 System.Int128.CreateTruncating
+    widen "int128FromInt8" signed8 signed128 System.Int128.CreateTruncating
 
-    widen unsigned8 signed128 System.Int128.CreateTruncating
+    widen "int128FromUInt8" unsigned8 signed128 System.Int128.CreateTruncating
 
-    widen signed16 signed128 System.Int128.CreateTruncating
+    widen "int128FromInt16" signed16 signed128 System.Int128.CreateTruncating
 
-    widen unsigned16 signed128 System.Int128.CreateTruncating
+    widen "int128FromUInt16" unsigned16 signed128 System.Int128.CreateTruncating
 
-    widen signed32 signed128 System.Int128.CreateTruncating
+    widen "int128FromInt32" signed32 signed128 System.Int128.CreateTruncating
 
-    widen unsigned32 signed128 System.Int128.CreateTruncating
+    widen "int128FromUInt32" unsigned32 signed128 System.Int128.CreateTruncating
 
-    widen signed64 signed128 System.Int128.CreateTruncating
+    widen "int128FromInt64" signed64 signed128 System.Int128.CreateTruncating
 
-    widen unsigned64 signed128 System.Int128.CreateTruncating
+    widen "int128FromUInt64" unsigned64 signed128 System.Int128.CreateTruncating
 
     checkedCast
+      "int128FromUInt128"
       unsigned128
       signed128
       (fun value -> value <= System.UInt128.CreateTruncating System.Int128.MaxValue)
       System.Int128.CreateTruncating
 
-    widen unsigned8 unsigned128 System.UInt128.CreateTruncating
+    widen "uint128FromUInt8" unsigned8 unsigned128 System.UInt128.CreateTruncating
 
-    widen unsigned16 unsigned128 System.UInt128.CreateTruncating
+    widen "uint128FromUInt16" unsigned16 unsigned128 System.UInt128.CreateTruncating
 
-    widen unsigned32 unsigned128 System.UInt128.CreateTruncating
+    widen "uint128FromUInt32" unsigned32 unsigned128 System.UInt128.CreateTruncating
 
-    widen unsigned64 unsigned128 System.UInt128.CreateTruncating
+    widen "uint128FromUInt64" unsigned64 unsigned128 System.UInt128.CreateTruncating
 
     checkedCast
+      "uint128FromInt8"
       signed8
       unsigned128
       (fun value -> value >= 0y)
       System.UInt128.CreateTruncating
 
     checkedCast
+      "uint128FromInt16"
       signed16
       unsigned128
       (fun value -> value >= 0s)
       System.UInt128.CreateTruncating
 
     checkedCast
+      "uint128FromInt32"
       signed32
       unsigned128
       (fun value -> value >= 0)
       System.UInt128.CreateTruncating
 
     checkedCast
+      "uint128FromInt64"
       signed64
       unsigned128
       (fun value -> value >= 0L)
       System.UInt128.CreateTruncating
 
     checkedCast
+      "uint128FromInt128"
       signed128
       unsigned128
       (fun value -> value >= System.Int128.Zero)
