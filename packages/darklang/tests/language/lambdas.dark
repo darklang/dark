@@ -39,7 +39,7 @@ test lambdaAndStringInOneDict =
 
 test lambdaComparedWithString =
   (fun x -> x) == "a"
-  => raises "Builtin.equals's 1st parameter `a` expects String, but got _ -> _ ((lambda))"
+  => raises "Cannot perform equality check on _ -> _ and String"
 
 
 test mapRaisesFirstCallbackError =
