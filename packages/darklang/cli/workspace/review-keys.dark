@@ -71,10 +71,7 @@ let handleReviewKey(
       if mode.confirming != ReviewAsk.Nothing then
         // Only y or Y confirms a discard.
         if mode.confirming == ReviewAsk.Keys || keyChar != Some("y") && keyChar != Some("Y") then
-          continue(
-            withWorkspace(
-              state,
-              { workspace with review = Some({ mode with confirming = ReviewAsk.Nothing }) }))
+          continue(withReview(state, { mode with confirming = ReviewAsk.Nothing }))
         else if mode.confirming == ReviewAsk.DiscardAll then
           continue(reviewAllDiscarded(state, mode))
         else
@@ -103,21 +100,11 @@ let handleReviewKey(
         | DownArrow -> continue(reviewStepped(state, mode, 1))
         | PageDown -> continue(reviewScrolled(state, mode, 10))
         | PageUp -> continue(reviewScrolled(state, mode, 0 - 10))
+        | _ when keyChar == Some("c") -> continue(reviewAsksMessage(state, mode))
         // Confirm conflict resolutions before applying them. Enter opens the selected
         // commit in history.
         | _ when Option.isSome(mode.other) ->
           match mode.other, keyChar with
-          | Some(OnConflict(i)), Some(k) when List.contains([ "o", "t", "a" ], k) ->
-            match List.getAt(mode.conflicts, i) with
-            | Some(row) ->
-              let choice =
-                match k with
-                | "o" -> ConflictChoice.KeepOurs
-                | "t" -> ConflictChoice.KeepTheirs
-                | _ -> ConflictChoice.Acknowledge
-
-              continue(askDialog(state, Dialog.Resolve(row.name, row.desc, choice)))
-            | None -> continue(state)
           | Some(OnCommit(_)), _ when key == Cli.Stdin.Key.Key.RightArrow ->
             continue(commitEntered(state))
           | Some(OnCommit(i)), _ when key == Cli.Stdin.Key.Key.Enter ->
@@ -125,9 +112,9 @@ let handleReviewKey(
             match opened.workspace.browser with
             | Some(page) -> continue(browserPicked(opened, page, i))
             | None -> continue(opened)
-          | _, Some("c") -> continue(reviewAsksMessage(state, mode))
+          | Some(OnConflict(i)), Some(k) ->
+            continue(conflictKey(state, List.getAt(mode.conflicts, i), k))
           | _ -> continue(state)
-        | _ when keyChar == Some("c") -> continue(reviewAsksMessage(state, mode))
         | _ when mode.at >= List.length(mode.changes) -> continue(state)
         | LeftArrow | RightArrow -> continue(reviewGroupKey(state, mode, key))
         | Enter ->
@@ -143,15 +130,9 @@ let handleReviewKey(
         | _ ->
           match keyChar with
           | Some("d") ->
-            continue(
-              withWorkspace(
-                state,
-                { workspace with review = Some({ mode with confirming = ReviewAsk.DiscardIt }) }))
+            continue(withReview(state, { mode with confirming = ReviewAsk.DiscardIt }))
           | Some("D") ->
-            continue(
-              withWorkspace(
-                state,
-                { workspace with review = Some({ mode with confirming = ReviewAsk.DiscardAll }) }))
+            continue(withReview(state, { mode with confirming = ReviewAsk.DiscardAll }))
           | Some("a") -> continue(reviewAllMarked(state, mode))
           | Some("t") ->
             let names =

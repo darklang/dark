@@ -104,6 +104,28 @@ test traceEntryFollowsRenamesAndEdits =
       |> Test.equal(Some(receipt)) ])
 
 
+test traceFunctionsFollowCallOrder =
+  let names = [ ("Me.first", "a"), ("Me.second", "b"), ("Me.nested", "c") ]
+  let call(order: Int64, parent: String, hash: String): Tracing.Store.ViewFrame =
+    Tracing.Store.ViewFrame
+      { id = display(order)
+        parent = parent
+        callSite = order
+        kind = "function"
+        callee = hash
+        ord = order
+        args = [] }
+
+  let nested = call(2, "1", "c")
+  let direct = [ call(3, "", "b"), nested, call(1, "", "a"), call(4, "", "a") ]
+  Test.all(
+    [ Cli.Workspace.topLevelFns(names, direct) |> Test.equal([ "Me.first", "Me.second" ])
+      // The outer call has no name. Fall back to the first known function.
+      Cli.Workspace.topLevelFns(names, [ call(1, "", "missing"), nested ])
+      |> Test.equal([ "Me.nested" ])
+      Cli.Workspace.topLevelFns([], direct) |> Test.equal([]) ])
+
+
 test groupedTraceRowsKeepTheirIds =
   let ref =
     Cli.Workspace.Reference
@@ -2316,14 +2338,14 @@ test workspaceTypeShapes =
         name = field("Me.Shop.Size") }
 
   let anEnum =
-    { Cli.Workspace.formShaped(fresh, 1) with
+    { Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Enum) with
         pairs =
           [ (field("Small"), field(""))
             (field("Large"), field("Int64"))
             Cli.Workspace.emptyPair() ] }
 
   let anAlias =
-    { Cli.Workspace.formShaped(fresh, 2) with returns = field("List<Int64>") }
+    { Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Alias) with returns = field("List<Int64>") }
 
   Test.all(
     [ // The shape choice follows the name.
@@ -2334,11 +2356,11 @@ test workspaceTypeShapes =
       (Cli.Workspace.formSource(fresh, "Size") |> Result.isError)
       |> Test.equal(true)
 
-      (Cli.Workspace.formShaped(fresh, 0)).shape
+      (Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Record)).shape
       |> Test.equal(Cli.Workspace.TypeShape.Record)
 
       // Focus the first field after choosing a shape.
-      (Cli.Workspace.formShaped(fresh, 1)).at |> Test.equal(1)
+      (Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Enum)).at |> Test.equal(1)
 
       // Omit parentheses for cases without a payload.
       Cli.Workspace.formSource(anEnum, "Size")
@@ -2384,6 +2406,7 @@ test workspaceFormMovesThroughTheCode =
 
   // Expect a name, two name and type pairs, a return type and a body.
   let inBody = { form with at = 6 }
+  let clicked = Cli.Workspace.clickForm(workspaceState(), inBody, 0, 2)
   Test.all(
     [ row(inName)
       |> Test.equal("let total(prices: List<Int64>, ___: ___): Int64 =")
@@ -2404,6 +2427,8 @@ test workspaceFormMovesThroughTheCode =
 
       // Up from the first body line selects the nearest header field.
       (Cli.Workspace.formStepRow(inBody, 0 - 1)).at |> Test.equal(0)
+
+      clicked.workspace.form |> Test.equal(Some(Cli.Workspace.formStepRow(inBody, 0 - 1)))
 
       // Down from the header reaches the body.
       Cli.Workspace.formSlotAt(Cli.Workspace.formStepRow(inName, 1))
@@ -5547,6 +5572,39 @@ test altKClearsTheOutputAndKeepsTheLine =
       cleared.prompt.field.text |> Test.equal("4 +") ])
 
 
+test conflictKeysAgreeInBrowserAndReview =
+  let row =
+    Cli.Workspace.BodyItem
+      { name = "c1", desc = "Me.a", kind = "conflict", isModule = false }
+
+  let review =
+    reviewOpenWith(
+      { reviewModeOf([]) with
+          conflicts = [ row ]
+          other = Some(Cli.Workspace.ReviewOther.OnConflict(0)) })
+
+  let browser = Cli.Workspace.browserOpened(review, Cli.Workspace.BrowserSection.Conflicts)
+  match browser.workspace.browser with
+  | None -> Test.fail("expected the conflicts browser")
+  | Some(page) ->
+    let opened = Cli.Workspace.withBrowser(browser, { page with rows = [ row ], matches = [ row ] })
+    let check(
+      key: Cli.Stdin.Key.Key,
+      ch: String,
+      choice: Cli.Workspace.ConflictChoice)
+      : Test.Result =
+      let press(state: Cli.Workspace.State): Option<Cli.Workspace.Dialog> =
+        (workspacePress(state, key, Cli.Workspace.noModifiers, Some(ch))).workspace.dialog
+
+      let expected = Some(Cli.Workspace.Dialog.Resolve(row.name, row.desc, choice))
+      Test.all([ press(review) |> Test.equal(expected), press(opened) |> Test.equal(expected) ])
+
+    Test.all(
+      [ check(Cli.Stdin.Key.Key.O, "o", Cli.Workspace.ConflictChoice.KeepOurs)
+        check(Cli.Stdin.Key.Key.T, "t", Cli.Workspace.ConflictChoice.KeepTheirs)
+        check(Cli.Stdin.Key.Key.A, "a", Cli.Workspace.ConflictChoice.Acknowledge) ])
+
+
 // Arrow keys move through conflicts, changes and recent commits, stopping at either end.
 test reviewOneListConflictsChangesCommits =
   let there =
@@ -6433,7 +6491,8 @@ test reviewChangedItemKeepsItsCircle =
   let again = Cli.Workspace.reviewMarked(refreshed, changed)
   let row(state: Cli.Workspace.State): String =
     Cli.Workspace.reviewListRows(state, changed, 60)
-    |> List.findFirst(fun((_, spot)) -> spot == Some(Cli.Workspace.ReviewSpot.OnChange(0)))
+    |> List.findFirst(fun((_, target)) ->
+      target == Cli.Workspace.ReviewRowTarget.Item(Cli.Workspace.ReviewSpot.OnChange(0)))
     |> Option.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
     |> Option.withDefault("")
 

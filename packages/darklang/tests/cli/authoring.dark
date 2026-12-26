@@ -526,10 +526,7 @@ let syncOpenReview(st: Cli.Workspace.State): String =
       state: Cli.Workspace.State,
       mode: Cli.Workspace.ReviewMode)
       : String =
-      let (window, _, _) =
-        Cli.Workspace.reviewWindow(state, mode, Workspace.panelOf47)
-
-      window
+      (Cli.Workspace.reviewWindow(state, mode, Workspace.panelOf47)).rows
       |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
       |> String.join("|")
 

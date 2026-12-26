@@ -37,7 +37,6 @@ let formOpened(kind: FormKind, inModule: String): DeclarationForm =
       returns = Cli.UI.TextField.empty
       body = Cli.UI.Editor.emptyBuf()
       shape = TypeShape.Unchosen
-      shapePick = 0
       at = 0
       err = ""
       leaving = false }
@@ -559,8 +558,7 @@ let renderForm(
 
 // ── Field navigation ──
 
-/// Screen row, column range with exclusive end, field index and body line or choice for a form
-/// field.
+/// Screen row, column range with exclusive end, field index and body line for a form field.
 type FormSpot =
   { row: Int64
     from: Int64
@@ -613,6 +611,19 @@ let formApart(a: Int64, b: Int64): Int64 =
   if a > b then a - b else b - a
 
 
+/// Place the cursor at the column reached by either a click or vertical movement.
+let formAtColumn(form: DeclarationForm, spot: FormSpot, column: Int64): DeclarationForm =
+  let moved = { form with at = spot.slot }
+  let into = max(0, column - spot.from)
+  match formSlotAt(moved) with
+  | SlotBody -> { moved with body = Cli.UI.Editor.moveTo(moved.body, spot.sub, into) }
+  | slot ->
+    match formField(moved, slot) with
+    | Some(field) ->
+      formWithField(moved, slot, { field with cursor = min(String.length(field.text), into) })
+    | None -> moved
+
+
 /// Move to the closest field on the next occupied row in the requested direction. Within the
 /// body, move one line.
 let formStepRow(form: DeclarationForm, by: Int64): DeclarationForm =
@@ -642,29 +653,13 @@ let formStepRow(form: DeclarationForm, by: Int64): DeclarationForm =
 
     match nearest with
     | None -> form
-    | Some(there) ->
-      let moved = { form with at = there.slot }
-      let into = max(0, column - there.from)
-      match formSlotAt(moved) with
-      | SlotBody -> { moved with body = Cli.UI.Editor.moveTo(moved.body, there.sub, into) }
-      | SlotShape -> { moved with shapePick = max(0, there.sub) }
-      | slot ->
-        match formField(moved, slot) with
-        | Some(field) ->
-          formWithField(moved, slot, { field with cursor = min(String.length(field.text), into) })
-        | None -> moved
+    | Some(there) -> formAtColumn(form, there, column)
 
 
 /// Select a type shape and focus its first field.
-let formShaped(form: DeclarationForm, pick: Int64): DeclarationForm =
-  let shape =
-    match pick with
-    | 0 -> TypeShape.Record
-    | 1 -> TypeShape.Enum
-    | _ -> TypeShape.Alias
-
+let formShaped(form: DeclarationForm, shape: TypeShape): DeclarationForm =
   formFocused(
-    { form with shape = shape, shapePick = pick, pairs = [ emptyPair() ], err = "" },
+    { form with shape = shape, pairs = [ emptyPair() ], err = "" },
     1,
     FormEnd.AtEnd)
 
@@ -714,10 +709,10 @@ let handleFormKey(
       | UpArrow | LeftArrow | Backspace -> keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
       | _ ->
         match keyChar with
-        | Some("|") -> keep(formShaped(form, 1))
-        | Some("{") -> keep(formShaped(form, 0))
+        | Some("|") -> keep(formShaped(form, TypeShape.Enum))
+        | Some("{") -> keep(formShaped(form, TypeShape.Record))
         | Some(ch) when ch != "" && String.trim(ch) != "" && Bool.not(String.contains(ch, "\n")) ->
-          let alias = formShaped(form, 2)
+          let alias = formShaped(form, TypeShape.Alias)
           keep({ alias with returns = Cli.UI.TextField.fromText(ch) })
         | _ -> Step.Continue(state)
     | SlotBody ->
@@ -804,8 +799,7 @@ let handleFormClick(state: State, ev: Cli.Stdin.Mouse.Event, body: Cli.UI.Layout
   | _ -> state
 
 
-/// Focus the clicked field or the nearest preceding one on the same row. Clicking a type shape
-/// selects it.
+/// Focus the clicked field or the nearest preceding one on the same row.
 let clickForm(state: State, form: DeclarationForm, row: Int64, column: Int64): State =
   let workspace = state.workspace
   let onRow = formSpots(form) |> List.filter(fun spot -> spot.row == row)
@@ -824,19 +818,7 @@ let clickForm(state: State, form: DeclarationForm, row: Int64, column: Int64): S
   match nearest with
   | None -> state
   | Some(spot) ->
-    let moved = { form with at = spot.slot }
-    let into = max(0, column - spot.from)
-    let next =
-      match formSlotAt(moved) with
-      | SlotShape -> moved
-      | SlotBody -> { moved with body = Cli.UI.Editor.moveTo(moved.body, spot.sub, into) }
-      | slot ->
-        match formField(moved, slot) with
-        | Some(field) ->
-          formWithField(moved, slot, { field with cursor = min(String.length(field.text), into) })
-        | None -> moved
-
-    withWorkspace(state, { workspace with form = Some(next) })
+    withWorkspace(state, { workspace with form = Some(formAtColumn(form, spot, column)) })
 
 
 let formHints(form: DeclarationForm): String =

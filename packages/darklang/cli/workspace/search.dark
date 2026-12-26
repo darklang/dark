@@ -334,21 +334,21 @@ let renderSearch(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout
     renderSearchBar(state, region)
 
 
+/// Both search layouts highlight the icon for the open page.
+let searchIcons(state: State): (String * String) =
+  let icon(text: String, active: Bool): String =
+    if active then
+      Cli.UI.Colors.colorize(Cli.UI.Colors.purple + Cli.UI.Colors.bold, text)
+    else
+      Cli.UI.Colors.dimText(text)
+
+  (icon(" ? ", helpIsUp(state)), icon(" ⚙ ", Option.isSome(state.workspace.settings)))
+
+
 /// Settings and help icons for the header when search is in the packages column.
 let renderTopIcons(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let (question, gear) = searchIcons(state)
   let icon = helpIcon(state, region)
-  let question =
-    if helpIsUp(state) then
-      Cli.UI.Colors.colorize(Cli.UI.Colors.purple + Cli.UI.Colors.bold, " ? ")
-    else
-      Cli.UI.Colors.dimText(" ? ")
-
-  let gear =
-    if Option.isSome(state.workspace.settings) then
-      Cli.UI.Colors.colorize(Cli.UI.Colors.purple + Cli.UI.Colors.bold, " ⚙ ")
-    else
-      Cli.UI.Colors.dimText(" ⚙ ")
-
   // Show the settings shortcut beside the gear.
   let gearAt = settingsIcon(state, region)
   List.flatten(
@@ -418,29 +418,13 @@ let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Lay
     else
       ""
 
+  let (question, gear) = searchIcons(state)
   let icon = helpIcon(state, region)
-  let question =
-    if helpIsUp(state) then
-      Cli.UI.Colors.colorize(Cli.UI.Colors.purple + Cli.UI.Colors.bold, " ? ")
-    else
-      Cli.UI.Colors.dimText(" ? ")
-
+  let gearAt = settingsIcon(state, region)
   List.flatten(
     [ shadedBlock(bar, backgroundShade, [ mark + text + note ])
       Cli.UI.Layout.at(icon, 0, 0, withShade(backgroundShade, question, icon.cols))
-
-      Cli.UI.Layout.at(
-        settingsIcon(state, region),
-        0,
-        0,
-        withShade(
-          backgroundShade,
-          (if Option.isSome(workspace.settings) then
-             Cli.UI.Colors.colorize(Cli.UI.Colors.purple + Cli.UI.Colors.bold, " ⚙ ")
-           else
-             Cli.UI.Colors.dimText(" ⚙ ")),
-          3))
-
+      Cli.UI.Layout.at(gearAt, 0, 0, withShade(backgroundShade, gear, gearAt.cols))
       hits ])
 
 

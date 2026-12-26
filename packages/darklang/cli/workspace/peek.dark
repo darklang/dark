@@ -70,11 +70,6 @@ let panelStacked(width: PanelWidth, cols: Int64): Bool =
   cols < peekStackCols || width == PanelWidth.Full
 
 
-/// Position the pane along the right edge of the body.
-let peekRegion(body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  peekRegionAt(body, PanelWidth.Side)
-
-
 /// Position the pane at <param width>: along the right edge, or across the whole body.
 let peekRegionAt(body: Cli.UI.Layout.Region, width: PanelWidth): Cli.UI.Layout.Region =
   if panelStacked(width, body.cols) then
@@ -198,14 +193,18 @@ let panelBody(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
     | None, _ -> body
 
 
-/// The panel's region at its current width (see `PanelWidth`).
-let panelRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  let region = peekRegionAt(panelBody(state, body), state.workspace.panelWidth)
+/// Apply the dragged divider position to both settings and the workspace panel.
+let panelRegionAt(state: State, body: Cli.UI.Layout.Region, width: PanelWidth): Cli.UI.Layout.Region =
+  let region = peekRegionAt(panelBody(state, body), width)
   let (_, cols) = sideWidths(state, body.cols)
   if cols == 0 then
     region
   else
     { region with left = body.left + body.cols - cols, cols = cols }
+
+
+let panelRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  panelRegionAt(state, body, state.workspace.panelWidth)
 
 
 let tabBodyNow(state: State): Cli.UI.Layout.Region =

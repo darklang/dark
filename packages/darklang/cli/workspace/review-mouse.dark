@@ -13,9 +13,9 @@ let handleReviewMouse(
   match state.workspace.review with
   | None -> None
   | Some(mode) ->
-    let listCols = reviewListCols(state, region)
-    let (window, summary, pinned) = reviewWindow(state, mode, region)
-    let detail = reviewDetailRegion(region, listCols, List.length(window))
+    let window = reviewWindow(state, mode, region)
+    let listCols = window.listCols
+    let detail = window.detail
     let scrolled(by: Int64): Option<Step> = Some(Step.Continue(reviewScrolled(state, mode, by)))
     match cellIn(region, ev), mode.failureView, cellIn(detail, ev) with
     | _, _, _ when Option.isSome(state.workspace.edit) -> Some(Step.Continue(state))
@@ -33,11 +33,11 @@ let handleReviewMouse(
       |> Option.map(fun view -> Step.Continue(commitPaneClick(state, view, detail, ev)))
     | Some((row, column)), _, _ ->
       match ev.button with
-      | Left when column < listCols && row == 0 && pinned != "" ->
+      | Left when column < listCols && row == 0 && window.pinned != "" ->
         Some(Step.Continue(reviewFailuresToggled(state, mode)))
       | Left when column < listCols && row >= reviewBodyRow ->
-        match List.getAt(window, row - reviewBodyRow) with
-        | Some((line, None)) when line == summary && summary != "" ->
+        match List.getAt(window.rows, row - reviewBodyRow) with
+        | Some((_, Summary)) ->
           if
             Dict.isEmpty(mode.testResults)
             && Option.isNone(mode.message)
@@ -46,7 +46,7 @@ let handleReviewMouse(
             Some(Step.Continue(reviewTestsRun(state, mode, reviewTestNames(mode))))
           else
             Some(Step.Continue(reviewFailuresToggled(state, mode)))
-        | Some((_, Some(spot))) ->
+        | Some((_, Item(spot))) ->
           let picked = reviewToSpot(state, mode, spot)
           let next =
             match picked.workspace.review with

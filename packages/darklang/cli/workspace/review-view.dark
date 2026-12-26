@@ -290,8 +290,14 @@ let reviewStacked(region: Cli.UI.Layout.Region): Bool =
   region.cols < reviewStackCols
 
 
-/// Headings and blank rows have no selection target.
-type ReviewListRow = (String * Option<ReviewSpot>)
+/// The summary has its own click action and can stay pinned above the scrolling rows.
+type ReviewRowTarget =
+  | Label
+  | Summary
+  | Item(ReviewSpot)
+
+
+type ReviewListRow = (String * ReviewRowTarget)
 
 
 /// Attach the original item to each row so clicks and arrows select the same thing.
@@ -301,13 +307,13 @@ let reviewListRows(
   listCols: Int64)
   : List<ReviewListRow> =
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
-  let plain(text: String): ReviewListRow = (text, None)
+  let plain(text: String): ReviewListRow = (text, ReviewRowTarget.Label)
   let here = reviewCurrentSpot(mode)
   let row(spot: ReviewSpot, line: String): ReviewListRow =
     if here == spot then
-      (withShade(panelShade, line, listCols), Some(spot))
+      (withShade(panelShade, line, listCols), ReviewRowTarget.Item(spot))
     else
-      (Cli.Tui.Text.clipMarked(line, listCols), Some(spot))
+      (Cli.Tui.Text.clipMarked(line, listCols), ReviewRowTarget.Item(spot))
 
   let conflictCount = List.length(mode.conflicts)
   let count = List.length(mode.changes)
@@ -502,7 +508,7 @@ let reviewListRows(
       else
         []
 
-      if summary == "" then [] else [ plain(summary) ]
+      if summary == "" then [] else [ (summary, ReviewRowTarget.Summary) ]
       filterLines |> List.map(plain)
       if summary == "" && List.isEmpty(filterLines) then [] else [ plain("") ]
       changes
@@ -519,7 +525,7 @@ let reviewListFirst(
   let here = reviewCurrentSpot(mode)
   let cursorRow =
     listRows
-    |> List.findFirstIndex(fun((_, spot)) -> spot == Some(here))
+    |> List.findFirstIndex(fun((_, target)) -> target == ReviewRowTarget.Item(here))
     |> Option.withDefault(0)
 
   max(0, cursorRow - rows + 1)
@@ -535,12 +541,15 @@ let reviewListShown(region: Cli.UI.Layout.Region, listRows: List<ReviewListRow>)
     max(1, region.rows - reviewBodyRow)
 
 
-/// Use the same visible rows and pinned summary for drawing and handling clicks.
-let reviewWindow(
-  state: State,
-  mode: ReviewMode,
-  region: Cli.UI.Layout.Region)
-  : (List<ReviewListRow> * String * String) =
+/// Drawing, clicks and commit scrolling use the same list and detail bounds.
+type ReviewWindow =
+  { rows: List<ReviewListRow>
+    listCols: Int64
+    pinned: String
+    detail: Cli.UI.Layout.Region }
+
+
+let reviewWindow(state: State, mode: ReviewMode, region: Cli.UI.Layout.Region): ReviewWindow =
   let listCols = reviewListCols(state, region)
   let listRows = reviewListRows(state, mode, listCols)
   let shown = reviewListShown(region, listRows)
@@ -550,18 +559,21 @@ let reviewWindow(
     |> List.drop(first)
     |> List.take(shown)
 
-  let summary = reviewSummary(mode, listCols)
   let pinned =
-    if
-      first > 0
-      && Bool.not(Dict.isEmpty(mode.testResults))
-      && List.any(List.take(listRows, first), fun((line, _)) -> line == summary)
-    then
-      summary
-    else
+    if first == 0 || Dict.isEmpty(mode.testResults) then
       ""
+    else
+      listRows
+      |> List.take(first)
+      |> List.findFirst(fun((_, target)) -> target == ReviewRowTarget.Summary)
+      |> Option.map(Tuple2.first)
+      |> Option.withDefault("")
 
-  (window, summary, pinned)
+  ReviewWindow
+    { rows = window
+      listCols = listCols
+      pinned = pinned
+      detail = reviewDetailRegion(region, listCols, List.length(window)) }
 
 
 let reviewDetailRegion(
@@ -611,10 +623,9 @@ let renderReview(
   : List<Cli.UI.Layout.Span> =
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let stacked = reviewStacked(region)
-  let listCols = reviewListCols(state, region)
-  let (window, _, pinned) = reviewWindow(state, mode, region)
-  let shown = List.length(window)
-  let detail = reviewDetailRegion(region, listCols, shown)
+  let window = reviewWindow(state, mode, region)
+  let listCols = window.listCols
+  let detail = window.detail
   let right =
     match state.workspace.edit with
     | Some(editing) -> renderEdit(editing, detail)
@@ -636,12 +647,12 @@ let renderReview(
   List.flatten(
     [ Cli.UI.Layout.clearRegion(region)
       Cli.UI.Layout.at(region, 0, max(0, region.cols - 8), keysHint)
-      if pinned == "" then
+      if window.pinned == "" then
         []
       else
-        Cli.UI.Layout.at(region, 0, 0, Cli.Tui.Text.clipMarked(pinned, listCols))
+        Cli.UI.Layout.at(region, 0, 0, Cli.Tui.Text.clipMarked(window.pinned, listCols))
 
-      window
+      window.rows
       |> List.indexedMap(fun(i, (line, _)) ->
         Cli.UI.Layout.at(region, i + reviewBodyRow, 0, Cli.Tui.Text.clipMarked(line, listCols)))
       |> List.flatten
@@ -650,7 +661,7 @@ let renderReview(
       if stacked then
         Cli.UI.Layout.at(
           region,
-          shown + reviewBodyRow,
+          List.length(window.rows) + reviewBodyRow,
           1,
           dim(String.repeat("─", max(1, region.cols - 2))))
       else

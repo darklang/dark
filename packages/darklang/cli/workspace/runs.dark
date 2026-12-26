@@ -211,55 +211,36 @@ let liveFrom(
         args = args }
 
 
-/// Identify the entry function from replay frames without guessing from source.
-let entryFromFrames(traceId: String, replayed: Replayed): Option<String> =
-  let names = Tracing.Store.fnsWithHashes(traceId)
-  replayed.frames
-  |> List.filter(fun f -> f.kind == "function")
-  |> List.sortBy(fun f -> f.ord)
-  |> List.filterMap(fun f ->
-    names
-    |> List.findFirst(fun pair ->
-      let (_name, hash) = pair
-      hash == f.callee)
-    |> Option.map(fun pair ->
-      let (name, _hash) = pair
-      name))
-  |> List.head
-
-
 /// Maximum number of top-level functions to show per trace.
 val topLevelShown = 4
 
 
 /// List distinct functions called directly by the trace in call order. For example, f(x) |> g
 /// contributes both f and g.
-let topLevelFns(traceId: String, replayed: Replayed): List<String> =
-  let names = Tracing.Store.fnsWithHashes(traceId)
-  let kindOf =
-    replayed.frames
-    |> List.map(fun f -> (f.id, f.kind))
-    |> Dict.fromEntries
+let topLevelFns(
+  names: List<(String * String)>,
+  frames: List<Tracing.Store.ViewFrame>)
+  : List<String> =
+  let kindOf = frames |> List.map(fun f -> (f.id, f.kind)) |> Dict.fromEntries
+  let calls =
+    frames
+    |> List.filter(fun f -> f.kind == "function")
+    |> List.sortBy(fun f -> f.ord)
+
+  let nameOf(frame: Tracing.Store.ViewFrame): Option<String> =
+    names
+    |> List.findFirst(fun((_, hash)) -> hash == frame.callee)
+    |> Option.map(Tuple2.first)
 
   let direct =
-    replayed.frames
-    |> List.filter(fun f ->
-      f.kind == "function"
-      && // Called from the trace's own source, not from inside another function or a lambda.
-      (Dict.get(kindOf, f.parent) |> Option.withDefault("source")) == "source")
-    |> List.sortBy(fun f -> f.ord)
-    |> List.filterMap(fun f ->
-      names
-      |> List.findFirst(fun pair ->
-        let (_name, hash) = pair
-        hash == f.callee)
-      |> Option.map(fun pair ->
-        let (name, _hash) = pair
-        name))
+    calls
+    |> List.filter(fun f -> (Dict.get(kindOf, f.parent) |> Option.withDefault("source")) == "source")
+    |> List.filterMap(nameOf)
     |> List.unique
 
   match direct with
-  | [] -> Option.toList(entryFromFrames(traceId, replayed))
+  // If no direct call resolves, show the first known function from the same replay.
+  | [] -> calls |> List.filterMap(nameOf) |> List.take(1)
   | found -> List.take(found, topLevelShown)
 
 
@@ -530,7 +511,7 @@ let tracePage(state: State, id: String, pageWidth: Int64): Peek =
     let replayed = replayOf(state, trace)
     let called =
       match replayed with
-      | Ok(r) -> topLevelFns(trace.id, r)
+      | Ok(r) -> topLevelFns(Tracing.Store.fnsWithHashes(trace.id), r.frames)
       // When replay is too expensive, show only the entry function.
       | Error(_) -> Option.toList(Tracing.rootFn(state.branchId, trace))
 

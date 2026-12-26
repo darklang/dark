@@ -573,18 +573,7 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
   let rows =
     if filtered && List.isEmpty(tree.rows) then
       [ Cli.UI.Colors.dimText(if workspace.pending then "   searching…" else "   nothing found") ]
-    else if filtered then
-      tree.rows
-      |> List.drop(first)
-      |> List.take(region.rows)
-      |> List.indexedMap(fun(i, row) ->
-        let line = " " + treeLine(row, first + i == tree.selected, focus)
-        let cols = (treeBlock(region)).cols - 1
-        let hint = treeKindWord(row.kind)
-        let room = max(4, cols - String.length(hint) - 2)
-        let name = Cli.Tui.Text.clipMarked(line, room)
-        nameWithKind(name, hint, cols))
-    else if workspace.left == LeftTab.BranchesTab then
+    else if Bool.not(filtered) && workspace.left == LeftTab.BranchesTab then
       branchLines(state, region)
     else if List.isEmpty(tree.rows) then
       let empty =
@@ -594,16 +583,16 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
 
       [ Cli.UI.Colors.dimText(" (" + empty + ")") ]
     else
+      let cols = (treeBlock(region)).cols - 1
       tree.rows
       |> List.drop(first)
       |> List.take(region.rows)
       |> List.indexedMap(fun(i, row) ->
         let line = " " + treeLine(row, first + i == tree.selected, focus)
         let hint = treeKindWord(row.kind)
-        if row.isModule || isTreeHeading(row) || hint == "" then
+        if Bool.not(filtered) && (row.isModule || isTreeHeading(row) || hint == "") then
           line
         else
-          let cols = (treeBlock(region)).cols - 1
           let room = max(4, cols - String.length(hint) - 2)
           let name = Cli.Tui.Text.clipMarked(line, room)
           nameWithKind(name, hint, cols))

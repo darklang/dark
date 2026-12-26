@@ -400,9 +400,7 @@ let commitPane(state: State): Cli.UI.Layout.Region =
   let region = bodyRegionNow()
   match state.workspace.browser, state.workspace.review with
   | Some(page), _ -> Tuple2.second(browserLayout(page.section, region))
-  | None, Some(mode) ->
-    let (window, _, _) = reviewWindow(state, mode, region)
-    reviewDetailRegion(region, reviewListCols(state, region), List.length(window))
+  | None, Some(mode) -> (reviewWindow(state, mode, region)).detail
   | _ -> region
 
 

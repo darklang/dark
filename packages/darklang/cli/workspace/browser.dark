@@ -562,18 +562,7 @@ let handleBrowserNavigation(
           let field = Option.withDefault(page.query, Cli.UI.TextField.empty)
           withBrowser(state, { page with filtering = true, query = Some(field) })
         | Some("R") -> browserReloaded(state, page)
-        | Some(k)
-          when page.section == BrowserSection.Conflicts && List.contains([ "o", "t", "a" ], k) ->
-          match item with
-          | Some(row) ->
-            let choice =
-              match k with
-              | "o" -> ConflictChoice.KeepOurs
-              | "t" -> ConflictChoice.KeepTheirs
-              | _ -> ConflictChoice.Acknowledge
-
-            askDialog(state, Dialog.Resolve(row.name, row.desc, choice))
-          | None -> state
+        | Some(k) when page.section == BrowserSection.Conflicts -> conflictKey(state, item, k)
         | _ -> state
 
 

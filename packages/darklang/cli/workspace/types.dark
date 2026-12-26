@@ -417,9 +417,6 @@ type DeclarationForm =
     /// The selected type shape, or Unchosen until the user picks one.
     shape: TypeShape
 
-    /// Highlighted shape index, with 0 for record, 1 for enum and 2 for alias.
-    shapePick: Int64
-
     /// Index of the focused field in `formSlots`.
     at: Int64
 

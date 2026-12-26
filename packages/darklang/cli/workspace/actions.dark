@@ -8,6 +8,21 @@ let askDialog(state: State, dialog: Dialog): State =
   withWorkspace(state, { state.workspace with dialog = Some(dialog) })
 
 
+/// Review and the conflicts browser confirm the same three choices.
+let conflictKey(state: State, item: Option<BodyItem>, key: String): State =
+  match item with
+  | None -> state
+  | Some(row) ->
+    let ask(choice: ConflictChoice): State =
+      askDialog(state, Dialog.Resolve(row.name, row.desc, choice))
+
+    match key with
+    | "o" -> ask(ConflictChoice.KeepOurs)
+    | "t" -> ask(ConflictChoice.KeepTheirs)
+    | "a" -> ask(ConflictChoice.Acknowledge)
+    | _ -> state
+
+
 let branchAsk(state: State, action: BranchOperation): State =
   match List.getAt(state.workspace.branches, state.workspace.branchAt) with
   | Some(b) when b.detail == "new" || b.id == SCM.Branch.mainBranchId ->
