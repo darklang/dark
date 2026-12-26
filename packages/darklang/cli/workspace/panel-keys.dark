@@ -1,0 +1,111 @@
+/// Panel shortcuts and input while the right pane has focus.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// These Ctrl shortcuts also work from the prompt and tree.
+let handlePanelShortcut(state: State, key: Cli.Stdin.Key.Key): Option<Step> =
+  let w = state.workspace
+  match key with
+  | T when Option.isSome(runsPage(state)) -> keyHandled(helpClosed(state))
+  | T ->
+    match frontRef(state) with
+    | Some(_) when Option.isNone(w.help) && valuesUp(state) ->
+      keyHandled(valuesStepped(state) |> Option.withDefault(state))
+    | Some(ref) when Option.isNone(w.help) -> keyHandled(runsOpened(state, ref))
+    | _ -> traceStep(state) |> Option.map(fun id -> Step.Continue(showTrace(state, id)))
+  | Y when Option.isSome(itemRef(state)) && Option.isNone(w.help) -> keyHandled(pageTestsRun(state))
+  | O when Option.isSome(state.peek) ->
+    keyHandled(panelFolded(state, if w.folded then Pane.Open else Pane.PutAway))
+  | L when Option.isSome(state.peek) -> keyHandled(panelWidthToggled(state))
+  | W when panelUp(state) -> keyHandled(panelClosed(state))
+  | N when Option.isSome(state.peek) -> keyHandled(tabStepped(state, 1))
+  | _ -> None
+
+
+/// Widening a folded panel opens it. Show the newest run unless one is already selected.
+let panelWidthToggled(state: State): State =
+  let w = state.workspace
+  let width =
+    if w.panelWidth == PanelWidth.Full && Bool.not(w.folded) then
+      PanelWidth.Side
+    else
+      PanelWidth.Full
+
+  let widened = panelWidened(panelFolded(state, Pane.Open), width)
+  let laid =
+    match frontRef(widened) |> Option.map(fun ref -> runsOf(widened, ref)) with
+    | Some([newest, ...]) when width == PanelWidth.Full && Bool.not(valuesUp(widened)) ->
+      valuesShown(widened, Some(newest.id))
+    | _ -> frontRebuilt(widened)
+
+  runsRelaid(laid)
+
+
+/// Escape from the prompt narrows the values view, hides values, then folds the panel.
+let panelEscaped(state: State): Option<State> =
+  if Option.isNone(state.workspace.help) && valuesUp(state) then
+    if state.workspace.panelWidth == PanelWidth.Full then
+      Some(frontRebuilt(panelWidened(state, PanelWidth.Side)))
+    else
+      Some(valuesShown(state, None))
+  else if panelUp(state) then
+    Some(panelFolded(state, Pane.PutAway))
+  else
+    None
+
+
+let keysToggled(state: State): State =
+  if helpIsUp(state) then helpClosed(state) else showKeys(state)
+
+
+/// A run list owns all plain keys. A trace or secret takes its actions before page navigation.
+let handleRightPaneKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
+  match runsPage(state) with
+  | Some((ref, at)) -> Some(runsKey(state, ref, at, press.key, press.char))
+  | None ->
+    match press.key, runsBehind(state), press.char with
+    | Escape, Some((ref, at)), _ -> keyHandled(showRuns(state, ref, at))
+    | _, _, Some(action)
+      when traceFocused(state) && List.contains([ "t", "p", "x", "r" ], action) ->
+      match traceDetailShown(state) with
+      | Some(detail) -> Some(traceAction(state, detail.id, action))
+      | None -> keyHandled(state)
+    | _, _, Some(action) when List.contains([ "s", "v", "c", "d" ], action) ->
+      match secretShown(state) with
+      | Some(name) -> Some(secretAction(state, name, action))
+      | None -> handlePanelPageKey(state, press)
+    | _ -> handlePanelPageKey(state, press)
+
+
+let handlePanelPageKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
+  let helpOpen = Option.isSome(state.workspace.help)
+  let formOpen = Option.isSome(state.workspace.form)
+  match press.key with
+  | UpArrow -> keyHandled(frontScrolled(state, 0 - 1))
+  | DownArrow -> keyHandled(frontScrolled(state, 1))
+  | PageUp -> keyHandled(frontScrolled(state, 0 - 10))
+  | PageDown -> keyHandled(frontScrolled(state, 10))
+  | LeftArrow | RightArrow when traceFocused(state) ->
+    // In a list, right moves down. Outside a list, right moves toward newer traces.
+    let direction = if press.key == Cli.Stdin.Key.Key.RightArrow then 1 else 0 - 1
+    let by = if Option.isSome(runsBehind(state)) then direction else 0 - direction
+    match traceMoved(state, by) with
+    | Some(id) -> keyHandled(showTrace(state, id))
+    | None -> keyHandled(state)
+  | Escape | Tab when formOpen -> keyHandled(helpClosed(state))
+  | Escape | Tab -> keyHandled(focusPane(state, PaneFocus.Prompt))
+  | _ when formOpen -> keyHandled(state)
+  | _ when String.contains(Option.withDefault(press.char, ""), "\n") ->
+    Some(promptInput(focusPane(state, PaneFocus.Prompt), press.key, press.modifiers, press.char))
+  | _ when Bool.not(helpOpen) && press.char == Some("/") -> handleWorkspaceInput(state, press)
+  | _ when press.char == Some("?") && state.prompt.field.text == ""
+           && (Bool.not(helpOpen) || helpIsUp(state)) ->
+    keyHandled(keysToggled(state))
+  | _ when Bool.not(helpOpen) && press.modifiers == noModifiers ->
+    match press.char with
+    | Some("u") -> keyHandled(togglePageSection(state, "uses"))
+    | Some("b") -> keyHandled(togglePageSection(state, "used by"))
+    | Some("t") -> keyHandled(togglePageSection(state, "other tests"))
+    | _ -> keyHandled(state)
+  | _ -> keyHandled(state)

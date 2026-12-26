@@ -158,87 +158,68 @@ let selectionOverView(state: State, view: Cli.Tui.View): Cli.Tui.View =
   | _ -> view
 
 
-/// Track the drag and copy on release. Pass unconsumed events to the workspace with the updated
-/// state.
-let selectionMouse(
-  state: State,
-  ev: Cli.Stdin.Mouse.Event,
-  size: Cli.Tui.Size)
-  : (Option<Step> * State) =
-  match ev.button with
-  | Drag ->
-    match state.selection with
-    | Some(sel) ->
-      (
-        Some(
-          Step.Continue(
-            { state with
-                selection =
-                  Some(
-                    { sel with
-                        headRow = ev.row
-                        headCol = ev.column
-                        dragged = true
-                        copied = 0 }) })),
-        state)
-    | None -> (Some(Step.Continue(state)), state)
-  | Release ->
-    match state.selection with
-    | Some(sel) when sel.dragged ->
-      let rows = (viewAtSize({ state with selection = None }, size)).rows
-      let text = selectionTextIn(sel, rows)
-      if text == "" then
-        (Some(Step.Continue({ state with selection = None })), state)
-      else
-        selectionCopy(text)
-        let lines = List.length(String.split(text, "\n"))
-        (Some(Step.Continue({ state with selection = Some({ sel with copied = lines }) })), state)
-    | Some(sel) ->
-      let cleared = { state with selection = None }
-      let sameCell = sel.anchorRow == ev.row && sel.anchorCol == ev.column
-      let click = if sameCell then sel.panelLink else None
-      let step =
-        match click with
-        | Some(link) when link.kind == "trace-action" ->
-          match link.name with
-          | "↑" -> handleKey(cleared, Cli.Stdin.Key.Key.UpArrow, noModifiers, None)
-          | "↓" -> handleKey(cleared, Cli.Stdin.Key.Key.DownArrow, noModifiers, None)
-          | "⏎" -> handleKey(cleared, Cli.Stdin.Key.Key.Enter, noModifiers, None)
-          | "esc" -> handleKey(cleared, Cli.Stdin.Key.Key.Escape, noModifiers, None)
-          | "v" -> handleKey(cleared, Cli.Stdin.Key.Key.V, noModifiers, Some("v"))
-          | _ ->
-            match traceDetailShown(cleared) with
-            | Some(detail) -> traceAction(cleared, detail.id, link.name)
-            | None -> Step.Continue(cleared)
-        | Some(link) ->
-          match commitShowing(cleared) with
-          | Some(view) -> Step.Continue(commitOpened(cleared, view, link))
-          | None -> Step.Continue(followPanelLink(cleared, link))
-        | None ->
-          match cleared.workspace.dialog with
-          | Some(dialog) when sameCell ->
-            match dialog with
-            | AddTraceTest(_) | SavedTraceTests(_) ->
-              Step.Continue(traceTestClick(cleared, dialog, screenRegion(size), ev))
-            | _ -> Step.Continue(cleared)
-          | _ -> Step.Continue(cleared)
+/// A press can both activate an item and start a drag.
+let selectionStarted(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): State =
+  let (leftmost, rightmost) = selectionPane(state, ev, size)
+  let started =
+    Selection
+      { anchorRow = ev.row
+        anchorCol = ev.column
+        panelLink = None
+        headRow = ev.row
+        headCol = ev.column
+        dragged = false
+        copied = 0
+        leftmost = leftmost
+        rightmost = rightmost }
 
-      (Some(step), state)
-    | None -> (Some(Step.Continue(state)), state)
-  | Left ->
-    // A press can both activate an item and start a drag.
-    let (leftmost, rightmost) = selectionPane(state, ev, size)
-    let started =
-      Selection
-        { anchorRow = ev.row
-          anchorCol = ev.column
-          panelLink = None
-          headRow = ev.row
-          headCol = ev.column
-          dragged = false
-          copied = 0
-          leftmost = leftmost
-          rightmost = rightmost }
+  { state with selection = Some(started) }
 
-    (None, { state with selection = Some(started) })
-  | _ -> (None, { state with selection = None })
+
+let selectionDragged(state: State, ev: Cli.Stdin.Mouse.Event): State =
+  match state.selection with
+  | None -> state
+  | Some(sel) ->
+    let moved = { sel with headRow = ev.row, headCol = ev.column, dragged = true, copied = 0 }
+    { state with selection = Some(moved) }
+
+
+/// Copy a drag, or activate a link only if the pointer stayed on the pressed cell.
+let selectionReleased(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): Step =
+  let cleared = { state with selection = None }
+  match state.selection with
+  | None -> Step.Continue(state)
+  | Some(sel) when sel.dragged ->
+    let text = selectionTextIn(sel, (viewAtSize(cleared, size)).rows)
+    if text == "" then
+      Step.Continue(cleared)
+    else
+      selectionCopy(text)
+      let lines = List.length(String.split(text, "\n"))
+      Step.Continue({ state with selection = Some({ sel with copied = lines }) })
+  | Some(sel) when sel.anchorRow != ev.row || sel.anchorCol != ev.column -> Step.Continue(cleared)
+  | Some(sel) ->
+    match sel.panelLink with
+    | Some(link) when link.kind == "trace-action" ->
+      match link.name with
+      | "↑" -> handleKey(cleared, Cli.Stdin.Key.Key.UpArrow, noModifiers, None)
+      | "↓" -> handleKey(cleared, Cli.Stdin.Key.Key.DownArrow, noModifiers, None)
+      | "⏎" -> handleKey(cleared, Cli.Stdin.Key.Key.Enter, noModifiers, None)
+      | "esc" -> handleKey(cleared, Cli.Stdin.Key.Key.Escape, noModifiers, None)
+      | "v" -> handleKey(cleared, Cli.Stdin.Key.Key.V, noModifiers, Some("v"))
+      | _ ->
+        match traceDetailShown(cleared) with
+        | Some(detail) -> traceAction(cleared, detail.id, link.name)
+        | None -> Step.Continue(cleared)
+    | Some(link) ->
+      match commitShowing(cleared) with
+      | Some(view) -> Step.Continue(commitOpened(cleared, view, link))
+      | None -> Step.Continue(followPanelLink(cleared, link))
+    | None ->
+      match cleared.workspace.dialog with
+      | Some(dialog) ->
+        match dialog with
+        | AddTraceTest(_) | SavedTraceTests(_) ->
+          Step.Continue(traceTestClick(cleared, dialog, screenRegion(size), ev))
+        | _ -> Step.Continue(cleared)
+      | _ -> Step.Continue(cleared)

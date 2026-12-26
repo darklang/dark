@@ -699,3 +699,20 @@ let settingsClicked(
       settingsChosen(state, { page with at = at })
     | _ -> state
   | _ -> state
+
+
+/// A click outside settings closes the page. Scrolling outside leaves it in place.
+let settingsMouse(
+  state: State,
+  page: SettingsPage,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  body: Cli.UI.Layout.Region)
+  : State =
+  let region = settingsRegion(state, body)
+  match cellIn(region, ev), ev.button with
+  | Some((row, col)), Left -> settingsClicked(state, page, region, row, col)
+  | Some(_), WheelDown -> settingsMoved(state, page, notches)
+  | Some(_), WheelUp -> settingsMoved(state, page, 0 - notches)
+  | None, Left -> settingsClosed(state)
+  | _ -> state

@@ -1034,6 +1034,60 @@ let workspacePress(
   | _ -> state
 
 
+/// Escape returns focus before dismissing completions, help and the underlying tab.
+test escapeHandlesOneLayerAtATime =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let tab = Cli.Workspace.showText(start, "Example", "text", [ "one" ])
+  let plain = Cli.Workspace.noModifiers
+  let typed = workspacePress(tab, Cli.Stdin.Key.Key.B, plain, Some("br"))
+  let help = Cli.Workspace.showKeys(typed)
+  let escape(state: Cli.Workspace.State): Cli.Workspace.State =
+    workspacePress(state, Cli.Stdin.Key.Key.Escape, plain, None)
+
+  let prompt = escape(help)
+  let dismissed = escape(prompt)
+  let closed = escape(dismissed)
+  let folded = escape(closed)
+  Test.all(
+    [ Cli.Workspace.rightHasFocus(help) |> Test.equal(true)
+      prompt.focus |> Test.equal(Cli.Workspace.PaneFocus.Prompt)
+      List.isEmpty(prompt.workspace.completions) |> Test.equal(false)
+      List.isEmpty(dismissed.workspace.completions) |> Test.equal(true)
+      Cli.Workspace.helpIsUp(dismissed) |> Test.equal(true)
+      Cli.Workspace.helpIsUp(closed) |> Test.equal(false)
+      Cli.Workspace.panelUp(closed) |> Test.equal(true)
+      folded.workspace.folded |> Test.equal(true)
+      folded.prompt.field.text |> Test.equal("br")
+      (escape(folded)).prompt.field.text |> Test.equal("") ])
+
+
+/// Search takes typing and shortcuts before the underlying workspace or panel.
+test searchOwnsKeysUntilDismissed =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let tab = Cli.Workspace.showText(start, "Example", "text", [ "one", "two" ])
+  let plain = Cli.Workspace.noModifiers
+  let ctrl = { plain with ctrl = true }
+  let panel = workspacePress(tab, Cli.Stdin.Key.Key.RightArrow, plain, None)
+  let search = workspacePress(panel, Cli.Stdin.Key.Key.F, ctrl, None)
+  let typed = workspacePress(search, Cli.Stdin.Key.Key.A, plain, Some("a"))
+  let kept = workspacePress(typed, Cli.Stdin.Key.Key.K, ctrl, None)
+  let back = workspacePress(kept, Cli.Stdin.Key.Key.Escape, plain, None)
+  let palette = workspacePress(back, Cli.Stdin.Key.Key.K, ctrl, None)
+  Test.all(
+    [ Cli.Workspace.rightHasFocus(panel) |> Test.equal(true)
+      kept.workspace.searching |> Test.equal(true)
+      kept.workspace.search.text |> Test.equal("a")
+      kept.prompt.field.text |> Test.equal("")
+      Option.isNone(kept.workspace.palette) |> Test.equal(true)
+      back.workspace.searching |> Test.equal(false)
+      Cli.Workspace.panelUp(back) |> Test.equal(true)
+      Option.isSome(palette.workspace.palette) |> Test.equal(true) ])
+
+
 test coveredSidebarIgnoresClicks =
   let start =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
@@ -3966,6 +4020,7 @@ test workspaceReferenceTabs =
 
   let pressed = paneMouse(source, Cli.Stdin.Mouse.Button.Left, 114)
   let selected = paneMouse(pressed, Cli.Stdin.Mouse.Button.Drag, 118)
+  let missed = paneMouse(pressed, Cli.Stdin.Mouse.Button.Release, 118)
   let followed = paneMouse(pressed, Cli.Stdin.Mouse.Button.Release, 114)
   let back = Cli.Workspace.tabStepped(followed, 1)
   let reopened = clickPanelName(back, 120)
@@ -3979,6 +4034,10 @@ test workspaceReferenceTabs =
 
       (selected.selection |> Option.map(fun s -> s.dragged))
       |> Test.equal(Some(true))
+
+      count(missed) |> Test.equal(1)
+
+      Option.isNone(missed.selection) |> Test.equal(true)
 
       count(followed) |> Test.equal(2)
 
@@ -5042,10 +5101,21 @@ test workspaceMoveEndsLostDrag =
   let shown = Cli.Workspace.showText(start, "Me", "module", [ "let x = 1" ])
   let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 56)
   let moved = paneMouse(press, Cli.Stdin.Mouse.Button.Move, 90)
+  // The component must keep the end of the drag even when the hover highlight didn't change.
+  let move =
+    Cli.Stdin.Mouse.Event { button = Cli.Stdin.Mouse.Button.Move, row = 8, column = 90 }
+
+  let ended =
+    match Cli.Workspace.onMouse(press, move, 1) with
+    | Some(Stay(next)) -> Option.isNone(next.resizing)
+    | _ -> false
+
   Test.all(
     [ Option.isSome(press.resizing) |> Test.equal(true)
 
       moved.resizing |> Test.equal(None)
+
+      ended |> Test.equal(true)
 
       Cli.Workspace.sideWidths(moved, 200)
       |> Test.equal(Cli.Workspace.sideWidths(shown, 200)) ])

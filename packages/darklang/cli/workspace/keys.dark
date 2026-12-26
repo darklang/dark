@@ -1,27 +1,212 @@
-/// The top-level key dispatcher: every key goes through the prompt's handler, which gives the workspace's
-/// layers (palette, dialogs, editor, panel) their turn first.
+/// Dispatch keystrokes for the workspace, tour and experiment.
 ///
 /// Part of `Darklang.Cli.Workspace`.
 module Darklang.Cli.Workspace
 
-/// Route a keypress through the modal layers, innermost first.
-///
-/// Each layer either owns the key or defers to the next. The order is the visual stacking order: an overlay
-/// beats the editor, the editor beats the command bar, and so on down to the plain view.
+val noModifiers = Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+
+
+/// Clear the last message on any key and refresh completions after changes to the prompt.
 let handleKey(
   state: State,
   key: Cli.Stdin.Key.Key,
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Step =
-  // A transient toast lives for exactly one keypress: clear it here, so any key dismisses the last message.
   let state =
     if state.message == "" then
       state
     else
       { state with messageKind = MessageKind.Succeeded, message = "" }
 
-  match handlePromptKey(state, key, modifiers, keyChar) with
-  // Refresh completions after any change to the prompt.
+  match dispatchKey(state, Cli.UI.Widget.press(key, modifiers, keyChar)) with
   | Continue(after) -> Step.Continue(withCompletions(state, afterConfirm(state, after)))
   | other -> other
+
+
+/// Quit belongs to all three screens. Only the workspace has shortcuts above the shared prompt.
+let dispatchKey(state: State, press: Cli.UI.Widget.KeyPress): Step =
+  match state.workspace.dialog with
+  | Some(Quit(from)) -> quitAnswered(state, from, press.char)
+  | _ when isExperiment(state) ->
+    experimentEditorKey(state, press.key, press.modifiers, press.char)
+  | _ when state.prompt.confirm != "" ->
+    answerConfirm(state, press.char == Some("y") || press.char == Some("Y"))
+  | _ when state.ux == Ux.Tour -> handleColumnOrPrompt(state, press)
+  | _ ->
+    match handleWorkspacePress(state, press) with
+    | Some(step) -> step
+    | None -> handleColumnOrPrompt(state, press)
+
+
+/// The tour checklist and package tree share the left column. Typing moves back to the prompt.
+let handleColumnOrPrompt(state: State, press: Cli.UI.Widget.KeyPress): Step =
+  if treeHasFocus(state) then
+    let column =
+      match state.ux with
+      | _ when press.modifiers.ctrl -> None
+      | Tour -> handleTourKey(state, press.key)
+      | Workspace when state.workspace.left == LeftTab.PackagesTab ->
+        handleTreeKey(state, press.key, press.char)
+      | Workspace -> None
+
+    match column with
+    | Some(step) -> step
+    | None -> handlePromptKey(focusPane(state, PaneFocus.Prompt), press)
+  else
+    handlePromptKey(state, press)
+
+
+/// A handled key stops routing, even when the state stays the same.
+let keyHandled(state: State): Option<Step> =
+  Some(Step.Continue(state))
+
+
+/// Give dialogs, browsers, panel find and the palette first choice of workspace keys.
+let handleWorkspaceKey(
+  state: State,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Option<Step> =
+  handleWorkspacePress(state, Cli.UI.Widget.press(key, modifiers, keyChar))
+
+
+let handleWorkspacePress(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
+  let w = state.workspace
+  let key = press.key
+  let modifiers = press.modifiers
+  let keyChar = press.char
+  match w.dialog, w.browser, activePanelFind(state), w.palette with
+  | Some(dialog), _, _, _ ->
+    keyHandled(handleWorkspaceDialog(state, dialog, key, modifiers, keyChar))
+  | _, Some(page), _, _ -> keyHandled(handleBrowserKey(state, page, key, modifiers, keyChar))
+  | _, _, Some((page, find)), _ ->
+    let next = { state with peek = Some(panelFindKey(page, find, tabBodyNow(state), press)) }
+    let search = modifiers.ctrl && key == Cli.Stdin.Key.Key.F
+    keyHandled(if search then searchOpened(next) else next)
+  | _, _, _, Some(palette) -> handlePaletteKey(state, palette, key, modifiers, keyChar)
+  | _ when modifiers.alt && modifiers.shift && Bool.not(modifiers.ctrl || w.searching)
+           && (key == Cli.Stdin.Key.Key.LeftArrow || key == Cli.Stdin.Key.Key.RightArrow) ->
+    let by = if key == Cli.Stdin.Key.Key.RightArrow then borderStep else 0 - borderStep
+    keyHandled(borderNudged(state, by))
+  | _ ->
+    match w.settings with
+    | None -> handleWorkspaceShortcuts(state, press)
+    | Some(page) ->
+      // Shortcuts that open another screen first leave settings.
+      match key with
+      | K | R | P | B | F when modifiers.ctrl ->
+        handleWorkspaceShortcuts(settingsClosed(state), press)
+      | _ -> keyHandled(handleSettingsKey(state, page, press))
+
+
+let handleWorkspaceShortcuts(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
+  let w = state.workspace
+  let free = Option.isNone(w.edit) && Option.isNone(w.form) && Option.isNone(w.review)
+  let onBranches = w.left == LeftTab.BranchesTab && treeHasFocus(state)
+  let ctrl = press.modifiers.ctrl
+  let available = free && Bool.not(w.searching)
+  match press.key with
+  | G when available && ctrl -> keyHandled(settingsOpened(state))
+  | _ when available && treeHasFocus(state) && w.left == LeftTab.PackagesTab
+           && Bool.not(ctrl || press.modifiers.alt) && press.char == Some("C") ->
+    let lens = if w.lens == Lens.Changed then Lens.WholeTree else Lens.Changed
+    keyHandled(treeReloaded(withWorkspace(state, { w with lens = lens })))
+  | B when free && ctrl -> keyHandled(branchesToggled(state))
+  | K when available && ctrl -> keyHandled(paletteOpened(state))
+  | K when available && press.modifiers.alt -> keyHandled(outputCleared(state))
+  | P when free && ctrl ->
+    if Bool.not(treeHasFocus(state)) || onBranches then
+      keyHandled(packagesOpened(state))
+    else
+      keyHandled(treeShown(state, Pane.PutAway))
+  | _ ->
+    match w.form with
+    | Some(form) when formHasFocus(state) ->
+      Some(handleFormKey(state, form, press.key, press.modifiers, press.char))
+    | _ when available && onBranches && Bool.not(ctrl) ->
+      match handleBranchesKey(state, press.key) with
+      | Some(step) -> Some(step)
+      | None -> handleWorkspaceContentKey(focusPane(state, PaneFocus.Prompt), press)
+    | _ -> handleWorkspaceContentKey(state, press)
+
+
+/// Palette commands enter here with the command already in the prompt.
+let handleWorkspaceContentKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
+  match handleEditKey(state, press.key, press.modifiers, press.char) with
+  | Some(step) -> Some(step)
+  | None ->
+    match handleReviewKey(state, press.key, press.modifiers, press.char) with
+    | Some(step) -> Some(step)
+    | None -> handlePaneKey(state, press)
+
+
+/// Search takes precedence over pane navigation. A focused overlay keeps its own arrow keys.
+let handlePaneKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
+  let w = state.workspace
+  let mods = press.modifiers
+  let overlay = rightHasFocus(state) && Option.isSome(w.help)
+  match press.key with
+  | _ when overlay && Option.isSome(w.form) && mods.ctrl ->
+    keyHandled(if press.key == Cli.Stdin.Key.Key.T then helpClosed(state) else state)
+  | _ when w.searching -> keyHandled(handleSearchKey(state, press.key, mods, press.char))
+  | LeftArrow | RightArrow when mods.shift && Bool.not(overlay) && panelUp(state) ->
+    keyHandled(tabStepped(state, if press.key == Cli.Stdin.Key.Key.LeftArrow then 0 - 1 else 1))
+  | _ when rightHasFocus(state) && Bool.not(mods.ctrl) -> handleRightPaneKey(state, press)
+  | UpArrow when mods.shift -> keyHandled(frontScrolled(state, 0 - 1))
+  | DownArrow when mods.shift -> keyHandled(frontScrolled(state, 1))
+  | F when mods.ctrl -> keyHandled(searchOpened(state))
+  | _ when mods.ctrl -> handlePanelShortcut(state, press.key)
+  | _ -> handleWorkspaceInput(state, press)
+
+
+/// Route navigation and completion keys before letting the shared prompt edit the line.
+let handleWorkspaceInput(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
+  let w = state.workspace
+  let empty = state.prompt.field.text == ""
+  let atPrompt = empty && state.focus == PaneFocus.Prompt
+  let noChoices = List.isEmpty(w.completions)
+  match press.key with
+  | LeftArrow when atPrompt && press.modifiers == noModifiers -> keyHandled(packagesOpened(state))
+  | RightArrow when atPrompt && press.modifiers == noModifiers ->
+    keyHandled(focusPane(state, PaneFocus.RightPane))
+  | Escape when Option.isSome(w.help) && Bool.not(treeHasFocus(state)) && noChoices ->
+    keyHandled(helpClosed(state))
+  | Tab when atPrompt && noChoices
+             && (Option.isSome(w.help) || Option.isSome(secretInFront(state))) ->
+    keyHandled(focusPane(state, PaneFocus.RightPane))
+  | _ when press.char == Some("?") && empty && Bool.not(treeHasFocus(state)) ->
+    keyHandled(keysToggled(state))
+  // Keep slash available for division while typing.
+  | _ when press.char == Some("/") && Bool.not(press.modifiers.alt) && empty
+           && columnHasSearch(state) && Option.isNone(w.edit) && Option.isNone(w.review) ->
+    match state.peek with
+    | Some(page) when paneSearchable(page) && panelUp(state) && Option.isNone(w.help) ->
+      keyHandled({ state with peek = Some({ page with find = Some(emptyPanelFind) }) })
+    | _ -> keyHandled(searchOpened(state))
+  | _ ->
+    match handleCompletionKey(state, press.key) with
+    | Some(next) -> keyHandled(next)
+    | None -> handleWorkspaceLineKey(state, press)
+
+
+/// Up from the first splash command enters history. Enter accepts a suggestion on an empty line.
+let handleWorkspaceLineKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
+  let w = state.workspace
+  match press.key with
+  | Escape when treeHasFocus(state) -> keyHandled(focusPane(state, PaneFocus.Prompt))
+  | Escape -> panelEscaped(state) |> Option.andThen(keyHandled)
+  | Enter when treeHasFocus(state) -> handleTreeKey(state, press.key, press.char)
+  | _ when treeHasFocus(state) -> None
+  | UpArrow when splashShown(state) && w.splashPick > 0 -> keyHandled(splashMoved(state, 0 - 1))
+  | DownArrow when splashShown(state) -> keyHandled(splashMoved(state, 1))
+  | UpArrow -> keyHandled(historyRecalled(state, 1))
+  | DownArrow -> keyHandled(historyRecalled(state, 0 - 1))
+  | Enter ->
+    match String.trim(state.prompt.field.text) with
+    | "" when splashShown(state) -> Some(submitLine(state, splashLine(state)))
+    | "" -> w.next |> Option.map(fun next -> submitLine(state, next.line))
+    | line when isQuitLine(line) -> None
+    | line -> Some(submitLine(state, line))
+  | _ -> None

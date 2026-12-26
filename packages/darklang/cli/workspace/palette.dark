@@ -236,11 +236,8 @@ let paletteDone(state: State, row: PaletteRow): Option<Step> =
     let typed =
       { closed with prompt = { closed.prompt with field = Cli.UI.TextField.fromText(line) } }
 
-    handleWorkspaceKeyLayers(
-      typed,
-      Cli.Stdin.Key.Key.Enter,
-      Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false },
-      None)
+    let enter = Cli.UI.Widget.press(Cli.Stdin.Key.Key.Enter, noModifiers, None)
+    handleWorkspaceContentKey(typed, enter)
   | Line(text) ->
     Some(
       Step.Continue(

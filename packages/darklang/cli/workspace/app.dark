@@ -7,7 +7,8 @@
 ///   types.dark              State and the other records, and the helpers everything leans on
 ///   frame-assembly.dark     the header, body and footer around the workspace, and `viewAtSize`
 ///   frame.dark              the footer's key-hint helpers (`Frame`)
-///   keys.dark               the top-level key dispatcher
+///   keys.dark               keyboard routing and workspace shortcuts
+///   panel-keys.dark         panel shortcuts and focused page input
 ///   mouse.dark              mouse routing and hit testing
 ///   select.dark             drag selection and copying
 ///   prompt.dark             the prompt and scrollback that the workspace and the tour share
@@ -34,7 +35,7 @@
 ///   trace-panel.dark        trace lists, selection and navigation
 ///   trace-tests.dark        creating tests from traces
 ///   authoring.dark          saving a declaration written in the editor or a form
-///   workspace.dark          workspace state, focus and input routing
+///   workspace.dark          workspace state, focus and footer hints
 ///   submission.dark         workspace history, panel commands and trace links
 ///   search.dark             package search, results and navigation
 ///   completions.dark        suggestions for the workspace prompt
@@ -86,8 +87,11 @@ let onMouse(
   notches: Int64)
   : Option<Component.Step<State>> =
   match handleMouse(state, ev, notches) with
-  // Pointer moves only change the divider highlight. Skip the redraw when it stays the same.
-  | Continue(s) when ev.button == Cli.Stdin.Mouse.Button.Move && s.hovering == state.hovering ->
+  // A move may end a drag even when the hover highlight stays the same.
+  | Continue(s)
+    when ev.button == Cli.Stdin.Mouse.Button.Move
+         && s.hovering == state.hovering
+         && s.resizing == state.resizing ->
     None
   | Continue(s) -> Some(Component.Step.Stay(s))
   | Exit(s) -> Some(Component.Step.Exit(servingStopped(s, Said.Quietly)))

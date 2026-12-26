@@ -47,8 +47,8 @@ let panelDocLines(width: Int64, doc: Pretty.Doc): List<PanelLine> =
   List.reverse(List.prepend(done, last))
 
 
-/// Use the same wrapping and scroll as renderPanel. Remember the name on press, then let
-/// selectionMouse distinguish a click from a drag before looking anything up.
+/// Use the same wrapping and scroll as renderPanel. Remember the name on press so
+/// selectionReleased can distinguish a click from a drag before looking anything up.
 let pressPanelRow(state: State, region: Cli.UI.Layout.Region, row: Int64, column: Int64): State =
   match runsPage(state), state.workspace.help with
   // Group titles and blank lines have no trace to open.

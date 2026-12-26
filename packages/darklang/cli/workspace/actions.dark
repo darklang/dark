@@ -243,7 +243,7 @@ let handleWorkspaceDialog(
   | BranchAction(op, branch) -> branchConfirmed(closed, op, branch)
   | DeleteTrace(id) -> traceDeleted(closed, id)
   | Resolve(id, _name, choice) -> conflictResolved(closed, id, choice)
-  // answered in handlePromptKey, which can exit
+  // dispatchKey handles quit because the answer can exit the app.
   | Quit(_) -> closed
 
 

@@ -165,7 +165,7 @@ test editorMouseAndSelection =
     row: Int64,
     col: Int64)
     : Cli.Workspace.State =
-    match Cli.Workspace.handlePromptMouse(
+    match Cli.Workspace.mouseAtSize(
             s,
             Workspace.leftClick(row, col),
             1,

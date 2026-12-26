@@ -593,137 +593,90 @@ let runPromptCommand(state: State, typed: String, text: String): Step =
     Step.Continue(promptLogged(stepDone(ran), List.append(answered, "")))
 
 
-/// Handle confirmations, tree navigation and prompt input.
-let handlePromptKey(
-  state: State,
-  key: Cli.Stdin.Key.Key,
-  modifiers: Cli.Stdin.Modifiers.Modifiers,
-  keyChar: Option<String>)
-  : Step =
+let isQuitLine(line: String): Bool =
+  line == "q" || line == "quit" || line == "exit"
+
+
+/// Handle keys left for the shared prompt after screen and column navigation.
+let handlePromptKey(state: State, press: Cli.UI.Widget.KeyPress): Step =
   let prompt = state.prompt
-  let (_w, h) = Terminal.getSize()
-  let page = max(1, h - 6)
-  let quitting =
-    match state.workspace.dialog with
-    | Some(Quit(from)) -> Some(from)
-    | _ -> None
+  let key = press.key
+  let modifiers = press.modifiers
+  let keyChar = press.char
+  let withField(field: Cli.UI.TextField.State): Step =
+    Step.Continue({ state with prompt = { prompt with field = field } })
 
-  let workspaceStep =
-    if Option.isSome(quitting) then
-      None
-    else if isExperiment(state) then
-      Some(experimentEditorKey(state, key, modifiers, keyChar))
-    else if state.ux == Ux.Workspace && prompt.confirm == "" then
-      handleWorkspaceKey(state, key, modifiers, keyChar)
+  let scrolled(direction: Int64): Step =
+    let (_w, h) = Terminal.getSize()
+    let by = direction * max(1, h - 6)
+    Step.Continue({ state with prompt = { prompt with scroll = max(0, prompt.scroll + by) } })
+
+  if modifiers.ctrl && key == Cli.Stdin.Key.Key.U then
+    withField(Cli.UI.TextField.empty)
+  else if modifiers.ctrl && key == Cli.Stdin.Key.Key.D && prompt.field.text == "" then
+    // Ctrl+D quits only at an empty prompt, after asking like q⏎.
+    Step.Continue(quitAsked(state))
+  else if modifiers.ctrl && key == Cli.Stdin.Key.Key.N then
+    // Skip this suggestion without running it.
+    if state.ux == Ux.Tour then
+      Step.Continue(tourMoved(state, 1))
     else
-      None
-
-  if Option.isSome(quitting) then
-    quitAnswered(state, Option.withDefault(quitting, ""), keyChar)
-  else if Option.isSome(workspaceStep) then
-    Option.withDefault(workspaceStep, Step.Continue(state))
-  else if prompt.confirm != "" then
-    // Only y or Y confirms. Enter and Esc both cancel.
-    answerConfirm(state, keyChar == Some("y") || keyChar == Some("Y"))
+      Step.Continue(state)
+  else if modifiers.ctrl && key == Cli.Stdin.Key.Key.P && state.ux == Ux.Workspace then
+    // Toggle the package tree.
+    Step.Continue(
+      treeShown(state, if state.workspace.tree.shown then Pane.PutAway else Pane.Open))
+  else if modifiers.ctrl then
+    // Pass remaining control shortcuts to the text field.
+    match Cli.UI.TextField.handleTextKey(prompt.field, press) with
+    | Some(field) -> withField(field)
+    | None -> Step.Continue(state)
   else
-    // Let the focused tree handle navigation before routing text to the prompt.
-    let treeStep =
-      // Require a complete quit command so typing q in the tree cannot end the session.
-      if treeHasFocus(state) && Bool.not(modifiers.ctrl) then
-        // The checklist menu shares the tree's column.
-        if state.ux == Ux.Tour then
-          handleTourKey(state, key)
-        else if state.workspace.left == LeftTab.PackagesTab then
-          handleTreeKey(state, key, keyChar)
-        else
-          None
+    match key with
+    // When the workspace hasn't consumed the arrows for history, use them to focus the left
+    // column.
+    | UpArrow | DownArrow ->
+      if state.workspace.tree.shown || state.ux == Ux.Tour then
+        Step.Continue(focusPane(state, PaneFocus.Tree))
       else
-        None
-
-    let state =
-      if treeHasFocus(state) && Option.isNone(treeStep) then
-        focusPane(state, PaneFocus.Prompt)
+        Step.Continue(state)
+    | Escape ->
+      // Esc stops a running agent. Otherwise it clears the workspace's prompt, or leaves the tour
+      // for the workspace.
+      if state.ux == Ux.Tour && state.tour.ai.running then
+        Step.Continue(aiStop(state))
+      else if state.ux == Ux.Workspace then
+        Step.Continue({ state with prompt = { prompt with field = Cli.UI.TextField.empty } })
       else
-        state
-
-    let prompt = state.prompt
-    let withField(field: Cli.UI.TextField.State): Step =
-      Step.Continue({ state with prompt = { prompt with field = field } })
-
-    let scrolled(by: Int64): Step =
-      Step.Continue({ state with prompt = { prompt with scroll = max(0, prompt.scroll + by) } })
-
-    match treeStep with
-    | Some(step) -> step
-    | None ->
-      if modifiers.ctrl && key == Cli.Stdin.Key.Key.U then
-        withField(Cli.UI.TextField.empty)
-      else if modifiers.ctrl && key == Cli.Stdin.Key.Key.D && prompt.field.text == "" then
-        // Ctrl+D quits only at an empty prompt, after asking like q⏎.
-        Step.Continue(quitAsked(state))
-      else if modifiers.ctrl && key == Cli.Stdin.Key.Key.N then
-        // Skip this suggestion without running it.
-        if state.ux == Ux.Tour then
-          Step.Continue(tourMoved(state, 1))
-        else
-          Step.Continue(state)
-      else if modifiers.ctrl && key == Cli.Stdin.Key.Key.P && state.ux == Ux.Workspace then
-        // Toggle the package tree.
+        Step.Continue(switchUx(state, Ux.Workspace))
+    | Enter ->
+      let typed = String.trim(prompt.field.text)
+      let line = if typed == "" then promptSuggestion(state) else typed
+      // Check for quit commands only after Enter.
+      if isQuitLine(typed) then
         Step.Continue(
-          treeShown(state, if state.workspace.tree.shown then Pane.PutAway else Pane.Open))
-      else if modifiers.ctrl then
-        // Pass remaining control shortcuts to the text field.
-        match Cli.UI.TextField.handleTextKey(
-                prompt.field,
-                Cli.UI.Widget.press(key, modifiers, keyChar)) with
-        | Some(field) -> withField(field)
-        | None -> Step.Continue(state)
+          quitAsked({ state with prompt = { prompt with field = Cli.UI.TextField.empty } }))
+      else if line == "" then
+        Step.Continue(state)
+      else if state.ux == Ux.Tour && tourOnAi(state.tour.menu) then
+        // Remember which checklist item to mark when the agent finishes.
+        if state.tour.ai.running then
+          Step.Continue(state)
+        else
+          let asked = aiAsk(state, line)
+          let item = state.tour.menu.selected
+          let now = asked.tour
+          Step.Continue({ asked with tour = { now with ai = { now.ai with item = item } } })
       else
-        match key with
-        // When the workspace hasn't consumed the arrows for history, use them to focus the left
-        // column.
-        | UpArrow | DownArrow ->
-          if state.workspace.tree.shown || state.ux == Ux.Tour then
-            Step.Continue(focusPane(state, PaneFocus.Tree))
-          else
-            Step.Continue(state)
-        | Escape ->
-          // Esc stops a running agent. Otherwise it clears the workspace's prompt, or leaves the tour
-          // for the workspace.
-          if state.ux == Ux.Tour && state.tour.ai.running then
-            Step.Continue(aiStop(state))
-          else if state.ux == Ux.Workspace then
-            Step.Continue({ state with prompt = { prompt with field = Cli.UI.TextField.empty } })
-          else
-            Step.Continue(switchUx(state, Ux.Workspace))
-        | Enter ->
-          let typed = String.trim(prompt.field.text)
-          let line = if typed == "" then promptSuggestion(state) else typed
-          // Check for quit commands only after Enter.
-          if typed == "q" || typed == "quit" || typed == "exit" then
-            Step.Continue(
-              quitAsked({ state with prompt = { prompt with field = Cli.UI.TextField.empty } }))
-          else if line == "" then
-            Step.Continue(state)
-          else if state.ux == Ux.Tour && tourOnAi(state.tour.menu) then
-            // Remember which checklist item to mark when the agent finishes.
-            if state.tour.ai.running then
-              Step.Continue(state)
-            else
-              let asked = aiAsk(state, line)
-              let item = state.tour.menu.selected
-              let now = asked.tour
-              Step.Continue({ asked with tour = { now with ai = { now.ai with item = item } } })
-          else
-            submitLine(state, line)
-        | Tab ->
-          if prompt.field.text == "" && promptSuggestion(state) != "" then
-            withField(Cli.UI.TextField.fromText(promptSuggestion(state)))
-          else
-            Step.Continue(state)
-        | PageUp -> scrolled(page)
-        | PageDown -> scrolled(0 - page)
-        | _ -> promptInput(state, key, modifiers, keyChar)
+        submitLine(state, line)
+    | Tab ->
+      if prompt.field.text == "" && promptSuggestion(state) != "" then
+        withField(Cli.UI.TextField.fromText(promptSuggestion(state)))
+      else
+        Step.Continue(state)
+    | PageUp -> scrolled(1)
+    | PageDown -> scrolled(0 - 1)
+    | _ -> promptInput(state, key, modifiers, keyChar)
 
 
 let promptInput(
@@ -744,7 +697,7 @@ let promptInput(
     let line = String.trim((Cli.UI.TextField.insert(prompt.field, first)).text)
     if line == "" then
       Step.Continue(state)
-    else if line == "q" || line == "quit" || line == "exit" then
+    else if isQuitLine(line) then
       Step.Continue(
         quitAsked({ state with prompt = { prompt with field = Cli.UI.TextField.empty } }))
     else
@@ -755,71 +708,6 @@ let promptInput(
             Cli.UI.Widget.press(key, modifiers, keyChar)) with
     | Some(next) -> Step.Continue({ state with prompt = { prompt with field = next } })
     | None -> Step.Continue(state)
-
-
-/// Give overlays the first chance to handle a click or scroll.
-let handlePromptMouse(
-  state: State,
-  ev: Cli.Stdin.Mouse.Event,
-  notches: Int64,
-  size: Cli.Tui.Size)
-  : Step =
-  let prompt = state.prompt
-  let workspaceStep =
-    if isExperiment(state) then
-      if Option.isSome(state.workspace.dialog) then
-        Some(Step.Continue(state))
-      else
-        Some(experimentEditorMouse(state, ev, notches, screenRegion(size)))
-    else if prompt.confirm != "" && ev.button == Cli.Stdin.Mouse.Button.Left then
-      // Keep the commit on the branch whose changes the user is reviewing.
-      Some(Step.Continue(state))
-    else if state.ux == Ux.Workspace then
-      handleWorkspaceMouse(state, ev, notches, screenRegion(size))
-    else
-      None
-
-  match workspaceStep with
-  | Some(step) -> step
-  | None ->
-    let body = bodyArea(state, screenRegion(size))
-    let (tree, inner) = paneRegions(state, body)
-    let onTree =
-      tree |> Option.andThen(fun column -> cellIn(column, ev) |> Option.map(fun c -> (column, c)))
-
-    let w = state.workspace
-    match ev.button with
-    | WheelUp | WheelDown ->
-      let by = if ev.button == Cli.Stdin.Mouse.Button.WheelDown then notches else 0 - notches
-      let next =
-        match onTree with
-        | None ->
-          { state with prompt = { prompt with scroll = max(0, prompt.scroll - by * wheelRows) } }
-        | Some(_) when state.ux == Ux.Tour -> tourMoved(state, by)
-        | Some(_) when w.left == LeftTab.BranchesTab -> branchMoved(state, by)
-        | Some(_) -> treeMoved(state, by)
-
-      Step.Continue(next)
-    | Left ->
-      let closed =
-        if w.searching then
-          withWorkspace(state, { w with searching = false })
-        else
-          state
-
-      match onTree with
-      | Some((column, (row, _))) when state.ux == Ux.Tour -> clickTour(state, column, row)
-      | Some((column, (row, _))) when w.left == LeftTab.BranchesTab ->
-        let at = branchFirst(state, column.rows) + row
-        Step.Continue(branchTaken(focusPane(closed, PaneFocus.Tree), at))
-      | Some((column, (row, col))) -> clickTree(closed, column, row, col)
-      | None ->
-        match tree |> Option.andThen(fun t -> cellIn(columnBlock(state, t), ev)) with
-        | Some((row, col)) when state.ux == Ux.Workspace && row == columnTitleRow(state) ->
-          Step.Continue(leftTabClicked(state, col))
-        | _ when w.searching -> Step.Continue(closed)
-        | _ -> clickPrompt(state, body, inner, ev)
-    | _ -> Step.Continue(state)
 
 
 let clickPrompt(

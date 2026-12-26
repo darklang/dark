@@ -173,3 +173,14 @@ let paneFindHint(page: Peek): String =
     "/ find in " + paneFindLabel(page)
   else
     ""
+
+
+/// Clicking outside the panel search field returns the keyboard to the clicked pane.
+let closeFindOutside(state: State, body: Cli.UI.Layout.Region, ev: Cli.Stdin.Mouse.Event): State =
+  match activePanelFind(state) with
+  | Some((page, _)) ->
+    let panel = panelRegion(state, body)
+    match cellIn(panel, ev) with
+    | Some((row, _)) when row == paneHeaderRow(panel) + 1 -> state
+    | _ -> { state with peek = Some({ page with find = None }) }
+  | None -> state
