@@ -162,10 +162,7 @@ let fromInt64(i: Int64): Option<UInt8> =
 
 /// Converts a <type UInt64> to a <type UInt8>. Returns {{None}} if the value is greater than 255.
 let fromUInt64(i: UInt64): Option<UInt8> =
-  if i <= 255 then
-    Some(__fromInt64Unchecked(Stdlib.Int64.__fromUInt64Bits(i)))
-  else
-    None
+  if i <= 255 then Some(__fromInt64Unchecked(Int64.__fromUInt64Bits(i))) else None
 
 
 /// Converts an <type Int128> to a <type UInt8>. Returns {{None}} if the value is less than 0 or greater than 255.

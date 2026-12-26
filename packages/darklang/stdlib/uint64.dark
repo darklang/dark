@@ -238,12 +238,12 @@ let fromInt64(i: Int64): Option<UInt64> =
 
 /// Converts an <type Int128> to an <type UInt64>. Returns {{None}} if the value is less than 0 or greater than 18446744073709551615
 let fromInt128(i: Int128): Option<UInt64> =
-  if Stdlib.Int128.__high(i) == 0u64 then Some(Stdlib.Int128.__low(i)) else None
+  if Int128.__high(i) == 0 then Some(Int128.__low(i)) else None
 
 
 /// Converts a <type UInt128> to an <type UInt64>. Returns {{None}} if the value is greater than 18446744073709551615
 let fromUInt128(i: UInt128): Option<UInt64> =
-  if Stdlib.UInt128.__high(i) == 0u64 then Some(Stdlib.UInt128.__low(i)) else None
+  if UInt128.__high(i) == 0 then Some(UInt128.__low(i)) else None
 
 
 /// Converts a <type UInt64> to an <type Int8>. Returns {{None}} if it doesn't fit.

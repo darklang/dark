@@ -160,7 +160,7 @@ let fromInt64(i: Int64): Option<UInt16> =
 /// Converts a <type UInt64> to a <type UInt16>. Returns {{None}} if the value is greater than 65535.
 let fromUInt64(i: UInt64): Option<UInt16> =
   if i <= 65535 then
-    Some(__fromInt64Unchecked(Stdlib.Int64.__fromUInt64Bits(i)))
+    Some(__fromInt64Unchecked(Int64.__fromUInt64Bits(i)))
   else
     None
 

@@ -139,7 +139,7 @@ let fromInt8(i: Int8): Int128 =
 
 /// Converts a <type UInt8> to an <type Int128>.
 let fromUInt8(i: UInt8): Int128 =
-  fromUInt64(Stdlib.UInt64.__fromInt64Bits(Int64.fromUInt8(i)))
+  fromUInt64(UInt64.__fromInt64Bits(Int64.fromUInt8(i)))
 
 
 /// Converts an <type Int16> to an <type Int128>.
@@ -149,7 +149,7 @@ let fromInt16(i: Int16): Int128 =
 
 /// Converts a <type UInt16> to an <type Int128>.
 let fromUInt16(i: UInt16): Int128 =
-  fromUInt64(Stdlib.UInt64.__fromInt64Bits(Int64.fromUInt16(i)))
+  fromUInt64(UInt64.__fromInt64Bits(Int64.fromUInt16(i)))
 
 
 /// Converts an <type Int32> to an <type Int128>.
@@ -159,25 +159,25 @@ let fromInt32(i: Int32): Int128 =
 
 /// Converts a <type UInt32> to an <type Int128>.
 let fromUInt32(i: UInt32): Int128 =
-  fromUInt64(Stdlib.UInt64.__fromInt64Bits(Int64.fromUInt32(i)))
+  fromUInt64(UInt64.__fromInt64Bits(Int64.fromUInt32(i)))
 
 
 /// Converts an <type Int64> to an <type Int128>.
 let fromInt64(i: Int64): Int128 =
   let high = if i < 0 then 18446744073709551615u64 else 0
-  __fromWords(Stdlib.UInt64.__fromInt64Bits(i), high)
+  __fromWords(UInt64.__fromInt64Bits(i), high)
 
 
 /// Converts a <type UInt64> to an <type Int128>.
 let fromUInt64(i: UInt64): Int128 =
-  __fromWords(i, 0u64)
+  __fromWords(i, 0)
 
 
 /// Converts a <type UInt128> to an <type Int128>. Returns {{None}} if it doesn't fit.
 let fromUInt128(i: UInt128): Option<Int128> =
-  let high = Stdlib.UInt128.__high(i)
-  if high <= 9223372036854775807u64 then
-    Some(__fromWords(Stdlib.UInt128.__low(i), high))
+  let high = UInt128.__high(i)
+  if high <= 9223372036854775807 then
+    Some(__fromWords(UInt128.__low(i), high))
   else
     None
 
