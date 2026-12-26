@@ -47,7 +47,7 @@ let renameFunctions
 
 
 let checkFn (fn : BuiltInFn) : unit =
-  if fn.parameters = [] then
+  if List.isEmpty fn.parameters then
     Exception.raiseInternal $"function {fn.name} has no parameters" [ "fn", fn.name ]
 
 

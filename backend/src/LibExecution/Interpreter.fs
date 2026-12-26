@@ -2452,19 +2452,9 @@ let rec private checkBiParamsRest
     with
     | Ok tst -> checkBiParamsRest exeState vm name args tst (i + 1) rest (idx + 1)
     | Error rte ->
-      match name, rte with
-      | FQFnName.Builtin { name = ("equals" | "notEquals"); version = 0 },
-        RTE.Apply(RTE.Applications.FnParameterNotExpectedType(_,
-                                                              _,
-                                                              _,
-                                                              _,
-                                                              expected,
-                                                              actual,
-                                                              _)) ->
-        // The shared type variable was inferred from the other operand.
-        let left, right = if i = 0 then (actual, expected) else (expected, actual)
-        raiseRTE (RTE.EqualityCheckOnIncompatibleTypes(left, right))
-      | _ -> raiseRTE rte
+      match p.onTypeMismatch with
+      | ValueSome handle -> raiseRTE (handle rte)
+      | ValueNone -> raiseRTE rte
   | _ -> tst
 
 /// The argument checks `checkPkgParams` could not settle, from parameter `i` on.
