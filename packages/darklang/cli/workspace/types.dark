@@ -607,6 +607,12 @@ type ReviewOther =
   | OnCommit(Int64)
 
 
+/// The item a review row selects, independent of headings and folded tests.
+type ReviewSpot =
+  | OnChange(Int64)
+  | OnOther(ReviewOther)
+
+
 type ReviewFilter =
   | AllChanges
   | CodeOnly

@@ -3783,64 +3783,30 @@ test workspaceEditsInPlace =
       |> Test.equal(true) ])
 
 
+test workspaceReviewSpaceTogglesInPlace =
+  let changes = [ reviewEditOf("Me.a", []), reviewEditOf("Me.b", []) ]
+  let mode = { reviewModeOf(changes) with scroll = 3 }
+  let opened = reviewOpenWith(mode)
+  let marked = reviewPressed(opened, Cli.Stdin.Key.Key.Spacebar, Some(" "))
+  let cleared = reviewPressed(marked, Cli.Stdin.Key.Key.Spacebar, None)
+  let next = reviewPressed(marked, Cli.Stdin.Key.Key.Enter, None)
+  Test.all(
+    [ marked.workspace.review |> Test.equal(Some(mode))
+      Cli.Workspace.reviewPicks(marked, mode) |> Test.equal([ "Me.a" ])
+      cleared.workspace.review |> Test.equal(Some(mode))
+      cleared.workspace.reviewed |> Test.equal([])
+      next.workspace.review |> Test.equal(Some({ mode with at = 1, scroll = 0 }))
+      Cli.Workspace.reviewPicks(next, mode) |> Test.equal([ "Me.a" ]) ])
+
+
 // Enter marks a change and advances to the next unreviewed item. Once all are marked, Enter
 // opens the commit message field. Editing a reviewed diff invalidates its mark.
 test workspaceReviewMarksAndMovesOn =
-  let start = workspaceState()
-  let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
-  let change(name: String, diff: String): Cli.Workspace.ReviewChange =
-    Cli.Workspace.ReviewChange
-      { name = name
-        group = Cli.Workspace.ReviewGroup.Separate
-        kind = "fn"
-        change = "edited"
-        was = ""
-        isNew = false
-        followsOnly = false
-        diff = [ diff ]
-        diffText = diff
-        usedBy = []
-        tests = []
-        folded = []
-        results = [] }
-
-  let mode =
-    Cli.Workspace.ReviewMode
-      { draftIds = []
-        changes = [ change("Me.a", "+1"), change("Me.b", "+2") ]
-        collapsed = []
-        filter = Cli.Workspace.ReviewFilter.AllChanges
-        testResults = Dict.empty
-        failureView = Cli.Workspace.ReviewFailureView.Closed
-        at = 0
-        conflicts = []
-        commits = []
-        other = None
-        otherLines = []
-        commit = None
-        find = None
-        scroll = 0
-        confirming = Cli.Workspace.ReviewAsk.Nothing
-        message = None
-        pausedMessage = None
-        note = "" }
-
-  let opened =
-    Cli.Workspace.withWorkspace(
-      there,
-      { there.workspace with review = Some(mode) })
-
-  let noMods =
-    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
-
+  let first = reviewEditOf("Me.a", [])
+  let mode = reviewModeOf([ first, reviewEditOf("Me.b", []) ])
+  let opened = reviewOpenWith(mode)
   let enter(state: Cli.Workspace.State): Cli.Workspace.State =
-    match Cli.Workspace.handleReviewKey(
-            state,
-            Cli.Stdin.Key.Key.Enter,
-            noMods,
-            None) with
-    | Some(Continue(next)) -> next
-    | _ -> state
+    reviewPressed(state, Cli.Stdin.Key.Key.Enter, None)
 
   let once = enter(opened)
   let twice = enter(once)
@@ -3850,13 +3816,15 @@ test workspaceReviewMarksAndMovesOn =
     | Some(m) -> m.at
     | None -> 0 - 1
 
-  let edited = change("Me.a", "+1 changed")
+  let edited = { first with diffText = "+1 changed" }
   Test.all(
     [ at(once) |> Test.equal(1)
 
       twice.workspace.reviewed
       |> List.length
       |> Test.equal(2)
+
+      String.contains(Cli.Workspace.reviewHints(twice), "commit message") |> Test.equal(true)
 
       (match thrice.workspace.review with
        | Some(m) -> Option.isSome(m.message)
@@ -5742,7 +5710,9 @@ test reviewGroupsAndDivider =
   let right = Cli.Stdin.Key.Key.RightArrow
   let folded = Cli.Workspace.reviewGroupKey(opened, mode, left)
   let closed = current(folded)
-  let down = Cli.Workspace.reviewStepped(folded, closed, 1)
+  let down = reviewPressed(folded, Cli.Stdin.Key.Key.DownArrow, None)
+  let size = Cli.Tui.Size { width = 200, height = 24 }
+  let clicked = clickText(folded, size, "money", 1)
   let marked = Cli.Workspace.reviewMarked(folded, closed)
   let expanded = Cli.Workspace.reviewGroupKey(folded, closed, right)
   let child = Cli.Workspace.reviewStepped(expanded, current(expanded), 1)
@@ -5786,6 +5756,8 @@ test reviewGroupsAndDivider =
       List.length(Cli.Workspace.reviewVisible(closed)) |> Test.equal(4)
 
       (current(down)).at |> Test.equal(2)
+
+      clicked.workspace.review |> Test.equal(down.workspace.review)
 
       (current(child)).at |> Test.equal(1)
 
@@ -6461,7 +6433,7 @@ test reviewChangedItemKeepsItsCircle =
   let again = Cli.Workspace.reviewMarked(refreshed, changed)
   let row(state: Cli.Workspace.State): String =
     Cli.Workspace.reviewListRows(state, changed, 60)
-    |> List.findFirst(fun((_, spot)) -> spot == Some(0))
+    |> List.findFirst(fun((_, spot)) -> spot == Some(Cli.Workspace.ReviewSpot.OnChange(0)))
     |> Option.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
     |> Option.withDefault("")
 
@@ -6477,7 +6449,7 @@ test reviewMarksDistinguishKinds =
   let mode = reviewModeOf([ fn, typ ])
   let first = Cli.Workspace.reviewMarked(reviewOpenWith(mode), mode)
   let both = Cli.Workspace.reviewMarked(first, { mode with at = 1 })
-  let cleared = Cli.Workspace.reviewMarked(both, mode)
+  let cleared = Cli.Workspace.reviewMarkToggled(both, fn)
   let partial = Cli.Workspace.reviewAsksMessage(first, mode)
   let all = Cli.Workspace.reviewAsksMessage(both, mode)
   let asks(s: Cli.Workspace.State): Bool =

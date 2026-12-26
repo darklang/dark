@@ -47,6 +47,10 @@
 ///   form.dark               forms for new functions, types, values, traits and impls
 ///   palette.dark            the command palette (^k)
 ///   review.dark             reviewing and committing what changed (^r)
+///   review-view.dark        review list, details and layout
+///   review-keys.dark        review keyboard shortcuts and hints
+///   review-mouse.dark       mouse selection and scrolling in review
+///   review-failures.dark    browsing and inspecting failing tests
 ///   settings.dark           editing config, permissions and approvals (^g)
 ///   settings-view.dark      settings list, editor and permission review
 ///   experiment*.dark        EXPERIMENT, to be removed (`dark experiment`)
