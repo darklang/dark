@@ -1004,25 +1004,17 @@ let checkFnParam
   match unifyDeclared types tst expected actual with
   | Ok updatedTst -> Ok updatedTst
   | Error expectedVT ->
-    let actualVT = Dval.toValueType actual
-    match fnName with
-    | FQFnName.Builtin { name = ("equals" | "notEquals"); version = 0 } ->
-      // The shared type variable was inferred from the other operand.
-      let left, right =
-        if paramIndex = 0 then (actualVT, expectedVT) else (expectedVT, actualVT)
-      Error(RTE.EqualityCheckOnIncompatibleTypes(left, right))
-    | _ ->
-      RTE.Applications.FnParameterNotExpectedType(
-        fnName,
-        paramIndex,
-        paramName,
-        Some expected,
-        expectedVT,
-        actualVT,
-        actual
-      )
-      |> RTE.Apply
-      |> Error
+    RTE.Applications.FnParameterNotExpectedType(
+      fnName,
+      paramIndex,
+      paramName,
+      Some expected,
+      expectedVT,
+      Dval.toValueType actual,
+      actual
+    )
+    |> RTE.Apply
+    |> Error
 
 
 let checkFnResult
