@@ -877,7 +877,7 @@ let equalityBuiltinSignatures =
     for name in [ "equals"; "notEquals" ] do
       match functions |> List.tryFind (fun fn -> fn.name.name = name) with
       | Some fn ->
-        match List.map (fun parameter -> parameter.typ) fn.parameters with
+        match fn.parameters |> List.map (fun parameter -> parameter.typ) with
         | [ RT.TVariable left; RT.TVariable right ] ->
           Expect.equal right left $"{name} operands share a type parameter"
           Expect.equal fn.returnType RT.TBool $"{name} returns Bool"
