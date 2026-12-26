@@ -388,6 +388,14 @@ let promptWords(text: String): List<String> =
     if afterFlag then unquoted(word) else word)
 
 
+/// Consume the input once, before dispatch. A command may put a new line back in the prompt.
+let submitLine(state: State, line: String): Step =
+  let cleared = { state with prompt = { state.prompt with field = Cli.UI.TextField.empty } }
+  match state.ux with
+  | Workspace -> submitWorkspaceLine(cleared, line)
+  | Tour -> runPromptLine(cleared, line)
+
+
 /// Run a known command or evaluate an expression with previous bindings in scope. Append output
 /// to scrollback and hand interactive commands the terminal when needed.
 let runPromptLine(state: State, text: String): Step =
@@ -415,15 +423,13 @@ let runPromptLine(state: State, text: String): Step =
 /// Preview the draft and confirm in the tab. On approval, skip the command's own interactive
 /// question so the workspace keeps the terminal.
 let reviewCommit(state: State, typed: String, line: String): Step =
-  let prompt = state.prompt
   let fresh = freshNames(state.branchId)
   let echo = Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + typed
-  let cleared = { state with prompt = { prompt with field = Cli.UI.TextField.empty } }
   match fresh.uncommitted with
   | [] ->
     Step.Continue(
       promptLogged(
-        cleared,
+        state,
         [ echo, Cli.UI.Colors.dimText("Nothing to commit: your draft is empty."), "" ]))
   | names ->
     let changed =
@@ -434,7 +440,7 @@ let reviewCommit(state: State, typed: String, line: String): Step =
 
     let logged =
       promptLogged(
-        cleared,
+        state,
         List.flatten(
           [ [ echo
               "  "
@@ -497,7 +503,6 @@ let commitLine(text: String): Option<CommitLine> =
 
 /// Execute the normalized command and echo the original input.
 let runPromptCommand(state: State, typed: String, text: String): Step =
-  let prompt = state.prompt
   let words = promptWords(text)
   let appState = classicState(state)
   let allNames =
@@ -520,7 +525,6 @@ let runPromptCommand(state: State, typed: String, text: String): Step =
     else
       st
 
-  let state = { state with prompt = { prompt with field = Cli.UI.TextField.empty } }
   let echo = Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + typed
   let (cmd, args) =
     match words with
@@ -711,7 +715,7 @@ let handlePromptKey(
               let now = asked.tour
               Step.Continue({ asked with tour = { now with ai = { now.ai with item = item } } })
           else
-            runPromptLine(state, line)
+            submitLine(state, line)
         | Tab ->
           if prompt.field.text == "" && promptSuggestion(state) != "" then
             withField(Cli.UI.TextField.fromText(promptSuggestion(state)))
@@ -743,11 +747,8 @@ let promptInput(
     else if line == "q" || line == "quit" || line == "exit" then
       Step.Continue(
         quitAsked({ state with prompt = { prompt with field = Cli.UI.TextField.empty } }))
-    else if state.ux == Ux.Workspace then
-      let typed = { state with prompt = { prompt with field = Cli.UI.TextField.fromText(line) } }
-      submitLine(typed, line)
     else
-      runPromptLine(state, line)
+      submitLine(state, line)
   else
     match Cli.UI.TextField.handleTextKey(
             prompt.field,

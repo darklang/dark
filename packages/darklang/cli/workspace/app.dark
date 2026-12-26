@@ -18,14 +18,17 @@
 ///   repl.dark               the prompt's session bindings (`let x = ...`)
 ///   next.dark               what ⏎ on the empty prompt offers: the tour at first, then a way past a failure
 ///   scm-status.dark         the one reading of SCM state, refreshed on transitions
-///   loaders.dark            reads for items, commits, diffs, search, docs, traces and processes
+///   loaders.dark            reads for items, commits, diffs, docs, traces and processes
 ///   item-page.dark          an item's page: source, access, references and tests
 ///   render.dark             scrollable lines, titled panes and the selection row
 ///   peek.dark               the side panel's pages for referenced items
 ///   panel-links.dark        follow references from the side panel
 ///   runs.dark               recorded runs: replay, values beside calls, trace pages
 ///   authoring.dark          saving a declaration written in the editor or a form
-///   workspace.dark          the workspace itself: search, completions, history and panel tabs
+///   workspace.dark          panel tabs, focus and input routing
+///   submission.dark         workspace history, panel commands and trace links
+///   search.dark             package search, results and navigation
+///   completions.dark        suggestions for the workspace prompt
 ///   actions.dark            dialogs and running commands for the workspace's actions
 ///   branches.dark           the branches tab: switching, merging, rebasing, archiving
 ///   browser.dark            history, conflicts, docs, builtins, processes and traces

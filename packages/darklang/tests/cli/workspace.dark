@@ -1872,7 +1872,9 @@ test tourRoundTrip =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   let opened =
-    Cli.Workspace.runInPanel(start, "tour") |> Option.withDefault(start)
+    match Cli.Workspace.submitLine(start, "tour") with
+    | Continue(next) -> next
+    | _ -> start
 
   let moved = Cli.Workspace.tourMoved(opened, 1)
   let back =
@@ -1901,6 +1903,59 @@ test tourRoundTrip =
       Cli.Workspace.promptSuggestion(back) |> Test.equal("")
       again.prompt.field.text |> Test.equal("")
       again.prompt.confirm |> Test.equal("") ])
+
+
+/// Enter and paste share history, whether a command opens a panel or prints to the prompt.
+test workspaceSubmissionHistory =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let submit(s: Cli.Workspace.State, line: String): Cli.Workspace.State =
+    let typed =
+      { s with
+          prompt = { s.prompt with field = Cli.UI.TextField.fromText(line) } }
+
+    workspacePress(
+      typed,
+      Cli.Stdin.Key.Key.Enter,
+      Cli.Workspace.noModifiers,
+      None)
+
+  let paste(s: Cli.Workspace.State, line: String): Cli.Workspace.State =
+    workspacePress(
+      s,
+      Cli.Stdin.Key.Key.None,
+      Cli.Workspace.noModifiers,
+      Some(line + "\n"))
+
+  let viewed = submit(start, "view Stdlib.Tuple2.swap")
+  let repeated = paste(viewed, "view Stdlib.Tuple2.swap")
+  let evaluated = submit(repeated, "1 + 2")
+  let again = paste(evaluated, "1 + 2")
+  let recalled = Cli.Workspace.historyRecalled(again, 1)
+  let rerun =
+    workspacePress(
+      recalled,
+      Cli.Stdin.Key.Key.Enter,
+      Cli.Workspace.noModifiers,
+      None)
+
+  let form = submit(rerun, "fn")
+  let commit = submit(rerun, "commit")
+  let history = [ "view Stdlib.Tuple2.swap", "1 + 2" ]
+  Test.all(
+    [ viewed.prompt.field.text |> Test.equal("")
+      repeated.workspace.history |> Test.equal([ "view Stdlib.Tuple2.swap" ])
+      evaluated.prompt.field.text |> Test.equal("")
+      again.workspace.history |> Test.equal(history)
+      recalled.prompt.field.text |> Test.equal("1 + 2")
+      rerun.workspace.history |> Test.equal(history)
+      rerun.workspace.historyAt |> Test.equal(0)
+      rerun.workspace.draft |> Test.equal("")
+      form.workspace.history |> Test.equal(history)
+      Option.isSome(form.workspace.form) |> Test.equal(true)
+      commit.prompt.field.text |> Test.equal("commit ")
+      commit.workspace.history |> Test.equal(List.append(history, "commit")) ])
 
 
 // Switching prompt tabs saves and restores each tab's scrollback.
@@ -2533,6 +2588,13 @@ test workspaceCompletionTakesWhatIsChosen =
   let two =
     offered([ ("view Me.Shop.", "Shop\tmodule"), ("view Me.total", "total") ])
 
+  let moduleChosen =
+    workspacePress(
+      offered([ ("view Darklang.Stdlib.Tuple2.", "Tuple2\tmodule") ]),
+      Cli.Stdin.Key.Key.Tab,
+      Cli.Workspace.noModifiers,
+      None)
+
   let many =
     offered(
       (List.checkedRange(1, 20) |> Result.withDefault([]))
@@ -2561,6 +2623,11 @@ test workspaceCompletionTakesWhatIsChosen =
   Test.all(
     [ // Tab keeps the trailing dot so the user can complete a module member.
       line(key(two, Cli.Stdin.Key.Key.Tab)) |> Test.equal(Some("view Me.Shop."))
+
+      moduleChosen.workspace.completions
+      |> List.map(Tuple2.first)
+      |> List.contains("view Darklang.Stdlib.Tuple2.swap")
+      |> Test.equal(true)
 
       // Arrow navigation records an explicit choice.
       (down.workspace.completion, down.workspace.choosing)

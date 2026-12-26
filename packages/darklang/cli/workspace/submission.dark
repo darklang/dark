@@ -1,0 +1,143 @@
+/// Workspace command history, panel commands and trace links for submitted lines.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// History entry <param back> steps from the end. One selects the latest command.
+let historyLine(workspace: WorkspaceState, back: Int64): Option<String> =
+  List.getAt(workspace.history, List.length(workspace.history) - back)
+
+
+/// Navigate history without wrapping. Moving past the newest entry restores the unfinished
+/// line.
+let historyRecalled(state: State, by: Int64): State =
+  let prompt = state.prompt
+  let workspace = state.workspace
+  let to = max(0, min(List.length(workspace.history), workspace.historyAt + by))
+  if to == workspace.historyAt then
+    state
+  else
+    let draft = if workspace.historyAt == 0 then prompt.field.text else workspace.draft
+    let line = if to == 0 then draft else Option.withDefault(historyLine(workspace, to), "")
+    { state with
+        prompt = { prompt with field = Cli.UI.TextField.fromText(line) }
+        workspace = { workspace with historyAt = to, draft = draft, completions = [] } }
+
+
+/// Run the prompt line and show a link below the result if a new trace appears.
+let runWithTrace(state: State, line: String): Step =
+  let before = newestTrace()
+  match runPromptLine(state, line) with
+  | Continue(ran) ->
+    let after = newestTrace()
+    match after with
+    | Some(id) when after != before ->
+      // Offer the trace without opening a page for every command.
+      let prompt = ran.prompt
+      let note = traceNoteLine(id)
+      let log =
+        match List.reverse(prompt.log) with
+        | ["", ...above] -> List.reverse(List.concat([ "", note ], above))
+        | _ -> List.append(prompt.log, note)
+
+      // Refresh the active function in case the command ran or changed it.
+      Step.Continue(
+        frontRebuilt(
+          { ran with
+              prompt = { prompt with log = log }
+              workspace = { ran.workspace with lastTrace = id } }))
+    // Retain the previous trace when this line produced none.
+    | _ -> Step.Continue(frontRebuilt(ran))
+  | other -> other
+
+
+/// Open a dedicated workspace view, or return None for normal command dispatch.
+let runInPanel(state: State, line: String): Option<State> =
+  let words = String.split(line, " ") |> List.filter(fun w -> w != "")
+  let browsing(): State = promptLogged(state, [ "› " + line, "" ])
+  let withHint(hint: String): State =
+    promptLogged(
+      state,
+      [ Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + line, Cli.UI.Colors.dimText(hint), "" ])
+
+  let entered(): State = withHint("  on the right · shift ↑↓ scroll it · esc folds it away")
+  let helpEntered(): State = withHint("  help is open on the right · esc closes it")
+  match words with
+  | ["clear"] -> Some(outputCleared(state))
+  | ["experiment"] -> Some(withLayout(browsing(), ScreenLayout.Experiment))
+  | ["tour"] -> Some(switchUx(entered(), Ux.Tour))
+  | ["docs"] -> Some(browserOpened(browsing(), BrowserSection.Documentation))
+  | ["builtins"] -> Some(browserOpened(browsing(), BrowserSection.Builtins))
+  | ["ps"] | ["processes"] -> Some(browserOpened(browsing(), BrowserSection.Processes))
+  | ["traces"] -> Some(browserOpened(browsing(), BrowserSection.Traces))
+  | ["conflicts"] -> Some(browserOpened(browsing(), BrowserSection.Conflicts))
+  | ["errors"] -> Some(failedRunsOpened(browsing()))
+  | ["history"] | ["commits"] -> Some(browserOpened(browsing(), BrowserSection.History))
+  | ["keys"] | ["?"] -> Some(showKeys(helpEntered()))
+  | ["reload"] ->
+    Some(
+      showNotice(
+        treeReloaded(frontRebuilt(forceScmRefresh(browsing()))),
+        "Re-read the store",
+        MessageKind.Succeeded))
+  | ["help", ...about] -> Some(showHelp(helpEntered(), about))
+  | ["review"] -> Some(reviewOpened(state))
+  // Send unsupported edits through the normal command handler.
+  | ["edit", name] ->
+    editableAt(state, name) |> Option.map(fun session -> editOpened(state, session))
+  | ["view", name] ->
+    let path =
+      match String.split(name, ".") |> List.filter(fun p -> p != "") with
+      | ["Stdlib", ...rest] -> List.concat([ "Darklang", "Stdlib" ], rest)
+      | parts -> parts
+
+    let ready = helpClosed(entered())
+    match referenceAt(state.branchId, path) with
+    | Some(ref) -> Some(showItem(ready, ref))
+    | None -> Some(showModule(ready, path))
+  | _ -> None
+
+
+/// Keep the current tab, but uncover the output of a command or a saved declaration.
+let revealOutput(state: State): State =
+  if paneLayout(state, (bodyRegionNow()).cols) == PaneLayout.PanelAbovePrompt then
+    panelFolded(helpClosed(state), Pane.PutAway)
+  else
+    state
+
+
+/// Record each command once. Repeating the previous command still resets history navigation.
+let rememberLine(state: State, line: String): State =
+  let w = state.workspace
+  let history =
+    if List.last(w.history) == Some(line) then
+      w.history
+    else
+      List.append(w.history, line)
+
+  { state with
+      prompt = { state.prompt with scroll = 0 }
+      workspace =
+        { w with
+            history = history
+            historyAt = 0
+            draft = ""
+            completions = []
+            completion = 0
+            choosing = false } }
+
+
+/// Forms open without recording a command. Panel commands and ordinary lines share the same history.
+let submitWorkspaceLine(state: State, typed: String): Step =
+  let offered = state.workspace.next
+  let cleared = nextCleared(state)
+  match formKindOf(typed) with
+  | Some(kind) -> Step.Continue(formStarted(cleared, kind))
+  | None ->
+    let ready = rememberLine(cleared, typed)
+    match runInPanel(ready, typed) with
+    | Some(shown) -> Step.Continue(shown)
+    | None ->
+      match runWithTrace(revealOutput(ready), typed) with
+      | Continue(ran) -> Step.Continue(nextAfter(ran, offered, typed))
+      | other -> other

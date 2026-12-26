@@ -1,0 +1,255 @@
+/// Suggestions for the workspace prompt, including dotted package paths.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+val completionsShown = 8
+
+
+/// Maximum completions to keep. Only completionsShown are visible at once.
+val completionsKept = 60
+
+
+/// Separator between completion text and its description in a label.
+val labelGap = "\t"
+
+
+/// Complete dotted paths case-insensitively. Match whole segments exactly and the final segment
+/// by prefix. Expand Stdlib to Darklang.Stdlib and return paths with their stored
+/// capitalization.
+let pathCompletions(branchId: Uuid, partial: String): List<(String * String)> =
+  let lower(s: String): String = String.toLowercase(s)
+  let segments = String.split(partial, ".")
+  let whole = List.dropLast(segments)
+  let last = List.last(segments) |> Option.withDefault("")
+  let modulesAt(path: List<String>): List<String> =
+    let (subs, _t, _v, _f, _tr, _i, _te) = Packages.Query.allDirectDescendantNames(branchId, path)
+    // Offer the Stdlib shorthand at the root.
+    if List.isEmpty(path) then List.append(subs, "Stdlib") else subs
+
+  let into(path: List<String>, name: String): List<String> =
+    if List.isEmpty(path) && name == "Stdlib" then
+      [ "Darklang", "Stdlib" ]
+    else
+      List.append(path, name)
+
+  let found =
+    whole
+    |> List.fold(Some([]), fun(at, segment) ->
+      match at with
+      | None -> None
+      | Some(path) ->
+        modulesAt(path)
+        |> List.findFirst(fun name -> lower(name) == lower(segment))
+        |> Option.map(fun name -> into(path, name)))
+
+  match found with
+  | None -> []
+  | Some(path) ->
+    let (_subs, types, values, fns, traits, _impls, _tests) =
+      Packages.Query.allDirectDescendantNames(branchId, path)
+
+    let starts(name: String): Bool = String.startsWith(lower(name), lower(last))
+    let spelled(name: String): String = String.join(into(path, name), ".")
+    List.flatten(
+      [ modulesAt(path)
+        |> List.filter(starts)
+        |> List.map(fun name -> (spelled(name) + ".", name + labelGap + "module"))
+
+        List.flatten([ types, values, fns, traits ])
+        |> List.filter(starts)
+        |> List.map(fun name -> (spelled(name), name)) ])
+
+
+/// Return candidate lines and display labels. Complete the command name first, then ask the
+/// command for argument suggestions.
+let completionsFor(state: State, text: String): List<(String * String)> =
+  if String.trim(text) == "" then
+    []
+  else
+    let appState = classicState(state)
+    let parsed = Completion.parseInput(text)
+    let known =
+      appState.allCommandsCache
+      |> List.any(fun h ->
+        h.name == parsed.commandName || List.contains(h.aliases, parsed.commandName))
+
+    let offered =
+      if parsed.isCompletingCommand then
+        // Put exact matches first, such as type before typecheck. Partition the list because
+        // command records contain functions and cannot be sorted directly.
+        let starting =
+          appState.allCommandsCache
+          |> List.filter(fun h -> String.startsWith(h.name, parsed.commandName))
+
+        List.concat(
+          starting |> List.filter(fun h -> h.name == parsed.commandName),
+          starting |> List.filter(fun h -> h.name != parsed.commandName))
+        |> List.map(fun h -> (h.name + " ", h.name + labelGap + h.description))
+      else if known then
+        Registry.getCompletions(appState, text)
+        |> List.map(fun item ->
+          // Show plain names without icons. Append a dot to modules so completion can continue.
+          let name =
+            String.split(item.display, "  ")
+            |> List.last
+            |> Option.withDefault(item.display)
+            |> String.trim
+
+          let isModule = String.startsWith(item.display, Glyphs.module_)
+          let line = Completion.buildCompletedCommand(parsed, item.value)
+          if isModule then (line + ".", name + labelGap + "module") else (line, name))
+      else
+        // No command completions for expressions.
+        []
+
+    // Retry without case sensitivity when the original spelling finds nothing.
+    let offered =
+      if Bool.not(List.isEmpty(offered)) || Bool.not(known) then
+        offered
+      else
+        match List.last(parsed.args) with
+        | Some(partial) when partial != "" ->
+          pathCompletions(state.branchId, partial)
+          |> List.map(fun pair ->
+            let (path, label) = pair
+            (Completion.buildCompletedCommand(parsed, path), label))
+        | _ -> offered
+
+    // Skip suggestions that leave the line unchanged.
+    offered
+    |> List.filter(fun pair -> Tuple2.first(pair) != text)
+    |> List.take(completionsKept)
+
+
+/// Update completions after a key that may have changed the line.
+let withCompletions(before: State, after: State): State =
+  if after.ux != Ux.Workspace || after.prompt.field.text == before.prompt.field.text then
+    after
+  else
+    let workspace = after.workspace
+    let recalled =
+      workspace.historyAt > 0
+      && historyLine(workspace, workspace.historyAt) == Some(after.prompt.field.text)
+
+    if recalled then
+      // Suppress completions on recalled lines so arrows keep navigating history.
+      withWorkspace(after, { workspace with completions = [], completion = 0, choosing = false })
+    else
+      // Resume completion after editing a recalled line.
+      withWorkspace(
+        after,
+        { workspace with
+            historyAt = 0
+            completions = completionsFor(after, after.prompt.field.text)
+            completion = 0
+            choosing = false })
+
+
+/// Return the first visible completion index and the rows that keep the selection in view.
+let completionWindow(workspace: WorkspaceState): (Int64 * List<(String * String)>) =
+  completionSlice(workspace, completionsShown)
+
+
+let completionSlice(workspace: WorkspaceState, limit: Int64): (Int64 * List<(String * String)>) =
+  let count = List.length(workspace.completions)
+  let start = max(0, min(count - limit, workspace.completion - limit + 2))
+  (
+    start,
+    workspace.completions
+    |> List.drop(start)
+    |> List.take(limit))
+
+
+let completionWidth(inner: Cli.UI.Layout.Region): Int64 =
+  max(20, min(inner.cols, 64))
+
+
+/// Draw completions below <param promptRow> when possible and above it otherwise. Highlight the
+/// Tab choice and show how many results are hidden.
+let renderCompletions(
+  state: State,
+  inner: Cli.UI.Layout.Region,
+  promptRow: Int64)
+  : List<Cli.UI.Layout.Span> =
+  let workspace = state.workspace
+  let count = List.length(workspace.completions)
+  if count == 0 then
+    []
+  else
+    let (start, shown) =
+      let room = max(promptRow, inner.rows - promptRow - 1)
+      if count > room then
+        completionSlice(workspace, min(completionsShown, max(1, room - 1)))
+      else
+        completionWindow(workspace)
+
+    let width = completionWidth(inner)
+    let rows =
+      shown
+      |> List.indexedMap(fun(i, pair) ->
+        let (_line, label) = pair
+        let (word, what) =
+          match String.split(label, labelGap) with
+          | [w, d] -> (w, d)
+          | _ -> (label, "")
+
+        let said = if what == "" then "" else Cli.UI.Colors.dimText("   " + what)
+        if start + i == workspace.completion then
+          // Label the highlighted suggestion with its shortcut.
+          let mark = "tab ⇥ "
+          let room = width - String.displayWidth(mark)
+          let text =
+            Cli.Tui.Text.clipMarked(
+              " " + Cli.UI.Colors.colorize(Cli.UI.Colors.white + Cli.UI.Colors.bold, word) + said,
+              room)
+
+          let gap =
+            String.repeat(
+              " ",
+              max(1, width - String.displayWidth(mark) - Cli.Tui.Text.styledWidth(text)))
+
+          withShade(Cli.UI.Colors.purpleBg, text + gap + Cli.UI.Colors.dimText(mark), width)
+        else
+          withShade(panelShade, " " + word + said, width))
+
+    let more =
+      if count > List.length(shown) then
+        [ withShade(
+            panelShade,
+            Cli.UI.Colors.dimText(
+              $" {display(workspace.completion + 1)} of {display(count)} · ↑↓ for the rest"),
+            width) ]
+      else
+        []
+
+    let lines = List.concat(rows, more)
+    let height = List.length(lines)
+    let first = if promptRow + height < inner.rows then promptRow + 1 else promptRow - height
+    lines
+    |> List.indexedMap(fun(i, line) -> Cli.UI.Layout.at(inner, max(0, first + i), 0, line))
+    |> List.flatten
+
+
+/// Insert the selected line. handleKey refreshes suggestions after any prompt change.
+let completionTaken(state: State): State =
+  match List.getAt(state.workspace.completions, state.workspace.completion) with
+  | Some((line, _label)) ->
+    { state with prompt = { state.prompt with field = Cli.UI.TextField.fromText(line) } }
+  | None -> state
+
+
+/// Completions get first use of the arrows and Escape. Enter only accepts an explicit choice.
+let handleCompletionKey(state: State, key: Cli.Stdin.Key.Key): Option<State> =
+  let w = state.workspace
+  if List.isEmpty(w.completions) || treeHasFocus(state) then
+    None
+  else
+    let choose(at: Int64): State = withWorkspace(state, { w with completion = at, choosing = true })
+    match key with
+    | Escape -> Some(withWorkspace(state, { w with completions = [] }))
+    | Tab -> Some(completionTaken(state))
+    | Enter when w.choosing -> Some(completionTaken(state))
+    | DownArrow -> Some(choose(min(List.length(w.completions) - 1, w.completion + 1)))
+    | UpArrow -> Some(choose(max(0, w.completion - 1)))
+    | _ -> None

@@ -1,4 +1,4 @@
-/// Reads for the workspace: items in a module, commits, diffs, search, dependencies, and the rows the
+/// Reads for the workspace: items in a module, commits, diffs, dependencies, and the rows the
 /// browser lists (docs, traces, builtins and processes).
 ///
 /// Part of `Darklang.Cli.Workspace`.
@@ -226,34 +226,6 @@ let sourceDiffFor(branchId: Uuid, fqn: String, kind: String): List<Diff.DiffLine
   match draft |> List.findFirst(fun e -> e.name == fqn && e.kind == kind) with
   | None -> [ Diff.DiffLine.Same("(nothing in the draft touches this name)") ]
   | Some(e) -> SourceDiff.ofEntry(branchId, e, Review.Scope.Draft)
-
-
-/// Collect matching package items. bestMatch ranks them together with builtins.
-let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
-  let query =
-    LanguageTools.ProgramTypes.Search.SearchQuery
-      { currentModule = []
-        text = queryText
-        searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
-        entityTypes = []
-        exactMatch = false }
-
-  let r =
-    Packages.Query.withoutInternal(LanguageTools.PackageManager.Search.search(branchId, query))
-
-  let hit(tag: String, location: LanguageTools.ProgramTypes.ItemLocation): SearchHit =
-    let modules = List.prepend(location.modules, location.owner)
-    let full = String.join(List.append(modules, location.name), ".")
-    SearchHit
-      { modules = modules, name = location.name, kind = tag, display = "  " + tag + "  " + full }
-
-  List.flatten(
-    [ r.types |> List.map(fun i -> hit("type ", i.location))
-      r.values |> List.map(fun i -> hit("val  ", i.location))
-      r.fns |> List.map(fun i -> hit("fn   ", i.location))
-      r.traits |> List.map(fun i -> hit("trait", i.location))
-      r.impls |> List.map(fun i -> hit("impl ", i.location))
-      r.tests |> List.map(fun i -> hit("test ", i.location)) ])
 
 
 /// How many references to show before offering to expand the section.
