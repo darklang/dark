@@ -256,26 +256,6 @@ let renderTourFrame(
     List.concat(frameWithTitles(region, menu, title, ruleCol), renderTourMenu(state, column))
 
 
-/// Prompt keyboard shortcuts.
-let promptHints(state: State): String =
-  match state.workspace.dialog with
-  | Some(Quit(from)) -> Frame.formatHints(dialogKeys(Dialog.Quit(from)))
-  | _ when isExperiment(state) ->
-    Frame.formatHints(
-      [ ("Esc", "workspace")
-        ("Ctrl+D", "quit")
-        ("Enter", "new line")
-        ("Tab", "indent")
-        ("PgUp/PgDn", "results") ])
-  | _ ->
-    match state.workspace.settings with
-    | Some(page) -> settingsHints(page)
-    | None ->
-      match state.ux with
-      | Workspace -> footerHints(state)
-      | Tour -> tourHints(state)
-
-
 /// Append output and scroll to the bottom.
 let promptLogged(state: State, lines: List<String>): State =
   let prompt = state.prompt

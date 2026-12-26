@@ -250,9 +250,9 @@ test traceListFooter =
       String.contains(footer(Cli.Workspace.helpScrolled(shown, 1)), keys)
       |> Test.equal(true)
 
-      Cli.Workspace.pageHints(shown) |> Test.equal("")
+      Cli.Workspace.footerHints(shown, size.width) |> Test.equal("")
 
-      String.contains(Cli.Workspace.pageHints(prompt), "trace keys")
+      String.contains(Cli.Workspace.footerHints(prompt, size.width), "trace keys")
       |> Test.equal(true)
 
       List.filter(plainRows(shown, size), fun line ->
@@ -1034,6 +1034,46 @@ let workspacePress(
   | _ -> state
 
 
+let shortcutText(state: Cli.Workspace.State): String =
+  Cli.Workspace.footerHints(state, 160) |> Cli.Tui.Text.stripSgr
+
+
+/// The footer follows the same focus changes as Tab, Escape and the arrow keys.
+test footerFollowsPromptAndPanelFocus =
+  let plain = Cli.Workspace.noModifiers
+  let help = Cli.Workspace.showKeys(workspaceState())
+  let prompt = workspacePress(help, Cli.Stdin.Key.Key.Escape, plain, None)
+  let back = workspacePress(prompt, Cli.Stdin.Key.Key.Tab, plain, None)
+  let typed = workspacePress(prompt, Cli.Stdin.Key.Key.B, plain, Some("br"))
+  let chosen = workspacePress(typed, Cli.Stdin.Key.Key.DownArrow, plain, None)
+  let dismissed = workspacePress(chosen, Cli.Stdin.Key.Key.Escape, plain, None)
+  Test.all(
+    [ String.contains(shortcutText(help), "↑↓ scroll") |> Test.equal(true)
+      String.contains(shortcutText(prompt), "tab focus panel") |> Test.equal(true)
+      String.contains(shortcutText(prompt), "↑↓ scroll") |> Test.equal(false)
+      Cli.Workspace.rightHasFocus(back) |> Test.equal(true)
+      String.contains(shortcutText(typed), "⏎ run") |> Test.equal(true)
+      String.contains(shortcutText(chosen), "⏎ accept") |> Test.equal(true)
+      String.contains(shortcutText(chosen), "esc dismiss") |> Test.equal(true)
+      String.contains(shortcutText(dismissed), "shift+↑↓ scroll it") |> Test.equal(true)
+      String.contains(shortcutText(dismissed), "? keys") |> Test.equal(false)
+      String.contains(shortcutText(dismissed), "esc close it") |> Test.equal(true) ])
+
+
+test footerFollowsConfirmationAndFrameWidth =
+  let start = workspaceState()
+  let asked = { start with prompt = { start.prompt with confirm = "commit example -y" } }
+  let footer(cols: Int64): String =
+    plainRows(start, Cli.Tui.Size { width = cols, height = 24 })
+    |> List.last
+    |> Option.withDefault("")
+
+  Test.all(
+    [ shortcutText(asked) |> Test.equal("y commit · any other key keep draft")
+      String.contains(footer(60), "^p packages") |> Test.equal(true)
+      String.contains(footer(120), "^p packages") |> Test.equal(false) ])
+
+
 /// Escape returns focus before dismissing completions, help and the underlying tab.
 test escapeHandlesOneLayerAtATime =
   let start =
@@ -1370,7 +1410,7 @@ test tracesReturnToUnfinishedForm =
 
       restored(press(trace, Cli.Stdin.Key.Key.Escape)) |> Test.equal(true)
 
-      Cli.Workspace.pageHints(opened) |> Test.equal("")
+      Cli.Workspace.footerHints(opened, narrow.width) |> Test.equal("")
 
       List.any(plainRows(opened, narrow), fun row ->
         String.contains(row, "traces · double"))
@@ -6305,6 +6345,22 @@ let reviewOpenWith(mode: Cli.Workspace.ReviewMode): Cli.Workspace.State =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   Cli.Workspace.withReview(there, mode)
+
+
+/// Ctrl+F from the review editor gives search the keys until Escape returns to the editor.
+test footerFollowsSearchOverReview =
+  let review = reviewOpenWith(reviewModeOf([]))
+  match Cli.Workspace.editableAt(review, "Darklang.Stdlib.Tuple2.swap") with
+  | None -> Test.fail("expected an editable function")
+  | Some(session) ->
+    let edit = Cli.Workspace.editOpened(review, session)
+    let plain = Cli.Workspace.noModifiers
+    let search = workspacePress(edit, Cli.Stdin.Key.Key.F, { plain with ctrl = true }, None)
+    let back = workspacePress(search, Cli.Stdin.Key.Key.Escape, plain, None)
+    Test.all(
+      [ String.contains(shortcutText(search), "⏎ put it in the code") |> Test.equal(true)
+        String.contains(shortcutText(back), "^s save") |> Test.equal(true)
+        Option.isSome(back.workspace.review) |> Test.equal(true) ])
 
 
 test reviewGroupsTestsByNameAndKind =

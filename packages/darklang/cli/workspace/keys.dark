@@ -62,6 +62,27 @@ let keyHandled(state: State): Option<Step> =
   Some(Step.Continue(state))
 
 
+/// The first workspace screen to receive a key also supplies the footer shortcuts.
+type WorkspaceKeyTarget =
+  | InDialog(Dialog)
+  | InBrowser(BrowserPage)
+  | InPanelFind(Peek, PanelFind)
+  | InPalette(Palette)
+  | InSettings(SettingsPage)
+  | InWorkspace
+
+
+let workspaceKeyTarget(state: State): WorkspaceKeyTarget =
+  let w = state.workspace
+  match w.dialog, w.browser, activePanelFind(state), w.palette, w.settings with
+  | Some(dialog), _, _, _, _ -> WorkspaceKeyTarget.InDialog(dialog)
+  | _, Some(page), _, _, _ -> WorkspaceKeyTarget.InBrowser(page)
+  | _, _, Some((page, find)), _, _ -> WorkspaceKeyTarget.InPanelFind(page, find)
+  | _, _, _, Some(palette), _ -> WorkspaceKeyTarget.InPalette(palette)
+  | _, _, _, _, Some(page) -> WorkspaceKeyTarget.InSettings(page)
+  | _ -> WorkspaceKeyTarget.InWorkspace
+
+
 /// Give dialogs, browsers, panel find and the palette first choice of workspace keys.
 let handleWorkspaceKey(
   state: State,
@@ -77,28 +98,26 @@ let handleWorkspacePress(state: State, press: Cli.UI.Widget.KeyPress): Option<St
   let key = press.key
   let modifiers = press.modifiers
   let keyChar = press.char
-  match w.dialog, w.browser, activePanelFind(state), w.palette with
-  | Some(dialog), _, _, _ ->
+  match workspaceKeyTarget(state) with
+  | InDialog(dialog) ->
     keyHandled(handleWorkspaceDialog(state, dialog, key, modifiers, keyChar))
-  | _, Some(page), _, _ -> keyHandled(handleBrowserKey(state, page, key, modifiers, keyChar))
-  | _, _, Some((page, find)), _ ->
+  | InBrowser(page) -> keyHandled(handleBrowserKey(state, page, key, modifiers, keyChar))
+  | InPanelFind(page, find) ->
     let next = { state with peek = Some(panelFindKey(page, find, tabBodyNow(state), press)) }
     let search = modifiers.ctrl && key == Cli.Stdin.Key.Key.F
     keyHandled(if search then searchOpened(next) else next)
-  | _, _, _, Some(palette) -> handlePaletteKey(state, palette, key, modifiers, keyChar)
+  | InPalette(palette) -> handlePaletteKey(state, palette, key, modifiers, keyChar)
   | _ when modifiers.alt && modifiers.shift && Bool.not(modifiers.ctrl || w.searching)
            && (key == Cli.Stdin.Key.Key.LeftArrow || key == Cli.Stdin.Key.Key.RightArrow) ->
     let by = if key == Cli.Stdin.Key.Key.RightArrow then borderStep else 0 - borderStep
     keyHandled(borderNudged(state, by))
-  | _ ->
-    match w.settings with
-    | None -> handleWorkspaceShortcuts(state, press)
-    | Some(page) ->
-      // Shortcuts that open another screen first leave settings.
-      match key with
-      | K | R | P | B | F when modifiers.ctrl ->
-        handleWorkspaceShortcuts(settingsClosed(state), press)
-      | _ -> keyHandled(handleSettingsKey(state, page, press))
+  | InSettings(page) ->
+    // Shortcuts that open another screen first leave settings.
+    match key with
+    | K | R | P | B | F when modifiers.ctrl ->
+      handleWorkspaceShortcuts(settingsClosed(state), press)
+    | _ -> keyHandled(handleSettingsKey(state, page, press))
+  | InWorkspace -> handleWorkspaceShortcuts(state, press)
 
 
 let handleWorkspaceShortcuts(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
@@ -161,6 +180,14 @@ let handlePaneKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
   | _ -> handleWorkspaceInput(state, press)
 
 
+/// Tab reaches an overlay or a secret from the empty prompt once completions are dismissed.
+let tabFocusesPanel(state: State): Bool =
+  state.focus == PaneFocus.Prompt
+  && state.prompt.field.text == ""
+  && List.isEmpty(state.workspace.completions)
+  && (Option.isSome(state.workspace.help) || Option.isSome(secretInFront(state)))
+
+
 /// Route navigation and completion keys before letting the shared prompt edit the line.
 let handleWorkspaceInput(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
   let w = state.workspace
@@ -173,8 +200,7 @@ let handleWorkspaceInput(state: State, press: Cli.UI.Widget.KeyPress): Option<St
     keyHandled(focusPane(state, PaneFocus.RightPane))
   | Escape when Option.isSome(w.help) && Bool.not(treeHasFocus(state)) && noChoices ->
     keyHandled(helpClosed(state))
-  | Tab when atPrompt && noChoices
-             && (Option.isSome(w.help) || Option.isSome(secretInFront(state))) ->
+  | Tab when tabFocusesPanel(state) ->
     keyHandled(focusPane(state, PaneFocus.RightPane))
   | _ when press.char == Some("?") && empty && Bool.not(treeHasFocus(state)) ->
     keyHandled(keysToggled(state))

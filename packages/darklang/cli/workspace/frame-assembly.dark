@@ -138,7 +138,7 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
     | _ -> List.concat(content, renderPalette(state, r)))
 
   let hints = Cli.UI.Layout.fixedSize(1, fun r ->
-    let h = Frame.fitFormatted(promptHints(state), r.cols)
+    let h = Frame.fitFormatted(footerHints(state, r.cols), r.cols)
     let (toastPlain, style) =
       if state.message != "" then
         match state.messageKind with

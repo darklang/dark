@@ -1,0 +1,138 @@
+/// Footer shortcuts for the screen and pane receiving keyboard input.
+/// Screen-specific handlers supply their own hints. Frame fits them to the available width.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Follow dispatchKey and handleWorkspacePress. Use the frame width even during a resize.
+let footerHints(state: State, cols: Int64): String =
+  match workspaceKeyTarget(state) with
+  | InDialog(dialog) -> Frame.formatHints(dialogKeys(dialog))
+  | _ when isExperiment(state) ->
+    Frame.formatHints(
+      [ ("Esc", "workspace")
+        ("Ctrl+D", "quit")
+        ("Enter", "new line")
+        ("Tab", "indent")
+        ("PgUp/PgDn", "results") ])
+  | _ when state.prompt.confirm != "" ->
+    Frame.formatHints([ ("y", "commit"), ("any other key", "keep draft") ])
+  | _ when state.ux == Ux.Tour -> tourHints(state)
+  | InBrowser(page) -> browserHints(page)
+  | InPanelFind(_, _) -> paneFindHints()
+  | InPalette(_) ->
+    Frame.formatHints(
+      [ ("type", "what you want"), ("↑↓", "choose"), ("⏎", "do it"), ("esc", "close") ])
+  | InSettings(page) -> settingsHints(page)
+  | InWorkspace -> workspaceHints(state, cols)
+
+
+/// Search can take focus while both the editor and its underlying review remain open.
+let workspaceHints(state: State, cols: Int64): String =
+  let w = state.workspace
+  let discard(): String = Frame.formatHints([ ("y", "discard"), ("esc", "keep editing") ])
+  match w.form, w.edit, w.review with
+  | Some(form), _, _ when formHasFocus(state) ->
+    if form.leaving then discard() else formHints(form)
+  | _ when w.searching ->
+    let enter = if Option.isSome(w.edit) then "put it in the code" else "open it"
+    Frame.formatHints([ ("type", "search"), ("↑↓", "choose"), ("⏎", enter), ("esc", "back") ])
+  | _, Some(edit), _ when edit.leaving -> discard()
+  | _, Some(edit), _ when Bool.not(List.isEmpty(edit.suggestions)) ->
+    Frame.formatHints([ ("tab", "accept suggestion"), ("esc", "dismiss"), ("^s", "save") ])
+  | _, Some(_), _ -> editHints()
+  | _, _, Some(_) -> reviewHints(state)
+  | _ ->
+    match state.focus with
+    | Tree -> columnHints(w.left)
+    | RightPane -> rightPaneHints(state)
+    | Prompt -> promptHints(state, cols)
+
+
+let columnHints(tab: LeftTab): String =
+  let keys =
+    match tab with
+    | BranchesTab ->
+      [ ("⏎", "switch"), ("m", "merge"), ("r", "rebase"), ("x", "archive"), ("^p", "packages") ]
+    | PackagesTab ->
+      [ ("↑↓", "move")
+        ("←→", "fold / unfold")
+        ("⏎", "open")
+        ("C", "changed")
+        ("tab", "its name to the line") ]
+
+  Frame.formatHints(List.append(keys, ("esc", "prompt")))
+
+
+/// Run lists and trace details already show their actions inside the panel.
+let rightPaneHints(state: State): String =
+  let page = ("PgUp PgDn", "page")
+  let back = if Option.isSome(state.workspace.form) then "form" else "prompt"
+  if Option.isSome(runsPage(state)) then
+    ""
+  else if traceFocused(state) && Option.isSome(traceDetailShown(state)) then
+    Frame.formatHints([ ("tab", back), page ])
+  else
+    let keys =
+      if Option.isSome(secretShown(state)) then
+        [ ("s", "set"), ("v", "reveal"), ("c", "copy"), ("d", "drop the older") ]
+      else
+        [ ("↑↓", "scroll"), page ]
+
+    Frame.formatHints(List.append(keys, ("esc", back)))
+
+
+/// Completions take Tab and Escape before the panel. Enter accepts a choice only after moving.
+let promptHints(state: State, cols: Int64): String =
+  let w = state.workspace
+  let palette = ("^k", "palette")
+  let run = ("⏎", if isQuitLine(String.trim(state.prompt.field.text)) then "quit" else "run")
+  if Bool.not(List.isEmpty(w.completions)) then
+    let enter = if w.choosing then ("⏎", "accept") else run
+    Frame.formatHints([ ("↑↓", "choose"), ("tab", "complete"), enter, ("esc", "dismiss"), palette ])
+  else
+    let empty = state.prompt.field.text == ""
+    let common = if empty then [ run, palette, ("?", "keys") ] else [ run, palette ]
+    let quit = if empty then [ ("q⏎", "quit") ] else []
+    let context = promptPanelHints(state, cols) |> List.take(2)
+    Frame.formatHints(List.flatten([ common, context, quit ]))
+
+
+/// While typing, plain arrows belong to the prompt. Shift+Up and Shift+Down scroll the panel.
+let promptPanelHints(state: State, cols: Int64): List<(String * String)> =
+  let w = state.workspace
+  let scroll = ("shift+↑↓", "scroll it")
+  let fold = ("esc", "fold it")
+  if Option.isSome(w.help) then
+    let focus =
+      if tabFocusesPanel(state) then
+        ("tab", if Option.isSome(runsPage(state)) then "trace keys" else "focus panel")
+      else
+        scroll
+
+    [ focus, ("esc", "close it") ]
+  else if valuesUp(state) then
+    let escape = if w.panelWidth == PanelWidth.Full then "back to the side" else "hide values"
+    [ ("^t", "an older run"), ("esc", escape) ]
+  else
+    let traces =
+      if Option.isSome(frontRun(state)) then
+        [ ("^t", "its traces") ]
+      else if w.lastTrace != "" && Option.isNone(frontRef(state)) then
+        [ ("^t", "the last trace") ]
+      else
+        []
+
+    let panel =
+      if tabFocusesPanel(state) then
+        [ ("tab", "its keys"), fold ]
+      else if panelUp(state) then
+        if state.prompt.field.text == "" then [ ("→", "focus panel"), scroll ] else [ scroll, fold ]
+      else if Option.isSome(state.peek) then
+        [ ("^o", "open the panel") ]
+      else if cols < treeAwayCols then
+        [ ("^p", "packages") ]
+      else
+        []
+
+    List.concat(traces, panel)

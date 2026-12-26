@@ -6,7 +6,8 @@
 ///
 ///   types.dark              State and the other records, and the helpers everything leans on
 ///   frame-assembly.dark     the header, body and footer around the workspace, and `viewAtSize`
-///   frame.dark              the footer's key-hint helpers (`Frame`)
+///   frame.dark              shortcut formatting and layout (`Frame`)
+///   hints.dark              footer shortcuts for the active screen and focused pane
 ///   keys.dark               keyboard routing and workspace shortcuts
 ///   panel-keys.dark         panel shortcuts and focused page input
 ///   mouse.dark              mouse routing and hit testing
@@ -35,7 +36,7 @@
 ///   trace-panel.dark        trace lists, selection and navigation
 ///   trace-tests.dark        creating tests from traces
 ///   authoring.dark          saving a declaration written in the editor or a form
-///   workspace.dark          workspace state, focus and footer hints
+///   workspace.dark          workspace state and pane focus
 ///   submission.dark         workspace history, panel commands and trace links
 ///   search.dark             package search, results and navigation
 ///   completions.dark        suggestions for the workspace prompt
