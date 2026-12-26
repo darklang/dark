@@ -100,7 +100,7 @@ let private unwrapLanded (dval : Dval) : Dval =
 let fns () : List<BuiltInFn> =
   [ { name = fn "equals" 0
       typeParams = []
-      parameters = [ Param.make "a" varA ""; Param.make "b" varB "" ]
+      parameters = [ Param.make "a" varA ""; Param.make "b" varA "" ]
       returnType = TBool
       description = "Returns true if the two value are equal"
       fn =
@@ -114,7 +114,7 @@ let fns () : List<BuiltInFn> =
 
     { name = fn "notEquals" 0
       typeParams = []
-      parameters = [ Param.make "a" varA ""; Param.make "b" varB "" ]
+      parameters = [ Param.make "a" varA ""; Param.make "b" varA "" ]
       returnType = TBool
       description = "Returns true if the two value are not equal"
       fn =

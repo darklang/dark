@@ -871,10 +871,26 @@ let raisingBuiltinsDeclareRaise =
   }
 
 
+let equalityBuiltinSignatures =
+  test "equality builtins take two values of the same type" {
+    let functions = Builtins.Pure.Libs.NoModule.fns ()
+    for name in [ "equals"; "notEquals" ] do
+      match functions |> List.tryFind (fun fn -> fn.name.name = name) with
+      | Some fn ->
+        match List.map (fun parameter -> parameter.typ) fn.parameters with
+        | [ RT.TVariable left; RT.TVariable right ] ->
+          Expect.equal right left $"{name} operands share a type parameter"
+          Expect.equal fn.returnType RT.TBool $"{name} returns Bool"
+        | types -> failtestf "%s should take two generic operands, got %A" name types
+      | None -> failtestf "missing equality builtin %s" name
+  }
+
+
 let tests =
   testList
     "builtin"
-    [ darkEffectTableMatchesRuntime
+    [ equalityBuiltinSignatures
+      darkEffectTableMatchesRuntime
       pureMeansNoHiddenState
       oldFunctionsAreDeprecated
       builtinAccessInPackageMatter
