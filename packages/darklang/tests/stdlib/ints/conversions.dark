@@ -291,25 +291,37 @@ test aFewByValue =
       |> Stdlib.Test.equal(Some(9)) ])
 
 
-
 test fixedWidthConversionBoundaries =
   Stdlib.Test.all(
     [ Stdlib.UInt32.fromUInt8(255) |> Stdlib.Test.equal(255)
+
       Stdlib.Int8.fromInt16(-129) |> Stdlib.Test.equal(None)
+
       Stdlib.Int8.fromInt16(-128) |> Stdlib.Test.equal(Some(-128))
+
       Stdlib.Int8.fromInt16(127) |> Stdlib.Test.equal(Some(127))
+
       Stdlib.Int8.fromInt16(128) |> Stdlib.Test.equal(None)
-      Stdlib.Int64.fromUInt64(9223372036854775807u64)
+
+      Stdlib.Int64.fromUInt64(9223372036854775807)
       |> Stdlib.Test.equal(Some(9223372036854775807))
+
       Stdlib.Int64.fromUInt64(9223372036854775808u64) |> Stdlib.Test.equal(None)
+
       Stdlib.UInt64.fromInt64(-9223372036854775808) |> Stdlib.Test.equal(None)
+
       Stdlib.UInt64.fromInt64(-1) |> Stdlib.Test.equal(None)
+
       Stdlib.UInt64.fromInt64(0) |> Stdlib.Test.equal(Some(0))
+
       Stdlib.UInt64.fromInt64(9223372036854775807)
-      |> Stdlib.Test.equal(Some(9223372036854775807u64))
+      |> Stdlib.Test.equal(Some(9223372036854775807))
+
       Stdlib.UInt128.fromInt128(Stdlib.Int128.maxValue)
       |> Stdlib.Test.equal(Some(170141183460469231731687303715884105727u128))
+
       Stdlib.UInt128.fromInt128(Stdlib.Int128.minValue)
       |> Stdlib.Test.equal(None)
+
       Stdlib.Int128.fromUInt128(170141183460469231731687303715884105728u128)
       |> Stdlib.Test.equal(None) ])
