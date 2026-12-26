@@ -832,7 +832,7 @@ test nonStringKeysIdentityMatchesEquality =
 
 test nonStringKeysDifferentShapesCannotBeCompared =
   Point { px = 1, py = 2 } == DifferentShape { da = 1, db = 2 }
-  => raises "Cannot perform equality check on Darklang.Stdlib.Dict.Tests.SameShape and Darklang.Stdlib.Dict.Tests.DifferentShape"
+  => raises "Builtin.equals's 2nd parameter `b` expects Darklang.Stdlib.Dict.Tests.SameShape, but got Darklang.Stdlib.Dict.Tests.DifferentShape (Stdlib.Dict.Tests.DifferentShape { da: 1, db: 2 })"
 
 
 test nonStringKeysRecordFieldOrder =

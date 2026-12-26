@@ -588,32 +588,32 @@ test optionsAndResults =
 
 test floatEqualsInt64Raises =
   5.7 != 6
-  => raises "Cannot perform equality check on Float64 and Int64. Both sides must be the same type. Write the number with a decimal point, as `5.0`, or convert with `Stdlib.Int64.toFloat64(n)`."
+  => raises "Builtin.notEquals's 2nd parameter `b` expects Float64, but got Int64 (6)"
 
 
 test floatEqualsSameValueInt64Raises =
   5.7 != 5
-  => raises "Cannot perform equality check on Float64 and Int64. Both sides must be the same type. Write the number with a decimal point, as `5.0`, or convert with `Stdlib.Int64.toFloat64(n)`."
+  => raises "Builtin.notEquals's 2nd parameter `b` expects Float64, but got Int64 (5)"
 
 
 test uint16EqualsInt16Raises =
   5u16 == 5s16
-  => raises "Cannot perform equality check on UInt16 and Int16"
+  => raises "Builtin.equals's 2nd parameter `b` expects UInt16, but got Int16 (5s16)"
 
 
 test int8EqualsInt32Raises =
   5s8 == 5s32
-  => raises "Cannot perform equality check on Int8 and Int32"
+  => raises "Builtin.equals's 2nd parameter `b` expects Int8, but got Int32 (5s32)"
 
 
 test int64EqualsInt32Raises =
   Int64.fromInt32(5) == 5s32
-  => raises "Cannot perform equality check on Int64 and Int32"
+  => raises "Builtin.equals's 2nd parameter `b` expects Int64, but got Int32 (5s32)"
 
 
 test uint16NotEqualsInt16Raises =
   5u16 != 6s16
-  => raises "Cannot perform equality check on UInt16 and Int16"
+  => raises "Builtin.notEquals's 2nd parameter `b` expects UInt16, but got Int16 (6s16)"
 
 
 test leftOperandErrorRaisesFirst =
@@ -624,42 +624,42 @@ test leftOperandErrorRaisesFirst =
 
 test unitEqualsOptionRaises =
   () != None
-  => raises "Cannot perform equality check on Unit and Darklang.Stdlib.Option.Option<_>"
+  => raises "Builtin.notEquals's 2nd parameter `b` expects Unit, but got Darklang.Stdlib.Option.Option<_> (None)"
 
 
 test unitEqualsBoolRaises =
   () != false
-  => raises "Cannot perform equality check on Unit and Bool"
+  => raises "Builtin.notEquals's 2nd parameter `b` expects Unit, but got Bool (false)"
 
 
 test unitEqualsInt32Raises =
   () != 0s32
-  => raises "Cannot perform equality check on Unit and Int32"
+  => raises "Builtin.notEquals's 2nd parameter `b` expects Unit, but got Int32 (0s32)"
 
 
 test unitEqualsFloatRaises =
   () != 0.0
-  => raises "Cannot perform equality check on Unit and Float64"
+  => raises "Builtin.notEquals's 2nd parameter `b` expects Unit, but got Float64 (0.0)"
 
 
 test optionEqualsUnitRaises =
   None != ()
-  => raises "Cannot perform equality check on Darklang.Stdlib.Option.Option<_> and Unit"
+  => raises "Builtin.notEquals's 1st parameter `a` expects Unit, but got Darklang.Stdlib.Option.Option<_> (None)"
 
 
 test optionsOfDifferentTypesRaise =
   Some(1) == Some("a")
-  => raises "Cannot perform equality check on Darklang.Stdlib.Option.Option<Int64> and Darklang.Stdlib.Option.Option<String>"
+  => raises "Builtin.equals's 2nd parameter `b` expects Darklang.Stdlib.Option.Option<Int64>, but got Darklang.Stdlib.Option.Option<String> (Some(\"a\"))"
 
 
 test listsOfDifferentTypesRaise =
   [ 1 ] == [ "a" ]
-  => raises "Cannot perform equality check on List<Int64> and List<String>"
+  => raises "Builtin.equals's 2nd parameter `b` expects List<Int64>, but got List<String> ([\"a\"])"
 
 
 test tuplesOfDifferentTypesRaise =
   (1, "a") != ("a", 1)
-  => raises "Cannot perform equality check on (Int64 * String) and (String * Int64)"
+  => raises "Builtin.notEquals's 2nd parameter `b` expects (Int64 * String), but got (String * Int64) ((\"a\", 1))"
 
 
 // The left operand's error is raised before the right operand is evaluated.

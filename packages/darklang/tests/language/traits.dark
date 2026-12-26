@@ -356,7 +356,7 @@ module Equality =
 
   test intVsStringEqualityRaises =
     1 == "a"
-    => raises "Cannot perform equality check on Int64 and String"
+    => raises "Builtin.equals's 2nd parameter `b` expects Int64, but got String (\"a\")"
 
 
   // Containers compare element by element, structurally, and agree with the
