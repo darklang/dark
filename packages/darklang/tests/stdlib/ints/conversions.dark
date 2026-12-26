@@ -325,3 +325,32 @@ test fixedWidthConversionBoundaries =
 
       Stdlib.Int128.fromUInt128(170141183460469231731687303715884105728u128)
       |> Stdlib.Test.equal(None) ])
+
+
+test convertsAcrossThe64BitWordBoundary =
+  Stdlib.Test.all(
+    [ Stdlib.Int128.fromInt64(-9223372036854775808)
+      |> Stdlib.Test.equal(-9223372036854775808)
+
+      Stdlib.Int128.fromUInt64(18446744073709551615u64)
+      |> Stdlib.Test.equal(18446744073709551615s128)
+
+      Stdlib.Int64.fromInt128(-9223372036854775808)
+      |> Stdlib.Test.equal(Some(-9223372036854775808))
+
+      Stdlib.Int64.fromInt128(-9223372036854775809s128)
+      |> Stdlib.Test.equal(None)
+
+      Stdlib.Int64.fromInt128(9223372036854775807)
+      |> Stdlib.Test.equal(Some(9223372036854775807))
+
+      Stdlib.Int64.fromInt128(9223372036854775808s128)
+      |> Stdlib.Test.equal(None)
+
+      Stdlib.UInt64.fromInt128(-1) |> Stdlib.Test.equal(None)
+
+      Stdlib.UInt64.fromUInt128(18446744073709551615u128)
+      |> Stdlib.Test.equal(Some(18446744073709551615u64))
+
+      Stdlib.UInt64.fromUInt128(18446744073709551616u128)
+      |> Stdlib.Test.equal(None) ])
