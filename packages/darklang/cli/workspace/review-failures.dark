@@ -41,7 +41,7 @@ let reviewInspectionSource(state: State, mode: ReviewMode, name: String): List<S
   match List.findFirst(mode.changes, fun c -> c.name == name) with
   | Some(c) when c.change == "edited" -> c.diff
   | _ ->
-    match editableAt(state, name) |> Option.andThen(fun ref -> editSource(state, ref)) with
+    match editSource(state, name) with
     | Some((_, source)) -> SyntaxHighlighting.highlightCode(source) |> String.split("\n")
     | None -> [ Cli.UI.Colors.dimText("Source unavailable") ]
 
@@ -89,7 +89,7 @@ let reviewFocusedName(item: ReviewInspection): Option<String> =
 /// Reload the test and related code after an edit. Discard the previous result.
 let reviewAfterEdit(state: State, name: String): State =
   let refreshed = reviewRefreshed(state)
-  match state.onboarding.workspace.review, refreshed.onboarding.workspace.review with
+  match state.workspace.review, refreshed.workspace.review with
   | Some(old), Some(mode) ->
     match old.failureView with
     | Inspect(item) ->
@@ -186,7 +186,7 @@ let reviewFailureKey(
         | None -> state
       | _ when keyChar == Some("e") ->
         match reviewFocusedName(item) |> Option.andThen(fun n -> editableAt(state, n)) with
-        | Some(ref) -> editOpened(state, ref)
+        | Some(session) -> editOpened(state, session)
         | None -> withReview(state, { mode with note = "Source is no longer available." })
       | _ when keyChar == Some("t") -> reviewTestsRun(state, mode, [ item.testName ])
       | _ -> state

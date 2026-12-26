@@ -5,98 +5,83 @@
 /// Part of `Darklang.Cli.Workspace`.
 module Darklang.Cli.Workspace
 
-/// Show the current suggestion's purpose and progress, or a reminder when the tour ends.
-let onboardingGuidance(o: Onboarding): String =
-  if o.byMenu && (o.ai.running || tourOnAi(o.menu)) then
-    // Use agent guidance for the AI checklist item.
-    aiGuidance(o)
-  else if o.byMenu then
-    tourGuidance(o.menu)
-  else
-    match o.workspace.next with
-    | Some(next) when o.workspace.on -> Cli.UI.Colors.colorize(Cli.UI.Colors.purple, next.why)
-    | _ -> Cli.UI.Colors.dimText("Run code or a command")
-
-
-let emptyOnboarding(): Onboarding =
-  Onboarding
+let emptyPrompt(): PromptState =
+  PromptState
     { log = []
       field = Cli.UI.TextField.empty
       scroll = 0
       confirm = ""
-      focus = PaneFocus.Prompt
-      // Load the tree when Ctrl+P first opens it.
-      tree = OnboardTree { shown = false, toggled = [], rows = [], selected = 0, top = 0 }
-      byMenu = false
-      menu = TourMenu { selected = 0, done = [], loaded = false, topics = [] }
-      workspace = emptyWorkspace()
       serving = ""
       servedSeen = 0
-      logs = []
-      ai = emptyAi() }
+      logs = [] }
+
+
+/// Show the purpose of the current suggestion.
+let promptGuidance(state: State): String =
+  match state.ux with
+  | Workspace ->
+    match state.workspace.next with
+    | Some(next) -> Cli.UI.Colors.colorize(Cli.UI.Colors.purple, next.why)
+    | None -> Cli.UI.Colors.dimText("Run code or a command")
+  | Tour ->
+    let tour = state.tour
+    if tour.ai.running || tourOnAi(tour.menu) then
+      aiGuidance(tour.ai)
+    else
+      tourGuidance(tour.menu)
 
 
 /// Suggestion to run on Enter at an empty prompt, or "" when none is available.
-let onboardingSuggestion(o: Onboarding): String =
-  if o.workspace.on then
-    // The workspace uses completions instead of tour suggestions, and offers its next step.
-    o.workspace.next
+let promptSuggestion(state: State): String =
+  match state.ux with
+  | Workspace ->
+    state.workspace.next
     |> Option.map(fun next -> next.line)
     |> Option.withDefault("")
-  else if o.byMenu then
-    // Suggest the selected checklist item unless the agent is busy.
-    if o.ai.running then
+  | Tour ->
+    let tour = state.tour
+    if tour.ai.running then
       ""
-    else if tourOnAi(o.menu) then
-      // Use the agent's own suggestions for this item.
-      List.head(o.ai.steps) |> Option.withDefault("")
+    else if tourOnAi(tour.menu) then
+      List.head(tour.ai.steps) |> Option.withDefault("")
     else
-      tourSuggestion(o.menu)
-  else
-    ""
+      tourSuggestion(tour.menu)
 
 
-/// Switch between the workspace and the tour. Refresh the tree on return because a prompt command may have
-/// changed the store.
+/// Give each view its own scrollback. Never carry pending input or confirmation across views.
 let switchUx(state: State, ux: Ux): State =
-  // Keep the panes apart. Enable completions only in the workspace.
-  let switched = switchUxTo({ state with peek = None }, ux)
-  let o = switched.onboarding
-  let mine = { o with workspace = { o.workspace with on = ux == Ux.Workspace } }
-  if state.ux == ux then
-    { switched with onboarding = mine }
-  else
-    // Save the outgoing tab's scrollback and restore the incoming tab's.
-    let before = state.onboarding
-    let kept =
-      before.logs
-      |> List.filter(fun pair -> Tuple2.first(pair) != state.ux)
-      |> List.append((state.ux, before.log))
+  let before = state.prompt
+  let prompt =
+    if state.ux == ux then
+      before
+    else
+      let kept =
+        before.logs
+        |> List.filter(fun pair -> Tuple2.first(pair) != state.ux)
+        |> List.append((state.ux, before.log))
 
-    let back =
-      kept
-      |> List.findFirst(fun pair -> Tuple2.first(pair) == ux)
-      |> Option.map(fun pair -> Tuple2.second(pair))
-      |> Option.withDefault([])
+      let back =
+        kept
+        |> List.findFirst(fun pair -> Tuple2.first(pair) == ux)
+        |> Option.map(fun pair -> Tuple2.second(pair))
+        |> Option.withDefault([])
 
-    { switched with
-        onboarding =
-          { mine with
-              logs = kept
-              log = back
-              scroll = 0
-              field = Cli.UI.TextField.empty
-              confirm = "" } }
+      { before with
+          logs = kept
+          log = back
+          scroll = 0
+          field = Cli.UI.TextField.empty
+          confirm = "" }
 
-
-let switchUxTo(state: State, ux: Ux): State =
+  let switched = { state with ux = ux, prompt = prompt, focus = PaneFocus.Prompt, peek = None }
   match ux with
+  | Tour -> tourLoaded(switched, tourTopics)
   | Workspace ->
-    // Restore history, open tabs and the latest trace. Reset the search and completions.
-    let o = state.onboarding
-    let was = o.workspace
+    // Restore the active tab and refresh the tree after any commands run in the tour.
+    let was = state.workspace
     let kept =
       { was with
+          tree = { was.tree with shown = true }
           dialog = None
           browser = None
           searching = false
@@ -105,22 +90,7 @@ let switchUxTo(state: State, ux: Ux): State =
           choosing = false
           historyAt = 0 }
 
-    let tree = { o.tree with shown = true }
-    let there =
-      { state with
-          ux = Ux.Workspace
-          // Restore the active panel tab.
-          peek = List.getAt(kept.tabs, kept.tabAt)
-          onboarding =
-            { o with byMenu = false, focus = PaneFocus.Prompt, workspace = kept, tree = tree } }
-
-    treeReloaded(there)
-  | Tour ->
-    // Restore checklist progress and focus the prompt.
-    let o = state.onboarding
-    tourLoaded(
-      { state with ux = Ux.Tour, onboarding = { o with byMenu = true, focus = PaneFocus.Prompt } },
-      tourTopics)
+    treeReloaded({ switched with workspace = kept, peek = List.getAt(kept.tabs, kept.tabAt) })
 
 
 /// The visible scrollback and the row where the prompt follows it.
@@ -132,14 +102,14 @@ let promptLayout(
   if layout != PaneLayout.Columns then
     ([], inner.rows - 1)
   else
-    let o = state.onboarding
+    let prompt = state.prompt
     let maxFit = max(1, inner.cols - 1)
-    let wrapped = o.log |> listFlatMap(fun l -> wrapRow(maxFit, l))
+    let wrapped = prompt.log |> listFlatMap(fun l -> wrapRow(maxFit, l))
 
     // Reserve one row each for guidance and input.
     let room = max(0, inner.rows - 2)
     let total = List.length(wrapped)
-    let scroll = max(0, min(o.scroll, total - room))
+    let scroll = max(0, min(prompt.scroll, total - room))
     let shown =
       wrapped
       |> List.drop(max(0, total - room - scroll))
@@ -149,25 +119,25 @@ let promptLayout(
 
 
 /// Input width after the prompt symbol and space.
-let onboardingFieldWidth(inner: Cli.UI.Layout.Region): Int64 =
+let promptFieldWidth(inner: Cli.UI.Layout.Region): Int64 =
   max(8, inner.cols - 3)
 
 
-let renderOnboarding(state: State, whole: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+let renderPromptView(state: State, whole: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let region = bodyArea(state, whole)
-  match state.onboarding.workspace.review with
+  match state.workspace.review with
   | Some(mode) when state.ux == Ux.Workspace ->
     // Review fills the workspace, including the search area. Editor search appears above it.
     List.concat(
       renderReview(state, mode, whole),
-      if state.onboarding.workspace.searching then renderSearch(state, region) else [])
+      if state.workspace.searching then renderSearch(state, region) else [])
   | _ -> renderWorkspacePanes(state, region)
 
 
 let renderWorkspacePanes(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   let layout = paneLayout(state, region.cols)
-  let (tree, inner) = onboardingPanes(state, region)
+  let (tree, inner) = paneRegions(state, region)
   let (shown, promptRow) = promptLayout(state, layout, inner)
   let prompt =
     match layout with
@@ -211,32 +181,33 @@ let renderWorkspacePanes(state: State, region: Cli.UI.Layout.Region): List<Cli.U
 
 
 let promptLine(state: State, inner: Cli.UI.Layout.Region): String =
-  let o = state.onboarding
-  let suggestion = onboardingSuggestion(o)
+  let prompt = state.prompt
+  let suggestion = promptSuggestion(state)
   let ghost =
     // Hide prompt suggestions while the splash screen offers commands.
-    if o.field.text == "" && suggestion != "" && Bool.not(splashShown(state)) then
+    if prompt.field.text == "" && suggestion != "" && Bool.not(splashShown(state)) then
       Cli.UI.Colors.dimText(suggestion + "    ⏎ runs · tab edits")
     else
       ""
 
-  if o.confirm != "" then
+  if prompt.confirm != "" then
     // Replace the input line with the confirmation question.
     Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ")
     + Cli.UI.Colors.boldText("y")
     + Cli.UI.Colors.dimText(" commits · any other key leaves it a draft")
   else if
-    Option.isSome(o.workspace.settings) || state.ux == Ux.Workspace && o.focus != PaneFocus.Prompt
+    Option.isSome(state.workspace.settings)
+    || state.ux == Ux.Workspace && state.focus != PaneFocus.Prompt
   then
     Cli.UI.Colors.dimText("› ")
     + Cli.UI.TextField.renderMaybeFocused(
-      o.field,
+      prompt.field,
       Cli.UI.Focus.Unfocused,
       "",
-      onboardingFieldWidth(inner))
+      promptFieldWidth(inner))
   else
     Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ")
-    + Cli.UI.TextField.renderInline(o.field, onboardingFieldWidth(inner))
+    + Cli.UI.TextField.renderInline(prompt.field, promptFieldWidth(inner))
     + ghost
 
 
@@ -246,7 +217,7 @@ let renderPrompt(
   shown: List<String>,
   promptRow: Int64)
   : List<Cli.UI.Layout.Span> =
-  let o = state.onboarding
+  let prompt = state.prompt
   List.flatten(
     [ shown
       |> List.indexedMap(fun(i, l) ->
@@ -258,10 +229,10 @@ let renderPrompt(
         promptRow - 1,
         0,
         Cli.Tui.Text.clipMarked(
-          (if o.confirm != "" then
+          (if prompt.confirm != "" then
              Cli.UI.Colors.boldText("Commit this change?")
            else
-             onboardingGuidance(o)),
+             promptGuidance(state)),
           inner.cols))
 
       Cli.UI.Layout.at(inner, promptRow, 0, promptLine(state, inner))
@@ -275,7 +246,7 @@ let renderTourFrame(
   inner: Cli.UI.Layout.Region)
   : List<Cli.UI.Layout.Span> =
   let focus = Cli.UI.Focus.fromBool(treeHasFocus(state))
-  let repl = Cli.UI.Focus.fromBool(state.onboarding.focus == PaneFocus.Prompt)
+  let repl = Cli.UI.Focus.fromBool(state.focus == PaneFocus.Prompt)
   let title = paneTitle("Start here", [ "a REPL for commands and expressions" ], repl)
   match tree with
   | None -> frameWithTitles(region, title, "", 0 - 1)
@@ -286,8 +257,8 @@ let renderTourFrame(
 
 
 /// Prompt keyboard shortcuts.
-let onboardingHints(state: State): String =
-  match state.onboarding.workspace.dialog with
+let promptHints(state: State): String =
+  match state.workspace.dialog with
   | Some(Quit(from)) -> Frame.formatHints(dialogKeys(Dialog.Quit(from)))
   | _ when isExperiment(state) ->
     Frame.formatHints(
@@ -297,39 +268,18 @@ let onboardingHints(state: State): String =
         ("Tab", "indent")
         ("PgUp/PgDn", "results") ])
   | _ ->
-    match state.onboarding.workspace.settings with
+    match state.workspace.settings with
     | Some(page) -> settingsHints(page)
-    | None -> onboardingHintsRest(state)
-
-
-let onboardingHintsRest(state: State): String =
-  if state.ux == Ux.Workspace then
-    footerHints(state)
-  else if state.onboarding.byMenu then
-    tourHints(state)
-  else if treeHasFocus(state) then
-    Frame.formatHints(
-      [ ("↑↓", "move")
-        ("←→", "fold / open")
-        ("⏎", "open, or view it")
-        ("tab", "its name to the line")
-        ("\\", "fold the pane")
-        ("esc", "the prompt") ])
-  else
-    Frame.formatHints(
-      [ ("⏎", "run")
-        ("tab", "take the suggestion")
-        ("^n", "another suggestion")
-        ("^p", "packages")
-        ("PgUp/PgDn", "scroll")
-        ("esc", "leave the tour")
-        ("q⏎", "quit") ])
+    | None ->
+      match state.ux with
+      | Workspace -> footerHints(state)
+      | Tour -> tourHints(state)
 
 
 /// Append output and scroll to the bottom.
-let onboardingLogged(state: State, lines: List<String>): State =
-  let o = state.onboarding
-  { state with onboarding = { o with log = List.concat(o.log, lines), scroll = 0 } }
+let promptLogged(state: State, lines: List<String>): State =
+  let prompt = state.prompt
+  { state with prompt = { prompt with log = List.concat(prompt.log, lines), scroll = 0 } }
 
 
 /// What a command that took the terminal printed, into the scrollback, so it is still there once the
@@ -339,10 +289,15 @@ let commandOutputLogged(state: State, printed: String): State =
     state
   else
     // in under the command's echo, before the blank line that closes it
-    let o = state.onboarding
-    let log = if List.last(o.log) == Some("") then List.dropLast(o.log) else o.log
+    let prompt = state.prompt
+    let log =
+      if List.last(prompt.log) == Some("") then
+        List.dropLast(prompt.log)
+      else
+        prompt.log
+
     let lines = String.split(String.trimEnd(printed), "\n") |> List.map(asDrawn)
-    onboardingLogged({ state with onboarding = { o with log = log } }, List.append(lines, ""))
+    promptLogged({ state with prompt = { prompt with log = log } }, List.append(lines, ""))
 
 
 /// A line as a terminal leaves it: what follows its last carriage return, so a countdown keeps only
@@ -369,7 +324,7 @@ let asDrawn(line: String): String =
 /// Back from a command that had the terminal: what it printed into the scrollback, and the page in
 /// front read again, since the command may have changed what it shows.
 let commandResumed(state: State, printed: String): State =
-  frontRebuilt(commandOutputLogged(state, printed))
+  frontRebuilt(branchesRefreshed(searchInvalidated(commandOutputLogged(state, printed))))
 
 
 /// What background processes printed after the command that started them had returned, marked
@@ -387,13 +342,13 @@ let lateOutputLogged(state: State): State =
       |> List.map(fun line -> Cli.UI.Colors.dimText(mark) + line))
     |> List.flatten
 
-  if List.isEmpty(lines) then state else onboardingLogged(state, lines)
+  if List.isEmpty(lines) then state else promptLogged(state, lines)
 
 
 /// Split the prompt into arguments, keeping spaces inside quotes. Preserve quotes in source
 /// expressions so commands such as eval can reconstruct them. Strip outer quotes from a fully
 /// quoted value following a --flag.
-let onboardingWords(text: String): List<String> =
+let promptWords(text: String): List<String> =
   let (words, current, _quote) =
     String.toList(text)
     |> List.fold(([], "", ""), fun(acc, c) ->
@@ -435,14 +390,14 @@ let onboardingWords(text: String): List<String> =
 
 /// Run a known command or evaluate an expression with previous bindings in scope. Append output
 /// to scrollback and hand interactive commands the terminal when needed.
-let runOnboardingLine(state: State, text: String): Step =
+let runPromptLine(state: State, text: String): Step =
   match commitLine(text) with
   // Keep the command at the prompt so the user can add a commit message.
   | Some(NeedsMessage) ->
-    let o = state.onboarding
+    let prompt = state.prompt
     Step.Continue(
-      onboardingLogged(
-        { state with onboarding = { o with field = Cli.UI.TextField.fromText("commit ") } },
+      promptLogged(
+        { state with prompt = { prompt with field = Cli.UI.TextField.fromText("commit ") } },
         [ Cli.UI.Colors.dimText("A commit needs a message. Say what changed, then enter:")
           Cli.UI.Colors.dimText("  commit add greet")
           "" ]))
@@ -451,23 +406,23 @@ let runOnboardingLine(state: State, text: String): Step =
     let unasked = List.contains(words, "-y") || List.contains(words, "--yes")
     if unasked then
       // No confirmation needed, so the command can run inline.
-      runOnboardingCommand(state, text, rewritten)
+      runPromptCommand(state, text, rewritten)
     else
       reviewCommit(state, text, rewritten)
-  | None -> runOnboardingCommand(state, text, text)
+  | None -> runPromptCommand(state, text, text)
 
 
 /// Preview the draft and confirm in the tab. On approval, skip the command's own interactive
 /// question so the workspace keeps the terminal.
 let reviewCommit(state: State, typed: String, line: String): Step =
-  let o = state.onboarding
+  let prompt = state.prompt
   let fresh = freshNames(state.branchId)
   let echo = Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + typed
-  let cleared = { state with onboarding = { o with field = Cli.UI.TextField.empty } }
+  let cleared = { state with prompt = { prompt with field = Cli.UI.TextField.empty } }
   match fresh.uncommitted with
   | [] ->
     Step.Continue(
-      onboardingLogged(
+      promptLogged(
         cleared,
         [ echo, Cli.UI.Colors.dimText("Nothing to commit: your draft is empty."), "" ]))
   | names ->
@@ -478,7 +433,7 @@ let reviewCommit(state: State, typed: String, line: String): Step =
         "    " + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, mark) + name)
 
     let logged =
-      onboardingLogged(
+      promptLogged(
         cleared,
         List.flatten(
           [ [ echo
@@ -489,17 +444,17 @@ let reviewCommit(state: State, typed: String, line: String): Step =
             changed
             [ "" ] ]))
 
-    Step.Continue({ logged with onboarding = { logged.onboarding with confirm = line + " -y" } })
+    Step.Continue({ logged with prompt = { logged.prompt with confirm = line + " -y" } })
 
 
 /// Run the pending command only on confirmation.
 let answerConfirm(state: State, yes: Bool): Step =
-  let o = state.onboarding
-  let asked = { state with onboarding = { o with confirm = "" } }
+  let prompt = state.prompt
+  let asked = { state with prompt = { prompt with confirm = "" } }
   if yes then
-    runOnboardingCommand(asked, "y", o.confirm)
+    runPromptCommand(asked, "y", prompt.confirm)
   else
-    Step.Continue(onboardingLogged(asked, [ Cli.UI.Colors.dimText("Left as a draft."), "" ]))
+    Step.Continue(promptLogged(asked, [ Cli.UI.Colors.dimText("Left as a draft."), "" ]))
 
 
 /// Parsed commit command.
@@ -541,9 +496,9 @@ let commitLine(text: String): Option<CommitLine> =
 
 
 /// Execute the normalized command and echo the original input.
-let runOnboardingCommand(state: State, typed: String, text: String): Step =
-  let o = state.onboarding
-  let words = onboardingWords(text)
+let runPromptCommand(state: State, typed: String, text: String): Step =
+  let prompt = state.prompt
+  let words = promptWords(text)
   let appState = classicState(state)
   let allNames =
     appState.allCommandsCache
@@ -551,23 +506,21 @@ let runOnboardingCommand(state: State, typed: String, text: String): Step =
 
   // A command completes the suggested step even with different arguments. An expression must
   // match the suggestion.
-  let suggestion = onboardingSuggestion(o)
+  let suggestion = promptSuggestion(state)
   let sameCommand =
     match words, String.split(suggestion, " ") with
     | [ran, ...], [offered, ...] -> ran == offered && List.contains(allNames, ran)
     | _ -> false
 
   let isTheStep = suggestion != "" && (typed == suggestion || sameCommand)
-  // Advance the tour or checklist after a successful command. Leave failed steps available to
-  // retry.
+  // Only a successful command in the tour can advance its checklist.
   let stepDone(st: State): State =
-    if Bool.not(isTheStep) then
-      st
+    if st.ux == Ux.Tour && isTheStep then
+      { st with tour = tourMarked(st.tour) }
     else
-      let now = st.onboarding
-      if now.byMenu then { st with onboarding = tourMarked(now) } else st
+      st
 
-  let state = { state with onboarding = { o with field = Cli.UI.TextField.empty } }
+  let state = { state with prompt = { prompt with field = Cli.UI.TextField.empty } }
   let echo = Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + typed
   let (cmd, args) =
     match words with
@@ -582,14 +535,14 @@ let runOnboardingCommand(state: State, typed: String, text: String): Step =
       else
         servingStarted(state, args)
 
-    Step.Continue(stepDone(onboardingLogged(started, [])))
+    Step.Continue(stepDone(promptLogged(started, [])))
   else if List.contains(allNames, cmd) then
     if
       Registry.takesScreen(appState.allCommandsCache, cmd, args)
       || Registry.needsTerminal(appState.allCommandsCache, cmd, args)
     then
       // Give interactive commands the terminal until they return.
-      Step.Launch(stepDone(onboardingLogged(state, [ echo, "" ])), text)
+      Step.Launch(stepDone(promptLogged(state, [ echo, "" ])), text)
     else
       let (ran, output) = captureOutputAnd(fun () -> Registry.executeCommand(cmd, appState, args))
       let state =
@@ -607,11 +560,15 @@ let runOnboardingCommand(state: State, typed: String, text: String): Step =
       // Refresh the tree in case the command added or removed items.
       let ranFine = ran.exitCode == 0
       let logged =
-        onboardingLogged(
+        promptLogged(
           (if ranFine then stepDone(state) else state),
           List.flatten([ [ echo ], answer, [ "" ] ]))
 
-      Step.Continue(if logged.onboarding.tree.shown then treeReloaded(logged) else logged)
+      Step.Continue(
+        if logged.workspace.tree.shown then
+          treeReloaded(logged)
+        else
+          branchesRefreshed(searchInvalidated(logged)))
   else
     // Copy only the new REPL output into this tab's scrollback.
     let before = List.length(state.repl.log)
@@ -629,21 +586,21 @@ let runOnboardingCommand(state: State, typed: String, text: String): Step =
           l)
 
     // Expressions have no exit code, so evaluating one counts as completing the step.
-    Step.Continue(onboardingLogged(stepDone(ran), List.append(answered, "")))
+    Step.Continue(promptLogged(stepDone(ran), List.append(answered, "")))
 
 
 /// Handle confirmations, tree navigation and prompt input.
-let handleOnboardingKey(
+let handlePromptKey(
   state: State,
   key: Cli.Stdin.Key.Key,
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Step =
-  let o = state.onboarding
+  let prompt = state.prompt
   let (_w, h) = Terminal.getSize()
   let page = max(1, h - 6)
   let quitting =
-    match o.workspace.dialog with
+    match state.workspace.dialog with
     | Some(Quit(from)) -> Some(from)
     | _ -> None
 
@@ -652,7 +609,7 @@ let handleOnboardingKey(
       None
     else if isExperiment(state) then
       Some(experimentEditorKey(state, key, modifiers, keyChar))
-    else if state.ux == Ux.Workspace && o.confirm == "" then
+    else if state.ux == Ux.Workspace && prompt.confirm == "" then
       handleWorkspaceKey(state, key, modifiers, keyChar)
     else
       None
@@ -661,7 +618,7 @@ let handleOnboardingKey(
     quitAnswered(state, Option.withDefault(quitting, ""), keyChar)
   else if Option.isSome(workspaceStep) then
     Option.withDefault(workspaceStep, Step.Continue(state))
-  else if o.confirm != "" then
+  else if prompt.confirm != "" then
     // Only y or Y confirms. Enter and Esc both cancel.
     answerConfirm(state, keyChar == Some("y") || keyChar == Some("Y"))
   else
@@ -670,9 +627,9 @@ let handleOnboardingKey(
       // Require a complete quit command so typing q in the tree cannot end the session.
       if treeHasFocus(state) && Bool.not(modifiers.ctrl) then
         // The checklist menu shares the tree's column.
-        if o.byMenu then
+        if state.ux == Ux.Tour then
           handleTourKey(state, key)
-        else if o.workspace.left == LeftTab.PackagesTab then
+        else if state.workspace.left == LeftTab.PackagesTab then
           handleTreeKey(state, key, keyChar)
         else
           None
@@ -685,31 +642,35 @@ let handleOnboardingKey(
       else
         state
 
-    let o = state.onboarding
+    let prompt = state.prompt
     let withField(field: Cli.UI.TextField.State): Step =
-      Step.Continue({ state with onboarding = { o with field = field } })
+      Step.Continue({ state with prompt = { prompt with field = field } })
 
     let scrolled(by: Int64): Step =
-      Step.Continue({ state with onboarding = { o with scroll = max(0, o.scroll + by) } })
+      Step.Continue({ state with prompt = { prompt with scroll = max(0, prompt.scroll + by) } })
 
     match treeStep with
     | Some(step) -> step
     | None ->
       if modifiers.ctrl && key == Cli.Stdin.Key.Key.U then
         withField(Cli.UI.TextField.empty)
-      else if modifiers.ctrl && key == Cli.Stdin.Key.Key.D && o.field.text == "" then
+      else if modifiers.ctrl && key == Cli.Stdin.Key.Key.D && prompt.field.text == "" then
         // Ctrl+D quits only at an empty prompt, after asking like q⏎.
         Step.Continue(quitAsked(state))
       else if modifiers.ctrl && key == Cli.Stdin.Key.Key.N then
         // Skip this suggestion without running it.
-        if o.byMenu then Step.Continue(tourMoved(state, 1)) else Step.Continue(state)
-      else if modifiers.ctrl && key == Cli.Stdin.Key.Key.P && Bool.not(o.byMenu) then
+        if state.ux == Ux.Tour then
+          Step.Continue(tourMoved(state, 1))
+        else
+          Step.Continue(state)
+      else if modifiers.ctrl && key == Cli.Stdin.Key.Key.P && state.ux == Ux.Workspace then
         // Toggle the package tree.
-        Step.Continue(treeShown(state, if o.tree.shown then Pane.PutAway else Pane.Open))
+        Step.Continue(
+          treeShown(state, if state.workspace.tree.shown then Pane.PutAway else Pane.Open))
       else if modifiers.ctrl then
         // Pass remaining control shortcuts to the text field.
         match Cli.UI.TextField.handleTextKey(
-                o.field,
+                prompt.field,
                 Cli.UI.Widget.press(key, modifiers, keyChar)) with
         | Some(field) -> withField(field)
         | None -> Step.Continue(state)
@@ -718,43 +679,42 @@ let handleOnboardingKey(
         // When the workspace hasn't consumed the arrows for history, use them to focus the left
         // column.
         | UpArrow | DownArrow ->
-          if o.tree.shown || o.byMenu then
+          if state.workspace.tree.shown || state.ux == Ux.Tour then
             Step.Continue(focusPane(state, PaneFocus.Tree))
           else
             Step.Continue(state)
         | Escape ->
           // Esc stops a running agent. Otherwise it clears the workspace's prompt, or leaves the tour
           // for the workspace.
-          if o.ai.running then
+          if state.ux == Ux.Tour && state.tour.ai.running then
             Step.Continue(aiStop(state))
           else if state.ux == Ux.Workspace then
-            Step.Continue({ state with onboarding = { o with field = Cli.UI.TextField.empty } })
+            Step.Continue({ state with prompt = { prompt with field = Cli.UI.TextField.empty } })
           else
             Step.Continue(switchUx(state, Ux.Workspace))
         | Enter ->
-          let typed = String.trim(o.field.text)
-          let line = if typed == "" then onboardingSuggestion(o) else typed
+          let typed = String.trim(prompt.field.text)
+          let line = if typed == "" then promptSuggestion(state) else typed
           // Check for quit commands only after Enter.
           if typed == "q" || typed == "quit" || typed == "exit" then
             Step.Continue(
-              quitAsked({ state with onboarding = { o with field = Cli.UI.TextField.empty } }))
+              quitAsked({ state with prompt = { prompt with field = Cli.UI.TextField.empty } }))
           else if line == "" then
             Step.Continue(state)
-          else if o.byMenu && tourOnAi(o.menu) then
+          else if state.ux == Ux.Tour && tourOnAi(state.tour.menu) then
             // Remember which checklist item to mark when the agent finishes.
-            if o.ai.running then
+            if state.tour.ai.running then
               Step.Continue(state)
             else
               let asked = aiAsk(state, line)
-              let item = o.menu.selected
-              let now = asked.onboarding
-              Step.Continue(
-                { asked with onboarding = { now with ai = { now.ai with item = item } } })
+              let item = state.tour.menu.selected
+              let now = asked.tour
+              Step.Continue({ asked with tour = { now with ai = { now.ai with item = item } } })
           else
-            runOnboardingLine(state, line)
+            runPromptLine(state, line)
         | Tab ->
-          if o.field.text == "" && onboardingSuggestion(o) != "" then
-            withField(Cli.UI.TextField.fromText(onboardingSuggestion(o)))
+          if prompt.field.text == "" && promptSuggestion(state) != "" then
+            withField(Cli.UI.TextField.fromText(promptSuggestion(state)))
           else
             Step.Continue(state)
         | PageUp -> scrolled(page)
@@ -768,7 +728,7 @@ let promptInput(
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Step =
-  let o = state.onboarding
+  let prompt = state.prompt
   // A paste containing a newline submits the first line and drops the rest.
   let pasted = Option.withDefault(keyChar, "")
   if String.contains(pasted, "\n") then
@@ -777,61 +737,64 @@ let promptInput(
       |> List.head
       |> Option.withDefault("")
 
-    let line = String.trim((Cli.UI.TextField.insert(o.field, first)).text)
+    let line = String.trim((Cli.UI.TextField.insert(prompt.field, first)).text)
     if line == "" then
       Step.Continue(state)
     else if line == "q" || line == "quit" || line == "exit" then
       Step.Continue(
-        quitAsked({ state with onboarding = { o with field = Cli.UI.TextField.empty } }))
+        quitAsked({ state with prompt = { prompt with field = Cli.UI.TextField.empty } }))
     else if state.ux == Ux.Workspace then
-      let typed = { state with onboarding = { o with field = Cli.UI.TextField.fromText(line) } }
+      let typed = { state with prompt = { prompt with field = Cli.UI.TextField.fromText(line) } }
       submitLine(typed, line)
     else
-      runOnboardingLine(state, line)
+      runPromptLine(state, line)
   else
-    match Cli.UI.TextField.handleTextKey(o.field, Cli.UI.Widget.press(key, modifiers, keyChar)) with
-    | Some(next) -> Step.Continue({ state with onboarding = { o with field = next } })
+    match Cli.UI.TextField.handleTextKey(
+            prompt.field,
+            Cli.UI.Widget.press(key, modifiers, keyChar)) with
+    | Some(next) -> Step.Continue({ state with prompt = { prompt with field = next } })
     | None -> Step.Continue(state)
 
 
 /// Give overlays the first chance to handle a click or scroll.
-let handleOnboardingMouse(
+let handlePromptMouse(
   state: State,
   ev: Cli.Stdin.Mouse.Event,
   notches: Int64,
   size: Cli.Tui.Size)
   : Step =
-  let o = state.onboarding
+  let prompt = state.prompt
   let workspaceStep =
     if isExperiment(state) then
-      if Option.isSome(o.workspace.dialog) then
+      if Option.isSome(state.workspace.dialog) then
         Some(Step.Continue(state))
       else
-        Some(experimentEditorMouse(state, ev, notches, onboardingRegion(size)))
-    else if o.confirm != "" && ev.button == Cli.Stdin.Mouse.Button.Left then
+        Some(experimentEditorMouse(state, ev, notches, screenRegion(size)))
+    else if prompt.confirm != "" && ev.button == Cli.Stdin.Mouse.Button.Left then
       // Keep the commit on the branch whose changes the user is reviewing.
       Some(Step.Continue(state))
     else if state.ux == Ux.Workspace then
-      handleWorkspaceMouse(state, ev, notches, onboardingRegion(size))
+      handleWorkspaceMouse(state, ev, notches, screenRegion(size))
     else
       None
 
   match workspaceStep with
   | Some(step) -> step
   | None ->
-    let body = bodyArea(state, onboardingRegion(size))
-    let (tree, inner) = onboardingPanes(state, body)
+    let body = bodyArea(state, screenRegion(size))
+    let (tree, inner) = paneRegions(state, body)
     let onTree =
       tree |> Option.andThen(fun column -> cellIn(column, ev) |> Option.map(fun c -> (column, c)))
 
-    let w = o.workspace
+    let w = state.workspace
     match ev.button with
     | WheelUp | WheelDown ->
       let by = if ev.button == Cli.Stdin.Mouse.Button.WheelDown then notches else 0 - notches
       let next =
         match onTree with
-        | None -> { state with onboarding = { o with scroll = max(0, o.scroll - by * wheelRows) } }
-        | Some(_) when o.byMenu -> tourMoved(state, by)
+        | None ->
+          { state with prompt = { prompt with scroll = max(0, prompt.scroll - by * wheelRows) } }
+        | Some(_) when state.ux == Ux.Tour -> tourMoved(state, by)
         | Some(_) when w.left == LeftTab.BranchesTab -> branchMoved(state, by)
         | Some(_) -> treeMoved(state, by)
 
@@ -844,7 +807,7 @@ let handleOnboardingMouse(
           state
 
       match onTree with
-      | Some((column, (row, _))) when o.byMenu -> clickTour(state, column, row)
+      | Some((column, (row, _))) when state.ux == Ux.Tour -> clickTour(state, column, row)
       | Some((column, (row, _))) when w.left == LeftTab.BranchesTab ->
         let at = branchFirst(state, column.rows) + row
         Step.Continue(branchTaken(focusPane(closed, PaneFocus.Tree), at))
@@ -879,10 +842,10 @@ let clickPrompt(
     | None -> Step.Continue(focused)
     | Some((row, column)) ->
       let (shown, promptRow) = promptLayout(state, layout, inner)
-      let o = focused.onboarding
+      let prompt = focused.prompt
       if row == promptRow then
-        let field = Cli.UI.TextField.clickAt(o.field, onboardingFieldWidth(inner), column - 2)
-        Step.Continue({ focused with onboarding = { o with field = field } })
+        let field = Cli.UI.TextField.clickAt(prompt.field, promptFieldWidth(inner), column - 2)
+        Step.Continue({ focused with prompt = { prompt with field = field } })
       else if state.ux == Ux.Workspace && splashShown(state) then
         match splashClicked(state, inner, promptRow, row, column) with
         | Some(line) -> submitLine(state, line)
@@ -894,6 +857,6 @@ let clickPrompt(
 
 
 /// Body between header and footer. Prompt tabs reserve no navigation row.
-let onboardingRegion(size: Cli.Tui.Size): Cli.UI.Layout.Region =
+let screenRegion(size: Cli.Tui.Size): Cli.UI.Layout.Region =
   let (h, w) = frameDims(size)
   Cli.UI.Layout.Region { top = 2, left = 1, rows = max(0, h - 2), cols = w }

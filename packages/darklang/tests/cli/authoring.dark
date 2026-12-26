@@ -57,12 +57,9 @@ let editIn(
     workspaceCode()
     + $"match Darklang.Cli.Workspace.editableAt(st, {darkLiteral(name)}) with\n"
     + "| None -> \"no item to edit\"\n"
-    + "| Some(ref) ->\n"
-    + "  match Darklang.Cli.Workspace.editSource(st, ref) with\n"
-    + "  | None -> \"no source to edit\"\n"
-    + "  | Some((kind, source)) ->\n"
-    + $"    let edited = Stdlib.String.replaceAll(source, {darkLiteral(find)}, {darkLiteral(replace)}) in\n"
-    + "    let es = Darklang.Cli.Workspace.EditingState { kind = kind, nameStr = \"\", targetModule = ref.modules, buf = Stdlib.Cli.UI.Editor.fromText(edited), err = \"\" } in\n"
+    + "| Some(session) ->\n"
+    + $"    let edited = Stdlib.String.replaceAll(session.original, {darkLiteral(find)}, {darkLiteral(replace)}) in\n"
+    + "    let es = Darklang.Cli.Workspace.EditingState { kind = session.kind, nameStr = \"\", targetModule = session.modules, buf = Stdlib.Cli.UI.Editor.fromText(edited), err = \"\" } in\n"
     + "    match Darklang.Cli.Workspace.saveEditing(st, es) with\n"
     + savedCode)
 
@@ -183,6 +180,31 @@ test saysUnchangedOrSaved = Instance.withInstance(fun i ->
         "and a new item says it was saved") ]))
 
 
+/// Two names can refer to the same test. Editing one must keep its name and leave the other alone.
+test editTestByItsChosenName = Instance.withInstance(fun i ->
+  let add(name: String): Test.Result =
+    setUp(i, [ "test", "add", "Me.Tests." + name, "6 + 2 |> Test.equal(8)" ])
+
+  let first = add("first")
+  let second = add("second")
+  let saved = editIn(i, [ "Me", "Tests" ], "second", "6 + 2", "5 + 3")
+  Test.all(
+    [ first
+      second
+      Instance.says(saved, "saved second", saved)
+
+      Instance.says(
+        Cli.Tui.Text.stripSgr(Instance.output(i, [ "view", "Me.Tests.first" ])),
+        "test first = 6 + 2 |> Test.equal(8)",
+        "first is unchanged")
+
+      Instance.says(
+        Cli.Tui.Text.stripSgr(
+          Instance.output(i, [ "view", "Me.Tests.second" ])),
+        "test second = 5 + 3 |> Test.equal(8)",
+        "second was edited") ]))
+
+
 /// An edit from another process shows in the tree as soon as the store says it changed.
 test storeChangeReloadsTheTree = Instance.withInstance(fun i ->
   let setup = setUp(i, [ "fn", "/Tests.WbLive.answer", "(): Int64 = 42" ])
@@ -190,7 +212,7 @@ test storeChangeReloadsTheTree = Instance.withInstance(fun i ->
     authorIn(
       i,
       workspaceCode()
-      + "let names(s: Darklang.Cli.Workspace.State): String = s.onboarding.tree.rows |> Stdlib.List.map(fun r -> Stdlib.String.join(r.path, \".\")) |> Stdlib.List.filter(fun p -> p != \"\") |> Stdlib.String.join(\",\") in\n"
+      + "let names(s: Darklang.Cli.Workspace.State): String = s.workspace.tree.rows |> Stdlib.List.map(fun r -> Stdlib.String.join(r.path, \".\")) |> Stdlib.List.filter(fun p -> p != \"\") |> Stdlib.String.join(\",\") in\n"
       + "let changed = Darklang.Cli.Workspace.onStoreChanged(st, Darklang.LanguageTools.Live.Change { ops = [], touched = [], unknown = true }) in\n"
       + "\"before: \" + names(st) + \" after: \" + names(changed)")
 
@@ -483,7 +505,7 @@ let kinds = Darklang.Cli.Workspace.reviewDiscardKinds(result.branchId, fn.name)
 /// Run inside the test instance so the review and the edit use the same store.
 let syncOpenReview(st: Cli.Workspace.State): String =
   let opened = Cli.Workspace.reviewOpened(st)
-  match opened.onboarding.workspace.review with
+  match opened.workspace.review with
   | None -> "review did not open"
   | Some(mode) ->
     let marked = Cli.Workspace.reviewAllMarked(opened, mode)
@@ -513,7 +535,7 @@ let syncOpenReview(st: Cli.Workspace.State): String =
 
     let ordinary = Cli.Workspace.onStoreChanged(opened, change)
     let quiet =
-      match ordinary.onboarding.workspace.review with
+      match ordinary.workspace.review with
       | Some(m) ->
         m.note == ""
         && Bool.not(String.contains(rows(ordinary, m), "Changed since review"))
@@ -527,12 +549,12 @@ let syncOpenReview(st: Cli.Workspace.State): String =
 
     let tick = (Cli.Workspace.component()).onTick
     let ticked = tick(typing)
-    let initial = same.onboarding.workspace.review
-    match initial, refreshed.onboarding.workspace.review, ticked.onboarding.workspace.review with
+    let initial = same.workspace.review
+    match initial, refreshed.workspace.review, ticked.workspace.review with
     | Some(before), Some(after), Some(paused) ->
       let resumed = Cli.Workspace.reviewAsksMessage(ticked, paused)
       let message =
-        resumed.onboarding.workspace.review
+        resumed.workspace.review
         |> Option.andThen(fun m -> m.message)
         |> Option.map(fun f -> f.text)
         |> Option.withDefault("lost")
@@ -617,7 +639,7 @@ let opened = Darklang.Cli.Workspace.withReview(st, mode)
 let result = Darklang.Cli.Workspace."""
       + action
       + """(opened, mode)
-match result.onboarding.workspace.review with
+match result.workspace.review with
 | Some(after) -> after.note
 | None -> "closed"
 """)

@@ -2,7 +2,7 @@
 module Darklang.Cli.Workspace
 
 let experimentScratch(state: State, scratch: ScratchPad): State =
-  withWorkspace(state, { state.onboarding.workspace with scratch = scratch })
+  withWorkspace(state, { state.workspace with scratch = scratch })
 
 
 val experimentExample = "let n = 21\nn * 2"
@@ -11,7 +11,7 @@ val experimentExample = "let n = 21\nn * 2"
 /// Evaluate the complete source once. Splitting it into console commands would lose
 /// indentation and interpret names such as 'status' as CLI commands.
 let experimentRunCode(state: State): State =
-  let pad = state.onboarding.workspace.scratch
+  let pad = state.workspace.scratch
   let buf =
     if Cli.UI.Editor.toText(pad.buf) == "" then
       editAtEnd(Cli.UI.Editor.fromText(experimentExample))
@@ -65,7 +65,7 @@ let experimentOutput(pad: ScratchPad, region: Cli.UI.Layout.Region): List<String
 
 
 let experimentScrollResult(state: State, region: Cli.UI.Layout.Region, by: Int64): State =
-  let pad = state.onboarding.workspace.scratch
+  let pad = state.workspace.scratch
   let (_, result) = experimentEditorPanes(region)
   let count = List.length(experimentOutput(pad, result))
   let limit = max(0, count - result.rows + 2)
@@ -79,7 +79,7 @@ let experimentEditorKey(
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Step =
-  let pad = state.onboarding.workspace.scratch
+  let pad = state.workspace.scratch
   let buf = pad.buf
   let edit(next: Cli.UI.Editor.Buf): Step =
     Step.Continue(experimentScratch(state, { pad with buf = next }))
@@ -108,7 +108,7 @@ let experimentEditorKey(
     | End -> edit(Cli.UI.Editor.moveLineEnd(buf))
     | PageUp | PageDown ->
       let (w, h) = Terminal.getSize()
-      let region = onboardingRegion(Cli.Tui.Size { width = w, height = h })
+      let region = screenRegion(Cli.Tui.Size { width = w, height = h })
       let page = max(1, region.rows - 4)
       Step.Continue(
         experimentScrollResult(
@@ -126,7 +126,7 @@ let experimentEditorKey(
 /// Use the same position for drawing the run button and handling clicks.
 let experimentRunButton(state: State, region: Cli.UI.Layout.Region): (Int64 * String) =
   let run =
-    if Cli.UI.Editor.toText(state.onboarding.workspace.scratch.buf) == "" then
+    if Cli.UI.Editor.toText(state.workspace.scratch.buf) == "" then
       " ▶ Example F5 "
     else
       " ▶ Run F5 "
@@ -150,7 +150,7 @@ let experimentCodeWindow(buf: Cli.UI.Editor.Buf, pane: Cli.UI.Layout.Region): (I
 
 
 let renderExperimentEditor(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let pad = state.onboarding.workspace.scratch
+  let pad = state.workspace.scratch
   let buf = pad.buf
   let source = Cli.UI.Editor.toText(buf)
   let (code, result) = experimentEditorPanes(region)
@@ -234,7 +234,7 @@ let experimentEditorMouse(
   notches: Int64,
   region: Cli.UI.Layout.Region)
   : Step =
-  let pad = state.onboarding.workspace.scratch
+  let pad = state.workspace.scratch
   let (code, result) = experimentEditorPanes(region)
   match ev.button with
   | Left when ev.row == region.top - 1 ->

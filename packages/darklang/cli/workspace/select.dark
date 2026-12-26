@@ -40,9 +40,9 @@ let selectionPane(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): 
     |> Option.map(span)
     |> Option.withDefault(whole)
 
-  let screen = onboardingRegion(size)
-  match state.onboarding.workspace.review with
-  | _ when isExperiment(state) && Option.isNone(state.onboarding.workspace.dialog) ->
+  let screen = screenRegion(size)
+  match state.workspace.review with
+  | _ when isExperiment(state) && Option.isNone(state.workspace.dialog) ->
     // Keep dragged code clear of the line numbers and neighboring output.
     let (code, result) = experimentEditorPanes(screen)
     firstHolding(
@@ -59,7 +59,7 @@ let selectionPane(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): 
         (screen.left - 1 + listCols + 2, size.width - 1)
   | _ ->
     let body = bodyArea(state, screen)
-    let (tree, inner) = onboardingPanes(state, body)
+    let (tree, inner) = paneRegions(state, body)
     let panel = if panelVisible(state, body.cols) then [ panelRegion(state, body) ] else []
     firstHolding(List.flatten([ panel, List.filterMap([ tree ], fun r -> r), [ inner ] ]))
 
@@ -215,11 +215,11 @@ let selectionMouse(
           | Some(view) -> Step.Continue(commitOpened(cleared, view, link))
           | None -> Step.Continue(followPanelLink(cleared, link))
         | None ->
-          match cleared.onboarding.workspace.dialog with
+          match cleared.workspace.dialog with
           | Some(dialog) when sameCell ->
             match dialog with
             | AddTraceTest(_) | SavedTraceTests(_) ->
-              Step.Continue(traceTestClick(cleared, dialog, onboardingRegion(size), ev))
+              Step.Continue(traceTestClick(cleared, dialog, screenRegion(size), ev))
             | _ -> Step.Continue(cleared)
           | _ -> Step.Continue(cleared)
 

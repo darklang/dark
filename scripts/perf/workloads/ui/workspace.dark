@@ -57,10 +57,10 @@ let press(s: Screen, p: Press): Screen =
   | Exit(_) -> s
   | Launch(_, _) -> s
 
-let rows(s: Screen): List<Darklang.Cli.Workspace.TreeRow> = s.state.onboarding.tree.rows
+let rows(s: Screen): List<Darklang.Cli.Workspace.TreeRow> = s.state.workspace.tree.rows
 
 let selectedRow(s: Screen): Stdlib.Option.Option<Darklang.Cli.Workspace.TreeRow> =
-  Stdlib.List.getAt(rows(s), s.state.onboarding.tree.selected)
+  Stdlib.List.getAt(rows(s), s.state.workspace.tree.selected)
 
 let selectedName(s: Screen): String =
   match selectedRow(s) with
@@ -71,7 +71,7 @@ let selectedName(s: Screen): String =
 let select(s: Screen, path: List<String>): Screen =
   match Stdlib.List.findFirstIndex(rows(s), fun r -> r.path == path) with
   | Some(i) ->
-    let tree = s.state.onboarding.tree
+    let tree = s.state.workspace.tree
     let moved = Darklang.Cli.Workspace.withTree(s.state, { tree with selected = i })
     present(s.state, moved, s.terminal)
   | None -> s
@@ -86,7 +86,7 @@ let pressN(s: Screen, n: Int64, bytes: Int64, first: Press, second: Press, walk:
     bytes
   else
     let next = press(s, first)
-    if walk && next.state.onboarding.tree.selected == s.state.onboarding.tree.selected then
+    if walk && next.state.workspace.tree.selected == s.state.workspace.tree.selected then
       0s - 1s
     else
       pressN(next, n - 1s, bytes + next.bytes, second, first, walk)
@@ -122,9 +122,9 @@ else if workload == "reviewKey" then
   let r = withCtrl(Stdlib.Cli.Stdin.Key.Key.R)
   measure(screen, n, r, r, false)
 else if workload == "typeKey" then
-  let o = screen.state.onboarding
+  let o = screen.state.prompt
   let typed =
-    { screen.state with onboarding = { o with field = Stdlib.Cli.UI.TextField.fromText("view Stdlib.List.") } }
+    { screen.state with prompt = { o with field = Stdlib.Cli.UI.TextField.fromText("view Stdlib.List.") } }
   let m = Press { key = Stdlib.Cli.Stdin.Key.Key.M, mods = noMods, char = Stdlib.Option.Option.Some("m") }
   measure(present(screen.state, typed, screen.terminal), n, m, plain(Stdlib.Cli.Stdin.Key.Key.Backspace), false)
 else

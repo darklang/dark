@@ -74,22 +74,21 @@ test editorKeepsMultilinePaste =
 
   let classic = press(more, Cli.Stdin.Key.Key.Escape, None)
   Test.all(
-    [ typed.onboarding.workspace.scratch.buf.lines
+    [ typed.workspace.scratch.buf.lines
       |> Test.equal([ "let x = 1", "let y = 2", "x + y" ])
 
-      typed.onboarding.workspace.scratch.last |> Test.equal(None)
+      typed.workspace.scratch.last |> Test.equal(None)
 
-      typed.onboarding.log |> Test.equal([])
+      typed.prompt.log |> Test.equal([])
 
-      more.onboarding.workspace.scratch.buf.lines
+      more.workspace.scratch.buf.lines
       |> Test.equal([ "let x = 1", "let y = 2", "x + y + 3" ])
 
-      more.onboarding.field.text |> Test.equal("")
+      more.prompt.field.text |> Test.equal("")
 
       Cli.Workspace.isExperiment(classic) |> Test.equal(false)
 
-      classic.onboarding.workspace.scratch
-      |> Test.equal(more.onboarding.workspace.scratch) ])
+      classic.workspace.scratch |> Test.equal(more.workspace.scratch) ])
 
 
 test onlyEditorShortcutsAreActive =
@@ -116,7 +115,7 @@ test runExampleThenClickToRunAnEdit =
   let result(
     s: Cli.Workspace.State)
     : Option<Result<List<String>, List<String>>> =
-    s.onboarding.workspace.scratch.last |> Option.map(Tuple2.second)
+    s.workspace.scratch.last |> Option.map(Tuple2.second)
 
   match Cli.Workspace.mouseAtSize(
           edited,
@@ -137,14 +136,13 @@ test editorResultSurvivesEditingAndScrolling =
   let ran =
     Cli.Workspace.experimentScratch(
       typed,
-      { typed.onboarding.workspace.scratch with
-          last = Some((source, Ok(lines))) })
+      { typed.workspace.scratch with last = Some((source, Ok(lines))) })
 
   let size = Cli.Tui.Size { width = 56, height = 12 }
   let scroll =
     Cli.Workspace.experimentScrollResult(
       ran,
-      Cli.Workspace.onboardingRegion(size),
+      Cli.Workspace.screenRegion(size),
       100)
 
   let edited = press(scroll, Cli.Stdin.Key.Key.None, Some("0"))
@@ -153,15 +151,10 @@ test editorResultSurvivesEditingAndScrolling =
 
   Test.all(
     [ String.contains(page(ran), "Results · done") |> Test.equal(true)
-
       String.contains(page(ran), "value 20") |> Test.equal(false)
-
       String.contains(page(scroll), "value 20") |> Test.equal(true)
-
       String.contains(page(edited), "Results · edited") |> Test.equal(true)
-
-      edited.onboarding.workspace.scratch.last
-      |> Test.equal(ran.onboarding.workspace.scratch.last) ])
+      edited.workspace.scratch.last |> Test.equal(ran.workspace.scratch.last) ])
 
 
 test editorMouseAndSelection =
@@ -172,7 +165,7 @@ test editorMouseAndSelection =
     row: Int64,
     col: Int64)
     : Cli.Workspace.State =
-    match Cli.Workspace.handleOnboardingMouse(
+    match Cli.Workspace.handlePromptMouse(
             s,
             Workspace.leftClick(row, col),
             1,
@@ -189,11 +182,7 @@ test editorMouseAndSelection =
     Cli.Workspace.selectionPane(typed, Workspace.leftClick(3, 57), size)
 
   Test.all(
-    [ cursor.onboarding.workspace.scratch.buf.row |> Test.equal(0)
-
-      cursor.onboarding.workspace.scratch.buf.col |> Test.equal(4)
-
-      toolbar.onboarding.workspace.scratch
-      |> Test.equal(cursor.onboarding.workspace.scratch)
-
+    [ cursor.workspace.scratch.buf.row |> Test.equal(0)
+      cursor.workspace.scratch.buf.col |> Test.equal(4)
+      toolbar.workspace.scratch |> Test.equal(cursor.workspace.scratch)
       endCode < startResult |> Test.equal(true) ])

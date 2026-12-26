@@ -16,11 +16,11 @@ let helpExperiment(_state: AppState): String =
 
 
 let withLayout(state: State, layout: ScreenLayout): State =
-  withWorkspace(state, { state.onboarding.workspace with layout = layout })
+  withWorkspace(state, { state.workspace with layout = layout })
 
 
 let isExperiment(state: State): Bool =
-  state.ux == Ux.Workspace && state.onboarding.workspace.layout == ScreenLayout.Experiment
+  state.ux == Ux.Workspace && state.workspace.layout == ScreenLayout.Experiment
 
 
 val experimentSurface = "\e[48;2;37;36;55m"

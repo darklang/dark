@@ -142,14 +142,13 @@ let reviewItemKey(change: ReviewChange): ReviewItemKey =
 
 /// Does the current diff match the reviewed version of <param change>?
 let reviewIsReviewed(state: State, change: ReviewChange): Bool =
-  List.contains(state.onboarding.workspace.reviewed, (reviewItemKey(change), change.diffText))
+  List.contains(state.workspace.reviewed, (reviewItemKey(change), change.diffText))
 
 
 /// A different diff under the same name and kind needs another review.
 let reviewChangedSince(state: State, change: ReviewChange): Bool =
   let key = reviewItemKey(change)
-  List.any(state.onboarding.workspace.reviewed, fun((k, text)) ->
-    k == key && text != change.diffText)
+  List.any(state.workspace.reviewed, fun((k, text)) -> k == key && text != change.diffText)
 
 
 /// Maximum number of recent commits to show below the changes.
@@ -187,7 +186,7 @@ let reviewSelection(changes: List<ReviewChange>, filter: ReviewFilter, at: Int64
 let reviewOpened(state: State): State =
   let draftIds = SCM.PackageOps.draftOpIdsFor(state.branchId)
   let changes = reviewChangesFrom(state, Review.draftRecord(state.branchId))
-  let filter = state.onboarding.workspace.reviewFilter
+  let filter = state.workspace.reviewFilter
   let first =
     List.findFirstIndex(changes, fun c ->
       reviewIncluded(filter, c) && Bool.not(reviewIsReviewed(state, c)))
@@ -223,7 +222,7 @@ let reviewOpened(state: State): State =
 
   withWorkspace(
     state,
-    { state.onboarding.workspace with
+    { state.workspace with
         help = None
         settings = None
         completions = []
@@ -308,9 +307,7 @@ let reviewFilterToggled(state: State, mode: ReviewMode): State =
   let at = reviewSelection(mode.changes, filter, mode.at)
   let next = { mode with filter = filter, at = at, scroll = 0, note = "" }
   reviewFilterKept(
-    withWorkspace(
-      state,
-      { state.onboarding.workspace with reviewFilter = filter, review = Some(next) }))
+    withWorkspace(state, { state.workspace with reviewFilter = filter, review = Some(next) }))
 
 
 /// Keep each visible change's original index so it can be reviewed independently.
@@ -370,7 +367,7 @@ let reviewStepped(state: State, mode: ReviewMode, by: Int64): State =
 
 
 let reviewClosed(state: State): State =
-  withWorkspace(state, { state.onboarding.workspace with review = None })
+  withWorkspace(state, { state.workspace with review = None })
 
 
 let reviewSelectedKey(mode: ReviewMode): Option<ReviewItemKey> =
@@ -469,10 +466,10 @@ let reviewSelectionKept(state: State, mode: ReviewMode, fresh: ReviewMode): Revi
 
 /// Reload the draft, keeping the selected change if it still exists.
 let reviewRefreshed(state: State): State =
-  match state.onboarding.workspace.review with
+  match state.workspace.review with
   | Some(mode) ->
     let reopened = reviewOpened(state)
-    match reopened.onboarding.workspace.review with
+    match reopened.workspace.review with
     | Some(fresh) -> withReview(reopened, reviewSelectionKept(reopened, mode, fresh))
     | None -> reopened
   | None -> state
@@ -481,10 +478,10 @@ let reviewRefreshed(state: State): State =
 /// Only rebuild review when its draft moves. Reopening cancels any discard prompt.
 /// Pause a commit in progress since losing the last review mark would select the whole draft.
 let reviewSyncDraft(state: State): State =
-  match state.onboarding.workspace.review with
+  match state.workspace.review with
   | Some(mode) when mode.draftIds != SCM.PackageOps.draftOpIdsFor(state.branchId) ->
     let next = reviewRefreshed(state)
-    match next.onboarding.workspace.review with
+    match next.workspace.review with
     | Some(fresh) ->
       let paused =
         match mode.message with
@@ -525,7 +522,7 @@ let reviewPicked(state: State, mode: ReviewMode, at: Int64): State =
   let to = max(0, min(last, at))
   withWorkspace(
     state,
-    { state.onboarding.workspace with
+    { state.workspace with
         review =
           Some(
             { reviewReveal(mode, to) with
@@ -561,7 +558,7 @@ let reviewGroupKey(state: State, mode: ReviewMode, key: Cli.Stdin.Key.Key): Stat
 let reviewMarked(state: State, mode: ReviewMode): State =
   match List.getAt(mode.changes, mode.at) with
   | Some(change) ->
-    let workspace = state.onboarding.workspace
+    let workspace = state.workspace
     let key = (reviewItemKey(change), change.diffText)
     let already = List.contains(workspace.reviewed, key)
     let reviewed =
@@ -600,7 +597,7 @@ let reviewAllDone(state: State, mode: ReviewMode): Bool =
 
 
 let withReview(state: State, mode: ReviewMode): State =
-  withWorkspace(state, { state.onboarding.workspace with review = Some(mode) })
+  withWorkspace(state, { state.workspace with review = Some(mode) })
 
 
 let reviewScrolled(state: State, mode: ReviewMode, by: Int64): State =
@@ -623,7 +620,7 @@ let reviewPicks(state: State, mode: ReviewMode): List<String> =
 
 /// Keep review marks on hidden tests when marking or clearing all visible changes.
 let reviewAllMarked(state: State, mode: ReviewMode): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let included = List.filter(mode.changes, fun c -> reviewIncluded(mode.filter, c))
   let keys = included |> List.map(reviewItemKey)
   let others =
@@ -653,7 +650,7 @@ let reviewCommitted(state: State, mode: ReviewMode, message: String): State =
       captureOutputAnd(fun () -> Registry.executeCommand("commit", classicState(state), args))
 
     let fresh = treeReloaded(frontRebuilt(reviewRefreshed(state)))
-    match fresh.onboarding.workspace.review with
+    match fresh.workspace.review with
     | Some(after) ->
       let committed = List.length(after.changes) < List.length(mode.changes)
       let why =
@@ -748,8 +745,7 @@ let reviewDiscarded(state: State, mode: ReviewMode): State =
 
         if ok then
           let said = String.splitOnNewline(String.trimEnd(output))
-          treeReloaded(
-            frontRebuilt(reviewRefreshed(onboardingLogged(state, List.append(said, "")))))
+          treeReloaded(frontRebuilt(reviewRefreshed(promptLogged(state, List.append(said, "")))))
         else
           withReview(state, { closed with note = String.trim(Cli.Tui.Text.stripSgr(output)) })
 
@@ -761,7 +757,7 @@ let reviewAllDiscarded(state: State, mode: ReviewMode): State =
   | Error(e) -> withReview(state, { mode with confirming = ReviewAsk.Nothing, note = e })
   | Ok(n) ->
     let said = $"Discarded {Text.plural(n, "op")}."
-    treeReloaded(frontRebuilt(reviewRefreshed(onboardingLogged(state, [ said, "" ]))))
+    treeReloaded(frontRebuilt(reviewRefreshed(promptLogged(state, [ said, "" ]))))
 
 
 /// Run the exact declarations selected by review or the open page. Name filters can also
@@ -875,7 +871,7 @@ let reviewTestsFinished(
   counts: Packages.Test.Counts)
   : State =
   let state = reviewSyncDraft(state)
-  match state.onboarding.workspace.review with
+  match state.workspace.review with
   | None -> state
   | Some(mode) when mode.draftIds != draftIds ->
     withReview(state, { mode with note = "Draft changed while the tests ran. T runs them again." })
@@ -974,7 +970,7 @@ let handleReviewKey(
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Option<Step> =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let free =
     Option.isNone(workspace.form) && Bool.not(workspace.searching) && Option.isNone(workspace.edit)
 
@@ -1002,7 +998,7 @@ let handleReviewKey(
       | Enter ->
         // A key can arrive before the notification about a concurrent edit.
         let synced = reviewSyncDraft(state)
-        match synced.onboarding.workspace.review with
+        match synced.workspace.review with
         | Some(current) when Option.isSome(current.message) ->
           continue(reviewCommitted(synced, current, field.text))
         | _ -> continue(synced)
@@ -1068,7 +1064,7 @@ let handleReviewKey(
             continue(commitEntered(state))
           | Some(OnCommit(i)), _ when key == Cli.Stdin.Key.Key.Enter ->
             let opened = browserOpened(state, BrowserSection.History)
-            match opened.onboarding.workspace.browser with
+            match opened.workspace.browser with
             | Some(page) -> continue(browserPicked(opened, page, i))
             | None -> continue(opened)
           | _, Some("c") -> continue(reviewAsksMessage(state, mode))
@@ -1108,7 +1104,7 @@ let handleReviewKey(
             | Some(change) ->
               match editableAt(state, change.name) with
               // Keep the review open around the editor.
-              | Some(ref) -> continue(editOpened(state, ref))
+              | Some(session) -> continue(editOpened(state, session))
               | None -> continue(state)
             | None -> continue(state)
           | _ -> continue(state)
@@ -1123,7 +1119,7 @@ let reviewListCols(state: State, region: Cli.UI.Layout.Region): Int64 =
   if reviewStacked(region) then
     region.cols - 1
   else
-    let preferred = state.onboarding.workspace.reviewCols
+    let preferred = state.workspace.reviewCols
     reviewWidth(region, Option.withDefault(preferred, min(44, region.cols / 3)))
 
 
@@ -1132,7 +1128,7 @@ let reviewResized(state: State, region: Cli.UI.Layout.Region, wanted: Int64): St
   if reviewStacked(region) || width == reviewListCols(state, region) then
     state
   else
-    withWorkspace(state, { state.onboarding.workspace with reviewCols = Some(width) })
+    withWorkspace(state, { state.workspace with reviewCols = Some(width) })
 
 
 let reviewChangeTitle(change: ReviewChange): String =
@@ -1583,7 +1579,7 @@ let renderReview(
   let shown = List.length(window)
   let detail = reviewDetailRegion(region, listCols, shown)
   let right =
-    match state.onboarding.workspace.edit with
+    match state.workspace.edit with
     | Some(editing) -> renderEdit(editing, detail)
     | None when mode.confirming == ReviewAsk.Keys ->
       let keys =
@@ -1642,7 +1638,7 @@ let handleReviewMouse(
   notches: Int64,
   region: Cli.UI.Layout.Region)
   : Option<Step> =
-  match state.onboarding.workspace.review with
+  match state.workspace.review with
   | None -> None
   | Some(mode) ->
     let listCols = reviewListCols(state, region)
@@ -1650,7 +1646,7 @@ let handleReviewMouse(
     let detail = reviewDetailRegion(region, listCols, List.length(window))
     let scrolled(by: Int64): Option<Step> = Some(Step.Continue(reviewScrolled(state, mode, by)))
     match cellIn(region, ev), mode.failureView, cellIn(detail, ev) with
-    | _, _, _ when Option.isSome(state.onboarding.workspace.edit) -> Some(Step.Continue(state))
+    | _, _, _ when Option.isSome(state.workspace.edit) -> Some(Step.Continue(state))
     | _, Report(at), Some((row, _)) when ev.button == Cli.Stdin.Mouse.Button.Left ->
       match List.getAt(reviewReportRows(mode, at, detail.rows), row) with
       | Some((_, Some(i))) -> Some(Step.Continue(reviewInspect(state, mode, i)))
@@ -1681,7 +1677,7 @@ let handleReviewMouse(
         | Some((_, Some(spot))) ->
           let picked = reviewToSpot(state, mode, spot)
           let next =
-            match picked.onboarding.workspace.review with
+            match picked.workspace.review with
             | Some(m) when Option.isNone(m.other) && Option.isNone(m.message) && column > 1 ->
               match List.getAt(m.changes, m.at) with
               | Some(c) ->
@@ -1721,7 +1717,7 @@ let handleReviewMouse(
 
 
 let reviewHints(state: State): String =
-  let review = state.onboarding.workspace.review
+  let review = state.workspace.review
   let (typing, selected) =
     match review with
     | Some(mode) -> (Option.isSome(mode.message), List.getAt(mode.changes, mode.at))
@@ -1809,9 +1805,7 @@ let reviewKeyRows(): List<(String * String)> =
 
 /// Refresh draft information after a confirmation that may have changed it.
 let afterConfirm(before: State, after: State): State =
-  if
-    after.ux == Ux.Workspace && before.onboarding.confirm != "" && after.onboarding.confirm == ""
-  then
+  if after.ux == Ux.Workspace && before.prompt.confirm != "" && after.prompt.confirm == "" then
     treeReloaded(frontRebuilt(reviewRefreshed(after)))
   else
     after

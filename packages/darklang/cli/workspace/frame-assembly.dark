@@ -10,9 +10,9 @@ let headerIconCols(state: State): Int64 =
 
 
 let branchButtonShown(state: State): Bool =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   columnHasSearch(state)
-  && state.onboarding.confirm == ""
+  && state.prompt.confirm == ""
   && Option.isNone(w.dialog)
   && Option.isNone(w.browser)
   && Option.isNone(w.palette)
@@ -29,7 +29,7 @@ let uxBranchLabel(state: State, width: Int64): String =
   let room = width - headerIconCols(state) - 4
   let name = state.scmStatus.branchName
   if branchButtonShown(state) then
-    let open = state.onboarding.workspace.left == LeftTab.BranchesTab && treeHasFocus(state)
+    let open = state.workspace.left == LeftTab.BranchesTab && treeHasFocus(state)
     " " + Cli.Tui.Text.clipMarked(name, max(1, room - 5)) + (if open then " ▴ " else " ▾ ")
   else
     Cli.Tui.Text.clipMarked(name, max(1, room - 2))
@@ -125,12 +125,12 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
 
   let body = Cli.UI.Layout.greedy(fun r ->
     // Draw the palette last so it covers other overlays.
-    let workspace = state.onboarding.workspace
+    let workspace = state.workspace
     let content =
       match workspace.browser with
       | _ when isExperiment(state) -> renderExperimentEditor(state, r)
       | Some(page) when state.ux == Ux.Workspace -> renderBrowser(page, r)
-      | _ -> renderOnboarding(state, r)
+      | _ -> renderPromptView(state, r)
 
     match workspace.dialog with
     | Some(Quit(from)) -> List.concat(content, renderDialog(Dialog.Quit(from), r))
@@ -138,7 +138,7 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
     | _ -> List.concat(content, renderPalette(state, r)))
 
   let hints = Cli.UI.Layout.fixedSize(1, fun r ->
-    let h = Frame.fitFormatted(onboardingHints(state), r.cols)
+    let h = Frame.fitFormatted(promptHints(state), r.cols)
     let (toastPlain, style) =
       if state.message != "" then
         match state.messageKind with

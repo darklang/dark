@@ -23,12 +23,14 @@ type Reference =
     kind: String }
 
 
-/// The item at exactly <param path>, including individual tests.
-let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
-  match List.reverse(path) with
-  | [] -> None
-  | [name, ...above] ->
-    let modules = List.reverse(above)
+/// Resolve an exact name once. Keep the matched declarations for callers that need the source.
+let itemAtPath(
+  branchId: Uuid,
+  path: List<String>)
+  : Option<(Reference * LanguageTools.ProgramTypes.Search.SearchResults)> =
+  match List.splitLast(path) with
+  | None -> None
+  | Some((modules, name)) ->
     let found = Packages.Query.searchExactMatch(branchId, modules, name)
     let kind =
       if Bool.not(List.isEmpty(found.fns)) then
@@ -43,13 +45,20 @@ let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
         "test"
       else if Bool.not(List.isEmpty(found.secrets)) then
         "secret"
+      else if Bool.not(List.isEmpty(found.impls)) then
+        "impl"
       else
         ""
 
     if kind == "" then
       None
     else
-      Some(Reference { modules = modules, name = name, kind = kind })
+      Some((Reference { modules = modules, name = name, kind = kind }, found))
+
+
+/// The item at exactly <param path>, including individual tests and implementations.
+let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
+  itemAtPath(branchId, path) |> Option.map(Tuple2.first)
 
 
 let panelStacked(width: PanelWidth, cols: Int64): Bool =
@@ -84,7 +93,7 @@ let tabRegion(body: Cli.UI.Layout.Region, text: String): Cli.UI.Layout.Region =
 /// Body region at the current terminal size.
 let bodyRegionNow(): Cli.UI.Layout.Region =
   let (w, h) = Terminal.getSize()
-  onboardingRegion(Cli.Tui.Size { width = w, height = h })
+  screenRegion(Cli.Tui.Size { width = w, height = h })
 
 
 /// Draw a tab for a folded pane or available traces.

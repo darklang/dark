@@ -42,12 +42,12 @@ let nextAfter(state: State, offered: Option<NextStep>, typed: String): State =
       Some(NextStep { line = was.retry, why = "Run it again, now that it's allowed", retry = "" })
     | _ -> None
 
-  withWorkspace(state, { state.onboarding.workspace with next = next })
+  withWorkspace(state, { state.workspace with next = next })
 
 
 /// <param state> as a line is submitted: the offer and the last failure go.
 let nextCleared(state: State): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   withWorkspace(
     { state with repl = { state.repl with failed = None } },
     { workspace with next = None })

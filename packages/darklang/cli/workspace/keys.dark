@@ -21,7 +21,7 @@ let handleKey(
     else
       { state with messageKind = MessageKind.Succeeded, message = "" }
 
-  match handleOnboardingKey(state, key, modifiers, keyChar) with
+  match handlePromptKey(state, key, modifiers, keyChar) with
   // Refresh completions after any change to the prompt.
   | Continue(after) -> Step.Continue(withCompletions(state, afterConfirm(state, after)))
   | other -> other

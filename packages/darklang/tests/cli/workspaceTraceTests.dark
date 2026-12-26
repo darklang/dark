@@ -55,13 +55,13 @@ test traceDetailActions =
 
   let listed =
     Cli.Workspace.traceFromList(
-      { kept with onboarding = { kept.onboarding with log = notes } },
+      { kept with prompt = { kept.prompt with log = notes } },
       Cli.Workspace.Reference
         { modules = [ "Me", "Shop" ], name = "total", kind = "fn" },
       0)
 
   let header(s: Cli.Workspace.State): String =
-    let body = Cli.Workspace.bodyArea(s, Cli.Workspace.onboardingRegion(size))
+    let body = Cli.Workspace.bodyArea(s, Cli.Workspace.screenRegion(size))
     plainRows(s, size)
     |> List.getAt(body.top)
     |> Option.withDefault("")
@@ -132,16 +132,16 @@ test traceDetailActions =
       Cli.Packages.TestFromTrace.suggestedName(Some("Me.Shop.total"), run.id)
       |> Test.equal("Me.Shop.Tests.totalFromTrace01234567")
 
-      (match edited.onboarding.workspace.dialog with
+      (match edited.workspace.dialog with
        | Some(AddTraceTest(draft)) -> Some((draft.name.text, draft.body))
        | _ -> None)
       |> Test.equal(
         Some(
           ("Me.Tests.fromTrace01234567y", "(1 + 2) |> Stdlib.Test.equal(3)")))
 
-      cancel.onboarding.workspace.dialog |> Test.equal(None)
+      cancel.workspace.dialog |> Test.equal(None)
 
-      cancel.onboarding.workspace.help |> Test.equal(Some(page)) ])
+      cancel.workspace.help |> Test.equal(Some(page)) ])
 
 
 /// Save against the same code, a changed answer or a changed return type.
@@ -206,7 +206,7 @@ let saveTraceDraft(id: String, expected: String): Test.Result =
 
     let app = Cli.Workspace.classicState(state)
     let prepared =
-      match preview.onboarding.workspace.dialog with
+      match preview.workspace.dialog with
       | Some(AddTraceTest(draft)) ->
         Cli.Packages.TestFromTrace.prepare(app, id, draft.name.text)
       | _ -> Error("expected a preview")
@@ -228,7 +228,7 @@ let saveTraceDraft(id: String, expected: String): Test.Result =
 
     // Another save took this name while the dialog was open.
     let refused =
-      match preview.onboarding.workspace.dialog with
+      match preview.workspace.dialog with
       | Some(AddTraceTest(draft)) ->
         Cli.Workspace.saveTraceTest(state, draft, draft.name.text)
       | _ -> state
@@ -247,18 +247,18 @@ let saveTraceDraft(id: String, expected: String): Test.Result =
 
     Test.all(
       [ stale
-        saved.onboarding.workspace.dialog |> Test.equal(None)
+        saved.workspace.dialog |> Test.equal(None)
         saved.messageKind |> Test.equal(kind)
         Test.expect(String.contains(saved.message, expected), saved.message)
 
         Test.expect(
-          Bool.not(success) || saved.onboarding.log == state.onboarding.log,
+          Bool.not(success) || saved.prompt.log == state.prompt.log,
           "quiet success")
 
         Cli.Packages.TestFromTrace.savedTests(state.branchId, run.id)
         |> Test.equal([ name ])
 
-        match refused.onboarding.workspace.dialog with
+        match refused.workspace.dialog with
         | Some(AddTraceTest(draft)) ->
           Test.expect(
             draft.name.text == name
@@ -313,7 +313,7 @@ test traceTestDialogs =
     dialog: Cli.Workspace.Dialog,
     size: Cli.Tui.Size)
     : (Int64 * Int64 * Int64) =
-    let region = Cli.Workspace.onboardingRegion(size)
+    let region = Cli.Workspace.screenRegion(size)
     let spans = Cli.Workspace.renderDialog(dialog, region)
     List.head(spans)
     |> Option.map(fun span -> (span.col, span.row, span.width))
@@ -323,7 +323,7 @@ test traceTestDialogs =
     String.join(plainRows(s, small), "\n")
 
   let narrow = Cli.Tui.Size { width = 32, height = 12 }
-  let region = Cli.Workspace.onboardingRegion(narrow)
+  let region = Cli.Workspace.screenRegion(narrow)
   let (box, lines) = Cli.Workspace.traceTestLayout(saved, region)
   let rows = List.map(lines, fun line -> Cli.Tui.Text.stripSgr(line.text))
   let buttonRows =
@@ -366,18 +366,17 @@ test traceTestDialogs =
       List.all(rows, fun line -> String.displayWidth(line) <= box.cols - 4)
       |> Test.equal(true)
 
-      (clickButton("add another")).onboarding.workspace.dialog
-      |> Test.equal(Some(add))
+      (clickButton("add another")).workspace.dialog |> Test.equal(Some(add))
 
-      (clickButton("cancel")).onboarding.workspace.dialog |> Test.equal(None)
+      (clickButton("cancel")).workspace.dialog |> Test.equal(None)
 
-      (clickText(chosen, small, "cancel", 2)).onboarding.workspace.dialog
+      (clickText(chosen, small, "cancel", 2)).workspace.dialog
       |> Test.equal(None)
 
       String.contains(text(invalid), "Give the test a name.")
       |> Test.equal(true)
 
-      (clickText(invalid, small, "cancel", 2)).onboarding.workspace.dialog
+      (clickText(invalid, small, "cancel", 2)).workspace.dialog
       |> Test.equal(None) ])
 
 
@@ -410,7 +409,7 @@ test traceTestDetectsExistingBody =
 
   let name = "Darklang.Stdlib.List.Tests.singleton"
   Test.all(
-    [ (match shown.onboarding.workspace.dialog with
+    [ (match shown.workspace.dialog with
        | Some(SavedTraceTests(p)) ->
          List.contains(p.names, name)
          && Cli.Workspace.dialogTitle(Cli.Workspace.Dialog.SavedTraceTests(p))
@@ -418,12 +417,12 @@ test traceTestDetectsExistingBody =
        | _ -> false)
       |> Test.equal(true)
 
-      (match another.onboarding.workspace.dialog with
+      (match another.workspace.dialog with
        | Some(AddTraceTest(d)) -> List.contains(d.shownTestNames, name)
        | _ -> false)
       |> Test.equal(true)
 
-      another.onboarding.log |> Test.equal(state.onboarding.log) ])
+      another.prompt.log |> Test.equal(state.prompt.log) ])
 
 
 test traceTestPreviewKeepsSourceLines =
@@ -459,7 +458,7 @@ let confirmChangedDraft(id: String): Test.Result =
       Cli.Workspace.askDialog(state, Cli.Workspace.Dialog.AddTraceTest(draft)))
 
   let before = Cli.Packages.TestFromTrace.savedTests(state.branchId, id)
-  match first.onboarding.workspace.dialog with
+  match first.workspace.dialog with
   | Some(AddTraceTest(next)) ->
     let confirmed = enter(first)
     Test.all(
@@ -473,7 +472,7 @@ let confirmChangedDraft(id: String): Test.Result =
         Test.expect(String.contains(next.error, "trace changed"), next.error)
         next.scroll |> Test.equal(None)
 
-        confirmed.onboarding.workspace.dialog |> Test.equal(None)
+        confirmed.workspace.dialog |> Test.equal(None)
 
         confirmed.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
 
@@ -526,7 +525,7 @@ test savedPreviewUsesRenamedBinding = Cli.Tests.Traces.withTraces(fun i ->
         run([ "fn", first, "(n: Int64): Int64 = n * 6542" ]) ])
 
   let code =
-    "match (Darklang.Cli.Workspace.showSavedTraceTests(Darklang.Cli.Tests.Workspace.workspaceState(), \"123\", [], [\"Me.Preview.Tests.second\"], None)).onboarding.workspace.dialog with\n"
+    "match (Darklang.Cli.Workspace.showSavedTraceTests(Darklang.Cli.Tests.Workspace.workspaceState(), \"123\", [], [\"Me.Preview.Tests.second\"], None)).workspace.dialog with\n"
     + "| Some(SavedTraceTests(p)) -> p.body\n| _ -> \"missing\""
 
   let out = Instance.said(i, [ "eval", code ])
@@ -552,7 +551,7 @@ test traceTestSmallPreviewShowsChangedAnswer =
           "The trace changed. Review the new test and press Enter to save." }
 
   let region =
-    Cli.Workspace.onboardingRegion(Cli.Tui.Size { width = 56, height = 12 })
+    Cli.Workspace.screenRegion(Cli.Tui.Size { width = 56, height = 12 })
 
   let dialog = Cli.Workspace.Dialog.AddTraceTest(draft)
   let (_, lines) = Cli.Workspace.traceTestLayout(dialog, region)
@@ -600,7 +599,7 @@ test requestCredentialsNeverReachPreview =
 
   let next = Cli.Workspace.previewTraceTest(state, run)
   Test.all(
-    [ next.onboarding.workspace.dialog |> Test.equal(None)
+    [ next.workspace.dialog |> Test.equal(None)
       next.messageKind |> Test.equal(Cli.Workspace.MessageKind.Refused)
       String.contains(next.message, "credential") |> Test.equal(true)
       String.contains(next.message, "private-example") |> Test.equal(false) ])

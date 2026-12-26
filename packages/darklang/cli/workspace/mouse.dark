@@ -35,13 +35,8 @@ let handleMouse(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64): Step =
 
 /// Once a divider is pressed, it gets every event until release, even if the pointer moves off it.
 let mouseAtSize(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: Cli.Tui.Size): Step =
-  let whole = onboardingRegion(size)
-  let body =
-    if Option.isSome(state.onboarding.workspace.review) then
-      whole
-    else
-      bodyArea(state, whole)
-
+  let whole = screenRegion(size)
+  let body = if Option.isSome(state.workspace.review) then whole else bodyArea(state, whole)
   match ev.button, state.resizing with
   | _ when frameTooSmall(size) -> Step.Continue({ state with resizing = None, hovering = None })
   // No button is held during a move, so a drag still open lost its release outside the window.
@@ -79,4 +74,4 @@ let mouseInPane(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: C
   if Option.isSome(selected) then
     Option.withDefault(selected, Step.Continue(state))
   else
-    handleOnboardingMouse(state, ev, notches, size)
+    handlePromptMouse(state, ev, notches, size)

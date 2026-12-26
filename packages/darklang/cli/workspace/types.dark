@@ -35,7 +35,7 @@ type Lens =
 /// starts where the workspace left off. EVERY switch goes through here.
 let onBranch(state: State, branchId: Uuid): State =
   let _ = SCM.PackageOps.selectBranch(branchId)
-  { state with branchId = branchId }
+  searchInvalidated({ state with branchId = branchId })
 
 
 /// The two tabs in the workspace's left column.
@@ -166,9 +166,8 @@ type Peek =
 
     scroll: Int64
 
-    /// Compare this short trace ID with the newest run to detect when the page needs
-    /// a refresh. Leave it empty if there is no run.
-    newestRun: String
+    /// Short IDs in navigation order for a function or a trace opened from a grouped list.
+    runIds: List<String>
 
     /// Display line and full ID of each selectable trace, in keyboard order.
     traceRows: List<(Int64 * String)>
@@ -189,7 +188,7 @@ let newPage(modules: List<String>, name: String, kind: String, lines: List<Panel
       find = None
       footer = None
       scroll = 0
-      newestRun = ""
+      runIds = []
       traceRows = []
       trace = None
       picked = 0 }
@@ -250,8 +249,8 @@ type TreeRow =
     change: Change }
 
 
-/// Package tree shared by the prompt modes.
-type OnboardTree =
+/// The workspace package tree.
+type PackageTree =
   { /// Whether the package column is open.
     shown: Bool
 
@@ -342,7 +341,7 @@ type AiRun =
     item: Int64 }
 
 
-/// The checklist tab's menu (`guide.dark`).
+/// Progress and selection in the tour checklist.
 type TourMenu =
   { /// Index of the selected suggestion in `tourItems`.
     selected: Int64
@@ -357,8 +356,14 @@ type TourMenu =
     topics: List<String> }
 
 
-/// Prompt state shared by the tour, guide, agent and the workspace.
-type Onboarding =
+/// Only the tour needs the checklist and its agent session.
+type TourState =
+  { menu: TourMenu
+    ai: AiRun }
+
+
+/// The command line and output shared by the workspace and tour.
+type PromptState =
   { /// Styled prompt input and output, oldest first.
     log: List<String>
 
@@ -372,17 +377,6 @@ type Onboarding =
     /// the command can run without taking over the terminal.
     confirm: String
 
-    focus: PaneFocus
-
-    tree: OnboardTree
-
-    /// The checklist replaces the package tree and supplies the prompt's suggestion.
-    byMenu: Bool
-
-    menu: TourMenu
-
-    workspace: WorkspaceState
-
     /// Address of the background server started from a prompt tab, or "" if none is running.
     serving: String
 
@@ -391,9 +385,7 @@ type Onboarding =
 
     /// Scrollback saved by tab. Switching tabs saves the current `log` and restores the
     /// destination's.
-    logs: List<(Ux * List<String>)>
-
-    ai: AiRun }
+    logs: List<(Ux * List<String>)> }
 
 
 /// The kind of declaration the form creates.
@@ -473,7 +465,7 @@ type EditSession =
   { /// Fully qualified item name.
     name: String
 
-    /// Item kind expected by `saveEditing` (fn, type or value).
+    /// Item kind expected by `saveEditing`.
     kind: String
 
     /// Destination module path, including the owner.
@@ -741,9 +733,13 @@ type SettingsLocation =
 
 type SettingsMode =
   | Browse
+
   | Find
+
   | EditValue(Cli.UI.TextField.State, ValueSelection)
-  | ConfirmSet
+
+  /// The recording change displayed when the permission review opened.
+  | ConfirmSet(List<String>)
 
 
 type ValueSelection =
@@ -878,10 +874,9 @@ type ScratchPad =
     scroll: Int64 }
 
 
-/// The workspace-specific state alongside the shared prompt and tree.
+/// State retained while the tour is open.
 type WorkspaceState =
-  { /// Enable prompt completions while WorkspaceState is active.
-    on: Bool
+  { tree: PackageTree
 
     layout: ScreenLayout
 
@@ -951,6 +946,9 @@ type WorkspaceState =
     left: LeftTab
 
     lens: Lens
+
+    /// The displayed rows, including the new-branch action. Selection uses this same snapshot.
+    branches: List<BranchChoice>
 
     /// Selected branch in the branches tab.
     branchAt: Int64
@@ -1157,7 +1155,13 @@ type State =
     /// The workspace, or the tour.
     ux: Ux
 
-    onboarding: Onboarding
+    workspace: WorkspaceState
+
+    tour: TourState
+
+    prompt: PromptState
+
+    focus: PaneFocus
 
     /// Text being selected with the mouse, or just copied (`select.dark`).
     selection: Option<Selection>

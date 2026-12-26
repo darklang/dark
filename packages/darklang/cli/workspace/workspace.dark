@@ -1,6 +1,6 @@
 module Darklang.Cli.Workspace
 
-// The workspace shares the prompt and package tree with the guided modes. Ctrl+F focuses search,
+// The workspace shares its prompt with the tour. Ctrl+F focuses search,
 // Ctrl+P reaches the tree, and the right panel shows items and traces.
 
 val hitsShown = 8
@@ -14,7 +14,7 @@ val completionsKept = 60
 
 let emptyWorkspace(): WorkspaceState =
   WorkspaceState
-    { on = false
+    { tree = PackageTree { shown = false, toggled = [], rows = [], selected = 0, top = 0 }
       layout = ScreenLayout.Classic
       scratch = ScratchPad { buf = Cli.UI.Editor.emptyBuf(), last = None, scroll = 0 }
       splashPick = 0
@@ -41,6 +41,7 @@ let emptyWorkspace(): WorkspaceState =
       reviewed = []
       left = LeftTab.PackagesTab
       lens = Lens.WholeTree
+      branches = []
       branchAt = 0
       palette = None
       edit = None
@@ -65,19 +66,17 @@ let historyLine(workspace: WorkspaceState, back: Int64): Option<String> =
 /// Navigate history without wrapping. Moving past the newest entry restores the unfinished
 /// line.
 let historyRecalled(state: State, by: Int64): State =
-  let o = state.onboarding
-  let workspace = o.workspace
+  let prompt = state.prompt
+  let workspace = state.workspace
   let to = max(0, min(List.length(workspace.history), workspace.historyAt + by))
   if to == workspace.historyAt then
     state
   else
-    let draft = if workspace.historyAt == 0 then o.field.text else workspace.draft
+    let draft = if workspace.historyAt == 0 then prompt.field.text else workspace.draft
     let line = if to == 0 then draft else Option.withDefault(historyLine(workspace, to), "")
     { state with
-        onboarding =
-          { o with
-              field = Cli.UI.TextField.fromText(line)
-              workspace = { workspace with historyAt = to, draft = draft, completions = [] } } }
+        prompt = { prompt with field = Cli.UI.TextField.fromText(line) }
+        workspace = { workspace with historyAt = to, draft = draft, completions = [] } }
 
 
 /// Full-width search needs two extra rows below the header.
@@ -100,10 +99,10 @@ let searchRow(region: Cli.UI.Layout.Region): Int64 =
 
 
 let withWorkspace(state: State, workspace: WorkspaceState): State =
-  let next = { state with onboarding = { state.onboarding with workspace = workspace } }
+  let next = { state with workspace = workspace }
   let lostPage =
     Option.isNone(workspace.help)
-    && (Option.isSome(state.onboarding.workspace.help) || Bool.not(panelUp(next)))
+    && (Option.isSome(state.workspace.help) || Bool.not(panelUp(next)))
 
   if rightHasFocus(state) && lostPage then
     focusPane(next, PaneFocus.Prompt)
@@ -112,42 +111,43 @@ let withWorkspace(state: State, workspace: WorkspaceState): State =
 
 
 let treeHasFocus(state: State): Bool =
-  state.onboarding.focus == PaneFocus.Tree
+  state.focus == PaneFocus.Tree
 
 
 let rightHasFocus(state: State): Bool =
-  state.onboarding.focus == PaneFocus.RightPane
+  state.focus == PaneFocus.RightPane
 
 
 let formHasFocus(state: State): Bool =
-  Option.isSome(state.onboarding.workspace.form) && Bool.not(rightHasFocus(state))
+  Option.isSome(state.workspace.form) && Bool.not(rightHasFocus(state))
 
 
 /// The tree can appear on focus, so check its layout with focus already applied.
 let focusTreeAtSize(state: State, size: Cli.Tui.Size): State =
-  let o = state.onboarding
-  let next = { state with onboarding = { o with focus = PaneFocus.Tree } }
-  let body = bodyArea(next, onboardingRegion(size))
-  match onboardingPanes(next, body) with
+  let next = { state with focus = PaneFocus.Tree }
+  let body = bodyArea(next, screenRegion(size))
+  match paneRegions(next, body) with
   | Some(region), _ when region.rows > 0 && Bool.not(frameTooSmall(size)) ->
-    let tree = { o.tree with top = treeFirst(o.tree, region.rows) }
-    { next with onboarding = { next.onboarding with tree = tree } }
+    match state.ux with
+    | Tour -> next
+    | Workspace ->
+      let tree = { state.workspace.tree with top = treeFirst(state.workspace.tree, region.rows) }
+      { next with workspace = { next.workspace with tree = tree } }
   | _ -> state
 
 
 let focusPane(state: State, focus: PaneFocus): State =
   match focus with
   | Tree -> focusTreeAtSize(state, Cli.Tui.TerminalSession.currentSize())
-  | RightPane when Option.isNone(state.onboarding.workspace.help) && Bool.not(panelUp(state)) ->
-    state
-  | _ -> { state with onboarding = { state.onboarding with focus = focus } }
+  | RightPane when Option.isNone(state.workspace.help) && Bool.not(panelUp(state)) -> state
+  | _ -> { state with focus = focus }
 
 
 // ── the panel on the right ──
 
 /// Save the active page's current scroll position in the tab list.
 let panelTabs(state: State): List<Peek> =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   match state.peek with
   | Some(live) ->
     workspace.tabs |> List.indexedMap(fun(i, tab) -> if i == workspace.tabAt then live else tab)
@@ -159,7 +159,7 @@ let tabShown(state: State, tabs: List<Peek>, at: Int64): State =
   let index = max(0, min(List.length(tabs) - 1, at))
   withWorkspace(
     { state with peek = List.getAt(tabs, index) },
-    { state.onboarding.workspace with tabs = tabs, tabAt = index, folded = false })
+    { state.workspace with tabs = tabs, tabAt = index, folded = false })
 
 
 /// An escape sequence as the wrap reads one: the escape character, then everything up to and
@@ -331,7 +331,7 @@ type PanelView =
 
 /// Keep the tab open while a form needs its space. Resizing can make room for both.
 let panelView(state: State, cols: Int64): PanelView =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   if
     state.ux != Ux.Workspace
     || Option.isSome(w.edit)
@@ -361,7 +361,7 @@ type PaneLayout =
 
 /// A full-width page shares the screen with the pane taking input.
 let paneLayout(state: State, cols: Int64): PaneLayout =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   if
     Bool.not(panelStacked(w.panelWidth, cols))
     || Option.isSome(w.settings)
@@ -377,7 +377,7 @@ let paneLayout(state: State, cols: Int64): PaneLayout =
 
 /// Keep the input on the last row, with room for the completion list just above it.
 let dockedPrompt(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  let count = List.length(state.onboarding.workspace.completions)
+  let count = List.length(state.workspace.completions)
   let choices = if rightHasFocus(state) then 0 else min(count, completionsShown + 1)
   let rows = min(max(0, body.rows - 1), 1 + choices)
   { paneContent(body) with top = body.top + body.rows - rows, rows = rows }
@@ -388,14 +388,14 @@ let panelBody(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
   | Columns -> body
   | PanelAbovePrompt -> { body with rows = body.rows - (dockedPrompt(state, body)).rows }
   | PanelBesideTree ->
-    match onboardingPanes(state, body) with
+    match paneRegions(state, body) with
     | Some(_), inner -> { body with left = inner.left - 1, cols = inner.cols + 2 }
     | None, _ -> body
 
 
 /// The panel's region at its current width (see `PanelWidth`).
 let panelRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  let region = peekRegionAt(panelBody(state, body), state.onboarding.workspace.panelWidth)
+  let region = peekRegionAt(panelBody(state, body), state.workspace.panelWidth)
   let (_, cols) = sideWidths(state, body.cols)
   if cols == 0 then
     region
@@ -476,7 +476,7 @@ let panelScrolled(state: State, peek: Peek, rows: Int64): State =
 
 /// Set the panel to <param width>, keeping the active page's scroll inside its re-wrapped rows.
 let panelWidened(state: State, width: PanelWidth): State =
-  let resized = withWorkspace(state, { state.onboarding.workspace with panelWidth = width })
+  let resized = withWorkspace(state, { state.workspace with panelWidth = width })
   match resized.peek with
   | Some(peek) -> panelScrolled(resized, peek, 0)
   | None -> resized
@@ -497,7 +497,7 @@ let panelOpened(state: State, peek: Peek): State =
 
 /// Close the active tab and select its next neighbor, falling back to the previous tab.
 let panelClosed(state: State): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let tabs =
     panelTabs(state)
     |> List.indexedMap(fun(i, tab) -> (i, tab))
@@ -509,7 +509,7 @@ let panelClosed(state: State): State =
 
 /// Close tab <param at> even if it is in the background.
 let tabClosed(state: State, at: Int64): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   if at == workspace.tabAt then
     panelClosed(state)
   else
@@ -529,7 +529,7 @@ let tabStepped(state: State, by: Int64): State =
   if count < 2 then
     state
   else
-    let to = state.onboarding.workspace.tabAt + by
+    let to = state.workspace.tabAt + by
     tabShown(
       state,
       tabs,
@@ -672,7 +672,7 @@ let runsOf(state: State, ref: Reference): List<Tracing.Trace> =
 
 /// ID of the trace supplying values on this function page, if any.
 let valuesRun(state: State, ref: Reference): Option<String> =
-  match state.onboarding.workspace.valuesFrom with
+  match state.workspace.valuesFrom with
   | Some(v) when v.fn == refName(ref) -> Some(v.trace)
   | _ -> None
 
@@ -1012,7 +1012,7 @@ let panelOpening(state: State): State =
   else
     withWorkspace(
       { state with peek = Some(newPage([], "", "", [])) },
-      { state.onboarding.workspace with folded = false })
+      { state.workspace with folded = false })
 
 
 /// List recent runs with the selected one highlighted. Clicking a trace ID shows
@@ -1152,7 +1152,7 @@ let runsTick(state: State): State =
 /// Short ID of the newest run on the active page, if any.
 let frontRun(state: State): Option<String> =
   match state.peek with
-  | Some(peek) when panelUp(state) && peek.newestRun != "" -> Some(peek.newestRun)
+  | Some(peek) when panelUp(state) && Bool.not(List.isEmpty(peek.runIds)) -> List.head(peek.runIds)
   | Some(peek) when panelUp(state) ->
     peek.lines
     |> List.filterMap(fun l -> traceIn(l.text))
@@ -1183,7 +1183,7 @@ let showItem(state: State, ref: Reference): State =
 
   let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
   let cols = panelTextCols(state)
-  let beside = runsBeside(state.onboarding.workspace.panelWidth, runs, cols)
+  let beside = runsBeside(state.workspace.panelWidth, runs, cols)
   let leftCols = min(46, max(30, cols / 3))
   let width = if beside then cols - leftCols - 3 else cols
   let page = itemPageFor(state, ref, values, width)
@@ -1207,11 +1207,6 @@ let showItem(state: State, ref: Reference): State =
       body
 
   // Remember the newest run so polling can detect new traces.
-  let newest =
-    List.head(runs)
-    |> Option.map(fun t -> Text.shortIdText(t.id))
-    |> Option.withDefault("")
-
   let styled =
     lines
     |> List.map(fun l ->
@@ -1220,7 +1215,7 @@ let showItem(state: State, ref: Reference): State =
   panelOpened(
     { state with messageKind = MessageKind.Succeeded, message = "" },
     { newPage(ref.modules, ref.name, ref.kind, styled) with
-        newestRun = newest
+        runIds = List.map(runs, fun t -> Text.shortIdText(t.id))
         expandedReferences = expanded
         footer = if List.isEmpty(buttons) then None else Some(PanelFooter.Buttons(buttons)) })
 
@@ -1358,14 +1353,14 @@ let testRunText(run: TestRun, now: Int64): String =
 /// Refresh the tab that started the run if it's still open. Keep the current tab in front.
 let testedPageRebuilt(state: State, ref: Reference): State =
   let tabs = panelTabs(state)
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   match tabIndex(tabs, ref.modules, ref.name, ref.kind) with
   | None -> state
   | Some(at) when at == workspace.tabAt && panelUp(state) -> frontRebuilt(state)
   | Some(at) ->
     let rebuilt = frontRebuilt(tabShown(state, tabs, at))
     let back = tabShown(rebuilt, panelTabs(rebuilt), workspace.tabAt)
-    withWorkspace(back, { back.onboarding.workspace with folded = workspace.folded })
+    withWorkspace(back, { back.workspace with folded = workspace.folded })
 
 
 /// Update the page or review that started the run and show the totals in the footer.
@@ -1470,14 +1465,14 @@ let valuesShown(state: State, traceId: Option<String>): State =
   | None -> state
   | Some(ref) ->
     let from = traceId |> Option.map(fun id -> RunValues { fn = refName(ref), trace = id })
-    frontRebuilt(withWorkspace(state, { state.onboarding.workspace with valuesFrom = from }))
+    frontRebuilt(withWorkspace(state, { state.workspace with valuesFrom = from }))
 
 
 /// Cycle through recorded values from newest to oldest. Return None when there
 /// are no runs to show.
 let valuesStepped(state: State): Option<State> =
   match frontRef(state) with
-  | Some(ref) when Option.isNone(state.onboarding.workspace.help) ->
+  | Some(ref) when Option.isNone(state.workspace.help) ->
     let runs = runsOf(state, ref)
     let at =
       valuesRun(state, ref)
@@ -1505,7 +1500,7 @@ let runPicked(state: State, short: String): Option<State> =
   match frontRef(state) with
   | Some(ref) ->
     let runs = runsOf(state, ref)
-    if runsBeside(state.onboarding.workspace.panelWidth, runs, panelTextCols(state)) then
+    if runsBeside(state.workspace.panelWidth, runs, panelTextCols(state)) then
       runs
       |> List.findFirst(fun t -> Text.shortIdText(t.id) == short)
       |> Option.map(fun t -> valuesShown(state, Some(t.id)))
@@ -1535,7 +1530,7 @@ let showOverlay(state: State, name: String, kind: String, lines: List<String>): 
 
 
 let showOverlayPage(state: State, page: Peek): State =
-  let shown = withWorkspace(state, { state.onboarding.workspace with help = Some(page) })
+  let shown = withWorkspace(state, { state.workspace with help = Some(page) })
   focusPane(shown, PaneFocus.RightPane)
 
 
@@ -1555,7 +1550,7 @@ let showHelp(state: State, about: List<String>): State =
 
 /// Clear the output and keep any unfinished input.
 let outputCleared(state: State): State =
-  { state with onboarding = { state.onboarding with log = [], scroll = 0 } }
+  { state with prompt = { state.prompt with log = [], scroll = 0 } }
 
 
 /// Keyboard reference grouped by screen for the keys command.
@@ -1632,16 +1627,14 @@ let showKeys(state: State): State =
 
 
 let helpClosed(state: State): State =
-  withWorkspace(state, { state.onboarding.workspace with help = None })
+  withWorkspace(state, { state.workspace with help = None })
 
 
 let helpScrolled(state: State, rows: Int64): State =
-  match state.onboarding.workspace.help with
+  match state.workspace.help with
   | Some(help) ->
     let scroll = panelScroll(help.scroll, List.length(panelPage(state, help)), rows)
-    withWorkspace(
-      state,
-      { state.onboarding.workspace with help = Some({ help with scroll = scroll }) })
+    withWorkspace(state, { state.workspace with help = Some({ help with scroll = scroll }) })
   | None -> state
 
 
@@ -1663,11 +1656,9 @@ let helpIcon(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
 /// back to traces in scrollback.
 let traceList(state: State): List<String> =
   let listed =
-    // Opened from the trace list: move in the list's order, so "2 of 3" is its second row.
-    match runsBehind(state), frontRef(state) with
-    | Some((ref, _)), _ ->
-      runsListRows(state, ref) |> List.filterMap(fun((_, id)) -> Option.map(id, Text.shortIdText))
-    | None, Some(ref) -> runsOf(state, ref) |> List.map(fun t -> Text.shortIdText(t.id))
+    match runsBehind(state), state.workspace.help, state.peek with
+    | Some(_), Some(detail), _ -> detail.runIds
+    | _, _, Some(page) when panelUp(state) -> page.runIds
     | _ -> []
 
   let onPage =
@@ -1680,11 +1671,11 @@ let traceList(state: State): List<String> =
     runs
   else
     let left =
-      state.onboarding.log
+      state.prompt.log
       |> List.filterMap(fun l -> traceIn(l))
       |> List.reverse
 
-    let last = state.onboarding.workspace.lastTrace
+    let last = state.workspace.lastTrace
     if Bool.not(List.isEmpty(left)) then
       left
     else if last == "" then
@@ -1697,16 +1688,14 @@ let traceList(state: State): List<String> =
 let secretInFront(state: State): Option<String> =
   match state.peek with
   | Some(peek)
-    when peek.kind == "secret"
-         && panelUp(state)
-         && Option.isNone(state.onboarding.workspace.help) ->
+    when peek.kind == "secret" && panelUp(state) && Option.isNone(state.workspace.help) ->
     Some(String.join(List.append(peek.modules, peek.name), "."))
   | _ -> None
 
 
 /// <fn secretInFront>, when its page has keyboard focus.
 let secretShown(state: State): Option<String> =
-  if rightHasFocus(state) && Option.isNone(state.onboarding.workspace.help) then
+  if rightHasFocus(state) && Option.isNone(state.workspace.help) then
     secretInFront(state)
   else
     None
@@ -1714,7 +1703,7 @@ let secretShown(state: State): Option<String> =
 
 /// Short ID of the open trace, if any.
 let traceShown(state: State): Option<String> =
-  match state.onboarding.workspace.help with
+  match state.workspace.help with
   | Some(page) when page.kind == "trace" ->
     Some(String.dropFirst(page.name, String.length("trace ")))
   | _ -> None
@@ -1763,7 +1752,7 @@ let tracePlace(state: State): String =
 
 
 let traceDetailShown(state: State): Option<TraceDetail> =
-  state.onboarding.workspace.help |> Option.andThen(fun page -> page.trace)
+  state.workspace.help |> Option.andThen(fun page -> page.trace)
 
 
 let traceResuming(state: State, id: String): Bool =
@@ -1980,7 +1969,7 @@ let treeItemOpened(state: State, row: TreeRow): State =
   match row.kind with
   | "conflict" ->
     let opened = browserOpened(state, BrowserSection.Conflicts)
-    match opened.onboarding.workspace.browser with
+    match opened.workspace.browser with
     | Some(page) ->
       let at = List.findFirstIndex(page.rows, fun r ->
         let name = String.join(row.path, ".")
@@ -2116,21 +2105,19 @@ let panelRelaid(state: State): State =
 
 /// Resize the trace list while keeping the selection, scroll position and focus.
 let runsRelaid(state: State): State =
-  match runsPage(state), state.onboarding.workspace.help with
+  match runsPage(state), state.workspace.help with
   | Some((ref, at)), Some(was) ->
     let shown = showRuns(state, ref, at)
-    match shown.onboarding.workspace.help with
+    match shown.workspace.help with
     | Some(now) ->
-      withWorkspace(
-        state,
-        { shown.onboarding.workspace with help = Some({ now with scroll = was.scroll }) })
+      withWorkspace(state, { shown.workspace with help = Some({ now with scroll = was.scroll }) })
     | None -> state
   | _ -> state
 
 
 /// The function and selected index in the open trace list, if any.
 let runsPage(state: State): Option<(Reference * Int64)> =
-  match state.onboarding.workspace.help with
+  match state.workspace.help with
   | Some(page) when page.kind == "traces" ->
     List.splitLast(page.modules)
     |> Option.map(fun((modules, name)) ->
@@ -2140,7 +2127,7 @@ let runsPage(state: State): Option<(Reference * Int64)> =
 
 /// Look up the full trace ID by its index in the list of selectable runs.
 let runIdAt(state: State, at: Int64): Option<String> =
-  state.onboarding.workspace.help
+  state.workspace.help
   |> Option.andThen(fun page -> List.getAt(page.traceRows, at))
   |> Option.map(Tuple2.second)
 
@@ -2154,16 +2141,16 @@ let runOpened(state: State, ref: Reference, at: Int64): State =
 
 /// Preserve the link back to the list when moving between traces.
 let traceFromList(shown: State, ref: Reference, at: Int64): State =
-  match shown.onboarding.workspace.help with
+  match shown.workspace.help with
   | Some(page) ->
     let detail = { page with modules = List.append(ref.modules, ref.name), picked = at }
-    withWorkspace(shown, { shown.onboarding.workspace with help = Some(detail) })
+    withWorkspace(shown, { shown.workspace with help = Some(detail) })
   | None -> shown
 
 
 /// The function and selection to restore when closing a trace opened from a list.
 let runsBehind(state: State): Option<(Reference * Int64)> =
-  match state.onboarding.workspace.help with
+  match state.workspace.help with
   | Some(page) when page.kind == "trace" ->
     List.splitLast(page.modules)
     |> Option.map(fun((modules, name)) ->
@@ -2180,7 +2167,7 @@ let runsKey(
   keyChar: Option<String>)
   : Step =
   let move(to: Int64): Step =
-    match state.onboarding.workspace.help with
+    match state.workspace.help with
     | Some(page) -> Step.Continue(pickRun(state, page, to))
     | None -> Step.Continue(state)
 
@@ -2203,28 +2190,37 @@ let traceForPanel(state: State, traceId: String): Peek =
 
 /// Show the trace input, result and calls.
 let showTrace(state: State, traceId: String): State =
-  let shown = showOverlayPage(state, traceForPanel(state, traceId))
+  let page = traceForPanel(state, traceId)
+  // Keep the exact order the user saw, even if newer traces arrive while reading one.
+  let ids =
+    match state.workspace.help with
+    | Some(list) when list.kind == "traces" ->
+      list.traceRows |> List.map(fun((_, id)) -> Text.shortIdText(id))
+    | Some(detail) when detail.kind == "trace" -> detail.runIds
+    | _ -> []
+
+  let shown = showOverlayPage(state, { page with runIds = ids })
   match runsBehind(state) with
   | Some((ref, at)) -> traceFromList(shown, ref, at)
   | None -> shown
 
 
 let traceFocused(state: State): Bool =
-  match state.onboarding.workspace.help with
+  match state.workspace.help with
   | Some(page) -> page.kind == "trace" && rightHasFocus(state)
   | None -> false
 
 
 /// Is the overlay showing help?
 let helpIsUp(state: State): Bool =
-  match state.onboarding.workspace.help with
+  match state.workspace.help with
   | Some(page) -> page.kind == "help"
   | None -> false
 
 
 /// Scroll the active panel page, giving an overlay priority over the tab beneath it.
 let frontScrolled(state: State, rows: Int64): State =
-  if Option.isSome(state.onboarding.workspace.help) then
+  if Option.isSome(state.workspace.help) then
     helpScrolled(state, rows)
   else
     match state.peek with
@@ -2291,14 +2287,14 @@ let nameWithKind(name: String, kind: String, cols: Int64): String =
 
 
 let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   // Search results replace the tree and have their own selection.
   let filtered = columnFiltered(state)
   let tree =
     if filtered then
-      { state.onboarding.tree with rows = hitTreeRows(state), selected = workspace.hit }
+      { state.workspace.tree with rows = hitTreeRows(state), selected = workspace.hit }
     else
-      state.onboarding.tree
+      state.workspace.tree
 
   let focus = Cli.UI.Focus.fromBool(treeHasFocus(state) || filtered)
   let first = if filtered then hitsFirst(state, region.rows) else treeFirst(tree, region.rows)
@@ -2321,7 +2317,7 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
       branchLines(state, region)
     else if List.isEmpty(tree.rows) then
       let empty =
-        match state.onboarding.workspace.lens with
+        match state.workspace.lens with
         | WholeTree -> "no packages"
         | Changed -> "no changes"
 
@@ -2374,7 +2370,7 @@ type TabWindow =
 
 /// Lay out one continuous strip. Drawing and mouse clicks share the same clipped window.
 let tabWindow(state: State, cols: Int64): TabWindow =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let (slots, next, _) =
     panelTabs(state)
     |> List.fold(([], 0, 0), fun((slots, start, i), tab) ->
@@ -2450,7 +2446,7 @@ let tabStrip(state: State, cols: Int64): (String * String) =
     |> List.fold((left, "", window.left), fun((labels, rule, cursor), tab) ->
       let start = max(window.left, tab.start)
       let width = min(window.right, tab.end_) - start
-      let active = tab.index == state.onboarding.workspace.tabAt
+      let active = tab.index == state.workspace.tabAt
       let style =
         if active && rightHasFocus(state) then
           Cli.UI.Colors.bold + Cli.UI.Colors.purple
@@ -2510,12 +2506,12 @@ let tabClicked(state: State, cols: Int64, column: Int64): State =
 
 /// Fold or restore the panel without changing its tabs.
 let panelFolded(state: State, pane: Pane): State =
-  withWorkspace(state, { state.onboarding.workspace with folded = pane == Pane.PutAway })
+  withWorkspace(state, { state.workspace with folded = pane == Pane.PutAway })
 
 
 /// Is a tab open with the panel unfolded?
 let panelUp(state: State): Bool =
-  Option.isSome(state.peek) && Bool.not(state.onboarding.workspace.folded)
+  Option.isSome(state.peek) && Bool.not(state.workspace.folded)
 
 
 /// Label the folded handle with the active tab, the number of other tabs and the shortcut to
@@ -2627,6 +2623,15 @@ let bestMatch(pool: List<SearchHit>, text: String): List<SearchHit> =
   |> List.take(hitsShown)
 
 
+/// Discard results from a previous store snapshot. Keep an active query and rerun it on the next tick.
+let searchInvalidated(state: State): State =
+  let w = state.workspace
+  let cleared =
+    { w with pool = [], poolFor = "", hits = [], hit = 0, pending = columnFiltered(state) }
+
+  { state with workspace = cleared }
+
+
 /// Clear the current search but keep the cached results for the next query.
 let clearSearch(workspace: WorkspaceState): WorkspaceState =
   { workspace with search = Cli.UI.TextField.empty, hits = [], hit = 0, pending = false }
@@ -2637,14 +2642,18 @@ let clearSearch(workspace: WorkspaceState): WorkspaceState =
 let afterTyping(state: State, workspace: WorkspaceState): State =
   let text = String.trim(workspace.search.text)
   let lower = String.toLowercase(text)
-  let narrows =
-    workspace.poolFor != "" && String.startsWith(lower, String.toLowercase(workspace.poolFor))
-
+  let previous = String.toLowercase(workspace.poolFor)
+  let narrows = previous != "" && String.startsWith(lower, previous)
   if String.length(text) < 2 then
     withWorkspace(state, { workspace with hits = [], hit = 0, pending = false })
   else if narrows then
     let within =
-      workspace.pool |> List.filter(fun h -> String.contains(String.toLowercase(h.display), lower))
+      // An identical query still includes hits that matched only a description.
+      if lower == previous then
+        workspace.pool
+      else
+        workspace.pool
+        |> List.filter(fun h -> String.contains(String.toLowercase(h.display), lower))
 
     withWorkspace(
       state,
@@ -2667,7 +2676,7 @@ let builtinHits(text: String): List<SearchHit> =
 
 /// Run the pending query once after typing pauses.
 let searchTick(state: State): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   if Bool.not(state.ux == Ux.Workspace && workspace.pending) then
     state
   else
@@ -2685,14 +2694,14 @@ let searchTick(state: State): State =
 
 /// Move the selection without loading the item until the user chooses it.
 let hitMoved(state: State, by: Int64): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let hit = max(0, min(List.length(workspace.hits) - 1, workspace.hit + by))
   withWorkspace(state, { workspace with hit = hit })
 
 
 /// Open the selected result in the panel or insert its name at the cursor during an edit.
 let hitPicked(state: State): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let closed = withWorkspace(state, { clearSearch(workspace) with searching = false })
   match List.getAt(workspace.hits, workspace.hit), workspace.edit with
   | Some(found), Some(editing) ->
@@ -2711,7 +2720,7 @@ let hitPicked(state: State): State =
     let name = if joined then name else " " + name
     withWorkspace(
       closed,
-      { closed.onboarding.workspace with
+      { closed.workspace with
           edit =
             Some(
               { editing with
@@ -2724,9 +2733,9 @@ let hitPicked(state: State): State =
 
 /// Open the packages column when starting a search. Each search starts empty.
 let searchOpened(state: State): State =
-  let shown = if state.onboarding.tree.shown then state else treeShown(state, Pane.Open)
+  let shown = if state.workspace.tree.shown then state else treeShown(state, Pane.Open)
   focusPane(
-    withWorkspace(shown, { clearSearch(shown.onboarding.workspace) with searching = true }),
+    withWorkspace(shown, { clearSearch(shown.workspace) with searching = true }),
     PaneFocus.Prompt)
 
 
@@ -2735,7 +2744,7 @@ let searchColumn(state: State, body: Cli.UI.Layout.Region): Option<Cli.UI.Layout
   if state.ux != Ux.Workspace then
     None
   else
-    Tuple2.first(onboardingPanes(state, body))
+    Tuple2.first(paneRegions(state, body))
 
 
 /// Whether the search field appears above the package tabs.
@@ -2767,18 +2776,18 @@ let columnSearchRow(tree: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
 
 /// Replace the tree with results once the query is long enough to search.
 let columnFiltered(state: State): Bool =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   workspace.searching && String.length(String.trim(workspace.search.text)) >= 2
 
 
 /// The first visible result that keeps the selection on screen.
 let hitsFirst(state: State, rows: Int64): Int64 =
-  max(0, state.onboarding.workspace.hit - rows + 1)
+  max(0, state.workspace.hit - rows + 1)
 
 
 /// Put the item name first so it stays visible when the module path gets clipped.
 let hitTreeRows(state: State): List<TreeRow> =
-  state.onboarding.workspace.hits
+  state.workspace.hits
   |> List.map(fun h ->
     TreeRow
       { path = List.append(h.modules, h.name)
@@ -2806,7 +2815,7 @@ val searchFocusShade = "\e[48;5;237m\e[48;2;55;44;74m"
 
 /// Draw the search field with a margin on both sides. Show its shortcut until it has focus.
 let columnSearchLine(state: State, cols: Int64): String =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let width = max(10, cols - 2)
   let purple(text: String): String = Cli.UI.Colors.colorize(Cli.UI.Colors.purple, text)
   let (shade, content) =
@@ -2824,7 +2833,7 @@ let columnSearchLine(state: State, cols: Int64): String =
 /// Search bar across the top of <param body>.
 let searchBar(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
   // Leave the package column clear.
-  let (tree, inner) = onboardingPanes(state, body)
+  let (tree, inner) = paneRegions(state, body)
   let left =
     match tree with
     | Some(_) -> inner.left
@@ -2843,7 +2852,7 @@ let hitsRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
   Cli.UI.Layout.Region
     { top = bar.top + 1
       left = bar.left
-      rows = List.length(state.onboarding.workspace.hits)
+      rows = List.length(state.workspace.hits)
       cols = max(20, min(bar.cols, 72)) }
 
 
@@ -2864,7 +2873,7 @@ let renderTopIcons(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layo
       Cli.UI.Colors.dimText(" ? ")
 
   let gear =
-    if Option.isSome(state.onboarding.workspace.settings) then
+    if Option.isSome(state.workspace.settings) then
       Cli.UI.Colors.colorize(Cli.UI.Colors.purple + Cli.UI.Colors.bold, " ⚙ ")
     else
       Cli.UI.Colors.dimText(" ⚙ ")
@@ -2883,7 +2892,7 @@ let renderTopIcons(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layo
 
 /// Draw the top search bar and its results.
 let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let bar = searchBar(state, region)
   let mark =
     if workspace.searching then
@@ -3080,13 +3089,13 @@ let completionsFor(state: State, text: String): List<(String * String)> =
 
 /// Update completions after a key that may have changed the line.
 let withCompletions(before: State, after: State): State =
-  if after.ux != Ux.Workspace || after.onboarding.field.text == before.onboarding.field.text then
+  if after.ux != Ux.Workspace || after.prompt.field.text == before.prompt.field.text then
     after
   else
-    let workspace = after.onboarding.workspace
+    let workspace = after.workspace
     let recalled =
       workspace.historyAt > 0
-      && historyLine(workspace, workspace.historyAt) == Some(after.onboarding.field.text)
+      && historyLine(workspace, workspace.historyAt) == Some(after.prompt.field.text)
 
     if recalled then
       // Suppress completions on recalled lines so arrows keep navigating history.
@@ -3097,7 +3106,7 @@ let withCompletions(before: State, after: State): State =
         after,
         { workspace with
             historyAt = 0
-            completions = completionsFor(after, after.onboarding.field.text)
+            completions = completionsFor(after, after.prompt.field.text)
             completion = 0
             choosing = false })
 
@@ -3128,7 +3137,7 @@ let renderCompletions(
   inner: Cli.UI.Layout.Region,
   promptRow: Int64)
   : List<Cli.UI.Layout.Span> =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let count = List.length(workspace.completions)
   if count == 0 then
     []
@@ -3190,12 +3199,12 @@ let renderCompletions(
 /// Accept the current completion and immediately suggest the next part. A trailing dot opens
 /// the module's contents.
 let completionTaken(state: State): State =
-  let o = state.onboarding
-  match List.getAt(o.workspace.completions, o.workspace.completion) with
+  let prompt = state.prompt
+  match List.getAt(state.workspace.completions, state.workspace.completion) with
   | Some((line, _label)) ->
     withCompletions(
       state,
-      { state with onboarding = { o with field = Cli.UI.TextField.fromText(line) } })
+      { state with prompt = { prompt with field = Cli.UI.TextField.fromText(line) } })
   | None -> state
 
 
@@ -3224,7 +3233,7 @@ let traceIn(line: String): Option<String> =
 /// Run the prompt line and show a link below the result if a new trace appears.
 let runLine(state: State, line: String): Step =
   let before = newestTrace()
-  let was = state.onboarding.workspace
+  let was = state.workspace
   // Collapse consecutive duplicate history entries.
   let history =
     if List.last(was.history) == Some(line) then
@@ -3233,27 +3242,26 @@ let runLine(state: State, line: String): Step =
       List.append(was.history, line)
 
   let remembered = withWorkspace(state, { was with history = history, historyAt = 0, draft = "" })
-  match runOnboardingLine(remembered, line) with
+  match runPromptLine(remembered, line) with
   | Continue(ran) ->
-    let cleared =
-      withWorkspace(ran, { ran.onboarding.workspace with completions = [], completion = 0 })
-
+    let cleared = withWorkspace(ran, { ran.workspace with completions = [], completion = 0 })
     let after = newestTrace()
     match after with
     | Some(id) when after != before ->
       // Offer the trace without opening a page for every command.
-      let o = cleared.onboarding
+      let prompt = cleared.prompt
       let note = traceNoteLine(id)
       let log =
-        match List.reverse(o.log) with
+        match List.reverse(prompt.log) with
         | ["", ...above] -> List.reverse(List.concat([ "", note ], above))
-        | _ -> List.append(o.log, note)
+        | _ -> List.append(prompt.log, note)
 
       // Refresh the active function in case the command ran or changed it.
       Step.Continue(
         frontRebuilt(
           { cleared with
-              onboarding = { o with log = log, workspace = { o.workspace with lastTrace = id } } }))
+              prompt = { prompt with log = log }
+              workspace = { cleared.workspace with lastTrace = id } }))
     // Retain the previous trace when this line produced none.
     | _ -> Step.Continue(frontRebuilt(cleared))
   | other -> other
@@ -3263,8 +3271,8 @@ let runLine(state: State, line: String): Step =
 /// Return None for normal command dispatch.
 let runInPanel(state: State, line: String): Option<State> =
   let words = String.split(line, " ") |> List.filter(fun w -> w != "")
-  let o = state.onboarding
-  let was = o.workspace
+  let prompt = state.prompt
+  let was = state.workspace
   let history =
     if List.last(was.history) == Some(line) then
       was.history
@@ -3272,28 +3280,25 @@ let runInPanel(state: State, line: String): Option<State> =
       List.append(was.history, line)
 
   let entered =
-    onboardingLogged(
+    promptLogged(
       { state with
-          onboarding =
-            { o with
-                field = Cli.UI.TextField.empty
-                workspace =
-                  { was with history = history, historyAt = 0, draft = "", completions = [] } } },
+          prompt = { prompt with field = Cli.UI.TextField.empty }
+          workspace = { was with history = history, historyAt = 0, draft = "", completions = [] } },
       [ Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + line
         Cli.UI.Colors.dimText("  on the right · shift ↑↓ scroll it · esc folds it away")
         "" ])
 
   // Help closes with Esc while tabs fold.
   let helpEntered =
-    onboardingLogged(
-      { entered with onboarding = { entered.onboarding with log = o.log } },
+    promptLogged(
+      { entered with prompt = { entered.prompt with log = prompt.log } },
       [ Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + line
         Cli.UI.Colors.dimText("  help is open on the right · esc closes it")
         "" ])
 
   let browsing =
-    onboardingLogged(
-      { entered with onboarding = { entered.onboarding with log = o.log } },
+    promptLogged(
+      { entered with prompt = { entered.prompt with log = prompt.log } },
       [ "› " + line, "" ])
 
   match words with
@@ -3317,13 +3322,12 @@ let runInPanel(state: State, line: String): Option<State> =
   | ["help", ...about] -> Some(showHelp(helpEntered, about))
   | ["?"] -> Some(showKeys(helpEntered))
   | ["review"] ->
-    Some(reviewOpened({ entered with onboarding = { entered.onboarding with log = o.log } }))
+    Some(reviewOpened({ entered with prompt = { entered.prompt with log = prompt.log } }))
   // Send unsupported edits through the normal command handler.
-  | ["edit", name] when Option.isSome(editableAt(state, name)) ->
-    match editableAt(state, name) with
-    | Some(ref) ->
-      Some(editOpened({ entered with onboarding = { entered.onboarding with log = o.log } }, ref))
-    | None -> None
+  | ["edit", name] ->
+    editableAt(state, name)
+    |> Option.map(fun session ->
+      editOpened({ entered with prompt = { entered.prompt with log = prompt.log } }, session))
   | ["view", name] ->
     let path =
       match String.split(name, ".") |> List.filter(fun p -> p != "") with
@@ -3344,8 +3348,8 @@ let handleWorkspaceKeyRest(
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Option<Step> =
-  let o = state.onboarding
-  let workspace = o.workspace
+  let prompt = state.prompt
+  let workspace = state.workspace
   let continue(st: State): Option<Step> = Some(Step.Continue(st))
   if workspace.searching then
     match key with
@@ -3371,7 +3375,7 @@ let handleWorkspaceKeyRest(
     keyChar == Some("/")
     && Bool.not(modifiers.ctrl || modifiers.alt)
     && columnHasSearch(state)
-    && o.field.text == ""
+    && prompt.field.text == ""
     && Option.isNone(workspace.edit)
     && Option.isNone(workspace.review)
   then
@@ -3482,7 +3486,7 @@ let handleWorkspaceKeyRest(
     | DownArrow when Bool.not(treeHasFocus(state)) -> continue(historyRecalled(state, 0 - 1))
     | Enter when treeHasFocus(state) -> handleTreeKey(state, key, keyChar)
     | Enter ->
-      let typed = String.trim(o.field.text)
+      let typed = String.trim(prompt.field.text)
       if typed == "" && splashShown(state) then
         Some(submitLine(state, splashLine(state)))
       else if typed == "" && Option.isSome(workspace.next) then
@@ -3504,12 +3508,12 @@ let revealOutput(state: State): State =
 
 /// Dispatch a nonempty workspace prompt after Enter or a paste ending in a newline.
 let submitLine(state: State, typed: String): Step =
-  let offered = state.onboarding.workspace.next
+  let offered = state.workspace.next
   let state = nextCleared(state)
-  let o = state.onboarding
+  let prompt = state.prompt
   match formKindOf(typed) with
   | Some(kind) ->
-    let cleared = { state with onboarding = { o with field = Cli.UI.TextField.empty } }
+    let cleared = { state with prompt = { prompt with field = Cli.UI.TextField.empty } }
     Step.Continue(formStarted(cleared, kind))
   | None ->
     match runInPanel(state, typed) with
@@ -3527,7 +3531,7 @@ let handleSearchMouse(
   notches: Int64,
   body: Cli.UI.Layout.Region)
   : Option<Step> =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let column = searchColumn(state, body)
   let onHit =
     match column with
@@ -3578,7 +3582,7 @@ let handlePanelMouse(
   | WheelUp -> scroll(0 - notches * wheelRows)
   | WheelDown -> scroll(notches * wheelRows)
   | Left ->
-    let closed = withWorkspace(state, { state.onboarding.workspace with searching = false })
+    let closed = withWorkspace(state, { state.workspace with searching = false })
     match view, cell with
     | Handle, _ when Option.isSome(cellIn(handleRegion(state, body), ev)) ->
       Some(Step.Continue(panelFolded(closed, Pane.Open)))
@@ -3604,14 +3608,14 @@ let handlePanelMouse(
         match cellIn(content, ev) with
         | Some((r, c)) -> Some(Step.Continue(pressPanelRow(focused, content, r, c - 1)))
         | None -> Some(Step.Continue(focused))
-    | _ when Option.isSome(state.onboarding.workspace.form) ->
+    | _ when Option.isSome(state.workspace.form) ->
       Some(Step.Continue(handleFormClick(state, ev, body)))
     | _ -> None
   | _ -> None
 
 
 let footerHints(state: State): String =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   match workspace.dialog, workspace.browser with
   | Some(dialog), _ -> Frame.formatHints(dialogKeys(dialog))
   | _, Some(page) -> browserHints(page)
@@ -3619,7 +3623,7 @@ let footerHints(state: State): String =
 
 
 let pageHints(state: State): String =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   if Option.isSome(workspace.palette) then
     Frame.formatHints(
       [ ("type", "what you want"), ("↑↓", "choose"), ("⏎", "do it"), ("esc", "close") ])
@@ -3674,7 +3678,7 @@ let pageHints(state: State): String =
     let listOpen = Option.isSome(runsPage(state))
     let traceKey =
       if listOpen then
-        if state.onboarding.field.text == "" then [ ("tab", "trace keys") ] else []
+        if state.prompt.field.text == "" then [ ("tab", "trace keys") ] else []
       else if valuesUp(state) && workspace.panelWidth == PanelWidth.Full then
         [ ("^t", "an older run"), ("esc", "back to the side") ]
       else if valuesUp(state) then
@@ -3696,7 +3700,7 @@ let pageHints(state: State): String =
           [ ("↑↓", "scroll it"), ("esc", "close it") ]
       else if Option.isSome(secretInFront(state)) then
         [ ("tab", "its keys"), ("esc", "fold it") ]
-      else if panelUp(state) && state.onboarding.field.text == "" then
+      else if panelUp(state) && state.prompt.field.text == "" then
         [ ("→", "focus panel"), ("shift+↑↓", "scroll it") ]
       else if panelUp(state) then
         [ ("shift+↑↓", "scroll it"), ("esc", "fold it") ]
@@ -3721,7 +3725,7 @@ let handleWorkspaceKey(
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Option<Step> =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   match workspace.dialog, workspace.browser, activePanelFind(state) with
   | Some(dialog), _, _ ->
     Some(Step.Continue(handleWorkspaceDialog(state, dialog, key, modifiers, keyChar)))
@@ -3744,7 +3748,7 @@ let handleWorkspaceShortcuts(
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Option<Step> =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let free =
     Option.isNone(workspace.edit)
     && Option.isNone(workspace.form)
@@ -3827,8 +3831,8 @@ let handleWorkspaceKeyLayers(
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Option<Step> =
-  let o = state.onboarding
-  let workspace = o.workspace
+  let prompt = state.prompt
+  let workspace = state.workspace
   let unbusy = Bool.not(workspace.searching)
   let free = unbusy && Bool.not(modifiers.ctrl)
   let editorStep =
@@ -3840,7 +3844,7 @@ let handleWorkspaceKeyLayers(
   let rightFocused = rightHasFocus(state)
   let helpFocused = helpOpen && rightFocused
   let fromEmptyPrompt =
-    free && modifiers == noModifiers && o.field.text == "" && o.focus == PaneFocus.Prompt
+    free && modifiers == noModifiers && prompt.field.text == "" && state.focus == PaneFocus.Prompt
 
   let isTrace = Option.isSome(traceShown(state))
   if Option.isSome(editorStep) then
@@ -3907,10 +3911,10 @@ let handleWorkspaceKeyLayers(
       Some(promptInput(focusPane(state, PaneFocus.Prompt), key, modifiers, keyChar))
     | _ when Bool.not(helpOpen) && keyChar == Some("/") ->
       handleWorkspaceKeyRest(state, key, modifiers, keyChar)
-    | _ when Bool.not(helpOpen) && keyChar == Some("?") && o.field.text == "" ->
+    | _ when Bool.not(helpOpen) && keyChar == Some("?") && prompt.field.text == "" ->
       Some(Step.Continue(showKeys(state)))
     // Toggle help with the question mark shortcut.
-    | _ when keyChar == Some("?") && o.field.text == "" && helpIsUp(state) ->
+    | _ when keyChar == Some("?") && prompt.field.text == "" && helpIsUp(state) ->
       Some(Step.Continue(helpClosed(state)))
     | _ when Bool.not(helpOpen) && modifiers == noModifiers ->
       let next =
@@ -3938,8 +3942,8 @@ let handleWorkspaceKeyLayers(
   else if
     free
     && key == Cli.Stdin.Key.Key.Tab
-    && o.focus == PaneFocus.Prompt
-    && o.field.text == ""
+    && state.focus == PaneFocus.Prompt
+    && prompt.field.text == ""
     && List.isEmpty(workspace.completions)
     && (helpOpen || Option.isSome(secretInFront(state)))
   then
@@ -3949,7 +3953,9 @@ let handleWorkspaceKeyLayers(
     Some(Step.Continue(frontScrolled(state, 0 - 1)))
   else if modifiers.shift && unbusy && key == Cli.Stdin.Key.Key.DownArrow then
     Some(Step.Continue(frontScrolled(state, 1)))
-  else if free && keyChar == Some("?") && o.field.text == "" && Bool.not(treeHasFocus(state)) then
+  else if
+    free && keyChar == Some("?") && prompt.field.text == "" && Bool.not(treeHasFocus(state))
+  then
     // Toggle the keys page at an empty prompt.
     if helpIsUp(state) then
       Some(Step.Continue(helpClosed(state)))
@@ -3965,7 +3971,7 @@ let handleWorkspaceMouse(
   notches: Int64,
   region: Cli.UI.Layout.Region)
   : Option<Step> =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   let body = bodyArea(state, region)
   match w.dialog, w.browser with
   | Some(_), _ -> Some(Step.Continue(state))
@@ -3988,7 +3994,7 @@ let handleWorkspaceBar(
   notches: Int64,
   body: Cli.UI.Layout.Region)
   : Option<Step> =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let onIcon = Option.isSome(cellIn(helpIcon(state, body), ev))
   let onGear = Option.isSome(cellIn(settingsIcon(state, body), ev))
   match ev.button with

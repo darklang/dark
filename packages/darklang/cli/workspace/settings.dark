@@ -318,9 +318,7 @@ let settingsScroll(page: SettingsPage, region: Cli.UI.Layout.Region): Int64 =
 
 let withSettings(state: State, page: SettingsPage): State =
   let scroll = settingsScroll(page, settingsRegion(state, bodyArea(state, bodyRegionNow())))
-  withWorkspace(
-    state,
-    { state.onboarding.workspace with settings = Some({ page with scroll = scroll }) })
+  withWorkspace(state, { state.workspace with settings = Some({ page with scroll = scroll }) })
 
 
 let settingsOpened(state: State): State =
@@ -338,11 +336,11 @@ let settingsOpened(state: State): State =
         showCommand = false
         notice = "" }
 
-  withSettings(withWorkspace(state, { state.onboarding.workspace with help = None }), page)
+  withSettings(withWorkspace(state, { state.workspace with help = None }), page)
 
 
 let settingsClosed(state: State): State =
-  withWorkspace(state, { state.onboarding.workspace with settings = None })
+  withWorkspace(state, { state.workspace with settings = None })
 
 
 let settingsFiltered(state: State, page: SettingsPage, field: Cli.UI.TextField.State): State =
@@ -375,7 +373,7 @@ let settingsVisit(state: State, page: SettingsPage, view: SettingsView): State =
 
 /// Wrap permission descriptions to fit the panel. Keep the selection fixed during review.
 let settingsRefreshed(state: State): State =
-  match state.onboarding.workspace.settings with
+  match state.workspace.settings with
   | Some(page) when page.view == SettingsView.Grants && page.mode == SettingsMode.Browse ->
     let rows = grantsPageRows(state)
     let selected = List.getAt(page.rows, page.at)
@@ -389,7 +387,7 @@ let settingsRefreshed(state: State): State =
 
 let settingsMoved(state: State, page: SettingsPage, by: Int64): State =
   match page.mode with
-  | EditValue(_, _) | ConfirmSet -> state
+  | EditValue(_, _) | ConfirmSet(_) -> state
   | _ ->
     let step = if by < 0 then 0 - 1 else 1
     let at =
@@ -403,7 +401,7 @@ let settingsMoved(state: State, page: SettingsPage, by: Int64): State =
 let settingsBack(state: State, page: SettingsPage): State =
   let back = { page with mode = SettingsMode.Browse, notice = "" }
   match page.mode with
-  | EditValue(_, _) | ConfirmSet -> withSettings(state, back)
+  | EditValue(_, _) | ConfirmSet(_) -> withSettings(state, back)
   | _ ->
     match page.parents with
     | [] -> settingsClosed(state)
@@ -436,6 +434,19 @@ let settingInput(name: String, s: Config.Setting, saved: Option<String>): String
   | _ -> ""
 
 
+/// Show any recording change before the user confirms a permission set.
+let recordingChange(verb: String, name: String): List<String> =
+  let allow = verb == "allow"
+  let recordingOn = LanguageTools.LocalStore.configGet("trace.record") == Some("on")
+  match Permissions.Sets.policyOf(name) with
+  | Some(policy) when Permissions.Sets.records(policy) && allow != recordingOn ->
+    [ if allow then
+        "Turn on recording for every run."
+      else
+        "Turn off recording for every run." ]
+  | _ -> []
+
+
 let settingsChosen(state: State, page: SettingsPage): State =
   match settingsAction(page) with
   | Info -> state
@@ -446,21 +457,24 @@ let settingsChosen(state: State, page: SettingsPage): State =
     withSettings(
       state,
       { page with mode = SettingsMode.EditValue(field, ValueSelection.EntireValue), notice = "" })
-  | ReviewSet(_, _) ->
-    withSettings(state, { page with mode = SettingsMode.ConfirmSet, notice = "" })
+  | ReviewSet(verb, name) ->
+    let mode = SettingsMode.ConfirmSet(recordingChange(verb, name))
+    withSettings(state, { page with mode = mode, notice = "" })
   | Prompt(command) ->
     // Open the prompt for permission commands without overwriting unfinished input.
-    if state.onboarding.field.text != "" then
+    if state.prompt.field.text != "" then
       withSettings(state, { page with notice = "Finish the command on the prompt first." })
     else
       let closed = focusPane(settingsClosed(state), PaneFocus.Prompt)
-      { closed with
-          onboarding = { closed.onboarding with field = Cli.UI.TextField.fromText(command) } }
+      { closed with prompt = { closed.prompt with field = Cli.UI.TextField.fromText(command) } }
 
 
 let settingsConfirmed(state: State, page: SettingsPage): State =
-  match settingsAction(page) with
-  | ReviewSet(verb, name) when page.mode == SettingsMode.ConfirmSet ->
+  match settingsAction(page), page.mode with
+  | ReviewSet(verb, name), ConfirmSet(recording) when recording != recordingChange(verb, name) ->
+    // Another command changed recording. Present the new effect before accepting a fresh confirmation.
+    settingsChosen(state, page)
+  | ReviewSet(verb, name), ConfirmSet(_) ->
     let (ran, output) =
       captureOutputAnd(fun () ->
         Registry.executeCommand("permissions", classicState(state), [ verb, name ]))
@@ -623,7 +637,7 @@ let handleSettingsKey(state: State, page: SettingsPage, press: Cli.UI.Widget.Key
     showKeys(settingsClosed(state))
   | _, _ when plain && page.mode != SettingsMode.Find && press.char == Some("c") ->
     withSettings(state, { page with showCommand = Bool.not(page.showCommand) })
-  | _, ConfirmSet ->
+  | _, ConfirmSet(recording) ->
     let (cols, rows) = Terminal.getSize()
     let region = settingsRegion(state, bodyArea(state, bodyRegionNow()))
     match settingsAction(page) with
@@ -632,7 +646,8 @@ let handleSettingsKey(state: State, page: SettingsPage, press: Cli.UI.Widget.Key
            && rows >= 12
            && plain
            && List.contains([ Some("y"), Some("Y") ], press.char)
-           && List.length(settingsReviewLines(verb, name, settingsWidth(region))) <= region.rows ->
+           && List.length(settingsReviewLines(verb, name, recording, settingsWidth(region)))
+              <= region.rows ->
       settingsConfirmed(state, page)
     | _ -> state
   | Enter, _ -> settingsChosen(state, page)
@@ -668,7 +683,7 @@ let settingsClicked(
   let col = panelCol - String.length(settingsPadding)
   let width = settingsWidth(region)
   match page.mode with
-  | EditValue(_, _) | ConfirmSet -> state
+  | EditValue(_, _) | ConfirmSet(_) -> state
   | _ when col < 0 || col >= width -> state
   | Browse when row == 1 && col < 10 && page.view != SettingsView.Overview ->
     settingsBack(state, page)

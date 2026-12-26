@@ -91,10 +91,7 @@ let paletteRows(state: State): List<PaletteRow> =
         "declare one and set its value here; `: Json` or `: Bytes` after the name",
         PaletteDo.Line(
           "secrets set "
-          + (if state.onboarding.workspace.inModule == "" then
-               ""
-             else
-               state.onboarding.workspace.inModule + ".")))
+          + (if state.workspace.inModule == "" then "" else state.workspace.inModule + ".")))
 
       row(
         "search packages",
@@ -146,7 +143,7 @@ let paletteRows(state: State): List<PaletteRow> =
       row("next side panel tab", "^n", "", paletteCtrl(Cli.Stdin.Key.Key.N)) ]
 
   let commands =
-    (classicState(state)).allCommandsCache
+    Registry.allCommands()
     |> List.filter(fun h -> h.name != "experiment")
     |> List.map(fun h -> row(h.name, "", h.description, PaletteDo.Line(h.name + " ")))
 
@@ -217,12 +214,11 @@ let paletteMatches(state: State, query: String): List<PaletteRow> =
 let paletteOpened(state: State): State =
   withWorkspace(
     state,
-    { state.onboarding.workspace with
-        palette = Some(Palette { field = Cli.UI.TextField.empty, at = 0 }) })
+    { state.workspace with palette = Some(Palette { field = Cli.UI.TextField.empty, at = 0 }) })
 
 
 let paletteClosed(state: State): State =
-  withWorkspace(state, { state.onboarding.workspace with palette = None })
+  withWorkspace(state, { state.workspace with palette = None })
 
 
 /// Close the palette before applying <param row>.
@@ -238,8 +234,7 @@ let paletteDone(state: State, row: PaletteRow): Option<Step> =
     | None -> Some(Step.Continue(closed))
   | Run(line) ->
     let typed =
-      { closed with
-          onboarding = { closed.onboarding with field = Cli.UI.TextField.fromText(line) } }
+      { closed with prompt = { closed.prompt with field = Cli.UI.TextField.fromText(line) } }
 
     handleWorkspaceKeyLayers(
       typed,
@@ -249,8 +244,7 @@ let paletteDone(state: State, row: PaletteRow): Option<Step> =
   | Line(text) ->
     Some(
       Step.Continue(
-        { closed with
-            onboarding = { closed.onboarding with field = Cli.UI.TextField.fromText(text) } }))
+        { closed with prompt = { closed.prompt with field = Cli.UI.TextField.fromText(text) } }))
 
 
 let handlePaletteKey(
@@ -266,9 +260,7 @@ let handlePaletteKey(
     let at = max(0, min(last, palette.at + by))
     Some(
       Step.Continue(
-        withWorkspace(
-          state,
-          { state.onboarding.workspace with palette = Some({ palette with at = at }) })))
+        withWorkspace(state, { state.workspace with palette = Some({ palette with at = at }) })))
 
   match key with
   | K when modifiers.ctrl -> Some(Step.Continue(paletteClosed(state)))
@@ -294,8 +286,7 @@ let handlePaletteKey(
           Step.Continue(
             withWorkspace(
               state,
-              { state.onboarding.workspace with
-                  palette = Some({ palette with field = field, at = 0 }) })))
+              { state.workspace with palette = Some({ palette with field = field, at = 0 }) })))
       | None -> Some(Step.Continue(state))
 
 
@@ -315,7 +306,7 @@ let paletteFirst(palette: Palette, shown: Int64): Int64 =
 
 
 let renderPalette(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  match state.onboarding.workspace.palette with
+  match state.workspace.palette with
   | None -> []
   | Some(palette) ->
     let box = paletteRegion(region)
@@ -368,7 +359,7 @@ let handlePaletteMouse(
   ev: Cli.Stdin.Mouse.Event,
   region: Cli.UI.Layout.Region)
   : Option<Step> =
-  match state.onboarding.workspace.palette with
+  match state.workspace.palette with
   | None -> None
   | Some(palette) ->
     let box = paletteRegion(region)

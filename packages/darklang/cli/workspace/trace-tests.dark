@@ -315,7 +315,7 @@ let saveReviewedTest(
 
   let refreshed(s: State): State = showTrace(refreshAfterCommand(s), draft.traceId)
   let withDetails(): State =
-    onboardingLogged(state, List.append(String.splitOnNewline(String.trimEnd(output)), ""))
+    promptLogged(state, List.append(String.splitOnNewline(String.trimEnd(output)), ""))
 
   match outcome with
   | Refused(reason) ->

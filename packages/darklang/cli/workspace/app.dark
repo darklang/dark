@@ -56,9 +56,7 @@ let onKey(
   // Clear the selection and divider highlights on the next keypress.
   let state = { state with selection = None, resizing = None, hovering = None }
   // Review closes on Ctrl+C. Everywhere else it interrupts, as it would at a shell.
-  if
-    modifiers.ctrl && key == Cli.Stdin.Key.Key.C && Option.isNone(state.onboarding.workspace.review)
-  then
+  if modifiers.ctrl && key == Cli.Stdin.Key.Key.C && Option.isNone(state.workspace.review) then
     Component.Step.Pass(state)
   else
     match handleKey(state, key, modifiers, keyChar) with
@@ -110,20 +108,20 @@ let component(): Component.Component<State> =
              Some(testsTickMs)
            else if Option.isSome(state.traceResume) then
              Some(resumeTickMs)
-           else if state.ux == Ux.Tour && state.onboarding.ai.running then
+           else if state.ux == Ux.Tour && state.tour.ai.running then
              Some(aiTickMs)
            else if state.ux == Ux.Workspace && watchingProcesses(state) then
              Some(1000)
-           else if state.ux == Ux.Workspace && state.onboarding.workspace.pending then
+           else if state.ux == Ux.Workspace && state.workspace.pending then
              // Wait for a pause in typing before searching the store.
              Some(searchPauseMs)
-           else if state.ux == Ux.Workspace && Option.isSome(state.onboarding.workspace.review) then
+           else if state.ux == Ux.Workspace && Option.isSome(state.workspace.review) then
              // Committing or discarding can remove draft ops without landing a new one.
              Some(1000)
            else if state.ux == Ux.Workspace && Option.isSome(frontRef(state)) then
              // Watch the visible function for new runs from any process using this store.
              Some(runsWatchMs)
-           else if state.onboarding.serving != "" then
+           else if state.prompt.serving != "" then
              // Poll the server log even when the other timers are idle.
              Some(servingTickMs)
            else
@@ -141,7 +139,7 @@ let component(): Component.Component<State> =
            if spinning then
              searchTick(state)
            else if state.ux == Ux.Workspace then
-             match state.onboarding.workspace.browser with
+             match state.workspace.browser with
              | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
              | _ -> runsTick(searchTick(reviewSyncDraft(state)))
            else
@@ -191,7 +189,10 @@ let initialStateFrom(
       scmStatus = scmStatusFrom(branchId, draft)
       repl = emptyRepl()
       ux = Ux.Workspace
-      onboarding = emptyOnboarding()
+      workspace = emptyWorkspace()
+      tour = emptyTour()
+      prompt = emptyPrompt()
+      focus = PaneFocus.Prompt
       selection = None
       resizing = None
       hovering = None

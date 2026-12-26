@@ -228,8 +228,7 @@ let sourceDiffFor(branchId: Uuid, fqn: String, kind: String): List<Diff.DiffLine
   | Some(e) -> SourceDiff.ofEntry(branchId, e, Review.Scope.Draft)
 
 
-/// Run a package search across the whole tree and return jumpable hits (each carries its module path + leaf so
-/// Enter can navigate there). The `/` global action opens these in the search-results mode.
+/// Collect matching package items. bestMatch ranks them together with builtins.
 let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
   let query =
     LanguageTools.ProgramTypes.Search.SearchQuery
@@ -248,21 +247,6 @@ let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
     SearchHit
       { modules = modules, name = location.name, kind = tag, display = "  " + tag + "  " + full }
 
-  // Rank by how well the LEAF NAME matches, because the search also matches descriptions and those hits
-  // otherwise interleave alphabetically with the real ones: searching `toUppercase` put
-  // `String.toUppercase` sixth, behind `Stdlib.Base16.decode`, which matched on its description.
-  let needle = String.toLowercase(String.trim(queryText))
-  let rank(h: SearchHit): Int64 =
-    let name = String.toLowercase(h.name)
-    if name == needle then
-      0
-    else if String.startsWith(name, needle) then
-      1
-    else if String.contains(name, needle) then
-      2
-    else
-      3
-
   List.flatten(
     [ r.types |> List.map(fun i -> hit("type ", i.location))
       r.values |> List.map(fun i -> hit("val  ", i.location))
@@ -270,7 +254,6 @@ let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
       r.traits |> List.map(fun i -> hit("trait", i.location))
       r.impls |> List.map(fun i -> hit("impl ", i.location))
       r.tests |> List.map(fun i -> hit("test ", i.location)) ])
-  |> List.sortBy(rank)
 
 
 /// How many references to show before offering to expand the section.
@@ -446,7 +429,7 @@ let refreshScmStatus(previous: State, next: State): State =
   else
     let fresh = forceScmRefresh(next)
     // Another terminal can commit or discard the draft without triggering an edit event.
-    let tree = next.onboarding.tree
+    let tree = next.workspace.tree
     let cached = tree.shown || Bool.not(List.isEmpty(tree.rows))
     if cached && fresh.scmStatus.ops != next.scmStatus.ops then
       treeReloaded(fresh)

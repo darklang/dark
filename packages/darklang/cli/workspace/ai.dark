@@ -234,8 +234,8 @@ let aiSession(agent: AiAgent, line: String): Option<String> =
 
 /// Start a background request with a new log.
 let aiAsk(state: State, request: String): State =
-  let o = state.onboarding
-  let ai = o.ai
+  let tour = state.tour
+  let ai = tour.ai
   let agent = aiAgentSetting()
   // A session belongs to the agent that started it.
   let session = if agent == ai.agent then ai.session else ""
@@ -254,9 +254,9 @@ let aiAsk(state: State, request: String): State =
 
   let asked =
     { state with
-        onboarding =
-          { o with
-              field = Cli.UI.TextField.empty
+        prompt = { state.prompt with field = Cli.UI.TextField.empty }
+        tour =
+          { tour with
               ai =
                 { ai with
                     running = true
@@ -268,33 +268,31 @@ let aiAsk(state: State, request: String): State =
                     steps = steps } } }
 
   match started with
-  | Ok(_) -> onboardingLogged(asked, [ echo ])
+  | Ok(_) -> promptLogged(asked, [ echo ])
   | Error(_) ->
-    onboardingLogged(
-      { asked with
-          onboarding =
-            { asked.onboarding with ai = { asked.onboarding.ai with running = false } } },
+    promptLogged(
+      { asked with tour = { asked.tour with ai = { asked.tour.ai with running = false } } },
       [ echo, Cli.UI.Colors.error("could not start the agent"), "" ])
 
 
 /// Stop the agent's process group.
 let aiStop(state: State): State =
-  let o = state.onboarding
+  let tour = state.tour
   let _killed =
     Cli.Process.run(
       "/bin/sh",
       [ "-c", "kill -TERM -$(cat " + Cli.Process.shellQuote(aiDir() + "/pid") + ") 2>/dev/null" ])
 
-  onboardingLogged(
-    { state with onboarding = { o with ai = { o.ai with running = false } } },
+  promptLogged(
+    { state with tour = { tour with ai = { tour.ai with running = false } } },
     [ Cli.UI.Colors.dimText("Stopped."), "" ])
 
 
 /// Append new agent output and refresh the tree and branch to reflect any commands the agent
 /// ran.
 let aiTick(state: State): State =
-  let o = state.onboarding
-  let ai = o.ai
+  let tour = state.tour
+  let ai = tour.ai
   if Bool.not(ai.running) then
     state
   else
@@ -314,7 +312,7 @@ let aiTick(state: State): State =
       |> Option.withDefault(ai.session)
 
     // Suppress consecutive duplicates, including across ticks, as messages grow.
-    let lastShown = List.last(o.log) |> Option.withDefault("")
+    let lastShown = List.last(state.prompt.log) |> Option.withDefault("")
     let (said, _last) =
       listFlatMap(fresh, fun l -> aiEntries(ai.agent, l))
       |> List.fold(([], lastShown), fun(acc, entry) ->
@@ -322,10 +320,10 @@ let aiTick(state: State): State =
         if entry == previous then acc else (List.append(kept, entry), entry))
 
     let logged =
-      onboardingLogged(
+      promptLogged(
         { state with
-            onboarding =
-              { o with
+            tour =
+              { tour with
                   ai =
                     { ai with
                         seen = List.length(whole)
@@ -335,10 +333,10 @@ let aiTick(state: State): State =
 
     // Mark the guide item complete when the agent finishes.
     let logged =
-      if finished && logged.onboarding.byMenu && ai.item >= 0 then
-        let now = logged.onboarding
+      if finished && logged.ux == Ux.Tour && ai.item >= 0 then
+        let now = logged.tour
         let ticked = tourMarked({ now with menu = { now.menu with selected = ai.item } })
-        { logged with onboarding = { ticked with ai = { ticked.ai with item = 0 - 1 } } }
+        { logged with tour = { ticked with ai = { ticked.ai with item = 0 - 1 } } }
       else
         logged
 
@@ -358,16 +356,16 @@ let aiTick(state: State): State =
 
 
 /// Prompt guidance for the current agent state.
-let aiGuidance(o: Onboarding): String =
+let aiGuidance(ai: AiRun): String =
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
-  if o.ai.running then
+  if ai.running then
     Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "working…")
     + dim("  it is running dark commands for you · esc stops it")
-  else if List.isEmpty(o.ai.steps) then
+  else if List.isEmpty(ai.steps) then
     dim("Ask for something in your own words")
   else
     let total = List.length(aiSteps)
-    let at = total - List.length(o.ai.steps) + 1
+    let at = total - List.length(ai.steps) + 1
     Cli.UI.Colors.colorize(Cli.UI.Colors.purple, $"{tourAi} {display(at)} of {display(total)}")
     + dim(" · ")
     + "Ask for something in words. Try this, or type your own."
