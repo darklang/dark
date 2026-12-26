@@ -117,49 +117,69 @@ let parse(s: String): Result<Int128, ParseError> =
   | Error(_) -> Error(ParseError.BadFormat)
 
 
+/// The low word of the two's-complement representation.
+let __low(value: Int128): UInt64 =
+  Builtin.int128Low(value)
+
+
+/// The high word of the two's-complement representation.
+let __high(value: Int128): UInt64 =
+  Builtin.int128High(value)
+
+
+/// Construct a 128-bit integer from its low and high words.
+let __fromWords(low: UInt64, high: UInt64): Int128 =
+  Builtin.int128FromWords(low, high)
+
+
 /// Converts an <type Int8> to an <type Int128>.
 let fromInt8(i: Int8): Int128 =
-  Builtin.int128FromInt8(i)
+  fromInt64(Int64.fromInt8(i))
 
 
 /// Converts a <type UInt8> to an <type Int128>.
 let fromUInt8(i: UInt8): Int128 =
-  Builtin.int128FromUInt8(i)
+  fromUInt64(Stdlib.UInt64.__fromInt64Bits(Int64.fromUInt8(i)))
 
 
 /// Converts an <type Int16> to an <type Int128>.
 let fromInt16(i: Int16): Int128 =
-  Builtin.int128FromInt16(i)
+  fromInt64(Int64.fromInt16(i))
 
 
 /// Converts a <type UInt16> to an <type Int128>.
 let fromUInt16(i: UInt16): Int128 =
-  Builtin.int128FromUInt16(i)
+  fromUInt64(Stdlib.UInt64.__fromInt64Bits(Int64.fromUInt16(i)))
 
 
 /// Converts an <type Int32> to an <type Int128>.
 let fromInt32(i: Int32): Int128 =
-  Builtin.int128FromInt32(i)
+  fromInt64(Int64.fromInt32(i))
 
 
 /// Converts a <type UInt32> to an <type Int128>.
 let fromUInt32(i: UInt32): Int128 =
-  Builtin.int128FromUInt32(i)
+  fromUInt64(Stdlib.UInt64.__fromInt64Bits(Int64.fromUInt32(i)))
 
 
 /// Converts an <type Int64> to an <type Int128>.
 let fromInt64(i: Int64): Int128 =
-  Builtin.int128FromInt64(i)
+  let high = if i < 0 then 18446744073709551615u64 else 0
+  __fromWords(Stdlib.UInt64.__fromInt64Bits(i), high)
 
 
 /// Converts a <type UInt64> to an <type Int128>.
 let fromUInt64(i: UInt64): Int128 =
-  Builtin.int128FromUInt64(i)
+  __fromWords(i, 0u64)
 
 
 /// Converts a <type UInt128> to an <type Int128>. Returns {{None}} if it doesn't fit.
 let fromUInt128(i: UInt128): Option<Int128> =
-  Builtin.int128FromUInt128(i)
+  let high = Stdlib.UInt128.__high(i)
+  if high <= 9223372036854775807u64 then
+    Some(__fromWords(Stdlib.UInt128.__low(i), high))
+  else
+    None
 
 
 /// Converts an <type Int128> to an <type Int8>. Returns {{None}} if it doesn't fit.
