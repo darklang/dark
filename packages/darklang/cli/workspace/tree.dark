@@ -541,3 +541,78 @@ let clickTree(state: State, region: Cli.UI.Layout.Region, row: Int64, column: In
     else
       Step.Continue(treeRowOpened(picked, found))
   | _ -> Step.Continue(focused)
+
+
+/// Extend the package column beside the search bar while keeping its rows aligned with the
+/// shared mouse layout.
+let treeBlock(tree: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  // Add a row of padding above the title.
+  Cli.UI.Layout.Region
+    { top = tree.top - 3, left = tree.left - 1, rows = tree.rows + 4, cols = tree.cols + 2 }
+
+
+/// Align the item kind at the right edge of a tree or search row.
+let nameWithKind(name: String, kind: String, cols: Int64): String =
+  let gap = max(1, cols - String.displayWidth(kind) - Cli.Tui.Text.styledWidth(name))
+  name + String.padEnd("", ' ', gap) + Cli.UI.Colors.dimText(kind)
+
+
+let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let workspace = state.workspace
+  // Search results replace the tree and have their own selection.
+  let filtered = columnFiltered(state)
+  let tree =
+    if filtered then
+      { state.workspace.tree with rows = hitTreeRows(state), selected = workspace.hit }
+    else
+      state.workspace.tree
+
+  let focus = Cli.UI.Focus.fromBool(treeHasFocus(state) || filtered)
+  let first = if filtered then hitsFirst(state, region.rows) else treeFirst(tree, region.rows)
+  let title = leftTitle(state)
+  let rows =
+    if filtered && List.isEmpty(tree.rows) then
+      [ Cli.UI.Colors.dimText(if workspace.pending then "   searching…" else "   nothing found") ]
+    else if filtered then
+      tree.rows
+      |> List.drop(first)
+      |> List.take(region.rows)
+      |> List.indexedMap(fun(i, row) ->
+        let line = " " + treeLine(row, first + i == tree.selected, focus)
+        let cols = (treeBlock(region)).cols - 1
+        let hint = treeKindWord(row.kind)
+        let room = max(4, cols - String.length(hint) - 2)
+        let name = Cli.Tui.Text.clipMarked(line, room)
+        nameWithKind(name, hint, cols))
+    else if workspace.left == LeftTab.BranchesTab then
+      branchLines(state, region)
+    else if List.isEmpty(tree.rows) then
+      let empty =
+        match state.workspace.lens with
+        | WholeTree -> "no packages"
+        | Changed -> "no changes"
+
+      [ Cli.UI.Colors.dimText(" (" + empty + ")") ]
+    else
+      tree.rows
+      |> List.drop(first)
+      |> List.take(region.rows)
+      |> List.indexedMap(fun(i, row) ->
+        let line = " " + treeLine(row, first + i == tree.selected, focus)
+        let hint = treeKindWord(row.kind)
+        if row.isModule || isTreeHeading(row) || hint == "" then
+          line
+        else
+          let cols = (treeBlock(region)).cols - 1
+          let room = max(4, cols - String.length(hint) - 2)
+          let name = Cli.Tui.Text.clipMarked(line, room)
+          nameWithKind(name, hint, cols))
+
+  let block = columnBlock(state, region)
+  let header =
+    if columnHasSearch(state) then
+      [ "", columnSearchLine(state, block.cols), "", title, "" ]
+    else
+      [ "", title, "" ]
+
+  shadedBlock(block, backgroundShade, List.flatten([ header, rows ]))

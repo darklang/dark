@@ -23,6 +23,11 @@ type Reference =
     kind: String }
 
 
+/// Fully qualified name of <param ref>, including the owner.
+let refName(ref: Reference): String =
+  String.join(List.append(ref.modules, ref.name), ".")
+
+
 /// Resolve an exact name once. Keep the matched declarations for callers that need the source.
 let itemAtPath(
   branchId: Uuid,
@@ -120,3 +125,146 @@ let itemPageFor(
       modules = ref.modules
       values = values
       width = width }
+
+
+type PanelView =
+  | Hidden
+  | Handle
+  | TabPage(Peek)
+  | Overlay(Peek)
+
+
+/// Keep the tab open while a form needs its space. Resizing can make room for both.
+let panelView(state: State, cols: Int64): PanelView =
+  let w = state.workspace
+  if
+    state.ux != Ux.Workspace
+    || Option.isSome(w.edit)
+    || Option.isSome(w.review)
+    || formHasFocus(state) && panelStacked(w.panelWidth, cols)
+  then
+    PanelView.Hidden
+  else
+    match w.help, state.peek with
+    | Some(page), _ -> PanelView.Overlay(page)
+    | None, Some(_) when w.folded -> PanelView.Handle
+    | None, Some(page) -> PanelView.TabPage(page)
+    | None, None -> PanelView.Hidden
+
+
+let panelVisible(state: State, cols: Int64): Bool =
+  match panelView(state, cols) with
+  | TabPage(_) | Overlay(_) -> true
+  | Hidden | Handle -> false
+
+
+type PaneLayout =
+  | Columns
+  | PanelBesideTree
+  | PanelAbovePrompt
+
+
+/// A full-width page shares the screen with the pane taking input.
+let paneLayout(state: State, cols: Int64): PaneLayout =
+  let w = state.workspace
+  if
+    Bool.not(panelStacked(w.panelWidth, cols))
+    || Option.isSome(w.settings)
+    || Option.isSome(w.form)
+    || Bool.not(panelVisible(state, cols))
+  then
+    PaneLayout.Columns
+  else if treeHasFocus(state) || w.searching then
+    PaneLayout.PanelBesideTree
+  else
+    PaneLayout.PanelAbovePrompt
+
+
+/// Keep the input on the last row, with room for the completion list just above it.
+let dockedPrompt(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let count = List.length(state.workspace.completions)
+  let choices = if rightHasFocus(state) then 0 else min(count, completionsShown + 1)
+  let rows = min(max(0, body.rows - 1), 1 + choices)
+  { paneContent(body) with top = body.top + body.rows - rows, rows = rows }
+
+
+let panelBody(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  match paneLayout(state, body.cols) with
+  | Columns -> body
+  | PanelAbovePrompt -> { body with rows = body.rows - (dockedPrompt(state, body)).rows }
+  | PanelBesideTree ->
+    match paneRegions(state, body) with
+    | Some(_), inner -> { body with left = inner.left - 1, cols = inner.cols + 2 }
+    | None, _ -> body
+
+
+/// The panel's region at its current width (see `PanelWidth`).
+let panelRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let region = peekRegionAt(panelBody(state, body), state.workspace.panelWidth)
+  let (_, cols) = sideWidths(state, body.cols)
+  if cols == 0 then
+    region
+  else
+    { region with left = body.left + body.cols - cols, cols = cols }
+
+
+let tabBodyNow(state: State): Cli.UI.Layout.Region =
+  tabBody(panelRegion(state, bodyArea(state, bodyRegionNow())))
+
+
+let panelPage(state: State, peek: Peek): List<String> =
+  panelRowsAt(peek, (tabBodyNow(state)).cols)
+
+
+/// Move the scroll by <param delta>, kept inside the page. A width change can leave the scroll past
+/// the end, so start from the last row there is. A delta of 0 gives the first visible row.
+let panelScroll(scroll: Int64, total: Int64, delta: Int64): Int64 =
+  let last = max(0, total - 1)
+  max(0, min(last, min(scroll, last) + delta))
+
+
+/// Scroll the active page by <param rows>, bounded by its rows at the current width.
+let panelScrolled(state: State, peek: Peek, rows: Int64): State =
+  let body = tabBodyNow(state)
+  let total = List.length(panelRowsAt(peek, body.cols))
+  let scroll = panelScroll(peek.scroll, total, rows)
+  { state with peek = Some({ peek with scroll = scroll }) }
+
+
+/// Set the panel to <param width>, keeping the active page's scroll inside its re-wrapped rows.
+let panelWidened(state: State, width: PanelWidth): State =
+  let resized = withWorkspace(state, { state.workspace with panelWidth = width })
+  match resized.peek with
+  | Some(peek) -> panelScrolled(resized, peek, 0)
+  | None -> resized
+
+
+/// Available width for text inside the panel.
+let panelTextCols(state: State): Int64 =
+  panelLineWidth((panelRegion(panelOpening(state), bodyRegionNow())).cols)
+
+
+/// Lay out the first page with the panel already open in <param state> so we account
+/// for the space the tree needs.
+let panelOpening(state: State): State =
+  if panelUp(state) then
+    state
+  else
+    withWorkspace(
+      { state with peek = Some(newPage([], "", "", [])) },
+      { state.workspace with folded = false })
+
+
+/// Rebuild the active item page and any open trace list when the panel width changes.
+let panelRelaid(state: State): State =
+  runsRelaid(frontRebuilt(state))
+
+
+/// Scroll the active panel page, giving an overlay priority over the tab beneath it.
+let frontScrolled(state: State, rows: Int64): State =
+  if Option.isSome(state.workspace.help) then
+    helpScrolled(state, rows)
+  else
+    match state.peek with
+    | Some(peek) when panelUp(state) -> panelScrolled(state, peek, rows)
+    | _ -> state

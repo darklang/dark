@@ -861,3 +861,8 @@ let clickPrompt(
 let screenRegion(size: Cli.Tui.Size): Cli.UI.Layout.Region =
   let (h, w) = frameDims(size)
   Cli.UI.Layout.Region { top = 2, left = 1, rows = max(0, h - 2), cols = w }
+
+
+/// Clear the output and keep any unfinished input.
+let outputCleared(state: State): State =
+  { state with prompt = { state.prompt with log = [], scroll = 0 } }

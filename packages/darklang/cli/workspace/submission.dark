@@ -141,3 +141,11 @@ let submitWorkspaceLine(state: State, typed: String): Step =
       match runWithTrace(revealOutput(ready), typed) with
       | Continue(ran) -> Step.Continue(nextAfter(ran, offered, typed))
       | other -> other
+
+
+/// Capture command output as lines without writing to the terminal.
+let outputOf(state: State, cmd: String, args: List<String>): List<String> =
+  let (_ran, output) =
+    captureOutputAnd(fun () -> Registry.executeCommand(cmd, classicState(state), args))
+
+  String.split(String.trimEnd(output), "\n")

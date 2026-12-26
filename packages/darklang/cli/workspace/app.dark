@@ -21,11 +21,20 @@
 ///   loaders.dark            reads for items, commits, diffs, docs, traces and processes
 ///   item-page.dark          an item's page: source, access, references and tests
 ///   render.dark             scrollable lines, titled panes and the selection row
-///   peek.dark               the side panel's pages for referenced items
+///   peek.dark               item lookup, panel layout and scrolling
+///   right-pane.dark         shared pane rendering, wrapping and hit testing
+///   panel-tabs.dark         tab selection, folding, rendering and mouse input
+///   panel-overlay.dark      help, keyboard shortcuts and overlays
+///   panel-find.dark         searching within the panel
+///   item-tabs.dark          opening and refreshing item and module pages
+///   test-runs.dark          running tests from pages and review
 ///   panel-links.dark        follow references from the side panel
-///   runs.dark               recorded runs: replay, values beside calls, trace pages
+///   runs.dark               replay and trace page contents
+///   run-values.dark         recorded values beside calls on function pages
+///   trace-panel.dark        trace lists, selection and navigation
+///   trace-tests.dark        creating tests from traces
 ///   authoring.dark          saving a declaration written in the editor or a form
-///   workspace.dark          panel tabs, focus and input routing
+///   workspace.dark          workspace state, focus and input routing
 ///   submission.dark         workspace history, panel commands and trace links
 ///   search.dark             package search, results and navigation
 ///   completions.dark        suggestions for the workspace prompt

@@ -1,0 +1,373 @@
+/// Choose a recorded run and show its values alongside the source on a function page.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Upper limit on runs listed on a function page.
+val runsListed = 10
+
+
+/// Find the package location of a function with a known owner.
+let entryOf(ref: Reference): Option<LanguageTools.ProgramTypes.ItemLocation> =
+  match ref.modules with
+  | [] -> None
+  | [owner, ...modules] ->
+    if ref.kind != "fn" then
+      None
+    else
+      Some(
+        LanguageTools.ProgramTypes.ItemLocation
+          { owner = owner, modules = modules, name = ref.name })
+
+
+/// List recent runs through <param ref> newest first, keeping the selected run in view.
+let runsOf(state: State, ref: Reference): List<Tracing.Trace> =
+  match entryOf(ref) with
+  | None -> []
+  | Some(entry) ->
+    let wanted = valuesRun(state, ref) |> Option.withDefault("")
+    runsThrough(state.branchId, entry, wanted) |> List.take(runsListed)
+
+
+/// ID of the trace supplying values on this function page, if any.
+let valuesRun(state: State, ref: Reference): Option<String> =
+  match state.workspace.valuesFrom with
+  | Some(v) when v.fn == refName(ref) -> Some(v.trace)
+  | _ -> None
+
+
+/// Maximum width of a replayed value before the panel clips it to fit.
+val valueCols = 60
+
+
+/// Values by expression ID, call details and any warnings from replaying a trace.
+type RunShown =
+  { values: Dict<String, String>
+
+    args: List<(String * String)>
+
+    calls: Int64
+
+    problem: String
+
+    /// Why there are no values at all, when the run was not replayed.
+    note: String
+
+    changed: Bool }
+
+
+let runValues(state: State, ref: Reference, trace: Tracing.Trace): RunShown =
+  match entryOf(ref) with
+  | None ->
+    RunShown { values = Dict.empty, args = [], calls = 0, problem = "", note = "", changed = false }
+  | Some(entry) ->
+    let live = liveFrom(state, trace.id, entry, replayOf(state, trace))
+    let name = refName(ref)
+    let now = Tracing.Store.hashNamed(state.branchId, name)
+    let recorded = Tracing.Store.fnsWithHashes(trace.id)
+    // Replay uses the current code. Warn if the recorded version differs.
+    let changed =
+      List.any(recorded, fun((n, _)) -> n == name)
+      && Bool.not(List.any(recorded, fun((n, h)) -> n == name && h == now))
+
+    RunShown
+      { values = live.values |> Dict.map(fun(_id, value) -> Text.oneLineAt(valueCols, value))
+        args = live.args
+        calls = live.calls
+        problem = live.problem
+        note = live.note
+        changed = changed }
+
+
+/// The run's status and age.
+let runPhrase(branchId: Uuid, trace: Tracing.Trace): String =
+  let row = runRow(branchId, trace)
+  let mark = if row.failed then traceNote(row.mark) else Cli.UI.Colors.success(row.mark)
+  mark + " " + Cli.UI.Colors.dimText(row.ago)
+
+
+/// Show the run count or details of the selected run, including its arguments,
+/// a link to the trace and any replay warnings.
+let runBar(
+  state: State,
+  runs: List<Tracing.Trace>,
+  shown: Option<(Tracing.Trace * RunShown)>,
+  keys: String,
+  width: Int64)
+  : List<String> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let fit(s: String): String = Cli.Tui.Text.clipMarked(s, max(20, width))
+  let count = Text.plural(List.length(runs), "run")
+  match runs, shown with
+  | [], _ -> []
+  | [newest, ...], None ->
+    [ fit(
+        Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "▷ " + count)
+        + dim(" · newest ")
+        + runPhrase(state.branchId, newest)
+        + dim("   ^t shows its values in the code")) ]
+  | _, Some((run, got)) ->
+    let place =
+      List.findFirstIndex(runs, fun t -> t.id == run.id)
+      |> Option.map(fun at -> $"run {display(at + 1)} of {display(List.length(runs))}")
+      |> Option.withDefault("a run")
+
+    let given =
+      got.args
+      |> List.map(fun((name, value)) ->
+        fit(
+          "  "
+          + dim(Text.padEndToWidth(name, 8))
+          + " "
+          + traceArgument(Text.oneLineAt(max(10, width - 14), value))))
+
+    let notes =
+      List.flatten(
+        [ if got.calls > 1 then
+            [ dim(
+                $"  called {display(got.calls)} times in this run: the values are from the last call") ]
+          else
+            []
+
+          if got.changed then
+            [ Cli.UI.Colors.warning(
+                "  the code changed since this run: values are from today's code") ]
+          else
+            []
+
+          if got.note != "" then
+            [ traceNote("  " + Text.oneLineAt(max(10, width - 2), got.note)) ]
+          else if got.problem == "" then
+            []
+          else
+            // The panel already explains why replay stopped.
+            let why = String.trim(String.replaceAll(got.problem, "Uncaught exception:", ""))
+            [ traceNote("  values stop early: " + Text.oneLineAt(max(10, width - 22), why)) ] ])
+
+    List.flatten(
+      [ [ fit(
+            Cli.UI.Colors.colorize(
+              Cli.UI.Colors.bold + Cli.UI.Colors.cyan,
+              "▶ values from " + place)
+            + dim(" · ")
+            + runPhrase(state.branchId, run)
+            + dim("  " + traceMark + Text.shortIdText(run.id))) ]
+
+        if List.isEmpty(given) then [] else List.prepend(given, dim("  given"))
+        notes
+        [ dim("  " + keys) ] ])
+
+
+/// Highlight each call's result and clip it to fit on one line.
+let valuesStyled(lines: List<PanelLine>, width: Int64): List<PanelLine> =
+  let mark = " // = "
+  lines
+  |> List.map(fun line ->
+    let plain = Cli.Tui.Text.stripSgr(line.text)
+    match String.indexOf(plain, mark) with
+    | None -> [ line ]
+    | Some(at) ->
+      let code = Cli.Tui.Text.clipToWidth(line.text, at) + Cli.UI.Colors.reset
+      let value = String.dropFirst(plain, at + String.length(mark))
+      let room = width - at - 4
+      if room >= 16 then
+        [ { line with
+              text = code + "  " + traceArrow + traceValue(Text.oneLineAt(room - 2, value)) } ]
+      else
+        // Put the result below the code when there is too little space beside it.
+        let indent = String.length(plain) - String.length(String.trimStart(plain))
+        let pad = String.checkedRepeat(" ", indent + 2) |> Result.withDefault("")
+        [ { line with text = code }
+          PanelLine
+            { text =
+                pad + traceArrow + traceValue(Text.oneLineAt(max(10, width - indent - 6), value))
+              links = [] } ])
+  |> List.flatten
+
+
+/// Summarise the latest run or show details of the run supplying values on the page.
+let lastRunLines(
+  state: State,
+  ref: Reference,
+  runs: List<Tracing.Trace>,
+  shown: Option<(Tracing.Trace * RunShown)>,
+  keys: String,
+  width: Int64)
+  : List<String> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let heading = sectionHeading("last run")
+  match runs, shown with
+  | [], _ -> [ heading, dim("  none yet: call it from the prompt and its runs show here") ]
+  | _, Some(_) -> List.prepend(runBar(state, runs, shown, keys, width), heading)
+  | [newest, ...], None ->
+    let row = runRow(state.branchId, newest)
+    let room = max(10, width - 6)
+    let clipped = { row with result = Text.oneLineAt(room, row.result) }
+    let answer = "  " + runDetail(refName(ref), clipped, runRoot(state, ref, newest))
+    let older =
+      match List.length(runs) - 1 with
+      | 0 -> ""
+      | n -> " · " + Text.plural(n, "older run")
+
+    [ heading + dim(older)
+      "  " + runPhrase(state.branchId, newest) + dim("  " + traceMark + Text.shortIdText(newest.id))
+      "  " + Text.oneLineAt(room, row.input)
+      answer ]
+
+
+/// Minimum width for showing the runs beside the code.
+val runsBesideCols = 100
+
+
+/// Show runs beside the code only when the expanded panel has enough room.
+let runsBeside(width: PanelWidth, runs: List<Tracing.Trace>, cols: Int64): Bool =
+  width == PanelWidth.Full && Bool.not(List.isEmpty(runs)) && cols >= runsBesideCols
+
+
+/// List recent runs with the selected one highlighted. Clicking a trace ID shows
+/// that run's values beside the code.
+let runsColumn(
+  state: State,
+  ref: Reference,
+  runs: List<Tracing.Trace>,
+  shown: Option<String>,
+  cols: Int64)
+  : List<String> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let rows =
+    runs
+    |> List.map(fun trace ->
+      let row = runRow(state.branchId, trace)
+      let picked = shown == Some(trace.id)
+      let lead =
+        if picked then
+          Cli.UI.Colors.colorize(Cli.UI.Colors.bold + Cli.UI.Colors.cyan, "▶ ")
+        else
+          "  "
+
+      let result = runDetail(refName(ref), row, runRoot(state, ref, trace))
+      [ lead + runPhrase(state.branchId, trace) + dim("  " + traceMark + Text.shortIdText(row.id))
+        "    " + Cli.Tui.Text.clipMarked(result, max(8, cols - 4))
+        "" ])
+    |> List.flatten
+
+  List.flatten(
+    [ [ sectionHeading("runs · " + display(List.length(runs)))
+        dim("click one to see its values")
+        "" ]
+
+      rows ])
+
+
+/// Place the columns side by side and shift the links in the right column by <param leftCols>.
+let besideColumns(
+  left: List<String>,
+  right: List<PanelLine>,
+  leftCols: Int64,
+  rightCols: Int64)
+  : List<PanelLine> =
+  let gutter = Cli.UI.Colors.dimText(" │ ")
+  let shift = leftCols + 3
+  let blank = PanelLine { text = "", links = [] }
+  let count = max(List.length(left), List.length(right))
+  (List.checkedRange(0, count - 1) |> Result.withDefault([]))
+  |> List.map(fun i ->
+    let l = Cli.Tui.Text.clipMarked(List.getAt(left, i) |> Option.withDefault(""), leftCols)
+    let padded =
+      l
+      + (String.checkedRepeat(" ", max(0, leftCols - Cli.Tui.Text.styledWidth(l)))
+         |> Result.withDefault(""))
+
+    let r = List.getAt(right, i) |> Option.withDefault(blank)
+    PanelLine
+      { text = padded + gutter + Cli.Tui.Text.clipMarked(r.text, rightCols)
+        links =
+          r.links
+          |> List.map(fun link ->
+            { link with start = link.start + shift, end_ = link.end_ + shift }) })
+
+
+/// Interval in milliseconds for checking the active function for new runs in this store.
+val runsWatchMs = 1500
+
+
+/// Check only the latest run ID on each tick. Rebuild the page if it differs from the one
+/// displayed.
+let runsTick(state: State): State =
+  match frontRef(state) with
+  | Some(ref) ->
+    match ref.modules with
+    | [owner, ...modules] ->
+      let entry =
+        LanguageTools.ProgramTypes.ItemLocation
+          { owner = owner, modules = modules, name = ref.name }
+
+      let newest =
+        Tracing.Store.wentThroughNamed(state.branchId, LanguageTools.Live.entryName(entry), 1)
+        |> List.head
+        |> Option.map(fun t -> Text.shortIdText(t.id))
+
+      if newest == frontRun(state) then state else frontRebuilt(state)
+    | [] -> state
+  | None -> state
+
+
+/// Short ID of the newest run on the active page, if any.
+let frontRun(state: State): Option<String> =
+  match state.peek with
+  | Some(peek) when panelUp(state) && Bool.not(List.isEmpty(peek.runIds)) -> List.head(peek.runIds)
+  | Some(peek) when panelUp(state) ->
+    peek.lines
+    |> List.filterMap(fun l -> traceIn(l.text))
+    |> List.head
+  | _ -> None
+
+
+/// Show values from <param traceId> on the active function page. Pass None to hide them.
+let valuesShown(state: State, traceId: Option<String>): State =
+  match frontRef(state) with
+  | None -> state
+  | Some(ref) ->
+    let from = traceId |> Option.map(fun id -> RunValues { fn = refName(ref), trace = id })
+    frontRebuilt(withWorkspace(state, { state.workspace with valuesFrom = from }))
+
+
+/// Cycle through recorded values from newest to oldest. Return None when there
+/// are no runs to show.
+let valuesStepped(state: State): Option<State> =
+  match frontRef(state) with
+  | Some(ref) when Option.isNone(state.workspace.help) ->
+    let runs = runsOf(state, ref)
+    let at =
+      valuesRun(state, ref)
+      |> Option.andThen(fun id -> List.findFirstIndex(runs, fun t -> t.id == id))
+
+    let next =
+      match at with
+      | Some(here) -> List.getAt(runs, if here + 1 >= List.length(runs) then 0 else here + 1)
+      | None -> List.head(runs)
+
+    next |> Option.map(fun t -> valuesShown(state, Some(t.id)))
+  | _ -> None
+
+
+/// Whether the active function page shows values from a run.
+let valuesUp(state: State): Bool =
+  match frontRef(state) with
+  | Some(ref) -> Option.isSome(valuesRun(state, ref))
+  | None -> false
+
+
+/// Show values for a run selected in the wide list. Return None for other clicks
+/// so the caller can open the trace.
+let runPicked(state: State, short: String): Option<State> =
+  match frontRef(state) with
+  | Some(ref) ->
+    let runs = runsOf(state, ref)
+    if runsBeside(state.workspace.panelWidth, runs, panelTextCols(state)) then
+      runs
+      |> List.findFirst(fun t -> Text.shortIdText(t.id) == short)
+      |> Option.map(fun t -> valuesShown(state, Some(t.id)))
+    else
+      None
+  | None -> None
