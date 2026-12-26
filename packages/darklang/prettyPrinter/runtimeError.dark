@@ -260,15 +260,6 @@ module RuntimeError =
     | text -> [ ES.String(". Both sides must be the same type. " + text) ]
 
 
-  let equalityMismatchSegments(left: ValueType, right: ValueType): ErrorSegments =
-    List.concat(
-      [ ES.String("Cannot perform equality check on ")
-        ES.ValueType(left)
-        ES.String(" and ")
-        ES.ValueType(right) ],
-      mixedNumbersHint(left, right))
-
-
   /// `&&` or `||` met a non-Bool. Names the side that wasn't a Bool, and only that one: when
   /// the left side isn't a Bool, the right may never have been evaluated.
   let boolOperandSegments(op: String, left: ValueType, right: ValueType): ErrorSegments =
@@ -392,7 +383,12 @@ module RuntimeError =
         [ ES.String("There is no variable named "), ES.VarName(attemptedVarName) ],
         noNull)
     | EqualityCheckOnIncompatibleTypes(left, right) ->
-      equalityMismatchSegments(left, right)
+      List.concat(
+        [ ES.String("Cannot perform equality check on ")
+          ES.ValueType(left)
+          ES.String(" and ")
+          ES.ValueType(right) ],
+        mixedNumbersHint(left, right))
     | NumericOperationOnIncompatibleTypes(left, right) ->
       List.concat(
         [ ES.String("Cannot perform numeric operation on ")
@@ -618,12 +614,6 @@ module RuntimeError =
           ES.String(", but got ")
           ES.Count(actual, ES.String("argument"), ES.String("arguments"))
           ES.String("; to supply the rest later, write a lambda") ]
-      | FnParameterNotExpectedType(Builtin(fn), paramIndex, _, _, expectedType, actualType, _)
-        when fn.name == "equals" || fn.name == "notEquals" ->
-        if paramIndex == 0 then
-          equalityMismatchSegments(actualType, expectedType)
-        else
-          equalityMismatchSegments(expectedType, actualType)
       | FnParameterNotExpectedType(fnName, paramIndex, paramName, declaredType, expectedType, actualType, actualValue) ->
         [ ES.FunctionName(fnName)
           ES.String("'s ")
