@@ -103,7 +103,7 @@ let handleWorkspacePress(state: State, press: Cli.UI.Widget.KeyPress): Option<St
     keyHandled(handleWorkspaceDialog(state, dialog, key, modifiers, keyChar))
   | InBrowser(page) -> keyHandled(handleBrowserKey(state, page, key, modifiers, keyChar))
   | InPanelFind(page, find) ->
-    let next = { state with peek = Some(panelFindKey(page, find, tabBodyNow(state), press)) }
+    let next = tabUpdated(state, panelFindKey(page, find, tabBodyNow(state), press))
     let search = modifiers.ctrl && key == Cli.Stdin.Key.Key.F
     keyHandled(if search then searchOpened(next) else next)
   | InPalette(palette) -> handlePaletteKey(state, palette, key, modifiers, keyChar)
@@ -207,9 +207,9 @@ let handleWorkspaceInput(state: State, press: Cli.UI.Widget.KeyPress): Option<St
   // Keep slash available for division while typing.
   | _ when press.char == Some("/") && Bool.not(press.modifiers.alt) && empty
            && columnHasSearch(state) && Option.isNone(w.edit) && Option.isNone(w.review) ->
-    match state.peek with
-    | Some(page) when paneSearchable(page) && panelUp(state) && Option.isNone(w.help) ->
-      keyHandled({ state with peek = Some({ page with find = Some(emptyPanelFind) }) })
+    match unfoldedTab(state) with
+    | Some(page) when paneSearchable(page) && Option.isNone(w.help) ->
+      keyHandled(tabUpdated(state, { page with find = Some(emptyPanelFind) }))
     | _ -> keyHandled(searchOpened(state))
   | _ ->
     match handleCompletionKey(state, press.key) with

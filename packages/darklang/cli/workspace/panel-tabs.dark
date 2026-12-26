@@ -3,21 +3,29 @@
 /// Part of `Darklang.Cli.Workspace`.
 module Darklang.Cli.Workspace
 
-/// Save the active page's current scroll position in the tab list.
-let panelTabs(state: State): List<Peek> =
-  let workspace = state.workspace
-  match state.peek with
-  | Some(live) ->
-    workspace.tabs |> List.indexedMap(fun(i, tab) -> if i == workspace.tabAt then live else tab)
-  | None -> workspace.tabs
+/// The tour leaves the workspace tabs in place but has no active page of its own.
+let activeTab(state: State): Option<Peek> =
+  match state.ux with
+  | Tour -> None
+  | Workspace -> List.getAt(state.workspace.tabs, state.workspace.tabAt)
+
+
+let unfoldedTab(state: State): Option<Peek> =
+  if state.workspace.folded then None else activeTab(state)
+
+
+/// Update the selected page without changing focus, tab order or panel visibility.
+let tabUpdated(state: State, page: Peek): State =
+  let w = state.workspace
+  match List.setAt(w.tabs, w.tabAt, page) with
+  | Ok(tabs) -> { state with workspace = { w with tabs = tabs } }
+  | Error(_) -> state
 
 
 /// Show tab <param at>, clearing the panel if the list is empty.
 let tabShown(state: State, tabs: List<Peek>, at: Int64): State =
   let index = max(0, min(List.length(tabs) - 1, at))
-  withWorkspace(
-    { state with peek = List.getAt(tabs, index) },
-    { state.workspace with tabs = tabs, tabAt = index, folded = false })
+  withWorkspace(state, { state.workspace with tabs = tabs, tabAt = index, folded = false })
 
 
 let tabIndex(tabs: List<Peek>, modules: List<String>, name: String, kind: String): Option<Int64> =
@@ -26,43 +34,28 @@ let tabIndex(tabs: List<Peek>, modules: List<String>, name: String, kind: String
 
 /// Replace the matching tab or open a new one and bring it to the front.
 let panelOpened(state: State, peek: Peek): State =
-  let tabs = panelTabs(state)
+  let tabs = state.workspace.tabs
   match tabIndex(tabs, peek.modules, peek.name, peek.kind) with
-  | Some(at) ->
-    tabShown(state, tabs |> List.indexedMap(fun(i, tab) -> if i == at then peek else tab), at)
+  | Some(at) -> tabUpdated(tabShown(state, tabs, at), peek)
   | None -> tabShown(state, List.append(tabs, peek), List.length(tabs))
 
 
-/// Close the active tab and select its next neighbor, falling back to the previous tab.
-let panelClosed(state: State): State =
-  let workspace = state.workspace
-  let tabs =
-    panelTabs(state)
-    |> List.indexedMap(fun(i, tab) -> (i, tab))
-    |> List.filter(fun pair -> Tuple2.first(pair) != workspace.tabAt)
-    |> List.map(fun pair -> Tuple2.second(pair))
-
-  tabShown(state, tabs, workspace.tabAt)
-
-
-/// Close tab <param at> even if it is in the background.
+/// Keep the same page when a background tab closes. Closing the active one selects its
+/// next neighbor, or its previous neighbor when the last tab closes.
 let tabClosed(state: State, at: Int64): State =
-  let workspace = state.workspace
-  if at == workspace.tabAt then
-    panelClosed(state)
-  else
-    let tabs =
-      panelTabs(state)
-      |> List.indexedMap(fun(i, tab) -> (i, tab))
-      |> List.filter(fun pair -> Tuple2.first(pair) != at)
-      |> List.map(fun pair -> Tuple2.second(pair))
+  let w = state.workspace
+  match List.removeAt(w.tabs, at) with
+  | Ok(tabs) -> tabShown(state, tabs, if at < w.tabAt then w.tabAt - 1 else w.tabAt)
+  | Error(_) -> state
 
-    tabShown(state, tabs, if at < workspace.tabAt then workspace.tabAt - 1 else workspace.tabAt)
+
+let panelClosed(state: State): State =
+  tabClosed(state, state.workspace.tabAt)
 
 
 /// Cycle through tabs in either direction.
 let tabStepped(state: State, by: Int64): State =
-  let tabs = panelTabs(state)
+  let tabs = state.workspace.tabs
   let count = List.length(tabs)
   if count < 2 then
     state
@@ -119,7 +112,7 @@ type TabWindow =
 let tabWindow(state: State, cols: Int64): TabWindow =
   let workspace = state.workspace
   let (slots, next, _) =
-    panelTabs(state)
+    state.workspace.tabs
     |> List.fold(([], 0, 0), fun((slots, start, i), tab) ->
       let icon = if Option.isSome(Glyphs.ofKind(tab.kind)) then itemKindGlyph(tab.kind) else ""
       let end_ = start + String.displayWidth(tab.name) + (if icon == "" then 4 else 6)
@@ -248,7 +241,7 @@ let tabClicked(state: State, cols: Int64, column: Int64): State =
       if close >= window.left && close < window.right && column >= close - 1 then
         tabClosed(state, tab.index)
       else
-        tabShown(state, panelTabs(state), tab.index)
+        tabShown(state, state.workspace.tabs, tab.index)
 
 
 /// Fold or restore the panel without changing its tabs.
@@ -258,15 +251,15 @@ let panelFolded(state: State, pane: Pane): State =
 
 /// Is a tab open with the panel unfolded?
 let panelUp(state: State): Bool =
-  Option.isSome(state.peek) && Bool.not(state.workspace.folded)
+  Option.isSome(unfoldedTab(state))
 
 
 /// Label the folded handle with the active tab, the number of other tabs and the shortcut to
 /// reopen it.
 let handleText(state: State): String =
-  let count = List.length(panelTabs(state))
+  let count = List.length(state.workspace.tabs)
   let what =
-    match state.peek with
+    match activeTab(state) with
     | Some(peek) when count == 1 -> peek.name
     | Some(peek) -> peek.name + " +" + display(count - 1)
     | None -> ""
@@ -300,7 +293,7 @@ let renderHandle(state: State, body: Cli.UI.Layout.Region): List<Cli.UI.Layout.S
 
 let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let region = panelRegion(state, body)
-  let count = List.length(panelTabs(state))
+  let count = List.length(state.workspace.tabs)
   let (tabsText, underline) = tabStrip(state, region.cols)
   let innerCols = tabHeaderWidth(region.cols)
   // Show navigation shortcuts for multiple tabs when space permits.
@@ -334,7 +327,7 @@ let handlePanelMouse(
   let scroll(by: Int64): Option<Step> =
     match view, cell with
     | Overlay(_), Some(_) -> Some(Step.Continue(helpScrolled(state, by)))
-    | TabPage(page), Some(_) -> Some(Step.Continue(panelScrolled(state, page, by)))
+    | TabPage(_), Some(_) -> Some(Step.Continue(panelScrolled(state, by)))
     | _ -> None
 
   match ev.button with

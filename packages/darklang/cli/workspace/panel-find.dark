@@ -3,8 +3,8 @@
 module Darklang.Cli.Workspace
 
 let activePanelFind(state: State): Option<(Peek * PanelFind)> =
-  match state.peek with
-  | Some(page) when panelUp(state) -> page.find |> Option.map(fun find -> (page, find))
+  match unfoldedTab(state) with
+  | Some(page) -> page.find |> Option.map(fun find -> (page, find))
   | _ -> None
 
 
@@ -182,5 +182,5 @@ let closeFindOutside(state: State, body: Cli.UI.Layout.Region, ev: Cli.Stdin.Mou
     let panel = panelRegion(state, body)
     match cellIn(panel, ev) with
     | Some((row, _)) when row == paneHeaderRow(panel) + 1 -> state
-    | _ -> { state with peek = Some({ page with find = None }) }
+    | _ -> tabUpdated(state, { page with find = None })
   | None -> state

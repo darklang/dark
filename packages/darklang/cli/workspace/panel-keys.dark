@@ -15,11 +15,11 @@ let handlePanelShortcut(state: State, key: Cli.Stdin.Key.Key): Option<Step> =
     | Some(ref) when Option.isNone(w.help) -> keyHandled(runsOpened(state, ref))
     | _ -> traceStep(state) |> Option.map(fun id -> Step.Continue(showTrace(state, id)))
   | Y when Option.isSome(itemRef(state)) && Option.isNone(w.help) -> keyHandled(pageTestsRun(state))
-  | O when Option.isSome(state.peek) ->
+  | O when Option.isSome(activeTab(state)) ->
     keyHandled(panelFolded(state, if w.folded then Pane.Open else Pane.PutAway))
-  | L when Option.isSome(state.peek) -> keyHandled(panelWidthToggled(state))
+  | L when Option.isSome(activeTab(state)) -> keyHandled(panelWidthToggled(state))
   | W when panelUp(state) -> keyHandled(panelClosed(state))
-  | N when Option.isSome(state.peek) -> keyHandled(tabStepped(state, 1))
+  | N when Option.isSome(activeTab(state)) -> keyHandled(tabStepped(state, 1))
   | _ -> None
 
 

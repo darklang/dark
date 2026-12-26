@@ -73,11 +73,11 @@ let switchUx(state: State, ux: Ux): State =
           field = Cli.UI.TextField.empty
           confirm = "" }
 
-  let switched = { state with ux = ux, prompt = prompt, focus = PaneFocus.Prompt, peek = None }
+  let switched = { state with ux = ux, prompt = prompt, focus = PaneFocus.Prompt }
   match ux with
   | Tour -> tourLoaded(switched, tourTopics)
   | Workspace ->
-    // Restore the active tab and refresh the tree after any commands run in the tour.
+    // Refresh the tree after commands run in the tour. The workspace kept its tabs.
     let was = state.workspace
     let kept =
       { was with
@@ -90,7 +90,7 @@ let switchUx(state: State, ux: Ux): State =
           choosing = false
           historyAt = 0 }
 
-    treeReloaded({ switched with workspace = kept, peek = List.getAt(kept.tabs, kept.tabAt) })
+    treeReloaded({ switched with workspace = kept })
 
 
 /// The visible scrollback and the row where the prompt follows it.

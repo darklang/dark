@@ -128,7 +128,7 @@ let promptPanelHints(state: State, cols: Int64): List<(String * String)> =
         [ ("tab", "its keys"), fold ]
       else if panelUp(state) then
         if state.prompt.field.text == "" then [ ("→", "focus panel"), scroll ] else [ scroll, fold ]
-      else if Option.isSome(state.peek) then
+      else if Option.isSome(activeTab(state)) then
         [ ("^o", "open the panel") ]
       else if cols < treeAwayCols then
         [ ("^p", "packages") ]

@@ -905,8 +905,7 @@ type WorkspaceState =
     /// it runs the typed line.
     choosing: Bool
 
-    /// Open panel tabs. `State.peek` holds the active page's latest scroll position until a tab
-    /// switch saves it back to `tabs[tabAt]`.
+    /// Each tab owns its page, including scroll position, search and expanded sections.
     tabs: List<Peek>
 
     tabAt: Int64
@@ -1171,9 +1170,6 @@ type State =
 
     /// The divider under the pointer, drawn only while hovered or dragged.
     hovering: Option<Divider>
-
-    /// The item open in the side pane, if any (see `Peek`).
-    peek: Option<Peek>
 
     branchId: Uuid }
 

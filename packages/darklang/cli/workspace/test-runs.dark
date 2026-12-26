@@ -64,15 +64,14 @@ let testRunText(run: TestRun, now: Int64): String =
 
 /// Refresh the tab that started the run if it's still open. Keep the current tab in front.
 let testedPageRebuilt(state: State, ref: Reference): State =
-  let tabs = panelTabs(state)
-  let workspace = state.workspace
-  match tabIndex(tabs, ref.modules, ref.name, ref.kind) with
+  let w = state.workspace
+  match tabIndex(w.tabs, ref.modules, ref.name, ref.kind) with
   | None -> state
-  | Some(at) when at == workspace.tabAt && panelUp(state) -> frontRebuilt(state)
   | Some(at) ->
-    let rebuilt = frontRebuilt(tabShown(state, tabs, at))
-    let back = tabShown(rebuilt, panelTabs(rebuilt), workspace.tabAt)
-    withWorkspace(back, { back.workspace with folded = workspace.folded })
+    // A run can finish while another tab, a folded panel or the tour is in front.
+    let selected = tabShown({ state with ux = Ux.Workspace }, w.tabs, at)
+    let rebuilt = frontRebuilt(selected)
+    { state with workspace = { w with tabs = rebuilt.workspace.tabs } }
 
 
 /// Update the page or review that started the run and show the totals in the footer.

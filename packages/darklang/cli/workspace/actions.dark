@@ -134,7 +134,7 @@ let commandAction(state: State, command: String, args: List<String>): (State * U
 /// name in the tree and show it.
 let renameShown(state: State, old: String, target: String): State =
   let path = String.split(old, ".")
-  let tabs = panelTabs(state)
+  let tabs = state.workspace.tabs
   let at = List.findFirstIndex(tabs, fun tab -> List.append(tab.modules, tab.name) == path)
   let closed =
     match at with
@@ -210,7 +210,7 @@ let traceDeleted(state: State, id: String): State =
     let last = if workspace.lastTrace == id then "" else workspace.lastTrace
     let keep(line: String): Bool = traceIn(line) != Some(Text.shortIdText(id))
     let tabs =
-      panelTabs(state)
+      state.workspace.tabs
       |> List.map(fun tab ->
         { tab with
             lines = List.filter(tab.lines, fun line -> keep(line.text))

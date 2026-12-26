@@ -213,7 +213,6 @@ let initialStateFrom(
       selection = None
       resizing = None
       hovering = None
-      peek = None
       branchId = branchId }
 
 

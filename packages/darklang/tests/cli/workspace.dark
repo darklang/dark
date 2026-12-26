@@ -1250,7 +1250,7 @@ test stackedPanelKeepsInputVisible =
         fromSearch.workspace.left
         |> Test.equal(Cli.Workspace.LeftTab.BranchesTab)
 
-        (picked.peek |> Option.map(fun p -> p.name))
+        (Cli.Workspace.activeTab(picked) |> Option.map(fun p -> p.name))
         |> Test.equal(Some("swap")) ])
 
   Test.all(
@@ -1289,7 +1289,7 @@ test openingFromTreeReplacesHelp =
     Test.all(
       [ s.workspace.help |> Test.equal(None)
 
-        (s.peek |> Option.map(fun page -> page.name))
+        (Cli.Workspace.activeTab(s) |> Option.map(fun page -> page.name))
         |> Test.equal(Some("Darklang.Stdlib"))
 
         List.any(plainRows(s, size), fun row ->
@@ -1342,7 +1342,7 @@ test formStaysVisibleOverPage =
       |> Option.map(fun f -> f.at)
       |> Test.equal(Some(1))
 
-      closed.peek |> Test.equal(None)
+      Cli.Workspace.activeTab(closed) |> Test.equal(None)
 
       visible(closed, wide, "let z(") |> Test.equal(true)
 
@@ -1459,7 +1459,7 @@ test viewCommandReplacesHelp =
     Test.all(
       [ Option.isNone(opened.workspace.help) |> Test.equal(true)
 
-        opened.peek
+        Cli.Workspace.activeTab(opened)
         |> Option.map(fun page -> page.name)
         |> Test.equal(Some(expected)) ])
 
@@ -1536,7 +1536,7 @@ test searchResultsAboveHelp =
 
       Option.isNone(picked.workspace.help) |> Test.equal(true)
 
-      picked.peek
+      Cli.Workspace.activeTab(picked)
       |> Option.map(fun p -> p.name)
       |> Test.equal(Some("first")) ])
 
@@ -1749,7 +1749,7 @@ test savedFormRevealsResult =
         String.contains(row, "Working in Me.Shop"))
       |> Test.equal(true)
 
-      done.peek
+      Cli.Workspace.activeTab(done)
       |> Option.map(fun p -> p.name)
       |> Test.equal(Some("Example")) ])
 
@@ -1820,7 +1820,7 @@ test emptyPromptArrowsFocusPanes =
 
       Cli.Workspace.rightHasFocus(panel) |> Test.equal(true)
 
-      scrolled.peek
+      Cli.Workspace.activeTab(scrolled)
       |> Option.map(fun page -> page.scroll)
       |> Test.equal(Some(1))
 
@@ -2191,7 +2191,7 @@ test workspaceSearchWaitsAndNarrows =
       // Moving the selection leaves the panel closed.
       (Cli.Workspace.hitMoved(narrowed, 1)).workspace.hit |> Test.equal(1)
 
-      (Cli.Workspace.hitMoved(narrowed, 1)).peek |> Test.equal(None)
+      Cli.Workspace.activeTab(Cli.Workspace.hitMoved(narrowed, 1)) |> Test.equal(None)
 
       picked.workspace.searching |> Test.equal(false)
 
@@ -2201,7 +2201,7 @@ test workspaceSearchWaitsAndNarrows =
 
       names(reopened) |> Test.equal([])
 
-      clicked.peek
+      Cli.Workspace.activeTab(clicked)
       |> Option.map(fun page -> page.name)
       |> Test.equal(Some("toUppercase"))
 
@@ -2469,6 +2469,36 @@ test tourAgentGroup =
       |> Test.equal((None, Some(Cli.Workspace.aiTickMs))) ])
 
 
+/// The tour hides the panel without changing either tab's scroll position.
+test tourPreservesPanelTabs =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let lines = List.range(1, 40) |> List.map(fun i -> display(i))
+  let open(s: Cli.Workspace.State, name: String, rows: Int64): Cli.Workspace.State =
+    Cli.Workspace.frontScrolled(Cli.Workspace.showText(s, name, "text", lines), rows)
+
+  let second = open(open(start, "first", 3), "second", 7)
+  let position(s: Cli.Workspace.State): Option<(String * Int64)> =
+    Cli.Workspace.activeTab(s) |> Option.map(fun p -> (p.name, p.scroll))
+
+  match Cli.Workspace.submitLine(second, "tour") with
+  | Continue(tour) ->
+    let back =
+      workspacePress(tour, Cli.Stdin.Key.Key.Escape, Cli.Workspace.noModifiers, None)
+
+    let first = Cli.Workspace.tabStepped(back, 1)
+    Test.all(
+      [ tour.ux |> Test.equal(Cli.Workspace.Ux.Tour)
+        position(tour) |> Test.equal(None)
+        back.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
+        position(back) |> Test.equal(Some(("second", 7)))
+        position(first) |> Test.equal(Some(("first", 3)))
+        position(Cli.Workspace.tabStepped(first, 1)) |> Test.equal(Some(("second", 7)))
+        position(Cli.Workspace.tabClosed(back, 0)) |> Test.equal(Some(("second", 7))) ])
+  | _ -> Test.fail("expected the tour to open")
+
+
 // Panel tabs preserve scroll positions and reuse already open items.
 test workspacePanelTabs =
   let start = workspaceState()
@@ -2477,17 +2507,14 @@ test workspacePanelTabs =
     Cli.Workspace.showText(st, name, "help", [ "one", "two", "three" ])
 
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
+    st.workspace.tabs |> List.map(fun tab -> tab.name)
 
   let shown(st: Cli.Workspace.State): Option<String> =
-    st.peek |> Option.map(fun p -> p.name)
+    Cli.Workspace.activeTab(st) |> Option.map(fun p -> p.name)
 
   let one = open(there, "help")
   let two = open(one, "help branch")
-  let scrolled =
-    match two.peek with
-    | Some(peek) -> Cli.Workspace.panelScrolled(two, peek, 2)
-    | None -> two
+  let scrolled = Cli.Workspace.panelScrolled(two, 2)
 
   let roundAndBack =
     Cli.Workspace.tabStepped(Cli.Workspace.tabStepped(scrolled, 1), 1)
@@ -2508,7 +2535,7 @@ test workspacePanelTabs =
       // Cycling back restores the scroll position.
       shown(Cli.Workspace.tabStepped(scrolled, 1)) |> Test.equal(Some("help"))
 
-      (roundAndBack.peek |> Option.map(fun p -> p.scroll))
+      (Cli.Workspace.activeTab(roundAndBack) |> Option.map(fun p -> p.scroll))
       |> Test.equal(Some(2))
 
       // Closing the last tab hides the panel.
@@ -2564,7 +2591,7 @@ test tabIconsAndCloseButtons =
         String.contains(labels, Cli.Workspace.itemKindGlyph(kind)))
       |> Test.equal(true)
 
-      picked.peek
+      Cli.Workspace.activeTab(picked)
       |> Option.map(fun page -> page.name)
       |> Test.equal(Some("all"))
 
@@ -2572,7 +2599,7 @@ test tabIconsAndCloseButtons =
 
       Cli.Tui.Text.stripSgr(rule) |> Test.equal(" ▔▔▔▔▔▔▔")
 
-      Cli.Workspace.panelTabs(closed)
+      closed.workspace.tabs
       |> List.map(fun t -> t.name)
       |> Test.equal([ "Item", "empty", "List" ]) ])
 
@@ -2592,7 +2619,7 @@ test tabUnderlineHasSpaceBeforeContent =
   let panel = Cli.Workspace.panelRegion(third, body)
   let header = panel.top - 1 + Cli.Workspace.paneHeaderRow(panel)
   let rows =
-    third.peek
+    Cli.Workspace.activeTab(third)
     |> Option.map(fun page -> Cli.Workspace.renderPanel(third, page, body))
     |> Option.withDefault([])
     |> List.map(fun span ->
@@ -2603,7 +2630,7 @@ test tabUnderlineHasSpaceBeforeContent =
     [ List.contains(rows, (header + 2, "")) |> Test.equal(true)
       List.contains(rows, (header + 3, "content")) |> Test.equal(true)
       (Cli.Workspace.tabWindow(switched, panel.cols)).offset |> Test.equal(0)
-      switched.peek |> Test.equal(first.peek) ])
+      Cli.Workspace.activeTab(switched) |> Test.equal(Cli.Workspace.activeTab(first)) ])
 
 
 // Folding preserves tabs and exposes a handle for reopening the panel.
@@ -2616,7 +2643,7 @@ test workspacePanelFoldsToAHandle =
   let two = Cli.Workspace.showText(one, "help branch", "help", [ "one" ])
   let folded = Cli.Workspace.panelFolded(two, Cli.Workspace.Pane.PutAway)
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
+    st.workspace.tabs |> List.map(fun tab -> tab.name)
 
   let plainKey =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -2773,7 +2800,7 @@ test workspaceHelpIsItsOwnPage =
 
   let helped = Cli.Workspace.showHelp(withTab, [])
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
+    st.workspace.tabs |> List.map(fun tab -> tab.name)
 
   let helpName(st: Cli.Workspace.State): Option<String> =
     st.workspace.help |> Option.map(fun h -> h.name)
@@ -2861,7 +2888,7 @@ test workspaceTraceIsItsOwnPage =
 
   let traced = Cli.Workspace.showTrace(withTab, "no-such-trace")
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
+    st.workspace.tabs |> List.map(fun tab -> tab.name)
 
   let plainKey =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -2891,11 +2918,11 @@ test workspaceTraceIsItsOwnPage =
       |> Test.equal((true, true, false))
 
       // Scroll the frontmost page before the tab underneath.
-      ((Cli.Workspace.frontScrolled(withTab, 2)).peek
+      (Cli.Workspace.activeTab(Cli.Workspace.frontScrolled(withTab, 2))
        |> Option.map(fun p -> p.scroll))
       |> Test.equal(Some(2))
 
-      ((Cli.Workspace.frontScrolled(traced, 2)).peek
+      (Cli.Workspace.activeTab(Cli.Workspace.frontScrolled(traced, 2))
        |> Option.map(fun p -> p.scroll))
       |> Test.equal(Some(0)) ])
 
@@ -2933,9 +2960,9 @@ test workspaceKeepsItsStateAcrossVisits =
       |> Test.equal("1 + 2")
 
       // Restore the active tab.
-      (back.peek |> Option.map(fun p -> p.name)) |> Test.equal(Some("Me.Shop"))
+      (Cli.Workspace.activeTab(back) |> Option.map(fun p -> p.name)) |> Test.equal(Some("Me.Shop"))
 
-      (Cli.Workspace.panelTabs(back) |> List.map(fun t -> t.name))
+      (back.workspace.tabs |> List.map(fun t -> t.name))
       |> Test.equal([ "Me.Shop" ]) ])
 
 
@@ -3015,7 +3042,7 @@ test workspaceFunctionPageKeepsUp =
       |> Test.equal(None)
 
       // Preserve scroll position on refresh.
-      ((Cli.Workspace.frontRebuilt(fnPage)).peek
+      (Cli.Workspace.activeTab(Cli.Workspace.frontRebuilt(fnPage))
        |> Option.map(fun p -> p.scroll))
       |> Test.equal(Some(3)) ])
 
@@ -3544,7 +3571,7 @@ test workspaceSettingsKnowsMore =
           kind = "fn" })
 
   let pageText =
-    item.peek
+    Cli.Workspace.activeTab(item)
     |> Option.map(fun p ->
       String.join(List.map(p.lines, fun line -> line.text), "\n"))
     |> Option.withDefault("")
@@ -3570,7 +3597,7 @@ test workspaceSettingsKnowsMore =
 
       String.contains(pageText, Cli.UI.Colors.green) |> Test.equal(false)
 
-      (item.peek
+      (Cli.Workspace.activeTab(item)
        |> Option.andThen(fun p -> List.head(p.lines))
        |> Option.map(fun line ->
          String.contains(plain(line.text), " Darklang.Stdlib.Tuple2.swap  ")))
@@ -4036,7 +4063,7 @@ test workspaceReferenceTabs =
       List.concat(Cli.Workspace.panelLines([ "", "" ]), rows))
 
   let target(s: Cli.Workspace.State): Option<(String * String)> =
-    s.peek |> Option.map(fun p -> (p.kind, p.name))
+    Cli.Workspace.activeTab(s) |> Option.map(fun p -> (p.kind, p.name))
 
   let open(kind: String, path: List<String>): Option<(String * String)> =
     let doc =
@@ -4065,7 +4092,7 @@ test workspaceReferenceTabs =
   let back = Cli.Workspace.tabStepped(followed, 1)
   let reopened = clickPanelName(back, 120)
   let count(s: Cli.Workspace.State): Int64 =
-    List.length(Cli.Workspace.panelTabs(s))
+    List.length(s.workspace.tabs)
 
   Test.all(
     [ count(pressed) |> Test.equal(1)
@@ -4126,16 +4153,16 @@ test workspaceReferenceInItem =
           kind = "fn" }
 
     let shown = Cli.Workspace.showItem(start, ref)
-    shown.peek
+    Cli.Workspace.activeTab(shown)
     |> Option.andThen(fun page ->
       Cli.Workspace.panelRowsAt(page, 90)
       |> List.findFirstIndex(fun line ->
         String.contains(Cli.Tui.Text.stripSgr(line), prefix))
       |> Option.andThen(fun row ->
         let scrolled =
-          { shown with peek = Some({ page with scroll = row - 2 }) }
+          Cli.Workspace.tabUpdated(shown, { page with scroll = row - 2 })
 
-        (clickPanelName(scrolled, column)).peek
+        Cli.Workspace.activeTab(clickPanelName(scrolled, column))
         |> Option.map(fun p ->
           String.join(List.append(p.modules, p.name), "."))))
 
@@ -4226,7 +4253,7 @@ test workspaceModuleLinks =
     Cli.Workspace.showModule(start, [ "Darklang", "Stdlib", "Tuple2" ])
 
   let links =
-    shown.peek
+    Cli.Workspace.activeTab(shown)
     |> Option.map(fun page ->
       page.lines
       |> List.map(fun line ->
@@ -4281,19 +4308,17 @@ test workspaceLinkAcrossWrappedRows =
 
   let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 109)
   let narrow = paneMouse(press, Cli.Stdin.Mouse.Button.Release, 199)
-  let scrolled =
-    { narrow with
-        peek = Option.map(narrow.peek, fun p -> { p with scroll = 2 }) }
+  let scrolled = Cli.Workspace.panelScrolled(narrow, 2)
 
   let next = clickPanelName(scrolled, 159)
   let back = Cli.Workspace.tabStepped(next, 1)
   Test.all(
-    [ (next.peek |> Option.map(fun p -> p.name))
+    [ (Cli.Workspace.activeTab(next) |> Option.map(fun p -> p.name))
       |> Test.equal(Some("handleWorkspaceMouseRest"))
 
-      (back.peek |> Option.map(fun p -> p.scroll)) |> Test.equal(Some(2))
+      (Cli.Workspace.activeTab(back) |> Option.map(fun p -> p.scroll)) |> Test.equal(Some(2))
 
-      ((clickPanelName(scrolled, 157)).peek |> Option.map(fun p -> p.name))
+      (Cli.Workspace.activeTab(clickPanelName(scrolled, 157)) |> Option.map(fun p -> p.name))
       |> Test.equal(Some("Me")) ])
 
 
@@ -4437,10 +4462,10 @@ test workspaceDividerBoundsAndOverlays =
     List.length(Cli.Workspace.dividers(s, body))
 
   Test.all(
-    [ (wide.peek |> Option.map(fun p -> Cli.Workspace.panelRowsAt(p, 118)))
+    [ (Cli.Workspace.activeTab(wide) |> Option.map(fun p -> Cli.Workspace.panelRowsAt(p, 118)))
       |> Test.equal(Some([ long ]))
 
-      (narrow.peek
+      (Cli.Workspace.activeTab(narrow)
        |> Option.map(fun p ->
          List.length(Cli.Workspace.panelRowsAt(p, 44)) > 1))
       |> Test.equal(Some(true))
@@ -4510,7 +4535,7 @@ test workspacePanelFullWidth =
 
   let body = Cli.UI.Layout.Region { top = 3, left = 1, rows = 20, cols = 120 }
   let rows(st: Cli.Workspace.State): Int64 =
-    match st.peek with
+    match Cli.Workspace.activeTab(st) with
     | Some(peek) -> List.length(Cli.Workspace.panelPage(st, peek))
     | None -> 0
 
@@ -4538,7 +4563,7 @@ test workspacePanelFullWidth =
 
       // An item's tab keeps the line whole; it is wrapped as drawn, so a wider panel needs no more
       // rows for it.
-      (item.peek |> Option.map(fun p -> List.length(p.lines)))
+      (Cli.Workspace.activeTab(item) |> Option.map(fun p -> List.length(p.lines)))
       |> Test.equal(Some(1))
 
       rows(item) > 1 |> Test.equal(true)
@@ -4721,7 +4746,7 @@ test workspaceBuiltinSearchAndForms =
             "let show(v: Int64): String = Stdlib.display(v)") }
 
   Test.all(
-    [ (opened.peek |> Option.map(fun p -> p.kind))
+    [ (Cli.Workspace.activeTab(opened) |> Option.map(fun p -> p.kind))
       |> Test.equal(Some("builtin"))
 
       Cli.Workspace.formSource(declaration, "Show")
@@ -5263,7 +5288,7 @@ test workspacePanelRowsUpToMatchesThePage =
     Cli.Workspace.Reference
       { modules = [ "Darklang", "Stdlib", "List" ], name = "map", kind = "fn" }
 
-  match (Cli.Workspace.showItem(start, ref)).peek with
+  match Cli.Workspace.activeTab(Cli.Workspace.showItem(start, ref)) with
   | Some(page) ->
     let all = Cli.Workspace.panelRowsAt(page, 44)
     let some = Cli.Workspace.panelRowsUpTo(page, 44, 5)
@@ -6129,7 +6154,7 @@ test panelFindNavigatesAndCloses =
   let closed = key(last, Cli.Stdin.Key.Key.Escape, plain, None)
   let global = key(found, Cli.Stdin.Key.Key.F, { plain with ctrl = true }, None)
   let bar(state: Cli.Workspace.State): String =
-    state.peek
+    Cli.Workspace.activeTab(state)
     |> Option.andThen(fun p -> p.find)
     |> Option.map(fun f -> Cli.Workspace.panelFindBar(f, 40, "module"))
     |> Option.withDefault("")
@@ -6151,9 +6176,9 @@ test panelFindNavigatesAndCloses =
 
       bar(closed) |> Test.equal("")
 
-      closed.peek
+      Cli.Workspace.activeTab(closed)
       |> Option.map(fun p -> p.scroll)
-      |> Test.equal(last.peek |> Option.map(fun p -> p.scroll))
+      |> Test.equal(Cli.Workspace.activeTab(last) |> Option.map(fun p -> p.scroll))
 
       Cli.Workspace.panelUp(closed) |> Test.equal(true)
 
@@ -6186,12 +6211,14 @@ test testResultsRefreshOnlyTheOriginalTab =
 
   let folded = Cli.Workspace.panelFolded(opened, Cli.Workspace.Pane.PutAway)
   let refreshed = Cli.Workspace.testedPageRebuilt(folded, ref)
+  let tour = Cli.Workspace.switchUx(folded, Cli.Workspace.Ux.Tour)
+  let duringTour = Cli.Workspace.testedPageRebuilt(tour, ref)
   let other = Cli.Workspace.showTextIn(opened, path, "or", "fn", lines)
   let background = Cli.Workspace.testedPageRebuilt(other, ref)
   let closed = Cli.Workspace.showTextIn(start, path, "or", "fn", lines)
   let afterClose = Cli.Workspace.testedPageRebuilt(closed, ref)
   let found =
-    refreshed.peek
+    Cli.Workspace.activeTab(refreshed)
     |> Option.andThen(fun p -> p.find)
     |> Option.map(fun f -> (f.field.text, List.isEmpty(f.matches)))
 
@@ -6205,12 +6232,18 @@ test testResultsRefreshOnlyTheOriginalTab =
 
       found |> Test.equal(Some(("and", false)))
 
-      background.peek |> Test.equal(other.peek)
+      Cli.Workspace.activeTab(duringTour) |> Test.equal(None)
 
-      List.head(Cli.Workspace.panelTabs(background))
-      |> Test.equal(refreshed.peek)
+      duringTour.workspace.folded |> Test.equal(true)
 
-      afterClose.peek |> Test.equal(closed.peek) ])
+      duringTour.workspace.tabs |> Test.equal(refreshed.workspace.tabs)
+
+      Cli.Workspace.activeTab(background) |> Test.equal(Cli.Workspace.activeTab(other))
+
+      List.head(background.workspace.tabs)
+      |> Test.equal(Cli.Workspace.activeTab(refreshed))
+
+      Cli.Workspace.activeTab(afterClose) |> Test.equal(Cli.Workspace.activeTab(closed)) ])
 
 
 test panelFindUsesSourceOffsets =
@@ -7143,7 +7176,7 @@ test treeModuleNameOpensArrowFolds =
     clickText(s, size, text, along)
 
   let front(s: Cli.Workspace.State): Option<String> =
-    s.peek |> Option.map(fun p -> p.name)
+    Cli.Workspace.activeTab(s) |> Option.map(fun p -> p.name)
 
   let unfolded(s: Cli.Workspace.State): Bool =
     List.any(rowsOf(s), fun l -> String.contains(l, "▾ @ Darklang/"))
@@ -7187,7 +7220,7 @@ test treeModuleNameOpensArrowFolds =
 
       front(viaLink) |> Test.equal(Some("Darklang.Stdlib.Tuple2"))
 
-      List.length(Cli.Workspace.panelTabs(viaLink)) |> Test.equal(1) ])
+      List.length(viaLink.workspace.tabs) |> Test.equal(1) ])
 
 
 // Submodules are links. Large modules list declarations by name.
@@ -7448,7 +7481,7 @@ test itemPageRunsOnlyDedicatedTests =
     |> List.map(Cli.Packages.Test.fullPath)
 
   let listed =
-    (Cli.Workspace.showItem(state, ref)).peek
+    Cli.Workspace.activeTab(Cli.Workspace.showItem(state, ref))
     |> Option.map(fun page ->
       page.lines
       |> List.map(fun line -> line.links)
@@ -7501,7 +7534,7 @@ test otherTestsStaySeparate =
       ref)
 
   let links(s: Cli.Workspace.State): List<Cli.Workspace.Reference> =
-    Option.toList(s.peek)
+    Option.toList(Cli.Workspace.activeTab(s))
     |> List.map(fun page -> page.lines)
     |> List.flatten
     |> List.map(fun line -> line.links)
@@ -7512,15 +7545,12 @@ test otherTestsStaySeparate =
   let check =
     Cli.Workspace.panelReference(local, "uniqueUsesEqualityNotDictKeys", "test")
 
-  match start.peek with
+  match Cli.Workspace.activeTab(start) with
   | None -> Test.fail("expected the function page")
   | Some(page) ->
     let toggle = Cli.Workspace.pageAction("other tests")
     let bottom =
-      Cli.Workspace.panelScrolled(
-        start,
-        page,
-        List.length(Cli.Workspace.panelPage(start, page)))
+      Cli.Workspace.panelScrolled(start, List.length(Cli.Workspace.panelPage(start, page)))
 
     let plain = Cli.Workspace.noModifiers
     let panel =
@@ -7531,7 +7561,7 @@ test otherTestsStaySeparate =
     let opened = workspacePress(panel, Cli.Stdin.Key.Key.T, plain, Some("t"))
     let closed = Cli.Workspace.followPanelLink(opened, toggle)
     let hasHeading(s: Cli.Workspace.State, prefix: String): Bool =
-      Option.toList(s.peek)
+      Option.toList(Cli.Workspace.activeTab(s))
       |> List.any(fun p ->
         List.any(p.lines, fun line ->
           String.startsWith(Cli.Tui.Text.stripSgr(line.text), prefix)))
@@ -7550,11 +7580,11 @@ test otherTestsStaySeparate =
 
         List.contains(links(start), check) |> Test.equal(false)
 
-        deps.peek
+        Cli.Workspace.activeTab(deps)
         |> Option.map(fun p -> p.expandedReferences)
         |> Test.equal(Some([ "used by" ]))
 
-        opened.peek
+        Cli.Workspace.activeTab(opened)
         |> Option.map(fun p -> p.expandedReferences)
         |> Test.equal(Some([ "other tests" ]))
 
@@ -7562,7 +7592,7 @@ test otherTestsStaySeparate =
 
         List.all(tests, fun t -> t.modules == local) |> Test.equal(true)
 
-        opened.peek
+        Cli.Workspace.activeTab(opened)
         |> Option.map(fun p -> p.footer)
         |> Test.equal(Some(page.footer))
 
@@ -7584,7 +7614,7 @@ test itemTestShortcutOnlyOnPinnedButton =
       "length",
       "fn")
 
-  match (Cli.Workspace.showItem(workspaceState(), ref)).peek with
+  match Cli.Workspace.activeTab(Cli.Workspace.showItem(workspaceState(), ref)) with
   | None -> Test.fail("expected the function page")
   | Some(page) ->
     let buttons = Option.toList(page.footer)
@@ -7693,7 +7723,7 @@ test pageTestsRunInTheBackground =
 
       afterSwitch.message |> Test.equal(switched.message)
 
-      afterSwitch.peek |> Test.equal(switched.peek)
+      Cli.Workspace.activeTab(afterSwitch) |> Test.equal(Cli.Workspace.activeTab(switched))
 
       (failed.message, failed.messageKind)
       |> Test.equal(
@@ -7977,7 +8007,7 @@ test expandItemCallersInPlace =
   let isToggle(line: Cli.Workspace.PanelLine): Bool =
     List.any(line.links, fun link -> link.target == toggle)
 
-  match start.peek with
+  match Cli.Workspace.activeTab(start) with
   | None -> Test.fail("expected the item page")
   | Some(page) ->
     match List.findFirst(page.lines, isToggle) with
@@ -7993,19 +8023,18 @@ test expandItemCallersInPlace =
       let anchor = toggleRow(page)
       let scrolled =
         Cli.Workspace.focusPane(
-          { start with peek = Some({ page with scroll = anchor }) },
+          Cli.Workspace.tabUpdated(start, { page with scroll = anchor }),
           Cli.Workspace.PaneFocus.RightPane)
 
       let expanded = Cli.Workspace.followPanelLink(scrolled, toggle)
       let refreshed = Cli.Workspace.frontRebuilt(expanded)
       let bottom =
-        { refreshed with
-            peek =
-              refreshed.peek
-              |> Option.map(fun p -> { p with scroll = toggleRow(p) }) }
+        match Cli.Workspace.activeTab(refreshed) with
+        | Some(p) -> Cli.Workspace.tabUpdated(refreshed, { p with scroll = toggleRow(p) })
+        | None -> refreshed
 
       let collapsed = Cli.Workspace.followPanelLink(bottom, toggle)
-      match refreshed.peek, collapsed.peek with
+      match Cli.Workspace.activeTab(refreshed), Cli.Workspace.activeTab(collapsed) with
       | Some(full), Some(back) ->
         let extra = List.length(full.lines) - List.length(page.lines)
         let height =
@@ -8039,7 +8068,7 @@ test expandItemCallersInPlace =
 
             Cli.Workspace.rightHasFocus(collapsed) |> Test.equal(true)
 
-            List.length(Cli.Workspace.panelTabs(collapsed)) |> Test.equal(1) ])
+            List.length(collapsed.workspace.tabs) |> Test.equal(1) ])
       | _ -> Test.fail("expected the item tab to stay open")
 
 
@@ -8059,7 +8088,7 @@ test dependencyShortcutRespectsPrompt =
     workspacePress(s, Cli.Stdin.Key.Key.B, plain, Some("b"))
 
   let expanded(s: Cli.Workspace.State): Option<List<String>> =
-    s.peek |> Option.map(fun page -> page.expandedReferences)
+    Cli.Workspace.activeTab(s) |> Option.map(fun page -> page.expandedReferences)
 
   let panel = focus(start)
   let opened = pressB(panel)
@@ -8115,7 +8144,7 @@ test moduleAndSingleTestShortcuts =
   let errors = List.append(path, "ReleaseErrors")
   let testPath = List.append(errors, "messages")
   let actions(s: Cli.Workspace.State): List<String> =
-    match s.peek with
+    match Cli.Workspace.activeTab(s) with
     | None -> []
     | Some(page) ->
       Option.toList(page.footer)
@@ -8265,7 +8294,7 @@ test changedItemsAreGroupedByModule =
 
       Cli.Workspace.treeParentRow(treeAt(6)) |> Test.equal(Some(5))
 
-      (opened.peek |> Option.map(fun p -> p.name))
+      (Cli.Workspace.activeTab(opened) |> Option.map(fun p -> p.name))
       |> Test.equal(Some("Darklang.Stdlib.Tuple2")) ])
 
 

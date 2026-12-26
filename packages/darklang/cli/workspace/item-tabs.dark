@@ -237,18 +237,17 @@ let itemBody(
 
 /// Function shown in the active tab of an unfolded panel, if any.
 let frontRef(state: State): Option<Reference> =
-  match state.peek with
-  | Some(peek) when panelUp(state) && peek.kind == "fn" && Bool.not(List.isEmpty(peek.modules)) ->
+  match unfoldedTab(state) with
+  | Some(peek) when peek.kind == "fn" && Bool.not(List.isEmpty(peek.modules)) ->
     Some(Reference { modules = peek.modules, name = peek.name, kind = peek.kind })
   | _ -> None
 
 
 /// The package item or module in the active tab of the open panel, if any.
 let itemRef(state: State): Option<Reference> =
-  match state.peek with
+  match unfoldedTab(state) with
   | Some(peek)
-    when panelUp(state)
-         && List.contains(
+    when List.contains(
            [ "fn", "type", "val", "value", "trait", "impl", "module", "test" ],
            peek.kind)
          && Bool.not(List.isEmpty(peek.modules)) ->
@@ -258,13 +257,14 @@ let itemRef(state: State): Option<Reference> =
 
 /// Refresh the active item or secret page without changing its scroll position or focus.
 let frontRebuilt(state: State): State =
+  let current = unfoldedTab(state)
   let ref =
-    match secretInFront(state), state.peek with
+    match secretInFront(state), current with
     | Some(_), Some(peek) ->
       Some(Reference { modules = peek.modules, name = peek.name, kind = peek.kind })
     | _ -> itemRef(state)
 
-  match ref, state.peek with
+  match ref, current with
   | Some(ref), Some(was) ->
     let rebuilt =
       if ref.kind == "module" then
@@ -272,11 +272,11 @@ let frontRebuilt(state: State): State =
       else
         showItem(state, ref)
 
-    match rebuilt.peek with
+    match activeTab(rebuilt) with
     | Some(now) ->
       let find = Option.map(was.find, fun f -> panelFindRefreshed(now.lines, f))
       let page = { now with scroll = was.scroll, find = find }
-      { rebuilt with peek = Some(page) }
+      tabUpdated(rebuilt, page)
     | None -> rebuilt
   | _ -> state
 
@@ -285,7 +285,7 @@ let frontRebuilt(state: State): State =
 /// list of recent runs beside the code.
 let showItem(state: State, ref: Reference): State =
   let expanded =
-    panelTabs(state)
+    state.workspace.tabs
     |> List.findFirst(fun tab ->
       tab.modules == ref.modules && tab.name == ref.name && tab.kind == ref.kind)
     |> Option.map(fun tab -> tab.expandedReferences)
@@ -349,7 +349,7 @@ let togglePageSection(state: State, action: String): State =
     List.findFirstIndex(page.lines, fun line ->
       List.any(line.links, fun link -> link.target == toggle))
 
-  match state.peek with
+  match activeTab(state) with
   | None -> state
   | Some(page) ->
     let sections = page.expandedReferences
@@ -365,9 +365,9 @@ let togglePageSection(state: State, action: String): State =
           List.prepend(sections, action)
 
       let next =
-        frontRebuilt({ state with peek = Some({ page with expandedReferences = expanded }) })
+        frontRebuilt(tabUpdated(state, { page with expandedReferences = expanded }))
 
-      match next.peek with
+      match activeTab(next) with
       | None -> next
       | Some(shown) ->
         let at = if closing then index(shown) else anchor
@@ -386,7 +386,7 @@ let togglePageSection(state: State, action: String): State =
             else
               max(page.scroll, row + min(4, height) - height)
 
-          { next with peek = Some({ shown with scroll = scroll }) }
+          tabUpdated(next, { shown with scroll = scroll })
 
 
 /// Clicking a button performs the same action as its shortcut.
@@ -403,19 +403,16 @@ let pageActionDone(state: State, action: String): State =
 
 /// The secret whose page is in front, by its full name.
 let secretInFront(state: State): Option<String> =
-  match state.peek with
+  match unfoldedTab(state) with
   | Some(peek)
-    when peek.kind == "secret" && panelUp(state) && Option.isNone(state.workspace.help) ->
+    when peek.kind == "secret" && Option.isNone(state.workspace.help) ->
     Some(String.join(List.append(peek.modules, peek.name), "."))
   | _ -> None
 
 
 /// <fn secretInFront>, when its page has keyboard focus.
 let secretShown(state: State): Option<String> =
-  if rightHasFocus(state) && Option.isNone(state.workspace.help) then
-    secretInFront(state)
-  else
-    None
+  if rightHasFocus(state) then secretInFront(state) else None
 
 
 /// Above this many declarations, a module's page lists their names instead of their source.
@@ -480,8 +477,8 @@ let moduleLines(branchId: Uuid, path: List<String>): List<PanelLine> =
 /// Reuse the module tab when navigating between modules from the tree or a link.
 let moduleOpened(state: State, path: List<String>): State =
   let name = String.join(path, ".")
-  let isOpen = Option.isSome(tabIndex(panelTabs(state), path, name, "module"))
-  match state.peek with
+  let isOpen = Option.isSome(tabIndex(state.workspace.tabs, path, name, "module"))
+  match activeTab(state) with
   | Some(page) when page.kind == "module" && Bool.not(isOpen) ->
     showModule(panelClosed(state), path)
   | _ -> showModule(state, path)

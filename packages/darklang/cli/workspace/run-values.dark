@@ -314,9 +314,9 @@ let runsTick(state: State): State =
 
 /// Short ID of the newest run on the active page, if any.
 let frontRun(state: State): Option<String> =
-  match state.peek with
-  | Some(peek) when panelUp(state) && Bool.not(List.isEmpty(peek.runIds)) -> List.head(peek.runIds)
-  | Some(peek) when panelUp(state) ->
+  match unfoldedTab(state) with
+  | Some(peek) when Bool.not(List.isEmpty(peek.runIds)) -> List.head(peek.runIds)
+  | Some(peek) ->
     peek.lines
     |> List.filterMap(fun l -> traceIn(l.text))
     |> List.head

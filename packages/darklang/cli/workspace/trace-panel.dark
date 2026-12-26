@@ -33,15 +33,16 @@ let newestTrace(): Option<String> =
 /// Trace IDs for Ctrl+T, newest first. Prefer runs listed on the active function page, falling
 /// back to traces in scrollback.
 let traceList(state: State): List<String> =
+  let tab = unfoldedTab(state)
   let listed =
-    match runsBehind(state), state.workspace.help, state.peek with
+    match runsBehind(state), state.workspace.help, tab with
     | Some(_), Some(detail), _ -> detail.runIds
-    | _, _, Some(page) when panelUp(state) -> page.runIds
+    | _, _, Some(page) -> page.runIds
     | _ -> []
 
   let onPage =
-    match state.peek with
-    | Some(peek) when panelUp(state) -> peek.lines |> List.filterMap(fun l -> traceIn(l.text))
+    match tab with
+    | Some(peek) -> peek.lines |> List.filterMap(fun l -> traceIn(l.text))
     | _ -> []
 
   let runs = if List.isEmpty(listed) then onPage else listed

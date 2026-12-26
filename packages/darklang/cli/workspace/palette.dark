@@ -149,8 +149,8 @@ let paletteRows(state: State): List<PaletteRow> =
 
   let experiment = row("experiment", "", "try code in a scratch editor", PaletteDo.OpenExperiment)
   let available =
-    match state.peek with
-    | Some(page) when panelUp(state) && List.any(Option.toList(page.footer), hasTestAction) ->
+    match unfoldedTab(state) with
+    | Some(page) when List.any(Option.toList(page.footer), hasTestAction) ->
       actions
     | _ -> List.filter(actions, fun action -> action.keys != "^y")
 
