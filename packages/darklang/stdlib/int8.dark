@@ -126,47 +126,47 @@ let parse(s: String): Result<Int8, ParseError> =
 
 /// Converts a <type UInt8> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt8(i: UInt8): Option<Int8> =
-  BigInt.toInt8(BigInt.fromUInt8(i))
+  Builtin.int8FromUInt8(i)
 
 
 /// Converts an <type Int16> to an <type Int8>. Returns {{None}} if the value is less than -128 or greater than 127.
 let fromInt16(i: Int16): Option<Int8> =
-  BigInt.toInt8(BigInt.fromInt16(i))
+  Builtin.int8FromInt16(i)
 
 
 /// Converts a <type UInt16> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt16(i: UInt16): Option<Int8> =
-  BigInt.toInt8(BigInt.fromUInt16(i))
+  Builtin.int8FromUInt16(i)
 
 
 /// Converts an <type Int32> to an <type Int8>. Returns {{None}} if the value is less than -128 or greater than 127.
 let fromInt32(i: Int32): Option<Int8> =
-  BigInt.toInt8(BigInt.fromInt32(i))
+  Builtin.int8FromInt32(i)
 
 
 /// Converts a <type UInt32> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt32(i: UInt32): Option<Int8> =
-  BigInt.toInt8(BigInt.fromUInt32(i))
+  Builtin.int8FromUInt32(i)
 
 
 /// Converts an <type Int64> to an <type Int8>. Returns {{None}} if the value is less than -128 or greater than 127.
 let fromInt64(i: Int64): Option<Int8> =
-  BigInt.toInt8(BigInt.fromInt64(i))
+  Builtin.int8FromInt64(i)
 
 
 /// Converts a <type UInt64> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt64(i: UInt64): Option<Int8> =
-  BigInt.toInt8(BigInt.fromUInt64(i))
+  Builtin.int8FromUInt64(i)
 
 
 /// Converts an <type Int128> to an <type Int8>. Returns {{None}} if the value is less than -128 or greater than 127.
 let fromInt128(i: Int128): Option<Int8> =
-  BigInt.toInt8(BigInt.fromInt128(i))
+  Builtin.int8FromInt128(i)
 
 
 /// Converts a <type UInt128> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt128(i: UInt128): Option<Int8> =
-  BigInt.toInt8(BigInt.fromUInt128(i))
+  Builtin.int8FromUInt128(i)
 
 
 /// Converts an <type Int8> to a <type UInt8>. Returns {{None}} if it doesn't fit.
