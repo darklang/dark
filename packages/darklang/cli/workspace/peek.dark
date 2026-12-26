@@ -194,7 +194,11 @@ let panelBody(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
 
 
 /// Apply the dragged divider position to both settings and the workspace panel.
-let panelRegionAt(state: State, body: Cli.UI.Layout.Region, width: PanelWidth): Cli.UI.Layout.Region =
+let panelRegionAt(
+  state: State,
+  body: Cli.UI.Layout.Region,
+  width: PanelWidth)
+  : Cli.UI.Layout.Region =
   let region = peekRegionAt(panelBody(state, body), width)
   let (_, cols) = sideWidths(state, body.cols)
   if cols == 0 then

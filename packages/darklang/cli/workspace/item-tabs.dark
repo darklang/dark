@@ -364,9 +364,7 @@ let togglePageSection(state: State, action: String): State =
         else
           List.prepend(sections, action)
 
-      let next =
-        frontRebuilt(tabUpdated(state, { page with expandedReferences = expanded }))
-
+      let next = frontRebuilt(tabUpdated(state, { page with expandedReferences = expanded }))
       match activeTab(next) with
       | None -> next
       | Some(shown) ->
@@ -404,8 +402,7 @@ let pageActionDone(state: State, action: String): State =
 /// The secret whose page is in front, by its full name.
 let secretInFront(state: State): Option<String> =
   match unfoldedTab(state) with
-  | Some(peek)
-    when peek.kind == "secret" && Option.isNone(state.workspace.help) ->
+  | Some(peek) when peek.kind == "secret" && Option.isNone(state.workspace.help) ->
     Some(String.join(List.append(peek.modules, peek.name), "."))
   | _ -> None
 

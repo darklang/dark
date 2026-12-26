@@ -445,7 +445,10 @@ let reviewMarkToggled(state: State, change: ReviewChange): State =
   let key = reviewItemKey(change)
   let others = List.filter(workspace.reviewed, fun k -> Tuple2.first(k) != key)
   let reviewed =
-    if reviewIsReviewed(state, change) then others else List.append(others, (key, change.diffText))
+    if reviewIsReviewed(state, change) then
+      others
+    else
+      List.append(others, (key, change.diffText))
 
   withWorkspace(state, { workspace with reviewed = reviewed })
 
@@ -455,7 +458,12 @@ let reviewMarked(state: State, mode: ReviewMode): State =
   match List.getAt(mode.changes, mode.at) with
   | None -> state
   | Some(change) ->
-    let marked = if reviewIsReviewed(state, change) then state else reviewMarkToggled(state, change)
+    let marked =
+      if reviewIsReviewed(state, change) then
+        state
+      else
+        reviewMarkToggled(state, change)
+
     let pending(c: ReviewChange): Bool =
       reviewIncluded(mode.filter, c) && Bool.not(reviewIsReviewed(marked, c))
 

@@ -658,10 +658,7 @@ let formStepRow(form: DeclarationForm, by: Int64): DeclarationForm =
 
 /// Select a type shape and focus its first field.
 let formShaped(form: DeclarationForm, shape: TypeShape): DeclarationForm =
-  formFocused(
-    { form with shape = shape, pairs = [ emptyPair() ], err = "" },
-    1,
-    FormEnd.AtEnd)
+  formFocused({ form with shape = shape, pairs = [ emptyPair() ], err = "" }, 1, FormEnd.AtEnd)
 
 
 // ── keys and the mouse ──

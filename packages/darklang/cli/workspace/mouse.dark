@@ -46,8 +46,7 @@ let mouseAtSize(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: C
   | Move, None ->
     let hovering = dividerAt(state, bounds, ev) |> Option.map(fun pair -> Tuple2.first(pair))
     Step.Continue({ state with hovering = hovering })
-  | Drag, Some((edge, offset)) ->
-    Step.Continue(resizePane(state, bounds, edge, ev.column - offset))
+  | Drag, Some((edge, offset)) -> Step.Continue(resizePane(state, bounds, edge, ev.column - offset))
   | Release, Some((edge, offset)) ->
     finishResize(resizePane(state, bounds, edge, ev.column - offset))
   | Drag, None -> Step.Continue(selectionDragged(state, ev))
@@ -58,8 +57,7 @@ let mouseAtSize(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: C
     match dividerAt(fresh, bounds, ev) with
     | Some(grab) -> Step.Continue({ fresh with resizing = Some(grab) })
     | None -> dispatchMouse(selectionStarted(fresh, ev, size), ev, notches, screen, body)
-  | _ ->
-    dispatchMouse({ state with selection = None, resizing = None }, ev, notches, screen, body)
+  | _ -> dispatchMouse({ state with selection = None, resizing = None }, ev, notches, screen, body)
 
 
 /// The experiment owns its whole screen. The tour and workspace share the column and prompt.
@@ -118,7 +116,12 @@ let handleWorkspaceBar(
   let w = state.workspace
   match ev.button, w.settings with
   | Left, _ when Bool.not(w.searching) && Option.isSome(cellIn(settingsIcon(state, body), ev)) ->
-    let next = if Option.isSome(w.settings) then settingsClosed(state) else settingsOpened(state)
+    let next =
+      if Option.isSome(w.settings) then
+        settingsClosed(state)
+      else
+        settingsOpened(state)
+
     Some(Step.Continue(next))
   | _, Some(page) -> Some(Step.Continue(settingsMouse(state, page, ev, notches, body)))
   | Left, _ when Option.isSome(cellIn(helpIcon(state, body), ev)) ->

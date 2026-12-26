@@ -221,7 +221,11 @@ let topLevelFns(
   names: List<(String * String)>,
   frames: List<Tracing.Store.ViewFrame>)
   : List<String> =
-  let kindOf = frames |> List.map(fun f -> (f.id, f.kind)) |> Dict.fromEntries
+  let kindOf =
+    frames
+    |> List.map(fun f -> (f.id, f.kind))
+    |> Dict.fromEntries
+
   let calls =
     frames
     |> List.filter(fun f -> f.kind == "function")
@@ -234,13 +238,17 @@ let topLevelFns(
 
   let direct =
     calls
-    |> List.filter(fun f -> (Dict.get(kindOf, f.parent) |> Option.withDefault("source")) == "source")
+    |> List.filter(fun f ->
+      (Dict.get(kindOf, f.parent) |> Option.withDefault("source")) == "source")
     |> List.filterMap(nameOf)
     |> List.unique
 
   match direct with
   // If no direct call resolves, show the first known function from the same replay.
-  | [] -> calls |> List.filterMap(nameOf) |> List.take(1)
+  | [] ->
+    calls
+    |> List.filterMap(nameOf)
+    |> List.take(1)
   | found -> List.take(found, topLevelShown)
 
 

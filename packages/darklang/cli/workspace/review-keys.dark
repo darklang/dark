@@ -129,8 +129,7 @@ let handleReviewKey(
           | None -> continue(state)
         | _ ->
           match keyChar with
-          | Some("d") ->
-            continue(withReview(state, { mode with confirming = ReviewAsk.DiscardIt }))
+          | Some("d") -> continue(withReview(state, { mode with confirming = ReviewAsk.DiscardIt }))
           | Some("D") ->
             continue(withReview(state, { mode with confirming = ReviewAsk.DiscardAll }))
           | Some("a") -> continue(reviewAllMarked(state, mode))

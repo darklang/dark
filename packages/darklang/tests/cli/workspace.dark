@@ -106,7 +106,11 @@ test traceEntryFollowsRenamesAndEdits =
 
 test traceFunctionsFollowCallOrder =
   let names = [ ("Me.first", "a"), ("Me.second", "b"), ("Me.nested", "c") ]
-  let call(order: Int64, parent: String, hash: String): Tracing.Store.ViewFrame =
+  let call(
+    order: Int64,
+    parent: String,
+    hash: String)
+    : Tracing.Store.ViewFrame =
     Tracing.Store.ViewFrame
       { id = display(order)
         parent = parent
@@ -119,10 +123,13 @@ test traceFunctionsFollowCallOrder =
   let nested = call(2, "1", "c")
   let direct = [ call(3, "", "b"), nested, call(1, "", "a"), call(4, "", "a") ]
   Test.all(
-    [ Cli.Workspace.topLevelFns(names, direct) |> Test.equal([ "Me.first", "Me.second" ])
+    [ Cli.Workspace.topLevelFns(names, direct)
+      |> Test.equal([ "Me.first", "Me.second" ])
+
       // The outer call has no name. Fall back to the first known function.
       Cli.Workspace.topLevelFns(names, [ call(1, "", "missing"), nested ])
       |> Test.equal([ "Me.nested" ])
+
       Cli.Workspace.topLevelFns([], direct) |> Test.equal([]) ])
 
 
@@ -274,7 +281,9 @@ test traceListFooter =
 
       Cli.Workspace.footerHints(shown, size.width) |> Test.equal("")
 
-      String.contains(Cli.Workspace.footerHints(prompt, size.width), "trace keys")
+      String.contains(
+        Cli.Workspace.footerHints(prompt, size.width),
+        "trace keys")
       |> Test.equal(true)
 
       List.filter(plainRows(shown, size), fun line ->
@@ -1071,20 +1080,34 @@ test footerFollowsPromptAndPanelFocus =
   let dismissed = workspacePress(chosen, Cli.Stdin.Key.Key.Escape, plain, None)
   Test.all(
     [ String.contains(shortcutText(help), "↑↓ scroll") |> Test.equal(true)
-      String.contains(shortcutText(prompt), "tab focus panel") |> Test.equal(true)
+
+      String.contains(shortcutText(prompt), "tab focus panel")
+      |> Test.equal(true)
+
       String.contains(shortcutText(prompt), "↑↓ scroll") |> Test.equal(false)
+
       Cli.Workspace.rightHasFocus(back) |> Test.equal(true)
+
       String.contains(shortcutText(typed), "⏎ run") |> Test.equal(true)
+
       String.contains(shortcutText(chosen), "⏎ accept") |> Test.equal(true)
+
       String.contains(shortcutText(chosen), "esc dismiss") |> Test.equal(true)
-      String.contains(shortcutText(dismissed), "shift+↑↓ scroll it") |> Test.equal(true)
+
+      String.contains(shortcutText(dismissed), "shift+↑↓ scroll it")
+      |> Test.equal(true)
+
       String.contains(shortcutText(dismissed), "? keys") |> Test.equal(false)
-      String.contains(shortcutText(dismissed), "esc close it") |> Test.equal(true) ])
+
+      String.contains(shortcutText(dismissed), "esc close it")
+      |> Test.equal(true) ])
 
 
 test footerFollowsConfirmationAndFrameWidth =
   let start = workspaceState()
-  let asked = { start with prompt = { start.prompt with confirm = "commit example -y" } }
+  let asked =
+    { start with prompt = { start.prompt with confirm = "commit example -y" } }
+
   let footer(cols: Int64): String =
     plainRows(start, Cli.Tui.Size { width = cols, height = 24 })
     |> List.last
@@ -2213,7 +2236,8 @@ test workspaceSearchWaitsAndNarrows =
       // Moving the selection leaves the panel closed.
       (Cli.Workspace.hitMoved(narrowed, 1)).workspace.hit |> Test.equal(1)
 
-      Cli.Workspace.activeTab(Cli.Workspace.hitMoved(narrowed, 1)) |> Test.equal(None)
+      Cli.Workspace.activeTab(Cli.Workspace.hitMoved(narrowed, 1))
+      |> Test.equal(None)
 
       picked.workspace.searching |> Test.equal(false)
 
@@ -2345,7 +2369,8 @@ test workspaceTypeShapes =
             Cli.Workspace.emptyPair() ] }
 
   let anAlias =
-    { Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Alias) with returns = field("List<Int64>") }
+    { Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Alias) with
+        returns = field("List<Int64>") }
 
   Test.all(
     [ // The shape choice follows the name.
@@ -2360,7 +2385,8 @@ test workspaceTypeShapes =
       |> Test.equal(Cli.Workspace.TypeShape.Record)
 
       // Focus the first field after choosing a shape.
-      (Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Enum)).at |> Test.equal(1)
+      (Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Enum)).at
+      |> Test.equal(1)
 
       // Omit parentheses for cases without a payload.
       Cli.Workspace.formSource(anEnum, "Size")
@@ -2428,7 +2454,8 @@ test workspaceFormMovesThroughTheCode =
       // Up from the first body line selects the nearest header field.
       (Cli.Workspace.formStepRow(inBody, 0 - 1)).at |> Test.equal(0)
 
-      clicked.workspace.form |> Test.equal(Some(Cli.Workspace.formStepRow(inBody, 0 - 1)))
+      clicked.workspace.form
+      |> Test.equal(Some(Cli.Workspace.formStepRow(inBody, 0 - 1)))
 
       // Down from the header reaches the body.
       Cli.Workspace.formSlotAt(Cli.Workspace.formStepRow(inName, 1))
@@ -2500,8 +2527,14 @@ test tourPreservesPanelTabs =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   let lines = List.range(1, 40) |> List.map(fun i -> display(i))
-  let open(s: Cli.Workspace.State, name: String, rows: Int64): Cli.Workspace.State =
-    Cli.Workspace.frontScrolled(Cli.Workspace.showText(s, name, "text", lines), rows)
+  let open(
+    s: Cli.Workspace.State,
+    name: String,
+    rows: Int64)
+    : Cli.Workspace.State =
+    Cli.Workspace.frontScrolled(
+      Cli.Workspace.showText(s, name, "text", lines),
+      rows)
 
   let second = open(open(start, "first", 3), "second", 7)
   let position(s: Cli.Workspace.State): Option<(String * Int64)> =
@@ -2510,17 +2543,29 @@ test tourPreservesPanelTabs =
   match Cli.Workspace.submitLine(second, "tour") with
   | Continue(tour) ->
     let back =
-      workspacePress(tour, Cli.Stdin.Key.Key.Escape, Cli.Workspace.noModifiers, None)
+      workspacePress(
+        tour,
+        Cli.Stdin.Key.Key.Escape,
+        Cli.Workspace.noModifiers,
+        None)
 
     let first = Cli.Workspace.tabStepped(back, 1)
     Test.all(
       [ tour.ux |> Test.equal(Cli.Workspace.Ux.Tour)
+
         position(tour) |> Test.equal(None)
+
         back.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
+
         position(back) |> Test.equal(Some(("second", 7)))
+
         position(first) |> Test.equal(Some(("first", 3)))
-        position(Cli.Workspace.tabStepped(first, 1)) |> Test.equal(Some(("second", 7)))
-        position(Cli.Workspace.tabClosed(back, 0)) |> Test.equal(Some(("second", 7))) ])
+
+        position(Cli.Workspace.tabStepped(first, 1))
+        |> Test.equal(Some(("second", 7)))
+
+        position(Cli.Workspace.tabClosed(back, 0))
+        |> Test.equal(Some(("second", 7))) ])
   | _ -> Test.fail("expected the tour to open")
 
 
@@ -2540,7 +2585,6 @@ test workspacePanelTabs =
   let one = open(there, "help")
   let two = open(one, "help branch")
   let scrolled = Cli.Workspace.panelScrolled(two, 2)
-
   let roundAndBack =
     Cli.Workspace.tabStepped(Cli.Workspace.tabStepped(scrolled, 1), 1)
 
@@ -2653,9 +2697,13 @@ test tabUnderlineHasSpaceBeforeContent =
   let switched = Cli.Workspace.tabStepped(third, 1)
   Test.all(
     [ List.contains(rows, (header + 2, "")) |> Test.equal(true)
+
       List.contains(rows, (header + 3, "content")) |> Test.equal(true)
+
       (Cli.Workspace.tabWindow(switched, panel.cols)).offset |> Test.equal(0)
-      Cli.Workspace.activeTab(switched) |> Test.equal(Cli.Workspace.activeTab(first)) ])
+
+      Cli.Workspace.activeTab(switched)
+      |> Test.equal(Cli.Workspace.activeTab(first)) ])
 
 
 // Folding preserves tabs and exposes a handle for reopening the panel.
@@ -2985,7 +3033,8 @@ test workspaceKeepsItsStateAcrossVisits =
       |> Test.equal("1 + 2")
 
       // Restore the active tab.
-      (Cli.Workspace.activeTab(back) |> Option.map(fun p -> p.name)) |> Test.equal(Some("Me.Shop"))
+      (Cli.Workspace.activeTab(back) |> Option.map(fun p -> p.name))
+      |> Test.equal(Some("Me.Shop"))
 
       (back.workspace.tabs |> List.map(fun t -> t.name))
       |> Test.equal([ "Me.Shop" ]) ])
@@ -3817,10 +3866,16 @@ test workspaceReviewSpaceTogglesInPlace =
   let next = reviewPressed(marked, Cli.Stdin.Key.Key.Enter, None)
   Test.all(
     [ marked.workspace.review |> Test.equal(Some(mode))
+
       Cli.Workspace.reviewPicks(marked, mode) |> Test.equal([ "Me.a" ])
+
       cleared.workspace.review |> Test.equal(Some(mode))
+
       cleared.workspace.reviewed |> Test.equal([])
-      next.workspace.review |> Test.equal(Some({ mode with at = 1, scroll = 0 }))
+
+      next.workspace.review
+      |> Test.equal(Some({ mode with at = 1, scroll = 0 }))
+
       Cli.Workspace.reviewPicks(next, mode) |> Test.equal([ "Me.a" ]) ])
 
 
@@ -3849,7 +3904,8 @@ test workspaceReviewMarksAndMovesOn =
       |> List.length
       |> Test.equal(2)
 
-      String.contains(Cli.Workspace.reviewHints(twice), "commit message") |> Test.equal(true)
+      String.contains(Cli.Workspace.reviewHints(twice), "commit message")
+      |> Test.equal(true)
 
       (match thrice.workspace.review with
        | Some(m) -> Option.isSome(m.message)
@@ -4084,9 +4140,7 @@ test workspaceReferenceTabs =
   let followed = paneMouse(pressed, Cli.Stdin.Mouse.Button.Release, 114)
   let back = Cli.Workspace.tabStepped(followed, 1)
   let reopened = clickPanelName(back, 120)
-  let count(s: Cli.Workspace.State): Int64 =
-    List.length(s.workspace.tabs)
-
+  let count(s: Cli.Workspace.State): Int64 = List.length(s.workspace.tabs)
   Test.all(
     [ count(pressed) |> Test.equal(1)
 
@@ -4302,16 +4356,17 @@ test workspaceLinkAcrossWrappedRows =
   let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 109)
   let narrow = paneMouse(press, Cli.Stdin.Mouse.Button.Release, 199)
   let scrolled = Cli.Workspace.panelScrolled(narrow, 2)
-
   let next = clickPanelName(scrolled, 159)
   let back = Cli.Workspace.tabStepped(next, 1)
   Test.all(
     [ (Cli.Workspace.activeTab(next) |> Option.map(fun p -> p.name))
       |> Test.equal(Some("handleWorkspaceMouseRest"))
 
-      (Cli.Workspace.activeTab(back) |> Option.map(fun p -> p.scroll)) |> Test.equal(Some(2))
+      (Cli.Workspace.activeTab(back) |> Option.map(fun p -> p.scroll))
+      |> Test.equal(Some(2))
 
-      (Cli.Workspace.activeTab(clickPanelName(scrolled, 157)) |> Option.map(fun p -> p.name))
+      (Cli.Workspace.activeTab(clickPanelName(scrolled, 157))
+       |> Option.map(fun p -> p.name))
       |> Test.equal(Some("Me")) ])
 
 
@@ -4455,7 +4510,8 @@ test workspaceDividerBoundsAndOverlays =
     List.length(Cli.Workspace.dividers(s, body))
 
   Test.all(
-    [ (Cli.Workspace.activeTab(wide) |> Option.map(fun p -> Cli.Workspace.panelRowsAt(p, 118)))
+    [ (Cli.Workspace.activeTab(wide)
+       |> Option.map(fun p -> Cli.Workspace.panelRowsAt(p, 118)))
       |> Test.equal(Some([ long ]))
 
       (Cli.Workspace.activeTab(narrow)
@@ -4556,7 +4612,8 @@ test workspacePanelFullWidth =
 
       // An item's tab keeps the line whole; it is wrapped as drawn, so a wider panel needs no more
       // rows for it.
-      (Cli.Workspace.activeTab(item) |> Option.map(fun p -> List.length(p.lines)))
+      (Cli.Workspace.activeTab(item)
+       |> Option.map(fun p -> List.length(p.lines)))
       |> Test.equal(Some(1))
 
       rows(item) > 1 |> Test.equal(true)
@@ -5161,7 +5218,8 @@ test workspaceMoveEndsLostDrag =
   let moved = paneMouse(press, Cli.Stdin.Mouse.Button.Move, 90)
   // The component must keep the end of the drag even when the hover highlight didn't change.
   let move =
-    Cli.Stdin.Mouse.Event { button = Cli.Stdin.Mouse.Button.Move, row = 8, column = 90 }
+    Cli.Stdin.Mouse.Event
+      { button = Cli.Stdin.Mouse.Button.Move, row = 8, column = 90 }
 
   let ended =
     match Cli.Workspace.onMouse(press, move, 1) with
@@ -5583,26 +5641,43 @@ test conflictKeysAgreeInBrowserAndReview =
           conflicts = [ row ]
           other = Some(Cli.Workspace.ReviewOther.OnConflict(0)) })
 
-  let browser = Cli.Workspace.browserOpened(review, Cli.Workspace.BrowserSection.Conflicts)
+  let browser =
+    Cli.Workspace.browserOpened(review, Cli.Workspace.BrowserSection.Conflicts)
+
   match browser.workspace.browser with
   | None -> Test.fail("expected the conflicts browser")
   | Some(page) ->
-    let opened = Cli.Workspace.withBrowser(browser, { page with rows = [ row ], matches = [ row ] })
+    let opened =
+      Cli.Workspace.withBrowser(
+        browser,
+        { page with rows = [ row ], matches = [ row ] })
+
     let check(
       key: Cli.Stdin.Key.Key,
       ch: String,
       choice: Cli.Workspace.ConflictChoice)
       : Test.Result =
       let press(state: Cli.Workspace.State): Option<Cli.Workspace.Dialog> =
-        (workspacePress(state, key, Cli.Workspace.noModifiers, Some(ch))).workspace.dialog
+        (workspacePress(
+           state,
+           key,
+           Cli.Workspace.noModifiers,
+           Some(ch))).workspace.dialog
 
-      let expected = Some(Cli.Workspace.Dialog.Resolve(row.name, row.desc, choice))
-      Test.all([ press(review) |> Test.equal(expected), press(opened) |> Test.equal(expected) ])
+      let expected =
+        Some(Cli.Workspace.Dialog.Resolve(row.name, row.desc, choice))
+
+      Test.all(
+        [ press(review) |> Test.equal(expected)
+          press(opened) |> Test.equal(expected) ])
 
     Test.all(
       [ check(Cli.Stdin.Key.Key.O, "o", Cli.Workspace.ConflictChoice.KeepOurs)
         check(Cli.Stdin.Key.Key.T, "t", Cli.Workspace.ConflictChoice.KeepTheirs)
-        check(Cli.Stdin.Key.Key.A, "a", Cli.Workspace.ConflictChoice.Acknowledge) ])
+        check(
+          Cli.Stdin.Key.Key.A,
+          "a",
+          Cli.Workspace.ConflictChoice.Acknowledge) ])
 
 
 // Arrow keys move through conflicts, changes and recent commits, stopping at either end.
@@ -6208,7 +6283,8 @@ test panelFindNavigatesAndCloses =
 
       Cli.Workspace.activeTab(closed)
       |> Option.map(fun p -> p.scroll)
-      |> Test.equal(Cli.Workspace.activeTab(last) |> Option.map(fun p -> p.scroll))
+      |> Test.equal(
+        Cli.Workspace.activeTab(last) |> Option.map(fun p -> p.scroll))
 
       Cli.Workspace.panelUp(closed) |> Test.equal(true)
 
@@ -6268,12 +6344,14 @@ test testResultsRefreshOnlyTheOriginalTab =
 
       duringTour.workspace.tabs |> Test.equal(refreshed.workspace.tabs)
 
-      Cli.Workspace.activeTab(background) |> Test.equal(Cli.Workspace.activeTab(other))
+      Cli.Workspace.activeTab(background)
+      |> Test.equal(Cli.Workspace.activeTab(other))
 
       List.head(background.workspace.tabs)
       |> Test.equal(Cli.Workspace.activeTab(refreshed))
 
-      Cli.Workspace.activeTab(afterClose) |> Test.equal(Cli.Workspace.activeTab(closed)) ])
+      Cli.Workspace.activeTab(afterClose)
+      |> Test.equal(Cli.Workspace.activeTab(closed)) ])
 
 
 test panelFindUsesSourceOffsets =
@@ -6418,11 +6496,20 @@ test footerFollowsSearchOverReview =
   | Some(session) ->
     let edit = Cli.Workspace.editOpened(review, session)
     let plain = Cli.Workspace.noModifiers
-    let search = workspacePress(edit, Cli.Stdin.Key.Key.F, { plain with ctrl = true }, None)
+    let search =
+      workspacePress(
+        edit,
+        Cli.Stdin.Key.Key.F,
+        { plain with ctrl = true },
+        None)
+
     let back = workspacePress(search, Cli.Stdin.Key.Key.Escape, plain, None)
     Test.all(
-      [ String.contains(shortcutText(search), "⏎ put it in the code") |> Test.equal(true)
+      [ String.contains(shortcutText(search), "⏎ put it in the code")
+        |> Test.equal(true)
+
         String.contains(shortcutText(back), "^s save") |> Test.equal(true)
+
         Option.isSome(back.workspace.review) |> Test.equal(true) ])
 
 
@@ -6492,7 +6579,9 @@ test reviewChangedItemKeepsItsCircle =
   let row(state: Cli.Workspace.State): String =
     Cli.Workspace.reviewListRows(state, changed, 60)
     |> List.findFirst(fun((_, target)) ->
-      target == Cli.Workspace.ReviewRowTarget.Item(Cli.Workspace.ReviewSpot.OnChange(0)))
+      target
+      == Cli.Workspace.ReviewRowTarget.Item(
+        Cli.Workspace.ReviewSpot.OnChange(0)))
     |> Option.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
     |> Option.withDefault("")
 
@@ -7581,7 +7670,9 @@ test otherTestsStaySeparate =
   | Some(page) ->
     let toggle = Cli.Workspace.pageAction("other tests")
     let bottom =
-      Cli.Workspace.panelScrolled(start, List.length(Cli.Workspace.panelPage(start, page)))
+      Cli.Workspace.panelScrolled(
+        start,
+        List.length(Cli.Workspace.panelPage(start, page)))
 
     let plain = Cli.Workspace.noModifiers
     let panel =
@@ -7645,7 +7736,8 @@ test itemTestShortcutOnlyOnPinnedButton =
       "length",
       "fn")
 
-  match Cli.Workspace.activeTab(Cli.Workspace.showItem(workspaceState(), ref)) with
+  match Cli.Workspace.activeTab(
+          Cli.Workspace.showItem(workspaceState(), ref)) with
   | None -> Test.fail("expected the function page")
   | Some(page) ->
     let buttons = Option.toList(page.footer)
@@ -7754,7 +7846,8 @@ test pageTestsRunInTheBackground =
 
       afterSwitch.message |> Test.equal(switched.message)
 
-      Cli.Workspace.activeTab(afterSwitch) |> Test.equal(Cli.Workspace.activeTab(switched))
+      Cli.Workspace.activeTab(afterSwitch)
+      |> Test.equal(Cli.Workspace.activeTab(switched))
 
       (failed.message, failed.messageKind)
       |> Test.equal(
@@ -8061,11 +8154,13 @@ test expandItemCallersInPlace =
       let refreshed = Cli.Workspace.frontRebuilt(expanded)
       let bottom =
         match Cli.Workspace.activeTab(refreshed) with
-        | Some(p) -> Cli.Workspace.tabUpdated(refreshed, { p with scroll = toggleRow(p) })
+        | Some(p) ->
+          Cli.Workspace.tabUpdated(refreshed, { p with scroll = toggleRow(p) })
         | None -> refreshed
 
       let collapsed = Cli.Workspace.followPanelLink(bottom, toggle)
-      match Cli.Workspace.activeTab(refreshed), Cli.Workspace.activeTab(collapsed) with
+      match Cli.Workspace.activeTab(refreshed), Cli.Workspace.activeTab(
+              collapsed) with
       | Some(full), Some(back) ->
         let extra = List.length(full.lines) - List.length(page.lines)
         let height =
@@ -8119,7 +8214,8 @@ test dependencyShortcutRespectsPrompt =
     workspacePress(s, Cli.Stdin.Key.Key.B, plain, Some("b"))
 
   let expanded(s: Cli.Workspace.State): Option<List<String>> =
-    Cli.Workspace.activeTab(s) |> Option.map(fun page -> page.expandedReferences)
+    Cli.Workspace.activeTab(s)
+    |> Option.map(fun page -> page.expandedReferences)
 
   let panel = focus(start)
   let opened = pressB(panel)

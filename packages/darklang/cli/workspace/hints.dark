@@ -32,8 +32,7 @@ let workspaceHints(state: State, cols: Int64): String =
   let w = state.workspace
   let discard(): String = Frame.formatHints([ ("y", "discard"), ("esc", "keep editing") ])
   match w.form, w.edit, w.review with
-  | Some(form), _, _ when formHasFocus(state) ->
-    if form.leaving then discard() else formHints(form)
+  | Some(form), _, _ when formHasFocus(state) -> if form.leaving then discard() else formHints(form)
   | _ when w.searching ->
     let enter = if Option.isSome(w.edit) then "put it in the code" else "open it"
     Frame.formatHints([ ("type", "search"), ("↑↓", "choose"), ("⏎", enter), ("esc", "back") ])
@@ -127,7 +126,10 @@ let promptPanelHints(state: State, cols: Int64): List<(String * String)> =
       if tabFocusesPanel(state) then
         [ ("tab", "its keys"), fold ]
       else if panelUp(state) then
-        if state.prompt.field.text == "" then [ ("→", "focus panel"), scroll ] else [ scroll, fold ]
+        if state.prompt.field.text == "" then
+          [ ("→", "focus panel"), scroll ]
+        else
+          [ scroll, fold ]
       else if Option.isSome(activeTab(state)) then
         [ ("^o", "open the panel") ]
       else if cols < treeAwayCols then

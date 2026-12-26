@@ -99,8 +99,10 @@ let handlePanelPageKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step
   | _ when String.contains(Option.withDefault(press.char, ""), "\n") ->
     Some(promptInput(focusPane(state, PaneFocus.Prompt), press.key, press.modifiers, press.char))
   | _ when Bool.not(helpOpen) && press.char == Some("/") -> handleWorkspaceInput(state, press)
-  | _ when press.char == Some("?") && state.prompt.field.text == ""
-           && (Bool.not(helpOpen) || helpIsUp(state)) ->
+  | _
+    when press.char == Some("?")
+         && state.prompt.field.text == ""
+         && (Bool.not(helpOpen) || helpIsUp(state)) ->
     keyHandled(keysToggled(state))
   | _ when Bool.not(helpOpen) && press.modifiers == noModifiers ->
     match press.char with

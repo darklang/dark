@@ -604,8 +604,7 @@ let handlePromptKey(state: State, press: Cli.UI.Widget.KeyPress): Step =
       Step.Continue(state)
   else if modifiers.ctrl && key == Cli.Stdin.Key.Key.P && state.ux == Ux.Workspace then
     // Toggle the package tree.
-    Step.Continue(
-      treeShown(state, if state.workspace.tree.shown then Pane.PutAway else Pane.Open))
+    Step.Continue(treeShown(state, if state.workspace.tree.shown then Pane.PutAway else Pane.Open))
   else if modifiers.ctrl then
     // Pass remaining control shortcuts to the text field.
     match Cli.UI.TextField.handleTextKey(prompt.field, press) with

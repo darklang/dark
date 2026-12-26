@@ -28,8 +28,7 @@ let handleKey(
 let dispatchKey(state: State, press: Cli.UI.Widget.KeyPress): Step =
   match state.workspace.dialog with
   | Some(Quit(from)) -> quitAnswered(state, from, press.char)
-  | _ when isExperiment(state) ->
-    experimentEditorKey(state, press.key, press.modifiers, press.char)
+  | _ when isExperiment(state) -> experimentEditorKey(state, press.key, press.modifiers, press.char)
   | _ when state.prompt.confirm != "" ->
     answerConfirm(state, press.char == Some("y") || press.char == Some("Y"))
   | _ when state.ux == Ux.Tour -> handleColumnOrPrompt(state, press)
@@ -99,16 +98,18 @@ let handleWorkspacePress(state: State, press: Cli.UI.Widget.KeyPress): Option<St
   let modifiers = press.modifiers
   let keyChar = press.char
   match workspaceKeyTarget(state) with
-  | InDialog(dialog) ->
-    keyHandled(handleWorkspaceDialog(state, dialog, key, modifiers, keyChar))
+  | InDialog(dialog) -> keyHandled(handleWorkspaceDialog(state, dialog, key, modifiers, keyChar))
   | InBrowser(page) -> keyHandled(handleBrowserKey(state, page, key, modifiers, keyChar))
   | InPanelFind(page, find) ->
     let next = tabUpdated(state, panelFindKey(page, find, tabBodyNow(state), press))
     let search = modifiers.ctrl && key == Cli.Stdin.Key.Key.F
     keyHandled(if search then searchOpened(next) else next)
   | InPalette(palette) -> handlePaletteKey(state, palette, key, modifiers, keyChar)
-  | _ when modifiers.alt && modifiers.shift && Bool.not(modifiers.ctrl || w.searching)
-           && (key == Cli.Stdin.Key.Key.LeftArrow || key == Cli.Stdin.Key.Key.RightArrow) ->
+  | _
+    when modifiers.alt
+         && modifiers.shift
+         && Bool.not(modifiers.ctrl || w.searching)
+         && (key == Cli.Stdin.Key.Key.LeftArrow || key == Cli.Stdin.Key.Key.RightArrow) ->
     let by = if key == Cli.Stdin.Key.Key.RightArrow then borderStep else 0 - borderStep
     keyHandled(borderNudged(state, by))
   | InSettings(page) ->
@@ -128,8 +129,12 @@ let handleWorkspaceShortcuts(state: State, press: Cli.UI.Widget.KeyPress): Optio
   let available = free && Bool.not(w.searching)
   match press.key with
   | G when available && ctrl -> keyHandled(settingsOpened(state))
-  | _ when available && treeHasFocus(state) && w.left == LeftTab.PackagesTab
-           && Bool.not(ctrl || press.modifiers.alt) && press.char == Some("C") ->
+  | _
+    when available
+         && treeHasFocus(state)
+         && w.left == LeftTab.PackagesTab
+         && Bool.not(ctrl || press.modifiers.alt)
+         && press.char == Some("C") ->
     let lens = if w.lens == Lens.Changed then Lens.WholeTree else Lens.Changed
     keyHandled(treeReloaded(withWorkspace(state, { w with lens = lens })))
   | B when free && ctrl -> keyHandled(branchesToggled(state))
@@ -200,13 +205,17 @@ let handleWorkspaceInput(state: State, press: Cli.UI.Widget.KeyPress): Option<St
     keyHandled(focusPane(state, PaneFocus.RightPane))
   | Escape when Option.isSome(w.help) && Bool.not(treeHasFocus(state)) && noChoices ->
     keyHandled(helpClosed(state))
-  | Tab when tabFocusesPanel(state) ->
-    keyHandled(focusPane(state, PaneFocus.RightPane))
+  | Tab when tabFocusesPanel(state) -> keyHandled(focusPane(state, PaneFocus.RightPane))
   | _ when press.char == Some("?") && empty && Bool.not(treeHasFocus(state)) ->
     keyHandled(keysToggled(state))
   // Keep slash available for division while typing.
-  | _ when press.char == Some("/") && Bool.not(press.modifiers.alt) && empty
-           && columnHasSearch(state) && Option.isNone(w.edit) && Option.isNone(w.review) ->
+  | _
+    when press.char == Some("/")
+         && Bool.not(press.modifiers.alt)
+         && empty
+         && columnHasSearch(state)
+         && Option.isNone(w.edit)
+         && Option.isNone(w.review) ->
     match unfoldedTab(state) with
     | Some(page) when paneSearchable(page) && Option.isNone(w.help) ->
       keyHandled(tabUpdated(state, { page with find = Some(emptyPanelFind) }))

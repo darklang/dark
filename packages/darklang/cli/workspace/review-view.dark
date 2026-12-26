@@ -301,11 +301,7 @@ type ReviewListRow = (String * ReviewRowTarget)
 
 
 /// Attach the original item to each row so clicks and arrows select the same thing.
-let reviewListRows(
-  state: State,
-  mode: ReviewMode,
-  listCols: Int64)
-  : List<ReviewListRow> =
+let reviewListRows(state: State, mode: ReviewMode, listCols: Int64): List<ReviewListRow> =
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let plain(text: String): ReviewListRow = (text, ReviewRowTarget.Label)
   let here = reviewCurrentSpot(mode)
@@ -517,11 +513,7 @@ let reviewListRows(
 
 
 /// Scroll only far enough to keep the selection visible.
-let reviewListFirst(
-  listRows: List<ReviewListRow>,
-  mode: ReviewMode,
-  rows: Int64)
-  : Int64 =
+let reviewListFirst(listRows: List<ReviewListRow>, mode: ReviewMode, rows: Int64): Int64 =
   let here = reviewCurrentSpot(mode)
   let cursorRow =
     listRows

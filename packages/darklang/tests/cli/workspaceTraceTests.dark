@@ -92,7 +92,9 @@ test traceDetailActions =
 
       Cli.Workspace.traceFocused(back) |> Test.equal(false)
 
-      String.contains(Cli.Workspace.footerHints(shown, size.width), "add as test")
+      String.contains(
+        Cli.Workspace.footerHints(shown, size.width),
+        "add as test")
       |> Test.equal(false)
 
       Cli.Tui.Text.styledWidth(narrow.text) <= Cli.Workspace.peekMinCols
