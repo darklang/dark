@@ -705,9 +705,7 @@ let handleFormKey(
     else
       Step.Continue(withWorkspace(state, { workspace with form = None }))
   else if key == Cli.Stdin.Key.Key.Tab && modifiers.shift then
-    // Backtrack over the unused type of a blank parameter.
-    let skip = isExperiment(state) && form.at >= 2 && experimentBlankParameter(form, form.at - 2)
-    keep(formFocused(form, form.at - (if skip then 2 else 1), FormEnd.AtEnd))
+    keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
   else
     match slot with
     | SlotShape ->
@@ -768,9 +766,7 @@ let handleFormKey(
         // Enter submits a declaration with no body from its final field.
         | Enter when isLast && form.kind != FormKind.NewFn && form.kind != FormKind.NewVal ->
           Step.Continue(formCreate(state, form))
-        | Enter | Tab ->
-          let by = if isExperiment(state) && experimentBlankParameter(form, form.at) then 2 else 1
-          keep(formFocused(form, form.at + by, FormEnd.AtEnd))
+        | Enter | Tab -> keep(formFocused(form, form.at + 1, FormEnd.AtEnd))
         | DownArrow -> keep(formStepRow(form, 1))
         | UpArrow -> keep(formStepRow(form, 0 - 1))
         // Continue into the adjacent field at either end.

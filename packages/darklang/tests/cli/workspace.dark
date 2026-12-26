@@ -1,4 +1,4 @@
-/// The workspace interaction tests: mouse input, the prompt, the tour, the panel, editing and the experiment.
+/// The workspace interaction tests: mouse input, the prompt, the tour, the panel and editing.
 module Darklang.Cli.Tests.Workspace
 
 let workspaceState(): Cli.Workspace.State =

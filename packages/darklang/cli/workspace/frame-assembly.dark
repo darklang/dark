@@ -128,7 +128,7 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
     let workspace = state.onboarding.workspace
     let content =
       match workspace.browser with
-      | _ when isExperiment(state) && Option.isSome(workspace.palette) -> []
+      | _ when isExperiment(state) -> renderExperimentEditor(state, r)
       | Some(page) when state.ux == Ux.Workspace -> renderBrowser(page, r)
       | _ -> renderOnboarding(state, r)
 

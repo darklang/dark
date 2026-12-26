@@ -129,18 +129,12 @@ let promptLayout(
   layout: PaneLayout,
   inner: Cli.UI.Layout.Region)
   : (List<String> * Int64) =
-  if isExperiment(state) && experimentHome(state) then
-    ([], experimentPromptRow(state, inner))
-  else if layout != PaneLayout.Columns && Bool.not(isExperiment(state)) then
+  if layout != PaneLayout.Columns then
     ([], inner.rows - 1)
   else
     let o = state.onboarding
     let maxFit = max(1, inner.cols - 1)
-    let wrapped =
-      if isExperiment(state) then
-        o.log |> listFlatMap(fun line -> experimentTranscript(line, inner.cols))
-      else
-        o.log |> listFlatMap(fun l -> wrapRow(maxFit, l))
+    let wrapped = o.log |> listFlatMap(fun l -> wrapRow(maxFit, l))
 
     // Reserve one row each for guidance and input.
     let room = max(0, inner.rows - 2)
@@ -151,11 +145,7 @@ let promptLayout(
       |> List.drop(max(0, total - room - scroll))
       |> List.take(room)
 
-    if Bool.not(isExperiment(state)) then
-      (shown, List.length(shown) + 1)
-    else
-      // Keep the last answer beside the input.
-      (List.concat(Cli.Tui.Layout.blankRows(room - List.length(shown)), shown), inner.rows - 1)
+    (shown, List.length(shown) + 1)
 
 
 /// Input width after the prompt symbol and space.
@@ -164,15 +154,6 @@ let onboardingFieldWidth(inner: Cli.UI.Layout.Region): Int64 =
 
 
 let renderOnboarding(state: State, whole: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  if experimentEditing(state) then
-    renderExperimentEditor(state, whole)
-  else if isExperiment(state) && experimentIdle(state) then
-    List.concat(renderOnboardingPanes(state, whole), renderExperimentToolbar(state, whole))
-  else
-    renderOnboardingPanes(state, whole)
-
-
-let renderOnboardingPanes(state: State, whole: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let region = bodyArea(state, whole)
   match state.onboarding.workspace.review with
   | Some(mode) when state.ux == Ux.Workspace ->
@@ -189,16 +170,10 @@ let renderWorkspacePanes(state: State, region: Cli.UI.Layout.Region): List<Cli.U
   let (tree, inner) = onboardingPanes(state, region)
   let (shown, promptRow) = promptLayout(state, layout, inner)
   let prompt =
-    if isExperiment(state) then
-      if Option.isSome(w.edit) || Option.isSome(w.form) then
-        []
-      else
-        renderExperimentPrompt(state, inner, shown, promptRow)
-    else
-      match layout with
-      | PanelAbovePrompt -> Cli.UI.Layout.at(inner, promptRow, 0, promptLine(state, inner))
-      | PanelBesideTree -> []
-      | Columns -> renderPrompt(state, inner, shown, promptRow)
+    match layout with
+    | PanelAbovePrompt -> Cli.UI.Layout.at(inner, promptRow, 0, promptLine(state, inner))
+    | PanelBesideTree -> []
+    | Columns -> renderPrompt(state, inner, shown, promptRow)
 
   if state.ux == Ux.Tour then
     List.concat(renderTourFrame(state, region, tree, inner), prompt)
@@ -215,10 +190,9 @@ let renderWorkspacePanes(state: State, region: Cli.UI.Layout.Region): List<Cli.U
 
         match w.edit, w.form with
         | Some(editing), _ -> renderEdit(editing, editRegion(state, region))
-        | _, Some(form) when isExperiment(state) -> renderExperimentForm(form, inner, promptRow)
         | _, Some(form) ->
           renderForm(form, inner, promptRow, Cli.UI.Focus.fromBool(formHasFocus(state)))
-        | _ when isExperiment(state) || layout == PaneLayout.PanelBesideTree -> []
+        | _ when layout == PaneLayout.PanelBesideTree -> []
         | _ when layout == PaneLayout.PanelAbovePrompt && rightHasFocus(state) -> []
         | _ -> renderCompletions(state, inner, promptRow)
 
@@ -232,14 +206,8 @@ let renderWorkspacePanes(state: State, region: Cli.UI.Layout.Region): List<Cli.U
         | Some(page) -> renderSettings(page, settingsRegion(state, region))
         | None -> []
 
-        if isExperiment(state) && experimentCompleting(state) then
-          let (menu, anchor) = experimentSuggestions(state, inner)
-          renderCompletions(state, menu, anchor)
-        else
-          []
-
         renderDividers(state, region)
-        if barVisible(state) then renderSearch(state, region) else [] ])
+        renderSearch(state, region) ])
 
 
 let promptLine(state: State, inner: Cli.UI.Layout.Region): String =
@@ -321,6 +289,13 @@ let renderTourFrame(
 let onboardingHints(state: State): String =
   match state.onboarding.workspace.dialog with
   | Some(Quit(from)) -> Frame.formatHints(dialogKeys(Dialog.Quit(from)))
+  | _ when isExperiment(state) ->
+    Frame.formatHints(
+      [ ("Esc", "workspace")
+        ("Ctrl+D", "quit")
+        ("Enter", "new line")
+        ("Tab", "indent")
+        ("PgUp/PgDn", "results") ])
   | _ ->
     match state.onboarding.workspace.settings with
     | Some(page) -> settingsHints(page)
@@ -328,9 +303,7 @@ let onboardingHints(state: State): String =
 
 
 let onboardingHintsRest(state: State): String =
-  if isExperiment(state) then
-    experimentFooter(state)
-  else if state.ux == Ux.Workspace then
+  if state.ux == Ux.Workspace then
     footerHints(state)
   else if state.onboarding.byMenu then
     tourHints(state)
@@ -356,14 +329,7 @@ let onboardingHintsRest(state: State): String =
 /// Append output and scroll to the bottom.
 let onboardingLogged(state: State, lines: List<String>): State =
   let o = state.onboarding
-  let workspace =
-    if List.isEmpty(lines) then
-      o.workspace
-    else
-      { o.workspace with homePick = None }
-
-  { state with
-      onboarding = { o with log = List.concat(o.log, lines), scroll = 0, workspace = workspace } }
+  { state with onboarding = { o with log = List.concat(o.log, lines), scroll = 0 } }
 
 
 /// What a command that took the terminal printed, into the scrollback, so it is still there once the
@@ -684,6 +650,8 @@ let handleOnboardingKey(
   let workspaceStep =
     if Option.isSome(quitting) then
       None
+    else if isExperiment(state) then
+      Some(experimentEditorKey(state, key, modifiers, keyChar))
     else if state.ux == Ux.Workspace && o.confirm == "" then
       handleWorkspaceKey(state, key, modifiers, keyChar)
     else
@@ -835,15 +803,11 @@ let handleOnboardingMouse(
   : Step =
   let o = state.onboarding
   let workspaceStep =
-    if
-      isExperiment(state) && ev.button == Cli.Stdin.Mouse.Button.Left && ev.row == size.height - 1
-    then
-      let back = experimentBack(state)
-      if ev.column >= 2 && ev.column < 2 + Cli.Tui.Text.styledWidth(back) then
-        // Use the keyboard path so the same nested views and unsaved changes are respected.
-        Some(handleKey(state, Cli.Stdin.Key.Key.Escape, noModifiers, None))
-      else
+    if isExperiment(state) then
+      if Option.isSome(o.workspace.dialog) then
         Some(Step.Continue(state))
+      else
+        Some(experimentEditorMouse(state, ev, notches, onboardingRegion(size)))
     else if o.confirm != "" && ev.button == Cli.Stdin.Mouse.Button.Left then
       // Keep the commit on the branch whose changes the user is reviewing.
       Some(Step.Continue(state))

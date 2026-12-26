@@ -16,9 +16,7 @@ let emptyWorkspace(): WorkspaceState =
   WorkspaceState
     { on = false
       layout = ScreenLayout.Classic
-      scratch =
-        ScratchPad { active = true, buf = Cli.UI.Editor.emptyBuf(), last = None, scroll = 0 }
-      homePick = None
+      scratch = ScratchPad { buf = Cli.UI.Editor.emptyBuf(), last = None, scroll = 0 }
       splashPick = 0
       search = Cli.UI.TextField.empty
       searching = false
@@ -338,7 +336,7 @@ let panelView(state: State, cols: Int64): PanelView =
     state.ux != Ux.Workspace
     || Option.isSome(w.edit)
     || Option.isSome(w.review)
-    || formHasFocus(state) && (isExperiment(state) || panelStacked(w.panelWidth, cols))
+    || formHasFocus(state) && panelStacked(w.panelWidth, cols)
   then
     PanelView.Hidden
   else
@@ -364,12 +362,7 @@ type PaneLayout =
 /// A full-width page shares the screen with the pane taking input.
 let paneLayout(state: State, cols: Int64): PaneLayout =
   let w = state.onboarding.workspace
-  if isExperiment(state) then
-    if treeHasFocus(state) && w.panelWidth == PanelWidth.Side && cols < peekStackCols then
-      PaneLayout.PanelBesideTree
-    else
-      PaneLayout.Columns
-  else if
+  if
     Bool.not(panelStacked(w.panelWidth, cols))
     || Option.isSome(w.settings)
     || Option.isSome(w.form)
@@ -391,14 +384,13 @@ let dockedPrompt(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region
 
 
 let panelBody(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  let above = if isExperiment(state) then { body with rows = max(0, body.rows - 3) } else body
   match paneLayout(state, body.cols) with
-  | Columns -> above
+  | Columns -> body
   | PanelAbovePrompt -> { body with rows = body.rows - (dockedPrompt(state, body)).rows }
   | PanelBesideTree ->
     match onboardingPanes(state, body) with
-    | Some(_), inner -> { above with left = inner.left - 1, cols = inner.cols + 2 }
-    | None, _ -> above
+    | Some(_), inner -> { body with left = inner.left - 1, cols = inner.cols + 2 }
+    | None, _ -> body
 
 
 /// The panel's region at its current width (see `PanelWidth`).
@@ -1636,13 +1628,7 @@ let keysLines(): List<String> =
 
 /// Show the keyboard reference in the help overlay.
 let showKeys(state: State): State =
-  let lines =
-    if isExperiment(state) then
-      [ "alt+h   Search session history and recall a line", ...keysLines() ]
-    else
-      keysLines()
-
-  showOverlay(state, "keys", "help", lines)
+  showOverlay(state, "keys", "help", keysLines())
 
 
 let helpClosed(state: State): State =
@@ -2307,7 +2293,7 @@ let nameWithKind(name: String, kind: String, cols: Int64): String =
 let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let workspace = state.onboarding.workspace
   // Search results replace the tree and have their own selection.
-  let filtered = columnFiltered(state) && Bool.not(isExperiment(state))
+  let filtered = columnFiltered(state)
   let tree =
     if filtered then
       { state.onboarding.tree with rows = hitTreeRows(state), selected = workspace.hit }
@@ -2356,27 +2342,13 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
           nameWithKind(name, hint, cols))
 
   let block = columnBlock(state, region)
-  let lines =
-    if isExperiment(state) && treeHasFocus(state) then
-      let selected =
-        if state.onboarding.workspace.left == LeftTab.BranchesTab then
-          state.onboarding.workspace.branchAt - branchFirst(state, region.rows)
-        else
-          tree.selected - first
-
-      rows
-      |> List.indexedMap(fun(i, line) ->
-        if i == selected then withShade(experimentHighlight, line, block.cols) else line)
-    else
-      rows
-
   let header =
     if columnHasSearch(state) then
       [ "", columnSearchLine(state, block.cols), "", title, "" ]
     else
       [ "", title, "" ]
 
-  shadedBlock(block, backgroundShade, List.flatten([ header, lines ]))
+  shadedBlock(block, backgroundShade, List.flatten([ header, rows ]))
 
 
 /// Tab shortcuts shown when space permits.
@@ -2750,18 +2722,9 @@ let hitPicked(state: State): State =
   | None, _ -> closed
 
 
-let barVisible(state: State): Bool =
-  Bool.not(isExperiment(state)) || state.onboarding.workspace.searching
-
-
 /// Open the packages column when starting a search. Each search starts empty.
 let searchOpened(state: State): State =
-  let shown =
-    if isExperiment(state) || state.onboarding.tree.shown then
-      state
-    else
-      treeShown(state, Pane.Open)
-
+  let shown = if state.onboarding.tree.shown then state else treeShown(state, Pane.Open)
   focusPane(
     withWorkspace(shown, { clearSearch(shown.onboarding.workspace) with searching = true }),
     PaneFocus.Prompt)
@@ -2769,7 +2732,7 @@ let searchOpened(state: State): State =
 
 /// Return the packages column if it contains the search field, or None for the top bar.
 let searchColumn(state: State, body: Cli.UI.Layout.Region): Option<Cli.UI.Layout.Region> =
-  if isExperiment(state) || state.ux != Ux.Workspace then
+  if state.ux != Ux.Workspace then
     None
   else
     Tuple2.first(onboardingPanes(state, body))
@@ -2929,9 +2892,7 @@ let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Lay
       Cli.UI.Colors.dimText(" ⌕ ")
 
   let text =
-    if isExperiment(state) then
-      experimentSearchText(workspace, max(1, bar.cols - 12))
-    else if workspace.searching then
+    if workspace.searching then
       Cli.UI.TextField.renderInline(workspace.search, max(1, region.cols - 6))
     else
       Cli.UI.Colors.dimText("search packages and builtins    ") + Frame.keyChip("^f")
@@ -2968,7 +2929,7 @@ let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Lay
   // Distinguish a pending search from an empty result.
   let typed = String.length(String.trim(workspace.search.text))
   let note =
-    if isExperiment(state) || Bool.not(workspace.searching) then
+    if Bool.not(workspace.searching) then
       ""
     else if workspace.pending then
       Cli.UI.Colors.dimText("    searching…")
@@ -3173,14 +3134,11 @@ let renderCompletions(
     []
   else
     let (start, shown) =
-      if isExperiment(state) then
-        experimentCompletionWindow(workspace, inner)
+      let room = max(promptRow, inner.rows - promptRow - 1)
+      if count > room then
+        completionSlice(workspace, min(completionsShown, max(1, room - 1)))
       else
-        let room = max(promptRow, inner.rows - promptRow - 1)
-        if count > room then
-          completionSlice(workspace, min(completionsShown, max(1, room - 1)))
-        else
-          completionWindow(workspace)
+        completionWindow(workspace)
 
     let width = completionWidth(inner)
     let rows =
@@ -3196,7 +3154,7 @@ let renderCompletions(
         if start + i == workspace.completion then
           // Label the highlighted suggestion with its shortcut.
           let mark = "tab ⇥ "
-          let room = width - String.displayWidth(mark) - (if isExperiment(state) then 1 else 0)
+          let room = width - String.displayWidth(mark)
           let text =
             Cli.Tui.Text.clipMarked(
               " " + Cli.UI.Colors.colorize(Cli.UI.Colors.white + Cli.UI.Colors.bold, word) + said,
@@ -3207,10 +3165,7 @@ let renderCompletions(
               " ",
               max(1, width - String.displayWidth(mark) - Cli.Tui.Text.styledWidth(text)))
 
-          withShade(
-            (if isExperiment(state) then experimentHighlight else Cli.UI.Colors.purpleBg),
-            text + gap + Cli.UI.Colors.dimText(mark),
-            width)
+          withShade(Cli.UI.Colors.purpleBg, text + gap + Cli.UI.Colors.dimText(mark), width)
         else
           withShade(panelShade, " " + word + said, width))
 
@@ -3342,15 +3297,6 @@ let runInPanel(state: State, line: String): Option<State> =
       [ "› " + line, "" ])
 
   match words with
-  | ["clear"] when isExperiment(state) ->
-    let cleared = helpClosed(settingsClosed(entered))
-    let ready =
-      if Option.isSome(cleared.peek) then
-        panelFolded(cleared, Pane.PutAway)
-      else
-        cleared
-
-    Some({ ready with onboarding = { ready.onboarding with log = [], scroll = 0 } })
   | ["clear"] -> Some(outputCleared(entered))
   | ["experiment"] -> Some(withLayout(browsing, ScreenLayout.Experiment))
   | ["tour"] -> Some(switchUx(entered, Ux.Tour))
@@ -3552,8 +3498,6 @@ let handleWorkspaceKeyRest(
 let revealOutput(state: State): State =
   if paneLayout(state, (bodyRegionNow()).cols) == PaneLayout.PanelAbovePrompt then
     panelFolded(helpClosed(state), Pane.PutAway)
-  else if isExperiment(state) && panelUp(state) then
-    panelFolded(state, Pane.PutAway)
   else
     state
 
@@ -3599,7 +3543,7 @@ let handleSearchMouse(
   let onSearchField =
     match column with
     | Some(tree) -> Option.isSome(cellIn(columnSearchRow(tree), ev))
-    | None -> barVisible(state) && Option.isSome(cellIn(searchBar(state, body), ev))
+    | None -> Option.isSome(cellIn(searchBar(state, body), ev))
 
   match ev.button, onHit with
   | Left, Some(row) when row >= List.length(workspace.hits) ->
@@ -3671,7 +3615,7 @@ let footerHints(state: State): String =
   match workspace.dialog, workspace.browser with
   | Some(dialog), _ -> Frame.formatHints(dialogKeys(dialog))
   | _, Some(page) -> browserHints(page)
-  | _ -> if isExperiment(state) then experimentHints(state) else pageHints(state)
+  | _ -> pageHints(state)
 
 
 let pageHints(state: State): String =
@@ -3752,9 +3696,7 @@ let pageHints(state: State): String =
           [ ("↑↓", "scroll it"), ("esc", "close it") ]
       else if Option.isSome(secretInFront(state)) then
         [ ("tab", "its keys"), ("esc", "fold it") ]
-      else if
-        panelUp(state) && state.onboarding.field.text == "" && Bool.not(isExperiment(state))
-      then
+      else if panelUp(state) && state.onboarding.field.text == "" then
         [ ("→", "focus panel"), ("shift+↑↓", "scroll it") ]
       else if panelUp(state) then
         [ ("shift+↑↓", "scroll it"), ("esc", "fold it") ]
@@ -3793,20 +3735,6 @@ let handleWorkspaceKey(
           searchOpened(next)
         else
           next))
-  | _ when isExperiment(state) && Option.isNone(workspace.palette) && experimentIdle(state) ->
-    let step =
-      match key with
-      | F2 ->
-        Some(Step.Continue(experimentScratch(state, { workspace.scratch with active = true })))
-      | F3 -> Some(Step.Continue(experimentConsole(state)))
-      | _ when experimentEditing(state) -> experimentEditorKey(state, key, modifiers, keyChar)
-      | _ when Bool.not(modifiers.alt || modifiers.ctrl) && state.onboarding.field.text == "" ->
-        experimentNavigate(state, key, modifiers)
-      | _ -> None
-
-    match step with
-    | Some(next) -> Some(next)
-    | None -> handleWorkspaceShortcuts(state, key, modifiers, keyChar)
   | _ -> handleWorkspaceShortcuts(state, key, modifiers, keyChar)
 
 
@@ -3853,13 +3781,6 @@ let handleWorkspaceShortcuts(
     Some(Step.Continue(settingsOpened(state)))
   | None
     when free
-         && isExperiment(state)
-         && modifiers.alt
-         && key == Cli.Stdin.Key.Key.H
-         && Bool.not(modifiers.ctrl || workspace.searching) ->
-    Some(Step.Continue(historyOpened(state)))
-  | None
-    when free
          && treeHasFocus(state)
          && workspace.left == LeftTab.PackagesTab
          && Bool.not(modifiers.ctrl || modifiers.alt || workspace.searching)
@@ -3875,7 +3796,6 @@ let handleWorkspaceShortcuts(
     Some(Step.Continue(paletteOpened(state)))
   | None
     when free
-         && Bool.not(isExperiment(state))
          && Bool.not(workspace.searching)
          && modifiers.alt
          && Bool.not(modifiers.ctrl)
@@ -3887,8 +3807,6 @@ let handleWorkspaceShortcuts(
     let next =
       if Bool.not(treeHasFocus(state)) || onBranches then
         packagesOpened(state)
-      else if isExperiment(state) then
-        focusPane(state, PaneFocus.Prompt)
       else
         treeShown(state, Pane.PutAway)
 
@@ -3922,11 +3840,7 @@ let handleWorkspaceKeyLayers(
   let rightFocused = rightHasFocus(state)
   let helpFocused = helpOpen && rightFocused
   let fromEmptyPrompt =
-    free
-    && modifiers == noModifiers
-    && o.field.text == ""
-    && o.focus == PaneFocus.Prompt
-    && Bool.not(isExperiment(state))
+    free && modifiers == noModifiers && o.field.text == "" && o.focus == PaneFocus.Prompt
 
   let isTrace = Option.isSome(traceShown(state))
   if Option.isSome(editorStep) then
@@ -4063,18 +3977,9 @@ let handleWorkspaceMouse(
   | _ when Option.isSome(w.form) -> handlePanelMouse(state, ev, notches, body)
   | _ when Option.isSome(w.settings) -> handleWorkspaceBar(state, ev, notches, body)
   | _ ->
-    let editor =
-      if isExperiment(state) && experimentIdle(state) then
-        experimentEditorMouse(state, ev, notches, region)
-      else
-        handleEditMouse(state, ev, body)
-
-    match editor with
+    match handleEditMouse(state, ev, body) with
     | Some(step) -> Some(step)
-    | None ->
-      match experimentClick(state, ev, region) with
-      | Some(step) -> Some(step)
-      | None -> handleWorkspaceBar(state, ev, notches, body)
+    | None -> handleWorkspaceBar(state, ev, notches, body)
 
 
 let handleWorkspaceBar(
@@ -4084,8 +3989,8 @@ let handleWorkspaceBar(
   body: Cli.UI.Layout.Region)
   : Option<Step> =
   let workspace = state.onboarding.workspace
-  let onIcon = barVisible(state) && Option.isSome(cellIn(helpIcon(state, body), ev))
-  let onGear = barVisible(state) && Option.isSome(cellIn(settingsIcon(state, body), ev))
+  let onIcon = Option.isSome(cellIn(helpIcon(state, body), ev))
+  let onGear = Option.isSome(cellIn(settingsIcon(state, body), ev))
   match ev.button with
   | Left when onGear && Bool.not(workspace.searching) ->
     if Option.isSome(workspace.settings) then

@@ -1,16 +1,8 @@
 /// A session-local Dark editor. Its buffer and result are independent of the command prompt.
 module Darklang.Cli.Workspace
 
-let experimentEditing(state: State): Bool =
-  isExperiment(state) && state.onboarding.workspace.scratch.active && experimentIdle(state)
-
-
 let experimentScratch(state: State, scratch: ScratchPad): State =
   withWorkspace(state, { state.onboarding.workspace with scratch = scratch })
-
-
-let experimentConsole(state: State): State =
-  experimentScratch(state, { state.onboarding.workspace.scratch with active = false })
 
 
 val experimentExample = "let n = 21\nn * 2"
@@ -86,28 +78,24 @@ let experimentEditorKey(
   key: Cli.Stdin.Key.Key,
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
-  : Option<Step> =
+  : Step =
   let pad = state.onboarding.workspace.scratch
   let buf = pad.buf
-  let stay(next: State): Option<Step> = Some(Step.Continue(next))
-  let edit(next: Cli.UI.Editor.Buf): Option<Step> =
-    stay(experimentScratch(state, { pad with buf = next }))
+  let edit(next: Cli.UI.Editor.Buf): Step =
+    Step.Continue(experimentScratch(state, { pad with buf = next }))
 
   if modifiers.ctrl then
     match key with
     | A -> edit(Cli.UI.Editor.moveLineStart(buf))
     | E -> edit(Cli.UI.Editor.moveLineEnd(buf))
-    | D -> stay(quitAsked(state))
-    | K | P | B | R | F -> None
-    | _ -> stay(state)
+    | D -> Step.Continue(quitAsked(state))
+    | _ -> Step.Continue(state)
   else if modifiers.alt then
-    match key with
-    | P | H -> None
-    | _ -> stay(state)
+    Step.Continue(state)
   else
     match key with
-    | F5 -> stay(experimentRunCode(state))
-    | Escape -> stay(experimentConsole(state))
+    | F5 -> Step.Continue(experimentRunCode(state))
+    | Escape -> Step.Continue(withLayout(state, ScreenLayout.Classic))
     | Enter -> edit(editNewline(buf))
     | Tab -> edit(Cli.UI.Editor.insertChar(buf, "  "))
     | Backspace -> edit(Cli.UI.Editor.backspace(buf))
@@ -122,7 +110,7 @@ let experimentEditorKey(
       let (w, h) = Terminal.getSize()
       let region = onboardingRegion(Cli.Tui.Size { width = w, height = h })
       let page = max(1, region.rows - 4)
-      stay(
+      Step.Continue(
         experimentScrollResult(
           state,
           region,
@@ -132,44 +120,18 @@ let experimentEditorKey(
       | Some(text) when text != "" ->
         let pasted = String.splitOnNewline(text) |> String.join("\n")
         edit(Cli.UI.Editor.insertText(buf, String.replaceAll(pasted, "\t", "  ")))
-      | _ -> stay(state)
+      | _ -> Step.Continue(state)
 
 
-/// Every toolbar button is also a keystroke. The same positions are used for hit testing.
-let experimentToolbar(
-  state: State,
-  region: Cli.UI.Layout.Region)
-  : List<(Int64 * String * Cli.Stdin.Key.Key)> =
-  let editing = experimentEditing(state)
+/// Use the same position for drawing the run button and handling clicks.
+let experimentRunButton(state: State, region: Cli.UI.Layout.Region): (Int64 * String) =
   let run =
     if Cli.UI.Editor.toText(state.onboarding.workspace.scratch.buf) == "" then
       " ▶ Example F5 "
     else
       " ▶ Run F5 "
 
-  let right = region.cols - String.displayWidth(run) - 1
-  List.flatten(
-    [ [ (1, " Code F2 ", Cli.Stdin.Key.Key.F2)
-        (11, " Console F3 ", Cli.Stdin.Key.Key.F3)
-        (24, " Actions Ctrl+K ", Cli.Stdin.Key.Key.K) ]
-
-      if region.cols >= 70 then [ (40, " Find Ctrl+F ", Cli.Stdin.Key.Key.F) ] else []
-      if editing then [ (right, run, Cli.Stdin.Key.Key.F5) ] else [] ])
-
-
-let renderExperimentToolbar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let active = if experimentEditing(state) then Cli.Stdin.Key.Key.F2 else Cli.Stdin.Key.Key.F3
-  experimentToolbar(state, region)
-  |> listFlatMap(fun((col, text, key)) ->
-    let label =
-      if key == Cli.Stdin.Key.Key.F5 then
-        experimentInk("\e[48;2;166;227;161m\e[38;2;24;24;37m" + Cli.UI.Colors.bold, text)
-      else if active == key then
-        experimentInk(experimentHighlight + experimentPink + Cli.UI.Colors.bold, text)
-      else
-        experimentInk(experimentLavender, text)
-
-    Cli.UI.Layout.at(region, 0, col, label))
+  (region.cols - String.displayWidth(run) - 1, run)
 
 
 /// Keep the caret visible, including after a wide character or a long paste.
@@ -248,8 +210,10 @@ let renderExperimentEditor(state: State, region: Cli.UI.Layout.Region): List<Cli
       Cli.UI.Layout.at(result, i + 1, 2, Cli.Tui.Text.clipMarked(text, result.cols - 4)))
     |> List.flatten
 
+  let (col, run) = experimentRunButton(state, region)
+  let button = experimentInk("\e[48;2;166;227;161m\e[38;2;24;24;37m" + Cli.UI.Colors.bold, run)
   List.flatten(
-    [ renderExperimentToolbar(state, region)
+    [ Cli.UI.Layout.at(region, 0, col, button)
       Cli.UI.Box.draw(code, title, Cli.UI.Focus.Focused)
       Cli.UI.Box.draw(result, status, Cli.UI.Focus.Unfocused)
       shown
@@ -269,27 +233,17 @@ let experimentEditorMouse(
   ev: Cli.Stdin.Mouse.Event,
   notches: Int64,
   region: Cli.UI.Layout.Region)
-  : Option<Step> =
-  let editing = experimentEditing(state)
+  : Step =
   let pad = state.onboarding.workspace.scratch
   let (code, result) = experimentEditorPanes(region)
-  let stay(next: State): Option<Step> = Some(Step.Continue(next))
-  let toolbar =
-    experimentToolbar(state, region)
-    |> List.findFirst(fun((col, text, _)) ->
-      let index = ev.column - region.left + 1 - col
-      index >= 0 && index < String.displayWidth(text))
-
   match ev.button with
   | Left when ev.row == region.top - 1 ->
-    match toolbar with
-    | Some((_, _, key)) ->
-      let mods =
-        { noModifiers with ctrl = key == Cli.Stdin.Key.Key.F || key == Cli.Stdin.Key.Key.K }
-
-      Some(handleKey(state, key, mods, None))
-    | None -> stay(state)
-  | _ when Bool.not(editing) -> None
+    let (col, run) = experimentRunButton(state, region)
+    let index = ev.column - region.left + 1 - col
+    if index >= 0 && index < String.displayWidth(run) then
+      Step.Continue(experimentRunCode(state))
+    else
+      Step.Continue(state)
   | Left ->
     match cellIn(code, ev) with
     | Some((row, col)) when row > 0 && row < code.rows - 1 ->
@@ -297,15 +251,16 @@ let experimentEditorMouse(
       let at = min(List.length(pad.buf.lines) - 1, top + row - 1)
       let line = List.getAt(pad.buf.lines, at) |> Option.withDefault("")
       let column = left + Cli.Tui.Text.indexAtColumn(String.dropFirst(line, left), col - 6)
-      stay(experimentScratch(state, { pad with buf = Cli.UI.Editor.moveTo(pad.buf, at, column) }))
-    | _ -> stay(state)
+      Step.Continue(
+        experimentScratch(state, { pad with buf = Cli.UI.Editor.moveTo(pad.buf, at, column) }))
+    | _ -> Step.Continue(state)
   | WheelUp | WheelDown ->
     let step = if ev.button == Cli.Stdin.Mouse.Button.WheelUp then 0 - notches else notches
     if Option.isSome(cellIn(result, ev)) then
-      stay(experimentScrollResult(state, region, step * wheelRows))
+      Step.Continue(experimentScrollResult(state, region, step * wheelRows))
     else
-      stay(
+      Step.Continue(
         experimentScratch(
           state,
           { pad with buf = Cli.UI.Editor.moveTo(pad.buf, pad.buf.row + step, pad.buf.col) }))
-  | _ -> stay(state)
+  | _ -> Step.Continue(state)

@@ -695,15 +695,9 @@ type ReviewMode =
     note: String }
 
 
-type PaletteMode =
-  | Actions
-  | RecentLines
-
-
 /// Palette query and selected match.
 type Palette =
-  { mode: PaletteMode
-    field: Cli.UI.TextField.State
+  { field: Cli.UI.TextField.State
     at: Int64 }
 
 
@@ -868,20 +862,18 @@ type Dialog =
   | Quit(String)
 
 
-/// Both layouts share the same open files, draft, history and shortcuts.
+/// The editor preserves the workspace session when switching back.
 type ScreenLayout =
   | Classic
 
-  /// EXPERIMENT, to be removed: a docked prompt with a code editor (`dark experiment`). It is
-  /// kept only to try ideas out, and nothing new should depend on it.
+  /// Scratch editor and results (`dark experiment`).
   | Experiment
 
 
 /// The experiment's scratchpad is local to this session. A run keeps both the program
 /// and its output so edits can mark the displayed result as out of date.
 type ScratchPad =
-  { active: Bool
-    buf: Cli.UI.Editor.Buf
+  { buf: Cli.UI.Editor.Buf
     last: Option<(String * Result<List<String>, List<String>>)>
     scroll: Int64 }
 
@@ -894,9 +886,6 @@ type WorkspaceState =
     layout: ScreenLayout
 
     scratch: ScratchPad
-
-    /// Selected experiment action. None shows the console once it has output.
-    homePick: Option<Int64>
 
     /// Index of the selected command in <val splashItems>.
     splashPick: Int64

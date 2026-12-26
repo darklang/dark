@@ -487,8 +487,6 @@ let onboardingPanes(
 
   if paneLayout(state, region.cols) == PaneLayout.PanelAbovePrompt then
     (None, dockedPrompt(state, region))
-  else if isExperiment(state) && Bool.not(treeHasFocus(state)) then
-    (None, experimentColumn(state, paneContent(region)))
   else if Bool.not(o.tree.shown || o.byMenu) then
     (None, center(paneContent(region)))
   else
@@ -501,14 +499,6 @@ let onboardingPanes(
         region.cols * tourPct / 100
       else if narrow then
         region.cols / 2
-      else if isExperiment(state) then
-        // Both tab labels and shortcuts need 28 columns after the inset.
-        let cols = max(1, region.cols)
-
-        let pct =
-          max(treePct, Int64.checkedDivide(3000 + cols - 1, cols) |> Result.withDefault(treePct))
-
-        region.cols * pct / 100
       else
         max(treeMinCols, region.cols * treePct / 100)
 
@@ -519,8 +509,6 @@ let onboardingPanes(
     // Give the prompt the available space if both columns cannot fit.
     if collapsed then
       (None, paneContent(region))
-    else if isExperiment(state) then
-      (Some(list), experimentColumn(state, detail))
     else if state.ux == Ux.Workspace then
       // The package header belongs to the sidebar. paneGeometry already inset it one row.
       let inset = columnHeaderRows(state) - 1

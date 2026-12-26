@@ -42,11 +42,7 @@ let selectionPane(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): 
 
   let screen = onboardingRegion(size)
   match state.onboarding.workspace.review with
-  | _
-    when experimentEditing(state)
-         && Option.isNone(state.onboarding.workspace.palette)
-         && Option.isNone(state.onboarding.workspace.browser)
-         && Option.isNone(state.onboarding.workspace.dialog) ->
+  | _ when isExperiment(state) && Option.isNone(state.onboarding.workspace.dialog) ->
     // Keep dragged code clear of the line numbers and neighboring output.
     let (code, result) = experimentEditorPanes(screen)
     firstHolding(

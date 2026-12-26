@@ -1,4 +1,4 @@
-/// The experiment (to be removed) uses the workspace's command handlers and has a docked prompt.
+/// The experiment opens directly into the scratch editor.
 module Darklang.Cli.Tests.Experiment
 
 let editor(): Cli.Workspace.State =
@@ -8,10 +8,6 @@ let editor(): Cli.Workspace.State =
       Cli.Workspace.Ux.Workspace)
 
   Cli.Workspace.withLayout(classic, Cli.Workspace.ScreenLayout.Experiment)
-
-
-let opened(): Cli.Workspace.State =
-  Cli.Workspace.experimentConsole(editor())
 
 
 let rendered(
@@ -27,301 +23,21 @@ let rendered(
   frame.rows |> List.map(Cli.Tui.Text.stripSgr)
 
 
-test promptSurvivesResizeAndPages =
-  let start = opened()
-  let page = Cli.Workspace.showKeys(start)
-  let console = Cli.Workspace.focusPane(page, Cli.Workspace.PaneFocus.Prompt)
-  let check(w: Int64, h: Int64): Test.Result =
-    let rows = rendered(console, w, h)
-    let prompt = List.getAt(rows, h - 3) |> Option.withDefault("")
-    Test.all(
-      [ List.length(rows) |> Test.equal(h)
-        List.all(rows, fun r -> String.displayWidth(r) <= w) |> Test.equal(true)
-        String.contains(prompt, "Command or expression") |> Test.equal(true) ])
-
-  let regular = rendered(start, 80, 24) |> String.join("\n")
-  Test.all(
-    [ check(56, 12)
-      check(80, 24)
-      check(132, 36)
-      String.contains(regular, "branches ^b") |> Test.equal(false)
-
-      String.contains(regular, "Type a command or expression")
-      |> Test.equal(true) ])
-
-
-test quickStartUsesVisibleRows =
-  let start = opened()
-  let size = Cli.Tui.Size { width = 80, height = 24 }
-  let row =
-    rendered(start, size.width, size.height)
-    |> List.findFirstIndex(fun r -> String.contains(r, "New function"))
-    |> Option.withDefault(0)
-
-  let click = Workspace.leftClick(row, 15)
-  match Cli.Workspace.handleOnboardingMouse(start, click, 1, size) with
-  | Continue(next) ->
-    next.onboarding.workspace.form
-    |> Option.map(fun f -> f.kind)
-    |> Test.equal(Some(Cli.Workspace.FormKind.NewFn))
-  | _ -> Test.fail("The new function action left the workspace")
-
-
 let press(
   state: Cli.Workspace.State,
   key: Cli.Stdin.Key.Key,
   text: Option<String>)
   : Cli.Workspace.State =
-  let mods =
-    Cli.Stdin.Modifiers.Modifiers
-      { alt = key == Cli.Stdin.Key.Key.H, ctrl = false, shift = false }
-
-  match Cli.Workspace.handleKey(state, key, mods, text) with
+  match Cli.Workspace.handleKey(
+          state,
+          key,
+          Cli.Workspace.noModifiers,
+          text) with
   | Continue(next) -> next
   | _ -> state
 
 
-test historyRecallsWithoutRunning =
-  let start = opened()
-  let draft = Cli.UI.TextField.fromText("unfinished")
-  let ready =
-    Cli.Workspace.withWorkspace(
-      { start with onboarding = { start.onboarding with field = draft } },
-      { start.onboarding.workspace with
-          history = [ "view Me.a", "view Me.b", "status", "view Me.a" ] })
-
-  let picker = press(ready, Cli.Stdin.Key.Key.H, None)
-  let filtered = press(picker, Cli.Stdin.Key.Key.None, Some("ME view"))
-  let second = press(filtered, Cli.Stdin.Key.Key.DownArrow, None)
-  let chosen = press(second, Cli.Stdin.Key.Key.Enter, None)
-  let closed = press(filtered, Cli.Stdin.Key.Key.Escape, None)
-  Test.all(
-    [ Cli.Workspace.historyPalette(picker) |> Test.equal(true)
-
-      Cli.Workspace.paletteMatches(picker, "ME view")
-      |> List.map(fun r -> r.label)
-      |> Test.equal([ "view Me.a", "view Me.b" ])
-
-      chosen.onboarding.field.text |> Test.equal("view Me.b")
-
-      chosen.onboarding.log |> Test.equal([])
-
-      closed.onboarding.field |> Test.equal(draft)
-
-      Cli.Workspace.historyPalette(closed) |> Test.equal(false) ])
-
-
-test pastedLineUsesTheWorkspaceDispatch =
-  let next = press(opened(), Cli.Stdin.Key.Key.None, Some("keys\n"))
-  Test.all(
-    [ next.onboarding.workspace.history |> Test.equal([ "keys" ])
-
-      next.onboarding.workspace.help
-      |> Option.map(fun p -> p.name)
-      |> Test.equal(Some("keys")) ])
-
-
-test switchLayoutsPreservesDraft =
-  let start = opened()
-  let draft = Cli.UI.TextField.fromText("1 + ")
-  let typed =
-    { start with onboarding = { start.onboarding with field = draft } }
-
-  let switch(state: Cli.Workspace.State, text: String): Cli.Workspace.State =
-    let menu = Cli.Workspace.paletteOpened(state)
-    let filtered = press(menu, Cli.Stdin.Key.Key.None, Some(text))
-    press(filtered, Cli.Stdin.Key.Key.Enter, None)
-
-  let classic = switch(typed, "back to the usual layout")
-  let back = switch(classic, "experiment")
-  Test.all(
-    [ Cli.Workspace.isExperiment(classic) |> Test.equal(false)
-      Cli.Workspace.isExperiment(back) |> Test.equal(true)
-      back.onboarding.field |> Test.equal(draft) ])
-
-
-test shortCompletionMenu =
-  let start = opened()
-  let field = Cli.UI.TextField.fromText("v")
-  let choices =
-    List.range(1, 12) |> List.map(fun i -> ($"view Me.f{i}", $"item{i}"))
-
-  let state =
-    Cli.Workspace.withWorkspace(
-      { start with onboarding = { start.onboarding with field = field } },
-      { start.onboarding.workspace with
-          completions = choices
-          completion = 10 })
-
-  let size = Cli.Tui.Size { width = 56, height = 12 }
-  let rows = rendered(state, size.width, size.height)
-  let selected =
-    rows
-    |> List.findFirstIndex(fun r -> String.contains(r, "item11"))
-    |> Option.withDefault(0)
-
-  let click = Workspace.leftClick(selected, 6)
-  match Cli.Workspace.handleOnboardingMouse(state, click, 1, size) with
-  | Continue(next) ->
-    Test.all(
-      [ selected > 0 |> Test.equal(true)
-        next.onboarding.field.text |> Test.equal("view Me.f11")
-        next.onboarding.log |> Test.equal([]) ])
-  | _ -> Test.fail("Clicking a completion left the workspace")
-
-
-test explorerIsOnDemand =
-  let start = opened()
-  let ctrl =
-    Cli.Stdin.Modifiers.Modifiers { ctrl = true, alt = false, shift = false }
-
-  let toggle(s: Cli.Workspace.State): Cli.Workspace.State =
-    match Cli.Workspace.handleKey(s, Cli.Stdin.Key.Key.P, ctrl, None) with
-    | Continue(next) -> next
-    | _ -> s
-
-  let tree = toggle(start)
-  let closed = toggle(tree)
-  let page(s: Cli.Workspace.State): String =
-    rendered(s, 80, 24) |> String.join("\n")
-
-  Test.all(
-    [ String.contains(page(tree), "branches ^b") |> Test.equal(true)
-      String.contains(page(tree), "╯") |> Test.equal(true)
-      Cli.Workspace.treeHasFocus(closed) |> Test.equal(false)
-      page(closed) |> Test.equal(page(start)) ])
-
-
-test transcriptKeepsTraceTarget =
-  let size = Cli.Tui.Size { width = 80, height = 24 }
-  let start = opened()
-  let log = [ "› 20 + 22", "  42", Cli.Workspace.traceNoteLine("abcdef12"), "" ]
-  let ran = Cli.Workspace.onboardingLogged(start, log)
-  let rows = rendered(ran, size.width, size.height)
-  let page = String.join(rows, "\n")
-  let trace =
-    List.findFirstIndex(rows, fun r -> String.contains(r, "abcdef12"))
-    |> Option.withDefault(0)
-
-  let clicked =
-    Workspace.mouseIn(ran, size, Cli.Stdin.Mouse.Button.Left, trace, 12)
-
-  let cleared = press(ran, Cli.Stdin.Key.Key.None, Some("clear\n"))
-  Test.all(
-    [ String.contains(page, "❯ 20 + 22") |> Test.equal(true)
-      String.contains(page, "┃   42") |> Test.equal(true)
-      Cli.Workspace.traceShown(clicked) |> Test.equal(Some("abcdef12"))
-      ran.onboarding.log |> Test.equal(log)
-      Cli.Workspace.experimentHome(cleared) |> Test.equal(true) ])
-
-
-test centeredPickerClicks =
-  let start = opened()
-  let size = Cli.Tui.Size { width = 100, height = 36 }
-  let picker =
-    Cli.Workspace.historyOpened(
-      Cli.Workspace.withWorkspace(
-        start,
-        { start.onboarding.workspace with history = [ "1 + 2", "status" ] }))
-
-  let rows = rendered(picker, size.width, size.height)
-  let row =
-    List.findFirstIndex(rows, fun line -> String.contains(line, "1 + 2"))
-    |> Option.withDefault(0)
-
-  match Cli.Workspace.handleOnboardingMouse(
-          picker,
-          Workspace.leftClick(row, 25),
-          1,
-          size) with
-  | Continue(next) -> next.onboarding.field.text |> Test.equal("1 + 2")
-  | _ -> Test.fail("Picking history should return to the prompt")
-
-
-let clickBack(state: Cli.Workspace.State): Cli.Workspace.State =
-  let size = Cli.Tui.Size { width = 56, height = 12 }
-  let ev = Workspace.leftClick(size.height - 1, 4)
-  match Cli.Workspace.handleOnboardingMouse(state, ev, 1, size) with
-  | Continue(next) -> next
-  | _ -> state
-
-
-test homeNavigationWorksAtMinimumSize =
-  let start = opened()
-  let tab = press(start, Cli.Stdin.Key.Key.Tab, None)
-  let down = press(tab, Cli.Stdin.Key.Key.DownArrow, None)
-  let left = press(down, Cli.Stdin.Key.Key.LeftArrow, None)
-  let form = press(left, Cli.Stdin.Key.Key.Enter, None)
-  let page(state: Cli.Workspace.State): String =
-    rendered(state, 56, 12) |> String.join("\n")
-
-  Test.all(
-    [ String.contains(page(start), "▸ Run example") |> Test.equal(true)
-
-      String.contains(page(start), "All actions") |> Test.equal(true)
-
-      String.contains(page(tab), "▸ Browse packages") |> Test.equal(true)
-
-      String.contains(page(down), "▸ Find code") |> Test.equal(true)
-
-      String.contains(page(left), "▸ New function") |> Test.equal(true)
-
-      String.contains(page(form), "Give your function a name")
-      |> Test.equal(true)
-
-      page(clickBack(form)) |> Test.equal(page(left)) ])
-
-
-test consoleRoundTripPreservesResults =
-  let start = opened()
-  let ready =
-    Cli.Workspace.withWorkspace(
-      start,
-      { start.onboarding.workspace with history = [ "1 + 2" ] })
-
-  let ran = Cli.Workspace.onboardingLogged(ready, [ "› 1 + 2", "  3", "" ])
-  let home = press(ran, Cli.Stdin.Key.Key.Escape, None)
-  let resumed = press(home, Cli.Stdin.Key.Key.Enter, None)
-  let again = clickBack(ran)
-  let typed = press(again, Cli.Stdin.Key.Key.None, Some("keys"))
-  let submitted = press(typed, Cli.Stdin.Key.Key.Enter, None)
-  Test.all(
-    [ Cli.Workspace.experimentHome(home) |> Test.equal(true)
-      Cli.Workspace.experimentHome(again) |> Test.equal(true)
-      Cli.Workspace.experimentHome(resumed) |> Test.equal(false)
-      resumed.onboarding.log |> Test.equal(ran.onboarding.log)
-      resumed.onboarding.workspace.history |> Test.equal([ "1 + 2" ])
-      rendered(clickBack(home), 56, 12) |> Test.equal(rendered(ran, 56, 12))
-      typed.onboarding.field.text |> Test.equal("keys")
-      submitted.onboarding.workspace.history |> Test.equal([ "1 + 2", "keys" ])
-      submitted.onboarding.workspace.homePick |> Test.equal(None) ])
-
-
-test blankParameterAndCancel =
-  let select = press(opened(), Cli.Stdin.Key.Key.DownArrow, None)
-  let form = press(select, Cli.Stdin.Key.Key.Enter, None)
-  let named = press(form, Cli.Stdin.Key.Key.None, Some("answer"))
-  let param = press(named, Cli.Stdin.Key.Key.Tab, None)
-  let returns = press(param, Cli.Stdin.Key.Key.Tab, None)
-  let confirm = clickBack(returns)
-  let kept = clickBack(confirm)
-  let field(state: Cli.Workspace.State): Option<Cli.Workspace.FormSlot> =
-    state.onboarding.workspace.form |> Option.map(Cli.Workspace.formSlotAt)
-
-  Test.all(
-    [ field(param) |> Test.equal(Some(Cli.Workspace.FormSlot.SlotPairName(0)))
-
-      field(returns) |> Test.equal(Some(Cli.Workspace.FormSlot.SlotReturns))
-
-      confirm.onboarding.workspace.form
-      |> Option.map(fun f -> f.leaving)
-      |> Test.equal(Some(true))
-
-      kept.onboarding.workspace.form
-      |> Test.equal(returns.onboarding.workspace.form) ])
-
-
-test editorIsTheFirstView =
+test editorIsTheOnlyView =
   let start = editor()
   let check(w: Int64, h: Int64): Test.Result =
     let rows = rendered(start, w, h)
@@ -336,13 +52,15 @@ test editorIsTheFirstView =
 
         String.contains(titles, "Results") |> Test.equal(true)
 
+        String.contains(String.join(rows, "\n"), "Console") |> Test.equal(false)
+
         String.contains(String.join(rows, "\n"), "Example F5")
         |> Test.equal(true) ])
 
   Test.all([ check(56, 12), check(80, 24), check(132, 36) ])
 
 
-test editorKeepsMultilinePasteAndConsoleDraft =
+test editorKeepsMultilinePaste =
   let first =
     press(editor(), Cli.Stdin.Key.Key.None, Some("let x = 1\nlet y = 2"))
 
@@ -350,15 +68,11 @@ test editorKeepsMultilinePasteAndConsoleDraft =
 
   let typed = press(line, Cli.Stdin.Key.Key.None, Some("x + y"))
 
-  let console = press(typed, Cli.Stdin.Key.Key.F3, None)
+  let afterF3 = press(typed, Cli.Stdin.Key.Key.F3, None)
 
-  let command = press(console, Cli.Stdin.Key.Key.None, Some("view Me"))
+  let more = press(afterF3, Cli.Stdin.Key.Key.None, Some(" + 3"))
 
-  let back = press(command, Cli.Stdin.Key.Key.F2, None)
-
-  let more = press(back, Cli.Stdin.Key.Key.None, Some(" + 3"))
-
-  let again = press(more, Cli.Stdin.Key.Key.Escape, None)
+  let classic = press(more, Cli.Stdin.Key.Key.Escape, None)
   Test.all(
     [ typed.onboarding.workspace.scratch.buf.lines
       |> Test.equal([ "let x = 1", "let y = 2", "x + y" ])
@@ -367,14 +81,53 @@ test editorKeepsMultilinePasteAndConsoleDraft =
 
       typed.onboarding.log |> Test.equal([])
 
-      Cli.Workspace.experimentEditing(console) |> Test.equal(false)
+      more.onboarding.workspace.scratch.buf.lines
+      |> Test.equal([ "let x = 1", "let y = 2", "x + y + 3" ])
 
-      Cli.Workspace.experimentEditing(back) |> Test.equal(true)
+      more.onboarding.field.text |> Test.equal("")
 
-      again.onboarding.field.text |> Test.equal("view Me")
+      Cli.Workspace.isExperiment(classic) |> Test.equal(false)
 
-      again.onboarding.workspace.scratch.buf.lines
-      |> Test.equal([ "let x = 1", "let y = 2", "x + y + 3" ]) ])
+      classic.onboarding.workspace.scratch
+      |> Test.equal(more.onboarding.workspace.scratch) ])
+
+
+test onlyEditorShortcutsAreActive =
+  let start = editor()
+  let ctrl = { Cli.Workspace.noModifiers with ctrl = true }
+  let check(key: Cli.Stdin.Key.Key): Test.Result =
+    match Cli.Workspace.handleKey(start, key, ctrl, None) with
+    | Continue(next) ->
+      rendered(next, 80, 24) |> Test.equal(rendered(start, 80, 24))
+    | _ -> Test.fail("A workspace shortcut left the editor")
+
+  Test.all(
+    [ check(Cli.Stdin.Key.Key.K)
+      check(Cli.Stdin.Key.Key.P)
+      check(Cli.Stdin.Key.Key.F)
+      check(Cli.Stdin.Key.Key.B)
+      check(Cli.Stdin.Key.Key.R) ])
+
+
+test runExampleThenClickToRunAnEdit =
+  let ran = press(editor(), Cli.Stdin.Key.Key.F5, None)
+  let edited = press(ran, Cli.Stdin.Key.Key.None, Some(" + 1"))
+  let size = Cli.Tui.Size { width = 80, height = 24 }
+  let result(
+    s: Cli.Workspace.State)
+    : Option<Result<List<String>, List<String>>> =
+    s.onboarding.workspace.scratch.last |> Option.map(Tuple2.second)
+
+  match Cli.Workspace.mouseAtSize(
+          edited,
+          Workspace.leftClick(1, 75),
+          1,
+          size) with
+  | Continue(next) ->
+    Test.all(
+      [ result(ran) |> Test.equal(Some(Ok([ "42" ])))
+        result(next) |> Test.equal(Some(Ok([ "43" ]))) ])
+  | _ -> Test.fail("Run left the editor")
 
 
 test editorResultSurvivesEditingAndScrolling =
@@ -428,8 +181,7 @@ test editorMouseAndSelection =
     | _ -> s
 
   let cursor = click(typed, 3, 11)
-  let console = click(cursor, 1, 15)
-  let back = click(console, 1, 4)
+  let toolbar = click(cursor, 1, 15)
   let (_, endCode) =
     Cli.Workspace.selectionPane(typed, Workspace.leftClick(3, 11), size)
 
@@ -441,11 +193,7 @@ test editorMouseAndSelection =
 
       cursor.onboarding.workspace.scratch.buf.col |> Test.equal(4)
 
-      Cli.Workspace.experimentEditing(console) |> Test.equal(false)
-
-      Cli.Workspace.experimentEditing(back) |> Test.equal(true)
-
-      back.onboarding.workspace.scratch.buf
-      |> Test.equal(cursor.onboarding.workspace.scratch.buf)
+      toolbar.onboarding.workspace.scratch
+      |> Test.equal(cursor.onboarding.workspace.scratch)
 
       endCode < startResult |> Test.equal(true) ])
