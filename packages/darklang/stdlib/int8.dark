@@ -124,49 +124,64 @@ let parse(s: String): Result<Int8, ParseError> =
   | Error(_) -> Error(ParseError.BadFormat)
 
 
+/// Reinterpret the low bits after the caller has checked the range.
+let __fromInt64Unchecked(value: Int64): Int8 =
+  Builtin.int64ToInt8(value)
+
+
 /// Converts a <type UInt8> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt8(i: UInt8): Option<Int8> =
-  Builtin.int8FromUInt8(i)
+  if i <= 127 then Some(__fromInt64Unchecked(Int64.fromUInt8(i))) else None
 
 
 /// Converts an <type Int16> to an <type Int8>. Returns {{None}} if the value is less than -128 or greater than 127.
 let fromInt16(i: Int16): Option<Int8> =
-  Builtin.int8FromInt16(i)
+  if i >= -128 && i <= 127 then
+    Some(__fromInt64Unchecked(Int64.fromInt16(i)))
+  else
+    None
 
 
 /// Converts a <type UInt16> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt16(i: UInt16): Option<Int8> =
-  Builtin.int8FromUInt16(i)
+  if i <= 127 then Some(__fromInt64Unchecked(Int64.fromUInt16(i))) else None
 
 
 /// Converts an <type Int32> to an <type Int8>. Returns {{None}} if the value is less than -128 or greater than 127.
 let fromInt32(i: Int32): Option<Int8> =
-  Builtin.int8FromInt32(i)
+  if i >= -128 && i <= 127 then
+    Some(__fromInt64Unchecked(Int64.fromInt32(i)))
+  else
+    None
 
 
 /// Converts a <type UInt32> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt32(i: UInt32): Option<Int8> =
-  Builtin.int8FromUInt32(i)
+  if i <= 127 then Some(__fromInt64Unchecked(Int64.fromUInt32(i))) else None
 
 
 /// Converts an <type Int64> to an <type Int8>. Returns {{None}} if the value is less than -128 or greater than 127.
 let fromInt64(i: Int64): Option<Int8> =
-  Builtin.int8FromInt64(i)
+  if i >= -128 && i <= 127 then Some(__fromInt64Unchecked(i)) else None
 
 
 /// Converts a <type UInt64> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt64(i: UInt64): Option<Int8> =
-  Builtin.int8FromUInt64(i)
+  if i <= 127 then Some(__fromInt64Unchecked(Int64.__fromUInt64Bits(i))) else None
 
 
 /// Converts an <type Int128> to an <type Int8>. Returns {{None}} if the value is less than -128 or greater than 127.
 let fromInt128(i: Int128): Option<Int8> =
-  Builtin.int8FromInt128(i)
+  match Int64.fromInt128(i) with
+  | Some(word) -> fromInt64(word)
+  | None -> None
 
 
 /// Converts a <type UInt128> to an <type Int8>. Returns {{None}} if the value is greater than 127.
 let fromUInt128(i: UInt128): Option<Int8> =
-  Builtin.int8FromUInt128(i)
+  match UInt64.fromUInt128(i) with
+  | Some(word) -> fromUInt64(word)
+  | None -> None
 
 
 /// Converts an <type Int8> to a <type UInt8>. Returns {{None}} if it doesn't fit.
