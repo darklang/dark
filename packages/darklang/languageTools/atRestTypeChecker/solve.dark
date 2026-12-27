@@ -2344,7 +2344,7 @@ let operandFor(
             nodeId,
             none(),
             some(subject),
-            Context.BuiltinOperandUnsupported("power"))))
+            Context.InfixOperandUnsupported(operation))))
   // The operand is one of the enclosing item's OWN type parameters, so this item cannot say
   // which implementation runs and it is not supposed to: the bound on that parameter is the
   // promise that one exists, and the caller's type argument decides which. Record the

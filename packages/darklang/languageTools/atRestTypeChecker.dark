@@ -318,8 +318,6 @@ type Context =
 
   | InfixOperandUnsupported(ProgramTypes.InfixFnName)
 
-  | BuiltinOperandUnsupported(String)
-
   | RecordRequiredForConstruction
 
   | RecordRequiredForFieldAccess
@@ -828,10 +826,10 @@ let contextToStringWith(
     | None ->
       "some values match no case: add arms for them, or `| _ -> ...` to catch every other value"
   | UnreachableCase -> "This case can never match; earlier cases already match every value it would"
+  | InfixOperandUnsupported(ArithmeticPower) -> "Builtin.power requires primitive numeric operands"
   | InfixOperandUnsupported(operation) ->
     let symbol = PrettyPrinter.ProgramTypes.infixFnName(operation)
     $"Operator {symbol} does not accept this operand type"
-  | BuiltinOperandUnsupported(name) -> $"Builtin.{name} does not accept this operand type"
   | RecordRequiredForConstruction -> "Record construction requires a record type"
   | RecordRequiredForFieldAccess -> "Field access requires a record or tuple"
   | RecordRequiredForUpdate -> "Record update requires a record"
