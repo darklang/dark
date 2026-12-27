@@ -3799,7 +3799,7 @@ module RuntimeError =
   module Lists =
     type Error =
       | TriedToAddMismatchedData of
-        index : int *
+        index : int64 *
         expectedType : ValueType *
         actualType : ValueType *
         actualValue : Dval

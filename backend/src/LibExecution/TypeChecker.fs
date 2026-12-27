@@ -1070,7 +1070,7 @@ module DvalCreator =
       match VT.mergeDval typ dv with
       | Ok newType -> listElementType threadID (i + 1) newType rest
       | Error() ->
-        RTE.Lists.Error.TriedToAddMismatchedData(i, typ, Dval.toValueType dv, dv)
+        RTE.Lists.Error.TriedToAddMismatchedData(int64 i, typ, Dval.toValueType dv, dv)
         |> RTE.Error.List
         |> raiseRTE
 

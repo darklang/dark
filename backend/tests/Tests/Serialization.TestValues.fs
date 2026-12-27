@@ -136,7 +136,7 @@ module RuntimeTypes =
       RTE.BigInt RTE.BigInts.ZeroModulus
       RTE.DecimalOutOfRange
       RTE.String(RTE.Strings.NonStringInInterpolation(vt, dv))
-      RTE.List(RTE.Lists.TriedToAddMismatchedData(1, vt, vt2, dv))
+      RTE.List(RTE.Lists.TriedToAddMismatchedData(2147483648L, vt, vt2, dv))
       RTE.List(RTE.Lists.CannotSort dv)
       RTE.Dict(RTE.Dicts.TriedToAddMismatchedData(RT.DString "k", vt, vt2, dv))
       RTE.Dict(RTE.Dicts.UnsupportedKeyType(vt, dv))

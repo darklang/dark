@@ -51,7 +51,7 @@ module Strings =
 module Lists =
   type Error =
     | TriedToAddMismatchedData(
-      index: Int32,
+      index: Int64,
       expectedType: ValueType,
       actualType: ValueType,
       actualValue: Dval)

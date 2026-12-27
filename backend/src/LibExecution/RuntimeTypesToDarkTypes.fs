@@ -1215,7 +1215,7 @@ module RuntimeError =
                                                       actualType,
                                                       actualValue) ->
           "TriedToAddMismatchedData",
-          [ DInt32 index
+          [ DInt64 index
             ValueType.toDT expectedType
             ValueType.toDT actualType
             Dval.toDT actualValue ]
@@ -1231,7 +1231,7 @@ module RuntimeError =
               "TriedToAddMismatchedData",
               [ index; expectedType; actualType; actualValue ]) ->
         RuntimeError.Lists.TriedToAddMismatchedData(
-          D.int32 index,
+          D.int64 index,
           ValueType.fromDT expectedType,
           ValueType.fromDT actualType,
           Dval.fromDT actualValue
