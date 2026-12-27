@@ -528,13 +528,7 @@ let runPromptCommand(state: State, typed: String, text: String): Step =
       // Give interactive commands the terminal until they return.
       Step.Launch(stepDone(promptLogged(state, [ echo, "" ])), text)
     else
-      let (ran, output) = captureOutputAnd(fun () -> Registry.executeCommand(cmd, appState, args))
-      let state =
-        if ran.currentBranchId == state.branchId then
-          state
-        else
-          branchSwitched(state, ran.currentBranchId, SCM.PackageOps.branchName(ran.currentBranchId))
-
+      let (state, code, output) = runInlineCommand(state, appState, cmd, args)
       let answer =
         if String.trim(output) == "" then
           [ Cli.UI.Colors.dimText("(no output)") ]
@@ -542,7 +536,7 @@ let runPromptCommand(state: State, typed: String, text: String): Step =
           String.split(String.trimEnd(output), "\n")
 
       // Refresh the tree in case the command added or removed items.
-      let ranFine = ran.exitCode == 0
+      let ranFine = code == 0
       let logged =
         promptLogged(
           (if ranFine then stepDone(state) else state),

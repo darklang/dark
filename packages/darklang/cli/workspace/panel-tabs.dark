@@ -34,8 +34,14 @@ let tabIndex(tabs: List<Peek>, modules: List<String>, name: String, kind: String
 
 /// Replace the matching tab or open a new one and bring it to the front.
 let panelOpened(state: State, peek: Peek): State =
+  let at = tabIndex(state.workspace.tabs, peek.modules, peek.name, peek.kind)
+  panelOpenedAt(state, peek, at)
+
+
+/// Item pages already looked up the tab to restore its expanded sections.
+let panelOpenedAt(state: State, peek: Peek, existing: Option<Int64>): State =
   let tabs = state.workspace.tabs
-  match tabIndex(tabs, peek.modules, peek.name, peek.kind) with
+  match existing with
   | Some(at) -> tabUpdated(tabShown(state, tabs, at), peek)
   | None -> tabShown(state, List.append(tabs, peek), List.length(tabs))
 

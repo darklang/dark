@@ -98,13 +98,19 @@ let handleWorkspaceMouse(
   | _ when ev.button == Cli.Stdin.Mouse.Button.Left && onBranchButton(state, ev, region.cols) ->
     Some(Step.Continue(branchesToggled(state)))
   | _ when Option.isSome(w.palette) -> handlePaletteMouse(state, ev, region)
-  | _ when Option.isSome(w.review) -> handleReviewMouse(state, ev, notches, region)
+  | _ when Option.isSome(w.review) && Bool.not(w.searching) ->
+    handleReviewMouse(state, ev, notches, region)
   | _ when Option.isSome(w.form) -> handlePanelMouse(state, ev, notches, body)
   | _ when Option.isSome(w.settings) -> handleWorkspaceBar(state, ev, notches, body)
   | _ ->
-    match handleEditMouse(state, ev, body) with
+    // Search results can cover the editor in either layout.
+    match handleSearchMouse(state, ev, notches, body) with
     | Some(step) -> Some(step)
-    | None -> handleWorkspaceBar(state, ev, notches, body)
+    | None when Option.isSome(w.review) -> Some(Step.Continue(state))
+    | None ->
+      match handleEditMouse(state, ev, body) with
+      | Some(step) -> Some(step)
+      | None -> handleWorkspaceBar(state, ev, notches, body)
 
 
 let handleWorkspaceBar(
@@ -126,10 +132,7 @@ let handleWorkspaceBar(
   | _, Some(page) -> Some(Step.Continue(settingsMouse(state, page, ev, notches, body)))
   | Left, _ when Option.isSome(cellIn(helpIcon(state, body), ev)) ->
     Some(Step.Continue(if helpIsUp(state) then helpClosed(state) else showHelp(state, [])))
-  | _ ->
-    match handleSearchMouse(state, ev, notches, body) with
-    | Some(step) -> Some(step)
-    | None -> handlePanelMouse(state, ev, notches, body)
+  | _ -> handlePanelMouse(state, ev, notches, body)
 
 
 /// Scroll the column under the pointer or the prompt log. A click outside search dismisses it.

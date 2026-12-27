@@ -470,10 +470,7 @@ let settingsConfirmed(state: State, page: SettingsPage): State =
     // Another command changed recording. Present the new effect before accepting a fresh confirmation.
     settingsChosen(state, page)
   | ReviewSet(verb, name), ConfirmSet(_) ->
-    let (ran, output) =
-      captureOutputAnd(fun () ->
-        Registry.executeCommand("permissions", classicState(state), [ verb, name ]))
-
+    let (ran, output) = captureCommand(classicState(state), "permissions", [ verb, name ])
     let notice =
       if ran.exitCode == 0 then
         Cli.UI.Colors.success(

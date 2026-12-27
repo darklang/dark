@@ -83,6 +83,13 @@ let selectionDedented(lines: List<String>): List<String> =
     List.prepend(rest |> List.map(fun l -> String.dropFirst(l, shared)), String.trimStart(first))
 
 
+/// Highlight and copy the same characters, including those occupying two columns.
+let selectionIndices(sel: Selection, row: Int64, plain: String): Option<(Int64 * Int64)> =
+  selectionColumns(sel, row, String.displayWidth(plain))
+  |> Option.map(fun((from, upTo)) ->
+    (Cli.Tui.Text.indexAtColumn(plain, from), Cli.Tui.Text.indexAtColumn(plain, upTo)))
+
+
 /// Extract selected text without styling, pane padding or trailing whitespace.
 let selectionTextIn(sel: Selection, rows: List<String>): String =
   let ((top, _l), (bottom, _r)) = selectionEnds(sel)
@@ -93,10 +100,8 @@ let selectionTextIn(sel: Selection, rows: List<String>): String =
       |> Option.map(fun l -> Cli.Tui.Text.stripSgr(l))
       |> Option.withDefault("")
 
-    match selectionColumns(sel, r, String.displayWidth(plain)) with
-    | Some((from, upTo)) ->
-      let i = Cli.Tui.Text.indexAtColumn(plain, from)
-      let j = Cli.Tui.Text.indexAtColumn(plain, upTo)
+    match selectionIndices(sel, r, plain) with
+    | Some((i, j)) ->
       String.slice(plain, i, j)
       |> Result.withDefault("")
       |> String.trimEnd
@@ -117,10 +122,8 @@ let selectionDrawn(sel: Selection, rows: List<String>): List<String> =
   rows
   |> List.indexedMap(fun(r, line) ->
     let plain = Cli.Tui.Text.stripSgr(line)
-    match selectionColumns(sel, r, String.displayWidth(plain)) with
-    | Some((from, upTo)) ->
-      let i = Cli.Tui.Text.indexAtColumn(plain, from)
-      let j = Cli.Tui.Text.indexAtColumn(plain, upTo)
+    match selectionIndices(sel, r, plain) with
+    | Some((i, j)) ->
       let (before, rest, color) = splitStyled(line, i)
       let (picked, after, inPicked) = splitStyled(rest, j - i)
       let resume = if inPicked == "" then color else inPicked

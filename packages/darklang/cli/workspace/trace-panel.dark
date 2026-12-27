@@ -274,14 +274,19 @@ let runsRelaid(state: State): State =
   | _ -> state
 
 
-/// The function and selected index in the open trace list, if any.
-let runsPage(state: State): Option<(Reference * Int64)> =
+/// A trace list and a trace opened from it carry the same function path and selection.
+let runSelection(state: State, kind: String): Option<(Reference * Int64)> =
   match state.workspace.help with
-  | Some(page) when page.kind == "traces" ->
+  | Some(page) when page.kind == kind ->
     List.splitLast(page.modules)
     |> Option.map(fun((modules, name)) ->
       (Reference { modules = modules, name = name, kind = "fn" }, page.picked))
   | _ -> None
+
+
+/// The function and selected index in the open trace list, if any.
+let runsPage(state: State): Option<(Reference * Int64)> =
+  runSelection(state, "traces")
 
 
 /// Look up the full trace ID by its index in the list of selectable runs.
@@ -309,12 +314,7 @@ let traceFromList(shown: State, ref: Reference, at: Int64): State =
 
 /// The function and selection to restore when closing a trace opened from a list.
 let runsBehind(state: State): Option<(Reference * Int64)> =
-  match state.workspace.help with
-  | Some(page) when page.kind == "trace" ->
-    List.splitLast(page.modules)
-    |> Option.map(fun((modules, name)) ->
-      (Reference { modules = modules, name = name, kind = "fn" }, page.picked))
-  | _ -> None
+  runSelection(state, "trace")
 
 
 /// Handle selection, opening a trace, showing its values and closing the list.

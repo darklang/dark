@@ -114,7 +114,7 @@ let helpIcon(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
         rows = 1
         cols = 3 }
   else
-    let bar = searchBar(state, body)
+    let bar = searchBar(body)
     Cli.UI.Layout.Region { top = bar.top, left = body.left + body.cols - 4, rows = 1, cols = 3 }
 
 

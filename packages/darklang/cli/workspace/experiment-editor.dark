@@ -73,54 +73,34 @@ let experimentScrollResult(state: State, region: Cli.UI.Layout.Region, by: Int64
   experimentScratch(state, { pad with scroll = max(0, min(limit, top + by)) })
 
 
-let experimentEditorKey(
-  state: State,
-  key: Cli.Stdin.Key.Key,
-  modifiers: Cli.Stdin.Modifiers.Modifiers,
-  keyChar: Option<String>)
-  : Step =
+let experimentEditorKey(state: State, press: Cli.UI.Widget.KeyPress): Step =
   let pad = state.workspace.scratch
-  let buf = pad.buf
-  let edit(next: Cli.UI.Editor.Buf): Step =
-    Step.Continue(experimentScratch(state, { pad with buf = next }))
+  let key = press.key
+  let mods = press.modifiers
+  match key with
+  | D when mods.ctrl -> Step.Continue(quitAsked(state))
+  | _ when mods.alt && Bool.not(mods.ctrl) -> Step.Continue(state)
+  | F5 when Bool.not(mods.ctrl) -> Step.Continue(experimentRunCode(state))
+  | Escape when Bool.not(mods.ctrl) -> Step.Continue(withLayout(state, ScreenLayout.Classic))
+  | PageUp | PageDown when Bool.not(mods.ctrl) ->
+    let (w, h) = Terminal.getSize()
+    let region = screenRegion(Cli.Tui.Size { width = w, height = h })
+    let page = max(1, region.rows - 4)
+    Step.Continue(
+      experimentScrollResult(
+        state,
+        region,
+        if key == Cli.Stdin.Key.Key.PageUp then 0 - page else page))
+  | _ ->
+    let text =
+      press.char
+      |> Option.map(fun raw ->
+        let pasted = String.splitOnNewline(raw) |> String.join("\n")
+        String.replaceAll(pasted, "\t", "  "))
 
-  if modifiers.ctrl then
-    match key with
-    | A -> edit(Cli.UI.Editor.moveLineStart(buf))
-    | E -> edit(Cli.UI.Editor.moveLineEnd(buf))
-    | D -> Step.Continue(quitAsked(state))
-    | _ -> Step.Continue(state)
-  else if modifiers.alt then
-    Step.Continue(state)
-  else
-    match key with
-    | F5 -> Step.Continue(experimentRunCode(state))
-    | Escape -> Step.Continue(withLayout(state, ScreenLayout.Classic))
-    | Enter -> edit(editNewline(buf))
-    | Tab -> edit(Cli.UI.Editor.insertChar(buf, "  "))
-    | Backspace -> edit(Cli.UI.Editor.backspace(buf))
-    | Delete -> edit(Cli.UI.Editor.deleteForward(buf))
-    | LeftArrow -> edit(Cli.UI.Editor.moveLeft(buf))
-    | RightArrow -> edit(Cli.UI.Editor.moveRight(buf))
-    | UpArrow -> edit(Cli.UI.Editor.moveUp(buf))
-    | DownArrow -> edit(Cli.UI.Editor.moveDown(buf))
-    | Home -> edit(Cli.UI.Editor.moveLineStart(buf))
-    | End -> edit(Cli.UI.Editor.moveLineEnd(buf))
-    | PageUp | PageDown ->
-      let (w, h) = Terminal.getSize()
-      let region = screenRegion(Cli.Tui.Size { width = w, height = h })
-      let page = max(1, region.rows - 4)
-      Step.Continue(
-        experimentScrollResult(
-          state,
-          region,
-          if key == Cli.Stdin.Key.Key.PageUp then 0 - page else page))
-    | _ ->
-      match keyChar with
-      | Some(text) when text != "" ->
-        let pasted = String.splitOnNewline(text) |> String.join("\n")
-        edit(Cli.UI.Editor.insertText(buf, String.replaceAll(pasted, "\t", "  ")))
-      | _ -> Step.Continue(state)
+    match editBufferKey(pad.buf, { press with char = text }) with
+    | Some(buf) -> Step.Continue(experimentScratch(state, { pad with buf = buf }))
+    | None -> Step.Continue(state)
 
 
 /// Use the same position for drawing the run button and handling clicks.

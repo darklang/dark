@@ -21,7 +21,7 @@ let reviewGroupKey(state: State, mode: ReviewMode, key: Cli.Stdin.Key.Key): Stat
     | _ -> state
 
 
-/// Handle Ctrl+R and review navigation, allowing editor searches to handle their own keys.
+/// Handle Ctrl+R and review navigation.
 let handleReviewKey(
   state: State,
   key: Cli.Stdin.Key.Key,
@@ -29,20 +29,13 @@ let handleReviewKey(
   keyChar: Option<String>)
   : Option<Step> =
   let workspace = state.workspace
-  let free =
-    Option.isNone(workspace.form) && Bool.not(workspace.searching) && Option.isNone(workspace.edit)
-
+  let free = Option.isNone(workspace.form) && Option.isNone(workspace.edit)
   match workspace.review with
   | None ->
     if modifiers.ctrl && key == Cli.Stdin.Key.Key.R && free then
       Some(Step.Continue(reviewOpened(state)))
     else
       None
-  // Pass keys to search when it opens from the review editor.
-  | Some(_)
-    when workspace.searching
-         || Option.isSome(workspace.edit) && modifiers.ctrl && key == Cli.Stdin.Key.Key.F ->
-    None
   | Some(mode) ->
     let continue(st: State): Option<Step> = Some(Step.Continue(st))
     match mode.find, mode.message with

@@ -122,11 +122,9 @@ let refreshAfterCommand(state: State): State =
 
 /// Use the same validation and branch switching as a command typed at the prompt.
 let commandAction(state: State, command: String, args: List<String>): (State * UInt8) =
-  let (ran, output) =
-    captureOutputAnd(fun () -> Registry.executeCommand(command, classicState(state), args))
-
+  let (moved, code, output) = runInlineCommand(state, classicState(state), command, args)
   let lines = String.splitOnNewline(String.trimEnd(output))
-  let ok = ran.exitCode == 0
+  let ok = code == 0
   let note =
     lines
     |> List.map(fun line -> String.trim(Cli.Tui.Text.stripSgr(line)))
@@ -134,15 +132,9 @@ let commandAction(state: State, command: String, args: List<String>): (State * U
       if ok then line != "" else String.startsWith(line, Message.errorMarker))
     |> Option.withDefault(if ok then "Done" else "Command failed. See the prompt for details.")
 
-  let logged = promptLogged(state, List.append(lines, ""))
-  let moved =
-    if ran.currentBranchId == state.branchId then
-      logged
-    else
-      branchSwitched(logged, ran.currentBranchId, SCM.PackageOps.branchName(ran.currentBranchId))
-
-  let next = if ok then refreshAfterCommand(moved) else moved
-  (showNotice(next, note, if ok then MessageKind.Succeeded else MessageKind.Failed), ran.exitCode)
+  let logged = promptLogged(moved, List.append(lines, ""))
+  let next = if ok then refreshAfterCommand(logged) else logged
+  (showNotice(next, note, if ok then MessageKind.Succeeded else MessageKind.Failed), code)
 
 
 /// After a rename from <param old> to <param target>: close the old name's tab, select the new
@@ -209,12 +201,12 @@ let conflictResolved(state: State, id: String, choice: ConflictChoice): State =
     if List.isEmpty(args) then
       showNotice(state, "That version is unavailable.", MessageKind.Refused)
     else
-      let (next, _code) = commandAction(state, "conflicts", args)
+      let (next, code) = commandAction(state, "conflicts", args)
       match next.workspace.browser, next.workspace.review with
       | Some(page), _ -> browserReloaded(next, page)
-      // After resolving a conflict, refresh the draft and the remaining conflicts.
-      | None, Some(_) -> reviewRefreshed(next)
-      | None, None -> next
+      // Successful actions already refreshed review. A failed resolution may be stale.
+      | None, Some(_) when code != 0 -> reviewRefreshed(next)
+      | _ -> next
 
 
 let traceDeleted(state: State, id: String): State =

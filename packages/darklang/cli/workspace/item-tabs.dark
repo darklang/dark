@@ -284,10 +284,10 @@ let frontRebuilt(state: State): State =
 /// Show the item and any selected run's values. Wide panels can also show the
 /// list of recent runs beside the code.
 let showItem(state: State, ref: Reference): State =
+  let existing = tabIndex(state.workspace.tabs, ref.modules, ref.name, ref.kind)
   let expanded =
-    state.workspace.tabs
-    |> List.findFirst(fun tab ->
-      tab.modules == ref.modules && tab.name == ref.name && tab.kind == ref.kind)
+    existing
+    |> Option.andThen(fun i -> List.getAt(state.workspace.tabs, i))
     |> Option.map(fun tab -> tab.expandedReferences)
     |> Option.withDefault([])
 
@@ -333,12 +333,13 @@ let showItem(state: State, ref: Reference): State =
     |> List.map(fun l ->
       { l with text = String.replaceAll(l.text, Cli.UI.Colors.green, Cli.UI.Colors.purple) })
 
-  panelOpened(
+  panelOpenedAt(
     { state with messageKind = MessageKind.Succeeded, message = "" },
     { newPage(ref.modules, ref.name, ref.kind, styled) with
         runIds = List.map(runs, fun t -> Text.shortIdText(t.id))
         expandedReferences = expanded
-        footer = if List.isEmpty(buttons) then None else Some(PanelFooter.Buttons(buttons)) })
+        footer = if List.isEmpty(buttons) then None else Some(PanelFooter.Buttons(buttons)) },
+    existing)
 
 
 /// Use the collapsed row as the anchor in both directions. The expanded list can be thousands

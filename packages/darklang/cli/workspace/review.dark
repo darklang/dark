@@ -532,9 +532,7 @@ let reviewCommitted(state: State, mode: ReviewMode, message: String): State =
       | [] -> [ message, "-y" ]
       | _ -> [ message, "--include=" + String.join(picks, ","), "-y" ]
 
-    let (_ran, output) =
-      captureOutputAnd(fun () -> Registry.executeCommand("commit", classicState(state), args))
-
+    let (_ran, output) = captureCommand(classicState(state), "commit", args)
     let fresh = treeReloaded(frontRebuilt(reviewRefreshed(state)))
     match fresh.workspace.review with
     | Some(after) ->

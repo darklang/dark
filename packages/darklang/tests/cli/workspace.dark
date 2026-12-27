@@ -1153,24 +1153,31 @@ test searchOwnsKeysUntilDismissed =
   let start =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
-  let tab = Cli.Workspace.showText(start, "Example", "text", [ "one", "two" ])
+  let tab =
+    Cli.Workspace.runInPanel(start, "view Darklang.Stdlib.Tuple2.swap")
+    |> Option.withDefault(start)
+
   let plain = Cli.Workspace.noModifiers
   let ctrl = { plain with ctrl = true }
   let panel = workspacePress(tab, Cli.Stdin.Key.Key.RightArrow, plain, None)
   let search = workspacePress(panel, Cli.Stdin.Key.Key.F, ctrl, None)
   let typed = workspacePress(search, Cli.Stdin.Key.Key.A, plain, Some("a"))
-  let kept = workspacePress(typed, Cli.Stdin.Key.Key.K, ctrl, None)
-  let back = workspacePress(kept, Cli.Stdin.Key.Key.Escape, plain, None)
+  let kept = workspacePress(typed, Cli.Stdin.Key.Key.X, ctrl, None)
+  let blocked = workspacePress(kept, Cli.Stdin.Key.Key.K, ctrl, None)
+  let back = workspacePress(blocked, Cli.Stdin.Key.Key.Escape, plain, None)
   let palette = workspacePress(back, Cli.Stdin.Key.Key.K, ctrl, None)
+  let edit = workspacePress(back, Cli.Stdin.Key.Key.X, ctrl, None)
   Test.all(
     [ Cli.Workspace.rightHasFocus(panel) |> Test.equal(true)
       kept.workspace.searching |> Test.equal(true)
       kept.workspace.search.text |> Test.equal("a")
       kept.prompt.field.text |> Test.equal("")
-      Option.isNone(kept.workspace.palette) |> Test.equal(true)
+      Option.isNone(kept.workspace.edit) |> Test.equal(true)
+      Option.isNone(blocked.workspace.palette) |> Test.equal(true)
       back.workspace.searching |> Test.equal(false)
       Cli.Workspace.panelUp(back) |> Test.equal(true)
-      Option.isSome(palette.workspace.palette) |> Test.equal(true) ])
+      Option.isSome(palette.workspace.palette) |> Test.equal(true)
+      Option.isSome(edit.workspace.edit) |> Test.equal(true) ])
 
 
 test coveredSidebarIgnoresClicks =
@@ -1559,7 +1566,7 @@ test searchResultsAboveHelp =
       searching,
       { searching.workspace with
           search = Cli.UI.TextField.fromText("Tuple2")
-          hits = [ hit("swap"), hit("first") ] })
+          hits = List.append(List.repeat(7, hit("swap")), hit("first")) })
 
   let body = Cli.Workspace.bodyArea(results, Cli.Workspace.screenRegion(size))
   let hits = Cli.Workspace.hitsRegion(results, body)
@@ -1572,6 +1579,10 @@ test searchResultsAboveHelp =
       hits.left + 3)
 
   let picked = clickText(results, size, "Tuple2.first", 2)
+  // With the tree folded, the last of eight hits would fall under the footer.
+  let small = Cli.Tui.Size { width = 56, height = 12 }
+  let last = Cli.Workspace.hitMoved(results, 7)
+  let scrolled = clickText(last, small, "Tuple2.first", 2)
   Test.all(
     [ searching.workspace.searching |> Test.equal(true)
 
@@ -1581,9 +1592,10 @@ test searchResultsAboveHelp =
 
       Option.isNone(picked.workspace.help) |> Test.equal(true)
 
-      Cli.Workspace.activeTab(picked)
-      |> Option.map(fun p -> p.name)
-      |> Test.equal(Some("first")) ])
+      [ picked, scrolled ]
+      |> List.map(fun s ->
+        Cli.Workspace.activeTab(s) |> Option.map(fun p -> p.name))
+      |> Test.equal([ Some("first"), Some("first") ]) ])
 
 
 test branchRowsStayStableUntilRefresh =
@@ -1672,7 +1684,21 @@ test branchListNavigation =
   let start =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
-  let branches = Cli.Workspace.branchesOpened(start)
+  // Keep the four rows this paging test needs even when the store has other branches.
+  let opened = Cli.Workspace.branchesOpened(start)
+  let rows =
+    opened.workspace.branches
+    |> List.filter(fun b ->
+      b.id == start.branchId
+      || b.name == "alpha"
+      || b.name == "beta"
+      || b.detail == "new")
+
+  let branches =
+    Cli.Workspace.withWorkspace(
+      opened,
+      { opened.workspace with branches = rows })
+
   let size = Cli.Tui.Size { width = 80, height = 12 }
   let press(
     s: Cli.Workspace.State,
@@ -1977,7 +2003,7 @@ test workspaceTab =
       // With no sidebar the top search bar still has its own space.
       foldedBody.top |> Test.equal(5)
 
-      (Cli.Workspace.searchBar(folded, foldedBody)).top |> Test.equal(4)
+      (Cli.Workspace.searchBar(foldedBody)).top |> Test.equal(4)
 
       (Cli.Workspace.settingsIcon(folded, foldedBody)).top |> Test.equal(1)
 
@@ -4005,6 +4031,37 @@ test workspacePaletteFindsAndCloses =
       first("comm") |> Test.equal("commit")
 
       first("permissions approvals") |> Test.equal("settings") ])
+
+
+/// A form's body and the scratch editor share motion but handle Enter and Tab differently.
+test editorKeyContexts =
+  let plain = Cli.Workspace.noModifiers
+  let start = workspaceState()
+  let form = Cli.Workspace.formStarted(start, Cli.Workspace.FormKind.NewVal)
+  let body = workspacePress(form, Cli.Stdin.Key.Key.Tab, plain, None)
+  let back = workspacePress(body, Cli.Stdin.Key.Key.LeftArrow, plain, None)
+  let scratch =
+    Cli.Workspace.withLayout(start, Cli.Workspace.ScreenLayout.Experiment)
+
+  let typeLine(s: Cli.Workspace.State): Cli.Workspace.State =
+    let typed =
+      workspacePress(s, Cli.Stdin.Key.Key.None, plain, Some("let x ="))
+
+    let line = workspacePress(typed, Cli.Stdin.Key.Key.Enter, plain, None)
+
+    let indent = workspacePress(line, Cli.Stdin.Key.Key.Tab, plain, None)
+    workspacePress(indent, Cli.Stdin.Key.Key.LeftArrow, plain, None)
+
+  let code = (typeLine(scratch)).workspace.scratch.buf
+  let field = (typeLine(body)).workspace.form
+  Test.all(
+    [ Option.map(back.workspace.form, Cli.Workspace.formSlotAt)
+      |> Test.equal(Some(Cli.Workspace.FormSlot.SlotName))
+
+      Option.map(field, fun f -> (f.body.lines, f.body.col))
+      |> Test.equal(Some(([ "let x =", "  " ], 1)))
+
+      (code.lines, code.col) |> Test.equal(([ "let x =", "    " ], 3)) ])
 
 
 // Check indentation, bracket matching across lines and completion of the name before the
@@ -6488,7 +6545,7 @@ let reviewOpenWith(mode: Cli.Workspace.ReviewMode): Cli.Workspace.State =
   Cli.Workspace.withReview(there, mode)
 
 
-/// Ctrl+F from the review editor gives search the keys until Escape returns to the editor.
+/// Search covers review while editing. Pick a name by keyboard or mouse, or cancel with Escape.
 test footerFollowsSearchOverReview =
   let review = reviewOpenWith(reviewModeOf([]))
   match Cli.Workspace.editableAt(review, "Darklang.Stdlib.Tuple2.swap") with
@@ -6503,13 +6560,49 @@ test footerFollowsSearchOverReview =
         { plain with ctrl = true },
         None)
 
-    let back = workspacePress(search, Cli.Stdin.Key.Key.Escape, plain, None)
+    let typed =
+      workspacePress(
+        search,
+        Cli.Stdin.Key.Key.None,
+        plain,
+        Some("String.toUppercase"))
+
+    let found = Cli.Workspace.searchTick(typed)
+    let back = workspacePress(found, Cli.Stdin.Key.Key.Escape, plain, None)
+    let enter = workspacePress(found, Cli.Stdin.Key.Key.Enter, plain, None)
+    let inserted(s: Cli.Workspace.State): Bool =
+      match s.workspace.edit with
+      | Some(e) ->
+        String.contains(
+          Cli.UI.Editor.toText(e.buf),
+          "Stdlib.String.toUppercase")
+      | None -> false
+
+    let check(size: Cli.Tui.Size): Test.Result =
+      let rows = plainRows(found, size)
+      let clicked = clickText(found, size, "Stdlib.String.toUppercase", 1)
+      Test.all(
+        [ List.any(rows, fun row ->
+            String.contains(row, "⌕ String.toUppercase"))
+          |> Test.equal(true)
+
+          List.any(rows, fun row ->
+            String.contains(row, "Stdlib.String.toUppercase"))
+          |> Test.equal(true)
+
+          inserted(clicked) |> Test.equal(true)
+
+          clicked.workspace.searching |> Test.equal(false) ])
+
     Test.all(
       [ String.contains(shortcutText(search), "⏎ put it in the code")
         |> Test.equal(true)
 
+        check(Cli.Tui.Size { width = 120, height = 32 })
+        check(Cli.Tui.Size { width = 56, height = 12 })
+        inserted(enter) |> Test.equal(true)
+        back.workspace.edit |> Test.equal(Some(session))
         String.contains(shortcutText(back), "^s save") |> Test.equal(true)
-
         Option.isSome(back.workspace.review) |> Test.equal(true) ])
 
 

@@ -143,9 +143,29 @@ let submitWorkspaceLine(state: State, typed: String): Step =
       | other -> other
 
 
+/// Run a registry command without writing into the workspace's terminal.
+let captureCommand(app: AppState, cmd: String, args: List<String>): (AppState * String) =
+  captureOutputAnd(fun () -> Registry.executeCommand(cmd, app, args))
+
+
+/// Prompt commands and workspace actions both follow a branch change made by the command.
+let runInlineCommand(
+  state: State,
+  app: AppState,
+  cmd: String,
+  args: List<String>)
+  : (State * UInt8 * String) =
+  let (ran, output) = captureCommand(app, cmd, args)
+  let next =
+    if ran.currentBranchId == state.branchId then
+      state
+    else
+      branchSwitched(state, ran.currentBranchId, SCM.PackageOps.branchName(ran.currentBranchId))
+
+  (next, ran.exitCode, output)
+
+
 /// Capture command output as lines without writing to the terminal.
 let outputOf(state: State, cmd: String, args: List<String>): List<String> =
-  let (_ran, output) =
-    captureOutputAnd(fun () -> Registry.executeCommand(cmd, classicState(state), args))
-
+  let (_ran, output) = captureCommand(classicState(state), cmd, args)
   String.split(String.trimEnd(output), "\n")

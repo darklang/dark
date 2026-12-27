@@ -22,10 +22,13 @@ let pathCompletions(branchId: Uuid, partial: String): List<(String * String)> =
   let segments = String.split(partial, ".")
   let whole = List.dropLast(segments)
   let last = List.last(segments) |> Option.withDefault("")
-  let modulesAt(path: List<String>): List<String> =
-    let (subs, _t, _v, _f, _tr, _i, _te) = Packages.Query.allDirectDescendantNames(branchId, path)
+  let namesAt(path: List<String>): (List<String> * List<String>) =
+    let (subs, types, values, fns, traits, _impls, _tests) =
+      Packages.Query.allDirectDescendantNames(branchId, path)
+
     // Offer the Stdlib shorthand at the root.
-    if List.isEmpty(path) then List.append(subs, "Stdlib") else subs
+    let modules = if List.isEmpty(path) then List.append(subs, "Stdlib") else subs
+    (modules, List.flatten([ types, values, fns, traits ]))
 
   let into(path: List<String>, name: String): List<String> =
     if List.isEmpty(path) && name == "Stdlib" then
@@ -39,24 +42,22 @@ let pathCompletions(branchId: Uuid, partial: String): List<(String * String)> =
       match at with
       | None -> None
       | Some(path) ->
-        modulesAt(path)
+        Tuple2.first(namesAt(path))
         |> List.findFirst(fun name -> lower(name) == lower(segment))
         |> Option.map(fun name -> into(path, name)))
 
   match found with
   | None -> []
   | Some(path) ->
-    let (_subs, types, values, fns, traits, _impls, _tests) =
-      Packages.Query.allDirectDescendantNames(branchId, path)
-
+    let (modules, items) = namesAt(path)
     let starts(name: String): Bool = String.startsWith(lower(name), lower(last))
     let spelled(name: String): String = String.join(into(path, name), ".")
     List.flatten(
-      [ modulesAt(path)
+      [ modules
         |> List.filter(starts)
         |> List.map(fun name -> (spelled(name) + ".", name + labelGap + "module"))
 
-        List.flatten([ types, values, fns, traits ])
+        items
         |> List.filter(starts)
         |> List.map(fun name -> (spelled(name), name)) ])
 

@@ -6,18 +6,17 @@ module Darklang.Cli.Workspace
 val hitsShown = 8
 
 
-/// Full-width search needs two extra rows below the header.
+/// Full-width search reserves two rows unless it overlays the review.
 let searchRowsAboveBody(state: State, region: Cli.UI.Layout.Region): Int64 =
   let gap = if columnHasSearch(state) then 1 else 0
-  if state.ux == Ux.Workspace && Option.isNone(searchColumn(state, region)) then
+  if
+    state.ux == Ux.Workspace
+    && Option.isNone(state.workspace.review)
+    && Option.isNone(searchColumn(state, region))
+  then
     gap + 2
   else
     gap
-
-
-/// Search bar row relative to the prompt layout.
-let searchRow(region: Cli.UI.Layout.Region): Int64 =
-  region.top - 1
 
 
 /// Collect matching package items. bestMatch ranks them together with builtins.
@@ -202,9 +201,14 @@ let hitPicked(state: State): State =
   | None, _ -> closed
 
 
-/// Open the packages column when starting a search. Each search starts empty.
+/// Review covers the packages column. Leave it as it was behind the editor.
 let searchOpened(state: State): State =
-  let shown = if state.workspace.tree.shown then state else treeShown(state, Pane.Open)
+  let shown =
+    if state.workspace.tree.shown || Option.isSome(state.workspace.review) then
+      state
+    else
+      treeShown(state, Pane.Open)
+
   focusPane(
     withWorkspace(shown, { clearSearch(shown.workspace) with searching = true }),
     PaneFocus.Prompt)
@@ -212,7 +216,7 @@ let searchOpened(state: State): State =
 
 /// Return the packages column if it contains the search field, or None for the top bar.
 let searchColumn(state: State, body: Cli.UI.Layout.Region): Option<Cli.UI.Layout.Region> =
-  if state.ux != Ux.Workspace then
+  if state.ux != Ux.Workspace || Option.isSome(state.workspace.review) then
     None
   else
     Tuple2.first(paneRegions(state, body))
@@ -301,70 +305,49 @@ let columnSearchLine(state: State, cols: Int64): String =
   " " + withShade(shade, content, width)
 
 
-/// Search bar across the top of <param body>.
-let searchBar(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  // Leave the package column clear.
-  let (tree, inner) = paneRegions(state, body)
-  let left =
-    match tree with
-    | Some(_) -> inner.left
-    | None -> body.left - 1
-
-  Cli.UI.Layout.Region
-    { top = searchRow(body)
-      left = left
-      rows = 1
-      cols = max(1, body.left + body.cols + 1 - left) }
+/// Without a visible packages column, search spans the row above the body.
+let searchBar(body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  { body with top = body.top - 1, rows = 1 }
 
 
-/// Position results below the search bar, one row per hit.
+/// Keep the results below the search bar and above the footer.
 let hitsRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  let bar = searchBar(state, body)
-  Cli.UI.Layout.Region
-    { top = bar.top + 1
-      left = bar.left
-      rows = List.length(state.workspace.hits)
-      cols = max(20, min(bar.cols, 72)) }
+  { body with
+      rows = min(body.rows, List.length(state.workspace.hits))
+      cols = max(20, min(body.cols, 72)) }
 
 
 let renderSearch(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  if Option.isSome(searchColumn(state, region)) then
-    renderTopIcons(state, region)
-  else
-    renderSearchBar(state, region)
-
-
-/// Both search layouts highlight the icon for the open page.
-let searchIcons(state: State): (String * String) =
+  let question = helpIcon(state, region)
+  let gear = settingsIcon(state, region)
   let icon(text: String, active: Bool): String =
     if active then
       Cli.UI.Colors.colorize(Cli.UI.Colors.purple + Cli.UI.Colors.bold, text)
     else
       Cli.UI.Colors.dimText(text)
 
-  (icon(" ? ", helpIsUp(state)), icon(" ⚙ ", Option.isSome(state.workspace.settings)))
+  let inColumn = Option.isSome(searchColumn(state, region))
+  let draw(place: Cli.UI.Layout.Region, text: String): List<Cli.UI.Layout.Span> =
+    Cli.UI.Layout.at(
+      place,
+      0,
+      0,
+      if inColumn then text else withShade(backgroundShade, text, place.cols))
 
-
-/// Settings and help icons for the header when search is in the packages column.
-let renderTopIcons(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let (question, gear) = searchIcons(state)
-  let icon = helpIcon(state, region)
-  // Show the settings shortcut beside the gear.
-  let gearAt = settingsIcon(state, region)
   List.flatten(
-    [ Cli.UI.Layout.at(icon, 0, 0, question)
-      Cli.UI.Layout.at(gearAt, 0, 0, gear)
-      Cli.UI.Layout.at(
-        { gearAt with left = gearAt.left - 2, cols = 2 },
-        0,
-        0,
-        Frame.keyChip("^g")) ])
+    [ if inColumn then
+        Cli.UI.Layout.at({ gear with left = gear.left - 2, cols = 2 }, 0, 0, Frame.keyChip("^g"))
+      else
+        renderSearchBar(state, region)
+
+      draw(question, icon(" ? ", helpIsUp(state)))
+      draw(gear, icon(" ⚙ ", Option.isSome(state.workspace.settings))) ])
 
 
 /// Draw the top search bar and its results.
 let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let workspace = state.workspace
-  let bar = searchBar(state, region)
+  let bar = searchBar(region)
   let mark =
     if workspace.searching then
       Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ⌕ ")
@@ -377,21 +360,25 @@ let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Lay
     else
       Cli.UI.Colors.dimText("search packages and builtins    ") + Frame.keyChip("^f")
 
+  let results = hitsRegion(state, region)
   let hits =
     if Bool.not(workspace.searching) || List.isEmpty(workspace.hits) then
       []
     else
+      let first = hitsFirst(state, results.rows)
       shadedBlock(
-        hitsRegion(state, region),
+        results,
         panelShade,
         workspace.hits
-        |> List.indexedMap(fun(i, h) ->
+        |> List.drop(first)
+        |> List.indexedMap(fun(row, h) ->
+          let i = first + row
           // Show the kind at the end of the row only if it has no symbol.
           let full = String.join(List.append(h.modules, h.name), ".")
           let kind = String.trim(h.kind)
           let hint = treeKindWord(kind)
           let symbol = if hint == "" then itemKindGlyph(kind) + " " else ""
-          let cols = (hitsRegion(state, region)).cols
+          let cols = results.cols
           let room = max(8, cols - String.length(hint) - 6)
           let name =
             Cli.Tui.Text.clipMarked(
@@ -418,35 +405,22 @@ let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Lay
     else
       ""
 
-  let (question, gear) = searchIcons(state)
-  let icon = helpIcon(state, region)
-  let gearAt = settingsIcon(state, region)
-  List.flatten(
-    [ shadedBlock(bar, backgroundShade, [ mark + text + note ])
-      Cli.UI.Layout.at(icon, 0, 0, withShade(backgroundShade, question, icon.cols))
-      Cli.UI.Layout.at(gearAt, 0, 0, withShade(backgroundShade, gear, gearAt.cols))
-      hits ])
+  List.concat(shadedBlock(bar, backgroundShade, [ mark + text + note ]), hits)
 
 
 /// While the search field has focus, every key belongs to it.
-let handleSearchKey(
-  state: State,
-  key: Cli.Stdin.Key.Key,
-  modifiers: Cli.Stdin.Modifiers.Modifiers,
-  keyChar: Option<String>)
-  : State =
+let handleSearchKey(state: State, press: Cli.UI.Widget.KeyPress): State =
   let workspace = state.workspace
-  match key with
+  match press.key with
   | Escape -> withWorkspace(state, { workspace with searching = false })
   | Enter -> hitPicked(state)
   | UpArrow -> hitMoved(state, 0 - 1)
   | DownArrow -> hitMoved(state, 1)
-  | U when modifiers.ctrl -> afterTyping(state, { workspace with search = Cli.UI.TextField.empty })
-  | _ when modifiers.ctrl -> state
+  | U when press.modifiers.ctrl ->
+    afterTyping(state, { workspace with search = Cli.UI.TextField.empty })
+  | _ when press.modifiers.ctrl -> state
   | _ ->
-    match Cli.UI.TextField.handleTextKey(
-            workspace.search,
-            Cli.UI.Widget.press(key, modifiers, keyChar)) with
+    match Cli.UI.TextField.handleTextKey(workspace.search, press) with
     | Some(next) -> afterTyping(state, { workspace with search = next })
     | None -> state
 
@@ -460,21 +434,19 @@ let handleSearchMouse(
   : Option<Step> =
   let workspace = state.workspace
   let column = searchColumn(state, body)
+  let hitAt(region: Cli.UI.Layout.Region): Option<Int64> =
+    cellIn(region, ev) |> Option.map(fun((row, _)) -> hitsFirst(state, region.rows) + row)
+
   let onHit =
     match column with
-    | Some(tree) when columnFiltered(state) ->
-      cellIn(tree, ev) |> Option.map(fun((row, _)) -> hitsFirst(state, tree.rows) + row)
-    | Some(_) -> None
-    | None ->
-      if workspace.searching then
-        cellIn(hitsRegion(state, body), ev) |> Option.map(fun cell -> Tuple2.first(cell))
-      else
-        None
+    | Some(tree) when columnFiltered(state) -> hitAt(tree)
+    | None when workspace.searching -> hitAt(hitsRegion(state, body))
+    | _ -> None
 
   let onSearchField =
     match column with
     | Some(tree) -> Option.isSome(cellIn(columnSearchRow(tree), ev))
-    | None -> Option.isSome(cellIn(searchBar(state, body), ev))
+    | None -> Option.isSome(cellIn(searchBar(body), ev))
 
   match ev.button, onHit with
   | Left, Some(row) when row >= List.length(workspace.hits) ->

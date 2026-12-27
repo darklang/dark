@@ -151,9 +151,16 @@ let formPlace(form: DeclarationForm, inModule: String): (List<String> * String) 
   | [leaf, ...above] -> (List.reverse(above), leaf)
 
 
+/// Record fields and function parameters both require a type.
+let formTypedPairs(form: DeclarationForm): Result<List<String>, String> =
+  let pairs = formFilledPairs(form)
+  match List.findFirst(pairs, fun((_, typ)) -> typ == "") with
+  | Some((name, _)) -> Error("`" + name + "` needs a type.")
+  | None -> Ok(List.map(pairs, fun((name, typ)) -> name + ": " + typ))
+
+
 /// Generate a declaration for the selected type shape.
 let formTypeSource(form: DeclarationForm, leaf: String): Result<String, String> =
-  let pairs = formFilledPairs(form)
   match form.shape with
   | Unchosen ->
     Error("Say what it is: a type's name, or start with | for an enum or { for a record.")
@@ -163,20 +170,12 @@ let formTypeSource(form: DeclarationForm, leaf: String): Result<String, String> 
     else
       Ok("type " + leaf + " = " + String.trim(form.returns.text))
   | Record ->
-    match pairs |> List.findFirst(fun pair -> Tuple2.second(pair) == "") with
-    | Some((name, _typ)) -> Error("`" + name + "` needs a type.")
-    | None ->
-      if List.isEmpty(pairs) then
-        Error("Give it at least one field.")
-      else
-        let fields =
-          pairs
-          |> List.map(fun pair ->
-            let (name, typ) = pair
-            name + ": " + typ)
-
-        Ok("type " + leaf + " =\n  { " + String.join(fields, "\n    ") + " }")
+    match formTypedPairs(form) with
+    | Error(why) -> Error(why)
+    | Ok([]) -> Error("Give it at least one field.")
+    | Ok(fields) -> Ok("type " + leaf + " =\n  { " + String.join(fields, "\n    ") + " }")
   | Enum ->
+    let pairs = formFilledPairs(form)
     if List.isEmpty(pairs) then
       Error("Give it at least one case.")
     else
@@ -192,19 +191,11 @@ let formTypeSource(form: DeclarationForm, leaf: String): Result<String, String> 
 
 /// Generate the declaration or explain which field is missing.
 let formSource(form: DeclarationForm, leaf: String): Result<String, String> =
-  let pairs = formFilledPairs(form)
-  let untyped = pairs |> List.findFirst(fun pair -> Tuple2.second(pair) == "")
   let body =
     Cli.UI.Editor.toText(form.body)
     |> String.split("\n")
     |> List.map(fun l -> if String.trim(l) == "" then "" else "  " + l)
     |> String.join("\n")
-
-  let spelled =
-    pairs
-    |> List.map(fun pair ->
-      let (name, typ) = pair
-      name + ": " + typ)
 
   if leaf == "" then
     Error("Give it a name first.")
@@ -232,9 +223,9 @@ let formSource(form: DeclarationForm, leaf: String): Result<String, String> =
       else
         Ok("val " + leaf + " =\n" + body)
     | NewFn ->
-      match untyped with
-      | Some((name, _typ)) -> Error("`" + name + "` needs a type.")
-      | None ->
+      match formTypedPairs(form) with
+      | Error(why) -> Error(why)
+      | Ok(spelled) ->
         if String.trim(form.returns.text) == "" then
           Error("Say what it returns.")
         else if String.trim(body) == "" then
@@ -283,30 +274,18 @@ let formCreate(state: State, form: DeclarationForm): State =
         | NewVal -> "value"
         | _ -> "fn"
 
-      let editing =
-        EditingState
-          { kind = kind
-            nameStr = ""
-            targetModule = modules
-            buf = Cli.UI.Editor.fromText(source)
-            err = "" }
-
-      match saveEditing(state, editing) with
-      | Continue(saved) ->
-        match saved.editing with
-        // Pass the editor's save error back to the form.
-        | Some(kept) -> staying(if kept.err == "" then "That did not save." else kept.err)
-        | None ->
-          done(
-            { saved with ux = Ux.Workspace },
-            List.prepend(
-              String.split(source, "\n") |> List.map(fun l -> dim("  " + l)),
-              Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ ")
-              + (if form.kind == FormKind.NewImpl then
-                   "Implemented " + full + " for " + form.returns.text
-                 else
-                   "Created " + full)))
-      | _ -> staying("That did not save.")
+      match saveDeclaration(state, kind, modules, Cli.UI.Editor.fromText(source)) with
+      | Error(why) -> staying(why)
+      | Ok(saved) ->
+        done(
+          saved,
+          List.prepend(
+            String.split(source, "\n") |> List.map(fun l -> dim("  " + l)),
+            Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ ")
+            + (if form.kind == FormKind.NewImpl then
+                 "Implemented " + full + " for " + form.returns.text
+               else
+                 "Created " + full)))
 
 
 // Draw the declaration with placeholders for missing fields. Highlight the cursor in place to
@@ -663,13 +642,10 @@ let formShaped(form: DeclarationForm, shape: TypeShape): DeclarationForm =
 
 // ── keys and the mouse ──
 
-let handleFormKey(
-  state: State,
-  form: DeclarationForm,
-  key: Cli.Stdin.Key.Key,
-  modifiers: Cli.Stdin.Modifiers.Modifiers,
-  keyChar: Option<String>)
-  : Step =
+let handleFormKey(state: State, form: DeclarationForm, press: Cli.UI.Widget.KeyPress): Step =
+  let key = press.key
+  let keyChar = press.char
+  let modifiers = press.modifiers
   let workspace = state.workspace
   let keep(next: DeclarationForm): Step =
     Step.Continue(withWorkspace(state, { workspace with form = Some(next) }))
@@ -713,34 +689,17 @@ let handleFormKey(
           keep({ alias with returns = Cli.UI.TextField.fromText(ch) })
         | _ -> Step.Continue(state)
     | SlotBody ->
-      // Enter adds a body line. Ctrl+S submits the form.
+      let start = form.body.row == 0 && form.body.col == 0
       match key with
       | Enter -> withBody(Cli.UI.Editor.newline(form.body))
-      | Backspace ->
-        if form.body.row == 0 && form.body.col == 0 && Cli.UI.Editor.toText(form.body) == "" then
-          keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
-        else
-          withBody(Cli.UI.Editor.backspace(form.body))
-      | Delete -> withBody(Cli.UI.Editor.deleteForward(form.body))
-      | UpArrow ->
-        if form.body.row == 0 then
-          keep(formStepRow(form, 0 - 1))
-        else
-          withBody(Cli.UI.Editor.moveUp(form.body))
-      | DownArrow -> withBody(Cli.UI.Editor.moveDown(form.body))
-      | LeftArrow ->
-        if form.body.row == 0 && form.body.col == 0 then
-          keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
-        else
-          withBody(Cli.UI.Editor.moveLeft(form.body))
-      | RightArrow -> withBody(Cli.UI.Editor.moveRight(form.body))
-      | Home -> withBody(Cli.UI.Editor.moveLineStart(form.body))
-      | End -> withBody(Cli.UI.Editor.moveLineEnd(form.body))
-      | Tab -> withBody(Cli.UI.Editor.insertChar(form.body, "  "))
+      | Backspace when start && Cli.UI.Editor.toText(form.body) == "" ->
+        keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
+      | UpArrow when form.body.row == 0 -> keep(formStepRow(form, 0 - 1))
+      | LeftArrow when start -> keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
       | _ ->
-        match keyChar with
-        | Some(ch) when ch != "" -> withBody(Cli.UI.Editor.insertText(form.body, ch))
-        | _ -> Step.Continue(state)
+        match editBufferKey(form.body, press) with
+        | Some(buf) -> withBody(buf)
+        | None -> Step.Continue(state)
     | _ ->
       match formField(form, slot) with
       | None -> Step.Continue(state)
@@ -780,9 +739,7 @@ let handleFormKey(
           else
             keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
         | _ ->
-          match Cli.UI.TextField.handleTextKey(
-                  field,
-                  Cli.UI.Widget.press(key, modifiers, keyChar)) with
+          match Cli.UI.TextField.handleTextKey(field, press) with
           | Some(next) -> keep(formWithField({ form with err = "" }, slot, next))
           | None -> Step.Continue(state)
 

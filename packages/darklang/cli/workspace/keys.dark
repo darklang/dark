@@ -28,7 +28,7 @@ let handleKey(
 let dispatchKey(state: State, press: Cli.UI.Widget.KeyPress): Step =
   match state.workspace.dialog with
   | Some(Quit(from)) -> quitAnswered(state, from, press.char)
-  | _ when isExperiment(state) -> experimentEditorKey(state, press.key, press.modifiers, press.char)
+  | _ when isExperiment(state) -> experimentEditorKey(state, press)
   | _ when state.prompt.confirm != "" ->
     answerConfirm(state, press.char == Some("y") || press.char == Some("Y"))
   | _ when state.ux == Ux.Tour -> handleColumnOrPrompt(state, press)
@@ -145,10 +145,12 @@ let handleWorkspaceShortcuts(state: State, press: Cli.UI.Widget.KeyPress): Optio
       keyHandled(packagesOpened(state))
     else
       keyHandled(treeShown(state, Pane.PutAway))
+  // Search owns input ahead of both the editor and the review underneath it.
+  | _ when w.searching -> keyHandled(handleSearchKey(state, press))
+  | F when ctrl && (free || Option.isSome(w.edit)) -> keyHandled(searchOpened(state))
   | _ ->
     match w.form with
-    | Some(form) when formHasFocus(state) ->
-      Some(handleFormKey(state, form, press.key, press.modifiers, press.char))
+    | Some(form) when formHasFocus(state) -> Some(handleFormKey(state, form, press))
     | _ when available && onBranches && Bool.not(ctrl) ->
       match handleBranchesKey(state, press.key) with
       | Some(step) -> Some(step)
@@ -158,7 +160,7 @@ let handleWorkspaceShortcuts(state: State, press: Cli.UI.Widget.KeyPress): Optio
 
 /// Palette commands enter here with the command already in the prompt.
 let handleWorkspaceContentKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
-  match handleEditKey(state, press.key, press.modifiers, press.char) with
+  match handleEditKey(state, press) with
   | Some(step) -> Some(step)
   | None ->
     match handleReviewKey(state, press.key, press.modifiers, press.char) with
@@ -166,7 +168,7 @@ let handleWorkspaceContentKey(state: State, press: Cli.UI.Widget.KeyPress): Opti
     | None -> handlePaneKey(state, press)
 
 
-/// Search takes precedence over pane navigation. A focused overlay keeps its own arrow keys.
+/// A focused overlay keeps its own arrow keys.
 let handlePaneKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
   let w = state.workspace
   let mods = press.modifiers
@@ -174,13 +176,11 @@ let handlePaneKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
   match press.key with
   | _ when overlay && Option.isSome(w.form) && mods.ctrl ->
     keyHandled(if press.key == Cli.Stdin.Key.Key.T then helpClosed(state) else state)
-  | _ when w.searching -> keyHandled(handleSearchKey(state, press.key, mods, press.char))
   | LeftArrow | RightArrow when mods.shift && Bool.not(overlay) && panelUp(state) ->
     keyHandled(tabStepped(state, if press.key == Cli.Stdin.Key.Key.LeftArrow then 0 - 1 else 1))
   | _ when rightHasFocus(state) && Bool.not(mods.ctrl) -> handleRightPaneKey(state, press)
   | UpArrow when mods.shift -> keyHandled(frontScrolled(state, 0 - 1))
   | DownArrow when mods.shift -> keyHandled(frontScrolled(state, 1))
-  | F when mods.ctrl -> keyHandled(searchOpened(state))
   | _ when mods.ctrl -> handlePanelShortcut(state, press.key)
   | _ -> handleWorkspaceInput(state, press)
 
