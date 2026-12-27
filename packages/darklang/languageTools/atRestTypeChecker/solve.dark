@@ -2332,10 +2332,11 @@ let operandFor(
   | TVar(_) -> None
   | TError -> Some(s)
   // A direct Builtin.power call runs the numeric primitive without a trait dispatch.
-  | _ when operation == ArithmeticPower && Bool.not(record) ->
-    if subject == TFloat32 || subject == TFloat64 || Option.isSome(Types.integerRange(subject)) then
-      Some(s)
-    else
+  | _ when operation == ProgramTypes.InfixFnName.ArithmeticPower && Bool.not(record) ->
+    match subject with
+    | TFloat32 | TFloat64 -> Some(s)
+    | _ when Option.isSome(Types.integerRange(subject)) -> Some(s)
+    | _ ->
       Some(
         addFinding(
           s,
