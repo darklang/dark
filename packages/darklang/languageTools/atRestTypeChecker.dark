@@ -318,6 +318,8 @@ type Context =
 
   | InfixOperandUnsupported(ProgramTypes.InfixFnName)
 
+  | BuiltinOperandUnsupported(String)
+
   | RecordRequiredForConstruction
 
   | RecordRequiredForFieldAccess
@@ -829,6 +831,7 @@ let contextToStringWith(
   | InfixOperandUnsupported(operation) ->
     let symbol = PrettyPrinter.ProgramTypes.infixFnName(operation)
     $"Operator {symbol} does not accept this operand type"
+  | BuiltinOperandUnsupported(name) -> $"Builtin.{name} does not accept this operand type"
   | RecordRequiredForConstruction -> "Record construction requires a record type"
   | RecordRequiredForFieldAccess -> "Field access requires a record or tuple"
   | RecordRequiredForUpdate -> "Record update requires a record"

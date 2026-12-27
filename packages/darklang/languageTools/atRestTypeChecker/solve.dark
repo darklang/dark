@@ -2331,6 +2331,20 @@ let operandFor(
   match subject with
   | TVar(_) -> None
   | TError -> Some(s)
+  // A direct Builtin.power call runs the numeric primitive without a trait dispatch.
+  | _ when operation == ArithmeticPower && Bool.not(record) ->
+    if subject == TFloat32 || subject == TFloat64 || Option.isSome(Types.integerRange(subject)) then
+      Some(s)
+    else
+      Some(
+        addFinding(
+          s,
+          Types.definiteError(
+            IssueCode.InvalidInfixOperand,
+            nodeId,
+            none(),
+            some(subject),
+            Context.BuiltinOperandUnsupported("power"))))
   // The operand is one of the enclosing item's OWN type parameters, so this item cannot say
   // which implementation runs and it is not supposed to: the bound on that parameter is the
   // promise that one exists, and the caller's type argument decides which. Record the

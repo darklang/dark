@@ -161,6 +161,27 @@ module Operators =
         |> Test.equal("checked:") ])
 
 
+  test builtinPowerNeedsNumericOperands =
+    let source =
+      src(
+        [ "type LocalPower = { value: Int64 }"
+          "impl Power for LocalPower ="
+          "  let power(a: LocalPower, b: LocalPower): LocalPower = a"
+          "let direct(a: LocalPower, b: LocalPower): LocalPower = Builtin.power(a, b)"
+          "let piped(a: LocalPower, b: LocalPower): LocalPower = a |> Builtin.power(b)"
+          "let traitCall(a: LocalPower, b: LocalPower): LocalPower = a ** b" ])
+
+    Test.all(
+      [ check(source, "direct") |> Test.equal("failed:InvalidInfixOperand")
+
+        check(source, "piped") |> Test.equal("failed:InvalidInfixOperand")
+
+        check(source, "traitCall") |> Test.equal("checked:")
+
+        check("let f(a: Float32): Float32 = Builtin.power(a, a)", "f")
+        |> Test.equal("checked:") ])
+
+
   // Unary minus is `Negate.negate`, so the unsigned integers are refused because
   // nothing implements it for them, not because a predicate knows they are unsigned.
   // The resulting type is still checked against the return type.
