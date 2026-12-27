@@ -40,13 +40,9 @@ let selectionPane(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): 
     |> Option.map(span)
     |> Option.withDefault(whole)
 
-  let screen = onboardingRegion(size)
-  match state.onboarding.workspace.review with
-  | _
-    when experimentEditing(state)
-         && Option.isNone(state.onboarding.workspace.palette)
-         && Option.isNone(state.onboarding.workspace.browser)
-         && Option.isNone(state.onboarding.workspace.dialog) ->
+  let screen = screenRegion(size)
+  match state.workspace.review with
+  | _ when isExperiment(state) && Option.isNone(state.workspace.dialog) ->
     // Keep dragged code clear of the line numbers and neighboring output.
     let (code, result) = experimentEditorPanes(screen)
     firstHolding(
@@ -63,7 +59,7 @@ let selectionPane(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): 
         (screen.left - 1 + listCols + 2, size.width - 1)
   | _ ->
     let body = bodyArea(state, screen)
-    let (tree, inner) = onboardingPanes(state, body)
+    let (tree, inner) = paneRegions(state, body)
     let panel = if panelVisible(state, body.cols) then [ panelRegion(state, body) ] else []
     firstHolding(List.flatten([ panel, List.filterMap([ tree ], fun r -> r), [ inner ] ]))
 
@@ -87,6 +83,13 @@ let selectionDedented(lines: List<String>): List<String> =
     List.prepend(rest |> List.map(fun l -> String.dropFirst(l, shared)), String.trimStart(first))
 
 
+/// Highlight and copy the same characters, including those occupying two columns.
+let selectionIndices(sel: Selection, row: Int64, plain: String): Option<(Int64 * Int64)> =
+  selectionColumns(sel, row, String.displayWidth(plain))
+  |> Option.map(fun((from, upTo)) ->
+    (Cli.Tui.Text.indexAtColumn(plain, from), Cli.Tui.Text.indexAtColumn(plain, upTo)))
+
+
 /// Extract selected text without styling, pane padding or trailing whitespace.
 let selectionTextIn(sel: Selection, rows: List<String>): String =
   let ((top, _l), (bottom, _r)) = selectionEnds(sel)
@@ -97,10 +100,8 @@ let selectionTextIn(sel: Selection, rows: List<String>): String =
       |> Option.map(fun l -> Cli.Tui.Text.stripSgr(l))
       |> Option.withDefault("")
 
-    match selectionColumns(sel, r, String.displayWidth(plain)) with
-    | Some((from, upTo)) ->
-      let i = Cli.Tui.Text.indexAtColumn(plain, from)
-      let j = Cli.Tui.Text.indexAtColumn(plain, upTo)
+    match selectionIndices(sel, r, plain) with
+    | Some((i, j)) ->
       String.slice(plain, i, j)
       |> Result.withDefault("")
       |> String.trimEnd
@@ -121,10 +122,8 @@ let selectionDrawn(sel: Selection, rows: List<String>): List<String> =
   rows
   |> List.indexedMap(fun(r, line) ->
     let plain = Cli.Tui.Text.stripSgr(line)
-    match selectionColumns(sel, r, String.displayWidth(plain)) with
-    | Some((from, upTo)) ->
-      let i = Cli.Tui.Text.indexAtColumn(plain, from)
-      let j = Cli.Tui.Text.indexAtColumn(plain, upTo)
+    match selectionIndices(sel, r, plain) with
+    | Some((i, j)) ->
       let (before, rest, color) = splitStyled(line, i)
       let (picked, after, inPicked) = splitStyled(rest, j - i)
       let resume = if inPicked == "" then color else inPicked
@@ -162,87 +161,68 @@ let selectionOverView(state: State, view: Cli.Tui.View): Cli.Tui.View =
   | _ -> view
 
 
-/// Track the drag and copy on release. Pass unconsumed events to the workspace with the updated
-/// state.
-let selectionMouse(
-  state: State,
-  ev: Cli.Stdin.Mouse.Event,
-  size: Cli.Tui.Size)
-  : (Option<Step> * State) =
-  match ev.button with
-  | Drag ->
-    match state.selection with
-    | Some(sel) ->
-      (
-        Some(
-          Step.Continue(
-            { state with
-                selection =
-                  Some(
-                    { sel with
-                        headRow = ev.row
-                        headCol = ev.column
-                        dragged = true
-                        copied = 0 }) })),
-        state)
-    | None -> (Some(Step.Continue(state)), state)
-  | Release ->
-    match state.selection with
-    | Some(sel) when sel.dragged ->
-      let rows = (viewAtSize({ state with selection = None }, size)).rows
-      let text = selectionTextIn(sel, rows)
-      if text == "" then
-        (Some(Step.Continue({ state with selection = None })), state)
-      else
-        selectionCopy(text)
-        let lines = List.length(String.split(text, "\n"))
-        (Some(Step.Continue({ state with selection = Some({ sel with copied = lines }) })), state)
-    | Some(sel) ->
-      let cleared = { state with selection = None }
-      let sameCell = sel.anchorRow == ev.row && sel.anchorCol == ev.column
-      let click = if sameCell then sel.panelLink else None
-      let step =
-        match click with
-        | Some(link) when link.kind == "trace-action" ->
-          match link.name with
-          | "↑" -> handleKey(cleared, Cli.Stdin.Key.Key.UpArrow, noModifiers, None)
-          | "↓" -> handleKey(cleared, Cli.Stdin.Key.Key.DownArrow, noModifiers, None)
-          | "⏎" -> handleKey(cleared, Cli.Stdin.Key.Key.Enter, noModifiers, None)
-          | "esc" -> handleKey(cleared, Cli.Stdin.Key.Key.Escape, noModifiers, None)
-          | "v" -> handleKey(cleared, Cli.Stdin.Key.Key.V, noModifiers, Some("v"))
-          | _ ->
-            match traceDetailShown(cleared) with
-            | Some(detail) -> traceAction(cleared, detail.id, link.name)
-            | None -> Step.Continue(cleared)
-        | Some(link) ->
-          match commitShowing(cleared) with
-          | Some(view) -> Step.Continue(commitOpened(cleared, view, link))
-          | None -> Step.Continue(followPanelLink(cleared, link))
-        | None ->
-          match cleared.onboarding.workspace.dialog with
-          | Some(dialog) when sameCell ->
-            match dialog with
-            | AddTraceTest(_) | SavedTraceTests(_) ->
-              Step.Continue(traceTestClick(cleared, dialog, onboardingRegion(size), ev))
-            | _ -> Step.Continue(cleared)
-          | _ -> Step.Continue(cleared)
+/// A press can both activate an item and start a drag.
+let selectionStarted(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): State =
+  let (leftmost, rightmost) = selectionPane(state, ev, size)
+  let started =
+    Selection
+      { anchorRow = ev.row
+        anchorCol = ev.column
+        panelLink = None
+        headRow = ev.row
+        headCol = ev.column
+        dragged = false
+        copied = 0
+        leftmost = leftmost
+        rightmost = rightmost }
 
-      (Some(step), state)
-    | None -> (Some(Step.Continue(state)), state)
-  | Left ->
-    // A press can both activate an item and start a drag.
-    let (leftmost, rightmost) = selectionPane(state, ev, size)
-    let started =
-      Selection
-        { anchorRow = ev.row
-          anchorCol = ev.column
-          panelLink = None
-          headRow = ev.row
-          headCol = ev.column
-          dragged = false
-          copied = 0
-          leftmost = leftmost
-          rightmost = rightmost }
+  { state with selection = Some(started) }
 
-    (None, { state with selection = Some(started) })
-  | _ -> (None, { state with selection = None })
+
+let selectionDragged(state: State, ev: Cli.Stdin.Mouse.Event): State =
+  match state.selection with
+  | None -> state
+  | Some(sel) ->
+    let moved = { sel with headRow = ev.row, headCol = ev.column, dragged = true, copied = 0 }
+    { state with selection = Some(moved) }
+
+
+/// Copy a drag, or activate a link only if the pointer stayed on the pressed cell.
+let selectionReleased(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): Step =
+  let cleared = { state with selection = None }
+  match state.selection with
+  | None -> Step.Continue(state)
+  | Some(sel) when sel.dragged ->
+    let text = selectionTextIn(sel, (viewAtSize(cleared, size)).rows)
+    if text == "" then
+      Step.Continue(cleared)
+    else
+      selectionCopy(text)
+      let lines = List.length(String.split(text, "\n"))
+      Step.Continue({ state with selection = Some({ sel with copied = lines }) })
+  | Some(sel) when sel.anchorRow != ev.row || sel.anchorCol != ev.column -> Step.Continue(cleared)
+  | Some(sel) ->
+    match sel.panelLink with
+    | Some(link) when link.kind == "trace-action" ->
+      match link.name with
+      | "↑" -> handleKey(cleared, Cli.Stdin.Key.Key.UpArrow, noModifiers, None)
+      | "↓" -> handleKey(cleared, Cli.Stdin.Key.Key.DownArrow, noModifiers, None)
+      | "⏎" -> handleKey(cleared, Cli.Stdin.Key.Key.Enter, noModifiers, None)
+      | "esc" -> handleKey(cleared, Cli.Stdin.Key.Key.Escape, noModifiers, None)
+      | "v" -> handleKey(cleared, Cli.Stdin.Key.Key.V, noModifiers, Some("v"))
+      | _ ->
+        match traceDetailShown(cleared) with
+        | Some(detail) -> traceAction(cleared, detail.id, link.name)
+        | None -> Step.Continue(cleared)
+    | Some(link) ->
+      match commitShowing(cleared) with
+      | Some(view) -> Step.Continue(commitOpened(cleared, view, link))
+      | None -> Step.Continue(followPanelLink(cleared, link))
+    | None ->
+      match cleared.workspace.dialog with
+      | Some(dialog) ->
+        match dialog with
+        | AddTraceTest(_) | SavedTraceTests(_) ->
+          Step.Continue(traceTestClick(cleared, dialog, screenRegion(size), ev))
+        | _ -> Step.Continue(cleared)
+      | _ -> Step.Continue(cleared)

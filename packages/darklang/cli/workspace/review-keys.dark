@@ -1,0 +1,213 @@
+/// Keyboard shortcuts and hints for reviewing a draft.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Left selects a test's parent. On a parent, left collapses the group and right expands it.
+let reviewGroupKey(state: State, mode: ReviewMode, key: Cli.Stdin.Key.Key): State =
+  match List.getAt(mode.changes, mode.at) with
+  | None -> state
+  | Some(_) when mode.filter == ReviewFilter.CodeOnly -> state
+  | Some(c) ->
+    match c.group, key with
+    | UnderChange(parent), LeftArrow ->
+      let at = List.findFirstIndex(mode.changes, fun row -> reviewItemKey(row) == parent)
+      reviewToSpot(state, mode, ReviewSpot.OnChange(Option.withDefault(at, mode.at)))
+    | WithTests(_), LeftArrow when Bool.not(List.contains(mode.collapsed, reviewItemKey(c))) ->
+      reviewGroupToggled(state, mode, reviewItemKey(c))
+    | WithTests(_), RightArrow when List.contains(mode.collapsed, reviewItemKey(c)) ->
+      reviewGroupToggled(state, mode, reviewItemKey(c))
+    | WithTests(_), RightArrow -> reviewToSpot(state, mode, ReviewSpot.OnChange(mode.at + 1))
+    | _ -> state
+
+
+/// Handle Ctrl+R and review navigation.
+let handleReviewKey(
+  state: State,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Option<Step> =
+  let workspace = state.workspace
+  let free = Option.isNone(workspace.form) && Option.isNone(workspace.edit)
+  match workspace.review with
+  | None ->
+    if modifiers.ctrl && key == Cli.Stdin.Key.Key.R && free then
+      Some(Step.Continue(reviewOpened(state)))
+    else
+      None
+  | Some(mode) ->
+    let continue(st: State): Option<Step> = Some(Step.Continue(st))
+    match mode.find, mode.message with
+    | Some(find), _ ->
+      let press = Cli.UI.Widget.press(key, modifiers, keyChar)
+      let next = panelFindKey(reviewPane(mode), find, paneBody(commitPane(state)), press)
+      continue(withReview(state, { mode with scroll = next.scroll, find = next.find }))
+    | None, Some(field) ->
+      // Enter submits the message and Esc returns to review.
+      match key with
+      | Enter ->
+        // A key can arrive before the notification about a concurrent edit.
+        let synced = reviewSyncDraft(state)
+        match synced.workspace.review with
+        | Some(current) when Option.isSome(current.message) ->
+          continue(reviewCommitted(synced, current, field.text))
+        | _ -> continue(synced)
+      | Escape -> continue(withReview(state, { mode with message = None, note = "" }))
+      | _ ->
+        match Cli.UI.TextField.handleTextKey(
+                field,
+                Cli.UI.Widget.press(key, modifiers, keyChar)) with
+        | Some(next) -> continue(withReview(state, { mode with message = Some(next) }))
+        | None -> continue(state)
+    | None, None ->
+      if mode.confirming != ReviewAsk.Nothing then
+        // Only y or Y confirms a discard.
+        if mode.confirming == ReviewAsk.Keys || keyChar != Some("y") && keyChar != Some("Y") then
+          continue(withReview(state, { mode with confirming = ReviewAsk.Nothing }))
+        else if mode.confirming == ReviewAsk.DiscardAll then
+          continue(reviewAllDiscarded(state, mode))
+        else
+          continue(reviewDiscarded(state, mode))
+      else if modifiers.ctrl && (key == Cli.Stdin.Key.Key.R || key == Cli.Stdin.Key.Key.C) then
+        continue(reviewClosed(state))
+      else if modifiers.ctrl then
+        continue(state)
+      else
+        let inCommit = commitKey(state, key)
+        match key with
+        | _ when Option.isSome(inCommit) -> inCommit |> Option.map(fun st -> Step.Continue(st))
+        | _ when mode.failureView != ReviewFailureView.Closed ->
+          continue(reviewFailureKey(state, mode, key, keyChar))
+        | Escape -> continue(reviewClosed(state))
+        | _ when keyChar == Some("/") && paneSearchable(reviewPane(mode)) ->
+          continue(withReview(state, { mode with find = Some(emptyPanelFind) }))
+        | _ when keyChar == Some("?") ->
+          continue(withReview(state, { mode with confirming = ReviewAsk.Keys }))
+        | _ when keyChar == Some("v") -> continue(reviewFailuresToggled(state, mode))
+        | _ when keyChar == Some("h") -> continue(browserOpened(state, BrowserSection.History))
+        | _ when keyChar == Some("f") -> continue(reviewFilterToggled(state, mode))
+        | _ when keyChar == Some("T") ->
+          continue(reviewTestsRun(state, mode, reviewTestNames(mode)))
+        | UpArrow -> continue(reviewStepped(state, mode, 0 - 1))
+        | DownArrow -> continue(reviewStepped(state, mode, 1))
+        | PageDown -> continue(reviewScrolled(state, mode, 10))
+        | PageUp -> continue(reviewScrolled(state, mode, 0 - 10))
+        | _ when keyChar == Some("c") -> continue(reviewAsksMessage(state, mode))
+        // Confirm conflict resolutions before applying them. Enter opens the selected
+        // commit in history.
+        | _ when Option.isSome(mode.other) ->
+          match mode.other, keyChar with
+          | Some(OnCommit(_)), _ when key == Cli.Stdin.Key.Key.RightArrow ->
+            continue(commitEntered(state))
+          | Some(OnCommit(i)), _ when key == Cli.Stdin.Key.Key.Enter ->
+            let opened = browserOpened(state, BrowserSection.History)
+            match opened.workspace.browser with
+            | Some(page) -> continue(browserPicked(opened, page, i))
+            | None -> continue(opened)
+          | Some(OnConflict(i)), Some(k) ->
+            continue(conflictKey(state, List.getAt(mode.conflicts, i), k))
+          | _ -> continue(state)
+        | _ when mode.at >= List.length(mode.changes) -> continue(state)
+        | LeftArrow | RightArrow -> continue(reviewGroupKey(state, mode, key))
+        | Enter ->
+          // Mark the change or prompt for a message if review is complete.
+          if reviewAllDone(state, mode) then
+            continue(reviewAsksMessage(state, mode))
+          else
+            continue(reviewMarked(state, mode))
+        | _ when key == Cli.Stdin.Key.Key.Spacebar || keyChar == Some(" ") ->
+          match List.getAt(mode.changes, mode.at) with
+          | Some(change) -> continue(reviewMarkToggled(state, change))
+          | None -> continue(state)
+        | _ ->
+          match keyChar with
+          | Some("d") -> continue(withReview(state, { mode with confirming = ReviewAsk.DiscardIt }))
+          | Some("D") ->
+            continue(withReview(state, { mode with confirming = ReviewAsk.DiscardAll }))
+          | Some("a") -> continue(reviewAllMarked(state, mode))
+          | Some("t") ->
+            let names =
+              List.getAt(mode.changes, mode.at)
+              |> Option.map(fun c -> c.tests)
+              |> Option.withDefault([])
+
+            continue(reviewTestsRun(state, mode, names))
+          | Some("e") ->
+            match List.getAt(mode.changes, mode.at) with
+            | Some(change) ->
+              match editableAt(state, change.name) with
+              // Keep the review open around the editor.
+              | Some(session) -> continue(editOpened(state, session))
+              | None -> continue(state)
+            | None -> continue(state)
+          | _ -> continue(state)
+
+
+let reviewHints(state: State): String =
+  match state.workspace.review with
+  | None -> ""
+  | Some(mode) when Option.isSome(mode.find) -> paneFindHints()
+  | Some(mode) when mode.failureView != ReviewFailureView.Closed ->
+    reviewFailureHints(mode.failureView)
+  | Some(mode) when Option.isSome(mode.message) ->
+    Frame.formatHints([ ("type", "the commit's message"), ("⏎", "commit"), ("esc", "back") ])
+  | Some(mode) when mode.confirming == ReviewAsk.Keys ->
+    Frame.formatHints([ ("any key", "back to the review") ])
+  | Some(mode) ->
+    let pairs =
+      match mode.other with
+      | Some(OnConflict(_)) ->
+        [ ("↑↓", "pick"), ("o", "keep ours"), ("t", "keep theirs"), ("a", "acknowledge") ]
+      | Some(OnCommit(_)) ->
+        let commit = if List.isEmpty(mode.changes) then [] else [ ("c", "commit") ]
+        List.concat([ ("↑↓", "pick"), ("→", "look inside"), ("⏎", "all history") ], commit)
+      | None -> reviewChangeHints(state, mode)
+
+    match commitShowing(state) with
+    | Some(view) when commitFocused(view) -> Frame.formatHints(commitHints(view))
+    | _ -> Frame.formatHints(List.concat(pairs, [ ("?", "keys"), ("esc", "leave") ]))
+
+
+/// The few keys the footer has room for. Press ? for the rest.
+let reviewChangeHints(state: State, mode: ReviewMode): List<(String * String)> =
+  match List.getAt(mode.changes, mode.at) with
+  | None -> [ ("↑↓", "pick"), ("h", "all history") ]
+  | Some(change) ->
+    let run =
+      if List.isEmpty(change.tests) then
+        []
+      else if change.kind == "test" then
+        [ ("t", "run it") ]
+      else
+        [ ("t", "run its tests") ]
+
+    if reviewAllDone(state, mode) then
+      List.concat([ ("↑↓", "pick"), ("⏎", "commit message") ], run)
+    else
+      List.flatten([ [ ("↑↓", "pick"), ("⏎", "looks good") ], run, [ ("c", "commit") ] ])
+
+
+/// Every review key, for ? on the review and for the keys page.
+let reviewKeyRows(): List<(String * String)> =
+  [ ("↑↓", "pick a conflict, change or commit")
+    ("⏎", "mark and advance, or write a commit message once all are marked")
+    ("space", "mark or unmark it without moving")
+    ("a", "mark everything shown, or clear the marks")
+    ("t", "run its tests")
+    ("T", "run every test the draft affects")
+    ("f", "hide or show tests in the list")
+    ("←→", "fold or open a change's tests")
+    ("→", "on a commit: pick a module or an item in it, then ⏎ opens it and esc goes back")
+    ("v", "browse failed cases, then ⏎ to inspect one")
+    ("tab", "in a failure, switch between the test and related code")
+    ("←→", "in a failure, cycle through related declarations")
+    ("e", "edit it")
+    ("d", "discard it, after asking")
+    ("D", "discard everything uncommitted, after asking")
+    ("c", "commit what is marked, or everything")
+    ("o t a", "on a conflict: keep ours, keep theirs or acknowledge")
+    ("h", "commit history")
+    ("PgUp PgDn", "scroll the details")
+    ("alt+shift+←→", "move the edge between the list and the details")
+    ("esc ^r", "leave") ]

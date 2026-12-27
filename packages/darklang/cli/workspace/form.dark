@@ -37,14 +37,13 @@ let formOpened(kind: FormKind, inModule: String): DeclarationForm =
       returns = Cli.UI.TextField.empty
       body = Cli.UI.Editor.emptyBuf()
       shape = TypeShape.Unchosen
-      shapePick = 0
       at = 0
       err = ""
       leaving = false }
 
 
 let formStarted(state: State, kind: FormKind): State =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   withWorkspace(
     focusPane(state, PaneFocus.Prompt),
     { w with
@@ -152,9 +151,16 @@ let formPlace(form: DeclarationForm, inModule: String): (List<String> * String) 
   | [leaf, ...above] -> (List.reverse(above), leaf)
 
 
+/// Record fields and function parameters both require a type.
+let formTypedPairs(form: DeclarationForm): Result<List<String>, String> =
+  let pairs = formFilledPairs(form)
+  match List.findFirst(pairs, fun((_, typ)) -> typ == "") with
+  | Some((name, _)) -> Error("`" + name + "` needs a type.")
+  | None -> Ok(List.map(pairs, fun((name, typ)) -> name + ": " + typ))
+
+
 /// Generate a declaration for the selected type shape.
 let formTypeSource(form: DeclarationForm, leaf: String): Result<String, String> =
-  let pairs = formFilledPairs(form)
   match form.shape with
   | Unchosen ->
     Error("Say what it is: a type's name, or start with | for an enum or { for a record.")
@@ -164,20 +170,12 @@ let formTypeSource(form: DeclarationForm, leaf: String): Result<String, String> 
     else
       Ok("type " + leaf + " = " + String.trim(form.returns.text))
   | Record ->
-    match pairs |> List.findFirst(fun pair -> Tuple2.second(pair) == "") with
-    | Some((name, _typ)) -> Error("`" + name + "` needs a type.")
-    | None ->
-      if List.isEmpty(pairs) then
-        Error("Give it at least one field.")
-      else
-        let fields =
-          pairs
-          |> List.map(fun pair ->
-            let (name, typ) = pair
-            name + ": " + typ)
-
-        Ok("type " + leaf + " =\n  { " + String.join(fields, "\n    ") + " }")
+    match formTypedPairs(form) with
+    | Error(why) -> Error(why)
+    | Ok([]) -> Error("Give it at least one field.")
+    | Ok(fields) -> Ok("type " + leaf + " =\n  { " + String.join(fields, "\n    ") + " }")
   | Enum ->
+    let pairs = formFilledPairs(form)
     if List.isEmpty(pairs) then
       Error("Give it at least one case.")
     else
@@ -193,19 +191,11 @@ let formTypeSource(form: DeclarationForm, leaf: String): Result<String, String> 
 
 /// Generate the declaration or explain which field is missing.
 let formSource(form: DeclarationForm, leaf: String): Result<String, String> =
-  let pairs = formFilledPairs(form)
-  let untyped = pairs |> List.findFirst(fun pair -> Tuple2.second(pair) == "")
   let body =
     Cli.UI.Editor.toText(form.body)
     |> String.split("\n")
     |> List.map(fun l -> if String.trim(l) == "" then "" else "  " + l)
     |> String.join("\n")
-
-  let spelled =
-    pairs
-    |> List.map(fun pair ->
-      let (name, typ) = pair
-      name + ": " + typ)
 
   if leaf == "" then
     Error("Give it a name first.")
@@ -233,9 +223,9 @@ let formSource(form: DeclarationForm, leaf: String): Result<String, String> =
       else
         Ok("val " + leaf + " =\n" + body)
     | NewFn ->
-      match untyped with
-      | Some((name, _typ)) -> Error("`" + name + "` needs a type.")
-      | None ->
+      match formTypedPairs(form) with
+      | Error(why) -> Error(why)
+      | Ok(spelled) ->
         if String.trim(form.returns.text) == "" then
           Error("Say what it returns.")
         else if String.trim(body) == "" then
@@ -254,15 +244,15 @@ let formSource(form: DeclarationForm, leaf: String): Result<String, String> =
 
 /// Set the working module or save the declaration. Keep the form open on errors.
 let formCreate(state: State, form: DeclarationForm): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let staying(why: String): State =
     withWorkspace(state, { workspace with form = Some({ form with err = why }) })
 
   let (modules, leaf) = formPlace(form, workspace.inModule)
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let done(st: State, lines: List<String>): State =
-    let closed = withWorkspace(st, { st.onboarding.workspace with form = None })
-    treeReloaded(onboardingLogged(revealOutput(closed), List.append(lines, "")))
+    let closed = withWorkspace(st, { st.workspace with form = None })
+    treeReloaded(promptLogged(revealOutput(closed), List.append(lines, "")))
 
   match formSource(form, leaf) with
   | Error(why) -> staying(why)
@@ -284,30 +274,18 @@ let formCreate(state: State, form: DeclarationForm): State =
         | NewVal -> "value"
         | _ -> "fn"
 
-      let editing =
-        EditingState
-          { kind = kind
-            nameStr = ""
-            targetModule = modules
-            buf = Cli.UI.Editor.fromText(source)
-            err = "" }
-
-      match saveEditing(state, editing) with
-      | Continue(saved) ->
-        match saved.editing with
-        // Pass the editor's save error back to the form.
-        | Some(kept) -> staying(if kept.err == "" then "That did not save." else kept.err)
-        | None ->
-          done(
-            { saved with ux = Ux.Workspace },
-            List.prepend(
-              String.split(source, "\n") |> List.map(fun l -> dim("  " + l)),
-              Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ ")
-              + (if form.kind == FormKind.NewImpl then
-                   "Implemented " + full + " for " + form.returns.text
-                 else
-                   "Created " + full)))
-      | _ -> staying("That did not save.")
+      match saveDeclaration(state, kind, modules, Cli.UI.Editor.fromText(source)) with
+      | Error(why) -> staying(why)
+      | Ok(saved) ->
+        done(
+          saved,
+          List.prepend(
+            String.split(source, "\n") |> List.map(fun l -> dim("  " + l)),
+            Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ ")
+            + (if form.kind == FormKind.NewImpl then
+                 "Implemented " + full + " for " + form.returns.text
+               else
+                 "Created " + full)))
 
 
 // Draw the declaration with placeholders for missing fields. Highlight the cursor in place to
@@ -559,8 +537,7 @@ let renderForm(
 
 // ── Field navigation ──
 
-/// Screen row, column range with exclusive end, field index and body line or choice for a form
-/// field.
+/// Screen row, column range with exclusive end, field index and body line for a form field.
 type FormSpot =
   { row: Int64
     from: Int64
@@ -613,6 +590,19 @@ let formApart(a: Int64, b: Int64): Int64 =
   if a > b then a - b else b - a
 
 
+/// Place the cursor at the column reached by either a click or vertical movement.
+let formAtColumn(form: DeclarationForm, spot: FormSpot, column: Int64): DeclarationForm =
+  let moved = { form with at = spot.slot }
+  let into = max(0, column - spot.from)
+  match formSlotAt(moved) with
+  | SlotBody -> { moved with body = Cli.UI.Editor.moveTo(moved.body, spot.sub, into) }
+  | slot ->
+    match formField(moved, slot) with
+    | Some(field) ->
+      formWithField(moved, slot, { field with cursor = min(String.length(field.text), into) })
+    | None -> moved
+
+
 /// Move to the closest field on the next occupied row in the requested direction. Within the
 /// body, move one line.
 let formStepRow(form: DeclarationForm, by: Int64): DeclarationForm =
@@ -642,43 +632,21 @@ let formStepRow(form: DeclarationForm, by: Int64): DeclarationForm =
 
     match nearest with
     | None -> form
-    | Some(there) ->
-      let moved = { form with at = there.slot }
-      let into = max(0, column - there.from)
-      match formSlotAt(moved) with
-      | SlotBody -> { moved with body = Cli.UI.Editor.moveTo(moved.body, there.sub, into) }
-      | SlotShape -> { moved with shapePick = max(0, there.sub) }
-      | slot ->
-        match formField(moved, slot) with
-        | Some(field) ->
-          formWithField(moved, slot, { field with cursor = min(String.length(field.text), into) })
-        | None -> moved
+    | Some(there) -> formAtColumn(form, there, column)
 
 
 /// Select a type shape and focus its first field.
-let formShaped(form: DeclarationForm, pick: Int64): DeclarationForm =
-  let shape =
-    match pick with
-    | 0 -> TypeShape.Record
-    | 1 -> TypeShape.Enum
-    | _ -> TypeShape.Alias
-
-  formFocused(
-    { form with shape = shape, shapePick = pick, pairs = [ emptyPair() ], err = "" },
-    1,
-    FormEnd.AtEnd)
+let formShaped(form: DeclarationForm, shape: TypeShape): DeclarationForm =
+  formFocused({ form with shape = shape, pairs = [ emptyPair() ], err = "" }, 1, FormEnd.AtEnd)
 
 
 // ── keys and the mouse ──
 
-let handleFormKey(
-  state: State,
-  form: DeclarationForm,
-  key: Cli.Stdin.Key.Key,
-  modifiers: Cli.Stdin.Modifiers.Modifiers,
-  keyChar: Option<String>)
-  : Step =
-  let workspace = state.onboarding.workspace
+let handleFormKey(state: State, form: DeclarationForm, press: Cli.UI.Widget.KeyPress): Step =
+  let key = press.key
+  let keyChar = press.char
+  let modifiers = press.modifiers
+  let workspace = state.workspace
   let keep(next: DeclarationForm): Step =
     Step.Continue(withWorkspace(state, { workspace with form = Some(next) }))
 
@@ -705,9 +673,7 @@ let handleFormKey(
     else
       Step.Continue(withWorkspace(state, { workspace with form = None }))
   else if key == Cli.Stdin.Key.Key.Tab && modifiers.shift then
-    // Backtrack over the unused type of a blank parameter.
-    let skip = isExperiment(state) && form.at >= 2 && experimentBlankParameter(form, form.at - 2)
-    keep(formFocused(form, form.at - (if skip then 2 else 1), FormEnd.AtEnd))
+    keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
   else
     match slot with
     | SlotShape ->
@@ -716,41 +682,24 @@ let handleFormKey(
       | UpArrow | LeftArrow | Backspace -> keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
       | _ ->
         match keyChar with
-        | Some("|") -> keep(formShaped(form, 1))
-        | Some("{") -> keep(formShaped(form, 0))
+        | Some("|") -> keep(formShaped(form, TypeShape.Enum))
+        | Some("{") -> keep(formShaped(form, TypeShape.Record))
         | Some(ch) when ch != "" && String.trim(ch) != "" && Bool.not(String.contains(ch, "\n")) ->
-          let alias = formShaped(form, 2)
+          let alias = formShaped(form, TypeShape.Alias)
           keep({ alias with returns = Cli.UI.TextField.fromText(ch) })
         | _ -> Step.Continue(state)
     | SlotBody ->
-      // Enter adds a body line. Ctrl+S submits the form.
+      let start = form.body.row == 0 && form.body.col == 0
       match key with
       | Enter -> withBody(Cli.UI.Editor.newline(form.body))
-      | Backspace ->
-        if form.body.row == 0 && form.body.col == 0 && Cli.UI.Editor.toText(form.body) == "" then
-          keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
-        else
-          withBody(Cli.UI.Editor.backspace(form.body))
-      | Delete -> withBody(Cli.UI.Editor.deleteForward(form.body))
-      | UpArrow ->
-        if form.body.row == 0 then
-          keep(formStepRow(form, 0 - 1))
-        else
-          withBody(Cli.UI.Editor.moveUp(form.body))
-      | DownArrow -> withBody(Cli.UI.Editor.moveDown(form.body))
-      | LeftArrow ->
-        if form.body.row == 0 && form.body.col == 0 then
-          keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
-        else
-          withBody(Cli.UI.Editor.moveLeft(form.body))
-      | RightArrow -> withBody(Cli.UI.Editor.moveRight(form.body))
-      | Home -> withBody(Cli.UI.Editor.moveLineStart(form.body))
-      | End -> withBody(Cli.UI.Editor.moveLineEnd(form.body))
-      | Tab -> withBody(Cli.UI.Editor.insertChar(form.body, "  "))
+      | Backspace when start && Cli.UI.Editor.toText(form.body) == "" ->
+        keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
+      | UpArrow when form.body.row == 0 -> keep(formStepRow(form, 0 - 1))
+      | LeftArrow when start -> keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
       | _ ->
-        match keyChar with
-        | Some(ch) when ch != "" -> withBody(Cli.UI.Editor.insertText(form.body, ch))
-        | _ -> Step.Continue(state)
+        match editBufferKey(form.body, press) with
+        | Some(buf) -> withBody(buf)
+        | None -> Step.Continue(state)
     | _ ->
       match formField(form, slot) with
       | None -> Step.Continue(state)
@@ -768,9 +717,7 @@ let handleFormKey(
         // Enter submits a declaration with no body from its final field.
         | Enter when isLast && form.kind != FormKind.NewFn && form.kind != FormKind.NewVal ->
           Step.Continue(formCreate(state, form))
-        | Enter | Tab ->
-          let by = if isExperiment(state) && experimentBlankParameter(form, form.at) then 2 else 1
-          keep(formFocused(form, form.at + by, FormEnd.AtEnd))
+        | Enter | Tab -> keep(formFocused(form, form.at + 1, FormEnd.AtEnd))
         | DownArrow -> keep(formStepRow(form, 1))
         | UpArrow -> keep(formStepRow(form, 0 - 1))
         // Continue into the adjacent field at either end.
@@ -792,26 +739,23 @@ let handleFormKey(
           else
             keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
         | _ ->
-          match Cli.UI.TextField.handleTextKey(
-                  field,
-                  Cli.UI.Widget.press(key, modifiers, keyChar)) with
+          match Cli.UI.TextField.handleTextKey(field, press) with
           | Some(next) -> keep(formWithField({ form with err = "" }, slot, next))
           | None -> Step.Continue(state)
 
 
 let handleFormClick(state: State, ev: Cli.Stdin.Mouse.Event, body: Cli.UI.Layout.Region): State =
-  let (_, inner) = onboardingPanes(state, body)
-  match state.onboarding.workspace.form, cellIn(inner, ev) with
+  let (_, inner) = paneRegions(state, body)
+  match state.workspace.form, cellIn(inner, ev) with
   | Some(form), Some((row, column)) ->
     let (_, prompt) = promptLayout(state, paneLayout(state, body.cols), inner)
     clickForm(helpClosed(state), form, row - formTop(form, inner, prompt), column)
   | _ -> state
 
 
-/// Focus the clicked field or the nearest preceding one on the same row. Clicking a type shape
-/// selects it.
+/// Focus the clicked field or the nearest preceding one on the same row.
 let clickForm(state: State, form: DeclarationForm, row: Int64, column: Int64): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   let onRow = formSpots(form) |> List.filter(fun spot -> spot.row == row)
   let under = onRow |> List.findFirst(fun spot -> column >= spot.from && column < spot.upTo)
   let before =
@@ -828,19 +772,7 @@ let clickForm(state: State, form: DeclarationForm, row: Int64, column: Int64): S
   match nearest with
   | None -> state
   | Some(spot) ->
-    let moved = { form with at = spot.slot }
-    let into = max(0, column - spot.from)
-    let next =
-      match formSlotAt(moved) with
-      | SlotShape -> moved
-      | SlotBody -> { moved with body = Cli.UI.Editor.moveTo(moved.body, spot.sub, into) }
-      | slot ->
-        match formField(moved, slot) with
-        | Some(field) ->
-          formWithField(moved, slot, { field with cursor = min(String.length(field.text), into) })
-        | None -> moved
-
-    withWorkspace(state, { workspace with form = Some(next) })
+    withWorkspace(state, { workspace with form = Some(formAtColumn(form, spot, column)) })
 
 
 let formHints(form: DeclarationForm): String =

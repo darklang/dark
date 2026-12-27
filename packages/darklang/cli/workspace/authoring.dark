@@ -69,6 +69,24 @@ let unresolvedMessage(
   "unresolved names: " + Packages.Errors.unresolvedNamesText(unresolved)
 
 
+/// Forms and in-place edits both keep their input if the declaration fails to save.
+let saveDeclaration(
+  state: State,
+  kind: String,
+  modules: List<String>,
+  buf: Cli.UI.Editor.Buf)
+  : Result<State, String> =
+  let editing =
+    EditingState { kind = kind, nameStr = "", targetModule = modules, buf = buf, err = "" }
+
+  match saveEditing(state, editing) with
+  | Continue(saved) ->
+    match saved.editing with
+    | Some(kept) -> Error(if kept.err == "" then "That did not save." else kept.err)
+    | None -> Ok({ saved with ux = Ux.Workspace })
+  | _ -> Error("That did not save.")
+
+
 let saveEditing(state: State, es: EditingState): Step =
   let keepErr(msg: String): Step =
     Step.Continue({ state with editing = Some({ es with err = msg }) })

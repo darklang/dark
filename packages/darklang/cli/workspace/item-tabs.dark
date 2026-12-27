@@ -1,0 +1,538 @@
+/// Build and refresh item and module tabs, including draft changes and page actions.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Find the draft edits that caused <param from> to update. Follow dependencies through
+/// unchanged items until we reach the edited ones.
+let editsFollowed(
+  branchId: Uuid,
+  draft: List<SCM.PackageOps.BranchDiffEntry>,
+  from: SCM.PackageOps.BranchDiffEntry)
+  : List<SCM.PackageOps.BranchDiffEntry> =
+  let walk(
+    left: List<SCM.PackageOps.BranchDiffEntry>,
+    seen: List<(String * String)>,
+    found: List<SCM.PackageOps.BranchDiffEntry>)
+    : List<SCM.PackageOps.BranchDiffEntry> =
+    match left with
+    | [] -> List.reverse(found)
+    | [e, ...rest] ->
+      let uses =
+        SCM.Deps.query(SCM.Deps.DepQuery.Of(e.hash)) |> List.map(fun edge -> edge.dependsOnHash)
+
+      let moved =
+        draft
+        |> List.filter(fun d ->
+          List.contains(uses, d.hash) && Bool.not(List.contains(seen, (d.name, d.kind))))
+
+      let (edits, followers) =
+        moved
+        |> List.partition(fun d ->
+          d.change == "new"
+          || SourceDiff.changed(SourceDiff.ofEntry(branchId, d, Review.Scope.Draft)))
+
+      walk(
+        List.concat(rest, followers),
+        List.concat(seen, moved |> List.map(fun d -> (d.name, d.kind))),
+        List.concat(List.reverse(edits), found))
+
+  walk([ from ], [ (from.name, from.kind) ], [])
+
+
+/// Number of edits to list by name before summarising the rest.
+val followsShown = 3
+
+
+/// Explain why unchanged code was updated, with links to the edited dependencies.
+/// For example, `same code · updated because money, tax changed`.
+let followsLine(edits: List<SCM.PackageOps.BranchDiffEntry>): PanelLine =
+  let lead = "same code · updated because "
+  let plain = PanelLine { text = Cli.UI.Colors.dimText(lead), links = [] }
+  let (line, _) =
+    edits
+    |> List.take(followsShown)
+    |> List.fold((plain, String.length(lead)), fun(acc, e) ->
+      let (line, at) = acc
+      let gap = if List.isEmpty(line.links) then "" else ", "
+      let name = Review.leafOf(e.name)
+      let start = at + String.length(gap)
+      let link =
+        PanelLink
+          { start = start
+            end_ = start + String.length(name)
+            target = panelReference(List.dropLast(String.split(e.name, ".")), name, e.kind) }
+
+      (
+        PanelLine
+          { text = line.text + Cli.UI.Colors.dimText(gap) + name
+            links = List.append(line.links, link) },
+        link.end_))
+
+  let more = List.length(edits) - followsShown
+  let tail =
+    if List.isEmpty(edits) then
+      "something it uses changed"
+    else if more > 0 then
+      $", +{display(more)} more changed"
+    else
+      " changed"
+
+  { line with text = line.text + Cli.UI.Colors.dimText(tail) }
+
+
+/// Build the draft label and the summary above the source. Show a diff for edits.
+/// Skip the diff for new items because it would repeat the entire source.
+/// For unchanged code, list the dependency edits that triggered the update.
+let draftOnPage(state: State, ref: Reference): (String * List<PanelLine>) =
+  let name = refName(ref)
+  let tag = "  " + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "uncommitted")
+  let blank = PanelLine { text = "", links = [] }
+  let draft = Review.draftEntries(state.branchId)
+  let kind = if ref.kind == "val" then "value" else ref.kind
+  match draft |> List.findFirst(fun e -> e.name == name && e.kind == kind) with
+  | None -> ("", [])
+  | Some(e) when e.change == "new" -> (tag, [])
+  | Some(e) ->
+    let diff = SourceDiff.ofEntry(state.branchId, e, Review.Scope.Draft)
+    if SourceDiff.changed(diff) then
+      (tag, List.append(panelLines(SourceDiff.paintedHunks(diff)), blank))
+    else
+      (tag, [ followsLine(editsFollowed(state.branchId, draft, e)), blank ])
+
+
+/// Background and text colours for a button.
+type ButtonColors =
+  { shade: String
+    ink: String }
+
+
+/// Highlight the traces button while the page shows values from a run.
+val traceColors = ButtonColors { shade = "\e[48;5;24m", ink = "\e[38;5;153m" }
+
+
+val traceActiveColors = ButtonColors { shade = "\e[48;5;32m", ink = "\e[1;38;5;231m" }
+
+
+/// The tests button reflects the latest results.
+val testsColors = ButtonColors { shade = "\e[48;5;54m", ink = "\e[38;5;189m" }
+
+
+val testsPassedColors = ButtonColors { shade = "\e[48;5;22m", ink = "\e[38;5;157m" }
+
+val testsFailedColors = ButtonColors { shade = "\e[48;5;88m", ink = "\e[38;5;224m" }
+
+
+/// Colours for a disabled button.
+val unavailableColors = ButtonColors { shade = "\e[48;5;237m", ink = "\e[38;5;243m" }
+
+
+/// Link a button to the action handled by <fn pageActionDone>.
+let pageAction(name: String): Reference =
+  Reference { modules = [], name = name, kind = "action" }
+
+
+/// Keep the labels and drop the shortcuts when the full buttons won't fit.
+let pageButtons(buttons: List<PageButton>, width: Int64): PanelLine =
+  let chip(button: PageButton, hint: String): (String * Option<String>) =
+    let colors = if Option.isNone(button.action) then unavailableColors else button.colors
+    let text = colors.shade + colors.ink + " " + button.label + hint + " " + Cli.UI.Colors.reset
+    (text, button.action)
+
+  let labelled = List.map(buttons, fun b -> chip(b, "  \e[22m\e[2m" + b.key + "\e[22m"))
+  let full = String.join(List.map(labelled, Tuple2.first), "  ")
+  let (chips, text, gap) =
+    if Cli.Tui.Text.styledWidth(full) <= width then
+      (labelled, full, 2)
+    else
+      let short = List.map(buttons, fun b -> chip(b, ""))
+      (short, String.join(List.map(short, Tuple2.first), " "), 1)
+
+  let pad = if text == "" then 0 else max(0, width - Cli.Tui.Text.styledWidth(text))
+  let (links, _) = List.fold(chips, ([], pad), fun((links, start), (label, action)) ->
+    let end_ = start + String.length(Cli.Tui.Text.stripSgr(label))
+    let links =
+      match action with
+      | Some(action) ->
+        let link = PanelLink { start = start, end_ = end_, target = pageAction(action) }
+        List.append(links, link)
+      | None -> links
+
+    (links, end_ + gap))
+
+  PanelLine { text = String.padEnd("", ' ', pad) + text, links = links }
+
+
+let itemButtons(
+  ref: Reference,
+  runs: List<Tracing.Trace>,
+  valuesUp: Bool,
+  outcome: TestsOutcome)
+  : List<PageButton> =
+  let trace =
+    if ref.kind != "fn" then
+      []
+    else
+      [ PageButton
+          { label = "traces"
+            key = "^t"
+            colors = if valuesUp then traceActiveColors else traceColors
+            action = if List.isEmpty(runs) then None else Some("trace") } ]
+
+  let tests =
+    let button(suffix: String, colors: ButtonColors): List<PageButton> =
+      let label = if ref.kind == "test" then "run test" else "tests"
+      [ PageButton { label = label + suffix, key = "^y", colors = colors, action = Some("tests") } ]
+
+    match outcome with
+    | NoTests -> []
+    | AllPassed -> button(" ✓", testsPassedColors)
+    | SomeFailed(n) -> button(" ✗ " + display(n), testsFailedColors)
+    | NotRun -> button("", testsColors)
+
+  List.concat(trace, tests)
+
+
+/// Assemble the item page with the draft diff above the definition and related items below.
+let itemBody(
+  state: State,
+  ref: Reference,
+  parts: ItemSections,
+  runs: List<Tracing.Trace>,
+  shown: Option<(Tracing.Trace * RunShown)>,
+  keys: String,
+  width: Int64)
+  : List<PanelLine> =
+  // Add a blank line only after sections that have content.
+  let section(lines: List<PanelLine>): List<PanelLine> =
+    let blank(l: PanelLine): Bool = String.trim(Cli.Tui.Text.stripSgr(l.text)) == ""
+    let trimmed =
+      lines
+      |> List.dropWhile(blank)
+      |> List.reverse
+      |> List.dropWhile(blank)
+      |> List.reverse
+
+    if List.isEmpty(trimmed) then
+      []
+    else
+      List.append(trimmed, PanelLine { text = "", links = [] })
+
+  let lastRun =
+    if ref.kind == "fn" && Bool.not(List.isEmpty(runs)) then
+      panelLines(lastRunLines(state, ref, runs, shown, keys, width))
+    else
+      []
+
+  let (draftTag, draftLines) = draftOnPage(state, ref)
+  List.flatten(
+    [ section(panelLines([ parts.title + draftTag ]))
+      draftLines
+      section(valuesStyled(parts.source, width))
+      section(lastRun)
+      section(parts.dependencies)
+      section(parts.tests)
+      panelLines(parts.report) ])
+
+
+/// Function shown in the active tab of an unfolded panel, if any.
+let frontRef(state: State): Option<Reference> =
+  match unfoldedTab(state) with
+  | Some(peek) when peek.kind == "fn" && Bool.not(List.isEmpty(peek.modules)) ->
+    Some(Reference { modules = peek.modules, name = peek.name, kind = peek.kind })
+  | _ -> None
+
+
+/// The package item or module in the active tab of the open panel, if any.
+let itemRef(state: State): Option<Reference> =
+  match unfoldedTab(state) with
+  | Some(peek)
+    when List.contains(
+           [ "fn", "type", "val", "value", "trait", "impl", "module", "test" ],
+           peek.kind)
+         && Bool.not(List.isEmpty(peek.modules)) ->
+    Some(panelReference(peek.modules, peek.name, peek.kind))
+  | _ -> None
+
+
+/// Refresh the active item or secret page without changing its scroll position or focus.
+let frontRebuilt(state: State): State =
+  let current = unfoldedTab(state)
+  let ref =
+    match secretInFront(state), current with
+    | Some(_), Some(peek) ->
+      Some(Reference { modules = peek.modules, name = peek.name, kind = peek.kind })
+    | _ -> itemRef(state)
+
+  match ref, current with
+  | Some(ref), Some(was) ->
+    let rebuilt =
+      if ref.kind == "module" then
+        showModule(state, ref.modules)
+      else
+        showItem(state, ref)
+
+    match activeTab(rebuilt) with
+    | Some(now) ->
+      let find = Option.map(was.find, fun f -> panelFindRefreshed(now.lines, f))
+      let page = { now with scroll = was.scroll, find = find }
+      tabUpdated(rebuilt, page)
+    | None -> rebuilt
+  | _ -> state
+
+
+/// Show the item and any selected run's values. Wide panels can also show the
+/// list of recent runs beside the code.
+let showItem(state: State, ref: Reference): State =
+  let existing = tabIndex(state.workspace.tabs, ref.modules, ref.name, ref.kind)
+  let expanded =
+    existing
+    |> Option.andThen(fun i -> List.getAt(state.workspace.tabs, i))
+    |> Option.map(fun tab -> tab.expandedReferences)
+    |> Option.withDefault([])
+
+  let runs = runsOf(state, ref)
+  let shown =
+    valuesRun(state, ref)
+    |> Option.andThen(fun id -> List.findFirst(runs, fun t -> t.id == id))
+    |> Option.map(fun trace -> (trace, runValues(state, ref, trace)))
+
+  let values =
+    match shown with
+    | Some((_, got)) -> got.values
+    | None -> Dict.empty
+
+  let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
+  let cols = panelTextCols(state)
+  let beside = runsBeside(state.workspace.panelWidth, runs, cols)
+  let leftCols = min(46, max(30, cols / 3))
+  let width = if beside then cols - leftCols - 3 else cols
+  let page = itemPageFor(state, ref, values, width)
+  let parts = itemSections(page, item, Some(expanded))
+  let buttons = itemButtons(ref, runs, Option.isSome(shown), parts.testsOutcome)
+  let keys =
+    if beside then
+      "^t older · ^l or esc back to the side"
+    else
+      "^t an older run · esc hides values · ^l every run beside the code"
+
+  let body = itemBody(state, ref, parts, runs, shown, keys, width)
+  let lines =
+    if beside then
+      besideColumns(
+        runsColumn(state, ref, runs, Option.map(shown, fun((t, _)) -> t.id), leftCols),
+        body,
+        leftCols,
+        width)
+    else
+      body
+
+  // Remember the newest run so polling can detect new traces.
+  let styled =
+    lines
+    |> List.map(fun l ->
+      { l with text = String.replaceAll(l.text, Cli.UI.Colors.green, Cli.UI.Colors.purple) })
+
+  panelOpenedAt(
+    { state with messageKind = MessageKind.Succeeded, message = "" },
+    { newPage(ref.modules, ref.name, ref.kind, styled) with
+        runIds = List.map(runs, fun t -> Text.shortIdText(t.id))
+        expandedReferences = expanded
+        footer = if List.isEmpty(buttons) then None else Some(PanelFooter.Buttons(buttons)) },
+    existing)
+
+
+/// Use the collapsed row as the anchor in both directions. The expanded list can be thousands
+/// of rows long, with "Show fewer" at the very end.
+let togglePageSection(state: State, action: String): State =
+  let toggle = pageAction(action)
+  let index(page: Peek): Option<Int64> =
+    List.findFirstIndex(page.lines, fun line ->
+      List.any(line.links, fun link -> link.target == toggle))
+
+  match activeTab(state) with
+  | None -> state
+  | Some(page) ->
+    let sections = page.expandedReferences
+    let closing = List.contains(sections, action)
+    let anchor = if closing then None else index(page)
+    if Bool.not(closing) && Option.isNone(anchor) then
+      state
+    else
+      let expanded =
+        if closing then
+          List.remove(sections, action)
+        else
+          List.prepend(sections, action)
+
+      let next = frontRebuilt(tabUpdated(state, { page with expandedReferences = expanded }))
+      match activeTab(next) with
+      | None -> next
+      | Some(shown) ->
+        let at = if closing then index(shown) else anchor
+        match at with
+        | None -> next
+        | Some(i) ->
+          let body = tabBodyNow(next)
+          let height = max(1, paneContentRows(shown, body))
+          let above = { shown with lines = List.take(shown.lines, i) }
+          let row = List.length(panelRowsAt(above, body.cols))
+          let scroll =
+            if row < page.scroll || row >= page.scroll + height then
+              max(0, row - min(4, height / 3))
+            else if closing then
+              page.scroll
+            else
+              max(page.scroll, row + min(4, height) - height)
+
+          tabUpdated(next, { shown with scroll = scroll })
+
+
+/// Clicking a button performs the same action as its shortcut.
+let pageActionDone(state: State, action: String): State =
+  match action with
+  | "trace" ->
+    match frontRef(state) with
+    | Some(ref) -> runsOpened(state, ref)
+    | None -> state
+  | "tests" -> pageTestsRun(state)
+  | "uses" | "used by" | "other tests" -> togglePageSection(state, action)
+  | _ -> state
+
+
+/// The secret whose page is in front, by its full name.
+let secretInFront(state: State): Option<String> =
+  match unfoldedTab(state) with
+  | Some(peek) when peek.kind == "secret" && Option.isNone(state.workspace.help) ->
+    Some(String.join(List.append(peek.modules, peek.name), "."))
+  | _ -> None
+
+
+/// <fn secretInFront>, when its page has keyboard focus.
+let secretShown(state: State): Option<String> =
+  if rightHasFocus(state) then secretInFront(state) else None
+
+
+/// Above this many declarations, a module's page lists their names instead of their source.
+val moduleSourceMax = 60
+
+
+/// Link to submodules and show this module's declarations with links in the source.
+/// Load each submodule on its own page.
+let moduleLines(branchId: Uuid, path: List<String>): List<PanelLine> =
+  let (submodules, items) =
+    loadItems(branchId, Packages.moduleAt(path)) |> List.partition(fun item -> item.isModule)
+
+  let target(item: BodyItem): Reference =
+    Reference { modules = path, name = item.name, kind = item.kind }
+
+  let submoduleRows =
+    submodules |> List.map(fun m -> panelLabel("  ", m.name, Cli.UI.Colors.dimText("/"), target(m)))
+
+  let names(note: String): List<PanelLine> =
+    let heading = sectionHeading(Text.plural(List.length(items), "declaration")) + note
+    List.concat(
+      panelLines([ heading ]),
+      items
+      |> List.map(fun item ->
+        panelLabel("  " + itemKindGlyph(item.kind) + " ", item.name, "", target(item))))
+
+  let own =
+    if List.length(items) > moduleSourceMax then
+      names("")
+    else if List.isEmpty(items) then
+      []
+    else
+      let ctx =
+        { PrettyPrinter.ProgramTypes.Context.forModule(branchId, path) with linkNames = true }
+
+      let parts =
+        Packages.View.moduleOwnParts(ctx, Packages.Query.loadDeprecationSets(branchId), path)
+
+      match parts with
+      // Deprecated declarations are left out of a module's source.
+      | [] -> names(Cli.UI.Colors.dimText(" · deprecated"))
+      | _ ->
+        let doc = Pretty.join(parts, Pretty.concat(Pretty.hardLine, Pretty.hardLine))
+        // Highlighting must preserve character positions so links still line up.
+        panelDocLines(PrettyPrinter.ProgramTypes.sourceWidth, doc)
+        |> highlightPanelSource
+        |> List.map(fun line ->
+          { line with
+              text = String.replaceAll(line.text, Cli.UI.Colors.green, Cli.UI.Colors.purple) })
+
+  match submoduleRows, own with
+  | [], [] ->
+    let name = String.join(path, ".")
+    panelLines([ $"nothing is declared in {name}" ])
+  | [], _ -> own
+  | _, [] -> List.concat(panelLines([ sectionHeading("modules") ]), submoduleRows)
+  | _, _ ->
+    List.flatten(
+      [ panelLines([ sectionHeading("modules") ]), submoduleRows, panelLines([ "" ]), own ])
+
+
+/// Reuse the module tab when navigating between modules from the tree or a link.
+let moduleOpened(state: State, path: List<String>): State =
+  let name = String.join(path, ".")
+  let isOpen = Option.isSome(tabIndex(state.workspace.tabs, path, name, "module"))
+  match activeTab(state) with
+  | Some(page) when page.kind == "module" && Bool.not(isOpen) ->
+    showModule(panelClosed(state), path)
+  | _ -> showModule(state, path)
+
+
+/// Use the selected row's kind because a type and a function can share a path.
+let treeItemOpened(state: State, row: TreeRow): State =
+  let state = helpClosed(state)
+  match row.kind with
+  | "conflict" ->
+    let opened = browserOpened(state, BrowserSection.Conflicts)
+    match opened.workspace.browser with
+    | Some(page) ->
+      let at = List.findFirstIndex(page.rows, fun r ->
+        let name = String.join(row.path, ".")
+        r.desc == name || String.startsWith(r.desc, name + "  "))
+
+      browserPicked(opened, page, Option.withDefault(at, 0))
+    | None -> state
+  | "removed" -> reviewOpened(state)
+  | "changed-module" -> moduleOpened(state, row.path)
+  | kind ->
+    match List.splitLast(row.path) with
+    | Some((modules, name)) -> showItem(state, panelReference(modules, name, kind))
+    | None -> state
+
+
+/// Open and expand the selected module. If it contains only submodules, just expand
+/// or collapse it because the tree already shows everything in it.
+let treeModuleOpened(state: State, row: TreeRow): State =
+  let hasItems =
+    loadItems(state.branchId, Packages.moduleAt(row.path))
+    |> List.any(fun item -> Bool.not(item.isModule))
+
+  if Bool.not(hasItems) then
+    treeToggled(state)
+  else
+    let expanded = if row.expanded then state else treeToggled(state)
+    moduleOpened(helpClosed(expanded), row.path)
+
+
+/// Show the module's page in the panel.
+let showModule(state: State, path: List<String>): State =
+  let lines = moduleLines(state.branchId, path)
+  let name = String.join(path, ".")
+  match moduleTests(state.branchId, path) with
+  | [] -> showTextIn(state, path, name, "module", lines)
+  | tests ->
+    let outcomes =
+      Packages.Test.lastOutcomes(state.branchId, List.map(tests, fun t -> t.entity.hash))
+
+    let mark =
+      match testsOutcomeOf(outcomes) with
+      | AllPassed -> Cli.UI.Colors.success(" ✓")
+      | SomeFailed(n) -> Cli.UI.Colors.error(" ✗ " + display(n))
+      | NoTests | NotRun -> ""
+
+    let heading = PanelFooter.ModuleTests(sectionHeading("tests") + mark)
+    panelOpened(state, { newPage(path, name, "module", lines) with footer = Some(heading) })

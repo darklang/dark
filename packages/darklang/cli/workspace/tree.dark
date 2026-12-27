@@ -118,15 +118,18 @@ let treeRowsUnder(
       [ row ])
 
 
-/// Reload after expanding a module, folding it or running a command. Keep the selected path
-/// when possible.
+/// Store changes affect package search and the open branch list as well as the tree.
 let treeReloaded(state: State): State =
-  let o = state.onboarding
-  let tree = o.tree
+  treeRebuilt(branchesRefreshed(searchInvalidated(state)))
+
+
+/// Rebuild the visible rows while keeping the selected path when possible.
+let treeRebuilt(state: State): State =
+  let tree = state.workspace.tree
   // A changed module's row and the module in the tree share a path.
   let on = List.getAt(tree.rows, tree.selected) |> Option.map(fun r -> (r.path, r.kind))
   let fresh = freshNames(state.branchId)
-  let lens = if state.ux == Ux.Workspace then o.workspace.lens else Lens.WholeTree
+  let lens = if state.ux == Ux.Workspace then state.workspace.lens else Lens.WholeTree
   let rows =
     match lens with
     | WholeTree ->
@@ -259,13 +262,13 @@ let uncommittedRows(fresh: FreshNames): List<TreeRow> =
         [ heading(""), heading("all packages") ] ])
 
 
-let withTree(state: State, tree: OnboardTree): State =
+let withTree(state: State, tree: PackageTree): State =
   let placed = { tree with top = treeFirst(tree, treeRowsNow(state)) }
-  { state with onboarding = { state.onboarding with tree = placed } }
+  { state with workspace = { state.workspace with tree = placed } }
 
 
 /// Scroll just enough to keep the cursor within the <param rows> visible rows.
-let treeFirst(tree: OnboardTree, rows: Int64): Int64 =
+let treeFirst(tree: PackageTree, rows: Int64): Int64 =
   let shown = max(1, rows)
   let first =
     if tree.selected < tree.top then
@@ -281,14 +284,14 @@ let treeFirst(tree: OnboardTree, rows: Int64): Int64 =
 /// Current height of the left column in rows.
 let treeRowsNow(state: State): Int64 =
   let screen = bodyRegionNow()
-  match onboardingPanes(state, bodyArea(state, screen)) with
+  match paneRegions(state, bodyArea(state, screen)) with
   | Some(tree), _ -> tree.rows
   | None, _ -> max(1, screen.rows - 4)
 
 
 /// Open the module under the cursor, or fold it.
 let treeToggled(state: State): State =
-  let tree = state.onboarding.tree
+  let tree = state.workspace.tree
   match List.getAt(tree.rows, tree.selected) with
   | Some(row) when row.isModule ->
     let key = String.join(row.path, ".")
@@ -297,13 +300,13 @@ let treeToggled(state: State): State =
       tree.toggled |> List.filter(fun k -> k != key && Bool.not(String.startsWith(k, key + ".")))
 
     let toggled = if List.contains(tree.toggled, key) then others else List.append(others, key)
-    treeReloaded(withTree(state, { tree with toggled = toggled }))
+    treeRebuilt(withTree(state, { tree with toggled = toggled }))
   | _ -> state
 
 
 /// Move the tree's cursor by <param by> rows, stopping at its ends.
 let treeMoved(state: State, by: Int64): State =
-  let tree = state.onboarding.tree
+  let tree = state.workspace.tree
   let last = List.length(tree.rows) - 1
   let target = max(0, min(last, tree.selected + by))
   // Skip headings in the direction of travel. Stop if no selectable row remains.
@@ -312,7 +315,7 @@ let treeMoved(state: State, by: Int64): State =
 
 
 /// Parent module row reached by pressing Left from an item or folded module.
-let treeParentRow(tree: OnboardTree): Option<Int64> =
+let treeParentRow(tree: PackageTree): Option<Int64> =
   match List.getAt(tree.rows, tree.selected) with
   | Some(row) ->
     let parent = List.dropLast(row.path)
@@ -326,11 +329,10 @@ let treeParentRow(tree: OnboardTree): Option<Int64> =
 
 /// Open and focus the tree or hide it.
 let treeShown(state: State, pane: Pane): State =
-  let o = state.onboarding
-  let tree = { o.tree with shown = pane == Pane.Open }
-  let next = { state with onboarding = { o with tree = tree } }
+  let tree = { state.workspace.tree with shown = pane == Pane.Open }
+  let next = { state with workspace = { state.workspace with tree = tree } }
   if tree.shown then
-    let loaded = if List.isEmpty(tree.rows) then treeReloaded(next) else next
+    let loaded = if List.isEmpty(tree.rows) then treeRebuilt(next) else next
     focusPane(loaded, PaneFocus.Tree)
   else if treeHasFocus(state) then
     focusPane(next, PaneFocus.Prompt)
@@ -347,8 +349,7 @@ let treeRowOpened(state: State, row: TreeRow): State =
 
 /// Handle keys while the tree has focus. Return None to let typing resume at the prompt.
 let handleTreeKey(state: State, key: Cli.Stdin.Key.Key, keyChar: Option<String>): Option<Step> =
-  let o = state.onboarding
-  let tree = o.tree
+  let tree = state.workspace.tree
   let selected = List.getAt(tree.rows, tree.selected)
   match key with
   | UpArrow -> Some(Step.Continue(treeMoved(state, 0 - 1)))
@@ -375,10 +376,10 @@ let handleTreeKey(state: State, key: Cli.Stdin.Key.Key, keyChar: Option<String>)
     // Insert the full name at the cursor and return focus to the prompt.
     match selected with
     | Some(row) ->
-      let field = Cli.UI.TextField.insert(o.field, String.join(row.path, "."))
+      let field = Cli.UI.TextField.insert(state.prompt.field, String.join(row.path, "."))
       Some(
         Step.Continue(
-          focusPane({ state with onboarding = { o with field = field } }, PaneFocus.Prompt)))
+          focusPane({ state with prompt = { state.prompt with field = field } }, PaneFocus.Prompt)))
     | None -> Some(Step.Continue(state))
   | Escape -> Some(Step.Continue(focusPane(state, PaneFocus.Prompt)))
   | _ ->
@@ -475,11 +476,10 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
 
 
 /// Compute tree and prompt regions for both drawing and mouse input.
-let onboardingPanes(
+let paneRegions(
   state: State,
   region: Cli.UI.Layout.Region)
   : (Option<Cli.UI.Layout.Region> * Cli.UI.Layout.Region) =
-  let o = state.onboarding
   let (treeCols, panelCols) = sideWidths(state, region.cols)
   // Reserve the panel and its divider in both the render and mouse layouts.
   let center(r: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
@@ -487,9 +487,7 @@ let onboardingPanes(
 
   if paneLayout(state, region.cols) == PaneLayout.PanelAbovePrompt then
     (None, dockedPrompt(state, region))
-  else if isExperiment(state) && Bool.not(treeHasFocus(state)) then
-    (None, experimentColumn(state, paneContent(region)))
-  else if Bool.not(o.tree.shown || o.byMenu) then
+  else if Bool.not(state.workspace.tree.shown || state.ux == Ux.Tour) then
     (None, center(paneContent(region)))
   else
     // On narrow screens, the open workspace tree gets half the width.
@@ -497,30 +495,21 @@ let onboardingPanes(
     let rule =
       if treeCols > 0 then
         treeCols
-      else if o.byMenu then
+      else if state.ux == Ux.Tour then
         region.cols * tourPct / 100
       else if narrow then
         region.cols / 2
-      else if isExperiment(state) then
-        // Both tab labels and shortcuts need 28 columns after the inset.
-        let cols = max(1, region.cols)
-
-        let pct =
-          max(treePct, Int64.checkedDivide(3000 + cols - 1, cols) |> Result.withDefault(treePct))
-
-        region.cols * pct / 100
       else
         max(treeMinCols, region.cols * treePct / 100)
 
     let (list, detail, _rule, collapsed0) = paneGeometry(region, rule)
     // Keep the packages column open during search so the search field stays visible.
-    let collapsed = collapsed0 || narrow && Bool.not(treeHasFocus(state) || o.workspace.searching)
+    let collapsed =
+      collapsed0 || narrow && Bool.not(treeHasFocus(state) || state.workspace.searching)
 
     // Give the prompt the available space if both columns cannot fit.
     if collapsed then
       (None, paneContent(region))
-    else if isExperiment(state) then
-      (Some(list), experimentColumn(state, detail))
     else if state.ux == Ux.Workspace then
       // The package header belongs to the sidebar. paneGeometry already inset it one row.
       let inset = columnHeaderRows(state) - 1
@@ -533,7 +522,7 @@ let onboardingPanes(
 /// open or the draft is empty.
 let treeTabText(state: State): Option<String> =
   let fresh = List.length(state.scmStatus.wipNames)
-  if state.onboarding.tree.shown || state.onboarding.byMenu || fresh == 0 then
+  if state.workspace.tree.shown || state.ux == Ux.Tour || fresh == 0 then
     None
   else
     Some(" ‹ packages " + display(fresh) + " · ^p opens ")
@@ -541,14 +530,78 @@ let treeTabText(state: State): Option<String> =
 
 /// Click a module name to open it or its arrow to expand or collapse it.
 let clickTree(state: State, region: Cli.UI.Layout.Region, row: Int64, column: Int64): Step =
-  let tree = state.onboarding.tree
+  let tree = state.workspace.tree
   let index = treeFirst(tree, region.rows) + row
   let focused = focusPane(state, PaneFocus.Tree)
   match List.getAt(tree.rows, index) with
   | Some(found) when Bool.not(isTreeHeading(found)) ->
-    let picked = withTree(focused, { focused.onboarding.tree with selected = index })
+    let picked = withTree(focused, { focused.workspace.tree with selected = index })
     if found.isModule && column < treeIndent(found.depth) + 4 then
       Step.Continue(treeToggled(picked))
     else
       Step.Continue(treeRowOpened(picked, found))
   | _ -> Step.Continue(focused)
+
+
+/// Extend the package column beside the search bar while keeping its rows aligned with the
+/// shared mouse layout.
+let treeBlock(tree: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  // Add a row of padding above the title.
+  Cli.UI.Layout.Region
+    { top = tree.top - 3, left = tree.left - 1, rows = tree.rows + 4, cols = tree.cols + 2 }
+
+
+/// Align the item kind at the right edge of a tree or search row.
+let nameWithKind(name: String, kind: String, cols: Int64): String =
+  let gap = max(1, cols - String.displayWidth(kind) - Cli.Tui.Text.styledWidth(name))
+  name + String.padEnd("", ' ', gap) + Cli.UI.Colors.dimText(kind)
+
+
+let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let workspace = state.workspace
+  // Search results replace the tree and have their own selection.
+  let filtered = columnFiltered(state)
+  let tree =
+    if filtered then
+      { state.workspace.tree with rows = hitTreeRows(state), selected = workspace.hit }
+    else
+      state.workspace.tree
+
+  let focus = Cli.UI.Focus.fromBool(treeHasFocus(state) || filtered)
+  let first = if filtered then hitsFirst(state, region.rows) else treeFirst(tree, region.rows)
+  let title = leftTitle(state)
+  let rows =
+    if filtered && List.isEmpty(tree.rows) then
+      [ Cli.UI.Colors.dimText(if workspace.pending then "   searching…" else "   nothing found") ]
+    else if Bool.not(filtered) && workspace.left == LeftTab.BranchesTab then
+      branchLines(state, region)
+    else if List.isEmpty(tree.rows) then
+      let empty =
+        match state.workspace.lens with
+        | WholeTree -> "no packages"
+        | Changed -> "no changes"
+
+      [ Cli.UI.Colors.dimText(" (" + empty + ")") ]
+    else
+      let cols = (treeBlock(region)).cols - 1
+      tree.rows
+      |> List.drop(first)
+      |> List.take(region.rows)
+      |> List.indexedMap(fun(i, row) ->
+        let line = " " + treeLine(row, first + i == tree.selected, focus)
+        let hint = treeKindWord(row.kind)
+        if Bool.not(filtered) && (row.isModule || isTreeHeading(row) || hint == "") then
+          line
+        else
+          let room = max(4, cols - String.length(hint) - 2)
+          let name = Cli.Tui.Text.clipMarked(line, room)
+          nameWithKind(name, hint, cols))
+
+  let block = columnBlock(state, region)
+  let header =
+    if columnHasSearch(state) then
+      [ "", columnSearchLine(state, block.cols), "", title, "" ]
+    else
+      [ "", title, "" ]
+
+  shadedBlock(block, backgroundShade, List.flatten([ header, rows ]))

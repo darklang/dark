@@ -18,7 +18,7 @@ val reviewTestsKey = "workspace.reviewTests"
 
 
 let paneSizesLoaded(state: State): State =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   let filter =
     if LanguageTools.LocalStore.configGet(reviewTestsKey) == Some("hidden") then
       ReviewFilter.CodeOnly
@@ -42,7 +42,7 @@ let paneSizesLoaded(state: State): State =
 
 
 let paneSizesKept(state: State): State =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   let sizes = PaneSizes { tree = w.treeCols, panel = w.panelCols, review = w.reviewCols }
   match Json.checkedSerialize<PaneSizes>(sizes) with
   | Ok(text) ->
@@ -52,7 +52,7 @@ let paneSizesKept(state: State): State =
 
 
 let reviewFilterKept(state: State): State =
-  let hidden = state.onboarding.workspace.reviewFilter == ReviewFilter.CodeOnly
+  let hidden = state.workspace.reviewFilter == ReviewFilter.CodeOnly
   let _ = LanguageTools.LocalStore.configSet(reviewTestsKey, if hidden then "hidden" else "shown")
   state
 
@@ -60,7 +60,7 @@ let reviewFilterKept(state: State): State =
 /// Clamp for this frame only, so a wider terminal restores the preferred widths.
 /// A full-width or stacked panel covers both dividers.
 let sideWidths(state: State, cols: Int64): (Int64 * Int64) =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   let panel =
     Option.isNone(w.edit) && (panelUp(state) || Option.isSome(w.help) || Option.isSome(w.settings))
 
@@ -72,7 +72,7 @@ let sideWidths(state: State, cols: Int64): (Int64 * Int64) =
   then
     (0, 0)
   else
-    let tree = state.onboarding.tree.shown
+    let tree = state.workspace.tree.shown
     let right =
       if panel then
         let wanted = Option.withDefault(w.panelCols, cols * peekPct / 100)
@@ -92,7 +92,7 @@ let sideWidths(state: State, cols: Int64): (Int64 * Int64) =
 
 /// Each divider's column in the body. None while an overlay covers the panes.
 let dividers(state: State, body: Cli.UI.Layout.Region): List<(Divider * Int64)> =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   if
     Option.isSome(w.browser)
     || Option.isSome(w.dialog)
@@ -156,7 +156,7 @@ let renderDividers(state: State, body: Cli.UI.Layout.Region): List<Cli.UI.Layout
 
 /// Keep the opposite edge fixed. A click without a drag keeps the default percentages.
 let resizePane(state: State, body: Cli.UI.Layout.Region, edge: Divider, column: Int64): State =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   let (left, right) = sideWidths(state, body.cols)
   let x = column + 1 - body.left
   match edge with
@@ -183,7 +183,7 @@ val borderStep = 4
 /// Move the tree's border while the tree has the keyboard or nothing is open on the right, and the
 /// panel's otherwise.
 let borderNudgedIn(state: State, body: Cli.UI.Layout.Region, by: Int64): State =
-  let w = state.onboarding.workspace
+  let w = state.workspace
   let (left, right) = sideWidths(state, body.cols)
   if Option.isSome(w.review) then
     reviewResized(state, body, reviewListCols(state, body) + by)

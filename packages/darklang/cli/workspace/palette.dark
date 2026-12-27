@@ -18,13 +18,7 @@ type PaletteDo =
 
   | Create(FormKind)
 
-  | OpenActions
-
-  | OpenHistory
-
-  | ResumeConsole
-
-  | SetLayout(ScreenLayout)
+  | OpenExperiment
 
 
 type PaletteRow =
@@ -97,10 +91,7 @@ let paletteRows(state: State): List<PaletteRow> =
         "declare one and set its value here; `: Json` or `: Bytes` after the name",
         PaletteDo.Line(
           "secrets set "
-          + (if state.onboarding.workspace.inModule == "" then
-               ""
-             else
-               state.onboarding.workspace.inModule + ".")))
+          + (if state.workspace.inModule == "" then "" else state.workspace.inModule + ".")))
 
       row(
         "search packages",
@@ -152,52 +143,22 @@ let paletteRows(state: State): List<PaletteRow> =
       row("next side panel tab", "^n", "", paletteCtrl(Cli.Stdin.Key.Key.N)) ]
 
   let commands =
-    (classicState(state)).allCommandsCache
+    Registry.allCommands()
     |> List.filter(fun h -> h.name != "experiment")
     |> List.map(fun h -> row(h.name, "", h.description, PaletteDo.Line(h.name + " ")))
 
-  let layout =
-    if isExperiment(state) then
-      [ row("recent commands", "alt+h", "search this session", PaletteDo.OpenHistory)
-        row(
-          "back to the usual layout",
-          "",
-          "leave the experiment",
-          PaletteDo.SetLayout(ScreenLayout.Classic)) ]
-    else
-      [ row(
-          "experiment",
-          "",
-          "try the docked prompt; to be removed",
-          PaletteDo.SetLayout(ScreenLayout.Experiment)) ]
-
+  let experiment = row("experiment", "", "try code in a scratch editor", PaletteDo.OpenExperiment)
   let available =
-    match state.peek with
-    | Some(page) when panelUp(state) && List.any(Option.toList(page.footer), hasTestAction) ->
-      actions
+    match unfoldedTab(state) with
+    | Some(page) when List.any(Option.toList(page.footer), hasTestAction) -> actions
     | _ -> List.filter(actions, fun action -> action.keys != "^y")
 
-  List.flatten([ available, layout, commands ])
+  List.flatten([ available, [ experiment ], commands ])
 
 
 /// Match every query word against the label or detail. Rank label prefixes first, then other
 /// label matches.
 let paletteMatches(state: State, query: String): List<PaletteRow> =
-  if historyPalette(state) then
-    let words = String.split(String.toLowercase(query), " ")
-    state.onboarding.workspace.history
-    |> List.reverse
-    |> List.unique
-    |> List.filter(fun line ->
-      let lower = String.toLowercase(line)
-      List.all(words, fun w -> String.contains(lower, w)))
-    |> List.map(fun line ->
-      PaletteRow { label = line, keys = "", detail = "", action = PaletteDo.Line(line) })
-  else
-    paletteActions(state, query)
-
-
-let paletteActions(state: State, query: String): List<PaletteRow> =
   let q = String.trim(String.toLowercase(query))
   let words = String.split(q, " ") |> List.filter(fun w -> w != "")
   let all = paletteRows(state)
@@ -252,40 +213,18 @@ let paletteActions(state: State, query: String): List<PaletteRow> =
 let paletteOpened(state: State): State =
   withWorkspace(
     state,
-    { state.onboarding.workspace with
-        palette =
-          Some(Palette { mode = PaletteMode.Actions, field = Cli.UI.TextField.empty, at = 0 }) })
-
-
-let historyPalette(state: State): Bool =
-  match state.onboarding.workspace.palette with
-  | Some(p) -> p.mode == PaletteMode.RecentLines
-  | None -> false
-
-
-let historyOpened(state: State): State =
-  let picker = Palette { mode = PaletteMode.RecentLines, field = Cli.UI.TextField.empty, at = 0 }
-  withWorkspace(state, { state.onboarding.workspace with palette = Some(picker) })
+    { state.workspace with palette = Some(Palette { field = Cli.UI.TextField.empty, at = 0 }) })
 
 
 let paletteClosed(state: State): State =
-  withWorkspace(state, { state.onboarding.workspace with palette = None })
+  withWorkspace(state, { state.workspace with palette = None })
 
 
 /// Close the palette before applying <param row>.
 let paletteDone(state: State, row: PaletteRow): Option<Step> =
-  let dismissed = paletteClosed(state)
-  let closed =
-    match row.action with
-    | Line(_) | Run(_) when isExperiment(state) -> experimentConsole(dismissed)
-    | _ -> dismissed
-
+  let closed = paletteClosed(state)
   match row.action with
-  | OpenActions -> Some(Step.Continue(paletteOpened(closed)))
-  | ResumeConsole ->
-    Some(Step.Continue(withWorkspace(closed, { closed.onboarding.workspace with homePick = None })))
-  | OpenHistory -> Some(Step.Continue(historyOpened(closed)))
-  | SetLayout(layout) -> Some(Step.Continue(withLayout(closed, layout)))
+  | OpenExperiment -> Some(Step.Continue(withLayout(closed, ScreenLayout.Experiment)))
   | Browse(section) -> Some(Step.Continue(browserOpened(closed, section)))
   | Create(kind) -> Some(Step.Continue(formStarted(closed, kind)))
   | Press(key, modifiers) ->
@@ -294,30 +233,14 @@ let paletteDone(state: State, row: PaletteRow): Option<Step> =
     | None -> Some(Step.Continue(closed))
   | Run(line) ->
     let typed =
-      { closed with
-          onboarding = { closed.onboarding with field = Cli.UI.TextField.fromText(line) } }
+      { closed with prompt = { closed.prompt with field = Cli.UI.TextField.fromText(line) } }
 
-    handleWorkspaceKeyLayers(
-      typed,
-      Cli.Stdin.Key.Key.Enter,
-      Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false },
-      None)
-  | Line(text) when historyPalette(state) ->
-    let ready = focusPane(helpClosed(settingsClosed(closed)), PaneFocus.Prompt)
-    let o = ready.onboarding
-    Some(
-      Step.Continue(
-        { ready with
-            onboarding =
-              { o with
-                  field = Cli.UI.TextField.fromText(text)
-                  workspace =
-                    { o.workspace with historyAt = 0, completions = [], choosing = false } } }))
+    let enter = Cli.UI.Widget.press(Cli.Stdin.Key.Key.Enter, noModifiers, None)
+    handleWorkspaceContentKey(typed, enter)
   | Line(text) ->
     Some(
       Step.Continue(
-        { closed with
-            onboarding = { closed.onboarding with field = Cli.UI.TextField.fromText(text) } }))
+        { closed with prompt = { closed.prompt with field = Cli.UI.TextField.fromText(text) } }))
 
 
 let handlePaletteKey(
@@ -333,12 +256,9 @@ let handlePaletteKey(
     let at = max(0, min(last, palette.at + by))
     Some(
       Step.Continue(
-        withWorkspace(
-          state,
-          { state.onboarding.workspace with palette = Some({ palette with at = at }) })))
+        withWorkspace(state, { state.workspace with palette = Some({ palette with at = at }) })))
 
   match key with
-  | H when modifiers.alt && historyPalette(state) -> Some(Step.Continue(paletteClosed(state)))
   | K when modifiers.ctrl -> Some(Step.Continue(paletteClosed(state)))
   | Escape -> Some(Step.Continue(paletteClosed(state)))
   | Enter ->
@@ -362,8 +282,7 @@ let handlePaletteKey(
           Step.Continue(
             withWorkspace(
               state,
-              { state.onboarding.workspace with
-                  palette = Some({ palette with field = field, at = 0 }) })))
+              { state.workspace with palette = Some({ palette with field = field, at = 0 }) })))
       | None -> Some(Step.Continue(state))
 
 
@@ -383,10 +302,8 @@ let paletteFirst(palette: Palette, shown: Int64): Int64 =
 
 
 let renderPalette(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  match state.onboarding.workspace.palette with
+  match state.workspace.palette with
   | None -> []
-  | Some(palette) when isExperiment(state) ->
-    renderExperimentPalette(state, paletteArea(state, region), palette)
   | Some(palette) ->
     let box = paletteRegion(region)
     let dim(s: String): String = Cli.UI.Colors.dimText(s)
@@ -438,10 +355,10 @@ let handlePaletteMouse(
   ev: Cli.Stdin.Mouse.Event,
   region: Cli.UI.Layout.Region)
   : Option<Step> =
-  match state.onboarding.workspace.palette with
+  match state.workspace.palette with
   | None -> None
   | Some(palette) ->
-    let box = paletteArea(state, region)
+    let box = paletteRegion(region)
     match ev.button with
     | Left ->
       match cellIn(box, ev) with

@@ -5,6 +5,11 @@
 /// Part of `Darklang.Cli.Workspace`.
 module Darklang.Cli.Workspace
 
+let emptyTour(): TourState =
+  TourState
+    { menu = TourMenu { selected = 0, done = [], loaded = false, topics = [] }, ai = emptyAi() }
+
+
 /// The first step: what the tour is, and how to drive it.
 val tourStart = "start here"
 
@@ -270,15 +275,15 @@ let tourHinted(state: State): State =
   | None -> state
   | Some(line) ->
     let _ = items |> List.map(fun id -> onboardingRecord("hint/" + id))
-    onboardingLogged(state, [ line ])
+    promptLogged(state, [ line ])
 
 
 /// Load saved progress once per session and select the first unfinished item in <param topics>.
 let tourLoaded(state: State, topics: List<String>): State =
-  let o = state.onboarding
+  let tour = state.tour
   let kept =
-    if o.menu.loaded then
-      o.menu.done
+    if tour.menu.loaded then
+      tour.menu.done
     else
       let items = onboardingRecords() |> List.map(fun r -> r.item)
       // the list shows every section, so none of them is new next time
@@ -290,14 +295,14 @@ let tourLoaded(state: State, topics: List<String>): State =
       let _ = unseen |> List.map(fun id -> onboardingRecord(id))
       List.concat(items, unseen)
 
-  let menu = { o.menu with done = kept, loaded = true, topics = topics }
+  let menu = { tour.menu with done = kept, loaded = true, topics = topics }
   let listed = tourListed(menu)
   let first =
     listed
     |> List.findFirst(fun i -> Bool.not(tourIsDone(menu, i)))
     |> Option.withDefault(List.head(listed) |> Option.withDefault(0))
 
-  { state with onboarding = { o with menu = { menu with selected = first } } }
+  { state with tour = { tour with menu = { menu with selected = first } } }
 
 
 /// Are all of <param topic>'s steps done, with no record yet that the section is?
@@ -307,11 +312,11 @@ let tourSectionFinished(menu: TourMenu, topic: String): Bool =
 
 
 /// Mark the selected item complete and select the group's first unfinished item, if any.
-let tourMarked(o: Onboarding): Onboarding =
-  let menu = o.menu
+let tourMarked(tour: TourState): TourState =
+  let menu = tour.menu
   let id = tourIdAt(menu.selected)
   if List.contains(menu.done, id) then
-    o
+    tour
   else
     let topic =
       match List.getAt(tourItems, menu.selected) with
@@ -334,7 +339,7 @@ let tourMarked(o: Onboarding): Onboarding =
       |> List.findFirst(fun i -> Bool.not(tourIsDone(marked, i)))
       |> Option.withDefault(menu.selected)
 
-    { o with menu = { marked with selected = next } }
+    { tour with menu = { marked with selected = next } }
 
 
 /// A menu heading, item or spacer.
@@ -360,8 +365,8 @@ let tourRowOf(menu: TourMenu, index: Int64): Int64 =
 
 
 let renderTourMenu(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
-  let o = state.onboarding
-  let menu = o.menu
+  let tour = state.tour
+  let menu = tour.menu
   let focus = Cli.UI.Focus.fromBool(treeHasFocus(state))
   let lines =
     tourRows(menu)
@@ -398,13 +403,13 @@ let renderTourMenu(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layo
 
 /// Move <param by> items without wrapping.
 let tourMoved(state: State, by: Int64): State =
-  let o = state.onboarding
+  let tour = state.tour
   // Move within the filtered list of topics.
-  let listed = tourListed(o.menu)
-  let at = List.findFirstIndex(listed, fun i -> i == o.menu.selected) |> Option.withDefault(0)
+  let listed = tourListed(tour.menu)
+  let at = List.findFirstIndex(listed, fun i -> i == tour.menu.selected) |> Option.withDefault(0)
   let to = max(0, min(List.length(listed) - 1, at + by))
-  let selected = List.getAt(listed, to) |> Option.withDefault(o.menu.selected)
-  { state with onboarding = { o with menu = { o.menu with selected = selected } } }
+  let selected = List.getAt(listed, to) |> Option.withDefault(tour.menu.selected)
+  { state with tour = { tour with menu = { tour.menu with selected = selected } } }
 
 
 /// Handle menu keys. Enter and Tab return to the prompt with the selected suggestion. Return
@@ -421,13 +426,13 @@ let handleTourKey(state: State, key: Cli.Stdin.Key.Key): Option<Step> =
 
 /// Offer the clicked menu item at the prompt.
 let clickTour(state: State, region: Cli.UI.Layout.Region, row: Int64): Step =
-  let o = state.onboarding
-  let first = Cli.UI.ListView.firstShown(region, tourRowOf(o.menu, o.menu.selected))
-  match List.getAt(tourRows(o.menu), first + row) with
+  let tour = state.tour
+  let first = Cli.UI.ListView.firstShown(region, tourRowOf(tour.menu, tour.menu.selected))
+  match List.getAt(tourRows(tour.menu), first + row) with
   | Some(Step(index)) ->
     Step.Continue(
       focusPane(
-        { state with onboarding = { o with menu = { o.menu with selected = index } } },
+        { state with tour = { tour with menu = { tour.menu with selected = index } } },
         PaneFocus.Prompt))
   | _ -> Step.Continue(state)
 
@@ -437,12 +442,12 @@ let tourHints(state: State): String =
   if treeHasFocus(state) then
     Frame.formatHints(
       [ ("↑↓", "choose"), ("⏎", "take it to the prompt"), ("esc", "the prompt"), ("q⏎", "quit") ])
-  else if tourOnAi(state.onboarding.menu) then
+  else if tourOnAi(state.tour.menu) then
     Frame.formatHints(
-      [ ("⏎", if state.onboarding.ai.running then "wait for it" else "ask the agent")
+      [ ("⏎", if state.tour.ai.running then "wait for it" else "ask the agent")
         ("tab", "take the suggestion")
         ("↑↓", "choose what's next")
-        ("esc", if state.onboarding.ai.running then "stop it" else "leave the tour")
+        ("esc", if state.tour.ai.running then "stop it" else "leave the tour")
         ("q⏎", "quit") ])
   else
     Frame.formatHints(

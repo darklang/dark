@@ -3,28 +3,37 @@ module Darklang.Cli.Workspace
 // Ctrl+B opens the branch list. Click or press Enter to switch branches, or use Ctrl+P to
 // return to packages.
 
-/// Append a new-branch action after the available branches.
-let branchListRows(state: State): List<BranchChoice> =
-  List.append(
-    branchChoices(state.branchId),
-    BranchChoice { id = state.branchId, name = "+ new branch", detail = "new" })
+/// Refresh an open list, preserving the selection by identity when rows move.
+let branchesRefreshed(state: State): State =
+  let w = state.workspace
+  if w.left != LeftTab.BranchesTab then
+    state
+  else
+    let rows = branchChoices(state.branchId)
+    let at =
+      match List.getAt(w.branches, w.branchAt) with
+      | Some(old) when old.detail == "new" -> List.length(rows) - 1
+      | selected ->
+        let id =
+          selected
+          |> Option.map(fun b -> b.id)
+          |> Option.withDefault(state.branchId)
+
+        List.findFirstIndex(rows, fun b -> b.id == id && b.detail != "new") |> Option.withDefault(0)
+
+    withWorkspace(state, { w with branches = rows, branchAt = at })
 
 
 /// Focus the branch list and select the current branch.
 let branchesOpened(state: State): State =
-  let at =
-    branchChoices(state.branchId)
-    |> List.findFirstIndex(fun b -> b.id == state.branchId)
-    |> Option.withDefault(0)
-
   let workspace =
-    { state.onboarding.workspace with left = LeftTab.BranchesTab, branchAt = at, searching = false }
+    { state.workspace with left = LeftTab.BranchesTab, branches = [], searching = false }
 
-  treeShown(withWorkspace(state, workspace), Pane.Open)
+  treeShown(branchesRefreshed(withWorkspace(state, workspace)), Pane.Open)
 
 
 let branchesToggled(state: State): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   if workspace.left == LeftTab.BranchesTab && treeHasFocus(state) then
     focusPane(withWorkspace(state, { workspace with left = LeftTab.PackagesTab }), PaneFocus.Prompt)
   else
@@ -33,31 +42,33 @@ let branchesToggled(state: State): State =
 
 /// Return focus to the package tree.
 let packagesOpened(state: State): State =
-  let workspace = { state.onboarding.workspace with left = LeftTab.PackagesTab, searching = false }
+  let workspace = { state.workspace with left = LeftTab.PackagesTab, searching = false }
   treeShown(withWorkspace(state, workspace), Pane.Open)
 
 
 /// Switch to the branch at <param at>. The last row starts a switch -c command at the prompt.
 let branchTaken(state: State, at: Int64): State =
-  let rows = branchListRows(state)
-  match List.getAt(rows, at) with
+  let w = state.workspace
+  match List.getAt(w.branches, at) with
   | Some(choice) when choice.detail == "new" ->
     let away = focusPane(state, PaneFocus.Prompt)
-    { away with
-        onboarding = { away.onboarding with field = Cli.UI.TextField.fromText("switch -c ") } }
+    { away with prompt = { away.prompt with field = Cli.UI.TextField.fromText("switch -c ") } }
   | Some(choice) when choice.id == state.branchId -> state
   | Some(choice) ->
-    // The header already identifies the active branch.
-    let switched = branchSwitched(state, choice.id, choice.name)
-    let moved = { switched with message = "" }
-    let reloaded = treeReloaded(frontRebuilt(moved))
-    withWorkspace(reloaded, { reloaded.onboarding.workspace with branchAt = at })
+    // A branch may have disappeared since the displayed snapshot was loaded.
+    let fresh = branchesRefreshed(withWorkspace(state, { w with branchAt = at }))
+    let rows = fresh.workspace
+    match List.getAt(rows.branches, rows.branchAt) with
+    | Some(current) when current.id == choice.id ->
+      let switched = branchSwitched(fresh, current.id, current.name)
+      treeRebuilt(frontRebuilt({ switched with message = "" }))
+    | _ -> showNotice(fresh, "That branch is gone.", MessageKind.Refused)
   | None -> state
 
 
 let branchMoved(state: State, by: Int64): State =
-  let w = state.onboarding.workspace
-  let last = List.length(branchListRows(state)) - 1
+  let w = state.workspace
+  let last = List.length(w.branches) - 1
   withWorkspace(state, { w with branchAt = max(0, min(last, w.branchAt + by)) })
 
 
@@ -71,21 +82,21 @@ let handleBranchesKey(state: State, key: Cli.Stdin.Key.Key): Option<Step> =
   | M -> Some(Step.Continue(branchAsk(state, BranchOperation.Merge)))
   | R -> Some(Step.Continue(branchAsk(state, BranchOperation.Rebase)))
   | X | Delete -> Some(Step.Continue(branchAsk(state, BranchOperation.Archive)))
-  | Enter -> Some(Step.Continue(branchTaken(state, state.onboarding.workspace.branchAt)))
+  | Enter -> Some(Step.Continue(branchTaken(state, state.workspace.branchAt)))
   | Escape | Tab -> Some(Step.Continue(focusPane(state, PaneFocus.Prompt)))
   | _ -> None
 
 
 let branchFirst(state: State, rows: Int64): Int64 =
-  max(0, state.onboarding.workspace.branchAt - rows + 1)
+  max(0, state.workspace.branchAt - rows + 1)
 
 
 /// Mark the current branch with ●. Highlight the selection while the list has focus.
 let branchLines(state: State, region: Cli.UI.Layout.Region): List<String> =
   let first = branchFirst(state, region.rows)
-  let selected = state.onboarding.workspace.branchAt - first
+  let selected = state.workspace.branchAt - first
   let focused = treeHasFocus(state)
-  branchListRows(state)
+  state.workspace.branches
   |> List.drop(first)
   |> List.take(region.rows)
   |> List.indexedMap(fun(i, b) ->
@@ -120,9 +131,9 @@ let leftTitle(state: State): String =
 
     word + " " + Frame.keyChip(key)
 
-  let onBranches = state.onboarding.workspace.left == LeftTab.BranchesTab
+  let onBranches = state.workspace.left == LeftTab.BranchesTab
   let label =
-    match state.onboarding.workspace.lens with
+    match state.workspace.lens with
     | WholeTree -> "packages"
     | Changed -> "changed "
 
@@ -140,10 +151,10 @@ let leftTabClicked(state: State, column: Int64): State =
     state
 
 
-/// Main and every open branch; this list is deliberately not Home's capped summary.
+/// Main, the open branches in name order, and the action to create a branch.
 let branchChoices(current: Uuid): List<BranchChoice> =
   let choice(id: Uuid, name: String): BranchChoice =
-    BranchChoice { id = id, name = name, detail = if id == current then "current" else "" }
+    BranchChoice { id = id, name = name, detail = "" }
 
   let others =
     SCM.Branch.list()
@@ -151,7 +162,9 @@ let branchChoices(current: Uuid): List<BranchChoice> =
     |> List.sortBy(fun b -> String.toLowercase(b.name))
     |> List.map(fun b -> choice(b.id, b.name))
 
-  List.prepend(others, choice(SCM.Branch.mainBranchId, SCM.Branch.mainBranchName))
+  let main = choice(SCM.Branch.mainBranchId, SCM.Branch.mainBranchName)
+  let create = BranchChoice { id = current, name = "+ new branch", detail = "new" }
+  List.append(List.prepend(others, main), create)
 
 
 /// Move the window to branch <param id>: the process overlay first, then the SCM picture.

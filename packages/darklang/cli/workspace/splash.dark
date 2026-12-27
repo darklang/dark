@@ -113,14 +113,14 @@ type SplashRow =
 
 /// Show the splash screen only when the workspace is empty and no overlay is open.
 let splashShown(state: State): Bool =
-  let o = state.onboarding
-  let w = o.workspace
+  let prompt = state.prompt
+  let w = state.workspace
   state.ux == Ux.Workspace
   && Bool.not(isExperiment(state))
   && Bool.not(panelUp(state))
-  && List.isEmpty(o.log)
-  && o.field.text == ""
-  && o.confirm == ""
+  && List.isEmpty(prompt.log)
+  && prompt.field.text == ""
+  && prompt.confirm == ""
   && List.isEmpty(w.completions)
   && Bool.not(w.searching)
   && Option.isNone(w.help)
@@ -135,14 +135,14 @@ let splashShown(state: State): Bool =
 /// Move the selection and wrap at either end of the list.
 let splashMoved(state: State, by: Int64): State =
   let count = List.length(splashItems)
-  let next = state.onboarding.workspace.splashPick + by
+  let next = state.workspace.splashPick + by
   let pick = Int64.checkedMod(next, count) |> Result.withDefault(0)
-  withWorkspace(state, { state.onboarding.workspace with splashPick = pick })
+  withWorkspace(state, { state.workspace with splashPick = pick })
 
 
 /// The selected command.
 let splashLine(state: State): String =
-  match List.getAt(splashItems, state.onboarding.workspace.splashPick) with
+  match List.getAt(splashItems, state.workspace.splashPick) with
   | Some((line, _)) -> line
   | None -> "tour"
 
@@ -169,7 +169,7 @@ let splashRows(state: State, inner: Cli.UI.Layout.Region, promptRow: Int64): Lis
   if Bool.not(splashShown(state)) || width < 20 then
     []
   else
-    let pick = state.onboarding.workspace.splashPick
+    let pick = state.workspace.splashPick
     let listLeft = (cols - width) / 2
     let centred(text: String): (String * Int64 * Option<Int64>) =
       (text, max(0, (cols - Cli.Tui.Text.styledWidth(text)) / 2), None)

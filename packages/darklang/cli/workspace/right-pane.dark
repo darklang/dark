@@ -155,3 +155,211 @@ let renderRightPane(
 /// Review and History select a single page from a list instead of opening tabs.
 let renderDetailPane(page: Peek, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   renderRightPane(page, region, None, Cli.UI.Colors.dimText(paneFindHint(page)))
+
+
+/// An escape sequence as the wrap reads one: the escape character, then everything up to and
+/// including the first letter, or to the end of the text if no letter comes.
+val handleEscape = Regex.ofPattern("\e\\P{L}*(\\p{L})?")
+
+
+/// Split <param styled> after <param n> visible characters and return both parts
+/// along with the last color before the split. Escape sequences stay whole and do not count.
+let splitStyled(styled: String, n: Int64): (String * String * String) =
+  let escapes =
+    match Regex.scan(styled, handleEscape, Regex.Limit.All, Regex.Collect.Matches) with
+    | Ok((_, matches)) -> matches
+    | Error(_) -> []
+
+  // (where the cut is, once found; visible characters so far; where the last escape ended; the
+  // last complete escape)
+  let (found, seen, at, (colorFrom, colorTo)) =
+    escapes
+    |> List.fold((None, 0, 0, (0, 0)), fun((found, seen, at, last), m) ->
+      match found with
+      | Some(_) -> (found, seen, at, last)
+      | None ->
+        let visible = m.range.start - at
+        if seen + visible >= n then
+          (Some(at + n - seen), seen, at, last)
+        else
+          let complete =
+            match m.captures with
+            | [Some(_)] -> (m.range.start, m.range.end)
+            | _ -> last
+
+          (None, seen + visible, m.range.end, complete))
+
+  let cut =
+    match found with
+    | Some(c) -> c
+    | None -> min(String.length(styled), at + n - seen)
+
+  let color = String.slice(styled, colorFrom, colorTo) |> Result.withDefault("")
+  (String.first(styled, cut), String.dropFirst(styled, cut), color)
+
+
+/// On a two-column help row, align continuations under the second column.
+let wrapHanging(line: String, cols: Int64): List<(String * Int64)> =
+  let plain = Cli.Tui.Text.stripSgr(line)
+  let trimmed = String.trimStart(plain)
+  let indent = String.length(plain) - String.length(trimmed)
+  let hang =
+    match String.indexOf(trimmed, "  ") with
+    | Some(i) ->
+      let after = String.dropFirst(trimmed, i)
+      let gap = String.length(after) - String.length(String.trimStart(after))
+      let at = indent + i + gap
+      if at < cols / 2 then Some(at) else None
+    | None -> None
+
+  wrapLineUnder(line, cols, hang)
+
+
+/// The offset converts a character index in a wrapped row back to the original line.
+/// Continuation indentation and skipped spaces are accounted for by the remaining length.
+let wrapLineUnder(line: String, cols: Int64, hang: Option<Int64>): List<(String * Int64)> =
+  let plain = Cli.Tui.Text.stripSgr(line)
+  if String.displayWidth(plain) <= cols then
+    [ (line, 0) ]
+  else
+    let trimmed = String.trimStart(plain)
+    let indent = String.length(plain) - String.length(trimmed)
+    let spaces = String.padStart("", ' ', indent)
+    let matchArm = String.startsWith(trimmed, "| ")
+    let markedName =
+      String.endsWith(String.first(trimmed, 2), " ")
+      && List.contains(
+        [ "✓"
+          "✗"
+          "·"
+          "○"
+          Glyphs.fn
+          Glyphs.type_
+          Glyphs.value
+          Glyphs.trait_
+          Glyphs.impl_
+          Glyphs.test
+          Glyphs.secret ],
+        String.first(trimmed, 1))
+
+    let prefix =
+      if Option.isSome(hang) then
+        String.padStart("", ' ', Option.withDefault(hang, 0))
+      else if String.startsWith(trimmed, "///") then
+        spaces + Cli.UI.Colors.colorize(SyntaxHighlighting.comment, "/// ")
+      else
+        spaces + "  "
+
+    let prefixCols = String.length(Cli.Tui.Text.stripSgr(prefix))
+    if cols <= prefixCols + 8 then
+      [ (Cli.Tui.Text.clipMarked(line, cols), 0) ]
+    else
+      let rec(text: String, first: Bool, guard: Int64): List<(String * Int64)> =
+        let shown = Cli.Tui.Text.stripSgr(text)
+        let offset = String.length(plain) - String.length(shown)
+        if String.displayWidth(shown) <= cols || guard <= 0 then
+          [ (text, offset) ]
+        else
+          // Keep a test status or dependency icon with the first part of the name.
+          let start =
+            if Bool.not(first) then
+              prefixCols + 1
+            else if markedName then
+              indent + 3
+            else
+              indent + 1
+
+          // Convert the column limit to a character offset for splitStyled and links.
+          let edge = Cli.Tui.Text.indexAtColumn(shown, cols)
+          let fits = String.first(shown, edge + 1)
+          let spaceAt =
+            // Prefer a break after the arrow in a long match arm.
+            let arrow = if first && matchArm then String.indexOf(fits, " -> ") else None
+            match arrow with
+            | Some(at) -> Some(at + 3)
+            | None ->
+              String.lastIndexOf(fits, " ")
+              |> Option.andThen(fun i -> if i >= start then Some(i) else None)
+
+          // Keep a final word or interpolation with the word before it when both fit.
+          let cut =
+            match spaceAt with
+            | None when markedName ->
+              match String.lastIndexOf(String.first(shown, edge), ".") with
+              | Some(dot) when dot >= start -> dot + 1
+              | _ -> edge
+            | Some(at) when matchArm && Bool.not(first) ->
+              let tail = String.dropFirst(shown, at + 1)
+              match String.lastIndexOf(String.first(shown, at), " ") with
+              | Some(prev)
+                when prev >= start
+                     && String.displayWidth(String.dropFirst(shown, prev + 1)) + prefixCols <= cols
+                     && Bool.not(String.contains(tail, " ")) ->
+                prev
+              | _ -> at
+            | _ -> Option.withDefault(spaceAt, edge)
+
+          let (head, tail, color) = splitStyled(text, cut)
+          // Skip the space at the line break.
+          let rest =
+            if Option.isNone(spaceAt) then
+              tail
+            else if String.startsWith(tail, " ") then
+              String.dropFirst(tail, 1)
+            else
+              let (_space, after, _c) = splitStyled(tail, 1)
+              after
+
+          List.prepend(
+            rec(prefix + color + rest, false, guard - 1),
+            (head + Cli.UI.Colors.reset, offset))
+
+      rec(line, true, 50)
+
+
+/// Reserve one column on the left and two on the right.
+let panelLineWidth(cols: Int64): Int64 =
+  max(20, cols - 3)
+
+
+/// The rows one line of a page wraps to at <param cols>, each with its offset into the line.
+let panelLineRows(kind: String, width: Int64, line: PanelLine): List<(String * Int64)> =
+  let cols = panelLineWidth(width)
+  if Cli.Tui.Text.styledWidth(line.text) <= cols then
+    [ (line.text, 0) ]
+  else if kind == "help" then
+    wrapHanging(line.text, cols)
+  else
+    wrapLineUnder(line.text, cols, None)
+
+
+let panelRowsAt(peek: Peek, width: Int64): List<String> =
+  peek.lines
+  |> listFlatMap(fun line -> panelLineRows(peek.kind, width, line) |> List.map(Tuple2.first))
+
+
+/// Stop once we have enough rows for drawing or locating the clicked link.
+let panelRowsThrough(
+  peek: Peek,
+  width: Int64,
+  want: Int64,
+  project: (Int64, PanelLine, String, Int64) -> 'a)
+  : List<'a> =
+  let take(lines: List<PanelLine>, i: Int64, taken: List<List<'a>>, count: Int64): List<'a> =
+    match lines with
+    | [line, ...rest] when count < want ->
+      let rows =
+        panelLineRows(peek.kind, width, line)
+        |> List.map(fun((text, offset)) -> project(i, line, text, offset))
+
+      take(rest, i + 1, List.prepend(taken, rows), count + List.length(rows))
+    | _ ->
+      taken
+      |> List.reverse
+      |> List.flatten
+
+  take(peek.lines, 0, [], 0)
+
+
+let panelRowsUpTo(peek: Peek, width: Int64, want: Int64): List<String> =
+  panelRowsThrough(peek, width, want, fun(_i, _line, text, _offset) -> text)

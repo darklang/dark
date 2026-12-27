@@ -1,0 +1,156 @@
+/// Collect and run tests from an item or module page and handle results for pages and review.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Search also matches paths without an owner. Check the full path to exclude other owners.
+let moduleTests(
+  branchId: Uuid,
+  path: List<String>)
+  : List<
+  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>> =
+  match path with
+  | [] -> []
+  | [owner, ...modules] ->
+    let depth = List.length(modules)
+    Packages.Test.liveTests(branchId, path, "")
+    |> List.filter(fun t ->
+      t.location.owner == owner && List.take(t.location.modules, depth) == modules)
+
+
+let pageTests(
+  branchId: Uuid,
+  ref: Reference)
+  : List<
+  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>> =
+  if ref.kind == "module" then
+    moduleTests(branchId, ref.modules)
+  else
+    let results = Packages.Query.searchExactMatch(branchId, ref.modules, ref.name)
+    let dependents = itemDependents(branchId, ref.kind, results)
+    let (tests, _) = itemTests(branchId, ref.kind, results, dependents)
+    tests
+    |> List.filterMap(fun((hash, loc, _)) ->
+      LanguageTools.PackageManager.Test.get(hash)
+      |> Option.map(fun test ->
+        LanguageTools.ProgramTypes.LocatedItem { location = loc, entity = test }))
+
+
+let hasTestAction(footer: PanelFooter): Bool =
+  match footer with
+  | ModuleTests(_) -> true
+  | Buttons(buttons) -> List.any(buttons, fun b -> b.action == Some("tests"))
+
+
+/// Milliseconds between the spinner's frames.
+val testsTickMs = 120
+
+
+/// Spinner frames between the workspace's other periodic checks.
+val testsTicksPerRefresh = 8
+
+
+val spinnerFrames = [ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" ]
+
+
+/// `⠹ running 124 tests · 3s`. The seconds appear after the first one.
+let testRunText(run: TestRun, now: Int64): String =
+  let index = Int64.checkedMod(run.ticks, List.length(spinnerFrames)) |> Result.withDefault(0)
+  let frame = List.getAt(spinnerFrames, index) |> Option.withDefault("")
+  let seconds = (now - run.started) / 1000
+  let elapsed = if seconds > 0 then $" · {display(seconds)}s" else ""
+  $"{frame} running {Text.plural(run.tests, "test")}{elapsed}"
+
+
+/// Refresh the tab that started the run if it's still open. Keep the current tab in front.
+let testedPageRebuilt(state: State, ref: Reference): State =
+  let w = state.workspace
+  match tabIndex(w.tabs, ref.modules, ref.name, ref.kind) with
+  | None -> state
+  | Some(at) ->
+    // A run can finish while another tab, a folded panel or the tour is in front.
+    let selected = tabShown({ state with ux = Ux.Workspace }, w.tabs, at)
+    let rebuilt = frontRebuilt(selected)
+    { state with workspace = { w with tabs = rebuilt.workspace.tabs } }
+
+
+/// Update the page or review that started the run and show the totals in the footer.
+let testRunFinished(state: State, startedFrom: TestsFor, run: Packages.Test.Counts): State =
+  let (kind, message) =
+    if run.failed > 0 then
+      let total = Text.plural(run.passed + run.failed, "test")
+      (MessageKind.Failed, display(run.failed) + " of " + total + " failed")
+    else if run.passed == 0 then
+      (MessageKind.Refused, "no test cases ran")
+    else
+      (MessageKind.Succeeded, Text.plural(run.passed, "test") + " passed")
+
+  let updated =
+    match startedFrom with
+    | ItemPageTests(ref) -> testedPageRebuilt(state, ref)
+    | ReviewTests(names, draftIds) -> reviewTestsFinished(state, names, draftIds, run)
+
+  { updated with messageKind = kind, message = message }
+
+
+let testsTick(state: State): State =
+  match state.testRun with
+  | None -> state
+  | Some(run) ->
+    let ended = { state with testRun = None }
+    match backgroundResult(run.handle) with
+    | Finished(counts) ->
+      if run.branchId == state.branchId then
+        testRunFinished(ended, run.startedFrom, counts)
+      else
+        ended
+    | Stopped ->
+      if run.branchId != state.branchId then
+        ended
+      else
+        { ended with
+            messageKind = MessageKind.Failed
+            message = "the tests stopped before they finished" }
+    | Running -> { state with testRun = Some({ run with ticks = run.ticks + 1 }) }
+
+
+/// Ignore repeated shortcuts while a test run is in progress.
+let testsStarted(
+  state: State,
+  startedFrom: TestsFor,
+  selected:
+    List<
+      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
+  : State =
+  if Option.isSome(state.testRun) then
+    state
+  else
+    let branchId = state.branchId
+    let run =
+      TestRun
+        { handle = Exec.spawn(fun () -> runWorkspaceTests(branchId, selected))
+          branchId = branchId
+          startedFrom = startedFrom
+          tests = List.length(selected)
+          started = DateTime.__monotonicMilliseconds()
+          ticks = 0 }
+
+    { state with testRun = Some(run) }
+
+
+/// Resolve the current declarations again so an edit since opening the tab cannot run stale code.
+let pageTestsRun(state: State): State =
+  match itemRef(state), state.testRun with
+  | None, _ -> state
+  | _, Some(_) -> state
+  | Some(ref), None ->
+    match pageTests(state.branchId, ref) with
+    | [] ->
+      let message =
+        match ref.kind with
+        | "module" -> "no tests in " + ref.name
+        | "test" -> "test is no longer available"
+        | _ -> "no dedicated tests found for " + ref.name
+
+      { state with messageKind = MessageKind.Refused, message = message }
+    | selected -> testsStarted(state, TestsFor.ItemPageTests(ref), selected)

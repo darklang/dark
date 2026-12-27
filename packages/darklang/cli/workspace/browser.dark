@@ -134,7 +134,7 @@ let browserDetailed(state: State, page: BrowserPage): BrowserPage =
 
 
 let withBrowser(state: State, page: BrowserPage): State =
-  withWorkspace(state, { state.onboarding.workspace with browser = Some(page) })
+  withWorkspace(state, { state.workspace with browser = Some(page) })
 
 
 let browserPicked(state: State, page: BrowserPage, at: Int64): State =
@@ -278,14 +278,14 @@ let browserOpened(state: State, section: BrowserSection): State =
 
 /// Recent traces, filtered to the runs that failed.
 let failedRunsOpened(state: State): State =
-  match (browserOpened(state, BrowserSection.Traces)).onboarding.workspace.browser with
+  match (browserOpened(state, BrowserSection.Traces)).workspace.browser with
   | Some(page) ->
     browserPicked(state, browserFiltered(page, Some(Cli.UI.TextField.fromText("✗"))), 0)
   | None -> state
 
 
 let browserClosed(state: State): State =
-  withWorkspace(state, { state.onboarding.workspace with browser = None })
+  withWorkspace(state, { state.workspace with browser = None })
 
 
 let browserReloaded(state: State, page: BrowserPage): State =
@@ -304,7 +304,7 @@ let browserReloaded(state: State, page: BrowserPage): State =
 
 
 let watchingProcesses(state: State): Bool =
-  match state.onboarding.workspace.browser with
+  match state.workspace.browser with
   | Some(page) -> page.section == BrowserSection.Processes
   | None -> false
 
@@ -351,7 +351,7 @@ let browserWindow(page: BrowserPage, detail: Cli.UI.Layout.Region): (List<String
 let browserScrolled(state: State, page: BrowserPage, by: Int64): State =
   let (w, h) = Terminal.getSize()
   let (_list, detail) =
-    browserLayout(page.section, onboardingRegion(Cli.Tui.Size { width = w, height = h }))
+    browserLayout(page.section, screenRegion(Cli.Tui.Size { width = w, height = h }))
 
   match page.commit with
   | Some(view) ->
@@ -507,10 +507,7 @@ let browserHints(page: BrowserPage): String =
 
 let browserReview(state: State): State =
   let closed = browserClosed(state)
-  if Option.isSome(closed.onboarding.workspace.review) then
-    closed
-  else
-    reviewOpened(closed)
+  if Option.isSome(closed.workspace.review) then closed else reviewOpened(closed)
 
 
 let handleBrowserNavigation(
@@ -565,18 +562,7 @@ let handleBrowserNavigation(
           let field = Option.withDefault(page.query, Cli.UI.TextField.empty)
           withBrowser(state, { page with filtering = true, query = Some(field) })
         | Some("R") -> browserReloaded(state, page)
-        | Some(k)
-          when page.section == BrowserSection.Conflicts && List.contains([ "o", "t", "a" ], k) ->
-          match item with
-          | Some(row) ->
-            let choice =
-              match k with
-              | "o" -> ConflictChoice.KeepOurs
-              | "t" -> ConflictChoice.KeepTheirs
-              | _ -> ConflictChoice.Acknowledge
-
-            askDialog(state, Dialog.Resolve(row.name, row.desc, choice))
-          | None -> state
+        | Some(k) when page.section == BrowserSection.Conflicts -> conflictKey(state, item, k)
         | _ -> state
 
 

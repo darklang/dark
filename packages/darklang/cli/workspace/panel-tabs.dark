@@ -1,0 +1,372 @@
+/// Open, switch and close tabs. Draw the panel and handle clicks and scrolling inside it.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// The tour leaves the workspace tabs in place but has no active page of its own.
+let activeTab(state: State): Option<Peek> =
+  match state.ux with
+  | Tour -> None
+  | Workspace -> List.getAt(state.workspace.tabs, state.workspace.tabAt)
+
+
+let unfoldedTab(state: State): Option<Peek> =
+  if state.workspace.folded then None else activeTab(state)
+
+
+/// Update the selected page without changing focus, tab order or panel visibility.
+let tabUpdated(state: State, page: Peek): State =
+  let w = state.workspace
+  match List.setAt(w.tabs, w.tabAt, page) with
+  | Ok(tabs) -> { state with workspace = { w with tabs = tabs } }
+  | Error(_) -> state
+
+
+/// Show tab <param at>, clearing the panel if the list is empty.
+let tabShown(state: State, tabs: List<Peek>, at: Int64): State =
+  let index = max(0, min(List.length(tabs) - 1, at))
+  withWorkspace(state, { state.workspace with tabs = tabs, tabAt = index, folded = false })
+
+
+let tabIndex(tabs: List<Peek>, modules: List<String>, name: String, kind: String): Option<Int64> =
+  List.findFirstIndex(tabs, fun t -> t.modules == modules && t.name == name && t.kind == kind)
+
+
+/// Replace the matching tab or open a new one and bring it to the front.
+let panelOpened(state: State, peek: Peek): State =
+  let at = tabIndex(state.workspace.tabs, peek.modules, peek.name, peek.kind)
+  panelOpenedAt(state, peek, at)
+
+
+/// Item pages already looked up the tab to restore its expanded sections.
+let panelOpenedAt(state: State, peek: Peek, existing: Option<Int64>): State =
+  let tabs = state.workspace.tabs
+  match existing with
+  | Some(at) -> tabUpdated(tabShown(state, tabs, at), peek)
+  | None -> tabShown(state, List.append(tabs, peek), List.length(tabs))
+
+
+/// Keep the same page when a background tab closes. Closing the active one selects its
+/// next neighbor, or its previous neighbor when the last tab closes.
+let tabClosed(state: State, at: Int64): State =
+  let w = state.workspace
+  match List.removeAt(w.tabs, at) with
+  | Ok(tabs) -> tabShown(state, tabs, if at < w.tabAt then w.tabAt - 1 else w.tabAt)
+  | Error(_) -> state
+
+
+let panelClosed(state: State): State =
+  tabClosed(state, state.workspace.tabAt)
+
+
+/// Cycle through tabs in either direction.
+let tabStepped(state: State, by: Int64): State =
+  let tabs = state.workspace.tabs
+  let count = List.length(tabs)
+  if count < 2 then
+    state
+  else
+    let to = state.workspace.tabAt + by
+    tabShown(
+      state,
+      tabs,
+      if to >= count then
+        0
+      else if to < 0 then
+        count - 1
+      else
+        to)
+
+
+/// Open a scrollable text page titled <param name>.
+let showText(state: State, name: String, kind: String, lines: List<String>): State =
+  showTextIn(state, [], name, kind, panelLines(lines))
+
+
+let showTextIn(
+  state: State,
+  modules: List<String>,
+  name: String,
+  kind: String,
+  lines: List<PanelLine>)
+  : State =
+  panelOpened(state, newPage(modules, name, kind, lines))
+
+
+/// Tab shortcuts shown when space permits.
+val tabKeys = "shift+←→ tabs · ^w close"
+
+
+/// Column positions include the spaces on either side of the close button.
+type TabSlot =
+  { index: Int64
+    name: String
+    icon: String
+    start: Int64
+    end_: Int64 }
+
+
+type TabWindow =
+  { tabs: List<TabSlot>
+    offset: Int64
+    limit: Int64
+    left: Int64
+    right: Int64 }
+
+
+/// Lay out one continuous strip. Drawing and mouse clicks share the same clipped window.
+let tabWindow(state: State, cols: Int64): TabWindow =
+  let workspace = state.workspace
+  let (slots, next, _) =
+    state.workspace.tabs
+    |> List.fold(([], 0, 0), fun((slots, start, i), tab) ->
+      let icon = if Option.isSome(Glyphs.ofKind(tab.kind)) then itemKindGlyph(tab.kind) else ""
+      let end_ = start + String.displayWidth(tab.name) + (if icon == "" then 4 else 6)
+      let slot = TabSlot { index = i, name = tab.name, icon = icon, start = start, end_ = end_ }
+      (List.prepend(slots, slot), end_ + 1, i + 1))
+
+  let total = max(0, next - 1)
+  let room = tabHeaderWidth(cols)
+  let edge = if total > room && room > 2 then 1 else 0
+  let width = room - 2 * edge
+  let limit = max(0, total - width)
+  let tabs = List.reverse(slots)
+  let wanted =
+    match List.getAt(tabs, workspace.tabAt) with
+    | Some(tab) -> tab.start - max(0, width - (tab.end_ - tab.start)) / 2
+    | None -> 0
+
+  let offset = max(0, min(limit, wanted))
+  let left = tabHeaderInset + (if offset > 0 then edge else 0)
+  let right = tabHeaderInset + room - edge
+  let shift = left - offset
+  let visible =
+    tabs
+    |> List.filter(fun t -> t.end_ > offset && t.start + shift < right)
+    |> List.map(fun t -> { t with start = t.start + shift, end_ = t.end_ + shift })
+
+  TabWindow { tabs = visible, offset = offset, limit = limit, left = left, right = right }
+
+
+/// Leave a space if the left edge cuts through a double-width character.
+let tabFragment(text: String, skip: Int64, width: Int64): String =
+  let visible =
+    if skip == 0 then
+      text
+    else
+      let prefix = Cli.Tui.Text.clipToWidth(text, skip)
+      let rest = String.dropFirst(text, String.length(prefix))
+      if String.displayWidth(prefix) == skip then
+        rest
+      else
+        " " + String.dropFirst(rest, 1)
+
+  Cli.Tui.Text.fitToWidth(visible, width)
+
+
+/// Clip the plain name separately so a partially visible icon never leaks its colour.
+let tabLabel(tab: TabSlot, skip: Int64, width: Int64, style: String): String =
+  let prefix =
+    if tab.icon == "" || skip >= 2 then
+      ""
+    else if skip == 0 then
+      " " + tab.icon
+    else
+      tab.icon
+
+  let room = width - Cli.Tui.Text.styledWidth(prefix)
+  if room <= 0 then
+    Cli.Tui.Text.clipToWidth(prefix, width)
+  else
+    let drop = if tab.icon == "" then skip else max(0, skip - 2)
+    let text = tabFragment(" " + tab.name + " ✕ ", drop, room)
+    prefix + Cli.UI.Colors.colorize(style, text)
+
+
+/// Underline the active tab through its close button, leaving the outer padding clear.
+let tabStrip(state: State, cols: Int64): (String * String) =
+  let window = tabWindow(state, cols)
+  let left = if window.offset > 0 then Cli.UI.Colors.dimText("‹") else ""
+  let (labels, rule, end_) =
+    window.tabs
+    |> List.fold((left, "", window.left), fun((labels, rule, cursor), tab) ->
+      let start = max(window.left, tab.start)
+      let width = min(window.right, tab.end_) - start
+      let active = tab.index == state.workspace.tabAt
+      let style =
+        if active && rightHasFocus(state) then
+          Cli.UI.Colors.bold + Cli.UI.Colors.purple
+        else if active then
+          Cli.UI.Colors.tabActiveStyle
+        else
+          Cli.UI.Colors.tabStyle
+
+      let text = tabLabel(tab, start - tab.start, width, style)
+      let gap =
+        if start == cursor then
+          ""
+        else if cursor == window.left then
+          " "
+        else
+          Cli.UI.Colors.colorize("\e[38;5;240m", "│")
+
+      let underline =
+        if active then
+          let from = max(window.left, tab.start + 1)
+          let until = min(window.right, tab.end_ - 1)
+          String.padEnd("", ' ', from - tabHeaderInset)
+          + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, String.padEnd("", '▔', until - from))
+        else
+          rule
+
+      (labels + gap + text, underline, start + width))
+
+  let right =
+    if window.offset < window.limit then
+      String.padEnd("", ' ', window.right - end_) + Cli.UI.Colors.dimText("›")
+    else
+      ""
+
+  (labels + right, rule)
+
+
+let tabClicked(state: State, cols: Int64, column: Int64): State =
+  let window = tabWindow(state, cols)
+  if column == window.left - 1 && window.offset > 0 then
+    tabStepped(state, 0 - 1)
+  else if column == window.right && window.offset < window.limit then
+    tabStepped(state, 1)
+  else if column < window.left || column >= window.right then
+    state
+  else
+    match List.findFirst(window.tabs, fun t -> column >= t.start && column < t.end_) with
+    | None -> state
+    | Some(tab) ->
+      // Never close a partially visible tab unless its close glyph is visible.
+      let close = tab.end_ - 2
+      if close >= window.left && close < window.right && column >= close - 1 then
+        tabClosed(state, tab.index)
+      else
+        tabShown(state, state.workspace.tabs, tab.index)
+
+
+/// Fold or restore the panel without changing its tabs.
+let panelFolded(state: State, pane: Pane): State =
+  withWorkspace(state, { state.workspace with folded = pane == Pane.PutAway })
+
+
+/// Is a tab open with the panel unfolded?
+let panelUp(state: State): Bool =
+  Option.isSome(unfoldedTab(state))
+
+
+/// Label the folded handle with the active tab, the number of other tabs and the shortcut to
+/// reopen it.
+let handleText(state: State): String =
+  let count = List.length(state.workspace.tabs)
+  let what =
+    match activeTab(state) with
+    | Some(peek) when count == 1 -> peek.name
+    | Some(peek) -> peek.name + " +" + display(count - 1)
+    | None -> ""
+
+  " ‹ " + what + "  ^o "
+
+
+/// Place the handle at the top right of the panel.
+let handleRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let panel = panelRegion(state, body)
+  let width = min(panel.cols, String.displayWidth(handleText(state)))
+  Cli.UI.Layout.Region
+    { top = panel.top, left = panel.left + panel.cols - width, rows = 1, cols = width }
+
+
+/// Draw the handle while the prompt uses the folded panel's space.
+let renderHandle(state: State, body: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let handle = handleRegion(state, body)
+  Cli.UI.Layout.at(
+    handle,
+    0,
+    0,
+    withShade(
+      backgroundShade,
+      String.replaceAll(
+        Cli.UI.Colors.dimText(handleText(state)),
+        "^o",
+        Frame.keyChip("^o") + Cli.UI.Colors.dim),
+      handle.cols))
+
+
+let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let region = panelRegion(state, body)
+  let count = List.length(state.workspace.tabs)
+  let (tabsText, underline) = tabStrip(state, region.cols)
+  let innerCols = tabHeaderWidth(region.cols)
+  // Show navigation shortcuts for multiple tabs when space permits.
+  let keys =
+    let left = innerCols - Cli.Tui.Text.styledWidth(tabsText)
+    let hint = paneFindHint(peek)
+    if hint != "" && left > String.length(hint) then
+      Cli.UI.Colors.dimText(hint)
+    else if count < 2 then
+      ""
+    else if left > String.length(tabKeys) then
+      Frame.keyChip("shift+←→")
+      + Cli.UI.Colors.dimText(" tabs · ")
+      + Frame.keyChip("^w")
+      + Cli.UI.Colors.dimText(" close")
+    else
+      Frame.keyChip("shift+←→")
+
+  renderRightPane(peek, region, Some((tabsText, underline)), keys)
+
+
+let handlePanelMouse(
+  state: State,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  body: Cli.UI.Layout.Region)
+  : Option<Step> =
+  let panel = panelRegion(state, body)
+  let view = panelView(state, body.cols)
+  let cell = cellIn(panel, ev)
+  let scroll(by: Int64): Option<Step> =
+    match view, cell with
+    | Overlay(_), Some(_) -> Some(Step.Continue(helpScrolled(state, by)))
+    | TabPage(_), Some(_) -> Some(Step.Continue(panelScrolled(state, by)))
+    | _ -> None
+
+  match ev.button with
+  | WheelUp -> scroll(0 - notches * wheelRows)
+  | WheelDown -> scroll(notches * wheelRows)
+  | Left ->
+    let closed = withWorkspace(state, { state.workspace with searching = false })
+    match view, cell with
+    | Handle, _ when Option.isSome(cellIn(handleRegion(state, body), ev)) ->
+      Some(Step.Continue(panelFolded(closed, Pane.Open)))
+    | Overlay(page), Some((row, column)) ->
+      let focused = focusPane(closed, PaneFocus.RightPane)
+      let line = row - overlayHeaderRows(page, panel.rows)
+      if row == panel.rows - 1 then
+        match overlayFooter(state, page, panel), focused.selection with
+        | Some(footer), Some(sel) ->
+          let link = rowLinkAt(footer, footer.text, 0, column)
+          Some(Step.Continue({ focused with selection = Some({ sel with panelLink = link }) }))
+        | _ -> Some(Step.Continue(focused))
+      else if line >= 0 && Option.isSome(runsPage(state)) then
+        Some(Step.Continue(pressPanelRow(closed, panel, line, column - 1)))
+      else
+        Some(Step.Continue(focused))
+    | TabPage(_), Some((row, column)) ->
+      let focused = focusPane(closed, PaneFocus.RightPane)
+      if row == paneHeaderRow(panel) then
+        Some(Step.Continue(tabClicked(focused, panel.cols, column)))
+      else
+        let content = tabBody(panel)
+        match cellIn(content, ev) with
+        | Some((r, c)) -> Some(Step.Continue(pressPanelRow(focused, content, r, c - 1)))
+        | None -> Some(Step.Continue(focused))
+    | _ when Option.isSome(state.workspace.form) ->
+      Some(Step.Continue(handleFormClick(state, ev, body)))
+    | _ -> None
+  | _ -> None

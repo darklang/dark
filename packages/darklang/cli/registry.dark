@@ -1055,7 +1055,7 @@ module Registry =
 
       (
         "experiment",
-        "EXPERIMENT, to be removed: a docked prompt and a code editor",
+        "Try Dark code in a scratch editor and see its results",
         [],
         acceptsScreen,
         Workspace.executeExperiment,

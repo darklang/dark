@@ -1,0 +1,370 @@
+/// List recorded runs, open traces from the panel or prompt, and navigate between traces.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Prefix before a trace's short ID in scrollback.
+val traceMark = "◦ trace "
+
+
+/// Link a prompt result to its trace and show the shortcut to open it.
+let traceNoteLine(traceId: String): String =
+  Cli.UI.Colors.dimText("  " + traceMark + Text.shortIdText(traceId) + "  ·  ^t opens it")
+
+
+/// Extract the short trace ID from a scrollback note, if present.
+let traceIn(line: String): Option<String> =
+  let plain = Cli.Tui.Text.stripSgr(line)
+  match String.split(plain, traceMark) with
+  | [_before, rest] ->
+    String.split(rest, " ")
+    |> List.head
+    |> Option.andThen(fun id -> if id == "" then None else Some(id))
+  | _ -> None
+
+
+/// Newest trace in this instance, if available.
+let newestTrace(): Option<String> =
+  Tracing.Store.list(1)
+  |> List.head
+  |> Option.map(fun t -> t.id)
+
+
+/// Trace IDs for Ctrl+T, newest first. Prefer runs listed on the active function page, falling
+/// back to traces in scrollback.
+let traceList(state: State): List<String> =
+  let tab = unfoldedTab(state)
+  let listed =
+    match runsBehind(state), state.workspace.help, tab with
+    | Some(_), Some(detail), _ -> detail.runIds
+    | _, _, Some(page) -> page.runIds
+    | _ -> []
+
+  let onPage =
+    match tab with
+    | Some(peek) -> peek.lines |> List.filterMap(fun l -> traceIn(l.text))
+    | _ -> []
+
+  let runs = if List.isEmpty(listed) then onPage else listed
+  if Bool.not(List.isEmpty(runs)) then
+    runs
+  else
+    let left =
+      state.prompt.log
+      |> List.filterMap(fun l -> traceIn(l))
+      |> List.reverse
+
+    let last = state.workspace.lastTrace
+    if Bool.not(List.isEmpty(left)) then
+      left
+    else if last == "" then
+      []
+    else
+      [ Text.shortIdText(last) ]
+
+
+/// Short ID of the open trace, if any.
+let traceShown(state: State): Option<String> =
+  match state.workspace.help with
+  | Some(page) when page.kind == "trace" ->
+    Some(String.dropFirst(page.name, String.length("trace ")))
+  | _ -> None
+
+
+/// Move <param by> traces with wraparound. Positive steps go to older runs and negative steps
+/// to newer ones. Start with the newest if none is open.
+let traceMoved(state: State, by: Int64): Option<String> =
+  let list = traceList(state)
+  let count = List.length(list)
+  let at =
+    traceShown(state)
+    |> Option.andThen(fun shown -> List.findFirstIndex(list, fun id -> id == shown))
+
+  match at with
+  | Some(here) when count > 0 ->
+    let next = here + by
+    List.getAt(
+      list,
+      if next >= count then
+        0
+      else if next < 0 then
+        count - 1
+      else
+        next)
+  | _ -> List.head(list)
+
+
+/// Ctrl+T opens the newest trace, then cycles toward older traces.
+let traceStep(state: State): Option<String> =
+  traceMoved(state, 1)
+
+
+/// Position of the open trace in the cycle, such as "2 of 5", or "" if absent.
+let tracePlace(state: State): String =
+  let list = traceList(state)
+  match traceShown(state)
+        |> Option.andThen(fun shown -> List.findFirstIndex(list, fun id -> id == shown)) with
+  | Some(at) when List.length(list) > 1 ->
+    let position = display(at + 1) + " of " + display(List.length(list))
+    if Option.isSome(runsBehind(state)) then
+      "← " + position + " →"
+    else
+      position + " · ← older  → newer"
+  | _ -> ""
+
+
+let traceDetailShown(state: State): Option<TraceDetail> =
+  state.workspace.help |> Option.andThen(fun page -> page.trace)
+
+
+let traceResuming(state: State, id: String): Bool =
+  match state.traceResume with
+  | Some(run) -> run.traceId == id
+  | None -> false
+
+
+let traceFooter(state: State, detail: TraceDetail, cols: Int64): PanelLine =
+  if traceResuming(state, detail.id) then
+    let back = Reference { modules = [], name = "esc", kind = "trace-action" }
+    panelLabel(" Resuming… · ", Frame.formatHints([ ("esc", "back") ]), "", back)
+  else
+    traceActions(List.append(detail.keys, ("esc", "back")), cols)
+
+
+let runsFooter(page: Peek, cols: Int64): PanelLine =
+  let keys =
+    if List.isEmpty(page.traceRows) then
+      [ ("esc", "close") ]
+    else
+      [ ("↑↓", "choose"), ("⏎", "details"), ("v", "view in code"), ("esc", "close") ]
+
+  traceActions(keys, cols)
+
+
+let traceActions(keys: List<(String * String)>, cols: Int64): PanelLine =
+  let width = Cli.Tui.Text.styledWidth(Frame.formatHints(keys)) + 1
+  let (items, gap) =
+    if width <= cols then
+      (keys, Cli.UI.Colors.dimText(" · "))
+    else if width - List.length(keys) + 1 <= cols then
+      (keys, "  ")
+    else
+      let short = List.map(keys, fun((key, label)) ->
+        match key with
+        | "t" -> (key, "test")
+        | "↑↓" -> (key, "move")
+        | _ -> (key, label))
+
+      (short, " ")
+
+  let add(line: PanelLine, key: String, text: String): PanelLine =
+    let action = Reference { modules = [], name = key, kind = "trace-action" }
+    let item = panelLabel(line.text, text, "", action)
+    { item with links = List.concat(line.links, item.links) }
+
+  let empty = PanelLine { text = " ", links = [] }
+  List.fold(items, empty, fun(line, (key, label)) ->
+    let start = if List.isEmpty(line.links) then line else { line with text = line.text + gap }
+    if key == "↑↓" then
+      let up = add(start, "↑", Frame.keyChip("↑"))
+      add(up, "↓", Frame.formatHints([ ("↓", label) ]))
+    else
+      add(start, key, Frame.formatHints([ (key, label) ])))
+
+
+/// Open the trace list for <param ref>, or say there is nothing to list yet.
+let runsOpened(state: State, ref: Reference): State =
+  let rows = runsListRows(state, ref)
+  if List.isEmpty(rows) then
+    { state with
+        messageKind = MessageKind.Refused
+        message = "no runs yet: call " + ref.name + " from the prompt" }
+  else
+    showRunRows(state, runsListPage(ref, rows), 0)
+
+
+/// Maximum number of traces to show for a function.
+val tracesListed = 30
+
+
+/// List the newest runs first within each group. Keep the trace IDs with their
+/// rows so navigation and selection use the same results.
+let showRuns(state: State, ref: Reference, picked: Int64): State =
+  showRunRows(state, runsListPage(ref, runsListRows(state, ref)), picked)
+
+
+let showRunRows(state: State, page: Peek, picked: Int64): State =
+  // Moving by time can cross groups. Find the current trace again by ID.
+  let at =
+    traceShown(state)
+    |> Option.andThen(fun id ->
+      List.findFirstIndex(page.traceRows, fun((_, full)) -> Text.shortIdText(full) == id))
+    |> Option.withDefault(picked)
+
+  pickRun(state, page, at)
+
+
+/// The trace list's rows, grouped, each run's row with its trace ID.
+let runsListRows(state: State, ref: Reference): List<(String * Option<String>)> =
+  let name = refName(ref)
+  match entryOf(ref) with
+  | None -> []
+  | Some(_) ->
+    let hash = Tracing.Store.hashNamed(state.branchId, name)
+    let answer = Tracing.Store.query(Tracing.TraceQuery.WentThrough(name, hash, tracesListed))
+    let runs =
+      answer.functionRuns
+      |> List.map(fun run ->
+        let trace = run.trace
+        let recorded = Tracing.Store.fnsWithHashes(trace.id)
+        let root = Tracing.recordedRoot(state.branchId, trace, recorded)
+        (runRow(state.branchId, trace), runEntry(name, hash, recorded, root)))
+
+    let rows = groupedRuns(name, runs, panelTextCols(state))
+    let notice = traceListNotice(answer.unreadableRuns)
+    if notice == "" then rows else List.append(rows, (notice, None))
+
+
+/// Keep headings and blank lines out of the keyboard selection.
+let runsListPage(ref: Reference, rows: List<(String * Option<String>)>): Peek =
+  let lines =
+    match rows with
+    | [] -> [ Cli.UI.Colors.dimText("  no runs left") ]
+    | _ -> List.map(rows, Tuple2.first)
+
+  let ids =
+    rows
+    |> List.indexedMap(fun(i, (_, id)) -> Option.map(id, fun value -> (i, value)))
+    |> List.filterMap(fun row -> row)
+
+  { newPage(
+      List.append(ref.modules, ref.name),
+      "traces · " + ref.name,
+      "traces",
+      panelLines(lines)) with
+      traceRows = ids }
+
+
+let pickRun(state: State, page: Peek, picked: Int64): State =
+  let at = max(0, min(picked, List.length(page.traceRows) - 1))
+  let line =
+    List.getAt(page.traceRows, at)
+    |> Option.map(Tuple2.first)
+    |> Option.withDefault(0)
+
+  let panel = panelRegion(state, bodyArea(state, bodyRegionNow()))
+  let footer = if panel.rows >= 4 then 1 else 0
+  let height = max(1, panel.rows - overlayHeaderRows(page, panel.rows) - footer)
+  let last = at == List.length(page.traceRows) - 1
+  let offset = if last && line + 1 < List.length(page.lines) then 2 else 1
+  let scroll = max(0, min(line - max(0, min(8, height - offset)), List.length(page.lines) - height))
+  let shown = { page with picked = at, scroll = scroll }
+  showOverlayPage(state, shown)
+
+
+/// Resize the trace list while keeping the selection, scroll position and focus.
+let runsRelaid(state: State): State =
+  match runsPage(state), state.workspace.help with
+  | Some((ref, at)), Some(was) ->
+    let shown = showRuns(state, ref, at)
+    match shown.workspace.help with
+    | Some(now) ->
+      withWorkspace(state, { shown.workspace with help = Some({ now with scroll = was.scroll }) })
+    | None -> state
+  | _ -> state
+
+
+/// A trace list and a trace opened from it carry the same function path and selection.
+let runSelection(state: State, kind: String): Option<(Reference * Int64)> =
+  match state.workspace.help with
+  | Some(page) when page.kind == kind ->
+    List.splitLast(page.modules)
+    |> Option.map(fun((modules, name)) ->
+      (Reference { modules = modules, name = name, kind = "fn" }, page.picked))
+  | _ -> None
+
+
+/// The function and selected index in the open trace list, if any.
+let runsPage(state: State): Option<(Reference * Int64)> =
+  runSelection(state, "traces")
+
+
+/// Look up the full trace ID by its index in the list of selectable runs.
+let runIdAt(state: State, at: Int64): Option<String> =
+  state.workspace.help
+  |> Option.andThen(fun page -> List.getAt(page.traceRows, at))
+  |> Option.map(Tuple2.second)
+
+
+/// Open the selected trace and remember where to return on Escape.
+let runOpened(state: State, ref: Reference, at: Int64): State =
+  match runIdAt(state, at) with
+  | None -> state
+  | Some(id) -> traceFromList(showTrace(state, id), ref, at)
+
+
+/// Preserve the link back to the list when moving between traces.
+let traceFromList(shown: State, ref: Reference, at: Int64): State =
+  match shown.workspace.help with
+  | Some(page) ->
+    let detail = { page with modules = List.append(ref.modules, ref.name), picked = at }
+    withWorkspace(shown, { shown.workspace with help = Some(detail) })
+  | None -> shown
+
+
+/// The function and selection to restore when closing a trace opened from a list.
+let runsBehind(state: State): Option<(Reference * Int64)> =
+  runSelection(state, "trace")
+
+
+/// Handle selection, opening a trace, showing its values and closing the list.
+let runsKey(
+  state: State,
+  ref: Reference,
+  at: Int64,
+  key: Cli.Stdin.Key.Key,
+  keyChar: Option<String>)
+  : Step =
+  let move(to: Int64): Step =
+    match state.workspace.help with
+    | Some(page) -> Step.Continue(pickRun(state, page, to))
+    | None -> Step.Continue(state)
+
+  match key with
+  | UpArrow -> move(at - 1)
+  | DownArrow -> move(at + 1)
+  | Enter -> Step.Continue(runOpened(state, ref, at))
+  | Escape -> Step.Continue(helpClosed(state))
+  | _ when keyChar == Some("v") ->
+    match runIdAt(state, at) with
+    | Some(id) -> Step.Continue(valuesShown(helpClosed(state), Some(id)))
+    | None -> Step.Continue(state)
+  | _ -> Step.Continue(state)
+
+
+let traceForPanel(state: State, traceId: String): Peek =
+  let width = max(20, (Cli.UI.Box.inner(panelRegion(state, bodyRegionNow()))).cols - 1)
+  tracePage(state, traceId, width)
+
+
+/// Show the trace input, result and calls.
+let showTrace(state: State, traceId: String): State =
+  let page = traceForPanel(state, traceId)
+  // Keep the exact order the user saw, even if newer traces arrive while reading one.
+  let ids =
+    match state.workspace.help with
+    | Some(list) when list.kind == "traces" ->
+      list.traceRows |> List.map(fun((_, id)) -> Text.shortIdText(id))
+    | Some(detail) when detail.kind == "trace" -> detail.runIds
+    | _ -> []
+
+  let shown = showOverlayPage(state, { page with runIds = ids })
+  match runsBehind(state) with
+  | Some((ref, at)) -> traceFromList(shown, ref, at)
+  | None -> shown
+
+
+let traceFocused(state: State): Bool =
+  match state.workspace.help with
+  | Some(page) -> page.kind == "trace" && rightHasFocus(state)
+  | None -> false

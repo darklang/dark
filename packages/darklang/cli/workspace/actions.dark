@@ -5,11 +5,26 @@ let showNotice(state: State, message: String, kind: MessageKind): State =
 
 
 let askDialog(state: State, dialog: Dialog): State =
-  withWorkspace(state, { state.onboarding.workspace with dialog = Some(dialog) })
+  withWorkspace(state, { state.workspace with dialog = Some(dialog) })
+
+
+/// Review and the conflicts browser confirm the same three choices.
+let conflictKey(state: State, item: Option<BodyItem>, key: String): State =
+  match item with
+  | None -> state
+  | Some(row) ->
+    let ask(choice: ConflictChoice): State =
+      askDialog(state, Dialog.Resolve(row.name, row.desc, choice))
+
+    match key with
+    | "o" -> ask(ConflictChoice.KeepOurs)
+    | "t" -> ask(ConflictChoice.KeepTheirs)
+    | "a" -> ask(ConflictChoice.Acknowledge)
+    | _ -> state
 
 
 let branchAsk(state: State, action: BranchOperation): State =
-  match List.getAt(branchListRows(state), state.onboarding.workspace.branchAt) with
+  match List.getAt(state.workspace.branches, state.workspace.branchAt) with
   | Some(b) when b.detail == "new" || b.id == SCM.Branch.mainBranchId ->
     showNotice(state, "Select a branch other than main.", MessageKind.Refused)
   | Some(b) -> askDialog(state, Dialog.BranchAction(action, b))
@@ -67,7 +82,7 @@ let quitAsked(state: State): State =
 
 
 let quitAnswered(state: State, from: String, ch: Option<String>): Step =
-  let closed = withWorkspace(state, { state.onboarding.workspace with dialog = None })
+  let closed = withWorkspace(state, { state.workspace with dialog = None })
   if ch == Some("y") || ch == Some("Y") then
     Step.Exit(closed)
   else if from != "" && ch == Some("w") then
@@ -102,18 +117,14 @@ let renderDialog(dialog: Dialog, region: Cli.UI.Layout.Region): List<Cli.UI.Layo
 
 
 let refreshAfterCommand(state: State): State =
-  let workspace = state.onboarding.workspace
-  let cleared = withWorkspace(state, { workspace with pool = [], poolFor = "", hits = [] })
-  treeReloaded(frontRebuilt(reviewRefreshed(forceScmRefresh(cleared))))
+  treeReloaded(frontRebuilt(reviewRefreshed(forceScmRefresh(state))))
 
 
 /// Use the same validation and branch switching as a command typed at the prompt.
 let commandAction(state: State, command: String, args: List<String>): (State * UInt8) =
-  let (ran, output) =
-    captureOutputAnd(fun () -> Registry.executeCommand(command, classicState(state), args))
-
+  let (moved, code, output) = runInlineCommand(state, classicState(state), command, args)
   let lines = String.splitOnNewline(String.trimEnd(output))
-  let ok = ran.exitCode == 0
+  let ok = code == 0
   let note =
     lines
     |> List.map(fun line -> String.trim(Cli.Tui.Text.stripSgr(line)))
@@ -121,22 +132,16 @@ let commandAction(state: State, command: String, args: List<String>): (State * U
       if ok then line != "" else String.startsWith(line, Message.errorMarker))
     |> Option.withDefault(if ok then "Done" else "Command failed. See the prompt for details.")
 
-  let logged = onboardingLogged(state, List.append(lines, ""))
-  let moved =
-    if ran.currentBranchId == state.branchId then
-      logged
-    else
-      branchSwitched(logged, ran.currentBranchId, SCM.PackageOps.branchName(ran.currentBranchId))
-
-  let next = if ok then refreshAfterCommand(moved) else moved
-  (showNotice(next, note, if ok then MessageKind.Succeeded else MessageKind.Failed), ran.exitCode)
+  let logged = promptLogged(moved, List.append(lines, ""))
+  let next = if ok then refreshAfterCommand(logged) else logged
+  (showNotice(next, note, if ok then MessageKind.Succeeded else MessageKind.Failed), code)
 
 
 /// After a rename from <param old> to <param target>: close the old name's tab, select the new
 /// name in the tree and show it.
 let renameShown(state: State, old: String, target: String): State =
   let path = String.split(old, ".")
-  let tabs = panelTabs(state)
+  let tabs = state.workspace.tabs
   let at = List.findFirstIndex(tabs, fun tab -> List.append(tab.modules, tab.name) == path)
   let closed =
     match at with
@@ -144,7 +149,7 @@ let renameShown(state: State, old: String, target: String): State =
     | None -> state
 
   let newPath = String.split(target, ".")
-  let tree = closed.onboarding.tree
+  let tree = closed.workspace.tree
   let selected =
     List.findFirstIndex(tree.rows, fun row -> row.path == newPath)
     |> Option.withDefault(tree.selected)
@@ -196,28 +201,30 @@ let conflictResolved(state: State, id: String, choice: ConflictChoice): State =
     if List.isEmpty(args) then
       showNotice(state, "That version is unavailable.", MessageKind.Refused)
     else
-      let (next, _code) = commandAction(state, "conflicts", args)
-      match next.onboarding.workspace.browser, next.onboarding.workspace.review with
+      let (next, code) = commandAction(state, "conflicts", args)
+      match next.workspace.browser, next.workspace.review with
       | Some(page), _ -> browserReloaded(next, page)
-      // After resolving a conflict, refresh the draft and the remaining conflicts.
-      | None, Some(_) -> reviewRefreshed(next)
-      | None, None -> next
+      // Successful actions already refreshed review. A failed resolution may be stale.
+      | None, Some(_) when code != 0 -> reviewRefreshed(next)
+      | _ -> next
 
 
 let traceDeleted(state: State, id: String): State =
   if Tracing.Store.delete(id) <= 0 then
     showNotice(state, "That trace is already gone.", MessageKind.Refused)
   else
-    let workspace = state.onboarding.workspace
+    let workspace = state.workspace
     let last = if workspace.lastTrace == id then "" else workspace.lastTrace
     let keep(line: String): Bool = traceIn(line) != Some(Text.shortIdText(id))
     let tabs =
-      panelTabs(state)
+      state.workspace.tabs
       |> List.map(fun tab ->
-        { tab with lines = List.filter(tab.lines, fun line -> keep(line.text)) })
+        { tab with
+            lines = List.filter(tab.lines, fun line -> keep(line.text))
+            runIds = List.remove(tab.runIds, Text.shortIdText(id)) })
 
-    let log = List.filter(state.onboarding.log, keep)
-    let cleared = { state with onboarding = { state.onboarding with log = log } }
+    let log = List.filter(state.prompt.log, keep)
+    let cleared = { state with prompt = { state.prompt with log = log } }
     let next =
       tabShown(
         withWorkspace(cleared, { workspace with help = None, lastTrace = last }),
@@ -234,7 +241,7 @@ let handleWorkspaceDialog(
   modifiers: Cli.Stdin.Modifiers.Modifiers,
   ch: Option<String>)
   : State =
-  let closed = withWorkspace(state, { state.onboarding.workspace with dialog = None })
+  let closed = withWorkspace(state, { state.workspace with dialog = None })
   match dialog with
   | SavedTraceTests(picker) ->
     savedTraceTestKey(closed, picker, Cli.UI.Widget.press(key, modifiers, ch))
@@ -243,14 +250,14 @@ let handleWorkspaceDialog(
   | BranchAction(op, branch) -> branchConfirmed(closed, op, branch)
   | DeleteTrace(id) -> traceDeleted(closed, id)
   | Resolve(id, _name, choice) -> conflictResolved(closed, id, choice)
-  // answered in handleOnboardingKey, which can exit
+  // dispatchKey handles quit because the answer can exit the app.
   | Quit(_) -> closed
 
 
 /// Hand the terminal to <param line>, shown in the scrollback as if typed.
 let launchEchoed(state: State, line: String): Step =
   let echo = Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + line
-  Step.Launch(onboardingLogged(state, [ echo, "" ]), line)
+  Step.Launch(promptLogged(state, [ echo, "" ]), line)
 
 
 /// A key on a focused secret page. Each reads or shows the value, so it gets the terminal, the way
@@ -292,12 +299,14 @@ let startTraceResume(state: State, id: String): State =
 
 /// Resume updates the existing trace, so the newest-ID check won't see the change.
 let refreshTraceDetail(state: State, id: String): State =
-  let workspace = state.onboarding.workspace
+  let workspace = state.workspace
   match workspace.help, traceDetailShown(state) with
   | Some(was), Some(detail) when detail.id == id ->
     let page = traceForPanel(state, id)
     let scroll = panelScroll(was.scroll, List.length(page.lines), 0)
-    let next = { page with modules = was.modules, picked = was.picked, scroll = scroll }
+    let next =
+      { page with modules = was.modules, picked = was.picked, scroll = scroll, runIds = was.runIds }
+
     withWorkspace(state, { workspace with help = Some(next) })
   | _ -> state
 

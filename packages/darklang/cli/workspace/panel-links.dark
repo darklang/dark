@@ -47,10 +47,10 @@ let panelDocLines(width: Int64, doc: Pretty.Doc): List<PanelLine> =
   List.reverse(List.prepend(done, last))
 
 
-/// Use the same wrapping and scroll as renderPanel. Remember the name on press, then let
-/// selectionMouse distinguish a click from a drag before looking anything up.
+/// Use the same wrapping and scroll as renderPanel. Remember the name on press so
+/// selectionReleased can distinguish a click from a drag before looking anything up.
 let pressPanelRow(state: State, region: Cli.UI.Layout.Region, row: Int64, column: Int64): State =
-  match runsPage(state), state.onboarding.workspace.help with
+  match runsPage(state), state.workspace.help with
   // Group titles and blank lines have no trace to open.
   | Some((ref, _)), Some(list) ->
     let line = row + panelScroll(list.scroll, List.length(list.lines), 0)
@@ -81,7 +81,7 @@ let rowLinkAt(line: PanelLine, text: String, offset: Int64, column: Int64): Opti
 /// Handle a click on the item page beneath the trace list.
 let pressItemRow(state: State, region: Cli.UI.Layout.Region, row: Int64, column: Int64): State =
   let width = region.cols
-  match state.peek with
+  match activeTab(state) with
   | None -> state
   | Some(page) ->
     match paneRowAt(page, region, row) with
@@ -161,7 +161,7 @@ let showBuiltin(state: State, title: String): State =
 
 /// Preserve the scroll of an already open target when following a link back to it.
 let followPanelLink(state: State, ref: Reference): State =
-  let tabs = panelTabs(state)
+  let tabs = state.workspace.tabs
   match tabIndex(tabs, ref.modules, ref.name, ref.kind) with
   | Some(at) -> tabShown(state, tabs, at)
   | None ->

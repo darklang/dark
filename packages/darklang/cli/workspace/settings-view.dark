@@ -111,19 +111,14 @@ let settingsDetail(page: SettingsPage, width: Int64): List<String> =
     List.prepend(lines, edgeSegment(width, title))
 
 
-/// Show all rules and any change to recording before asking for confirmation.
-let settingsReviewLines(verb: String, name: String, width: Int64): List<String> =
+/// Format the permission review from the recording change captured when it opened.
+let settingsReviewLines(
+  verb: String,
+  name: String,
+  recording: List<String>,
+  width: Int64)
+  : List<String> =
   let allow = verb == "allow"
-  let recordingOn = LanguageTools.LocalStore.configGet("trace.record") == Some("on")
-  let recording =
-    match Permissions.Sets.policyOf(name) with
-    | Some(policy) when Permissions.Sets.records(policy) && allow != recordingOn ->
-      [ if allow then
-          "Turn on recording for every run."
-        else
-          "Turn off recording for every run." ]
-    | _ -> []
-
   let heading = (if allow then "Allow " else "Remove ") + String.toLowercase(grantLabel(name)) + "?"
   let rules =
     setRules(name)
@@ -163,8 +158,8 @@ let renderSettings(page: SettingsPage, region: Cli.UI.Layout.Region): List<Cli.U
     shadedBlock(region, panelShade, padded)
 
   match page.mode, settingsAction(page) with
-  | ConfirmSet, ReviewSet(verb, name) ->
-    let review = settingsReviewLines(verb, name, width)
+  | ConfirmSet(recording), ReviewSet(verb, name) ->
+    let review = settingsReviewLines(verb, name, recording, width)
     let lines =
       if List.length(review) > region.rows then
         [ "Enlarge the terminal to review", "all permissions before confirming." ]
@@ -232,7 +227,7 @@ let settingsHints(page: SettingsPage): String =
     | _ -> []
 
   match page.mode with
-  | ConfirmSet ->
+  | ConfirmSet(_) ->
     let verb =
       match action with
       | ReviewSet(v, _) -> v

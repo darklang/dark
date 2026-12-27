@@ -4,67 +4,40 @@ module Darklang.Cli.Workspace
 // source and Ctrl+S saves it. Changing the name in the source renames the item: there is no
 // separate rename key.
 
-/// Resolve <param name> to an editable item: a function, type, value, trait, implementation,
-/// test or secret.
-let editableAt(state: State, name: String): Option<Reference> =
+/// Print the chosen name even if other names share this item's hash. The exact lookup
+/// already returned the declaration, so neither its name nor its source needs another query.
+let editSource(state: State, name: String): Option<(Reference * String)> =
   let path = String.split(name, ".") |> List.filter(fun p -> p != "")
-  match referenceAt(state.branchId, path) with
-  | Some(ref) when List.contains([ "fn", "type", "val", "trait", "secret" ], ref.kind) -> Some(ref)
-  | Some(_) -> None
-  | None ->
-    // `referenceAt` stops at traits; an implementation or a test is editable too.
-    match List.reverse(path) with
-    | [] -> None
-    | [leaf, ...above] ->
-      let modules = List.reverse(above)
-      let found = Packages.Query.searchExactMatch(state.branchId, modules, leaf)
-      let kind =
-        if Bool.not(List.isEmpty(found.impls)) then
-          "impl"
-        else if Bool.not(List.isEmpty(found.tests)) then
-          "test"
-        else if Bool.not(List.isEmpty(found.secrets)) then
-          "secret"
-        else
-          ""
+  itemAtPath(state.branchId, path)
+  |> Option.andThen(fun((ref, found)) ->
+    let ctx = PrettyPrinter.ProgramTypes.Context.forBranch(state.branchId)
+    let leaf = PrettyPrinter.formatName(ref.name)
+    let printed =
+      match ref.kind with
+      | "fn" ->
+        List.head(found.fns)
+        |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageFnNamed(ctx, leaf, i.entity))
+      | "type" ->
+        List.head(found.types)
+        |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageTypeNamed(ctx, leaf, i.entity))
+      | "val" ->
+        List.head(found.values)
+        |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageValueNamed(ctx, leaf, i.entity))
+      | "trait" ->
+        List.head(found.traits)
+        |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageTraitNamed(ctx, leaf, i.entity))
+      | "impl" ->
+        List.head(found.impls)
+        |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageImpl(ctx, i.entity))
+      | "test" ->
+        List.head(found.tests)
+        |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageTestNamed(ctx, leaf, i.entity))
+      | "secret" ->
+        List.head(found.secrets)
+        |> Option.map(fun i -> PrettyPrinter.ProgramTypes.packageSecretNamed(ctx, leaf, i.entity))
+      | _ -> None
 
-      if kind == "" then
-        None
-      else
-        Some(Reference { modules = modules, name = leaf, kind = kind })
-
-
-/// Return the source without doc comments and the kind expected by saveEditing.
-let editSource(state: State, ref: Reference): Option<(String * String)> =
-  let found = Packages.Query.searchExactMatch(state.branchId, ref.modules, ref.name)
-  let ctx = PrettyPrinter.ProgramTypes.Context.forBranch(state.branchId)
-  let printed =
-    match ref.kind with
-    | "fn" ->
-      List.head(found.fns)
-      |> Option.map(fun i -> ("fn", PrettyPrinter.ProgramTypes.packageFn(ctx, i.entity)))
-    | "type" ->
-      List.head(found.types)
-      |> Option.map(fun i -> ("type", PrettyPrinter.ProgramTypes.packageType(ctx, i.entity)))
-    | "val" ->
-      List.head(found.values)
-      |> Option.map(fun i -> ("value", PrettyPrinter.ProgramTypes.packageValue(ctx, i.entity)))
-    | "trait" ->
-      List.head(found.traits)
-      |> Option.map(fun i -> ("trait", PrettyPrinter.ProgramTypes.packageTrait(ctx, i.entity)))
-    | "impl" ->
-      List.head(found.impls)
-      |> Option.map(fun i -> ("impl", PrettyPrinter.ProgramTypes.packageImpl(ctx, i.entity)))
-    | "test" ->
-      List.head(found.tests)
-      |> Option.map(fun i -> ("test", PrettyPrinter.ProgramTypes.packageTest(ctx, i.entity)))
-    | "secret" ->
-      List.head(found.secrets)
-      |> Option.map(fun i ->
-        ("secret", PrettyPrinter.ProgramTypes.packageSecretNamed(ctx, ref.name, i.entity)))
-    | _ -> None
-
-  printed |> Option.map(fun pair -> (Tuple2.first(pair), stripDocComments(Tuple2.second(pair))))
+    printed |> Option.map(fun source -> (ref, stripDocComments(source))))
 
 
 /// Place the cursor at the end of the last nonempty line of <param buf>.
@@ -80,38 +53,31 @@ let editAtEnd(buf: Cli.UI.Editor.Buf): Cli.UI.Editor.Buf =
   | None -> buf
 
 
-/// Open <param ref> for editing in place of the prompt.
-let editOpened(state: State, ref: Reference): State =
-  let name = String.join(List.append(ref.modules, ref.name), ".")
-  match editSource(state, ref) with
-  | Some((kind, source)) ->
-    withWorkspace(
-      state,
-      { state.onboarding.workspace with
-          edit =
-            Some(
-              EditSession
-                { name = name
-                  kind = kind
-                  modules = ref.modules
-                  original = source
-                  buf = editAtEnd(Cli.UI.Editor.fromText(source))
-                  err = ""
-                  scroll = 0
-                  leaving = false
-                  suggestions = [] })
-          form = None
-          completions = [] })
-  | None ->
-    onboardingLogged(
-      state,
-      [ Cli.UI.Colors.dimText("There is nothing to edit at " + name + "."), "" ])
+/// Prepare the buffer and the item kind expected by saveEditing.
+let editableAt(state: State, name: String): Option<EditSession> =
+  editSource(state, name)
+  |> Option.map(fun((ref, source)) ->
+    EditSession
+      { name = refName(ref)
+        kind = if ref.kind == "val" then "value" else ref.kind
+        modules = ref.modules
+        original = source
+        buf = editAtEnd(Cli.UI.Editor.fromText(source))
+        err = ""
+        scroll = 0
+        leaving = false
+        suggestions = [] })
+
+
+/// Open the resolved item for editing in place of the prompt.
+let editOpened(state: State, editing: EditSession): State =
+  withWorkspace(state, { state.workspace with edit = Some(editing), form = None, completions = [] })
 
 
 /// Editable item in the active panel tab, if any.
-let editableInFront(state: State): Option<Reference> =
-  match state.peek with
-  | Some(peek) when panelUp(state) && Bool.not(List.isEmpty(peek.modules)) ->
+let editableInFront(state: State): Option<EditSession> =
+  match unfoldedTab(state) with
+  | Some(peek) when Bool.not(List.isEmpty(peek.modules)) ->
     editableAt(state, String.join(List.append(peek.modules, peek.name), "."))
   | _ -> None
 
@@ -120,15 +86,13 @@ let editableInFront(state: State): Option<Reference> =
 let editSaved(state: State, editing: EditSession): State =
   let source = Cli.UI.Editor.toText(editing.buf)
   let staying(why: String): State =
-    withWorkspace(
-      state,
-      { state.onboarding.workspace with edit = Some({ editing with err = why }) })
+    withWorkspace(state, { state.workspace with edit = Some({ editing with err = why }) })
 
   let path = String.split(editing.name, ".")
   let oldLeaf = List.last(path) |> Option.withDefault("")
   let newLeaf = leafNameOf(source)
   if source == editing.original then
-    withWorkspace(state, { state.onboarding.workspace with edit = None })
+    withWorkspace(state, { state.workspace with edit = None })
   else if newLeaf != "" && newLeaf != oldLeaf then
     // The name changed: rename first, the same as `dark rename`, so callers follow the item. Then
     // save whatever else changed under the new name. Saving first would leave the old name bound.
@@ -137,53 +101,35 @@ let editSaved(state: State, editing: EditSession): State =
     if code != 0 then
       withWorkspace(
         renamed,
-        { renamed.onboarding.workspace with
+        { renamed.workspace with
             edit = Some({ editing with err = "could not rename to " + newLeaf }) })
     else
       // Compare against the renamed item's own source, so a name-only edit saves nothing more.
       let original =
-        match editableAt(renamed, target) with
-        | Some(ref) ->
-          editSource(renamed, ref)
-          |> Option.map(fun pair -> Tuple2.second(pair))
-          |> Option.withDefault(editing.original)
-        | None -> editing.original
+        editSource(renamed, target)
+        |> Option.map(Tuple2.second)
+        |> Option.withDefault(editing.original)
 
       let moved = { editing with name = target, original = original }
       let shown = renameShown(renamed, editing.name, target)
-      editSaved(withWorkspace(shown, { shown.onboarding.workspace with edit = Some(moved) }), moved)
+      editSaved(withWorkspace(shown, { shown.workspace with edit = Some(moved) }), moved)
   else
-    let saving =
-      EditingState
-        { kind = editing.kind
-          nameStr = ""
-          targetModule = editing.modules
-          buf = editing.buf
-          err = "" }
+    match saveDeclaration(state, editing.kind, editing.modules, editing.buf) with
+    | Error(why) -> staying(why)
+    | Ok(saved) ->
+      let closed = withWorkspace(saved, { saved.workspace with edit = None })
+      let logged =
+        promptLogged(
+          closed,
+          [ Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ ")
+            + "Saved "
+            + editing.name
+            + Cli.UI.Colors.dimText("   not committed yet · ^r reviews what changed")
 
-    match saveEditing(state, saving) with
-    | Continue(saved) ->
-      match saved.editing with
-      | Some(kept) -> staying(if kept.err == "" then "That did not save." else kept.err)
-      | None ->
-        let closed =
-          withWorkspace(
-            { saved with ux = Ux.Workspace, editing = None },
-            { saved.onboarding.workspace with edit = None })
+            "" ])
 
-        let logged =
-          onboardingLogged(
-            closed,
-            [ Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ ")
-              + "Saved "
-              + editing.name
-              + Cli.UI.Colors.dimText("   not committed yet · ^r reviews what changed")
-
-              "" ])
-
-        // Refresh the diff when returning to review.
-        treeReloaded(frontRebuilt(reviewAfterEdit(logged, editing.name)))
-    | _ -> staying("That did not save.")
+      // Refresh the diff when returning to review.
+      treeReloaded(frontRebuilt(reviewAfterEdit(logged, editing.name)))
 
 
 /// Source rows available below the editor heading.
@@ -204,39 +150,25 @@ let editFirstShown(editing: EditSession, rows: Int64): Int64 =
 
 /// Span the prompt and side panel with the editor.
 let editRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  let (_tree, inner) = onboardingPanes(state, body)
+  let (_tree, inner) = paneRegions(state, body)
   { inner with cols = max(inner.cols, body.left + body.cols - inner.left - 1) }
 
 
-/// Move the cursor on a source click and dismiss any open search. Leave other clicks for search
-/// or review.
+/// Move the cursor on a source click and dismiss any open search.
 let handleEditMouse(
   state: State,
   ev: Cli.Stdin.Mouse.Event,
   body: Cli.UI.Layout.Region)
   : Option<Step> =
-  let workspace = state.onboarding.workspace
-  let onSearch =
-    Option.isSome(cellIn(searchBar(state, body), ev))
-    || workspace.searching && Option.isSome(cellIn(hitsRegion(state, body), ev))
-
+  let workspace = state.workspace
   match workspace.edit with
-  | Some(editing)
-    when ev.button == Cli.Stdin.Mouse.Button.Left
-         && Bool.not(onSearch)
-         && Option.isNone(workspace.review) ->
+  | Some(editing) when ev.button == Cli.Stdin.Mouse.Button.Left ->
     let region = editRegion(state, body)
     match cellIn(region, ev) with
     | Some((row, column)) when row >= 2 ->
       let buf = editing.buf
       let line = editFirstShown(editing, editRows(region)) + row - 2
-      let at = max(0, min(List.length(buf.lines) - 1, line))
-      let length =
-        List.getAt(buf.lines, at)
-        |> Option.map(fun l -> String.length(l))
-        |> Option.withDefault(0)
-
-      let placed = { buf with row = at, col = max(0, min(length, column)) }
+      let placed = Cli.UI.Editor.moveTo(buf, line, column)
       Some(
         Step.Continue(
           withWorkspace(
@@ -504,111 +436,86 @@ let renderEdit(editing: EditSession, inner: Cli.UI.Layout.Region): List<Cli.UI.L
       popup ])
 
 
+/// Shared editing keys for declaration source, form bodies and the scratch editor.
+/// Each caller handles its own shortcuts and field boundaries first.
+let editBufferKey(
+  buf: Cli.UI.Editor.Buf,
+  press: Cli.UI.Widget.KeyPress)
+  : Option<Cli.UI.Editor.Buf> =
+  match press.key with
+  | A when press.modifiers.ctrl -> Some(Cli.UI.Editor.moveLineStart(buf))
+  | E when press.modifiers.ctrl -> Some(Cli.UI.Editor.moveLineEnd(buf))
+  | _ when press.modifiers.ctrl -> None
+  | Enter -> Some(editNewline(buf))
+  | Backspace -> Some(Cli.UI.Editor.backspace(buf))
+  | Delete -> Some(Cli.UI.Editor.deleteForward(buf))
+  | UpArrow -> Some(Cli.UI.Editor.moveUp(buf))
+  | DownArrow -> Some(Cli.UI.Editor.moveDown(buf))
+  | LeftArrow -> Some(Cli.UI.Editor.moveLeft(buf))
+  | RightArrow -> Some(Cli.UI.Editor.moveRight(buf))
+  | Home -> Some(Cli.UI.Editor.moveLineStart(buf))
+  | End -> Some(Cli.UI.Editor.moveLineEnd(buf))
+  | Tab -> Some(Cli.UI.Editor.insertChar(buf, "  "))
+  | _ ->
+    match press.char with
+    | Some(text) when text != "" -> Some(Cli.UI.Editor.insertText(buf, text))
+    | _ -> None
+
+
 /// Handle source edits and the Ctrl+X shortcut for opening an item.
-let handleEditKey(
-  state: State,
-  key: Cli.Stdin.Key.Key,
-  modifiers: Cli.Stdin.Modifiers.Modifiers,
-  keyChar: Option<String>)
-  : Option<Step> =
-  let workspace = state.onboarding.workspace
+let handleEditKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
+  let modifiers = press.modifiers
+  let key = press.key
+  let keyChar = press.char
+  let workspace = state.workspace
   match workspace.edit with
   | None ->
     if modifiers.ctrl && key == Cli.Stdin.Key.Key.X && Option.isNone(workspace.form) then
       match editableInFront(state) with
-      | Some(ref) -> Some(Step.Continue(editOpened(state, ref)))
+      | Some(session) -> Some(Step.Continue(editOpened(state, session)))
       | None -> None
     else
       None
-  // Ctrl+F starts a search. Picking a result inserts its name into the source.
-  | Some(_) when workspace.searching || modifiers.ctrl && key == Cli.Stdin.Key.Key.F -> None
   | Some(editing) ->
-    // Refresh suggestions after each edit.
-    let edited(buf: Cli.UI.Editor.Buf): Option<Step> =
-      Some(
-        Step.Continue(
-          withWorkspace(
-            state,
-            { workspace with
-                edit =
-                  Some(
-                    { editing with
-                        buf = buf
-                        err = ""
-                        suggestions = editSuggestionsFor(state.branchId, buf) }) })))
+    let keep(next: EditSession): Option<Step> =
+      keyHandled(withWorkspace(state, { workspace with edit = Some(next) }))
 
-    let quiet = { editing with suggestions = [] }
+    let close(): Option<Step> = keyHandled(withWorkspace(state, { workspace with edit = None }))
+    let edited(buf: Cli.UI.Editor.Buf): Option<Step> =
+      keep(
+        { editing with buf = buf, err = "", suggestions = editSuggestionsFor(state.branchId, buf) })
+
     let buf = editing.buf
-    let changed = Cli.UI.Editor.toText(buf) != editing.original
-    if editing.leaving then
-      // Only y or Y confirms discarding edits.
+    match key, editing.suggestions with
+    | _ when editing.leaving ->
       if keyChar == Some("y") || keyChar == Some("Y") then
-        Some(Step.Continue(withWorkspace(state, { workspace with edit = None })))
+        close()
       else
-        Some(
-          Step.Continue(
-            withWorkspace(
-              state,
-              { workspace with edit = Some({ editing with leaving = false, err = "" }) })))
-    else if key == Cli.Stdin.Key.Key.Escape && Bool.not(List.isEmpty(editing.suggestions)) then
-      // Dismiss suggestions before handling Esc in the editor.
-      Some(Step.Continue(withWorkspace(state, { workspace with edit = Some(quiet) })))
-    else if
-      key == Cli.Stdin.Key.Key.Tab
-      && Bool.not(modifiers.shift)
-      && Bool.not(List.isEmpty(editing.suggestions))
-    then
-      match List.head(editing.suggestions) with
-      | Some((text, _label)) -> edited(editSuggestionTaken(buf, text))
-      | None -> Some(Step.Continue(state))
-    else if key == Cli.Stdin.Key.Key.Escape && changed then
-      Some(
-        Step.Continue(
-          withWorkspace(
-            state,
-            { workspace with
-                edit =
-                  Some(
-                    { editing with
-                        leaving = true
-                        err =
-                          "Throw away your edits?  y throws them away · any other key keeps editing" }) })))
-    else if modifiers.ctrl && key == Cli.Stdin.Key.Key.S then
-      Some(Step.Continue(editSaved(state, editing)))
-    else if modifiers.ctrl && key == Cli.Stdin.Key.Key.K then
-      edited(Cli.UI.Editor.killToLineEnd(buf))
-    // Some terminals map Command+Left and Command+Right to Ctrl+A and Ctrl+E.
-    else if modifiers.ctrl && key == Cli.Stdin.Key.Key.A then
-      edited(Cli.UI.Editor.moveLineStart(buf))
-    else if modifiers.ctrl && key == Cli.Stdin.Key.Key.E then
-      edited(Cli.UI.Editor.moveLineEnd(buf))
-    else if modifiers.ctrl then
-      Some(Step.Continue(state))
-    else
-      match key with
-      | Escape -> Some(Step.Continue(withWorkspace(state, { workspace with edit = None })))
-      | Enter -> edited(editNewline(buf))
-      | Backspace -> edited(Cli.UI.Editor.backspace(buf))
-      | Delete -> edited(Cli.UI.Editor.deleteForward(buf))
-      | UpArrow -> edited(Cli.UI.Editor.moveUp(buf))
-      | DownArrow -> edited(Cli.UI.Editor.moveDown(buf))
-      | LeftArrow -> edited(Cli.UI.Editor.moveLeft(buf))
-      | RightArrow -> edited(Cli.UI.Editor.moveRight(buf))
-      | Home -> edited(Cli.UI.Editor.moveLineStart(buf))
-      | End -> edited(Cli.UI.Editor.moveLineEnd(buf))
-      | Tab -> edited(Cli.UI.Editor.insertChar(buf, "  "))
-      | PageUp ->
-        edited(
-          (List.checkedRange(1, 10) |> Result.withDefault([]))
-          |> List.fold(buf, fun(b, _i) -> Cli.UI.Editor.moveUp(b)))
-      | PageDown ->
-        edited(
-          (List.checkedRange(1, 10) |> Result.withDefault([]))
-          |> List.fold(buf, fun(b, _i) -> Cli.UI.Editor.moveDown(b)))
-      | _ ->
-        match keyChar with
-        | Some(ch) when ch != "" -> edited(Cli.UI.Editor.insertText(buf, ch))
-        | _ -> Some(Step.Continue(state))
+        keep({ editing with leaving = false, err = "" })
+    | Escape, [_, ...] -> keep({ editing with suggestions = [] })
+    | Tab, [(text, _label), ...] when Bool.not(modifiers.shift) ->
+      edited(editSuggestionTaken(buf, text))
+    | Escape, _ when Cli.UI.Editor.toText(buf) != editing.original ->
+      keep(
+        { editing with
+            leaving = true
+            err = "Throw away your edits?  y throws them away · any other key keeps editing" })
+    | S, _ when modifiers.ctrl -> keyHandled(editSaved(state, editing))
+    | K, _ when modifiers.ctrl -> edited(Cli.UI.Editor.killToLineEnd(buf))
+    | Escape, _ when Bool.not(modifiers.ctrl) -> close()
+    | (PageUp, _) | (PageDown, _) when Bool.not(modifiers.ctrl) ->
+      let step =
+        if key == Cli.Stdin.Key.Key.PageUp then
+          Cli.UI.Editor.moveUp
+        else
+          Cli.UI.Editor.moveDown
+
+      let rows = List.checkedRange(1, 10) |> Result.withDefault([])
+      edited(List.fold(rows, buf, fun(b, _i) -> step(b)))
+    | _ ->
+      match editBufferKey(buf, press) with
+      | Some(next) -> edited(next)
+      | None -> keyHandled(state)
 
 
 let editHints(): String =

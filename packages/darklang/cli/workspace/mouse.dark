@@ -19,9 +19,6 @@ let cellIn(region: Cli.UI.Layout.Region, ev: Cli.Stdin.Mouse.Event): Option<(Int
     None
 
 
-val noModifiers = Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
-
-
 /// Text rows per wheel step. Lists move one item per step.
 val wheelRows = 3
 
@@ -33,50 +30,153 @@ let handleMouse(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64): Step =
   mouseAtSize(state, ev, notches, size)
 
 
-/// Once a divider is pressed, it gets every event until release, even if the pointer moves off it.
+/// A divider drag takes priority over text selection, even outside the original pane.
 let mouseAtSize(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: Cli.Tui.Size): Step =
-  let whole = onboardingRegion(size)
-  let body =
-    if Option.isSome(state.onboarding.workspace.review) then
-      whole
-    else
-      bodyArea(state, whole)
+  let screen = screenRegion(size)
+  let body = bodyArea(state, screen)
+  let bounds = if Option.isSome(state.workspace.review) then screen else body
+  let finishResize(resized: State): Step =
+    let laid = panelRelaid(settingsRefreshed(resized))
+    Step.Continue(paneSizesKept({ laid with resizing = None }))
 
   match ev.button, state.resizing with
   | _ when frameTooSmall(size) -> Step.Continue({ state with resizing = None, hovering = None })
-  // No button is held during a move, so a drag still open lost its release outside the window.
-  | Move, Some(_) ->
-    Step.Continue(paneSizesKept({ panelRelaid(settingsRefreshed(state)) with resizing = None }))
+  // A move with no button held means the release happened outside the terminal.
+  | Move, Some(_) -> finishResize(state)
   | Move, None ->
-    let hovering = dividerAt(state, body, ev) |> Option.map(fun pair -> Tuple2.first(pair))
+    let hovering = dividerAt(state, bounds, ev) |> Option.map(fun pair -> Tuple2.first(pair))
     Step.Continue({ state with hovering = hovering })
-  | Drag, Some((edge, offset)) -> Step.Continue(resizePane(state, body, edge, ev.column - offset))
+  | Drag, Some((edge, offset)) -> Step.Continue(resizePane(state, bounds, edge, ev.column - offset))
   | Release, Some((edge, offset)) ->
-    // Reflow settings, item pages and trace lists when the drag ends.
-    let resized = panelRelaid(settingsRefreshed(resizePane(state, body, edge, ev.column - offset)))
-    Step.Continue(paneSizesKept({ resized with resizing = None }))
+    finishResize(resizePane(state, bounds, edge, ev.column - offset))
+  | Drag, None -> Step.Continue(selectionDragged(state, ev))
+  | Release, None -> selectionReleased(state, ev, size)
   | Left, _ ->
-    // Clicking away from the panel search field returns the keyboard to the clicked pane.
-    let state =
-      match activePanelFind(state) with
-      | Some((page, _)) ->
-        let panel = panelRegion(state, body)
-        match cellIn(panel, ev) with
-        | Some((row, _)) when row == paneHeaderRow(panel) + 1 -> state
-        | _ -> { state with peek = Some({ page with find = None }) }
-      | None -> state
-
-    let fresh = { state with selection = None, resizing = None }
-    match dividerAt(fresh, body, ev) with
+    let clicked = closeFindOutside(state, bounds, ev)
+    let fresh = { clicked with selection = None, resizing = None }
+    match dividerAt(fresh, bounds, ev) with
     | Some(grab) -> Step.Continue({ fresh with resizing = Some(grab) })
-    | None -> mouseInPane(fresh, ev, notches, size)
-  | _ -> mouseInPane({ state with resizing = None }, ev, notches, size)
+    | None -> dispatchMouse(selectionStarted(fresh, ev, size), ev, notches, screen, body)
+  | _ -> dispatchMouse({ state with selection = None, resizing = None }, ev, notches, screen, body)
 
 
-let mouseInPane(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: Cli.Tui.Size): Step =
-  // A press can also trigger a click.
-  let (selected, state) = selectionMouse(state, ev, size)
-  if Option.isSome(selected) then
-    Option.withDefault(selected, Step.Continue(state))
+/// The experiment owns its whole screen. The tour and workspace share the column and prompt.
+let dispatchMouse(
+  state: State,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  screen: Cli.UI.Layout.Region,
+  body: Cli.UI.Layout.Region)
+  : Step =
+  if isExperiment(state) then
+    match state.workspace.dialog with
+    | Some(_) -> Step.Continue(state)
+    | None -> experimentEditorMouse(state, ev, notches, screen)
+  else if state.prompt.confirm != "" && ev.button == Cli.Stdin.Mouse.Button.Left then
+    // Keep the commit on the branch whose changes the user is reviewing.
+    Step.Continue(state)
+  else if state.ux == Ux.Tour then
+    handleColumnOrPromptMouse(state, ev, notches, body)
   else
-    handleOnboardingMouse(state, ev, notches, size)
+    match handleWorkspaceMouse(state, ev, notches, screen, body) with
+    | Some(step) -> step
+    | None -> handleColumnOrPromptMouse(state, ev, notches, body)
+
+
+/// Give overlays and the active editor first chance at clicks and scrolling.
+let handleWorkspaceMouse(
+  state: State,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  region: Cli.UI.Layout.Region,
+  body: Cli.UI.Layout.Region)
+  : Option<Step> =
+  let w = state.workspace
+  match w.dialog, w.browser with
+  | Some(_), _ -> Some(Step.Continue(state))
+  | _, Some(page) -> Some(Step.Continue(browserMouse(state, page, ev, notches, region)))
+  | _ when ev.button == Cli.Stdin.Mouse.Button.Left && onBranchButton(state, ev, region.cols) ->
+    Some(Step.Continue(branchesToggled(state)))
+  | _ when Option.isSome(w.palette) -> handlePaletteMouse(state, ev, region)
+  | _ when Option.isSome(w.review) && Bool.not(w.searching) ->
+    handleReviewMouse(state, ev, notches, region)
+  | _ when Option.isSome(w.form) -> handlePanelMouse(state, ev, notches, body)
+  | _ when Option.isSome(w.settings) -> handleWorkspaceBar(state, ev, notches, body)
+  | _ ->
+    // Search results can cover the editor in either layout.
+    match handleSearchMouse(state, ev, notches, body) with
+    | Some(step) -> Some(step)
+    | None when Option.isSome(w.review) -> Some(Step.Continue(state))
+    | None ->
+      match handleEditMouse(state, ev, body) with
+      | Some(step) -> Some(step)
+      | None -> handleWorkspaceBar(state, ev, notches, body)
+
+
+let handleWorkspaceBar(
+  state: State,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  body: Cli.UI.Layout.Region)
+  : Option<Step> =
+  let w = state.workspace
+  match ev.button, w.settings with
+  | Left, _ when Bool.not(w.searching) && Option.isSome(cellIn(settingsIcon(state, body), ev)) ->
+    let next =
+      if Option.isSome(w.settings) then
+        settingsClosed(state)
+      else
+        settingsOpened(state)
+
+    Some(Step.Continue(next))
+  | _, Some(page) -> Some(Step.Continue(settingsMouse(state, page, ev, notches, body)))
+  | Left, _ when Option.isSome(cellIn(helpIcon(state, body), ev)) ->
+    Some(Step.Continue(if helpIsUp(state) then helpClosed(state) else showHelp(state, [])))
+  | _ -> handlePanelMouse(state, ev, notches, body)
+
+
+/// Scroll the column under the pointer or the prompt log. A click outside search dismisses it.
+let handleColumnOrPromptMouse(
+  state: State,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  body: Cli.UI.Layout.Region)
+  : Step =
+  let (tree, inner) = paneRegions(state, body)
+  let onTree =
+    tree |> Option.andThen(fun column -> cellIn(column, ev) |> Option.map(fun c -> (column, c)))
+
+  let prompt = state.prompt
+  let w = state.workspace
+  match ev.button with
+  | WheelUp | WheelDown ->
+    let by = if ev.button == Cli.Stdin.Mouse.Button.WheelDown then notches else 0 - notches
+    let next =
+      match onTree with
+      | None ->
+        { state with prompt = { prompt with scroll = max(0, prompt.scroll - by * wheelRows) } }
+      | Some(_) when state.ux == Ux.Tour -> tourMoved(state, by)
+      | Some(_) when w.left == LeftTab.BranchesTab -> branchMoved(state, by)
+      | Some(_) -> treeMoved(state, by)
+
+    Step.Continue(next)
+  | Left ->
+    let closed =
+      if w.searching then
+        withWorkspace(state, { w with searching = false })
+      else
+        state
+
+    match onTree with
+    | Some((column, (row, _))) when state.ux == Ux.Tour -> clickTour(state, column, row)
+    | Some((column, (row, _))) when w.left == LeftTab.BranchesTab ->
+      let at = branchFirst(state, column.rows) + row
+      Step.Continue(branchTaken(focusPane(closed, PaneFocus.Tree), at))
+    | Some((column, (row, col))) -> clickTree(closed, column, row, col)
+    | None ->
+      match tree |> Option.andThen(fun t -> cellIn(columnBlock(state, t), ev)) with
+      | Some((row, col)) when state.ux == Ux.Workspace && row == columnTitleRow(state) ->
+        Step.Continue(leftTabClicked(state, col))
+      | _ when w.searching -> Step.Continue(closed)
+      | _ -> clickPrompt(state, body, inner, ev)
+  | _ -> Step.Continue(state)

@@ -10,7 +10,7 @@ test paneSizesKeptAndLoaded =
         "test-instance"),
       Cli.Workspace.Ux.Workspace)
 
-  let w = st.onboarding.workspace
+  let w = st.workspace
   let sized =
     Cli.Workspace.withWorkspace(
       st,
@@ -23,10 +23,10 @@ test paneSizesKeptAndLoaded =
   let kept(s: Cli.Workspace.State): Cli.Workspace.State =
     Cli.Workspace.reviewFilterKept(Cli.Workspace.paneSizesKept(s))
 
-  let loaded = (Cli.Workspace.paneSizesLoaded(kept(sized))).onboarding.workspace
+  let loaded = (Cli.Workspace.paneSizesLoaded(kept(sized))).workspace
 
   // back to the defaults for anything else that reads the config
-  let reset = (Cli.Workspace.paneSizesLoaded(kept(st))).onboarding.workspace
+  let reset = (Cli.Workspace.paneSizesLoaded(kept(st))).workspace
   Test.all(
     [ (loaded.treeCols, loaded.panelCols) |> Test.equal((Some(41), Some(50)))
       loaded.reviewCols |> Test.equal(Some(63))
@@ -45,8 +45,8 @@ test borderKeyKept =
         "test-instance"),
       Cli.Workspace.Ux.Workspace)
 
-  let moved = (Cli.Workspace.borderNudged(st, 4)).onboarding.workspace
-  let loaded = (Cli.Workspace.paneSizesLoaded(st)).onboarding.workspace
+  let moved = (Cli.Workspace.borderNudged(st, 4)).workspace
+  let loaded = (Cli.Workspace.paneSizesLoaded(st)).workspace
   let _ = Cli.Workspace.paneSizesKept(st)
   Test.all(
     [ Option.isSome(moved.treeCols) || Option.isSome(moved.panelCols)

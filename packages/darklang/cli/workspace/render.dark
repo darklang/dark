@@ -231,3 +231,40 @@ let frameWithTitles(
     [ Cli.UI.Layout.at(region, 0, 0, top)
       sides
       Cli.UI.Layout.at(region, region.rows - 1, 0, bottom) ])
+
+
+/// Use light text on #191a1b so the gaps between panes match the workspace theme.
+/// Terminals without 24-bit colour use the nearest colour in the 256-colour palette.
+val screenShade = "\e[38;5;253m\e[48;5;234m\e[48;2;25;26;27m"
+
+
+/// The code pane, package tree and search bar share #121314 with a 256-colour fallback.
+val backgroundShade = "\e[48;5;233m\e[48;2;18;19;20m"
+
+
+/// Background colour for overlays such as the palette and dropdowns.
+val panelShade = "\e[48;5;237m"
+
+
+/// Clip or pad <param line> to <param cols> and restore <param shade> after style resets.
+let withShade(shade: String, line: String, cols: Int64): String =
+  let text = Cli.Tui.Text.clipMarked(line, cols)
+  let width = Cli.Tui.Text.styledWidth(text)
+  let pad = String.checkedRepeat(" ", max(0, cols - width)) |> Result.withDefault("")
+  shade
+  + String.replaceAll(text, Cli.UI.Colors.reset, Cli.UI.Colors.reset + shade)
+  + pad
+  + Cli.UI.Colors.reset
+
+
+/// Fill <param region> with shaded rows without a border.
+let shadedBlock(
+  region: Cli.UI.Layout.Region,
+  shade: String,
+  lines: List<String>)
+  : List<Cli.UI.Layout.Span> =
+  (List.checkedRange(0, region.rows - 1) |> Result.withDefault([]))
+  |> List.map(fun i ->
+    let line = List.getAt(lines, i) |> Option.withDefault("")
+    Cli.UI.Layout.at(region, i, 0, withShade(shade, line, region.cols)))
+  |> List.flatten

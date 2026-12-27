@@ -1,0 +1,209 @@
+/// Show help, keyboard shortcuts and trace pages over the current tab.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Show help or a trace over the open tabs, with keyboard focus.
+let showOverlay(state: State, name: String, kind: String, lines: List<String>): State =
+  showOverlayPage(state, newPage([], name, kind, panelLines(lines)))
+
+
+let showOverlayPage(state: State, page: Peek): State =
+  let shown = withWorkspace(state, { state.workspace with help = Some(page) })
+  focusPane(shown, PaneFocus.RightPane)
+
+
+/// Show help over the panel so closing it restores the same tabs.
+let showHelp(state: State, about: List<String>): State =
+  let name = String.join(List.prepend(about, "help"), " ")
+  showOverlay(state, name, "help", outputOf(state, "help", about))
+
+
+/// Keyboard reference grouped by screen for the keys command.
+let keysLines(): List<String> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let heading(s: String): String = Cli.UI.Colors.boldText(s)
+  let row(keys: String, what: String): String =
+    "  " + Frame.keyChip(keys) + String.repeat(" ", max(1, 12 - String.length(keys))) + what
+
+  [ dim("The same keys mean the same thing everywhere: esc is one step back, the key that")
+    dim("opens a screen closes it, ^s saves, and nothing is thrown away without asking.")
+    ""
+    heading("Anywhere")
+    row("^k", "the command palette: every action, and this page")
+    row("/", "find in the open page, or search packages on an empty line")
+    row("^f", "search packages and builtins")
+    row("^r", "review what is uncommitted, and commit")
+    row("^g", "settings · / find · ⏎ edit · g permissions")
+    row("^p", "the packages tree")
+    row("drag edge", "resize the tree or the right panel")
+    row("alt+shift+←→", "move the tree's edge, or the panel's")
+    row("^b", "branches · m merge · r rebase · x archive")
+    row("?", "this page, with nothing typed")
+    row("help⏎", "every command, and what it does")
+    ""
+    heading("The line")
+    row("⏎", "run it")
+    row("tab", "complete; ↑↓ then ⏎ picks one")
+    row("↑↓", "earlier lines")
+    row("← →", "on an empty line, focus packages or the open panel · esc returns")
+    row("PgUp PgDn", "scroll what has been printed")
+    row("alt+k", "clear the output and keep your current input")
+    row("^a ^e", "start and end of the line (cmd+←→ on a Mac)")
+    row("alt+←→", "a word back, a word on")
+    row("esc", "clear the line; never leaves")
+    row("q⏎", "quit")
+    ""
+    heading("The panel on the right")
+    row("click", "open a reference in a tab · drag to select text")
+    row("shift+↑↓", "scroll it")
+    row("u b t", "with the panel focused, toggle uses, used by or other tests")
+    row("^o", "fold it to a handle, or open it")
+    row("^w", "close its tab")
+    row("^l", "widen it to the whole screen, or put it back")
+    row("shift+←→", "its tabs, back and on (^n: on)")
+    row("^t", "a fn's traces: ↑↓ choose, ⏎ details, v view in code; else the last trace")
+    row("t r p x", "on a trace: add or open a test, resume, pin/unpin or delete")
+    row("tab s v c d", "on a secret: set, reveal, copy, drop the older value")
+    row("^y", "run this test, the item’s tests or all tests under the open module")
+    row("^x", "edit the item in front")
+    ""
+    heading("The packages tree")
+    row("C", "show only changed items, or the whole tree again")
+    row("↑↓ ←→", "move, fold and unfold")
+    row("⏎", "all about it: a module with code opens beside the tree")
+    row("click", "a name opens it · a module's ▸ only folds or unfolds")
+    row("tab", "its name to the line")
+    row("esc", "back to the line")
+    ""
+    heading("Editing, and making something new")
+    row("^s", "save it")
+    row("fn type val", "alone on the line, opens its form; so do trait, impl, module")
+    row("tab", "next field")
+    row("^k", "cut to the end of the line (the palette, once out of the editor)")
+    row("esc", "close; asks first if anything changed")
+    ""
+    heading("Review")
+    ...reviewKeyRows() |> List.map(fun((k, what)) -> row(k, what)) ]
+
+
+/// Show the keyboard reference in the help overlay.
+let showKeys(state: State): State =
+  showOverlay(state, "keys", "help", keysLines())
+
+
+let helpClosed(state: State): State =
+  withWorkspace(state, { state.workspace with help = None })
+
+
+let helpScrolled(state: State, rows: Int64): State =
+  match state.workspace.help with
+  | Some(help) ->
+    let scroll = panelScroll(help.scroll, List.length(panelPage(state, help)), rows)
+    withWorkspace(state, { state.workspace with help = Some({ help with scroll = scroll }) })
+  | None -> state
+
+
+/// The `?` at the end of the search bar.
+let helpIcon(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  if columnHasSearch(state) then
+    // Keep the icons beside the branch name even when the packages column is folded.
+    Cli.UI.Layout.Region
+      { top = body.top - searchRowsAboveBody(state, body) - 1
+        left = body.left + body.cols - 4
+        rows = 1
+        cols = 3 }
+  else
+    let bar = searchBar(body)
+    Cli.UI.Layout.Region { top = bar.top, left = body.left + body.cols - 4, rows = 1, cols = 3 }
+
+
+/// Is the overlay showing help?
+let helpIsUp(state: State): Bool =
+  match state.workspace.help with
+  | Some(page) -> page.kind == "help"
+  | None -> false
+
+
+let overlayHeaderRows(page: Peek, height: Int64): Int64 =
+  if (page.kind == "trace" || page.kind == "traces") && height >= 5 then 3 else 2
+
+
+let overlayFooter(state: State, page: Peek, panel: Cli.UI.Layout.Region): Option<PanelLine> =
+  if panel.rows < 4 then
+    None
+  else if page.kind == "traces" then
+    Some(runsFooter(page, panel.cols))
+  else
+    Option.map(page.trace, fun detail -> traceFooter(state, detail, panel.cols))
+
+
+let renderHelp(state: State, help: Peek, body: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let region = panelRegion(state, body)
+  let footer =
+    overlayFooter(state, help, region)
+    |> Option.map(fun line -> line.text)
+    |> Option.toList
+
+  let marker =
+    match help.trace with
+    | Some(detail) when detail.pinned -> " " + tracePin + " "
+    | Some(_) -> Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "  ◦  ")
+    | None ->
+      " " + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, if help.kind == "help" then "? " else "◦ ")
+
+  let heading = marker + Cli.UI.Colors.boldText(help.name)
+  let place = if help.kind == "trace" && rightHasFocus(state) then tracePlace(state) else ""
+
+  let scroll =
+    if place == "" then
+      "↑↓ scroll"
+    else
+      let hints = place + " · ↑↓ scroll"
+      if Cli.Tui.Text.styledWidth(heading + "  " + hints) < region.cols then
+        hints
+      else
+        place
+
+  let title =
+    heading
+    + Cli.UI.Colors.dimText(
+      if help.kind == "traces" then
+        ""
+      else if Option.isSome(help.trace) then
+        if rightHasFocus(state) then "  " + scroll else "   click or tab for trace keys"
+      else if rightHasFocus(state) then
+        let back = if Option.isSome(runsBehind(state)) then "list" else "line"
+        "   " + scroll + " · esc back to the " + back
+      else
+        "   tab reads it · esc closes")
+
+  let header =
+    if overlayHeaderRows(help, region.rows) == 3 then
+      [ "", title, "" ]
+    else
+      [ title, "" ]
+
+  let rows = max(0, region.rows - List.length(header) - List.length(footer))
+  let drawn =
+    match List.getAt(help.traceRows, help.picked) with
+    | None -> panelRowsAt(help, region.cols)
+    | Some((line, _)) ->
+      let width = panelLineWidth(region.cols)
+      help.lines
+      |> List.indexedMap(fun(i, row) ->
+        if i == line then
+          withShade(Cli.UI.Colors.pickedBg, row.text, width)
+        else
+          row.text)
+
+  let page =
+    drawn
+    |> List.drop(panelScroll(help.scroll, List.length(drawn), 0))
+    |> List.take(rows)
+    |> List.map(fun l -> " " + l)
+
+  shadedBlock(
+    region,
+    backgroundShade,
+    List.flatten([ header, Cli.Tui.Layout.fitRows(rows, page), footer ]))

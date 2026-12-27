@@ -360,7 +360,7 @@ let commitPageLines(view: CommitView): List<PanelLine> =
 
 /// The commit in the details pane, in History or in review.
 let commitShowing(state: State): Option<CommitView> =
-  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
+  match state.workspace.browser, state.workspace.review with
   | Some(page), _ -> page.commit
   | None, Some(mode)
     when mode.failureView == ReviewFailureView.Closed && mode.confirming == ReviewAsk.Nothing ->
@@ -374,14 +374,14 @@ let commitFocused(view: CommitView): Bool =
 
 
 let commitScroll(state: State): Int64 =
-  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
+  match state.workspace.browser, state.workspace.review with
   | Some(page), _ -> page.scroll
   | None, Some(mode) -> mode.scroll
   | _ -> 0
 
 
 let withCommit(state: State, view: CommitView, scroll: Int64): State =
-  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
+  match state.workspace.browser, state.workspace.review with
   | Some(page), _ ->
     withBrowser(state, { page with commit = Some(view), find = None, scroll = scroll })
   | None, Some(mode) ->
@@ -398,11 +398,9 @@ let commitDetail(view: CommitView, scroll: Int64, find: Option<PanelFind>): Peek
 /// The details pane the commit is drawn in.
 let commitPane(state: State): Cli.UI.Layout.Region =
   let region = bodyRegionNow()
-  match state.onboarding.workspace.browser, state.onboarding.workspace.review with
+  match state.workspace.browser, state.workspace.review with
   | Some(page), _ -> Tuple2.second(browserLayout(page.section, region))
-  | None, Some(mode) ->
-    let (window, _, _) = reviewWindow(state, mode, region)
-    reviewDetailRegion(region, reviewListCols(state, region), List.length(window))
+  | None, Some(mode) -> (reviewWindow(state, mode, region)).detail
   | _ -> region
 
 

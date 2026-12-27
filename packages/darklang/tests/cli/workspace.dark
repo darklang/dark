@@ -1,4 +1,4 @@
-/// The workspace interaction tests: mouse input, the prompt, the tour, the panel, editing and the experiment.
+/// The workspace interaction tests: mouse input, the prompt, the tour, the panel and editing.
 module Darklang.Cli.Tests.Workspace
 
 let workspaceState(): Cli.Workspace.State =
@@ -104,6 +104,35 @@ test traceEntryFollowsRenamesAndEdits =
       |> Test.equal(Some(receipt)) ])
 
 
+test traceFunctionsFollowCallOrder =
+  let names = [ ("Me.first", "a"), ("Me.second", "b"), ("Me.nested", "c") ]
+  let call(
+    order: Int64,
+    parent: String,
+    hash: String)
+    : Tracing.Store.ViewFrame =
+    Tracing.Store.ViewFrame
+      { id = display(order)
+        parent = parent
+        callSite = order
+        kind = "function"
+        callee = hash
+        ord = order
+        args = [] }
+
+  let nested = call(2, "1", "c")
+  let direct = [ call(3, "", "b"), nested, call(1, "", "a"), call(4, "", "a") ]
+  Test.all(
+    [ Cli.Workspace.topLevelFns(names, direct)
+      |> Test.equal([ "Me.first", "Me.second" ])
+
+      // The outer call has no name. Fall back to the first known function.
+      Cli.Workspace.topLevelFns(names, [ call(1, "", "missing"), nested ])
+      |> Test.equal([ "Me.nested" ])
+
+      Cli.Workspace.topLevelFns([], direct) |> Test.equal([]) ])
+
+
 test groupedTraceRowsKeepTheirIds =
   let ref =
     Cli.Workspace.Reference
@@ -157,7 +186,7 @@ test groupedTraceRowsKeepTheirIds =
       Option.map(id, fun _ -> Cli.Tui.Text.stripSgr(line)))
 
   let size = Cli.Tui.Size { width = 148, height = 24 }
-  let body = Cli.Workspace.bodyArea(state, Cli.Workspace.onboardingRegion(size))
+  let body = Cli.Workspace.bodyArea(state, Cli.Workspace.screenRegion(size))
   let clicked = clickText(state, size, "12345678", 4)
   let moved = Cli.Workspace.showTrace(clicked, "56789012")
   Test.all(
@@ -194,21 +223,23 @@ test groupedTraceRowsKeepTheirIds =
 
       Cli.Workspace.runIdAt(down, 2) |> Test.equal(Some("12345678-new"))
 
-      (down.onboarding.workspace.help |> Option.map(fun p -> p.picked))
+      (down.workspace.help |> Option.map(fun p -> p.picked))
       |> Test.equal(Some(2))
 
-      (Cli.Workspace.pressPanelRow(
-         state,
-         panelOf47,
-         5,
-         4)).onboarding.workspace.help
-      |> Test.equal(state.onboarding.workspace.help)
+      (Cli.Workspace.pressPanelRow(state, panelOf47, 5, 4)).workspace.help
+      |> Test.equal(state.workspace.help)
 
       List.findFirstIndex(plainRows(state, size), fun line ->
         String.contains(line, "traces · money"))
       |> Test.equal(Some(body.top))
 
       Cli.Workspace.traceShown(clicked) |> Test.equal(Some("12345678"))
+
+      Cli.Workspace.tracePlace(clicked) |> Test.equal("← 3 of 5 →")
+
+      Cli.Workspace.tracePlace(moved) |> Test.equal("← 2 of 5 →")
+
+      Cli.Workspace.traceMoved(moved, 1) |> Test.equal(Some("12345678"))
 
       Cli.Workspace.runsBehind(moved) |> Test.equal(Some((ref, 2)))
 
@@ -248,9 +279,11 @@ test traceListFooter =
       String.contains(footer(Cli.Workspace.helpScrolled(shown, 1)), keys)
       |> Test.equal(true)
 
-      Cli.Workspace.pageHints(shown) |> Test.equal("")
+      Cli.Workspace.footerHints(shown, size.width) |> Test.equal("")
 
-      String.contains(Cli.Workspace.pageHints(prompt), "trace keys")
+      String.contains(
+        Cli.Workspace.footerHints(prompt, size.width),
+        "trace keys")
       |> Test.equal(true)
 
       List.filter(plainRows(shown, size), fun line ->
@@ -418,7 +451,7 @@ test workspaceRefreshClearsCommittedTreeRows =
           onThisBranch = []
           added = [] })
 
-  let tree = state.onboarding.tree
+  let tree = state.workspace.tree
   let stale =
     Cli.Workspace.withTree(
       { state with
@@ -428,7 +461,7 @@ test workspaceRefreshClearsCommittedTreeRows =
   let fresh = Cli.Workspace.refresh(stale, stale)
   Test.all(
     [ fresh.scmStatus.ops |> Test.equal(state.scmStatus.ops)
-      fresh.onboarding.tree.rows |> Test.equal(tree.rows) ])
+      fresh.workspace.tree.rows |> Test.equal(tree.rows) ])
 
 
 // Show a count on the folded tree only when the draft has changes.
@@ -463,19 +496,19 @@ test promptCommitAsksForItsMessage =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   let after =
-    match Cli.Workspace.runOnboardingLine(there, "commit") with
+    match Cli.Workspace.runPromptLine(there, "commit") with
     | Continue(s) -> Some(s)
     | Exit(_) -> None
     | Launch(_, _) -> None
 
   Test.all(
     [ // Keep `commit ` at the prompt until the user adds a message.
-      (after |> Option.map(fun s -> s.onboarding.field.text))
+      (after |> Option.map(fun s -> s.prompt.field.text))
       |> Test.equal(Some("commit "))
 
       (after
        |> Option.map(fun s ->
-         s.onboarding.log
+         s.prompt.log
          |> List.any(fun l -> String.contains(l, "A commit needs a message"))))
       |> Test.equal(Some(true))
 
@@ -511,10 +544,10 @@ test promptCommitStaysAtThePrompt =
     | Launch(_, _) -> None
 
   // An empty draft needs no confirmation.
-  let empty = stayed(Cli.Workspace.runOnboardingLine(there, "commit add greet"))
+  let empty = stayed(Cli.Workspace.runPromptLine(there, "commit add greet"))
   let asking =
     { there with
-        onboarding = { there.onboarding with confirm = "commit add greet -y" } }
+        prompt = { there.prompt with confirm = "commit add greet -y" } }
 
   let noMods =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -529,7 +562,7 @@ test promptCommitStaysAtThePrompt =
 
   let log(s: Option<Cli.Workspace.State>): List<String> =
     match s with
-    | Some(s) -> s.onboarding.log |> List.map(fun l -> Cli.Tui.Text.stripSgr(l))
+    | Some(s) -> s.prompt.log |> List.map(fun l -> Cli.Tui.Text.stripSgr(l))
     | None -> [ "left the tab" ]
 
   Test.all(
@@ -537,19 +570,17 @@ test promptCommitStaysAtThePrompt =
       |> Test.equal(
         [ "› commit add greet", "Nothing to commit: your draft is empty.", "" ])
 
-      (empty |> Option.map(fun s -> s.onboarding.confirm))
-      |> Test.equal(Some(""))
+      (empty |> Option.map(fun s -> s.prompt.confirm)) |> Test.equal(Some(""))
 
       // Answering n dismisses the question without running the command.
       (refused
-       |> Option.map(fun s ->
-         (s.onboarding.confirm, s.ux, s.onboarding.field.text)))
+       |> Option.map(fun s -> (s.prompt.confirm, s.ux, s.prompt.field.text)))
       |> Test.equal(Some(("", Cli.Workspace.Ux.Workspace, "")))
 
       log(refused) |> Test.equal([ "Left as a draft.", "" ])
 
       // Esc cancels the question without leaving the tab.
-      (escaped |> Option.map(fun s -> (s.onboarding.confirm, s.ux)))
+      (escaped |> Option.map(fun s -> (s.prompt.confirm, s.ux)))
       |> Test.equal(Some(("", Cli.Workspace.Ux.Workspace))) ])
 
 
@@ -576,7 +607,7 @@ let nextStepChecks(_u: Unit): Test.Result =
   let offering(next: Cli.Workspace.NextStep): Cli.Workspace.State =
     Cli.Workspace.withWorkspace(
       there,
-      { there.onboarding.workspace with next = Some(next) })
+      { there.workspace with next = Some(next) })
 
   let denied(rule: String): Cli.ExecutionError.ExecutionError =
     Cli.ExecutionError.ExecutionError.Denied(
@@ -605,7 +636,7 @@ let nextStepChecks(_u: Unit): Test.Result =
         retry = "Me.fetch()" }
 
   Test.all(
-    [ Cli.Workspace.onboardingSuggestion((offering(grant)).onboarding)
+    [ Cli.Workspace.promptSuggestion(offering(grant))
       |> Test.equal("permissions allow starter")
 
       // A refusal the starter set covers offers the set; another offers its own rule. Either way,
@@ -619,15 +650,12 @@ let nextStepChecks(_u: Unit): Test.Result =
       ((Cli.Workspace.nextAfter(
           there,
           Some(grant),
-          "permissions allow starter")).onboarding.workspace.next
+          "permissions allow starter")).workspace.next
        |> Option.map(fun next -> next.line))
       |> Test.equal(Some("Me.fetch()"))
 
       // Typing something else drops the offer.
-      (Cli.Workspace.nextAfter(
-         there,
-         Some(grant),
-         "1 + 2")).onboarding.workspace.next
+      (Cli.Workspace.nextAfter(there, Some(grant), "1 + 2")).workspace.next
       |> Test.equal(None)
 
       // A name that did not resolve offers the line with the name it meant.
@@ -652,9 +680,8 @@ test tourChecklist =
   let there =
     { start with
         ux = Cli.Workspace.Ux.Tour
-        onboarding =
-          { start.onboarding with
-              byMenu = true
+        tour =
+          { start.tour with
               menu =
                 Cli.Workspace.TourMenu
                   { selected = 0
@@ -690,15 +717,14 @@ test tourChecklist =
   let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
   let down =
     match Cli.Workspace.handleTourKey(there, Cli.Stdin.Key.Key.DownArrow) with
-    | Some(Continue(s)) -> s.onboarding.menu.selected
+    | Some(Continue(s)) -> s.tour.menu.selected
     | _ -> 0 - 1
 
   Test.all(
     [ // The first step explains the tour.
-      Cli.Workspace.onboardingSuggestion(there.onboarding)
-      |> Test.equal("help tour")
+      Cli.Workspace.promptSuggestion(there) |> Test.equal("help tour")
 
-      plain(Cli.Workspace.onboardingGuidance(there.onboarding))
+      plain(Cli.Workspace.promptGuidance(there))
       |> Test.equal("start here · What this tour is, and how to use it")
 
       down |> Test.equal(1)
@@ -715,7 +741,7 @@ test tourChecklist =
 
       // Repeating a command leaves the marks unchanged.
       (Cli.Workspace.tourMarked(
-         { there.onboarding with menu = menuOf(ranOne, 1) })).menu.done
+         { there.tour with menu = menuOf(ranOne, 1) })).menu.done
       |> Test.equal(ranOne)
 
       // A completed group waits for the next choice.
@@ -827,15 +853,14 @@ test promptTabsCanBeQuit =
   let quitsOnY(step: Cli.Workspace.Step): Bool =
     match after(step) with
     | Some(asked) ->
-      asked.onboarding.workspace.dialog != None
+      asked.workspace.dialog != None
       && after(press(asked, "y")) == None
       && after(press(asked, "n")) != None
     | None -> false
 
   let typing(st: Cli.Workspace.State, line: String): Cli.Workspace.State =
     { st with
-        onboarding =
-          { st.onboarding with field = Cli.UI.TextField.fromText(line) } }
+        prompt = { st.prompt with field = Cli.UI.TextField.fromText(line) } }
 
   let enterIn(st: Cli.Workspace.State, line: String): Cli.Workspace.Step =
     Cli.Workspace.handleKey(
@@ -847,7 +872,7 @@ test promptTabsCanBeQuit =
   let enter(line: String): Bool = quitsOnY(enterIn(there, line))
   let inMenu =
     Cli.Workspace.focusPane(
-      { there with onboarding = { there.onboarding with byMenu = true } },
+      { there with ux = Cli.Workspace.Ux.Tour },
       Cli.Workspace.PaneFocus.Tree)
 
   let tour = Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Tour)
@@ -856,7 +881,7 @@ test promptTabsCanBeQuit =
     [ // A single q inserts text.
       after(
         Cli.Workspace.handleKey(there, Cli.Stdin.Key.Key.Q, noMods, Some("q")))
-      |> Option.map(fun s -> s.onboarding.workspace.dialog)
+      |> Option.map(fun s -> s.workspace.dialog)
       |> Test.equal(Some(None))
 
       enter("q") |> Test.equal(true)
@@ -886,7 +911,7 @@ test promptTabsCanBeQuit =
       |> Test.equal(false)
 
       // From the tour, w goes back to the workspace instead.
-      (fromTour |> Option.andThen(fun s -> s.onboarding.workspace.dialog))
+      (fromTour |> Option.andThen(fun s -> s.workspace.dialog))
       |> Test.equal(Some(Cli.Workspace.Dialog.Quit("the tour")))
 
       (fromTour
@@ -1022,10 +1047,9 @@ test packagesTakeFocusFromHelp =
 
         Cli.Workspace.rightHasFocus(packages) |> Test.equal(false)
 
-        down.onboarding.workspace.help
-        |> Test.equal(help.onboarding.workspace.help)
+        down.workspace.help |> Test.equal(help.workspace.help)
 
-        down.onboarding.tree.selected > packages.onboarding.tree.selected
+        down.workspace.tree.selected > packages.workspace.tree.selected
         |> Test.equal(true) ])
   | _ -> Test.fail("expected Down to move the package selection")
 
@@ -1039,6 +1063,121 @@ let workspacePress(
   match Cli.Workspace.handleKey(state, key, modifiers, ch) with
   | Continue(next) -> next
   | _ -> state
+
+
+let shortcutText(state: Cli.Workspace.State): String =
+  Cli.Workspace.footerHints(state, 160) |> Cli.Tui.Text.stripSgr
+
+
+/// The footer follows the same focus changes as Tab, Escape and the arrow keys.
+test footerFollowsPromptAndPanelFocus =
+  let plain = Cli.Workspace.noModifiers
+  let help = Cli.Workspace.showKeys(workspaceState())
+  let prompt = workspacePress(help, Cli.Stdin.Key.Key.Escape, plain, None)
+  let back = workspacePress(prompt, Cli.Stdin.Key.Key.Tab, plain, None)
+  let typed = workspacePress(prompt, Cli.Stdin.Key.Key.B, plain, Some("br"))
+  let chosen = workspacePress(typed, Cli.Stdin.Key.Key.DownArrow, plain, None)
+  let dismissed = workspacePress(chosen, Cli.Stdin.Key.Key.Escape, plain, None)
+  Test.all(
+    [ String.contains(shortcutText(help), "↑↓ scroll") |> Test.equal(true)
+
+      String.contains(shortcutText(prompt), "tab focus panel")
+      |> Test.equal(true)
+
+      String.contains(shortcutText(prompt), "↑↓ scroll") |> Test.equal(false)
+
+      Cli.Workspace.rightHasFocus(back) |> Test.equal(true)
+
+      String.contains(shortcutText(typed), "⏎ run") |> Test.equal(true)
+
+      String.contains(shortcutText(chosen), "⏎ accept") |> Test.equal(true)
+
+      String.contains(shortcutText(chosen), "esc dismiss") |> Test.equal(true)
+
+      String.contains(shortcutText(dismissed), "shift+↑↓ scroll it")
+      |> Test.equal(true)
+
+      String.contains(shortcutText(dismissed), "? keys") |> Test.equal(false)
+
+      String.contains(shortcutText(dismissed), "esc close it")
+      |> Test.equal(true) ])
+
+
+test footerFollowsConfirmationAndFrameWidth =
+  let start = workspaceState()
+  let asked =
+    { start with prompt = { start.prompt with confirm = "commit example -y" } }
+
+  let footer(cols: Int64): String =
+    plainRows(start, Cli.Tui.Size { width = cols, height = 24 })
+    |> List.last
+    |> Option.withDefault("")
+
+  Test.all(
+    [ shortcutText(asked) |> Test.equal("y commit · any other key keep draft")
+      String.contains(footer(60), "^p packages") |> Test.equal(true)
+      String.contains(footer(120), "^p packages") |> Test.equal(false) ])
+
+
+/// Escape returns focus before dismissing completions, help and the underlying tab.
+test escapeHandlesOneLayerAtATime =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let tab = Cli.Workspace.showText(start, "Example", "text", [ "one" ])
+  let plain = Cli.Workspace.noModifiers
+  let typed = workspacePress(tab, Cli.Stdin.Key.Key.B, plain, Some("br"))
+  let help = Cli.Workspace.showKeys(typed)
+  let escape(state: Cli.Workspace.State): Cli.Workspace.State =
+    workspacePress(state, Cli.Stdin.Key.Key.Escape, plain, None)
+
+  let prompt = escape(help)
+  let dismissed = escape(prompt)
+  let closed = escape(dismissed)
+  let folded = escape(closed)
+  Test.all(
+    [ Cli.Workspace.rightHasFocus(help) |> Test.equal(true)
+      prompt.focus |> Test.equal(Cli.Workspace.PaneFocus.Prompt)
+      List.isEmpty(prompt.workspace.completions) |> Test.equal(false)
+      List.isEmpty(dismissed.workspace.completions) |> Test.equal(true)
+      Cli.Workspace.helpIsUp(dismissed) |> Test.equal(true)
+      Cli.Workspace.helpIsUp(closed) |> Test.equal(false)
+      Cli.Workspace.panelUp(closed) |> Test.equal(true)
+      folded.workspace.folded |> Test.equal(true)
+      folded.prompt.field.text |> Test.equal("br")
+      (escape(folded)).prompt.field.text |> Test.equal("") ])
+
+
+/// Search takes typing and shortcuts before the underlying workspace or panel.
+test searchOwnsKeysUntilDismissed =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let tab =
+    Cli.Workspace.runInPanel(start, "view Darklang.Stdlib.Tuple2.swap")
+    |> Option.withDefault(start)
+
+  let plain = Cli.Workspace.noModifiers
+  let ctrl = { plain with ctrl = true }
+  let panel = workspacePress(tab, Cli.Stdin.Key.Key.RightArrow, plain, None)
+  let search = workspacePress(panel, Cli.Stdin.Key.Key.F, ctrl, None)
+  let typed = workspacePress(search, Cli.Stdin.Key.Key.A, plain, Some("a"))
+  let kept = workspacePress(typed, Cli.Stdin.Key.Key.X, ctrl, None)
+  let blocked = workspacePress(kept, Cli.Stdin.Key.Key.K, ctrl, None)
+  let back = workspacePress(blocked, Cli.Stdin.Key.Key.Escape, plain, None)
+  let palette = workspacePress(back, Cli.Stdin.Key.Key.K, ctrl, None)
+  let edit = workspacePress(back, Cli.Stdin.Key.Key.X, ctrl, None)
+  Test.all(
+    [ Cli.Workspace.rightHasFocus(panel) |> Test.equal(true)
+      kept.workspace.searching |> Test.equal(true)
+      kept.workspace.search.text |> Test.equal("a")
+      kept.prompt.field.text |> Test.equal("")
+      Option.isNone(kept.workspace.edit) |> Test.equal(true)
+      Option.isNone(blocked.workspace.palette) |> Test.equal(true)
+      back.workspace.searching |> Test.equal(false)
+      Cli.Workspace.panelUp(back) |> Test.equal(true)
+      Option.isSome(palette.workspace.palette) |> Test.equal(true)
+      Option.isSome(edit.workspace.edit) |> Test.equal(true) ])
 
 
 test coveredSidebarIgnoresClicks =
@@ -1059,8 +1198,8 @@ test coveredSidebarIgnoresClicks =
   let packages = workspacePress(back, Cli.Stdin.Key.Key.P, ctrl, None)
   let size = Cli.Tui.Size { width = 80, height = 24 }
   let covered(s: Cli.Workspace.State, at: Cli.Tui.Size): Test.Result =
-    let body = Cli.Workspace.bodyArea(s, Cli.Workspace.onboardingRegion(at))
-    let (tree, _) = Cli.Workspace.onboardingPanes(s, body)
+    let body = Cli.Workspace.bodyArea(s, Cli.Workspace.screenRegion(at))
+    let (tree, _) = Cli.Workspace.paneRegions(s, body)
     let tab = clickText(s, at, "Example", 1)
     let line = clickText(s, at, "First", 1)
     let search = clickText(s, at, "search packages", 1)
@@ -1070,23 +1209,22 @@ test coveredSidebarIgnoresClicks =
         List.any(plainRows(s, at), fun row -> String.contains(row, "First"))
         |> Test.equal(true)
 
-        tab.onboarding.workspace.searching |> Test.equal(false)
+        tab.workspace.searching |> Test.equal(false)
 
         Cli.Workspace.rightHasFocus(tab) |> Test.equal(true)
 
-        line.onboarding.field.text |> Test.equal("")
+        line.prompt.field.text |> Test.equal("")
 
         Cli.Workspace.rightHasFocus(line) |> Test.equal(true)
 
-        search.onboarding.workspace.searching |> Test.equal(true) ])
+        search.workspace.searching |> Test.equal(true) ])
 
   let full = Cli.Workspace.panelWidened(back, Cli.Workspace.PanelWidth.Full)
   Test.all(
     [ covered(page, size)
       covered(back, size)
       covered(full, { size with width = 140 })
-      packages.onboarding.workspace.left
-      |> Test.equal(Cli.Workspace.LeftTab.PackagesTab)
+      packages.workspace.left |> Test.equal(Cli.Workspace.LeftTab.PackagesTab)
 
       Cli.Workspace.treeHasFocus(packages) |> Test.equal(true)
 
@@ -1094,7 +1232,7 @@ test coveredSidebarIgnoresClicks =
          packages,
          Cli.Stdin.Key.Key.P,
          ctrl,
-         None)).onboarding.tree.shown
+         None)).workspace.tree.shown
       |> Test.equal(false) ])
 
 
@@ -1124,7 +1262,7 @@ test stackedPanelKeepsInputVisible =
     let search =
       Cli.Workspace.withWorkspace(
         f,
-        { f.onboarding.workspace with
+        { f.workspace with
             search = Cli.UI.TextField.fromText("swap")
             hits =
               [ Cli.Workspace.SearchHit
@@ -1159,12 +1297,12 @@ test stackedPanelKeepsInputVisible =
 
         visible(search, "Example") |> Test.equal(true)
 
-        fromSearch.onboarding.workspace.searching |> Test.equal(false)
+        fromSearch.workspace.searching |> Test.equal(false)
 
-        fromSearch.onboarding.workspace.left
+        fromSearch.workspace.left
         |> Test.equal(Cli.Workspace.LeftTab.BranchesTab)
 
-        (picked.peek |> Option.map(fun p -> p.name))
+        (Cli.Workspace.activeTab(picked) |> Option.map(fun p -> p.name))
         |> Test.equal(Some("swap")) ])
 
   Test.all(
@@ -1185,14 +1323,12 @@ test openingFromTreeReplacesHelp =
   let size = Cli.Tui.Size { width = 80, height = 40 }
   let clicked = clickText(packages, size, "Stdlib/", 2)
   let target =
-    List.findFirstIndex(packages.onboarding.tree.rows, fun row ->
+    List.findFirstIndex(packages.workspace.tree.rows, fun row ->
       row.path == [ "Darklang", "Stdlib" ])
     |> Option.withDefault(0)
 
   let selected =
-    Cli.Workspace.treeMoved(
-      packages,
-      target - packages.onboarding.tree.selected)
+    Cli.Workspace.treeMoved(packages, target - packages.workspace.tree.selected)
 
   let entered =
     workspacePress(
@@ -1203,9 +1339,9 @@ test openingFromTreeReplacesHelp =
 
   let opened(s: Cli.Workspace.State): Test.Result =
     Test.all(
-      [ s.onboarding.workspace.help |> Test.equal(None)
+      [ s.workspace.help |> Test.equal(None)
 
-        (s.peek |> Option.map(fun page -> page.name))
+        (Cli.Workspace.activeTab(s) |> Option.map(fun page -> page.name))
         |> Test.equal(Some("Darklang.Stdlib"))
 
         List.any(plainRows(s, size), fun row ->
@@ -1254,11 +1390,11 @@ test formStaysVisibleOverPage =
 
       visible(full, wide, "Page content") |> Test.equal(false)
 
-      param.onboarding.workspace.form
+      param.workspace.form
       |> Option.map(fun f -> f.at)
       |> Test.equal(Some(1))
 
-      closed.peek |> Test.equal(None)
+      Cli.Workspace.activeTab(closed) |> Test.equal(None)
 
       visible(closed, wide, "let z(") |> Test.equal(true)
 
@@ -1317,23 +1453,22 @@ test tracesReturnToUnfinishedForm =
       Some("b"))
 
   let restored(s: Cli.Workspace.State): Bool =
-    s.onboarding.focus == Cli.Workspace.PaneFocus.Prompt
-    && Option.isNone(s.onboarding.workspace.help)
-    && s.onboarding.workspace.form == draft.onboarding.workspace.form
+    s.focus == Cli.Workspace.PaneFocus.Prompt
+    && Option.isNone(s.workspace.help)
+    && s.workspace.form == draft.workspace.form
 
   Test.all(
     [ Cli.Workspace.traceFocused(trace) |> Test.equal(true)
 
       restored(press(trace, Cli.Stdin.Key.Key.Escape)) |> Test.equal(true)
 
-      Cli.Workspace.pageHints(opened) |> Test.equal("")
+      Cli.Workspace.footerHints(opened, narrow.width) |> Test.equal("")
 
       List.any(plainRows(opened, narrow), fun row ->
         String.contains(row, "traces · double"))
       |> Test.equal(true)
 
-      save.onboarding.workspace.form
-      |> Test.equal(draft.onboarding.workspace.form)
+      save.workspace.form |> Test.equal(draft.workspace.form)
 
       Cli.Workspace.traceShown(detail) |> Test.equal(Some("23456789"))
 
@@ -1341,13 +1476,13 @@ test tracesReturnToUnfinishedForm =
 
       restored(closed) |> Test.equal(true)
 
-      resumed.onboarding.workspace.form
+      resumed.workspace.form
       |> Option.map(fun f -> f.name.text)
       |> Test.equal(Some("ab"))
 
-      clicked.onboarding.focus |> Test.equal(Cli.Workspace.PaneFocus.Prompt)
+      clicked.focus |> Test.equal(Cli.Workspace.PaneFocus.Prompt)
 
-      clicked.onboarding.workspace.form
+      clicked.workspace.form
       |> Option.map(fun f -> f.at)
       |> Test.equal(Some(1)) ])
 
@@ -1374,9 +1509,9 @@ test viewCommandReplacesHelp =
 
     let opened = workspacePress(line, Cli.Stdin.Key.Key.Enter, plain, None)
     Test.all(
-      [ Option.isNone(opened.onboarding.workspace.help) |> Test.equal(true)
+      [ Option.isNone(opened.workspace.help) |> Test.equal(true)
 
-        opened.peek
+        Cli.Workspace.activeTab(opened)
         |> Option.map(fun page -> page.name)
         |> Test.equal(Some(expected)) ])
 
@@ -1398,11 +1533,11 @@ test pastedCommandFromPage =
       workspacePress(s, Cli.Stdin.Key.Key.None, plain, Some("keys\nignored"))
 
     Test.all(
-      [ next.onboarding.workspace.history |> Test.equal([ "keys" ])
+      [ next.workspace.history |> Test.equal([ "keys" ])
 
-        next.onboarding.field.text |> Test.equal("")
+        next.prompt.field.text |> Test.equal("")
 
-        next.onboarding.workspace.help
+        next.workspace.help
         |> Option.map(fun p -> p.name)
         |> Test.equal(Some("keys")) ])
 
@@ -1429,13 +1564,11 @@ test searchResultsAboveHelp =
   let results =
     Cli.Workspace.withWorkspace(
       searching,
-      { searching.onboarding.workspace with
+      { searching.workspace with
           search = Cli.UI.TextField.fromText("Tuple2")
-          hits = [ hit("swap"), hit("first") ] })
+          hits = List.append(List.repeat(7, hit("swap")), hit("first")) })
 
-  let body =
-    Cli.Workspace.bodyArea(results, Cli.Workspace.onboardingRegion(size))
-
+  let body = Cli.Workspace.bodyArea(results, Cli.Workspace.screenRegion(size))
   let hits = Cli.Workspace.hitsRegion(results, body)
   let moved =
     mouseIn(
@@ -1446,18 +1579,103 @@ test searchResultsAboveHelp =
       hits.left + 3)
 
   let picked = clickText(results, size, "Tuple2.first", 2)
+  // With the tree folded, the last of eight hits would fall under the footer.
+  let small = Cli.Tui.Size { width = 56, height = 12 }
+  let last = Cli.Workspace.hitMoved(results, 7)
+  let scrolled = clickText(last, small, "Tuple2.first", 2)
   Test.all(
-    [ searching.onboarding.workspace.searching |> Test.equal(true)
+    [ searching.workspace.searching |> Test.equal(true)
 
-      moved.onboarding.workspace.hit |> Test.equal(1)
+      moved.workspace.hit |> Test.equal(1)
 
-      picked.onboarding.workspace.searching |> Test.equal(false)
+      picked.workspace.searching |> Test.equal(false)
 
-      Option.isNone(picked.onboarding.workspace.help) |> Test.equal(true)
+      Option.isNone(picked.workspace.help) |> Test.equal(true)
 
-      picked.peek
-      |> Option.map(fun p -> p.name)
-      |> Test.equal(Some("first")) ])
+      [ picked, scrolled ]
+      |> List.map(fun s ->
+        Cli.Workspace.activeTab(s) |> Option.map(fun p -> p.name))
+      |> Test.equal([ Some("first"), Some("first") ]) ])
+
+
+test branchRowsStayStableUntilRefresh =
+  let main = SCM.Branch.mainBranchId
+  let _ = SCM.Branch.create("zulu", main)
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let opened = Cli.Workspace.branchesOpened(start)
+  let rows(s: Cli.Workspace.State): List<String> =
+    Cli.Workspace.branchLines(s, panelOf47) |> List.map(Cli.Tui.Text.stripSgr)
+
+  let before = rows(opened)
+  let at =
+    List.findFirstIndex(before, fun line -> String.contains(line, "zulu"))
+    |> Option.withDefault(0)
+
+  let selected = Cli.Workspace.branchMoved(opened, at)
+  let _ = SCM.Branch.create("alpha", main)
+  let fresh = Cli.Workspace.treeReloaded(selected)
+  let choice(s: Cli.Workspace.State): Option<String> =
+    List.getAt(rows(s), s.workspace.branchAt) |> Option.map(String.trim)
+
+  Test.all(
+    [ rows(opened) |> Test.equal(before)
+
+      choice(selected) |> Test.equal(Some("zulu"))
+
+      choice(fresh) |> Test.equal(Some("zulu"))
+
+      List.any(rows(fresh), fun line -> String.contains(line, "alpha"))
+      |> Test.equal(true) ])
+
+
+test searchRefreshesOnBranchAndStoreChanges =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let query(s: Cli.Workspace.State, text: String): Cli.Workspace.State =
+    Cli.Workspace.afterTyping(
+      s,
+      { s.workspace with
+          searching = true
+          search = Cli.UI.TextField.fromText(text) })
+
+  let found = Cli.Workspace.searchTick(query(start, "toUppercase"))
+  let changed =
+    Cli.Workspace.onStoreChanged(
+      found,
+      LanguageTools.Live.Change { ops = [], touched = [], unknown = true })
+
+  let again = Cli.Workspace.searchTick(changed)
+  match SCM.Branch.create("search-target", start.branchId) with
+  | None -> Test.fail("Could not create search-target")
+  | Some(branch) ->
+    let opened = Cli.Workspace.branchesOpened(found)
+    let at =
+      List.findFirstIndex(opened.workspace.branches, fun b -> b.id == branch.id)
+      |> Option.withDefault(0)
+
+    let moved = Cli.Workspace.branchTaken(opened, at)
+    let next = query(moved, "toUppercaseX")
+    Test.all(
+      [ List.head(found.workspace.hits)
+        |> Option.map(fun h -> h.name)
+        |> Test.equal(Some("toUppercase"))
+
+        changed.workspace.pending |> Test.equal(true)
+
+        changed.workspace.hits |> Test.equal([])
+
+        again.workspace.hits |> Test.equal(found.workspace.hits)
+
+        moved.branchId |> Test.equal(branch.id)
+
+        moved.workspace.pool |> Test.equal([])
+
+        moved.workspace.hits |> Test.equal([])
+
+        next.workspace.pending |> Test.equal(true) ])
 
 
 test branchListNavigation =
@@ -1466,7 +1684,21 @@ test branchListNavigation =
   let start =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
-  let branches = Cli.Workspace.branchesOpened(start)
+  // Keep the four rows this paging test needs even when the store has other branches.
+  let opened = Cli.Workspace.branchesOpened(start)
+  let rows =
+    opened.workspace.branches
+    |> List.filter(fun b ->
+      b.id == start.branchId
+      || b.name == "alpha"
+      || b.name == "beta"
+      || b.detail == "new")
+
+  let branches =
+    Cli.Workspace.withWorkspace(
+      opened,
+      { opened.workspace with branches = rows })
+
   let size = Cli.Tui.Size { width = 80, height = 12 }
   let press(
     s: Cli.Workspace.State,
@@ -1479,22 +1711,22 @@ test branchListNavigation =
   let up = press(down, Cli.Stdin.Key.Key.PageUp)
   let newBranch = clickText(down, size, "+ new branch", 2)
   Test.all(
-    [ tab.onboarding.focus |> Test.equal(Cli.Workspace.PaneFocus.Prompt)
+    [ tab.focus |> Test.equal(Cli.Workspace.PaneFocus.Prompt)
 
-      tab.onboarding.field.text |> Test.equal("")
+      tab.prompt.field.text |> Test.equal("")
 
-      down.onboarding.tree.selected
-      |> Test.equal(branches.onboarding.tree.selected)
+      down.workspace.tree.selected
+      |> Test.equal(branches.workspace.tree.selected)
 
-      down.onboarding.workspace.branchAt |> Test.equal(3)
+      down.workspace.branchAt |> Test.equal(3)
 
-      up.onboarding.workspace.branchAt |> Test.equal(0)
+      up.workspace.branchAt |> Test.equal(0)
 
       List.any(plainRows(branches, size), fun row ->
         String.contains(row, "+ new branch"))
       |> Test.equal(false)
 
-      newBranch.onboarding.field.text |> Test.equal("switch -c ") ])
+      newBranch.prompt.field.text |> Test.equal("switch -c ") ])
 
 
 test pendingCommitKeepsItsBranch =
@@ -1504,7 +1736,7 @@ test pendingCommitKeepsItsBranch =
 
   let asking =
     { start with
-        onboarding = { start.onboarding with confirm = "commit add greet -y" } }
+        prompt = { start.prompt with confirm = "commit add greet -y" } }
 
   let size = Cli.Tui.Size { width = 100, height = 24 }
   let header = clickText(asking, size, "main", 1)
@@ -1512,13 +1744,9 @@ test pendingCommitKeepsItsBranch =
   let clicked = clickText(branches, size, "alpha", 1)
   Test.all(
     [ Cli.Workspace.branchButtonShown(asking) |> Test.equal(false)
-
-      header.onboarding.workspace.left
-      |> Test.equal(Cli.Workspace.LeftTab.PackagesTab)
-
+      header.workspace.left |> Test.equal(Cli.Workspace.LeftTab.PackagesTab)
       clicked.branchId |> Test.equal(start.branchId)
-
-      clicked.onboarding.confirm |> Test.equal(asking.onboarding.confirm) ])
+      clicked.prompt.confirm |> Test.equal(asking.prompt.confirm) ])
 
 
 test branchListHandlesSearchAndWheel =
@@ -1531,10 +1759,8 @@ test branchListHandlesSearchAndWheel =
   let ctrl = { Cli.Workspace.noModifiers with ctrl = true }
   let branches = workspacePress(page, Cli.Stdin.Key.Key.B, ctrl, None)
   let size = Cli.Tui.Size { width = 80, height = 24 }
-  let body =
-    Cli.Workspace.bodyArea(branches, Cli.Workspace.onboardingRegion(size))
-
-  let (column, _) = Cli.Workspace.onboardingPanes(branches, body)
+  let body = Cli.Workspace.bodyArea(branches, Cli.Workspace.screenRegion(size))
+  let (column, _) = Cli.Workspace.paneRegions(branches, body)
   match column with
   | None -> Test.fail("Expected the branch list")
   | Some(tree) ->
@@ -1556,15 +1782,14 @@ test branchListHandlesSearchAndWheel =
         Some("topic"))
 
     Test.all(
-      [ moved.onboarding.workspace.branchAt
-        |> Test.equal(branches.onboarding.workspace.branchAt + 1)
+      [ moved.workspace.branchAt |> Test.equal(branches.workspace.branchAt + 1)
 
-        moved.onboarding.tree.selected
-        |> Test.equal(branches.onboarding.tree.selected)
+        moved.workspace.tree.selected
+        |> Test.equal(branches.workspace.tree.selected)
 
-        typed.onboarding.workspace.searching |> Test.equal(false)
+        typed.workspace.searching |> Test.equal(false)
 
-        typed.onboarding.field.text |> Test.equal("switch -c topic")
+        typed.prompt.field.text |> Test.equal("switch -c topic")
 
         List.any(plainRows(typed, size), fun row ->
           String.contains(row, "switch -c topic"))
@@ -1589,13 +1814,13 @@ test savedFormRevealsResult =
   let done = workspacePress(named, Cli.Stdin.Key.Key.Enter, plain, None)
   let size = Cli.Tui.Size { width = 80, height = 24 }
   Test.all(
-    [ done.onboarding.workspace.inModule |> Test.equal("Me.Shop")
+    [ done.workspace.inModule |> Test.equal("Me.Shop")
 
       List.any(plainRows(done, size), fun row ->
         String.contains(row, "Working in Me.Shop"))
       |> Test.equal(true)
 
-      done.peek
+      Cli.Workspace.activeTab(done)
       |> Option.map(fun p -> p.name)
       |> Test.equal(Some("Example")) ])
 
@@ -1620,7 +1845,7 @@ test emptyPromptArrowsFocusPanes =
 
   let tree = press(opened, left)
   let narrow = Cli.UI.Layout.Region { top = 2, left = 1, rows = 24, cols = 80 }
-  let (column, _) = Cli.Workspace.onboardingPanes(tree, narrow)
+  let (column, _) = Cli.Workspace.paneRegions(tree, narrow)
   let beside = Cli.Workspace.panelRegion(tree, narrow)
   let prompt = press(tree, esc)
   let panel = press(prompt, right)
@@ -1647,8 +1872,7 @@ test emptyPromptArrowsFocusPanes =
 
   let draft =
     { opened with
-        onboarding =
-          { opened.onboarding with field = Cli.UI.TextField.fromText(" ") } }
+        prompt = { opened.prompt with field = Cli.UI.TextField.fromText(" ") } }
 
   let first = press(draft, left)
   let last = press(first, right)
@@ -1667,7 +1891,7 @@ test emptyPromptArrowsFocusPanes =
 
       Cli.Workspace.rightHasFocus(panel) |> Test.equal(true)
 
-      scrolled.peek
+      Cli.Workspace.activeTab(scrolled)
       |> Option.map(fun page -> page.scroll)
       |> Test.equal(Some(1))
 
@@ -1679,22 +1903,22 @@ test emptyPromptArrowsFocusPanes =
 
       Cli.Workspace.rightHasFocus(press(start, right)) |> Test.equal(false)
 
-      (previous(two)).onboarding.workspace.tabAt |> Test.equal(0)
+      (previous(two)).workspace.tabAt |> Test.equal(0)
 
       Cli.Workspace.treeHasFocus(previous(two)) |> Test.equal(false)
 
       Cli.Workspace.rightHasFocus(previous(press(two, right)))
       |> Test.equal(true)
 
-      (Cli.Workspace.rightHasFocus(typed), typed.onboarding.field.text)
+      (Cli.Workspace.rightHasFocus(typed), typed.prompt.field.text)
       |> Test.equal((true, ""))
 
-      (Cli.Workspace.rightHasFocus(missing), missing.onboarding.field.text)
+      (Cli.Workspace.rightHasFocus(missing), missing.prompt.field.text)
       |> Test.equal((true, ""))
 
-      (letter(press(missing, esc))).onboarding.field.text |> Test.equal("a")
+      (letter(press(missing, esc))).prompt.field.text |> Test.equal("a")
 
-      (first.onboarding.field.cursor, last.onboarding.field.cursor)
+      (first.prompt.field.cursor, last.prompt.field.cursor)
       |> Test.equal((0, 1))
 
       Cli.Workspace.treeHasFocus(press(first, left)) |> Test.equal(false)
@@ -1709,8 +1933,7 @@ test workspaceTab =
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
   let typing(text: String): Cli.Workspace.State =
     { there with
-        onboarding =
-          { there.onboarding with field = Cli.UI.TextField.fromText(text) } }
+        prompt = { there.prompt with field = Cli.UI.TextField.fromText(text) } }
 
   let words(text: String): List<String> =
     Cli.Workspace.completionsFor(there, text)
@@ -1733,7 +1956,7 @@ test workspaceTab =
   let region = Cli.UI.Layout.Region { top = 2, left = 1, rows = 30, cols = 100 }
   let withPanel = Cli.Workspace.showText(there, "trace abc", "trace", [ "one" ])
   let body = Cli.Workspace.bodyArea(withPanel, region)
-  let (tree, prompt) = Cli.Workspace.onboardingPanes(withPanel, body)
+  let (tree, prompt) = Cli.Workspace.paneRegions(withPanel, body)
   let panel = Cli.Workspace.panelRegion(withPanel, body)
   let folded = Cli.Workspace.treeShown(withPanel, Cli.Workspace.Pane.PutAway)
   let foldedBody = Cli.Workspace.bodyArea(folded, region)
@@ -1741,17 +1964,15 @@ test workspaceTab =
     [ there.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
 
       // The package tree opens with focus on the prompt.
-      (there.onboarding.tree.shown, Cli.Workspace.treeHasFocus(there))
+      (there.workspace.tree.shown, Cli.Workspace.treeHasFocus(there))
       |> Test.equal((true, false))
 
       // The workspace has no tour suggestion.
-      Cli.Workspace.onboardingSuggestion(there.onboarding) |> Test.equal("")
+      Cli.Workspace.promptSuggestion(there) |> Test.equal("")
 
       // Restore the other prompt when leaving the workspace for the tour.
-      (Cli.Workspace.switchUx(
-         there,
-         Cli.Workspace.Ux.Tour)).onboarding.workspace.on
-      |> Test.equal(false)
+      (Cli.Workspace.switchUx(there, Cli.Workspace.Ux.Tour)).ux
+      |> Test.equal(Cli.Workspace.Ux.Tour)
 
       // Complete command names in the first word and leave expressions alone.
       words("br") |> Test.equal([ "branch ", "branches " ])
@@ -1761,11 +1982,11 @@ test workspaceTab =
       words("1 + ") |> Test.equal([])
 
       // Tab accepts the selected completion.
-      (completing.onboarding.workspace.completions
+      (completing.workspace.completions
        |> List.map(fun pair -> Tuple2.first(pair)))
       |> Test.equal([ "branch ", "branches " ])
 
-      (completed |> Option.map(fun s -> s.onboarding.field.text))
+      (completed |> Option.map(fun s -> s.prompt.field.text))
       |> Test.equal(Some("branch "))
 
       body |> Test.equal({ region with top = 3, rows = 29 })
@@ -1782,7 +2003,7 @@ test workspaceTab =
       // With no sidebar the top search bar still has its own space.
       foldedBody.top |> Test.equal(5)
 
-      (Cli.Workspace.searchBar(folded, foldedBody)).top |> Test.equal(4)
+      (Cli.Workspace.searchBar(foldedBody)).top |> Test.equal(4)
 
       (Cli.Workspace.settingsIcon(folded, foldedBody)).top |> Test.equal(1)
 
@@ -1793,7 +2014,7 @@ test workspaceTab =
 
       // Esc folds the open panel. With no panel, the workspace handler passes Esc to the prompt.
       (key(withPanel, Cli.Stdin.Key.Key.Escape, None)
-       |> Option.map(fun s -> s.onboarding.workspace.folded))
+       |> Option.map(fun s -> s.workspace.folded))
       |> Test.equal(Some(true))
 
       Option.isNone(key(there, Cli.Stdin.Key.Key.Escape, None))
@@ -1803,11 +2024,103 @@ test workspaceTab =
       (key(
          Cli.Workspace.withWorkspace(
            there,
-           { there.onboarding.workspace with searching = true }),
+           { there.workspace with searching = true }),
          Cli.Stdin.Key.Key.Escape,
          None)
-       |> Option.map(fun s -> s.onboarding.workspace.searching))
+       |> Option.map(fun s -> s.workspace.searching))
       |> Test.equal(Some(false)) ])
+
+
+/// The tour owns its checklist. The workspace keeps its history and ignores tour suggestions.
+test tourRoundTrip =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let opened =
+    match Cli.Workspace.submitLine(start, "tour") with
+    | Continue(next) -> next
+    | _ -> start
+
+  let moved = Cli.Workspace.tourMoved(opened, 1)
+  let back =
+    workspacePress(
+      moved,
+      Cli.Stdin.Key.Key.Escape,
+      Cli.Workspace.noModifiers,
+      None)
+
+  let pending =
+    { back with
+        prompt =
+          { back.prompt with
+              field = Cli.UI.TextField.fromText("unfinished")
+              confirm = "commit example -y" } }
+
+  let again = Cli.Workspace.switchUx(pending, Cli.Workspace.Ux.Tour)
+  Test.all(
+    [ start.tour.menu.loaded |> Test.equal(false)
+      opened.ux |> Test.equal(Cli.Workspace.Ux.Tour)
+      opened.tour.menu.loaded |> Test.equal(true)
+      moved.workspace |> Test.equal(opened.workspace)
+      back.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
+      back.tour.menu |> Test.equal(moved.tour.menu)
+      back.workspace.history |> Test.equal([ "tour" ])
+      Cli.Workspace.promptSuggestion(back) |> Test.equal("")
+      again.prompt.field.text |> Test.equal("")
+      again.prompt.confirm |> Test.equal("") ])
+
+
+/// Enter and paste share history, whether a command opens a panel or prints to the prompt.
+test workspaceSubmissionHistory =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let submit(s: Cli.Workspace.State, line: String): Cli.Workspace.State =
+    let typed =
+      { s with
+          prompt = { s.prompt with field = Cli.UI.TextField.fromText(line) } }
+
+    workspacePress(
+      typed,
+      Cli.Stdin.Key.Key.Enter,
+      Cli.Workspace.noModifiers,
+      None)
+
+  let paste(s: Cli.Workspace.State, line: String): Cli.Workspace.State =
+    workspacePress(
+      s,
+      Cli.Stdin.Key.Key.None,
+      Cli.Workspace.noModifiers,
+      Some(line + "\n"))
+
+  let viewed = submit(start, "view Stdlib.Tuple2.swap")
+  let repeated = paste(viewed, "view Stdlib.Tuple2.swap")
+  let evaluated = submit(repeated, "1 + 2")
+  let again = paste(evaluated, "1 + 2")
+  let recalled = Cli.Workspace.historyRecalled(again, 1)
+  let rerun =
+    workspacePress(
+      recalled,
+      Cli.Stdin.Key.Key.Enter,
+      Cli.Workspace.noModifiers,
+      None)
+
+  let form = submit(rerun, "fn")
+  let commit = submit(rerun, "commit")
+  let history = [ "view Stdlib.Tuple2.swap", "1 + 2" ]
+  Test.all(
+    [ viewed.prompt.field.text |> Test.equal("")
+      repeated.workspace.history |> Test.equal([ "view Stdlib.Tuple2.swap" ])
+      evaluated.prompt.field.text |> Test.equal("")
+      again.workspace.history |> Test.equal(history)
+      recalled.prompt.field.text |> Test.equal("1 + 2")
+      rerun.workspace.history |> Test.equal(history)
+      rerun.workspace.historyAt |> Test.equal(0)
+      rerun.workspace.draft |> Test.equal("")
+      form.workspace.history |> Test.equal(history)
+      Option.isSome(form.workspace.form) |> Test.equal(true)
+      commit.prompt.field.text |> Test.equal("commit ")
+      commit.workspace.history |> Test.equal(List.append(history, "commit")) ])
 
 
 // Switching prompt tabs saves and restores each tab's scrollback.
@@ -1815,28 +2128,27 @@ test promptTabsKeepTheirOwnScrollback =
   let start = workspaceState()
   let inWorkspace = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
   let ran =
-    Cli.Workspace.onboardingLogged(inWorkspace, [ "› status", "branch main" ])
+    Cli.Workspace.promptLogged(inWorkspace, [ "› status", "branch main" ])
 
   let inChecklist = Cli.Workspace.switchUx(ran, Cli.Workspace.Ux.Tour)
-  let typed = Cli.Workspace.onboardingLogged(inChecklist, [ "› 1 + 2", "3" ])
+  let typed = Cli.Workspace.promptLogged(inChecklist, [ "› 1 + 2", "3" ])
   let backInWorkspace =
     Cli.Workspace.switchUx(typed, Cli.Workspace.Ux.Workspace)
 
   Test.all(
-    [ ran.onboarding.log |> Test.equal([ "› status", "branch main" ])
+    [ ran.prompt.log |> Test.equal([ "› status", "branch main" ])
 
-      inChecklist.onboarding.log |> Test.equal([])
+      inChecklist.prompt.log |> Test.equal([])
 
-      backInWorkspace.onboarding.log
-      |> Test.equal([ "› status", "branch main" ])
+      backInWorkspace.prompt.log |> Test.equal([ "› status", "branch main" ])
 
       (Cli.Workspace.switchUx(
          backInWorkspace,
-         Cli.Workspace.Ux.Tour)).onboarding.log
+         Cli.Workspace.Ux.Tour)).prompt.log
       |> Test.equal([ "› 1 + 2", "3" ])
 
       // Selecting the current tab preserves state.
-      (Cli.Workspace.switchUx(ran, Cli.Workspace.Ux.Workspace)).onboarding.log
+      (Cli.Workspace.switchUx(ran, Cli.Workspace.Ux.Workspace)).prompt.log
       |> Test.equal([ "› status", "branch main" ]) ])
 
 
@@ -1847,12 +2159,12 @@ test workspacePromptHistory =
   let there =
     Cli.Workspace.withWorkspace(
       { opened with
-          onboarding =
-            { opened.onboarding with
+          prompt =
+            { opened.prompt with
                 field = Cli.UI.TextField.fromText("half ty") } },
-      { opened.onboarding.workspace with history = [ "status", "1 + 2" ] })
+      { opened.workspace with history = [ "status", "1 + 2" ] })
 
-  let line(st: Cli.Workspace.State): String = st.onboarding.field.text
+  let line(st: Cli.Workspace.State): String = st.prompt.field.text
   let up(st: Cli.Workspace.State): Cli.Workspace.State =
     Cli.Workspace.historyRecalled(st, 1)
 
@@ -1877,20 +2189,18 @@ test workspacePromptHistory =
       line(down(there)) |> Test.equal("half ty")
 
       // Suppress completions during history navigation.
-      (Cli.Workspace.withCompletions(
-         there,
-         once)).onboarding.workspace.completions
+      (Cli.Workspace.withCompletions(there, once)).workspace.completions
       |> Test.equal([])
 
       // Editing a recalled line resumes completion.
       (Cli.Workspace.withCompletions(
          once,
          { once with
-             onboarding =
-               { once.onboarding with
+             prompt =
+               { once.prompt with
                    field =
                      Cli.UI.TextField.fromText(
-                       "1 + 23") } })).onboarding.workspace.historyAt
+                       "1 + 23") } })).workspace.historyAt
       |> Test.equal(0) ])
 
 
@@ -1907,7 +2217,7 @@ test workspaceSearchWaitsAndNarrows =
         display = "  " + kind + "  Darklang.Stdlib.String." + name }
 
   let workspace(text: String): Cli.Workspace.WorkspaceState =
-    { opened.onboarding.workspace with
+    { opened.workspace with
         searching = true
         search = Cli.UI.TextField.fromText(text) }
 
@@ -1922,61 +2232,52 @@ test workspaceSearchWaitsAndNarrows =
               hit("toUppercase", "fn   ") ]
           poolFor = "to" })
 
-  let narrowed =
-    Cli.Workspace.afterTyping(answered, answered.onboarding.workspace)
-
+  let narrowed = Cli.Workspace.afterTyping(answered, answered.workspace)
   let picked = Cli.Workspace.hitPicked(narrowed)
   let size = Cli.Tui.Size { width = 120, height = 30 }
   let reopened = clickText(picked, size, "search packages", 1)
   let clicked = clickText(narrowed, size, "toUppercase", 1)
   let names(st: Cli.Workspace.State): List<String> =
-    st.onboarding.workspace.hits |> List.map(fun h -> h.name)
+    st.workspace.hits |> List.map(fun h -> h.name)
 
   let tick = (Cli.Workspace.component()).tickMs
   Test.all(
     [ // A new query schedules a search on the next tick.
-      asked.onboarding.workspace.pending |> Test.equal(true)
+      asked.workspace.pending |> Test.equal(true)
 
-      (Cli.Workspace.searchOpened(asked)).onboarding.workspace.pending
-      |> Test.equal(false)
+      (Cli.Workspace.searchOpened(asked)).workspace.pending |> Test.equal(false)
 
       (tick(opened), tick(asked))
       |> Test.equal((None, Some(Cli.Workspace.searchPauseMs)))
 
       // Filter cached results immediately, ranking prefixes first and functions before tests.
-      narrowed.onboarding.workspace.pending |> Test.equal(false)
+      narrowed.workspace.pending |> Test.equal(false)
 
       names(narrowed) |> Test.equal([ "toUppercase", "Tests.toUppercase" ])
 
       // Skip single-character searches.
-      (Cli.Workspace.afterTyping(
-         answered,
-         workspace("t"))).onboarding.workspace.pending
+      (Cli.Workspace.afterTyping(answered, workspace("t"))).workspace.pending
       |> Test.equal(false)
 
       // Moving the selection leaves the panel closed.
-      (Cli.Workspace.hitMoved(narrowed, 1)).onboarding.workspace.hit
-      |> Test.equal(1)
+      (Cli.Workspace.hitMoved(narrowed, 1)).workspace.hit |> Test.equal(1)
 
-      (Cli.Workspace.hitMoved(narrowed, 1)).peek |> Test.equal(None)
+      Cli.Workspace.activeTab(Cli.Workspace.hitMoved(narrowed, 1))
+      |> Test.equal(None)
 
-      picked.onboarding.workspace.searching |> Test.equal(false)
+      picked.workspace.searching |> Test.equal(false)
 
-      reopened.onboarding.workspace.searching |> Test.equal(true)
+      reopened.workspace.searching |> Test.equal(true)
 
-      reopened.onboarding.workspace.search |> Test.equal(Cli.UI.TextField.empty)
+      reopened.workspace.search |> Test.equal(Cli.UI.TextField.empty)
 
       names(reopened) |> Test.equal([])
 
-      clicked.peek
+      Cli.Workspace.activeTab(clicked)
       |> Option.map(fun page -> page.name)
       |> Test.equal(Some("toUppercase"))
 
-      (clickText(
-         clicked,
-         size,
-         "search packages",
-         1)).onboarding.workspace.search
+      (clickText(clicked, size, "search packages", 1)).workspace.search
       |> Test.equal(Cli.UI.TextField.empty) ])
 
 
@@ -2087,14 +2388,15 @@ test workspaceTypeShapes =
         name = field("Me.Shop.Size") }
 
   let anEnum =
-    { Cli.Workspace.formShaped(fresh, 1) with
+    { Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Enum) with
         pairs =
           [ (field("Small"), field(""))
             (field("Large"), field("Int64"))
             Cli.Workspace.emptyPair() ] }
 
   let anAlias =
-    { Cli.Workspace.formShaped(fresh, 2) with returns = field("List<Int64>") }
+    { Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Alias) with
+        returns = field("List<Int64>") }
 
   Test.all(
     [ // The shape choice follows the name.
@@ -2105,11 +2407,12 @@ test workspaceTypeShapes =
       (Cli.Workspace.formSource(fresh, "Size") |> Result.isError)
       |> Test.equal(true)
 
-      (Cli.Workspace.formShaped(fresh, 0)).shape
+      (Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Record)).shape
       |> Test.equal(Cli.Workspace.TypeShape.Record)
 
       // Focus the first field after choosing a shape.
-      (Cli.Workspace.formShaped(fresh, 1)).at |> Test.equal(1)
+      (Cli.Workspace.formShaped(fresh, Cli.Workspace.TypeShape.Enum)).at
+      |> Test.equal(1)
 
       // Omit parentheses for cases without a payload.
       Cli.Workspace.formSource(anEnum, "Size")
@@ -2155,6 +2458,7 @@ test workspaceFormMovesThroughTheCode =
 
   // Expect a name, two name and type pairs, a return type and a body.
   let inBody = { form with at = 6 }
+  let clicked = Cli.Workspace.clickForm(workspaceState(), inBody, 0, 2)
   Test.all(
     [ row(inName)
       |> Test.equal("let total(prices: List<Int64>, ___: ___): Int64 =")
@@ -2176,6 +2480,9 @@ test workspaceFormMovesThroughTheCode =
       // Up from the first body line selects the nearest header field.
       (Cli.Workspace.formStepRow(inBody, 0 - 1)).at |> Test.equal(0)
 
+      clicked.workspace.form
+      |> Test.equal(Some(Cli.Workspace.formStepRow(inBody, 0 - 1)))
+
       // Down from the header reaches the body.
       Cli.Workspace.formSlotAt(Cli.Workspace.formStepRow(inName, 1))
       |> Test.equal(Cli.Workspace.FormSlot.SlotBody) ])
@@ -2186,8 +2493,8 @@ test tourAgentGroup =
   let opened = workspaceState()
   let start =
     { opened with
-        onboarding =
-          { opened.onboarding with
+        tour =
+          { opened.tour with
               menu =
                 Cli.Workspace.TourMenu
                   { selected = 0, done = [], loaded = true, topics = [] } } }
@@ -2200,15 +2507,13 @@ test tourAgentGroup =
 
   let there =
     { inChecklist with
-        onboarding =
-          { inChecklist.onboarding with
-              menu = { inChecklist.onboarding.menu with selected = aiAt } } }
+        tour =
+          { inChecklist.tour with
+              menu = { inChecklist.tour.menu with selected = aiAt } } }
 
   let working =
     { there with
-        onboarding =
-          { there.onboarding with
-              ai = { there.onboarding.ai with running = true } } }
+        tour = { there.tour with ai = { there.tour.ai with running = true } } }
 
   let tick = (Cli.Workspace.component()).tickMs
   let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
@@ -2216,15 +2521,15 @@ test tourAgentGroup =
     [ List.contains(Cli.Workspace.tourTopics, "try with ai") |> Test.equal(true)
 
       // Only the agent group treats input as a request.
-      Cli.Workspace.tourOnAi(inChecklist.onboarding.menu) |> Test.equal(false)
+      Cli.Workspace.tourOnAi(inChecklist.tour.menu) |> Test.equal(false)
 
-      Cli.Workspace.tourOnAi(there.onboarding.menu) |> Test.equal(true)
+      Cli.Workspace.tourOnAi(there.tour.menu) |> Test.equal(true)
 
-      (Cli.Workspace.onboardingSuggestion(there.onboarding)
+      (Cli.Workspace.promptSuggestion(there)
        |> String.startsWith("create a branch called try-ai"))
       |> Test.equal(true)
 
-      plain(Cli.Workspace.onboardingGuidance(there.onboarding))
+      plain(Cli.Workspace.promptGuidance(there))
       |> Test.equal(
         "try with ai 1 of 3 · Ask for something in words. Try this, or type your own.")
 
@@ -2232,14 +2537,62 @@ test tourAgentGroup =
       List.length(Cli.Workspace.tourIndicesOf("try with ai")) |> Test.equal(1)
 
       // A running agent gets a timer and a progress message in place of a suggestion.
-      Cli.Workspace.onboardingSuggestion(working.onboarding) |> Test.equal("")
+      Cli.Workspace.promptSuggestion(working) |> Test.equal("")
 
-      (plain(Cli.Workspace.onboardingGuidance(working.onboarding))
+      (plain(Cli.Workspace.promptGuidance(working))
        |> String.startsWith("working…"))
       |> Test.equal(true)
 
       (tick(there), tick(working))
       |> Test.equal((None, Some(Cli.Workspace.aiTickMs))) ])
+
+
+/// The tour hides the panel without changing either tab's scroll position.
+test tourPreservesPanelTabs =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let lines = List.range(1, 40) |> List.map(fun i -> display(i))
+  let open(
+    s: Cli.Workspace.State,
+    name: String,
+    rows: Int64)
+    : Cli.Workspace.State =
+    Cli.Workspace.frontScrolled(
+      Cli.Workspace.showText(s, name, "text", lines),
+      rows)
+
+  let second = open(open(start, "first", 3), "second", 7)
+  let position(s: Cli.Workspace.State): Option<(String * Int64)> =
+    Cli.Workspace.activeTab(s) |> Option.map(fun p -> (p.name, p.scroll))
+
+  match Cli.Workspace.submitLine(second, "tour") with
+  | Continue(tour) ->
+    let back =
+      workspacePress(
+        tour,
+        Cli.Stdin.Key.Key.Escape,
+        Cli.Workspace.noModifiers,
+        None)
+
+    let first = Cli.Workspace.tabStepped(back, 1)
+    Test.all(
+      [ tour.ux |> Test.equal(Cli.Workspace.Ux.Tour)
+
+        position(tour) |> Test.equal(None)
+
+        back.ux |> Test.equal(Cli.Workspace.Ux.Workspace)
+
+        position(back) |> Test.equal(Some(("second", 7)))
+
+        position(first) |> Test.equal(Some(("first", 3)))
+
+        position(Cli.Workspace.tabStepped(first, 1))
+        |> Test.equal(Some(("second", 7)))
+
+        position(Cli.Workspace.tabClosed(back, 0))
+        |> Test.equal(Some(("second", 7))) ])
+  | _ -> Test.fail("expected the tour to open")
 
 
 // Panel tabs preserve scroll positions and reuse already open items.
@@ -2250,18 +2603,14 @@ test workspacePanelTabs =
     Cli.Workspace.showText(st, name, "help", [ "one", "two", "three" ])
 
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
+    st.workspace.tabs |> List.map(fun tab -> tab.name)
 
   let shown(st: Cli.Workspace.State): Option<String> =
-    st.peek |> Option.map(fun p -> p.name)
+    Cli.Workspace.activeTab(st) |> Option.map(fun p -> p.name)
 
   let one = open(there, "help")
   let two = open(one, "help branch")
-  let scrolled =
-    match two.peek with
-    | Some(peek) -> Cli.Workspace.panelScrolled(two, peek, 2)
-    | None -> two
-
+  let scrolled = Cli.Workspace.panelScrolled(two, 2)
   let roundAndBack =
     Cli.Workspace.tabStepped(Cli.Workspace.tabStepped(scrolled, 1), 1)
 
@@ -2281,7 +2630,7 @@ test workspacePanelTabs =
       // Cycling back restores the scroll position.
       shown(Cli.Workspace.tabStepped(scrolled, 1)) |> Test.equal(Some("help"))
 
-      (roundAndBack.peek |> Option.map(fun p -> p.scroll))
+      (Cli.Workspace.activeTab(roundAndBack) |> Option.map(fun p -> p.scroll))
       |> Test.equal(Some(2))
 
       // Closing the last tab hides the panel.
@@ -2337,7 +2686,7 @@ test tabIconsAndCloseButtons =
         String.contains(labels, Cli.Workspace.itemKindGlyph(kind)))
       |> Test.equal(true)
 
-      picked.peek
+      Cli.Workspace.activeTab(picked)
       |> Option.map(fun page -> page.name)
       |> Test.equal(Some("all"))
 
@@ -2345,7 +2694,7 @@ test tabIconsAndCloseButtons =
 
       Cli.Tui.Text.stripSgr(rule) |> Test.equal(" ▔▔▔▔▔▔▔")
 
-      Cli.Workspace.panelTabs(closed)
+      closed.workspace.tabs
       |> List.map(fun t -> t.name)
       |> Test.equal([ "Item", "empty", "List" ]) ])
 
@@ -2361,11 +2710,11 @@ test tabUnderlineHasSpaceBeforeContent =
   let second = open(first, "Darklang.Cli.Workspace")
   let third = open(second, "Darklang.Stdlib.List")
   let size = Cli.Tui.Size { width = 106, height = 30 }
-  let body = Cli.Workspace.bodyArea(third, Cli.Workspace.onboardingRegion(size))
+  let body = Cli.Workspace.bodyArea(third, Cli.Workspace.screenRegion(size))
   let panel = Cli.Workspace.panelRegion(third, body)
   let header = panel.top - 1 + Cli.Workspace.paneHeaderRow(panel)
   let rows =
-    third.peek
+    Cli.Workspace.activeTab(third)
     |> Option.map(fun page -> Cli.Workspace.renderPanel(third, page, body))
     |> Option.withDefault([])
     |> List.map(fun span ->
@@ -2374,9 +2723,13 @@ test tabUnderlineHasSpaceBeforeContent =
   let switched = Cli.Workspace.tabStepped(third, 1)
   Test.all(
     [ List.contains(rows, (header + 2, "")) |> Test.equal(true)
+
       List.contains(rows, (header + 3, "content")) |> Test.equal(true)
+
       (Cli.Workspace.tabWindow(switched, panel.cols)).offset |> Test.equal(0)
-      switched.peek |> Test.equal(first.peek) ])
+
+      Cli.Workspace.activeTab(switched)
+      |> Test.equal(Cli.Workspace.activeTab(first)) ])
 
 
 // Folding preserves tabs and exposes a handle for reopening the panel.
@@ -2389,7 +2742,7 @@ test workspacePanelFoldsToAHandle =
   let two = Cli.Workspace.showText(one, "help branch", "help", [ "one" ])
   let folded = Cli.Workspace.panelFolded(two, Cli.Workspace.Pane.PutAway)
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
+    st.workspace.tabs |> List.map(fun tab -> tab.name)
 
   let plainKey =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -2418,8 +2771,7 @@ test workspacePanelFoldsToAHandle =
       |> Test.equal(" ‹ help  ^o ")
 
       // Esc folds the panel without dropping tabs.
-      (afterEsc
-       |> Option.map(fun s -> (s.onboarding.workspace.folded, names(s))))
+      (afterEsc |> Option.map(fun s -> (s.workspace.folded, names(s))))
       |> Test.equal(Some((true, [ "help", "help branch" ])))
 
       // Once folded, the panel leaves Esc to the prompt.
@@ -2448,13 +2800,20 @@ test workspaceCompletionTakesWhatIsChosen =
   let offered(labels: List<(String * String)>): Cli.Workspace.State =
     Cli.Workspace.withWorkspace(
       { there with
-          onboarding =
-            { there.onboarding with
+          prompt =
+            { there.prompt with
                 field = Cli.UI.TextField.fromText("view Me.") } },
-      { there.onboarding.workspace with completions = labels })
+      { there.workspace with completions = labels })
 
   let two =
     offered([ ("view Me.Shop.", "Shop\tmodule"), ("view Me.total", "total") ])
+
+  let moduleChosen =
+    workspacePress(
+      offered([ ("view Darklang.Stdlib.Tuple2.", "Tuple2\tmodule") ]),
+      Cli.Stdin.Key.Key.Tab,
+      Cli.Workspace.noModifiers,
+      None)
 
   let many =
     offered(
@@ -2474,32 +2833,34 @@ test workspaceCompletionTakesWhatIsChosen =
     | _ -> None
 
   let line(st: Option<Cli.Workspace.State>): Option<String> =
-    st |> Option.map(fun s -> s.onboarding.field.text)
+    st |> Option.map(fun s -> s.prompt.field.text)
 
   let down = key(two, Cli.Stdin.Key.Key.DownArrow) |> Option.withDefault(two)
   let windowAt(st: Cli.Workspace.State, at: Int64): Int64 =
     Tuple2.first(
-      Cli.Workspace.completionWindow(
-        { st.onboarding.workspace with completion = at }))
+      Cli.Workspace.completionWindow({ st.workspace with completion = at }))
 
   Test.all(
     [ // Tab keeps the trailing dot so the user can complete a module member.
       line(key(two, Cli.Stdin.Key.Key.Tab)) |> Test.equal(Some("view Me.Shop."))
 
+      moduleChosen.workspace.completions
+      |> List.map(Tuple2.first)
+      |> List.contains("view Darklang.Stdlib.Tuple2.swap")
+      |> Test.equal(true)
+
       // Arrow navigation records an explicit choice.
-      (down.onboarding.workspace.completion, down.onboarding.workspace.choosing)
+      (down.workspace.completion, down.workspace.choosing)
       |> Test.equal((1, true))
 
-      two.onboarding.workspace.choosing |> Test.equal(false)
+      two.workspace.choosing |> Test.equal(false)
 
       // Enter accepts the chosen item without adding a suffix.
       line(key(down, Cli.Stdin.Key.Key.Enter))
       |> Test.equal(Some("view Me.total"))
 
       // Keep the selection visible as the completion window moves.
-      List.length(
-        Tuple2.second(
-          Cli.Workspace.completionWindow(many.onboarding.workspace)))
+      List.length(Tuple2.second(Cli.Workspace.completionWindow(many.workspace)))
       |> Test.equal(Cli.Workspace.completionsShown)
 
       windowAt(many, 0) |> Test.equal(0)
@@ -2538,10 +2899,10 @@ test workspaceHelpIsItsOwnPage =
 
   let helped = Cli.Workspace.showHelp(withTab, [])
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
+    st.workspace.tabs |> List.map(fun tab -> tab.name)
 
   let helpName(st: Cli.Workspace.State): Option<String> =
-    st.onboarding.workspace.help |> Option.map(fun h -> h.name)
+    st.workspace.help |> Option.map(fun h -> h.name)
 
   let plainKey =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -2557,8 +2918,7 @@ test workspaceHelpIsItsOwnPage =
 
   let typing =
     { there with
-        onboarding =
-          { there.onboarding with field = Cli.UI.TextField.fromText("1 ") } }
+        prompt = { there.prompt with field = Cli.UI.TextField.fromText("1 ") } }
 
   Test.all(
     [ helpName(helped) |> Test.equal(Some("help"))
@@ -2594,7 +2954,7 @@ test workspaceHelpIsItsOwnPage =
       |> Test.equal(true)
 
       // Stop scrolling at the end of the help page.
-      ((Cli.Workspace.helpScrolled(helped, 100000)).onboarding.workspace.help
+      ((Cli.Workspace.helpScrolled(helped, 100000)).workspace.help
        |> Option.map(fun h ->
          h.scroll < List.length(Cli.Workspace.panelPage(helped, h))))
       |> Test.equal(Some(true)) ])
@@ -2627,7 +2987,7 @@ test workspaceTraceIsItsOwnPage =
 
   let traced = Cli.Workspace.showTrace(withTab, "no-such-trace")
   let names(st: Cli.Workspace.State): List<String> =
-    Cli.Workspace.panelTabs(st) |> List.map(fun tab -> tab.name)
+    st.workspace.tabs |> List.map(fun tab -> tab.name)
 
   let plainKey =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -2643,7 +3003,7 @@ test workspaceTraceIsItsOwnPage =
   Test.all(
     [ names(traced) |> Test.equal([ "Me.Shop" ])
 
-      (traced.onboarding.workspace.help |> Option.map(fun page -> page.kind))
+      (traced.workspace.help |> Option.map(fun page -> page.kind))
       |> Test.equal(Some("trace"))
 
       // A trace leaves the help icon inactive.
@@ -2657,11 +3017,11 @@ test workspaceTraceIsItsOwnPage =
       |> Test.equal((true, true, false))
 
       // Scroll the frontmost page before the tab underneath.
-      ((Cli.Workspace.frontScrolled(withTab, 2)).peek
+      (Cli.Workspace.activeTab(Cli.Workspace.frontScrolled(withTab, 2))
        |> Option.map(fun p -> p.scroll))
       |> Test.equal(Some(2))
 
-      ((Cli.Workspace.frontScrolled(traced, 2)).peek
+      (Cli.Workspace.activeTab(Cli.Workspace.frontScrolled(traced, 2))
        |> Option.map(fun p -> p.scroll))
       |> Test.equal(Some(0)) ])
 
@@ -2674,7 +3034,7 @@ test workspaceKeepsItsStateAcrossVisits =
     Cli.Workspace.showText(
       Cli.Workspace.withWorkspace(
         there,
-        { there.onboarding.workspace with history = [ "status", "1 + 2" ] }),
+        { there.workspace with history = [ "status", "1 + 2" ] }),
       "Me.Shop",
       "module",
       [ "let x = 1" ])
@@ -2690,19 +3050,19 @@ test workspaceKeepsItsStateAcrossVisits =
       Cli.Workspace.Ux.Workspace)
 
   Test.all(
-    [ back.onboarding.workspace.history |> Test.equal([ "status", "1 + 2" ])
+    [ back.workspace.history |> Test.equal([ "status", "1 + 2" ])
 
-      viaChecklist.onboarding.workspace.history
-      |> Test.equal([ "status", "1 + 2" ])
+      viaChecklist.workspace.history |> Test.equal([ "status", "1 + 2" ])
 
       // Up recalls the newest command.
-      (Cli.Workspace.historyRecalled(back, 1)).onboarding.field.text
+      (Cli.Workspace.historyRecalled(back, 1)).prompt.field.text
       |> Test.equal("1 + 2")
 
       // Restore the active tab.
-      (back.peek |> Option.map(fun p -> p.name)) |> Test.equal(Some("Me.Shop"))
+      (Cli.Workspace.activeTab(back) |> Option.map(fun p -> p.name))
+      |> Test.equal(Some("Me.Shop"))
 
-      (Cli.Workspace.panelTabs(back) |> List.map(fun t -> t.name))
+      (back.workspace.tabs |> List.map(fun t -> t.name))
       |> Test.equal([ "Me.Shop" ]) ])
 
 
@@ -2732,8 +3092,7 @@ test workspaceItemPageLeadsWithRuns =
             Cli.Stdin.Key.Key.T,
             plainKey,
             None) with
-    | Some(Continue(s)) ->
-      s.onboarding.workspace.help |> Option.map(fun p -> p.name)
+    | Some(Continue(s)) -> s.workspace.help |> Option.map(fun p -> p.name)
     | _ -> None
 
   let committed =
@@ -2783,7 +3142,7 @@ test workspaceFunctionPageKeepsUp =
       |> Test.equal(None)
 
       // Preserve scroll position on refresh.
-      ((Cli.Workspace.frontRebuilt(fnPage)).peek
+      (Cli.Workspace.activeTab(Cli.Workspace.frontRebuilt(fnPage))
        |> Option.map(fun p -> p.scroll))
       |> Test.equal(Some(3)) ])
 
@@ -2835,8 +3194,8 @@ test workspaceCtrlTStepsBack =
   // Fall back to traces in scrollback, newest first.
   let ran =
     { there with
-        onboarding =
-          { there.onboarding with
+        prompt =
+          { there.prompt with
               log =
                 [ "› eval 1"
                   Cli.Workspace.traceNoteLine("dddd4444")
@@ -2907,7 +3266,7 @@ test workspacePathCompletionIgnoresCase =
 
 // Quoted arguments keep their spaces. Strip outer quotes only from quoted flag values.
 test promptLineWords =
-  let w(t: String): List<String> = Cli.Workspace.onboardingWords(t)
+  let w(t: String): List<String> = Cli.Workspace.promptWords(t)
   Test.all(
     [ w("request Me.Web.router GET /hello")
       |> Test.equal([ "request", "Me.Web.router", "GET", "/hello" ])
@@ -2983,8 +3342,7 @@ test servingBesideTheWorkspace =
   let tick = (Cli.Workspace.component()).tickMs
   let serving =
     { there with
-        onboarding =
-          { there.onboarding with serving = "http://127.0.0.1:9090" } }
+        prompt = { there.prompt with serving = "http://127.0.0.1:9090" } }
 
   Test.all(
     [ // Show requests and errors while skipping startup messages.
@@ -3000,19 +3358,17 @@ test servingBesideTheWorkspace =
       // Stopping an idle server only adds a message.
       ((Cli.Workspace.servingStopped(
           there,
-          Cli.Workspace.Said.Aloud)).onboarding.log
+          Cli.Workspace.Said.Aloud)).prompt.log
        |> List.map(plain))
       |> Test.equal([ "No server is running.", "" ])
 
       (Cli.Workspace.servingStopped(
          there,
-         Cli.Workspace.Said.Quietly)).onboarding.log
+         Cli.Workspace.Said.Quietly)).prompt.log
       |> Test.equal([])
 
       // Reject a second server while one is running.
-      ((Cli.Workspace.servingStarted(
-          serving,
-          [ "Me.Web.router" ])).onboarding.log
+      ((Cli.Workspace.servingStarted(serving, [ "Me.Web.router" ])).prompt.log
        |> List.map(plain)
        |> List.any(fun l -> String.contains(l, "already running")))
       |> Test.equal(true)
@@ -3044,8 +3400,8 @@ test workspaceSettingsPage =
 
   let draft =
     { start with
-        onboarding =
-          { start.onboarding with field = Cli.UI.TextField.fromText("1 +") } }
+        prompt =
+          { start.prompt with field = Cli.UI.TextField.fromText("1 +") } }
 
   let opened = settingsKey(draft, Cli.Stdin.Key.Key.G, None)
   let enter(st: Cli.Workspace.State): Cli.Workspace.State =
@@ -3117,15 +3473,12 @@ test workspaceSettingsPage =
 
       String.contains(screen(rejected), "save") |> Test.equal(true)
 
-      rejected.onboarding.field.text |> Test.equal("1 +")
+      rejected.prompt.field.text |> Test.equal("1 +")
 
-      (settingsKey(
-         editing,
-         Cli.Stdin.Key.Key.G,
-         None)).onboarding.workspace.settings
+      (settingsKey(editing, Cli.Stdin.Key.Key.G, None)).workspace.settings
       |> Test.equal(None)
 
-      (esc(opened)).onboarding.workspace.settings |> Test.equal(None) ])
+      (esc(opened)).workspace.settings |> Test.equal(None) ])
 
 
 // Read the isolated store after each action to check which values were saved.
@@ -3154,7 +3507,7 @@ test workspaceSettingsUndo =
   Test.all(
     [ afterSave |> Test.equal(Some("500"))
       afterReset |> Test.equal(None)
-      Option.isSome(stillOpen.onboarding.workspace.settings) |> Test.equal(true)
+      Option.isSome(stillOpen.workspace.settings) |> Test.equal(true)
       afterUndo |> Test.equal(Some("500"))
       read() |> Test.equal(before) ])
 
@@ -3164,7 +3517,7 @@ test workspaceSettingsMouseAndReview =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
   let opened = Cli.Workspace.settingsOpened(start)
-  match opened.onboarding.workspace.settings with
+  match opened.workspace.settings with
   | None -> Test.fail("settings did not open")
   | Some(page) ->
     let region =
@@ -3176,7 +3529,7 @@ test workspaceSettingsMouseAndReview =
          page,
          region,
          row,
-         3)).onboarding.workspace.settings
+         3)).workspace.settings
 
     let set =
       Cli.Workspace.settingsRow(
@@ -3193,14 +3546,25 @@ test workspaceSettingsMouseAndReview =
     let review = Cli.Workspace.settingsChosen(opened, grants)
     let again = settingsKey(review, Cli.Stdin.Key.Key.Enter, None)
     let mode(st: Cli.Workspace.State): Option<Cli.Workspace.SettingsMode> =
-      st.onboarding.workspace.settings |> Option.map(fun p -> p.mode)
+      st.workspace.settings |> Option.map(fun p -> p.mode)
 
+    let recording = Cli.Workspace.recordingChange("allow", "starter")
+    let outdated =
+      { grants with
+          mode =
+            Cli.Workspace.SettingsMode.ConfirmSet([ "old recording preview" ]) }
+
+    let refreshed = Cli.Workspace.settingsConfirmed(opened, outdated)
     let lines =
-      Cli.Workspace.settingsReviewLines("allow", "starter", 48)
+      Cli.Workspace.settingsReviewLines("allow", "starter", recording, 48)
       |> String.join(" ")
 
     let removal =
-      Cli.Workspace.settingsReviewLines("remove", "traces", 42)
+      Cli.Workspace.settingsReviewLines(
+        "remove",
+        "traces",
+        Cli.Workspace.recordingChange("remove", "traces"),
+        42)
       |> String.join(" ")
 
     let recordingOn =
@@ -3246,9 +3610,12 @@ test workspaceSettingsMouseAndReview =
 
         click(9) |> Test.equal(Some(page))
 
-        mode(review) |> Test.equal(Some(Cli.Workspace.SettingsMode.ConfirmSet))
+        mode(review)
+        |> Test.equal(Some(Cli.Workspace.SettingsMode.ConfirmSet(recording)))
 
         mode(again) |> Test.equal(mode(review))
+
+        mode(refreshed) |> Test.equal(mode(review))
 
         mode(settingsKey(review, Cli.Stdin.Key.Key.Escape, None))
         |> Test.equal(Some(Cli.Workspace.SettingsMode.Browse))
@@ -3304,7 +3671,7 @@ test workspaceSettingsKnowsMore =
           kind = "fn" })
 
   let pageText =
-    item.peek
+    Cli.Workspace.activeTab(item)
     |> Option.map(fun p ->
       String.join(List.map(p.lines, fun line -> line.text), "\n"))
     |> Option.withDefault("")
@@ -3330,7 +3697,7 @@ test workspaceSettingsKnowsMore =
 
       String.contains(pageText, Cli.UI.Colors.green) |> Test.equal(false)
 
-      (item.peek
+      (Cli.Workspace.activeTab(item)
        |> Option.andThen(fun p -> List.head(p.lines))
        |> Option.map(fun line ->
          String.contains(plain(line.text), " Darklang.Stdlib.Tuple2.swap  ")))
@@ -3368,11 +3735,12 @@ test workspaceEditRenames =
     change: String -> String)
     : Cli.Workspace.State =
     let opened =
-      Cli.Workspace.editOpened(
+      Cli.Workspace.runInPanel(
         state,
-        Cli.Workspace.Reference { modules = modules, name = name, kind = "fn" })
+        "edit " + String.join(List.append(modules, name), "."))
+      |> Option.withDefault(state)
 
-    match opened.onboarding.workspace.edit with
+    match opened.workspace.edit with
     | Some(e) ->
       let edited =
         { e with
@@ -3386,10 +3754,10 @@ test workspaceEditRenames =
       Cli.Workspace.referenceAt(state.branchId, List.append(modules, name)))
 
   let source(state: Cli.Workspace.State, name: String): String =
-    Cli.Workspace.editSource(
+    Cli.Workspace.editableAt(
       state,
-      Cli.Workspace.Reference { modules = modules, name = name, kind = "fn" })
-    |> Option.map(fun pair -> Tuple2.second(pair))
+      String.join(List.append(modules, name), "."))
+    |> Option.map(fun e -> e.original)
     |> Option.withDefault("")
 
   // Distinct bodies: two names on one body would be one item with two names.
@@ -3410,24 +3778,50 @@ test workspaceEditRenames =
   Test.all(
     [ exists(one, "only" + n) |> Test.equal(false)
       exists(one, "onlyNew" + n) |> Test.equal(true)
-      Option.isNone(one.onboarding.workspace.edit) |> Test.equal(true)
+      Option.isNone(one.workspace.edit) |> Test.equal(true)
       exists(two, "both" + n) |> Test.equal(false)
       exists(two, "bothNew" + n) |> Test.equal(true)
       String.contains(source(two, "bothNew" + n), "changed") |> Test.equal(true)
-      Option.isNone(two.onboarding.workspace.edit) |> Test.equal(true) ])
+      Option.isNone(two.workspace.edit) |> Test.equal(true) ])
+
+
+test editTestFromPromptAndPanel =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let name = "Darklang.Stdlib.Bool.Tests.andTruthTable"
+  let command = Cli.Workspace.runInPanel(start, "edit " + name)
+  let page =
+    Cli.Workspace.runInPanel(start, "view " + name) |> Option.withDefault(start)
+
+  let ctrl = { Cli.Workspace.noModifiers with ctrl = true }
+  let shortcut = workspacePress(page, Cli.Stdin.Key.Key.X, ctrl, None)
+  match command |> Option.andThen(fun s -> s.workspace.edit) with
+  | None -> Test.fail("edit should open a test")
+  | Some(editing) ->
+    Test.all(
+      [ editing.kind |> Test.equal("test")
+
+        editing.name |> Test.equal(name)
+
+        String.startsWith(editing.original, "test andTruthTable")
+        |> Test.equal(true)
+
+        shortcut.workspace.edit |> Test.equal(Some(editing))
+
+        Cli.Workspace.runInPanel(start, "edit Me.Missing.noSuchItem")
+        |> Option.isNone
+        |> Test.equal(true) ])
 
 
 // Open an item's source in the workspace and return to the prompt without saving.
 test workspaceEditsInPlace =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
-  let swap =
-    Cli.Workspace.Reference
-      { modules = [ "Darklang", "Stdlib", "Tuple2" ]
-        name = "swap"
-        kind = "fn" }
+  let opened =
+    Cli.Workspace.runInPanel(there, "edit Darklang.Stdlib.Tuple2.swap")
+    |> Option.withDefault(there)
 
-  let opened = Cli.Workspace.editOpened(there, swap)
   let plain =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
@@ -3441,26 +3835,25 @@ test workspaceEditsInPlace =
     | _ -> st
 
   let source =
-    opened.onboarding.workspace.edit
+    opened.workspace.edit
     |> Option.map(fun e -> Cli.UI.Editor.toText(e.buf))
     |> Option.withDefault("")
 
   let typed = key(opened, Cli.Stdin.Key.Key.A, Some("x"))
   Test.all(
-    [ (opened.onboarding.workspace.edit
-       |> Option.map(fun e -> (e.name, e.kind)))
+    [ (opened.workspace.edit |> Option.map(fun e -> (e.name, e.kind)))
       |> Test.equal(Some(("Darklang.Stdlib.Tuple2.swap", "fn")))
 
       String.startsWith(source, "let swap(") |> Test.equal(true)
 
       // Input goes to the editor at the end of the body.
-      (typed.onboarding.workspace.edit
+      (typed.workspace.edit
        |> Option.map(fun e ->
          Cli.UI.Editor.toText(e.buf) == String.trimEnd(source) + "x"
          || Cli.UI.Editor.toText(e.buf) == source + "x"))
       |> Test.equal(Some(true))
 
-      typed.onboarding.field.text |> Test.equal("")
+      typed.prompt.field.text |> Test.equal("")
 
       // Esc asks before discarding edits. Canceling keeps the editor open.
       (let asked = key(typed, Cli.Stdin.Key.Key.Escape, None)
@@ -3471,17 +3864,17 @@ test workspaceEditsInPlace =
            Cli.Stdin.Key.Key.Y,
            Some("y"))
        (
-         Option.isSome(asked.onboarding.workspace.edit),
-         Option.isSome(kept.onboarding.workspace.edit),
-         Option.isNone(gone.onboarding.workspace.edit)))
+         Option.isSome(asked.workspace.edit),
+         Option.isSome(kept.workspace.edit),
+         Option.isNone(gone.workspace.edit)))
       |> Test.equal((true, true, true))
 
       // Esc closes an unchanged item immediately.
       Option.isNone(
-        (key(opened, Cli.Stdin.Key.Key.Escape, None)).onboarding.workspace.edit)
+        (key(opened, Cli.Stdin.Key.Key.Escape, None)).workspace.edit)
       |> Test.equal(true)
 
-      // Only functions, types and values are edited here.
+      // An item is editable, its containing module is not.
       Option.isSome(
         Cli.Workspace.editableAt(there, "Darklang.Stdlib.Tuple2.swap"))
       |> Test.equal(true)
@@ -3490,82 +3883,57 @@ test workspaceEditsInPlace =
       |> Test.equal(true) ])
 
 
+test workspaceReviewSpaceTogglesInPlace =
+  let changes = [ reviewEditOf("Me.a", []), reviewEditOf("Me.b", []) ]
+  let mode = { reviewModeOf(changes) with scroll = 3 }
+  let opened = reviewOpenWith(mode)
+  let marked = reviewPressed(opened, Cli.Stdin.Key.Key.Spacebar, Some(" "))
+  let cleared = reviewPressed(marked, Cli.Stdin.Key.Key.Spacebar, None)
+  let next = reviewPressed(marked, Cli.Stdin.Key.Key.Enter, None)
+  Test.all(
+    [ marked.workspace.review |> Test.equal(Some(mode))
+
+      Cli.Workspace.reviewPicks(marked, mode) |> Test.equal([ "Me.a" ])
+
+      cleared.workspace.review |> Test.equal(Some(mode))
+
+      cleared.workspace.reviewed |> Test.equal([])
+
+      next.workspace.review
+      |> Test.equal(Some({ mode with at = 1, scroll = 0 }))
+
+      Cli.Workspace.reviewPicks(next, mode) |> Test.equal([ "Me.a" ]) ])
+
+
 // Enter marks a change and advances to the next unreviewed item. Once all are marked, Enter
 // opens the commit message field. Editing a reviewed diff invalidates its mark.
 test workspaceReviewMarksAndMovesOn =
-  let start = workspaceState()
-  let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
-  let change(name: String, diff: String): Cli.Workspace.ReviewChange =
-    Cli.Workspace.ReviewChange
-      { name = name
-        group = Cli.Workspace.ReviewGroup.Separate
-        kind = "fn"
-        change = "edited"
-        was = ""
-        isNew = false
-        followsOnly = false
-        diff = [ diff ]
-        diffText = diff
-        usedBy = []
-        tests = []
-        folded = []
-        results = [] }
-
-  let mode =
-    Cli.Workspace.ReviewMode
-      { draftIds = []
-        changes = [ change("Me.a", "+1"), change("Me.b", "+2") ]
-        collapsed = []
-        filter = Cli.Workspace.ReviewFilter.AllChanges
-        testResults = Dict.empty
-        failureView = Cli.Workspace.ReviewFailureView.Closed
-        at = 0
-        conflicts = []
-        commits = []
-        other = None
-        otherLines = []
-        commit = None
-        find = None
-        scroll = 0
-        confirming = Cli.Workspace.ReviewAsk.Nothing
-        message = None
-        pausedMessage = None
-        note = "" }
-
-  let opened =
-    Cli.Workspace.withWorkspace(
-      there,
-      { there.onboarding.workspace with review = Some(mode) })
-
-  let noMods =
-    Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
-
+  let first = reviewEditOf("Me.a", [])
+  let mode = reviewModeOf([ first, reviewEditOf("Me.b", []) ])
+  let opened = reviewOpenWith(mode)
   let enter(state: Cli.Workspace.State): Cli.Workspace.State =
-    match Cli.Workspace.handleReviewKey(
-            state,
-            Cli.Stdin.Key.Key.Enter,
-            noMods,
-            None) with
-    | Some(Continue(next)) -> next
-    | _ -> state
+    reviewPressed(state, Cli.Stdin.Key.Key.Enter, None)
 
   let once = enter(opened)
   let twice = enter(once)
   let thrice = enter(twice)
   let at(state: Cli.Workspace.State): Int64 =
-    match state.onboarding.workspace.review with
+    match state.workspace.review with
     | Some(m) -> m.at
     | None -> 0 - 1
 
-  let edited = change("Me.a", "+1 changed")
+  let edited = { first with diffText = "+1 changed" }
   Test.all(
     [ at(once) |> Test.equal(1)
 
-      twice.onboarding.workspace.reviewed
+      twice.workspace.reviewed
       |> List.length
       |> Test.equal(2)
 
-      (match thrice.onboarding.workspace.review with
+      String.contains(Cli.Workspace.reviewHints(twice), "commit message")
+      |> Test.equal(true)
+
+      (match thrice.workspace.review with
        | Some(m) -> Option.isSome(m.message)
        | None -> false)
       |> Test.equal(true)
@@ -3643,26 +4011,57 @@ test workspacePaletteFindsAndCloses =
 
   Test.all(
     [ // Alt+R no longer renames: renaming is editing the name.
-      Option.isNone(oldRename.onboarding.workspace.dialog) |> Test.equal(true)
+      Option.isNone(oldRename.workspace.dialog) |> Test.equal(true)
 
-      (keys.onboarding.workspace.help |> Option.map(fun page -> page.name))
+      (keys.workspace.help |> Option.map(fun page -> page.name))
       |> Test.equal(Some("keys"))
 
-      Option.isNone(keys.onboarding.workspace.palette) |> Test.equal(true)
+      Option.isNone(keys.workspace.palette) |> Test.equal(true)
 
-      Option.isNone(oldKey.onboarding.workspace.palette) |> Test.equal(true)
+      Option.isNone(oldKey.workspace.palette) |> Test.equal(true)
 
-      Option.isSome(opened.onboarding.workspace.palette) |> Test.equal(true)
+      Option.isSome(opened.workspace.palette) |> Test.equal(true)
 
-      Option.isNone(toggled.onboarding.workspace.palette) |> Test.equal(true)
+      Option.isNone(toggled.workspace.palette) |> Test.equal(true)
 
-      Option.isNone(closed.onboarding.workspace.palette) |> Test.equal(true)
+      Option.isNone(closed.workspace.palette) |> Test.equal(true)
 
       first("rev") |> Test.equal("review changes")
 
       first("comm") |> Test.equal("commit")
 
       first("permissions approvals") |> Test.equal("settings") ])
+
+
+/// A form's body and the scratch editor share motion but handle Enter and Tab differently.
+test editorKeyContexts =
+  let plain = Cli.Workspace.noModifiers
+  let start = workspaceState()
+  let form = Cli.Workspace.formStarted(start, Cli.Workspace.FormKind.NewVal)
+  let body = workspacePress(form, Cli.Stdin.Key.Key.Tab, plain, None)
+  let back = workspacePress(body, Cli.Stdin.Key.Key.LeftArrow, plain, None)
+  let scratch =
+    Cli.Workspace.withLayout(start, Cli.Workspace.ScreenLayout.Experiment)
+
+  let typeLine(s: Cli.Workspace.State): Cli.Workspace.State =
+    let typed =
+      workspacePress(s, Cli.Stdin.Key.Key.None, plain, Some("let x ="))
+
+    let line = workspacePress(typed, Cli.Stdin.Key.Key.Enter, plain, None)
+
+    let indent = workspacePress(line, Cli.Stdin.Key.Key.Tab, plain, None)
+    workspacePress(indent, Cli.Stdin.Key.Key.LeftArrow, plain, None)
+
+  let code = (typeLine(scratch)).workspace.scratch.buf
+  let field = (typeLine(body)).workspace.form
+  Test.all(
+    [ Option.map(back.workspace.form, Cli.Workspace.formSlotAt)
+      |> Test.equal(Some(Cli.Workspace.FormSlot.SlotName))
+
+      Option.map(field, fun f -> (f.body.lines, f.body.col))
+      |> Test.equal(Some(([ "let x =", "  " ], 1)))
+
+      (code.lines, code.col) |> Test.equal(([ "let x =", "    " ], 3)) ])
 
 
 // Check indentation, bracket matching across lines and completion of the name before the
@@ -3732,7 +4131,7 @@ let paneMouse(
   column: Int64)
   : Cli.Workspace.State =
   let size = Cli.Tui.Size { width = 200, height = 24 }
-  let body = Cli.Workspace.bodyArea(state, Cli.Workspace.onboardingRegion(size))
+  let body = Cli.Workspace.bodyArea(state, Cli.Workspace.screenRegion(size))
   let content = Cli.Workspace.tabBody(Cli.Workspace.panelRegion(state, body))
   // The sample links are on the third line. Mouse coordinates start at zero.
   let ev =
@@ -3770,7 +4169,7 @@ test workspaceReferenceTabs =
       List.concat(Cli.Workspace.panelLines([ "", "" ]), rows))
 
   let target(s: Cli.Workspace.State): Option<(String * String)> =
-    s.peek |> Option.map(fun p -> (p.kind, p.name))
+    Cli.Workspace.activeTab(s) |> Option.map(fun p -> (p.kind, p.name))
 
   let open(kind: String, path: List<String>): Option<(String * String)> =
     let doc =
@@ -3794,12 +4193,11 @@ test workspaceReferenceTabs =
 
   let pressed = paneMouse(source, Cli.Stdin.Mouse.Button.Left, 114)
   let selected = paneMouse(pressed, Cli.Stdin.Mouse.Button.Drag, 118)
+  let missed = paneMouse(pressed, Cli.Stdin.Mouse.Button.Release, 118)
   let followed = paneMouse(pressed, Cli.Stdin.Mouse.Button.Release, 114)
   let back = Cli.Workspace.tabStepped(followed, 1)
   let reopened = clickPanelName(back, 120)
-  let count(s: Cli.Workspace.State): Int64 =
-    List.length(Cli.Workspace.panelTabs(s))
-
+  let count(s: Cli.Workspace.State): Int64 = List.length(s.workspace.tabs)
   Test.all(
     [ count(pressed) |> Test.equal(1)
 
@@ -3807,6 +4205,10 @@ test workspaceReferenceTabs =
 
       (selected.selection |> Option.map(fun s -> s.dragged))
       |> Test.equal(Some(true))
+
+      count(missed) |> Test.equal(1)
+
+      Option.isNone(missed.selection) |> Test.equal(true)
 
       count(followed) |> Test.equal(2)
 
@@ -3855,16 +4257,16 @@ test workspaceReferenceInItem =
           kind = "fn" }
 
     let shown = Cli.Workspace.showItem(start, ref)
-    shown.peek
+    Cli.Workspace.activeTab(shown)
     |> Option.andThen(fun page ->
       Cli.Workspace.panelRowsAt(page, 90)
       |> List.findFirstIndex(fun line ->
         String.contains(Cli.Tui.Text.stripSgr(line), prefix))
       |> Option.andThen(fun row ->
         let scrolled =
-          { shown with peek = Some({ page with scroll = row - 2 }) }
+          Cli.Workspace.tabUpdated(shown, { page with scroll = row - 2 })
 
-        (clickPanelName(scrolled, column)).peek
+        Cli.Workspace.activeTab(clickPanelName(scrolled, column))
         |> Option.map(fun p ->
           String.join(List.append(p.modules, p.name), "."))))
 
@@ -3955,7 +4357,7 @@ test workspaceModuleLinks =
     Cli.Workspace.showModule(start, [ "Darklang", "Stdlib", "Tuple2" ])
 
   let links =
-    shown.peek
+    Cli.Workspace.activeTab(shown)
     |> Option.map(fun page ->
       page.lines
       |> List.map(fun line ->
@@ -4010,19 +4412,18 @@ test workspaceLinkAcrossWrappedRows =
 
   let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 109)
   let narrow = paneMouse(press, Cli.Stdin.Mouse.Button.Release, 199)
-  let scrolled =
-    { narrow with
-        peek = Option.map(narrow.peek, fun p -> { p with scroll = 2 }) }
-
+  let scrolled = Cli.Workspace.panelScrolled(narrow, 2)
   let next = clickPanelName(scrolled, 159)
   let back = Cli.Workspace.tabStepped(next, 1)
   Test.all(
-    [ (next.peek |> Option.map(fun p -> p.name))
+    [ (Cli.Workspace.activeTab(next) |> Option.map(fun p -> p.name))
       |> Test.equal(Some("handleWorkspaceMouseRest"))
 
-      (back.peek |> Option.map(fun p -> p.scroll)) |> Test.equal(Some(2))
+      (Cli.Workspace.activeTab(back) |> Option.map(fun p -> p.scroll))
+      |> Test.equal(Some(2))
 
-      ((clickPanelName(scrolled, 157)).peek |> Option.map(fun p -> p.name))
+      (Cli.Workspace.activeTab(clickPanelName(scrolled, 157))
+       |> Option.map(fun p -> p.name))
       |> Test.equal(Some("Me")) ])
 
 
@@ -4032,14 +4433,14 @@ test workspaceDragBothDividers =
 
   let shown = Cli.Workspace.showText(start, "Me", "module", [ "let x = 1" ])
   let size = Cli.Tui.Size { width = 200, height = 24 }
-  let body = Cli.Workspace.bodyArea(shown, Cli.Workspace.onboardingRegion(size))
+  let body = Cli.Workspace.bodyArea(shown, Cli.Workspace.screenRegion(size))
   let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 56)
   let moving = paneMouse(press, Cli.Stdin.Mouse.Button.Drag, 39)
   let left = paneMouse(moving, Cli.Stdin.Mouse.Button.Release, 38)
   let right = paneMouse(left, Cli.Stdin.Mouse.Button.Left, 109)
   let dragged = paneMouse(right, Cli.Stdin.Mouse.Button.Drag, 140)
   let done = paneMouse(dragged, Cli.Stdin.Mouse.Button.Release, 140)
-  let (_, center) = Cli.Workspace.onboardingPanes(done, body)
+  let (_, center) = Cli.Workspace.paneRegions(done, body)
   let panel = Cli.Workspace.panelRegion(done, body)
   let line =
     (Cli.Workspace.viewAtSize(done, size)).rows
@@ -4118,9 +4519,9 @@ test workspaceDividerGrabOffset =
   let left = paneMouse(tree, Cli.Stdin.Mouse.Button.Drag, 50)
   let right = paneMouse(panel, Cli.Stdin.Mouse.Button.Drag, 115)
   Test.all(
-    [ clickTree.onboarding.workspace.treeCols |> Test.equal(None)
+    [ clickTree.workspace.treeCols |> Test.equal(None)
 
-      clickPanel.onboarding.workspace.panelCols |> Test.equal(None)
+      clickPanel.workspace.panelCols |> Test.equal(None)
 
       Cli.Workspace.sideWidths(left, 200) |> Test.equal((51, 90))
 
@@ -4166,10 +4567,11 @@ test workspaceDividerBoundsAndOverlays =
     List.length(Cli.Workspace.dividers(s, body))
 
   Test.all(
-    [ (wide.peek |> Option.map(fun p -> Cli.Workspace.panelRowsAt(p, 118)))
+    [ (Cli.Workspace.activeTab(wide)
+       |> Option.map(fun p -> Cli.Workspace.panelRowsAt(p, 118)))
       |> Test.equal(Some([ long ]))
 
-      (narrow.peek
+      (Cli.Workspace.activeTab(narrow)
        |> Option.map(fun p ->
          List.length(Cli.Workspace.panelRowsAt(p, 44)) > 1))
       |> Test.equal(Some(true))
@@ -4218,9 +4620,7 @@ test workspacePanelFullWidth =
   let widthOf(
     st: Option<Cli.Workspace.State>)
     : Option<(Cli.Workspace.PanelWidth * Bool)> =
-    st
-    |> Option.map(fun s ->
-      (s.onboarding.workspace.panelWidth, s.onboarding.workspace.folded))
+    st |> Option.map(fun s -> (s.workspace.panelWidth, s.workspace.folded))
 
   // Leave the module path empty so resizing rewraps these lines without reloading the item.
   let item =
@@ -4241,7 +4641,7 @@ test workspacePanelFullWidth =
 
   let body = Cli.UI.Layout.Region { top = 3, left = 1, rows = 20, cols = 120 }
   let rows(st: Cli.Workspace.State): Int64 =
-    match st.peek with
+    match Cli.Workspace.activeTab(st) with
     | Some(peek) -> List.length(Cli.Workspace.panelPage(st, peek))
     | None -> 0
 
@@ -4269,7 +4669,8 @@ test workspacePanelFullWidth =
 
       // An item's tab keeps the line whole; it is wrapped as drawn, so a wider panel needs no more
       // rows for it.
-      (item.peek |> Option.map(fun p -> List.length(p.lines)))
+      (Cli.Workspace.activeTab(item)
+       |> Option.map(fun p -> List.length(p.lines)))
       |> Test.equal(Some(1))
 
       rows(item) > 1 |> Test.equal(true)
@@ -4295,7 +4696,7 @@ test workspaceBrowserNavigation =
     | _ -> s
 
   let section(s: Cli.Workspace.State): Option<Cli.Workspace.BrowserSection> =
-    s.onboarding.workspace.browser |> Option.map(fun page -> page.section)
+    s.workspace.browser |> Option.map(fun page -> page.section)
 
   let docs =
     Cli.Workspace.browserOpened(
@@ -4325,7 +4726,7 @@ test workspaceBrowserNavigation =
     [ section(builtins)
       |> Test.equal(Some(Cli.Workspace.BrowserSection.Builtins))
 
-      (match refreshed.onboarding.workspace.browser with
+      (match refreshed.workspace.browser with
        | Some(page) ->
          List.length(page.matches) < List.length(page.rows)
          && Bool.not(List.isEmpty(page.matches) || page.filtering)
@@ -4337,17 +4738,14 @@ test workspaceBrowserNavigation =
 
       section(press(done, Cli.Stdin.Key.Key.Escape, None)) |> Test.equal(None)
 
-      Option.isSome(review.onboarding.workspace.review) |> Test.equal(true)
+      Option.isSome(review.workspace.review) |> Test.equal(true)
 
-      changed.onboarding.workspace.lens
-      |> Test.equal(Cli.Workspace.Lens.Changed)
+      changed.workspace.lens |> Test.equal(Cli.Workspace.Lens.Changed)
 
-      whole.onboarding.workspace.lens
-      |> Test.equal(Cli.Workspace.Lens.WholeTree)
+      whole.workspace.lens |> Test.equal(Cli.Workspace.Lens.WholeTree)
 
       // L no longer switches the tree to a values-only view.
-      stillWhole.onboarding.workspace.lens
-      |> Test.equal(Cli.Workspace.Lens.WholeTree) ])
+      stillWhole.workspace.lens |> Test.equal(Cli.Workspace.Lens.WholeTree) ])
 
 
 // The builtins browser is a tree: groups first, each opening to its fns.
@@ -4369,7 +4767,7 @@ test workspaceBuiltinsTree =
 
   let page(s: Cli.Workspace.State): Cli.Workspace.BrowserPage =
     Option.withDefault(
-      s.onboarding.workspace.browser,
+      s.workspace.browser,
       Cli.Workspace.BrowserPage
         { section = Cli.Workspace.BrowserSection.History
           notice = ""
@@ -4438,9 +4836,7 @@ test workspaceBuiltinSearchAndForms =
 
   let field(s: String): Cli.UI.TextField.State = Cli.UI.TextField.fromText(s)
   let query =
-    { start.onboarding.workspace with
-        searching = true
-        search = field("Builtin.add") }
+    { start.workspace with searching = true, search = field("Builtin.add") }
 
   let found = Cli.Workspace.searchTick(Cli.Workspace.afterTyping(start, query))
   let opened = Cli.Workspace.hitPicked(found)
@@ -4457,7 +4853,7 @@ test workspaceBuiltinSearchAndForms =
             "let show(v: Int64): String = Stdlib.display(v)") }
 
   Test.all(
-    [ (opened.peek |> Option.map(fun p -> p.kind))
+    [ (Cli.Workspace.activeTab(opened) |> Option.map(fun p -> p.kind))
       |> Test.equal(Some("builtin"))
 
       Cli.Workspace.formSource(declaration, "Show")
@@ -4517,12 +4913,11 @@ test workspaceDialogsAndCommands =
     [ String.contains(Cli.Workspace.dialogTitle(archive), "feature")
       |> Test.equal(true)
 
-      Option.isNone(after.onboarding.workspace.dialog) |> Test.equal(true)
+      Option.isNone(after.workspace.dialog) |> Test.equal(true)
 
       after.branchId |> Test.equal(start.branchId)
 
-      Option.isNone((cancel(trace)).onboarding.workspace.dialog)
-      |> Test.equal(true)
+      Option.isNone((cancel(trace)).workspace.dialog) |> Test.equal(true)
 
       code |> Test.equal(0)
 
@@ -4531,13 +4926,13 @@ test workspaceDialogsAndCommands =
       blocked.messageKind |> Test.equal(Cli.Workspace.MessageKind.Refused)
 
       (errors
-       |> Option.andThen(fun s -> s.onboarding.workspace.browser)
+       |> Option.andThen(fun s -> s.workspace.browser)
        |> Option.map(fun p -> p.section))
       |> Test.equal(Some(Cli.Workspace.BrowserSection.Traces))
 
       // errors lists the failed runs.
       (errors
-       |> Option.andThen(fun s -> s.onboarding.workspace.browser)
+       |> Option.andThen(fun s -> s.workspace.browser)
        |> Option.andThen(fun p -> p.query)
        |> Option.map(fun f -> f.text))
       |> Test.equal(Some("✗"))
@@ -4585,7 +4980,7 @@ test lateOutputLandsInTheScrollback =
 
   let _ = Exec.await(handle)
   let logged = Cli.Workspace.lateOutputLogged(workspaceState())
-  (logged.onboarding.log
+  (logged.prompt.log
    |> List.last
    |> Option.map(fun line ->
      let plain = Cli.Tui.Text.stripSgr(line)
@@ -4613,9 +5008,9 @@ test pastedLineOpensWhatTypingOpens =
     | _ -> there
 
   Test.all(
-    [ next.onboarding.workspace.history |> Test.equal([ "keys" ])
+    [ next.workspace.history |> Test.equal([ "keys" ])
 
-      next.onboarding.workspace.help
+      next.workspace.help
       |> Option.map(fun p -> p.name)
       |> Test.equal(Some("keys")) ])
 
@@ -4796,7 +5191,7 @@ test keysReachWhatClicksDo =
     | _ -> st
 
   let section(st: Cli.Workspace.State): Option<Cli.Workspace.BrowserSection> =
-    st.onboarding.workspace.browser |> Option.map(fun p -> p.section)
+    st.workspace.browser |> Option.map(fun p -> p.section)
 
   let branches = press(there, Cli.Stdin.Key.Key.B, ctrl, None)
   let again = press(branches, Cli.Stdin.Key.Key.B, ctrl, None)
@@ -4822,29 +5217,29 @@ test keysReachWhatClicksDo =
   let allHistory = press(review, Cli.Stdin.Key.Key.H, plain, Some("h"))
   let back = press(allHistory, Cli.Stdin.Key.Key.Escape, plain, None)
   Test.all(
-    [ (branches.onboarding.workspace.left, Cli.Workspace.treeHasFocus(branches))
+    [ (branches.workspace.left, Cli.Workspace.treeHasFocus(branches))
       |> Test.equal((Cli.Workspace.LeftTab.BranchesTab, true))
 
-      (again.onboarding.workspace.left, Cli.Workspace.treeHasFocus(again))
+      (again.workspace.left, Cli.Workspace.treeHasFocus(again))
       |> Test.equal((Cli.Workspace.LeftTab.PackagesTab, false))
 
-      (clicked.onboarding.workspace.left, Cli.Workspace.treeHasFocus(clicked))
+      (clicked.workspace.left, Cli.Workspace.treeHasFocus(clicked))
       |> Test.equal((Cli.Workspace.LeftTab.BranchesTab, true))
 
-      (closed.onboarding.workspace.left, Cli.Workspace.treeHasFocus(closed))
+      (closed.workspace.left, Cli.Workspace.treeHasFocus(closed))
       |> Test.equal((Cli.Workspace.LeftTab.PackagesTab, false))
 
       String.contains(header, "… ▾") |> Test.equal(true)
 
       String.contains(header, "⚙") |> Test.equal(true)
 
-      (section(review), Option.isSome(review.onboarding.workspace.review))
+      (section(review), Option.isSome(review.workspace.review))
       |> Test.equal((None, true))
 
       section(allHistory)
       |> Test.equal(Some(Cli.Workspace.BrowserSection.History))
 
-      (section(back), Option.isSome(back.onboarding.workspace.review))
+      (section(back), Option.isSome(back.workspace.review))
       |> Test.equal((None, true)) ])
 
 
@@ -4854,9 +5249,7 @@ test workspaceDragSettingsEdge =
 
   let opened = Cli.Workspace.settingsOpened(start)
   let size = Cli.Tui.Size { width = 200, height = 24 }
-  let body =
-    Cli.Workspace.bodyArea(opened, Cli.Workspace.onboardingRegion(size))
-
+  let body = Cli.Workspace.bodyArea(opened, Cli.Workspace.screenRegion(size))
   let (_, right) = Cli.Workspace.sideWidths(opened, 200)
   let edge = 200 - right - 1
   let hovered = paneMouse(opened, Cli.Stdin.Mouse.Button.Move, edge)
@@ -4870,7 +5263,7 @@ test workspaceDragSettingsEdge =
       press.resizing |> Test.equal(Some((Cli.Workspace.Divider.PanelEdge, 0)))
       wider |> Test.equal(right + 20)
       region.cols |> Test.equal(wider)
-      Option.isSome(done.onboarding.workspace.settings) |> Test.equal(true) ])
+      Option.isSome(done.workspace.settings) |> Test.equal(true) ])
 
 
 test workspaceMoveEndsLostDrag =
@@ -4880,10 +5273,22 @@ test workspaceMoveEndsLostDrag =
   let shown = Cli.Workspace.showText(start, "Me", "module", [ "let x = 1" ])
   let press = paneMouse(shown, Cli.Stdin.Mouse.Button.Left, 56)
   let moved = paneMouse(press, Cli.Stdin.Mouse.Button.Move, 90)
+  // The component must keep the end of the drag even when the hover highlight didn't change.
+  let move =
+    Cli.Stdin.Mouse.Event
+      { button = Cli.Stdin.Mouse.Button.Move, row = 8, column = 90 }
+
+  let ended =
+    match Cli.Workspace.onMouse(press, move, 1) with
+    | Some(Stay(next)) -> Option.isNone(next.resizing)
+    | _ -> false
+
   Test.all(
     [ Option.isSome(press.resizing) |> Test.equal(true)
 
       moved.resizing |> Test.equal(None)
+
+      ended |> Test.equal(true)
 
       Cli.Workspace.sideWidths(moved, 200)
       |> Test.equal(Cli.Workspace.sideWidths(shown, 200)) ])
@@ -4991,7 +5396,7 @@ test workspacePanelRowsUpToMatchesThePage =
     Cli.Workspace.Reference
       { modules = [ "Darklang", "Stdlib", "List" ], name = "map", kind = "fn" }
 
-  match (Cli.Workspace.showItem(start, ref)).peek with
+  match Cli.Workspace.activeTab(Cli.Workspace.showItem(start, ref)) with
   | Some(page) ->
     let all = Cli.Workspace.panelRowsAt(page, 44)
     let some = Cli.Workspace.panelRowsUpTo(page, 44, 5)
@@ -5162,7 +5567,7 @@ test workspaceCtrlTWithoutRunsSaysSo =
   // no runs: ^t says so rather than opening an empty list
   let pressed = press(page, Cli.Stdin.Key.Key.T, ctrl)
   Test.all(
-    [ Option.isNone(pressed.onboarding.workspace.help) |> Test.equal(true)
+    [ Option.isNone(pressed.workspace.help) |> Test.equal(true)
       pressed.message |> Test.equal("no runs yet: call swap from the prompt") ])
 
 
@@ -5178,11 +5583,11 @@ test splashShowsUntilSomethingIsPrinted =
     |> List.map(fun r -> Cli.Tui.Text.stripSgr(r))
     |> String.join("\n")
 
-  let printed = Cli.Workspace.onboardingLogged(start, [ "3" ])
+  let printed = Cli.Workspace.promptLogged(start, [ "3" ])
   let typed =
     { start with
-        onboarding =
-          { start.onboarding with field = Cli.UI.TextField.fromText("1 +") } }
+        prompt =
+          { start.prompt with field = Cli.UI.TextField.fromText("1 +") } }
 
   Test.all(
     [ String.contains(screen(start, 40), "▀████▀") |> Test.equal(true)
@@ -5217,7 +5622,7 @@ test splashArrowsPickAndEnterRuns =
   let start =
     Cli.Workspace.withWorkspace(
       opened,
-      { opened.onboarding.workspace with history = [ "1 + 2" ] })
+      { opened.workspace with history = [ "1 + 2" ] })
 
   let plain =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -5246,12 +5651,12 @@ test splashArrowsPickAndEnterRuns =
       Cli.Workspace.splashLine(press(down, Cli.Stdin.Key.Key.UpArrow))
       |> Test.equal("tour")
 
-      recalled.onboarding.field.text |> Test.equal("1 + 2")
+      recalled.prompt.field.text |> Test.equal("1 + 2")
 
-      (ran.onboarding.workspace.browser |> Option.map(fun page -> page.section))
+      (ran.workspace.browser |> Option.map(fun page -> page.section))
       |> Test.equal(Some(Cli.Workspace.BrowserSection.Documentation))
 
-      Option.isSome(made.onboarding.workspace.form) |> Test.equal(true) ])
+      Option.isSome(made.workspace.form) |> Test.equal(true) ])
 
 
 // Alt+K clears the output and preserves unfinished input.
@@ -5259,11 +5664,11 @@ test altKClearsTheOutputAndKeepsTheLine =
   let start =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
-  let printed = Cli.Workspace.onboardingLogged(start, [ "› 1 + 2", "3" ])
+  let printed = Cli.Workspace.promptLogged(start, [ "› 1 + 2", "3" ])
   let typing =
     { printed with
-        onboarding =
-          { printed.onboarding with field = Cli.UI.TextField.fromText("4 +") } }
+        prompt =
+          { printed.prompt with field = Cli.UI.TextField.fromText("4 +") } }
 
   let alt =
     Cli.Stdin.Modifiers.Modifiers { alt = true, ctrl = false, shift = false }
@@ -5278,8 +5683,58 @@ test altKClearsTheOutputAndKeepsTheLine =
     | _ -> typing
 
   Test.all(
-    [ cleared.onboarding.log |> Test.equal([])
-      cleared.onboarding.field.text |> Test.equal("4 +") ])
+    [ cleared.prompt.log |> Test.equal([])
+      cleared.prompt.field.text |> Test.equal("4 +") ])
+
+
+test conflictKeysAgreeInBrowserAndReview =
+  let row =
+    Cli.Workspace.BodyItem
+      { name = "c1", desc = "Me.a", kind = "conflict", isModule = false }
+
+  let review =
+    reviewOpenWith(
+      { reviewModeOf([]) with
+          conflicts = [ row ]
+          other = Some(Cli.Workspace.ReviewOther.OnConflict(0)) })
+
+  let browser =
+    Cli.Workspace.browserOpened(review, Cli.Workspace.BrowserSection.Conflicts)
+
+  match browser.workspace.browser with
+  | None -> Test.fail("expected the conflicts browser")
+  | Some(page) ->
+    let opened =
+      Cli.Workspace.withBrowser(
+        browser,
+        { page with rows = [ row ], matches = [ row ] })
+
+    let check(
+      key: Cli.Stdin.Key.Key,
+      ch: String,
+      choice: Cli.Workspace.ConflictChoice)
+      : Test.Result =
+      let press(state: Cli.Workspace.State): Option<Cli.Workspace.Dialog> =
+        (workspacePress(
+           state,
+           key,
+           Cli.Workspace.noModifiers,
+           Some(ch))).workspace.dialog
+
+      let expected =
+        Some(Cli.Workspace.Dialog.Resolve(row.name, row.desc, choice))
+
+      Test.all(
+        [ press(review) |> Test.equal(expected)
+          press(opened) |> Test.equal(expected) ])
+
+    Test.all(
+      [ check(Cli.Stdin.Key.Key.O, "o", Cli.Workspace.ConflictChoice.KeepOurs)
+        check(Cli.Stdin.Key.Key.T, "t", Cli.Workspace.ConflictChoice.KeepTheirs)
+        check(
+          Cli.Stdin.Key.Key.A,
+          "a",
+          Cli.Workspace.ConflictChoice.Acknowledge) ])
 
 
 // Arrow keys move through conflicts, changes and recent commits, stopping at either end.
@@ -5331,7 +5786,7 @@ test reviewOneListConflictsChangesCommits =
   let opened =
     Cli.Workspace.withWorkspace(
       there,
-      { there.onboarding.workspace with review = Some(mode) })
+      { there.workspace with review = Some(mode) })
 
   let plain =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
@@ -5347,7 +5802,7 @@ test reviewOneListConflictsChangesCommits =
   let spot(
     s: Cli.Workspace.State)
     : (Option<Cli.Workspace.ReviewOther> * Int64) =
-    match s.onboarding.workspace.review with
+    match s.workspace.review with
     | Some(m) -> (m.other, m.at)
     | None -> (None, 0 - 1)
 
@@ -5439,13 +5894,15 @@ test reviewGroupsAndDivider =
 
   let opened = Cli.Workspace.withReview(there, mode)
   let current(st: Cli.Workspace.State): Cli.Workspace.ReviewMode =
-    st.onboarding.workspace.review |> Option.withDefault(mode)
+    st.workspace.review |> Option.withDefault(mode)
 
   let left = Cli.Stdin.Key.Key.LeftArrow
   let right = Cli.Stdin.Key.Key.RightArrow
   let folded = Cli.Workspace.reviewGroupKey(opened, mode, left)
   let closed = current(folded)
-  let down = Cli.Workspace.reviewStepped(folded, closed, 1)
+  let down = reviewPressed(folded, Cli.Stdin.Key.Key.DownArrow, None)
+  let size = Cli.Tui.Size { width = 200, height = 24 }
+  let clicked = clickText(folded, size, "money", 1)
   let marked = Cli.Workspace.reviewMarked(folded, closed)
   let expanded = Cli.Workspace.reviewGroupKey(folded, closed, right)
   let child = Cli.Workspace.reviewStepped(expanded, current(expanded), 1)
@@ -5454,7 +5911,7 @@ test reviewGroupsAndDivider =
   let drag = paneMouse(press, Cli.Stdin.Mouse.Button.Drag, 70)
   let done = paneMouse(drag, Cli.Stdin.Mouse.Button.Release, 71)
   let region =
-    Cli.Workspace.onboardingRegion(Cli.Tui.Size { width = 200, height = 24 })
+    Cli.Workspace.screenRegion(Cli.Tui.Size { width = 200, height = 24 })
 
   let narrow = { region with cols = 90 }
   let stacked = { region with cols = 80 }
@@ -5490,6 +5947,8 @@ test reviewGroupsAndDivider =
 
       (current(down)).at |> Test.equal(2)
 
+      clicked.workspace.review |> Test.equal(down.workspace.review)
+
       (current(child)).at |> Test.equal(1)
 
       (current(parent)).at |> Test.equal(0)
@@ -5507,9 +5966,9 @@ test reviewGroupsAndDivider =
 
       done.resizing |> Test.equal(None)
 
-      done.onboarding.workspace.treeCols |> Test.equal(None)
+      done.workspace.treeCols |> Test.equal(None)
 
-      done.onboarding.workspace.panelCols |> Test.equal(None)
+      done.workspace.panelCols |> Test.equal(None)
 
       Cli.Workspace.reviewListCols(done, region) |> Test.equal(70)
 
@@ -5577,7 +6036,7 @@ test reviewFilterAndRuns =
 
   let opened = Cli.Workspace.withReview(st, mode)
   let current(state: Cli.Workspace.State): Cli.Workspace.ReviewMode =
-    state.onboarding.workspace.review |> Option.withDefault(mode)
+    state.workspace.review |> Option.withDefault(mode)
 
   let toggle(state: Cli.Workspace.State): Cli.Workspace.State =
     match Cli.Workspace.handleReviewKey(
@@ -5857,7 +6316,7 @@ test panelFindNavigatesAndCloses =
   let closed = key(last, Cli.Stdin.Key.Key.Escape, plain, None)
   let global = key(found, Cli.Stdin.Key.Key.F, { plain with ctrl = true }, None)
   let bar(state: Cli.Workspace.State): String =
-    state.peek
+    Cli.Workspace.activeTab(state)
     |> Option.andThen(fun p -> p.find)
     |> Option.map(fun f -> Cli.Workspace.panelFindBar(f, 40, "module"))
     |> Option.withDefault("")
@@ -5879,15 +6338,16 @@ test panelFindNavigatesAndCloses =
 
       bar(closed) |> Test.equal("")
 
-      closed.peek
+      Cli.Workspace.activeTab(closed)
       |> Option.map(fun p -> p.scroll)
-      |> Test.equal(last.peek |> Option.map(fun p -> p.scroll))
+      |> Test.equal(
+        Cli.Workspace.activeTab(last) |> Option.map(fun p -> p.scroll))
 
       Cli.Workspace.panelUp(closed) |> Test.equal(true)
 
-      closed.onboarding.field.text |> Test.equal("")
+      closed.prompt.field.text |> Test.equal("")
 
-      global.onboarding.workspace.searching |> Test.equal(true)
+      global.workspace.searching |> Test.equal(true)
 
       bar(global) |> Test.equal("") ])
 
@@ -5914,12 +6374,14 @@ test testResultsRefreshOnlyTheOriginalTab =
 
   let folded = Cli.Workspace.panelFolded(opened, Cli.Workspace.Pane.PutAway)
   let refreshed = Cli.Workspace.testedPageRebuilt(folded, ref)
+  let tour = Cli.Workspace.switchUx(folded, Cli.Workspace.Ux.Tour)
+  let duringTour = Cli.Workspace.testedPageRebuilt(tour, ref)
   let other = Cli.Workspace.showTextIn(opened, path, "or", "fn", lines)
   let background = Cli.Workspace.testedPageRebuilt(other, ref)
   let closed = Cli.Workspace.showTextIn(start, path, "or", "fn", lines)
   let afterClose = Cli.Workspace.testedPageRebuilt(closed, ref)
   let found =
-    refreshed.peek
+    Cli.Workspace.activeTab(refreshed)
     |> Option.andThen(fun p -> p.find)
     |> Option.map(fun f -> (f.field.text, List.isEmpty(f.matches)))
 
@@ -5933,12 +6395,20 @@ test testResultsRefreshOnlyTheOriginalTab =
 
       found |> Test.equal(Some(("and", false)))
 
-      background.peek |> Test.equal(other.peek)
+      Cli.Workspace.activeTab(duringTour) |> Test.equal(None)
 
-      List.head(Cli.Workspace.panelTabs(background))
-      |> Test.equal(refreshed.peek)
+      duringTour.workspace.folded |> Test.equal(true)
 
-      afterClose.peek |> Test.equal(closed.peek) ])
+      duringTour.workspace.tabs |> Test.equal(refreshed.workspace.tabs)
+
+      Cli.Workspace.activeTab(background)
+      |> Test.equal(Cli.Workspace.activeTab(other))
+
+      List.head(background.workspace.tabs)
+      |> Test.equal(Cli.Workspace.activeTab(refreshed))
+
+      Cli.Workspace.activeTab(afterClose)
+      |> Test.equal(Cli.Workspace.activeTab(closed)) ])
 
 
 test panelFindUsesSourceOffsets =
@@ -6000,14 +6470,13 @@ test slashSearchesOnlyOnAnEmptyLine =
 
   let typed =
     { start with
-        onboarding =
-          { start.onboarding with field = Cli.UI.TextField.fromText("1 ") } }
+        prompt = { start.prompt with field = Cli.UI.TextField.fromText("1 ") } }
 
   let afterTyping = slash(typed)
   Test.all(
-    [ (slash(start)).onboarding.workspace.searching |> Test.equal(true)
-      afterTyping.onboarding.workspace.searching |> Test.equal(false)
-      afterTyping.onboarding.field.text |> Test.equal("1 /") ])
+    [ (slash(start)).workspace.searching |> Test.equal(true)
+      afterTyping.workspace.searching |> Test.equal(false)
+      afterTyping.prompt.field.text |> Test.equal("1 /") ])
 
 
 // ── review: footer, keys and commit ──
@@ -6076,6 +6545,67 @@ let reviewOpenWith(mode: Cli.Workspace.ReviewMode): Cli.Workspace.State =
   Cli.Workspace.withReview(there, mode)
 
 
+/// Search covers review while editing. Pick a name by keyboard or mouse, or cancel with Escape.
+test footerFollowsSearchOverReview =
+  let review = reviewOpenWith(reviewModeOf([]))
+  match Cli.Workspace.editableAt(review, "Darklang.Stdlib.Tuple2.swap") with
+  | None -> Test.fail("expected an editable function")
+  | Some(session) ->
+    let edit = Cli.Workspace.editOpened(review, session)
+    let plain = Cli.Workspace.noModifiers
+    let search =
+      workspacePress(
+        edit,
+        Cli.Stdin.Key.Key.F,
+        { plain with ctrl = true },
+        None)
+
+    let typed =
+      workspacePress(
+        search,
+        Cli.Stdin.Key.Key.None,
+        plain,
+        Some("String.toUppercase"))
+
+    let found = Cli.Workspace.searchTick(typed)
+    let back = workspacePress(found, Cli.Stdin.Key.Key.Escape, plain, None)
+    let enter = workspacePress(found, Cli.Stdin.Key.Key.Enter, plain, None)
+    let inserted(s: Cli.Workspace.State): Bool =
+      match s.workspace.edit with
+      | Some(e) ->
+        String.contains(
+          Cli.UI.Editor.toText(e.buf),
+          "Stdlib.String.toUppercase")
+      | None -> false
+
+    let check(size: Cli.Tui.Size): Test.Result =
+      let rows = plainRows(found, size)
+      let clicked = clickText(found, size, "Stdlib.String.toUppercase", 1)
+      Test.all(
+        [ List.any(rows, fun row ->
+            String.contains(row, "⌕ String.toUppercase"))
+          |> Test.equal(true)
+
+          List.any(rows, fun row ->
+            String.contains(row, "Stdlib.String.toUppercase"))
+          |> Test.equal(true)
+
+          inserted(clicked) |> Test.equal(true)
+
+          clicked.workspace.searching |> Test.equal(false) ])
+
+    Test.all(
+      [ String.contains(shortcutText(search), "⏎ put it in the code")
+        |> Test.equal(true)
+
+        check(Cli.Tui.Size { width = 120, height = 32 })
+        check(Cli.Tui.Size { width = 56, height = 12 })
+        inserted(enter) |> Test.equal(true)
+        back.workspace.edit |> Test.equal(Some(session))
+        String.contains(shortcutText(back), "^s save") |> Test.equal(true)
+        Option.isSome(back.workspace.review) |> Test.equal(true) ])
+
+
 test reviewGroupsTestsByNameAndKind =
   let fn = reviewEditOf("Me.Foo", [ "Me.Tests.foo" ])
   let typ = { fn with kind = "type", tests = [] }
@@ -6091,7 +6621,7 @@ test reviewGroupsTestsByNameAndKind =
   Test.all(
     [ List.map(rows, fun c -> c.kind) |> Test.equal([ "type", "fn", "test" ])
 
-      left.onboarding.workspace.review
+      left.workspace.review
       |> Option.map(fun m -> m.at)
       |> Test.equal(Some(1)) ])
 
@@ -6103,7 +6633,7 @@ test reviewCountsRowsWithoutFoldedDependencies =
   let mode = reviewModeOf([ first, reviewEditOf("Me.bar", []) ])
   let marked = Cli.Workspace.reviewMarked(reviewOpenWith(mode), mode)
   let prompt = Cli.Workspace.reviewAsksMessage(marked, mode)
-  match prompt.onboarding.workspace.review with
+  match prompt.workspace.review with
   | None -> Test.fail("expected a review")
   | Some(m) ->
     Test.all(
@@ -6123,7 +6653,7 @@ test reviewKeepsAmbiguousDiscard =
         confirming = Cli.Workspace.ReviewAsk.DiscardIt }
 
   let kept = Cli.Workspace.reviewDiscarded(reviewOpenWith(mode), mode)
-  match kept.onboarding.workspace.review with
+  match kept.workspace.review with
   | None -> Test.fail("expected a review")
   | Some(m) ->
     Test.all(
@@ -6141,7 +6671,10 @@ test reviewChangedItemKeepsItsCircle =
   let again = Cli.Workspace.reviewMarked(refreshed, changed)
   let row(state: Cli.Workspace.State): String =
     Cli.Workspace.reviewListRows(state, changed, 60)
-    |> List.findFirst(fun((_, spot)) -> spot == Some(0))
+    |> List.findFirst(fun((_, target)) ->
+      target
+      == Cli.Workspace.ReviewRowTarget.Item(
+        Cli.Workspace.ReviewSpot.OnChange(0)))
     |> Option.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
     |> Option.withDefault("")
 
@@ -6157,11 +6690,11 @@ test reviewMarksDistinguishKinds =
   let mode = reviewModeOf([ fn, typ ])
   let first = Cli.Workspace.reviewMarked(reviewOpenWith(mode), mode)
   let both = Cli.Workspace.reviewMarked(first, { mode with at = 1 })
-  let cleared = Cli.Workspace.reviewMarked(both, mode)
+  let cleared = Cli.Workspace.reviewMarkToggled(both, fn)
   let partial = Cli.Workspace.reviewAsksMessage(first, mode)
   let all = Cli.Workspace.reviewAsksMessage(both, mode)
   let asks(s: Cli.Workspace.State): Bool =
-    s.onboarding.workspace.review
+    s.workspace.review
     |> Option.andThen(fun m -> m.message)
     |> Option.isSome
 
@@ -6236,7 +6769,7 @@ test reviewQuestionMarkListsKeys =
   let asked = reviewPressed(opened, Cli.Stdin.Key.Key.Oem1, Some("?"))
   let back = reviewPressed(asked, Cli.Stdin.Key.Key.Escape, None)
   let confirming(s: Cli.Workspace.State): Option<Cli.Workspace.ReviewAsk> =
-    s.onboarding.workspace.review |> Option.map(fun m -> m.confirming)
+    s.workspace.review |> Option.map(fun m -> m.confirming)
 
   Test.all(
     [ confirming(asked) |> Test.equal(Some(Cli.Workspace.ReviewAsk.Keys))
@@ -6252,7 +6785,7 @@ test reviewQuestionMarkListsKeys =
 test reviewCommitOnEmptyDraftSaysSo =
   let opened = reviewOpenWith(reviewModeOf([]))
   let pressed = reviewPressed(opened, Cli.Stdin.Key.Key.C, Some("c"))
-  (pressed.onboarding.workspace.review |> Option.map(fun m -> m.note))
+  (pressed.workspace.review |> Option.map(fun m -> m.note))
   |> Test.equal(Some("Nothing to commit: the draft is empty."))
 
 
@@ -6308,14 +6841,13 @@ test searchStartsFresh =
   let searched =
     Cli.Workspace.withWorkspace(
       start,
-      { start.onboarding.workspace with
-          search = Cli.UI.TextField.fromText("unused") })
+      { start.workspace with search = Cli.UI.TextField.fromText("unused") })
 
   let again = Cli.Workspace.searchOpened(searched)
   let idle = Cli.Workspace.columnSearchLine(searched, 40)
   let focused = Cli.Workspace.columnSearchLine(again, 40)
   Test.all(
-    [ again.onboarding.workspace.search.text |> Test.equal("")
+    [ again.workspace.search.text |> Test.equal("")
 
       String.contains(Cli.Tui.Text.stripSgr(idle), "unused")
       |> Test.equal(false)
@@ -6356,16 +6888,15 @@ test settingsLetsScreenKeysThrough =
   let palette = key(None, Cli.Stdin.Key.Key.K, true)
   let command = key(Some("c"), Cli.Stdin.Key.Key.C, false)
   Test.all(
-    [ Option.isNone(keys.onboarding.workspace.settings) |> Test.equal(true)
+    [ Option.isNone(keys.workspace.settings) |> Test.equal(true)
 
-      Option.isSome(keys.onboarding.workspace.help) |> Test.equal(true)
+      Option.isSome(keys.workspace.help) |> Test.equal(true)
 
-      Option.isNone(palette.onboarding.workspace.settings) |> Test.equal(true)
+      Option.isNone(palette.workspace.settings) |> Test.equal(true)
 
-      Option.isSome(palette.onboarding.workspace.palette) |> Test.equal(true)
+      Option.isSome(palette.workspace.palette) |> Test.equal(true)
 
-      (command.onboarding.workspace.settings
-       |> Option.map(fun p -> p.showCommand))
+      (command.workspace.settings |> Option.map(fun p -> p.showCommand))
       |> Test.equal(Some(true)) ])
 
 
@@ -6599,7 +7130,7 @@ test commitKeysOpenModuleThenFunction =
 
       commitLinesOf(left) |> Test.equal(commitLinesOf(start))
 
-      Option.isNone(gone.onboarding.workspace.browser) |> Test.equal(true) ])
+      Option.isNone(gone.workspace.browser) |> Test.equal(true) ])
 
 
 // Release the mouse to open a link. Dragging selects text without opening the link.
@@ -6670,9 +7201,7 @@ test reviewKeepsOpenCommitWhenAnotherArrives =
   let page = commitPress(next, Cli.Stdin.Key.Key.Enter)
   let opened = reviewPressed(page, Cli.Stdin.Key.Key.Divide, Some("/"))
   let searching = reviewPressed(opened, Cli.Stdin.Key.Key.F, Some("first"))
-  let mode =
-    Option.withDefault(searching.onboarding.workspace.review, reviewModeOf([]))
-
+  let mode = Option.withDefault(searching.workspace.review, reviewModeOf([]))
   let newer =
     Cli.Workspace.BodyItem
       { name = "1111111111111111"
@@ -6732,9 +7261,7 @@ test reviewFollowsSearchMatchAfterEdit =
   let state = reviewOpenWith(reviewModeOf([ change ]))
   let opened = reviewPressed(state, Cli.Stdin.Key.Key.Divide, Some("/"))
   let searching = reviewPressed(opened, Cli.Stdin.Key.Key.T, Some("total"))
-  let before =
-    Option.withDefault(searching.onboarding.workspace.review, reviewModeOf([]))
-
+  let before = Option.withDefault(searching.workspace.review, reviewModeOf([]))
   let added = List.repeat((Cli.Workspace.commitPane(state)).rows + 5, "+ more")
   let diff = List.concat(added, change.diff)
   let edited = { change with diff = diff, diffText = String.join(diff, "\n") }
@@ -6778,9 +7305,9 @@ test commitOpensInReview =
 
       commitLinesOf(left) |> Test.equal(commitLinesOf(shown))
 
-      Option.isSome(left.onboarding.workspace.review) |> Test.equal(true)
+      Option.isSome(left.workspace.review) |> Test.equal(true)
 
-      Option.isNone(gone.onboarding.workspace.review) |> Test.equal(true) ])
+      Option.isNone(gone.workspace.review) |> Test.equal(true) ])
 
 
 // The same search field and keys work across tabs, changes and entered commits.
@@ -6824,8 +7351,7 @@ test rightPaneFindAcrossViews =
     && shows(closed, "/ find in " + label)
 
   let filtering =
-    (slash(start)).onboarding.workspace.browser
-    |> Option.map(fun p -> p.filtering)
+    (slash(start)).workspace.browser |> Option.map(fun p -> p.filtering)
 
   let inReview =
     match Cli.Workspace.commitShowing(start) with
@@ -6863,7 +7389,7 @@ test treeModuleNameOpensArrowFolds =
     clickText(s, size, text, along)
 
   let front(s: Cli.Workspace.State): Option<String> =
-    s.peek |> Option.map(fun p -> p.name)
+    Cli.Workspace.activeTab(s) |> Option.map(fun p -> p.name)
 
   let unfolded(s: Cli.Workspace.State): Bool =
     List.any(rowsOf(s), fun l -> String.contains(l, "▾ @ Darklang/"))
@@ -6907,7 +7433,7 @@ test treeModuleNameOpensArrowFolds =
 
       front(viaLink) |> Test.equal(Some("Darklang.Stdlib.Tuple2"))
 
-      List.length(Cli.Workspace.panelTabs(viaLink)) |> Test.equal(1) ])
+      List.length(viaLink.workspace.tabs) |> Test.equal(1) ])
 
 
 // Submodules are links. Large modules list declarations by name.
@@ -7168,7 +7694,7 @@ test itemPageRunsOnlyDedicatedTests =
     |> List.map(Cli.Packages.Test.fullPath)
 
   let listed =
-    (Cli.Workspace.showItem(state, ref)).peek
+    Cli.Workspace.activeTab(Cli.Workspace.showItem(state, ref))
     |> Option.map(fun page ->
       page.lines
       |> List.map(fun line -> line.links)
@@ -7221,7 +7747,7 @@ test otherTestsStaySeparate =
       ref)
 
   let links(s: Cli.Workspace.State): List<Cli.Workspace.Reference> =
-    Option.toList(s.peek)
+    Option.toList(Cli.Workspace.activeTab(s))
     |> List.map(fun page -> page.lines)
     |> List.flatten
     |> List.map(fun line -> line.links)
@@ -7232,14 +7758,13 @@ test otherTestsStaySeparate =
   let check =
     Cli.Workspace.panelReference(local, "uniqueUsesEqualityNotDictKeys", "test")
 
-  match start.peek with
+  match Cli.Workspace.activeTab(start) with
   | None -> Test.fail("expected the function page")
   | Some(page) ->
     let toggle = Cli.Workspace.pageAction("other tests")
     let bottom =
       Cli.Workspace.panelScrolled(
         start,
-        page,
         List.length(Cli.Workspace.panelPage(start, page)))
 
     let plain = Cli.Workspace.noModifiers
@@ -7251,7 +7776,7 @@ test otherTestsStaySeparate =
     let opened = workspacePress(panel, Cli.Stdin.Key.Key.T, plain, Some("t"))
     let closed = Cli.Workspace.followPanelLink(opened, toggle)
     let hasHeading(s: Cli.Workspace.State, prefix: String): Bool =
-      Option.toList(s.peek)
+      Option.toList(Cli.Workspace.activeTab(s))
       |> List.any(fun p ->
         List.any(p.lines, fun line ->
           String.startsWith(Cli.Tui.Text.stripSgr(line.text), prefix)))
@@ -7270,11 +7795,11 @@ test otherTestsStaySeparate =
 
         List.contains(links(start), check) |> Test.equal(false)
 
-        deps.peek
+        Cli.Workspace.activeTab(deps)
         |> Option.map(fun p -> p.expandedReferences)
         |> Test.equal(Some([ "used by" ]))
 
-        opened.peek
+        Cli.Workspace.activeTab(opened)
         |> Option.map(fun p -> p.expandedReferences)
         |> Test.equal(Some([ "other tests" ]))
 
@@ -7282,7 +7807,7 @@ test otherTestsStaySeparate =
 
         List.all(tests, fun t -> t.modules == local) |> Test.equal(true)
 
-        opened.peek
+        Cli.Workspace.activeTab(opened)
         |> Option.map(fun p -> p.footer)
         |> Test.equal(Some(page.footer))
 
@@ -7304,7 +7829,8 @@ test itemTestShortcutOnlyOnPinnedButton =
       "length",
       "fn")
 
-  match (Cli.Workspace.showItem(workspaceState(), ref)).peek with
+  match Cli.Workspace.activeTab(
+          Cli.Workspace.showItem(workspaceState(), ref)) with
   | None -> Test.fail("expected the function page")
   | Some(page) ->
     let buttons = Option.toList(page.footer)
@@ -7413,7 +7939,8 @@ test pageTestsRunInTheBackground =
 
       afterSwitch.message |> Test.equal(switched.message)
 
-      afterSwitch.peek |> Test.equal(switched.peek)
+      Cli.Workspace.activeTab(afterSwitch)
+      |> Test.equal(Cli.Workspace.activeTab(switched))
 
       (failed.message, failed.messageKind)
       |> Test.equal(
@@ -7464,7 +7991,7 @@ test reviewTestsRunInTheBackground =
 
   let done = waitForTestRun(pressed, 60000)
   let result =
-    done.onboarding.workspace.review
+    done.workspace.review
     |> Option.map(fun m ->
       let cases = Dict.get(m.testResults, path) |> Option.withDefault([])
       (List.isEmpty(cases), Cli.Review.failing(cases), m.note))
@@ -7484,7 +8011,7 @@ test reviewSearchTracksTestResults =
 
   let searched = reviewPressed(opened, Cli.Stdin.Key.Key.N, Some("not run yet"))
   let matches(state: Cli.Workspace.State): Option<Int64> =
-    state.onboarding.workspace.review
+    state.workspace.review
     |> Option.andThen(fun m -> m.find)
     |> Option.map(fun find -> List.length(find.matches))
 
@@ -7583,7 +8110,7 @@ test reviewResultsRespectTheCurrentDraftAndSelection =
        reviewOpenWith(mode),
        names,
        draftIds,
-       counts(rows))).onboarding.workspace.review
+       counts(rows))).workspace.review
     |> Option.map(fun m ->
       (
         m.failureView,
@@ -7697,7 +8224,7 @@ test expandItemCallersInPlace =
   let isToggle(line: Cli.Workspace.PanelLine): Bool =
     List.any(line.links, fun link -> link.target == toggle)
 
-  match start.peek with
+  match Cli.Workspace.activeTab(start) with
   | None -> Test.fail("expected the item page")
   | Some(page) ->
     match List.findFirst(page.lines, isToggle) with
@@ -7713,19 +8240,20 @@ test expandItemCallersInPlace =
       let anchor = toggleRow(page)
       let scrolled =
         Cli.Workspace.focusPane(
-          { start with peek = Some({ page with scroll = anchor }) },
+          Cli.Workspace.tabUpdated(start, { page with scroll = anchor }),
           Cli.Workspace.PaneFocus.RightPane)
 
       let expanded = Cli.Workspace.followPanelLink(scrolled, toggle)
       let refreshed = Cli.Workspace.frontRebuilt(expanded)
       let bottom =
-        { refreshed with
-            peek =
-              refreshed.peek
-              |> Option.map(fun p -> { p with scroll = toggleRow(p) }) }
+        match Cli.Workspace.activeTab(refreshed) with
+        | Some(p) ->
+          Cli.Workspace.tabUpdated(refreshed, { p with scroll = toggleRow(p) })
+        | None -> refreshed
 
       let collapsed = Cli.Workspace.followPanelLink(bottom, toggle)
-      match refreshed.peek, collapsed.peek with
+      match Cli.Workspace.activeTab(refreshed), Cli.Workspace.activeTab(
+              collapsed) with
       | Some(full), Some(back) ->
         let extra = List.length(full.lines) - List.length(page.lines)
         let height =
@@ -7759,7 +8287,7 @@ test expandItemCallersInPlace =
 
             Cli.Workspace.rightHasFocus(collapsed) |> Test.equal(true)
 
-            List.length(Cli.Workspace.panelTabs(collapsed)) |> Test.equal(1) ])
+            List.length(collapsed.workspace.tabs) |> Test.equal(1) ])
       | _ -> Test.fail("expected the item tab to stay open")
 
 
@@ -7779,7 +8307,8 @@ test dependencyShortcutRespectsPrompt =
     workspacePress(s, Cli.Stdin.Key.Key.B, plain, Some("b"))
 
   let expanded(s: Cli.Workspace.State): Option<List<String>> =
-    s.peek |> Option.map(fun page -> page.expandedReferences)
+    Cli.Workspace.activeTab(s)
+    |> Option.map(fun page -> page.expandedReferences)
 
   let panel = focus(start)
   let opened = pressB(panel)
@@ -7801,9 +8330,8 @@ test dependencyShortcutRespectsPrompt =
   let typed =
     workspacePress(
       { start with
-          onboarding =
-            { start.onboarding with
-                field = Cli.UI.TextField.moveToStart(field) } },
+          prompt =
+            { start.prompt with field = Cli.UI.TextField.moveToStart(field) } },
       Cli.Stdin.Key.Key.E,
       ctrl,
       None)
@@ -7813,7 +8341,7 @@ test dependencyShortcutRespectsPrompt =
 
       expanded(pressB(opened)) |> Test.equal(Some([]))
 
-      (pressB(start)).onboarding.field.text |> Test.equal("b")
+      (pressB(start)).prompt.field.text |> Test.equal("b")
 
       expanded(searched) |> Test.equal(Some([]))
 
@@ -7825,7 +8353,7 @@ test dependencyShortcutRespectsPrompt =
 
       expanded(typed) |> Test.equal(Some([]))
 
-      typed.onboarding.field |> Test.equal(field) ])
+      typed.prompt.field |> Test.equal(field) ])
 
 
 test moduleAndSingleTestShortcuts =
@@ -7836,7 +8364,7 @@ test moduleAndSingleTestShortcuts =
   let errors = List.append(path, "ReleaseErrors")
   let testPath = List.append(errors, "messages")
   let actions(s: Cli.Workspace.State): List<String> =
-    match s.peek with
+    match Cli.Workspace.activeTab(s) with
     | None -> []
     | Some(page) ->
       Option.toList(page.footer)
@@ -7951,12 +8479,12 @@ test changedItemsAreGroupedByModule =
     Cli.Workspace.packagesOpened(
       Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace))
 
-  let treeAt(at: Int64): Cli.Workspace.OnboardTree =
-    { start.onboarding.tree with rows = rows, selected = at }
+  let treeAt(at: Int64): Cli.Workspace.PackageTree =
+    { start.workspace.tree with rows = rows, selected = at }
 
   let opened =
     commitPress(
-      { start with onboarding = { start.onboarding with tree = treeAt(0) } },
+      { start with workspace = { start.workspace with tree = treeAt(0) } },
       Cli.Stdin.Key.Key.Enter)
 
   Test.all(
@@ -7986,7 +8514,7 @@ test changedItemsAreGroupedByModule =
 
       Cli.Workspace.treeParentRow(treeAt(6)) |> Test.equal(Some(5))
 
-      (opened.peek |> Option.map(fun p -> p.name))
+      (Cli.Workspace.activeTab(opened) |> Option.map(fun p -> p.name))
       |> Test.equal(Some("Darklang.Stdlib.Tuple2")) ])
 
 
@@ -8277,9 +8805,7 @@ test firstPageFitsThePanelItOpens =
     before == Cli.Workspace.panelTextCols(opened)
 
   let narrowed(s: Cli.Workspace.State): Cli.Workspace.State =
-    Cli.Workspace.withWorkspace(
-      s,
-      { s.onboarding.workspace with panelCols = Some(44) })
+    Cli.Workspace.withWorkspace(s, { s.workspace with panelCols = Some(44) })
 
   Test.all(
     [ fits(there) |> Test.equal(true)

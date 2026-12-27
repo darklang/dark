@@ -1,0 +1,462 @@
+/// Package search, cached results and navigation from the keyboard or mouse.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+val hitsShown = 8
+
+
+/// Full-width search reserves two rows unless it overlays the review.
+let searchRowsAboveBody(state: State, region: Cli.UI.Layout.Region): Int64 =
+  let gap = if columnHasSearch(state) then 1 else 0
+  if
+    state.ux == Ux.Workspace
+    && Option.isNone(state.workspace.review)
+    && Option.isNone(searchColumn(state, region))
+  then
+    gap + 2
+  else
+    gap
+
+
+/// Collect matching package items. bestMatch ranks them together with builtins.
+let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
+  let query =
+    LanguageTools.ProgramTypes.Search.SearchQuery
+      { currentModule = []
+        text = queryText
+        searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
+        entityTypes = []
+        exactMatch = false }
+
+  let r =
+    Packages.Query.withoutInternal(LanguageTools.PackageManager.Search.search(branchId, query))
+
+  let hit(tag: String, location: LanguageTools.ProgramTypes.ItemLocation): SearchHit =
+    let modules = List.prepend(location.modules, location.owner)
+    let full = String.join(List.append(modules, location.name), ".")
+    SearchHit
+      { modules = modules, name = location.name, kind = tag, display = "  " + tag + "  " + full }
+
+  List.flatten(
+    [ r.types |> List.map(fun i -> hit("type ", i.location))
+      r.values |> List.map(fun i -> hit("val  ", i.location))
+      r.fns |> List.map(fun i -> hit("fn   ", i.location))
+      r.traits |> List.map(fun i -> hit("trait", i.location))
+      r.impls |> List.map(fun i -> hit("impl ", i.location))
+      r.tests |> List.map(fun i -> hit("test ", i.location)) ])
+
+
+let hitRef(hit: SearchHit): Reference =
+  Reference { modules = hit.modules, name = hit.name, kind = String.trim(hit.kind) }
+
+
+/// Milliseconds to wait after typing before querying the store.
+val searchPauseMs = 250
+
+
+/// Rank exact names and dotted path suffixes first, then prefixes and partial matches. Break
+/// ties by putting tests and implementations later, then preferring shorter display names.
+let bestMatch(pool: List<SearchHit>, text: String): List<SearchHit> =
+  let needle = String.toLowercase(text)
+  let order(h: SearchHit): Int64 =
+    let name = String.toLowercase(h.name)
+    let full = String.toLowercase(String.join(List.append(h.modules, h.name), "."))
+
+    // A dotted query can match a suffix or substring of the full path.
+    let pathRank =
+      if Bool.not(String.contains(needle, ".")) then
+        3
+      else if String.endsWith(full, needle) then
+        0
+      else if String.contains(full, needle) then
+        1
+      else
+        3
+
+    let byName =
+      if name == needle then
+        0
+      else if String.startsWith(name, needle) then
+        1
+      else if String.contains(name, needle) then
+        2
+      else
+        3
+
+    let kind = String.trim(h.kind)
+    let byKind = if kind == "test" || kind == "impl" then 1 else 0
+    min(pathRank, byName) * 10000 + byKind * 1000 + min(999, String.length(h.display))
+
+  pool
+  |> List.sortBy(order)
+  |> List.take(hitsShown)
+
+
+/// Discard results from a previous store snapshot. Keep an active query and rerun it on the next tick.
+let searchInvalidated(state: State): State =
+  let w = state.workspace
+  let cleared =
+    { w with pool = [], poolFor = "", hits = [], hit = 0, pending = columnFiltered(state) }
+
+  { state with workspace = cleared }
+
+
+/// Clear the current search but keep the cached results for the next query.
+let clearSearch(workspace: WorkspaceState): WorkspaceState =
+  { workspace with search = Cli.UI.TextField.empty, hits = [], hit = 0, pending = false }
+
+
+/// Ignore queries shorter than two characters. Filter cached results immediately when the query
+/// extends the last search. Schedule other queries for the next search tick.
+let afterTyping(state: State, workspace: WorkspaceState): State =
+  let text = String.trim(workspace.search.text)
+  let lower = String.toLowercase(text)
+  let previous = String.toLowercase(workspace.poolFor)
+  let narrows = previous != "" && String.startsWith(lower, previous)
+  if String.length(text) < 2 then
+    withWorkspace(state, { workspace with hits = [], hit = 0, pending = false })
+  else if narrows then
+    let within =
+      // An identical query still includes hits that matched only a description.
+      if lower == previous then
+        workspace.pool
+      else
+        workspace.pool
+        |> List.filter(fun h -> String.contains(String.toLowercase(h.display), lower))
+
+    withWorkspace(
+      state,
+      { workspace with hits = bestMatch(within, text), hit = 0, pending = false })
+  else
+    withWorkspace(state, { workspace with hit = 0, pending = true })
+
+
+let builtinHits(text: String): List<SearchHit> =
+  let needle = String.toLowercase(text)
+  LanguageTools.allBuiltinFns()
+  |> List.filterMap(fun fn ->
+    let name = fn.name.name
+    let display = "Builtin." + name
+    if String.contains(String.toLowercase(display), needle) then
+      Some(SearchHit { modules = [ "Builtin" ], name = name, kind = "builtin", display = display })
+    else
+      None)
+
+
+/// Run the pending query once after typing pauses.
+let searchTick(state: State): State =
+  let workspace = state.workspace
+  if Bool.not(state.ux == Ux.Workspace && workspace.pending) then
+    state
+  else
+    let text = String.trim(workspace.search.text)
+    let pool = List.concat(runSearch(state.branchId, text), builtinHits(text))
+    withWorkspace(
+      state,
+      { workspace with
+          pool = pool
+          poolFor = text
+          hits = bestMatch(pool, text)
+          hit = 0
+          pending = false })
+
+
+/// Move the selection without loading the item until the user chooses it.
+let hitMoved(state: State, by: Int64): State =
+  let workspace = state.workspace
+  let hit = max(0, min(List.length(workspace.hits) - 1, workspace.hit + by))
+  withWorkspace(state, { workspace with hit = hit })
+
+
+/// Open the selected result in the panel or insert its name at the cursor during an edit.
+let hitPicked(state: State): State =
+  let workspace = state.workspace
+  let closed = withWorkspace(state, { clearSearch(workspace) with searching = false })
+  match List.getAt(workspace.hits, workspace.hit), workspace.edit with
+  | Some(found), Some(editing) ->
+    // Use the source spelling, omitting Darklang from standard library references.
+    let ref = hitRef(found)
+    let path =
+      match ref.modules with
+      | ["Darklang", "Stdlib", ...rest] -> List.prepend(rest, "Stdlib")
+      | modules -> modules
+
+    let name = String.join(List.append(path, ref.name), ".")
+    // Separate the inserted name from adjacent text when necessary.
+    let line = List.getAt(editing.buf.lines, editing.buf.row) |> Option.withDefault("")
+    let before = String.slice(line, editing.buf.col - 1, editing.buf.col) |> Result.withDefault("")
+    let joined = before == "" || String.contains(" ([{,.", before)
+    let name = if joined then name else " " + name
+    withWorkspace(
+      closed,
+      { closed.workspace with
+          edit =
+            Some(
+              { editing with
+                  buf = Cli.UI.Editor.insertChar(editing.buf, name)
+                  suggestions = [] }) })
+  | Some(found), None when found.kind == "builtin" -> showBuiltin(helpClosed(closed), found.display)
+  | Some(found), None -> showItem(helpClosed(closed), hitRef(found))
+  | None, _ -> closed
+
+
+/// Review covers the packages column. Leave it as it was behind the editor.
+let searchOpened(state: State): State =
+  let shown =
+    if state.workspace.tree.shown || Option.isSome(state.workspace.review) then
+      state
+    else
+      treeShown(state, Pane.Open)
+
+  focusPane(
+    withWorkspace(shown, { clearSearch(shown.workspace) with searching = true }),
+    PaneFocus.Prompt)
+
+
+/// Return the packages column if it contains the search field, or None for the top bar.
+let searchColumn(state: State, body: Cli.UI.Layout.Region): Option<Cli.UI.Layout.Region> =
+  if state.ux != Ux.Workspace || Option.isSome(state.workspace.review) then
+    None
+  else
+    Tuple2.first(paneRegions(state, body))
+
+
+/// Whether the search field appears above the package tabs.
+let columnHasSearch(state: State): Bool =
+  state.ux == Ux.Workspace && Bool.not(isExperiment(state))
+
+
+/// Rows reserved for the tabs, optional search field and spacing above the list.
+let columnHeaderRows(state: State): Int64 =
+  if columnHasSearch(state) then 5 else 3
+
+
+/// Position of the tabs within the column header.
+let columnTitleRow(state: State): Int64 =
+  columnHeaderRows(state) - 2
+
+
+/// The full packages column, including the header above <param tree>.
+let columnBlock(state: State, tree: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let block = treeBlock(tree)
+  let extra = columnHeaderRows(state) - 3
+  { block with top = block.top - extra, rows = block.rows + extra }
+
+
+/// Position of the search field in the packages column.
+let columnSearchRow(tree: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  { tree with top = tree.top - 4, rows = 1 }
+
+
+/// Replace the tree with results once the query is long enough to search.
+let columnFiltered(state: State): Bool =
+  let workspace = state.workspace
+  workspace.searching && String.length(String.trim(workspace.search.text)) >= 2
+
+
+/// The first visible result that keeps the selection on screen.
+let hitsFirst(state: State, rows: Int64): Int64 =
+  max(0, state.workspace.hit - rows + 1)
+
+
+/// Put the item name first so it stays visible when the module path gets clipped.
+let hitTreeRows(state: State): List<TreeRow> =
+  state.workspace.hits
+  |> List.map(fun h ->
+    TreeRow
+      { path = List.append(h.modules, h.name)
+        // Shorten built-in module paths to match the names used in source code.
+        name =
+          let shown =
+            match h.modules with
+            | ["Darklang", "Stdlib", ...rest] -> rest
+            | ["Darklang", ...rest] -> rest
+            | modules -> modules
+
+          h.name + "  " + Cli.UI.Colors.dimText(String.join(shown, "."))
+        kind = String.trim(h.kind)
+        isModule = false
+        depth = 0
+        expanded = false
+        freshness = Freshness.Settled
+        change = Change.Unchanged })
+
+
+val searchShade = "\e[48;5;235m\e[48;2;38;40;46m"
+
+val searchFocusShade = "\e[48;5;237m\e[48;2;55;44;74m"
+
+
+/// Draw the search field with a margin on both sides. Show its shortcut until it has focus.
+let columnSearchLine(state: State, cols: Int64): String =
+  let workspace = state.workspace
+  let width = max(10, cols - 2)
+  let purple(text: String): String = Cli.UI.Colors.colorize(Cli.UI.Colors.purple, text)
+  let (shade, content) =
+    if workspace.searching then
+      (searchFocusShade, purple(" ⌕ ") + Cli.UI.TextField.renderInline(workspace.search, width - 4))
+    else
+      let hint = Cli.UI.Colors.colorize("\e[38;5;248m", " ⌕ search packages")
+      let left = Cli.Tui.Text.clipMarked(hint, width - 4)
+      let gap = max(1, width - Cli.Tui.Text.styledWidth(left) - 3)
+      (searchShade, left + String.padEnd("", ' ', gap) + purple("/"))
+
+  " " + withShade(shade, content, width)
+
+
+/// Without a visible packages column, search spans the row above the body.
+let searchBar(body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  { body with top = body.top - 1, rows = 1 }
+
+
+/// Keep the results below the search bar and above the footer.
+let hitsRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  { body with
+      rows = min(body.rows, List.length(state.workspace.hits))
+      cols = max(20, min(body.cols, 72)) }
+
+
+let renderSearch(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let question = helpIcon(state, region)
+  let gear = settingsIcon(state, region)
+  let icon(text: String, active: Bool): String =
+    if active then
+      Cli.UI.Colors.colorize(Cli.UI.Colors.purple + Cli.UI.Colors.bold, text)
+    else
+      Cli.UI.Colors.dimText(text)
+
+  let inColumn = Option.isSome(searchColumn(state, region))
+  let draw(place: Cli.UI.Layout.Region, text: String): List<Cli.UI.Layout.Span> =
+    Cli.UI.Layout.at(
+      place,
+      0,
+      0,
+      if inColumn then text else withShade(backgroundShade, text, place.cols))
+
+  List.flatten(
+    [ if inColumn then
+        Cli.UI.Layout.at({ gear with left = gear.left - 2, cols = 2 }, 0, 0, Frame.keyChip("^g"))
+      else
+        renderSearchBar(state, region)
+
+      draw(question, icon(" ? ", helpIsUp(state)))
+      draw(gear, icon(" ⚙ ", Option.isSome(state.workspace.settings))) ])
+
+
+/// Draw the top search bar and its results.
+let renderSearchBar(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let workspace = state.workspace
+  let bar = searchBar(region)
+  let mark =
+    if workspace.searching then
+      Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ⌕ ")
+    else
+      Cli.UI.Colors.dimText(" ⌕ ")
+
+  let text =
+    if workspace.searching then
+      Cli.UI.TextField.renderInline(workspace.search, max(1, region.cols - 6))
+    else
+      Cli.UI.Colors.dimText("search packages and builtins    ") + Frame.keyChip("^f")
+
+  let results = hitsRegion(state, region)
+  let hits =
+    if Bool.not(workspace.searching) || List.isEmpty(workspace.hits) then
+      []
+    else
+      let first = hitsFirst(state, results.rows)
+      shadedBlock(
+        results,
+        panelShade,
+        workspace.hits
+        |> List.drop(first)
+        |> List.indexedMap(fun(row, h) ->
+          let i = first + row
+          // Show the kind at the end of the row only if it has no symbol.
+          let full = String.join(List.append(h.modules, h.name), ".")
+          let kind = String.trim(h.kind)
+          let hint = treeKindWord(kind)
+          let symbol = if hint == "" then itemKindGlyph(kind) + " " else ""
+          let cols = results.cols
+          let room = max(8, cols - String.length(hint) - 6)
+          let name =
+            Cli.Tui.Text.clipMarked(
+              (if i == workspace.hit then Cli.UI.Colors.boldText(full) else full),
+              room)
+
+          let prefix =
+            if i == workspace.hit then
+              Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ▸ ")
+            else
+              "   "
+
+          prefix + nameWithKind(symbol + name, hint, cols - 3)))
+
+  // Distinguish a pending search from an empty result.
+  let typed = String.length(String.trim(workspace.search.text))
+  let note =
+    if Bool.not(workspace.searching) then
+      ""
+    else if workspace.pending then
+      Cli.UI.Colors.dimText("    searching…")
+    else if typed >= 2 && List.isEmpty(workspace.hits) then
+      Cli.UI.Colors.dimText("    nothing found")
+    else
+      ""
+
+  List.concat(shadedBlock(bar, backgroundShade, [ mark + text + note ]), hits)
+
+
+/// While the search field has focus, every key belongs to it.
+let handleSearchKey(state: State, press: Cli.UI.Widget.KeyPress): State =
+  let workspace = state.workspace
+  match press.key with
+  | Escape -> withWorkspace(state, { workspace with searching = false })
+  | Enter -> hitPicked(state)
+  | UpArrow -> hitMoved(state, 0 - 1)
+  | DownArrow -> hitMoved(state, 1)
+  | U when press.modifiers.ctrl ->
+    afterTyping(state, { workspace with search = Cli.UI.TextField.empty })
+  | _ when press.modifiers.ctrl -> state
+  | _ ->
+    match Cli.UI.TextField.handleTextKey(workspace.search, press) with
+    | Some(next) -> afterTyping(state, { workspace with search = next })
+    | None -> state
+
+
+/// Search results are drawn above both the active tab and Help.
+let handleSearchMouse(
+  state: State,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  body: Cli.UI.Layout.Region)
+  : Option<Step> =
+  let workspace = state.workspace
+  let column = searchColumn(state, body)
+  let hitAt(region: Cli.UI.Layout.Region): Option<Int64> =
+    cellIn(region, ev) |> Option.map(fun((row, _)) -> hitsFirst(state, region.rows) + row)
+
+  let onHit =
+    match column with
+    | Some(tree) when columnFiltered(state) -> hitAt(tree)
+    | None when workspace.searching -> hitAt(hitsRegion(state, body))
+    | _ -> None
+
+  let onSearchField =
+    match column with
+    | Some(tree) -> Option.isSome(cellIn(columnSearchRow(tree), ev))
+    | None -> Option.isSome(cellIn(searchBar(body), ev))
+
+  match ev.button, onHit with
+  | Left, Some(row) when row >= List.length(workspace.hits) ->
+    Some(Step.Continue(withWorkspace(state, { workspace with searching = false })))
+  | Left, Some(row) ->
+    Some(Step.Continue(hitPicked(withWorkspace(state, { workspace with hit = row }))))
+  | WheelUp, Some(_) -> Some(Step.Continue(hitMoved(state, 0 - notches)))
+  | WheelDown, Some(_) -> Some(Step.Continue(hitMoved(state, notches)))
+  | Left, _ when onSearchField ->
+    let search = if Option.isSome(workspace.edit) then clearSearch(workspace) else workspace
+    let next = withWorkspace(state, { search with searching = true })
+    Some(Step.Continue(focusPane(next, PaneFocus.Prompt)))
+  | _ -> None

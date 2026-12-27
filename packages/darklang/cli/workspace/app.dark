@@ -6,8 +6,10 @@
 ///
 ///   types.dark              State and the other records, and the helpers everything leans on
 ///   frame-assembly.dark     the header, body and footer around the workspace, and `viewAtSize`
-///   frame.dark              the footer's key-hint helpers (`Frame`)
-///   keys.dark               the top-level key dispatcher
+///   frame.dark              shortcut formatting and layout (`Frame`)
+///   hints.dark              footer shortcuts for the active screen and focused pane
+///   keys.dark               keyboard routing and workspace shortcuts
+///   panel-keys.dark         panel shortcuts and focused page input
 ///   mouse.dark              mouse routing and hit testing
 ///   select.dark             drag selection and copying
 ///   prompt.dark             the prompt and scrollback that the workspace and the tour share
@@ -18,14 +20,26 @@
 ///   repl.dark               the prompt's session bindings (`let x = ...`)
 ///   next.dark               what ⏎ on the empty prompt offers: the tour at first, then a way past a failure
 ///   scm-status.dark         the one reading of SCM state, refreshed on transitions
-///   loaders.dark            reads for items, commits, diffs, search, docs, traces and processes
+///   loaders.dark            reads for items, commits, diffs, docs, traces and processes
 ///   item-page.dark          an item's page: source, access, references and tests
 ///   render.dark             scrollable lines, titled panes and the selection row
-///   peek.dark               the side panel's pages for referenced items
+///   peek.dark               item lookup, panel layout and scrolling
+///   right-pane.dark         shared pane rendering, wrapping and hit testing
+///   panel-tabs.dark         tab selection, folding, rendering and mouse input
+///   panel-overlay.dark      help, keyboard shortcuts and overlays
+///   panel-find.dark         searching within the panel
+///   item-tabs.dark          opening and refreshing item and module pages
+///   test-runs.dark          running tests from pages and review
 ///   panel-links.dark        follow references from the side panel
-///   runs.dark               recorded runs: replay, values beside calls, trace pages
+///   runs.dark               replay and trace page contents
+///   run-values.dark         recorded values beside calls on function pages
+///   trace-panel.dark        trace lists, selection and navigation
+///   trace-tests.dark        creating tests from traces
 ///   authoring.dark          saving a declaration written in the editor or a form
-///   workspace.dark          the workspace itself: search, completions, history and panel tabs
+///   workspace.dark          workspace state and pane focus
+///   submission.dark         workspace history, panel commands and trace links
+///   search.dark             package search, results and navigation
+///   completions.dark        suggestions for the workspace prompt
 ///   actions.dark            dialogs and running commands for the workspace's actions
 ///   branches.dark           the branches tab: switching, merging, rebasing, archiving
 ///   browser.dark            history, conflicts, docs, builtins, processes and traces
@@ -33,6 +47,10 @@
 ///   form.dark               forms for new functions, types, values, traits and impls
 ///   palette.dark            the command palette (^k)
 ///   review.dark             reviewing and committing what changed (^r)
+///   review-view.dark        review list, details and layout
+///   review-keys.dark        review keyboard shortcuts and hints
+///   review-mouse.dark       mouse selection and scrolling in review
+///   review-failures.dark    browsing and inspecting failing tests
 ///   settings.dark           editing config, permissions and approvals (^g)
 ///   settings-view.dark      settings list, editor and permission review
 ///   experiment*.dark        EXPERIMENT, to be removed (`dark experiment`)
@@ -56,9 +74,7 @@ let onKey(
   // Clear the selection and divider highlights on the next keypress.
   let state = { state with selection = None, resizing = None, hovering = None }
   // Review closes on Ctrl+C. Everywhere else it interrupts, as it would at a shell.
-  if
-    modifiers.ctrl && key == Cli.Stdin.Key.Key.C && Option.isNone(state.onboarding.workspace.review)
-  then
+  if modifiers.ctrl && key == Cli.Stdin.Key.Key.C && Option.isNone(state.workspace.review) then
     Component.Step.Pass(state)
   else
     match handleKey(state, key, modifiers, keyChar) with
@@ -76,8 +92,11 @@ let onMouse(
   notches: Int64)
   : Option<Component.Step<State>> =
   match handleMouse(state, ev, notches) with
-  // Pointer moves only change the divider highlight. Skip the redraw when it stays the same.
-  | Continue(s) when ev.button == Cli.Stdin.Mouse.Button.Move && s.hovering == state.hovering ->
+  // A move may end a drag even when the hover highlight stays the same.
+  | Continue(s)
+    when ev.button == Cli.Stdin.Mouse.Button.Move
+         && s.hovering == state.hovering
+         && s.resizing == state.resizing ->
     None
   | Continue(s) -> Some(Component.Step.Stay(s))
   | Exit(s) -> Some(Component.Step.Exit(servingStopped(s, Said.Quietly)))
@@ -110,20 +129,20 @@ let component(): Component.Component<State> =
              Some(testsTickMs)
            else if Option.isSome(state.traceResume) then
              Some(resumeTickMs)
-           else if state.ux == Ux.Tour && state.onboarding.ai.running then
+           else if state.ux == Ux.Tour && state.tour.ai.running then
              Some(aiTickMs)
            else if state.ux == Ux.Workspace && watchingProcesses(state) then
              Some(1000)
-           else if state.ux == Ux.Workspace && state.onboarding.workspace.pending then
+           else if state.ux == Ux.Workspace && state.workspace.pending then
              // Wait for a pause in typing before searching the store.
              Some(searchPauseMs)
-           else if state.ux == Ux.Workspace && Option.isSome(state.onboarding.workspace.review) then
+           else if state.ux == Ux.Workspace && Option.isSome(state.workspace.review) then
              // Committing or discarding can remove draft ops without landing a new one.
              Some(1000)
            else if state.ux == Ux.Workspace && Option.isSome(frontRef(state)) then
              // Watch the visible function for new runs from any process using this store.
              Some(runsWatchMs)
-           else if state.onboarding.serving != "" then
+           else if state.prompt.serving != "" then
              // Poll the server log even when the other timers are idle.
              Some(servingTickMs)
            else
@@ -141,7 +160,7 @@ let component(): Component.Component<State> =
            if spinning then
              searchTick(state)
            else if state.ux == Ux.Workspace then
-             match state.onboarding.workspace.browser with
+             match state.workspace.browser with
              | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
              | _ -> runsTick(searchTick(reviewSyncDraft(state)))
            else
@@ -191,11 +210,13 @@ let initialStateFrom(
       scmStatus = scmStatusFrom(branchId, draft)
       repl = emptyRepl()
       ux = Ux.Workspace
-      onboarding = emptyOnboarding()
+      workspace = emptyWorkspace()
+      tour = emptyTour()
+      prompt = emptyPrompt()
+      focus = PaneFocus.Prompt
       selection = None
       resizing = None
       hovering = None
-      peek = None
       branchId = branchId }
 
 

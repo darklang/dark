@@ -54,14 +54,14 @@ let servingBranch(args: List<String>): String =
 /// Start the server in its own session and record the leader's PID so we can stop the process
 /// group later.
 let servingStarted(state: State, args: List<String>): State =
-  let o = state.onboarding
+  let prompt = state.prompt
   let dim(s: String): String = Cli.UI.Colors.dimText(s)
   let echo = Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "› ") + "serve " + String.join(args, " ")
-  if o.serving != "" then
-    onboardingLogged(
+  if prompt.serving != "" then
+    promptLogged(
       state,
       [ echo
-        dim("  A server is already running at " + o.serving + ". `serve stop` stops it first.")
+        dim("  A server is already running at " + prompt.serving + ". `serve stop` stops it first.")
         "" ])
   else
     let args = servingArgs(SCM.PackageOps.branchName(state.branchId), args)
@@ -90,7 +90,7 @@ let servingStarted(state: State, args: List<String>): State =
 
     match Cli.Process.run("/bin/sh", [ "-c", line ]) with
     | Ok(out) when out.exitCode != 0 ->
-      onboardingLogged(
+      promptLogged(
         state,
         List.flatten(
           [ [ echo, dim("  The server could not be started:") ]
@@ -98,8 +98,8 @@ let servingStarted(state: State, args: List<String>): State =
             [ "" ] ]))
     | Ok(_) ->
       let address = "http://127.0.0.1:" + servingPort(args)
-      onboardingLogged(
-        { state with onboarding = { o with serving = address, servedSeen = 0 } },
+      promptLogged(
+        { state with prompt = { prompt with serving = address, servedSeen = 0 } },
         [ echo
           Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "▶ ")
           + "Serving at "
@@ -111,15 +111,15 @@ let servingStarted(state: State, args: List<String>): State =
 
           dim("  Try it from another terminal: curl " + address + "/hello")
           "" ])
-    | Error(_) -> onboardingLogged(state, [ echo, dim("  The server could not be started."), "" ])
+    | Error(_) -> promptLogged(state, [ echo, dim("  The server could not be started."), "" ])
 
 
 /// Stop the server, if one is running.
 let servingStopped(state: State, said: Said): State =
-  let o = state.onboarding
-  if o.serving == "" then
+  let prompt = state.prompt
+  if prompt.serving == "" then
     if said == Said.Aloud then
-      onboardingLogged(state, [ Cli.UI.Colors.dimText("No server is running."), "" ])
+      promptLogged(state, [ Cli.UI.Colors.dimText("No server is running."), "" ])
     else
       state
   else
@@ -131,11 +131,11 @@ let servingStopped(state: State, said: Said): State =
         [ "-c"
           "kill -TERM -$(cat " + Cli.Process.shellQuote(servingDir() + "/pid") + ") 2>/dev/null" ])
 
-    let stopped = { state with onboarding = { o with serving = "", servedSeen = 0 } }
+    let stopped = { state with prompt = { prompt with serving = "", servedSeen = 0 } }
     if said == Said.Aloud then
-      onboardingLogged(
+      promptLogged(
         stopped,
-        [ Cli.UI.Colors.dimText("Stopped the server at " + o.serving + "."), "" ])
+        [ Cli.UI.Colors.dimText("Stopped the server at " + prompt.serving + "."), "" ])
     else
       stopped
 
@@ -150,15 +150,15 @@ let servingWorthShowing(line: String): Bool =
 
 /// Append new log entries and clear the server state if it exited on its own.
 let servingTick(state: State): State =
-  let o = state.onboarding
-  if o.serving == "" then
+  let prompt = state.prompt
+  if prompt.serving == "" then
     state
   else
     let content = Cli.File.readText(servingDir() + "/serve.log") |> Result.withDefault("")
     let lines = String.split(content, "\n") |> List.dropLast
     let fresh =
       lines
-      |> List.drop(o.servedSeen)
+      |> List.drop(prompt.servedSeen)
       |> List.filter(servingWorthShowing)
       |> List.map(fun l -> Cli.UI.Colors.dimText("  ") + l)
 
@@ -172,11 +172,11 @@ let servingTick(state: State): State =
       | Ok(out) -> out.exitCode == 0
       | Error(_) -> false
 
-    let seen = { state with onboarding = { o with servedSeen = List.length(lines) } }
-    let shown = if List.isEmpty(fresh) then seen else onboardingLogged(seen, fresh)
+    let seen = { state with prompt = { prompt with servedSeen = List.length(lines) } }
+    let shown = if List.isEmpty(fresh) then seen else promptLogged(seen, fresh)
     if alive then
       shown
     else
-      onboardingLogged(
-        { shown with onboarding = { shown.onboarding with serving = "", servedSeen = 0 } },
-        [ Cli.UI.Colors.dimText("The server at " + o.serving + " has stopped."), "" ])
+      promptLogged(
+        { shown with prompt = { shown.prompt with serving = "", servedSeen = 0 } },
+        [ Cli.UI.Colors.dimText("The server at " + prompt.serving + " has stopped."), "" ])
