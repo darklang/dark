@@ -91,9 +91,9 @@ let truncate(a: Float64): Int64 =
 
 
 impl Negate for Float64 =
-  /// Returns the negation of <param a>, {{-a}}
+  /// Returns the negation of <param a>, flipping its sign bit and preserving its other bits.
   let negate(a: Float64): Float64 =
-    a * -1.0
+    fromBits(toBits(a) ^ __signBit)
 
 
 /// Get the square root of a float
