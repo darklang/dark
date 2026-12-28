@@ -300,7 +300,7 @@ let private stdoutBytesArriveUnchanged =
         + "let _ =\n"
         + "  Stdlib.Cli.Stdout.writeBytes(\n"
         + $"    Stdlib.Base64.decode(\"{System.Convert.ToBase64String everyByte}\")\n"
-        + "    |> Builtin.unwrap)\n"
+        + "    |> Stdlib.Result.withDefault(Stdlib.Bytes.empty))\n"
         + "let _ = Stdlib.print(\">\")\n"
         + "0\n"
       )

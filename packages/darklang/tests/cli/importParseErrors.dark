@@ -1,6 +1,25 @@
 /// Imports report parse errors and keep the declarations that passed validation.
 module Darklang.Cli.Tests.ImportParseErrors
 
+test builtinCallsStayOutOfImports = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/builtin.dark"
+  let source =
+    "let bad(): Int64 = 2 |> Builtin.power(3)\nlet good(): Int64 = 2 ** 3\n"
+
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let (code, out) = Instance.ran(i, [ "import", path, "/Me.Mixed" ])
+  let (missing, _) = Instance.ran(i, [ "view", "Me.Mixed.bad" ])
+  Test.all(
+    [ Instance.exitedWith(code, 1, "the import reports the forbidden reference")
+      Instance.says(
+        out,
+        "Builtin.power is reserved for bundled code",
+        "names the builtin")
+
+      Instance.exitedWith(missing, 1, "the invalid declaration was skipped")
+      Instance.output(i, [ "eval", "Me.Mixed.good()" ]) |> Test.equal("8") ]))
+
+
 test oneBrokenDeclarationCanBeRetriedOnItsOwn = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/mixed.dark"
   let source =

@@ -487,7 +487,9 @@ type Failure =
 /// the store doesn't have. darkc takes more (`7L`, `f a b`, `Stdlib.String.pluralize`), so
 /// `--run` asks this first.
 let evalRefusal(branchId: Uuid, expr: String): Option<Failure> =
-  match LanguageTools.Parser.Parse.initialParse(expr) with
+  match LanguageTools.Parser.Parse.initialParseAs(
+          LanguageTools.Parser.FileKind.UserScript,
+          expr) with
   | Error(Syntax(diagnostics)) -> Some(Failure.SyntaxError(expr, diagnostics))
   | Error(e) -> Some(Failure.Message(LanguageTools.Parser.Parse.ParseError.toString(e)))
   | Ok(_) ->

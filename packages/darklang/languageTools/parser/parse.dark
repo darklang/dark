@@ -237,7 +237,20 @@ let parsePTExprInContext(
   paramNames: List<String>,
   code: String)
   : Result<ProgramTypes.Expr, ParseError> =
-  match code |> initialParse with
+  parsePTExprAs(FileKind.Script, branchId, owner, currentModule, currentFnName, paramNames, code)
+
+
+/// Parameter defaults become code in the callers. Parse those as user input too.
+let parsePTExprAs(
+  kind: FileKind,
+  branchId: Uuid,
+  owner: String,
+  currentModule: List<String>,
+  currentFnName: List<String>,
+  paramNames: List<String>,
+  code: String)
+  : Result<ProgramTypes.Expr, ParseError> =
+  match initialParseAs(kind, code) with
   | Ok(sourceFile) ->
     let exprs =
       match sourceFile with

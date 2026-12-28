@@ -1599,6 +1599,10 @@ let fns () : List<BuiltInFn> =
         (function
         | _, _, _, [| DEnum(_, _, [], "Script", []); DString sourceCode |] ->
           toDT (P.parseScript sourceCode)
+        | _, _, _, [| DEnum(_, _, [], "UserScript", []); DString sourceCode |] ->
+          toDT (P.parseScriptWith P.UserCode sourceCode)
+        | _, _, _, [| DEnum(_, _, [], "UserPackage", []); DString sourceCode |] ->
+          toDT (P.parsePackageWith P.UserCode sourceCode)
         | _, _, _, [| DEnum(_, _, [], "Package", []); DString sourceCode |] ->
           toDT (P.parsePackage sourceCode)
         | _,

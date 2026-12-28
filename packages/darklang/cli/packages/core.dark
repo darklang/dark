@@ -583,7 +583,7 @@ let authorInline(
   | Ok(location) ->
     let source = toSource(location)
     let (tree, diagnostics) =
-      LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, source)
+      LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.UserPackage, source)
 
     let saved =
       match tree with

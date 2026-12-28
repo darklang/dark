@@ -259,8 +259,10 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
   let kind =
     if moduleCommand then
       LanguageTools.Parser.FileKind.PackagePartialSave
-    else
+    else if bundled then
       LanguageTools.Parser.FileKind.Package
+    else
+      LanguageTools.Parser.FileKind.UserPackage
 
   let (parsed, diagnostics) = LanguageTools.Parser.Parse.parse(kind, source)
   let scriptLines =

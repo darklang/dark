@@ -30,6 +30,7 @@ module DiagnosticCode =
   let interpolation = "PARSE-INTERPOLATION" // malformed interpolation body/braces
   let internalLoop = "PARSE-INTERNAL-LOOP" // parser step budget exhausted (parser bug)
   let lex = "LEX" // tokenizer-level recovery (unterminated literal, …)
+  let builtin = "PARSE-BUILTIN"
   let foreign = "PARSE-FOREIGN" // syntax from another language
 
 type Diagnostic =
@@ -40,6 +41,11 @@ type Diagnostic =
     // secondary locations, e.g. the opening delimiter of an unclosed pair
     related : List<TokenRange * string>
     hint : Option<string> }
+
+/// Only library loading and syntax tools may read explicit builtin names.
+type BuiltinAccess =
+  | UserCode
+  | LibraryOrTooling
 
 type ParseResult = { parsed : Option<WT.ParsedFile>; diagnostics : List<Diagnostic> }
 
@@ -257,7 +263,8 @@ type ExpressionContext =
 // Mutable on purpose: every parse function reads and writes it, and returning a new one from
 // each would add an allocation to every token's parse.
 type ParserState =
-  { toks : SpannedToken[] // the token stream being parsed
+  { builtinAccess : BuiltinAccess
+    toks : SpannedToken[] // the token stream being parsed
     tokenCount : int // = toks.Length, cached (read on every bounds check)
     diagnostics : System.Collections.Generic.List<Diagnostic> // parse errors collected during recovery
     // The lexer and literal checks run before item parsing. Partial saves match
@@ -3211,7 +3218,12 @@ and parseInterpString (state : ParserState) (i : int) : WT.Expr * int =
               // Parse `{...}` as an expression. Package declaration scope applies
               // only to the outer file, not to interpolation contents.
               let subResult =
-                parseTokensAt (state.interpDepth + 1) ItemScope.Script None offToks
+                parseTokensAt
+                  state.builtinAccess
+                  (state.interpDepth + 1)
+                  ItemScope.Script
+                  None
+                  offToks
               // surface parse errors from inside the interpolation `{…}` (their
               // ranges are already offset to the outer source) rather than dropping them
               subResult.diagnostics |> List.iter state.diagnostics.Add
@@ -3577,6 +3589,16 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
         if List.isEmpty mods then
           WT.EVariable(rng state i, name)
         else
+          // Check the written path here, before calls and pipes diverge.
+          // Prefix operators construct a callee without reading a path.
+          match state.builtinAccess, mods with
+          | UserCode, [ ({ name = "Builtin" }, _) ] ->
+            err
+              state
+              DiagnosticCode.builtin
+              i
+              $"Builtin.{final.name} is reserved for bundled code"
+          | _ -> ()
           WT.EFnName(fullRange, { range = fullRange; modules = mods; fn = final })
       if not (List.isEmpty nameTypeArgs) then
         let fnExpr =
@@ -5650,6 +5672,7 @@ and parseFile (rootScope : ItemScope) (state : ParserState) : ParseResult =
 /// Parse a pre-tokenized stream. Part of the rec chain so string interpolation
 /// can recursively parse the (range-offset) sub-tokens of each `{expr}`.
 and parseTokensAt
+  (access : BuiltinAccess)
   (interpDepth : int)
   (rootScope : ItemScope)
   (partialSaveSourceErrors : Option<List<Diagnostic>>)
@@ -5658,7 +5681,8 @@ and parseTokensAt
   let scopes = System.Collections.Generic.Stack<OffsideScope>()
   scopes.Push { stmtCol = -1; stmtExact = false }
   let state =
-    { toks = toks
+    { builtinAccess = access
+      toks = toks
       tokenCount = toks.Length
       diagnostics = System.Collections.Generic.List<Diagnostic>()
       partialSaveSourceErrors = Option.map ref partialSaveSourceErrors
@@ -5680,9 +5704,10 @@ and parseTokensAt
     { parsed = None; diagnostics = [ stackExhaustionDiagnostic () ] }
 
 and parseTokens (toks : SpannedToken[]) : ParseResult =
-  parseTokensAt 0 ItemScope.Script None toks
+  parseTokensAt LibraryOrTooling 0 ItemScope.Script None toks
 
 let private parseSyntaxWithRootScope
+  (access : BuiltinAccess)
   (rootScope : ItemScope)
   (tree : ParseTree)
   (source : string)
@@ -5715,7 +5740,12 @@ let private parseSyntaxWithRootScope
       | RecoverSyntax -> None
       | ValidPackageItems -> Some lexDiagnostics
     let result =
-      parseTokensAt 0 rootScope partialSaveSourceErrors (List.toArray toksList)
+      parseTokensAt
+        access
+        0
+        rootScope
+        partialSaveSourceErrors
+        (List.toArray toksList)
     // in source order, so the first error printed is the first one in the file
     { result with
         diagnostics =
@@ -5723,12 +5753,13 @@ let private parseSyntaxWithRootScope
           |> List.sortBy (fun d -> (d.range.start.row, d.range.start.column)) }
 
 let private parseRecovering
+  (access : BuiltinAccess)
   (rootScope : ItemScope)
   (validate : WT.SourceFile -> List<Validation.Issue>)
   (source : string)
   : ParseResult =
   try
-    let result = parseSyntaxWithRootScope rootScope RecoverSyntax source
+    let result = parseSyntaxWithRootScope access rootScope RecoverSyntax source
     let syntaxDiagnostics = result.diagnostics
     // Validation owns checks that inspect the whole parsed syntax tree.
     // Run them only when parsing reports no errors, because placeholders inserted
@@ -5745,7 +5776,11 @@ let private parseRecovering
 /// Parse for tooling: return a recoverable tree and include mode-independent
 /// structural diagnostics after a clean syntax pass.
 let parse (source : string) : ParseResult =
-  parseRecovering ItemScope.Script Validation.validateStructure source
+  parseRecovering
+    LibraryOrTooling
+    ItemScope.Script
+    Validation.validateStructure
+    source
 
 let private withPurpose (mode : Validation.Mode) (sourceFile : WT.SourceFile) =
   Validation.validateStructure sourceFile
@@ -5753,25 +5788,29 @@ let private withPurpose (mode : Validation.Mode) (sourceFile : WT.SourceFile) =
 
 /// `parse` with the Script purpose rules alongside the structural ones. The tree
 /// comes back either way.
-let parseScript (source : string) : ParseResult =
-  parseRecovering ItemScope.Script (withPurpose Validation.Script) source
+let parseScriptWith access (source : string) : ParseResult =
+  parseRecovering access ItemScope.Script (withPurpose Validation.Script) source
 
 /// `parse` for a package file: declarations at the file root, and the Package
 /// purpose rules alongside the structural ones. The tree comes back either way.
-let parsePackage (source : string) : ParseResult =
-  parseRecovering ItemScope.Module (withPurpose Validation.Package) source
+let parsePackageWith access (source : string) : ParseResult =
+  parseRecovering access ItemScope.Module (withPurpose Validation.Package) source
+
+let parseScript = parseScriptWith LibraryOrTooling
+let parsePackage = parsePackageWith LibraryOrTooling
 
 /// Parse source for `dark import`. Keep declarations that pass syntax and package
 /// checks, and return diagnostics for the whole source.
 let parsePackagePartialSave (source : string) : ParseResult =
   try
-    parseSyntaxWithRootScope ItemScope.Module ValidPackageItems source
+    parseSyntaxWithRootScope UserCode ItemScope.Module ValidPackageItems source
   with :? System.InsufficientExecutionStackException ->
     { parsed = None; diagnostics = [ stackExhaustionDiagnostic () ] }
 
 /// Parse for execution: syntax, structural, and file-purpose validation run
 /// once, and only a validated source file can be returned on success.
-let parseFor
+let parseForWith
+  (access : BuiltinAccess)
   (mode : Validation.Mode)
   (source : string)
   : Result<Validation.ValidatedSourceFile, List<Diagnostic>> =
@@ -5781,7 +5820,7 @@ let parseFor
       | Validation.Package -> ItemScope.Module
       | Validation.Script
       | Validation.Test -> ItemScope.Script
-    let result = parseSyntaxWithRootScope rootScope RecoverSyntax source
+    let result = parseSyntaxWithRootScope access rootScope RecoverSyntax source
     match result.diagnostics, result.parsed with
     | [], Some(WT.SourceFile sourceFile) ->
       match Validation.validate mode sourceFile with
@@ -5800,6 +5839,8 @@ let parseFor
             hint = None } ]
   with :? System.InsufficientExecutionStackException ->
     Error [ stackExhaustionDiagnostic () ]
+
+let parseFor = parseForWith LibraryOrTooling
 
 /// Kept as a compatibility entrypoint. Test syntax has the same parse shape as
 /// all other source; parseFor Validation.Test applies the Test purpose rules.

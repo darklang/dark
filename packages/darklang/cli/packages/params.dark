@@ -15,7 +15,8 @@ let spec(
   if String.contains(text, ":") then
     // parsed as `let name: Type = value`, which gives all three; parsed again for each call
     let parse = fun _ ->
-      LanguageTools.Parser.Parse.parsePTExprInContext(
+      LanguageTools.Parser.Parse.parsePTExprAs(
+        LanguageTools.Parser.FileKind.UserScript,
         branchId,
         fnLoc.owner,
         fnLoc.modules,

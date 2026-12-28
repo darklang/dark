@@ -118,7 +118,9 @@ let resolveGenericName<'FQName, 'Builtin when 'Builtin : comparison>
       | owner :: modules ->
         // Check builtins if applicable (values/fns only, not types)
         match builtins with
-        | Some builtinSet when owner = "Builtin" && modules = [] ->
+        | Some builtinSet when
+          owner = "Builtin" && modules = [] && genericName.modules = [ "Builtin" ]
+          ->
           let builtInRT = builtinToRT (nameToTry.name, nameToTry.version)
           if Set.contains builtInRT builtinSet then
             let fqName = makeBuiltinFQName (nameToTry.name, nameToTry.version)

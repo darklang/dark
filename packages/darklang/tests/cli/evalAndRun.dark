@@ -725,15 +725,15 @@ test aDeepValueRunsOutOfStackWithoutACrash = Instance.withInstance(fun i ->
 test scriptLambdaFramesGiveTheirLines = Instance.withInstance(fun i ->
   let path = $"{Instance.home(i)}/lambdas.dark"
   let source =
-    "let boom(n: Int64): Int64 = Stdlib.List.head([]) |> Builtin.unwrap\nlet xs = [ 1, 2 ]\nlet _ =\n  Stdlib.List.map(xs, fun a ->\n    Stdlib.List.map(xs, fun b -> boom(a + b)))\n0\n"
+    "let boom(n: Int64): Int64 = n / 0\nlet xs = [ 1, 2 ]\nlet _ =\n  Stdlib.List.map(xs, fun a ->\n    Stdlib.List.map(xs, fun b -> boom(a + b)))\n0\n"
 
   let _ = Cli.File.writeText(path, source)
   let (code, out) = Instance.ran(i, [ "run", path ])
   Test.all(
     [ Instance.exitedWith(code, 1, "boom fails")
-      Instance.says(out, "error: Cannot unwrap None", "the error")
+      Instance.says(out, "error: Cannot divide by 0", "the error")
 
-      Instance.says(out, "\n  in boom\n", "then where")
+      Instance.says(out, "\n  called from boom\n", "then where")
 
       Instance.says(
         out,

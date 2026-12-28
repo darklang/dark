@@ -736,10 +736,10 @@ let aRivalCannotReachAUnaryOperator =
             "while a fresh `-` takes the newer one, so the rival really is the winner"
       })
 
-/// A call written `Builtin.negate` is stored as that builtin, not as the `Negate` call `-x` is,
-/// even in the implementation of `Negate` itself, which would otherwise be stored calling itself.
-let aBuiltinCallStaysTheBuiltin =
-  instanceTest "a `Builtin.` call is stored as that builtin" (fun state ->
+/// Only bundled implementations can name builtins. The user-facing syntax
+/// for the same operations continues to dispatch through the library.
+let builtinAccess =
+  instanceTest "builtin references are private to bundled code" (fun state ->
     task {
       do! start state
       do!
@@ -748,24 +748,24 @@ let aBuiltinCallStaysTheBuiltin =
           [ "view"; "Darklang.Stdlib.Int16.Negate.negate" ]
           "Builtin.negate(a)"
           "the Negate implementation calls the builtin"
-      do!
-        shows
-          state
-          [ "view"; "Darklang.Stdlib.Int16.BitwiseNot.bitwiseNot" ]
-          "Builtin.bitwiseNot(a)"
-          "and so does the BitwiseNot one"
-      do!
-        run
-          state
-          [ "fn"; "Tests.ByName.neg"; "(a: Int16) : Int16 = Builtin.negate(a)" ]
-      do!
-        shows
-          state
-          [ "view"; "Tests.ByName.neg" ]
-          "Builtin.negate(a)"
-          "a saved by-name call stays the builtin"
-      do! evals state "Tests.ByName.neg(5s16)" "-5s16" "and runs it"
-      do! evals state "-(5s16)" "-5s16" "while `-` still negates"
+      do! fn state "Tests.ByName.pow" "() : Int64 = 41"
+      for body in
+        [ "Builtin.power(2, 3)"
+          "2 |> Builtin.power(3)"
+          "let pow = Builtin.power in pow(2, 3)"
+          "Builtin.listLength([1])" ] do
+        do!
+          refuses
+            state
+            [ "fn"; "Tests.ByName.pow"; $"() : Int64 = {body}" ]
+            "reserved for bundled code"
+            "Updated"
+            "the invalid edit is refused"
+        do! evals state "Tests.ByName.pow()" "41" "the original body survives"
+        do! exits state [ "eval"; body ] 1L "eval rejects the same reference"
+      do! evals state "2 ** 3" "8" "the power operator still works"
+      do! evals state "!false" "true" "prefix syntax can still lower to a builtin"
+      do! evals state "-(5s16)" "-5s16" "negation still dispatches"
     })
 
 let aRivalCannotReachABoundedCall =
@@ -1596,7 +1596,7 @@ let tests : List<Test> =
     authoringIdenticalSourceReportsUnchanged
     aRivalCannotReachABoundedCall
     aRivalCannotReachAUnaryOperator
-    aBuiltinCallStaysTheBuiltin
+    builtinAccess
     aRivalCannotReachAPipedBoundedCall
     aRefusedImplementationOrBoundSavesNothing
     commitRefusesABoundThatNamesNothing

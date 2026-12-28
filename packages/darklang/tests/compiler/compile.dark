@@ -464,6 +464,11 @@ test runRefusesWhatEvalRefuses =
         Error(
           "error at 1:1: invalid number literal: 7L; an Int64 is written `7`\n  1 | 7L\n    | ^^"))
 
+      run("Builtin.power(2, 3)")
+      |> Test.equal(
+        Error(
+          "error at 1:1: Builtin.power is reserved for bundled code\n  1 | Builtin.power(2, 3)\n    | ^^^^^^^"))
+
       run("Stdlib.Int64.mod 7 2")
       |> Test.equal(
         Error(
@@ -1133,7 +1138,7 @@ test checkedRefusalExitsWith1 = Cli.Tests.Instance.withInstance(fun i ->
       i,
       [ "fn"
         "Me.Checked.second"
-        "(args: List<String>): Int64 =\n  Builtin.unwrap(Int64.parse(\"5\"))" ])
+        "(args: List<String>): Int64 =\n  42 / List.length(args)" ])
 
   let (_, second) =
     Cli.Tests.Instance.ran(i, [ "compile", "--checked", "Me.Checked.second" ])
@@ -1155,7 +1160,7 @@ test checkedRefusalExitsWith1 = Cli.Tests.Instance.withInstance(fun i ->
 
       Cli.Tests.Instance.says(
         second,
-        "  Me.Checked.second, line 2, column 3: `Builtin.unwrap(Int64.parse(\"5\"))` may raise.",
+        "  Me.Checked.second, line 2, column 3: `42 / List.length(args)` may raise.",
         "the call says where it is") ]))
 
 

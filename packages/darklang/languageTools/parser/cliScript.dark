@@ -451,7 +451,7 @@ let parse(
   filename: String,
   source: String)
   : Result<(PTCliScriptModule * List<WrittenTypes.UnresolvedName>), ParseError> =
-  match source |> Parse.initialParse with
+  match Parse.initialParseAs(FileKind.UserScript, source) with
   // The first diagnostic only, as `parseDecls` reports it: the rest are often the parser's
   // recovery tripping over the same mistake.
   | Error(Syntax([first, ...])) ->
@@ -488,7 +488,7 @@ let pmWithExtras(
   source: String)
   : Result<ProgramTypes.PackageManager.PackageManager, ParseError> =
   // The range-complete parser, matching the rest of the LSP.
-  match Parse.parse(FileKind.Script, source) with
+  match Parse.parse(FileKind.UserScript, source) with
   | None, [] -> Error(ParseError.Message(Parse.ParseError.toString(Parse.ParseError.NoTree)))
   | None, [first, ...] -> Error(ParseError.Message(Parse.ParseError.diagnosticToString(first)))
   | Some(parsedFile), diagnostics ->

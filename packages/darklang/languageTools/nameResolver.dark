@@ -75,7 +75,15 @@ let namesToTry(owner: String, currentModule: List<String>, given: GenericName): 
     | modules -> [ { given with modules = List.concat([ "Darklang", "Stdlib" ], modules) } ]
 
   let currentModule = List.prepend(currentModule, owner)
-  List.flatten([ __namesToTryHelper(currentModule, given), addl, stdlib ])
+  // A package owner named Builtin must not put primitives in scope.
+  let relative = __namesToTryHelper(currentModule, given)
+  let relative =
+    if owner == "Builtin" && given.modules == [] then
+      List.filter(relative, fun candidate -> candidate.modules != [ "Builtin" ])
+    else
+      relative
+
+  List.flatten([ relative, addl, stdlib ])
 
 
 let __namesToTryHelper(modulesToPrepend: List<String>, given: GenericName): List<GenericName> =

@@ -446,14 +446,15 @@ let private callsToLaterNestedFns
 /// Parse a whole CLI script with the hand-written parser, lowering `WT → PT`. One
 /// parser feeds both the editor (WrittenTypes directly) and execution (via this
 /// lowering).
-let private parseCliSource
+let parseCliSource
+  (access : P.BuiltinAccess)
   (state : RT.ExecutionState)
   (owner : string)
   (scriptName : string)
   (parameters : List<string>)
   (code : string)
   : Result<Utils.CliScript.PTCliScriptModule, List<P.Diagnostic>> =
-  match P.parseFor Validation.Script code with
+  match P.parseForWith access Validation.Script code with
   | Error diagnostics -> Error diagnostics
   | Ok validated ->
     // Reserve `args` at the script root. Module members such as `Util.args`
@@ -541,7 +542,7 @@ let parseCliScript
   (scriptName : string)
   (code : string)
   : Result<Utils.CliScript.PTCliScriptModule, List<P.Diagnostic>> =
-  parseCliSource state owner scriptName [ "args" ] code
+  parseCliSource P.UserCode state owner scriptName [ "args" ] code
 
 
 /// Parse a single expression (the `eval` path): the script lowering with no
@@ -551,7 +552,7 @@ let parseCliExpr
   (state : RT.ExecutionState)
   (expression : string)
   : Result<Utils.CliScript.PTCliScriptModule, List<P.Diagnostic>> =
-  parseCliSource state "" "" [] expression
+  parseCliSource P.UserCode state "" "" [] expression
 
 
 /// Parse the saved input as eval code or a script.
