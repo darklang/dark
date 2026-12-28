@@ -31,7 +31,15 @@ let private scriptInput code args =
 
 let private parse (code : string) : CliScript.PTCliScriptModule =
   let state = executionStateFor pmPT false
-  match Cli.parseCliScript state "Tests" "script" code with
+  match
+    Cli.parseCliSource
+      LibParser.Parser.LibraryOrTooling
+      state
+      "Tests"
+      "script"
+      [ "args" ]
+      code
+  with
   | Ok m -> m
   | Error diags -> failtest $"Parse failed: %A{diags}"
 
@@ -216,9 +224,21 @@ let private testTopLevelSequencing =
         let state = executionStateFor pmPT false
         let parsed =
           (if isEval then
-             Cli.parseCliExpr state code
+             Cli.parseCliSource
+               LibParser.Parser.LibraryOrTooling
+               state
+               ""
+               ""
+               []
+               code
            else
-             Cli.parseCliScript state "Tests" "sequence" code)
+             Cli.parseCliSource
+               LibParser.Parser.LibraryOrTooling
+               state
+               "Tests"
+               "sequence"
+               [ "args" ]
+               code)
         let mod' =
           match parsed with
           | Ok mod' -> mod'

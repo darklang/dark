@@ -12,7 +12,7 @@ RESTORE = {
 
 
 def expression(mode, ending):
-    last = "Builtin.unwrap(Stdlib.Option.Option.None)" if ending == "error" else "0"
+    last = "1 / 0" if ending == "error" else "0"
     return "\n".join([
         f'let v = Stdlib.Cli.Tui.View {{ rows = [ "probe" ], cursor = Stdlib.Cli.Tui.Cursor.Hidden, mode = Stdlib.Cli.Tui.ViewMode.{mode} }}',
         "let _ = Stdlib.Cli.Tui.TerminalSession.start(v)",

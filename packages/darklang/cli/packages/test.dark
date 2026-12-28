@@ -442,7 +442,7 @@ let parseDefinition(
       $"test {location.name} = {definition}"
 
   let (tree, diagnostics) =
-    LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, fullSource)
+    LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.UserPackage, fullSource)
 
   match tree with
   | None -> Error(DefinitionError.Invalid("Failed to parse the test"))
@@ -595,7 +595,7 @@ let runScriptTests(state: AppState, options: RunOptions, path: String): AppState
     printError($"Can't read {path}")
     failed(state)
   | Ok(source) ->
-    match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Script, source) with
+    match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.UserScript, source) with
     | Some(SourceFile(sourceFile)), [] ->
       match LanguageTools.ScriptTests.belowLet(sourceFile) with
       | [] -> runScriptTestsIn(state, options, sourceFile)

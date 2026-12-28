@@ -616,5 +616,5 @@ Rules:
   - Parent/sibling modules: use relative name
     (in Me.Shop.Cart, `Tax.rate` finds Me.Shop.Tax.rate)
   - `format` and `view` print the shortest name that finds the same item
-  - `Builtin.X`: resolves to F# builtins (fns/values only, not types)
+  - `Builtin` is reserved for bundled code. Use operators and standard library functions.
 """
