@@ -261,7 +261,7 @@ impl ShiftRight for UInt128 =
 impl Display for UInt128 =
   /// Stringify <param uint128>
   let display(uint128: UInt128): String =
-    Stdlib.display(BigInt.fromUInt128(uint128))
+    Builtin.uint128ToString(uint128)
 
 
 impl Zero for UInt128 =

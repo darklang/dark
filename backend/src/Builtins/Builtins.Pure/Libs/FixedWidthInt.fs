@@ -1,7 +1,8 @@
-/// Word casts and word access for the Dark fixed-width integer conversions.
+/// Word operations and formatting for Dark fixed-width integers.
 module Builtins.Pure.Libs.FixedWidthInt
 
 open System
+open System.Globalization
 
 open Prelude
 open LibExecution.RuntimeTypes
@@ -41,7 +42,19 @@ let private highWord (bits : UInt128) : uint64 = lowWord (bits >>> 64)
 
 
 let private fns () : List<BuiltInFn> =
-  [ unary (fn "int8ToInt64" 0) TInt8 TInt64 "Widens an Int8 to an Int64." (function
+  [ unary (fn "uint64ToString" 0) TUInt64 TString "Stringify a UInt64." (function
+      | [| DUInt64 value |] -> DString(value.ToString CultureInfo.InvariantCulture)
+      | _ -> incorrectArgs ())
+
+    unary (fn "int128ToString" 0) TInt128 TString "Stringify an Int128." (function
+      | [| DInt128 value |] -> DString(value.ToString CultureInfo.InvariantCulture)
+      | _ -> incorrectArgs ())
+
+    unary (fn "uint128ToString" 0) TUInt128 TString "Stringify a UInt128." (function
+      | [| DUInt128 value |] -> DString(value.ToString CultureInfo.InvariantCulture)
+      | _ -> incorrectArgs ())
+
+    unary (fn "int8ToInt64" 0) TInt8 TInt64 "Widens an Int8 to an Int64." (function
       | [| DInt8 value |] -> Dval.dint64 (int64 value)
       | _ -> incorrectArgs ())
 

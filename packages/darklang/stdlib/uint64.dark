@@ -340,7 +340,7 @@ impl ShiftRight for UInt64 =
 impl Display for UInt64 =
   /// Stringify <param int>
   let display(uint64: UInt64): String =
-    Stdlib.display(BigInt.fromUInt64(uint64))
+    Builtin.uint64ToString(uint64)
 
 
 impl Zero for UInt64 =
