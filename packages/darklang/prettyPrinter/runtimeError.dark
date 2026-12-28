@@ -331,7 +331,7 @@ module RuntimeError =
         ES.String(") to a list of ")
         ES.ValueType(expectedType)
         ES.String(". Failed at index ")
-        ES.Int64(Int64.fromInt32(index))
+        ES.Int64(index)
         ES.String(".") ]
     | List(CannotSort(value)) ->
       [ ES.String("Cannot sort ")
