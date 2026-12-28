@@ -3142,54 +3142,6 @@ and StreamSource(disposer : (unit -> unit) option) =
 
 and ThreadID = uuid
 
-and BuiltInParam =
-  {
-    name : string
-    typ : TypeReference
-    blockArgs : List<string>
-    description : string
-    /// The body only moves the values this parameter's type variables stand for, never looks
-    /// at them (`Param.moved`), so a read in flight can stand in for one. A body that does look
-    /// (`unwrap`, at the case) looks through the shell and waits itself for what it cannot see.
-    /// Only meaningful on a type of `'a`, `List<'a>` or `Dict<'a>`; `Builtin.Tests` holds every
-    /// declaration to that.
-    moves : bool
-  }
-
-  static member make
-    (name : string)
-    (typ : TypeReference)
-    (description : string)
-    : BuiltInParam =
-    assert_ "make called on TFn" [ "name", name ] (not (typ.isFn ()))
-    { name = name
-      typ = typ
-      description = description
-      blockArgs = []
-      moves = false }
-
-  /// `make`, for a parameter whose `'a` values the body only moves: stores, returns, counts or
-  /// hands to a callback, but never compares, hashes, sorts, prints or serializes without
-  /// waiting for them first.
-  static member moved
-    (name : string)
-    (typ : TypeReference)
-    (description : string)
-    : BuiltInParam =
-    { BuiltInParam.make name typ description with moves = true }
-
-  static member makeWithArgs
-    (name : string)
-    (typ : TypeReference)
-    (description : string)
-    (blockArgs : List<string>)
-    : BuiltInParam =
-    assert_ "makeWithArgs not called on TFn" [ "name", name ] (typ.isFn ())
-    { name = name
-      typ = typ
-      description = description
-      blockArgs = blockArgs
-      moves = false }
 
 
 /// A list's values as an F# list, for code that walks or builds one: `DList(vt, Items xs)` matches
@@ -6502,6 +6454,60 @@ type SpreadCallable =
 
 
 // -- Builtins --
+type BuiltInParam =
+  {
+    name : string
+    typ : TypeReference
+    blockArgs : List<string>
+    description : string
+    /// The body only moves the values this parameter's type variables stand for, never looks
+    /// at them (`Param.moved`), so a read in flight can stand in for one. A body that does look
+    /// (`unwrap`, at the case) looks through the shell and waits itself for what it cannot see.
+    /// Only meaningful on a type of `'a`, `List<'a>` or `Dict<'a>`; `Builtin.Tests` holds every
+    /// declaration to that.
+    moves : bool
+    /// A declaration can refine the parameter type error emitted before its body runs.
+    onTypeMismatch : (RuntimeError.Error -> RuntimeError.Error) voption
+  }
+
+  static member make
+    (name : string)
+    (typ : TypeReference)
+    (description : string)
+    : BuiltInParam =
+    assert_ "make called on TFn" [ "name", name ] (not (typ.isFn ()))
+    { name = name
+      typ = typ
+      description = description
+      blockArgs = []
+      moves = false
+      onTypeMismatch = ValueNone }
+
+  /// `make`, for a parameter whose `'a` values the body only moves: stores, returns, counts or
+  /// hands to a callback, but never compares, hashes, sorts, prints or serializes without
+  /// waiting for them first.
+  static member moved
+    (name : string)
+    (typ : TypeReference)
+    (description : string)
+    : BuiltInParam =
+    { BuiltInParam.make name typ description with moves = true }
+
+  static member makeWithArgs
+    (name : string)
+    (typ : TypeReference)
+    (description : string)
+    (blockArgs : List<string>)
+    : BuiltInParam =
+    assert_ "makeWithArgs not called on TFn" [ "name", name ] (typ.isFn ())
+    { name = name
+      typ = typ
+      description = description
+      blockArgs = blockArgs
+      moves = false
+      onTypeMismatch = ValueNone }
+
+
 type BuiltInValue =
   { name : FQValueName.Builtin
     typ : TypeReference

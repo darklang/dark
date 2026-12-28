@@ -20,6 +20,28 @@ let varA = TVariable "a"
 let varB = TVariable "b"
 
 
+let private equalityArgumentError (error : RTE.Error) : RTE.Error =
+  match error with
+  | RTE.Apply(RTE.Applications.FnParameterNotExpectedType(_,
+                                                          index,
+                                                          _,
+                                                          _,
+                                                          expected,
+                                                          actual,
+                                                          _)) ->
+    // The shared type variable was inferred from the other operand.
+    let left, right = if index = 0 then (actual, expected) else (expected, actual)
+    RTE.EqualityCheckOnIncompatibleTypes(left, right)
+  | _ -> error
+
+
+let private equalityParameters =
+  [ "a"; "b" ]
+  |> List.map (fun name ->
+    { Param.make name varA "" with
+        onTypeMismatch = ValueSome equalityArgumentError })
+
+
 /// Shared body for `equals` / `notEquals` builtins — VT-merge type
 /// check + structural compare.
 let private equalsBuiltinImpl (a : Dval) (b : Dval) : bool =
@@ -100,7 +122,7 @@ let private unwrapLanded (dval : Dval) : Dval =
 let fns () : List<BuiltInFn> =
   [ { name = fn "equals" 0
       typeParams = []
-      parameters = [ Param.make "a" varA ""; Param.make "b" varB "" ]
+      parameters = equalityParameters
       returnType = TBool
       description = "Returns true if the two value are equal"
       fn =
@@ -114,7 +136,7 @@ let fns () : List<BuiltInFn> =
 
     { name = fn "notEquals" 0
       typeParams = []
-      parameters = [ Param.make "a" varA ""; Param.make "b" varB "" ]
+      parameters = equalityParameters
       returnType = TBool
       description = "Returns true if the two value are not equal"
       fn =

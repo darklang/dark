@@ -2451,7 +2451,10 @@ let rec private checkBiParamsRest
       TypeChecker.checkFnParam exeState.types name tst i p.name p.typ args[idx]
     with
     | Ok tst -> checkBiParamsRest exeState vm name args tst (i + 1) rest (idx + 1)
-    | Error rte -> raiseRTE rte
+    | Error rte ->
+      match p.onTypeMismatch with
+      | ValueSome handle -> raiseRTE (handle rte)
+      | ValueNone -> raiseRTE rte
   | _ -> tst
 
 /// The argument checks `checkPkgParams` could not settle, from parameter `i` on.
