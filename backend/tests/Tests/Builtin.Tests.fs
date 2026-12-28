@@ -92,10 +92,9 @@ let private languageIdioms : Set<string> =
       // None. That frame is the reason, and it is a reason about error messages, not about layering.
       "unwrap" ]
 
-/// Builtins behind the operators rather than called by name: `==` and `!=` directly
-/// (LibExecution/ProgramTypesToRuntimeTypes.fs InfixFnName.toFnName), the rest, `-x` and
-/// `~x` included, through each type's implementation of the operator's trait.
-let private infixDispatched : Set<string> =
+/// The parser lowers `!x` directly to boolNot. InfixFnName.toFnName handles
+/// `==` and `!=`. The remaining operators dispatch through trait implementations.
+let private operatorDispatched : Set<string> =
   Set.ofList
     [ // Polymorphic numeric operators
       "add"
@@ -116,6 +115,7 @@ let private infixDispatched : Set<string> =
       "lessThan"
       "lessThanOrEqualTo"
       "negate"
+      PT.InfixFnName.boolNotBuiltinName
       "equals"
       "notEquals" ]
 
@@ -304,7 +304,7 @@ let builtinAccessInPackageMatter =
           None
         elif Set.contains name languageIdioms then
           None
-        elif Set.contains name infixDispatched then
+        elif Set.contains name operatorDispatched then
           None
         else
           let count = countReferences name
@@ -367,7 +367,7 @@ let private unusedAllowlist : Set<string> =
 /// has a reason to skip anything. `notSweepable` in `tests/cli/commandSweeps.dark` has had this check for
 /// the same reason.
 ///
-/// All four lists, not just `infixDispatched`, because a round of removals empties a builtin out
+/// All four lists, not just `operatorDispatched`, because a round of removals empties a builtin out
 /// from under whichever list happens to name it, and the three that had no check were the three
 /// where a stale name would have gone on reading as deliberate.
 let everyBuiltinExclusionIsReal =
@@ -376,7 +376,7 @@ let everyBuiltinExclusionIsReal =
     Expect.isGreaterThan (Set.count registered) 100 "the builtin sets were read"
 
     let stale =
-      [ "infix-dispatched", infixDispatched
+      [ "operator-dispatched", operatorDispatched
         "a language idiom", languageIdioms
         "deliberately multi-use", multiUseAllowlist
         "deliberately unused", unusedAllowlist ]
@@ -398,7 +398,7 @@ let everyBuiltinIsReferenced =
       allBuiltinNames ()
       |> Seq.filter (fun name ->
         not (Set.contains name unusedAllowlist)
-        && not (Set.contains name infixDispatched)
+        && not (Set.contains name operatorDispatched)
         && not (Map.containsKey name repoRefCounts.Value))
       |> List.ofSeq
 
