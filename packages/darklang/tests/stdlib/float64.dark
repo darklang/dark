@@ -873,14 +873,16 @@ let bits(x: Float64): UInt64 =
 
 test negateBits =
   Stdlib.Test.all(
-    [ Float64.Negate.negate(0.0) |> bits |> Stdlib.Test.equal(bits(-0.0))
+    [ Float64.Negate.negate(0.0)
+      |> bits
+      |> Stdlib.Test.equal(bits(-0.0))
 
-      Float64.fromBits(9221120237041090561u64)
+      Float64.fromBits(9221120237041090561)
       |> Float64.Negate.negate
       |> bits
       |> Stdlib.Test.equal(18444492273895866369u64)
 
-      Float64.fromBits(9218868437227405313u64)
+      Float64.fromBits(9218868437227405313)
       |> Float64.Negate.negate
       |> bits
       |> Stdlib.Test.equal(18442240474082181121u64) ])
