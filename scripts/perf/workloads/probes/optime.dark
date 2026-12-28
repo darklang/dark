@@ -38,6 +38,7 @@ type Enum =
   | One(Int64)
   | Two(String, Int64)
 
+let stringLength(s: String): Int64 = Stdlib.String.length(s)
 let plainFn(i: Int64): Int64 = i + 1
 let twoArgFn(i: Int64, j: Int64): Int64 = i + j
 let recFn(i: Int64): Rec = Rec { a = i, b = "x" }
@@ -111,19 +112,14 @@ measure("load a val (an Int)                  ", fun i -> preBuiltInt)
 measure("call a 1-arg fn                      ", fun i -> plainFn(i))
 measure("call a 2-arg fn                      ", fun i -> twoArgFn(i, 1))
 measure("apply a lambda                       ", fun i -> (fun x -> x + 1)(i))
-// The same builtin reached both ways, twice over. The gap in each pair is what is left of the
-// package-call machinery after the thin-wrapper elision has taken what it can.
-measure("call a builtin directly              ", fun i -> Builtin.stringLength("hello"))
-measure("  the same, via its package wrapper  ", fun i -> Stdlib.String.length("hello"))
-// `stringLength` counts grapheme clusters, so the pair above carries its body as well. `boolNot` has
-// no body worth the name and is on the interpreter's operator fast path, so this pair is the call
-// machinery on its own, with and without a wrapper around it.
-// A wrapper called with an EXPLICIT type argument. The thin-wrapper elision declines when
-// `typeArgs` is non-empty, so this pair is the un-elided cost of the same forwarding.
-measure("builtin with a type arg              ", fun i -> Stdlib.String.length(Builtin.jsonSerialize<Int64>(Stdlib.Json.Options.defaults(), i)))
-measure("  the same, via its package wrapper  ", fun i -> Stdlib.String.length(Stdlib.Json.serializeWith<Int64>(Stdlib.Json.Options.defaults(), i)))
-measure("call a trivial builtin (boolNot)     ", fun i -> if Builtin.boolNot(true) then 1 else 0)
-measure("  the same, via its package wrapper  ", fun i -> if Stdlib.Bool.not(true) then 1 else 0)
+// Compare a thin wrapper with one more script call, and inferred type arguments with
+// explicit ones. An explicit type argument prevents thin-wrapper elision.
+measure("string length                        ", fun i -> Stdlib.String.length("hello"))
+measure("  via a script wrapper               ", fun i -> stringLength("hello"))
+measure("serialize with inferred type arg     ", fun i -> Stdlib.String.length(Stdlib.Json.serializeWith(Stdlib.Json.Options.defaults(), i)))
+measure("  with an explicit type arg          ", fun i -> Stdlib.String.length(Stdlib.Json.serializeWith<Int64>(Stdlib.Json.Options.defaults(), i)))
+measure("boolean negation via !               ", fun i -> if !true then 1 else 0)
+measure("  via its package wrapper            ", fun i -> if Stdlib.Bool.not(true) then 1 else 0)
 
 Stdlib.printLine("--- values")
 measure("build a 2-field record, read a field", fun i -> (Rec { a = i, b = "x" }).a)

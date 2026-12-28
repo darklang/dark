@@ -34,23 +34,28 @@ let multipart(parts: List<Bytes>): Bytes =
 let operations =
   [ ("file read", fun (dir, units) ->
       let path = dir + "/input"
-      let _w = Stdlib.Cli.File.writeBytes(path, Stdlib.Bytes.concatAll(chunks(units))) |> Builtin.unwrap
-      fun _ -> Stdlib.Bytes.length(Stdlib.Cli.File.readBytes(path) |> Builtin.unwrap))
+      match Stdlib.Cli.File.writeBytes(path, Stdlib.Bytes.concatAll(chunks(units))) with
+      | Error(_) -> fun _ -> false
+      | Ok(_) ->
+        fun _ ->
+          match Stdlib.Cli.File.readBytes(path) with
+          | Ok(bytes) -> Stdlib.Bytes.length(bytes) == units * chunksPerUnit * 65536
+          | Error(_) -> false)
     ("Base64 encode", fun (_, units) ->
       let input = Stdlib.Bytes.concatAll(chunks(units))
-      fun _ -> if Stdlib.Base64.encode(input) == "" then 1 else 0)
+      fun _ -> Stdlib.Base64.encode(input) != "")
     ("hex encode", fun (_, units) ->
       let input = Stdlib.Bytes.concatAll(chunks(units))
-      fun _ -> if Stdlib.Base16.encode(input) == "" then 1 else 0)
+      fun _ -> Stdlib.Base16.encode(input) != "")
     ("stream drain", fun (_, units) ->
       let pieces = chunks(units)
-      fun _ -> Stdlib.Bytes.length(Stdlib.Stream.toBytes(Stdlib.Stream.fromList(pieces))))
+      fun _ -> Stdlib.Bytes.length(Stdlib.Stream.toBytes(Stdlib.Stream.fromList(pieces))) > 0)
     ("join chunks", fun (_, units) ->
       let pieces = chunks(units)
-      fun _ -> Stdlib.Bytes.length(Stdlib.Bytes.concatAll(pieces)))
+      fun _ -> Stdlib.Bytes.length(Stdlib.Bytes.concatAll(pieces)) > 0)
     ("multipart join", fun (_, units) ->
       let pieces = chunks(units)
-      fun _ -> Stdlib.Bytes.length(multipart(pieces))) ]
+      fun _ -> Stdlib.Bytes.length(multipart(pieces)) > 0) ]
 
 let rows =
   Stdlib.List.flatten(
@@ -58,15 +63,18 @@ let rows =
       Stdlib.List.map([ 1, 10, 100 ], fun units ->
         ($"{name}, {Stdlib.display(units)} {unitName}", units, setup))))
 
-let repeat(step: Int64 -> Int64, times: Int64): Int64 =
-  Stdlib.List.fold(Stdlib.List.range(1, times), 0, fun (acc, i) -> acc + step(i))
+// Stop on a file error or an empty result.
+let repeat(step: Int64 -> Bool, times: Int64): Bool =
+  Stdlib.List.all(Stdlib.List.range(1, times), step)
 
 // Runs <param f> in a fresh temp dir and removes the dir after.
 let inTempDir(f: String -> Int64): Int64 =
-  let dir = Stdlib.Cli.Posix.mkdtemp("/tmp/dark-bytes-large-") |> Builtin.unwrap
-  let result = f(dir)
-  let _rm = Stdlib.Cli.Dir.deleteRecursive(dir)
-  result
+  match Stdlib.Cli.Posix.mkdtemp("/tmp/dark-bytes-large-") with
+  | Error(_) -> 1
+  | Ok(dir) ->
+    let result = f(dir)
+    let _rm = Stdlib.Cli.Dir.deleteRecursive(dir)
+    result
 
 /// `rows` prints the row labels; `<row> <n>` sets the row up, runs it once, then over n units of
 /// input, for `scripts/perf/probe`; with no arguments every row runs over 100 units and is timed.
@@ -82,20 +90,19 @@ let main(): Int64 =
       | Some((_, units, setup)) ->
         inTempDir(fun dir ->
           let step = setup(dir, units)
-          let _warm = step(0)
-          let _r = repeat(step, n / units)
-          0)
+          if step(0) && repeat(step, n / units) then 0 else 1)
       | None -> 1
     | _ -> 1
   | _ ->
     inTempDir(fun dir ->
-      Stdlib.List.iter(rows, fun ((label, units, setup)) ->
+      let ok = Stdlib.List.all(rows, fun ((label, units, setup)) ->
         let step = setup(dir, units)
-        let _warm = step(0)
+        let warm = step(0)
         let t0 = Stdlib.DateTime.__monotonicMilliseconds()
-        let _r = repeat(step, 100 / units)
+        let ran = repeat(step, 100 / units)
         let ms = Stdlib.DateTime.__monotonicMilliseconds() - t0
-        Stdlib.debug(label + ", ms per 100 " + unitName, ms))
-      0)
+        Stdlib.debug(label + ", ms per 100 " + unitName, ms)
+        warm && ran)
+      if ok then 0 else 1)
 
 main()
