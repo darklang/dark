@@ -383,7 +383,7 @@ test freshRowsAreMarkedAndListedFirst =
       |> Test.equal([ ("map", Cli.Workspace.Change.Edited) ])
 
       // List the draft by module under its count, before the package tree.
-      (Cli.Workspace.uncommittedRows(fresh)
+      (Cli.Workspace.uncommittedRows(fresh, [])
        |> List.map(fun r -> (r.name, r.kind == "heading")))
       |> Test.equal(
         [ ("uncommitted · 1", true)
@@ -395,11 +395,12 @@ test freshRowsAreMarkedAndListedFirst =
       // An empty draft needs no headings.
       Cli.Workspace.uncommittedRows(
         Cli.Workspace.FreshNames
-          { uncommitted = [], onThisBranch = [], added = [] })
+          { uncommitted = [], onThisBranch = [], added = [] },
+        [])
       |> Test.equal([])
 
       // Skip headings without moving past the last selectable row.
-      (let rows = Cli.Workspace.uncommittedRows(fresh)
+      (let rows = Cli.Workspace.uncommittedRows(fresh, [])
        (
          Cli.Workspace.treeSelectable(rows, 0, 1),
          Cli.Workspace.treeSelectable(rows, 3, 1),
@@ -418,6 +419,7 @@ test freshRowsAreMarkedAndListedFirst =
                  name = "greet"
                  kind = "fn"
                  isModule = false
+                 inDraftList = false
                  depth = 0
                  expanded = false
                  freshness = Cli.Workspace.Freshness.Uncommitted
@@ -433,6 +435,7 @@ test freshRowsAreMarkedAndListedFirst =
               name = "B"
               kind = ""
               isModule = true
+              inDraftList = false
               depth = 2
               expanded = false
               freshness = Cli.Workspace.Freshness.Settled
@@ -449,7 +452,8 @@ test workspaceRefreshClearsCommittedTreeRows =
       Cli.Workspace.FreshNames
         { uncommitted = [ ("Me.Signal.double", "fn") ]
           onThisBranch = []
-          added = [] })
+          added = [] },
+      [])
 
   let tree = state.workspace.tree
   let stale =
@@ -7476,6 +7480,7 @@ test treeSymbolsBeforeNames =
             name = name
             kind = kind
             isModule = false
+            inDraftList = false
             depth = 2
             expanded = false
             freshness = Cli.Workspace.Freshness.Settled
@@ -8455,6 +8460,80 @@ test modulePageIsHighlighted =
         linked |> Test.equal(Some(Ok("swap"))) ])
 
 
+let plainTreeLines(rows: List<Cli.Workspace.TreeRow>): List<String> =
+  rows
+  |> List.filter(fun r -> Bool.not(Cli.Workspace.isTreeHeading(r)))
+  |> List.map(fun r ->
+    Cli.Tui.Text.stripSgr(
+      Cli.Workspace.treeLine(r, false, Cli.UI.Focus.Unfocused)))
+
+
+test uncommittedItemsNestUnderTheirModules =
+  let fresh =
+    Cli.Workspace.FreshNames
+      { uncommitted =
+          [ ("Me.BoxOffice.Batch.run", "fn")
+            ("Me.BoxOffice.Admission.allocate", "fn")
+            ("Me.BoxOffice.Admission.Limits.orderLimit", "val")
+            ("Me.BoxOffice.main", "fn")
+            ("Me.BoxOffice2.other", "fn") ]
+        added = [ "Me.BoxOffice.Batch.run" ]
+        onThisBranch = [] }
+
+  let rows = Cli.Workspace.uncommittedRows(fresh, [])
+  let start =
+    Cli.Workspace.packagesOpened(
+      Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace))
+
+  let item =
+    Cli.Workspace.withTree(
+      start,
+      { start.workspace.tree with rows = rows, selected = 6 })
+
+  let plain = Cli.Workspace.noModifiers
+  let parent = workspacePress(item, Cli.Stdin.Key.Key.LeftArrow, plain, None)
+  let inserted = workspacePress(parent, Cli.Stdin.Key.Key.Tab, plain, None)
+  let folded =
+    match Cli.Workspace.clickTree(item, panelOf47, 3, 4) with
+    | Continue(next) -> next.workspace.tree
+    | _ -> item.workspace.tree
+
+  let after = Cli.Workspace.uncommittedRows(fresh, folded.foldedDraft)
+  Test.all(
+    [ plainTreeLines(rows)
+      |> Test.equal(
+        [ "  ▾ @ Me.BoxOffice"
+          "    ~ ƒ main"
+          "    ▾ @ Admission"
+          "      ~ ƒ allocate"
+          "      ▾ @ Limits"
+          "        ~ • orderLimit"
+          "    ▾ @ Batch"
+          "      + ƒ run"
+          "  ▾ @ Me.BoxOffice2"
+          "    ~ ƒ other" ])
+
+      parent.workspace.tree.selected |> Test.equal(5)
+
+      inserted.prompt.field.text |> Test.equal("Me.BoxOffice.Admission.Limits")
+
+      folded.toggled |> Test.equal(start.workspace.tree.toggled)
+
+      List.head(after)
+      |> Option.map(fun r -> r.name)
+      |> Test.equal(Some("uncommitted · 5"))
+
+      plainTreeLines(after)
+      |> Test.equal(
+        [ "  ▾ @ Me.BoxOffice"
+          "    ~ ƒ main"
+          "    ▸ @ Admission"
+          "    ▾ @ Batch"
+          "      + ƒ run"
+          "  ▾ @ Me.BoxOffice2"
+          "    ~ ƒ other" ]) ])
+
+
 // Left selects the nearest parent module within the same section of the tree.
 test changedItemsAreGroupedByModule =
   let row(name: String, kind: String): Cli.Workspace.TreeRow =
@@ -8463,6 +8542,7 @@ test changedItemsAreGroupedByModule =
         name = name
         kind = kind
         isModule = kind == "module"
+        inDraftList = false
         depth = 0
         expanded = false
         freshness = Cli.Workspace.Freshness.Uncommitted
@@ -8493,10 +8573,7 @@ test changedItemsAreGroupedByModule =
       Cli.Stdin.Key.Key.Enter)
 
   Test.all(
-    [ grouped
-      |> List.map(fun r ->
-        Cli.Tui.Text.stripSgr(
-          Cli.Workspace.treeLine(r, false, Cli.UI.Focus.Unfocused)))
+    [ plainTreeLines(grouped)
       |> Test.equal(
         [ "  Darklang.Stdlib.Tuple2"
           "  + ƒ swap"
@@ -8509,7 +8586,8 @@ test changedItemsAreGroupedByModule =
            Cli.Workspace.FreshNames
              { uncommitted = [ ("Me.foo", "fn") ]
                onThisBranch = []
-               added = [] })
+               added = [] },
+           [])
        let root = row("Darklang", "module")
        Cli.Workspace.treeParentRow(
          { treeAt(List.length(draft)) with rows = List.append(draft, root) }))
@@ -8580,7 +8658,7 @@ test draftRowsKeepTheirKinds =
         onThisBranch = []
         added = [] }
 
-  Cli.Workspace.uncommittedRows(fresh)
+  Cli.Workspace.uncommittedRows(fresh, [])
   |> List.filter(fun row -> row.name == "Foo")
   |> List.map(fun row -> row.kind)
   |> Test.equal([ "type", "fn" ])
@@ -8635,6 +8713,7 @@ test treeCursorKeepsItsColorsUnfocused =
         name = "Shop"
         kind = kind
         isModule = kind == "module"
+        inDraftList = false
         depth = 0
         expanded = false
         freshness = Cli.Workspace.Freshness.Uncommitted

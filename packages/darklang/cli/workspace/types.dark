@@ -236,7 +236,10 @@ type TreeRow =
 
     isModule: Bool
 
-    /// Nesting depth, starting at zero for owners.
+    /// An item can appear in both Uncommitted and All packages.
+    inDraftList: Bool
+
+    /// Nesting depth, starting at zero for the roots of each section.
     depth: Int64
 
     /// Whether the module is expanded.
@@ -256,6 +259,9 @@ type PackageTree =
 
     /// Dotted paths of owners the user closed and modules they opened.
     toggled: List<String>
+
+    /// Modules folded in Uncommitted. All start open, independently of All packages.
+    foldedDraft: List<List<String>>
 
     /// Cache the visible tree when modules open or fold so rendering never reads the store.
     rows: List<TreeRow>

@@ -93,6 +93,7 @@ let treeRowsUnder(
           name = item.name
           kind = item.kind
           isModule = item.isModule
+          inDraftList = false
           depth = depth
           expanded = item.isModule && isExpanded(name)
           freshness = freshnessOf(fresh, here)
@@ -126,14 +127,15 @@ let treeReloaded(state: State): State =
 /// Rebuild the visible rows while keeping the selected path when possible.
 let treeRebuilt(state: State): State =
   let tree = state.workspace.tree
-  // A changed module's row and the module in the tree share a path.
-  let on = List.getAt(tree.rows, tree.selected) |> Option.map(fun r -> (r.path, r.kind))
+  let on = List.getAt(tree.rows, tree.selected)
   let fresh = freshNames(state.branchId)
   let lens = if state.ux == Ux.Workspace then state.workspace.lens else Lens.WholeTree
   let rows =
     match lens with
     | WholeTree ->
-      List.concat(uncommittedRows(fresh), treeRowsUnder(state.branchId, [], 0, tree.toggled, fresh))
+      List.concat(
+        uncommittedRows(fresh, tree.foldedDraft),
+        treeRowsUnder(state.branchId, [], 0, tree.toggled, fresh))
     | Changed ->
       let changed =
         loadChangedItems(state.branchId)
@@ -153,6 +155,7 @@ let treeRebuilt(state: State): State =
               name = item.name
               kind = item.kind
               isModule = false
+              inDraftList = false
               depth = 0
               expanded = false
               freshness = freshness
@@ -165,8 +168,15 @@ let treeRebuilt(state: State): State =
   let wanted =
     match on with
     | Some(place) ->
-      List.findFirstIndex(rows, fun r -> (r.path, r.kind) == place && Bool.not(isTreeHeading(r)))
-      |> Option.withDefault(min(tree.selected, List.length(rows) - 1))
+      // Keep the selection in its section when both show the same item.
+      let same(r: TreeRow): Bool =
+        r.path == place.path && r.kind == place.kind && Bool.not(isTreeHeading(r))
+
+      match List.findFirstIndex(rows, fun r -> r.inDraftList == place.inDraftList && same(r)) with
+      | Some(i) -> i
+      | None ->
+        List.findFirstIndex(rows, same)
+        |> Option.withDefault(min(tree.selected, List.length(rows) - 1))
     | None -> 0
 
   // Prefer a selectable row below the heading, then try above it.
@@ -205,6 +215,7 @@ let changedByModule(rows: List<TreeRow>): List<TreeRow> =
           name = String.join(path, ".")
           kind = "changed-module"
           isModule = false
+          inDraftList = false
           depth = 0
           expanded = false
           freshness = Freshness.Uncommitted
@@ -226,15 +237,56 @@ let treeSelectable(rows: List<TreeRow>, from: Int64, by: Int64): Int64 =
   | Some(row) -> if isTreeHeading(row) then treeSelectable(rows, from + by, by) else from
 
 
+/// Show the full path once at the root. Keep a single chain like Me.Shop.Tests on
+/// one line until a module has items of its own or splits into several submodules.
+let draftModuleRows(
+  path: List<String>,
+  items: List<TreeRow>,
+  depth: Int64,
+  folded: List<List<String>>)
+  : List<TreeRow> =
+  let n = List.length(path)
+  let (direct, nested) = List.partition(items, fun r -> List.length(r.path) == n + 1)
+  let children = byModule(nested, fun r -> List.take(r.path, n + 1))
+  let below(level: Int64): List<TreeRow> =
+    children |> listFlatMap(fun((child, rows)) -> draftModuleRows(child, rows, level, folded))
+
+  if depth == 0 && List.isEmpty(direct) && (n <= 1 || List.length(children) == 1) then
+    below(depth)
+  else
+    let heading =
+      TreeRow
+        { path = path
+          name =
+            if depth == 0 then
+              String.join(path, ".")
+            else
+              List.last(path) |> Option.withDefault("")
+          kind = "module"
+          isModule = true
+          inDraftList = true
+          depth = depth
+          expanded = Bool.not(List.contains(folded, path))
+          freshness = Freshness.Uncommitted
+          change = Change.Unchanged }
+
+    if heading.expanded then
+      let here = direct |> List.map(fun r -> { r with depth = depth + 1 })
+      List.flatten([ [ heading ], here, below(depth + 1) ])
+    else
+      [ heading ]
+
+
 /// List draft items by module above the package tree. Omit both section headings when the
 /// draft is empty.
-let uncommittedRows(fresh: FreshNames): List<TreeRow> =
+let uncommittedRows(fresh: FreshNames, folded: List<List<String>>): List<TreeRow> =
   let heading(text: String): TreeRow =
     TreeRow
       { path = []
         name = text
         kind = "heading"
         isModule = false
+        inDraftList = true
         depth = 0
         expanded = false
         freshness = Freshness.Settled
@@ -246,11 +298,13 @@ let uncommittedRows(fresh: FreshNames): List<TreeRow> =
     let items =
       names
       |> List.map(fun((name, kind)) ->
+        let path = String.split(name, ".")
         TreeRow
-          { path = String.split(name, ".")
-            name = name
+          { path = path
+            name = List.last(path) |> Option.withDefault(name)
             kind = kind
             isModule = false
+            inDraftList = true
             depth = 0
             expanded = false
             freshness = Freshness.Uncommitted
@@ -258,7 +312,7 @@ let uncommittedRows(fresh: FreshNames): List<TreeRow> =
 
     List.flatten(
       [ [ heading("uncommitted · " + display(List.length(names))) ]
-        changedByModule(items)
+        draftModuleRows([], items, 0, folded)
         [ heading(""), heading("all packages") ] ])
 
 
@@ -293,6 +347,14 @@ let treeRowsNow(state: State): Int64 =
 let treeToggled(state: State): State =
   let tree = state.workspace.tree
   match List.getAt(tree.rows, tree.selected) with
+  | Some(row) when row.isModule && row.inDraftList ->
+    let folded =
+      if row.expanded then
+        List.prepend(tree.foldedDraft, row.path)
+      else
+        List.remove(tree.foldedDraft, row.path)
+
+    treeRebuilt(withTree(state, { tree with foldedDraft = folded }))
   | Some(row) when row.isModule ->
     let key = String.join(row.path, ".")
     // When you reopen a parent, its children stay folded.
@@ -400,9 +462,14 @@ let treeKindWord(kind: String): String =
   if kind == "changed-module" || hasTreeSymbol(kind) then "" else kind
 
 
-/// Allow two columns for the @ and the space after it.
-let treeIndent(depth: Int64): Int64 =
-  if depth == 0 then 0 else depth + 2
+/// Draft modules and items both have two symbols. Only owners have @ in All packages.
+let treeIndent(row: TreeRow): Int64 =
+  if row.inDraftList then
+    row.depth * 2
+  else if row.depth == 0 then
+    0
+  else
+    row.depth + 2
 
 
 /// Indent rows by depth. Align item symbols with module arrows so the names line up.
@@ -419,10 +486,10 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
     else
       "  " + Cli.UI.Colors.boldText(row.name)
   else
-    let indent = String.checkedRepeat(" ", treeIndent(row.depth)) |> Result.withDefault("")
-    // Mark additions and edits in flat lists. The nested tree uses color alone.
+    let indent = String.checkedRepeat(" ", treeIndent(row)) |> Result.withDefault("")
+    // Keep the change marks at every depth in Uncommitted.
     let uncommitted = row.freshness == Freshness.Uncommitted
-    let inChanges = row.depth == 0 && Bool.not(row.isModule)
+    let inChanges = (row.inDraftList || row.depth == 0) && Bool.not(row.isModule)
     let change = if inChanges then row.change else Change.Unchanged
     // The symbols distinguish the two changes, so both use the same color.
     let markStyle =
@@ -461,12 +528,13 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
 
     if row.isModule then
       let arrow = if row.expanded then "▾ " else "▸ "
-      let label = row.name + "/"
+      let label = if row.inDraftList then row.name else row.name + "/"
+      let icon = row.inDraftList || row.depth == 0
       if isCursor then
-        selectionBar(indent + arrow + (if row.depth == 0 then "@ " else "") + label, "", focus)
-      else if row.depth == 0 then
-        let owner = Cli.UI.Colors.colorize(Cli.UI.Colors.dim + Cli.UI.Colors.purple, "@ ")
-        "  " + Cli.UI.Colors.boldText(arrow) + owner + Cli.UI.Colors.boldText(label)
+        selectionBar(indent + arrow + (if icon then "@ " else "") + label, "", focus)
+      else if icon then
+        let symbol = Cli.UI.Colors.colorize(Cli.UI.Colors.dim + Cli.UI.Colors.purple, "@ ")
+        "  " + indent + Cli.UI.Colors.boldText(arrow) + symbol + Cli.UI.Colors.boldText(label)
       else
         "  " + indent + Cli.UI.Colors.boldText(arrow + label)
     else if isCursor then
@@ -536,7 +604,7 @@ let clickTree(state: State, region: Cli.UI.Layout.Region, row: Int64, column: In
   match List.getAt(tree.rows, index) with
   | Some(found) when Bool.not(isTreeHeading(found)) ->
     let picked = withTree(focused, { focused.workspace.tree with selected = index })
-    if found.isModule && column < treeIndent(found.depth) + 4 then
+    if found.isModule && column < treeIndent(found) + 4 then
       Step.Continue(treeToggled(picked))
     else
       Step.Continue(treeRowOpened(picked, found))
