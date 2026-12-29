@@ -21,6 +21,16 @@ type Fields =
   | Tabbed
 
 
+/// The test result and the version tested. A cached pass doesn't tell us which commit it came from.
+type TestResult =
+  { name: String
+    status: String
+    messages: List<String>
+    cached: Bool
+    hash: String
+    version: String }
+
+
 /// One item the branch changes.
 type Item =
   { /// Dotted, as a person reads it.
@@ -61,7 +71,7 @@ type Item =
     testNames: List<String>
 
     /// How those tests went, when they ran.
-    tests: List<Packages.Test.TestJson>
+    tests: List<TestResult>
 
     /// The items that use it, tests left out.
     usedBy: List<String>
@@ -110,6 +120,10 @@ type Record =
 
     parent: String
 
+    version: String
+    baseVersion: String
+    unavailable: List<String>
+
     /// The branch's commit messages, oldest first.
     commits: List<String>
 
@@ -122,7 +136,7 @@ type Record =
     callees: List<Callee>
 
     /// Every touched test, once.
-    tests: List<Packages.Test.TestJson>
+    tests: List<TestResult>
 
     reach: List<Reach>
 
@@ -204,50 +218,39 @@ let calleesOf(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): List<Callee> =
 
 
 /// What the parent binds that <param branchId> took away.
-let removedBindings(branchId: Uuid): List<SCM.Conflicts.Binding> =
-  let parent = SCM.PackageOps.branchParentOf(branchId)
-  // a delete records no name base, so its unbind op names it
-  let unbound =
-    SCM.Branches.ownOpRows(branchId)
-    |> List.filterMap(fun row ->
-      match row.op with
-      | Some(Unbind(at, _)) ->
-        LanguageTools.ProgramTypes.PackageLocation.item(at) |> Option.map(fun((_, loc)) -> loc.name)
-      | _ -> None)
-
-  let before =
-    SCM.PackageOps.parentBindings(parent, List.concat(SCM.Branches.touchedNames(branchId), unbound))
-
-  let live =
-    SCM.PackageOps.liveBindingsFor(
-      branchId,
-      before |> List.map(fun b -> SCM.Deps.locationOf(b.owner, b.modules, b.name)))
-
-  before
-  |> List.filter(fun b ->
-    Option.isNone(Dict.get(live, SCM.Conflicts.bindingKey(b.owner, b.modules, b.name))))
+let removedBindings(branchId: Uuid, rows: List<SCM.PackageOps.OpRow>): List<SCM.Conflicts.Binding> =
+  let removed = SCM.PackageOps.draftRemovalsIn(rows) |> List.map(Changes.locationOf)
+  SCM.PackageOps.committedBindingsOn(SCM.PackageOps.branchParentOf(branchId), removed)
 
 
 /// `delete` deprecates a test by name and version. Another test with the same code can still run.
 let retiredTests(
   branchId: Uuid,
+  view: SCM.PackageOps.DraftView,
   rows: List<SCM.PackageOps.OpRow>)
   : List<(SCM.Conflicts.Binding * String)> =
-  rows
-  |> List.filterMap(fun row ->
-    match row.op with
-    | Some(Deprecate(Test(loc), Some(hash), _, _, _)) -> Some((loc, hash))
-    | _ -> None)
-  |> List.unique
-  |> List.filterMap(fun((loc, hash)) ->
-    match SCM.PackageOps.liveBindingFor(branchId, loc) with
-    | Some(b) when b.itemType == "test" && b.hash == LanguageTools.ProgramTypes.hashToString(hash) ->
-      match LanguageTools.PackageManager.currentDeprecation(
-              branchId, loc, hash, LanguageTools.ProgramTypes.ItemKind.Test) with
-      | None -> None
-      | Some((WithReplacement(ref), _)) ->
+  let changes =
+    rows
+    |> List.filterMap(fun row ->
+      match row.op with
+      | Some(Deprecate(Test(loc), Some(hash), kind, _, _)) -> Some(((loc, hash), Some(kind)))
+      | Some(Undeprecate(Test(loc), Some(hash), _)) -> Some(((loc, hash), None))
+      | _ -> None)
+    |> Dict.fromEntries
+
+  let bindings =
+    SCM.PackageOps.bindingsIn(branchId, Dict.keys(changes) |> List.map(Tuple2.first), view)
+
+  changes
+  |> Dict.toList
+  |> List.filterMap(fun(((loc, hash), kind)) ->
+    let key = SCM.Conflicts.bindingKey(loc.owner, String.join(loc.modules, "."), loc.name)
+    match Dict.get(bindings, key), kind with
+    | Some(b), Some(k) when b.itemType == "test" && b.hash == LanguageTools.ProgramTypes.hashToString(hash) ->
+      match k with
+      | WithReplacement(ref) ->
         Some((b, "replacement: " + Packages.View.resolveReplacementName(branchId, ref)))
-      | Some(_) -> Some((b, "no replacement declared"))
+      | _ -> Some((b, "no replacement declared"))
     | _ -> None)
 
 
@@ -318,6 +321,10 @@ let failing(tests: List<Packages.Test.TestJson>): List<Packages.Test.TestJson> =
   tests |> List.filter(fun t -> t.status != "passed")
 
 
+let failingResults(tests: List<TestResult>): List<TestResult> =
+  tests |> List.filter(fun t -> t.status != "passed")
+
+
 /// Risk from facts alone: what it newly reaches, failing tests and type errors, changed test
 /// expectations, and how far a change spreads. What a followed item reaches, or breaks, through the
 /// item it follows counts there, not again here.
@@ -332,7 +339,7 @@ let riskOf(item: Item, signature: Signature): (String * List<String>) =
   let high =
     List.flatten(
       [ grants |> List.map(fun e -> "adds " + e)
-        match followed, List.length(failing(item.tests)) with
+        match followed, List.length(failingResults(item.tests)) with
         | true, _ -> []
         | _, 0 -> []
         | _, 1 -> [ "1 test fails" ]
@@ -416,16 +423,18 @@ let runTests(
 /// The draft's bindings as diff entries against what each name had before the draft.
 let draftEntries(branchId: Uuid): List<SCM.PackageOps.BranchDiffEntry> =
   let rows = SCM.PackageOps.draftOpRowsFor(branchId)
-  let bindings =
-    SCM.PackageOps.draftEntriesFromOpRows(rows) |> List.filterMap(fun word -> word.binding)
+  let bindings = SCM.PackageOps.draftChangesIn(branchId, rows)
+  let committed =
+    SCM.PackageOps.committedBindingsOn(
+      branchId, bindings |> List.map(fun b -> (b.owner, b.modules, b.name)))
+    |> SCM.PackageOps.hashesByKey
 
   let bound =
-    Commit.previousHashesOfAll(branchId, bindings)
-    |> List.map(fun((b, previous)) ->
+    bindings
+    |> List.map(fun b ->
       let parentHash =
-        match previous with
-        | [] -> ""
-        | [prev, ...] -> LanguageTools.ProgramTypes.hashToString(prev)
+        Dict.get(committed, SCM.Conflicts.bindingKey(b.owner, b.modules, b.name))
+        |> Option.withDefault("")
 
       SCM.PackageOps.BranchDiffEntry
         { name = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
@@ -449,18 +458,41 @@ let draftRecord(branchId: Uuid): Record =
   recordOf(branchId, "uncommitted", Scope.Draft)
 
 
+let tip(branchId: Uuid): String =
+  (SCM.Commits.query(SCM.Commits.CommitFilter.OnBranch(branchId), 1)).commits
+  |> List.head
+  |> Option.map(fun c -> c.hash)
+  |> Option.withDefault("unknown")
+
+
 let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
+  let onBranch = scope == Scope.Branch
+  let draftIds = SCM.PackageOps.draftOpIdsFor(branchId)
+  let dirty = onBranch && Bool.not(List.isEmpty(draftIds))
+  let view =
+    if onBranch then SCM.PackageOps.DraftView.Committed else SCM.PackageOps.DraftView.WithDraft
+
+  let baseVersion = tip(if onBranch then SCM.PackageOps.branchParentOf(branchId) else branchId)
+  let version =
+    if onBranch then
+      tip(branchId)
+    else
+      "draft " + Base16.encode(Crypto.sha256(Utf8.encode(String.join(draftIds, ","))))
+
   let rows =
     match scope with
-    | Branch -> SCM.Branches.ownOpRows(branchId)
+    | Branch ->
+      let excluded = draftIds |> List.map(fun id -> (id, true)) |> Dict.fromEntries
+      SCM.Branches.ownOpRows(branchId)
+      |> List.filter(fun row -> Bool.not(Dict.containsKey(excluded, row.id)))
     | Draft -> SCM.PackageOps.draftOpRowsFor(branchId)
 
-  let retired = retiredTests(branchId, rows)
+  let retired = retiredTests(branchId, view, rows)
   let retiredNames = retired |> List.map(fun((b, _)) -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
   // by module, then name, so where dependencies don't decide the order, `diff` and `review` agree
   let entries =
     (match scope with
-     | Branch -> SCM.PackageOps.branchDiffEntries(branchId)
+     | Branch -> SCM.PackageOps.branchDiffEntriesIn(branchId, rows, view)
      | Draft -> draftEntries(branchId))
     |> List.filter(fun e -> Bool.not(List.contains(retiredNames, e.name)))
     |> List.sortBy(fun e -> (moduleOf(e.name), e.name))
@@ -468,7 +500,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
   // Treat a new name as a rename if its hash matches a removed name.
   let gone =
     match scope with
-    | Branch -> removedBindings(branchId)
+    | Branch -> removedBindings(branchId, rows)
     | Draft ->
       SCM.PackageOps.committedBindingsOn(
         branchId,
@@ -488,13 +520,45 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     |> List.map(fun e -> (e.hash, e.name))
     |> Dict.fromEntries
 
+  // The live caller list includes draft edits. For a branch with a draft, use the committed
+  // versions to find callers and tests that followed the change.
+  let committedEdges =
+    if dirty then
+      entries
+      |> List.map(fun e ->
+        SCM.Deps.query(SCM.Deps.DepQuery.Of(e.hash))
+        |> List.map(fun d -> (d.dependsOnHash, e)))
+      |> List.flatten
+      |> List.groupBy(Tuple2.first)
+      |> Dict.fromEntries
+    else
+      Dict {}
+
+  let committedUsers(hash: String): (List<String> * List<String>) =
+    let callers(h: String): List<SCM.PackageOps.BranchDiffEntry> =
+      Dict.get(committedEdges, h) |> Option.withDefault([]) |> List.map(Tuple2.second)
+
+    let collect(todo: List<String>, seen: List<String>): List<String> =
+      match todo with
+      | [] -> []
+      | [h, ...rest] when List.contains(seen, h) -> collect(rest, seen)
+      | [h, ...rest] ->
+        let (tests, code) = List.partition(callers(h), fun e -> e.kind == "test")
+        List.concat(
+          tests |> List.map(fun e -> e.name),
+          collect(List.concat(rest, List.map(code, fun e -> e.hash)), List.append(seen, h)))
+
+    let direct = callers(hash) |> List.filter(fun e -> e.kind != "test") |> List.map(fun e -> e.name)
+    (direct, collect([ hash ], []))
+
   // what uses each entry, and the tests that reach it, by full name
   let users =
     entries
     |> List.map(fun e ->
-      let (usedBy, reached) = usersOf(branchId, e.name, e.kind)
+      let (usedBy, reached) =
+        if dirty then committedUsers(e.hash) else usersOf(branchId, e.name, e.kind)
       let own = if e.kind == "test" then [ e.name ] else []
-      (e.name, (usedBy, List.unique(List.concat(own, reached)))))
+      (e.name, (usedBy, List.unique(List.concat(own, reached)) |> List.filter(fun n -> Bool.not(List.contains(retiredNames, n))))))
     |> Dict.fromEntries
 
   let testsOf = users |> Dict.map(fun(_, pair) -> Tuple2.second(pair))
@@ -505,27 +569,71 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     |> List.map(fun n -> (n, true))
     |> Dict.fromEntries
 
-  let testItems =
+  let selected =
     if Dict.isEmpty(wanted) || scope == Scope.Draft then
       []
+    else if dirty then
+      entries
+      |> List.filterMap(fun e ->
+        match locatedKind(e.name, e.kind) with
+        | Some((loc, Test)) ->
+          LanguageTools.PackageManager.Test.get(LanguageTools.ProgramTypes.Hash.Hash(e.hash))
+          |> Option.map(fun t -> LanguageTools.ProgramTypes.LocatedItem { location = loc, entity = t })
+        | _ -> None)
     else
       Packages.Test.liveTests(branchId, [], "")
       |> List.filter(fun item -> Dict.containsKey(wanted, Packages.Test.fullPath(item)))
 
-  let results = runTests(branchId, testItems)
-  // `test run` names a test in a group `Module › group › name`; the walk knows it as `Module.name`.
+  // A store-reading test could still see the draft, even when its own hash is right.
+  let testItems =
+    if dirty then
+      selected
+      |> List.filter(fun item ->
+        match LanguageTools.PackageManager.Test.placement(item.entity.hash) with
+        | Worker -> false
+        | _ -> true)
+    else
+      selected
+
+  let ran = runTests(branchId, testItems)
+  // A grouped test's displayed name differs from its path. Table rows share the test hash.
   let resultsByPath =
     testItems
     |> List.filterMap(fun item ->
-      results
-      |> List.filter(fun r ->
-        r.name == Packages.Test.shownName(item)
-        || String.startsWith(r.name, Packages.Test.shownName(item) + " › "))
-      |> (fun rs -> if List.isEmpty(rs) then None else Some((Packages.Test.fullPath(item), rs))))
+      let name = Packages.Test.shownName(item)
+      let verified =
+        if dirty then
+          match LanguageTools.PackageManager.Test.placement(item.entity.hash) with
+          | Worker -> []
+          | _ -> ran
+        else
+          ran
+
+      let rs =
+        verified
+        |> List.filter(fun r -> r.name == name || String.startsWith(r.name, name + " › "))
+        |> List.map(fun r ->
+          TestResult
+            { name = r.name
+              status = r.status
+              messages = r.messages
+              cached = r.cached
+              hash = LanguageTools.ProgramTypes.hashToString(item.entity.hash)
+              version = if r.cached then "unknown" else version })
+
+      if List.isEmpty(rs) then None else Some((Packages.Test.fullPath(item), rs)))
     |> Dict.fromEntries
 
-  let report =
-    SCM.PackageOps.typeCheckOps(SCM.Branches.ownFrontierOps(branchId) |> List.map(Tuple2.second))
+  let results = Dict.values(resultsByPath) |> List.flatten |> List.sortBy(fun r -> r.name)
+  let unavailable =
+    if onBranch then
+      Dict.keys(wanted)
+      |> List.filter(fun n -> Bool.not(Dict.containsKey(resultsByPath, n)))
+      |> List.map(fun n -> n + ": no verified result for the committed version")
+    else
+      []
+
+  let report = SCM.PackageOps.typeCheckOps(SCM.PackageOps.decodeOpRows(rows))
 
   let verdictText(v: LanguageTools.AtRestTypeChecker.Verdict): String =
     match v with
@@ -555,7 +663,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
       let was = renamedFrom(e)
       let diff =
         if was == "" then
-          let d = SourceDiff.ofEntry(branchId, e, scope)
+          let d = SourceDiff.ofEntryIn(branchId, e, scope, view)
           if SourceDiff.changed(d) then SourceDiff.hunks(d) else []
         else
           []
@@ -742,9 +850,11 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
 
       { r with grant = grant })
 
-  let onBranch = scope == Scope.Branch
   Record
     { branch = subject
+      baseVersion = baseVersion
+      version = version
+      unavailable = unavailable
       parent =
         if onBranch then
           Tuple2.second(Branch.parentOf(branchId))
@@ -758,7 +868,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
           |> List.reverse
         else
           []
-      uncommittedOps = if onBranch then SCM.PackageOps.draftOpCountFor(branchId) else 0
+      uncommittedOps = if onBranch then List.length(draftIds) else 0
       items = items
       callees = callees
       tests = results
@@ -788,7 +898,7 @@ let kindText(kind: String): String =
 /// The facts after an item's name: `fails`, `+effect http`, `was Me.Shop.total`.
 let note(item: Item): List<String> =
   let fails =
-    if item.kind == "test" && Bool.not(List.isEmpty(failing(item.tests))) then
+    if item.kind == "test" && Bool.not(List.isEmpty(failingResults(item.tests))) then
       [ "fails" ]
     else
       []
@@ -813,9 +923,9 @@ let note(item: Item): List<String> =
 
 
 /// `3 tests pass`, `1 of 3 tests fails`, or "" with none.
-let testsText(tests: List<Packages.Test.TestJson>): String =
+let testsText(tests: List<TestResult>): String =
   let n = List.length(tests)
-  match n, List.length(failing(tests)) with
+  match n, List.length(failingResults(tests)) with
   | 0, _ -> ""
   | 1, 0 -> "1 test passes"
   | _, 0 -> Text.plural(n, "test") + " pass"
@@ -860,7 +970,7 @@ let testsLine(item: Item): List<String> =
 
   match testsText(item.tests), item.testNames with
   | t, _ when item.kind == "test" && t != "" ->
-    if List.isEmpty(failing(item.tests)) then [ "passes" ] else []
+    if List.isEmpty(failingResults(item.tests)) then [ "passes" ] else []
   | "", [] ->
     if item.kind == "fn" || item.kind == "value" then
       [ "no test reaches it" ]
@@ -869,7 +979,7 @@ let testsLine(item: Item): List<String> =
   | "", names ->
     [ $"{Text.plural(List.length(names), "test")}, not run: {capped(names, testsShown)}" ]
   | t, _ ->
-    if List.isEmpty(failing(item.tests)) then
+    if List.isEmpty(failingResults(item.tests)) then
       [ t + ": " + capped(passed, testsShown) ]
     else
       [ t ]
@@ -898,7 +1008,7 @@ let verdict(r: Record): String =
     |> List.filter(fun i -> i.risk == "high")
     |> List.length
 
-  let bad = List.length(failing(r.tests))
+  let bad = List.length(failingResults(r.tests))
   let parts =
     List.flatten(
       [ [ if List.isEmpty(changes) then "no changes" else String.join(changes, ", ") ]
@@ -912,6 +1022,7 @@ let verdict(r: Record): String =
           "+effect " + e.effect + (if e.grant == "missing" then " not granted" else ""))
 
         if r.typeCheck == "failed" then [ "type errors" ] else []
+        nonZero(List.length(r.unavailable), "unverified")
         nonZero(high, "high risk")
         nonZero(List.length(r.conflicts), "conflicts") ])
 
@@ -1000,6 +1111,13 @@ let said(verdicts: List<SCM.Reviews.Verdict>, item: Item): List<String> =
     |> List.map(fun v -> line(v, true)))
 
 
+let testVersion(t: TestResult): String =
+  let at =
+    if t.cached then "cached pass, original commit unknown" else "ran on " + String.first(t.version, 12)
+
+  $"{t.name} @ {String.first(t.hash, 12)}: {at}"
+
+
 /// The review as one tree, the page in every medium: the terminal prints it, `review html` writes it
 /// with a print stylesheet.
 let page(r: Record, fields: Fields): Cli.UI.Node.Node<'msg> =
@@ -1075,7 +1193,7 @@ let page(r: Record, fields: Fields): Cli.UI.Node.Node<'msg> =
 
   let details(item: Item, folded: List<String>, seen: List<String>): List<Cli.UI.Node.Node<'msg>> =
     let fails =
-      failing(item.tests)
+      failingResults(item.tests)
       |> List.map(fun t ->
         List.prepend(
           t.messages |> List.map(fun m -> text("      " + m)),
@@ -1129,6 +1247,9 @@ let page(r: Record, fields: Fields): Cli.UI.Node.Node<'msg> =
   Cli.UI.Node.column(
     List.flatten(
       [ [ Cli.UI.Node.bold($"review {r.branch} vs {r.parent}") ]
+        [ text($"  {String.first(r.version, 12)} vs {String.first(r.baseVersion, 12)}") ]
+        r.tests |> List.map(fun t -> text("  " + testVersion(t)))
+        r.unavailable |> List.map(fun msg -> text("  " + msg))
         r.commits |> List.map(fun m -> text("  " + m))
         uncommitted
         body
@@ -1159,7 +1280,7 @@ let html(r: Record): String =
 
 /// A review with failing tests or type errors exits 1, as `merge` would refuse it.
 let blocks(r: Record): Bool =
-  Bool.not(List.isEmpty(failing(r.tests))) || r.typeCheck == "failed"
+  Bool.not(List.isEmpty(failingResults(r.tests))) || r.typeCheck == "failed" || Bool.not(List.isEmpty(r.unavailable))
 
 
 /// `dark review [<branch>] [--json]`, `dark review html [<branch>]`, `dark review walk [<branch>]`
@@ -1173,7 +1294,7 @@ let execute(state: AppState, args: List<String>): AppState =
         printLine(html(r))
         state
       | output ->
-        if List.isEmpty(r.items) then printLine(verdict(r)) else printRecord(r, output)
+        printRecord(r, output)
         state
 
     if blocks(r) then { answered with exitCode = 1 } else answered

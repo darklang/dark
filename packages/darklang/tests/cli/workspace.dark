@@ -5043,8 +5043,10 @@ test workspaceReviewListsTheReviewRecord =
         reasons = [] }
 
   let failed =
-    Packages.Test.TestJson
+    Cli.Review.TestResult
       { name = "Me.Bill.Tests.adds"
+        hash = "test"
+        version = "abc"
         status = "failed"
         messages = []
         cached = false }
@@ -5053,6 +5055,9 @@ test workspaceReviewListsTheReviewRecord =
   let r =
     Cli.Review.Record
       { branch = "uncommitted"
+        version = "abc"
+        baseVersion = "def"
+        unavailable = []
         parent = "main"
         commits = []
         uncommittedOps = 0

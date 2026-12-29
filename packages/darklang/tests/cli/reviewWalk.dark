@@ -31,6 +31,9 @@ let item(
 let record(items: List<Cli.Review.Item>): Cli.Review.Record =
   Cli.Review.Record
     { branch = "fx"
+      version = "abc"
+      baseVersion = "def"
+      unavailable = []
       parent = "main"
       commits = []
       uncommittedOps = 0

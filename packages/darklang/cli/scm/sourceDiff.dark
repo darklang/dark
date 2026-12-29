@@ -41,12 +41,22 @@ let ofEntry(
   e: SCM.PackageOps.BranchDiffEntry,
   scope: Review.Scope)
   : List<Diff.DiffLine> =
+  ofEntryIn(branchId, e, scope, SCM.PackageOps.DraftView.WithDraft)
+
+
+/// Like <fn ofEntry>, with <param view> deciding whether the docs include draft edits.
+let ofEntryIn(
+  branchId: Uuid,
+  e: SCM.PackageOps.BranchDiffEntry,
+  scope: Review.Scope,
+  view: SCM.PackageOps.DraftView)
+  : List<Diff.DiffLine> =
   match LanguageTools.ProgramTypes.ItemLocation.ofNamePath(String.split(e.name, ".")) with
   | None -> []
   | Some(at) ->
     let (base, baseView) =
       match scope with
-      | Branch -> (SCM.PackageOps.branchParentOf(branchId), SCM.PackageOps.DraftView.WithDraft)
+      | Branch -> (SCM.PackageOps.branchParentOf(branchId), view)
       | Draft -> (branchId, SCM.PackageOps.DraftView.Committed)
 
     let before =
@@ -60,7 +70,7 @@ let ofEntry(
       e.kind,
       at,
       before,
-      (e.hash, docOf(branchId, e.kind, at, SCM.PackageOps.DraftView.WithDraft)))
+      (e.hash, docOf(branchId, e.kind, at, view)))
 
 
 /// Whether any line was added or removed; same source with a new hash has none.

@@ -101,7 +101,7 @@ let verdictOfName(s: State, name: String): Option<String> =
 let isMechanical(c: Card): Bool =
   (c.item.change == "renamed" || c.item.change == "followed")
   && c.item.risk == "low"
-  && List.isEmpty(failing(c.item.tests))
+  && List.isEmpty(failingResults(c.item.tests))
   && c.item.typeCheck != "failed"
 
 
@@ -408,7 +408,7 @@ let cardRows(s: State, c: Card): List<String> =
     | lines -> [ label("tests") + String.join(lines, "; ") ]
 
   let failures =
-    failing(item.tests)
+    failingResults(item.tests)
     |> List.map(fun t ->
       List.prepend(
         t.messages |> List.map(fun m -> "          " + m),
@@ -464,6 +464,8 @@ let cardRows(s: State, c: Card): List<String> =
         c.signature |> List.map(fun l -> "    " + Cli.UI.Colors.keyword(l))
 
       tests
+      item.tests |> List.map(testVersion)
+      s.record.unavailable
       failures
       calls
       usedBy
@@ -601,7 +603,8 @@ let view(s: State, size: Cli.Tui.Size): Cli.Tui.View =
       | Some(Mechanical(cards)) -> mechanicalRows(s, cards)
       | None -> summaryRows(s)
 
-  let head = List.flatten([ [ top ], uncommitted, [ "" ] ])
+  let versions = $"  {String.first(s.record.version, 12)} vs {String.first(s.record.baseVersion, 12)}"
+  let head = List.flatten([ [ top, versions ], uncommitted, [ "" ] ])
   let room = max(0, size.height - List.length(head) - 2)
   let rows =
     List.flatten(

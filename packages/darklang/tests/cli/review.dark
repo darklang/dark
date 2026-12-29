@@ -424,3 +424,40 @@ test other = (1 + 1) |> Test.equal(2)""")
       Instance.says(draft, "5000 >= 5000", "the original assertion")
       Instance.doesNotSay(restored, "test retired", "undo cancels the retirement")
       Instance.says(branch, "replacement: Me.Shop.other", "the declared replacement") ]))
+
+
+test reviewIgnoresDraftPasses = Instance.withProcess(fun i ->
+  let path = Instance.home(i) + "/cutoff.dark"
+  let _ = Instance.ran(i, [ "switch", "-c", "cutoff" ])
+  let _ =
+    Cli.File.writeAtomic(
+      path,
+      """let free(cents: Int64): Bool = cents > 5000
+test boundary = free(5000) |> Test.equal(true)
+test small = free(4999) |> Test.equal(true)""")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Shop" ])
+  let _ = Instance.ran(i, [ "commit", "cutoff", "-y" ])
+  let (before, original) = Instance.ran(i, [ "review", "cutoff", "--plain" ])
+  let _ =
+    Cli.File.writeAtomic(
+      path,
+      """test boundary = free(5000) |> Test.equal(false)
+test small = free(4999) |> Test.equal(false)
+test draftOnly = true |> Test.equal(true)""")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Shop" ])
+  let (after, out) = Instance.ran(i, [ "review", "cutoff", "--plain" ])
+  let draft = Instance.said(i, [ "review", "--plain" ])
+  Test.all(
+    [ Instance.exitedWith(before, 1, "both tests failed on commit")
+      Instance.exitedWith(after, 1, "a draft cannot turn failures into passes")
+      Instance.says(original, "2 tests: 0 passed, 2 failed", "initial results")
+      Instance.says(out, "2 tests: 0 passed, 2 failed", "committed results")
+      Instance.says(out, "Me.Shop.boundary @", "test version")
+      Instance.says(out, "ran on ", "reviewed commit")
+      Instance.doesNotSay(out, "draftOnly", "no new draft tests")
+      Instance.doesNotSay(out, "Test.equal(false)", "no draft assertion")
+      Instance.says(draft, "Test.equal(false)", "draft has its own diff") ]))

@@ -97,11 +97,37 @@ let changedAgainst(
       Bool.not(sameVersion(b) && namesAt(aboveNames, b) == namesAt(underNames, b)))
 
 
+/// Bindings at the same layer as the docs and reference names being compared.
+let bindingsIn(
+  branchId: Uuid,
+  locations: List<LanguageTools.ProgramTypes.ItemLocation>,
+  view: DraftView)
+  : Dict<String, Conflicts.Binding> =
+  match view with
+  | WithDraft -> liveBindingsFor(branchId, locations)
+  | Committed ->
+    let keys = locations |> List.map(fun l -> (l.owner, String.join(l.modules, "."), l.name))
+    committedBindingsOn(branchId, keys)
+    |> List.map(fun b -> (Conflicts.bindingKey(b.owner, b.modules, b.name), b))
+    |> Dict.fromEntries
+
+
 /// The names <param rows> re-document while keeping their version: an `UpdateDoc` binds no new hash,
 /// so a list of changed bindings misses it. Each against its doc in <param baseView> of <param base>,
 /// and left out when <param entries> already has it.
 let docEdits(
   branchId: Uuid,
+  rows: List<OpRow>,
+  base: Uuid,
+  baseView: DraftView,
+  entries: List<BranchDiffEntry>)
+  : List<BranchDiffEntry> =
+  docEditsIn(branchId, DraftView.WithDraft, rows, base, baseView, entries)
+
+
+let docEditsIn(
+  branchId: Uuid,
+  view: DraftView,
   rows: List<OpRow>,
   base: Uuid,
   baseView: DraftView,
@@ -120,11 +146,11 @@ let docEdits(
       | Some(UpdateDoc(at, WholeItem, _, _, _)) -> Some(at)
       | _ -> None)
     |> List.unique
-    |> List.filter(fun at -> whole(Docs.at(branchId, at)) != before(at))
+    |> List.filter(fun at -> whole(Docs.inView(branchId, at, view)) != before(at))
     |> List.filterMap(LanguageTools.ProgramTypes.PackageLocation.itemLocation)
 
   let listed = entries |> List.map(fun e -> e.name)
-  let live = liveBindingsFor(branchId, edited)
+  let live = bindingsIn(branchId, edited, view)
   edited
   |> List.filterMap(fun loc ->
     Dict.get(live, Conflicts.bindingKey(loc.owner, String.join(loc.modules, "."), loc.name)))
@@ -146,25 +172,22 @@ let docEdits(
 /// Returns a record rather than rendered lines: both renderers below read it, so the human and the JSON
 /// caller cannot be told different things.
 let branchDiffEntries(branchId: Uuid): List<BranchDiffEntry> =
-  // Include reference-only edits, then resolve their actual live bindings.
-  let candidates =
-    draftEntriesFromOpRows(Branches.ownOpRows(branchId)) |> List.filterMap(fun word -> word.binding)
+  branchDiffEntriesIn(branchId, Branches.ownOpRows(branchId), DraftView.WithDraft)
 
+
+let branchDiffEntriesIn(
+  branchId: Uuid,
+  rows: List<OpRow>,
+  view: DraftView)
+  : List<BranchDiffEntry> =
+  // Include reference-only edits, then resolve their bindings in the requested view.
+  let candidates = draftEntriesFromOpRows(rows) |> List.filterMap(fun word -> word.binding)
   let locations = candidates |> List.map(fun b -> Deps.locationOf(b.owner, b.modules, b.name))
-  let live = liveBindingsFor(branchId, locations)
-  let branchBinds =
-    candidates
-    |> List.filterMap(fun b -> Dict.get(live, Conflicts.bindingKey(b.owner, b.modules, b.name)))
-
-  let names = Branches.touchedNames(branchId)
+  let branchBinds = bindingsIn(branchId, locations, view) |> Dict.values
   let parent = branchParentOf(branchId)
-  let parentByKey = hashesByKey(parentBindings(parent, names))
+  let parentByKey = bindingsIn(parent, locations, view) |> Dict.values |> hashesByKey
   let entries =
-    changedAgainst(
-      branchBinds,
-      parentByKey,
-      (branchId, DraftView.WithDraft),
-      (parent, DraftView.WithDraft))
+    changedAgainst(branchBinds, parentByKey, (branchId, view), (parent, view))
     |> List.map(fun b ->
       let parentHash =
         Dict.get(parentByKey, Conflicts.bindingKey(b.owner, b.modules, b.name))
@@ -180,7 +203,7 @@ let branchDiffEntries(branchId: Uuid): List<BranchDiffEntry> =
 
   List.concat(
     entries,
-    docEdits(branchId, Branches.ownOpRows(branchId), parent, DraftView.WithDraft, entries))
+    docEditsIn(branchId, view, rows, parent, view, entries))
   // new first, then changed, each alphabetical
   |> List.sortBy(fun e ->
     let rank = if e.change == "new" then 0 else 1
