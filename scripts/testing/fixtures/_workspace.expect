@@ -66,15 +66,19 @@ want "sgate-open" "the branches tab lists the fixture's open branch"
 noRuntimeError
 close; wait
 
-# Review starts on the conflict. Down moves to the first change in the draft.
+# Review starts on the conflict. Down selects the module, then its first change.
 # Ctrl+C closes review, then interrupts the workspace.
 spawn $exe
 want "palette" "the workspace for review"
 press "\x12"
 want "Uncommitted" "review lists the draft"
-want "keep theirs" "review opens on the recorded conflict"
+want "two versions" "review opens on the recorded conflict"
 press "\033\[B"
-want "looks good" "Down selects the first uncommitted change"
+want {0 / [0-9]+ reviewed} "Down opens the draft module summary"
+press "\033\[B"
+want "SGate.T.base" "Down selects the first uncommitted change"
+want "222" "the diff shows the old value"
+want "111" "the diff shows the new value"
 noRuntimeError
 press "\x03"
 set timeout 3

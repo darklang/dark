@@ -42,6 +42,60 @@ let onBranchButton(state: State, ev: Cli.Stdin.Mouse.Event, width: Int64): Bool 
   && ev.column <= String.displayWidth(uxBranchLabel(state, width))
 
 
+/// Align review shortcuts with the detail text as the divider moves.
+let hintRegion(state: State, footer: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let w = state.workspace
+  if state.ux != Ux.Workspace || Option.isNone(w.review) || reviewStacked(footer) then
+    footer
+  else
+    match workspaceKeyTarget(state) with
+    | InWorkspace when !w.searching && Option.isNone(w.edit) && state.prompt.confirm == "" ->
+      let detail = reviewDetailRegion(footer, reviewListCols(state, footer), 0)
+      // Allow for the detail pane's extra column of left padding.
+      { footer with left = detail.left + 1, cols = detail.cols }
+    | _ -> footer
+
+
+/// Use the same footer layout for drawing and detecting clicks.
+let renderFooter(state: State, r: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let area = hintRegion(state, r)
+  let h = Frame.fitFormatted(footerHints(state, area.cols), area.cols)
+  let (toastPlain, style) =
+    if state.message != "" then
+      match state.messageKind with
+      | Succeeded -> (" ✓ " + state.message + " ", Cli.UI.Colors.greenBg + Cli.UI.Colors.black)
+      | Refused | Failed ->
+        (" ✗ " + state.message + " ", Cli.UI.Colors.pinkBg + Cli.UI.Colors.black)
+    else
+      match state.testRun with
+      | Some(run) when run.ticks > 0 ->
+        let progress = testRunText(run, DateTime.__monotonicMilliseconds())
+        (" " + progress + " ", Cli.UI.Colors.cyan)
+      | _ -> ("", "")
+
+  let toastWidth = String.displayWidth(toastPlain)
+  let toast =
+    if toastPlain == "" then
+      []
+    else
+      let colored = Cli.UI.Colors.colorize(style, toastPlain)
+      Cli.UI.Layout.at(r, 0, max(0, r.cols - toastWidth - 1), colored)
+
+  // Leave a gap between the shortcuts and the status message.
+  let hintRoom = if toastPlain == "" then area.cols else max(0, area.cols - toastWidth - 8)
+
+  // Mark a clipped shortcut so it doesn't look like a different key.
+  let shownHints =
+    if hintRoom == 0 then
+      ""
+    else if Cli.Tui.Text.styledWidth(h) <= hintRoom then
+      h
+    else
+      Cli.Tui.Text.clipToWidth(h, max(0, hintRoom - 2)) + Cli.UI.Colors.dimText("…")
+
+  List.flatten([ Frame.renderKeyHints(area, shownHints), toast ])
+
+
 let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
   // Clamp to sane minimums - mid-resize the terminal reports 0/tiny sizes; without this the region math
   // goes negative and the whole view crashes back to the prompt. A safe default renders one off frame; the
@@ -137,42 +191,7 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
     | Some(dialog) when state.ux == Ux.Workspace -> List.concat(content, renderDialog(dialog, r))
     | _ -> List.concat(content, renderPalette(state, r)))
 
-  let hints = Cli.UI.Layout.fixedSize(1, fun r ->
-    let h = Frame.fitFormatted(footerHints(state, r.cols), r.cols)
-    let (toastPlain, style) =
-      if state.message != "" then
-        match state.messageKind with
-        | Succeeded -> (" ✓ " + state.message + " ", Cli.UI.Colors.greenBg + Cli.UI.Colors.black)
-        | Refused | Failed ->
-          (" ✗ " + state.message + " ", Cli.UI.Colors.pinkBg + Cli.UI.Colors.black)
-      else
-        match state.testRun with
-        | Some(run) when run.ticks > 0 ->
-          let progress = testRunText(run, DateTime.__monotonicMilliseconds())
-          (" " + progress + " ", Cli.UI.Colors.cyan)
-        | _ -> ("", "")
-
-    let toastWidth = String.displayWidth(toastPlain)
-    let toast =
-      if toastPlain == "" then
-        []
-      else
-        let colored = Cli.UI.Colors.colorize(style, toastPlain)
-        Cli.UI.Layout.at(r, 0, max(0, r.cols - toastWidth - 1), colored)
-
-    // Leave a gap between the shortcuts and the status message.
-    let hintRoom = if toastPlain == "" then r.cols else max(0, r.cols - toastWidth - 8)
-
-    // An ellipsis where the row was cut, so a hint list that lost its tail reads as truncated rather than
-    // as a key whose name happens to end mid-word.
-    let shownHints =
-      if Cli.Tui.Text.styledWidth(h) <= hintRoom then
-        h
-      else
-        Cli.Tui.Text.clipToWidth(h, max(0, hintRoom - 2)) + Cli.UI.Colors.dimText("…")
-
-    List.flatten([ Frame.renderKeyHints(r, shownHints), toast ]))
-
+  let hints = Cli.UI.Layout.fixedSize(1, fun r -> renderFooter(state, r))
   Cli.UI.Layout.vstack(screen, [ context, body, hints ])
 
 

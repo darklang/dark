@@ -349,13 +349,7 @@ let commitPageLines(view: CommitView): List<PanelLine> =
     |> Option.andThen(fun i -> List.getAt(page.picks, i))
     |> Option.map(Tuple2.first)
 
-  page.lines
-  |> List.indexedMap(fun(i, line) ->
-    if at == Some(i) then
-      // Each selectable row starts with a two-column gutter.
-      { line with text = selectionGutter(line.text, Cli.UI.Focus.Focused) }
-    else
-      line)
+  panePickedLines(page.lines, at)
 
 
 /// The commit in the details pane, in History or in review.
@@ -413,13 +407,6 @@ let commitScrolled(state: State, by: Int64): State =
     withCommit(state, view, scroll)
 
 
-/// The scroll offset counts wrapped screen rows in both views.
-let commitLineStart(page: CommitPage, cols: Int64, line: Int64): Int64 =
-  page.lines
-  |> List.take(line)
-  |> List.fold(0, fun(sum, l) -> sum + List.length(panelLineRows("commit", cols, l)))
-
-
 /// Select row <param at> and scroll just enough to bring it into view.
 let commitPicked(state: State, view: CommitView, at: Int64): State =
   let page = commitPage(view)
@@ -427,18 +414,7 @@ let commitPicked(state: State, view: CommitView, at: Int64): State =
   | None -> state
   | Some((line, _)) ->
     let pane = paneBody(commitPane(state))
-    let above = commitLineStart(page, pane.cols, line)
-    let was = commitScroll(state)
-    let scroll =
-      if at == 0 && above < pane.rows then
-        0
-      else if above < was then
-        above
-      else if above >= was + pane.rows then
-        above - pane.rows + 1
-      else
-        was
-
+    let scroll = panePickScroll("commit", page.lines, pane, line, at, commitScroll(state))
     let pages = List.prepend(List.drop(view.pages, 1), { page with picked = Some(at) })
     withCommit(state, { view with pages = pages }, scroll)
 
@@ -497,7 +473,7 @@ let commitKey(state: State, key: Cli.Stdin.Key.Key): Option<State> =
       let hidden =
         match List.getAt(page.picks, at) with
         | Some((line, _)) ->
-          commitLineStart(page, (commitPane(state)).cols, line) < commitScroll(state)
+          paneLineStart("commit", page.lines, (commitPane(state)).cols, line) < commitScroll(state)
         | None -> true
 
       if hidden || at == 0 then
@@ -509,7 +485,7 @@ let commitKey(state: State, key: Cli.Stdin.Key.Key): Option<State> =
       | Some((line, ref)) ->
         // Scrolling can leave the selection off screen. Show it before opening it.
         let pane = paneBody(commitPane(state))
-        let start = commitLineStart(page, pane.cols, line)
+        let start = paneLineStart("commit", page.lines, pane.cols, line)
         let scroll = commitScroll(state)
         if start < scroll || start >= scroll + pane.rows then
           Some(commitPicked(state, view, at))

@@ -152,9 +152,13 @@ type Record =
     verdicts: List<SCM.Reviews.Verdict> }
 
 
+let modulePath(name: String): List<String> =
+  List.dropLast(String.split(name, "."))
+
+
 /// The module part of a dotted name: `Me.Shop.total` -> `Me.Shop`.
 let moduleOf(name: String): String =
-  match List.dropLast(String.split(name, ".")) with
+  match modulePath(name) with
   | [] -> name
   | parts -> String.join(parts, ".")
 
@@ -988,7 +992,18 @@ let riskLine(item: Item): List<Cli.UI.Node.Node<'msg>> =
   | _ -> []
 
 
-/// The versions being compared, any draft edits left out and any missing test results.
+/// Report the number of excluded edits and any unavailable review information.
+let scopeWarnings(r: Record): List<String> =
+  let excluded =
+    if r.uncommittedOps > 0 then
+      [ $"{Text.plural(r.uncommittedOps, "uncommitted op")} excluded. A merge refuses them." ]
+    else
+      []
+
+  List.concat(excluded, r.unavailable)
+
+
+/// Show the version comparison once at the top of the report.
 let scopeLines(r: Record): List<String> =
   let version =
     if String.startsWith(r.version, "draft ") then
@@ -996,13 +1011,7 @@ let scopeLines(r: Record): List<String> =
     else
       String.first(r.version, 12)
 
-  let excluded =
-    if r.uncommittedOps > 0 then
-      [ $"{Text.plural(r.uncommittedOps, "uncommitted op")} excluded. A merge refuses them." ]
-    else
-      []
-
-  List.flatten([ [ $"{version} vs {String.first(r.baseVersion, 12)}" ], excluded, r.unavailable ])
+  List.prepend(scopeWarnings(r), $"{version} vs {String.first(r.baseVersion, 12)}")
 
 
 /// <param names>, the first <param shown> of them, then how many more.

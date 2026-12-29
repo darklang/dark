@@ -154,6 +154,9 @@ type Peek =
     /// Item kind or page category used to identify the tab.
     kind: String
 
+    /// Rows below the title that stay visible as the body scrolls.
+    pinnedRows: List<String>
+
     lines: List<PanelLine>
 
     /// Sections expanded in this tab.
@@ -183,6 +186,7 @@ let newPage(modules: List<String>, name: String, kind: String, lines: List<Panel
     { modules = modules
       name = name
       kind = kind
+      pinnedRows = []
       lines = lines
       expandedReferences = []
       find = None
@@ -552,6 +556,8 @@ type ReviewGroup =
 type ReviewChange =
   { name: String
 
+    uses: List<String>
+
     group: ReviewGroup
 
     /// Item kind reported by `dark review`.
@@ -559,6 +565,14 @@ type ReviewChange =
 
     /// Change type reported by `dark review`.
     change: String
+
+    /// The risk level and reasons from the review record, separate from the source diff.
+    risk: String
+
+    reasons: List<String>
+
+    /// Newly reached effects that still need a grant.
+    missingGrants: List<String>
 
     /// Previous name for a rename, or an empty string otherwise.
     was: String
@@ -601,8 +615,18 @@ type ReviewAsk =
   | Keys
 
 
-/// Cursor position when a conflict or commit is selected.
+/// Review rows that don't select a change directly.
 type ReviewOther =
+  | OnModule(List<String>)
+
+  /// Identify a shared or recursive link by its parent and target.
+  | OnReference(ReviewItemKey, ReviewItemKey)
+
+  /// An empty path selects the Followed heading.
+  | OnFollowedModule(List<String>)
+
+  | OnFollowed(ReviewItemKey)
+
   /// An unresolved conflict above the changes.
   | OnConflict(Int64)
 
@@ -610,10 +634,32 @@ type ReviewOther =
   | OnCommit(Int64)
 
 
-/// The item a review row selects, independent of headings and folded tests.
+/// The selected row in the review tree.
 type ReviewSpot =
   | OnChange(Int64)
   | OnOther(ReviewOther)
+
+
+/// Several rows can point to one change. Only its main row has a review mark.
+type ReviewDependencyRow =
+  { spot: ReviewSpot
+
+    at: Int64
+
+    /// Ancestors in the tree, starting with the immediate parent.
+    parents: List<ReviewItemKey>
+
+    label: String
+
+    hasCode: Bool
+
+    /// Indices of changed tests under this row. Other affected tests appear in the details.
+    tests: List<Int64> }
+
+
+type ReviewGrouping =
+  | ByModule
+  | ByDependency(List<ReviewDependencyRow>)
 
 
 type ReviewFilter =
@@ -644,11 +690,38 @@ type ReviewFailureView =
   | Inspect(ReviewInspection)
 
 
+type ReviewModuleView =
+  | Summary
+  | Diff
+  | Tests
+
+
+/// Going back restores the selection, scroll position and folds. Marks and results stay current.
+type ReviewReturn =
+  { other: Option<ReviewOther>
+    change: Option<ReviewItemKey>
+    moduleView: ReviewModuleView
+    detailPick: Option<Int64>
+    scroll: Int64
+    foldedModules: List<List<String>>
+    foldedFollowed: List<List<String>>
+    collapsed: List<ReviewItemKey>
+    foldedDependencies: List<ReviewItemKey>
+    expandedDependencyTests: List<ReviewItemKey> }
+
+
 type ReviewMode =
   { /// The draft currently shown. A later save invalidates discard.
     draftIds: List<String>
 
     changes: List<ReviewChange>
+
+    grouping: ReviewGrouping
+
+    /// In dependency view, code and tests fold independently.
+    foldedDependencies: List<ReviewItemKey>
+
+    expandedDependencyTests: List<ReviewItemKey>
 
     filter: ReviewFilter
 
@@ -658,7 +731,24 @@ type ReviewMode =
     /// Inspect failures without moving the selected change.
     failureView: ReviewFailureView
 
-    /// Changes whose nested tests are collapsed.
+    /// Index of the selected link or action. None means the tree has focus.
+    detailPick: Option<Int64>
+
+    /// The detail pane can show a summary, a module diff or a list of affected tests.
+    moduleView: ReviewModuleView
+
+    /// Pages to return to with Esc, most recent first.
+    back: List<ReviewReturn>
+
+    /// Modules folded in the review tree.
+    foldedModules: List<List<String>>
+
+    /// Low-risk dependency updates grouped with the edits that caused them.
+    followed: List<Review.Item>
+
+    foldedFollowed: List<List<String>>
+
+    /// Changes with hidden tests in module view.
     collapsed: List<ReviewItemKey>
 
     /// Index of the most recently selected change, even while viewing a conflict or commit.
@@ -670,10 +760,10 @@ type ReviewMode =
     /// Recent commits below the changes.
     commits: List<BodyItem>
 
-    /// The selected conflict or commit, if any.
+    /// When this is None, the cursor is on the change at the saved index, if one exists.
     other: Option<ReviewOther>
 
-    /// Details loaded when the cursor moves to a conflict.
+    /// Conflict details or source for an automatic update, loaded on selection.
     otherLines: List<String>
 
     /// The selected commit and its navigation history.
@@ -964,7 +1054,7 @@ type WorkspaceState =
     /// Command palette state while open.
     palette: Option<Palette>
 
-    /// An existing item being edited in place of the prompt (`workspace-edit.dark`).
+    /// An existing item being edited in place of the prompt (`authoring/edit.dark`).
     edit: Option<EditSession>
 
     /// ID of the latest trace offered below a prompt result, or "" if none is available.
@@ -973,7 +1063,7 @@ type WorkspaceState =
     /// The run supplying values for the current function page, if any.
     valuesFrom: Option<RunValues>
 
-    /// The fill-in form that is open over the prompt, if one is (`workspace-form.dark`).
+    /// The fill-in form that is open over the prompt, if one is (`authoring/form.dark`).
     form: Option<DeclarationForm>
 
     /// Default module for unqualified names in forms. An empty string means `Me`.
@@ -1001,7 +1091,7 @@ type WorkspaceState =
     next: Option<NextStep> }
 
 
-/// One recorded run, as its row on a function's page (`runs.dark`).
+/// One recorded run, as its row on a function's page (`traces/runs.dark`).
 type RunRow =
   { /// The trace's id.
     id: String

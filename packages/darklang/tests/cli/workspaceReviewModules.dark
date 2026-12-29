@@ -1,0 +1,1313 @@
+/// Reviewing a whole module, browsing its changes and opening submodules.
+module Darklang.Cli.Tests.Workspace
+
+/// Only tests that cover a single change appear under it. Folding them keeps them in the review.
+test reviewGroupsAndDivider =
+  let change(
+    name: String,
+    kind: String,
+    tests: List<String>)
+    : Cli.Workspace.ReviewChange =
+    { reviewEditOf(name, tests) with
+        kind = kind
+        change = "new"
+        isNew = true
+        diff = [ name ]
+        diffText = name }
+
+  let unique = "Me.Shop.Tests.totalDropsFractionalCents"
+  let shared = "Me.Shop.Tests.receipt"
+  let changes =
+    Cli.Workspace.reviewGrouped(
+      [ change("Me.Shop.total", "fn", [ unique, shared ])
+        change("Me.Shop.Format.money", "fn", [ shared ])
+        change(shared, "test", [ shared ])
+        change(unique, "test", [ unique ])
+        change("Me.Shop.Tests.other", "test", []) ])
+
+  let mode = reviewModeOf(changes)
+  let opened = reviewOpenWith(mode)
+  let left = Cli.Stdin.Key.Key.LeftArrow
+  let right = Cli.Stdin.Key.Key.RightArrow
+  let folded = Cli.Workspace.reviewGroupKey(opened, mode, left)
+  let closed = currentReview(folded)
+  let heading = reviewPressed(folded, Cli.Stdin.Key.Key.DownArrow, None)
+  let down = reviewPressed(heading, Cli.Stdin.Key.Key.DownArrow, None)
+  let size = Cli.Tui.Size { width = 200, height = 24 }
+  let clicked = clickText(folded, size, "money", 1)
+  let marked = Cli.Workspace.reviewMarked(folded, closed)
+  let expanded = Cli.Workspace.reviewGroupKey(folded, closed, right)
+  let child = Cli.Workspace.reviewStepped(expanded, currentReview(expanded), 1)
+  let parent = Cli.Workspace.reviewGroupKey(child, currentReview(child), left)
+  let press = paneMouse(opened, Cli.Stdin.Mouse.Button.Left, 45)
+  let drag = paneMouse(press, Cli.Stdin.Mouse.Button.Drag, 70)
+  let done = paneMouse(drag, Cli.Stdin.Mouse.Button.Release, 71)
+  let region =
+    Cli.Workspace.screenRegion(Cli.Tui.Size { width = 200, height = 24 })
+
+  let narrow = { region with cols = 90 }
+  let stacked = { region with cols = 80 }
+  let rows =
+    Cli.Workspace.reviewListRows(
+      done,
+      mode,
+      Cli.Workspace.reviewListCols(done, region))
+    |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+    |> String.join("\n")
+
+  Test.all(
+    [ List.map(changes, fun c -> c.name)
+      |> Test.equal(
+        [ "Me.Shop.total"
+          unique
+          "Me.Shop.Format.money"
+          shared
+          "Me.Shop.Tests.other" ])
+
+      String.contains(rows, "○ + ƒ total") |> Test.equal(true)
+
+      String.contains(rows, "▾ @ Format") |> Test.equal(true)
+
+      String.contains(rows, unique) |> Test.equal(false)
+
+      String.contains(rows, "Other tests") |> Test.equal(false)
+
+      List.length(Cli.Workspace.reviewVisible(closed)) |> Test.equal(4)
+
+      (currentReview(down)).at |> Test.equal(2)
+
+      clicked.workspace.review |> Test.equal(down.workspace.review)
+
+      (currentReview(child)).at |> Test.equal(1)
+
+      (currentReview(parent)).at |> Test.equal(0)
+
+      (currentReview(marked)).at |> Test.equal(1)
+
+      (currentReview(marked)).collapsed |> Test.equal([])
+
+      Cli.Workspace.reviewPicks(marked, currentReview(marked))
+      |> Test.equal([ "Me.Shop.total" ])
+
+      press.resizing |> Test.equal(Some((Cli.Workspace.Divider.ReviewEdge, 0)))
+
+      (currentReview(done)).at |> Test.equal(0)
+
+      done.resizing |> Test.equal(None)
+
+      done.workspace.treeCols |> Test.equal(None)
+
+      done.workspace.panelCols |> Test.equal(None)
+
+      Cli.Workspace.reviewListCols(done, region) |> Test.equal(70)
+
+      Cli.Workspace.reviewListCols(done, narrow) |> Test.equal(50)
+
+      Cli.Workspace.reviewListCols(done, stacked) |> Test.equal(79)
+
+      Cli.Workspace.dividers(done, stacked) |> Test.equal([])
+
+      Cli.Workspace.reviewListCols(
+        Cli.Workspace.borderNudgedIn(done, region, 4),
+        region)
+      |> Test.equal(74) ])
+
+
+/// The input can mix modules. Arrow keys, marks and clicks should follow the displayed order.
+test reviewGroupsInterleavedModules =
+  let unique = "Me.Shop.Tests.discount"
+  let shared = "Me.Shop.Tests.checkout"
+  let price = reviewEditOf("Me.Shop.Price.base", [ unique, shared ])
+  let order = reviewEditOf("Me.Shop.Order.total", [ shared ])
+  let fee = reviewEditOf("Me.Shop.Price.fee", [])
+  let helper = reviewEditOf("Me.Shop.Tests.cart", [])
+  let check(name: String): Cli.Workspace.ReviewChange =
+    { reviewEditOf(name, [ name ]) with kind = "test" }
+
+  let changes =
+    Cli.Workspace.reviewGrouped(
+      [ price, order, check(unique), fee, check(shared), helper ])
+
+  let mode = reviewModeOf(changes)
+  let headings(m: Cli.Workspace.ReviewMode): List<String> =
+    Cli.Workspace.reviewListRows(reviewOpenWith(m), m, 45)
+    |> List.filterMap(fun((line, target)) ->
+      match target with
+      | Item(OnOther(OnModule(_)), _, _) ->
+        Some(String.trim(Cli.Tui.Text.stripSgr(line)))
+      | _ -> None)
+
+  let onlyTests = reviewModeOf([ check(shared) ])
+  let filtered = { onlyTests with filter = Cli.Workspace.ReviewFilter.CodeOnly }
+  Test.all(
+    [ List.map(changes, fun c -> c.name)
+      |> Test.equal(
+        [ order.name, price.name, unique, fee.name, helper.name, shared ])
+
+      headings(mode)
+      |> Test.equal([ "▾ @ Me.Shop", "▾ @ Order", "▾ @ Price", "▾ @ Tests" ])
+
+      headings(onlyTests) |> Test.equal([ "▾ @ Me.Shop.Tests" ])
+
+      headings(filtered) |> Test.equal([]) ])
+
+
+test reviewStartsAtModule =
+  let fee = reviewEditOf("Me.Shop.Price.fee", [])
+  let total = reviewEditOf("Me.Shop.Order.total", [])
+  let mode = reviewModeOf([ total, fee ])
+  let state = reviewOpenWith(mode)
+  let first = Cli.Workspace.reviewInitialSelection(state, mode)
+  let next = Cli.Workspace.reviewStepped(state, first, 1)
+  let marked = Cli.Workspace.reviewMarkToggled(state, total)
+  let resumed = Cli.Workspace.reviewInitialSelection(marked, mode)
+  let conflict =
+    Cli.Workspace.BodyItem
+      { name = "id", desc = "conflict", kind = "fn", isModule = false }
+
+  let blocked =
+    Cli.Workspace.reviewInitialSelection(
+      marked,
+      { mode with conflicts = [ conflict ] })
+
+  let check = { reviewEditOf("Me.Shop.Tests.tax", []) with kind = "test" }
+  let code =
+    { reviewModeOf([ check, fee ]) with
+        filter = Cli.Workspace.ReviewFilter.CodeOnly }
+
+  let moduleAt(path: List<String>): Option<Cli.Workspace.ReviewOther> =
+    Some(Cli.Workspace.ReviewOther.OnModule(path))
+
+  Test.all(
+    [ first.other |> Test.equal(moduleAt([ "Me", "Shop" ]))
+
+      (next.workspace.review |> Option.andThen(fun m -> m.other))
+      |> Test.equal(moduleAt([ "Me", "Shop", "Order" ]))
+
+      resumed.other |> Test.equal(None)
+
+      resumed.at |> Test.equal(1)
+
+      blocked.other |> Test.equal(Some(Cli.Workspace.ReviewOther.OnConflict(0)))
+
+      (Cli.Workspace.reviewInitialSelection(state, code)).other
+      |> Test.equal(moduleAt([ "Me", "Shop", "Price" ]))
+
+      (Cli.Workspace.reviewInitialSelection(
+         state,
+         { code with changes = [ check ] })).other
+      |> Test.equal(None)
+
+      (Cli.Workspace.reviewInitialSelection(state, reviewModeOf([]))).other
+      |> Test.equal(None) ])
+
+
+test reviewFoldsDraftModules =
+  let total = reviewEditOf("Me.Shop.total", [])
+  let fee = reviewEditOf("Me.Shop.Price.fee", [ "Me.Shop.Tests.fee" ])
+  let tax = reviewEditOf("Me.Shop.Price.Tax.rate", [])
+  let mode = { reviewModeOf([ total, fee, tax ]) with at = 1 }
+  let start = reviewOpenWith(mode)
+  let left = Cli.Stdin.Key.Key.LeftArrow
+  let right = Cli.Stdin.Key.Key.RightArrow
+  let path = [ "Me", "Shop", "Price" ]
+  let heading = reviewKey(start, left)
+  let folded = reviewKey(heading, left)
+  let parent = reviewKey(folded, left)
+  let reopened = reviewKey(reviewKey(parent, left), right)
+  let back = reviewKey(reviewKey(reopened, right), Cli.Stdin.Key.Key.DownArrow)
+  let expanded = reviewKey(back, right)
+  let size = Cli.Tui.Size { width = 130, height = 30 }
+  let clicked = clickText(start, size, "▾ @ Price", 0)
+  let marked = Cli.Workspace.reviewAllMarked(folded, currentReview(folded))
+  let next =
+    reviewKey(
+      reviewKey(folded, Cli.Stdin.Key.Key.UpArrow),
+      Cli.Stdin.Key.Key.Enter)
+
+  Test.all(
+    [ (currentReview(heading)).other
+      |> Test.equal(Some(Cli.Workspace.ReviewOther.OnModule(path)))
+
+      (currentReview(folded)).foldedModules |> Test.equal([ path ])
+
+      (currentReview(clicked)).foldedModules |> Test.equal([ path ])
+
+      (currentReview(reopened)).foldedModules |> Test.equal([ path ])
+
+      (currentReview(back)).other |> Test.equal((currentReview(heading)).other)
+
+      (currentReview(expanded)).foldedModules |> Test.equal([])
+
+      (currentReview(reviewKey(expanded, right))).other |> Test.equal(None)
+
+      (currentReview(reviewKey(expanded, right))).at |> Test.equal(1)
+
+      (currentReview(reviewKey(heading, Cli.Stdin.Key.Key.Enter))).foldedModules
+      |> Test.equal([ path ])
+
+      Cli.Workspace.reviewTestNames(currentReview(folded))
+      |> Test.equal(fee.tests)
+
+      Cli.Workspace.reviewPicks(marked, currentReview(marked))
+      |> Test.equal([ total.name ])
+
+      (currentReview(next)).foldedModules |> Test.equal([])
+
+      (currentReview(next)).at |> Test.equal(1) ])
+
+
+test reviewModuleSummary =
+  let shared = "Me.Shop.Tests.total"
+  let other = "Me.Shop.Tests.tax"
+  let outside =
+    reviewEditOf("Me.Shop.PriceList.total", [ "Me.Shop.Tests.prices" ])
+
+  let fee =
+    { reviewEditOf("Me.Shop.Price.fee", [ shared ]) with
+        folded = [ "Me.Shop.receipt" ]
+        missingGrants = [ "file-read" ]
+        risk = "high"
+        reasons = [ "adds file-read" ] }
+
+  let tax = reviewEditOf("Me.Shop.Price.Tax.rate", [ shared, other ])
+  let check =
+    { reviewEditOf(shared, [ shared ]) with
+        kind = "test"
+        risk = "high"
+        reasons = [ "test changed" ] }
+
+  let path = [ "Me", "Shop", "Price" ]
+  let mode =
+    { reviewModeOf([ outside, fee, tax, check ]) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        foldedModules = [ path ] }
+
+  let state = Cli.Workspace.reviewMarkToggled(reviewOpenWith(mode), tax)
+  let (page, _) = Cli.Workspace.reviewDetailAt(state, mode, 84)
+  let counts = String.join(page.pinnedRows, " ") |> Cli.Tui.Text.stripSgr
+  let text =
+    page.lines
+    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
+    |> String.join("\n")
+
+  let clicked =
+    clickText(
+      state,
+      Cli.Tui.Size { width = 130, height = 32 },
+      "adds file-read",
+      1)
+
+  let pressed = reviewPressed(state, Cli.Stdin.Key.Key.D1, Some("1"))
+  let detail = reviewPressed(state, Cli.Stdin.Key.Key.Tab, None)
+  let shortcut = reviewPressed(detail, Cli.Stdin.Key.Key.D1, Some("1"))
+  Test.all(
+    [ (currentReview(shortcut)).other |> Test.equal(None)
+
+      (currentReview(shortcut)).at |> Test.equal(1)
+
+      String.contains(Cli.Tui.Text.stripSgr(page.name), "1 / 2 reviewed")
+      |> Test.equal(true)
+
+      String.contains(counts, "2 edited") |> Test.equal(true)
+
+      String.contains(counts, "1 automatic update") |> Test.equal(true)
+
+      String.contains(text, "Needs attention · 1 high-risk change")
+      |> Test.equal(true)
+
+      String.contains(text, "Permission needed for file-read")
+      |> Test.equal(true)
+
+      String.contains(text, "2 affected tests · not run yet")
+      |> Test.equal(true)
+
+      String.contains(text, "This module (Price)") |> Test.equal(true)
+
+      String.contains(text, "Tax") |> Test.equal(true)
+
+      String.contains(text, "Me.Shop") |> Test.equal(false)
+
+      (currentReview(pressed)).other |> Test.equal(None)
+
+      (currentReview(pressed)).at |> Test.equal(1)
+
+      (currentReview(pressed)).foldedModules |> Test.equal([])
+
+      (currentReview(clicked)).at |> Test.equal(1) ])
+
+
+/// A module without submodules lists every new item, including those without shortcuts.
+test reviewModuleItemNames =
+  let path = [ "Me", "BoxOffice", "Batch" ]
+  let added(name: String): Cli.Workspace.ReviewChange =
+    { reviewEditOf("Me.BoxOffice.Batch." + name, []) with
+        change = "new"
+        isNew = true }
+
+  let changes = [ added("run"), added("quoteLine"), added("report") ]
+  let mode =
+    { reviewModeOf(changes) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        foldedModules = [ path ] }
+
+  let state = reviewOpenWith(mode)
+  let (page, picks) = Cli.Workspace.reviewDetailAt(state, mode, 72)
+  let text =
+    List.map(page.lines, fun l -> Cli.Tui.Text.stripSgr(l.text))
+    |> String.join("\n")
+
+  let first = reviewPressed(state, Cli.Stdin.Key.Key.Tab, None)
+  let second = reviewPressed(first, Cli.Stdin.Key.Key.DownArrow, None)
+  let opened = reviewPressed(second, Cli.Stdin.Key.Key.Enter, None)
+  let back = reviewPressed(opened, Cli.Stdin.Key.Key.Escape, None)
+  let clicked =
+    clickText(state, Cli.Tui.Size { width = 130, height = 32 }, "report", 1)
+
+  let selected(s: Cli.Workspace.State): Option<Int64> =
+    s.workspace.review
+    |> Option.andThen(fun m ->
+      if Option.isNone(m.other) then Some(m.at) else None)
+
+  Test.all(
+    [ String.contains(
+        text,
+        "Changes\n\n  + ƒ run\n  + ƒ quoteLine\n  + ƒ report")
+      |> Test.equal(true)
+
+      String.contains(text, "Submodules") |> Test.equal(false)
+
+      String.contains(
+        Cli.Tui.Text.stripSgr(Cli.Workspace.reviewHints(state, 160)),
+        "tab details")
+      |> Test.equal(true)
+
+      List.length(picks) |> Test.equal(3)
+
+      selected(opened) |> Test.equal(Some(1))
+
+      selected(clicked) |> Test.equal(Some(2))
+
+      back.workspace.review
+      |> Option.andThen(fun m -> m.detailPick)
+      |> Test.equal(Some(1))
+
+      back.workspace.review
+      |> Option.map(fun m -> m.foldedModules)
+      |> Test.equal(Some([ path ]))
+
+      (reviewPressed(state, Cli.Stdin.Key.Key.D1, Some("1"))).workspace.review
+      |> Test.equal(Some(mode)) ])
+
+
+/// Items in this module have their own links. Each submodule count includes its descendants.
+test reviewModuleItemsAndChildren =
+  let path = [ "Me", "Shop" ]
+  let quote = { reviewEditOf("Me.Shop.Quote", []) with kind = "type" }
+  let run =
+    { reviewEditOf("Me.Shop.run", []) with change = "new", risk = "medium" }
+
+  let changes =
+    [ quote
+      reviewEditOf("Me.Shop.Price.fee", [])
+      run
+      reviewEditOf("Me.Shop.Price.Tax.rate", []) ]
+
+  let mode =
+    { reviewModeOf(changes) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        foldedModules = [ path ] }
+
+  let state = Cli.Workspace.reviewMarkToggled(reviewOpenWith(mode), quote)
+  let (page, picks) = Cli.Workspace.reviewDetailAt(state, mode, 72)
+  let text =
+    List.map(page.lines, fun l -> Cli.Tui.Text.stripSgr(l.text))
+    |> String.join("\n")
+
+  Test.all(
+    [ String.contains(text, "This module (Shop)") |> Test.equal(true)
+
+      String.contains(text, "~ # Quote  ✓") |> Test.equal(true)
+
+      String.contains(text, "+ ƒ run") |> Test.equal(true)
+
+      String.contains(text, "medium") |> Test.equal(false)
+
+      String.contains(text, "Needs attention") |> Test.equal(false)
+
+      String.contains(text, "Submodules") |> Test.equal(true)
+
+      String.contains(text, "Price  2") |> Test.equal(true)
+
+      String.contains(text, "fee") |> Test.equal(false)
+
+      String.contains(text, "rate") |> Test.equal(false)
+
+      List.map(picks, fun p -> p.jump)
+      |> Test.equal(
+        [ Cli.Workspace.ReviewJump.Direct(0)
+          Cli.Workspace.ReviewJump.Direct(2)
+          Cli.Workspace.ReviewJump.Submodule([ "Me", "Shop", "Price" ]) ]) ])
+
+
+/// A folded module opens as one scrollable diff. Only opening an item unfolds the tree.
+test reviewModuleDiff =
+  let path = [ "Me", "Shop", "Price" ]
+  let fee =
+    { reviewEditOf("Me.Shop.Price.fee", []) with diff = [ "+ fee change" ] }
+
+  let tax =
+    { reviewEditOf("Me.Shop.Price.Tax.rate", []) with
+        diff =
+          List.map(List.checkedRange(1, 50) |> Result.withDefault([]), fun i ->
+            $"+ rate {i}") }
+
+  let outside =
+    { reviewEditOf("Me.Shop.PriceList.total", []) with diff = [ "+ outside" ] }
+
+  let mode =
+    { reviewModeOf([ outside, fee, tax ]) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        foldedModules = [ path ] }
+
+  let state = reviewOpenWith(mode)
+  let diff = reviewPressed(state, Cli.Stdin.Key.Key.D, Some("d"))
+  let text =
+    (Cli.Workspace.reviewPane(diff, currentReview(diff))).lines
+    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
+    |> String.join("\n")
+
+  let down = reviewPressed(diff, Cli.Stdin.Key.Key.DownArrow, None)
+  let back = reviewPressed(down, Cli.Stdin.Key.Key.Escape, None)
+  let picked = reviewPressed(diff, Cli.Stdin.Key.Key.Tab, None)
+  let toggled = reviewPressed(picked, Cli.Stdin.Key.Key.D, Some("d"))
+  let opened = reviewPressed(picked, Cli.Stdin.Key.Key.Enter, None)
+  let clicked =
+    clickText(
+      diff,
+      Cli.Tui.Size { width = 130, height = 32 },
+      "rate   edited",
+      1)
+
+  Test.all(
+    [ (currentReview(diff)).confirming
+      |> Test.equal(Cli.Workspace.ReviewAsk.Nothing)
+
+      String.contains(text, "+ fee change") |> Test.equal(true)
+
+      String.contains(text, "Me.Shop.Price.Tax") |> Test.equal(true)
+
+      String.contains(text, "+ rate 50") |> Test.equal(true)
+
+      String.contains(text, "+ outside") |> Test.equal(false)
+
+      (currentReview(down)).scroll |> Test.equal(1)
+
+      (currentReview(down)).other |> Test.equal(mode.other)
+
+      (currentReview(back)).moduleView
+      |> Test.equal(Cli.Workspace.ReviewModuleView.Summary)
+
+      (currentReview(back)).scroll |> Test.equal(0)
+
+      (currentReview(back)).foldedModules |> Test.equal([ path ])
+
+      (currentReview(toggled)).moduleView
+      |> Test.equal(Cli.Workspace.ReviewModuleView.Summary)
+
+      (currentReview(toggled)).detailPick |> Test.equal(None)
+
+      (currentReview(opened)).other |> Test.equal(None)
+
+      (currentReview(opened)).at |> Test.equal(1)
+
+      (currentReview(opened)).foldedModules |> Test.equal([])
+
+      (currentReview(clicked)).at |> Test.equal(2) ])
+
+
+test reviewRiskHighlights =
+  let item = reviewEditOf("Me.Shop.Tests.tax", [])
+  let high = { item with risk = "high", reasons = [ "test changed" ] }
+  let medium = { item with risk = "medium", reasons = [ "3 callers" ] }
+  let warning = Cli.Workspace.reviewRiskLabel(high, ": ")
+  let inline = Cli.Workspace.reviewRiskLabel(medium, " · ")
+  let plain(s: String): String = String.trim(Cli.Tui.Text.stripSgr(s))
+  Test.all(
+    [ plain(warning) |> Test.equal("high:  test changed")
+
+      plain(inline) |> Test.equal("medium ·  3 callers")
+
+      String.contains(warning, Cli.UI.Colors.brightWhite + " test changed ")
+      |> Test.equal(true)
+
+      String.contains(warning, Cli.UI.Colors.bold) |> Test.equal(true)
+
+      String.contains(warning, Cli.UI.Colors.faintRedBg) |> Test.equal(true)
+
+      String.contains(inline, Cli.UI.Colors.orangeBg) |> Test.equal(true)
+
+      String.endsWith(warning, Cli.UI.Colors.reset) |> Test.equal(true)
+
+      plain(Cli.Workspace.reviewRiskLabel({ high with reasons = [] }, ": "))
+      |> Test.equal("high")
+
+      Cli.Workspace.reviewRiskLabel(item, ": ") |> Test.equal("") ])
+
+
+/// The whole header stays above the diff, even when the counts wrap on narrow screens.
+test reviewPinnedModuleDiff =
+  let quote =
+    { reviewEditOf("Me.BoxOffice.Quote", []) with
+        kind = "type"
+        risk = "medium"
+        reasons = [ "3 callers" ]
+        folded = [ "Me.BoxOffice.main" ]
+        diff = [ "- old price", "+ new price" ] }
+
+  let tax =
+    { reviewEditOf("Me.BoxOffice.tax", []) with
+        change = "new"
+        diff =
+          List.checkedRange(1, 60)
+          |> Result.withDefault([])
+          |> List.map(fun i -> $"+ line {i}") }
+
+  let mode =
+    { reviewModeOf([ quote, tax ]) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "BoxOffice" ]))
+        moduleView = Cli.Workspace.ReviewModuleView.Diff }
+
+  let state = reviewOpenWith(mode)
+  let rows(cols: Int64, scroll: Int64): List<String> =
+    let (page, _) =
+      Cli.Workspace.reviewDetailAt(state, { mode with scroll = scroll }, cols)
+
+    let region =
+      Cli.UI.Layout.Region { top = 1, left = 1, rows = 14, cols = cols }
+
+    Cli.Workspace.renderReviewPage(page, region)
+    |> List.map(fun span -> Cli.Tui.Text.stripSgr(span.text))
+
+  let wide = rows(84, 0)
+  let narrow = rows(35, 0)
+  let heading =
+    List.findFirst(wide, fun line -> String.contains(line, "Quote"))
+    |> Option.withDefault("")
+
+  let scrolled = Cli.Workspace.reviewScrolled(state, mode, 3)
+  let clicked =
+    clickText(
+      scrolled,
+      Cli.Tui.Size { width = 130, height = 28 },
+      "tax   new",
+      1)
+
+  Test.all(
+    [ List.take(rows(84, 12), 5) |> Test.equal(List.take(wide, 5))
+
+      List.take(rows(35, 12), 6) |> Test.equal(List.take(narrow, 6))
+
+      List.any(narrow, fun line -> String.contains(line, "1 automatic update"))
+      |> Test.equal(true)
+
+      String.contains(String.join(List.take(wide, 5), ""), "1 automatic update")
+      |> Test.equal(true)
+
+      String.contains(String.join(rows(84, 12), ""), "old price")
+      |> Test.equal(false)
+
+      String.contains(heading, "medium ·  3 callers") |> Test.equal(true)
+
+      List.any(narrow, fun line ->
+        String.contains(line, "      medium ·  3 callers"))
+      |> Test.equal(true)
+
+      clicked.workspace.review
+      |> Option.map(fun m -> (m.other, m.at))
+      |> Test.equal(Some((None, 1))) ])
+
+
+/// Space marks every change in the module diff, including folded items and excluding hidden tests.
+test reviewMarkModule =
+  let path = [ "Me", "Shop", "Price" ]
+  let name = "Me.Shop.Tests.fee"
+  let fee = reviewEditOf("Me.Shop.Price.fee", [ name ])
+  let check =
+    { reviewEditOf(name, [ name ]) with
+        kind = "test"
+        diff = [ "+ nested test" ] }
+
+  let tax = reviewEditOf("Me.Shop.Price.Tax.rate", [])
+  let outside = reviewEditOf("Me.Shop.PriceList.total", [])
+  let mode =
+    { reviewModeOf(
+        Cli.Workspace.reviewGrouped([ fee, check, tax, outside ])) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        collapsed = [ Cli.Workspace.reviewItemKey(fee) ]
+        foldedModules = [ path ] }
+
+  let space(s: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(s, Cli.Stdin.Key.Key.Spacebar, None)
+
+  let state = Cli.Workspace.reviewMarkToggled(reviewOpenWith(mode), fee)
+  let marked = space(state)
+  let diff = reviewPressed(marked, Cli.Stdin.Key.Key.D, Some("d"))
+  let cleared = space(Cli.Workspace.reviewMarkToggled(diff, outside))
+  let code = { mode with filter = Cli.Workspace.ReviewFilter.CodeOnly }
+  let filtered =
+    reviewPressed(reviewOpenWith(code), Cli.Stdin.Key.Key.D, Some("d"))
+
+  let showsTest(s: Cli.Workspace.State): Bool =
+    let m = s.workspace.review |> Option.withDefault(mode)
+    List.any((Cli.Workspace.reviewPane(s, m)).lines, fun l ->
+      String.contains(l.text, "+ nested test"))
+
+  Test.all(
+    [ Cli.Workspace.reviewPicks(marked, mode)
+      |> Test.equal([ fee.name, name, tax.name ])
+
+      marked.workspace.review |> Test.equal(Some(mode))
+
+      String.contains(
+        Cli.Tui.Text.stripSgr(Cli.Workspace.reviewHints(diff, 160)),
+        "space unmark module")
+      |> Test.equal(true)
+
+      Cli.Workspace.reviewPicks(cleared, mode) |> Test.equal([ outside.name ])
+
+      showsTest(diff) |> Test.equal(true)
+
+      showsTest(filtered) |> Test.equal(false)
+
+      Cli.Workspace.reviewPicks(space(filtered), code)
+      |> Test.equal([ fee.name, tax.name ])
+
+      Cli.Workspace.reviewPicks(
+        Cli.Workspace.reviewAllMarked(state, mode),
+        mode)
+      |> Test.equal([ fee.name, outside.name ]) ])
+
+
+/// The header background extends through its padding. Hints appear only in the footer.
+test reviewModulePaddingAndFooter =
+  let change =
+    { reviewEditOf("Me.Shop.total", [ "Me.Tests.total" ]) with
+        risk = "high"
+        reasons = [ "may raise" ] }
+
+  let mode =
+    { reviewModeOf([ change ]) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop" ])) }
+
+  let state = reviewOpenWith(mode)
+  let (page, picks) = Cli.Workspace.reviewDetailAt(state, mode, 84)
+  let region = Cli.UI.Layout.Region { top = 1, left = 1, rows = 24, cols = 84 }
+  let rows =
+    Cli.Workspace.renderReviewPage(page, region)
+    |> List.map(fun span -> span.text)
+
+  let padded(first: String, last: String): Bool =
+    let at(text: String): Int64 =
+      List.findFirstIndex(rows, fun row ->
+        String.contains(Cli.Tui.Text.stripSgr(row), text))
+      |> Option.withDefault(0 - 1)
+
+    let blank(i: Int64): Bool =
+      let row = List.getAt(rows, i) |> Option.withDefault("")
+      String.contains(row, Cli.Workspace.reviewBand)
+      && String.trim(Cli.Tui.Text.stripSgr(row)) == ""
+
+    blank(at(first) - 1) && blank(at(last) + 1)
+
+  let footer(m: Cli.Workspace.ReviewMode): String =
+    plainRows(
+      Cli.Workspace.withReview(state, m),
+      Cli.Tui.Size { width = 130, height = 24 })
+    |> List.last
+    |> Option.withDefault("")
+
+  let focused = { mode with detailPick = Some(0) }
+  let hints = footer(focused)
+  let body = String.join(rows, "\n") |> Cli.Tui.Text.stripSgr
+  Test.all(
+    [ padded("Me.Shop", "1 edited") |> Test.equal(true)
+
+      padded("1 affected test", "1 affected test") |> Test.equal(true)
+
+      List.length(picks) |> Test.equal(3)
+
+      String.contains(body, "Run tests") |> Test.equal(false)
+
+      String.contains(body, "Open change") |> Test.equal(false)
+
+      String.contains(footer(mode), "d diff") |> Test.equal(true)
+
+      String.contains(hints, "space mark module") |> Test.equal(true)
+
+      String.contains(footer(mode), "tab details") |> Test.equal(true)
+
+      String.contains(hints, "1 open") |> Test.equal(true)
+
+      String.contains(hints, "t tests") |> Test.equal(true)
+
+      String.contains(hints, "/ find") |> Test.equal(true)
+
+      footer({ focused with scroll = 4 }) |> Test.equal(hints)
+
+      String.contains(
+        footer({ mode with detailPick = Some(1) }),
+        "⏎ show tests")
+      |> Test.equal(true)
+
+      String.contains(footer({ mode with detailPick = Some(1) }), "t run tests")
+      |> Test.equal(true) ])
+
+
+/// In a split review, resizing the tree moves the hints with the detail heading.
+test reviewHintsFollowDivider =
+  let mode =
+    { reviewModeOf([ reviewEditOf("Me.Shop.total", []) ]) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop" ])) }
+
+  let state = reviewOpenWith(mode)
+  let size = Cli.Tui.Size { width = 130, height = 24 }
+  let resized =
+    Cli.Workspace.reviewResized(state, Cli.Workspace.screenRegion(size), 57)
+
+  let start(rows: List<String>): Option<Int64> =
+    List.last(rows)
+    |> Option.andThen(fun line -> String.indexOf(line, "↑↓ pick"))
+
+  let aligned(s: Cli.Workspace.State): Bool =
+    let rows = plainRows(s, size)
+    let title =
+      List.findFirst(rows, fun row -> String.contains(row, "0 / 1 reviewed"))
+      |> Option.andThen(fun row -> String.lastIndexOf(row, "Me.Shop"))
+
+    Option.isSome(title) && start(rows) == title
+
+  Test.all(
+    [ aligned(state) |> Test.equal(true)
+
+      aligned(resized) |> Test.equal(true)
+
+      start(plainRows(state, size)) != start(plainRows(resized, size))
+      |> Test.equal(true)
+
+      start(plainRows(state, { size with width = 80 }))
+      |> Test.equal(Some(2)) ])
+
+
+/// Check clicks in the middle column and on a partially filled last row.
+test reviewModuleGridAtDifferentWidths =
+  let path = [ "Me", "Shop" ]
+  let changes =
+    [ "Batch", "Desk", "Pricing", "Receipt", "Sales" ]
+    |> List.map(fun name -> reviewEditOf("Me.Shop." + name + ".total", []))
+
+  let mode =
+    { reviewModeOf(changes) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        foldedModules = [ path ]
+        detailPick = Some(1) }
+
+  let state = reviewOpenWith(mode)
+  let layout(cols: Int64): (List<String> * List<Cli.Workspace.ReviewPick>) =
+    let (page, picks) = Cli.Workspace.reviewDetailAt(state, mode, cols)
+    (List.map(page.lines, fun l -> l.text), picks)
+
+  let (wide, targets) = layout(84)
+  let (narrow, compact) = layout(38)
+  let size = Cli.Tui.Size { width = 136, height = 36 }
+  let clicked(name: String): Option<Cli.Workspace.ReviewOther> =
+    (clickText(state, size, name, 1)).workspace.review
+    |> Option.andThen(fun m -> m.other)
+
+  let lines(picks: List<Cli.Workspace.ReviewPick>): List<Int64> =
+    List.map(picks, fun p -> p.line) |> List.unique
+
+  let heading =
+    List.findFirstIndex(wide, fun line -> String.contains(line, "Submodules"))
+    |> Option.withDefault(0 - 1)
+
+  Test.all(
+    [ List.length(lines(targets)) |> Test.equal(2)
+
+      List.getAt(wide, heading + 1) |> Test.equal(Some(""))
+
+      List.head(lines(targets)) |> Test.equal(Some(heading + 2))
+
+      List.length(lines(compact)) |> Test.equal(5)
+
+      List.map(targets, fun p -> p.jump)
+      |> Test.equal(List.map(compact, fun p -> p.jump))
+
+      List.all(narrow, fun line -> Cli.Tui.Text.styledWidth(line) <= 35)
+      |> Test.equal(true)
+
+      List.any(wide, fun line ->
+        String.contains(line, Cli.Workspace.reviewPickShade)
+        && String.contains(Cli.Tui.Text.stripSgr(line), "┃ Desk"))
+      |> Test.equal(true)
+
+      clicked("Pricing")
+      |> Test.equal(
+        Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop", "Pricing" ])))
+
+      clicked("Sales")
+      |> Test.equal(
+        Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop", "Sales" ]))) ])
+
+
+/// Scrolling to the end leaves one empty row before the footer, with no further down arrow.
+test reviewSubmoduleFooterGap =
+  let changes =
+    List.checkedRange(1, 45)
+    |> Result.withDefault([])
+    |> List.map(fun i -> reviewEditOf($"Me.Shop.Group{i}.total", []))
+
+  let mode =
+    { reviewModeOf(changes) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop" ]))
+        foldedModules = [ [ "Me", "Shop" ] ] }
+
+  let state = reviewOpenWith(mode)
+  let size = Cli.Tui.Size { width = 130, height = 20 }
+  let detail =
+    (Cli.Workspace.reviewWindow(
+       state,
+       mode,
+       Cli.Workspace.screenRegion(size))).detail
+
+  let (page, _) = Cli.Workspace.reviewDetailAt(state, mode, detail.cols)
+  let scroll = Cli.Workspace.paneScrolled(page, detail, 1000)
+  let bottom = Cli.Workspace.withReview(state, { mode with scroll = scroll })
+  let rows = plainRows(bottom, size) |> List.reverse
+  let row(i: Int64): String =
+    List.getAt(rows, i)
+    |> Option.withDefault("")
+    |> String.dropFirst(detail.left)
+    |> String.trim
+
+  Test.all(
+    [ scroll > 0 |> Test.equal(true)
+      String.contains(row(0), "pick") |> Test.equal(true)
+      row(1) |> Test.equal("")
+      String.contains(row(2), "Group") |> Test.equal(true)
+      String.contains(row(2), "↓") |> Test.equal(false) ])
+
+
+test reviewModuleNestedTests =
+  let name = "Me.Shop.Tests.price"
+  let fee = reviewEditOf("Me.Shop.Price.fee", [ name ])
+  let check =
+    { reviewEditOf(name, [ name ]) with
+        kind = "test"
+        risk = "high"
+        reasons = [ "test changed" ] }
+
+  let path = [ "Me", "Shop", "Price" ]
+  let mode =
+    { reviewModeOf(Cli.Workspace.reviewGrouped([ fee, check ])) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        collapsed = [ Cli.Workspace.reviewItemKey(fee) ] }
+
+  let state = reviewOpenWith(mode)
+  let summary(m: Cli.Workspace.ReviewMode): String =
+    (Cli.Workspace.reviewPane(state, m)).lines
+    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
+    |> String.join("\n")
+
+  let code = { mode with filter = Cli.Workspace.ReviewFilter.CodeOnly }
+  let opened = reviewPressed(state, Cli.Stdin.Key.Key.D1, Some("1"))
+  let next = opened.workspace.review |> Option.withDefault(mode)
+  Test.all(
+    [ String.contains(summary(mode), "Needs attention · 1 high-risk change")
+      |> Test.equal(true)
+
+      String.contains(summary(mode), "edited test") |> Test.equal(false)
+
+      String.contains(summary(mode), "test changed") |> Test.equal(true)
+
+      String.contains(summary(code), "Needs attention") |> Test.equal(false)
+
+      String.contains(summary(code), "1 affected test") |> Test.equal(true)
+
+      next.collapsed |> Test.equal([])
+
+      next.at |> Test.equal(1) ])
+
+
+test reviewKeyboardDetails =
+  let name = "Me.Shop.Tests.fee"
+  let shared = "Me.Shop.Tests.total"
+  let fee = reviewEditOf("Me.Shop.Price.fee", [ name, shared ])
+  let total =
+    { reviewEditOf("Me.Shop.total", []) with
+        risk = "high"
+        reasons = [ "signature changed" ] }
+
+  let path = [ "Me", "Shop" ]
+  let mode =
+    { reviewModeOf([ total, fee ]) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        foldedModules = [ path ] }
+
+  let tab = Cli.Stdin.Key.Key.Tab
+  let down = Cli.Stdin.Key.Key.DownArrow
+  let enter = Cli.Stdin.Key.Key.Enter
+  let escape = Cli.Stdin.Key.Key.Escape
+  let first = reviewKey(reviewOpenWith(mode), tab)
+  let selected = reviewKey(reviewKey(reviewKey(first, down), down), down)
+  let child = reviewKey(selected, enter)
+  let onFee = reviewKey(child, down)
+  let tests = reviewKey(reviewKey(onFee, tab), down)
+  let inspect = reviewKey(tests, enter)
+  let back = reviewKey(inspect, escape)
+  let passed =
+    Packages.Test.TestJson
+      { name = shared, status = "passed", messages = [], cached = false }
+
+  let result =
+    Cli.Workspace.reviewResults(
+      currentReview(tests),
+      Dict.singleton(shared, [ passed ]))
+
+  let after =
+    Cli.Workspace.reviewDetailAfterRun(tests, currentReview(tests), result)
+
+  let inspected =
+    match (currentReview(inspect)).failureView with
+    | Inspect(item) -> Some(item.testName)
+    | _ -> None
+
+  let text =
+    (Cli.Workspace.reviewPane(tests, currentReview(tests))).lines
+    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
+    |> String.join("\n")
+
+  Test.all(
+    [ (currentReview(first)).detailPick |> Test.equal(Some(0))
+
+      (currentReview(reviewKey(first, enter))).other |> Test.equal(None)
+
+      (currentReview(reviewKey(first, escape))).other |> Test.equal(mode.other)
+
+      (currentReview(reviewKey(first, tab))).detailPick |> Test.equal(None)
+
+      (currentReview(selected)).detailPick |> Test.equal(Some(3))
+
+      (currentReview(reviewKey(selected, Cli.Stdin.Key.Key.UpArrow))).detailPick
+      |> Test.equal(Some(2))
+
+      (currentReview(child)).other
+      |> Test.equal(
+        Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop", "Price" ])))
+
+      (currentReview(child)).foldedModules |> Test.equal([])
+
+      (currentReview(child)).detailPick |> Test.equal(None)
+
+      List.length(String.split(text, "Me.Shop.Tests")) |> Test.equal(2)
+
+      String.contains(text, "┃   · total") |> Test.equal(true)
+
+      inspected |> Test.equal(Some(shared))
+
+      (currentReview(after)).detailPick |> Test.equal(Some(0))
+
+      Cli.Workspace.reviewCurrentJump(after, currentReview(after))
+      |> Test.equal(
+        Some(Cli.Workspace.ReviewJump.TestCase(shared, Some(passed))))
+
+      (currentReview(back)).detailPick |> Test.equal(Some(1))
+
+      (currentReview(reviewKey(back, escape))).detailPick |> Test.equal(None)
+
+      back.workspace.reviewed |> Test.equal([]) ])
+
+
+test reviewGroupsResultsByDeclaration =
+  let fee = "Me.Shop.Tests.fee"
+  let tax = "Me.Shop.Tests.tax"
+  let other = "Me.Other.Tests.fee"
+  let item = reviewEditOf("Me.Shop.total", [ fee, tax, other ])
+  let passed =
+    Packages.Test.TestJson
+      { name = fee + " › (1.25)"
+        status = "passed"
+        messages = []
+        cached = false }
+
+  let failed =
+    { passed with
+        name = "Me.Shop.Tests › limits › tax"
+        status = "failed"
+        messages = [ "check" ] }
+
+  let results = Dict.fromEntries([ (fee, [ passed ]), (tax, [ failed ]) ])
+  let mode = Cli.Workspace.reviewResults(reviewModeOf([ item ]), results)
+  let state = reviewOpenWith(mode)
+  let text =
+    (Cli.Workspace.reviewPane(state, mode)).lines
+    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
+    |> String.join("\n")
+
+  let clicked =
+    clickText(
+      state,
+      Cli.Tui.Size { width = 130, height = 38 },
+      "limits › tax",
+      1)
+
+  let inspected =
+    match (clicked.workspace.review
+           |> Option.withDefault(mode)).failureView with
+    | Inspect(testCase) -> Some((testCase.testName, testCase.result))
+    | _ -> None
+
+  Test.all(
+    [ List.length(String.split(text, "Me.Shop.Tests")) |> Test.equal(2)
+      String.contains(text, "✓ fee › (1.25)") |> Test.equal(true)
+      String.contains(text, "✗ limits › tax") |> Test.equal(true)
+      String.contains(text, other) |> Test.equal(true)
+      inspected |> Test.equal(Some((tax, Some(failed)))) ])
+
+
+/// Enter and clicks show existing results without running tests. Esc returns to the previous page.
+test reviewModuleTestsPage =
+  let name = "Me.Shop.Tests.total"
+  let pending = "Me.Shop.Tests.fee"
+  let change = reviewEditOf("Me.Shop.total", [ name, pending ])
+  let passed =
+    Packages.Test.TestJson
+      { name = name + " › empty"
+        status = "passed"
+        messages = []
+        cached = false }
+
+  let cases = [ passed, { passed with name = name + " › full" } ]
+  let mode =
+    { Cli.Workspace.reviewResults(
+        reviewModeOf([ change ]),
+        Dict.singleton(name, cases)) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop" ]))
+        detailPick = Some(0) }
+
+  let state = reviewOpenWith(mode)
+  let enter(s: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(s, Cli.Stdin.Key.Key.Enter, None)
+
+  let escape(s: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(s, Cli.Stdin.Key.Key.Escape, None)
+
+  let opened = enter(state)
+  let clicked =
+    clickText(state, Cli.Tui.Size { width = 130, height = 32 }, "2 cases", 1)
+
+  let unrun = enter(reviewOpenWith({ mode with testResults = Dict.empty }))
+  let text =
+    (Cli.Workspace.reviewPane(opened, currentReview(opened))).lines
+    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
+    |> String.join("\n")
+
+  let second = reviewPressed(opened, Cli.Stdin.Key.Key.DownArrow, None)
+  let inspected = enter(second)
+  let returned = escape(inspected)
+  let summary = escape(returned)
+  let tree = escape(summary)
+  Test.all(
+    [ (currentReview(opened)).moduleView
+      |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+
+      (currentReview(clicked)).moduleView
+      |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+
+      (currentReview(unrun)).moduleView
+      |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+
+      Cli.Workspace.reviewCurrentJump(unrun, currentReview(unrun))
+      |> Test.equal(Some(Cli.Workspace.ReviewJump.TestCase(name, None)))
+
+      (currentReview(opened)).testResults |> Test.equal(mode.testResults)
+
+      (currentReview(opened)).note |> Test.equal("")
+
+      String.contains(text, "✓ total › empty") |> Test.equal(true)
+
+      String.contains(text, "✓ total › full") |> Test.equal(true)
+
+      String.contains(text, "· fee") |> Test.equal(true)
+
+      (currentReview(inspected)).failureView
+      != Cli.Workspace.ReviewFailureView.Closed
+      |> Test.equal(true)
+
+      (currentReview(returned)).moduleView
+      |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+
+      (currentReview(returned)).detailPick |> Test.equal(Some(1))
+
+      summary.workspace.review |> Test.equal(Some(mode))
+
+      (currentReview(tree)).detailPick |> Test.equal(None)
+
+      (escape(tree)).workspace.review |> Test.equal(None) ])
+
+
+test reviewBackThroughModuleLinks =
+  let path = [ "Me", "Shop" ]
+  let fee =
+    { reviewEditOf("Me.Shop.Price.fee", []) with
+        risk = "high"
+        reasons = [ "may raise" ] }
+
+  let total = reviewEditOf("Me.Shop.total", [])
+  let mode =
+    { reviewModeOf([ total, fee ]) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        foldedModules = [ path ] }
+
+  let escape(s: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(s, Cli.Stdin.Key.Key.Escape, None)
+
+  let selected =
+    reviewOpenWith(mode)
+    |> reviewPressed(Cli.Stdin.Key.Key.Tab, None)
+    |> reviewPressed(Cli.Stdin.Key.Key.DownArrow, None)
+    |> reviewPressed(Cli.Stdin.Key.Key.DownArrow, None)
+
+  let child = reviewPressed(selected, Cli.Stdin.Key.Key.Enter, None)
+  let opened = reviewPressed(child, Cli.Stdin.Key.Key.D1, Some("1"))
+  let marked = reviewPressed(opened, Cli.Stdin.Key.Key.Spacebar, None)
+  let previous = escape(marked)
+  let root = escape(previous)
+  Test.all(
+    [ (currentReview(child)).other
+      |> Test.equal(
+        Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop", "Price" ])))
+
+      (currentReview(opened)).other |> Test.equal(None)
+
+      (currentReview(previous)).other
+      |> Test.equal(
+        Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop", "Price" ])))
+
+      (currentReview(root)).other |> Test.equal(mode.other)
+
+      (currentReview(root)).detailPick |> Test.equal(Some(2))
+
+      (currentReview(root)).foldedModules |> Test.equal(mode.foldedModules)
+
+      Cli.Workspace.reviewIsReviewed(root, fee) |> Test.equal(true)
+
+      (escape(escape(root))).workspace.review |> Test.equal(None) ])
+
+
+test reviewModuleCases =
+  let name = "Me.Shop.Tests.total"
+  let change = reviewEditOf("Me.Shop.total", [ name, "Me.Shop.Tests.fee" ])
+  let path = [ "Me", "Shop" ]
+  let failed =
+    Packages.Test.TestJson
+      { name = name + " › empty"
+        status = "failed"
+        messages = [ "oops" ]
+        cached = false }
+
+  let passed =
+    { failed with name = name + " › full", status = "passed", messages = [] }
+
+  let cases =
+    Dict.fromEntries(
+      [ (name, [ failed, passed ]), ("Me.Other.test", [ failed ]) ])
+
+  let mode =
+    { Cli.Workspace.reviewResults(reviewModeOf([ change ]), cases) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path)) }
+
+  let state = reviewOpenWith(mode)
+  let summary =
+    Cli.Workspace.reviewTestSummary(mode, change.tests) |> Cli.Tui.Text.stripSgr
+
+  let attention =
+    (Cli.Workspace.reviewPane(state, mode)).lines
+    |> List.map(fun line -> Cli.Tui.Text.stripSgr(line.text))
+    |> String.join("\n")
+
+  let opened = reviewPressed(state, Cli.Stdin.Key.Key.D1, Some("1"))
+  let inspected =
+    match opened.workspace.review with
+    | Some(m) ->
+      match m.failureView with
+      | Inspect(item) -> Some(item.testName)
+      | _ -> None
+    | _ -> None
+
+  Test.all(
+    [ summary |> Test.equal("2 cases · 1 failed · 1 passed · 1 test not run")
+
+      String.contains(attention, "Needs attention · 1 failed case")
+      |> Test.equal(true)
+
+      String.contains(attention, "high-risk") |> Test.equal(false)
+
+      inspected |> Test.equal(Some(name)) ])
+
+
+test reviewKeepsModuleFoldsAcrossEdits =
+  let total = reviewEditOf("Me.Shop.total", [])
+  let check = { reviewEditOf("Me.Shop.Tests.receipt", []) with kind = "test" }
+  let path = [ "Me", "Shop", "Tests" ]
+  let mode =
+    { reviewModeOf([ total, check ]) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule(path))
+        foldedModules = [ path ] }
+
+  let state = reviewOpenWith(mode)
+  let fresh = reviewModeOf([ { total with diffText = "+2" }, check ])
+  let kept = Cli.Workspace.reviewSelectionKept(state, mode, fresh)
+  let hidden = Cli.Workspace.reviewFilterToggled(state, mode)
+  let marked = Cli.Workspace.reviewMarkToggled(state, check)
+  let removed =
+    Cli.Workspace.reviewSelectionKept(state, mode, reviewModeOf([ total ]))
+
+  Test.all(
+    [ kept.other |> Test.equal(mode.other)
+
+      kept.foldedModules |> Test.equal([ path ])
+
+      Cli.Workspace.reviewVisible(kept)
+      |> List.map(Tuple2.first)
+      |> Test.equal([ 0 ])
+
+      Cli.Workspace.reviewPicks(marked, mode) |> Test.equal([ check.name ])
+
+      hidden.workspace.review
+      |> Option.map(fun m -> m.other)
+      |> Test.equal(Some(None))
+
+      removed.other |> Test.equal(None)
+
+      removed.at |> Test.equal(0) ])
+
+
+test reviewGroupsTestsByNameAndKind =
+  let fn = reviewEditOf("Me.Foo", [ "Me.Tests.foo" ])
+  let typ = { fn with kind = "type", tests = [] }
+  let check = { reviewEditOf("Me.Tests.foo", []) with kind = "test" }
+  let rows = Cli.Workspace.reviewGrouped([ typ, fn, check ])
+  let mode = { reviewModeOf(rows) with at = 2 }
+  let left =
+    Cli.Workspace.reviewGroupKey(
+      reviewOpenWith(mode),
+      mode,
+      Cli.Stdin.Key.Key.LeftArrow)
+
+  Test.all(
+    [ List.map(rows, fun c -> c.kind) |> Test.equal([ "type", "fn", "test" ])
+
+      left.workspace.review
+      |> Option.map(fun m -> m.at)
+      |> Test.equal(Some(1)) ])

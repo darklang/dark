@@ -114,6 +114,25 @@ let testsTick(state: State): State =
     | Running -> { state with testRun = Some({ run with ticks = run.ticks + 1 }) }
 
 
+/// Run the exact declarations selected by review or the open page. Name filters can also
+/// match unrelated modules, and an empty filter would run the entire store.
+let runWorkspaceTests(
+  branchId: Uuid,
+  selected:
+    List<
+      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
+  : Packages.Test.Counts =
+  let options = { Packages.Test.defaultRunOptions() with force = true, json = true, brief = true }
+  let ((counts, _), _) =
+    captureOutputAnd(fun () ->
+      LanguageTools.PackageManager.Test.withStoreSnapshot(
+        branchId,
+        Packages.Test.freshSeed(),
+        fun run -> Packages.Test.runCounted(run, branchId, options, selected)))
+
+  counts
+
+
 /// Ignore repeated shortcuts while a test run is in progress.
 let testsStarted(
   state: State,

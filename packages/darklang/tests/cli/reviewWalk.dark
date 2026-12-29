@@ -120,6 +120,24 @@ let text(s: Cli.Review.Walk.State): String =
   |> String.join("\n")
 
 
+test walkShowsOnlyScopeWarnings =
+  let s = walk("t1")
+  let dirty = { s with record = { s.record with uncommittedOps = 2 } }
+  let (rows, _, _) =
+    Cli.Review.Walk.viewport(s, Cli.Tui.Size { width = 100, height = 30 })
+
+  Test.all(
+    [ String.contains(text(s), "abc vs def") |> Test.equal(false)
+
+      List.head(rows)
+      |> Option.withDefault("")
+      |> String.isEmpty
+      |> Test.equal(false)
+
+      String.contains(text(dirty), "2 uncommitted ops excluded")
+      |> Test.equal(true) ])
+
+
 test yApprovesAndMovesOn =
   let s = press(walk("t1"), "y")
   Test.all(

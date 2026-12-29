@@ -1,0 +1,714 @@
+/// Review fixtures, navigation, marks, commit and discard.
+module Darklang.Cli.Tests.Workspace
+
+let reviewModeOf(
+  changes: List<Cli.Workspace.ReviewChange>)
+  : Cli.Workspace.ReviewMode =
+  Cli.Workspace.newReviewMode(changes, Cli.Workspace.ReviewFilter.AllChanges)
+
+
+let reviewEditOf(
+  name: String,
+  tests: List<String>)
+  : Cli.Workspace.ReviewChange =
+  Cli.Workspace.ReviewChange
+    { name = name
+      uses = []
+      risk = "low"
+      reasons = []
+      missingGrants = []
+      group = Cli.Workspace.ReviewGroup.Separate
+      kind = "fn"
+      change = "edited"
+      was = ""
+      isNew = false
+      followsOnly = false
+      diff = [ "+1" ]
+      diffText = "+1"
+      usedBy = []
+      tests = tests
+      folded = []
+      results = [] }
+
+
+let reviewPressed(
+  s: Cli.Workspace.State,
+  key: Cli.Stdin.Key.Key,
+  char: Option<String>)
+  : Cli.Workspace.State =
+  match Cli.Workspace.handleReviewKey(
+          s,
+          key,
+          Cli.Workspace.noModifiers,
+          char) with
+  | Some(Continue(next)) -> next
+  | _ -> s
+
+
+let reviewOpenWith(mode: Cli.Workspace.ReviewMode): Cli.Workspace.State =
+  let there =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  Cli.Workspace.withReview(there, mode)
+
+
+let reviewKey(
+  s: Cli.Workspace.State,
+  key: Cli.Stdin.Key.Key)
+  : Cli.Workspace.State =
+  reviewPressed(s, key, None)
+
+
+let currentReview(s: Cli.Workspace.State): Cli.Workspace.ReviewMode =
+  s.workspace.review |> Option.withDefault(reviewModeOf([]))
+
+
+let visibleChanges(s: Cli.Workspace.State): List<Int64> =
+  Cli.Workspace.reviewVisible(currentReview(s)) |> List.map(Tuple2.first)
+
+
+test workspaceReviewSpaceTogglesInPlace =
+  let changes = [ reviewEditOf("Me.a", []), reviewEditOf("Me.b", []) ]
+  let mode = { reviewModeOf(changes) with scroll = 3 }
+  let opened = reviewOpenWith(mode)
+  let marked = reviewPressed(opened, Cli.Stdin.Key.Key.Spacebar, Some(" "))
+  let cleared = reviewPressed(marked, Cli.Stdin.Key.Key.Spacebar, None)
+  let next = reviewPressed(marked, Cli.Stdin.Key.Key.Enter, None)
+  Test.all(
+    [ marked.workspace.review |> Test.equal(Some(mode))
+
+      Cli.Workspace.reviewPicks(marked, mode) |> Test.equal([ "Me.a" ])
+
+      cleared.workspace.review |> Test.equal(Some(mode))
+
+      cleared.workspace.reviewed |> Test.equal([])
+
+      next.workspace.review
+      |> Test.equal(Some({ mode with at = 1, scroll = 0 }))
+
+      Cli.Workspace.reviewPicks(next, mode) |> Test.equal([ "Me.a" ]) ])
+
+
+/// Enter advances to the next unreviewed change. Once all are marked, it opens the commit message.
+/// Editing a reviewed diff clears its mark.
+test workspaceReviewMarksAndMovesOn =
+  let first = reviewEditOf("Me.a", [])
+  let mode = reviewModeOf([ first, reviewEditOf("Me.b", []) ])
+  let opened = reviewOpenWith(mode)
+  let enter(state: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(state, Cli.Stdin.Key.Key.Enter, None)
+
+  let once = enter(opened)
+  let twice = enter(once)
+  let thrice = enter(twice)
+  let at(state: Cli.Workspace.State): Int64 =
+    match state.workspace.review with
+    | Some(m) -> m.at
+    | None -> 0 - 1
+
+  let edited = { first with diffText = "+1 changed" }
+  Test.all(
+    [ at(once) |> Test.equal(1)
+
+      twice.workspace.reviewed
+      |> List.length
+      |> Test.equal(2)
+
+      String.contains(Cli.Workspace.reviewHints(twice, 160), "commit message")
+      |> Test.equal(true)
+
+      (match thrice.workspace.review with
+       | Some(m) -> Option.isSome(m.message)
+       | None -> false)
+      |> Test.equal(true)
+
+      Cli.Workspace.reviewIsReviewed(twice, edited) |> Test.equal(false)
+
+      // A partial review selects only marked names. An empty selection means the entire draft.
+      Cli.Workspace.reviewPicks(once, mode) |> Test.equal([ "Me.a" ])
+
+      Cli.Workspace.reviewPicks(opened, mode) |> Test.equal([])
+
+      (let all = Cli.Workspace.reviewAllMarked(opened, mode)
+       (
+         Cli.Workspace.reviewAllDone(all, mode),
+         Cli.Workspace.reviewAllDone(
+           Cli.Workspace.reviewAllMarked(all, mode),
+           mode)))
+      |> Test.equal((true, false)) ])
+
+
+/// The workspace and `dark review` group automatic updates under the same changes.
+test workspaceReviewListsTheReviewRecord =
+  let item(
+    name: String,
+    kind: String,
+    change: String,
+    follows: List<String>)
+    : Cli.Review.Item =
+    Cli.Review.Item
+      { name = name
+        kind = kind
+        change = change
+        was = ""
+        hash = ""
+        parentHash = ""
+        uses = []
+        relies = []
+        follows = follows
+        hunk = []
+        newEffects = []
+        testNames = []
+        tests = []
+        usedBy = []
+        typeCheck = "checked"
+        risk = "low"
+        reasons = [] }
+
+  let failed =
+    Cli.Review.TestResult
+      { name = "Me.Bill.Tests.adds"
+        hash = "test"
+        version = "abc"
+        status = "failed"
+        messages = []
+        cached = false }
+
+  let adds = item("Me.Bill.Tests.adds", "test", "followed", [ "Me.Bill.cents" ])
+  let r =
+    Cli.Review.Record
+      { branch = "uncommitted"
+        version = "abc"
+        baseVersion = "def"
+        unavailable = []
+        parent = "main"
+        commits = []
+        uncommittedOps = 0
+        items =
+          [ item("Me.Bill.cents", "fn", "edited", [])
+            item("Me.Bill.total", "fn", "followed", [ "Me.Bill.cents" ])
+            item("Me.Bill.lineTotal", "fn", "followed", [ "Me.Bill.cents" ])
+            { adds with tests = [ failed ] } ]
+        callees = []
+        tests = [ failed ]
+        reach = []
+        conflicts = []
+        typeCheck = "checked"
+        verdicts = [] }
+
+  let screen = Cli.Workspace.reviewChangesFrom(workspaceState(), r)
+  let (_, text) =
+    Cli.Workspace.captureOutputAnd(fun () ->
+      Cli.Review.printRecord(r, Cli.Output.Mode.Plain))
+
+  Test.all(
+    [ screen
+      |> List.map(fun c -> (c.name, c.folded))
+      |> Test.equal(
+        Cli.Review.listed(r) |> List.map(fun((i, folded)) -> (i.name, folded)))
+
+      screen
+      |> List.map(fun c -> c.name)
+      |> Test.equal([ "Me.Bill.cents", "Me.Bill.Tests.adds" ])
+
+      Test.expect(
+        String.contains(text, "~\tfn\tMe.Bill.cents\n"),
+        "the change has its line")
+
+      Test.expect(
+        String.contains(
+          text,
+          ">\t2 followed\tMe.Bill.total, Me.Bill.lineTotal\n"),
+        "the same two fold under it")
+
+      Test.expect(
+        String.contains(text, ">\ttest\tMe.Bill.Tests.adds\tfails"),
+        "the failing test keeps its line") ])
+
+
+/// Arrow keys stop at the first and last rows of the review.
+test reviewOneListConflictsChangesCommits =
+  let row(id: String, desc: String, kind: String): Cli.Workspace.BodyItem =
+    Cli.Workspace.BodyItem
+      { name = id, desc = desc, kind = kind, isModule = false }
+
+  let changes = [ reviewEditOf("Me.a", []), reviewEditOf("Me.b", []) ]
+  let mode =
+    { reviewModeOf(changes) with
+        conflicts = [ row("c1", "Me.a  body", "conflict") ]
+        commits = [ row("0000000000000000", "00000000  a commit", "commit") ]
+        other = Some(Cli.Workspace.ReviewOther.OnConflict(0)) }
+
+  let opened = reviewOpenWith(mode)
+  let spot(
+    s: Cli.Workspace.State)
+    : (Option<Cli.Workspace.ReviewOther> * Int64) =
+    match s.workspace.review with
+    | Some(m) -> (m.other, m.at)
+    | None -> (None, 0 - 1)
+
+  let root = reviewKey(opened, Cli.Stdin.Key.Key.DownArrow)
+  let down1 = reviewKey(root, Cli.Stdin.Key.Key.DownArrow)
+  let down2 = reviewKey(down1, Cli.Stdin.Key.Key.DownArrow)
+  let down3 = reviewKey(down2, Cli.Stdin.Key.Key.DownArrow)
+  let down4 = reviewKey(down3, Cli.Stdin.Key.Key.DownArrow)
+  let up = reviewKey(opened, Cli.Stdin.Key.Key.UpArrow)
+  Test.all(
+    [ spot(root)
+      |> Test.equal((Some(Cli.Workspace.ReviewOther.OnModule([ "Me" ])), 0))
+
+      spot(down1) |> Test.equal((None, 0))
+
+      spot(down2) |> Test.equal((None, 1))
+
+      spot(down3)
+      |> Test.equal((Some(Cli.Workspace.ReviewOther.OnCommit(0)), 1))
+
+      spot(down4)
+      |> Test.equal((Some(Cli.Workspace.ReviewOther.OnCommit(0)), 1))
+
+      spot(up) |> Test.equal((Some(Cli.Workspace.ReviewOther.OnConflict(0)), 0))
+
+      String.contains(
+        Cli.Tui.Text.stripSgr(Cli.Workspace.reviewHints(opened, 160)),
+        "keep ours")
+      |> Test.equal(true)
+
+      String.contains(
+        Cli.Tui.Text.stripSgr(Cli.Workspace.reviewHints(down1, 160)),
+        "looks good")
+      |> Test.equal(true) ])
+
+
+/// Pick a search result by keyboard or mouse, or press Esc to return to the review.
+test footerFollowsSearchOverReview =
+  let review = reviewOpenWith(reviewModeOf([]))
+  match Cli.Workspace.editableAt(review, "Darklang.Stdlib.Tuple2.swap") with
+  | None -> Test.fail("expected an editable function")
+  | Some(session) ->
+    let edit = Cli.Workspace.editOpened(review, session)
+    let plain = Cli.Workspace.noModifiers
+    let search =
+      workspacePress(
+        edit,
+        Cli.Stdin.Key.Key.F,
+        { plain with ctrl = true },
+        None)
+
+    let typed =
+      workspacePress(
+        search,
+        Cli.Stdin.Key.Key.None,
+        plain,
+        Some("String.toUppercase"))
+
+    let found = Cli.Workspace.searchTick(typed)
+    let back = workspacePress(found, Cli.Stdin.Key.Key.Escape, plain, None)
+    let enter = workspacePress(found, Cli.Stdin.Key.Key.Enter, plain, None)
+    let inserted(s: Cli.Workspace.State): Bool =
+      match s.workspace.edit with
+      | Some(e) ->
+        String.contains(
+          Cli.UI.Editor.toText(e.buf),
+          "Stdlib.String.toUppercase")
+      | None -> false
+
+    let check(size: Cli.Tui.Size): Test.Result =
+      let rows = plainRows(found, size)
+      let clicked = clickText(found, size, "Stdlib.String.toUppercase", 1)
+      Test.all(
+        [ List.any(rows, fun row ->
+            String.contains(row, "⌕ String.toUppercase"))
+          |> Test.equal(true)
+
+          List.any(rows, fun row ->
+            String.contains(row, "Stdlib.String.toUppercase"))
+          |> Test.equal(true)
+
+          inserted(clicked) |> Test.equal(true)
+
+          clicked.workspace.searching |> Test.equal(false) ])
+
+    Test.all(
+      [ String.contains(shortcutText(search), "⏎ put it in the code")
+        |> Test.equal(true)
+
+        check(Cli.Tui.Size { width = 120, height = 32 })
+        check(Cli.Tui.Size { width = 56, height = 12 })
+        inserted(enter) |> Test.equal(true)
+        back.workspace.edit |> Test.equal(Some(session))
+        String.contains(shortcutText(back), "^s save") |> Test.equal(true)
+        Option.isSome(back.workspace.review) |> Test.equal(true) ])
+
+
+test reviewCountsRowsWithoutFoldedDependencies =
+  let first =
+    { reviewEditOf("Me.foo", []) with folded = [ "Me.a", "Me.b", "Me.c" ] }
+
+  let mode = reviewModeOf([ first, reviewEditOf("Me.bar", []) ])
+  let marked = Cli.Workspace.reviewMarked(reviewOpenWith(mode), mode)
+  let prompt = Cli.Workspace.reviewAsksMessage(marked, mode)
+  match prompt.workspace.review with
+  | None -> Test.fail("expected a review")
+  | Some(m) ->
+    Test.all(
+      [ Cli.Workspace.reviewPicks(marked, mode)
+        |> Test.equal([ "Me.foo", "Me.a", "Me.b", "Me.c" ])
+
+        Cli.Workspace.reviewListRows(prompt, m, 80)
+        |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+        |> List.contains(" commit 1 reviewed · 1 stay")
+        |> Test.equal(true) ])
+
+
+test reviewKeepsAmbiguousDiscard =
+  let fn = reviewEditOf("Me.Foo", [])
+  let mode =
+    { reviewModeOf([ fn, { fn with kind = "type" } ]) with
+        confirming = Cli.Workspace.ReviewAsk.DiscardIt }
+
+  let kept = Cli.Workspace.reviewDiscarded(reviewOpenWith(mode), mode)
+  match kept.workspace.review with
+  | None -> Test.fail("expected a review")
+  | Some(m) ->
+    Test.all(
+      [ m.confirming |> Test.equal(Cli.Workspace.ReviewAsk.Nothing)
+        String.contains(m.note, "Kept Me.Foo") |> Test.equal(true)
+        m.changes |> Test.equal(mode.changes) ])
+
+
+test reviewChangedItemKeepsItsCircle =
+  let fn = reviewEditOf("Me.amount", [])
+  let original = reviewModeOf([ fn ])
+  let marked = Cli.Workspace.reviewMarked(reviewOpenWith(original), original)
+  let changed = reviewModeOf([ { fn with diffText = "+2" } ])
+  let refreshed = Cli.Workspace.withReview(marked, changed)
+  let again = Cli.Workspace.reviewMarked(refreshed, changed)
+  let row(state: Cli.Workspace.State): String =
+    Cli.Workspace.reviewListRows(state, changed, 60)
+    |> List.findFirst(fun((_, target)) ->
+      match target with
+      | Item(OnChange(0), _, _) -> true
+      | _ -> false)
+    |> Option.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+    |> Option.withDefault("")
+
+  let size = Cli.Tui.Size { width = 80, height = 24 }
+  let clicked = clickText(refreshed, size, "⚠ ○", 2)
+  let warning = clickText(refreshed, size, "⚠ ○", 0)
+  let edited = { fn with diffText = "+2" }
+  Test.all(
+    [ Cli.Workspace.reviewIsReviewed(clicked, edited) |> Test.equal(true)
+      Cli.Workspace.reviewIsReviewed(warning, edited) |> Test.equal(false)
+      String.contains(row(refreshed), "⚠ ○") |> Test.equal(true)
+      String.contains(row(again), "✓") |> Test.equal(true)
+      String.contains(row(again), "⚠") |> Test.equal(false) ])
+
+
+test reviewMarksDistinguishKinds =
+  let fn = reviewEditOf("Me.Foo", [])
+  let typ = { fn with kind = "type", diffText = "+type Foo" }
+  let mode = reviewModeOf([ fn, typ ])
+  let first = Cli.Workspace.reviewMarked(reviewOpenWith(mode), mode)
+  let both = Cli.Workspace.reviewMarked(first, { mode with at = 1 })
+  let cleared = Cli.Workspace.reviewMarkToggled(both, fn)
+  let partial = Cli.Workspace.reviewAsksMessage(first, mode)
+  let all = Cli.Workspace.reviewAsksMessage(both, mode)
+  let asks(s: Cli.Workspace.State): Bool =
+    s.workspace.review
+    |> Option.andThen(fun m -> m.message)
+    |> Option.isSome
+
+  Test.all(
+    [ Cli.Workspace.reviewIsReviewed(first, { typ with diffText = fn.diffText })
+      |> Test.equal(false)
+
+      Cli.Workspace.reviewAllDone(both, mode) |> Test.equal(true)
+
+      Cli.Workspace.reviewIsReviewed(cleared, fn) |> Test.equal(false)
+
+      Cli.Workspace.reviewIsReviewed(cleared, typ) |> Test.equal(true)
+
+      asks(partial) |> Test.equal(false)
+
+      asks(all) |> Test.equal(true) ])
+
+
+test reviewAllKeepsHiddenMarksByKind =
+  let fn = reviewEditOf("Me.Foo", [])
+  let testItem = { fn with kind = "test" }
+  let mode = reviewModeOf([ fn, testItem ])
+  let marked = Cli.Workspace.reviewAllMarked(reviewOpenWith(mode), mode)
+  let code = { mode with filter = Cli.Workspace.ReviewFilter.CodeOnly }
+  let cleared = Cli.Workspace.reviewAllMarked(marked, code)
+  Test.all(
+    [ Cli.Workspace.reviewIsReviewed(cleared, fn) |> Test.equal(false)
+      Cli.Workspace.reviewIsReviewed(cleared, testItem) |> Test.equal(true) ])
+
+
+/// At 80 columns, the footer still has room for help and Esc.
+test reviewFooterFitsAndKeepsEsc =
+  let change =
+    reviewOpenWith(reviewModeOf([ reviewEditOf("Me.a", [ "Me.Tests.a" ]) ]))
+
+  let footer = Cli.Workspace.reviewHints(change, 80) |> Cli.Tui.Text.stripSgr
+
+  let wide = Cli.Workspace.reviewHints(change, 160) |> Cli.Tui.Text.stripSgr
+
+  let empty =
+    Cli.Workspace.reviewHints(reviewOpenWith(reviewModeOf([])), 80)
+    |> Cli.Tui.Text.stripSgr
+
+  let onCommit =
+    reviewOpenWith(
+      { reviewModeOf([ reviewEditOf("Me.a", []) ]) with
+          other = Some(Cli.Workspace.ReviewOther.OnCommit(0)) })
+
+  Test.all(
+    [ String.contains(footer, "space mark reviewed") |> Test.equal(true)
+
+      String.contains(wide, "looks good") |> Test.equal(true)
+
+      String.contains(wide, "t run its tests") |> Test.equal(true)
+
+      String.endsWith(footer, "? keys · esc leave") |> Test.equal(true)
+
+      String.displayWidth(footer) <= 77 |> Test.equal(true)
+
+      String.contains(footer, "resize") |> Test.equal(false)
+
+      Cli.Workspace.reviewHints(onCommit, 160)
+      |> Cli.Tui.Text.stripSgr
+      |> Test.equal(
+        "↑↓ pick · g review by dependency · → look inside · ⏎ all history · c commit · ? keys · esc leave")
+
+      String.contains(empty, "review by") |> Test.equal(false)
+
+      String.contains(empty, "commit") |> Test.equal(false) ])
+
+
+/// Pressing ? opens the shortcut list. Esc closes it and leaves the review open.
+test reviewQuestionMarkListsKeys =
+  let opened = reviewOpenWith(reviewModeOf([ reviewEditOf("Me.a", []) ]))
+  let asked = reviewPressed(opened, Cli.Stdin.Key.Key.Oem1, Some("?"))
+  let back = reviewPressed(asked, Cli.Stdin.Key.Key.Escape, None)
+  let confirming(s: Cli.Workspace.State): Option<Cli.Workspace.ReviewAsk> =
+    s.workspace.review |> Option.map(fun m -> m.confirming)
+
+  Test.all(
+    [ confirming(asked) |> Test.equal(Some(Cli.Workspace.ReviewAsk.Keys))
+
+      confirming(back) |> Test.equal(Some(Cli.Workspace.ReviewAsk.Nothing))
+
+      List.any(Cli.Workspace.reviewKeyRows(), fun((k, _)) -> k == "D")
+      |> Test.equal(true) ])
+
+
+test reviewCommitOnEmptyDraftSaysSo =
+  let opened = reviewOpenWith(reviewModeOf([]))
+  let pressed = reviewPressed(opened, Cli.Stdin.Key.Key.C, Some("c"))
+  (pressed.workspace.review |> Option.map(fun m -> m.note))
+  |> Test.equal(Some("Nothing to commit: the draft is empty."))
+
+
+/// With no tests to hide, the code-only filter leaves the list unchanged.
+test reviewCodeOnlyWithNoTestsHidesNothing =
+  let mode = reviewModeOf([ reviewEditOf("Me.a", []) ])
+  let opened = reviewOpenWith(mode)
+  let rowsOf(m: Cli.Workspace.ReviewMode): List<String> =
+    Cli.Workspace.reviewListRows(opened, m, 60)
+    |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+
+  let all = rowsOf(mode)
+  let codeOnly =
+    rowsOf({ mode with filter = Cli.Workspace.ReviewFilter.CodeOnly })
+
+  let rowOf(rows: List<String>): Option<String> =
+    rows |> List.findFirst(fun l -> String.contains(l, "Me.a"))
+
+  Test.all(
+    [ List.any(codeOnly, fun l -> String.contains(l, "hidden"))
+      |> Test.equal(false)
+
+      rowOf(codeOnly) |> Test.equal(rowOf(all)) ])
+
+
+test reviewKeepsOpenCommitWhenAnotherArrives =
+  let inside = commitPress(commitInReview(), Cli.Stdin.Key.Key.RightArrow)
+  let next = commitPress(inside, Cli.Stdin.Key.Key.DownArrow)
+  let page = commitPress(next, Cli.Stdin.Key.Key.Enter)
+  let opened = reviewPressed(page, Cli.Stdin.Key.Key.Divide, Some("/"))
+  let searching = reviewPressed(opened, Cli.Stdin.Key.Key.F, Some("first"))
+  let mode = Option.withDefault(searching.workspace.review, reviewModeOf([]))
+  let newer =
+    Cli.Workspace.BodyItem
+      { name = "1111111111111111"
+        desc = "newer"
+        kind = "commit"
+        isModule = false }
+
+  let fresh =
+    { reviewModeOf([]) with commits = List.prepend(mode.commits, newer) }
+
+  let kept = Cli.Workspace.reviewSelectionKept(searching, mode, fresh)
+
+  let gone =
+    Cli.Workspace.reviewSelectionKept(searching, mode, reviewModeOf([]))
+
+  Test.all(
+    [ kept.other |> Test.equal(Some(Cli.Workspace.ReviewOther.OnCommit(1)))
+
+      kept.find
+      |> Option.map(fun f -> f.field.text)
+      |> Test.equal(Some("first"))
+
+      kept.commit |> Test.equal(mode.commit)
+
+      gone.commit |> Test.equal(None)
+
+      gone.find |> Test.equal(None) ])
+
+
+test reviewReloadsTheSameConflictAfterReordering =
+  let row =
+    Cli.Workspace.BodyItem
+      { name = "original"
+        desc = "Me.amount"
+        kind = "conflict"
+        isModule = false }
+
+  let before =
+    { reviewModeOf([]) with
+        conflicts = [ row ]
+        other = Some(Cli.Workspace.ReviewOther.OnConflict(0))
+        otherLines = [ "old versions" ] }
+
+  let fresh = { before with conflicts = [ { row with name = "new" }, row ] }
+  let kept =
+    Cli.Workspace.reviewSelectionKept(reviewOpenWith(before), before, fresh)
+
+  Test.all(
+    [ kept.other |> Test.equal(Some(Cli.Workspace.ReviewOther.OnConflict(1)))
+      kept.otherLines != before.otherLines |> Test.equal(true) ])
+
+
+test reviewFollowsSearchMatchAfterEdit =
+  let change =
+    { reviewEditOf("Me.amount", []) with diff = [ "+ let total = 1" ] }
+
+  let state = reviewOpenWith(reviewModeOf([ change ]))
+  let opened = reviewPressed(state, Cli.Stdin.Key.Key.Divide, Some("/"))
+  let searching = reviewPressed(opened, Cli.Stdin.Key.Key.T, Some("total"))
+  let before = Option.withDefault(searching.workspace.review, reviewModeOf([]))
+  let added = List.repeat((Cli.Workspace.commitPane(state)).rows + 5, "+ more")
+  let diff = List.concat(added, change.diff)
+  let edited = { change with diff = diff, diffText = String.join(diff, "\n") }
+  let fresh = reviewModeOf([ reviewEditOf("Me.a", []), edited ])
+  let kept = Cli.Workspace.reviewSelectionKept(searching, before, fresh)
+  Test.all(
+    [ kept.at |> Test.equal(1)
+
+      kept.find
+      |> Option.map(fun f -> List.length(f.matches))
+      |> Test.equal(Some(1))
+
+      kept.scroll > 0 |> Test.equal(true) ])
+
+
+/// Warnings stay visible even after tests pass. Only the reports show the version comparison.
+test reviewWarningsAcrossViews =
+  let check(
+    kind: String,
+    change: String,
+    risk: String,
+    reason: String)
+    : Test.Result =
+    let name = "Me.Shop.boundary"
+    let i =
+      { ReviewWalk.item(name, "abc", [], risk) with
+          kind = kind
+          change = change
+          reasons = [ reason ]
+          hunk = [ "- old assertion" ]
+          testNames = if change == "removed" then [] else [ name ] }
+
+    let r =
+      { ReviewWalk.record([ i ]) with
+          version = "draft abc"
+          baseVersion = "unknown"
+          unavailable = [ "missing test result" ] }
+
+    let walk = { ReviewWalk.walkOf(Uuid.generate(), [ i ]) with record = r }
+    let changes = Cli.Workspace.reviewChangesFrom(workspaceState(), r)
+    let mode = reviewModeOf(changes)
+    let passed =
+      Packages.Test.TestJson
+        { name = name, status = "passed", messages = [], cached = false }
+
+    let after =
+      if change == "removed" then
+        mode
+      else
+        Cli.Workspace.reviewResults(
+          mode,
+          Dict.fromEntries([ (name, [ passed ]) ]))
+
+    let workspace =
+      (Cli.Workspace.reviewPane(workspaceState(), after)).lines
+      |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
+      |> String.join("\n")
+
+    let plain =
+      Cli.Review.pageLines(r, Cli.Output.Mode.Plain) |> String.join("\n")
+
+    let json = Json.serialize(r)
+    let views =
+      [ ("plain", plain)
+        ("HTML", Cli.Review.html(r))
+        ("walk", ReviewWalk.text(walk))
+        ("workspace", workspace) ]
+
+    Test.all(
+      [ views
+        |> List.map(fun((view, text)) ->
+          Test.all(
+            [ Test.expect(
+                String.contains(
+                  text,
+                  risk
+                  + (if view == "workspace" then ":  " else ": ")
+                  + reason),
+                view + " risk")
+
+              Test.expect(
+                String.contains(text, "missing test result"),
+                view + " missing result")
+
+              Test.expect(
+                String.contains(text, "draft only abc vs unknown")
+                == (view == "plain" || view == "HTML"),
+                view + " version comparison") ]))
+        |> Test.all
+
+        Test.expect(String.contains(json, reason), "JSON reason")
+
+        Test.expect(String.contains(json, "draft abc"), "JSON version")
+
+        Test.expect(
+          String.contains(json, "\"baseVersion\":\"unknown\""),
+          "JSON base version")
+
+        Test.expect(String.contains(json, $"\"risk\":\"{risk}\""), "JSON risk")
+        if change == "removed" then
+          Test.expect(
+            String.contains(workspace, "old assertion"),
+            "removed source")
+        else
+          Test.expect(
+            String.contains(workspace, "✓"),
+            "workspace still shows the pass") ])
+
+  Test.all(
+    [ check("test", "edited", "high", "test changed")
+      check("test", "removed", "high", "test retired, will no longer run")
+      check("fn", "followed", "medium", "type check incomplete") ])

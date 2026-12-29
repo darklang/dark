@@ -237,18 +237,24 @@ let treeSelectable(rows: List<TreeRow>, from: Int64, by: Int64): Int64 =
   | Some(row) -> if isTreeHeading(row) then treeSelectable(rows, from + by, by) else from
 
 
-/// Show the full path once at the root. Keep a single chain like Me.Shop.Tests on
-/// one line until a module has items of its own or splits into several submodules.
+/// The package tree and review share module headings but have different kinds of leaves.
+type DraftRow<'a> =
+  | DraftModule(TreeRow)
+  | DraftLeaf(Int64, 'a)
+
+
+/// Use a full path for each top-level heading. Combine single-child modules like
+/// Me.Shop.Tests until a module has items of its own or the path branches.
 let draftModuleRows(
   path: List<String>,
-  items: List<TreeRow>,
+  items: List<(List<String> * 'a)>,
   depth: Int64,
   folded: List<List<String>>)
-  : List<TreeRow> =
+  : List<DraftRow<'a>> =
   let n = List.length(path)
-  let (direct, nested) = List.partition(items, fun r -> List.length(r.path) == n + 1)
-  let children = byModule(nested, fun r -> List.take(r.path, n + 1))
-  let below(level: Int64): List<TreeRow> =
+  let (direct, nested) = List.partition(items, fun((modules, _)) -> List.length(modules) == n)
+  let children = byModule(nested, fun((modules, _)) -> List.take(modules, n + 1))
+  let below(level: Int64): List<DraftRow<'a>> =
     children |> listFlatMap(fun((child, rows)) -> draftModuleRows(child, rows, level, folded))
 
   if depth == 0 && List.isEmpty(direct) && (n <= 1 || List.length(children) == 1) then
@@ -270,11 +276,12 @@ let draftModuleRows(
           freshness = Freshness.Uncommitted
           change = Change.Unchanged }
 
+    let row = DraftRow.DraftModule(heading)
     if heading.expanded then
-      let here = direct |> List.map(fun r -> { r with depth = depth + 1 })
-      List.flatten([ [ heading ], here, below(depth + 1) ])
+      let here = direct |> List.map(fun((_, item)) -> DraftRow.DraftLeaf(depth + 1, item))
+      List.flatten([ [ row ], here, below(depth + 1) ])
     else
-      [ heading ]
+      [ row ]
 
 
 /// List draft items by module above the package tree. Omit both section headings when the
@@ -312,7 +319,12 @@ let uncommittedRows(fresh: FreshNames, folded: List<List<String>>): List<TreeRow
 
     List.flatten(
       [ [ heading("uncommitted · " + display(List.length(names))) ]
-        draftModuleRows([], items, 0, folded)
+        draftModuleRows([], List.map(items, fun r -> (List.dropLast(r.path), r)), 0, folded)
+        |> List.map(fun row ->
+          match row with
+          | DraftModule(heading) -> heading
+          | DraftLeaf(depth, item) -> { item with depth = depth })
+
         [ heading(""), heading("all packages") ] ])
 
 
@@ -343,17 +355,33 @@ let treeRowsNow(state: State): Int64 =
   | None, _ -> max(1, screen.rows - 4)
 
 
+/// Closing a parent preserves the folds below it.
+let toggleFold(folded: List<'a>, key: 'a): List<'a> =
+  if List.contains(folded, key) then
+    List.remove(folded, key)
+  else
+    List.prepend(folded, key)
+
+
+/// Open the path to an item without changing folds in other branches.
+let unfoldPath(folded: List<List<String>>, path: List<String>): List<List<String>> =
+  List.filter(folded, fun p -> List.take(path, List.length(p)) != p)
+
+
+/// Left folds an open branch. Right expands a closed one.
+let treeArrowToggles(key: Cli.Stdin.Key.Key, expanded: Bool): Bool =
+  if expanded then
+    key == Cli.Stdin.Key.Key.LeftArrow
+  else
+    key == Cli.Stdin.Key.Key.RightArrow
+
+
 /// Open the module under the cursor, or fold it.
 let treeToggled(state: State): State =
   let tree = state.workspace.tree
   match List.getAt(tree.rows, tree.selected) with
   | Some(row) when row.isModule && row.inDraftList ->
-    let folded =
-      if row.expanded then
-        List.prepend(tree.foldedDraft, row.path)
-      else
-        List.remove(tree.foldedDraft, row.path)
-
+    let folded = toggleFold(tree.foldedDraft, row.path)
     treeRebuilt(withTree(state, { tree with foldedDraft = folded }))
   | Some(row) when row.isModule ->
     let key = String.join(row.path, ".")
@@ -418,14 +446,11 @@ let handleTreeKey(state: State, key: Cli.Stdin.Key.Key, keyChar: Option<String>)
   | DownArrow -> Some(Step.Continue(treeMoved(state, 1)))
   | PageUp -> Some(Step.Continue(treeMoved(state, 0 - 10)))
   | PageDown -> Some(Step.Continue(treeMoved(state, 10)))
-  | RightArrow ->
+  | RightArrow | LeftArrow ->
     match selected with
-    | Some(row) when row.isModule && Bool.not(row.expanded) ->
+    | Some(row) when row.isModule && treeArrowToggles(key, row.expanded) ->
       Some(Step.Continue(treeToggled(state)))
-    | _ -> Some(Step.Continue(treeMoved(state, 1)))
-  | LeftArrow ->
-    match selected with
-    | Some(row) when row.isModule && row.expanded -> Some(Step.Continue(treeToggled(state)))
+    | _ when key == Cli.Stdin.Key.Key.RightArrow -> Some(Step.Continue(treeMoved(state, 1)))
     | _ ->
       match treeParentRow(tree) with
       | Some(parent) -> Some(Step.Continue(withTree(state, { tree with selected = parent })))
@@ -462,31 +487,54 @@ let treeKindWord(kind: String): String =
   if kind == "changed-module" || hasTreeSymbol(kind) then "" else kind
 
 
-/// Draft modules and items both have two symbols. Only owners have @ in All packages.
-let treeIndent(row: TreeRow): Int64 =
+let draftIndent(depth: Int64): String =
+  String.checkedRepeat("  ", depth) |> Result.withDefault("")
+
+
+/// In All packages, allow for the @ symbol that appears only on owner rows.
+let treeIndent(row: TreeRow): String =
   if row.inDraftList then
-    row.depth * 2
+    draftIndent(row.depth)
   else if row.depth == 0 then
-    0
+    ""
   else
-    row.depth + 2
+    String.checkedRepeat(" ", row.depth + 2) |> Result.withDefault("")
+
+
+/// Clicking the arrow or the space to its left toggles the module.
+let treeArrowEnd(row: TreeRow): Int64 =
+  String.length(treeIndent(row)) + 4
+
+
+let treeModuleLine(row: TreeRow, selected: Option<Cli.UI.Focus>): String =
+  let indent = treeIndent(row)
+  let arrow = if row.expanded then "▾ " else "▸ "
+  let label = if row.inDraftList then row.name else row.name + "/"
+  let icon = row.inDraftList || row.depth == 0
+  match selected with
+  | Some(focus) -> selectionBar(indent + arrow + (if icon then "@ " else "") + label, "", focus)
+  | None when icon ->
+    let symbol = Cli.UI.Colors.colorize(Cli.UI.Colors.dim + Cli.UI.Colors.purple, "@ ")
+    "  " + indent + Cli.UI.Colors.boldText(arrow) + symbol + Cli.UI.Colors.boldText(label)
+  | None -> "  " + indent + Cli.UI.Colors.boldText(arrow + label)
 
 
 /// Indent rows by depth. Align item symbols with module arrows so the names line up.
-let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
+let treeLine(row: TreeRow, selected: Option<Cli.UI.Focus>): String =
   if isTreeHeading(row) then
     // Align headings with the item names.
     if row.name == "" then "" else "  " + Cli.UI.Colors.dimText(row.name)
-  else if isCursor && focus == Cli.UI.Focus.Unfocused then
+  else if selected == Some(Cli.UI.Focus.Unfocused) then
     // When the tree loses focus, keep a grey bar beside the row and restore its usual colours.
-    selectionGutter(treeLine(row, false, focus), focus)
+    selectionGutter(treeLine(row, None), Cli.UI.Focus.Unfocused)
   else if isChangedModule(row) then
-    if isCursor then
-      selectionBar(row.name, "", focus)
-    else
-      "  " + Cli.UI.Colors.boldText(row.name)
+    match selected with
+    | Some(focus) -> selectionBar(row.name, "", focus)
+    | None -> "  " + Cli.UI.Colors.boldText(row.name)
+  else if row.isModule then
+    treeModuleLine(row, selected)
   else
-    let indent = String.checkedRepeat(" ", treeIndent(row)) |> Result.withDefault("")
+    let indent = treeIndent(row)
     // Keep the change marks at every depth in Uncommitted.
     let uncommitted = row.freshness == Freshness.Uncommitted
     let inChanges = (row.inDraftList || row.depth == 0) && Bool.not(row.isModule)
@@ -526,21 +574,9 @@ let treeLine(row: TreeRow, isCursor: Bool, focus: Cli.UI.Focus): String =
       else
         (markPlain + symbolPlain, mark + symbol)
 
-    if row.isModule then
-      let arrow = if row.expanded then "▾ " else "▸ "
-      let label = if row.inDraftList then row.name else row.name + "/"
-      let icon = row.inDraftList || row.depth == 0
-      if isCursor then
-        selectionBar(indent + arrow + (if icon then "@ " else "") + label, "", focus)
-      else if icon then
-        let symbol = Cli.UI.Colors.colorize(Cli.UI.Colors.dim + Cli.UI.Colors.purple, "@ ")
-        "  " + indent + Cli.UI.Colors.boldText(arrow) + symbol + Cli.UI.Colors.boldText(label)
-      else
-        "  " + indent + Cli.UI.Colors.boldText(arrow + label)
-    else if isCursor then
-      selectionBar(indent + leadPlain + row.name, "", focus)
-    else
-      "  " + indent + lead + row.name
+    match selected with
+    | Some(focus) -> selectionBar(indent + leadPlain + row.name, "", focus)
+    | None -> "  " + indent + lead + row.name
 
 
 /// Compute tree and prompt regions for both drawing and mouse input.
@@ -604,7 +640,7 @@ let clickTree(state: State, region: Cli.UI.Layout.Region, row: Int64, column: In
   match List.getAt(tree.rows, index) with
   | Some(found) when Bool.not(isTreeHeading(found)) ->
     let picked = withTree(focused, { focused.workspace.tree with selected = index })
-    if found.isModule && column < treeIndent(found) + 4 then
+    if found.isModule && column < treeArrowEnd(found) then
       Step.Continue(treeToggled(picked))
     else
       Step.Continue(treeRowOpened(picked, found))
@@ -656,7 +692,8 @@ let renderPackageTree(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.L
       |> List.drop(first)
       |> List.take(region.rows)
       |> List.indexedMap(fun(i, row) ->
-        let line = " " + treeLine(row, first + i == tree.selected, focus)
+        let selected = if first + i == tree.selected then Some(focus) else None
+        let line = " " + treeLine(row, selected)
         let hint = treeKindWord(row.kind)
         if Bool.not(filtered) && (row.isModule || isTreeHeading(row) || hint == "") then
           line

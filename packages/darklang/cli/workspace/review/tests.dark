@@ -1,0 +1,388 @@
+/// Run affected tests and show their results in the review.
+module Darklang.Cli.Workspace
+
+let reviewTestsFor(changes: List<ReviewChange>): List<String> =
+  changes
+  |> List.map(fun c -> c.tests)
+  |> List.flatten
+  |> List.unique
+
+
+let reviewTestNames(mode: ReviewMode): List<String> =
+  reviewTestsFor(mode.changes)
+
+
+/// Show results on every change a test covers. Use the results by test name for totals
+/// so a shared test counts only once.
+let reviewResults(
+  mode: ReviewMode,
+  results: Dict<String, List<Packages.Test.TestJson>>)
+  : ReviewMode =
+  let latest =
+    Dict.merge(mode.testResults, results)
+    |> Dict.filter(fun(_, cases) -> Bool.not(List.isEmpty(cases)))
+
+  let changes =
+    mode.changes
+    |> List.map(fun c ->
+      let cases =
+        c.tests
+        |> List.filterMap(fun name -> Dict.get(latest, name))
+        |> List.flatten
+
+      { c with results = cases })
+
+  { mode with
+      changes = changes
+      testResults = latest
+      failureView = ReviewFailureView.Closed
+      note = "" }
+
+
+let reviewTestsRun(state: State, mode: ReviewMode, names: List<String>): State =
+  let note(message: String): State = withReview(state, { mode with note = message })
+  let targets = names |> List.filterMap(fun n -> Review.locatedKind(n, "test"))
+  if List.isEmpty(targets) then
+    note("No affected tests to run.")
+  else
+    match Packages.Test.touching(state.branchId, targets) with
+    | Error(problem) -> note(problem)
+    | Ok(items) ->
+      let selected = items |> List.filter(fun t -> List.contains(names, Packages.Test.fullPath(t)))
+      if List.isEmpty(selected) then
+        note("No live tests to run.")
+      else
+        let named =
+          selected |> List.map(fun t -> (Packages.Test.fullPath(t), Packages.Test.shownName(t)))
+
+        testsStarted(
+          withReview(state, { mode with note = "" }),
+          TestsFor.ReviewTests(named, mode.draftIds),
+          selected)
+
+
+/// Stay on the same failing case if possible, then try another failure in that test.
+/// When the test passes, return to the report or close it if nothing failed.
+let reviewViewAfterRun(view: ReviewFailureView, next: ReviewMode): ReviewFailureView =
+  let remaining = reviewFailures(next)
+  let left(at: Int64): ReviewFailureView =
+    if List.isEmpty(remaining) then
+      ReviewFailureView.Closed
+    else
+      ReviewFailureView.Report(min(at, List.length(remaining) - 1))
+
+  match view with
+  | Closed -> ReviewFailureView.Closed
+  | Report(at) -> left(at)
+  | Inspect(item) ->
+    match Dict.get(next.testResults, item.testName) with
+    | None | Some([]) -> view
+    | Some(cases) ->
+      let failed = Review.failing(cases)
+      match failed with
+      | [] -> left(0)
+      | [first, ...] ->
+        let same =
+          List.findFirst(failed, fun r ->
+            Some(r.name) == Option.map(item.result, fun old -> old.name))
+
+        ReviewFailureView.Inspect({ item with result = Some(Option.withDefault(same, first)) })
+
+
+/// Ignore results if the draft changed while the tests ran.
+let reviewTestsFinished(
+  state: State,
+  names: List<(String * String)>,
+  draftIds: List<String>,
+  counts: Packages.Test.Counts)
+  : State =
+  let state = reviewSyncDraft(state)
+  match state.workspace.review with
+  | None -> state
+  | Some(mode) when mode.draftIds != draftIds ->
+    withReview(state, { mode with note = "Draft changed while the tests ran. T runs them again." })
+  | Some(mode) ->
+    let rows = List.reverse(counts.results)
+    let results =
+      names
+      |> List.map(fun((path, shown)) ->
+        (
+          path,
+          List.filter(rows, fun r -> r.name == shown || String.startsWith(r.name, shown + " › "))))
+      |> Dict.fromEntries
+
+    if List.isEmpty(rows) then
+      withReview(state, { mode with note = "No test cases ran." })
+    else
+      let updated = reviewResults(mode, results)
+      let next =
+        match mode.other with
+        | None | Some(OnModule(_)) | Some(OnReference(_, _)) ->
+          reviewPositionKept(state, mode, updated)
+        | _ -> updated
+
+      let view = reviewViewAfterRun(mode.failureView, next)
+      let scroll = if view == mode.failureView then next.scroll else 0
+      reviewDetailAfterRun(state, mode, { next with failureView = view, scroll = scroll })
+
+
+/// Keep a test result only if it still covers the same set of diffs.
+let reviewResultsKept(before: ReviewMode, fresh: ReviewMode): ReviewMode =
+  let covered(mode: ReviewMode): Dict<String, Dict<ReviewItemKey, String>> =
+    mode.changes
+    |> listFlatMap(fun c -> List.map(c.tests, fun name -> (name, (reviewItemKey(c), c.diffText))))
+    |> List.groupBy(Tuple2.first)
+    |> Dict.fromEntries
+    |> Dict.map(fun(_, entries) -> List.map(entries, Tuple2.second) |> Dict.fromEntries)
+
+  if Dict.isEmpty(before.testResults) then
+    fresh
+  else
+    let old = covered(before)
+    let current = covered(fresh)
+    let kept = Dict.filter(before.testResults, fun(name, _) ->
+      match Dict.get(current, name) with
+      | None -> false
+      | Some(diffs) -> Dict.get(old, name) == Some(diffs))
+
+    reviewResults(fresh, kept)
+
+
+/// Count individual cases for tests that ran and whole tests for those still waiting.
+let reviewTestSummary(mode: ReviewMode, names: List<String>): String =
+  let results = List.filterMap(names, fun name -> Dict.get(mode.testResults, name))
+  let left = List.length(names) - List.length(results)
+  if List.isEmpty(names) then
+    Cli.UI.Colors.dimText("No affected tests")
+  else if List.isEmpty(results) then
+    Text.plural(left, "affected test") + Cli.UI.Colors.dimText(" · not run yet")
+  else
+    let cases = List.flatten(results)
+    let failed = List.length(Review.failing(cases))
+    let passed = List.length(cases) - failed
+    List.flatten(
+      [ [ Text.plural(List.length(cases), "case") ]
+        if failed == 0 then [] else [ traceNote(display(failed) + " failed") ]
+        [ Cli.UI.Colors.success(display(passed) + " passed") ]
+        if left == 0 then [] else [ Text.plural(left, "test") + " not run" ] ])
+    |> String.join(" · ")
+
+
+let reviewFailureLines(label: String, messages: List<String>): List<String> =
+  List.prepend(
+    messages
+    |> List.take(3)
+    |> List.map(fun m -> Cli.UI.Colors.dimText("      " + m)),
+    "  " + traceNote("✗") + " " + label)
+
+
+let reviewCaseRows(
+  name: String,
+  label: String,
+  result: Packages.Test.TestJson)
+  : List<ReviewDetailCell> =
+  let lines =
+    if result.status == "passed" then
+      [ "  " + Cli.UI.Colors.success("✓") + " " + label ]
+    else
+      reviewFailureLines(label, result.messages)
+
+  match lines with
+  | [first, ...rest] ->
+    List.prepend(reviewPlainCells(rest), (first, Some(ReviewJump.TestCase(name, Some(result)))))
+  | [] -> []
+
+
+/// Put failures first. In code-only mode, they are the only cases we show.
+let reviewVisibleCases(
+  cases: List<(String * Packages.Test.TestJson)>,
+  filter: ReviewFilter)
+  : List<(String * Packages.Test.TestJson)> =
+  let (failed, passed) = List.partition(cases, fun((_, r)) -> r.status != "passed")
+  if filter == ReviewFilter.CodeOnly then failed else List.concat(failed, passed)
+
+
+/// On a test's own page, show its cases without repeating the test name.
+let reviewTestRows(change: ReviewChange, mode: ReviewMode): List<ReviewDetailCell> =
+  let codeOnly = mode.filter == ReviewFilter.CodeOnly
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  if codeOnly && List.isEmpty(Review.failing(change.results)) then
+    []
+  else if change.kind == "test" then
+    if List.isEmpty(change.tests) then
+      []
+    else if List.isEmpty(change.results) then
+      [ ("  " + dim("t  run this test"), Some(ReviewJump.RunTests(change.tests))) ]
+    else
+      let cases = List.map(change.results, fun r -> (change.name, r))
+      reviewVisibleCases(cases, mode.filter)
+      |> listFlatMap(fun((name, r)) ->
+        let label =
+          if r.name == name then
+            r.status
+          else
+            String.stripPrefix(r.name, name + " › ") |> Option.withDefault(r.name)
+
+        reviewCaseRows(name, label, r))
+  else if List.isEmpty(change.tests) then
+    reviewPlainCells([ dim("  no tests reach it yet") ])
+  else
+    reviewAffectedTestRows(change.tests, mode)
+
+
+/// Group cases by the test's module. A case label can differ from the declaration name.
+let reviewAffectedTestRows(tests: List<String>, mode: ReviewMode): List<ReviewDetailCell> =
+  let codeOnly = mode.filter == ReviewFilter.CodeOnly
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let rows =
+    reviewNameGroups(tests)
+    |> listFlatMap(fun((prefix, names)) ->
+      let cases =
+        names
+        |> listFlatMap(fun name ->
+          Dict.get(mode.testResults, name)
+          |> Option.withDefault([])
+          |> List.map(fun r -> (name, r)))
+
+      let results = reviewVisibleCases(cases, mode.filter)
+      let missing =
+        if codeOnly then
+          []
+        else
+          List.filter(names, fun n -> !Dict.containsKey(mode.testResults, n))
+
+      let grouped = List.length(results) + List.length(missing) > 1
+      let short(n: String): String = if grouped then reviewShortName(prefix, n) else n
+      let ran = results |> listFlatMap(fun((name, r)) -> reviewCaseRows(name, short(r.name), r))
+      let pending =
+        missing
+        |> List.map(fun n -> ("  " + dim("· ") + short(n), Some(ReviewJump.TestCase(n, None))))
+
+      let lines = List.concat(ran, pending)
+      if grouped then
+        let leaves = List.map(lines, fun((text, jump)) -> ("  " + text, jump))
+        List.prepend(leaves, ("  " + dim(prefix), None))
+      else
+        lines)
+
+  if
+    mode.moduleView == ReviewModuleView.Tests
+    || codeOnly
+    || List.all(tests, fun n -> Dict.containsKey(mode.testResults, n))
+  then
+    rows
+  else
+    List.append(rows, (dim("  not run yet · t runs them"), None))
+
+
+/// Move the run button to its own line if it won't fit beside the summary.
+let reviewTestBand(
+  title: String,
+  openTests: Option<ReviewJump>,
+  run: String,
+  names: List<String>,
+  width: Int64)
+  : List<ReviewDetailLine> =
+  let room = width - Cli.Tui.Text.styledWidth(run)
+  let action = (run, Some(ReviewJump.RunTests(names)))
+  if List.isEmpty(names) then
+    [ (reviewBand, [ (title, openTests) ]) ]
+  else if Cli.Tui.Text.styledWidth(title) < room then
+    [ (reviewBand, [ (Cli.Tui.Text.fitToWidth(title, room), openTests), action ]) ]
+  else
+    [ (reviewBand, [ (title, openTests) ]), (reviewBand, [ action ]) ]
+
+
+/// Changed tests open their diffs. Individual cases open in the test inspector.
+let reviewChangedTestRows(mode: ReviewMode, width: Int64): List<ReviewDetailLine> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let tests =
+    match reviewDependencyHere(mode), mode.filter with
+    | Some((row, _)), AllChanges ->
+      row.tests
+      |> List.filterMap(fun i -> List.getAt(mode.changes, i) |> Option.map(fun c -> (i, c)))
+    | _ -> []
+
+  if List.isEmpty(tests) then
+    []
+  else
+    let names = List.map(tests, fun((_, c)) -> c.name)
+    let live = reviewTestsFor(List.map(tests, Tuple2.second))
+    let cases = List.filterMap(live, fun n -> Dict.get(mode.testResults, n)) |> List.flatten
+    let passed = List.length(cases) - List.length(Review.failing(cases))
+    let complete = List.all(live, fun n -> Dict.containsKey(mode.testResults, n))
+    let status =
+      if List.isEmpty(live) then
+        dim("removed")
+      else if complete && passed == List.length(cases) then
+        Cli.UI.Colors.success(display(passed) + " passed")
+      else if List.isEmpty(cases) then
+        dim(display(List.length(tests)) + " · not run yet")
+      else
+        reviewTestSummary(mode, live)
+
+    let title = "  " + Cli.UI.Colors.boldText("Changed tests") + "  " + status
+    let run =
+      Cli.UI.Colors.colorize(
+        Cli.UI.Colors.purple,
+        if complete then "  Run again " else "  Run changed ")
+
+    let heading = reviewTestBand(title, None, run, live, width)
+    let together = List.length(reviewNameGroups(names)) == 1
+    let lines =
+      tests
+      |> List.map(fun((i, test)) ->
+        let mark =
+          if test.change == "removed" then
+            traceNote("−")
+          else if !List.isEmpty(Review.failing(test.results)) then
+            traceNote("✗")
+          else if List.isEmpty(test.results) then
+            dim("·")
+          else
+            Cli.UI.Colors.success("✓")
+
+        let name = if together then Review.leafOf(test.name) else test.name
+        let label = "  " + mark + "  " + name
+        let arrow = Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "↗")
+        let text =
+          if Cli.Tui.Text.styledWidth(label) + 3 <= width then
+            reviewWithResult(label, arrow, width)
+          else
+            label + " " + arrow
+
+        ("", [ (text, Some(ReviewJump.Change(i))) ]))
+
+    List.flatten([ [ reviewGap ], heading, [ reviewGap ], lines ])
+
+
+/// In dependency view, list changed tests separately and summarize all affected tests here.
+let reviewChangeTests(mode: ReviewMode, c: ReviewChange, width: Int64): List<ReviewDetailLine> =
+  if mode.filter == ReviewFilter.CodeOnly || c.kind == "test" || List.isEmpty(c.tests) then
+    let cases = reviewTestRows(c, mode)
+    if List.isEmpty(cases) then
+      []
+    else
+      List.prepend(reviewSingleColumn(cases), reviewGap)
+  else
+    match mode.grouping with
+    | ByModule ->
+      let title =
+        "  "
+        + sectionHeading("tests")
+        + Cli.UI.Colors.dimText(" · " + display(List.length(c.tests)))
+
+      List.concat(
+        [ reviewGap, (reviewBand, [ (title, None) ]) ],
+        reviewSingleColumn(reviewTestRows(c, mode)))
+    | ByDependency(_) ->
+      let count =
+        if List.isEmpty(c.results) then
+          ""
+        else
+          Text.plural(List.length(c.tests), "affected test") + " · "
+
+      let title = "  " + count + reviewTestSummary(mode, c.tests) + Cli.UI.Colors.dimText("  ›")
+      let run = "  " + Frame.keyChip("t") + " Run all "
+      let band = reviewTestBand(title, Some(ReviewJump.AffectedTests(c.tests)), run, c.tests, width)
+      List.prepend(band, reviewGap)

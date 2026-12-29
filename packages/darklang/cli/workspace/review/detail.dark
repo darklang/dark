@@ -1,0 +1,423 @@
+/// Layout, selection and navigation shared by the review detail pages.
+module Darklang.Cli.Workspace
+
+val reviewBand = "\e[48;5;235m\e[48;2;33;36;45m"
+
+val reviewPickShade = "\e[48;5;60m\e[48;2;52;41;65m"
+
+
+type ReviewJump =
+  | Change(Int64)
+  | Failure(Int64)
+  | Direct(Int64)
+  | Submodule(List<String>)
+  | Followed(ReviewItemKey)
+  | AffectedTests(List<String>)
+  | RunTests(List<String>)
+  | TestCase(String, Option<Packages.Test.TestJson>)
+
+
+type ReviewDetailCell = (String * Option<ReviewJump>)
+
+
+/// The background and cells of one logical line, before terminal wrapping.
+type ReviewDetailLine = (String * List<ReviewDetailCell>)
+
+
+val reviewGap: ReviewDetailLine = ("", [ ("", None) ])
+
+
+let reviewSingleColumn(cells: List<ReviewDetailCell>): List<ReviewDetailLine> =
+  List.map(cells, fun cell -> ("", [ cell ]))
+
+
+let reviewPlainCells(lines: List<String>): List<ReviewDetailCell> =
+  List.map(lines, fun l -> (l, None))
+
+
+/// Save a return point when opening a page. Moving the cursor alone adds no history.
+let reviewRemember(mode: ReviewMode): ReviewMode =
+  let page =
+    ReviewReturn
+      { other = mode.other
+        change = reviewSelectedKey(mode)
+        moduleView = mode.moduleView
+        detailPick = mode.detailPick
+        scroll = mode.scroll
+        foldedModules = mode.foldedModules
+        foldedFollowed = mode.foldedFollowed
+        collapsed = mode.collapsed
+        foldedDependencies = mode.foldedDependencies
+        expandedDependencyTests = mode.expandedDependencyTests }
+
+  { mode with back = List.prepend(mode.back, page) }
+
+
+let reviewBack(state: State, mode: ReviewMode): State =
+  match mode.back with
+  | [] -> reviewClosed(state)
+  | [page, ...rest] ->
+    // A draft edit can move a change to a different row.
+    let at = page.change |> Option.andThen(fun key -> reviewChangeIndex(mode, key))
+    let previous =
+      { mode with
+          back = rest
+          at = Option.withDefault(at, mode.at)
+          other = page.other
+          moduleView = page.moduleView
+          foldedModules = page.foldedModules
+          foldedFollowed = page.foldedFollowed
+          collapsed = page.collapsed
+          foldedDependencies = page.foldedDependencies
+          expandedDependencyTests = page.expandedDependencyTests
+          detailPick = None
+          scroll = page.scroll
+          note = "" }
+
+    // A filter or an edit may have removed the target since the link was opened.
+    if
+      Option.isNone(page.other) && Option.isNone(at)
+      || !List.contains(reviewSpots(previous), reviewCurrentSpot(previous))
+    then
+      reviewBack(state, { mode with back = rest })
+    else
+      let restored = reviewOtherLoaded(state, previous)
+      let (detail, picks) = reviewDetail(state, restored)
+      let scroll = paneScrolled(detail, commitPane(state), 0)
+      let next = { restored with scroll = scroll }
+      match page.detailPick with
+      | None -> withReview(state, next)
+      | Some(at) -> reviewDetailPicked(state, next, detail, picks, at)
+
+
+let reviewJump(state: State, mode: ReviewMode, jump: ReviewJump): State =
+  match jump with
+  | Change(at) | Direct(at) ->
+    let previous = if Option.isNone(mode.other) then { mode with detailPick = None } else mode
+    reviewToSpot(state, reviewRemember(previous), ReviewSpot.OnChange(at))
+  | Followed(key) ->
+    let folded = unfoldPath(mode.foldedFollowed, Review.modulePath(Tuple2.first(key)))
+    let next = { reviewRemember(mode) with foldedFollowed = folded }
+    reviewToSpot(state, next, ReviewSpot.OnOther(ReviewOther.OnFollowed(key)))
+  | AffectedTests(_) ->
+    let tests =
+      { reviewRemember(mode) with
+          moduleView = ReviewModuleView.Tests
+          detailPick = Some(0)
+          scroll = 0
+          note = "" }
+
+    withReview(state, tests)
+  | Failure(at) -> reviewInspect(state, mode, at)
+  | RunTests(names) -> reviewTestsRun(state, mode, names)
+  | Submodule(path) ->
+    let folded = unfoldPath(mode.foldedModules, path)
+    reviewToSpot(
+      state,
+      { reviewRemember(mode) with foldedModules = folded },
+      reviewModuleSpot(path))
+  | TestCase(name, result) -> reviewInspectCase(state, mode, name, result)
+
+
+/// Column bounds are relative to the pane, including its one-column left margin.
+type ReviewPick =
+  { line: Int64
+    left: Int64
+    right: Int64
+    jump: ReviewJump }
+
+
+let reviewDetail(state: State, mode: ReviewMode): (Peek * List<ReviewPick>) =
+  let cols =
+    match mode.other with
+    | Some(OnModule(_)) | Some(OnReference(_, _)) | None -> (commitPane(state)).cols
+    | _ -> 0
+
+  reviewDetailAt(state, mode, cols)
+
+
+/// Wrap the subtitle and leave a blank line below it.
+let reviewSummaryLines(subtitle: List<String>, width: Int64): List<String> =
+  subtitle
+  |> listFlatMap(fun line -> wrapLineUnder("  " + line, width, None) |> List.map(Tuple2.first))
+  |> List.append("")
+
+
+let reviewBandedPage(
+  mode: ReviewMode,
+  title: String,
+  kind: String,
+  pinned: List<String>,
+  rows: List<ReviewDetailLine>,
+  width: Int64)
+  : (Peek * List<ReviewPick>) =
+  let laidOut =
+    List.prepend(rows, reviewGap)
+    |> List.indexedMap(fun(i, (shade, cells)) ->
+      // Use the cell width for grid items and buttons that share a row.
+      let split = List.length(cells) > 1
+      let (_, placed) =
+        cells
+        |> List.fold((1, []), fun((left, acc), (text, target)) ->
+          let size =
+            match target with
+            | Some(Submodule(_)) -> Cli.Tui.Text.styledWidth(text)
+            | _ when split -> Cli.Tui.Text.styledWidth(text)
+            | _ -> width
+
+          let pick =
+            target
+            |> Option.map(fun jump ->
+              ReviewPick { line = i, left = left, right = left + size, jump = jump })
+
+          (left + size, List.prepend(acc, (text, size, pick))))
+
+      (shade, List.reverse(placed)))
+
+  // Read submodules down each column. Keep test buttons in the same order when they wrap.
+  let targets =
+    laidOut |> listFlatMap(fun((_, cells)) -> List.filterMap(cells, fun((_, _, pick)) -> pick))
+
+  let picks =
+    if kind == "module" then
+      List.sortBy(targets, fun p -> (p.left, p.line))
+    else
+      targets
+
+  let selected = mode.detailPick |> Option.andThen(fun at -> List.getAt(picks, at))
+  let lines =
+    laidOut
+    |> List.map(fun((shade, cells)) ->
+      cells
+      |> List.map(fun((text, size, pick)) ->
+        let (bg, line) =
+          if Option.isSome(pick) && pick == selected then
+            (reviewPickShade, selectionGutter(text, Cli.UI.Focus.Focused))
+          else
+            (shade, text)
+
+        if bg == "" then
+          line
+        else
+          withShade(bg, line, max(size, Cli.Tui.Text.styledWidth(line))))
+      |> String.join(""))
+    |> panelLines
+
+  let page = newPage([], title, kind, lines)
+  ({ page with pinnedRows = pinned, scroll = mode.scroll, find = mode.find }, picks)
+
+
+/// Show both versions of a conflict and explain which one is currently in use.
+let reviewConflictLines(branchId: Uuid, id: String): List<String> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  match SCM.Conflicts.pending(branchId) |> List.findFirst(fun c -> c.id == id) with
+  | None -> [ dim("That conflict is settled.") ]
+  | Some(c) ->
+    let binding = SCM.Conflicts.aboutABinding(c.kind)
+    let what = if binding then "two versions" else "two wordings of its " + c.part
+    let why =
+      match c.reason with
+      | "later-origin-ts" -> "the later edit"
+      | "edit-over-followed" -> "the edit, over a version that only followed one"
+      | "tie-break-by-hash" -> "a tie-break, as both were made at once"
+      | other -> other
+
+    let side(cand: SCM.Conflicts.Candidate): List<String> =
+      let ours = cand.side == "local"
+      let label = if ours then "ours" else "theirs"
+
+      let from = if ours || cand.author == "" then "" else dim(" · from " + cand.author)
+
+      let inUse =
+        if cand.hash == c.autoResolvedTo then
+          Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " · in use now")
+        else
+          ""
+
+      let body =
+        if cand.removed then
+          dim("removes the name")
+        else if binding then
+          Conflicts.renderItem(branchId, c.itemType, cand.hash, c.name)
+        else
+          cand.text
+
+      List.concat(
+        [ "", Cli.UI.Colors.boldText(label) + from + inUse ],
+        String.splitOnNewline(String.trimEnd(body)) |> List.map(fun l -> "  " + l))
+
+    List.flatten(
+      [ [ Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "⚠ ")
+          + Cli.UI.Colors.boldText(SCM.Conflicts.fqn(c.owner, c.modules, c.name))
+          + dim("  " + what) ]
+
+        c.candidates
+        |> List.map(side)
+        |> List.flatten
+
+        [ "", dim("In use by " + why + ". o or t keeps a side, a keeps what is in use.") ] ])
+
+
+/// Track links by line so wrapping the text leaves the same link selected.
+let reviewDetailAt(state: State, mode: ReviewMode, cols: Int64): (Peek * List<ReviewPick>) =
+  let page(title: String, kind: String, rows: List<ReviewDetailCell>): (Peek * List<ReviewPick>) =
+    let picks =
+      rows
+      |> List.indexedMap(fun(i, (_, jump)) ->
+        Option.map(jump, fun j -> ReviewPick { line = i, left = 0, right = cols, jump = j }))
+      |> Option.values
+
+    let picked =
+      mode.detailPick
+      |> Option.andThen(fun at -> List.getAt(picks, at))
+      |> Option.map(fun p -> p.line)
+
+    let lines = panePickedLines(panelLines(List.map(rows, Tuple2.first)), picked)
+    ({ newPage([], title, kind, lines) with scroll = mode.scroll, find = mode.find }, picks)
+
+  match mode.commit, mode.other, List.getAt(mode.changes, mode.at) with
+  | Some(view), _, _ -> (commitDetail(view, mode.scroll, mode.find), [])
+  | None, Some(OnModule(path)), _ -> reviewModuleDetail(state, mode, path, cols)
+  | None, Some(OnFollowedModule(path)), _ ->
+    let title = if List.isEmpty(path) then "Followed" else String.join(path, ".")
+    let items = reviewFollowedIn(mode, path)
+    let count = Text.plural(List.length(items), "automatic update")
+    let info =
+      reviewPlainCells(
+        [ Cli.UI.Colors.boldText(count)
+          "Source unchanged. These items now use updated dependencies."
+          ""
+          sectionHeading("Caused by") ])
+
+    page(title, "module", List.concat(info, reviewFollowedCauses(mode, items)))
+  | None, Some(OnFollowed(key)), _ ->
+    let (name, kind) = key
+    let title =
+      itemKindGlyph(kind)
+      + " "
+      + Cli.UI.Colors.boldText(name)
+      + Cli.UI.Colors.dimText("   followed")
+
+    let items = reviewFollowedItem(mode, key) |> Option.toList
+    page(
+      title,
+      "change",
+      List.flatten(
+        [ reviewPlainCells(
+            [ Cli.UI.Colors.dimText("Source unchanged"), "", sectionHeading("Caused by") ])
+
+          reviewFollowedCauses(mode, items)
+          reviewPlainCells(List.prepend(mode.otherLines, "")) ]))
+  | None, Some(OnReference(_, _)), _ ->
+    match reviewDependencyHere(mode) with
+    | Some((row, c)) -> reviewChangePage(mode, row.at, c, cols)
+    | None -> page("Change", "empty", [])
+  | None, Some(_), _ -> page("Conflict", "conflict", reviewPlainCells(mode.otherLines))
+  | None, None, Some(change) -> reviewChangePage(mode, mode.at, change, cols)
+  | _ ->
+    let message =
+      if List.isEmpty(mode.changes) then
+        "Nothing to review: everything is committed."
+      else
+        "Only tests changed. Press f to show them."
+
+    page("Uncommitted", "empty", reviewPlainCells([ Cli.UI.Colors.dimText(message) ]))
+
+
+let reviewPane(state: State, mode: ReviewMode): Peek =
+  Tuple2.first(reviewDetail(state, mode))
+
+
+let reviewCurrentJump(state: State, mode: ReviewMode): Option<ReviewJump> =
+  mode.detailPick
+  |> Option.andThen(fun i -> List.getAt(Tuple2.second(reviewDetail(state, mode)), i))
+  |> Option.map(fun p -> p.jump)
+
+
+let reviewDetailPicked(
+  state: State,
+  mode: ReviewMode,
+  page: Peek,
+  picks: List<ReviewPick>,
+  at: Int64)
+  : State =
+  match List.getAt(picks, at) with
+  | None -> withReview(state, { mode with detailPick = None })
+  | Some(target) ->
+    let body = panePageBody(page, commitPane(state))
+    let scroll = panePickScroll(page.kind, page.lines, body, target.line, at, mode.scroll)
+    withReview(state, { mode with detailPick = Some(at), scroll = scroll })
+
+
+let reviewDetailKey(state: State, mode: ReviewMode, key: Cli.Stdin.Key.Key): State =
+  let (page, picks) = reviewDetail(state, mode)
+  let back = { mode with detailPick = None }
+  let pick(at: Int64): State = reviewDetailPicked(state, mode, page, picks, at)
+  match mode.detailPick, key with
+  | None, Tab -> pick(0)
+  | (Some(_), Tab) | (Some(_), Escape) | (Some(_), LeftArrow) -> withReview(state, back)
+  | Some(at), UpArrow -> pick(max(0, at - 1))
+  | Some(at), DownArrow -> pick(min(List.length(picks) - 1, at + 1))
+  | (Some(at), Enter) | (Some(at), RightArrow) ->
+    match List.getAt(picks, at) with
+    | None -> withReview(state, back)
+    | Some(target) ->
+      let body = panePageBody(page, commitPane(state))
+      let start = paneLineStart(page.kind, page.lines, body.cols, target.line)
+      if start < mode.scroll || start >= mode.scroll + body.rows then
+        pick(at)
+      else
+        reviewJump(state, mode, target.jump)
+  | _ -> state
+
+
+/// Keep the same test selected when results reorder the list or reveal individual cases.
+let reviewDetailAfterRun(state: State, before: ReviewMode, after: ReviewMode): State =
+  match reviewCurrentJump(state, before) with
+  | None -> withReview(state, after)
+  | Some(was) ->
+    let (page, picks) = reviewDetail(state, after)
+    let same(jump: ReviewJump): Bool =
+      match was, jump with
+      | TestCase(name, old), TestCase(next, result) ->
+        name == next
+        && (Option.isNone(old)
+            || Option.map(old, fun r -> r.name) == Option.map(result, fun r -> r.name))
+      | _ -> was == jump
+
+    match List.findFirstIndex(picks, fun p -> same(p.jump)) with
+    | None -> withReview(state, { after with detailPick = None })
+    | Some(at) when after.failureView == ReviewFailureView.Closed && Option.isNone(after.find) ->
+      reviewDetailPicked(state, after, page, picks, at)
+    | Some(at) -> withReview(state, { after with detailPick = Some(at) })
+
+
+/// Keep the title and summary visible while the body scrolls.
+let renderReviewPage(page: Peek, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let body = panePageBody(page, region)
+  let width = panelLineWidth(region.cols)
+  let (field, shown) =
+    match page.find with
+    | Some(find) ->
+      let current = panelFindRefreshed(page.lines, find)
+      ("   " + panelFindBar(current, width - 2, page.kind), panelFindPaint(page, current))
+    | None -> ("", page)
+
+  let band(text: String): String = " " + withShade(reviewBand, text, width)
+  let padding = if paneHeaderRow(region) == 0 then [] else [ band("") ]
+  let pinned = List.take(page.pinnedRows, body.top - (paneBody(region)).top) |> List.map(band)
+  let hint = if page.kind == "change" then Cli.UI.Colors.dimText(paneFindHint(page)) else ""
+
+  let title =
+    if
+      hint != ""
+      && Cli.Tui.Text.styledWidth(page.name) + Cli.Tui.Text.styledWidth(hint) + 4 <= width
+    then
+      band(reviewWithResult("  " + page.name, hint, width))
+    else
+      band("  " + page.name)
+
+  shadedBlock(
+    region,
+    backgroundShade,
+    List.flatten([ [ field ], padding, [ title ], pinned, paneWindow(shown, body) ]))

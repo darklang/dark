@@ -1,0 +1,467 @@
+/// Affected tests, test runs, filtering and failure inspection.
+module Darklang.Cli.Tests.Workspace
+
+/// A test can run from its own page without appearing in its own list of affected tests.
+test workspaceReviewTestDetails =
+  let name = "Me.Shop.Tests.priceOf"
+  let change =
+    { reviewEditOf(name, [ name ]) with
+        kind = "test"
+        change = "new"
+        isNew = true
+        diff = [ "test priceOf = ..." ]
+        diffText = "" }
+
+  let detail(item: Cli.Workspace.ReviewChange): String =
+    let pane =
+      Cli.Workspace.reviewPane(workspaceState(), reviewModeOf([ item ]))
+
+    List.prepend(List.map(pane.lines, fun l -> l.text), pane.name)
+    |> List.map(Cli.Tui.Text.stripSgr)
+    |> String.join("\n")
+
+  let passed =
+    Packages.Test.TestJson
+      { name = name, status = "passed", messages = [], cached = false }
+
+  let failed =
+    { passed with
+        name = name + " › (Large, 550)"
+        status = "failed"
+        messages = [ "expected 550" ] }
+
+  let before = detail(change)
+  let after = detail({ change with results = [ passed ] })
+  let cases = detail({ change with results = [ failed ] })
+  let removed = detail({ change with change = "removed", tests = [] })
+  let fn = detail({ change with kind = "fn", name = "Me.Shop.priceOf" })
+  Test.all(
+    [ List.length(String.split(before, name)) |> Test.equal(2)
+      String.contains(before, "used by") |> Test.equal(false)
+      String.contains(before, "tests ·") |> Test.equal(false)
+      String.contains(before, "run this test") |> Test.equal(true)
+      String.contains(after, "✓ passed") |> Test.equal(true)
+      String.contains(cases, "✗ (Large, 550)") |> Test.equal(true)
+      String.contains(cases, "expected 550") |> Test.equal(true)
+      String.contains(removed, "run this test") |> Test.equal(false)
+      String.contains(fn, "tests · 1") |> Test.equal(true)
+      String.contains(fn, name) |> Test.equal(true) ])
+
+
+/// Hiding a selected test moves the cursor to its parent. Failures stay visible,
+/// and shared cases count only once.
+test reviewFilterAndRuns =
+  let st = Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+  let name = "Me.Shop.Tests.money"
+  let other = "Me.Shop.Tests.receipt"
+  let change = reviewEditOf("Me.Shop.money", [ name, other ])
+  let testRow = { change with name = name, kind = "test", tests = [ name ] }
+  let changes =
+    Cli.Workspace.reviewGrouped(
+      [ change
+        testRow
+        { change with name = "Me.Shop.total", tests = [ other ] } ])
+
+  let mode = { reviewModeOf(changes) with at = 1 }
+  let opened = Cli.Workspace.withReview(st, mode)
+  let toggle(state: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(state, Cli.Stdin.Key.Key.F, Some("f"))
+
+  let hidden = toggle(opened)
+  let filtered = currentReview(hidden)
+  let marked = Cli.Workspace.reviewMarked(hidden, filtered)
+  let codeMarked = Cli.Workspace.reviewAllMarked(hidden, filtered)
+  let passed =
+    Packages.Test.TestJson
+      { name = name + " › (0)"
+        status = "passed"
+        cached = false
+        messages = [] }
+
+  let failed =
+    { passed with
+        name = other
+        status = "failed"
+        messages = [ "wrong total" ] }
+
+  let results =
+    Cli.Workspace.reviewResults(
+      filtered,
+      Dict.fromEntries(
+        [ (name, [ passed, { passed with name = name + " › (1)" } ])
+          (other, [ failed ]) ]))
+
+  let lines(m: Cli.Workspace.ReviewMode): List<String> =
+    Cli.Workspace.reviewListRows(hidden, m, 60)
+    |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+
+  let screen = String.join(lines(results), "\n")
+  let row(m: Cli.Workspace.ReviewMode): Option<Int64> =
+    lines(m)
+    |> List.findFirstIndex(fun line -> String.contains(line, change.name))
+
+  let partial =
+    Cli.Workspace.reviewResults(filtered, Dict.singleton(name, [ passed ]))
+
+  let region = Cli.UI.Layout.Region { top = 1, left = 1, rows = 24, cols = 150 }
+  let click(m: Cli.Workspace.ReviewMode): Cli.Workspace.ReviewMode =
+    let ev =
+      Cli.Stdin.Mouse.Event
+        { button = Cli.Stdin.Mouse.Button.Left, row = 5, column = 5 }
+
+    match Cli.Workspace.handleReviewMouse(
+            Cli.Workspace.withReview(hidden, m),
+            ev,
+            1,
+            region) with
+    | Some(Continue(next)) -> currentReview(next)
+    | _ -> m
+
+  let report = click(results)
+  let second =
+    { failed with
+        name = "Shop › totals › receipt › (2)"
+        messages = [ "expected 12, got 13" ] }
+
+  let multiple =
+    click(
+      Cli.Workspace.reviewResults(
+        filtered,
+        Dict.singleton(other, [ failed, second ])))
+
+  let press(
+    m: Cli.Workspace.ReviewMode,
+    key: Cli.Stdin.Key.Key)
+    : Cli.Workspace.ReviewMode =
+    currentReview(reviewKey(Cli.Workspace.withReview(hidden, m), key))
+
+  let down = press(multiple, Cli.Stdin.Key.Key.DownArrow)
+  let inspected = press(down, Cli.Stdin.Key.Key.Enter)
+  let code = press(inspected, Cli.Stdin.Key.Key.Tab)
+  let nextCode = press(code, Cli.Stdin.Key.Key.RightArrow)
+  let target(m: Cli.Workspace.ReviewMode): Option<String> =
+    match m.failureView with
+    | Inspect(item) -> Cli.Workspace.reviewFocusedName(item)
+    | _ -> None
+
+  let inspectionText =
+    Cli.Workspace.reviewFailurePane(inspected, region)
+    |> List.map(Cli.Tui.Text.stripSgr)
+    |> String.join("\n")
+
+  let clicked =
+    let ev =
+      Cli.Stdin.Mouse.Event
+        { button = Cli.Stdin.Mouse.Button.Left, row = 5, column = 55 }
+
+    match Cli.Workspace.handleReviewMouse(
+            Cli.Workspace.withReview(hidden, multiple),
+            ev,
+            1,
+            region) with
+    | Some(Continue(next)) -> currentReview(next)
+    | _ -> multiple
+
+  // The first change is under its module's heading.
+  let badge =
+    let ev =
+      Cli.Stdin.Mouse.Event
+        { button = Cli.Stdin.Mouse.Button.Left, row = 9, column = 41 }
+
+    match Cli.Workspace.handleReviewMouse(
+            Cli.Workspace.withReview(hidden, results),
+            ev,
+            1,
+            region) with
+    | Some(Continue(next)) -> currentReview(next)
+    | _ -> results
+
+  let reportLines =
+    Cli.Workspace.renderReview(hidden, report, region)
+    |> List.filter(fun span -> span.col > 44)
+    |> List.map(fun span -> span.text)
+    |> String.join("\n")
+
+  let short = Cli.UI.Layout.Region { top = 1, left = 1, rows = 4, cols = 100 }
+  let pinned =
+    Cli.Workspace.renderReview(hidden, { results with at = 2 }, short)
+    |> List.any(fun span ->
+      span.row == 0 && String.contains(span.text, "1 failed"))
+
+  let fixed =
+    Cli.Workspace.reviewResults(
+      results,
+      Dict.singleton(
+        other,
+        [ { failed with status = "passed", messages = [] } ]))
+
+  let only = { mode with changes = [ testRow ], at = 0 }
+  let testsHidden = toggle(Cli.Workspace.withReview(st, only))
+  let testsShown = toggle(testsHidden)
+  let shown = toggle(hidden)
+  Test.all(
+    [ filtered.at |> Test.equal(0)
+
+      List.length(Cli.Workspace.reviewVisible(filtered)) |> Test.equal(2)
+
+      List.length(Cli.Workspace.reviewVisible(currentReview(shown)))
+      |> Test.equal(3)
+
+      (currentReview(marked)).at |> Test.equal(2)
+
+      Cli.Workspace.reviewPicks(codeMarked, filtered)
+      |> Test.equal([ change.name, "Me.Shop.total" ])
+
+      Cli.Workspace.reviewAllDone(codeMarked, filtered) |> Test.equal(false)
+
+      Cli.Workspace.reviewTestNames(filtered) |> Test.equal([ name, other ])
+
+      String.contains(screen, "1 test hidden") |> Test.equal(true)
+
+      String.contains(screen, "1 failed · 2 passed") |> Test.equal(true)
+
+      String.contains(
+        Cli.Workspace.reviewSummary(results, 60),
+        " Tests · "
+        + Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "1 failed")
+        + " · "
+        + Cli.UI.Colors.success("2 passed"))
+      |> Test.equal(true)
+
+      String.contains(
+        Cli.Tui.Text.stripSgr(Cli.Workspace.reviewSummary(results, 22)),
+        "✗1 ✓2")
+      |> Test.equal(true)
+
+      pinned |> Test.equal(true)
+
+      List.head(lines(results)) |> Test.equal(Some(""))
+
+      List.getAt(lines(results), 2) |> Test.equal(Some(""))
+
+      List.getAt(lines(results), 4) |> Test.equal(Some(""))
+
+      row(results) |> Test.equal(row(filtered))
+
+      row(report) |> Test.equal(row(results))
+
+      String.contains(screen, other) |> Test.equal(false)
+
+      String.contains(screen, "✗ 1") |> Test.equal(true)
+
+      String.contains(String.join(lines(partial), ""), "✓") |> Test.equal(false)
+
+      String.contains(String.join(lines(fixed), ""), "✓") |> Test.equal(true)
+
+      report.failureView
+      |> Test.equal(Cli.Workspace.ReviewFailureView.Report(0))
+
+      String.contains(
+        reportLines,
+        Cli.UI.Colors.colorize(Cli.UI.Colors.pink, "✗"))
+      |> Test.equal(true)
+
+      String.contains(Cli.Tui.Text.stripSgr(reportLines), "✗ " + other)
+      |> Test.equal(true)
+
+      String.contains(reportLines, "wrong total") |> Test.equal(true)
+
+      down.failureView |> Test.equal(Cli.Workspace.ReviewFailureView.Report(1))
+
+      target(inspected) |> Test.equal(Some(other))
+
+      target(code) |> Test.equal(Some(change.name))
+
+      target(nextCode) |> Test.equal(Some("Me.Shop.total"))
+
+      target(press(nextCode, Cli.Stdin.Key.Key.Tab)) |> Test.equal(Some(other))
+
+      (press(nextCode, Cli.Stdin.Key.Key.Escape)).failureView
+      |> Test.equal(down.failureView)
+
+      clicked.failureView |> Test.equal(inspected.failureView)
+
+      target(badge) |> Test.equal(Some(other))
+
+      String.contains(inspectionText, "Expected  12") |> Test.equal(true)
+
+      String.contains(inspectionText, "Actual    13") |> Test.equal(true)
+
+      nextCode.at |> Test.equal(filtered.at)
+
+      (click(report)).failureView
+      |> Test.equal(Cli.Workspace.ReviewFailureView.Closed)
+
+      String.contains(screen, name) |> Test.equal(false)
+
+      List.map(results.changes, fun c -> List.length(c.results))
+      |> Test.equal([ 3, 2, 1 ])
+
+      Cli.Workspace.reviewSummary(fixed, 60)
+      |> Test.equal(" Tests · " + Cli.UI.Colors.success("3 passed"))
+
+      List.getAt(only.changes, (currentReview(testsHidden)).at)
+      |> Test.equal(None)
+
+      (currentReview(testsShown)).at |> Test.equal(0) ])
+
+
+/// Pressing T runs affected tests in the background and adds their results to the review.
+test reviewTestsRunInTheBackground =
+  let path = "Darklang.Stdlib.Bool.Tests.andTruthTable"
+  let mode =
+    reviewModeOf([ reviewEditOf("Darklang.Stdlib.Bool.and", [ path ]) ])
+
+  let pressed =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.T, Some("T"))
+
+  let done = waitForTestRun(pressed, 60000)
+  let result =
+    done.workspace.review
+    |> Option.map(fun m ->
+      let cases = Dict.get(m.testResults, path) |> Option.withDefault([])
+      (List.isEmpty(cases), Cli.Review.failing(cases), m.note))
+
+  Test.all(
+    [ Option.isNone(done.testRun) |> Test.equal(true)
+      done.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
+      String.endsWith(done.message, " passed") |> Test.equal(true)
+      result |> Test.equal(Some((false, [], ""))) ])
+
+
+test reviewSearchTracksTestResults =
+  let name = "Me.Tests.foo"
+  let mode = reviewModeOf([ reviewEditOf("Me.foo", [ name ]) ])
+  let opened =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.Divide, Some("/"))
+
+  let searched = reviewPressed(opened, Cli.Stdin.Key.Key.N, Some("not run yet"))
+  let matches(state: Cli.Workspace.State): Option<Int64> =
+    state.workspace.review
+    |> Option.andThen(fun m -> m.find)
+    |> Option.map(fun find -> List.length(find.matches))
+
+  let pass =
+    Cli.Packages.Test.TestJson
+      { name = name, status = "passed", messages = [], cached = false }
+
+  let counts =
+    Cli.Packages.Test.Counts
+      { passed = 1
+        failed = 0
+        cached = 0
+        ran = 1
+        isolated = 0
+        timings = []
+        results = [ pass ] }
+
+  let done =
+    Cli.Workspace.reviewTestsFinished(searched, [ (name, name) ], [], counts)
+
+  (matches(searched), matches(done)) |> Test.equal((Some(1), Some(0)))
+
+
+test reviewInvalidatesSharedResultsAfterDiscard =
+  let shared = "Me.Tests.checkout"
+  let local = "Me.Tests.prices"
+  let prices = reviewEditOf("Me.prices", [ local, shared ])
+  let tax = reviewEditOf("Me.tax", [ shared ])
+  let pass(name: String): Cli.Packages.Test.TestJson =
+    Cli.Packages.Test.TestJson
+      { name = name, status = "passed", messages = [], cached = false }
+
+  let before =
+    Cli.Workspace.reviewResults(
+      reviewModeOf([ prices, tax ]),
+      Dict.fromEntries(
+        [ (shared, [ pass(shared) ]), (local, [ pass(local) ]) ]))
+
+  let refreshed(
+    changes: List<Cli.Workspace.ReviewChange>)
+    : Cli.Workspace.ReviewMode =
+    Cli.Workspace.reviewResultsKept(before, reviewModeOf(changes))
+
+  let kept = refreshed([ prices ])
+  let rows =
+    (Cli.Workspace.reviewPane(workspaceState(), kept)).lines
+    |> List.map(fun line -> Cli.Tui.Text.stripSgr(line.text))
+
+  Test.all(
+    [ (refreshed([ tax, prices ])).testResults |> Test.equal(before.testResults)
+
+      (refreshed([ prices, { tax with diffText = "+2" } ])).testResults
+      |> Test.equal(kept.testResults)
+
+      kept.testResults |> Test.equal(Dict.singleton(local, [ pass(local) ]))
+
+      List.contains(rows, "    ✓ prices") |> Test.equal(true)
+
+      List.contains(rows, "    · checkout") |> Test.equal(true)
+
+      List.contains(rows, "  not run yet · t runs them") |> Test.equal(true)
+
+      (refreshed([ prices, { tax with kind = "type" } ])).testResults
+      |> Test.equal(kept.testResults) ])
+
+
+test reviewResultsRespectTheCurrentDraftAndSelection =
+  let case(name: String, status: String): Cli.Packages.Test.TestJson =
+    Cli.Packages.Test.TestJson
+      { name = name, status = status, messages = [], cached = false }
+
+  let counts(rows: List<Cli.Packages.Test.TestJson>): Cli.Packages.Test.Counts =
+    Cli.Packages.Test.Counts
+      { passed = 0
+        failed = 0
+        cached = 0
+        ran = 0
+        isolated = 0
+        timings = []
+        results = rows }
+
+  let mode =
+    { reviewModeOf([ reviewEditOf("Me.foo", [ "Me.a", "Me.b" ]) ]) with
+        testResults =
+          Dict.fromEntries(
+            [ ("Me.a", [ case("Me.a", "failed") ])
+              ("Me.b", [ case("Me.b", "failed") ]) ])
+        failureView = Cli.Workspace.ReviewFailureView.Report(1) }
+
+  let after(
+    names: List<(String * String)>,
+    draftIds: List<String>,
+    rows: List<Cli.Packages.Test.TestJson>)
+    : Option<(Cli.Workspace.ReviewFailureView * List<String> * String)> =
+    (Cli.Workspace.reviewTestsFinished(
+       reviewOpenWith(mode),
+       names,
+       draftIds,
+       counts(rows))).workspace.review
+    |> Option.map(fun m ->
+      (
+        m.failureView,
+        Cli.Workspace.reviewFailures(m)
+        |> List.map(Tuple2.first)
+        |> List.sort,
+        m.note))
+
+  let both = [ ("Me.a", "Me.a"), ("Me.b", "Me.b") ]
+  let passedA = case("Me.a", "passed")
+  let passedB = case("Me.b", "passed")
+  Test.all(
+    [ // Keep the report open on the remaining failure.
+      after([ ("Me.b", "Me.b") ], [], [ passedB ])
+      |> Test.equal(
+        Some((Cli.Workspace.ReviewFailureView.Report(0), [ "Me.a" ], "")))
+
+      after(both, [], [ passedB, passedA ])
+      |> Test.equal(Some((Cli.Workspace.ReviewFailureView.Closed, [], "")))
+
+      // Ignore results from an older draft.
+      after(both, [ "older" ], [ passedB, passedA ])
+      |> Test.equal(
+        Some(
+          (
+            Cli.Workspace.ReviewFailureView.Report(1),
+            [ "Me.a", "Me.b" ],
+            "Draft changed while the tests ran. T runs them again."))) ])
