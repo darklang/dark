@@ -361,17 +361,11 @@ let markText(item: Item): String =
   | _ -> Cli.UI.Colors.warning(m)
 
 
-let riskText(item: Item): String =
-  let reasons =
-    if List.isEmpty(item.reasons) then
-      ""
-    else
-      ": " + String.join(item.reasons, ", ")
-
+let styledRisk(item: Item): String =
   match item.risk with
-  | "high" -> Cli.UI.Colors.error("high" + reasons)
-  | "medium" -> Cli.UI.Colors.warning("medium" + reasons)
-  | _ -> Cli.UI.Colors.dimText("low")
+  | "high" -> Cli.UI.Colors.error(riskText(item))
+  | "medium" -> Cli.UI.Colors.warning(riskText(item))
+  | _ -> Cli.UI.Colors.dimText(riskText(item))
 
 
 let diffLine(l: String): String =
@@ -395,7 +389,7 @@ let cardRows(s: State, c: Card): List<String> =
 
   let notes = note(item)
   let title =
-    $"{markText(item)} {kindText(item.kind)}  {Cli.UI.Colors.boldText(item.name)}  {size}  {riskText(item)}"
+    $"{markText(item)} {kindText(item.kind)}  {Cli.UI.Colors.boldText(item.name)}  {size}  {styledRisk(item)}"
     + (if List.isEmpty(notes) then
          ""
        else
@@ -465,7 +459,6 @@ let cardRows(s: State, c: Card): List<String> =
 
       tests
       item.tests |> List.map(testVersion)
-      s.record.unavailable
       failures
       calls
       usedBy
@@ -587,13 +580,6 @@ let view(s: State, size: Cli.Tui.Size): Cli.Tui.View =
     + "  "
     + progress(s, 20)
 
-  let uncommitted =
-    if s.record.uncommittedOps > 0 then
-      [ Cli.UI.Colors.warning(
-          $"{Text.plural(s.record.uncommittedOps, "uncommitted op")}: commit them to review them here") ]
-    else
-      []
-
   let body =
     if s.help then
       helpRows()
@@ -603,8 +589,7 @@ let view(s: State, size: Cli.Tui.Size): Cli.Tui.View =
       | Some(Mechanical(cards)) -> mechanicalRows(s, cards)
       | None -> summaryRows(s)
 
-  let versions = $"  {String.first(s.record.version, 12)} vs {String.first(s.record.baseVersion, 12)}"
-  let head = List.flatten([ [ top, versions ], uncommitted, [ "" ] ])
+  let head = List.flatten([ [ top ], scopeLines(s.record) |> List.map(Cli.UI.Colors.warning), [ "" ] ])
   let room = max(0, size.height - List.length(head) - 2)
   let rows =
     List.flatten(

@@ -8858,3 +8858,61 @@ test commitRendersTraitsAndImplementations =
         String.contains(implSource, "impl ") |> Test.equal(true)
         String.contains(implSource, "for Int64") |> Test.equal(true) ])
   | _ -> Test.fail("Expected the Add trait and its Int64 implementation")
+
+
+/// A draft pass must leave the warning and the version visible in every renderer.
+test reviewWarningsAcrossViews =
+  let check(kind: String, change: String, risk: String, reason: String): Test.Result =
+    let name = "Me.Shop.boundary"
+    let i =
+      { ReviewWalk.item(name, "abc", [], risk) with
+          kind = kind
+          change = change
+          reasons = [ reason ]
+          hunk = [ "- old assertion" ]
+          testNames = if change == "removed" then [] else [ name ] }
+
+    let r = { ReviewWalk.record([ i ]) with version = "draft abc", baseVersion = "def" }
+    let walk = { ReviewWalk.walkOf(Uuid.generate(), [ i ]) with record = r }
+    let changes = Cli.Workspace.reviewChangesFrom(workspaceState(), r)
+    let mode = reviewModeOf(changes)
+    let passed = Packages.Test.TestJson { name = name, status = "passed", messages = [], cached = false }
+    let after =
+      if change == "removed" then
+        mode
+      else
+        Cli.Workspace.reviewResults(mode, Dict.fromEntries([ (name, [ passed ]) ]))
+
+    let workspace =
+      (Cli.Workspace.reviewPane(after)).lines
+      |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
+      |> String.join("\n")
+
+    let plain = Cli.Review.pageLines(r, Cli.Output.Mode.Plain) |> String.join("\n")
+    let json = Json.serialize(r)
+    let views =
+      [ ("plain", plain)
+        ("HTML", Cli.Review.html(r))
+        ("walk", ReviewWalk.text(walk))
+        ("workspace", workspace) ]
+
+    Test.all(
+      [ views
+        |> List.map(fun((view, text)) ->
+          Test.all(
+            [ Test.expect(String.contains(text, risk + ": " + reason), view + " risk")
+              Test.expect(String.contains(text, "draft only abc"), view + " draft") ]))
+        |> Test.all
+
+        Test.expect(String.contains(json, reason), "JSON reason")
+        Test.expect(String.contains(json, "draft abc"), "JSON version")
+        Test.expect(String.contains(json, $"\"risk\":\"{risk}\""), "JSON risk")
+        if change == "removed" then
+          Test.expect(String.contains(workspace, "old assertion"), "removed source")
+        else
+          Test.expect(String.contains(workspace, "✓"), "workspace still shows the pass") ])
+
+  Test.all(
+    [ check("test", "edited", "high", "test changed")
+      check("test", "removed", "high", "test retired, will no longer run")
+      check("fn", "followed", "medium", "type check incomplete") ])

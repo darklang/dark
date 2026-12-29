@@ -943,20 +943,36 @@ let testsText(tests: List<TestResult>): String =
   | _, bad -> $"{display(bad)} of {Text.plural(n, "test")} fail"
 
 
-/// The line under an edited or new item: its risk and why. Low risk with no reason says nothing.
-let riskLine(item: Item): List<Cli.UI.Node.Node<'msg>> =
-  let colon = if List.isEmpty(item.reasons) then "" else ":"
-  let label = Cli.UI.Node.text("    " + item.risk + colon)
-  let label =
-    match item.risk with
-    | "high" -> Cli.UI.Node.styled(Cli.UI.Node.Style.Error, label)
-    | "medium" -> Cli.UI.Node.styled(Cli.UI.Node.Style.Warning, label)
-    | _ -> label
+/// The risk level and the reasons for it.
+let riskText(item: Item): String =
+  match item.reasons with
+  | [] -> item.risk
+  | reasons -> item.risk + ": " + String.join(reasons, ", ")
 
-  match item.risk, item.reasons with
-  | "low", [] -> []
-  | _, [] -> [ label ]
-  | _, reasons -> [ Cli.UI.Node.row([ label, Cli.UI.Node.text(String.join(reasons, ", ")) ]) ]
+
+let riskLine(item: Item): List<Cli.UI.Node.Node<'msg>> =
+  let label = Cli.UI.Node.text("    " + riskText(item))
+  match item.risk with
+  | "high" -> [ Cli.UI.Node.styled(Cli.UI.Node.Style.Error, label) ]
+  | "medium" -> [ Cli.UI.Node.styled(Cli.UI.Node.Style.Warning, label) ]
+  | _ -> []
+
+
+/// The versions being compared, any draft edits left out and any missing test results.
+let scopeLines(r: Record): List<String> =
+  let version =
+    if String.startsWith(r.version, "draft ") then
+      "draft only " + String.first(String.dropFirst(r.version, 6), 12)
+    else
+      String.first(r.version, 12)
+
+  let excluded =
+    if r.uncommittedOps > 0 then
+      [ $"{Text.plural(r.uncommittedOps, "uncommitted op")} excluded. A merge refuses them." ]
+    else
+      []
+
+  List.flatten([ [ $"{version} vs {String.first(r.baseVersion, 12)}" ], excluded, r.unavailable ])
 
 
 /// <param names>, the first <param shown> of them, then how many more.
@@ -1245,26 +1261,15 @@ let page(r: Record, fields: Fields): Cli.UI.Node.Node<'msg> =
     | [] -> []
     | names -> [ text("  a merge would settle these by recency: " + String.join(names, ", ")) ]
 
-  let uncommitted =
-    if r.uncommittedOps > 0 then
-      [ Cli.UI.Node.styled(
-          Cli.UI.Node.Style.Warning,
-          text(
-            $"{Text.plural(r.uncommittedOps, "uncommitted op")} on the branch: a merge refuses them.")) ]
-    else
-      []
-
   let spaced(nodes: List<Cli.UI.Node.Node<'msg>>): List<Cli.UI.Node.Node<'msg>> =
     if List.isEmpty(nodes) then [] else List.prepend(nodes, text(""))
 
   Cli.UI.Node.column(
     List.flatten(
       [ [ Cli.UI.Node.bold($"review {r.branch} vs {r.parent}") ]
-        [ text($"  {String.first(r.version, 12)} vs {String.first(r.baseVersion, 12)}") ]
+        scopeLines(r) |> List.map(fun l -> Cli.UI.Node.styled(Cli.UI.Node.Style.Warning, text("  " + l)))
         r.tests |> List.map(fun t -> text("  " + testVersion(t)))
-        r.unavailable |> List.map(fun msg -> text("  " + msg))
         r.commits |> List.map(fun m -> text("  " + m))
-        uncommitted
         body
         spaced(ungranted)
         spaced(conflicts)
