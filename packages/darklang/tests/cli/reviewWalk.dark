@@ -272,7 +272,9 @@ test wrappedWalkCanPageThroughTheWholeDiff =
   let i =
     { item("Me.Clipped.recorded", "h", [], "high") with
         kind = "test"
-        hunk = List.flatten([ body, List.repeat(20, "  context"), [ "+ last line" ] ]) }
+        hunk =
+          List.flatten(
+            [ body, List.repeat(20, "  context"), [ "+ last line" ] ]) }
 
   let s = walkOf(Uuid.generate(), [ i ])
   let first = String.join(rows(s), "\n")
@@ -281,11 +283,21 @@ test wrappedWalkCanPageThroughTheWholeDiff =
   let back = Cli.Review.Walk.scrolled(down, size, Cli.Stdin.Key.Key.PageUp)
   Test.all(
     [ Test.expect(String.contains(first, "\"free\""), "old assertion")
+
       Test.expect(String.contains(first, "\"paid\""), "new assertion")
+
       Test.expect(String.contains(first, "↓ more"), "more below")
+
       Test.expect(String.contains(last, "↑ more"), "more above")
-      Test.expect(String.contains(last, "+ last line"), "the last line is reachable")
-      Test.expect(List.all(rows(s), fun l -> String.displayWidth(l) <= 80), "fits")
+
+      Test.expect(
+        String.contains(last, "+ last line"),
+        "the last line is reachable")
+
+      Test.expect(
+        List.all(rows(s), fun l -> String.displayWidth(l) <= 80),
+        "fits")
+
       List.length(rows(s)) |> Test.equal(24)
       rows(back) |> Test.equal(rows(s))
       (press(down, " ")).scroll |> Test.equal(0)
@@ -301,7 +313,10 @@ test reopenOnTheOnlyDeferredCard =
   Test.all(
     [ deferred.at |> Test.equal(0)
       again.at |> Test.equal(0)
-      Test.expect(Bool.not(String.contains(text(again), "done")), "still waiting")
+      Test.expect(
+        Bool.not(String.contains(text(again), "done")),
+        "still waiting")
+
       Test.expect(String.contains(text(done), "done"), "approved")
       (walkOf(branch, items)).at |> Test.equal(1) ])
 

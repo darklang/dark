@@ -175,17 +175,17 @@ let branchDiffEntries(branchId: Uuid): List<BranchDiffEntry> =
   branchDiffEntriesIn(branchId, Branches.ownOpRows(branchId), DraftView.WithDraft)
 
 
-let branchDiffEntriesIn(
-  branchId: Uuid,
-  rows: List<OpRow>,
-  view: DraftView)
-  : List<BranchDiffEntry> =
+let branchDiffEntriesIn(branchId: Uuid, rows: List<OpRow>, view: DraftView): List<BranchDiffEntry> =
   // Include reference-only edits, then resolve their bindings in the requested view.
   let candidates = draftEntriesFromOpRows(rows) |> List.filterMap(fun word -> word.binding)
   let locations = candidates |> List.map(fun b -> Deps.locationOf(b.owner, b.modules, b.name))
   let branchBinds = bindingsIn(branchId, locations, view) |> Dict.values
   let parent = branchParentOf(branchId)
-  let parentByKey = bindingsIn(parent, locations, view) |> Dict.values |> hashesByKey
+  let parentByKey =
+    bindingsIn(parent, locations, view)
+    |> Dict.values
+    |> hashesByKey
+
   let entries =
     changedAgainst(branchBinds, parentByKey, (branchId, view), (parent, view))
     |> List.map(fun b ->
@@ -201,9 +201,7 @@ let branchDiffEntriesIn(
           parentHash = parentHash
           hash = b.hash })
 
-  List.concat(
-    entries,
-    docEditsIn(branchId, view, rows, parent, view, entries))
+  List.concat(entries, docEditsIn(branchId, view, rows, parent, view, entries))
   // new first, then changed, each alphabetical
   |> List.sortBy(fun e ->
     let rank = if e.change == "new" then 0 else 1

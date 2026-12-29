@@ -308,14 +308,16 @@ let onOneKey(
     let last = List.length(s.slots)
     if modifiers.ctrl && key == Cli.Stdin.Key.Key.C then
       Component.Step.Exit(s)
-    else if List.contains(
-              [ Cli.Stdin.Key.Key.PageUp
-                Cli.Stdin.Key.Key.PageDown
-                Cli.Stdin.Key.Key.UpArrow
-                Cli.Stdin.Key.Key.DownArrow
-                Cli.Stdin.Key.Key.Home
-                Cli.Stdin.Key.Key.End ],
-              key) then
+    else if
+      List.contains(
+        [ Cli.Stdin.Key.Key.PageUp
+          Cli.Stdin.Key.Key.PageDown
+          Cli.Stdin.Key.Key.UpArrow
+          Cli.Stdin.Key.Key.DownArrow
+          Cli.Stdin.Key.Key.Home
+          Cli.Stdin.Key.Key.End ],
+        key)
+    then
       Component.Step.Stay(scrolled(s, Cli.Tui.TerminalSession.currentSize(), key))
     else if s.help then
       Component.Step.Stay({ s with help = false, scroll = 0 })
@@ -382,6 +384,7 @@ let progress(s: State, width: Int64): String =
       "pending"
     else
       "done"
+
   $"{bar} {place}  {glyph(Some("yes"))}{display(count(s, "yes"))} {glyph(Some("no"))}{display(count(s, "no"))} {glyph(Some("later"))}{display(count(s, "later"))}"
 
 

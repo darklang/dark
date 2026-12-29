@@ -65,12 +65,7 @@ let ofEntryIn(
       else
         Some((e.parentHash, docOf(base, e.kind, at, baseView)))
 
-    ofItem(
-      branchId,
-      e.kind,
-      at,
-      before,
-      (e.hash, docOf(branchId, e.kind, at, view)))
+    ofItem(branchId, e.kind, at, before, (e.hash, docOf(branchId, e.kind, at, view)))
 
 
 /// Whether any line was added or removed; same source with a new hash has none.

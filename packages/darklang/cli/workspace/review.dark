@@ -10,6 +10,7 @@ let reviewChangeOf(state: State, item: Review.Item, folded: List<String>): Revie
       item.hunk |> List.map(fun l -> Diff.DiffLine.Removed(String.dropFirst(l, 2)))
     else
       sourceDiffFor(state.branchId, item.name, item.kind)
+
   let diffText =
     lines
     |> List.map(fun dl ->

@@ -121,7 +121,9 @@ type Record =
     parent: String
 
     version: String
+
     baseVersion: String
+
     unavailable: List<String>
 
     /// The branch's commit messages, oldest first.
@@ -246,7 +248,8 @@ let retiredTests(
   |> List.filterMap(fun(((loc, hash), kind)) ->
     let key = SCM.Conflicts.bindingKey(loc.owner, String.join(loc.modules, "."), loc.name)
     match Dict.get(bindings, key), kind with
-    | Some(b), Some(k) when b.itemType == "test" && b.hash == LanguageTools.ProgramTypes.hashToString(hash) ->
+    | Some(b), Some(k)
+      when b.itemType == "test" && b.hash == LanguageTools.ProgramTypes.hashToString(hash) ->
       match k with
       | WithReplacement(ref) ->
         Some((b, "replacement: " + Packages.View.resolveReplacementName(branchId, ref)))
@@ -428,7 +431,8 @@ let draftEntries(branchId: Uuid): List<SCM.PackageOps.BranchDiffEntry> =
   let bindings = SCM.PackageOps.draftChangesIn(branchId, rows)
   let committed =
     SCM.PackageOps.committedBindingsOn(
-      branchId, bindings |> List.map(fun b -> (b.owner, b.modules, b.name)))
+      branchId,
+      bindings |> List.map(fun b -> (b.owner, b.modules, b.name)))
     |> SCM.PackageOps.hashesByKey
 
   let bound =
@@ -472,7 +476,10 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
   let draftIds = SCM.PackageOps.draftOpIdsFor(branchId)
   let dirty = onBranch && Bool.not(List.isEmpty(draftIds))
   let view =
-    if onBranch then SCM.PackageOps.DraftView.Committed else SCM.PackageOps.DraftView.WithDraft
+    if onBranch then
+      SCM.PackageOps.DraftView.Committed
+    else
+      SCM.PackageOps.DraftView.WithDraft
 
   let baseVersion = tip(if onBranch then SCM.PackageOps.branchParentOf(branchId) else branchId)
   let version =
@@ -484,13 +491,19 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
   let rows =
     match scope with
     | Branch ->
-      let excluded = draftIds |> List.map(fun id -> (id, true)) |> Dict.fromEntries
+      let excluded =
+        draftIds
+        |> List.map(fun id -> (id, true))
+        |> Dict.fromEntries
+
       SCM.Branches.ownOpRows(branchId)
       |> List.filter(fun row -> Bool.not(Dict.containsKey(excluded, row.id)))
     | Draft -> SCM.PackageOps.draftOpRowsFor(branchId)
 
   let retired = retiredTests(branchId, view, rows)
-  let retiredNames = retired |> List.map(fun((b, _)) -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+  let retiredNames =
+    retired |> List.map(fun((b, _)) -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+
   // by module, then name, so where dependencies don't decide the order, `diff` and `review` agree
   let entries =
     (match scope with
@@ -528,8 +541,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     if dirty then
       entries
       |> List.map(fun e ->
-        SCM.Deps.query(SCM.Deps.DepQuery.Of(e.hash))
-        |> List.map(fun d -> (d.dependsOnHash, e)))
+        SCM.Deps.query(SCM.Deps.DepQuery.Of(e.hash)) |> List.map(fun d -> (d.dependsOnHash, e)))
       |> List.flatten
       |> List.groupBy(Tuple2.first)
       |> Dict.fromEntries
@@ -538,7 +550,9 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
 
   let committedUsers(hash: String): (List<String> * List<String>) =
     let callers(h: String): List<SCM.PackageOps.BranchDiffEntry> =
-      Dict.get(committedEdges, h) |> Option.withDefault([]) |> List.map(Tuple2.second)
+      Dict.get(committedEdges, h)
+      |> Option.withDefault([])
+      |> List.map(Tuple2.second)
 
     let collect(todo: List<String>, seen: List<String>): List<String> =
       match todo with
@@ -550,7 +564,11 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
           tests |> List.map(fun e -> e.name),
           collect(List.concat(rest, List.map(code, fun e -> e.hash)), List.append(seen, h)))
 
-    let direct = callers(hash) |> List.filter(fun e -> e.kind != "test") |> List.map(fun e -> e.name)
+    let direct =
+      callers(hash)
+      |> List.filter(fun e -> e.kind != "test")
+      |> List.map(fun e -> e.name)
+
     (direct, collect([ hash ], []))
 
   // what uses each entry, and the tests that reach it, by full name
@@ -559,8 +577,14 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     |> List.map(fun e ->
       let (usedBy, reached) =
         if dirty then committedUsers(e.hash) else usersOf(branchId, e.name, e.kind)
+
       let own = if e.kind == "test" then [ e.name ] else []
-      (e.name, (usedBy, List.unique(List.concat(own, reached)) |> List.filter(fun n -> Bool.not(List.contains(retiredNames, n))))))
+      (
+        e.name,
+        (
+          usedBy,
+          List.unique(List.concat(own, reached))
+          |> List.filter(fun n -> Bool.not(List.contains(retiredNames, n))))))
     |> Dict.fromEntries
 
   let testsOf = users |> Dict.map(fun(_, pair) -> Tuple2.second(pair))
@@ -580,7 +604,8 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
         match locatedKind(e.name, e.kind) with
         | Some((loc, Test)) ->
           LanguageTools.PackageManager.Test.get(LanguageTools.ProgramTypes.Hash.Hash(e.hash))
-          |> Option.map(fun t -> LanguageTools.ProgramTypes.LocatedItem { location = loc, entity = t })
+          |> Option.map(fun t ->
+            LanguageTools.ProgramTypes.LocatedItem { location = loc, entity = t })
         | _ -> None)
     else
       Packages.Test.liveTests(branchId, [], "")
@@ -626,7 +651,11 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
       if List.isEmpty(rs) then None else Some((Packages.Test.fullPath(item), rs)))
     |> Dict.fromEntries
 
-  let results = Dict.values(resultsByPath) |> List.flatten |> List.sortBy(fun r -> r.name)
+  let results =
+    Dict.values(resultsByPath)
+    |> List.flatten
+    |> List.sortBy(fun r -> r.name)
+
   let unavailable =
     if onBranch then
       Dict.keys(wanted)
@@ -636,7 +665,6 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
       []
 
   let report = SCM.PackageOps.typeCheckOps(SCM.PackageOps.decodeOpRows(rows))
-
   let verdictText(v: LanguageTools.AtRestTypeChecker.Verdict): String =
     match v with
     | Checked -> "checked"
@@ -741,7 +769,9 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
               |> Option.map(Tuple2.first)
               |> Option.withDefault([])
             typeCheck =
-              check |> Option.map(fun r -> verdictText(r.verdict)) |> Option.withDefault("checked")
+              check
+              |> Option.map(fun r -> verdictText(r.verdict))
+              |> Option.withDefault("checked")
             risk = "low"
             reasons = [] }
 
@@ -1051,6 +1081,7 @@ let verdict(r: Record): String =
         | "failed" -> [ "type errors" ]
         | "incomplete" -> [ "type check incomplete" ]
         | _ -> []
+
         nonZero(List.length(r.unavailable), "unverified")
         nonZero(high, "high risk")
         nonZero(List.length(r.conflicts), "conflicts") ])
@@ -1142,7 +1173,10 @@ let said(verdicts: List<SCM.Reviews.Verdict>, item: Item): List<String> =
 
 let testVersion(t: TestResult): String =
   let at =
-    if t.cached then "cached pass, original commit unknown" else "ran on " + String.first(t.version, 12)
+    if t.cached then
+      "cached pass, original commit unknown"
+    else
+      "ran on " + String.first(t.version, 12)
 
   $"{t.name} @ {String.first(t.hash, 12)}: {at}"
 
@@ -1267,8 +1301,11 @@ let page(r: Record, fields: Fields): Cli.UI.Node.Node<'msg> =
   Cli.UI.Node.column(
     List.flatten(
       [ [ Cli.UI.Node.bold($"review {r.branch} vs {r.parent}") ]
-        scopeLines(r) |> List.map(fun l -> Cli.UI.Node.styled(Cli.UI.Node.Style.Warning, text("  " + l)))
+        scopeLines(r)
+        |> List.map(fun l -> Cli.UI.Node.styled(Cli.UI.Node.Style.Warning, text("  " + l)))
+
         r.tests |> List.map(fun t -> text("  " + testVersion(t)))
+
         r.commits |> List.map(fun m -> text("  " + m))
         body
         spaced(ungranted)
@@ -1298,7 +1335,9 @@ let html(r: Record): String =
 
 /// A review with failing tests or type errors exits 1, as `merge` would refuse it.
 let blocks(r: Record): Bool =
-  Bool.not(List.isEmpty(failingResults(r.tests))) || r.typeCheck == "failed" || Bool.not(List.isEmpty(r.unavailable))
+  Bool.not(List.isEmpty(failingResults(r.tests)))
+  || r.typeCheck == "failed"
+  || Bool.not(List.isEmpty(r.unavailable))
 
 
 /// `dark review [<branch>] [--json]`, `dark review html [<branch>]`, `dark review walk [<branch>]`
