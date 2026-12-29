@@ -80,14 +80,13 @@ let mine(s: State, c: Card): Option<SCM.Reviews.Verdict> =
 
 /// Your verdict on a slot, once every item in it has one.
 let slotVerdict(s: State, slot: Slot): Option<String> =
-  let vs = cardsIn(slot) |> List.map(fun c -> mine(s, c))
-  if List.all(vs, Option.isSome) then
-    vs
-    |> List.filterMap(fun v -> v)
-    |> List.head
-    |> Option.map(fun v -> v.verdict)
-  else
+  let vs = cardsIn(slot) |> List.map(fun c -> mine(s, c) |> Option.map(fun m -> m.verdict))
+  if List.any(vs, Option.isNone) then
     None
+  else if List.contains(vs, Some("later")) then
+    Some("later")
+  else
+    List.head(vs) |> Option.withDefault(None)
 
 
 /// Your verdict on what <param name> names on this branch now. A followed item folded under a
@@ -148,10 +147,23 @@ let opensExpanded(s: State): Bool =
   | _ -> false
 
 
+/// Find the next change without a verdict, then revisit changes marked `later`.
+/// Pressing `r` again puts the current change last.
+let nextOpen(s: State, start: Int64): Int64 =
+  let slots = s.slots |> List.indexedMap(fun(i, slot) -> (i, slotVerdict(s, slot)))
+  let ahead = List.drop(slots, start)
+  let next = List.concat(ahead, List.take(slots, start))
+  match List.findFirst(ahead, fun((_, v)) -> Option.isNone(v)) with
+  | Some((at, _)) -> at
+  | None ->
+    next
+    |> List.findFirst(fun((_, v)) -> v == Some("later"))
+    |> Option.map(Tuple2.first)
+    |> Option.withDefault(List.length(slots))
+
+
 let firstOpen(s: State): Int64 =
-  s.slots
-  |> List.findFirstIndex(fun slot -> Option.isNone(slotVerdict(s, slot)))
-  |> Option.withDefault(List.length(s.slots))
+  nextOpen(s, 0)
 
 
 let showing(s: State, at: Int64): State =
@@ -218,7 +230,7 @@ let judged(s: State, verdict: String, note: String): State =
                 verdict = verdict
                 note = note })))
 
-    showing({ s with undo = List.prepend(s.undo, (s.at, before)) }, s.at + 1)
+    showing({ s with undo = List.prepend(s.undo, (s.at, before)) }, nextOpen(s, s.at + 1))
 
 
 let undone(s: State): State =
@@ -320,7 +332,9 @@ let onOneKey(
       | _, Some("y") -> Component.Step.Stay(judged(s, "yes", ""))
       | _, Some("n") -> Component.Step.Stay({ s with noting = Some("") })
       | _, Some("r") -> Component.Step.Stay(judged(s, "later", ""))
-      | _, Some("s") -> Component.Step.Stay(showing(s, s.at + 1))
+      | _, Some("s") ->
+        let next = nextOpen(s, s.at + 1)
+        Component.Step.Stay(showing(s, if next == s.at then last else next))
       | _, Some("e") when s.canEdit ->
         match List.getAt(s.slots, s.at) with
         | Some(One(c)) when c.item.change != "removed" ->
@@ -355,13 +369,19 @@ let line(c: String, n: Int64): String =
 
 let progress(s: State, width: Int64): String =
   let total = List.length(allCards(s))
-  let judged = count(s, "yes") + count(s, "no") + count(s, "later")
+  let judged = count(s, "yes") + count(s, "no")
   let filled = Int64.checkedDivide(judged * width, total) |> Result.withDefault(width)
   let bar =
     Cli.UI.Colors.success(line("█", filled)) + Cli.UI.Colors.dimText(line("░", width - filled))
 
   let slots = List.length(s.slots)
-  let place = if s.at < slots then $"{display(s.at + 1)}/{display(slots)}" else "done"
+  let place =
+    if s.at < slots then
+      $"{display(s.at + 1)}/{display(slots)}"
+    else if judged < total then
+      "pending"
+    else
+      "done"
   $"{bar} {place}  {glyph(Some("yes"))}{display(count(s, "yes"))} {glyph(Some("no"))}{display(count(s, "no"))} {glyph(Some("later"))}{display(count(s, "later"))}"
 
 
@@ -555,7 +575,7 @@ let helpRows(): List<String> =
     ""
     "  y        approve, next card"
     "  n        reject: type a note or not, then ⏎ (esc keeps the card)"
-    "  r        review later, next card"
+    "  r        review later, after unseen cards"
     "  s        skip without a verdict"
     "  u        undo the last verdict and go back to it"
     "  ⏎ space  the diff and the unchanged code it calls, or just the signature"

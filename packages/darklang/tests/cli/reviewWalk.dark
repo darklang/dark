@@ -290,3 +290,36 @@ test wrappedWalkCanPageThroughTheWholeDiff =
       rows(back) |> Test.equal(rows(s))
       (press(down, " ")).scroll |> Test.equal(0)
       (press(down, "s")).scroll |> Test.equal(0) ])
+
+
+test reopenOnTheOnlyDeferredCard =
+  let branch = Uuid.generate()
+  let items = [ item("Me.Later.timeout", "v1", [], "low") ]
+  let deferred = press(walkOf(branch, items), "r")
+  let again = walkOf(branch, items)
+  let done = press(again, "y")
+  Test.all(
+    [ deferred.at |> Test.equal(0)
+      again.at |> Test.equal(0)
+      Test.expect(Bool.not(String.contains(text(again), "done")), "still waiting")
+      Test.expect(String.contains(text(done), "done"), "approved")
+      (walkOf(branch, items)).at |> Test.equal(1) ])
+
+
+test deferredCardsWaitForUnseenCardsAndRotate =
+  let branch = Uuid.generate()
+  let _ = press(walkOn(branch, "t1"), "r")
+  let unseen = walkOn(branch, "t1")
+  let first = press(unseen, "r")
+  let second = press(first, "r")
+  let remaining = press(second, "y")
+  let done = press(remaining, "y")
+  Test.all(
+    [ unseen.at |> Test.equal(1)
+      (press(unseen, "s")).at |> Test.equal(0)
+      first.at |> Test.equal(0)
+      second.at |> Test.equal(1)
+      remaining.at |> Test.equal(0)
+      done.at |> Test.equal(2)
+      (press(done, "u")).at |> Test.equal(0)
+      (walkOn(branch, "t1")).at |> Test.equal(0) ])
