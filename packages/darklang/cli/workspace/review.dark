@@ -5,7 +5,12 @@ module Darklang.Cli.Workspace
 
 /// One change of the review record, with its diff as the screen draws it.
 let reviewChangeOf(state: State, item: Review.Item, folded: List<String>): ReviewChange =
-  let lines = sourceDiffFor(state.branchId, item.name, item.kind)
+  let lines =
+    if item.change == "removed" then
+      item.hunk |> List.map(fun l -> Diff.DiffLine.Removed(String.dropFirst(l, 2)))
+    else
+      sourceDiffFor(state.branchId, item.name, item.kind)
+
   let diffText =
     lines
     |> List.map(fun dl ->
@@ -90,11 +95,10 @@ let reviewChangesFrom(state: State, r: Review.Record): List<ReviewChange> =
   Review.listed(r)
   |> List.map(fun((item, folded)) ->
     let change = reviewChangeOf(state, item, folded)
-    match Review.said(r.verdicts, item) with
-    | [] -> change
-    | lines ->
-      { change with
-          diff = List.concat(lines |> List.map(fun l -> "  " + l), List.prepend(change.diff, "")) })
+    let risk = if item.risk == "low" then [] else [ Review.Walk.styledRisk(item) ]
+    let context = Review.scopeLines(r) |> List.map(Cli.UI.Colors.dimText)
+    let notes = Review.said(r.verdicts, item) |> List.map(fun l -> "  " + l)
+    { change with diff = List.flatten([ risk, context, notes, [ "" ], change.diff ]) })
   |> reviewGrouped
 
 

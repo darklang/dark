@@ -393,3 +393,124 @@ test reviewWalkNeedsATerminal = withBranch(fun i ->
         out,
         "`dark review` prints every card at once.",
         "and says what prints") ]))
+
+
+test retiredTestLeavesTheSuite = Instance.withProcess(fun i ->
+  let path = Instance.home(i) + "/tests.dark"
+  let _ =
+    Cli.File.writeAtomic(
+      path,
+      """test boundary = (5000 >= 5000) |> Test.equal(true)
+test other = (1 + 1) |> Test.equal(2)""")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Shop" ])
+  let _ = Instance.ran(i, [ "commit", "tests", "-y" ])
+  let _ = Instance.ran(i, [ "switch", "-c", "retire" ])
+  let _ = Instance.ran(i, [ "delete", "test", "Me.Shop.boundary", "--yes" ])
+  let draft = Instance.said(i, [ "review", "--plain" ])
+  let _ = Instance.ran(i, [ "undeprecate", "Me.Shop.boundary" ])
+  let restored = Instance.said(i, [ "review", "--plain" ])
+  let _ =
+    Instance.ran(
+      i,
+      [ "deprecate"
+        "test"
+        "Me.Shop.boundary"
+        "--replacement"
+        "Me.Shop.other"
+        "--yes" ])
+
+  let _ = Instance.ran(i, [ "commit", "retire", "-y" ])
+  let branch = Instance.said(i, [ "review", "retire", "--plain" ])
+  Test.all(
+    [ Instance.says(draft, "-\ttest\tMe.Shop.boundary", "retired by name")
+
+      Instance.says(
+        draft,
+        "will no longer run, no replacement declared",
+        "coverage lost")
+
+      Instance.says(draft, "5000 >= 5000", "the original assertion")
+      Instance.doesNotSay(
+        restored,
+        "test retired",
+        "undo cancels the retirement")
+
+      Instance.says(
+        branch,
+        "replacement: Me.Shop.other",
+        "the declared replacement") ]))
+
+
+test reviewIgnoresDraftPasses = Instance.withProcess(fun i ->
+  let path = Instance.home(i) + "/cutoff.dark"
+  let _ = Instance.ran(i, [ "switch", "-c", "cutoff" ])
+  let _ =
+    Cli.File.writeAtomic(
+      path,
+      """let free(cents: Int64): Bool = cents > 5000
+test boundary = free(5000) |> Test.equal(true)
+test small = free(4999) |> Test.equal(true)""")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Shop" ])
+  let _ = Instance.ran(i, [ "commit", "cutoff", "-y" ])
+  let (before, original) = Instance.ran(i, [ "review", "cutoff", "--plain" ])
+  let _ =
+    Cli.File.writeAtomic(
+      path,
+      """test boundary = free(5000) |> Test.equal(false)
+test small = free(4999) |> Test.equal(false)
+test draftOnly = true |> Test.equal(true)""")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Shop" ])
+  let (after, out) = Instance.ran(i, [ "review", "cutoff", "--plain" ])
+  let draft = Instance.said(i, [ "review", "--plain" ])
+  Test.all(
+    [ Instance.exitedWith(before, 1, "both tests failed on commit")
+      Instance.exitedWith(after, 1, "a draft cannot turn failures into passes")
+      Instance.says(original, "2 tests: 0 passed, 2 failed", "initial results")
+      Instance.says(out, "2 tests: 0 passed, 2 failed", "committed results")
+      Instance.says(out, "Me.Shop.boundary @", "test version")
+      Instance.says(out, "ran on ", "reviewed commit")
+      Instance.doesNotSay(out, "draftOnly", "no new draft tests")
+      Instance.doesNotSay(out, "Test.equal(false)", "no draft assertion")
+      Instance.says(draft, "Test.equal(false)", "draft has its own diff") ]))
+
+
+test incompleteFollowedCheckStaysVisible = Instance.withProcess(fun i ->
+  let path = Instance.home(i) + "/outcomes.dark"
+  let _ =
+    Cli.File.writeAtomic(
+      path,
+      """type Outcome = | Accepted | Unknown
+let decide(outcome: Outcome): String =
+  match outcome with
+  | Accepted -> "done"
+  | Unknown -> "check again"
+test lostReply = decide(Outcome.Unknown) |> Test.equal("check again")""")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Outcomes" ])
+  let _ = Instance.ran(i, [ "commit", "outcomes", "-y" ])
+  let _ =
+    Cli.File.writeAtomic(path, "type Outcome = | Accepted | Unknown | Delayed")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Outcomes" ])
+  let (code, out) = Instance.ran(i, [ "review", "--plain" ])
+  Test.all(
+    [ Instance.exitedWith(code, 0, "incomplete is a warning")
+      Instance.says(
+        out,
+        ">\tfn\tMe.Outcomes.decide",
+        "a separate entry for the caller")
+
+      Instance.says(out, "type check incomplete", "the verdict")
+
+      Instance.says(
+        out,
+        "missing match case for `Delayed`",
+        "the diagnostic") ]))

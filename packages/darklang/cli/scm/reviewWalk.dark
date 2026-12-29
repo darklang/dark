@@ -3,7 +3,7 @@
 /// again. A verdict is review state only: it grants nothing and merges nothing.
 module Darklang.Cli.Review.Walk
 
-/// One item to judge, with what its card shows worked out once.
+/// A card shows one changed item, its diff, risk and test results.
 type Card =
   { item: Item
     folded: List<String>
@@ -39,6 +39,9 @@ type State =
     me: String
 
     expanded: Bool
+
+    /// First visible body row after wrapping to the terminal width.
+    scroll: Int64
 
     /// The note typed after `n`, while it is being typed.
     noting: Option<String>
@@ -77,14 +80,13 @@ let mine(s: State, c: Card): Option<SCM.Reviews.Verdict> =
 
 /// Your verdict on a slot, once every item in it has one.
 let slotVerdict(s: State, slot: Slot): Option<String> =
-  let vs = cardsIn(slot) |> List.map(fun c -> mine(s, c))
-  if List.all(vs, Option.isSome) then
-    vs
-    |> List.filterMap(fun v -> v)
-    |> List.head
-    |> Option.map(fun v -> v.verdict)
-  else
+  let vs = cardsIn(slot) |> List.map(fun c -> mine(s, c) |> Option.map(fun m -> m.verdict))
+  if List.any(vs, Option.isNone) then
     None
+  else if List.contains(vs, Some("later")) then
+    Some("later")
+  else
+    List.head(vs) |> Option.withDefault(None)
 
 
 /// Your verdict on what <param name> names on this branch now. A followed item folded under a
@@ -101,7 +103,7 @@ let verdictOfName(s: State, name: String): Option<String> =
 let isMechanical(c: Card): Bool =
   (c.item.change == "renamed" || c.item.change == "followed")
   && c.item.risk == "low"
-  && List.isEmpty(failing(c.item.tests))
+  && List.isEmpty(failingResults(c.item.tests))
   && c.item.typeCheck != "failed"
 
 
@@ -145,14 +147,27 @@ let opensExpanded(s: State): Bool =
   | _ -> false
 
 
+/// Find the next change without a verdict, then revisit changes marked `later`.
+/// Pressing `r` again puts the current change last.
+let nextOpen(s: State, start: Int64): Int64 =
+  let slots = s.slots |> List.indexedMap(fun(i, slot) -> (i, slotVerdict(s, slot)))
+  let ahead = List.drop(slots, start)
+  let next = List.concat(ahead, List.take(slots, start))
+  match List.findFirst(ahead, fun((_, v)) -> Option.isNone(v)) with
+  | Some((at, _)) -> at
+  | None ->
+    next
+    |> List.findFirst(fun((_, v)) -> v == Some("later"))
+    |> Option.map(Tuple2.first)
+    |> Option.withDefault(List.length(slots))
+
+
 let firstOpen(s: State): Int64 =
-  s.slots
-  |> List.findFirstIndex(fun slot -> Option.isNone(slotVerdict(s, slot)))
-  |> Option.withDefault(List.length(s.slots))
+  nextOpen(s, 0)
 
 
 let showing(s: State, at: Int64): State =
-  let s = { s with at = at, noting = None }
+  let s = { s with at = at, noting = None, scroll = 0 }
   { s with expanded = opensExpanded(s) }
 
 
@@ -168,6 +183,7 @@ let start(branchId: Uuid, branchRef: String, r: Record, current: Uuid): State =
         verdicts = r.verdicts
         me = SCM.Reviews.reviewer()
         expanded = false
+        scroll = 0
         noting = None
         undo = []
         help = false
@@ -214,7 +230,7 @@ let judged(s: State, verdict: String, note: String): State =
                 verdict = verdict
                 note = note })))
 
-    showing({ s with undo = List.prepend(s.undo, (s.at, before)) }, s.at + 1)
+    showing({ s with undo = List.prepend(s.undo, (s.at, before)) }, nextOpen(s, s.at + 1))
 
 
 let undone(s: State): State =
@@ -292,22 +308,35 @@ let onOneKey(
     let last = List.length(s.slots)
     if modifiers.ctrl && key == Cli.Stdin.Key.Key.C then
       Component.Step.Exit(s)
+    else if
+      List.contains(
+        [ Cli.Stdin.Key.Key.PageUp
+          Cli.Stdin.Key.Key.PageDown
+          Cli.Stdin.Key.Key.UpArrow
+          Cli.Stdin.Key.Key.DownArrow
+          Cli.Stdin.Key.Key.Home
+          Cli.Stdin.Key.Key.End ],
+        key)
+    then
+      Component.Step.Stay(scrolled(s, Cli.Tui.TerminalSession.currentSize(), key))
     else if s.help then
-      Component.Step.Stay({ s with help = false })
+      Component.Step.Stay({ s with help = false, scroll = 0 })
     else
       match key, keyChar with
       | (Spacebar, _) | (RightArrow, _) | (Enter, _) ->
-        Component.Step.Stay({ s with expanded = Bool.not(s.expanded) })
+        Component.Step.Stay({ s with expanded = Bool.not(s.expanded), scroll = 0 })
       | LeftArrow, _ -> Component.Step.Stay(showing(s, max(0, s.at - 1)))
       | Escape, _ -> Component.Step.Exit(s)
       | _, Some("q") -> Component.Step.Exit(s)
-      | _, Some("?") -> Component.Step.Stay({ s with help = true })
+      | _, Some("?") -> Component.Step.Stay({ s with help = true, scroll = 0 })
       | _, Some("u") -> Component.Step.Stay(undone(s))
       | _, _ when s.at >= last -> Component.Step.Stay(s)
       | _, Some("y") -> Component.Step.Stay(judged(s, "yes", ""))
       | _, Some("n") -> Component.Step.Stay({ s with noting = Some("") })
       | _, Some("r") -> Component.Step.Stay(judged(s, "later", ""))
-      | _, Some("s") -> Component.Step.Stay(showing(s, s.at + 1))
+      | _, Some("s") ->
+        let next = nextOpen(s, s.at + 1)
+        Component.Step.Stay(showing(s, if next == s.at then last else next))
       | _, Some("e") when s.canEdit ->
         match List.getAt(s.slots, s.at) with
         | Some(One(c)) when c.item.change != "removed" ->
@@ -342,13 +371,20 @@ let line(c: String, n: Int64): String =
 
 let progress(s: State, width: Int64): String =
   let total = List.length(allCards(s))
-  let judged = count(s, "yes") + count(s, "no") + count(s, "later")
+  let judged = count(s, "yes") + count(s, "no")
   let filled = Int64.checkedDivide(judged * width, total) |> Result.withDefault(width)
   let bar =
     Cli.UI.Colors.success(line("█", filled)) + Cli.UI.Colors.dimText(line("░", width - filled))
 
   let slots = List.length(s.slots)
-  let place = if s.at < slots then $"{display(s.at + 1)}/{display(slots)}" else "done"
+  let place =
+    if s.at < slots then
+      $"{display(s.at + 1)}/{display(slots)}"
+    else if judged < total then
+      "pending"
+    else
+      "done"
+
   $"{bar} {place}  {glyph(Some("yes"))}{display(count(s, "yes"))} {glyph(Some("no"))}{display(count(s, "no"))} {glyph(Some("later"))}{display(count(s, "later"))}"
 
 
@@ -361,17 +397,11 @@ let markText(item: Item): String =
   | _ -> Cli.UI.Colors.warning(m)
 
 
-let riskText(item: Item): String =
-  let reasons =
-    if List.isEmpty(item.reasons) then
-      ""
-    else
-      ": " + String.join(item.reasons, ", ")
-
+let styledRisk(item: Item): String =
   match item.risk with
-  | "high" -> Cli.UI.Colors.error("high" + reasons)
-  | "medium" -> Cli.UI.Colors.warning("medium" + reasons)
-  | _ -> Cli.UI.Colors.dimText("low")
+  | "high" -> Cli.UI.Colors.error(riskText(item))
+  | "medium" -> Cli.UI.Colors.warning(riskText(item))
+  | _ -> Cli.UI.Colors.dimText(riskText(item))
 
 
 let diffLine(l: String): String =
@@ -395,7 +425,7 @@ let cardRows(s: State, c: Card): List<String> =
 
   let notes = note(item)
   let title =
-    $"{markText(item)} {kindText(item.kind)}  {Cli.UI.Colors.boldText(item.name)}  {size}  {riskText(item)}"
+    $"{markText(item)} {kindText(item.kind)}  {Cli.UI.Colors.boldText(item.name)}  {size}  {styledRisk(item)}"
     + (if List.isEmpty(notes) then
          ""
        else
@@ -408,7 +438,7 @@ let cardRows(s: State, c: Card): List<String> =
     | lines -> [ label("tests") + String.join(lines, "; ") ]
 
   let failures =
-    failing(item.tests)
+    failingResults(item.tests)
     |> List.map(fun t ->
       List.prepend(
         t.messages |> List.map(fun m -> "          " + m),
@@ -464,6 +494,7 @@ let cardRows(s: State, c: Card): List<String> =
         c.signature |> List.map(fun l -> "    " + Cli.UI.Colors.keyword(l))
 
       tests
+      item.tests |> List.map(testVersion)
       failures
       calls
       usedBy
@@ -547,10 +578,11 @@ let helpRows(): List<String> =
     ""
     "  y        approve, next card"
     "  n        reject: type a note or not, then ⏎ (esc keeps the card)"
-    "  r        review later, next card"
+    "  r        review later, after unseen cards"
     "  s        skip without a verdict"
     "  u        undo the last verdict and go back to it"
     "  ⏎ space  the diff and the unchanged code it calls, or just the signature"
+    "  ↑↓       scroll a row, PgUp/PgDn a page, Home/End to either end"
     "  ←        the card before"
     "  e        edit it in $EDITOR, then the card again"
     "  q        quit; verdicts are kept, and the walk resumes at the first open card"
@@ -558,7 +590,7 @@ let helpRows(): List<String> =
     "A verdict is about this version: an edit asks again, showing what was said before."
     "Verdicts stay with the branch under your name. They grant nothing and merge nothing."
     ""
-    Cli.UI.Colors.dimText("any key goes back") ]
+    Cli.UI.Colors.dimText("any other key goes back") ]
 
 
 let footer(s: State): String =
@@ -578,20 +610,19 @@ let footer(s: State): String =
     Cli.UI.Colors.dimText(String.join(keys, "  "))
 
 
-let view(s: State, size: Cli.Tui.Size): Cli.Tui.View =
-  let width = size.width
-  let top =
-    Cli.UI.Colors.boldText($"review {s.record.branch} vs {s.record.parent}")
-    + "  "
-    + progress(s, 20)
+/// Wrap long lines and indent the extra rows. Keep the code's spacing and colors.
+let wrapped(row: String, width: Int64): List<String> =
+  if Cli.Tui.Text.styledWidth(row) <= width then
+    [ row ]
+  else
+    let indent = min(6, max(0, width / 4))
+    match Cli.Tui.Text.wrapAtColumn(row, max(1, width - indent)) with
+    | [] -> [ "" ]
+    | [first, ...more] -> List.prepend(more |> List.map(fun l -> line(" ", indent) + l), first)
 
-  let uncommitted =
-    if s.record.uncommittedOps > 0 then
-      [ Cli.UI.Colors.warning(
-          $"{Text.plural(s.record.uncommittedOps, "uncommitted op")}: commit them to review them here") ]
-    else
-      []
 
+/// The renderer and key handler use the same wrapped rows, including after a resize.
+let viewport(s: State, size: Cli.Tui.Size): (List<String> * Int64 * Int64) =
   let body =
     if s.help then
       helpRows()
@@ -601,13 +632,55 @@ let view(s: State, size: Cli.Tui.Size): Cli.Tui.View =
       | Some(Mechanical(cards)) -> mechanicalRows(s, cards)
       | None -> summaryRows(s)
 
-  let head = List.flatten([ [ top ], uncommitted, [ "" ] ])
-  let room = max(0, size.height - List.length(head) - 2)
+  let rows =
+    List.flatten([ scopeLines(s.record) |> List.map(Cli.UI.Colors.warning), [ "" ], body ])
+    |> List.map(fun row -> wrapped(row, size.width))
+    |> List.flatten
+
+  let room = max(1, size.height - 3)
+  let last = max(0, List.length(rows) - room)
+  (rows, room, min(s.scroll, last))
+
+
+let scrolled(s: State, size: Cli.Tui.Size, key: Cli.Stdin.Key.Key): State =
+  let (rows, room, first) = viewport(s, size)
+  let last = max(0, List.length(rows) - room)
+  let page = max(1, room - 1)
+  let next =
+    match key with
+    | Home -> 0
+    | End -> last
+    | UpArrow -> first - 1
+    | DownArrow -> first + 1
+    | PageDown -> first + page
+    | PageUp -> first - page
+    | _ -> first
+
+  { s with scroll = max(0, min(last, next)) }
+
+
+let view(s: State, size: Cli.Tui.Size): Cli.Tui.View =
+  let width = size.width
+  let top =
+    Cli.UI.Colors.boldText($"review {s.record.branch} vs {s.record.parent}")
+    + "  "
+    + progress(s, 20)
+
+  let (body, room, first) = viewport(s, size)
+  let total = List.length(body)
+  let divider =
+    if total <= room then
+      line("─", width)
+    else
+      let up = if first > 0 then "↑ more  " else ""
+      let down = if first + room < total then "↓ more  " else ""
+      $"{up}{down}{first + 1}–{first + room} of {total}  PgUp/PgDn"
+
   let rows =
     List.flatten(
-      [ head
-        Cli.Tui.Layout.fitRows(room, body)
-        [ Cli.UI.Colors.dimText(line("─", width)), footer(s) ] ])
+      [ [ top ]
+        Cli.Tui.Layout.fitRows(room, List.drop(body, first))
+        [ Cli.UI.Colors.dimText(divider), footer(s) ] ])
 
   Cli.Tui.View
     { rows = rows |> List.map(fun r -> Cli.Tui.Text.clipToWidth(r, width))
