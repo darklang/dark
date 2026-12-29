@@ -1,0 +1,289 @@
+/// Opening a project and moving between views.
+module Darklang.Cli.Workspace.ProjectMap
+
+let activeView(state: State): Option<View> =
+  match state.workspace.browser with
+  | Some(page) when state.ux == Ux.Workspace && !isExperiment(state) ->
+    match page.section with
+    | ProjectMap(view) -> Some(view)
+    | _ -> None
+  | _ -> None
+
+
+/// Try the full path first, then a unique suffix. If neither identifies one module,
+/// leave the query in the picker so the user can refine it.
+let startAt(state: State, page: BrowserPage, query: String): State =
+  let first = List.head(page.rows)
+  if
+    Option.isNone(first) || query == "" && Option.map(first, fun row -> row.kind) == Some("project")
+  then
+    browserPicked(state, page, 0)
+  else if query == "" then
+    chooseModule(state, page)
+  else
+    let field = Cli.UI.TextField.fromText(query)
+    let filtered = browserFiltered({ page with filtering = true }, Some(field))
+    let lower = String.toLowercase(query)
+    let exact = List.filter(filtered.matches, fun row -> String.toLowercase(row.name) == lower)
+    let matches =
+      if List.isEmpty(exact) then
+        List.filter(filtered.matches, fun row ->
+          String.endsWith(String.toLowercase(row.name), "." + lower))
+      else
+        exact
+
+    match matches with
+    | [item] ->
+      let at =
+        List.findFirstIndex(page.rows, fun row -> row.name == item.name) |> Option.withDefault(0)
+
+      browserPicked(state, page, at)
+    | _ -> withBrowser(state, filtered)
+
+
+let openProject(state: State, scope: Scope, query: String): State =
+  let view = initialView(scope, readGraph(state.branchId, scope))
+  startAt(state, browserPage(state, BrowserSection.ProjectMap(view)), query)
+
+
+/// Look up the owner first. A project with declarations only in submodules may have
+/// no row of its own in the picker.
+let openNamed(state: State, name: String): State =
+  let parts = String.split(name, ".") |> List.filter(fun part -> part != "")
+  let (owners, _, _, _, _, _, _) = Packages.Query.allDirectDescendantNames(state.branchId, [])
+  let first = List.head(parts) |> Option.withDefault("")
+  let lower = String.toLowercase(first)
+  let owner = List.findFirst(owners, fun candidate -> String.toLowercase(candidate) == lower)
+  let path = String.join(parts, ".")
+  match owner with
+  | Some(found) ->
+    openProject(state, Scope.Owner(found), if List.length(parts) == 1 then "" else path)
+  | None when lower == "stdlib" -> openProject(state, Scope.Owner("Darklang"), "Darklang." + path)
+  | None -> openProject(state, Scope.ProjectCode, path)
+
+
+let pageTitle(view: View): String =
+  match view.level with
+  | Project ->
+    match view.graph with
+    | Ok(graph) when !Dict.isEmpty(graph.sources) -> "Project map · all packages"
+    | _ -> "Project map · modules"
+  | Contents(m, _) | Members(m) -> "Project map › " + refName(m)
+  | Executions(fn) -> "Project map › " + refName(fn) + " › executions"
+
+
+let pageRows(branchId: Uuid, view: View): (List<BodyItem> * String) =
+  let row(ref: Reference, label: String): BodyItem =
+    BodyItem { name = refName(ref), kind = ref.kind, isModule = ref.kind == "module", desc = label }
+
+  match view.graph, view.level with
+  | Error(_), _ -> ([], "")
+  | Ok(graph), Project ->
+    let modules = moduleRows(graph, None)
+    match view.scope with
+    | Owner(name) when !List.isEmpty(modules) ->
+      (List.prepend(modules, row(ownerRef(name), "Project overview")), "")
+    | _ -> (modules, "")
+  | (Ok(graph), Contents(m, _)) | (Ok(graph), Members(m)) ->
+    let items = neighborsOf(graph.members, m)
+    let rows =
+      (match view.level with
+       | Contents(_, Runs) -> List.filter(items, fun r -> r.kind == "fn")
+       | Contents(_, Dependencies) -> List.concat(neighborsOf(graph.submodules, m), items)
+       | _ -> items)
+      |> List.sortBy(fun r -> (r.kind != "module", String.startsWith(r.name, "__"), r.name, r.kind))
+      |> List.map(fun r -> row(r, Text.padEndToWidth(r.kind, 7) + r.name))
+
+    (rows, "")
+  | Ok(_), Executions(fn) -> runRows(branchId, fn)
+
+
+let selectedRef(item: BodyItem): Reference =
+  let path = String.split(item.name, ".")
+  panelReference(List.dropLast(path), List.last(path) |> Option.withDefault(""), item.kind)
+
+
+let emptyMessage(view: View): List<String> =
+  match view.graph, view.level with
+  | Error(e), _ -> [ traceNote(e), "Press R to try again." ]
+  | _, Project -> [ "No declarations on this branch yet." ]
+  | (_, Contents(_, _)) | (_, Members(_)) -> [ "No items here. Go back to the project map." ]
+  | _, Executions(fn) ->
+    [ "No recorded runs through " + refName(fn) + "."
+      "Record a call with dark --trace eval or dark --trace run." ]
+
+
+let loadDetail(state: State, page: BrowserPage, view: View): BrowserPage =
+  let blank = { emptyDiagram with zoom = view.diagram.zoom }
+  let fresh = { view with diagram = blank, playback = emptyPlayback }
+  let (next, lines) =
+    match List.getAt(page.matches, page.at), view.level with
+    | None, _ -> (fresh, if List.isEmpty(page.rows) then emptyMessage(view) else [ "No matches" ])
+    | Some(item), Executions(_) ->
+      let (player, header) = loadExecution(state, item.name)
+      ({ fresh with playback = player }, header)
+    | Some(item), _ ->
+      let initial = { blank with points = [ rootPoint(selectedRef(item)) ] }
+      let opened = toggleBranch(state.branchId, { fresh with diagram = initial })
+      if isNamespace(opened) && isCanvas(opened) then
+        (showSubmodules(opened), [])
+      else
+        (opened, [])
+
+  { page with section = BrowserSection.ProjectMap(next), lines = lines }
+
+
+let withView(state: State, page: BrowserPage, view: View): State =
+  // Load missing links when the selection changes so each redraw can reuse them.
+  let ready =
+    match view.graph, currentPoint(view) with
+    | Ok(graph), Some(p)
+      when isInside(p)
+           && p.leaf
+           && !Dict.isEmpty(graph.sources)
+           && !Dict.containsKey(graph.uses, p.ref) ->
+      match neighborhood(state.branchId, graph, p.ref) with
+      | Ok(loaded) -> { view with graph = Ok(loaded) }
+      | Error(e) -> { view with diagram = { view.diagram with message = traceNote(e) } }
+    | _ -> view
+
+  withBrowser(state, { page with section = BrowserSection.ProjectMap(ready) })
+
+
+let primaryAction(view: View): String =
+  match view.level, currentPoint(view) with
+  | Executions(_), _ -> "open trace"
+  | _, Some(p) when p.ref.kind == "project" -> "choose module"
+  | _, Some(p) when isProjectBranch(p) && !p.leaf -> if p.expanded then "fold" else "expand"
+  | _, Some(_) when isOverview(view.diagram) && isCanvas(view) ->
+    if Option.isSome(view.diagram.definition) then "close" else "definition"
+  | _, Some(_) when isOverview(view.diagram) -> "view item"
+  | _, Some(p) when p.ref.kind == "module" -> "module contents"
+  | _, Some(p) when p.ref.kind == "fn" -> "executions"
+  | _, Some(_) -> "view item"
+  | _ -> ""
+
+
+let isContents(view: View): Bool =
+  match view.level with
+  | Contents(_, _) -> true
+  | _ -> false
+
+
+/// Save the selection, search and open branches so Escape can restore them.
+let enterLevel(
+  state: State,
+  view: View,
+  item: BodyItem,
+  page: BrowserPage,
+  level: Level,
+  linked: Option<Reference>)
+  : State =
+  let here =
+    Position { level = view.level, selected = item, query = page.query, diagram = view.diagram }
+
+  let next =
+    { view with
+        level = level
+        parents = List.prepend(view.parents, here)
+        diagram = { emptyDiagram with zoom = view.diagram.zoom }
+        playback = emptyPlayback }
+
+  let fresh = browserPage(state, BrowserSection.ProjectMap(next))
+  let start =
+    linked
+    |> Option.andThen(fun ref ->
+      List.findFirstIndex(fresh.rows, fun row -> selectedRef(row) == ref))
+    |> Option.withDefault(0)
+
+  if isContents(next) then
+    withBrowser(
+      state,
+      { fresh with at = start, filtering = true, query = Some(Cli.UI.TextField.empty) })
+  else
+    browserPicked(state, fresh, start)
+
+
+let openRow(state: State, page: BrowserPage, view: View, item: BodyItem): State =
+  match view.level, currentPoint(view), view.graph with
+  | Contents(_, Dependencies), _, _ when item.isModule ->
+    enterLevel(state, view, item, page, Level.Project, Some(selectedRef(item)))
+  | Contents(m, Dependencies), _, _ ->
+    enterLevel(state, view, item, page, Level.Members(m), Some(selectedRef(item)))
+  | Contents(_, Runs), _, _ ->
+    enterLevel(state, view, item, page, Level.Executions(selectedRef(item)), None)
+  | Executions(_), _, _ -> showTrace(browserClosed(state), item.name)
+  | _, Some(p), _ when p.ref.kind == "project" -> chooseModule(state, page)
+  | _, Some(p), _ when isCanvas(view) && isProjectBranch(p) && p.leaf ->
+    withView(state, page, toggleDefinition(state, view, p.ref))
+  | _, Some(p), _ when isProjectBranch(p) && p.depth > 0 && p.leaf ->
+    linkOpen(state, page, view, p.ref)
+  | _, Some(_), _ when isOverview(view.diagram) ->
+    withView(state, page, toggleBranch(state.branchId, view))
+  | _, Some(p), Ok(graph) ->
+    if
+      p.ref.kind == "module"
+      && (Dict.containsKey(graph.members, p.ref) || Dict.containsKey(graph.submodules, p.ref))
+    then
+      enterLevel(
+        state,
+        view,
+        item,
+        page,
+        Level.Contents(p.ref, Destination.Dependencies),
+        linkedItem(graph, p))
+    else if p.ref.kind == "fn" then
+      enterLevel(state, view, item, page, Level.Executions(p.ref), None)
+    else
+      showItem(browserClosed(state), p.ref)
+  | _ -> state
+
+
+let goBack(state: State, view: View): State =
+  match view.parents with
+  | [] -> browserClosed(state)
+  | [pos, ...rest] ->
+    let parent =
+      { view with
+          level = pos.level
+          parents = rest
+          diagram = pos.diagram
+          playback = emptyPlayback }
+
+    let page = browserPage(state, BrowserSection.ProjectMap(parent))
+    let filtered = browserFiltered({ page with filtering = isContents(parent) }, pos.query)
+    match List.findFirstIndex(filtered.matches, fun row ->
+            row.name == pos.selected.name && row.kind == pos.selected.kind) with
+    | Some(at) when !List.isEmpty(pos.diagram.points) ->
+      withBrowser(state, { filtered with at = at })
+    | _ -> browserRestored(state, filtered, Some((pos.selected.kind, pos.selected.name)))
+
+
+/// The owner and a module declared at its root can share a name.
+let ownerRef(name: String): Reference =
+  panelReference([], name, "project")
+
+
+let isOverview(d: Diagram): Bool =
+  match d.points with
+  | [root, ...] -> root.ref.kind == "project"
+  | _ -> false
+
+
+let isProjectBranch(p: Point): Bool =
+  (List.last(p.ancestors) |> Option.map(fun a -> a.kind)) == Some("project")
+
+
+/// In the project overview, the left side lists modules and their contents.
+let isInside(p: Point): Bool =
+  p.depth < 0 && isProjectBranch(p)
+
+
+let contentsOf(graph: Graph, ref: Reference): List<Reference> =
+  match ref.kind with
+  | "project" -> neighborsOf(graph.submodules, moduleRef([]))
+  | "module" ->
+    let children = neighborsOf(graph.submodules, ref)
+    let items = neighborsOf(graph.members, ref)
+    List.concat(children, items)
+  | _ -> []

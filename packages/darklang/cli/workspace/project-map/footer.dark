@@ -1,0 +1,246 @@
+/// Actions and zoom controls below the canvas.
+module Darklang.Cli.Workspace.ProjectMap
+
+let zoomBar(d: Diagram): String =
+  let level =
+    if d.zoom == -2 then
+      " 50%"
+    else if d.zoom < 0 then
+      " 70%"
+    else if d.zoom > 0 then
+      "130%"
+    else
+      "100%"
+
+  paintText(cardShade, "  −   " + level + "   +    Fit  ")
+
+
+let canTrace(view: View, p: Point): Bool =
+  match p.ref.kind, view.graph with
+  | _ when isOverview(view.diagram) -> false
+  | "fn", _ -> true
+  | "module", Ok(graph) ->
+    match linkedItem(graph, p) with
+    | Some(item) -> item.kind == "fn"
+    | None ->
+      match neighborsOf(graph.members, p.ref) with
+      | [item] -> item.kind == "fn"
+      | _ -> false
+  | _ -> false
+
+
+/// The mouse handler uses the second value to locate the primary button.
+let actionButtons(view: View, width: Int64): (String * Int64) =
+  let action =
+    match currentPoint(view) with
+    | Some(_) when hasLinks(view) && isOverview(view.diagram) -> ""
+    | Some(_) when hasLinks(view) -> "L  View links"
+    | Some(p) when p.ref.kind == "project" -> "Choose module"
+    | Some(p) when isInside(p) && p.leaf -> ""
+    | Some(p) when isInside(p) -> if p.expanded then "Fold" else "Expand"
+    | Some(p) when canTrace(view, p) -> "ϟ  Trace call"
+    | Some(p) when p.ref.kind == "module" -> "Open module"
+    | _ -> "Open item"
+
+  let primary = if action == "" then "" else paintText(buttonStyle, "  " + action + "  ")
+  let switch = paintText(cardShade, "   Tree   ")
+  let start = Cli.Tui.Text.styledWidth(switch) + 2
+  if view.mode == Mode.Tree then
+    (primary, 0)
+  else if action == "" then
+    (switch, start)
+  else if start + Cli.Tui.Text.styledWidth(primary) > width then
+    (primary, 0)
+  else
+    (switch + "  " + primary, start)
+
+
+/// Use the same labels and positions to draw the buttons and handle clicks.
+let moveButtons(view: View, width: Int64): List<(Int64 * String * Cli.Stdin.Key.Key)> =
+  match currentPoint(view), view.graph with
+  | Some(p), Ok(graph) ->
+    let (callers, uses) = pointLinks(graph, p)
+    let back =
+      match p.ancestors with
+      | [parent, ...] when width >= 68 -> "Back to " + Cli.Tui.Text.clipMarked(parent.name, 22)
+      | _ -> "Back"
+
+    let left =
+      if p.depth > 0 then
+        back
+      else if p.leaf || p.depth == 0 && List.isEmpty(callers) then
+        ""
+      else if p.ref.kind == "project" then
+        "Modules"
+      else if isInside(p) then
+        "Contents"
+      else
+        "Callers"
+
+    let right =
+      if p.depth < 0 then
+        back
+      else if p.leaf || p.depth == 0 && List.isEmpty(uses) then
+        ""
+      else if width < 40 then
+        "Uses"
+      else
+        "Dependencies"
+
+    let buttons =
+      [ ("←", left, Cli.Stdin.Key.Key.LeftArrow)
+        ("→", right, Cli.Stdin.Key.Key.RightArrow)
+        ("Home", if p.depth == 0 then "" else "Root", Cli.Stdin.Key.Key.Home) ]
+
+    let (_, moves) = List.fold(buttons, (2, []), fun((x, acc), (key, title, action)) ->
+      let label = paintText(cardShade, " " + key + " ") + " " + title
+      let stop = x + Cli.Tui.Text.styledWidth(label)
+      if title == "" || stop > width then
+        (x, acc)
+      else
+        (stop + 3, List.append(acc, (x, label, action))))
+
+    moves
+  | _ -> []
+
+
+let moveWidth(d: Diagram, region: Cli.UI.Layout.Region): Int64 =
+  region.cols - 3 - Cli.Tui.Text.styledWidth(zoomBar(d))
+
+
+let detailWidth(d: Diagram, region: Cli.UI.Layout.Region, ref: Reference): Int64 =
+  moveWidth(d, region) - String.displayWidth("  " + refName(ref) + "  ·  ")
+
+
+/// The workspace shows keyboard shortcuts on the next line.
+let overviewFooter(
+  view: View,
+  graph: Graph,
+  region: Cli.UI.Layout.Region,
+  panel: Cli.UI.Layout.Region,
+  relations: Option<Relations>)
+  : List<Cli.UI.Layout.Span> =
+  let d = view.diagram
+  let selection =
+    match currentPoint(view), relations with
+    | None, _ -> ""
+    | Some(_), _ when panel.rows > 0 -> "  " + dim(d.message)
+    | Some(p), Some(r) when d.message == "" ->
+      let counts = relationCounts(p, r, region.cols)
+      let room = moveWidth(d, region) - 2 - Cli.Tui.Text.styledWidth(counts)
+      let name =
+        if String.displayWidth(refName(p.ref)) <= room then
+          refName(p.ref)
+        else
+          p.ref.name
+
+      "  " + paintText(violet, Cli.Tui.Text.clipMarked(name, max(1, room))) + counts
+    | Some(p), _ ->
+      let room = detailWidth(d, region, p.ref)
+      let detail =
+        if d.message != "" then
+          d.message
+        else if p.ref.kind == "project" && List.isEmpty(neighborsOf(graph.uses, p.ref)) then
+          "No external dependencies"
+        else if p.ref.kind == "project" then
+          let summary = subtitle(graph, p.ref)
+          if String.displayWidth(summary) <= room then
+            summary
+          else
+            projectModules(graph, Some(room))
+        else if p.depth > 0 then
+          Text.plural(List.length(linkedItems(graph, p)), "item") + " used"
+        else
+          subtitle(graph, p.ref)
+
+      let name =
+        if p.leaf && String.displayWidth(detail) > room then
+          p.ref.name
+        else
+          refName(p.ref)
+
+      "  " + paintText(violet, name) + dim("  ·  " + detail)
+
+  let line = alignEnds(region.cols - 2, selection, zoomBar(d))
+  shadedBlock({ region with top = region.top + region.rows - 1, rows = 1 }, screenShade, [ line ])
+
+
+let canvasFooter(view: View, graph: Graph, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let d = view.diagram
+  let position =
+    match currentPoint(view) with
+    | Some(p) when p.depth != 0 ->
+      let column = List.filter(d.points, fun other -> other.depth == p.depth)
+      let before = List.take(d.points, d.cursor) |> List.filter(fun other -> other.depth == p.depth)
+      let role =
+        if p.ref.kind == "module" then
+          if p.depth < 0 then "Calling module" else "Referenced module"
+        else if p.depth < 0 then
+          "Caller"
+        else
+          "Dependency"
+
+      let number = display(List.length(before) + 1) + " of " + display(List.length(column))
+      role + " " + number
+    | _ -> ""
+
+  let width = moveWidth(d, region)
+  let moves = moveButtons(view, width) |> List.map(fun((_, label, _)) -> label)
+  let directions = "  " + String.join(moves, "   ")
+  let controls = alignEnds(region.cols - 2, directions, zoomBar(d))
+  let (title, note) =
+    match currentPoint(view) with
+    | None -> ("", "")
+    | Some(p) ->
+      let (callers, uses) = pointLinks(graph, p)
+      let label =
+        "  " + paintText(violet, "▶  " + refName(p.ref)) + dim("  " + subtitle(graph, p.ref))
+
+      let edge =
+        match p.ancestors, uses, callers with
+        | [parent, ...], _, _ -> edgeText(graph, p, parent)
+        | _, [other, ...], _ -> refName(p.ref) + " → " + refName(other)
+        | _, _, [other, ...] -> refName(other) + " → " + refName(p.ref)
+        | _ -> "No connections"
+
+      let summary =
+        if isNamespace(view) then
+          "This module only contains submodules."
+        else if d.message != "" then
+          d.message
+        else if List.contains(p.ancestors, p.ref) then
+          "↩ cycle   " + edge
+        else if p.depth != 0 || p.leaf then
+          edge
+        else if !p.expanded then
+          "Space to show callers and dependencies"
+        else if List.isEmpty(callers) || List.isEmpty(uses) then
+          edge
+        else
+          "Arrows point from the caller to the item it uses."
+
+      (label, "     " + dim(summary))
+
+  let rows = footerRows(view, region)
+  let top = region.top + region.rows - rows
+  let (actions, _) =
+    if List.isEmpty(d.points) then ("", 0) else actionButtons(view, region.cols - 2)
+
+  let trail =
+    match currentPoint(view) with
+    | Some(p) when p.depth != 0 ->
+      let path =
+        if abs(p.depth) == 1 then
+          ""
+        else
+          let names = List.map(pointPath(p), fun ref -> ref.name)
+          let separator = if p.depth < 0 then "  ←  " else "  →  "
+          "   ·   ◈  " + String.join(names, separator)
+
+      "  " + paintText(violet, position) + dim(path)
+    | _ -> ""
+
+  let line = alignEnds(region.cols - 2, title, actions)
+  List.concat(
+    shadedBlock({ region with top = top, rows = 1 }, screenShade, [ controls ]),
+    shadedBlock({ region with top = top + 1, rows = rows - 1 }, screenShade, [ trail, line, note ]))

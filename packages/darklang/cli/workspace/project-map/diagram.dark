@@ -1,0 +1,129 @@
+/// Selecting, expanding and folding branches in the diagram.
+module Darklang.Cli.Workspace.ProjectMap
+
+let rootPoint(ref: Reference): Point =
+  Point
+    { ref = ref
+      depth = 0
+      ancestors = []
+      guide = ""
+      last = true
+      expanded = false
+      leaf = false
+      dx = 0
+      dy = 0 }
+
+
+let childrenOf(graph: Graph, point: Point): List<Point> =
+  let next = List.prepend(point.ancestors, point.ref)
+  let overview = point.ref.kind == "project" || isProjectBranch(point)
+  let guide =
+    if point.depth == 0 then
+      ""
+    else
+      point.guide + (if point.last then "   " else "│  ")
+
+  let side(neighbors: List<Reference>, depth: Int64): List<Point> =
+    let count = List.length(neighbors)
+    neighbors
+    |> List.indexedMap(fun(i, ref) ->
+      let m = if ref.kind == "module" then ref else moduleRef(ref.modules)
+      let index = if depth < 0 then graph.usedBy else graph.uses
+      let known = Dict.isEmpty(graph.sources) || Dict.containsKey(index, ref)
+      let leaf =
+        if overview then
+          ref.kind != "module"
+        else
+          List.contains(next, ref)
+          || !Dict.containsKey(graph.members, m)
+          || known && List.isEmpty(neighborsOf(index, ref))
+
+      Point
+        { ref = ref
+          depth = depth
+          ancestors = next
+          guide = guide
+          last = i == count - 1
+          leaf = leaf
+          expanded = false
+          dx = 0
+          dy = 0 })
+
+  let callers =
+    if point.ref.kind == "project" || isInside(point) then
+      side(contentsOf(graph, point.ref), point.depth - 1)
+    else if point.depth <= 0 then
+      side(neighborsOf(graph.usedBy, point.ref), point.depth - 1)
+    else
+      []
+
+  let uses =
+    if overview && point.depth > 0 then
+      // Show each declaration the project uses just once, even if several callers use it.
+      let items = linkedItems(graph, point) |> List.sortBy(fun r -> (r.name, r.kind))
+      side(items, point.depth + 1)
+    else if point.depth >= 0 then
+      side(neighborsOf(graph.uses, point.ref), point.depth + 1)
+    else
+      []
+
+  List.concat(callers, uses)
+
+
+let currentPoint(view: View): Option<Point> =
+  List.getAt(view.diagram.points, view.diagram.cursor)
+
+
+let pointPath(p: Point): List<Reference> =
+  List.reverse(List.prepend(p.ancestors, p.ref))
+
+
+let rememberedPath(d: Diagram, depth: Int64): List<Reference> =
+  if depth < 0 then d.callerPath else d.dependencyPath
+
+
+/// Remember which child to return to when the cursor moves back to a parent.
+let selectPoint(d: Diagram, cursor: Int64): Diagram =
+  let definition = if cursor == d.cursor then d.definition else None
+  let next = { d with cursor = cursor, message = "", definition = definition }
+  match List.getAt(d.points, cursor) with
+  | Some(p) when p.depth != 0 ->
+    let path = pointPath(p)
+    let previous = rememberedPath(d, p.depth)
+    if List.take(previous, List.length(path)) == path then
+      next
+    else if p.depth < 0 then
+      { next with callerPath = path }
+    else
+      { next with dependencyPath = path }
+  | _ -> next
+
+
+/// Each subtree follows its parent in the list. Folding it leaves other paths to the same
+/// declaration open.
+let toggleBranch(branchId: Uuid, view: View): View =
+  let d = view.diagram
+  match view.graph, currentPoint(view) with
+  | Ok(graph), Some(point) when !point.leaf ->
+    let result =
+      if point.expanded || isProjectBranch(point) then
+        Ok(graph)
+      else
+        neighborhood(branchId, graph, point.ref)
+
+    match result with
+    | Error(e) -> { view with diagram = { d with message = traceNote(e) } }
+    | Ok(loaded) ->
+      let before = List.take(d.points, d.cursor)
+      let after =
+        List.drop(d.points, d.cursor + 1)
+        |> List.dropWhile(fun p -> abs(p.depth) > abs(point.depth))
+
+      let children = if point.expanded then [] else childrenOf(loaded, point)
+      let leaf = !point.expanded && List.isEmpty(children)
+      let current = { point with expanded = !List.isEmpty(children), leaf = leaf }
+      let points = List.flatten([ before, [ current ], children, after ])
+      { view with
+          graph = Ok(loaded)
+          diagram = { d with points = points, message = if leaf then "No further links" else "" } }
+  | _ -> view

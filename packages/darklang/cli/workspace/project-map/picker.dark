@@ -1,0 +1,328 @@
+/// Search for modules across projects.
+module Darklang.Cli.Workspace.ProjectMap
+
+let moduleSummary(graph: Graph, m: Reference): String =
+  let items = List.length(neighborsOf(graph.members, m))
+  let children = List.length(neighborsOf(graph.submodules, m))
+  if children == 0 then
+    if items == 0 then "Library" else Text.plural(items, "item")
+  else if items == 0 then
+    Text.plural(children, "submodule")
+  else
+    Text.plural(items, "item") + " · " + Text.plural(children, "submodule")
+
+
+let pickerGraph(view: View): Result<Graph, String> =
+  match view.picker with
+  | Some(picker) -> Ok(picker.graph)
+  | None -> view.graph
+
+
+let pickerOwner(m: Reference): Reference =
+  ownerRef(List.head(m.modules) |> Option.withDefault(m.name))
+
+
+/// The project and its root module can have the same name.
+let pickerKeyName(m: Reference): String =
+  if m.kind == "project" then m.name + "." else refName(m)
+
+
+let pickerParents(graph: Graph, m: Reference): List<Reference> =
+  let parents = moduleParents(graph.members, m)
+  let owner = pickerOwner(m)
+  if m.kind != "project" && Dict.containsKey(graph.submodules, owner) then
+    List.prepend(parents, owner)
+  else
+    parents
+
+
+/// Search includes every module. Browsing shows only the rows under expanded parents.
+let moduleRows(graph: Graph, expanded: Option<List<String>>): List<BodyItem> =
+  let walk(parent: Reference): List<BodyItem> =
+    neighborsOf(graph.submodules, parent)
+    |> listFlatMap(fun m ->
+      let name = refName(m)
+      let desc = if m.kind == "project" then "Project overview" else moduleSummary(graph, m)
+      let row = BodyItem { name = name, kind = m.kind, isModule = m.kind == "module", desc = desc }
+      let visible =
+        match expanded with
+        | None -> true
+        | Some(names) -> List.contains(names, pickerKeyName(m))
+
+      if visible && Dict.containsKey(graph.submodules, m) then
+        List.prepend(walk(m), row)
+      else
+        [ row ])
+
+  walk(moduleRef([]))
+
+
+/// Group modules by owner without loading dependencies for the other projects.
+let projectPicker(
+  current: String,
+  graph: Graph,
+  sources: List<SCM.PackageOps.ReferenceSource>)
+  : Picker =
+  let other =
+    sources
+    |> List.filter(fun((loc, _)) -> loc.owner != current)
+    |> sourcesByModule
+    |> Dict.mapValues(sourceItems)
+
+  let members = Dict.merge(graph.members, other)
+  let modules = moduleHierarchy(members)
+  let root = moduleRef([])
+  let groups = neighborsOf(modules, root) |> List.groupBy(pickerOwner)
+  let owners = List.map(groups, Tuple2.first) |> List.sortBy(fun m -> (m.name == current, m.name))
+  let tree = Dict.merge(modules, Dict.fromEntries(groups)) |> Dict.set(root, owners)
+  let index = { graph with members = members, submodules = tree }
+  Picker { graph = index, rows = moduleRows(index, None) }
+
+
+/// Rank full paths first, then exact suffixes, then partial matches.
+let pickerSearch(picker: Picker, needle: String): List<BodyItem> =
+  picker.rows
+  |> List.filterMap(fun row ->
+    let name = String.toLowercase(row.name)
+    if String.contains(name, needle) then
+      let rank =
+        if name == needle then
+          0
+        else if String.endsWith(name, "." + needle) then
+          1
+        else
+          2
+
+      Some((rank, row))
+    else
+      None)
+  |> List.sortBy(fun((rank, row)) -> (rank, String.length(row.name), row.name, row.kind))
+  |> List.map(Tuple2.second)
+
+
+let pickerTree(
+  state: State,
+  page: BrowserPage,
+  graph: Graph,
+  expanded: List<String>,
+  selected: Option<Reference>)
+  : State =
+  let rows = moduleRows(graph, Some(expanded))
+  let at =
+    selected
+    |> Option.andThen(fun m -> List.findFirstIndex(rows, fun row -> selectedRef(row) == m))
+    |> Option.withDefault(0)
+
+  withBrowser(state, { page with matches = rows, toggled = expanded, at = at })
+
+
+let pickerToggle(state: State, page: BrowserPage, graph: Graph, m: Reference): State =
+  let name = pickerKeyName(m)
+  let expanded =
+    if List.contains(page.toggled, name) then
+      List.filter(page.toggled, fun n -> n != name)
+    else
+      List.prepend(page.toggled, name)
+
+  pickerTree(state, page, graph, expanded, Some(m))
+
+
+/// Center the selection so there's room to show children when a module opens.
+let pickerFirst(page: BrowserPage, rows: Int64): Int64 =
+  clamp(page.at - (rows - 1) / 2, 0, max(0, List.length(page.matches) - rows))
+
+
+let pickerIndent(graph: Graph, page: BrowserPage, m: Reference, width: Int64): Int64 =
+  if browserNeedle(page.query) != "" then
+    0
+  else
+    min(width / 3, 2 * List.length(pickerParents(graph, m)))
+
+
+let pickerKey(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  key: Cli.Stdin.Key.Key,
+  ch: Option<String>)
+  : Option<State> =
+  if key == Cli.Stdin.Key.Key.PageDown || key == Cli.Stdin.Key.Key.PageUp then
+    let by = if key == Cli.Stdin.Key.Key.PageDown then 10 else -10
+    Some(browserPicked(state, page, page.at + by))
+  else if ch == Some("/") then
+    Some(state)
+  else if browserNeedle(page.query) != "" then
+    None
+  else
+    match pickerGraph(view), List.getAt(page.matches, page.at) with
+    | Ok(graph), Some(item) ->
+      let m = selectedRef(item)
+      let expanded = List.contains(page.toggled, pickerKeyName(m))
+      match key with
+      | RightArrow when !Dict.containsKey(graph.submodules, m) -> Some(state)
+      | RightArrow when expanded -> Some(browserPicked(state, page, page.at + 1))
+      | RightArrow -> Some(pickerToggle(state, page, graph, m))
+      | LeftArrow when expanded -> Some(pickerToggle(state, page, graph, m))
+      | LeftArrow ->
+        match List.last(pickerParents(graph, m)) with
+        | Some(parent) -> Some(pickerTree(state, page, graph, page.toggled, Some(parent)))
+        | None -> Some(state)
+      | _ -> None
+    | _ -> None
+
+
+/// Open the picker at the current root and leave the diagram in place until the user chooses.
+let chooseModule(state: State, page: BrowserPage): State =
+  match page.section with
+  | ProjectMap(view) ->
+    match view.graph with
+    | Ok(local) ->
+      let index =
+        match view.scope with
+        | Owner(name) ->
+          Some(projectPicker(name, local, SCM.PackageOps.liveReferenceSources(state.branchId)))
+        | _ -> None
+
+      let graph = Option.map(index, fun i -> i.graph) |> Option.withDefault(local)
+      let root = List.head(view.diagram.points) |> Option.map(fun p -> p.ref)
+      let parents =
+        root
+        |> Option.map(fun m ->
+          if m.kind == "project" then
+            [ pickerKeyName(m) ]
+          else
+            List.map(pickerParents(graph, m), pickerKeyName))
+        |> Option.withDefault([])
+
+      let picker =
+        { page with
+            section = BrowserSection.ProjectMap({ view with picker = index })
+            filtering = true
+            query = Some(Cli.UI.TextField.empty) }
+
+      pickerTree(state, picker, graph, List.unique(List.concat(page.toggled, parents)), root)
+    | _ -> state
+  | _ -> state
+
+
+/// After a search across projects, the arrows step through the chosen project's modules.
+let pickModule(state: State, page: BrowserPage, index: Int64): State =
+  match page.section, List.getAt(page.matches, index) with
+  | ProjectMap(view), Some(item) ->
+    let owner = (pickerOwner(selectedRef(item))).name
+    let next = { view with picker = None }
+    let chosen =
+      if Option.isSome(view.picker) && view.scope != Scope.Owner(owner) then
+        let scope = Scope.Owner(owner)
+        let switched =
+          { next with scope = scope, graph = readGraph(state.branchId, scope), parents = [] }
+
+        browserPage(state, BrowserSection.ProjectMap(switched))
+      else
+        { page with
+            section = BrowserSection.ProjectMap(next)
+            filtering = false
+            query = None
+            matches = page.rows }
+
+    match List.findFirstIndex(chosen.rows, fun row ->
+            row.name == item.name && row.kind == item.kind) with
+    | Some(i) -> browserPicked(state, chosen, i)
+    | None -> state
+  | _ -> state
+
+
+/// When the user cancels a search, restore the row for the root of the current diagram.
+let cancelFilter(state: State, page: BrowserPage, view: View): State =
+  let at =
+    List.head(view.diagram.points)
+    |> Option.andThen(fun root ->
+      List.findFirstIndex(page.matches, fun row -> selectedRef(row) == root.ref))
+
+  match at with
+  | Some(i) ->
+    let section = BrowserSection.ProjectMap({ view with picker = None })
+    withBrowser(state, { page with section = section, at = i, lines = [] })
+  | None when view.level == Level.Project -> browserClosed(state)
+  | None -> browserPicked(state, page, 0)
+
+
+/// Use the same row positions for drawing and clicks.
+let moduleList(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let cols = max(1, min(84, region.cols - 4))
+  let rows = max(1, min(16, region.rows - 6))
+  { region with
+      left = region.left + (region.cols - cols) / 2
+      top = region.top + (region.rows - rows - 4) / 2 + 4
+      cols = cols
+      rows = rows }
+
+
+let renderModulePicker(
+  page: BrowserPage,
+  view: View,
+  region: Cli.UI.Layout.Region)
+  : List<Cli.UI.Layout.Span> =
+  let list = moduleList(region)
+  let field = Option.withDefault(page.query, Cli.UI.TextField.empty)
+  let count = List.length(page.matches)
+  let first = pickerFirst(page, list.rows)
+  let unit = if Option.isSome(view.picker) then "result" else "module"
+
+  let stats =
+    if count > list.rows then
+      display(page.at + 1) + " of " + Text.plural(count, unit)
+    else
+      Text.plural(count, unit)
+
+  let scope =
+    match view.picker, view.scope with
+    | Some(_), _ -> paintText(violet, "  ·  All projects")
+    | _, Owner(name) -> paintText(violet, "  ·  " + name)
+    | _ -> ""
+
+  let title = "  " + Cli.UI.Colors.boldText("Choose a module") + scope
+  let search =
+    paintText(violet, "  /  ")
+    + Cli.UI.TextField.renderInline(field, max(1, list.cols - 7))
+    + (if field.text == "" then dim(" Type to search") else "")
+
+  let header =
+    [ alignEnds(list.cols - 2, title, dim(stats)), "", withShade(cardShade, search, list.cols), "" ]
+
+  let rows =
+    page.matches
+    |> List.drop(first)
+    |> List.take(list.rows)
+    |> List.indexedMap(fun(i, item) ->
+      let selected = first + i == page.at
+      let m = selectedRef(item)
+      let (indent, icon) =
+        match pickerGraph(view) with
+        | Ok(graph) when browserNeedle(page.query) == "" ->
+          let icon =
+            if !Dict.containsKey(graph.submodules, m) then
+              "◫"
+            else if List.contains(page.toggled, pickerKeyName(m)) then
+              "▾"
+            else
+              "▸"
+
+          (pickerIndent(graph, page, m, list.cols), icon)
+        | _ -> (0, "◫")
+
+      let mark = repeatCells(" ", indent) + (if selected then "› " else "  ") + icon + "  "
+      let name = if indent == 0 then item.name else m.name
+
+      let label =
+        if selected then
+          paintText(violet, mark) + Cli.UI.Colors.boldText(name)
+        else
+          dim(mark) + name
+
+      let row = alignEnds(list.cols - 2, label, dim("  " + item.desc))
+      if selected then withShade(focusShade, row, list.cols) else row)
+
+  let results = if count == 0 then [ dim("  No matching modules") ] else rows
+  let panel = { list with top = list.top - 4, rows = list.rows + 4 }
+  shadedBlock(panel, backgroundShade, List.concat(header, results))

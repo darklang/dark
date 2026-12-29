@@ -1,0 +1,126 @@
+/// The list of direct submodules for the selected module.
+module Darklang.Cli.Workspace.ProjectMap
+
+let childModules(view: View): List<Reference> =
+  match view.graph, currentPoint(view) with
+  | Ok(graph), Some(p) when !isInside(p) -> neighborsOf(graph.submodules, p.ref)
+  | _ -> []
+
+
+/// A namespace groups submodules and has no declarations of its own.
+let isNamespace(view: View): Bool =
+  match view.graph, currentPoint(view) with
+  | Ok(graph), Some(p) ->
+    Dict.containsKey(graph.submodules, p.ref) && !Dict.containsKey(graph.members, p.ref)
+  | _ -> false
+
+
+let hideSubmodules(view: View): View =
+  { view with diagram = { view.diagram with submoduleAt = None } }
+
+
+let showSubmodules(view: View): View =
+  { view with diagram = { view.diagram with submoduleAt = Some(0), drag = None } }
+
+
+let submodulePanel(view: View, region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let bottom = region.top + region.rows - footerRows(view, region)
+  let rows =
+    match view.diagram.submoduleAt with
+    | None -> 0
+    | Some(_) -> 1 + min(List.length(childModules(view)), clamp((region.rows - 7) / 3, 1, 6))
+
+  { region with top = bottom - rows, rows = rows }
+
+
+let submoduleFirst(view: View, panel: Cli.UI.Layout.Region): Int64 =
+  let at = Option.withDefault(view.diagram.submoduleAt, 0)
+  let height = panel.rows - 1
+  centeredFirst(at, List.length(childModules(view)), height)
+
+
+let renderSubmodules(view: View, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  match view.graph, currentPoint(view), view.diagram.submoduleAt with
+  | Ok(graph), Some(p), Some(at) ->
+    let children = childModules(view)
+    let panel = submodulePanel(view, region)
+    let first = submoduleFirst(view, panel)
+    let heading =
+      paintText(violet, "  ▾  ") + Cli.UI.Colors.boldText("Submodules of " + refName(p.ref))
+
+    let count = display(at + 1) + " of " + display(List.length(children))
+    let title = alignEnds(panel.cols - 2, heading, dim(count))
+    let rows =
+      children
+      |> List.drop(first)
+      |> List.take(panel.rows - 1)
+      |> List.indexedMap(fun(i, m) ->
+        let selected = first + i == at
+        let guide = if first + i + 1 == List.length(children) then "└─ " else "├─ "
+        let name = if selected then paintText(violet, "▶ " + m.name) else "  " + m.name
+        let row =
+          alignEnds(panel.cols - 2, dim("  " + guide) + name, dim("  " + moduleSummary(graph, m)))
+
+        if selected then withShade(focusShade, row, panel.cols) else row)
+
+    shadedBlock(panel, backgroundShade, List.prepend(rows, title))
+  | _ -> []
+
+
+let submodulePick(state: State, page: BrowserPage, view: View, index: Int64): State =
+  let at = clamp(index, 0, List.length(childModules(view)) - 1)
+  withView(state, page, { view with diagram = { view.diagram with submoduleAt = Some(at) } })
+
+
+let submoduleOpen(state: State, page: BrowserPage, view: View, index: Int64): State =
+  match List.getAt(page.matches, page.at), List.getAt(childModules(view), index) with
+  | Some(item), Some(child) ->
+    let parent = { view with diagram = { view.diagram with submoduleAt = Some(index) } }
+    enterLevel(state, parent, item, page, Level.Project, Some(child))
+  | _ -> state
+
+
+let submoduleKey(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  key: Cli.Stdin.Key.Key,
+  ch: Option<String>)
+  : State =
+  let at = Option.withDefault(view.diagram.submoduleAt, 0)
+  let pick(i: Int64): State = submodulePick(state, page, view, i)
+  match key, ch with
+  | (Escape, _) | (LeftArrow, _) when isNamespace(view) && !List.isEmpty(view.parents) ->
+    goBack(state, view)
+  | (Escape, _) | (LeftArrow, _) | (_, Some("s")) | (_, Some("S")) ->
+    withView(state, page, hideSubmodules(view))
+  | UpArrow, _ -> pick(at - 1)
+  | DownArrow, _ -> pick(at + 1)
+  | PageUp, _ -> pick(at - 5)
+  | PageDown, _ -> pick(at + 5)
+  | Home, _ -> pick(0)
+  | End, _ -> pick(List.length(childModules(view)) - 1)
+  | (Enter, _) | (RightArrow, _) -> submoduleOpen(state, page, view, at)
+  | _ ->
+    let closed = hideSubmodules(view)
+    tabKey(state, { page with section = BrowserSection.ProjectMap(closed) }, closed, key, ch)
+    |> Option.withDefault(state)
+
+
+let submoduleMouse(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  ev: Cli.Stdin.Mouse.Event,
+  by: Int64,
+  region: Cli.UI.Layout.Region)
+  : State =
+  let panel = submodulePanel(view, region)
+  match ev.button, cellIn(panel, ev) with
+  | (WheelUp, _) | (WheelDown, _) ->
+    submodulePick(state, page, view, Option.withDefault(view.diagram.submoduleAt, 0) + by)
+  | Left, Some((row, _)) when row > 0 ->
+    submoduleOpen(state, page, view, submoduleFirst(view, panel) + row - 1)
+  | Left, Some(_) -> withView(state, page, hideSubmodules(view))
+  | Left, None -> diagramMouse(state, page, view, ev, by, region)
+  | _ -> state

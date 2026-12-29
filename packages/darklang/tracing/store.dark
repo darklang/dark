@@ -228,7 +228,10 @@ type ViewFrame =
 
     /// What this entry was given, in order. Empty for a frame outside the window the view
     /// keeps, which is how the arguments cost what the values cost rather than more.
-    args: List<LanguageTools.RuntimeTypes.Dval> }
+    args: List<LanguageTools.RuntimeTypes.Dval>
+
+    /// The package function's return value, if it's still available in the replay window.
+    result: Option<LanguageTools.RuntimeTypes.Dval> }
 
 
 /// The same replay, with the frame tree and the values keyed by (frame, expression).
@@ -257,7 +260,7 @@ let viewTraceTree(
   let frames =
     frames
     |> List.map(fun row ->
-      let (id, parent, callSite, kind, callee, ord, args) = row
+      let (id, parent, callSite, kind, callee, ord, args, result) = row
       ViewFrame
         { id = id
           parent = parent
@@ -265,7 +268,8 @@ let viewTraceTree(
           kind = kind
           callee = callee
           ord = ord
-          args = args })
+          args = args
+          result = result })
 
   (values, frames, frameValues, problem)
 

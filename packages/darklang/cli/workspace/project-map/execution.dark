@@ -1,0 +1,215 @@
+/// Recorded runs and their replayed call trees.
+module Darklang.Cli.Workspace.ProjectMap
+
+/// The inspector needs more detail than the short labels in the call list.
+type Call =
+  { name: String
+    depth: Int64
+    parent: Option<Int64>
+    frame: Tracing.Store.ViewFrame
+    values: Dict<String, LanguageTools.RuntimeTypes.Dval>
+    args: List<(String * String)>
+    inputs: String
+    answer: String
+    result: Option<String> }
+
+
+/// Stepping through a replay reads the saved frames without running the code again.
+type Playback =
+  { calls: List<Call>
+    step: Int64
+    playing: Bool
+    expanded: Bool
+    details: List<String>
+    source: Option<CallSource>
+    offset: Int64
+    extra: Int64 }
+
+
+val emptyPlayback =
+  Playback
+    { calls = []
+      step = 0
+      playing = false
+      expanded = false
+      details = []
+      source = None
+      offset = 0
+      extra = 0 }
+
+
+/// Two runs can have the same input. Use the full trace ID to tell them apart.
+let runRows(branchId: Uuid, ref: Reference): (List<BodyItem> * String) =
+  let name = refName(ref)
+  let hash = Tracing.Store.hashNamed(branchId, name)
+  let answer = Tracing.Store.query(Tracing.TraceQuery.WentThrough(name, hash, tracesListed))
+  let rows =
+    answer.functionRuns
+    |> List.map(fun run ->
+      let trace = run.trace
+      let row = runRow(branchId, trace)
+      let status = row.mark + " " + String.capitalize(TraceVerbs.statusText(trace.status))
+      let badge = if row.failed then traceNote(status) else Cli.UI.Colors.success(status)
+      let label = badge + dim("   " + row.ago + "   " + Text.shortIdText(trace.id))
+      BodyItem { name = trace.id, kind = "trace", isModule = false, desc = label })
+
+  (rows, traceListNotice(answer.unreadableRuns))
+
+
+/// Look up names on the current branch because the code may have changed since recording.
+let callNames(branchId: Uuid, hashes: List<String>): Dict<String, String> =
+  SCM.Bindings.query(SCM.Bindings.BindingFilter.ByHashes(branchId, hashes))
+  |> List.groupBy(fun b -> b.hash)
+  |> List.map(fun((hash, names)) ->
+    let choices =
+      names
+      |> List.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+      |> List.sortBy(fun n -> (String.startsWith(n, "Darklang."), n))
+
+    // Several names can refer to the same function hash.
+    let label =
+      match choices with
+      | [name, ...others] when others != [] ->
+        let count = List.length(others)
+        let aliases = if count == 1 then "1 alias" else display(count) + " aliases"
+        name + Cli.UI.Colors.dimText(" (+" + aliases + ")")
+      | _ -> String.join(choices, "")
+
+    (hash, label))
+  |> Dict.fromEntries
+
+
+/// Follow parent IDs through lambdas to find the calling function. Calls from different
+/// processes can appear next to each other in the replay.
+let callOrder(
+  frames: List<Tracing.Store.ViewFrame>)
+  : List<(Int64 * Option<Int64> * Tracing.Store.ViewFrame)> =
+  let (_, _, calls) =
+    frames
+    |> List.sortBy(fun f -> f.ord)
+    |> List.fold((Dict.empty, 0, []), fun((parents, i, calls), f) ->
+      let (depth, parent) = Dict.get(parents, f.parent) |> Option.withDefault((0, None))
+      if f.kind == "function" then
+        (
+          Dict.set(parents, f.id, (depth + 1, Some(i))),
+          i + 1,
+          List.prepend(calls, (depth, parent, f)))
+      else
+        (Dict.set(parents, f.id, (depth, parent)), i, calls))
+
+  List.reverse(calls)
+
+
+/// Read each result from its call frame. Some function bodies have no final expression marker.
+let callTree(branchId: Uuid, replay: Replayed): Playback =
+  let calls = callOrder(replay.frames)
+  let shown = List.take(calls, 80)
+  let hashes = List.map(shown, fun((_, _, f)) -> f.callee) |> List.unique
+  let values =
+    replay.frameValues
+    |> List.groupBy(fun((id, _, _)) -> id)
+    |> Dict.fromEntries
+
+  let names = callNames(branchId, hashes)
+  let parameters =
+    hashes
+    |> List.filterMap(fun h ->
+      LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(h))
+      |> Option.map(fun fn -> (h, List.map(fn.parameters, fun param -> param.name))))
+    |> Dict.fromEntries
+
+  let lines =
+    shown
+    |> List.map(fun((depth, parent, f)) ->
+      let name = Dict.get(names, f.callee) |> Option.withDefault("#" + String.first(f.callee, 8))
+      let params = Dict.get(parameters, f.callee) |> Option.withDefault([])
+      let path = String.split(name, ".") |> List.dropLast
+      let opts = PrettyPrinter.DisplayOptions.inModule(path)
+      let value(dv: LanguageTools.RuntimeTypes.Dval): String =
+        let budget = Tracing.Format.defaultValueBudget
+        let text =
+          PrettyPrinter.RuntimeTypes.dvalWith(
+            branchId,
+            { opts with width = budget, showTypeArgs = false },
+            PrettyPrinter.RuntimeTypes.capForDisplay(budget, dv))
+
+        Text.oneLineAt(budget, text)
+
+      let args =
+        match f.args with
+        | [DUnit] -> []
+        | _ ->
+          List.indexedMap(f.args, fun(i, dv) ->
+            let key = List.getAt(params, i) |> Option.withDefault("arg " + display(i + 1))
+            (key, value(dv)))
+
+      let given =
+        if List.isEmpty(f.args) && !List.isEmpty(params) then
+          "…"
+        else
+          List.indexedMap(args, fun(i, (key, text)) ->
+            match List.getAt(f.args, i) with
+            | Some(dv) -> replayArgument(branchId, key, dv)
+            | None -> text)
+          |> String.join(", ")
+
+      Call
+        { name = name
+          depth = depth
+          parent = parent
+          frame = f
+          values =
+            Dict.get(values, f.id)
+            |> Option.withDefault([])
+            |> List.map(fun((_, expr, dv)) -> (display(expr), dv))
+            |> Dict.fromEntries
+          args = args
+          inputs = given
+          answer =
+            Option.map(f.result, fun dv -> briefValue(branchId, dv)) |> Option.withDefault("—")
+          result = Option.map(f.result, value) })
+
+  let extra = List.length(calls) - List.length(shown)
+  { emptyPlayback with calls = lines, extra = extra }
+
+
+let loadExecution(state: State, id: String): (Playback * List<String>) =
+  match Tracing.Store.get(id) with
+  | None -> (emptyPlayback, [ traceNote("This recording is unavailable. Press R to refresh.") ])
+  | Some(trace) ->
+    let row = runRow(state.branchId, trace)
+    let branch =
+      trace.branchId
+      |> Option.map(SCM.PackageOps.branchName)
+      |> Option.withDefault("unknown branch")
+
+    let result =
+      if row.result == "" then
+        ""
+      else
+        paintText((if row.failed then gold else mint), "  " + row.result)
+
+    let origin = if trace.branchId == Some(state.branchId) then "" else dim("  ·  " + branch)
+
+    let status =
+      if row.failed || row.result == "" then
+        dim("  ·  " + TraceVerbs.statusText(trace.status))
+      else
+        ""
+
+    let recorded =
+      [ dim("Recorded result") + origin + status + result, Text.oneLineAt(120, row.input), "" ]
+
+    let (player, notes) =
+      match replayOf(state, trace) with
+      | Error(why) -> (emptyPlayback, [ traceNote(why) ])
+      | Ok(data) ->
+        let problem = stopText(state.branchId, data.stop)
+        let warnings = if problem == "" then [] else [ traceNote(Text.oneLineAt(200, problem)) ]
+        let tree = callTree(state.branchId, data)
+        let player = inspectCall(state.branchId, { tree with expanded = !List.isEmpty(tree.calls) })
+        let notes = if List.isEmpty(player.calls) then [ "No function calls reached." ] else []
+        (player, List.concat(warnings, notes))
+
+    let title = dim("Replay  ·  current code, recorded effects")
+    (player, List.flatten([ recorded, [ title ], notes ]))

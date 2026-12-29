@@ -43,6 +43,7 @@ let browserRows(state: State, section: BrowserSection): (List<BodyItem> * String
       row(c.id, (if c.part == "" then name else name + "  " + c.part), "conflict"))
 
   match section with
+  | ProjectMap(view) -> ProjectMap.pageRows(branchId, view)
   | History -> (commitsShown(SCM.Commits.recent(60), 30) |> List.map(commitRow), "")
   | Conflicts -> (conflicts(SCM.Conflicts.pending(branchId)), "")
   | DraftWarnings ->
@@ -79,6 +80,7 @@ let browserRows(state: State, section: BrowserSection): (List<BodyItem> * String
 
 let browserTitle(section: BrowserSection): String =
   match section with
+  | ProjectMap(view) -> ProjectMap.pageTitle(view)
   | History -> "History · all branches"
   | Conflicts -> "Conflicts"
   | DraftWarnings -> "Draft warnings"
@@ -124,9 +126,12 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
     else if page.section == BrowserSection.Conflicts then
       [ "No pending conflicts" ]
     else
-      [ "Nothing to show" ]
+      match page.section with
+      | ProjectMap(view) -> ProjectMap.emptyMessage(view)
+      | _ -> [ "Nothing to show" ]
   | Some(item) ->
     match page.section with
+    | ProjectMap(_) -> []
     | Documentation -> String.splitOnNewline(docContent(state.branchId, item))
     | Builtins ->
       if item.isModule then
@@ -160,6 +165,13 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
 let browserDetailed(state: State, page: BrowserPage): BrowserPage =
   match page.section, List.getAt(page.matches, page.at) with
   | DraftWarnings, _ when Option.isSome(page.updatePreview) -> page
+  // Keep the current diagram while the user searches so Escape can bring it back.
+  | ProjectMap(view), _ when page.filtering && !ProjectMap.isRun(view) ->
+    if List.isEmpty(page.matches) then
+      { page with lines = [ "No matches" ] }
+    else
+      page
+  | ProjectMap(view), _ -> ProjectMap.loadDetail(state, page, view)
   | History, Some(item) ->
     let view = commitViewOf(state.branchId, item.name)
     { page with commit = Some(view), lines = [] }
@@ -219,19 +231,38 @@ let builtinTreeRows(rows: List<BodyItem>, toggled: List<String>, needle: String)
 
 let browserFiltered(page: BrowserPage, query: Option<Cli.UI.TextField.State>): BrowserPage =
   let needle = browserNeedle(query)
-  // a new filter starts from the default open/closed groups
-  let toggled = if needle == browserNeedle(page.query) then page.toggled else []
+  let (picker, projects) =
+    match page.section with
+    | ProjectMap(view) when page.filtering && view.level == ProjectMap.Level.Project ->
+      (Result.toOption(ProjectMap.pickerGraph(view)), view.picker)
+    | _ -> (None, None)
+
+  let toggled =
+    if Option.isSome(picker) || needle == browserNeedle(page.query) then
+      page.toggled
+    else
+      []
 
   let matches =
     if page.section == BrowserSection.Builtins then
       builtinTreeRows(page.rows, toggled, needle)
     else if needle == "" then
-      page.rows
+      match picker with
+      | Some(graph) -> ProjectMap.moduleRows(graph, Some(toggled))
+      | None -> page.rows
     else
-      page.rows
-      |> List.filter(fun item ->
-        let text = Cli.Tui.Text.stripSgr(item.name + " " + item.desc)
-        String.contains(String.toLowercase(text), needle))
+      match projects with
+      | Some(index) -> ProjectMap.pickerSearch(index, needle)
+      | None ->
+        page.rows
+        |> List.filter(fun item ->
+          let text =
+            match page.section with
+            | ProjectMap(view) when view.level == ProjectMap.Level.Project -> item.name
+            | ProjectMap(view) when ProjectMap.isContents(view) -> item.desc
+            | _ -> Cli.Tui.Text.stripSgr(item.name + " " + item.desc)
+
+          String.contains(String.toLowercase(text), needle))
 
   { page with matches = matches, query = query, toggled = toggled }
 
@@ -289,24 +320,26 @@ let builtinTreeKey(state: State, page: BrowserPage, key: Cli.Stdin.Key.Key): Sta
   | _ -> state
 
 
-let browserOpened(state: State, section: BrowserSection): State =
+let browserPage(state: State, section: BrowserSection): BrowserPage =
   let (rows, notice) = browserRows(state, section)
-  let page =
-    BrowserPage
-      { section = section
-        updatePreview = None
-        notice = notice
-        rows = rows
-        matches = rows
-        filtering = false
-        query = None
-        at = 0
-        lines = []
-        commit = None
-        find = None
-        scroll = 0
-        toggled = [] }
+  BrowserPage
+    { section = section
+      updatePreview = None
+      notice = notice
+      rows = rows
+      matches = rows
+      filtering = false
+      query = None
+      at = 0
+      lines = []
+      commit = None
+      find = None
+      scroll = 0
+      toggled = [] }
 
+
+let browserOpened(state: State, section: BrowserSection): State =
+  let page = browserPage(state, section)
   browserPicked(state, browserFiltered(page, None), 0)
 
 
@@ -322,10 +355,8 @@ let browserClosed(state: State): State =
   withWorkspace(state, { state.workspace with browser = None })
 
 
-/// Select the requested row before loading its details. If it's gone, keep the cursor nearby.
-let browserReloadedAt(state: State, page: BrowserPage, target: Option<(String * String)>): State =
-  let (rows, notice) = browserRows(state, page.section)
-  let fresh = browserFiltered({ page with rows = rows, notice = notice }, page.query)
+/// Find the selection by name and kind so it survives a change in row order.
+let browserRestored(state: State, fresh: BrowserPage, target: Option<(String * String)>): State =
   let at =
     target
     |> Option.andThen(fun key ->
@@ -333,7 +364,26 @@ let browserReloadedAt(state: State, page: BrowserPage, target: Option<(String * 
 
   match at with
   | Some(index) -> withBrowser(state, browserDetailed(state, { fresh with at = index }))
-  | None -> browserPicked(state, fresh, page.at)
+  | None -> browserPicked(state, fresh, fresh.at)
+
+
+/// Select the requested row before loading its details. If it's gone, keep the cursor nearby.
+let browserReloadedAt(state: State, page: BrowserPage, target: Option<(String * String)>): State =
+  let section =
+    match page.section with
+    | ProjectMap(view) ->
+      let parents =
+        List.map(view.parents, fun pos -> { pos with diagram = ProjectMap.emptyDiagram })
+
+      BrowserSection.ProjectMap(
+        { view with graph = ProjectMap.readGraph(state.branchId, view.scope), parents = parents })
+    | other -> other
+
+  let (rows, notice) = browserRows(state, section)
+  let fresh =
+    browserFiltered({ page with section = section, rows = rows, notice = notice }, page.query)
+
+  browserRestored(state, fresh, target)
 
 
 let browserReloaded(state: State, page: BrowserPage): State =
@@ -435,6 +485,16 @@ let builtinRowLabel(page: BrowserPage, at: Int64, row: BodyItem): String =
 
 
 let renderBrowser(
+  state: State,
+  page: BrowserPage,
+  region: Cli.UI.Layout.Region)
+  : List<Cli.UI.Layout.Span> =
+  match page.section with
+  | ProjectMap(view) -> ProjectMap.render(page, view, region)
+  | _ -> renderBrowserList(state, page, region)
+
+
+let renderBrowserList(
   state: State,
   page: BrowserPage,
   region: Cli.UI.Layout.Region)
@@ -580,6 +640,12 @@ let browserConflictSelected(page: BrowserPage): Bool =
 
 
 let browserHints(page: BrowserPage): String =
+  match page.section with
+  | ProjectMap(view) -> ProjectMap.hints(page, view)
+  | _ -> browserListHints(page)
+
+
+let browserListHints(page: BrowserPage): String =
   let actions =
     if page.filtering then
       [ ("⏎", "done"), ("esc", "clear") ]
@@ -591,7 +657,7 @@ let browserHints(page: BrowserPage): String =
       | Traces -> [ ("⏎", "open trace") ]
       | Documentation -> [ ("tab", "builtins") ]
       | Builtins -> [ ("⏎", "open"), ("tab", "docs") ]
-      | Conflicts | DraftWarnings | Processes -> []
+      | Conflicts | DraftWarnings | Processes | ProjectMap(_) -> []
 
   match page.commit with
   | _ when Option.isSome(page.updatePreview) ->
@@ -634,8 +700,19 @@ let handleBrowserNavigation(
     match page.query with
     | Some(field) when page.filtering ->
       match key with
-      | Escape -> browserPicked(state, browserFiltered({ page with filtering = false }, None), 0)
-      | Enter -> withBrowser(state, { page with filtering = false })
+      | Escape ->
+        let clear = browserFiltered({ page with filtering = false }, None)
+        match page.section with
+        | ProjectMap(view) when !ProjectMap.isRun(view) ->
+          ProjectMap.cancelFilter(state, clear, view)
+        | _ -> browserPicked(state, clear, 0)
+      | Enter ->
+        let chosen = { page with filtering = false }
+        match page.section with
+        | ProjectMap(view) when view.level == ProjectMap.Level.Project ->
+          ProjectMap.pickModule(state, page, page.at)
+        | ProjectMap(view) when !ProjectMap.isRun(view) -> browserPicked(state, chosen, page.at)
+        | _ -> withBrowser(state, chosen)
       | _ ->
         match Cli.UI.TextField.handleTextKey(field, Cli.UI.Widget.press(key, modifiers, ch)) with
         | Some(next) -> browserPicked(state, browserFiltered(page, Some(next)), 0)
@@ -654,22 +731,27 @@ let handleBrowserNavigation(
              && (key == Cli.Stdin.Key.Key.Enter || ch == Some("u")) ->
         warningAction(state, page, "preview")
       | F2 when page.section == BrowserSection.DraftWarnings -> browserClosed(state)
-      | Escape -> browserClosed(state)
+      | Escape | LeftArrow ->
+        match page.section with
+        | ProjectMap(view) -> ProjectMap.goBack(state, view)
+        | Builtins when key == Cli.Stdin.Key.Key.LeftArrow -> builtinTreeKey(state, page, key)
+        | _ -> if key == Cli.Stdin.Key.Key.Escape then browserClosed(state) else state
       | R when reviewing && modifiers.ctrl -> browserReview(state)
       | Tab ->
         match page.section with
         | Documentation -> browserOpened(state, BrowserSection.Builtins)
         | Builtins -> browserOpened(state, BrowserSection.Documentation)
         | _ -> state
-      | Enter | RightArrow | LeftArrow when page.section == BrowserSection.Builtins ->
-        builtinTreeKey(state, page, key)
-      | Enter | RightArrow when page.section == BrowserSection.History -> commitEntered(state)
+      | Enter | RightArrow ->
+        match page.section, item with
+        | ProjectMap(view), Some(row) -> ProjectMap.openRow(state, page, view, row)
+        | Builtins, _ -> builtinTreeKey(state, page, key)
+        | History, _ -> commitEntered(state)
+        | Traces, Some(run) when key == Cli.Stdin.Key.Key.Enter ->
+          showTrace(browserClosed(state), run.name)
+        | _ -> state
       | Home -> browserPicked(state, page, 0)
       | End -> browserPicked(state, page, List.length(page.matches) - 1)
-      | Enter when page.section == BrowserSection.Traces ->
-        match item with
-        | Some(run) -> showTrace(browserClosed(state), run.name)
-        | None -> state
       | _ ->
         match ch with
         | Some("/") ->
@@ -707,4 +789,12 @@ let handleBrowserKey(
     withBrowser(state, { page with scroll = next.scroll, find = next.find })
   | Some(view), None when ch == Some("/") && commitFocused(view) && Bool.not(page.filtering) ->
     withBrowser(state, { page with find = Some(emptyPanelFind) })
-  | _ -> handleBrowserNavigation(state, page, key, modifiers, ch)
+  | _ ->
+    let mapped =
+      match page.section with
+      | ProjectMap(view) -> ProjectMap.handleKey(state, page, view, key, modifiers, ch)
+      | _ -> None
+
+    match mapped with
+    | Some(next) -> next
+    | None -> handleBrowserNavigation(state, page, key, modifiers, ch)

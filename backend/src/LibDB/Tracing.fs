@@ -1815,6 +1815,8 @@ type ViewFrame =
     /// shown, so an iteration can say `n = 4` rather than leaving a reader to infer it. Dropped
     /// with the values when the frame falls out of the window.
     args : List<RT.Dval>
+    /// Replay keeps the return value for as long as it keeps the arguments.
+    result : Option<RT.Dval>
     /// The order this frame was pushed, across the whole view.
     ///
     /// The frames come back from a dictionary, whose iteration order is not a promise, and a
@@ -2013,7 +2015,8 @@ let createViewTracer
     // The frame itself stays, with `valuesKept` turned off: the COUNT has to remain honest, so
     // a view can still say a loop went round two thousand times while holding ten of them.
     match Lookup.tryFindV frameId frames with
-    | ValueSome f -> frames[frameId] <- { f with valuesKept = false; args = [] }
+    | ValueSome f ->
+      frames[frameId] <- { f with valuesKept = false; args = []; result = None }
     | ValueNone -> ()
 
   let mutable frameOrd = 0
@@ -2060,6 +2063,7 @@ let createViewTracer
           executionPoint = ep
           ord = ord
           args = args
+          result = None
           valuesKept = true }
 
       // Everything past the head joins the tail window, and the window pushes the oldest out.
@@ -2116,6 +2120,13 @@ let createViewTracer
                 exprs.Add(int64 exprId)
               | _ -> ())
         storeFrameEntry = noteFrame
+        storeFrameResult =
+          fun frameId value ->
+            lock gate (fun () ->
+              match Lookup.tryFindV frameId frames with
+              | ValueSome f when f.valuesKept ->
+                frames[frameId] <- { f with result = Some value }
+              | _ -> ())
         viewEffect = Some lookup
         forProcess = fun _ -> viewTracing () }
 

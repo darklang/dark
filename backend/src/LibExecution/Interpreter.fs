@@ -6031,6 +6031,21 @@ let private checkFrameReturnType
         frameReturnTypeCheckFull exeState tst expectedReturnType resultOfFrame fnName
 
 
+/// Both return paths report the result after the type check, while the frame
+/// still identifies the call that produced it.
+let inline private traceReturn
+  (tracing : Tracing.Tracing)
+  (frame : CallFrame)
+  (result : Dval)
+  : unit =
+  if tracing.traceEffects || tracing.collectExprValues then
+    match frame.executionPoint with
+    | Function(FQFnName.Package hash) ->
+      if tracing.traceEffects then tracing.leaveFunction hash
+      if tracing.collectExprValues then tracing.storeFrameResult frame.id result
+    | _ -> ()
+
+
 /// Hand a finished frame's result to its parent, or record it as the whole run's result: the pop,
 /// the trace records, the parent's register and program counter. The caller runs
 /// `checkFrameReturnType` first where there is a parent.
@@ -6044,11 +6059,7 @@ let inline private popFrame
   : ApplyOutcome =
   match currentFrame.parent with
   | ValueSome(parentFrame, regOfParentToPutResultInto, pcOfParent) ->
-    // Every package fn frame has a parent, so this is the one place its pop is seen.
-    if exeState.tracing.traceEffects then
-      match currentFrame.executionPoint with
-      | Function(FQFnName.Package hash) -> exeState.tracing.leaveFunction hash
-      | _ -> ()
+    traceReturn exeState.tracing currentFrame resultOfFrame
 
     // Record per-package-fn timing on frame return
     if vm.stats.enabled && vm.stats.detailedTiming then
@@ -6151,10 +6162,7 @@ let private returnToParent
       ->
       ()
     | _ -> checkFrameReturnType exeState vm frame result
-    if exeState.tracing.traceEffects then
-      match frame.executionPoint with
-      | Function(FQFnName.Package hash) -> exeState.tracing.leaveFunction hash
-      | _ -> ()
+    traceReturn exeState.tracing frame result
     vm.currentFrame <- parent
     Registers.set parent.registers reg result
     parent.programCounter <- pc

@@ -66,6 +66,10 @@ let runInPanel(state: State, line: String): Option<State> =
   | ["clear"] -> Some(outputCleared(state))
   | ["experiment"] -> Some(withLayout(browsing(), ScreenLayout.Experiment))
   | ["tour"] -> Some(switchUx(entered(), Ux.Tour))
+  | ["map"] -> Some(ProjectMap.openProject(browsing(), ProjectMap.Scope.ProjectCode, ""))
+  | ["map", name] when String.toLowercase(name) == "all" ->
+    Some(ProjectMap.openProject(browsing(), ProjectMap.Scope.AllPackages, ""))
+  | ["map", name] -> Some(ProjectMap.openNamed(browsing(), name))
   | ["docs"] -> Some(browserOpened(browsing(), BrowserSection.Documentation))
   | ["builtins"] -> Some(browserOpened(browsing(), BrowserSection.Builtins))
   | ["ps"] | ["processes"] -> Some(browserOpened(browsing(), BrowserSection.Processes))

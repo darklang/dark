@@ -1,0 +1,330 @@
+/// Module links, submodules, prompt completion and picker navigation.
+module Darklang.Cli.Tests.Workspace
+
+/// Two callers and two targets produce three links here. Repeating a call adds no extra row.
+test projectMapModuleLinks =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let buy = Cli.Workspace.panelReference([ "Me", "Cart" ], "buy", "fn")
+  let check = Cli.Workspace.panelReference([ "Me", "Cart" ], "check", "test")
+  let tax = Cli.Workspace.panelReference([ "Me", "Price" ], "tax", "fn")
+  let code = Cli.Workspace.panelReference([ "Me", "Price" ], "Code", "type")
+  let graph =
+    Cli.Workspace.ProjectMap.buildGraph(
+      [ buy, check, tax, code ],
+      [ (buy, tax), (buy, tax), (buy, code), (check, tax), (check, buy) ])
+
+  let view =
+    Cli.Workspace.ProjectMap.initialView(
+      Cli.Workspace.ProjectMap.Scope.ProjectCode,
+      Ok(graph))
+
+  let opened =
+    Cli.Workspace.browserOpened(
+      state,
+      Cli.Workspace.BrowserSection.ProjectMap(view))
+
+  let size = Cli.Tui.Size { width = 100, height = 26 }
+  let screen(s: Cli.Workspace.State): String =
+    plainRows(s, size) |> String.join("\n")
+
+  let price = mapPress(opened, Cli.Stdin.Key.Key.RightArrow)
+  let links =
+    workspacePress(
+      price,
+      Cli.Stdin.Key.Key.L,
+      Cli.Workspace.noModifiers,
+      Some("l"))
+
+  let clicked = clickText(price, size, "View links", 2)
+  let last = mapPress(links, Cli.Stdin.Key.Key.End)
+  let caller = mapPress(last, Cli.Stdin.Key.Key.LeftArrow)
+  let target = mapPress(last, Cli.Stdin.Key.Key.RightArrow)
+  let cart =
+    workspacePress(
+      opened,
+      Cli.Stdin.Key.Key.A,
+      Cli.Workspace.noModifiers,
+      Some("]"))
+
+  let incoming = mapPress(cart, Cli.Stdin.Key.Key.LeftArrow)
+  let pairs =
+    Cli.Workspace.ProjectMap.resolveLinks(
+      state.branchId,
+      graph,
+      (
+        Cli.Workspace.moduleRef(buy.modules),
+        Cli.Workspace.moduleRef(tax.modules)))
+
+  Test.all(
+    [ pairs |> Test.equal(Ok([ (buy, code), (buy, tax), (check, tax) ]))
+
+      String.contains(screen(price), "2 items used") |> Test.equal(true)
+
+      String.contains(screen(incoming), "2 callers") |> Test.equal(true)
+
+      String.contains(screen(links), "1 of 3 links") |> Test.equal(true)
+
+      screen(clicked) |> Test.equal(screen(links))
+
+      screen(clickText(incoming, size, "View links", 1))
+      |> Test.equal(screen(links))
+
+      String.contains(screen(caller), "Me.Cart.check") |> Test.equal(true)
+
+      String.contains(screen(target), "Me.Price.tax") |> Test.equal(true)
+
+      screen(mapPress(target, Cli.Stdin.Key.Key.Escape))
+      |> Test.equal(screen(last))
+
+      screen(clickText(last, size, "‹ Back", 1)) |> Test.equal(screen(price))
+
+      screen(mapPress(last, Cli.Stdin.Key.Key.Escape))
+      |> Test.equal(screen(price)) ])
+
+
+test projectMapSubmodules =
+  let item = Cli.Workspace.panelReference([ "Me", "Shop" ], "checkout", "fn")
+
+  let deep =
+    Cli.Workspace.panelReference(
+      [ "Me", "Shop", "Billing", "Invoice" ],
+      "pay",
+      "fn")
+
+  let other = Cli.Workspace.panelReference([ "Me", "Shopper" ], "buy", "fn")
+  let shop = Cli.Workspace.moduleRef(item.modules)
+  let billing = Cli.Workspace.moduleRef([ "Me", "Shop", "Billing" ])
+  let invoice = Cli.Workspace.moduleRef(deep.modules)
+  let graph = Cli.Workspace.ProjectMap.buildGraph([ item, deep, other ], [])
+  let view =
+    Cli.Workspace.ProjectMap.initialView(
+      Cli.Workspace.ProjectMap.Scope.ProjectCode,
+      Ok(graph))
+
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let opened =
+    Cli.Workspace.browserOpened(
+      start,
+      Cli.Workspace.BrowserSection.ProjectMap(view))
+
+  let key(s: Cli.Workspace.State, k: Cli.Stdin.Key.Key): Cli.Workspace.State =
+    workspacePress(s, k, Cli.Workspace.noModifiers, None)
+
+  let names(s: Cli.Workspace.State): List<String> =
+    match s.workspace.browser with
+    | None -> []
+    | Some(page) -> List.map(page.matches, fun row -> row.name)
+
+  let text(s: Cli.Workspace.State): String =
+    plainRows(s, Cli.Tui.Size { width = 100, height = 28 }) |> String.join("\n")
+
+  let picker =
+    workspacePress(
+      opened,
+      Cli.Stdin.Key.Key.A,
+      Cli.Workspace.noModifiers,
+      Some("/"))
+
+  let right = Cli.Stdin.Key.Key.RightArrow
+  let enter = Cli.Stdin.Key.Key.Enter
+  let esc = Cli.Stdin.Key.Key.Escape
+  let expanded = key(picker, right)
+  let nested = key(key(expanded, right), right)
+  let search =
+    workspacePress(
+      picker,
+      Cli.Stdin.Key.Key.V,
+      Cli.Workspace.noModifiers,
+      Some("v"))
+
+  let size = Cli.Tui.Size { width = 100, height = 28 }
+  let drawer =
+    workspacePress(
+      opened,
+      Cli.Stdin.Key.Key.S,
+      Cli.Workspace.noModifiers,
+      Some("s"))
+
+  let parent = key(drawer, enter)
+  let child = key(parent, enter)
+  let contents = key(opened, enter)
+  Test.all(
+    [ Cli.Workspace.ProjectMap.neighborsOf(graph.submodules, shop)
+      |> Test.equal([ billing ])
+
+      Cli.Workspace.ProjectMap.neighborsOf(graph.submodules, billing)
+      |> Test.equal([ invoice ])
+
+      Cli.Workspace.ProjectMap.neighborsOf(graph.uses, shop) |> Test.equal([])
+
+      Dict.containsKey(graph.members, billing) |> Test.equal(false)
+
+      names(clickText(picker, size, "▸  Me.Shop", 0))
+      |> Test.equal(names(expanded))
+
+      text(clickText(opened, size, "▸ 1 submodule", 0))
+      |> Test.equal(text(drawer))
+
+      text(clickText(drawer, size, "Billing", 1)) |> Test.equal(text(parent))
+
+      names(picker) |> Test.equal([ "Me.Shop", "Me.Shopper" ])
+
+      names(expanded)
+      |> Test.equal([ "Me.Shop", "Me.Shop.Billing", "Me.Shopper" ])
+
+      names(nested)
+      |> Test.equal(
+        [ "Me.Shop"
+          "Me.Shop.Billing"
+          "Me.Shop.Billing.Invoice"
+          "Me.Shopper" ])
+
+      (match nested.workspace.browser with
+       | Some(page) -> Cli.Workspace.ProjectMap.pickerFirst(page, 2)
+       | None -> -1)
+      |> Test.equal(1)
+
+      names(key(nested, Cli.Stdin.Key.Key.LeftArrow))
+      |> Test.equal(names(expanded))
+
+      names(search) |> Test.equal([ "Me.Shop.Billing.Invoice" ])
+
+      String.contains(text(drawer), "Submodules of Me.Shop") |> Test.equal(true)
+
+      String.contains(text(parent), "Submodules of Me.Shop.Billing")
+      |> Test.equal(true)
+
+      text(child) |> Test.equal(text(key(search, enter)))
+
+      text(key(child, esc)) |> Test.equal(text(parent))
+
+      text(key(parent, esc)) |> Test.equal(text(drawer))
+
+      text(key(drawer, esc)) |> Test.equal(text(opened))
+
+      names(contents) |> Test.equal([ "Me.Shop.Billing", "Me.Shop.checkout" ])
+
+      text(key(contents, enter)) |> Test.equal(text(parent)) ])
+
+
+/// Enter opens the highlighted project or module. Tab fills in the prompt.
+test projectMapPromptCompletion =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let typeLine(line: String): Cli.Workspace.State =
+    workspacePress(
+      state,
+      Cli.Stdin.Key.Key.M,
+      Cli.Workspace.noModifiers,
+      Some(line))
+
+  let partial = typeLine("map darklang.st")
+  let filled = mapPress(partial, Cli.Stdin.Key.Key.Tab)
+  let opened = mapPress(partial, Cli.Stdin.Key.Key.Enter)
+  let options = typeLine("map ")
+  let chosen = mapPress(options, Cli.Stdin.Key.Key.DownArrow)
+  Test.all(
+    [ Cli.Workspace.mapCompletion(partial)
+      |> Test.equal(Some("map Darklang.Stdlib"))
+
+      String.contains(shortcutText(partial), "open") |> Test.equal(true)
+
+      List.last(opened.workspace.history)
+      |> Test.equal(Some("map Darklang.Stdlib"))
+
+      opened.prompt.field.text |> Test.equal("")
+
+      (match opened.workspace.browser with
+       | Some(page) when !page.filtering ->
+         List.getAt(page.matches, page.at) |> Option.map(fun row -> row.name)
+       | _ -> None)
+      |> Test.equal(Some("Darklang.Stdlib"))
+
+      filled.prompt.field.text |> Test.equal("map Darklang.Stdlib")
+
+      Option.isNone(filled.workspace.browser) |> Test.equal(true)
+
+      Cli.Workspace.mapCompletion(filled) |> Test.equal(None)
+
+      Cli.Workspace.mapCompletion(options) |> Test.equal(None)
+
+      Cli.Workspace.mapCompletion(chosen)
+      |> Test.equal(
+        List.getAt(options.workspace.completions, 1)
+        |> Option.map(Tuple2.first))
+
+      Cli.Workspace.mapCompletion(mapPress(partial, Cli.Stdin.Key.Key.Escape))
+      |> Test.equal(None) ])
+
+
+/// An ambiguous module name should leave the picker open.
+test projectMapNamedModules =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let item(parts: List<String>): Cli.Workspace.Reference =
+    Cli.Workspace.panelReference(parts, "run", "fn")
+
+  let graph =
+    Cli.Workspace.ProjectMap.buildGraph(
+      [ item([ "Me", "Shop" ])
+        item([ "Me", "Shoppers" ])
+        item([ "Me", "Shop", "Billing" ])
+        item([ "Me", "Sales", "Billing" ]) ],
+      [])
+
+  let view =
+    Cli.Workspace.ProjectMap.initialView(
+      Cli.Workspace.ProjectMap.Scope.Owner("Me"),
+      Ok(graph))
+
+  let page =
+    Cli.Workspace.browserPage(
+      state,
+      Cli.Workspace.BrowserSection.ProjectMap(view))
+
+  let start(query: String): Cli.Workspace.State =
+    Cli.Workspace.ProjectMap.startAt(state, page, query)
+
+  let shown(query: String): String =
+    plainRows(start(query), Cli.Tui.Size { width = 110, height = 28 })
+    |> String.join("\n")
+
+  let matches(query: String): List<String> =
+    match (start(query)).workspace.browser with
+    | Some(p) when p.filtering -> List.map(p.matches, fun r -> r.name)
+    | _ -> []
+
+  let suggestions(text: String): List<String> =
+    Cli.Workspace.completionsFor(state, text) |> List.map(Tuple2.first)
+
+  Test.all(
+    [ String.contains(shown(""), "Modules (3)") |> Test.equal(true)
+
+      String.contains(shown(""), "No external dependencies") |> Test.equal(true)
+
+      matches("bill") |> Test.equal([ "Me.Sales.Billing", "Me.Shop.Billing" ])
+
+      matches("billing") |> Test.equal(matches("bill"))
+
+      String.contains(shown("me.shOP.Billing"), "Me.Shop.Billing")
+      |> Test.equal(true)
+
+      String.contains(shown("shop"), "Canvas") |> Test.equal(true)
+
+      String.contains(shown("missing"), "No matching modules")
+      |> Test.equal(true)
+
+      String.contains(shown("missing"), "missing") |> Test.equal(true)
+
+      List.contains(suggestions("ma"), "map ") |> Test.equal(true)
+
+      List.contains(suggestions("map "), "map all") |> Test.equal(true)
+
+      List.contains(suggestions("map darklang.st"), "map Darklang.Stdlib")
+      |> Test.equal(true) ])

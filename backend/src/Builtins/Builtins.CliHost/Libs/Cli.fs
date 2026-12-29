@@ -2101,7 +2101,10 @@ let fns () : List<BuiltInFn> =
                 TString
                 TString
                 TInt64
-                TList(TCustomType(NR.ok (RT2DT.Dval.typeName ()), [])) ]
+                TList(TCustomType(NR.ok (RT2DT.Dval.typeName ()), []))
+                TypeReference.option (
+                  TCustomType(NR.ok (RT2DT.Dval.typeName ()), [])
+                ) ]
             )
           ),
           [ TList(
@@ -2119,7 +2122,7 @@ let fns () : List<BuiltInFn> =
         + "collected. Nothing is recorded: a view is not a run.\n\n"
         + "Four things come back. The VALUES, keyed by source expression id, one per "
         + "expression, the last one executed: that is what puts `// = 140` beside a line. The "
-        + "FRAMES the replay walked, each as (frame, parent, site, kind, callee, order), "
+        + "FRAMES as (frame, parent, site, kind, callee, order, args, result), "
         + "which is the tree a reader navigates: a loop's iterations are the frames sharing a "
         + "SITE, numbered in the order they ran -- a lambda's own expression id, or a hash of "
         + "a function's name, so a recursion counts the same way a `List.map` does. The values again "
@@ -2155,7 +2158,7 @@ let fns () : List<BuiltInFn> =
                 []
               )
             let noValues = Dval.list kt []
-            // (frame, parent, call site, pass, kind, callee)
+            let dvType = ValueType.Known(RT2DT.Dval.knownType ())
             let frameKt =
               KTTuple(
                 ValueType.Known KTString,
@@ -2164,7 +2167,8 @@ let fns () : List<BuiltInFn> =
                   ValueType.Known KTString
                   ValueType.Known KTString
                   ValueType.Known KTInt64
-                  ValueType.Known(KTList(ValueType.Known(RT2DT.Dval.knownType ()))) ]
+                  ValueType.Known(KTList dvType)
+                  ValueType.Known(KTCustomType(Dval.optionType (), [ dvType ])) ]
               )
             let frameValueKt =
               KTTuple(
@@ -2238,7 +2242,11 @@ let fns () : List<BuiltInFn> =
                       DString kind
                       DString callee
                       DInt64(int64 f.ord)
-                      Dval.list (RT2DT.Dval.knownType ()) (argsOf f) ]
+                      Dval.list (RT2DT.Dval.knownType ()) (argsOf f)
+                      f.result
+                      |> Option.bind (Pending.finished >> ValueOption.toOption)
+                      |> Option.map RT2DT.Dval.toDT
+                      |> Dval.option (RT2DT.Dval.knownType ()) ]
                   ))
                 |> List.ofSeq
                 |> Dval.list frameKt
@@ -2278,6 +2286,7 @@ let fns () : List<BuiltInFn> =
                       yield! collected.Values
                       for f in frames.Values do
                         yield! f.args
+                        yield! Option.toList f.result
                     }
                   )
                 let values =

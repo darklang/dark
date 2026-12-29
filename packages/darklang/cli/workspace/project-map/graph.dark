@@ -1,0 +1,278 @@
+/// Declarations, module hierarchy and dependencies.
+module Darklang.Cli.Workspace.ProjectMap
+
+/// An owner gets its own row only if it has declarations at the root. Otherwise its name
+/// stays on the top-level modules.
+let moduleParents(members: Dict<Reference, List<Reference>>, m: Reference): List<Reference> =
+  let owner = moduleRef(List.take(m.modules, 1))
+  let first = if Dict.containsKey(members, owner) then 1 else 2
+  List.checkedRange(first, List.length(m.modules))
+  |> Result.withDefault([])
+  |> List.map(fun n -> moduleRef(List.take(m.modules, n)))
+
+
+/// Include intermediate modules even when all their declarations live in submodules.
+let moduleHierarchy(members: Dict<Reference, List<Reference>>): Dict<Reference, List<Reference>> =
+  Dict.keys(members)
+  |> listFlatMap(fun m ->
+    let parents = moduleParents(members, m)
+    List.zipShortest(List.prepend(parents, moduleRef([])), List.append(parents, m)))
+  |> edgeIndex
+
+
+let moduleCount(graph: Graph): Int64 =
+  Dict.fold(graph.submodules, 0, fun(n, _, children) -> n + List.length(children))
+
+
+let neighborsOf(index: Dict<Reference, List<Reference>>, ref: Reference): List<Reference> =
+  Dict.get(index, ref) |> Option.withDefault([])
+
+
+let edgeIndex(edges: List<(Reference * Reference)>): Dict<Reference, List<Reference>> =
+  edges
+  |> List.groupBy(Tuple2.first)
+  |> List.map(fun((ref, links)) ->
+    let neighbors =
+      links
+      |> List.map(Tuple2.second)
+      |> List.unique
+      |> List.sortBy(fun r -> (String.startsWith(refName(r), "Darklang."), refName(r), r.kind))
+
+    (ref, neighbors))
+  |> Dict.fromEntries
+
+
+/// Repeated references from one declaration to another count as a single link.
+let distinctLinks(edges: List<(Reference * Reference)>): List<(Reference * Reference)> =
+  edges
+  |> List.unique
+  |> List.sortBy(fun((a, b)) -> (a.kind != "fn", a.name, b.name, a.kind, b.kind))
+
+
+let moduleConnections(
+  edges: List<(Reference * Reference)>)
+  : Dict<(Reference * Reference), Connection> =
+  edges
+  |> List.filter(fun((a, b)) -> a.modules != b.modules)
+  |> distinctLinks
+  |> List.groupBy(fun((a, b)) -> (moduleRef(a.modules), moduleRef(b.modules)))
+  |> List.map(fun((key, pairs)) -> (key, Connection.Links(pairs)))
+  |> Dict.fromEntries
+
+
+let modulePair(p: Point): Option<(Reference * Reference)> =
+  match p.ancestors with
+  | _ when p.depth > 0 && isProjectBranch(p) && p.leaf ->
+    List.last(p.ancestors) |> Option.map(fun owner -> (owner, moduleRef(p.ref.modules)))
+  | [parent, ...] when p.ref.kind == "module" && !isInside(p) ->
+    Some(if p.depth < 0 then (p.ref, parent) else (parent, p.ref))
+  | _ -> None
+
+
+let connectionFor(graph: Graph, p: Point): Option<Connection> =
+  modulePair(p) |> Option.andThen(fun key -> Dict.get(graph.connections, key))
+
+
+/// List the distinct callers or targets that connect this card to its parent.
+let linkedItems(graph: Graph, p: Point): List<Reference> =
+  match connectionFor(graph, p) with
+  | Some(Callers(items)) -> items
+  | Some(Links(pairs)) ->
+    pairs
+    |> List.map(fun((a, b)) -> if p.depth < 0 then a else b)
+    |> List.unique
+  | None -> []
+
+
+let linkedItem(graph: Graph, p: Point): Option<Reference> =
+  List.head(linkedItems(graph, p))
+
+
+/// Group links between the same two modules under one arrow. Keep links within a module
+/// for the declaration view, and include declarations with no links.
+let buildGraph(items: List<Reference>, edges: List<(Reference * Reference)>): Graph =
+  let members =
+    items
+    |> List.sortBy(fun r -> (r.name, r.kind))
+    |> List.groupBy(fun r -> moduleRef(r.modules))
+    |> Dict.fromEntries
+
+  let connections = moduleConnections(edges)
+  let all = List.concat(edges, Dict.keys(connections))
+  let uses = edgeIndex(all)
+  let usedBy = edgeIndex(List.map(all, fun((a, b)) -> (b, a)))
+  Graph
+    { members = members
+      submodules = moduleHierarchy(members)
+      sources = Dict.empty
+      connections = connections
+      uses = uses
+      usedBy = usedBy }
+
+
+let referenceOf(
+  loc: LanguageTools.ProgramTypes.ItemLocation,
+  target: LanguageTools.ProgramTypes.Reference)
+  : Reference =
+  panelItem(loc, LanguageTools.ProgramTypes.Reference.kind(target))
+
+
+let referencePair(edge: SCM.Deps.NamedReference): (Reference * Reference) =
+  let (loc, source, target, dest) = edge
+  (referenceOf(loc, source), referenceOf(dest, target))
+
+
+let sourceItems(rows: List<SCM.PackageOps.ReferenceSource>): List<Reference> =
+  List.map(rows, fun((loc, source)) -> referenceOf(loc, source))
+
+
+let sourcesByModule(
+  sources: List<SCM.PackageOps.ReferenceSource>)
+  : Dict<Reference, List<SCM.PackageOps.ReferenceSource>> =
+  sources
+  |> List.groupBy(fun((loc, _)) -> moduleRef(List.prepend(loc.modules, loc.owner)))
+  |> Dict.fromEntries
+
+
+/// Index the project's dependencies up front. For Darklang or the full package list,
+/// load dependencies as the user explores the map.
+let fromSources(
+  branchId: Uuid,
+  scope: Scope,
+  sources: List<SCM.PackageOps.ReferenceSource>)
+  : Result<Graph, String> =
+  let selected =
+    match scope with
+    | Owner(name) -> List.filter(sources, fun((loc, _)) -> loc.owner == name)
+    | _ -> sources
+
+  let own =
+    match scope with
+    | AllPackages -> []
+    | _ -> selected |> List.filter(fun((loc, _)) -> loc.owner != "Darklang")
+
+  // An empty list tells namedReferencesFor to read the entire dependency graph.
+  if List.isEmpty(own) then
+    let byModule = sourcesByModule(selected)
+    let members =
+      byModule
+      |> Dict.mapValues(fun rows -> sourceItems(rows) |> List.sortBy(fun r -> (r.name, r.kind)))
+
+    Ok(
+      Graph
+        { members = members
+          submodules = moduleHierarchy(members)
+          sources = byModule
+          connections = Dict.empty
+          uses = Dict.empty
+          usedBy = Dict.empty })
+  else
+    SCM.Deps.namedReferencesFor(branchId, own)
+    |> Result.map(fun links -> buildGraph(sourceItems(own), List.map(links, referencePair)))
+
+
+/// Skip internal links when showing a module's dependencies. They still matter when
+/// the user selects an individual declaration.
+let neighborhood(branchId: Uuid, graph: Graph, ref: Reference): Result<Graph, String> =
+  let isModule = ref.kind == "module"
+  let m = if isModule then ref else moduleRef(ref.modules)
+  let sources =
+    Dict.get(graph.sources, m)
+    |> Option.withDefault([])
+    |> List.filter(fun((loc, source)) -> isModule || referenceOf(loc, source) == ref)
+
+  if ref.kind == "project" && !Dict.containsKey(graph.uses, ref) then
+    ownerUses(branchId, graph, ref)
+  else if List.isEmpty(sources) || Dict.containsKey(graph.uses, ref) then
+    Ok(graph)
+  else
+    let targets =
+      List.map(sources, fun((loc, source)) ->
+        (loc, LanguageTools.ProgramTypes.Reference.kind(source)))
+
+    let neighbors(items: List<Reference>): List<Reference> =
+      let rows =
+        if isModule then
+          items
+          |> List.map(fun r -> moduleRef(r.modules))
+          |> List.filter(fun other -> other != m)
+        else
+          items
+
+      List.unique(rows) |> List.sortBy(refName)
+
+    let edges = (SCM.Deps.namedReferencesFor(branchId, sources))?
+    let callers = (SCM.Deps.dependents(branchId, targets))?
+    let uses = edges |> List.map(fun((_, _, target, loc)) -> referenceOf(loc, target))
+    let usedBy = callers |> List.map(fun((_, loc, kind)) -> panelItem(loc, kind))
+    let connections =
+      if !isModule then
+        graph.connections
+      else
+        let incoming =
+          usedBy
+          |> List.filter(fun a -> moduleRef(a.modules) != m)
+          |> List.groupBy(fun a -> moduleRef(a.modules))
+          |> List.map(fun((caller, items)) ->
+            let sorted =
+              List.unique(items) |> List.sortBy(fun a -> (a.kind != "fn", a.name, a.kind))
+
+            ((caller, m), Connection.Callers(sorted)))
+          |> Dict.fromEntries
+
+        let forward =
+          edges
+          |> List.map(referencePair)
+          |> moduleConnections
+
+        // A reverse lookup gives us caller names. Preserve any exact links we already know.
+        Dict.merge(Dict.merge(incoming, graph.connections), forward)
+
+    Ok(
+      { graph with
+          connections = connections
+          uses = Dict.set(graph.uses, ref, neighbors(uses))
+          usedBy = Dict.set(graph.usedBy, ref, neighbors(usedBy)) })
+
+
+let readGraph(branchId: Uuid, scope: Scope): Result<Graph, String> =
+  fromSources(branchId, scope, SCM.PackageOps.liveReferenceSources(branchId))
+
+
+/// Group external dependencies by module and keep the exact caller and target for each link.
+let ownerUses(branchId: Uuid, graph: Graph, owner: Reference): Result<Graph, String> =
+  let outside(target: Reference): Bool = List.head(target.modules) != Some(owner.name)
+  let pairs =
+    if Dict.isEmpty(graph.sources) then
+      graph.connections
+      |> Dict.values
+      |> listFlatMap(fun connection ->
+        match connection with
+        | Links(rows) -> List.filter(rows, fun((_, target)) -> outside(target))
+        | Callers(_) -> [])
+    else
+      let sources = Dict.values(graph.sources) |> List.flatten
+      let refs = (SCM.Deps.namedReferencesFor(branchId, sources))?
+      refs
+      |> List.filter(fun((_, _, _, dest)) -> dest.owner != owner.name)
+      |> List.map(referencePair)
+
+  let groups =
+    pairs
+    |> distinctLinks
+    |> List.groupBy(fun((_, target)) -> moduleRef(target.modules))
+
+  // Show a single target directly, even if several declarations use it.
+  let uses =
+    groups
+    |> List.sortBy(fun((m, _)) -> refName(m))
+    |> List.map(fun((m, rows)) ->
+      match List.map(rows, Tuple2.second) |> List.unique with
+      | [item] -> item
+      | _ -> m)
+
+  let connections =
+    List.fold(groups, graph.connections, fun(index, (target, rows)) ->
+      Dict.set(index, (owner, target), Connection.Links(rows)))
+
+  Ok({ graph with uses = Dict.set(graph.uses, owner, uses), connections = connections })

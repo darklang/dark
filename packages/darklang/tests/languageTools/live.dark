@@ -1,5 +1,15 @@
 module Darklang.LanguageTools.Tests.Live
 
+test replayCostBoundsNestedCalls =
+  Test.all(
+    [ LanguageTools.Live.Values.replayCostMs(62, 110) |> Test.equal(62)
+      LanguageTools.Live.Values.replayCostMs(110, 30) |> Test.equal(30)
+      LanguageTools.Live.Values.replayCostMs(110, 90) |> Test.equal(90)
+      LanguageTools.Live.Values.replayCostMs(110, 0) |> Test.equal(110)
+      LanguageTools.Live.Values.replayCostMs(0, 110) |> Test.equal(110)
+      LanguageTools.Live.Values.replayCostMs(0, 0) |> Test.equal(0) ])
+
+
 // `Live.dedupeTouched` and `Live.dependents`: the two places a live host decides
 // WHAT to reload.
 //

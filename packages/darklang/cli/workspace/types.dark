@@ -888,6 +888,7 @@ type BrowserSection =
   | Builtins
   | Processes
   | Traces
+  | ProjectMap(ProjectMap.View)
 
 
 /// The versions in the preview. Check them again before applying the update.
@@ -1031,8 +1032,7 @@ type WorkspaceState =
 
     completion: Int64
 
-    /// Enter accepts a completion only after the user moves through the suggestions. Otherwise
-    /// it runs the typed line.
+    /// Whether the user has pressed an arrow key to choose a suggestion.
     choosing: Bool
 
     /// Each tab owns its page, including scroll position, search and expanded sections.

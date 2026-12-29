@@ -1,0 +1,397 @@
+/// Arrange the visible branches and their column headings.
+module Darklang.Cli.Workspace.ProjectMap
+
+type Box =
+  { index: Int64
+    point: Point
+    onPath: Bool
+    inSelectedModule: Bool
+    x: Int64
+    y: Int64
+    width: Int64
+    height: Int64
+    parent: Option<(Int64 * Int64)> }
+
+
+/// Count leaves from the bottom up to center each parent over its branch.
+let branchSizes(points: List<Point>): List<(Point * Int64)> =
+  let (_, branches) =
+    List.reverse(points)
+    |> List.fold((Dict.empty, []), fun((sizes, acc), p) ->
+      let child = if p.depth < 0 then p.depth - 1 else p.depth + 1
+      let size = if p.expanded then Dict.get(sizes, child) |> Option.withDefault(1) else 1
+      let current = Dict.get(sizes, p.depth) |> Option.withDefault(0)
+      let next =
+        sizes
+        |> Dict.set(p.depth, current + size)
+        |> Dict.set(child, 0)
+
+      (next, List.prepend(acc, (p, size))))
+
+  branches
+
+
+/// Page callers and dependencies separately. Include a parent whenever any of its
+/// leaves appear on the current page.
+let visibleWing(
+  points: List<(Int64 * (Point * Int64))>,
+  cursor: Int64,
+  path: List<Reference>,
+  capacity: Int64)
+  : (Int64 * List<(Int64 * (Point * Int64))>) =
+  let leaves = List.filter(points, fun((_, (p, _))) -> !p.expanded)
+  let count = List.length(leaves)
+  if count <= capacity then
+    (count, points)
+  else
+    // Remember the page on each side as the cursor moves back toward the root.
+    let anchor =
+      points
+      |> List.findFirst(fun((_, (p, _))) ->
+        abs(p.depth) + 1 == List.length(path) && pointPath(p) == path)
+      |> Option.map(Tuple2.first)
+      |> Option.withDefault(cursor)
+
+    let index =
+      if List.any(points, fun((i, _)) -> i == anchor) then
+        List.takeWhile(leaves, fun((i, _)) -> i < anchor) |> List.length
+      else
+        0
+
+    let start = min(count - capacity, divideOrZero(index, capacity) * capacity)
+    let stop = start + capacity
+    let (_, visible) = List.fold(points, (0, []), fun((row, acc), (i, (p, size))) ->
+      let shown = min(stop, row + size) - max(row, start)
+      let next = if p.expanded then row else row + 1
+      (next, if shown > 0 then List.prepend(acc, (i, (p, shown))) else acc))
+
+    (capacity, List.reverse(visible))
+
+
+/// Leave a row for the next heading when two groups have different parents.
+let branchRows(visible: List<(Int64 * (Point * Int64))>): (Int64 * Dict<Int64, Int64>) =
+  let leaves = List.filter(visible, fun((_, (p, _))) -> !p.expanded)
+  let (_, _, height, positions) = List.fold(
+    leaves,
+    (None, 0, 0, Dict.empty),
+    fun((last, i, row, positions), (_, (p, _))) ->
+      let parent = if abs(p.depth) > 1 then List.head(p.ancestors) else None
+      let gap = Option.isSome(last) && Option.isSome(parent) && last != parent
+      let y = if gap then row + 1 else row
+      (parent, i + 1, y + 1, Dict.set(positions, i, y)))
+
+  (height, positions)
+
+
+let headingRows(area: Cli.UI.Layout.Region): Int64 =
+  if area.rows >= 7 then 1 else 0
+
+
+/// Lay out every open branch in the project overview so panning can reveal it.
+/// Dependency diagrams show one page of callers and dependencies at a time.
+let layoutBoxes(d: Diagram, area: Cli.UI.Layout.Region): List<Box> =
+  let indexed = List.indexedMap(branchSizes(d.points), fun(i, branch) -> (i, branch))
+  let (left, right) = List.partition(List.drop(indexed, 1), fun((_, (p, _))) -> p.depth < 0)
+  let margin = headingRows(area)
+  let rows = area.rows - margin
+  let overview = isOverview(d)
+  let compact = overview && d.zoom <= 0
+  let dense = d.zoom == -2
+  let stride =
+    if dense then
+      1
+    else if d.zoom < 0 || rows < 12 || compact then
+      2
+    else if d.zoom > 0 then
+      7
+    else if rows < 19 then
+      3
+    else
+      5
+
+  let height = clamp(stride - 1, 1, 4)
+  let capacity = max(1, 1 + divideOrZero(rows - height, stride))
+  let wing(
+    points: List<(Int64 * (Point * Int64))>,
+    path: List<Reference>)
+    : (Int64 * List<(Int64 * (Point * Int64))> * Dict<Int64, Int64>) =
+    if overview then
+      let (count, positions) = branchRows(points)
+      (count, points, positions)
+    else
+      let (count, visible) = visibleWing(points, d.cursor, path, capacity)
+      (count, visible, Dict.empty)
+
+  let (up, callers, leftRows) = wing(left, d.callerPath)
+  let (down, uses, rightRows) = wing(right, d.dependencyPath)
+  let shown = List.flatten([ List.take(indexed, 1), callers, uses ])
+  let (low, high) =
+    List.fold(shown, (0, 0), fun((lo, hi), (_, (p, _))) -> (min(lo, p.depth), max(hi, p.depth)))
+
+  let columns =
+    if dense then
+      6
+    else if d.zoom < 0 then
+      5
+    else if compact then
+      3
+    else if d.zoom > 0 then
+      2
+    else if area.cols >= 80 then
+      clamp(high - low + 1, 3, max(4, area.cols / 26))
+    else
+      3
+
+  // Leave room for names and counts as more columns open.
+  let across = max(3, high - low + 1)
+  let minimum =
+    if d.zoom < 0 then
+      clamp(divideOrZero(area.cols, across), 15, if dense then 20 else 24)
+    else if compact then
+      15
+    else
+      18
+
+  let slotsWanted = if compact then max(columns, across) else columns
+  let pitch = clamp(divideOrZero(area.cols, slotsWanted), minimum, if d.zoom > 0 then 64 else 52)
+
+  // Even at the smallest zoom, the line and arrow need three cells.
+  let gap = clamp(pitch / 6, (if dense then 3 else 5), 10)
+  let width = pitch - gap
+  let (cursor, path) =
+    match List.getAt(d.points, d.cursor) with
+    | Some(p) -> (p.depth, pointPath(p))
+    | None -> (0, [])
+
+  // The same module can appear on both sides of the root.
+  let selectedBranch = List.reverse(path)
+  let slots = max(1, divideOrZero(area.cols, pitch))
+  let start =
+    if high - low < slots then
+      low
+    else
+      clamp(cursor - slots / 2, low, high - slots + 1)
+
+  let base = (area.cols - (min(slots, high - low + 1) - 1) * pitch - width) / 2 - start * pitch
+  // Shrink the gaps before letting the overview grow beyond the screen.
+  let position(n: Int64, row: Int64, size: Int64): Int64 =
+    let span = (n - 1) * stride
+    let space = if compact then max(n - 1, min(span, rows - height)) else span
+    let first = margin + (rows - height - space) / 2 + (height - 1) / 2
+    first + divideOrZero((2 * row + size - 1) * space, 2 * max(1, n - 1))
+
+  let mid = position(1, 0, 1)
+  let (_, _, _, boxes) =
+    shown
+    |> List.fold((0, 0, Dict.empty, []), fun((last, row, locations, boxes), (i, (p, size))) ->
+      let depth = p.depth
+      let row =
+        if depth == 0 || last <= 0 && depth > 0 then
+          0
+        else if abs(depth) > abs(last) then
+          row
+        else
+          row + 1
+
+      let center =
+        if depth == 0 then
+          mid
+        else
+          let positions = if depth > 0 then rightRows else leftRows
+          let first = Dict.get(positions, row) |> Option.withDefault(row)
+          let last = Dict.get(positions, row + size - 1) |> Option.withDefault(row + size - 1)
+          position((if depth > 0 then down else up), first, last - first + 1)
+
+      let y = center + p.dy
+      let x = base + depth * pitch + p.dx
+      let parent =
+        if depth == 0 then
+          None
+        else
+          Dict.get(locations, if depth < 0 then depth + 1 else depth - 1)
+
+      let onPath =
+        depth == 0 || depth * cursor > 0 && List.take(path, abs(depth) + 1) == pointPath(p)
+
+      let height = if overview && depth == 0 && rows >= 5 then 4 else height
+      let box =
+        Box
+          { index = i
+            point = p
+            onPath = onPath
+            inSelectedModule = overview && depth * cursor > 0 && p.ancestors == selectedBranch
+            x = x
+            y = y
+            width = width
+            height = height
+            parent = parent }
+
+      (depth, row, Dict.set(locations, depth, (x, y)), List.prepend(boxes, box)))
+
+  let ordered = List.reverse(boxes)
+  // Show the whole selected branch if it fits. Apply the pan offset afterward
+  // so dragging can still move the selection off screen.
+  let follow =
+    if !overview then
+      0
+    else
+      match List.getAt(ordered, d.cursor) with
+      | None -> 0
+      | Some(selected) ->
+        let top(b: Box): Int64 = b.y - (b.height - 1) / 2
+        let bottom(b: Box): Int64 = b.y + b.height / 2
+        let branch =
+          if selected.point.expanded && selected.point.depth != 0 then
+            List.drop(ordered, d.cursor + 1)
+            |> List.takeWhile(fun b -> abs(b.point.depth) > abs(selected.point.depth))
+          else
+            []
+
+        let (first, last) =
+          List.fold(branch, (top(selected), bottom(selected)), fun((lo, hi), b) ->
+            (min(lo, top(b)), max(hi, bottom(b))))
+
+        if last - first < rows then
+          clamp(0, margin - first, area.rows - 1 - last)
+        else
+          clamp(0, margin - top(selected), area.rows - 1 - bottom(selected))
+
+  let panY = d.panY + follow
+  ordered
+  |> List.map(fun b ->
+    let parent = b.parent |> Option.map(fun((x, y)) -> (x + d.panX, y + panY))
+    { b with x = b.x + d.panX, y = b.y + panY, parent = parent })
+
+
+let visibleBoxes(d: Diagram, area: Cli.UI.Layout.Region): List<Box> =
+  let margin = headingRows(area)
+  layoutBoxes(d, area)
+  |> List.filterMap(fun b ->
+    if b.x >= area.cols || b.x + b.width <= 0 || b.y < margin || b.y >= area.rows then
+      None
+    else if b.y >= margin + (b.height - 1) / 2 && b.y + b.height / 2 < area.rows then
+      Some(b)
+    else if isOverview(d) then
+      // When the card is partly off screen, keep its label and connecting line visible.
+      Some({ b with height = 1 })
+    else
+      None)
+
+
+/// A declaration can appear along several paths. Each occurrence has its own index.
+let columnIndices(d: Diagram, depth: Int64): List<Int64> =
+  d.points
+  |> List.indexedMap(fun(i, p) -> (i, p.depth))
+  |> List.filterMap(fun((i, n)) -> if n == depth then Some(i) else None)
+
+
+/// Click a group heading to fold its module or the range to jump to a hidden item.
+type Heading =
+  { span: Cli.UI.Layout.Span
+    nameWidth: Int64
+    nextStart: Int64
+    parent: Option<Int64>
+    previous: Option<Int64>
+    next: Option<Int64> }
+
+
+/// Shorten the range before clipping the title.
+let headingText(
+  title: String,
+  first: Int64,
+  last: Int64,
+  count: Int64,
+  width: Int64)
+  : (String * String) =
+  let full = first == 1 && last == count
+  let range = if full then display(count) else $"{first}–{last} of {count}"
+  let compact = if full then range else $"{first}–{last}/{count}"
+  let suffix = $" ({range})"
+  if String.displayWidth(title + suffix) <= width then
+    (title, suffix)
+  else if String.displayWidth(title + " (" + compact + ")") <= width then
+    (title, $" ({compact})")
+  else
+    let room = width - String.displayWidth(compact) - 1
+    if room > 0 then
+      (Cli.Tui.Text.clipMarked(title, room), " " + compact)
+    else
+      ("", Cli.Tui.Text.clipMarked(compact, width))
+
+
+let columnHeadings(area: Cli.UI.Layout.Region, d: Diagram, boxes: List<Box>): List<Heading> =
+  if headingRows(area) == 0 then
+    []
+  else
+    boxes
+    |> List.groupBy(fun b -> b.point.depth)
+    |> listFlatMap(fun((depth, column)) ->
+      let nested = abs(depth) > 1 && isOverview(d)
+      let groups =
+        if nested then
+          List.groupBy(column, fun b -> List.head(b.point.ancestors))
+        else
+          [ (None, column) ]
+
+      groups
+      |> listFlatMap(fun((parent, group)) ->
+        match group, List.last(group) with
+        | [first, ...], Some(last) ->
+          let siblings =
+            match parent with
+            | None -> columnIndices(d, depth)
+            | Some(_) ->
+              d.points
+              |> List.indexedMap(fun(i, p) -> (i, p))
+              |> List.filterMap(fun((i, p)) ->
+                if p.depth == depth && p.ancestors == first.point.ancestors then
+                  Some(i)
+                else
+                  None)
+
+          let before = List.takeWhile(siblings, fun i -> i < first.index)
+          let after = List.dropWhile(siblings, fun i -> i <= last.index)
+          let count = List.length(siblings)
+          let (title, tone, index) =
+            match parent with
+            | Some(m) ->
+              let parentDepth = if depth < 0 then depth + 1 else depth - 1
+              let index =
+                List.findFirstIndex(d.points, fun p -> p.ref == m && p.depth == parentDepth)
+
+              let tone = if index == Some(d.cursor) then violet else pointTone(first.point)
+              (m.name, tone, index)
+            | None when depth == 0 -> (if isOverview(d) then "Project" else "Root", violet, None)
+            | None when isInside(first.point) -> ("Modules", moduleTone, None)
+            | None when depth < 0 -> ("Used by", sky, None)
+            | None -> ("Uses", mint, None)
+
+          let left = if nested then first.x else first.x - first.point.dx
+          let extra = if d.zoom == -2 then 1 else 2
+          let inset = max(0, min(extra, min(left, area.cols - left - first.width)))
+          let (name, suffix) =
+            if depth == 0 then
+              (title, "")
+            else
+              headingText(
+                title,
+                List.length(before) + 1,
+                count - List.length(after),
+                count,
+                first.width + 2 * inset)
+
+          let label = name + suffix
+          let row = if nested then first.y - (first.height - 1) / 2 - 1 else 0
+          let x = left + (first.width - String.displayWidth(label)) / 2
+          let nameWidth = String.displayWidth(name)
+          let dash = String.indexOf(suffix, "–") |> Option.withDefault(0)
+          Cli.UI.Layout.at(area, row, x, paintText(tone + Cli.UI.Colors.bold, label))
+          |> List.map(fun span ->
+            Heading
+              { span = span
+                nameWidth = nameWidth
+                nextStart = nameWidth + dash + 1
+                parent = index
+                previous = List.last(before)
+                next = List.head(after) })
+        | _ -> []))

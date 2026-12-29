@@ -87,6 +87,28 @@ let completionsFor(state: State, text: String): List<(String * String)> =
           starting |> List.filter(fun h -> h.name == parsed.commandName),
           starting |> List.filter(fun h -> h.name != parsed.commandName))
         |> List.map(fun h -> (h.name + " ", h.name + labelGap + h.description))
+        |> List.concat(
+          if String.startsWith("map", parsed.commandName) then
+            [ ("map ", "map" + labelGap + "project map by owner or module") ]
+          else
+            [])
+      else if parsed.commandName == "map" && List.length(parsed.args) <= 1 then
+        let partial = Completion.getPartialCompletion(parsed)
+        let modules =
+          pathCompletions(state.branchId, partial)
+          |> List.filterMap(fun((path, label)) ->
+            if String.endsWith(path, ".") then
+              Some(("map " + String.dropLast(path, 1), label))
+            else
+              None)
+
+        // Once the path matches exactly, Enter should open it even if longer paths also match.
+        if List.any(modules, fun((line, _)) -> line == "map " + partial) || partial == "all" then
+          []
+        else if String.startsWith("all", String.toLowercase(partial)) then
+          List.prepend(modules, ("map all", "all" + labelGap + "all packages"))
+        else
+          modules
       else if known then
         Registry.getCompletions(appState, text)
         |> List.map(fun item ->
@@ -166,8 +188,20 @@ let completionWidth(inner: Cli.UI.Layout.Region): Int64 =
   max(20, min(inner.cols, 64))
 
 
-/// Draw completions below <param promptRow> when possible and above it otherwise. Highlight the
-/// Tab choice and show how many results are hidden.
+/// Enter opens the highlighted map suggestion. Running map on its own opens the picker.
+let mapCompletion(state: State): Option<String> =
+  let w = state.workspace
+  match List.getAt(w.completions, w.completion) with
+  | Some((line, _)) when String.startsWith(line, "map ") && line != "map " ->
+    let parsed = Completion.parseInput(state.prompt.field.text)
+    if parsed.commandName == "map" && (w.choosing || !List.isEmpty(parsed.args)) then
+      Some(line)
+    else
+      None
+  | _ -> None
+
+
+/// Show suggestions below <param promptRow> if they fit, or above it otherwise.
 let renderCompletions(
   state: State,
   inner: Cli.UI.Layout.Region,
@@ -198,7 +232,7 @@ let renderCompletions(
         let said = if what == "" then "" else Cli.UI.Colors.dimText("   " + what)
         if start + i == workspace.completion then
           // Label the highlighted suggestion with its shortcut.
-          let mark = "tab ⇥ "
+          let mark = if Option.isSome(mapCompletion(state)) then "⏎ open " else "tab ⇥ "
           let room = width - String.displayWidth(mark)
           let text =
             Cli.Tui.Text.clipMarked(
@@ -240,17 +274,21 @@ let completionTaken(state: State): State =
   | None -> state
 
 
-/// Completions get first use of the arrows and Escape. Enter only accepts an explicit choice.
-let handleCompletionKey(state: State, key: Cli.Stdin.Key.Key): Option<State> =
+/// Tab fills in the prompt. Enter opens a map suggestion or accepts a choice made with the arrows.
+let handleCompletionKey(state: State, key: Cli.Stdin.Key.Key): Option<Step> =
   let w = state.workspace
   if List.isEmpty(w.completions) || treeHasFocus(state) then
     None
   else
     let choose(at: Int64): State = withWorkspace(state, { w with completion = at, choosing = true })
     match key with
-    | Escape -> Some(withWorkspace(state, { w with completions = [] }))
-    | Tab -> Some(completionTaken(state))
-    | Enter when w.choosing -> Some(completionTaken(state))
-    | DownArrow -> Some(choose(min(List.length(w.completions) - 1, w.completion + 1)))
-    | UpArrow -> Some(choose(max(0, w.completion - 1)))
+    | Escape -> keyHandled(withWorkspace(state, { w with completions = [] }))
+    | Tab -> keyHandled(completionTaken(state))
+    | Enter ->
+      match mapCompletion(state) with
+      | Some(line) -> Some(submitLine(state, line))
+      | None when w.choosing -> keyHandled(completionTaken(state))
+      | None -> None
+    | DownArrow -> keyHandled(choose(min(List.length(w.completions) - 1, w.completion + 1)))
+    | UpArrow -> keyHandled(choose(max(0, w.completion - 1)))
     | _ -> None

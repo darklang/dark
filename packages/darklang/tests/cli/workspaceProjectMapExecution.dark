@@ -1,0 +1,277 @@
+/// Replay, call details and playback controls.
+module Darklang.Cli.Tests.Workspace
+
+test projectMapRepeatedCalls =
+  let frame(ord: Int64, parent: String, kind: String): Tracing.Store.ViewFrame =
+    Tracing.Store.ViewFrame
+      { id = display(ord)
+        ord = ord
+        parent = parent
+        kind = kind
+        args = []
+        result = None
+        callSite = 1
+        callee = "same" }
+
+  let root = frame(1, "", "function")
+  let lambda = frame(2, "1", "lambda")
+  let first = frame(3, "2", "function")
+  let second = frame(4, "2", "function")
+  let branch = SCM.Branch.mainBranchId
+  let hash = Tracing.Store.hashNamed(branch, "Darklang.Stdlib.String.length")
+  let call(f: Tracing.Store.ViewFrame, input: String): Tracing.Store.ViewFrame =
+    { f with
+        callee = hash
+        args = [ LanguageTools.RuntimeTypes.Dval.DString(input) ]
+        result =
+          Some(LanguageTools.RuntimeTypes.Dval.DInt64(String.length(input))) }
+
+  let long = String.repeat("x", 70)
+  let expr =
+    LanguageTools.PackageManager.Function.get(
+      LanguageTools.ProgramTypes.Hash.Hash(hash))
+    |> Option.andThen(fun fn ->
+      Int64.fromUInt64(LanguageTools.ProgramTypes.Expr.toID(fn.body)))
+    |> Option.withDefault(0)
+
+  let replay =
+    Cli.Workspace.Replayed
+      { frames = [ call(second, long), call(first, "abc") ]
+        frameValues =
+          [ (first.id, expr, LanguageTools.RuntimeTypes.Dval.DInt64(3))
+            (second.id, expr, LanguageTools.RuntimeTypes.Dval.DInt64(70)) ]
+        values = []
+        stop = None }
+
+  let player = Cli.Workspace.ProjectMap.callTree(branch, replay)
+  let calls = player.calls
+  let nested =
+    { replay with
+        frames =
+          [ call(root, "parent")
+            lambda
+            call(first, "abc")
+            call(second, long) ] }
+
+  let context =
+    { Cli.Workspace.ProjectMap.callTree(branch, nested) with step = 2 }
+
+  let targets =
+    List.last(context.calls)
+    |> Option.map(fun c ->
+      let source = Cli.Workspace.ProjectMap.callSource(branch, context, c, 72)
+      let body =
+        Cli.UI.Layout.Region { rows = 24, cols = 72, left = 1, top = 1 }
+
+      Cli.Workspace.ProjectMap.sourceBody(context, source, body)
+      |> List.filterMap(Tuple2.second))
+
+  let annotated = List.map(calls, fun c ->
+    (Cli.Workspace.ProjectMap.callSource(branch, player, c, 72)).lines
+    |> String.join(" ")
+    |> Cli.Tui.Text.stripSgr)
+
+  Test.all(
+    [ Cli.Workspace.ProjectMap.callOrder([ second, first, lambda, root ])
+      |> Test.equal(
+        [ (0, None, root), (1, Some(0), first), (1, Some(0), second) ])
+
+      List.map(calls, fun c -> c.result)
+      |> Test.equal([ Some("3"), Some("70") ])
+
+      // From the second call, we can jump to the parent or the first call through the lambda.
+      targets
+      |> Test.equal(
+        Some(
+          [ Cli.Workspace.ProjectMap.SourceTarget.Call(0)
+            Cli.Workspace.ProjectMap.SourceTarget.Call(1) ]))
+
+      List.map(annotated, fun line -> String.contains(line, "// = 3"))
+      |> Test.equal([ true, false ])
+
+      List.map(annotated, fun line -> String.contains(line, "// = 70"))
+      |> Test.equal([ false, true ])
+
+      List.last(calls)
+      |> Option.map(fun c -> List.map(c.args, Tuple2.second))
+      |> Test.equal(Some([ "\"" + long + "\"" ])) ])
+
+
+let mapTestCall(): Cli.Workspace.ProjectMap.Call =
+  Cli.Workspace.ProjectMap.Call
+    { name = "Shop.savings"
+      depth = 1
+      parent = None
+      values = Dict.empty
+      frame =
+        Tracing.Store.ViewFrame
+          { id = "1"
+            parent = ""
+            ord = 1
+            callSite = 1
+            kind = "function"
+            callee = ""
+            args = []
+            result = None }
+      args =
+        [ ("buyer", "Customer { name = \"Ada\", tier = Member, points = 75 }")
+          ("code", "\"BREW10\"")
+          (
+            "lines",
+            "[ Line { product = Product { name = \"House blend\" }, quantity = 2 } ]") ]
+      inputs = "Customer, BREW10, 1 item"
+      answer = "330"
+      result = Some("330") }
+
+
+test projectMapCallDetails =
+  let call = mapTestCall()
+  let side = Cli.UI.Layout.Region { rows = 9, cols = 29, left = 1, top = 1 }
+  let rows = Cli.Workspace.ProjectMap.callDetails(call, side.cols - 4)
+  let (window, _) =
+    Cli.Workspace.ProjectMap.sourceWindow(
+      Cli.Workspace.ProjectMap.plainRows(rows),
+      side,
+      0)
+
+  let visible = List.length(window) - 1
+  let plain = List.map(rows, Cli.Tui.Text.stripSgr)
+  let text = String.join(plain, " ")
+  Test.all(
+    [ List.length(rows) > visible |> Test.equal(true)
+
+      visible |> Test.equal(8)
+
+      List.all(plain, fun row -> String.displayWidth(row) <= side.cols)
+      |> Test.equal(true)
+
+      String.contains(text, "RESULT  330") |> Test.equal(true)
+
+      String.contains(text, "buyer") |> Test.equal(true)
+
+      String.contains(text, "75") |> Test.equal(true)
+
+      String.contains(text, "BREW10") |> Test.equal(true)
+
+      String.contains(text, "lines") |> Test.equal(true)
+
+      String.contains(text, "quantity") |> Test.equal(true)
+
+      String.contains(text, "…") |> Test.equal(false) ])
+
+
+test projectMapReplayHeading =
+  let root =
+    { mapTestCall() with name = "Shop.Sales.Counter.ringUp", depth = 0 }
+
+  let child =
+    { mapTestCall() with name = "Shop.Catalog.find", parent = Some(0) }
+
+  let player =
+    { Cli.Workspace.ProjectMap.emptyPlayback with
+        calls = [ root, child ]
+        step = 1 }
+
+  let heading(cols: Int64): String =
+    let area =
+      Cli.UI.Layout.Region { rows = 20, cols = cols, left = 1, top = 1 }
+
+    Cli.Workspace.ProjectMap.replayRows(player, area, 0)
+    |> List.head
+    |> Option.map(Tuple2.first)
+    |> Option.withDefault("")
+    |> Cli.Tui.Text.stripSgr
+    |> String.trim
+
+  let narrow = heading(48)
+  Test.all(
+    [ String.startsWith(heading(100), "REPLAY · Sales.Counter.ringUp")
+      |> Test.equal(true)
+
+      String.startsWith(narrow, "REPLAY · ringUp") |> Test.equal(true)
+
+      String.contains(narrow, "INPUTS") |> Test.equal(true)
+
+      String.endsWith(narrow, "RETURN") |> Test.equal(true) ])
+
+
+test projectMapPlaybackControls =
+  let size = Cli.Tui.Size { width = 113, height = 24 }
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let fn = Cli.Workspace.panelReference([ "Shop" ], "savings", "fn")
+  let call = mapTestCall()
+  let player =
+    { Cli.Workspace.ProjectMap.emptyPlayback with
+        calls = List.map(List.range(1, 52), fun _ -> call) }
+
+  let graph = Cli.Workspace.ProjectMap.buildGraph([ fn ], [])
+  let initial =
+    Cli.Workspace.ProjectMap.initialView(
+      Cli.Workspace.ProjectMap.Scope.ProjectCode,
+      Ok(graph))
+
+  let view =
+    { initial with
+        level = Cli.Workspace.ProjectMap.Level.Executions(fn)
+        playback = player }
+
+  let page =
+    Cli.Workspace.browserPage(
+      state,
+      Cli.Workspace.BrowserSection.ProjectMap(view))
+
+  let row =
+    Cli.Workspace.BodyItem
+      { name = "test", kind = "trace", desc = "Done", isModule = false }
+
+  let opened =
+    Cli.Workspace.withBrowser(
+      state,
+      { page with
+          rows = [ row ]
+          matches = [ row ]
+          lines = [ "Recorded result  330" ] })
+
+  let playback(s: Cli.Workspace.State): Cli.Workspace.ProjectMap.Playback =
+    Cli.Workspace.ProjectMap.activeView(s)
+    |> Option.map(fun v -> v.playback)
+    |> Option.withDefault(Cli.Workspace.ProjectMap.emptyPlayback)
+
+  let bar = size.height - 2
+  let started = mouseIn(opened, size, Cli.Stdin.Mouse.Button.Left, bar, 9)
+  let moved = mouseIn(started, size, Cli.Stdin.Mouse.Button.Drag, bar, 10)
+  let released = mouseIn(moved, size, Cli.Stdin.Mouse.Button.Release, bar, 10)
+  let (controls, width, _) =
+    Cli.Workspace.ProjectMap.playerLayout(player, size.width)
+
+  let x = Cli.Tui.Text.styledWidth(controls)
+  let seek = mouseIn(released, size, Cli.Stdin.Mouse.Button.Left, bar, x)
+  let end = mouseIn(seek, size, Cli.Stdin.Mouse.Button.Drag, bar - 1, x + width)
+  let done = mouseIn(end, size, Cli.Stdin.Mouse.Button.Release, bar, x + width)
+  let text = plainRows(done, size)
+  Test.all(
+    [ (playback(released)).playing |> Test.equal(true)
+
+      Option.isNone(moved.selection) |> Test.equal(true)
+
+      Option.isNone(released.selection) |> Test.equal(true)
+
+      (playback(seek)).playing |> Test.equal(false)
+
+      (playback(end)).step |> Test.equal(51)
+
+      Option.isNone(done.selection) |> Test.equal(true)
+
+      Cli.Workspace.ProjectMap.activeView(done)
+      |> Option.andThen(fun v -> v.diagram.drag)
+      |> Test.equal(None)
+
+      List.any(text, fun line ->
+        String.contains(line, "Execution")
+        && String.contains(line, "Recorded result"))
+      |> Test.equal(true)
+
+      List.any(text, fun line -> String.contains(line, "expand"))
+      |> Test.equal(true) ])

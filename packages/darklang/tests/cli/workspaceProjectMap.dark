@@ -1,0 +1,333 @@
+/// Shared test helpers, dependency indexes and navigation between views.
+module Darklang.Cli.Tests.Workspace
+
+let mapKeyPress(
+  s: Cli.Workspace.State,
+  key: Cli.Stdin.Key.Key,
+  ch: Option<String>)
+  : Cli.Workspace.State =
+  workspacePress(s, key, Cli.Workspace.noModifiers, ch)
+
+
+let mapTestDiagram(s: Cli.Workspace.State): Cli.Workspace.ProjectMap.Diagram =
+  match s.workspace.browser with
+  | Some(page) ->
+    match page.section with
+    | ProjectMap(v) -> v.diagram
+    | _ -> Cli.Workspace.ProjectMap.emptyDiagram
+  | None -> Cli.Workspace.ProjectMap.emptyDiagram
+
+
+let mapPress(
+  s: Cli.Workspace.State,
+  key: Cli.Stdin.Key.Key)
+  : Cli.Workspace.State =
+  workspacePress(s, key, Cli.Workspace.noModifiers, None)
+
+
+test projectMapIndexes =
+  let price = Cli.Workspace.panelReference([ "Me", "Price" ], "amount", "fn")
+
+  let amount = Cli.Workspace.panelReference([ "Me", "Price" ], "Amount", "type")
+
+  let total = Cli.Workspace.panelReference([ "Me", "Shop" ], "total", "fn")
+
+  let testFn = Cli.Workspace.panelReference([ "Me", "Shop" ], "checks", "test")
+
+  let isolated = Cli.Workspace.panelReference([ "Other" ], "amount", "fn")
+
+  let lib =
+    Cli.Workspace.panelReference([ "Darklang", "Stdlib", "List" ], "map", "fn")
+
+  let shop = Cli.Workspace.moduleRef(total.modules)
+  let prices = Cli.Workspace.moduleRef(price.modules)
+  let graph =
+    Cli.Workspace.ProjectMap.buildGraph(
+      [ total, testFn, price, amount, isolated ],
+      [ (total, price)
+        (total, amount)
+        (total, price)
+        (price, lib)
+        (testFn, total) ])
+
+  Test.all(
+    [ Dict.size(graph.members) |> Test.equal(3)
+
+      Dict.get(graph.members, Cli.Workspace.moduleRef([ "Other" ]))
+      |> Test.equal(Some([ isolated ]))
+
+      Dict.get(graph.uses, shop) |> Test.equal(Some([ prices ]))
+
+      Dict.get(graph.usedBy, prices) |> Test.equal(Some([ shop ]))
+
+      Dict.get(graph.uses, total) |> Test.equal(Some([ amount, price ]))
+
+      Dict.get(graph.usedBy, total) |> Test.equal(Some([ testFn ]))
+
+      Dict.get(graph.uses, price) |> Test.equal(Some([ lib ]))
+
+      Dict.get(graph.uses, testFn) |> Test.equal(Some([ total ])) ])
+
+
+test projectMapHeaderArrows =
+  let previous =
+    Cli.Workspace.ProjectMap.paintText(Cli.Workspace.ProjectMap.violet, "‹")
+
+  let next =
+    Cli.Workspace.ProjectMap.paintText(Cli.Workspace.ProjectMap.violet, "›")
+
+  let noPrevious = Cli.UI.Colors.mutedText("‹")
+  let noNext = Cli.UI.Colors.mutedText("›")
+  let arrows(at: Int64, count: Int64): String =
+    Cli.Workspace.ProjectMap.headerArrows(at, count)
+
+  Test.all(
+    [ arrows(0, 3) |> Test.equal("  " + noPrevious + "  " + next + "  ")
+      arrows(1, 3) |> Test.equal("  " + previous + "  " + next + "  ")
+      arrows(2, 3) |> Test.equal("  " + previous + "  " + noNext + "  ")
+      arrows(0, 1) |> Test.equal("  " + noPrevious + "  " + noNext + "  ")
+      arrows(0, 0) |> Test.equal(arrows(0, 1)) ])
+
+
+test projectMapNavigation =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let item = Cli.Workspace.panelReference([ "Me", "Shop" ], "checkout", "fn")
+  let other = Cli.Workspace.panelReference([ "Me", "Other" ], "helper", "fn")
+  let graph =
+    Cli.Workspace.ProjectMap.buildGraph([ item, other ], [ (item, other) ])
+
+  let view =
+    Cli.Workspace.ProjectMap.initialView(
+      Cli.Workspace.ProjectMap.Scope.ProjectCode,
+      Ok(graph))
+
+  let opened =
+    Cli.Workspace.browserOpened(
+      start,
+      Cli.Workspace.BrowserSection.ProjectMap(view))
+
+  let picker =
+    Cli.Workspace.ProjectMap.chooseModule(
+      start,
+      Cli.Workspace.browserPage(
+        start,
+        Cli.Workspace.BrowserSection.ProjectMap(view)))
+
+  let choose = mapKeyPress(picker, Cli.Stdin.Key.Key.DownArrow, None)
+  let chosen = mapKeyPress(choose, Cli.Stdin.Key.Key.Enter, None)
+  let clicked =
+    clickText(picker, Cli.Tui.Size { width = 80, height = 24 }, "Me.Shop", 2)
+
+  let missing = mapKeyPress(picker, Cli.Stdin.Key.Key.Z, Some("z"))
+  let search = mapKeyPress(opened, Cli.Stdin.Key.Key.A, Some("/"))
+  let typed = mapKeyPress(search, Cli.Stdin.Key.Key.S, Some("s"))
+  let selected = mapKeyPress(typed, Cli.Stdin.Key.Key.Enter, None)
+  let contents = mapKeyPress(selected, Cli.Stdin.Key.Key.Enter, None)
+  let filtered = mapKeyPress(contents, Cli.Stdin.Key.Key.C, Some("c"))
+  let members = mapKeyPress(filtered, Cli.Stdin.Key.Key.Enter, None)
+  let returned = mapKeyPress(members, Cli.Stdin.Key.Key.Escape, None)
+  let restored = mapKeyPress(returned, Cli.Stdin.Key.Key.Escape, None)
+  let empty = mapKeyPress(contents, Cli.Stdin.Key.Key.Z, Some("z"))
+  let text(s: Cli.Workspace.State, width: Int64): String =
+    plainRows(s, Cli.Tui.Size { width = width, height = 26 })
+    |> String.join("\n")
+
+  Test.all(
+    [ String.contains(text(picker, 80), "Choose a module") |> Test.equal(true)
+
+      (mapKeyPress(picker, Cli.Stdin.Key.Key.Escape, None)).workspace.browser
+      |> Test.equal(None)
+
+      String.contains(
+        text(mapKeyPress(missing, Cli.Stdin.Key.Key.Enter, None), 80),
+        "No matching modules")
+      |> Test.equal(true)
+
+      text(chosen, 110) |> Test.equal(text(selected, 110))
+
+      text(clicked, 80) |> Test.equal(text(chosen, 80))
+
+      text(mapKeyPress(selected, Cli.Stdin.Key.Key.A, Some("[")), 110)
+      |> Test.equal(text(opened, 110))
+
+      String.contains(text(opened, 110), "Me.Shop → Me.Other")
+      |> Test.equal(true)
+
+      String.contains(text(contents, 62), "Module contents") |> Test.equal(true)
+
+      String.contains(text(contents, 62), "checkout") |> Test.equal(true)
+
+      String.contains(text(contents, 110), "helper") |> Test.equal(false)
+
+      String.contains(
+        text(mapKeyPress(empty, Cli.Stdin.Key.Key.Enter, None), 62),
+        "No matching declarations")
+      |> Test.equal(true)
+
+      text(returned, 110) |> Test.equal(text(filtered, 110))
+
+      text(
+        clickText(
+          contents,
+          Cli.Tui.Size { width = 80, height = 24 },
+          "checkout",
+          2),
+        80)
+      |> Test.equal(text(members, 80))
+
+      String.contains(text(members, 62), "Me.Shop.checkout") |> Test.equal(true)
+
+      String.contains(text(members, 110), "Me.Other.helper") |> Test.equal(true)
+
+      text(restored, 110) |> Test.equal(text(selected, 110))
+
+      (mapKeyPress(restored, Cli.Stdin.Key.Key.Escape, None)).workspace.browser
+      |> Test.equal(None)
+
+      Cli.Workspace.paletteMatches(start, "project map")
+      |> List.head
+      |> Option.map(fun row -> row.label)
+      |> Test.equal(Some("project map")) ])
+
+
+test projectMapContents =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let item(name: String, kind: String): Cli.Workspace.Reference =
+    Cli.Workspace.panelReference([ "Me", "Library" ], name, kind)
+
+  let fns =
+    List.range(1, 24) |> List.map(fun i -> item("lookup" + display(i), "fn"))
+
+  let graph =
+    Cli.Workspace.ProjectMap.buildGraph(
+      [ item("__helper", "fn"), item("Entry", "type"), ...fns ],
+      [])
+
+  let view =
+    Cli.Workspace.ProjectMap.initialView(
+      Cli.Workspace.ProjectMap.Scope.ProjectCode,
+      Ok(graph))
+
+  let opened =
+    Cli.Workspace.browserOpened(
+      state,
+      Cli.Workspace.BrowserSection.ProjectMap(view))
+
+  let contents = mapKeyPress(opened, Cli.Stdin.Key.Key.Enter, None)
+  let size = Cli.Tui.Size { width = 90, height = 24 }
+  let text(s: Cli.Workspace.State): String =
+    plainRows(s, size)
+    |> String.join(
+      "
+")
+
+  let clicked = clickText(contents, size, "__helper", 2)
+  let back = mapKeyPress(clicked, Cli.Stdin.Key.Key.Escape, None)
+  let runs = mapKeyPress(opened, Cli.Stdin.Key.Key.A, Some("3"))
+  let narrow =
+    plainRows(contents, Cli.Tui.Size { width = 60, height = 20 })
+    |> String.join(
+      "
+")
+
+  Test.all(
+    [ String.contains(text(contents), "Me.Library.Entry") |> Test.equal(true)
+      String.contains(narrow, "PgUp / PgDn") |> Test.equal(true)
+      String.contains(text(clicked), "Me.Library.__helper") |> Test.equal(true)
+      String.contains(text(back), "26 of 26 items") |> Test.equal(true)
+      String.contains(text(back), "Me.Library.__helper") |> Test.equal(true)
+      String.contains(text(runs), "25 items") |> Test.equal(true)
+      String.contains(text(runs), "Entry") |> Test.equal(false)
+      String.contains(text(runs), "view runs") |> Test.equal(true) ])
+
+
+/// A fresh checkout may contain only Darklang packages. Check that the map can still
+/// find declarations, their callers and their dependencies.
+test projectMapDarklangOnly =
+  let branch = SCM.Branch.mainBranchId
+  let sources =
+    SCM.PackageOps.liveReferenceSources(branch)
+    |> List.filter(fun((loc, _)) -> loc.owner == "Darklang")
+
+  let graph =
+    Cli.Workspace.ProjectMap.fromSources(
+      branch,
+      Cli.Workspace.ProjectMap.Scope.ProjectCode,
+      sources)
+    |> Builtin.unwrap
+
+  let grep = Cli.Workspace.moduleRef([ "Darklang", "Cli", "Packages", "Grep" ])
+  let ops = Cli.Workspace.moduleRef([ "Darklang", "SCM", "PackageOps" ])
+  let item =
+    Cli.Workspace.panelReference(
+      [ "Darklang", "Cli", "Packages", "Grep" ],
+      "itemsUnder",
+      "fn")
+
+  let selected =
+    Cli.Workspace.ProjectMap.neighborhood(branch, graph, grep) |> Builtin.unwrap
+
+  let detail =
+    Cli.Workspace.ProjectMap.neighborhood(branch, graph, item) |> Builtin.unwrap
+
+  let boolModule = Cli.Workspace.moduleRef([ "Darklang", "Stdlib", "Bool" ])
+  let stdlib = Cli.Workspace.moduleRef([ "Darklang", "Stdlib" ])
+  let loaded =
+    Cli.Workspace.ProjectMap.neighborhood(branch, graph, boolModule)
+    |> Builtin.unwrap
+
+  let reverse =
+    Cli.Workspace.ProjectMap.neighborhood(branch, graph, ops) |> Builtin.unwrap
+
+  let fromGrep =
+    Cli.Workspace.ProjectMap.resolveLinks(branch, reverse, (grep, ops))
+    |> Builtin.unwrap
+
+  let point = Cli.Workspace.ProjectMap.rootPoint(stdlib)
+  let link = { point with ancestors = [ boolModule ], depth = 1 }
+  Test.all(
+    [ List.contains(
+        Cli.Workspace.ProjectMap.neighborsOf(graph.submodules, stdlib),
+        boolModule)
+      |> Test.equal(true)
+
+      List.isEmpty(fromGrep) |> Test.equal(false)
+
+      Ok(fromGrep)
+      |> Test.equal(
+        Cli.Workspace.ProjectMap.resolveLinks(branch, selected, (grep, ops)))
+
+      Cli.Workspace.ProjectMap.edgeText(loaded, link, boolModule)
+      |> Test.equal("Bool implements Darklang.Stdlib.Display")
+
+      Cli.Workspace.ProjectMap.linkedItem(loaded, link)
+      |> Test.equal(
+        Some(
+          Cli.Workspace.panelReference(
+            [ "Darklang", "Stdlib" ],
+            "Display",
+            "trait")))
+
+      List.contains(
+        Cli.Workspace.ProjectMap.neighborsOf(graph.members, grep),
+        item)
+      |> Test.equal(true)
+
+      List.contains(
+        Cli.Workspace.ProjectMap.neighborsOf(selected.uses, grep),
+        ops)
+      |> Test.equal(true)
+
+      List.contains(
+        Cli.Workspace.ProjectMap.neighborsOf(selected.uses, grep),
+        grep)
+      |> Test.equal(false)
+
+      List.any(
+        Cli.Workspace.ProjectMap.neighborsOf(detail.usedBy, item),
+        fun r -> r.name == "searchOwn")
+      |> Test.equal(true) ])

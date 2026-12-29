@@ -1,0 +1,163 @@
+/// Choose a declaration to explore its dependencies or a function to see its runs.
+module Darklang.Cli.Workspace.ProjectMap
+
+type ContentsGrid =
+  { columns: Int64
+    width: Int64
+    rows: Int64
+    first: Int64 }
+
+
+/// Fill each column from top to bottom and keep the selection visible after a resize.
+let contentsGrid(page: BrowserPage, region: Cli.UI.Layout.Region): ContentsGrid =
+  let count = List.length(page.matches)
+  let height = max(1, region.rows - 6)
+  let columns = clamp(divideOrZero(count + height - 1, height), 1, clamp(region.cols / 38, 1, 3))
+  let rows = clamp(divideOrZero(count + columns - 1, columns), 1, height)
+  let capacity = columns * rows
+  ContentsGrid
+    { columns = columns
+      width = max(1, divideOrZero(region.cols, columns))
+      rows = rows
+      first = divideOrZero(page.at, capacity) * capacity }
+
+
+let contentsHints(page: BrowserPage, view: View): String =
+  let action =
+    match view.level, List.getAt(page.matches, page.at) with
+    | Contents(_, Runs), _ -> "view runs"
+    | _, Some(item) when item.isModule -> "open map"
+    | _ -> "view dependencies"
+
+  Frame.formatHints([ ("↑↓←→", "select"), ("Enter", action), ("Esc", "back") ])
+
+
+let renderContents(
+  page: BrowserPage,
+  view: View,
+  region: Cli.UI.Layout.Region)
+  : List<Cli.UI.Layout.Span> =
+  let grid = contentsGrid(page, region)
+  let field = Option.withDefault(page.query, Cli.UI.TextField.empty)
+  let count = List.length(page.matches)
+  let (heading, empty) =
+    match view.level with
+    | Contents(_, Runs) -> ("Choose a function to see its runs", "No functions in this module")
+    | _ -> ("Module contents", "No declarations in this module")
+
+  let title = paintText(cardShade, "  ‹ Back  ") + Cli.UI.Colors.boldText("    " + heading)
+  let stats =
+    if count == 0 then
+      "0 items"
+    else
+      display(page.at + 1) + " of " + Text.plural(count, "item")
+
+  let search =
+    paintText(violet, "  /  ")
+    + Cli.UI.TextField.renderInline(field, max(1, region.cols - 7))
+    + (if field.text == "" then dim(" Type to filter by name or kind") else "")
+
+  let cell(index: Int64): String =
+    match List.getAt(page.matches, index) with
+    | None -> withShade(backgroundShade, "", grid.width)
+    | Some(item) ->
+      let selected = index == page.at
+      let marker = if selected then paintText(violet, "  ▶ ") else "    "
+      let color =
+        match item.kind with
+        | "module" -> violet
+        | "fn" -> sky
+        | "type" -> mint
+        | _ -> gold
+
+      let kind = paintText(color, Text.padEndToWidth(item.kind, 7))
+      let name = (selectedRef(item)).name
+      let line = marker + kind + (if selected then Cli.UI.Colors.boldText(name) else name)
+      withShade((if selected then focusShade else backgroundShade), line, grid.width)
+
+  let results =
+    if count == 0 then
+      [ dim("  " + (if List.isEmpty(page.rows) then empty else "No matching declarations")) ]
+    else
+      let columns = List.checkedRange(0, grid.columns - 1) |> Result.withDefault([])
+      List.checkedRange(0, grid.rows - 1)
+      |> Result.withDefault([])
+      |> List.map(fun row ->
+        columns
+        |> List.map(fun col -> cell(grid.first + col * grid.rows + row))
+        |> String.join(""))
+
+  let detail =
+    match List.getAt(page.matches, page.at) with
+    | None -> ""
+    | Some(item) -> dim("  " + item.name)
+
+  let capacity = grid.rows * grid.columns
+  let paging =
+    if count > capacity then
+      dim(
+        "  PgUp / PgDn   "
+        + display(grid.first + 1)
+        + "–"
+        + display(min(count, grid.first + capacity)))
+    else
+      ""
+
+  let header =
+    [ alignEnds(region.cols - 2, title, dim(stats))
+      ""
+      withShade(cardShade, search, region.cols)
+      "" ]
+
+  let footer = alignEnds(region.cols - 2, detail, paging)
+  shadedBlock(region, backgroundShade, List.flatten([ header, results, [ "", footer ] ]))
+
+
+let contentsOpen(state: State, page: BrowserPage, view: View, index: Int64): State =
+  match List.getAt(page.matches, index) with
+  | Some(row) -> openRow(state, page, view, row)
+  | None -> state
+
+
+/// Let the browser handle typing and the up and down arrows.
+let contentsKey(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  key: Cli.Stdin.Key.Key,
+  ch: Option<String>)
+  : Option<State> =
+  match key, ch with
+  | Escape, _ -> Some(goBack(state, view))
+  | Enter, _ -> Some(contentsOpen(state, page, view, page.at))
+  | _, Some("/") -> Some(state)
+  | (LeftArrow, _) | (RightArrow, _) when browserNeedle(page.query) != "" -> None
+  | (LeftArrow, _) | (RightArrow, _) | (PageUp, _) | (PageDown, _) ->
+    let (w, h) = Terminal.getSize()
+    let grid = contentsGrid(page, screenRegion(Cli.Tui.Size { width = w, height = h }))
+    let by =
+      match key with
+      | LeftArrow -> if page.at >= grid.rows then 0 - grid.rows else 0
+      | RightArrow -> if page.at + grid.rows < List.length(page.matches) then grid.rows else 0
+      | PageUp -> 0 - grid.rows * grid.columns
+      | _ -> grid.rows * grid.columns
+
+    Some(browserPicked(state, page, page.at + by))
+  | _ -> None
+
+
+let contentsMouse(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  ev: Cli.Stdin.Mouse.Event,
+  by: Int64,
+  region: Cli.UI.Layout.Region)
+  : State =
+  let grid = contentsGrid(page, region)
+  match ev.button, cellIn(region, ev) with
+  | (WheelUp, _) | (WheelDown, _) -> browserPicked(state, page, page.at + by)
+  | Left, Some((0, x)) when x < 10 -> goBack(state, view)
+  | Left, Some((y, x)) when y >= 4 && y < grid.rows + 4 && x < grid.columns * grid.width ->
+    contentsOpen(state, page, view, grid.first + divideOrZero(x, grid.width) * grid.rows + y - 4)
+  | _ -> state

@@ -1,0 +1,447 @@
+/// Cards and connections on the project canvas.
+module Darklang.Cli.Workspace.ProjectMap
+
+let pointTone(p: Point): String =
+  if p.depth == 0 then
+    violet
+  else if isInside(p) then
+    moduleTone
+  else if p.depth < 0 then
+    sky
+  else if p.leaf then
+    gold
+  else
+    mint
+
+
+let pointGlyph(p: Point): String =
+  if p.ref.kind == "fn" then
+    "ƒ"
+  else if p.ref.kind != "module" then
+    "◇"
+  else if p.depth == 0 then
+    "◈"
+  else if p.depth < 0 then
+    "▣"
+  else if p.leaf then
+    "◆"
+  else
+    "◫"
+
+
+let pointMark(p: Point): String =
+  if List.contains(p.ancestors, p.ref) then
+    "↩"
+  else if p.leaf then
+    " "
+  else if p.expanded then
+    "⊖"
+  else
+    "⊕"
+
+
+let pointLabel(ref: Reference, width: Int64): String =
+  let full = refName(ref)
+  if String.displayWidth(full) <= width then
+    full
+  else
+    Cli.Tui.Text.clipMarked("…" + ref.name, width)
+
+
+/// Cards with the same parent share a vertical line. Arrows point to dependencies.
+let wires(
+  area: Cli.UI.Layout.Region,
+  boxes: List<Box>,
+  relations: Option<Relations>)
+  : List<Cli.UI.Layout.Span> =
+  let line(
+    y: Int64,
+    start: Int64,
+    stop: Int64,
+    tone: String,
+    endMark: String)
+    : List<Cli.UI.Layout.Span> =
+    let x = max(0, start)
+    let endX = min(area.cols, stop)
+    if x >= endX then
+      []
+    else
+      let tip = if stop <= area.cols then endMark else "─"
+      Cli.UI.Layout.at(area, y, x, paintText(tone, repeatCells("─", endX - x - 1) + tip))
+
+  let contents = List.any(boxes, fun b -> isInside(b.point))
+  boxes
+  |> List.filterMap(fun b ->
+    b.parent
+    |> Option.map(fun((px, py)) ->
+      if b.point.depth < 0 then
+        (px, py, b.point.depth, b.x + b.width, b.y, b)
+      else
+        (px + b.width, py, b.point.depth, b.x, b.y, b)))
+  |> List.filter(fun((x, _, depth, child, _, _)) ->
+    if depth < 0 then child + 2 < x else x + 2 < child)
+  |> List.groupBy(fun((x, y, depth, _, _, _)) -> (x, y, depth))
+  |> listFlatMap(fun(((px, py, depth), children)) ->
+    let incoming = depth < 0
+    let tone =
+      if List.any(children, fun((_, _, _, _, _, b)) -> b.inSelectedModule) then
+        violet
+      else if Option.isSome(relations) then
+        ruleTone
+      else if incoming && contents then
+        moduleEdge
+      else if incoming then
+        sky
+      else
+        mint
+
+    let ends = List.map(children, fun((_, _, _, x, _, _)) -> x)
+    let nearest = if incoming then List.max(ends) else List.min(ends)
+    let joint = (px + Option.withDefault(nearest, px)) / 2
+    let ys = List.map(children, fun((_, _, _, _, y, _)) -> y)
+    let top = min(py, List.min(ys) |> Option.withDefault(py))
+    let bottom = max(py, List.max(ys) |> Option.withDefault(py))
+    let selected =
+      children
+      |> List.findFirst(fun((_, _, _, _, _, b)) -> b.onPath)
+      |> Option.map(fun((_, _, _, _, y, _)) -> y)
+
+    // Use color for the selected path. Bold lines can leave gaps between terminal cells.
+    let highlight(y: Int64): String =
+      match selected with
+      | Some(target) when y >= min(py, target) && y <= max(py, target) -> violet
+      | _ -> tone
+
+    let parent =
+      if incoming then
+        line(py, joint + 1, px, highlight(py), if contents then "─" else "▶")
+      else
+        line(py, px, joint, highlight(py), "─")
+
+    let branches =
+      children
+      |> listFlatMap(fun((_, _, _, x, y, b)) ->
+        let ink = if b.onPath then highlight(y) else tone
+        if incoming then
+          line(y, x, joint, ink, "─")
+        else
+          line(y, joint + 1, x, ink, "▶"))
+
+    let spine =
+      List.checkedRange(max(0, top), min(area.rows - 1, bottom))
+      |> Result.withDefault([])
+      |> listFlatMap(fun y ->
+        let child = List.contains(ys, y)
+        let left = if incoming then child else y == py
+        let right = if incoming then y == py else child
+        let glyph =
+          match left, right, y == top, y == bottom with
+          | true, true, true, true -> "─"
+          | true, true, true, _ -> "┬"
+          | true, true, _, true -> "┴"
+          | true, true, _, _ -> "┼"
+          | true, _, true, _ -> "╮"
+          | true, _, _, true -> "╯"
+          | true, _, _, _ -> "┤"
+          | _, true, true, _ -> "╭"
+          | _, true, _, true -> "╰"
+          | _, true, _, _ -> "├"
+          | _ -> "│"
+
+        Cli.UI.Layout.at(area, y, joint, paintText(highlight(y), glyph)))
+
+    List.flatten([ parent, spine, branches ]))
+
+
+/// Count top-level modules separately so the first number matches the Modules column.
+let projectModules(graph: Graph, width: Option<Int64>): String =
+  let top = List.length(neighborsOf(graph.submodules, moduleRef([])))
+  let nested = moduleCount(graph) - top
+  let modules = Text.plural(top, "module")
+  let full =
+    if nested == 0 then
+      modules
+    else
+      modules + " · " + Text.plural(nested, "submodule")
+
+  match width with
+  | Some(room) when String.displayWidth(full) > room ->
+    let mods = Text.plural(top, "mod")
+    let short = mods + " · " + Text.plural(nested, "sub")
+    if nested > 0 && String.displayWidth(short) <= room then
+      short
+    else if String.displayWidth(modules) <= room then
+      modules
+    else
+      mods
+  | _ -> full
+
+
+let projectItems(graph: Graph): String =
+  let items = Dict.fold(graph.members, 0, fun(n, _, rows) -> n + List.length(rows))
+  Text.plural(items, "item")
+
+
+let subtitle(graph: Graph, ref: Reference): String =
+  if ref.kind == "project" then
+    projectModules(graph, None) + " · " + projectItems(graph)
+  else if ref.kind != "module" then
+    let parent = List.last(ref.modules) |> Option.withDefault("")
+    ref.kind + " · " + parent
+  else
+    moduleSummary(graph, ref)
+
+
+/// Show how many declarations on this card connect to its parent.
+let cardDetail(graph: Graph, p: Point): String =
+  let count = List.length(linkedItems(graph, p))
+  if count == 0 then
+    subtitle(graph, p.ref)
+  else if p.depth < 0 then
+    Text.plural(count, "caller")
+  else
+    Text.plural(count, "item") + " used"
+
+
+let edgeText(graph: Graph, p: Point, parent: Reference): String =
+  let (source, target) = if p.depth < 0 then (p.ref, parent) else (parent, p.ref)
+  let modules = refName(source) + " → " + refName(target)
+  match connectionFor(graph, p) with
+  | Some(Links([(a, b)])) when a.kind == "impl" && b.kind == "trait" ->
+    (moduleRef(a.modules)).name + " implements " + refName(b)
+  | Some(Links([(a, b)])) when a.kind == "impl" && b.kind == "fn" ->
+    "impl " + a.name + " uses " + refName(b)
+  | Some(Links([(a, b)])) -> refName(a) + " → " + refName(b)
+  | Some(Links(pairs)) -> modules + "   ·   " + Text.plural(List.length(pairs), "link")
+  | Some(Callers(items)) -> modules + "   ·   " + Text.plural(List.length(items), "caller")
+  | None -> modules
+
+
+/// Prefer a word boundary when a camelCase name needs the card's second line.
+let nameLines(title: String, room: Int64): (String * String) =
+  let prefix = Cli.Tui.Text.clipToWidth(title, room)
+  let size = String.length(prefix)
+  let split =
+    String.first(title, size + 1)
+    |> String.toList
+    |> List.reverse
+    |> List.findFirstIndex(Char.isUppercase)
+    |> Option.map(fun i -> size - i)
+    |> Option.withDefault(size)
+
+  let suffix = String.dropFirst(title, split)
+  if split > 0 && String.displayWidth(suffix) <= room then
+    (String.first(title, split), suffix)
+  else
+    (prefix, Cli.Tui.Text.clipMarked(String.dropFirst(title, size), room))
+
+
+let boxSpans(
+  graph: Graph,
+  area: Cli.UI.Layout.Region,
+  diagram: Diagram,
+  relations: Option<Relations>,
+  b: Box)
+  : List<Cli.UI.Layout.Span> =
+  let p = b.point
+  let hot = b.index == diagram.cursor
+  let selectedModule = hot && p.ref.kind == "module"
+  let (incoming, outgoing) = matchCounts(relations, p.ref)
+  let matched = incoming > 0 || outgoing > 0
+  let faded = Option.isSome(relations) && !matched && !b.onPath
+  let tone =
+    if selectedModule then
+      Cli.UI.Colors.brightWhite
+    else if hot || b.inSelectedModule then
+      violet
+    else if incoming > 0 then
+      sky
+    else if outgoing > 0 then
+      Cli.UI.Colors.changeNew
+    else if faded then
+      muted
+    else
+      pointTone(p)
+
+  let paintName(text: String): String =
+    if faded then
+      dim(text)
+    else if matched && !hot then
+      paintText(tone + Cli.UI.Colors.bold, text)
+    else
+      Cli.UI.Colors.boldText(text)
+
+  let fill =
+    if selectedModule then
+      Cli.UI.Colors.purpleBg + Cli.UI.Colors.brightWhite
+    else if b.inSelectedModule then
+      violetBg
+    else if hot then
+      focusShade
+    else if faded then
+      backgroundShade
+    else
+      cardShade
+
+  let outline =
+    if hot then
+      tone
+    else if b.onPath || b.inSelectedModule then
+      violetEdge
+    else if isInside(p) then
+      moduleEdge
+    else if p.depth < 0 then
+      skyEdge
+    else if p.leaf then
+      goldEdge
+    else
+      mintEdge
+
+  let edge = repeatCells("─", b.width - 2)
+  let overview = isOverview(diagram)
+  let title =
+    if overview && p.depth == 1 then
+      let full = refName(p.ref)
+      if String.startsWith(full, "Darklang.Stdlib.") && (p.leaf || b.width < 26) then
+        String.dropFirst(full, 16)
+      else if String.startsWith(full, "Darklang.Stdlib") then
+        String.dropFirst(full, 9)
+      else
+        full
+    else
+      p.ref.name
+
+  let mark =
+    if p.leaf && !List.contains(p.ancestors, p.ref) then
+      if b.height < 4 then " " else paintText(outline, "│")
+    else
+      paintText(tone + Cli.UI.Colors.bold, pointMark(p))
+
+  let available = b.width - (if b.height < 4 then 5 else 6)
+  let snug =
+    diagram.zoom == -2 && b.height == 1
+    || String.displayWidth(title) == available + 1 && !(overview && b.height == 1)
+
+  let room = if snug then available + 1 else available
+
+  let (name, rest) =
+    if
+      b.height > 1 && !(overview && p.ref.kind == "module") && String.displayWidth(title) > room
+    then
+      nameLines(title, room)
+    else
+      (Cli.Tui.Text.clipMarked(title, room), "")
+
+  let items =
+    if p.ref.kind == "project" && b.height > 1 && rest == "" then
+      projectItems(graph)
+    else
+      ""
+
+  let label =
+    if items != "" && String.displayWidth(name + " " + items) <= room then
+      alignEnds(room, Cli.UI.Colors.boldText(name), dim(items))
+    else
+      paintName(Cli.Tui.Text.fitToWidth(name, room))
+
+  let symbol =
+    if hot then
+      "▶"
+    else if p.leaf && matched then
+      if incoming > 0 && outgoing > 0 then
+        "↔"
+      else if incoming > 0 then
+        "←"
+      else
+        "→"
+    else if p.depth == 0 then
+      "◈"
+    else
+      pointGlyph(p)
+
+  let icon = paintText(tone, (if snug then "" else " ") + symbol + " ")
+  let main = icon + label + " " + mark
+  let paint(row: Int64, label: String): List<Cli.UI.Layout.Span> =
+    let line =
+      if b.x < 0 then
+        String.dropFirst(Cli.Tui.Text.stripSgr(label), 0 - b.x)
+      else
+        label
+
+    let col = max(0, b.x)
+    let width = min(b.width + min(0, b.x), area.cols - col)
+    Cli.UI.Layout.at(area, row, col, withShade(fill, line, width))
+
+  if b.height == 1 && overview then
+    let gap = b.width - Cli.Tui.Text.styledWidth(icon) - 2
+    let label =
+      if p.ref.kind == "module" then
+        // On the left, count immediate children. On the right, count the items the project uses.
+        let count =
+          if p.depth > 0 then
+            List.length(linkedItems(graph, p))
+          else
+            List.length(contentsOf(graph, p.ref))
+
+        let note =
+          if matched then
+            matchBadge(incoming, outgoing)
+          else if selectedModule then
+            display(count)
+          else
+            dim(display(count))
+
+        let room = max(1, gap - Cli.Tui.Text.styledWidth(note) - 1)
+        let name = if p.depth > 0 && String.displayWidth(title) > room then p.ref.name else title
+        let short = Cli.Tui.Text.clipMarked(name, room)
+        alignEnds(gap, paintName(short), note)
+      else if p.depth == 1 && p.leaf && String.displayWidth(title) > gap then
+        let short = (moduleRef(p.ref.modules)).name + "." + p.ref.name
+        let name = if String.displayWidth(short) <= gap then short else p.ref.name
+        Cli.Tui.Text.fitToWidth(Cli.Tui.Text.clipMarked(paintName(name), gap), gap)
+      else if gap > String.displayWidth(title + p.ref.kind) then
+        alignEnds(gap, paintName(title), dim(p.ref.kind))
+      else
+        Cli.Tui.Text.fitToWidth(Cli.Tui.Text.clipMarked(paintName(title), gap), gap)
+
+    paint(b.y, icon + label + " " + mark)
+  else if b.height == 1 then
+    paint(b.y, main)
+  else
+    let indent = if snug then "  " else "   "
+
+    let detail =
+      if matched && p.ref.kind == "module" then
+        matchBadge(incoming, outgoing)
+      else if overview && p.ref.kind == "module" then
+        dim(Cli.Tui.Text.clipMarked(cardDetail(graph, p), room))
+      else if rest != "" then
+        Cli.UI.Colors.boldText(rest)
+      else if p.ref.kind == "project" then
+        let width = b.width - 4
+        dim(Cli.Tui.Text.clipMarked(projectModules(graph, Some(width)), width))
+      else if Dict.containsKey(graph.submodules, p.ref) then
+        let count = List.length(neighborsOf(graph.submodules, p.ref))
+        let label = if room < 15 then Text.plural(count, "sub") else Text.plural(count, "submodule")
+        let icon = if hot && Option.isSome(diagram.submoduleAt) then "▾ " else "▸ "
+        paintText(violet, Cli.Tui.Text.clipMarked(icon + label, room))
+      else
+        dim(Cli.Tui.Text.clipMarked(cardDetail(graph, p), room))
+
+    let second =
+      if selectedModule then
+        indent + Cli.Tui.Text.stripSgr(detail)
+      else if p.ref.kind == "project" && rest == "" && Cli.Tui.Text.styledWidth(detail) > room then
+        " " + detail
+      else
+        indent + detail
+
+    if b.height == 2 then
+      List.concat(paint(b.y, main), paint(b.y + 1, second))
+    else
+      let rim = paintText(outline, "│")
+      List.flatten(
+        [ paint(b.y - 1, paintText(outline, "╭" + edge + "╮"))
+          paint(b.y, rim + main)
+          paint(b.y + 1, rim + Cli.Tui.Text.fitToWidth(second, b.width - 2) + rim)
+          paint(b.y + 2, paintText(outline, "╰" + edge + "╯")) ])

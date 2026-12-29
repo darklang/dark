@@ -1,0 +1,153 @@
+/// Project scope, navigation history and the visible diagram.
+module Darklang.Cli.Workspace.ProjectMap
+
+type Scope =
+  | ProjectCode
+  | AllPackages
+  | Owner(String)
+
+
+type Destination =
+  | Dependencies
+  | Runs
+
+
+type Level =
+  | Project
+  | Contents(Reference, Destination)
+  | Members(Reference)
+  | Executions(Reference)
+
+
+type Mode =
+  | Canvas
+  | Tree
+
+
+/// The path identifies one occurrence of a declaration that may appear in several branches.
+/// Negative depths are callers or project contents. Positive depths are dependencies.
+type Point =
+  { ref: Reference
+    depth: Int64
+    ancestors: List<Reference>
+    guide: String
+    last: Bool
+    expanded: Bool
+    leaf: Bool
+    dx: Int64
+    dy: Int64 }
+
+
+/// A reverse lookup gives us the callers. We can look up their targets when the link opens.
+type Connection =
+  | Callers(List<Reference>)
+  | Links(List<(Reference * Reference)>)
+
+
+type LinkList =
+  { rows: List<(Reference * Reference)>
+    at: Int64 }
+
+
+type Definition =
+  { lines: List<String>
+    scroll: Int64 }
+
+
+type Diagram =
+  { points: List<Point>
+
+    cursor: Int64
+
+    links: Option<LinkList>
+
+    definition: Option<Definition>
+
+    /// The submodule list has its own selection.
+    submoduleAt: Option<Int64>
+
+    /// Remember the path on each side from the root down. Row numbers change as branches fold.
+    callerPath: List<Reference>
+
+    dependencyPath: List<Reference>
+
+    zoom: Int64
+
+    panX: Int64
+
+    panY: Int64
+
+    drag: Option<(Int64 * Int64 * Option<Int64>)>
+
+    message: String }
+
+
+type Position =
+  { level: Level
+    selected: BodyItem
+    query: Option<Cli.UI.TextField.State>
+    diagram: Diagram }
+
+
+/// Both dependency indexes include modules and declarations. The kind distinguishes a type
+/// from a module with the same name.
+type Graph =
+  { members: Dict<Reference, List<Reference>>
+
+    /// Direct submodules, including those with no declarations of their own.
+    submodules: Dict<Reference, List<Reference>>
+
+    /// Keep the source references here when loading dependencies on demand.
+    sources: Dict<Reference, List<SCM.PackageOps.ReferenceSource>>
+
+    /// The caller comes first in each pair, followed by the module it uses.
+    connections: Dict<(Reference * Reference), Connection>
+
+    uses: Dict<Reference, List<Reference>>
+
+    usedBy: Dict<Reference, List<Reference>> }
+
+
+/// The picker can search other projects without changing the current diagram.
+type Picker =
+  { graph: Graph
+    rows: List<BodyItem> }
+
+
+type View =
+  { scope: Scope
+    picker: Option<Picker>
+    graph: Result<Graph, String>
+    level: Level
+    mode: Mode
+    diagram: Diagram
+    playback: Playback
+    parents: List<Position> }
+
+
+val emptyDiagram =
+  Diagram
+    { points = []
+      cursor = 0
+      links = None
+      definition = None
+      submoduleAt = None
+      callerPath = []
+      dependencyPath = []
+      zoom = 0
+      panX = 0
+      panY = 0
+      drag = None
+      message = "" }
+
+
+let initialView(scope: Scope, graph: Result<Graph, String>): View =
+  View
+    { scope = scope
+      picker = None
+      graph = graph
+      level = Level.Project
+      mode = Mode.Canvas
+      diagram = emptyDiagram
+      playback = emptyPlayback
+      parents = [] }

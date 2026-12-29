@@ -26,6 +26,7 @@ let metadataValueString (v : obj) : string =
 let rec noTracing : RT.Tracing.Tracing =
   { storeFnResult = fun _ _ _ _ -> ()
     storeFrameEntry = fun _ _ _ _ -> ()
+    storeFrameResult = fun _ _ -> ()
     storeExprResult = fun _ _ _ -> ()
     collectExprValues = false
     collectFrames = false
