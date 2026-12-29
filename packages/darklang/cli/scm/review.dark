@@ -366,7 +366,9 @@ let riskOf(item: Item, signature: Signature): (String * List<String>) =
 
   let medium =
     List.flatten(
-      [ if List.contains(own, "raise") then [ "may now raise" ] else []
+      [ if item.typeCheck == "incomplete" then [ "type check incomplete" ] else []
+
+        if List.contains(own, "raise") then [ "may now raise" ] else []
 
         if item.change == "edited" && used > 0 && Bool.not(signatureChanged) then
           [ callers ]
@@ -646,7 +648,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     |> List.map(fun r ->
       (
         LanguageTools.ProgramTypes.hashToString(LanguageTools.ProgramTypes.Reference.hash(r.item)),
-        verdictText(r.verdict)))
+        r))
     |> Dict.fromEntries
 
   let items =
@@ -714,6 +716,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
         else
           Signature.Unchanged
 
+      let check = Dict.get(verdicts, e.hash)
       let item =
         Item
           { name = e.name
@@ -737,12 +740,19 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
               Dict.get(users, e.name)
               |> Option.map(Tuple2.first)
               |> Option.withDefault([])
-            typeCheck = Dict.get(verdicts, e.hash) |> Option.withDefault("checked")
+            typeCheck =
+              check |> Option.map(fun r -> verdictText(r.verdict)) |> Option.withDefault("checked")
             risk = "low"
             reasons = [] }
 
       let (risk, reasons) = riskOf(item, signature)
-      ({ item with risk = risk, reasons = reasons }, relied))
+      let issues =
+        match check with
+        | Some(r) when item.typeCheck != "checked" ->
+          Packages.AtRestCheck.itemIssueLines(branchId, r, [])
+        | _ -> []
+
+      ({ item with risk = risk, reasons = List.concat(reasons, issues) }, relied))
 
   let sources =
     items
@@ -1021,7 +1031,10 @@ let verdict(r: Record): String =
         |> List.map(fun e ->
           "+effect " + e.effect + (if e.grant == "missing" then " not granted" else ""))
 
-        if r.typeCheck == "failed" then [ "type errors" ] else []
+        match r.typeCheck with
+        | "failed" -> [ "type errors" ]
+        | "incomplete" -> [ "type check incomplete" ]
+        | _ -> []
         nonZero(List.length(r.unavailable), "unverified")
         nonZero(high, "high risk")
         nonZero(List.length(r.conflicts), "conflicts") ])
@@ -1214,7 +1227,7 @@ let page(r: Record, fields: Fields): Cli.UI.Node.Node<'msg> =
     listed(r)
     |> List.fold(([], []), fun(acc, (item, folded)) ->
       let (seen, nodes) = acc
-      if item.change == "followed" then
+      if item.change == "followed" && item.risk == "low" then
         (seen, List.append(nodes, itemLine(item)))
       else
         let block = List.concat([ text(""), itemLine(item) ], details(item, folded, seen))

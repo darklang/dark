@@ -461,3 +461,28 @@ test draftOnly = true |> Test.equal(true)""")
       Instance.doesNotSay(out, "draftOnly", "no new draft tests")
       Instance.doesNotSay(out, "Test.equal(false)", "no draft assertion")
       Instance.says(draft, "Test.equal(false)", "draft has its own diff") ]))
+
+
+test incompleteFollowedCheckStaysVisible = Instance.withProcess(fun i ->
+  let path = Instance.home(i) + "/outcomes.dark"
+  let _ =
+    Cli.File.writeAtomic(
+      path,
+      """type Outcome = | Accepted | Unknown
+let decide(outcome: Outcome): String =
+  match outcome with
+  | Accepted -> "done"
+  | Unknown -> "check again"
+test lostReply = decide(Outcome.Unknown) |> Test.equal("check again")""")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Outcomes" ])
+  let _ = Instance.ran(i, [ "commit", "outcomes", "-y" ])
+  let _ = Cli.File.writeAtomic(path, "type Outcome = | Accepted | Unknown | Delayed") |> Builtin.unwrap
+  let _ = Instance.ran(i, [ "import", path, "/Me.Outcomes" ])
+  let (code, out) = Instance.ran(i, [ "review", "--plain" ])
+  Test.all(
+    [ Instance.exitedWith(code, 0, "incomplete is a warning")
+      Instance.says(out, ">\tfn\tMe.Outcomes.decide", "a separate entry for the caller")
+      Instance.says(out, "type check incomplete", "the verdict")
+      Instance.says(out, "missing match case for `Delayed`", "the diagnostic") ]))
