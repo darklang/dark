@@ -393,3 +393,34 @@ test reviewWalkNeedsATerminal = withBranch(fun i ->
         out,
         "`dark review` prints every card at once.",
         "and says what prints") ]))
+
+
+test retiredTestLeavesTheSuite = Instance.withProcess(fun i ->
+  let path = Instance.home(i) + "/tests.dark"
+  let _ =
+    Cli.File.writeAtomic(
+      path,
+      """test boundary = (5000 >= 5000) |> Test.equal(true)
+test other = (1 + 1) |> Test.equal(2)""")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Shop" ])
+  let _ = Instance.ran(i, [ "commit", "tests", "-y" ])
+  let _ = Instance.ran(i, [ "switch", "-c", "retire" ])
+  let _ = Instance.ran(i, [ "delete", "test", "Me.Shop.boundary", "--yes" ])
+  let draft = Instance.said(i, [ "review", "--plain" ])
+  let _ = Instance.ran(i, [ "undeprecate", "Me.Shop.boundary" ])
+  let restored = Instance.said(i, [ "review", "--plain" ])
+  let _ =
+    Instance.ran(
+      i,
+      [ "deprecate", "test", "Me.Shop.boundary", "--replacement", "Me.Shop.other", "--yes" ])
+
+  let _ = Instance.ran(i, [ "commit", "retire", "-y" ])
+  let branch = Instance.said(i, [ "review", "retire", "--plain" ])
+  Test.all(
+    [ Instance.says(draft, "-\ttest\tMe.Shop.boundary", "retired by name")
+      Instance.says(draft, "will no longer run, no replacement declared", "coverage lost")
+      Instance.says(draft, "5000 >= 5000", "the original assertion")
+      Instance.doesNotSay(restored, "test retired", "undo cancels the retirement")
+      Instance.says(branch, "replacement: Me.Shop.other", "the declared replacement") ]))

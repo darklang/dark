@@ -228,6 +228,29 @@ let removedBindings(branchId: Uuid): List<SCM.Conflicts.Binding> =
     Option.isNone(Dict.get(live, SCM.Conflicts.bindingKey(b.owner, b.modules, b.name))))
 
 
+/// `delete` deprecates a test by name and version. Another test with the same code can still run.
+let retiredTests(
+  branchId: Uuid,
+  rows: List<SCM.PackageOps.OpRow>)
+  : List<(SCM.Conflicts.Binding * String)> =
+  rows
+  |> List.filterMap(fun row ->
+    match row.op with
+    | Some(Deprecate(Test(loc), Some(hash), _, _, _)) -> Some((loc, hash))
+    | _ -> None)
+  |> List.unique
+  |> List.filterMap(fun((loc, hash)) ->
+    match SCM.PackageOps.liveBindingFor(branchId, loc) with
+    | Some(b) when b.itemType == "test" && b.hash == LanguageTools.ProgramTypes.hashToString(hash) ->
+      match LanguageTools.PackageManager.currentDeprecation(
+              branchId, loc, hash, LanguageTools.ProgramTypes.ItemKind.Test) with
+      | None -> None
+      | Some((WithReplacement(ref), _)) ->
+        Some((b, "replacement: " + Packages.View.resolveReplacementName(branchId, ref)))
+      | Some(_) -> Some((b, "no replacement declared"))
+    | _ -> None)
+
+
 /// The declaration's header: everything up to the `=` that starts its body, docs left out.
 let header(source: String): String =
   let lines =
@@ -319,6 +342,11 @@ let riskOf(item: Item, signature: Signature): (String * List<String>) =
 
         if item.kind == "test" && item.change == "edited" then
           [ "test changed" ]
+        else
+          []
+
+        if item.kind == "test" && item.change == "removed" then
+          [ "test retired, will no longer run" ]
         else
           []
 
@@ -422,11 +450,19 @@ let draftRecord(branchId: Uuid): Record =
 
 
 let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
+  let rows =
+    match scope with
+    | Branch -> SCM.Branches.ownOpRows(branchId)
+    | Draft -> SCM.PackageOps.draftOpRowsFor(branchId)
+
+  let retired = retiredTests(branchId, rows)
+  let retiredNames = retired |> List.map(fun((b, _)) -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
   // by module, then name, so where dependencies don't decide the order, `diff` and `review` agree
   let entries =
     (match scope with
      | Branch -> SCM.PackageOps.branchDiffEntries(branchId)
      | Draft -> draftEntries(branchId))
+    |> List.filter(fun e -> Bool.not(List.contains(retiredNames, e.name)))
     |> List.sortBy(fun e -> (moduleOf(e.name), e.name))
 
   // Treat a new name as a rename if its hash matches a removed name.
@@ -640,7 +676,9 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     gone
     |> List.filter(fun b ->
       Bool.not(List.contains(renamed, SCM.Conflicts.fqn(b.owner, b.modules, b.name))))
-    |> List.map(fun b ->
+    |> List.map(fun b -> (b, ""))
+    |> List.concat(retired)
+    |> List.map(fun((b, replacement)) ->
       let name = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
       let item =
         Item
@@ -653,7 +691,13 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
             uses = []
             relies = []
             follows = []
-            hunk = []
+            hunk =
+              if b.itemType == "test" then
+                Conflicts.renderItem(branchId, b.itemType, b.hash, b.name)
+                |> String.splitOnNewline
+                |> List.map(fun line -> "- " + line)
+              else
+                []
             newEffects = []
             testNames = []
             tests = []
@@ -663,6 +707,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
             reasons = [] }
 
       let (risk, reasons) = riskOf(item, Signature.Unchanged)
+      let reasons = if replacement == "" then reasons else List.append(reasons, replacement)
       { item with risk = risk, reasons = reasons })
 
   let items = withFollows(List.concat(items, removed))
