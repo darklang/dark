@@ -169,7 +169,7 @@ module InferFromParts =
 
 // A fn named with type args and not called is that fn as a value, specialised to them.
 module TypedFnValues =
-  let twice(f: (List<Int64> * (Int64 -> Int64)) -> List<Int64>): List<Int64> =
+  let twice(f: (List<Int64>, Int64 -> Int64) -> List<Int64>): List<Int64> =
     f(f([ 1, 2 ], fun x -> x + 1), fun x -> x * 10)
 
 
