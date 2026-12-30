@@ -13,6 +13,11 @@ val aiTickMs = 500
 val aiDoneMark = "__DARK_AI_DONE__"
 
 
+val aiFailedMark = "__DARK_AI_FAILED__"
+
+val aiStoppedMark = "__DARK_AI_STOPPED__"
+
+
 /// Sample requests offered one at a time.
 val aiSteps =
   [ "create a branch called try-ai, then add a function Me.Ai.double that doubles a number"
@@ -129,11 +134,15 @@ let aiCommand(agent: AiAgent, dir: String, log: String, session: String): String
     + aiAgentCall(agent, dir, session)
     + "; else echo "
     + q(missing)
-    + "; fi"
+    + "; exit 127; fi"
+
+  let start = "umask 077; "
+  let finish =
+    " || echo " + aiFailedMark + " >> " + q(log) + "; echo " + aiDoneMark + " >> " + q(log)
 
   // Start a separate session so we can stop the agent's process group together.
   "setsid sh -c "
-  + q(run + " > " + q(log) + " 2>&1; echo " + aiDoneMark + " >> " + q(log))
+  + q(start + "(" + run + ") > " + q(log) + " 2>&1" + finish)
   + " </dev/null >/dev/null 2>&1 & echo $! > "
   + q(dir + "/pid")
 
@@ -194,7 +203,11 @@ let aiStopped(): List<String> =
 /// A line that is not one of the agent's events: nothing, or plain text, which shows too since
 /// startup errors arrive outside the JSON stream.
 let aiOther(line: String): List<String> =
-  if String.startsWith(line, "{") || String.trim(line) == "" || line == aiDoneMark then
+  if
+    String.startsWith(line, "{")
+    || String.trim(line) == ""
+    || List.contains([ aiDoneMark, aiFailedMark, aiStoppedMark ], line)
+  then
     []
   else
     [ Cli.UI.Colors.error(Text.oneLineAt(200, line)) ]
@@ -283,6 +296,7 @@ let aiStop(state: State): State =
       "/bin/sh",
       [ "-c", "kill -TERM -$(cat " + Cli.Process.shellQuote(aiDir() + "/pid") + ") 2>/dev/null" ])
 
+  let _ = Cli.File.appendText(tour.ai.log, "\n" + aiStoppedMark + "\n")
   promptLogged(
     { state with tour = { tour with ai = { tour.ai with running = false } } },
     [ Cli.UI.Colors.dimText("Stopped."), "" ])

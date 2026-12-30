@@ -722,6 +722,10 @@ let saveAuthoredWithOutcome(
         let followed = committed.followed
         let ownIssue = committed.ownIssue
         let fullPath = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
+        let activity = Workspace.commandActivity(state)
+        if landed then
+          let change = if isUpdate then Workspace.Change.Edited else Workspace.Change.Added
+          Workspace.reportSaved(activity, state.currentBranchId, [ (location, kind, change) ])
 
         // A save is at most two lines. Line one: what happened, with a check when all is well and a
         // `!` when something no longer type-checks. Line two: who follows, or what broke.
@@ -798,7 +802,7 @@ let saveAuthoredWithOutcome(
             |> Option.map(fun hint -> printLine(Cli.UI.Colors.hint(hint)))
             |> Option.withDefault(())
 
-          let failures = Test.runTouched(state.currentBranchId, [ (location, kind) ])
+          let failures = Test.runTouched(activity, state.currentBranchId, [ (location, kind) ])
           if failures > 0 then
             SaveOutcome.SavedButTestsFailed(fullPath)
           else

@@ -128,6 +128,10 @@ let handleWorkspaceShortcuts(state: State, press: Cli.UI.Widget.KeyPress): Optio
   let ctrl = press.modifiers.ctrl
   let available = free && Bool.not(w.searching)
   match press.key with
+  | F8 when press.modifiers == noModifiers && branchButtonShown(state) ->
+    keyHandled(activityToggled(state))
+  | Escape when agentTabUp(state) && rightHasFocus(state) && branchButtonShown(state) ->
+    keyHandled(activityClosed(state))
   | G when available && ctrl -> keyHandled(settingsOpened(state))
   | _
     when available

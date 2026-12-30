@@ -970,6 +970,1538 @@ test agentLogIsRead =
       |> Test.equal([ "0199a213-81c0-7800-8aa1-bbab2a035a53" ]) ])
 
 
+test workspaceAgentActivity =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let event(pid: Int64, e: Cli.Workspace.CommandEvent): String =
+    Json.serialize(Cli.Workspace.CommandReport { pid = pid, event = e })
+
+  let codex = Cli.Workspace.AiAgent.Codex
+  let first =
+    event(1, Cli.Workspace.CommandEvent.Started("dark fn Me.Ai.double", 100))
+
+  let done = event(1, Cli.Workspace.CommandEvent.Exited(0))
+  let read(lines: List<String>): Cli.Workspace.AgentActivity =
+    Cli.Workspace.activityRead(
+      "test",
+      100000000000,
+      142000,
+      codex,
+      List.append(lines, ""))
+
+  let active = read([ first ])
+  let complete = read([ first, done ])
+  let failed = read([ first, event(1, Cli.Workspace.CommandEvent.Exited(1)) ])
+  let claude =
+    Cli.Workspace.activityRead(
+      "test",
+      100000000000,
+      142000,
+      Cli.Workspace.AiAgent.Claude,
+      [ first, done, "" ])
+
+  let rows(run: Cli.Workspace.AgentActivity): List<String> =
+    Cli.Workspace.activityLines(run) |> List.map(Cli.Tui.Text.stripSgr)
+
+  let log(run: Cli.Workspace.AgentActivity): String =
+    String.join(rows(run), " ")
+
+  let testStart = event(1, Cli.Workspace.CommandEvent.Started("Test Acme", 100))
+  let testing = read([ testStart ])
+  let partial =
+    Cli.Workspace.activityRead("test", 100000000000, 142000, codex, [ first ])
+
+  let unrecognized = read([ "not an event", "{}", "unrelated" ])
+  let other =
+    event(2, Cli.Workspace.CommandEvent.Started("Evaluate expression", 101))
+
+  let counts = event(1, Cli.Workspace.CommandEvent.Tests(7, 0))
+  let result = read([ testStart, other, counts, done ])
+  let secondFailed =
+    read(
+      [ testStart
+        other
+        counts
+        done
+        event(2, Cli.Workspace.CommandEvent.Exited(1)) ])
+
+  let testsFailed =
+    read(
+      [ testStart
+        event(1, Cli.Workspace.CommandEvent.Tests(7, 1))
+        event(1, Cli.Workspace.CommandEvent.Exited(1)) ])
+
+  let draft = Cli.UI.TextField.fromText("1 + ")
+  let opened = Cli.Workspace.showText(start, "hello", "fn", [ "one", "two" ])
+  let state =
+    { opened with
+        activities = [ testing ]
+        prompt = { opened.prompt with field = draft } }
+
+  let press(
+    s: Cli.Workspace.State,
+    key: Cli.Stdin.Key.Key)
+    : Cli.Workspace.State =
+    match Cli.Workspace.handleKey(s, key, Cli.Workspace.noModifiers, None) with
+    | Continue(next) -> next
+    | _ -> s
+
+  let size = Cli.Tui.Size { width = 120, height = 24 }
+  let f8 = Cli.Stdin.Key.Key.F8
+  let tab = press(state, f8)
+  let back = press(tab, Cli.Stdin.Key.Key.Escape)
+  let click = clickText(state, size, "F8 details", 1)
+  let folded = Cli.Workspace.panelFolded(state, Cli.Workspace.Pane.PutAway)
+  let tree = Cli.Workspace.packagesOpened(state)
+  let justDone = { complete with stamp = 142000000000 }
+  let stale = { state with activities = [ { justDone with nowMs = 147000 } ] }
+  let header(s: Cli.Workspace.State): String =
+    List.head(plainRows(s, size)) |> Option.withDefault("")
+
+  let shown(run: Cli.Workspace.AgentActivity): (String * String) =
+    (
+      Tuple2.second(Cli.Workspace.activityStatus(run)),
+      Cli.Workspace.activityTime(run))
+
+  let resumed =
+    read(
+      [ first
+        done
+        event(2, Cli.Workspace.CommandEvent.Started("dark run", 140)) ])
+
+  let next = { testing with nowMs = testing.nowMs + Cli.Workspace.testsTickMs }
+  let spinner(run: Cli.Workspace.AgentActivity): String =
+    Tuple2.first(Cli.Workspace.activityStatus(run)) |> Cli.Tui.Text.stripSgr
+
+  Test.all(
+    [ shown(justDone) |> Test.equal(("Command finished", "42s"))
+
+      shown({ justDone with nowMs = 7400000 })
+      |> Test.equal(("Command finished", "42s"))
+
+      shown(failed) |> Test.equal(("Command failed", "0s"))
+
+      shown(resumed) |> Test.equal(("Running code", "2s"))
+
+      spinner(justDone) |> Test.equal("■")
+
+      spinner(failed) |> Test.equal("✗")
+
+      spinner(testing) != spinner(next) |> Test.equal(true)
+
+      String.contains(header(state), spinner(testing)) |> Test.equal(true)
+
+      String.contains(
+        header({ state with activities = [ justDone ] }),
+        "Codex · Command finished  42s")
+      |> Test.equal(true)
+
+      Cli.Workspace.agentRecent({ justDone with nowMs = 146999 })
+      |> Test.equal(true)
+
+      Cli.Workspace.agentBusy({ state with activities = [ justDone ] })
+      |> Test.equal(false)
+
+      active.agent |> Test.equal(Cli.Workspace.AiAgent.Codex)
+
+      active.phase |> Test.equal(Cli.Workspace.AgentPhase.Working)
+
+      String.contains(log(active), "dark fn Me.Ai.double") |> Test.equal(true)
+
+      partial.recent |> Test.equal([])
+
+      unrecognized.action |> Test.equal("")
+
+      (read([ testStart, counts ])).phase
+      |> Test.equal(Cli.Workspace.AgentPhase.Working)
+
+      rows(testsFailed)
+      |> Test.equal(
+        [ "00:00  ✗ Test Acme · exit 1", "         ↳ 7 passed, 1 failed" ])
+
+      rows(
+        read(
+          [ testStart
+            done
+            event(2, Cli.Workspace.CommandEvent.Started("Test", 3700)) ]))
+      |> Test.equal([ "0:00:00  ✓ Test Acme", "1:00:00  ▸ Test" ])
+
+      rows(
+        read(
+          [ testStart
+            counts
+            done
+            event(2, Cli.Workspace.CommandEvent.Started("Test", 29101)) ]))
+      |> Test.equal(
+        [ "0:00:00  ✓ Test Acme"
+          "           ↳ 7 passed, 0 failed"
+          "8:03:21  ▸ Test" ])
+
+      result.phase |> Test.equal(Cli.Workspace.AgentPhase.Working)
+
+      result.action |> Test.equal("Evaluating")
+
+      secondFailed.phase |> Test.equal(Cli.Workspace.AgentPhase.Failed)
+
+      complete.phase |> Test.equal(Cli.Workspace.AgentPhase.Finished)
+
+      failed.phase |> Test.equal(Cli.Workspace.AgentPhase.Failed)
+
+      claude.agent |> Test.equal(Cli.Workspace.AiAgent.Claude)
+
+      claude.phase |> Test.equal(Cli.Workspace.AgentPhase.Finished)
+
+      rows(result)
+      |> Test.equal(
+        [ "00:00  ✓ Test Acme"
+          "         ↳ 7 passed, 0 failed"
+          "00:01  ▸ Evaluate expression" ])
+
+      rows(secondFailed)
+      |> Test.equal(
+        [ "00:00  ✓ Test Acme"
+          "         ↳ 7 passed, 0 failed"
+          "00:01  ✗ Evaluate expression · exit 1" ])
+
+      String.contains(header(state), "Codex · Running tests  42s")
+      |> Test.equal(true)
+
+      String.contains(header(start), "F8") |> Test.equal(false)
+
+      String.contains(header(stale), "F8") |> Test.equal(false)
+
+      String.contains(header(press(stale, f8)), "F8 back") |> Test.equal(true)
+
+      (Cli.Workspace.component()).tickMs(state)
+      |> Test.equal(Some(Cli.Workspace.testsTickMs))
+
+      Cli.Workspace.agentTabUp(tab) |> Test.equal(true)
+
+      Cli.Workspace.agentTabUp(click) |> Test.equal(true)
+
+      Cli.Workspace.rightHasFocus(tab) |> Test.equal(true)
+
+      List.length(tab.workspace.tabs) |> Test.equal(2)
+
+      Cli.Workspace.activeTab(back)
+      |> Test.equal(Cli.Workspace.activeTab(state))
+
+      back.prompt.field |> Test.equal(draft)
+
+      Cli.Workspace.activeTab(press(click, f8))
+      |> Test.equal(Cli.Workspace.activeTab(state))
+
+      (press(press(folded, f8), f8)).workspace.folded |> Test.equal(true)
+
+      Cli.Workspace.treeHasFocus(press(press(tree, f8), f8)) |> Test.equal(true)
+
+      Cli.Workspace.agentTabUp(press(start, f8)) |> Test.equal(true) ])
+
+
+test workspaceAgentMissingExit =
+  let event(pid: Int64, e: Cli.Workspace.CommandEvent): String =
+    Json.serialize(Cli.Workspace.CommandReport { pid = pid, event = e })
+
+  let watch = event(1, Cli.Workspace.CommandEvent.Started("dark traces", 100))
+  let tests =
+    event(2, Cli.Workspace.CommandEvent.Started("Test Acme.Checkout", 219))
+
+  let done = event(2, Cli.Workspace.CommandEvent.Exited(0))
+  let read(lines: List<String>): Cli.Workspace.AgentActivity =
+    Cli.Workspace.activityRead(
+      "test",
+      219000000000,
+      220000,
+      Cli.Workspace.AiAgent.Codex,
+      List.append(lines, ""))
+
+  let missing(run: Cli.Workspace.AgentActivity): Cli.Workspace.AgentActivity =
+    Cli.Workspace.checkPendingCommands(run, fun _ -> false)
+
+  let both = read([ watch, tests ])
+  let finished = read([ watch, tests, done ])
+  let cleared = missing(finished)
+  let live = Cli.Workspace.checkPendingCommands(finished, fun pid -> pid == "1")
+  Test.all(
+    [ (missing({ both with nowMs = 219999 })).recent |> Test.equal(both.recent)
+
+      Cli.Workspace.pendingCommand(missing(both))
+      |> Test.equal(Some("Test Acme.Checkout"))
+
+      Cli.Workspace.pendingCommand(live) |> Test.equal(Some("dark traces"))
+
+      Cli.Workspace.pendingCommand(cleared) |> Test.equal(None)
+
+      cleared.phase |> Test.equal(Cli.Workspace.AgentPhase.Finished)
+
+      cleared.recent
+      |> Test.equal(
+        [ Cli.Workspace.AgentEntry.Completed("Test Acme.Checkout", "", "")
+          Cli.Workspace.AgentEntry.Completed("dark traces", "", "stopped") ])
+
+      (missing(read([ watch ]))).phase
+      |> Test.equal(Cli.Workspace.AgentPhase.Stopped) ])
+
+
+test workspaceAgentProgress =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let ok(label: String): Cli.Workspace.AgentEntry =
+    Cli.Workspace.AgentEntry.Completed(label, "", "")
+
+  let main = "dark run Me.Roman.main"
+  let failure = Cli.Workspace.AgentEntry.Completed(main, "", "exit 2")
+  let tests =
+    Cli.Workspace.AgentEntry.Completed(
+      "Test Me.Roman",
+      "31 passed, 0 failed",
+      "")
+
+  let entries =
+    [ ok("dark status")
+      ok("dark search Me.Roman")
+      ok("Read Stdlib.String.stripPrefix")
+      ok("dark import Me.Roman")
+      ok(main)
+      ok(main)
+      failure
+      ok("dark import Me.Roman.Tests")
+      tests
+      ok(main)
+      ok("dark status")
+      ok("dark commit") ]
+
+  let base =
+    Cli.Workspace.activityRead(
+      "roman",
+      100000000000,
+      101000,
+      Cli.Workspace.AiAgent.Codex,
+      [])
+
+  let run =
+    { base with
+        recent = List.reverse(entries)
+        phase = Cli.Workspace.AgentPhase.Finished }
+
+  let state = { start with activities = [ run ] }
+  let opened = Cli.Workspace.activityToggled(state)
+  let size = Cli.Tui.Size { width = 132, height = 30 }
+  let text(s: Cli.Workspace.State): String =
+    String.join(plainRows(s, size), " ")
+
+  let rows(s: Cli.Workspace.State): List<String> =
+    match Cli.Workspace.activeTab(s) with
+    | Some(page) -> List.map(page.lines, fun l -> Cli.Tui.Text.stripSgr(l.text))
+    | None -> []
+
+  let summary = rows(opened)
+  let commands = clickText(opened, size, "Commands", 2)
+  let back = clickText(commands, size, "Activity", 2)
+  let enter(s: Cli.Workspace.State): Cli.Workspace.State =
+    match Cli.Workspace.handleKey(
+            s,
+            Cli.Stdin.Key.Key.Enter,
+            Cli.Workspace.noModifiers,
+            None) with
+    | Continue(next) -> next
+    | _ -> s
+
+  let pending = Cli.Workspace.AgentEntry.Pending("3", "Test Me.Roman", 100)
+  let working =
+    { run with
+        phase = Cli.Workspace.AgentPhase.Working
+        action = "Running tests"
+        recent = List.prepend(run.recent, pending) }
+
+  let running = Cli.Workspace.activitiesUpdated(opened, [ working ])
+  let watching = Cli.Workspace.activitiesUpdated(commands, [ working ])
+  let failed =
+    Cli.Workspace.activityHighlights(
+      [ ok("dark status"), ok("dark run Me.Other.main"), failure, ok(main) ])
+
+  let retry =
+    Cli.Workspace.activityHighlights(
+      [ Cli.Workspace.AgentEntry.Pending("4", main, 100), failure ])
+
+  let past = [ ok("dark commit"), ok("dark import Me.Previous") ]
+  let both = List.concat(run.recent, past)
+  let scope(
+    entries: List<Cli.Workspace.AgentEntry>)
+    : List<Cli.Workspace.AgentEntry> =
+    List.take(
+      entries,
+      List.length(entries) - Cli.Workspace.activityStart(entries))
+    |> Cli.Workspace.activityHighlights
+
+  let scoped = scope(both)
+  let paused =
+    Cli.Workspace.activityScrolled(
+      running,
+      Cli.Workspace.activityPage(running),
+      Cli.UI.Layout.Region { top = 1, left = 1, rows = 6, cols = 44 },
+      0 - 1)
+
+  let reading = Cli.Workspace.tabShown(running, [ paused ], 0)
+  let next =
+    Cli.Workspace.activitiesUpdated(
+      reading,
+      [ { working with nowMs = 101120 } ])
+
+  let notice =
+    Cli.Workspace.activeTab(next)
+    |> Option.andThen(Cli.Workspace.activityNotice)
+
+  // An open tab keeps the work across packages. The history toggle stays put.
+  let advance(
+    s: Cli.Workspace.State,
+    recent: List<Cli.Workspace.AgentEntry>)
+    : Cli.Workspace.State =
+    Cli.Workspace.activitiesUpdated(s, [ { run with recent = recent } ])
+
+  let done = advance(running, List.prepend(run.recent, tests))
+  let update = ok("dark import Me.New")
+  let imported = advance(done, List.concat([ update, tests ], run.recent))
+  let trying =
+    advance(imported, List.concat([ pending, update, tests ], run.recent))
+
+  let retried =
+    advance(trying, List.concat([ tests, update, tests ], run.recent))
+
+  let lookup = Cli.Workspace.AgentEntry.Pending("4", "dark status", 100)
+  let checking =
+    Cli.Workspace.activitiesUpdated(
+      retried,
+      [ { working with
+            action = "Running a command"
+            recent =
+              List.concat([ lookup, tests, update, tests ], run.recent) } ])
+
+  let checked =
+    advance(
+      checking,
+      List.concat([ ok("dark status"), tests, update, tests ], run.recent))
+
+  let toggleRow(s: Cli.Workspace.State): Option<Int64> =
+    List.findFirstIndex(plainRows(s, size), fun row ->
+      String.contains(row, "Commands"))
+
+  let heading(s: Cli.Workspace.State): String =
+    Cli.Workspace.activeTab(s)
+    |> Option.andThen(fun page -> page.feed)
+    |> Option.map(fun feed ->
+      String.split(feed.status, "\n")
+      |> List.head
+      |> Option.withDefault("")
+      |> Cli.Tui.Text.stripSgr)
+    |> Option.withDefault("")
+
+  Test.all(
+    [ summary
+      |> Test.equal(
+        [ "Recent", "• Committed changes", "• Ran main", "• 31 tests passed" ])
+
+      String.contains(text(opened), "Commands") |> Test.equal(true)
+
+      String.contains(text(opened), "Me.Roman · Changes committed")
+      |> Test.equal(true)
+
+      List.contains(rows(commands), "✗ dark run Me.Roman.main · exit 2")
+      |> Test.equal(true)
+
+      List.contains(rows(commands), "✓ dark search Me.Roman")
+      |> Test.equal(true)
+
+      List.contains(rows(commands), "  ↳ 31 passed, 0 failed")
+      |> Test.equal(true)
+
+      List.length(rows(commands)) |> Test.equal(13)
+
+      rows(running) |> Test.equal([])
+
+      rows(done) |> Test.equal([ "Recent", "• 31 tests passed" ])
+
+      rows(imported)
+      |> Test.equal([ "Recent", "• Imported Me.New", "• 31 tests passed" ])
+
+      rows(trying) |> Test.equal(rows(imported))
+
+      rows(retried)
+      |> Test.equal([ "Recent", "• 31 tests passed", "• Imported Me.New" ])
+
+      rows(checking) |> Test.equal(rows(retried))
+
+      rows(checked) |> Test.equal(rows(retried))
+
+      String.contains(heading(running), "Me.Roman  ·  Running tests")
+      |> Test.equal(true)
+
+      heading(checking)
+      |> Test.equal(
+        Cli.Tui.Text.stripSgr(
+          Tuple2.first(Cli.Workspace.activityStatus(working)))
+        + " Checking status")
+
+      heading(checked) |> Test.equal(heading(retried))
+
+      toggleRow(checked) |> Test.equal(toggleRow(opened))
+
+      rows(enter(enter(checked))) |> Test.equal(rows(checked))
+
+      rows(Cli.Workspace.activityResumed(checked)) |> Test.equal(rows(checked))
+
+      // Both starts have the same target. Whichever exits first, no duplicate
+      // row should briefly push the following step down.
+      Cli.Workspace.activityHighlights(
+        [ Cli.Workspace.AgentEntry.Pending("5", main, 100)
+          tests
+          Cli.Workspace.AgentEntry.Pending("4", main, 100) ])
+      |> List.length
+      |> Test.equal(2)
+
+      Cli.Workspace.activityHighlights(
+        [ ok(main), tests, Cli.Workspace.AgentEntry.Pending("4", main, 100) ])
+      |> Test.equal([ ok(main), tests ])
+
+      Cli.Workspace.activityStep(main) |> Test.equal("Running Me.Roman.main")
+
+      List.length(retry) |> Test.equal(1)
+
+      rows(back) |> Test.equal(summary)
+
+      rows(enter(opened)) |> Test.equal(rows(commands))
+
+      rows(enter(commands)) |> Test.equal(summary)
+
+      List.contains(failed, failure) |> Test.equal(true)
+
+      scoped |> Test.equal(Cli.Workspace.activityHighlights(run.recent))
+
+      scope(List.prepend(both, ok("dark import Me.New")))
+      |> Test.equal([ ok("dark import Me.New") ])
+
+      Cli.Workspace.activityHighlights(
+        [ ok("Read Me.New")
+          Cli.Workspace.AgentEntry.Completed("Read Me.New", "", "exit 1") ])
+      |> Test.equal([ ok("Read Me.New") ])
+
+      Cli.Workspace.activityPackage(
+        [ ok("dark import Me.A"), ok("dark import Me.B") ])
+      |> Test.equal("")
+
+      Cli.Workspace.activityOutcome("Test Me.New", "1 passed, 0 failed")
+      |> Test.equal("1 test passed")
+
+      notice |> Test.equal(None)
+
+      List.contains(retry, failure) |> Test.equal(true)
+
+      String.contains(text(running), "Running tests") |> Test.equal(true)
+
+      List.contains(rows(watching), "▸ Test Me.Roman") |> Test.equal(true)
+
+      String.contains(text(Cli.Workspace.activityResumed(watching)), "Activity")
+      |> Test.equal(true) ])
+
+
+test workspaceAgentProgressAcrossCommits =
+  let ok(label: String): Cli.Workspace.AgentEntry =
+    Cli.Workspace.AgentEntry.Completed(label, "", "")
+
+  let missing(name: String): Cli.Workspace.AgentEntry =
+    Cli.Workspace.AgentEntry.Completed("Read " + name, "", "exit 1")
+
+  let imported = ok("dark import Me.Packing")
+  let commit = ok("dark commit")
+  let probe = missing("Me.Packing")
+  let base =
+    Cli.Workspace.activityRead(
+      "test",
+      100000000000,
+      101000,
+      Cli.Workspace.AiAgent.Codex,
+      [])
+
+  let run =
+    { base with
+        phase = Cli.Workspace.AgentPhase.Finished
+        recent =
+          [ commit
+            Cli.Workspace.AgentEntry.Completed(
+              "Test Me.Packing",
+              "19 passed, 0 failed",
+              "")
+
+            imported
+            probe
+            commit
+            ok("dark import Me.Pace")
+            missing("Me.Pace") ] }
+
+  let progress(r: Cli.Workspace.AgentActivity): (String * List<String>) =
+    let work =
+      Cli.Workspace.workTimeline(
+        SCM.Branch.mainBranchId,
+        r,
+        Cli.Workspace.activityStart(r.recent))
+
+    (
+      Cli.Tui.Text.stripSgr(Cli.Workspace.activityHeading(r, work)),
+      List.map(work.lines, fun row -> Cli.Tui.Text.stripSgr(row.text)))
+
+  let (heading, rows) = progress(run)
+  let previousError =
+    { run with recent = List.append(run.recent, missing("Me.Other")) }
+
+  let gap = { run with recent = [ imported, probe ] }
+  let mark(r: Cli.Workspace.AgentActivity): String =
+    Tuple2.first(Cli.Workspace.activityStatus(r)) |> Cli.Tui.Text.stripSgr
+
+  let watching =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let tab =
+    Cli.Workspace.activityToggled({ watching with activities = [ gap ] })
+
+  Test.all(
+    [ heading |> Test.equal("Me.Packing · Changes committed")
+
+      rows
+      |> Test.equal(
+        [ "Recent"
+          "• Committed changes"
+          "• 19 tests passed"
+          "• Imported Me.Packing" ])
+
+      List.contains(
+        List.map(Cli.Workspace.activityLines(run), Cli.Tui.Text.stripSgr),
+        "✗ Read Me.Packing · exit 1")
+      |> Test.equal(true)
+
+      Tuple2.first(progress(previousError)) |> Test.equal(heading)
+
+      Tuple2.second(progress(previousError)) |> Test.equal(rows)
+
+      Cli.Workspace.activityHighlights([ imported, missing("Me.Pack") ])
+      |> Test.equal([ missing("Me.Pack"), imported ])
+
+      Cli.Workspace.agentRunning(gap) |> Test.equal(false)
+
+      (Cli.Workspace.component()).tickMs(tab)
+      |> Test.equal(Some(Cli.Workspace.activityWatchMs))
+
+      mark(gap)
+      == mark({ gap with nowMs = gap.nowMs + Cli.Workspace.testsTickMs })
+      |> Test.equal(true)
+
+      mark({ gap with nowMs = 104000 }) |> Test.equal("■")
+
+      mark({ run with recent = List.prepend(run.recent, ok("dark status")) })
+      |> Test.equal("■")
+
+      mark({ gap with phase = Cli.Workspace.AgentPhase.Stopped })
+      |> Test.equal("■") ])
+
+
+test workspaceAgentWork =
+  let branch = SCM.Branch.mainBranchId
+  let event(pid: Int64, event: Cli.Workspace.CommandEvent): String =
+    Json.serialize(Cli.Workspace.CommandReport { pid = pid, event = event })
+
+  let report(pid: Int64, work: Cli.Workspace.WorkEvent): String =
+    Json.serialize(
+      Cli.Workspace.WorkReport { pid = pid, branch = branch, work = work })
+
+  let saved =
+    report(
+      12,
+      Cli.Workspace.WorkEvent.Saved(
+        [ ("Me.Packing.forDuration", "fn", Cli.Workspace.Change.Added)
+          ("Me.Packing.generate", "fn", Cli.Workspace.Change.Edited)
+          ("Me.Packing.Tests.empty", "test", Cli.Workspace.Change.Added) ]))
+
+  let name = "Me.Packing.Tests.empty"
+  let failed = report(16, Cli.Workspace.WorkEvent.Checked(name, 0, 1))
+  let first =
+    [ event(
+        12,
+        Cli.Workspace.CommandEvent.Started("dark import Me.Packing", 100))
+
+      event(16, Cli.Workspace.CommandEvent.Started("Test Me.Packing", 101))
+      saved
+      event(12, Cli.Workspace.CommandEvent.Exited(0))
+      failed
+      event(16, Cli.Workspace.CommandEvent.Tests(0, 1))
+      event(16, Cli.Workspace.CommandEvent.Exited(1)) ]
+
+  let later =
+    [ failed
+      event(
+        12,
+        Cli.Workspace.CommandEvent.Started(
+          "dark fn Me.Packing.forDuration",
+          102))
+
+      report(
+        12,
+        Cli.Workspace.WorkEvent.Saved(
+          [ ("Me.Packing.forDuration", "fn", Cli.Workspace.Change.Edited) ]))
+
+      report(12, Cli.Workspace.WorkEvent.Checked(name, 1, 0))
+      event(12, Cli.Workspace.CommandEvent.Exited(0))
+      event(21, Cli.Workspace.CommandEvent.Started("dark commit", 103))
+      event(21, Cli.Workspace.CommandEvent.Exited(0)) ]
+
+  let read(log: List<String>): Cli.Workspace.AgentActivity =
+    Cli.Workspace.activityRead(
+      "test",
+      100000000000,
+      105000,
+      Cli.Workspace.AiAgent.Codex,
+      List.append(log, ""))
+
+  let timeline(log: List<String>): Cli.Workspace.WorkSummary =
+    let run = read(log)
+    Cli.Workspace.workTimeline(
+      branch,
+      run,
+      Cli.Workspace.activityStart(run.recent))
+
+  let previous =
+    [ event(8, Cli.Workspace.CommandEvent.Started("Test Acme", 90))
+      report(8, Cli.Workspace.WorkEvent.Checked("Acme.Tests.other", 11, 0))
+      event(8, Cli.Workspace.CommandEvent.Tests(11, 0))
+      event(8, Cli.Workspace.CommandEvent.Exited(0))
+      event(9, Cli.Workspace.CommandEvent.Started("Evaluate expression", 92))
+      event(9, Cli.Workspace.CommandEvent.Exited(0)) ]
+
+  let rerun =
+    [ event(16, Cli.Workspace.CommandEvent.Started("Test Me.Packing", 110))
+      report(
+        16,
+        Cli.Workspace.WorkEvent.Checked("Me.Packing.Tests.newCase", 4, 0))
+
+      event(16, Cli.Workspace.CommandEvent.Tests(4, 0))
+      event(16, Cli.Workspace.CommandEvent.Exited(0)) ]
+
+  let reordered =
+    [ event(16, Cli.Workspace.CommandEvent.Started("Test Me.Packing", 112))
+      report(
+        16,
+        Cli.Workspace.WorkEvent.Checked("Me.Packing.Tests.newCase", 1, 0))
+
+      report(16, Cli.Workspace.WorkEvent.Checked(name, 1, 0))
+      event(16, Cli.Workspace.CommandEvent.Tests(2, 0))
+      event(16, Cli.Workspace.CommandEvent.Exited(0)) ]
+
+  let before = timeline(first)
+  let after = timeline(List.concat(first, later))
+  let text(work: Cli.Workspace.WorkSummary): List<String> =
+    List.map(work.lines, fun line -> Cli.Tui.Text.stripSgr(line.text))
+
+  let target =
+    Cli.Workspace.panelReference([ "Me", "Packing" ], "forDuration", "fn")
+
+  let link =
+    List.head(after.groups)
+    |> Option.andThen(fun pair -> List.head(Tuple2.second(pair)))
+    |> Option.andThen(fun line -> Cli.Workspace.linkAt(line, 6))
+
+  let index = (read(List.append(List.concat(first, later), saved))).work
+  let reports(at: Int64): Int64 =
+    Dict.get(index.reports, at)
+    |> Option.withDefault([])
+    |> List.length
+
+  let changes(work: Cli.Workspace.WorkSummary): List<String> =
+    work.groups
+    |> List.map(Tuple2.second)
+    |> List.flatten
+    |> List.map(fun line -> Cli.Tui.Text.stripSgr(line.text))
+
+  let narrow = timeline(List.concat(first, rerun))
+  let large =
+    [ event(1, Cli.Workspace.CommandEvent.Started("Test Acme", 108))
+      report(1, Cli.Workspace.WorkEvent.Checked("Acme.Tests.large", 50, 0))
+      event(1, Cli.Workspace.CommandEvent.Tests(60, 0))
+      event(1, Cli.Workspace.CommandEvent.Exited(0)) ]
+
+  let largeRun = timeline(large)
+  let lateFailure =
+    List.concat(
+      List.take(large, 2),
+      [ report(1, Cli.Workspace.WorkEvent.Checked("Acme.Tests.late", 0, 1))
+        event(1, Cli.Workspace.CommandEvent.Tests(59, 1))
+        event(1, Cli.Workspace.CommandEvent.Exited(1)) ])
+
+  let partial = List.take(reordered, 3)
+  let singleRow =
+    [ event(16, Cli.Workspace.CommandEvent.Started("Test", 120))
+      event(16, Cli.Workspace.CommandEvent.Tests(1, 0))
+      event(16, Cli.Workspace.CommandEvent.Exited(0)) ]
+
+  let changedAgain = timeline(List.concat(reordered, List.take(first, 4)))
+  let stopped =
+    Cli.Workspace.checkPendingCommands(
+      { read(List.concat(first, partial)) with nowMs = 250000 },
+      fun _ -> false)
+
+  let reused =
+    [ event(1, Cli.Workspace.CommandEvent.Started("Test Old", 90))
+      event(1, Cli.Workspace.CommandEvent.Started("Test New", 92))
+      event(1, Cli.Workspace.CommandEvent.Exited(0)) ]
+
+  let auto =
+    [ event(
+        16,
+        Cli.Workspace.CommandEvent.Started("dark fn Me.Packing.example", 112))
+
+      failed
+      event(16, Cli.Workspace.CommandEvent.Tests(0, 1))
+      event(16, Cli.Workspace.CommandEvent.Exited(0)) ]
+
+  let otherBranch =
+    Json.serialize(
+      Cli.Workspace.WorkReport
+        { pid = 16
+          branch = Uuid.generate()
+          work = Cli.Workspace.WorkEvent.Checked(name, 1, 0) })
+
+  let other =
+    [ event(16, Cli.Workspace.CommandEvent.Started("Test Me.Packing", 112))
+      otherBranch
+      event(16, Cli.Workspace.CommandEvent.Tests(1, 0))
+      event(16, Cli.Workspace.CommandEvent.Exited(0)) ]
+
+  Test.all(
+    [ List.contains(
+        text(timeline(List.concat(previous, first))),
+        "• Evaluated expression")
+      |> Test.equal(true)
+
+      timeline(List.flatten([ previous, first, later, rerun ]))
+      |> Test.equal(timeline(rerun))
+
+      narrow.failed |> Test.equal(true)
+
+      (timeline(List.concat(first, partial))).failed |> Test.equal(true)
+
+      (timeline(List.concat(first, singleRow))).failed |> Test.equal(true)
+
+      (Cli.Workspace.workTimeline(branch, stopped, 0)).failed
+      |> Test.equal(true)
+
+      Cli.Tui.Text.stripSgr(changedAgain.check)
+      |> Test.equal("Last run  2 passed · edits since")
+
+      List.contains(changes(changedAgain), "  + empty") |> Test.equal(true)
+
+      (timeline(List.concat(first, reordered))).failed |> Test.equal(false)
+
+      (timeline(auto)).failed |> Test.equal(true)
+
+      Tuple2.second(Cli.Workspace.activityStatus(read(auto)))
+      |> Test.equal("Tests failed")
+
+      (read(reused)).recent
+      |> Test.equal(
+        [ Cli.Workspace.AgentEntry.Completed("Test New", "", "")
+          Cli.Workspace.AgentEntry.Completed("Test Old", "", "stopped") ])
+
+      List.contains(text(timeline(lateFailure)), "  ✗ late") |> Test.equal(true)
+
+      (timeline(List.concat(lateFailure, large))).failed |> Test.equal(true)
+
+      (timeline(List.concat(first, other))).failed |> Test.equal(true)
+
+      (timeline(List.concat(first, large))).failed |> Test.equal(true)
+
+      Cli.Tui.Text.stripSgr(largeRun.check)
+      |> Test.equal("Last run  60 passed · 50 of 60 named")
+
+      List.contains(text(largeRun), "  ✓ large  50/50") |> Test.equal(true)
+
+      Cli.Tui.Text.stripSgr(narrow.check)
+      |> Test.equal("Last run  4 passed · 1 earlier failed")
+
+      List.take(text(narrow), 2)
+      |> Test.equal(
+        [ "Earlier failures · no later pass recorded", "  ✗ Tests.empty" ])
+
+      changes(narrow)
+      |> Test.equal([ "  + forDuration", "  ~ generate", "  + empty" ])
+
+      List.contains(text(narrow), "  ✓ newCase  4/4") |> Test.equal(true)
+
+      changes(timeline(List.concat(first, reordered)))
+      |> Test.equal([ "  + forDuration", "  ~ generate", "  + empty  ✓" ])
+
+      before.failed |> Test.equal(true)
+
+      after.failed |> Test.equal(false)
+
+      after.committed |> Test.equal(true)
+
+      after.root |> Test.equal("Me.Packing")
+
+      link |> Test.equal(Some(target))
+
+      List.contains(text(before), "  ✗ empty") |> Test.equal(true)
+
+      Cli.Tui.Text.stripSgr(after.check)
+      |> Test.equal("Last run  1 passed · on save")
+
+      List.map(after.groups, Tuple2.first)
+      |> Test.equal([ "Functions", "Tests" ])
+
+      changes(after)
+      |> Test.equal([ "  + forDuration", "  ~ generate", "  + empty  ✓" ])
+
+      index.count |> Test.equal(4)
+
+      reports(0) |> Test.equal(1)
+
+      reports(1) |> Test.equal(1)
+
+      reports(2) |> Test.equal(2)
+
+      reports(3) |> Test.equal(0)
+
+      Cli.Workspace.activityIdentifier("Me.Example › (private)")
+      |> Test.equal(false) ])
+
+
+test workspaceAgentViews =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let event(e: Cli.Workspace.CommandEvent): String =
+    Json.serialize(Cli.Workspace.CommandReport { pid = 42, event = e })
+
+  let added = Cli.Workspace.Change.Added
+  let tests =
+    List.map(List.range(1, 8), fun n ->
+      ("Me.Bowling.Tests.roll" + display(n), "test", added))
+
+  let save =
+    Json.serialize(
+      Cli.Workspace.WorkReport
+        { pid = 42
+          branch = start.branchId
+          work =
+            Cli.Workspace.WorkEvent.Saved(
+              List.prepend(tests, ("Me.Bowling.score", "fn", added))) })
+
+  let log =
+    [ event(Cli.Workspace.CommandEvent.Started("dark ls Me", 10))
+      event(Cli.Workspace.CommandEvent.Exited(1))
+      event(Cli.Workspace.CommandEvent.Started("dark import Me.Bowling", 12))
+      save
+      event(Cli.Workspace.CommandEvent.Tests(8, 0))
+      event(Cli.Workspace.CommandEvent.Exited(0))
+      "" ]
+
+  let run =
+    Cli.Workspace.activityRead(
+      "demo",
+      13000000000,
+      14000,
+      Cli.Workspace.AiAgent.Codex,
+      log)
+
+  let opened =
+    Cli.Workspace.activityToggled({ start with activities = [ run ] })
+
+  let wide = Cli.Tui.Size { width = 112, height = 28 }
+  let narrow = Cli.Tui.Size { width = 64, height = 24 }
+  let text(s: Cli.Workspace.State, size: Cli.Tui.Size): String =
+    String.join(plainRows(s, size), "\n")
+
+  let commands = clickText(opened, wide, "Commands", 2)
+  let short = { wide with height = 16 }
+  let moreRoom = clickText(opened, short, "▾ Functions", 2)
+  let folded = clickText(commands, wide, "▾ Tests", 2)
+  let expanded = clickText(folded, wide, "▸ Tests", 2)
+  let summary = clickText(expanded, wide, "Activity", 2)
+  let changes = clickText(summary, narrow, "Changes", 2)
+  let back = Cli.Workspace.activityViewToggled(changes)
+  let refreshed =
+    Cli.Workspace.activitiesUpdated(summary, [ { run with nowMs = 15000 } ])
+
+  let screen = text(opened, wide)
+  let history = text(commands, wide)
+  let live =
+    { run with
+        phase = Cli.Workspace.AgentPhase.Working
+        action = "Checking the bonus for two strikes." }
+
+  let update = text(Cli.Workspace.activitiesUpdated(commands, [ live ]), wide)
+  Test.all(
+    [ String.contains(screen, "▾ Functions") |> Test.equal(true)
+
+      String.contains(screen, "+ score") |> Test.equal(true)
+
+      String.contains(screen, "Recent") |> Test.equal(true)
+
+      String.contains(screen, "dark ls Me") |> Test.equal(false)
+
+      String.contains(screen, "Codex ✕") |> Test.equal(false)
+
+      String.contains(screen, "│") |> Test.equal(false)
+
+      String.contains(screen, "─") |> Test.equal(false)
+
+      String.contains(history, "Elapsed  Command") |> Test.equal(true)
+
+      String.contains(screen, "Elapsed  Command") |> Test.equal(false)
+
+      String.contains(screen, "^r review draft") |> Test.equal(true)
+
+      String.contains(screen, "+ roll8") |> Test.equal(true)
+
+      String.contains(text(opened, short), "▸ Tests") |> Test.equal(true)
+
+      String.contains(text(moreRoom, short), "roll8") |> Test.equal(true)
+
+      String.contains(text(folded, wide), "roll8") |> Test.equal(false)
+
+      String.contains(history, "✗ dark ls Me") |> Test.equal(true)
+
+      String.contains(history, "+ score") |> Test.equal(true)
+
+      String.contains(history, "Last run  8 passed · on save · totals only")
+      |> Test.equal(true)
+
+      String.contains(history, "↳ Added score and 8 tests") |> Test.equal(true)
+
+      String.contains(screen, "• Added score and 8 tests") |> Test.equal(true)
+
+      String.contains(update, "Checking the bonus for two strikes.")
+      |> Test.equal(true)
+
+      String.contains(update, "dark import Me.Bowling") |> Test.equal(true)
+
+      String.contains(text(expanded, wide), "+ roll8") |> Test.equal(true)
+
+      String.contains(text(refreshed, wide), "+ roll8") |> Test.equal(true)
+
+      String.contains(text(summary, narrow), "Changes 9") |> Test.equal(true)
+
+      String.contains(text(summary, narrow), "+ roll8") |> Test.equal(false)
+
+      String.contains(text(changes, narrow), "+ roll8") |> Test.equal(true)
+
+      String.contains(text(back, narrow), "Recent") |> Test.equal(true)
+
+      String.contains(text(back, wide), "+ roll8") |> Test.equal(true) ])
+
+
+test workspaceConcurrentAgents =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let size = Cli.Tui.Size { width = 150, height = 28 }
+  let session(
+    path: String,
+    agent: Cli.Workspace.AiAgent,
+    text: String,
+    age: Int64)
+    : Cli.Workspace.AgentActivity =
+    let run =
+      Cli.Workspace.activityRead(
+        path,
+        (100 - age) * 1000000000,
+        100000,
+        agent,
+        [])
+
+    Cli.Workspace.agentNote(
+      { run with agent = agent, action = "Working" },
+      text)
+
+  let first = session("a", Cli.Workspace.AiAgent.Codex, "First task", 11)
+  let second = session("b", Cli.Workspace.AiAgent.Codex, "Second task", 3)
+  let claude = session("c", Cli.Workspace.AiAgent.Claude, "Claude task", 8)
+  let ready = Cli.Workspace.activitiesUpdated(start, [ claude, first ])
+  let opening = clickText(ready, size, "Claude Code", 1)
+  let joined =
+    Cli.Workspace.activitiesUpdated(opening, [ second, first, claude ])
+
+  let select = clickText(joined, size, "Codex 2", 1)
+  let changed = Cli.Workspace.agentNote(first, "First progressed")
+  let updated =
+    Cli.Workspace.activitiesUpdated(select, [ changed, claude, second ])
+
+  let back = Cli.Workspace.activityToggled(updated)
+  let again = Cli.Workspace.activityToggled(back)
+  let read = clickText(again, size, "Codex 1", 1)
+  let header(s: Cli.Workspace.State): String =
+    List.head(plainRows(s, size)) |> Option.withDefault("")
+
+  let rows(s: Cli.Workspace.State): String =
+    String.join(plainRows(s, size), " ")
+
+  let names(s: Cli.Workspace.State): List<String> =
+    s.workspace.tabs |> List.map(fun tab -> tab.name)
+
+  Test.all(
+    [ String.contains(header(ready), "Codex") |> Test.equal(true)
+      String.contains(header(ready), "Claude Code") |> Test.equal(true)
+      opening.lastAgent |> Test.equal("c")
+      joined.lastAgent |> Test.equal("c")
+      names(joined) |> Test.equal([ "Codex 1", "Claude Code", "Codex 2" ])
+      names(updated) |> Test.equal(names(joined))
+      updated.lastAgent |> Test.equal("b")
+      String.contains(rows(updated), "Second task") |> Test.equal(true)
+      String.contains(rows(updated), "First progressed") |> Test.equal(false)
+      String.contains(rows(updated), "● Codex 1") |> Test.equal(true)
+      String.contains(rows(updated), "Working  3s") |> Test.equal(true)
+      Cli.Workspace.agentTabUp(back) |> Test.equal(false)
+      again.lastAgent |> Test.equal("b")
+      String.contains(rows(again), "Second task") |> Test.equal(true)
+      String.contains(rows(read), "First progressed") |> Test.equal(true)
+      String.contains(rows(read), "● Codex 1") |> Test.equal(false)
+      String.contains(rows(read), "Working  11s") |> Test.equal(true) ])
+
+
+val codexSessionEvents: List<String> =
+  [ """{"type":"session_meta","payload":{"cwd":"/work/demo"}}"""
+    """{"type":"event_msg","payload":{"type":"task_started"}}"""
+    """{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"private prompt"}]}}"""
+    """{"type":"response_item","payload":{"type":"reasoning","text":"private reasoning"}}"""
+    """{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Checking tests."}]}}"""
+    """{"type":"response_item","payload":{"type":"custom_tool_call","call_id":"a","name":"apply_patch","input":"private patch"}}"""
+    """{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"a","output":"private output"}}"""
+    """{"type":"event_msg","payload":{"type":"task_complete"}}""" ]
+
+
+val claudeSessionEvents: List<String> =
+  [ """{"type":"user","cwd":"/work/demo","message":{"content":"private prompt"}}"""
+    """{"type":"assistant","cwd":"/work/demo","message":{"content":[{"type":"thinking","thinking":"private reasoning"},{"type":"tool_use","name":"Read","id":"a","input":{"file_path":"private file"}}]}}"""
+    """{"type":"user","cwd":"/work/demo","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private output"}]}}"""
+    """{"type":"assistant","cwd":"/work/demo","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Checked the file."}]}}"""
+    """{"type":"assistant","cwd":"/work/other","message":{"content":[{"type":"text","text":"another project"}]}}""" ]
+
+
+test workspaceLiveTurns =
+  let codex = Cli.Workspace.AiAgent.Codex
+  let claude = Cli.Workspace.AiAgent.Claude
+  let watch =
+    Cli.Workspace.TurnWatch
+      { session = "session"
+        source = "test"
+        offset = 0
+        started = 10
+        lastEvent = 10000
+        phase = Cli.Workspace.AgentPhase.Working
+        tools = []
+        note = "" }
+
+  let read(
+    agent: Cli.Workspace.AiAgent,
+    events: List<String>)
+    : Cli.Workspace.TurnWatch =
+    List.fold(events, watch, fun(t, line) ->
+      Cli.Workspace.turnEvent(agent, t, line))
+
+  let id = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+  let file =
+    Cli.Workspace.commandSession(fun k ->
+      if k == "CODEX_THREAD_ID" then id else "")
+    |> Option.withDefault("")
+
+  let name = "rollout-2026-04-02T00-00-01-" + id + ".jsonl"
+  let updates = List.drop(codexSessionEvents, 3)
+  let working = read(codex, List.dropLast(updates))
+  let final = read(codex, updates)
+  let base = Cli.Workspace.activityRead("test", 10000000000, 25000, codex, [])
+  let run = Cli.Workspace.applyTurn(base, working)
+  let closed = Cli.Workspace.applyTurn(base, final)
+  let assistant =
+    """{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"private"},{"type":"text","text":"Checking tests."}]}}"""
+
+  let claudeEvents = List.drop(claudeSessionEvents, 1)
+  let claudeUpdate =
+    read(claude, List.append(List.take(claudeEvents, 2), assistant))
+
+  let long =
+    String.repeat("Checking the next group of tests. ", 10) + "Final group."
+
+  let full =
+    read(claude, [ String.replaceAll(assistant, "Checking tests.", long) ])
+
+  let pending = Cli.Workspace.AgentEntry.Pending("3", "Test Me.Tournament", 10)
+  let editing = read(codex, List.take(updates, 3))
+  let edit = Cli.Workspace.applyTurn(base, editing)
+  let command =
+    """{"type":"response_item","payload":{"type":"function_call","call_id":"b","name":"exec_command","arguments":"private"}}"""
+
+  let result =
+    """{"type":"response_item","payload":{"type":"function_call_output","call_id":"b","output":"private"}}"""
+
+  let both = Cli.Workspace.turnEvent(codex, editing, command)
+
+  let resumed = Cli.Workspace.turnEvent(codex, both, result)
+
+  let unknown =
+    Cli.Workspace.turnEvent(
+      codex,
+      editing,
+      String.replaceAll(command, "exec_command", "private"))
+
+  let testing =
+    Cli.Workspace.applyTurn({ edit with recent = [ pending ] }, both)
+
+  let reading = read(claude, List.take(claudeEvents, 1))
+  let sidechain =
+    """{"type":"user","isSidechain":true,"message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}"""
+
+  let finished = Cli.Workspace.AgentPhase.Finished
+  Test.all(
+    [ Cli.Workspace.matchesTurnFile(codex, file, name) |> Test.equal(true)
+
+      Cli.Workspace.matchesTurnFile(claude, file, id + ".jsonl")
+      |> Test.equal(false)
+
+      Cli.Workspace.matchesTurnFile(codex, file, "rollout-no-id.jsonl")
+      |> Test.equal(false)
+
+      working.note |> Test.equal("Checking tests.")
+
+      Cli.Workspace.activityContext(edit, "Me.Tournament", "⠼")
+      |> Test.equal("⠼ Editing files\nChecking tests.")
+
+      Tuple2.second(Cli.Workspace.activityStatus(edit))
+      |> Test.equal("Editing files")
+
+      both.tools
+      |> Test.equal([ ("b", "Running a command"), ("a", "Editing files") ])
+
+      resumed.tools |> Test.equal(editing.tools)
+
+      (Cli.Workspace.applyTurn(edit, working)).tool |> Test.equal(None)
+
+      (Cli.Workspace.applyTurn(edit, final)).tool |> Test.equal(None)
+
+      (Cli.Workspace.applyTurn(edit, unknown)).tool
+      |> Test.equal(Some("Running a tool"))
+
+      Cli.Workspace.activityContext(testing, "", "⠼")
+      |> Test.equal("⠼ Testing Me.Tournament\nChecking tests.")
+
+      reading.tools |> Test.equal([ ("a", "Reading a file") ])
+
+      (Cli.Workspace.turnEvent(claude, reading, sidechain)).tools
+      |> Test.equal(reading.tools)
+
+      claudeUpdate.tools |> Test.equal([])
+
+      Cli.Workspace.agentRunning(run) |> Test.equal(true)
+
+      Cli.Workspace.activityTime(run) |> Test.equal("15s")
+
+      run.recent |> Test.equal([])
+
+      final.phase |> Test.equal(finished)
+
+      Cli.Workspace.agentRunning(closed) |> Test.equal(false)
+
+      (read(codex, List.concat(updates, updates))).note |> Test.equal("")
+
+      (read(codex, codexSessionEvents)).note |> Test.equal("")
+
+      (read(claude, List.take(claudeEvents, 2))).note |> Test.equal("")
+
+      claudeUpdate.note |> Test.equal("Checking tests.")
+
+      full.note |> Test.equal(long)
+
+      (Cli.Workspace.applyTurn(
+         { base with recent = [ pending ] },
+         working)).action
+      |> Test.equal(working.note)
+
+      (read(claude, claudeEvents)).phase |> Test.equal(finished)
+
+      (read(claude, claudeSessionEvents)).note |> Test.equal("")
+
+      (read(claude, [ "{" ])).phase
+      |> Test.equal(Cli.Workspace.AgentPhase.Stopped)
+
+      (Cli.Workspace.pollTurn({ base with nowMs = 200000 }, watch)).phase
+      |> Test.equal(Cli.Workspace.AgentPhase.Stopped) ])
+
+
+test workspaceAgentMessageLayout =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let body = Cli.UI.Layout.Region { top = 1, left = 1, rows = 18, cols = 54 }
+  let base =
+    Cli.Workspace.activityRead(
+      "test",
+      100000000000,
+      105000,
+      Cli.Workspace.AiAgent.Codex,
+      [])
+
+  let saved =
+    Cli.Workspace.AgentEntry.Completed("dark import Me.Tournament", "", "")
+
+  let run = { base with recent = [ saved ] }
+  let note =
+    "The three-team run gave each team one bye, and the four-team run produced all six matchups. I’ll now test games with five teams."
+
+  let page = Cli.Workspace.agentPage(state, Some({ run with action = note }))
+  let rows = Cli.Workspace.activityMessageRows(page, body)
+
+  let quiet =
+    Cli.Workspace.activityMessageRows(
+      Cli.Workspace.agentPage(state, Some(run)),
+      body)
+
+  let long =
+    Cli.Workspace.agentPage(
+      state,
+      Some({ run with action = String.repeat(note + " ", 10) }))
+
+  let paused = Cli.Workspace.activityScrolled(state, long, body, 5)
+  let refreshed = Cli.Workspace.activityRefreshed(paused, page)
+  let failure =
+    Cli.Workspace.AgentEntry.Completed(
+      "dark run Me.Tournament.main",
+      "",
+      "exit 2")
+
+  let pending = Cli.Workspace.AgentEntry.Pending("3", "Test Me.Tournament", 100)
+  let passed =
+    Cli.Workspace.AgentEntry.Completed(
+      "Test Me.Tournament",
+      "5 passed, 0 failed",
+      "")
+
+  let summary(entry: Cli.Workspace.AgentEntry): Cli.Workspace.Peek =
+    Cli.Workspace.agentPage(
+      state,
+      Some({ run with action = note, recent = [ entry, failure, saved ] }))
+
+  let testing = summary(pending)
+  let done = summary(passed)
+  let header(page: Cli.Workspace.Peek, width: Int64): String =
+    Cli.Workspace.activityHeader(page, { body with cols = width })
+    |> String.join("")
+    |> Cli.Tui.Text.stripSgr
+
+  Test.all(
+    [ String.join(List.map(rows, String.trim), " ")
+      |> String.trim
+      |> Test.equal(note)
+
+      String.contains(header(testing, 54), "Me.Tournament  ·  Running tests")
+      |> Test.equal(true)
+
+      String.contains(header(done, 54), "Me.Tournament  ·  Working")
+      |> Test.equal(true)
+
+      Cli.Workspace.activityContext({ run with action = note }, "", "⠼")
+      |> Test.equal("⠼ Working\n" + note)
+
+      String.contains(header(testing, 22), "Running tests") |> Test.equal(true)
+
+      Cli.Workspace.activityMessageRows(testing, body) |> Test.equal(rows)
+
+      List.take(Cli.Workspace.paneWindow(testing, body), 5)
+      |> List.drop(1)
+      |> Test.equal(
+        List.take(List.drop(Cli.Workspace.paneWindow(done, body), 1), 4))
+
+      List.head(
+        List.map(done.lines, fun line -> Cli.Tui.Text.stripSgr(line.text)))
+      |> Test.equal(Some("  ✗ main exited with code 2"))
+
+      List.length(rows) |> Test.equal(4)
+
+      quiet |> Test.equal([])
+
+      refreshed.scroll |> Test.equal(5)
+
+      Cli.Workspace.activityMessageRows(refreshed, body)
+      |> Test.equal(Cli.Workspace.activityMessageRows(long, body)) ])
+
+
+test workspaceLocalAgentSessions =
+  let session(key: String, value: String): Option<String> =
+    Cli.Workspace.commandSession(fun name -> if name == key then value else "")
+
+  let codex = session("CODEX_THREAD_ID", "one")
+  let claude = session("CLAUDE_CODE_SESSION_ID", "one")
+  let transcript(agent: Cli.Workspace.AiAgent, events: List<String>): String =
+    // The command reader ignores the final unterminated line.
+    (Cli.Workspace.activityRead(
+       "test",
+       0,
+       0,
+       agent,
+       List.append(events, ""))).action
+
+  Test.all(
+    [ session("PWD", "/work/demo") |> Test.equal(None)
+
+      session("ANTHROPIC_API_KEY", "key") |> Test.equal(None)
+
+      Option.isSome(codex) |> Test.equal(true)
+
+      Option.isSome(claude) |> Test.equal(true)
+
+      Option.isSome(session("CLAUDECODE", "1")) |> Test.equal(true)
+
+      codex == claude |> Test.equal(false)
+
+      codex == session("CODEX_THREAD_ID", "two") |> Test.equal(false)
+
+      transcript(Cli.Workspace.AiAgent.Codex, codexSessionEvents)
+      |> Test.equal("")
+
+      transcript(Cli.Workspace.AiAgent.Claude, claudeSessionEvents)
+      |> Test.equal("")
+
+      Cli.Workspace.commandDescription("secret", [ "set", "PRIVATE", "value" ])
+      |> Test.equal("dark secret")
+
+      Cli.Workspace.commandDescription("eval", [ "PRIVATE" ])
+      |> Test.equal("Evaluate expression")
+
+      Cli.Workspace.commandDescription("fn", [ "Me.Ai.double", "PRIVATE" ])
+      |> Test.equal("dark fn Me.Ai.double")
+
+      Cli.Workspace.commandDescription("test", [ "run", "--force", "Acme" ])
+      |> Test.equal("Test Acme")
+
+      Cli.Workspace.commandDescription(
+        "test",
+        [ "run", "--jobs", "2", "Me.A", "Me.B" ])
+      |> Test.equal("Test Me.A Me.B")
+
+      Cli.Workspace.commandDescription("typecheck", [ "--all", "Me.Maze" ])
+      |> Test.equal("dark typecheck Me.Maze")
+
+      Cli.Workspace.evalDescription(
+        SCM.Branch.mainBranchId,
+        [ "Darklang.Stdlib.List.map(PRIVATE)" ])
+      |> Test.equal("dark eval Darklang.Stdlib.List.map")
+
+      [ "Private.Unknown.name(x)"
+        "printLine(PRIVATE)"
+        "\"Me.Hidden.fn()\""
+        "-" ]
+      |> List.map(fun expr ->
+        Cli.Workspace.evalDescription(SCM.Branch.mainBranchId, [ expr ])
+        |> Test.equal("Evaluate expression"))
+      |> Test.all
+
+      Cli.Workspace.commandDescription("view", [ "Me.Ai.double PRIVATE" ])
+      |> Test.equal("Read")
+
+      [ (
+          "run",
+          [ "--stats", "Me.Todo.main", "PRIVATE" ],
+          "dark run Me.Todo.main")
+
+        ("run", [ "-", "PRIVATE" ], "dark run script")
+        ("run", [ "private.dark" ], "dark run script")
+        ("import", [ "-", "/Me.Todo" ], "dark import Me.Todo")
+        ("edit", [ "Me.Todo.add", "--patch", "-" ], "dark edit Me.Todo.add")
+        (
+          "search",
+          [ "--exact", "List.map", "List.fold" ],
+          "dark search List.map +1")
+
+        ("search", [ "Private", "words" ], "dark search")
+        ("deps", [ "usedby", "Me.Todo.add" ], "dark deps Me.Todo.add")
+        ("docs", [ "for-ai" ], "dark docs for-ai")
+        ("docs", [ "private" ], "dark docs")
+        ("commit", [ "Private" ], "dark commit") ]
+      |> List.map(fun((verb, args, expected)) ->
+        Cli.Workspace.commandDescription(verb, args) |> Test.equal(expected))
+      |> Test.all ])
+
+
+test workspaceActivityFollowsLatest =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let run =
+    Cli.Workspace.activityRead(
+      "activity",
+      100000000000,
+      101000,
+      Cli.Workspace.AiAgent.Codex,
+      [])
+
+  let history =
+    List.fold(List.range(1, 20), run, fun(r, n) ->
+      Cli.Workspace.agentNote(r, $"Update {display(n)}."))
+
+  let before = { start with activities = [ history ] }
+  let after =
+    { start with
+        activities = [ Cli.Workspace.agentNote(history, "Latest event") ] }
+
+  let body = Cli.UI.Layout.Region { top = 1, left = 1, rows = 10, cols = 44 }
+  let page = Cli.Workspace.activityPage(before)
+  let latest = Cli.Workspace.activityPage(after)
+  let paused = Cli.Workspace.activityScrolled(before, page, body, 0 - 4)
+  let updated = Cli.Workspace.activityRefreshed(paused, latest)
+  let resumed = Cli.Workspace.activityScrolled(after, updated, body, 10)
+  let shown(p: Cli.Workspace.Peek): List<String> =
+    Cli.Workspace.paneWindow(p, body) |> List.map(Cli.Tui.Text.stripSgr)
+
+  let size = Cli.Tui.Size { width = 120, height = 24 }
+  let reading =
+    Cli.Workspace.focusPane(
+      Cli.Workspace.tabShown(after, [ updated ], 0),
+      Cli.Workspace.PaneFocus.RightPane)
+
+  let clicked = clickText(reading, size, "↓ New activity", 2)
+  let jump =
+    Cli.Workspace.handleKey(
+      reading,
+      Cli.Stdin.Key.Key.End,
+      Cli.Workspace.noModifiers,
+      None)
+
+  let atEnd(s: Cli.Workspace.State): Bool =
+    match Cli.Workspace.activeTab(s) with
+    | Some(p) -> shown(p) == shown(latest)
+    | None -> false
+
+  Test.all(
+    [ List.getAt(shown(page), 8) |> Test.equal(Some(" ● Update 20."))
+
+      List.getAt(shown(latest), 8) |> Test.equal(Some(" ● Latest event"))
+
+      List.take(shown(updated), 9) |> Test.equal(List.take(shown(paused), 9))
+
+      List.head(shown(updated)) |> Test.equal(List.head(shown(page)))
+
+      List.getAt(shown(updated), 9) |> Test.equal(Some(" ↓ New activity"))
+
+      Cli.Workspace.activityNotice(
+        Cli.Workspace.activityRefreshed(paused, page))
+      |> Test.equal(None)
+
+      shown(resumed) |> Test.equal(shown(latest))
+
+      atEnd(clicked) |> Test.equal(true)
+
+      (match jump with
+       | Continue(next) -> atEnd(next)
+       | _ -> false)
+      |> Test.equal(true) ])
+
+
 // Each agent's invocation: the request, the limit to `dark` commands, and the session to resume.
 test agentCallIsBuilt =
   let dark = Cli.Workspace.aiDarkCommand()
@@ -2250,7 +3782,10 @@ test workspaceSearchWaitsAndNarrows =
       (Cli.Workspace.searchOpened(asked)).workspace.pending |> Test.equal(false)
 
       (tick(opened), tick(asked))
-      |> Test.equal((None, Some(Cli.Workspace.searchPauseMs)))
+      |> Test.equal(
+        (
+          Some(Cli.Workspace.activityWatchMs),
+          Some(Cli.Workspace.searchPauseMs)))
 
       // Filter cached results immediately, ranking prefixes first and functions before tests.
       narrowed.workspace.pending |> Test.equal(false)
@@ -3134,14 +4669,18 @@ test workspaceFunctionPageKeepsUp =
   let tick = (Cli.Workspace.component()).tickMs
   Test.all(
     [ (tick(there), tick(helpOnly), tick(fnPage))
-      |> Test.equal((None, None, Some(Cli.Workspace.runsWatchMs)))
+      |> Test.equal(
+        (
+          Some(Cli.Workspace.activityWatchMs),
+          Some(Cli.Workspace.activityWatchMs),
+          Some(Cli.Workspace.runsWatchMs)))
 
       (Cli.Workspace.frontRef(fnPage) |> Option.map(fun r -> r.name))
       |> Test.equal(Some("swap"))
 
-      // Stop polling when the panel folds.
+      // Folding stops trace polling. Agent discovery stays on.
       tick(Cli.Workspace.panelFolded(fnPage, Cli.Workspace.Pane.PutAway))
-      |> Test.equal(None)
+      |> Test.equal(Some(Cli.Workspace.activityWatchMs))
 
       // Preserve scroll position on refresh.
       (Cli.Workspace.activeTab(Cli.Workspace.frontRebuilt(fnPage))
@@ -3377,7 +4916,10 @@ test servingBesideTheWorkspace =
 
       // Poll the log while the server runs.
       (tick(there), tick(serving))
-      |> Test.equal((None, Some(Cli.Workspace.servingTickMs))) ])
+      |> Test.equal(
+        (
+          Some(Cli.Workspace.activityWatchMs),
+          Some(Cli.Workspace.servingTickMs))) ])
 
 
 /// Route keys through the workspace to catch focus conflicts between the panel,

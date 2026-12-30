@@ -53,6 +53,7 @@ let footerLine(footer: PanelFooter, cols: Int64): PanelLine =
   match footer with
   | Buttons(buttons) -> pageButtons(buttons, width)
   | ModuleTests(title) -> testHeading(width, title, "run all tests")
+  | Fixed(line) -> line
 
 
 /// Leave one blank row below the buttons when space allows.
@@ -62,10 +63,79 @@ let paneFooterRow(body: Cli.UI.Layout.Region): Int64 =
 
 /// If space is tight, keep one line of content and skip the gap above the buttons.
 let paneContentRows(page: Peek, body: Cli.UI.Layout.Region): Int64 =
-  if Option.isNone(page.footer) || body.rows < 2 then
+  if Option.isSome(page.feed) then
+    // Reserve one row for incoming updates so a paused view stays still.
+    if body.rows >= 5 then body.rows - 1 else body.rows
+  else if Option.isNone(page.footer) || body.rows < 2 then
     body.rows
   else
     max(1, paneFooterRow(body) - 1)
+
+
+/// Keep at least one event visible when space is tight.
+let activityHeader(page: Peek, body: Cli.UI.Layout.Region): List<String> =
+  let room = paneContentRows(page, body)
+  match page.feed with
+  | Some(feed) when room >= 2 ->
+    let width = max(1, body.cols - 2)
+    let parts = String.split(feed.status, "\n")
+    let title = List.head(parts) |> Option.withDefault("")
+    // In a narrow pane preserve the action even if the package is long.
+    let visible =
+      if List.length(parts) > 1 && Cli.Tui.Text.styledWidth(title) > width then
+        match String.split(Cli.Tui.Text.stripSgr(title), "  ·  ") with
+        | [subject, action] ->
+          let room = width - String.displayWidth(action) - 3
+          if room < 4 then
+            String.first(subject, 2) + action
+          else
+            Cli.Tui.Text.clipMarked(subject, room) + " · " + action
+        | _ -> title
+      else
+        title
+
+    let status = " " + Cli.Tui.Text.clipMarked(visible, width)
+    let summary =
+      if feed.check != "" && room >= 3 then
+        let indent = if List.length(parts) > 1 then "  " else ""
+        let size = max(1, width - String.length(indent))
+        let check = " " + indent + Cli.Tui.Text.clipMarked(feed.check, size)
+        if room >= 8 then [ status, check, "" ] else [ status, check ]
+      else if List.length(parts) > 1 || room < 4 then
+        [ status ]
+      else
+        [ status, "" ]
+
+    match page.pinnedRows with
+    | [labels] when room > List.length(summary) + 1 ->
+      // Pin a short version of the public update above the command log.
+      // Keep at least three rows for commands and their results.
+      let available = min(3, room - List.length(summary) - 5)
+      let note =
+        match parts with
+        | [_, message] when message != "" && available > 0 ->
+          let rows = Cli.Tui.Text.wrapAtWords(message, max(1, width - 2))
+          let visible = List.take(rows, available)
+          List.indexedMap(visible, fun(i, row) ->
+            if i == available - 1 && List.length(rows) > available then
+              "   " + Cli.Tui.Text.clipToWidth(row, max(1, width - 3)) + "…"
+            else
+              "   " + row)
+        | _ -> []
+
+      let gap = if List.isEmpty(note) then [] else [ "" ]
+      List.flatten([ summary, note, gap, [ " " + labels ] ])
+    | _ -> summary
+  | _ -> []
+
+
+/// Summaries stay at the top. Only command history follows the last row.
+let activityOffset(page: Peek, total: Int64, rows: Int64): Int64 =
+  let last = max(0, total - rows)
+  match page.feed with
+  | Some(feed) when feed.position == ActivityScroll.Following ->
+    if feed.view == ActivityView.Commands then last else 0
+  | _ -> min(last, page.scroll)
 
 
 /// A click on the footer returns the index just past the last content line.
@@ -74,12 +144,31 @@ let paneRowAt(
   region: Cli.UI.Layout.Region,
   row: Int64)
   : Option<(Int64 * PanelLine * String * Int64)> =
-  if row >= paneContentRows(page, region) then
+  if Option.isSome(page.feed) && row == paneContentRows(page, region) then
+    activityNotice(page) |> Option.map(fun line -> (List.length(page.lines), line, line.text, 0))
+  else if row >= paneContentRows(page, region) then
     match page.footer with
     | Some(footer) when row == paneFooterRow(region) ->
       let line = footerLine(footer, region.cols)
       Some((List.length(page.lines), line, line.text, 0))
     | _ -> None
+  else if Option.isSome(page.feed) then
+    // Match the same scrollable message rows as paneWindow.
+    let header = List.length(activityHeader(page, region))
+    let height = paneContentRows(page, region) - header
+    let y = row - header
+    if y < 0 || y >= height then
+      None
+    else
+      let message = List.length(activityMessageRows(page, region))
+      let total = message + List.length(panelRowsAt(page, region.cols))
+      let at = activityOffset(page, total, height) + y - message
+      if at < 0 then
+        None
+      else
+        panelRowsThrough(page, region.cols, at + 1, fun(i, line, text, offset) ->
+          (i, line, text, offset))
+        |> List.getAt(at)
   else
     let rows =
       panelRowsThrough(page, region.cols, page.scroll + row + 1, fun(i, line, text, offset) ->
@@ -91,10 +180,19 @@ let paneRowAt(
 
 /// Wrap through the bottom of the window, plus one row for the down arrow.
 let paneWindow(page: Peek, body: Cli.UI.Layout.Region): List<String> =
-  let rows = paneContentRows(page, body)
-  let drawn = panelRowsUpTo(page, body.cols, page.scroll + rows + 1)
+  let header = activityHeader(page, body)
+  let rows = paneContentRows(page, body) - List.length(header)
+  let drawn =
+    match page.feed with
+    | Some(_) -> List.concat(activityMessageRows(page, body), panelRowsAt(page, body.cols))
+    | None -> panelRowsUpTo(page, body.cols, page.scroll + rows + 1)
+
   let total = List.length(drawn)
-  let scroll = panelScroll(page.scroll, total, 0)
+  let scroll =
+    match page.feed with
+    | Some(_) -> activityOffset(page, total, rows)
+    | None -> panelScroll(page.scroll, total, 0)
+
   let above = scroll > 0
   let below = scroll + rows < total
   let cols = body.cols
@@ -117,11 +215,14 @@ let paneWindow(page: Peek, body: Cli.UI.Layout.Region): List<String> =
       else
         " " + l)
 
-  match page.footer with
-  | Some(actions) when rows < body.rows ->
+  let shown = List.concat(header, content)
+  match activityNotice(page), page.footer with
+  | Some(note), _ when paneContentRows(page, body) < body.rows ->
+    List.append(Cli.Tui.Layout.fitRows(paneContentRows(page, body), shown), " " + note.text)
+  | _, Some(actions) when rows < body.rows ->
     let line = footerLine(actions, body.cols)
-    List.append(Cli.Tui.Layout.fitRows(paneFooterRow(body), content), " " + line.text)
-  | _ -> content
+    List.append(Cli.Tui.Layout.fitRows(paneFooterRow(body), shown), " " + line.text)
+  | _ -> shown
 
 
 let renderRightPane(
@@ -147,7 +248,7 @@ let renderRightPane(
 
   let body = if tabbed then tabBody(region) else paneBody(region)
   let spacing = Cli.Tui.Layout.blankRows(body.top - (paneBody(region)).top)
-  let content = paneWindow(shown, body)
+  let content = if Option.isSome(page.feed) then [] else paneWindow(shown, body)
   let padding = Cli.Tui.Layout.blankRows(paneHeaderRow(region))
   let gap = width - Cli.Tui.Text.styledWidth(title) - Cli.Tui.Text.styledWidth(hint)
   let header =
@@ -156,7 +257,12 @@ let renderRightPane(
     else
       margin + Cli.Tui.Text.clipMarked(title, width)
 
-  shadedBlock(region, backgroundShade, List.flatten([ padding, [ header, bar ], spacing, content ]))
+  let lines = List.flatten([ padding, [ header, bar ], spacing, content ])
+  if Option.isSome(page.feed) then
+    let top = { region with rows = body.top - region.top }
+    List.concat(shadedBlock(top, backgroundShade, lines), renderActivity(shown, body))
+  else
+    shadedBlock(region, backgroundShade, lines)
 
 
 /// Review and History select a single page from a list instead of opening tabs.

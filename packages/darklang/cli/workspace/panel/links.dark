@@ -83,6 +83,9 @@ let pressItemRow(state: State, region: Cli.UI.Layout.Region, row: Int64, column:
   let width = region.cols
   match activeTab(state) with
   | None -> state
+  | Some(page) when Option.isSome(page.feed) ->
+    let link = activityLink(page, region, row, column)
+    { state with selection = Option.map(state.selection, fun sel -> { sel with panelLink = link }) }
   | Some(page) ->
     match paneRowAt(page, region, row) with
     | None -> state
@@ -163,6 +166,7 @@ let showBuiltin(state: State, title: String): State =
 let followPanelLink(state: State, ref: Reference): State =
   let tabs = state.workspace.tabs
   match tabIndex(tabs, ref.modules, ref.name, ref.kind) with
+  | Some(at) when agentTabUp(state) -> frontRebuilt(tabShown(state, tabs, at))
   | Some(at) -> tabShown(state, tabs, at)
   | None ->
     match ref.kind with

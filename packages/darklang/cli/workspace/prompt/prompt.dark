@@ -131,6 +131,10 @@ let renderPromptView(state: State, whole: Cli.UI.Layout.Region): List<Cli.UI.Lay
     List.concat(
       renderReview(state, mode, whole),
       if state.workspace.searching then renderSearch(state, region) else [])
+  | _ when activityFull(state) ->
+    match activeTab(state) with
+    | Some(page) -> renderPanel(state, page, region)
+    | None -> []
   | _ -> renderWorkspacePanes(state, region)
 
 

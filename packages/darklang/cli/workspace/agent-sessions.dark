@@ -1,0 +1,204 @@
+/// A Dark invocation is the only discovery signal. Reporting never reads a conversation.
+module Darklang.Cli.Workspace
+
+type CommandEvent =
+  | Started(String, Int64)
+  | Tests(Int64, Int64)
+  | Exited(UInt8)
+
+
+type CommandReport =
+  { pid: Int64
+    event: CommandEvent }
+
+
+let commandDirectory(): String =
+  aiDir() + "/commands"
+
+
+/// A session ID is opaque. Keep it out of both paths and display text.
+let commandSession(get: String -> String): Option<String> =
+  let first(names: List<String>): String =
+    names
+    |> List.map(get)
+    |> List.findFirst(fun s -> s != "")
+    |> Option.withDefault("")
+
+  let claude = first([ "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID" ])
+  let codex = first([ "CODEX_THREAD_ID", "CODEX_SESSION_ID" ])
+  let file(agent: String, id: String): Option<String> =
+    let key =
+      Utf8.encode(id)
+      |> Crypto.sha256
+      |> Base16.encode
+      |> String.first(24)
+
+    Some(agent + "-" + key + ".jsonl")
+
+  if claude != "" || get("CLAUDECODE") == "1" then
+    file("claude", if claude != "" then claude else get("CLAUDE_CODE_SSE_PORT"))
+  else if codex != "" then
+    file("codex", codex)
+  else
+    None
+
+
+/// Scripts can call executeCliCommand too. Only the CLI should read the agent's environment.
+let commandPath(): Option<String> =
+  if
+    Bool.not(Builtin.pmIsTrustedCommand())
+    || Cli.Env.isOn("DARK_DISABLE_AGENT_SESSIONS")
+    || Cli.Env.getOr("HOME", "") == ""
+  then
+    None
+  else
+    commandSession(fun key -> Cli.Env.getOr(key, ""))
+    |> Option.map(fun file -> commandDirectory() + "/" + file)
+
+
+/// Only registered verbs, known docs topics and simple package names. Never capture code,
+/// script arguments, search text, commit messages, secret names or output.
+let commandDescription(verb: String, args: List<String>): String =
+  // `/Me.Shop` is `Me.Shop` from the root.
+  let item(prefix: String, words: List<String>): String =
+    match words with
+    | [word, ...] ->
+      let name = if String.startsWith(word, "/") then String.dropFirst(word, 1) else word
+      if activityIdentifier(name) then prefix + " " + name else prefix
+    | _ -> prefix
+
+  let words = List.filter(args, fun arg -> Bool.not(String.startsWith(arg, "--")))
+  match verb, args with
+  | "test", ["run", ...rest] ->
+    match Packages.Test.parseRunOptions(Packages.Test.defaultRunOptions(), rest) with
+    | Ok(options) when Bool.not(List.isEmpty(options.filters)) ->
+      let filters = List.reverse(options.filters)
+      if
+        List.all(filters, fun f -> activityIdentifier(f) && Bool.not(Packages.Test.isScript(f)))
+      then
+        let names = String.join(List.take(filters, 3), " ")
+        let more = List.length(filters) - 3
+        "Test " + names + (if more > 0 then " +" + display(more) else "")
+      else
+        "Test"
+    | _ -> "Test"
+  | "typecheck", _ -> item("dark typecheck", words)
+  | "view", _ -> item("Read", args)
+  | "eval", _ -> "Evaluate expression"
+  | "run", _ ->
+    let label = item("dark run", words)
+    if label == "dark run" then "dark run script" else label
+  | "import", _ -> item("dark import", List.drop(words, 1))
+  | "search", _ ->
+    // A single word can be search text. A dotted name can only be a package item.
+    match List.filter(words, fun word ->
+            String.contains(word, ".") && activityIdentifier(word)) with
+    | [] -> "dark search"
+    | [name] -> "dark search " + name
+    | [name, ...others] -> $"dark search {name} +{List.length(others)}"
+  | "docs", [topic, ...]
+    when List.contains(
+           [ "for-ai", "signatures", "syntax", "scm", "errors", "scripts", "stdlib", "cli" ],
+           topic) ->
+    "dark docs " + topic
+  | "deps", _ ->
+    item("dark deps", List.dropWhile(words, fun word -> word == "uses" || word == "usedby"))
+  | _, _
+    when List.contains(
+           [ "fn"
+             "type"
+             "val"
+             "trait"
+             "edit"
+             "rename"
+             "params"
+             "format"
+             "undo"
+             "delete"
+             "deprecate"
+             "undeprecate"
+             "hash"
+             "ls"
+             "tree" ],
+           verb) ->
+    item("dark " + verb, words)
+  | _ -> "dark " + verb
+
+
+let reportCommand(path: Option<String>, event: CommandEvent): Unit =
+  match path with
+  | None -> ()
+  | Some(_) ->
+    let record = CommandReport { pid = Cli.Sys.currentPid(), event = event }
+    match Json.checkedSerialize(record) with
+    | Ok(line) -> appendActivity(path, line)
+    | Error(_) -> ()
+
+
+/// Create the private directory once. Polling a missing directory would
+/// otherwise write a failed open to the host audit log on every tick.
+let ensureCommandDirectory(): Unit =
+  let create(path: String): Unit =
+    let _ = Cli.Posix.mkdir(path, Cli.Posix.Modes.ownerOnlyDir)
+    ()
+
+  if Bool.not(Cli.File.exists(commandDirectory())) then
+    if Bool.not(Cli.File.exists(aiDir())) then create(aiDir())
+    create(commandDirectory())
+
+
+/// A direct call may name a stored function. Verify the bounded prefix before
+/// showing it. Never copy an expression, its arguments or a string literal.
+let evalDescription(branchId: Uuid, args: List<String>): String =
+  let fallback = "Evaluate expression"
+  let parts =
+    List.dropWhile(args, fun arg -> List.contains([ "--stats", "--allow-harmful", "--" ], arg))
+
+  match parts with
+  | [expr] ->
+    match String.splitFirst(String.first(expr, 101), "(") with
+    | Some((name, _)) when activityIdentifier(name) && String.contains(name, ".") ->
+      match LanguageTools.ProgramTypes.ItemLocation.parse(name) with
+      | Some(loc) when Option.isSome(LanguageTools.PackageManager.Function.find(branchId, loc)) ->
+        "dark eval " + name
+      | _ -> fallback
+    | _ -> fallback
+  | _ -> fallback
+
+
+let beginCommand(state: AppState, name: String, args: List<String>): Option<String> =
+  match commandPath() with
+  | None -> None
+  | Some(file) ->
+    match Registry.findCommand(state.allCommandsCache, name) with
+    | Error(_) -> None
+    | Ok(handler) when List.contains([ "tour", "experiment", "completion" ], handler.name) -> None
+    | Ok(handler) ->
+      ensureCommandDirectory()
+      let label =
+        if handler.name == "eval" then
+          evalDescription(state.currentBranchId, args)
+        else
+          commandDescription(handler.name, args)
+
+      reportCommand(Some(file), CommandEvent.Started(label, DateTime.toSeconds(DateTime.now())))
+      Some(file)
+
+
+let sessionPaths(): List<(String * AiAgent)> =
+  if Cli.Env.isOn("DARK_DISABLE_AGENT_SESSIONS") || Cli.Env.getOr("HOME", "") == "" then
+    []
+  else
+    ensureCommandDirectory()
+    let dir = commandDirectory()
+    Cli.Dir.listFullPaths(dir)
+    |> Result.withDefault([])
+    |> List.filterMap(fun path ->
+      if Bool.not(String.endsWith(path, ".jsonl")) then
+        None
+      else if String.startsWith(path, dir + "/codex-") then
+        Some((path, AiAgent.Codex))
+      else if String.startsWith(path, dir + "/claude-") then
+        Some((path, AiAgent.Claude))
+      else
+        None)

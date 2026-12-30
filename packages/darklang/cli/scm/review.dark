@@ -411,6 +411,7 @@ let runTests(
         Packages.Test.freshSeed(),
         fun run ->
           Packages.Test.runSelected(
+            None,
             run,
             branchId,
             options,

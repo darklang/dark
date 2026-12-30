@@ -124,6 +124,7 @@ type PanelLine =
 type PanelFooter =
   | Buttons(List<PageButton>)
   | ModuleTests(String)
+  | Fixed(PanelLine)
 
 
 let panelLines(lines: List<String>): List<PanelLine> =
@@ -135,6 +136,47 @@ type PanelFind =
   { field: Cli.UI.TextField.State
     matches: List<(Int64 * Int64)>
     at: Int64 }
+
+
+/// While reading older events, a new entry offers a jump back to the live feed.
+type ActivityScroll =
+  | Following
+  | Paused
+  | Unread
+
+
+type ActivityView =
+  | Progress
+  | Commands
+
+
+type ActivityFeed =
+  { session: String
+
+    status: String
+
+    position: ActivityScroll
+
+    view: ActivityView
+
+    /// Number of commands before this group in the session log.
+    start: Int64
+
+    /// Shared by Activity and Commands, including while following a turn.
+    root: String
+
+    check: String
+
+    groups: List<(String * List<PanelLine>)>
+
+    added: Int64
+
+    /// Changes keeps its own cursor when switching views or resizing.
+    browsing: Bool
+
+    changeScroll: Int64
+
+    other: (ActivityScroll * Int64) }
 
 
 /// Keep the full trace ID for actions even though the title shows a short ID.
@@ -167,6 +209,9 @@ type Peek =
     /// The footer stays in place when you scroll. Search skips it.
     footer: Option<PanelFooter>
 
+    /// Agent status stays above the scrollable activity history.
+    feed: Option<ActivityFeed>
+
     scroll: Int64
 
     /// Short IDs in navigation order for a function or a trace opened from a grouped list.
@@ -191,6 +236,7 @@ let newPage(modules: List<String>, name: String, kind: String, lines: List<Panel
       expandedReferences = []
       find = None
       footer = None
+      feed = None
       scroll = 0
       runIds = []
       traceRows = []
@@ -322,6 +368,60 @@ type PanelWidth =
 type AiAgent =
   | Claude
   | Codex
+
+
+/// Status of the Dark commands in a session. Only the agent knows when its whole task ends.
+type AgentPhase =
+  | Working
+  | Finished
+  | Failed
+  | Stopped
+
+
+/// Keep each tool call in one place as its result arrives, even for parallel calls.
+type AgentEntry =
+  | Reply(String)
+  | Edit(String, String)
+  | Pending(pid: String, label: String, startedSeconds: Int64)
+  | Completed(String, String, String)
+
+
+type AgentActivity =
+  { path: String
+
+    /// The command log path identifies one provider and session.
+    session: String
+
+    number: Int64
+
+    unread: Bool
+
+    stamp: Int64
+
+    started: Int64
+
+    nowMs: Int64
+
+    agent: AiAgent
+
+    phase: AgentPhase
+
+    action: String
+
+    /// A fixed label for the current local tool, kept out of command history.
+    tool: Option<String>
+
+    recent: List<AgentEntry>
+
+    /// Save details and full test totals, indexed by command in this log.
+    work: WorkIndex }
+
+
+/// Restore the user's place when leaving the activity tab.
+type ActivityReturn =
+  { tab: Int64
+    folded: Bool
+    focus: PaneFocus }
 
 
 type AiRun =
@@ -1241,6 +1341,12 @@ type State =
     testRun: Option<TestRun>
 
     traceResume: Option<TraceResume>
+
+    activities: List<AgentActivity>
+
+    lastAgent: String
+
+    activityReturn: Option<ActivityReturn>
 
     /// The whole SCM picture, read once per transition rather than per surface.
     scmStatus: ScmStatus

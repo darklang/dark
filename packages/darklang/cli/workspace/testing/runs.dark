@@ -38,6 +38,7 @@ let pageTests(
 
 let hasTestAction(footer: PanelFooter): Bool =
   match footer with
+  | Fixed(_) -> false
   | ModuleTests(_) -> true
   | Buttons(buttons) -> List.any(buttons, fun b -> b.action == Some("tests"))
 
@@ -128,7 +129,7 @@ let runWorkspaceTests(
       LanguageTools.PackageManager.Test.withStoreSnapshot(
         branchId,
         Packages.Test.freshSeed(),
-        fun run -> Packages.Test.runCounted(run, branchId, options, selected)))
+        fun run -> Packages.Test.runCounted(None, run, branchId, options, selected)))
 
   counts
 

@@ -386,7 +386,8 @@ let private refusesAsAdmin
 /// The policy builtins guest code may call. Every other one must refuse it.
 let private policyReads =
   set
-    [ "pmPolicyGetInstance"
+    [ "pmIsTrustedCommand"
+      "pmPolicyGetInstance"
       "pmPolicyApprovals"
       "pmPolicyExpiries"
       "pmFnIsBundled"
@@ -442,6 +443,8 @@ let guestCodeCanCallPolicyReads =
       LibExecution.Pending.toTask (
         byName[name].fn (struct (guest, dummyVM (), [], args))
       )
+    let! isTrusted = call "pmIsTrustedCommand" [| RT.DUnit |]
+    Expect.equal isTrusted (RT.DBool false) "a guest cannot report as the CLI"
     let hash = "permissions-guest-read-unapproved"
     let! approvals =
       call "pmPolicyApprovals" [| LibExecution.Dval.optionNone RT.KTUuid |]

@@ -36,6 +36,7 @@ let keysLines(): List<String> =
     row("^r", "review what is uncommitted, and commit")
     row("^g", "settings · / find · ⏎ edit · g permissions")
     row("^p", "the packages tree")
+    row("F8", "agent activity · changed code and test results")
     row("drag edge", "resize the tree or the right panel")
     row("alt+shift+←→", "move the tree's edge, or the panel's")
     row("^b", "branches · m merge · r rebase · x archive")

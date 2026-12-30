@@ -13,6 +13,9 @@
 ///   testing/     Run tests from item pages and review.
 ///   tour/        Guide users through the CLI and show agent activity.
 ///   traces/      Inspect recorded runs, replay calls and create tests from traces.
+///   activity.dark        Show the agent indicator and activity tab.
+///   agent-sessions.dark  Read reports from agent-run Dark commands.
+///   agent-turns.dark     Follow optional public updates during a matching turn.
 module Darklang.Cli.Workspace
 
 /// Recompute the derived reads after every transition.
@@ -21,7 +24,7 @@ module Darklang.Cli.Workspace
 /// picture (the header's glance and the tree's change marks) is refreshed here rather than read
 /// while drawing.
 let refresh(previous: State, next: State): State =
-  refreshScmStatus(previous, next)
+  activityDraftRefreshed(previous, refreshScmStatus(previous, next))
 
 
 let onKey(
@@ -84,7 +87,7 @@ let component(): Component.Component<State> =
       // Choose the idle timeout for the active task.
       tickMs =
         (fun state ->
-           if Option.isSome(state.testRun) then
+           if Option.isSome(state.testRun) || columnHasSearch(state) && agentBusy(state) then
              Some(testsTickMs)
            else if Option.isSome(state.traceResume) then
              Some(resumeTickMs)
@@ -104,17 +107,29 @@ let component(): Component.Component<State> =
            else if state.prompt.serving != "" then
              // Poll the server log even when the other timers are idle.
              Some(servingTickMs)
+           else if columnHasSearch(state) then
+             Some(activityWatchMs)
            else
              None)
       onTick =
         (fun state ->
            let state = resumeTick(testsTick(state))
-           // Poll the store about once a second while the spinner animates.
-           let spinning =
+           // Animate both spinners without polling traces and processes on every frame.
+           let testsSpinning =
              match state.testRun with
              | Some(run) -> Int64.checkedMod(run.ticks, testsTicksPerRefresh) != Ok(0)
              | None -> false
 
+           let previous = List.findFirst(state.activities, agentRunning)
+           let state =
+             if testsSpinning && Option.isNone(previous) then state else activityTick(state)
+
+           let agentSpinning =
+             match previous, List.findFirst(state.activities, agentRunning) with
+             | Some(before), Some(after) -> before.nowMs / 1000 == after.nowMs / 1000
+             | _ -> false
+
+           let spinning = testsSpinning || columnHasSearch(state) && agentSpinning
            let state = if spinning then state else lateOutputLogged(servingTick(state))
            if spinning then
              searchTick(state)
@@ -166,6 +181,9 @@ let initialStateFrom(
       messageKind = MessageKind.Succeeded
       testRun = None
       traceResume = None
+      activities = []
+      lastAgent = ""
+      activityReturn = None
       scmStatus = scmStatusFrom(branchId, draft)
       repl = emptyRepl()
       ux = Ux.Workspace
@@ -213,11 +231,19 @@ let launch(cliState: AppState, _args: List<String>, startIn: Ux, layout: ScreenL
     let state = initialStateFrom(branchId, cliState.accountID, instanceName, draft)
     let state = paneSizesLoaded(switchUx(withLayout(state, layout), startIn))
     // only reached with a terminal, so scripts and agents never see the hint
-    let state = if startIn == Ux.Workspace then tourHinted(state) else state
+    let state = if startIn == Ux.Workspace then activityTick(tourHinted(state)) else state
 
     // Launching is what enters the alternate screen and paints the first frame; from here on the renderer
     // diffs, so a keystroke rewrites the rows that changed rather than clearing and repainting.
-    Component.launchOrExit(cliState, component(), state)
+    let live =
+      LiveWorkspace
+        { screen = state
+          enabled =
+            Bool.not(Cli.Env.isOn("DARK_DISABLE_AGENT_SESSIONS"))
+            && Cli.File.exists(followSetting())
+          watches = [] }
+
+    Component.launchOrExit(cliState, liveComponent(), live)
 
 
 let helpTour(_state: AppState): String =

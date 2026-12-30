@@ -52,7 +52,7 @@ let emptyWorkspace(): WorkspaceState =
 
 
 let bodyArea(state: State, region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  let inset = searchRowsAboveBody(state, region)
+  let inset = if activityFull(state) then 0 else searchRowsAboveBody(state, region)
   { region with top = region.top + inset, rows = max(0, region.rows - inset) }
 
 

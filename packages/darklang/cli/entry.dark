@@ -37,10 +37,15 @@ let executeCliCommand(args: List<String>): UInt8 =
   // Otherwise, execute command directly (shell already split args correctly)
   | [commandName, ...commandArgs] ->
     let nonInteractiveState = { initialState with nonInteractive = true }
+    let activity = Workspace.beginCommand(nonInteractiveState, commandName, commandArgs)
     let resultState = Registry.executeCommand(commandName, nonInteractiveState, commandArgs)
 
     // If the command launched a full-screen SubApp (a TUI like the workspace), hand off to the
     // interactive loop so it actually runs, instead of exiting the instant the command returns.
-    match resultState.currentPage with
-    | SubApp(_) | InteractiveNav(_) -> runInteractiveLoop(resultState, Host.begin())
-    | _ -> resultState.exitCode
+    let code =
+      match resultState.currentPage with
+      | SubApp(_) | InteractiveNav(_) -> runInteractiveLoop(resultState, Host.begin())
+      | _ -> resultState.exitCode
+
+    Workspace.reportCommand(activity, Workspace.CommandEvent.Exited(code))
+    code

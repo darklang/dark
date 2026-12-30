@@ -86,6 +86,16 @@ let handlePanelPageKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step
   | DownArrow -> keyHandled(frontScrolled(state, 1))
   | PageUp -> keyHandled(frontScrolled(state, 0 - 10))
   | PageDown -> keyHandled(frontScrolled(state, 10))
+  | Enter when Bool.not(helpOpen) && agentTabUp(state) -> keyHandled(activityViewToggled(state))
+  | End when Bool.not(helpOpen) && agentTabUp(state) -> keyHandled(activityResumed(state))
+  | _ when activityFull(state) && press.char == Some("c") && press.modifiers == noModifiers ->
+    keyHandled(activityChangesToggled(state))
+  | _
+    when activityFull(state)
+         && press.modifiers == noModifiers
+         && List.contains([ "1", "2", "3", "4", "5", "6" ], Option.withDefault(press.char, "")) ->
+    let number = Int64.parse(Option.withDefault(press.char, "")) |> Result.withDefault(0)
+    keyHandled(activityGroupToggled(state, number - 1))
   | LeftArrow | RightArrow when traceFocused(state) ->
     // In a list, right moves down. Outside a list, right moves toward newer traces.
     let direction = if press.key == Cli.Stdin.Key.Key.RightArrow then 1 else 0 - 1

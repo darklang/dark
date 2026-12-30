@@ -48,6 +48,9 @@ let selectionPane(state: State, ev: Cli.Stdin.Mouse.Event, size: Cli.Tui.Size): 
     firstHolding(
       [ { code with left = code.left + 6, cols = code.cols - 7 }
         { result with left = result.left + 2, cols = result.cols - 3 } ])
+  | _ when activityFull(state) ->
+    let (left, right) = activityColumns(workspaceTabBody(state, screen))
+    firstHolding(List.prepend(Option.toList(right), left))
   | Some(_) when state.ux == Ux.Workspace ->
     if reviewStacked(screen) then
       whole

@@ -567,9 +567,17 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                       if before == SCM.Propagation.hashOn(branchId, location, kind) then
                         None
                       else
-                        Some((location, kind))
+                        let change =
+                          if Option.isNone(before) then
+                            Workspace.Change.Added
+                          else
+                            Workspace.Change.Edited
+
+                        Some((location, kind, change))
                     | _ -> None)
 
+                let activity = Workspace.commandActivity(state)
+                Workspace.reportSaved(activity, branchId, changed)
                 ops
                 |> List.filterMap(fun op ->
                   match op with
@@ -584,7 +592,12 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                   | _ -> None)
                 |> List.iter(fun hint -> printLine(Cli.UI.Colors.hint(hint)))
 
-                let _ = Test.runTouched(branchId, changed)
+                let _ =
+                  Test.runTouched(
+                    activity,
+                    branchId,
+                    List.map(changed, fun((loc, kind, _)) -> (loc, kind)))
+
                 ()
 
               state

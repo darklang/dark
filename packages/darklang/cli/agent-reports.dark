@@ -1,0 +1,78 @@
+/// Local, structured updates from authoring and tests in agent-run CLI processes.
+module Darklang.Cli.Workspace
+
+let activityIdentifier(word: String): Bool =
+  String.length(word) <= 100
+  && (Regex.isMatch(word, "^[A-Z][A-Za-z0-9_]*(\\.[a-zA-Z][A-Za-z0-9_]*)*$")
+      |> Result.withDefault(false))
+
+
+/// A single append keeps parallel invocations separate. A failed report
+/// must never change the exit status or output of the command.
+let appendActivity(path: Option<String>, line: String): Unit =
+  match path with
+  | None -> ()
+  | Some(file) ->
+    (let flags =
+       Cli.Posix.OpenFlags.wronly() | Cli.Posix.OpenFlags.creat() | Cli.Posix.OpenFlags.append()
+
+     match Cli.Posix.openFile(file, flags, Cli.Posix.Modes.ownerOnly) with
+     | Error(_) -> ()
+     | Ok(fd) ->
+       let _ = Cli.Posix.fdWrite(fd, Utf8.encode(line + "\n"))
+       let _ = Cli.Posix.fdClose(fd)
+       ())
+
+
+/// Per-command details share the private log. Older readers skip these records.
+/// Only package identifiers and counts cross this boundary.
+type WorkEvent =
+  | Saved(List<(String * String * Change)>)
+  | Checked(String, Int64, Int64)
+
+
+type WorkReport =
+  { pid: Int64
+    branch: Uuid
+    work: WorkEvent }
+
+
+let reportWork(path: Option<String>, branch: Uuid, work: WorkEvent): Unit =
+  match path with
+  | None -> ()
+  | Some(_) ->
+    let record = WorkReport { pid = Cli.Sys.currentPid(), branch = branch, work = work }
+    match Json.checkedSerialize(record) with
+    | Ok(line) -> appendActivity(path, line)
+    | Error(_) -> ()
+
+
+/// Internal saves and review runs do not belong to the external agent, and
+/// evaluated Dark code may not have access to the process environment.
+let commandActivity(state: AppState): Option<String> =
+  if state.nonInteractive then commandPath() else None
+
+
+/// Omit secrets, generated names and unchanged bindings.
+let reportSaved(
+  activity: Option<String>,
+  branch: Uuid,
+  changes:
+    List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind * Change)>)
+  : Unit =
+  match activity with
+  | None -> ()
+  | Some(path) ->
+    let items = List.filterMap(changes, fun((location, kind, change)) ->
+      let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
+      if
+        kind == LanguageTools.ProgramTypes.ItemKind.Secret
+        || change == Change.Unchanged
+        || Bool.not(activityIdentifier(name))
+      then
+        None
+      else
+        Some((name, LanguageTools.ProgramTypes.ItemKind.toString(kind), change)))
+
+    if Bool.not(List.isEmpty(items)) then
+      reportWork(Some(path), branch, WorkEvent.Saved(items))

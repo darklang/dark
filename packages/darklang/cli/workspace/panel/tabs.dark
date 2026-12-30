@@ -26,6 +26,7 @@ let tabUpdated(state: State, page: Peek): State =
 let tabShown(state: State, tabs: List<Peek>, at: Int64): State =
   let index = max(0, min(List.length(tabs) - 1, at))
   withWorkspace(state, { state.workspace with tabs = tabs, tabAt = index, folded = false })
+  |> activitySelected
 
 
 let tabIndex(tabs: List<Peek>, modules: List<String>, name: String, kind: String): Option<Int64> =
@@ -51,6 +52,8 @@ let panelOpenedAt(state: State, peek: Peek, existing: Option<Int64>): State =
 let tabClosed(state: State, at: Int64): State =
   let w = state.workspace
   match List.removeAt(w.tabs, at) with
+  | Ok(tabs) when agentTabUp(state) && Bool.not(List.any(tabs, fun t -> t.kind == "activity")) ->
+    activityClosed(state)
   | Ok(tabs) -> tabShown(state, tabs, if at < w.tabAt then w.tabAt - 1 else w.tabAt)
   | Error(_) -> state
 
@@ -121,8 +124,9 @@ let tabWindow(state: State, cols: Int64): TabWindow =
     state.workspace.tabs
     |> List.fold(([], 0, 0), fun((slots, start, i), tab) ->
       let icon = if Option.isSome(Glyphs.ofKind(tab.kind)) then itemKindGlyph(tab.kind) else ""
-      let end_ = start + String.displayWidth(tab.name) + (if icon == "" then 4 else 6)
-      let slot = TabSlot { index = i, name = tab.name, icon = icon, start = start, end_ = end_ }
+      let name = activityTabName(state, tab)
+      let end_ = start + String.displayWidth(name) + (if icon == "" then 4 else 6)
+      let slot = TabSlot { index = i, name = name, icon = icon, start = start, end_ = end_ }
       (List.prepend(slots, slot), end_ + 1, i + 1))
 
   let total = max(0, next - 1)
@@ -186,6 +190,7 @@ let tabLabel(tab: TabSlot, skip: Int64, width: Int64, style: String): String =
 /// Underline the active tab through its close button, leaving the outer padding clear.
 let tabStrip(state: State, cols: Int64): (String * String) =
   let window = tabWindow(state, cols)
+  let activity = activityFull(state)
   let left = if window.offset > 0 then Cli.UI.Colors.dimText("‹") else ""
   let (labels, rule, end_) =
     window.tabs
@@ -194,7 +199,9 @@ let tabStrip(state: State, cols: Int64): (String * String) =
       let width = min(window.right, tab.end_) - start
       let active = tab.index == state.workspace.tabAt
       let style =
-        if active && rightHasFocus(state) then
+        if active && activity then
+          activitySelectedStyle
+        else if active && rightHasFocus(state) then
           Cli.UI.Colors.bold + Cli.UI.Colors.purple
         else if active then
           Cli.UI.Colors.tabActiveStyle
@@ -205,13 +212,13 @@ let tabStrip(state: State, cols: Int64): (String * String) =
       let gap =
         if start == cursor then
           ""
-        else if cursor == window.left then
+        else if activity || cursor == window.left then
           " "
         else
           Cli.UI.Colors.colorize("\e[38;5;240m", "│")
 
       let underline =
-        if active then
+        if active && Bool.not(activity) then
           let from = max(window.left, tab.start + 1)
           let until = min(window.right, tab.end_ - 1)
           String.padEnd("", ' ', from - tabHeaderInset)
@@ -318,7 +325,10 @@ let renderPanel(state: State, peek: Peek, body: Cli.UI.Layout.Region): List<Cli.
     else
       Frame.keyChip("shift+←→")
 
-  renderRightPane(peek, region, Some((tabsText, underline)), keys)
+  if soloActivity(state) then
+    renderActivity(peek, region)
+  else
+    renderRightPane(peek, region, Some((tabsText, underline)), keys)
 
 
 let handlePanelMouse(
@@ -333,6 +343,9 @@ let handlePanelMouse(
   let scroll(by: Int64): Option<Step> =
     match view, cell with
     | Overlay(_), Some(_) -> Some(Step.Continue(helpScrolled(state, by)))
+    | TabPage(page), Some((_, x)) when Option.isSome(page.feed) ->
+      Some(
+        Step.Continue(activityScrollAt(state, page, workspaceTabBody(state, panel), Some(x), by)))
     | TabPage(_), Some(_) -> Some(Step.Continue(panelScrolled(state, by)))
     | _ -> None
 
@@ -359,10 +372,10 @@ let handlePanelMouse(
         Some(Step.Continue(focused))
     | TabPage(_), Some((row, column)) ->
       let focused = focusPane(closed, PaneFocus.RightPane)
-      if row == paneHeaderRow(panel) then
+      if row == paneHeaderRow(panel) && Bool.not(soloActivity(state)) then
         Some(Step.Continue(tabClicked(focused, panel.cols, column)))
       else
-        let content = tabBody(panel)
+        let content = workspaceTabBody(state, panel)
         match cellIn(content, ev) with
         | Some((r, c)) -> Some(Step.Continue(pressPanelRow(focused, content, r, c - 1)))
         | None -> Some(Step.Continue(focused))
