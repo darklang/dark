@@ -1,0 +1,378 @@
+/// Optional local progress for turns that have already used this Dark instance.
+/// Only the workspace keeps the cursor. No transcript text goes into the command log.
+module Darklang.Cli.Workspace
+
+type TurnWatch =
+  { session: String
+    source: String
+    offset: Int64
+    started: Int64
+    lastEvent: Int64
+    phase: AgentPhase
+    tools: List<(String * String)>
+    note: String }
+
+
+type LiveWorkspace =
+  { screen: State
+    enabled: Bool
+    watches: List<TurnWatch> }
+
+
+let followSetting(): String =
+  aiDir() + "/follow-turns"
+
+
+/// Match the same opaque session ID as the CLI. Never guess by cwd or recency.
+let matchesTurnFile(agent: AiAgent, file: String, name: String): Bool =
+  let stem = String.stripSuffix(name, ".jsonl") |> Option.withDefault("")
+  let id = String.last(stem, 36)
+  let key = if agent == AiAgent.Codex then "CODEX_THREAD_ID" else "CLAUDE_CODE_SESSION_ID"
+  let correct =
+    match agent with
+    | Codex -> String.startsWith(stem, "rollout-") && String.endsWith(stem, "-" + id)
+    | Claude -> stem == id
+
+  correct
+  && Result.isOk(Uuid.parse(id))
+  && commandSession(fun k -> if k == key then id else "") == Some(file)
+
+
+let findTurnFile(agent: AiAgent, file: String, dir: String, depth: Int64): Option<String> =
+  let entries = Cli.Dir.list(dir) |> Result.withDefault([])
+  if depth == 0 then
+    entries
+    |> List.findFirst(fun name -> matchesTurnFile(agent, file, name))
+    |> Option.map(fun name -> dir + "/" + name)
+  else
+    entries
+    |> List.sortWith(fun(a, b) -> compare(b, a))
+    |> List.findMap(fun name ->
+      let sub = dir + "/" + name
+      if name == "." || name == ".." || Bool.not(Cli.Dir.exists(sub)) then
+        None
+      else
+        findTurnFile(agent, file, sub, depth - 1))
+
+
+/// Only enumerate names. Open the single exact match, never a subagent file.
+let turnSource(run: AgentActivity): Option<String> =
+  let home = Cli.Env.getOr("HOME", "")
+  let base(key: String, dir: String): String =
+    let configured = Cli.Env.getOr(key, "")
+    if configured == "" then home + "/" + dir else configured
+
+  let file =
+    String.split(run.path, "/")
+    |> List.last
+    |> Option.withDefault("")
+
+  match run.agent with
+  | Codex -> findTurnFile(run.agent, file, base("CODEX_HOME", ".codex") + "/sessions", 3)
+  | Claude -> findTurnFile(run.agent, file, base("CLAUDE_CONFIG_DIR", ".claude") + "/projects", 1)
+
+
+let turnSize(path: String): Option<Int64> =
+  match Cli.Posix.stat(path) with
+  | Ok(info)
+    when Cli.Posix.FileMode.fileType(info.mode) == Cli.Posix.StatMode.ifreg
+         && Cli.Posix.isSymlink(path) == Ok(false) ->
+    Some(info.size)
+  | _ -> None
+
+
+/// Start at EOF. Even an existing thread with a long history contributes no old messages.
+let startTurn(run: AgentActivity): Option<TurnWatch> =
+  turnSource(run)
+  |> Option.andThen(fun path ->
+    turnSize(path)
+    |> Option.map(fun offset ->
+      TurnWatch
+        { session = run.session
+          source = path
+          offset = offset
+          started = run.started
+          lastEvent = run.nowMs
+          phase = AgentPhase.Working
+          tools = []
+          note = "" }))
+
+
+/// Extract only public text blocks, never tool inputs, results, prompts or reasoning.
+let turnText(fields: List<(String * AltJson.Json)>, kind: String): String =
+  AltJson.Helpers.getArray("content", fields)
+  |> List.filterMap(fun block ->
+    match block with
+    | Object(parts) when AltJson.Helpers.getString("type", parts) == Some(kind) ->
+      AltJson.Helpers.getString("text", parts)
+    | _ -> None)
+  |> String.join(" ")
+  |> (fun text -> Regex.replaceAll(text, "[\\p{Cc}\\p{Cf}]+", " ") |> Result.withDefault(""))
+  |> String.trim
+  |> Cli.Tui.Text.stripSgr
+
+
+/// Only fixed descriptions reach the screen. Tool names can be user-defined.
+let turnToolLabel(name: String): String =
+  match name with
+  | "Read" -> "Reading a file"
+  | "Grep" -> "Searching file contents"
+  | "Glob" -> "Finding files"
+  | "Edit" | "MultiEdit" | "apply_patch" -> "Editing files"
+  | "Write" -> "Writing a file"
+  | "Bash" | "exec_command" | "shell_command" | "shell" -> "Running a command"
+  | "exec" -> "Running code"
+  | "write_stdin" -> "Checking a running command"
+  | "wait" -> "Waiting for a tool"
+  | "WebFetch" -> "Reading a web page"
+  | "WebSearch" | "web_search" -> "Searching the web"
+  | "view_image" -> "Viewing an image"
+  | "update_plan" | "TodoWrite" -> "Updating the plan"
+  | "ExitPlanMode" -> "Requesting plan approval"
+  | "AskUserQuestion" | "request_user_input" | "request_user_input_async" -> "Asking for input"
+  | _ -> "Running a tool"
+
+
+/// Show the newest open call. Parallel calls can finish in either order.
+let turnTool(turn: TurnWatch, id: Option<String>, name: Option<String>): TurnWatch =
+  match id with
+  | Some(key) when key != "" ->
+    let others = List.filter(turn.tools, fun pair -> Tuple2.first(pair) != key)
+    let tools =
+      match name with
+      | Some(tool) -> List.prepend(others, (key, turnToolLabel(tool)))
+      | None -> others
+
+    { turn with tools = tools }
+  | _ -> turn
+
+
+/// A new user message ends our subscription too, even if the previous Stop was lost.
+let turnEvent(agent: AiAgent, turn: TurnWatch, line: String): TurnWatch =
+  let done = { turn with phase = AgentPhase.Finished, note = "", tools = [] }
+  let stopped = { done with phase = AgentPhase.Stopped }
+  let update(note: String): TurnWatch = if note == "" then turn else { turn with note = note }
+  if turn.phase != AgentPhase.Working then
+    turn
+  else
+    match Json.parse<AltJson.Json>(line) with
+    | Ok(Object(fields)) ->
+      let tag = AltJson.Helpers.getString("type", fields)
+      match agent, tag with
+      | Codex, Some("event_msg") ->
+        let payload = AltJson.Helpers.getObject("payload", fields)
+        match AltJson.Helpers.getString("type", payload) with
+        | Some("task_complete") | Some("task_started") | Some("user_message") -> done
+        | Some("turn_aborted") | Some("task_failed") -> stopped
+        | _ -> turn
+      | Codex, Some("response_item") ->
+        let item = AltJson.Helpers.getObject("payload", fields)
+        let id = AltJson.Helpers.getString("call_id", item)
+        match AltJson.Helpers.getString("type", item) with
+        | Some("function_call") | Some("custom_tool_call") ->
+          turnTool(turn, id, AltJson.Helpers.getString("name", item))
+        | Some("function_call_output") | Some("custom_tool_call_output") -> turnTool(turn, id, None)
+        | Some("message") ->
+          match AltJson.Helpers.getString("role", item), AltJson.Helpers.getString(
+                  "phase",
+                  item) with
+          | (Some("user"), _) | (Some("assistant"), Some("final_answer")) -> done
+          | Some("assistant"), Some("commentary") -> update(turnText(item, "output_text"))
+          | _ -> turn
+        | _ -> turn
+      | Claude, _ when AltJson.Helpers.getBool("isSidechain", fields) == Some(true) -> turn
+      | Claude, Some("assistant") ->
+        let message = AltJson.Helpers.getObject("message", fields)
+        match AltJson.Helpers.getString("stop_reason", message) with
+        | Some("end_turn") | Some("stop_sequence") -> done
+        | Some("max_tokens") | Some("refusal") -> stopped
+        | _ ->
+          let next = update(turnText(message, "text"))
+          AltJson.Helpers.getArray("content", message)
+          |> List.fold(next, fun(current, block) ->
+            match block with
+            | Object(parts) when AltJson.Helpers.getString("type", parts) == Some("tool_use") ->
+              let id = AltJson.Helpers.getString("id", parts)
+              turnTool(current, id, AltJson.Helpers.getString("name", parts))
+            | _ -> current)
+      | Claude, Some("user") ->
+        let message = AltJson.Helpers.getObject("message", fields)
+        let content = AltJson.Helpers.getArray("content", message)
+        if List.isEmpty(content) then
+          done
+        else
+          List.fold(content, turn, fun(current, block) ->
+            match block with
+            | Object(parts) when AltJson.Helpers.getString("type", parts) == Some("tool_result") ->
+              turnTool(current, AltJson.Helpers.getString("tool_use_id", parts), None)
+            | _ -> done)
+      | Claude, Some("system")
+        when AltJson.Helpers.getString("subtype", fields) == Some("turn_duration") ->
+        done
+      | _ -> turn
+    | Error(_) -> stopped
+    | _ -> turn
+
+
+/// Read only the new bytes. Never skip forward over a possible turn boundary.
+/// A partial JSON line waits for the next poll, including a split UTF-8 character.
+let pollTurn(run: AgentActivity, turn: TurnWatch): TurnWatch =
+  let stopped = { turn with phase = AgentPhase.Stopped, note = "", tools = [] }
+  if turn.phase != AgentPhase.Working then
+    turn
+  else if run.nowMs - turn.lastEvent > 180000 then
+    stopped
+  else
+    match turnSize(turn.source) with
+    | Some(size) when size == turn.offset -> turn
+    | Some(size) when size > turn.offset && size - turn.offset <= 524288 ->
+      match Cli.Posix.openFile(turn.source, Cli.Posix.OpenFlags.rdonly(), Cli.Posix.Modes.none) with
+      | Error(_) -> stopped
+      | Ok(fd) ->
+        let data =
+          Cli.Posix.fdSeekFromStart(fd, turn.offset)
+          |> Result.andThen(fun _ -> Cli.File.readFully(fd, size - turn.offset, []))
+
+        let _ = Cli.Posix.fdClose(fd)
+        match data with
+        | Error(_) -> stopped
+        | Ok(bytes) ->
+          let text = Utf8.decodeWithReplacement(bytes)
+          match String.lastIndexOf(text, "\n") with
+          | None -> turn
+          | Some(at) ->
+            let completed = String.first(text, at + 1)
+            let offset = turn.offset + Bytes.length(Utf8.encode(completed))
+            let next = { turn with offset = offset, lastEvent = run.nowMs }
+            String.splitOnNewline(completed)
+            |> List.dropLast
+            |> List.fold(next, fun(current, line) -> turnEvent(run.agent, current, line))
+    | _ -> stopped
+
+
+let turnFor(watches: List<TurnWatch>, session: String): Option<TurnWatch> =
+  List.findFirst(watches, fun watch -> watch.session == session)
+
+
+/// An agent can keep working between commands. Never replace an actual
+/// pending command or add synthetic commands to the user's history.
+let applyTurn(run: AgentActivity, turn: TurnWatch): AgentActivity =
+  match pendingCommand(run), turn.phase with
+  | Some(_), Working when turn.note != "" ->
+    { run with action = turn.note, started = turn.started, tool = None }
+  | Some(label), _ -> { run with action = agentCommandAction(label), tool = None }
+  | None, Working ->
+    let tool = List.head(turn.tools) |> Option.map(Tuple2.second)
+    { run with phase = turn.phase, started = turn.started, action = turn.note, tool = tool }
+  | None, Finished -> { run with phase = turn.phase, action = "Turn finished", tool = None }
+  | _ -> { run with phase = AgentPhase.Stopped, action = "Updates stopped", tool = None }
+
+
+/// A completed watch cannot resume until another Dark command arrives.
+let followTurns(live: LiveWorkspace, next: State): LiveWorkspace =
+  if Bool.not(live.enabled) || Bool.not(columnHasSearch(next)) then
+    { live with screen = next }
+  else
+    let watches = List.filterMap(next.activities, fun run ->
+      let old = agentByKey(live.screen.activities, run.session)
+      let changed = Option.map(old, fun r -> r.stamp) != Some(run.stamp)
+      match turnFor(live.watches, run.session) with
+      | Some(watch) when watch.phase == AgentPhase.Working ->
+        let polled = pollTurn(run, watch)
+        // A command exiting in the same poll as a turn boundary must not
+        // subscribe us to the agent's next, unrelated task.
+        if polled.phase != AgentPhase.Working && changed && agentRunning(run) then
+          startTurn(run)
+        else
+          Some(polled)
+      | _ when changed && agentAge(run) < agentQuietSeconds -> startTurn(run)
+      | prior -> prior)
+
+    let runs = List.map(next.activities, fun run ->
+      match turnFor(watches, run.session) with
+      | None -> run
+      | Some(watch) -> applyTurn(run, watch))
+
+    let screen = if runs == next.activities then next else activitiesUpdated(next, runs)
+    { live with screen = screen, watches = watches }
+
+
+let liveStep(live: LiveWorkspace, step: Component.Step<State>): Component.Step<LiveWorkspace> =
+  match step with
+  | Stay(s) -> Component.Step.Stay({ live with screen = s })
+  | Save(s) -> Component.Step.Save({ live with screen = s })
+  | Exit(s) -> Component.Step.Exit({ live with screen = s })
+  | Launch(s, cmd) -> Component.Step.Launch({ live with screen = s }, cmd)
+  | Pass(s) -> Component.Step.Pass({ live with screen = s })
+
+
+let toggleTurns(live: LiveWorkspace): LiveWorkspace =
+  let result =
+    if live.enabled then
+      Cli.File.delete(followSetting())
+    else
+      ensureCommandDirectory()
+      Cli.File.writeAtomic(followSetting(), "on")
+
+  match result with
+  | Error(_) ->
+    { live with
+        screen =
+          showNotice(live.screen, "Could not save the progress setting.", MessageKind.Failed) }
+  | Ok(_) ->
+    let state =
+      if live.enabled then
+        let reset(page: Peek): Peek =
+          match page.feed with
+          | None -> page
+          | Some(feed) ->
+            { page with feed = Some({ feed with position = ActivityScroll.Following }) }
+
+        let w = live.screen.workspace
+        let tabs = List.map(w.tabs, reset)
+        let runs = latestActivity({ live.screen with activities = [] })
+        activitiesUpdated(withWorkspace(live.screen, { w with tabs = tabs }), runs)
+      else
+        live.screen
+
+    let note = if live.enabled then "Live messages off." else "Live messages on."
+    LiveWorkspace
+      { screen = showNotice(state, note, MessageKind.Succeeded)
+        enabled = Bool.not(live.enabled)
+        watches = [] }
+
+
+/// Keep local cursor state out of the workspace's saved pages and command reports.
+let liveComponent(): Component.Component<LiveWorkspace> =
+  let base = component()
+  Component.Component
+    { view = (fun(live, size) -> base.view(live.screen, size))
+      onKey =
+        (fun(live, key, mods, ch) ->
+           if
+             ch == Some("p")
+             && mods == noModifiers
+             && agentTabUp(live.screen)
+             && rightHasFocus(live.screen)
+             && Option.isNone(live.screen.workspace.review)
+           then
+             if Cli.Env.isOn("DARK_DISABLE_AGENT_SESSIONS") then
+               let screen =
+                 showNotice(live.screen, "Agent sessions are disabled.", MessageKind.Refused)
+
+               Component.Step.Stay({ live with screen = screen })
+             else
+               Component.Step.Stay(toggleTurns(live))
+           else
+             liveStep(live, base.onKey(live.screen, key, mods, ch)))
+      onMouse =
+        (fun(live, ev, n) ->
+           Option.map(base.onMouse(live.screen, ev, n), fun step -> liveStep(live, step)))
+      tickMs = (fun live -> base.tickMs(live.screen))
+      onTick = (fun live -> followTurns(live, base.onTick(live.screen)))
+      save = Component.noSave
+      refresh = (fun(old, live) -> { live with screen = base.refresh(old.screen, live.screen) })
+      onStoreChanged =
+        (fun(live, change) -> { live with screen = base.onStoreChanged(live.screen, change) })
+      onResumed =
+        (fun(live, output) -> { live with screen = base.onResumed(live.screen, output) }) }

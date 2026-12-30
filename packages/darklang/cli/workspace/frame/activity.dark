@@ -1,0 +1,283 @@
+/// F8 uses the workspace while focused. Its two columns share their layout
+/// with click, scroll and copy, including after a terminal resize.
+module Darklang.Cli.Workspace
+
+let activityFull(state: State): Bool =
+  let w = state.workspace
+  rightHasFocus(state)
+  && agentTabUp(state)
+  && Bool.not(w.searching)
+  && Option.isNone(w.help)
+  && Option.isNone(w.settings)
+  && Option.isNone(w.review)
+  && Option.isNone(w.form)
+  && Option.isNone(w.edit)
+
+
+/// The workspace header already names the only open session.
+let soloActivity(state: State): Bool =
+  activityFull(state)
+  && List.length(state.workspace.tabs) == 1
+  && Option.isSome(Option.andThen(activeTab(state), fun page -> page.feed))
+
+
+let workspaceTabBody(state: State, region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  if soloActivity(state) then region else tabBody(region)
+
+
+let activityColumns(
+  body: Cli.UI.Layout.Region)
+  : (Cli.UI.Layout.Region * Option<Cli.UI.Layout.Region>) =
+  if body.cols < 92 then
+    (body, None)
+  else
+    let width = min(58, body.cols * 2 / 5)
+    let left = body.cols - width
+    ({ body with cols = left }, Some({ body with left = body.left + left, cols = width }))
+
+
+let activityBelowBar(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  { paneBody(region) with left = region.left + 1, cols = max(1, region.cols - 1) }
+
+
+let activityChangesToggled(state: State): State =
+  match activeTab(state) with
+  | Some(page) ->
+    let next = Option.map(page.feed, fun f -> { f with browsing = Bool.not(f.browsing) })
+    tabUpdated(state, { page with feed = next })
+  | None -> state
+
+
+let activityCount(feed: ActivityFeed): Int64 =
+  List.fold(feed.groups, 0, fun(n, (_, lines)) -> n + List.length(lines))
+
+
+/// Account for headings, gaps and wrapped names before opening a long test list.
+let activityTestsFit(page: Peek, feed: ActivityFeed, region: Cli.UI.Layout.Region): Bool =
+  let space = region.rows - (2 * List.length(feed.groups) - 1)
+  let visible =
+    List.filter(feed.groups, fun((name, _)) ->
+      Bool.not(List.contains(page.expandedReferences, "-" + name)))
+
+  List.fold(visible, 0, fun(n, (_, lines)) -> n + List.length(lines)) <= space
+  && List.fold(visible, 0, fun(n, (_, lines)) ->
+       List.fold(lines, n, fun(total, line) ->
+         total + List.length(panelLineRows("changes", region.cols, line))))
+     <= space
+
+
+/// Explicit choices override the default even after a resize or another save.
+let activityExpanded(
+  page: Peek,
+  name: String,
+  count: Int64,
+  feed: ActivityFeed,
+  region: Cli.UI.Layout.Region)
+  : Bool =
+  if List.contains(page.expandedReferences, name) then
+    true
+  else if List.contains(page.expandedReferences, "-" + name) then
+    false
+  else
+    name != "Tests" || count <= 5 || activityTestsFit(page, feed, region)
+
+
+let activityGroupSet(state: State, choice: String): State =
+  match activeTab(state) with
+  | Some(page) ->
+    let name = String.stripPrefix(choice, "-") |> Option.withDefault(choice)
+    let other = List.remove(List.remove(page.expandedReferences, name), "-" + name)
+    tabUpdated(state, { page with expandedReferences = List.append(other, choice) })
+  | None -> state
+
+
+let activityGroupToggled(state: State, at: Int64): State =
+  match activeTab(state) with
+  | Some(page) ->
+    match page.feed with
+    | Some(feed) when feed.browsing ->
+      let (left, right) = activityColumns(tabBodyNow(state))
+      let region = activityBelowBar(Option.withDefault(right, left))
+      match List.getAt(feed.groups, at) with
+      | Some((name, rows)) ->
+        let open = activityExpanded(page, name, List.length(rows), feed, region)
+        activityGroupSet(state, if open then "-" + name else name)
+      | None -> state
+    | _ -> state
+  | None -> state
+
+
+/// Reuse the selection treatment in the review pane.
+val activitySelectedStyle = reviewPickShade + Cli.UI.Colors.tabActiveStyle
+
+
+/// Keep the same test totals and tab positions while switching views.
+let activityBar(feed: ActivityFeed, body: Cli.UI.Layout.Region): PanelLine =
+  let (left, side) = activityColumns(body)
+  let narrow = Option.isNone(side)
+  let width = max(0, left.cols - 3)
+  let changes = "Changes " + display(activityCount(feed))
+  let labels =
+    if Bool.not(narrow) then
+      [ "Activity", "Commands" ]
+    else if width >= 32 then
+      [ "Activity", "Commands", changes ]
+    else if width >= 26 then
+      [ "Activity", "Commands", "Changes" ]
+    else
+      [ "Now", "Log", "Changes" ]
+
+  let active =
+    if feed.browsing && narrow then
+      2
+    else if feed.view == ActivityView.Progress then
+      0
+    else
+      1
+
+  let actions = [ "activity progress", "activity commands", "activity changes" ]
+  let empty = PanelLine { text = "", links = [] }
+  let tabs =
+    List.indexedMap(labels, fun(i, label) -> (i, label))
+    |> List.fold(empty, fun(line, (i, label)) ->
+      let style = if active == i then activitySelectedStyle else Cli.UI.Colors.tabStyle
+      let text = Cli.UI.Colors.colorize(style, " " + label + " ")
+      let target = List.getAt(actions, i) |> Option.withDefault("")
+      let tab = panelLabel(line.text, text, "", pageAction(target))
+      { tab with links = List.concat(line.links, tab.links) })
+
+  let review = Frame.keyChip("^r") + Cli.UI.Colors.dimText(" review draft")
+  let gap = width - Cli.Tui.Text.styledWidth(tabs.text) - Cli.Tui.Text.styledWidth(review)
+  if gap < 3 then
+    tabs
+  else
+    let button =
+      panelLabel(tabs.text + String.padEnd("", ' ', gap), review, "", pageAction("review draft"))
+
+    { button with links = List.concat(tabs.links, button.links) }
+
+
+let activityChangesBar(feed: ActivityFeed): PanelLine =
+  let count = activityCount(feed)
+  let added = if feed.added > 0 then Cli.UI.Colors.success(" +" + display(feed.added)) else ""
+
+  let edited =
+    if count > feed.added then
+      let prefix = if added == "" then " ~" else "  ~"
+      Cli.UI.Colors.colorize(Cli.UI.Colors.purple, prefix + display(count - feed.added))
+    else
+      ""
+
+  let style = if feed.browsing then activitySelectedStyle else Cli.UI.Colors.bold
+  let title = Cli.UI.Colors.colorize(style, " Changes ")
+  panelLabel("", title, added + edited, pageAction("activity changes"))
+
+
+/// Remember the requested state on the link, since the terminal can resize
+/// between drawing the group and handling the click.
+let activityChangePage(page: Peek, feed: ActivityFeed, region: Cli.UI.Layout.Region): Peek =
+  let groups = List.indexedMap(feed.groups, fun(i, (name, rows)) ->
+    let count = List.length(rows)
+    let expanded = activityExpanded(page, name, count, feed, region)
+    let key = if feed.browsing then display(i + 1) + " " else ""
+    let label = key + (if expanded then "▾ " else "▸ ") + name
+    let title =
+      panelLabel(
+        "",
+        Cli.UI.Colors.colorize(Cli.UI.Colors.purple, label),
+        Cli.UI.Colors.dimText("  " + display(count)),
+        pageAction("activity group " + (if expanded then "-" else "") + name))
+
+    if expanded then List.prepend(rows, title) else [ title ])
+
+  let lines =
+    if List.isEmpty(groups) then
+      panelLines([ Cli.UI.Colors.dimText("No changes recorded yet") ])
+    else
+      workSections(groups)
+
+  let changes = newPage([], "Changes", "changes", lines)
+  if feed.changeScroll == 0 then
+    changes
+  else
+    let total = List.length(panelRowsAt(changes, region.cols))
+    { changes with scroll = min(feed.changeScroll, max(0, total - region.rows)) }
+
+
+/// Each column has one fixed row of links and a scrollable page below it.
+let activityPanes(
+  page: Peek,
+  body: Cli.UI.Layout.Region)
+  : List<(Cli.UI.Layout.Region * PanelLine * Peek)> =
+  match page.feed with
+  | None -> []
+  | Some(feed) ->
+    let (left, right) = activityColumns(body)
+    let bar = activityBar(feed, body)
+    let changes(region: Cli.UI.Layout.Region): Peek =
+      activityChangePage(page, feed, activityBelowBar(region))
+
+    match right with
+    | Some(side) -> [ (left, bar, page), (side, activityChangesBar(feed), changes(side)) ]
+    | None when feed.browsing -> [ (left, bar, changes(left)) ]
+    | None -> [ (left, bar, page) ]
+
+
+let renderActivity(page: Peek, body: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  activityPanes(page, body)
+  |> listFlatMap(fun((region, bar, content)) ->
+    let area = activityBelowBar(region)
+    let shade = if content.kind == "changes" then reviewBand else backgroundShade
+    let rows = paneWindow(content, area) |> List.map(fun line -> " " + line)
+    let header = Cli.Tui.Layout.blankRows(paneHeaderRow(region))
+    let lines = List.flatten([ header, [ " " + bar.text, "" ], rows ])
+    shadedBlock(region, shade, lines))
+
+
+let activityLink(
+  page: Peek,
+  body: Cli.UI.Layout.Region,
+  row: Int64,
+  col: Int64)
+  : Option<Reference> =
+  activityPanes(page, body)
+  |> List.findMap(fun((region, bar, content)) ->
+    let area = activityBelowBar(region)
+    let x = col - (region.left - body.left)
+    if x < 0 || x >= region.cols - 2 then
+      None
+    else if row == paneHeaderRow(region) then
+      rowLinkAt(bar, bar.text, 0, x)
+    else if row < area.top - region.top then
+      None
+    else
+      paneRowAt(content, area, row - (area.top - region.top))
+      |> Option.andThen(fun((_, line, text, offset)) -> rowLinkAt(line, text, offset, x - 1)))
+
+
+/// A wheel scroll belongs to the column under the pointer. Arrow keys
+/// belong to the selected view, even after the terminal changes width.
+let activityScrollAt(
+  state: State,
+  page: Peek,
+  body: Cli.UI.Layout.Region,
+  column: Option<Int64>,
+  by: Int64)
+  : State =
+  match page.feed with
+  | None -> state
+  | Some(feed) ->
+    let (left, right) = activityColumns(body)
+    let changes =
+      match column, right with
+      | Some(x), Some(_) -> x >= left.cols
+      | _ -> feed.browsing
+
+    if changes then
+      let region = activityBelowBar(Option.withDefault(right, left))
+      let side = activityChangePage(page, feed, region)
+      let last = max(0, List.length(panelRowsAt(side, region.cols)) - region.rows)
+      let offset = max(0, min(last, side.scroll + by))
+      tabUpdated(state, { page with feed = Some({ feed with changeScroll = offset }) })
+    else
+      tabUpdated(state, activityScrolled(state, page, activityBelowBar(left), by))

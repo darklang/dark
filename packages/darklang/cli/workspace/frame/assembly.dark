@@ -96,16 +96,8 @@ let renderFooter(state: State, r: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span
   List.flatten([ Frame.renderKeyHints(area, shownHints), toast ])
 
 
-let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
-  // Clamp to sane minimums - mid-resize the terminal reports 0/tiny sizes; without this the region math
-  // goes negative and the whole view crashes back to the prompt. A safe default renders one off frame; the
-  // next keypress picks up the real size.
-  let (h, w) = frameDims(size)
-  let screen = Cli.UI.Layout.Region { top = 1, left = 1, rows = h, cols = w }
-  let branch = uxBranchLabel(state, w)
-  // Off the cached SCM status rather than a query here. This runs per keypress, and it drives both the
-  // navbar's Changes badge and the context line, so it has to agree with what Home and the Changes view
-  // say -- which it can't if each of them counts for itself.
+/// Status already cached for this frame.
+let headerGlance(state: State): (String * String) =
   let needsYou = state.scmStatus.needsYou
   // The glance: what is waiting on you, or nothing.
   let unset = List.length(state.scmStatus.unsetSecrets)
@@ -116,13 +108,114 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
     else
       ("", "")
 
-  let (glanceColored, glancePlain) =
-    if unset > 0 then
-      let t = Glyphs.secret + " " + display(unset) + " unset"
-      let gap = if needsPlain == "" then "" else "   "
-      (needsColored + gap + Cli.UI.Colors.colorize(Cli.UI.Colors.yellow, t), needsPlain + gap + t)
+  if unset > 0 then
+    let t = Glyphs.secret + " " + display(unset) + " unset"
+    let gap = if needsPlain == "" then "" else "   "
+    (needsColored + gap + Cli.UI.Colors.colorize(Cli.UI.Colors.yellow, t), needsPlain + gap + t)
+  else
+    (needsColored, needsPlain)
+
+
+/// One layout drives rendering and click targets. Keep the F8 shortcut
+/// reachable even when the individual names won't fit alongside SCM warnings.
+let activityParts(state: State, width: Int64): List<(String * String)> =
+  // The open activity tabs are also the header's switcher. Keep their names
+  // and the back shortcut in place between commands.
+  let watching = agentTabUp(state)
+  let runs =
+    if watching then
+      state.activities
     else
-      (needsColored, needsPlain)
+      List.filter(state.activities, agentRecent)
+
+  if Bool.not(branchButtonShown(state)) || List.isEmpty(runs) then
+    []
+  else
+    let edge = width - 1 - headerIconCols(state)
+    let (_, glance) = headerGlance(state)
+    let room =
+      edge - String.displayWidth(uxBranchLabel(state, width)) - String.displayWidth(glance) - 6
+
+    let key = Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "F8")
+    let hint = key + (if watching then " back" else " details")
+    let mark(run: AgentActivity): String =
+      if watching then "" else Tuple2.first(activityStatus(run))
+
+    let label(run: AgentActivity): String =
+      let dot = if run.unread then Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ●") else ""
+      let prefix = if watching then "" else mark(run) + " "
+      prefix + Cli.UI.Colors.boldText(activityName(run)) + dot
+
+    let choices =
+      match runs with
+      | [run] ->
+        let (_, status) = activityStatus(run)
+        let name = label(run)
+        let detail =
+          if watching then
+            name
+          else
+            name + " · " + status + Cli.UI.Colors.dimText("  " + activityTime(run))
+
+        [ detail + "  " + hint, detail + "  " + key, name + "  " + key, mark(run) + " " + key ]
+        |> List.map(fun text -> [ (run.session, text) ])
+      | _ ->
+        let names = List.map(runs, fun run -> (run.session, label(run)))
+        let compact =
+          match List.findFirst(runs, agentRunning) with
+          | Some(active) when Bool.not(watching) -> mark(active) + " "
+          | Some(_) -> ""
+          | None -> ""
+
+        [ List.append(names, ("", key))
+          [ ("", compact + display(List.length(runs)) + " agents  " + key) ]
+          [ ("", compact + key) ]
+          [ ("", key) ] ]
+
+    List.findFirst(choices, fun parts -> Cli.Tui.Text.styledWidth(activityPartText(parts)) <= room)
+    |> Option.withDefault([])
+
+
+let activityPartText(parts: List<(String * String)>): String =
+  String.join(List.map(parts, Tuple2.second), "  ")
+
+
+let activityBadge(state: State, width: Int64): (Int64 * String) =
+  let text = activityPartText(activityParts(state, width))
+  (width - 1 - headerIconCols(state) - Cli.Tui.Text.styledWidth(text), text)
+
+
+let activityBadgeClicked(state: State, column: Int64, width: Int64): State =
+  let parts = activityParts(state, width)
+  let (left, _) = activityBadge(state, width)
+  let (_, at) = List.fold(parts, (left, None), fun((start, found), (key, text)) ->
+    let end_ = start + Cli.Tui.Text.styledWidth(text)
+    (end_ + 2, if column >= start && column < end_ then Some(key) else found))
+
+  match at with
+  | Some(key) when key != "" && (Bool.not(agentTabUp(state)) || key != state.lastAgent) ->
+    activityOpened(state, key)
+  | Some(_) -> activityToggled(state)
+  | None -> state
+
+
+let onActivityBadge(state: State, ev: Cli.Stdin.Mouse.Event, width: Int64): Bool =
+  if ev.row != 0 then
+    false
+  else
+    let (left, label) = activityBadge(state, width)
+    ev.column >= left && ev.column < left + Cli.Tui.Text.styledWidth(label)
+
+
+let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
+  // Clamp to sane minimums - mid-resize the terminal reports 0/tiny sizes; without this the region math
+  // goes negative and the whole view crashes back to the prompt. A safe default renders one off frame; the
+  // next keypress picks up the real size.
+  let (h, w) = frameDims(size)
+  let screen = Cli.UI.Layout.Region { top = 1, left = 1, rows = h, cols = w }
+  let branch = uxBranchLabel(state, w)
+  let (glanceColored, glancePlain) = headerGlance(state)
+  let (agentCol, agent) = activityBadge(state, w)
 
   // The header: the branch you are on, prominent; who and where, dim; and the glance,
   // right-aligned. The branch is named here and nowhere else, so the frame's title never
@@ -154,7 +247,7 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
     // overwrite itself: the instance goes first, then the glance; the branch survives as long
     // as anything does.
     // Reserve space for settings and help when search moves to the packages column.
-    let iconRoom = headerIconCols(state)
+    let iconRoom = if agent == "" then headerIconCols(state) else w - agentCol + 1
     let fits(l: String, rt: String): Bool =
       String.displayWidth(l) + String.displayWidth(rt) + 4 + iconRoom <= r.cols
 
@@ -168,6 +261,8 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
 
     List.flatten(
       [ Cli.UI.Layout.at(r, 0, 0, leftLine)
+        if agent == "" then [] else Cli.UI.Layout.at(r, 0, agentCol, agent)
+
         if rightPlain == "" then
           []
         else

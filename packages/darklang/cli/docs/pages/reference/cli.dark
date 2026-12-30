@@ -104,6 +104,95 @@ checklist of things to try.
 Source control in Dark differs from git; see `dark docs scm` before using the
 Changes and Branches commands.
 
+## Agent activity
+
+When Codex or Claude Code runs a Dark command, the workspace shows the
+agent in the header. Try asking it to run `dark status`. It can be in any
+directory as long as both processes use the same Dark home. Opening an
+agent or asking it to work on something else does not trigger activity.
+
+Click an agent or press `F8` to follow its work. Activity shows what
+is happening now and up to five recent actions. Press `Enter` to
+switch between Activity and Commands. Commands shows every attempt,
+including failed lookups and retries. Imports list the code and test
+changes they saved. For a direct `eval` call to a known package function,
+the log shows its name and omits the arguments. Other expressions keep
+a generic label. Elapsed shows when each command
+started relative to the first command, including idle time. It uses
+`mm:ss` for the first hour, then `h:mm:ss` for the whole session.
+Both views keep the last test totals visible. Scroll away to pause
+and press `End` to resume.
+
+Changes groups the items the session saved by kind. A plus marks an
+addition and a tilde marks an edit. Click a group to fold or expand
+it. Long test lists fold when space is tight. Click a name on the
+current branch to open its code. On wide screens Changes stays beside
+Activity and Commands. On narrow screens it has its own tab.
+Press `c` to focus Changes, use the number beside a group to toggle
+it, and press `Enter` to return.
+
+Press `F8` or `Esc` to return to your previous tab.
+
+Activity keeps changes across packages until the next successful
+Dark commit. The committed group stays visible until new work starts.
+The list shows what the session saved, including edits to tests.
+The draft can also contain work from other sessions. F8 flags other
+draft items and new effects that may need a grant in the functions
+shown. Use `Ctrl+R` to review the whole draft on the current branch.
+
+Last run shows totals for the latest completed test run, including
+tests run on save. The “on save” label marks checks that ran as part
+of an edit. A check beside an edited test means it passed in
+that run. Later saves flag the result as older than the edits.
+Passing one table row cannot clear a failure in another row.
+Large runs include the first 50 results and later failures when their
+names can be recorded.
+Earlier failures stay visible until F8 sees a pass for the same test
+on the same branch. Rerun that test by name if a large run omitted it.
+Click a name to inspect the test and its latest result.
+
+For live messages, press `p` once while focused on F8. Press it again
+to turn them off. The choice is saved for this Dark home. No agent hooks
+or per-session setup are needed.
+
+With live messages on, a new Dark command lets the open workspace
+follow the matching local Codex or Claude Code session from that point.
+The heading shows the running Dark command. Between commands, F8
+can show an active tool as `Reading a file`, `Editing files` or
+`Running code`. A tool that reports only a generic call gets a generic
+label. With no active call, the heading returns to `Working`.
+
+F8 matches tool starts and results by ID in memory. It displays fixed
+tool labels and public assistant updates, never prompts, reasoning,
+tool arguments or output. The latest message appears in Activity
+below the current action and test result.
+Commands shows up to three lines of the same update above the log.
+Passing tests expand when the turn ends. Failures remain visible throughout. Use the arrows or Page Down to
+read long messages. The spinner follows
+the turn until completion, interruption, another prompt or three
+minutes without new events. The workspace does not save message text.
+
+Both programs need access to the same local session files. Dark uses
+`CODEX_HOME` or `~/.codex`, and `CLAUDE_CONFIG_DIR` or `~/.claude`.
+Session formats vary. Without live messages, an exact session ID or
+a readable session file, F8 still shows commands, changes and tests.
+In that mode the spinner stops when the last observed command exits.
+A square marks the end of a command or turn. Only the tests that ran
+have a recorded verdict.
+
+Each session gets its own tab. Shift+Left and Shift+Right switch tabs.
+A dot marks updates in another tab. Dark uses the agent environment
+(e.g. `CODEX_THREAD_ID` or `CLAUDECODE`) to recognize commands. Without
+a session identifier, Claude commands may share a tab. Commands without
+a recognized agent marker do not appear.
+
+Dark writes command names, simple package and test names, item kinds,
+change kinds, branch IDs, docs topics, timing, process IDs, exit codes and
+test counts under `~/.darklang/ai/commands`. Command reporting does
+not read conversations or record code, prompts, script arguments,
+search text or command output.
+Set `DARK_DISABLE_AGENT_SESSIONS=1` to disable reporting and discovery.
+
 ## Global flags
 
 ```

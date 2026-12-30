@@ -95,11 +95,14 @@ let handleWorkspaceMouse(
   match w.dialog, w.browser with
   | Some(_), _ -> Some(Step.Continue(state))
   | _, Some(page) -> Some(Step.Continue(browserMouse(state, page, ev, notches, region)))
+  | _ when ev.button == Cli.Stdin.Mouse.Button.Left && onActivityBadge(state, ev, region.cols) ->
+    Some(Step.Continue(activityBadgeClicked(state, ev.column, region.cols)))
   | _ when ev.button == Cli.Stdin.Mouse.Button.Left && onBranchButton(state, ev, region.cols) ->
     Some(Step.Continue(branchesToggled(state)))
   | _ when Option.isSome(w.palette) -> handlePaletteMouse(state, ev, region)
   | _ when Option.isSome(w.review) && Bool.not(w.searching) ->
     handleReviewMouse(state, ev, notches, region)
+  | _ when activityFull(state) -> handleWorkspaceBar(state, ev, notches, body)
   | _ when Option.isSome(w.form) -> handlePanelMouse(state, ev, notches, body)
   | _ when Option.isSome(w.settings) -> handleWorkspaceBar(state, ev, notches, body)
   | _ ->

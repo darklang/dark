@@ -1,0 +1,1089 @@
+/// Observe local agents in this Dark instance. The workspace never owns the
+/// process, its session or its prompt. Closing the tab only changes the view.
+module Darklang.Cli.Workspace
+
+/// Only check file metadata while the workspace is idle.
+val activityWatchMs = 350
+
+
+/// Leave the result visible briefly for commands that finish between polls.
+val agentQuietSeconds = 5
+
+
+let agentAge(run: AgentActivity): Int64 =
+  max(0, (run.nowMs - run.stamp / 1000000) / 1000)
+
+
+let agentRunning(run: AgentActivity): Bool =
+  run.phase == AgentPhase.Working
+
+
+/// Keep the last result in the header briefly, and in the activity tab until closed.
+let agentRecent(run: AgentActivity): Bool =
+  agentRunning(run) || agentAge(run) < agentQuietSeconds
+
+
+let agentBusy(state: State): Bool =
+  List.any(state.activities, agentRunning)
+
+
+let agentTabUp(state: State): Bool =
+  match activeTab(state) with
+  | Some(p) -> p.kind == "activity" && panelUp(state)
+  | None -> false
+
+
+let activityName(run: AgentActivity): String =
+  let name = Tuple2.first(aiAgentName(run.agent))
+  if run.number == 0 then name else name + " " + display(run.number)
+
+
+/// Only show terminal-safe text. Keep arguments out of the header.
+let agentText(text: String): String =
+  Cli.Tui.Text.stripSgr(Text.oneLineAt(240, text))
+
+
+let agentEntry(run: AgentActivity, entry: AgentEntry): AgentActivity =
+  { run with recent = List.prepend(run.recent, entry) }
+
+
+let agentNote(run: AgentActivity, line: String): AgentActivity =
+  let reply = AgentEntry.Reply(line)
+  if line == "" || List.head(run.recent) == Some(reply) then
+    run
+  else
+    agentEntry(run, reply)
+
+
+let agentCommandAction(label: String): String =
+  if label == "Test" || String.startsWith(label, "Test ") then
+    "Running tests"
+  else if String.startsWith(label, "Read") then
+    "Reading code"
+  else if String.startsWith(label, "dark fn") then
+    "Editing a function"
+  else if String.startsWith(label, "dark edit") || String.startsWith(label, "dark import") then
+    "Editing code"
+  else if String.startsWith(label, "dark run") then
+    "Running code"
+  else if String.startsWith(label, "dark search") || String.startsWith(label, "dark docs") then
+    "Looking things up"
+  else if String.startsWith(label, "dark typecheck") then
+    "Checking types"
+  else if label == "Evaluate expression" || String.startsWith(label, "dark eval ") then
+    "Evaluating"
+  else
+    "Running a command"
+
+
+/// Match by process so concurrent commands can finish in either order.
+/// Keep the spinner running until the last pending command exits.
+let agentCommandResult(
+  run: AgentActivity,
+  id: String,
+  summary: String,
+  failure: String)
+  : AgentActivity =
+  let recent = List.map(run.recent, fun entry ->
+    match entry with
+    | Pending(key, label, _) when key == id -> AgentEntry.Completed(label, summary, failure)
+    | _ -> entry)
+
+  let updated = { run with recent = recent }
+  match pendingCommand(updated) with
+  | Some(label) -> { updated with action = agentCommandAction(label) }
+  | None ->
+    // Discovering an earlier missing exit shouldn't hide a newer command's result.
+    let (summary, result) =
+      match failure, recent with
+      | "stopped", [Completed(_, counts, latest), ...] -> (counts, latest)
+      | _ -> (summary, failure)
+
+    let phase =
+      match result with
+      | "" when Bool.not(activityFailed(summary, result)) -> AgentPhase.Finished
+      | "stopped" -> AgentPhase.Stopped
+      | _ -> AgentPhase.Failed
+
+    let action =
+      if phase == AgentPhase.Failed && result == "" then
+        "Tests failed"
+      else
+        run.action
+
+    { updated with phase = phase, action = action }
+
+
+/// Decode each log line once for both views. Only a matching start can
+/// receive details or an exit, including when the tail starts mid-command.
+let activityEvent(run: AgentActivity, line: String): AgentActivity =
+  let index = run.work
+  match Json.parse<CommandReport>(line) with
+  | Error(_) ->
+    match Json.parse<WorkReport>(line) with
+    | Error(_) -> run
+    | Ok(report) ->
+      match Dict.get(index.active, report.pid) with
+      | None -> run
+      | Some(at) ->
+        let old = Dict.get(index.reports, at) |> Option.withDefault([])
+        let reports = Dict.set(index.reports, at, List.prepend(old, report))
+        { run with work = { index with reports = reports } }
+  | Ok(report) ->
+    let id = display(report.pid)
+    match report.event, Dict.get(index.active, report.pid) with
+    | Started(text, time), previous ->
+      let run =
+        if Option.isSome(previous) then
+          agentCommandResult(run, id, "", "stopped")
+        else
+          run
+
+      let label = agentText(text)
+      let started = if Option.isSome(pendingCommand(run)) then run.started else time
+      let active = Dict.set(index.active, report.pid, index.count)
+      let starts = Dict.set(index.starts, index.count, time)
+      agentEntry(
+        { run with
+            work = { index with count = index.count + 1, active = active, starts = starts }
+            phase = AgentPhase.Working
+            started = started
+            action = agentCommandAction(label) },
+        AgentEntry.Pending(id, label, time))
+    | Tests(passed, failed), Some(at) ->
+      let totals = Dict.set(index.totals, at, (passed, failed))
+      { run with work = { index with totals = totals } }
+    | Exited(code), Some(at) ->
+      let failure = if code == 0 then "" else "exit " + display(UInt8.toInt64(code))
+      let summary =
+        match Dict.get(index.totals, at) with
+        | Some((passed, failed)) -> $"{display(passed)} passed, {display(failed)} failed"
+        | None -> ""
+
+      let work = { index with active = Dict.remove(index.active, report.pid) }
+      agentCommandResult({ run with work = work }, id, summary, failure)
+    | _ -> run
+
+
+/// Ignore the unfinished last line. Each command carries its own start time.
+let activityRead(
+  path: String,
+  stamp: Int64,
+  nowMs: Int64,
+  agent: AiAgent,
+  lines: List<String>)
+  : AgentActivity =
+  let initial =
+    AgentActivity
+      { path = path
+        session = path
+        number = 0
+        unread = false
+        stamp = stamp
+        started = stamp / 1000000000
+        nowMs = nowMs
+        agent = agent
+        phase = AgentPhase.Working
+        action = ""
+        tool = None
+        recent = []
+        work =
+          WorkIndex
+            { count = 0
+              active = Dict.empty
+              starts = Dict.empty
+              reports = Dict.empty
+              totals = Dict.empty } }
+
+  List.fold(List.dropLast(lines), initial, activityEvent)
+
+
+/// A killed CLI cannot report its exit. Give each command its own grace period
+/// because the workspace and the agent may see different PIDs inside a sandbox.
+/// Later writes to the session log must not restart that clock.
+let checkPendingCommands(run: AgentActivity, isRunning: String -> Bool): AgentActivity =
+  List.fold(run.recent, run, fun(current, entry) ->
+    match entry with
+    | Pending(id, _, started) when started <= run.nowMs / 1000 - 120 ->
+      if isRunning(id) then
+        current
+      else
+        agentCommandResult(current, id, "", "stopped")
+    | _ -> current)
+
+
+let sessionRead(run: AgentActivity): AgentActivity =
+  checkPendingCommands(run, fun id ->
+    Int64.parse(id)
+    |> Result.toOption
+    |> Option.andThen(fun n -> Cli.Posix.Pid.fromInt64(n) |> Result.toOption)
+    |> Option.map(Cli.Posix.isProcessRunning)
+    |> Option.withDefault(false))
+
+
+/// Only inspect the private command directory in this Dark instance. Reuse
+/// unchanged histories. Read the full history when opening an activity tab.
+let latestActivity(state: State): List<AgentActivity> =
+  let previous = state.activities
+  let watching = List.any(state.workspace.tabs, fun page -> page.kind == "activity")
+  let nowMs = DateTime.toMilliseconds(DateTime.now())
+  let now = nowMs / 1000
+  let candidates =
+    sessionPaths()
+    |> List.filterMap(fun((path, agent)) ->
+      match Cli.Posix.stat(path) with
+      | Ok(info)
+        when info.size > 0
+             && Cli.Posix.FileMode.fileType(info.mode) == Cli.Posix.StatMode.ifreg
+             && now - info.mtimeSec < 86400 ->
+        Some((path, agent, info.mtimeSec * 1000000000 + info.mtimeNsec))
+      | _ -> None)
+    |> List.sortBy(fun((_, _, stamp)) -> stamp)
+    |> List.reverse
+
+  let read(candidate: (String * AiAgent * Int64)): Option<AgentActivity> =
+    let (path, agent, stamp) = candidate
+    let last = List.findFirst(previous, fun run -> run.path == path)
+    match last with
+    | Some(run) when run.stamp == stamp ->
+      let updated = { run with nowMs = nowMs }
+      if agentRunning(run) then Some(sessionRead(updated)) else Some(updated)
+    | _ ->
+      let parse(lines: List<String>): Option<AgentActivity> =
+        let run = activityRead(path, stamp, nowMs, agent, lines)
+        if run.action == "" then None else Some(sessionRead(run))
+
+      let full(): Option<AgentActivity> =
+        Cli.File.readLines(path)
+        |> Result.toOption
+        |> Option.andThen(parse)
+
+      if watching then
+        full()
+      else
+        match Cli.File.readLastLines(path, 181) with
+        | Ok(lines) ->
+          match parse(lines) with
+          // A large suite may fill the tail with detail rows.
+          | None when List.length(lines) >= 181 -> full()
+          | result -> result
+        | Error(_) -> None
+
+  let (recent, older) =
+    List.partition(candidates, fun((path, _, stamp)) ->
+      List.isEmpty(previous)
+      || now - stamp / 1000000000 <= agentQuietSeconds
+      || List.any(previous, fun r -> r.path == path))
+
+  let runs = List.filterMap(recent, read)
+  if List.isEmpty(runs) then List.findMap(older, read) |> Option.toList else runs
+
+
+let activityKey(page: Peek): String =
+  page.feed
+  |> Option.map(fun feed -> feed.session)
+  |> Option.withDefault("")
+
+
+let agentByKey(runs: List<AgentActivity>, key: String): Option<AgentActivity> =
+  List.findFirst(runs, fun run -> run.session == key)
+
+
+/// Preserve discovery order and numbers when logs alternate writes. Keep an
+/// idle session while its tab is open and retain the last run for F8.
+let activitySessions(state: State, incoming: List<AgentActivity>): List<AgentActivity> =
+  let viewing = if agentTabUp(state) then state.lastAgent else ""
+  let visible(run: AgentActivity): Bool =
+    agentRecent(run) || List.any(state.workspace.tabs, fun tab -> activityKey(tab) == run.session)
+
+  let wanted = List.filter(incoming, visible)
+  let runs =
+    if List.isEmpty(wanted) then
+      List.sortBy(incoming, fun r -> r.stamp)
+      |> List.last
+      |> Option.toList
+    else
+      wanted
+
+  let existing = List.filterMap(state.activities, fun old ->
+    agentByKey(runs, old.session)
+    |> Option.map(fun run ->
+      let changed =
+        old.recent != run.recent
+        || old.phase != run.phase
+        || old.action != run.action
+        || old.tool != run.tool
+
+      { run with number = old.number, unread = viewing != run.session && (old.unread || changed) }))
+
+  let added =
+    runs
+    |> List.filter(fun run -> Option.isNone(agentByKey(existing, run.session)))
+    |> List.sortBy(fun run -> run.path)
+    |> List.map(fun run -> { run with unread = viewing != "" && viewing != run.session })
+
+  let all = List.concat(existing, added)
+  List.fold(all, [], fun(numbered, run) ->
+    let peers = List.filter(all, fun other -> other.agent == run.agent)
+    if run.number > 0 || List.length(peers) < 2 then
+      List.append(numbered, run)
+    else
+      let next =
+        List.concat(peers, numbered)
+        |> List.fold(1, fun(n, other) ->
+          if other.agent == run.agent then max(n, other.number + 1) else n)
+
+      List.append(numbered, { run with number = next }))
+
+
+let preferredActivity(state: State): Option<AgentActivity> =
+  match agentByKey(state.activities, state.lastAgent) with
+  | Some(run) -> Some(run)
+  | None ->
+    match List.findFirst(state.activities, agentRunning) with
+    | Some(run) -> Some(run)
+    | None -> List.head(state.activities)
+
+
+let activitySpinner(run: AgentActivity): String =
+  let ticks = Int64.checkedDivide(run.nowMs, testsTickMs) |> Result.withDefault(0)
+  let at = Int64.checkedMod(ticks, List.length(spinnerFrames)) |> Result.withDefault(0)
+  let frame = List.getAt(spinnerFrames, at) |> Option.withDefault("⠋")
+  Cli.UI.Colors.colorize(Cli.UI.Colors.purple, frame)
+
+
+let pendingCommand(run: AgentActivity): Option<String> =
+  List.findMap(run.recent, fun entry ->
+    match entry with
+    | Pending(_, label, _) -> Some(label)
+    | _ -> None)
+
+
+/// Between Dark commands a matched agent turn can still be active.
+let turnWorking(run: AgentActivity): Bool =
+  agentRunning(run) && Option.isNone(pendingCommand(run))
+
+
+let activityStatus(run: AgentActivity): (String * String) =
+  match run.phase with
+  | Finished when run.action == "Turn finished" -> (Cli.UI.Colors.dimText("■"), run.action)
+  | Finished -> (Cli.UI.Colors.dimText("■"), "Command finished")
+  | Failed when run.action == "Tests failed" -> (Cli.UI.Colors.error("✗"), run.action)
+  | Failed -> (Cli.UI.Colors.error("✗"), "Command failed")
+  | Stopped when run.action == "Updates stopped" -> (Cli.UI.Colors.dimText("■"), run.action)
+  | Stopped -> (Cli.UI.Colors.dimText("■"), "Command stopped")
+  | Working when turnWorking(run) -> (activitySpinner(run), Option.withDefault(run.tool, "Working"))
+  | Working ->
+    // Public messages belong in the panel, never in the global badge.
+    let action =
+      Option.map(pendingCommand(run), agentCommandAction) |> Option.withDefault("Working")
+
+    (activitySpinner(run), action)
+
+
+/// Freeze the elapsed time at the command's exit, even if the tab stays open.
+let activityTime(run: AgentActivity): String =
+  let until = if agentRunning(run) then run.nowMs / 1000 else run.stamp / 1000000000
+  let seconds = max(0, until - run.started)
+  if seconds < 60 then
+    display(seconds) + "s"
+  else if seconds >= 3600 then
+    display(seconds / 3600) + "h " + display(seconds / 60 % 60) + "m"
+  else
+    display(seconds / 60) + "m " + display(seconds % 60) + "s"
+
+
+/// Read-only lookups are useful context in the history. Surface them here
+/// only when one fails or the session has no other results yet.
+let activityLookup(label: String): Bool =
+  match String.split(label, " ") with
+  | ["Read", ...] -> true
+  | ["dark", verb, ...] ->
+    List.contains([ "status", "search", "docs", "ls", "tree", "deps", "hash", "branches" ], verb)
+  | _ -> false
+
+
+let activityFailed(summary: String, failure: String): Bool =
+  failure != "" || summary != "" && Bool.not(String.endsWith(summary, ", 0 failed"))
+
+
+let activityCommit(entry: AgentEntry): Bool =
+  entry == AgentEntry.Completed("dark commit", "", "")
+
+
+let activityRoutine(entry: AgentEntry): Bool =
+  match entry with
+  | Pending(_, label, _) | Completed(label, _, "") -> activityLookup(label)
+  | _ -> false
+
+
+/// Commands identify packages, even before the first save or test result arrives.
+/// Treat the package's Tests module as part of the same change.
+let activityTarget(entry: AgentEntry): Option<String> =
+  let target(label: String): Option<String> =
+    match String.split(label, " ") with
+    | ["Test"] -> Some("")
+    | ["Test", name] -> List.head(String.split(name, ".Tests."))
+    | ["dark", "import", package] -> Some(package)
+    | ["dark", verb, item]
+      when List.contains([ "fn", "type", "val", "edit", "trait", "run", "eval" ], verb) ->
+      match List.splitLast(String.split(item, ".")) with
+      | Some((modules, _)) when Bool.not(List.isEmpty(modules)) -> Some(String.join(modules, "."))
+      | _ -> None
+    | _ -> None
+
+  match entry with
+  | Pending(_, label, _) | Completed(label, _, _) ->
+    target(label)
+    |> Option.map(fun name -> String.stripSuffix(name, ".Tests") |> Option.withDefault(name))
+  | _ -> None
+
+
+/// Group observed work by commit. Changing package or narrowing a test
+/// filter must not hide a previous edit or failure. A final status check
+/// still belongs to the commit it follows.
+let activityStart(recent: List<AgentEntry>): Int64 =
+  let changes = List.dropWhile(recent, activityRoutine)
+  let before =
+    match changes with
+    | [last, ...rest] when activityCommit(last) -> rest
+    | _ -> changes
+
+  List.length(before) - List.length(List.takeWhile(before, fun e -> Bool.not(activityCommit(e))))
+
+
+/// Match a retry by its named target. A hidden argument could belong to
+/// unrelated work, so a later success must not clear an anonymous failure.
+let activityRetry(previous: AgentEntry, next: AgentEntry): Bool =
+  let label(entry: AgentEntry): Option<String> =
+    match entry with
+    | Pending(_, name, _) | Completed(name, _, _) -> Some(name)
+    | _ -> None
+
+  match label(previous), label(next) with
+  | Some(name), Some(other) when name == other ->
+    let named =
+      match String.split(name, " ") with
+      | ["Test", _] | ["Read", _] -> true
+      | ["dark", "run", "script"] -> false
+      | ["dark", verb, _] -> List.contains([ "run", "import", "fn", "edit", "type", "val" ], verb)
+      | _ -> false
+
+    match previous with
+    | Completed(_, summary, failure) -> named || Bool.not(activityFailed(summary, failure))
+    | _ -> named
+  | Some(read), Some(write) ->
+    // A module may not exist when the agent checks for it before creating it.
+    // Its first import can reuse the failed lookup's row.
+    match previous, String.split(read, " ") with
+    | Completed(_, _, "exit 1"), ["Read", name] -> write == "dark import " + name
+    | _ -> false
+  | _ -> false
+
+
+/// A missing name during discovery is useful in command history. It is
+/// not a failed edit or test, even if the same lookup never runs again.
+let lookupOnly(entry: AgentEntry): Bool =
+  match entry with
+  | Completed(label, _, _) -> activityLookup(label)
+  | _ -> false
+
+
+/// Work from oldest to newest. Each step keeps its first position until the
+/// next commit, which starts a fresh set of rows below the previous ones.
+let activityHighlights(entries: List<AgentEntry>): List<AgentEntry> =
+  let step(rows: List<AgentEntry>, entry: AgentEntry): List<AgentEntry> =
+    match List.findFirstIndex(rows, fun old -> activityRetry(old, entry)) with
+    | None when activityRoutine(entry) -> rows
+    | None -> List.append(rows, entry)
+    | Some(at) ->
+      match entry, List.getAt(rows, at) with
+      | Pending(_, _, _), Some(Completed(_, summary, failure))
+        when activityFailed(summary, failure) ->
+        // Keep the original error until the retry succeeds.
+        rows
+      | _ -> List.setAt(rows, at, entry) |> Result.withDefault(rows)
+
+  let (done, current) =
+    List.reverse(entries)
+    |> List.fold(([], []), fun((done, current), entry) ->
+      if activityCommit(entry) then
+        (List.concat(done, List.append(current, entry)), [])
+      else
+        (done, step(current, entry)))
+
+  List.concat(done, current)
+
+
+let activityOutcome(label: String, summary: String): String =
+  match String.split(label, " ") with
+  | ["dark", "import", name] -> "Imported " + name
+  | ["dark", "run", "script"] -> "Ran script"
+  | ["dark", "run", name] -> name + " ran successfully"
+  | ["dark", "commit"] -> "Committed changes"
+  | ["dark", "status"] -> "Checked workspace status"
+  | ["dark", "eval", name] -> "Evaluated " + name
+  | ["dark", "typecheck", name] -> "Checked types in " + name
+  | ["dark", "typecheck"] -> "Checked types"
+  | ["dark", "help", ...] -> "Read command help"
+  | ["dark", "search", ...] -> "Searched packages"
+  | ["dark", "docs", ...] -> "Read documentation"
+  | ["dark", "edit", name]
+  | ["dark", "fn", name]
+  | ["dark", "type", name]
+  | ["dark", "val", name] ->
+    "Updated " + name
+  | ["Test", ...] ->
+    match String.stripSuffix(summary, " passed, 0 failed") with
+    | Some("1") -> "1 test passed"
+    | Some(n) -> n + " tests passed"
+    | None -> "Ran tests"
+  | ["Evaluate", "expression"] -> "Evaluated expression"
+  | _ -> label
+
+
+let activityPackage(entries: List<AgentEntry>): String =
+  let names = List.filterMap(entries, activityTarget)
+  match names with
+  | [first, ...rest] when List.all(rest, fun name -> name == first) -> first
+  | _ -> ""
+
+
+/// Keep the target visible through the transition from start to result.
+let activityStep(label: String): String =
+  match String.split(label, " ") with
+  | ["dark", "run", name] -> "Running " + name
+  | ["dark", "eval", name] -> "Evaluating " + name
+  | ["dark", "typecheck", name] -> "Checking types in " + name
+  | ["dark", "import", name] -> "Importing " + name
+  | ["dark", "edit", name] | ["dark", "fn", name] -> "Editing " + name
+  | ["dark", "commit"] -> "Committing changes"
+  | ["dark", "status"] -> "Checking status"
+  | ["dark", "search", ...] -> "Searching packages"
+  | ["dark", "docs", ...] -> "Reading documentation"
+  | ["Read", name] -> "Reading " + name
+  | ["Test", ...names] when Bool.not(List.isEmpty(names)) -> "Testing " + String.join(names, ", ")
+  | _ -> agentCommandAction(label)
+
+
+/// Only test results and explicit command outcomes get a green check.
+let activityHeading(run: AgentActivity, work: WorkSummary): String =
+  let mark =
+    if work.failed then
+      Cli.UI.Colors.error("✗")
+    else
+      Tuple2.first(activityStatus(run))
+
+  let title =
+    if work.committed && Bool.not(work.failed) then
+      if work.root == "" then
+        "Changes committed"
+      else
+        work.root + " · Changes committed"
+    else if run.action == "Turn finished" then
+      if work.root == "" then run.action else work.root + " · " + run.action
+    else if work.root != "" then
+      work.root
+    else
+      match run.recent with
+      | [Completed(label, summary, ""), ...] when List.isEmpty(work.lines) ->
+        activityOutcome(label, summary)
+      | _ -> "Progress"
+
+  if run.phase == AgentPhase.Finished && Bool.not(work.failed) then
+    Cli.UI.Colors.boldText(title)
+  else
+    mark + " " + Cli.UI.Colors.boldText(title)
+
+
+/// The watcher normally reads just the tail. Fetch older commands only on
+/// demand and reuse them on subsequent frames until the file changes.
+let activityHistory(run: AgentActivity): AgentActivity =
+  if Bool.not(String.startsWith(run.path, commandDirectory() + "/")) then
+    run
+  else
+    match Cli.File.readLines(run.path) with
+    | Error(_) -> run
+    | Ok(lines) ->
+      let full = activityRead(run.path, run.stamp, run.nowMs, run.agent, lines) |> sessionRead
+      { run with recent = full.recent, work = full.work }
+
+
+/// Use one clock format for the whole log so commands stay aligned across an hour.
+let activityElapsed(run: AgentActivity, start: Int64): Int64 =
+  let first = Dict.get(run.work.starts, 0) |> Option.withDefault(start)
+  max(0, max(0, start) - max(0, first))
+
+
+let activityClockWidth(run: AgentActivity): Int64 =
+  match Dict.get(run.work.starts, run.work.count - 1) with
+  | None -> 0
+  | Some(last) ->
+    let hours = activityElapsed(run, last) / 3600
+    if hours == 0 then 5 else String.length(display(hours)) + 6
+
+
+/// Keep the history in reading order, with each test result under its command.
+let activityLines(run: AgentActivity): List<String> =
+  let accent(text: String): String = Cli.UI.Colors.colorize(Cli.UI.Colors.purple, text)
+  let dim(text: String): String = Cli.UI.Colors.dimText(text)
+  let width = activityClockWidth(run)
+  let two(n: Int64): String = String.padStart(display(n), '0', 2)
+  List.reverse(run.recent)
+  |> List.indexedMap(fun(i, entry) ->
+    let time =
+      match Dict.get(run.work.starts, i) with
+      | None -> ""
+      | Some(start) ->
+        let s = activityElapsed(run, start)
+        let hours = if width > 5 || s >= 3600 then display(s / 3600) + ":" else ""
+        let clock = hours + two(s / 60 % 60) + ":" + two(s % 60)
+        dim(String.padStart(clock, ' ', width) + "  ")
+
+    let detail(text: String): String =
+      String.padStart("", ' ', Cli.Tui.Text.styledWidth(time)) + dim("  ↳ ") + text
+
+    let command(label: String, line: String): List<String> =
+      if String.startsWith(label, "dark import") then
+        let reports = Dict.get(run.work.reports, i) |> Option.withDefault([])
+        let scope = activityTarget(entry) |> Option.withDefault("")
+        match activitySave(reports, scope) with
+        | Some(save) -> [ line, detail(save) ]
+        | None -> [ line ]
+      else
+        [ line ]
+
+    match entry with
+    | Reply(text) ->
+      let message = accent("● ") + text
+      if i == 0 then [ message ] else [ "", message ]
+    | Edit(kind, path) ->
+      let mark =
+        match kind with
+        | "add" | "added" | "create" -> Cli.UI.Colors.success("+ Added")
+        | "delete" | "deleted" | "removed" -> Cli.UI.Colors.error("− Deleted")
+        | "update" | "updated" | "modified" -> accent("~ Updated")
+        | _ -> accent("· " + kind)
+
+      [ mark + " " + dim(path) ]
+    | Pending(_, label, _) -> command(label, time + accent("▸ ") + label)
+    | Completed(label, summary, failure) ->
+      let failed = activityFailed(summary, failure)
+      let mark = if failure != "" then Cli.UI.Colors.error("✗ ") else Cli.UI.Colors.success("✓ ")
+      let error = if failure == "" then "" else Cli.UI.Colors.error(" · " + failure)
+      let lines = command(label, time + mark + label + error)
+      if summary == "" then
+        lines
+      else
+        let counts = if failed then Cli.UI.Colors.error(summary) else Cli.UI.Colors.success(summary)
+        List.append(lines, detail(counts)))
+  |> List.flatten
+
+
+/// Keep the action beside the package. Only describe a command as running
+/// while it is pending. A public update can span several commands.
+let activityContext(run: AgentActivity, package: String, mark: String): String =
+  let (action, note) =
+    match pendingCommand(run) with
+    | Some(label) ->
+      let step =
+        match String.split(label, " ") with
+        | ["Test", name] when name == package -> "Running tests"
+        | ["dark", "import", name] when name == package -> "Importing code"
+        | ["dark", "typecheck", name] when name == package -> "Checking types"
+        | _ when package == "" -> activityStep(label)
+        | _ -> String.replaceAll(activityStep(label), package + ".", "")
+
+      let message = if run.action == agentCommandAction(label) then "" else run.action
+      (step, message)
+    | None -> (Option.withDefault(run.tool, "Working"), run.action)
+
+  // A local tool may be working on something unrelated to the last Dark package.
+  let title =
+    if package == "" || Option.isSome(run.tool) then
+      action
+    else
+      Cli.UI.Colors.boldText(package) + Cli.UI.Colors.dimText("  ·  ") + action
+
+  mark + " " + title + "\n" + note
+
+
+/// Keep the session status outside the scrolling history.
+let agentPageIn(
+  state: State,
+  activity: Option<AgentActivity>,
+  view: ActivityView,
+  cached: Option<(ActivityFeed * List<PanelLine>)>)
+  : Peek =
+  let dim(text: String): String = Cli.UI.Colors.dimText(text)
+  let (name, feed, lines) =
+    match activity with
+    | None ->
+      (
+        "Agent",
+        None,
+        panelLines(
+          [ Cli.UI.Colors.boldText("No agent activity yet")
+            ""
+            "Ask Codex or Claude Code to run a Dark command."
+            ""
+            "For example, ask it to run dark status."
+            ""
+            dim("Learn more · dark docs cli") ]))
+    | Some(run) ->
+      let (mark, status) = activityStatus(run)
+      let count =
+        List.length(
+          List.filter(run.recent, fun entry ->
+            match entry with
+            | Pending(_, _, _) | Completed(_, _, _) -> true
+            | _ -> false))
+
+      let start =
+        match cached with
+        | Some((feed, _)) -> feed.start
+        | _ -> activityStart(run.recent)
+
+      let (title, events, root, check, groups, added) =
+        match cached with
+        | Some((feed, lines)) ->
+          (feed.status, lines, feed.root, feed.check, feed.groups, feed.added)
+        | None when count == 0 -> ("", panelLines(activityLines(run)), "", "", [], 0)
+        | None ->
+          let work = workTimeline(state.branchId, run, start)
+          let rows =
+            if view == ActivityView.Commands then
+              panelLines(activityLines(run))
+            else
+              workSections([ activityDraft(state, work), work.lines ])
+
+          (activityHeading(run, work), rows, work.root, work.check, work.groups, work.added)
+
+      let heading =
+        if count == 0 then
+          mark + " " + Cli.UI.Colors.boldText(status) + dim("  " + activityTime(run))
+        else if agentRunning(run) then
+          activityContext(run, root, mark)
+        else
+          title
+
+      let feed =
+        ActivityFeed
+          { session = run.session
+            status = heading
+            position = ActivityScroll.Following
+            view = if count == 0 then ActivityView.Commands else view
+            start = start
+            root = root
+            check = check
+            groups = groups
+            added = added
+            browsing = false
+            changeScroll = 0
+            other = (ActivityScroll.Following, 0) }
+
+      (activityName(run), Some(feed), events)
+
+  let pinned =
+    match activity, feed with
+    | Some(run), Some(f) when f.view == ActivityView.Commands ->
+      let width = activityClockWidth(run)
+      if width == 0 then
+        []
+      else
+        [ dim(String.padEnd("Elapsed", ' ', width + 4) + "Command") ]
+    | _ -> []
+
+  { newPage([], name, "activity", lines) with feed = feed, pinnedRows = pinned }
+
+
+let agentPage(state: State, activity: Option<AgentActivity>): Peek =
+  agentPageIn(state, activity, ActivityView.Progress, None)
+
+
+let activityPage(state: State): Peek =
+  agentPage(state, preferredActivity(state))
+
+
+let activityView(page: Peek): ActivityView =
+  page.feed
+  |> Option.map(fun feed -> feed.view)
+  |> Option.withDefault(ActivityView.Progress)
+
+
+/// The changes column belongs to this session, independent of the selected view.
+let activityKeepChanges(old: Peek, next: Peek): Peek =
+  match old.feed, next.feed with
+  | Some(before), Some(after) when before.session == after.session ->
+    let feed =
+      { after with
+          browsing = before.browsing
+          changeScroll = before.changeScroll
+          other = before.other }
+
+    { next with expandedReferences = old.expandedReferences, feed = Some(feed) }
+  | _ -> next
+
+
+let activityViewSelected(state: State, view: ActivityView): State =
+  match activeTab(state) with
+  | Some(page) ->
+    match page.feed, agentByKey(state.activities, activityKey(page)) with
+    | Some(feed), Some(run) when feed.view != view ->
+      let next = activityKeepChanges(page, agentPageIn(state, Some(run), view, None))
+      let (position, scroll) = feed.other
+      let updated =
+        Option.map(next.feed, fun now ->
+          { now with browsing = false, position = position, other = (feed.position, page.scroll) })
+
+      tabUpdated(state, { next with feed = updated, scroll = scroll })
+    | Some(feed), _ -> tabUpdated(state, { page with feed = Some({ feed with browsing = false }) })
+    | _ -> state
+  | _ -> state
+
+
+let activityViewToggled(state: State): State =
+  match activeTab(state) |> Option.andThen(fun p -> p.feed) with
+  | Some(feed) when feed.browsing -> activityViewSelected(state, feed.view)
+  | Some(feed) when feed.view == ActivityView.Progress ->
+    activityViewSelected(state, ActivityView.Commands)
+  | _ -> activityViewSelected(state, ActivityView.Progress)
+
+
+let activityLivePage(state: State, page: Peek): Peek =
+  let run = agentByKey(state.activities, activityKey(page))
+  activityKeepChanges(page, agentPageIn(state, run, activityView(page), None))
+
+
+/// Keep the reader's place even if a tool finishes above them, or older events
+/// fall out of the log window. In those cases retain the snapshot until they resume.
+let activityRefreshed(tab: Peek, page: Peek): Peek =
+  let page = activityKeepChanges(tab, page)
+  match tab.feed, page.feed with
+  | Some(old), Some(now) when old.position != ActivityScroll.Following ->
+    let reading = old.view == ActivityView.Progress
+    let content(feed: ActivityFeed): String =
+      let text = Cli.Tui.Text.stripSgr(feed.status)
+      if List.contains(spinnerFrames, String.first(text, 1)) then
+        String.dropFirst(text, 1)
+      else
+        text
+
+    let changed = tab.lines != page.lines || reading && content(old) != content(now)
+    let position = if changed then ActivityScroll.Unread else old.position
+
+    let snapshot =
+      if Bool.not(reading) && List.take(page.lines, List.length(tab.lines)) == tab.lines then
+        page
+      else
+        { page with lines = tab.lines, pinnedRows = tab.pinnedRows }
+
+    let feed = if reading then old else now
+    { snapshot with scroll = tab.scroll, feed = Some({ feed with position = position }) }
+  | None, None -> { page with scroll = tab.scroll }
+  | _ -> page
+
+
+/// Keep the public update scrollable without moving the changes column.
+let activityMessageRows(page: Peek, body: Cli.UI.Layout.Region): List<String> =
+  match page.feed with
+  | Some(feed) when feed.view == ActivityView.Progress ->
+    match String.split(feed.status, "\n") with
+    | [_, note] when note != "" ->
+      let indent = if body.cols >= 24 then "  " else ""
+      let rows =
+        Cli.Tui.Text.wrapAtWords(note, max(1, body.cols - 3 - String.length(indent)))
+        |> List.map(fun line -> indent + line)
+
+      List.append(rows, "")
+    | _ -> []
+  | _ -> []
+
+
+/// Use the current height and wrapped rows, so following survives a terminal resize.
+let activityScrolled(state: State, page: Peek, body: Cli.UI.Layout.Region, by: Int64): Peek =
+  match page.feed with
+  | None -> page
+  | Some(feed) ->
+    let height = paneContentRows(page, body) - List.length(activityHeader(page, body))
+    let total =
+      List.length(activityMessageRows(page, body)) + List.length(panelRowsAt(page, body.cols))
+
+    let last = max(0, total - height)
+    let following = feed.position == ActivityScroll.Following
+    let top = activityOffset(page, total, height)
+    let wanted = max(0, top + by)
+    let at = min(last, wanted)
+    let home = if feed.view == ActivityView.Progress then 0 else last
+    if at == home then
+      if following then page else activityLivePage(state, page)
+    else
+      let position = if following then ActivityScroll.Paused else feed.position
+      { page with scroll = at, feed = Some({ feed with position = position }) }
+
+
+let activityResumed(state: State): State =
+  match activeTab(state) with
+  | Some(page) when Option.isSome(page.feed) ->
+    let live = activityLivePage(state, page)
+    let feed = Option.map(live.feed, fun f -> { f with browsing = false })
+    tabUpdated(state, { live with feed = feed })
+  | _ -> state
+
+
+let activityNotice(page: Peek): Option<PanelLine> =
+  match page.feed with
+  | Some(feed) when feed.position == ActivityScroll.Unread ->
+    Some(
+      panelLabel(
+        "",
+        Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "↓ New activity"),
+        "",
+        pageAction("latest activity")))
+  | _ -> None
+
+
+/// Selecting an activity tab is the only operation that changes the remembered
+/// session. Incoming events update the tab in place without taking focus.
+let activitySelected(state: State): State =
+  match activeTab(state) with
+  | Some(page) when Option.isSome(page.feed) ->
+    let key = activityKey(page)
+    let read =
+      List.map(state.activities, fun run ->
+        if run.session == key then { run with unread = false } else run)
+
+    { state with lastAgent = key, activities = read }
+  | _ -> state
+
+
+let activityTabName(state: State, tab: Peek): String =
+  match tab.feed with
+  | None -> tab.name
+  | Some(feed) ->
+    match agentByKey(state.activities, feed.session) with
+    | Some(run) when run.unread -> "● " + tab.name
+    | _ -> tab.name
+
+
+/// Add newly discovered sessions only when the user has opened activity.
+let activityTabs(state: State, tabs: List<Peek>, added: List<AgentActivity>): List<Peek> =
+  let missing =
+    added
+    |> List.filter(fun run -> Bool.not(List.any(tabs, fun tab -> activityKey(tab) == run.session)))
+
+  let pages = List.map(missing, fun run -> agentPage(state, Some(run)))
+  List.concat(tabs, pages)
+
+
+let activitiesUpdated(state: State, incoming: List<AgentActivity>): State =
+  let runs = activitySessions(state, incoming)
+  let next = { state with activities = runs }
+  let w = state.workspace
+  if Bool.not(List.any(w.tabs, fun tab -> tab.kind == "activity")) then
+    next
+  else
+    let refresh(tab: Peek): Peek =
+      if tab.kind != "activity" then
+        tab
+      else
+        let key = activityKey(tab)
+        match agentByKey(runs, key) with
+        | Some(run) ->
+          // The spinner changes independently of saves and test results.
+          let cached =
+            match agentByKey(state.activities, key), tab.feed with
+            | Some(old), Some(feed)
+              when old.stamp == run.stamp
+                   && old.recent == run.recent
+                   && old.phase == run.phase
+                   && old.action == run.action ->
+              Some((feed, tab.lines))
+            | _ -> None
+
+          let page = agentPageIn(next, Some(run), activityView(tab), cached)
+          activityRefreshed(tab, page)
+        | None when Option.isNone(tab.feed) -> activityRefreshed(tab, activityPage(next))
+        | None -> tab
+
+    let added =
+      List.filter(runs, fun run -> Option.isNone(agentByKey(state.activities, run.session)))
+
+    let tabs = activityTabs(next, List.map(state.workspace.tabs, refresh), added)
+    let updated = withWorkspace(next, { w with tabs = tabs })
+    if agentTabUp(updated) then activitySelected(updated) else updated
+
+
+/// A branch switch changes which links are safe, even with an unchanged log.
+let activityDraftRefreshed(previous: State, state: State): State =
+  let switched = previous.branchId != state.branchId
+  if Bool.not(switched) && previous.scmStatus.ops == state.scmStatus.ops then
+    state
+  else
+    let w = state.workspace
+    let tabs = List.map(w.tabs, fun tab ->
+      if tab.kind != "activity" then
+        tab
+      else
+        let page = activityLivePage(state, tab)
+        if switched then page else activityRefreshed(tab, page))
+
+    withWorkspace(state, { w with tabs = tabs })
+
+
+let activityTick(state: State): State =
+  // A headless review can tick the workspace too. Only a live terminal
+  // needs to discover sessions and read the agent environment.
+  if columnHasSearch(state) && Cli.Sys.isTerminal(1) then
+    activitiesUpdated(state, latestActivity(state))
+  else
+    state
+
+
+let activityClosed(state: State): State =
+  let tabs = state.workspace.tabs |> List.filter(fun tab -> tab.kind != "activity")
+  let closed = { state with activityReturn = None }
+  match state.activityReturn with
+  | None -> tabShown(closed, tabs, state.workspace.tabAt)
+  | Some(back) ->
+    let restored = tabShown(closed, tabs, back.tab)
+    let shown = if back.folded then panelFolded(restored, Pane.PutAway) else restored
+    focusPane(shown, back.focus)
+
+
+/// Open all running sessions as ordinary tabs. Switching agents preserves the
+/// original return tab, focus and unfinished prompt.
+let activityOpened(state: State, key: String): State =
+  // Load the full session for history and for matching reports to command indices.
+  let state = { state with activities = List.map(state.activities, activityHistory) }
+  let w = state.workspace
+  let back =
+    if agentTabUp(state) then
+      state.activityReturn
+    else
+      Some(ActivityReturn { tab = w.tabAt, folded = w.folded, focus = state.focus })
+
+  let current = state.workspace.tabs
+  let tabs =
+    if List.isEmpty(state.activities) then
+      List.append(List.filter(current, fun tab -> tab.kind != "activity"), activityPage(state))
+    else
+      activityTabs(state, current, state.activities)
+
+  let at =
+    List.findFirstIndex(tabs, fun tab -> tab.kind == "activity" && activityKey(tab) == key)
+    |> Option.withDefault(List.length(tabs) - 1)
+
+  focusPane(tabShown({ state with activityReturn = back }, tabs, at), PaneFocus.RightPane)
+
+
+let activityToggled(state: State): State =
+  if agentTabUp(state) then
+    activityClosed(state)
+  else
+    let key =
+      preferredActivity(state)
+      |> Option.map(fun run -> run.session)
+      |> Option.withDefault("")
+
+    activityOpened(state, key)

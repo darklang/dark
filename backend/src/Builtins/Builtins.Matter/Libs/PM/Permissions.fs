@@ -100,6 +100,16 @@ let fns () : List<BuiltInFn> =
   let accountParam = Param.make "accountID" (TypeReference.option TUuid) ""
 
   [ policyFn
+      "pmIsTrustedCommand"
+      [ Param.make "unit" TUnit "" ]
+      TBool
+      "Whether this is the trusted CLI rather than code it runs."
+      (fun state args ->
+        match args with
+        | [| DUnit |] -> DBool state.canManagePolicies
+        | _ -> incorrectArgs ())
+
+    policyFn
       "pmPolicyGetInstance"
       [ Param.make "unit" TUnit "" ]
       policyType

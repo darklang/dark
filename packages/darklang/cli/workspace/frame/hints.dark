@@ -71,6 +71,20 @@ let rightPaneHints(state: State): String =
     ""
   else if traceFocused(state) && Option.isSome(traceDetailShown(state)) then
     Frame.formatHints([ ("tab", back), page ])
+  else if agentTabUp(state) && Option.isNone(state.workspace.help) then
+    let (enter, change) =
+      match Option.andThen(activeTab(state), fun page -> page.feed) with
+      | Some(feed) when feed.browsing -> ("back", ("1–6", "toggle group"))
+      | Some(feed) when feed.view == ActivityView.Commands -> ("activity", ("c", "changes"))
+      | _ -> ("commands", ("c", "changes"))
+
+    Frame.formatHints(
+      [ ("⏎", enter)
+        change
+        ("↑↓", "scroll")
+        ("end", "latest")
+        ("p", "live messages")
+        ("esc", "back") ])
   else
     let keys =
       if Option.isSome(secretShown(state)) then

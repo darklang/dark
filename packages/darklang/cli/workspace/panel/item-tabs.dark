@@ -396,6 +396,13 @@ let pageActionDone(state: State, action: String): State =
     | Some(ref) -> runsOpened(state, ref)
     | None -> state
   | "tests" -> pageTestsRun(state)
+  | "review draft" -> reviewOpened(state)
+  | "latest activity" -> activityResumed(state)
+  | "activity commands" -> activityViewSelected(state, ActivityView.Commands)
+  | "activity progress" -> activityViewSelected(state, ActivityView.Progress)
+  | "activity changes" -> activityChangesToggled(state)
+  | _ when String.startsWith(action, "activity group ") ->
+    activityGroupSet(state, String.dropFirst(action, 15))
   | "uses" | "used by" | "other tests" -> togglePageSection(state, action)
   | _ -> state
 

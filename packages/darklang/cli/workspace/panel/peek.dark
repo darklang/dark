@@ -208,11 +208,14 @@ let panelRegionAt(
 
 
 let panelRegion(state: State, body: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
-  panelRegionAt(state, body, state.workspace.panelWidth)
+  if activityFull(state) then
+    body
+  else
+    panelRegionAt(state, body, state.workspace.panelWidth)
 
 
 let tabBodyNow(state: State): Cli.UI.Layout.Region =
-  tabBody(panelRegion(state, bodyArea(state, bodyRegionNow())))
+  workspaceTabBody(state, panelRegion(state, bodyArea(state, bodyRegionNow())))
 
 
 let panelPage(state: State, peek: Peek): List<String> =
@@ -230,6 +233,8 @@ let panelScroll(scroll: Int64, total: Int64, delta: Int64): Int64 =
 let panelScrolled(state: State, rows: Int64): State =
   match activeTab(state) with
   | None -> state
+  | Some(page) when Option.isSome(page.feed) ->
+    activityScrollAt(state, page, tabBodyNow(state), None, rows)
   | Some(page) ->
     let total = List.length(panelPage(state, page))
     let scroll = panelScroll(page.scroll, total, rows)

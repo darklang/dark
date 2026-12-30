@@ -98,6 +98,7 @@ let dividers(state: State, body: Cli.UI.Layout.Region): List<(Divider * Int64)> 
     || Option.isSome(w.dialog)
     || Option.isSome(w.palette)
     || w.searching
+    || activityFull(state)
     || body.rows < 8
   then
     []

@@ -1,0 +1,482 @@
+/// The work behind the command history, opened by F8.
+module Darklang.Cli.Workspace
+
+/// Associate reports with the command that produced them, even when two commands
+/// overlap, a PID is reused later or an incomplete report ends the file.
+type WorkIndex =
+  { count: Int64
+    active: Dict<Int64, Int64>
+    starts: Dict<Int64, Int64>
+    reports: Dict<Int64, List<WorkReport>>
+    totals: Dict<Int64, (Int64 * Int64)> }
+
+
+type WorkItem =
+  { branch: Uuid
+    name: String
+    kind: String
+    change: Change
+    result: Option<(Int64 * Int64)> }
+
+
+/// Keep the first position and whether the item was originally new. A rerun
+/// updates the verdict in the original row instead of appending another test.
+let workItems(reports: List<WorkReport>): List<WorkItem> =
+  reports
+  |> listFlatMap(fun report ->
+    let item(name: String, kind: String, change: Change): WorkItem =
+      WorkItem { name = name, kind = kind, branch = report.branch, change = change, result = None }
+
+    match report.work with
+    | Saved(changes) -> List.map(changes, fun((name, kind, change)) -> item(name, kind, change))
+    | Checked(name, passed, failed) ->
+      [ { item(name, "test", Change.Unchanged) with result = Some((passed, failed)) } ])
+  |> List.filter(fun i ->
+    activityIdentifier(i.name)
+    && List.contains([ "fn", "value", "type", "trait", "impl", "test" ], i.kind))
+  |> List.groupBy(fun i -> (i.branch, i.name, i.kind))
+  |> List.filterMap(fun((_, versions)) ->
+    match List.head(versions) with
+    | Some(first) ->
+      let changed = List.findFirst(versions, fun v -> v.change != Change.Unchanged)
+      let result = List.findMap(List.reverse(versions), fun v -> v.result)
+      Some({ Option.withDefault(changed, first) with result = result })
+    | _ -> None)
+
+
+/// The same reference links as the package tree and item pages. A different
+/// branch can have a different definition at this name, so never link across it.
+let workItemLine(branch: Uuid, root: String, item: WorkItem): PanelLine =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let mark =
+    match item.result, item.change with
+    | _, Added -> Cli.UI.Colors.success("+")
+    | _, Edited -> Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "~")
+    | Some((_, 0)), _ -> Cli.UI.Colors.success("✓")
+    | Some(_), _ -> Cli.UI.Colors.error("✗")
+    | _ -> dim("·")
+
+  let label = String.stripPrefix(item.name, root + ".") |> Option.withDefault(item.name)
+  let pass =
+    if item.change != Change.Unchanged && Option.isSome(item.result) then
+      Cli.UI.Colors.success("  ✓")
+    else
+      ""
+
+  let counts =
+    match item.result with
+    | Some((passed, failed)) when passed + failed > 1 ->
+      dim($"  {display(passed)}/{display(passed + failed)}")
+    | _ -> ""
+
+  let suffix = pass + counts
+  let before = "  " + mark + " "
+  match List.splitLast(String.split(item.name, ".")) with
+  | Some((modules, name)) when branch == item.branch ->
+    panelLabel(before, label, suffix, panelReference(modules, name, item.kind))
+  | _ -> PanelLine { text = before + label + suffix, links = [] }
+
+
+let workSection(branch: Uuid, root: String, title: String, items: List<WorkItem>): List<PanelLine> =
+  if List.isEmpty(items) then
+    []
+  else
+    let elsewhere = List.all(items, fun item -> item.branch != branch)
+    let title = if elsewhere then title + Cli.UI.Colors.dimText(" · other branch") else title
+    let rows = List.map(items, fun i ->
+      let row = workItemLine(branch, root, i)
+      if elsewhere || branch == i.branch then
+        row
+      else
+        { row with text = row.text + Cli.UI.Colors.dimText(" · other branch") })
+
+    List.concat(panelLines([ title ]), rows)
+
+
+let activityProgressRow(root: String, entry: AgentEntry): String =
+  match entry with
+  | Pending(_, label, _) -> "▸ " + activityStep(label)
+  | Completed(label, summary, failure) when activityFailed(summary, failure) ->
+    let detail = if summary != "" then summary else failure
+    let description =
+      match String.split(label, " "), String.stripPrefix(detail, "exit ") with
+      | ["dark", "run", name], Some(code) ->
+        let short = String.stripPrefix(name, root + ".") |> Option.withDefault(name)
+        short + " exited with code " + code
+      | _ -> label + " · " + detail
+
+    "  " + Cli.UI.Colors.error("✗ ") + description
+  | Completed(label, summary, _) -> Cli.UI.Colors.success("✓ ") + activityOutcome(label, summary)
+  | Reply(text) -> "● " + text
+  | Edit(kind, path) -> kind + " " + path
+
+
+/// Count each test declaration once, using its latest verdict.
+let workCounts(tests: List<WorkItem>): (Int64 * Int64) =
+  tests
+  |> List.filterMap(fun i -> i.result)
+  |> List.fold((0, 0), fun((p, f), (ok, bad)) -> (p + ok, f + bad))
+
+
+let workSections(sections: List<List<PanelLine>>): List<PanelLine> =
+  sections
+  |> List.filter(fun lines -> Bool.not(List.isEmpty(lines)))
+  |> List.fold([], fun(rows, section) ->
+    if List.isEmpty(rows) then
+      section
+    else
+      List.flatten([ rows, panelLines([ "" ]), section ]))
+
+
+type WorkSummary =
+  { lines: List<PanelLine>
+    failed: Bool
+    committed: Bool
+    root: String
+    check: String
+    groups: List<(String * List<PanelLine>)>
+    added: Int64
+    local: List<(String * String)> }
+
+
+let workFailure(item: WorkItem): Bool =
+  match item.result with
+  | Some((_, failed)) -> failed > 0
+  | None -> false
+
+
+/// A pending or interrupted command can have saved code. Its partial
+/// test results cannot clear an earlier failure.
+let workCommand(
+  index: WorkIndex,
+  at: Int64,
+  entry: AgentEntry)
+  : (AgentEntry * List<WorkReport> * Option<(Int64 * Int64)>) =
+  let details = Dict.get(index.reports, at) |> Option.withDefault([])
+  let saved(report: WorkReport): Bool =
+    match report.work with
+    | Saved(_) -> true
+    | Checked(_, _, _) -> false
+
+  match entry, Dict.get(index.totals, at) with
+  | (Pending(_, _, _), _) | (Completed(_, _, "stopped"), _) ->
+    (entry, List.filter(details, saved), None)
+  | _, Some(total) -> (entry, details, Some(total))
+  | _ when List.all(details, saved) -> (entry, details, None)
+  // Older saves recorded individual results without a total.
+  | _ -> (entry, details, Some(workCounts(workItems(details))))
+
+
+/// Describe a save once for both views. Keep module names out of lists of
+/// siblings, but never shorten an item belonging to a different package.
+let activitySave(reports: List<WorkReport>, root: String): Option<String> =
+  let saved =
+    List.reverse(reports)
+    |> listFlatMap(fun r ->
+      match r.work with
+      | Saved(changes) -> changes
+      | _ -> [])
+    |> List.filter(fun((name, _, _)) -> activityIdentifier(name))
+
+  if List.isEmpty(saved) then
+    None
+  else
+    let (tests, items) = List.partition(saved, fun((_, kind, _)) -> kind == "test")
+    let verb =
+      if List.all(saved, fun((_, _, change)) -> change == Change.Added) then
+        "Added "
+      else
+        "Updated "
+
+    let short(name: String): String =
+      String.stripPrefix(name, root + ".") |> Option.withDefault(name)
+
+    let sample =
+      List.take(items, 3)
+      |> List.map(fun((name, _, _)) -> short(name))
+      |> String.join(", ")
+
+    let rest = List.length(items) - 3
+    let names = sample + (if rest > 0 then " +" + display(rest) + " more" else "")
+    let checks =
+      match tests with
+      | [] -> ""
+      | _ when List.isEmpty(items) ->
+        let examples =
+          List.take(tests, 2)
+          |> List.map(fun((name, _, _)) ->
+            String.stripPrefix(short(name), "Tests.") |> Option.withDefault(short(name)))
+          |> String.join(", ")
+
+        let more = if List.length(tests) > 2 then ", …" else ""
+        Text.plural(List.length(tests), "test") + " · " + examples + more
+      | _ -> Text.plural(List.length(tests), "test")
+
+    let join = if names == "" || checks == "" then "" else " and "
+    Some(verb + names + join + checks)
+
+
+/// One fact per completed action. Never infer an intention from a command
+/// or include arbitrary arguments in a bullet.
+let recentActivity(
+  root: String,
+  entry: AgentEntry,
+  reports: List<WorkReport>,
+  counts: Option<(Int64 * Int64)>)
+  : Option<String> =
+  let short(name: String): String =
+    String.stripPrefix(name, root + ".")
+    |> Option.map(fun item -> String.stripPrefix(item, "Tests.") |> Option.withDefault(item))
+    |> Option.withDefault(name)
+
+  match entry with
+  | Completed(label, summary, "") when Bool.not(activityLookup(label)) ->
+    let scope = activityTarget(entry) |> Option.withDefault(root)
+    match activitySave(reports, scope) with
+    | Some(save) when scope != "" && scope != root -> Some(scope + " · " + save)
+    | Some(save) -> Some(save)
+    | None ->
+      match counts, String.split(label, " ") with
+      | Some(_), ["Test", name] when name == root -> None
+      | Some(_), ["Test", name] -> Some("Tested " + short(name))
+      | Some(_), ["Test", first, second, ...others] ->
+        Some("Tested " + String.join(List.concat([ first, second ], others), ", "))
+      | _, ["dark", "run", name] -> Some("Ran " + short(name))
+      | _, ["dark", "eval", name] -> Some("Evaluated " + short(name))
+      | Some(_), _ -> Some("Ran tests")
+      | _ -> Some(activityOutcome(label, summary))
+  | _ -> None
+
+
+/// Counts describe a single completed run. A previous failure is cleared
+/// only by a later verdict for the same test on the same branch.
+let workTimeline(branch: Uuid, run: AgentActivity, start: Int64): WorkSummary =
+  let count = List.length(run.recent)
+  let recent = List.take(run.recent, max(0, count - start))
+  let dim(t: String): String = Cli.UI.Colors.dimText(t)
+  let commands =
+    List.indexedMap(recent, fun(i, entry) -> workCommand(run.work, count - i - 1, entry))
+
+  let items =
+    commands
+    |> listFlatMap(fun((_, details, _)) -> details)
+    |> List.reverse
+    |> workItems
+
+  let editedSince =
+    commands
+    |> List.takeWhile(fun((_, _, counts)) -> Option.isNone(counts))
+    |> List.any(fun((_, details, _)) -> Bool.not(List.isEmpty(details)))
+
+  let latest =
+    List.findMap(commands, fun((_, details, counts)) ->
+      Option.map(counts, fun total -> (details, total)))
+
+  let (details, (passed, failed)) = Option.withDefault(latest, ([], (0, 0)))
+  let named =
+    workItems(details)
+    |> List.filterMap(fun i ->
+      if Option.isSome(i.result) then Some(((i.branch, i.name), ())) else None)
+    |> Dict.fromList
+
+  let (tests, previous) =
+    List.filter(items, fun i -> Option.isSome(i.result))
+    |> List.partition(fun i -> Dict.containsKey(named, (i.branch, i.name)))
+
+  let earlier = List.filter(previous, workFailure)
+  let (bad, good) = List.partition(tests, workFailure)
+  let verdicts(rows: List<WorkItem>): List<WorkItem> =
+    List.map(rows, fun i -> { i with change = Change.Unchanged })
+
+  // A passing test that was also edited needs only one row.
+  let changes = List.filterMap(items, fun i ->
+    if i.change == Change.Unchanged then
+      None
+    else if
+      Bool.not(editedSince)
+      && Dict.containsKey(named, (i.branch, i.name))
+      && Bool.not(workFailure(i))
+    then
+      Some(i)
+    else
+      Some({ i with result = None }))
+
+  let added = List.length(List.filter(changes, fun i -> i.change == Change.Added))
+  // Earlier unrelated test commands should not force every saved name
+  // to repeat its full module path. Only shorten a shared package.
+  let packages =
+    changes
+    |> List.filterMap(fun i ->
+      match List.splitLast(String.split(i.name, ".")) with
+      | Some((modules, _)) ->
+        let name = String.join(modules, ".")
+        Some(String.stripSuffix(name, ".Tests") |> Option.withDefault(name))
+      | _ -> None)
+    |> List.unique
+
+  let root =
+    match packages with
+    | [name] -> name
+    | [] -> activityPackage(recent)
+    | _ -> ""
+
+  let groups =
+    [ ("fn", "Functions")
+      ("value", "Values")
+      ("type", "Types")
+      ("trait", "Traits")
+      ("impl", "Implementations")
+      ("test", "Tests") ]
+    |> List.filterMap(fun((kind, title)) ->
+      let members = List.filter(changes, fun item -> item.kind == kind)
+      if List.isEmpty(members) then
+        None
+      else
+        let prefix = if kind == "test" && root != "" then root + ".Tests" else root
+        let rows = List.map(members, fun item ->
+          let line = workItemLine(branch, prefix, item)
+          if item.branch == branch then
+            line
+          else
+            { line with text = line.text + dim(" · other branch") })
+
+        Some((title, rows)))
+
+  let testRoot =
+    if root != "" && List.all(tests, fun t -> String.startsWith(t.name, root + ".Tests.")) then
+      root + ".Tests"
+    else
+      root
+
+  let (shownPassed, shownFailed) = workCounts(tests)
+  let shown = shownPassed + shownFailed
+  let total = passed + failed
+  let check =
+    if Option.isNone(latest) then
+      ""
+    else
+      let ok = Cli.UI.Colors.success(display(passed) + " passed")
+      let errors =
+        if failed == 0 then
+          ""
+        else
+          Cli.UI.Colors.error(" · " + display(failed) + " failed")
+
+      let limit =
+        if shown == 0 && total > 0 then
+          dim(" · totals only")
+        else if shown < total then
+          dim($" · {display(shown)} of {display(total)} named")
+        else
+          ""
+
+      let edits = if editedSince then Cli.UI.Colors.hint(" · edits since") else ""
+
+      let prior =
+        if List.isEmpty(earlier) then
+          ""
+        else
+          Cli.UI.Colors.error(" · " + display(List.length(earlier)) + " earlier failed")
+
+      let saved = List.any(details, fun report ->
+        match report.work with
+        | Saved(_) -> true
+        | _ -> false)
+
+      let source = if saved then dim(" · on save") else ""
+      dim("Last run  ") + ok + errors + prior + edits + source + limit
+
+  let results = workSection(branch, testRoot, Cli.UI.Colors.error("Failed"), verdicts(bad))
+  let earlierTitle = Cli.UI.Colors.error("Earlier failures") + dim(" · no later pass recorded")
+  let unresolved = workSection(branch, root, earlierTitle, verdicts(earlier))
+  let passes =
+    if agentRunning(run) || editedSince then
+      []
+    else
+      let unchanged = List.filter(good, fun i -> i.change == Change.Unchanged)
+      workSection(branch, testRoot, dim("Passed"), unchanged)
+
+  // Collapse retries before hiding commands whose results have their own
+  // section. This lets a successful import replace a failed lookup.
+  let covered = List.filterMap(commands, fun((entry, details, counts)) ->
+    match entry, counts with
+    | Completed(_, _, ""), Some((_, 0)) -> Some(entry)
+    | Completed(_, _, failure), Some((_, errors))
+      when errors > 0 && (failure == "" || failure == "exit 1") ->
+      let (_, namedErrors) = workCounts(workItems(details))
+      if errors == namedErrors then Some(entry) else None
+    | Completed(_, _, ""), None when Bool.not(List.isEmpty(details)) -> Some(entry)
+    | _ -> None)
+
+  let steps =
+    activityHighlights(recent)
+    |> List.filter(fun entry -> Bool.not(lookupOnly(entry) || List.contains(covered, entry)))
+
+  let problems = List.filter(steps, fun entry ->
+    match entry with
+    | Completed(_, summary, failure) -> activityFailed(summary, failure)
+    | _ -> false)
+
+  let errors = List.map(problems, fun entry -> activityProgressRow(root, entry)) |> panelLines
+  let bullets =
+    commands
+    |> List.filterMap(fun((entry, reports, counts)) -> recentActivity(root, entry, reports, counts))
+    |> List.unique
+    |> List.take(if List.isEmpty(groups) then 3 else 5)
+
+  let highlights =
+    if List.isEmpty(bullets) then
+      []
+    else
+      let bullet = Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "• ")
+      panelLines(
+        List.prepend(List.map(bullets, fun s -> bullet + s), Cli.UI.Colors.boldText("Recent")))
+
+  WorkSummary
+    { lines = workSections([ results, unresolved, errors, highlights, passes ])
+      groups = groups
+      added = added
+      check = check
+      local =
+        List.filterMap(changes, fun i ->
+          if i.branch == branch then Some((i.name, i.kind)) else None)
+      failed = failed > 0 || Bool.not(List.isEmpty(problems) && List.isEmpty(earlier))
+      committed = List.any(steps, activityCommit)
+      root = root }
+
+
+/// Compare the current branch's draft to this session's saves. Another
+/// process may have changed it since. Never attribute those changes to the agent.
+let activityDraft(state: State, work: WorkSummary): List<PanelLine> =
+  if state.scmStatus.changed == 0 || List.isEmpty(work.local) || work.committed then
+    []
+  else
+    let saved = Dict.fromList(List.map(work.local, fun key -> (key, ())))
+    let (seen, others) =
+      Review.draftEntries(state.branchId)
+      |> List.partition(fun e -> Dict.containsKey(saved, (e.name, e.kind)))
+
+    let effects =
+      seen
+      |> List.filter(fun e -> e.kind == "fn")
+      |> listFlatMap(fun e ->
+        if e.parentHash == "" then
+          Tuple2.first(Effects.namesOf(e.hash))
+        else
+          Effects.added(e.parentHash, e.hash))
+      |> List.unique
+      |> List.filter(fun name -> Bool.not(Review.needsNoGrant(name)))
+
+    let notes =
+      [ if List.isEmpty(effects) then
+          ""
+        else
+          "New effects · " + String.join(effects, ", ")
+
+        if List.isEmpty(others) then
+          ""
+        else
+          Text.plural(List.length(others), "draft item") + " outside this summary" ]
+      |> List.filter(fun text -> text != "")
+
+    panelLines(List.map(notes, fun text -> Cli.UI.Colors.hint(text)))
