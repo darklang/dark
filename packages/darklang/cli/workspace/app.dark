@@ -13,6 +13,7 @@
 ///   testing/     Run tests from item pages and review.
 ///   tour/        Guide users through the CLI and show agent activity.
 ///   traces/      Inspect recorded runs, replay calls and create tests from traces.
+///   warnings/    Inspect outdated references and preview updates to the draft.
 module Darklang.Cli.Workspace
 
 /// Recompute the derived reads after every transition.
@@ -68,7 +69,7 @@ let onMouse(
 ///
 /// Review also follows the draft, keeping review marks only for matching diffs.
 let onStoreChanged(state: State, _change: LanguageTools.Live.Change): State =
-  frontRebuilt(treeReloaded(forceScmRefresh(reviewSyncDraft(state))))
+  frontRebuilt(treeReloaded(refreshDraftStatus(reviewSyncDraft(state))))
 
 
 /// A FUNCTION, not a `val`: a component holds lambdas, and a lambda cannot be stored. Its

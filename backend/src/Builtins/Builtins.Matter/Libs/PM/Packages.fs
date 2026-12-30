@@ -76,20 +76,6 @@ let private cutoffFromDT (value : Dval) =
   | DEnum(_, _, _, "None", []) -> None
   | value -> Exception.raiseInternal "Invalid history cutoff" [ "value", value ]
 
-/// Persist a computed cascade on its branch, marked as PROPAGATED, not authored: it's the only
-/// point at which the difference is known.
-let persistPropagation
-  (store : Store)
-  (branch : PT.BranchId)
-  (ops : List<PT.PackageOp>)
-  : unit =
-  LibDB.Queries.ensureAuthoringClockIsCurrent store
-  let names = LibDB.ReferenceNames.captureForStorage store branch ops
-  let ops = ops @ names
-  let _ = LibDB.Inserts.authorOn store branch "propagation" ops
-  ()
-
-
 /// The `kind` parameter of `pmFind`, `pmLocations` and `pmGet`. A function, not a value: its type
 /// is a package ref, which is not resolved yet when this module initializes.
 let private kindParam () : Param =
@@ -117,70 +103,10 @@ let findOn
   | PT.ItemKind.Secret -> pm.findSecret location
 
 
-/// Bind <param location> to content already in the store, as a `Decision`/`Override` authored onto
-/// the branch's draft with source 'resolution'. Refuses content that is not there,
-/// since a dangling binding fails at CALL time, far from the cause.
-let rebind
-  (store : Store)
-  (branch : PT.BranchId)
-  (loc : PT.ItemLocation)
-  (kind : PT.ItemKind)
-  (hash : PT.Hash)
-  : Result<unit, string> =
-  let exists =
-    match kind with
-    | PT.ItemKind.Type ->
-      let t = (LibDB.PackageManager.pt store).getType hash
-      Option.isSome t
-    | PT.ItemKind.Fn ->
-      let f = (LibDB.PackageManager.pt store).getFn hash
-      Option.isSome f
-    | PT.ItemKind.Value ->
-      let v = (LibDB.PackageManager.pt store).getValue hash
-      Option.isSome v
-    | PT.ItemKind.Trait ->
-      let t = (LibDB.PackageManager.pt store).getTrait hash
-      Option.isSome t
-    | PT.ItemKind.TraitImpl ->
-      let i = (LibDB.PackageManager.pt store).getTraitImpl hash
-      Option.isSome i
-    | PT.ItemKind.Test ->
-      let test = (LibDB.PackageManager.pt store).getTest hash
-      Option.isSome test
-    | PT.ItemKind.Secret ->
-      let secret = (LibDB.PackageManager.pt store).getSecret hash
-      Option.isSome secret
-
-  if not exists then
-    Error "no item with that hash in the store"
-  else
-    let reference = PT.Reference.fromHashAndKind (hash, kind)
-
-    // A repeated restore is a new binding decision, even if its hash existed before.
-    let decisionId =
-      let mods = String.concat "." loc.modules
-      let now = System.DateTime.UtcNow.ToString("o")
-      $"rebind:{loc.owner}.{mods}.{loc.name}:{hash}:{now}"
-
-    let ops =
-      [ PT.PackageOp.Decision(
-          decisionId,
-          loc,
-          "restore version",
-          PT.DecisionKind.Override reference
-        ) ]
-
-    // A rebind a person forced.
-    let _ = LibDB.Inserts.authorOn store branch "resolution" ops
-
-    Ok()
-
-
-/// Repoint every caller of one of <param fromHashes> at <param toHash>, on <param branch>, persist
-/// the repoints, and say which names moved. Then reassert any repointed binding that replaying an
-/// existing op did not actually move: a repoint that dedupes into an op the log already holds folds
-/// nothing, and the name would be left where it was.
-let repoint
+/// Ordinary edits and approved previews use the same propagation and write path.
+/// For a preview, recompute the plan under SQLite's write lock before saving anything.
+let private applyPropagation
+  (expected : Option<List<PT.PropagateRepoint>>)
   (store : Store)
   (retype : List<PT.PackageOp> -> List<PT.PackageOp>)
   (branch : PT.BranchId)
@@ -189,37 +115,36 @@ let repoint
   (fromHashes : List<PT.Hash>)
   (toHash : PT.Hash)
   : Result<List<PT.PropagateRepoint>, string> =
-  let result =
+  let compute () =
     LibDB.Propagation.propagate store retype branch location kind fromHashes toHash
-  match result with
-  | Error e -> Error e
-  | Ok None -> Ok []
-  | Ok(Some(propagationResult, ops)) ->
-    persistPropagation store branch ops
-    let moved = propagationResult.repoints
-    LibDB.Inserts.carryDependencyNames
-      store
-      (fromHashes |> List.map (fun h -> (location, kind, h, toHash)))
-      moved
-    let failure =
-      moved
-      |> List.fold
-        (fun failure r ->
-          match failure with
-          | Some _ -> (failure)
-          | None ->
-            let now = findOn store branch r.toRef.kind r.location
-            if now <> Some r.toRef.hash then
-              let rebound = rebind store branch r.location r.toRef.kind r.toRef.hash
-              match rebound with
-              | Error e -> Some e
-              | Ok() -> None
-            else
-              None)
-        None
-    match failure with
-    | Some e -> Error e
-    | None -> Ok moved
+  let persist ctx (moved : List<PT.PropagateRepoint>) ops =
+    LibDB.Queries.ensureAuthoringClockIsCurrent store
+    let names = LibDB.ReferenceNames.captureForStorage store branch ops
+    let edited = fromHashes |> List.map (fun h -> location, kind, h, toHash)
+    LibDB.Inserts.authorPropagation store ctx branch edited moved (ops @ names)
+    Ok moved
+  match expected with
+  | None ->
+    match compute () with
+    | Error e -> Error e
+    | Ok None -> Ok []
+    | Ok(Some(result, ops)) ->
+      LibDB.Inserts.inTransaction store (fun ctx -> persist ctx result.repoints ops)
+  | Some(approved) ->
+    LibDB.Inserts.inTransaction store (fun ctx ->
+      LibDB.Caching.invalidateAll store
+      let stale = Error "The draft changed. Preview the update again."
+      if findOn store branch kind location <> Some toHash then
+        stale
+      else
+        match compute () with
+        | Error e -> Error e
+        | Ok(Some(result, ops)) when List.sort result.repoints = List.sort approved ->
+          persist ctx result.repoints ops
+        | _ -> stale)
+
+
+let repoint = applyPropagation None
 
 
 /// `pmLocations`: every name a hash of <param kind> is bound to, seen from <param branchId>.
@@ -449,6 +374,109 @@ let private getFn (pmOf : ExecutionState -> PT.PackageManager) : BuiltInFn =
 /// Strings as a Dark `List<String>`.
 let private toDList (xs : List<string>) : Dval =
   xs |> List.map DString |> Dval.list KTString
+
+
+/// Return the changes an edit would make without saving them.
+let private previewRepoint store retype branch location kind fromHashes toHash =
+  LibDB.Propagation.propagate store retype branch location kind fromHashes toHash
+  |> Result.map (function
+    | None -> []
+    | Some(result, _) -> result.repoints)
+
+
+type private PropagationMode =
+  | Preview
+  | ApplyPreview
+  | Propagate
+
+
+let private propagationFn
+  (pmOf : ExecutionState -> PT.PackageManager)
+  (mode : PropagationMode)
+  : BuiltInFn =
+  let repoints = TList(TCustomType(NR.ok (PT2DT.PropagateRepoint.typeName ()), []))
+  let name, description =
+    match mode with
+    | Preview ->
+      "pmPreviewPropagation",
+      "Lists the versions propagation would change without writing them."
+    | ApplyPreview ->
+      "pmApplyPropagation",
+      "Applies a preview only if the source and every caller still match."
+    | Propagate ->
+      "pmPropagate",
+      "Updates direct and transitive dependents on this branch and returns the versions that moved."
+  { name = fn name 0
+    typeParams = []
+    parameters =
+      [ branchParam
+        Param.make
+          "sourceLocation"
+          (TCustomType(NR.ok (PT2DT.ItemLocation.typeName ()), []))
+          "Location of the updated item"
+        Param.make
+          "sourceItemKind"
+          (TCustomType(NR.ok (PT2DT.ItemKind.typeName ()), []))
+          "fn, type, value, trait, impl, test or secret"
+        Param.make
+          "fromSourceHashes"
+          (TList(TCustomType(NR.ok (PT2DT.Hash.typeName ()), [])))
+          "All deprecated hashes at this location"
+        Param.make
+          "toSourceHash"
+          (TCustomType(NR.ok (PT2DT.Hash.typeName ()), []))
+          "New hash of the source item"
+        if mode = ApplyPreview then
+          Param.make
+            "expected"
+            repoints
+            "The caller versions approved in the preview" ]
+    returnType = TypeReference.result repoints TString
+    description = description
+    fn =
+      (function
+      | exeState, _, _, args ->
+        match Array.toList args with
+        | DUuid branchId :: sourceLocation :: sourceItemKindDval :: DList(_,
+                                                                          Items(fromSourceHashDvals)) :: toSourceHashDval :: rest ->
+          let sourceLocation = PT2DT.ItemLocation.fromDT sourceLocation
+          let sourceItemKind = PT2DT.ItemKind.fromDT sourceItemKindDval
+          let fromSourceHashes = fromSourceHashDvals |> List.map PT2DT.Hash.fromDT
+
+          let branch = branchOfParam branchId
+          let run =
+            match mode, rest with
+            | Preview, [] -> previewRepoint
+            | Propagate, [] -> repoint
+            | ApplyPreview, [ DList(_, Items(items)) ] ->
+              applyPropagation (Some(List.map PT2DT.PropagateRepoint.fromDT items))
+            | _ -> incorrectArgs ()
+          let result =
+            run
+              exeState.store
+              (TraitCalls.retype exeState branch (pmOf exeState))
+              branch
+              sourceLocation
+              sourceItemKind
+              fromSourceHashes
+              (PT2DT.Hash.fromDT toSourceHashDval)
+
+          match result with
+          | Ok repoints ->
+            let repointsDval =
+              repoints
+              |> List.map PT2DT.PropagateRepoint.toDT
+              |> Dval.list (PT2DT.PropagateRepoint.knownType ())
+            Dval.resultOk repointListKT KTString repointsDval
+          | Error errMsg -> Dval.resultError repointListKT KTString (DString errMsg)
+        | _ -> incorrectArgs ())
+    previewable = Impure
+    callEffects =
+      match mode with
+      | Preview -> set [ Effect.PackageRead ]
+      | ApplyPreview
+      | Propagate -> set [ Effect.PackageRead; Effect.PackageWrite; Effect.Random ]
+    deprecated = NotDeprecated }
 
 
 let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
@@ -1261,77 +1289,9 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
       callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated }
 
-    // Execute propagation of an update to all dependents
-    { name = fn "pmPropagate" 0
-      typeParams = []
-      parameters =
-        [ branchParam
-          Param.make
-            "sourceLocation"
-            (TCustomType(NR.ok (PT2DT.ItemLocation.typeName ()), []))
-            "Location of the updated item"
-          Param.make
-            "sourceItemKind"
-            (TCustomType(NR.ok (PT2DT.ItemKind.typeName ()), []))
-            "fn, type, value, trait, impl, test or secret"
-          Param.make
-            "fromSourceHashes"
-            (TList(TCustomType(NR.ok (PT2DT.Hash.typeName ()), [])))
-            "All deprecated hashes at this location"
-          Param.make
-            "toSourceHash"
-            (TCustomType(NR.ok (PT2DT.Hash.typeName ()), []))
-            "New hash of the source item" ]
-      returnType =
-        TypeReference.result
-          (TList(TCustomType(NR.ok (PT2DT.PropagateRepoint.typeName ()), [])))
-          TString
-      description =
-        "Propagates an update to all dependents, creating new versions with updated references, and reasserts any repointed binding that replaying an existing op left where it was. Evaluates the new versions of values. Returns the repoints it made."
-      fn =
-        (function
-        | exeState,
-          _,
-          _,
-          [| DUuid branchId
-             sourceLocation
-             sourceItemKindDval
-             DList(_, Items(fromSourceHashDvals))
-             toSourceHashDval |] ->
-          let sourceLocation = PT2DT.ItemLocation.fromDT sourceLocation
-          let sourceItemKind = PT2DT.ItemKind.fromDT sourceItemKindDval
-          let fromSourceHashes = fromSourceHashDvals |> List.map PT2DT.Hash.fromDT
-
-          // The branch this propagation runs on, from the caller. Every Dark call site passes
-          // `state.currentBranchId`, which is what keeps a branch's cascade off main.
-          let branch = branchOfParam branchId
-          let result =
-            repoint
-              exeState.store
-              (TraitCalls.retype exeState branch (pmOf exeState))
-              branch
-              sourceLocation
-              sourceItemKind
-              fromSourceHashes
-              (PT2DT.Hash.fromDT toSourceHashDval)
-
-          match result with
-          | Ok repoints ->
-            let repointsDval =
-              repoints
-              |> List.map PT2DT.PropagateRepoint.toDT
-              |> Dval.list (PT2DT.PropagateRepoint.knownType ())
-            Dval.resultOk repointListKT KTString repointsDval
-          | Error errMsg -> Dval.resultError repointListKT KTString (DString errMsg)
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects =
-        set
-          [ Effect.PackageRead
-            Effect.PackageWrite
-            // Generates a revert id via Guid.NewGuid (non-deterministic).
-            Effect.Random ]
-      deprecated = NotDeprecated }
+    propagationFn pmOf Preview
+    propagationFn pmOf ApplyPreview
+    propagationFn pmOf Propagate
 
     // Deprecation info used by ls/tree/search in a single DB round-trip:
     // (allDeprecatedHashes, hiddenHashes). Hidden = deprecated AND has no

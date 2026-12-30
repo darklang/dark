@@ -878,6 +878,7 @@ type SettingsPage =
 
 /// Lists with a searchable index and a preview of the selected row.
 type BrowserSection =
+  | DraftWarnings
   | History
   | Conflicts
   | Documentation
@@ -886,9 +887,24 @@ type BrowserSection =
   | Traces
 
 
+/// The versions in the preview. Check them again before applying the update.
+type ReferenceUpdate =
+  { branchId: Uuid
+
+    finding: SCM.Constraints.Finding
+
+    /// Direct callers grouped by the version each one uses.
+    direct: List<
+      (LanguageTools.ProgramTypes.Hash * List<LanguageTools.ProgramTypes.PropagateRepoint>)>
+
+    automatic: List<LanguageTools.ProgramTypes.PropagateRepoint> }
+
+
 /// `toggled` holds the builtin groups flipped from their default: closed, or open under a filter.
 type BrowserPage =
   { section: BrowserSection
+
+    updatePreview: Option<ReferenceUpdate>
 
     notice: String
 

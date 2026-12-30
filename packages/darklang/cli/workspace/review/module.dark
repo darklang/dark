@@ -79,14 +79,7 @@ let reviewModuleGrid(
         let line = "  " + Text.padEndToWidth(name, nameWidth) + count + mark
         (Cli.Tui.Text.fitToWidth(line, cell), Some(ReviewJump.Submodule(p))))
 
-    // Fill each column from top to bottom, in tree order.
-    let height =
-      Int64.checkedDivide(List.length(groups) + columns - 1, columns) |> Result.withDefault(1)
-
-    let stacks = List.chunkBySize(cells, height) |> Result.withDefault([])
-    List.checkedRange(0, height - 1)
-    |> Result.withDefault([])
-    |> List.map(fun i -> List.filterMap(stacks, fun stack -> List.getAt(stack, i)))
+    columnRows(cells, columns)
     |> List.prepend([ ("", None) ])
     |> List.prepend([ ("  " + Cli.UI.Colors.boldText("Submodules"), None) ])
     |> List.prepend([ ("", None) ])

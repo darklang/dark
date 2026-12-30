@@ -117,7 +117,7 @@ let renderDialog(dialog: Dialog, region: Cli.UI.Layout.Region): List<Cli.UI.Layo
 
 
 let refreshAfterCommand(state: State): State =
-  treeReloaded(frontRebuilt(reviewRefreshed(forceScmRefresh(state))))
+  treeReloaded(frontRebuilt(reviewAfterDraftChange(forceScmRefresh(state))))
 
 
 /// Use the same validation and branch switching as a command typed at the prompt.

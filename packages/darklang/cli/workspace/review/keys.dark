@@ -482,6 +482,7 @@ let reviewKeyRows(): List<(String * String)> =
     ("t", "run dedicated tests for a function, the selected test or a module’s tests")
     ("T", "run all affected tests for this selection, or the whole draft from s")
     ("s", "show all affected tests, failures first")
+    ("F2", "show draft warnings")
     ("x", "show or hide tests for the current selection")
     ("f", "hide or show tests in the list")
     ("g", "review by module or dependency")

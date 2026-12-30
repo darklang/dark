@@ -443,6 +443,94 @@ test freshRowsAreMarkedAndListedFirst =
       |> Test.equal("      ▸ B/") ])
 
 
+test workspaceHeaderShowsOnlyDraftConstraints =
+  let state = workspaceState()
+  let draft = SCM.Draft.read(state.branchId)
+  let location(name: String): LanguageTools.ProgramTypes.ItemLocation =
+    LanguageTools.ProgramTypes.ItemLocation
+      { owner = "Me", modules = [ "Shop" ], name = name }
+
+  let stale =
+    SCM.Constraints.Finding
+      { kind = SCM.Constraints.Kind.StaleUsage
+        id = "first"
+        usage = location("quote")
+        usageKind = LanguageTools.ProgramTypes.ItemKind.Fn
+        dependency = location("discount")
+        dependencyKind = LanguageTools.ProgramTypes.ItemKind.Fn
+        detail =
+          SCM.Constraints.FindingDetail.Versions(
+            LanguageTools.ProgramTypes.Hash.Hash("before"),
+            LanguageTools.ProgramTypes.Hash.Hash("after")) }
+
+  let changed =
+    { stale with
+        id = "next"
+        usage = location("total")
+        kind = SCM.Constraints.Kind.KindChanged }
+
+  let status(findings: List<SCM.Constraints.Finding>): Cli.Workspace.ScmStatus =
+    let picture =
+      { draft with
+          conflicts = []
+          constraints = 140
+          draftConstraints = findings }
+
+    Cli.Workspace.scmStatusFrom(state.branchId, picture)
+
+  let size = Cli.Tui.Size { width = 132, height = 32 }
+  let start = { state with scmStatus = status([ stale, changed ]) }
+  let press(
+    s: Cli.Workspace.State,
+    key: Cli.Stdin.Key.Key)
+    : Cli.Workspace.State =
+    workspacePress(s, key, Cli.Workspace.noModifiers, None)
+
+  let f2 = Cli.Stdin.Key.Key.F2
+  let opened = press(start, f2)
+  let clicked = clickText(start, size, "outdated reference", 3)
+  let second = press(opened, Cli.Stdin.Key.Key.DownArrow)
+  let review =
+    { reviewOpenWith(reviewModeOf([])) with scmStatus = start.scmStatus }
+
+  let back = press(press(review, f2), Cli.Stdin.Key.Key.Escape)
+  let text(s: Cli.Workspace.State): String =
+    String.join(plainRows(s, size), "\n")
+
+  Test.all(
+    [ Cli.Workspace.scmWarning(status([])) |> Test.equal("")
+
+      Cli.Workspace.scmWarning(status([ stale ]))
+      |> Test.equal("⚠ 1 outdated reference")
+
+      Cli.Workspace.scmWarning(status([ stale, stale ]))
+      |> Test.equal("⚠ 2 outdated references")
+
+      Cli.Workspace.scmWarning(start.scmStatus)
+      |> Test.equal("⚠ 1 outdated reference · 1 constraint")
+
+      String.contains(text(start), "F2") |> Test.equal(true)
+
+      clicked.workspace.browser |> Test.equal(opened.workspace.browser)
+
+      String.contains(text(opened), "Draft warnings") |> Test.equal(true)
+
+      (clickText(opened, size, "ƒ total", 2)).workspace.browser
+      |> Test.equal(second.workspace.browser)
+
+      String.contains(text(opened), "Me.Shop.discount") |> Test.equal(true)
+
+      String.contains(text(opened), "before") |> Test.equal(true)
+
+      String.contains(text(second), "#next") |> Test.equal(true)
+
+      (press(opened, f2)).workspace.browser |> Test.equal(None)
+
+      back.workspace.browser |> Test.equal(None)
+
+      back.workspace.review |> Test.equal(review.workspace.review) ])
+
+
 test workspaceRefreshClearsCommittedTreeRows =
   let state = Cli.Workspace.treeReloaded(workspaceState())
   let draft =
@@ -4700,6 +4788,7 @@ test workspaceBuiltinsTree =
       s.workspace.browser,
       Cli.Workspace.BrowserPage
         { section = Cli.Workspace.BrowserSection.History
+          updatePreview = None
           notice = ""
           rows = []
           matches = []
@@ -5873,6 +5962,7 @@ let commitInHistory(): Cli.Workspace.State =
   let page =
     Cli.Workspace.BrowserPage
       { section = Cli.Workspace.BrowserSection.History
+        updatePreview = None
         notice = ""
         rows = []
         matches = []

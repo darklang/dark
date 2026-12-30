@@ -239,7 +239,7 @@ let reviewOpened(state: State): State =
   let record = Review.draftRecord(state.branchId)
   let changes = reviewChangesFrom(state, record)
   let filter = state.workspace.reviewFilter
-  let (conflicts, _) = browserRows(state.branchId, BrowserSection.Conflicts)
+  let (conflicts, _) = browserRows(state, BrowserSection.Conflicts)
   // Review shows commits on this branch. History includes all branches.
   let commits =
     commitsShown(SCM.PackageOps.commitsOnBranch(state.branchId, 30), reviewCommitsShown)
@@ -557,31 +557,28 @@ let reviewRefreshed(state: State): State =
   | None -> state
 
 
-/// Only rebuild review when its draft moves. Reopening cancels any discard prompt.
-/// Pause a commit in progress since losing the last review mark would select the whole draft.
+/// Pause a commit when the draft changes. Losing the last review mark would select the whole draft.
+let reviewAfterDraftChange(state: State): State =
+  let next = reviewRefreshed(state)
+  match state.workspace.review, next.workspace.review with
+  | Some(mode), Some(fresh) ->
+    let paused = Option.or(mode.message, mode.pausedMessage)
+    let note =
+      if Option.isSome(paused) then
+        "Draft changed. Press c to resume your message."
+      else if mode.confirming == ReviewAsk.DiscardIt || mode.confirming == ReviewAsk.DiscardAll then
+        "Draft changed. Discard canceled."
+      else
+        ""
+
+    withReview(next, { fresh with pausedMessage = paused, note = note })
+  | _ -> next
+
+
 let reviewSyncDraft(state: State): State =
   match state.workspace.review with
   | Some(mode) when mode.draftIds != SCM.PackageOps.draftOpIdsFor(state.branchId) ->
-    let next = reviewRefreshed(state)
-    match next.workspace.review with
-    | Some(fresh) ->
-      let paused =
-        match mode.message with
-        | Some(_) -> mode.message
-        | None -> mode.pausedMessage
-
-      let note =
-        if Option.isSome(paused) then
-          "Draft changed. Press c to resume your message."
-        else if
-          mode.confirming == ReviewAsk.DiscardIt || mode.confirming == ReviewAsk.DiscardAll
-        then
-          "Draft changed. Discard canceled."
-        else
-          ""
-
-      withReview(next, { fresh with pausedMessage = paused, note = note })
-    | None -> next
+    reviewAfterDraftChange(state)
   | _ -> state
 
 

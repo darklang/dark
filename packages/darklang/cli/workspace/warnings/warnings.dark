@@ -1,0 +1,222 @@
+/// Inspect an outdated reference and preview the changes to the current branch.
+module Darklang.Cli.Workspace
+
+let draftFinding(status: ScmStatus, id: String): Option<SCM.Constraints.Finding> =
+  List.findFirst(status.draftConstraints, fun f -> f.id == id)
+
+
+/// Use the item page's links to avoid highlighting matches in strings and comments.
+let warningSource(state: State, f: SCM.Constraints.Finding): List<String> =
+  let path = String.split(SCM.Constraints.fqnOf(f.usage), ".")
+  match itemAtPath(state.branchId, path) with
+  | None -> [ "Caller unavailable. Press R to refresh." ]
+  | Some((ref, results)) ->
+    let (w, h) = Terminal.getSize()
+    let (_, detail) =
+      browserLayout(
+        BrowserSection.DraftWarnings,
+        screenRegion(Cli.Tui.Size { width = w, height = h }))
+
+    let page = itemPageFor(state, ref, Dict.empty, max(30, detail.cols - 6))
+    let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
+    let target = SCM.Constraints.fqnOf(f.dependency)
+    highlightPanelSource(itemDefinition(page, item, results))
+    |> List.map(fun line ->
+      let links = List.filter(line.links, fun link -> refName(link.target) == target)
+      let code =
+        List.reverse(links)
+        |> List.fold(line.text, fun(text, link) ->
+          highlightRange(text, link.start, link.end_ - link.start, Cli.UI.Colors.selection))
+
+      (if List.isEmpty(links) then "  " else Frame.keyChip("› ")) + code)
+
+
+let warningDiff(branchId: Uuid, f: SCM.Constraints.Finding): List<String> =
+  match f.detail with
+  | Versions(using, current) ->
+    let kind = LanguageTools.ProgramTypes.ItemKind.toString(f.dependencyKind)
+    let diff =
+      SourceDiff.ofItem(
+        branchId,
+        kind,
+        f.dependency,
+        Some((LanguageTools.ProgramTypes.hashToString(using), None)),
+        (LanguageTools.ProgramTypes.hashToString(current), None))
+
+    let versions = "Using " + shortHash(using) + "  →  Current " + shortHash(current)
+    let glyph = itemKindGlyph(kind)
+    let heading =
+      glyph + " " + reviewName(SCM.Constraints.fqnOf(f.dependency), Cli.UI.Focus.Focused)
+
+    let lines =
+      if SourceDiff.changed(diff) then
+        SourceDiff.painted(diff)
+      else
+        [ Cli.UI.Colors.dimText("  The source is unchanged.") ]
+
+    List.concat([ heading, Cli.UI.Colors.dimText(versions), "" ], lines)
+  | _ -> []
+
+
+let draftWarningLines(state: State, id: String): List<String> =
+  match draftFinding(state.scmStatus, id) with
+  | None -> [ "This warning is no longer in the draft." ]
+  | Some(f) when f.kind == SCM.Constraints.Kind.StaleUsage ->
+    let glyph = itemKindGlyph(LanguageTools.ProgramTypes.ItemKind.toString(f.usageKind))
+    let caller = glyph + " " + reviewName(SCM.Constraints.fqnOf(f.usage), Cli.UI.Focus.Focused)
+    let label = Cli.UI.Colors.dimText("  #" + f.id)
+    List.flatten(
+      [ [ "", caller + label, "" ]
+        warningSource(state, f)
+        [ "", Cli.UI.Colors.boldText("Outdated reference"), "" ]
+        warningDiff(state.branchId, f) ])
+  | Some(f) -> String.splitOnNewline(ConstraintsCmd.line(f))
+
+
+let referenceChanges(plan: ReferenceUpdate): List<LanguageTools.ProgramTypes.PropagateRepoint> =
+  List.concat(listFlatMap(plan.direct, Tuple2.second), plan.automatic)
+
+
+/// Propagation follows the dependency's name. Its callers can be on different old versions.
+let referenceUpdate(branchId: Uuid, f: SCM.Constraints.Finding): Result<ReferenceUpdate, String> =
+  match f.kind, f.detail with
+  | StaleUsage, Versions(using, current) ->
+    SCM.Propagation.previewDependents(branchId, f.dependency, f.dependencyKind, [ using ], current)
+    |> Result.andThen(fun changes ->
+      if !List.any(changes, fun c -> c.location == f.usage) then
+        Error("This caller no longer needs that update. Press R to refresh.")
+      else
+        // Check the references themselves. The warning list omits acknowledged findings.
+        let sources = List.map(changes, fun c -> (c.location, c.fromRef))
+        SCM.Deps.namedReferencesFor(branchId, sources)
+        |> Result.map(fun edges ->
+          let callers =
+            edges
+            |> List.filterMap(fun((location, ref, target, name)) ->
+              let version = LanguageTools.ProgramTypes.Reference.hash(target)
+              if
+                name == f.dependency
+                && LanguageTools.ProgramTypes.Reference.kind(target) == f.dependencyKind
+                && version != current
+              then
+                Some(((location, ref), version))
+              else
+                None)
+            |> Dict.fromEntries
+
+          let groups = List.groupBy(changes, fun c -> Dict.get(callers, (c.location, c.fromRef)))
+          let direct =
+            List.filterMap(groups, fun((version, items)) ->
+              Option.map(version, fun hash -> (hash, items)))
+
+          let automatic =
+            groups
+            |> List.findFirst(fun((version, _)) -> Option.isNone(version))
+            |> Option.map(Tuple2.second)
+            |> Option.withDefault([])
+
+          ReferenceUpdate
+            { branchId = branchId, finding = f, direct = direct, automatic = automatic }))
+  | _ -> Error("This warning cannot be resolved by updating a reference.")
+
+
+let previewReference(state: State, page: BrowserPage): State =
+  let selected = List.getAt(page.matches, page.at)
+  let finding = Option.andThen(selected, fun item -> draftFinding(state.scmStatus, item.name))
+  match finding with
+  | None -> state
+  | Some(f) ->
+    match referenceUpdate(state.branchId, f) with
+    | Error(e) -> showNotice(state, e, MessageKind.Refused)
+    | Ok(plan) ->
+      let lines =
+        match f.detail with
+        | Versions(_, current) ->
+          plan.direct
+          |> listFlatMap(fun((using, _)) ->
+            let detail = SCM.Constraints.FindingDetail.Versions(using, current)
+            List.append(warningDiff(plan.branchId, { f with detail = detail }), ""))
+        | _ -> []
+
+      withBrowser(state, { page with updatePreview = Some(plan), lines = lines, scroll = 0 })
+
+
+let closeReferencePreview(state: State, page: BrowserPage): State =
+  browserReloaded(state, { page with updatePreview = None, scroll = 0 })
+
+
+let warningStillOpen(
+  branchId: Uuid,
+  findings: List<SCM.Constraints.Finding>,
+  plan: ReferenceUpdate)
+  : Bool =
+  plan.branchId == branchId && List.contains(findings, plan.finding)
+
+
+let staleReferencePreview(state: State, page: BrowserPage): State =
+  let next = closeReferencePreview(state, page)
+  showNotice(next, "The draft changed. Preview the update again.", MessageKind.Refused)
+
+
+/// Keep the list and its details in sync with the header. Never replace a preview
+/// with a different set of updates while the user is deciding whether to apply it.
+let refreshDraftStatus(state: State): State =
+  let state = forceScmRefresh(state)
+  match state.workspace.browser with
+  | Some(page) when page.section == BrowserSection.DraftWarnings ->
+    match page.updatePreview with
+    | Some(plan)
+      when !warningStillOpen(state.branchId, state.scmStatus.draftConstraints, plan)
+           || referenceUpdate(state.branchId, plan.finding) != Ok(plan) ->
+      staleReferencePreview(state, page)
+    | _ -> browserReloaded(state, page)
+  | _ -> state
+
+
+let applyReference(state: State, page: BrowserPage, plan: ReferenceUpdate): State =
+  let f = plan.finding
+  let draft = SCM.Draft.read(state.branchId)
+  match f.detail with
+  | Versions(using, current) when warningStillOpen(state.branchId, draft.draftConstraints, plan) ->
+    let result =
+      SCM.Propagation.applyPreview(
+        state.branchId,
+        f.dependency,
+        f.dependencyKind,
+        [ using ],
+        current,
+        referenceChanges(plan))
+
+    let refreshed = refreshAfterCommand(state)
+    match result with
+    | Error(e) -> showNotice(closeReferencePreview(refreshed, page), e, MessageKind.Refused)
+    | Ok(changes) ->
+      let text = "Updated " + Text.plural(List.length(changes), "item") + " in the draft."
+      let names = List.map(changes, fun c -> SCM.Constraints.fqnOf(c.location))
+      let broken =
+        List.filter(refreshed.scmStatus.callerErrors, fun((name, _)) -> List.contains(names, name))
+
+      match broken with
+      | [] -> showNotice(closeReferencePreview(refreshed, page), text, MessageKind.Succeeded)
+      | [(first, _), ...] ->
+        // The filter may only match the old warning, hiding the broken caller.
+        let next = { page with query = None, updatePreview = None, scroll = 0 }
+        let selected = browserReloadedAt(refreshed, next, Some(("type-error", first)))
+        let count = Text.plural(List.length(broken), "caller")
+        showNotice(selected, text + " Type errors in " + count + ".", MessageKind.Failed)
+  | _ ->
+    staleReferencePreview({ state with scmStatus = scmStatusFrom(state.branchId, draft) }, page)
+
+
+let canPreviewReference(page: BrowserPage): Bool =
+  match List.getAt(page.matches, page.at) with
+  | Some(row) -> row.kind == "outdated" && !page.filtering && Option.isNone(page.updatePreview)
+  | None -> false
+
+
+let warningAction(state: State, page: BrowserPage, action: String): State =
+  match page.updatePreview, action with
+  | Some(plan), "apply" -> applyReference(state, page, plan)
+  | Some(_), "cancel" -> closeReferencePreview(state, page)
+  | None, "preview" when canPreviewReference(page) -> previewReference(state, page)
+  | _ -> state

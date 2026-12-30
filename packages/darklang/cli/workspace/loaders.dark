@@ -372,18 +372,7 @@ let referencesFrom(
         section("used by", callers, "nothing yet") ])
 
 
-/// Re-read the SCM picture when anything that could have moved it did.
-///
-/// A WIDER rule than `refreshBadges` uses, and deliberately so. The badges depend on where you are; the SCM
-/// status depends on what you've DONE. Editing, committing, discarding and settling a conflict all change it
-/// without moving the branch, the location or the item list, so the badges' comparison would carry a stale
-/// answer forward. The extra input is the draft's op count, which is one indexed count and is the cheapest
-/// question the op log can answer.
-///
-/// The op count is not enough on its own: an ACK writes no op, and a pull can land nothing but committed
-/// ops, so on those paths the comparison would carry a stale "N need you" over work you have just
-/// answered. `forceScmRefresh` covers them, and it is a separate function rather than a flag so a caller
-/// has to mean it.
+/// Refresh the workspace status when the branch or the number of draft operations changes.
 let refreshScmStatus(previous: State, next: State): State =
   let unchanged =
     next.scmStatus.loaded
@@ -393,7 +382,7 @@ let refreshScmStatus(previous: State, next: State): State =
   if unchanged then
     next
   else
-    let fresh = forceScmRefresh(next)
+    let fresh = refreshDraftStatus(next)
     // Another terminal can commit or discard the draft without triggering an edit event.
     let tree = next.workspace.tree
     let cached = tree.shown || Bool.not(List.isEmpty(tree.rows))
@@ -403,8 +392,8 @@ let refreshScmStatus(previous: State, next: State): State =
       fresh
 
 
-/// Re-read the SCM picture whatever the counts say. For the actions that change it without moving an op
-/// count: an ack, and any command run in a frame (a pull lands other people's commits).
+/// Acknowledging a warning can change the status without adding a draft operation.
+/// In that case, read the status again even if the count hasn't changed.
 let forceScmRefresh(state: State): State =
   { state with scmStatus = readScmStatus(state.branchId) }
 

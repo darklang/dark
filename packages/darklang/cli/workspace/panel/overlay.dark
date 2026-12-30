@@ -34,6 +34,7 @@ let keysLines(): List<String> =
     row("/", "find in the open page, or search packages on an empty line")
     row("^f", "search packages and builtins")
     row("^r", "review what is uncommitted, and commit")
+    row("F2", "show draft warnings")
     row("^g", "settings · / find · ⏎ edit · g permissions")
     row("^p", "the packages tree")
     row("drag edge", "resize the tree or the right panel")

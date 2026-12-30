@@ -245,6 +245,24 @@ let private bindingsAt
        |> List.map (fun n -> [ n.owner; String.concat "." n.modules; n.name ])
        |> jsonRows)
 
+let private referenceEdges
+  state
+  (live : List<PT.ItemLocation * PT.Reference>)
+  indexed
+  originals
+  =
+  live
+  |> List.collect (fun (name, caller) ->
+    let names =
+      match Map.tryFind caller originals with
+      | Some original -> effectiveNames state name caller original
+      | None -> Map.tryFind caller.hash indexed |> Option.defaultValue []
+    names
+    |> List.choose (fun (target, referenceName) ->
+      referenceName
+      |> Option.map (fun referenceName -> name, caller, target, referenceName)))
+  |> List.distinct
+
 let private namedReferencesFrom
   (store : Store)
   state
@@ -261,18 +279,7 @@ let private namedReferencesFrom
   |> List.map snd
   |> List.filter needsBody
   |> originalsOf store
-  |> Result.map (fun originals ->
-    live
-    |> List.collect (fun (name, caller) ->
-      let names =
-        match Map.tryFind caller originals with
-        | Some original -> effectiveNames state name caller original
-        | None -> Map.tryFind caller.hash indexed |> Option.defaultValue []
-      names
-      |> List.choose (fun (target, referenceName) ->
-        referenceName
-        |> Option.map (fun referenceName -> name, caller, target, referenceName)))
-    |> List.distinct)
+  |> Result.map (referenceEdges state live indexed)
 
 /// Explicit dependency reads still return edges; reviews filter them before crossing into Dark.
 let namedReferences (store : Store) branch sources =
@@ -355,9 +362,8 @@ let reviewGraph
 /// exception: read those callers even when their indexed names look current, because their effective
 /// names may be stale.
 ///
-/// A caller the index names one target under two names needs nothing more. Its body's names are
-/// among its indexed ones, so a stale one of them is a name bound to another version, which the
-/// first read already finds; and a review that follows a changed name reads its callers anyway.
+/// Older stores can retain a dependency from a caller that used to share this
+/// body. Check potential warnings against the declaration before reporting them.
 let private reviewIndexed
   (store : Store)
   (branch : PT.BranchId)
@@ -390,7 +396,11 @@ let private reviewIndexed
   let exceptional = state |> Map.keys |> List.map (fun (_, target) -> target.hash)
   let initialHashes = List.distinct (candidates @ exceptional)
   let initialSources = sources initialHashes
-  let initial = namedReferencesFrom store state initialSources
+  let initial =
+    initialSources
+    |> List.map snd
+    |> originalsOf store
+    |> Result.map (referenceEdges state initialSources Map.empty)
   match initial with
   | Error message -> Error message
   | Ok initial ->

@@ -269,14 +269,12 @@ let inTransaction (store : Store) (f : Ctx -> 'a) : 'a =
     finally
       disposeCtx ctx)
 
-/// Record each repointed item's callees under every name its previous version reached them through.
-///
-/// Two names can hold one body, and a reload parses each and records the callees under both. A
-/// repoint rewrites the one stored body, so the rows written from it have only that body's names;
-/// this copies the rest from the previous version. <param edited> is the edit that started the
-/// repoint, as (location, kind, previous hash, hash), one per previous hash.
-let carryDependencyNames
+/// When callers share a body, a rewrite only sees the names in the stored copy.
+/// Keep the other names that still refer to the same callees. Each entry in
+/// <param edited> gives the source location, kind, old hash and new hash.
+let private carryDependencyNames
   (store : Store)
+  (ctx : Ctx)
   (edited : List<PT.ItemLocation * PT.ItemKind * Hash * Hash>)
   (repoints : List<PT.PropagateRepoint>)
   : unit =
@@ -303,18 +301,21 @@ let carryDependencyNames
     | Some next when next <> h && steps < List.length moved ->
       latest (steps + 1) next
     | _ -> h
-  let froms =
+  let hashes =
     repoints
-    |> List.map (fun r -> let (Hash h) = r.fromRef.hash in [ h ])
+    |> List.collect (fun r -> [ r.fromRef.hash; r.toRef.hash ])
     |> List.distinct
-  let previous =
-    Sql.query
-      store
+    |> List.map (fun (Hash hash) -> [ hash ])
+  let query sql : Sql.SqlProps =
+    { store = store
+      props = Fumble.Sql.existingConnection ctx.conn |> Fumble.Sql.query sql }
+  let dependencies =
+    query
       "SELECT d.item_hash, d.depends_on_hash, d.depends_on_item_type, d.depends_on_owner,
               d.depends_on_modules, d.depends_on_name
-       FROM json_each(@froms) j JOIN package_dependencies d
+       FROM json_each(@hashes) j JOIN package_dependencies d
          ON d.item_hash = json_extract(j.value, '$[0]')"
-    |> Sql.parameters [ "froms", Sql.string (jsonRows froms) ]
+    |> Sql.parameters [ "hashes", Sql.string (jsonRows hashes) ]
     |> Sql.executeRows (fun read ->
       ({ itemHash = read.string "item_hash"
          hash = read.string "depends_on_hash"
@@ -323,9 +324,12 @@ let carryDependencyNames
          modules = read.string "depends_on_modules"
          name = read.string "depends_on_name" }
       : PackageOpPlayback.DependencyRow))
-  let previousOf =
-    previous
-    |> List.groupBy (fun (r : PackageOpPlayback.DependencyRow) -> r.itemHash)
+  let previousOf = dependencies |> List.groupBy (fun r -> r.itemHash)
+  let target (r : PackageOpPlayback.DependencyRow) = r.itemHash, r.kind, r.hash
+  let name (r : PackageOpPlayback.DependencyRow) =
+    r.itemHash, r.kind, r.owner, r.modules, r.name
+  let targets = dependencies |> List.map target |> Set.ofList
+  let names = dependencies |> List.map name |> Set.ofList
   let rows =
     repoints
     |> List.collect (fun r ->
@@ -342,42 +346,14 @@ let carryDependencyNames
           | None when row.owner = "" -> latest 0 row.hash
           | None -> row.hash
         { row with itemHash = toHash; hash = callee }))
-  // A name the new body already reaches its callee through keeps what the body says. Copying the
-  // previous version's row for that name too would leave a second row on the callee's old hash,
-  // and a caller repointed twice in one save (once for each of two edited names it reaches) then
-  // reads as still calling the old version.
-  let tos =
-    repoints
-    |> List.map (fun r -> let (Hash h) = r.toRef.hash in [ h ])
-    |> List.distinct
-  let own =
-    Sql.query
-      store
-      "SELECT d.item_hash, d.depends_on_item_type, d.depends_on_owner, d.depends_on_modules,
-              d.depends_on_name
-       FROM json_each(@tos) j JOIN package_dependencies d
-         ON d.item_hash = json_extract(j.value, '$[0]')
-       WHERE d.depends_on_owner <> ''"
-    |> Sql.parameters [ "tos", Sql.string (jsonRows tos) ]
-    |> Sql.executeRows (fun read ->
-      (read.string "item_hash",
-       read.string "depends_on_item_type",
-       read.string "depends_on_owner",
-       read.string "depends_on_modules",
-       read.string "depends_on_name"))
-  let ownNames = Set.ofList own
-  let rows =
-    rows
-    |> List.filter (fun (row : PackageOpPlayback.DependencyRow) ->
-      row.owner = ""
-      || not (
-        Set.contains
-          (row.itemHash, row.kind, row.owner, row.modules, row.name)
-          ownNames
-      ))
+    // Two callers can share a body until one of their callees changes.
+    // Keep aliases only for versions the new body still uses, and never
+    // overwrite a name the new body already resolved.
+    |> List.filter (fun row ->
+      Set.contains (target row) targets
+      && (row.owner = "" || not (Set.contains (name row) names)))
   if not (List.isEmpty rows) then
-    inTransaction store (fun ctx ->
-      PackageOpPlayback.writeDependencies ctx.conn rows)
+    PackageOpPlayback.writeDependencies ctx.conn rows
 
 /// Store <param ops> on <param branch>'s draft exactly as given, each stamped by <param tsFor>, and
 /// fold them, in one transaction. No restating: for a caller replaying ops that already have their
@@ -393,6 +369,64 @@ let authorWith
     let inserted = storeAndFoldOn store ctx branch source tsFor (fun _ -> None) ops
     int64 (List.length inserted))
 
+/// Author and fold a batch inside the caller's transaction.
+let private authorIn
+  (store : Store)
+  (ctx : Ctx)
+  (branch : PT.BranchId)
+  (source : string)
+  (ops : List<PT.PackageOp>)
+  : int64 =
+  let ops = restateOrDrop store ctx branch ops
+  // Stamps in list order, so sequential edits within one millisecond keep their order.
+  let stamps =
+    ops |> List.map (fun op -> computeOpHash op, nextOriginTs ()) |> Map.ofList
+  let inserted =
+    storeAndFoldOn
+      store
+      ctx
+      branch
+      source
+      (fun id -> Map.tryFind id stamps |> Option.defaultWith nextOriginTs)
+      (fun _ -> None)
+      ops
+  int64 (List.length inserted)
+
+
+/// The repoints and their reference names must land in the same transaction
+/// that checked the preview. Each repoint includes the body for its new binding.
+let authorPropagation
+  (store : Store)
+  (ctx : Ctx)
+  (branch : PT.BranchId)
+  (edited : List<PT.ItemLocation * PT.ItemKind * Hash * Hash>)
+  (moved : List<PT.PropagateRepoint>)
+  (ops : List<PT.PackageOp>)
+  : unit =
+  match ReferenceNamesContent.validate store ops with
+  | Some reason -> Exception.raiseInternal reason []
+  | None ->
+    authorIn store ctx branch "propagation" ops |> ignore<int64>
+    carryDependencyNames store ctx edited moved
+    // A replayed op can leave a previous decision in place. Reassert the
+    // binding while we still hold the write lock.
+    for r in moved do
+      let loc = r.location
+      let (Hash hash) = r.toRef.hash
+      if boundIn store ctx branch loc <> hash then
+        let mods = String.concat "." loc.modules
+        let now = System.DateTime.UtcNow.ToString("o")
+        let id = $"rebind:{loc.owner}.{mods}.{loc.name}:{hash}:{now}"
+        let decision =
+          PT.PackageOp.Decision(
+            id,
+            loc,
+            "restore version",
+            PT.DecisionKind.Override r.toRef
+          )
+        authorIn store ctx branch "resolution" [ decision ] |> ignore<int64>
+
+
 /// Author <param ops> onto <param branch>'s draft, stamped fresh, and fold them. Returns how many
 /// were newly stored: an op the branch already holds counts 0. Saved reference names that do not
 /// describe their declaration are refused here, whoever wrote them.
@@ -407,24 +441,7 @@ let authorOn
   else
     match ReferenceNamesContent.validate store ops with
     | Some reason -> Exception.raiseInternal reason []
-    | None ->
-      inTransaction store (fun ctx ->
-        let ops = restateOrDrop store ctx branch ops
-        // Stamps in list order, so sequential edits within one millisecond keep their order.
-        let stamps =
-          ops
-          |> List.map (fun op -> computeOpHash op, nextOriginTs ())
-          |> Map.ofList
-        let inserted =
-          storeAndFoldOn
-            store
-            ctx
-            branch
-            source
-            (fun id -> Map.tryFind id stamps |> Option.defaultWith nextOriginTs)
-            (fun _ -> None)
-            ops
-        int64 (List.length inserted))
+    | None -> inTransaction store (fun ctx -> authorIn store ctx branch source ops)
 
 
 let reservedOwnerViolation = OpValidation.reservedOwnerViolation

@@ -365,26 +365,27 @@ let private applyStabilization
 let private retypeDirect
   (retype : List<PT.PackageOp> -> List<PT.PackageOp>)
   (seed : AT.HashMapping)
-  (fromSourceHashes : List<Hash>)
   (affected : List<Affected>)
   : List<Affected> =
-  let names (deps : List<DependencyExtractor.Dependency>) =
-    deps |> List.exists (fun d -> List.contains d.hash fromSourceHashes)
+  // Callers of the same name can be on different versions. Check the exact
+  // substitution the transformer will make for each reference.
+  let changes (deps : List<DependencyExtractor.Dependency>) =
+    deps |> List.exists (fun d -> AT.replaceHash seed d.location d.hash <> d.hash)
   let picked =
     affected
     |> List.indexed
     |> List.choose (fun (i, a) ->
       match a with
       | AffectedFn(_, f, _, _) when
-        AT.hasBareNumber f.body && names (DependencyExtractor.extractFromFn f)
+        AT.hasBareNumber f.body && changes (DependencyExtractor.extractFromFn f)
         ->
         Some(i, PT.PackageOp.AddFn(AT.transformFn seed f))
       | AffectedValue(_, v, _, _) when
-        AT.hasBareNumber v.body && names (DependencyExtractor.extractFromValue v)
+        AT.hasBareNumber v.body && changes (DependencyExtractor.extractFromValue v)
         ->
         Some(i, PT.PackageOp.AddValue(AT.transformValue seed v))
       | AffectedTest(_, t, _, _) when
-        AT.hasBareNumber t.body && names (DependencyExtractor.extractFromTest t)
+        AT.hasBareNumber t.body && changes (DependencyExtractor.extractFromTest t)
         ->
         Some(i, PT.PackageOp.AddTest(AT.transformTest seed t))
       | _ -> None)
@@ -461,7 +462,6 @@ let private createAllItems
         retypeDirect
           retype
           (buildSeedMapping [ sourceLocation ] fromSourceHashes resolvedSourceHash)
-          fromSourceHashes
           dependentsAffected
       // Only include source when mutual recursion makes it part of the
       // affected SCC; otherwise keep the user's already-computed source hash.

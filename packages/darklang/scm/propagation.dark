@@ -18,6 +18,29 @@ let hashOn(
   | Secret -> LanguageTools.PackageManager.Secret.find(branchId, loc)
 
 
+/// Show which callers `repointDependents` would update without changing the draft.
+let previewDependents(
+  branchId: Uuid,
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  itemKind: LanguageTools.ProgramTypes.ItemKind,
+  previousHashes: List<LanguageTools.ProgramTypes.Hash>,
+  currentHash: LanguageTools.ProgramTypes.Hash)
+  : Result<List<LanguageTools.ProgramTypes.PropagateRepoint>, String> =
+  Builtin.pmPreviewPropagation(branchId, location, itemKind, previousHashes, currentHash)
+
+
+/// Apply only the changes approved in the preview. The store checks them under the write lock.
+let applyPreview(
+  branchId: Uuid,
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  itemKind: LanguageTools.ProgramTypes.ItemKind,
+  previousHashes: List<LanguageTools.ProgramTypes.Hash>,
+  currentHash: LanguageTools.ProgramTypes.Hash,
+  expected: List<LanguageTools.ProgramTypes.PropagateRepoint>)
+  : Result<List<LanguageTools.ProgramTypes.PropagateRepoint>, String> =
+  Builtin.pmApplyPropagation(branchId, location, itemKind, previousHashes, currentHash, expected)
+
+
 /// Repoint every caller of one of <param previousHashes> at <param currentHash>, on <param branchId>,
 /// and say which names moved. The cascade behind every edit, and the one place the builtin is named.
 ///

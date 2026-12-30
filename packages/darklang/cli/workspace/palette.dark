@@ -52,6 +52,12 @@ let paletteRows(state: State): List<PaletteRow> =
         "what is uncommitted, its diff and tests; commit",
         paletteCtrl(Cli.Stdin.Key.Key.R))
 
+      row(
+        "draft warnings",
+        "F2",
+        "conflicts and outdated references",
+        PaletteDo.Browse(BrowserSection.DraftWarnings))
+
       row("history", "", "commit history across branches", PaletteDo.Browse(BrowserSection.History))
       row(
         "conflicts",

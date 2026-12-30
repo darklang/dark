@@ -1,0 +1,175 @@
+/// Layout for the draft warning list and the update preview.
+module Darklang.Cli.Workspace
+
+/// Find the module path shared by all the names so we can display it once.
+let warningModule(names: List<String>): String =
+  match names with
+  | [] -> ""
+  | [first, ...rest] ->
+    rest
+    |> List.fold(Review.modulePath(first), fun(path, name) ->
+      let shared = LanguageTools.PackageManager.countMatchingPrefix(path, Review.modulePath(name))
+      List.take(path, shared))
+    |> String.join(".")
+
+
+let warningRow(
+  status: ScmStatus,
+  prefix: String,
+  item: BodyItem,
+  focus: Cli.UI.Focus,
+  width: Int64)
+  : String =
+  let label =
+    match draftFinding(status, item.name) with
+    | None ->
+      let text = if item.kind == "type-error" then item.name else item.desc
+      Cli.UI.Colors.warning("! ") + text
+    | Some(f) ->
+      let glyph = itemKindGlyph(LanguageTools.ProgramTypes.ItemKind.toString(f.usageKind))
+      let caller = SCM.Constraints.fqnOf(f.usage)
+      let name = reviewShortName(prefix, caller)
+      let target =
+        if item.desc == caller then
+          ""
+        else
+          let dependency = reviewShortName(prefix, SCM.Constraints.fqnOf(f.dependency))
+          Cli.UI.Colors.dimText(" → " + dependency)
+
+      glyph + " " + reviewName(name, focus) + target
+
+  let line = "  " + label
+  if focus == Cli.UI.Focus.Focused then
+    " " + withShade(reviewPickShade, selectionGutter(line, focus), max(1, width - 2))
+  else
+    " " + line
+
+
+/// Place Apply to the left of where Preview was so a double-click can't apply an update.
+let warningButtons(page: BrowserPage, width: Int64): PanelLine =
+  let compact = width < 64
+  let primary = ButtonColors { shade = reviewPickShade, ink = Cli.UI.Colors.kindFn }
+  let secondary = ButtonColors { shade = backgroundShade, ink = Cli.UI.Colors.brightWhite }
+  let apply = ButtonColors { shade = "\e[48;5;22m\e[48;2;25;55;45m", ink = "\e[38;5;157m" }
+  let buttons =
+    if Option.isSome(page.updatePreview) then
+      [ PageButton
+          { label = if compact then "Apply" else "Apply update"
+            key = "y"
+            colors = apply
+            action = Some("apply") }
+
+        PageButton
+          { label = if compact then "Cancel" else "Cancel preview"
+            key = "esc"
+            colors = secondary
+            action = Some("cancel") } ]
+    else if canPreviewReference(page) then
+      let label = if compact then "Preview" else "Preview update"
+      [ PageButton { label = label, key = "u", colors = primary, action = Some("preview") } ]
+    else
+      []
+
+  pageButtons(buttons, max(1, width - 4))
+
+
+let warningHeader(page: BrowserPage, position: String, width: Int64): String =
+  let buttons = warningButtons(page, width)
+  let space =
+    List.head(buttons.links)
+    |> Option.map(fun link -> link.start)
+    |> Option.withDefault(width - 4)
+
+  let (title, info) =
+    if Option.isSome(page.updatePreview) then
+      ("Update preview", "Draft only")
+    else
+      ("Draft warnings", position)
+
+  let note = if String.displayWidth(title + info) + 4 <= space then "   " + info else ""
+  let label = Cli.UI.Colors.boldText(title) + Cli.UI.Colors.dimText(note)
+  "  " + Cli.Tui.Text.fitToWidth(label, space) + String.dropFirst(buttons.text, space)
+
+
+/// Use more columns only when the longest name fits without clipping.
+let warningGrid(names: List<String>, width: Int64): List<String> =
+  let longest = List.fold(names, 0, fun(n, line) -> max(n, Cli.Tui.Text.styledWidth(line)))
+  let cell = longest + 4
+  let fit = Int64.checkedDivide(width, cell) |> Result.withDefault(1)
+  let columns = min(3, min(fit, List.length(names) / 3))
+  if columns < 2 then
+    names
+  else
+    columnRows(names, columns)
+    |> List.map(fun row ->
+      row
+      |> List.map(fun name -> Cli.Tui.Text.fitToWidth(name, cell))
+      |> String.join("")
+      |> String.trimEnd)
+
+
+let updatePreviewLines(plan: ReferenceUpdate, width: Int64): List<String> =
+  let target = SCM.Constraints.fqnOf(plan.finding.dependency)
+  let all = referenceChanges(plan)
+  let prefix =
+    List.map(all, fun change -> SCM.Constraints.fqnOf(change.location))
+    |> List.prepend(target)
+    |> warningModule
+
+  let group(
+    label: String,
+    reason: String,
+    items: List<LanguageTools.ProgramTypes.PropagateRepoint>)
+    : List<String> =
+    if List.isEmpty(items) then
+      []
+    else
+      let names =
+        items
+        |> List.map(fun change ->
+          let kind =
+            LanguageTools.ProgramTypes.ItemKind.toString(
+              LanguageTools.ProgramTypes.Reference.kind(change.toRef))
+
+          (kind, reviewShortName(prefix, SCM.Constraints.fqnOf(change.location))))
+        |> List.sort
+        |> List.map(fun((kind, name)) ->
+          "  " + itemKindGlyph(kind) + " " + reviewName(name, Cli.UI.Focus.Unfocused))
+
+      let heading = Cli.UI.Colors.boldText(Text.plural(List.length(items), label))
+      let note = Cli.UI.Colors.dimText(reason)
+      let title =
+        if Cli.Tui.Text.styledWidth(heading + note) + 3 <= width then
+          [ heading + "   " + note ]
+        else
+          [ heading, note ]
+
+      List.flatten([ [ "" ], title, [ "" ], warningGrid(names, width) ])
+
+  let title =
+    Cli.UI.Colors.boldText("Update references to ") + reviewName(target, Cli.UI.Focus.Focused)
+
+  let total = Cli.UI.Colors.dimText(Text.plural(List.length(all), "item") + " total")
+  let summary =
+    if Cli.Tui.Text.styledWidth(title + total) + 7 <= width then
+      [ "", title + Cli.UI.Colors.dimText("   ·   ") + total ]
+    else
+      [ "", title, total ]
+
+  let multiple = List.length(plan.direct) > 1
+  let direct =
+    plan.direct
+    |> listFlatMap(fun((using, items)) ->
+      let reason =
+        if multiple then
+          "Using " + shortHash(using)
+        else
+          "Direct use of the old version"
+
+      group("outdated reference", reason, items))
+
+  List.flatten(
+    [ summary
+      direct
+      group("automatic update", "Indirect use through the callers above", plan.automatic)
+      [ "", Cli.UI.Colors.boldText(if multiple then "Version diffs" else "Version diff"), "" ] ])

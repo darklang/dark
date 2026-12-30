@@ -1,0 +1,478 @@
+module Darklang.Cli.Tests.Workspace
+
+let warningsChanged(state: Cli.Workspace.State): Cli.Workspace.State =
+  Cli.Workspace.onStoreChanged(
+    state,
+    LanguageTools.Live.Change { ops = [], touched = [], unknown = true })
+
+
+/// Leave quote pointing at the first version of price.
+let warningDraft(branch: Uuid): Test.Result =
+  let save(source: String): Result<Unit, String> =
+    SCM.Tests.Authoring.authorOn(branch, "Tests", "Preview", source)
+
+  let initial = save("let price(x: Int64): Int64 = x + 1")
+  let caller = save("let quote(x: Int64): Int64 = Tests.Preview.price(x)")
+  let changed = save("let price(x: Int64): Int64 = x + 2")
+  Test.all(
+    [ SCM.Tests.Authoring.ok(initial)
+      SCM.Tests.Authoring.ok(caller)
+      SCM.Tests.Authoring.ok(changed) ])
+
+
+let warningPress(
+  s: Cli.Workspace.State,
+  key: Cli.Stdin.Key.Key,
+  char: Option<String>)
+  : Cli.Workspace.State =
+  workspacePress(s, key, Cli.Workspace.noModifiers, char)
+
+
+let warningText(state: Cli.Workspace.State, size: Cli.Tui.Size): String =
+  String.join(plainRows(state, size), "\n")
+
+
+let previewFirstWarning(state: Cli.Workspace.State): Cli.Workspace.State =
+  let opened = warningPress(state, Cli.Stdin.Key.Key.F2, None)
+  warningPress(opened, Cli.Stdin.Key.Key.U, Some("u"))
+
+
+let applyFirstWarning(state: Cli.Workspace.State): Cli.Workspace.State =
+  warningPress(previewFirstWarning(state), Cli.Stdin.Key.Key.Y, Some("y"))
+
+
+/// Adding a caller after preview must block the update even if the warning stays the same.
+test draftWarningPreviewChecksTheWholeBranchBeforeApplying =
+  let branch =
+    SCM.Tests.Authoring.branchOff("warning-preview", SCM.Branch.mainBranchId)
+
+  let setup = warningDraft(branch)
+  let state = Cli.Workspace.initialState(branch, None, "test-instance")
+  let size = Cli.Tui.Size { width = 144, height = 40 }
+  let ops(): List<String> = SCM.PackageOps.draftOpIdsFor(branch)
+  let before = ops()
+  let opened = warningPress(state, Cli.Stdin.Key.Key.F2, None)
+  let rows = plainRows(opened, size)
+  let openedText = String.join(rows, "\n")
+  let diffLines =
+    rows
+    |> List.map(String.trim)
+    |> List.filter(fun row ->
+      String.startsWith(row, "- ") || String.startsWith(row, "+ "))
+
+  let preview = warningPress(opened, Cli.Stdin.Key.Key.U, Some("u"))
+  let previewText = warningText(preview, size)
+  let narrow = Cli.Tui.Size { width = 56, height = 28 }
+  let compact = clickText(opened, narrow, "Preview", 2)
+  let compactBack = clickText(compact, narrow, "Cancel", 2)
+  let cancelled = clickText(preview, size, "Cancel preview", 2)
+  let afterCancel = ops()
+  let previewAgain = clickText(cancelled, size, "Preview update", 3)
+  let downstream =
+    SCM.Tests.Authoring.authorOn(
+      branch,
+      "Tests",
+      "Preview",
+      "let total(x: Int64): Int64 = Tests.Preview.quote(x)")
+
+  let edited = ops()
+  let refused = warningPress(previewAgain, Cli.Stdin.Key.Key.Y, Some("y"))
+  let afterRefusal = ops()
+  let current = warningPress(refused, Cli.Stdin.Key.Key.Enter, None)
+  let groups =
+    plainRows(current, size)
+    |> List.map(String.trim)
+    |> List.takeWhile(fun row -> row != "Version diff")
+    |> List.filterMap(fun row ->
+      if String.startsWith(row, "1 outdated reference") then
+        Some("direct")
+      else if String.startsWith(row, "1 automatic update") then
+        Some("automatic")
+      else if String.startsWith(row, "ƒ ") then
+        Some(row)
+      else
+        None)
+
+  let applied = clickText(current, size, "Apply update", 3)
+  let refreshed = warningsChanged(opened)
+  let polled = Cli.Workspace.refresh(opened, opened)
+  Test.all(
+    [ setup
+      SCM.Tests.Authoring.ok(downstream)
+      String.contains(openedText, "let quote") |> Test.equal(true)
+
+      String.contains(openedText, "› ") |> Test.equal(true)
+
+      String.contains(shortcutText(opened), "preview update")
+      |> Test.equal(false)
+
+      String.contains(shortcutText(opened), "esc back") |> Test.equal(true)
+
+      shortcutText(preview) |> Test.equal("↑↓ scroll · PgUp/PgDn page")
+
+      diffLines |> Test.equal([ "-   x + 1", "+   x + 2" ])
+
+      String.contains(previewText, "1 item") |> Test.equal(true)
+
+      String.contains(previewText, "automatic update") |> Test.equal(false)
+
+      compact.workspace.browser |> Test.equal(preview.workspace.browser)
+
+      compactBack.workspace.browser |> Test.equal(cancelled.workspace.browser)
+
+      afterCancel |> Test.equal(before)
+
+      String.contains(warningText(cancelled, size), "Preview update")
+      |> Test.equal(true)
+
+      afterRefusal |> Test.equal(edited)
+
+      refused.messageKind |> Test.equal(Cli.Workspace.MessageKind.Refused)
+
+      groups |> Test.equal([ "direct", "ƒ quote", "automatic", "ƒ total" ])
+
+      String.contains(warningText(current, size), "2 items") |> Test.equal(true)
+
+      String.contains(warningText(applied, size), "No draft warnings")
+      |> Test.equal(true)
+
+      refreshed.workspace.browser |> Test.equal(applied.workspace.browser)
+
+      polled.workspace.browser |> Test.equal(applied.workspace.browser)
+
+      (SCM.Draft.read(branch)).draftConstraints |> Test.equal([])
+
+      SCM.Tests.Authoring.fnHash("Preview", "quote") |> Test.equal(None) ])
+
+
+/// Editing an indirect caller changes its version even when the list of names stays the same.
+test draftWarningPreviewTracksCallerVersions =
+  let branch =
+    SCM.Tests.Authoring.branchOff("warning-versions", SCM.Branch.mainBranchId)
+
+  let setup = warningDraft(branch)
+  let save(source: String): Result<Unit, String> =
+    SCM.Tests.Authoring.authorOn(branch, "Tests", "Preview", source)
+
+  let caller = save("let total(x: Int64): Int64 = Tests.Preview.quote(x)")
+  let state = Cli.Workspace.initialState(branch, None, "test-instance")
+  let preview = previewFirstWarning(state)
+  let unchanged = warningsChanged(preview)
+  let edited = save("let total(x: Int64): Int64 = Tests.Preview.quote(x) + 1")
+  let before = SCM.PackageOps.draftOpIdsFor(branch)
+  let invalidated = warningsChanged(preview)
+  let refused = warningPress(preview, Cli.Stdin.Key.Key.Y, Some("y"))
+  Test.all(
+    [ setup
+      SCM.Tests.Authoring.ok(caller)
+      SCM.Tests.Authoring.ok(edited)
+      unchanged.workspace.browser |> Test.equal(preview.workspace.browser)
+
+      invalidated.scmStatus.draftConstraints
+      |> Test.equal(state.scmStatus.draftConstraints)
+
+      invalidated.workspace.browser |> Test.equal(refused.workspace.browser)
+
+      invalidated.messageKind |> Test.equal(Cli.Workspace.MessageKind.Refused)
+
+      refused.messageKind |> Test.equal(Cli.Workspace.MessageKind.Refused)
+
+      SCM.PackageOps.draftOpIdsFor(branch) |> Test.equal(before) ])
+
+
+test draftWarningShowsEachVersionBeingUpdated =
+  let branch =
+    SCM.Tests.Authoring.branchOff("warning-mixed", SCM.Branch.mainBranchId)
+
+  let setup = warningDraft(branch)
+  let save(source: String): Result<Unit, String> =
+    SCM.Tests.Authoring.authorOn(branch, "Tests", "Preview", source)
+
+  let caller =
+    save("let subtotal(x: Int64): Int64 = Tests.Preview.price(x) + 1")
+
+  let edit = save("let price(x: Int64): Int64 = x + 3")
+  let state = Cli.Workspace.initialState(branch, None, "test-instance")
+  let preview = previewFirstWarning(state)
+  let plan =
+    preview.workspace.browser |> Option.andThen(fun p -> p.updatePreview)
+
+  let text = warningText(preview, Cli.Tui.Size { width = 140, height = 52 })
+  let applied = warningPress(preview, Cli.Stdin.Key.Key.Y, Some("y"))
+  Test.all(
+    [ setup
+      SCM.Tests.Authoring.ok(caller)
+      SCM.Tests.Authoring.ok(edit)
+      List.length(state.scmStatus.draftConstraints) |> Test.equal(2)
+      Option.map(plan, fun p -> List.length(p.direct)) |> Test.equal(Some(2))
+      Option.map(plan, fun p -> p.automatic) |> Test.equal(Some([]))
+      String.contains(text, "ƒ quote") |> Test.equal(true)
+      String.contains(text, "ƒ subtotal") |> Test.equal(true)
+      String.contains(text, "-   x + 1") |> Test.equal(true)
+      String.contains(text, "-   x + 2") |> Test.equal(true)
+      String.contains(text, "automatic update") |> Test.equal(false)
+      applied.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
+      applied.scmStatus.draftConstraints |> Test.equal([]) ])
+
+
+test draftWarningReportsBrokenCallers =
+  let branch =
+    SCM.Tests.Authoring.branchOff("warning-types", SCM.Branch.mainBranchId)
+
+  let save(source: String): Result<Unit, String> =
+    SCM.Tests.Authoring.authorOn(branch, "Tests", "Order", source)
+
+  let price = save("let price(x: Int64): Int64 = 2 * x")
+  let quote = save("let quote(n: Int64): Int64 = Tests.Order.price(n)")
+  let change = save("let price(x: String): Int64 = String.length(x)")
+  let state = Cli.Workspace.initialState(branch, None, "test-instance")
+  let opened = warningPress(state, Cli.Stdin.Key.Key.F2, None)
+  let filtering = warningPress(opened, Cli.Stdin.Key.Key.Divide, Some("/"))
+  let id =
+    List.head(state.scmStatus.draftConstraints) |> Option.map(fun f -> f.id)
+
+  let typed = warningPress(filtering, Cli.Stdin.Key.Key.A, id)
+  let filtered = warningPress(typed, Cli.Stdin.Key.Key.Enter, None)
+  let preview = warningPress(filtered, Cli.Stdin.Key.Key.U, Some("u"))
+  let applied = warningPress(preview, Cli.Stdin.Key.Key.Y, Some("y"))
+  let size = Cli.Tui.Size { width = 144, height = 32 }
+  let appliedText = warningText(applied, size)
+  let refreshed = warningsChanged(applied)
+  let fixed = save("let quote(n: Int64): Int64 = Tests.Order.price(display(n))")
+  let clean = warningsChanged(refreshed)
+  Test.all(
+    [ SCM.Tests.Authoring.ok(price)
+      SCM.Tests.Authoring.ok(quote)
+      SCM.Tests.Authoring.ok(change)
+      String.contains(warningText(filtered, size), "Filter") |> Test.equal(true)
+
+      applied.messageKind |> Test.equal(Cli.Workspace.MessageKind.Failed)
+
+      String.contains(applied.message, "Updated 1 item") |> Test.equal(true)
+
+      applied.scmStatus.draftConstraints |> Test.equal([])
+
+      Cli.Workspace.scmWarning(applied.scmStatus)
+      |> Test.equal("⚠ 1 type error")
+
+      String.contains(appliedText, "Tests.Order.quote") |> Test.equal(true)
+
+      String.contains(appliedText, "String") |> Test.equal(true)
+
+      String.contains(appliedText, "Int64") |> Test.equal(true)
+
+      String.contains(warningText(refreshed, size), "Type error")
+      |> Test.equal(true)
+
+      SCM.Tests.Authoring.ok(fixed)
+      String.contains(warningText(clean, size), "No draft warnings")
+      |> Test.equal(true) ])
+
+
+test draftWarningShowsBlockedCheckUntilRetry =
+  let branch = SCM.Branch.mainBranchId
+  let draft = SCM.Draft.read(branch)
+  let reason = "Stored declaration is missing"
+  let blocked =
+    { draft with
+        blockedChecks = [ reason ]
+        draftConstraints = []
+        conflicts = [] }
+
+  let state =
+    Cli.Workspace.initialStateFrom(branch, None, "test-instance", blocked)
+
+  let opened = warningPress(state, Cli.Stdin.Key.Key.F2, None)
+  let size = Cli.Tui.Size { width = 122, height = 24 }
+  let before = warningText(opened, size)
+  let retried = warningPress(opened, Cli.Stdin.Key.Key.R, Some("R"))
+  Test.all(
+    [ Cli.Workspace.scmWarning(state.scmStatus)
+      |> Test.equal("⚠ 1 blocked check")
+
+      String.contains(before, reason) |> Test.equal(true)
+
+      String.contains(before, "No draft warnings") |> Test.equal(false)
+
+      String.contains(before, "Press R to retry") |> Test.equal(true)
+
+      String.contains(warningText(retried, size), "No draft warnings")
+      |> Test.equal(true) ])
+
+
+test draftWarningRetypesCallersOnDifferentVersions =
+  let branch =
+    SCM.Tests.Authoring.branchOff("warning-numbers", SCM.Branch.mainBranchId)
+
+  let save(source: String): Result<Unit, String> =
+    SCM.Tests.Authoring.authorOn(branch, "Tests", "Numbers", source)
+
+  let first = save("let price(x: Int64): Float64 = Int64.toFloat64(x)")
+  let quote = save("let quote(): Float64 = Tests.Numbers.price(7)")
+  let second = save("let price(x: Int64): Float64 = Int64.toFloat64(x + 1)")
+  let subtotal = save("let subtotal(): Float64 = Tests.Numbers.price(8)")
+  let current = save("let price(x: UInt8): Float64 = UInt8.toFloat64(x)")
+  let state = Cli.Workspace.initialState(branch, None, "test-instance")
+  let applied = applyFirstWarning(state)
+  let run(name: String): Result<Float64, String> =
+    match LanguageTools.Live.applicableByName(
+            branch,
+            "Tests.Numbers." + name) with
+    | Ok(f) -> LanguageTools.Live.apply(f, ())
+    | Error(e) -> Error(e)
+
+  Test.all(
+    [ SCM.Tests.Authoring.ok(first)
+      SCM.Tests.Authoring.ok(quote)
+      SCM.Tests.Authoring.ok(second)
+      SCM.Tests.Authoring.ok(subtotal)
+      SCM.Tests.Authoring.ok(current)
+      List.length(state.scmStatus.draftConstraints) |> Test.equal(2)
+      applied.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
+      applied.scmStatus.draftConstraints |> Test.equal([])
+      run("quote") |> Test.equal(Ok(7.0))
+      run("subtotal") |> Test.equal(Ok(8.0)) ])
+
+
+test draftWarningKeepsSharedCallersSeparate =
+  let branch =
+    SCM.Tests.Authoring.branchOff("warning-aliases", SCM.Branch.mainBranchId)
+
+  let setup(m: String, amount: String): Test.Result =
+    let save(source: String): Result<Unit, String> =
+      SCM.Tests.Authoring.authorOn(branch, "Tests", m, source)
+
+    let price = save("let price(x: Int64): Int64 = x + 730")
+    let quote = save($"let quote(x: Int64): Int64 = Tests.{m}.price(x) + 741")
+    let changed = save($"let price(x: Int64): Int64 = x + {amount}")
+    Test.all(
+      [ SCM.Tests.Authoring.ok(price)
+        SCM.Tests.Authoring.ok(quote)
+        SCM.Tests.Authoring.ok(changed) ])
+
+  let twins = setup("Twins", "742")
+  let echo = setup("Echo", "743")
+  let state = Cli.Workspace.initialState(branch, None, "test-instance")
+  let first = warningsChanged(applyFirstWarning(state))
+  let remaining =
+    List.map(first.scmStatus.draftConstraints, fun f ->
+      (f.usage.modules, f.dependency.modules))
+
+  let preview = warningPress(first, Cli.Stdin.Key.Key.U, Some("u"))
+  let second = warningPress(preview, Cli.Stdin.Key.Key.Y, Some("y"))
+  let sources =
+    List.map((SCM.Draft.read(branch)).bindings, SCM.PackageOps.sourceOfBinding)
+
+  let prices =
+    SCM.Deps.namedReferencesFor(branch, sources)
+    |> Result.map(fun edges ->
+      edges
+      |> List.filterMap(fun((caller, _, _, target)) ->
+        if target.name == "price" then
+          Some((caller.modules, target.modules))
+        else
+          None)
+      |> List.sort)
+
+  let run(m: String): Result<Int64, String> =
+    match LanguageTools.Live.applicableByName(branch, $"Tests.{m}.quote") with
+    | Ok(f) -> LanguageTools.Live.apply(f, 0)
+    | Error(e) -> Error(e)
+
+  Test.all(
+    [ twins
+      echo
+      List.length(state.scmStatus.draftConstraints) |> Test.equal(2)
+
+      first.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
+
+      remaining |> Test.equal([ ([ "Twins" ], [ "Twins" ]) ])
+
+      second.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
+
+      (warningsChanged(second)).scmStatus.draftConstraints |> Test.equal([])
+
+      prices
+      |> Test.equal(
+        Ok([ ([ "Echo" ], [ "Echo" ]), ([ "Twins" ], [ "Twins" ]) ]))
+
+      run("Twins") |> Test.equal(Ok(1483))
+
+      run("Echo") |> Test.equal(Ok(1484)) ])
+
+
+/// Call the store directly to simulate an edit after the UI's last check.
+test draftWarningStoreRejectsAnOutdatedPlan =
+  let branch =
+    SCM.Tests.Authoring.branchOff("warning-write", SCM.Branch.mainBranchId)
+
+  let setup = warningDraft(branch)
+  let state = Cli.Workspace.initialState(branch, None, "test-instance")
+  let preview = previewFirstWarning(state)
+  let plan =
+    preview.workspace.browser |> Option.andThen(fun p -> p.updatePreview)
+
+  match plan with
+  | None -> Test.fail("Missing preview")
+  | Some(plan) ->
+    let f = plan.finding
+    match f.detail with
+    | Versions(using, current) ->
+      let edit =
+        SCM.Tests.Authoring.authorOn(
+          branch,
+          "Tests",
+          "Preview",
+          "let total(x: Int64): Int64 = Tests.Preview.quote(x)")
+
+      let before = SCM.PackageOps.draftOpIdsFor(branch)
+      let result =
+        SCM.Propagation.applyPreview(
+          branch,
+          f.dependency,
+          f.dependencyKind,
+          [ using ],
+          current,
+          Cli.Workspace.referenceChanges(plan))
+
+      Test.all(
+        [ setup
+          SCM.Tests.Authoring.ok(edit)
+          result
+          |> Test.equal(Error("The draft changed. Preview the update again."))
+
+          SCM.PackageOps.draftOpIdsFor(branch) |> Test.equal(before) ])
+    | _ -> Test.fail("Missing versions")
+
+
+test draftWarningUpdatePausesTheCommitMessage =
+  let branch =
+    SCM.Tests.Authoring.branchOff("warning-message", SCM.Branch.mainBranchId)
+
+  let setup = warningDraft(branch)
+  let state = Cli.Workspace.initialState(branch, None, "test-instance")
+  let review = Cli.Workspace.reviewOpened(state)
+  let asking = warningPress(review, Cli.Stdin.Key.Key.C, Some("c"))
+
+  let typing =
+    warningPress(asking, Cli.Stdin.Key.Key.U, Some("Update the price"))
+
+  let applied = applyFirstWarning(typing)
+  let back = warningPress(applied, Cli.Stdin.Key.Key.Escape, None)
+  let paused = currentReview(back)
+
+  let resumed =
+    currentReview(warningPress(back, Cli.Stdin.Key.Key.C, Some("c")))
+
+  Test.all(
+    [ setup
+      applied.messageKind |> Test.equal(Cli.Workspace.MessageKind.Succeeded)
+
+      paused.message |> Test.equal(None)
+
+      paused.pausedMessage |> Test.equal((currentReview(typing)).message)
+
+      String.contains(paused.note, "resume your message") |> Test.equal(true)
+
+      Option.map(resumed.message, fun m -> m.text)
+      |> Test.equal(Some("Update the price")) ])

@@ -41,6 +41,14 @@ let panelFindRefreshed(lines: List<PanelLine>, find: PanelFind): PanelFind =
   { find with matches = matches, at = at }
 
 
+/// Highlight a range of text and restore the syntax colour that follows it.
+let highlightRange(text: String, start: Int64, size: Int64, style: String): String =
+  let (before, rest, color) = splitStyled(text, start)
+  let (picked, after, last) = splitStyled(rest, size)
+  let resume = if last == "" then color else last
+  before + Cli.UI.Colors.colorize(style, Cli.Tui.Text.stripSgr(picked)) + resume + after
+
+
 /// Paint from right to left so adding styles never moves a later match.
 /// Keep the original lines for link lookup, copying and closing the search.
 let panelFindPaint(page: Peek, find: PanelFind): Peek =
@@ -56,17 +64,13 @@ let panelFindPaint(page: Peek, find: PanelFind): Peek =
         let text =
           List.reverse(hits)
           |> List.fold(line.text, fun(text, hit) ->
-            let (before, rest, color) = splitStyled(text, Tuple2.second(hit))
-            let (picked, after, last) = splitStyled(rest, size)
-            let resume = if last == "" then color else last
-
             let style =
               if current == Some(hit) then
                 Cli.UI.Colors.selection
               else
                 Cli.UI.Colors.completionSelection
 
-            before + Cli.UI.Colors.colorize(style, Cli.Tui.Text.stripSgr(picked)) + resume + after)
+            highlightRange(text, Tuple2.second(hit), size, style))
 
         { line with text = text })
 
