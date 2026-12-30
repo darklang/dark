@@ -16,9 +16,9 @@
       },
       "NodaTime": {
         "type": "Direct",
-        "requested": "[3.3.7, )",
-        "resolved": "3.3.7",
-        "contentHash": "4Rc3zup1sZqtlcgkWZOsjoVbhm+RkDvxrFDJfIxi7nr32ZgzVW+zCTBr827+KG/4r5owpchUjqx8tO4K2ZtpOw=="
+        "requested": "[3.3.9, )",
+        "resolved": "3.3.9",
+        "contentHash": "m7Ojjtg/95dhIeWe6Jz69xZs8aE7+3LM8c2V5wpChaug+3EO83uhC6cIitA8wqDeyYTauaNUW45p0xO9c8q0DA=="
       },
       "Wcwidth": {
         "type": "Direct",

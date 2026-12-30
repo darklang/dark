@@ -10,7 +10,7 @@
     <PackageVersion Include="FSharp.Core" Version="11.0.102" />
     <PackageVersion Include="Fumble" Version="2.0.1" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
-    <PackageVersion Include="NodaTime" Version="3.3.7" />
+    <PackageVersion Include="NodaTime" Version="3.3.9" />
     <PackageVersion Include="Wcwidth" Version="5.0.2" />
   </ItemGroup>
   <!-- Transitive -->
