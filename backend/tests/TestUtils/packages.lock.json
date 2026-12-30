@@ -4,9 +4,9 @@
     "net11.0": {
       "Expecto": {
         "type": "Direct",
-        "requested": "[11.1.1, )",
-        "resolved": "11.1.1",
-        "contentHash": "Ux2YKGB0lpZDIQ1Y3FQzP+SihsuTiYazfs+3EMMtOGENieqXO+EQ3KYNDfDHOKX/A0c0d8dISi4Hu2s2QrSPNg==",
+        "requested": "[11.1.2, )",
+        "resolved": "11.1.2",
+        "contentHash": "XGgo3RI82Pz68sbGmKMTfnr9KvV6sOj9N297/KdW7o/URwIlSyP1abqRpjeu2cMInC8ik1pf+s6u+Nh+nAcF/A==",
         "dependencies": {
           "FSharp.Core": "7.0.200",
           "Mono.Cecil": "[0.11.6, 1.0.0)"
@@ -59,22 +59,6 @@
         }
       },
       "builtins.pure": {
-        "type": "Project",
-        "dependencies": {
-          "FSharp.Core": "[11.0.102, )",
-          "LibExecution": "[1.0.0, )",
-          "Prelude": "[1.0.0, )"
-        }
-      },
-      "builtins.random": {
-        "type": "Project",
-        "dependencies": {
-          "FSharp.Core": "[11.0.102, )",
-          "LibExecution": "[1.0.0, )",
-          "Prelude": "[1.0.0, )"
-        }
-      },
-      "builtins.time": {
         "type": "Project",
         "dependencies": {
           "FSharp.Core": "[11.0.102, )",
