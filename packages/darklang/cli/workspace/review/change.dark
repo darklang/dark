@@ -1,0 +1,381 @@
+/// Individual change details, source diffs and links to related items.
+module Darklang.Cli.Workspace
+
+/// Limit each of the Uses and Used by lists.
+val reviewRelationLimit = 8
+
+
+let reviewName(name: String, focus: Cli.UI.Focus): String =
+  let parts = String.split(name, ".")
+  let leaf = List.last(parts) |> Option.withDefault(name)
+  let modules = List.dropLast(parts)
+  let prefix = if List.isEmpty(modules) then "" else String.join(modules, ".") + "."
+  let label = if focus == Cli.UI.Focus.Focused then Cli.UI.Colors.boldText(leaf) else leaf
+  Cli.UI.Colors.dimText(prefix) + label
+
+
+let reviewChangeTitle(change: ReviewChange): String =
+  itemKindGlyph(change.kind)
+  + " "
+  + Cli.UI.Colors.boldText(change.name)
+  + "   "
+  + reviewChangeTag(change.change)
+  + Cli.UI.Colors.dimText(" " + String.toLowercase(change.kind))
+
+
+let reviewNameGroups(names: List<String>): List<(String * List<String>)> =
+  byModule(names, Review.modulePath)
+  |> List.map(fun((path, items)) -> (String.join(path, "."), items))
+
+
+let reviewShortName(prefix: String, name: String): String =
+  String.stripPrefix(name, prefix + ".")
+  |> Option.or(String.stripPrefix(name, prefix + " › "))
+  |> Option.withDefault(name)
+
+
+let reviewRelatedNames(names: List<String>): List<String> =
+  reviewNameGroups(names)
+  |> listFlatMap(fun((prefix, items)) ->
+    match items with
+    | [one] -> [ "  " + reviewName(one, Cli.UI.Focus.Unfocused) ]
+    | _ ->
+      let leaves = List.map(items, fun n -> "    " + reviewShortName(prefix, n))
+      List.prepend(leaves, Cli.UI.Colors.dimText("  " + prefix)))
+
+
+/// Include the old name for a rename and explain automatic dependency updates.
+let reviewDiffLines(change: ReviewChange): List<String> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  if change.followsOnly then
+    List.concat(
+      [ dim("Its source is as committed. It changed only to use the new version of")
+        dim("something it calls.")
+        "" ],
+      change.diff)
+  else if change.isNew then
+    change.diff |> List.map(fun l -> "  " + l)
+  else if change.was != "" then
+    let old = reviewName(change.was, Cli.UI.Focus.Unfocused)
+    List.concat(
+      [ dim("  was ") + old + dim(" · its code is unchanged"), "" ],
+      change.diff |> List.map(fun l -> "  " + l))
+  else
+    change.diff
+
+
+let reviewRiskLabel(change: ReviewChange, separator: String): String =
+  let highlight(badge: String, shade: String): String =
+    let ink = Cli.UI.Colors.bold + Cli.UI.Colors.black + badge
+    match change.reasons with
+    | [] -> Cli.UI.Colors.colorize(ink, " " + change.risk + " ")
+    | reasons ->
+      let label = Cli.UI.Colors.colorize(ink, " " + change.risk + separator)
+      let text = " " + String.join(reasons, ", ") + " "
+      label + Cli.UI.Colors.colorize(shade + Cli.UI.Colors.brightWhite, text)
+
+  match change.risk with
+  | "high" -> highlight("\e[48;5;210m", "\e[48;5;52m" + Cli.UI.Colors.faintRedBg)
+  | "medium" -> highlight(Cli.UI.Colors.orangeBg, "\e[48;5;58m\e[48;2;54;43;24m")
+  | _ -> ""
+
+
+/// Only the last lines of the displayed diff correspond to source.
+/// Leave the warnings and reviewer notes above them unnumbered.
+let reviewNumberedDiff(change: ReviewChange, width: Int64): (String * List<String>) =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let raw = if change.diffText == "" then [] else String.split(change.diffText, "\n")
+  let total = List.length(raw)
+  let skip = max(0, List.length(change.diff) - total)
+  let notes = List.take(change.diff, skip)
+  let source = List.drop(change.diff, skip)
+  let digits = max(2, String.length(display(total)))
+  let (_, _, added, removed, lines) =
+    List.zipShortest(source, raw)
+    |> List.fold((0, 0, 0, 0, []), fun((old, fresh, added, removed, acc), (text, rawLine)) ->
+      let plus = String.startsWith(rawLine, "+")
+      let minus = String.startsWith(rawLine, "-")
+      let before = if plus then old else old + 1
+      let after = if minus then fresh else fresh + 1
+      let number = String.padStart(display(if minus then before else after), ' ', digits)
+      let (shade, mark) =
+        if plus then
+          (Cli.UI.Colors.faintGreenBg, Cli.UI.Colors.success("+"))
+        else if minus then
+          (Cli.UI.Colors.faintRedBg, traceNote("-"))
+        else
+          ("", " ")
+
+      let code =
+        if change.isNew || rawLine == "" then
+          text
+        else if !plus && !minus then
+          dim(String.dropFirst(rawLine, 1))
+        else
+          String.dropFirst(rawLine, 1)
+
+      let line = " " + dim(number) + " " + mark + " " + code
+      let painted =
+        if shade == "" then
+          line
+        else
+          withShade(shade, line, max(width, Cli.Tui.Text.styledWidth(line)))
+
+      (
+        before,
+        after,
+        added + (if plus then 1 else 0),
+        removed + (if minus then 1 else 0),
+        List.prepend(acc, painted)))
+
+  let stats =
+    [ if added > 0 then Cli.UI.Colors.success("+" + display(added)) else ""
+      if removed > 0 then traceNote("-" + display(removed)) else "" ]
+    |> List.filter(fun text -> text != "")
+    |> String.join(" ")
+
+  (stats, List.concat(notes, List.reverse(lines)))
+
+
+let reviewChangeRows(
+  change: ReviewChange,
+  mode: ReviewMode,
+  prefix: String,
+  width: Int64)
+  : List<ReviewDetailCell> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let (stats, diff) =
+    if mode.grouping == ReviewGrouping.ByModule || change.followsOnly || change.was != "" then
+      ("", reviewDiffLines(change))
+    else
+      reviewNumberedDiff(change, width)
+
+  let kind = if change.kind == "fn" then "function" else change.kind
+  let label = "  " + reviewChangeTag(change.change) + dim("  " + kind)
+  let info =
+    if mode.grouping == ReviewGrouping.ByModule then
+      []
+    else if stats == "" then
+      [ label, "" ]
+    else
+      [ reviewWithResult(label, stats, width), "" ]
+
+  let grants =
+    if List.isEmpty(change.missingGrants) then
+      []
+    else
+      [ "  "
+        + Cli.UI.Colors.warning(
+          "! Permission needed for " + String.join(change.missingGrants, ", "))
+
+        "" ]
+
+  let risk = reviewRiskLabel(change, ": ")
+  let source =
+    List.flatten(
+      [ info
+        if risk == "" then [] else [ "  " + risk, "" ]
+        grants
+        diff
+        if List.isEmpty(change.folded) then
+          []
+        else
+          List.concat(
+            [ ""
+              sectionHeading("followed")
+              + Cli.UI.Colors.dimText(" · " + display(List.length(change.folded))) ],
+            reviewRelatedNames(change.folded)) ])
+
+  // Include callers in the draft even if the review record doesn't list them.
+  let callers =
+    mode.changes
+    |> List.filter(fun c ->
+      c.kind != "test" && c.name != change.name && List.contains(c.uses, change.name))
+    |> List.map(fun c -> c.name)
+
+  let usedBy = List.concat(callers, change.usedBy) |> List.unique
+  let callers =
+    if List.isEmpty(usedBy) && change.kind != "test" then
+      reviewPlainCells([ dim("  nothing uses it yet") ])
+    else
+      reviewRelationRows(mode, prefix, "Used by", usedBy)
+
+  let relations = List.concat(callers, reviewRelationRows(mode, prefix, "Uses", change.uses))
+  if List.isEmpty(relations) then
+    reviewPlainCells(source)
+  else
+    List.concat(reviewPlainCells(List.append(source, "")), relations)
+
+
+/// Show the path the reviewer followed, falling back to the path in the tree.
+let reviewChangeContext(
+  mode: ReviewMode,
+  at: Int64,
+  c: ReviewChange)
+  : (String * List<ReviewDetailCell>) =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let rows =
+    match mode.grouping with
+    | ByDependency(rows) -> rows
+    | ByModule -> []
+
+  let original(i: Int64): Option<ReviewDependencyRow> =
+    List.findFirst(rows, fun r -> r.spot == ReviewSpot.OnChange(i))
+
+  let name(key: ReviewItemKey): String =
+    reviewChangeIndex(mode, key)
+    |> Option.andThen(original)
+    |> Option.map(fun r -> r.label)
+    |> Option.withDefault(Tuple2.first(key))
+
+  let path(keys: List<ReviewItemKey>, leaf: String): String =
+    let ancestors = List.reverse(keys) |> List.map(name)
+    List.append(ancestors, Cli.UI.Colors.boldText(leaf)) |> String.join(dim(" › "))
+
+  let trail =
+    mode.back
+    |> List.takeWhile(fun page -> Option.isNone(page.other))
+    |> List.filterMap(fun page -> page.change)
+    |> List.filter(fun key -> key != reviewItemKey(c))
+
+  let current = reviewCurrentSpot(mode)
+  let row = List.findFirst(rows, fun r -> r.spot == current)
+  let parents =
+    row
+    |> Option.map(fun r -> r.parents)
+    |> Option.withDefault([])
+
+  let crumbs =
+    if !List.isEmpty(trail) then
+      path(trail, name(reviewItemKey(c)))
+    else if List.isEmpty(parents) then
+      ""
+    else
+      path(parents, name(reviewItemKey(c)))
+
+  let context =
+    match current, original(at) with
+    | OnOther(OnReference(_, key)), Some(target) ->
+      let kind = if List.contains(parents, key) then "↩ Recursive link" else "↗ Shared change"
+      let jump = Frame.keyChip("⏎") + " jump to " + path(target.parents, target.label)
+      let label = "  " + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, kind) + dim("  ·  ") + jump
+      [ (label, Some(ReviewJump.Change(at))) ]
+    | _ ->
+      match parents with
+      | [owner, ..._rest] when c.kind == "test" ->
+        let via =
+          List.findFirst(mode.followed, fun helper ->
+            List.contains(c.uses, helper.name)
+            && List.contains(helper.follows, Tuple2.first(owner)))
+          |> Option.map(fun helper -> dim(" via ") + helper.name)
+          |> Option.withDefault("")
+
+        let jump = reviewChangeIndex(mode, owner) |> Option.map(fun i -> ReviewJump.Change(i))
+        [ ("  " + dim("Covers  ") + name(owner) + via, jump) ]
+      | _ -> []
+
+  (crumbs, context)
+
+
+/// Leave ambiguous names as plain text so the link can't open the wrong diff.
+let reviewRelationTarget(mode: ReviewMode, name: String): Option<ReviewJump> =
+  let changes = List.filter(mode.changes, fun c -> c.name == name && reviewIncluded(mode.filter, c))
+  let followed = List.filter(mode.followed, fun c -> c.name == name && c.kind != "test")
+  match changes, followed with
+  | [c], [] ->
+    reviewChangeIndex(mode, reviewItemKey(c)) |> Option.map(fun i -> ReviewJump.Change(i))
+  | [], [c] -> Some(ReviewJump.Followed((name, c.kind)))
+  | _ -> None
+
+
+let reviewRelationRows(
+  mode: ReviewMode,
+  prefix: String,
+  heading: String,
+  names: List<String>)
+  : List<ReviewDetailCell> =
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  let count = List.length(names)
+  let heading = if count > 1 then heading + " " + display(count) else heading
+  let rows =
+    List.take(names, reviewRelationLimit)
+    |> List.indexedMap(fun(i, name) ->
+      let label = if i == 0 then heading else ""
+      let jump = reviewRelationTarget(mode, name)
+      let link =
+        if Option.isSome(jump) then
+          Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ↗")
+        else
+          ""
+
+      let indent = max(10, String.displayWidth(heading) + 1)
+      let text =
+        "  "
+        + dim(String.padEnd(label, ' ', indent))
+        + reviewName(reviewShortName(prefix, name), Cli.UI.Focus.Unfocused)
+
+      (text + link, jump))
+
+  let more = count - reviewRelationLimit
+  if more > 0 then
+    List.append(rows, (dim("            +" + display(more) + " more"), None))
+  else
+    rows
+
+
+val reviewBackLabel = Frame.keyChip("←") + " Back"
+
+
+/// The tree shortens names relative to the common module. Keep that module in the header.
+let reviewChangePrefix(mode: ReviewMode, c: ReviewChange): String =
+  match reviewDependencyHere(mode) with
+  | Some((row, _)) when String.endsWith(c.name, "." + row.label) ->
+    String.dropLast(c.name, String.length(row.label) + 1)
+  | _ -> ""
+
+
+let reviewChangePage(
+  mode: ReviewMode,
+  at: Int64,
+  c: ReviewChange,
+  cols: Int64)
+  : (Peek * List<ReviewPick>) =
+  let width = panelLineWidth(cols)
+  let (crumbs, context) = reviewChangeContext(mode, at, c)
+  let casePage = mode.moduleView == ReviewModuleView.Tests
+  let prefix = reviewChangePrefix(mode, c)
+  let back = if List.isEmpty(mode.back) then "" else reviewBackLabel
+  let start = width - Cli.Tui.Text.styledWidth(back)
+  let label = Cli.UI.Colors.boldText(reviewShortName(prefix, c.name))
+  let split = !casePage && prefix != "" && Cli.Tui.Text.styledWidth(label) + 4 <= start
+  let title =
+    if casePage then
+      "Tests for " + c.name
+    else if split then
+      Cli.UI.Colors.dimText(prefix)
+    else if prefix != "" then
+      Cli.UI.Colors.boldText(c.name)
+    else
+      reviewChangeTitle(c)
+
+  let name = if split then label else ""
+
+  let heading = if back == "" then name else reviewWithResult(name, back, width - 2)
+  let subtitle = [ heading, crumbs ] |> List.filter(fun s -> s != "")
+  let rows =
+    if casePage then
+      reviewSingleColumn(
+        reviewAffectedTestRows(c.tests, { mode with filter = ReviewFilter.AllChanges }))
+    else
+      let source = reviewChangeRows(c, mode, (if split then prefix else ""), width)
+      List.flatten(
+        [ if List.isEmpty(context) then
+            []
+          else
+            List.append(reviewSingleColumn(context), reviewGap)
+
+          reviewSingleColumn(source)
+          reviewChangedTestRows(mode, width)
+          reviewChangeTests(mode, c, width) ])
+
+  reviewBandedPage(mode, title, "change", reviewSummaryLines(subtitle, width), rows, width)

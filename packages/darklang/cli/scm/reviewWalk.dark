@@ -632,8 +632,15 @@ let viewport(s: State, size: Cli.Tui.Size): (List<String> * Int64 * Int64) =
       | Some(Mechanical(cards)) -> mechanicalRows(s, cards)
       | None -> summaryRows(s)
 
+  let warnings = scopeWarnings(s.record) |> List.map(Cli.UI.Colors.warning)
+  let content =
+    if List.isEmpty(warnings) then
+      body
+    else
+      List.flatten([ warnings, [ "" ], body ])
+
   let rows =
-    List.flatten([ scopeLines(s.record) |> List.map(Cli.UI.Colors.warning), [ "" ], body ])
+    content
     |> List.map(fun row -> wrapped(row, size.width))
     |> List.flatten
 

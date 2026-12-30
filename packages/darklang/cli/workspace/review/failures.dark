@@ -8,6 +8,19 @@ let reviewFailures(mode: ReviewMode): List<(String * Packages.Test.TestJson)> =
   |> List.flatten
 
 
+let reviewFailuresToggled(state: State, mode: ReviewMode): State =
+  if Option.isSome(mode.message) || mode.confirming != ReviewAsk.Nothing then
+    state
+  else if mode.failureView != ReviewFailureView.Closed then
+    withReview(state, { mode with failureView = ReviewFailureView.Closed, scroll = 0 })
+  else if Bool.not(List.isEmpty(reviewFailures(mode))) then
+    withReview(
+      state,
+      { mode with failureView = ReviewFailureView.Report(0), scroll = 0, find = None })
+  else
+    state
+
+
 /// List changed dependencies first, then local functions the test calls directly.
 let reviewRelated(state: State, mode: ReviewMode, testName: String): List<String> =
   let changed =
@@ -71,13 +84,26 @@ let reviewInspection(
       side = ReviewSide.TestSource }
 
 
+/// The same case can open from the failure report or an affected test list.
+let reviewInspectCase(
+  state: State,
+  mode: ReviewMode,
+  name: String,
+  result: Option<Packages.Test.TestJson>)
+  : State =
+  let preferred =
+    match mode.other with
+    | Some(OnReference(_, (name, _))) -> Some(name)
+    | _ -> reviewSelectedKey(mode) |> Option.map(Tuple2.first)
+
+  let item = reviewInspection(state, mode, name, result, preferred)
+  withReview(state, { mode with failureView = ReviewFailureView.Inspect(item), scroll = 0 })
+
+
 let reviewInspect(state: State, mode: ReviewMode, at: Int64): State =
   match List.getAt(reviewFailures(mode), at) with
   | None -> state
-  | Some((name, result)) ->
-    let preferred = List.getAt(mode.changes, mode.at) |> Option.map(fun c -> c.name)
-    let item = reviewInspection(state, mode, name, Some(result), preferred)
-    withReview(state, { mode with failureView = ReviewFailureView.Inspect(item), scroll = 0 })
+  | Some((name, result)) -> reviewInspectCase(state, mode, name, Some(result))
 
 
 let reviewFocusedName(item: ReviewInspection): Option<String> =
@@ -154,6 +180,10 @@ let reviewFailureKey(
         withReview(state, { mode with scroll = max(lower, mode.scroll + by) })
 
       match key with
+      | Escape when Option.isSome(mode.detailPick) ->
+        let back = { mode with failureView = ReviewFailureView.Closed, scroll = 0, note = "" }
+        let (page, picks) = reviewDetail(state, back)
+        reviewDetailPicked(state, back, page, picks, Option.withDefault(mode.detailPick, 0))
       | Escape ->
         let at =
           List.findFirstIndex(failures, fun((n, r)) -> n == item.testName && Some(r) == item.result)
@@ -277,7 +307,9 @@ let reviewInspectionLines(
 
   let summary =
     match item.result with
-    | None -> [ Cli.UI.Colors.boldText("Saved") + " · t reruns this test" ]
+    | None -> [ Cli.UI.Colors.dimText("No result yet · t runs this test") ]
+    | Some(r) when r.status == "passed" ->
+      [ Cli.UI.Colors.success("✓ ") + Cli.UI.Colors.boldText(r.name) ]
     | Some(r) ->
       List.prepend(
         List.map(r.messages, reviewDiagnostic) |> List.flatten,

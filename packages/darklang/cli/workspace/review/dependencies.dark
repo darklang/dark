@@ -1,0 +1,277 @@
+/// Build and navigate the dependency tree for a draft.
+module Darklang.Cli.Workspace
+
+/// The graph uses indices into the same change list as the module tree.
+type ReviewGraph =
+  { items: Dict<Int64, ReviewChange>
+    children: Dict<Int64, List<Int64>>
+    roots: List<Int64>
+    prefix: String }
+
+
+/// Visit each change once. Link back to it on later visits, including recursive calls.
+/// If a change has its own top-level branch, link to it even on the first visit from a caller.
+let reviewDependencyWalk(
+  graph: ReviewGraph,
+  parents: List<ReviewItemKey>,
+  at: Int64,
+  acc: (List<Int64> * List<ReviewDependencyRow>))
+  : (List<Int64> * List<ReviewDependencyRow>) =
+  let (seen, rows) = acc
+  let visited = List.contains(seen, at)
+  match Dict.get(graph.items, at) with
+  | None -> acc
+  | Some(_) when visited && List.isEmpty(parents) -> acc
+  | Some(c) ->
+    let key = reviewItemKey(c)
+    let spot =
+      match parents with
+      | [owner, ..._rest] when visited || List.contains(graph.roots, at) ->
+        ReviewSpot.OnOther(ReviewOther.OnReference(owner, key))
+      | _ -> ReviewSpot.OnChange(at)
+
+    let children =
+      match spot with
+      | OnOther(_) -> []
+      | OnChange(_) -> Dict.get(graph.children, at) |> Option.withDefault([])
+
+    let (tests, code) = List.partition(children, fun i ->
+      match Dict.get(graph.items, i) with
+      | Some(item) -> item.kind == "test"
+      | None -> false)
+
+    let row =
+      ReviewDependencyRow
+        { spot = spot
+          at = at
+          parents = parents
+          label =
+            let relative = reviewShortName(graph.prefix, c.name)
+            if c.kind == "test" then reviewShortName("Tests", relative) else relative
+          hasCode = !List.isEmpty(code)
+          tests = tests }
+
+    let added = List.prepend(rows, row)
+    match spot with
+    | OnOther(_) -> (seen, added)
+    | OnChange(_) ->
+      let path = List.prepend(parents, key)
+      let visit(
+        current: (List<Int64> * List<ReviewDependencyRow>),
+        i: Int64)
+        : (List<Int64> * List<ReviewDependencyRow>) =
+        reviewDependencyWalk(graph, path, i, current)
+
+      // Expanded tests appear directly beneath the owner, before its dependencies.
+      List.fold(List.concat(tests, code), (List.prepend(seen, at), added), visit)
+
+
+/// List dependencies under their callers and changed tests under the code they cover.
+/// For tests that call an unchanged helper, follow the helper back to the changes that affected it.
+let reviewDependencies(mode: ReviewMode): List<ReviewDependencyRow> =
+  let indexed = List.indexedMap(mode.changes, fun(i, c) -> (i, c))
+  let (tests, code) = List.partition(indexed, fun((_, c)) -> c.kind == "test")
+  let names = List.groupBy(code, fun((_, c)) -> c.name) |> Dict.fromEntries
+  let causes = List.map(mode.followed, fun c -> (c.name, c.follows)) |> Dict.fromEntries
+  let resolve(name: String): Option<Int64> =
+    // A name can refer to both a type and a function. Only link unambiguous names.
+    match Dict.get(names, name) with
+    | Some([(i, _)]) -> Some(i)
+    | _ -> None
+
+  let calls =
+    code
+    |> listFlatMap(fun((i, c)) ->
+      c.uses
+      |> List.filterMap(resolve)
+      |> List.filter(fun j -> i != j)
+      |> List.map(fun j -> (i, j)))
+
+  let coverage =
+    tests
+    |> listFlatMap(fun((i, t)) ->
+      let targets =
+        t.uses
+        |> listFlatMap(fun name -> Dict.get(causes, name) |> Option.withDefault([ name ]))
+        |> List.filterMap(resolve)
+
+      match targets, t.group with
+      | [], UnderChange((name, _)) ->
+        resolve(name)
+        |> Option.map(fun j -> (j, i))
+        |> Option.toList
+      | _ -> List.map(targets, fun j -> (j, i)))
+
+  let edges = List.concat(calls, coverage) |> List.unique
+  let children =
+    edges
+    |> List.groupBy(Tuple2.first)
+    |> Dict.fromEntries
+    |> Dict.map(fun(_, pairs) -> List.map(pairs, Tuple2.second))
+
+  // If main calls a change that has children, give that change its own branch.
+  let items = Dict.fromEntries(indexed)
+  let incoming = List.map(edges, Tuple2.second)
+  let entry(i: Int64): Bool =
+    match Dict.get(items, i) with
+    | Some(c) -> Review.leafOf(c.name) == "main"
+    | None -> false
+
+  let promoted =
+    calls
+    |> List.filterMap(fun((i, j)) ->
+      if entry(i) && Dict.containsKey(children, j) then Some(j) else None)
+
+  let all = List.map(List.concat(code, tests), Tuple2.first)
+  let roots = List.filter(all, fun i -> !List.contains(incoming, i))
+  let (main, others) = List.partition(roots, entry)
+  let order = List.flatten([ others, promoted, main ])
+  let prefix =
+    match mode.changes with
+    | [] -> []
+    | [first, ...rest] ->
+      List.fold(rest, Review.modulePath(first.name), fun(path, c) ->
+        let parts = Review.modulePath(c.name)
+        List.take(path, LanguageTools.PackageManager.countMatchingPrefix(path, parts)))
+
+  let graph =
+    ReviewGraph
+      { items = items, children = children, roots = order, prefix = String.join(prefix, ".") }
+
+  // Mutually recursive functions may have no root. Visit any left over in draft order.
+  let (_, rows) =
+    List.fold(List.concat(order, all), ([], []), fun(acc, i) ->
+      reviewDependencyWalk(graph, [], i, acc))
+
+  List.reverse(rows)
+
+
+/// Ignore folds when advancing to the next unreviewed change or switching views.
+let reviewDependencyOrder(
+  mode: ReviewMode,
+  rows: List<ReviewDependencyRow>)
+  : List<(Int64 * ReviewChange)> =
+  rows
+  |> List.filterMap(fun r ->
+    match r.spot, List.getAt(mode.changes, r.at) with
+    | OnChange(i), Some(c) when reviewIncluded(mode.filter, c) -> Some((i, c))
+    | _ -> None)
+
+
+/// A shared change can appear under several callers. Use the row under the cursor.
+let reviewDependencyHere(mode: ReviewMode): Option<(ReviewDependencyRow * ReviewChange)> =
+  match mode.grouping with
+  | ByModule -> None
+  | ByDependency(rows) ->
+    let here = reviewCurrentSpot(mode)
+    List.findFirst(rows, fun r -> r.spot == here)
+    |> Option.andThen(fun row -> List.getAt(mode.changes, row.at) |> Option.map(fun c -> (row, c)))
+
+
+let reviewTestParent(mode: ReviewMode): Option<ReviewItemKey> =
+  match reviewDependencyHere(mode) with
+  | Some((row, c)) when c.kind == "test" -> List.head(row.parents)
+  | _ -> None
+
+
+let reviewChangedTestsToggled(state: State, mode: ReviewMode): State =
+  match reviewDependencyHere(mode), mode.filter with
+  | Some((row, c)), AllChanges ->
+    match row.parents with
+    | [owner, ..._rest] when c.kind == "test" ->
+      let expanded = List.remove(mode.expandedDependencyTests, owner)
+      let next = { mode with expandedDependencyTests = expanded }
+      reviewToSpot(state, next, ReviewSpot.OnChange(reviewIndexOrCurrent(mode, owner)))
+    | _ when !List.isEmpty(row.tests) ->
+      let expanded = toggleFold(mode.expandedDependencyTests, reviewItemKey(c))
+      withReview(state, { mode with expandedDependencyTests = expanded })
+    | _ -> state
+  | _ -> state
+
+
+let reviewDependencyRows(mode: ReviewMode): List<(ReviewDependencyRow * ReviewChange)> =
+  match mode.grouping with
+  | ByModule -> []
+  | ByDependency(rows) ->
+    rows
+    |> List.filterMap(fun row ->
+      match List.getAt(mode.changes, row.at) with
+      | None -> None
+      | Some(c) ->
+        // Tests can stay open when the user folds the code under the same change.
+        let (visible, parents) =
+          match row.parents with
+          | [owner, ...rest] when c.kind == "test" ->
+            (List.contains(mode.expandedDependencyTests, owner), rest)
+          | _ -> (true, row.parents)
+
+        if
+          visible
+          && reviewIncluded(mode.filter, c)
+          && !List.any(parents, fun p -> List.contains(mode.foldedDependencies, p))
+        then
+          Some((row, c))
+        else
+          None)
+
+
+let reviewDependencyParents(rows: List<ReviewDependencyRow>, at: Int64): List<ReviewItemKey> =
+  List.findFirst(rows, fun r -> r.spot == ReviewSpot.OnChange(at))
+  |> Option.map(fun r -> r.parents)
+  |> Option.withDefault([])
+
+
+/// When switching from a module heading, select its first change in dependency order.
+let reviewGroupingToggled(state: State, mode: ReviewMode): State =
+  let grouping =
+    match mode.grouping with
+    | ByModule -> ReviewGrouping.ByDependency(reviewDependencies(mode))
+    | ByDependency(_) -> ReviewGrouping.ByModule
+
+  let next = { mode with grouping = grouping, back = [], note = "" }
+  let spot =
+    match mode.other with
+    | Some(OnReference(_, key)) -> ReviewSpot.OnChange(reviewIndexOrCurrent(mode, key))
+    | Some(OnModule(path)) ->
+      let scope = List.map(reviewModuleChanges(mode, path), Tuple2.first)
+      let rows =
+        match grouping with
+        | ByModule -> []
+        | ByDependency(rows) -> rows
+
+      reviewDependencyOrder(next, rows)
+      |> List.findFirst(fun((i, _)) -> List.contains(scope, i))
+      |> Option.map(fun((i, _)) -> ReviewSpot.OnChange(i))
+      |> Option.withDefault(ReviewSpot.OnChange(mode.at))
+    | _ -> reviewCurrentSpot(mode)
+
+  reviewToSpot(state, next, spot)
+
+
+let reviewDependencyKey(state: State, mode: ReviewMode, key: Cli.Stdin.Key.Key): State =
+  let left = key == Cli.Stdin.Key.Key.LeftArrow
+  match reviewDependencyHere(mode) with
+  | None -> state
+  | Some((row, c)) when left && c.kind == "test" && !List.isEmpty(row.parents) ->
+    reviewChangedTestsToggled(state, mode)
+  | Some((row, c)) ->
+    let item = reviewItemKey(c)
+    let expanded = !List.contains(mode.foldedDependencies, item)
+    let tests = !List.isEmpty(row.tests) && mode.filter == ReviewFilter.AllChanges
+    let openTests = List.contains(mode.expandedDependencyTests, item)
+    if row.hasCode && treeArrowToggles(key, expanded) then
+      reviewGroupToggled(state, mode, item)
+    else if !row.hasCode && tests && treeArrowToggles(key, openTests) then
+      reviewChangedTestsToggled(state, mode)
+    else if left then
+      match List.head(row.parents) with
+      | None -> state
+      | Some(owner) ->
+        reviewToSpot(state, mode, ReviewSpot.OnChange(reviewIndexOrCurrent(mode, owner)))
+    else if row.hasCode && tests && openTests then
+      // Right enters the code branch even when its tests precede it in the list.
+      reviewStepped(state, mode, List.length(row.tests) + 1)
+    else
+      match row.spot with
+      | OnOther(_) -> reviewJump(state, mode, ReviewJump.Change(row.at))
+      | OnChange(_) -> reviewStepped(state, mode, 1)

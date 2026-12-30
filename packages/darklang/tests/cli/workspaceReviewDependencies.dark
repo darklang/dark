@@ -1,0 +1,755 @@
+/// Dependency order, shared references, test folds and automatic updates.
+module Darklang.Cli.Tests.Workspace
+
+test reviewGroupingFooterShowsDestination =
+  let size = Cli.Tui.Size { width = 132, height = 30 }
+  let stacked = { size with width = 80 }
+  let start =
+    reviewOpenWith(reviewModeOf([ reviewEditOf("Me.Shop.quote", []) ]))
+
+  let switched = reviewPressed(start, Cli.Stdin.Key.Key.G, Some("g"))
+  let back = clickText(switched, size, "g review by module", 12)
+  let clicked = clickText(back, stacked, "g review by dependency", 0)
+  let shows(
+    s: Cli.Workspace.State,
+    dims: Cli.Tui.Size,
+    current: String,
+    target: String)
+    : Bool =
+    let rows = plainRows(s, dims)
+    let footer =
+      List.last(rows)
+      |> Option.withDefault("")
+      |> String.trim
+
+    let gap = List.getAt(rows, 1) |> Option.withDefault("")
+    let title = List.getAt(rows, 2) |> Option.withDefault("")
+    let grouping = List.getAt(rows, 4) |> Option.withDefault("")
+    String.trim(String.first(gap, 20)) == ""
+    && String.startsWith(String.trim(title), "Uncommitted")
+    && String.startsWith(String.trim(grouping), "Review by " + current)
+    && String.startsWith(footer, "↑↓ pick · g review by " + target)
+
+  Test.all(
+    [ shows(start, size, "module", "dependency") |> Test.equal(true)
+      shows(switched, size, "dependency", "module") |> Test.equal(true)
+      shows(back, stacked, "module", "dependency") |> Test.equal(true)
+      shows(clicked, stacked, "dependency", "module") |> Test.equal(true) ])
+
+
+test reviewGroupingBandFillsTree =
+  let mode = reviewModeOf([ reviewEditOf("Me.Shop.quote", []) ])
+  let state = reviewOpenWith(mode)
+  let band(width: Int64): Bool =
+    let region =
+      Cli.Workspace.screenRegion(Cli.Tui.Size { width = width, height = 24 })
+
+    let cols = Cli.Workspace.reviewListCols(state, region)
+    Cli.Workspace.renderReview(state, mode, region)
+    |> List.any(fun span ->
+      span.row == 4
+      && span.col == 0
+      && span.width == cols
+      && String.startsWith(span.text, Cli.Workspace.reviewBand)
+      && String.trim(Cli.Tui.Text.stripSgr(span.text)) == "Review by module")
+
+  let empty = reviewOpenWith(reviewModeOf([]))
+  let rows = plainRows(empty, Cli.Tui.Size { width = 132, height = 24 })
+  Test.all(
+    [ band(132) |> Test.equal(true)
+
+      band(80) |> Test.equal(true)
+
+      List.any(rows, fun row -> String.contains(row, "Review by"))
+      |> Test.equal(false) ])
+
+
+/// Shared changes have one mark. Following a link reveals its target and Esc restores the fold.
+test reviewDependencyNavigation =
+  let fee = reviewEditOf("Me.Shop.Price.fee", [])
+  let quote = { reviewEditOf("Me.Shop.quote", []) with uses = [ fee.name ] }
+  let total = { reviewEditOf("Me.Shop.total", []) with uses = [ fee.name ] }
+  let mode =
+    { reviewModeOf([ fee, quote, total ]) with
+        other = Some(Cli.Workspace.ReviewOther.OnModule([ "Me", "Shop" ])) }
+
+  let group(s: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(s, Cli.Stdin.Key.Key.G, Some("g"))
+
+  let left = Cli.Stdin.Key.Key.LeftArrow
+  let down = Cli.Stdin.Key.Key.DownArrow
+  let enter = Cli.Stdin.Key.Key.Enter
+  let opened = group(reviewOpenWith(mode))
+  let folded = reviewKey(opened, left)
+  let link = reviewKey(reviewKey(folded, down), down)
+  let target = reviewKey(link, enter)
+  let size = Cli.Tui.Size { width = 132, height = 30 }
+  let clicked = clickText(folded, size, "↗ ƒ Price.fee", 0)
+  let back = reviewKey(target, Cli.Stdin.Key.Key.Escape)
+  let marked = reviewKey(folded, enter)
+  let moduleView = group(marked)
+  let refreshed =
+    Cli.Workspace.reviewSelectionKept(
+      link,
+      currentReview(link),
+      reviewModeOf([ total, { quote with uses = [] }, fee ]))
+
+  Test.all(
+    [ (currentReview(opened)).at |> Test.equal(1)
+
+      visibleChanges(opened) |> Test.equal([ 1, 0, 2 ])
+
+      visibleChanges(folded) |> Test.equal([ 1, 2 ])
+
+      (currentReview(reviewKey(link, left))).at |> Test.equal(2)
+
+      (currentReview(target)).at |> Test.equal(0)
+
+      (currentReview(clicked)).at |> Test.equal(0)
+
+      (currentReview(clicked)).other |> Test.equal(None)
+
+      visibleChanges(target) |> Test.equal([ 1, 0, 2 ])
+
+      (currentReview(back)).other |> Test.equal((currentReview(link)).other)
+
+      visibleChanges(back) |> Test.equal([ 1, 2 ])
+
+      (currentReview(marked)).at |> Test.equal(0)
+
+      (currentReview(moduleView)).grouping
+      |> Test.equal(Cli.Workspace.ReviewGrouping.ByModule)
+
+      (currentReview(moduleView)).at |> Test.equal(0)
+
+      Cli.Workspace.reviewPicks(moduleView, currentReview(moduleView))
+      |> Test.equal([ quote.name ])
+
+      (currentReview(group(moduleView))).at |> Test.equal(0)
+
+      refreshed.other |> Test.equal(None)
+
+      refreshed.at |> Test.equal(0)
+
+      Cli.Workspace.reviewVisible(refreshed)
+      |> List.map(Tuple2.first)
+      |> Test.equal([ 0, 2, 1 ]) ])
+
+
+/// The tree and the detail pane distinguish callers from the code they use.
+test reviewDependencyExplainsGrouping =
+  let rate = reviewEditOf("Me.Shop.Price.rate", [])
+  let fee = { reviewEditOf("Me.Shop.Price.fee", []) with uses = [ rate.name ] }
+  let quote =
+    { reviewEditOf("Me.Shop.quote", [ "Me.Shop.Tests.cost" ]) with
+        uses = [ fee.name ] }
+
+  let total = { reviewEditOf("Me.Shop.total", []) with uses = [ rate.name ] }
+  let mode = reviewModeOf([ quote, fee, rate, total ])
+  let start = reviewOpenWith(mode)
+  let opened = reviewPressed(start, Cli.Stdin.Key.Key.G, Some("g"))
+  let down(s: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(s, Cli.Stdin.Key.Key.DownArrow, None)
+
+  let detail(s: Cli.Workspace.State): String =
+    let m = s.workspace.review |> Option.withDefault(mode)
+    let page = Cli.Workspace.reviewPane(s, m)
+    List.concat(page.pinnedRows, List.map(page.lines, fun l -> l.text))
+    |> String.join("\n")
+    |> Cli.Tui.Text.stripSgr
+
+  let shown(width: Int64): String =
+    plainRows(opened, Cli.Tui.Size { width = width, height = 28 })
+    |> String.join("\n")
+
+  let child = down(opened)
+  let leaf = down(child)
+  let link = down(down(leaf))
+  Test.all(
+    [ String.contains(shown(132), "Each item lists the code it uses.")
+      |> Test.equal(true)
+
+      String.contains(shown(80), "↗ Shared change · ⏎ jump") |> Test.equal(true)
+
+      String.contains(shown(132), "T run 1 affected test") |> Test.equal(true)
+
+      String.contains(detail(start), "Uses      Me.Shop.Price.fee ↗")
+      |> Test.equal(true)
+
+      String.contains(detail(opened), "Uses      Price.fee ↗")
+      |> Test.equal(true)
+
+      String.contains(detail(child), "Used by   quote ↗") |> Test.equal(true)
+
+      String.contains(detail(leaf), "quote › Price.fee › Price.rate")
+      |> Test.equal(true)
+
+      String.contains(detail(link), "total › Price.rate") |> Test.equal(true)
+
+      String.contains(
+        detail(link),
+        "↗ Shared change  ·  ⏎ jump to quote › Price.fee › Price.rate")
+      |> Test.equal(true) ])
+
+
+test reviewDependencyTestsThroughHelpers =
+  let price = reviewEditOf("Me.Shop.price", [])
+  let helper =
+    { ReviewWalk.item("Me.Shop.Desk.order", "order", [], "low") with
+        change = "followed"
+        follows = [ price.name ] }
+
+  let check =
+    { reviewEditOf("Me.Shop.Tests.cost", []) with
+        kind = "test"
+        uses = [ helper.name ] }
+
+  let mode =
+    { reviewModeOf([ check, price ]) with followed = [ helper ], at = 1 }
+
+  let opened =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.G, Some("g"))
+
+  let right = Cli.Stdin.Key.Key.RightArrow
+  let expanded = reviewPressed(opened, right, None)
+  let picked = reviewPressed(expanded, right, None)
+  let hidden = reviewPressed(picked, Cli.Stdin.Key.Key.F, Some("f"))
+  let filtered = hidden.workspace.review |> Option.withDefault(mode)
+  let marked = Cli.Workspace.reviewAllMarked(hidden, filtered)
+  Test.all(
+    [ picked.workspace.review
+      |> Option.map(fun m -> m.at)
+      |> Test.equal(Some(0))
+
+      (Cli.Workspace.reviewPane(
+         picked,
+         Option.withDefault(picked.workspace.review, mode))).lines
+      |> List.any(fun l ->
+        String.contains(
+          Cli.Tui.Text.stripSgr(l.text),
+          "Covers  price via Me.Shop.Desk.order"))
+      |> Test.equal(true)
+
+      filtered.at |> Test.equal(1)
+
+      Cli.Workspace.reviewVisible(filtered)
+      |> List.map(Tuple2.first)
+      |> Test.equal([ 1 ])
+
+      Cli.Workspace.reviewPicks(marked, filtered) |> Test.equal([ price.name ])
+
+      Cli.Workspace.reviewDependencies(mode)
+      |> List.map(fun r -> r.label)
+      |> Test.equal([ "price", "cost" ]) ])
+
+
+test reviewDependencyTestGroups =
+  let fee = reviewEditOf("Me.Shop.fee", [])
+  let price = { reviewEditOf("Me.Shop.price", []) with uses = [ fee.name ] }
+  let check(name: String): Cli.Workspace.ReviewChange =
+    { reviewEditOf("Me.Shop.Tests." + name, []) with
+        kind = "test"
+        uses = [ price.name ] }
+
+  let mode = reviewModeOf([ price, fee, check("discount"), check("tax") ])
+  let size = Cli.Tui.Size { width = 132, height = 26 }
+  let opened =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.G, Some("g"))
+
+  let down = Cli.Stdin.Key.Key.DownArrow
+  let enter = Cli.Stdin.Key.Key.Enter
+  let left = Cli.Stdin.Key.Key.LeftArrow
+  let toggle(s: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(s, Cli.Stdin.Key.Key.X, Some("x"))
+
+  let expanded = toggle(opened)
+  let picked = reviewKey(expanded, down)
+  let returned = reviewKey(picked, left)
+  let folded = toggle(picked)
+  let clicked = clickText(opened, size, "2 tests ▸", 1)
+  let closed = clickText(picked, size, "2 tests ▾", 8)
+  let codeFolded = reviewKey(expanded, left)
+  let testAlone = reviewKey(codeFolded, down)
+  let footer = Cli.Workspace.reviewHints(expanded, 160) |> Cli.Tui.Text.stripSgr
+  let advanced = reviewKey(opened, enter)
+  let hidden = reviewPressed(expanded, Cli.Stdin.Key.Key.F, Some("f"))
+  let tree = String.join(plainRows(opened, size), "\n")
+  Test.all(
+    [ visibleChanges(opened) |> Test.equal([ 0, 1 ])
+
+      String.contains(tree, "○ ~ ƒ fee") |> Test.equal(true)
+
+      List.any(plainRows(opened, size), fun line ->
+        String.contains(line, "ƒ price") && String.contains(line, "2 tests ▸"))
+      |> Test.equal(true)
+
+      visibleChanges(expanded) |> Test.equal([ 0, 2, 3, 1 ])
+
+      (currentReview(reviewKey(expanded, Cli.Stdin.Key.Key.RightArrow))).at
+      |> Test.equal(1)
+
+      visibleChanges(clicked) |> Test.equal(visibleChanges(expanded))
+
+      (currentReview(picked)).at |> Test.equal(2)
+
+      (currentReview(returned)).at |> Test.equal(0)
+
+      visibleChanges(returned) |> Test.equal(visibleChanges(opened))
+
+      visibleChanges(closed) |> Test.equal(visibleChanges(opened))
+
+      visibleChanges(clickText(picked, size, "┆", 0))
+      |> Test.equal(visibleChanges(opened))
+
+      (currentReview(folded)).at |> Test.equal(0)
+
+      visibleChanges(testAlone) |> Test.equal([ 0, 2, 3 ])
+
+      visibleChanges(toggle(testAlone)) |> Test.equal([ 0 ])
+
+      String.contains(footer, "← fold code") |> Test.equal(true)
+
+      String.contains(footer, "x hide tests") |> Test.equal(true)
+
+      Cli.Workspace.reviewListRows(picked, currentReview(picked), 44)
+      |> List.any(fun((text, _)) ->
+        String.contains(text, Cli.Workspace.reviewPickShade)
+        && String.contains(text, Cli.UI.Colors.purple + "┆"))
+      |> Test.equal(true)
+
+      visibleChanges(folded) |> Test.equal(visibleChanges(opened))
+
+      (currentReview(advanced)).at |> Test.equal(2)
+
+      visibleChanges(advanced) |> Test.equal(visibleChanges(expanded))
+
+      (currentReview(hidden)).other |> Test.equal(None)
+
+      (currentReview(hidden)).at |> Test.equal(0)
+
+      String.contains(String.join(plainRows(hidden, size), "\n"), "2 tests ▸")
+      |> Test.equal(false) ])
+
+
+test reviewDependencyDetailLinks =
+  let tax = reviewEditOf("Me.Shop.tax", [])
+  let fee = { reviewEditOf("Me.Shop.fee", []) with uses = [ tax.name ] }
+  let quote =
+    { reviewEditOf("Me.Shop.quote", [ "Me.Shop.Tests.total" ]) with
+        uses = [ fee.name ] }
+
+  let mode = reviewModeOf([ quote, fee, tax ])
+  let start =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.G, Some("g"))
+
+  let size = Cli.Tui.Size { width = 132, height = 34 }
+  let tab = Cli.Stdin.Key.Key.Tab
+  let down = Cli.Stdin.Key.Key.DownArrow
+  let enter = Cli.Stdin.Key.Key.Enter
+  let esc = Cli.Stdin.Key.Key.Escape
+  let feeByKey = reviewKey(reviewKey(start, tab), enter)
+  let taxByKey = reviewKey(reviewKey(reviewKey(feeByKey, tab), down), enter)
+  let byMouse = clickText(start, size, "fee ↗", 3)
+  let marked = clickText(byMouse, size, "○ ~ ƒ fee", 0)
+  let cleared = clickText(marked, size, "✓ ~ ƒ fee", 0)
+  let back = clickText(marked, size, "← Back", 3)
+  let tests = reviewKey(reviewKey(reviewKey(start, tab), down), enter)
+  let clickedTests = clickText(start, size, "1 affected test ·", 2)
+  let run = reviewKey(reviewKey(reviewKey(start, tab), down), down)
+  let clickedRun = clickText(start, size, "t Run", 1)
+  let stacked = clickText(start, { size with width = 80 }, "fee ↗", 3)
+  Test.all(
+    [ (currentReview(feeByKey)).at |> Test.equal(1)
+
+      (currentReview(byMouse)).at |> Test.equal(1)
+
+      (currentReview(taxByKey)).at |> Test.equal(2)
+
+      String.contains(
+        String.join(plainRows(taxByKey, size), "\n"),
+        "quote › fee › tax")
+      |> Test.equal(true)
+
+      (currentReview(reviewKey(taxByKey, esc))).at |> Test.equal(1)
+
+      (currentReview(reviewKey(reviewKey(taxByKey, esc), esc))).at
+      |> Test.equal(0)
+
+      (currentReview(back)).at |> Test.equal(0)
+
+      Cli.Workspace.reviewIsReviewed(back, fee) |> Test.equal(true)
+
+      Cli.Workspace.reviewIsReviewed(cleared, fee) |> Test.equal(false)
+
+      (currentReview(cleared)).at |> Test.equal(1)
+
+      String.contains(
+        Cli.Tui.Text.stripSgr(Cli.Workspace.reviewHints(marked, 80)),
+        "space mark unreviewed")
+      |> Test.equal(true)
+
+      (currentReview(tests)).moduleView
+      |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+
+      (currentReview(clickedTests)).moduleView
+      |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+
+      (currentReview(clickedTests)).testResults |> Test.equal(Dict.empty)
+
+      (currentReview(stacked)).at |> Test.equal(1)
+
+      Cli.Workspace.reviewCurrentJump(run, currentReview(run))
+      |> Test.equal(Some(Cli.Workspace.ReviewJump.RunTests(quote.tests)))
+
+      (currentReview(clickedRun)).note |> Test.equal("No live tests to run.")
+
+      (currentReview(reviewKey(tests, esc))).moduleView
+      |> Test.equal(Cli.Workspace.ReviewModuleView.Summary) ])
+
+
+test reviewSharedLinkInspectsTarget =
+  let testName = "Me.Shop.Tests.total"
+  let fee = reviewEditOf("Me.Shop.fee", [ testName ])
+  let quote =
+    { reviewEditOf("Me.Shop.quote", [ testName ]) with uses = [ fee.name ] }
+
+  let total =
+    { reviewEditOf("Me.Shop.total", [ testName ]) with uses = [ fee.name ] }
+
+  let mode = reviewModeOf([ quote, fee, total ])
+  let start =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.G, Some("g"))
+
+  let down = Cli.Stdin.Key.Key.DownArrow
+  let link = reviewKey(reviewKey(reviewKey(start, down), down), down)
+  let inspected =
+    Cli.Workspace.reviewInspectCase(link, currentReview(link), testName, None)
+
+  let related =
+    match (currentReview(inspected)).failureView with
+    | Inspect(item) -> List.getAt(item.related, item.codeAt)
+    | _ -> None
+
+  related |> Test.equal(Some(fee.name))
+
+
+test reviewBackSkipsDiscardedChanges =
+  let fee = reviewEditOf("Me.Shop.fee", [])
+  let quote = { reviewEditOf("Me.Shop.quote", []) with uses = [ fee.name ] }
+  let mode = reviewModeOf([ quote, fee ])
+  let start =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.G, Some("g"))
+
+  let opened =
+    reviewKey(reviewKey(start, Cli.Stdin.Key.Key.Tab), Cli.Stdin.Key.Key.Enter)
+
+  let refreshed =
+    Cli.Workspace.reviewSelectionKept(
+      opened,
+      currentReview(opened),
+      reviewModeOf([ fee ]))
+
+  Test.all(
+    [ refreshed.at |> Test.equal(0)
+
+      refreshed.back |> Test.equal([])
+
+      (Cli.Workspace.reviewPane(opened, refreshed)).pinnedRows
+      |> List.any(fun row ->
+        String.contains(Cli.Tui.Text.stripSgr(row), "fee › fee"))
+      |> Test.equal(false) ])
+
+
+/// Changed tests link to their diffs. The full list of affected cases opens separately.
+test reviewDependencyChangePage =
+  let name = "Me.Shop.Tests.discount"
+  let item =
+    { reviewEditOf("Me.Shop.Groups.price", [ name, "Me.Shop.Tests.total" ]) with
+        isNew = true
+        change = "new"
+        risk = "medium"
+        reasons = [ "2 callers" ]
+        diff = [ "reviewer note", "", "let price = 1" ]
+        diffText = "+let price = 1"
+        folded = [ "Me.Shop.checkout" ] }
+
+  let check =
+    { reviewEditOf(name, [ name ]) with kind = "test", uses = [ item.name ] }
+
+  let pass =
+    Packages.Test.TestJson
+      { name = name, status = "passed", messages = [], cached = false }
+
+  let mode =
+    Cli.Workspace.reviewResults(
+      reviewModeOf([ item, check ]),
+      Dict.singleton(name, [ pass ]))
+
+  let start =
+    reviewPressed(reviewOpenWith(mode), Cli.Stdin.Key.Key.G, Some("g"))
+
+  let size = Cli.Tui.Size { width = 132, height = 36 }
+  let rows = plainRows(start, size)
+  let text = String.join(rows, "\n")
+  let targets(cols: Int64): List<Cli.Workspace.ReviewJump> =
+    let (_, picks) =
+      Cli.Workspace.reviewDetailAt(start, currentReview(start), cols)
+
+    List.map(picks, fun p -> p.jump)
+
+  let picked = clickText(start, size, "✓  discount", 3)
+  let back = reviewPressed(picked, Cli.Stdin.Key.Key.Escape, None)
+  Test.all(
+    [ String.contains(text, "Mark reviewed") |> Test.equal(false)
+
+      List.any(rows, fun line ->
+        String.endsWith(String.trim(line), "Groups.price"))
+      |> Test.equal(true)
+
+      String.contains(text, "new  function") |> Test.equal(true)
+
+      String.contains(text, "medium:  2 callers") |> Test.equal(true)
+
+      String.contains(text, "reviewer note") |> Test.equal(true)
+
+      String.contains(text, "1 + let price = 1") |> Test.equal(true)
+
+      String.contains(text, "Me.Shop.checkout") |> Test.equal(true)
+
+      String.contains(text, "nothing uses it yet") |> Test.equal(true)
+
+      String.contains(text, "Changed tests  1 passed") |> Test.equal(true)
+
+      targets(42) |> Test.equal(targets(120))
+
+      targets(120)
+      |> Test.equal(
+        [ Cli.Workspace.ReviewJump.RunTests([ name ])
+          Cli.Workspace.ReviewJump.Change(1)
+          Cli.Workspace.ReviewJump.AffectedTests(item.tests)
+          Cli.Workspace.ReviewJump.RunTests(item.tests) ])
+
+      String.contains(text, "1 test not run") |> Test.equal(true)
+
+      picked.workspace.review
+      |> Option.map(fun m -> m.at)
+      |> Test.equal(Some(1))
+
+      back.workspace.review
+      |> Option.map(fun m -> m.at)
+      |> Test.equal(Some(0)) ])
+
+
+test reviewDependencyCyclesAndEntryPoints =
+  let a = { reviewEditOf("Me.Shop.a", []) with uses = [ "Me.Shop.b" ] }
+  let b = { reviewEditOf("Me.Shop.b", []) with uses = [ a.name ] }
+  let fee = reviewEditOf("Me.Shop.fee", [])
+  let quote = { reviewEditOf("Me.Shop.quote", []) with uses = [ fee.name ] }
+  let main = { reviewEditOf("Me.Shop.main", []) with uses = [ quote.name ] }
+  let mode = reviewModeOf([ main, fee, a, b, quote ])
+  let rows = Cli.Workspace.reviewDependencies(mode)
+  let view =
+    { mode with grouping = Cli.Workspace.ReviewGrouping.ByDependency(rows) }
+
+  let tree =
+    Cli.Workspace.reviewListRows(reviewOpenWith(view), view, 60)
+    |> List.map(fun((line, _)) -> Cli.Tui.Text.stripSgr(line))
+    |> String.join("\n")
+
+  let same = { fee with kind = "type" }
+  let ambiguous =
+    Cli.Workspace.reviewDependencies(reviewModeOf([ fee, same, quote ]))
+
+  Test.all(
+    [ String.contains(tree, "↩ ƒ a · recursive") |> Test.equal(true)
+
+      String.contains(tree, "↗ ƒ quote") |> Test.equal(true)
+
+      List.map(rows, fun r -> r.at) |> Test.equal([ 4, 1, 0, 4, 2, 3, 2 ])
+
+      List.last(rows)
+      |> Option.map(fun r -> r.spot)
+      |> Test.equal(
+        Some(
+          Cli.Workspace.ReviewSpot.OnOther(
+            Cli.Workspace.ReviewOther.OnReference(
+              (b.name, b.kind),
+              (a.name, a.kind)))))
+
+      Cli.Workspace.reviewVisible(view)
+      |> List.map(Tuple2.first)
+      |> Test.equal([ 4, 1, 0, 2, 3 ])
+
+      List.map(ambiguous, fun r -> r.parents) |> Test.equal([ [], [], [] ]) ])
+
+
+test reviewFollowedTree =
+  let quote = reviewEditOf("Me.Shop.quote", [])
+  let render = reviewEditOf("Me.Shop.render", [])
+  let fn =
+    { ReviewWalk.item("Me.Shop.Desk.order", "order", [], "low") with
+        change = "followed"
+        follows = [ quote.name, render.name ] }
+
+  let check = { fn with name = "Me.Shop.Tests.total", kind = "test" }
+  let mode =
+    { reviewModeOf(
+        [ { quote with folded = [ fn.name, check.name ] }, render ]) with
+        followed = [ fn, check ] }
+
+  let lines(s: Cli.Workspace.State): List<String> =
+    Cli.Workspace.reviewListRows(s, currentReview(s), 60)
+    |> List.map(fun((l, _)) -> String.trim(Cli.Tui.Text.stripSgr(l)))
+
+  let enter = Cli.Stdin.Key.Key.Enter
+  let down = Cli.Stdin.Key.Key.DownArrow
+  let left = Cli.Stdin.Key.Key.LeftArrow
+  let right = Cli.Stdin.Key.Key.RightArrow
+  let start = reviewOpenWith(mode)
+  let closed = reviewKey(reviewKey(start, down), down)
+  let opened = reviewKey(closed, enter)
+  let clicked =
+    clickText(start, Cli.Tui.Size { width = 130, height = 36 }, "▸ Followed", 0)
+
+  let root = reviewKey(opened, right)
+  let folded = reviewKey(root, left)
+  let heading = reviewKey(folded, left)
+  let desk = reviewKey(root, right)
+  let item = reviewKey(desk, right)
+  let causes =
+    (Cli.Workspace.reviewPane(item, currentReview(item))).lines
+    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l.text))
+    |> String.join("\n")
+
+  let jump =
+    reviewKey(reviewKey(reviewKey(item, Cli.Stdin.Key.Key.Tab), down), enter)
+
+  let marked = Cli.Workspace.reviewAllMarked(opened, currentReview(opened))
+  let filter = Cli.Workspace.reviewFilterToggled(opened, currentReview(opened))
+  let refreshed =
+    Cli.Workspace.reviewSelectionKept(folded, currentReview(folded), mode)
+
+  Test.all(
+    [ List.contains(lines(start), "▸ Followed · 2") |> Test.equal(true)
+
+      List.length(Cli.Workspace.reviewFollowedTree(mode)) |> Test.equal(1)
+
+      (currentReview(closed)).other
+      |> Test.equal(Some(Cli.Workspace.ReviewOther.OnFollowedModule([])))
+
+      (currentReview(clicked)).foldedFollowed |> Test.equal([])
+
+      (currentReview(opened)).foldedFollowed |> Test.equal([])
+
+      List.contains(lines(opened), "↳ ƒ order") |> Test.equal(true)
+
+      List.contains(lines(opened), "↳ ⊢ total") |> Test.equal(true)
+
+      (currentReview(folded)).foldedModules |> Test.equal([])
+
+      refreshed.foldedFollowed |> Test.equal([ [ "Me", "Shop" ] ])
+
+      (currentReview(heading)).other
+      |> Test.equal((currentReview(closed)).other)
+
+      (currentReview(reviewKey(heading, left))).foldedFollowed
+      |> Test.equal([ [], [ "Me", "Shop" ] ])
+
+      (currentReview(reviewKey(reviewKey(heading, left), right))).foldedFollowed
+      |> Test.equal([ [ "Me", "Shop" ] ])
+
+      (currentReview(item)).other
+      |> Test.equal(
+        Some(Cli.Workspace.ReviewOther.OnFollowed((fn.name, fn.kind))))
+
+      (currentReview(reviewKey(item, left))).other
+      |> Test.equal((currentReview(desk)).other)
+
+      String.contains(causes, quote.name) |> Test.equal(true)
+
+      String.contains(causes, render.name) |> Test.equal(true)
+
+      (currentReview(jump)).at |> Test.equal(1)
+
+      (currentReview(jump)).other |> Test.equal(None)
+
+      jump.workspace.reviewed |> Test.equal([])
+
+      List.length(marked.workspace.reviewed) |> Test.equal(2)
+
+      Cli.Workspace.reviewAllDone(marked, currentReview(marked))
+      |> Test.equal(true)
+
+      List.contains(lines(filter), "▾ Followed · 1") |> Test.equal(true)
+
+      List.contains(lines(filter), "↳ ⊢ total") |> Test.equal(false) ])
+
+
+test reviewFollowedLinkRestoresFolds =
+  let price = reviewEditOf("Me.Shop.price", [])
+  let helper =
+    { ReviewWalk.item("Me.Shop.Desk.order", "order", [], "low") with
+        change = "followed"
+        follows = [ price.name ] }
+
+  let other = { helper with name = "Me.Shop.Batch.run" }
+  let batch = [ "Me", "Shop", "Batch" ]
+  let mode =
+    { reviewModeOf([ { price with usedBy = [ helper.name ] } ]) with
+        followed = [ helper, other ]
+        foldedFollowed = [ [], [ "Me", "Shop", "Desk" ], batch ] }
+
+  let picked = reviewKey(reviewOpenWith(mode), Cli.Stdin.Key.Key.Tab)
+  let opened = reviewKey(picked, Cli.Stdin.Key.Key.Enter)
+  let back = reviewKey(opened, Cli.Stdin.Key.Key.Escape)
+  Test.all(
+    [ (currentReview(opened)).other
+      |> Test.equal(
+        Some(Cli.Workspace.ReviewOther.OnFollowed((helper.name, helper.kind))))
+
+      (currentReview(opened)).foldedFollowed |> Test.equal([ batch ])
+
+      (currentReview(back)).foldedFollowed |> Test.equal(mode.foldedFollowed) ])
+
+
+test reviewHidesFilteredFollowedSelection =
+  let quote = reviewEditOf("Me.Shop.quote", [])
+  let check =
+    { ReviewWalk.item("Me.Shop.Tests.price", "price", [], "low") with
+        kind = "test"
+        change = "followed"
+        follows = [ quote.name ] }
+
+  let mode =
+    { reviewModeOf([ quote ]) with
+        followed = [ check ]
+        foldedFollowed = []
+        other =
+          Some(Cli.Workspace.ReviewOther.OnFollowed((check.name, check.kind))) }
+
+  let state = reviewOpenWith(mode)
+  let filtered = Cli.Workspace.reviewFilterToggled(state, mode)
+  let next = filtered.workspace.review |> Option.withDefault(mode)
+  let removed =
+    Cli.Workspace.reviewSelectionKept(state, mode, reviewModeOf([ quote ]))
+
+  Test.all(
+    [ Cli.Workspace.reviewFollowedTree(next) |> Test.equal([])
+      next.other |> Test.equal(None)
+      removed.other |> Test.equal(None)
+      removed.otherLines |> Test.equal([]) ])
+
+
+/// The review record names causes without a kind. Keep ambiguous names visible as text.
+test reviewFollowedAmbiguousCause =
+  let fn = reviewEditOf("Me.Shop.price", [])
+  let mode = reviewModeOf([ fn, { fn with kind = "type" } ])
+  let followed =
+    { ReviewWalk.item("Me.Shop.order", "order", [], "low") with
+        change = "followed"
+        follows = [ fn.name ] }
+
+  let rows = Cli.Workspace.reviewFollowedCauses(mode, [ followed ])
+  List.map(rows, fun((label, jump)) ->
+    (String.trim(Cli.Tui.Text.stripSgr(label)), jump))
+  |> Test.equal([ (fn.name, None) ])

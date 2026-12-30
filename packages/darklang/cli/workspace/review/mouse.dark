@@ -1,0 +1,141 @@
+/// Mouse selection and scrolling in review.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Match the grouping shortcut only if it fits in the rendered footer.
+let onReviewGroupingHint(
+  state: State,
+  mode: ReviewMode,
+  region: Cli.UI.Layout.Region,
+  ev: Cli.Stdin.Mouse.Event)
+  : Bool =
+  let footer = { region with top = region.top + region.rows, rows = 1 }
+  let hint = Frame.formatHints([ reviewGroupingHint(mode) ])
+  List.any(renderFooter(state, footer), fun span ->
+    match String.split(span.text, hint) with
+    | [before, _] ->
+      let start = span.col + Cli.Tui.Text.styledWidth(before)
+      ev.column >= start && ev.column < start + Cli.Tui.Text.styledWidth(hint)
+    | _ -> false)
+
+
+/// The row is already selected. Handle clicks on controls and shared links here.
+let reviewRowClicked(
+  state: State,
+  mode: ReviewMode,
+  arrowEnd: Int64,
+  columns: Option<ReviewChangeColumns>,
+  column: Int64,
+  cols: Int64)
+  : State =
+  match mode.other, columns, List.getAt(mode.changes, mode.at) with
+  | None, Some(hit), Some(c) when hit.mark == Some(column) -> reviewMarkToggled(state, c)
+  | None, Some(hit), _ when column >= hit.testsStart && column < hit.testsEnd ->
+    reviewChangedTestsToggled(state, mode)
+  | None, Some(hit), Some(c) when column >= hit.resultStart && column < cols - 1 ->
+    match List.findFirstIndex(reviewFailures(mode), fun((name, _)) ->
+            List.contains(c.tests, name)) with
+    | Some(i) -> reviewInspect(state, mode, i)
+    | None -> state
+  | _, _, _ when column < arrowEnd && Option.isSome(reviewTestParent(mode)) ->
+    if column == arrowEnd - 1 then reviewChangedTestsToggled(state, mode) else state
+  | (Some(OnModule(path)), _, _) | (Some(OnFollowedModule(path)), _, _) when column < arrowEnd ->
+    reviewModuleToggled(state, mode, path)
+  | None, _, Some(c) when column < arrowEnd -> reviewGroupToggled(state, mode, reviewItemKey(c))
+  | Some(OnReference(_, _)), _, _ -> reviewDependencyKey(state, mode, Cli.Stdin.Key.Key.Enter)
+  | _ -> state
+
+
+/// Select the row under a click or scroll the details under the pointer.
+let handleReviewMouse(
+  state: State,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  region: Cli.UI.Layout.Region)
+  : Option<Step> =
+  match state.workspace.review with
+  | None -> None
+  | Some(mode) ->
+    let window = reviewWindow(state, mode, region)
+    let listCols = window.listCols
+    let detail = window.detail
+    let scrolled(by: Int64): Option<Step> = Some(Step.Continue(reviewScrolled(state, mode, by)))
+    match cellIn(region, ev), mode.failureView, cellIn(detail, ev) with
+    | _, _, _ when Option.isSome(state.workspace.edit) -> Some(Step.Continue(state))
+    | None, Closed, _
+      when ev.button == Cli.Stdin.Mouse.Button.Left
+           && ev.row + 1 == region.top + region.rows
+           && onReviewGroupingHint(state, mode, region, ev) ->
+      Some(Step.Continue(reviewGroupingToggled(state, mode)))
+    | Some((0, column)), Closed, _ when ev.button == Cli.Stdin.Mouse.Button.Left ->
+      if column < listCols && Tuple2.second(window.pinned) == ReviewRowTarget.Summary then
+        Some(Step.Continue(reviewFailuresToggled(state, mode)))
+      else
+        Some(Step.Continue(state))
+    | _, Report(at), Some((row, _)) when ev.button == Cli.Stdin.Mouse.Button.Left ->
+      match List.getAt(reviewReportRows(mode, at, detail.rows), row) with
+      | Some((_, Some(i))) -> Some(Step.Continue(reviewInspect(state, mode, i)))
+      | _ -> Some(Step.Continue(state))
+    | _, Report(_), _ when ev.button == Cli.Stdin.Mouse.Button.WheelDown ->
+      Some(Step.Continue(reviewFailureKey(state, mode, Cli.Stdin.Key.Key.DownArrow, None)))
+    | _, Report(_), _ when ev.button == Cli.Stdin.Mouse.Button.WheelUp ->
+      Some(Step.Continue(reviewFailureKey(state, mode, Cli.Stdin.Key.Key.UpArrow, None)))
+    | _, _, Some(_)
+      when ev.button == Cli.Stdin.Mouse.Button.Left && Option.isSome(commitShowing(state)) ->
+      commitShowing(state)
+      |> Option.map(fun view -> Step.Continue(commitPaneClick(state, view, detail, ev)))
+    | _, Closed, Some((line, col)) when ev.button == Cli.Stdin.Mouse.Button.Left ->
+      let (page, picks) = reviewDetailAt(state, mode, detail.cols)
+      let body = panePageBody(page, detail)
+      match cellIn(body, ev), mode.confirming, mode.find, mode.message with
+      | None, Nothing, None, None
+        when page.kind == "change"
+             && !List.isEmpty(page.pinnedRows)
+             && !List.isEmpty(mode.back)
+             && line == (paneBody(detail)).top - detail.top ->
+        let finish = panelLineWidth(detail.cols)
+        let start = finish - Cli.Tui.Text.styledWidth(reviewBackLabel)
+        if col >= start && col < finish then
+          Some(Step.Continue(reviewBack(state, mode)))
+        else
+          Some(Step.Continue(state))
+      | Some((row, column)), Nothing, None, None ->
+        let picked =
+          paneRowAt(page, body, row)
+          |> Option.andThen(fun((i, _, _, _)) ->
+            List.findFirst(picks, fun p -> p.line == i && column >= p.left && column < p.right))
+
+        match picked with
+        | Some(p) ->
+          let at = List.findFirstIndex(picks, fun target -> target == p)
+          Some(Step.Continue(reviewJump(state, { mode with detailPick = at }, p.jump)))
+        | None -> Some(Step.Continue(state))
+      | _ -> Some(Step.Continue(state))
+    | Some((row, column)), _, _ ->
+      match ev.button with
+      | Left when column < listCols && row >= reviewBodyRow ->
+        match List.getAt(window.rows, row - reviewBodyRow) with
+        | Some((_, Summary)) ->
+          if
+            Dict.isEmpty(mode.testResults)
+            && Option.isNone(mode.message)
+            && mode.confirming == ReviewAsk.Nothing
+          then
+            Some(Step.Continue(reviewTestsRun(state, mode, reviewTestNames(mode))))
+          else
+            Some(Step.Continue(reviewFailuresToggled(state, mode)))
+        | Some((_, Item(spot, arrowEnd, columns))) ->
+          let picked = reviewToSpot(state, mode, spot)
+          let next =
+            match picked.workspace.review with
+            | Some(m) when Option.isNone(mode.message) && mode.confirming == ReviewAsk.Nothing ->
+              reviewRowClicked(picked, m, arrowEnd, columns, column, listCols)
+            | _ -> picked
+
+          Some(Step.Continue(next))
+        | _ -> Some(Step.Continue(state))
+      | WheelDown -> scrolled(notches * wheelRows)
+      | WheelUp -> scrolled(0 - notches * wheelRows)
+      | _ -> Some(Step.Continue(state))
+    | _ -> Some(Step.Continue(state))

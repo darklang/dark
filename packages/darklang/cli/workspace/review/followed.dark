@@ -1,0 +1,69 @@
+/// Browse automatic dependency updates and see which edits caused them.
+module Darklang.Cli.Workspace
+
+let reviewFollowedSpot(path: List<String>): ReviewSpot =
+  ReviewSpot.OnOther(ReviewOther.OnFollowedModule(path))
+
+
+let reviewFollowedIn(mode: ReviewMode, path: List<String>): List<Review.Item> =
+  mode.followed
+  |> List.filter(fun item ->
+    (mode.filter == ReviewFilter.AllChanges || item.kind != "test")
+    && (List.isEmpty(path) || List.take(Review.modulePath(item.name), List.length(path)) == path))
+
+
+/// The tree and its keyboard and mouse controls all use this row order.
+let reviewFollowedTree(mode: ReviewMode): List<(ReviewSpot * String * Int64)> =
+  match reviewFollowedIn(mode, []) with
+  | [] -> []
+  | items ->
+    let closed = List.contains(mode.foldedFollowed, [])
+    let arrow = if closed then " ▸ " else " ▾ "
+    let title =
+      Cli.UI.Colors.boldText(arrow + "Followed")
+      + Cli.UI.Colors.dimText(" · " + display(List.length(items)))
+
+    let heading = (reviewFollowedSpot([]), title, 3)
+    if closed then
+      [ heading ]
+    else
+      let paths = List.map(items, fun i -> (Review.modulePath(i.name), i))
+      draftModuleRows([], paths, 0, mode.foldedFollowed)
+      |> List.map(fun row ->
+        match row with
+        | DraftModule(m) -> (reviewFollowedSpot(m.path), treeModuleLine(m, None), treeArrowEnd(m))
+        | DraftLeaf(depth, item) ->
+          let spot = ReviewSpot.OnOther(ReviewOther.OnFollowed((item.name, item.kind)))
+          let indent = draftIndent(depth) + "  "
+          let glyph = Cli.UI.Colors.dimText("↳ ") + itemKindGlyph(item.kind)
+          (spot, indent + glyph + " " + Review.leafOf(item.name), 0))
+      |> List.prepend(heading)
+
+
+let reviewFollowedItem(mode: ReviewMode, key: ReviewItemKey): Option<Review.Item> =
+  List.findFirst(mode.followed, fun item -> (item.name, item.kind) == key)
+
+
+/// Show the source because an automatic update has no source diff.
+let reviewFollowedSource(branchId: Uuid, mode: ReviewMode, key: ReviewItemKey): List<String> =
+  match reviewFollowedItem(mode, key) with
+  | None -> []
+  | Some(item) ->
+    match Review.locatedKind(item.name, item.kind) with
+    | None -> [ Cli.UI.Colors.dimText("Source unavailable") ]
+    | Some((at, _)) ->
+      Conflicts.renderAt(branchId, item.kind, item.hash, at)
+      |> SyntaxHighlighting.highlightCode
+      |> String.splitOnNewline
+
+
+/// List each cause once, even if it affected several items.
+let reviewFollowedCauses(mode: ReviewMode, items: List<Review.Item>): List<ReviewDetailCell> =
+  let names =
+    items
+    |> listFlatMap(fun item -> item.follows)
+    |> List.unique
+
+  names
+  |> List.map(fun name ->
+    ("  " + reviewName(name, Cli.UI.Focus.Unfocused), reviewRelationTarget(mode, name)))

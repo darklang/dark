@@ -40,7 +40,7 @@ let workspaceHints(state: State, cols: Int64): String =
   | _, Some(edit), _ when Bool.not(List.isEmpty(edit.suggestions)) ->
     Frame.formatHints([ ("tab", "accept suggestion"), ("esc", "dismiss"), ("^s", "save") ])
   | _, Some(_), _ -> editHints()
-  | _, _, Some(_) -> reviewHints(state)
+  | _, _, Some(_) -> reviewHints(state, cols)
   | _ ->
     match state.focus with
     | Tree -> columnHints(w.left)

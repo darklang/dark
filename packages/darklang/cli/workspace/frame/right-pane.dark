@@ -23,6 +23,13 @@ let paneBody(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
   { region with top = region.top + offset, rows = max(0, region.rows - offset) }
 
 
+/// Keep at least one row for content when a small terminal clips a pinned heading.
+let panePageBody(page: Peek, region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let body = paneBody(region)
+  let pinned = min(List.length(page.pinnedRows), max(0, body.rows - 1))
+  { body with top = body.top + pinned, rows = body.rows - pinned }
+
+
 /// Leave one blank row below the tab underline when there is room for content.
 let tabBody(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
   let body = paneBody(region)
@@ -34,7 +41,7 @@ let tabBody(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
 
 /// Keep the final page of a list selection visible, including after a resize.
 let paneScrolled(page: Peek, region: Cli.UI.Layout.Region, by: Int64): Int64 =
-  let height = (paneBody(region)).rows
+  let height = (panePageBody(page, region)).rows
   let wanted = max(0, page.scroll + by)
   let rows = panelRowsUpTo(page, region.cols, wanted + height)
   max(0, min(wanted, List.length(rows) - height))
@@ -363,3 +370,39 @@ let panelRowsThrough(
 
 let panelRowsUpTo(peek: Peek, width: Int64, want: Int64): List<String> =
   panelRowsThrough(peek, width, want, fun(_i, _line, text, _offset) -> text)
+
+
+/// Every selectable row reserves the first two columns for the selection bar.
+let panePickedLines(lines: List<PanelLine>, at: Option<Int64>): List<PanelLine> =
+  lines
+  |> List.indexedMap(fun(i, line) ->
+    if at == Some(i) then
+      { line with text = selectionGutter(line.text, Cli.UI.Focus.Focused) }
+    else
+      line)
+
+
+/// Convert the selected line number to a scroll position by counting wrapped rows.
+let paneLineStart(kind: String, lines: List<PanelLine>, cols: Int64, line: Int64): Int64 =
+  lines
+  |> List.take(line)
+  |> List.fold(0, fun(sum, l) -> sum + List.length(panelLineRows(kind, cols, l)))
+
+
+let panePickScroll(
+  kind: String,
+  lines: List<PanelLine>,
+  pane: Cli.UI.Layout.Region,
+  line: Int64,
+  at: Int64,
+  was: Int64)
+  : Int64 =
+  let above = paneLineStart(kind, lines, pane.cols, line)
+  if at == 0 && above < pane.rows then
+    0
+  else if above < was then
+    above
+  else if above >= was + pane.rows then
+    above - pane.rows + 1
+  else
+    was

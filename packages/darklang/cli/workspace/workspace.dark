@@ -5,7 +5,9 @@ module Darklang.Cli.Workspace
 
 let emptyWorkspace(): WorkspaceState =
   WorkspaceState
-    { tree = PackageTree { shown = false, toggled = [], rows = [], selected = 0, top = 0 }
+    { tree =
+        PackageTree
+          { shown = false, toggled = [], foldedDraft = [], rows = [], selected = 0, top = 0 }
       layout = ScreenLayout.Classic
       scratch = ScratchPad { buf = Cli.UI.Editor.emptyBuf(), last = None, scroll = 0 }
       splashPick = 0

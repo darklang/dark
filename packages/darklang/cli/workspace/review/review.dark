@@ -4,7 +4,12 @@
 module Darklang.Cli.Workspace
 
 /// One change of the review record, with its diff as the screen draws it.
-let reviewChangeOf(state: State, item: Review.Item, folded: List<String>): ReviewChange =
+let reviewChangeOf(
+  state: State,
+  item: Review.Item,
+  folded: List<String>,
+  missing: List<Review.Reach>)
+  : ReviewChange =
   let lines =
     if item.change == "removed" then
       item.hunk |> List.map(fun l -> Diff.DiffLine.Removed(String.dropFirst(l, 2)))
@@ -22,9 +27,17 @@ let reviewChangeOf(state: State, item: Review.Item, folded: List<String>): Revie
 
   ReviewChange
     { name = item.name
+      uses = item.uses
       group = ReviewGroup.Separate
       kind = item.kind
       change = item.change
+      risk = item.risk
+      reasons = item.reasons
+      missingGrants =
+        missing
+        |> List.filter(fun e ->
+          List.contains(e.items, item.name) && !Review.shipsWithDark(item.name))
+        |> List.map(fun e -> e.effect)
       was = item.was
       isNew = item.change == "new"
       followsOnly = item.change == "followed"
@@ -55,8 +68,8 @@ let reviewSourceOf(lines: List<Diff.DiffLine>): List<String> =
   if List.length(highlighted) == List.length(plain) then highlighted else plain
 
 
-/// Nest a test under a change only if it covers exactly one listed change.
-/// Keep the other tests at the end and preserve the order within each group.
+/// Keep changes in tree order so the arrow keys follow the list.
+/// Nest a test under the only change it covers. Shared tests stay in their own module.
 let reviewGrouped(changes: List<ReviewChange>): List<ReviewChange> =
   let (tests, code) = List.partition(changes, fun c -> c.kind == "test")
   let owners =
@@ -74,36 +87,43 @@ let reviewGrouped(changes: List<ReviewChange>): List<ReviewChange> =
       | _ -> None)
     |> Dict.fromEntries
 
-  let grouped =
-    code
-    |> List.map(fun c ->
-      match Dict.get(byParent, Some(reviewItemKey(c))) with
-      | None -> [ c ]
-      | Some(children) ->
-        let parent = { c with group = ReviewGroup.WithTests(List.length(children)) }
-        children
-        |> List.map(fun t -> { t with group = ReviewGroup.UnderChange(reviewItemKey(c)) })
-        |> List.prepend(parent))
-    |> List.flatten
-
-  List.concat(grouped, Dict.get(byParent, None) |> Option.withDefault([]))
+  let separate = Dict.get(byParent, None) |> Option.withDefault([])
+  byModule(List.concat(code, separate), reviewModulePath)
+  |> listFlatMap(fun((_, items)) -> items)
+  |> listFlatMap(fun c ->
+    match Dict.get(byParent, Some(reviewItemKey(c))) with
+    | None -> [ c ]
+    | Some(children) ->
+      let parent = { c with group = ReviewGroup.WithTests(List.length(children)) }
+      children
+      |> List.map(fun t -> { t with group = ReviewGroup.UnderChange(reviewItemKey(c)) })
+      |> List.prepend(parent))
 
 
-/// Fold changes caused by dependency updates before grouping tests.
-/// What reviewers said sits above the diff.
+/// Show warnings and reviewer notes above each diff.
 let reviewChangesFrom(state: State, r: Review.Record): List<ReviewChange> =
+  let warnings = Review.scopeWarnings(r) |> List.map(Cli.UI.Colors.dimText)
+  let missing = List.filter(r.reach, fun e -> e.grant == "missing")
   Review.listed(r)
   |> List.map(fun((item, folded)) ->
-    let change = reviewChangeOf(state, item, folded)
-    let risk = if item.risk == "low" then [] else [ Review.Walk.styledRisk(item) ]
-    let context = Review.scopeLines(r) |> List.map(Cli.UI.Colors.dimText)
+    let change = reviewChangeOf(state, item, folded, missing)
     let notes = Review.said(r.verdicts, item) |> List.map(fun l -> "  " + l)
-    { change with diff = List.flatten([ risk, context, notes, [ "" ], change.diff ]) })
+    match List.concat(warnings, notes) with
+    | [] -> change
+    | details -> { change with diff = List.flatten([ details, [ "" ], change.diff ]) })
   |> reviewGrouped
 
 
 let reviewItemKey(change: ReviewChange): ReviewItemKey =
   (change.name, change.kind)
+
+
+let reviewChangeIndex(mode: ReviewMode, key: ReviewItemKey): Option<Int64> =
+  List.findFirstIndex(mode.changes, fun c -> reviewItemKey(c) == key)
+
+
+let reviewIndexOrCurrent(mode: ReviewMode, key: ReviewItemKey): Int64 =
+  reviewChangeIndex(mode, key) |> Option.withDefault(mode.at)
 
 
 /// Does the current diff match the reviewed version of <param change>?
@@ -148,43 +168,79 @@ let reviewSelection(changes: List<ReviewChange>, filter: ReviewFilter, at: Int64
       |> Option.withDefault(List.length(changes))
 
 
-/// Select the first conflict. If there are no conflicts, select the first unreviewed change.
+/// Start with conflicts, then the first unreviewed change in a partial review.
+/// Otherwise open the first visible module.
+let reviewInitialSelection(state: State, mode: ReviewMode): ReviewMode =
+  let pending =
+    List.findFirstIndex(mode.changes, fun c ->
+      reviewIncluded(mode.filter, c) && !reviewIsReviewed(state, c))
+
+  let other =
+    if !List.isEmpty(mode.conflicts) then
+      Some(ReviewOther.OnConflict(0))
+    else if
+      Option.isSome(pending)
+      && List.any(mode.changes, fun c ->
+        reviewIncluded(mode.filter, c) && reviewIsReviewed(state, c))
+    then
+      None
+    else
+      match List.head(reviewTree(mode)) with
+      | Some(DraftModule(m)) -> Some(ReviewOther.OnModule(m.path))
+      | _ -> None
+
+  let at = reviewSelection(mode.changes, mode.filter, Option.withDefault(pending, 0))
+  { mode with other = other, at = at }
+
+
+let newReviewMode(changes: List<ReviewChange>, filter: ReviewFilter): ReviewMode =
+  ReviewMode
+    { draftIds = []
+      grouping = ReviewGrouping.ByModule
+      foldedDependencies = []
+      expandedDependencyTests = []
+      detailPick = None
+      followed = []
+      foldedFollowed = [ [] ]
+      changes = changes
+      collapsed = []
+      moduleView = ReviewModuleView.Summary
+      back = []
+      foldedModules = []
+      filter = filter
+      testResults = Dict.empty
+      failureView = ReviewFailureView.Closed
+      at = 0
+      conflicts = []
+      commits = []
+      other = None
+      otherLines = []
+      commit = None
+      find = None
+      scroll = 0
+      confirming = ReviewAsk.Nothing
+      message = None
+      pausedMessage = None
+      note = "" }
+
+
 let reviewOpened(state: State): State =
   let draftIds = SCM.PackageOps.draftOpIdsFor(state.branchId)
-  let changes = reviewChangesFrom(state, Review.draftRecord(state.branchId))
+  let record = Review.draftRecord(state.branchId)
+  let changes = reviewChangesFrom(state, record)
   let filter = state.workspace.reviewFilter
-  let first =
-    List.findFirstIndex(changes, fun c ->
-      reviewIncluded(filter, c) && Bool.not(reviewIsReviewed(state, c)))
-    |> Option.withDefault(0)
-
   let (conflicts, _) = browserRows(state.branchId, BrowserSection.Conflicts)
   // Review shows commits on this branch. History includes all branches.
   let commits =
     commitsShown(SCM.PackageOps.commitsOnBranch(state.branchId, 30), reviewCommitsShown)
     |> List.map(fun c -> commitRow(c))
 
-  let other = if List.isEmpty(conflicts) then None else Some(ReviewOther.OnConflict(0))
   let mode =
-    ReviewMode
-      { draftIds = draftIds
-        changes = changes
-        collapsed = []
-        filter = filter
-        testResults = Dict.empty
-        failureView = ReviewFailureView.Closed
-        at = reviewSelection(changes, filter, first)
+    { newReviewMode(changes, filter) with
+        draftIds = draftIds
+        followed = List.filter(record.items, Review.quiet)
         conflicts = conflicts
-        commits = commits
-        other = other
-        otherLines = []
-        commit = None
-        find = None
-        scroll = 0
-        confirming = ReviewAsk.Nothing
-        message = None
-        pausedMessage = None
-        note = "" }
+        commits = commits }
 
   withWorkspace(
     state,
@@ -192,7 +248,7 @@ let reviewOpened(state: State): State =
         help = None
         settings = None
         completions = []
-        review = Some(reviewOtherLoaded(state, mode)) })
+        review = Some(reviewOtherLoaded(state, reviewInitialSelection(state, mode))) })
 
 
 /// Load details for a conflict or commit. Changes already have their own diff.
@@ -209,7 +265,9 @@ let reviewOtherLoaded(state: State, mode: ReviewMode): ReviewMode =
       let view = commitViewOf(state.branchId, row.name)
       { blank with commit = Some(view) }
     | None -> blank
-  | None -> blank
+  | Some(OnFollowed(key)) ->
+    { blank with otherLines = reviewFollowedSource(state.branchId, mode, key) }
+  | Some(OnReference(_, _)) | Some(OnFollowedModule(_)) | Some(OnModule(_)) | None -> blank
 
 
 let reviewFilterToggled(state: State, mode: ReviewMode): State =
@@ -219,21 +277,100 @@ let reviewFilterToggled(state: State, mode: ReviewMode): State =
     else
       ReviewFilter.AllChanges
 
-  let at = reviewSelection(mode.changes, filter, mode.at)
-  let next = { mode with filter = filter, at = at, scroll = 0, note = "" }
+  let at =
+    match mode.grouping, List.getAt(mode.changes, mode.at) with
+    | ByDependency(rows), Some(c) when !reviewIncluded(filter, c) ->
+      match List.head(reviewDependencyParents(rows, mode.at)) with
+      | Some(parent) -> reviewIndexOrCurrent(mode, parent)
+      | None -> reviewSelection(mode.changes, filter, mode.at)
+    | _ -> reviewSelection(mode.changes, filter, mode.at)
+
+  let next =
+    reviewKeepVisible(
+      { mode with filter = filter, at = at, detailPick = None, scroll = 0, note = "" })
+
   reviewFilterKept(
     withWorkspace(state, { state.workspace with reviewFilter = filter, review = Some(next) }))
 
 
-/// Keep each visible change's original index so it can be reviewed independently.
+/// Nested tests share the heading of the change they cover.
+let reviewModulePath(change: ReviewChange): List<String> =
+  let name =
+    match change.group with
+    | UnderChange((parent, _)) -> parent
+    | _ -> change.name
+
+  Review.modulePath(name)
+
+
+/// Keep the original change indices when filtering and folding the tree.
+let reviewTree(mode: ReviewMode): List<DraftRow<(Int64 * ReviewChange)>> =
+  let items =
+    mode.changes
+    |> List.indexedMap(fun(i, c) -> (i, c))
+    |> List.filterMap(fun((i, c)) ->
+      let folded =
+        match c.group with
+        | UnderChange(parent) -> List.contains(mode.collapsed, parent)
+        | _ -> false
+
+      if folded || !reviewIncluded(mode.filter, c) then
+        None
+      else
+        Some((reviewModulePath(c), (i, c))))
+
+  draftModuleRows([], items, 0, mode.foldedModules)
+
+
 let reviewVisible(mode: ReviewMode): List<(Int64 * ReviewChange)> =
-  mode.changes
-  |> List.indexedMap(fun(i, c) -> (i, c))
-  |> List.filter(fun((_, c)) ->
-    reviewIncluded(mode.filter, c)
-    && (match c.group with
-        | UnderChange(parent) -> Bool.not(List.contains(mode.collapsed, parent))
-        | _ -> true))
+  match mode.grouping with
+  | ByDependency(_) ->
+    reviewDependencyRows(mode)
+    |> List.filterMap(fun((r, c)) ->
+      match r.spot with
+      | OnChange(i) -> Some((i, c))
+      | OnOther(_) -> None)
+  | ByModule ->
+    reviewTree(mode)
+    |> List.filterMap(fun row ->
+      match row with
+      | DraftLeaf(_, item) -> Some(item)
+      | _ -> None)
+
+
+let reviewModuleSpot(path: List<String>): ReviewSpot =
+  ReviewSpot.OnOther(ReviewOther.OnModule(path))
+
+
+let reviewTreeSpot(row: DraftRow<(Int64 * ReviewChange)>): ReviewSpot =
+  match row with
+  | DraftModule(m) -> reviewModuleSpot(m.path)
+  | DraftLeaf(_, (i, _)) -> ReviewSpot.OnChange(i)
+
+
+/// Move to a visible row if a filter or edit hides the selection.
+let reviewKeepVisible(mode: ReviewMode): ReviewMode =
+  match mode.other with
+  | Some(OnReference(owner, _)) ->
+    if List.contains(reviewSpots(mode), reviewCurrentSpot(mode)) then
+      mode
+    else
+      reviewReveal({ mode with other = None }, reviewIndexOrCurrent(mode, owner))
+  | Some(OnModule(path)) ->
+    if List.any(reviewTree(mode), fun r -> reviewTreeSpot(r) == reviewModuleSpot(path)) then
+      mode
+    else
+      reviewReveal({ mode with other = None, moduleView = ReviewModuleView.Summary }, mode.at)
+  | Some(OnFollowedModule(_)) | Some(OnFollowed(_)) ->
+    let tree = reviewFollowedTree(mode)
+    if List.any(tree, fun((spot, _, _)) -> spot == reviewCurrentSpot(mode)) then
+      mode
+    else if List.isEmpty(tree) then
+      reviewReveal({ mode with other = None, otherLines = [] }, mode.at)
+    else
+      { mode with other = Some(ReviewOther.OnFollowedModule([])), otherLines = [] }
+  | Some(_) -> mode
+  | None -> reviewReveal(mode, mode.at)
 
 
 let reviewCurrentSpot(mode: ReviewMode): ReviewSpot =
@@ -246,11 +383,15 @@ let reviewCurrentSpot(mode: ReviewMode): ReviewSpot =
 let reviewSpots(mode: ReviewMode): List<ReviewSpot> =
   List.flatten(
     [ mode.conflicts |> List.indexedMap(fun(i, _) -> ReviewSpot.OnOther(ReviewOther.OnConflict(i)))
-      reviewVisible(mode) |> List.map(fun((i, _)) -> ReviewSpot.OnChange(i))
+      match mode.grouping with
+      | ByModule -> reviewTree(mode) |> List.map(reviewTreeSpot)
+      | ByDependency(_) -> reviewDependencyRows(mode) |> List.map(fun((r, _)) -> r.spot)
+
+      reviewFollowedTree(mode) |> List.map(fun((spot, _, _)) -> spot)
       mode.commits |> List.indexedMap(fun(i, _) -> ReviewSpot.OnOther(ReviewOther.OnCommit(i))) ])
 
 
-/// Keep the last change index while reading a conflict or commit.
+/// Remember the last change while the cursor is on another kind of row.
 let reviewToSpot(state: State, mode: ReviewMode, spot: ReviewSpot): State =
   let selected =
     match spot with
@@ -259,6 +400,8 @@ let reviewToSpot(state: State, mode: ReviewMode, spot: ReviewSpot): State =
 
   let moved =
     { selected with
+        moduleView = ReviewModuleView.Summary
+        detailPick = None
         scroll = 0
         failureView = ReviewFailureView.Closed
         confirming = ReviewAsk.Nothing }
@@ -298,36 +441,14 @@ let reviewPositionKept(state: State, before: ReviewMode, after: ReviewMode): Rev
     after
   else
     let region = commitPane(withReview(state, after))
-    let page = reviewPane({ after with scroll = before.scroll })
+    let page = reviewPane(state, { after with scroll = before.scroll })
     let next =
       match before.find with
       | None -> page
-      | Some(find) -> panelFindReveal(page, panelFindRefreshed(page.lines, find), paneBody(region))
+      | Some(find) ->
+        panelFindReveal(page, panelFindRefreshed(page.lines, find), panePageBody(page, region))
 
     { after with find = next.find, scroll = paneScrolled(next, region, 0) }
-
-
-/// A shared test can still be listed after one of the changes it covers is discarded.
-/// Keep its result only if it covers the same set of diffs.
-let reviewResultsKept(before: ReviewMode, fresh: ReviewMode): ReviewMode =
-  let covered(mode: ReviewMode): Dict<String, Dict<ReviewItemKey, String>> =
-    mode.changes
-    |> listFlatMap(fun c -> List.map(c.tests, fun name -> (name, (reviewItemKey(c), c.diffText))))
-    |> List.groupBy(Tuple2.first)
-    |> Dict.fromEntries
-    |> Dict.map(fun(_, entries) -> List.map(entries, Tuple2.second) |> Dict.fromEntries)
-
-  if Dict.isEmpty(before.testResults) then
-    fresh
-  else
-    let old = covered(before)
-    let current = covered(fresh)
-    let kept = Dict.filter(before.testResults, fun(name, _) ->
-      match Dict.get(current, name) with
-      | None -> false
-      | Some(diffs) -> Dict.get(old, name) == Some(diffs))
-
-    reviewResults(fresh, kept)
 
 
 /// A new commit or conflict can push the row we're reading down the list.
@@ -335,16 +456,28 @@ let reviewSelectionKept(state: State, mode: ReviewMode, fresh: ReviewMode): Revi
   let picked = reviewSelectedKey(mode)
   let at =
     picked
-    |> Option.andThen(fun key ->
-      List.findFirstIndex(fresh.changes, fun c -> reviewItemKey(c) == key))
+    |> Option.andThen(fun key -> reviewChangeIndex(fresh, key))
     |> Option.withDefault(min(mode.at, max(0, List.length(fresh.changes) - 1)))
 
   let kept =
-    reviewReveal(
-      { reviewResultsKept(mode, fresh) with
-          collapsed = mode.collapsed
-          pausedMessage = mode.pausedMessage },
-      at)
+    { reviewResultsKept(mode, fresh) with
+        at = reviewSelection(fresh.changes, fresh.filter, at)
+        collapsed = mode.collapsed
+        grouping =
+          match mode.grouping with
+          | ByModule -> ReviewGrouping.ByModule
+          | ByDependency(_) -> ReviewGrouping.ByDependency(reviewDependencies(fresh))
+        foldedDependencies = mode.foldedDependencies
+        expandedDependencyTests = mode.expandedDependencyTests
+        back =
+          mode.back
+          |> List.filter(fun page ->
+            match page.other, page.change with
+            | None, Some(key) -> Option.isSome(reviewChangeIndex(fresh, key))
+            | _ -> true)
+        foldedModules = mode.foldedModules
+        foldedFollowed = mode.foldedFollowed
+        pausedMessage = mode.pausedMessage }
 
   let newIndex(rows: List<BodyItem>, i: Int64, current: List<BodyItem>): Option<Int64> =
     List.getAt(rows, i)
@@ -352,13 +485,21 @@ let reviewSelectionKept(state: State, mode: ReviewMode, fresh: ReviewMode): Revi
 
   let other =
     match mode.other with
+    | Some(OnReference(_, _)) -> mode.other
+    | Some(OnModule(_)) | Some(OnFollowedModule(_)) | Some(OnFollowed(_)) -> mode.other
     | Some(OnCommit(i)) ->
       newIndex(mode.commits, i, fresh.commits) |> Option.map(fun j -> ReviewOther.OnCommit(j))
     | Some(OnConflict(i)) ->
       newIndex(mode.conflicts, i, fresh.conflicts) |> Option.map(fun j -> ReviewOther.OnConflict(j))
     | None -> None
 
+  let kept = reviewKeepVisible({ kept with other = other })
   match other with
+  | Some(OnModule(_))
+    when kept.other == mode.other && mode.moduleView != ReviewModuleView.Summary ->
+    reviewPositionKept(state, mode, { kept with moduleView = mode.moduleView })
+  | Some(OnReference(_, _)) | Some(OnModule(_)) | Some(OnFollowedModule(_)) -> kept
+  | Some(OnFollowed(_)) -> reviewOtherLoaded(state, kept)
   | Some(OnCommit(_)) ->
     // The commit hasn't changed. Keep the pages opened inside it.
     let scroll = if mode.failureView == ReviewFailureView.Closed then mode.scroll else 0
@@ -418,43 +559,72 @@ let reviewSyncDraft(state: State): State =
   | _ -> state
 
 
-/// Expand the parent when jumping to an unreviewed test.
+/// Open just enough of the tree to show the selected change.
 let reviewReveal(mode: ReviewMode, wanted: Int64): ReviewMode =
   let at = reviewSelection(mode.changes, mode.filter, wanted)
-  let collapsed =
-    match List.getAt(mode.changes, at) with
-    | Some(c) ->
+  match mode.grouping, List.getAt(mode.changes, at) with
+  | ByDependency(rows), change ->
+    let parents = reviewDependencyParents(rows, at)
+    // Opening a test leaves its parent's code fold alone.
+    let (ancestors, expanded) =
+      match change, parents with
+      | Some(c), [owner, ...rest] when c.kind == "test" ->
+        let openTests = mode.expandedDependencyTests
+        (
+          rest,
+          if List.contains(openTests, owner) then
+            openTests
+          else
+            List.prepend(openTests, owner))
+      | _ -> (parents, mode.expandedDependencyTests)
+
+    let folded = List.filter(mode.foldedDependencies, fun p -> !List.contains(ancestors, p))
+    { mode with at = at, foldedDependencies = folded, expandedDependencyTests = expanded }
+  | ByModule, None -> { mode with at = at }
+  | ByModule, Some(c) ->
+    let path = reviewModulePath(c)
+    let folded = unfoldPath(mode.foldedModules, path)
+    let collapsed =
       match c.group with
-      | UnderChange(parent) -> List.filter(mode.collapsed, fun key -> key != parent)
+      | UnderChange(parent) -> List.remove(mode.collapsed, parent)
       | _ -> mode.collapsed
-    | None -> mode.collapsed
 
-  { mode with at = at, collapsed = collapsed }
+    { mode with at = at, collapsed = collapsed, foldedModules = folded }
 
 
-/// Toggle the tests under the selected parent without moving the cursor.
+let reviewModuleToggled(state: State, mode: ReviewMode, path: List<String>): State =
+  match mode.other with
+  | Some(OnFollowedModule(_)) ->
+    withReview(state, { mode with foldedFollowed = toggleFold(mode.foldedFollowed, path) })
+  | _ -> withReview(state, { mode with foldedModules = toggleFold(mode.foldedModules, path) })
+
+
+/// In module view this folds tests. In dependency view it folds code.
 let reviewGroupToggled(state: State, mode: ReviewMode, parent: ReviewItemKey): State =
-  let collapsed =
-    if List.contains(mode.collapsed, parent) then
-      List.filter(mode.collapsed, fun key -> key != parent)
-    else
-      List.prepend(mode.collapsed, parent)
+  match mode.grouping with
+  | ByModule -> withReview(state, { mode with collapsed = toggleFold(mode.collapsed, parent) })
+  | ByDependency(_) ->
+    withReview(
+      state,
+      { mode with foldedDependencies = toggleFold(mode.foldedDependencies, parent) })
 
-  withReview(state, { mode with collapsed = collapsed })
 
-
-/// Space toggles only the current diff. Replace any stale mark for the same name and kind.
-let reviewMarkToggled(state: State, change: ReviewChange): State =
+/// Clear the marks if every selected diff is reviewed. Otherwise mark them all.
+let reviewMarksToggled(state: State, changes: List<ReviewChange>): State =
   let workspace = state.workspace
-  let key = reviewItemKey(change)
-  let others = List.filter(workspace.reviewed, fun k -> Tuple2.first(k) != key)
+  let keys = List.map(changes, reviewItemKey)
+  let others = List.filter(workspace.reviewed, fun((key, _)) -> !List.contains(keys, key))
   let reviewed =
-    if reviewIsReviewed(state, change) then
+    if List.all(changes, fun c -> reviewIsReviewed(state, c)) then
       others
     else
-      List.append(others, (key, change.diffText))
+      List.concat(others, List.map(changes, fun c -> (reviewItemKey(c), c.diffText)))
 
   withWorkspace(state, { workspace with reviewed = reviewed })
+
+
+let reviewMarkToggled(state: State, change: ReviewChange): State =
+  reviewMarksToggled(state, [ change ])
 
 
 /// Enter keeps an existing mark and wraps to the next unreviewed change, including folded tests.
@@ -471,11 +641,18 @@ let reviewMarked(state: State, mode: ReviewMode): State =
     let pending(c: ReviewChange): Bool =
       reviewIncluded(mode.filter, c) && Bool.not(reviewIsReviewed(marked, c))
 
-    let start = mode.at + 1
+    let order =
+      match mode.grouping with
+      | ByModule -> List.indexedMap(mode.changes, fun(i, c) -> (i, c))
+      | ByDependency(rows) -> reviewDependencyOrder(mode, rows)
+
+    let here = List.findFirstIndex(order, fun((i, _)) -> i == mode.at) |> Option.withDefault(0)
+
     let next =
-      match List.findFirstIndex(List.drop(mode.changes, start), pending) with
-      | Some(i) -> start + i
-      | None -> List.findFirstIndex(mode.changes, pending) |> Option.withDefault(mode.at)
+      List.concat(List.drop(order, here + 1), List.take(order, here))
+      |> List.findFirst(fun((_, c)) -> pending(c))
+      |> Option.map(Tuple2.first)
+      |> Option.withDefault(mode.at)
 
     reviewToSpot(marked, mode, ReviewSpot.OnChange(next))
 
@@ -491,7 +668,7 @@ let withReview(state: State, mode: ReviewMode): State =
 
 
 let reviewScrolled(state: State, mode: ReviewMode, by: Int64): State =
-  let scroll = paneScrolled(reviewPane(mode), commitPane(state), by)
+  let scroll = paneScrolled(reviewPane(state, mode), commitPane(state), by)
   withReview(state, { mode with scroll = scroll })
 
 
@@ -502,7 +679,7 @@ let reviewPicks(state: State, mode: ReviewMode): List<String> =
   if List.length(marked) == List.length(mode.changes) then
     []
   else
-    // what follows a change goes with it
+    // Include automatic updates in the same commit as the change that caused them.
     marked
     |> List.map(fun c -> List.prepend(c.folded, c.name))
     |> List.flatten
@@ -510,19 +687,7 @@ let reviewPicks(state: State, mode: ReviewMode): List<String> =
 
 /// Keep review marks on hidden tests when marking or clearing all visible changes.
 let reviewAllMarked(state: State, mode: ReviewMode): State =
-  let workspace = state.workspace
-  let included = List.filter(mode.changes, fun c -> reviewIncluded(mode.filter, c))
-  let keys = included |> List.map(reviewItemKey)
-  let others =
-    workspace.reviewed |> List.filter(fun k -> Bool.not(List.contains(keys, Tuple2.first(k))))
-
-  let reviewed =
-    if List.all(included, fun c -> reviewIsReviewed(state, c)) then
-      others
-    else
-      List.concat(others, included |> List.map(fun c -> (reviewItemKey(c), c.diffText)))
-
-  withWorkspace(state, { workspace with reviewed = reviewed })
+  reviewMarksToggled(state, reviewVisible(mode) |> List.map(Tuple2.second))
 
 
 /// Commit the selected changes and refresh the draft before reporting the result.
@@ -646,159 +811,6 @@ let reviewAllDiscarded(state: State, mode: ReviewMode): State =
   | Ok(n) ->
     let said = $"Discarded {Text.plural(n, "op")}."
     treeReloaded(frontRebuilt(reviewRefreshed(promptLogged(state, [ said, "" ]))))
-
-
-/// Run the exact declarations selected by review or the open page. Name filters can also
-/// match unrelated modules, and an empty filter would run the entire store.
-let runWorkspaceTests(
-  branchId: Uuid,
-  selected:
-    List<
-      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
-  : Packages.Test.Counts =
-  let options = { Packages.Test.defaultRunOptions() with force = true, json = true, brief = true }
-  let ((counts, _), _) =
-    captureOutputAnd(fun () ->
-      LanguageTools.PackageManager.Test.withStoreSnapshot(
-        branchId,
-        Packages.Test.freshSeed(),
-        fun run -> Packages.Test.runCounted(run, branchId, options, selected)))
-
-  counts
-
-
-/// Collect the affected test names without duplicates.
-let reviewTestNames(mode: ReviewMode): List<String> =
-  mode.changes
-  |> List.map(fun c -> c.tests)
-  |> List.flatten
-  |> List.unique
-
-
-/// Apply results to every change a test covers. Store its cases once so shared
-/// tests don't inflate the totals.
-let reviewResults(
-  mode: ReviewMode,
-  results: Dict<String, List<Packages.Test.TestJson>>)
-  : ReviewMode =
-  let latest =
-    Dict.merge(mode.testResults, results)
-    |> Dict.filter(fun(_, cases) -> Bool.not(List.isEmpty(cases)))
-
-  let changes =
-    mode.changes
-    |> List.map(fun c ->
-      let cases =
-        c.tests
-        |> List.filterMap(fun name -> Dict.get(latest, name))
-        |> List.flatten
-
-      { c with results = cases })
-
-  { mode with
-      changes = changes
-      testResults = latest
-      failureView = ReviewFailureView.Closed
-      note = "" }
-
-
-let reviewTestsRun(state: State, mode: ReviewMode, names: List<String>): State =
-  let note(message: String): State = withReview(state, { mode with note = message })
-  let targets = names |> List.filterMap(fun n -> Review.locatedKind(n, "test"))
-  if List.isEmpty(targets) then
-    note("No affected tests to run.")
-  else
-    match Packages.Test.touching(state.branchId, targets) with
-    | Error(problem) -> note(problem)
-    | Ok(items) ->
-      let selected = items |> List.filter(fun t -> List.contains(names, Packages.Test.fullPath(t)))
-      if List.isEmpty(selected) then
-        note("No live tests to run.")
-      else
-        let named =
-          selected |> List.map(fun t -> (Packages.Test.fullPath(t), Packages.Test.shownName(t)))
-
-        testsStarted(
-          withReview(state, { mode with note = "" }),
-          TestsFor.ReviewTests(named, mode.draftIds),
-          selected)
-
-
-/// Keep the same case open if it still fails. Otherwise show the remaining failures.
-let reviewViewAfterRun(view: ReviewFailureView, next: ReviewMode): ReviewFailureView =
-  let remaining = reviewFailures(next)
-  let left(at: Int64): ReviewFailureView =
-    if List.isEmpty(remaining) then
-      ReviewFailureView.Closed
-    else
-      ReviewFailureView.Report(min(at, List.length(remaining) - 1))
-
-  match view with
-  | Closed -> ReviewFailureView.Closed
-  | Report(at) -> left(at)
-  | Inspect(item) ->
-    match Dict.get(next.testResults, item.testName) with
-    | None | Some([]) -> view
-    | Some(cases) ->
-      let failed = Review.failing(cases)
-      match failed with
-      | [] -> left(0)
-      | [first, ...] ->
-        let same =
-          List.findFirst(failed, fun r ->
-            Some(r.name) == Option.map(item.result, fun old -> old.name))
-
-        ReviewFailureView.Inspect({ item with result = Some(Option.withDefault(same, first)) })
-
-
-/// Results belong to the draft that was tested. The selection can change during a run.
-let reviewTestsFinished(
-  state: State,
-  names: List<(String * String)>,
-  draftIds: List<String>,
-  counts: Packages.Test.Counts)
-  : State =
-  let state = reviewSyncDraft(state)
-  match state.workspace.review with
-  | None -> state
-  | Some(mode) when mode.draftIds != draftIds ->
-    withReview(state, { mode with note = "Draft changed while the tests ran. T runs them again." })
-  | Some(mode) ->
-    let rows = List.reverse(counts.results)
-    let results =
-      names
-      |> List.map(fun((path, shown)) ->
-        (
-          path,
-          List.filter(rows, fun r -> r.name == shown || String.startsWith(r.name, shown + " › "))))
-      |> Dict.fromEntries
-
-    if List.isEmpty(rows) then
-      withReview(state, { mode with note = "No test cases ran." })
-    else
-      let updated = reviewResults(mode, results)
-      let next =
-        if Option.isNone(mode.other) then
-          reviewPositionKept(state, mode, updated)
-        else
-          updated
-
-      let view = reviewViewAfterRun(mode.failureView, next)
-      let scroll = if view == mode.failureView then next.scroll else 0
-      withReview(state, { next with failureView = view, scroll = scroll })
-
-
-let reviewFailuresToggled(state: State, mode: ReviewMode): State =
-  if Option.isSome(mode.message) || mode.confirming != ReviewAsk.Nothing then
-    state
-  else if mode.failureView != ReviewFailureView.Closed then
-    withReview(state, { mode with failureView = ReviewFailureView.Closed, scroll = 0 })
-  else if Bool.not(List.isEmpty(reviewFailures(mode))) then
-    withReview(
-      state,
-      { mode with failureView = ReviewFailureView.Report(0), scroll = 0, find = None })
-  else
-    state
 
 
 /// Refresh draft information after a confirmation that may have changed it.

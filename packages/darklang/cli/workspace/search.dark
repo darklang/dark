@@ -277,6 +277,7 @@ let hitTreeRows(state: State): List<TreeRow> =
           h.name + "  " + Cli.UI.Colors.dimText(String.join(shown, "."))
         kind = String.trim(h.kind)
         isModule = false
+        inDraftList = false
         depth = 0
         expanded = false
         freshness = Freshness.Settled

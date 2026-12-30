@@ -1,59 +1,18 @@
-/// The workspace: what `dark` opens with no arguments. Also `dark tour`, the checklist of things to try,
-/// and `dark experiment`, a layout kept only to try ideas out and to be removed.
+/// The entry points for `dark`, `dark tour` and `dark experiment`.
 ///
-/// This module is split across files (Dark merges same-named modules; `languageTools` does the same).
-/// This file holds only the CLI integration surface: the component and the command entry points.
+/// Dark combines files that declare the same module. The directories group related code
+/// within the workspace. Shared state and input routing live here alongside this file.
 ///
-///   types.dark              State and the other records, and the helpers everything leans on
-///   frame-assembly.dark     the header, body and footer around the workspace, and `viewAtSize`
-///   frame.dark              shortcut formatting and layout (`Frame`)
-///   hints.dark              footer shortcuts for the active screen and focused pane
-///   keys.dark               keyboard routing and workspace shortcuts
-///   panel-keys.dark         panel shortcuts and focused page input
-///   mouse.dark              mouse routing and hit testing
-///   select.dark             drag selection and copying
-///   prompt.dark             the prompt and scrollback that the workspace and the tour share
-///   tree.dark               the package tree and its draft markers
-///   tour.dark               `dark tour`: the checklist and its saved progress
-///   ai.dark                 agent requests and their activity log (the tour's last item)
-///   serving.dark            a background server and its request log
-///   repl.dark               the prompt's session bindings (`let x = ...`)
-///   next.dark               what ⏎ on the empty prompt offers: the tour at first, then a way past a failure
-///   scm-status.dark         the one reading of SCM state, refreshed on transitions
-///   loaders.dark            reads for items, commits, diffs, docs, traces and processes
-///   item-page.dark          an item's page: source, access, references and tests
-///   render.dark             scrollable lines, titled panes and the selection row
-///   peek.dark               item lookup, panel layout and scrolling
-///   right-pane.dark         shared pane rendering, wrapping and hit testing
-///   panel-tabs.dark         tab selection, folding, rendering and mouse input
-///   panel-overlay.dark      help, keyboard shortcuts and overlays
-///   panel-find.dark         searching within the panel
-///   item-tabs.dark          opening and refreshing item and module pages
-///   test-runs.dark          running tests from pages and review
-///   panel-links.dark        follow references from the side panel
-///   runs.dark               replay and trace page contents
-///   run-values.dark         recorded values beside calls on function pages
-///   trace-panel.dark        trace lists, selection and navigation
-///   trace-tests.dark        creating tests from traces
-///   authoring.dark          saving a declaration written in the editor or a form
-///   workspace.dark          workspace state and pane focus
-///   submission.dark         workspace history, panel commands and trace links
-///   search.dark             package search, results and navigation
-///   completions.dark        suggestions for the workspace prompt
-///   actions.dark            dialogs and running commands for the workspace's actions
-///   branches.dark           the branches tab: switching, merging, rebasing, archiving
-///   browser.dark            history, conflicts, docs, builtins, processes and traces
-///   edit.dark               editing an item in place of the prompt (^x)
-///   form.dark               forms for new functions, types, values, traits and impls
-///   palette.dark            the command palette (^k)
-///   review.dark             reviewing and committing what changed (^r)
-///   review-view.dark        review list, details and layout
-///   review-keys.dark        review keyboard shortcuts and hints
-///   review-mouse.dark       mouse selection and scrolling in review
-///   review-failures.dark    browsing and inspecting failing tests
-///   settings.dark           editing config, permissions and approvals (^g)
-///   settings-view.dark      settings list, editor and permission review
-///   experiment*.dark        EXPERIMENT, to be removed (`dark experiment`)
+///   authoring/   Edit items and create them from forms.
+///   experiment/  Try code in a temporary editor.
+///   frame/       Lay out panes, draw the workspace and format keyboard hints.
+///   panel/       Open item pages, manage tabs, follow links and search within a page.
+///   prompt/      Enter commands, complete names and browse command history.
+///   review/      Review changes by module or dependency and commit them.
+///   settings/    Edit configuration, permissions and approvals.
+///   testing/     Run tests from item pages and review.
+///   tour/        Guide users through the CLI and show agent activity.
+///   traces/      Inspect recorded runs, replay calls and create tests from traces.
 module Darklang.Cli.Workspace
 
 /// Recompute the derived reads after every transition.

@@ -1,0 +1,362 @@
+/// A module's review progress, risks and affected tests.
+module Darklang.Cli.Workspace
+
+/// Include folded changes in the module summary and diff. Respect the test filter.
+let reviewModuleChanges(mode: ReviewMode, path: List<String>): List<(Int64 * ReviewChange)> =
+  mode.changes
+  |> List.indexedMap(fun(i, c) -> (i, c))
+  |> List.filter(fun((_, c)) ->
+    reviewIncluded(mode.filter, c) && List.take(reviewModulePath(c), List.length(path)) == path)
+
+
+let reviewMissingGrants(changes: List<ReviewChange>): List<String> =
+  changes
+  |> listFlatMap(fun c -> c.missingGrants)
+  |> List.unique
+
+
+/// List changes grouped under this heading, including nested tests. Show submodules separately.
+let reviewModuleItems(
+  state: State,
+  path: List<String>,
+  items: List<(Int64 * ReviewChange)>,
+  heading: String,
+  width: Int64)
+  : List<ReviewDetailCell> =
+  if List.isEmpty(items) then
+    []
+  else
+    let prefix = String.join(path, ".")
+    let name(c: ReviewChange): String = reviewShortName(prefix, c.name)
+    let longest = List.fold(items, 0, fun(n, (_, c)) -> max(n, String.displayWidth(name(c))))
+    let rows =
+      items
+      |> List.map(fun((at, c)) ->
+        let label = "  " + reviewChangeMark(c.change) + " " + itemKindGlyph(c.kind) + " " + name(c)
+        let line =
+          if reviewIsReviewed(state, c) then
+            let padded =
+              if longest + 9 <= width then
+                Cli.Tui.Text.fitToWidth(label, longest + 8)
+              else
+                label + "  "
+
+            padded + Cli.UI.Colors.success("✓")
+          else
+            label
+
+        (line, Some(ReviewJump.Direct(at))))
+
+    List.concat(reviewPlainCells([ "", "  " + Cli.UI.Colors.boldText(heading), "" ]), rows)
+
+
+/// Show up to three child modules per row. Keep the same selection order at every width.
+let reviewModuleGrid(
+  path: List<String>,
+  indexed: List<(Int64 * ReviewChange)>,
+  width: Int64)
+  : List<List<ReviewDetailCell>> =
+  let depth = List.length(path)
+  let groups = byModule(indexed, fun((_, c)) -> List.take(reviewModulePath(c), depth + 1))
+  if List.isEmpty(groups) then
+    []
+  else
+    let label(p: List<String>): String = List.last(p) |> Option.withDefault("")
+    let longest = List.fold(groups, 0, fun(n, (p, _)) -> max(n, String.displayWidth(label(p))))
+    let digits = String.length(display(List.length(indexed)))
+    let needed = max(20, longest + digits + 7)
+    let fit = Int64.checkedDivide(width, needed) |> Result.withDefault(1)
+    let columns = min(List.length(groups), max(1, min(3, fit)))
+    let cell = Int64.checkedDivide(width, columns) |> Result.withDefault(width)
+    let nameWidth = min(longest + 2, max(1, cell - digits - 5))
+    let cells =
+      groups
+      |> List.map(fun((p, items)) ->
+        let grants = reviewMissingGrants(List.map(items, Tuple2.second))
+        let mark = if List.isEmpty(grants) then "" else Cli.UI.Colors.warning(" !")
+        let name = Cli.Tui.Text.clipMarked(label(p), nameWidth - 1)
+        let count = Text.padStartToWidth(display(List.length(items)), digits)
+        let line = "  " + Text.padEndToWidth(name, nameWidth) + count + mark
+        (Cli.Tui.Text.fitToWidth(line, cell), Some(ReviewJump.Submodule(p))))
+
+    // Fill each column from top to bottom, in tree order.
+    let height =
+      Int64.checkedDivide(List.length(groups) + columns - 1, columns) |> Result.withDefault(1)
+
+    let stacks = List.chunkBySize(cells, height) |> Result.withDefault([])
+    List.checkedRange(0, height - 1)
+    |> Result.withDefault([])
+    |> List.map(fun i -> List.filterMap(stacks, fun stack -> List.getAt(stack, i)))
+    |> List.prepend([ ("", None) ])
+    |> List.prepend([ ("  " + Cli.UI.Colors.boldText("Submodules"), None) ])
+    |> List.prepend([ ("", None) ])
+
+
+/// Wrap between counts so each number stays with its label.
+let reviewModuleHeader(
+  state: State,
+  changes: List<ReviewChange>,
+  path: List<String>,
+  view: ReviewModuleView,
+  width: Int64)
+  : (String * List<String>) =
+  let done = List.length(List.filter(changes, fun c -> reviewIsReviewed(state, c)))
+  let progress = $"{done} / {List.length(changes)} reviewed"
+  let label = String.join(path, ".")
+  let title =
+    if String.displayWidth(progress) + 6 <= width then
+      reviewWithResult(label, progress, width)
+    else
+      reviewWithResult(label, $"{done}/{List.length(changes)}", width)
+
+  let counts =
+    changes
+    |> List.groupBy(fun c -> c.change)
+    |> List.map(fun((kind, items)) -> (kind, List.length(items)))
+    |> Dict.fromEntries
+
+  let kinds =
+    [ "new", "edited", "renamed", "removed", "restored", "followed" ]
+    |> List.filterMap(fun kind ->
+      Dict.get(counts, kind)
+      |> Option.map(fun n -> ("   ", display(n) + " " + reviewChangeTag(kind))))
+
+  let automatic =
+    changes
+    |> listFlatMap(fun c -> c.folded)
+    |> List.unique
+    |> List.length
+
+  let parts =
+    if automatic == 0 then
+      kinds
+    else
+      let updates = Cli.UI.Colors.dimText(Text.plural(automatic, "automatic update"))
+      List.append(kinds, (Cli.UI.Colors.dimText("  ·  "), updates))
+
+  let prefix = if view == ReviewModuleView.Diff then "Diff · " else ""
+  let (rows, last) =
+    parts
+    |> List.fold(([], prefix), fun((rows, line), (gap, part)) ->
+      let next = if line == prefix then line + part else line + gap + part
+      if line == prefix || Cli.Tui.Text.styledWidth(next) <= width then
+        (rows, next)
+      else
+        (List.append(rows, line), part))
+
+  (Cli.UI.Colors.boldText(title), List.append(rows, last))
+
+
+/// Keep the indices into the full failure report when filtering to a module.
+let reviewModuleFailures(
+  mode: ReviewMode,
+  names: List<String>)
+  : List<(Int64 * Packages.Test.TestJson)> =
+  reviewFailures(mode)
+  |> List.indexedMap(fun(i, (name, result)) ->
+    if List.contains(names, name) then Some((i, result)) else None)
+  |> Option.values
+
+
+/// List failed cases before high-risk changes. The first nine get keyboard shortcuts.
+let reviewModuleAttention(
+  state: State,
+  mode: ReviewMode,
+  path: List<String>,
+  indexed: List<(Int64 * ReviewChange)>,
+  names: List<String>,
+  width: Int64)
+  : List<ReviewDetailCell> =
+  let changes = List.map(indexed, Tuple2.second)
+  let prefix = String.join(path, ".")
+  let relative(name: String): String = reviewShortName(prefix, name)
+  let failures =
+    reviewModuleFailures(mode, names)
+    |> List.map(fun((i, result)) ->
+      (traceNote("✗ " + relative(result.name)), ReviewJump.Failure(i)))
+
+  let flagged = List.filter(indexed, fun((_, c)) -> c.risk == "high")
+  let longest =
+    List.fold(flagged, 0, fun(n, (_, c)) -> max(n, String.displayWidth(relative(c.name))))
+
+  let risks =
+    flagged
+    |> List.map(fun((i, c)) ->
+      let name = relative(c.name)
+      let mark = if reviewIsReviewed(state, c) then Cli.UI.Colors.success("✓ ") else "  "
+
+      let label =
+        if longest + 25 <= width then
+          Text.padEndToWidth(name, longest + 3)
+        else
+          name + " · "
+
+      let why = Cli.UI.Colors.dimText(String.join(c.reasons, ", "))
+      (mark + label + why, ReviewJump.Change(i)))
+
+  let grants = reviewMissingGrants(changes)
+  let alerts =
+    List.flatten(
+      [ if List.isEmpty(risks) then
+          []
+        else
+          [ Text.plural(List.length(risks), "high-risk change") ]
+
+        if List.isEmpty(failures) then
+          []
+        else
+          [ Text.plural(List.length(failures), "failed case") ] ])
+    |> String.join(" · ")
+
+  match List.concat(failures, risks) with
+  | [] when List.isEmpty(grants) -> []
+  | rows ->
+    let heading = "  " + Cli.UI.Colors.boldText("Needs attention")
+    let title =
+      if alerts == "" then
+        [ heading ]
+      else if Cli.Tui.Text.styledWidth(heading) + String.displayWidth(alerts) + 3 <= width then
+        [ heading + Cli.UI.Colors.dimText(" · " + alerts) ]
+      else
+        [ heading, "  " + Cli.UI.Colors.dimText(alerts) ]
+
+    let permission =
+      if List.isEmpty(grants) then
+        []
+      else
+        [ "    " + Cli.UI.Colors.warning("! Permission needed for " + String.join(grants, ", ")) ]
+
+    let links =
+      rows
+      |> List.indexedMap(fun(i, (text, jump)) ->
+        let key = if i < 9 then Frame.keyChip(display(i + 1)) else " "
+        ("  " + key + " " + text, Some(jump)))
+
+    List.flatten(
+      [ reviewPlainCells(title), reviewPlainCells(permission), reviewPlainCells([ "" ]), links ])
+
+
+/// Each heading in the combined diff links to the individual change.
+let reviewModuleDiff(
+  state: State,
+  path: List<String>,
+  indexed: List<(Int64 * ReviewChange)>,
+  width: Int64)
+  : List<ReviewDetailCell> =
+  byModule(indexed, fun((_, c)) -> reviewModulePath(c))
+  |> listFlatMap(fun((group, items)) ->
+    let prefix = String.join(group, ".")
+    let heading = if group == path then [] else [ ("  " + Cli.UI.Colors.boldText(prefix), None) ]
+    let rows =
+      items
+      |> listFlatMap(fun((at, c)) ->
+        let title = reviewChangeTitle({ c with name = reviewShortName(prefix, c.name) })
+        let label = "  " + reviewMarkGlyph(state, c) + title
+        let risk = reviewRiskLabel(c, " · ")
+        let (line, below) =
+          if risk == "" then
+            (label, [])
+          else if Cli.Tui.Text.styledWidth(label) + Cli.Tui.Text.styledWidth(risk) + 6 <= width then
+            (reviewWithResult(label, risk, width - 1), [])
+          else
+            (label, [ "      " + risk ])
+
+        let link = (line, Some(ReviewJump.Change(at)))
+        let source = reviewDiffLines(c) |> List.map(fun text -> "  " + text)
+        List.prepend(reviewPlainCells(List.flatten([ below, source, [ "" ] ])), link))
+
+    List.concat(heading, rows))
+
+
+let reviewModuleDetail(
+  state: State,
+  mode: ReviewMode,
+  path: List<String>,
+  cols: Int64)
+  : (Peek * List<ReviewPick>) =
+  let width = panelLineWidth(cols)
+  let indexed = reviewModuleChanges(mode, path)
+  let changes = List.map(indexed, Tuple2.second)
+  let (title, summary) = reviewModuleHeader(state, changes, path, mode.moduleView, width - 2)
+  let padding = (reviewBand, [ ("", None) ])
+  let testHeading(names: List<String>): String =
+    Cli.UI.Colors.boldText("Tests") + "   " + reviewTestSummary(mode, names)
+
+  let (subtitle, rows) =
+    match mode.moduleView with
+    | Diff ->
+      let items = reviewModuleDiff(state, path, indexed, width)
+      let body = List.map(items, fun row ->
+        let shade = if Option.isSome(Tuple2.second(row)) then reviewBand else ""
+        (shade, [ row ]))
+
+      (summary, body)
+    | Tests ->
+      let names = reviewTestsFor(changes)
+      let cases = reviewAffectedTestRows(names, { mode with filter = ReviewFilter.AllChanges })
+      ([ testHeading(names) ], reviewSingleColumn(cases))
+    | Summary ->
+      let names = reviewTestsFor(changes)
+      let attention = reviewModuleAttention(state, mode, path, indexed, names, width)
+      let openTests = if List.isEmpty(names) then None else Some(ReviewJump.AffectedTests(names))
+      let tests = (reviewBand, [ ("  " + testHeading(names), openTests) ])
+      let (direct, nested) = List.partition(indexed, fun((_, c)) -> reviewModulePath(c) == path)
+      let heading =
+        match List.last(path), nested with
+        | Some(name), [_, ...] -> $"This module ({name})"
+        | _ -> "Changes"
+
+      let items = reviewModuleItems(state, path, direct, heading, width)
+      let grid = reviewModuleGrid(path, nested, width)
+      let body =
+        List.flatten(
+          [ reviewSingleColumn(attention)
+            if List.isEmpty(attention) then [] else [ reviewGap ]
+            [ padding, tests, padding ]
+            reviewSingleColumn(items)
+            List.map(grid, fun cells -> ("", cells)) ])
+
+      (summary, body)
+
+  reviewBandedPage(mode, title, "module", reviewSummaryLines(subtitle, width), rows, width)
+
+
+let reviewModuleViewToggled(state: State, mode: ReviewMode): State =
+  match mode.moduleView with
+  | Diff | Tests -> reviewBack(state, mode)
+  | Summary ->
+    withReview(
+      state,
+      { reviewRemember(mode) with
+          moduleView = ReviewModuleView.Diff
+          detailPick = None
+          scroll = 0
+          note = "" })
+
+
+/// Module shortcuts work with focus in either pane.
+let reviewModuleShortcut(state: State, mode: ReviewMode, path: List<String>, key: String): State =
+  if mode.moduleView == ReviewModuleView.Tests then
+    state
+  else if key == "d" then
+    reviewModuleViewToggled(state, mode)
+  else if key == "t" then
+    let names =
+      reviewModuleChanges(mode, path)
+      |> List.map(Tuple2.second)
+      |> reviewTestsFor
+
+    reviewTestsRun(state, mode, names)
+  else if mode.moduleView == ReviewModuleView.Diff then
+    state
+  else
+    match Int64.parse(key) with
+    | Ok(n) when n >= 1 && n <= 9 ->
+      match List.getAt(Tuple2.second(reviewDetail(state, mode)), n - 1) with
+      | Some(p) ->
+        match p.jump with
+        | Change(_) -> reviewJump(state, mode, p.jump)
+        | Failure(_) -> reviewJump(state, { mode with detailPick = Some(n - 1) }, p.jump)
+        | _ -> state
+      | None -> state
+    | _ -> state
