@@ -7,6 +7,7 @@ module Darklang.Cli.Workspace
 let reviewChangeOf(
   state: State,
   item: Review.Item,
+  targets: Dict<String, String>,
   folded: List<String>,
   missing: List<Review.Reach>)
   : ReviewChange =
@@ -50,6 +51,11 @@ let reviewChangeOf(
       diffText = diffText
       usedBy = item.usedBy
       tests = item.testNames
+      dedicatedTests =
+        if item.kind == "fn" then
+          List.filter(item.testNames, fun test -> dedicatedTo(targets, item.name, test))
+        else
+          []
       folded = folded
       results = [] }
 
@@ -104,9 +110,11 @@ let reviewGrouped(changes: List<ReviewChange>): List<ReviewChange> =
 let reviewChangesFrom(state: State, r: Review.Record): List<ReviewChange> =
   let warnings = Review.scopeWarnings(r) |> List.map(Cli.UI.Colors.dimText)
   let missing = List.filter(r.reach, fun e -> e.grant == "missing")
-  Review.listed(r)
+  let listed = Review.listed(r)
+  let targets = reviewTestTargets(state.branchId, List.map(listed, Tuple2.first))
+  listed
   |> List.map(fun((item, folded)) ->
-    let change = reviewChangeOf(state, item, folded, missing)
+    let change = reviewChangeOf(state, item, targets, folded, missing)
     let notes = Review.said(r.verdicts, item) |> List.map(fun l -> "  " + l)
     match List.concat(warnings, notes) with
     | [] -> change
@@ -199,6 +207,7 @@ let newReviewMode(changes: List<ReviewChange>, filter: ReviewFilter): ReviewMode
       grouping = ReviewGrouping.ByModule
       foldedDependencies = []
       expandedDependencyTests = []
+      expandedAffectedTests = []
       detailPick = None
       followed = []
       foldedFollowed = [ [] ]
@@ -209,6 +218,7 @@ let newReviewMode(changes: List<ReviewChange>, filter: ReviewFilter): ReviewMode
       foldedModules = []
       filter = filter
       testResults = Dict.empty
+      testResultsVersion = LanguageTools.Live.version()
       failureView = ReviewFailureView.Closed
       at = 0
       conflicts = []
@@ -242,6 +252,7 @@ let reviewOpened(state: State): State =
         conflicts = conflicts
         commits = commits }
 
+  let mode = reviewWithSavedTests(state.branchId, mode)
   withWorkspace(
     state,
     { state.workspace with
@@ -289,6 +300,7 @@ let reviewFilterToggled(state: State, mode: ReviewMode): State =
     reviewKeepVisible(
       { mode with filter = filter, at = at, detailPick = None, scroll = 0, note = "" })
 
+  let next = if reviewOnTestList(next) then reviewTestListKept(state, mode, next) else next
   reviewFilterKept(
     withWorkspace(state, { state.workspace with reviewFilter = filter, review = Some(next) }))
 
@@ -451,6 +463,17 @@ let reviewPositionKept(state: State, before: ReviewMode, after: ReviewMode): Rev
     { after with find = next.find, scroll = paneScrolled(next, region, 0) }
 
 
+/// Return to the previous page if an edit or filter removed the last test.
+let reviewTestListKept(state: State, before: ReviewMode, after: ReviewMode): ReviewMode =
+  if List.isEmpty(reviewSelectedTests(after, TestScope.AllAffected)) then
+    let back = reviewBack(state, after)
+    back.workspace.review
+    |> Option.withDefault(
+      { after with moduleView = ReviewModuleView.Summary, back = [], detailPick = None })
+  else
+    reviewDetailKept(state, before, reviewPositionKept(state, before, after))
+
+
 /// A new commit or conflict can push the row we're reading down the list.
 let reviewSelectionKept(state: State, mode: ReviewMode, fresh: ReviewMode): ReviewMode =
   let picked = reviewSelectedKey(mode)
@@ -460,7 +483,7 @@ let reviewSelectionKept(state: State, mode: ReviewMode, fresh: ReviewMode): Revi
     |> Option.withDefault(min(mode.at, max(0, List.length(fresh.changes) - 1)))
 
   let kept =
-    { reviewResultsKept(mode, fresh) with
+    { fresh with
         at = reviewSelection(fresh.changes, fresh.filter, at)
         collapsed = mode.collapsed
         grouping =
@@ -469,6 +492,7 @@ let reviewSelectionKept(state: State, mode: ReviewMode, fresh: ReviewMode): Revi
           | ByDependency(_) -> ReviewGrouping.ByDependency(reviewDependencies(fresh))
         foldedDependencies = mode.foldedDependencies
         expandedDependencyTests = mode.expandedDependencyTests
+        expandedAffectedTests = mode.expandedAffectedTests
         back =
           mode.back
           |> List.filter(fun page ->
@@ -495,8 +519,10 @@ let reviewSelectionKept(state: State, mode: ReviewMode, fresh: ReviewMode): Revi
 
   let kept = reviewKeepVisible({ kept with other = other })
   match other with
-  | Some(OnModule(_))
-    when kept.other == mode.other && mode.moduleView != ReviewModuleView.Summary ->
+  | _ when reviewOnTestList(mode) && kept.other == mode.other ->
+    let tests = { kept with moduleView = mode.moduleView, commit = None, otherLines = [] }
+    reviewTestListKept(state, mode, tests)
+  | Some(OnModule(_)) when kept.other == mode.other && mode.moduleView == ReviewModuleView.Diff ->
     reviewPositionKept(state, mode, { kept with moduleView = mode.moduleView })
   | Some(OnReference(_, _)) | Some(OnModule(_)) | Some(OnFollowedModule(_)) -> kept
   | Some(OnFollowed(_)) -> reviewOtherLoaded(state, kept)

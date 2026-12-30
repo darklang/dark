@@ -122,8 +122,8 @@ let paletteRows(state: State): List<PaletteRow> =
 
       row(
         "run its tests",
-        "^y",
-        "run this test, the item’s tests or all tests under the open module",
+        "t",
+        "run dedicated tests, this test or the open module’s tests",
         paletteCtrl(Cli.Stdin.Key.Key.Y))
 
       row(
@@ -151,7 +151,7 @@ let paletteRows(state: State): List<PaletteRow> =
   let available =
     match unfoldedTab(state) with
     | Some(page) when List.any(Option.toList(page.footer), hasTestAction) -> actions
-    | _ -> List.filter(actions, fun action -> action.keys != "^y")
+    | _ -> List.filter(actions, fun action -> action.keys != "t")
 
   List.flatten([ available, [ experiment ], commands ])
 

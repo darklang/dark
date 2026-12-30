@@ -5286,17 +5286,17 @@ test workspaceItemPageButtons =
 
   Test.all(
     // Align the buttons to the right edge of the page.
-    [ plain(noRuns) |> Test.equal("      traces  ^t    tests  ^y ")
+    [ plain(noRuns) |> Test.equal("   traces  ^t    dedicated  t ")
 
       // Without recorded runs, only the tests button is active.
-      clicks(noRuns) |> Test.equal([ (19, 30, "tests") ])
+      clicks(noRuns) |> Test.equal([ (16, 30, "tests") ])
 
       // Types without tests have no buttons.
       plain(forType) |> Test.equal("")
       clicks(forType) |> Test.equal([])
 
       // Show the failure count on a red button.
-      plain(failing) |> Test.equal("                tests ✗ 2  ^y ")
+      plain(failing) |> Test.equal("                 tests ✗ 2  t ")
       String.contains(failing.text, "48;5;88m") |> Test.equal(true)
       (Cli.Workspace.pageAction("tests")).kind |> Test.equal("action") ])
 
@@ -6347,24 +6347,29 @@ test itemTestsGroupNamesAndKeepTheirLinks =
   let other = target([ "Darklang", "Stdlib", "List", "Tests" ], "any")
   let tests = [ first, second, third, other ]
   let passed = Some(Cli.Packages.Test.Summary.Passed)
-  let rows =
-    Cli.Workspace.itemTestRows(
-      "tests",
-      tests,
+  let summary =
+    Cli.Workspace.itemTestSummary(
       [ passed
         None
         Some(Cli.Packages.Test.Summary.Failed([ "expected true" ]))
-        None ],
-      current)
+        None ])
+
+  let rows = Cli.Workspace.itemTestRows("tests", tests, summary, current)
 
   let local =
     Cli.Workspace.itemTestRows(
       "tests",
       [ second, third ],
-      [ passed, passed ],
+      Cli.Workspace.itemTestSummary([ passed, passed ]),
       docs)
 
-  let single = Cli.Workspace.itemTestRows("tests", [ second ], [ passed ], docs)
+  let single =
+    Cli.Workspace.itemTestRows(
+      "tests",
+      [ second ],
+      Cli.Workspace.itemTestSummary([ passed ]),
+      docs)
+
   let text(lines: List<Cli.Workspace.PanelLine>): List<String> =
     List.map(lines, fun line -> Cli.Tui.Text.stripSgr(line.text))
 
@@ -6373,7 +6378,10 @@ test itemTestsGroupNamesAndKeepTheirLinks =
     |> Option.andThen(fun line -> Cli.Workspace.linkAt(line, column))
 
   Test.all(
-    [ text(rows)
+    [ Cli.Workspace.testsOutcomeOf(summary)
+      |> Test.equal(Cli.Workspace.TestsOutcome.SomeFailed(1))
+
+      text(rows)
       |> Test.equal(
         [ ""
           "tests · 1 failed · 2 not run · 1 passed"
@@ -6431,7 +6439,7 @@ test itemTestsShowSharedPathsOnce =
     Cli.Workspace.itemTestRows(
       "tests",
       [ docs, first, second, local ],
-      [ passed, None, passed, None ],
+      Cli.Workspace.itemTestSummary([ passed, None, passed, None ]),
       current)
 
   Test.all(
@@ -6462,13 +6470,17 @@ test itemTestsOmitTheLocalTestsModule =
         { modules = List.append(current, "Tests"), name = name, kind = "test" })
 
   let rows =
-    Cli.Workspace.itemTestRows("tests", tests, [ None, None, None ], current)
+    Cli.Workspace.itemTestRows(
+      "tests",
+      tests,
+      Cli.Workspace.itemTestSummary([ None, None, None ]),
+      current)
 
   let single =
     Cli.Workspace.itemTestRows(
       "tests for insertAt",
       List.take(tests, 1),
-      [ None ],
+      Cli.Workspace.itemTestSummary([ None ]),
       current)
 
   Test.all(
@@ -6514,6 +6526,94 @@ test itemSuitesStayWithinTheirModule =
       Cli.Workspace.testNamesFunction("allocate", "all") |> Test.equal(false) ])
 
 
+test itemAndReviewAgreeOnDedicatedTests = Instance.withProcess(fun i ->
+  let source =
+    String.join(
+      [ "module Groups ="
+        "  let discount(n: Int64): Int64 = n + 20"
+        "let total(n: Int64): Int64 = n - Groups.discount(n)"
+        "module Tests ="
+        "  let sample(n: Int64): Int64 = n + 1"
+        "  test saving = Groups.discount(sample(2)) |> Test.equal(23)"
+        "  test twice = Groups.discount(1) + Groups.discount(2) |> Test.equal(43)"
+        "  test receipt = total(3) |> Test.equal(-20)"
+        "  test both = total(3) + Groups.discount(3) |> Test.equal(3)" ],
+      "\n")
+
+  let (code, message) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.Shop" ], source)
+
+  if code != 0 then
+    Test.fail(message)
+  else
+    let out =
+      Instance.output(
+        i,
+        [ "eval", "Darklang.Cli.Tests.Workspace.shopTestGroups(())" ])
+
+    if out == "Pass" || String.endsWith(out, ".Pass") then
+      Test.Result.Pass
+    else
+      Test.fail(out))
+
+
+let shopTestGroups(_u: Unit): Test.Result =
+  let branch = SCM.Branch.mainBranchId
+  let ref =
+    Cli.Workspace.panelReference([ "Me", "Shop", "Groups" ], "discount", "fn")
+
+  let item(name: String): Cli.Review.Item =
+    let (_, tests) = Cli.Review.usersOf(branch, name, "fn")
+    { ReviewWalk.item(name, "abc", [], "low") with testNames = tests }
+
+  let discount = item("Me.Shop.Groups.discount")
+  let total = item("Me.Shop.total")
+  let targets = Cli.Workspace.reviewTestTargets(branch, [ discount, total ])
+  let change =
+    Cli.Workspace.reviewChangeOf(workspaceState(), discount, targets, [], [])
+
+  let mode = reviewModeOf([ change ])
+  let page(scope: Cli.Workspace.TestScope): List<String> =
+    Cli.Workspace.pageTests(branch, ref, scope)
+    |> List.map(Cli.Packages.Test.fullPath)
+    |> List.sort
+
+  let review(scope: Cli.Workspace.TestScope): List<String> =
+    let names = Cli.Workspace.reviewSelectedTests(mode, scope)
+    Cli.Workspace.reviewTestsNamed(branch, names)
+    |> List.map(Cli.Packages.Test.fullPath)
+    |> List.sort
+
+  let dedicated = Cli.Workspace.TestScope.Dedicated
+  let all = Cli.Workspace.TestScope.AllAffected
+  let saving = "Me.Shop.Tests.saving"
+  let twice = "Me.Shop.Tests.twice"
+  let both = "Me.Shop.Tests.both"
+  let receipt = "Me.Shop.Tests.receipt"
+  let direct = page(dedicated)
+  let affected = page(all)
+  Test.all(
+    [ direct |> Test.equal([ saving, twice ])
+
+      affected |> Test.equal([ both, receipt, saving, twice ])
+
+      review(dedicated) |> Test.equal(direct)
+
+      review(all) |> Test.equal(affected)
+
+      Dict.get(targets, both) |> Test.equal(None)
+
+      Dict.get(targets, receipt) |> Test.equal(Some(total.name))
+
+      Cli.Workspace.reviewTestsNamed(
+        branch,
+        [ saving, saving, "Me.Shop.Tests.gone" ])
+      |> List.map(Cli.Packages.Test.fullPath)
+      |> Test.equal([ saving ])
+
+      Cli.Workspace.reviewTestsNamed(branch, []) |> Test.equal([]) ])
+
+
 test itemPageRunsOnlyDedicatedTests =
   let state = workspaceState()
   let ref =
@@ -6521,7 +6621,10 @@ test itemPageRunsOnlyDedicatedTests =
       { modules = [ "Darklang", "Stdlib", "List" ], name = "all", kind = "fn" }
 
   let selected(item: Cli.Workspace.Reference): List<String> =
-    Cli.Workspace.pageTests(state.branchId, item)
+    Cli.Workspace.pageTests(
+      state.branchId,
+      item,
+      Cli.Workspace.TestScope.Dedicated)
     |> List.map(Cli.Packages.Test.fullPath)
 
   let listed =
@@ -6604,7 +6707,7 @@ test otherTestsStaySeparate =
 
     let deps = workspacePress(panel, Cli.Stdin.Key.Key.B, plain, Some("b"))
 
-    let opened = workspacePress(panel, Cli.Stdin.Key.Key.T, plain, Some("t"))
+    let opened = workspacePress(panel, Cli.Stdin.Key.Key.X, plain, Some("x"))
     let closed = Cli.Workspace.followPanelLink(opened, toggle)
     let hasHeading(s: Cli.Workspace.State, prefix: String): Bool =
       Option.toList(Cli.Workspace.activeTab(s))
@@ -6644,11 +6747,17 @@ test otherTestsStaySeparate =
 
         links(closed) |> Test.equal(links(start))
 
-        Cli.Workspace.pageTests(opened.branchId, ref)
+        Cli.Workspace.pageTests(
+          opened.branchId,
+          ref,
+          Cli.Workspace.TestScope.Dedicated)
         |> List.map(fun t -> t.location.name)
         |> Test.equal([ "length" ])
 
-        Cli.Workspace.pageTests(opened.branchId, check)
+        Cli.Workspace.pageTests(
+          opened.branchId,
+          check,
+          Cli.Workspace.TestScope.Dedicated)
         |> List.map(fun t -> t.location.name)
         |> Test.equal([ check.name ]) ])
 
@@ -6669,7 +6778,9 @@ test itemTestShortcutOnlyOnPinnedButton =
       [ List.any(buttons, Cli.Workspace.hasTestAction) |> Test.equal(true)
 
         List.any(buttons, fun footer ->
-          String.contains((Cli.Workspace.footerLine(footer, 80)).text, "^y"))
+          String.contains(
+            Cli.Tui.Text.stripSgr((Cli.Workspace.footerLine(footer, 80)).text),
+            "dedicated  t"))
         |> Test.equal(true)
 
         List.any(page.lines, fun line -> String.contains(line.text, "^y"))
@@ -6724,7 +6835,9 @@ test pageTestsRunInTheBackground =
     counts)
 
   let ticked = Cli.Workspace.testsTick(slow)
-  let again = Cli.Workspace.pageTestsRun(ticked)
+  let again =
+    Cli.Workspace.pageTestsRun(ticked, Cli.Workspace.TestScope.Dedicated)
+
   let footer =
     plainRows(ticked, Cli.Tui.Size { width = 120, height = 30 })
     |> String.join("\n")
@@ -7046,7 +7159,10 @@ test moduleAndSingleTestShortcuts =
     match Cli.Workspace.itemRef(s) with
     | None -> []
     | Some(ref) ->
-      Cli.Workspace.pageTests(s.branchId, ref)
+      Cli.Workspace.pageTests(
+        s.branchId,
+        ref,
+        Cli.Workspace.TestScope.Dedicated)
       |> List.map(Cli.Packages.Test.fullPath)
 
   let parent = Cli.Workspace.showModule(start, path)
@@ -7065,7 +7181,7 @@ test moduleAndSingleTestShortcuts =
     let single = Cli.Workspace.followPanelLink(child, ref)
     Test.all(
       [ List.any(actions(parent), fun line ->
-          String.contains(line, "^y run all tests"))
+          String.contains(line, "t run all tests"))
         |> Test.equal(true)
 
         List.contains(names(parent), String.join(testPath, "."))
@@ -7086,7 +7202,8 @@ test moduleAndSingleTestShortcuts =
 
         names(single) |> Test.equal([ String.join(testPath, ".") ])
 
-        List.any(actions(single), fun line -> String.contains(line, "^y"))
+        List.any(actions(single), fun line ->
+          String.contains(Cli.Tui.Text.stripSgr(line), "run test  t"))
         |> Test.equal(true)
 
         actions(empty) |> Test.equal([])
@@ -7424,7 +7541,7 @@ test itemButtonsStayWhileCodeScrolls =
 
         Cli.Workspace.PageButton
           { label = "tests"
-            key = "^y"
+            key = "t"
             colors = Cli.Workspace.testsColors
             action = Some("tests") } ])
 
@@ -7438,7 +7555,7 @@ test itemButtonsStayWhileCodeScrolls =
 
   let footerRow(s: Cli.Workspace.State, at: Cli.Tui.Size): Option<Int64> =
     List.findFirstIndex(plainRows(s, at), fun l ->
-      String.contains(l, "traces  ^t    tests  ^y"))
+      String.contains(l, "traces  ^t    tests  t"))
 
   let scrolledTo(n: Int64): Cli.Workspace.State =
     Cli.Workspace.panelOpened(there, { page with scroll = n })
@@ -7506,13 +7623,13 @@ test itemButtonsStayWhileCodeScrolls =
 
       pressed(down, size, "traces  ^t") |> Test.equal(Some("trace"))
 
-      pressed(end_, size, "tests  ^y") |> Test.equal(Some("tests"))
+      pressed(end_, size, "tests  t") |> Test.equal(Some("tests"))
 
-      pressed(top, narrow, "tests  ^y") |> Test.equal(Some("tests"))
+      pressed(top, narrow, "tests  t") |> Test.equal(Some("tests"))
 
       pressed(beside, narrow, "traces  ^t") |> Test.equal(Some("trace"))
 
-      pressed(beside, narrow, "tests  ^y") |> Test.equal(Some("tests"))
+      pressed(beside, narrow, "tests  t") |> Test.equal(Some("tests"))
 
       pressed(beside, smallest, "traces") |> Test.equal(Some("trace"))
 

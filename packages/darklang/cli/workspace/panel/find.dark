@@ -156,13 +156,24 @@ let paneFindHints(): String =
 
 let paneSearchable(page: Peek): Bool =
   List.contains(
-    [ "module", "fn", "type", "test", "val", "value", "trait", "impl", "commit", "change" ],
+    [ "module"
+      "fn"
+      "type"
+      "test"
+      "tests"
+      "val"
+      "value"
+      "trait"
+      "impl"
+      "commit"
+      "change" ],
     page.kind)
 
 
 let paneFindLabel(page: Peek): String =
   match page.kind with
   | "module" -> "module"
+  | "tests" -> "tests"
   | "commit" -> "commit"
   | "change" -> "change"
   | _ -> "item"

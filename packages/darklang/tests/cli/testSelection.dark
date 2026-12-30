@@ -118,6 +118,24 @@ test tableRowsShowAsAGroup =
   |> Test.equal([ "Demo.Tests.halves › (4, 2)", "Demo.Tests.halves › (6, 4)" ])
 
 
+test reviewKeepsTheCasesOfOneTest =
+  let name = "Demo.Tests › tickets › price"
+  let row(label: String): Cli.Packages.Test.TestJson =
+    Cli.Packages.Test.TestJson
+      { name = label, status = "passed", messages = [], cached = false }
+
+  let adult = row(name + " › adult")
+  let student = row(name + " › student")
+  let other = row(name + "Limit")
+  let results = [ adult, other, student ]
+  Test.all(
+    [ Cli.Packages.Test.casesFor(results, name)
+      |> Test.equal([ adult, student ])
+
+      Cli.Packages.Test.casesFor(results, other.name)
+      |> Test.equal([ other ]) ])
+
+
 test aFilterWithArgumentsPicksOneRow =
   let path = "Darklang.Demo.Tests.lengths"
   let picks = fun filter ->

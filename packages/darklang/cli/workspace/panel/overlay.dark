@@ -57,7 +57,7 @@ let keysLines(): List<String> =
     heading("The panel on the right")
     row("click", "open a reference in a tab · drag to select text")
     row("shift+↑↓", "scroll it")
-    row("u b t", "with the panel focused, toggle uses, used by or other tests")
+    row("u b x", "with the panel focused, toggle uses, used by or other tests")
     row("^o", "fold it to a handle, or open it")
     row("^w", "close its tab")
     row("^l", "widen it to the whole screen, or put it back")
@@ -65,7 +65,8 @@ let keysLines(): List<String> =
     row("^t", "a fn's traces: ↑↓ choose, ⏎ details, v view in code; else the last trace")
     row("t r p x", "on a trace: add or open a test, resume, pin/unpin or delete")
     row("tab s v c d", "on a secret: set, reveal, copy, drop the older value")
-    row("^y", "run this test, the item’s tests or all tests under the open module")
+    row("t", "with the panel focused, run dedicated tests, a test or a module")
+    row("T", "run all affected tests for the focused item")
     row("^x", "edit the item in front")
     ""
     heading("The packages tree")

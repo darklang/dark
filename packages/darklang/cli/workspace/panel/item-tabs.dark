@@ -181,8 +181,15 @@ let itemButtons(
 
   let tests =
     let button(suffix: String, colors: ButtonColors): List<PageButton> =
-      let label = if ref.kind == "test" then "run test" else "tests"
-      [ PageButton { label = label + suffix, key = "^y", colors = colors, action = Some("tests") } ]
+      let label =
+        if ref.kind == "test" then
+          "run test"
+        else if ref.kind == "fn" then
+          "dedicated"
+        else
+          "tests"
+
+      [ PageButton { label = label + suffix, key = "t", colors = colors, action = Some("tests") } ]
 
     match outcome with
     | NoTests -> []
@@ -309,7 +316,16 @@ let showItem(state: State, ref: Reference): State =
   let width = if beside then cols - leftCols - 3 else cols
   let page = itemPageFor(state, ref, values, width)
   let parts = itemSections(page, item, Some(expanded))
-  let buttons = itemButtons(ref, runs, Option.isSome(shown), parts.testsOutcome)
+  let primary = itemButtons(ref, runs, Option.isSome(shown), parts.testsOutcome)
+  let buttons =
+    if parts.hasOtherTests then
+      List.append(
+        primary,
+        PageButton
+          { label = "run all", key = "T", colors = testsColors, action = Some("all tests") })
+    else
+      primary
+
   let keys =
     if beside then
       "^t older · ^l or esc back to the side"
@@ -395,7 +411,8 @@ let pageActionDone(state: State, action: String): State =
     match frontRef(state) with
     | Some(ref) -> runsOpened(state, ref)
     | None -> state
-  | "tests" -> pageTestsRun(state)
+  | "tests" -> pageTestsRun(state, TestScope.Dedicated)
+  | "all tests" -> pageTestsRun(state, TestScope.AllAffected)
   | "uses" | "used by" | "other tests" -> togglePageSection(state, action)
   | _ -> state
 
@@ -529,7 +546,7 @@ let showModule(state: State, path: List<String>): State =
       Packages.Test.lastOutcomes(state.branchId, List.map(tests, fun t -> t.entity.hash))
 
     let mark =
-      match testsOutcomeOf(outcomes) with
+      match testsOutcomeOf(itemTestSummary(outcomes)) with
       | AllPassed -> Cli.UI.Colors.success(" ✓")
       | SomeFailed(n) -> Cli.UI.Colors.error(" ✗ " + display(n))
       | NoTests | NotRun -> ""

@@ -1,0 +1,200 @@
+/// Select tests for item pages and draft review.
+module Darklang.Cli.Workspace
+
+type TestScope =
+  | Dedicated
+  | AllAffected
+
+
+/// When running a function's dedicated tests, skip the search for indirect callers.
+let testsInScope(
+  kind: String,
+  scope: TestScope,
+  dedicated: List<'a>,
+  affected: Unit -> List<'a>)
+  : List<'a> =
+  if kind == "fn" && scope == TestScope.Dedicated then dedicated else affected()
+
+
+/// Tests can live beside the item, under `Foo.Tests`, or in a matching path like `Cli.Tests.Foo`.
+let inItemSuite(
+  item: LanguageTools.ProgramTypes.ItemLocation,
+  test: LanguageTools.ProgramTypes.ItemLocation)
+  : Bool =
+  // For Foo, include Foo.Tests.Bar but leave Foo.Bar.Tests to Foo.Bar.
+  let prefix = List.take(test.modules, List.length(item.modules) + 1)
+  item.owner == test.owner
+  && (test.modules == item.modules || List.remove(prefix, "Tests") == item.modules)
+
+
+/// Match `allStopsAtTheFirstFalse` to `all`, but keep `allocate` separate.
+let testNamesFunction(test: String, fn: String): Bool =
+  test == fn
+  || String.startsWith(test, fn)
+     && (String.charAt(test, String.length(fn))
+         |> Option.map(fun c -> Char.isUppercase(c) || c == '_')
+         |> Option.withDefault(false))
+
+
+let testReferences(branchId: Uuid, tests: List<Deps.ItemMatch>): List<SCM.Deps.NamedReference> =
+  let sources =
+    tests
+    |> List.filterMap(fun((hash, test, kind)) ->
+      if kind == LanguageTools.ProgramTypes.ItemKind.Test then
+        Some((test, LanguageTools.ProgramTypes.Reference.PackageTest(hash)))
+      else
+        None)
+
+  // Passing an empty list to namedReferencesFor would read the whole graph.
+  if List.isEmpty(sources) then
+    []
+  else
+    SCM.Deps.namedReferencesFor(branchId, sources) |> Result.withDefault([])
+
+
+/// Map each test to its only matching function. Repeated calls count once.
+let singleTestTargets(
+  branchId: Uuid,
+  tests: List<Deps.ItemMatch>,
+  counts: (LanguageTools.ProgramTypes.Hash, LanguageTools.ProgramTypes.ItemLocation) -> Bool)
+  : Dict<String, String> =
+  testReferences(branchId, tests)
+  |> List.filterMap(fun((test, _, target, loc)) ->
+    match target with
+    | PackageFn(hash) when counts(hash, loc) -> Some((Deps.fqnOf(test), Deps.fqnOf(loc)))
+    | _ -> None)
+  |> List.unique
+  |> List.groupBy(Tuple2.first)
+  |> List.filterMap(fun((_, calls)) ->
+    match calls with
+    | [only] -> Some(only)
+    | _ -> None)
+  |> Dict.fromEntries
+
+
+/// Count direct references to application functions, including unchanged ones.
+/// Ignore test helpers, the standard library and functions bundled with Dark.
+let dedicatedTestTargets(branchId: Uuid, tests: List<Deps.ItemMatch>): Dict<String, String> =
+  singleTestTargets(branchId, tests, fun(hash, loc) ->
+    !Packages.Search.inTestModule(loc.modules)
+    && !Packages.Search.isStdlib(loc.owner, loc.modules)
+    && !Permissions.Command.bundledName(
+      Deps.fqnOf(loc),
+      LanguageTools.ProgramTypes.hashToString(hash)))
+
+
+/// Look up direct test references for all reviewed functions in one batch.
+let reviewTestTargets(branchId: Uuid, items: List<Review.Item>): Dict<String, String> =
+  let functions =
+    items
+    |> List.filter(fun item -> item.kind == "fn" && !List.isEmpty(item.testNames))
+    |> List.filterMap(fun item -> Review.locatedKind(item.name, item.kind))
+
+  if List.isEmpty(functions) then
+    Dict.empty
+  else
+    dedicatedTestTargets(branchId, SCM.Deps.dependentsFor(branchId, functions))
+
+
+let dedicatedTo(targets: Dict<String, String>, fn: String, test: String): Bool =
+  Dict.get(targets, test) == Some(fn)
+
+
+/// Bundled functions use their own suite. For other functions, save the location
+/// so we can look up indirect tests when needed.
+type OtherItemTests =
+  | InSuite(List<Deps.ItemMatch>)
+  | AffectedBy(LanguageTools.ProgramTypes.ItemLocation)
+
+
+/// Return the tests that `t` runs and how to find the rest.
+let itemTests(
+  branchId: Uuid,
+  kind: String,
+  results: LanguageTools.ProgramTypes.Search.SearchResults,
+  dependents: List<Deps.ItemMatch>)
+  : (List<Deps.ItemMatch> * OtherItemTests) =
+  let noOthers = OtherItemTests.InSuite([])
+  match pickedItem(kind, results) with
+  | None -> ([], noOthers)
+  | Some(picked) when kind == "test" -> (Packages.Test.liveMatches(branchId, [ picked ]), noOthers)
+  | Some((hash, item, Fn))
+    when !Permissions.Command.bundledName(
+           Deps.fqnOf(item),
+           LanguageTools.ProgramTypes.hashToString(hash)) ->
+    let tests = Packages.Test.liveMatches(branchId, dependents)
+    let targets = dedicatedTestTargets(branchId, tests)
+    let name = Deps.fqnOf(item)
+    let dedicated =
+      List.filter(tests, fun((_, test, _)) -> dedicatedTo(targets, name, Deps.fqnOf(test)))
+
+    (dedicated, OtherItemTests.AffectedBy(item))
+  | Some((_, item, _)) ->
+    let local =
+      Packages.Test.liveMatches(branchId, dependents)
+      |> List.filter(fun((_, test, _)) -> inItemSuite(item, test))
+
+    if kind != "fn" then
+      (local, noOthers)
+    else
+      let (named, rest) =
+        List.partition(local, fun((_, test, _)) -> testNamesFunction(test.name, item.name))
+
+      // A differently named test still qualifies if it calls only this function in the module.
+      let targets =
+        singleTestTargets(branchId, rest, fun(_, loc) ->
+          loc.owner == item.owner && loc.modules == item.modules)
+
+      let name = Deps.fqnOf(item)
+      let (exclusive, other) =
+        List.partition(rest, fun((_, test, _)) -> dedicatedTo(targets, name, Deps.fqnOf(test)))
+
+      (List.concat(named, exclusive), OtherItemTests.InSuite(other))
+
+
+/// Both the expandable list and Run all use these additional tests.
+let otherItemTests(
+  branchId: Uuid,
+  dedicated: List<Deps.ItemMatch>,
+  other: OtherItemTests)
+  : List<Deps.ItemMatch> =
+  match other with
+  | InSuite(rest) -> rest
+  | AffectedBy(item) ->
+    let shown = List.map(dedicated, fun((_, loc, _)) -> loc)
+    let others =
+      Packages.Test.dependentTests(branchId, [ (item, LanguageTools.ProgramTypes.ItemKind.Fn) ])
+      |> Result.withDefault([])
+      |> List.filter(fun((loc, _)) -> !List.contains(shown, loc))
+
+    Packages.Test.matchesAt(branchId, others)
+
+
+/// Search accepts paths without an owner, so check the owner and module path here.
+let moduleTests(branchId: Uuid, path: List<String>): List<Packages.Test.LocatedTest> =
+  match path with
+  | [] -> []
+  | [owner, ...modules] ->
+    let depth = List.length(modules)
+    Packages.Test.liveTests(branchId, path, "")
+    |> List.filter(fun t ->
+      t.location.owner == owner && List.take(t.location.modules, depth) == modules)
+
+
+/// Look up the item again in case it changed since the tab opened.
+let pageTests(branchId: Uuid, ref: Reference, scope: TestScope): List<Packages.Test.LocatedTest> =
+  if ref.kind == "module" then
+    moduleTests(branchId, ref.modules)
+  else
+    let results = Packages.Query.searchExactMatch(branchId, ref.modules, ref.name)
+    let dependents = itemDependents(branchId, ref.kind, results)
+    let (tests, other) = itemTests(branchId, ref.kind, results, dependents)
+    testsInScope(ref.kind, scope, tests, fun () ->
+      List.concat(tests, otherItemTests(branchId, tests, other)))
+    |> Packages.Test.loadMatches
+
+
+/// Resolve the exact test names from the review on the current branch.
+let reviewTestsNamed(branchId: Uuid, names: List<String>): List<Packages.Test.LocatedTest> =
+  let targets = List.filterMap(names, fun name -> Review.locatedKind(name, "test"))
+  Packages.Test.matchesAt(branchId, targets) |> Packages.Test.loadMatches

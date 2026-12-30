@@ -171,7 +171,7 @@ test reviewDependencyExplainsGrouping =
 
       String.contains(shown(80), "↗ Shared change · ⏎ jump") |> Test.equal(true)
 
-      String.contains(shown(132), "T run 1 affected test") |> Test.equal(true)
+      String.contains(shown(132), "run 1 affected test") |> Test.equal(true)
 
       String.contains(detail(start), "Uses      Me.Shop.Price.fee ↗")
       |> Test.equal(true)
@@ -336,6 +336,7 @@ test reviewDependencyDetailLinks =
   let fee = { reviewEditOf("Me.Shop.fee", []) with uses = [ tax.name ] }
   let quote =
     { reviewEditOf("Me.Shop.quote", [ "Me.Shop.Tests.total" ]) with
+        dedicatedTests = []
         uses = [ fee.name ] }
 
   let mode = reviewModeOf([ quote, fee, tax ])
@@ -355,8 +356,25 @@ test reviewDependencyDetailLinks =
   let back = clickText(marked, size, "← Back", 3)
   let tests = reviewKey(reviewKey(reviewKey(start, tab), down), enter)
   let clickedTests = clickText(start, size, "1 affected test ·", 2)
+  let collapsed = clickText(clickedTests, size, "▾ 1 affected test", 0)
+  let toggle(s: Cli.Workspace.State): Cli.Workspace.State =
+    reviewPressed(s, Cli.Stdin.Key.Key.X, Some("x"))
+
+  let text(s: Cli.Workspace.State): String =
+    String.join(plainRows(s, size), "\n")
+
+  let expanded(s: Cli.Workspace.State): Bool =
+    let m = currentReview(s)
+    m.moduleView == mode.moduleView
+    && m.back == []
+    && Option.isNone(s.testRun)
+    && String.contains(text(s), "▾ 1 affected test")
+    && String.contains(text(s), "Me.Shop.Tests.total")
+    && String.contains(text(s), "fee ↗")
+
   let run = reviewKey(reviewKey(reviewKey(start, tab), down), down)
-  let clickedRun = clickText(start, size, "t Run", 1)
+  let clickedRun = clickText(start, size, "T Run", 1)
+  let selectedCase = reviewKey(reviewKey(tests, down), down)
   let stacked = clickText(start, { size with width = 80 }, "fee ↗", 3)
   Test.all(
     [ (currentReview(feeByKey)).at |> Test.equal(1)
@@ -388,11 +406,24 @@ test reviewDependencyDetailLinks =
         "space mark unreviewed")
       |> Test.equal(true)
 
-      (currentReview(tests)).moduleView
-      |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+      expanded(tests) |> Test.equal(true)
 
-      (currentReview(clickedTests)).moduleView
-      |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+      expanded(clickedTests) |> Test.equal(true)
+
+      expanded(toggle(start)) |> Test.equal(true)
+
+      String.contains(text(collapsed), "Me.Shop.Tests.total")
+      |> Test.equal(false)
+
+      String.contains(text(reviewKey(tests, enter)), "▸ 1 affected test")
+      |> Test.equal(true)
+
+      String.contains(text(toggle(tests)), "Me.Shop.Tests.total")
+      |> Test.equal(false)
+
+      Cli.Workspace.reviewCurrentJump(selectedCase, currentReview(selectedCase))
+      |> Test.equal(
+        Some(Cli.Workspace.ReviewJump.TestCase("Me.Shop.Tests.total", None)))
 
       (currentReview(clickedTests)).testResults |> Test.equal(Dict.empty)
 
@@ -460,11 +491,12 @@ test reviewBackSkipsDiscardedChanges =
       |> Test.equal(false) ])
 
 
-/// Changed tests link to their diffs. The full list of affected cases opens separately.
+/// Changed tests link to their diffs. The affected tests have a separate toggle.
 test reviewDependencyChangePage =
   let name = "Me.Shop.Tests.discount"
   let item =
     { reviewEditOf("Me.Shop.Groups.price", [ name, "Me.Shop.Tests.total" ]) with
+        dedicatedTests = [ name ]
         isNew = true
         change = "new"
         risk = "medium"
@@ -499,6 +531,7 @@ test reviewDependencyChangePage =
 
   let picked = clickText(start, size, "✓  discount", 3)
   let back = reviewPressed(picked, Cli.Stdin.Key.Key.Escape, None)
+  let mixed = { item with dedicatedTests = item.tests }
   Test.all(
     [ String.contains(text, "Mark reviewed") |> Test.equal(false)
 
@@ -520,13 +553,18 @@ test reviewDependencyChangePage =
 
       String.contains(text, "Changed tests  1 passed") |> Test.equal(true)
 
+      Cli.Workspace.reviewTestGroups(currentReview(start), mixed)
+      |> Test.equal(([ "Me.Shop.Tests.total" ], [ name ]))
+
       targets(42) |> Test.equal(targets(120))
 
       targets(120)
       |> Test.equal(
         [ Cli.Workspace.ReviewJump.RunTests([ name ])
           Cli.Workspace.ReviewJump.Change(1)
-          Cli.Workspace.ReviewJump.AffectedTests(item.tests)
+          Cli.Workspace.ReviewJump.ToggleAffectedTests(
+            Cli.Workspace.reviewItemKey(item))
+
           Cli.Workspace.ReviewJump.RunTests(item.tests) ])
 
       String.contains(text, "1 test not run") |> Test.equal(true)

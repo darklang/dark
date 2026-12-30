@@ -12,7 +12,8 @@ type ReviewJump =
   | Direct(Int64)
   | Submodule(List<String>)
   | Followed(ReviewItemKey)
-  | AffectedTests(List<String>)
+  | OpenModuleTests
+  | ToggleAffectedTests(ReviewItemKey)
   | RunTests(List<String>)
   | TestCase(String, Option<Packages.Test.TestJson>)
 
@@ -48,7 +49,8 @@ let reviewRemember(mode: ReviewMode): ReviewMode =
         foldedFollowed = mode.foldedFollowed
         collapsed = mode.collapsed
         foldedDependencies = mode.foldedDependencies
-        expandedDependencyTests = mode.expandedDependencyTests }
+        expandedDependencyTests = mode.expandedDependencyTests
+        expandedAffectedTests = mode.expandedAffectedTests }
 
   { mode with back = List.prepend(mode.back, page) }
 
@@ -70,6 +72,7 @@ let reviewBack(state: State, mode: ReviewMode): State =
           collapsed = page.collapsed
           foldedDependencies = page.foldedDependencies
           expandedDependencyTests = page.expandedDependencyTests
+          expandedAffectedTests = page.expandedAffectedTests
           detailPick = None
           scroll = page.scroll
           note = "" }
@@ -78,6 +81,8 @@ let reviewBack(state: State, mode: ReviewMode): State =
     if
       Option.isNone(page.other) && Option.isNone(at)
       || !List.contains(reviewSpots(previous), reviewCurrentSpot(previous))
+      || reviewOnTestList(previous)
+         && List.isEmpty(reviewSelectedTests(previous, TestScope.AllAffected))
     then
       reviewBack(state, { mode with back = rest })
     else
@@ -87,7 +92,7 @@ let reviewBack(state: State, mode: ReviewMode): State =
       let next = { restored with scroll = scroll }
       match page.detailPick with
       | None -> withReview(state, next)
-      | Some(at) -> reviewDetailPicked(state, next, detail, picks, at)
+      | Some(at) -> withReview(state, reviewDetailPicked(state, next, detail, picks, at))
 
 
 let reviewJump(state: State, mode: ReviewMode, jump: ReviewJump): State =
@@ -99,7 +104,11 @@ let reviewJump(state: State, mode: ReviewMode, jump: ReviewJump): State =
     let folded = unfoldPath(mode.foldedFollowed, Review.modulePath(Tuple2.first(key)))
     let next = { reviewRemember(mode) with foldedFollowed = folded }
     reviewToSpot(state, next, ReviewSpot.OnOther(ReviewOther.OnFollowed(key)))
-  | AffectedTests(_) ->
+  | ToggleAffectedTests(key) ->
+    withReview(
+      state,
+      { mode with expandedAffectedTests = toggleFold(mode.expandedAffectedTests, key) })
+  | OpenModuleTests ->
     let tests =
       { reviewRemember(mode) with
           moduleView = ReviewModuleView.Tests
@@ -276,6 +285,8 @@ let reviewDetailAt(state: State, mode: ReviewMode, cols: Int64): (Peek * List<Re
     ({ newPage([], title, kind, lines) with scroll = mode.scroll, find = mode.find }, picks)
 
   match mode.commit, mode.other, List.getAt(mode.changes, mode.at) with
+  | _, _, _ when mode.moduleView == ReviewModuleView.AllTests ->
+    reviewModuleDetail(state, mode, [], cols)
   | Some(view), _, _ -> (commitDetail(view, mode.scroll, mode.find), [])
   | None, Some(OnModule(path)), _ -> reviewModuleDetail(state, mode, path, cols)
   | None, Some(OnFollowedModule(path)), _ ->
@@ -340,19 +351,19 @@ let reviewDetailPicked(
   page: Peek,
   picks: List<ReviewPick>,
   at: Int64)
-  : State =
+  : ReviewMode =
   match List.getAt(picks, at) with
-  | None -> withReview(state, { mode with detailPick = None })
+  | None -> { mode with detailPick = None }
   | Some(target) ->
     let body = panePageBody(page, commitPane(state))
     let scroll = panePickScroll(page.kind, page.lines, body, target.line, at, mode.scroll)
-    withReview(state, { mode with detailPick = Some(at), scroll = scroll })
+    { mode with detailPick = Some(at), scroll = scroll }
 
 
 let reviewDetailKey(state: State, mode: ReviewMode, key: Cli.Stdin.Key.Key): State =
   let (page, picks) = reviewDetail(state, mode)
   let back = { mode with detailPick = None }
-  let pick(at: Int64): State = reviewDetailPicked(state, mode, page, picks, at)
+  let pick(at: Int64): State = withReview(state, reviewDetailPicked(state, mode, page, picks, at))
   match mode.detailPick, key with
   | None, Tab -> pick(0)
   | (Some(_), Tab) | (Some(_), Escape) | (Some(_), LeftArrow) -> withReview(state, back)
@@ -371,25 +382,40 @@ let reviewDetailKey(state: State, mode: ReviewMode, key: Cli.Stdin.Key.Key): Sta
   | _ -> state
 
 
-/// Keep the same test selected when results reorder the list or reveal individual cases.
-let reviewDetailAfterRun(state: State, before: ReviewMode, after: ReviewMode): State =
-  match reviewCurrentJump(state, before) with
-  | None -> withReview(state, after)
-  | Some(was) ->
+/// Keep the selected case across reruns and draft edits. If it disappeared, prefer
+/// another case of the same test before falling back to the nearest row in a test list.
+let reviewDetailKept(state: State, before: ReviewMode, after: ReviewMode): ReviewMode =
+  if Option.isNone(before.detailPick) && !reviewOnTestList(after) then
+    after
+  else
     let (page, picks) = reviewDetail(state, after)
-    let same(jump: ReviewJump): Bool =
-      match was, jump with
-      | TestCase(name, old), TestCase(next, result) ->
-        name == next
-        && (Option.isNone(old)
-            || Option.map(old, fun r -> r.name) == Option.map(result, fun r -> r.name))
-      | _ -> was == jump
+    let selected =
+      match reviewCurrentJump(state, before) with
+      | Some(TestCase(name, old)) ->
+        let findCase(label: Option<String>): Option<Int64> =
+          List.findFirstIndex(picks, fun p ->
+            match p.jump with
+            | TestCase(next, row) ->
+              name == next && (Option.isNone(label) || Option.map(row, fun r -> r.name) == label)
+            | _ -> false)
 
-    match List.findFirstIndex(picks, fun p -> same(p.jump)) with
-    | None -> withReview(state, { after with detailPick = None })
+        match Option.andThen(old, fun row -> findCase(Some(row.name))) with
+        | Some(at) -> Some(at)
+        | None -> findCase(None)
+      | Some(was) -> List.findFirstIndex(picks, fun p -> p.jump == was)
+      | None -> None
+
+    let pick =
+      if Option.isNone(selected) && reviewOnTestList(after) && !List.isEmpty(picks) then
+        Some(min(Option.withDefault(before.detailPick, 0), List.length(picks) - 1))
+      else
+        selected
+
+    match pick with
+    | None -> { after with detailPick = None }
     | Some(at) when after.failureView == ReviewFailureView.Closed && Option.isNone(after.find) ->
       reviewDetailPicked(state, after, page, picks, at)
-    | Some(at) -> withReview(state, { after with detailPick = Some(at) })
+    | Some(at) -> { after with detailPick = Some(at) }
 
 
 /// Keep the title and summary visible while the body scrolls.

@@ -121,7 +121,7 @@ let component(): Component.Component<State> =
            else if state.ux == Ux.Workspace then
              match state.workspace.browser with
              | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
-             | _ -> runsTick(searchTick(reviewSyncDraft(state)))
+             | _ -> runsTick(searchTick(reviewSyncResults(reviewSyncDraft(state))))
            else
              aiTick(state))
       save = Component.noSave

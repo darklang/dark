@@ -96,7 +96,12 @@ type RunJson =
     seed: Int64 }
 
 
-let testJson(name: String, outcome: Outcome, cached: Bool): TestJson =
+type ResultSource =
+  | Executed
+  | Stored
+
+
+let testJson(name: String, outcome: Outcome, source: ResultSource): TestJson =
   let (status, messages) =
     match outcome with
     | Passed -> ("passed", [])
@@ -104,25 +109,30 @@ let testJson(name: String, outcome: Outcome, cached: Bool): TestJson =
     | RuntimeFailed(message) -> ("error", [ message ])
     | Rows(_) -> if isPassed(outcome) then ("passed", []) else ("failed", [])
 
-  TestJson { name = name, status = status, messages = messages, cached = cached }
+  TestJson
+    { name = name, status = status, messages = messages, cached = source == ResultSource.Stored }
 
 
 val usage =
   "Usage: test run [--force] [--brief | --verbose] [--json] [--jobs <count>] [--seed <n>] [name-or-module ... | <script>.dark]\n       test count [--for <item>] [module]\n       test add <location> <body> | <source-file> | - [--description <text>]\n       test from-trace <trace> <name>"
 
 
-let fullPath(
-  item: LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>)
-  : String =
-  [ [ item.location.owner ], item.location.modules, [ item.location.name ] ]
-  |> List.flatten
-  |> String.join(".")
+type LocatedTest =
+  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>
+
+
+let fullPath(item: LocatedTest): String =
+  Deps.fqnOf(item.location)
+
+
+/// Match the displayed test name exactly or take all of its table rows.
+let casesFor(results: List<TestJson>, shown: String): List<TestJson> =
+  let prefix = shown + " › "
+  List.filter(results, fun r -> r.name == shown || String.startsWith(r.name, prefix))
 
 
 /// The test's name with its group, for a filter to match: `Module.group.name`.
-let groupedPath(
-  item: LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>)
-  : String =
+let groupedPath(item: LocatedTest): String =
   match LanguageTools.PackageManager.Test.testGroup(item.entity.body) with
   | Some(group) ->
     [ [ item.location.owner ], item.location.modules, [ group, item.location.name ] ]
@@ -133,9 +143,7 @@ let groupedPath(
 
 /// How `test run` names the test: `Module.name`, or `Module › group › name` when
 /// it is in a group.
-let shownName(
-  item: LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>)
-  : String =
+let shownName(item: LocatedTest): String =
   match LanguageTools.PackageManager.Test.testGroup(item.entity.body) with
   | Some(group) ->
     let moduleName = String.join(List.prepend(item.location.modules, item.location.owner), ".")
@@ -321,10 +329,10 @@ let cachedPass(
 
 
 /// Fetch the latest results for the whole listing in one read, including display-only runs.
-let lastOutcomes(
+let lastRuns(
   branchId: Uuid,
   testHashes: List<LanguageTools.ProgramTypes.Hash>)
-  : List<Option<Summary>> =
+  : List<Option<Outcome>> =
   match testHashes with
   | [] -> []
   | _ ->
@@ -335,8 +343,16 @@ let lastOutcomes(
       |> List.map(fun stored ->
         stored
         |> Option.andThen(readStoredResult)
-        |> Option.map(fun run -> summary(run.outcome)))
+        |> Option.map(fun run -> run.outcome))
     | None -> testHashes |> List.map(fun _ -> None)
+
+
+/// Summarize each test's latest run for the item page.
+let lastOutcomes(
+  branchId: Uuid,
+  testHashes: List<LanguageTools.ProgramTypes.Hash>)
+  : List<Option<Summary>> =
+  lastRuns(branchId, testHashes) |> List.map(fun run -> Option.map(run, summary))
 
 
 let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Option<Summary> =
@@ -349,7 +365,7 @@ let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Opti
 let runFresh(
   run: LanguageTools.PackageManager.Test.Run,
   branchId: Uuid,
-  item: LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>)
+  item: LocatedTest)
   : Outcome =
   let test = item.entity
   let ctx(_u: Unit): PrettyPrinter.ProgramTypes.Context =
@@ -767,7 +783,7 @@ type FinishedTest =
     test: LanguageTools.ProgramTypes.PackageTest.PackageTest
     cacheSafe: LanguageTools.PackageManager.Test.CacheSafety
     outcome: Outcome
-    wasCached: Bool
+    source: ResultSource
     inProcess: Bool
     ms: Int64 }
 
@@ -780,8 +796,9 @@ let finishTest(
   counts: Counts,
   finished: FinishedTest)
   : Counts =
+  let wasCached = finished.source == ResultSource.Stored
   match cache with
-  | Some(context) when Bool.not(finished.wasCached) ->
+  | Some(context) when !wasCached ->
     let safety =
       if isPassed(finished.outcome) && isCacheable(finished.test, finished.cacheSafe) then
         finished.cacheSafe
@@ -803,7 +820,7 @@ let finishTest(
   let results =
     if options.json then
       List.fold(tests, counts.results, fun(acc, (name, outcome)) ->
-        List.prepend(acc, testJson(name, outcome, finished.wasCached)))
+        List.prepend(acc, testJson(name, outcome, finished.source)))
     else
       counts.results
 
@@ -816,11 +833,11 @@ let finishTest(
   Counts
     { passed = counts.passed + passed
       failed = counts.failed + n - passed
-      cached = counts.cached + (if finished.wasCached then n else 0)
-      ran = counts.ran + (if finished.wasCached then 0 else n)
-      isolated = counts.isolated + (if finished.wasCached || finished.inProcess then 0 else n)
+      cached = counts.cached + (if wasCached then n else 0)
+      ran = counts.ran + (if wasCached then 0 else n)
+      isolated = counts.isolated + (if wasCached || finished.inProcess then 0 else n)
       timings =
-        if finished.wasCached then
+        if wasCached then
           counts.timings
         else
           List.prepend(
@@ -838,10 +855,7 @@ let runSelected(
   branchId: Uuid,
   options: RunOptions,
   cache: Option<CacheContext>,
-  remaining:
-    List<
-      (LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest> *
-       LanguageTools.PackageManager.Test.CacheSafety)>,
+  remaining: List<(LocatedTest * LanguageTools.PackageManager.Test.CacheSafety)>,
   running: List<Exec.Handle<FinishedTest>>,
   counts: Counts)
   : Counts =
@@ -864,7 +878,7 @@ let runSelected(
             test = item.entity
             cacheSafe = cacheSafe
             outcome = outcome
-            wasCached = true
+            source = ResultSource.Stored
             inProcess = false
             ms = 0 }
 
@@ -895,7 +909,7 @@ let runSelected(
               else
                 LanguageTools.PackageManager.Test.CacheSafety.Never
             outcome = outcome
-            wasCached = false
+            source = ResultSource.Executed
             inProcess = placement != LanguageTools.PackageManager.Test.Placement.Worker
             ms = DateTime.__monotonicMilliseconds() - started })
 
@@ -937,12 +951,7 @@ let printSlowest(timings: List<Timing>): Unit =
 /// unbinding, so a deleted test would otherwise keep running. Not
 /// `Query.filterHidden`: that keeps items with live callers and, on a branch,
 /// anything the branch deprecated.
-let liveTests(
-  branchId: Uuid,
-  currentModule: List<String>,
-  text: String)
-  : List<
-  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>> =
+let liveTests(branchId: Uuid, currentModule: List<String>, text: String): List<LocatedTest> =
   let rawResults =
     LanguageTools.PackageManager.Search.search(
       branchId,
@@ -965,11 +974,7 @@ let liveTests(
 /// searching for a filter of two or more segments finds every test it selects
 /// without reading the rest. A single segment could be a module, which the search
 /// would only look for in names.
-let selectedTests(
-  branchId: Uuid,
-  filters: List<String>)
-  : List<
-  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>> =
+let selectedTests(branchId: Uuid, filters: List<String>): List<LocatedTest> =
   let narrowable =
     Bool.not(List.isEmpty(filters))
     && List.all(filters, fun f -> List.length(filterSegments(testPart(f))) > 1)
@@ -992,10 +997,7 @@ let selectedTests(
 
 /// The tests in the modules of every test that calls `Stdlib.Test.group`: the search
 /// knows names, not groups, so a filter that names a group finds its tests here.
-let groupedTests(
-  branchId: Uuid)
-  : List<
-  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>> =
+let groupedTests(branchId: Uuid): List<LocatedTest> =
   let group =
     LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = [ "Stdlib", "Test" ], name = "group" }
@@ -1019,12 +1021,7 @@ let testsUnder(branchId: Uuid, prefix: List<String>): List<List<String>> =
 
 
 /// <fn testsUnder>, each with its test.
-let testItemsUnder(
-  branchId: Uuid,
-  prefix: List<String>)
-  : List<
-  (List<String> *
-   LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>)> =
+let testItemsUnder(branchId: Uuid, prefix: List<String>): List<(List<String> * LocatedTest)> =
   let found =
     match prefix with
     | [] -> liveTests(branchId, [], "")
@@ -1038,27 +1035,50 @@ let testItemsUnder(
     if List.take(path, depth) == prefix then Some((path, item)) else None)
 
 
-/// Run <param selected>, printing per <param options>, and count how they went; and whether any
-/// of them could have been answered from the cache.
+/// Analyse the whole selection together because tests often call the same functions.
+let testsWithSafety(
+  selected: List<LocatedTest>)
+  : List<(LocatedTest * LanguageTools.PackageManager.Test.CacheSafety)> =
+  let safety =
+    LanguageTools.PackageManager.Test.cacheSafety(List.map(selected, fun item -> item.entity.hash))
+
+  List.zipShortest(selected, safety)
+
+
+val emptyCounts =
+  Counts { passed = 0, failed = 0, cached = 0, ran = 0, isolated = 0, timings = [], results = [] }
+
+
+type CachePolicy =
+  | ReusePasses
+  | Rerun
+
+
+/// Collect results for the exact selection without printing progress or test output.
+let runAndCollect(branchId: Uuid, selected: List<LocatedTest>, policy: CachePolicy): Counts =
+  if List.isEmpty(selected) then
+    emptyCounts
+  else
+    let options =
+      { defaultRunOptions() with force = policy == CachePolicy.Rerun, json = true, brief = true }
+
+    let tests = testsWithSafety(selected)
+    LanguageTools.PackageManager.Test.withStoreSnapshot(branchId, freshSeed(), fun run ->
+      runSelected(run, branchId, options, cacheContext(branchId), tests, [], emptyCounts))
+
+
+/// Run the selected tests and report whether any could have reused a cached pass.
 let runCounted(
   run: LanguageTools.PackageManager.Test.Run,
   branchId: Uuid,
   options: RunOptions,
-  selected:
-    List<
-      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
+  selected: List<LocatedTest>)
   : (Counts * Bool) =
-  // One analysis for the whole run: the tests share most of what they call.
-  let proven =
-    LanguageTools.PackageManager.Test.cacheSafety(List.map(selected, fun item -> item.entity.hash))
+  let proven = testsWithSafety(selected)
 
-  // Asked again after the run, a test that called an `Impure` builtin answers false.
-  let cacheSafe(
-    _u: Unit)
-    : List<
-    (LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest> *
-     LanguageTools.PackageManager.Test.CacheSafety)> =
-    List.zipShortest(selected, proven)
+  // Check placement again after the run. An impure call can move a test to a worker.
+  let cacheSafe(_u: Unit): List<(LocatedTest * LanguageTools.PackageManager.Test.CacheSafety)> =
+    proven
     |> List.map(fun((item, safe)) ->
       if
         LanguageTools.PackageManager.Test.placement(item.entity.hash)
@@ -1068,40 +1088,58 @@ let runCounted(
       else
         (item, safe))
 
-  let initial =
-    Counts { passed = 0, failed = 0, cached = 0, ran = 0, isolated = 0, timings = [], results = [] }
+  let counts =
+    runSelected(run, branchId, options, cacheContext(branchId), cacheSafe(), [], emptyCounts)
 
-  let counts = runSelected(run, branchId, options, cacheContext(branchId), cacheSafe(), [], initial)
   let couldCache = cacheSafe() |> List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
   (counts, couldCache)
 
 
-/// The tests that use <param changed>, directly or through other code, on <param branchId>, a
-/// changed test included, by name. Deleted ones are left out.
-let touching(
-  branchId: Uuid,
-  changed: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)>)
-  : Result<
-  List<LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>,
-  String> =
-  Deps.getTransitiveDependentsOn(branchId, changed)
-  |> Result.map(fun dependents ->
-    let depSets = Query.loadDeprecationSets(branchId)
-    List.concat(changed, dependents)
-    |> List.filterMap(fun((location, kind)) ->
+/// Deduplicate tests by name. Two tests can share a body and therefore a hash.
+let liveMatches(branchId: Uuid, items: List<Deps.ItemMatch>): List<Deps.ItemMatch> =
+  let depSets = Query.loadDeprecationSets(branchId)
+  items
+  |> List.filter(fun((hash, loc, kind)) ->
+    kind == LanguageTools.ProgramTypes.ItemKind.Test
+    && !Query.isDeprecatedAtLocation(depSets, loc, hash))
+  |> List.uniqueBy(fun((_, loc, _)) -> loc)
+  |> List.sortBy(fun((_, loc, _)) -> Deps.fqnOf(loc))
+
+
+/// Find the requested tests on this branch. An empty list selects nothing.
+let matchesAt(branchId: Uuid, items: List<Deps.Item>): List<Deps.ItemMatch> =
+  let matches =
+    items
+    |> List.filterMap(fun((loc, kind)) ->
       if kind == LanguageTools.ProgramTypes.ItemKind.Test then
-        LanguageTools.PackageManager.Test.find(branchId, location)
-        |> Option.andThen(fun hash ->
-          if Query.isDeprecatedAtLocation(depSets, location, hash) then
-            None
-          else
-            LanguageTools.PackageManager.Test.get(hash))
-        |> Option.map(fun test ->
-          LanguageTools.ProgramTypes.LocatedItem { entity = test, location = location })
+        LanguageTools.PackageManager.Test.find(branchId, loc)
+        |> Option.map(fun hash -> (hash, loc, kind))
       else
         None)
-    |> List.uniqueBy(fullPath)
-    |> List.sortBy(fullPath))
+
+  liveMatches(branchId, matches)
+
+
+/// Load the test bodies so we can run them or read their group names.
+let loadMatches(tests: List<Deps.ItemMatch>): List<LocatedTest> =
+  tests
+  |> List.filterMap(fun((hash, loc, _)) ->
+    LanguageTools.PackageManager.Test.get(hash)
+    |> Option.map(fun test ->
+      LanguageTools.ProgramTypes.LocatedItem { location = loc, entity = test }))
+
+
+/// Find tests that depend on the changed items, directly or indirectly.
+let dependentTests(branchId: Uuid, changed: List<Deps.Item>): Result<List<Deps.Item>, String> =
+  Deps.getTransitiveDependentsOn(branchId, changed)
+  |> Result.map(fun items ->
+    List.filter(items, fun((_, kind)) -> kind == LanguageTools.ProgramTypes.ItemKind.Test))
+
+
+/// Include the changed tests themselves, skipping any that no longer exist.
+let touching(branchId: Uuid, changed: List<Deps.Item>): Result<List<LocatedTest>, String> =
+  dependentTests(branchId, changed)
+  |> Result.map(fun tests -> matchesAt(branchId, List.concat(changed, tests)) |> loadMatches)
 
 
 /// A save runs at most this many of the tests it touches; past it, it names the command.
@@ -1138,9 +1176,7 @@ let runTestsInRun(
   run: LanguageTools.PackageManager.Test.Run,
   state: AppState,
   options: RunOptions,
-  selected:
-    List<
-      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
+  selected: List<LocatedTest>)
   : AppState =
   let (counts, couldCache) = runCounted(run, state.currentBranchId, options, selected)
   let total = counts.passed + counts.failed
@@ -1281,12 +1317,7 @@ let printCounts(
 
 /// The full names of the groups among <param items>: each `Stdlib.Test.group`, and
 /// each table, whose rows `test run` shows as a group.
-let countGroups(
-  items:
-    List<
-      (List<String> *
-       LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>)>)
-  : List<List<String>> =
+let countGroups(items: List<(List<String> * LocatedTest)>): List<List<String>> =
   items
   |> List.map(fun((path, item)) ->
     let body = item.entity.body

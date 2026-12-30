@@ -13,6 +13,13 @@ module Darklang.Cli.Deps
 type Item = (LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)
 
 
+/// A package item's hash, location and kind.
+type ItemMatch =
+  (LanguageTools.ProgramTypes.Hash *
+   LanguageTools.ProgramTypes.ItemLocation *
+   LanguageTools.ProgramTypes.ItemKind)
+
+
 /// Resolve item hashes to display names, as a hash-string -> name dict, each spelled from
 /// <param currentModule>.
 ///

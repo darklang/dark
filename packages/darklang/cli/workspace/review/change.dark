@@ -342,16 +342,13 @@ let reviewChangePage(
   : (Peek * List<ReviewPick>) =
   let width = panelLineWidth(cols)
   let (crumbs, context) = reviewChangeContext(mode, at, c)
-  let casePage = mode.moduleView == ReviewModuleView.Tests
   let prefix = reviewChangePrefix(mode, c)
   let back = if List.isEmpty(mode.back) then "" else reviewBackLabel
   let start = width - Cli.Tui.Text.styledWidth(back)
   let label = Cli.UI.Colors.boldText(reviewShortName(prefix, c.name))
-  let split = !casePage && prefix != "" && Cli.Tui.Text.styledWidth(label) + 4 <= start
+  let split = prefix != "" && Cli.Tui.Text.styledWidth(label) + 4 <= start
   let title =
-    if casePage then
-      "Tests for " + c.name
-    else if split then
+    if split then
       Cli.UI.Colors.dimText(prefix)
     else if prefix != "" then
       Cli.UI.Colors.boldText(c.name)
@@ -362,20 +359,16 @@ let reviewChangePage(
 
   let heading = if back == "" then name else reviewWithResult(name, back, width - 2)
   let subtitle = [ heading, crumbs ] |> List.filter(fun s -> s != "")
+  let source = reviewChangeRows(c, mode, (if split then prefix else ""), width)
   let rows =
-    if casePage then
-      reviewSingleColumn(
-        reviewAffectedTestRows(c.tests, { mode with filter = ReviewFilter.AllChanges }))
-    else
-      let source = reviewChangeRows(c, mode, (if split then prefix else ""), width)
-      List.flatten(
-        [ if List.isEmpty(context) then
-            []
-          else
-            List.append(reviewSingleColumn(context), reviewGap)
+    List.flatten(
+      [ if List.isEmpty(context) then
+          []
+        else
+          List.append(reviewSingleColumn(context), reviewGap)
 
-          reviewSingleColumn(source)
-          reviewChangedTestRows(mode, width)
-          reviewChangeTests(mode, c, width) ])
+        reviewSingleColumn(source)
+        reviewChangedTestRows(mode, width)
+        reviewChangeTests(mode, c, width) ])
 
   reviewBandedPage(mode, title, "change", reviewSummaryLines(subtitle, width), rows, width)

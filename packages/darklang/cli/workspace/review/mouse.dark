@@ -35,7 +35,7 @@ let reviewRowClicked(
     reviewChangedTestsToggled(state, mode)
   | None, Some(hit), Some(c) when column >= hit.resultStart && column < cols - 1 ->
     match List.findFirstIndex(reviewFailures(mode), fun((name, _)) ->
-            List.contains(c.tests, name)) with
+            List.contains(reviewBadgeTests(c), name)) with
     | Some(i) -> reviewInspect(state, mode, i)
     | None -> state
   | _, _, _ when column < arrowEnd && Option.isSome(reviewTestParent(mode)) ->
@@ -60,6 +60,18 @@ let handleReviewMouse(
     let window = reviewWindow(state, mode, region)
     let listCols = window.listCols
     let detail = window.detail
+    let summary(column: Int64): State =
+      if Option.isSome(mode.message) || mode.confirming != ReviewAsk.Nothing then
+        state
+      else if column >= listCols - 1 - Cli.Tui.Text.styledWidth(reviewTestsLink) then
+        reviewAllTests(state, mode)
+      else if Dict.isEmpty(mode.testResults) then
+        reviewTestsRun(state, mode, reviewTestNames(mode))
+      else if List.isEmpty(reviewFailures(mode)) then
+        reviewAllTests(state, mode)
+      else
+        reviewFailuresToggled(state, mode)
+
     let scrolled(by: Int64): Option<Step> = Some(Step.Continue(reviewScrolled(state, mode, by)))
     match cellIn(region, ev), mode.failureView, cellIn(detail, ev) with
     | _, _, _ when Option.isSome(state.workspace.edit) -> Some(Step.Continue(state))
@@ -70,7 +82,7 @@ let handleReviewMouse(
       Some(Step.Continue(reviewGroupingToggled(state, mode)))
     | Some((0, column)), Closed, _ when ev.button == Cli.Stdin.Mouse.Button.Left ->
       if column < listCols && Tuple2.second(window.pinned) == ReviewRowTarget.Summary then
-        Some(Step.Continue(reviewFailuresToggled(state, mode)))
+        Some(Step.Continue(summary(column)))
       else
         Some(Step.Continue(state))
     | _, Report(at), Some((row, _)) when ev.button == Cli.Stdin.Mouse.Button.Left ->
@@ -116,15 +128,7 @@ let handleReviewMouse(
       match ev.button with
       | Left when column < listCols && row >= reviewBodyRow ->
         match List.getAt(window.rows, row - reviewBodyRow) with
-        | Some((_, Summary)) ->
-          if
-            Dict.isEmpty(mode.testResults)
-            && Option.isNone(mode.message)
-            && mode.confirming == ReviewAsk.Nothing
-          then
-            Some(Step.Continue(reviewTestsRun(state, mode, reviewTestNames(mode))))
-          else
-            Some(Step.Continue(reviewFailuresToggled(state, mode)))
+        | Some((_, Summary)) -> Some(Step.Continue(summary(column)))
         | Some((_, Item(spot, arrowEnd, columns))) ->
           let picked = reviewToSpot(state, mode, spot)
           let next =

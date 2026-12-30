@@ -147,15 +147,22 @@ let reviewModuleHeader(
   (Cli.UI.Colors.boldText(title), List.append(rows, last))
 
 
-/// Keep the indices into the full failure report when filtering to a module.
+/// List failures only when this module contains every change in the review.
 let reviewModuleFailures(
   mode: ReviewMode,
+  path: List<String>,
   names: List<String>)
   : List<(Int64 * Packages.Test.TestJson)> =
-  reviewFailures(mode)
-  |> List.indexedMap(fun(i, (name, result)) ->
-    if List.contains(names, name) then Some((i, result)) else None)
-  |> Option.values
+  let overview =
+    List.all(mode.changes, fun c -> List.take(reviewModulePath(c), List.length(path)) == path)
+
+  if overview then
+    reviewFailures(mode)
+    |> List.indexedMap(fun(i, (name, result)) ->
+      if List.contains(names, name) then Some((i, result)) else None)
+    |> Option.values
+  else
+    []
 
 
 /// List failed cases before high-risk changes. The first nine get keyboard shortcuts.
@@ -171,7 +178,7 @@ let reviewModuleAttention(
   let prefix = String.join(path, ".")
   let relative(name: String): String = reviewShortName(prefix, name)
   let failures =
-    reviewModuleFailures(mode, names)
+    reviewModuleFailures(mode, path, names)
     |> List.map(fun((i, result)) ->
       (traceNote("✗ " + relative(result.name)), ReviewJump.Failure(i)))
 
@@ -277,10 +284,15 @@ let reviewModuleDetail(
   let width = panelLineWidth(cols)
   let indexed = reviewModuleChanges(mode, path)
   let changes = List.map(indexed, Tuple2.second)
-  let (title, summary) = reviewModuleHeader(state, changes, path, mode.moduleView, width - 2)
+  let (title, summary) =
+    if mode.moduleView == ReviewModuleView.AllTests then
+      (Cli.UI.Colors.boldText("All affected tests"), [])
+    else
+      reviewModuleHeader(state, changes, path, mode.moduleView, width - 2)
+
   let padding = (reviewBand, [ ("", None) ])
   let testHeading(names: List<String>): String =
-    Cli.UI.Colors.boldText("Tests") + "   " + reviewTestSummary(mode, names)
+    Cli.UI.Colors.boldText("Tests") + "   " + reviewTestSummary(reviewCountsFor(mode, names))
 
   let (subtitle, rows) =
     match mode.moduleView with
@@ -291,14 +303,19 @@ let reviewModuleDetail(
         (shade, [ row ]))
 
       (summary, body)
-    | Tests ->
-      let names = reviewTestsFor(changes)
-      let cases = reviewAffectedTestRows(names, { mode with filter = ReviewFilter.AllChanges })
+    | Tests | AllTests ->
+      let names =
+        if mode.moduleView == ReviewModuleView.AllTests then
+          reviewTestNames(mode)
+        else
+          reviewTestsFor(changes)
+
+      let cases = reviewTestOverview(names, mode)
       ([ testHeading(names) ], reviewSingleColumn(cases))
     | Summary ->
       let names = reviewTestsFor(changes)
       let attention = reviewModuleAttention(state, mode, path, indexed, names, width)
-      let openTests = if List.isEmpty(names) then None else Some(ReviewJump.AffectedTests(names))
+      let openTests = if List.isEmpty(names) then None else Some(ReviewJump.OpenModuleTests)
       let tests = (reviewBand, [ ("  " + testHeading(names), openTests) ])
       let (direct, nested) = List.partition(indexed, fun((_, c)) -> reviewModulePath(c) == path)
       let heading =
@@ -318,12 +335,17 @@ let reviewModuleDetail(
 
       (summary, body)
 
-  reviewBandedPage(mode, title, "module", reviewSummaryLines(subtitle, width), rows, width)
+  let kind =
+    match mode.moduleView with
+    | Tests | AllTests -> "tests"
+    | Summary | Diff -> "module"
+
+  reviewBandedPage(mode, title, kind, reviewSummaryLines(subtitle, width), rows, width)
 
 
 let reviewModuleViewToggled(state: State, mode: ReviewMode): State =
   match mode.moduleView with
-  | Diff | Tests -> reviewBack(state, mode)
+  | Diff | Tests | AllTests -> reviewBack(state, mode)
   | Summary ->
     withReview(
       state,
@@ -335,18 +357,13 @@ let reviewModuleViewToggled(state: State, mode: ReviewMode): State =
 
 
 /// Module shortcuts work with focus in either pane.
-let reviewModuleShortcut(state: State, mode: ReviewMode, path: List<String>, key: String): State =
+let reviewModuleShortcut(state: State, mode: ReviewMode, key: String): State =
   if mode.moduleView == ReviewModuleView.Tests then
     state
   else if key == "d" then
     reviewModuleViewToggled(state, mode)
   else if key == "t" then
-    let names =
-      reviewModuleChanges(mode, path)
-      |> List.map(Tuple2.second)
-      |> reviewTestsFor
-
-    reviewTestsRun(state, mode, names)
+    reviewRunSelection(state, mode, TestScope.AllAffected)
   else if mode.moduleView == ReviewModuleView.Diff then
     state
   else
