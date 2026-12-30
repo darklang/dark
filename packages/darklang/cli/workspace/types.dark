@@ -472,6 +472,9 @@ type EditSession =
   { /// Fully qualified item name.
     name: String
 
+    /// Return to the same warning list after saving or canceling.
+    warnings: Option<BrowserPage>
+
     /// Item kind expected by `saveEditing`.
     kind: String
 
@@ -892,6 +895,8 @@ type ReferenceUpdate =
   { branchId: Uuid
 
     finding: SCM.Constraints.Finding
+
+    signatureChanged: Bool
 
     /// Direct callers grouped by the version each one uses.
     direct: List<

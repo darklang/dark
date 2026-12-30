@@ -6,8 +6,8 @@ let draftFinding(status: ScmStatus, id: String): Option<SCM.Constraints.Finding>
 
 
 /// Use the item page's links to avoid highlighting matches in strings and comments.
-let warningSource(state: State, f: SCM.Constraints.Finding): List<String> =
-  let path = String.split(SCM.Constraints.fqnOf(f.usage), ".")
+let warningSource(state: State, caller: String, target: Option<String>): List<String> =
+  let path = String.split(caller, ".")
   match itemAtPath(state.branchId, path) with
   | None -> [ "Caller unavailable. Press R to refresh." ]
   | Some((ref, results)) ->
@@ -19,10 +19,9 @@ let warningSource(state: State, f: SCM.Constraints.Finding): List<String> =
 
     let page = itemPageFor(state, ref, Dict.empty, max(30, detail.cols - 6))
     let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
-    let target = SCM.Constraints.fqnOf(f.dependency)
     highlightPanelSource(itemDefinition(page, item, results))
     |> List.map(fun line ->
-      let links = List.filter(line.links, fun link -> refName(link.target) == target)
+      let links = List.filter(line.links, fun link -> Some(refName(link.target)) == target)
       let code =
         List.reverse(links)
         |> List.fold(line.text, fun(text, link) ->
@@ -63,11 +62,12 @@ let draftWarningLines(state: State, id: String): List<String> =
   | None -> [ "This warning is no longer in the draft." ]
   | Some(f) when f.kind == SCM.Constraints.Kind.StaleUsage ->
     let glyph = itemKindGlyph(LanguageTools.ProgramTypes.ItemKind.toString(f.usageKind))
-    let caller = glyph + " " + reviewName(SCM.Constraints.fqnOf(f.usage), Cli.UI.Focus.Focused)
+    let name = SCM.Constraints.fqnOf(f.usage)
+    let caller = glyph + " " + reviewName(name, Cli.UI.Focus.Focused)
     let label = Cli.UI.Colors.dimText("  #" + f.id)
     List.flatten(
       [ [ "", caller + label, "" ]
-        warningSource(state, f)
+        warningSource(state, name, Some(SCM.Constraints.fqnOf(f.dependency)))
         [ "", Cli.UI.Colors.boldText("Outdated reference"), "" ]
         warningDiff(state.branchId, f) ])
   | Some(f) -> String.splitOnNewline(ConstraintsCmd.line(f))
@@ -115,15 +115,22 @@ let referenceUpdate(branchId: Uuid, f: SCM.Constraints.Finding): Result<Referenc
             |> Option.map(Tuple2.second)
             |> Option.withDefault([])
 
+          let signatureChanged =
+            f.dependencyKind == LanguageTools.ProgramTypes.ItemKind.Fn
+            && List.any(direct, fun((hash, _)) ->
+              Packages.Propagate.fnSignatureChanged(branchId, hash, current))
+
           ReferenceUpdate
-            { branchId = branchId, finding = f, direct = direct, automatic = automatic }))
+            { branchId = branchId
+              finding = f
+              signatureChanged = signatureChanged
+              direct = direct
+              automatic = automatic }))
   | _ -> Error("This warning cannot be resolved by updating a reference.")
 
 
-let previewReference(state: State, page: BrowserPage): State =
-  let selected = List.getAt(page.matches, page.at)
-  let finding = Option.andThen(selected, fun item -> draftFinding(state.scmStatus, item.name))
-  match finding with
+let previewReference(state: State, page: BrowserPage, id: String): State =
+  match draftFinding(state.scmStatus, id) with
   | None -> state
   | Some(f) ->
     match referenceUpdate(state.branchId, f) with
@@ -208,15 +215,24 @@ let applyReference(state: State, page: BrowserPage, plan: ReferenceUpdate): Stat
     staleReferencePreview({ state with scmStatus = scmStatusFrom(state.branchId, draft) }, page)
 
 
-let canPreviewReference(page: BrowserPage): Bool =
-  match List.getAt(page.matches, page.at) with
-  | Some(row) -> row.kind == "outdated" && !page.filtering && Option.isNone(page.updatePreview)
-  | None -> false
+let selectedWarning(page: BrowserPage): Option<BodyItem> =
+  if
+    page.section == BrowserSection.DraftWarnings
+    && !page.filtering
+    && Option.isNone(page.updatePreview)
+  then
+    List.getAt(page.matches, page.at)
+  else
+    None
 
 
 let warningAction(state: State, page: BrowserPage, action: String): State =
-  match page.updatePreview, action with
-  | Some(plan), "apply" -> applyReference(state, page, plan)
-  | Some(_), "cancel" -> closeReferencePreview(state, page)
-  | None, "preview" when canPreviewReference(page) -> previewReference(state, page)
+  match page.updatePreview, action, selectedWarning(page) with
+  | Some(plan), "apply", _ -> applyReference(state, page, plan)
+  | Some(_), "cancel", _ -> closeReferencePreview(state, page)
+  | _, "preview", Some(row) when row.kind == "outdated" -> previewReference(state, page, row.name)
+  | _, "edit", Some(row) when row.kind == "type-error" ->
+    match editableAt(state, row.name) with
+    | Some(edit) -> editOpened(browserClosed(state), { edit with warnings = Some(page) })
+    | None -> showNotice(state, "Caller unavailable. Press R to refresh.", MessageKind.Refused)
   | _ -> state

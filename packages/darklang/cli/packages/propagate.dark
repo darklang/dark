@@ -130,6 +130,17 @@ let fnSignatureEqual(
   typeParamsEqual && paramsEqual && returnEqual
 
 
+let fnSignatureChanged(
+  branchId: Uuid,
+  previous: LanguageTools.ProgramTypes.Hash,
+  current: LanguageTools.ProgramTypes.Hash)
+  : Bool =
+  match LanguageTools.PackageManager.Function.get(
+          previous), LanguageTools.PackageManager.Function.get(current) with
+  | Some(oldFn), Some(newFn) -> !fnSignatureEqual(branchId, oldFn, newFn)
+  | _ -> false
+
+
 /// What a save's propagation did, for the save to say in its own words.
 type Followed =
   { /// The dependents now on the new version, by name, in the order they were repointed.

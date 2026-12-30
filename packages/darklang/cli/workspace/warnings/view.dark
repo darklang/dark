@@ -64,11 +64,15 @@ let warningButtons(page: BrowserPage, width: Int64): PanelLine =
             key = "esc"
             colors = secondary
             action = Some("cancel") } ]
-    else if canPreviewReference(page) then
-      let label = if compact then "Preview" else "Preview update"
-      [ PageButton { label = label, key = "u", colors = primary, action = Some("preview") } ]
     else
-      []
+      match selectedWarning(page) with
+      | Some(row) when row.kind == "outdated" ->
+        let label = if compact then "Preview" else "Preview update"
+        [ PageButton { label = label, key = "u", colors = primary, action = Some("preview") } ]
+      | Some(row) when row.kind == "type-error" ->
+        let label = if compact then "Edit" else "Edit caller"
+        [ PageButton { label = label, key = "e", colors = primary, action = Some("edit") } ]
+      | _ -> []
 
   pageButtons(buttons, max(1, width - 4))
 
@@ -132,7 +136,7 @@ let updatePreviewLines(plan: ReferenceUpdate, width: Int64): List<String> =
               LanguageTools.ProgramTypes.Reference.kind(change.toRef))
 
           (kind, reviewShortName(prefix, SCM.Constraints.fqnOf(change.location))))
-        |> List.sort
+        |> List.sortBy(fun pair -> pair)
         |> List.map(fun((kind, name)) ->
           "  " + itemKindGlyph(kind) + " " + reviewName(name, Cli.UI.Focus.Unfocused))
 
@@ -170,6 +174,12 @@ let updatePreviewLines(plan: ReferenceUpdate, width: Int64): List<String> =
 
   List.flatten(
     [ summary
+      if plan.signatureChanged then
+        let style = Cli.UI.Colors.orangeBg + Cli.UI.Colors.black + Cli.UI.Colors.bold
+        [ "", Cli.UI.Colors.colorize(style, " Signature changed. You may need to edit callers. ") ]
+      else
+        []
+
       direct
       group("automatic update", "Indirect use through the callers above", plan.automatic)
       [ "", Cli.UI.Colors.boldText(if multiple then "Version diffs" else "Version diff"), "" ] ])

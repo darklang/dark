@@ -148,7 +148,9 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
         ""
         Cli.UI.Colors.warning("Type error")
         ""
-        item.desc ]
+        item.desc
+        ""
+        ...warningSource(state, item.name, None) ]
     | DraftWarnings when item.kind != "conflict" -> draftWarningLines(state, item.name)
     | Conflicts | DraftWarnings -> outputOf(state, "conflicts", [ "show", item.name ])
     | Traces -> String.splitOnNewline(traceDetail(state.branchId, item))
@@ -645,8 +647,12 @@ let handleBrowserNavigation(
         || browserConflictSelected(page)
 
       match key with
-      | _ when (key == Cli.Stdin.Key.Key.Enter || ch == Some("u")) && canPreviewReference(page) ->
-        previewReference(state, page)
+      | _ when page.section == BrowserSection.DraftWarnings && ch == Some("e") ->
+        warningAction(state, page, "edit")
+      | _
+        when page.section == BrowserSection.DraftWarnings
+             && (key == Cli.Stdin.Key.Key.Enter || ch == Some("u")) ->
+        warningAction(state, page, "preview")
       | F2 when page.section == BrowserSection.DraftWarnings -> browserClosed(state)
       | Escape -> browserClosed(state)
       | R when reviewing && modifiers.ctrl -> browserReview(state)

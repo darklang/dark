@@ -59,6 +59,7 @@ let editableAt(state: State, name: String): Option<EditSession> =
   |> Option.map(fun((ref, source)) ->
     EditSession
       { name = refName(ref)
+        warnings = None
         kind = if ref.kind == "val" then "value" else ref.kind
         modules = ref.modules
         original = source
@@ -82,6 +83,13 @@ let editableInFront(state: State): Option<EditSession> =
   | _ -> None
 
 
+let editClosed(state: State, editing: EditSession): State =
+  let closed = withWorkspace(state, { state.workspace with edit = None })
+  match editing.warnings with
+  | None -> closed
+  | Some(page) -> browserReloaded(closed, page)
+
+
 /// Refresh the tree, review and active function after saving. Keep the editor open on error.
 let editSaved(state: State, editing: EditSession): State =
   let source = Cli.UI.Editor.toText(editing.buf)
@@ -92,7 +100,7 @@ let editSaved(state: State, editing: EditSession): State =
   let oldLeaf = List.last(path) |> Option.withDefault("")
   let newLeaf = leafNameOf(source)
   if source == editing.original then
-    withWorkspace(state, { state.workspace with edit = None })
+    editClosed(state, editing)
   else if newLeaf != "" && newLeaf != oldLeaf then
     // The name changed: rename first, the same as `dark rename`, so callers follow the item. Then
     // save whatever else changed under the new name. Saving first would leave the old name bound.
@@ -117,10 +125,9 @@ let editSaved(state: State, editing: EditSession): State =
     match saveDeclaration(state, editing.kind, editing.modules, editing.buf) with
     | Error(why) -> staying(why)
     | Ok(saved) ->
-      let closed = withWorkspace(saved, { saved.workspace with edit = None })
       let logged =
         promptLogged(
-          closed,
+          saved,
           [ Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ ")
             + "Saved "
             + editing.name
@@ -128,8 +135,10 @@ let editSaved(state: State, editing: EditSession): State =
 
             "" ])
 
-      // Refresh the diff when returning to review.
-      treeReloaded(frontRebuilt(reviewAfterEdit(logged, editing.name)))
+      match editing.warnings with
+      | Some(_) -> editClosed(refreshAfterCommand(logged), editing)
+      | None ->
+        treeReloaded(frontRebuilt(reviewAfterEdit(editClosed(logged, editing), editing.name)))
 
 
 /// Source rows available below the editor heading.
@@ -480,7 +489,7 @@ let handleEditKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step> =
     let keep(next: EditSession): Option<Step> =
       keyHandled(withWorkspace(state, { workspace with edit = Some(next) }))
 
-    let close(): Option<Step> = keyHandled(withWorkspace(state, { workspace with edit = None }))
+    let close(): Option<Step> = keyHandled(editClosed(state, editing))
     let edited(buf: Cli.UI.Editor.Buf): Option<Step> =
       keep(
         { editing with buf = buf, err = "", suggestions = editSuggestionsFor(state.branchId, buf) })

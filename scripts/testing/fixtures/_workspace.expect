@@ -8,6 +8,9 @@
 # next keys go.
 set timeout 45
 log_user 0
+# Keep a full frame in Expect's buffer. With colour enabled, the footer can be
+# several thousand bytes past the header.
+match_max -d 65536
 
 proc fail {msg} { puts "FAIL: $msg"; exit 1 }
 proc want {pattern what} {

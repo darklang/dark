@@ -49,8 +49,9 @@ let scmStatusFrom(branchId: Uuid, p: SCM.Draft.Picture): ScmStatus =
   // This branch's commits, not the store's: the row says "N commits on this branch", and a store-wide
   // count is the same number everywhere and right only on main.
   let recent = SCM.PackageOps.commitsOnBranch(branchId, 1000)
-  let callers = SCM.Draft.followedBindings(p) |> List.map(SCM.PackageOps.sourceOfBinding)
-  let followed = List.length(callers)
+  let followed = SCM.Draft.followedCount(p)
+  // A caller becomes a manual edit as soon as you try to fix it. Check the saved version too.
+  let sources = List.map(p.bindings, SCM.PackageOps.sourceOfBinding)
   let outdated =
     p.draftConstraints
     |> List.filter(fun f -> f.kind == SCM.Constraints.Kind.StaleUsage)
@@ -65,7 +66,7 @@ let scmStatusFrom(branchId: Uuid, p: SCM.Draft.Picture): ScmStatus =
       outdatedReferences = outdated
       draftConstraints = p.draftConstraints
       blockedChecks = p.blockedChecks
-      callerErrors = Packages.Propagate.brokenCallers(branchId, callers)
+      callerErrors = Packages.Propagate.brokenCallers(branchId, sources)
       conflicts = p.conflicts
       unsetSecrets = Secrets.unset(branchId)
       commits = List.length(recent)

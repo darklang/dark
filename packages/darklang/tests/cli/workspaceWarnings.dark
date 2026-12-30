@@ -114,6 +114,8 @@ test draftWarningPreviewChecksTheWholeBranchBeforeApplying =
 
       String.contains(previewText, "1 item") |> Test.equal(true)
 
+      String.contains(previewText, "Signature changed") |> Test.equal(false)
+
       String.contains(previewText, "automatic update") |> Test.equal(false)
 
       compact.workspace.browser |> Test.equal(preview.workspace.browser)
@@ -238,13 +240,36 @@ test draftWarningReportsBrokenCallers =
   let size = Cli.Tui.Size { width = 144, height = 32 }
   let appliedText = warningText(applied, size)
   let refreshed = warningsChanged(applied)
-  let fixed = save("let quote(n: Int64): Int64 = Tests.Order.price(display(n))")
-  let clean = warningsChanged(refreshed)
+  let editor = warningPress(refreshed, Cli.Stdin.Key.Key.E, Some("e"))
+  let back = warningPress(editor, Cli.Stdin.Key.Key.Escape, None)
+  let clicked = clickText(back, size, "Edit caller", 2)
+  let saveEdit(s: Cli.Workspace.State, source: String): Cli.Workspace.State =
+    let w = s.workspace
+    let edit =
+      Option.map(w.edit, fun e ->
+        { e with buf = Cli.UI.Editor.fromText(source) })
+
+    let typed = Cli.Workspace.withWorkspace(s, { w with edit = edit })
+    let ctrl = { Cli.Workspace.noModifiers with ctrl = true }
+    workspacePress(typed, Cli.Stdin.Key.Key.S, ctrl, None)
+
+  let stillBroken =
+    saveEdit(clicked, "let quote(n: Int64): Int64 = Tests.Order.price(false)")
+
+  let retry = warningPress(stillBroken, Cli.Stdin.Key.Key.E, Some("e"))
+  let clean =
+    saveEdit(
+      retry,
+      "let quote(n: Int64): Int64 = Tests.Order.price(display(n))")
+
   Test.all(
     [ SCM.Tests.Authoring.ok(price)
       SCM.Tests.Authoring.ok(quote)
       SCM.Tests.Authoring.ok(change)
       String.contains(warningText(filtered, size), "Filter") |> Test.equal(true)
+
+      String.contains(warningText(preview, size), "Signature changed")
+      |> Test.equal(true)
 
       applied.messageKind |> Test.equal(Cli.Workspace.MessageKind.Failed)
 
@@ -257,6 +282,8 @@ test draftWarningReportsBrokenCallers =
 
       String.contains(appliedText, "Tests.Order.quote") |> Test.equal(true)
 
+      String.contains(appliedText, "let quote") |> Test.equal(true)
+
       String.contains(appliedText, "String") |> Test.equal(true)
 
       String.contains(appliedText, "Int64") |> Test.equal(true)
@@ -264,7 +291,22 @@ test draftWarningReportsBrokenCallers =
       String.contains(warningText(refreshed, size), "Type error")
       |> Test.equal(true)
 
-      SCM.Tests.Authoring.ok(fixed)
+      Option.map(editor.workspace.edit, fun e -> e.name)
+      |> Test.equal(Some("Tests.Order.quote"))
+
+      back.workspace.browser |> Test.equal(refreshed.workspace.browser)
+
+      clicked.workspace.edit |> Test.equal(editor.workspace.edit)
+
+      stillBroken.messageKind |> Test.equal(Cli.Workspace.MessageKind.Failed)
+
+      String.contains(warningText(stillBroken, size), "got Bool")
+      |> Test.equal(true)
+
+      clean.workspace.edit |> Test.equal(None)
+
+      Cli.Workspace.scmWarning(clean.scmStatus) |> Test.equal("")
+
       String.contains(warningText(clean, size), "No draft warnings")
       |> Test.equal(true) ])
 
