@@ -81,7 +81,13 @@ let referenceChanges(plan: ReferenceUpdate): List<LanguageTools.ProgramTypes.Pro
 let referenceUpdate(branchId: Uuid, f: SCM.Constraints.Finding): Result<ReferenceUpdate, String> =
   match f.kind, f.detail with
   | StaleUsage, Versions(using, current) ->
-    SCM.Propagation.previewDependents(branchId, f.dependency, f.dependencyKind, [ using ], current)
+    SCM.Propagation.propagate(
+      branchId,
+      f.dependency,
+      f.dependencyKind,
+      [ using ],
+      current,
+      SCM.Propagation.Mode.Preview)
     |> Result.andThen(fun changes ->
       if !List.any(changes, fun c -> c.location == f.usage) then
         Error("This caller no longer needs that update. Press R to refresh.")
@@ -186,13 +192,13 @@ let applyReference(state: State, page: BrowserPage, plan: ReferenceUpdate): Stat
   match f.detail with
   | Versions(using, current) when warningStillOpen(state.branchId, draft.draftConstraints, plan) ->
     let result =
-      SCM.Propagation.applyPreview(
+      SCM.Propagation.propagate(
         state.branchId,
         f.dependency,
         f.dependencyKind,
         [ using ],
         current,
-        referenceChanges(plan))
+        SCM.Propagation.Mode.ApplyPreview(referenceChanges(plan)))
 
     let refreshed = refreshAfterCommand(state)
     match result with

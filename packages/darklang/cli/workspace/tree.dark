@@ -625,11 +625,11 @@ let paneRegions(
 /// Show the draft count and shortcut on the folded tree's tab. Hide the tab when the tree is
 /// open or the draft is empty.
 let treeTabText(state: State): Option<String> =
-  let fresh = List.length(state.scmStatus.wipNames)
-  if state.workspace.tree.shown || state.ux == Ux.Tour || fresh == 0 then
+  let changed = state.scmStatus.changed
+  if state.workspace.tree.shown || state.ux == Ux.Tour || changed == 0 then
     None
   else
-    Some(" ‹ packages " + display(fresh) + " · ^p opens ")
+    Some(" ‹ packages " + display(changed) + " · ^p opens ")
 
 
 /// Click a module name to open it or its arrow to expand or collapse it.

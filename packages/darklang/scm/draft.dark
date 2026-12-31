@@ -110,13 +110,9 @@ let followed(p: Picture, b: Conflicts.Binding): Bool =
   List.contains(p.propagated, Conflicts.fqn(b.owner, b.modules, b.name))
 
 
-let followedBindings(p: Picture): List<Conflicts.Binding> =
-  List.filter(p.bindings, fun b -> followed(p, b))
-
-
 /// How many of the changed names followed something rather than being edited by you.
 let followedCount(p: Picture): Int64 =
-  List.length(followedBindings(p))
+  List.filter(p.bindings, fun b -> followed(p, b)) |> List.length
 
 
 // Rewriting MAIN's draft: dropping ops you authored but have not committed. Each is one action in F#

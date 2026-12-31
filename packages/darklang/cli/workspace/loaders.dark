@@ -375,8 +375,7 @@ let referencesFrom(
 /// Refresh the workspace status when the branch or the number of draft operations changes.
 let refreshScmStatus(previous: State, next: State): State =
   let unchanged =
-    next.scmStatus.loaded
-    && previous.branchId == next.branchId
+    previous.branchId == next.branchId
     && SCM.PackageOps.draftOpCountFor(next.branchId) == next.scmStatus.ops
 
   if unchanged then

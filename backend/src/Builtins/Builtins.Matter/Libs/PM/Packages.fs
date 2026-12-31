@@ -384,29 +384,10 @@ let private previewRepoint store retype branch location kind fromHashes toHash =
     | Some(result, _) -> result.repoints)
 
 
-type private PropagationMode =
-  | Preview
-  | ApplyPreview
-  | Propagate
-
-
-let private propagationFn
-  (pmOf : ExecutionState -> PT.PackageManager)
-  (mode : PropagationMode)
-  : BuiltInFn =
+let private propagationFn (pmOf : ExecutionState -> PT.PackageManager) : BuiltInFn =
+  let modeType = FQTypeName.fqPackage (PackageRefs.Type.SCM.propagationMode ())
   let repoints = TList(TCustomType(NR.ok (PT2DT.PropagateRepoint.typeName ()), []))
-  let name, description =
-    match mode with
-    | Preview ->
-      "pmPreviewPropagation",
-      "Lists the versions propagation would change without writing them."
-    | ApplyPreview ->
-      "pmApplyPropagation",
-      "Applies a preview only if the source and every caller still match."
-    | Propagate ->
-      "pmPropagate",
-      "Updates direct and transitive dependents on this branch and returns the versions that moved."
-  { name = fn name 0
+  { name = fn "pmPropagate" 0
     typeParams = []
     parameters =
       [ branchParam
@@ -426,56 +407,58 @@ let private propagationFn
           "toSourceHash"
           (TCustomType(NR.ok (PT2DT.Hash.typeName ()), []))
           "New hash of the source item"
-        if mode = ApplyPreview then
-          Param.make
-            "expected"
-            repoints
-            "The caller versions approved in the preview" ]
+        Param.make
+          "mode"
+          (TCustomType(NR.ok modeType, []))
+          "Preview, apply the approved caller versions or propagate immediately" ]
     returnType = TypeReference.result repoints TString
-    description = description
+    description =
+      "Preview or update direct and transitive dependents on this branch."
     fn =
       (function
-      | exeState, _, _, args ->
-        match Array.toList args with
-        | DUuid branchId :: sourceLocation :: sourceItemKindDval :: DList(_,
-                                                                          Items(fromSourceHashDvals)) :: toSourceHashDval :: rest ->
-          let sourceLocation = PT2DT.ItemLocation.fromDT sourceLocation
-          let sourceItemKind = PT2DT.ItemKind.fromDT sourceItemKindDval
-          let fromSourceHashes = fromSourceHashDvals |> List.map PT2DT.Hash.fromDT
+      | exeState,
+        _,
+        _,
+        [| DUuid branchId
+           sourceLocation
+           sourceItemKindDval
+           DList(_, Items(fromSourceHashDvals))
+           toSourceHashDval
+           mode |] ->
+        let sourceLocation = PT2DT.ItemLocation.fromDT sourceLocation
+        let sourceItemKind = PT2DT.ItemKind.fromDT sourceItemKindDval
+        let fromSourceHashes = fromSourceHashDvals |> List.map PT2DT.Hash.fromDT
 
-          let branch = branchOfParam branchId
-          let run =
-            match mode, rest with
-            | Preview, [] -> previewRepoint
-            | Propagate, [] -> repoint
-            | ApplyPreview, [ DList(_, Items(items)) ] ->
-              applyPropagation (Some(List.map PT2DT.PropagateRepoint.fromDT items))
-            | _ -> incorrectArgs ()
-          let result =
-            run
-              exeState.store
-              (TraitCalls.retype exeState branch (pmOf exeState))
-              branch
-              sourceLocation
-              sourceItemKind
-              fromSourceHashes
-              (PT2DT.Hash.fromDT toSourceHashDval)
+        let branch = branchOfParam branchId
+        let run =
+          match mode with
+          | DEnum(_, _, [], "Preview", []) -> previewRepoint
+          | DEnum(_, _, [], "Propagate", []) -> repoint
+          | DEnum(_, _, [], "ApplyPreview", [ DList(_, Items(items)) ]) ->
+            applyPropagation (Some(List.map PT2DT.PropagateRepoint.fromDT items))
+          | _ -> incorrectArgs ()
+        let result =
+          run
+            exeState.store
+            (TraitCalls.retype exeState branch (pmOf exeState))
+            branch
+            sourceLocation
+            sourceItemKind
+            fromSourceHashes
+            (PT2DT.Hash.fromDT toSourceHashDval)
 
-          match result with
-          | Ok repoints ->
-            let repointsDval =
-              repoints
-              |> List.map PT2DT.PropagateRepoint.toDT
-              |> Dval.list (PT2DT.PropagateRepoint.knownType ())
-            Dval.resultOk repointListKT KTString repointsDval
-          | Error errMsg -> Dval.resultError repointListKT KTString (DString errMsg)
-        | _ -> incorrectArgs ())
+        match result with
+        | Ok repoints ->
+          let repointsDval =
+            repoints
+            |> List.map PT2DT.PropagateRepoint.toDT
+            |> Dval.list (PT2DT.PropagateRepoint.knownType ())
+          Dval.resultOk repointListKT KTString repointsDval
+        | Error errMsg -> Dval.resultError repointListKT KTString (DString errMsg)
+      | _ -> incorrectArgs ())
     previewable = Impure
-    callEffects =
-      match mode with
-      | Preview -> set [ Effect.PackageRead ]
-      | ApplyPreview
-      | Propagate -> set [ Effect.PackageRead; Effect.PackageWrite; Effect.Random ]
+    // Effects are declared per builtin, so cover both writing modes as well as preview.
+    callEffects = set [ Effect.PackageRead; Effect.PackageWrite; Effect.Random ]
     deprecated = NotDeprecated }
 
 
@@ -1289,9 +1272,7 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
       callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated }
 
-    propagationFn pmOf Preview
-    propagationFn pmOf ApplyPreview
-    propagationFn pmOf Propagate
+    propagationFn pmOf
 
     // Deprecation info used by ls/tree/search in a single DB round-trip:
     // (allDeprecatedHashes, hiddenHashes). Hidden = deprecated AND has no

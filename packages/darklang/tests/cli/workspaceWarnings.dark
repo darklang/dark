@@ -469,13 +469,14 @@ test draftWarningStoreRejectsAnOutdatedPlan =
 
       let before = SCM.PackageOps.draftOpIdsFor(branch)
       let result =
-        SCM.Propagation.applyPreview(
+        SCM.Propagation.propagate(
           branch,
           f.dependency,
           f.dependencyKind,
           [ using ],
           current,
-          Cli.Workspace.referenceChanges(plan))
+          SCM.Propagation.Mode.ApplyPreview(
+            Cli.Workspace.referenceChanges(plan)))
 
       Test.all(
         [ setup

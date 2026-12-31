@@ -554,26 +554,36 @@ test workspaceRefreshClearsCommittedTreeRows =
       fresh.workspace.tree.rows |> Test.equal(tree.rows) ])
 
 
-// Show a count on the folded tree only when the draft has changes.
+/// The folded tab counts changed names, even when one has been edited twice.
 test packagesTabCountsWhatIsNew =
-  let there =
+  let branch =
+    SCM.Tests.Authoring.branchOff("packages-tab", SCM.Branch.mainBranchId)
+
+  let folded(): Cli.Workspace.State =
     Cli.Workspace.treeShown(
-      Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace),
+      Cli.Workspace.initialState(branch, None, "test-instance"),
       Cli.Workspace.Pane.PutAway)
 
-  let withNew(names: List<String>): Cli.Workspace.State =
-    { there with scmStatus = { there.scmStatus with wipNames = names } }
+  let save(source: String): Result<Unit, String> =
+    SCM.Tests.Authoring.authorOn(branch, "Tests", "PackagesTab", source)
 
-  let open =
-    Cli.Workspace.treeShown(withNew([ "Me.Hi.greet" ]), Cli.Workspace.Pane.Open)
-
+  let empty = folded()
+  let first = save("let greet(): Int64 = 1")
+  let one = folded()
+  let edit = save("let greet(): Int64 = 2")
+  let second = save("let wave(): Int64 = 3")
+  let two = Cli.Workspace.refresh(one, one)
+  let open = Cli.Workspace.treeShown(two, Cli.Workspace.Pane.Open)
   Test.all(
-    [ Cli.Workspace.treeTabText(withNew([])) |> Test.equal(None)
+    [ SCM.Tests.Authoring.ok(first)
+      SCM.Tests.Authoring.ok(edit)
+      SCM.Tests.Authoring.ok(second)
+      Cli.Workspace.treeTabText(empty) |> Test.equal(None)
 
-      Cli.Workspace.treeTabText(withNew([ "Me.Hi.greet" ]))
+      Cli.Workspace.treeTabText(one)
       |> Test.equal(Some(" ‹ packages 1 · ^p opens "))
 
-      Cli.Workspace.treeTabText(withNew([ "Me.Hi.greet", "Me.Hi.wave" ]))
+      Cli.Workspace.treeTabText(two)
       |> Test.equal(Some(" ‹ packages 2 · ^p opens "))
 
       Cli.Workspace.treeTabText(open) |> Test.equal(None) ])
@@ -5390,8 +5400,7 @@ test workspaceItemPageButtons =
       (Cli.Workspace.pageAction("tests")).kind |> Test.equal("action") ])
 
 
-// Ctrl+Y runs the tests for the current item or reports that none apply.
-test workspaceCtrlYWithoutTests =
+test workspaceTestKeyRequiresPanelFocus =
   let there =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
 
@@ -5406,20 +5415,19 @@ test workspaceCtrlYWithoutTests =
   let ctrl =
     Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
 
-  let after =
-    match Cli.Workspace.handleWorkspaceKey(
-            page,
-            Cli.Stdin.Key.Key.Y,
-            ctrl,
-            None) with
-    | Some(Continue(s)) -> Some(s.message)
-    | _ -> None
+  let panel = Cli.Workspace.focusPane(page, Cli.Workspace.PaneFocus.RightPane)
+  let pressT(s: Cli.Workspace.State): Cli.Workspace.State =
+    workspacePress(s, Cli.Stdin.Key.Key.T, Cli.Workspace.noModifiers, Some("t"))
 
   Test.all(
-    [ (Cli.Workspace.itemRef(page) |> Option.map(fun r -> r.kind))
-      |> Test.equal(Some("val"))
+    [ Cli.Workspace.handleWorkspaceKey(page, Cli.Stdin.Key.Key.Y, ctrl, None)
+      |> Option.isNone
+      |> Test.equal(true)
 
-      after |> Test.equal(Some("no dedicated tests found for maxPowerBits")) ])
+      (pressT(page)).prompt.field.text |> Test.equal("t")
+
+      (pressT(panel)).message
+      |> Test.equal("no dedicated tests found for maxPowerBits") ])
 
 
 // Ctrl+T on a function with no runs says so instead of opening an empty list.
@@ -6889,6 +6897,37 @@ let waitForTestRun(state: Cli.Workspace.State, ms: Int64): Cli.Workspace.State =
           Stdlib.Host.EventSpec.Timer(ms) ])
 
     Cli.Workspace.testsTick(state)
+
+
+test paletteRunsPageTestsFromPrompt =
+  let ref =
+    Cli.Workspace.panelReference([ "Darklang", "Stdlib", "Bool" ], "and", "fn")
+
+  let page = Cli.Workspace.showItem(workspaceState(), ref)
+  let opened = Cli.Workspace.paletteOpened(page)
+  match List.findFirst(Cli.Workspace.paletteRows(page), fun row ->
+          row.label == "run its tests") with
+  | None -> Test.fail("Expected the page test action")
+  | Some(row) ->
+    match Cli.Workspace.paletteDone(opened, row) with
+    | Some(Continue(started)) ->
+      let finished = waitForTestRun(started, 20000)
+      Test.all(
+        [ row.keys |> Test.equal("t")
+
+          Option.isNone(started.workspace.palette) |> Test.equal(true)
+
+          started.prompt.field |> Test.equal(page.prompt.field)
+
+          started.testRun
+          |> Option.map(fun run -> run.startedFrom)
+          |> Test.equal(Some(Cli.Workspace.TestsFor.ItemPageTests(ref)))
+
+          Option.isNone(finished.testRun) |> Test.equal(true)
+
+          finished.messageKind
+          |> Test.equal(Cli.Workspace.MessageKind.Succeeded) ])
+    | _ -> Test.fail("Expected the palette to start a test run")
 
 
 // The footer shows progress while the tests run and totals when they finish.
