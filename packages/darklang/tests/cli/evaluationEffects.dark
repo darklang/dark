@@ -1,0 +1,125 @@
+module Darklang.Cli.Tests.EvaluationEffects
+
+/// Evaluate in an ordinary CLI process and check every line and the returned value.
+let expectOutput(source: String, lines: List<String>): Test.Result =
+  Instance.withProcess(fun i ->
+    Instance.streams(i, [ "eval", source ])
+    |> Test.equal((0, String.join(lines, "\n"), "")))
+
+
+test unwrapEvaluatesItsOperandOnceAndSkipsTheErrorContinuation =
+  expectOutput(
+    """let operand(input: Result<Int64, String>): Result<Int64, String> =
+  printLine("operand")
+  input
+
+let checked(input: Result<Int64, String>): Result<Int64, String> =
+  let number = operand(input)?
+  printLine("continuation")
+  Ok(number)
+
+let ok = checked(Ok(7))
+let error = checked(Error("stop"))
+ok == Ok(7) && error == Error("stop")""",
+    [ "operand", "continuation", "operand", "true" ])
+
+
+test listKeyFunctionsRunOncePerElement =
+  expectOutput(
+    """let key(n: Int64): Int64 =
+  printLine(display(n))
+  n
+
+printLine("maxBy")
+let maximum = List.maxBy([ 3, 1, 2 ], key)
+printLine("minBy")
+let minimum = List.minBy([ 1, 3, 2 ], key)
+printLine("uniqueBy")
+let unique = List.uniqueBy([ 1, 8, 3, 10 ], fun n -> key(n) % 7)
+maximum == Some(3) && minimum == Some(1) && unique == [ 1, 3 ]""",
+    [ "maxBy"
+      "3"
+      "1"
+      "2"
+      "minBy"
+      "1"
+      "3"
+      "2"
+      "uniqueBy"
+      "1"
+      "8"
+      "3"
+      "10"
+      "true" ])
+
+
+test listIterRunsEachEffectInOrder =
+  expectOutput(
+    """printLine("all")
+List.iter([ 1, 2, 3 ], fun n -> printLine(display(n)))
+printLine("conditional")
+List.iter([ 1, 2, 3, 4, 5 ], fun n ->
+  if n % 2 == 0 then printLine(display(n)))
+printLine("empty")
+List.iter([], fun _ -> printLine("unexpected"))
+printLine("multiple")
+List.iter([ 10, 20, 30 ], fun n ->
+  printLine(display(n))
+  printLine(display(n + 1)))
+printLine("last")
+List.iter([ 1, 2, 3 ], fun n ->
+  if n > 2 then printLine(display(n)))
+true""",
+    [ "all"
+      "1"
+      "2"
+      "3"
+      "conditional"
+      "2"
+      "4"
+      "empty"
+      "multiple"
+      "10"
+      "11"
+      "20"
+      "21"
+      "30"
+      "31"
+      "last"
+      "3"
+      "true" ])
+
+
+test stringMapRunsItsCallbackOncePerCharacter =
+  expectOutput(
+    """let mapped = String.map("a string", fun _ ->
+  printLine("character")
+  'c')
+mapped == "cccccccc" """,
+    List.append(List.map(List.range(1, 8), fun _ -> "character"), "true"))
+
+
+test streamTakePullsOnlyWhatItReturns =
+  expectOutput(
+    """let source = Stream.unfold(0, fun n ->
+  printLine(display(n))
+  Some((n + 1, n + 1)))
+Stream.toList(Stream.take(source, 3)) == [ 1, 2, 3 ]""",
+    [ "0", "1", "2", "true" ])
+
+
+test closingAStreamThroughTransformsRunsItsReleaseOnce =
+  expectOutput(
+    """let source = Stream.unfoldWithRelease(
+  0,
+  (fun n -> Some((n, n + 1))),
+  fun _ -> printLine("released"))
+let piped = Stream.concat([
+  Stream.take(
+    Stream.map(Stream.filter(source, fun n -> n > 1), fun n -> n),
+    2)
+])
+let _ = Stream.toList(piped)
+Stream.close(piped)
+true""",
+    [ "released", "true" ])

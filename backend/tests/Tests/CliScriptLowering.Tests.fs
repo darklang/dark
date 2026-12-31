@@ -219,9 +219,9 @@ let private testMiddleStatementErrorStopsTheScript =
 let private testTopLevelSequencing =
   [ "script", false; "eval", true ]
   |> List.map (fun (mode, isEval) ->
-    let run code =
+    let run output code =
       task {
-        let state = executionStateFor pmPT false
+        let state = { executionStateFor pmPT false with output = output }
         let parsed =
           (if isEval then
              Cli.parseCliSource
@@ -248,13 +248,13 @@ let private testTopLevelSequencing =
             LibDB.Traces.EvalExpression(code, false)
           else
             scriptInput code []
-        let! result = Cli.execute state mod' source
-        return result, state.test.sideEffectCount
+        return! Cli.execute state mod' source
       }
 
-    let rejects label code expectedEffects =
+    let rejects label code expectedOutput =
       testTask label {
-        let! result, effects = run code
+        use capture = new OutputCapture()
+        let! result = run capture.Output code
         match result with
         | Error(RT.RuntimeError.Statement(RT.RuntimeError.Statements.FirstExpressionMustBeUnit(exprId,
                                                                                                _,
@@ -275,25 +275,28 @@ let private testTopLevelSequencing =
             "a non-Unit intermediate uses the ordinary statement error"
         | Error(other, _) -> failtest $"expected a statement error, got %A{other}"
         | Ok value -> failtest $"expected a statement error, got %A{value}"
-        Expect.equal effects expectedEffects "nothing after the error executes"
+        capture.Check(fun stdout _ ->
+          Expect.equal stdout expectedOutput "nothing after the error executes")
       }
 
     let accepts label code expected =
       testTask label {
-        let! result, _ = run code
+        use capture = new OutputCapture()
+        let! result = run capture.Output code
         Expect.equal
           result
           (Ok expected)
           "the final expression determines the result"
+        capture.Check(fun stdout _ -> Expect.equal stdout "" "no output")
       }
 
     testList
       mode
-      [ rejects "newline sequence rejects a non-Unit intermediate" "1\n\"done\"" 0
+      [ rejects "newline sequence rejects a non-Unit intermediate" "1\n\"done\"" ""
         rejects
           "a non-Unit middle expression stops later effects"
-          "Builtin.testIncrementSideEffectCounter()\n1\nBuiltin.testIncrementSideEffectCounter(\"done\")"
-          1
+          "Stdlib.printLine(\"before\")\n1\nStdlib.printLine(\"after\")"
+          "before\n"
         accepts "Unit intermediate" "()\n\"done\"" (RT.DString "done")
         accepts "explicit discard" "let _ = 1\n\"done\"" (RT.DString "done")
         accepts "non-Unit final expression" "1" (RT.DInt64 1L)
@@ -301,53 +304,44 @@ let private testTopLevelSequencing =
   |> testList "top-level sequencing"
 
 
-/// Script values use the same interpreter as expressions, and are initialized once.
+/// Script values use the same interpreter as expressions.
 let private scriptValueExecution =
-  let accepts name code expected expectedEffects =
+  let accepts name code expected =
     testTask name {
       let state = executionStateFor pmPT false
       let script = parse code
       let! result = Cli.execute state script (scriptInput code [])
       Expect.equal result (Ok expected) "computed values reach their callers"
-      Expect.equal state.test.sideEffectCount expectedEffects "initializers run once"
     }
 
   testList
     "script value execution"
-    [ accepts "arithmetic" "val n = 1 + 2\nn + 1" (RT.DInt64 4L) 0
+    [ accepts "arithmetic" "val n = 1 + 2\nn + 1" (RT.DInt64 4L)
       accepts
         "lambda and value alias"
         "val inc = fun x -> x + 1\nval alias = inc\nalias(2)"
         (RT.DInt64 3L)
-        0
       accepts
         "interpolation"
         "val text = $\"hello {\"world\"}\"\ntext"
         (RT.DString "hello world")
-        0
       accepts
-        "forward dependency through a function is evaluated once"
-        "val first = later()\nlet later(): Int64 = second\nval second = Builtin.testIncrementSideEffectCounter(2)\nfirst + second"
+        "forward dependency through a function"
+        "val first = later()\nlet later(): Int64 = second\nval second = 2\nfirst + second"
         (RT.DInt64 4L)
-        1
       accepts
         "submodule values"
         "module Local =\n  val n = 1 + 2\nLocal.n + 1"
         (RT.DInt64 4L)
-        0
-      accepts
-        "unused values are initialized"
-        "val unused = Builtin.testIncrementSideEffectCounter(2)\n0"
-        (RT.DInt64 0L)
-        1
       testTask "a failed initializer stops later effects" {
-        let code =
-          "val bad = 1 / 0\nval later = Builtin.testIncrementSideEffectCounter(2)\nBuiltin.testIncrementSideEffectCounter(3)"
-        let state = executionStateFor pmPT false
+        let code = "val bad = 1 / 0\nStdlib.printLine(\"later\")"
+        use capture = new OutputCapture()
+        let state = { executionStateFor pmPT false with output = capture.Output }
         let script = parse code
         let! result = Cli.execute state script (scriptInput code [])
         Expect.isError result "the initializer's error reaches the caller"
-        Expect.equal state.test.sideEffectCount 0 "execution stops at the error"
+        capture.Check(fun stdout _ ->
+          Expect.equal stdout "" "the statement never runs")
       }
       testTask "cyclic initializers fail without substituting Unit" {
         let code = "val first = second\nval second = first\nfirst"

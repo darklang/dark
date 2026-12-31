@@ -2052,16 +2052,6 @@ test randomProducesDifferentStrings =
   |> Stdlib.Test.expect("random returned the same string for all 16 samples")
 
 
-// Check that map calls its callback once per character.
-module MapEffects =
-  test invokesCallbackOncePerCharacter =
-    let value = Stdlib.String.map("a string", fun _ ->
-      let _ = Stdlib.Test.incrementCounter()
-      'c')
-
-    (value, Stdlib.Test.counterValue()) |> Stdlib.Test.equal(("cccccccc", 8))
-
-
 // Appending composes: the bytes are the composed characters'.
 test appendComposesUnicode =
   Stdlib.Test.all(

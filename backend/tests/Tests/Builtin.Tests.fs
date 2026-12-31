@@ -339,10 +339,7 @@ let builtinAccessInPackageMatter =
 /// Each one needs a reason; without one, delete the builtin instead.
 let private unusedAllowlist : Set<string> =
   Set.ofList
-    [ // Script sequencing and value-initialization checks embed their Dark
-      // callers in CliScriptLowering.Tests.fs, outside this .dark-file scan.
-      "testIncrementSideEffectCounter"
-      // Scheduler test fixtures: their callers are the Dark programs embedded as strings in
+    [ // Scheduler test fixtures: their callers are the Dark programs embedded as strings in
       // `Scheduler.Tests.fs`, which this scan of `.dark` files cannot see. A testfile cannot
       // use them: a gate blocks until F# releases it.
       "testGateWait"
@@ -585,8 +582,7 @@ let private hiddenStateBuiltins : Set<string> =
       "syscallFlock"
       "tracesRecording"
       "localDbPath"
-      "cliTerminalSize"
-      "testCounter" ]
+      "cliTerminalSize" ]
 
 let pureMeansNoHiddenState =
   let fns () =

@@ -205,7 +205,6 @@ let executionStateFor
 
   let testContext : RT.TestContext =
     { isPackageTest = false
-      sideEffectCount = 0
       inRunner = false
       impureInRunner = RT.NoImpure
       exceptionReports = []

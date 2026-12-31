@@ -87,7 +87,7 @@ let private executeWorker
           guest.access
           |> Permissions.Access.constrainBy inherited
           |> Permissions.Access.constrainBy caller.access
-        test = { guest.test with isPackageTest = true; sideEffectCount = 0 } }
+        test = { guest.test with isPackageTest = true } }
   task {
     let! outcome =
       match request.target with
@@ -459,7 +459,6 @@ let private executeInProcessTest
         test =
           { guest.test with
               isPackageTest = true
-              sideEffectCount = 0
               inRunner = true
               impureInRunner = NoImpure } }
   executeTestBody state test
@@ -625,7 +624,7 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
               return!
                 (LibDB.TestProcess.withStoreSnapshot state.store) snapshot (fun id ->
                   task {
-                    // Keep the callback's permissions and per-test counter unchanged.
+                    // Keep the callback's permissions and test context.
                     match!
                       Execution.executeApplicable1
                         state
@@ -792,36 +791,6 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead ]
-      deprecated = NotDeprecated }
-
-    { name = fn "testCounter" 0
-      typeParams = []
-      parameters =
-        [ Param.make "increment" TBool "Whether to add one to the counter first" ]
-      returnType = TInt64
-      description =
-        "This test's counter, which starts at zero for each test run, after adding one "
-        + "if <param increment>. Use to check how often a callback or expression runs. "
-        + "Only available while a package test is running."
-      fn =
-        (function
-        | state, _, _, [| DBool increment |] ->
-          requireRunningPackageTest
-            state
-            (if increment then
-               "Stdlib.Test.incrementCounter"
-             else
-               "Stdlib.Test.counterValue")
-          // Atomic: spawned children share their test's counter.
-          let count =
-            if increment then
-              System.Threading.Interlocked.Increment(&state.test.sideEffectCount)
-            else
-              System.Threading.Volatile.Read(&state.test.sideEffectCount)
-          count |> int64 |> Dval.int64
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Raise ]
       deprecated = NotDeprecated }
 
     { name = fn "testOnRealClock" 0

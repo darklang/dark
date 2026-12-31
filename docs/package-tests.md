@@ -69,14 +69,11 @@ builtin counts as unknown, so a new builtin is isolated until someone marks it
 `Pure`; `tests/builtin` checks that no effectful or hidden-state builtin is.
 
 The worker is the separate process running the test. It loads the saved version
-by hash and resets the test counter.
-F# then converts the body into instructions and runs them through the normal
+by hash. F# converts the body into instructions and runs them through the normal
 Dark interpreter.
 
-Tests can use the counter to check how many times a callback or expression runs.
-It starts at zero for each test. Calls to `Stdlib.Test.incrementCounter` increase
-it, and `Stdlib.Test.counterValue` reads it. Tests that don't need to count
-evaluations leave it unused.
+For callback counts and other observable effects, run the program through the
+CLI and compare its output with the expected lines.
 
 The worker runs the test; Dark decides whether it passed. For an ordinary test,
 it checks for `Pass` or `Fail`. For `=> raises`, it checks that the expected

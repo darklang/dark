@@ -233,18 +233,6 @@ test blobsRoundTripThroughStream =
   Stdlib.List.length(result) |> Stdlib.Test.equal(2)
 
 
-// take over a source that never ends stops after n, pulling the source n times
-test takeOverUnboundedSourcePullsOnlyN =
-  let counter =
-    Stdlib.Stream.unfold(0, fun n ->
-      Some((Stdlib.Test.incrementCounter(n + 1), n + 1)))
-
-  let taken = Stdlib.Stream.toList(Stdlib.Stream.take(counter, 3))
-  Stdlib.Test.all(
-    [ taken |> Stdlib.Test.equal([ 1, 2, 3 ])
-      Stdlib.Test.counterValue() |> Stdlib.Test.equal(3) ])
-
-
 // filter, map and take over an unbounded unfold terminate: the pipeline is pull-driven
 test composedTransformsOverUnboundedSourceAreLazy =
   let naturals = Stdlib.Stream.unfold(0, fun n -> Some((n + 1, n + 1)))
@@ -252,22 +240,3 @@ test composedTransformsOverUnboundedSourceAreLazy =
   let doubled = Stdlib.Stream.map(evens, fun n -> n * 2)
   Stdlib.Stream.toList(Stdlib.Stream.take(doubled, 3))
   |> Stdlib.Test.equal([ 4, 8, 12 ])
-
-
-// closing a transform runs the release of what it reads, once per close
-test closeReachesThroughTransformsToRelease =
-  let source =
-    Stdlib.Stream.unfoldWithRelease(0, (fun n -> Some((n, n + 1))), fun _ ->
-      Stdlib.Test.incrementCounter())
-
-  let piped =
-    Stdlib.Stream.concat(
-      [ Stdlib.Stream.take(
-          Stdlib.Stream.map(
-            Stdlib.Stream.filter(source, fun n -> n > 1),
-            fun n -> n),
-          2) ])
-
-  let _ = Stdlib.Stream.toList(piped)
-  let _ = Stdlib.Stream.close(piped)
-  Stdlib.Test.counterValue() |> Stdlib.Test.equal(1)

@@ -39,10 +39,6 @@ module Fixtures =
     | _ -> 2
 
 
-  let timesCounted(): Int64 =
-    Test.counterValue()
-
-
   val squares: List<Int64> = List.map([ 1, 2, 3 ], fun x -> x * x)
 
   val greeting: Bytes = Utf8.encode("hi")
@@ -322,17 +318,17 @@ test checkAnswersInstanceOnlyFnsItself =
 
 
 test aFnThatReachesWhatCompiledCodeLacksSaysSo =
-  Cli.Compile.precheck(SCM.Branch.mainBranchId, $"{fixtures}.timesCounted")
+  Cli.Compile.precheck(SCM.Branch.mainBranchId, $"{fixtures}.hello")
   |> (fun row ->
         let compiled =
           LanguageTools.allBuiltinFns()
           |> List.map(fun b -> b.name.name)
-          |> List.filter(fun name -> name != "testCounter")
+          |> List.filter(fun name -> name != "consoleWrite")
 
         Cli.Compile.withBlockers(SCM.Branch.mainBranchId, Some(compiled), row))
   |> Cli.Compile.rowColumns
   |> Test.equal(
-    ("not yet", "reaches Builtin.testCounter (compiled code doesn't have it)"))
+    ("not yet", "reaches Builtin.consoleWrite (compiled code doesn't have it)"))
 
 
 test theTypeCheckerFailsWhatItFails =

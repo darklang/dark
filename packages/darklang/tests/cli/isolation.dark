@@ -17,17 +17,6 @@ let readConfig(key: String): Option.Option<String> =
   LanguageTools.LocalStore.configGet(key)
 
 
-test snapshotScopeKeepsTestCounter =
-  let _ = Test.incrementCounter()
-  let branch = SCM.PackageOps.currentBranch()
-  let _ =
-    LanguageTools.PackageManager.Test.withStoreSnapshot(branch, 0, fun _ ->
-      Cli.Posix.sleep(25.0)
-      Test.incrementCounter())
-
-  Test.counterValue() |> Test.equal(2)
-
-
 test nestedWorkerSeesCallingTestWrites =
   let key = "test.nested-worker-starting-store"
   let _ = LanguageTools.LocalStore.configSet(key, "written by this test")

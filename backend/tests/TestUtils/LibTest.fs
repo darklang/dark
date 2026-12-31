@@ -316,22 +316,6 @@ let fns () : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-    { name = fn "testIncrementSideEffectCounter" 0
-      typeParams = []
-      parameters = [ Param.make "passThru" (TVariable "a") "which will be returned" ]
-      returnType = TVariable "a"
-      description =
-        "Increases the side effect counter by one, to test real-world side-effects. Returns its argument."
-      fn =
-        (function
-        | state, _, _, [| arg |] ->
-          state.test.sideEffectCount <- state.test.sideEffectCount + 1
-          (arg)
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
       deprecated = NotDeprecated } ]
 
 let builtins () = LibExecution.Builtin.make [] (fns ())

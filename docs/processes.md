@@ -309,7 +309,7 @@ Shared, and written under a lock:
   script, reads the list. A child's denial has to land in the parent's list,
   so they are shared and the two appends (`PermissionCheck.raiseDenial`,
   `recordPermissionViolation`) lock. Denials are rare; the lock is never hot.
-- `test`: the test context's counters. Tests only; left as they are.
+- `test`: the package test context, shared with the test's child processes.
 
 One process's own:
 

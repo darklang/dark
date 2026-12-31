@@ -6618,9 +6618,6 @@ and TestContext =
   {
     /// Set only while executing a package test, including its nested calls.
     isPackageTest : bool
-    /// Package tests receive a fresh context. Observation builtins use atomic
-    /// access so explicitly spawned children may safely share their test's count.
-    mutable sideEffectCount : int
     /// Set for a package test running inside the runner's own process. An `Impure` builtin
     /// call stops it before the call is made, and the test runs again in a worker.
     inRunner : bool

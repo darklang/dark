@@ -24,7 +24,7 @@ def report(*rows):
 MAIN = report(
     ("Darklang.Stdlib.List.map", []),
     ("Darklang.Stdlib.File.read", ["Builtin.fileRead"]),
-    ("Darklang.Stdlib.List.Tests.map", ["Builtin.testCounter"]),
+    ("Darklang.Stdlib.List.Tests.map", ["Builtin.parse"]),
     ("Darklang.LanguageTools.Parser.parse", ["Builtin.parse"]),
     ("Darklang.Cli.main", ["Builtin.pmFind", "Builtin.scmCurrentBranch"]),
 )
