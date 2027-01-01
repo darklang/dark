@@ -5300,6 +5300,9 @@ module Tracing =
     {
       storeFnResult : StoreFnResult
       storeFrameEntry : StoreFrameEntry
+      /// Capture the package function's result as it returns. A let or match
+      /// may have no expression marker for the result.
+      storeFrameResult : uuid -> Dval -> unit
       /// Live values: the result of the source expression with this id, in the frame that was
       /// running, as it was computed (`TraceExpr`). Gated on `collectExprValues`.
       ///

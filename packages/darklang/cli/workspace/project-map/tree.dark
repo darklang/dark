@@ -1,0 +1,178 @@
+/// Dependency tree and inspector for the selected declaration.
+module Darklang.Cli.Workspace.ProjectMap
+
+/// Keep drawing and clicks aligned when the tree has room for a gap between rows.
+let treeWindow(d: Diagram, rows: Int64): (Int64 * Int64 * Int64) =
+  let count = List.length(d.points)
+  let stride = if rows >= 10 && count * 2 <= rows then 2 else 1
+  let capacity = divideOrZero(max(1, rows), stride)
+  (centeredFirst(d.cursor, count, capacity), capacity, stride)
+
+
+let treeSpans(view: View, graph: Graph, area: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let d = view.diagram
+  let (first, capacity, stride) = treeWindow(d, area.rows - 2)
+  let visible =
+    d.points
+    |> List.drop(first)
+    |> List.take(capacity)
+
+  let lines =
+    visible
+    |> List.indexedMap(fun(i, p) ->
+      let hot = first + i == d.cursor
+      let guide =
+        if p.depth == 0 then
+          ""
+        else
+          let arm = if p.last then "└─" else "├─"
+          p.guide
+          + arm
+          + (if isInside(p) then
+               "  "
+             else if p.depth < 0 then
+               "← "
+             else
+               "→ ")
+
+      let prefix = if String.length(guide) > area.cols / 2 then "… " else guide
+      let label = pointLabel(p.ref, max(1, area.cols - String.length(prefix) - 21))
+      let mark =
+        if p.expanded then
+          "▾"
+        else if !p.leaf then
+          "▸"
+        else
+          pointMark(p)
+
+      let tone = pointTone(p)
+      let name =
+        (if hot then paintText(violet, "▌ ") else "  ")
+        + paintText(ruleTone, prefix)
+        + dim(mark + " ")
+        + paintText(tone, pointGlyph(p) + " ")
+        + label
+
+      let kind = if p.ref.kind == "module" then cardDetail(graph, p) else p.ref.kind
+      let row = alignEnds(area.cols - 2, name, dim("  " + kind + " "))
+      if hot then withShade(focusShade, row, area.cols) else row)
+    |> listFlatMap(fun row -> if stride == 2 then [ row, "" ] else [ row ])
+
+  let header = dim("  DEPENDENCY TREE")
+  shadedBlock(area, screenShade, [ header, "", ...lines ])
+
+
+let inspectorButtons(side: Cli.UI.Layout.Region, actions: String): List<String> =
+  if actions == "" then
+    []
+  else if side.rows < 13 then
+    [ "  " + actions ]
+  else
+    [ "", "  " + actions ]
+
+
+let inspectorHeader(side: Cli.UI.Layout.Region, actions: String): Int64 =
+  let titleRows = if side.rows < 13 then 1 else 5
+  titleRows + List.length(inspectorButtons(side, actions))
+
+
+/// Use the same position to draw the Canvas button and handle clicks.
+let inspectorCanvas(side: Cli.UI.Layout.Region): (Int64 * Int64 * String) =
+  let row = if side.rows < 13 then 0 else 1
+  let button = if side.cols < 20 then "" else paintText(cardShade, "  Canvas  ")
+  (row, side.cols - 2 - Cli.Tui.Text.styledWidth(button), button)
+
+
+/// Callers and dependencies share one list so either can use the whole pane.
+let inspectorDetails(graph: Graph, p: Point, side: Cli.UI.Layout.Region): List<String> =
+  let (callers, uses) = pointLinks(graph, p)
+  let contents = isInside(p) && !p.leaf
+  let label =
+    if p.ref.kind == "project" then
+      "MODULES"
+    else if contents then
+      "CONTENTS"
+    else if isProjectBranch(p) then
+      "CALLERS"
+    else
+      "USED BY"
+
+  let group(title: String, color: String, refs: List<Reference>): List<String> =
+    if List.isEmpty(refs) then
+      if title == "CALLERS" then [ dim("  No callers in this project") ] else []
+    else
+      let heading = paintText(color, "  " + title + "  " + display(List.length(refs)))
+      let names =
+        refs
+        |> listFlatMap(fun r ->
+          let width = max(1, side.cols - 5)
+          let name = refName(r)
+          let rows =
+            if String.displayWidth(name) <= width then
+              [ name ]
+            else if !List.isEmpty(r.modules) && String.displayWidth(r.name) <= width then
+              let path = Cli.Tui.Text.wrapAtColumn(String.join(r.modules, ".") + ".", width)
+              List.append(path, r.name)
+            else
+              Cli.Tui.Text.wrapAtColumn(name, width)
+
+          List.indexedMap(rows, fun(i, row) ->
+            (if i == 0 then "  " + paintText(color, "◇ ") else "    ") + row))
+
+      [ heading, ...names ]
+
+  let firstTone = if p.ref.kind == "project" || contents then moduleTone else sky
+  let first = group(label, firstTone, callers)
+  let second = group("USES", mint, uses)
+  if List.isEmpty(first) || List.isEmpty(second) then
+    List.concat(first, second)
+  else
+    List.flatten([ first, [ "" ], second ])
+
+
+let inspectorCapacity(side: Cli.UI.Layout.Region, actions: String, count: Int64): Int64 =
+  let room = max(1, side.rows - inspectorHeader(side, actions))
+  if count > room then max(1, room - 1) else room
+
+
+let renderInspector(
+  view: View,
+  graph: Graph,
+  side: Cli.UI.Layout.Region,
+  scroll: Int64)
+  : List<Cli.UI.Layout.Span> =
+  match currentPoint(view) with
+  | None -> []
+  | Some(p) ->
+    let width = side.cols - 4
+    let (_, _, canvas) = inspectorCanvas(side)
+    let name = paintText(pointTone(p), pointGlyph(p)) + "  " + Cli.UI.Colors.boldText(p.ref.name)
+    let title = "  " + alignEnds(width, name, " " + canvas)
+    let detail = if p.ref.kind == "module" then cardDetail(graph, p) else p.ref.kind
+    let line = paintText(violet, refName(p.ref))
+    let (actions, _) = actionButtons(view, side.cols - 2)
+    let buttons = inspectorButtons(side, actions)
+    let header =
+      if side.rows < 13 then
+        [ title, ...buttons ]
+      else
+        [ ""
+          title
+          ""
+          "  " + withShade(screenShade, " " + line, width)
+          "  " + withShade(screenShade, " " + dim(detail), width)
+          ...buttons ]
+
+    let rows = inspectorDetails(graph, p, side)
+    let count = List.length(rows)
+    let capacity = inspectorCapacity(side, actions, count)
+    let start = clamp(scroll, 0, max(0, count - capacity))
+    let visible = List.drop(rows, start) |> List.take(capacity)
+    let more =
+      if count <= capacity then
+        []
+      else
+        [ dim($"  PgUp/PgDn  {start + 1}–{start + capacity}/{count}") ]
+
+    let gap = if count < capacity then [ "" ] else []
+    shadedBlock(side, backgroundShade, List.flatten([ header, gap, visible, more ]))

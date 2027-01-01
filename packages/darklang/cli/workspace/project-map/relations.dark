@@ -1,0 +1,133 @@
+/// Direct callers and dependencies of the selected declaration.
+module Darklang.Cli.Workspace.ProjectMap
+
+type Relations =
+  { callers: Int64
+    uses: Int64
+    incoming: Dict<Reference, Int64>
+    outgoing: Dict<Reference, Int64> }
+
+
+/// Count a local match in each parent module too. For external dependencies, count it
+/// only in the module that declares it.
+let relationIndex(graph: Graph, items: List<Reference>): Dict<Reference, Int64> =
+  List.fold(items, Dict.empty, fun(counts, item) ->
+    let m = moduleRef(item.modules)
+    let path =
+      if Dict.containsKey(graph.members, m) then
+        List.append(moduleParents(graph.members, m), m)
+      else
+        [ m ]
+
+    List.fold([ item, ...path ], counts, fun(index, ref) ->
+      let n = Dict.get(index, ref) |> Option.withDefault(0)
+      Dict.set(index, ref, n + 1)))
+
+
+let selectionRelations(graph: Graph, view: View): Option<Relations> =
+  match currentPoint(view) with
+  | Some(p) when isCanvas(view) && isProjectBranch(p) && p.leaf ->
+    let (callers, uses) = pointLinks(graph, p)
+    Some(
+      Relations
+        { callers = List.length(callers)
+          uses = List.length(uses)
+          incoming = relationIndex(graph, callers)
+          outgoing = relationIndex(graph, uses) })
+  | _ -> None
+
+
+/// The footer and definition header share these counts.
+let relationCounts(p: Point, r: Relations, cols: Int64): String =
+  let gap = if cols < 70 then " " else "   "
+  let callers = gap + paintText(sky, $"Used by {r.callers}")
+  if isInside(p) then
+    callers + dim(" · ") + paintText(Cli.UI.Colors.changeNew, $"Uses {r.uses}")
+  else
+    callers
+
+
+let matchCounts(relations: Option<Relations>, ref: Reference): (Int64 * Int64) =
+  match relations with
+  | None -> (0, 0)
+  | Some(r) ->
+    (
+      Dict.get(r.incoming, ref) |> Option.withDefault(0),
+      Dict.get(r.outgoing, ref) |> Option.withDefault(0))
+
+
+/// The same module can contain both callers and dependencies of the selected item.
+let matchBadge(incoming: Int64, outgoing: Int64): String =
+  let left = if incoming > 0 then paintText(sky, $"←{incoming}") else ""
+  let right = if outgoing > 0 then paintText(Cli.UI.Colors.changeNew, $"→{outgoing}") else ""
+  left + (if incoming > 0 && outgoing > 0 then " " else "") + right
+
+
+/// Keep the selected declaration highlighted when a related module opens or folds.
+/// Find it by path because its row may have moved.
+let revealMatch(before: View, changed: View): View =
+  match before.graph, currentPoint(before), currentPoint(changed) with
+  | Ok(graph), Some(item), Some(branch)
+    when item.leaf && isProjectBranch(item) && branch.ref.kind == "module" ->
+    let matches = selectionRelations(graph, before)
+    if matchCounts(matches, branch.ref) == (0, 0) then
+      changed
+    else
+      let points = changed.diagram.points
+      match List.findFirstIndex(points, fun p ->
+              p.ref == item.ref && p.ancestors == item.ancestors) with
+      | None -> changed
+      | Some(cursor) ->
+        { changed with diagram = { before.diagram with points = points, cursor = cursor } }
+  | _ -> changed
+
+
+/// Pan just enough to show the matches in the newly opened branch.
+let showMatches(view: View, index: Int64, area: Cli.UI.Layout.Region): View =
+  let d = view.diagram
+  match view.graph, List.getAt(d.points, index) with
+  | Ok(graph), Some(branch) when index != d.cursor && branch.expanded ->
+    let matches = selectionRelations(graph, view)
+    let children =
+      layoutBoxes(d, area)
+      |> List.drop(index + 1)
+      |> List.takeWhile(fun b -> List.head(b.point.ancestors) == Some(branch.ref))
+      |> List.filter(fun b -> matchCounts(matches, b.point.ref) != (0, 0))
+
+    match children, List.last(children) with
+    | [first, ...], Some(last) ->
+      let margin = headingRows(area)
+      let top = first.y - (first.height - 1) / 2
+      let bottom = last.y + last.height / 2
+      let dx = clamp(0, 0 - first.x, area.cols - first.x - first.width)
+      let dy = clamp(0, margin - top, max(margin - top, area.rows - 1 - bottom))
+      { view with diagram = { d with panX = d.panX + dx, panY = d.panY + dy } }
+    | _ -> view
+  | _ -> view
+
+
+let pointLinks(graph: Graph, p: Point): (List<Reference> * List<Reference>) =
+  let known = Dict.isEmpty(graph.sources) || Dict.containsKey(graph.uses, p.ref)
+  if p.ref.kind == "project" then
+    (contentsOf(graph, p.ref), neighborsOf(graph.uses, p.ref))
+  else if isInside(p) && p.leaf then
+    let callers =
+      neighborsOf(graph.usedBy, p.ref)
+      |> List.filter(fun r -> Dict.containsKey(graph.members, moduleRef(r.modules)))
+
+    (callers, neighborsOf(graph.uses, p.ref))
+  else if isInside(p) then
+    (contentsOf(graph, p.ref), [])
+  else if isProjectBranch(p) then
+    let callers =
+      match connectionFor(graph, p) with
+      | Some(Links(rows)) -> List.map(callerPairs(p, rows), Tuple2.first) |> List.unique
+      | _ -> []
+
+    (callers, if p.leaf then [] else linkedItems(graph, p))
+  else if known then
+    (neighborsOf(graph.usedBy, p.ref), neighborsOf(graph.uses, p.ref))
+  else
+    match p.ancestors with
+    | [parent, ...] -> if p.depth < 0 then ([], [ parent ]) else ([ parent ], [])
+    | _ -> ([], [])

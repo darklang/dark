@@ -1,0 +1,375 @@
+/// Clicks, dragging and panning on the project map.
+module Darklang.Cli.Workspace.ProjectMap
+
+/// Only shortcuts that fit in the workspace footer can receive clicks.
+let overviewHintClick(state: State, page: BrowserPage, view: View, x: Int64, width: Int64): State =
+  let (_, action) =
+    hintActions(view)
+    |> List.fold((2, None), fun((start, hit), (key, label)) ->
+      let stop = start + Cli.Tui.Text.styledWidth(hintLabel(key, label))
+      let target =
+        if stop <= width - 1 && x >= start && x < stop then
+          Some((key, x - start))
+        else
+          hit
+
+      (stop + 3, target))
+
+  let press(key: Cli.Stdin.Key.Key): State = handleBrowserKey(state, page, key, noModifiers, None)
+  match action with
+  | Some(("Enter", _)) | Some(("↵", _)) -> press(Cli.Stdin.Key.Key.Enter)
+  | Some(("S", _)) -> handleBrowserKey(state, page, Cli.Stdin.Key.Key.S, noModifiers, Some("s"))
+  | Some(("D", _)) -> focusInside(state, page, view)
+  | Some(("C", _)) -> showLinks(state, page, view)
+  | Some(("/", _)) -> handleBrowserKey(state, page, Cli.Stdin.Key.Key.Oem2, noModifiers, Some("/"))
+  | Some(("I", _)) -> toggleValues(state, page, view)
+  | Some(("Esc", _)) -> press(Cli.Stdin.Key.Key.Escape)
+  | Some(("Space", _)) -> press(Cli.Stdin.Key.Key.Spacebar)
+  | Some(("T", _)) -> handleBrowserKey(state, page, Cli.Stdin.Key.Key.T, noModifiers, Some("t"))
+  | Some(("←→", 1)) -> press(Cli.Stdin.Key.Key.LeftArrow)
+  | Some(("←→", 2)) -> press(Cli.Stdin.Key.Key.RightArrow)
+  | Some(("↑↓", 1)) -> press(Cli.Stdin.Key.Key.UpArrow)
+  | Some(("↑↓", 2)) -> press(Cli.Stdin.Key.Key.DownArrow)
+  | Some(("←→↑↓", 1)) -> press(Cli.Stdin.Key.Key.LeftArrow)
+  | Some(("←→↑↓", 2)) -> press(Cli.Stdin.Key.Key.RightArrow)
+  | Some(("←→↑↓", 3)) -> press(Cli.Stdin.Key.Key.UpArrow)
+  | Some(("←→↑↓", 4)) -> press(Cli.Stdin.Key.Key.DownArrow)
+  | _ -> state
+
+
+/// Dragging a card or the timeline takes precedence over selecting text.
+let handleDrag(
+  state: State,
+  ev: Cli.Stdin.Mouse.Event,
+  region: Cli.UI.Layout.Region)
+  : Option<State> =
+  let active =
+    state.workspace.browser
+    |> Option.andThen(fun page ->
+      match page.section with
+      | ProjectMap(view) -> view.diagram.drag |> Option.map(fun grab -> (page, view, grab))
+      | _ -> None)
+
+  match active with
+  | Some((page, view, _)) when isRun(view) -> Some(seek(state, page, view, ev, region))
+  | Some((page, view, (x, y, target))) ->
+    let d = view.diagram
+    let dx = ev.column - x
+    let dy = ev.row - y
+    let drag =
+      if ev.button == Cli.Stdin.Mouse.Button.Drag then
+        Some((ev.column, ev.row, target))
+      else
+        None
+
+    let moved =
+      match target with
+      | Some(index) ->
+        let points =
+          List.indexedMap(d.points, fun(i, p) ->
+            if i == index then { p with dx = p.dx + dx, dy = p.dy + dy } else p)
+
+        { d with points = points }
+      | None -> { d with panX = d.panX + dx, panY = d.panY + dy }
+
+    let next = if ev.button == Cli.Stdin.Mouse.Button.Move then d else moved
+    Some(withView(state, page, { view with diagram = { next with drag = drag } }))
+  | None -> None
+
+
+let diagramMouse(
+  state: State,
+  original: BrowserPage,
+  visible: View,
+  ev: Cli.Stdin.Mouse.Event,
+  by: Int64,
+  region: Cli.UI.Layout.Region)
+  : State =
+  // Use the layout the user clicked. Closing the submodule list changes the canvas size.
+  let area = bodyArea(visible, region)
+  let view = hideSubmodules(visible)
+  let page = { original with section = BrowserSection.ProjectMap(view) }
+  let side = sideArea(area, region)
+  let runs = isRun(view)
+  let d = view.diagram
+  let pick(i: Int64): State = pickAt(state, page, i)
+  let step(i: Int64): State =
+    let paused = { view with playback = { view.playback with playing = false } }
+    stepBy(state, page, paused, i)
+
+  let canvas = !runs && view.mode == Mode.Canvas
+  let grab(index: Option<Int64>): State =
+    let cursor = Option.withDefault(index, d.cursor)
+    let gesture = Some((ev.column, ev.row, index))
+    let selected = selectPoint(d, cursor)
+    let next = { selected with drag = gesture }
+    withView({ state with selection = None }, page, { view with diagram = next })
+
+  let (buttons, actionStart) = actionButtons(view, (if canvas then region.cols else side.cols) - 2)
+  let buttonWidth = Cli.Tui.Text.styledWidth(buttons)
+  let controls(x: Int64): State =
+    if canvas && x < actionStart - 2 then
+      switchTab(state, page, view, "2")
+    else if x >= actionStart && x < buttonWidth then
+      match currentPoint(view), List.getAt(page.matches, page.at) with
+      | Some(_), _ when hasLinks(view) -> showLinks(state, page, view)
+      | Some(p), Some(item) when !canTrace(view, p) -> openRow(state, page, view, item)
+      | _ -> switchTab(state, page, view, "3")
+    else
+      state
+
+  let zoomX = region.cols - 2 - Cli.Tui.Text.styledWidth(zoomBar(d))
+  let buttonX = region.cols - 2 - buttonWidth
+  let (pickerRow, pickerX) = pickerPosition(region)
+  let footer = region.rows - footerRows(view, region)
+  match ev.button, cellIn(region, ev), cellIn(area, ev) with
+  | Left, _, _ when page.filtering && view.level == Level.Project ->
+    let list = moduleList(region)
+    match cellIn(list, ev) with
+    | Some((row, col)) ->
+      let index = pickerFirst(page, list.rows) + row
+      match pickerGraph(view), List.getAt(page.matches, index) with
+      | Ok(graph), Some(item) ->
+        let ref = selectedRef(item)
+        let indent = pickerIndent(graph, page, ref, list.cols)
+        if
+          col >= indent
+          && col < indent + 4
+          && Dict.containsKey(graph.submodules, ref)
+          && browserNeedle(page.query) == ""
+        then
+          pickerToggle(state, page, graph, ref)
+        else
+          pickModule(state, page, index)
+      | _ -> state
+    | None -> state
+  | Left, _, _ when page.filtering && ev.row >= area.top && ev.row < area.top + area.rows ->
+    let row = ev.row - area.top
+    let index = browserFirst(page, area.rows) + row
+    if index >= List.length(page.matches) then
+      state
+    else
+      browserPicked(state, { page with filtering = false }, index)
+  | (WheelUp, _, _) | (WheelDown, _, _) when page.filtering -> pick(page.at + by)
+  | _ when page.filtering -> state
+  | Left, Some((row, x)), _
+    when row == pickerRow
+         && x >= pickerX
+         && x < pickerX + 8
+         && Option.isNone(page.query)
+         && (!runs || List.length(page.matches) > 1) ->
+    pick(if x < pickerX + 4 then page.at - 1 else page.at + 1)
+  | Left, Some((row, x)), _
+    when row == pickerRow
+         && view.level == Level.Project
+         && x >= pickerX + 8
+         && !List.isEmpty(page.rows) ->
+    chooseModule(state, page)
+  | Left, Some((1, x)), _ ->
+    match List.findFirst(tabRanges(), fun((start, endX, _, _)) -> x >= start && x < endX) with
+    | Some((_, _, _, key)) -> switchTab(state, page, view, display(key))
+    | _ -> state
+  | Left, Some((row, x)), _ when canvas && row == footer && x >= zoomX && x < region.cols - 2 ->
+    let action =
+      if x < zoomX + 5 then
+        "-"
+      else if x >= zoomX + 11 && x < zoomX + 16 then
+        "+"
+      else
+        "0"
+
+    changeZoom(state, page, view, action)
+  | Left, None, _ when (runs || isOverview(d)) && ev.row == region.top + region.rows - 1 ->
+    overviewHintClick({ state with selection = None }, page, view, ev.column, region.cols)
+  | Left, Some((row, _)), _ when canvas && isOverview(d) && row == footer -> state
+  | Left, Some((row, x)), _ when canvas && row == footer ->
+    let moves = moveButtons(view, moveWidth(d, region))
+    match List.findFirst(moves, fun((start, label, _)) ->
+            x >= start && x < start + Cli.Tui.Text.styledWidth(label)) with
+    | Some((_, _, key)) -> tabKey(state, page, view, key, None) |> Option.withDefault(state)
+    | None -> state
+  | Left, Some((row, x)), _ when canvas && row == footer + 2 && x >= buttonX ->
+    controls(x - buttonX)
+  | Left, Some((row, x)), _ when runs && row == footer + 1 && !List.isEmpty(view.playback.calls) ->
+    // A click on the playback controls also starts a text selection. Clear it here.
+    let fresh = { state with selection = None }
+    let p = view.playback
+    let (controls, width, _) = playerLayout(p, region.cols)
+    let start = Cli.Tui.Text.styledWidth(controls)
+    if x >= start && x < start + width && width >= 8 then
+      seek(fresh, page, view, ev, region)
+    else if x >= 6 && x < 18 then
+      togglePlay(fresh, page, view)
+    else if x < start then
+      let paused = { view with playback = { p with playing = false } }
+      stepBy(fresh, page, paused, if x < 6 then -1 else 1)
+    else
+      fresh
+  | Left, _, _ when runs && Option.isSome(view.playback.source) ->
+    view.playback.source
+    |> Option.map(fun src -> sourceClick(state, page, view, src, region, ev))
+    |> Option.withDefault(state)
+  | Left, _, Some((row, _)) when runs ->
+    let p = view.playback
+    match List.getAt(replayRows(p, area, page.scroll), row) with
+    | Some((_, Some(i))) -> expandCall(state, page, view, i)
+    | _ -> state
+  | Left, _, Some((row, col)) when canvas ->
+    let boxes = visibleBoxes(d, area)
+    let hit =
+      boxes
+      |> List.reverse
+      |> List.findFirst(fun b ->
+        row >= b.y - (b.height - 1) / 2
+        && row <= b.y + b.height / 2
+        && col >= b.x
+        && col < b.x + b.width)
+
+    let click(index: Int64): State =
+      let selected = { view with diagram = selectPoint(d, index) }
+      let fresh = { state with selection = None }
+      let changed =
+        match currentPoint(selected) with
+        | Some(p) when isProjectBranch(p) && p.leaf -> toggleDefinition(state, selected, p.ref)
+        | _ -> toggleBranch(state.branchId, selected)
+
+      let revealed = revealMatch(view, changed)
+      let next = revealed.diagram
+      // Offset the automatic scroll so the clicked card stays under the pointer.
+      let stable =
+        match List.findFirst(boxes, fun b -> b.index == index) with
+        | Some(old) when d.panY != 0 || d.panX != 0 || old.point.leaf ->
+          match List.getAt(layoutBoxes(next, area), index) with
+          | Some(b) ->
+            { next with
+                panX = if old.width == b.width then next.panX + old.x - b.x else 0
+                panY = next.panY + old.y - b.y }
+          | None -> next
+        | _ -> { next with panX = 0, panY = 0 }
+
+      withView(fresh, page, showMatches({ revealed with diagram = stable }, index, area))
+
+    match hit with
+    | None ->
+      let heading =
+        columnHeadings(area, d, boxes)
+        |> List.findFirst(fun h ->
+          h.span.row == ev.row && ev.column >= h.span.col && ev.column < h.span.col + h.span.width)
+
+      match heading with
+      | Some(h) ->
+        let x = ev.column - h.span.col
+        match h.parent, h.previous, h.next with
+        | Some(index), _, _ when x < h.nameWidth -> click(index)
+        | _, Some(prev), Some(next) ->
+          moveTo(state, page, view, if x < h.nextStart then prev else next)
+        | (_, Some(index), _) | (_, _, Some(index)) -> moveTo(state, page, view, index)
+        | Some(index), _, _ -> click(index)
+        | _ -> grab(None)
+      | None -> grab(None)
+    // In the project overview, drag the background to pan. Cards stay aligned.
+    | Some(b) when isOverview(d) -> click(b.index)
+    | Some(b) when row == b.y + 1 && b.height > 1 && b.point.ref.kind == "module" ->
+      let selected =
+        if b.index == d.cursor then
+          view
+        else
+          { view with diagram = selectPoint(d, b.index) }
+
+      if List.isEmpty(childModules(selected)) then
+        grab(Some(b.index))
+      else if b.index == d.cursor && Option.isSome(visible.diagram.submoduleAt) then
+        withView(state, page, view)
+      else
+        withView(state, page, showSubmodules(selected))
+    | Some(b) when !b.point.leaf && row == b.y && col >= b.x + b.width - 2 ->
+      let selected = { view with diagram = selectPoint(d, b.index) }
+      withView(state, page, toggleBranch(state.branchId, selected))
+    | Some(b) -> grab(Some(b.index))
+  | Left, _, Some((row, _)) ->
+    let (first, _, stride) = treeWindow(d, area.rows - 2)
+    let index = first + divideOrZero(row - 2, stride)
+    if row < 2 || index >= List.length(d.points) then
+      state
+    else
+      let selected = { view with diagram = selectPoint(d, index) }
+      withView(state, { page with scroll = 0 }, toggleBranch(state.branchId, selected))
+  | Left, _, None when !canvas && !runs ->
+    let (titleRow, start, button) = inspectorCanvas(side)
+    match cellIn(side, ev) with
+    | Some((row, x))
+      when row == titleRow && x >= start && x < start + Cli.Tui.Text.styledWidth(button) ->
+      switchTab(state, page, view, "1")
+    | Some((row, x)) when buttons != "" && row == inspectorHeader(side, buttons) - 1 && x >= 2 ->
+      controls(x - 2)
+    | _ -> state
+  | (WheelUp, _, _) | (WheelDown, _, _) when runs && Option.isSome(view.playback.source) ->
+    match view.playback.source with
+    | Some(src) when Option.isSome(cellIn(side, ev)) ->
+      sourceScroll(state, page, view, src, region, 0, by * wheelRows)
+    | Some(src) -> sourceScroll(state, page, view, src, region, by * wheelRows, 0)
+    | None -> state
+  | (WheelUp, _, Some((row, _))) | (WheelDown, _, Some((row, _)))
+    when runs && view.playback.expanded ->
+    match List.getAt(replayRows(view.playback, area, page.scroll), row) with
+    | Some((_, None)) ->
+      scrollCall(state, page, view, area, by * wheelRows) |> Option.withDefault(step(by))
+    | _ -> step(by)
+  | (WheelUp, _, Some(_)) | (WheelDown, _, Some(_)) ->
+    if runs then
+      step(by)
+    else if canvas && isOverview(d) then
+      let margin = headingRows(area)
+      let (above, below) =
+        List.fold(layoutBoxes(d, area), (0, 0), fun((up, down), b) ->
+          (
+            max(up, margin - b.y + (b.height - 1) / 2),
+            max(down, b.y + b.height / 2 + 1 - area.rows)))
+
+      let panY = d.panY - clamp(by * wheelRows, 0 - above, below)
+      withView(state, page, { view with diagram = { d with panY = panY } })
+    else if canvas then
+      let col = ev.column - area.left + 1
+      let hovered =
+        visibleBoxes(d, area)
+        |> List.findFirst(fun b -> b.point.depth != 0 && col >= b.x && col < b.x + b.width)
+
+      match hovered with
+      | Some(b) -> moveTo(state, page, view, columnIndex(d, b.point.depth, by))
+      | None -> moveVertical(state, page, view, by)
+    else
+      moveTo(state, page, view, d.cursor + by)
+  | (WheelUp, _, _) | (WheelDown, _, _) ->
+    if canvas then
+      state
+    else if !runs && Option.isSome(cellIn(side, ev)) then
+      scrollInspector(state, page, view, side, by) |> Option.withDefault(state)
+    else
+      pick(page.at + by)
+  | _ -> state
+
+
+let handleMouse(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  ev: Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  region: Cli.UI.Layout.Region)
+  : State =
+  let by = if ev.button == Cli.Stdin.Mouse.Button.WheelUp then 0 - notches else notches
+  match view.diagram.links with
+  | Some(links) -> linkMouse(state, page, view, links, ev, by, region)
+  | None when Option.isSome(view.diagram.submoduleAt) ->
+    submoduleMouse(state, page, view, ev, by, region)
+  | None when isContents(view) -> contentsMouse(state, page, view, ev, by, region)
+  | None when Option.isSome(view.diagram.definition) && !page.filtering ->
+    let panel = definitionPanel(view, region)
+    match cellIn(panel, ev), ev.button with
+    | Some((1, col)), Left when col >= panel.cols - 1 - String.displayWidth(closeDefinition) ->
+      withView(state, page, { view with diagram = { view.diagram with definition = None } })
+    | (Some(_), WheelUp) | (Some(_), WheelDown) ->
+      withView(state, page, scrollDefinition(view, region, by))
+    | Some(_), _ -> state
+    | None, _ -> diagramMouse(state, page, view, ev, by, region)
+  | None -> diagramMouse(state, page, view, ev, by, region)

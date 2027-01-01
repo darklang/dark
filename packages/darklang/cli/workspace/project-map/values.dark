@@ -1,0 +1,219 @@
+/// Short labels and detailed views of the arguments and results captured during replay.
+module Darklang.Cli.Workspace.ProjectMap
+
+type Argument =
+  { name: String
+    value: String
+    fields: List<(String * String)> }
+
+
+let shortCall(name: String): String =
+  let path = String.split(Cli.Tui.Text.stripSgr(name), ".")
+  String.join(List.drop(path, max(0, List.length(path) - 2)), ".")
+
+
+/// Use a short label for the call list. The inspector can show more detail.
+let briefValue(branch: Uuid, dv: LanguageTools.RuntimeTypes.Dval): String =
+  match dv with
+  | DRecord(_, t, _, _) ->
+    PrettyPrinter.RuntimeTypes.typeNameWith(branch, PrettyPrinter.DisplayOptions.default, t)
+    |> String.split(".")
+    |> List.last
+    |> Option.withDefault("Record")
+  | DList(_, items) -> Text.plural(List.length(items), "item")
+  | DEnum(_, _, _, tag, []) -> tag
+  | DEnum(_, _, _, tag, [value]) -> tag + "(" + briefValue(branch, value) + ")"
+  | _ -> PrettyPrinter.RuntimeTypes.dvalOneLine(branch, 200, dv)
+
+
+/// Include the name field to distinguish records of the same type.
+let namedValue(branch: Uuid, value: LanguageTools.RuntimeTypes.Dval): String =
+  let label = briefValue(branch, value)
+  match value with
+  | DRecord(_, _, _, fields) ->
+    match Dict.get(fields, "name") with
+    | Some(DString(name)) when name != "" ->
+      label + " " + briefValue(branch, LanguageTools.RuntimeTypes.Dval.DString(name))
+    | _ -> label
+  | _ -> label
+
+
+/// Use the name as the row label if we find exactly one, including in nested records.
+let listEntry(branch: Uuid, i: Int64, dv: LanguageTools.RuntimeTypes.Dval): (String * String) =
+  let fallback = (display(i + 1), briefValue(branch, dv))
+  match dv with
+  | DRecord(_, _, _, fields) ->
+    let entries = Dict.toEntries(fields)
+    let names = List.filterMap(entries, fun((key, v)) ->
+      match v with
+      | DRecord(_, _, _, nested) -> Dict.get(nested, "name") |> Option.map(fun n -> (key, n))
+      | DString(_) when key == "name" -> Some((key, v))
+      | _ -> None)
+
+    match names with
+    | [(key, DString(name))] ->
+      let rest = List.filter(entries, fun((k, _)) -> key != k)
+      match rest with
+      | [(k, v)] ->
+        (
+          briefValue(branch, LanguageTools.RuntimeTypes.Dval.DString(name)),
+          k + " " + briefValue(branch, v))
+      | _ -> (display(i + 1), briefValue(branch, LanguageTools.RuntimeTypes.Dval.DString(name)))
+    | _ -> fallback
+  | _ -> fallback
+
+
+let describeValue(
+  branch: Uuid,
+  name: String,
+  text: String,
+  dv: LanguageTools.RuntimeTypes.Dval)
+  : Argument =
+  let (summary, fields) =
+    match dv with
+    | DEnum(_, _, _, tag, [value]) ->
+      match value with
+      | DRecord(_, _, _, _) | DList(_, _) ->
+        let inner = describeValue(branch, name, text, value)
+        (tag + "(" + inner.value + ")", inner.fields)
+      | _ -> (text, [])
+    | DRecord(_, t, _, entries) ->
+      let fields =
+        PrettyPrinter.RuntimeTypes.Dval.inDeclaredOrder(
+          Dict.toEntries(entries),
+          PrettyPrinter.RuntimeTypes.Dval.declaredFieldOrder(t))
+        |> List.map(fun((key, value)) -> (key, namedValue(branch, value)))
+
+      (briefValue(branch, dv), fields)
+    | DList(_, items) when !List.isEmpty(items) ->
+      let count = List.length(items)
+      let rows = List.take(items, 40) |> List.indexedMap(fun(i, v) -> listEntry(branch, i, v))
+      let rest = if count > 40 then [ ("", display(count - 40) + " more items") ] else []
+      (Text.plural(count, "item"), List.concat(rows, rest))
+    | _ -> (text, [])
+
+  Argument { name = name, value = summary, fields = fields }
+
+
+/// Remove the surrounding quotes but leave control characters escaped.
+let replayName(branch: Uuid, name: String): String =
+  let value = briefValue(branch, LanguageTools.RuntimeTypes.Dval.DString(name))
+  String.stripPrefix(value, "\"")
+  |> Option.andThen(fun v -> String.stripSuffix(v, "\""))
+  |> Option.withDefault(value)
+
+
+/// Recognize a line item by its quantity and a nested record with a name and price in cents.
+let unitPrice(branch: Uuid, dv: LanguageTools.RuntimeTypes.Dval): Option<(String * Int64 * Int64)> =
+  match dv with
+  | DRecord(_, _, _, fields) when Dict.size(fields) == 2 ->
+    let nested =
+      Dict.values(fields)
+      |> List.filterMap(fun v ->
+        match v with
+        | DRecord(_, _, _, item) -> Some(item)
+        | _ -> None)
+
+    match Dict.get(fields, "quantity"), nested with
+    | Some(DInt64(qty)), [item] ->
+      match Dict.get(item, "name"), Dict.get(item, "cents") with
+      | Some(DString(name)), Some(DInt64(price)) -> Some((replayName(branch, name), qty, price))
+      | _ -> None
+    | _ -> None
+  | _ -> None
+
+
+let replayArgument(branch: Uuid, key: String, value: LanguageTools.RuntimeTypes.Dval): String =
+  match value with
+  | DList(_, items) ->
+    let count = List.length(items)
+    if count != 1 && String.endsWith(key, "s") then
+      display(count) + " " + key
+    else
+      Text.plural(count, "item")
+  | DRecord(_, _, _, fields) ->
+    match Dict.get(fields, "name"), unitPrice(branch, value) with
+    | Some(DString(name)), _ when name != "" -> replayName(branch, name)
+    | _, Some((name, qty, _)) -> name + " × " + display(qty)
+    | _ -> briefValue(branch, value)
+  | DApplicable(_) -> "fn"
+  | _ -> briefValue(branch, value)
+
+
+/// Show a subtotal only when every item has a price and quantity and the arithmetic is exact.
+let priceTable(
+  branch: Uuid,
+  value: LanguageTools.RuntimeTypes.Dval,
+  width: Int64)
+  : Option<List<String>> =
+  match value with
+  | DList(_, items) when width >= 40 && !List.isEmpty(items) && List.length(items) <= 40 ->
+    let rows =
+      items
+      |> List.filterMap(fun item ->
+        unitPrice(branch, item)
+        |> Option.andThen(fun((name, qty, price)) ->
+          Int64.checkedMultiply(qty, price)
+          |> Result.toOption
+          |> Option.map(fun total -> (name, qty, price, total))))
+
+    let sum(field: (String * Int64 * Int64 * Int64) -> Int64): Option<Int64> =
+      List.fold(rows, Some(0), fun(acc, row) ->
+        acc |> Option.andThen(fun n -> Int64.checkedAdd(n, field(row)) |> Result.toOption))
+
+    let quantity = sum(fun((_, q, _, _)) -> q)
+    let subtotal = sum(fun((_, _, _, n)) -> n)
+    let unit = width / 4
+    let qtyCols = width / 7
+    let nameCols = width - qtyCols - 2 * unit
+    let line(name: String, qty: String, price: String, total: String): String =
+      Cli.Tui.Text.fitToWidth(Cli.Tui.Text.clipMarked(name, nameCols - 1), nameCols)
+      + String.padStart(qty, ' ', qtyCols)
+      + String.padStart(price, ' ', unit)
+      + String.padStart(total, ' ', unit)
+
+    let fits(q: Int64, price: Int64, total: Int64): Bool =
+      String.length(display(q)) < qtyCols
+      && String.length(display(price)) < unit
+      && String.length(display(total)) < unit
+
+    match quantity, subtotal with
+    | Some(q), Some(total)
+      when List.length(rows) == List.length(items)
+           && fits(q, 0, total)
+           && List.all(rows, fun((_, n, p, t)) -> fits(n, p, t)) ->
+      let heading = dim(line("Product", "Qty", "Unit price", "Total"))
+      let lines =
+        List.map(rows, fun((name, n, price, t)) ->
+          line(name, display(n), display(price), display(t)))
+
+      let last = Cli.UI.Colors.boldText(line("Subtotal", display(q), "", display(total)))
+      Some([ heading, ...lines, last ])
+    | _ -> None
+  | _ -> None
+
+
+/// If the label and value don't fit on one line, wrap the value below the label.
+let callDetails(call: Call, width: Int64): List<String> =
+  let field(name: String, value: String, paint: String -> String): List<String> =
+    let label = dim(name)
+    if String.displayWidth(name + "  " + value) <= width then
+      [ "  " + label + "  " + paint(value) ]
+    else
+      let names = Cli.Tui.Text.wrapAtWords(name, width) |> List.map(fun l -> "  " + dim(l))
+
+      let rows =
+        Cli.Tui.Text.wrapAtWords(value, max(1, width - 2)) |> List.map(fun l -> "    " + paint(l))
+
+      List.concat(names, rows)
+
+  let result =
+    match call.result with
+    | Some(value) -> field("RESULT", value, fun s -> paintText(mint, s))
+    | None -> field("RESULT", "No return value captured", dim)
+
+  let args = call.args |> listFlatMap(fun((name, value)) -> field(name, value, Cli.UI.Colors.plain))
+  if List.isEmpty(args) then
+    result
+  else
+    List.flatten([ result, [ "", dim("  INPUTS") ], args ])

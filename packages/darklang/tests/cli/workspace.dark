@@ -118,6 +118,7 @@ test traceFunctionsFollowCallOrder =
         kind = "function"
         callee = hash
         ord = order
+        result = None
         args = [] }
 
   let nested = call(2, "1", "c")

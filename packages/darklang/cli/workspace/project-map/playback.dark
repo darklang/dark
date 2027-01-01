@@ -1,0 +1,149 @@
+/// Playback controls for the selected run.
+module Darklang.Cli.Workspace.ProjectMap
+
+let playingView(state: State): Option<(BrowserPage * View)> =
+  match state.workspace.browser with
+  | Some(page) when !page.filtering ->
+    match page.section with
+    | ProjectMap(view) when view.playback.playing -> Some((page, view))
+    | _ -> None
+  | _ -> None
+
+
+let isPlaying(state: State): Bool =
+  Option.isSome(playingView(state))
+
+
+let setPlayback(state: State, page: BrowserPage, view: View, next: Playback): State =
+  withView(
+    state,
+    { page with scroll = 0 },
+    { view with playback = inspectCall(state.branchId, next) })
+
+
+let stepBy(state: State, page: BrowserPage, view: View, by: Int64): State =
+  let p = view.playback
+  let last = List.length(p.calls) - 1
+  let step = max(0, min(last, p.step + by))
+  let next = { p with step = step, playing = p.playing && step < last }
+  setPlayback(state, page, view, next)
+
+
+let togglePlay(state: State, page: BrowserPage, view: View): State =
+  let p = view.playback
+  let count = List.length(p.calls)
+  let step = if p.step + 1 == count then 0 else p.step
+  let next = { p with step = step, playing = !p.playing && count > 1 }
+  setPlayback(state, page, view, next)
+
+
+let tick(state: State): State =
+  match playingView(state) with
+  | Some((page, view)) -> stepBy(state, page, view, 1)
+  | None -> state
+
+
+let playerLayout(p: Playback, cols: Int64): (String * Int64 * String) =
+  let total = List.length(p.calls)
+  let skipped = if p.extra > 0 then "  ·  " + display(p.extra) + " more calls" else ""
+
+  let action =
+    if p.playing then
+      "Ⅱ Pause"
+    else if p.step + 1 == total then
+      "↻ Replay"
+    else
+      "▶ Play"
+
+  // Keep the timeline fixed when the step number gains or loses a digit.
+  let current = String.padStart(display(p.step + 1), ' ', String.length(display(total)))
+  let count = "  " + current + "/" + display(total) + skipped + "  "
+  let button = paintText(buttonStyle, "  " + Cli.Tui.Text.fitToWidth(action, 8) + "  ")
+  let controls = "  ←   " + button + "   →   "
+  (controls, cols - Cli.Tui.Text.styledWidth(controls) - String.displayWidth(count), count)
+
+
+let inspectCall(branch: Uuid, p: Playback): Playback =
+  match p.source, List.getAt(p.calls, p.step) with
+  | Some(_), _ -> { p with source = selectedSource(branch, p), offset = 0 }
+  | None, Some(call) when p.expanded ->
+    { p with details = inlineDetails(branch, p, call, (bodyRegionNow()).cols) }
+  | _ -> { p with details = [] }
+
+
+let expandCall(state: State, page: BrowserPage, view: View, index: Int64): State =
+  let p = view.playback
+  let next = { p with step = index, playing = false, expanded = index != p.step || !p.expanded }
+  setPlayback(state, page, view, next)
+
+
+/// Scroll through the expanded call without moving to another step.
+let scrollCall(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  area: Cli.UI.Layout.Region,
+  by: Int64)
+  : Option<State> =
+  let p = view.playback
+  let (_, space) = replaySpace(area.rows)
+  let count = List.length(p.details)
+  if !p.expanded || count <= space then
+    None
+  else
+    let scroll = clamp(page.scroll + by, 0, count - space + 1)
+    Some(
+      withView(
+        state,
+        { page with scroll = scroll },
+        { view with playback = { p with playing = false } }))
+
+
+/// Clicking the timeline pauses playback. Track the drag until release, even if the pointer
+/// leaves the bar.
+let seek(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  ev: Cli.Stdin.Mouse.Event,
+  region: Cli.UI.Layout.Region)
+  : State =
+  let p = view.playback
+  let (controls, width, _) = playerLayout(p, region.cols)
+  let x = ev.column + 1 - region.left - Cli.Tui.Text.styledWidth(controls)
+  let drag =
+    match ev.button with
+    | Left | Drag -> Some((ev.column, ev.row, None))
+    | _ -> None
+
+  let next =
+    { view with diagram = { view.diagram with drag = drag }, playback = { p with playing = false } }
+
+  let total = List.length(p.calls)
+  if ev.button == Cli.Stdin.Mouse.Button.Move || width < 8 || total == 0 then
+    withView(state, page, next)
+  else
+    let index = divideOrZero(clamp(x, 0, width - 1) * (total - 1) + (width - 1) / 2, width - 1)
+    if index == p.step then
+      withView(state, page, next)
+    else
+      stepBy(state, page, next, index - p.step)
+
+
+let playbackBar(p: Playback, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let (controls, width, count) = playerLayout(p, region.cols)
+  let progress =
+    if List.isEmpty(p.calls) || width < 8 then
+      ""
+    else
+      let last = List.length(p.calls) - 1
+      let filled =
+        if last == 0 then
+          width
+        else
+          1 + divideOrZero(p.step * (width - 1) + last / 2, last)
+
+      paintText(violet, repeatCells("━", filled - 1) + "●")
+      + paintText(ruleTone, repeatCells("─", width - filled))
+
+  shadedBlock(region, backgroundShade, [ "", controls + progress + dim(count) ])

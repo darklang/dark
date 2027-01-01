@@ -688,3 +688,11 @@ let inspectPage(page: ItemPage, item: BodyItem): List<PanelLine> =
 /// The rendered page for callers that only need its text.
 let inspectPageLines(page: ItemPage, item: BodyItem): List<String> =
   inspectPage(page, item) |> List.map(fun line -> line.text)
+
+
+/// Get the declaration text before the trace and map previews apply their own highlighting.
+let definitionText(state: State, ref: Reference, width: Int64): List<String> =
+  let page = itemPageFor(state, ref, Dict.empty, width)
+  let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
+  let found = Packages.Query.searchExactMatch(state.branchId, ref.modules, ref.name)
+  itemDefinition(page, item, found) |> List.map(fun line -> line.text)

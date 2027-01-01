@@ -1,0 +1,62 @@
+/// Colors and text layout for the project map.
+module Darklang.Cli.Workspace.ProjectMap
+
+val cardShade = Cli.UI.Colors.grayBg
+
+val focusShade = Cli.UI.Colors.pickedBg
+
+val violetBg = "\e[48;5;60m\e[48;2;53;48;70m"
+
+val violet = "\e[38;5;147m\e[38;2;188;164;255m"
+
+
+/// Neutral module labels leave blue free to highlight callers.
+val moduleTone = "\e[38;5;253m"
+
+
+val moduleEdge = "\e[38;5;245m"
+
+val sky = "\e[38;5;111m\e[38;2;134;184;255m"
+
+val mint = "\e[38;5;80m\e[38;2;86;220;202m"
+
+val gold = "\e[38;5;215m\e[38;2;255;187;117m"
+
+val skyEdge = "\e[38;5;67m\e[38;2;79;107;151m"
+
+val mintEdge = "\e[38;5;30m\e[38;2;51;129;126m"
+
+val goldEdge = "\e[38;5;137m\e[38;2;143;109;80m"
+
+val violetEdge = "\e[38;5;97m\e[38;2;111;91;151m"
+
+val muted = "\e[38;5;146m\e[38;2;160;165;187m"
+
+val ruleTone = "\e[38;5;239m\e[38;2;65;70;91m"
+
+val buttonStyle = Cli.UI.Colors.bold + Cli.UI.Colors.purpleBg + Cli.UI.Colors.brightWhite
+
+
+let divideOrZero(value: Int64, divisor: Int64): Int64 =
+  Int64.checkedDivide(value, divisor) |> Result.withDefault(0)
+
+
+let repeatCells(text: String, count: Int64): String =
+  String.checkedRepeat(text, count) |> Result.withDefault("")
+
+
+let paintText(tone: String, label: String): String =
+  Cli.UI.Colors.colorize(tone, label)
+
+
+let dim(label: String): String =
+  paintText(muted, label)
+
+
+/// Measure terminal cells so wide characters and color codes don't throw off alignment.
+let alignEnds(width: Int64, left: String, right: String): String =
+  let room = width - Cli.Tui.Text.styledWidth(right)
+  if room < 1 then
+    Cli.Tui.Text.clipMarked(left, width)
+  else
+    Cli.Tui.Text.fitToWidth(Cli.Tui.Text.clipMarked(left, room), room) + right

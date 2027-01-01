@@ -1,0 +1,292 @@
+/// Header and layout shared by the project map tabs.
+module Darklang.Cli.Workspace.ProjectMap
+
+let renderBanner(
+  view: View,
+  area: Cli.UI.Layout.Region,
+  branch: String,
+  instance: String,
+  glance: String)
+  : List<Cli.UI.Layout.Span> =
+  let project =
+    paintText(violet + Cli.UI.Colors.bold, "  ◈  ") + Cli.UI.Colors.boldText("Project map")
+
+  let context =
+    match view.level with
+    | Project ->
+      match view.scope with
+      | Owner(name) -> name
+      | _ -> instance
+    | Contents(m, _) | Members(m) -> refName(m)
+    | Executions(fn) -> refName(fn)
+
+  let label = project + dim("  / " + context) + paintText(violet, "   ⌘ " + branch)
+  shadedBlock(
+    area,
+    (if isRun(view) then backgroundShade else screenShade),
+    [ alignEnds(area.cols - 1, label, glance) ])
+
+
+let isRun(view: View): Bool =
+  match view.level with
+  | Executions(_) -> true
+  | _ -> false
+
+
+let isCanvas(view: View): Bool =
+  !isRun(view) && view.mode == Mode.Canvas
+
+
+/// Leave a blank line below the title. On narrow screens the picker goes below the tabs.
+val headerRows = 3
+
+
+let footerRows(view: View, region: Cli.UI.Layout.Region): Int64 =
+  if isCanvas(view) then
+    if isOverview(view.diagram) then 1 else 4
+  else if region.rows >= 26 then
+    3
+  else
+    2
+
+
+let bodyArea(view: View, region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let header = headerRows
+  let panels = (submodulePanel(view, region)).rows + (definitionPanel(view, region)).rows
+  let rows = region.rows - header - footerRows(view, region) - panels
+  // Drop the padding first so there's still room for headings on short screens.
+  let gap = if isCanvas(view) && rows >= 9 then 1 else 0
+
+  let cols =
+    if isCanvas(view) || isRun(view) && Option.isNone(view.playback.source) then
+      region.cols
+    else if isRun(view) && Option.isSome(view.playback.source) then
+      region.cols * 64 / 100
+    else
+      region.cols * 58 / 100
+
+  { region with top = region.top + header + gap, rows = max(1, rows - 2 * gap), cols = cols }
+
+
+let sideArea(area: Cli.UI.Layout.Region, region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  { area with left = area.left + area.cols, cols = region.cols - area.cols }
+
+
+val tabNames = [ "◫  Canvas", "├  Tree", "ϟ  Execution" ]
+
+
+/// Draw each tab and handle clicks using the same column boundaries.
+let tabRanges(): List<(Int64 * Int64 * String * Int64)> =
+  let (_, tabs) =
+    List.indexedMap(tabNames, fun(i, name) -> (i + 1, name))
+    |> List.fold((2, []), fun((x, tabs), (key, name)) ->
+      let endX = x + String.displayWidth(name) + 6
+      (endX + 1, List.append(tabs, (x, endX, name, key))))
+
+  tabs
+
+
+let renderTabs(view: View): String =
+  let current =
+    if isRun(view) then
+      3
+    else if view.mode == Mode.Canvas then
+      1
+    else
+      2
+
+  let tabs =
+    tabRanges()
+    |> List.map(fun((_, _, name, key)) ->
+      let active = current == key
+      let tone = if active then violet + Cli.UI.Colors.bold else muted
+      let tab = paintText(tone, "  " + name) + dim("  " + display(key) + " ")
+      if active then
+        withShade(
+          (if isRun(view) then violetBg else focusShade),
+          tab,
+          Cli.Tui.Text.styledWidth(tab))
+      else
+        tab)
+
+  "  " + String.join(tabs, " ")
+
+
+/// Only the terminal width determines whether the picker fits beside the tabs.
+let pickerPosition(region: Cli.UI.Layout.Region): (Int64 * Int64) =
+  if region.cols >= 102 then (1, region.cols / 2 + 2) else (2, 0)
+
+
+let headerArrows(at: Int64, count: Int64): String =
+  let arrow(index: Int64, glyph: String): String =
+    if index < 0 || index >= count then
+      Cli.UI.Colors.mutedText(glyph)
+    else
+      paintText(violet, glyph)
+
+  "  " + arrow(at - 1, "‹") + "  " + arrow(at + 1, "›") + "  "
+
+
+let renderHeader(
+  page: BrowserPage,
+  view: View,
+  region: Cli.UI.Layout.Region)
+  : List<Cli.UI.Layout.Span> =
+  let count = List.length(page.matches)
+  let scope =
+    match view.level with
+    | Project -> "module"
+    | Contents(_, _) | Members(_) -> "item"
+    | Executions(_) -> "run"
+
+  let total =
+    match view.scope, view.level with
+    | Owner(_), Project when count > 0 -> count - 1
+    | _ -> count
+
+  let suffix = if isOverview(view.diagram) && !page.filtering then " total" else ""
+  let stats = dim(Text.plural(total, scope) + suffix + "  ")
+  let (_, start) = pickerPosition(region)
+  let width = region.cols - start
+  let picker =
+    match page.query with
+    | Some(field) when page.filtering ->
+      "  / " + Cli.UI.TextField.renderInline(field, max(1, width - 5))
+    | Some(field) -> "  Filter: " + field.text + dim("   / edit")
+    | None ->
+      let name =
+        List.getAt(page.matches, page.at)
+        |> Option.map(fun r -> if isRun(view) then r.desc else r.name)
+        |> Option.withDefault("")
+
+      let arrows = headerArrows(page.at, count)
+      let hint =
+        if page.notice != "" then
+          dim(page.notice)
+        else if start == 0 then
+          ""
+        else
+          stats
+
+      let label = if view.level == Level.Project then name + "  ▾" else name
+      alignEnds(width, arrows + dim(label), Cli.Tui.Text.clipMarked(hint, max(0, width - 24)))
+
+  let tabs = renderTabs(view)
+  let lines =
+    if isRun(view) && !page.filtering && !List.isEmpty(view.playback.calls) then
+      let recorded = List.head(page.lines) |> Option.withDefault("")
+      let controls = if count > 1 then headerArrows(page.at, count) else ""
+      let note = List.getAt(page.lines, 4) |> Option.withDefault("")
+      let room = region.cols - Cli.Tui.Text.styledWidth(tabs) - Cli.Tui.Text.styledWidth(stats) - 6
+      if start == 0 then
+        [ alignEnds(region.cols, tabs, stats)
+          if note == "" then controls + "  " + recorded else "  " + note ]
+      else
+        let info =
+          Cli.Tui.Text.clipMarked(recorded, max(1, room - Cli.Tui.Text.styledWidth(controls)))
+
+        let left = if count > 1 then Cli.Tui.Text.fitToWidth(tabs, start) + controls else tabs
+        let line = alignEnds(region.cols, left, info + "   " + stats)
+        [ line, "  " + note ]
+    else if start == 0 then
+      [ if region.cols >= 68 then alignEnds(region.cols, tabs, stats) else tabs, picker ]
+    else
+      [ Cli.Tui.Text.fitToWidth(tabs, start) + picker ]
+
+  shadedBlock({ region with rows = headerRows }, backgroundShade, List.prepend(lines, ""))
+
+
+let render(page: BrowserPage, view: View, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  if isContents(view) then
+    renderContents(page, view, region)
+  else if page.filtering && view.level == Level.Project then
+    renderModulePicker(page, view, region)
+  else
+    match view.diagram.links with
+    | Some(links) -> renderLinks(links, region)
+    | None -> renderTab(page, view, region)
+
+
+let renderTab(
+  page: BrowserPage,
+  view: View,
+  region: Cli.UI.Layout.Region)
+  : List<Cli.UI.Layout.Span> =
+  let area = bodyArea(view, region)
+  let side = sideArea(area, region)
+  let footer = { region with top = area.top + area.rows, rows = footerRows(view, region) }
+  let d = view.diagram
+  let body =
+    match view.graph, List.getAt(page.matches, page.at) with
+    | _, None ->
+      let content = { area with cols = region.cols }
+      let lines = listFlatMap(page.lines, fun line -> wrapRow(region.cols - 4, line))
+      shadedBlock(content, screenShade, List.map(lines, fun l -> "  " + l))
+    | _, _ when page.filtering ->
+      let full = { area with cols = region.cols }
+      let first = browserFirst(page, full.rows)
+      let matches =
+        page.matches
+        |> List.drop(first)
+        |> List.take(full.rows)
+        |> List.indexedMap(fun(i, item) ->
+          let text = "  " + browserLabel(item)
+          if first + i == page.at then withShade(focusShade, text, full.cols) else text)
+
+      shadedBlock(full, backgroundShade, matches)
+    | _, _ when isRun(view) ->
+      let p = view.playback
+      if List.isEmpty(p.calls) then
+        let lines = listFlatMap(page.lines, fun line -> wrapRow(region.cols - 4, line))
+        shadedBlock(
+          { area with cols = region.cols },
+          screenShade,
+          List.map(lines, fun l -> "  " + l))
+      else
+        let spans =
+          match p.source with
+          | Some(src) -> sourceSpans(page, p, src, area, side)
+          | None -> replaySpans(page, p, area)
+
+        List.concat(spans, playbackBar(p, footer))
+    | Ok(graph), _ when view.mode == Mode.Tree ->
+      let note = "  " + d.message
+      let current =
+        currentPoint(view)
+        |> Option.map(fun p -> refName(p.ref))
+        |> Option.withDefault("")
+
+      List.flatten(
+        [ treeSpans(view, graph, area)
+          renderInspector(view, graph, side, page.scroll)
+          shadedBlock(footer, screenShade, [ "", "  " + paintText(violet, current) + dim(note) ]) ])
+    | Ok(graph), _ ->
+      let boxes = visibleBoxes(d, area)
+      let relations = selectionRelations(graph, view)
+      let spans =
+        List.concat(
+          wires(area, boxes, relations),
+          listFlatMap(boxes, fun b -> boxSpans(graph, area, d, relations, b)))
+
+      let headings = columnHeadings(area, d, boxes) |> List.map(fun h -> h.span)
+      let panel = definitionPanel(view, region)
+      let details =
+        if isOverview(d) then
+          overviewFooter(view, graph, region, panel, relations)
+        else
+          canvasFooter(view, graph, region)
+
+      List.flatten(
+        [ spans
+          headings
+          renderSubmodules(view, region)
+          renderDefinition(view, panel, relations)
+          details ])
+    | _ -> []
+
+  List.concat(renderHeader(page, view, region), body)
+
+
+/// Center the selection when possible and avoid empty rows at either end.
+let centeredFirst(index: Int64, count: Int64, rows: Int64): Int64 =
+  clamp(index - rows / 2, 0, max(0, count - rows))

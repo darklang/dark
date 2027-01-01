@@ -39,7 +39,13 @@ let mouseAtSize(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64, size: C
     let laid = panelRelaid(settingsRefreshed(resized))
     Step.Continue(paneSizesKept({ laid with resizing = None }))
 
+  let dragging =
+    match ev.button with
+    | Drag | Move | Release -> ProjectMap.handleDrag(state, ev, screen)
+    | _ -> None
+
   match ev.button, state.resizing with
+  | _ when Option.isSome(dragging) -> Step.Continue(Option.withDefault(dragging, state))
   | _ when frameTooSmall(size) -> Step.Continue({ state with resizing = None, hovering = None })
   // A move with no button held means the release happened outside the terminal.
   | Move, Some(_) -> finishResize(state)
@@ -94,7 +100,11 @@ let handleWorkspaceMouse(
   let w = state.workspace
   match w.dialog, w.browser with
   | Some(_), _ -> Some(Step.Continue(state))
-  | _, Some(page) -> Some(Step.Continue(browserMouse(state, page, ev, notches, region)))
+  | _, Some(page) ->
+    match page.section with
+    | ProjectMap(view) ->
+      Some(Step.Continue(ProjectMap.handleMouse(state, page, view, ev, notches, region)))
+    | _ -> Some(Step.Continue(browserMouse(state, page, ev, notches, region)))
   | _ when onWarning(state, ev, region.cols) ->
     Some(Step.Continue(browserOpened(state, BrowserSection.DraftWarnings)))
   | _ when ev.button == Cli.Stdin.Mouse.Button.Left && onBranchButton(state, ev, region.cols) ->

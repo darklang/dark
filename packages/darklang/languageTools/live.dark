@@ -790,6 +790,17 @@ module Values =
     replayWithin(75, 500, accountID, branchId, run)
 
 
+  /// Adding up function times counts nested calls more than once. Cap the estimate at the
+  /// elapsed time when both timings are available. If either is zero, use the other.
+  let replayCostMs(durationMs: Int64, codeMs: Int64): Int64 =
+    if codeMs == 0 then
+      durationMs
+    else if durationMs == 0 then
+      codeMs
+    else
+      min(durationMs, codeMs)
+
+
   /// Why <param run> is too large to replay on a keystroke, or None.
   ///
   /// The replay re-runs the WHOLE recorded run in this process, on the caller's thread, and
@@ -804,8 +815,7 @@ module Values =
   let tooLarge(maxMs: Int64, maxFns: Int64, run: Tracing.Trace): Option<String> =
     let fns = List.length(Tracing.Store.fnsOf(run.id))
     let codeMs = Int64.checkedDivide(Tracing.Store.codeUs(run.id), 1000) |> Result.withDefault(0)
-    // a run recorded before function costs were kept has none: its wall clock is all there is
-    let ranMs = if codeMs == 0 then run.durationMs else codeMs
+    let ranMs = replayCostMs(run.durationMs, codeMs)
     if ranMs > maxMs || run.durationMs > maxMs * 20 || fns > maxFns then
       Some(
         $"too large to show live values: its run took {display(ranMs)} ms through {display(fns)} fns, and a replay takes many times that (dark traces inspect {String.first(run.id, 8)})")

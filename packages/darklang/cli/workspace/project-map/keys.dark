@@ -1,0 +1,388 @@
+/// Keyboard navigation and the shortcuts shown in the footer.
+module Darklang.Cli.Workspace.ProjectMap
+
+let moveTo(state: State, page: BrowserPage, view: View, target: Int64): State =
+  let d = view.diagram
+  let cursor = max(0, min(target, List.length(d.points) - 1))
+  let selected = selectPoint(d, cursor)
+  withView(
+    state,
+    { page with scroll = 0 },
+    { view with diagram = { selected with panX = 0, panY = 0 } })
+
+
+let switchTab(state: State, page: BrowserPage, view: View, tab: String): State =
+  match tab, isRun(view), List.getAt(page.matches, page.at) with
+  | "3", false, Some(row) ->
+    match currentPoint(view) with
+    | Some(p) when p.ref.kind == "fn" ->
+      enterLevel(state, view, row, page, Level.Executions(p.ref), None)
+    | Some(p) when p.ref.kind == "module" ->
+      match view.graph with
+      | Ok(graph) ->
+        let fns = neighborsOf(graph.members, p.ref) |> List.filter(fun r -> r.kind == "fn")
+        match fns with
+        | [fn] -> enterLevel(state, view, row, page, Level.Executions(fn), None)
+        | _ ->
+          enterLevel(
+            state,
+            view,
+            row,
+            page,
+            Level.Contents(p.ref, Destination.Runs),
+            linkedItem(graph, p))
+      | Error(_) -> state
+    | _ ->
+      withView(
+        state,
+        page,
+        { view with
+            diagram = { view.diagram with message = "Select a function to see executions." } })
+  | "3", _, _ -> state
+  | _, runs, _ ->
+    let mode = if tab == "1" then Mode.Canvas else Mode.Tree
+    let next = { view with mode = mode, diagram = { view.diagram with definition = None } }
+    if runs then
+      goBack(state, next)
+    else
+      withView(state, { page with scroll = 0 }, next)
+
+
+/// Scroll the inspector without changing the selected tree row.
+let scrollInspector(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  side: Cli.UI.Layout.Region,
+  by: Int64)
+  : Option<State> =
+  match view.graph, currentPoint(view) with
+  | Ok(graph), Some(p) ->
+    let count = List.length(inspectorDetails(graph, p, side))
+    let (actions, _) = actionButtons(view, side.cols - 2)
+    let last = count - inspectorCapacity(side, actions, count)
+    if last <= 0 then
+      None
+    else
+      let scroll = clamp(min(page.scroll, last) + by, 0, last)
+      Some(withBrowser(state, { page with scroll = scroll }))
+  | _ -> None
+
+
+let horizontal(state: State, page: BrowserPage, view: View, by: Int64): State =
+  let d = view.diagram
+  match currentPoint(view) with
+  | None -> state
+  | Some(point) ->
+    let target = point.depth + by
+    if abs(target) < abs(point.depth) then
+      let parent =
+        List.take(d.points, d.cursor)
+        |> List.reverse
+        |> List.findFirstIndex(fun p -> p.depth == target)
+
+      moveTo(state, page, view, d.cursor - 1 - Option.withDefault(parent, 0))
+    else
+      let opened = if point.expanded then view else toggleBranch(state.branchId, view)
+      let rest = List.drop(opened.diagram.points, d.cursor + 1)
+      let children = List.takeWhile(rest, fun p -> abs(p.depth) > abs(point.depth))
+      let remembered = List.take(rememberedPath(d, target), abs(target) + 1)
+      let child =
+        match List.findFirstIndex(children, fun p ->
+                p.depth == target && pointPath(p) == remembered) with
+        | Some(offset) -> Some(offset)
+        | None -> List.findFirstIndex(children, fun p -> p.depth == target)
+
+      match child with
+      | Some(offset) -> moveTo(state, page, opened, d.cursor + offset + 1)
+      | None -> withView(state, page, opened)
+
+
+/// If the cursor is in another column, resume from the last selection in this one.
+let columnIndex(d: Diagram, depth: Int64, by: Int64): Int64 =
+  let indices = columnIndices(d, depth)
+  let at =
+    match List.findFirstIndex(indices, fun i -> i == d.cursor) with
+    | Some(i) -> clamp(i + by, 0, List.length(indices) - 1)
+    | None ->
+      let path = List.take(rememberedPath(d, depth), abs(depth) + 1)
+      let previous =
+        List.findFirstIndex(d.points, fun p -> p.depth == depth && pointPath(p) == path)
+
+      match previous |> Option.andThen(fun i -> List.findFirstIndex(indices, fun n -> n == i)) with
+      | Some(i) -> clamp(i + by, 0, List.length(indices) - 1)
+      | None -> if by < 0 || by >= List.length(d.points) then List.length(indices) - 1 else 0
+
+  List.getAt(indices, at) |> Option.withDefault(d.cursor)
+
+
+let moveVertical(state: State, page: BrowserPage, view: View, by: Int64): State =
+  let d = view.diagram
+  match currentPoint(view) with
+  | Some(_) when view.mode == Mode.Tree -> moveTo(state, page, view, d.cursor + by)
+  | Some(p) ->
+    let depth =
+      if p.depth != 0 then
+        p.depth
+      else if isOverview(d) then
+        -1
+      else if List.any(d.points, fun n -> n.depth == 1) then
+        1
+      else
+        -1
+
+    moveTo(state, page, view, columnIndex(d, depth, by))
+  | None -> state
+
+
+let changeZoom(state: State, page: BrowserPage, view: View, action: String): State =
+  let d = view.diagram
+  let next =
+    match action with
+    | "+" | "=" -> { d with zoom = min(1, d.zoom + 1) }
+    | "-" -> { d with zoom = max(-2, d.zoom - 1) }
+    | _ ->
+      let points = List.map(d.points, fun p -> { p with dx = 0, dy = 0 })
+      { emptyDiagram with points = points }
+
+  withView(state, page, { view with diagram = next })
+
+
+/// Open the dependency diagram for the selected module or declaration.
+let focusInside(state: State, page: BrowserPage, view: View): State =
+  match currentPoint(view), List.getAt(page.matches, page.at) with
+  | Some(p), Some(item) when isInside(p) ->
+    let level =
+      if p.ref.kind == "module" then
+        Level.Project
+      else
+        Level.Members(moduleRef(p.ref.modules))
+
+    enterLevel(state, view, item, page, level, Some(p.ref))
+  | _ -> state
+
+
+/// Leave the current diagram intact when the user tries to move past either end.
+let pickAt(state: State, page: BrowserPage, index: Int64): State =
+  if index < 0 || index >= List.length(page.matches) then
+    state
+  else
+    browserPicked(state, page, index)
+
+
+let handleKey(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
+  ch: Option<String>)
+  : Option<State> =
+  if isContents(view) then
+    contentsKey(state, page, view, key, ch)
+  else if page.filtering && view.level == Level.Project then
+    pickerKey(state, page, view, key, ch)
+  else if Option.isSome(view.diagram.submoduleAt) then
+    Some(submoduleKey(state, page, view, key, ch))
+  else if page.filtering || modifiers.ctrl then
+    None
+  else
+    match view.diagram.links with
+    | Some(links) -> Some(linkKey(state, page, view, links, key, ch))
+    | None -> tabKey(state, page, view, key, ch)
+
+
+let tabKey(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  key: Cli.Stdin.Key.Key,
+  ch: Option<String>)
+  : Option<State> =
+  let d = view.diagram
+  let runs = isRun(view)
+  let space = key == Cli.Stdin.Key.Key.Spacebar || ch == Some(" ")
+  let step(by: Int64): State =
+    let paused = { view with playback = { view.playback with playing = false } }
+    stepBy(state, page, paused, by)
+
+  match key, ch with
+  | Escape, _ when Option.isSome(d.definition) ->
+    Some(withView(state, page, { view with diagram = { d with definition = None } }))
+  | (PageUp, _) | (PageDown, _) when Option.isSome(d.definition) ->
+    let region = bodyRegionNow()
+    let step = max(1, definitionHeight(view, region) - 1)
+    let by = if key == Cli.Stdin.Key.Key.PageUp then 0 - step else step
+    Some(withView(state, page, scrollDefinition(view, region, by)))
+  | (_, Some("c")) | (_, Some("C")) when isOverview(d) && hasLinks(view) ->
+    Some(showLinks(state, page, view))
+  // Keep F as an alias for D so the old shortcut still works.
+  | (_, Some("d")) | (_, Some("D")) | (_, Some("f")) | (_, Some("F")) when isOverview(d) ->
+    Some(focusInside(state, page, view))
+  | Escape, _ when isOverview(d) ->
+    match currentPoint(view) with
+    | Some(p) when p.depth != 0 && p.expanded ->
+      Some(withView(state, page, toggleBranch(state.branchId, view)))
+    | Some(p) when p.depth < 0 -> Some(horizontal(state, page, view, 1))
+    | Some(p) when p.depth > 0 -> Some(horizontal(state, page, view, -1))
+    | _ -> None
+  | (_, Some("s")) | (_, Some("S")) when isCanvas(view) && !List.isEmpty(childModules(view)) ->
+    Some(withView(state, page, showSubmodules(view)))
+  | (_, Some("l")) | (_, Some("L")) when !runs && hasLinks(view) ->
+    Some(showLinks(state, page, view))
+  | _, Some("/") when view.level == Level.Project && !List.isEmpty(page.rows) ->
+    Some(chooseModule(state, page))
+  | _, Some(tab) when List.contains([ "1", "2", "3" ], tab) ->
+    Some(switchTab(state, page, view, tab))
+  | _, Some("[") -> Some(pickAt(state, page, page.at - 1))
+  | _, Some("]") -> Some(pickAt(state, page, page.at + 1))
+  | _, _ when runs && space -> Some(togglePlay(state, page, view))
+  | (_, Some("s")) | (_, Some("S")) when runs && !List.isEmpty(view.playback.calls) ->
+    Some(toggleSource(state, page, view))
+  | (Enter, _) | (Escape, _) when runs && Option.isSome(view.playback.source) ->
+    Some(toggleSource(state, page, view))
+  | Enter, _ when runs && !List.isEmpty(view.playback.calls) ->
+    Some(expandCall(state, page, view, view.playback.step))
+  | Escape, _ when runs && view.playback.expanded ->
+    Some(expandCall(state, page, view, view.playback.step))
+  | (_, Some("i")) | (_, Some("I")) when runs && Option.isSome(view.playback.source) ->
+    Some(toggleValues(state, page, view))
+  | (_, Some("t")) | (_, Some("T")) when runs ->
+    List.getAt(page.matches, page.at) |> Option.map(fun item -> openRow(state, page, view, item))
+  | LeftArrow, _ when runs -> Some(step(-1))
+  | RightArrow, _ when runs -> Some(step(1))
+  | (PageUp, _) | (PageDown, _) when runs ->
+    let region = bodyRegionNow()
+    let side = sideArea(bodyArea(view, region), region)
+    let direction = if key == Cli.Stdin.Key.Key.PageUp then -1 else 1
+    match view.playback.source with
+    | Some(src) ->
+      let by = direction * max(1, (sourceArea(side)).rows - 2)
+      Some(sourceScroll(state, page, view, src, region, by, by))
+    | None ->
+      let area = bodyArea(view, region)
+      let (_, space) = replaySpace(area.rows)
+      match scrollCall(state, page, view, area, direction * max(1, space - 2)) with
+      | Some(next) -> Some(next)
+      | None -> Some(step(direction * 10))
+  | _, _ when runs -> None
+  | _, _ when space -> Some(withView(state, page, toggleBranch(state.branchId, view)))
+  | LeftArrow, _ -> Some(horizontal(state, page, view, -1))
+  | RightArrow, _ -> Some(horizontal(state, page, view, 1))
+  | UpArrow, _ -> Some(moveVertical(state, page, view, -1))
+  | DownArrow, _ -> Some(moveVertical(state, page, view, 1))
+  | Home, _ -> Some(moveTo(state, page, view, 0))
+  | End, _ -> Some(moveVertical(state, page, view, List.length(d.points)))
+  | (PageUp, _) | (PageDown, _) when view.mode == Mode.Tree ->
+    let region = bodyRegionNow()
+    let side = sideArea(bodyArea(view, region), region)
+    let direction = if key == Cli.Stdin.Key.Key.PageUp then -1 else 1
+    let (actions, _) = actionButtons(view, side.cols - 2)
+    let by = direction * max(1, side.rows - inspectorHeader(side, actions) - 2)
+    match scrollInspector(state, page, view, side, by) with
+    | Some(next) -> Some(next)
+    | None -> Some(moveVertical(state, page, view, direction * 10))
+  | PageDown, _ -> Some(moveVertical(state, page, view, 10))
+  | PageUp, _ -> Some(moveVertical(state, page, view, -10))
+  | _, _ when view.mode == Mode.Tree -> None
+  | _, Some(action) when List.contains([ "+", "=", "-", "0" ], action) ->
+    Some(changeZoom(state, page, view, action))
+  | _ -> None
+
+
+let hintActions(view: View): List<(String * String)> =
+  let hints =
+    if isOverview(view.diagram) then
+      let actions =
+        match currentPoint(view) with
+        | Some(p) when isInside(p) && p.leaf && !isCanvas(view) -> [ ("D", "dependencies") ]
+        | Some(p) when isInside(p) -> [ ("↵", primaryAction(view)), ("D", "dependencies") ]
+        | Some(p) when p.depth > 0 && isCanvas(view) ->
+          [ ("↵", primaryAction(view)), ("C", "callers") ]
+        | Some(p) when p.depth > 0 -> [ ("↵", primaryAction(view)) ]
+        | Some(p) when !p.leaf ->
+          [ ("↵", primaryAction(view)), ("Space", if p.expanded then "fold" else "expand") ]
+        | _ -> [ ("↵", primaryAction(view)) ]
+
+      [ ("←→↑↓", "navigate"), ...actions ]
+    else if isRun(view) && List.isEmpty(view.playback.calls) then
+      [ ("↑↓", "run"), ("R", "refresh") ]
+    else if isRun(view) then
+      let values =
+        match view.playback.source with
+        | Some(src) -> [ ("I", if src.full then "summary" else "values") ]
+        | None -> [ ("S", "source") ]
+
+      List.flatten(
+        [ [ ("Space", if view.playback.playing then "pause" else "play")
+            ("←→", "step")
+            (
+              "Enter",
+              if Option.isSome(view.playback.source) then
+                "call list"
+              else if view.playback.expanded then
+                "collapse"
+              else
+                "expand") ]
+
+          values
+          [ ("T", "trace") ] ])
+    else if isCanvas(view) then
+      let toggle =
+        match currentPoint(view) with
+        | Some(p) when !p.leaf -> [ ("Space", if p.expanded then "⊖ fold" else "⊕ expand") ]
+        | _ -> []
+
+      List.concat(
+        [ ("↑↓", "navigate"), ...toggle ],
+        [ ("↵", primaryAction(view)), ("[ ]", "change root") ])
+    else
+      [ ("↑↓←→", "navigate"), ("Space", "fold / expand"), ("↵", primaryAction(view)) ]
+
+  let search =
+    if isOverview(view.diagram) then
+      "search"
+    else if view.level == Level.Project then
+      "choose module"
+    else
+      "filter"
+
+  if Option.isSome(view.diagram.submoduleAt) then
+    [ ("↑↓", "submodule")
+      ("Enter", "open map")
+      ("Esc", if isNamespace(view) && !List.isEmpty(view.parents) then "back" else "close") ]
+  else if Option.isSome(view.diagram.links) then
+    [ ("↑↓", "select link"), ("←", "open caller"), ("→", "open target"), ("Esc", "back") ]
+  else
+    let links = if hasLinks(view) && !isOverview(view.diagram) then [ ("L", "links") ] else []
+
+    let children =
+      if isCanvas(view) && !List.isEmpty(childModules(view)) then
+        [ ("S", "submodules") ]
+      else
+        []
+
+    List.flatten([ children, links, hints, [ ("/", search), ("Esc", "back") ] ])
+
+
+let hintLabel(key: String, label: String): String =
+  paintText(cardShade, " " + key + " ") + dim(" " + label)
+
+
+let keyHints(view: View): String =
+  hintActions(view)
+  |> List.map(fun((key, label)) -> hintLabel(key, label))
+  |> String.join(Cli.UI.Colors.dimText(" · "))
+
+
+let hints(page: BrowserPage, view: View): String =
+  if isContents(view) then
+    contentsHints(page, view)
+  else if !page.filtering then
+    keyHints(view)
+  else if view.level == Level.Project then
+    let tree = if browserNeedle(page.query) == "" then [ ("←→", "fold / expand") ] else []
+    Frame.formatHints(
+      List.flatten([ [ ("↑↓", "select") ], tree, [ ("Enter", "open map"), ("Esc", "cancel") ] ]))
+  else
+    browserListHints(page)

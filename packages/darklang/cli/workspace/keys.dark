@@ -224,7 +224,7 @@ let handleWorkspaceInput(state: State, press: Cli.UI.Widget.KeyPress): Option<St
     | _ -> keyHandled(searchOpened(state))
   | _ ->
     match handleCompletionKey(state, press.key) with
-    | Some(next) -> keyHandled(next)
+    | Some(step) -> Some(step)
     | None -> handleWorkspaceLineKey(state, press)
 
 

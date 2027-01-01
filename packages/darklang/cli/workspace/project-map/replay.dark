@@ -1,0 +1,200 @@
+/// The call tree and the details shown below the selected call.
+module Darklang.Cli.Workspace.ProjectMap
+
+let inlineField(key: String, value: String, width: Int64): List<String> =
+  let label = Cli.Tui.Text.fitToWidth(dim(key), max(10, String.displayWidth(key) + 2))
+  let tone = if String.startsWith(value, "\"") then gold else Cli.UI.Colors.brightWhite
+  Cli.Tui.Text.wrapAtColumn(label + paintText(tone, value), max(1, width))
+
+
+let inlineDetails(branch: Uuid, p: Playback, call: Call, cols: Int64): List<String> =
+  let width = max(1, cols - 2 * replayInset(cols))
+  let leftWidth = width / 4
+  let rightWidth = width - leftWidth - 5
+  let table =
+    List.indexedMap(call.frame.args, fun(i, v) -> (i, v))
+    |> List.filterMap(fun((i, v)) ->
+      priceTable(branch, v, rightWidth - 8) |> Option.map(fun rows -> (i, rows)))
+    |> List.head
+
+  let fields =
+    List.indexedMap(call.args, fun(i, (name, text)) ->
+      if Option.map(table, Tuple2.first) == Some(i) then
+        []
+      else
+        match List.getAt(call.frame.args, i) with
+        | None -> [ (name, text) ]
+        | Some(v) ->
+          let arg = describeValue(branch, name, text, v)
+          match arg.fields with
+          | [] -> [ (name, arg.value) ]
+          | [("name", _), ...rest] -> [ (name, replayArgument(branch, name, v)), ...rest ]
+          | _ -> [ (name, arg.value), ...arg.fields ])
+    |> List.flatten
+
+  let fieldsAt(w: Int64): List<String> = listFlatMap(fields, fun((k, v)) -> inlineField(k, v, w))
+  let inputs =
+    match table with
+    | Some((i, rows)) ->
+      let name =
+        List.getAt(call.args, i)
+        |> Option.map(Tuple2.first)
+        |> Option.withDefault("")
+
+      let left = fieldsAt(leftWidth)
+      let count = max(List.length(left), List.length(rows))
+      List.checkedRange(0, count - 1)
+      |> Result.withDefault([])
+      |> List.map(fun n ->
+        let a = List.getAt(left, n) |> Option.withDefault("")
+        let b = List.getAt(rows, n) |> Option.withDefault("")
+        let key = if n == 0 then dim(name) else ""
+        Cli.Tui.Text.fitToWidth(a, leftWidth) + "     " + Cli.Tui.Text.fitToWidth(key, 8) + b)
+    | None -> fieldsAt(width)
+
+  let (caller, binding) = sourceCaller(p, call)
+  let target =
+    paintText(violet, caller)
+    + (match binding with
+       | Some(key) -> dim("  as  ") + Cli.UI.Colors.boldText(key)
+       | None -> "")
+
+  let result =
+    match call.frame.result, call.result with
+    | Some(v), Some(text) ->
+      let output = describeValue(branch, "result", text, v)
+      let label = if caller == "" then dim("Result") else dim("Returned to  ") + target
+      let line = alignEnds(width, label, paintText(mint + Cli.UI.Colors.bold, "  " + output.value))
+      let extra = listFlatMap(output.fields, fun((k, v)) -> inlineField(k, v, width))
+      List.prepend(extra, line)
+    | _ -> [ dim("No return value captured") ]
+
+  if List.isEmpty(inputs) then
+    result
+  else
+    List.flatten([ inputs, [ "" ], result ])
+
+
+let replayInset(cols: Int64): Int64 =
+  if cols >= 100 then
+    8
+  else if cols >= 72 then
+    4
+  else
+    2
+
+
+/// Leave room for nearby calls when showing the details of one call.
+let replaySpace(rows: Int64): (Int64 * Int64) =
+  let head = if rows >= 8 then 2 else 0
+  let available = max(1, rows - head)
+  (head, max(1, available - min(5, available / 3 + 1)))
+
+
+/// Use the same rows to draw the replay and identify which call the user clicked.
+let replayRows(
+  p: Playback,
+  area: Cli.UI.Layout.Region,
+  scroll: Int64)
+  : List<(String * Option<Int64>)> =
+  let width = area.cols
+  let firstCall =
+    List.head(p.calls)
+    |> Option.map(fun c -> Cli.Tui.Text.stripSgr(c.name))
+    |> Option.withDefault("")
+
+  let (owner, entry) = String.splitFirst(firstCall, ".") |> Option.withDefault(("", firstCall))
+  let column(s: String, w: Int64): String =
+    Cli.Tui.Text.fitToWidth(Cli.Tui.Text.clipMarked(s, max(1, w - 1)), w)
+
+  let nameWidth = max(10, width * 47 / 100)
+  let valueWidth = max(5, width * 18 / 100)
+  let argWidth = max(1, width - nameWidth - valueWidth - 4)
+  let columns(name: String, args: String, result: String): String =
+    column(name, nameWidth)
+    + column(args, argWidth)
+    + alignEnds(valueWidth, "", Cli.Tui.Text.clipMarked(result, valueWidth - 1))
+
+  let replay = dim(Cli.UI.Colors.boldText("REPLAY"))
+  let prefix = replay + dim(" · ")
+  let room = nameWidth - 1 - Cli.Tui.Text.styledWidth(prefix)
+  let title =
+    if entry == "" || room < 2 then
+      replay
+    else
+      let name =
+        if String.displayWidth(entry) <= room then
+          entry
+        else
+          String.splitLast(entry, ".")
+          |> Option.map(Tuple2.second)
+          |> Option.withDefault(entry)
+
+      prefix + paintText(violet, name)
+
+  let headings = "  " + columns(title, dim("INPUTS"), dim("RETURN"))
+  let (head, space) = replaySpace(area.rows)
+  let header = List.take([ headings, "" ], head)
+  let available = max(1, area.rows - List.length(header))
+  let inset = replayInset(width)
+  let details =
+    if !p.expanded || available < 2 then
+      []
+    else
+      let extra = if List.length(p.details) + 2 <= space then [ "" ] else []
+      let all = List.flatten([ extra, p.details, extra ])
+      let (visible, _) = sourceWindow(plainRows(all), { area with rows = space }, scroll)
+      List.map(visible, fun((l, _)) ->
+        (withShade(backgroundShade, repeatCells(" ", inset) + l, width), None))
+
+  let capacity = max(1, available - List.length(details))
+  let first = callFirst(p, capacity)
+  let slice =
+    p.calls
+    |> List.drop(first)
+    |> List.take(capacity)
+
+  let baseDepth = List.fold(slice, 80, fun(n, c) -> min(n, c.depth))
+  let labels = List.indexedMap(slice, fun(row, call) ->
+    let i = first + row
+    let hot = i == p.step
+    let number = String.padStart(display(i + 1), ' ', 2)
+    let depth = min(max(0, (nameWidth - 18) / 2), max(0, call.depth - baseDepth))
+    let indent = paintText(ruleTone, repeatCells("│ ", depth))
+    let branch =
+      match List.getAt(p.calls, i + 1) with
+      | Some(next) when next.parent == Some(i) -> "⌄ "
+      | _ -> "  "
+
+    let full = Cli.Tui.Text.stripSgr(call.name)
+    let short =
+      String.stripPrefix(full, owner + ".")
+      |> Option.withDefault(String.stripPrefix(full, "Darklang.") |> Option.withDefault(full))
+
+    let label =
+      match String.splitLast(short, ".") with
+      | Some((path, fn)) -> dim(path + ".") + Cli.UI.Colors.boldText(fn)
+      | None -> Cli.UI.Colors.boldText(short)
+
+    let index = if hot then paintText(violet + Cli.UI.Colors.bold, number) else dim(number)
+    let left = index + "  " + indent + dim(branch) + label
+    let answer = paintText((if hot then mint + Cli.UI.Colors.bold else mint), call.answer)
+    let line = columns(left, (if hot then call.inputs else dim(call.inputs)), answer)
+    let text = if hot then withShade(violetBg, "  " + line, width) else "  " + line
+    let current = (text, Some(i))
+    if hot then List.prepend(details, current) else [ current ])
+
+  List.concat(List.map(header, fun l -> (l, None)), List.flatten(labels))
+
+
+let callFirst(p: Playback, rows: Int64): Int64 =
+  centeredFirst(p.step, List.length(p.calls), rows)
+
+
+let replaySpans(
+  page: BrowserPage,
+  p: Playback,
+  area: Cli.UI.Layout.Region)
+  : List<Cli.UI.Layout.Span> =
+  let rows = replayRows(p, area, page.scroll)
+  shadedBlock(area, screenShade, List.map(rows, Tuple2.first))

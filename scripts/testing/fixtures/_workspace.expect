@@ -69,7 +69,7 @@ want "sgate-open" "the branches tab lists the fixture's open branch"
 noRuntimeError
 close; wait
 
-# Review starts on the conflict. Down selects the module, then its first change.
+# Review starts on the conflict. Walk past the map fixture's pricing function to the base diff.
 # Ctrl+C closes review, then interrupts the workspace.
 spawn $exe
 want "palette" "the workspace for review"
@@ -77,9 +77,13 @@ press "\x12"
 want "Uncommitted" "review lists the draft"
 want "two versions" "review opens on the recorded conflict"
 press "\033\[B"
-want {0 / [0-9]+ reviewed} "Down opens the draft module summary"
+want {0 / 1 reviewed} "Down opens the pricing module summary"
 press "\033\[B"
-want "SGate.T.base" "Down selects the first uncommitted change"
+want {SGate\.Price\.adjust} "Down selects the new pricing function"
+press "\033\[B"
+want {0 / [0-9]+ reviewed} "Down opens the SGate.T module summary"
+press "\033\[B"
+want {SGate\.T\.base} "Down selects the changed base function"
 want "222" "the diff shows the old value"
 want "111" "the diff shows the new value"
 noRuntimeError
@@ -123,6 +127,81 @@ noRuntimeError
 close; wait
 
 set stty_init "rows 40 cols 160"
+spawn $exe
+want "Run code or a command" "the workspace for a named project"
+press "map sgate\r"
+want "Canvas" "a named project opens directly on the canvas"
+want {SGate} "owner lookup ignores case"
+want {Modules \(2\)} "the project shows both top-level modules"
+want "Price" "the pricing module is on the canvas"
+press "\033\[D"
+press "\r"
+want "adjust" "Enter expands the module in place"
+press "f"
+want {SGate\.Price} "F focuses the selected module"
+close; wait
+
+spawn $exe
+want "Run code or a command" "the workspace for a named module"
+press "map sgate.t\r"
+want "Canvas" "a dotted name opens the module directly"
+want {SGate\.T} "the map keeps the stored capitalization"
+close; wait
+
+spawn $exe
+want "Run code or a command" "the workspace for the project map"
+press "map\r"
+want "Choose a module" "map starts at the module picker"
+# Send one key at a time so the terminal treats this as typing.
+set send_slow {1 .2}
+send -s "SGate.T\r"
+want "Canvas" "select the fixture module"
+press "\r"
+want "Module contents" "opening a module lists its declarations"
+want "draft" "the edited function is in the list"
+send -s "draft\r"
+want "adjust" "the chosen function links to the pricing function"
+want "fn · Price" "the dependency card shows its module"
+press "/"
+want "done" "filter declarations"
+send -s "draft\r"
+want "Filter: draft" "select the edited function"
+press "\r"
+want "Recorded result" "the function opens its executions"
+want "8123" "the recording keeps the original result"
+want "REPLAY" "the map labels the replay separately"
+want "9172" "the replay shows the current result"
+want "adjust" "the nested pricing call is visible"
+want "8123" "the pricing input is in the inputs column"
+want "9171" "the nested call has a separate return column"
+want "collapse" "the selected call opens with details visible"
+press "\033\[C"
+want "Returned to" "the details follow the selected call to its caller"
+want "2/2" "move to the pricing call"
+press "\r"
+want "expand" "the call collapses in place"
+press "\r"
+want "Returned to" "the call expands inline with its caller"
+want "collapse" "Enter can collapse the inline details"
+press "\r"
+want "expand" "the call collapses in place"
+press "\033\[D"
+want "1/2" "return to the root"
+press "s"
+want "LOCALS" "the inspector shows captured bindings"
+want "adjusted" "the inspector names the local binding"
+want "CALLS IN draft" "the source view lists direct calls"
+press "\033\[C"
+want "9171" "the nested call has its own return value"
+want "RETURNED TO" "the nested call links back to its parent"
+want "2/2" "step to the pricing call"
+press " "
+want "Pause" "play the replay again"
+want "2/2" "playback reaches the final call"
+press "2"
+want "Filter: draft" "tree returns to the filtered module"
+close; wait
+
 spawn $exe
 want "Run code or a command" "the workspace for a trace"
 press "view SGate.T.draft\r"

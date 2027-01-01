@@ -81,13 +81,20 @@ let rightPaneHints(state: State): String =
     Frame.formatHints(List.append(keys, ("esc", back)))
 
 
-/// Completions take Tab and Escape before the panel. Enter accepts a choice only after moving.
+/// While suggestions are visible, Tab accepts one and Escape dismisses the list.
 let promptHints(state: State, cols: Int64): String =
   let w = state.workspace
   let palette = ("^k", "palette")
   let run = ("⏎", if isQuitLine(String.trim(state.prompt.field.text)) then "quit" else "run")
   if Bool.not(List.isEmpty(w.completions)) then
-    let enter = if w.choosing then ("⏎", "accept") else run
+    let enter =
+      if Option.isSome(mapCompletion(state)) then
+        ("⏎", "open")
+      else if w.choosing then
+        ("⏎", "accept")
+      else
+        run
+
     Frame.formatHints([ ("↑↓", "choose"), ("tab", "complete"), enter, ("esc", "dismiss"), palette ])
   else
     let empty = state.prompt.field.text == ""

@@ -1,0 +1,532 @@
+/// Source code, captured values and direct calls for one step of a replay.
+module Darklang.Cli.Workspace.ProjectMap
+
+type CallSource =
+  { lines: List<String>
+    returnType: String
+    calculation: String
+    output: Option<Argument>
+    full: Bool
+    callsIn: Int64
+    calls: List<(Int64 * String * String)>
+    locals: List<(String * String)>
+    inputs: List<Argument>
+    folded: List<String>
+    caller: String }
+
+
+let frameValue(
+  call: Call,
+  e: LanguageTools.ProgramTypes.Expr)
+  : Option<LanguageTools.RuntimeTypes.Dval> =
+  match e with
+  | EArg(_, i) -> List.getAt(call.frame.args, i)
+  | EInt64(_, n) | EInt64Suffixed(_, n) -> Some(LanguageTools.RuntimeTypes.Dval.DInt64(n))
+  | _ -> Dict.get(call.values, display(LanguageTools.ProgramTypes.Expr.toID(e)))
+
+
+/// Collect the simple let bindings that lead up to the final expression in this block.
+let outerBindings(
+  e: LanguageTools.ProgramTypes.Expr)
+  : (List<(String * LanguageTools.ProgramTypes.Expr)> * LanguageTools.ProgramTypes.Expr) =
+  match e with
+  | ELet(_, LPVariable(_, name), _, value, next) ->
+    let (rest, tail) = outerBindings(next)
+    (List.prepend(rest, (name, value)), tail)
+  | EStatement(_, _, next) | ELet(_, _, _, _, next) -> outerBindings(next)
+  | _ -> ([], e)
+
+
+/// Show the numbers used in the calculation without running the code again.
+let showArithmetic(
+  call: Call,
+  locals: Dict<String, LanguageTools.RuntimeTypes.Dval>,
+  expr: LanguageTools.ProgramTypes.Expr)
+  : Option<String> =
+  match expr with
+  | EInfix(_, op, left, right, _) ->
+    let sign = PrettyPrinter.ProgramTypes.infix(op)
+    let term(e: LanguageTools.ProgramTypes.Expr): Option<String> =
+      showArithmetic(call, locals, e)
+      |> Option.map(fun s ->
+        match e with
+        | EInfix(_, _, _, _, _) -> "(" + s + ")"
+        | _ -> s)
+
+    match term(left), term(right) with
+    | Some(a), Some(b) -> Some(a + " " + sign + " " + b)
+    | _ -> None
+  | _ ->
+    let value =
+      match expr with
+      | EVariable(_, name) -> Dict.get(locals, name)
+      | _ -> frameValue(call, expr)
+
+    match value with
+    | Some(DInt64(n)) -> Some(display(n))
+    | _ -> None
+
+
+let sourceCaller(p: Playback, call: Call): (String * Option<String>) =
+  match call.parent |> Option.andThen(fun i -> List.getAt(p.calls, i)) with
+  | None -> ("", None)
+  | Some(parent) ->
+    let name = shortCall(parent.name)
+    let fn =
+      LanguageTools.PackageManager.Function.get(
+        LanguageTools.ProgramTypes.Hash.Hash(parent.frame.callee))
+
+    match fn with
+    | None -> (name, None)
+    | Some(def) ->
+      let targets =
+        outerBindings(def.body)
+        |> Tuple2.first
+        |> List.filterMap(fun((key, e)) ->
+          match e with
+          | EApply(_, EFnName(_, fn, _, _), _, _) ->
+            match fn.resolved with
+            | Ok(r) ->
+              match r.name with
+              | Package(Hash(h)) when h == call.frame.callee -> Some(key)
+              | _ -> None
+            | _ -> None
+          | _ -> None)
+
+      let siblings =
+        List.filter(p.calls, fun c ->
+          c.parent == call.parent && c.frame.callee == call.frame.callee)
+
+      match targets, siblings with
+      | [key], [_] when p.extra == 0 -> (name, Some(key))
+      | _ -> (name, None)
+
+
+/// If this call has no children, show nearby calls from the same parent. Use the step
+/// number to distinguish repeated calls with identical arguments.
+let contextCalls(p: Playback, call: Call): (Int64 * List<(Int64 * Call)>) =
+  let indexed = List.indexedMap(p.calls, fun(i, c) -> (i, c))
+  let children = List.filter(indexed, fun((_, c)) -> c.parent == Some(p.step))
+  match children, call.parent with
+  | [], Some(parent) ->
+    let siblings = List.filter(indexed, fun((_, c)) -> c.parent == Some(parent))
+    let at = List.findFirstIndex(siblings, fun((i, _)) -> i == p.step) |> Option.withDefault(0)
+    let first = centeredFirst(at, List.length(siblings), 5)
+    (parent, List.drop(siblings, first) |> List.take(5))
+  | _ -> (p.step, children)
+
+
+/// Prepare the source for the selected step once and reuse it when scrolling.
+let callSource(branch: Uuid, p: Playback, call: Call, width: Int64): CallSource =
+  let path = String.split(Cli.Tui.Text.stripSgr(call.name), ".")
+  let modules = List.dropLast(path)
+  let inputs = List.indexedMap(call.args, fun(i, (key, text)) ->
+    match List.getAt(call.frame.args, i) with
+    | Some(dv) -> describeValue(branch, key, text, dv)
+    | None -> Argument { name = key, value = text, fields = [] })
+
+  let (caller, binding) = sourceCaller(p, call)
+  let (callsIn, related) = contextCalls(p, call)
+  let calls = List.map(related, fun((i, child)) -> (i, child.inputs, child.answer))
+  let source =
+    CallSource
+      { lines = [ dim("Source unavailable for this call") ]
+        returnType = ""
+        calculation = ""
+        output =
+          call.frame.result
+          |> Option.map(fun v ->
+            describeValue(branch, "RESULT", Option.withDefault(call.result, ""), v))
+        full = false
+        callsIn = callsIn
+        calls = calls
+        inputs = inputs
+        folded = []
+        locals = []
+        caller =
+          match binding with
+          | None -> caller
+          | Some(key) -> caller + " / " + key }
+
+  match LanguageTools.PackageManager.Function.get(
+          LanguageTools.ProgramTypes.Hash.Hash(call.frame.callee)) with
+  | None -> source
+  | Some(fn) ->
+    let argMap =
+      List.indexedMap(fn.parameters, fun(i, param) -> (param.name, i)) |> Dict.fromEntries
+
+    let (bindings, tail) = outerBindings(fn.body)
+    let locals =
+      bindings
+      |> List.filterMap(fun((key, e)) -> frameValue(call, e) |> Option.map(fun v -> (key, v)))
+
+    let calculation =
+      match tail, call.frame.result with
+      | EInfix(_, _, _, _, _), Some(DInt64(n)) ->
+        showArithmetic(call, Dict.fromEntries(locals), tail)
+        |> Option.map(fun s -> s + " = " + display(n))
+        |> Option.withDefault("")
+      | _ -> ""
+
+    let args = List.map(fn.parameters, fun param -> param.name)
+    let names = List.concat(args, PrettyPrinter.ProgramTypes.boundNames(fn.body))
+    let live =
+      Dict.toEntries(call.values)
+      |> List.filterMap(fun((id, value)) ->
+        match value with
+        | DInt64(n) -> Some((id, display(n)))
+        | DBool(b) -> Some((id, display(b)))
+        | _ -> None)
+      |> Dict.fromEntries
+
+    let base = PrettyPrinter.ProgramTypes.Context.forModule(branch, modules)
+    let ctx =
+      PrettyPrinter.ProgramTypes.withBareNumbers(
+        { base with
+            width = max(20, width - 14)
+            currentFunction = Some((List.last(path) |> Option.withDefault(""), argMap))
+            localNames = PrettyPrinter.ProgramTypes.nameSet(names)
+            liveValues = live
+            breakForValues = true },
+        LanguageTools.ProgramTypes.PackageOp.AddFn(fn))
+
+    let code = Pretty.render(ctx.width, PrettyPrinter.ProgramTypes.blockDoc(ctx, fn.body))
+    { source with
+        lines = highlightSourceLines(String.split(code, "\n"))
+        returnType = PrettyPrinter.ProgramTypes.typeReference(ctx, fn.returnType)
+        calculation = calculation
+        locals = List.map(locals, fun((k, v)) -> (k, briefValue(branch, v))) }
+
+
+let selectedSource(branch: Uuid, p: Playback): Option<CallSource> =
+  let width = (bodyRegionNow()).cols * 64 / 100
+  List.getAt(p.calls, p.step) |> Option.map(fun call -> callSource(branch, p, call, width))
+
+
+type SourceTarget =
+  | Call(Int64)
+  | Input(Int64)
+
+
+type SourceRows = List<(String * Option<SourceTarget>)>
+
+
+let plainRows(lines: List<String>): SourceRows =
+  List.map(lines, fun l -> (l, None))
+
+
+let callAncestors(calls: List<Call>, index: Option<Int64>): List<Int64> =
+  match index with
+  | None -> []
+  | Some(i) ->
+    match List.getAt(calls, i) with
+    | Some(c) -> List.append(callAncestors(calls, c.parent), i)
+    | None -> []
+
+
+let sourcePath(p: Playback, width: Int64): List<(Int64 * String * Int64)> =
+  let path = callAncestors(p.calls, Some(p.step)) |> List.reverse
+  let (_, labels) = List.fold(path, (0, []), fun((used, labels), index) ->
+    let name =
+      List.getAt(p.calls, index)
+      |> Option.map(fun c -> shortCall(c.name))
+      |> Option.withDefault("")
+
+    let id =
+      if index == p.step then
+        paintText(violet, name)
+      else
+        dim(name) + paintText(ruleTone, " › ")
+
+    let next = used + Cli.Tui.Text.styledWidth(id)
+    (
+      next,
+      if next <= width - 2 || index == p.step then
+        List.prepend(labels, (id, index))
+      else
+        labels))
+
+  let (_, links) =
+    List.fold(labels, (2, []), fun((x, acc), (label, index)) ->
+      (x + Cli.Tui.Text.styledWidth(label), List.prepend(acc, (x, label, index))))
+
+  List.reverse(links)
+
+
+let sourceBody(p: Playback, src: CallSource, body: Cli.UI.Layout.Region): SourceRows =
+  match List.getAt(p.calls, p.step) with
+  | None -> []
+  | Some(call) ->
+    let cols = body.cols
+    let width = max(1, cols - 4)
+    let title =
+      alignEnds(width, Cli.UI.Colors.boldText(call.name), paintText(sky, "  " + src.returnType))
+
+    let code =
+      List.indexedMap(src.lines, fun(i, line) ->
+        let num = dim(String.padStart(display(i + 1), ' ', 3) + "  ")
+        let last = i + 1 == List.length(src.lines) && src.calculation != ""
+        Cli.Tui.Text.wrapAtColumn(line, max(1, cols - 7))
+        |> List.indexedMap(fun(j, part) ->
+          let row = (if j == 0 then num else "     ") + part
+          if last then withShade(focusShade, row, cols) else row))
+      |> List.flatten
+
+    let calculation =
+      if src.calculation == "" then
+        []
+      else
+        Cli.Tui.Text.wrapAtWords(src.calculation, max(1, cols - 7))
+        |> List.map(fun s -> "     " + paintText(mint, s))
+
+    let source = plainRows(List.flatten([ [ "  " + title, "" ], code, calculation ]))
+    let inParent = src.callsIn != p.step
+    let nameWidth = width * 2 / 5
+    let entries = List.filterMap(src.calls, fun((i, args, answer)) ->
+      List.getAt(p.calls, i)
+      |> Option.map(fun child ->
+        let selected = i == p.step
+        let result = Cli.Tui.Text.clipMarked(answer, max(4, width / 4))
+        let number = String.padStart(display(i + 1), ' ', 2) + "  "
+        let label = dim(number) + shortCall(child.name)
+        let value = paintText(mint, "  " + result)
+        let left =
+          Cli.Tui.Text.fitToWidth(label, max(nameWidth, Cli.Tui.Text.styledWidth(label)))
+          + dim("  " + args)
+
+        let row = alignEnds(width, left, value)
+        if selected then
+          (withShade(focusShade, paintText(violet, "› ") + row, cols), None)
+        else
+          ("  " + row, Some(SourceTarget.Call(i)))))
+
+    if List.isEmpty(entries) then
+      source
+    else
+      let name =
+        if inParent then
+          List.getAt(p.calls, src.callsIn)
+          |> Option.map(fun c -> shortCall(c.name))
+          |> Option.withDefault("")
+        else
+          List.last(String.split(call.name, ".")) |> Option.withDefault("")
+
+      let heading =
+        if inParent then
+          dim("CALLS IN ") + paintText(violet, name)
+        else
+          dim("CALLS IN " + name)
+
+      let target = if inParent then Some(SourceTarget.Call(src.callsIn)) else None
+      let titleRow = "  " + alignEnds(width, heading, dim("  RETURN"))
+      let room = body.rows - List.length(source)
+      let spacious = room >= 2 + 2 * List.length(entries)
+      let rows =
+        if spacious then
+          listFlatMap(entries, fun entry -> [ ("", None), entry ])
+        else
+          entries
+
+      List.flatten([ source, [ ("", None), (titleRow, target) ], rows ])
+
+
+let sourceSummary(src: CallSource, parent: Option<Int64>, cols: Int64): SourceRows =
+  let width = max(1, cols - 4)
+  let section(label: String): List<String> = [ "", dim("  " + label) ]
+  let pair(key: String, value: String, indent: Int64, tone: String): List<String> =
+    let space = repeatCells(" ", 2 + indent)
+    let room = max(1, width - indent)
+    if String.displayWidth(key + "  " + value) <= room then
+      [ space + alignEnds(room, dim(key), paintText(tone, "  " + value)) ]
+    else
+      let names = Cli.Tui.Text.wrapAtWords(key, room) |> List.map(fun l -> space + dim(l))
+
+      let rows =
+        Cli.Tui.Text.wrapAtWords(value, max(1, room - 2))
+        |> List.map(fun l -> space + "  " + paintText(tone, l))
+
+      List.concat(names, rows)
+
+  let output =
+    match src.output with
+    | None -> pair("RESULT", "No return value captured", 0, muted)
+    | Some(arg) ->
+      let fields = listFlatMap(arg.fields, fun((name, value)) -> pair(name, value, 2, ""))
+      List.concat(pair("RESULT", arg.value, 0, mint), fields)
+
+  let args =
+    List.indexedMap(src.inputs, fun(i, arg) ->
+      let folded = List.contains(src.folded, arg.name)
+      let group = !List.isEmpty(arg.fields)
+      let mark =
+        if !group then
+          "  "
+        else if folded then
+          "› "
+        else
+          "⌄ "
+
+      let rows = pair(mark + arg.name, arg.value, 0, if group then sky else "")
+      let head = List.map(rows, fun r -> (r, if group then Some(SourceTarget.Input(i)) else None))
+      if folded then
+        head
+      else
+        let fields = listFlatMap(arg.fields, fun((name, value)) -> pair(name, value, 4, ""))
+        List.concat(head, plainRows(fields)))
+    |> List.flatten
+
+  let inputs = if List.isEmpty(args) then [] else plainRows(section("INPUTS"))
+
+  let locals =
+    if List.isEmpty(src.locals) then
+      []
+    else
+      let lines = listFlatMap(src.locals, fun((name, value)) -> pair(name, value, 2, mint))
+      List.concat(section("LOCALS"), lines)
+
+  let caller =
+    if src.caller == "" || Option.isNone(src.output) then
+      []
+    else
+      let target = Option.map(parent, fun i -> SourceTarget.Call(i))
+      let name = "  " + paintText(violet, src.caller)
+      List.append(plainRows(section("RETURNED TO")), (name, target))
+
+  List.flatten([ plainRows(output), inputs, args, plainRows(locals), caller ])
+
+
+let sourceValues(p: Playback, src: CallSource, cols: Int64): SourceRows =
+  match List.getAt(p.calls, p.step) with
+  | Some(call) when src.full -> plainRows(callDetails(call, max(1, cols - 4)))
+  | Some(call) -> sourceSummary(src, call.parent, cols)
+  | None -> []
+
+
+let toggleValues(state: State, page: BrowserPage, view: View): State =
+  let p = view.playback
+  let source = Option.map(p.source, fun src -> { src with full = !src.full })
+  let next = { p with source = source, playing = false }
+  withView(state, { page with scroll = 0 }, { view with playback = next })
+
+
+let sourceWindow(
+  rows: SourceRows,
+  region: Cli.UI.Layout.Region,
+  scroll: Int64)
+  : (SourceRows * Int64) =
+  let count = List.length(rows)
+  if count <= region.rows then
+    (rows, 0)
+  else
+    let capacity = max(1, region.rows - 1)
+    let last = count - capacity
+    let start = clamp(scroll, 0, last)
+    let visible = List.take(List.drop(rows, start), capacity)
+    let hint = dim($"  PgUp/PgDn  {start + 1}–{start + capacity}/{count}")
+    (List.append(visible, (hint, None)), last)
+
+
+let sourceArea(area: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let pad = min(3, max(0, area.rows - 2))
+  { area with top = area.top + pad, rows = area.rows - pad }
+
+
+let sourceSpans(
+  page: BrowserPage,
+  p: Playback,
+  src: CallSource,
+  area: Cli.UI.Layout.Region,
+  side: Cli.UI.Layout.Region)
+  : List<Cli.UI.Layout.Span> =
+  let body = sourceArea(area)
+  let values = sourceArea(side)
+  let cols = area.cols + side.cols
+  let path =
+    sourcePath(p, cols)
+    |> List.map(fun((_, label, _)) -> label)
+    |> String.join("")
+
+  let head = { area with cols = cols, rows = body.top - area.top }
+  let (left, _) = sourceWindow(sourceBody(p, src, body), body, p.offset)
+  let (right, _) = sourceWindow(sourceValues(p, src, side.cols), values, page.scroll)
+  List.flatten(
+    [ shadedBlock(head, screenShade, [ "", "  " + path ])
+      shadedBlock(body, backgroundShade, List.map(left, Tuple2.first))
+      shadedBlock(values, screenShade, List.map(right, Tuple2.first)) ])
+
+
+let sourceScroll(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  src: CallSource,
+  region: Cli.UI.Layout.Region,
+  leftBy: Int64,
+  rightBy: Int64)
+  : State =
+  let p = view.playback
+  let area = bodyArea(view, region)
+  let side = sideArea(area, region)
+  let body = sourceArea(area)
+  let (_, left) = sourceWindow(sourceBody(p, src, body), body, p.offset)
+  let (_, right) = sourceWindow(sourceValues(p, src, side.cols), sourceArea(side), page.scroll)
+  let next = { p with offset = clamp(min(p.offset, left) + leftBy, 0, left), playing = false }
+  let scroll = clamp(min(page.scroll, right) + rightBy, 0, right)
+  withView(state, { page with scroll = scroll }, { view with playback = next })
+
+
+let toggleSource(state: State, page: BrowserPage, view: View): State =
+  let p = view.playback
+  let next =
+    if Option.isSome(p.source) then
+      inspectCall(state.branchId, { p with source = None, playing = false })
+    else
+      { p with source = selectedSource(state.branchId, p), offset = 0, playing = false }
+
+  withView(state, { page with scroll = 0 }, { view with playback = next })
+
+
+let sourceClick(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  src: CallSource,
+  region: Cli.UI.Layout.Region,
+  ev: Cli.Stdin.Mouse.Event)
+  : State =
+  let p = { view.playback with playing = false }
+  let area = bodyArea(view, region)
+  let side = sideArea(area, region)
+  let body = sourceArea(area)
+  let values = sourceArea(side)
+  let jump(i: Int64): State = stepBy(state, page, { view with playback = p }, i - p.step)
+  let header = { area with cols = region.cols, rows = body.top - area.top }
+  let target =
+    match cellIn(body, ev), cellIn(values, ev), cellIn(header, ev) with
+    | Some((row, _)), _, _ ->
+      let (rows, _) = sourceWindow(sourceBody(p, src, body), body, p.offset)
+      List.getAt(rows, row) |> Option.andThen(Tuple2.second)
+    | _, Some((row, _)), _ ->
+      let (rows, _) = sourceWindow(sourceValues(p, src, side.cols), values, page.scroll)
+      List.getAt(rows, row) |> Option.andThen(Tuple2.second)
+    | _, _, Some((1, x)) ->
+      List.findFirst(sourcePath(p, region.cols), fun((start, label, _)) ->
+        x >= start && x < start + Cli.Tui.Text.styledWidth(label))
+      |> Option.map(fun((_, _, i)) -> SourceTarget.Call(i))
+    | _ -> None
+
+  match target with
+  | Some(Call(i)) -> jump(i)
+  | Some(Input(i)) ->
+    match List.getAt(src.inputs, i) with
+    | Some(arg) ->
+      let folded =
+        if List.contains(src.folded, arg.name) then
+          List.remove(src.folded, arg.name)
+        else
+          List.prepend(src.folded, arg.name)
+
+      let next = { p with source = Some({ src with folded = folded }) }
+      withView(state, page, { view with playback = next })
+    | None -> state
+  | None -> state

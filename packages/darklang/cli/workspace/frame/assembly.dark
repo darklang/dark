@@ -188,9 +188,23 @@ let renderFull(state: State, size: Cli.Tui.Size): List<Cli.UI.Layout.Span> =
   let screen = Cli.UI.Layout.Region { top = 1, left = 1, rows = h, cols = w }
   let context = Cli.UI.Layout.fixedSize(1, fun r ->
     let (left, right, start, _) = workspaceHeader(state, r.cols)
-    List.concat(
-      Cli.UI.Layout.at(r, 0, 0, left),
-      if right == "" then [] else Cli.UI.Layout.at(r, 0, start, right)))
+    match ProjectMap.activeView(state) with
+    | Some(view) ->
+      let branch = uxBranchLabel(state, r.cols)
+      let info =
+        if ProjectMap.isRun(view) then
+          state.workspace.browser
+          |> Option.andThen(fun page -> List.getAt(page.matches, page.at))
+          |> Option.map(fun item -> item.desc + " ")
+          |> Option.withDefault("")
+        else
+          right
+
+      ProjectMap.renderBanner(view, r, branch, state.instanceName, info)
+    | None ->
+      List.concat(
+        Cli.UI.Layout.at(r, 0, 0, left),
+        if right == "" then [] else Cli.UI.Layout.at(r, 0, start, right)))
 
   let body = Cli.UI.Layout.greedy(fun r ->
     // Draw the palette last so it covers other overlays.

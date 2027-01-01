@@ -26,13 +26,6 @@ let commitPageOf(rows: List<CommitRow>): CommitPage =
       scroll = 0 }
 
 
-/// A link to the item's module.
-let commitModuleRef(modules: List<String>): Reference =
-  match List.splitLast(modules) with
-  | Some((above, name)) -> Reference { modules = above, name = name, kind = "module" }
-  | None -> Reference { modules = [], name = "", kind = "module" }
-
-
 /// The change made by <param op>, or None if the operation binds no name.
 let commitChangeOf(
   branchId: Uuid,
@@ -123,7 +116,7 @@ let commitModuleRows(changes: List<CommitChange>): List<CommitRow> =
       CommitRow
         { line =
             PanelLine { text = "  " + Cli.UI.Colors.boldText(String.join(path, ".")), links = [] }
-          opens = Some(commitModuleRef(path)) }
+          opens = Some(moduleRef(path)) }
 
     List.append(List.prepend(List.map(inModule, commitChangeRow), heading), commitText("")))
 

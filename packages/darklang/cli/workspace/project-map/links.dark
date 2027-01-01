@@ -1,0 +1,219 @@
+/// The callers and targets behind a module connection.
+module Darklang.Cli.Workspace.ProjectMap
+
+let hasLinks(view: View): Bool =
+  currentPoint(view)
+  |> Option.andThen(modulePair)
+  |> Option.isSome
+
+
+/// An incoming link may only have caller names. Look up the targets for those callers
+/// together. An empty list would request the entire graph.
+let resolveLinks(
+  branch: Uuid,
+  graph: Graph,
+  key: (Reference * Reference))
+  : Result<List<(Reference * Reference)>, String> =
+  match Dict.get(graph.connections, key) with
+  | Some(Links(pairs)) -> Ok(pairs)
+  | Some(Callers(items)) ->
+    let (fromModule, toModule) = key
+    let sources =
+      Dict.get(graph.sources, fromModule)
+      |> Option.withDefault([])
+      |> List.filter(fun((loc, src)) -> List.contains(items, referenceOf(loc, src)))
+
+    if List.isEmpty(sources) then
+      Ok([])
+    else
+      let edges = (SCM.Deps.namedReferencesFor(branch, sources))?
+      let pairs =
+        edges
+        |> List.map(referencePair)
+        |> List.filter(fun((_, target)) -> moduleRef(target.modules) == toModule)
+        |> distinctLinks
+
+      Ok(pairs)
+  | None -> Ok([])
+
+
+/// Filter callers for the selected declaration without changing the cached module links.
+let callerPairs(p: Point, pairs: List<(Reference * Reference)>): List<(Reference * Reference)> =
+  if isProjectBranch(p) && p.leaf then
+    List.filter(pairs, fun((_, target)) -> target == p.ref)
+  else
+    pairs
+
+
+let showLinks(state: State, page: BrowserPage, view: View): State =
+  let d = view.diagram
+  let current = currentPoint(view)
+  match view.graph, current, current |> Option.andThen(modulePair) with
+  | Ok(graph), Some(p), Some(key) ->
+    let note(message: String): State =
+      withView(state, page, { view with diagram = { d with message = message } })
+
+    match resolveLinks(state.branchId, graph, key) with
+    | Error(e) -> note(traceNote(e))
+    | Ok([]) -> note("No named references found for this connection.")
+    | Ok(pairs) ->
+      let loaded = Dict.set(graph.connections, key, Connection.Links(pairs))
+      let links = LinkList { rows = callerPairs(p, pairs), at = 0 }
+      withView(
+        state,
+        page,
+        { view with
+            graph = Ok({ graph with connections = loaded })
+            diagram = { d with links = Some(links), message = "", drag = None } })
+  | _ -> state
+
+
+let linkPick(state: State, page: BrowserPage, view: View, links: LinkList, index: Int64): State =
+  let selected = { links with at = clamp(index, 0, List.length(links.rows) - 1) }
+  withView(state, page, { view with diagram = { view.diagram with links = Some(selected) } })
+
+
+let linkOpen(state: State, page: BrowserPage, view: View, ref: Reference): State =
+  let m = moduleRef(ref.modules)
+  match view.graph, List.getAt(page.matches, page.at) with
+  | Ok(graph), Some(row) ->
+    if List.contains(neighborsOf(graph.members, m), ref) then
+      enterLevel(state, view, row, page, Level.Members(m), Some(ref))
+    else
+      showItem(browserClosed(state), ref)
+  | _ -> state
+
+
+let linkKey(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  links: LinkList,
+  key: Cli.Stdin.Key.Key,
+  ch: Option<String>)
+  : State =
+  let pick(i: Int64): State = linkPick(state, page, view, links, i)
+  match key, ch, List.getAt(links.rows, links.at) with
+  | (_, Some("c"), _) | (_, Some("C"), _) when isOverview(view.diagram) ->
+    withView(state, page, { view with diagram = { view.diagram with links = None } })
+  | (Escape, _, _) | (_, Some("l"), _) | (_, Some("L"), _) ->
+    withView(state, page, { view with diagram = { view.diagram with links = None } })
+  | UpArrow, _, _ -> pick(links.at - 1)
+  | DownArrow, _, _ -> pick(links.at + 1)
+  | PageUp, _, _ -> pick(links.at - 10)
+  | PageDown, _, _ -> pick(links.at + 10)
+  | Home, _, _ -> pick(0)
+  | End, _, _ -> pick(List.length(links.rows) - 1)
+  | (LeftArrow, _, Some((a, _))) | (Enter, _, Some((a, _))) -> linkOpen(state, page, view, a)
+  | RightArrow, _, Some((_, b)) -> linkOpen(state, page, view, b)
+  | _ -> state
+
+
+let linkFirst(links: LinkList, region: Cli.UI.Layout.Region): Int64 =
+  let height = max(1, region.rows - 6)
+  centeredFirst(links.at, List.length(links.rows), height)
+
+
+let linkMouse(
+  state: State,
+  page: BrowserPage,
+  view: View,
+  links: LinkList,
+  ev: Cli.Stdin.Mouse.Event,
+  by: Int64,
+  region: Cli.UI.Layout.Region)
+  : State =
+  match ev.button, cellIn(region, ev) with
+  | (WheelUp, _) | (WheelDown, _) -> linkPick(state, page, view, links, links.at + by)
+  | Left, Some((0, col)) when col < 10 ->
+    linkKey(state, page, view, links, Cli.Stdin.Key.Key.Escape, None)
+  | Left, Some((row, col)) when row >= 4 && row < region.rows - 2 ->
+    let i = linkFirst(links, region) + row - 4
+    match List.getAt(links.rows, i) with
+    | Some((a, b)) ->
+      let chosen = { view with diagram = { view.diagram with links = Some({ links with at = i }) } }
+      linkOpen(state, page, chosen, if col < region.cols / 2 then a else b)
+    | _ -> state
+  | _ -> state
+
+
+let renderLinks(links: LinkList, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  match List.getAt(links.rows, links.at) with
+  | None -> []
+  | Some((a, b)) ->
+    let width = max(1, region.cols / 2 - 5)
+    let cell(text: String): String =
+      Cli.Tui.Text.fitToWidth(Cli.Tui.Text.clipMarked(text, width), width)
+
+    let columns(left: String, mark: String, right: String): String =
+      "   " + cell(left) + " " + mark + "   " + cell(right)
+
+    let first = linkFirst(links, region)
+    let title =
+      paintText(cardShade, "  ‹ Back  ") + Cli.UI.Colors.boldText("    Callers and targets")
+
+    let count = display(links.at + 1) + " of " + Text.plural(List.length(links.rows), "link")
+    let heading(ref: Reference, tone: String): String =
+      paintText(tone + Cli.UI.Colors.bold, refName(moduleRef(ref.modules)))
+
+    let callers =
+      List.map(links.rows, Tuple2.first)
+      |> List.unique
+      |> List.length
+
+    let used =
+      List.map(links.rows, Tuple2.second)
+      |> List.unique
+      |> List.length
+
+    let multipleModules = List.any(links.rows, fun((src, _)) -> src.modules != a.modules)
+    let from =
+      if multipleModules then
+        paintText(sky + Cli.UI.Colors.bold, "Calling modules")
+      else
+        heading(a, sky)
+
+    let header =
+      [ alignEnds(region.cols - 2, title, dim(count))
+        ""
+        columns(from, "→", heading(b, mint))
+        columns(
+          dim(Text.plural(callers, "caller")),
+          " ",
+          dim(Text.plural(used, "item") + " used")) ]
+
+    let label(ref: Reference): String = dim(Text.padEndToWidth(ref.kind, 7)) + ref.name
+    let rows =
+      links.rows
+      |> List.drop(first)
+      |> List.take(max(1, region.rows - 6))
+      |> List.indexedMap(fun(i, (source, target)) ->
+        let selected = first + i == links.at
+        let arrow = if selected then paintText(violet, "▶") else dim("→")
+
+        let caller =
+          if multipleModules then
+            let path = String.join(List.drop(source.modules, 1), ".")
+            if path == "" then label(source) else dim(path + ".") + source.name
+          else
+            label(source)
+
+        let row = columns(caller, arrow, label(target))
+        if selected then withShade(focusShade, row, region.cols) else row)
+
+    let footer =
+      [ "  " + paintText(sky, "From   ") + refName(a)
+        "  " + paintText(mint, "To     ") + refName(b) ]
+
+    List.flatten(
+      [ shadedBlock({ region with rows = 4 }, backgroundShade, header)
+
+        shadedBlock(
+          { region with top = region.top + 4, rows = max(1, region.rows - 6) },
+          screenShade,
+          rows)
+
+        shadedBlock(
+          { region with top = region.top + region.rows - 2, rows = 2 },
+          screenShade,
+          footer) ])

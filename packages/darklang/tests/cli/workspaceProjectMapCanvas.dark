@@ -1,0 +1,587 @@
+/// Expanding and navigating the dependency canvas.
+module Darklang.Cli.Tests.Workspace
+
+/// Use the keyboard and mouse to reach the same item as both a caller and a dependency.
+test projectMapExpansion =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let item(m: String): Cli.Workspace.Reference =
+    Cli.Workspace.panelReference([ "Me", m ], "run", "fn")
+
+  let a = item("A")
+  let b = item("B")
+  let c = item("C")
+  let d = item("D")
+  let graph =
+    Cli.Workspace.ProjectMap.buildGraph(
+      [ a, b, c, d ],
+      [ (a, b), (b, c), (c, a), (a, d), (d, c) ])
+
+  let view =
+    Cli.Workspace.ProjectMap.initialView(
+      Cli.Workspace.ProjectMap.Scope.ProjectCode,
+      Ok(graph))
+
+  let opened =
+    Cli.Workspace.browserOpened(
+      start,
+      Cli.Workspace.BrowserSection.ProjectMap(view))
+
+  let arrow(s: Cli.Workspace.State): Cli.Workspace.State =
+    workspacePress(
+      s,
+      Cli.Stdin.Key.Key.RightArrow,
+      Cli.Workspace.noModifiers,
+      None)
+
+  let toggle(s: Cli.Workspace.State): Cli.Workspace.State =
+    workspacePress(
+      s,
+      Cli.Stdin.Key.Key.Spacebar,
+      Cli.Workspace.noModifiers,
+      Some(" "))
+
+  let size = Cli.Tui.Size { width = 112, height = 28 }
+  let first = arrow(opened)
+  let expanded = toggle(first)
+  let tree = clickText(expanded, size, "Tree  2", 1)
+  let zoomed = clickText(expanded, size, " − ", 1)
+  let viaButton = clickText(expanded, size, "Tree       L", 1)
+  let fromInspector = clickText(tree, size, "Canvas   ", 1)
+  let shown = plainRows(expanded, size) |> String.join("\n")
+  let visible =
+    Cli.Workspace.ProjectMap.visibleBoxes(
+      mapTestDiagram(expanded),
+      Cli.UI.Layout.Region { rows = 20, cols = 112, left = 1, top = 1 })
+
+  let canvas = clickText(tree, size, "Canvas  1", 1)
+  let shared = arrow(canvas)
+  let cycle = arrow(shared)
+  let path =
+    Cli.Workspace.ProjectMap.visibleBoxes(
+      mapTestDiagram(shared),
+      Cli.UI.Layout.Region { rows = 20, cols = 112, left = 1, top = 1 })
+    |> List.filter(fun box -> box.onPath)
+    |> List.map(fun box -> box.index)
+
+  let viaBack = clickText(shared, size, "Back to B", 2)
+  let viaHome = clickText(shared, size, "Home", 1)
+  let step(s: Cli.Workspace.State): List<String> =
+    List.map((mapTestDiagram(s)).points, fun p -> p.ref.name)
+
+  let small = Cli.Tui.Size { width = 56, height = 12 }
+  let compact = Cli.Tui.Size { width = 80, height = 24 }
+  let compactTree = clickText(expanded, compact, "Tree  2", 1)
+  let compactCanvas = clickText(compactTree, compact, "Canvas  1", 1)
+  let pressed = mouseIn(opened, size, Cli.Stdin.Mouse.Button.Left, 5, 1)
+  let drag = mouseIn(pressed, size, Cli.Stdin.Mouse.Button.Drag, 6, 6)
+  let released = mouseIn(drag, size, Cli.Stdin.Mouse.Button.Release, 7, 7)
+  Test.all(
+    [ step(opened) |> Test.equal([ "A", "C", "B", "D" ])
+
+      step(expanded) |> Test.equal([ "A", "C", "B", "C", "D" ])
+
+      plainRows(tree, size)
+      |> List.any(fun l -> String.contains(l, "└─→"))
+      |> Test.equal(true)
+
+      List.length(visible) |> Test.equal(5)
+
+      String.contains(shown, "Used by (1)") |> Test.equal(true)
+
+      String.contains(shown, "Uses (2)") |> Test.equal(true)
+
+      String.contains(shown, "─▶") |> Test.equal(true)
+
+      String.contains(shown, "⊖ fold") |> Test.equal(true)
+
+      plainRows(first, size)
+      |> List.any(fun row -> String.contains(row, "⊕ expand"))
+      |> Test.equal(true)
+
+      String.contains(shown, "1 item used") |> Test.equal(true)
+
+      String.contains(shown, "View links") |> Test.equal(true)
+
+      (mapTestDiagram(zoomed)).zoom |> Test.equal(-1)
+
+      plainRows(viaButton, size) |> Test.equal(plainRows(tree, size))
+
+      plainRows(fromInspector, size) |> Test.equal(plainRows(expanded, size))
+
+      mapTestDiagram(canvas) |> Test.equal(mapTestDiagram(expanded))
+
+      path |> Test.equal([ 0, 2, 3 ])
+
+      (mapTestDiagram(viaBack)).cursor |> Test.equal(2)
+
+      (mapTestDiagram(viaHome)).cursor |> Test.equal(0)
+
+      mapTestDiagram(arrow(arrow(viaHome)))
+      |> Test.equal(mapTestDiagram(shared))
+
+      step(toggle(canvas)) |> Test.equal(step(opened))
+
+      step(cycle) |> Test.equal([ "A", "C", "B", "C", "A", "D" ])
+
+      mapTestDiagram(toggle(cycle)) |> Test.equal(mapTestDiagram(cycle))
+
+      plainRows(cycle, size)
+      |> List.any(fun l -> String.contains(l, "↩ cycle"))
+      |> Test.equal(true)
+
+      plainRows(compactTree, compact)
+      |> List.any(fun l -> String.contains(l, "DEPENDENCY TREE"))
+      |> Test.equal(true)
+
+      plainRows(compactCanvas, compact)
+      |> List.last
+      |> Option.withDefault("")
+      |> String.contains("navigate")
+      |> Test.equal(true)
+
+      mapTestDiagram(compactCanvas) |> Test.equal(mapTestDiagram(expanded))
+
+      plainRows(canvas, small)
+      |> List.all(fun l -> String.displayWidth(l) <= 56)
+      |> Test.equal(true)
+
+      (mapTestDiagram(released)).panX |> Test.equal(6)
+
+      (mapTestDiagram(released)).panY |> Test.equal(2)
+
+      (mapTestDiagram(released)).drag |> Test.equal(None) ])
+
+
+/// Paging through a long list should keep the parent visible. Opening a link should select
+/// the declaration it points to, even when the module contains other functions.
+test projectMapCanvasNavigation =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let item(m: String, name: String): Cli.Workspace.Reference =
+    Cli.Workspace.panelReference([ "Me", m ], name, "fn")
+
+  let root = item("A", "root")
+  let children =
+    List.range(1, 12) |> List.map(fun i -> item("B" + display(i), "run"))
+
+  let child = item("B1", "run")
+  let edges = List.map(children, fun target -> (root, target))
+  let graph =
+    Cli.Workspace.ProjectMap.buildGraph(
+      [ root, item("B1", "another"), ...children ],
+      edges)
+
+  let view =
+    Cli.Workspace.ProjectMap.initialView(
+      Cli.Workspace.ProjectMap.Scope.ProjectCode,
+      Ok(graph))
+
+  let opened =
+    Cli.Workspace.browserOpened(
+      state,
+      Cli.Workspace.BrowserSection.ProjectMap(view))
+
+  let first = mapPress(opened, Cli.Stdin.Key.Key.DownArrow)
+  let searching =
+    workspacePress(
+      first,
+      Cli.Stdin.Key.Key.A,
+      Cli.Workspace.noModifiers,
+      Some("/"))
+
+  let narrowed =
+    workspacePress(
+      searching,
+      Cli.Stdin.Key.Key.B,
+      Cli.Workspace.noModifiers,
+      Some("b"))
+
+  let cancelled = mapPress(narrowed, Cli.Stdin.Key.Key.Escape)
+  let contents = mapPress(first, Cli.Stdin.Key.Key.Enter)
+  let entered = mapPress(contents, Cli.Stdin.Key.Key.Enter)
+  let returnedList = mapPress(entered, Cli.Stdin.Key.Key.Escape)
+  // The taller terminal fits six dependencies per page. The shorter one fits five.
+  let size = Cli.Tui.Size { width = 120, height = 30 }
+  let nextPage = clickText(opened, size, "Uses (1–6 of 12)", 8)
+  let shorter = { size with height = 27 }
+  let middle = clickText(opened, shorter, "Uses (1–5 of 12)", 8)
+  let smaller = clickText(opened, size, " − ", 1)
+  let dense =
+    workspacePress(
+      smaller,
+      Cli.Stdin.Key.Key.A,
+      Cli.Workspace.noModifiers,
+      Some("-"))
+
+  let visible(s: Cli.Workspace.State): List<Cli.Workspace.ProjectMap.Box> =
+    Cli.Workspace.ProjectMap.visibleBoxes(
+      mapTestDiagram(s),
+      Cli.UI.Layout.Region { rows = 19, cols = 120, top = 1, left = 1 })
+
+  let denseBoxes = visible(dense)
+  let previousPage = clickText(nextPage, size, "Uses (7–12 of 12)", 6)
+  let scrolled = mouseIn(first, size, Cli.Stdin.Mouse.Button.WheelDown, 10, 87)
+  let last = mapPress(scrolled, Cli.Stdin.Key.Key.PageDown)
+  let back = mapPress(last, Cli.Stdin.Key.Key.LeftArrow)
+  let returned = mapPress(back, Cli.Stdin.Key.Key.RightArrow)
+  let d = mapTestDiagram(last)
+  let boxes =
+    Cli.Workspace.ProjectMap.visibleBoxes(
+      d,
+      Cli.UI.Layout.Region { rows = 19, cols = 120, top = 1, left = 1 })
+
+  Test.all(
+    [ (mapTestDiagram(first)).cursor |> Test.equal(1)
+
+      List.length(visible(smaller)) |> Test.equal(10)
+
+      List.length(denseBoxes) |> Test.equal(13)
+
+      (denseBoxes
+       |> List.filter(fun b -> b.point.depth == 1)
+       |> List.map(fun b -> b.y)
+       |> List.unique
+       |> List.length)
+      |> Test.equal(12)
+
+      mapTestDiagram(clickText(dense, size, " − ", 1))
+      |> Test.equal(mapTestDiagram(dense))
+
+      mapTestDiagram(clickText(dense, size, " + ", 1))
+      |> Test.equal(mapTestDiagram(smaller))
+
+      mapTestDiagram(clickText(dense, size, "Fit", 1))
+      |> Test.equal(mapTestDiagram(opened))
+
+      (mapTestDiagram(nextPage)).cursor |> Test.equal(7)
+
+      (mapTestDiagram(previousPage)).cursor |> Test.equal(6)
+
+      (mapTestDiagram(clickText(middle, shorter, "6–10 of 12", 0))).cursor
+      |> Test.equal(5)
+
+      (mapTestDiagram(clickText(middle, shorter, "6–10 of 12", 2))).cursor
+      |> Test.equal(11)
+
+      mapTestDiagram(narrowed) |> Test.equal(mapTestDiagram(first))
+
+      mapTestDiagram(cancelled) |> Test.equal(mapTestDiagram(first))
+
+      plainRows(cancelled, size) |> Test.equal(plainRows(first, size))
+
+      (mapTestDiagram(scrolled)).cursor |> Test.equal(2)
+
+      (mapTestDiagram(scrolled)).panY |> Test.equal(0)
+
+      d.cursor |> Test.equal(12)
+
+      (mapTestDiagram(back)).cursor |> Test.equal(0)
+
+      plainRows(back, size)
+      |> List.any(fun row -> String.contains(row, "Uses (7–12 of 12)"))
+      |> Test.equal(true)
+
+      mapTestDiagram(returned) |> Test.equal(d)
+
+      mapTestDiagram(clickText(back, size, "Dependencies", 2)) |> Test.equal(d)
+
+      List.any(boxes, fun b -> b.index == d.cursor) |> Test.equal(true)
+
+      List.any(boxes, fun b -> b.index == 0) |> Test.equal(true)
+
+      List.head((mapTestDiagram(entered)).points)
+      |> Option.map(fun p -> p.ref)
+      |> Test.equal(Some(child))
+
+      plainRows(contents, size)
+      |> List.any(fun row -> String.contains(row, "another"))
+      |> Test.equal(true)
+
+      plainRows(returnedList, size) |> Test.equal(plainRows(contents, size))
+
+      mapTestDiagram(mapPress(returnedList, Cli.Stdin.Key.Key.Escape))
+      |> Test.equal(mapTestDiagram(first)) ])
+
+
+/// Split long names at word boundaries when possible. Measure width in terminal cells.
+test projectMapLongNames =
+  Test.all(
+    [ Cli.Workspace.ProjectMap.nameLines("greaterThanOrEqualTo", 16)
+      |> Test.equal(("greaterThanOr", "EqualTo"))
+
+      Cli.Workspace.ProjectMap.nameLines("界界界界界", 6)
+      |> Test.equal(("界界界", "界界")) ])
+
+
+/// Even with several callers, a single target gets one row and opens its definition in place.
+test projectMapDefinition =
+  let state =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let a = Cli.Workspace.panelReference([ "Me", "Orders" ], "print", "fn")
+
+  let b = Cli.Workspace.panelReference([ "Me", "Prices" ], "label", "fn")
+
+  let target =
+    Cli.Workspace.panelReference(
+      [ "Darklang", "Stdlib", "Int64", "Display" ],
+      "display",
+      "fn")
+
+  let graph =
+    Cli.Workspace.ProjectMap.buildGraph([ a, b ], [ (a, target), (b, target) ])
+
+  let view =
+    Cli.Workspace.ProjectMap.initialView(
+      Cli.Workspace.ProjectMap.Scope.Owner("Me"),
+      Ok(graph))
+
+  let page =
+    Cli.Workspace.browserPage(
+      state,
+      Cli.Workspace.BrowserSection.ProjectMap(view))
+
+  let root = Cli.Workspace.ProjectMap.startAt(state, page, "")
+  let size = Cli.Tui.Size { width = 112, height = 36 }
+  let text(s: Cli.Workspace.State): String =
+    plainRows(s, size) |> String.join("\n")
+
+  let selected = mapPress(root, Cli.Stdin.Key.Key.RightArrow)
+  let sources =
+    List.range(1, 18) |> List.map(fun i -> { a with name = $"caller{i}" })
+
+  let busy =
+    Cli.Workspace.ProjectMap.buildGraph(
+      sources,
+      List.map(sources, fun r -> (r, target)))
+
+  let busyPage =
+    Cli.Workspace.browserPage(
+      state,
+      Cli.Workspace.BrowserSection.ProjectMap({ view with graph = Ok(busy) }))
+
+  let chosen =
+    mapPress(
+      Cli.Workspace.ProjectMap.startAt(state, busyPage, ""),
+      Cli.Stdin.Key.Key.RightArrow)
+
+  let tree = clickText(chosen, size, "Tree", 1)
+  let small = Cli.Tui.Size { width = 96, height = 24 }
+  let scroll =
+    Cli.Stdin.Mouse.Event
+      { button = Cli.Stdin.Mouse.Button.WheelDown, row = 12, column = 70 }
+
+  let scrolled =
+    match Cli.Workspace.mouseAtSize(tree, scroll, 30, small) with
+    | Continue(next) -> next
+    | _ -> tree
+
+  let smallText(s: Cli.Workspace.State): String =
+    plainRows(s, small) |> String.join("\n")
+
+  let preview = clickText(root, size, "Int64.Display.display", 1)
+  let callers = clickText(preview, size, "callers", 1)
+  let opened = clickText(preview, size, "Orders", 1)
+  let narrow =
+    plainRows(preview, Cli.Tui.Size { width = 56, height = 24 })
+    |> String.join("\n")
+
+  let dependencies =
+    [ "filter", "findFirst", "fold", "length", "map" ]
+    |> List.map(fun name ->
+      Cli.Workspace.panelReference(
+        [ "Darklang", "Stdlib", "List" ],
+        name,
+        "fn"))
+
+  let many =
+    Cli.Workspace.ProjectMap.buildGraph(
+      [ a ],
+      List.map(dependencies, fun ref -> (a, ref)))
+
+  let manyPage =
+    Cli.Workspace.browserPage(
+      state,
+      Cli.Workspace.BrowserSection.ProjectMap({ view with graph = Ok(many) }))
+
+  let orders =
+    clickText(
+      Cli.Workspace.ProjectMap.startAt(state, manyPage, ""),
+      size,
+      "Orders",
+      1)
+
+  let printing = clickText(orders, size, "print", 1)
+  let printRows = plainRows(printing, size)
+  let printHeader =
+    List.findFirst(printRows, fun row -> String.contains(row, "Definition"))
+
+  let printFooter =
+    List.findFirst(printRows, fun row -> String.contains(row, "100%"))
+
+  let revealed = clickText(printing, size, "List", 1)
+  let listView = Cli.Workspace.ProjectMap.activeView(revealed) |> Builtin.unwrap
+
+  let group =
+    List.findFirstIndex(listView.diagram.points, fun p -> p.ref.name == "List")
+    |> Builtin.unwrap
+
+  let smallArea =
+    Cli.Workspace.ProjectMap.bodyArea(
+      listView,
+      Cli.Workspace.screenRegion(Cli.Tui.Size { width = 56, height = 24 }))
+
+  let panned = Cli.Workspace.ProjectMap.showMatches(listView, group, smallArea)
+  let visible =
+    Cli.Workspace.ProjectMap.visibleBoxes(panned.diagram, smallArea)
+    |> List.filter(fun box -> box.x >= 0 && box.x + box.width <= smallArea.cols)
+    |> List.map(fun box -> box.point.ref)
+
+  let narrowSelection =
+    plainRows(printing, Cli.Tui.Size { width = 56, height = 32 })
+    |> String.join("\n")
+
+  let current = Cli.Workspace.ProjectMap.activeView(preview) |> Builtin.unwrap
+  let lines = List.range(1, 20) |> List.map(fun n -> $"line {n}")
+  let code = Cli.Workspace.ProjectMap.Definition { lines = lines, scroll = 0 }
+  let long =
+    { current with diagram = { current.diagram with definition = Some(code) } }
+
+  let region = Cli.Workspace.screenRegion(size)
+  let panel = Cli.Workspace.ProjectMap.definitionPanel(long, region)
+  let after = Cli.Workspace.ProjectMap.scrollDefinition(long, region, 30)
+  let definition =
+    Cli.Workspace.ProjectMap.renderDefinition(
+      after,
+      panel,
+      Cli.Workspace.ProjectMap.selectionRelations(graph, after))
+
+  let rows =
+    List.map(definition, fun span ->
+      String.trim(Cli.Tui.Text.stripSgr(span.text)))
+
+  let short = { region with cols = 56, rows = 9 }
+  let shortPanel = Cli.Workspace.ProjectMap.definitionPanel(long, short)
+  let shortArea = Cli.Workspace.ProjectMap.bodyArea(long, short)
+  Test.all(
+    [ String.contains(text(root), "Int64.Display.display") |> Test.equal(true)
+
+      String.contains(text(tree), "CALLERS  18") |> Test.equal(true)
+
+      List.all(sources, fun ref ->
+        String.contains(text(tree), Cli.Workspace.refName(ref)))
+      |> Test.equal(true)
+
+      String.contains(smallText(tree), "PgUp/PgDn") |> Test.equal(true)
+
+      String.contains(smallText(scrolled), "Me.Orders.caller9")
+      |> Test.equal(true)
+
+      String.contains(smallText(scrolled), "Int64.Display.display")
+      |> Test.equal(true)
+
+      smallText(
+        mapPress(
+          mapPress(scrolled, Cli.Stdin.Key.Key.LeftArrow),
+          Cli.Stdin.Key.Key.RightArrow))
+      |> Test.equal(smallText(tree))
+
+      String.contains(text(preview), "Display (1)") |> Test.equal(false)
+
+      String.contains(text(preview), "Modules (2)") |> Test.equal(true)
+
+      String.contains(text(preview), "Builtin.int64ToString")
+      |> Test.equal(true)
+
+      String.contains(text(preview), "Used by 2") |> Test.equal(true)
+
+      String.contains(narrow, "Used by 2") |> Test.equal(true)
+
+      String.contains(text(preview), "←1") |> Test.equal(true)
+
+      String.contains(text(opened), "← print") |> Test.equal(true)
+
+      String.contains(text(opened), "Builtin.int64ToString") |> Test.equal(true)
+
+      String.contains(text(printing), "→5") |> Test.equal(true)
+
+      List.all(dependencies, fun ref -> List.contains(visible, ref))
+      |> Test.equal(true)
+
+      List.all(dependencies, fun ref ->
+        String.contains(text(revealed), "→ " + ref.name))
+      |> Test.equal(true)
+
+      String.contains(text(revealed), "Definition  Me.Orders.print")
+      |> Test.equal(true)
+
+      String.contains(narrowSelection, "100%") |> Test.equal(true)
+
+      Option.map(printHeader, fun row ->
+        String.contains(row, "Me.Orders.print")
+        && String.contains(row, "Used by 0 · Uses 5")
+        && String.contains(row, "Close"))
+      |> Test.equal(Some(true))
+
+      Option.map(printFooter, fun row ->
+        String.contains(row, "print")
+        || String.contains(row, "Used by")
+        || String.contains(row, "Uses"))
+      |> Test.equal(Some(false))
+
+      List.any(plainRows(selected, size), fun row ->
+        String.contains(row, "100%") && String.contains(row, "Used by 2"))
+      |> Test.equal(true)
+
+      List.any(String.splitOnNewline(narrowSelection), fun row ->
+        String.contains(row, "print")
+        && String.contains(row, "Used by 0 · Uses 5")
+        && String.contains(row, "Close"))
+      |> Test.equal(true)
+
+      String.contains(text(clickText(printing, size, " − ", 1)), "70%")
+      |> Test.equal(true)
+
+      text(mapPress(selected, Cli.Stdin.Key.Key.Enter))
+      |> Test.equal(text(preview))
+
+      text(clickText(preview, size, "Close", 1)) |> Test.equal(text(selected))
+
+      text(mapPress(preview, Cli.Stdin.Key.Key.Escape))
+      |> Test.equal(text(selected))
+
+      String.contains(text(callers), "2 callers") |> Test.equal(true)
+
+      String.contains(text(callers), "Callers and targets") |> Test.equal(true)
+
+      List.all(definition, fun span ->
+        String.startsWith(span.text, Cli.Workspace.backgroundShade))
+      |> Test.equal(true)
+
+      List.head(rows) |> Test.equal(Some(""))
+
+      List.getAt(rows, 1)
+      |> Option.map(fun row -> String.startsWith(row, "Definition"))
+      |> Test.equal(Some(true))
+
+      List.getAt(rows, panel.rows - 2) |> Test.equal(Some("line 20"))
+
+      List.last(rows) |> Test.equal(Some(""))
+
+      shortPanel.top |> Test.equal(shortArea.top + shortArea.rows)
+
+      Cli.Workspace.ProjectMap.definitionHeight(long, short) |> Test.equal(1)
+
+      (Builtin.unwrap(after.diagram.definition)).scroll
+      |> Test.equal(
+        List.length(lines)
+          - Cli.Workspace.ProjectMap.definitionHeight(long, region))
+
+      Cli.Workspace.ProjectMap.scrollDefinition(after, region, -30)
+      |> Test.equal(long)
+
+      text(mapPress(callers, Cli.Stdin.Key.Key.Escape))
+      |> Test.equal(text(preview)) ])

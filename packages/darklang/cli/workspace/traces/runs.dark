@@ -143,6 +143,7 @@ let runsThrough(
 type Replayed =
   { values: List<(Int64 * LanguageTools.RuntimeTypes.Dval)>
     frames: List<Tracing.Store.ViewFrame>
+    frameValues: List<(String * Int64 * LanguageTools.RuntimeTypes.Dval)>
     stop: Option<Tracing.ReplayStop> }
 
 
@@ -153,10 +154,10 @@ let replayOf(state: State, run: Tracing.Trace): Result<Replayed, String> =
     Error(
       $"too large to replay here: `dark traces inspect {Text.shortIdText(run.id)}` has its values")
   | None ->
-    let (values, frames, _frameValues, stop) =
+    let (values, frames, frameValues, stop) =
       Tracing.Store.viewTraceTree(state.accountId, state.branchId, run.id, [])
 
-    Ok(Replayed { values = values, frames = frames, stop = stop })
+    Ok(Replayed { values = values, frames = frames, frameValues = frameValues, stop = stop })
 
 
 /// Build the cache entry for <param key> from the replay, including the call count and first
@@ -469,11 +470,7 @@ let traceCalls(state: State, ref: Reference, live: LiveRun, width: Int64): List<
 
 
 let traceSource(state: State, ref: Reference, width: Int64): List<String> =
-  let page = itemPageFor(state, ref, Dict.empty, max(20, width - 2))
-  let item = BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" }
-  let found = Packages.Query.searchExactMatch(state.branchId, ref.modules, ref.name)
-  itemDefinition(page, item, found)
-  |> List.map(fun line -> line.text)
+  definitionText(state, ref, max(20, width - 2))
   |> List.dropWhile(fun line ->
     String.startsWith(String.trimStart(line), "///") || String.trim(line) == "")
   |> List.map(fun line -> Cli.UI.Colors.dimText("  " + line))

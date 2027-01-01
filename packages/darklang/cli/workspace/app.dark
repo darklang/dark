@@ -7,6 +7,7 @@
 ///   experiment/  Try code in a temporary editor.
 ///   frame/       Lay out panes, draw the workspace and format keyboard hints.
 ///   panel/       Open item pages, manage tabs, follow links and search within a page.
+///   project-map/ Explore dependencies and replay execution traces.
 ///   prompt/      Enter commands, complete names and browse command history.
 ///   review/      Review changes by module or dependency and commit them.
 ///   settings/    Edit configuration, permissions and approvals.
@@ -91,7 +92,7 @@ let component(): Component.Component<State> =
              Some(resumeTickMs)
            else if state.ux == Ux.Tour && state.tour.ai.running then
              Some(aiTickMs)
-           else if state.ux == Ux.Workspace && watchingProcesses(state) then
+           else if state.ux == Ux.Workspace && (watchingProcesses(state) || ProjectMap.isPlaying(state)) then
              Some(1000)
            else if state.ux == Ux.Workspace && state.workspace.pending then
              // Wait for a pause in typing before searching the store.
@@ -122,7 +123,7 @@ let component(): Component.Component<State> =
            else if state.ux == Ux.Workspace then
              match state.workspace.browser with
              | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
-             | _ -> runsTick(searchTick(reviewSyncResults(reviewSyncDraft(state))))
+             | _ -> ProjectMap.tick(runsTick(searchTick(reviewSyncResults(reviewSyncDraft(state)))))
            else
              aiTick(state))
       save = Component.noSave

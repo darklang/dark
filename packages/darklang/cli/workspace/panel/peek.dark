@@ -28,6 +28,13 @@ let refName(ref: Reference): String =
   String.join(List.append(ref.modules, ref.name), ".")
 
 
+/// Build a module reference from its path. An empty path represents the root.
+let moduleRef(modules: List<String>): Reference =
+  match List.splitLast(modules) with
+  | Some((above, name)) -> Reference { modules = above, name = name, kind = "module" }
+  | None -> Reference { modules = [], name = "", kind = "module" }
+
+
 /// Resolve an exact name once. Keep the matched declarations for callers that need the source.
 let itemAtPath(
   branchId: Uuid,

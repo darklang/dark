@@ -1,0 +1,97 @@
+/// Preview a declaration below the canvas without closing any branches.
+module Darklang.Cli.Workspace.ProjectMap
+
+/// Load and highlight the source once when the preview opens.
+let toggleDefinition(state: State, view: View, ref: Reference): View =
+  let d = view.diagram
+  let definition =
+    match d.definition with
+    | Some(_) -> None
+    | None ->
+      let lines = definitionText(state, ref, 96) |> highlightSourceLines
+      Some(Definition { lines = lines, scroll = 0 })
+
+  { view with diagram = { d with definition = definition, drag = None } }
+
+
+let definitionLines(code: Definition, cols: Int64): List<String> =
+  listFlatMap(code.lines, fun line -> wrapRow(cols - 4, line))
+
+
+/// Reserve a row for the title and a blank row at each end of the preview.
+val definitionFrameRows = 3
+
+
+/// Keep at least one row of canvas visible on short terminals.
+let definitionHeight(view: View, region: Cli.UI.Layout.Region): Int64 =
+  match view.diagram.definition with
+  | Some(code) when isCanvas(view) && region.rows >= 9 ->
+    let room = region.rows - headerRows - footerRows(view, region) - definitionFrameRows - 1
+    let limit = max(0, min(region.rows / 3, room))
+    if List.length(code.lines) >= limit then
+      limit
+    else
+      min(limit, List.length(definitionLines(code, region.cols)))
+  | _ -> 0
+
+
+let definitionPanel(view: View, region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  let height = definitionHeight(view, region)
+  let rows = if height > 0 then height + definitionFrameRows else 0
+  let bottom = region.top + region.rows - footerRows(view, region)
+  { region with top = bottom - rows, rows = rows }
+
+
+let scrollDefinition(view: View, region: Cli.UI.Layout.Region, by: Int64): View =
+  match view.diagram.definition with
+  | None -> view
+  | Some(code) ->
+    let height = definitionHeight(view, region)
+    let last = max(0, List.length(definitionLines(code, region.cols)) - height)
+    let scroll = clamp(min(code.scroll, last) + by, 0, last)
+    let next = Some({ code with scroll = scroll })
+    { view with diagram = { view.diagram with definition = next } }
+
+
+val closeDefinition = " × Close "
+
+
+let renderDefinition(
+  view: View,
+  panel: Cli.UI.Layout.Region,
+  relations: Option<Relations>)
+  : List<Cli.UI.Layout.Span> =
+  match view.diagram.definition, currentPoint(view) with
+  | Some(code), Some(p) when panel.rows > 0 ->
+    let lines = definitionLines(code, panel.cols)
+    let count = List.length(lines)
+    let height = panel.rows - definitionFrameRows
+    let first = min(code.scroll, max(0, count - height))
+    let progress =
+      if count > height then
+        let hint = if panel.cols >= 70 then "PgUp/PgDn  " else ""
+        dim(hint + $"{first + 1}–{first + height}/{count}  ")
+      else
+        ""
+
+    let counts =
+      match relations with
+      | Some(r) -> relationCounts(p, r, panel.cols)
+      | None -> ""
+
+    let controls = progress + paintText(violet, closeDefinition)
+    let available = panel.cols - 4 - Cli.Tui.Text.styledWidth(counts + controls)
+    let label = paintText(violet, "Definition") + "  "
+    let prefix = if Cli.Tui.Text.styledWidth(label + p.ref.name) <= available then label else ""
+    let room = max(1, available - Cli.Tui.Text.styledWidth(prefix))
+    let full = refName(p.ref)
+    let name = if String.displayWidth(full) <= room then full else p.ref.name
+    let title = "  " + prefix + Cli.UI.Colors.boldText(Cli.Tui.Text.clipMarked(name, room)) + counts
+    let header = alignEnds(panel.cols - 1, title, controls)
+    let body =
+      List.drop(lines, first)
+      |> List.take(height)
+      |> List.map(fun line -> "  " + line)
+
+    shadedBlock(panel, backgroundShade, [ "", header, ...body, "" ])
+  | _ -> []
