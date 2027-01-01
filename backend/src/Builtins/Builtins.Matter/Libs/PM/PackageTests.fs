@@ -486,7 +486,7 @@ let private executeIsolatedTest
   (workerHash : string)
   (hash : string)
   (seed : int64)
-  : Task<Dval> =
+  : Task<Dval * string> =
   let guest = LibDB.PolicyStore.testState caller.accountID caller
   let access = guest.access |> Permissions.Access.constrainBy vm.activeAccess
   let request : LibDB.TestProcess.Request =
@@ -508,23 +508,25 @@ let private executeIsolatedTest
   let fail message =
     // A broken worker is a failed test, never an expected error from its body.
     let resultType = FQTypeName.fqPackage (PackageRefs.Type.Stdlib.test ())
-    Ok(
-      DEnum(
-        resultType,
-        resultType,
-        [],
-        "Fail",
-        [ DList(ValueType.Known KTString, Items([ DString message ])) ]
+    let outcome =
+      Ok(
+        DEnum(
+          resultType,
+          resultType,
+          [],
+          "Fail",
+          [ DList(ValueType.Known KTString, Items([ DString message ])) ]
+        )
       )
-    )
-    |> reflectOutcome
+      |> reflectOutcome
+    outcome, ""
   outcome
   |> Task.map (fun outcome ->
     match outcome with
     | Error message -> fail message
     | Ok output ->
       match output.exitCode, output.cleanupErrors, output.result with
-      | 0, [], Some(DEnum(_, _, _, "Ok", [ result ])) -> result
+      | 0, [], Some(DEnum(_, _, _, "Ok", [ result ])) -> result, output.stdout
       | _ ->
         fail (
           let assertionMessages =
@@ -874,28 +876,32 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
             "The worker entry point"
             [ "args" ] ]
       returnType =
-        TypeReference.result
-          (TCustomType(
-            NR.ok (
-              FQTypeName.fqPackage (
-                PackageRefs.Type.LanguageTools.RuntimeTypes.dval ()
-              )
-            ),
-            []
-          ))
-          (TCustomType(
-            NR.ok (
-              FQTypeName.fqPackage (
-                PackageRefs.Type.LanguageTools.RuntimeTypes.RuntimeError.error ()
-              )
-            ),
-            []
-          ))
+        TTuple(
+          TypeReference.result
+            (TCustomType(
+              NR.ok (
+                FQTypeName.fqPackage (
+                  PackageRefs.Type.LanguageTools.RuntimeTypes.dval ()
+                )
+              ),
+              []
+            ))
+            (TCustomType(
+              NR.ok (
+                FQTypeName.fqPackage (
+                  PackageRefs.Type.LanguageTools.RuntimeTypes.RuntimeError.error ()
+                )
+              ),
+              []
+            )),
+          TString,
+          []
+        )
       description =
         "Runs a package test with test permissions: in this process when analysis shows "
         + "it needs no effect and the run calls only `Pure` builtins, otherwise in a fresh "
         + "process and store, cleaned up "
-        + "afterwards. Returns the value or runtime error. "
+        + "afterwards. Returns the value or runtime error, alongside stdout. "
         + "The Dark caller decides whether it passed."
       fn =
         (function
@@ -910,27 +916,40 @@ let fns (pmOf : ExecutionState -> PT.PackageManager) : List<BuiltInFn> =
                                       argsSoFar = []
                                       typeArgs = [] }) |] ->
           let (PT.Hash hashStr as hash) = PT2DT.Hash.fromDT hashDval
-          match (pmOf exeState).getTest hash with
-          | None ->
-            reflectOutcome (
-              Error(RuntimeError.VariableNotFound $"package test {hashStr}", [])
-            )
-          | Some test ->
-            // The process reads `vm.activeAccess` before anything waits, so the two runs see
-            // this call's.
-            let inRunner =
-              if runsInProcess exeState test then
-                executeInProcessTest exeState vm branchId test
-              else
-                Task.FromResult None
-            let isolated () =
-              executeIsolatedTest exeState vm runId branchId workerHash hashStr seed
-            task {
-              match! inRunner with
-              | Some outcome -> return outcome
-              | None -> return! isolated ()
-            }
-            |> Pending.ofTask
+          let execution =
+            match (pmOf exeState).getTest hash with
+            | None ->
+              let outcome =
+                reflectOutcome (
+                  Error(RuntimeError.VariableNotFound $"package test {hashStr}", [])
+                )
+              Task.FromResult(outcome, "")
+            | Some test ->
+              // Read `vm.activeAccess` before waiting so either path sees this call's.
+              let inRunner =
+                if runsInProcess exeState test then
+                  executeInProcessTest exeState vm branchId test
+                else
+                  Task.FromResult None
+              task {
+                match! inRunner with
+                // In-process execution cannot print: it stops at impure builtins.
+                | Some outcome -> return outcome, ""
+                | None ->
+                  return!
+                    executeIsolatedTest
+                      exeState
+                      vm
+                      runId
+                      branchId
+                      workerHash
+                      hashStr
+                      seed
+              }
+          execution
+          |> Task.map (fun (outcome, stdout) ->
+            DTuple(outcome, DString(String.normalizeOutside stdout), []))
+          |> Pending.ofTask
         | _ -> incorrectArgs ())
       previewable = Impure
       // Runs a whole test in a child process. As a package read alone the interpreter would

@@ -20,6 +20,12 @@ Most tests return `Stdlib.Test.Result.Pass` or `Fail`. A test using `=> raises`
 passes when the body raises the expected error. If the body returns a value
 instead, the test fails.
 
+When a test also needs to check what its function printed, it can return
+`check |> Test.withStdout("line\n")`. The runner compares the test's complete
+stdout, including order and newlines, as well as the returned assertion.
+Stderr is separate. Apply `withStdout` to the final result, after combining
+assertions with `Test.all` if needed.
+
 Tests use the existing package machinery: `AddTest` records immutable content,
 and `SetName` binds a name to its hash. Tests are serialized, hashed, tracked,
 propagated, searched and synced through the same mechanisms as other package

@@ -113,6 +113,51 @@ let private runWithSeed (seed : int64) (m : string) (name : string) : Task<strin
 let private run = runWithSeed 0L
 
 
+let stdoutExpectations =
+  testTask "a package test can compare its stdout and its returned assertion" {
+    let m = "PackageTestStdout"
+    do! cleanup m
+
+    let! _ =
+      authorIn
+        m
+        """test matching =
+  Stdlib.printLine("first")
+  Stdlib.printErrorLine("stderr")
+  Stdlib.printLine("second")
+  Stdlib.Test.pass() |> Stdlib.Test.withStdout("first\nsecond\n")
+
+test wrongOrder =
+  Stdlib.printLine("second")
+  Stdlib.printLine("first")
+  Stdlib.Test.pass() |> Stdlib.Test.withStdout("first\nsecond\n")
+
+test silent =
+  Stdlib.Test.pass() |> Stdlib.Test.withStdout("")
+
+test failedAssertion =
+  Stdlib.printLine("printed")
+  Stdlib.Test.fail("the value was wrong") |> Stdlib.Test.withStdout("printed\n")
+"""
+
+    let! matching = run m "matching"
+    Expect.equal matching "pass" "stdout is captured in order, without stderr"
+
+    let! wrongOrder = run m "wrongOrder"
+    Expect.stringContains wrongOrder "fail: expected stdout" "order is checked"
+
+    let! silent = run m "silent"
+    Expect.equal silent "pass" "a pure test can expect empty stdout"
+
+    let! failedAssertion = run m "failedAssertion"
+    Expect.equal
+      failedAssertion
+      "fail: the value was wrong"
+      "the value check still runs"
+    do! cleanup m
+  }
+
+
 let outcomes =
   testTask "a test passes, fails, or errors by what its body returns" {
     let m = "PackageTestOutcomes"
@@ -391,5 +436,9 @@ let tests =
   testSequenced (
     testList
       "PackageTests"
-      [ outcomes; unknownHash; isolatedObservations; seededRandom ]
+      [ outcomes
+        stdoutExpectations
+        unknownHash
+        isolatedObservations
+        seededRandom ]
   )
