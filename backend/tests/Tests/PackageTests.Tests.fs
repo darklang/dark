@@ -224,6 +224,116 @@ let unknownHash =
     Expect.equal result "error: VariableNotFound" "missing test"
   }
 
+let isolatedObservations =
+  testTask "package test observations are local, ordered, and never cached" {
+    let m = "PackageTestObservations"
+    do! cleanup m
+    let! _ =
+      authorIn
+        m
+        """let observed(n: Int64): Int64 =
+  Stdlib.printLine(Stdlib.display(n))
+  n
+test counts =
+  let r = Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    let value = Darklang.PackageTestObservations.observed(7)
+    Stdlib.printLine("again")
+    value)
+  r |> Stdlib.Test.equal((7, "7\nagain\n"))
+test startsEmpty =
+  Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () -> ())
+  |> Stdlib.Test.equal(((), ""))
+test callsStayOrdered =
+  let ns = Stdlib.List.range(1, 200)
+  let result = Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    Stdlib.List.map(ns, fun n -> Darklang.PackageTestObservations.observed(n)))
+  let expected = Stdlib.String.join(Stdlib.List.map(ns, fun n -> Stdlib.display(n)), "\n")
+  result |> Stdlib.Test.equal((ns, expected + "\n"))
+test sharesWithChildren =
+  let (_, output) = Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    Stdlib.Exec.parallelMap(Stdlib.List.range(1, 8), fun _ ->
+      Stdlib.List.iter(Stdlib.List.range(1, 200), fun _ -> Stdlib.printLine("child"))))
+  output |> Stdlib.Test.equal(Stdlib.String.repeat("child\n", 1600))
+test stopsAfterError =
+  Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    Stdlib.printLine("before the error")
+    1 / 0)
+  => raises "Cannot divide by 0"
+test failsAfterObservation =
+  let _ = Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    Stdlib.printLine("before the assertion"))
+  Stdlib.Test.fail("deliberate")
+"""
+    let! counts = run m "counts"
+    Expect.equal
+      counts
+      "pass"
+      "helper output and returned values both reach the assertion"
+    let! failed = run m "failsAfterObservation"
+    Expect.equal failed "fail: deliberate" "a failed test still finishes normally"
+    let! stopped = run m "stopsAfterError"
+    Expect.equal stopped "pass" "a runtime error after an observation is handled"
+    let! ordered = run m "callsStayOrdered"
+    Expect.equal ordered "pass" "observable callbacks stay in evaluation order"
+    let! children = run m "sharesWithChildren"
+    Expect.equal
+      children
+      "pass"
+      "explicit children share their test's output capture"
+
+    // Execute several tests inside one caller state, so creating a new caller
+    // for every test cannot mask output leaking between test executions.
+    let countHash =
+      liveBoundHash { owner = "Darklang"; modules = [ m ]; name = "counts" }
+    let emptyHash =
+      liveBoundHash { owner = "Darklang"; modules = [ m ]; name = "startsEmpty" }
+    let errorHash =
+      liveBoundHash { owner = "Darklang"; modules = [ m ]; name = "stopsAfterError" }
+    let failHash =
+      liveBoundHash
+        { owner = "Darklang"; modules = [ m ]; name = "failsAfterObservation" }
+    let execute h =
+      "Darklang.LanguageTools.PackageManager.Test.execute(Darklang.SCM.Branch.mainBranchId, 0, "
+      + $"Darklang.LanguageTools.ProgramTypes.Hash.Hash(\"{h}\"))"
+    let check h = $"({execute h}) |> Stdlib.Test.equal(Ok(Stdlib.Test.pass()))"
+    let countHash = Option.get countHash
+    let emptyHash = Option.get emptyHash
+    let errorHash = Option.get errorHash
+    let failHash = Option.get failHash
+    let failCheck =
+      $"({execute failHash}) |> Stdlib.Test.equal(Ok(Stdlib.Test.fail(\"deliberate\")))"
+    let code =
+      $"Stdlib.Test.all([{check countHash}, {check emptyHash}, {check errorHash}, {check emptyHash}, {failCheck}, {check emptyHash}, {check countHash}])"
+    let! repeated = evalAsCli code
+    match repeated with
+    | Ok(RT.DEnum(_, _, _, "Pass", [])) -> ()
+    | other -> failtest $"test output leaked in a shared caller: {other}"
+
+    // one state for all eight: `withState` points the process-wide policy directory at
+    // a temp dir and deletes it after, so eight of them deleted each other's files mid-write
+    let! concurrentResults =
+      Tests.CliTestHarness.withState (fun target ->
+        [| for _ in 1..8 ->
+             Task.Run<string>(fun () -> runHashOn (evalOn target) 0L countHash) |]
+        |> Task.WhenAll)
+    for result in concurrentResults do
+      Expect.equal result "pass" "concurrent executions have separate captures"
+
+    let! safe =
+      evalDarkExpr (
+        "Darklang.LanguageTools.PackageManager.Test.cacheSafety(["
+        + $"Darklang.LanguageTools.ProgramTypes.Hash.Hash(\"{countHash}\"), "
+        + $"Darklang.LanguageTools.ProgramTypes.Hash.Hash(\"{emptyHash}\")])"
+      )
+    match safe with
+    | Ok(RT.DList(_,
+                  RT.Items([ RT.DEnum(_, _, _, "Never", [])
+                             RT.DEnum(_, _, _, "Never", []) ]))) -> ()
+    | other -> failtest $"output-capture calls must not reuse cached passes: {other}"
+    do! cleanup m
+  }
+
+
 let seededRandom =
   testTask "a test's random values come from the run's seed, and host ids do not" {
     let m = "PackageTestSeeds"
@@ -278,4 +388,8 @@ test hostIds =
 // Authoring and WIP refresh mutate the shared package store, so these must not
 // race other store-mutating backend tests.
 let tests =
-  testSequenced (testList "PackageTests" [ outcomes; unknownHash; seededRandom ])
+  testSequenced (
+    testList
+      "PackageTests"
+      [ outcomes; unknownHash; isolatedObservations; seededRandom ]
+  )

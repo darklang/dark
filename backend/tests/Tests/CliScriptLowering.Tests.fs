@@ -333,7 +333,7 @@ let private scriptValueExecution =
         "submodule values"
         "module Local =\n  val n = 1 + 2\nLocal.n + 1"
         (RT.DInt64 4L)
-      testTask "a failed initializer stops later effects" {
+      testTask "an unused initializer's failure stops later effects" {
         let code = "val bad = 1 / 0\nStdlib.printLine(\"later\")"
         use capture = new OutputCapture()
         let state = { executionStateFor pmPT false with output = capture.Output }

@@ -72,8 +72,9 @@ The worker is the separate process running the test. It loads the saved version
 by hash. F# converts the body into instructions and runs them through the normal
 Dark interpreter.
 
-For callback counts and other observable effects, run the program through the
-CLI and compare its output with the expected lines.
+For callback counts and other observable effects, use ordinary output from the
+callback. `Darklang.Cli.Output.capture` calls the function in the same process
+and returns its value and printed output for the assertions.
 
 The worker runs the test; Dark decides whether it passed. For an ordinary test,
 it checks for `Pass` or `Fail`. For `=> raises`, it checks that the expected

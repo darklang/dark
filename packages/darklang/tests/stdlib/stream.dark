@@ -233,6 +233,20 @@ test blobsRoundTripThroughStream =
   Stdlib.List.length(result) |> Stdlib.Test.equal(2)
 
 
+// A source that never ends is pulled only as many times as take asks for.
+test takeOverUnboundedSourcePullsOnlyN =
+  let (taken, output) = Cli.Output.capture(Cli.Output.Echo.Hidden, fun () ->
+    let source = Stdlib.Stream.unfold(0, fun n ->
+      Stdlib.printLine(Stdlib.display(n))
+      Some((n + 1, n + 1)))
+
+    Stdlib.Stream.toList(Stdlib.Stream.take(source, 3)))
+
+  Stdlib.Test.all(
+    [ taken |> Stdlib.Test.equal([ 1, 2, 3 ])
+      output |> Stdlib.Test.equal("0\n1\n2\n") ])
+
+
 // filter, map and take over an unbounded unfold terminate: the pipeline is pull-driven
 test composedTransformsOverUnboundedSourceAreLazy =
   let naturals = Stdlib.Stream.unfold(0, fun n -> Some((n + 1, n + 1)))
@@ -240,3 +254,24 @@ test composedTransformsOverUnboundedSourceAreLazy =
   let doubled = Stdlib.Stream.map(evens, fun n -> n * 2)
   Stdlib.Stream.toList(Stdlib.Stream.take(doubled, 3))
   |> Stdlib.Test.equal([ 4, 8, 12 ])
+
+
+// Closing a transform releases its source once.
+test closeReachesThroughTransformsToRelease =
+  let (_, output) = Cli.Output.capture(Cli.Output.Echo.Hidden, fun () ->
+    let source =
+      Stdlib.Stream.unfoldWithRelease(0, (fun n -> Some((n, n + 1))), fun _ ->
+        Stdlib.printLine("released"))
+
+    let piped =
+      Stdlib.Stream.concat(
+        [ Stdlib.Stream.take(
+            Stdlib.Stream.map(
+              Stdlib.Stream.filter(source, fun n -> n > 1),
+              fun n -> n),
+            2) ])
+
+    let _ = Stdlib.Stream.toList(piped)
+    Stdlib.Stream.close(piped))
+
+  output |> Stdlib.Test.equal("released\n")

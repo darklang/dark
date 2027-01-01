@@ -17,6 +17,17 @@ let readConfig(key: String): Option.Option<String> =
   LanguageTools.LocalStore.configGet(key)
 
 
+test snapshotScopeKeepsOutputCapture =
+  let branch = SCM.PackageOps.currentBranch()
+  let (_, output) = Output.capture(Output.Echo.Hidden, fun () ->
+    Stdlib.printLine("before snapshot")
+    LanguageTools.PackageManager.Test.withStoreSnapshot(branch, 0, fun _ ->
+      Cli.Posix.sleep(25.0)
+      Stdlib.printLine("inside snapshot")))
+
+  output |> Test.equal("before snapshot\ninside snapshot\n")
+
+
 test nestedWorkerSeesCallingTestWrites =
   let key = "test.nested-worker-starting-store"
   let _ = LanguageTools.LocalStore.configSet(key, "written by this test")
