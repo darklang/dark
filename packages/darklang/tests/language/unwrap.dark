@@ -155,26 +155,31 @@ test chained =
       chain(Error("missing")) |> Test.equal(Error("missing")) ])
 
 
-// Evaluate the operand once. An error skips later effects without undoing earlier ones.
+// Evaluate the operand once and preserve effects that occurred before an early return.
 module EvaluationCounts =
-  let counted(
+  let operand(
     value: Result.Result<Int64, String>)
     : Result.Result<Int64, String> =
-    let number = (Test.incrementCounter(value))?
-    let _ = Test.incrementCounter()
+    Stdlib.printLine("operand")
+    value
+
+
+  let checked(
+    value: Result.Result<Int64, String>)
+    : Result.Result<Int64, String> =
+    let number = (operand(value))?
+    Stdlib.printLine("continuation")
     Ok(number)
 
 
   test okRunsBothEffects =
-    (let outcome = counted(Ok(7))
-     (outcome, Test.counterValue()))
-    |> Test.equal((Ok(7), 2))
+    Cli.Output.capture(Cli.Output.Echo.Hidden, fun () -> checked(Ok(7)))
+    |> Test.equal((Ok(7), "operand\ncontinuation\n"))
 
 
   test errorSkipsLaterEffect =
-    (let outcome = counted(Error("stop"))
-     (outcome, Test.counterValue()))
-    |> Test.equal((Error("stop"), 1))
+    Cli.Output.capture(Cli.Output.Echo.Hidden, fun () -> checked(Error("stop")))
+    |> Test.equal((Error("stop"), "operand\n"))
 
 
 // Error skips the rest of the body, so bomb () never runs.

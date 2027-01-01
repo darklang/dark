@@ -228,57 +228,61 @@ let isolatedObservations =
   testTask "package test observations are local, ordered, and never cached" {
     let m = "PackageTestObservations"
     do! cleanup m
-    let! authored =
+    let! _ =
       authorIn
         m
-        """let observed(n: Int64): Int64 = Stdlib.Test.incrementCounter(n)
+        """let observed(n: Int64): Int64 =
+  Stdlib.printLine(Stdlib.display(n))
+  n
 test counts =
-  let value = Darklang.PackageTestObservations.observed(7)
-  let _ = Stdlib.Test.incrementCounter("another type")
-  (value, Stdlib.Test.counterValue()) |> Stdlib.Test.equal((7, 2))
+  let r = Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    let value = Darklang.PackageTestObservations.observed(7)
+    Stdlib.printLine("again")
+    value)
+  r |> Stdlib.Test.equal((7, "7\nagain\n"))
 test startsEmpty =
-  Stdlib.Test.counterValue() |> Stdlib.Test.equal(0)
+  Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () -> ())
+  |> Stdlib.Test.equal(((), ""))
 test callsStayOrdered =
-  Stdlib.List.map(Stdlib.List.range(1, 200), fun _ ->
-    let _ = Stdlib.Test.incrementCounter()
-    Stdlib.display(Stdlib.Test.counterValue()))
-  |> Stdlib.Test.equal(Stdlib.List.map(Stdlib.List.range(1, 200), fun n -> Stdlib.display(n)))
+  let ns = Stdlib.List.range(1, 200)
+  let result = Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    Stdlib.List.map(ns, fun n -> Darklang.PackageTestObservations.observed(n)))
+  let expected = Stdlib.String.join(Stdlib.List.map(ns, fun n -> Stdlib.display(n)), "\n")
+  result |> Stdlib.Test.equal((ns, expected + "\n"))
 test sharesWithChildren =
-  let _ = Stdlib.Exec.parallelMap(Stdlib.List.range(1, 8), fun _ ->
-    Stdlib.List.iter(Stdlib.List.range(1, 200), fun _ -> Stdlib.Test.incrementCounter()))
-  Stdlib.Test.counterValue() |> Stdlib.Test.equal(1600)
+  let (_, output) = Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    Stdlib.Exec.parallelMap(Stdlib.List.range(1, 8), fun _ ->
+      Stdlib.List.iter(Stdlib.List.range(1, 200), fun _ -> Stdlib.printLine("child"))))
+  output |> Stdlib.Test.equal(Stdlib.String.repeat("child\n", 1600))
 test stopsAfterError =
-  let _ = Stdlib.Test.incrementCounter()
-  (1 / 0)
+  Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    Stdlib.printLine("before the error")
+    1 / 0)
   => raises "Cannot divide by 0"
 test failsAfterObservation =
-  let _ = Stdlib.Test.incrementCounter()
+  let _ = Darklang.Cli.Output.capture(Darklang.Cli.Output.Echo.Hidden, fun () ->
+    Stdlib.printLine("before the assertion"))
   Stdlib.Test.fail("deliberate")
 """
-    for op in authored do
-      match op with
-      | PT.PackageOp.AddTest _ -> ()
-      | _ -> ()
-
     let! counts = run m "counts"
     Expect.equal
       counts
       "pass"
-      "helper calls share the counter and values pass through"
+      "helper output and returned values both reach the assertion"
     let! failed = run m "failsAfterObservation"
     Expect.equal failed "fail: deliberate" "a failed test still finishes normally"
     let! stopped = run m "stopsAfterError"
     Expect.equal stopped "pass" "a runtime error after an observation is handled"
     let! ordered = run m "callsStayOrdered"
-    Expect.equal ordered "pass" "observations prevent automatic parallel spreading"
+    Expect.equal ordered "pass" "observable callbacks stay in evaluation order"
     let! children = run m "sharesWithChildren"
     Expect.equal
       children
       "pass"
-      "explicit children share their test's atomic counter"
+      "explicit children share their test's output capture"
 
     // Execute several tests inside one caller state, so creating a new caller
-    // for every test cannot mask leaking counters between test executions.
+    // for every test cannot mask output leaking between test executions.
     let countHash =
       liveBoundHash { owner = "Darklang"; modules = [ m ]; name = "counts" }
     let emptyHash =
@@ -303,7 +307,7 @@ test failsAfterObservation =
     let! repeated = evalAsCli code
     match repeated with
     | Ok(RT.DEnum(_, _, _, "Pass", [])) -> ()
-    | other -> failtest $"test counters leaked in a shared caller: {other}"
+    | other -> failtest $"test output leaked in a shared caller: {other}"
 
     // one state for all eight: `withState` points the process-wide policy directory at
     // a temp dir and deletes it after, so eight of them deleted each other's files mid-write
@@ -313,18 +317,7 @@ test failsAfterObservation =
              Task.Run<string>(fun () -> runHashOn (evalOn target) 0L countHash) |]
         |> Task.WhenAll)
     for result in concurrentResults do
-      Expect.equal result "pass" "concurrent executions have separate counters"
-
-    for name in [ "incrementCounter()"; "counterValue()" ] do
-      let! outside = evalDarkExpr $"Stdlib.Test.{name}"
-      match outside with
-      | Error(RT.RuntimeError.UncaughtException(message, _), _) ->
-        Expect.stringContains
-          message
-          "requires a running package test"
-          "test-only capability"
-      | other ->
-        failtest $"expected an observation to be refused outside a test: {other}"
+      Expect.equal result "pass" "concurrent executions have separate captures"
 
     let! safe =
       evalDarkExpr (
@@ -336,8 +329,7 @@ test failsAfterObservation =
     | Ok(RT.DList(_,
                   RT.Items([ RT.DEnum(_, _, _, "Never", [])
                              RT.DEnum(_, _, _, "Never", []) ]))) -> ()
-    | other ->
-      failtest $"test-local observation calls must not reuse cached passes: {other}"
+    | other -> failtest $"output-capture calls must not reuse cached passes: {other}"
     do! cleanup m
   }
 

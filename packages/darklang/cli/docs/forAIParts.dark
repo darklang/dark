@@ -227,11 +227,9 @@ workers start from their calling test's current store. Use
 `Test.Process.run` only when a test needs custom process options or must
 inspect a child's output, result, or exit status.
 
-To count evaluations or callbacks, use `Test.incrementCounter(value)`
-(returns the value unchanged) and `Test.counterValue()`. The counter is
-in memory and starts at zero for each test execution, including reruns.
-These helpers work only in package tests, need no host permissions, and make
-the test rerun rather than reuse a cached pass.
+To check callback calls or their order, have the callback print a line.
+Use `Darklang.Cli.Output.capture` to call the function directly and assert
+its returned value and printed output.
 """
 
 
