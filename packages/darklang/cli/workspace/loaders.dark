@@ -232,17 +232,11 @@ let sourceDiffFor(branchId: Uuid, fqn: String, kind: String): List<Diff.DiffLine
 val referenceCap = 12
 
 
-type ItemMatch =
-  (LanguageTools.ProgramTypes.Hash *
-   LanguageTools.ProgramTypes.ItemLocation *
-   LanguageTools.ProgramTypes.ItemKind)
-
-
 /// The item of <param kind> a lookup found, with its kind as the store names it.
 let pickedItem(
   kind: String,
   results: LanguageTools.ProgramTypes.Search.SearchResults)
-  : Option<ItemMatch> =
+  : Option<Deps.ItemMatch> =
   if kind == "fn" then
     results.fns
     |> List.head
@@ -280,7 +274,7 @@ let itemDependents(
   branchId: Uuid,
   kind: String,
   results: LanguageTools.ProgramTypes.Search.SearchResults)
-  : List<ItemMatch> =
+  : List<Deps.ItemMatch> =
   match pickedItem(kind, results) with
   | Some((_hash, loc, itemKind)) -> SCM.Deps.dependentsFor(branchId, [ (loc, itemKind) ])
   | None -> []
@@ -293,7 +287,7 @@ let referencesFrom(
   expanded: Option<List<String>>,
   kind: String,
   results: LanguageTools.ProgramTypes.Search.SearchResults,
-  dependents: List<ItemMatch>)
+  dependents: List<Deps.ItemMatch>)
   : List<PanelLine> =
   match pickedItem(kind, results) with
   | None -> panelLines([ "(not found)" ])
@@ -378,28 +372,16 @@ let referencesFrom(
         section("used by", callers, "nothing yet") ])
 
 
-/// Re-read the SCM picture when anything that could have moved it did.
-///
-/// A WIDER rule than `refreshBadges` uses, and deliberately so. The badges depend on where you are; the SCM
-/// status depends on what you've DONE. Editing, committing, discarding and settling a conflict all change it
-/// without moving the branch, the location or the item list, so the badges' comparison would carry a stale
-/// answer forward. The extra input is the draft's op count, which is one indexed count and is the cheapest
-/// question the op log can answer.
-///
-/// The op count is not enough on its own: an ACK writes no op, and a pull can land nothing but committed
-/// ops, so on those paths the comparison would carry a stale "N need you" over work you have just
-/// answered. `forceScmRefresh` covers them, and it is a separate function rather than a flag so a caller
-/// has to mean it.
+/// Refresh the workspace status when the branch or the number of draft operations changes.
 let refreshScmStatus(previous: State, next: State): State =
   let unchanged =
-    next.scmStatus.loaded
-    && previous.branchId == next.branchId
+    previous.branchId == next.branchId
     && SCM.PackageOps.draftOpCountFor(next.branchId) == next.scmStatus.ops
 
   if unchanged then
     next
   else
-    let fresh = forceScmRefresh(next)
+    let fresh = refreshDraftStatus(next)
     // Another terminal can commit or discard the draft without triggering an edit event.
     let tree = next.workspace.tree
     let cached = tree.shown || Bool.not(List.isEmpty(tree.rows))
@@ -409,8 +391,8 @@ let refreshScmStatus(previous: State, next: State): State =
       fresh
 
 
-/// Re-read the SCM picture whatever the counts say. For the actions that change it without moving an op
-/// count: an ack, and any command run in a frame (a pull lands other people's commits).
+/// Acknowledging a warning can change the status without adding a draft operation.
+/// In that case, read the status again even if the count hasn't changed.
 let forceScmRefresh(state: State): State =
   { state with scmStatus = readScmStatus(state.branchId) }
 

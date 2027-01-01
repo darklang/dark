@@ -183,17 +183,21 @@ let usersOf(branchId: Uuid, name: String, kind: String): (List<String> * List<St
   match locatedKind(name, kind) with
   | None -> ([], [])
   | Some(target) ->
-    let shown(found: List<Deps.Item>, tests: Bool): List<String> =
-      found
-      |> List.filter(fun((_, k)) -> k == LanguageTools.ProgramTypes.ItemKind.Test == tests)
-      |> List.map(fun((loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
+    let direct =
+      SCM.Deps.dependentsFor(branchId, [ target ])
+      |> List.filterMap(fun((_, loc, k)) ->
+        if k == LanguageTools.ProgramTypes.ItemKind.Test then
+          None
+        else
+          Some(Deps.fqnOf(loc)))
       |> List.unique
 
-    let direct =
-      SCM.Deps.dependentsFor(branchId, [ target ]) |> List.map(fun((_, loc, k)) -> (loc, k))
+    let reached =
+      Packages.Test.dependentTests(branchId, [ target ])
+      |> Result.withDefault([])
+      |> List.map(fun((loc, _)) -> Deps.fqnOf(loc))
 
-    let reached = Deps.getTransitiveDependentsOn(branchId, [ target ]) |> Result.withDefault([])
-    (shown(direct, false), shown(reached, true))
+    (direct, reached)
 
 
 /// What <param e> uses, tests and Dark's own code left out; the source is read once a callee is
@@ -388,45 +392,6 @@ let riskOf(item: Item, signature: Signature): (String * List<String>) =
     ("medium", medium)
   else
     ("low", [])
-
-
-/// Run <param tests> the way `test run` does, reusing cached passes, and say how each went.
-let runTests(
-  branchId: Uuid,
-  tests:
-    List<
-      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
-  : List<Packages.Test.TestJson> =
-  match tests with
-  | [] -> []
-  | _ ->
-    let defaults = Packages.Test.defaultRunOptions()
-    let options = { defaults with json = true, brief = true }
-    let cacheSafe =
-      LanguageTools.PackageManager.Test.cacheSafety(List.map(tests, fun item -> item.entity.hash))
-
-    let counts =
-      LanguageTools.PackageManager.Test.withStoreSnapshot(
-        branchId,
-        Packages.Test.freshSeed(),
-        fun run ->
-          Packages.Test.runSelected(
-            run,
-            branchId,
-            options,
-            Packages.Test.cacheContext(branchId),
-            List.zipShortest(tests, cacheSafe),
-            [],
-            Packages.Test.Counts
-              { passed = 0
-                failed = 0
-                cached = 0
-                ran = 0
-                isolated = 0
-                timings = []
-                results = [] }))
-
-    counts.results |> List.sortBy(fun t -> t.name)
 
 
 /// The draft's bindings as diff entries against what each name had before the draft.
@@ -626,7 +591,8 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
     else
       selected
 
-  let ran = runTests(branchId, testItems)
+  let run = Packages.Test.runAndCollect(branchId, testItems, Packages.Test.CachePolicy.ReusePasses)
+  let ran = List.sortBy(run.results, fun t -> t.name)
   // A grouped test's displayed name differs from its path. Table rows share the test hash.
   let resultsByPath =
     testItems
@@ -641,8 +607,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
           ran
 
       let rs =
-        verified
-        |> List.filter(fun r -> r.name == name || String.startsWith(r.name, name + " › "))
+        Packages.Test.casesFor(verified, name)
         |> List.map(fun r ->
           TestResult
             { name = r.name

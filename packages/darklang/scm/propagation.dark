@@ -18,12 +18,27 @@ let hashOn(
   | Secret -> LanguageTools.PackageManager.Secret.find(branchId, loc)
 
 
-/// Repoint every caller of one of <param previousHashes> at <param currentHash>, on <param branchId>,
-/// and say which names moved. The cascade behind every edit, and the one place the builtin is named.
-///
-/// Lives here rather than in the CLI because a RESOLUTION needs it too: overriding a conflict rebinds
-/// a name, and a rebind that does not repoint its callers leaves the name saying one thing and
-/// everything that calls it doing another.
+/// Choose whether to inspect a change, apply an approved plan or update callers immediately.
+type Mode =
+  | Preview
+  | ApplyPreview(List<LanguageTools.ProgramTypes.PropagateRepoint>)
+  | Propagate
+
+
+/// Preview leaves the draft untouched. ApplyPreview checks the exact caller versions
+/// under the store's write lock before updating the draft.
+let propagate(
+  branchId: Uuid,
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  itemKind: LanguageTools.ProgramTypes.ItemKind,
+  previousHashes: List<LanguageTools.ProgramTypes.Hash>,
+  currentHash: LanguageTools.ProgramTypes.Hash,
+  mode: Mode)
+  : Result<List<LanguageTools.ProgramTypes.PropagateRepoint>, String> =
+  Builtin.pmPropagate(branchId, location, itemKind, previousHashes, currentHash, mode)
+
+
+/// Update callers after an edit or a conflict resolution and return the versions that moved.
 let repointDependents(
   branchId: Uuid,
   location: LanguageTools.ProgramTypes.ItemLocation,
@@ -31,8 +46,7 @@ let repointDependents(
   previousHashes: List<LanguageTools.ProgramTypes.Hash>,
   currentHash: LanguageTools.ProgramTypes.Hash)
   : Result<List<LanguageTools.ProgramTypes.PropagateRepoint>, String> =
-  // The builtin also reasserts any repointed binding that replaying an existing op left where it was.
-  Builtin.pmPropagate(branchId, location, itemKind, previousHashes, currentHash)
+  propagate(branchId, location, itemKind, previousHashes, currentHash, Mode.Propagate)
 
 
 let modulesOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =

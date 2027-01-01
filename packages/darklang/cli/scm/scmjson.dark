@@ -239,23 +239,14 @@ let changeKind(
   // a name saved more than once in the draft but never committed is still new
   match existed, previous with
   | false, _ -> "new"
-  | true, [] -> "updated"
-  | true, [prev, ...] ->
-    if b.itemType != "fn" then
-      "updated"
-    else
-      let oldFn = LanguageTools.PackageManager.Function.get(prev)
-
-      let newFn =
-        LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(b.hash))
-
-      match oldFn, newFn with
-      | Some(o), Some(n) ->
-        if Packages.Propagate.fnSignatureEqual(branchId, o, n) then
-          "updated"
-        else
-          "signature-changed"
-      | _ -> "updated"
+  | true, [prev, ...]
+    when b.itemType == "fn"
+         && Packages.Propagate.fnSignatureChanged(
+           branchId,
+           prev,
+           LanguageTools.ProgramTypes.Hash.Hash(b.hash)) ->
+    "signature-changed"
+  | _ -> "updated"
 
 
 let changedItem(

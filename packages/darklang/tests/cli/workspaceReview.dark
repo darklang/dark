@@ -27,6 +27,7 @@ let reviewEditOf(
       diffText = "+1"
       usedBy = []
       tests = tests
+      dedicatedTests = tests
       folded = []
       results = [] }
 
@@ -469,7 +470,7 @@ test reviewFooterFitsAndKeepsEsc =
 
       String.contains(wide, "looks good") |> Test.equal(true)
 
-      String.contains(wide, "t run its tests") |> Test.equal(true)
+      String.contains(wide, "t run dedicated") |> Test.equal(true)
 
       String.endsWith(footer, "? keys · esc leave") |> Test.equal(true)
 
@@ -703,6 +704,10 @@ test reviewWarningsAcrossViews =
           Test.expect(
             String.contains(workspace, "old assertion"),
             "removed source")
+        else if kind == "fn" then
+          Test.expect(
+            String.contains(workspace, "1 case passed"),
+            "the affected test summary shows the pass")
         else
           Test.expect(
             String.contains(workspace, "✓"),

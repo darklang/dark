@@ -1,57 +1,28 @@
-/// The workspace's ONE reading of SCM state, held in `State` and refreshed on transitions.
-///
-/// Part of `Darklang.Cli.Workspace`.
+/// Cache the branch and draft status so the workspace can redraw without reading them again.
 module Darklang.Cli.Workspace
 
-// One read, on transition, cached in `State`. That's the same treatment (and the same reason) the tree's
-// wip/deprecated badges get -- the renderer runs on every keypress and has to stay a pure function of
-// state for frame diffing to be sound, so a DB read cannot live inside it.
-//
-// The counts come from `SCM.Draft`, which is also what `dark status` and `dark commit` read. That's the
-// point: one owner, many mentions. If the workspace and the CLI disagree about your draft, it is because
-// something stopped going through here.
-
-/// What every the workspace surface needs to know about SCM, read once.
+/// Branch and draft information shown in the workspace.
 type ScmStatus =
-  { /// The NAME, never the uuid. Every surface here is something a person reads.
-    branchName: String
+  { branchName: String
 
-    /// Names in the draft, fully qualified -- the Matter tree's badge set.
-    wipNames: List<String>
-
-    /// The three-way split. `changed` counts both halves, because both are in the draft and both get
-    /// committed, but a bare total is nearly useless: "3 changed" after you edited one thing is either fine or
-    /// a disaster, and the number can't say which.
+    /// Number of changed bindings, including automatic updates.
     changed: Int64
 
-    authored: Int64
+    outdatedReferences: Int64
 
-    followed: Int64
+    draftConstraints: List<SCM.Constraints.Finding>
 
-    /// References a pin is holding on an older version. On screen because it's the thing people forget they
-    /// asked for.
-    /// Conflicts plus standing findings: everything waiting on a person.
-    needsYou: Int64
+    blockedChecks: List<String>
+
+    callerErrors: List<(String * String)>
 
     conflicts: List<SCM.Conflicts.Conflict>
 
     /// Declared secrets with no value on this machine: what a run that uses them will stop on.
     unsetSecrets: List<String>
 
-    commits: Int64
-
-    lastCommit: String
-
-    /// The draft's op count. Carried so `refreshScmStatus` has a cheap thing to compare against: it's one
-    /// indexed count, and it moves whenever anything in here could have.
-    ops: Int64
-
-    /// Has this ever been read, as opposed to being the placeholder a fresh state starts with?
-    ///
-    /// Needed because the placeholder's `ops` is 0, which is ALSO the honest answer on a clean tree -- so
-    /// without this the comparison says "nothing changed" on the very first frame and the workspace opens
-    /// showing zeroes for everything.
-    loaded: Bool }
+    /// A quick way to detect draft edits between refreshes.
+    ops: Int64 }
 
 
 /// Read the whole SCM picture for <param branchId>.
@@ -61,23 +32,20 @@ let readScmStatus(branchId: Uuid): ScmStatus =
 
 /// `readScmStatus` over a draft already read.
 let scmStatusFrom(branchId: Uuid, p: SCM.Draft.Picture): ScmStatus =
-  // This branch's commits, not the store's: the row says "N commits on this branch", and a store-wide
-  // count is the same number everywhere and right only on main.
-  let recent = SCM.PackageOps.commitsOnBranch(branchId, 1000)
-  let followed = SCM.Draft.followedCount(p)
+  // A caller becomes a manual edit as soon as you try to fix it. Check the saved version too.
+  let sources = List.map(p.bindings, SCM.PackageOps.sourceOfBinding)
+  let outdated =
+    p.draftConstraints
+    |> List.filter(fun f -> f.kind == SCM.Constraints.Kind.StaleUsage)
+    |> List.length
+
   ScmStatus
     { branchName = SCM.PackageOps.branchName(branchId)
-      wipNames = p.bindings |> List.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
       changed = List.length(p.bindings)
-      authored = List.length(p.bindings) - followed
-      followed = followed
-      needsYou = SCM.Draft.needsYouCount(p)
+      outdatedReferences = outdated
+      draftConstraints = p.draftConstraints
+      blockedChecks = p.blockedChecks
+      callerErrors = Packages.Propagate.brokenCallers(branchId, sources)
       conflicts = p.conflicts
       unsetSecrets = Secrets.unset(branchId)
-      commits = List.length(recent)
-      lastCommit =
-        match List.head(recent) with
-        | Some(c) -> c.message
-        | None -> ""
-      ops = p.ops
-      loaded = true }
+      ops = p.ops }

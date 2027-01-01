@@ -32,20 +32,37 @@ let commitRow(c: SCM.Commits.Commit): BodyItem =
 
 /// Keep row identities separate from their labels. Filtering or refreshing the list must
 /// never change which commit, conflict or process a preview refers to.
-let browserRows(branchId: Uuid, section: BrowserSection): (List<BodyItem> * String) =
+let browserRows(state: State, section: BrowserSection): (List<BodyItem> * String) =
+  let branchId = state.branchId
   let row(id: String, label: String, kind: String): BodyItem =
     BodyItem { name = id, desc = label, kind = kind, isModule = false }
 
+  let conflicts(items: List<SCM.Conflicts.Conflict>): List<BodyItem> =
+    List.map(items, fun c ->
+      let name = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
+      row(c.id, (if c.part == "" then name else name + "  " + c.part), "conflict"))
+
   match section with
   | History -> (commitsShown(SCM.Commits.recent(60), 30) |> List.map(commitRow), "")
-  | Conflicts ->
-    let conflicts =
-      SCM.Conflicts.pending(branchId)
-      |> List.map(fun c ->
-        let name = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
-        row(c.id, (if c.part == "" then name else name + "  " + c.part), "conflict"))
+  | Conflicts -> (conflicts(SCM.Conflicts.pending(branchId)), "")
+  | DraftWarnings ->
+    let status = state.scmStatus
+    let blocked =
+      List.map(status.blockedChecks, fun why -> row(why, "Reference check failed", "blocked"))
 
-    (conflicts, "")
+    let errors = List.map(status.callerErrors, fun((name, why)) -> row(name, why, "type-error"))
+    let findings =
+      status.draftConstraints
+      |> List.map(fun f ->
+        let kind = if f.kind == SCM.Constraints.Kind.StaleUsage then "outdated" else "constraint"
+        let name = SCM.Constraints.fqnOf(f.usage)
+        let several =
+          List.any(status.draftConstraints, fun other -> other.usage == f.usage && other.id != f.id)
+
+        let label = if several then name + " → " + SCM.Constraints.fqnOf(f.dependency) else name
+        row(f.id, label, kind))
+
+    (List.flatten([ blocked, conflicts(status.conflicts), errors, findings ]), "")
   | Documentation -> (loadDocBodyItems(branchId), "")
   | Builtins -> (loadBuiltinItems(), "")
   | Traces ->
@@ -64,6 +81,7 @@ let browserTitle(section: BrowserSection): String =
   match section with
   | History -> "History · all branches"
   | Conflicts -> "Conflicts"
+  | DraftWarnings -> "Draft warnings"
   | Documentation -> "Documentation"
   | Builtins -> "Builtins"
   | Processes -> "Processes · running and waiting"
@@ -101,6 +119,8 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
   | None ->
     if Bool.not(List.isEmpty(page.rows)) then
       [ "No matches" ]
+    else if page.section == BrowserSection.DraftWarnings then
+      [ "", "No draft warnings" ]
     else if page.section == BrowserSection.Conflicts then
       [ "No pending conflicts" ]
     else
@@ -120,13 +140,26 @@ let browserDetail(state: State, page: BrowserPage): List<String> =
         List.prepend(processDetailLines(state.branchId, item), browserLabel(item))
     // See `browserDetailed` for how to render a `CommitView`.
     | History -> []
-    | Conflicts -> outputOf(state, "conflicts", [ "show", item.name ])
+    | DraftWarnings when item.kind == "blocked" ->
+      [ "", Cli.UI.Colors.warning(item.desc), "", item.name, "", "Press R to retry." ]
+    | DraftWarnings when item.kind == "type-error" ->
+      [ ""
+        Cli.UI.Colors.boldText(item.name)
+        ""
+        Cli.UI.Colors.warning("Type error")
+        ""
+        item.desc
+        ""
+        ...warningSource(state, item.name, None) ]
+    | DraftWarnings when item.kind != "conflict" -> draftWarningLines(state, item.name)
+    | Conflicts | DraftWarnings -> outputOf(state, "conflicts", [ "show", item.name ])
     | Traces -> String.splitOnNewline(traceDetail(state.branchId, item))
 
 
 /// Add details for the selected row to <param page>.
 let browserDetailed(state: State, page: BrowserPage): BrowserPage =
   match page.section, List.getAt(page.matches, page.at) with
+  | DraftWarnings, _ when Option.isSome(page.updatePreview) -> page
   | History, Some(item) ->
     let view = commitViewOf(state.branchId, item.name)
     { page with commit = Some(view), lines = [] }
@@ -257,10 +290,11 @@ let builtinTreeKey(state: State, page: BrowserPage, key: Cli.Stdin.Key.Key): Sta
 
 
 let browserOpened(state: State, section: BrowserSection): State =
-  let (rows, notice) = browserRows(state.branchId, section)
+  let (rows, notice) = browserRows(state, section)
   let page =
     BrowserPage
       { section = section
+        updatePreview = None
         notice = notice
         rows = rows
         matches = rows
@@ -288,19 +322,23 @@ let browserClosed(state: State): State =
   withWorkspace(state, { state.workspace with browser = None })
 
 
-let browserReloaded(state: State, page: BrowserPage): State =
-  let current = List.getAt(page.matches, page.at)
-  let (rows, notice) = browserRows(state.branchId, page.section)
+/// Select the requested row before loading its details. If it's gone, keep the cursor nearby.
+let browserReloadedAt(state: State, page: BrowserPage, target: Option<(String * String)>): State =
+  let (rows, notice) = browserRows(state, page.section)
   let fresh = browserFiltered({ page with rows = rows, notice = notice }, page.query)
   let at =
-    current
-    |> Option.andThen(fun old ->
-      List.findFirstIndex(fresh.matches, fun row -> row.name == old.name && row.kind == old.kind))
+    target
+    |> Option.andThen(fun key ->
+      List.findFirstIndex(fresh.matches, fun row -> (row.kind, row.name) == key))
 
-  let next = { fresh with scroll = if Option.isSome(at) then page.scroll else 0 }
-  let index = max(0, min(List.length(next.matches) - 1, Option.withDefault(at, page.at)))
-  let placed = { next with at = index }
-  withBrowser(state, browserDetailed(state, placed))
+  match at with
+  | Some(index) -> withBrowser(state, browserDetailed(state, { fresh with at = index }))
+  | None -> browserPicked(state, fresh, page.at)
+
+
+let browserReloaded(state: State, page: BrowserPage): State =
+  let current = List.getAt(page.matches, page.at) |> Option.map(fun row -> (row.kind, row.name))
+  browserReloadedAt(state, page, current)
 
 
 let watchingProcesses(state: State): Bool =
@@ -313,19 +351,27 @@ let browserLayout(
   section: BrowserSection,
   region: Cli.UI.Layout.Region)
   : (Cli.UI.Layout.Region * Cli.UI.Layout.Region) =
-  let area = { region with top = region.top + 2, rows = max(0, region.rows - 2) }
+  let header = if section == BrowserSection.DraftWarnings then 4 else 2
+  let area = { region with top = region.top + header, rows = max(0, region.rows - header) }
   if region.cols < 78 then
     let height = min(6, area.rows / 3)
     ({ area with rows = height }, { area with top = area.top + height, rows = area.rows - height })
   else
-    // builtin rows carry their signatures
+    // Leave more room for builtin signatures.
     let width =
       if section == BrowserSection.Builtins then
         min(84, area.cols * 3 / 5)
       else
         min(46, area.cols / 3)
 
-    ({ area with cols = width }, { area with left = area.left + width, cols = area.cols - width })
+    let list = { area with cols = width }
+    let list =
+      if section == BrowserSection.DraftWarnings then
+        { list with top = list.top + 2, rows = max(0, list.rows - 2) }
+      else
+        list
+
+    (list, { area with left = area.left + width, cols = area.cols - width })
 
 
 let browserListHeight(page: BrowserPage, rows: Int64): Int64 =
@@ -339,7 +385,13 @@ let browserFirst(page: BrowserPage, rows: Int64): Int64 =
 /// Wrap only as far as the last visible row, including when reading a long document.
 let browserWindow(page: BrowserPage, detail: Cli.UI.Layout.Region): (List<String> * Int64) =
   let wanted = page.scroll + detail.rows
-  let (rows, count) = wrapRowsUntil(max(1, detail.cols - 1), page.lines, [], wanted, [], 0)
+  let width = max(1, detail.cols - (if page.section == BrowserSection.DraftWarnings then 4 else 1))
+  let lines =
+    match page.updatePreview with
+    | Some(plan) -> List.concat(updatePreviewLines(plan, width), page.lines)
+    | None -> page.lines
+
+  let (rows, count) = wrapRowsUntil(width, lines, [], wanted, [], 0)
   let scroll = max(0, min(page.scroll, count - detail.rows))
   (
     rows
@@ -382,8 +434,22 @@ let builtinRowLabel(page: BrowserPage, at: Int64, row: BodyItem): String =
       (if impure then "    " + impureMark + " " else "      ") + row.name + sig
 
 
-let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+let renderBrowser(
+  state: State,
+  page: BrowserPage,
+  region: Cli.UI.Layout.Region)
+  : List<Cli.UI.Layout.Span> =
   let (list, detail) = browserLayout(page.section, region)
+  let warnings = page.section == BrowserSection.DraftWarnings
+  let split = warnings && list.left != detail.left
+  let prefix =
+    if split && List.length(page.rows) == List.length(state.scmStatus.draftConstraints) then
+      state.scmStatus.draftConstraints
+      |> List.map(fun f -> SCM.Constraints.fqnOf(f.usage))
+      |> warningModule
+    else
+      ""
+
   let height = browserListHeight(page, list.rows)
   let first = browserFirst(page, height)
   let labels =
@@ -393,6 +459,9 @@ let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.
     |> List.indexedMap(fun(i, item) ->
       if page.section == BrowserSection.Builtins then
         builtinRowLabel(page, i + first, item)
+      else if warnings then
+        let focus = if i + first == page.at then Cli.UI.Focus.Focused else Cli.UI.Focus.Unfocused
+        warningRow(state.scmStatus, prefix, item, focus, list.cols)
       else if i + first == page.at then
         Cli.UI.Colors.colorize(Cli.UI.Colors.purple, " ▸ " + browserLabel(item))
       else
@@ -402,7 +471,9 @@ let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.
   let position = if count == 0 then "0" else display(page.at + 1) + "/" + display(count)
 
   let title =
-    if page.section == BrowserSection.Builtins then
+    if warnings then
+      warningHeader(page, position, region.cols)
+    else if page.section == BrowserSection.Builtins then
       let fns = page.rows |> List.filter(fun r -> Bool.not(r.isModule))
       let impure =
         fns
@@ -419,6 +490,8 @@ let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.
 
   let filter =
     match page.query with
+    | _ when Option.isSome(page.updatePreview) -> ""
+    | None when page.section == BrowserSection.DraftWarnings -> ""
     | Some(field) when Bool.not(page.filtering) -> " Filter: " + field.text + "    / edit"
     | Some(field) -> " / " + Cli.UI.TextField.renderInline(field, max(1, region.cols - 4))
     | None ->
@@ -428,11 +501,23 @@ let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.
         " / filter    ↑↓ select    PgUp/PgDn read"
 
   List.flatten(
-    [ shadedBlock({ region with rows = min(2, region.rows) }, backgroundShade, [ title, filter ])
+    [ if warnings then
+        let band = { region with top = region.top + 1, rows = min(3, max(0, region.rows - 1)) }
+        List.concat(
+          shadedBlock({ region with rows = 1 }, screenShade, []),
+          shadedBlock(band, reviewBand, [ "", title, filter ]))
+      else
+        shadedBlock({ region with rows = min(2, region.rows) }, backgroundShade, [ title, filter ])
+
+      if split then
+        let label = if prefix == "" then "" else "  " + Cli.UI.Colors.dimText(prefix)
+        shadedBlock({ list with top = list.top - 2, rows = 2 }, screenShade, [ "", label ])
+      else
+        []
 
       shadedBlock(
         list,
-        panelShade,
+        (if warnings then screenShade else panelShade),
         if page.notice == "" then labels else List.append(labels, page.notice))
 
       match page.commit with
@@ -444,7 +529,9 @@ let renderBrowser(page: BrowserPage, region: Cli.UI.Layout.Region): List<Cli.UI.
           renderRightPane(pane, detail, None, "")
       | None ->
         let (visible, _) = browserWindow(page, detail)
-        shadedBlock(detail, "", visible |> List.map(fun l -> " " + l)) ])
+        let pad = if warnings then "  " else " "
+        let shade = if warnings then backgroundShade else ""
+        shadedBlock(detail, shade, visible |> List.map(fun l -> pad + l)) ])
 
 
 let browserMouse(
@@ -457,6 +544,15 @@ let browserMouse(
   let (list, detail) = browserLayout(page.section, region)
   let by = if ev.button == Cli.Stdin.Mouse.Button.WheelUp then 0 - notches else notches
   match ev.button, cellIn(list, ev) with
+  | Left, _ when page.section == BrowserSection.DraftWarnings && ev.row == region.top + 1 ->
+    let buttons = warningButtons(page, region.cols)
+    let column = ev.column + 1 - region.left - 2
+    match rowLinkAt(buttons, buttons.text, 0, column) with
+    | Some(link) -> warningAction(state, page, link.name)
+    | None -> state
+  | (WheelUp, _) | (WheelDown, _) when Option.isSome(page.updatePreview) ->
+    browserScrolled(state, page, by * wheelRows)
+  | _ when Option.isSome(page.updatePreview) -> state
   | Left, None when Option.isSome(page.commit) ->
     match page.commit with
     | Some(view) -> commitPaneClick(state, view, detail, ev)
@@ -477,20 +573,29 @@ let browserMouse(
   | _ -> state
 
 
+let browserConflictSelected(page: BrowserPage): Bool =
+  match List.getAt(page.matches, page.at) with
+  | Some(item) -> item.kind == "conflict"
+  | None -> false
+
+
 let browserHints(page: BrowserPage): String =
   let actions =
     if page.filtering then
       [ ("⏎", "done"), ("esc", "clear") ]
     else
       match page.section with
-      | Conflicts -> [ ("o", "ours"), ("t", "theirs"), ("a", "acknowledge"), ("^r", "review") ]
+      | _ when browserConflictSelected(page) ->
+        [ ("o", "ours"), ("t", "theirs"), ("a", "acknowledge"), ("^r", "review") ]
       | History -> [ ("⏎", "look inside"), ("^r", "review") ]
       | Traces -> [ ("⏎", "open trace") ]
       | Documentation -> [ ("tab", "builtins") ]
       | Builtins -> [ ("⏎", "open"), ("tab", "docs") ]
-      | Processes -> []
+      | Conflicts | DraftWarnings | Processes -> []
 
   match page.commit with
+  | _ when Option.isSome(page.updatePreview) ->
+    Frame.formatHints([ ("↑↓", "scroll"), ("PgUp/PgDn", "page") ])
   | _ when Option.isSome(page.find) -> paneFindHints()
   | Some(view) when commitFocused(view) && Bool.not(page.filtering) ->
     Frame.formatHints(commitHints(view))
@@ -537,9 +642,18 @@ let handleBrowserNavigation(
         | None -> state
     | _ ->
       let reviewing =
-        page.section == BrowserSection.History || page.section == BrowserSection.Conflicts
+        page.section == BrowserSection.History
+        || page.section == BrowserSection.Conflicts
+        || browserConflictSelected(page)
 
       match key with
+      | _ when page.section == BrowserSection.DraftWarnings && ch == Some("e") ->
+        warningAction(state, page, "edit")
+      | _
+        when page.section == BrowserSection.DraftWarnings
+             && (key == Cli.Stdin.Key.Key.Enter || ch == Some("u")) ->
+        warningAction(state, page, "preview")
+      | F2 when page.section == BrowserSection.DraftWarnings -> browserClosed(state)
       | Escape -> browserClosed(state)
       | R when reviewing && modifiers.ctrl -> browserReview(state)
       | Tab ->
@@ -561,8 +675,9 @@ let handleBrowserNavigation(
         | Some("/") ->
           let field = Option.withDefault(page.query, Cli.UI.TextField.empty)
           withBrowser(state, { page with filtering = true, query = Some(field) })
+        | Some("R") when page.section == BrowserSection.DraftWarnings -> refreshDraftStatus(state)
         | Some("R") -> browserReloaded(state, page)
-        | Some(k) when page.section == BrowserSection.Conflicts -> conflictKey(state, item, k)
+        | Some(k) when browserConflictSelected(page) -> conflictKey(state, item, k)
         | _ -> state
 
 
@@ -575,6 +690,15 @@ let handleBrowserKey(
   ch: Option<String>)
   : State =
   match page.commit, page.find with
+  | _ when Option.isSome(page.updatePreview) ->
+    match key with
+    | Escape -> closeReferencePreview(state, page)
+    | UpArrow -> browserScrolled(state, page, 0 - 1)
+    | DownArrow -> browserScrolled(state, page, 1)
+    | PageUp -> browserScrolled(state, page, 0 - 10)
+    | PageDown -> browserScrolled(state, page, 10)
+    | _ when ch == Some("y") && modifiers == noModifiers -> warningAction(state, page, "apply")
+    | _ -> state
   | Some(view), Some(find) ->
     let pane = commitDetail(view, page.scroll, page.find)
     let next =

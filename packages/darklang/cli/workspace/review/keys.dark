@@ -55,6 +55,46 @@ let reviewGroupKey(state: State, mode: ReviewMode, key: Cli.Stdin.Key.Key): Stat
   | _ -> state
 
 
+let reviewTestToggleLabel(expanded: List<ReviewItemKey>, key: ReviewItemKey): String =
+  if List.contains(expanded, key) then "hide tests" else "show tests"
+
+
+/// In the dependency tree, `x` expands or collapses a group of changed tests.
+/// Elsewhere it opens or closes the test list in the details pane.
+let reviewTestsToggled(state: State, mode: ReviewMode): State =
+  let tree =
+    match reviewDependencyHere(mode), mode.filter with
+    | Some((row, c)), AllChanges ->
+      !List.isEmpty(row.tests) || c.kind == "test" && !List.isEmpty(row.parents)
+    | _ -> false
+
+  if reviewOnTestList(mode) then
+    reviewBack(state, mode)
+  else if tree && Option.isNone(mode.detailPick) then
+    reviewChangedTestsToggled(state, mode)
+  else
+    let (page, picks) = reviewDetail(state, mode)
+    let toggle =
+      picks
+      |> List.indexedMap(fun(i, p) -> (i, p))
+      |> List.findFirst(fun((_, p)) ->
+        match p.jump with
+        | ToggleAffectedTests(_) | OpenModuleTests -> true
+        | _ -> false)
+
+    match toggle with
+    | None -> state
+    | Some((at, p)) ->
+      match p.jump with
+      | ToggleAffectedTests(_) ->
+        // Scroll to the heading without taking focus from the tree.
+        let body = panePageBody(page, commitPane(state))
+        let scroll = panePickScroll(page.kind, page.lines, body, p.line, at, mode.scroll)
+        let pick = Option.map(mode.detailPick, fun _ -> at)
+        reviewJump(state, { mode with detailPick = pick, scroll = scroll }, p.jump)
+      | _ -> reviewJump(state, mode, p.jump)
+
+
 /// Handle Ctrl+R and review navigation.
 let handleReviewKey(
   state: State,
@@ -114,8 +154,8 @@ let handleReviewKey(
         | _ when Option.isSome(inCommit) -> inCommit |> Option.map(fun st -> Step.Continue(st))
         | _ when mode.failureView != ReviewFailureView.Closed ->
           continue(reviewFailureKey(state, mode, key, keyChar))
-        | Escape | LeftArrow | Tab when mode.moduleView == ReviewModuleView.Tests ->
-          continue(reviewBack(state, mode))
+        | _ when keyChar == Some("s") -> continue(reviewAllTests(state, mode))
+        | Escape | LeftArrow | Tab when reviewOnTestList(mode) -> continue(reviewBack(state, mode))
         | Tab when Option.isSome(mode.commit) -> continue(commitEntered(state))
         | Tab -> continue(reviewDetailKey(state, mode, key))
         | Escape | LeftArrow | RightArrow | UpArrow | DownArrow | Enter
@@ -126,6 +166,7 @@ let handleReviewKey(
           continue(reviewScrolled(state, mode, by))
         | _ when key == Cli.Stdin.Key.Key.Spacebar || keyChar == Some(" ") ->
           match mode.other, List.getAt(mode.changes, mode.at) with
+          | _, _ when mode.moduleView == ReviewModuleView.AllTests -> continue(state)
           | Some(OnModule(path)), _ ->
             let changes = reviewModuleChanges(mode, path) |> List.map(Tuple2.second)
             continue(reviewMarksToggled(state, changes))
@@ -141,26 +182,25 @@ let handleReviewKey(
         | _ when keyChar == Some("f") -> continue(reviewFilterToggled(state, mode))
         | _ when keyChar == Some("g") -> continue(reviewGroupingToggled(state, mode))
         | _ when keyChar == Some("T") ->
-          continue(reviewTestsRun(state, mode, reviewTestNames(mode)))
+          continue(reviewRunSelection(state, mode, TestScope.AllAffected))
+        | _ when keyChar == Some("x") -> continue(reviewTestsToggled(state, mode))
         | UpArrow -> continue(reviewStepped(state, mode, 0 - 1))
         | DownArrow -> continue(reviewStepped(state, mode, 1))
         | PageDown -> continue(reviewScrolled(state, mode, 10))
         | PageUp -> continue(reviewScrolled(state, mode, 0 - 10))
-        | _ when Option.isSome(mode.detailPick) && keyChar == Some("t") ->
+        | _
+          when keyChar == Some("t") && (reviewOnTestList(mode) || Option.isSome(mode.detailPick)) ->
           match reviewCurrentJump(state, mode) with
           | Some(TestCase(name, _)) -> continue(reviewTestsRun(state, mode, [ name ]))
-          | Some(RunTests(names)) | Some(AffectedTests(names)) ->
-            continue(reviewTestsRun(state, mode, names))
-          | _ ->
-            match mode.other with
-            | Some(OnModule(path)) -> continue(reviewModuleShortcut(state, mode, path, "t"))
-            | _ -> continue(state)
+          | _ when reviewOnTestList(mode) -> continue(state)
+          | _ -> continue(reviewRunSelection(state, mode, TestScope.Dedicated))
         | _ when Option.isSome(mode.detailPick) ->
           match mode.other, keyChar with
-          | Some(OnModule(path)), Some(c) -> continue(reviewModuleShortcut(state, mode, path, c))
+          | Some(OnModule(_)), Some(c) -> continue(reviewModuleShortcut(state, mode, c))
           | _ -> continue(state)
         | _ when keyChar == Some("c") -> continue(reviewAsksMessage(state, mode))
-        | _ when keyChar == Some("x") -> continue(reviewChangedTestsToggled(state, mode))
+        | _ when keyChar == Some("t") && Option.isSome(reviewTestChange(mode)) ->
+          continue(reviewRunSelection(state, mode, TestScope.Dedicated))
         // Confirm conflict resolutions before applying them. Enter opens the selected
         // commit in history.
         | _ when Option.isSome(mode.other) ->
@@ -172,11 +212,11 @@ let handleReviewKey(
             | LeftArrow | RightArrow | Enter -> continue(reviewGroupKey(state, mode, key))
             | _ -> continue(state)
           | Some(OnModule(_)), Some("a") -> continue(reviewAllMarked(state, mode))
-          | Some(OnModule(path)), _ ->
+          | Some(OnModule(_)), _ ->
             match key, keyChar with
             | (LeftArrow, _) | (RightArrow, _) | (Enter, _) ->
               continue(reviewGroupKey(state, mode, key))
-            | _, Some(c) -> continue(reviewModuleShortcut(state, mode, path, c))
+            | _, Some(c) -> continue(reviewModuleShortcut(state, mode, c))
             | _ -> continue(state)
           | Some(OnCommit(_)), _ when key == Cli.Stdin.Key.Key.RightArrow ->
             continue(commitEntered(state))
@@ -202,13 +242,6 @@ let handleReviewKey(
           | Some("D") ->
             continue(withReview(state, { mode with confirming = ReviewAsk.DiscardAll }))
           | Some("a") -> continue(reviewAllMarked(state, mode))
-          | Some("t") ->
-            let names =
-              List.getAt(mode.changes, mode.at)
-              |> Option.map(fun c -> c.tests)
-              |> Option.withDefault([])
-
-            continue(reviewTestsRun(state, mode, names))
           | Some("e") ->
             match List.getAt(mode.changes, mode.at) with
             | Some(change) ->
@@ -227,7 +260,7 @@ let reviewModuleSummaryHints(
   mark: String)
   : List<(String * String)> =
   let names = reviewTestsFor(changes)
-  let failures = List.length(reviewModuleFailures(mode, names))
+  let failures = List.length(reviewModuleFailures(mode, path, names))
   let risks = List.length(List.filter(changes, fun c -> c.risk == "high"))
   let total = failures + risks
   let numbered =
@@ -262,7 +295,7 @@ let reviewModuleHints(state: State, mode: ReviewMode, path: List<String>): List<
   let done = List.all(changes, fun c -> reviewIsReviewed(state, c))
   let mark = if done then "unmark module" else "mark module"
   match mode.moduleView with
-  | Tests -> [ ("↑↓", "pick"), ("⏎", "inspect"), ("t", "run test"), ("/", "find") ]
+  | Tests | AllTests -> [ ("↑↓", "pick"), ("⏎", "inspect"), ("t", "run test"), ("/", "find") ]
   | Summary -> reviewModuleSummaryHints(mode, path, changes, mark)
   | Diff ->
     let actions = [ ("d", "summary"), ("space", mark) ]
@@ -290,6 +323,14 @@ let reviewHints(state: State, cols: Int64): String =
     Frame.formatHints([ ("type", "the commit's message"), ("⏎", "commit"), ("esc", "back") ])
   | Some(mode) when mode.confirming == ReviewAsk.Keys ->
     Frame.formatHints([ ("any key", "back to the review") ])
+  | Some(mode) when mode.moduleView == ReviewModuleView.AllTests ->
+    Frame.formatHints(
+      [ ("↑↓", "pick")
+        ("⏎", "inspect")
+        ("t", "run test")
+        ("T", "run all")
+        ("/", "find")
+        ("esc", "back") ])
   | Some(mode) when Option.isSome(mode.detailPick) ->
     let pairs =
       match mode.other with
@@ -297,7 +338,9 @@ let reviewHints(state: State, cols: Int64): String =
       | _ ->
         let action =
           match reviewCurrentJump(state, mode) with
-          | Some(AffectedTests(_)) -> [ ("⏎", "show tests"), ("t", "run tests") ]
+          | Some(ToggleAffectedTests(key)) ->
+            let action = reviewTestToggleLabel(mode.expandedAffectedTests, key)
+            [ ("⏎", action), ("T", "run all") ]
           | Some(RunTests(_)) -> [ ("⏎", "run tests") ]
           | Some(TestCase(_, _)) -> [ ("⏎", "inspect"), ("t", "run test") ]
           | _ -> [ ("⏎", "open") ]
@@ -362,39 +405,55 @@ let reviewChangeHints(state: State, mode: ReviewMode): List<(String * String)> =
         []
       else if change.kind == "test" then
         [ ("t", "run it") ]
+      else if change.kind == "fn" then
+        let dedicated =
+          if List.isEmpty(change.dedicatedTests) then [] else [ ("t", "run dedicated") ]
+
+        let all =
+          if List.length(change.tests) > List.length(change.dedicatedTests) then
+            [ ("T", "run all") ]
+          else
+            []
+
+        List.concat(dedicated, all)
       else
         [ ("t", "run its tests") ]
 
-    let hidden =
-      mode.filter == ReviewFilter.CodeOnly && List.isEmpty(Review.failing(change.results))
+    let key = reviewItemKey(change)
+    let inlineTests(): List<(String * String)> =
+      let (_, expandable) = reviewTestGroups(mode, change)
+      if List.isEmpty(expandable) then
+        []
+      else
+        [ ("x", reviewTestToggleLabel(mode.expandedAffectedTests, key)) ]
 
     let changed =
       match reviewDependencyHere(mode) with
       | Some((row, c)) when c.kind == "test" && !List.isEmpty(row.parents) ->
         [ ("←/x", "hide tests") ]
-      | Some((row, c)) ->
+      | Some((row, _)) ->
         let code =
           if !row.hasCode then
             []
-          else if List.contains(mode.foldedDependencies, reviewItemKey(c)) then
+          else if List.contains(mode.foldedDependencies, key) then
             [ ("→", "show code") ]
           else
             [ ("←", "fold code") ]
 
         let tests =
           if List.isEmpty(row.tests) || mode.filter == ReviewFilter.CodeOnly then
-            []
-          else if List.contains(mode.expandedDependencyTests, reviewItemKey(c)) then
-            [ ("x", "hide tests") ]
+            inlineTests()
           else
-            [ ("x", "show tests") ]
+            [ ("x", reviewTestToggleLabel(mode.expandedDependencyTests, key)) ]
 
         List.concat(tests, code)
-      | _ -> []
+      | _ -> inlineTests()
 
     let details =
       if
-        !List.isEmpty(change.uses) || !List.isEmpty(change.usedBy) || !List.isEmpty(run) && !hidden
+        !List.isEmpty(change.uses)
+        || !List.isEmpty(change.usedBy)
+        || !List.isEmpty(run) && !reviewTestRowsHidden(mode, change)
       then
         [ ("tab", "details") ]
       else
@@ -409,7 +468,7 @@ let reviewChangeHints(state: State, mode: ReviewMode): List<(String * String)> =
     if List.isEmpty(changed) then
       List.flatten([ primary, [ ("⏎", enter) ], details, actions, commit ])
     else
-      List.flatten([ primary, changed, details, [ ("⏎", enter) ], actions, commit ])
+      List.flatten([ primary, changed, actions, details, [ ("⏎", enter) ], commit ])
 
 
 /// Every review key, for ? on the review and for the keys page.
@@ -420,9 +479,11 @@ let reviewKeyRows(): List<(String * String)> =
     ("a", "mark everything shown, or clear the marks")
     ("tab", "switch between the tree and details, then ↑↓ to pick and ⏎ to open")
     ("1–9", "open a numbered change or failure in the module summary")
-    ("t", "run tests for this change or module")
-    ("T", "run every test the draft affects")
-    ("x", "show or hide changed tests, including from inside the list")
+    ("t", "run dedicated tests for a function, the selected test or a module’s tests")
+    ("T", "run all affected tests for this selection, or the whole draft from s")
+    ("s", "show all affected tests, failures first")
+    ("F2", "show draft warnings")
+    ("x", "show or hide tests for the current selection")
     ("f", "hide or show tests in the list")
     ("g", "review by module or dependency")
     ("", "Each branch lists the changes its parent uses. Changed tests cover the parent.")

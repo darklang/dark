@@ -115,7 +115,7 @@ let rec private transformPattern
     PT.MPRecord(id, fields |> List.map (fun (name, p) -> (name, r p)))
   | _ -> pat
 
-let private replaceHash
+let internal replaceHash
   (mapping : HashMapping)
   (location : Option<PT.ItemLocation>)
   (hash : Hash)

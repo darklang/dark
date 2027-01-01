@@ -128,6 +128,8 @@ let handleWorkspaceShortcuts(state: State, press: Cli.UI.Widget.KeyPress): Optio
   let ctrl = press.modifiers.ctrl
   let available = free && Bool.not(w.searching)
   match press.key with
+  | F2 when press.modifiers == noModifiers && canOpenWarnings(state) ->
+    keyHandled(browserOpened(state, BrowserSection.DraftWarnings))
   | G when available && ctrl -> keyHandled(settingsOpened(state))
   | _
     when available

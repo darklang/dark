@@ -14,7 +14,6 @@ let handlePanelShortcut(state: State, key: Cli.Stdin.Key.Key): Option<Step> =
       keyHandled(valuesStepped(state) |> Option.withDefault(state))
     | Some(ref) when Option.isNone(w.help) -> keyHandled(runsOpened(state, ref))
     | _ -> traceStep(state) |> Option.map(fun id -> Step.Continue(showTrace(state, id)))
-  | Y when Option.isSome(itemRef(state)) && Option.isNone(w.help) -> keyHandled(pageTestsRun(state))
   | O when Option.isSome(activeTab(state)) ->
     keyHandled(panelFolded(state, if w.folded then Pane.Open else Pane.PutAway))
   | L when Option.isSome(activeTab(state)) -> keyHandled(panelWidthToggled(state))
@@ -104,10 +103,13 @@ let handlePanelPageKey(state: State, press: Cli.UI.Widget.KeyPress): Option<Step
          && state.prompt.field.text == ""
          && (Bool.not(helpOpen) || helpIsUp(state)) ->
     keyHandled(keysToggled(state))
+  | _ when !helpOpen && press.char == Some("T") && !press.modifiers.alt && !press.modifiers.ctrl ->
+    keyHandled(pageTestsRun(state, TestScope.AllAffected))
   | _ when Bool.not(helpOpen) && press.modifiers == noModifiers ->
     match press.char with
     | Some("u") -> keyHandled(togglePageSection(state, "uses"))
     | Some("b") -> keyHandled(togglePageSection(state, "used by"))
-    | Some("t") -> keyHandled(togglePageSection(state, "other tests"))
+    | Some("t") -> keyHandled(pageTestsRun(state, TestScope.Dedicated))
+    | Some("x") -> keyHandled(togglePageSection(state, "other tests"))
     | _ -> keyHandled(state)
   | _ -> keyHandled(state)

@@ -1,16 +1,6 @@
 module Darklang.SCM.Draft
 
-// The DRAFT, read once, for everyone who describes it.
-//
-// `dark status`, `dark status --json`, `dark commit`'s review and the workspace all describe the same picture
-// reads: `draftBindings`, `propagatedNames`, `draftRepoints`, `Conflicts.pending`.
-// This module owns that picture; callers add presentation on top but never repeat those reads.
-//
-// Deliberately NOT branch-parameterised. Every read resolves the branch through
-// `SCM.PackageOps.currentBranch ()`, the process's branch -- a `branchId` parameter would invite callers to
-// pass `AppState.currentBranchId`, which is a DIFFERENT value.
-
-/// The current draft, as anything describing it needs to see it.
+/// A snapshot of one branch's draft for `dark status`, `dark commit` and the workspace.
 type Picture =
   { /// Every name the draft changes, in authoring order. A name bound back to its committed
     /// version is not a change, and is left out.
@@ -28,17 +18,19 @@ type Picture =
 
     conflicts: List<Conflicts.Conflict>
 
-    /// A COUNT, never a list. Constraints are a standing property of the STORE rather than of this draft,
-    /// so a list here is something you learn to scroll past while a count points at a command.
+    /// Total pending findings, including those unrelated to this draft.
     constraints: Int64
 
-    /// Of `constraints`, how many touch a name this draft binds.
-    constraintsFromDraft: Int64
+    /// Pending findings where the draft changes the caller or its dependency.
+    draftConstraints: List<Constraints.Finding>
+
+    /// Why a check couldn't run. Other checks may still have found warnings.
+    blockedChecks: List<String>
 
     ops: Int64 }
 
 
-/// Read the whole picture. One call, five reads, and the only place they happen.
+/// Read the draft and its pending findings for <param branchId>.
 let read(branchId: Uuid): Picture =
   // one read of the draft for both what it binds and what it removes
   let rows = PackageOps.draftNameRowsFor(branchId)
@@ -66,7 +58,8 @@ let read(branchId: Uuid): Picture =
       repoints = PackageOps.repointsFromReview(repoints)
       conflicts = Conflicts.pending(branchId)
       constraints = List.length(pendingConstraints.findings)
-      constraintsFromDraft = List.length(fromDraft)
+      draftConstraints = fromDraft
+      blockedChecks = pendingConstraints.blocked
       ops = PackageOps.draftOpCountFor(branchId) }
 
 
@@ -105,7 +98,7 @@ let counts(p: Picture): Counts =
       repoints = List.length(p.repoints)
       conflicts = List.length(p.conflicts)
       constraints = p.constraints
-      constraintsFromDraft = p.constraintsFromDraft
+      constraintsFromDraft = List.length(p.draftConstraints)
       ops = p.ops }
 
 
@@ -119,15 +112,7 @@ let followed(p: Picture, b: Conflicts.Binding): Bool =
 
 /// How many of the changed names followed something rather than being edited by you.
 let followedCount(p: Picture): Int64 =
-  p.bindings
-  |> List.filter(fun b -> followed(p, b))
-  |> List.length
-
-
-/// Everything waiting on a person right now: divergences the fold settled and standing findings. One
-/// number, because they're one question ("is anything waiting on me?").
-let needsYouCount(p: Picture): Int64 =
-  List.length(p.conflicts) + p.constraints
+  List.filter(p.bindings, fun b -> followed(p, b)) |> List.length
 
 
 // Rewriting MAIN's draft: dropping ops you authored but have not committed. Each is one action in F#

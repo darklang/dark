@@ -138,6 +138,40 @@ let ambiguousAliasesNeedTheStoredDeclaration =
       |> Sql.executeStatement
   }
 
+let reviewIgnoresObsoleteAliases =
+  testTask "a leftover alias in the index does not create a draft warning" {
+    let m = "ObsoleteAlias"
+    let! _ =
+      authorIntoMain
+        $"""module Tests.{m}
+let price(): Int64 = 932151
+let other(): Int64 = 932152
+let quote(): Int64 = price() + 932153
+"""
+    let! (quote, (caller : PT.Reference)) = source m "quote"
+    let (PT.Hash hash) = caller.hash
+    // Older versions could copy a former alias's dependency to a new body.
+    let run sql =
+      Sql.query store sql
+      |> Sql.parameters [ "hash", Sql.string hash ]
+      |> Sql.executeStatement
+    try
+      run
+        "INSERT INTO package_dependencies
+           (item_hash, depends_on_hash, depends_on_item_type,
+            depends_on_owner, depends_on_modules, depends_on_name)
+         VALUES (@hash, 'obsolete', 'fn', 'Tests', 'ObsoleteAlias', 'other')"
+      match ReferenceDependencies.dependencyReview store PT.BranchId.Main [] with
+      | Error error -> failtest $"{error}"
+      | Ok(stale, _) ->
+        let warnings = stale |> List.filter (fun ((loc, _, _, _), _) -> loc = quote)
+        Expect.isEmpty warnings "quote only calls price"
+    finally
+      run
+        "DELETE FROM package_dependencies
+         WHERE item_hash = @hash AND depends_on_hash = 'obsolete'"
+  }
+
 let ambiguousHashesMatchIndexedNames =
   testTask "ambiguous hashes are the ones the indexed names find" {
     let rng = System.Random 6519
@@ -411,5 +445,6 @@ let tests =
       wideDependencyReadsRespectSelection
       savedNamesNeedTheStoredDeclaration
       ambiguousAliasesNeedTheStoredDeclaration
+      reviewIgnoresObsoleteAliases
       ambiguousHashesMatchIndexedNames
       repointKeepsBothTwinNames ]

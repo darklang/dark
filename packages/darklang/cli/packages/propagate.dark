@@ -130,6 +130,17 @@ let fnSignatureEqual(
   typeParamsEqual && paramsEqual && returnEqual
 
 
+let fnSignatureChanged(
+  branchId: Uuid,
+  previous: LanguageTools.ProgramTypes.Hash,
+  current: LanguageTools.ProgramTypes.Hash)
+  : Bool =
+  match LanguageTools.PackageManager.Function.get(
+          previous), LanguageTools.PackageManager.Function.get(current) with
+  | Some(oldFn), Some(newFn) -> !fnSignatureEqual(branchId, oldFn, newFn)
+  | _ -> false
+
+
 /// What a save's propagation did, for the save to say in its own words.
 type Followed =
   { /// The dependents now on the new version, by name, in the order they were repointed.
@@ -150,6 +161,41 @@ let nothingFollowed(): Followed =
 type FollowerCheck =
   | Check
   | Skip
+
+
+/// Return the first type error for each updated caller, including callers
+/// that now point to a version already in the store.
+let brokenCallers(
+  branchId: Uuid,
+  callers: List<SCM.PackageOps.ReferenceSource>)
+  : List<(String * String)> =
+  if List.isEmpty(callers) then
+    []
+  else
+    let report =
+      LanguageTools.AtRestTypeChecker.Run.checkReferences(
+        branchId,
+        LanguageTools.AtRestTypeChecker.Run.loadCandidate,
+        List.map(callers, Tuple2.second))
+
+    let issuesByRef =
+      report.items
+      |> List.filterMap(fun item ->
+        match item.verdict with
+        | Failed ->
+          let why =
+            match List.concat(item.diagnostics, item.warnings) with
+            | [issue, ...] -> LanguageTools.Live.issueText(issue)
+            | [] -> "The type check failed."
+
+          Some((item.item, why))
+        | _ -> None)
+      |> Dict.fromEntries
+
+    callers
+    |> List.filterMap(fun((loc, ref)) ->
+      Dict.get(issuesByRef, ref) |> Option.map(fun why -> (SCM.Constraints.fqnOf(loc), why)))
+    |> List.unique
 
 
 /// Repoint the dependents of <param location> at <param currentHash>, now, into the draft, and say
@@ -184,44 +230,12 @@ let repointNow(
             currentHash) with
     | Ok([]) -> nothingFollowed()
     | Ok(repoints) ->
-      let nameOf(r: LanguageTools.ProgramTypes.PropagateRepoint): String =
-        let l = r.location
-        let mods = String.join(l.modules, ".")
-        if mods == "" then $"{l.owner}.{l.name}" else $"{l.owner}.{mods}.{l.name}"
-
-      let names =
-        repoints
-        |> List.map(nameOf)
-        |> List.unique
-
-      // Check updated callers on this branch, including ones that reuse a stored version.
+      let callers = List.map(repoints, fun r -> (r.location, r.toRef))
+      let names = List.map(callers, fun((loc, _)) -> SCM.Constraints.fqnOf(loc)) |> List.unique
       let broken =
         match followerCheck with
         | Skip -> []
-        | Check ->
-          let report =
-            LanguageTools.AtRestTypeChecker.Run.checkReferences(
-              branchId,
-              LanguageTools.AtRestTypeChecker.Run.loadCandidate,
-              List.map(repoints, fun r -> r.toRef))
-
-          let issuesByRef =
-            report.items
-            |> List.fold(Dict {}, fun(found, ir) ->
-              match ir.verdict with
-              | Failed ->
-                let why =
-                  match List.concat(ir.diagnostics, ir.warnings) with
-                  | [issue, ...] -> LanguageTools.Live.issueText(issue)
-                  | [] -> "it failed the type check"
-
-                Dict.set(found, ir.item, why)
-              | _ -> found)
-
-          repoints
-          |> List.filterMap(fun r ->
-            Dict.get(issuesByRef, r.toRef) |> Option.map(fun why -> (nameOf(r), why)))
-          |> List.unique
+        | Check -> brokenCallers(branchId, callers)
 
       Followed { names = names, broken = broken, failure = None }
     | Error(e) -> Followed { names = [], broken = [], failure = Some(e) }

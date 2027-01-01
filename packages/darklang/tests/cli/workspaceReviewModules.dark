@@ -975,7 +975,7 @@ test reviewKeyboardDetails =
       Dict.singleton(shared, [ passed ]))
 
   let after =
-    Cli.Workspace.reviewDetailAfterRun(tests, currentReview(tests), result)
+    Cli.Workspace.reviewResultsShown(tests, currentReview(tests), result)
 
   let inspected =
     match (currentReview(inspect)).failureView with
@@ -1113,6 +1113,20 @@ test reviewModuleTestsPage =
     |> String.join("\n")
 
   let second = reviewPressed(opened, Cli.Stdin.Key.Key.DownArrow, None)
+  let refreshed =
+    Cli.Workspace.reviewSelectionKept(
+      second,
+      currentReview(second),
+      reviewModeOf([ change ]))
+
+  let all = reviewPressed(second, Cli.Stdin.Key.Key.S, Some("s"))
+  let empty =
+    Cli.Workspace.reviewSelectionKept(
+      all,
+      currentReview(all),
+      reviewModeOf([ reviewEditOf(change.name, []) ]))
+
+  let filtered = reviewPressed(second, Cli.Stdin.Key.Key.F, Some("f"))
   let inspected = enter(second)
   let returned = escape(inspected)
   let summary = escape(returned)
@@ -1126,6 +1140,19 @@ test reviewModuleTestsPage =
 
       (currentReview(unrun)).moduleView
       |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+
+      refreshed.moduleView |> Test.equal(Cli.Workspace.ReviewModuleView.Tests)
+
+      Cli.Workspace.reviewCurrentJump(second, refreshed)
+      |> Test.equal(Some(Cli.Workspace.ReviewJump.TestCase(name, None)))
+
+      empty.moduleView |> Test.equal(Cli.Workspace.ReviewModuleView.Summary)
+
+      empty.other |> Test.equal(mode.other)
+
+      empty.back |> Test.equal([])
+
+      (currentReview(filtered)).detailPick |> Test.equal(Some(1))
 
       Cli.Workspace.reviewCurrentJump(unrun, currentReview(unrun))
       |> Test.equal(Some(Cli.Workspace.ReviewJump.TestCase(name, None)))
@@ -1229,7 +1256,9 @@ test reviewModuleCases =
 
   let state = reviewOpenWith(mode)
   let summary =
-    Cli.Workspace.reviewTestSummary(mode, change.tests) |> Cli.Tui.Text.stripSgr
+    Cli.Workspace.reviewCountsFor(mode, change.tests)
+    |> Cli.Workspace.reviewTestSummary
+    |> Cli.Tui.Text.stripSgr
 
   let attention =
     (Cli.Workspace.reviewPane(state, mode)).lines
@@ -1246,7 +1275,8 @@ test reviewModuleCases =
     | _ -> None
 
   Test.all(
-    [ summary |> Test.equal("2 cases · 1 failed · 1 passed · 1 test not run")
+    [ summary
+      |> Test.equal("2 affected tests · 1 of 2 cases failed · 1 test not run")
 
       String.contains(attention, "Needs attention · 1 failed case")
       |> Test.equal(true)

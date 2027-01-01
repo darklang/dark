@@ -246,6 +246,17 @@ val backgroundShade = "\e[48;5;233m\e[48;2;18;19;20m"
 val panelShade = "\e[48;5;237m"
 
 
+/// Fill each column from top to bottom before moving to the next.
+let columnRows(cells: List<'a>, columns: Int64): List<List<'a>> =
+  let height =
+    Int64.checkedDivide(List.length(cells) + columns - 1, columns) |> Result.withDefault(1)
+
+  let stacks = List.chunkBySize(cells, height) |> Result.withDefault([])
+  List.checkedRange(0, height - 1)
+  |> Result.withDefault([])
+  |> List.map(fun i -> List.filterMap(stacks, fun stack -> List.getAt(stack, i)))
+
+
 /// Clip or pad <param line> to <param cols> and restore <param shade> after style resets.
 let withShade(shade: String, line: String, cols: Int64): String =
   let text = Cli.Tui.Text.clipMarked(line, cols)

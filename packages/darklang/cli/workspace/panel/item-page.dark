@@ -96,25 +96,40 @@ let testOutcomeLines(branchId: Uuid, hash: LanguageTools.ProgramTypes.Hash): Lis
 /// Keep the shortcut at the right edge of the heading, with the whole action clickable.
 let testHeading(width: Int64, title: String, action: String): PanelLine =
   let room = width - Cli.Tui.Text.styledWidth(title) - 2
-  let hint = "^y " + action
-  let label = if String.length(hint) <= room then hint else "^y"
+  let hint = "t " + action
+  let label = if String.length(hint) <= room then hint else "t"
   let gap = max(2, room + 2 - String.length(label))
   let before = title + String.padEnd("", ' ', gap)
   panelLabel(before, Cli.UI.Colors.dimText(label), "", pageAction("tests"))
 
 
-/// Show failures first and omit counts of zero.
-let itemTestCounts(outcomes: List<Option<Packages.Test.Summary>>): String =
+/// The heading and run button count whole tests. A table counts once even if several rows fail.
+type ItemTestSummary =
+  { outcomes: List<Option<Packages.Test.Summary>>
+    passed: Int64
+    failed: Int64
+    pending: Int64 }
+
+
+let itemTestSummary(outcomes: List<Option<Packages.Test.Summary>>): ItemTestSummary =
   let passed = List.length(List.filter(outcomes, fun o -> o == Some(Packages.Test.Summary.Passed)))
-  let notRun = List.length(List.filter(outcomes, Option.isNone))
-  let failed = List.length(outcomes) - passed - notRun
+  let pending = List.length(List.filter(outcomes, Option.isNone))
+  ItemTestSummary
+    { outcomes = outcomes
+      passed = passed
+      failed = List.length(outcomes) - passed - pending
+      pending = pending }
+
+
+/// Show failures first and omit counts of zero.
+let itemTestCounts(summary: ItemTestSummary): String =
   let part(n: Int64, label: String, paint: String -> String): List<String> =
     if n == 0 then [] else [ paint(display(n) + " " + label) ]
 
   List.flatten(
-    [ part(failed, "failed", Cli.UI.Colors.error)
-      part(notRun, "not run", Cli.UI.Colors.dimText)
-      part(passed, "passed", Cli.UI.Colors.success) ])
+    [ part(summary.failed, "failed", Cli.UI.Colors.error)
+      part(summary.pending, "not run", Cli.UI.Colors.dimText)
+      part(summary.passed, "passed", Cli.UI.Colors.success) ])
   |> List.map(fun text -> Cli.UI.Colors.dimText(" · ") + text)
   |> String.join("")
 
@@ -122,14 +137,14 @@ let itemTestCounts(outcomes: List<Option<Packages.Test.Summary>>): String =
 let itemTestRows(
   title: String,
   tests: List<Reference>,
-  outcomes: List<Option<Packages.Test.Summary>>,
+  summary: ItemTestSummary,
   currentModule: List<String>)
   : List<PanelLine> =
   if List.isEmpty(tests) then
     []
   else
-    let heading = sectionHeading(title) + itemTestCounts(outcomes)
-    List.concat(panelLines([ "", heading ]), itemTestLinks(tests, outcomes, currentModule))
+    let heading = sectionHeading(title) + itemTestCounts(summary)
+    List.concat(panelLines([ "", heading ]), itemTestLinks(tests, summary.outcomes, currentModule))
 
 
 /// Group by the full module path, then shorten it relative to the open item.
@@ -239,92 +254,15 @@ type TestsOutcome =
 
 
 /// A missing result keeps the button neutral unless another test failed.
-let testsOutcomeOf(outcomes: List<Option<Packages.Test.Summary>>): TestsOutcome =
-  let failed =
-    outcomes
-    |> List.filter(fun o ->
-      match o with
-      | Some(Failed(_)) | Some(RuntimeFailed(_)) -> true
-      | _ -> false)
-    |> List.length
-
-  if List.isEmpty(outcomes) then
-    TestsOutcome.NoTests
-  else if failed > 0 then
-    TestsOutcome.SomeFailed(failed)
-  else if List.any(outcomes, Option.isNone) then
+let testsOutcomeOf(summary: ItemTestSummary): TestsOutcome =
+  if summary.failed > 0 then
+    TestsOutcome.SomeFailed(summary.failed)
+  else if summary.pending > 0 then
     TestsOutcome.NotRun
-  else
+  else if summary.passed > 0 then
     TestsOutcome.AllPassed
-
-
-/// Tests can live beside the item, under Foo.Tests, or in a mirrored suite like Cli.Tests.Foo.
-let inItemSuite(
-  item: LanguageTools.ProgramTypes.ItemLocation,
-  test: LanguageTools.ProgramTypes.ItemLocation)
-  : Bool =
-  // Foo.Tests.Bar belongs to Foo's suite. Foo.Bar.Tests belongs to the child module.
-  let prefix = List.take(test.modules, List.length(item.modules) + 1)
-  item.owner == test.owner
-  && (test.modules == item.modules || List.remove(prefix, "Tests") == item.modules)
-
-
-/// Match `allStopsAtTheFirstFalse` to `all`, but keep `allocate` separate.
-let testNamesFunction(test: String, fn: String): Bool =
-  test == fn
-  || String.startsWith(test, fn)
-     && (String.charAt(test, String.length(fn))
-         |> Option.map(fun c -> Char.isUppercase(c) || c == '_')
-         |> Option.withDefault(false))
-
-
-/// Split direct references in the item's suite into the tests run by Ctrl+Y and other uses.
-let itemTests(
-  branchId: Uuid,
-  kind: String,
-  results: LanguageTools.ProgramTypes.Search.SearchResults,
-  dependents: List<ItemMatch>)
-  : (List<ItemMatch> * List<ItemMatch>) =
-  match pickedItem(kind, results) with
-  | None -> ([], [])
-  | Some(picked) when kind == "test" -> (Packages.View.liveTests(branchId, [ picked ]), [])
-  | Some((_, item, _)) ->
-    let local =
-      Packages.View.liveTests(branchId, dependents)
-      |> List.filter(fun((_, test, _)) -> inItemSuite(item, test))
-
-    if kind != "fn" then
-      (local, [])
-    else
-      let (named, rest) =
-        List.partition(local, fun((_, test, _)) -> testNamesFunction(test.name, item.name))
-
-      // An empty source list asks for the entire graph.
-      if List.isEmpty(rest) then
-        (named, [])
-      else
-        let sources =
-          rest
-          |> List.map(fun((hash, test, _)) ->
-            (test, LanguageTools.ProgramTypes.Reference.PackageTest(hash)))
-
-        let calls =
-          SCM.Deps.namedReferencesFor(branchId, sources)
-          |> Result.withDefault([])
-          |> List.filterMap(fun((test, _, target, loc)) ->
-            match target with
-            | PackageFn(_) when loc.owner == item.owner && loc.modules == item.modules ->
-              Some((test, loc))
-            | _ -> None)
-          |> List.unique
-          |> List.groupBy(Tuple2.first)
-          |> Dict.fromEntries
-
-        // A test with a different name can still exercise just this function in the module.
-        let (exclusive, other) =
-          List.partition(rest, fun((_, test, _)) -> Dict.get(calls, test) == Some([ (test, item) ]))
-
-        (List.concat(named, exclusive), other)
+  else
+    TestsOutcome.NoTests
 
 
 /// A secret's value here, who may use it, what uses it and where its values went, and the
@@ -630,7 +568,7 @@ let highlightPanelSource(lines: List<PanelLine>): List<PanelLine> =
 
 let itemTestResults(
   branchId: Uuid,
-  tests: List<ItemMatch>)
+  tests: List<Deps.ItemMatch>)
   : (List<Reference> * List<Option<Packages.Test.Summary>>) =
   let targets = List.map(tests, fun((_, loc, kind)) -> panelItem(loc, kind))
   let hashes = List.map(tests, fun((hash, _, _)) -> hash)
@@ -639,8 +577,8 @@ let itemTestResults(
 
 let otherTestRows(
   page: ItemPage,
-  name: String,
-  tests: List<ItemMatch>,
+  label: String,
+  tests: List<Deps.ItemMatch>,
   expanded: Option<List<String>>)
   : List<PanelLine> =
   match tests, expanded with
@@ -649,9 +587,9 @@ let otherTestRows(
     let action = "other tests"
     let open = List.contains(sections, action)
     let arrow = if open then "▾ " else "▸ "
-    let title = arrow + "other tests using " + name + " · " + display(List.length(tests))
+    let title = arrow + label + " · " + Text.plural(List.length(tests), "test")
     let toggle =
-      panelLabel("", sectionHeading(title) + Cli.UI.Colors.dimText("  t"), "", pageAction(action))
+      panelLabel("", sectionHeading(title) + Cli.UI.Colors.dimText("  x"), "", pageAction(action))
 
     let rows =
       if open then
@@ -678,7 +616,9 @@ type ItemSections =
 
     tests: List<PanelLine>
 
-    /// Latest results for the tests run by Ctrl+Y.
+    hasOtherTests: Bool
+
+    /// Latest result summary for the tests that `t` runs.
     testsOutcome: TestsOutcome }
 
 
@@ -688,6 +628,13 @@ let itemSections(page: ItemPage, item: BodyItem, expanded: Option<List<String>>)
   let dependents = itemDependents(page.branchId, item.kind, results)
   let (tests, other) = itemTests(page.branchId, item.kind, results, dependents)
   let (targets, outcomes) = itemTestResults(page.branchId, tests)
+  let summary = itemTestSummary(outcomes)
+  let rest =
+    if Option.isSome(expanded) then
+      otherItemTests(page.branchId, tests, other)
+    else
+      []
+
   ItemSections
     { meta = itemMeta(page.branchId, item, results)
       title = itemTitle(page.branchId, page.modules, item, results)
@@ -698,17 +645,26 @@ let itemSections(page: ItemPage, item: BodyItem, expanded: Option<List<String>>)
         if item.kind == "test" then
           []
         else
-          let title = if item.kind == "fn" then "tests for " + item.name else "tests"
+          let (title, label) =
+            match other with
+            | AffectedBy(_) ->
+              (
+                "dedicated tests",
+                if List.isEmpty(tests) then "affected tests" else "other affected tests")
+            | InSuite(_) ->
+              let title = if item.kind == "fn" then "tests for " + item.name else "tests"
+              (title, "other tests using " + item.name)
 
           let primary =
             if List.isEmpty(tests) && Option.isSome(expanded) then
               panelLines(
                 [ sectionHeading(title), Cli.UI.Colors.dimText("  (no dedicated tests found)") ])
             else
-              itemTestRows(title, targets, outcomes, page.modules)
+              itemTestRows(title, targets, summary, page.modules)
 
-          List.concat(primary, otherTestRows(page, item.name, other, expanded))
-      testsOutcome = testsOutcomeOf(outcomes) }
+          List.concat(primary, otherTestRows(page, label, rest, expanded))
+      hasOtherTests = !List.isEmpty(rest)
+      testsOutcome = testsOutcomeOf(summary) }
 
 
 /// Build the inspection view. Only function pages include a test list here.

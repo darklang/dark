@@ -8,6 +8,9 @@
 # next keys go.
 set timeout 45
 log_user 0
+# Keep a full frame in Expect's buffer. With colour enabled, the footer can be
+# several thousand bytes past the header.
+match_max -d 65536
 
 proc fail {msg} { puts "FAIL: $msg"; exit 1 }
 proc want {pattern what} {
@@ -49,7 +52,7 @@ set env(HOME) [file dirname [lindex $argv 1]]
 # SCM read shows here first. The header is painted before the prompt, and expect drops what
 # precedes a match, so the two are checked in that order.
 spawn $exe
-want "need you" "the header counts what needs you"
+want "1 conflict" "the header counts the recorded conflict"
 want "palette" "the workspace on startup"
 
 # `conflicts` at the prompt opens the conflicts list; only its footer offers to keep theirs.

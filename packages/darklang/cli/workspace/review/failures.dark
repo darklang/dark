@@ -183,7 +183,8 @@ let reviewFailureKey(
       | Escape when Option.isSome(mode.detailPick) ->
         let back = { mode with failureView = ReviewFailureView.Closed, scroll = 0, note = "" }
         let (page, picks) = reviewDetail(state, back)
-        reviewDetailPicked(state, back, page, picks, Option.withDefault(mode.detailPick, 0))
+        let at = Option.withDefault(mode.detailPick, 0)
+        withReview(state, reviewDetailPicked(state, back, page, picks, at))
       | Escape ->
         let at =
           List.findFirstIndex(failures, fun((n, r)) -> n == item.testName && Some(r) == item.result)

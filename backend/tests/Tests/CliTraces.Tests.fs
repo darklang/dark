@@ -405,7 +405,7 @@ let ref =
 let rows = Darklang.Cli.Workspace.runsListRows(state, ref)
 let page = Darklang.Cli.Workspace.runsListPage(ref, rows)
 let section = Darklang.Cli.Workspace.BrowserSection.Traces
-let (recent, notice) = Darklang.Cli.Workspace.browserRows(state.branchId, section)
+let (recent, notice) = Darklang.Cli.Workspace.browserRows(state, section)
 let last = List.last(rows) |> Option.withDefault(("", None))
 (List.length(page.traceRows), List.length(recent), notice, last == (notice, None))"""
       match panels with

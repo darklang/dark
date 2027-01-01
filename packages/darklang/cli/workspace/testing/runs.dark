@@ -1,40 +1,5 @@
-/// Collect and run tests from an item or module page and handle results for pages and review.
-///
-/// Part of `Darklang.Cli.Workspace`.
+/// Run tests in the background and update the page or review that started them.
 module Darklang.Cli.Workspace
-
-/// Search also matches paths without an owner. Check the full path to exclude other owners.
-let moduleTests(
-  branchId: Uuid,
-  path: List<String>)
-  : List<
-  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>> =
-  match path with
-  | [] -> []
-  | [owner, ...modules] ->
-    let depth = List.length(modules)
-    Packages.Test.liveTests(branchId, path, "")
-    |> List.filter(fun t ->
-      t.location.owner == owner && List.take(t.location.modules, depth) == modules)
-
-
-let pageTests(
-  branchId: Uuid,
-  ref: Reference)
-  : List<
-  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>> =
-  if ref.kind == "module" then
-    moduleTests(branchId, ref.modules)
-  else
-    let results = Packages.Query.searchExactMatch(branchId, ref.modules, ref.name)
-    let dependents = itemDependents(branchId, ref.kind, results)
-    let (tests, _) = itemTests(branchId, ref.kind, results, dependents)
-    tests
-    |> List.filterMap(fun((hash, loc, _)) ->
-      LanguageTools.PackageManager.Test.get(hash)
-      |> Option.map(fun test ->
-        LanguageTools.ProgramTypes.LocatedItem { location = loc, entity = test }))
-
 
 let hasTestAction(footer: PanelFooter): Bool =
   match footer with
@@ -75,18 +40,19 @@ let testedPageRebuilt(state: State, ref: Reference): State =
 
 
 /// Update the page or review that started the run and show the totals in the footer.
-let testRunFinished(state: State, startedFrom: TestsFor, run: Packages.Test.Counts): State =
+let testRunFinished(state: State, started: TestRun, run: Packages.Test.Counts): State =
+  let cases = run.passed + run.failed
+  let total = Text.plural(cases, if cases == started.tests then "test" else "case")
   let (kind, message) =
     if run.failed > 0 then
-      let total = Text.plural(run.passed + run.failed, "test")
       (MessageKind.Failed, display(run.failed) + " of " + total + " failed")
     else if run.passed == 0 then
       (MessageKind.Refused, "no test cases ran")
     else
-      (MessageKind.Succeeded, Text.plural(run.passed, "test") + " passed")
+      (MessageKind.Succeeded, total + " passed")
 
   let updated =
-    match startedFrom with
+    match started.startedFrom with
     | ItemPageTests(ref) -> testedPageRebuilt(state, ref)
     | ReviewTests(names, draftIds) -> reviewTestsFinished(state, names, draftIds, run)
 
@@ -101,7 +67,7 @@ let testsTick(state: State): State =
     match backgroundResult(run.handle) with
     | Finished(counts) ->
       if run.branchId == state.branchId then
-        testRunFinished(ended, run.startedFrom, counts)
+        testRunFinished(ended, run, counts)
       else
         ended
     | Stopped ->
@@ -118,17 +84,11 @@ let testsTick(state: State): State =
 /// match unrelated modules, and an empty filter would run the entire store.
 let runWorkspaceTests(
   branchId: Uuid,
-  selected:
-    List<
-      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
+  selected: List<Packages.Test.LocatedTest>)
   : Packages.Test.Counts =
-  let options = { Packages.Test.defaultRunOptions() with force = true, json = true, brief = true }
-  let ((counts, _), _) =
+  let (counts, _) =
     captureOutputAnd(fun () ->
-      LanguageTools.PackageManager.Test.withStoreSnapshot(
-        branchId,
-        Packages.Test.freshSeed(),
-        fun run -> Packages.Test.runCounted(run, branchId, options, selected)))
+      Packages.Test.runAndCollect(branchId, selected, Packages.Test.CachePolicy.Rerun))
 
   counts
 
@@ -137,9 +97,7 @@ let runWorkspaceTests(
 let testsStarted(
   state: State,
   startedFrom: TestsFor,
-  selected:
-    List<
-      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
+  selected: List<Packages.Test.LocatedTest>)
   : State =
   if Option.isSome(state.testRun) then
     state
@@ -158,17 +116,18 @@ let testsStarted(
 
 
 /// Resolve the current declarations again so an edit since opening the tab cannot run stale code.
-let pageTestsRun(state: State): State =
+let pageTestsRun(state: State, scope: TestScope): State =
   match itemRef(state), state.testRun with
   | None, _ -> state
   | _, Some(_) -> state
   | Some(ref), None ->
-    match pageTests(state.branchId, ref) with
+    match pageTests(state.branchId, ref, scope) with
     | [] ->
       let message =
         match ref.kind with
         | "module" -> "no tests in " + ref.name
         | "test" -> "test is no longer available"
+        | _ when scope == TestScope.AllAffected -> "no affected tests for " + ref.name
         | _ -> "no dedicated tests found for " + ref.name
 
       { state with messageKind = MessageKind.Refused, message = message }

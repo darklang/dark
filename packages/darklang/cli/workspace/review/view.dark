@@ -38,40 +38,50 @@ let reviewWithResult(label: String, result: String, cols: Int64): String =
   Cli.Tui.Text.fitToWidth(Cli.Tui.Text.clipMarked(label, left), left) + " " + result
 
 
+val reviewTestsLink = Frame.keyChip("s") + " view"
+
+
 /// Use the same row for the run shortcut and the results so the list stays in place.
 let reviewSummary(mode: ReviewMode, cols: Int64): String =
-  let cases = Dict.values(mode.testResults) |> List.flatten
-  let names = reviewTestNames(mode)
-  if List.isEmpty(cases) then
-    if List.isEmpty(names) then
+  let results = reviewCounts(List.length(reviewTestNames(mode)), Dict.values(mode.testResults))
+  if results.passed + results.failed == 0 then
+    if results.tests == 0 then
       ""
     else
-      let count = Text.plural(List.length(names), "affected test")
-      let action = if String.displayWidth(count) + 7 <= cols then count else "affected tests"
-      " " + Frame.keyChip("T") + Cli.UI.Colors.dimText(" run " + action)
+      let count = Text.plural(results.tests, "affected test")
+      let action = if String.displayWidth(count) + 7 <= cols then count else "all"
+
+      let shortcut =
+        if mode.moduleView == ReviewModuleView.AllTests then
+          Frame.keyChip("T") + " "
+        else
+          ""
+
+      " " + shortcut + Cli.UI.Colors.dimText("run " + action)
   else
-    let failed = List.length(Review.failing(cases))
-    let passed = List.length(cases) - failed
-    let partial = Dict.size(mode.testResults) < List.length(names)
-    let label = if partial then " Selected" else " Tests"
-    let passedText = Cli.UI.Colors.success(display(passed) + " passed")
-    if failed == 0 then
-      label + " · " + passedText
+    let label = if results.pending > 0 then " Selected" else " Tests"
+    let passedText = Cli.UI.Colors.success(display(results.passed) + " passed")
+    if results.failed == 0 then
+      let full = label + " · " + passedText
+      if Cli.Tui.Text.styledWidth(full) <= cols then full else " " + passedText
     else
       let toggle =
         Cli.UI.Colors.dimText(if mode.failureView == ReviewFailureView.Closed then "v ▸" else "v ▾")
 
-      let counts = traceNote(display(failed) + " failed") + " · " + passedText
+      let counts = traceNote(display(results.failed) + " failed") + " · " + passedText
       let full = label + " · " + counts
+      let compact =
+        traceNote("✗" + display(results.failed))
+        + " "
+        + Cli.UI.Colors.success("✓" + display(results.passed))
+
       let summary =
         if Cli.Tui.Text.styledWidth(full) + 5 <= cols then
           full
+        else if Cli.Tui.Text.styledWidth(label + compact) + 6 <= cols then
+          label + " " + compact
         else
-          label
-          + " "
-          + traceNote("✗" + display(failed))
-          + " "
-          + Cli.UI.Colors.success("✓" + display(passed))
+          " " + compact
 
       reviewWithResult(summary, toggle, cols)
 
@@ -141,13 +151,14 @@ let reviewMarkGlyph(state: State, c: ReviewChange): String =
     Cli.UI.Colors.dimText("○ ")
 
 
-/// Show failures immediately. Show a check mark only after every affected test has run.
+/// Show the failure count even for a partial run. Only show a check mark when all tests pass.
 let reviewTreeResult(mode: ReviewMode, c: ReviewChange): String =
   let failed = List.length(Review.failing(c.results))
   if failed > 0 then
     traceNote("✗ " + display(failed))
   else if
-    !List.isEmpty(c.results) && List.all(c.tests, fun n -> Dict.containsKey(mode.testResults, n))
+    !List.isEmpty(c.results)
+    && List.all(reviewBadgeTests(c), fun n -> Dict.containsKey(mode.testResults, n))
   then
     Cli.UI.Colors.success("✓")
   else
@@ -412,7 +423,8 @@ let reviewListRows(state: State, mode: ReviewMode, listCols: Int64): List<Review
       let items = List.map(rows, fun((spot, line, arrow)) -> row(spot, line, arrow))
       List.prepend(items, plain(""))
 
-  let summary = reviewSummary(mode, listCols)
+  let status = reviewSummary(mode, listCols - Cli.Tui.Text.styledWidth(reviewTestsLink) - 2)
+  let summary = if status == "" then "" else reviewWithResult(status, reviewTestsLink, listCols)
   // Module folds don't change how many tests the code-only filter hides.
   let code = List.filter(mode.changes, fun c -> c.kind != "test")
   let filterLines =
@@ -441,16 +453,11 @@ let reviewListRows(state: State, mode: ReviewMode, listCols: Int64): List<Review
           Cli.UI.Colors.boldText(" commit " + display(done) + " reviewed")
           + dim(" · " + display(count - done) + " stay")
 
-      let failing =
-        Dict.values(mode.testResults)
-        |> List.flatten
-        |> Review.failing
-        |> List.length
-
+      let failing = List.length(reviewFailures(mode))
       let warnings =
         List.flatten(
           [ if failing > 0 then
-              [ traceNote(" ✗ " + Text.plural(failing, "test") + " failing") ]
+              [ traceNote(" ✗ " + Text.plural(failing, "case") + " failing") ]
             else
               []
 
@@ -631,8 +638,7 @@ let renderReview(
       let (page, _) = reviewDetailAt(state, mode, detail.cols)
       match mode.other with
       | Some(OnModule(_)) -> renderReviewPage(page, detail)
-      | _ when page.kind == "change" && !List.isEmpty(page.pinnedRows) ->
-        renderReviewPage(page, detail)
+      | _ when !List.isEmpty(page.pinnedRows) -> renderReviewPage(page, detail)
       | _ -> renderDetailPane(page, detail)
 
   let (left, _) = window.pinned

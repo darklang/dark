@@ -242,23 +242,54 @@ stored body, so a cached test keeps it.
 
 ## Running tests in the workspace
 
-Press `^y` to run the tests listed on an item page. On a test page it runs
-that test. On a module page it runs every test in the module and its submodules.
+Focus the item page with `→` from an empty prompt. On a function you
+wrote, `t` runs its dedicated tests and `T` runs all its affected tests.
+Press `x` or click the affected tests heading to expand or collapse the
+list. This leaves both shortcuts unchanged.
 
-For example, the page for `List.all` lists `allStopsAtTheFirstFalse`. Many
-other tests call `List.all` just to check their results. The workspace uses
-the test's location and name to tell these cases apart.
+A dedicated test directly references just one application function. The
+workspace ignores functions bundled with Dark and helpers in a `Tests`
+module. Calling the same function twice still counts as one target.
 
-It first looks for direct calls in the function's module and test suite.
+For example, a test that calls both `Groups.discount` and `Receipt.render`
+is shared, even if only one of them changed. **Other affected tests**
+includes shared tests and tests that reach the function through callers.
+On a test page, `t` runs that test. On a module page it runs every test in
+the module and its submodules.
+
+For functions that ship with Dark, `t` runs dedicated tests. For example,
+the page for `List.all` lists `allStopsAtTheFirstFalse`. Many other tests
+call `List.all` just to check their results. The workspace looks for direct
+calls in the function's module and test suite.
 Suites can live under the module (`Foo.Tests`) or mirror its path
 (`Cli.Tests.Foo` for `Cli.Foo`). A test qualifies if its name starts with
 the function name as a whole word or if it calls only that function from
 the module.
 
-If there are no direct calls there, the workspace looks elsewhere for tests
-that call only this function and `Stdlib.Test` helpers. This can miss tests
-that exercise several functions together. Review includes tests affected
-through other code, even when the changed function is a helper.
+In review, press `s` or click **view** beside the test count to see all
+affected tests, failures first. Each case appears once, even if it covers
+several changes. Press `T` here to run all affected tests in the review.
+Open **Tests** on a module to see just its affected tests.
+
+In the tree, a shared test shows its result on its own row. Function
+badges reflect only dedicated tests. Select a function to see those tests
+and open **Other affected tests** for shared and indirect tests. If there
+are no dedicated tests, expand the affected test count. Both lists open
+below the diff. Click the heading or select it and press `Enter` to
+expand or collapse it.
+
+With a function selected, `t` runs its dedicated tests and `T` runs all
+its affected tests. With a module selected, either key runs the module's
+affected tests. With a test selected, `t` runs that test.
+
+Review shows the latest local results, including runs from item pages and
+`dark test run`. Changing a test or one of its dependencies gives it a new
+hash. If there’s no result for that version, review shows it as unrun.
+Pressing `t` or `T` always runs the selected tests again.
+
+The test count stays the same after a run. A table test can produce
+several cases, so a group of 14 tests might show **14 tests · 1 of 16
+cases failed**.
 
 ## Counting tests
 

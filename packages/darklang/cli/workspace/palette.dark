@@ -18,6 +18,8 @@ type PaletteDo =
 
   | Create(FormKind)
 
+  | RunPageTests
+
   | OpenExperiment
 
 
@@ -51,6 +53,12 @@ let paletteRows(state: State): List<PaletteRow> =
         "^r",
         "what is uncommitted, its diff and tests; commit",
         paletteCtrl(Cli.Stdin.Key.Key.R))
+
+      row(
+        "draft warnings",
+        "F2",
+        "conflicts and outdated references",
+        PaletteDo.Browse(BrowserSection.DraftWarnings))
 
       row("history", "", "commit history across branches", PaletteDo.Browse(BrowserSection.History))
       row(
@@ -122,9 +130,9 @@ let paletteRows(state: State): List<PaletteRow> =
 
       row(
         "run its tests",
-        "^y",
-        "run this test, the item’s tests or all tests under the open module",
-        paletteCtrl(Cli.Stdin.Key.Key.Y))
+        "t",
+        "run dedicated tests, this test or the open module’s tests",
+        PaletteDo.RunPageTests)
 
       row(
         "edit the item in front",
@@ -151,7 +159,7 @@ let paletteRows(state: State): List<PaletteRow> =
   let available =
     match unfoldedTab(state) with
     | Some(page) when List.any(Option.toList(page.footer), hasTestAction) -> actions
-    | _ -> List.filter(actions, fun action -> action.keys != "^y")
+    | _ -> List.filter(actions, fun row -> row.action != PaletteDo.RunPageTests)
 
   List.flatten([ available, [ experiment ], commands ])
 
@@ -224,6 +232,7 @@ let paletteClosed(state: State): State =
 let paletteDone(state: State, row: PaletteRow): Option<Step> =
   let closed = paletteClosed(state)
   match row.action with
+  | RunPageTests -> keyHandled(pageTestsRun(closed, TestScope.Dedicated))
   | OpenExperiment -> Some(Step.Continue(withLayout(closed, ScreenLayout.Experiment)))
   | Browse(section) -> Some(Step.Continue(browserOpened(closed, section)))
   | Create(kind) -> Some(Step.Continue(formStarted(closed, kind)))

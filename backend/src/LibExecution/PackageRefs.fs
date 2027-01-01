@@ -655,6 +655,7 @@ module Type =
     let depEdge = p [ "SCM"; "Deps" ] "DepEdge"
     /// Why `pmDependents`, `pmNamedReferences` or `pmDependencyReview` could not answer.
     let readError = p [ "SCM"; "Deps" ] "ReadError"
+    let propagationMode = p [ "SCM"; "Propagation" ] "Mode"
     /// What `scmBindings` is asked, and what it answers with.
     let bindingFilter = p [ "SCM"; "Bindings" ] "BindingFilter"
     let bindingRow = p [ "SCM"; "Bindings" ] "BindingRow"

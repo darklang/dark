@@ -278,7 +278,7 @@ let testRows(branchId: Uuid, location: LanguageTools.ProgramTypes.ItemLocation):
   let dependents =
     SCM.Deps.dependentsFor(branchId, [ (location, LanguageTools.ProgramTypes.ItemKind.Fn) ])
 
-  let tests = liveTests(branchId, dependents)
+  let tests = Test.liveMatches(branchId, dependents)
   let outcomes = Test.lastOutcomes(branchId, tests |> List.map(fun((hash, _, _)) -> hash))
   let modules =
     tests
@@ -311,26 +311,6 @@ let testRows(branchId: Uuid, location: LanguageTools.ProgramTypes.ItemLocation):
       [ [ "", Display.getSectionHeader("test") ]
         Listing.capped(rows, Listing.defaultLimit, Listing.shouldCap(false), "tests")
         [ Cli.UI.Colors.dimText($"  {hint}") ] ])
-
-
-/// The tests among <param dependents>, deprecated ones left out, by name.
-let liveTests(
-  branchId: Uuid,
-  dependents:
-    List<
-      (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.ItemLocation *
-       LanguageTools.ProgramTypes.ItemKind)>)
-  : List<
-  (LanguageTools.ProgramTypes.Hash *
-   LanguageTools.ProgramTypes.ItemLocation *
-   LanguageTools.ProgramTypes.ItemKind)> =
-  let depSets = Query.loadDeprecationSets(branchId)
-  dependents
-  |> List.filter(fun((hash, loc, depKind)) ->
-    depKind == LanguageTools.ProgramTypes.ItemKind.Test
-    && Bool.not(Query.isDeprecatedAtLocation(depSets, loc, hash)))
-  |> List.sortBy(fun((_, loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
 
 
 /// The status mark and first failure message shared by the shell and the workspace.

@@ -472,6 +472,9 @@ type EditSession =
   { /// Fully qualified item name.
     name: String
 
+    /// Return to the same warning list after saving or canceling.
+    warnings: Option<BrowserPage>
+
     /// Item kind expected by `saveEditing`.
     kind: String
 
@@ -594,11 +597,13 @@ type ReviewChange =
     /// Fully qualified names of tests that exercise the item directly or through callers.
     tests: List<String>
 
+    /// Tests that reference this function directly and no other application function.
+    dedicatedTests: List<String>
+
     /// Items that only followed this change, folded under it.
     folded: List<String>
 
-    /// Results from pressing `t`, initially empty. Run the tests because `dark test run` does
-    /// not cache failures.
+    /// Case results for the test itself or for the function's dedicated tests.
     results: List<Packages.Test.TestJson> }
 
 
@@ -694,6 +699,7 @@ type ReviewModuleView =
   | Summary
   | Diff
   | Tests
+  | AllTests
 
 
 /// Going back restores the selection, scroll position and folds. Marks and results stay current.
@@ -707,7 +713,8 @@ type ReviewReturn =
     foldedFollowed: List<List<String>>
     collapsed: List<ReviewItemKey>
     foldedDependencies: List<ReviewItemKey>
-    expandedDependencyTests: List<ReviewItemKey> }
+    expandedDependencyTests: List<ReviewItemKey>
+    expandedAffectedTests: List<ReviewItemKey> }
 
 
 type ReviewMode =
@@ -723,10 +730,16 @@ type ReviewMode =
 
     expandedDependencyTests: List<ReviewItemKey>
 
+    /// Changes with an expanded list of affected tests.
+    expandedAffectedTests: List<ReviewItemKey>
+
     filter: ReviewFilter
 
     /// Latest cases for each test, including tests shared by several changes.
     testResults: Dict<String, List<Packages.Test.TestJson>>
+
+    /// Store version at the last check for test results. A run can leave the draft unchanged.
+    testResultsVersion: Int64
 
     /// Inspect failures without moving the selected change.
     failureView: ReviewFailureView
@@ -868,6 +881,7 @@ type SettingsPage =
 
 /// Lists with a searchable index and a preview of the selected row.
 type BrowserSection =
+  | DraftWarnings
   | History
   | Conflicts
   | Documentation
@@ -876,9 +890,26 @@ type BrowserSection =
   | Traces
 
 
+/// The versions in the preview. Check them again before applying the update.
+type ReferenceUpdate =
+  { branchId: Uuid
+
+    finding: SCM.Constraints.Finding
+
+    signatureChanged: Bool
+
+    /// Direct callers grouped by the version each one uses.
+    direct: List<
+      (LanguageTools.ProgramTypes.Hash * List<LanguageTools.ProgramTypes.PropagateRepoint>)>
+
+    automatic: List<LanguageTools.ProgramTypes.PropagateRepoint> }
+
+
 /// `toggled` holds the builtin groups flipped from their default: closed, or open under a filter.
 type BrowserPage =
   { section: BrowserSection
+
+    updatePreview: Option<ReferenceUpdate>
 
     notice: String
 
