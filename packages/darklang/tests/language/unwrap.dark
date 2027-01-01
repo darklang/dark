@@ -173,13 +173,15 @@ module EvaluationCounts =
 
 
   test okRunsBothEffects =
-    Cli.Output.capture(Cli.Output.Echo.Hidden, fun () -> checked(Ok(7)))
-    |> Test.equal((Ok(7), "operand\ncontinuation\n"))
+    checked(Ok(7))
+    |> Test.equal(Ok(7))
+    |> Test.withStdout("operand\ncontinuation\n")
 
 
   test errorSkipsLaterEffect =
-    Cli.Output.capture(Cli.Output.Echo.Hidden, fun () -> checked(Error("stop")))
-    |> Test.equal((Error("stop"), "operand\n"))
+    checked(Error("stop"))
+    |> Test.equal(Error("stop"))
+    |> Test.withStdout("operand\n")
 
 
 // Error skips the rest of the body, so bomb () never runs.

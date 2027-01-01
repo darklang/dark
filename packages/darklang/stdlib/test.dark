@@ -13,6 +13,9 @@ type Result =
   /// Each row of a `table`, named by its arguments, with how it went.
   | Rows(rows: List<(String * Result)>)
 
+  /// The runner checks the whole test's stdout in addition to this assertion.
+  | WithStdout(expected: String, check: Result)
+
 
 let pass(): Result =
   Result.Pass
@@ -20,6 +23,12 @@ let pass(): Result =
 
 let fail(message: String): Result =
   Result.Fail([ message ])
+
+
+/// Check the exact stdout of the whole test, including newlines, alongside
+/// <param check>. Return this as the test's final result. Stderr is separate.
+let withStdout(check: Result, expected: String): Result =
+  Result.WithStdout(expected, check)
 
 
 /// Run <param f> on the real clock. A package test runs on a virtual one, where

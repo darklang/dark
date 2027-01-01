@@ -634,6 +634,21 @@ module Test =
       rows
       |> List.map(fun((name, row)) -> __failureLines(ctx, List.append(path, name), None, row))
       |> List.flatten
+    | WithStdout(_, _) ->
+      __failureLines(
+        ctx,
+        path,
+        source,
+        Test.fail("Test.withStdout must wrap the whole test result"))
+
+
+  let __executeBodyWithStdout(
+    run: Run,
+    branchId: Uuid,
+    hash: ProgramTypes.Hash)
+    : (Result<RuntimeTypes.Dval, RuntimeTypes.RuntimeError.Error> * String) =
+    // Keep the worker in the dependency graph, just like the result checker.
+    Builtin.pmExecuteTest(run.id, run.seed, branchId, hash, Worker.main)
 
 
   /// Run this test's body with an allow-all test instance policy and ordinary
@@ -644,8 +659,7 @@ module Test =
     branchId: Uuid,
     hash: ProgramTypes.Hash)
     : Result<RuntimeTypes.Dval, RuntimeTypes.RuntimeError.Error> =
-    // Keep the worker in the dependency graph, just like the result checker.
-    Builtin.pmExecuteTest(run.id, run.seed, branchId, hash, Worker.main)
+    __executeBodyWithStdout(run, branchId, hash) |> Tuple2.first
 
 
   /// <param value> as a `Stdlib.Test.Result`, or None if it is anything else. The
@@ -702,6 +716,12 @@ module Test =
             | _ -> None)
           |> Option.map(fun rows -> Test.Result.Rows(rows))
         | _ -> None
+      | "WithStdout" ->
+        match fields with
+        | [DString(stdout), check] ->
+          __asResultOfType(expected, check)
+          |> Option.map(fun result -> Test.Result.WithStdout(stdout, result))
+        | _ -> None
       | _ -> None
     | _ -> None
 
@@ -718,7 +738,8 @@ module Test =
     hash: ProgramTypes.Hash)
     : Result<Test.Result, RuntimeTypes.RuntimeError.Error> =
     let expected = Option.andThen(get(hash), fun test -> test.expectedError)
-    match expected, executeBody(run, branchId, hash) with
+    let (outcome, stdout) = __executeBodyWithStdout(run, branchId, hash)
+    match expected, outcome with
     | Some(expected), Ok(value) ->
       let actual = PrettyPrinter.RuntimeTypes.dval(branchId, value)
       let expectedText =
@@ -736,6 +757,12 @@ module Test =
           Ok(Test.fail($"expected the error `{message}`, got `{actual}`"))
     | None, Ok(value) ->
       match asTestResult(branchId, value) with
+      | Some(WithStdout(expected, check)) ->
+        if stdout == expected then
+          Ok(check)
+        else
+          let failure = Test.fail($"expected stdout {inspect(expected)}, got {inspect(stdout)}")
+          if Test.passed(check) then Ok(failure) else Ok(Test.all([ check, failure ]))
       | Some(result) -> Ok(result)
       | None ->
         Error(
